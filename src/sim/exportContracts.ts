@@ -59,7 +59,7 @@ export const SUPPLY_CHAIN_ORDER: readonly SupplyChainId[] = [
   'clean_tech',
 ];
 
-export type PortImportChannel = 'grain' | 'timber' | 'ore' | 'silicon';
+export type PortImportChannel = 'grain' | 'timber' | 'ore' | 'silicon' | 'coal' | 'oil';
 
 export const PORT_IMPORT_CHANNEL_META: Record<
   PortImportChannel,
@@ -69,6 +69,8 @@ export const PORT_IMPORT_CHANNEL_META: Record<
   timber: { commodity: 'raw_timber', label: 'Imported Timber', icon: '🪵', tariffPerTick: 0.5 },
   ore: { commodity: 'raw_ore', label: 'Imported Ore & Steel Feed', icon: '⛏️', tariffPerTick: 0.7 },
   silicon: { commodity: 'tech_goods', label: 'Imported Wafer Silicon', icon: '💠', tariffPerTick: 0.9 },
+  coal: { commodity: 'coal_fuel', label: 'Imported Coal & Coke', icon: '🪨', tariffPerTick: 0.5 },
+  oil: { commodity: 'crude_oil', label: 'Imported Crude Oil', icon: '🛢️', tariffPerTick: 0.6 },
 };
 
 const CHAIN_OFFER_TEMPLATES: readonly {
@@ -120,6 +122,8 @@ export function defaultPortImports(): PortImportConfig {
     timber: false,
     ore: false,
     silicon: false,
+    coal: false,
+    oil: false,
   };
 }
 
@@ -164,6 +168,8 @@ export function getEnabledPortImportCommodities(civ: Pick<Civilization, 'portImp
   if (cfg.timber) out.push('raw_timber');
   if (cfg.ore) out.push('raw_ore');
   if (cfg.silicon) out.push('tech_goods');
+  if (cfg.coal) out.push('coal_fuel');
+  if (cfg.oil) out.push('crude_oil');
   return out;
 }
 
@@ -175,6 +181,8 @@ export function getPortImportTariffPerTick(civ: Pick<Civilization, 'portImports'
   if (cfg.timber) total += PORT_IMPORT_CHANNEL_META.timber.tariffPerTick;
   if (cfg.ore) total += PORT_IMPORT_CHANNEL_META.ore.tariffPerTick;
   if (cfg.silicon) total += PORT_IMPORT_CHANNEL_META.silicon.tariffPerTick;
+  if (cfg.coal) total += PORT_IMPORT_CHANNEL_META.coal.tariffPerTick;
+  if (cfg.oil) total += PORT_IMPORT_CHANNEL_META.oil.tariffPerTick;
   return Number(total.toFixed(2));
 }
 
@@ -191,7 +199,12 @@ export function setPortImportEnabled(
   const { portImports } = ensureCivSupplyEconomy(civ);
   portImports[channel] = enabled;
   portImports.enabled = Boolean(
-    portImports.grain || portImports.timber || portImports.ore || portImports.silicon
+    portImports.grain ||
+      portImports.timber ||
+      portImports.ore ||
+      portImports.silicon ||
+      portImports.coal ||
+      portImports.oil
   );
   return portImports;
 }

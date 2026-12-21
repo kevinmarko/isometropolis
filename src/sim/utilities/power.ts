@@ -27,6 +27,7 @@ import { isPowerSourceType } from './common.ts';
 import { computeFloodDamHydroMw } from '../canalsAndFlood.ts';
 import { incineratorMw, plasmaGasifierMw } from './waste.ts';
 import { ecoArcologyYield } from '../cleanTech/ecoArcology.ts';
+import { hasDomesticCoalFeed } from '../businessEcosystem.ts';
 
 function eraIndex(era: number): 1 | 2 | 3 {
   const e = Math.round(Number.isFinite(era) ? era : 1);
@@ -242,9 +243,14 @@ export function gasPlantsFueled(ctx: WorldContext, civ: Civilization): number {
   return Math.max(0, Math.floor((civ.gold + oil * OIL_PRICE_GOLD) / fuel + 1e-12));
 }
 
+export function coalPowerBonusMult(civ: Pick<Civilization, 'businessEcosystem'> | undefined): number {
+  return hasDomesticCoalFeed(civ) ? 1.12 : 1.0;
+}
+
 /**
  * Rated MW (before the Utilities budget) of one finished power source on tile `t` (its primary tile for
- * multi-tile plants). Returns 0 for non-sources. `power_plant` (coal) keeps the legacy per-age table.
+ * multi-tile plants). Returns 0 for non-sources. `power_plant` (coal) keeps the legacy per-age table
+ * plus a +12% efficiency boost when an active Coal Mine feeds coal into the supply chain.
  *
  * NOTE: legacy `power_plant` MW is still summed through `acc.powerPlants * powerPlantCapacityMw(era)` in
  * citySystems (so the Colossus / Titan Foundry half-plant bonuses keep working). This function is used for
@@ -255,7 +261,9 @@ export function powerSourceCapacityMw(ctx: WorldContext, civ: Civilization, t: T
   switch (t.structure) {
     case 'power_plant': {
       const sz = getMultiTileSize(t);
-      return Number((powerPlantCapacityMw(civ.era) * lotCapacityMult('power_plant', sz.w, sz.h)).toFixed(2));
+      return Number(
+        (powerPlantCapacityMw(civ.era) * lotCapacityMult('power_plant', sz.w, sz.h) * coalPowerBonusMult(civ)).toFixed(2)
+      );
     }
     case 'gas_plant':
       // Only the first `gasPlantsFueled` gas plants (in site order) burn this tick; the rest sit cold. `gasRank`
@@ -494,7 +502,8 @@ export function pickAiPowerSource(
   skip: ReadonlySet<StructureType> | undefined,
   pending: Partial<Record<StructureType, number>>,
   unfinished: Partial<Record<StructureType, number>>,
-  cond: boolean
+  cond: boolean,
+  noFossil = false
 ): void {
   if (!cond) return;
   const have: Partial<Record<StructureType, number>> = {};
@@ -520,9 +529,10 @@ export function pickAiPowerSource(
       (wasteDemand >= 120 || wasteBacklog >= 60);
     const highWasteWantsPlasma = wasteDemand >= 450 || wasteBacklog >= 150;
 
-    if (era >= 3 && gold >= 500 && budgetOk && n('nuclear_plant') < maxNuclear) order.push('nuclear_plant');
+    if (!noFossil && era >= 3 && gold >= 500 && budgetOk && n('nuclear_plant') < maxNuclear) order.push('nuclear_plant');
     if (era >= 3 && gold >= 140 && n('solar_farm') < maxSolar) order.push('solar_farm');
     if (
+      !noFossil &&
       era >= 3 &&
       gold >= 180 &&
       n('plasma_gasifier') < maxPlasma &&
@@ -530,9 +540,9 @@ export function pickAiPowerSource(
     ) {
       order.push('plasma_gasifier');
     }
-    const wind = era >= 2 && n('wind_turbine') < maxWind;
-    const gas = era >= 2 && gold >= 200 && !dirty;
-    if (dirty || gold < 120) {
+    const wind = (noFossil || era >= 2) && n('wind_turbine') < maxWind;
+    const gas = !noFossil && era >= 2 && gold >= 200 && !dirty;
+    if (noFossil || dirty || gold < 120) {
       if (wind) order.push('wind_turbine');
       if (gas) order.push('gas_plant');
     } else {
@@ -546,7 +556,9 @@ export function pickAiPowerSource(
       }
     }
   }
-  pick('power_plant', true);
+  if (!noFossil) {
+    pick('power_plant', true);
+  }
 }
 
 /** Pure query wrapper around `pickAiPowerSource` returning the chosen `StructureType` (or null when `cond` is false). */

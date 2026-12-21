@@ -181,6 +181,9 @@ export function isStage1ExtractorOrPort(st: StructureType): boolean {
     st === 'farm' ||
     st === 'lumber_camp' ||
     st === 'mine' ||
+    st === 'coal_mine' ||
+    st === 'oil_derrick' ||
+    st === 'hunting_lodge' ||
     st === 'dock' ||
     st === 'cargo_seaport'
   );
@@ -199,7 +202,8 @@ export function isStage2TrueProcessor(st: StructureType): boolean {
     st === 'textile_plant' ||
     st === 'electronics_plant' ||
     st === 'pharma_lab' ||
-    st === 'auto_plant'
+    st === 'auto_plant' ||
+    st === 'refinery'
   );
 }
 
@@ -242,7 +246,9 @@ export function isSupplyChainStructure(st: StructureType): boolean {
   );
 }
 
-export function getTileCommodityKinds(t: Pick<Tile, 'structure' | 'resourceNode' | 'blockaded'>): CommodityKind[] {
+export function getTileCommodityKinds(
+  t: Pick<Tile, 'structure' | 'resourceNode' | 'blockaded'> & { resourceAmount?: number }
+): CommodityKind[] {
   switch (t.structure) {
     case 'farm':
     case 'granary':
@@ -255,6 +261,14 @@ export function getTileCommodityKinds(t: Pick<Tile, 'structure' | 'resourceNode'
         : t.resourceNode === 'stone'
           ? ['raw_stone']
           : ['raw_stone', 'raw_ore'];
+    case 'coal_mine':
+      return t.resourceNode === 'coal' && (t.resourceAmount ?? 1) > 0 ? ['coal_fuel'] : [];
+    case 'oil_derrick':
+      return t.resourceNode === 'oil' && (t.resourceAmount ?? 1) > 0 ? ['crude_oil'] : [];
+    case 'refinery':
+      return ['refined_fuel'];
+    case 'hunting_lodge':
+      return ['fresh_seafood_game'];
     case 'dock':
     case 'cargo_seaport':
       return t.blockaded ? [] : ['grain_food', 'manufactured_goods'];

@@ -15,6 +15,8 @@ import {
 import { MUNICIPAL_UNIT_CAP, takeHealthDrain } from './emergencyResponse.ts'; // [review-fix]
 import { findWaterTaxiNetwork } from './canalsAndFlood.ts';
 import { SUPPLY_CHAINS } from './exportContracts.ts';
+import { getActiveDisasterModifiers } from './telegraphedDisasters.ts';
+import { emergentTraitEffects } from './emergentTraits.ts';
 // [/feat-budget-emergency]
 import { COLLECTION_RATE, RECYCLING_GENERATION_CUT, aiWasteBuildWanted, retireFullLandfills, settleWaste, wasteGenerationOf, wasteSiteCount } from './utilities/waste.ts';
 import {
@@ -127,7 +129,7 @@ import { MAX_TRANSIT_FLEET, getNightOwlCommercialMultiplier } from './transitEco
 import { canRedevelopTile } from './neighborhoods.ts';
 import { needsWaterIntake, touchesIntakeWater } from './utilities/common.ts';
 import { WATER_CFG, sewageHealthPenalty, sewagePlagueMult } from './utilities/water.ts';
-import { getActiveSanctionEffects } from './envoysAndCharters.ts';
+import { getActiveSanctionEffects, getIncomingLeveragedSanctionDrag } from './envoysAndCharters.ts';
 import { AI_HIGHWAY_CFG, aiBuildElevatedHighway, aiBuildInterchange, importGoldNeeded, payWithImports } from './highwayBuild.ts';
 import { isThroughRoad, isWideRoad, wideRoadRoom } from './roadWidening.ts';
 import {
@@ -204,10 +206,11 @@ import {
 import { isProblemTile, worstProblemSpot, type ProblemKind } from './problemSpots.ts';
 import { noteElementsTile } from './elements.ts';
 import { computeConstructionRate, initialConstructionProgress } from './construction.ts';
-import { hasStoneDeposit, isReservedDeposit, isWorkingRefinery } from './mineSites.ts';
-import { civFishesShoals, docksNearShoals, pickBoatDockWater } from './fishing.ts';
-import { lodgeNeedingHunter, stepHerds } from './hunting.ts';
+import { hasStoneDeposit, isCoalSeam, isOilField, isReservedDeposit, isWorkingRefinery } from './mineSites.ts';
+import { civFishesShoals, docksNearShoals, isFishShoal, pickBoatDockWater, shoalsInReach } from './fishing.ts';
+import { countNonWildlifeUnits, HABITAT_PER_DEER, habitatCount, lodgeNeedingHunter, stepHerds } from './hunting.ts';
 import { makeRoomForSpecialist } from './foodSources.ts';
+import { isNoFossilAutoBuildActive } from './scenarios.ts';
 // [feat-aviation]
 import { airportTechDemandMult, airportTier } from './aviation.ts';
 // [/feat-aviation]
@@ -3066,9 +3069,8 @@ export function placeAiStructure(
         cell.subwayTunnel = true;
         maybeDiscoverTunnelArtifact(ctx, civ, cell, 'subway');
       }
-      // Site pickers keep clear of coal seams and oil fields; this is the backstop for the few that do not: a deposit is
-      // never erased.
-      if (!isReservedDeposit(cell)) {
+      // Site pickers keep clear of coal seams, oil fields, and fish shoals; this is the backstop: a deposit is never erased.
+      if (!isReservedDeposit(cell) && !isFishShoal(cell)) {
         cell.resourceNode = 'none';
         cell.resourceAmount = 0;
       }
@@ -3190,10 +3192,17 @@ function siteSharedScore(
   if (kind === 'lighthouse' && !touchesNavigableWater(ctx, x, y)) return -Infinity;
   if (kind === 'service_plaza' && !touchesHighway(ctx, x, y)) return -Infinity;
   if (fixedDims && !footprintFree(ctx, civ, x, y, fixedDims.w, fixedDims.h, t.elevation)) return -Infinity;
-  // Same rules as the Mill / Mine decree (mineSites.ts): a mine needs a real stone or gold-ore deposit, and no AI site
-  // of any kind lands on a coal seam or oil field, which are kept for their own decrees (building there would erase it).
+  // Same rules as the Mill / Mine decree (mineSites.ts): a mine needs a real stone or gold-ore deposit, coal_mine needs
+  // a coal seam, oil_derrick needs an oil field, and no other AI site lands on a reserved deposit.
   if (kind === 'mine' && !hasStoneDeposit(t)) return -Infinity;
-  if (isReservedDeposit(t)) return -Infinity;
+  if (kind === 'coal_mine' && !isCoalSeam(t)) return -Infinity;
+  if (kind === 'oil_derrick' && !isOilField(t)) return -Infinity;
+  if (isReservedDeposit(t) && kind !== 'coal_mine' && kind !== 'oil_derrick') return -Infinity;
+  if (kind === 'hunting_lodge') {
+    if (t.elevation !== 1) return -Infinity;
+    const hab = habitatCount(ctx, x, y);
+    if (hab < HABITAT_PER_DEER * 2) return -Infinity;
+  }
   const orthoBldgs = countOrthogonalBuildings(ctx, x, y);
   if (orthoBldgs >= 3 && kind !== 'town_hall' && kind !== 'dock' && kind !== 'lighthouse') return -Infinity;
   // Prefer keeping urban AI builds within 3 tiles of streets/anchors when streets exist
@@ -3203,6 +3212,21 @@ function siteSharedScore(
   if (t.ownerCivId === civ.id) score += 6;
   if (kind === 'farm' && (t.terrain === 'fertile' || t.fertility > 70)) score += 10;
   if (kind === 'lumber_camp' && t.terrain === 'forest') score += 12;
+  if (kind === 'coal_mine' || kind === 'oil_derrick') score += 18;
+  if (kind === 'hunting_lodge') score += Math.min(20, Math.round(habitatCount(ctx, x, y) * 0.15));
+  if (kind === 'wind_turbine' && t.elevation >= 2) score += 12;
+  if (kind === 'refinery' && hasNearbyTile(ctx.tiles, x, y, 6, (n) => n.structure === 'oil_derrick' || isOilField(n))) {
+    score += 15;
+  }
+  if (kind === 'dock') {
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const wn = tiles[y + dy]?.[x + dx];
+      if (wn && isNavigableWater(wn) && shoalsInReach(ctx, wn.x, wn.y)) {
+        score += 18;
+        break;
+      }
+    }
+  }
   if (kind === 'house' && t.terrain !== 'forest') score += 4;
   if (kind === 'aqueduct') {
     if (nearWater || hasNearbyTile(ctx.tiles, x, y, 2.5, (n) => n.structure === 'house' || n.structure === 'farm')) {
@@ -3374,6 +3398,8 @@ export interface CivStructureCounts {
   oilFields: Tile[];
   /** Finished Oil Refineries. One is enough for the better oil price; a second adds nothing. [feat-resource-deposits-oil] */
   refineries: number;
+  /** Finished Grid Battery Parks (clean-tech scenarios). */
+  batteryParks: number;
   /**
    * Finished Hunting Lodges. Counted at 100% only, like a derrick, so a lodge still going up does nothing yet.
    * [feat-resource-deposits-fish-game]
@@ -3546,6 +3572,7 @@ export function createEmptyCounts(): CivStructureCounts {
     oilDerricks: 0,
     oilFields: [],
     refineries: 0,
+    batteryParks: 0,
     huntingLodges: 0,
     huntingLodgeTiles: [],
     workshops: 0,
@@ -3807,6 +3834,8 @@ export function accumulateStructureCount(ctx: WorldContext, c: CivStructureCount
   } else if (t.structure === 'refinery') {
     // Counted only when finished, so the price shown in the preview is the price paid.
     if (isWorkingRefinery(t)) c.refineries++;
+  } else if (t.structure === 'battery_park') {
+    if (t.buildProgress >= 100) c.batteryParks++;
   } else if (t.structure === 'hunting_lodge') {
     // Finished lodges only: the preview censuses also pass half-built tiles, and a lodge in the ground does nothing.
     if (t.buildProgress >= 100) {
@@ -4202,21 +4231,19 @@ function createEmptyReport(ctx: WorldContext, civ: Civilization): CitySystemsRep
 }
 
 /**
- * Whether this civ digs and sells coal. Coal is a player feature: the computer civs keep a `coal` field (saves round-trip
- * it as 0) but never dig, hold or sell any, so a mine taken in
- * war leaves its seam as it was. A city from before coal existed (no stockpile) is out too.
+ * Whether this civ digs and sells coal. All living civs with a coal stockpile can mine and sell coal.
+ * A legacy save from before coal existed (coal === undefined) stays out.
  */
-function civMinesCoal(ctx: WorldContext, civ: Civilization): boolean {
-  return civ.coal !== undefined && civ.id === ctx.chosenCivId;
+export function civMinesCoal(_ctx: WorldContext, civ: Civilization): boolean {
+  return civ.coal !== undefined && civ.isAlive;
 }
 
 /**
- * Whether this civ pumps and sells oil. Same gate as coal: a player feature. The computer civs keep an `oil` field (saves
- * round-trip it as 0) but never pump, hold or sell any, so a derrick taken in war leaves its field as it was. A city from
- * before oil existed (no stockpile) is out too. [feat-resource-deposits-oil]
+ * Whether this civ pumps and sells oil. All living civs with an oil stockpile can pump, refine, and sell oil.
+ * A legacy save from before oil existed (oil === undefined) stays out. [feat-resource-deposits-oil]
  */
-function civPumpsOil(ctx: WorldContext, civ: Civilization): boolean {
-  return civ.oil !== undefined && civ.id === ctx.chosenCivId;
+export function civPumpsOil(_ctx: WorldContext, civ: Civilization): boolean {
+  return civ.oil !== undefined && civ.isAlive;
 }
 
 function computeRawYields(
@@ -4417,21 +4444,31 @@ function computeRawYields(
     ? Math.max(0, stat.tourismGoldBonus * heritageTourismMult - (tourRep?.leisureDistrictGold ?? 0))
     : stat.tourismGoldBonus * heritageTourismMult;
   const bankTradeMult = 1 + Math.min(0.12, stat.banks * 0.04);
+  const disasterMods = getActiveDisasterModifiers(ctx, civ.id);
+  let maxTraitOfficeBonus = 0;
+  let maxTraitFreightBonus = 0;
+  for (const dr of civ.neighborhoodReport?.districtReports ?? []) {
+    const fx = emergentTraitEffects(dr.emergentTraits);
+    if (fx.officeGoldBonus > maxTraitOfficeBonus) maxTraitOfficeBonus = fx.officeGoldBonus;
+    if (fx.freightBonus > maxTraitFreightBonus) maxTraitFreightBonus = fx.freightBonus;
+  }
+  const traitOfficeMult = 1 + Math.min(0.12, maxTraitOfficeBonus);
+  const traitPortMult = 1 + Math.min(0.14, maxTraitFreightBonus);
   const commercialGold =
     ((stat.marketLevels * 2.6 +
       stat.taverns * 2.4 +
       stat.banks * 4.5 +
       stat.emporiums * 6.5 +
       stat.specialtyComGoldBonus +
-      stat.businessParkGoldBonus * officeMult +
-      stat.dataCenterGoldBonus * dataCenterMult +
+      stat.businessParkGoldBonus * officeMult * traitOfficeMult +
+      stat.dataCenterGoldBonus * dataCenterMult * traitOfficeMult +
       ecoBonusGold) *
       ecoShopMult *
       tpSpilloverMult *
       bankTradeMult +
       stat.themeParkGoldBonus * tpAttendanceMult +
       stat.leisureGoldBonus +
-      stat.offices * 5.8 * macroOfficeMult * officeMult +
+      stat.offices * 5.8 * macroOfficeMult * officeMult * traitOfficeMult +
       trainStationWt * 3.4 +
       grandCentralWt * 7.5 +
       airportWt * 4.2 +
@@ -4439,7 +4476,7 @@ function computeRawYields(
       spaceportWt * 12.0 * spaceMult +
       stat.plazaComGoldBonus +
       stat.cobbleMarketBonus +
-      stat.techBonus * officeMult +
+      stat.techBonus * officeMult * traitOfficeMult +
       stat.dataCenterTechBonus * dataCenterMult +
       districtTourismBonus +
       postOfficeWt * 2.6 +
@@ -4454,7 +4491,8 @@ function computeRawYields(
     roadPenalty *
     exchangeGoldMult *
     factionMods.comTaxGoldMult *
-    nightOwlRetailMult;
+    nightOwlRetailMult *
+    disasterMods.commercialIncomeMult;
   const industrialAndCivicGold =
     (0.6 +
       stat.townhouses * 0.9 +
@@ -4467,8 +4505,9 @@ function computeRawYields(
         stat.specialtyIndGoldBonus +
         stat.pharmaLabGoldBonus * pharmaMult +
         stat.electronicsGoldBonus * electronicsMult) *
-        indOutputMult +
-      stat.docks * 2.2 +
+        indOutputMult *
+        disasterMods.industrialOutputMult +
+      stat.docks * 2.2 * traitPortMult * disasterMods.coastalIncomeMult +
       theaterWt * 2.4 +
       stat.universities * 1.5 +
       stadiumWt * 5.5 +
@@ -4523,7 +4562,12 @@ function computeRawYields(
     commercialGold +
     industrialAndCivicGold +
     tradeGold +
-    seaportReport.goldPerTick * macroSeaportMult * sanctions.exportDragMult +
+    seaportReport.goldPerTick *
+      macroSeaportMult *
+      sanctions.exportDragMult *
+      getIncomingLeveragedSanctionDrag(ctx, civ) *
+      traitPortMult *
+      disasterMods.coastalIncomeMult +
     (civ.waterfront?.arcadeIncome ?? 0) + // [feat-living-waterfronts] arcade pier income
     contractGold +
     (labor?.netWageTaxGold ?? 0) +
@@ -6085,9 +6129,10 @@ export function aiUpgradeOverloadedService(ctx: WorldContext, civ: Civilization,
 function pickAiWasteBuild(
   civ: Civilization,
   pick: (t: StructureType, cond: boolean) => void,
-  queued: (st: StructureType) => number
+  queued: (st: StructureType) => number,
+  noFossil = false
 ): void {
-  const want = aiWasteBuildWanted(civ, queued);
+  const want = aiWasteBuildWanted(civ, queued, noFossil);
   if (want) pick(want, true);
 }
 
@@ -6204,9 +6249,30 @@ export function chooseAiBuild(
     (era >= 2 &&
       (sys.poweredPct < 82 || (cpu && (civ.utilityPeakReport?.powerLoadPct ?? 0) >= 98)) &&
       have('power_plant', stat.powerPlants) < Math.ceil((totalHousing + stat.factories + stat.emporiums + 4) / 14));
+  const noFossil = !cpu && isNoFossilAutoBuildActive(ctx, civ, ctx.chosenCivId);
   // The player's auto-build sits at its housing cap on nearly every plan, so housing would always win; unpowered
-  // housing cannot level up (the level-ups are where most housing comes from), so it powers the city first
-  pick('power_plant', !cpu && powerShort);
+  // housing cannot level up (the level-ups are where most housing comes from), so it powers the city first.
+  // In no-fossil clean-tech scenarios, Auto-Build uses renewables and batteries instead of coal plants!
+  if (!cpu && noFossil && powerShort) {
+    const powerBuildingInFlight =
+      (pend.solar_farm ?? 0) +
+      (stat.unfinished.solar_farm ?? 0) +
+      (pend.wind_turbine ?? 0) +
+      (stat.unfinished.wind_turbine ?? 0) +
+      (pend.battery_park ?? 0) +
+      (stat.unfinished.battery_park ?? 0) >
+      0;
+    if (!powerBuildingInFlight) {
+      const hasGen = (civ.utilityLedger?.power?.sources ?? []).some(
+        (s) => s.count > 0 && s.structure !== 'battery_park'
+      );
+      pick('solar_farm', () => era >= 3 && !!siteFor('solar_farm'));
+      pick('wind_turbine', () => !!siteFor('wind_turbine'));
+      pick('battery_park', () => era >= 3 && hasGen && own('battery_park', stat.batteryParks) < 2 && !!siteFor('battery_park'));
+    }
+  } else {
+    pick('power_plant', !cpu && !noFossil && powerShort);
+  }
   // [review-fix] E3: a low-tax player city fills its homes faster and spends its stone on them; below 9 % it adds a
   // mine before the next home while stone is short (budget.ts taxWantsStoneMine).
   // [review-fix] T: at every rate the player holds a second mine while stone is short (budget.ts playerStoneMineCap);
@@ -6237,6 +6303,11 @@ export function chooseAiBuild(
   pick('academy', have('academy', stat.academies) < 1 + Math.floor(eraWeight(era) / 2) + (cpu ? Math.floor(pop / 700) : 0));
   pick('dock', () => own('dock', stat.docks) < 1 && !!siteFor('dock'));
   pick('mine', () => have('mine', stat.mines) < tgt('mine') && !!siteFor('mine'));
+  // AI rivals compete for strategic Coal Seams, Oil Fields, Refineries, and Hunting Lodges
+  pick('coal_mine', () => cpu && civ.coal !== undefined && own('coal_mine', stat.coalMines) < 2 && !!siteFor('coal_mine'));
+  pick('oil_derrick', () => cpu && civ.oil !== undefined && era >= 2 && own('oil_derrick', stat.oilDerricks) < 2 && !!siteFor('oil_derrick'));
+  pick('refinery', () => cpu && civ.oil !== undefined && era >= 3 && stat.oilDerricks >= 1 && own('refinery', stat.refineries) < 1 && !!siteFor('refinery'));
+  pick('hunting_lodge', () => cpu && own('hunting_lodge', stat.huntingLodges) < Math.min(2, Math.max(1, stat.halls)) && !!siteFor('hunting_lodge'));
   // The five landmarks are computer-only: the player's auto-build keeps its old wishlist (its few tries per plan
   // would otherwise be spent on landmarks it cannot site, and never reach barracks, a second town or the wonder)
   pick(
@@ -6295,7 +6366,7 @@ export function chooseAiBuild(
     have('park', stat.parks) < parkTarget &&
       (sys.avgPollution >= 12 || totalHousing >= 5 || (seniorCareBoost && aiDemo!.parkAccessPct < 60))
   );
-  pickAiPowerSource(pick, civ, era, sys.avgPollution, skip, pend, stat.unfinished, powerShort);
+  pickAiPowerSource(pick, civ, era, sys.avgPollution, skip, pend, stat.unfinished, powerShort, noFossil);
   // Expansion: computer civs found more towns as they grow (the cap is a function of pop). Site scans are costly.
   pick('town_hall', tallTowns && era >= 2 && o.tick % AI_GROWTH_CFG.townHallTryEvery === 0);
   pick(
@@ -6327,7 +6398,7 @@ export function chooseAiBuild(
     'recycling_center',
     have('recycling_center', stat.recyclingCenters) < tgt('recyclingCenter') && era >= 2 && pop >= 30
   );
-  pickAiWasteBuild(civ, pick, (st) => (pend[st] ?? 0) + (stat.unfinished[st] ?? 0));
+  pickAiWasteBuild(civ, pick, (st) => (pend[st] ?? 0) + (stat.unfinished[st] ?? 0), noFossil);
   pick('university', have('university', stat.universities) < universityTarget && era >= 2 && pop >= 36);
   pick(
     'metro_station',
@@ -6949,9 +7020,8 @@ function leisureShoreFit(ctx: WorldContext, civ: Civilization, x: number, y: num
       if (leisureShallow(c)) water++;
       else if (c.elevation === 1 && !leisureWater(c)) land++;
       else return null;
-      // A fish shoal is no reason to refuse a pier or a berth (the game's own placement rule allows it); coal, oil and every
-      // other deposit still are. [feat-resource-deposits-fish-game]
-      if ((c.resourceNode !== 'none' && c.resourceNode !== 'fish') || !leisureFree(ctx, civ, c, false)) return null;
+      // Never overwrite fish shoals, coal seams, oil fields, or any deposit when placing seaside piers or berths.
+      if (c.resourceNode !== 'none' || !leisureFree(ctx, civ, c, false)) return null;
     }
   }
   return { water, land };
@@ -8105,7 +8175,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
         seniorCareHealthDelta = Math.min(4, Math.round((avgCare - 65) * 0.1));
       }
     }
-    const peakHealthDelta = civ.utilityPeakReport?.residentialHealthDelta ?? 0;
+    const peakHealthDelta = (civ.utilityPeakReport?.residentialHealthDelta ?? 0) + getActiveDisasterModifiers(ctx, civ.id).healthDelta;
     // [review-fix] a persistent drain (unanswered medical calls, sickness; see emergencyResponse.ts addHealthDrain)
     // lowers the target so the 50/50 smoothing below cannot wash it out in two ticks.
     const clampedHealth = Math.max(
@@ -8231,7 +8301,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
       homePred: (t: Tile) => boolean,
       targetCap: number
     ): void => {
-      if (targetCap <= 0 || ctx.units.length >= 260) return;
+      if (targetCap <= 0 || countNonWildlifeUnits(ctx) >= 260) return;
       const existing = ctx.units.filter((u) => u.civId === civ.id && u.role === role).length;
       if (existing >= targetCap) return;
       let homeTile: Tile | undefined;
@@ -8280,7 +8350,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
     for (const line of civRoutedLines) {
       // [review-fix] Line vehicles (and the express bus / tram the Transit slider bills for) may use the municipal
       // reserve above the 260 ambient cap; before, a busy city (260+ units) never got its express vehicles but paid.
-      if (ctx.units.length >= MUNICIPAL_UNIT_CAP) break;
+      if (countNonWildlifeUnits(ctx) >= MUNICIPAL_UNIT_CAP) break;
       const role = lineRoleForMode(line.mode);
       if (!role) continue;
       // [feat-budget-emergency]
@@ -8293,7 +8363,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
       ).length;
       if (boundCount >= targetFleet) continue;
       const path = line.path!;
-      for (let k = boundCount; k < targetFleet && ctx.units.length < MUNICIPAL_UNIT_CAP; k++) {
+      for (let k = boundCount; k < targetFleet && countNonWildlifeUnits(ctx) < MUNICIPAL_UNIT_CAP; k++) {
         // [review-fix] Lines that share a route used to spawn their vehicles on the very same waypoint (ids 325/326 at
         // one point). Start from the even slot and walk along the path; take the first spot at least 2.5 tiles from any
         // same-kind vehicle, else (short routes) the spot farthest from all of them.
@@ -8409,7 +8479,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
     );
     let existingFerries = ctx.units.filter((u) => u.civId === civ.id && u.role === 'ferry').length;
     for (const fl of civFerryLines) {
-      if (existingFerries >= 4 || ctx.units.length >= 260) break;
+      if (existingFerries >= 4 || countNonWildlifeUnits(ctx) >= 260) break;
       const alreadyHas = ctx.units.some(
         (u) =>
           u.civId === civ.id &&
@@ -8448,7 +8518,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
     }
 
     // R2: Spawn Container Cargo Ships from active non-blockaded Cargo Seaports & Modular Cargo Quays
-    if ((stat.cargoSeaports > 0 || (civ.seaport?.cargoQuays ?? 0) > 0) && ctx.units.length < 260) {
+    if ((stat.cargoSeaports > 0 || (civ.seaport?.cargoQuays ?? 0) > 0) && countNonWildlifeUnits(ctx) < 260) {
       const modularCargoBoost = (civ.seaport?.tier ?? 0) >= 2 ? 1 : 0;
       const cargoCap = Math.min(5, stat.cargoSeaports * 2 + modularCargoBoost);
       const existingShips = ctx.units.filter(
@@ -8517,13 +8587,13 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
     }
 
     // Auto-dispatch Water Taxis & Gondolas across connected water_taxi_stop canal/river networks
-    if (ctx.units.length < 260) {
+    if (countNonWildlifeUnits(ctx) < 260) {
       const wtNet = findWaterTaxiNetwork(ctx.tiles, civ.id, civStructTiles);
       if (wtNet.clusters.length > 0) {
         const wtCap = Math.min(6, wtNet.stops.length);
         let existingTaxis = ctx.units.filter((u) => u.civId === civ.id && u.role === 'water_taxi').length;
         for (const cluster of wtNet.clusters) {
-          if (existingTaxis >= wtCap || ctx.units.length >= 260) break;
+          if (existingTaxis >= wtCap || countNonWildlifeUnits(ctx) >= 260) break;
           const wantedInCluster = Math.min(3, Math.max(1, Math.floor(cluster.length / 2)));
           let haveInCluster = 0;
           for (const st of cluster) {
@@ -8562,7 +8632,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
     }
 
     // Auto-dispatch chain-tagged Freight Semi-Trucks linking farms/mines/ports -> factories -> markets/seaports
-    if (civ.era >= 2 && ctx.units.length < 260) {
+    if (civ.era >= 2 && countNonWildlifeUnits(ctx) < 260) {
       const existingTrucks = ctx.units.filter((u) => u.civId === civ.id && u.role === 'freight_truck').length;
       const truckCap = 6;
       if (existingTrucks < truckCap) {
@@ -8625,7 +8695,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
         }
         if (sources.length > 0 && sinks.length > 0) {
           let spawnedHere = existingTrucks;
-          for (let i = 0; i < sinks.length && spawnedHere < truckCap && ctx.units.length < 260; i++) {
+          for (let i = 0; i < sinks.length && spawnedHere < truckCap && countNonWildlifeUnits(ctx) < 260; i++) {
             const dst = sinks[(existingTrucks + i) % sinks.length];
             const src = sources.find((s) => s.chain === dst.chain) ?? sources[i % sources.length];
             if (src.road.x === dst.road.x && src.road.y === dst.road.y) continue;
@@ -8675,7 +8745,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
     }
 
     // Spawn Ocean Cruise Ships from active non-blockaded Coastal Cruise Terminals & Modular Cruise Piers
-    if (stat.cruiseTerminals > 0 && ctx.units.length < 260) {
+    if (stat.cruiseTerminals > 0 && countNonWildlifeUnits(ctx) < 260) {
       const cruiseCap = Math.min(4, stat.cruiseTerminals * 2);
       const existingCruiseShips = ctx.units.filter(
         (u) => u.civId === civ.id && u.role === 'cruise_ship'
@@ -8754,9 +8824,8 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
       );
     }
 
-    // [feat-resource-deposits-fish-game] The player's finished lodges keep a small herd of deer alive around them. The
-    // list is the census's, so nothing here scans the map; rivals (and captured lodges) never get a herd.
-    if (civ.id === ctx.chosenCivId && stat.huntingLodgeTiles.length > 0) stepHerds(ctx, civ, stat.huntingLodgeTiles);
+    // [feat-resource-deposits-fish-game] Every living civ's finished lodges keep a small herd of deer alive around them.
+    if (stat.huntingLodgeTiles.length > 0) stepHerds(ctx, civ, stat.huntingLodgeTiles);
 
     // Spawn citizens / boats / specialists when food & housing allow
     const maxAgentsPerCiv = aiMaxAgentsPerCiv(civ.era, civ.population, stat.barracks, civ.id !== ctx.chosenCivId);
@@ -8794,7 +8863,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
     // boat above). Only the player's lodges count; a rival never gets here.
     if (
       makeRoomFor === null &&
-      civ.id === ctx.chosenCivId &&
+      civ.isAlive &&
       stat.huntingLodges > 0 &&
       civ.capital &&
       civ.food >= 22 &&
@@ -8841,8 +8910,8 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
         role = 'airship';
       } else if (rc('boat') < stat.docks && ctx.rng() < 0.7) {
         role = 'boat';
-      } else if (civ.id === ctx.chosenCivId && rc('hunter') + huntersAdded < stat.huntingLodges) {
-        role = 'hunter'; // [feat-resource-deposits-fish-game] one hunter per finished Hunting Lodge, the player's only
+      } else if (rc('hunter') + huntersAdded < stat.huntingLodges) {
+        role = 'hunter';
       } else if (rc('warship') < stat.docks + stat.seaForts) {
         role = 'warship';
       } else if (rc('trader') < stat.markets + stat.banks + stat.emporiums + stat.taverns + Math.max(0, stat.halls - 1)) {

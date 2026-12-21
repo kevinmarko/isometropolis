@@ -23,6 +23,7 @@ import {
   type WorldContext,
 } from '../types.ts';
 import { isMultiTilePrimary } from './constants.ts';
+import { countNonWildlifeUnits } from './hunting.ts';
 import {
   ANNOUNCE_TICKS,
   ARRIVE_TICKS,
@@ -531,7 +532,7 @@ export function ensureParadeFloats(ctx: WorldContext, ev: CityEvent): void {
   const civ = ctx.getCiv(ev.civId);
   const start = ev.route[0];
   for (let slot = 0; slot < PARADE_FLOAT_COUNT; slot++) {
-    if (have.has(slot) || ctx.units.length >= 260) continue;
+    if (have.has(slot) || countNonWildlifeUnits(ctx) >= 260) continue;
     const float: Omit<UnitAgent, 'id'> = {
       role: 'parade_float',
       civId: ev.civId,

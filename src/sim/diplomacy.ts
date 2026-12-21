@@ -12,6 +12,7 @@ import type { CitySystemsReport } from './citySystems.ts';
 import { upsertCharterBuff } from './factions.ts';
 import { applyFlatTaxRate } from './macroFinance.ts';
 import { eraWeight } from './constants.ts';
+import { stepRegionalMegaprojectTick } from './regionalMegaprojects.ts';
 
 function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
@@ -235,6 +236,83 @@ export function scanTransboundaryPollution(tiles: Tile[][]): {
   return { pairSpillover, sentByCiv, receivedByCiv };
 }
 
+/**
+ * Scans coal seams, oil fields, and fish shoals within 14 tiles of multiple living civilizations' cities
+ * to quantify territorial resource competition (`0..20`).
+ */
+export function scanContestedResources(ctx: Pick<WorldContext, 'tiles' | 'civs'>): Map<string, number> {
+  const pairScore = new Map<string, number>();
+  const aliveCivs = ctx.civs.filter((c) => c.isAlive);
+  if (aliveCivs.length < 2) return pairScore;
+
+  const tiles = ctx.tiles;
+  const h = tiles.length;
+  const w = tiles[0]?.length ?? 0;
+  // Sample strategic deposits in 2-tile stride or check within 16 tiles of each civ's cities (fast, O(cities))
+  const seenTiles = new Set<number>();
+  const deposits: Tile[] = [];
+  for (const civ of aliveCivs) {
+    const anchors = civ.cities.length > 0 ? civ.cities : civ.capital ? [civ.capital] : [];
+    for (const c of anchors) {
+      const minY = Math.max(0, c.y - 16);
+      const maxY = Math.min(h - 1, c.y + 16);
+      const minX = Math.max(0, c.x - 16);
+      const maxX = Math.min(w - 1, c.x + 16);
+      for (let y = minY; y <= maxY; y++) {
+        const row = tiles[y];
+        for (let x = minX; x <= maxX; x++) {
+          const t = row[x];
+          if (
+            t.resourceNode === 'coal' ||
+            t.resourceNode === 'oil' ||
+            t.resourceNode === 'fish'
+          ) {
+            const k = y * 4096 + x;
+            if (!seenTiles.has(k)) {
+              seenTiles.add(k);
+              deposits.push(t);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  for (const dep of deposits) {
+    const nearCivs: number[] = [];
+    for (const civ of aliveCivs) {
+      const anchors = civ.cities.length > 0 ? civ.cities : civ.capital ? [civ.capital] : [];
+      const close =
+        dep.ownerCivId === civ.id ||
+        anchors.some((a) => Math.hypot(a.x - dep.x, a.y - dep.y) <= 16);
+      if (close) nearCivs.push(civ.id);
+    }
+    if (nearCivs.length < 2) continue;
+    const weight = dep.resourceNode === 'oil' ? 3 : dep.resourceNode === 'coal' ? 2 : 1;
+    for (let i = 0; i < nearCivs.length; i++) {
+      for (let j = i + 1; j < nearCivs.length; j++) {
+        const a = Math.min(nearCivs[i], nearCivs[j]);
+        const b = Math.max(nearCivs[i], nearCivs[j]);
+        const key = `${a}:${b}`;
+        pairScore.set(key, Math.min(20, (pairScore.get(key) ?? 0) + weight));
+      }
+    }
+  }
+  return pairScore;
+}
+
+export function computeResourceLeverage(exporter: Civilization, importer: Civilization): string | undefined {
+  const has = (civ: Civilization, k: 'coal_fuel' | 'crude_oil' | 'refined_fuel' | 'fresh_seafood_game'): boolean =>
+    Boolean(civ.businessEcosystem?.commodityFlows.some((f) => f.commodity === k && f.supplierCount > 0));
+  const edges: string[] = [];
+  if (has(exporter, 'refined_fuel') && !has(importer, 'refined_fuel')) edges.push('Refined Fuel');
+  else if (has(exporter, 'crude_oil') && !has(importer, 'crude_oil')) edges.push('Oil');
+  if (has(exporter, 'coal_fuel') && !has(importer, 'coal_fuel')) edges.push('Coal');
+  if (has(exporter, 'fresh_seafood_game') && !has(importer, 'fresh_seafood_game')) edges.push('Fish & Game');
+  if (edges.length === 0) return undefined;
+  return `${edges.slice(0, 2).join(' & ')} Exporter`;
+}
+
 export const SANCTION_TRADE_ROUTE_MULT = 0.35;
 
 export function isSanctionActiveBetween(a: Civilization, b: Civilization): boolean {
@@ -273,7 +351,12 @@ export function getBilateralTradeMultiplier(a: Civilization, b: Civilization): n
 
   let mult = 1.0;
   if (embargo) mult *= 0.55;
-  if (sanction) mult *= SANCTION_TRADE_ROUTE_MULT;
+  if (sanction) {
+    const leveraged = Boolean(
+      (stAB?.sanctionActive && stAB.resourceLeverage) || (stBA?.sanctionActive && stBA.resourceLeverage)
+    );
+    mult *= leveraged ? 0.22 : SANCTION_TRADE_ROUTE_MULT;
+  }
   if (compact) mult *= 1.25;
   if (avgTrust >= 75) mult *= 1.1;
   else if (avgTrust < 32) mult *= 0.82;
@@ -542,6 +625,7 @@ export function stepDiplomacyAndCompetitionTick(
   systemsByCiv?: Map<number, CitySystemsReport>
 ): void {
   const spillover = scanTransboundaryPollution(ctx.tiles);
+  const contestedResources = scanContestedResources(ctx);
   const aliveCivs = ctx.civs.filter((c) => c.isAlive);
 
   // 0) Sanctions end with their target: a fallen realm can't be traded with, so drop the flag (and its industry
@@ -573,6 +657,9 @@ export function stepDiplomacyAndCompetitionTick(
 
       const smogAtoB = spillover.pairSpillover.get(`${a.id}->${b.id}`) ?? 0;
       const smogBtoA = spillover.pairSpillover.get(`${b.id}->${a.id}`) ?? 0;
+      const resFriction = contestedResources.get(`${Math.min(a.id, b.id)}:${Math.max(a.id, b.id)}`) ?? 0;
+      const levAoverB = computeResourceLeverage(a, b);
+      const levBoverA = computeResourceLeverage(b, a);
 
       const sharedRoute = ctx.tradeRoutes.some(
         (r) =>
@@ -624,6 +711,11 @@ export function stepDiplomacyAndCompetitionTick(
         } else if (smogFromSubject < 0) {
           target += 5;
           notes.push('+Greenbelt Border');
+        }
+        if (resFriction >= 4 && rel !== 'alliance') {
+          const rfPen = Math.min(10, Math.round(resFriction * 0.45));
+          target -= rfPen;
+          notes.push(`-${rfPen} Contested Resources`);
         }
         return {
           target: clamp(target, 5, 98),
@@ -732,6 +824,8 @@ export function stepDiplomacyAndCompetitionTick(
         sanctionActive: Boolean(prevAB.sanctionActive), // one-sided: set only on the imposer's standing
         envoyCooldown: nextCooldownAB,
         driverSummary: summaryBofA,
+        ...(resFriction > 0 ? { resourceFriction: resFriction } : {}),
+        ...(levAoverB ? { resourceLeverage: levAoverB } : {}),
       };
       b.diplomacyStandings[a.id] = {
         otherCivId: a.id,
@@ -744,6 +838,8 @@ export function stepDiplomacyAndCompetitionTick(
         sanctionActive: Boolean(prevBA.sanctionActive),
         envoyCooldown: nextCooldownBA,
         driverSummary: summaryAofB,
+        ...(resFriction > 0 ? { resourceFriction: resFriction } : {}),
+        ...(levBoverA ? { resourceLeverage: levBoverA } : {}),
       };
 
       // Warm high-trust peaceful/balanced neighbors into automatic Trade Pact offers
@@ -905,4 +1001,7 @@ export function stepDiplomacyAndCompetitionTick(
       ctx.getCiv(ctx.chosenCivId)?.capital ?? undefined
     );
   }
+
+  // 4) Step Shared or Contested Regional Megaprojects
+  stepRegionalMegaprojectTick(ctx, systemsByCiv);
 }

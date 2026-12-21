@@ -78,6 +78,7 @@ export const HEAVY_TESTS = [
   'src/__tests__/crisisToggles.test.ts', // ~40 s: 120-tick + 2x 60-tick showcase runs with crisis switches
   'src/__tests__/tickSlicing.test.ts', // ~15 s: sliced vs synchronous macro tick, showcase city stepped twice
   'src/__tests__/neighbourhoodSig.test.ts', // ~9 s: 300+ far-ring edits, each rebuilding a showcase chunk's buildings
+  'src/__tests__/reviewFixS2Sim.test.ts', // ~10 s: showcase busy city 260+ units transit sim
   // whole-showcase sim runs split out of their fast files (each passes SHOWCASE_SIM_TIMEOUT_MS)
   'src/__tests__/showcasePacing.showcase.test.ts', // one shared 120-tick showcase run: no war on the player + raid pacing
   'src/__tests__/gridCrisesScale.showcase.test.ts', // ~31 s: 60-84 showcase ticks of grid / water load

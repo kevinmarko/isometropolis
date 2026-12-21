@@ -27,6 +27,7 @@ import {
 } from './maritime.ts';
 import { findWaterTaxiNetwork, isWaterTaxiNavigable } from './canalsAndFlood.ts';
 import { recordFreightDeliveryProfit } from './exportContracts.ts';
+import { hasRefinedFuelSupply } from './businessEcosystem.ts';
 import { getDrawbridgeLiftPhase, unitsWaitingAtBridge } from '../render3d/dynamic/drawbridgeState.ts';
 import { getDeityModifiers } from './pantheon.ts';
 import { builderProgressPerSecond } from './construction.ts';
@@ -1198,7 +1199,7 @@ function hunterRetires(u: UnitAgent, civ: Civilization): void {
 export function stepHunter(ctx: WorldContext, u: UnitAgent, civ: Civilization, dt: number): boolean {
   const lodge = tileAt(ctx.tiles, u.homeX + 0.5, u.homeY + 0.5);
   if (
-    civ.id !== ctx.chosenCivId ||
+    !civ.isAlive ||
     !lodge ||
     lodge.structure !== 'hunting_lodge' ||
     lodge.buildProgress < 100 ||
@@ -1487,7 +1488,8 @@ function stepCargoShipUnit(ctx: WorldContext, u: UnitAgent, civ: Civilization, d
     u.animPhase += dt * 2;
     return;
   }
-  const speed = (2.5 + eraWeight(civ.era) * 0.35) * (civ.deityAspect === 'ocean_sovereign' ? 1.15 : 1.0);
+  const fuelMult = hasRefinedFuelSupply(civ) ? 1.1 : 1.0;
+  const speed = (2.5 + eraWeight(civ.era) * 0.35) * (civ.deityAspect === 'ocean_sovereign' ? 1.15 : 1.0) * fuelMult;
   const { w: pw, h: ph } = getMultiTileSize(homePort);
 
   const curX = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(u.x)));
@@ -1578,7 +1580,8 @@ function stepCargoShipUnit(ctx: WorldContext, u: UnitAgent, civ: Civilization, d
     const partnerOk =
       u.carryAmount <= 0 || areCivsNonHostile(ctx, civ.id, Math.round(u.carryAmount));
     if (partnerOk) {
-      civ.gold += 3 + eraWeight(civ.era);
+      const cargoBonus = hasRefinedFuelSupply(civ) ? 1.15 : 1.0;
+      civ.gold += (3 + eraWeight(civ.era)) * cargoBonus;
       civ.knowledge += 0.8;
       ctx.spawnEffect({
         type: 'spark',
@@ -1943,7 +1946,8 @@ function stepFreightTruckUnit(ctx: WorldContext, u: UnitAgent, civ: Civilization
     return;
   }
 
-  const speed = 2.6 + eraWeight(civ.era) * 0.25;
+  const fuelSupply = hasRefinedFuelSupply(civ);
+  const speed = (2.6 + eraWeight(civ.era) * 0.25) * (fuelSupply ? 1.1 : 1.0);
   u.animPhase += dt * 4;
 
   if (!u.cachedPath || u.cachedPath.length < 1) {
@@ -1976,7 +1980,7 @@ function stepFreightTruckUnit(ctx: WorldContext, u: UnitAgent, civ: Civilization
     idx++;
     if (idx >= path.length) {
       const chain = u.cargoChain ?? 'food';
-      const val = u.cargoValue ?? 2.0;
+      const val = (u.cargoValue ?? 2.0) * (fuelSupply ? 1.15 : 1.0);
       if (u.state !== 'return') {
         recordFreightDeliveryProfit(civ, chain, val, 1);
         ctx.spawnEffect({

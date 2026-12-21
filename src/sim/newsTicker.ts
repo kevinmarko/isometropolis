@@ -1,5 +1,6 @@
 import { FACTION_DEFS, FACTION_ORDER } from './factions.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
+import { DISASTER_DEFS } from './telegraphedDisasters.ts';
 // [feat-budget-emergency]
 import { civicHazardHeadlines } from './emergencyResponse.ts';
 // [/feat-budget-emergency]
@@ -435,6 +436,28 @@ export function generateCityHeadlines(ctx: WorldContext): NewsHeadline[] {
           : 'good',
       actionKind: 'city_hall',
     });
+  }
+
+  const activeDis = ctx.activeDisaster;
+  if (activeDis && isCrisisEnabled(ctx, 'disasters') && activeDis.targetCivId === chosen.id) {
+    const def = DISASTER_DEFS[activeDis.kind];
+    if (activeDis.stage === 'warning') {
+      headlines.push({
+        id: `tdis-warn-${activeDis.id}-${activeDis.ticksRemainingInStage}`,
+        text: `${def.icon} EARLY WARNING (${activeDis.ticksRemainingInStage}t): ${def.title} approaching! Choose a preparation plan in Emergency Dispatch.`,
+        severity: 'warn',
+        focusTile: activeDis.center,
+        actionKind: 'city_hall',
+      });
+    } else if (activeDis.stage === 'impact') {
+      headlines.push({
+        id: `tdis-imp-${activeDis.id}-${activeDis.ticksRemainingInStage}`,
+        text: `${def.icon} ${def.title.toUpperCase()} IMPACT (${activeDis.ticksRemainingInStage}t): ${def.impactHeadline}`,
+        severity: 'urgent',
+        focusTile: activeDis.center,
+        actionKind: 'city_hall',
+      });
+    }
   }
 
   const haz = chosen.hazardReport;

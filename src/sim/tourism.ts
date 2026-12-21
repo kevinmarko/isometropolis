@@ -2211,6 +2211,7 @@ export function evaluateCivTourism(
   // [feat-aviation] modular airport complexes add arrival weight by tier (18 / 58 / 135)
   const modularAirportRaw = aviationArrivalWeight(civ);
   // [/feat-aviation]
+  const aviationFuelMult = civ.aviation?.fuelBoosted ? 1.15 : 1.0;
   const airportArrivals =
     airportTotal === 0 && modularAirportRaw === 0
       ? 0
@@ -2221,7 +2222,8 @@ export function evaluateCivTourism(
             domesticAirRoutes * 24 +
             externalAirRoutes * 32) *
             appealMult *
-            transitReachMult
+            transitReachMult *
+            aviationFuelMult
         );
 
   // [feat-living-waterfronts] nature reserve complexes draw nature tourists (sim/natureReserve.ts). They carry their

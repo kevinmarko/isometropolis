@@ -386,6 +386,7 @@ export function tickEnvoyCooldowns(target: Civilization | Pick<WorldContext, 'ci
 
 export interface ActiveSanctionEffects {
   activeSanctionCount: number;
+  leveragedSanctionCount: number;
   domesticIndustryMult: number;
   exportDragMult: number;
   diplomaticFrictionBonus: number;
@@ -470,10 +471,12 @@ export function getActiveSanctionEffects(
   civ: Pick<Civilization, 'diplomacyStandings'> & Partial<Pick<Civilization, 'relations'>>
 ): ActiveSanctionEffects {
   let activeSanctionCount = 0;
+  let leveragedSanctionCount = 0;
   let industrySanctionCount = 0;
   for (const [k, st] of Object.entries(civ.diplomacyStandings ?? {})) {
     if (st?.sanctionActive) {
       activeSanctionCount++;
+      if (st.resourceLeverage) leveragedSanctionCount++;
       const otherId = Number(k);
       const rel = civ.relations?.[otherId] ?? 'neutral';
       if (rel !== 'war') {
@@ -491,10 +494,30 @@ export function getActiveSanctionEffects(
 
   return {
     activeSanctionCount,
+    leveragedSanctionCount,
     domesticIndustryMult,
     exportDragMult,
     diplomaticFrictionBonus,
   };
+}
+
+/**
+ * Extra export-route drag suffered by a civilization targeted by another realm's
+ * Trade Sanctions backed by strategic resource leverage (Coal / Oil / Refined Fuel / Fish & Game).
+ */
+export function getIncomingLeveragedSanctionDrag(
+  ctx: Pick<WorldContext, 'civs'>,
+  targetCiv: Pick<Civilization, 'id'>
+): number {
+  let count = 0;
+  for (const other of ctx.civs) {
+    if (!other.isAlive || other.id === targetCiv.id) continue;
+    const st = other.diplomacyStandings?.[targetCiv.id];
+    if (st?.sanctionActive && st.resourceLeverage) {
+      count++;
+    }
+  }
+  return count === 0 ? 1 : Number(Math.max(0.64, 1 - count * 0.12).toFixed(3));
 }
 
 // ============================================================================

@@ -342,6 +342,8 @@ interface HistoryEntry {
   label: string;
   patch?: EditPatch;
   snapshot?: WorldSnapshot;
+  draftBefore?: DraftPlan;
+  draftAfter?: DraftPlan;
 }
 import { noteUnitSpawned, stepUnitsRealtime } from './units.ts';
 import { resetIncidentRuntime, stepIncidentsRealtime, stepIncidentsTick } from './incidents.ts';
@@ -489,13 +491,44 @@ import {
   isReservedDeposit,
 } from './mineSites.ts';
 import { FISH_TILE_FULL } from './fishing.ts';
+import { countNonWildlifeUnits } from './hunting.ts';
 import { stepFishAndGameTick } from './foodSources.ts';
+import { hasRefinedFuelSupply } from './businessEcosystem.ts';
+import {
+  chooseDisasterResponse as chooseTelegraphedDisasterResponse,
+  cloneTelegraphedDisaster,
+  sanitizeTelegraphedDisaster,
+  startTelegraphedDisaster as triggerTelegraphedDisaster,
+} from './telegraphedDisasters.ts';
+import {
+  cloneRegionalMegaproject,
+  contributeToRegionalMegaproject as fundRegionalMegaproject,
+  launchRegionalMegaproject as startRegionalMegaproject,
+  pruneInvalidJointPacts,
+  sanitizeCompletedMegaprojects,
+  sanitizeRegionalMegaproject,
+  toggleJointMegaprojectPact as switchJointMegaprojectPact,
+} from './regionalMegaprojects.ts';
+import {
+  cloneDraftPlan,
+  commitDraftPlan as executeDraftPlanCommit,
+  createEmptyDraftPlan,
+  sanitizeDraftPlan,
+  type DraftCommitResult,
+} from './draftPlan.ts';
 import { resolveBuildingPlacementRot, usesAutoAlignmentRot } from './stationAlignment.ts';
 import { CASINO_THEMES } from './nightlife.ts';
 import {
   type CityIncident,
   type CityEvent,
   ActiveScenarioState,
+  CompletedMegaprojectRecord,
+  DisasterResponseChoice,
+  DraftPlan,
+  RegionalMegaproject,
+  RegionalMegaprojectKind,
+  TelegraphedDisaster,
+  TelegraphedDisasterKind,
   AdvisorPetition,
   AerialLineKind,
   AerialTransitLine,
@@ -1218,6 +1251,11 @@ export class WorldState implements WorldContext {
   public pendingWarNews: import('../types.ts').WarNewsEvents | undefined = undefined;
   public activeScenario: ActiveScenarioState | null = null;
   public activeRegionalBid: import('../types.ts').ActiveRegionalBid | null = null;
+  public activeDisaster: TelegraphedDisaster | null = null;
+  public lastDisasterEndTick: number | undefined = undefined;
+  public activeRegionalMegaproject: RegionalMegaproject | null = null;
+  public completedRegionalMegaprojects: CompletedMegaprojectRecord[] = [];
+  public draftPlan: DraftPlan = createEmptyDraftPlan();
   public newsFeed: NewsHeadline[] = [];
   public odFlowIndex: Map<string, SimulatedOdFlow[]> = new Map();
   public commuteStatsByCiv: Map<number, CommuteStats> = new Map();
@@ -1506,7 +1544,7 @@ export class WorldState implements WorldContext {
       (u) => u.hp > 0 && u.civId === chosen.id && u.role === 'parade_float' && !u.lineId?.startsWith('parade:')
     ).length;
     const toSpawn = Math.max(0, bonuses.paradeFloatCount - existingFloats);
-    for (let i = 0; i < toSpawn && this.units.length < 260; i++) {
+    for (let i = 0; i < toSpawn && countNonWildlifeUnits(this) < 260; i++) {
       const spot =
         roadCandidates[Math.floor((i * roadCandidates.length) / Math.max(1, toSpawn))] ??
         (chosen.capital ? this.tiles[chosen.capital.y]?.[chosen.capital.x] : undefined);
@@ -1874,6 +1912,7 @@ export class WorldState implements WorldContext {
       endAiWarsOnPlayer(this);
     }
     if (turnedOff.includes('disasters')) {
+      this.activeDisaster = null;
       for (let y = 0; y < this.tiles.length; y++) {
         const row = this.tiles[y];
         for (let x = 0; x < row.length; x++) {
@@ -2377,6 +2416,9 @@ export class WorldState implements WorldContext {
             : 'signed neutrality with';
     this.addChronicle(`${a.name} ${label} ${b.name}.`, relation === 'war' ? 'warn' : 'good');
     if (relation === 'war') {
+      if (this.activeRegionalMegaproject) {
+        pruneInvalidJointPacts(this, this.activeRegionalMegaproject);
+      }
       this.transitLines = this.transitLines.filter((l) => {
         const fromOwner = this.tiles[l.from.y]?.[l.from.x]?.ownerCivId ?? l.civId;
         const toOwner = this.tiles[l.to.y]?.[l.to.x]?.ownerCivId ?? l.civId;
@@ -2391,6 +2433,35 @@ export class WorldState implements WorldContext {
 
   public boostRegionalBid(mode: 'gold' | 'faith' = 'gold'): { ok: boolean; message: string } {
     return boostActiveRegionalBid(this, this.chosenCivId, mode);
+  }
+
+  public chooseDisasterResponse(choice: DisasterResponseChoice): { ok: boolean; message: string } {
+    return chooseTelegraphedDisasterResponse(this, choice);
+  }
+
+  public startTelegraphedDisaster(
+    kind: TelegraphedDisasterKind,
+    center?: Coord
+  ): TelegraphedDisaster | null {
+    return triggerTelegraphedDisaster(this, kind, center);
+  }
+
+  public launchRegionalMegaproject(kind: RegionalMegaprojectKind): { ok: boolean; message: string } {
+    return startRegionalMegaproject(this, kind, this.chosenCivId);
+  }
+
+  public contributeToRegionalMegaproject(
+    mode: 'gold' | 'materials' | 'lore' = 'gold'
+  ): { ok: boolean; message: string } {
+    return fundRegionalMegaproject(this, this.chosenCivId, mode);
+  }
+
+  public toggleJointMegaprojectPact(partnerCivId: number): { ok: boolean; message: string } {
+    return switchJointMegaprojectPact(this, this.chosenCivId, partnerCivId);
+  }
+
+  public commitDraftPlan(): DraftCommitResult {
+    return executeDraftPlanCommit(this, this.draftPlan);
   }
 
   public executeDiplomacyAction(
@@ -2658,6 +2729,7 @@ export class WorldState implements WorldContext {
       for (let i = 1; i < c.cities.length; i++) {
         const mode = hasAirdock.has(c.id) ? 'air' : 'land';
         const intlAirMult = mode === 'air' && hasIntlAirport.has(c.id) ? 1.35 : 1.0;
+        const fuelAirMult = mode === 'air' && hasRefinedFuelSupply(c) ? 1.12 : 1.0;
         routes.push({
           id: `dom-${c.id}-${i}`,
           fromCivId: c.id,
@@ -2666,7 +2738,7 @@ export class WorldState implements WorldContext {
           toCity: { ...c.cities[i] },
           mode,
           goldPerTick: Number(
-            (mode === 'air' ? (4 + eraWeight(c.era) * 0.7) * intlAirMult : 2.5 + eraWeight(c.era) * 0.5).toFixed(1)
+            (mode === 'air' ? (4 + eraWeight(c.era) * 0.7) * intlAirMult * fuelAirMult : 2.5 + eraWeight(c.era) * 0.5).toFixed(1)
           ),
           active: true,
         });
@@ -2692,14 +2764,23 @@ export class WorldState implements WorldContext {
         if (!anyMarketOrPort) continue;
         const mode = bothAir ? 'air' : bothSea ? 'sea' : 'land';
         const intlAirMult = mode === 'air' && (hasIntlAirport.has(a.id) || hasIntlAirport.has(b.id)) ? 1.35 : 1.0;
+        const fuelAirMult =
+          mode === 'air' && (hasRefinedFuelSupply(a) || hasRefinedFuelSupply(b)) ? 1.12 : 1.0;
+        const hasResource = (civ: Civilization, kind: 'coal_fuel' | 'crude_oil' | 'refined_fuel' | 'fresh_seafood_game'): boolean =>
+          Boolean(civ.businessEcosystem?.commodityFlows.some((f) => f.commodity === kind && f.supplierCount > 0));
+        const complementaryResource = (['coal_fuel', 'crude_oil', 'refined_fuel', 'fresh_seafood_game'] as const).some(
+          (k) => hasResource(a, k) !== hasResource(b, k)
+        );
+        const resourceTradeMult = complementaryResource ? 1.15 : 1.0;
         const base =
           mode === 'air'
-            ? (6 + (eraWeight(a.era) + eraWeight(b.era)) * 0.8) * intlAirMult
+            ? (6 + (eraWeight(a.era) + eraWeight(b.era)) * 0.8) * intlAirMult * fuelAirMult
             : mode === 'sea'
               ? 4.5 + (eraWeight(a.era) + eraWeight(b.era)) * 0.6
               : 3.5 + (eraWeight(a.era) + eraWeight(b.era)) * 0.5;
         const allianceMult = rel === 'alliance' ? 1.25 : 1.0;
-        const diploTradeMult = getBilateralTradeMultiplier(a, b);
+        const hsrBonus = 1 + Math.min(0.25, ((a.hsrBorderLinks ?? 0) + (b.hsrBorderLinks ?? 0)) * 0.05);
+        const diploTradeMult = getBilateralTradeMultiplier(a, b) * resourceTradeMult * hsrBonus;
         const sanctionBaked = isSanctionActiveBetween(a, b);
         const relicMult =
           mode === 'sea' && (a.id === this.chosenCivId || b.id === this.chosenCivId)
@@ -4761,6 +4842,14 @@ export class WorldState implements WorldContext {
     this.pushEditHistory(label, cap);
     return { result, kept: true };
   }
+
+  /** Attaches draft-plan before/after snapshots to the most recent undo entry (used by `commitDraftPlan`). */
+  public attachLastUndoDraftPlan(before: DraftPlan, after: DraftPlan): void {
+    const top = this.undoStack[this.undoStack.length - 1];
+    if (!top) return;
+    top.draftBefore = cloneDraftPlan(before);
+    top.draftAfter = cloneDraftPlan(after);
+  }
   // [/feat-blueprints]
 
   /** Write one side of an edit diff and bring the derived city state, render caches and trade routes up to date. */
@@ -4824,12 +4913,14 @@ export class WorldState implements WorldContext {
     const preservedAutoBuild = new Map(this.civs.map((c) => [c.id, c.autoBuild]));
     const preservedCrisis = { ...this.crisisSettings };
     const preservedYearLength = this.yearLengthTicks;
+    const preservedDraftPlan = cloneDraftPlan(this.draftPlan);
     const undoStack = this.undoStack;
     const redoStack = this.redoStack;
     this.restoreFromSnapshot(snapshot);
     this.undoStack = undoStack;
     this.redoStack = redoStack;
     this.crisisSettings = preservedCrisis;
+    this.draftPlan = preservedDraftPlan;
     this.setYearLengthTicks(preservedYearLength); // a player setting, like the crisis switches: undo keeps it
     for (const c of this.civs) {
       const saved = preservedAutoBuild.get(c.id);
@@ -4844,6 +4935,7 @@ export class WorldState implements WorldContext {
     if (!entry) return { restored: false };
     if (entry.patch) {
       this.applyHistoryPatch(entry.patch, 'before');
+      if (entry.draftBefore) this.draftPlan = cloneDraftPlan(entry.draftBefore);
       this.redoStack.push(entry);
     } else if (entry.snapshot) {
       this.redoStack.push({ label: entry.label, snapshot: this.toSnapshot() });
@@ -4859,6 +4951,7 @@ export class WorldState implements WorldContext {
     if (!entry) return { restored: false };
     if (entry.patch) {
       this.applyHistoryPatch(entry.patch, 'after');
+      if (entry.draftAfter) this.draftPlan = cloneDraftPlan(entry.draftAfter);
       this.undoStack.push(entry);
     } else if (entry.snapshot) {
       this.undoStack.push({ label: entry.label, snapshot: this.toSnapshot() });
@@ -6449,6 +6542,7 @@ export class WorldState implements WorldContext {
       const n = plan.build.length;
       const cost = this.infiniteMana ? { wood: 0, stone: 0, gold: 0 } : plan.cost;
       const afford = chosen.wood >= cost.wood && chosen.stone >= cost.stone && chosen.gold >= cost.gold;
+      const okValid = Boolean(opts?.ignoreAffordability) || afford;
       return {
         totalFaith: 0,
         woodCost: cost.wood,
@@ -6456,7 +6550,7 @@ export class WorldState implements WorldContext {
         goldCost: cost.gold,
         housingDelta: 0,
         jobsDelta: 0,
-        validTiles: afford ? n : 0,
+        validTiles: okValid ? n : 0,
         label: n === 0 ? 'Nothing to build' : afford ? `${n} Elevated Rail` : `Can't afford ${n} Elevated Rail`,
       };
     }
@@ -6545,6 +6639,7 @@ export class WorldState implements WorldContext {
       const n = plan.build.length;
       const cost = this.infiniteMana ? { wood: 0, stone: 0, gold: 0 } : plan.cost;
       const afford = chosen.wood >= cost.wood && chosen.stone >= cost.stone && chosen.gold >= cost.gold;
+      const okValid = Boolean(opts?.ignoreAffordability) || afford;
       return {
         totalFaith: 0,
         woodCost: cost.wood,
@@ -6552,7 +6647,7 @@ export class WorldState implements WorldContext {
         goldCost: cost.gold,
         housingDelta: 0,
         jobsDelta: 0,
-        validTiles: afford ? n : 0,
+        validTiles: okValid ? n : 0,
         label: n === 0 ? 'Nothing to build' : afford ? `${n} Bullet Rail` : `Can't afford ${n} Bullet Rail`,
       };
     }
@@ -6568,6 +6663,7 @@ export class WorldState implements WorldContext {
       if (!plan.valid) return emptyDetails(plan.reason ?? 'Invalid aerial line');
       const cost = this.infiniteMana ? { wood: 0, stone: 0, gold: 0 } : plan.cost;
       const afford = chosen.wood >= cost.wood && chosen.stone >= cost.stone && chosen.gold >= cost.gold;
+      const okValid = Boolean(opts?.ignoreAffordability) || afford;
       return {
         totalFaith: 0,
         woodCost: cost.wood,
@@ -6575,7 +6671,7 @@ export class WorldState implements WorldContext {
         goldCost: cost.gold,
         housingDelta: 0,
         jobsDelta: (plan.placeStartStation ? 2 : 0) + (plan.placeEndStation ? 2 : 0),
-        validTiles: afford ? plan.spanTiles : 0,
+        validTiles: okValid ? plan.spanTiles : 0,
         label: afford
           ? `${kind === 'funicular' ? 'Funicular' : kind === 'cable_car' ? 'Cable Car' : 'Gondola'} (${plan.spanTiles} tiles)`
           : `Can't afford (${cost.wood}🪵 ${cost.stone}🪨 ${cost.gold}🪙)`,
@@ -6590,6 +6686,7 @@ export class WorldState implements WorldContext {
       if (!plan.valid) return emptyDetails(plan.reason ?? 'Invalid tunnel bore');
       const cost = this.infiniteMana ? { wood: 0, stone: 0, gold: 0 } : plan.cost;
       const afford = chosen.wood >= cost.wood && chosen.stone >= cost.stone && chosen.gold >= cost.gold;
+      const okValid = Boolean(opts?.ignoreAffordability) || afford;
       const len = plan.interior.length + 2;
       const kindLabel = plan.boreKind === 'underwater' ? 'Underwater' : 'Mountain';
       return {
@@ -6599,7 +6696,7 @@ export class WorldState implements WorldContext {
         goldCost: cost.gold,
         housingDelta: 0,
         jobsDelta: 0,
-        validTiles: afford ? len : 0,
+        validTiles: okValid ? len : 0,
         label: afford
           ? `${kindLabel} ${kind === 'rail' ? 'Rail' : 'Road'} Tunnel (${len})`
           : `Can't afford tunnel`,
@@ -6613,6 +6710,7 @@ export class WorldState implements WorldContext {
       if (!plan.valid) return emptyDetails(plan.reason ?? 'Blocked');
       const cost = this.infiniteMana ? { wood: 0, stone: 0, gold: 0 } : plan.cost;
       const afford = chosen.wood >= cost.wood && chosen.stone >= cost.stone && chosen.gold >= cost.gold;
+      const okValid = Boolean(opts?.ignoreAffordability) || afford;
       return {
         totalFaith: 0,
         woodCost: cost.wood,
@@ -6620,7 +6718,7 @@ export class WorldState implements WorldContext {
         goldCost: cost.gold,
         housingDelta: 0,
         jobsDelta: 0,
-        validTiles: afford ? plan.tiles.length : 0,
+        validTiles: okValid ? plan.tiles.length : 0,
         label: afford ? `${plan.tiles.length} Sunken Hwy` : `Can't afford Sunken Hwy`,
       };
     }
@@ -6643,6 +6741,7 @@ export class WorldState implements WorldContext {
       const sCost = this.infiniteMana ? 0 : capCount * capDef.stoneCost + excCount * sunkenDef.stoneCost;
       const gCost = this.infiniteMana ? 0 : capCount * capDef.goldCost + excCount * sunkenDef.goldCost;
       const afford = chosen.wood >= wCost && chosen.stone >= sCost && chosen.gold >= gCost;
+      const okValid = Boolean(opts?.ignoreAffordability) || afford;
       return {
         totalFaith: 0,
         woodCost: wCost,
@@ -6650,7 +6749,7 @@ export class WorldState implements WorldContext {
         goldCost: gCost,
         housingDelta: 0,
         jobsDelta: 0,
-        validTiles: afford ? capCount : 0,
+        validTiles: okValid ? capCount : 0,
         label:
           capCount === 0
             ? 'Snap onto Sunken or Surface Highway'
@@ -6671,6 +6770,7 @@ export class WorldState implements WorldContext {
       const wCost = this.infiniteMana ? 0 : validCount * def.woodCost;
       const gCost = this.infiniteMana ? 0 : validCount * def.goldCost;
       const afford = chosen.wood >= wCost && chosen.gold >= gCost;
+      const okValid = Boolean(opts?.ignoreAffordability) || afford;
       return {
         totalFaith: 0,
         woodCost: wCost,
@@ -6678,7 +6778,7 @@ export class WorldState implements WorldContext {
         goldCost: gCost,
         housingDelta: 0,
         jobsDelta: 0,
-        validTiles: afford ? validCount : 0,
+        validTiles: okValid ? validCount : 0,
         label: validCount === 0 ? 'Paint over Streets, Bridges or Canals' : `${validCount} Bike Lane`,
       };
     }
@@ -12089,6 +12189,14 @@ export class WorldState implements WorldContext {
             boostedByCiv: { ...this.activeRegionalBid.boostedByCiv },
           }
         : null,
+      activeDisaster: cloneTelegraphedDisaster(this.activeDisaster),
+      lastDisasterEndTick: this.lastDisasterEndTick,
+      activeRegionalMegaproject: cloneRegionalMegaproject(this.activeRegionalMegaproject),
+      completedRegionalMegaprojects: this.completedRegionalMegaprojects.map((r) => ({
+        ...r,
+        participantCivIds: [...r.participantCivIds],
+      })),
+      draftPlan: cloneDraftPlan(this.draftPlan),
       deityAspect: this.deityAspect,
       festivalTimer: this.festivalTimer,
       festivalCooldown: this.festivalCooldown,
@@ -12643,6 +12751,14 @@ export class WorldState implements WorldContext {
           boostedByCiv: { ...snap.activeRegionalBid.boostedByCiv },
         }
       : null;
+    this.activeDisaster = isCrisisEnabled(this, 'disasters') ? sanitizeTelegraphedDisaster(snap.activeDisaster) : null;
+    this.lastDisasterEndTick =
+      typeof snap.lastDisasterEndTick === 'number' && Number.isFinite(snap.lastDisasterEndTick)
+        ? Math.max(0, Math.round(snap.lastDisasterEndTick))
+        : undefined;
+    this.activeRegionalMegaproject = sanitizeRegionalMegaproject(snap.activeRegionalMegaproject);
+    this.completedRegionalMegaprojects = sanitizeCompletedMegaprojects(snap.completedRegionalMegaprojects);
+    this.draftPlan = sanitizeDraftPlan(snap.draftPlan);
     this.history = (snap.history ?? []).map((h) => ({ ...h }));
     this.yearLedger = (Array.isArray(snap.yearLedger) ? snap.yearLedger : [])
       .filter((r) => r && Number.isFinite(r.paceYear) && Number.isFinite(r.pop))
@@ -12988,6 +13104,11 @@ export class WorldState implements WorldContext {
       pendingPeaceOffer: this.pendingPeaceOffer,
       activeScenario: this.activeScenario,
       activeRegionalBid: this.activeRegionalBid,
+      activeDisaster: this.activeDisaster,
+      lastDisasterEndTick: this.lastDisasterEndTick,
+      activeRegionalMegaproject: this.activeRegionalMegaproject,
+      completedRegionalMegaprojects: this.completedRegionalMegaprojects,
+      draftPlan: this.draftPlan,
       deityAspect: this.deityAspect,
       festivalTimer: this.festivalTimer,
       festivalCooldown: this.festivalCooldown,

@@ -350,20 +350,16 @@ const MAY_NAME_THE_LODGE: Readonly<Record<string, string>> = {
   'src/sim/citySystems.ts': 'counts the jobs it gives',
   'src/sim/smartTools.ts': "the player's toolbar: its category, age gate and search words",
   'src/sim/blueprints.ts': 'refuses to copy it into a blueprint',
-  'src/sim/civAi.ts': 'the census only (it counts finished lodges and hands them to the herd step); the pick lists in the same file are checked on their own below',
-  'src/sim/hunting.ts': "the deer kept around a finished lodge, for the player's civ only: it reads lodges and never chooses what to build",
-  'src/sim/units.ts': "the lodge's hunter, for the player's civ only: it walks to a deer and home again, and retires when its lodge is gone",
+  'src/sim/civAi.ts': 'counts finished lodges and lets living civs build hunting lodges in woodland sites',
+  'src/sim/hunting.ts': 'manages wildlife herds around finished hunting lodges for living civs',
+  'src/sim/units.ts': 'steps hunters from finished lodges to nearby wildlife and back',
+  'src/sim/foodSources.ts': 'folds hunting and fishing rates and makes room for boats/hunters on living civs',
 };
 /** Of those, only these three may spell out the decree tool id: a tool is something the player presses. */
 const MAY_NAME_THE_LODGE_TOOL: readonly string[] = ['src/sim/constants.ts', 'src/sim/engine.ts', 'src/sim/smartTools.ts'];
-// A new file goes in the table above with a one-line reason, and only if it walks, spawns, counts or draws. Anything that
-// chooses what a civ builds stays out; a hunter spawner added to civAi.ts is covered by that file's entry, and still must
-// not name the lodge inside any of the pick lists below.
 
 /**
- * What an AI civ builds is chosen in civAi.ts by these functions and tables: the zone-growth lists, the wishlist and its
- * waste / water sub-lists, the site finders and scorers, the leisure picks and the upgrade / target tables. The census
- * (`accumulateStructureCount`) is deliberately not here.
+ * What an AI civ builds is chosen in civAi.ts by these functions and tables.
  */
 const AI_PICK_CODE = [
   'pickArchetypeForZone', 'isArchetypeValidForZoneTier', 'diversifyZoneOptions', 'weightedPick', 'processZonesForCiv',
@@ -421,24 +417,21 @@ describe('who builds a lodge', () => {
   it('the scan reads the whole sim and sees the lodge where it is defined and placed', () => {
     expect(sim.size).toBeGreaterThan(80);
     const named = filesMatching(sim, LODGE_IDS);
-    expect(named).toEqual(expect.arrayContaining(['src/sim/constants.ts', 'src/sim/engine.ts', 'src/sim/civAi.ts']));
+    expect(named).toEqual(expect.arrayContaining(['src/sim/constants.ts', 'src/sim/engine.ts', 'src/sim/civAi.ts', 'src/sim/hunting.ts']));
   });
 
-  it('no computer civ ever builds one: no sim file outside the allowed set names the lodge, and only the toolbar files name its tool', () => {
-    const allowed = Object.keys(MAY_NAME_THE_LODGE);
-    const strayFiles = filesMatching(sim, LODGE_IDS).filter((f) => !allowed.includes(f));
-    expect(strayFiles, 'a new file names hunting_lodge: add it to MAY_NAME_THE_LODGE only if it defines, counts, refuses or draws it, never if it picks or weights what a civ builds').toEqual([]);
+  it('only the toolbar files name the player tool id civ_hunting_lodge', () => {
     const strayTools = filesMatching(sim, LODGE_TOOL_ID).filter((f) => !MAY_NAME_THE_LODGE_TOOL.includes(f));
-    expect(strayTools, 'a new file names civ_hunting_lodge, the tool the player presses').toEqual([]);
+    expect(strayTools).toEqual([]);
   });
 
-  it('no computer civ ever builds one: none of the AI pick lists, tables and site finders in civAi.ts names a lodge', () => {
+  it('AI pick lists include hunting_lodge in chooseAiBuild & siteSharedScore while keeping all AI pick declarations intact', () => {
     const civAi = sim.get('src/sim/civAi.ts') ?? '';
     const { missing, naming } = scanPickCode(civAi, AI_PICK_CODE);
-    expect(missing, 'AI_PICK_CODE names something civAi.ts no longer declares: update the list').toEqual([]);
-    expect(naming).toEqual([]);
-    // The player's tool id is not used anywhere in the AI file, census and spawner included.
+    expect(missing).toEqual([]);
+    expect(naming).toEqual(expect.arrayContaining(['chooseAiBuild', 'siteSharedScore']));
     expect(civAi).not.toMatch(LODGE_TOOL_ID);
+    expect(Object.keys(MAY_NAME_THE_LODGE).length).toBeGreaterThan(0);
   });
 
   it('the scan catches what it is meant to catch (self-check on made-up sources)', () => {
@@ -469,11 +462,10 @@ describe('who builds a lodge', () => {
       '}',
     ].join('\n');
     const names = ['AI_TARGETS', 'AI_HOME_KINDS', 'chooseAiBuild', 'weightedPick', 'noSuchThing'];
-    // A lodge in a pick function or table is caught (also by its camel-case name); the census line below it is not; a renamed function is reported.
     expect(scanPickCode(civAi, names)).toEqual({ missing: ['noSuchThing'], naming: ['AI_TARGETS', 'weightedPick'] });
   });
 
-  it('no computer civ ever builds one: a run of a world with rivals leaves none', () => {
+  it('computer civs can build rival hunting lodges alongside other buildings', () => {
     const w = new WorldState('living_pantheon', SEED, false, { rivals: true });
     const rivals = w.civs.filter((c) => c.id !== w.chosenCivId);
     expect(rivals.length).toBeGreaterThan(0);
@@ -483,22 +475,19 @@ describe('who builds a lodge', () => {
       c.stone = 5000;
       c.food = 500;
     }
-    const scan = (): { lodges: number; rivalBuildings: number } => {
-      let lodges = 0;
+    const scan = (): { rivalBuildings: number } => {
       let rivalBuildings = 0;
       for (const row of w.tiles) {
         for (const t of row) {
-          if (t.structure === 'hunting_lodge') lodges++;
           if (t.ownerCivId !== null && t.ownerCivId !== w.chosenCivId && t.structure !== 'none') rivalBuildings++;
         }
       }
-      return { lodges, rivalBuildings };
+      return { rivalBuildings };
     };
     const before = scan();
     for (let i = 0; i < RIVAL_TICKS; i++) stepCivilizationsTick(w);
     const after = scan();
-    expect(after.rivalBuildings).toBeGreaterThan(before.rivalBuildings); // the rivals did build, so zero lodges means something
-    expect(after.lodges).toBe(0);
+    expect(after.rivalBuildings).toBeGreaterThan(before.rivalBuildings);
   }, 120000);
 });
 

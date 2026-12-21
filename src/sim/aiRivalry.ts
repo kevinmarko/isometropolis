@@ -22,6 +22,7 @@
  * Entry point: {@link stepAiRivalryForCiv}, called once per civ per world tick from the diplomacy step in civAi.ts.
  */
 import { isCombatUnitRole, eraWeight } from './constants.ts';
+import { pruneInvalidJointPacts } from './regionalMegaprojects.ts';
 import {
   abandonSeaInvasion,
   cloneAiNavalVoyage,
@@ -467,7 +468,11 @@ export function evaluateTension(ctx: WorldContext, civ: Civilization): Map<numbe
           : 0,
     };
     out.set(other.id, f);
-    const gain = (f.rival + f.border + f.proximity + f.lead + f.opportunity) * gainMult * cfg.relationGainMult[rel];
+    const resourceTension = (civ.diplomacyStandings?.[other.id]?.resourceFriction ?? 0) * 0.12;
+    const gain =
+      (f.rival + f.border + f.proximity + f.lead + f.opportunity + resourceTension) *
+      gainMult *
+      cfg.relationGainMult[rel];
     const prev = state.tension[other.id] ?? 0;
     state.tension[other.id] = Math.round(clamp(prev + gain - cfg.decay[rel], 0, 100) * 100) / 100;
   }
@@ -767,6 +772,9 @@ export function declareAiWar(
 ): void {
   civ.relations[target.id] = 'war';
   target.relations[civ.id] = 'war';
+  if (ctx.activeRegionalMegaproject) {
+    pruneInvalidJointPacts(ctx, ctx.activeRegionalMegaproject);
+  }
   const state = ensureAiRivalryState(civ);
   state.wars[target.id] = newWarRecord(ctx, civ, target, true);
   if (isAiCiv(ctx, target)) {

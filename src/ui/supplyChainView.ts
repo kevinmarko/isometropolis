@@ -14,7 +14,11 @@ import type {
   SupplyProblem,
   SupplyProblemCause,
 } from '../types.ts';
-import { COMMODITY_META } from '../sim/businessEcosystem.ts';
+import {
+  COMMODITY_META,
+  hasDomesticCoalFeed,
+  hasRefinedFuelSupply,
+} from '../sim/businessEcosystem.ts';
 import {
   PORT_IMPORT_CHANNEL_META,
   SUPPLY_CHAINS,
@@ -107,7 +111,7 @@ function pipelineHtml(sp: SpatialSupplyChainReport): string {
   </div>`;
 }
 
-function ecosystemHtml(eco: BusinessEcosystemReport): string {
+function ecosystemHtml(eco: BusinessEcosystemReport, civ?: Civilization): string {
   const activeFlows = eco.commodityFlows.filter((f) => f.supplierCount > 0 || f.buyerCount > 0);
   const flowCells =
     activeFlows.length > 0
@@ -123,10 +127,20 @@ function ecosystemHtml(eco: BusinessEcosystemReport): string {
           })
           .join('')
       : '<p class="city-subhint">Build specialized processors (Food Plant, Brewery, Furniture Mill, Textile Mill, Tech Plant) &amp; shops (Bistro, Grocer, Taproom, Boutique, Department Store) to activate commodity trade links.</p>';
+  const coalLinked = hasDomesticCoalFeed(civ);
+  const fuelLinked = hasRefinedFuelSupply(civ);
+  const foodLinked = eco.commodityFlows.some((f) => f.commodity === 'fresh_seafood_game' && f.supplierCount > 0);
+  const resourceStrip = `<div class="insp-k" style="margin-top:6px;">
+    Resource Logistics:
+    <span class="supply-badge ${coalLinked ? 'supply-ok' : ''}">⛏️ Coal→Steel &amp; Power ${coalLinked ? '+12% MW' : 'Idle'}</span>
+    <span class="supply-badge ${fuelLinked ? 'supply-ok' : ''}">⛽ Refined Oil→Air &amp; Freight ${fuelLinked ? '+15% Yield' : 'Idle'}</span>
+    <span class="supply-badge ${foodLinked ? 'supply-ok' : ''}">🐟 Fish &amp; Game→Markets ${foodLinked ? 'Active' : 'Idle'}</span>
+  </div>`;
   return `<div class="slider-header" style="margin-top:10px;">
       <h4>🏪 Business Ecosystem &amp; Specialty Commodities</h4>
       <span class="insp-k">Diversity <strong>${eco.diversityScore}/100</strong> · Variety <strong>×${eco.commodityVarietyMult.toFixed(2)}</strong> · B2B Linked <strong>${eco.b2bMatchedProcessors}/${eco.b2bProcessorCount}</strong> · Anchor Halos <strong>${eco.anchorStoreHalos}</strong> · Hospitality Footfall <strong>+${eco.hospitalityFootfallBonusPct}%</strong></span>
     </div>
+    ${resourceStrip}
     <div class="supply-grid">${flowCells}</div>`;
 }
 
@@ -134,7 +148,7 @@ function contractsAndImportsHtml(civ: Civilization): string {
   const portImports = civ.portImports ?? defaultPortImports();
   const exportContracts = civ.exportContracts ?? [];
   const supplyProfits = civ.supplyProfits ?? defaultProfitLedger();
-  const channels: PortImportChannel[] = ['grain', 'timber', 'ore', 'silicon'];
+  const channels: PortImportChannel[] = ['grain', 'timber', 'ore', 'silicon', 'coal', 'oil'];
   const importBtns = channels
     .map((ch) => {
       const m = PORT_IMPORT_CHANNEL_META[ch];
@@ -190,7 +204,7 @@ export function renderSupplyChain(sp: SpatialSupplyChainReport, eco?: BusinessEc
     sp.districtStatuses.length > 0
       ? `<div class="regional-grid supply-districts">${sp.districtStatuses.map(districtHtml).join('')}</div>`
       : '<p class="city-subhint">Paint Named Districts (🗺️ District+) to see supply status for each neighborhood.</p>';
-  const ecoBlock = eco ? ecosystemHtml(eco) : '';
+  const ecoBlock = eco ? ecosystemHtml(eco, civ) : '';
   const contractsBlock = civ ? contractsAndImportsHtml(civ) : '';
   return `<div class="slider-header">
       <h3>📦 Spatial Supply Chain: are my shops stocked?</h3>

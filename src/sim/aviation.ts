@@ -27,6 +27,7 @@
  */
 import type { CivAviationSummary, Civilization, StructureType, Tile } from '../types.ts';
 import { getMultiTileSize, getStructureZoneCategory, isMultiTilePrimary } from './constants.ts';
+import { hasRefinedFuelSupply } from './businessEcosystem.ts';
 
 export type AirportTier = 0 | 1 | 2 | 3;
 
@@ -430,6 +431,7 @@ export function refreshCivAviation(tiles: Tile[][], civ: Civilization, ownedTile
     modularArrivalWeight,
     noisyHomes: operatingAirports > 0 ? countNoisyHomes(tiles, civ.id, complexes) : 0,
     totalHomes,
+    fuelBoosted: hasRefinedFuelSupply(civ),
   };
   civ.aviation = summary;
   MODULAR_INTL_WEIGHT.set(summary, modularIntl); // [review-fix]

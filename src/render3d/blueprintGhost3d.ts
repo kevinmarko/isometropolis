@@ -14,7 +14,16 @@ import { terrainSurfaceHeightAt } from './terrainField.ts';
 import { TERRAIN_LIFT, isOverlayRoadTile, roadHeight } from './overlays3d.ts';
 import { FILL_SUB, LINE_LIFT, LINE_W, outerEdges, type MarkHeightSampler } from './smartFixMark3d.ts';
 
-export type GhostState = 'ok' | 'blocked' | 'noop' | 'select';
+export type GhostState =
+  | 'ok'
+  | 'blocked'
+  | 'noop'
+  | 'select'
+  | 'draft_road'
+  | 'draft_transit'
+  | 'draft_zone'
+  | 'draft_district'
+  | 'draft_building';
 
 export interface GhostTile {
   x: number;
@@ -47,6 +56,11 @@ export const GHOST_COLORS: Record<GhostState, readonly [number, number, number]>
   blocked: [0.95, 0.24, 0.24],
   noop: [0.45, 0.72, 0.98],
   select: [0.13, 0.83, 0.93],
+  draft_road: [0.22, 0.78, 0.96],
+  draft_transit: [0.68, 0.44, 0.98],
+  draft_zone: [0.24, 0.86, 0.56],
+  draft_district: [0.96, 0.76, 0.22],
+  draft_building: [0.45, 0.85, 0.98],
 };
 export const SOLID_FILL_OPACITY = 0.46;
 export const SOLID_LINE_OPACITY = 0.95;
@@ -165,10 +179,10 @@ export class BlueprintGhost3D {
   private current: GhostInput | null = null;
   private hasTiles = false;
 
-  constructor(scene: THREE.Scene) {
+  constructor(scene: THREE.Scene, renderOrderOffset = 0) {
     this.group.name = 'blueprint-ghost-3d';
     this.group.visible = false;
-    this.passes = [makePass(true, 40), makePass(false, 42)];
+    this.passes = [makePass(true, 40 + renderOrderOffset), makePass(false, 42 + renderOrderOffset)];
     for (const p of this.passes) this.group.add(p.fill, p.line);
     scene.add(this.group);
   }
