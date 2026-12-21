@@ -58,7 +58,7 @@ export const OVERLAY_COPY: Record<LayerMode, { label: string; says: string }> = 
   },
   resources: {
     label: 'Ore and wood',
-    says: 'Where timber, ore and coal can be gathered. Coal seams show dark; build camps and mines on them.',
+    says: 'Where timber, ore, coal and oil can be gathered. Coal seams and oil fields show dark: put a Coal Mine or an Oil Derrick on one.',
   },
   noise: {
     label: 'Noise',
