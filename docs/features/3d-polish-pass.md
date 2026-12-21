@@ -1,0 +1,90 @@
+# 3D polish pass (edge smoothing, road wear, meadow, floodlights, calmer water)
+
+Why: a graphics polish track agreed with the player: check anti-aliasing on a real GPU path, add subtle road wear,
+vary open grass and add grass tufts, floodlight the town hall and wonders at night, and tone down over-saturated
+water. No colour grading, no tilt-shift. Plan: `docs/superpowers/plans/2026-12-20-3d-polish.md`. Shader and LOD
+design (written by Opus): `docs/superpowers/plans/2026-12-20-3d-polish-design.md`. Judgment calls: 
+`docs/superpowers/ledger/2026-12-20-3d-polish-ledger.md`.
+
+## What the player sees
+- **Smoother edges on medium and high quality.** Before, the canvas had `antialias: true` but the post-processing
+  chain drew into single-sample render targets, so only the low tier was smoothed. High now renders the scene into a
+  4x multisampled target (`MsaaRenderPass`, `src/render3d/postfx/antialias.ts`); medium adds SMAA after tone mapping
+  and before the grade. High still draws its composer at 1x and stretches to the 1.25x canvas, so MSAA does not remove
+  that softness.
+- **Roads look used.** Carriageways get a broad, smooth shade variation (about 3.5%), a finer one (1.2%), a faint warm
+  shift and up to 5% darker junction centres (`roadWearFactor`, `applyRoadWear` in `roads/surfaceRoads.ts`). Dirt and
+  bike-green lanes are untouched, cobble gets half. An avenue stays darker than a street at every wear value.
+- **Open grass varies.** A slow hue tint (sun-bleached hay, damp deep green, seed-head patches) from `meadowField` /
+  `meadowClump` (`terrainField.ts`) applied in `terrain3d.ts` `applyMeadowTint`; autumn strengthens it, mild winter
+  halves it, snow gets none. Near zoom also shows small grass tufts (`planGrassTufts`, `emitGrassTuft` in
+  `vegetation3d.ts`), removed at far zoom with the far trees.
+- **Town hall and wonders glow at night.** Floodlight lamps moved off the flickering neon band to steady 2.75 and 2.55
+  (`FLOOD_LAMP_E`, `FLOOD_SPILL_E` in `buildings/landmarks.ts`). `floodWash` adds a faint steady wash (0.06 walls,
+  0.10 towers and domes) to the hall body, dome, clock tower and portico of both civic town hall designs, the three
+  real-world halls (`realWorld/globalCivic.ts`), and the five wonders (`buildings/wonders.ts`).
+- **Calmer water.** Each depth band's HSL saturation is capped (`WATER_SAT_CAP` in `climatePalettes.ts`) and the reef
+  lip, halo and coral boosts in `water3d.ts` are trimmed. Foam, the sand-to-shallow ramp and the night tint are
+  unchanged.
+- **Water seam fix.** Open water showed thin white dashes once edges were multisampled (a deep 1x1 tile next to finer
+  tiles leaves T-junction cracks showing the sky). Coarse near water tiles now overlap their neighbours by
+  `NEAR_WATER_SEAM_OVERLAP` = 0.006 tile.
+
+## Rates and limits
+| Rule | Value |
+|---|---|
+| MSAA samples (high) | `COMPOSER_MSAA_SAMPLES` 4, only if the driver offers >= 4 for RGBA16F (`getInternalformatParameter`), else SMAA |
+| Road wear | `ROAD_WEAR_AMP` 0.035, `ROAD_WEAR_FINE_AMP` 0.012, `ROAD_WEAR_WARM` 0.012, `ROAD_JUNCTION_STAIN` 0.05 |
+| Meadow weights | `MEADOW_WARM_MAX` 0.24, `MEADOW_LUSH_MAX` 0.14, `MEADOW_CLUMP_MAX` 0.08 |
+| Tufts | `TUFT_MAX_PER_TILE` 4, `TUFT_TRIS` 3, `TUFT_CHUNK_TRI_CAP` 600, `TUFT_MAP_TRI_CAP` 150,000 |
+| Wash bands | `FLOOD_WASH_E` 0.06, `FLOOD_CROWN_E` 0.10 (below the 0.12 window bands) |
+| Water saturation caps | shallow 0.58, lagoon 0.55, shelf 0.58, mid 0.60, deep 0.60, abyss 0.62 (+0.06 tropical / atoll) |
+
+## A/B switches (`window.__perfAB`, `src/render3d/perf/perfFlags.ts`)
+`composerAa` (applies at the next `setQuality3D()`), `roadWear`, `meadowTint`, `grassTufts`, `floodWash` (these four
+need `__isoDebug.r3d().invalidateAll()`), `waterSatCap` (read every frame). `window.__isoAaForce = 'off' | 'smaa' |
+'msaa'` forces an AA mode at the next quality change; `stats3D().aa` reports `{ mode, samples, maxSamples }`.
+
+## Rendering
+- Floodwash is a move, not a recolour: `floodWash` draws into the solid batch first and then moves those vertices into
+  the emissive batch with the glow tag, so the city colour grade, triangle counts and daytime colours are unchanged and
+  dark, abandoned, damaged or battle-scorched lots stay byte-identical. Pieces in the metal batch (Helios bronze,
+  Poseidon trident) are deliberately not washed: the emissive material is matte (roughness 0.55) and would flatten
+  their metal look by day on powered lots only.
+- Tufts go into `treeNear` only when a far tree batch exists, so far zoom and builds without the tree LOD pair are
+  unchanged.
+
+## Measured (SwiftShader capture, `artReview`, base `df39271`, frozen clock)
+| Shot | Triangles base -> head | Draw calls base -> head |
+|---|---|---|
+| coast | 700,047 -> 701,674 (+0.2%) | 144 -> 146 |
+| downtown | 681,224 -> 682,113 (+0.1%) | 131 -> 132 |
+| wide | 408,012 -> 408,003 (0.0%) | 176 -> 177 |
+| night | 722,440 -> 724,067 (+0.2%) | 153 -> 155 |
+
+Whole showcase map (`perfBudget` log): trees near 2,400,467 -> 2,495,603 (tufts, +95,136 = 31,712 x 3; limit 3.13M),
+trees far unchanged at 397,312, far ground +1,242, meshes 1043 -> 1046. Vegetation build about +0.45 ms per chunk.
+
+AA edge probe on the live game (`tools/aaEdgeProbe.mjs`, `downtown`, SwiftShader): intermediate-edge ratio
+high 0.633 vs 0.385 with AA off (1.6x), medium 0.584 vs 0.317 (1.8x), ambient-occlusion strength 6.27 vs 5.96.
+
+## Tests
+`composerAa.test.ts` (53), `roadWear.test.ts` (17), `meadowTint.test.ts` (8), `grassTufts.test.ts` (9),
+`floodlitLandmarks.test.ts` (12), `waterPalette.test.ts` (56). All run in the fast set; none is in `HEAVY_TESTS`.
+
+## Playtest
+Headless captures only (SwiftShader): the four art-review bookmarks, a coast crop used to find the water seams, and
+floodlight on/off pairs at night and by day for both town hall designs, the Solar Colossus, Poseidon's harbour and the
+wonder (stamped with `__isoDebug.setStructure`). Not seen on a real GPU or in a player-built city.
+
+## Known limits
+- **Not verified on a real GPU:** MSAA and SMAA frame cost, memory (the design estimates +0.6 to 1.2 ms and about
+  124 MB on high at 1080p; not measured), and the Apple/ANGLE-Metal multisampled depth resolve. A driver that rejects it
+  would show a black frame; `window.__isoAaForce = 'smaa'` then `setQuality3D('high')` is the escape hatch.
+- The meadow tint is subtle on temperate and nordic climates (green-to-red spread 0.0232 and 0.0213; the test floor is
+  0.02, the design wanted 0.03). Raise the three `MEADOW_*_MAX` constants if art review wants more.
+- Roundabouts, toll booths and pedestrian streets are not worn; the Helios statue and Poseidon trident get no night
+  wash; the other town hall looks of the real-world catalog (Stockholm crown tower aside) have no wash.
+- In a tuft-capped chunk (118 of 256 on the showcase) an edit can reshuffle which tufts survive (`thinEvenly`).
+- The wash changes washed walls from roughness 0.86 to 0.55 on powered lots, so a powered hall has a tighter sun
+  highlight by day than an unpowered one. Captures showed no visible difference.

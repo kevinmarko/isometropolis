@@ -42,6 +42,20 @@ export function fbm2(x: number, y: number, seed = 0): number {
 }
 
 // ---------------------------------------------------------------------------
+// Meadow fields (3D polish pass): hue variation on open grass and the density of grass tufts
+// ---------------------------------------------------------------------------
+
+/** Broad meadow field 0..1 (~36-tile features): sun-bleached hay patches (high) and deep damp grass (low). */
+export function meadowField(x: number, y: number): number {
+  return fbm2(x * 0.028 + 31, y * 0.028 - 7, 81);
+}
+
+/** Mid-scale clump field 0..1 (~9-tile patches): seed-head colour patches; also drives grass tuft density. */
+export function meadowClump(x: number, y: number): number {
+  return fbm2(x * 0.11 + 5, y * 0.11 + 9, 82);
+}
+
+// ---------------------------------------------------------------------------
 // Signed shore distance field
 // ---------------------------------------------------------------------------
 

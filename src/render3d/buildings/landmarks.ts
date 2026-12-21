@@ -3,7 +3,9 @@
  * grand_central, cargo_seaport, stadium, opera_house, botanical_dome, airdock, spaceport.
  */
 import { HIGHWAY_DECK_H } from '../coords3d.ts';
-import type { V3 } from '../geoKit.ts';
+import type { GeoBatch, V3 } from '../geoKit.ts';
+import { perfOn } from '../perf/perfFlags.ts';
+import { footprintDamageBucket } from './damageTint.ts';
 import {
   ELEV_UNIT,
   FLOOR_H,
@@ -72,23 +74,92 @@ export type LandmarkStructureType =
   | 'cathedral'
   | 'observation_tower';
 
+/*
+ * Floodlighting bands (materials3d.ts decodes the emissive tag per vertex; see the art-review skill):
+ *   below 0.12   facade wash: steady, outside the window schedule and the neon buzz, never blooms (threshold 0.84)
+ *   0.12 - 0.88  window schedules (office / residential): never used here
+ *   0.90 - 2.0   neon signs and beacons: buzzes at 7 Hz with dropouts, so never used for floodlights
+ *   2.5 and up   steady architectural accents (lamps, lanterns, clock dials)
+ */
+/** Lit walls, plinths and porticos. */
+export const FLOOD_WASH_E = 0.06;
+/** Towers, domes, spires and statues: a little brighter, so the washed building fades upwards into the night. */
+export const FLOOD_CROWN_E = 0.1;
+/** Floodlight lens (steady accent band, like the yard floodlights in indHeavy.ts). */
+export const FLOOD_LAMP_E = 2.75;
+/** Upward spill strip above each lens. */
+export const FLOOD_SPILL_E = 2.55;
+
 /**
  * Ground floodlights washing a landmark's front facade. Only emitted when the lot is lit (so the dark-lot
- * "nothing emissive" invariant holds). `aEmis` 1.0 keeps them outside the window light schedule.
+ * "nothing emissive" invariant holds). The lens and spill strip sit in the steady accent band (`FLOOD_LAMP_E` /
+ * `FLOOD_SPILL_E`): tag 1.0 is the neon band, which the shader makes buzz and drop out. With `__perfAB.floodWash`
+ * off they keep the old 1.0 tag.
  */
 export function floodlights(lot: Lot, f: Lot['f'], hu: number, hv: number, y = 0.02, count = 4): void {
   if (!(lot.lit > 0) || lot.abandoned || lot.damaged) return;
   const flood = rgb('#fff1c9');
+  const steady = perfOn('floodWash');
+  const lampE = steady ? FLOOD_LAMP_E : 1;
+  const spillE = steady ? FLOOD_SPILL_E : 1;
   detail(f, () => {
     for (let i = 0; i < count; i++) {
       const u = count === 1 ? 0 : -hu * 0.72 + (i / (count - 1)) * hu * 1.44;
       const v = hv - 0.035;
       f.box(f.b.m, u, y, v, 0.012, 0.016, 0.012, P.steelDark);
-      f.box(f.b.e, u, y + 0.016, v - 0.004, 0.034, 0.013, 0.014, flood, { e: 1 });
+      f.box(f.b.e, u, y + 0.016, v - 0.004, 0.034, 0.013, 0.014, flood, { e: lampE });
       // upward spill: a short, slim glowing wash on the lit stone above the lamp
-      f.box(f.b.e, u, y + 0.03, v - 0.016, 0.02, 0.05, 0.004, rgb('#ffe9b0'), { e: 1 });
+      f.box(f.b.e, u, y + 0.03, v - 0.016, 0.02, 0.05, 0.004, rgb('#ffe9b0'), { e: spillE });
     }
   });
+}
+
+/** Moves the vertices `src` gained since `from` (a vertex count) into `dst` as one steady glow `e`. */
+function moveTailToEmissive(src: GeoBatch, from: number, dst: GeoBatch, e: number): void {
+  const n = src.vertexCount;
+  if (n <= from) return;
+  const p = src.pos, nr = src.nor, c = src.col;
+  for (let i = from; i < n; i++) {
+    const k = i * 3;
+    dst.pushVertex(p[k], p[k + 1], p[k + 2], nr[k], nr[k + 1], nr[k + 2], c[k], c[k + 1], c[k + 2], e);
+  }
+  src.removeVertices(from, n);
+  dst.useEmis = true;
+}
+
+/**
+ * Facade wash: everything `draw` adds to the batch it is handed lights up as a faint steady glow `e`
+ * (`FLOOD_WASH_E` for walls, `FLOOD_CROWN_E` for towers and domes) on a powered, undamaged lot, and stays plain solid
+ * on a dark, abandoned, damaged, burning or battle-scorched one (or with `__perfAB.floodWash` off), so
+ * those lots come out exactly as they did before. (The battle soot tint skips glowing vertices, so a lot with any soot
+ * keeps its walls solid and sooty rather than showing clean washed pieces.)
+ *
+ * Wrap primitive calls (`f.box`, `f.rbox`, `f.cyl`, `f.hip`, `f.dome`, `f.ellipsoid`, a tube helper) and pass `bat`
+ * instead of `f.b.s`. The pieces are drawn into `from` (the solid batch) first, so the
+ * city colour grade and the lot's own LOD scope act on them exactly as before, and only then moved (same vertices,
+ * same colours, same normals) into the emissive batch (or its near / far LOD child) with the glow tag. That keeps the
+ * triangle count, the day colours and the draw calls unchanged. Anything `draw` writes to another batch (glass, its own
+ * emissive lamps) is left alone, so do not wrap windowed blocks, drums or arched faces: they carry their own window
+ * and lantern tags.
+ */
+export function floodWash(lot: Lot, e: number, draw: (bat: GeoBatch) => void, from: GeoBatch = lot.f.b.s): void {
+  if (
+    !(lot.lit > 0) || lot.abandoned || lot.damaged || lot.scorched || !perfOn('floodWash') ||
+    // Bronze and gold statues live in the metal batch (roughness 0.4, metalness 0.6, sky reflection). The emissive
+    // batch is a matte material, so washing them would flatten their metal look by day on powered lots only.
+    from === lot.f.b.m ||
+    footprintDamageBucket(lot.tiles, lot.t, lot.w, lot.h) > 0
+  ) {
+    draw(from);
+    return;
+  }
+  const em = lot.f.b.e;
+  const near = from.lodNear, far = from.lodFar;
+  const start = from.vertexCount, startNear = near ? near.vertexCount : 0, startFar = far ? far.vertexCount : 0;
+  draw(from);
+  moveTailToEmissive(from, start, em, e);
+  if (near && em.lodNear) moveTailToEmissive(near, startNear, em.lodNear, e);
+  if (far && em.lodFar) moveTailToEmissive(far, startFar, em.lodFar, e);
 }
 
 /** Depth (local v) the elevated concourse terrace takes from the headhouse; 0 when the lot is too shallow for one. */

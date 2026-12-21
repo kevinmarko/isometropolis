@@ -44,7 +44,7 @@ import {
   archFace,
   sawtooth,
 } from './heroKit.ts';
-import { floodlights } from './landmarks.ts';
+import { FLOOD_CROWN_E, FLOOD_WASH_E, floodWash, floodlights } from './landmarks.ts';
 
 export type WonderStructureType =
   | 'wonder'
@@ -158,7 +158,7 @@ function buildWonder(lot: Lot): void {
       const ins = m0 + k * stepInset;
       const tierH = 0.095;
       plinth(f, -hu + ins, -hv + ins, hu - ins, hv - ins, y, 0.016, limeHi, 0.005);
-      f.rbox(s, -hu + ins, -hv + ins, hu - ins, hv - ins, y + 0.016, tierH - 0.016, k === 2 ? frieze : sand);
+      floodWash(lot, FLOOD_WASH_E, (bat) => f.rbox(bat, -hu + ins, -hv + ins, hu - ins, hv - ins, y + 0.016, tierH - 0.016, k === 2 ? frieze : sand));
       // Rhythmic sandstone pilasters + upper terrace corner braziers & cypress planters
       const tu0 = -hu + ins, tu1 = hu - ins, tv0 = -hv + ins, tv1 = hv - ins;
       const tSpanU = tu1 - tu0, tSpanV = tv1 - tv0;
@@ -227,12 +227,12 @@ function buildWonder(lot: Lot): void {
     // Grounded summit sanctuary, gilded portal & obelisk-pyramidion (steady warm 2.86, never sleeps at 1 AM!)
     const shrineR = Math.min(0.22, minH * 0.26);
     f.rbox(s, -shrineR, -shrineR, shrineR, shrineR, y, 0.03, limeHi);
-    f.rbox(s, -shrineR * 0.72, -shrineR * 0.72, shrineR * 0.72, shrineR * 0.72, y + 0.03, 0.09, wc(BRONZE));
+    floodWash(lot, FLOOD_CROWN_E, (bat) => f.rbox(bat, -shrineR * 0.72, -shrineR * 0.72, shrineR * 0.72, shrineR * 0.72, y + 0.03, 0.09, wc(BRONZE)));
     detail(f, () => {
       f.box(m, 0, y + 0.03, shrineR * 0.72 + 0.005, shrineR * 0.42, 0.068, 0.008, gold);
       f.face(active ? e : s, 0, shrineR * 0.72, 0, 1, -shrineR * 0.14, shrineR * 0.14, y + 0.032, y + 0.088, active ? LANTERN_WARM : rgb('#2a221c'), active ? 2.78 : 0, 0.01);
     });
-    f.rbox(s, -shrineR * 0.48, -shrineR * 0.48, shrineR * 0.48, shrineR * 0.48, y + 0.12, 0.022, gold);
+    floodWash(lot, FLOOD_CROWN_E, (bat) => f.rbox(bat, -shrineR * 0.48, -shrineR * 0.48, shrineR * 0.48, shrineR * 0.48, y + 0.12, 0.022, gold));
     f.cyl(
       active ? e : s,
       0,
@@ -295,7 +295,7 @@ function buildWonder(lot: Lot): void {
 
     // Inset portico clearing corner bell-towers cleanly + recessed bronze cathedral doors & glowing rose window
     const pHalf = Math.min(hu * 0.36, (u1 - u0) * 0.26);
-    emitPortico(f, -pHalf, pHalf, v1 + 0.06, 0.08, baseY, 0.21, hu >= 0.9 ? 6 : 4, marble, copper, gold);
+    floodWash(lot, FLOOD_WASH_E, () => emitPortico(f, -pHalf, pHalf, v1 + 0.06, 0.08, baseY, 0.21, hu >= 0.9 ? 6 : 4, marble, copper, gold));
     detail(f, () => {
       const doorHalf = Math.min(0.065, pHalf * 0.42);
       archFace(f, s, 0, v1, 0, 1, 0, doorHalf + 0.012, wallY, wallY + 0.14, limeHi, 0, 0.004);
@@ -318,7 +318,7 @@ function buildWonder(lot: Lot): void {
     const tuOff = u1 - u0 > 0.5 ? Math.max(tw * 0.8, (u1 - u0) * 0.13) : tw * 0.75;
     for (const su of [u0 + tuOff, u1 - tuOff]) {
       const tv = v1 - tw * 0.8;
-      f.box(s, su, roofY, tv, tw, 0.18, tw, marble);
+      floodWash(lot, FLOOD_CROWN_E, (bat) => f.box(bat, su, roofY, tv, tw, 0.18, tw, marble));
       f.box(s, su, roofY + 0.18, tv, tw + 0.014, 0.018, tw + 0.014, limeHi);
       archFace(f, active ? e : s, su, tv + tw / 2, 0, 1, 0, tw * 0.26, roofY + 0.04, roofY + 0.15, active ? rgb('#4f5c68') : P.winDay, active ? 2.76 : 0, 0.004);
       f.cyl(s, su, roofY + 0.198, tv, tw * 0.44, 0.036, marble, 8);
@@ -395,7 +395,7 @@ function buildWonder(lot: Lot): void {
     for (let k = 0; k < 8; k++) {
       const a = (k / 8) * Math.PI * 2;
       const ca = Math.cos(a), sa = Math.sin(a);
-      emitTube(f, s, [ca * (baseR + 0.004), shaftY, sa * (baseR + 0.004)], [ca * (topR + 0.004), shaftY + spireH, sa * (topR + 0.004)], 0.008, 0.005, limeHi, 4);
+      floodWash(lot, FLOOD_WASH_E, (bat) => emitTube(f, bat, [ca * (baseR + 0.004), shaftY, sa * (baseR + 0.004)], [ca * (topR + 0.004), shaftY + spireH, sa * (topR + 0.004)], 0.008, 0.005, limeHi, 4));
     }
     for (const frac of [0.3, 0.62, 0.92]) {
       const rr = baseR + (topR - baseR) * frac + 0.008;
@@ -465,7 +465,7 @@ function buildSolarColossus(lot: Lot): void {
   // 3. Enclosed NW & NE sanctuary cella wings with lit bronze sanctuary doors behind the porticos
   const cellaH = 0.255;
   for (const [wu0, wu1] of [[-hu + 0.24, -0.34], [0.34, hu - 0.24]] as Array<[number, number]>) {
-    f.rbox(s, wu0, -hv + 0.18, wu1, -hv + 0.48, deckY, cellaH, marble);
+    floodWash(lot, FLOOD_WASH_E, (bat) => f.rbox(bat, wu0, -hv + 0.18, wu1, -hv + 0.48, deckY, cellaH, marble));
     cornice(f, wu0, -hv + 0.18, wu1, -hv + 0.48, deckY + cellaH, limeHi, 0.016, 0.02);
     f.hip(s, (wu0 + wu1) / 2, deckY + cellaH + 0.02, -hv + 0.33, wu1 - wu0 + 0.04, 0.34, 0.1, wc(P.terracotta));
     emitPortico(f, wu0, wu1, -hv + 0.60, 0.12, deckY, 0.22, 4, marble, gold, gold);
@@ -498,13 +498,15 @@ function buildSolarColossus(lot: Lot): void {
   // Stone foot plinths + sculpted bronze legs, tapered cuirass torso, pauldrons, draped cloak, sun-crown & raised arms
   for (const lu of [-0.13, 0.13]) {
     f.box(s, lu, standY, cz, 0.14, 0.03, 0.16, marble);
-    f.cyl(m, lu, standY + 0.03, cz, 0.068, 0.36, bronze, 8, 0.056);
+    floodWash(lot, FLOOD_CROWN_E, (bat) => f.cyl(bat, lu, standY + 0.03, cz, 0.068, 0.36, bronze, 8, 0.056), m);
   }
   const waistY = standY + 0.38;
-  f.cyl(m, 0, waistY, cz, 0.15, 0.1, bronze, 8, 0.13);
-  f.cyl(m, 0, waistY + 0.09, cz, 0.13, 0.24, bronze, 8, 0.19);
-  // Tapered gilded bronze breastplate cuirass + sculpted shoulder pauldrons & flowing chlamys cloak behind
-  f.cyl(m, 0, waistY + 0.15, cz, 0.14, 0.15, gold, 8, 0.175);
+  floodWash(lot, FLOOD_CROWN_E, (bat) => {
+    f.cyl(bat, 0, waistY, cz, 0.15, 0.1, bronze, 8, 0.13);
+    f.cyl(bat, 0, waistY + 0.09, cz, 0.13, 0.24, bronze, 8, 0.19);
+    // Tapered gilded bronze breastplate cuirass + sculpted shoulder pauldrons & flowing chlamys cloak behind
+    f.cyl(bat, 0, waistY + 0.15, cz, 0.14, 0.15, gold, 8, 0.175);
+  }, m);
   detail(f, () => {
     for (const su of [-1, 1]) {
       f.ellipsoid(m, su * 0.18, waistY + 0.29, cz, 0.068, 0.052, 0.072, bronzeHi, 8, 4);
@@ -514,21 +516,23 @@ function buildSolarColossus(lot: Lot): void {
     f.quad(m, [-0.22, standY + 0.12, cz - 0.21], [0.22, standY + 0.12, cz - 0.21], [0.17, waistY + 0.30, cz - 0.11], [-0.17, waistY + 0.30, cz - 0.11], shade(bronze, 0.78));
   });
   const headY = waistY + 0.33;
-  f.cyl(m, 0, headY, cz, 0.068, 0.11, bronzeHi, 10, 0.056);
+  floodWash(lot, FLOOD_CROWN_E, (bat) => f.cyl(bat, 0, headY, cz, 0.068, 0.11, bronzeHi, 10, 0.056), m);
 
   // Radial 7-ray Helios sun-crown
   for (let i = 0; i < 7; i++) {
     const ang = -0.75 * Math.PI * 0.5 + (i / 6) * 0.75 * Math.PI;
     const p0: V3 = [Math.sin(ang) * 0.05, headY + 0.08 + Math.cos(ang) * 0.04, cz];
     const p1: V3 = [Math.sin(ang) * 0.17, headY + 0.10 + Math.cos(ang) * 0.16, cz];
-    emitTube(f, m, p0, p1, 0.014, 0.002, gold, 4);
+    floodWash(lot, FLOOD_CROWN_E, (bat) => emitTube(f, bat, p0, p1, 0.014, 0.002, gold, 4), m);
   }
 
   // Raised arms cradling single non-overlapping armillary sun-disc
   const discY = headY + 0.28;
   for (const sideSign of [-1, 1]) {
-    emitTube(f, m, [sideSign * 0.17, waistY + 0.28, cz], [sideSign * 0.24, headY + 0.12, cz], 0.042, 0.034, bronze, 6);
-    emitTube(f, m, [sideSign * 0.24, headY + 0.12, cz], [sideSign * 0.19, discY - 0.02, cz], 0.034, 0.026, bronzeHi, 6);
+    floodWash(lot, FLOOD_CROWN_E, (bat) => {
+      emitTube(f, bat, [sideSign * 0.17, waistY + 0.28, cz], [sideSign * 0.24, headY + 0.12, cz], 0.042, 0.034, bronze, 6);
+      emitTube(f, bat, [sideSign * 0.24, headY + 0.12, cz], [sideSign * 0.19, discY - 0.02, cz], 0.034, 0.026, bronzeHi, 6);
+    }, m);
   }
   // Outer bronze armillary ring (12 chord tubes, zero Z-fighting)
   const ringSegs = 12;
@@ -633,7 +637,7 @@ function buildPoseidonHarbor(lot: Lot): void {
   for (const lu of [-hu + 0.21, hu - 0.21]) {
     const lv = hv - 0.2;
     f.cyl(s, lu, 0.09, lv, 0.15, 0.06, limeHi, 8);
-    f.cyl(s, lu, 0.15, lv, 0.13, 0.41, marble, 10, 0.1);
+    floodWash(lot, FLOOD_WASH_E, (bat) => f.cyl(bat, lu, 0.15, lv, 0.13, 0.41, marble, 10, 0.1));
     f.cyl(m, lu, 0.56, lv, 0.125, 0.022, wc(P.copperDark), 10);
     // Permanent 4-corner structural lantern cage
     for (const [du, dv] of [[-0.054, -0.054], [0.054, -0.054], [-0.054, 0.054], [0.054, 0.054]]) {
@@ -648,8 +652,10 @@ function buildPoseidonHarbor(lot: Lot): void {
 
   // 3. Central island marble sea-rotunda grounded at y = 0 + landing stairs + arched causeway + barbed trident
   const iz = -0.05;
-  f.cyl(s, 0, 0, iz, 0.46, 0.11, limeHi, 16);
-  f.cyl(s, 0, 0.11, iz, 0.39, 0.04, marble, 16);
+  floodWash(lot, FLOOD_CROWN_E, (bat) => {
+    f.cyl(bat, 0, 0, iz, 0.46, 0.11, limeHi, 16);
+    f.cyl(bat, 0, 0.11, iz, 0.39, 0.04, marble, 16);
+  });
   detail(f, () => {
     f.rbox(s, -0.14, iz + 0.36, 0.14, iz + 0.50, 0.022, 0.042, limeHi);
     f.rbox(s, -0.11, iz + 0.36, 0.11, iz + 0.45, 0.064, 0.042, marble);
@@ -660,10 +666,12 @@ function buildPoseidonHarbor(lot: Lot): void {
   for (const pu of [-0.13, 0.13]) f.rbox(s, pu - 0.01, -hv + 0.4, pu + 0.01, iz - 0.4, 0.115, 0.018, limeHi);
 
   const rTop = domeOnDrum(f, 0, iz, 0.15, 0.28, 0.18, marble, aqua, true, boarded ? 0 : lit);
-  f.cyl(m, 0, rTop - 0.01, iz, 0.012, 0.28, gold, 8, 0.008);
-  f.box(m, 0, rTop + 0.18, iz, 0.15, 0.018, 0.018, gold);
-  f.cyl(m, -0.068, rTop + 0.195, iz, 0.01, 0.11, gold, 6, 0.002);
-  f.cyl(m, 0.068, rTop + 0.195, iz, 0.01, 0.11, gold, 6, 0.002);
+  floodWash(lot, FLOOD_CROWN_E, (bat) => {
+    f.cyl(bat, 0, rTop - 0.01, iz, 0.012, 0.28, gold, 8, 0.008);
+    f.box(bat, 0, rTop + 0.18, iz, 0.15, 0.018, 0.018, gold);
+    f.cyl(bat, -0.068, rTop + 0.195, iz, 0.01, 0.11, gold, 6, 0.002);
+    f.cyl(bat, 0.068, rTop + 0.195, iz, 0.01, 0.11, gold, 6, 0.002);
+  }, m);
   detail(f, () => {
     for (const [pu, py] of [[0, rTop + 0.27], [-0.068, rTop + 0.295], [0.068, rTop + 0.295]] as Array<[number, number]>) {
       f.cyl(m, pu, py, iz, 0.018, 0.032, gold, 4, 0.002);
@@ -707,7 +715,7 @@ function buildTitanFoundry(lot: Lot): void {
   // 2. Brick & steel 3-bay forge cathedral with north-light sawtooth roof
   const hallU0 = -hu + 0.34, hallU1 = hu - 0.34, hallV0 = -hv + 0.24, hallV1 = 0.34;
   plinth(f, hallU0, hallV0, hallU1, hallV1, 0.036, 0.036, conc, 0.006);
-  f.rbox(s, hallU0, hallV0, hallU1, hallV1, 0.072, 0.368, wc(BRICK), { top: wc(rgb('#5d6b80')) });
+  floodWash(lot, FLOOD_WASH_E, (bat) => f.rbox(bat, hallU0, hallV0, hallU1, hallV1, 0.072, 0.368, wc(BRICK), { top: wc(rgb('#5d6b80')) }));
   cornice(f, hallU0, hallV0, hallU1, hallV1, 0.44, conc, 0.014, 0.018);
 
   const baySpan = (hallU1 - hallU0) / 3;
@@ -880,10 +888,10 @@ function buildWorldTreeSanctum(lot: Lot): void {
     }
   });
   const silver = wc(rgb('#cfc8bc'));
-  f.cyl(s, 0, daisY, 0, 0.26, 0.92, silver, 12, 0.17);
+  floodWash(lot, FLOOD_CROWN_E, (bat) => f.cyl(bat, 0, daisY, 0, 0.26, 0.92, silver, 12, 0.17));
   for (let k = 0; k < 6; k++) {
     const a = (k / 6) * Math.PI * 2 + 0.26;
-    emitTube(f, s, [Math.cos(a) * 0.44, daisY, Math.sin(a) * 0.44], [Math.cos(a) * 0.17, daisY + 0.24, Math.sin(a) * 0.17], 0.07, 0.048, shade(silver, 0.9), 6);
+    floodWash(lot, FLOOD_CROWN_E, (bat) => emitTube(f, bat, [Math.cos(a) * 0.44, daisY, Math.sin(a) * 0.44], [Math.cos(a) * 0.17, daisY + 0.24, Math.sin(a) * 0.17], 0.07, 0.048, shade(silver, 0.9), 6));
   }
   // 4 proud stone sanctum alcoves outside r = 0.26 (steady warm 2.82)
   for (const [nu, nv] of [[0, 1], [1, 0], [0, -1], [-1, 0]]) {

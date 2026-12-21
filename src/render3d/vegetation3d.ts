@@ -5,15 +5,15 @@
  */
 import { MAP_SIZE, type Season } from '../types.ts';
 import type { ChunkBuildContext } from './chunkTypes.ts';
-import { getClimateVegetationPalette } from './climatePalettes.ts';
+import { getClimateTerrainPalette, getClimateVegetationPalette } from './climatePalettes.ts';
 import { CHUNK, CHUNKS_PER_SIDE, groundHeightAt, hash01, isWaterTile } from './coords3d.ts';
 import { GeoBatch, RGB, V3, mix, rgb, shade } from './geoKit.ts';
 import { perfOn } from './perf/perfFlags.ts';
-import { fbm2 } from './terrainField.ts';
-import { chunkHasLava, isNearLava, streamBedTest } from './terrain3d.ts';
+import { fbm2, meadowClump, meadowField } from './terrainField.ts';
+import { MEADOW_WARM_MAX, chunkHasLava, isNearLava, streamBedTest } from './terrain3d.ts';
 // [review-fix] underfunded parks yellow their planted trees
 import { getParkDrynessBucket } from '../sim/budget.ts';
-import { makeSurfaceHeightSampler } from './perf/surfaceMemo.ts';
+import { makeSurfaceHeightSampler, type SurfaceHeightFn } from './perf/surfaceMemo.ts';
 import { emitSummerBeachTile, isSummerBeachTile } from './buildings/seasonProps.ts';
 
 const SAKURA: RGB[] = [rgb('#f7b8cc'), rgb('#f29bb8'), rgb('#fbd4e0'), rgb('#eca2be')];
@@ -231,6 +231,104 @@ const PARK_QUADRANTS: ReadonlyArray<[number, number]> = [
   [0.29, 0.29],
 ];
 
+// ---------------------------------------------------------------------------
+// Grass tufts (3D polish pass, design section 3b)
+// ---------------------------------------------------------------------------
+
+/** Most tufts one meadow tile gets (lower to 3 if `perfBudget.test.ts` shows `trees near` over its headroom). */
+export const TUFT_MAX_PER_TILE = 4;
+/** A tuft is a three-sided tent: three triangles, no base. */
+export const TUFT_TRIS = 3;
+/** Triangles one 16x16 chunk may spend on tufts (200 tufts). */
+export const TUFT_CHUNK_TRI_CAP = 600;
+/** Triangles all tufts of the showcase map may add (asserted by grassTufts.test.ts). */
+export const TUFT_MAP_TRI_CAP = 150_000;
+
+/** One planned tuft: base centre (x, y, z), tent height `h`, base radius `r`, yaw `rot` and flat colour. */
+export interface TuftPlan { x: number; y: number; z: number; h: number; r: number; rot: number; col: RGB }
+
+/** Per-chunk helpers the vegetation builder already has; passing them saves the planner rebuilding them. */
+export interface TuftEnv {
+  surfH: SurfaceHeightFn;
+  onStream: (x: number, z: number) => boolean;
+  lavaChunk: boolean;
+}
+
+/**
+ * Tufts for one chunk, in tile order, thinned evenly to the chunk cap (a plain cut in tile order would leave the
+ * chunk's last rows bare). Pure: reads only the tiles wild trees already read, plus the season and the climate palette.
+ * Open meadow only (grass, fertile, hill, and mountain below the rock line): never on water, sand, forest, lava or burnt
+ * ground, built / zoned / deck / tunnel tiles, scenic streams, the lava shore or terrace risers; none at all in a snowy Winter.
+ */
+export function planGrassTufts(ctx: ChunkBuildContext, env?: TuftEnv): TuftPlan[] {
+  const { tiles, mesh, x0, y0, x1, y1, season } = ctx;
+  if (season === 'Winter' && (typeof ctx.state?.getSnowyWinter !== 'function' || ctx.state.getSnowyWinter())) return [];
+  const pal = getClimateTerrainPalette(ctx.state?.climate);
+  const surfH = env?.surfH ?? makeSurfaceHeightSampler(mesh, tiles);
+  const onStream = env?.onStream ?? streamBedTest(tiles, mesh, Math.floor(y0 / CHUNK) * CHUNKS_PER_SIDE + Math.floor(x0 / CHUNK));
+  const lavaChunk = env?.lavaChunk ?? chunkHasLava(tiles, x0, y0, x1, y1, 2);
+  const hayOn = perfOn('meadowTint'); // the ground's hay patches (terrain3d applyMeadowTint): tufts follow them
+  const out: TuftPlan[] = [];
+  for (let ty = y0; ty < y1; ty++) {
+    for (let tx = x0; tx < x1; tx++) {
+      const t = tiles[ty][tx];
+      if (t.structure !== 'none' || t.zone !== 'none' || t.elevatedDeck || t.isTunnel || t.tunnelTube) continue;
+      const terr = t.terrain;
+      // (sand, and with it the Summer beach tiles, water, forest, lava and scorched earth all fall out here)
+      if (terr !== 'grass' && terr !== 'fertile' && terr !== 'hill' && !(terr === 'mountain' && t.elevation < 3)) continue;
+      const dens = smooth(0.38, 0.7, meadowClump(tx, ty)) * (terr === 'fertile' ? 1.2 : 1);
+      const n = Math.min(TUFT_MAX_PER_TILE, Math.floor(dens * 4.99));
+      if (n <= 0) continue;
+      if (lavaChunk && isNearLava(tiles, tx, ty, 2)) continue;
+      for (let i = 0; i < n; i++) {
+        const x = tx + 0.1 + hash01(tx, ty, 401 + i) * 0.8;
+        const z = ty + 0.1 + hash01(tx, ty, 411 + i) * 0.8;
+        if (onStream(x, z)) continue;
+        const y = surfH(x, z);
+        // Keep tufts off terrace risers / cliff faces (same slope test as the wild trees)
+        const hx = surfH(x + 0.07, z), hx2 = surfH(x - 0.07, z);
+        const hz = surfH(x, z + 0.07), hz2 = surfH(x, z - 0.07);
+        if (Math.max(Math.abs(hx - hx2), Math.abs(hz - hz2)) > 0.07) continue;
+        // Darker than the ground so the tuft reads as texture, never as a light speckle
+        const warm = hayOn ? smooth(0.5, 0.72, meadowField(x, z)) * MEADOW_WARM_MAX : 0;
+        let base = mix(pal.grassA, pal.dryGrass, warm);
+        if (season === 'Autumn') base = mix(base, pal.dryGrass, 0.45);
+        else if (season === 'Winter') base = mix(base, WINTER_LEAF, 0.5); // (a snowy Winter returned above)
+        out.push({
+          x, y: y - 0.002, z, // sunk a hair so the base never floats on a slope
+          h: 0.034 + hash01(tx, ty, 421 + i) * 0.024,
+          r: 0.018 + hash01(tx, ty, 431 + i) * 0.008,
+          rot: hash01(tx, ty, 441 + i) * Math.PI * 2,
+          col: shade(base, 0.8 + 0.12 * hash01(tx, ty, 451 + i)),
+        });
+      }
+    }
+  }
+  return thinEvenly(out, Math.floor(TUFT_CHUNK_TRI_CAP / TUFT_TRIS));
+}
+
+/** Keeps exactly `cap` of `items` (all when they fit), evenly spread through the list and in the same order. */
+export function thinEvenly<T>(items: readonly T[], cap: number): T[] {
+  if (items.length <= cap) return items.slice();
+  const kept: T[] = [];
+  for (let k = 0; k < items.length; k++) {
+    if (Math.floor(((k + 1) * cap) / items.length) > Math.floor((k * cap) / items.length)) kept.push(items[k]);
+  }
+  return kept;
+}
+
+/**
+ * One tuft: a three-sided tent (3 triangles, no base). The apex leans a quarter of the radius toward `rot`; the base
+ * corners sit on a circle of radius `r` at angles `rot + k * 2pi / 3` (same winding as `emitPyramid`: faces point out and up).
+ */
+export function emitGrassTuft(g: GeoBatch, p: TuftPlan): void {
+  const apex: V3 = [p.x + 0.25 * p.r * Math.cos(p.rot), p.y + p.h, p.z + 0.25 * p.r * Math.sin(p.rot)];
+  for (let k = 0; k < 3; k++) {
+    const a0 = p.rot + (k * Math.PI * 2) / 3, a1 = p.rot + ((k + 1) * Math.PI * 2) / 3;
+    g.tri([p.x + Math.cos(a0) * p.r, p.y, p.z + Math.sin(a0) * p.r], apex, [p.x + Math.cos(a1) * p.r, p.y, p.z + Math.sin(a1) * p.r], p.col);
+  }
+}
+
 export function buildVegetationChunk(ctx: ChunkBuildContext): void {
   const { tiles, mesh, x0, y0, x1, y1, season } = ctx;
   const vPal = getClimateVegetationPalette(ctx.state?.climate);
@@ -416,5 +514,10 @@ export function buildVegetationChunk(ctx: ChunkBuildContext): void {
         }
       }
     }
+  }
+  // Grass tufts: near LOD only. They share the tree LOD gate (`gFar` exists only on renderer chunks), so the far
+  // batch never changes and builds without the near/far tree pair (tests, tools) are untouched.
+  if (gFar !== null && perfOn('grassTufts')) {
+    for (const p of planGrassTufts(ctx, { surfH, onStream, lavaChunk })) emitGrassTuft(gNear, p);
   }
 }
