@@ -100,7 +100,7 @@
 - Create: `src/sim/foodSources.ts` (rolling rates, the per-tick step, `makeRoomForSpecialist`)
 - Modify: `src/sim/units.ts` (the `boat` branch ~4318)
 - Modify: `src/sim/civAi.ts` (the boat spawn ~8758: for the chosen civ, `findBuildSiteNearDockWater` ~9211 takes the dock with the fewest boats within 8 tiles; a full roster with a dock in reach of a shoal and no boat calls `makeRoomForSpecialist`)
-- Modify: `src/types.ts` (`Civilization` gains optional transient `fishLandedFood?: number`, `fishingRate?: number`, `gameTakenFood?: number`, `huntingRate?: number`, with a comment that they are never saved)
+- Modify: `src/types.ts` (`Civilization` gains optional transient `fishLandedFood?: number`, `fishingRate?: number`, `gameTakenFood?: number`, `huntingRate?: number`, `roomMadeTick?: number`, with a comment that they are never saved)
 - Modify: `src/sim/engine.ts` (`worldTickSteps` ~5170: call `stepFishAndGameTick(this)` right after `stepElementsTick(this)`)
 - Test: `src/__tests__/fishing.test.ts`
 
@@ -117,7 +117,7 @@
   - `findShoalFor(ctx: WorldContext, fromX: number, fromY: number): Tile | null` (best `fishStock >= FISH_MIN_CATCH` within 3.2 to `FISH_REACH` tiles, no structure on it, higher stock first then nearer).
   - `takeCatch(tile: Tile, era: number): number` (removes and returns `min(stock, fishCatchFor(era))`, never below 0, never clears the node).
   - `stepShoalRegrowth(ctx: WorldContext): void` (cheap: a registry of shoal tiles rebuilt by one scan when absent, or a sliced row scan; adds 1 stock to each shoal below `FISH_TILE_FULL` once per `FISH_REGROW_TICKS` ticks; drops a `fish` node whose tile is no longer shallow water at elevation 0).
-- In `foodSources.ts`: `noteFoodLanded(civ: Civilization, kind: 'fish' | 'game', food: number): void` (adds to the accumulator); `foldFoodRates(civ: Civilization): void` (`rate = rate * 0.9 + landed * 0.1`, then zero the accumulator); `stepFishAndGameTick(ctx: WorldContext): void` (calls `stepShoalRegrowth` and `foldFoodRates` for the chosen civ; Task 5 adds the herd step); `makeRoomForSpecialist(ctx: WorldContext, civ: Civilization): boolean` (player civ only; only when `ctx.totalTicks % 30 === 0`; retires one idle villager of the civ with no carry and no order, as `roomForResponder` does; true when it freed a place).
+- In `foodSources.ts`: `noteFoodLanded(civ: Civilization, kind: 'fish' | 'game', food: number): void` (adds to the accumulator); `foldFoodRates(civ: Civilization): void` (`rate = rate * 0.9 + landed * 0.1`, then zero the accumulator); `stepFishAndGameTick(ctx: WorldContext): void` (calls `stepShoalRegrowth` and `foldFoodRates` for the chosen civ; it does not run the herd: Task 5 calls `stepHerds` from the per-civ pass in `civAi.ts`); `makeRoomForSpecialist(ctx: WorldContext, civ: Civilization): boolean` (player civ only; rate-limited to once per 30 ticks by a transient `civ.roomMadeTick` (not by a tick modulo, which could miss the spawner's own cadence); retires one idle villager of the civ with no carry and no order, as `roomForResponder` does; true when it freed a place).
 
 - [ ] **Step 1: Write the failing tests** (a `living_pantheon` world, a dock built beside the sea, shoals placed by hand on water tiles, `stepUnitsRealtime` as `multiModalTraffic.test.ts` does):
   - `fishCatchFor is 7, 11 and 13 for Ages I, II and III`; `takeCatch stops at the stock, at 0 and leaves the node`.
@@ -172,7 +172,6 @@
 
 **Files:**
 - Create: `src/sim/hunting.ts`
-- Modify: `src/sim/foodSources.ts` (`stepFishAndGameTick` is unchanged: the herd step is called per civ, below)
 - Modify: `src/sim/civAi.ts` (the per-civ pass that already holds the civ's finished structure tiles, `civStructTiles`: call `stepHerds(ctx, civ, lodgeTiles)` for the chosen civ only, beside the spawner block ~8735; no new 65k-tile scan)
 - Test: `src/__tests__/huntingHerd.test.ts`
 
