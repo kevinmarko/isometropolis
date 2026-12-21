@@ -188,6 +188,21 @@ extended `mapPresets`, `coalGeneration`, `mineDeposits`, `coalPreview` for all t
 `smartToolbar`, `toolDeselect`, `graphicsMeshAndCache` and `render3d_e2e_matrix` went up by one per new structure, each
 noted `[feat-resource-deposits-oil]`.
 
+### Playtest (Phase 2)
+- Played on 2026-12-21 in a production build, headless Chromium (software GL, no GPU), no console errors. A real new game
+  from the Map Generator (`atoll_lagoon`) had 12 oil fields, the nearest 7 tiles from the capital holding 279 tons. The Oil chip
+  read "Oil 0 +0.0/t" with the plain tooltip. In Age I the derrick is refused ("Reach Age II"), on bare ground it is refused
+  ("An Oil Derrick needs an oil field: open the Ore and wood map layer to find one.").
+- In Age II a derrick on the field pumped 2.25, 3.94, 5.2, 6.86, 7.4, 7.8 tons into the stock over 6 ticks while the field fell
+  279 to 258 (3.0 a tick) and the chip read "+0.5/t" with "3.0 tons pumped, 2.5 sold for +0.7 gold". With a finished
+  refinery the tooltip adds "Your Refinery is working" and the same tick sold 2.9 tons for +1.7 gold (0.6 a ton). 40 tons
+  held sold exactly a quarter (10 tons).
+- Hover inspector: a bare field reads "Oil field (279)", the derrick shows the field line under its own. On the Ore and wood
+  layer the field draws dark. The 3D derrick (lattice tower on the field tile) and refinery (tanks, columns, stack) both draw.
+- Not played: a real GPU, a long run, a saved-and-reloaded game in the browser, a gas plant burning oil in the browser (the
+  `oilGasPlants` tests cover it), a narrow window for the top bar. The default fresh-page showcase city (Age III) has no
+  oil near the player's capital, only near the AI capitals, same as coal.
+
 ### Known limits (Phase 2)
 - Balance is thin on purpose: a whole field is worth 45 to 90 gold at the crude price, double with a refinery.
 - The Coal Mine still uses the generic mine look (the Phase 2 plan did not include a colliery).
