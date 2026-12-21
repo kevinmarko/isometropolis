@@ -315,15 +315,15 @@ describe('the oil chip', () => {
     expect(tip).toContain('Power plants and vehicles never need oil');
     expect(tip).toContain('3.0 tons pumped'); // this tick's pumping, from the economy breakdown
     expect(tip).toContain(`+${oilSale(10 + LOAD, false).gold.toFixed(1)} gold`); // this tick's sale
-    expect(tip).not.toContain('Ore/Wood overlay'); // something is being pumped
+    expect(tip).not.toContain('Ore and wood map layer'); // something is being pumped
     expect(tip).not.toContain('Your Refinery is working');
     expect(tip).not.toMatch(/undefined|NaN|_/);
 
     // With nothing pumped it says what to do.
     const idle = chipTitle({ oil: 0 }, { oilPerTick: 0, oilSalesGoldPerTick: 0, oilRefined: false, oilBurnedPerTick: 0 });
-    expect(idle).toContain('open the Ore/Wood overlay');
-    expect(idle).toContain('dark blue field');
-    expect(idle).toContain('build an Oil Derrick');
+    expect(idle).toContain('the Ore and wood map layer shows where the fields are');
+    expect(idle).toContain('dark blue');
+    expect(idle).toContain('Build an Oil Derrick on an oil field');
     expect(idle).not.toMatch(/undefined|NaN|_/);
     void me;
   });
@@ -550,7 +550,7 @@ describe('the tile inspector', () => {
 
 describe('the refusal messages', () => {
   it('say what to build on, and where to look', () => {
-    expect(OIL_DERRICK_NEEDS_FIELD_MESSAGE).toContain('Ore/Wood overlay');
+    expect(OIL_DERRICK_NEEDS_FIELD_MESSAGE).toContain('Ore and wood map layer');
     expect(OIL_DERRICK_NEEDS_FIELD_MESSAGE).toContain('oil field');
     expect(OIL_FIELD_PROTECTED_MESSAGE).toContain('Oil Derrick decree');
     expect(OIL_FIELD_PROTECTED_MESSAGE).toContain('oil field');

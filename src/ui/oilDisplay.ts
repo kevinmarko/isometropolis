@@ -59,7 +59,7 @@ export function oilChipView(civ: OilCiv, econ: OilEconomy): OilChipView {
     econ.oilRefined ? 'Your Refinery is working.' : '',
     'Gas power plants burn oil before gold, which only lowers their fuel bill.',
     `This tick: ${pumped.toFixed(1)} tons pumped, ${burned.toFixed(1)} burned, ${soldTons.toFixed(1)} sold for +${econ.oilSalesGoldPerTick.toFixed(1)} gold.`,
-    pumped > 0 ? '' : 'Nothing is being pumped yet: open the Ore/Wood overlay, pick a dark blue field and build an Oil Derrick on it.',
+    pumped > 0 ? '' : 'Build an Oil Derrick on an oil field to pump some: the Ore and wood map layer shows where the fields are (they show dark blue).',
     'Power plants and vehicles never need oil.',
   ]
     .filter((s) => s !== '')

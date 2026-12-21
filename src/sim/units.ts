@@ -82,6 +82,7 @@ import {
   VisualEffect,
   ProjectileKind,
   ShotHit,
+  ShotAtBuilding,
   type TerrainCombatMods,
   type UnitRole,
 } from '../types.ts';
@@ -299,6 +300,15 @@ function spawnBattleEffect(ctx: WorldContext, effect: Omit<VisualEffect, 'id' | 
 function spawnSiegeShockwave(ctx: WorldContext, x: number, y: number, color: string, flightSec: number): void {
   const life = 0.38;
   spawnBattleEffect(ctx, { type: 'shockwave', x, y, timer: life + flightSec, maxTimer: life, color });
+}
+
+/**
+ * What a shot at a building carries so the picture of the building can wait for it: the tile it hits and where that
+ * building is drawn from (`VisualEffect.structHit`). The sim has already rewritten the tile; nothing here reads it back.
+ */
+function shotAtBuilding(tile: Tile): ShotAtBuilding {
+  const o = tile.multiTileOrigin;
+  return { x: tile.x, y: tile.y, ox: o ? o.x : tile.x, oy: o ? o.y : tile.y };
 }
 
 /** What a unit's shot looks like in 3D: arrows, siege stones (shells once the siege engine is a cannon), cannonballs... */
@@ -2904,6 +2914,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
               y: isRanged ? u.y : bldg.y + 0.5,
               x2: isRanged ? bldg.x + 0.5 : undefined,
               y2: isRanged ? bldg.y + 0.5 : undefined,
+              structHit: isRanged ? shotAtBuilding(bldg) : undefined,
               timer: 0.35,
               maxTimer: 0.35,
               color: '#f97316',
@@ -4457,6 +4468,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
             y: ranged ? u.y : targetBldg.y + 0.5,
             x2: ranged ? targetBldg.x + 0.5 : undefined,
             y2: ranged ? targetBldg.y + 0.5 : undefined,
+            structHit: ranged ? shotAtBuilding(targetBldg) : undefined,
             timer: 0.32,
             maxTimer: 0.32,
             color: fxColor,
@@ -4530,6 +4542,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
               y: u.y,
               x2: hostileCoast.x + 0.5,
               y2: hostileCoast.y + 0.5,
+              structHit: shotAtBuilding(hostileCoast),
               timer: 0.34,
               maxTimer: 0.34,
               color: '#f97316',
@@ -4670,6 +4683,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
               y: u.y,
               x2: targetBldg.x + 0.5,
               y2: targetBldg.y + 0.5,
+              structHit: shotAtBuilding(targetBldg),
               timer: 0.32,
               maxTimer: 0.32,
               color: '#38bdf8',
@@ -5070,6 +5084,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
               y: u.y,
               x2: targetBldg.x + 0.5,
               y2: targetBldg.y + 0.5,
+              structHit: shotAtBuilding(targetBldg),
               timer: 0.42,
               maxTimer: 0.42,
               color: '#fb923c',

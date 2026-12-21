@@ -477,13 +477,12 @@ describe('the coal UI follow-ups', () => {
 
   it('with nothing dug yet the chip tooltip says what to do, and does not once a mine is digging', () => {
     const idle = coalChipView({ coal: 0 }, econ(0)).title;
-    expect(idle).toContain('open the Ore/Wood overlay');
-    expect(idle).toContain('pick a dark seam');
-    expect(idle).toContain('build a Coal Mine');
-    expect(idle).not.toMatch(/dig some|undefined|NaN|_/);
+    expect(idle).toContain('the Ore and wood map layer shows where the seams are');
+    expect(idle).toContain('Build a Coal Mine on a coal seam');
+    expect(idle).not.toMatch(/undefined|NaN|_/);
 
     const digging = coalChipView({ coal: 0 }, econ(LOAD)).title;
-    expect(digging).not.toContain('Ore/Wood overlay');
+    expect(digging).not.toContain('Ore and wood map layer');
     expect(digging).toContain(`${LOAD.toFixed(1)} tons dug`);
   });
 });

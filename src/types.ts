@@ -2800,12 +2800,29 @@ export interface VisualEffect {
    * `render3d/fx/battleFxLogic.ts`). Display only: nothing in the sim reads it back.
    */
   hit?: ShotHit;
+  /**
+   * On a shot at a building: which tile it hits and where that building is drawn from. The sim rewrites the tile at once
+   * (hit points, a fire, ruins), so this is how the picture of the building waits for the shot to land
+   * (`pendingBuildingHits` in `sim/war/hitHold.ts`). Display only: nothing in the sim reads it back.
+   */
+  structHit?: ShotAtBuilding;
 }
 
 /** The hit a shot carries to a unit: see `VisualEffect.hit`. */
 export interface ShotHit {
   unitId: number;
   hp: number;
+}
+
+/**
+ * The building a shot is flying at: the tile it hits (`x`, `y`, the nearest footprint tile) and the origin tile of that
+ * building (`ox`, `oy`), because the renderer draws a building from its origin and a big one can span chunks.
+ */
+export interface ShotAtBuilding {
+  x: number;
+  y: number;
+  ox: number;
+  oy: number;
 }
 
 export type MiracleHighlightKind =

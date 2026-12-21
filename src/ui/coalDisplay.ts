@@ -47,7 +47,7 @@ export function coalChipView(civ: CoalCiv, econ: CoalEconomy): CoalChipView {
   const title = [
     `Coal: your Coal Mines dig coal, and each tick ${salePct}% of the stockpile sells for gold at ${COAL_PRICE_GOLD} gold a ton.`,
     `This tick: ${dug.toFixed(1)} tons dug, ${soldTons.toFixed(1)} tons sold for +${econ.coalSalesGoldPerTick.toFixed(1)} gold.`,
-    dug > 0 ? '' : 'Nothing is being dug yet: open the Ore/Wood overlay, pick a dark seam and build a Coal Mine on it.',
+    dug > 0 ? '' : 'Build a Coal Mine on a coal seam to dig some: the Ore and wood map layer shows where the seams are.',
     'Power plants do not need coal.',
   ]
     .filter((s) => s !== '')

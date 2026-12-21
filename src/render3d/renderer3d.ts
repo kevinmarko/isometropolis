@@ -18,7 +18,9 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
+import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { SharedDepthGTAOPass, makeDepthTarget } from './postfx/sharedDepthGtao';
+import { COMPOSER_MSAA_SAMPLES, MsaaRenderPass, composerAaMode, type AaMode } from './postfx/antialias.ts';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CameraRotation, CameraState, CityDistrict, MAP_SIZE, Season, Tile, type WorldClimate } from '../types.ts';
 import type { WorldState } from '../sim/engine.ts';
@@ -65,7 +67,8 @@ import { computeRoadTileTopology, getBridgeSpanInfo, getRoadDeckHeightAt, surfac
 import { OVERPASS_INFLUENCE_RADIUS, isOverpassTile, overpassLift } from './roads/overpassGeometry.ts';
 import { EL_RAIL_PROFILE_RADIUS } from './roads/elRailProfile.ts';
 import { buildBuildingsChunk } from './buildings3d.ts';
-import { damageBucket } from './buildings/damageTint.ts';
+import { damageBucket, chunkIndexOfTile } from './buildings/damageTint.ts';
+import { ChunkShotHold, pendingBuildingHits } from '../sim/war/hitHold.ts';
 import { STREET_RUN_REACH } from './buildings/kit.ts';
 import { NEIGHBOURHOOD_HALO, neighbourhoodSig } from './buildings/neighbourhoodSig.ts';
 import { landfillFillBucket } from './buildings/utilityPlants.ts';
@@ -381,7 +384,24 @@ export function districtSigMap(districts: readonly CityDistrict[] | undefined): 
   return out ?? NO_DISTRICT_SIGS;
 }
 
+/**
+ * Chunks that keep their old picture because a shot is in the air at one of their buildings (`ChunkShotHold`): chunk
+ * index -> the signature they were built with. While a chunk is listed, `computeChunkSignature` reports that signature
+ * instead of reading the tiles, so every "did this chunk change?" check says no and the meshes on screen stay as they
+ * are. The sim has already rewritten the tile (damage, a fire, ruins); only the picture waits for the shell.
+ *
+ * One renderer exists at a time, and it sets this every frame (`stepShotHolds`). Null means nothing is held.
+ */
+let heldChunkSigs: ReadonlyMap<number, number> | null = null;
+export function setHeldChunkSigs(sigs: ReadonlyMap<number, number> | null): void {
+  heldChunkSigs = sigs;
+}
+
 export function computeChunkSignature(tiles: Tile[][], cx: number, cy: number, districtSigs?: DistrictSigMap): number {
+  if (heldChunkSigs !== null && heldChunkSigs.size > 0) {
+    const frozen = heldChunkSigs.get(cy * CHUNKS_PER_SIDE + cx);
+    if (frozen !== undefined) return frozen;
+  }
   let h = 7;
   const x0 = cx * CHUNK;
   const x1 = Math.min(MAP_SIZE, (cx + 1) * CHUNK);
@@ -2481,6 +2501,10 @@ export class Renderer3D {
   public gtaoForce: 'on' | 'off' | undefined;
   private bloom: UnrealBloomPass | null = null;
   private grade: ShaderPass | null = null;
+  /** Anti-aliasing the composer was last built with (postfx/antialias.ts); read back through getStats().aa. */
+  private aaMode: AaMode = 'off';
+  /** MSAA samples of the composer's scene target (0 unless aaMode is 'msaa'). */
+  private aaSamples = 0;
   private readonly nightAmbient = new THREE.AmbientLight(0x2c4a80, 0);
   private readonly fog = new THREE.Fog(0xb9d8ee, 400, 2000);
   private readonly skyTex: THREE.DataTexture;
@@ -2582,6 +2606,9 @@ export class Renderer3D {
   private readonly urgentChunks = new Set<number>();
   private interactiveCommitPending = false;
   private readonly chunkSigs: number[] = new Array(CHUNKS_PER_SIDE * CHUNKS_PER_SIDE).fill(0);
+  /** Chunks whose buildings have a shot in the air, so their picture waits for it (see `heldChunkSigs`). */
+  private readonly shotHold = new ChunkShotHold();
+  private readonly shotChunks = new Set<number>();
   public lastFrameMs = 0;
   public lastBuildMs = 0;
 
@@ -2954,23 +2981,59 @@ void main() {
     this.gtao = null;
     this.bloom = null;
     this.grade = null;
+    // Anti-aliasing (postfx/antialias.ts): MSAA scene pass on high, SMAA on medium, canvas MSAA on low. Chosen on
+    // every composer rebuild, so `__isoAaForce` set in the console applies with the next setQuality3D(). The low tier
+    // has no composer, so the composerAa A/B flag cannot switch the canvas' MSAA off. (`capabilities` is missing on
+    // the headless stand-in renderers of the tests.)
+    // The scene pass draws into an RGBA16F multisampled renderbuffer, so ask the driver how many samples it really
+    // offers for that format (MAX_SAMPLES alone says nothing about half-float): a driver that cannot do it falls back
+    // to SMAA instead of drawing a black frame. Stand-in renderers without a GL context keep MAX_SAMPLES.
+    let maxSamples = this.renderer.capabilities?.maxSamples ?? 0;
+    try {
+      const gl = this.renderer.getContext?.() as WebGL2RenderingContext | undefined;
+      const fmt = gl && typeof gl.getInternalformatParameter === 'function'
+        ? gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES)
+        : null;
+      if (fmt) {
+        const offered = Array.from(fmt as ArrayLike<number>);
+        maxSamples = Math.min(maxSamples, offered.length > 0 ? Math.max(...offered) : 0);
+      }
+    } catch {
+      /* keep MAX_SAMPLES */
+    }
+    let aaMode: AaMode =
+      perfOn('composerAa') || this.quality === 'low'
+        ? composerAaMode(this.quality, maxSamples, (globalThis as { __isoAaForce?: unknown }).__isoAaForce)
+        : 'off';
+    this.aaMode = aaMode;
+    this.aaSamples = 0;
     if (this.quality === 'low') return;
     const useGtao = this.quality === 'high';
-    const composer = useGtao
-      ? new EffectComposer(
-          this.renderer,
-          makeDepthTarget(
-            Math.max(1, Math.floor(this.vw * this.getTierComposerDpr())),
-            Math.max(1, Math.floor(this.vh * this.getTierComposerDpr())),
-          ),
-        )
-      : new EffectComposer(this.renderer);
-    composer.addPass(new RenderPass(this.scene, this.camera));
+    const sceneW = Math.max(1, Math.floor(this.vw * this.getTierComposerDpr()));
+    const sceneH = Math.max(1, Math.floor(this.vh * this.getTierComposerDpr()));
+    // 'msaa': the scene is drawn into the pass' own multisampled target and GTAO reads that target's resolved depth, so
+    // the composer's ping-pong targets stay plain (single-sample, no depth texture). Otherwise today's path: RenderPass
+    // into the composer targets, which carry the depth texture on high.
+    const msaaPass =
+      aaMode === 'msaa'
+        ? new MsaaRenderPass(this.scene, this.camera, sceneW, sceneH, Math.min(COMPOSER_MSAA_SAMPLES, maxSamples))
+        : null;
+    const composer =
+      useGtao && !msaaPass
+        ? new EffectComposer(this.renderer, makeDepthTarget(sceneW, sceneH))
+        : new EffectComposer(this.renderer);
+    composer.addPass(msaaPass ?? new RenderPass(this.scene, this.camera));
     const halfW = Math.max(1, Math.floor(this.vw * 0.5));
     const halfH = Math.max(1, Math.floor(this.vh * 0.5));
     if (this.quality === 'high') {
       try {
-        const gtao = new SharedDepthGTAOPass(this.scene, this.camera, halfW, halfH);
+        const gtao = new SharedDepthGTAOPass(
+          this.scene,
+          this.camera,
+          halfW,
+          halfH,
+          msaaPass ? () => msaaPass.target.depthTexture : undefined,
+        );
         gtao.output = GTAOPass.OUTPUT.Default;
         gtao.blendIntensity = 1.0;
         gtao.updateGtaoMaterial({ radius: 0.9, distanceExponent: 1.4, thickness: 1.0, scale: 1.0, samples: 12 });
@@ -2991,9 +3054,22 @@ void main() {
     composer.addPass(bloom);
     this.bloom = bloom;
     composer.addPass(new OutputPass());
+    if (aaMode === 'smaa') {
+      // After OutputPass, because SMAA must see the tone-mapped sRGB image, and before the grade, so the grade's
+      // dither noise is not smoothed away.
+      try {
+        composer.addPass(new SMAAPass(sceneW, sceneH));
+      } catch {
+        // SMAAPass loads its lookup tables through `new Image()`; where that is unavailable (headless) the frame is
+        // simply not smoothed, and the stats say so.
+        aaMode = 'off';
+      }
+    }
     const grade = new ShaderPass(GradeShader);
     composer.addPass(grade);
     this.grade = grade;
+    this.aaMode = aaMode;
+    this.aaSamples = msaaPass ? msaaPass.target.samples : 0;
     this.composer = composer;
     this.composer.setPixelRatio(this.getTierComposerDpr());
     this.composer.setSize(Math.max(1, this.vw), Math.max(1, this.vh));
@@ -3024,6 +3100,7 @@ void main() {
     this.dirtyQueue.length = 0;
     this.dirtyQueueSet.clear();
     this.urgentChunks?.clear();
+    this.shotHold.clear();
     for (let i = 0; i < this.chunks.length; i++) {
       this.chunks[i].sig = 0x7fffffff;
       this.chunks[i].built = false;
@@ -3043,6 +3120,29 @@ void main() {
   }
 
   /**
+   * Keeps a building's picture until the shell that hit it lands. The sim has already rewritten the tile, so without this
+   * the chunk would be rebuilt (darker, burning or in ruins) up to 0.4 s before the shell arrives. A chunk that has a shot in
+   * the air at one of its buildings reports its old signature (`heldChunkSigs`), so nothing rebuilds it; when the shot
+   * lands the chunk goes to the front of the queue. Capped, see `ChunkShotHold`.
+   */
+  private stepShotHolds(state: WorldState, nowSec: number): void {
+    const inAir = pendingBuildingHits(state.effects);
+    if (inAir.size === 0 && this.shotHold.size === 0) {
+      setHeldChunkSigs(null);
+      return;
+    }
+    const chunks = this.shotChunks;
+    chunks.clear();
+    for (const key of inAir) chunks.add(chunkIndexOfTile(key % MAP_SIZE, (key / MAP_SIZE) | 0));
+    const released = this.shotHold.step(chunks, nowSec, (idx) => {
+      const e = this.chunks[idx];
+      return e && e.built ? e.sig : undefined;
+    });
+    setHeldChunkSigs(this.shotHold.sigs);
+    for (const idx of released) this.enqueueChunk(idx, true);
+  }
+
+  /**
    * Rebuilds a chunk even though its tile signature is unchanged (its content depends on something outside the
    * signature halo, e.g. a scenic stream re-traced from an edit in another chunk). The old meshes stay up until
    * the rebuild lands.
@@ -3054,6 +3154,7 @@ void main() {
     const job = this.pendingJob;
     if (job && job.idx === idx && job.stage > 0) job.sig = 0x7fffffff;
     if (!entry.built) return; // unbuilt chunks are queued and built from scratch anyway
+    this.shotHold.release(idx); // a chunk that must be rebuilt anyway does not also wait for a shell
     entry.sig = 0x7fffffff;
     this.chunkSigs[idx] = 0x7fffffff;
     this.enqueueChunk(idx, true);
@@ -3365,6 +3466,7 @@ void main() {
     // Ground rail grading (render/railGrade.ts) moved terrain vertices outside the edited tiles' chunks.
     const gradeDirty = mesh.takeGradeDirtyChunks();
     for (const idx of gradeDirty) this.forceChunkRebuild(idx);
+    this.stepShotHolds(state, now);
 
     const allBuilt = this.chunks.every((c) => c.built);
     let rebuilt = 0;
@@ -4116,6 +4218,11 @@ void main() {
     pendingChunks: number;
     lighting: EnvironmentLightingState | null;
     lampPools: { count: number; cap: number; visible: boolean; truncated: boolean };
+    /**
+     * Anti-aliasing of the current composer (postfx/antialias.ts). `samples` is the MSAA sample count of the scene
+     * target ('msaa' only, else 0; the canvas' own MSAA is up to the browser); `maxSamples` is the GPU's MAX_SAMPLES.
+     */
+    aa: { mode: AaMode; samples: number; maxSamples: number };
   } {
     const info = this.renderer.info.render;
     return {
@@ -4130,6 +4237,11 @@ void main() {
         cap: MAX_LAMP_POOLS,
         visible: this.lampPoolMesh?.visible ?? false,
         truncated: this.lastLampPoolsTruncated ?? false,
+      },
+      aa: {
+        mode: this.aaMode ?? 'off',
+        samples: this.aaSamples ?? 0,
+        maxSamples: this.renderer.capabilities?.maxSamples ?? 0,
       },
     };
   }

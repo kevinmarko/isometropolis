@@ -352,7 +352,7 @@ export function generateOracleReports(ctx: WorldContext): OracleReport[] {
                       ? 'Build a Schoolhouse 🏫 and Grand University 🎓 to push Education >= 58% and unlock clean Office Towers.'
                       : sys.congestedRoads > 0
                         ? congestionAdvice
-                        : 'Open 🏛️ City Hall to manage named Districts, local policies, Tax Rate (4–16%), or Ordinances.',
+                        : 'Open City Hall to manage named Districts, local policies, Tax Rate (4–16%), or Ordinances.',
         ]
       : ['Place an Outpost to re-establish civic administration and street conduction.'],
     focusTile: (congestionLeads && worstJam ? { x: worstJam.x, y: worstJam.y } : undefined) ?? chosen.capital ?? undefined,

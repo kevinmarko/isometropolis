@@ -34,6 +34,8 @@ import {
 import type { BlockStyle } from '../kit.ts';
 import { COOL_LIT, dayGlassTint, emitCurtainRingStack, emitLoft, emitStrut, rectRing, regularRing } from '../world/shared.ts';
 import type { Pt2 } from '../world/shared.ts';
+import { perfOn } from '../../perf/perfFlags.ts';
+import { FLOOD_CROWN_E, floodWash, floodlights } from '../landmarks.ts';
 import type { RealWorldDesign } from './types.ts';
 
 /* ------------------------------------------------------------------------------------------ */
@@ -228,6 +230,11 @@ function bulb(c: Ctx, u: number, y: number, v: number, r: number, h: number, col
 
 function cone(c: Ctx, u: number, y: number, v: number, r: number, h: number, col: RGB, seg = 8, bat: GeoBatch = c.s): void {
   c.f.cyl(bat, u, y, v, r, h, col, seg, 0);
+}
+
+/** Ground floodlights on the plaza of a town hall: only on a powered, undamaged lot, and only with the night wash on. */
+function hallFloodlights(c: Ctx, deck: number, count: number): void {
+  if (c.lit > 0 && perfOn('floodWash')) floodlights(c.lot, c.f, c.hu, c.hv, deck, count);
 }
 
 /** Small lantern: glows on powered lots, dull glass otherwise. */
@@ -1462,6 +1469,7 @@ function buildHotelDeVille(lot: Lot): void {
   const c = ctx(lot, 337);
   const { f, s, hu, hv, ys, wc } = c;
   const deck = plaza(c, rgb('#c3bcab'));
+  hallFloodlights(c, deck, 4);
   const stone = rgb('#e1d6b8'), trim = rgb('#efe5cb'), slate = rgb('#5e676f');
   const u0 = -hu + 0.05, u1 = hu - 0.05, v1 = hv - 0.2, v0 = v1 - Math.max(0.32, hv * 0.62);
   const fh = 0.1 * ys;
@@ -1480,9 +1488,9 @@ function buildHotelDeVille(lot: Lot): void {
   archFace(f, s, 0, v1 + 0.03, 0, 1, 0, 0.05, deck, deck + 0.16, wc(rgb('#473f3b')), 0, 0.017, 6);
   clockFace(f, 0, v1 + 0.03, 0, 1, deck + fh * 3.1, 0.032, c.lit > 0);
   const bw = 0.1;
-  f.rbox(s, -bw, v1 - 0.12, bw, v1 - 0.02, ct, 0.1 * ys, wc(stone), { top: wc(trim) });
+  floodWash(lot, FLOOD_CROWN_E, (bat) => f.rbox(bat, -bw, v1 - 0.12, bw, v1 - 0.02, ct, 0.1 * ys, wc(stone), { top: wc(trim) }));
   pane(c, 0, v1 - 0.02, 0, 1, -0.03, 0.03, ct + 0.025, ct + 0.085 * ys, 280, 0.004);
-  cone(c, 0, ct + 0.1 * ys, v1 - 0.07, bw * 1.3, 0.13 * ys, wc(slate), 4);
+  floodWash(lot, FLOOD_CROWN_E, (bat) => cone(c, 0, ct + 0.1 * ys, v1 - 0.07, bw * 1.3, 0.13 * ys, wc(slate), 4, bat));
   detail(f, () => {
     const n = Math.max(6, Math.round((u1 - u0) / 0.11));
     for (let i = 0; i < n; i++) {
@@ -1506,6 +1514,7 @@ function buildViennaRathaus(lot: Lot): void {
   const c = ctx(lot, 347);
   const { f, s, hu, hv, ys, wc } = c;
   const deck = plaza(c, rgb('#9fb67c'), rgb('#8da66a'));
+  hallFloodlights(c, deck, 4);
   const stone = rgb('#d6d1c0'), trim = rgb('#e6e1d0'), slate = rgb('#4f5963');
   const u0 = -hu + 0.07, u1 = hu - 0.07, v1 = hv - 0.2, v0 = -hv + 0.1;
   const fh = 0.1 * ys;
@@ -1519,11 +1528,13 @@ function buildViennaRathaus(lot: Lot): void {
   // central tower and its four companions
   const ct = deck + fh * 3 + 0.025;
   const tw = 0.07;
-  f.rbox(s, -tw, v1 - 0.14, tw, v1 - 0.01, ct - 0.01, 0.2 * ys + 0.01, wc(stone), { top: wc(trim) });
+  floodWash(lot, FLOOD_CROWN_E, (bat) => f.rbox(bat, -tw, v1 - 0.14, tw, v1 - 0.01, ct - 0.01, 0.2 * ys + 0.01, wc(stone), { top: wc(trim) }));
   windowRow(c, -tw, v1 - 0.14, tw, v1 - 0.01, ct + 0.04, ct + 0.17 * ys, { key: 300, pitch: 0.04, sides: [0], wFrac: 0.5, kind: 'point' });
   const tt = ct + 0.2 * ys;
-  f.rbox(s, -tw * 0.7, v1 - 0.12, tw * 0.7, v1 - 0.03, tt, 0.14 * ys, wc(trim), { top: wc(slate) });
-  cone(c, 0, tt + 0.14 * ys, v1 - 0.075, tw * 0.8, 0.34 * ys, wc(slate), 4);
+  floodWash(lot, FLOOD_CROWN_E, (bat) => {
+    f.rbox(bat, -tw * 0.7, v1 - 0.12, tw * 0.7, v1 - 0.03, tt, 0.14 * ys, wc(trim), { top: wc(slate) });
+    cone(c, 0, tt + 0.14 * ys, v1 - 0.075, tw * 0.8, 0.34 * ys, wc(slate), 4, bat);
+  });
   f.box(c.m, 0, tt + 0.14 * ys + 0.34 * ys, v1 - 0.075, 0.012, 0.045, 0.012, wc(P.gold));
   for (const k of [-1, 1]) {
     for (const [du, h] of [[0.2, 0.2], [0.34, 0.14]] as const) {
@@ -1557,6 +1568,7 @@ function buildSiena(lot: Lot): void {
   const c = ctx(lot, 349);
   const { f, s, hu, hv, ys, wc } = c;
   const deck = plaza(c, rgb('#cdbfa6'), rgb('#a99c84'));
+  hallFloodlights(c, deck, hu < 0.6 ? 2 : 4);
   const brick = rgb('#b4623f'), stone = rgb('#d9cdb4');
   const u0 = -hu + 0.08, u1 = hu - 0.08, vF = hv - 0.18, vB = vF - Math.max(0.3, hv * 0.55);
   const sag = 0.07;
@@ -1607,10 +1619,10 @@ function buildSiena(lot: Lot): void {
   // Torre del Mangia
   const tu = u1 - 0.12, tv = vF - 0.07;
   const th = 0.78 * ys;
-  f.rbox(s, tu - 0.045, tv - 0.045, tu + 0.045, tv + 0.045, deck, th, wc(brick), { top: wc(stone) });
+  floodWash(lot, FLOOD_CROWN_E, (bat) => f.rbox(bat, tu - 0.045, tv - 0.045, tu + 0.045, tv + 0.045, deck, th, wc(brick), { top: wc(stone) }));
   for (let k = 0; k < 6; k++) pane(c, tu, tv + 0.045, 0, 1, -0.008, 0.008, deck + 0.1 + k * 0.1 * ys, deck + 0.15 + k * 0.1 * ys, 350 + k, 0.004);
   f.rbox(s, tu - 0.062, tv - 0.062, tu + 0.062, tv + 0.062, deck + th - 0.07, 0.07, wc(stone));
-  f.rbox(s, tu - 0.05, tv - 0.05, tu + 0.05, tv + 0.05, deck + th, 0.07, wc(brick), { top: wc(rgb('#8a8070')) });
+  floodWash(lot, FLOOD_CROWN_E, (bat) => f.rbox(bat, tu - 0.05, tv - 0.05, tu + 0.05, tv + 0.05, deck + th, 0.07, wc(brick), { top: wc(rgb('#8a8070')) }));
   crenels(c, tu - 0.062, tv - 0.062, tu + 0.062, tv + 0.062, deck + th, wc(stone), 0.012);
   for (const k of [-0.3, 0.3]) archFace(f, s, tu, tv + 0.05, 0, 1, k * 0.1, 0.012, deck + th + 0.005, deck + th + 0.06, wc(rgb('#493e38')), 0, 0.004, 4);
   cone(c, tu, deck + th + 0.07, tv, 0.03, 0.08, wc(rgb('#7e8286')), 6);
