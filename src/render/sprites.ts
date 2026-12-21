@@ -34,10 +34,11 @@ import {
 import { resolveBuildingPlacementRot } from '../sim/stationAlignment.ts';
 import { DISTRICT_SPEC_DEFS, computeDistrictSummaries, getDistrictForTile } from '../sim/districts.ts';
 import { WorldState } from '../sim/engine.ts';
+import { hasStoneDeposit, isCoalSeam } from '../sim/mineSites.ts';
 import { networkGapMap } from '../sim/networkDiagnostics.ts';
 import { BUSY_TRAFFIC_LOAD, CONGESTED_TRAFFIC_LOAD, TRAFFIC_ROAD_STRUCTURES } from '../sim/trafficThresholds.ts';
 import { isUnitGarrisoned } from '../sim/units.ts';
-import { drawnBy3D, flightEnd, flightProgressAt, hasStarted, pendingHitHp, shownHp } from '../render3d/fx/battleFxLogic.ts';
+import { drawnBy3D, flightEnd, flightProgressAt, hasStarted, pendingHitHp, shownHp, stillDying } from '../render3d/fx/battleFxLogic.ts';
 import {
   CameraRotation,
   CameraState,
@@ -363,7 +364,7 @@ function liveLoadLine(l: StationLoad): ServiceLoadLine {
   return { text: `Serving ≈${fmtResidents(l.load)} / cap ${fmtResidents(l.capacity)} → ${pct}%`, color: strengthColor(l.ratio) };
 }
 
-function drawOverlayTint(
+export function drawOverlayTint(
   ctx: CanvasRenderingContext2D,
   state: WorldState,
   t: Tile,
@@ -391,7 +392,9 @@ function drawOverlayTint(
         ? 'rgba(250, 204, 21, 0.65)'
         : t.resourceNode === 'stone'
           ? 'rgba(203, 213, 225, 0.55)'
-          : 'rgba(34, 197, 94, 0.48)';
+          : t.resourceNode === 'coal'
+            ? 'rgba(38, 38, 42, 0.8)' // dark charcoal: nothing like stone grey, gold yellow or the green of timber and berries
+            : 'rgba(34, 197, 94, 0.48)';
   } else if (
     overlay === 'faith' &&
     (t.blessedTimer > 0 || t.structure === 'shrine' || t.structure === 'wonder' || t.structure === 'mage_tower' || t.structure === 'amphitheater')
@@ -994,10 +997,11 @@ export function resolvePreviewStructure(state: WorldState, tool: ToolId, t: Tile
   if (tool === 'civ_rail_tunnel' || tool === 'civ_hsr') return 'rail_track';
   if (tool === 'civ_exchange') return 'stock_exchange';
   if (tool === 'civ_spaceport') return 'spaceport';
+  if (tool === 'civ_coal_mine') return 'coal_mine';
   if (tool === 'civ_industry') {
-    return t.terrain === 'hill' || t.terrain === 'scorched' || t.resourceNode === 'stone' || t.resourceNode === 'gold_ore'
-      ? 'mine'
-      : 'lumber_camp';
+    // Same rule as WorldState.resolveDecreeStructure: a mine needs a stone or gold-ore deposit, a coal seam is refused.
+    if (isCoalSeam(t)) return 'none';
+    return hasStoneDeposit(t) ? 'mine' : 'lumber_camp';
   }
   if (tool === 'civ_market') {
     const hasWaterNeighbor = [
@@ -1675,8 +1679,7 @@ export function renderWorld(
 
   // Bucket active units by rotated isometric diagonal sum for clean occlusion behind tall structures
   const unitBuckets = new Map<number, UnitAgent[]>();
-  for (const u of state.units) {
-    if (u.hp <= 0) continue;
+  const bucketUnit = (u: UnitAgent): void => {
     const { rx: urx, ry: ury } = rotateGridCoord(Math.round(u.x - 0.5), Math.round(u.y - 0.5), activeRenderRot);
     const sum = clamp(urx + ury, 0, 2 * (MAP_SIZE - 1));
     let arr = unitBuckets.get(sum);
@@ -1685,6 +1688,13 @@ export function renderWorld(
       unitBuckets.set(sum, arr);
     }
     arr.push(u);
+  };
+  for (const u of state.units) {
+    if (u.hp > 0) bucketUnit(u);
+  }
+  // Casualties of a shot that has not landed keep their bar until it does (sim/war/hitHold.ts)
+  for (const u of state.dyingUnits) {
+    if (stillDying(u, heldHits)) bucketUnit(u);
   }
 
   // Viewport-Culled Painter's Diagonal Loop in Rotated View Space

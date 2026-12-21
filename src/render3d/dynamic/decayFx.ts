@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import type { WorldState } from '../../sim/engine.ts';
 import { getMultiTileSize, isMultiTilePrimary } from '../../sim/constants.ts';
 import { MAP_SIZE } from '../../types.ts';
+import { pendingBuildingHits } from '../../sim/war/hitHold.ts';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
 import { terrainSurfaceHeightAt } from '../terrainField.ts';
 import { measureTopY } from '../inspectHighlight.ts';
@@ -354,6 +355,10 @@ export class DecayFx {
       }
     }
 
+    // A building a shell is still flying at looks as it did before the hit (renderer3d holds its chunk), so smoke over
+    // new ruins and the burst of a collapse wait for the shell too. A fire that was already burning is not touched.
+    const inAir = pendingBuildingHits(state.effects);
+
     const tiles = state.tiles;
     const scanR = Math.min(DECAY_FX_CFG.maxScanRadius, Math.ceil(cullR + 2));
     const minX = Math.max(0, Math.floor(tx - scanR));
@@ -392,6 +397,7 @@ export class DecayFx {
           ? classifyDecayTile({ ...t, onFire: 4 }, coveredByInc)
           : classifyDecayTile(t, coveredByInc);
         if (!flags) continue;
+        if (flags.ruins && inAir.has(key)) continue; // the rubble is not on screen yet
 
         const sz = getMultiTileSize(t);
         const cx = x + sz.w * 0.5;
@@ -425,6 +431,7 @@ export class DecayFx {
     // Detect any previously burning building that just collapsed into ruins / none -> spawn collapse burst!
     for (const [key, prev] of this.prevBurning) {
       if (nowBurning.has(key)) continue;
+      if (inAir.has(key)) continue; // the shell that finishes it has not landed: the burst waits, and so does the record
       const t = tiles[prev.y]?.[prev.x];
       if (t && (t.structure === 'ruins' || t.structure === 'none')) {
         if (this.collapses.length < 12) {

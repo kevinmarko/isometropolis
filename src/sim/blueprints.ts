@@ -242,6 +242,7 @@ const NOT_COPIED: Readonly<Partial<Record<StructureType, string>>> = {
   gate: 'wall gates',
   dock: 'docks and resource camps (they depend on the shoreline and the ground)',
   mine: 'docks and resource camps (they depend on the shoreline and the ground)',
+  coal_mine: 'docks and resource camps (they depend on the shoreline and the ground)',
   lumber_camp: 'docks and resource camps (they depend on the shoreline and the ground)',
 };
 for (const st of THEME_PARK_STRUCTURES) (NOT_COPIED as Partial<Record<StructureType, string>>)[st] = PARK_NOTE;

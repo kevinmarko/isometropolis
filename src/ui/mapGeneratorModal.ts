@@ -486,6 +486,7 @@ export class MapGeneratorModal {
         `<span class="map-stat-pill">⛰️ Peaks <strong>${stats.highlandPct}%</strong></span>`,
         `<span class="map-stat-pill">🌾 Fertile <strong>${stats.fertilePct}%</strong></span>`,
         `<span class="map-stat-pill">💎 Nodes <strong>${stats.resourceNodes.toLocaleString()}</strong></span>`,
+        `<span class="map-stat-pill">⚫ Coal <strong>${stats.coalSeams.toLocaleString()}</strong></span>`,
       ].join('');
     }
   }

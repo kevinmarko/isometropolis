@@ -50,6 +50,7 @@ import { terrainCombatMods } from './war/terrainCombat.ts';
 import { terrainSpeedMult } from './war/terrainMovement.ts';
 import { chokepointScore } from './war/chokepoints.ts';
 import { LANDING_SEC, projectileKindOf } from './war/shotTiming.ts';
+import { pendingHitHp, stillDying } from './war/hitHold.ts';
 import { pickDefensivePosition } from './war/aiTerrainTactics.ts';
 import { HIGH_GROUND_MAX_DIFF } from './war/terrainCombatConfig.ts';
 // [/feat-war-economy]
@@ -80,6 +81,7 @@ import {
   VisualEffect,
   ProjectileKind,
   ShotHit,
+  ShotAtBuilding,
   type TerrainCombatMods,
   type UnitRole,
 } from '../types.ts';
@@ -297,6 +299,15 @@ function spawnBattleEffect(ctx: WorldContext, effect: Omit<VisualEffect, 'id' | 
 function spawnSiegeShockwave(ctx: WorldContext, x: number, y: number, color: string, flightSec: number): void {
   const life = 0.38;
   spawnBattleEffect(ctx, { type: 'shockwave', x, y, timer: life + flightSec, maxTimer: life, color });
+}
+
+/**
+ * What a shot at a building carries so the picture of the building can wait for it: the tile it hits and where that
+ * building is drawn from (`VisualEffect.structHit`). The sim has already rewritten the tile; nothing here reads it back.
+ */
+function shotAtBuilding(tile: Tile): ShotAtBuilding {
+  const o = tile.multiTileOrigin;
+  return { x: tile.x, y: tile.y, ox: o ? o.x : tile.x, oy: o ? o.y : tile.y };
 }
 
 /** What a unit's shot looks like in 3D: arrows, siege stones (shells once the siege engine is a cannon), cannonballs... */
@@ -794,6 +805,46 @@ function moveUnit(
 
   u.animPhase += dt * 7.5;
   return false;
+}
+
+/**
+ * Whether an idle villager of `civ` walks to this tile to work: a finished work building of a civ it is not at war
+ * with, or bare ground with a berry, timber, stone or gold-ore node left in it. Coal never counts: a seam is dug only
+ * by a Coal Mine, and villagers cannot carry coal. That also covers the seam under a standing Coal Mine.
+ */
+export function isVillagerWorkSite(ctx: WorldContext, civ: Civilization, t: Tile, needFood: boolean): boolean {
+  return (
+    (t.ownerCivId !== null &&
+      areCivsNonHostile(ctx, civ.id, t.ownerCivId) &&
+      t.buildProgress >= 100 &&
+      ((needFood && t.structure === 'farm') ||
+        t.structure === 'farm' ||
+        t.structure === 'lumber_camp' ||
+        t.structure === 'mine' ||
+        t.structure === 'workshop' ||
+        t.structure === 'factory' ||
+        t.structure === 'office_tower' ||
+        t.structure === 'market' ||
+        t.structure === 'emporium' ||
+        t.structure === 'food_plant' ||
+        t.structure === 'brewery' ||
+        t.structure === 'furniture_mill' ||
+        t.structure === 'textile_plant' ||
+        t.structure === 'electronics_plant' ||
+        t.structure === 'logistics_hub' ||
+        t.structure === 'pharma_lab' ||
+        t.structure === 'auto_plant' ||
+        t.structure === 'department_store' ||
+        t.structure === 'boutique_arcade' ||
+        t.structure === 'business_park' ||
+        t.structure === 'showroom' ||
+        t.structure === 'data_center' ||
+        t.structure === 'grocer' ||
+        t.structure === 'bistro' ||
+        t.structure === 'taproom' ||
+        t.structure === 'cocktail_bar')) ||
+    (t.elevation > 0 && t.resourceNode !== 'none' && t.resourceNode !== 'coal' && t.resourceAmount > 0)
+  );
 }
 
 function findNearestTile(
@@ -2861,6 +2912,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
               y: isRanged ? u.y : bldg.y + 0.5,
               x2: isRanged ? bldg.x + 0.5 : undefined,
               y2: isRanged ? bldg.y + 0.5 : undefined,
+              structHit: isRanged ? shotAtBuilding(bldg) : undefined,
               timer: 0.35,
               maxTimer: 0.35,
               color: '#f97316',
@@ -3034,42 +3086,8 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
           (o) => o.isAlive && o.id !== civ.id && areCivsNonHostile(ctx, civ.id, o.id)
         );
         const searchR = hasNonHostilePartner ? 26 : 18;
-        const target = findNearestTile(
-          ctx.tiles,
-          originX,
-          originY,
-          searchR,
-          (t) =>
-            (t.ownerCivId !== null &&
-              areCivsNonHostile(ctx, civ.id, t.ownerCivId) &&
-              t.buildProgress >= 100 &&
-              ((needFood && t.structure === 'farm') ||
-                t.structure === 'farm' ||
-                t.structure === 'lumber_camp' ||
-                t.structure === 'mine' ||
-                t.structure === 'workshop' ||
-                t.structure === 'factory' ||
-                t.structure === 'office_tower' ||
-                t.structure === 'market' ||
-                t.structure === 'emporium' ||
-                t.structure === 'food_plant' ||
-                t.structure === 'brewery' ||
-                t.structure === 'furniture_mill' ||
-                t.structure === 'textile_plant' ||
-                t.structure === 'electronics_plant' ||
-                t.structure === 'logistics_hub' ||
-                t.structure === 'pharma_lab' ||
-                t.structure === 'auto_plant' ||
-                t.structure === 'department_store' ||
-                t.structure === 'boutique_arcade' ||
-                t.structure === 'business_park' ||
-                t.structure === 'showroom' ||
-                t.structure === 'data_center' ||
-                t.structure === 'grocer' ||
-                t.structure === 'bistro' ||
-                t.structure === 'taproom' ||
-                t.structure === 'cocktail_bar')) ||
-            (t.elevation > 0 && t.resourceNode !== 'none' && t.resourceAmount > 0)
+        const target = findNearestTile(ctx.tiles, originX, originY, searchR, (t) =>
+          isVillagerWorkSite(ctx, civ, t, needFood)
         );
         if (target) {
           u.tx = target.x + 0.5;
@@ -3121,6 +3139,16 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
             u.carryAmount = 0;
             u.railDestX = undefined;
             u.state = 'idle';
+            return true;
+          }
+          // Villagers cannot carry coal and never dig a seam (only a Coal Mine does, in the economy step), so a
+          // villager who ends up on coal, bare or under a mine, gathers nothing and takes nothing off it.
+          if (site && site.resourceNode === 'coal') {
+            u.carryType = 'none';
+            u.carryAmount = 0;
+            u.railDestX = undefined;
+            u.state = 'idle';
+            u.stateTimer = 0.8;
             return true;
           }
           let kind: UnitAgent['carryType'] = 'food';
@@ -4437,6 +4465,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
             y: ranged ? u.y : targetBldg.y + 0.5,
             x2: ranged ? targetBldg.x + 0.5 : undefined,
             y2: ranged ? targetBldg.y + 0.5 : undefined,
+            structHit: ranged ? shotAtBuilding(targetBldg) : undefined,
             timer: 0.32,
             maxTimer: 0.32,
             color: fxColor,
@@ -4510,6 +4539,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
               y: u.y,
               x2: hostileCoast.x + 0.5,
               y2: hostileCoast.y + 0.5,
+              structHit: shotAtBuilding(hostileCoast),
               timer: 0.34,
               maxTimer: 0.34,
               color: '#f97316',
@@ -4650,6 +4680,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
               y: u.y,
               x2: targetBldg.x + 0.5,
               y2: targetBldg.y + 0.5,
+              structHit: shotAtBuilding(targetBldg),
               timer: 0.32,
               maxTimer: 0.32,
               color: '#38bdf8',
@@ -5050,6 +5081,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
               y: u.y,
               x2: targetBldg.x + 0.5,
               y2: targetBldg.y + 0.5,
+              structHit: shotAtBuilding(targetBldg),
               timer: 0.42,
               maxTimer: 0.42,
               color: '#fb923c',
@@ -5197,6 +5229,13 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
   for (const u of ctx.units) stepUnit(u);
 
   // 3. Collect Dead Units, Award Boss Bounties & Drop Champion War Relics!
+  // A unit a shot has killed is out of the sim at once (nobody targets it, it counts for no population, it pays out now),
+  // but the shot is still in the air: keep the body in `dyingUnits` for the renderers until that shot touches down, so it
+  // does not vanish before the arrow reaches it. Display only: the sim never reads the list back.
+  const inAir = pendingHitHp(ctx.effects);
+  if (ctx.dyingUnits && ctx.dyingUnits.length > 0) {
+    ctx.dyingUnits = ctx.dyingUnits.filter((d) => stillDying(d, inAir));
+  }
   const alive: UnitAgent[] = [];
   let diedCount = 0;
   for (const u of ctx.units) {
@@ -5204,6 +5243,10 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
       alive.push(u);
     } else {
       diedCount++;
+      if (stillDying(u, inAir)) {
+        u.state = 'idle'; // it stands where it fell hit, it does not keep walking in place while the shot arrives
+        (ctx.dyingUnits ??= []).push(u);
+      }
       if (isMythicBoss(u.role)) {
         const isKraken = u.role === 'kraken';
         const bossTitle =

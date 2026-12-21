@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { WorldState } from '../sim/engine.ts';
 import type { Civilization, UnitAgent, UnitRole, VisualEffect } from '../types.ts';
 import { LANDING_SEC, hasStarted } from '../sim/war/shotTiming.ts';
-import { pendingHitHp, shownHp } from '../render3d/fx/battleFxLogic.ts';
+import { pendingHitHp, shownHp, stillDying } from '../render3d/fx/battleFxLogic.ts';
 
 function arena(w: WorldState, cx: number, cy: number): void {
   for (let y = cy - 12; y <= cy + 12; y++) {
@@ -249,5 +249,88 @@ describe('a shot carries its hit, so the health bar can wait for it to land', ()
     const { w, foe, spawned } = firstHit('soldier', 1);
     expect(spawned.some((e) => e.hit)).toBe(false);
     expect(pendingHitHp(w.effects).get(foe.id)).toBeUndefined();
+  });
+});
+
+/**
+ * Runs one attacker against a nearly dead soldier `gap` tiles away until the attacker's first hit kills it, and returns
+ * the world and the casualty (and the attacker's civ with its gold from before the kill, for the pay-out checks).
+ */
+function killedByShot(
+  role: UnitRole,
+  gap = 3,
+  shooterExtra: Partial<UnitAgent> = {},
+  victimExtra: Partial<UnitAgent> = {},
+  prepare?: (w: WorldState) => void
+) {
+  const w = new WorldState('living_pantheon', 777);
+  const a = w.getChosenCiv();
+  const b = w.civs.find((c) => c.isAlive && c.id !== a.id)!;
+  arena(w, 110, 110);
+  prepare?.(w);
+  const shooter = spawn(w, a, role, 110, 110, shooterExtra);
+  const foe = spawn(w, b, 'soldier', 110 + gap, 110, { hp: 3, maxHp: 100, ...victimExtra });
+  const goldBefore = a.gold;
+  for (let i = 0; i < 12; i++) {
+    declareWar(a, b);
+    shooter.hp = shooter.maxHp;
+    w.stepRealtime(0.1);
+    if (!w.units.includes(foe)) return { w, a, foe, goldBefore };
+  }
+  throw new Error(`${role} never killed the soldier`);
+}
+
+describe('a unit killed by a shot stays on screen until the shot lands', () => {
+  // The sim removes a casualty in the same step the lethal shot is FIRED; the arrow then flies for up to ~0.4 s, so
+  // without a hold the unit used to vanish before anything reached it.
+  for (const role of ['archer', 'ranger', 'mage', 'siege'] as const) {
+    it(`${role}: the casualty leaves the sim at once but is drawn until its shot touches down`, () => {
+      const { w, foe } = killedByShot(role);
+      expect(foe.hp).toBeLessThanOrEqual(0);
+      expect(w.units).not.toContain(foe); // the sim is done with it: nobody targets it, it counts for no population
+      expect(w.dyingUnits).toContain(foe);
+
+      // the bar shows what it had before the lethal shot (3, plus a hair of regeneration), not an empty or negative bar
+      const held = pendingHitHp(w.effects);
+      expect(stillDying(foe, held)).toBe(true);
+      const shown = shownHp(foe.hp, foe.maxHp, held.get(foe.id));
+      expect(shown).toBeGreaterThan(2);
+      expect(shown).toBeLessThan(6);
+
+      // it stays for exactly as long as the shot is in the air, then goes on the next step
+      let frames = 0;
+      while (pendingHitHp(w.effects).has(foe.id)) {
+        expect(w.dyingUnits).toContain(foe);
+        w.stepRealtime(0.02);
+        if (++frames > 100) throw new Error('the shot never landed');
+      }
+      expect(frames).toBeGreaterThan(0); // it really was in the air for a while
+      w.stepRealtime(0.02);
+      expect(w.dyingUnits).not.toContain(foe);
+    });
+  }
+
+  it('a melee kill has nothing in the air, so the casualty is gone at once', () => {
+    const { w, foe } = killedByShot('soldier', 1);
+    expect(w.units).not.toContain(foe);
+    expect(w.dyingUnits).not.toContain(foe);
+  });
+
+  it('the kill pays out when it happens, not when the shot lands', () => {
+    // a dead raider is worth 8 gold to the civ that killed it
+    const { w, a, foe, goldBefore } = killedByShot('archer', 3, {}, { isRaider: true });
+    expect(w.dyingUnits).toContain(foe);
+    expect(a.gold - goldBefore).toBeGreaterThanOrEqual(8);
+    const goldAtKill = a.gold;
+    for (let i = 0; i < 6; i++) w.stepRealtime(0.1);
+    expect(w.dyingUnits).not.toContain(foe);
+    expect(a.gold).toBe(goldAtKill); // landing paid nothing more
+  });
+
+  it('a casualty is not saved: a reloaded world starts with nobody dying', () => {
+    const { w } = killedByShot('archer');
+    expect(w.dyingUnits.length).toBeGreaterThan(0);
+    const reloaded = WorldState.deserialize(w.serialize());
+    expect(reloaded.dyingUnits).toEqual([]);
   });
 });

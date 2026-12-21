@@ -34,12 +34,12 @@ export const TOUR_STEPS: readonly TourStep[] = [
     body: 'Select the Inspect tool and click any building to see its details, with a 3D outline on the lot.',
     focus: { x: 120, y: 120, zoom: 1.4 },
     rot: 0,
-    anchor: '#tool-palette, .tool-palette, [data-tool="inspect"]',
+    anchor: '#rail-btn-inspect',
   },
   {
     id: 'life',
     title: 'The city is alive',
-    body: 'Cars, buses and pedestrians go about their day. Click one to ride along with it; press Esc or Follow to let go.',
+    body: 'Cars, buses and pedestrians go about their day. Click one to ride along with it; press Esc, or Follow in the View menu, to let go.',
     focus: { x: 116, y: 126, zoom: 1.3 },
     rot: 0,
     anchor: '#btn-follow-cam',
@@ -55,7 +55,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
   {
     id: 'time',
     title: 'Time of day',
-    body: 'Drag the time slider to move the sun, and pick a day speed. Night brings lit windows and traffic trails.',
+    body: 'In the View menu, drag the time slider to move the sun, and pick a day speed. Night brings lit windows and traffic trails.',
     focus: { x: 116, y: 124, zoom: 1.4 },
     rot: 0,
     dayTime: 0.78,
@@ -64,7 +64,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
   {
     id: 'overlays',
     title: 'World overlays',
-    body: 'Pick a layer from World Overlays (Traffic, Land Val, Services and more) to read the city at a glance. Traffic paints the roads green, amber or red right in the 3D view.',
+    body: 'Pick a layer from the Layers tab (Traffic, Land value, Services and more) to read the city at a glance. Traffic paints the roads green, amber or red right in the 3D view.',
     focus: { x: 122, y: 122, zoom: 1.0 },
     rot: 0,
     dayTime: null,
@@ -74,7 +74,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
   {
     id: 'finish',
     title: 'Your turn',
-    body: 'That is the tour. Build roads and zones from the tool palette, watch the numbers up top, and replay this tour from the World Overlays panel.',
+    body: 'That is the tour. Build roads and zones from the tool palette, watch the numbers up top, and replay this tour from the Layers tab.',
     focus: { x: 124, y: 122, zoom: 0.9 },
     rot: 0,
     dayTime: null,

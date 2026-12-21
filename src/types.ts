@@ -26,7 +26,7 @@ export type TerrainType =
 
 export type ElevationLevel = 0 | 1 | 2 | 3 | 4;
 
-export type ResourceNode = 'none' | 'berries' | 'timber' | 'stone' | 'gold_ore';
+export type ResourceNode = 'none' | 'berries' | 'timber' | 'stone' | 'gold_ore' | 'coal';
 
 export type ZoneCategory = 'none' | 'residential' | 'commercial' | 'industrial';
 export type ZoneDensity = 1 | 2 | 3;
@@ -365,6 +365,9 @@ export type StructureType =
   | 'marina_berth'
   | 'yacht_club'
   // [/feat-living-waterfronts]
+  // [feat-resource-deposits] (appended; never reorder PACKED_STRUCTURES)
+  | 'coal_mine'
+  // [/feat-resource-deposits]
   ;
 
 export type ToolId =
@@ -610,8 +613,11 @@ export type ToolId =
   | 'civ_arcade_pier'
   | 'civ_marina_berth'
   | 'civ_yacht_club'
-  | 'paint_beach';
+  | 'paint_beach'
   // [/feat-living-waterfronts]
+  // [feat-resource-deposits]
+  | 'civ_coal_mine';
+  // [/feat-resource-deposits]
 
 /** What an AI civ's industry still lacks, from `computeIndustrialNeeds` (how many more of each to build). */
 export interface IndustrialNeeds {
@@ -2248,6 +2254,8 @@ export interface Civilization {
   /** (saved) `ctx.totalTicks` of the last storage step, and the stored MWh before it: evaluateCitySystems can run several times a tick, so a repeat in the same tick must redo the step from this base, never charge twice. */
   gridStorageTick?: number;
   gridStorageBaseMwh?: number;
+  /** Coal stockpile in tons (saved with the civ). New games start at 0; Coal Mines add to it and a share sells for gold every tick. undefined = a legacy city from before coal: no coal sales and no coal UI. Power plants never use it. */
+  coal?: number;
   /** Gas plants paid for at `powerBilledTick` (only those produce MW that tick). Absent when gas fuel is free. */
   gasPlantsFueled?: number;
   /** Tons of trash the civ's buildings made last tick (after recycling). The ledger's `waste.generatedPerTick`. */
@@ -2780,12 +2788,29 @@ export interface VisualEffect {
    * `render3d/fx/battleFxLogic.ts`). Display only: nothing in the sim reads it back.
    */
   hit?: ShotHit;
+  /**
+   * On a shot at a building: which tile it hits and where that building is drawn from. The sim rewrites the tile at once
+   * (hit points, a fire, ruins), so this is how the picture of the building waits for the shot to land
+   * (`pendingBuildingHits` in `sim/war/hitHold.ts`). Display only: nothing in the sim reads it back.
+   */
+  structHit?: ShotAtBuilding;
 }
 
 /** The hit a shot carries to a unit: see `VisualEffect.hit`. */
 export interface ShotHit {
   unitId: number;
   hp: number;
+}
+
+/**
+ * The building a shot is flying at: the tile it hits (`x`, `y`, the nearest footprint tile) and the origin tile of that
+ * building (`ox`, `oy`), because the renderer draws a building from its origin and a big one can span chunks.
+ */
+export interface ShotAtBuilding {
+  x: number;
+  y: number;
+  ox: number;
+  oy: number;
 }
 
 export type MiracleHighlightKind =
@@ -3065,6 +3090,13 @@ export interface WorldContext {
   tiles: Tile[][];
   civs: Civilization[];
   units: UnitAgent[];
+  /**
+   * Units the sim has already removed because a shot killed them, kept only so the renderers can draw them until that
+   * shot touches down (`stillDying` in sim/war/hitHold.ts). The sim never reads this list back: a casualty is out of
+   * `units` at once, so nothing targets it, it counts for no population and it pays out its rewards when it dies.
+   * Transient, never saved.
+   */
+  dyingUnits?: UnitAgent[];
   weather: WeatherCell[];
   effects: VisualEffect[];
   /** Fires and crimes in progress (sim/incidents.ts). Transient: fires are re-adopted from `tile.onFire` on load. */
