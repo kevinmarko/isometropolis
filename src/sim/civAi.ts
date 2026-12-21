@@ -4784,6 +4784,8 @@ export interface EconomyBreakdown {
   oilSalesGoldPerTick: number;
   /** True while a finished Oil Refinery stands: oil sells at the refined price. [feat-resource-deposits-oil] */
   oilRefined: boolean;
+  /** Tons of oil the gas power plants burned in place of gold on the last bill (0 for a city with no oil stock). */
+  oilBurnedPerTick: number;
   goldPerTick: number;
   taxGoldPerTick: number;
   ordinanceUpkeepPerTick: number;
@@ -4862,9 +4864,13 @@ export function computeEconomyBreakdown(
     // The same sale the income step makes, worked out on the stock it will hold after digging; nothing is changed here.
     coalSalesGoldPerTick: civMinesCoal(ctx, civ) ? round1(coalSale((civ.coal ?? 0) + raw.coal).gold) : 0,
     oilPerTick: round1(raw.oil),
-    // The same sale the income step makes, at the refined price while a finished Refinery stands, on the stock after pumping.
-    oilSalesGoldPerTick: civPumpsOil(ctx, civ) ? round1(oilSale((civ.oil ?? 0) + raw.oil, stat.refineries > 0).gold) : 0,
+    // The same sale the income step makes, at the refined price while a finished Refinery stands, on what is left after the
+    // gas plants burn their oil and the derricks pump.
+    oilSalesGoldPerTick: civPumpsOil(ctx, civ)
+      ? round1(oilSale(Math.max(0, (civ.oil ?? 0) - (civ.gasOilBurnedTons ?? 0)) + raw.oil, stat.refineries > 0).gold)
+      : 0,
     oilRefined: civPumpsOil(ctx, civ) && stat.refineries > 0,
+    oilBurnedPerTick: civPumpsOil(ctx, civ) ? round1(Math.min(civ.gasOilBurnedTons ?? 0, civ.oil ?? 0)) : 0,
     goldPerTick: round1(raw.gold),
     taxGoldPerTick: round1(
       sys.taxGoldPerTick * exchangeGoldMult * getFactionYieldModifiers(effectiveCiv).comTaxGoldMult

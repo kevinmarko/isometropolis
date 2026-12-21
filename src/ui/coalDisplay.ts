@@ -71,25 +71,40 @@ export function coalStockKey(civ: CoalCiv): string {
   return civ.coal === undefined ? 'none' : String(Math.floor(civ.coal));
 }
 
+type SaleEconomy = Pick<EconomyBreakdown, 'goldPerTick' | 'coalSalesGoldPerTick'> & { oilSalesGoldPerTick?: number };
+
 /**
- * The gold rate the top bar shows. `goldPerTick` leaves the coal sale out on purpose (it is paid in the income step, not
- * counted as a building yield), so a mining player's displayed rate would under-report what they really gain.
+ * The gold rate the top bar shows. `goldPerTick` leaves the coal and oil sales out on purpose (they are paid in the income
+ * step, not counted as a building yield), so a mining or pumping player's displayed rate would under-report what they
+ * really gain.
  */
-export function displayedGoldRate(econ: Pick<EconomyBreakdown, 'goldPerTick' | 'coalSalesGoldPerTick'>): number {
-  return econ.goldPerTick + econ.coalSalesGoldPerTick;
+export function displayedGoldRate(econ: SaleEconomy): number {
+  return econ.goldPerTick + econ.coalSalesGoldPerTick + (econ.oilSalesGoldPerTick ?? 0);
+}
+
+/** The gold-rate tooltip: which sales are inside the number, or '' when none are. */
+export function goldRateTooltip(econ: Pick<SaleEconomy, 'coalSalesGoldPerTick' | 'oilSalesGoldPerTick'>): string {
+  const parts: string[] = [];
+  if (econ.coalSalesGoldPerTick > 0) parts.push(`+${econ.coalSalesGoldPerTick.toFixed(1)}/t from selling coal`);
+  if ((econ.oilSalesGoldPerTick ?? 0) > 0) parts.push(`+${(econ.oilSalesGoldPerTick ?? 0).toFixed(1)}/t from selling oil`);
+  return parts.length > 0 ? `Includes ${parts.join(' and ')}` : '';
 }
 
 /**
- * The gold and coal-sale entries of the live-yields ledger, as HTML. The coal sale is already inside the gold rate, so
- * when there is one the two entries say so (gold "incl. coal sale", then "of which coal sale") instead of reading like
- * two amounts to add. The numbers are unchanged.
+ * The gold and sale entries of the live-yields ledger, as HTML. The coal and oil sales are already inside the gold rate,
+ * so when there is one the entries say so (gold "incl. coal sale", then "of which coal sale") instead of reading like
+ * amounts to add. The numbers are unchanged. With no sale at all it is the plain Gold row.
  */
-export function goldLedgerHtml(econ: Pick<EconomyBreakdown, 'goldPerTick' | 'coalSalesGoldPerTick'>): string {
+export function goldLedgerHtml(econ: SaleEconomy): string {
   const gold = displayedGoldRate(econ).toFixed(1);
-  if (!(econ.coalSalesGoldPerTick > 0)) return `<span>Gold <strong>+${gold}</strong></span>`;
+  const coal = econ.coalSalesGoldPerTick > 0;
+  const oil = (econ.oilSalesGoldPerTick ?? 0) > 0;
+  if (!coal && !oil) return `<span>Gold <strong>+${gold}</strong></span>`;
+  const what = coal && oil ? 'coal and oil sales' : coal ? 'coal sale' : 'oil sale';
   return (
-    `<span>Gold (incl. coal sale) <strong>+${gold}</strong></span>` +
-    `<span>of which coal sale <strong>+${econ.coalSalesGoldPerTick.toFixed(1)}</strong></span>`
+    `<span>Gold (incl. ${what}) <strong>+${gold}</strong></span>` +
+    (coal ? `<span>of which coal sale <strong>+${econ.coalSalesGoldPerTick.toFixed(1)}</strong></span>` : '') +
+    (oil ? `<span>of which oil sale <strong>+${(econ.oilSalesGoldPerTick ?? 0).toFixed(1)}</strong></span>` : '')
   );
 }
 

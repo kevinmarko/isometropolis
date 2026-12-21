@@ -394,7 +394,9 @@ export function drawOverlayTint(
           ? 'rgba(203, 213, 225, 0.55)'
           : t.resourceNode === 'coal'
             ? 'rgba(38, 38, 42, 0.8)' // dark charcoal: nothing like stone grey, gold yellow or the green of timber and berries
-            : 'rgba(34, 197, 94, 0.48)';
+            : t.resourceNode === 'oil'
+              ? 'rgba(20, 28, 48, 0.82)' // blue-black: darker and bluer than coal's charcoal
+              : 'rgba(34, 197, 94, 0.48)';
   } else if (
     overlay === 'faith' &&
     (t.blessedTimer > 0 || t.structure === 'shrine' || t.structure === 'wonder' || t.structure === 'mage_tower' || t.structure === 'amphitheater')

@@ -7953,7 +7953,7 @@ export const OVERLAY_DEFS: OverlayDef[] = [
     label: 'Resources',
     shortcut: '3',
     lowLabel: 'Timber',
-    highLabel: 'Gold/Stone (coal = dark)',
+    highLabel: 'Gold/Stone (coal, oil = dark)',
     gradient: 'linear-gradient(90deg, #15803d, #94a3b8, #facc15)',
   },
   {
