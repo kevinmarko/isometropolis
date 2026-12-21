@@ -3192,6 +3192,8 @@ export interface WorldContext {
     focusTile?: Coord
   ): void;
   addFaith(amount: number): void;
+  /** Like `addFaith`, paid `delaySec` seconds from now (a capture's reward arrives when the shell lands). */
+  addFaithLater?(delaySec: number, amount: number): void;
   spendFaith(amount: number): boolean;
   spawnEffect(effect: Omit<VisualEffect, 'id'>): void;
   spawnUnit(unit: Omit<UnitAgent, 'id'>): UnitAgent;

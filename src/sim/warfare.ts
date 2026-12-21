@@ -469,7 +469,7 @@ export function subjugateVassal(
   }
 
   if (suzerainId === ctx.chosenCivId) {
-    ctx.addFaith(20);
+    faithWhenShotLands(ctx, landIn, 20);
   }
   if (vassal.capital) {
     ctx.spawnEffect({
@@ -620,6 +620,12 @@ export function stepVassalTributeTick(ctx: WorldContext): void {
     }
     suzerain.knowledge += 1.5;
   }
+}
+
+/** Pays faith when the shot that earned it lands, or at once when there is no flight (or the world cannot defer it). */
+function faithWhenShotLands(ctx: WorldContext, landIn: number, amount: number): void {
+  if (landIn > 0 && ctx.addFaithLater) ctx.addFaithLater(landIn, amount);
+  else ctx.addFaith(amount);
 }
 
 /**
@@ -877,7 +883,7 @@ export function handleStructureDefeatedInCombat(
       recalculateTerritories(ctx);
       ctx.recalculatePopAndCap();
       if (attacker.id === ctx.chosenCivId) {
-        ctx.addFaith(25);
+        faithWhenShotLands(ctx, landIn, 25);
       }
       ctx.spawnEffect({
         type: 'banner_pulse',
@@ -928,7 +934,7 @@ export function handleStructureDefeatedInCombat(
       recalculateTerritories(ctx);
       ctx.recalculatePopAndCap();
       if (attacker.id === ctx.chosenCivId) {
-        ctx.addFaith(20);
+        faithWhenShotLands(ctx, landIn, 20);
       }
       ctx.spawnEffect({
         type: 'banner_pulse',
