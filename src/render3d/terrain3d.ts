@@ -91,7 +91,7 @@ function isCampusPaved(st: string): boolean {
 
 const URBAN_GROUND = new Set<string>([
   'house', 'townhouse', 'villa', 'apartment', 'market', 'tavern', 'bank', 'emporium', 'office_tower',
-  'town_hall', 'mayors_manor', 'grand_central', 'grand_central_hall', 'gondola_station', 'funicular_station', 'bike_share_dock', 'stock_exchange', 'hospital', 'cemetery', 'crematorium', 'homeless_shelter', 'school', 'university',
+  'town_hall', 'mayors_manor', 'mayors_statue', 'grand_central', 'grand_central_hall', 'gondola_station', 'funicular_station', 'bike_share_dock', 'stock_exchange', 'hospital', 'cemetery', 'crematorium', 'homeless_shelter', 'school', 'university',
   'academy', 'library', 'campus_dorm', 'science_hall', 'student_union', 'lecture_hall', 'campus_chapel', 'fire_station', 'police_station', 'metro_station', 'train_station', 'transit_depot',
   'parking_garage', 'opera_house', 'stadium', 'arena', 'art_museum', 'natural_history_museum', 'pedestrian_street', 'roundabout', 'shrine', 'war_memorial', 'workshop', 'warehouse',
   'factory', 'forge', 'power_plant', 'recycling_center', 'freight_depot', 'cargo_seaport', 'ferry_terminal',

@@ -141,7 +141,8 @@ export type CivicStructureType =
   | 'flood_dam'
   | 'cemetery'
   | 'crematorium'
-  | 'homeless_shelter';
+  | 'homeless_shelter'
+  | 'mayors_statue';
 
 const GLASS_DAY = rgb('#86a2b4');
 const GLASS_VAULT = rgb('#9fb7bf');
@@ -6195,6 +6196,7 @@ export const CIVIC_BUILDERS: Record<CivicStructureType, (lot: Lot) => void> = {
   cemetery: buildCemetery,
   crematorium: buildCrematorium,
   homeless_shelter: buildHomelessShelter,
+  mayors_statue: buildMayorsStatue,
 };
 
 function buildCemetery(lot: Lot): void {
@@ -6410,5 +6412,61 @@ function buildHomelessShelter(lot: Lot): void {
     if (!boarded) {
       lampPost(f, 0, hv - 0.04, plazaY, 0.09, on);
     }
+  });
+}
+
+function buildMayorsStatue(lot: Lot): void {
+  const { f, hu, hv, lit, abandoned, damaged } = lot;
+  const s = f.b.s;
+  const boarded = abandoned || damaged;
+  const on = lit > 0 && !boarded;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+
+  // Paved civic stone plaza pad
+  const plazaY = groundPlaza(f, -hu + 0.03, -hv + 0.03, hu - 0.03, hv - 0.03, 0, {
+    col: wc(P.limestone[1]),
+    curb: wc(P.limestone[3]),
+    h: 0.014,
+  });
+
+  const stoneBase = wc(P.limestone[2]);
+  const stoneTrim = wc(P.limestone[3]);
+  const bronze = wc(rgb('#b45309'));
+  const goldTrim = wc(rgb('#eab308'));
+
+  // First pedestal tier stays in core across all LODs
+  const step1Top = plazaY + 0.036;
+  f.box(s, 0, plazaY, 0, 0.24, 0.036, 0.24, stoneBase);
+
+  // Detailed monument column, statue, torch, hedges & corner lamps (near LOD only)
+  detail(f, () => {
+    const step2Top = step1Top + 0.042;
+    f.box(s, 0, step1Top, 0, 0.16, 0.042, 0.16, stoneTrim);
+
+    const shaftTop = step2Top + 0.165;
+    f.cyl(s, 0, step2Top, 0, 0.056, 0.165, stoneTrim, 8, 0.008);
+    f.box(s, 0, shaftTop, 0, 0.09, 0.018, 0.09, stoneBase);
+
+    const figBase = shaftTop + 0.018;
+    f.cyl(s, 0, figBase, 0, 0.032, 0.095, bronze, 8, 0.008);
+    const torchY = figBase + 0.095;
+    f.cyl(s, 0.016, figBase + 0.055, 0.008, 0.008, 0.055, goldTrim, 6, 0.002);
+    if (on) {
+      f.box(f.b.e, 0.016, torchY + 0.015, 0.008, 0.022, 0.024, 0.022, WARM_GLOW, { e: 0.72 });
+    } else {
+      f.box(s, 0.016, torchY + 0.015, 0.008, 0.022, 0.024, 0.022, goldTrim);
+    }
+
+    f.box(s, -hu + 0.08, plazaY, -hv + 0.08, 0.06, 0.024, 0.06, wc(P.hedge));
+    f.box(s, hu - 0.08, plazaY, -hv + 0.08, 0.06, 0.024, 0.06, wc(P.hedge));
+    if (!boarded) {
+      lampPost(f, -hu + 0.08, hv - 0.08, plazaY, 0.085, on);
+      lampPost(f, hu - 0.08, hv - 0.08, plazaY, 0.085, on);
+    }
+  });
+
+  // Simplified far silhouette substituting cleanly above step1
+  farOnly(f, () => {
+    f.box(s, 0, step1Top, 0, 0.14, 0.25, 0.14, stoneTrim);
   });
 }

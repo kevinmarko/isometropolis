@@ -27,6 +27,7 @@ import {
 import { evaluateBusinessEcosystem } from './businessEcosystem.ts';
 import { stepDeathcareTick } from './deathcare.ts';
 import { stepHomelessnessTick } from './homelessness.ts';
+import { evaluateMayorApproval, mayorTaxMultiplier } from './mayor.ts';
 import { ensureCivSupplyEconomy, refreshExportContracts, stepExportContractsTick } from './exportContracts.ts';
 import { stampOrdinanceLooks } from './ordinanceLooks.ts';
 import { type ElRailRampSyncSource, syncElRailRamps } from './elRailRamps.ts';
@@ -3585,6 +3586,9 @@ function emitStructureStamps(
     case 'mayors_manor':
       stampField(cx, cy, scaleStampRadius(6, rMult), lvBonusGrid, 26 * pMult);
       break;
+    case 'mayors_statue':
+      stampField(cx, cy, scaleStampRadius(5, rMult), lvBonusGrid, 16 * pMult);
+      break;
     case 'stock_exchange':
       stampField(cx, cy, scaleStampRadius(5, rMult), lvBonusGrid, 22 * pMult);
       break;
@@ -6835,6 +6839,7 @@ export function evaluateCitySystems(
     });
     stepDeathcareTick(ctx, civ, acc.civOwnedTiles, Boolean(opts?.advanceNeighborhoodTick));
     stepHomelessnessTick(ctx, civ, acc.civOwnedTiles, Boolean(opts?.advanceNeighborhoodTick));
+    evaluateMayorApproval(ctx, civ, acc.civOwnedTiles, Boolean(opts?.advanceNeighborhoodTick));
     const baseStaffingMult =
       acc.jobsAvailable <= 0
         ? 1.0
@@ -7070,7 +7075,7 @@ export function evaluateCitySystems(
         }).totalTaxGold
       : computeFlatTaxGoldPerTick(safePop, taxRate, retailMult); // [review-fix] same base and collection curve as the split schedule
     const tollMult = ordinances.congestion_pricing ? 1.05 : 1;
-    const taxGoldPerTick = Number((rawTaxGold * inclusionaryTaxMult * tollMult).toFixed(2));
+    const taxGoldPerTick = Number((rawTaxGold * inclusionaryTaxMult * tollMult * mayorTaxMultiplier(civ)).toFixed(2));
 
     let ordinanceUpkeepPerTick = acc.freeTransitDistrictPops * 0.25;
     let activeOrdCount = 0;

@@ -93,6 +93,7 @@ const LARGE_STRUCTURES = new Set<StructureType>([
   'citadel',
   'university',
   'mayors_manor',
+  'mayors_statue',
   'cathedral',
   'museum',
   'art_museum',

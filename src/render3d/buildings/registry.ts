@@ -738,6 +738,7 @@ export const STRUCTURE_COVERAGE: Record<StructureType, StructureRenderLayer> = {
   // M2 Civic / Transit / Defense / Culture (22)
   town_hall: 'building',
   mayors_manor: 'building',
+  mayors_statue: 'building',
   hospital: 'building',
   cemetery: 'building',
   crematorium: 'building',

@@ -14,6 +14,13 @@ import {
 import { stepRivalNews, type RivalNewsState } from './rivalNews.ts';
 import { MILESTONES, stepMilestonesTick } from './milestones.ts';
 import { captureTimelapseFrame, pushTimelapseFrame, sanitizeTimelapseFrames } from './timelapse.ts';
+import {
+  CONFIDENCE_VOTE_COST_GOLD,
+  evaluateMayorApproval,
+  stepMayorElectionAtPaceYear,
+} from './mayor.ts';
+import { SEA_LEVEL_MAX_CM, stepSeaLevelTick } from './seaLevel.ts';
+import { generateCitizenFeed } from './citizenFeed.ts';
 import type { CanalStyle, MilestoneNotice, PlazaStyle } from '../types.ts';
 import {
   SERVICE_MAX_LEVEL,
@@ -924,6 +931,8 @@ const PACKED_STRUCTURES: readonly StructureType[] = [
   'cemetery',
   'crematorium',
   'homeless_shelter',
+  // [feat-city-sim-wave2] (appended; never reorder)
+  'mayors_statue',
 ];
 
 const PACKED_TERRAIN_IDX = new Map<string, number>(PACKED_TERRAINS.map((v, i) => [v, i]));
@@ -1282,6 +1291,12 @@ export class WorldState implements WorldContext {
   public yearEvents: YearEvent[] = [];
   /** Compact annual map timelapse frames (saved, capped at 60). */
   public timelapseFrames: TimelapseFrame[] = [];
+  /** Global sea level rise in cm (saved, 0..150, sim/seaLevel.ts). */
+  public seaLevelCm = 0;
+  /** Derived sea-level telemetry (not saved). */
+  public seaLevelReport?: import('../types.ts').SeaLevelReport;
+  /** Derived City Pulse citizen feed cache (not saved). */
+  public citizenFeed?: import('../types.ts').CitizenPost[];
   /** True while some tile carries an ordinance mark (`Tile.ordLook`, sim/ordinanceLooks.ts). Derived, not saved. */
   public ordLookStamped = false;
 
@@ -1386,6 +1401,8 @@ export class WorldState implements WorldContext {
     this.worldTension = evaluateWorldTension(this);
     this.recordHistorySample(initSystems.get(this.chosenCivId));
     this.timelapseFrames = [captureTimelapseFrame(this)];
+    stepSeaLevelTick(this, false);
+    this.citizenFeed = generateCitizenFeed(this);
     this.newsFeed = generateCityHeadlines(this);
     this.addChronicle(
       `Welcome, Patron Deity! Guide ${this.getCiv(this.chosenCivId)?.name ?? 'Solaris'} across 5 Ages or reshape the world.`,
@@ -1925,12 +1942,14 @@ export class WorldState implements WorldContext {
       for (let y = 0; y < this.tiles.length; y++) {
         const row = this.tiles[y];
         for (let x = 0; x < row.length; x++) {
-          if (row[x].plagueTimer > 0) {
+          if (row[x].plagueTimer > 0 || (row[x].floodTimer ?? 0) > 0) {
             row[x].plagueTimer = 0;
+            row[x].floodTimer = 0;
             this.markTileDirty(x, y);
           }
         }
       }
+      stepSeaLevelTick(this, false);
       if (this.pendingDilemmas.some((d) => d.isCrisis)) {
         this.pendingDilemmas = this.pendingDilemmas.filter((d) => !d.isCrisis);
         this.activeDilemma = this.pendingDilemmas[0] ?? null;
@@ -2398,8 +2417,57 @@ export class WorldState implements WorldContext {
     this.rebuildTradeRoutes();
     evaluateScenarioProgress(this);
     this.timelapseFrames = [captureTimelapseFrame(this)];
+    stepSeaLevelTick(this, false);
+    this.citizenFeed = generateCitizenFeed(this);
     this.markAllRenderDirty();
     return sc;
+  }
+
+  public callMayorConfidenceVote(civId = this.chosenCivId): {
+    ok: boolean;
+    votePct: number;
+    won: boolean;
+    message: string;
+  } {
+    const civ = this.getCiv(civId);
+    if (!civ || !civ.isAlive) {
+      return { ok: false, votePct: 0, won: false, message: 'No active city found.' };
+    }
+    if (civ.mayorTermStatus !== 'probation') {
+      return {
+        ok: false,
+        votePct: 0,
+        won: false,
+        message: 'Confidence Votes can only be called while the administration is on Probation.',
+      };
+    }
+    if (!this.infiniteMana && civ.gold < CONFIDENCE_VOTE_COST_GOLD) {
+      return {
+        ok: false,
+        votePct: 0,
+        won: false,
+        message: `Need ${CONFIDENCE_VOTE_COST_GOLD} Gold to convene a Confidence Vote.`,
+      };
+    }
+    if (!this.infiniteMana) civ.gold -= CONFIDENCE_VOTE_COST_GOLD;
+    const report = evaluateMayorApproval(this, civ, [], false);
+    const votePct = Math.max(5, Math.min(98, Math.round(report.approval)));
+    const won = votePct >= 50;
+    civ.lastElectionVotePct = votePct;
+    if (won) {
+      const prevWins = Number.isFinite(civ.electionsWon) ? Math.max(0, Math.floor(civ.electionsWon!)) : 0;
+      civ.electionsWon = Math.max(1, prevWins + 1);
+      civ.mayorTermStatus = 'mandate';
+      const msg = `🗳️ Confidence Vote passed (${votePct}%)! Mandate restored (+6% tax yield).`;
+      this.addChronicle(msg, 'good', civ.capital ?? undefined);
+      evaluateMayorApproval(this, civ, [], false);
+      return { ok: true, votePct, won: true, message: msg };
+    }
+    civ.mayorTermStatus = 'probation';
+    const msg = `🗳️ Confidence Vote fell short (${votePct}%). Lift citizen mood or lobby Council factions above 50%.`;
+    this.addChronicle(msg, 'warn', civ.capital ?? undefined);
+    evaluateMayorApproval(this, civ, [], false);
+    return { ok: true, votePct, won: false, message: msg };
   }
 
   public toggleDistrictPolicy(districtId: number, policy: keyof DistrictPolicies): boolean {
@@ -5199,9 +5267,10 @@ export class WorldState implements WorldContext {
   /** Appends the closing row for the pace year that just ended (the Chronicle's Trends tab). Cheap: reuses the last city report. */
   public recordYearLedger(): void {
     const chosen = this.getChosenCiv();
+    const closing = this.paceYear - 1;
+    stepMayorElectionAtPaceYear(this, closing);
     const sys = getLatestCitySystemsReport(this, chosen.id);
     if (!sys) return;
-    const closing = this.paceYear - 1;
     const row: YearRecord = {
       paceYear: closing,
       pop: chosen.population,
@@ -5456,6 +5525,9 @@ export class WorldState implements WorldContext {
           : undefined
             );
     }
+
+    stepSeaLevelTick(this, true);
+    this.citizenFeed = generateCitizenFeed(this);
 
     const chosenNow = this.getChosenCiv();
     if (!this.pendingPetition && chosenNow.isAlive && this.totalTicks % 10 === 0) {
@@ -6085,6 +6157,7 @@ export class WorldState implements WorldContext {
     if (tool === 'civ_opera') return 'opera_house';
     if (tool === 'civ_biodome') return 'botanical_dome';
     if (tool === 'civ_manor') return 'mayors_manor';
+    if (tool === 'civ_mayors_statue') return 'mayors_statue';
     if (tool === 'civ_grand_central') return 'grand_central';
     if (tool === 'civ_exchange') return 'stock_exchange';
     if (tool === 'civ_spaceport') return 'spaceport';
@@ -7254,6 +7327,7 @@ export class WorldState implements WorldContext {
   private isUniqueLandmarkAlreadyBuilt(civId: number, st: StructureType): boolean {
     if (
       st !== 'mayors_manor' &&
+      st !== 'mayors_statue' &&
       st !== 'grand_central' &&
       st !== 'stock_exchange' &&
       st !== 'spaceport' &&
@@ -10785,6 +10859,7 @@ export class WorldState implements WorldContext {
 
       if (
         tool === 'civ_manor' ||
+        tool === 'civ_mayors_statue' ||
         tool === 'civ_grand_central' ||
         tool === 'civ_exchange' ||
         tool === 'civ_spaceport'
@@ -11769,6 +11844,7 @@ export class WorldState implements WorldContext {
           this.infiniteMana &&
           (st === 'ferry_terminal' ||
             st === 'mayors_manor' ||
+            st === 'mayors_statue' ||
             st === 'grand_central' ||
             st === 'stock_exchange' ||
             st === 'spaceport');
@@ -11858,6 +11934,7 @@ export class WorldState implements WorldContext {
         if (
           tool === 'civ_wonder' ||
           tool === 'civ_manor' ||
+          tool === 'civ_mayors_statue' ||
           tool === 'civ_grand_central' ||
           tool === 'civ_exchange' ||
           tool === 'civ_spaceport'
@@ -12117,6 +12194,26 @@ export class WorldState implements WorldContext {
           typeof c.earthquakesSurvived === 'number' && Number.isFinite(c.earthquakesSurvived)
             ? Math.max(0, Math.floor(c.earthquakesSurvived))
             : 0,
+        mayorApproval:
+          typeof c.mayorApproval === 'number' && Number.isFinite(c.mayorApproval)
+            ? Math.max(0, Math.min(100, Math.round(c.mayorApproval)))
+            : 65,
+        electionsWon:
+          typeof c.electionsWon === 'number' && Number.isFinite(c.electionsWon)
+            ? Math.max(0, Math.floor(c.electionsWon))
+            : 0,
+        lastElectionPaceYear:
+          typeof c.lastElectionPaceYear === 'number' && Number.isFinite(c.lastElectionPaceYear)
+            ? Math.max(0, Math.floor(c.lastElectionPaceYear))
+            : 0,
+        mayorTermStatus:
+          c.mayorTermStatus === 'mandate' || c.mayorTermStatus === 'probation'
+            ? c.mayorTermStatus
+            : 'serving',
+        lastElectionVotePct:
+          typeof c.lastElectionVotePct === 'number' && Number.isFinite(c.lastElectionVotePct)
+            ? Math.max(0, Math.min(100, Math.round(c.lastElectionVotePct)))
+            : undefined,
         hazardReport: cloneHazardReport(c.hazardReport),
         substationOutageTicks:
           typeof c.substationOutageTicks === 'number' ? c.substationOutageTicks : 0,
@@ -12232,6 +12329,7 @@ export class WorldState implements WorldContext {
       yearLedger: this.yearLedger.map((r) => ({ ...r })),
       yearEvents: this.yearEvents.map((e) => ({ ...e })),
       timelapseFrames: this.timelapseFrames.map((f) => ({ ...f })),
+      seaLevelCm: this.seaLevelCm,
     };
   }
 
@@ -12586,6 +12684,26 @@ export class WorldState implements WorldContext {
           typeof c.earthquakesSurvived === 'number' && Number.isFinite(c.earthquakesSurvived)
             ? Math.max(0, Math.floor(c.earthquakesSurvived))
             : 0,
+        mayorApproval:
+          typeof c.mayorApproval === 'number' && Number.isFinite(c.mayorApproval)
+            ? Math.max(0, Math.min(100, Math.round(c.mayorApproval)))
+            : 65,
+        electionsWon:
+          typeof c.electionsWon === 'number' && Number.isFinite(c.electionsWon)
+            ? Math.max(0, Math.floor(c.electionsWon))
+            : 0,
+        lastElectionPaceYear:
+          typeof c.lastElectionPaceYear === 'number' && Number.isFinite(c.lastElectionPaceYear)
+            ? Math.max(0, Math.floor(c.lastElectionPaceYear))
+            : 0,
+        mayorTermStatus:
+          c.mayorTermStatus === 'mandate' || c.mayorTermStatus === 'probation'
+            ? c.mayorTermStatus
+            : 'serving',
+        lastElectionVotePct:
+          typeof c.lastElectionVotePct === 'number' && Number.isFinite(c.lastElectionVotePct)
+            ? Math.max(0, Math.min(100, Math.round(c.lastElectionVotePct)))
+            : undefined,
         hazardReport: cloneHazardReport(c.hazardReport),
         substationOutageTicks:
           typeof c.substationOutageTicks === 'number' && Number.isFinite(c.substationOutageTicks)
@@ -12812,6 +12930,12 @@ export class WorldState implements WorldContext {
       .slice(-80)
       .map((e) => ({ ...e }));
     this.timelapseFrames = sanitizeTimelapseFrames(snap.timelapseFrames);
+    this.seaLevelCm =
+      typeof snap.seaLevelCm === 'number' && Number.isFinite(snap.seaLevelCm)
+        ? Math.max(0, Math.min(SEA_LEVEL_MAX_CM, snap.seaLevelCm))
+        : 0;
+    stepSeaLevelTick(this, false);
+    this.citizenFeed = generateCitizenFeed(this);
     this.effects = [];
     this.dyingUnits = [];
     this.miracleHighlights = [];
@@ -13162,6 +13286,7 @@ export class WorldState implements WorldContext {
       yearLedger: this.yearLedger,
       yearEvents: this.yearEvents,
       timelapseFrames: this.timelapseFrames,
+      seaLevelCm: this.seaLevelCm,
     });
   }
 

@@ -95,6 +95,7 @@ const WORK_STRUCTS = new Set<StructureType>([
   'cemetery',
   'crematorium',
   'homeless_shelter',
+  'mayors_statue',
   'ferry_terminal',
   'cargo_seaport',
 ]);
@@ -186,6 +187,7 @@ const CIVIC_STRUCTS = new Set<StructureType>([
   'cemetery',
   'crematorium',
   'homeless_shelter',
+  'mayors_statue',
   'park',
   'amphitheater',
   'stadium',

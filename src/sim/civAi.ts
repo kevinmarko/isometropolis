@@ -698,6 +698,7 @@ function hasCivicAuraNearby(ctx: WorldContext, civId: number, x: number, y: numb
         t.structure === 'opera_house' ||
         t.structure === 'botanical_dome' ||
         t.structure === 'mayors_manor' ||
+        t.structure === 'mayors_statue' ||
         t.structure === 'grand_central' ||
         t.structure === 'stock_exchange' ||
         t.structure === 'courthouse' ||

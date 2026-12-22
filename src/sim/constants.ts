@@ -1000,6 +1000,18 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     territoryRadius: 6,
     summary: "Milestone Reward (Pop ≥ 80): Dignified civic residence granting +10 Housing, +26 Land Value r=6, +Health & +Faith.",
   },
+  mayors_statue: {
+    type: 'mayors_statue',
+    label: "Mayor's Statue",
+    woodCost: 0,
+    stoneCost: 15,
+    goldCost: 0,
+    maxHp: 220,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 4,
+    summary: "Civic Reward (75%+ Approval or 1 Election Won): 1×1 plaza monument (+16 Land Value r=5, +5 Mayor Approval, zero upkeep).",
+  },
   grand_central: {
     type: 'grand_central',
     label: 'Grand Central Terminal',
@@ -2945,6 +2957,7 @@ const SIZABLE_DECREE_TOOLS: ReadonlySet<ToolId> = new Set<ToolId>([
   'civ_university',
   'civ_train_station',
   'civ_manor',
+  'civ_mayors_statue',
   'civ_grand_central',
   'civ_exchange',
   'civ_spaceport',
@@ -5322,6 +5335,21 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     dragLine: true,
     shortcut: '',
     description: "Milestone Reward (Pop ≥ 80): Builds the Mayor's Manor (+26 Land Value r=6, +10 Housing, +Health & +Faith).",
+  },
+  civ_mayors_statue: {
+    id: 'civ_mayors_statue',
+    label: "Reward: Mayor's Statue",
+    shortLabel: 'Statue ★',
+    icon: '🗽',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 0,
+    stoneCost: 15,
+    goldCost: 0,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: "Civic Reward (75%+ Approval or 1 Election Won): 1×1 monument (+16 Land Value, +5 Approval, zero upkeep).",
   },
   civ_grand_central: {
     id: 'civ_grand_central',
@@ -7848,6 +7876,8 @@ export function getStructureServiceRadius(
       return Math.max(8, Math.round(8 * rMult));
     case 'mayors_manor':
       return Math.max(7, Math.round(7 * rMult));
+    case 'mayors_statue':
+      return Math.max(5, Math.round(5 * rMult));
     case 'stadium':
     case 'arena':
       return Math.max(8, Math.round(8 * rMult));
@@ -7978,6 +8008,19 @@ export function getLandmarkUnlockStatus(
       reason: ok
         ? 'Milestone Met: Population ≥ 80 & Age II+'
         : `Requires Age II+ and 80+ Population (now ${civ.population}/80)`,
+    };
+  }
+  if (st === 'mayors_statue') {
+    const wins = Number.isFinite(civ.electionsWon) ? Math.max(0, Math.floor(civ.electionsWon!)) : 0;
+    const app = Number.isFinite(civ.mayorApproval) ? Math.round(civ.mayorApproval!) : 65;
+    const ok = wins >= 1 || app >= 75;
+    return {
+      unlocked: ok,
+      reason: ok
+        ? wins >= 1
+          ? `Election Reward Met: ${wins} Election Won`
+          : `Approval Reward Met: ${app}% Mayor Approval (≥ 75%)`
+        : `Requires 75%+ Mayor Approval (now ${app}%) or 1 Election Won`,
     };
   }
   if (st === 'grand_central') {
