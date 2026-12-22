@@ -163,13 +163,13 @@ export function trafficColor(v: number): RGB {
     v
   );
 }
-/** Land value 0..1 -> brown / teal / violet, matching the 2D legend. */
+/** Land value 0..1 -> bronze / ochre / cyan / violet, keeping rural neutral land restrained. */
 export function landValueColor(v: number): RGB {
-  return ramp([[0, [0.7, 0.33, 0.04]], [0.35, [0.85, 0.65, 0.2]], [0.52, [0.22, 0.74, 0.97]], [1, [0.66, 0.33, 0.97]]], v);
+  return ramp([[0, [0.68, 0.30, 0.06]], [0.38, [0.76, 0.58, 0.22]], [0.62, [0.16, 0.74, 0.96]], [1, [0.66, 0.30, 0.98]]], v);
 }
-/** Pollution 0..1 -> clear / sickly yellow / smoggy brown. */
+/** Pollution 0..1 -> luminous hazard amber -> burnt orange -> vivid magenta-crimson. */
 export function pollutionColor(v: number): RGB {
-  return ramp([[0, [0.75, 0.85, 0.2]], [0.5, [0.7, 0.5, 0.12]], [1, [0.36, 0.14, 0.3]]], v);
+  return ramp([[0, [0.95, 0.78, 0.22]], [0.45, [0.96, 0.42, 0.14]], [1, [0.92, 0.18, 0.56]]], v);
 }
 /** Tourism footfall 0..1 -> Mint-Aqua -> Sunlit Gold -> Sunset Coral -> Radiant Magenta-Rose. */
 export function tourismFootfallColor(v: number): RGB {
@@ -615,8 +615,8 @@ export function recolorTrafficGeometry(
 const GAP_DEAD_END: RGB = [0.96, 0.62, 0.04];
 const GAP_DISCONNECTED: RGB = [0.94, 0.27, 0.27];
 const GAP_ALPHA = 0.78;
-const GAP_RING_W = 0.1;
-const GAP_RING_LIFT = 1.1;
+const GAP_RING_W = 0.13;
+const GAP_RING_LIFT = TERRAIN_LIFT + 0.02;
 
 /** Amber markers on dead-end road tiles and red footprints under buildings with no connected road. */
 export function buildNetworkGapsGeometry(tiles: Tile[][], mesh: TerrainMeshCache): OverlayGeometryData {
@@ -641,7 +641,7 @@ export function buildGapsGeometryFrom(tiles: Tile[][], mesh: TerrainMeshCache, g
   for (const d of gaps.disconnected) {
     const t = tiles[d.y][d.x];
     const size = t.multiTileOrigin ? getMultiTileSize(t) : { w: 1, h: 1 };
-    // A ring just outside the footprint, raised above roof height (the layer ignores depth, so it shows through the building).
+    // A red perimeter ring draped along the ground around the disconnected footprint.
     const x0 = d.x - GAP_RING_W;
     const z0 = d.y - GAP_RING_W;
     const x1 = d.x + size.w + GAP_RING_W;
@@ -904,19 +904,28 @@ export function* tintGeometryJob(
     }
     return n ? s / n : fallback;
   };
-  const alphaFor = (v: number): number =>
-    kind === 'pollution'
-      ? TINT_ALPHA * Math.min(1, v * 1.6)
-      : kind === 'tourism'
-        ? v >= 0.25
-          ? TINT_ALPHA * (1.28 + 0.34 * Math.min(1, (v - 0.25) / 0.75))
-          : TINT_ALPHA * 1.28 * Math.min(1, v / 0.25)
-        : TINT_ALPHA;
+  const alphaFor = (v: number): number => {
+    if (kind === 'pollution') {
+      return v < 0.03 ? 0 : 0.24 + 0.48 * Math.min(1, v * 1.4);
+    }
+    if (kind === 'tourism') {
+      return v >= 0.25
+        ? TINT_ALPHA * (1.28 + 0.34 * Math.min(1, (v - 0.25) / 0.75))
+        : TINT_ALPHA * 1.28 * Math.min(1, v / 0.25);
+    }
+    // Taper alpha around neutral rural land (~0.40) so hills stay natural while low/high districts read sharply.
+    const distFromNeutral = Math.abs(v - 0.4);
+    return TINT_ALPHA * (0.28 + 0.72 * Math.min(1, distFromNeutral / 0.22));
+  };
+  const useLinearTint = kind === 'landValue' || kind === 'pollution';
+  const toTintRgb = (rgb: RGB): RGB =>
+    useLinearTint ? [Math.pow(rgb[0], 2.2), Math.pow(rgb[1], 2.2), Math.pow(rgb[2], 2.2)] : rgb;
   const H = cache.heightsArray;
   const ids = [0, 0, 0, 0, 0, 0, 0, 0, 0];
   let tx = 0;
   let ty = 0;
-  const push = (u: number, w: number, v: number, y: number): number => b.vert(tx + u, y + TERRAIN_LIFT, ty + w, ramp3(v), alphaFor(v));
+  const push = (u: number, w: number, v: number, y: number): number =>
+    b.vert(tx + u, y + TERRAIN_LIFT, ty + w, toTintRgb(ramp3(v)), alphaFor(v));
   for (ty = wy0; ty <= wy1; ty++) {
     for (tx = wx0; tx <= wx1; tx++) {
       const v0 = valAt(tx, ty);
@@ -1192,7 +1201,6 @@ export class DataOverlays3D {
       mesh.frustumCulled = false;
       mesh.visible = false;
       mesh.renderOrder = id === 'traffic' || id === 'network_gaps' ? 20 : 10;
-      if (id === 'network_gaps') mat.depthTest = false; // markers must show through buildings
       mesh.castShadow = false;
       mesh.receiveShadow = false;
       this.group.add(mesh);

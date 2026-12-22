@@ -563,6 +563,22 @@ export function annexVassal(
       ctx.transitLinesVersion++;
     }
   }
+  if (Array.isArray(ctx.aerialLines)) {
+    let transferredAerial = false;
+    for (const al of ctx.aerialLines) {
+      if (al.ownerCivId === vassalId) {
+        al.ownerCivId = suzerainId;
+        transferredAerial = true;
+      }
+    }
+    if (transferredAerial && ctx.aerialLinesVersion !== undefined) {
+      ctx.aerialLinesVersion++;
+    }
+  }
+  if (vassal.wonderBuilt) {
+    suzerain.wonderBuilt = true;
+    vassal.wonderBuilt = false;
+  }
   suzerain.gold += Math.round(vassal.gold * 0.65);
   suzerain.food += Math.round(vassal.food * 0.65);
   suzerain.wood += Math.round(vassal.wood * 0.65);
@@ -763,6 +779,7 @@ export function handleStructureDefeatedInCombat(
       t.ownerCivId = attacker.id;
       t.hp = Math.max(120, Math.round(t.maxHp * 0.6));
       t.buildProgress = 100;
+      ctx.markTileDirty?.(x, y);
 
       const annexR = 9;
       const handledMulti = new Set<string>();
@@ -805,6 +822,7 @@ export function handleStructureDefeatedInCombat(
                 const mt = ctx.tiles[my][mx];
                 if (mt.ownerCivId === defender.id) {
                   mt.ownerCivId = attacker.id;
+                  ctx.markTileDirty?.(mx, my);
                   if (
                     sx === 0 &&
                     sy === 0 &&
@@ -830,6 +848,7 @@ export function handleStructureDefeatedInCombat(
           }
 
           nt.ownerCivId = attacker.id;
+          ctx.markTileDirty?.(nx, ny);
           if (isCuratableLandmark(nt.structure)) {
             unslotArtifactsAtAnchor(ctx, defender.id, nt.x, nt.y);
           }
@@ -917,6 +936,13 @@ export function handleStructureDefeatedInCombat(
           ctx.transitLines = ctx.transitLines.filter((l) => l.civId !== defender.id);
           if (ctx.transitLinesVersion !== undefined) ctx.transitLinesVersion++;
         }
+        if (Array.isArray(ctx.aerialLines) && ctx.aerialLines.some((l) => l.ownerCivId === defender.id)) {
+          ctx.aerialLines = ctx.aerialLines.filter((l) => l.ownerCivId !== defender.id);
+          if (ctx.aerialLinesVersion !== undefined) ctx.aerialLinesVersion++;
+        }
+        if (Array.isArray(ctx.districts)) {
+          ctx.districts = ctx.districts.filter((d) => d.civId !== defender.id);
+        }
         recomputeCurationState(ctx, defender, []);
       }
 
@@ -969,6 +995,7 @@ export function handleStructureDefeatedInCombat(
             cell.ownerCivId = attacker.id;
             cell.buildProgress = 100;
             cell.hp = Math.max(220, Math.round(cell.maxHp * 0.6));
+            ctx.markTileDirty?.(nx, ny);
           }
         }
       }

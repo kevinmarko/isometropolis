@@ -382,7 +382,9 @@ export function generateOracleReports(ctx: WorldContext): OracleReport[] {
                         : sys.avgCrime >= 55
                           ? 'Build a Precinct Watch 🚓 to suppress neighborhood crime and restore full retail output.'
                           : sys.educationLevel < 58 && chosen.era >= 2
-                            ? 'Build a Schoolhouse 🏫 and Grand University 🎓 to push Education >= 58% and unlock clean Office Towers.'
+                            ? (chosen.educationReport?.elementaryCount ?? 0) > 0 && (chosen.educationReport?.highSchoolCount ?? 0) === 0
+                              ? 'Build a High School 🎒 and Grand University 🎓 to complete the K-16 ladder, lift Education >= 58%, and unlock Office Towers.'
+                              : 'Build a Schoolhouse 🏫, High School 🎒, and Grand University 🎓 to push Education >= 58% and unlock clean Office Towers.'
                             : sys.congestedRoads > 0
                               ? congestionAdvice
                               : 'Open City Hall to manage named Districts, local policies, City Budget (Taxes & Service Funding), or Ordinances.',

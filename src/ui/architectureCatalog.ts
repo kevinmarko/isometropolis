@@ -6,6 +6,7 @@
 import { buildDesignCatalog, scanSeenDesignCoords, type DesignGroup } from '../render3d/buildings/designCatalog.ts';
 import type { WorldState } from '../sim/engine.ts';
 import type { Coord, DistrictArchTheme } from '../types.ts';
+import { wireDialogFallback } from './a11yFallbacks.ts';
 
 const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
@@ -30,7 +31,7 @@ function ensureDialog(): HTMLDialogElement {
     .map((s) => `<button type="button" class="ac-chip" data-ac-seen="${s}" aria-pressed="${s === filterSeen}">${s === 'all' ? 'Everything' : s === 'seen' ? 'In my city' : 'Not yet seen'}</button>`)
     .join('');
   dlg.innerHTML = `<form method="dialog">
-    <div class="ac-head"><h2 id="arch-catalog-title">Architecture Catalog</h2><button type="submit" value="" autofocus aria-label="Close catalog">✕</button></div>
+    <div class="ac-head"><h2 id="arch-catalog-title">Architecture Catalog</h2><button type="button" data-ac-close="1" autofocus aria-label="Close catalog">✕</button></div>
     <p class="ac-note" id="ac-note"></p>
     <div class="ac-filters"><input type="search" id="ac-search-input" placeholder="Search designs, styles, or cities…" aria-label="Search architecture catalog" style="width:100%;padding:5px 8px;border-radius:6px;border:1px solid var(--border-subtle);background:rgba(15,23,42,.8);color:var(--text-main);font-size:12px"></div>
     <div class="ac-filters" role="group" aria-label="Filter by group">${chips}</div>
@@ -38,11 +39,14 @@ function ensureDialog(): HTMLDialogElement {
     <ul class="ac-grid" id="ac-grid"></ul>
   </form>`;
   document.body.appendChild(dlg);
+  wireDialogFallback(dlg);
   return dlg;
 }
 
 function seenDesigns(state: WorldState): Map<string, Coord[]> {
-  const key = `${state.structureDirtyVersion}:${state.chosenCivId}`;
+  const era = state.getChosenCiv().era;
+  const themesKey = state.districts.map((dist) => `${dist.id}:${dist.archTheme ?? ''}`).join(',');
+  const key = `${state.structureDirtyVersion}:${state.renderDirtyVersion}:${state.chosenCivId}:${era}:${themesKey}`;
   if (seenCache && seenCache.state === state && seenCache.tiles === state.tiles && seenCache.key === key) {
     return seenCache.seen;
   }
@@ -52,7 +56,7 @@ function seenDesigns(state: WorldState): Map<string, Coord[]> {
     if (dist.archTheme) distThemes.set(dist.id, dist.archTheme);
   }
   const themeOf = (id: number | null | undefined): DistrictArchTheme => (id != null ? distThemes.get(id) ?? 'auto_era' : 'auto_era');
-  const seen = scanSeenDesignCoords(state.tiles, state.chosenCivId, themeOf, state.getChosenCiv().era);
+  const seen = scanSeenDesignCoords(state.tiles, state.chosenCivId, themeOf, era);
   seenCache = { state, tiles: state.tiles, key, seen };
   return seen;
 }
@@ -84,8 +88,11 @@ function updateGrid(state: WorldState, hasJump: boolean): void {
     .map((e) => {
       const coords = seen.get(e.label);
       const has = Boolean(coords && coords.length > 0);
-      const jumpAttr = has && hasJump ? ` data-ac-label="${esc(e.label)}" title="Click to fly camera to this building"` : '';
-      return `<li class="ac-card ${has ? 'seen' : 'locked'}"${jumpAttr}><strong>${has ? '' : '🔒 '}${esc(e.label)}</strong><span>${esc(e.detail || e.group)}</span><em>${esc(e.group)} · Age ${Math.min(3, Math.max(1, Math.ceil(e.minEra / 2)))}+${has && coords!.length > 1 ? ` · ×${coords!.length}` : ''}${has && hasJump ? ' · 📍 View' : ''}</em></li>`;
+      const meta = `<span>${esc(e.detail || e.group)}</span><em>${esc(e.group)} · Age ${Math.min(3, Math.max(1, Math.ceil(e.minEra / 2)))}+${has && coords!.length > 1 ? ` · ×${coords!.length}` : ''}${has && hasJump ? ' · 📍 View' : ''}</em>`;
+      if (has && hasJump) {
+        return `<li class="ac-card seen"><button type="button" class="ac-card-btn" data-ac-label="${esc(e.label)}" title="Click to fly camera to this building" style="display:flex;flex-direction:column;gap:inherit;width:100%;padding:0;background:none;border:0;color:inherit;text-align:inherit;font:inherit;cursor:pointer"><strong>${esc(e.label)}</strong>${meta}</button></li>`;
+      }
+      return `<li class="ac-card ${has ? 'seen' : 'locked'}"><strong>${has ? '' : '🔒 '}${esc(e.label)}</strong>${meta}</li>`;
     })
     .join('');
   const grid = d.querySelector<HTMLElement>('#ac-grid');
@@ -101,9 +108,17 @@ export function openArchitectureCatalog(state: WorldState, onJump?: (x: number, 
       filterQuery = input.value;
       updateGrid(state, Boolean(onJump));
     };
+    input.onkeydown = (e) => {
+      if (e.key === 'Enter') e.preventDefault();
+    };
   }
   updateGrid(state, Boolean(onJump));
   d.onclick = (e) => {
+    const closeEl = (e.target as HTMLElement).closest<HTMLElement>('[data-ac-close]');
+    if (closeEl) {
+      d.close();
+      return;
+    }
     const jumpEl = (e.target as HTMLElement).closest<HTMLElement>('[data-ac-label]');
     if (jumpEl && onJump) {
       const lbl = jumpEl.dataset.acLabel;

@@ -13,7 +13,7 @@ import { ROAD_LIFT, WATER_Y, hash01, tileBaseY, tileCornerHeights } from '../coo
 import { GeoBatch, RGB, V3, mix, rgb, shade } from '../geoKit.ts';
 import { perfOn } from '../perf/perfFlags.ts';
 import { valueNoise2 } from '../terrainField.ts';
-import { emitBroadleafTree, seasonalLeafCol } from '../vegetation3d.ts';
+import { emitBroadleafTree, emitFarBroadleaf, seasonalLeafCol } from '../vegetation3d.ts';
 import { hasNearbyOverpass, isRailOverRoadOverpassTile, overpassLift, overpassSpanAt } from './overpassGeometry.ts';
 import { emitRailOverpassSpan } from './overpassDeck.ts';
 import {
@@ -25,9 +25,14 @@ import {
 
 // Shared palette
 function emitSeasonalRoadTree(ctx: ChunkBuildContext, g: GeoBatch, x: number, y: number, z: number, sc: number, col: RGB): void {
-  const snowy = ctx.season === 'Winter' && (typeof ctx.state?.getSnowyWinter !== 'function' || ctx.state.getSnowyWinter());
+  const snowy = ctx.season === 'Winter' && (ctx.snowyWinter ?? (typeof ctx.state?.getSnowyWinter !== 'function' || ctx.state.getSnowyWinter()));
   const c = seasonalLeafCol(col, ctx.season, snowy, Math.round(x * 7 + z * 13));
-  emitBroadleafTree(g, x, y, z, sc, c);
+  const nearTree = ctx.batches.treeNear && ctx.batches.treeFar ? ctx.batches.treeNear : g;
+  const farTree = ctx.batches.treeNear && ctx.batches.treeFar ? ctx.batches.treeFar : null;
+  emitBroadleafTree(nearTree, x, y, z, sc, c, false, farTree ? 1 : 0);
+  if (farTree && g === ctx.batches.solid) {
+    emitFarBroadleaf(farTree, x, y, z, sc, c);
+  }
 }
 
 const C = {
@@ -164,6 +169,29 @@ export function roadWearFactor(x: number, z: number): number {
 }
 
 /** Wear strength of a road style: 1 asphalt, 0.5 cobble, 0 (skipped) for dirt (already hashed per tile) and bike_green. */
+/** Darkens outer curb-adjacent carriageway vertices (crown-to-curb gutter shadow, zero extra materials). */
+function applyCurbGutterAO(
+  g: GeoBatch,
+  from: number,
+  centerCoord: number,
+  isNS: boolean,
+  halfW: number
+): void {
+  const to = g.vertexCount;
+  if (to <= from) return;
+  const pos = g.pos;
+  const col = g.col;
+  const edgeThresh = halfW - 0.015;
+  for (let i = from; i < to; i++) {
+    const coord = isNS ? pos[i * 3] : pos[i * 3 + 2];
+    if (Math.abs(coord - centerCoord) >= edgeThresh) {
+      col[i * 3] *= 0.86;
+      col[i * 3 + 1] *= 0.86;
+      col[i * 3 + 2] *= 0.86;
+    }
+  }
+}
+
 function roadWearAmpFor(style: RoadStyle): number {
   if (!perfOn('roadWear') || style === 'dirt' || style === 'bike_green') return 0;
   return style === 'cobble' ? 0.5 : 1;
@@ -1777,10 +1805,10 @@ function emitRoadOverlays(
       solid.box(pnX, pyT + 0.136, pnZ, 0.040, 0.007, 0.012, C.tourGold, { rotY });
     }
     const [bx, bz] = at(0, -0.04);
-    glass.box(bx, sy + 0.012, bz, 0.18, 0.105, 0.008, C.glassTint, { rotY, e: isTourBus ? (stopPowered ? 2.3 : 0) : 2.3 });
+    glass.box(bx, sy + 0.012, bz, 0.18, 0.105, 0.008, C.glassTint, { rotY, e: stopPowered ? 2.3 : 0 });
     emitBench(solid, benchX, sy, benchZ, rotY);
     const [ax2, az2] = at(0.085, 0.005);
-    if (isTourBus && !stopPowered) {
+    if (!stopPowered) {
       solid.box(ax2, sy + 0.025, az2, 0.008, 0.085, 0.07, C.unlitBulb, { rotY });
     } else {
       emis.box(ax2, sy + 0.025, az2, 0.008, 0.085, 0.07, C.advert, { rotY, e: 2.85 });
@@ -1803,9 +1831,14 @@ function emitRoadOverlays(
     const sy = yAt(sx, sz) + sidewalkH;
     ctx.batches.solid.box(sx, sy, sz, 0.14, 0.03, 0.14, C.stone);
     ctx.batches.solid.box(sx, sy + 0.025, sz, 0.09, 0.018, 0.09, C.iron);
-    ctx.batches.glass.box(sx, sy + 0.09, sz, 0.14, 0.025, 0.14, C.subwayCyan, { e: 2.45 });
+    const subPowered = t.powered !== false;
+    ctx.batches.glass.box(sx, sy + 0.09, sz, 0.14, 0.025, 0.14, C.subwayCyan, { e: subPowered ? 2.45 : 0 });
     ctx.batches.metal.cylinder(sx + dxPole, sy + 0.02, sz + dzPole, 0.01, 0.16, C.iron, 6);
-    ctx.batches.emissive.box(sx + dxPole, sy + 0.16, sz + dzPole, 0.045, 0.045, 0.045, C.subwayCyan, { e: 1.0 });
+    if (subPowered) {
+      ctx.batches.emissive.box(sx + dxPole, sy + 0.16, sz + dzPole, 0.045, 0.045, 0.045, C.subwayCyan, { e: 2.65 });
+    } else {
+      ctx.batches.solid.box(sx + dxPole, sy + 0.16, sz + dzPole, 0.045, 0.045, 0.045, C.unlitBulb);
+    }
   }
   void mesh;
   void tiles;
@@ -2372,6 +2405,16 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
       emitConformingQuad(gGround, hi, tx + 0.5, z0, x1, ty + 0.5, 0, surfaceCol);
       emitConformingQuad(gGround, hi, x0, ty + 0.5, tx + 0.5, z1, 0, surfaceCol);
       emitConformingQuad(gGround, hi, tx + 0.5, ty + 0.5, x1, z1, 0, surfaceCol);
+    } else if (style !== 'dirt' && style !== 'bike_green') {
+      // Split left/right across the crown so outer curb-adjacent vertices get subtle gutter contact AO
+      if (propNS) {
+        emitConformingQuad(gGround, hi, x0, z0, tx + 0.5, z1, 0, surfaceCol);
+        emitConformingQuad(gGround, hi, tx + 0.5, z0, x1, z1, 0, surfaceCol);
+      } else {
+        emitConformingQuad(gGround, hi, x0, z0, x1, ty + 0.5, 0, surfaceCol);
+        emitConformingQuad(gGround, hi, x0, ty + 0.5, x1, z1, 0, surfaceCol);
+      }
+      applyCurbGutterAO(gGround, wearFrom, propNS ? tx + 0.5 : ty + 0.5, propNS, spec.kRoad);
     } else {
       emitConformingQuad(gGround, hi, x0, z0, x1, z1, 0, surfaceCol);
     }
@@ -3095,7 +3138,7 @@ export function emitRoundaboutTile(ctx: ChunkBuildContext, tx: number, ty: numbe
 
   // Central tiered stone fountain
   gSolid.cylinder(cx, baseY + 0.02, cz, 0.11, 0.035, C.stone, 12);
-  emitDisc(gGlass, cx, baseY + 0.056, cz, 0.09, 12, C.fountainWater, 2.25);
+  emitDisc(gGlass, cx, baseY + 0.056, cz, 0.09, 12, C.fountainWater, t.powered !== false ? 2.25 : 0);
   gSolid.cylinder(cx, baseY + 0.05, cz, 0.028, 0.06, C.stone, 8);
   gSolid.cylinder(cx, baseY + 0.105, cz, 0.055, 0.02, C.stone, 10);
   gSolid.cylinder(cx, baseY + 0.125, cz, 0.012, 0.04, C.fountainWater);
@@ -3140,7 +3183,7 @@ export function emitTollBoothTile(ctx: ChunkBuildContext, tx: number, ty: number
     gSolid.box(bx, baseY + 0.004, bz, 0.08, 0.022, 0.14, C.jerseyCap, { rotY });
     if (off !== 0) {
       gSolid.box(bx, baseY + 0.026, bz, 0.065, 0.095, 0.11, C.boothWhite, { rotY });
-      gGlass.box(bx, baseY + 0.065, bz, 0.068, 0.04, 0.07, C.glassTint, { rotY, e: 2.35 });
+      gGlass.box(bx, baseY + 0.065, bz, 0.068, 0.04, 0.07, C.glassTint, { rotY, e: t.powered !== false ? 2.35 : 0 });
     }
   }
 
@@ -3161,8 +3204,8 @@ export function emitTollBoothTile(ctx: ChunkBuildContext, tx: number, ty: number
 
   // Glowing green toll status beacons (electric: off when unpowered)
   if (t.powered !== false) {
-    gEmis.box(cx + (isNS ? -0.14 : 0), baseY + 0.205, cz + (isNS ? 0 : -0.14), 0.032, 0.032, 0.032, C.greenBeacon, { e: 1.0 });
-    gEmis.box(cx + (isNS ? 0.14 : 0), baseY + 0.205, cz + (isNS ? 0 : 0.14), 0.032, 0.032, 0.032, C.greenBeacon, { e: 1.0 });
+    gEmis.box(cx + (isNS ? -0.14 : 0), baseY + 0.205, cz + (isNS ? 0 : -0.14), 0.032, 0.032, 0.032, C.greenBeacon, { e: 2.65 });
+    gEmis.box(cx + (isNS ? 0.14 : 0), baseY + 0.205, cz + (isNS ? 0 : 0.14), 0.032, 0.032, 0.032, C.greenBeacon, { e: 2.65 });
   } else {
     gSolid.box(cx + (isNS ? -0.14 : 0), baseY + 0.205, cz + (isNS ? 0 : -0.14), 0.032, 0.032, 0.032, C.unlitBulb);
     gSolid.box(cx + (isNS ? 0.14 : 0), baseY + 0.205, cz + (isNS ? 0 : 0.14), 0.032, 0.032, 0.032, C.unlitBulb);
@@ -3266,7 +3309,7 @@ export function emitPedestrianStreetTile(ctx: ChunkBuildContext, tx: number, ty:
         // Bright market canopy + night menu lantern strip
         gSolid.box(sx, sy + 0.155, sz, 0.24, 0.022, 0.18, roofCol, { top: shade(roofCol, 1.1) });
         if (powered) {
-          gEmis.box(sx, sy + 0.115, sz, 0.16, 0.018, 0.11, rgb('#ffdf8a'), { e: 0.35 });
+          gEmis.box(sx, sy + 0.115, sz, 0.16, 0.018, 0.11, rgb('#ffdf8a'), { e: 2.65 });
         }
       }
     }
@@ -3615,9 +3658,21 @@ export function emitOverpassUnderpass(ctx: ChunkBuildContext, tx: number, ty: nu
     const isNS = mask === 5;
     const wearFrom = gGround.vertexCount;
     if (isNS) {
-      emitConformingQuad(gGround, hi, tx + 0.5 - spec.kRoad, ty, tx + 0.5 + spec.kRoad, ty + 1, 0, col);
+      if (style !== 'dirt' && style !== 'bike_green' && style !== 'cobble') {
+        emitConformingQuad(gGround, hi, tx + 0.5 - spec.kRoad, ty, tx + 0.5, ty + 1, 0, col);
+        emitConformingQuad(gGround, hi, tx + 0.5, ty, tx + 0.5 + spec.kRoad, ty + 1, 0, col);
+        applyCurbGutterAO(gGround, wearFrom, tx + 0.5, true, spec.kRoad);
+      } else {
+        emitConformingQuad(gGround, hi, tx + 0.5 - spec.kRoad, ty, tx + 0.5 + spec.kRoad, ty + 1, 0, col);
+      }
     } else {
-      emitConformingQuad(gGround, hi, tx, ty + 0.5 - spec.kRoad, tx + 1, ty + 0.5 + spec.kRoad, 0, col);
+      if (style !== 'dirt' && style !== 'bike_green' && style !== 'cobble') {
+        emitConformingQuad(gGround, hi, tx, ty + 0.5 - spec.kRoad, tx + 1, ty + 0.5, 0, col);
+        emitConformingQuad(gGround, hi, tx, ty + 0.5, tx + 1, ty + 0.5 + spec.kRoad, 0, col);
+        applyCurbGutterAO(gGround, wearFrom, ty + 0.5, false, spec.kRoad);
+      } else {
+        emitConformingQuad(gGround, hi, tx, ty + 0.5 - spec.kRoad, tx + 1, ty + 0.5 + spec.kRoad, 0, col);
+      }
     }
     applyRoadWear(gGround, wearFrom, wearAmp, null);
     const linePts: V3[] = isNS

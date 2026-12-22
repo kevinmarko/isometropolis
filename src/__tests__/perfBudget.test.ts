@@ -679,7 +679,7 @@ describe('battle effect layers stay inside their budget (createBattleLayers)', (
     console.log(
       `battle layers: ${layers.length} layers, ${state.effects.length} effects, ${state.units.length} units, night, worst of 120 frames\n${table(worst)}\n  ${'TOTAL (per-frame worst)'.padEnd(28)} ${String(worst.draws).padStart(3)} draws ${String(worst.tris).padStart(7)} tris   ceiling ${BATTLE_BUDGET.draws} draws / ${BATTLE_BUDGET.tris} tris`
     );
-    expect(layers.length).toBe(3); // projectiles, impacts, night light
+    expect(layers.length).toBe(4); // projectiles, impacts, night light, world fx
     expect(worst.draws).toBeGreaterThan(0); // the scenario really draws a battle
     expect(worst.draws).toBeLessThanOrEqual(BATTLE_BUDGET.draws);
     expect(worst.tris).toBeLessThanOrEqual(BATTLE_BUDGET.tris);

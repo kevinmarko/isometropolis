@@ -532,9 +532,16 @@
   flex: 0 1 auto;
   min-width: 0;
   gap: 2px;
+  padding-inline: 8px;
   overflow-x: auto;
   overflow-y: hidden;
-  scrollbar-width: thin;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 10px, #000 calc(100% - 10px), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 10px, #000 calc(100% - 10px), transparent);
+}
+
+#app > .top-bar > .metrics-strip::-webkit-scrollbar {
+  display: none;
 }
 
 #app > .top-bar .metrics-strip > .metric-chip {
@@ -596,6 +603,56 @@
   height: 12px;
 }
 
+@media (max-width: 1360px) {
+  #app > .top-bar {
+    gap: 2px;
+    padding: 0 4px;
+  }
+  #app > .top-bar .city-title-btn {
+    max-width: 86px;
+    font-size: 11px;
+    padding: 3px 5px;
+  }
+  #app > .top-bar .date-pill,
+  #app > .top-bar .era-badge {
+    font-size: 10px;
+    padding: 2px 4px;
+  }
+  #app > .top-bar #speed-toolbar button {
+    min-inline-size: 1.55rem;
+    padding-inline: 3px;
+    font-size: 10.5px;
+  }
+  #app > .top-bar > .metrics-strip {
+    padding-inline: 6px;
+    gap: 2px;
+  }
+  #app > .top-bar .metric-chip {
+    padding: 1px 3px;
+    column-gap: 2px;
+  }
+  #app > .top-bar .metric-k {
+    font-size: 9.5px;
+  }
+  #app > .top-bar .metric-v {
+    font-size: 11px;
+  }
+  #app > .top-bar .metric-rate {
+    font-size: 9.5px;
+  }
+  #app > .top-bar .controls-cluster {
+    gap: 2px;
+  }
+  #app > .top-bar .history-btn {
+    padding-inline: 4px;
+    font-size: 11px;
+  }
+  #app > .top-bar .top-menu-btn {
+    padding-inline: 5px 2px;
+    font-size: 11px;
+  }
+}
+
 #app > .top-bar .top-menu-btn:has(+ .top-menu:is(:popover-open, .\:popover-open)) {
   border-color: var(--border-accent);
   background: linear-gradient(180deg, rgba(200, 155, 60, 0.24), var(--bg-elevated));
@@ -632,7 +689,8 @@
   padding: var(--pn-space-3);
   border-radius: 10px;
   border: 1px solid var(--border-strong);
-  background: var(--bg-panel);
+  background: rgba(15, 20, 30, 0.99);
+  backdrop-filter: blur(12px);
   color: var(--text-main);
   box-shadow: 0 18px 42px rgba(0, 0, 0, 0.72);
   white-space: normal;

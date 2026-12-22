@@ -66,8 +66,24 @@ export const BATTLE_FX_3D_MIN_ZOOM = 0.65;
  * True when the 3D layers draw this effect at this camera zoom, so the 2D overlay in render/sprites.ts must skip it:
  * without the skip every arrow, spark and ring is drawn twice (a flat streak on top of the real arrow).
  */
-export function drawnBy3D(fx: VisualEffect, zoom: number): boolean {
-  return zoom >= BATTLE_FX_3D_MIN_ZOOM && isBattleFx(fx);
+export function drawnBy3D(fx: VisualEffect, zoom: number, draw3D = true): boolean {
+  return draw3D && zoom >= BATTLE_FX_3D_MIN_ZOOM && isBattleFx(fx);
+}
+
+/** True for non-battle world disasters and miracles rendered in 3D by `WorldFx3D`. */
+export function isWorldFx3D(fx: VisualEffect): boolean {
+  if (fx.type === 'meteor' || fx.type === 'lightning' || fx.type === 'faith_mote') return true;
+  return !isBattleFx(fx) && (fx.type === 'shockwave' || fx.type === 'banner_pulse');
+}
+
+/** True when `WorldFx3D` draws this effect in 3D at `zoom`, so `sprites.ts` skips its 2D canvas shape. */
+export function drawnWorldFxBy3D(fx: VisualEffect, zoom: number, draw3D = true): boolean {
+  return draw3D && zoom >= BATTLE_FX_3D_MIN_ZOOM && isWorldFx3D(fx);
+}
+
+/** True when `WorldFx3D` draws tornadoes in 3D at `zoom`, so `sprites.ts` skips legacy 2D ellipses. */
+export function drawnTornadoBy3D(zoom: number, draw3D = true): boolean {
+  return draw3D && zoom >= BATTLE_FX_3D_MIN_ZOOM;
 }
 
 /** Where the effect's impact lands: its target when it has one, else its own position. */

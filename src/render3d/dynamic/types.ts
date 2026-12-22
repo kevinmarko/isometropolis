@@ -92,6 +92,9 @@ export type ArchetypeId =
   | 'repair_crew'
   // [/feat-budget-emergency]
   | 'hearse'
+  | 'dump_truck'
+  | 'dump_truck_loaded'
+  | 'school_bus'
   ;
 
 export const ARCHETYPE_IDS: readonly ArchetypeId[] = [
@@ -182,6 +185,9 @@ export const ARCHETYPE_IDS: readonly ArchetypeId[] = [
   'repair_crew',
   // [/feat-budget-emergency]
   'hearse',
+  'dump_truck',
+  'dump_truck_loaded',
+  'school_bus',
 ] as const;
 
 export const POOL_CAPS: Record<ArchetypeId, number> = {
@@ -272,6 +278,9 @@ export const POOL_CAPS: Record<ArchetypeId, number> = {
   repair_crew: 12,
   // [/feat-budget-emergency]
   hearse: 16,
+  dump_truck: 24,
+  dump_truck_loaded: 24,
+  school_bus: 24,
 };
 
 /** Whether an archetype uses instanceColor tinting (only vertices with aTint > 0 are multiplied). */
@@ -363,6 +372,9 @@ export const ARCHETYPE_TINTABLE: Record<ArchetypeId, boolean> = {
   repair_crew: false,
   // [/feat-budget-emergency]
   hearse: false,
+  dump_truck: false,
+  dump_truck_loaded: false,
+  school_bus: false,
 };
 
 /** Whether an archetype uses per-instance `aSwing` limb animation in the vertex shader. */
@@ -454,6 +466,9 @@ export const ARCHETYPE_ANIMATED: Record<ArchetypeId, boolean> = {
   repair_crew: false,
   // [/feat-budget-emergency]
   hearse: false,
+  dump_truck: false,
+  dump_truck_loaded: false,
+  school_bus: false,
 };
 
 export type LayerHint = 'surface' | 'elevated' | 'rail' | 'water' | 'air';
@@ -484,13 +499,17 @@ export interface DynamicEmitter {
     swing?: number
   ): void;
   /** Submit a V-wake behind a moving water vessel. */
-  emitWake(x: number, z: number, dx: number, dz: number, length: number, width: number, intensity?: number): void;
+  emitWake(x: number, z: number, dx: number, dz: number, length: number, width: number, intensity?: number, y?: number): void;
   /** Begin a curved night light trail (only active when nightFactor > 0.15). */
   emitTrailFromPoints(pts: Float32Array, count: number, r: number, g: number, b: number, width?: number): void;
   /** Submit a small glowing light dot (brake/turn/head light) with HDR colour and diameter `size`. */
   emitLight(x: number, y: number, z: number, r: number, g: number, b: number, size: number): void;
   /** Submit the light a road vehicle throws on the street at night; `nose` = extra length ahead of a sedan's. */
   emitHeadlightPool?(x: number, y: number, z: number, dx: number, dy: number, dz: number, nose: number): void;
+  /** Submit a pulsing colored strobe splash under a responding emergency vehicle at night. */
+  emitEmergencyStrobePool?(x: number, y: number, z: number, dx: number, dy: number, dz: number, r: number, g: number, b: number): void;
+  /** Submit a wet-asphalt red/amber/green traffic-signal reflection puddle beneath an active signal head. */
+  emitSignalReflection?(x: number, y: number, z: number, dx: number, dz: number, r: number, g: number, b: number, dy?: number): void;
   /** Submit a grounded soft contact shadow ellipse under a moving unit. */
   emitContactShadow?(x: number, y: number, z: number, dx: number, dy: number, dz: number, w: number, l: number, alpha?: number): void;
 }

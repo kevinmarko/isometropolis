@@ -200,7 +200,7 @@ function buildParkFurniture(lot: Lot): void {
   detail(f, () => {
     f.box(s, -0.085, 0.008, hv - 0.035, 0.028, 0.09, 0.028, wc(P.limestone[1]));
     f.box(s, 0.085, 0.008, hv - 0.035, 0.028, 0.09, 0.028, wc(P.limestone[1]));
-    f.box(f.b.m, 0, 0.098, hv - 0.035, 0.19, 0.016, 0.016, wc(P.steelDark));
+    f.box(f.b.m, 0, 0.080, hv - 0.035, 0.144, 0.012, 0.014, wc(P.steelDark));
     if (activeLit > 0) {
       f.box(f.b.e, -0.085, 0.10, hv - 0.035, 0.018, 0.02, 0.018, rgb('#ffe08c'), { e: 2.85 });
       f.box(f.b.e, 0.085, 0.10, hv - 0.035, 0.018, 0.02, 0.018, rgb('#ffe08c'), { e: 2.85 });
@@ -230,7 +230,7 @@ function buildParkFurniture(lot: Lot): void {
 
 export function buildBuildingsChunk(ctx: ChunkBuildContext): void {
   const { state, tiles, mesh, x0, y0, x1, y1, season, batches } = ctx;
-  const b = { s: batches.solid, e: batches.emissive, g: batches.glass, m: batches.metal, beam: batches.beam, flag: batches.flag };
+  const b = { s: batches.solid, e: batches.emissive, g: batches.glass, m: batches.metal, beam: batches.beam, flag: batches.flag, treeNear: batches.treeNear, treeFar: batches.treeFar };
   const districtThemes = new Map<number, DistrictArchTheme>();
   // [feat-district-identity] districts whose specialty draws street props (Arts, Financial, Waterfront, Night Market)
   const identityDistricts = new Map<number, DistrictSpecialization>();
@@ -240,7 +240,7 @@ export function buildBuildingsChunk(ctx: ChunkBuildContext): void {
   }
   // [/feat-district-identity]
 
-  const snowyWinter = season === 'Winter' && (typeof state.getSnowyWinter !== 'function' || state.getSnowyWinter());
+  const snowyWinter = season === 'Winter' && (ctx.snowyWinter ?? (typeof state.getSnowyWinter !== 'function' || state.getSnowyWinter()));
   for (let ty = y0; ty < y1; ty++) {
     for (let tx = x0; tx < x1; tx++) {
       const t = tiles[ty][tx];
@@ -390,17 +390,20 @@ function emitEncampmentTents(lot: Lot): void {
   const s = f.b.s;
   const tentColors = [rgb('#4b7fa8'), rgb('#7c8754'), rgb('#b8895a')];
   const spots: readonly [number, number][] = [
-    [-0.18, -0.15],
-    [0.18, -0.1],
-    [-0.08, 0.18],
+    [-0.28, -0.26],
+    [0.28, -0.24],
+    [-0.26, 0.24],
   ];
   detail(f, () => {
     for (let i = 0; i < spots.length; i++) {
       const [tu, tv] = spots[i];
       const col = tentColors[(i + (lot.tx + lot.ty)) % tentColors.length];
-      // Small raised tent body + pitched ridge, strictly inside tile bounds and above ground pads
-      f.box(s, tu, 0.014, tv, 0.095, 0.032, 0.075, shade(col, 0.88));
-      f.box(s, tu, 0.046, tv, 0.07, 0.022, 0.05, col);
+      // Pitched A-frame canvas prism in park margins (clear of central fountain & paths) + doorway flap
+      f.prismU(s, tu - 0.048, tu + 0.048, tv - 0.036, tv + 0.036, 0.018, 0.046, col, shade(col, 0.86));
+      f.box(s, tu, 0.018, tv + 0.038, 0.024, 0.024, 0.004, rgb('#1e242c'));
+    }
+    if (!lot.scorched && lot.lit > 0) {
+      f.box(f.b.e, -0.22, 0.018, -0.21, 0.014, 0.018, 0.014, rgb('#ffcf70'), { e: 2.65 });
     }
   });
 }

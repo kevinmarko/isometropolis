@@ -56,8 +56,11 @@ const C = {
   paving: rgb('#b0a791'),
   pavingDark: rgb('#9b937e'),
   seawall: rgb('#c4b393'),
+  seawallA: shade(rgb('#c4b393'), 1.03),
+  seawallB: shade(rgb('#c4b393'), 0.94),
   seawallTop: rgb('#e6dcc4'),
   waterline: rgb('#8a8670'),
+  waterlineMoss: mix(rgb('#8a8670'), rgb('#2b3b2c'), 0.35),
   bank: rgb('#bfa576'),
   // Rip-rap / boulders (AD round 3 R3 + T2, AD6)
   riprapA: rgb('#9b958c'),
@@ -91,7 +94,7 @@ function isCampusPaved(st: string): boolean {
 
 const URBAN_GROUND = new Set<string>([
   'house', 'townhouse', 'villa', 'apartment', 'market', 'tavern', 'bank', 'emporium', 'office_tower',
-  'town_hall', 'mayors_manor', 'mayors_statue', 'grand_central', 'grand_central_hall', 'gondola_station', 'funicular_station', 'bike_share_dock', 'stock_exchange', 'hospital', 'cemetery', 'crematorium', 'homeless_shelter', 'school', 'university',
+  'town_hall', 'mayors_manor', 'mayors_statue', 'grand_central', 'grand_central_hall', 'gondola_station', 'funicular_station', 'bike_share_dock', 'stock_exchange', 'hospital', 'cemetery', 'crematorium', 'homeless_shelter', 'school', 'high_school', 'university',
   'academy', 'library', 'campus_dorm', 'science_hall', 'student_union', 'lecture_hall', 'campus_chapel', 'fire_station', 'police_station', 'metro_station', 'train_station', 'transit_depot',
   'parking_garage', 'opera_house', 'stadium', 'arena', 'art_museum', 'natural_history_museum', 'pedestrian_street', 'roundabout', 'shrine', 'war_memorial', 'workshop', 'warehouse',
   'factory', 'forge', 'power_plant', 'recycling_center', 'freight_depot', 'cargo_seaport', 'ferry_terminal',
@@ -654,34 +657,61 @@ function emitWall(
     const B1: V3 = [b[0], hb, b[1]], A1: V3 = [a[0], ha, a[1]];
     pushTri(beach.batch, A0, B0, B1, UP, ca, cb, cb);
     pushTri(beach.batch, A0, B1, A1, UP, ca, cb, ca);
-  } else {
-    const col = kind === 'seawall' ? C.seawall : kind === 'bank' ? pal.sandWet : C.pavingDark;
-    emitSegment(g, a[0], a[1], b[0], b[1], la, ha, lb, hb, col);
-    if (kind === 'seawall') {
-      // Masonry coping line
-      const cop = 0.025;
-      const c0a = Math.max(la, ha - cop);
-      const c0b = Math.max(lb, hb - cop);
+  } else if (kind === 'seawall') {
+    const cop = 0.025;
+    const c0a = Math.max(la, ha - cop);
+    const c0b = Math.max(lb, hb - cop);
+    const maxWallH = Math.max(c0a - la, c0b - lb);
+    const courses = maxWallH > 0.16 ? 3 : maxWallH > 0.09 ? 2 : 1;
+    for (let ci = 0; ci < courses; ci++) {
+      const f0 = ci / courses;
+      const f1 = (ci + 1) / courses;
       emitSegment(
         g,
-        a[0] + facing[0] * 0.012,
-        a[1] + facing[1] * 0.012,
-        b[0] + facing[0] * 0.012,
-        b[1] + facing[1] * 0.012,
-        c0a,
-        ha,
-        c0b,
-        hb,
-        C.seawallTop
+        a[0],
+        a[1],
+        b[0],
+        b[1],
+        la + (c0a - la) * f0,
+        la + (c0a - la) * f1,
+        lb + (c0b - lb) * f0,
+        lb + (c0b - lb) * f1,
+        ci % 2 === 0 ? C.seawallA : C.seawallB
       );
-      // Dark wet contact strip at the waterline
-      const wlA = Math.min(ha, WATER_Y + 0.04);
-      const wlB = Math.min(hb, WATER_Y + 0.04);
-      if (wlA > la && wlB > lb) {
-        emitSegment(g, a[0] + facing[0] * 0.004, a[1] + facing[1] * 0.004, b[0] + facing[0] * 0.004, b[1] + facing[1] * 0.004,
-          la, wlA, lb, wlB, C.waterline);
-      }
     }
+    // Masonry coping line
+    emitSegment(
+      g,
+      a[0] + facing[0] * 0.012,
+      a[1] + facing[1] * 0.012,
+      b[0] + facing[0] * 0.012,
+      b[1] + facing[1] * 0.012,
+      c0a,
+      ha,
+      c0b,
+      hb,
+      C.seawallTop
+    );
+    // Dark wet contact strip & tidal moss band above the waterline
+    const wlA = Math.min(ha, WATER_Y + 0.045);
+    const wlB = Math.min(hb, WATER_Y + 0.045);
+    if (wlA > la && wlB > lb) {
+      emitSegment(
+        g,
+        a[0] + facing[0] * 0.004,
+        a[1] + facing[1] * 0.004,
+        b[0] + facing[0] * 0.004,
+        b[1] + facing[1] * 0.004,
+        la,
+        wlA,
+        lb,
+        wlB,
+        C.waterlineMoss
+      );
+    }
+  } else {
+    const col = kind === 'bank' ? pal.sandWet : C.pavingDark;
+    emitSegment(g, a[0], a[1], b[0], b[1], la, ha, lb, hb, col);
   }
 }
 
@@ -1297,7 +1327,7 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
   const { tiles, mesh, x0, y0, x1, y1, season } = ctx;
   const pal = getClimateTerrainPalette(ctx.state?.climate);
   // Snowy vs mild winter (visual only). Stable between season changes, which already rebuild every chunk.
-  const snowy = typeof ctx.state.getSnowyWinter !== 'function' || ctx.state.getSnowyWinter();
+  const snowy = ctx.snowyWinter ?? (typeof ctx.state.getSnowyWinter !== 'function' || ctx.state.getSnowyWinter());
   const g = ctx.batches.ground;
   const walls = ctx.batches.solid;
   const N = MAP_SIZE;
@@ -1722,7 +1752,7 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
     beach: BeachLip | null = null
   ): void => {
     if (blocks.length === 0) {
-      emitWall(walls, p0, p1, hiA, hiB, loA, loB, facing, kind, hiX, hiY, null, beach);
+      emitWall(walls, p0, p1, hiA, hiB, loA, loB, facing, kind, hiX, hiY, null, beach, pal);
       return;
     }
     const cuts = [0, 1];

@@ -10,6 +10,7 @@ import { getCloverleafPaths } from '../roads/splines.ts';
 import { isOverpassTile, overpassCrossMask } from '../roads/overpassGeometry.ts';
 import { isDrawbridgeBlocked, mustStopForDrawbridge, noteDrawbridgeVehicle } from './drawbridgeState.ts';
 import { P } from '../buildings/kit.ts';
+import { getLiveWeatherState } from '../materials3d.ts';
 import { CONGESTED_TRAFFIC_LOAD } from '../../sim/trafficThresholds.ts';
 import { ArchetypeId, DIR8_VEC, DynamicEmitter, LayerHint } from './types.ts';
 import {
@@ -34,6 +35,52 @@ import {
   sampleWorldHeight,
 } from './paths.ts';
 import { CarOccupancy } from './carOccupancy.ts';
+
+export interface TrafficCadence {
+  speedMult: number;
+  densityMult: number;
+}
+
+/** Weather-, time-of-day-, & disaster-aware road traffic speed & volume cadence. */
+export function trafficWeatherCadence(
+  nightFactor: number,
+  rain: number,
+  snow: number,
+  activeDisaster?: WorldState['activeDisaster'],
+  dayTime?: number
+): TrafficCadence {
+  const nf = clamp(Number.isFinite(nightFactor) ? nightFactor : 0, 0, 1);
+  const rn = clamp(Number.isFinite(rain) ? rain : 0, 0, 1);
+  const sn = clamp(Number.isFinite(snow) ? snow : 0, 0, 1);
+  const kind = activeDisaster?.kind;
+  const stage = activeDisaster?.stage;
+  const severeStorm = (kind === 'blizzard' || kind === 'hurricane') && stage === 'impact';
+
+  let speedMult = (1 - rn * 0.22) * (1 - sn * 0.35);
+  let densityMult = 1 - nf * 0.4;
+  if (dayTime !== undefined && Number.isFinite(dayTime)) {
+    const m = ((dayTime % 1) + 1) % 1;
+    const rushAM = Math.exp(-Math.pow((m - 0.31) / 0.09, 2));
+    const rushPM = Math.exp(-Math.pow((m - 0.67) / 0.10, 2));
+    densityMult *= 0.88 + 0.22 * Math.max(rushAM, rushPM);
+  }
+  if (severeStorm) {
+    speedMult = Math.min(speedMult, 0.55);
+    densityMult = Math.min(densityMult, 0.35);
+  } else if (kind === 'earthquake') {
+    if (stage === 'impact') {
+      speedMult = Math.min(speedMult, 0.25);
+      densityMult = Math.min(densityMult, 0.35);
+    } else if (stage === 'warning') {
+      speedMult = Math.min(speedMult, 0.85);
+      densityMult = Math.min(densityMult, 0.85);
+    }
+  }
+  return {
+    speedMult: Math.max(0.25, Math.min(1, speedMult)),
+    densityMult: Math.max(0.25, Math.min(1, densityMult)),
+  };
+}
 
 interface RoadStream {
   spline: SplinePath;
@@ -275,6 +322,8 @@ export class TrafficManager {
   private hasTopoSig = false;
   private loadTimer = 0;
   private pendingAdds = false;
+  private densityMult = 1;
+  private appliedDensityMult = 1;
   private era = 1;
   private respawnCtr = 0;
   private countBuf = new Int32Array(0);
@@ -1522,10 +1571,12 @@ export class TrafficManager {
     if (counts.length !== nS) return;
     let maxCount = 0;
     for (let si = 0; si < nS; si++) {
-      const c = this.desiredCount(streams[si]);
+      const baseC = this.desiredCount(streams[si]);
+      const c = baseC > 0 ? Math.max(1, Math.round(baseC * this.densityMult)) : 0;
       counts[si] = c;
       if (c > maxCount) maxCount = c;
     }
+    this.appliedDensityMult = this.densityMult;
     // Same fair round-robin deal as the initial seeding, so the 600 budget stays spread over every stream.
     target.fill(0);
     let total = 0;
@@ -1674,11 +1725,19 @@ export class TrafficManager {
     const tiles = state.tiles;
     const cullR2 = cullR <= 0 ? -1 : cullR * cullR;
     const drawTrails = nightFactor > 0.15;
+    const liveWx = getLiveWeatherState();
+    const season = state.season ?? 'Summer';
+    const rainLvl = season === 'Winter' ? 0 : liveWx.rain;
+    const snowLvl = season === 'Winter' ? liveWx.snow : 0;
+    const trafficCadence = trafficWeatherCadence(nightFactor, rainLvl, snowLvl, state.activeDisaster, state.dayTime);
+    this.densityMult = trafficCadence.densityMult;
     const stepDt = clamp(dt, 0, 0.1);
     this.loadTimer += stepDt;
     if (this.loadTimer >= (this.pendingAdds ? LOAD_RETRY_SEC : LOAD_REFRESH_SEC)) {
       this.loadTimer = 0;
       this.refreshLoads(tiles);
+    } else if (Math.abs(this.densityMult - this.appliedDensityMult) >= 0.08) {
+      this.rebalance(tiles);
     }
 
     const agents = this.agents;
@@ -1784,7 +1843,12 @@ export class TrafficManager {
       }
 
       // Car-following: cap speed by the gap to the car ahead (it has already moved this frame)
-      let target = a.maxSpeed * (st.speedMul ?? 1);
+      const isEmergency =
+        a.archetype === 'fire_engine' ||
+        a.archetype === 'police_car' ||
+        a.archetype === 'police_car_code3' ||
+        a.archetype === 'medic_cart';
+      let target = a.maxSpeed * (st.speedMul ?? 1) * (isEmergency ? 1 : trafficCadence.speedMult);
       let brake = 3.6;
       // Jam: cars crawl toward the worst bottleneck tile so a queue builds up behind it.
       const bnS = st.bnS ?? -1;

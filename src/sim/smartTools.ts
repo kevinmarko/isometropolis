@@ -268,8 +268,8 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
       },
       {
         id: 'civic-education-campus',
-        summary: '🎓 Education & Campus (8)',
-        tools: ['civ_library', 'civ_campus_dorm', 'civ_science_hall', 'civ_lecture_hall', 'civ_student_union', 'civ_campus_chapel', 'civ_campus_quad', 'civ_campus_field'],
+        summary: '🎓 Education & Campus (9)',
+        tools: ['civ_high_school', 'civ_library', 'civ_campus_dorm', 'civ_science_hall', 'civ_lecture_hall', 'civ_student_union', 'civ_campus_chapel', 'civ_campus_quad', 'civ_campus_field'],
       },
       {
         id: 'civic-landmarks-wonders',
@@ -527,6 +527,7 @@ const TOOL_STRUCTURE_MAP: Partial<Record<ToolId, StructureType>> = {
   civ_police: 'police_station',
   civ_sanitation: 'recycling_center',
   civ_school: 'school',
+  civ_high_school: 'high_school',
   civ_university: 'university',
   civ_quay: 'quay',
   civ_plaza: 'pedestrian_street',

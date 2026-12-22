@@ -6,8 +6,10 @@
 import * as THREE from 'three';
 import type { Tile } from '../../types.ts';
 import { MAP_SIZE } from '../../types.ts';
-import { WATER_Y, isWaterTile } from '../coords3d.ts';
+import { WATER_Y, groundHeightAt, isWaterTile } from '../coords3d.ts';
+import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
 import { MiniGeo, makeLifeMaterial, makeRng } from './lifeGeo.ts';
+import type { DynamicEmitter } from './types.ts';
 
 /** Tuning knobs. */
 export const BIRD_CFG = {
@@ -141,7 +143,17 @@ export class BirdFlocks {
     }
   }
 
-  public update(tiles: Tile[][], timeSec: number, nightFactor: number, tx: number, tz: number, cullR: number): void {
+  public update(
+    tiles: Tile[][],
+    timeSec: number,
+    nightFactor: number,
+    tx: number,
+    tz: number,
+    cullR: number,
+    emitter?: DynamicEmitter,
+    terrainMesh?: TerrainMeshCache | null,
+    seaRiseY = 0
+  ): void {
     if (this.tilesRef !== tiles) {
       this.tilesRef = tiles;
       this.seed(tiles);
@@ -180,6 +192,14 @@ export class BirdFlocks {
           this._m.compose(this._p, this._q, this._s);
           mesh.setMatrixAt(i, this._m);
           this.lastActive++;
+          if (emitter?.emitContactShadow) {
+            const gTile = tiles[Math.floor(z)]?.[Math.floor(x)];
+            const groundY = !gTile || isWaterTile(gTile) ? WATER_Y + seaRiseY : terrainMesh ? groundHeightAt(terrainMesh, tiles, x, z) : WATER_Y;
+            const alt = Math.max(0.15, y - groundY);
+            const alpha = Math.max(0.06, 0.22 - alt * 0.10);
+            const rSh = 0.085 + alt * 0.05;
+            emitter.emitContactShadow(x, groundY + 0.008, z, hx, 0, hz, rSh * 1.4, rSh * 0.9, alpha);
+          }
         }
       }
     }

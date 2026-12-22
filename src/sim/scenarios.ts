@@ -16,6 +16,7 @@ import { isMultiTilePrimary } from './constants.ts';
 import { clearWildRuins, findShoreAlongRow, seedCanalTown, seedFossilPortSite, seedTown } from './scenarioSeeds.ts';
 import { SEAPORT_STACK_FACTORS, SEAPORT_STACK_TAIL, collectSeaportComplexes, isSeaportStructure } from './seaport.ts';
 import { getCachedHappiness } from './happiness.ts';
+import { massTransitModeSharePct } from './trafficSolver.ts';
 import { powerSourceCapacityMw } from './utilities/power.ts';
 
 /** Everything an objective, setup or fail rule may read. Computed once per evaluation (see `computeScenarioMetrics`). */
@@ -794,9 +795,7 @@ export function computeScenarioMetrics(ctx: WorldContext, sc: ActiveScenarioStat
   const stats = chosen.commuteStats ?? ctx.commuteStatsByCiv?.get(chosen.id);
   const civLines = ctx.transitLines.filter((l) => l.civId === chosen.id);
   const ms = stats?.modeSplitPct;
-  const transitShare = ms
-    ? (ms.bus ?? 0) + (ms.tram ?? 0) + (ms.subway ?? 0) + (ms.rail ?? 0) + (ms.ferry ?? 0) + (ms.park_and_ride ?? 0)
-    : 0;
+  const transitShare = massTransitModeSharePct(ms);
 
   let tunnelOrBridgeCount = 0;
   const seenLinkGroups = new Set<string>();

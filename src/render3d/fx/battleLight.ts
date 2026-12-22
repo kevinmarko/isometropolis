@@ -20,7 +20,7 @@
  */
 import * as THREE from 'three';
 import type { ProjectileKind, VisualEffect } from '../../types.ts';
-import { groundHeightAt } from '../coords3d.ts';
+import { terrainSurfaceHeightAt } from '../terrainField.ts';
 import { markUsedRange } from '../instanceUpload.ts';
 import type { BattleFxFrame, BattleFxLayer } from './battleLayers.ts';
 import { MAX_BATTLE_FX, effectProgress, flightEnd, impactPoint, isBattleFx, projectileKindOf, selectLiveFx } from './battleFxLogic.ts';
@@ -383,9 +383,9 @@ void main() {
     const z = this.cZ[c];
     const tiles = frame.state.tiles;
     const mesh = frame.mesh;
-    const h = groundHeightAt(mesh, tiles, x, z);
-    let sx = (groundHeightAt(mesh, tiles, x + SLOPE_D, z) - groundHeightAt(mesh, tiles, x - SLOPE_D, z)) / (2 * SLOPE_D);
-    let sz = (groundHeightAt(mesh, tiles, x, z + SLOPE_D) - groundHeightAt(mesh, tiles, x, z - SLOPE_D)) / (2 * SLOPE_D);
+    const h = terrainSurfaceHeightAt(mesh, tiles, x, z);
+    let sx = (terrainSurfaceHeightAt(mesh, tiles, x + SLOPE_D, z) - terrainSurfaceHeightAt(mesh, tiles, x - SLOPE_D, z)) / (2 * SLOPE_D);
+    let sz = (terrainSurfaceHeightAt(mesh, tiles, x, z + SLOPE_D) - terrainSurfaceHeightAt(mesh, tiles, x, z - SLOPE_D)) / (2 * SLOPE_D);
     sx = sx > MAX_SLOPE ? MAX_SLOPE : sx < -MAX_SLOPE ? -MAX_SLOPE : sx;
     sz = sz > MAX_SLOPE ? MAX_SLOPE : sz < -MAX_SLOPE ? -MAX_SLOPE : sz;
     // The pool swells a little as the flash builds (impact) or fades (muzzle) so it reads as light, not a decal.

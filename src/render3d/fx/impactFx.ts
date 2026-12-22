@@ -119,7 +119,7 @@ void main() {
     float x = uv.x + sway;
     float lick = sin(v * 9.0 - uTime * 12.0 + seed * 13.0) * 0.14 * v
                + sin(x * 7.0 + v * 14.0 - uTime * 16.0 + seed * 5.0) * 0.08;
-    float width = (0.92 + lick) * pow(max(1.0 - v, 0.0), 0.85) * (0.5 + 0.5 * smoothstep(0.0, 0.28, v));
+    float width = (0.92 + lick) * pow(max(1.0 - v, 1e-5), 0.85) * (0.5 + 0.5 * smoothstep(0.0, 0.28, v));
     float d = abs(x) / max(width, 0.001);
     a = (1.0 - smoothstep(0.35, 1.0, d)) * (1.0 - smoothstep(0.82, 1.0, v));
     col = mix(vColor, vec3(vColor.r * 0.72, vColor.g * 0.14, vColor.b * 0.04), smoothstep(0.18, 0.88, v));
@@ -130,7 +130,7 @@ void main() {
   } else if (kind < 3.5) {
     // flat ground glow
     float d = length(uv);
-    a = pow(1.0 - smoothstep(0.0, 1.0, d), 1.6);
+    a = pow(max(1.0 - smoothstep(0.0, 1.0, d), 1e-5), 1.6);
   } else if (kind < 4.5) {
     // flat ring: a soft ramp up to a crisp leading edge, like a pressure front
     float d = length(uv);
@@ -138,7 +138,7 @@ void main() {
   } else {
     // vertical light column: bright at its base, fading upward and sideways
     float v = uv.y * 0.5 + 0.5;
-    a = (1.0 - smoothstep(0.0, 1.0, abs(uv.x))) * pow(max(1.0 - v, 0.0), 1.3);
+    a = (1.0 - smoothstep(0.0, 1.0, abs(uv.x))) * pow(max(1.0 - v, 1e-5), 1.3);
   }
   gl_FragColor = vec4(col, a * vParam.z);
   if (gl_FragColor.a < 0.004) discard;

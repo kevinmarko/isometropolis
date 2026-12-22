@@ -16,6 +16,7 @@
  */
 import type { StructureType, Tile, UtilityLedger, UtilitySourceLine } from '../types.ts';
 import { STRUCTURE_DEFS } from '../sim/constants.ts';
+import { disposalCapacityPerTick } from '../sim/utilities/waste.ts';
 
 export type UtilityTab = 'power' | 'water' | 'sewage' | 'trash';
 export const UTILITY_TABS: readonly UtilityTab[] = ['power', 'water', 'sewage', 'trash'];
@@ -218,6 +219,26 @@ export function utilityInspectorInfo(tile: Tile, tileAt: (x: number, y: number) 
     const pct = Math.min(100, Math.round(n(base.landfillFill)));
     const word = pct >= 100 ? 'full, takes no more trash' : pct >= 90 ? 'almost full, build another soon' : pct >= 60 ? 'filling up' : 'room left';
     return { label: 'Landfill', value: `${pct}% full (${word})` };
+  }
+  if (tile.structure === 'recycling_center') {
+    const o = tile.multiTileOrigin;
+    const base = (o ? tileAt(o.x, o.y) : undefined) ?? tile;
+    return { label: 'Recycling', value: `${fmt(disposalCapacityPerTick(base))} t/tick · -30% local trash` };
+  }
+  if (tile.structure === 'compost_yard') {
+    const o = tile.multiTileOrigin;
+    const base = (o ? tileAt(o.x, o.y) : undefined) ?? tile;
+    return { label: 'Compost', value: `${fmt(disposalCapacityPerTick(base))} t/tick · +Fertility` };
+  }
+  if (tile.structure === 'incinerator') {
+    const o = tile.multiTileOrigin;
+    const base = (o ? tileAt(o.x, o.y) : undefined) ?? tile;
+    return { label: 'Waste-to-Energy', value: `${fmt(disposalCapacityPerTick(base))} t/tick · mines landfills` };
+  }
+  if (tile.structure === 'plasma_gasifier') {
+    const o = tile.multiTileOrigin;
+    const base = (o ? tileAt(o.x, o.y) : undefined) ?? tile;
+    return { label: 'Plasma WTE', value: `${fmt(disposalCapacityPerTick(base))} t/tick · mines landfills` };
   }
   if (tile.structure === 'water_pump') {
     let worst = 0;

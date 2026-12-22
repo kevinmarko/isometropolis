@@ -18,7 +18,8 @@ import { isMultiTilePrimary } from '../../sim/constants.ts';
 import { MAP_SIZE, type CustomCoasterDesign } from '../../types.ts';
 import { rgb, shade, type RGB, type V3 } from '../geoKit.ts';
 import { hash01, tileBaseY } from '../coords3d.ts';
-import { getNightUniform, getTimeUniform } from '../materials3d.ts';
+import { getLiveWeatherState, getNightUniform, getTimeUniform } from '../materials3d.ts';
+import { pedestrianCadenceFactor } from './pedestrians.ts';
 import { markUsedRange } from '../instanceUpload.ts';
 import {
   ANIMATED_RIDE_STRUCTURES,
@@ -920,6 +921,10 @@ export class ThemeParkRides3D {
 
     if (cullR > 0 && this.rides.length > 0) {
       const cull2 = (cullR + 4) ** 2;
+      const dis = state.activeDisaster;
+      const severeImpact =
+        (dis?.kind === 'hurricane' || dis?.kind === 'blizzard' || dis?.kind === 'earthquake') &&
+        dis.stage === 'impact';
       for (let rIdx = 0; rIdx < this.rides.length; rIdx++) {
         const ride = this.rides[rIdx];
         const { frame: fr, sc, operating, phase, kind } = ride;
@@ -929,18 +934,19 @@ export class ThemeParkRides3D {
         const civ = state.getCiv(ride.ownerCivId);
         const mini = civ?.themeParkMiniGame;
         const palette = THEME_PARK_PALETTES[mini?.palette ?? 'classic_crimson'];
-        const speedMult = operating ? dispatchSpeedFactor(mini?.dispatchMode) * palette.speedMult : 0;
+        const thrillHalt = severeImpact && (kind === 'ferris_wheel' || kind === 'roller_coaster' || kind === 'nyny');
+        const speedMult = operating && !thrillHalt ? dispatchSpeedFactor(mini?.dispatchMode) * palette.speedMult : 0;
 
         if (kind === 'ferris_wheel') {
-          this.updateFerrisWheel(ride, timeSec, nightFactor, palette, speedMult, emitter);
+          this.updateFerrisWheel({ ...ride, operating: operating && !thrillHalt }, timeSec, nightFactor, palette, speedMult, emitter);
         } else if (kind === 'roller_coaster') {
-          this.updateCycloneCoaster(ride, timeSec, nightFactor, palette, speedMult, emitter);
+          this.updateCycloneCoaster({ ...ride, operating: operating && !thrillHalt }, timeSec, nightFactor, palette, speedMult, emitter);
         } else if (kind === 'theme_plaza') {
           this.updateCarousel(ride, timeSec, nightFactor, palette, speedMult, emitter);
         } else if (kind === 'water_park') {
-          this.updateWaterPark(ride, timeSec, nightFactor, speedMult, emitter);
+          this.updateWaterPark(state, ride, timeSec, nightFactor, speedMult, emitter);
         } else if (kind === 'nyny') {
-          this.updateNynyCoaster(ride, timeSec, nightFactor, speedMult, emitter);
+          this.updateNynyCoaster({ ...ride, operating: operating && !thrillHalt }, timeSec, nightFactor, speedMult, emitter);
         }
         void phase;
         void sc;
@@ -1263,6 +1269,7 @@ export class ThemeParkRides3D {
 
   /** Live Water Park animations: Lazy River inner tubes, Wave Pool swimmers, plunging slide riders & Tipping Splash Bucket! */
   private updateWaterPark(
+    state: WorldState,
     ride: DiscoveredRide,
     timeSec: number,
     nightFactor: number,
@@ -1270,10 +1277,16 @@ export class ThemeParkRides3D {
     emitter?: DynamicEmitter
   ): void {
     const { frame: fr, sc, operating, phase, occupancy } = ride;
+    const liveWx = getLiveWeatherState();
+    const season = state.season ?? 'Summer';
+    const rainLvl = season === 'Winter' ? 0 : liveWx.rain;
+    const snowLvl = season === 'Winter' ? liveWx.snow : 0;
+    const wpAllowed = pedestrianCadenceFactor(season, nightFactor, rainLvl, snowLvl, state.activeDisaster).waterParkAllowed;
+    const wpOperating = operating && wpAllowed;
     const wpSpec = getWaterParkSpec(1);
 
     // 1. Animated Polynesian Tipping Splash Bucket pivoting forward every 9s!
-    const tip = operating
+    const tip = wpOperating
       ? wpSpec.sampleBucketTip(timeSec * Math.max(0.75, speedMult) + phase * 1.4)
       : { tiltRad: 0, splashing: false, splashIntensity: 0 };
     const [bx, by, bz] = lotLocalToWorld(fr, wpSpec.bucketPivot[0] * sc, wpSpec.bucketPivot[1] * sc, wpSpec.bucketPivot[2] * sc);
@@ -1290,10 +1303,13 @@ export class ThemeParkRides3D {
       bx, by, bz,
       sc
     );
-    this.emitInstance(this.bucketPool, this._mat, '#f2c037', operating, 0);
+    this.emitInstance(this.bucketPool, this._mat, '#f2c037', wpOperating, 0);
+
+    // No outdoor swimmers, tubes, or splash cascades during freezing winter, storms, or deep night
+    if (!wpAllowed) return;
 
     // Shimmering aqua waterfall cascade streak when the bucket tips!
-    if (operating && tip.splashing && emitter) {
+    if (wpOperating && tip.splashing && emitter) {
       for (let k = 0; k < 6; k++) {
         const f = k / 5;
         const sp = lotLocalToWorld(

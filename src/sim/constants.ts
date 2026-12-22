@@ -897,6 +897,18 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     territoryRadius: 4,
     summary: 'Educates young citizens (r=10), lifting Education Level and generating steady Lore.',
   },
+  high_school: {
+    type: 'high_school',
+    label: 'High School',
+    woodCost: 16,
+    stoneCost: 18,
+    goldCost: 12,
+    maxHp: 200,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 4,
+    summary: 'Secondary campus (Age II+, 1x1–4x4, Lv 1–4, r=14): serves 1,800 base residents, boosts Artisan & Scholar graduation, cuts youth crime, and dispatches School Buses.',
+  },
   university: {
     type: 'university',
     label: 'Grand University',
@@ -2990,6 +3002,7 @@ const SIZABLE_DECREE_TOOLS: ReadonlySet<ToolId> = new Set<ToolId>([
   'civ_police',
   'civ_sanitation',
   'civ_school',
+  'civ_high_school',
   'civ_university',
   'civ_train_station',
   'civ_manor',
@@ -3072,6 +3085,8 @@ const NON_BUILDING_DECREE_TOOLS: ReadonlySet<ToolId> = new Set<ToolId>([
   'civ_canal_footbridge',
   'civ_seawall',
   'civ_flood_dam',
+  'civ_adapt_reuse',
+  'civ_skybridge',
 ]);
 
 export function isRotatableBuildingTool(tool: ToolId): boolean {
@@ -3088,6 +3103,8 @@ export function isMunicipalVehicleRole(role: UnitRole): boolean {
     role === 'police_car' ||
     role === 'medic_cart' ||
     role === 'sanitation_truck' ||
+    role === 'dump_truck' ||
+    role === 'school_bus' ||
     role === 'delivery_van' ||
     // [feat-budget-emergency]
     role === 'repair_crew' ||
@@ -5208,6 +5225,21 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     dragLine: true,
     shortcut: '',
     description: 'Builds basic Education (r=10), lifting Education Level and steady Lore output.',
+  },
+  civ_high_school: {
+    id: 'civ_high_school',
+    label: 'Decree: High School',
+    shortLabel: 'High School',
+    icon: '🎒',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 16,
+    stoneCost: 18,
+    goldCost: 12,
+    brushRadius: 0,
+    dragLine: true,
+    shortcut: '',
+    description: 'Secondary school campus (Age II+, drag 1×1–4×4, r=14): bridges Schoolhouse to University, boosts skilled graduation & Literacy, lowers youth crime, and dispatches School Buses.',
   },
   civ_university: {
     id: 'civ_university',
@@ -7897,6 +7929,8 @@ export function getStructureServiceRadius(
       return Math.max(6, Math.round(12 * getDepartmentBudgetMult(civ, 'firePolice', 'police') * grow * rMult));
     case 'school': // [review-fix] own slider
       return Math.max(6, Math.round(10 * getDepartmentBudgetMult(civ, 'educationHealth', 'education') * grow * rMult));
+    case 'high_school': // [review-fix] own slider
+      return Math.max(8, Math.round(14 * getDepartmentBudgetMult(civ, 'educationHealth', 'education') * grow * rMult));
     case 'academy': // [review-fix] own slider
       return Math.max(8, Math.round(13 * getDepartmentBudgetMult(civ, 'educationHealth', 'education') * grow * rMult));
     case 'library': // [review-fix] own slider
@@ -8218,9 +8252,9 @@ export const OVERLAY_DEFS: OverlayDef[] = [
     id: 'land_value',
     label: 'Land Val',
     shortcut: '',
-    lowLabel: 'Smog / Blight',
+    lowLabel: 'Low value',
     highLabel: 'Prime District',
-    gradient: 'linear-gradient(90deg, #78350f, #38bdf8, #a855f7)',
+    gradient: 'linear-gradient(90deg, #ad4d0f 0%, #c29438 38%, #29bdf5 62%, #a84dfa 100%)',
   },
   {
     id: 'utilities',

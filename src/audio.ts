@@ -1,3 +1,126 @@
+export type AudioSeason = 'Spring' | 'Summer' | 'Autumn' | 'Winter';
+
+export interface WorldAudioContext {
+  rain: number;        // 0..1
+  snow: number;        // 0..1
+  wind: number;        // 0..1
+  lightning: number;   // 0..1
+  dayTime: number;     // 0..1 (dawn ~0.2)
+  nightFactor: number; // 0..1
+  season: AudioSeason;
+  earthquake: number;  // 0..1
+  activeFireworks: boolean;
+  activeEmergency: boolean;
+  hasHarbor: boolean;
+  paused?: boolean;
+  dt?: number;         // seconds since last call
+}
+
+export interface WorldAmbienceTargets {
+  surfGain: number;
+  cityGain: number;
+  rainGain: number;
+  windGain: number;
+  windFreq: number;
+  quakeGain: number;
+  birdsActive: boolean;
+  cricketsActive: boolean;
+  cuesZoomOk: boolean;
+}
+
+const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
+const sstep = (a: number, b: number, x: number): number => {
+  const t = clamp01((x - a) / (b - a));
+  return t * t * (3 - 2 * t);
+};
+
+function audioDawnFactor(dayTime: number): number {
+  const m = ((dayTime % 1) + 1) % 1;
+  if (m <= 0.07 || m >= 0.36) return 0;
+  return sstep(0.07, 0.17, m) * (1 - sstep(0.24, 0.36, m));
+}
+
+/**
+ * Pure ambience mix & gating calculator so world-driven audio can be tested deterministically
+ * without WebAudio hardware.
+ */
+export function computeWorldAmbienceTargets(
+  zoom: number,
+  waterRatio: number,
+  urbanRatio: number,
+  world?: WorldAudioContext
+): WorldAmbienceTargets {
+  const zoomFactor = Math.max(0.18, Math.min(1.0, (zoom - 0.25) / 1.4));
+  const surfGain = Math.min(0.018, Math.max(0, waterRatio) * 0.022 * zoomFactor);
+  const cityGain = Math.min(0.02, Math.max(0, urbanRatio) * 0.024 * zoomFactor);
+
+  if (!world) {
+    return {
+      surfGain,
+      cityGain,
+      rainGain: 0,
+      windGain: 0,
+      windFreq: 320,
+      quakeGain: 0,
+      birdsActive: false,
+      cricketsActive: false,
+      cuesZoomOk: zoom >= 0.85,
+    };
+  }
+
+  const rain = clamp01(world.rain);
+  const snow = clamp01(world.snow);
+  const wind = clamp01(world.wind);
+  const quake = clamp01(world.earthquake);
+  const windStrength = Math.max(wind, snow * 0.65, rain * 0.45);
+  let rainGain = Math.min(0.048, rain * 0.052 * (0.4 + 0.6 * zoomFactor));
+  let windGain = windStrength > 0.08 ? Math.min(0.055, (windStrength - 0.08) * 0.06 * (0.45 + 0.55 * zoomFactor)) : 0;
+  const windFreq = 260 + windStrength * 460;
+  let quakeGain = quake > 0.01 ? Math.min(0.085, quake * 0.085) : 0;
+
+  if (world.paused) {
+    return {
+      surfGain: surfGain * 0.35,
+      cityGain: cityGain * 0.35,
+      rainGain: rainGain * 0.35,
+      windGain: windGain * 0.35,
+      windFreq,
+      quakeGain: 0,
+      birdsActive: false,
+      cricketsActive: false,
+      cuesZoomOk: false,
+    };
+  }
+
+  const dawn = audioDawnFactor(world.dayTime);
+  const birdsActive =
+    world.season !== 'Winter' &&
+    urbanRatio < 0.72 &&
+    dawn > 0.35 &&
+    rain < 0.25 &&
+    snow < 0.2 &&
+    zoom >= 0.55;
+  const cricketsActive =
+    world.season === 'Summer' &&
+    urbanRatio < 0.72 &&
+    world.nightFactor > 0.45 &&
+    rain < 0.25 &&
+    zoom >= 0.65;
+  const cuesZoomOk = zoom >= 0.85;
+
+  return {
+    surfGain,
+    cityGain,
+    rainGain,
+    windGain,
+    windFreq,
+    quakeGain,
+    birdsActive,
+    cricketsActive,
+    cuesZoomOk,
+  };
+}
+
 function disconnectSafe(node: AudioNode | null | undefined): void {
   if (!node) return;
   try {
@@ -20,6 +143,21 @@ export class SoundEngine {
   private ambNoise: AudioBufferSourceNode | null = null;
   private surfGain: GainNode | null = null;
   private cityGain: GainNode | null = null;
+  private rainHp: BiquadFilterNode | null = null;
+  private rainGain: GainNode | null = null;
+  private windFilter: BiquadFilterNode | null = null;
+  private windGain: GainNode | null = null;
+  private quakeGain: GainNode | null = null;
+
+  private prevLightning = 0;
+  private lastThunderAt = -Infinity;
+  private birdMotif = 0;
+  private cricketPhase = 0;
+  private nextBirdAt = 0;
+  private nextCricketAt = 0;
+  private nextSirenAt = 0;
+  private nextFireworkAt = 0;
+  private nextHornAt = 0;
 
   public get muted(): boolean {
     return this._muted;
@@ -120,9 +258,24 @@ export class SoundEngine {
       data[i] = last * 3.2;
     }
 
+    const rainBuf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const rainData = rainBuf.getChannelData(0);
+    let b0 = 0, b1 = 0, b2 = 0;
+    for (let i = 0; i < len; i++) {
+      const w = Math.random() * 2 - 1;
+      b0 = 0.997 * b0 + w * 0.029;
+      b1 = 0.985 * b1 + w * 0.032;
+      b2 = 0.950 * b2 + w * 0.048;
+      rainData[i] = (b0 + b1 + b2 + w * 0.18) * 0.95;
+    }
+
     const src = ctx.createBufferSource();
     src.buffer = buf;
     src.loop = true;
+
+    const rainSrc = ctx.createBufferSource();
+    rainSrc.buffer = rainBuf;
+    rainSrc.loop = true;
 
     const surfFilter = ctx.createBiquadFilter();
     surfFilter.type = 'bandpass';
@@ -137,6 +290,39 @@ export class SoundEngine {
     const cityGain = ctx.createGain();
     cityGain.gain.value = 0;
 
+    const rainHp = ctx.createBiquadFilter();
+    rainHp.type = 'highpass';
+    rainHp.frequency.value = 1550;
+    const rainBp = ctx.createBiquadFilter();
+    rainBp.type = 'bandpass';
+    rainBp.frequency.value = 2600;
+    rainBp.Q.value = 0.65;
+    const rainGain = ctx.createGain();
+    rainGain.gain.value = 0;
+
+    const windFilter = ctx.createBiquadFilter();
+    windFilter.type = 'bandpass';
+    windFilter.frequency.value = 380;
+    windFilter.Q.value = 1.2;
+    const windGain = ctx.createGain();
+    windGain.gain.value = 0;
+
+    const quakeFilter = ctx.createBiquadFilter();
+    quakeFilter.type = 'lowpass';
+    quakeFilter.frequency.value = 95;
+    const quakeOsc = ctx.createOscillator();
+    quakeOsc.type = 'sine';
+    quakeOsc.frequency.value = 44;
+    const quakeOsc2 = ctx.createOscillator();
+    quakeOsc2.type = 'triangle';
+    quakeOsc2.frequency.value = 51;
+    const quakeOscGain = ctx.createGain();
+    quakeOscGain.gain.value = 0.28;
+    const quakeOsc2Gain = ctx.createGain();
+    quakeOsc2Gain.gain.value = 0.18;
+    const quakeGain = ctx.createGain();
+    quakeGain.gain.value = 0;
+
     const out = this.sfxGain ?? ctx.destination;
 
     src.connect(surfFilter);
@@ -147,32 +333,108 @@ export class SoundEngine {
     cityFilter.connect(cityGain);
     cityGain.connect(out);
 
+    rainSrc.connect(rainHp);
+    rainHp.connect(rainBp);
+    rainBp.connect(rainGain);
+    rainGain.connect(out);
+
+    rainSrc.connect(windFilter);
+    windFilter.connect(windGain);
+    windGain.connect(out);
+
+    src.connect(quakeFilter);
+    quakeFilter.connect(quakeGain);
+    quakeOsc.connect(quakeOscGain);
+    quakeOscGain.connect(quakeGain);
+    quakeOsc2.connect(quakeOsc2Gain);
+    quakeOsc2Gain.connect(quakeGain);
+    quakeGain.connect(out);
+
     src.start();
+    rainSrc.start();
+    quakeOsc.start();
+    quakeOsc2.start();
     this.ambNoise = src;
     this.surfGain = surfGain;
     this.cityGain = cityGain;
+    this.rainHp = rainHp;
+    this.rainGain = rainGain;
+    this.windFilter = windFilter;
+    this.windGain = windGain;
+    this.quakeGain = quakeGain;
   }
 
-  public updateAmbience(zoom: number, waterRatio: number, urbanRatio: number): void {
+  public updateAmbience(zoom: number, waterRatio: number, urbanRatio: number, world?: WorldAudioContext): void {
     if (!this.ctx || this.ctx.state !== 'running') return;
     this.ensureAmbienceNodes(this.ctx);
     if (!this.surfGain || !this.cityGain) return;
     const now = this.ctx.currentTime;
-    if (this._muted || this._sfxMuted) {
+    if (this._muted || this._sfxMuted || this._pageHidden) {
       this.surfGain.gain.setTargetAtTime(0, now, 0.08);
       this.cityGain.gain.setTargetAtTime(0, now, 0.08);
+      this.rainGain?.gain.setTargetAtTime(0, now, 0.08);
+      this.windGain?.gain.setTargetAtTime(0, now, 0.08);
+      this.quakeGain?.gain.setTargetAtTime(0, now, 0.08);
       return;
     }
-    const zoomFactor = Math.max(0.18, Math.min(1.0, (zoom - 0.25) / 1.4));
-    const targetSurf = Math.min(0.018, waterRatio * 0.022 * zoomFactor);
-    const targetCity = Math.min(0.02, urbanRatio * 0.024 * zoomFactor);
-    this.surfGain.gain.setTargetAtTime(targetSurf, now, 0.2);
-    this.cityGain.gain.setTargetAtTime(targetCity, now, 0.2);
+    const targets = computeWorldAmbienceTargets(zoom, waterRatio, urbanRatio, world);
+    this.surfGain.gain.setTargetAtTime(targets.surfGain, now, 0.2);
+    this.cityGain.gain.setTargetAtTime(targets.cityGain, now, 0.2);
+    this.rainGain?.gain.setTargetAtTime(targets.rainGain, now, 0.22);
+    if (this.rainHp && world) {
+      const rainAmt = clamp01(world.rain);
+      this.rainHp.frequency.setTargetAtTime(1550 - rainAmt * 470, now, 0.25);
+    }
+    this.windGain?.gain.setTargetAtTime(targets.windGain, now, 0.25);
+    if (this.windFilter) {
+      const gust = Math.sin(now * 0.45) * 75;
+      this.windFilter.frequency.setTargetAtTime(Math.max(160, targets.windFreq + gust), now, 0.25);
+      const windStr = world ? Math.max(clamp01(world.wind), clamp01(world.snow) * 0.65, clamp01(world.rain) * 0.45) : 0;
+      this.windFilter.Q.setTargetAtTime(1.2 + windStr * 2.2, now, 0.25);
+    }
+    this.quakeGain?.gain.setTargetAtTime(targets.quakeGain, now, 0.14);
+
+    if (!world || world.paused) {
+      if (world?.paused) this.prevLightning = 0;
+      return;
+    }
+
+    // Lightning-synced rolling thunder with >= 2.8 s cooldown so double-pulses don't re-trigger
+    if (world.lightning > 0.25 && this.prevLightning <= 0.25 && now - this.lastThunderAt >= 2.8) {
+      this.lastThunderAt = now;
+      const delay = 0.22 + Math.random() * 0.45;
+      this.playRollingThunder(delay, world.lightning);
+    }
+    this.prevLightning = world.lightning;
+
+    if (targets.birdsActive && now >= this.nextBirdAt) {
+      this.nextBirdAt = now + 4.5 + Math.random() * 4.5;
+      this.playDawnBirdChirp();
+    }
+    if (targets.cricketsActive && now >= this.nextCricketAt) {
+      this.nextCricketAt = now + 5.5 + Math.random() * 5.5;
+      this.playCricketChirp();
+    }
+    if (targets.cuesZoomOk) {
+      if (world.activeEmergency && urbanRatio > 0.12 && now >= this.nextSirenAt) {
+        this.nextSirenAt = now + 14 + Math.random() * 8;
+        this.playDistantSiren();
+      }
+      if (world.activeFireworks && now >= this.nextFireworkAt) {
+        this.nextFireworkAt = now + 1.3 + Math.random() * 1.3;
+        this.playFireworkBurst();
+      }
+      if (world.hasHarbor && waterRatio > 0.15 && now >= this.nextHornAt) {
+        this.nextHornAt = now + 18 + Math.random() * 12;
+        this.playHarborHorn();
+      }
+    }
   }
 
   private ensureContext(): AudioContext | null {
-    if (this._muted || this._pageHidden || typeof window === 'undefined') return null;
+    if (this._muted || this._pageHidden) return null;
     if (!this.ctx) {
+      if (typeof window === 'undefined') return null;
       const AudioCtx =
         window.AudioContext ||
         (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -412,6 +674,297 @@ export class SoundEngine {
       };
       osc.start(t);
       osc.stop(t + 0.12);
+    }
+  }
+
+  public playRollingThunder(delaySec = 0.25, intensity = 0.85): void {
+    const ctx = this.ensureContext();
+    if (!ctx || this._sfxMuted) return;
+    const t0 = ctx.currentTime + Math.max(0, delaySec);
+    const amp = Math.max(0.25, Math.min(1, intensity));
+
+    // Close-strike crisp high-mid crack/snap layer
+    if (intensity > 0.45) {
+      const crackDur = 0.18;
+      const crackLen = Math.floor(ctx.sampleRate * crackDur);
+      const crackBuf = ctx.createBuffer(1, crackLen, ctx.sampleRate);
+      const crackData = crackBuf.getChannelData(0);
+      for (let i = 0; i < crackLen; i++) {
+        const u = i / crackLen;
+        const snap = Math.pow(1 - u, 2.8) * (u < 0.08 ? u / 0.08 : 1);
+        crackData[i] = (Math.random() * 2 - 1) * snap;
+      }
+      const cSrc = ctx.createBufferSource();
+      cSrc.buffer = crackBuf;
+      const cFilter = ctx.createBiquadFilter();
+      cFilter.type = 'bandpass';
+      cFilter.frequency.setValueAtTime(1020 + (amp - 0.45) * 240, t0);
+      cFilter.Q.value = 1.6;
+      const cGain = ctx.createGain();
+      cGain.gain.setValueAtTime(0.14 * amp, t0);
+      cGain.gain.exponentialRampToValueAtTime(0.001, t0 + crackDur);
+      cSrc.connect(cFilter);
+      cFilter.connect(cGain);
+      cGain.connect(this.getSfxDest(ctx));
+      cSrc.onended = () => {
+        disconnectSafe(cSrc);
+        disconnectSafe(cFilter);
+        disconnectSafe(cGain);
+      };
+      cSrc.start(t0);
+      cSrc.stop(t0 + crackDur + 0.02);
+    }
+
+    // Deep, long rolling thunder rumble with secondary echo swell
+    const tRumble = t0 + (intensity > 0.45 ? 0.06 : 0);
+    const dur = 2.45;
+    const len = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < len; i++) {
+      const u = i / len;
+      const attack = Math.sin(Math.min(1, u * 6.5) * Math.PI * 0.5);
+      const decay = Math.pow(1 - u, 1.35);
+      const echo = 1 + 0.45 * Math.exp(-Math.pow((u - 0.34) / 0.11, 2));
+      const rumble = 0.65 + 0.35 * Math.sin(u * 32);
+      last = (last + 0.055 * (Math.random() * 2 - 1)) / 1.055;
+      data[i] = last * 3.8 * attack * decay * echo * rumble;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(340, tRumble);
+    filter.frequency.exponentialRampToValueAtTime(65, tRumble + dur);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.18 * amp, tRumble);
+    gain.gain.exponentialRampToValueAtTime(0.001, tRumble + dur);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.getSfxDest(ctx));
+    src.onended = () => {
+      disconnectSafe(src);
+      disconnectSafe(filter);
+      disconnectSafe(gain);
+    };
+    src.start(tRumble);
+    src.stop(tRumble + dur + 0.02);
+  }
+
+  public playDawnBirdChirp(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || this._sfxMuted) return;
+    const now = ctx.currentTime;
+    const motif = this.birdMotif;
+    this.birdMotif = (this.birdMotif + 1) % 3;
+    const scheduleNote = (start: number, dur: number, f0: number, f1: number, peakGain = 0.011): void => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f0, start);
+      osc.frequency.exponentialRampToValueAtTime(f1, start + dur * 0.85);
+      gain.gain.setValueAtTime(0.0005, start);
+      gain.gain.linearRampToValueAtTime(peakGain, start + Math.min(0.018, dur * 0.3));
+      gain.gain.exponentialRampToValueAtTime(0.0005, start + dur);
+      osc.connect(gain);
+      gain.connect(this.getSfxDest(ctx));
+      osc.onended = () => {
+        disconnectSafe(osc);
+        disconnectSafe(gain);
+      };
+      osc.start(start);
+      osc.stop(start + dur + 0.01);
+    };
+    if (motif === 0) {
+      // Rising 2-note warble
+      scheduleNote(now, 0.085, 2100, 2850, 0.011);
+      scheduleNote(now + 0.11, 0.09, 2400, 3200, 0.011);
+    } else if (motif === 1) {
+      // Descending sweet whistle
+      scheduleNote(now, 0.16, 3150, 2250, 0.01);
+    } else {
+      // Rapid 3-note trill
+      scheduleNote(now, 0.07, 2650, 2950, 0.0095);
+      scheduleNote(now + 0.08, 0.07, 2700, 3050, 0.01);
+      scheduleNote(now + 0.16, 0.08, 2800, 3100, 0.0095);
+    }
+  }
+
+  public playCricketChirp(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || this._sfxMuted) return;
+    const now = ctx.currentTime;
+    const carrier = 3200 + ((this.cricketPhase * 97) % 400);
+    const pulses = 3 + (this.cricketPhase % 2);
+    this.cricketPhase = (this.cricketPhase + 1) % 8;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = 3400;
+    filter.Q.value = 2.0;
+    filter.connect(this.getSfxDest(ctx));
+    for (let i = 0; i < pulses; i++) {
+      const t = now + i * 0.038;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(carrier, t);
+      gain.gain.setValueAtTime(0.0004, t);
+      gain.gain.linearRampToValueAtTime(0.0055, t + 0.007);
+      gain.gain.exponentialRampToValueAtTime(0.0003, t + 0.025);
+      osc.connect(gain);
+      gain.connect(filter);
+      const isLast = i === pulses - 1;
+      osc.onended = () => {
+        disconnectSafe(osc);
+        disconnectSafe(gain);
+        if (isLast) disconnectSafe(filter);
+      };
+      osc.start(t);
+      osc.stop(t + 0.027);
+
+      // Very subtle 2nd harmonic
+      const hOsc = ctx.createOscillator();
+      const hGain = ctx.createGain();
+      hOsc.type = 'sine';
+      hOsc.frequency.setValueAtTime(carrier * 2, t);
+      hGain.gain.setValueAtTime(0.0001, t);
+      hGain.gain.linearRampToValueAtTime(0.0007, t + 0.006);
+      hGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.022);
+      hOsc.connect(hGain);
+      hGain.connect(filter);
+      hOsc.onended = () => {
+        disconnectSafe(hOsc);
+        disconnectSafe(hGain);
+      };
+      hOsc.start(t);
+      hOsc.stop(t + 0.024);
+    }
+  }
+
+  public playDistantSiren(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || this._sfxMuted) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    // 2-cycle distant Doppler wail
+    osc.frequency.setValueAtTime(640, now);
+    osc.frequency.linearRampToValueAtTime(880, now + 0.45);
+    osc.frequency.linearRampToValueAtTime(610, now + 0.9);
+    osc.frequency.linearRampToValueAtTime(840, now + 1.35);
+    osc.frequency.linearRampToValueAtTime(580, now + 1.8);
+    filter.type = 'bandpass';
+    filter.frequency.value = 780;
+    filter.Q.value = 1.5;
+    gain.gain.setValueAtTime(0.0005, now);
+    gain.gain.linearRampToValueAtTime(0.011, now + 0.22);
+    gain.gain.setValueAtTime(0.01, now + 1.35);
+    gain.gain.exponentialRampToValueAtTime(0.0005, now + 1.82);
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.getSfxDest(ctx));
+    osc.onended = () => {
+      disconnectSafe(osc);
+      disconnectSafe(filter);
+      disconnectSafe(gain);
+    };
+    osc.start(now);
+    osc.stop(now + 1.84);
+  }
+
+  public playFireworkBurst(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || this._sfxMuted) return;
+    const now = ctx.currentTime;
+    // Muffled launch thump
+    const pop = ctx.createOscillator();
+    const popGain = ctx.createGain();
+    pop.type = 'sine';
+    pop.frequency.setValueAtTime(140, now);
+    pop.frequency.exponentialRampToValueAtTime(48, now + 0.14);
+    popGain.gain.setValueAtTime(0.024, now);
+    popGain.gain.exponentialRampToValueAtTime(0.0005, now + 0.15);
+    pop.connect(popGain);
+    popGain.connect(this.getSfxDest(ctx));
+    pop.onended = () => {
+      disconnectSafe(pop);
+      disconnectSafe(popGain);
+    };
+    pop.start(now);
+    pop.stop(now + 0.16);
+
+    // Soft crackle burst
+    const len = Math.floor(ctx.sampleRate * 0.24);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const env = Math.pow(1 - i / len, 2.1);
+      data[i] = (Math.random() * 2 - 1) * env * (Math.random() < 0.25 ? 1.0 : 0.35);
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 2200;
+    bp.Q.value = 0.8;
+    const cGain = ctx.createGain();
+    cGain.gain.setValueAtTime(0.022, now + 0.04);
+    cGain.gain.exponentialRampToValueAtTime(0.0005, now + 0.28);
+    src.connect(bp);
+    bp.connect(cGain);
+    cGain.connect(this.getSfxDest(ctx));
+    src.onended = () => {
+      disconnectSafe(src);
+      disconnectSafe(bp);
+      disconnectSafe(cGain);
+    };
+    src.start(now + 0.04);
+    src.stop(now + 0.29);
+  }
+
+  public playHarborHorn(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || this._sfxMuted) return;
+    const now = ctx.currentTime;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 340;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0005, now);
+    gain.gain.linearRampToValueAtTime(0.014, now + 0.2);
+    gain.gain.setValueAtTime(0.013, now + 0.8);
+    gain.gain.exponentialRampToValueAtTime(0.0005, now + 1.25);
+    filter.connect(gain);
+    gain.connect(this.getSfxDest(ctx));
+    // Dual slightly detuned reeds + quiet octave resonance
+    const reeds: Array<{ freq: number; type: OscillatorType; level: number }> = [
+      { freq: 116, type: 'sawtooth', level: 0.45 },
+      { freq: 117.4, type: 'triangle', level: 0.45 },
+      { freq: 232, type: 'triangle', level: 0.18 },
+    ];
+    for (let i = 0; i < reeds.length; i++) {
+      const r = reeds[i];
+      const osc = ctx.createOscillator();
+      const rGain = ctx.createGain();
+      osc.type = r.type;
+      osc.frequency.setValueAtTime(r.freq, now);
+      rGain.gain.value = r.level;
+      osc.connect(rGain);
+      rGain.connect(filter);
+      const isLast = i === reeds.length - 1;
+      osc.onended = () => {
+        disconnectSafe(osc);
+        disconnectSafe(rGain);
+        if (isLast) {
+          disconnectSafe(filter);
+          disconnectSafe(gain);
+        }
+      };
+      osc.start(now);
+      osc.stop(now + 1.28);
     }
   }
 }

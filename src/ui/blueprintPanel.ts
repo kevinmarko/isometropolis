@@ -17,6 +17,7 @@ import {
   type BlueprintAxis,
   type BlueprintCaptureResult,
 } from '../sim/blueprints.ts';
+import { wireDialogFallback } from './a11yFallbacks.ts';
 
 /** The part of `Storage` the library uses. */
 export interface StorageLike {
@@ -240,6 +241,7 @@ export class BlueprintPanel {
   private dlg: HTMLDialogElement | null = null;
   private pending: BlueprintCaptureResult | null = null;
   private message = '';
+  private editingBp: { id: string; mode: 'rename' | 'delete' } | null = null;
   /** When the dialog last opened (`performance.now()`); clicks outside it are ignored for a moment after that. */
   private openedAt = 0;
 
@@ -256,12 +258,35 @@ export class BlueprintPanel {
     // (closerequest); a click outside is handled below, and only once the dialog has been up for a moment.
     d.setAttribute('closedby', 'closerequest');
     d.addEventListener('click', (e) => this.onClick(e));
+    d.addEventListener('keydown', (e) => {
+      const target = e.target as HTMLElement | null;
+      if (e.key === 'Enter' && target?.id === 'bp-name-input') {
+        e.preventDefault();
+        d.querySelector<HTMLButtonElement>('[data-bp-action="save-pending"]')?.click();
+      } else if (target?.dataset.bpRenameInput) {
+        const bpId = target.dataset.bpRenameInput;
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          const okBtn = d.querySelector<HTMLButtonElement>(`[data-bp-action="rename-ok"][data-bp-id="${bpId}"]`);
+          okBtn?.click();
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          this.editingBp = null;
+          this.render();
+          const safeId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(bpId) : bpId.replace(/["\\]/g, '\\$&');
+          d.querySelector<HTMLButtonElement>(`[data-bp-action="rename"][data-bp-id="${safeId}"]`)?.focus();
+        }
+      }
+    });
     document.body.appendChild(d);
+    wireDialogFallback(d);
     this.dlg = d;
     return d;
   }
 
   public open(): void {
+    this.editingBp = null;
     const d = this.ensure();
     this.render();
     if (!d.open) {
@@ -271,6 +296,7 @@ export class BlueprintPanel {
   }
 
   public close(): void {
+    this.editingBp = null;
     this.dlg?.close();
   }
 
@@ -307,6 +333,19 @@ export class BlueprintPanel {
           cost.wood ? `${cost.wood} wood` : '',
         ].filter(Boolean);
         const id = esc(bp.id);
+        const editMode = this.editingBp?.id === bp.id ? this.editingBp.mode : null;
+        const editControls =
+          editMode === 'rename'
+            ? `<div class="bp-row">
+                <input type="text" class="text-input" data-bp-rename-input="${id}" maxlength="${MAX_NAME_LENGTH}" value="${esc(bp.name)}" aria-label="New blueprint name" />
+                <button type="button" class="mini-btn" data-bp-action="rename-ok" data-bp-id="${id}">Save</button>
+                <button type="button" class="mini-btn" data-bp-action="edit-cancel" data-bp-id="${id}">Cancel</button>
+              </div>`
+            : editMode === 'delete'
+              ? `<button type="button" class="mini-btn danger-btn" data-bp-action="delete-ok" data-bp-id="${id}">Confirm Delete</button>
+                 <button type="button" class="mini-btn" data-bp-action="edit-cancel" data-bp-id="${id}">Cancel</button>`
+              : `<button type="button" class="mini-btn" data-bp-action="rename" data-bp-id="${id}">Rename</button>
+                 <button type="button" class="mini-btn" data-bp-action="delete" data-bp-id="${id}">Delete</button>`;
         return `<li class="ac-card bp-card" data-bp-id="${id}">
           <strong>${esc(bp.name)}</strong>
           <span>${bp.width} x ${bp.height} tiles, ${bp.cells.length} filled. About ${bits.length ? bits.join(', ') : 'nothing'} on open land.</span>
@@ -315,14 +354,13 @@ export class BlueprintPanel {
             <button type="button" class="mini-btn" data-bp-action="stage-draft" data-bp-id="${id}" title="Add as unpaid ghost tiles to the Master Plan">Stage in Master Plan</button>
             <button type="button" class="mini-btn" data-bp-action="stamp-x" data-bp-id="${id}" title="Stamp it together with its mirror image on the right">Mirrored pair (left-right)</button>
             <button type="button" class="mini-btn" data-bp-action="stamp-y" data-bp-id="${id}" title="Stamp it together with its mirror image below">Mirrored pair (top-bottom)</button>
-            <button type="button" class="mini-btn" data-bp-action="rename" data-bp-id="${id}">Rename</button>
-            <button type="button" class="mini-btn" data-bp-action="delete" data-bp-id="${id}">Delete</button>
+            ${editControls}
           </div>
         </li>`;
       })
       .join('');
     d.innerHTML = `<form method="dialog">
-      <div class="ac-head"><h2 id="blueprint-title">Blueprints</h2><button type="submit" value="" autofocus aria-label="Close blueprints">✕</button></div>
+      <div class="ac-head"><h2 id="blueprint-title">Blueprints</h2><button type="button" data-bp-action="close" autofocus aria-label="Close blueprints">✕</button></div>
       <p class="ac-note">Copy a block of your own city, keep it, and stamp copies elsewhere. While stamping: Q and E turn it, X and Y flip it, M stamps it with its mirror image, click builds, Esc cancels. One Undo reverses a whole stamp.</p>
       <div class="bp-row">
         <button type="button" class="mini-btn" data-bp-action="capture">Capture an area</button>
@@ -394,6 +432,9 @@ export class BlueprintPanel {
     const lib = this.deps.library;
     this.deps.playClick?.();
     switch (action) {
+      case 'close':
+        this.close();
+        break;
       case 'capture':
         this.close();
         this.deps.onStartCapture();
@@ -436,24 +477,46 @@ export class BlueprintPanel {
         break;
       }
       case 'rename': {
-        const bp = lib.get(id);
-        if (!bp) break;
-        const next = window.prompt('Name this blueprint', bp.name);
-        if (next !== null && lib.rename(id, next)) {
+        if (!lib.get(id)) break;
+        this.editingBp = { id, mode: 'rename' };
+        this.render();
+        const safeId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(id) : id.replace(/["\\]/g, '\\$&');
+        const inp = this.dlg?.querySelector<HTMLInputElement>(`[data-bp-rename-input="${safeId}"]`);
+        inp?.focus();
+        inp?.select();
+        break;
+      }
+      case 'rename-ok': {
+        const safeId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(id) : id.replace(/["\\]/g, '\\$&');
+        const inp = this.dlg?.querySelector<HTMLInputElement>(`[data-bp-rename-input="${safeId}"]`);
+        const next = inp?.value ?? '';
+        this.editingBp = null;
+        if (next.trim() && lib.rename(id, next)) {
           this.message = 'Renamed.';
-          this.render();
         }
+        this.render();
         break;
       }
       case 'delete': {
-        const bp = lib.get(id);
-        if (bp && window.confirm(`Delete "${bp.name}"? This cannot be undone.`)) {
-          lib.remove(id);
-          this.message = 'Deleted.';
-          this.render();
-        }
+        if (!lib.get(id)) break;
+        this.editingBp = { id, mode: 'delete' };
+        this.render();
         break;
       }
+      case 'delete-ok': {
+        const bp = lib.get(id);
+        this.editingBp = null;
+        if (bp) {
+          lib.remove(id);
+          this.message = 'Deleted.';
+        }
+        this.render();
+        break;
+      }
+      case 'edit-cancel':
+        this.editingBp = null;
+        this.render();
+        break;
       case 'export': {
         const text = lib.exportJson();
         const box = this.dlg?.querySelector<HTMLTextAreaElement>('#bp-json-box');
