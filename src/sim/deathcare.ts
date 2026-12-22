@@ -1,20 +1,23 @@
 /**
  * Deathcare simulation: Cemeteries, Crematoria, and Hearses.
  *
- * Mortality scales gently with city population, elderly cohort share, low citizen health, and active outbreaks or
+ * Mortality scales with city population, aging district cohorts, low citizen health, and active outbreaks or
  * disasters. Hamlets below DEATHCARE_MIN_POP have zero deathcare backlog or penalties.
  *
+ * Both Cemeteries and Crematoria require road access to operate and dispatch hearses.
  * Cemeteries absorb burials up to a fixed lot capacity (`CEMETERY_CAPACITY_PER_LOT * level`), saved per tile on
- * `Tile.cemeteryUsed`. Powered Crematoria process `CREMATORIUM_RATE_PER_TICK * level * budgetMult` deceased per tick
- * without filling up.
+ * `Tile.cemeteryUsed`. Full or near-full cemeteries can either Transfer to Crematorium (`cemeteryTransferring`)
+ * to reclaim burial plots or be Consecrated as a Historic Memorial Park (`cemeteryConsecrated`).
  */
 import type { Civilization, DeathcareReport, Tile, WorldContext } from '../types.ts';
-import { getDepartmentBudgetMult, isMultiTilePrimary } from './constants.ts';
+import { getDepartmentBudgetMult, getMultiTileSize, isMultiTilePrimary } from './constants.ts';
+import { isRoadPassable } from './maritime.ts';
 
 export const DEATHCARE_MIN_POP = 60;
 export const CEMETERY_CAPACITY_PER_LOT = 400;
 export const CEMETERY_ABSORB_PER_TICK = 3;
 export const CREMATORIUM_RATE_PER_TICK = 4;
+export const CREMATORIUM_TRANSFER_PER_TICK = 6;
 
 function clamp(v: number, lo: number, hi: number): number {
   if (!Number.isFinite(v)) return lo;
@@ -26,6 +29,27 @@ export function cemeteryLotCapacity(t: Pick<Tile, 'level'>): number {
   return CEMETERY_CAPACITY_PER_LOT * lv;
 }
 
+/** True if the facility is marked `roadConnected` or borders a passable road around its footprint. */
+export function hasDeathcareRoadAccess(tiles: Tile[][] | undefined, t: Tile): boolean {
+  if (t.roadConnected) return true;
+  if (!tiles || tiles.length === 0) return false;
+  const ox = t.multiTileOrigin ? t.multiTileOrigin.x : t.x;
+  const oy = t.multiTileOrigin ? t.multiTileOrigin.y : t.y;
+  const { w, h } = getMultiTileSize(t);
+  for (let dy = -1; dy <= h; dy++) {
+    for (let dx = -1; dx <= w; dx++) {
+      const inside = dx >= 0 && dx < w && dy >= 0 && dy < h;
+      if (inside) continue;
+      // Only check orthogonal edge perimeter (not diagonal corners)
+      const isCorner = (dx === -1 || dx === w) && (dy === -1 || dy === h);
+      if (isCorner) continue;
+      const nb = tiles[oy + dy]?.[ox + dx];
+      if (nb && isRoadPassable(nb)) return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Evaluates one civilization's deathcare state for the current world tick, updating `civ.pendingDeceased`,
  * `Tile.cemeteryUsed`, and `civ.deathcareReport`.
@@ -34,7 +58,7 @@ export function cemeteryLotCapacity(t: Pick<Tile, 'level'>): number {
  * never double-count deaths.
  */
 export function stepDeathcareTick(
-  ctx: Pick<WorldContext, 'units' | 'activeDisaster' | 'crisisSettings'>,
+  ctx: Pick<WorldContext, 'units' | 'activeDisaster' | 'crisisSettings'> & Partial<Pick<WorldContext, 'tiles'>>,
   civ: Civilization,
   ownedTiles: readonly Tile[],
   advanceTick: boolean
@@ -45,24 +69,54 @@ export function stepDeathcareTick(
   let cemeteryUsed = 0;
   let cemeteryCapacity = 0;
   let crematoriumRate = 0;
+  let operationalCrematoria = 0;
+  let disconnectedFacilities = 0;
+  let transferringCemeteries = 0;
+  let consecratedCemeteries = 0;
   let plaguedCount = 0;
 
   const activeCemeteries: Tile[] = [];
+  const transferList: Tile[] = [];
+
   for (let i = 0; i < ownedTiles.length; i++) {
     const t = ownedTiles[i];
     if (t.plagueTimer > 0) plaguedCount++;
     if (t.buildProgress < 100 || !isMultiTilePrimary(t)) continue;
     if (t.structure === 'cemetery') {
+      if (t.cemeteryConsecrated) {
+        consecratedCemeteries++;
+        continue;
+      }
+      const roadOk = hasDeathcareRoadAccess(ctx.tiles, t);
+      if (!roadOk) {
+        disconnectedFacilities++;
+        continue;
+      }
       const cap = cemeteryLotCapacity(t);
-      const used = clamp(Math.round(t.cemeteryUsed ?? 0), 0, cap);
+      const used = clamp(Math.round((t.cemeteryUsed ?? 0) * 100) / 100, 0, cap);
       if (t.cemeteryUsed !== used) t.cemeteryUsed = used;
       cemeteryUsed += used;
       cemeteryCapacity += cap;
-      if (used < cap) activeCemeteries.push(t);
+      if (t.cemeteryTransferring) {
+        if (used > 0) {
+          transferringCemeteries++;
+          transferList.push(t);
+        } else if (advanceTick) {
+          t.cemeteryTransferring = false;
+        }
+      } else if (used < cap) {
+        activeCemeteries.push(t);
+      }
     } else if (t.structure === 'crematorium') {
+      const roadOk = hasDeathcareRoadAccess(ctx.tiles, t);
+      if (!roadOk) {
+        disconnectedFacilities++;
+        continue;
+      }
       if (t.powered && t.watered) {
         const lv = Math.max(1, Math.min(4, Math.round(t.level || 1)));
         crematoriumRate += CREMATORIUM_RATE_PER_TICK * lv * budgetMult;
+        operationalCrematoria++;
       }
     }
   }
@@ -73,11 +127,32 @@ export function stepDeathcareTick(
     if (u.hp > 0 && u.civId === civ.id && u.role === 'hearse') activeHearses++;
   }
 
-  // Mortality rate per tick: small and predictable, higher with elderly share, low health, plague, or quake impact.
+  // Inspect districtCohorts for aging-ward pressure and hotspot reporting.
+  let hotspotDistrictName: string | undefined;
+  let maxSeniorDemand = 1.05;
+  let cohortSeniorSum = 0;
+  let cohortPopSum = 0;
+  for (const dc of civ.demographics?.districtCohorts ?? []) {
+    if (dc.population > 0) {
+      cohortSeniorSum += dc.seniorSharePct * dc.population;
+      cohortPopSum += dc.population;
+    }
+    if (dc.seniorCareDemandFactor >= 1.15 && dc.seniorCareDemandFactor > maxSeniorDemand) {
+      maxSeniorDemand = dc.seniorCareDemandFactor;
+      hotspotDistrictName = dc.districtName;
+    }
+  }
+  const avgDistrictSeniorPct = cohortPopSum > 0 ? cohortSeniorSum / cohortPopSum : undefined;
+
+  // Mortality rate per tick: scales with elderly share (city + aging district cohorts), low health, plague, or disasters.
   const elderlyShare =
-    civ.demographics?.seniorSharePct !== undefined
-      ? civ.demographics.seniorSharePct / 100
-      : 0.14;
+    avgDistrictSeniorPct !== undefined
+      ? avgDistrictSeniorPct / 100
+      : civ.demographics?.seniorSharePct !== undefined
+        ? civ.demographics.seniorSharePct / 100
+        : 0.14;
+  const agingCohortMult =
+    avgDistrictSeniorPct !== undefined ? 1 + clamp((avgDistrictSeniorPct - 15) * 0.015, 0, 0.35) : 1;
   const healthDrag = civ.health < 55 ? (55 - civ.health) * 0.04 : 0;
   const plagueDrag = plaguedCount * 0.25;
   const disasterDrag =
@@ -92,24 +167,45 @@ export function stepDeathcareTick(
   const baseDeathsPerTick =
     pop < DEATHCARE_MIN_POP
       ? 0
-      : (pop / 450) * (0.65 + elderlyShare * 2.4) + healthDrag + plagueDrag + disasterDrag;
+      : ((pop / 450) * (0.65 + elderlyShare * 2.4) + healthDrag + plagueDrag + disasterDrag) * agingCohortMult;
   const deathsPerYear = Math.round(baseDeathsPerTick * 12);
 
   let pending = Math.max(0, Number(civ.pendingDeceased ?? 0));
 
   if (advanceTick) {
+    // Transferring cemeteries empty plots into operational road-connected crematoria.
+    if (operationalCrematoria > 0 && transferList.length > 0) {
+      let transferBudget = CREMATORIUM_TRANSFER_PER_TICK * operationalCrematoria * budgetMult;
+      for (let i = 0; i < transferList.length && transferBudget > 0; i++) {
+        const cem = transferList[i];
+        const curUsed = cem.cemeteryUsed ?? 0;
+        if (curUsed <= 0) {
+          cem.cemeteryTransferring = false;
+          continue;
+        }
+        const drained = Math.min(curUsed, transferBudget);
+        const nextUsed = Math.max(0, Math.round((curUsed - drained) * 100) / 100);
+        cem.cemeteryUsed = nextUsed;
+        cemeteryUsed = Math.max(0, cemeteryUsed - drained);
+        transferBudget -= drained;
+        if (nextUsed <= 0) {
+          cem.cemeteryTransferring = false;
+        }
+      }
+    }
+
     if (pop < DEATHCARE_MIN_POP) {
       pending = 0;
     } else {
       pending += baseDeathsPerTick;
 
-      // Crematoria process first (powered & watered).
+      // Crematoria process first (road-connected, powered & watered).
       if (crematoriumRate > 0 && pending > 0) {
         const cremated = Math.min(pending, crematoriumRate);
         pending -= cremated;
       }
 
-      // Open cemeteries absorb up to CEMETERY_ABSORB_PER_TICK * level * budgetMult each.
+      // Open road-connected non-transferring cemeteries absorb up to CEMETERY_ABSORB_PER_TICK * level * budgetMult each.
       for (let i = 0; i < activeCemeteries.length && pending > 0; i++) {
         const cem = activeCemeteries[i];
         const cap = cemeteryLotCapacity(cem);
@@ -144,19 +240,36 @@ export function stepDeathcareTick(
   const roundedPending = Math.round(pending);
   let status: DeathcareReport['status'] = 'healthy';
   let summary = 'Deathcare capacity is keeping up with demand.';
+  if (disconnectedFacilities > 0 && pop >= DEATHCARE_MIN_POP) {
+    summary = `${disconnectedFacilities} deathcare facilit${disconnectedFacilities === 1 ? 'y lacks' : 'ies lack'} road access and cannot dispatch hearses.`;
+  } else if (transferringCemeteries > 0 && operationalCrematoria === 0) {
+    summary = 'Cemetery transfer is paused: build a road-connected, powered & watered Crematorium.';
+  } else if (hotspotDistrictName) {
+    summary = `Aging cohort demand in ${hotspotDistrictName} — hearses prioritizing elder wards.`;
+  }
+
   if (pop >= DEATHCARE_MIN_POP) {
     if (roundedPending > 15) {
       status = 'crisis';
       summary =
-        cemeteryCapacity > 0 && cemeteryUsed >= cemeteryCapacity
-          ? 'Cemeteries are full and deceased are uncollected. Build another Cemetery or a Crematorium.'
-          : 'Uncollected deceased are piling up. Build a Cemetery or Crematorium and connect roads.';
-    } else if (roundedPending > 4 || (cemeteryCapacity > 0 && cemeteryUsed >= cemeteryCapacity * 0.9 && crematoriumRate <= 0)) {
+        disconnectedFacilities > 0
+          ? 'Deceased are uncollected because deathcare facilities lack road access. Connect a road.'
+          : cemeteryCapacity > 0 && cemeteryUsed >= cemeteryCapacity
+            ? 'Cemeteries are full and deceased are uncollected. Transfer plots to a Crematorium or build a new one.'
+            : 'Uncollected deceased are piling up. Build a Cemetery or Crematorium and connect roads.';
+    } else if (
+      roundedPending > 4 ||
+      disconnectedFacilities > 0 ||
+      (cemeteryCapacity > 0 && cemeteryUsed >= cemeteryCapacity * 0.9 && crematoriumRate <= 0)
+    ) {
       status = 'strained';
-      summary =
-        cemeteryCapacity > 0 && cemeteryUsed >= cemeteryCapacity * 0.9
-          ? 'Cemeteries are nearly full. Build a Crematorium or expand cemetery space soon.'
-          : 'Deathcare capacity is stretched thin. Add a Cemetery or Crematorium.';
+      if (disconnectedFacilities > 0) {
+        summary = `${disconnectedFacilities} Cemetery/Crematorium needs road access before hearses can serve the city.`;
+      } else if (cemeteryCapacity > 0 && cemeteryUsed >= cemeteryCapacity * 0.9) {
+        summary = 'Cemeteries are nearly full. Transfer to a Crematorium or consecrate as a Historic Memorial Park.';
+      } else {
+        summary = 'Deathcare capacity is stretched thin. Add a Cemetery or Crematorium.';
+      }
     }
   }
 
@@ -168,11 +281,113 @@ export function stepDeathcareTick(
     crematoriumCapacityPerYear: Math.round(crematoriumRate * 12),
     coveragePct,
     activeHearses,
+    disconnectedFacilities,
+    transferringCemeteries,
+    consecratedCemeteries,
+    hotspotDistrictName,
     status,
     summary,
   };
   civ.deathcareReport = report;
   return report;
+}
+
+export function toggleCemeteryTransferOnTile(
+  ctx: Pick<WorldContext, 'tiles'>,
+  civ: Civilization,
+  x: number,
+  y: number
+): { ok: boolean; transferring: boolean; message: string } {
+  const raw = ctx.tiles[y]?.[x];
+  if (!raw) return { ok: false, transferring: false, message: 'No tile found.' };
+  const ox = raw.multiTileOrigin ? raw.multiTileOrigin.x : raw.x;
+  const oy = raw.multiTileOrigin ? raw.multiTileOrigin.y : raw.y;
+  const primary = ctx.tiles[oy]?.[ox];
+  if (!primary || primary.structure !== 'cemetery' || primary.ownerCivId !== civ.id || primary.buildProgress < 100) {
+    return { ok: false, transferring: false, message: 'Select a completed cemetery.' };
+  }
+  if (primary.cemeteryConsecrated) {
+    return { ok: false, transferring: false, message: 'Consecrated Historic Memorial Parks cannot be emptied.' };
+  }
+  if (!primary.cemeteryTransferring) {
+    if ((primary.cemeteryUsed ?? 0) <= 0) {
+      return { ok: false, transferring: false, message: 'This cemetery has no occupied plots to transfer.' };
+    }
+    let hasOpCrem = false;
+    for (let ty = 0; ty < ctx.tiles.length && !hasOpCrem; ty++) {
+      const row = ctx.tiles[ty];
+      for (let tx = 0; tx < row.length; tx++) {
+        const t = row[tx];
+        if (
+          t.ownerCivId === civ.id &&
+          t.structure === 'crematorium' &&
+          t.buildProgress >= 100 &&
+          t.powered &&
+          t.watered &&
+          hasDeathcareRoadAccess(ctx.tiles, t)
+        ) {
+          hasOpCrem = true;
+          break;
+        }
+      }
+    }
+    if (!hasOpCrem) {
+      return {
+        ok: false,
+        transferring: false,
+        message: 'Build a road-connected, powered & watered Crematorium first.',
+      };
+    }
+    primary.cemeteryTransferring = true;
+    return {
+      ok: true,
+      transferring: true,
+      message: 'Cemetery transfer started — hearses and crematoria are reclaiming plots.',
+    };
+  }
+  primary.cemeteryTransferring = false;
+  return { ok: true, transferring: false, message: 'Cemetery transfer paused.' };
+}
+
+export function consecrateCemeteryOnTile(
+  ctx: Pick<WorldContext, 'tiles' | 'markTileDirty'>,
+  civ: Civilization,
+  x: number,
+  y: number
+): { ok: boolean; message: string } {
+  const raw = ctx.tiles[y]?.[x];
+  if (!raw) return { ok: false, message: 'No tile found.' };
+  const ox = raw.multiTileOrigin ? raw.multiTileOrigin.x : raw.x;
+  const oy = raw.multiTileOrigin ? raw.multiTileOrigin.y : raw.y;
+  const primary = ctx.tiles[oy]?.[ox];
+  if (!primary || primary.structure !== 'cemetery' || primary.ownerCivId !== civ.id || primary.buildProgress < 100) {
+    return { ok: false, message: 'Select a completed cemetery.' };
+  }
+  if (primary.cemeteryConsecrated) {
+    return { ok: false, message: 'Already consecrated as a Historic Memorial Park.' };
+  }
+  const cap = cemeteryLotCapacity(primary);
+  if ((primary.cemeteryUsed ?? 0) < cap * 0.85) {
+    return {
+      ok: false,
+      message: `Cemetery must be at least 85% full (${Math.ceil(cap * 0.85)} plots) to consecrate as a Historic Memorial Park.`,
+    };
+  }
+  primary.cemeteryConsecrated = true;
+  primary.cemeteryTransferring = false;
+  const { w, h } = getMultiTileSize(primary);
+  for (let dy = 0; dy < h; dy++) {
+    for (let dx = 0; dx < w; dx++) {
+      const sub = ctx.tiles[oy + dy]?.[ox + dx];
+      if (!sub) continue;
+      sub.historic = true;
+      ctx.markTileDirty?.(sub.x, sub.y);
+    }
+  }
+  return {
+    ok: true,
+    message: 'Consecrated as a Historic Memorial Park (+18 Land Value aura, -6 Smog, preserved permanently).',
+  };
 }
 
 /** Health penalty (0..18) from uncollected deceased. Zero below DEATHCARE_MIN_POP. */

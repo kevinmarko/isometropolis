@@ -17,6 +17,7 @@ import { findWaterTaxiNetwork } from './canalsAndFlood.ts';
 import { SUPPLY_CHAINS } from './exportContracts.ts';
 import { getActiveDisasterModifiers } from './telegraphedDisasters.ts';
 import { deathcareHealthPenalty } from './deathcare.ts';
+import { getMayorMandateModifiers } from './mayor.ts';
 import { emergentTraitEffects } from './emergentTraits.ts';
 import { hpVisualCrossed } from './war/damageBucket.ts';
 // [/feat-budget-emergency]
@@ -42,8 +43,8 @@ import {
   MAX_ERA,
   STRUCTURE_DEFS,
   canMergeMultiTileBuilding,
-  coalSale,
-  oilSale,
+  coalSaleForPolicy,
+  oilSaleForPolicy,
   createDefaultBudget,
   getDepartmentBudgetMult,
   getEffectiveRoadStyle,
@@ -119,6 +120,7 @@ import { resolveBuildingPlacementRot } from './stationAlignment.ts';
 import { pickDefensivePosition } from './war/aiTerrainTactics.ts';
 import {
   computeStreetFestivalBonuses,
+  evaluateDeityPerkTier,
   getDeityModifiers,
   STREET_FESTIVAL_DURATION_TICKS,
 } from './pantheon.ts';
@@ -4952,12 +4954,20 @@ export function computeEconomyBreakdown(
     stonePerTick: round1(raw.stone),
     coalPerTick: round1(raw.coal),
     // The same sale the income step makes, worked out on the stock it will hold after digging; nothing is changed here.
-    coalSalesGoldPerTick: civMinesCoal(ctx, civ) ? round1(coalSale((civ.coal ?? 0) + raw.coal).gold) : 0,
+    coalSalesGoldPerTick: civMinesCoal(ctx, civ)
+      ? round1(coalSaleForPolicy((civ.coal ?? 0) + raw.coal, civ.coalTradePolicy ?? 'export').gold)
+      : 0,
     oilPerTick: round1(raw.oil),
     // The same sale the income step makes, at the refined price while a finished Refinery stands, on what is left after the
     // gas plants burn their oil and the derricks pump.
     oilSalesGoldPerTick: civPumpsOil(ctx, civ)
-      ? round1(oilSale(Math.max(0, (civ.oil ?? 0) - (civ.gasOilBurnedTons ?? 0)) + raw.oil, stat.refineries > 0).gold)
+      ? round1(
+          oilSaleForPolicy(
+            Math.max(0, (civ.oil ?? 0) - (civ.gasOilBurnedTons ?? 0)) + raw.oil,
+            stat.refineries > 0,
+            civ.oilTradePolicy ?? 'export'
+          ).gold
+        )
       : 0,
     oilRefined: civPumpsOil(ctx, civ) && stat.refineries > 0,
     oilBurnedPerTick: civPumpsOil(ctx, civ) ? round1(Math.min(civ.gasOilBurnedTons ?? 0, civ.oil ?? 0)) : 0,
@@ -5371,7 +5381,11 @@ export function computeCityAttractiveness(
   );
   const civBorderCount = (ctx.borderConnections ?? []).filter((c) => c.civId === civ.id).length;
   const borderGrowthMult = 1 + Math.min(0.18, civBorderCount * 0.06);
-  const combinedGrowthMult = seasonMods.growthMult * deityMods.popGrowthMult * borderGrowthMult;
+  const combinedGrowthMult =
+    seasonMods.growthMult *
+    deityMods.popGrowthMult *
+    borderGrowthMult *
+    getMayorMandateModifiers(civ).growthMult;
 
   const projectedGrowthPerTick = computeProjectedPopDelta(
     civ,
@@ -8177,9 +8191,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
     const totalHousing = stat.houses + stat.townhouses + stat.villas + stat.apartments;
     const festivalActive = (civ.festivalTimer ?? 0) > 0;
     if (civ.deityAspect) {
-      const tier3 = civ.era >= 3 || civ.population >= 65;
-      const tier2 = civ.era >= 2 || civ.population >= 35;
-      const unlockedTier = tier3 ? 3 : tier2 ? 2 : 1;
+      const unlockedTier = evaluateDeityPerkTier(ctx, civ).tier;
       civ.deityPerkTier = Math.max(civ.deityPerkTier ?? 1, unlockedTier);
     }
     const deityMods = getDeityModifiers(civ.deityAspect, civ.deityPerkTier ?? 1, festivalActive);
@@ -8294,7 +8306,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
     // A legacy city (no stockpile) and every computer civ (even one holding a captured Coal Mine) sells nothing.
     let coalSaleGold = 0;
     if (minesCoal) {
-      const sale = coalSale(civ.coal ?? 0);
+      const sale = coalSaleForPolicy(civ.coal ?? 0, civ.coalTradePolicy ?? 'export');
       civ.coal = (civ.coal ?? 0) - sale.tons;
       coalSaleGold = sale.gold;
     }
@@ -8330,7 +8342,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
     }
     let oilSaleGold = 0;
     if (pumpsOil) {
-      const sale = oilSale(civ.oil ?? 0, stat.refineries > 0); // one finished refinery is enough; a second adds nothing
+      const sale = oilSaleForPolicy(civ.oil ?? 0, stat.refineries > 0, civ.oilTradePolicy ?? 'export'); // one finished refinery is enough; a second adds nothing
       civ.oil = (civ.oil ?? 0) - sale.tons;
       oilSaleGold = sale.gold;
     }
@@ -8506,7 +8518,11 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
     );
     spawnFleetVehicle(
       'hearse',
-      (t) => t.structure === 'cemetery' || t.structure === 'crematorium',
+      (t) =>
+        isMultiTilePrimary(t) &&
+        Boolean(t.roadConnected) &&
+        ((t.structure === 'cemetery' && !t.cemeteryConsecrated) ||
+          (t.structure === 'crematorium' && Boolean(t.powered && t.watered))),
       stat.cemeteries + stat.crematoria > 0 && civ.population >= 60
         ? Math.min(4, stat.cemeteries + stat.crematoria)
         : 0

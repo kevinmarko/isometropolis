@@ -199,6 +199,7 @@ export const DISTRICT_POLICY_ORDER: readonly DistrictPolicyKey[] = [
   'taxRelief',
   'historicPreservation',
   'inclusionaryZoning',
+  'rentStabilization',
 ];
 
 export const DISTRICT_POLICY_DEFS: Record<DistrictPolicyKey, DistrictPolicyDef> = {
@@ -240,6 +241,13 @@ export const DISTRICT_POLICY_DEFS: Record<DistrictPolicyKey, DistrictPolicyDef> 
     summary:
       'Restores +28 Workforce Affordability to prevent high-Land-Value labor squeezes (0.92x local tax yield).',
   },
+  rentStabilization: {
+    id: 'rentStabilization',
+    label: 'Rent Stabilization Ordinance',
+    shortLabel: 'Rent Stabilization',
+    summary:
+      'Caps gentrification displacement (-26 Housing Pressure, +22 Affordability) in exchange for -6% local tax yield.',
+  },
 };
 
 export function createDefaultDistrictPolicies(): DistrictPolicies {
@@ -250,6 +258,7 @@ export function createDefaultDistrictPolicies(): DistrictPolicies {
     taxRelief: false,
     historicPreservation: false,
     inclusionaryZoning: false,
+    rentStabilization: false,
   };
 }
 

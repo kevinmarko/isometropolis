@@ -20,10 +20,21 @@ describe('Rising Sea Levels & Coastal Defense', () => {
     expect(r1.netCarbonPerTick).toBeGreaterThan(0);
     expect(w.seaLevelCm).toBeGreaterThan(0);
 
-    // Replace emitters with clean wind turbines & parks -> net carbon turns negative
+    // Replace emitters with clean wind turbines -> zero emissions (halts rise without draining sea levels backward)
     for (let i = 0; i < 4; i++) {
       const p = w.tiles[25][25 + i];
       p.structure = 'wind_turbine';
+      p.buildProgress = 100;
+    }
+    const cmBeforeZeroCarbon = w.seaLevelCm;
+    const rZeroCarbon = stepSeaLevelTick(w, true);
+    expect(rZeroCarbon.netCarbonPerTick).toBe(0);
+    expect(w.seaLevelCm).toBe(cmBeforeZeroCarbon);
+
+    // Replace with active sequestration sinks (botanical domes) -> net carbon turns negative
+    for (let i = 0; i < 4; i++) {
+      const p = w.tiles[25][25 + i];
+      p.structure = 'botanical_dome';
       p.buildProgress = 100;
     }
     const cmBeforeClean = w.seaLevelCm;

@@ -43,6 +43,7 @@ describe('Deathcare: Cemeteries, Crematoria & Hearses', () => {
     cem.structure = 'cemetery';
     cem.buildProgress = 100;
     cem.level = 1;
+    cem.roadConnected = true;
     cem.cemeteryUsed = 0;
     owned.push(cem);
 
@@ -51,6 +52,7 @@ describe('Deathcare: Cemeteries, Crematoria & Hearses', () => {
     crem.structure = 'crematorium';
     crem.buildProgress = 100;
     crem.level = 1;
+    crem.roadConnected = true;
     crem.powered = true;
     crem.watered = true;
     owned.push(crem);
@@ -73,6 +75,7 @@ describe('Deathcare: Cemeteries, Crematoria & Hearses', () => {
     cem.structure = 'cemetery';
     cem.buildProgress = 100;
     cem.level = 1;
+    cem.roadConnected = true;
     cem.cemeteryUsed = CEMETERY_CAPACITY_PER_LOT - 2;
     civ.pendingDeceased = 10;
 

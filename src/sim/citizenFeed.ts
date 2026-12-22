@@ -167,6 +167,18 @@ export function generateCitizenFeed(ctx: WorldContext): CitizenPost[] {
       tile: landmarkTile,
       paceYear,
     });
+  } else if (chosen.mayorReport?.challenger) {
+    const ch = chosen.mayorReport.challenger;
+    const p = pickPersona(23);
+    posts.push({
+      id: `challenger-${ch.spawnedPaceYear}`,
+      ...p,
+      tag: '#Election',
+      text: `${ch.name} (${ch.title}) is rallying voters over ${ch.grievance}.`,
+      mood: 'concern',
+      tile: chosen.capital ?? undefined,
+      paceYear,
+    });
   } else if (chosen.mayorReport && chosen.mayorReport.termStatus === 'mandate') {
     const p = pickPersona(19);
     posts.push({

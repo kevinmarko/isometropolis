@@ -381,10 +381,19 @@ export function generateCityHeadlines(ctx: WorldContext): NewsHeadline[] {
 
   if (chosen.mayorReport) {
     const mr = chosen.mayorReport;
+    if (mr.challenger) {
+      headlines.push({
+        id: `mayor-chal-${mr.challenger.spawnedPaceYear}`,
+        text: `🗳️ Opposition Challenger ${mr.challenger.name} (${mr.challenger.title}) campaigns on: ${mr.challenger.grievance}.`,
+        severity: 'warn',
+        focusTile: cap,
+        actionKind: 'city_hall',
+      });
+    }
     if (mr.termStatus === 'probation') {
       headlines.push({
         id: `mayor-prob-${mr.approval}`,
-        text: `🗳️ Mayor on Probation (${mr.approval}% approval, -5% tax): improve citizen mood or call a Confidence Vote in City Hall.`,
+        text: `🗳️ Mayor on Probation (${mr.approval}% approval, -5% tax): broker a coalition Confidence Vote in City Hall.`,
         severity: 'warn',
         focusTile: cap,
         actionKind: 'city_hall',
@@ -392,7 +401,7 @@ export function generateCityHeadlines(ctx: WorldContext): NewsHeadline[] {
     } else if (mr.termStatus === 'mandate') {
       headlines.push({
         id: `mayor-mandate-${mr.electionsWon}`,
-        text: `🗳️ Electoral Mandate (${mr.approval}% approval, +6% tax): ${mr.electionsWon} term${mr.electionsWon === 1 ? '' : 's'} won!`,
+        text: `🗳️ Electoral Mandate (${mr.approval}% approval): ${mr.electionsWon} term${mr.electionsWon === 1 ? '' : 's'} won!`,
         severity: 'good',
         focusTile: cap,
         actionKind: 'city_hall',

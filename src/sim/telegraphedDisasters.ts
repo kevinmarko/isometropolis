@@ -23,6 +23,7 @@ import { getMultiTileSize, isMegaWonder, isMultiTilePrimary } from './constants.
 import { isCrisisEnabled } from './crisisSettings.ts';
 import { startIncident } from './incidents.ts';
 import { isRoadPassable } from './maritime.ts';
+import { getSeaLevelSurgeProfile } from './seaLevel.ts';
 
 export const DISASTER_GRACE_TICKS = 36;
 export const DISASTER_COOLDOWN_TICKS = 32;
@@ -241,6 +242,7 @@ export interface ActiveDisasterModifiers {
   kind?: TelegraphedDisasterKind;
   stage?: TelegraphedDisasterStage;
   floodDamageMult: number;
+  surgeMultiplier?: number;
   blockSubstationCascade: boolean;
   coastalIncomeMult: number;
   industrialOutputMult: number;
@@ -269,7 +271,7 @@ const NEUTRAL_MODS: ActiveDisasterModifiers = {
  * or when `disasters` crisis toggle is off.
  */
 export function getActiveDisasterModifiers(
-  ctx: Pick<WorldContext, 'activeDisaster' | 'crisisSettings'>,
+  ctx: Pick<WorldContext, 'activeDisaster' | 'crisisSettings'> & Partial<Pick<WorldContext, 'seaLevelCm'>>,
   civId: number
 ): ActiveDisasterModifiers {
   if (!isCrisisEnabled(ctx, 'disasters')) return NEUTRAL_MODS;
@@ -286,6 +288,8 @@ export function getActiveDisasterModifiers(
   };
 
   if (d.kind === 'hurricane') {
+    const surge = getSeaLevelSurgeProfile(ctx.seaLevelCm ?? 0);
+    out.surgeMultiplier = surge.surgeMult;
     if (isRecovery) {
       out.floodDamageMult = 0.25;
       out.coastalIncomeMult = 0.92;
@@ -293,20 +297,20 @@ export function getActiveDisasterModifiers(
     }
     switch (d.chosenResponse) {
       case 'fortify_evacuate':
-        out.floodDamageMult = 0.25;
+        out.floodDamageMult = 0.25 * surge.surgeMult;
         out.blockSubstationCascade = true;
         out.coastalIncomeMult = 0.6;
         break;
       case 'emergency_drainage':
-        out.floodDamageMult = 0.55;
+        out.floodDamageMult = 0.55 * surge.surgeMult;
         out.coastalIncomeMult = 0.8;
         break;
       case 'keep_ports_open':
-        out.floodDamageMult = 1.15;
+        out.floodDamageMult = 1.15 * surge.surgeMult;
         out.coastalIncomeMult = 1.1;
         break;
       default:
-        out.floodDamageMult = 1.0;
+        out.floodDamageMult = 1.0 * surge.surgeMult;
         out.coastalIncomeMult = 0.9;
         break;
     }
@@ -485,6 +489,8 @@ function applyEarthquakeImpactTick(ctx: WorldContext, d: TelegraphedDisaster): v
             sub.multiTileOrigin = null;
             sub.multiTileSize = null;
             sub.cemeteryUsed = undefined;
+            sub.cemeteryTransferring = undefined;
+            sub.cemeteryConsecrated = undefined;
             sub.hasEncampment = undefined;
             ctx.markTileDirty?.(sub.x, sub.y);
           }
@@ -515,6 +521,7 @@ function applyEarthquakeImpactTick(ctx: WorldContext, d: TelegraphedDisaster): v
 function spawnHurricaneStormCell(ctx: WorldContext, d: TelegraphedDisaster): void {
   const tick = ctx.totalTicks ?? 0;
   const duration = d.impactTicksTotal * SECONDS_PER_TICK;
+  const surge = getSeaLevelSurgeProfile(ctx.seaLevelCm ?? 0);
   ctx.weather.push({
     id: ctx.nextId(),
     type: 'storm',
@@ -522,7 +529,7 @@ function spawnHurricaneStormCell(ctx: WorldContext, d: TelegraphedDisaster): voi
     y: d.center.y + 0.5,
     vx: 0,
     vy: 0,
-    radius: 5.5,
+    radius: 5.5 + surge.radiusBonus,
     duration,
     maxDuration: duration,
     expiresAtTick: tick + d.impactTicksTotal,
@@ -637,7 +644,11 @@ export function stepTelegraphedDisasterTick(ctx: WorldContext): void {
     if (active.stage === 'warning') {
       active.stage = 'impact';
       active.ticksRemainingInStage = active.impactTicksTotal;
-      active.summary = def.impactHeadline;
+      const surge = active.kind === 'hurricane' ? getSeaLevelSurgeProfile(ctx.seaLevelCm ?? 0) : null;
+      active.summary =
+        surge && surge.surgeMult > 1
+          ? `${def.impactHeadline} Compound Storm Surge active: ${surge.label}!`
+          : def.impactHeadline;
       if (active.kind === 'hurricane') {
         spawnHurricaneStormCell(ctx, active);
         ctx.spawnEffect({

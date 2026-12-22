@@ -1,13 +1,20 @@
 /**
- * Rising Sea Levels & Coastal Flood Defense simulation.
+ * Rising Sea Levels, Active Carbon Sequestration & Coastal Flood Defense simulation.
  *
- * Tracks global sea level rise (`ctx.seaLevelCm`, 0..150 cm) driven by coal/gas/oil/factory carbon
- * emissions vs. clean energy & forest/park carbon sinks. Once sea level reaches King Tide (>= 60 cm),
- * unprotected coastal lowland tiles (`elevation === 1` bordering water) face deterministic tide inundation
- * unless shielded by Seawalls (`seawall`), Flood Dams (`flood_dam`), Canals, or Quays. Strictly gated
- * on `isCrisisEnabled(ctx, 'disasters')` so relaxed mode never floods buildings.
+ * Tracks global sea level rise (`ctx.seaLevelCm`, 0..150 cm) driven by fossil carbon emitters
+ * vs. active biological/engineered sequestration sinks (separated cleanly from zero-carbon
+ * power generators like wind/solar/nuclear, which produce 0 emissions without draining oceans
+ * backward). Tracks per-civ emissions (`byCiv`), applies Climate Accord efficiency bonuses,
+ * and exposes compound Hurricane Storm Surge multipliers when sea levels are elevated.
  */
-import type { SeaLevelReport, SeaLevelStage, StructureType, Tile, WorldContext } from '../types.ts';
+import type {
+  CivEmissionsSummary,
+  SeaLevelReport,
+  SeaLevelStage,
+  StructureType,
+  Tile,
+  WorldContext,
+} from '../types.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
 import { isMultiTilePrimary } from './constants.ts';
 import { evaluateFloodBarrierShield } from './canalsAndFlood.ts';
@@ -26,19 +33,53 @@ const FOSSIL_EMITTERS: Readonly<Partial<Record<StructureType, number>>> = {
   refinery: 1.1,
   factory: 0.55,
   steel_mill: 0.9,
+  incinerator: 0.45,
 };
 
-const CLEAN_SINKS: Readonly<Partial<Record<StructureType, number>>> = {
-  wind_turbine: 0.35,
-  offshore_wind: 0.5,
-  solar_farm: 0.45,
-  heliostat_tower: 0.65,
-  nuclear_plant: 0.85,
+/** Zero-carbon power & storage structures: 0 emissions, 0 carbon removal. */
+export const ZERO_CARBON_GENERATORS: ReadonlySet<StructureType> = new Set([
+  'wind_turbine',
+  'offshore_wind',
+  'solar_farm',
+  'heliostat_tower',
+  'nuclear_plant',
+  'battery_park',
+  'plasma_gasifier',
+]);
+
+/** Active carbon sequestration & ecological sinks that actually remove CO2 from the atmosphere. */
+export const ACTIVE_SEQUESTRATION_SINKS: Readonly<Partial<Record<StructureType, number>>> = {
+  world_tree_sanctum: 1.2,
   eco_arcology: 0.9,
   botanical_dome: 0.5,
+  reserve_lodge: 0.35,
+  wildlife_enclosure: 0.25,
+  nature_boardwalk: 0.22,
+  compost_yard: 0.18,
   park: 0.14,
-  world_tree_sanctum: 1.2,
 };
+
+export interface SeaLevelSurgeProfile {
+  surgeMult: number;
+  radiusBonus: number;
+  reachBonus: number;
+  durationBonus: number;
+  label: string;
+}
+
+export function getSeaLevelSurgeProfile(seaLevelCm: number): SeaLevelSurgeProfile {
+  const cm = Number.isFinite(seaLevelCm) ? Math.max(0, seaLevelCm) : 0;
+  if (cm >= SEA_LEVEL_SURGE_CM) {
+    return { surgeMult: 1.9, radiusBonus: 2.5, reachBonus: 2, durationBonus: 2, label: 'Extreme Surge (×1.90)' };
+  }
+  if (cm >= SEA_LEVEL_KING_TIDE_CM) {
+    return { surgeMult: 1.55, radiusBonus: 1.75, reachBonus: 1, durationBonus: 1, label: 'King Tide Surge (×1.55)' };
+  }
+  if (cm >= SEA_LEVEL_ADVISORY_CM) {
+    return { surgeMult: 1.25, radiusBonus: 1.0, reachBonus: 1, durationBonus: 1, label: 'Elevated Surge (×1.25)' };
+  }
+  return { surgeMult: 1.0, radiusBonus: 0, reachBonus: 0, durationBonus: 0, label: 'Baseline (×1.00)' };
+}
 
 function clamp(v: number, lo: number, hi: number): number {
   if (!Number.isFinite(v)) return lo;
@@ -111,7 +152,7 @@ export function seaLevelDesirabilityPenalty(tiles: Tile[][], t: Tile, seaLevelCm
 }
 
 /**
- * Evaluates and (when `advanceTick` is true) advances global sea level and coastal King Tides.
+ * Evaluates and (when `advanceTick` is true) advances global sea level, per-civ emissions, and coastal King Tides.
  */
 export function stepSeaLevelTick(ctx: WorldContext, advanceTick = true): SeaLevelReport {
   const tiles = ctx.tiles;
@@ -120,10 +161,35 @@ export function stepSeaLevelTick(ctx: WorldContext, advanceTick = true): SeaLeve
   const disastersOn = isCrisisEnabled(ctx, 'disasters');
   const tick = ctx.totalTicks ?? 0;
 
-  let grossCarbon = 0;
-  let sinkOffset = 0;
-  let fossilEmitters = 0;
-  let cleanOffsetCount = 0;
+  interface CivCarbonAcc {
+    civId: number;
+    civName: string;
+    grossCarbon: number;
+    sequestration: number;
+    forestTiles: number;
+    fossilEmitters: number;
+    zeroCarbonGenerators: number;
+    sequestrationSites: number;
+    climateAccordActive: boolean;
+  }
+
+  const accByCiv = new Map<number, CivCarbonAcc>();
+  for (const c of ctx.civs) {
+    if (!c.isAlive) continue;
+    const hasAccord = Object.values(c.diplomacyStandings ?? {}).some((st) => Boolean(st?.climateAccordActive));
+    accByCiv.set(c.id, {
+      civId: c.id,
+      civName: c.name,
+      grossCarbon: 0,
+      sequestration: 0,
+      forestTiles: 0,
+      fossilEmitters: 0,
+      zeroCarbonGenerators: 0,
+      sequestrationSites: 0,
+      climateAccordActive: hasAccord,
+    });
+  }
+
   let vulnerableCoastalTiles = 0;
   let shieldedCoastalTiles = 0;
   let activeTideFloodedTiles = 0;
@@ -135,21 +201,30 @@ export function stepSeaLevelTick(ctx: WorldContext, advanceTick = true): SeaLeve
       const t = row[x];
       if (!t) continue;
 
-      if (t.ownerCivId !== null && t.buildProgress >= 100 && isMultiTilePrimary(t)) {
-        const emit = FOSSIL_EMITTERS[t.structure];
-        if (emit) {
-          const owner = ctx.getCiv(t.ownerCivId);
-          const cleanAirMult = owner?.ordinances?.clean_air ? 0.65 : 1.0;
-          const greenRoofMult = owner?.ordinances?.green_roof_mandate ? 0.9 : 1.0;
-          grossCarbon += emit * cleanAirMult * greenRoofMult;
-          fossilEmitters++;
-        }
-        const sink = CLEAN_SINKS[t.structure];
-        if (sink) {
-          const owner = ctx.getCiv(t.ownerCivId);
-          const extra = owner?.ordinances?.zero_waste ? 1.15 : 1.0;
-          sinkOffset += sink * extra;
-          cleanOffsetCount++;
+      if (t.ownerCivId !== null) {
+        const cAcc = accByCiv.get(t.ownerCivId);
+        if (cAcc) {
+          if (t.structure === 'none' && t.terrain === 'forest') {
+            cAcc.forestTiles++;
+          } else if (t.buildProgress >= 100 && isMultiTilePrimary(t)) {
+            const owner = ctx.getCiv(t.ownerCivId);
+            const emit = FOSSIL_EMITTERS[t.structure];
+            if (emit) {
+              const cleanAirMult = owner?.ordinances?.clean_air ? 0.65 : 1.0;
+              const greenRoofMult = owner?.ordinances?.green_roof_mandate ? 0.9 : 1.0;
+              const accordMult = cAcc.climateAccordActive ? 0.85 : 1.0;
+              cAcc.grossCarbon += emit * cleanAirMult * greenRoofMult * accordMult;
+              cAcc.fossilEmitters++;
+            } else if (ZERO_CARBON_GENERATORS.has(t.structure)) {
+              cAcc.zeroCarbonGenerators++;
+            }
+            const sink = ACTIVE_SEQUESTRATION_SINKS[t.structure];
+            if (sink) {
+              const extra = owner?.ordinances?.zero_waste ? 1.15 : 1.0;
+              cAcc.sequestration += sink * extra;
+              cAcc.sequestrationSites++;
+            }
+          }
         }
       }
 
@@ -165,8 +240,42 @@ export function stepSeaLevelTick(ctx: WorldContext, advanceTick = true): SeaLeve
     }
   }
 
-  const netCarbonPerTick = Number((grossCarbon - sinkOffset).toFixed(2));
-  let seaLevelCm = clamp(typeof ctx.seaLevelCm === 'number' && Number.isFinite(ctx.seaLevelCm) ? ctx.seaLevelCm : 0, 0, SEA_LEVEL_MAX_CM);
+  let grossCarbon = 0;
+  let sequestrationOffset = 0;
+  let fossilEmitters = 0;
+  let zeroCarbonGenerators = 0;
+  let sequestrationSites = 0;
+  const byCiv: Record<number, CivEmissionsSummary> = {};
+
+  for (const [cid, cAcc] of accByCiv.entries()) {
+    // Passive wild forests absorb up to half of that civ's gross emissions (they never drain global seas on turn 1).
+    const forestSink = Math.min(cAcc.grossCarbon * 0.5, cAcc.forestTiles * 0.015);
+    const totalSeq = cAcc.sequestration + forestSink;
+    const net = Number((cAcc.grossCarbon - totalSeq).toFixed(2));
+    grossCarbon += cAcc.grossCarbon;
+    sequestrationOffset += totalSeq;
+    fossilEmitters += cAcc.fossilEmitters;
+    zeroCarbonGenerators += cAcc.zeroCarbonGenerators;
+    sequestrationSites += cAcc.sequestrationSites;
+    byCiv[cid] = {
+      civId: cAcc.civId,
+      civName: cAcc.civName,
+      grossCarbon: Number(cAcc.grossCarbon.toFixed(2)),
+      sequestration: Number(totalSeq.toFixed(2)),
+      netCarbonPerTick: net,
+      fossilEmitters: cAcc.fossilEmitters,
+      zeroCarbonGenerators: cAcc.zeroCarbonGenerators,
+      sequestrationSites: cAcc.sequestrationSites,
+      climateAccordActive: cAcc.climateAccordActive,
+    };
+  }
+
+  const netCarbonPerTick = Number((grossCarbon - sequestrationOffset).toFixed(2));
+  let seaLevelCm = clamp(
+    typeof ctx.seaLevelCm === 'number' && Number.isFinite(ctx.seaLevelCm) ? ctx.seaLevelCm : 0,
+    0,
+    SEA_LEVEL_MAX_CM
+  );
 
   if (advanceTick) {
     if (netCarbonPerTick > 0.1) {
@@ -240,14 +349,15 @@ export function stepSeaLevelTick(ctx: WorldContext, advanceTick = true): SeaLeve
     activeTideFloodedTiles = 0;
   }
 
+  const surge = getSeaLevelSurgeProfile(seaLevelCm);
   const stage = seaLevelStageOf(seaLevelCm);
   let summary = `Sea level steady at +${seaLevelCm.toFixed(1)} cm.`;
   if (stage === 'surge') {
-    summary = `Coastal Surge (+${seaLevelCm.toFixed(0)} cm): ${vulnerableCoastalTiles} unprotected coastal lots face tide inundation & HP wear. Build Seawalls & cut fossil emissions.`;
+    summary = `Coastal Surge (+${seaLevelCm.toFixed(0)} cm · Hurricane Surge ×${surge.surgeMult.toFixed(2)}): ${vulnerableCoastalTiles} unprotected coastal lots face tide inundation. Build Seawalls & active carbon sinks.`;
   } else if (stage === 'king_tide') {
-    summary = `King Tide Alert (+${seaLevelCm.toFixed(0)} cm): ${vulnerableCoastalTiles} unprotected coastal tiles risk seasonal flooding (${shieldedCoastalTiles} shielded).`;
+    summary = `King Tide Alert (+${seaLevelCm.toFixed(0)} cm · Hurricane Surge ×${surge.surgeMult.toFixed(2)}): ${vulnerableCoastalTiles} unprotected coastal tiles risk flooding (${shieldedCoastalTiles} shielded).`;
   } else if (stage === 'advisory') {
-    summary = `Advisory (+${seaLevelCm.toFixed(1)} cm): Net carbon emissions (+${netCarbonPerTick.toFixed(1)}/t) are warming seas toward King Tides (60 cm).`;
+    summary = `Advisory (+${seaLevelCm.toFixed(1)} cm · Hurricane Surge ×${surge.surgeMult.toFixed(2)}): Net carbon (${netCarbonPerTick >= 0 ? '+' : ''}${netCarbonPerTick.toFixed(1)}/t) is pushing seas toward King Tides (60 cm).`;
   }
 
   const report: SeaLevelReport = {
@@ -255,7 +365,13 @@ export function stepSeaLevelTick(ctx: WorldContext, advanceTick = true): SeaLeve
     stage,
     netCarbonPerTick,
     fossilEmitters,
-    cleanOffsetCount,
+    cleanOffsetCount: sequestrationSites,
+    zeroCarbonGenerators,
+    sequestrationSites,
+    sequestrationOffset: Number(sequestrationOffset.toFixed(2)),
+    surgeMultiplier: surge.surgeMult,
+    surgeLabel: surge.label,
+    byCiv,
     vulnerableCoastalTiles,
     shieldedCoastalTiles,
     activeTideFloodedTiles,

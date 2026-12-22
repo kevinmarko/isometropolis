@@ -75,6 +75,9 @@ describe('Housing Affordability & Homelessness', () => {
     shelter.structure = 'homeless_shelter';
     shelter.buildProgress = 100;
     shelter.level = 2;
+    shelter.roadConnected = true;
+    shelter.watered = true;
+    shelter.powered = true;
     owned.push(shelter);
 
     for (let i = 0; i < 20; i++) {

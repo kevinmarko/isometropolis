@@ -4,6 +4,7 @@ import { clearFishNode } from './fishing.ts';
 import { isViaductOverhead } from './elRailPlacement.ts';
 import { stepCascadingDisastersTick } from './disasters.ts';
 import { markUnitHazardKilled } from './warfare.ts';
+import { getAspectMiracleBonus } from './pantheon.ts';
 import {
   Coord,
   ElevationLevel,
@@ -370,8 +371,12 @@ export function castDivinePower(
   }
 
   const chosenCiv = ctx.getCiv(ctx.chosenCivId) ?? ctx.civs.find((c) => c.isAlive) ?? ctx.civs[0];
+  const aspectBonus = getAspectMiracleBonus(chosenCiv?.deityAspect, chosenCiv?.deityPerkTier ?? 1, tool);
 
   if (tool === 'rain_cloud') {
+    const rad = 4.5 + aspectBonus.radiusBonus;
+    const dur = 22 + aspectBonus.durationBonus;
+    const span = Math.ceil(rad);
     ctx.weather.push({
       id: ctx.nextId(),
       type: 'rain',
@@ -379,21 +384,35 @@ export function castDivinePower(
       y: center.y + 0.5,
       vx: (ctx.rng() - 0.35) * 0.45,
       vy: (ctx.rng() - 0.5) * 0.32,
-      radius: 4.5,
-      duration: 22,
-      maxDuration: 22,
+      radius: rad,
+      duration: dur,
+      maxDuration: dur,
     });
+    if (aspectBonus.calmStorms) {
+      for (const w of ctx.weather) {
+        if ((w.type === 'storm' || w.type === 'tornado') && Math.hypot(w.x - (center.x + 0.5), w.y - (center.y + 0.5)) <= rad + 4) {
+          w.duration = Math.min(w.duration, 2);
+        }
+      }
+    }
     let cooled = 0;
     let doused = 0;
-    for (let dy = -4; dy <= 4; dy++) {
-      for (let dx = -4; dx <= 4; dx++) {
-        if (dx * dx + dy * dy > 18) continue;
+    for (let dy = -span; dy <= span; dy++) {
+      for (let dx = -span; dx <= span; dx++) {
+        if (dx * dx + dy * dy > rad * rad) continue;
         const tx = center.x + dx;
         const ty = center.y + dy;
         if (!inBounds(tx, ty)) continue;
         const t = ctx.tiles[ty][tx];
         t.moisture = 100;
-        t.fertility = Math.min(100, t.fertility + 15);
+        t.fertility = Math.min(100, t.fertility + 15 + aspectBonus.fertilityBonus);
+        if (aspectBonus.clearsSmog && (t.pollution ?? 0) > 0) {
+          t.pollution = Math.max(0, (t.pollution ?? 0) - 20);
+        }
+        if (aspectBonus.fertilityBonus > 0 && (chosenCiv?.deityPerkTier ?? 1) >= 2 && (t.terrain === 'scorched' || t.terrain === 'sand')) {
+          t.terrain = 'grass';
+          ctx.markTileDirty?.(tx, ty);
+        }
         if (t.onFire > 0) {
           t.onFire = 0;
           doused++;
@@ -410,13 +429,18 @@ export function castDivinePower(
         ? `Rain cloud cooled ${cooled} lava tiles into mineral basalt!`
         : doused > 0
           ? `Sacred rain doused ${doused} burning fires.`
-          : 'Drifting rain clouds nourish nearby farmlands.';
-    pushMiracleHighlight(ctx, 'rain_cloud', center.x + 0.5, center.y + 0.5, 4.5, '#38bdf8', 1.8);
+          : aspectBonus.empowered
+            ? `${aspectBonus.summary}.`
+            : 'Drifting rain clouds nourish nearby farmlands.';
+    pushMiracleHighlight(ctx, 'rain_cloud', center.x + 0.5, center.y + 0.5, rad, '#38bdf8', 1.8);
     ctx.addChronicle(detail, 'good', center);
     return { triggered: true, sound: 'blessing', message: detail };
   }
 
   if (tool === 'sun_inspire') {
+    const rad = 4.5 + aspectBonus.radiusBonus;
+    const dur = 18 + aspectBonus.durationBonus;
+    const span = Math.ceil(rad);
     ctx.weather.push({
       id: ctx.nextId(),
       type: 'solar_blessing',
@@ -424,23 +448,29 @@ export function castDivinePower(
       y: center.y + 0.5,
       vx: 0.12,
       vy: -0.06,
-      radius: 4.5,
-      duration: 18,
-      maxDuration: 18,
+      radius: rad,
+      duration: dur,
+      maxDuration: dur,
     });
     const touchedCivs = new Set<number>();
     let completedAny = false;
-    for (let dy = -4; dy <= 4; dy++) {
-      for (let dx = -4; dx <= 4; dx++) {
-        if (dx * dx + dy * dy > 20) continue;
+    for (let dy = -span; dy <= span; dy++) {
+      for (let dx = -span; dx <= span; dx++) {
+        if (dx * dx + dy * dy > rad * rad) continue;
         const tx = center.x + dx;
         const ty = center.y + dy;
         if (!inBounds(tx, ty)) continue;
         const t = ctx.tiles[ty][tx];
-        t.blessedTimer = Math.max(t.blessedTimer, 20);
+        t.blessedTimer = Math.max(t.blessedTimer, dur + 2);
+        if (aspectBonus.fertilityBonus > 0 && t.elevation > 0) {
+          t.fertility = Math.min(100, t.fertility + aspectBonus.fertilityBonus);
+        }
+        if (aspectBonus.clearsSmog && (t.pollution ?? 0) > 0) {
+          t.pollution = Math.max(0, (t.pollution ?? 0) - 18);
+        }
         if (t.ownerCivId !== null) touchedCivs.add(t.ownerCivId);
         if (t.structure !== 'none' && t.buildProgress < 100) {
-          t.buildProgress = Math.min(100, t.buildProgress + 45);
+          t.buildProgress = Math.min(100, t.buildProgress + 45 + aspectBonus.buildBonus);
           if (t.buildProgress >= 100) {
             completedAny = true;
             ctx.markTileDirty?.(tx, ty);
@@ -460,7 +490,8 @@ export function castDivinePower(
           ? Array.from(touchedCivs)[0]
           : chosenCiv.id;
     const blessedCiv = ctx.getCiv(targetCivId) ?? chosenCiv;
-    blessedCiv.knowledge += 30;
+    const totalLore = 30 + aspectBonus.loreBonus;
+    blessedCiv.knowledge += totalLore;
     blessedCiv.gold += 15;
     ctx.spawnEffect({
       type: 'shockwave',
@@ -469,34 +500,46 @@ export function castDivinePower(
       timer: 0.9,
       maxTimer: 0.9,
       color: '#fde047',
-      label: '+30 Lore',
+      label: `+${totalLore} Lore`,
     });
-    pushMiracleHighlight(ctx, 'sun_inspire', center.x + 0.5, center.y + 0.5, 4.5, '#fde047', 2.0);
-    const msg = `Solar Inspiration illuminates ${blessedCiv.name}! Work speed doubled (+30 Knowledge).`;
+    pushMiracleHighlight(ctx, 'sun_inspire', center.x + 0.5, center.y + 0.5, rad, '#fde047', 2.0);
+    const msg = `Solar Inspiration illuminates ${blessedCiv.name}! Work speed doubled (+${totalLore} Knowledge).`;
     ctx.addChronicle(msg, 'good', center);
     return { triggered: true, sound: 'blessing', message: msg };
   }
 
   if (tool === 'heal_shield') {
-    for (let dy = -4; dy <= 4; dy++) {
-      for (let dx = -4; dx <= 4; dx++) {
-        if (dx * dx + dy * dy > 20) continue;
+    const rad = 4.5 + aspectBonus.radiusBonus;
+    const span = Math.ceil(rad);
+    const blessDur = 15 + aspectBonus.durationBonus;
+    let reinforced = false;
+    for (let dy = -span; dy <= span; dy++) {
+      for (let dx = -span; dx <= span; dx++) {
+        if (dx * dx + dy * dy > rad * rad) continue;
         const tx = center.x + dx;
         const ty = center.y + dy;
         if (!inBounds(tx, ty)) continue;
         const t = ctx.tiles[ty][tx];
-        t.blessedTimer = Math.max(t.blessedTimer, 15);
+        t.blessedTimer = Math.max(t.blessedTimer, blessDur);
         t.onFire = 0;
         t.plagueTimer = 0;
+        if (aspectBonus.drainsFlood && (t.floodTimer ?? 0) > 0) {
+          t.floodTimer = 0;
+        }
+        if (aspectBonus.buildBonus > 0 && t.structure !== 'none' && t.buildProgress < 100) {
+          t.buildProgress = Math.min(100, t.buildProgress + aspectBonus.buildBonus);
+          if (t.buildProgress >= 100) reinforced = true;
+        }
         if (t.structure !== 'none' && t.structure !== 'ruins') {
           t.hp = t.maxHp;
         }
         ctx.markTileDirty?.(tx, ty);
       }
     }
+    if (reinforced) ctx.recalculatePopAndCap();
     for (const u of ctx.units) {
       if (isBossRole(u.role)) continue;
-      if (Math.hypot(u.x - (center.x + 0.5), u.y - (center.y + 0.5)) <= 5) {
+      if (Math.hypot(u.x - (center.x + 0.5), u.y - (center.y + 0.5)) <= rad + 0.5) {
         u.hp = u.maxHp;
       }
     }
@@ -509,8 +552,10 @@ export function castDivinePower(
       color: '#38bdf8',
       label: 'Ward!',
     });
-    pushMiracleHighlight(ctx, 'heal_shield', center.x + 0.5, center.y + 0.5, 4.5, '#38bdf8', 1.8);
-    const msg = 'Sacred Ward cured plagues, restored health, and warded off flames.';
+    pushMiracleHighlight(ctx, 'heal_shield', center.x + 0.5, center.y + 0.5, rad, '#38bdf8', 1.8);
+    const msg = aspectBonus.empowered
+      ? `Sacred Ward cured plagues, restored health, and invoked ${aspectBonus.summary}.`
+      : 'Sacred Ward cured plagues, restored health, and warded off flames.';
     ctx.addChronicle(msg, 'good', center);
     return { triggered: true, sound: 'blessing', message: msg };
   }
@@ -558,6 +603,9 @@ export function castDivinePower(
     }
     const home = foundedOutpost ? center : (chosenCiv.capital ?? center);
     const newRoles: Array<'villager' | 'builder'> = ['villager', 'villager', 'builder'];
+    for (let ei = 0; ei < aspectBonus.extraUnits; ei++) {
+      newRoles.push(ei % 2 === 0 ? 'villager' : 'builder');
+    }
     for (const role of newRoles) {
       ctx.spawnUnit({
         role,
@@ -581,6 +629,7 @@ export function castDivinePower(
       });
     }
     ctx.recalculatePopAndCap();
+    const totalSpawned = newRoles.length;
     ctx.spawnEffect({
       type: 'spark',
       x: center.x + 0.5,
@@ -588,14 +637,14 @@ export function castDivinePower(
       timer: 0.9,
       maxTimer: 0.9,
       color: chosenCiv.color,
-      label: foundedOutpost ? 'Outpost +3' : '+3 Citizens',
+      label: foundedOutpost ? `Outpost +${totalSpawned}` : `+${totalSpawned} Citizens`,
     });
     pushMiracleHighlight(ctx, 'spark_settlers', center.x + 0.5, center.y + 0.5, 1.8, chosenCiv.color, 1.6);
     const msg = foundedOutpost
-      ? `3 settlers founded a new ${chosenCiv.name} Outpost and Trade hub!`
+      ? `${totalSpawned} settlers founded a new ${chosenCiv.name} Outpost and Trade hub!`
       : underViaduct
-        ? `3 eager settlers answered the call for ${chosenCiv.name}. No Town Hall fits under an Elevated Rail viaduct.`
-        : `3 eager settlers answered the call for ${chosenCiv.name}!`;
+        ? `${totalSpawned} eager settlers answered the call for ${chosenCiv.name}. No Town Hall fits under an Elevated Rail viaduct.`
+        : `${totalSpawned} eager settlers answered the call for ${chosenCiv.name}!`;
     ctx.addChronicle(msg, 'good', center);
     return { triggered: true, sound: 'blessing', message: msg };
   }
@@ -625,6 +674,8 @@ export function castDivinePower(
       };
     }
 
+    const avHp = Math.round(680 * aspectBonus.hpMult);
+    const avAtk = Math.round(52 * aspectBonus.atkMult);
     const avatar = ctx.spawnUnit({
       role: 'avatar',
       civId: chosenCiv.id,
@@ -637,9 +688,9 @@ export function castDivinePower(
       homeY: chosenCiv.capital?.y ?? center.y,
       carryType: 'none',
       carryAmount: 0,
-      hp: 680,
-      maxHp: 680,
-      attack: 52,
+      hp: avHp,
+      maxHp: avHp,
+      attack: avAtk,
       cooldown: 0,
       era: chosenCiv.era,
       animPhase: 0,
@@ -653,10 +704,12 @@ export function castDivinePower(
       timer: 1.1,
       maxTimer: 1.1,
       color: '#fde047',
-      label: 'DIVINE AVATAR!',
+      label: aspectBonus.empowered ? 'FORGE AVATAR!' : 'DIVINE AVATAR!',
     });
     pushMiracleHighlight(ctx, 'summon_avatar', center.x + 0.5, center.y + 0.5, 2.2, '#fde047', 2.0);
-    const msg = `A radiant Divine Avatar descends for ${chosenCiv.name}!`;
+    const msg = aspectBonus.empowered
+      ? `A Forge-Empowered Divine Avatar (${avHp} HP, ${avAtk} ATK) descends for ${chosenCiv.name}!`
+      : `A radiant Divine Avatar descends for ${chosenCiv.name}!`;
     ctx.addChronicle(msg, 'good', center);
     return { triggered: true, sound: 'blessing', message: msg };
   }
@@ -673,22 +726,24 @@ export function castDivinePower(
       color: '#e0f2fe',
     });
 
-    // Hit units in radius & chain across up to 4 targets
+    const boltRad = 4.5 + aspectBonus.radiusBonus;
+    const maxTargets = 4 + aspectBonus.extraTargets;
+    const boltDmg = Math.round(190 * aspectBonus.damageMult);
     const targets = ctx.units
-      .filter((u) => Math.hypot(u.x - (center.x + 0.5), u.y - (center.y + 0.5)) <= 4.5)
+      .filter((u) => Math.hypot(u.x - (center.x + 0.5), u.y - (center.y + 0.5)) <= boltRad)
       .sort((a, b) => {
         const aBoss = isBossRole(a.role) ? 0 : 1;
         const bBoss = isBossRole(b.role) ? 0 : 1;
         return aBoss - bBoss;
       })
-      .slice(0, 4);
+      .slice(0, maxTargets);
 
     let struckUnits = 0;
     let prevX = center.x + 0.5;
     let prevY = center.y + 0.5;
     for (const u of targets) {
       if (u.civId === ctx.chosenCivId && (u.role === 'avatar' || u.role === 'villager')) continue;
-      u.hp -= 190;
+      u.hp -= boltDmg;
       struckUnits++;
       ctx.spawnEffect({
         type: 'lightning',
@@ -710,11 +765,12 @@ export function castDivinePower(
         const ty = center.y + dy;
         if (!inBounds(tx, ty)) continue;
         const t = ctx.tiles[ty][tx];
+        if (aspectBonus.sparesFriendlyFire && t.ownerCivId === ctx.chosenCivId) continue;
         if (t.terrain === 'forest' || (t.structure !== 'none' && t.blessedTimer <= 0)) {
           if (t.ownerCivId !== ctx.chosenCivId || (dx === 0 && dy === 0)) {
             if (t.structure !== 'none' && t.structure !== 'ruins') {
               const p = t.multiTileOrigin ? (ctx.tiles[t.multiTileOrigin.y]?.[t.multiTileOrigin.x] ?? t) : t;
-              p.hp -= 110;
+              p.hp -= Math.round(110 * aspectBonus.damageMult);
               if (p.hp <= 0) ctx.destroyStructureAt(p.x, p.y, true);
               else ctx.markTileDirty?.(p.x, p.y);
             }
@@ -730,7 +786,7 @@ export function castDivinePower(
 
     const msg =
       struckUnits > 0
-        ? `Chain Lightning blasted ${struckUnits} nearby targets!`
+        ? `Chain Lightning blasted ${struckUnits} nearby targets (${boltDmg} dmg)!`
         : `Thunderbolt struck (${center.x}, ${center.y})!`;
     pushMiracleHighlight(ctx, 'lightning_bolt', center.x + 0.5, center.y + 0.5, 2.5, '#7dd3fc', 1.5);
     ctx.addChronicle(msg, 'warn', center);
@@ -758,6 +814,7 @@ export function castDivinePower(
       color: '#f97316',
     });
 
+    const oreChance = Math.min(1, 0.4 + aspectBonus.oreChanceBonus);
     for (let dy = -3; dy <= 3; dy++) {
       for (let dx = -3; dx <= 3; dx++) {
         const d = Math.hypot(dx, dy);
@@ -772,9 +829,9 @@ export function castDivinePower(
           t.onFire = 8;
           noteElementsTile(ctx, tx, ty);
           ctx.markTileDirty?.(tx, ty);
-          if (ctx.rng() < 0.4) {
+          if (ctx.rng() < oreChance) {
             t.resourceNode = 'gold_ore';
-            t.resourceAmount = 140;
+            t.resourceAmount = aspectBonus.oreChanceBonus > 0 ? 180 : 140;
           }
         } else if (t.elevation > 0 && t.terrain !== 'water') {
           t.onFire = Math.max(t.onFire, 5);
@@ -787,7 +844,7 @@ export function castDivinePower(
     for (const u of ctx.units) {
       const d = Math.hypot(u.x - (center.x + 0.5), u.y - (center.y + 0.5));
       if (d <= 3.5) {
-        u.hp -= 260 * (1 - d / 5);
+        u.hp -= 260 * aspectBonus.damageMult * (1 - d / 5);
       }
     }
 
@@ -798,6 +855,8 @@ export function castDivinePower(
   }
 
   if (tool === 'tornado') {
+    const tRad = 2.3 + aspectBonus.radiusBonus;
+    const tDur = 18 + aspectBonus.durationBonus;
     ctx.weather.push({
       id: ctx.nextId(),
       type: 'tornado',
@@ -805,12 +864,12 @@ export function castDivinePower(
       y: center.y + 0.5,
       vx: (ctx.rng() - 0.5) * 1.1 || 0.65,
       vy: (ctx.rng() - 0.5) * 1.1 || 0.45,
-      radius: 2.3,
-      duration: 18,
-      maxDuration: 18,
+      radius: tRad,
+      duration: tDur,
+      maxDuration: tDur,
     });
     const msg = `A howling Sky Tornado formed near (${center.x}, ${center.y})!`;
-    pushMiracleHighlight(ctx, 'tornado', center.x + 0.5, center.y + 0.5, 2.5, '#cbd5e1', 1.8);
+    pushMiracleHighlight(ctx, 'tornado', center.x + 0.5, center.y + 0.5, tRad, '#cbd5e1', 1.8);
     ctx.addChronicle(msg, 'urgent', center);
     return { triggered: true, sound: 'thunder', message: msg };
   }
@@ -840,6 +899,10 @@ export function castDivinePower(
           t.elevation = Math.max(1, t.elevation) as ElevationLevel;
           t.terrain = 'scorched';
           t.onFire = 8;
+          if (aspectBonus.oreChanceBonus > 0 && ctx.rng() < aspectBonus.oreChanceBonus) {
+            t.resourceNode = 'gold_ore';
+            t.resourceAmount = 160;
+          }
           noteElementsTile(ctx, tx, ty);
           ctx.markTileDirty?.(tx, ty);
         }
@@ -978,6 +1041,8 @@ export function castDivinePower(
       }
     }
 
+    const krHp = Math.round(640 * aspectBonus.hpMult);
+    const krAtk = Math.round(40 * aspectBonus.atkMult);
     ctx.spawnUnit({
       role: 'kraken',
       civId: null,
@@ -990,9 +1055,9 @@ export function castDivinePower(
       homeY: ky,
       carryType: 'none',
       carryAmount: 0,
-      hp: 640,
-      maxHp: 640,
-      attack: 40,
+      hp: krHp,
+      maxHp: krHp,
+      attack: krAtk,
       cooldown: 0,
       // Monsters' era is display-only (no stat depends on it): match the summoner's age
       era: chosenCiv.era,

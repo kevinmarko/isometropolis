@@ -147,9 +147,8 @@ export class AerialCabins3D {
       if (midX * midX + midZ * midZ > cull2) continue;
 
       if (line.kind === 'gondola') {
-        const span = Math.max(3, Math.hypot(line.to.x - line.from.x, line.to.y - line.from.y));
-        const perSide = Math.max(2, Math.min(6, Math.round(span / 4)));
-        const cycle = (timeSec * 0.052 + li * 0.17) % 1;
+        const perSide = Math.max(1, Math.min(8, Math.round((line.cabins || 4) / 2)));
+        const cycle = line.windHold ? 0.25 : (timeSec * 0.052 + li * 0.17) % 1;
         for (const side of [-1, 1] as const) {
           for (let ci = 0; ci < perSide; ci++) {
             if (this.gondolaPool.count >= this.gondolaPool.cap) break;
@@ -168,7 +167,7 @@ export class AerialCabins3D {
           }
         }
       } else if (line.kind === 'cable_car') {
-        const ping = 0.5 - 0.44 * Math.cos(timeSec * 0.22 + li * 1.1);
+        const ping = line.windHold ? 0.05 : 0.5 - 0.44 * Math.cos(timeSec * 0.22 + li * 1.1);
         for (const side of [-1, 1] as const) {
           if (this.cableCarPool.count >= this.cableCarPool.cap) break;
           const s = side > 0 ? ping : 1 - ping;
@@ -185,7 +184,7 @@ export class AerialCabins3D {
         }
       } else {
         // Funicular: counterbalanced twin cars pitching with hillside rack rail slope
-        const ping = 0.5 - 0.44 * Math.cos(timeSec * 0.26 + li * 0.9);
+        const ping = line.windHold ? 0.05 : 0.5 - 0.44 * Math.cos(timeSec * 0.26 + li * 0.9);
         for (const side of [-1, 1] as const) {
           if (this.funicularPool.count >= this.funicularPool.cap) break;
           const s = side > 0 ? ping : 1 - ping;
