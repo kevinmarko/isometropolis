@@ -8,8 +8,17 @@ import {
   type Tile,
   type WorldContext,
 } from '../types.ts';
-import { STRUCTURE_DEFS, TOOL_DEFS, eraWeight, getStructureDensityTier, getStructureZoneCategory, isMegaWonder } from './constants.ts';
+import {
+  STRUCTURE_DEFS,
+  TOOL_DEFS,
+  eraWeight,
+  getStructureDensityTier,
+  getStructureZoneCategory,
+  isMegaWonder,
+  isMultiTilePrimary,
+} from './constants.ts';
 import { isNavigableWater } from './maritime.ts';
+import { getTransitCapacityLevelMult } from './transitEconomics.ts';
 
 /** World-space Y height per terrain elevation level (mirrors render3d/coords3d.ts ELEV_UNIT). */
 export const AERIAL_ELEV_UNIT = ELEVATION_PX / (Math.cos(Math.PI / 6) * 24 * Math.SQRT2);
@@ -467,9 +476,187 @@ export interface AerialEvalResult {
   prunedCount: number;
 }
 
+export interface AerialModeSpec {
+  label: string;
+  capPerCabin: number;
+  minCabins: number;
+  maxCabins: number;
+  minutesPerTile: number;
+  stormSensitive: boolean;
+  windHoldMinSeverity: 'storm' | 'tornado';
+  baseOpCostPerCabin: number;
+  fareRate: Record<'free' | 'standard' | 'premium', number>;
+  fareTourismMult: Record<'free' | 'standard' | 'premium', number>;
+}
+
+export const AERIAL_MODE_SPECS: Record<AerialLineKind, AerialModeSpec> = {
+  gondola: {
+    label: 'Gondola',
+    capPerCabin: 12,
+    minCabins: 2,
+    maxCabins: 16,
+    minutesPerTile: 0.45,
+    stormSensitive: true,
+    windHoldMinSeverity: 'storm',
+    baseOpCostPerCabin: 0.35,
+    fareRate: { free: 0, standard: 0.14, premium: 0.24 },
+    fareTourismMult: { free: 1.2, standard: 1.0, premium: 0.82 },
+  },
+  cable_car: {
+    label: 'Cable Car',
+    capPerCabin: 48,
+    minCabins: 2,
+    maxCabins: 4,
+    minutesPerTile: 0.36,
+    stormSensitive: true,
+    windHoldMinSeverity: 'storm',
+    baseOpCostPerCabin: 0.9,
+    fareRate: { free: 0, standard: 0.18, premium: 0.30 },
+    fareTourismMult: { free: 1.2, standard: 1.0, premium: 0.82 },
+  },
+  funicular: {
+    label: 'Funicular',
+    capPerCabin: 40,
+    minCabins: 2,
+    maxCabins: 4,
+    minutesPerTile: 0.55,
+    stormSensitive: false,
+    windHoldMinSeverity: 'tornado',
+    baseOpCostPerCabin: 0.75,
+    fareRate: { free: 0, standard: 0.15, premium: 0.26 },
+    fareTourismMult: { free: 1.2, standard: 1.0, premium: 0.82 },
+  },
+};
+
+const AERIAL_DESTINATION_SCORES: Readonly<Record<string, { score: number; label: string }>> = {
+  wonder: { score: 26, label: 'Monument Wonder' },
+  observation_tower: { score: 18, label: 'Observation Tower' },
+  cathedral: { score: 16, label: 'Cathedral' },
+  citadel: { score: 15, label: 'Citadel' },
+  museum: { score: 16, label: 'Museum' },
+  art_museum: { score: 18, label: 'Art Museum' },
+  natural_history_museum: { score: 18, label: 'Natural History Museum' },
+  grand_hotel: { score: 16, label: 'Grand Hotel' },
+  theme_park_gate: { score: 18, label: 'Theme Park' },
+  roller_coaster: { score: 16, label: 'Roller Coaster' },
+  ferris_wheel: { score: 14, label: 'Ferris Wheel' },
+  water_park: { score: 15, label: 'Water Park' },
+  neon_casino: { score: 14, label: 'Resort Casino' },
+  opera_house: { score: 15, label: 'Opera House' },
+  stadium: { score: 14, label: 'Stadium' },
+  arena: { score: 13, label: 'Arena' },
+  botanical_dome: { score: 14, label: 'Botanical Dome' },
+  zoo: { score: 13, label: 'Zoo' },
+  marina: { score: 12, label: 'Marina' },
+  park: { score: 6, label: 'Scenic Park' },
+};
+
+export function isAerialLineWindHeld(
+  ctx: Pick<WorldContext, 'weather' | 'activeDisaster'>,
+  line: AerialTransitLine
+): boolean {
+  const spec = AERIAL_MODE_SPECS[line.kind] ?? AERIAL_MODE_SPECS.gondola;
+  const midX = (line.from.x + line.to.x) * 0.5;
+  const midY = (line.from.y + line.to.y) * 0.5;
+  const hitsArea = (cx: number, cy: number, radius: number): boolean => {
+    const r = radius + 1.5;
+    return (
+      Math.hypot(line.from.x - cx, line.from.y - cy) <= r ||
+      Math.hypot(midX - cx, midY - cy) <= r ||
+      Math.hypot(line.to.x - cx, line.to.y - cy) <= r
+    );
+  };
+  for (const wc of ctx.weather ?? []) {
+    if (wc.type === 'tornado' && hitsArea(wc.x, wc.y, wc.radius ?? 4)) {
+      return true;
+    }
+    if (spec.stormSensitive && wc.type === 'storm' && hitsArea(wc.x, wc.y, wc.radius ?? 5)) {
+      return true;
+    }
+  }
+  const ad = ctx.activeDisaster;
+  if (
+    ad &&
+    ad.stage === 'impact' &&
+    ad.kind === 'hurricane' &&
+    spec.stormSensitive &&
+    hitsArea(ad.center.x, ad.center.y, 14)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function evaluateAerialDestinationAnchors(
+  ctx: Pick<WorldContext, 'tiles'>,
+  line: AerialTransitLine
+): { score: number; names: string[] } {
+  const h = ctx.tiles.length;
+  const w = ctx.tiles[0]?.length ?? 0;
+  const seenTiles = new Set<number>();
+  const names: string[] = [];
+  const seenNames = new Set<string>();
+  let rawScore = 0;
+
+  const pushName = (label: string) => {
+    if (!seenNames.has(label) && names.length < 4) {
+      seenNames.add(label);
+      names.push(label);
+    }
+  };
+
+  for (const endCoord of [line.from, line.to]) {
+    const minY = Math.max(0, endCoord.y - 6);
+    const maxY = Math.min(h - 1, endCoord.y + 6);
+    const minX = Math.max(0, endCoord.x - 6);
+    const maxX = Math.min(w - 1, endCoord.x + 6);
+    for (let ty = minY; ty <= maxY; ty++) {
+      const row = ctx.tiles[ty];
+      for (let tx = minX; tx <= maxX; tx++) {
+        if (Math.hypot(tx - endCoord.x, ty - endCoord.y) > 6) continue;
+        const idx = ty * MAP_SIZE + tx;
+        if (seenTiles.has(idx)) continue;
+        seenTiles.add(idx);
+        const t = row[tx];
+        if (!t || t.buildProgress < 80) continue;
+        if (!isMultiTilePrimary(t)) continue;
+        if (isMegaWonder(t.structure)) {
+          rawScore += 26;
+          pushName(STRUCTURE_DEFS[t.structure]?.label ?? 'Grand Wonder');
+          continue;
+        }
+        if (t.structure === 'ruins' && t.ruinKind === 'archaeological_park') {
+          rawScore += 12;
+          pushName('Archaeological Park');
+          continue;
+        }
+        if (t.structure === 'cemetery' && t.cemeteryConsecrated) {
+          rawScore += 8;
+          pushName('Memorial Park');
+          continue;
+        }
+        const entry = AERIAL_DESTINATION_SCORES[t.structure];
+        if (entry) {
+          rawScore += entry.score;
+          pushName(entry.label);
+        }
+      }
+    }
+  }
+
+  const tA = ctx.tiles[line.from.y]?.[line.from.x];
+  const tB = ctx.tiles[line.to.y]?.[line.to.x];
+  if (Math.max(tA?.elevation ?? 0, tB?.elevation ?? 0) >= 3) {
+    rawScore += 10;
+    pushName('Alpine Summit');
+  }
+
+  return { score: Math.min(100, rawScore), names };
+}
+
 /**
  * Evaluates all aerial transit lines: prunes orphaned lines, stamps transit coverage & land value around
- * active terminals, and calculates alpine/scenic tourism Gold & commuter ridership.
+ * active terminals, applies storm wind-holds, and calculates destination-anchored tourism & ridership.
  */
 export function evaluateAerialTransitNetwork(ctx: WorldContext): AerialEvalResult {
   const tourismGoldByCiv = new Map<number, number>();
@@ -494,10 +681,38 @@ export function evaluateAerialTransitNetwork(ctx: WorldContext): AerialEvalResul
     }
     kept.push(line);
 
+    const spec = AERIAL_MODE_SPECS[line.kind] ?? AERIAL_MODE_SPECS.gondola;
+    line.cabins = Math.max(spec.minCabins, Math.min(spec.maxCabins, Math.round(line.cabins || spec.minCabins)));
+    const fareTier = line.fareTier ?? 'standard';
+    const capLevel = Math.max(1, Math.min(4, Math.round(line.capacityLevel ?? 1))) as 1 | 2 | 3 | 4;
+
     const active = tA.buildProgress >= 80 && tB.buildProgress >= 80 && tA.powered !== false && tB.powered !== false;
     if (!active) {
+      line.windHold = false;
       line.riders = 0;
       line.dailyTourists = 0;
+      line.fareRevenue = 0;
+      line.operatingCost = 0;
+      line.peakLoadPct = 0;
+      line.overcrowded = false;
+      line.headwayMin = 0;
+      continue;
+    }
+
+    const dest = evaluateAerialDestinationAnchors(ctx, line);
+    line.destinationScore = dest.score;
+    line.destinationNames = dest.names;
+
+    const windHold = isAerialLineWindHeld(ctx, line);
+    line.windHold = windHold;
+    if (windHold) {
+      line.riders = 0;
+      line.dailyTourists = 0;
+      line.fareRevenue = 0;
+      line.peakLoadPct = 0;
+      line.overcrowded = false;
+      line.headwayMin = 0;
+      line.operatingCost = Number((line.cabins * spec.baseOpCostPerCabin * 0.4).toFixed(2));
       continue;
     }
 
@@ -534,12 +749,28 @@ export function evaluateAerialTransitNetwork(ctx: WorldContext): AerialEvalResul
       }
     }
     const kindBonus = line.kind === 'cable_car' ? 1.35 : line.kind === 'funicular' ? 1.25 : 1.0;
-    const scenicTourists = Math.round((8 + elevDelta * 7 + (crossesWater ? 6 : 0) + span * 0.45) * kindBonus);
-    const gold = Number(((scenicTourists * 0.16) + (elevDelta >= 2 ? 1.4 : 0)).toFixed(2));
+    const capMult = getTransitCapacityLevelMult(capLevel);
+    const fareElasticity = spec.fareTourismMult[fareTier];
+    const baseScenic = 2 + elevDelta * 2 + (crossesWater ? 3 : 0) + Math.min(6, span * 0.25);
+    const destBoost = 1 + dest.score * 0.045;
+    const cabinsFactor = Math.min(1.8, 0.8 + (line.cabins * spec.capPerCabin * capMult) / 140);
+    const scenicTourists = Math.max(
+      1,
+      Math.round(baseScenic * destBoost * fareElasticity * kindBonus * cabinsFactor)
+    );
+    const goldPerTourist = fareTier === 'free' ? 0.1 : fareTier === 'premium' ? 0.24 : 0.18;
+    const gold = Number((scenicTourists * goldPerTourist + (dest.score >= 20 ? 1.2 : 0)).toFixed(2));
     line.dailyTourists = scenicTourists;
-    if (line.riders === undefined) {
-      line.riders = Math.round(scenicTourists * 1.4);
+    if (line.riders === undefined || line.riders === 0) {
+      line.riders = Math.round(scenicTourists * 1.35);
     }
+    const pairs = Math.max(1, Math.floor(line.cabins / 2));
+    line.headwayMin = Number(Math.max(2, (span * spec.minutesPerTile * 2) / pairs).toFixed(1));
+    const capacity = Math.max(1, Math.round(line.cabins * spec.capPerCabin * capMult));
+    line.peakLoadPct = Math.min(160, Math.round(((line.riders ?? 0) / capacity) * 100));
+    line.overcrowded = line.peakLoadPct >= 100;
+    line.fareRevenue = Number(((line.riders ?? 0) * spec.fareRate[fareTier]).toFixed(2));
+    line.operatingCost = Number((line.cabins * spec.baseOpCostPerCabin * (0.85 + 0.15 * capLevel)).toFixed(2));
 
     tourismGoldByCiv.set(line.ownerCivId, (tourismGoldByCiv.get(line.ownerCivId) ?? 0) + gold);
     ridersByCiv.set(line.ownerCivId, (ridersByCiv.get(line.ownerCivId) ?? 0) + (line.riders ?? 0));

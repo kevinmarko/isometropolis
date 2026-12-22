@@ -430,7 +430,20 @@ export function evaluateBusinessEcosystem(
   const magnets: Tile[] = [];
   const plazas: Tile[] = [];
   const activePorts: Tile[] = [];
-  let hasLogisticsHub = false;
+  interface HubNode {
+    tile: Tile;
+    reach: number;
+    remainingCap: number;
+  }
+  const logisticsHubs: HubNode[] = [];
+  const supplierRemaining = new Map<Tile, number>();
+  const supplierDefaultCap = (t: Tile): number => {
+    const st = t.structure;
+    if (st === 'cargo_seaport' || st === 'cargo_quay') return 12;
+    const lv = Math.max(1, Math.min(4, Math.round(t.level || 1)));
+    if (st in UPSTREAM_INPUT_NEEDED) return 6 * lv;
+    return 4 * lv;
+  };
 
   let hospitalityCount = 0;
   let retailCount = 0;
@@ -456,6 +469,7 @@ export function evaluateBusinessEcosystem(
         em.push('fresh_seafood_game');
       }
       if (em.length > 0) {
+        supplierRemaining.set(t, supplierDefaultCap(t));
         for (let k = 0; k < em.length; k++) {
           const c = em[k];
           commoditySupplierCounts.set(c, (commoditySupplierCounts.get(c) ?? 0) + 1);
@@ -469,7 +483,16 @@ export function evaluateBusinessEcosystem(
       }
     }
 
-    if (st === 'warehouse' || st === 'freight_depot' || st === 'logistics_hub') hasLogisticsHub = true;
+    if (
+      !vac &&
+      t.buildProgress >= 100 &&
+      (st === 'warehouse' || st === 'freight_depot' || st === 'rail_transfer_yard' || st === 'logistics_hub') &&
+      tileHasDeliveryAccess(tiles, t)
+    ) {
+      const reach = st === 'logistics_hub' ? 34 : st === 'rail_transfer_yard' ? 30 : st === 'freight_depot' ? 24 : 18;
+      const cap = st === 'logistics_hub' ? 24 : st === 'rail_transfer_yard' ? 18 : st === 'freight_depot' ? 14 : 8;
+      logisticsHubs.push({ tile: t, reach, remainingCap: cap });
+    }
 
     if (st === 'house' || st === 'townhouse' || st === 'villa' || st === 'apartment') {
       homes.push(t);
@@ -534,13 +557,80 @@ export function evaluateBusinessEcosystem(
           arr = [];
           commoditySuppliersList.set(imp, arr);
         }
-        for (const pTile of activePorts) arr.push(pTile);
+        for (const pTile of activePorts) {
+          if (!supplierRemaining.has(pTile)) supplierRemaining.set(pTile, 12);
+          arr.push(pTile);
+        }
       }
     }
   }
 
   const hasSupplyBlockage = (civ.supplyChainReport?.stockoutBuildingCount ?? 0) > commercials.length * 0.5;
-  const maxFreightDist = hasLogisticsHub ? 36 : 24;
+  let hubRelayedCount = 0;
+  let outOfReachCount = 0;
+  let capacityShortfallCount = 0;
+
+  const matchSpatialSupply = (
+    consumer: Tile,
+    kind: CommodityKind,
+    directRange: number
+  ): 'direct' | 'hub' | 'out_of_reach' | 'no_capacity' | 'none' => {
+    const srcs = commoditySuppliersList.get(kind);
+    if (!srcs || srcs.length === 0) return 'none';
+    let bestDirect: Tile | null = null;
+    let bestDirectDist = Infinity;
+    let bestRelay: { src: Tile; hub: HubNode; score: number } | null = null;
+    let sawReachableFull = false;
+
+    for (let si = 0; si < srcs.length; si++) {
+      const s = srcs[si];
+      const rem = supplierRemaining.get(s) ?? 0;
+      const dist = Math.abs(s.x - consumer.x) + Math.abs(s.y - consumer.y);
+      if (dist <= directRange) {
+        if (rem > 0) {
+          if (dist < bestDirectDist) {
+            bestDirectDist = dist;
+            bestDirect = s;
+          }
+        } else {
+          sawReachableFull = true;
+        }
+        continue;
+      }
+      for (let hi = 0; hi < logisticsHubs.length; hi++) {
+        const hub = logisticsHubs[hi];
+        const d1 = Math.abs(s.x - hub.tile.x) + Math.abs(s.y - hub.tile.y);
+        const d2 = Math.abs(hub.tile.x - consumer.x) + Math.abs(hub.tile.y - consumer.y);
+        if (d1 <= hub.reach && d2 <= hub.reach) {
+          if (rem > 0 && hub.remainingCap > 0) {
+            const score = d1 + d2;
+            if (!bestRelay || score < bestRelay.score) {
+              bestRelay = { src: s, hub, score };
+            }
+          } else {
+            sawReachableFull = true;
+          }
+        }
+      }
+    }
+
+    if (bestDirect) {
+      supplierRemaining.set(bestDirect, (supplierRemaining.get(bestDirect) ?? 1) - 1);
+      return 'direct';
+    }
+    if (bestRelay) {
+      supplierRemaining.set(bestRelay.src, (supplierRemaining.get(bestRelay.src) ?? 1) - 1);
+      bestRelay.hub.remainingCap -= 1;
+      hubRelayedCount++;
+      return 'hub';
+    }
+    if (sawReachableFull) {
+      capacityShortfallCount++;
+      return 'no_capacity';
+    }
+    outOfReachCount++;
+    return 'out_of_reach';
+  };
 
   // Evaluate Stage 2 B2B upstream input matching (run refineries first so downstream freight/industry sees refined_fuel)
   const orderedProcessors = [
@@ -555,29 +645,26 @@ export function evaluateBusinessEcosystem(
     const needed = UPSTREAM_INPUT_NEEDED[p.structure] ?? [];
     const connected = tileHasDeliveryAccess(tiles, p);
     const matchedKinds: string[] = [];
+    let procOutOfReach = false;
+    let procNoCapacity = false;
     for (const rawKind of needed) {
       commodityBuyerCounts.set(rawKind, (commodityBuyerCounts.get(rawKind) ?? 0) + 1);
       if (!connected) continue;
-      const srcs = commoditySuppliersList.get(rawKind);
-      if (!srcs) continue;
-      let withinReach = false;
-      for (let si = 0; si < srcs.length; si++) {
-        const s = srcs[si];
-        const dist = Math.abs(s.x - p.x) + Math.abs(s.y - p.y);
-        if (dist <= maxFreightDist || hasLogisticsHub) {
-          withinReach = true;
-          break;
-        }
-      }
-      if (withinReach) {
+      const mRes = matchSpatialSupply(p, rawKind, 24);
+      if (mRes === 'direct' || mRes === 'hub') {
         matchedKinds.push(COMMODITY_META[rawKind].shortLabel);
         if (!hasSupplyBlockage) {
           commodityLinkedBuyers.set(rawKind, (commodityLinkedBuyers.get(rawKind) ?? 0) + 1);
         }
+      } else if (mRes === 'out_of_reach') {
+        procOutOfReach = true;
+      } else if (mRes === 'no_capacity') {
+        procNoCapacity = true;
       }
     }
     if (p.structure === 'refinery' && matchedKinds.length > 0 && !isVacant(p)) {
       commoditySupplierCounts.set('refined_fuel', (commoditySupplierCounts.get('refined_fuel') ?? 0) + 1);
+      supplierRemaining.set(p, supplierDefaultCap(p));
       let refArr = commoditySuppliersList.get('refined_fuel');
       if (!refArr) {
         refArr = [];
@@ -601,7 +688,11 @@ export function evaluateBusinessEcosystem(
         ? `B2B Linked: receives ${matchedKinds.join(' + ')} → makes ${produced.join(' & ')} (+${pct}% output)`
         : !connected
           ? `No street/rail delivery dock connected yet (makes ${produced.join(' & ')})`
-          : `Needs upstream ${needed.map((k) => COMMODITY_META[k].shortLabel).join(' or ')} supplier for +16–28% B2B boost`;
+          : procNoCapacity
+            ? `Reachable suppliers/hubs are at full capacity — build another supplier or Logistics Hub`
+            : procOutOfReach
+              ? `Supplier too far (>24 tiles) — add a Warehouse or Logistics Hub within reach`
+              : `Needs upstream ${needed.map((k) => COMMODITY_META[k].shortLabel).join(' or ')} supplier for +16–28% B2B boost`;
     tileBonuses.set(p, { outputMult: Number(mult.toFixed(2)), note });
   }
 
@@ -621,10 +712,12 @@ export function evaluateBusinessEcosystem(
 
     for (const want of sought) {
       commodityBuyerCounts.set(want, (commodityBuyerCounts.get(want) ?? 0) + 1);
-      const count = commoditySupplierCounts.get(want) ?? 0;
-      if (count > 0 && connected && !hasSupplyBlockage) {
-        commodityLinkedBuyers.set(want, (commodityLinkedBuyers.get(want) ?? 0) + 1);
-        stockedLabels.push(COMMODITY_META[want].shortLabel);
+      if (connected && !hasSupplyBlockage) {
+        const mRes = matchSpatialSupply(c, want, 22);
+        if (mRes === 'direct' || mRes === 'hub') {
+          commodityLinkedBuyers.set(want, (commodityLinkedBuyers.get(want) ?? 0) + 1);
+          stockedLabels.push(COMMODITY_META[want].shortLabel);
+        }
       }
     }
 
@@ -811,6 +904,9 @@ export function evaluateBusinessEcosystem(
     hospitalityFootfallBonusPct:
       hospitalityEvaluated > 0 ? Math.round(totalHospitalityFootfallPct / hospitalityEvaluated) : 0,
     weightedOutputMult,
+    hubRelayedCount,
+    outOfReachCount,
+    capacityShortfallCount,
     sectors: {
       hospitalityCount,
       retailCount,

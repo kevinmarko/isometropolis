@@ -60,6 +60,7 @@ function eventCardHtml(ev: CityEvent): string {
   return `<div class="event-card" data-event-id="${ev.id}">
     <div class="event-card-head">
       <strong>${info.icon} ${esc(ev.title)}</strong>
+      ${ev.isBlockbuster ? '<span class="event-chip">✨ Blockbuster Set</span>' : ''}
       <span class="event-chip">${esc(EVENT_PHASE_LABEL[ev.phase])}</span>
       <button type="button" class="mini-btn" data-event-jump="${ev.x},${ev.y}" title="Close this window and centre the map on the event">Show on map (${ev.x},${ev.y})</button>
     </div>
@@ -76,10 +77,10 @@ function nextHtml(v: EventSurgeVenue): string {
 }
 
 const SPECTACLE_BLURB: Readonly<Record<SpectacleKind, string>> = {
-  parade: 'Floats march down your streets and squares',
-  regatta: 'Sailboats race round a course from your berths or docks',
-  harbor_fireworks: 'Fireworks burst over the harbor',
-  drone_show: 'Lit-up drones draw shapes over a landmark, after dark',
+  parade: 'Floats march down streets (+12% Tourism, +4 Mood, +5 Mayor Approval)',
+  regatta: 'Sailboats race between berths (+22% Tourism, +4 Mood, +4 Mayor Approval)',
+  harbor_fireworks: 'Fireworks burst over harbor (+20% Tourism, +6 Mood, +5 Mayor Approval)',
+  drone_show: 'Drones light up a landmark after dark (+32% Tourism, +5 Mood, +6 Mayor Approval)',
 };
 
 function spectacleButtonHtml(kind: SpectacleKind, availability: ReturnType<typeof cachedSpectacleAvailability> | null, at: string): string {
@@ -101,9 +102,12 @@ function spectacleButtonHtml(kind: SpectacleKind, availability: ReturnType<typeo
 export function spectacleRowHtml(ctx: WorldContext | undefined, civId: number): string {
   const civ = ctx?.getCiv(civId);
   const at = civ?.capital ? `${civ.capital.x},${civ.capital.y}` : '';
+  const py = ctx ? Math.max(1, Math.floor(Number.isFinite(ctx.paceYear) ? ctx.paceYear : 1)) : 1;
+  const yearsUntil = Math.max(0, Math.ceil(py / 4) * 4 - py);
+  const preElection = Boolean(ctx && yearsUntil <= 1);
   const buttons = TRIGGERABLE_SPECTACLES.map((k) => spectacleButtonHtml(k, ctx && civ ? cachedSpectacleAvailability(ctx, civId, k, civ.capital?.x, civ.capital?.y) : null, at)).join('');
   return `<div class="spectacle-row">
-    <div class="slider-header"><h3>🎉 Host a spectacle</h3><span class="insp-k">pays you back a little when it ends</span></div>
+    <div class="slider-header"><h3>🎉 Host a spectacle</h3><span class="insp-k">boosts Tourism, Happiness &amp; Mayor Approval${preElection ? ' (×1.5 Election-Year Approval!)' : ''}</span></div>
     <div class="spectacle-options">${buttons}</div>
   </div>`;
 }
@@ -170,7 +174,7 @@ export function venueEventDetailHtml(ev: CityEvent | undefined, venue: EventSurg
       .slice(0, 3)
       .map((i) => `<div class="insp-k event-insp-issue">⚠️ ${esc(i.title)}. ${esc(i.fix)}</div>`)
       .join('');
-    return `<div class="insp-k"><strong>${info.icon} ${esc(ev.title)}</strong> · ${esc(EVENT_PHASE_LABEL[ev.phase])} · ${fmt(ev.attendance)} people</div>${
+    return `<div class="insp-k"><strong>${info.icon} ${esc(ev.title)}</strong>${ev.isBlockbuster ? ' ✨ Blockbuster Set' : ''} · ${esc(EVENT_PHASE_LABEL[ev.phase])} · ${fmt(ev.attendance)} people</div>${
       issues || '<div class="insp-k event-ok">Running smoothly: roads, transit and police are coping.</div>'
     }`;
   }

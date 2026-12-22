@@ -27,7 +27,7 @@ import {
 import { evaluateBusinessEcosystem } from './businessEcosystem.ts';
 import { stepDeathcareTick } from './deathcare.ts';
 import { stepHomelessnessTick } from './homelessness.ts';
-import { evaluateMayorApproval, mayorTaxMultiplier } from './mayor.ts';
+import { evaluateMayorApproval, getMayorMandateModifiers, mayorTaxMultiplier } from './mayor.ts';
 import { ensureCivSupplyEconomy, refreshExportContracts, stepExportContractsTick } from './exportContracts.ts';
 import { stampOrdinanceLooks } from './ordinanceLooks.ts';
 import { type ElRailRampSyncSource, syncElRailRamps } from './elRailRamps.ts';
@@ -2692,6 +2692,7 @@ interface CivAccum {
   utilSourceMw: number;
   highValueTileCount: number;
   inclusionaryTileCount: number;
+  rentStabilizedTileCount: number;
   jobsAvailable: number;
   resCount: number;
   comCount: number;
@@ -2764,6 +2765,7 @@ class CivAccumState implements CivAccum {
   utilSourceMw: number;
   highValueTileCount: number;
   inclusionaryTileCount: number;
+  rentStabilizedTileCount: number;
   jobsAvailable: number;
   resCount: number;
   comCount: number;
@@ -2829,6 +2831,7 @@ class CivAccumState implements CivAccum {
     this.utilSourceMw = 0;
     this.highValueTileCount = 0;
     this.inclusionaryTileCount = 0;
+    this.rentStabilizedTileCount = 0;
     this.jobsAvailable = 0;
     this.resCount = 0;
     this.comCount = 0;
@@ -3293,6 +3296,10 @@ function emitStructureStamps(
       if (t.falloutUntil !== undefined) {
         stampField(cx, cy, FALLOUT_RADIUS, pollGrid, falloutPollution(t, totalTicks));
       }
+      if (t.ruinKind === 'archaeological_park') {
+        stampField(cx, cy, scaleStampRadius(4, rMult), lvBonusGrid, 16 * pMult);
+        stampField(cx, cy, scaleStampRadius(3, rMult), pollGrid, -6 * pMult);
+      }
       break;
     case 'landfill': {
       const nuis = landfillNuisanceScale(t);
@@ -3699,7 +3706,12 @@ function emitStructureStamps(
       stampField(cx, cy, scaleStampRadius(4, svcRadMult), lvBonusGrid, 18 * svcPeakMult);
       break;
     case 'cemetery':
-      stampField(cx, cy, 4, lvBonusGrid, 8);
+      if (t.cemeteryConsecrated) {
+        stampField(cx, cy, 5, lvBonusGrid, 18);
+        stampField(cx, cy, 4, pollGrid, -6);
+      } else {
+        stampField(cx, cy, 4, lvBonusGrid, 8);
+      }
       break;
     case 'crematorium':
       stampField(cx, cy, 3, pollGrid, 4 * cleanAirMult);
@@ -6176,9 +6188,10 @@ export function evaluateCitySystems(
       const historicBonus = t.historic ? 6 + (owner?.ordinances?.historic_zone ? 5 : 0) : 0;
       const baseLv = t.elevation === 0 ? 45 : 34 + t.fertility * 0.14;
       const lvCap = lvBonusGrid[idx] > 54 ? 54 : lvBonusGrid[idx];
+      const rentStabLvDampener = district?.policies.rentStabilization && baseLv + lvCap >= 65 ? 4 : 0;
       // Service debt: an occupied home loses value for each service it only reaches far away or at reduced strength.
       const svcDebt = serviceLvDebt !== null ? serviceLvDebt[idx] : 0;
-      const rawLv = Math.round(baseLv + lvCap + cleanAirBonus + districtLvBonus + historicBonus - poll * 0.55 - svcDebt - (owner ? sewageLandValuePenalty(owner, st) : 0));
+      const rawLv = Math.round(baseLv + lvCap + cleanAirBonus + districtLvBonus + historicBonus - rentStabLvDampener - poll * 0.55 - svcDebt - (owner ? sewageLandValuePenalty(owner, st) : 0));
       t.landValue = rawLv < 5 ? 5 : rawLv > 100 ? 100 : rawLv;
       if (st !== 'none') {
         t.missingUtility = computeTileMissingUtility(owner, t);
@@ -6470,6 +6483,9 @@ export function evaluateCitySystems(
         }
         if (d?.policies.inclusionaryZoning && t.elevation > 0) {
           acc.inclusionaryTileCount++;
+        }
+        if (d?.policies.rentStabilization && t.elevation > 0) {
+          acc.rentStabilizedTileCount++;
         }
       }
 
@@ -7062,7 +7078,9 @@ export function evaluateCitySystems(
       safePop <= 24 ? 0 : Number(((safePop - 24) * 0.045).toFixed(2));
     const inclusionaryShare =
       acc.landTileCount > 0 ? acc.inclusionaryTileCount / acc.landTileCount : 0;
-    const inclusionaryTaxMult = 1 - 0.08 * inclusionaryShare;
+    const rentStabShare =
+      acc.landTileCount > 0 ? acc.rentStabilizedTileCount / acc.landTileCount : 0;
+    const inclusionaryTaxMult = 1 - 0.08 * inclusionaryShare - 0.06 * rentStabShare;
     const rawTaxGold = civ.taxPolicy
       ? computeSplitTaxGoldPerTick(civ, {
           population: safePop,
@@ -7097,7 +7115,9 @@ export function evaluateCitySystems(
         ordinanceUpkeepPerTick + (budgetDeltaPct / 100) * (1.4 + safePop * 0.025)
       );
     }
-    ordinanceUpkeepPerTick = Number(ordinanceUpkeepPerTick.toFixed(2));
+    ordinanceUpkeepPerTick = Number(
+      (ordinanceUpkeepPerTick * getMayorMandateModifiers(civ).upkeepMult).toFixed(2)
+    );
 
     const totalShortages =
       acc.unroadedBuildings + acc.unwateredBuildings + acc.unpoweredBuildings + acc.joblessBuildings;

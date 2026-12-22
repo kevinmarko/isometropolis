@@ -8,12 +8,12 @@
  * Power plants and vehicles never need oil; the chip says so.
  */
 import type { EconomyBreakdown } from '../sim/civAi.ts';
-import { OIL_PRICE_GOLD, OIL_REFINED_PRICE_GOLD, OIL_SALE_FRACTION, oilSale } from '../sim/constants.ts';
+import { OIL_PRICE_GOLD, OIL_REFINED_PRICE_GOLD, OIL_SALE_FRACTION, oilSaleForPolicy } from '../sim/constants.ts';
 import { isOilToolVisible } from '../sim/mineSites.ts';
 import type { Civilization, Tile } from '../types.ts';
 import { formatChipRate } from './rateText.ts';
 
-type OilCiv = Pick<Civilization, 'oil'>;
+type OilCiv = Pick<Civilization, 'oil' | 'oilTradePolicy'>;
 type OilEconomy = Pick<EconomyBreakdown, 'oilPerTick' | 'oilSalesGoldPerTick' | 'oilRefined' | 'oilBurnedPerTick'>;
 
 /** What the top-bar oil chip shows. */
@@ -43,7 +43,7 @@ function oilOnSale(civ: OilCiv, econ: OilEconomy): number {
 export function oilNetPerTick(civ: OilCiv, econ: OilEconomy): number {
   if (civ.oil === undefined) return 0;
   const burned = Math.min(econ.oilBurnedPerTick, civ.oil);
-  return econ.oilPerTick - burned - oilSale(oilOnSale(civ, econ), econ.oilRefined).tons;
+  return econ.oilPerTick - burned - oilSaleForPolicy(oilOnSale(civ, econ), econ.oilRefined, civ.oilTradePolicy ?? 'export').tons;
 }
 
 /** The top-bar oil chip for this civ, from the economy breakdown the HUD already computed. */
@@ -52,7 +52,7 @@ export function oilChipView(civ: OilCiv, econ: OilEconomy): OilChipView {
   const has = civ.oil !== undefined;
   const pumped = has ? econ.oilPerTick : 0;
   const burned = has ? Math.min(econ.oilBurnedPerTick, stock) : 0;
-  const soldTons = has ? oilSale(oilOnSale(civ, econ), econ.oilRefined).tons : 0;
+  const soldTons = has ? oilSaleForPolicy(oilOnSale(civ, econ), econ.oilRefined, civ.oilTradePolicy ?? 'export').tons : 0;
   const salePct = Math.round(OIL_SALE_FRACTION * 100);
   const title = [
     `Oil: your Oil Derricks pump oil, and each tick ${salePct}% of the stockpile sells for gold at ${OIL_PRICE_GOLD} gold a ton, or ${OIL_REFINED_PRICE_GOLD} with a Refinery.`,

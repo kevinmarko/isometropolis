@@ -3,6 +3,7 @@ import { getDepartmentBudgetMult, isMultiTile, isMultiTilePrimary } from './cons
 import { isCrisisEnabled } from './crisisSettings.ts';
 import { evaluateFloodBarrierShield } from './canalsAndFlood.ts';
 import { getActiveDisasterModifiers, stepTelegraphedDisasterTick } from './telegraphedDisasters.ts';
+import { getSeaLevelSurgeProfile } from './seaLevel.ts';
 import type {
   Civilization,
   Coord,
@@ -194,18 +195,19 @@ function isGridCascadeFireStructure(st: StructureType): boolean {
  * True when `t` is a low-lying (`elevation === 1`) land tile within Chebyshev distance <= 2
  * of coastal or river water (`terrain === 'water' || terrain === 'deep_water'`).
  */
-function isVulnerableLowlandTile(tiles: Tile[][], t: Tile): boolean {
-  if (t.elevation !== 1) return false;
+function isVulnerableLowlandTile(tiles: Tile[][], t: Tile, reachBonus = 0, allowElev2AtEdge = false): boolean {
   if (t.terrain === 'water' || t.terrain === 'deep_water' || t.terrain === 'lava') return false;
+  if (t.elevation === 0 || t.elevation > (allowElev2AtEdge ? 2 : 1)) return false;
 
   const h = tiles.length;
-  const minY = Math.max(0, t.y - 2);
-  const maxY = Math.min(h - 1, t.y + 2);
+  const rad = t.elevation === 2 ? 1 : 2 + Math.max(0, reachBonus);
+  const minY = Math.max(0, t.y - rad);
+  const maxY = Math.min(h - 1, t.y + rad);
   for (let ny = minY; ny <= maxY; ny++) {
     const row = tiles[ny];
     if (!row) continue;
-    const minX = Math.max(0, t.x - 2);
-    const maxX = Math.min(row.length - 1, t.x + 2);
+    const minX = Math.max(0, t.x - rad);
+    const maxX = Math.min(row.length - 1, t.x + rad);
     for (let nx = minX; nx <= maxX; nx++) {
       const nt = row[nx];
       if (nt.terrain === 'water' || nt.terrain === 'deep_water') {
@@ -626,6 +628,9 @@ export function stepCascadingDisastersTick(
   const mapH = rows.length;
   let structureDestroyed = false;
   const inundatedThisTick = new Set<number>();
+  const seaCm = ctx.seaLevelCm ?? 0;
+  const surge = getSeaLevelSurgeProfile(seaCm);
+  const allowElev2AtEdge = seaCm >= 100;
 
   for (let wi = 0; wi < ctx.weather.length; wi++) {
     const w = ctx.weather[wi];
@@ -646,7 +651,7 @@ export function stepCascadingDisastersTick(
         if (dist > w.radius + 0.75) continue;
 
         const t = row[x];
-        if (!isVulnerableLowlandTile(rows, t)) continue;
+        if (!isVulnerableLowlandTile(rows, t, w.type === 'storm' ? surge.reachBonus : 0, w.type === 'storm' && allowElev2AtEdge)) continue;
 
         const prot = inspectLocalFloodProtection(rows, x, y);
         if (prot.protected) {
@@ -662,7 +667,7 @@ export function stepCascadingDisastersTick(
         const isTornadoCore =
           w.type === 'tornado' && dist <= Math.max(1.5, w.radius * 0.75);
         const baseChance = isTornadoCore ? 1.0 : w.type === 'tornado' ? 0.6 : 0.45;
-        const chance = (mobilized ? baseChance * 0.5 : baseChance) * (dMods ? Math.min(1.2, dMods.floodDamageMult) : 1);
+        const chance = (mobilized ? baseChance * 0.5 : baseChance) * (dMods ? Math.min(2.0, dMods.floodDamageMult) : 1);
         const shouldFlood =
           chance >= 1.0
             ? true
@@ -670,7 +675,7 @@ export function stepCascadingDisastersTick(
               chance;
         if (!shouldFlood) continue;
 
-        t.floodTimer = Math.max(t.floodTimer ?? 0, 3);
+        t.floodTimer = Math.max(t.floodTimer ?? 0, 3 + (w.type === 'storm' ? surge.durationBonus : 0));
         ctx.markTileDirty?.(x, y);
 
         const key = y * 4096 + x;

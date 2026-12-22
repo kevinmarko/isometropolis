@@ -15,10 +15,19 @@ import { stepRivalNews, type RivalNewsState } from './rivalNews.ts';
 import { MILESTONES, stepMilestonesTick } from './milestones.ts';
 import { captureTimelapseFrame, pushTimelapseFrame, sanitizeTimelapseFrames } from './timelapse.ts';
 import {
-  CONFIDENCE_VOTE_COST_GOLD,
+  applyCampaignPlankChoice,
+  applyMandatePerkChoice,
+  evaluateElectionCampaignDilemma,
   evaluateMayorApproval,
+  executeConfidenceVoteWithConcession,
+  getMayorMandateModifiers,
+  MANDATE_PERK_DEFS,
   stepMayorElectionAtPaceYear,
 } from './mayor.ts';
+import {
+  consecrateCemeteryOnTile,
+  toggleCemeteryTransferOnTile,
+} from './deathcare.ts';
 import { SEA_LEVEL_MAX_CM, stepSeaLevelTick } from './seaLevel.ts';
 import { generateCitizenFeed } from './citizenFeed.ts';
 import type { CanalStyle, MilestoneNotice, PlazaStyle } from '../types.ts';
@@ -56,9 +65,12 @@ import {
   createDefaultCurationState,
   createDefaultTourismReport,
   excavateRuinsTile,
+  fundRuinsDigOnTile,
   isCuratableLandmark,
   maybeDiscoverTunnelArtifact,
+  preserveArchaeologicalParkOnTile,
   slotArtifactInWorld,
+  swapRelicWithCiv,
   unslotArtifactInWorld,
   unslotArtifactsAtAnchor,
 } from './tourism.ts';
@@ -179,6 +191,8 @@ import {
   STREET_FESTIVAL_FAITH_COST,
   canTriggerStreetFestival,
   computeStreetFestivalBonuses,
+  evaluateDeityPerkTier,
+  getAspectMiracleBonus,
   getDeityModifiers,
   getMegaWonderUnlockStatus,
 } from './pantheon.ts';
@@ -252,6 +266,8 @@ import {
   isSanctionActiveBetween,
   SANCTION_TRADE_ROUTE_MULT,
   stepDiplomacyAndCompetitionTick,
+  toggleCarbonTariffBetween,
+  toggleClimateAccordBetween,
 } from './diplomacy.ts';
 import {
   FACTION_DEFS,
@@ -372,9 +388,9 @@ import { standDownCivicHazards } from './incidents.ts';
 import { cloneServiceFunding, createDefaultServiceFunding, normalizeFundingPct, normalizeServiceFunding } from './budget.ts';
 import { type BudgetProjection, computeBudgetProjection, stepBudgetTick } from './budgetSystem.ts';
 import { issueMegaprojectBond } from './finance.ts';
-import type { MegaprojectBondProjectId, ServiceFundingId } from '../types.ts';
+import type { MandatePerkId, MegaprojectBondProjectId, ResourceTradePolicy, ServiceFundingId } from '../types.ts';
 // [/feat-budget-emergency]
-import { applySpectacleRefunds, pendingSpectacleRefunds } from './spectacles.ts';
+import { applySpectacleRefunds, pendingSpectacleRefunds, tickSpectacleAfterglows } from './spectacles.ts';
 import { HOLIDAY_MIN_GAP_TICKS, resetEventsRuntime, stepEventsRealtime, stepEventsTick, triggerCityCelebration } from './events.ts';
 import { stepHappinessTick } from './happiness.ts';
 import { aiAcceptsPeaceOffer, cloneAiRivalryState, endAiWarsOnPlayer } from './aiRivalry.ts';
@@ -478,6 +494,7 @@ const ZONE_PROTECTED_INFRASTRUCTURE: ReadonlySet<StructureType> = new Set<Struct
 ]);
 import {
   AERIAL_COLORS,
+  AERIAL_MODE_SPECS,
   stampAerialStationTile,
   traceAerialChord,
   validateAerialLineDrag,
@@ -1462,27 +1479,7 @@ export class WorldState implements WorldContext {
   }
 
   private computeDeityPerkTier(civ: Civilization): number {
-    if (!civ.deityAspect) return 0;
-    if ((civ.deityPerkTier ?? 0) >= 3 || civ.era >= 3 || civ.population >= 65) return 3;
-    const favored = DEITY_ASPECT_DEFS[civ.deityAspect].favoredWonder;
-    let hasFavoredWonder = false;
-    for (let y = 0; y < MAP_SIZE && !hasFavoredWonder; y++) {
-      for (let x = 0; x < MAP_SIZE; x++) {
-        const t = this.tiles[y][x];
-        if (
-          t.ownerCivId === civ.id &&
-          t.structure === favored &&
-          t.buildProgress >= 100 &&
-          isMultiTilePrimary(t)
-        ) {
-          hasFavoredWonder = true;
-          break;
-        }
-      }
-    }
-    if (civ.era >= 2 && hasFavoredWonder) return 3;
-    if (civ.era >= 2 || civ.population >= 35 || hasFavoredWonder) return 2;
-    return 1;
+    return evaluateDeityPerkTier(this, civ).tier;
   }
 
   private syncChosenPantheonState(): void {
@@ -1709,6 +1706,16 @@ export class WorldState implements WorldContext {
 
     if (dilemma.isCrisis) {
       applyCouncilCrisisResolution(this, chosen, dilemma, choice, 1);
+    } else if (dilemma.kind === 'campaign_plank') {
+      applyCampaignPlankChoice(this, chosen, choice.id);
+      if (choice.factionDeltas) {
+        applyFactionDeltas(chosen, choice.factionDeltas, 1, dilemma.title);
+      }
+    } else if (dilemma.kind === 'mandate_perk') {
+      applyMandatePerkChoice(chosen, choice.id);
+      if (choice.factionDeltas) {
+        applyFactionDeltas(chosen, choice.factionDeltas, 1, dilemma.title);
+      }
     } else {
       if (choice.ordinanceId) {
         // Mayor's Council ordinance question: voting it in switches the ordinance on (skip redundant eval; we evaluate below).
@@ -2099,6 +2106,41 @@ export class WorldState implements WorldContext {
     return nextVal;
   }
 
+  public toggleCemeteryTransfer(x: number, y: number): { ok: boolean; transferring: boolean; message: string } {
+    if (!inBounds(x, y)) return { ok: false, transferring: false, message: 'Out of bounds.' };
+    const chosen = this.getChosenCiv();
+    const res = toggleCemeteryTransferOnTile(this, chosen, x, y);
+    if (res.ok) {
+      this.markTileDirty(x, y);
+      evaluateCitySystems(this, { reuseBorders: true });
+      this.addChronicle(`🪦 ${res.message}`, 'info', { x, y });
+    }
+    return res;
+  }
+
+  public consecrateCemeteryMemorial(x: number, y: number): { ok: boolean; message: string } {
+    if (!inBounds(x, y)) return { ok: false, message: 'Out of bounds.' };
+    const chosen = this.getChosenCiv();
+    const t = this.tiles[y][x];
+    const ox = t.multiTileOrigin ? t.multiTileOrigin.x : x;
+    const oy = t.multiTileOrigin ? t.multiTileOrigin.y : y;
+    const { w: mw, h: mh } = getMultiTileSize(t);
+    const scope: number[] = [];
+    for (let dy = 0; dy < mh; dy++) {
+      for (let dx = 0; dx < mw; dx++) {
+        if (inBounds(ox + dx, oy + dy)) scope.push((oy + dy) * MAP_SIZE + (ox + dx));
+      }
+    }
+    const histCap = captureForEdit(this, scope);
+    const res = consecrateCemeteryOnTile(this, chosen, x, y);
+    if (res.ok) {
+      this.pushEditHistory('Consecrate Historic Memorial Park', histCap);
+      evaluateCitySystems(this, { reuseBorders: true });
+      this.addChronicle(`🏛️ ${res.message}`, 'good', { x: ox, y: oy });
+    }
+    return res;
+  }
+
   /**
    * Rerolls (or sets) the architecture of the finished building at (x, y), the Living Inspector's Reroll / Pick.
    * `seed` undefined cycles to the next roll, 0 restores the original design. Costs `LOT_DESIGN_COST` gold unless
@@ -2382,6 +2424,24 @@ export class WorldState implements WorldContext {
     return executeEnvoyMission(this, targetCivId, mission, actorCivId);
   }
 
+  public setResourceTradePolicy(
+    resource: 'coal' | 'oil',
+    policy: ResourceTradePolicy,
+    civId = this.chosenCivId
+  ): boolean {
+    if (policy !== 'export' && policy !== 'balanced' && policy !== 'reserve') return false;
+    const civ = this.getCiv(civId);
+    if (!civ) return false;
+    if (resource === 'coal') civ.coalTradePolicy = policy;
+    else civ.oilTradePolicy = policy;
+    this.addChronicle(
+      `📦 ${civ.name} set ${resource === 'coal' ? 'Coal' : 'Oil'} trade policy to ${policy.toUpperCase()}.`,
+      'info',
+      civ.capital ?? undefined
+    );
+    return true;
+  }
+
   public toggleRivalSanction(
     targetCivId: number,
     actorCivId = this.chosenCivId
@@ -2389,6 +2449,33 @@ export class WorldState implements WorldContext {
     const res = toggleTradeSanction(this, targetCivId, actorCivId);
     if (res.ok) {
       this.worldTension = evaluateWorldTension(this);
+      this.rebuildTradeRoutes(false);
+      this.newsFeed = generateCityHeadlines(this);
+    }
+    return res;
+  }
+
+  public toggleClimateAccord(
+    targetCivId: number,
+    actorCivId = this.chosenCivId
+  ): { ok: boolean; active: boolean; message: string } {
+    const res = toggleClimateAccordBetween(this, actorCivId, targetCivId);
+    if (res.ok) {
+      stepSeaLevelTick(this, false);
+      this.rebuildTradeRoutes(false);
+      this.newsFeed = generateCityHeadlines(this);
+    }
+    return res;
+  }
+
+  public toggleCarbonTariff(
+    targetCivId: number,
+    actorCivId = this.chosenCivId
+  ): { ok: boolean; active: boolean; message: string } {
+    const res = toggleCarbonTariffBetween(this, actorCivId, targetCivId);
+    if (res.ok) {
+      this.rebuildTradeRoutes(false);
+      this.newsFeed = generateCityHeadlines(this);
     }
     return res;
   }
@@ -2431,7 +2518,10 @@ export class WorldState implements WorldContext {
     return sc;
   }
 
-  public callMayorConfidenceVote(civId = this.chosenCivId): {
+  public callMayorConfidenceVote(
+    civId = this.chosenCivId,
+    concessionFactionId?: FactionId
+  ): {
     ok: boolean;
     votePct: number;
     won: boolean;
@@ -2441,42 +2531,28 @@ export class WorldState implements WorldContext {
     if (!civ || !civ.isAlive) {
       return { ok: false, votePct: 0, won: false, message: 'No active city found.' };
     }
-    if (civ.mayorTermStatus !== 'probation') {
-      return {
-        ok: false,
-        votePct: 0,
-        won: false,
-        message: 'Confidence Votes can only be called while the administration is on Probation.',
-      };
+    const res = executeConfidenceVoteWithConcession(this, civ, concessionFactionId);
+    if (res.ok) {
+      evaluateCitySystems(this, { reuseBorders: true });
+      this.newsFeed = generateCityHeadlines(this);
+      this.citizenFeed = generateCitizenFeed(this);
     }
-    if (!this.infiniteMana && civ.gold < CONFIDENCE_VOTE_COST_GOLD) {
-      return {
-        ok: false,
-        votePct: 0,
-        won: false,
-        message: `Need ${CONFIDENCE_VOTE_COST_GOLD} Gold to convene a Confidence Vote.`,
-      };
-    }
-    if (!this.infiniteMana) civ.gold -= CONFIDENCE_VOTE_COST_GOLD;
-    const preReport = evaluateMayorApproval(this, civ, [], false);
-    const votePct = Math.max(5, Math.min(98, Math.round(preReport.approval)));
-    const won = votePct >= 50;
-    civ.lastElectionVotePct = votePct;
-    let msg: string;
-    if (won) {
-      const prevWins = Number.isFinite(civ.electionsWon) ? Math.max(0, Math.floor(civ.electionsWon!)) : 0;
-      civ.electionsWon = Math.max(1, prevWins + 1);
-      civ.mayorTermStatus = 'mandate';
-      msg = `🗳️ Confidence Vote passed (${votePct}%)! Mandate restored (+6% tax yield).`;
-      this.addChronicle(msg, 'good', civ.capital ?? undefined);
-    } else {
-      civ.mayorTermStatus = 'probation';
-      msg = `🗳️ Confidence Vote fell short (${votePct}%). Lift citizen mood or lobby Council factions above 50%.`;
-      this.addChronicle(msg, 'warn', civ.capital ?? undefined);
-    }
+    return res;
+  }
+
+  public selectMayorMandatePerk(perkId: MandatePerkId, civId = this.chosenCivId): boolean {
+    const civ = this.getCiv(civId);
+    if (!civ || !civ.isAlive || civ.mayorTermStatus !== 'mandate') return false;
+    if (!(perkId in MANDATE_PERK_DEFS)) return false;
+    civ.mayorMandatePerk = perkId;
     evaluateMayorApproval(this, civ, [], false);
-    this.citizenFeed = generateCitizenFeed(this);
-    return { ok: true, votePct, won, message: msg };
+    evaluateCitySystems(this, { reuseBorders: true });
+    this.addChronicle(
+      `🏛️ Mandate Perk activated: ${MANDATE_PERK_DEFS[perkId].label} (${MANDATE_PERK_DEFS[perkId].shortLabel}).`,
+      'good',
+      civ.capital ?? undefined
+    );
+    return true;
   }
 
   public toggleDistrictPolicy(districtId: number, policy: keyof DistrictPolicies): boolean {
@@ -2867,7 +2943,7 @@ export class WorldState implements WorldContext {
               : 3.5 + (eraWeight(a.era) + eraWeight(b.era)) * 0.5;
         const allianceMult = rel === 'alliance' ? 1.25 : 1.0;
         const hsrBonus = 1 + Math.min(0.25, ((a.hsrBorderLinks ?? 0) + (b.hsrBorderLinks ?? 0)) * 0.05);
-        const diploTradeMult = getBilateralTradeMultiplier(a, b) * resourceTradeMult * hsrBonus;
+        const diploTradeMult = getBilateralTradeMultiplier(a, b, this) * resourceTradeMult * hsrBonus;
         const sanctionBaked = isSanctionActiveBetween(a, b);
         const relicMult =
           mode === 'sea' && (a.id === this.chosenCivId || b.id === this.chosenCivId)
@@ -3316,6 +3392,8 @@ export class WorldState implements WorldContext {
     t.builtYear = undefined; // a rebuilt lot is a new building: neighborhoods.ts re-stamps its age
     t.vacantSince = undefined; // a bulldozed closed building must not board up whatever is built there next
     t.cemeteryUsed = undefined;
+    t.cemeteryTransferring = undefined;
+    t.cemeteryConsecrated = undefined;
     t.hasEncampment = undefined;
     removeSkybridgesAt(this, x, y); // a demolished high-rise takes its skybridges with it (either endpoint)
     t.skybridgeTo = undefined;
@@ -4860,6 +4938,75 @@ export class WorldState implements WorldContext {
     return true;
   }
 
+  public updateAerialLine(
+    lineId: string,
+    patch: Partial<Pick<AerialTransitLine, 'name' | 'color' | 'cabins' | 'fareTier' | 'capacityLevel'>>
+  ): boolean {
+    const line = this.aerialLines.find((l) => l.id === lineId);
+    if (!line) return false;
+    const spec = AERIAL_MODE_SPECS[line.kind] ?? AERIAL_MODE_SPECS.gondola;
+    if (patch.name !== undefined && patch.name.trim()) {
+      line.name = patch.name.trim().slice(0, 32);
+    }
+    if (patch.color !== undefined) {
+      line.color = patch.color;
+    }
+    if (patch.cabins !== undefined && Number.isFinite(patch.cabins)) {
+      line.cabins = Math.max(spec.minCabins, Math.min(spec.maxCabins, Math.round(patch.cabins)));
+    }
+    if (patch.capacityLevel !== undefined && Number.isFinite(patch.capacityLevel)) {
+      line.capacityLevel = Math.max(1, Math.min(MAX_TRANSIT_CAPACITY_LEVEL, Math.round(patch.capacityLevel))) as
+        | 1
+        | 2
+        | 3
+        | 4;
+    }
+    if (patch.fareTier === 'free' || patch.fareTier === 'standard' || patch.fareTier === 'premium') {
+      line.fareTier = patch.fareTier;
+    }
+    this.aerialLinesVersion++;
+    evaluateCitySystems(this, { reuseBorders: true });
+    return true;
+  }
+
+  public upgradeAerialLineCapacity(lineId: string):
+    | { ok: true; level: 1 | 2 | 3 | 4; cost: number }
+    | { ok: false; reason: string } {
+    this.finishWorldTick();
+    const line = this.aerialLines.find((l) => l.id === lineId);
+    if (!line) return { ok: false, reason: 'Aerial line not found.' };
+    if (line.ownerCivId !== this.chosenCivId) return { ok: false, reason: 'Can only upgrade your own aerial line.' };
+    const curLv = Math.max(1, Math.min(MAX_TRANSIT_CAPACITY_LEVEL, Math.round(line.capacityLevel || 1)));
+    if (curLv >= MAX_TRANSIT_CAPACITY_LEVEL) {
+      return { ok: false, reason: `${line.name ?? line.id} is already at maximum capacity (Lv.${MAX_TRANSIT_CAPACITY_LEVEL}).` };
+    }
+    const chosen = this.getChosenCiv();
+    const cost = this.infiniteMana ? 0 : transitLineUpgradeCost('gondola', curLv);
+    if (cost > 0 && chosen.gold < cost) {
+      return { ok: false, reason: `${chosen.name} needs ${cost}🪙 to upgrade ${line.name ?? line.id} capacity.` };
+    }
+    if (cost > 0) chosen.gold -= cost;
+    const nextLv = (curLv + 1) as 1 | 2 | 3 | 4;
+    line.capacityLevel = nextLv;
+    this.aerialLinesVersion++;
+    evaluateCitySystems(this, { reuseBorders: true });
+    this.addChronicle(
+      `🚡 Upgraded ${line.name ?? line.id} cabin haul capacity to Lv.${nextLv}${cost > 0 ? ` (-${cost}🪙)` : ''}.`,
+      'good',
+      line.from
+    );
+    return { ok: true, level: nextLv, cost };
+  }
+
+  public deleteAerialLine(lineId: string): boolean {
+    const before = this.aerialLines.length;
+    this.aerialLines = this.aerialLines.filter((l) => l.id !== lineId);
+    if (this.aerialLines.length === before) return false;
+    this.aerialLinesVersion++;
+    evaluateCitySystems(this, { reuseBorders: true });
+    return true;
+  }
+
   public planCorridor(req: Omit<CorridorDragRequest, 'roadStyle' | 'bridgeKind' | 'autoApproveTunnels'> & Partial<Pick<CorridorDragRequest, 'roadStyle' | 'bridgeKind' | 'autoApproveTunnels'>>): CorridorDragPlan {
     return planCorridorDrag(this, {
       roadStyle: this.activeRoadStyle,
@@ -5436,7 +5583,8 @@ export class WorldState implements WorldContext {
     );
     const chosenCouncilFaithMult =
       getFactionYieldModifiers(chosenPre).faithMult *
-      getCharterBuffModifiers(chosenPre).faithMult;
+      getCharterBuffModifiers(chosenPre).faithMult *
+      getMayorMandateModifiers(chosenPre).faithMult;
     if (!this.infiniteMana) {
       this.addFaith(2.5 * chosenDeityMods.faithRateMult * chosenCouncilFaithMult);
     }
@@ -5462,6 +5610,7 @@ export class WorldState implements WorldContext {
 
     for (const civ of this.civs) {
       if (!civ.isAlive) continue;
+      tickSpectacleAfterglows(civ);
       if (civ.deityAspect) {
         const tier = this.computeDeityPerkTier(civ);
         civ.deityPerkTier = Math.max(civ.deityPerkTier ?? 1, tier);
@@ -5589,6 +5738,17 @@ export class WorldState implements WorldContext {
           'info',
           chosenNow.capital ?? undefined
         );
+      } else {
+        const plankDilemma = evaluateElectionCampaignDilemma(this, chosenNow);
+        if (plankDilemma) {
+          this.pendingDilemmas.push(plankDilemma);
+          this.activeDilemma = this.pendingDilemmas[0] ?? null;
+          this.addChronicle(
+            `🗳️ ELECTION YEAR: ${plankDilemma.title} awaits your campaign pledge!`,
+            'info',
+            chosenNow.capital ?? undefined
+          );
+        }
       }
     }
 
@@ -5654,6 +5814,61 @@ export class WorldState implements WorldContext {
     const placed = autoCurateArtifactsInWorld(this, civId);
     if (placed > 0) evaluateCitySystems(this);
     return placed;
+  }
+
+  public fundRuinsDig(
+    x: number,
+    y: number
+  ): { ok: boolean; knowledgeGain?: number; artifactName?: string; message: string } {
+    this.finishWorldTick();
+    const civ = this.getChosenCiv();
+    if (!civ) return { ok: false, message: 'No active civilization.' };
+    const cap = captureForEdit(this, undefined);
+    const res = fundRuinsDigOnTile(this, civ, x, y);
+    if (!res.ok) return { ok: false, message: res.reason };
+    recalculateTerritories(this);
+    evaluateCitySystems(this);
+    this.pushEditHistory('Fund archaeological dig', cap);
+    return {
+      ok: true,
+      knowledgeGain: res.knowledgeGain,
+      artifactName: res.artifact.name,
+      message: `⛏️ Uncovered ${res.artifact.name} (+${res.knowledgeGain} Lore)!`,
+    };
+  }
+
+  public preserveArchaeologicalPark(
+    x: number,
+    y: number
+  ): { ok: boolean; message: string } {
+    this.finishWorldTick();
+    const civ = this.getChosenCiv();
+    if (!civ) return { ok: false, message: 'No active civilization.' };
+    const cap = captureForEdit(this, undefined);
+    const res = preserveArchaeologicalParkOnTile(this, civ, x, y);
+    if (!res.ok) return { ok: false, message: res.reason };
+    recalculateTerritories(this);
+    evaluateCitySystems(this);
+    this.pushEditHistory('Preserve archaeological park', cap);
+    return {
+      ok: true,
+      message: '🏛️ Consecrated Historic Archaeological Park (+16 Land Value, +8 Tourism).',
+    };
+  }
+
+  public swapDiplomaticRelic(
+    targetCivId: number,
+    giveId?: string,
+    takeId?: string
+  ): { ok: boolean; message: string } {
+    this.finishWorldTick();
+    const res = swapRelicWithCiv(this, this.chosenCivId, targetCivId, giveId, takeId);
+    if (!res.ok) return { ok: false, message: res.reason };
+    evaluateCitySystems(this, { reuseBorders: true });
+    return {
+      ok: true,
+      message: `🏺 Swapped ${res.given.name} for ${res.received.name} (+6 Trust)!`,
+    };
   }
 
   public computeDragTiles(
@@ -9816,6 +10031,8 @@ export class WorldState implements WorldContext {
       to: { ...plan.to },
       pylons: plan.pylons.map((p) => ({ ...p })),
       cabins: kind === 'gondola' ? Math.min(10, Math.max(4, Math.round(plan.spanTiles * 0.45))) : 2,
+      fareTier: 'standard',
+      capacityLevel: 1,
     });
     this.aerialLinesVersion++;
     recalculateTerritories(this);
@@ -10577,7 +10794,8 @@ export class WorldState implements WorldContext {
     }
 
     if (def.category === 'blessing' || def.category === 'wrath') {
-      let cost = def.faithCost;
+      const aspectBonus = getAspectMiracleBonus(chosen.deityAspect, chosen.deityPerkTier ?? 1, tool);
+      let cost = Math.max(1, Math.round(def.faithCost * aspectBonus.faithCostMult));
       if (tool === 'summon_avatar') {
         const existingAvatar = this.units.find((u) => u.civId === chosen.id && u.role === 'avatar' && u.hp > 0);
         if (existingAvatar) cost = 0;
@@ -12241,6 +12459,25 @@ export class WorldState implements WorldContext {
           typeof c.lastElectionVotePct === 'number' && Number.isFinite(c.lastElectionVotePct)
             ? Math.max(0, Math.min(100, Math.round(c.lastElectionVotePct)))
             : undefined,
+        mayorPromise: c.mayorPromise ? { ...c.mayorPromise } : null,
+        mayorChallenger: c.mayorChallenger ? { ...c.mayorChallenger } : null,
+        mayorMandatePerk:
+          c.mayorMandatePerk && c.mayorMandatePerk in MANDATE_PERK_DEFS ? c.mayorMandatePerk : null,
+        lastCampaignPlankPaceYear:
+          typeof c.lastCampaignPlankPaceYear === 'number' && Number.isFinite(c.lastCampaignPlankPaceYear)
+            ? Math.max(0, Math.floor(c.lastCampaignPlankPaceYear))
+            : 0,
+        promisesKept:
+          typeof c.promisesKept === 'number' && Number.isFinite(c.promisesKept)
+            ? Math.max(0, Math.floor(c.promisesKept))
+            : 0,
+        promisesBroken:
+          typeof c.promisesBroken === 'number' && Number.isFinite(c.promisesBroken)
+            ? Math.max(0, Math.floor(c.promisesBroken))
+            : 0,
+        spectacleAfterglows: Array.isArray(c.spectacleAfterglows)
+          ? c.spectacleAfterglows.map((ag) => ({ ...ag }))
+          : undefined,
         hazardReport: cloneHazardReport(c.hazardReport),
         substationOutageTicks:
           typeof c.substationOutageTicks === 'number' ? c.substationOutageTicks : 0,
@@ -12256,6 +12493,8 @@ export class WorldState implements WorldContext {
           ? c.exportContracts.map((ec) => ({ ...ec }))
           : undefined,
         supplyProfits: c.supplyProfits ? { ...c.supplyProfits } : undefined,
+        coalTradePolicy: c.coalTradePolicy,
+        oilTradePolicy: c.oilTradePolicy,
         reserveFundGold: typeof c.reserveFundGold === 'number' ? c.reserveFundGold : 0,
         envoyPrestigeCount: typeof c.envoyPrestigeCount === 'number' ? c.envoyPrestigeCount : 0,
         colonyCharters: cloneColonyCharters(c.colonyCharters),
@@ -12535,8 +12774,13 @@ export class WorldState implements WorldContext {
               ? t.ruinArtifactSeed
               : undefined,
           excavated: t.excavated ? true : undefined,
-          ruinKind: t.structure === 'ruins' && t.ruinKind === 'collapsed' ? 'collapsed' : undefined,
+          ruinKind:
+            t.structure === 'ruins' && (t.ruinKind === 'collapsed' || t.ruinKind === 'archaeological_park')
+              ? t.ruinKind
+              : undefined,
           cemeteryUsed: typeof t.cemeteryUsed === 'number' && Number.isFinite(t.cemeteryUsed) ? t.cemeteryUsed : undefined,
+          cemeteryTransferring: t.cemeteryTransferring ? true : undefined,
+          cemeteryConsecrated: t.cemeteryConsecrated ? true : undefined,
           hasEncampment: t.hasEncampment ? true : undefined,
           underCanal: t.underCanal ? true : undefined,
           breachedGate: t.breachedGate ? true : undefined,
@@ -12731,6 +12975,33 @@ export class WorldState implements WorldContext {
           typeof c.lastElectionVotePct === 'number' && Number.isFinite(c.lastElectionVotePct)
             ? Math.max(0, Math.min(100, Math.round(c.lastElectionVotePct)))
             : undefined,
+        mayorPromise:
+          c.mayorPromise && typeof c.mayorPromise === 'object' && typeof c.mayorPromise.plankId === 'string'
+            ? { ...c.mayorPromise }
+            : null,
+        mayorChallenger:
+          c.mayorChallenger && typeof c.mayorChallenger === 'object' && typeof c.mayorChallenger.name === 'string'
+            ? { ...c.mayorChallenger }
+            : null,
+        mayorMandatePerk:
+          c.mayorMandatePerk && c.mayorMandatePerk in MANDATE_PERK_DEFS ? c.mayorMandatePerk : null,
+        lastCampaignPlankPaceYear:
+          typeof c.lastCampaignPlankPaceYear === 'number' && Number.isFinite(c.lastCampaignPlankPaceYear)
+            ? Math.max(0, Math.floor(c.lastCampaignPlankPaceYear))
+            : 0,
+        promisesKept:
+          typeof c.promisesKept === 'number' && Number.isFinite(c.promisesKept)
+            ? Math.max(0, Math.floor(c.promisesKept))
+            : 0,
+        promisesBroken:
+          typeof c.promisesBroken === 'number' && Number.isFinite(c.promisesBroken)
+            ? Math.max(0, Math.floor(c.promisesBroken))
+            : 0,
+        spectacleAfterglows: Array.isArray(c.spectacleAfterglows)
+          ? c.spectacleAfterglows
+              .filter((ag) => ag && typeof ag.kind === 'string' && ag.remainingTicks > 0)
+              .map((ag) => ({ ...ag }))
+          : undefined,
         hazardReport: cloneHazardReport(c.hazardReport),
         substationOutageTicks:
           typeof c.substationOutageTicks === 'number' && Number.isFinite(c.substationOutageTicks)
@@ -12786,6 +13057,14 @@ export class WorldState implements WorldContext {
                   ? c.supplyProfits.totalDeliveredCount
                   : 0,
               }
+            : undefined,
+        coalTradePolicy:
+          c.coalTradePolicy === 'reserve' || c.coalTradePolicy === 'balanced' || c.coalTradePolicy === 'export'
+            ? c.coalTradePolicy
+            : undefined,
+        oilTradePolicy:
+          c.oilTradePolicy === 'reserve' || c.oilTradePolicy === 'balanced' || c.oilTradePolicy === 'export'
+            ? c.oilTradePolicy
             : undefined,
       };
     });
@@ -12848,14 +13127,32 @@ export class WorldState implements WorldContext {
     this.aerialLines = Array.isArray(snap.aerialLines)
       ? snap.aerialLines
           .filter((al) => al && typeof al.id === 'string' && al.from && al.to)
-          .map((al) => ({
-            ...al,
-            kind: (al.kind === 'cable_car' || al.kind === 'funicular' ? al.kind : 'gondola') as AerialLineKind,
-            cabins: typeof al.cabins === 'number' && Number.isFinite(al.cabins) ? Math.max(2, Math.round(al.cabins)) : 4,
-            from: { x: al.from.x, y: al.from.y },
-            to: { x: al.to.x, y: al.to.y },
-            pylons: Array.isArray(al.pylons) ? al.pylons.map((p) => ({ x: p.x, y: p.y })) : [],
-          }))
+          .map((al) => {
+            const kind = (al.kind === 'cable_car' || al.kind === 'funicular' ? al.kind : 'gondola') as AerialLineKind;
+            const spec = AERIAL_MODE_SPECS[kind] ?? AERIAL_MODE_SPECS.gondola;
+            const cabins =
+              typeof al.cabins === 'number' && Number.isFinite(al.cabins)
+                ? Math.max(spec.minCabins, Math.min(spec.maxCabins, Math.round(al.cabins)))
+                : spec.minCabins;
+            const capLv =
+              typeof al.capacityLevel === 'number' && Number.isFinite(al.capacityLevel)
+                ? (Math.max(1, Math.min(4, Math.round(al.capacityLevel))) as 1 | 2 | 3 | 4)
+                : 1;
+            const fareTier: 'free' | 'standard' | 'premium' =
+              al.fareTier === 'free' || al.fareTier === 'premium' || al.fareTier === 'standard'
+                ? al.fareTier
+                : 'standard';
+            return {
+              ...al,
+              kind,
+              cabins,
+              fareTier,
+              capacityLevel: capLv,
+              from: { x: al.from.x, y: al.from.y },
+              to: { x: al.to.x, y: al.to.y },
+              pylons: Array.isArray(al.pylons) ? al.pylons.map((p) => ({ x: p.x, y: p.y })) : [],
+            };
+          })
       : [];
     this.aerialLinesVersion++;
     this.units = (snap.units ?? []).map((u) => ({ ...u, era: eraOf(u.era) }));
@@ -13208,7 +13505,11 @@ export class WorldState implements WorldContext {
         if (t.floodTimer) setExtra('flt', t.floodTimer);
         if (t.ruinArtifactSeed !== undefined) setExtra('ras', t.ruinArtifactSeed);
         if (t.excavated) setExtra('exv', 1);
-        if (t.structure === 'ruins' && t.ruinKind === 'collapsed') setExtra('rk', 1);
+        if (t.structure === 'ruins' && t.ruinKind === 'archaeological_park') {
+          setExtra('rk', 2);
+        } else if (t.structure === 'ruins' && t.ruinKind === 'collapsed') {
+          setExtra('rk', 1);
+        }
         if (t.underCanal) setExtra('uc', 1);
         if (t.breachedGate) setExtra('bg2', 1);
         if (t.eventSurgeLoad) setExtra('esl', t.eventSurgeLoad);
@@ -13216,6 +13517,8 @@ export class WorldState implements WorldContext {
         if (t.parkCapStyle !== undefined) setExtra('pcs', t.parkCapStyle);
         if (t.hasBikeLane) setExtra('bkl', 1);
         if (t.cemeteryUsed !== undefined) setExtra('cu', t.cemeteryUsed);
+        if (t.cemeteryTransferring) setExtra('ctr', 1);
+        if (t.cemeteryConsecrated) setExtra('ccn', 1);
         if (t.hasEncampment) setExtra('hmp', 1);
 
         const hasExtra = extra !== null ? 1 : 0;
@@ -13480,7 +13783,11 @@ export class WorldState implements WorldContext {
           if (ex.flt !== undefined) t.floodTimer = ex.flt as number;
           if (ex.ras !== undefined) t.ruinArtifactSeed = ex.ras as number;
           if (ex.exv) t.excavated = true;
-          if (ex.rk) t.ruinKind = 'collapsed';
+          if (ex.rk === 2) {
+            t.ruinKind = 'archaeological_park';
+          } else if (ex.rk) {
+            t.ruinKind = 'collapsed';
+          }
           if (ex.uc) t.underCanal = true;
           if (ex.bg2) t.breachedGate = true;
           if (ex.esl !== undefined) t.eventSurgeLoad = ex.esl as number;
@@ -13488,6 +13795,8 @@ export class WorldState implements WorldContext {
           if (typeof ex.pcs === 'string' && ex.pcs in PARK_CAP_STYLE_DEFS) t.parkCapStyle = ex.pcs as ParkCapStyle;
           if (ex.bkl) t.hasBikeLane = true;
           if (ex.cu !== undefined) t.cemeteryUsed = Number(ex.cu) || 0;
+          if (ex.ctr) t.cemeteryTransferring = true;
+          if (ex.ccn) t.cemeteryConsecrated = true;
           if (ex.hmp) t.hasEncampment = true;
         }
 

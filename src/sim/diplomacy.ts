@@ -113,6 +113,15 @@ export function cloneDiplomacyStandings(
     if (typeof v.envoyCooldown === 'number' && Number.isFinite(v.envoyCooldown)) {
       cloned.envoyCooldown = Math.max(0, Math.floor(v.envoyCooldown));
     }
+    if (typeof v.climateAccordActive === 'boolean') {
+      cloned.climateAccordActive = v.climateAccordActive;
+    }
+    if (typeof v.carbonTariffActive === 'boolean') {
+      cloned.carbonTariffActive = v.carbonTariffActive;
+    }
+    if (typeof v.relicSwapCooldown === 'number' && Number.isFinite(v.relicSwapCooldown)) {
+      cloned.relicSwapCooldown = Math.max(0, Math.floor(v.relicSwapCooldown));
+    }
     out[Number(k)] = cloned;
   }
   return out;
@@ -341,12 +350,17 @@ export function syncSanctionedTradeRoutes(ctx: Pick<WorldContext, 'tradeRoutes' 
   }
 }
 
-export function getBilateralTradeMultiplier(a: Civilization, b: Civilization): number {
+export function getBilateralTradeMultiplier(
+  a: Civilization,
+  b: Civilization,
+  ctx?: Pick<WorldContext, 'seaLevelReport'>
+): number {
   const stAB = a.diplomacyStandings?.[b.id];
   const stBA = b.diplomacyStandings?.[a.id];
   const embargo = Boolean(stAB?.embargoActive || stBA?.embargoActive);
   const sanction = Boolean(stAB?.sanctionActive || stBA?.sanctionActive);
   const compact = Boolean(stAB?.sisterCityCompact || stBA?.sisterCityCompact);
+  const accord = Boolean(stAB?.climateAccordActive || stBA?.climateAccordActive);
   const avgTrust = ((stAB?.trust ?? 55) + (stBA?.trust ?? 55)) * 0.5;
 
   let mult = 1.0;
@@ -358,9 +372,101 @@ export function getBilateralTradeMultiplier(a: Civilization, b: Civilization): n
     mult *= leveraged ? 0.22 : SANCTION_TRADE_ROUTE_MULT;
   }
   if (compact) mult *= 1.25;
+  if (accord) mult *= 1.08;
+  const byCiv = ctx?.seaLevelReport?.byCiv;
+  if (stAB?.carbonTariffActive) {
+    const netB = byCiv?.[b.id]?.netCarbonPerTick ?? 0;
+    if (netB > 0) mult *= Math.max(0.55, 1 - Math.min(0.45, netB * 0.08));
+  }
+  if (stBA?.carbonTariffActive) {
+    const netA = byCiv?.[a.id]?.netCarbonPerTick ?? 0;
+    if (netA > 0) mult *= Math.max(0.55, 1 - Math.min(0.45, netA * 0.08));
+  }
   if (avgTrust >= 75) mult *= 1.1;
   else if (avgTrust < 32) mult *= 0.82;
   return Number(mult.toFixed(3));
+}
+
+export function toggleClimateAccordBetween(
+  ctx: Pick<WorldContext, 'getCiv' | 'addChronicle'>,
+  actorCivId: number,
+  targetCivId: number
+): { ok: boolean; active: boolean; message: string } {
+  const actor = ctx.getCiv(actorCivId);
+  const target = ctx.getCiv(targetCivId);
+  if (!actor || !target || !actor.isAlive || !target.isAlive || actor.id === target.id) {
+    return { ok: false, active: false, message: 'No active diplomatic partner.' };
+  }
+  if (actor.relations[target.id] === 'war') {
+    return { ok: false, active: false, message: 'Cannot sign a Climate Accord during war.' };
+  }
+  if (!actor.diplomacyStandings) actor.diplomacyStandings = {};
+  if (!target.diplomacyStandings) target.diplomacyStandings = {};
+  const stAB = getStandingWith(actor, target.id);
+  const stBA = getStandingWith(target, actor.id);
+  const currentlyActive = Boolean(stAB.climateAccordActive || stBA.climateAccordActive);
+  const nextActive = !currentlyActive;
+  if (nextActive && Math.min(stAB.trust, stBA.trust) < 42) {
+    return {
+      ok: false,
+      active: false,
+      message: `Need 42+ Trust with ${target.name} to sign a Climate Accord.`,
+    };
+  }
+  actor.diplomacyStandings[target.id] = { ...stAB, climateAccordActive: nextActive };
+  target.diplomacyStandings[actor.id] = { ...stBA, climateAccordActive: nextActive };
+  if (nextActive) {
+    adjustBilateralTrust(actor, target, 4, 'Signed Bilateral Climate Accord');
+    ctx.addChronicle(
+      `🌿 Climate Accord signed between ${actor.name} and ${target.name} (-15% fossil emissions, +8% clean trade).`,
+      'good',
+      actor.capital ?? undefined
+    );
+  } else {
+    ctx.addChronicle(
+      `🌿 Climate Accord ended between ${actor.name} and ${target.name}.`,
+      'info',
+      actor.capital ?? undefined
+    );
+  }
+  return {
+    ok: true,
+    active: nextActive,
+    message: nextActive ? `Climate Accord active with ${target.name}.` : `Climate Accord ended with ${target.name}.`,
+  };
+}
+
+export function toggleCarbonTariffBetween(
+  ctx: Pick<WorldContext, 'getCiv' | 'addChronicle' | 'seaLevelReport'>,
+  actorCivId: number,
+  targetCivId: number
+): { ok: boolean; active: boolean; message: string } {
+  const actor = ctx.getCiv(actorCivId);
+  const target = ctx.getCiv(targetCivId);
+  if (!actor || !target || !actor.isAlive || !target.isAlive || actor.id === target.id) {
+    return { ok: false, active: false, message: 'No active diplomatic partner.' };
+  }
+  if (!actor.diplomacyStandings) actor.diplomacyStandings = {};
+  const stAB = getStandingWith(actor, target.id);
+  const nextActive = !Boolean(stAB.carbonTariffActive);
+  actor.diplomacyStandings[target.id] = { ...stAB, carbonTariffActive: nextActive };
+  const targetNet = ctx.seaLevelReport?.byCiv?.[target.id]?.netCarbonPerTick ?? 0;
+  if (nextActive) {
+    ctx.addChronicle(
+      `🏭 ${actor.name} levied a Carbon Border Tariff on ${target.name}${
+        targetNet > 0 ? ` (${targetNet.toFixed(1)} net CO₂/t)` : ''
+      }.`,
+      'warn',
+      actor.capital ?? undefined
+    );
+  } else {
+    ctx.addChronicle(`🏭 ${actor.name} lifted its Carbon Tariff on ${target.name}.`, 'info', actor.capital ?? undefined);
+  }
+  return {
+    ok: true,
+    active: nextActive,
+    message: nextActive ? `Carbon Tariff levied on ${target.name}.` : `Carbon Tariff lifted on ${target.name}.`,
+  };
 }
 
 export function computeRegionalCompetition(
@@ -697,6 +803,21 @@ export function stepDiplomacyAndCompetitionTick(
           target += 10;
           notes.push('+Sister-City Compact');
         }
+        if (Boolean(prevAB.climateAccordActive || prevBA.climateAccordActive)) {
+          target += 8;
+          notes.push('+Climate Accord');
+        }
+        const subjectTariffed = viewer.id === a.id ? Boolean(prevAB.carbonTariffActive) : Boolean(prevBA.carbonTariffActive);
+        if (subjectTariffed) {
+          target -= 7;
+          notes.push('-Carbon Tariff');
+        }
+        const viewerNetCarbon = ctx.seaLevelReport?.byCiv?.[viewer.id]?.netCarbonPerTick ?? 0;
+        const subjectNetCarbon = ctx.seaLevelReport?.byCiv?.[subject.id]?.netCarbonPerTick ?? 0;
+        if (viewerNetCarbon <= 0 && subjectNetCarbon >= 4) {
+          target -= 4;
+          notes.push('-Heavy Emissions');
+        }
         if (viewer.doctrine === 'peaceful' && subject.doctrine === 'peaceful') {
           target += 6;
           notes.push('+Shared Peace');
@@ -724,6 +845,7 @@ export function stepDiplomacyAndCompetitionTick(
       };
 
       const compact = Boolean(prevAB.sisterCityCompact || prevBA.sisterCityCompact) && rel !== 'war';
+      const climateAccord = Boolean(prevAB.climateAccordActive || prevBA.climateAccordActive) && rel !== 'war';
       const sanctionActive = Boolean(prevAB.sanctionActive || prevBA.sanctionActive);
       const nextCooldownAB =
         typeof prevAB.envoyCooldown === 'number' && prevAB.envoyCooldown > 0
@@ -732,6 +854,14 @@ export function stepDiplomacyAndCompetitionTick(
       const nextCooldownBA =
         typeof prevBA.envoyCooldown === 'number' && prevBA.envoyCooldown > 0
           ? Math.max(0, Math.floor(prevBA.envoyCooldown) - 1)
+          : 0;
+      const nextRelicCdAB =
+        typeof prevAB.relicSwapCooldown === 'number' && prevAB.relicSwapCooldown > 0
+          ? Math.max(0, Math.floor(prevAB.relicSwapCooldown) - 1)
+          : 0;
+      const nextRelicCdBA =
+        typeof prevBA.relicSwapCooldown === 'number' && prevBA.relicSwapCooldown > 0
+          ? Math.max(0, Math.floor(prevBA.relicSwapCooldown) - 1)
           : 0;
 
       // B's view of A (stored on A's standing entry for B so player sees how B feels about A!)
@@ -822,7 +952,10 @@ export function stepDiplomacyAndCompetitionTick(
         embargoActive,
         sisterCityCompact: compact,
         sanctionActive: Boolean(prevAB.sanctionActive), // one-sided: set only on the imposer's standing
+        climateAccordActive: climateAccord,
+        carbonTariffActive: Boolean(prevAB.carbonTariffActive),
         envoyCooldown: nextCooldownAB,
+        ...(nextRelicCdAB > 0 ? { relicSwapCooldown: nextRelicCdAB } : {}),
         driverSummary: summaryBofA,
         ...(resFriction > 0 ? { resourceFriction: resFriction } : {}),
         ...(levAoverB ? { resourceLeverage: levAoverB } : {}),
@@ -836,7 +969,10 @@ export function stepDiplomacyAndCompetitionTick(
         embargoActive,
         sisterCityCompact: compact,
         sanctionActive: Boolean(prevBA.sanctionActive),
+        climateAccordActive: climateAccord,
+        carbonTariffActive: Boolean(prevBA.carbonTariffActive),
         envoyCooldown: nextCooldownBA,
+        ...(nextRelicCdBA > 0 ? { relicSwapCooldown: nextRelicCdBA } : {}),
         driverSummary: summaryAofB,
         ...(resFriction > 0 ? { resourceFriction: resFriction } : {}),
         ...(levBoverA ? { resourceLeverage: levBoverA } : {}),

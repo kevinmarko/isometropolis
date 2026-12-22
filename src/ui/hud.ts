@@ -41,6 +41,7 @@ import {
   getStructureDensityTier,
   getLandmarkUnlockStatus,
   getMultiTileSize,
+  getStructureServiceRadius,
   getUnitVeterancyRank,
   isMilitaryTool,
   isMultiTile,
@@ -85,6 +86,7 @@ import { getNightModifiers, getSeasonalModifiers } from '../sim/seasons.ts';
 import { formatGameDate } from '../sim/calendar.ts';
 import { SCENARIO_DEFS, scenarioTimeLeftLabel } from '../sim/scenarios.ts';
 import { DISASTER_DEFS } from '../sim/telegraphedDisasters.ts';
+import { getSeaLevelSurgeProfile } from '../sim/seaLevel.ts';
 import { REGIONAL_MEGAPROJECT_DEFS } from '../sim/regionalMegaprojects.ts';
 import type { DraftPlanEvaluation } from '../sim/draftPlan.ts';
 import { BATTERY_MAX_MW, BATTERY_YARD_MWH, storageCapacityMwh } from '../sim/cleanTech/storage.ts';
@@ -1299,8 +1301,12 @@ export class HudView {
           ? `🚨 Impact (${dis.ticksRemainingInStage}t)`
           : `🛠️ Recovery (${dis.ticksRemainingInStage}t)`;
     const promptTxt = dis.stage === 'warning' && dis.chosenResponse === 'none' ? ' · Choose response!' : '';
+    const surgeNote =
+      dis.kind === 'hurricane' && (state.seaLevelCm ?? 0) >= 30
+        ? ` · 🌊 ${getSeaLevelSurgeProfile(state.seaLevelCm ?? 0).label}`
+        : '';
     this.disasterPill.hidden = false;
-    this.disasterPill.textContent = `${def.icon} ${def.title} · ${stageTxt}${promptTxt}`;
+    this.disasterPill.textContent = `${def.icon} ${def.title} · ${stageTxt}${surgeNote}${promptTxt}`;
 
     if (this.disasterQuickCard) {
       const shouldShow =
@@ -2953,7 +2959,24 @@ export class HudView {
                         : tile.structure === 'grand_central_hall'
                           ? `🏛️ Grand Central Multi-Modal Hall — unifies HSR, Rail, El-Rail, Subway, Tram & Bus (${state.getCiv(tile.ownerCivId)?.hsrBorderLinks ?? 0} HSR border links)`
                           : tile.structure === 'gondola_station' || tile.structure === 'funicular_station'
-                            ? `🚡 Aerial Terminal — valley/summit alpine transfer (${state.getCiv(tile.ownerCivId)?.aerialRiders ?? 0} daily aerial riders)`
+                            ? (() => {
+                                const linked = (state.aerialLines ?? []).filter(
+                                  (al) =>
+                                    (al.from.x === tile.x && al.from.y === tile.y) ||
+                                    (al.to.x === tile.x && al.to.y === tile.y)
+                                );
+                                if (linked.length === 0) {
+                                  return `🚡 Aerial Terminal — valley/summit alpine transfer (${state.getCiv(tile.ownerCivId)?.aerialRiders ?? 0} daily aerial riders)`;
+                                }
+                                const held = linked.some((al) => al.windHold);
+                                const summary = linked
+                                  .map(
+                                    (al) =>
+                                      `${al.name} (${al.cabins} cabins · Cap Lv.${al.capacityLevel ?? 1} · Fare: ${al.fareTier ?? 'standard'}${al.windHold ? ' · ⚠️ Wind Hold' : ''})`
+                                  )
+                                  .join(' | ');
+                                return `🚡 Aerial Terminal — ${summary}${held ? ' · ⚠️ High Winds Paused Service' : ''}`;
+                              })()
                             : tile.structure === 'bike_share_dock'
                               ? `🚲 Bike-Share Dock — serves cyclists & e-scooters within r=6 (${state.getCiv(tile.ownerCivId)?.emissionsSavedPct ?? 0}% emissions saved citywide)`
                               : tile.structure === 'roundabout'
@@ -3016,11 +3039,13 @@ export class HudView {
       tile.structure === 'ruins'
         ? tile.ruinKind === 'collapsed'
           ? `<span class="insp-k">🏚️ Collapsed Building</span><span class="insp-v">Rubble left by a fire or disaster. Bulldoze it to clear the lot so the zone can rebuild.</span>`
-          : `<span class="insp-k">🏺 Archaeology</span><span class="insp-v">${
-            tile.excavated
-              ? '⛏️ Excavated Ruins'
-              : '🏺 Unexcavated Ancient Ruins — Clear, zone, or bore beneath to uncover Relic'
-          }</span>`
+          : tile.ruinKind === 'archaeological_park'
+            ? `<span class="insp-k">🏛️ Archaeological Park</span><span class="insp-v">Protected historic sanctuary (+16 Land Value, -6 Smog, +8 Tourism Appeal)</span>`
+            : `<span class="insp-k">🏺 Archaeology</span><span class="insp-v">${
+              tile.excavated
+                ? '⛏️ Excavated Ruins — preserve as an Archaeological Park or redevelop'
+                : '🏺 Unexcavated Ancient Ruins — fund a supervised dig (+15 Lore &amp; Relic) or preserve as a Park'
+            }</span>`
         : '';
     const nonRoadSurgeRow =
       (tile.eventSurgeLoad ?? 0) > 0 && !roadHtml
@@ -3328,6 +3353,53 @@ export class HudView {
       tile.ownerCivId === state.chosenCivId
         ? `<button type="button" class="mini-btn insp-primary-btn" data-inspector-action="new-tour-bus-line" title="Open Interactive Line Builder to draw a Sightseeing Tour Bus loop">🚍 New Tour Loop</button>`
         : '';
+    const primaryDeathcareTile =
+      tile.multiTileOrigin
+        ? (state.tiles[tile.multiTileOrigin.y]?.[tile.multiTileOrigin.x] ?? tile)
+        : tile;
+    const cemeteryActionBtns =
+      primaryDeathcareTile.structure === 'cemetery' &&
+      primaryDeathcareTile.ownerCivId === state.chosenCivId &&
+      primaryDeathcareTile.buildProgress >= 100 &&
+      !primaryDeathcareTile.cemeteryConsecrated
+        ? `${
+            (primaryDeathcareTile.cemeteryUsed ?? 0) > 0
+              ? `<button type="button" class="mini-btn" data-inspector-action="cemetery-transfer" aria-pressed="${Boolean(primaryDeathcareTile.cemeteryTransferring)}" title="Transfer burials to an operational Crematorium to reclaim plots">${
+                  primaryDeathcareTile.cemeteryTransferring ? '⏸️ Pause Transfer' : '⚱️ Transfer to Crematorium'
+                }</button>`
+              : ''
+          }${
+            (primaryDeathcareTile.cemeteryUsed ?? 0) >= cemeteryLotCapacity(primaryDeathcareTile) * 0.85
+              ? `<button type="button" class="mini-btn" data-inspector-action="cemetery-consecrate" title="Consecrate full cemetery permanently as a Historic Memorial Park (+18 Land Value, -6 Smog)">🏛️ Consecrate Memorial Park</button>`
+              : ''
+          }`
+        : '';
+    const canActOnAncientRuins =
+      tile.structure === 'ruins' &&
+      tile.ruinKind !== 'collapsed' &&
+      tile.ruinKind !== 'archaeological_park' &&
+      (tile.ownerCivId === state.chosenCivId ||
+        (tile.ownerCivId === null &&
+          (() => {
+            const r = 6;
+            for (let dy = -r; dy <= r; dy++) {
+              const row = state.tiles[tile.y + dy];
+              if (!row) continue;
+              for (let dx = -r; dx <= r; dx++) {
+                if (Math.abs(dx) + Math.abs(dy) <= r && row[tile.x + dx]?.ownerCivId === state.chosenCivId) {
+                  return true;
+                }
+              }
+            }
+            return false;
+          })()));
+    const ruinsActionBtns = canActOnAncientRuins
+      ? `${
+          !tile.excavated
+            ? `<button type="button" class="mini-btn insp-primary-btn" data-inspector-action="ruins-dig" title="Fund an archaeological expedition (45🪙 -> Relic + 15 Lore)">⛏️ Fund Dig (45🪙)</button>`
+            : ''
+        }<button type="button" class="mini-btn" data-inspector-action="ruins-preserve" title="Consecrate ruins into a protected Archaeological Park (30🪙 -> +16 LV, +8 Tourism)">🏛️ Preserve Park (30🪙)</button>`
+      : '';
     const actionsHtml =
       upgradeServiceBtn ||
       upgradeTransitBtn ||
@@ -3335,6 +3407,8 @@ export class HudView {
       curateActionBtn ||
       themeParkBtn ||
       tourBusLineBtn ||
+      cemeteryActionBtns ||
+      ruinsActionBtns ||
       canQueryRoutes ||
       canToggleHistoric ||
       canQuickMuster ||
@@ -3344,6 +3418,8 @@ export class HudView {
         ? `<div class="insp-actions" data-tile-x="${tile.x}" data-tile-y="${tile.y}">
             ${themeParkBtn}
             ${tourBusLineBtn}
+            ${cemeteryActionBtns}
+            ${ruinsActionBtns}
             ${upgradeServiceBtn}
             ${upgradeTransitBtn}
             ${upgradeCorridorBtn}
@@ -3525,29 +3601,52 @@ export class HudView {
           )
         : '';
     const deathcareInspectorRow =
-      tile.structure === 'cemetery'
+      primaryDeathcareTile.structure === 'cemetery'
         ? row(
-            '🪦 Burials',
-            `${Math.round(tile.cemeteryUsed ?? 0)} / ${cemeteryLotCapacity(tile)} plots (${ownerCiv?.deathcareReport?.activeHearses ?? 0} hearses)`
+            primaryDeathcareTile.cemeteryConsecrated ? '🏛️ Memorial Park' : '🪦 Burials',
+            primaryDeathcareTile.cemeteryConsecrated
+              ? `Historic Memorial Park (${Math.round(primaryDeathcareTile.cemeteryUsed ?? 0)} resting · +18 LV aura)`
+              : !primaryDeathcareTile.roadConnected
+                ? 'Needs Road Access to dispatch hearses'
+                : `${Math.round(primaryDeathcareTile.cemeteryUsed ?? 0)} / ${cemeteryLotCapacity(primaryDeathcareTile)} plots${
+                    primaryDeathcareTile.cemeteryTransferring ? ' · Transferring to Crematorium' : ''
+                  } (${ownerCiv?.deathcareReport?.activeHearses ?? 0} hearses)`
           )
-        : tile.structure === 'crematorium'
+        : primaryDeathcareTile.structure === 'crematorium'
           ? row(
               '⚱️ Cremation',
-              tile.powered && tile.watered
-                ? `${ownerCiv?.deathcareReport?.crematoriumCapacityPerYear ?? 48} / yr active (${ownerCiv?.deathcareReport?.activeHearses ?? 0} hearses)`
-                : 'Needs Power & Water'
+              !primaryDeathcareTile.roadConnected
+                ? 'Needs Road Access'
+                : primaryDeathcareTile.powered && primaryDeathcareTile.watered
+                  ? `${ownerCiv?.deathcareReport?.crematoriumCapacityPerYear ?? 48} / yr active (${ownerCiv?.deathcareReport?.activeHearses ?? 0} hearses)`
+                  : 'Needs Power & Water'
             )
           : '';
     const shelterInspectorRow =
       tile.structure === 'homeless_shelter'
-        ? row(
-            '🏚️ Shelter Beds',
-            `${shelterLotCapacity(tile)} beds (${ownerCiv?.homelessnessReport?.homelessCount ?? 0} unhoused city-wide)`
-          )
+        ? (() => {
+            const shelterUtilityOk = Boolean(
+              tile.roadConnected && tile.watered && ((ownerCiv?.era ?? 1) < 2 || tile.powered)
+            );
+            const { w, h } = getMultiTileSize(tile);
+            const radius = getStructureServiceRadius('homeless_shelter', ownerCiv, tile.level ?? 1, w, h) ?? 11;
+            return row(
+              '🏚️ Shelter Beds',
+              shelterUtilityOk
+                ? `${shelterLotCapacity(tile)} beds · ${radius}-tile reach (${ownerCiv?.homelessnessReport?.homelessCount ?? 0} unhoused city-wide)`
+                : `Inactive — needs ${[
+                    !tile.roadConnected ? 'Road' : '',
+                    !tile.watered ? 'Water' : '',
+                    (ownerCiv?.era ?? 1) >= 2 && !tile.powered ? 'Power' : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' & ')}`
+            );
+          })()
         : tile.hasEncampment
           ? row(
               '⛺ Encampment',
-              'Informal homeless camp — build a Homeless Shelter, lower residential tax, or enable Inclusionary Zoning.'
+              'Informal homeless camp — build a serviced Homeless Shelter nearby, add Loft Apartments, or enable Rent Stabilization.'
             )
           : '';
     const mayorStatueRow =

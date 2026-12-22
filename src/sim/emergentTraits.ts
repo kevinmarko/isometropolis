@@ -25,6 +25,7 @@ export interface EmergentDistrictCounts {
   avgTransit: number;
   multiFamilyShare: number;
   inclusionaryZoning: boolean;
+  rentStabilization?: boolean;
   techCount: number;
   portCount: number;
   resortCount: number;
@@ -181,7 +182,8 @@ export function evaluateEmergentDistrictTraits(c: EmergentDistrictCounts): Emerg
   const relief =
     (c.avgTransit >= 45 ? 16 : c.avgTransit * 0.22) +
     c.multiFamilyShare * 18 +
-    (c.inclusionaryZoning ? 22 : 0);
+    (c.inclusionaryZoning ? 22 : 0) +
+    (c.rentStabilization ? 26 : 0);
 
   const housingPressurePct = clamp(Math.round(baseLvPressure + traitHousingCost - relief), 0, 100);
   const commuterDemandMult = Number(clamp(1 + commuterBonus, 1, 1.25).toFixed(2));

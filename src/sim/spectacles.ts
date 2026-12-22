@@ -16,6 +16,7 @@ import {
   type CityEventKind,
   type Civilization,
   type Coord,
+  type SpectacleAfterglow,
   type SpectacleRefund,
   type StructureType,
   type Tile,
@@ -67,6 +68,112 @@ export const SPECTACLE_COST: Readonly<Record<SpectacleKind, number>> = {
 
 /** Ticks before the same kind can be hosted again. */
 export const SPECTACLE_COOLDOWN_TICKS = 12;
+
+export interface SpectaclePayoffDef {
+  tourismBoostPct: number;
+  happinessBonus: number;
+  mayorApprovalBonus: number;
+  afterglowTicks: number;
+}
+
+export const SPECTACLE_PAYOFFS: Readonly<Record<SpectacleKind, SpectaclePayoffDef>> = {
+  parade: { tourismBoostPct: 12, happinessBonus: 4, mayorApprovalBonus: 5, afterglowTicks: 12 },
+  regatta: { tourismBoostPct: 22, happinessBonus: 4, mayorApprovalBonus: 4, afterglowTicks: 14 },
+  harbor_fireworks: { tourismBoostPct: 20, happinessBonus: 6, mayorApprovalBonus: 5, afterglowTicks: 14 },
+  drone_show: { tourismBoostPct: 32, happinessBonus: 5, mayorApprovalBonus: 6, afterglowTicks: 16 },
+};
+
+export function grantSpectacleAfterglow(
+  ctx: Pick<WorldContext, 'paceYear'>,
+  civ: Civilization,
+  kind: CityEventKind,
+  spectacleOnly: boolean
+): void {
+  if (kind !== 'parade' && kind !== 'regatta' && kind !== 'harbor_fireworks' && kind !== 'drone_show') return;
+  const def = SPECTACLE_PAYOFFS[kind];
+  const scale = spectacleOnly ? 0.4 : 1.0;
+  const py = Math.max(1, Math.floor(Number.isFinite(ctx.paceYear) ? ctx.paceYear : 1));
+  const nextElection = Math.ceil(py / 4) * 4;
+  const preElection = nextElection - py <= 1;
+  const approvalBonus = spectacleOnly
+    ? 0
+    : preElection
+      ? Math.round(def.mayorApprovalBonus * 1.5)
+      : def.mayorApprovalBonus;
+  const list = (civ.spectacleAfterglows ??= []);
+  const idx = list.findIndex((a) => a.kind === kind);
+  const entry: SpectacleAfterglow = {
+    kind,
+    remainingTicks: def.afterglowTicks,
+    tourismBoostPct: Math.round(def.tourismBoostPct * scale),
+    happinessBonus: Math.max(1, Math.round(def.happinessBonus * scale)),
+    mayorApprovalBonus: approvalBonus,
+  };
+  if (idx >= 0) list[idx] = entry;
+  else list.push(entry);
+  if (!spectacleOnly && approvalBonus > 0) {
+    const curApp = typeof civ.mayorApproval === 'number' && Number.isFinite(civ.mayorApproval) ? civ.mayorApproval : 65;
+    civ.mayorApproval = Math.max(5, Math.min(100, Math.round(curApp + Math.ceil(approvalBonus * 0.5))));
+  }
+}
+
+export function tickSpectacleAfterglows(civ: Civilization): void {
+  if (!civ.spectacleAfterglows || civ.spectacleAfterglows.length === 0) return;
+  const next: SpectacleAfterglow[] = [];
+  for (const ag of civ.spectacleAfterglows) {
+    if (!ag) continue;
+    const rem = Math.floor(ag.remainingTicks) - 1;
+    if (rem > 0) {
+      next.push({ ...ag, remainingTicks: rem });
+    }
+  }
+  civ.spectacleAfterglows = next;
+}
+
+export function getActiveSpectacleEffects(
+  ctx: Pick<WorldContext, 'events' | 'paceYear'>,
+  civ: Pick<Civilization, 'id' | 'spectacleAfterglows'>,
+  yearsUntilElectionOpt?: number
+): { tourismBoostPct: number; happinessBonus: number; mayorApprovalBonus: number } {
+  let tourismBoostPct = 0;
+  let happinessBonus = 0;
+  let mayorApprovalBonus = 0;
+
+  for (const ag of civ.spectacleAfterglows ?? []) {
+    if (!ag || ag.remainingTicks <= 0) continue;
+    tourismBoostPct += ag.tourismBoostPct;
+    happinessBonus += ag.happinessBonus;
+    mayorApprovalBonus += ag.mayorApprovalBonus;
+  }
+
+  for (const ev of ctx.events ?? []) {
+    if (
+      !ev ||
+      ev.civId !== civ.id ||
+      ev.phase === 'done' ||
+      (ev.kind !== 'parade' && ev.kind !== 'regatta' && ev.kind !== 'harbor_fireworks' && ev.kind !== 'drone_show')
+    ) {
+      continue;
+    }
+    const def = SPECTACLE_PAYOFFS[ev.kind];
+    const scale = ev.spectacleOnly ? 0.35 : 0.65;
+    tourismBoostPct += Math.round(def.tourismBoostPct * scale);
+    happinessBonus += Math.max(1, Math.round(def.happinessBonus * scale));
+    if (!ev.spectacleOnly) mayorApprovalBonus += Math.max(2, Math.round(def.mayorApprovalBonus * 0.6));
+  }
+
+  const py = Math.max(1, Math.floor(Number.isFinite(ctx.paceYear) ? ctx.paceYear : 1));
+  const yearsUntil = yearsUntilElectionOpt ?? Math.max(0, Math.ceil(py / 4) * 4 - py);
+  const cappedTourism = Math.min(50, tourismBoostPct);
+  const cappedHappiness = Math.min(10, happinessBonus);
+  const cappedApproval = Math.min(12, mayorApprovalBonus);
+
+  return {
+    tourismBoostPct: cappedTourism,
+    happinessBonus: cappedHappiness,
+    mayorApprovalBonus: yearsUntil <= 1 ? Math.min(18, Math.round(cappedApproval * 1.5)) : cappedApproval,
+  };
+}
 
 /** Boats in a regatta fleet (the winner is one of them). */
 export const REGATTA_BOAT_COUNT = 8;

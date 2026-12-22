@@ -47,6 +47,7 @@ import {
   TRIP_PURPOSE_DEFS,
   purposeIntensity,
 } from './tripPurposes.ts';
+import { AERIAL_MODE_SPECS } from './aerialTransit.ts';
 import { isFerryLineOperational } from './tourism.ts';
 import {
   TransitLineEconomicsResult,
@@ -61,6 +62,7 @@ import {
   getHigherCongestionTier,
   getRushHourWindow,
   getTollSurgeMultiplier,
+  getTransitCapacityLevelMult,
 } from './transitEconomics.ts';
 
 const TOTAL_TILES = MAP_SIZE * MAP_SIZE;
@@ -2438,6 +2440,14 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
         const tB = tiles[al.to.y]?.[al.to.x];
         if (!tA || !tB || tA.buildProgress < 80 || tB.buildProgress < 80) continue;
         if (tA.powered === false || tB.powered === false) continue;
+        if (al.windHold) {
+          al.riders = 0;
+          al.fareRevenue = 0;
+          al.peakLoadPct = 0;
+          al.overcrowded = false;
+          al.headwayMin = 0;
+          continue;
+        }
         const vLine: TransitLine = {
           id: al.id,
           civId: civ.id,
@@ -2447,12 +2457,17 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
           to: al.to,
           mode: 'gondola',
           fleetSize: al.cabins,
+          capacityLevel: al.capacityLevel ?? 1,
+          fareTier: al.fareTier ?? 'standard',
           riders: al.riders ?? 0,
           stops: [],
         };
         aerialVirtualMap.set(vLine.id, al);
         const econ = evaluateTransitLineEconomics(vLine, econCtx);
-        pLines.push(buildLineInfo(vLine, econ, nightMods.isNight, tiles));
+        const li = buildLineInfo(vLine, econ, nightMods.isNight, tiles);
+        const modeSpec = AERIAL_MODE_SPECS[al.kind] ?? AERIAL_MODE_SPECS.gondola;
+        li.minPerTile = modeSpec.minutesPerTile;
+        pLines.push(li);
       }
     }
     const nL = pLines.length;
@@ -3324,7 +3339,20 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
         L.line.tripRiders = roundRiders;
         const aerialSrc = aerialVirtualMap.get(L.line.id);
         if (aerialSrc) {
-          aerialSrc.riders = Math.max(roundRiders, Math.round((aerialSrc.dailyTourists ?? 0) * 1.4));
+          const spec = AERIAL_MODE_SPECS[aerialSrc.kind] ?? AERIAL_MODE_SPECS.gondola;
+          const capLevel = Math.max(1, Math.min(4, Math.round(aerialSrc.capacityLevel ?? 1))) as 1 | 2 | 3 | 4;
+          const fareTier = aerialSrc.fareTier ?? 'standard';
+          const capMult = getTransitCapacityLevelMult(capLevel);
+          const span = Math.max(1, Math.hypot(aerialSrc.to.x - aerialSrc.from.x, aerialSrc.to.y - aerialSrc.from.y));
+          const ridersTotal = Math.max(roundRiders, Math.round((aerialSrc.dailyTourists ?? 0) * 1.35));
+          const capacity = Math.max(1, Math.round(aerialSrc.cabins * spec.capPerCabin * capMult));
+          const pairs = Math.max(1, Math.floor(aerialSrc.cabins / 2));
+          aerialSrc.riders = ridersTotal;
+          aerialSrc.headwayMin = Number(Math.max(2, (span * spec.minutesPerTile * 2) / pairs).toFixed(1));
+          aerialSrc.peakLoadPct = Math.min(160, Math.round((ridersTotal / capacity) * 100));
+          aerialSrc.overcrowded = aerialSrc.peakLoadPct >= 100;
+          aerialSrc.fareRevenue = Number((ridersTotal * spec.fareRate[fareTier]).toFixed(2));
+          aerialSrc.operatingCost = Number((aerialSrc.cabins * spec.baseOpCostPerCabin * (0.85 + 0.15 * capLevel)).toFixed(2));
           continue;
         }
         // Demand before the overflow went back to the car: what the fleet auto-sizer should serve

@@ -43,6 +43,7 @@ import { warMemorialMoodBonus } from './war/warMemorial.ts';
 // [/feat-war-economy]
 import { deathcareHappinessPenalty } from './deathcare.ts';
 import { homelessnessHappinessPenalty } from './homelessness.ts';
+import { getActiveSpectacleEffects } from './spectacles.ts';
 
 export type NeedId =
   | 'safety'
@@ -200,12 +201,22 @@ interface CacheEntry {
 }
 const CACHE = new WeakMap<WorldContext, Map<number, CacheEntry>>();
 
-function eventsSignature(events: readonly CityEvent[] | undefined): string {
-  if (!Array.isArray(events) || events.length === 0) return '';
+function eventsSignature(
+  events: readonly CityEvent[] | undefined,
+  afterglows: Civilization['spectacleAfterglows']
+): string {
   let sig = '';
-  for (const e of events) {
-    if (!e || e.spectacleOnly) continue;
-    sig += `${e.id}:${e.phase}:${e.issues?.length ?? 0}:${Math.round((e.fill ?? 0) * 10)};`;
+  if (Array.isArray(events)) {
+    for (const e of events) {
+      if (!e) continue;
+      sig += `${e.id}:${e.phase}:${e.issues?.length ?? 0}:${Math.round((e.fill ?? 0) * 10)};`;
+    }
+  }
+  if (Array.isArray(afterglows)) {
+    for (const ag of afterglows) {
+      if (!ag || ag.remainingTicks <= 0) continue;
+      sig += `ag:${ag.kind}:${ag.remainingTicks};`;
+    }
   }
   return sig;
 }
@@ -320,45 +331,46 @@ interface EventEffects {
 function eventEffects(ctx: WorldContext, civ: Civilization): EventEffects {
   const out: EventEffects = { funBonus: 0, commutePenalty: 0, airPenalty: 0, safetyPenalty: 0, notes: [] };
   const events = ctx.events;
-  if (!Array.isArray(events) || events.length === 0) return out;
-  const totalHousing = Math.max(1, housingAround(ctx, MAP_SIZE >> 1, MAP_SIZE >> 1, MAP_SIZE));
-  for (const e of events) {
-    if (!e || e.spectacleOnly || (e.civId !== undefined && e.civId !== civ.id)) continue;
-    const running = e.phase === 'arriving' || e.phase === 'live';
-    const egress = e.phase === 'egress';
-    if (!running && !egress) continue;
-    const cx = Math.floor(e.x + (e.w ?? 1) / 2);
-    const cy = Math.floor(e.y + (e.h ?? 1) / 2);
-    // Share of the city's households within reach, so a stadium in a quiet corner moves the mood less than one in
-    // the middle of town.
-    let reachShare = clamp(housingAround(ctx, cx, cy, EVENT_REACH) / totalHousing, 0, 1);
-    if (e.kind === 'harbor_fireworks' || e.kind === 'parade') {
-      // City-wide celebrations lift spirits across the metropolis, not just immediately beside the dock/route.
-      reachShare = Math.max(reachShare, 0.75);
+  if (Array.isArray(events) && events.length > 0) {
+    const totalHousing = Math.max(1, housingAround(ctx, MAP_SIZE >> 1, MAP_SIZE >> 1, MAP_SIZE));
+    for (const e of events) {
+      if (!e || e.spectacleOnly || (e.civId !== undefined && e.civId !== civ.id)) continue;
+      const running = e.phase === 'arriving' || e.phase === 'live';
+      const egress = e.phase === 'egress';
+      if (!running && !egress) continue;
+      const cx = Math.floor(e.x + (e.w ?? 1) / 2);
+      const cy = Math.floor(e.y + (e.h ?? 1) / 2);
+      // Share of the city's households within reach, so a stadium in a quiet corner moves the mood less than one in
+      // the middle of town.
+      let reachShare = clamp(housingAround(ctx, cx, cy, EVENT_REACH) / totalHousing, 0, 1);
+      if (e.kind === 'harbor_fireworks' || e.kind === 'parade' || e.kind === 'regatta' || e.kind === 'drone_show') {
+        // City-wide spectacles lift spirits across the metropolis, not just immediately beside the dock/route.
+        reachShare = Math.max(reachShare, 0.75);
+      }
+      const issues = Array.isArray(e.issues) ? e.issues : [];
+      let worst = 0;
+      for (const issue of issues) {
+        const sev = clamp(issue.severity ?? 0, 0, 100) / 100;
+        worst = Math.max(worst, sev);
+        const pts = 40 * sev * (0.25 + 0.75 * reachShare);
+        if (issue.kind === 'traffic' || issue.kind === 'transit') out.commutePenalty += pts;
+        else if (issue.kind === 'noise' || issue.kind === 'litter') out.airPenalty += pts;
+        else out.safetyPenalty += pts;
+      }
+      if (running) {
+        const wellRun = worst >= 0.6 ? 0.4 : 1;
+        const crowd = 0.5 + 0.5 * clamp(e.fill ?? 0.5, 0, 1);
+        out.funBonus += 40 * wellRun * crowd * (0.25 + 0.75 * reachShare);
+        out.notes.push(
+          issues.length > 0
+            ? `${e.title ?? 'An event'} is on, but it is causing trouble nearby`
+            : `${e.title ?? 'An event'} is on and spirits are high nearby`
+        );
+      } else if (issues.length > 0) {
+        out.notes.push(`${e.title ?? 'An event'} is letting out and the streets nearby are jammed`);
+      }
+      out.at ??= { x: cx, y: cy };
     }
-    const issues = Array.isArray(e.issues) ? e.issues : [];
-    let worst = 0;
-    for (const issue of issues) {
-      const sev = clamp(issue.severity ?? 0, 0, 100) / 100;
-      worst = Math.max(worst, sev);
-      const pts = 40 * sev * (0.25 + 0.75 * reachShare);
-      if (issue.kind === 'traffic' || issue.kind === 'transit') out.commutePenalty += pts;
-      else if (issue.kind === 'noise' || issue.kind === 'litter') out.airPenalty += pts;
-      else out.safetyPenalty += pts;
-    }
-    if (running) {
-      const wellRun = worst >= 0.6 ? 0.4 : 1;
-      const crowd = 0.5 + 0.5 * clamp(e.fill ?? 0.5, 0, 1);
-      out.funBonus += 40 * wellRun * crowd * (0.25 + 0.75 * reachShare);
-      out.notes.push(
-        issues.length > 0
-          ? `${e.title ?? 'An event'} is on, but it is causing trouble nearby`
-          : `${e.title ?? 'An event'} is on and spirits are high nearby`
-      );
-    } else if (issues.length > 0) {
-      out.notes.push(`${e.title ?? 'An event'} is letting out and the streets nearby are jammed`);
-    }
-    out.at ??= { x: cx, y: cy };
   }
   out.funBonus = Math.min(45, out.funBonus);
   out.commutePenalty = Math.min(45, out.commutePenalty);
@@ -528,7 +540,7 @@ function venueNeed(
  */
 export function computeHappiness(ctx: WorldContext, civ: Civilization, sysOpt?: CitySystemsReport): HappinessReport {
   const tick = typeof ctx.totalTicks === 'number' ? ctx.totalTicks : Number.NaN;
-  const eventsSig = eventsSignature(ctx.events);
+  const eventsSig = eventsSignature(ctx.events, civ.spectacleAfterglows);
   let perCiv = CACHE.get(ctx);
   if (!perCiv) CACHE.set(ctx, (perCiv = new Map()));
   const hit = perCiv.get(civ.id);
@@ -631,7 +643,8 @@ export function computeHappiness(ctx: WorldContext, civ: Civilization, sysOpt?: 
   if (warPenalty > 0) needs.push(peaceNeed(civ.warEconomy!.weariness, warPenalty));
   // [/feat-war-economy]
   const memorialBonus = warMemorialMoodBonus(ctx, civ); // 0..WAR_MEMORIAL_HAPPINESS, homes near a War Memorial
-  const score = round(clamp((wsum > 0 ? total / wsum : 50) - warPenalty + memorialBonus, 0, 100));
+  const spectacleMoodBonus = Math.min(8, getActiveSpectacleEffects(ctx, civ).happinessBonus);
+  const score = round(clamp((wsum > 0 ? total / wsum : 50) - warPenalty + memorialBonus + spectacleMoodBonus, 0, 100));
   const m = moodOf(score);
   const topWants = needs
     .filter((n) => n.score < GOOD_SCORE)
