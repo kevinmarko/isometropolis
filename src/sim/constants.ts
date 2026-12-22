@@ -724,6 +724,42 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     territoryRadius: 4,
     summary: 'Raises Civic Health, cures plague within r=5, and heals nearby friendly units.',
   },
+  cemetery: {
+    type: 'cemetery',
+    label: 'Memorial Cemetery',
+    woodCost: 6,
+    stoneCost: 10,
+    goldCost: 45,
+    maxHp: 180,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 3,
+    summary: '2×2 landscaped burial grounds with chapel and hearses. Holds 400 burials per level and keeps deathcare healthy.',
+  },
+  crematorium: {
+    type: 'crematorium',
+    label: 'Crematorium',
+    woodCost: 6,
+    stoneCost: 15,
+    goldCost: 85,
+    maxHp: 190,
+    housing: 0,
+    minEra: 3,
+    territoryRadius: 3,
+    summary: 'Age III+ powered deathcare facility that continuously relieves cemetery capacity and dispatches hearses.',
+  },
+  homeless_shelter: {
+    type: 'homeless_shelter',
+    label: 'Homeless Shelter',
+    woodCost: 8,
+    stoneCost: 8,
+    goldCost: 40,
+    maxHp: 170,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 3,
+    summary: 'Age II+ civic housing sanctuary sheltering 60 unhoused residents per level and reducing street encampments.',
+  },
   airdock: {
     type: 'airdock',
     label: 'Sky Harbor',
@@ -2699,6 +2735,7 @@ export function getFixedMultiTileDims(st: StructureType, rot?: 0 | 1 | 2 | 3): {
   else if (st === 'wildlife_enclosure') dims = { w: 2, h: 2 };
   else if (st === 'coastal_aquarium') dims = { w: 3, h: 2 };
   // [/feat-living-waterfronts]
+  else if (st === 'cemetery') dims = { w: 2, h: 2 };
   else if (isMegaWonder(st)) {
     const def = MEGA_WONDER_DEFS[st];
     dims = { w: def.width, h: def.height };
@@ -3004,8 +3041,9 @@ export function isMunicipalVehicleRole(role: UnitRole): boolean {
     role === 'sanitation_truck' ||
     role === 'delivery_van' ||
     // [feat-budget-emergency]
-    role === 'repair_crew'
+    role === 'repair_crew' ||
     // [/feat-budget-emergency]
+    role === 'hearse'
   );
 }
 
@@ -4593,6 +4631,51 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     dragLine: true,
     shortcut: '',
     description: 'Erect an Apothecary Hospital to cure plagues, boost Civic Health, and heal nearby defenders.',
+  },
+  civ_cemetery: {
+    id: 'civ_cemetery',
+    label: 'Decree: Cemetery',
+    shortLabel: 'Cemetery',
+    icon: '🪦',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 6,
+    stoneCost: 10,
+    goldCost: 45,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Build a 2×2 Memorial Cemetery to bury the deceased, dispatch hearses, and keep citizen health steady.',
+  },
+  civ_crematorium: {
+    id: 'civ_crematorium',
+    label: 'Decree: Crematorium',
+    shortLabel: 'Crematorium',
+    icon: '⚱️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 6,
+    stoneCost: 15,
+    goldCost: 85,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Age III+ powered Crematorium that processes deceased continuously without filling up.',
+  },
+  civ_homeless_shelter: {
+    id: 'civ_homeless_shelter',
+    label: 'Decree: Homeless Shelter',
+    shortLabel: 'Shelter',
+    icon: '🏚️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 8,
+    stoneCost: 8,
+    goldCost: 40,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Age II+ Homeless Shelter offering beds and warmth to unhoused residents (60 per level).',
   },
   civ_gate: {
     id: 'civ_gate',
@@ -7718,6 +7801,12 @@ export function getStructureServiceRadius(
   switch (st) {
     case 'hospital': // [review-fix] own slider
       return Math.max(6, Math.round(10 * getDepartmentBudgetMult(civ, 'educationHealth', 'health') * grow * rMult));
+    case 'cemetery':
+      return Math.max(8, Math.round(12 * getDepartmentBudgetMult(civ, 'educationHealth', 'health') * grow * rMult));
+    case 'crematorium':
+      return Math.max(8, Math.round(14 * getDepartmentBudgetMult(civ, 'educationHealth', 'health') * grow * rMult));
+    case 'homeless_shelter':
+      return Math.max(7, Math.round(11 * getDepartmentBudgetMult(civ, 'educationHealth', 'health') * grow * rMult));
     case 'fire_station': // [review-fix] own slider
       return Math.max(6, Math.round(12 * getDepartmentBudgetMult(civ, 'firePolice', 'fire') * grow * rMult));
     case 'police_station':

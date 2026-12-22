@@ -410,7 +410,15 @@ export function drawOverlayTint(
     fill = t.plagueTimer > 0 ? 'rgba(168, 85, 247, 0.65)' : 'rgba(239, 68, 68, 0.68)';
   } else if (overlay === 'civic' && t.elevation > 0) {
     if (t.plagueTimer > 0) fill = 'rgba(220, 38, 38, 0.72)';
-    else if (t.structure === 'hospital' || t.structure === 'granary') fill = 'rgba(52, 211, 153, 0.65)';
+    else if (
+      t.structure === 'hospital' ||
+      t.structure === 'granary' ||
+      t.structure === 'cemetery' ||
+      t.structure === 'crematorium' ||
+      t.structure === 'homeless_shelter'
+    ) {
+      fill = 'rgba(52, 211, 153, 0.65)';
+    }
     else if (t.structure === 'aqueduct' || t.moisture >= 58) fill = 'rgba(14, 165, 233, 0.42)';
   } else if (overlay === 'trade' && t.ownerCivId !== null) {
     if (
@@ -976,6 +984,9 @@ export function resolvePreviewStructure(state: WorldState, tool: ToolId, t: Tile
   if (tool === 'civ_aqueduct') return 'aqueduct';
   if (tool === 'civ_granary') return 'granary';
   if (tool === 'civ_hospital') return 'hospital';
+  if (tool === 'civ_cemetery') return 'cemetery';
+  if (tool === 'civ_crematorium') return 'crematorium';
+  if (tool === 'civ_homeless_shelter') return 'homeless_shelter';
   if (tool === 'civ_gate') return 'gate';
   if (tool === 'civ_outpost') return 'town_hall';
   if (tool === 'civ_airdock') return 'airdock';

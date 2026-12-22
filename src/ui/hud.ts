@@ -101,6 +101,9 @@ import {
   powerSourceCapacityMw,
 } from '../sim/utilities/power.ts';
 import { renderTrendsPanel, trendsKey } from './chronicleDashboard.ts';
+import { paintTimelapseCanvas, renderTimelapsePanelHtml, timelapseKey } from './timelapseView.ts';
+import { cemeteryLotCapacity } from '../sim/deathcare.ts';
+import { shelterLotCapacity } from '../sim/homelessness.ts';
 import {
   SMART_CATEGORIES,
   getSmartCategoryForTool,
@@ -482,8 +485,13 @@ export class HudView {
   private chroniclePopover = document.getElementById('chronicle-popover');
   private chronicleLogPanel = document.getElementById('chronicle-log-panel');
   private chronicleTrendsPanel = document.getElementById('chronicle-trends-panel');
-  private chronicleTab: 'log' | 'trends' = 'log';
+  private chronicleTimelapsePanel = document.getElementById('chronicle-timelapse-panel');
+  private chronicleTab: 'log' | 'trends' | 'timelapse' = 'log';
   private lastTrendsKey = '';
+  private lastTimelapseKey = '';
+  private timelapsePlayTimer: number | null = null;
+  private timelapseSpeed: 1 | 2 | 4 = 1;
+  private timelapseFrameIdx = 0;
   private lastEnvSyncKey = '';
   private lastDoctrineSyncKey = '';
   private lastDensitySyncKey = '';
@@ -565,10 +573,15 @@ export class HudView {
         }
       }
     });
-    // Realm Chronicle tabs: Log | Trends (selection follows focus, arrow keys move between the two tabs).
+    // Realm Chronicle tabs: Log | Trends | Timelapse (selection follows focus, arrow keys move between tabs).
     const tabs = Array.from(this.chroniclePopover?.querySelectorAll?.<HTMLButtonElement>('[data-chronicle-tab]') ?? []);
-    const selectChronicleTab = (tab: 'log' | 'trends', focus = false): void => {
+    const tabOrder: readonly ('log' | 'trends' | 'timelapse')[] = ['log', 'trends', 'timelapse'];
+    const selectChronicleTab = (tab: 'log' | 'trends' | 'timelapse', focus = false): void => {
       this.chronicleTab = tab;
+      if (tab !== 'timelapse' && this.timelapsePlayTimer !== null) {
+        window.clearInterval(this.timelapsePlayTimer);
+        this.timelapsePlayTimer = null;
+      }
       for (const b of tabs) {
         const on = b.dataset.chronicleTab === tab;
         b.setAttribute('aria-selected', on ? 'true' : 'false');
@@ -577,21 +590,35 @@ export class HudView {
       }
       if (this.chronicleLogPanel) this.chronicleLogPanel.hidden = tab !== 'log';
       if (this.chronicleTrendsPanel) this.chronicleTrendsPanel.hidden = tab !== 'trends';
+      if (this.chronicleTimelapsePanel) this.chronicleTimelapsePanel.hidden = tab !== 'timelapse';
       this.chroniclePopover?.classList?.toggle('show-trends', tab === 'trends');
+      this.chroniclePopover?.classList?.toggle('show-timelapse', tab === 'timelapse');
       this.lastTrendsKey = ''; // redraw on the next HUD pass
+      this.lastTimelapseKey = '';
+      if (tab === 'timelapse' && this.lastHudState) {
+        this.syncTimelapsePanel(this.lastHudState);
+      }
     };
     for (const b of tabs) {
-      b.addEventListener('click', () => selectChronicleTab(b.dataset.chronicleTab === 'trends' ? 'trends' : 'log'));
+      b.addEventListener('click', () => {
+        const raw = b.dataset.chronicleTab;
+        const tab = raw === 'trends' || raw === 'timelapse' ? raw : 'log';
+        selectChronicleTab(tab);
+      });
       b.addEventListener('keydown', (e: KeyboardEvent) => {
+        const idx = tabOrder.indexOf(this.chronicleTab);
         if (e.key === 'Home') {
           e.preventDefault();
           selectChronicleTab('log', true);
         } else if (e.key === 'End') {
           e.preventDefault();
-          selectChronicleTab('trends', true);
-        } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+          selectChronicleTab('timelapse', true);
+        } else if (e.key === 'ArrowRight') {
           e.preventDefault();
-          selectChronicleTab(this.chronicleTab === 'log' ? 'trends' : 'log', true);
+          selectChronicleTab(tabOrder[(idx + 1) % tabOrder.length], true);
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          selectChronicleTab(tabOrder[(idx + tabOrder.length - 1) % tabOrder.length], true);
         }
       });
     }
@@ -1740,7 +1767,8 @@ export class HudView {
       (ord?.congestion_pricing ? 32 : 0) |
       (ord?.green_roof_mandate ? 64 : 0) |
       (ord?.nightlife_24h ? 128 : 0) |
-      (ord?.historic_zone ? 256 : 0);
+      (ord?.historic_zone ? 256 : 0) |
+      (ord?.seismic_code ? 512 : 0);
     const b = chosen.budget;
     const budgetMask = b
       ? (b.roadsTransit << 24) | (b.firePolice << 16) | (b.educationHealth << 8) | b.utilities
@@ -2358,6 +2386,92 @@ export class HudView {
         this.chronicleTrendsPanel.innerHTML = renderTrendsPanel(ledger, events);
       }
     }
+    if (this.chronicleTab === 'timelapse' && this.chronicleTimelapsePanel) {
+      this.syncTimelapsePanel(state);
+    }
+  }
+
+  private syncTimelapsePanel(state: WorldState): void {
+    if (!this.chronicleTimelapsePanel) return;
+    const frames = state.timelapseFrames ?? [];
+    const key = timelapseKey(frames);
+    if (key === this.lastTimelapseKey) return;
+    this.lastTimelapseKey = key;
+    if (this.timelapsePlayTimer !== null) {
+      window.clearInterval(this.timelapsePlayTimer);
+      this.timelapsePlayTimer = null;
+    }
+    this.chronicleTimelapsePanel.innerHTML = renderTimelapsePanelHtml(frames);
+    if (frames.length === 0) return;
+
+    this.timelapseFrameIdx = Math.max(0, frames.length - 1);
+    const canvasEl = document.getElementById('timelapse-canvas') as HTMLCanvasElement | null;
+    const readoutEl = document.getElementById('timelapse-readout');
+    const scrubberEl = document.getElementById('timelapse-scrubber') as HTMLInputElement | null;
+    const countEl = document.getElementById('timelapse-count');
+    const playBtn = document.getElementById('btn-timelapse-play') as HTMLButtonElement | null;
+    const speedBtn = document.getElementById('btn-timelapse-speed') as HTMLButtonElement | null;
+
+    const showFrame = (idx: number): void => {
+      const clamped = Math.max(0, Math.min(frames.length - 1, idx));
+      this.timelapseFrameIdx = clamped;
+      const frame = frames[clamped];
+      if (canvasEl) paintTimelapseCanvas(canvasEl, frame);
+      if (readoutEl) {
+        readoutEl.innerHTML = `<strong>Year ${frame.paceYear}</strong> · Pop ${frame.population.toLocaleString()} · ${frame.gold.toLocaleString()}🪙`;
+      }
+      if (scrubberEl) scrubberEl.value = String(clamped);
+      if (countEl) countEl.textContent = `${clamped + 1}/${frames.length}`;
+    };
+
+    const stopPlay = (): void => {
+      if (this.timelapsePlayTimer !== null) {
+        window.clearInterval(this.timelapsePlayTimer);
+        this.timelapsePlayTimer = null;
+      }
+      if (playBtn) {
+        playBtn.textContent = '▶ Play';
+        playBtn.setAttribute('aria-pressed', 'false');
+      }
+    };
+
+    const startPlay = (): void => {
+      stopPlay();
+      if (this.timelapseFrameIdx >= frames.length - 1) {
+        showFrame(0);
+      }
+      if (playBtn) {
+        playBtn.textContent = '⏸ Pause';
+        playBtn.setAttribute('aria-pressed', 'true');
+      }
+      const intervalMs = Math.round(700 / this.timelapseSpeed);
+      this.timelapsePlayTimer = window.setInterval(() => {
+        if (this.chronicleTab !== 'timelapse' || this.chronicleTimelapsePanel?.hidden) {
+          stopPlay();
+          return;
+        }
+        if (this.timelapseFrameIdx >= frames.length - 1) {
+          stopPlay();
+          return;
+        }
+        showFrame(this.timelapseFrameIdx + 1);
+      }, intervalMs);
+    };
+
+    showFrame(this.timelapseFrameIdx);
+    playBtn?.addEventListener('click', () => {
+      if (this.timelapsePlayTimer !== null) stopPlay();
+      else startPlay();
+    });
+    speedBtn?.addEventListener('click', () => {
+      this.timelapseSpeed = this.timelapseSpeed === 1 ? 2 : this.timelapseSpeed === 2 ? 4 : 1;
+      speedBtn.textContent = `${this.timelapseSpeed}×`;
+      if (this.timelapsePlayTimer !== null) startPlay();
+    });
+    scrubberEl?.addEventListener('input', () => {
+      stopPlay();
+      showFrame(Number(scrubberEl.value));
+    });
   }
 
   public updateInspector(tile: Tile | null, state: WorldState, routeQueryActive = false): void {
@@ -3366,6 +3480,32 @@ export class HudView {
             herdCap(habitatCount(state, tile.x, tile.y))
           )
         : '';
+    const deathcareInspectorRow =
+      tile.structure === 'cemetery'
+        ? row(
+            '🪦 Burials',
+            `${Math.round(tile.cemeteryUsed ?? 0)} / ${cemeteryLotCapacity(tile)} plots (${ownerCiv?.deathcareReport?.activeHearses ?? 0} hearses)`
+          )
+        : tile.structure === 'crematorium'
+          ? row(
+              '⚱️ Cremation',
+              tile.powered && tile.watered
+                ? `${ownerCiv?.deathcareReport?.crematoriumCapacityPerYear ?? 48} / yr active (${ownerCiv?.deathcareReport?.activeHearses ?? 0} hearses)`
+                : 'Needs Power & Water'
+            )
+          : '';
+    const shelterInspectorRow =
+      tile.structure === 'homeless_shelter'
+        ? row(
+            '🏚️ Shelter Beds',
+            `${shelterLotCapacity(tile)} beds (${ownerCiv?.homelessnessReport?.homelessCount ?? 0} unhoused city-wide)`
+          )
+        : tile.hasEncampment
+          ? row(
+              '⛺ Encampment',
+              'Informal homeless camp — build a Homeless Shelter, lower residential tax, or enable Inclusionary Zoning.'
+            )
+          : '';
     const summaryRows = [
       tile.ownerCivId !== state.chosenCivId ? row('Realm', esc(owner)) : '',
       // First in the list for a bare seam and for a Coal Mine alike, so the player always finds it in the same place.
@@ -3375,6 +3515,8 @@ export class HudView {
       fishingText ? row('Fishing', esc(fishingText)) : '',
       huntingText ? row('Hunting', esc(huntingText)) : '',
       tile.structure === 'refinery' ? row('Refinery', esc(refineryInspectorText(isWorkingRefinery(tile)))) : '',
+      deathcareInspectorRow,
+      shelterInspectorRow,
       worldArchRow,
       designActionsRow,
       campusInspectorRow,

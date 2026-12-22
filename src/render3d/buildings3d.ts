@@ -46,6 +46,7 @@ import {
   rgb,
   setLotOrdLook,
   setLotSeason,
+  shade,
   waterWorldSides,
   weatherCol,
 } from './buildings/kit.ts';
@@ -315,6 +316,7 @@ export function buildBuildingsChunk(ctx: ChunkBuildContext): void {
 
       if (emptyZoned) {
         buildEmptyLot(lot);
+        if (t.hasEncampment) emitEncampmentTents(lot);
         continue;
       }
 
@@ -340,6 +342,7 @@ export function buildBuildingsChunk(ctx: ChunkBuildContext): void {
             default: buildParkFurniture(lot);
           }
           emitSeasonalParkFeature(lot);
+          if (t.hasEncampment) emitEncampmentTents(lot);
         } finally {
           setLotSeason('Summer', false);
         }
@@ -380,4 +383,24 @@ export function buildBuildingsChunk(ctx: ChunkBuildContext): void {
       }
     }
   }
+}
+
+function emitEncampmentTents(lot: Lot): void {
+  const { f } = lot;
+  const s = f.b.s;
+  const tentColors = [rgb('#4b7fa8'), rgb('#7c8754'), rgb('#b8895a')];
+  const spots: readonly [number, number][] = [
+    [-0.18, -0.15],
+    [0.18, -0.1],
+    [-0.08, 0.18],
+  ];
+  detail(f, () => {
+    for (let i = 0; i < spots.length; i++) {
+      const [tu, tv] = spots[i];
+      const col = tentColors[(i + (lot.tx + lot.ty)) % tentColors.length];
+      // Small raised tent body + pitched ridge, strictly inside tile bounds and above ground pads
+      f.box(s, tu, 0.014, tv, 0.095, 0.032, 0.075, shade(col, 0.88));
+      f.box(s, tu, 0.046, tv, 0.07, 0.022, 0.05, col);
+    }
+  });
 }

@@ -14,11 +14,11 @@ function start(id: ScenarioId): WorldState {
 
 describe('handcrafted scenarios', () => {
   it('lists every scenario once, with a definition and a distinct seed', () => {
-    expect(SCENARIO_ORDER.length).toBe(11);
-    expect(new Set(SCENARIO_ORDER).size).toBe(11);
+    expect(SCENARIO_ORDER.length).toBe(13);
+    expect(new Set(SCENARIO_ORDER).size).toBe(13);
     for (const id of NEW_IDS) expect(SCENARIO_ORDER).toContain(id);
     const keys = SCENARIO_ORDER.map((id) => `${SCENARIO_DEFS[id].preset}:${SCENARIO_DEFS[id].seed}`);
-    expect(new Set(keys).size).toBe(11);
+    expect(new Set(keys).size).toBe(13);
   });
 
   it.each(NEW_IDS)('%s starts with objectives and is neither won nor lost', (id) => {

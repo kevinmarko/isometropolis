@@ -1,7 +1,7 @@
 import type { CityIncident, Tile, UnitAgent, UnitRole, WorldContext } from '../../types.ts';
 import { getMultiTileSize, isCombatUnitRole } from '../constants.ts';
 import { isCrisisEnabled } from '../crisisSettings.ts';
-import { bucketCrossed } from './damageBucket.ts';
+import { hpVisualCrossed } from './damageBucket.ts';
 import { isRepairDepot, startIncident } from '../incidents.ts';
 import { isHostileUnit, isMythicBossRole } from '../warfare.ts';
 import {
@@ -107,7 +107,7 @@ export function stepWarRepairs(ctx: WorldContext, civId: number): number {
     const frac = nearDepot ? REPAIR_NEAR_DEPOT_FRAC : REPAIR_FAR_FRAC;
     const before = t.hp;
     t.hp = Math.min(t.maxHp, t.hp + t.maxHp * frac);
-    if (bucketCrossed(before, t.hp, t.maxHp)) ctx.markTileDirty?.(t.x, t.y, false);
+    if (hpVisualCrossed(before, t.hp, t.maxHp)) ctx.markTileDirty?.(t.x, t.y, false);
     repaired++;
   }
   return repaired;

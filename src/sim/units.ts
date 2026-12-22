@@ -17,7 +17,7 @@ import {
 } from './constants.ts';
 import { isTransitPriority } from './roadSpec.ts';
 import { unitStyleEra } from '../render/styleEra.ts';
-import { bucketCrossed } from './war/damageBucket.ts';
+import { hpVisualCrossed } from './war/damageBucket.ts';
 import {
   collectCruiseBerthCandidates,
   findCargoShipTargets,
@@ -463,7 +463,7 @@ function getUnitVetDamageMult(u: UnitAgent): number {
 function hurtStructureTile(ctx: WorldContext, tile: Tile, amount: number): void {
   const before = tile.hp;
   tile.hp -= amount;
-  if (bucketCrossed(before, tile.hp, tile.maxHp)) ctx.markTileDirty?.(tile.x, tile.y, false);
+  if (hpVisualCrossed(before, tile.hp, tile.maxHp)) ctx.markTileDirty?.(tile.x, tile.y, false);
 }
 
 // [feat-war-economy]
@@ -626,7 +626,8 @@ function moveUnit(
         u.role === 'tram' ||
         u.role === 'tour_bus' ||
         isEmergencySiren ||
-        u.role === 'sanitation_truck';
+        u.role === 'sanitation_truck' ||
+        u.role === 'hearse';
       const isActiveWalker =
         u.role === 'villager' ||
         u.role === 'builder' ||
@@ -734,6 +735,7 @@ function moveUnit(
           u.role === 'repair_crew' ||
           // [/feat-budget-emergency]
           u.role === 'sanitation_truck' ||
+          u.role === 'hearse' ||
           u.role === 'parade_float') &&
         rt.structure === 'pedestrian_street';
       // A raised drawbridge is still the way to go (they wait at it), unless it has stayed up too long
@@ -4371,6 +4373,41 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
         }
       } else if (moveUnit(ctx, u, dt, 2.2, 'land')) {
         u.state = 'idle';
+      }
+      return true;
+    }
+
+    if (u.role === 'hearse') {
+      if (u.state === 'return') {
+        u.tx = u.homeX + 0.5;
+        u.ty = u.homeY + 0.5;
+        if (Math.hypot(u.tx - u.x, u.ty - u.y) <= 1.5 || moveUnit(ctx, u, dt, 2.6, 'land')) {
+          u.state = 'idle';
+          u.stateTimer = 2.0;
+        }
+      } else if (u.state === 'idle' || u.stateTimer <= 0) {
+        const target = findNearestTile(
+          ctx.tiles,
+          u.homeX + 0.5,
+          u.homeY + 0.5,
+          16,
+          (t) =>
+            t.ownerCivId === civ.id &&
+            (t.structure === 'house' ||
+              t.structure === 'townhouse' ||
+              t.structure === 'villa' ||
+              t.structure === 'apartment' ||
+              t.structure === 'road') &&
+            Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 2.0
+        );
+        if (target) {
+          u.tx = target.x + 0.5;
+          u.ty = target.y + 0.5;
+          u.state = 'patrol';
+          u.stateTimer = 4.5;
+        }
+      } else if (moveUnit(ctx, u, dt, 2.4, 'land')) {
+        u.state = 'return';
       }
       return true;
     }

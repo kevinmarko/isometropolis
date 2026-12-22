@@ -41,6 +41,8 @@ import { applyBudgetToNeeds } from './budget.ts';
 import { wearinessHappinessPenalty } from './war/warWeariness.ts';
 import { warMemorialMoodBonus } from './war/warMemorial.ts';
 // [/feat-war-economy]
+import { deathcareHappinessPenalty } from './deathcare.ts';
+import { homelessnessHappinessPenalty } from './homelessness.ts';
 
 export type NeedId =
   | 'safety'
@@ -408,11 +410,16 @@ function baseNeeds(civ: Civilization, sys: CitySystemsReport | undefined, fx: Ev
 
   const demo = sys?.demographics ?? civ.demographics;
   const hospital = demo?.hospitalAccessPct ?? 50;
+  const deathPenalty = deathcareHappinessPenalty(civ);
   const health = need(
     'health',
-    0.6 * civ.health + 0.4 * hospital,
-    `Citizens are ${civ.health >= 70 ? 'healthy' : civ.health >= 45 ? 'in fair health' : 'unwell'} and ${round(hospital)}% live near a hospital.`,
-    'Build Hospitals near the biggest housing areas, clean up smog, and keep food and water supplied.'
+    0.6 * civ.health + 0.4 * hospital - deathPenalty,
+    `Citizens are ${civ.health >= 70 ? 'healthy' : civ.health >= 45 ? 'in fair health' : 'unwell'} and ${round(hospital)}% live near a hospital.${
+      deathPenalty > 0 ? ' Uncollected deceased are hurting public health.' : ''
+    }`,
+    deathPenalty > 0
+      ? 'Build a Cemetery or Crematorium to handle burials and dispatches, alongside Hospitals.'
+      : 'Build Hospitals near the biggest housing areas, clean up smog, and keep food and water supplied.'
   );
 
   const pct = sys?.employmentPct ?? 100;
@@ -433,14 +440,17 @@ function baseNeeds(civ: Civilization, sys: CitySystemsReport | undefined, fx: Ev
 
   const occupancy = civ.housingCap > 0 ? civ.population / civ.housingCap : civ.population > 0 ? 1.2 : 0.5;
   const rent = Math.max(0, (sys?.avgLandValue ?? 45) - 70) * 0.5;
-  const homeScore = occupancy > 0.9 ? 100 - (occupancy - 0.9) * 400 - rent : 90 - rent;
+  const homelessPenalty = homelessnessHappinessPenalty(civ);
+  const homeScore = (occupancy > 0.9 ? 100 - (occupancy - 0.9) * 400 - rent : 90 - rent) - homelessPenalty;
   const homes = need(
     'homes',
     homeScore,
     occupancy >= 1
-      ? `Housing is full (${civ.population} people, room for ${civ.housingCap}).`
-      : `${round(occupancy * 100)}% of homes are occupied.${rent > 3 ? ' Rents are climbing.' : ''}`,
-    'Zone more Residential, and let dense blocks grow taller with transit and services so more people fit.'
+      ? `Housing is full (${civ.population} people, room for ${civ.housingCap}).${homelessPenalty > 0 ? ` ${civ.homelessCount ?? 0} residents lack affordable housing.` : ''}`
+      : `${round(occupancy * 100)}% of homes are occupied.${rent > 3 ? ' Rents are climbing.' : ''}${homelessPenalty > 0 ? ` ${civ.homelessCount ?? 0} residents are unhoused.` : ''}`,
+    homelessPenalty > 0
+      ? 'Build a Homeless Shelter, zone more Residential, lower residential tax, or enable Inclusionary Zoning in a district.'
+      : 'Zone more Residential, and let dense blocks grow taller with transit and services so more people fit.'
   );
 
   const traffic = sys?.avgTraffic ?? 20;

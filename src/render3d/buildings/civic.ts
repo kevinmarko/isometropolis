@@ -39,6 +39,7 @@ import {
   clockFace,
   detail,
   domeOnDrum,
+  farOnly,
   fence,
   flagPole,
   fountain,
@@ -137,7 +138,10 @@ export type CivicStructureType =
   | 'service_plaza'
   | 'water_taxi_stop'
   | 'seawall'
-  | 'flood_dam';
+  | 'flood_dam'
+  | 'cemetery'
+  | 'crematorium'
+  | 'homeless_shelter';
 
 const GLASS_DAY = rgb('#86a2b4');
 const GLASS_VAULT = rgb('#9fb7bf');
@@ -6188,4 +6192,223 @@ export const CIVIC_BUILDERS: Record<CivicStructureType, (lot: Lot) => void> = {
   water_taxi_stop: buildWaterTaxiStop,
   seawall: buildSeawall,
   flood_dam: buildFloodDam,
+  cemetery: buildCemetery,
+  crematorium: buildCrematorium,
+  homeless_shelter: buildHomelessShelter,
 };
+
+function buildCemetery(lot: Lot): void {
+  const { f, hu, hv, lit, abandoned, damaged } = lot;
+  const s = f.b.s;
+  const boarded = abandoned || damaged;
+  const on = lit > 0 && !boarded;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const seed = lot.tx * 97 + lot.ty;
+
+  // Landscaped lawn pad inside lot bounds
+  const plazaY = groundPlaza(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, 0, {
+    col: wc(P.lawnDark),
+    curb: wc(P.limestone[2]),
+    h: 0.012,
+  });
+
+  const wallCol = wc(P.limestone[1]);
+  const capCol = wc(P.limestone[3]);
+  const iron = wc(P.steelDark);
+  const wU = hu - 0.04;
+  const wV = hv - 0.04;
+
+  // Perimeter stone wall segments (non-overlapping corner layout, open front gate)
+  f.box(s, 0, plazaY, -wV, wU * 2 - 0.04, 0.046, 0.024, wallCol, { top: capCol });
+  f.box(s, -wU, plazaY, 0, 0.024, 0.046, wV * 2 - 0.04, wallCol, { top: capCol });
+  f.box(s, wU, plazaY, 0, 0.024, 0.046, wV * 2 - 0.04, wallCol, { top: capCol });
+  f.box(s, -wU * 0.56, plazaY, wV, wU * 0.78, 0.046, 0.024, wallCol, { top: capCol });
+  f.box(s, wU * 0.56, plazaY, wV, wU * 0.78, 0.046, 0.024, wallCol, { top: capCol });
+
+  // Front gate piers and iron arch
+  for (const side of [-1, 1]) {
+    f.box(s, side * 0.13, plazaY, wV, 0.036, 0.088, 0.036, capCol);
+    if (on) {
+      f.box(f.b.e, side * 0.13, plazaY + 0.088, wV, 0.02, 0.022, 0.02, WARM_LAMP, { e: 0.85 });
+    }
+  }
+  f.box(f.b.m, 0, plazaY + 0.092, wV, 0.26, 0.014, 0.014, iron);
+
+  // Non-overlapping gravel paths (3 distinct segments so zero coplanar faces)
+  const pathY = plazaY + 0.002;
+  pad(f, -0.055, -0.04, 0.055, wV - 0.02, wc(P.gravel), pathY, 0.006);
+  pad(f, -wU + 0.08, -0.14, -0.06, -0.04, wc(P.gravel), pathY, 0.006);
+  pad(f, 0.06, -0.14, wU - 0.08, -0.04, wc(P.gravel), pathY, 0.006);
+
+  // Stone Memorial Chapel at north center (-v)
+  const cU0 = -0.22, cU1 = 0.22, cV0 = -wV + 0.14, cV1 = -0.22;
+  const chapelTop = windowedBlock(f, cU0, cV0, cU1, cV1, plazaY, 1, {
+    wall: wc(P.limestone[2]),
+    trim: capCol,
+    roof: wc(SLATE_ROOF),
+    bayW: 0.14,
+    lit: on ? lit : 0,
+    boarded,
+    parapet: false,
+  }, seed);
+  pitchedRoof(f, cU0, cV0, cU1, cV1, chapelTop, 0.11, wc(SLATE_DEEP), {
+    kind: 'gable',
+    overhang: 0.015,
+    lit: on ? lit : 0,
+    seed,
+    trim: capCol,
+  });
+  // Small bell spire atop chapel ridge
+  f.box(s, 0, chapelTop + 0.11, (cV0 + cV1) * 0.5, 0.055, 0.075, 0.055, capCol);
+  f.cyl(s, 0, chapelTop + 0.185, (cV0 + cV1) * 0.5, 0.04, 0.075, wc(P.copper), 4, 0.004);
+
+  if (!boarded) {
+    f.tree(-wU + 0.14, -wV + 0.14, 0.48, lot.r(3));
+    f.tree(wU - 0.14, -wV + 0.14, 0.48, lot.r(7));
+    f.tree(-wU + 0.14, wV - 0.14, 0.44, lot.r(11));
+    f.tree(wU - 0.14, wV - 0.14, 0.44, lot.r(13));
+  }
+
+  detail(f, () => {
+    // Rows of deterministic headstones in the four lawn quadrants
+    for (const qSide of [-1, 1]) {
+      for (let row = 0; row < 3; row++) {
+        const gv = 0.06 + row * 0.22;
+        for (let col = 0; col < 3; col++) {
+          const gu = qSide * (0.18 + col * 0.2);
+          const h = 0.032 + ((row + col) % 2) * 0.012;
+          f.box(s, gu, plazaY, gv, 0.032, h, 0.012, wc((row + col) % 2 === 0 ? P.limestone[3] : P.concrete[1]));
+        }
+      }
+      for (let row = 0; row < 2; row++) {
+        const gv = -0.34 - row * 0.22;
+        for (let col = 0; col < 2; col++) {
+          const gu = qSide * (0.36 + col * 0.2);
+          f.box(s, gu, plazaY, gv, 0.03, 0.034, 0.012, wc(P.limestone[2]));
+        }
+      }
+    }
+    if (!boarded) {
+      lampPost(f, -0.1, 0.3, plazaY, 0.09, on);
+      lampPost(f, 0.1, -0.12, plazaY, 0.09, on);
+    }
+  });
+
+  farOnly(f, () => {
+    // Clean distant marker plaque on the green pad
+    f.box(s, 0, plazaY, 0.24, 0.32, 0.018, 0.22, wc(P.limestone[2]));
+  });
+}
+
+function buildCrematorium(lot: Lot): void {
+  const { f, hu, hv, lit, abandoned, damaged } = lot;
+  const s = f.b.s;
+  const boarded = abandoned || damaged;
+  const on = lit > 0 && !boarded;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const seed = lot.tx * 113 + lot.ty;
+
+  const plazaY = groundPlaza(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, 0, {
+    col: wc(P.concrete[2]),
+    curb: wc(P.limestone[1]),
+    h: 0.01,
+  });
+
+  const u0 = -hu + MARGIN;
+  const u1 = hu - MARGIN;
+  const v0 = -hv + MARGIN;
+  const v1 = hv - MARGIN * 1.15;
+
+  // Main limestone & warm brick memorial hall
+  const hallTop = windowedBlock(f, u0, v0, u1, v1, plazaY, 2, {
+    wall: wc(P.limestone[1]),
+    trim: wc(P.limestone[3]),
+    roof: wc(SLATE_ROOF),
+    bayW: 0.14,
+    lit: on ? lit : 0,
+    boarded,
+    parapet: false,
+    clutter: false,
+  }, seed);
+
+  // Recessed dark roof membrane + central penthouse skylight (distinct Y layers, no z-fighting)
+  f.box(s, 0, hallTop, 0, (u1 - u0) * 0.62, 0.028, (v1 - v0) * 0.62, wc(SLATE_DEEP));
+  if (on) {
+    f.box(f.b.e, 0, hallTop + 0.028, 0.04, 0.15, 0.014, 0.11, WARM_GLOW, { e: 0.32 });
+  }
+
+  // Tall slender stone flue chimney at rear corner (-u, -v), clear of central penthouse
+  const chimU = u0 + 0.07;
+  const chimV = v0 + 0.07;
+  f.box(s, chimU, hallTop, chimV, 0.072, 0.24, 0.072, wc(P.bricks[0]), { top: wc(P.limestone[3]) });
+  f.box(s, chimU, hallTop + 0.24, chimV, 0.09, 0.02, 0.09, wc(P.limestone[3]));
+
+  // Welcoming front entrance portico on +v
+  emitFrontEntry(f, 0, v1, plazaY, 0.048, 0.086, wc(P.limestone[2]), wc(P.door), on);
+
+  detail(f, () => {
+    for (const side of [-1, 1]) {
+      f.box(s, side * (hu - 0.085), plazaY, v1 + 0.02, 0.06, 0.032, 0.04, wc(P.hedge));
+    }
+    if (!boarded) {
+      lampPost(f, -0.15, hv - 0.04, plazaY, 0.09, on);
+      lampPost(f, 0.15, hv - 0.04, plazaY, 0.09, on);
+    }
+  });
+}
+
+function buildHomelessShelter(lot: Lot): void {
+  const { f, hu, hv, lit, abandoned, damaged } = lot;
+  const s = f.b.s;
+  const boarded = abandoned || damaged;
+  const on = lit > 0 && !boarded;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const seed = lot.tx * 137 + lot.ty;
+
+  const plazaY = groundPlaza(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, 0, {
+    col: wc(P.concrete[1]),
+    curb: wc(P.limestone[2]),
+    h: 0.01,
+  });
+
+  const u0 = -hu + MARGIN;
+  const u1 = hu - MARGIN;
+  const v0 = -hv + MARGIN;
+  const v1 = hv - MARGIN * 1.25;
+
+  // Warm 2-story brick community sanctuary
+  const topY = windowedBlock(f, u0, v0, u1, v1, plazaY, 2, {
+    wall: wc(P.bricks[1]),
+    trim: wc(P.limestone[2]),
+    roof: wc(P.terracotta),
+    bayW: 0.13,
+    lit: on ? lit : 0,
+    boarded,
+    parapet: false,
+  }, seed);
+
+  pitchedRoof(f, u0, v0, u1, v1, topY, 0.095, wc(P.terracotta), {
+    kind: 'hip',
+    overhang: 0.015,
+    dormers: 1,
+    lit: on ? lit : 0,
+    seed,
+    trim: wc(P.limestone[2]),
+  });
+
+  // Front canopy awning & warm doorway
+  awning(f, 0, -0.18, 0.18, v1, plazaY + 0.075, 0.055, wc(TEAL));
+  if (on) {
+    f.box(f.b.e, 0, plazaY + 0.01, v1 + 0.002, 0.07, 0.055, 0.008, WARM_GLOW, { e: 0.42 });
+  }
+
+  detail(f, () => {
+    bench(f, -0.17, hv - 0.06, false, plazaY);
+    bench(f, 0.17, hv - 0.06, false, plazaY);
+    f.box(s, -hu + 0.08, plazaY, hv - 0.06, 0.055, 0.024, 0.04, wc(P.hedge));
+    f.box(s, hu - 0.08, plazaY, hv - 0.06, 0.055, 0.024, 0.04, wc(P.hedge));
+    if (!boarded) {
+      lampPost(f, 0, hv - 0.04, plazaY, 0.09, on);
+    }
+  });
+}

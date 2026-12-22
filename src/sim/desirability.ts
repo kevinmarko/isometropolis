@@ -36,6 +36,7 @@ import {
 } from './constants.ts';
 import { campusOfficeDesirabilityPct } from './campusSynergy.ts';
 import { jobsProvidedBy } from './citySystems.ts';
+import { encampmentDesirabilityPenalty } from './homelessness.ts';
 import { getServiceStrength, tileHousingCapacity } from './serviceCapacity.ts';
 import { VACANCY_MIN_TICKS, isVacant } from './vacancy.ts';
 
@@ -131,6 +132,8 @@ export interface DesirabilityInputs {
   mood?: number;
   /** City-wide road load 0..100 (average traffic); feeds the "crowded" push in sim/densityDemand.ts. */
   traffic?: number;
+  /** Local penalty from nearby informal homeless encampments (0 or 6). */
+  encampmentPenalty?: number;
 }
 
 export interface Desirability {
@@ -408,6 +411,7 @@ export function readDesirabilityInputs(ctx: WorldContext, t: Tile, zone: DevZone
     workerAccess: saturate(boxSum(g.housing, x, y, A.workerRadius), A.workerHalf),
     freightAccess: saturate(boxSum(g.freight, x, y, A.freightRadius), A.freightHalf),
     ...(zone === 'residential' ? { amenity: saturate(boxSum(g.amenity, x, y, A.amenityRadius), A.amenityHalf) } : null),
+    ...(zone === 'residential' ? { encampmentPenalty: encampmentDesirabilityPenalty(ctx.tiles, x, y) } : null),
     demand: d ? d[zone] : 50,
     ...(tone ? { mood: tone.mood, traffic: tone.traffic } : null),
     ...(zone === 'commercial' ? campusOfficeInput(ctx.tiles, t) : null),
@@ -450,6 +454,7 @@ export function scoreDesirability(zone: DevZone, i: DesirabilityInputs): Desirab
     add('schools', 'Schools', i.education * 0.06);
     add('transit', 'Transit', i.transit * 0.08);
     add('amenity', 'Parks & hospital nearby', (i.amenity ?? 0) * 0.07);
+    if (i.encampmentPenalty) add('encampment', 'Nearby homeless camp', -i.encampmentPenalty);
     // A miserable city repels newcomers and a happy one draws them (sim/happiness.ts); a small swing only.
     if (i.mood !== undefined) add('mood', 'City mood', Math.max(-5, Math.min(5, (i.mood - 50) * 0.1)));
   } else if (zone === 'commercial') {

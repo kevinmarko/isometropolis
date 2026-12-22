@@ -15,6 +15,7 @@ import { SCENARIO_PACE_YEAR_TICKS, formatTicksAsRealTime, ticksUntilPaceYear } f
 import { isMultiTilePrimary } from './constants.ts';
 import { clearWildRuins, findShoreAlongRow, seedCanalTown, seedFossilPortSite, seedTown } from './scenarioSeeds.ts';
 import { SEAPORT_STACK_FACTORS, SEAPORT_STACK_TAIL, collectSeaportComplexes, isSeaportStructure } from './seaport.ts';
+import { getCachedHappiness } from './happiness.ts';
 import { powerSourceCapacityMw } from './utilities/power.ts';
 
 /** Everything an objective, setup or fail rule may read. Computed once per evaluation (see `computeScenarioMetrics`). */
@@ -63,6 +64,11 @@ export interface ScenarioMetrics {
    * complexes' export capacity, stacked the way the economy stacks them (`SEAPORT_STACK_FACTORS`).
    */
   portTeu: number;
+  earthquakesSurvived: number;
+  seismicCodeActive: boolean;
+  homelessnessRatePct: number;
+  homelessShelters: number;
+  happiness: number;
   baseline: Record<string, number>;
 }
 
@@ -637,6 +643,85 @@ export const SCENARIO_DEFS: Record<ScenarioId, ScenarioDef> = {
       atLeast('heliostat', 'Heliostat Towers', m.heliostats, 1, { bonus: true }),
     ],
   },
+  seismic_faultline: {
+    id: 'seismic_faultline',
+    title: 'Seismic Faultline',
+    preset: 'canyon_gorge',
+    seed: 7109,
+    durationYears: 10,
+    summary:
+      'Your valley city sits atop an active fault line. Enact the Seismic Building Code, weather incoming earthquakes, keep Citizen Health at 70%+, and grow to 700 residents.',
+    startingGoldBonus: 300,
+    setup: (ctx, chosen, sc) => {
+      chosen.era = Math.max(chosen.era, 2) as typeof chosen.era;
+      const cap = chosen.capital ?? { x: MAP_SIZE >> 1, y: MAP_SIZE >> 1 };
+      const half = 5;
+      clearWildRuins(ctx, cap.x, cap.y, half);
+      const seeded = seedTown(ctx, chosen.id, {
+        cx: cap.x,
+        cy: cap.y,
+        half,
+        kinds: ['house', 'townhouse', 'apartment', 'market', 'workshop'],
+        level: 2,
+        salt: 73,
+      });
+      chosen.residents = Math.max(chosen.residents ?? 0, Math.min(420, Math.round(seeded.housing * 0.45)));
+      chosen.earthquakesSurvived = 0;
+      chosen.stone += 140;
+      chosen.wood += 120;
+      sc.baseline = { ...(sc.baseline ?? {}), townX: cap.x, townY: cap.y };
+    },
+    objectives: (m) => [
+      atLeast('pop', 'Population', m.chosen.population, 700),
+      flag('seismic_code', 'Seismic Building Code Enacted', m.seismicCodeActive),
+      atLeast('quakes', 'Earthquakes Survived', m.earthquakesSurvived, 1),
+      atLeast('health', 'Citizen Health', m.chosen.health, 70, { suffix: '%' }),
+    ],
+  },
+  affordability_crisis: {
+    id: 'affordability_crisis',
+    title: 'Affordability Crisis',
+    preset: 'coastal_highlands',
+    seed: 8423,
+    durationYears: 8,
+    summary:
+      'Sky-high land values and steep taxes have priced out dozens of residents. Build at least 1 Homeless Shelter, ease rent pressure (lower taxes or turn on Inclusionary Zoning), cut homelessness below 2%, keep Happiness 70+, and reach 500 residents.',
+    startingGoldBonus: 260,
+    setup: (ctx, chosen, sc) => {
+      chosen.era = Math.max(chosen.era, 2) as typeof chosen.era;
+      const cap = chosen.capital ?? { x: MAP_SIZE >> 1, y: MAP_SIZE >> 1 };
+      const half = 5;
+      clearWildRuins(ctx, cap.x, cap.y, half);
+      const seeded = seedTown(ctx, chosen.id, {
+        cx: cap.x,
+        cy: cap.y,
+        half,
+        kinds: ['house', 'townhouse', 'villa', 'market', 'office_tower'],
+        level: 2,
+        salt: 89,
+      });
+      for (let dy = -half; dy <= half; dy++) {
+        for (let dx = -half; dx <= half; dx++) {
+          const t = ctx.tiles[cap.y + dy]?.[cap.x + dx];
+          if (t && t.ownerCivId === chosen.id) {
+            t.landValue = Math.max(t.landValue ?? 45, 76);
+          }
+        }
+      }
+      chosen.residents = Math.max(chosen.residents ?? 0, Math.min(340, Math.round(seeded.housing * 0.5)));
+      chosen.taxRate = Math.max(chosen.taxRate, 13);
+      chosen.homelessCount = 55;
+      chosen.stone += 120;
+      chosen.wood += 120;
+      sc.baseline = { ...(sc.baseline ?? {}), townX: cap.x, townY: cap.y };
+    },
+    objectives: (m) => [
+      atLeast('pop', 'Population', m.chosen.population, 500),
+      atMost('homeless', 'Homelessness Rate', m.homelessnessRatePct, 2, { suffix: '%' }),
+      atLeast('shelter', 'Homeless Shelters', m.homelessShelters, 1),
+      atLeast('happiness', 'Happiness', m.happiness, 70),
+    ],
+  },
 };
 
 export const SCENARIO_ORDER: readonly ScenarioId[] = [
@@ -651,6 +736,8 @@ export const SCENARIO_ORDER: readonly ScenarioId[] = [
   'island_space_race',
   'canal_venice_zero_car',
   'delta_renewable_megaport',
+  'seismic_faultline',
+  'affordability_crisis',
 ];
 
 const NO_FOSSIL_SCENARIOS: ReadonlySet<ScenarioId> = new Set([
@@ -735,6 +822,7 @@ export function computeScenarioMetrics(ctx: WorldContext, sc: ActiveScenarioStat
   let storageYards = 0;
   let offshoreWind = 0;
   let heliostats = 0;
+  let homelessShelters = 0;
   const generators: Tile[] = [];
   const ports: Tile[] = [];
   const otX = sc.baseline?.oldTownX;
@@ -813,6 +901,7 @@ export function computeScenarioMetrics(ctx: WorldContext, sc: ActiveScenarioStat
           if (st === 'battery_park' && t.buildProgress >= 100) storageYards++;
           else if (st === 'offshore_wind' && t.buildProgress >= 100) offshoreWind++;
           else if (st === 'heliostat_tower' && t.buildProgress >= 100) heliostats++;
+          else if (st === 'homeless_shelter' && t.buildProgress >= 100) homelessShelters++;
           if ((FOSSIL_PLANT_TYPES.has(st) || RENEWABLE_SOURCE_TYPES.has(st)) && t.buildProgress >= 80) generators.push(t);
           if (isSeaportStructure(st)) ports.push(t);
         }
@@ -857,6 +946,13 @@ export function computeScenarioMetrics(ctx: WorldContext, sc: ActiveScenarioStat
     offshoreWind,
     heliostats,
     portTeu: portThroughput(ctx.tiles, chosen.id, ports),
+    earthquakesSurvived: chosen.earthquakesSurvived ?? 0,
+    seismicCodeActive: Boolean(chosen.ordinances.seismic_code),
+    homelessnessRatePct:
+      chosen.homelessnessReport?.homelessnessRatePct ??
+      (chosen.population > 0 ? Math.round(((chosen.homelessCount ?? 0) / chosen.population) * 1000) / 10 : 0),
+    homelessShelters,
+    happiness: getCachedHappiness(ctx, chosen.id)?.score ?? 70,
     baseline: sc.baseline ?? {},
   };
 }

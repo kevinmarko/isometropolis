@@ -144,5 +144,6 @@ const ORDINANCE_FACTIONS: Partial<Record<CityOrdinanceId, Partial<Record<'mercha
   green_roof_mandate: { ecologists: 5, merchants: -2 },
   nightlife_24h: { merchants: 4, clergy: -4 },
   historic_zone: { clergy: 3, merchants: -2 },
+  seismic_code: { commuters: 2, ecologists: 1, merchants: -1 },
 };
 const ORDINANCE_ENACT_FACTIONS = ORDINANCE_FACTIONS;

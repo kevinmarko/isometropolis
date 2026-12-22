@@ -131,6 +131,7 @@ function resetWorldMetadata(world: WorldState): void {
       green_roof_mandate: false,
       nightlife_24h: false,
       historic_zone: false,
+      seismic_code: false,
     };
     civ.workforce = undefined;
     civ.demographics = undefined;

@@ -9,16 +9,20 @@
  * Gated strictly by `isCrisisEnabled(ctx, 'disasters')` and uses a deterministic tick hash
  * (never `ctx.rng()`), keeping existing seeded runs identical until a disaster hits.
  */
-import type {
-  Civilization,
-  Coord,
-  DisasterResponseChoice,
-  TelegraphedDisaster,
-  TelegraphedDisasterKind,
-  TelegraphedDisasterStage,
-  WorldContext,
+import {
+  MAP_SIZE,
+  type Civilization,
+  type Coord,
+  type DisasterResponseChoice,
+  type TelegraphedDisaster,
+  type TelegraphedDisasterKind,
+  type TelegraphedDisasterStage,
+  type WorldContext,
 } from '../types.ts';
+import { getMultiTileSize, isMegaWonder, isMultiTilePrimary } from './constants.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
+import { startIncident } from './incidents.ts';
+import { isRoadPassable } from './maritime.ts';
 
 export const DISASTER_GRACE_TICKS = 36;
 export const DISASTER_COOLDOWN_TICKS = 32;
@@ -140,9 +144,40 @@ export const DISASTER_DEFS: Record<TelegraphedDisasterKind, TelegraphedDisasterD
       },
     ],
   },
+  earthquake: {
+    kind: 'earthquake',
+    title: 'Faultline Earthquake',
+    icon: '🫨',
+    warningHeadline: 'Seismic sensors detect foreshocks along a fault line beneath your city!',
+    impactHeadline: 'Major earthquake! Ground shaking is damaging unreinforced structures and utility lines.',
+    recoveryHeadline: 'Main tremors have subsided; repair crews are inspecting damaged blocks and aftershocks.',
+    choices: [
+      {
+        id: 'drop_cover_evacuate',
+        label: 'Civil Defense Evacuations & Gas Shutoff',
+        costGold: 35,
+        proSummary: 'Protects resident health (+2 buffer) and halves quake fire ignitions',
+        conSummary: 'Costs 35🪙 and slows commercial districts by 22% during shaking',
+      },
+      {
+        id: 'emergency_brace',
+        label: 'Emergency Structural & Grid Bracing',
+        costGold: 75,
+        proSummary: 'Prevents grid cascade and cuts structural HP damage & collapse risk by 40%',
+        conSummary: 'Costs 75🪙 upfront for rapid shoring crews',
+      },
+      {
+        id: 'keep_industry_running',
+        label: 'Keep Factories & Freight Open',
+        costGold: 0,
+        proSummary: '0🪙 upfront; keeps industrial lines running (+5% output)',
+        conSummary: 'Full structural collapse risk, grid cascade risk, and -5 resident health',
+      },
+    ],
+  },
 };
 
-const VALID_KINDS = new Set<TelegraphedDisasterKind>(['hurricane', 'heatwave', 'blizzard']);
+const VALID_KINDS = new Set<TelegraphedDisasterKind>(['hurricane', 'heatwave', 'blizzard', 'earthquake']);
 const VALID_STAGES = new Set<TelegraphedDisasterStage>(['warning', 'impact', 'recovery']);
 const VALID_CHOICES = new Set<DisasterResponseChoice>([
   'none',
@@ -155,6 +190,9 @@ const VALID_CHOICES = new Set<DisasterResponseChoice>([
   'plow_and_shelter',
   'keep_commerce_moving',
   'district_heating_boost',
+  'drop_cover_evacuate',
+  'emergency_brace',
+  'keep_industry_running',
 ]);
 
 function disasterHashRoll(tick: number, salt: number): number {
@@ -305,31 +343,60 @@ export function getActiveDisasterModifiers(
     return out;
   }
 
-  // blizzard
+  if (d.kind === 'blizzard') {
+    if (isRecovery) {
+      out.trafficLoadBonus = 4;
+      return out;
+    }
+    switch (d.chosenResponse) {
+      case 'plow_and_shelter':
+        out.commercialIncomeMult = 0.85;
+        out.trafficLoadBonus = 5;
+        out.healthDelta = 1;
+        break;
+      case 'district_heating_boost':
+        out.powerDemandMult = 1.0;
+        out.trafficLoadBonus = 10;
+        out.blockSubstationCascade = true;
+        out.healthDelta = 4;
+        break;
+      case 'keep_commerce_moving':
+        out.powerDemandMult = 1.15;
+        out.trafficLoadBonus = 16;
+        out.healthDelta = -5;
+        break;
+      default:
+        out.powerDemandMult = 1.1;
+        out.trafficLoadBonus = 12;
+        out.healthDelta = -3;
+        break;
+    }
+    return out;
+  }
+
+  // earthquake
   if (isRecovery) {
-    out.trafficLoadBonus = 4;
+    out.trafficLoadBonus = 3;
     return out;
   }
   switch (d.chosenResponse) {
-    case 'plow_and_shelter':
-      out.commercialIncomeMult = 0.85;
-      out.trafficLoadBonus = 5;
-      out.healthDelta = 1;
+    case 'drop_cover_evacuate':
+      out.commercialIncomeMult = 0.78;
+      out.trafficLoadBonus = 6;
+      out.healthDelta = 2;
       break;
-    case 'district_heating_boost':
-      out.powerDemandMult = 1.0;
-      out.trafficLoadBonus = 10;
+    case 'emergency_brace':
       out.blockSubstationCascade = true;
-      out.healthDelta = 4;
+      out.trafficLoadBonus = 8;
+      out.healthDelta = 0;
       break;
-    case 'keep_commerce_moving':
-      out.powerDemandMult = 1.15;
-      out.trafficLoadBonus = 16;
+    case 'keep_industry_running':
+      out.industrialOutputMult = 1.05;
+      out.trafficLoadBonus = 12;
       out.healthDelta = -5;
       break;
     default:
-      out.powerDemandMult = 1.1;
-      out.trafficLoadBonus = 12;
+      out.trafficLoadBonus = 10;
       out.healthDelta = -3;
       break;
   }
@@ -340,14 +407,109 @@ function pickSeasonDisasterKind(ctx: WorldContext, tick: number): TelegraphedDis
   const season = ctx.season;
   const climate = ctx.climate ?? 'temperate';
   const r = disasterHashRoll(tick, 907);
+  if (ctx.activeScenario?.id === 'seismic_faultline' && r < 0.72) {
+    return 'earthquake';
+  }
+  if (r < 0.18) return 'earthquake';
   if (season === 'Winter' || climate === 'nordic') {
-    return r < 0.7 ? 'blizzard' : 'hurricane';
+    return r < 0.74 ? 'blizzard' : 'hurricane';
   }
   if (season === 'Summer' || climate === 'arid') {
-    return r < 0.65 ? 'heatwave' : 'hurricane';
+    return r < 0.7 ? 'heatwave' : 'hurricane';
   }
-  if (r < 0.48) return 'hurricane';
-  return r < 0.78 ? 'heatwave' : 'blizzard';
+  if (r < 0.54) return 'hurricane';
+  return r < 0.8 ? 'heatwave' : 'blizzard';
+}
+
+function applyEarthquakeImpactTick(ctx: WorldContext, d: TelegraphedDisaster): void {
+  if (!isCrisisEnabled(ctx, 'disasters')) return;
+  const civ = ctx.getCiv(d.targetCivId);
+  if (!civ || !civ.isAlive) return;
+  const tiles = ctx.tiles;
+  const tick = ctx.totalTicks ?? 0;
+  const seismicCode = Boolean(civ.ordinances.seismic_code);
+  const braceMult = d.chosenResponse === 'emergency_brace' ? 0.6 : 1.0;
+  const codeMult = seismicCode ? 0.5 : 1.0;
+  const dmgMult = braceMult * codeMult;
+
+  const radius = 10;
+  const y0 = Math.max(0, d.center.y - radius);
+  const y1 = Math.min(MAP_SIZE - 1, d.center.y + radius);
+  const x0 = Math.max(0, d.center.x - radius);
+  const x1 = Math.min(MAP_SIZE - 1, d.center.x + radius);
+
+  let collapsedAny = false;
+  let firesStarted = 0;
+
+  for (let y = y0; y <= y1; y++) {
+    const row = tiles[y];
+    for (let x = x0; x <= x1; x++) {
+      const t = row[x];
+      if (!t || t.ownerCivId !== civ.id || t.buildProgress < 100) continue;
+      const st = t.structure;
+      if (
+        st === 'none' ||
+        st === 'ruins' ||
+        st === 'park' ||
+        st === 'canal' ||
+        st === 'rail_track' ||
+        st === 'town_hall' ||
+        st === 'wonder' ||
+        isMegaWonder(st) ||
+        isRoadPassable(t) ||
+        !isMultiTilePrimary(t)
+      ) {
+        continue;
+      }
+
+      const roll = disasterHashRoll(tick * 131 + x, y * 97 + 17);
+      const hitChance = (t.level >= 3 ? 0.24 : t.level === 2 ? 0.16 : 0.1) * (d.chosenResponse === 'keep_industry_running' ? 1.15 : 1);
+      if (roll >= hitChance) continue;
+
+      const baseDmg = Math.max(12, Math.round((28 + (t.level ?? 1) * 14) * dmgMult));
+      if (t.maxHp > 0 && t.hp > 0) {
+        t.hp = Math.max(0, t.hp - baseDmg);
+      }
+
+      const collapseChance = (seismicCode ? 0.4 : 1.0) * (d.chosenResponse === 'emergency_brace' ? 0.6 : 1.0);
+      if (t.hp <= 0 && disasterHashRoll(tick + 7, x * 31 + y) < collapseChance) {
+        const sz = getMultiTileSize(t);
+        for (let dy = 0; dy < sz.h; dy++) {
+          for (let dx = 0; dx < sz.w; dx++) {
+            const sub = tiles[y + dy]?.[x + dx];
+            if (!sub) continue;
+            sub.structure = 'ruins';
+            sub.ruinKind = 'collapsed';
+            sub.hp = 0;
+            sub.maxHp = 0;
+            sub.multiTileOrigin = null;
+            sub.multiTileSize = null;
+            sub.cemeteryUsed = undefined;
+            sub.hasEncampment = undefined;
+            ctx.markTileDirty?.(sub.x, sub.y);
+          }
+        }
+        collapsedAny = true;
+        continue;
+      }
+
+      ctx.markTileDirty?.(x, y);
+      if (
+        firesStarted < 1 &&
+        !t.fireCoverage &&
+        d.chosenResponse !== 'drop_cover_evacuate' &&
+        (st === 'factory' || st === 'workshop' || st === 'warehouse' || st === 'market' || st === 'power_plant') &&
+        disasterHashRoll(tick + 19, x * 13 + y) < 0.22 * codeMult
+      ) {
+        startIncident(ctx, 'fire', t, 1);
+        firesStarted++;
+      }
+    }
+  }
+
+  if (collapsedAny) {
+    ctx.recalculatePopAndCap();
+  }
 }
 
 function spawnHurricaneStormCell(ctx: WorldContext, d: TelegraphedDisaster): void {
@@ -466,6 +628,9 @@ export function stepTelegraphedDisasterTick(ctx: WorldContext): void {
   const active = ctx.activeDisaster;
   if (active) {
     const def = DISASTER_DEFS[active.kind];
+    if (active.stage === 'impact' && active.kind === 'earthquake') {
+      applyEarthquakeImpactTick(ctx, active);
+    }
     active.ticksRemainingInStage = Math.max(0, active.ticksRemainingInStage - 1);
     if (active.ticksRemainingInStage > 0) return;
 
@@ -494,6 +659,17 @@ export function stepTelegraphedDisasterTick(ctx: WorldContext): void {
           color: '#fb923c',
           label: '🔥 Heat Dome',
         });
+      } else if (active.kind === 'earthquake') {
+        ctx.spawnEffect({
+          type: 'shockwave',
+          x: active.center.x + 0.5,
+          y: active.center.y + 0.5,
+          timer: 2.0,
+          maxTimer: 2.0,
+          color: '#f59e0b',
+          label: '🫨 Seismic Quake',
+        });
+        applyEarthquakeImpactTick(ctx, active);
       } else {
         ctx.spawnEffect({
           type: 'spark',
@@ -526,6 +702,12 @@ export function stepTelegraphedDisasterTick(ctx: WorldContext): void {
     }
 
     // Recovery complete
+    if (active.kind === 'earthquake') {
+      const targetCiv = ctx.getCiv(active.targetCivId);
+      if (targetCiv) {
+        targetCiv.earthquakesSurvived = (targetCiv.earthquakesSurvived ?? 0) + 1;
+      }
+    }
     ctx.activeDisaster = null;
     ctx.lastDisasterEndTick = tick;
     ctx.addChronicle(
@@ -536,13 +718,15 @@ export function stepTelegraphedDisasterTick(ctx: WorldContext): void {
     return;
   }
 
-  if (tick < DISASTER_GRACE_TICKS) return;
+  const graceTicks = ctx.activeScenario?.id === 'seismic_faultline' ? 12 : DISASTER_GRACE_TICKS;
+  if (tick < graceTicks) return;
   if (ctx.lastDisasterEndTick !== undefined && tick - ctx.lastDisasterEndTick < DISASTER_COOLDOWN_TICKS) {
     return;
   }
   const chosen: Civilization | undefined = ctx.getCiv(ctx.chosenCivId);
   if (!chosen || !chosen.isAlive || chosen.population < 40) return;
-  if (disasterHashRoll(tick, 419) >= DISASTER_CHANCE_PER_TICK) return;
+  const chance = ctx.activeScenario?.id === 'seismic_faultline' && (chosen.earthquakesSurvived ?? 0) === 0 ? 0.14 : DISASTER_CHANCE_PER_TICK;
+  if (disasterHashRoll(tick, 419) >= chance) return;
 
   const kind = pickSeasonDisasterKind(ctx, tick);
   startTelegraphedDisaster(ctx, kind);

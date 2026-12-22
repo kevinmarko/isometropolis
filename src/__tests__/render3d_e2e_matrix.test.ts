@@ -253,6 +253,9 @@ const STRUCTURE_EXHAUSTIVE: Record<StructureType, true> = {
   funicular_station: true,
   grand_central_hall: true,
   bike_share_dock: true,
+  cemetery: true,
+  crematorium: true,
+  homeless_shelter: true,
 };
 
 const ALL_STRUCTURES = Object.keys(STRUCTURE_EXHAUSTIVE) as StructureType[];
@@ -792,9 +795,9 @@ beforeAll(() => {
 // ---------------------------------------------------------------------------
 
 describe('Tier 1 — StructureType × 186 Exhaustive 3D Partition & Multi-Tile Ownership', () => {
-  it('enforces exact 186 StructureType values and emits 0 non-terrain verts for "none"', () => {
-    expect(ALL_STRUCTURES).toHaveLength(186); // +1 [feat-resource-deposits-fish-game] (Hunting Lodge), +1 [feat-resource-deposits-oil] (Oil Refinery), +7 [clean-tech-megaprojects], +5 tourism gateways, +5 modular airport pieces, +11 [feat-city-gameplay-infra], +4 [feat-transit-engineering], +8 [feat-living-waterfronts], +1 war memorial, +1 [feat-resource-deposits], +1 [feat-resource-deposits-oil]
-    expect(NON_NONE_STRUCTURES).toHaveLength(185); // +1 [feat-resource-deposits-fish-game] (Hunting Lodge), +1 [feat-resource-deposits-oil] (Oil Refinery), [feat-transit-engineering] +4, [clean-tech-megaprojects] +7, [feat-living-waterfronts] +8, +1 war memorial, +1 [feat-resource-deposits], +1 [feat-resource-deposits-oil]
+  it('enforces exact 189 StructureType values and emits 0 non-terrain verts for "none"', () => {
+    expect(ALL_STRUCTURES).toHaveLength(189); // +3 [feat-city-sim-wave1] (cemetery, crematorium, homeless_shelter)
+    expect(NON_NONE_STRUCTURES).toHaveLength(188);
 
     const world = createIsolatedWorld();
     clearMap(world, 'sand', 1);

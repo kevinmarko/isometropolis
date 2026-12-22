@@ -38,6 +38,7 @@ import { isCrisisEnabled } from './crisisSettings.ts';
 import { isRoadPassable } from './maritime.ts';
 import { countNonWildlifeUnits } from './hunting.ts';
 import { isNightlifeVenue } from './nightlife.ts';
+import { hpVisualCrossed } from './war/damageBucket.ts';
 import { clearStreetRoute } from './responderPath.ts'; // [review-fix]
 import { getServiceStrength } from './serviceCapacity.ts';
 // [feat-budget-emergency]
@@ -709,10 +710,10 @@ function advanceIncident(ctx: WorldContext, inc: CityIncident, active: ReadonlyS
       inc.severity = Math.max(inc.severity, Math.min(3, 1 + Math.floor(age / FIRE_GROW_TICKS))) as 1 | 2 | 3;
     }
     const rate = inc.phase === 'on_scene' ? 0.35 : 1;
-    const wasBattered = t.maxHp > 0 && t.hp < t.maxHp * 0.45;
+    const beforeHp = t.hp;
     t.hp -= (t.maxHp || 100) * FIRE_DAMAGE_PER_SEVERITY * inc.severity * rate;
-    // The renderer draws a building scorched once it is below 45% health, so repaint the lot when it crosses that line.
-    if (!wasBattered && t.maxHp > 0 && t.hp < t.maxHp * 0.45) ctx.markTileDirty?.(t.x, t.y);
+    // The renderer draws a building scorched/battered when crossing HP thresholds, so repaint the lot cleanly.
+    if (hpVisualCrossed(beforeHp, t.hp, t.maxHp)) ctx.markTileDirty?.(t.x, t.y);
     if (incidentCategory(inc.structure) === 'commercial') {
       t.retailStock = Math.max(0, (t.retailStock ?? 50) - 2);
     }
@@ -1070,9 +1071,9 @@ function advanceCivicHazard(
     const maxHp = t.maxHp || 100;
     const floor = maxHp * 0.3; // a flood damages, it never knocks a building down
     if (t.hp > floor) {
-      const wasBattered = t.maxHp > 0 && t.hp < t.maxHp * 0.45;
+      const beforeHp = t.hp;
       t.hp = Math.max(floor, t.hp - maxHp * 0.012 * inc.severity * rate);
-      if (!wasBattered && t.maxHp > 0 && t.hp < t.maxHp * 0.45) ctx.markTileDirty?.(t.x, t.y);
+      if (hpVisualCrossed(beforeHp, t.hp, t.maxHp)) ctx.markTileDirty?.(t.x, t.y);
     }
     if (incidentCategory(inc.structure) === 'commercial') t.retailStock = Math.max(0, (t.retailStock ?? 50) - 2);
   }

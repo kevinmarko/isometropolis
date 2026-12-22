@@ -122,7 +122,15 @@ export function getMinimapColor(state: WorldState, x: number, y: number, overlay
   }
   if (overlay === 'civic' && t.elevation > 0) {
     if (t.plagueTimer > 0) return '#dc2626';
-    if (t.structure === 'hospital' || t.structure === 'granary') return '#34d399';
+    if (
+      t.structure === 'hospital' ||
+      t.structure === 'granary' ||
+      t.structure === 'cemetery' ||
+      t.structure === 'crematorium' ||
+      t.structure === 'homeless_shelter'
+    ) {
+      return '#34d399';
+    }
     if (t.structure === 'aqueduct' || t.moisture >= 58) return '#0ea5e9';
   }
   if (overlay === 'trade' && t.ownerCivId !== null) {
@@ -508,6 +516,9 @@ export function renderMinimap(
     // [feat-budget-emergency]
     else if (u.role === 'repair_crew') {
       ctx.fillStyle = '#fb923c';
+      ctx.fillRect(u.x * cell - 1.25, u.y * cell - 1.25, 2.5, 2.5);
+    } else if (u.role === 'hearse') {
+      ctx.fillStyle = '#94a3b8';
       ctx.fillRect(u.x * cell - 1.25, u.y * cell - 1.25, 2.5, 2.5);
     }
     // [/feat-budget-emergency]

@@ -13,6 +13,7 @@ import {
 } from './utilities/waste.ts';
 import { stepRivalNews, type RivalNewsState } from './rivalNews.ts';
 import { MILESTONES, stepMilestonesTick } from './milestones.ts';
+import { captureTimelapseFrame, pushTimelapseFrame, sanitizeTimelapseFrames } from './timelapse.ts';
 import type { CanalStyle, MilestoneNotice, PlazaStyle } from '../types.ts';
 import {
   SERVICE_MAX_LEVEL,
@@ -595,6 +596,7 @@ import {
   CustomCoasterDesign,
   ThemeParkMiniGameData,
   Tile,
+  TimelapseFrame,
   ToolId,
   ToolPreviewDetails,
   TradeRoute,
@@ -918,6 +920,10 @@ const PACKED_STRUCTURES: readonly StructureType[] = [
   'refinery',
   // [feat-resource-deposits-fish-game] (appended; never reorder)
   'hunting_lodge',
+  // [feat-city-sim-wave1] (appended; never reorder)
+  'cemetery',
+  'crematorium',
+  'homeless_shelter',
 ];
 
 const PACKED_TERRAIN_IDX = new Map<string, number>(PACKED_TERRAINS.map((v, i) => [v, i]));
@@ -1274,6 +1280,8 @@ export class WorldState implements WorldContext {
   /** City Chronicle trend data: one row per completed pace year (see recordYearLedger). Saved. */
   public yearLedger: YearRecord[] = [];
   public yearEvents: YearEvent[] = [];
+  /** Compact annual map timelapse frames (saved, capped at 60). */
+  public timelapseFrames: TimelapseFrame[] = [];
   /** True while some tile carries an ordinance mark (`Tile.ordLook`, sim/ordinanceLooks.ts). Derived, not saved. */
   public ordLookStamped = false;
 
@@ -1377,6 +1385,7 @@ export class WorldState implements WorldContext {
     this.syncChosenPantheonState();
     this.worldTension = evaluateWorldTension(this);
     this.recordHistorySample(initSystems.get(this.chosenCivId));
+    this.timelapseFrames = [captureTimelapseFrame(this)];
     this.newsFeed = generateCityHeadlines(this);
     this.addChronicle(
       `Welcome, Patron Deity! Guide ${this.getCiv(this.chosenCivId)?.name ?? 'Solaris'} across 5 Ages or reshape the world.`,
@@ -2388,6 +2397,7 @@ export class WorldState implements WorldContext {
     this.recalculatePopAndCap();
     this.rebuildTradeRoutes();
     evaluateScenarioProgress(this);
+    this.timelapseFrames = [captureTimelapseFrame(this)];
     this.markAllRenderDirty();
     return sc;
   }
@@ -3228,6 +3238,8 @@ export class WorldState implements WorldContext {
     t.historic = false;
     t.builtYear = undefined; // a rebuilt lot is a new building: neighborhoods.ts re-stamps its age
     t.vacantSince = undefined; // a bulldozed closed building must not board up whatever is built there next
+    t.cemeteryUsed = undefined;
+    t.hasEncampment = undefined;
     removeSkybridgesAt(this, x, y); // a demolished high-rise takes its skybridges with it (either endpoint)
     t.skybridgeTo = undefined;
     t.adaptedFrom = undefined;
@@ -5211,6 +5223,7 @@ export class WorldState implements WorldContext {
     if (this.yearEvents.length > 0 && this.yearEvents[0].paceYear < oldest) {
       this.yearEvents = this.yearEvents.filter((e) => e.paceYear >= oldest);
     }
+    pushTimelapseFrame(this.timelapseFrames, { ...captureTimelapseFrame(this), paceYear: closing });
   }
 
   /** Marks a happening on the Chronicle's trend charts at the current pace year. */
@@ -6051,6 +6064,9 @@ export class WorldState implements WorldContext {
     if (tool === 'civ_aqueduct') return 'aqueduct';
     if (tool === 'civ_granary') return 'granary';
     if (tool === 'civ_hospital') return 'hospital';
+    if (tool === 'civ_cemetery') return 'cemetery';
+    if (tool === 'civ_crematorium') return 'crematorium';
+    if (tool === 'civ_homeless_shelter') return 'homeless_shelter';
     if (tool === 'civ_gate') return 'gate';
     if (tool === 'civ_outpost') return 'town_hall';
     if (tool === 'civ_airdock') return 'airdock';
@@ -12089,6 +12105,18 @@ export class WorldState implements WorldContext {
         utilityPeakReport: c.utilityPeakReport ? { ...c.utilityPeakReport } : undefined,
         neighborhoodReport: cloneNeighborhoodReport(c.neighborhoodReport),
         emergencyMode: isValidEmergencyResponseMode(c.emergencyMode) ? c.emergencyMode : 'standby',
+        pendingDeceased:
+          typeof c.pendingDeceased === 'number' && Number.isFinite(c.pendingDeceased)
+            ? Math.max(0, c.pendingDeceased)
+            : 0,
+        homelessCount:
+          typeof c.homelessCount === 'number' && Number.isFinite(c.homelessCount)
+            ? Math.max(0, Math.round(c.homelessCount))
+            : 0,
+        earthquakesSurvived:
+          typeof c.earthquakesSurvived === 'number' && Number.isFinite(c.earthquakesSurvived)
+            ? Math.max(0, Math.floor(c.earthquakesSurvived))
+            : 0,
         hazardReport: cloneHazardReport(c.hazardReport),
         substationOutageTicks:
           typeof c.substationOutageTicks === 'number' ? c.substationOutageTicks : 0,
@@ -12203,6 +12231,7 @@ export class WorldState implements WorldContext {
       history: this.history.map((h) => ({ ...h })),
       yearLedger: this.yearLedger.map((r) => ({ ...r })),
       yearEvents: this.yearEvents.map((e) => ({ ...e })),
+      timelapseFrames: this.timelapseFrames.map((f) => ({ ...f })),
     };
   }
 
@@ -12382,6 +12411,8 @@ export class WorldState implements WorldContext {
               : undefined,
           excavated: t.excavated ? true : undefined,
           ruinKind: t.structure === 'ruins' && t.ruinKind === 'collapsed' ? 'collapsed' : undefined,
+          cemeteryUsed: typeof t.cemeteryUsed === 'number' && Number.isFinite(t.cemeteryUsed) ? t.cemeteryUsed : undefined,
+          hasEncampment: t.hasEncampment ? true : undefined,
           underCanal: t.underCanal ? true : undefined,
           breachedGate: t.breachedGate ? true : undefined,
           eventSurgeLoad:
@@ -12543,6 +12574,18 @@ export class WorldState implements WorldContext {
         utilityPeakReport: c.utilityPeakReport ? { ...c.utilityPeakReport } : undefined,
         neighborhoodReport: cloneNeighborhoodReport(c.neighborhoodReport),
         emergencyMode: isValidEmergencyResponseMode(c.emergencyMode) ? c.emergencyMode : 'standby',
+        pendingDeceased:
+          typeof c.pendingDeceased === 'number' && Number.isFinite(c.pendingDeceased)
+            ? Math.max(0, c.pendingDeceased)
+            : 0,
+        homelessCount:
+          typeof c.homelessCount === 'number' && Number.isFinite(c.homelessCount)
+            ? Math.max(0, Math.round(c.homelessCount))
+            : 0,
+        earthquakesSurvived:
+          typeof c.earthquakesSurvived === 'number' && Number.isFinite(c.earthquakesSurvived)
+            ? Math.max(0, Math.floor(c.earthquakesSurvived))
+            : 0,
         hazardReport: cloneHazardReport(c.hazardReport),
         substationOutageTicks:
           typeof c.substationOutageTicks === 'number' && Number.isFinite(c.substationOutageTicks)
@@ -12768,6 +12811,7 @@ export class WorldState implements WorldContext {
       .filter((e) => e && Number.isFinite(e.paceYear) && typeof e.text === 'string')
       .slice(-80)
       .map((e) => ({ ...e }));
+    this.timelapseFrames = sanitizeTimelapseFrames(snap.timelapseFrames);
     this.effects = [];
     this.dyingUnits = [];
     this.miracleHighlights = [];
@@ -13020,6 +13064,8 @@ export class WorldState implements WorldContext {
         if (t.sunkenHighway) setExtra('shw', 1);
         if (t.parkCapStyle !== undefined) setExtra('pcs', t.parkCapStyle);
         if (t.hasBikeLane) setExtra('bkl', 1);
+        if (t.cemeteryUsed !== undefined) setExtra('cu', t.cemeteryUsed);
+        if (t.hasEncampment) setExtra('hmp', 1);
 
         const hasExtra = extra !== null ? 1 : 0;
         if (hasExtra) {
@@ -13115,6 +13161,7 @@ export class WorldState implements WorldContext {
       history: this.history,
       yearLedger: this.yearLedger,
       yearEvents: this.yearEvents,
+      timelapseFrames: this.timelapseFrames,
     });
   }
 
@@ -13288,6 +13335,8 @@ export class WorldState implements WorldContext {
           if (ex.shw) t.sunkenHighway = true;
           if (typeof ex.pcs === 'string' && ex.pcs in PARK_CAP_STYLE_DEFS) t.parkCapStyle = ex.pcs as ParkCapStyle;
           if (ex.bkl) t.hasBikeLane = true;
+          if (ex.cu !== undefined) t.cemeteryUsed = Number(ex.cu) || 0;
+          if (ex.hmp) t.hasEncampment = true;
         }
 
         row[x] = t;

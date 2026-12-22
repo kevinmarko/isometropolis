@@ -82,7 +82,7 @@ function makeCiv(id: number, x: number, y: number, overrides: Partial<Civilizati
  congestion_pricing: false,
  green_roof_mandate: false,
  nightlife_24h: false,
- historic_zone: false, },
+ historic_zone: false, seismic_code: false, },
     budget: createDefaultBudget(),
     relations: {},
     ...overrides,

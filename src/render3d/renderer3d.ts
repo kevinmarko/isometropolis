@@ -299,7 +299,8 @@ export function tileSig(t: Tile): number {
     (t.isTunnel ? 64 : 0) +
     (t.viaductHalt ? 128 : 0) +
     (t.sunkenHighway ? 256 : 0) +
-    (t.hasBikeLane ? 512 : 0);
+    (t.hasBikeLane ? 512 : 0) +
+    (t.hasEncampment ? 1024 : 0);
   h = (Math.imul(h, 31) + flags) | 0;
   h = (Math.imul(h, 31) + strSigId(t.parkCapStyle ?? '')) | 0;
   h = (Math.imul(h, 31) + ((t.bridgeGroupId ?? -1) | 0)) | 0;
@@ -439,7 +440,7 @@ export function computeChunkSignature(tiles: Tile[][], cx: number, cy: number, d
   let wMaxX = -1;
   let wMinY = MAP_SIZE;
   let wMaxY = -1;
-  let hasSeamHighway = false;
+  let seamHighwayTiles: number[] | null = null;
   let bridgeSeeds: number[] | null = null;
   let interchangeOrigins: number[] | null = null;
   let straddlerOrigins: number[] | null = null;
@@ -479,7 +480,8 @@ export function computeChunkSignature(tiles: Tile[][], cx: number, cy: number, d
           t.elevatedDeck?.kind === 'highway' &&
           (x <= x0 + 1 || x >= x1 - 2 || y <= y0 + 1 || y >= y1 - 2)
         ) {
-          hasSeamHighway = true;
+          if (!seamHighwayTiles) seamHighwayTiles = [];
+          seamHighwayTiles.push(y * MAP_SIZE + x);
         }
       }
     }
@@ -601,21 +603,31 @@ export function computeChunkSignature(tiles: Tile[][], cx: number, cy: number, d
   for (const p of elRailHaloTiles(tiles, xs, xe, ys, ye)) h = (Math.imul(h, 16777619) ^ elRailProfileSig(tiles[p.y][p.x])) | 0;
   // 2x2 elevated highway elbows (find2x2CornerBlock) and paired highway cross-street checks read up to 2 tiles past
   // the chunk edge when an elevated highway approaches a seam.
-  if (hasSeamHighway) {
-    const hx0 = Math.max(0, x0 - 2);
-    const hx1 = Math.min(MAP_SIZE, (cx + 1) * CHUNK + 2);
-    const hy0 = Math.max(0, y0 - 2);
-    const hy1 = Math.min(MAP_SIZE, (cy + 1) * CHUNK + 2);
-    for (let yy = hy0; yy < hy1; yy++) {
-      const row = tiles[yy];
-      const inY = yy >= ys && yy < ye;
-      for (let xx = hx0; xx < hx1; xx++) {
-        if (inY && xx >= xs && xx < xe) {
-          xx = xe - 1;
-          continue;
+  if (seamHighwayTiles) {
+    const hxMin = Math.max(0, x0 - 2);
+    const hxMax = Math.min(MAP_SIZE - 1, (cx + 1) * CHUNK + 1);
+    const hyMin = Math.max(0, y0 - 2);
+    const hyMax = Math.min(MAP_SIZE - 1, (cy + 1) * CHUNK + 1);
+    const seenHwy = new Set<number>();
+    for (let i = 0; i < seamHighwayTiles.length; i++) {
+      const sp = seamHighwayTiles[i];
+      const sx = sp % MAP_SIZE;
+      const sy = (sp / MAP_SIZE) | 0;
+      const lx0 = Math.max(hxMin, sx - 3);
+      const lx1 = Math.min(hxMax, sx + 3);
+      const ly0 = Math.max(hyMin, sy - 3);
+      const ly1 = Math.min(hyMax, sy + 3);
+      for (let yy = ly0; yy <= ly1; yy++) {
+        const row = tiles[yy];
+        const inY = yy >= ys && yy < ye;
+        for (let xx = lx0; xx <= lx1; xx++) {
+          if (inY && xx >= xs && xx < xe) continue;
+          const pk = yy * MAP_SIZE + xx;
+          if (seenHwy.has(pk)) continue;
+          seenHwy.add(pk);
+          h = (Math.imul(h, 16777619) ^ pk) | 0;
+          h = (Math.imul(h, 16777619) ^ tileSig(row[xx])) | 0;
         }
-        h = (Math.imul(h, 16777619) ^ (yy * MAP_SIZE + xx)) | 0;
-        h = (Math.imul(h, 16777619) ^ tileSig(row[xx])) | 0;
       }
     }
   }
@@ -830,6 +842,9 @@ const CIVIC_LANDMARK_LAMP_STRUCTS = new Set<string>([
   'arena',
   'post_office',
   'hospital',
+  'cemetery',
+  'crematorium',
+  'homeless_shelter',
   'school',
   'university',
   'library',
@@ -1720,6 +1735,19 @@ export function collectChunksToEnqueueOnDirty(
       for (let cx = x0; cx <= x1; cx++) addChunk(cx, cy);
     }
   };
+  const addChunksCoveringMultiTile = (nt: Tile): void => {
+    const mo = nt.multiTileOrigin;
+    if (!mo) return;
+    const ot = state.tiles[mo.y]?.[mo.x] ?? nt;
+    const { w, h } = getMultiTileSize(ot);
+    const fx0 = Math.floor(Math.max(0, mo.x) / CHUNK);
+    const fx1 = Math.floor(Math.min(MAP_SIZE - 1, mo.x + w - 1) / CHUNK);
+    const fy0 = Math.floor(Math.max(0, mo.y) / CHUNK);
+    const fy1 = Math.floor(Math.min(MAP_SIZE - 1, mo.y + h - 1) / CHUNK);
+    for (let fcy = fy0; fcy <= fy1; fcy++) {
+      for (let fcx = fx0; fcx <= fx1; fcx++) addChunk(fcx, fcy);
+    }
+  };
   let hasRoadRailDirty = false;
   const visitedBridges = new Set<number>();
   const dirtyBridgeGroups = new Set<number>();
@@ -1745,9 +1773,7 @@ export function collectChunksToEnqueueOnDirty(
         if (!nrow) continue;
         for (let nx = Math.max(0, tx - 1); nx <= Math.min(MAP_SIZE - 1, tx + 1); nx++) {
           const nt = nrow[nx];
-          if (nt?.multiTileOrigin) {
-            addChunk((nt.multiTileOrigin.x / CHUNK) | 0, (nt.multiTileOrigin.y / CHUNK) | 0);
-          }
+          if (nt?.multiTileOrigin) addChunksCoveringMultiTile(nt);
         }
       }
       const ox0 = Math.max(0, tx - OVERPASS_INFLUENCE_RADIUS);
@@ -1801,9 +1827,7 @@ export function collectChunksToEnqueueOnDirty(
         if (!nrow) continue;
         for (let nx = Math.max(0, tx - 1); nx <= Math.min(MAP_SIZE - 1, tx + 1); nx++) {
           const nt = nrow[nx];
-          if (nt?.multiTileOrigin) {
-            addChunk((nt.multiTileOrigin.x / CHUNK) | 0, (nt.multiTileOrigin.y / CHUNK) | 0);
-          }
+          if (nt?.multiTileOrigin) addChunksCoveringMultiTile(nt);
         }
       }
       // Nearby expressway overpasses and interchanges read this tile within their approach halo.
