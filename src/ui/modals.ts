@@ -410,10 +410,23 @@ function renderPresetCards(): string {
   }).join('');
 }
 /** Paint the thumbnails one per timer tick, so opening the dialog never freezes on seven map generations at once. */
-function paintPresetThumbs(root: ParentNode): void {
+let presetThumbsGen = 0;
+let presetThumbsTimer: ReturnType<typeof setTimeout> | null = null;
+function stopPresetThumbs(): void {
+  presetThumbsGen++;
+  if (presetThumbsTimer !== null) {
+    clearTimeout(presetThumbsTimer);
+    presetThumbsTimer = null;
+  }
+}
+function paintPresetThumbs(root: ParentNode, isOpen: () => boolean = () => true): void {
+  stopPresetThumbs();
+  const gen = presetThumbsGen;
   const canvases = [...root.querySelectorAll<HTMLCanvasElement>('canvas[data-preset-thumb]')];
   let i = 0;
   const step = (): void => {
+    presetThumbsTimer = null;
+    if (gen !== presetThumbsGen || !isOpen()) return;
     const cv = canvases[i++];
     if (!cv || !cv.isConnected) return;
     const ctx2d = cv.getContext('2d');
@@ -421,9 +434,11 @@ function paintPresetThumbs(root: ParentNode): void {
       const px = presetPreview(cv.dataset.presetThumb as MapPreset);
       ctx2d.putImageData(new ImageData(new Uint8ClampedArray(px), PREVIEW_PX, PREVIEW_PX), 0, 0);
     }
-    setTimeout(step, 0);
+    if (i < canvases.length) {
+      presetThumbsTimer = setTimeout(step, 0);
+    }
   };
-  setTimeout(step, 0);
+  presetThumbsTimer = setTimeout(step, 0);
 }
 function rerollPickerSeed(): void {
   pickerSeed = (pickerSeed * 7919 + 104729 + Math.floor(Date.now() % 997)) % 100000;
@@ -548,6 +563,22 @@ export class ModalsController {
         }
       });
     }
+    this.worldDialog.addEventListener('close', () => stopPresetThumbs());
+    this.worldDialog.addEventListener(
+      'cancel',
+      (ev) => {
+        if (this.savesEditing) {
+          ev.preventDefault();
+          ev.stopImmediatePropagation();
+          const slotId = this.savesEditing.id;
+          this.savesEditing = null;
+          this.renderWorld();
+          const safeId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(slotId) : slotId.replace(/["\\]/g, '\\$&');
+          this.worldBody.querySelector<HTMLButtonElement>(`[data-save-act="rename"][data-slot-id="${safeId}"]`)?.focus();
+        }
+      },
+      true
+    );
 
     // Utilities report: power / water / sewage / trash tabs from civ.utilityLedger (ui/utilityReport.ts)
     // (minimal test stubs have no querySelector: skip the report there)
@@ -2054,7 +2085,7 @@ export class ModalsController {
             <strong>🗺️ Map-Edge Borders (${borders.length}) &amp; Contracts</strong>
             <div class="insp-k">${
               borders.length > 0
-                ? borders.slice(0, 4).map((b) => `${b.side} ${b.kind} (${b.x},${b.y})`).join(' · ')
+                ? borders.slice(0, 4).map((b) => `${esc(b.side)} ${esc(b.kind)} (${b.x},${b.y})`).join(' · ')
                 : `Extend a Highway, Rail, or Canal/Sea Lane to the ${MAP_SIZE}×${MAP_SIZE} edge to unlock Neighbor Contracts.`
             }</div>
             <div class="insp-k">${
@@ -2062,7 +2093,7 @@ export class ModalsController {
                 ? contracts
                     .map(
                       (c) =>
-                        `${esc(c.kindLabel)} (${c.connectedBy}, ${c.goldDeltaPerTick >= 0 ? '+' : ''}${c.goldDeltaPerTick.toFixed(1)}🪙/t)`
+                        `${esc(c.kindLabel)} (${esc(c.connectedBy)}, ${c.goldDeltaPerTick >= 0 ? '+' : ''}${c.goldDeltaPerTick.toFixed(1)}🪙/t)`
                     )
                     .join(' · ')
                 : 'No active off-map neighbor contracts yet.'
@@ -3525,7 +3556,7 @@ export class ModalsController {
         return `<section class="modal-section">
           <div class="advisor-top">
             <div>
-              <strong style="color:${civ.color}">${esc(civ.name)}</strong>
+              <strong style="color:${esc(civ.color)}">${esc(civ.name)}</strong>
               <span class="insp-k"> · ${esc(ERA_DEFS[civ.era].name)} · ${civ.cities.length || 1} Cities · ${civ.health}% Health · ${stDef.icon} ${esc(stDef.label)}${esc(compBadge)}${vassalBadge}</span>
             </div>
             <div>
@@ -3706,7 +3737,7 @@ export class ModalsController {
             <strong>Borders &amp; Contracts</strong>
             <div class="insp-k">${
               borders.length > 0
-                ? borders.map((b) => `${b.side} ${b.kind} (${b.x},${b.y})`).join(' · ')
+                ? borders.map((b) => `${esc(b.side)} ${esc(b.kind)} (${b.x},${b.y})`).join(' · ')
                 : `None at ${MAP_SIZE}×${MAP_SIZE} edge yet`
             }</div>
             <div class="insp-k">${
@@ -3746,7 +3777,7 @@ export class ModalsController {
             .map((rciv) => {
               const p = compMap.get(rciv.id);
               return `<div class="regional-card" style="${rciv.id === chosen.id ? 'border-color:var(--gold);' : ''}">
-                <strong>#${p?.rank ?? 1} <span style="color:${rciv.color}">${esc(rciv.name)}</span></strong>
+                <strong>#${p?.rank ?? 1} <span style="color:${esc(rciv.color)}">${esc(rciv.name)}</span></strong>
                 <div class="insp-k">Score: <strong>${p?.competitivenessScore ?? 50}</strong> · Visitors: <strong>${p?.tourismSharePct ?? 25}%</strong> (${rciv.tourism?.visitorsTotal ?? 0} tourists) · Scholars: <strong>${rciv.workforce?.scholarsEngineers ?? 0}</strong> · Tax: <strong>${rciv.taxRate ?? 9}%</strong></div>
                 <div class="insp-k">Commuter Poaching: <strong>${(p?.poachedWorkersDelta ?? 0) >= 0 ? '+' : ''}${p?.poachedWorkersDelta ?? 0}</strong> (${(p?.competitionGoldPerTick ?? 0) >= 0 ? '+' : ''}${(p?.competitionGoldPerTick ?? 0).toFixed(1)}🪙/t)</div>
               </div>`;
@@ -3833,8 +3864,8 @@ export class ModalsController {
                     const raw = Math.round(activeMp.progressByCiv[c.id] ?? 0);
                     const pct = Math.min(100, Math.round((raw / Math.max(1, activeMp.targetProgress)) * 100));
                     return `<div class="mp-bar-row">
-                      <span style="min-width:96px;color:${c.color};font-weight:700;">${esc(c.name)}${pactSet.has(c.id) ? ' 🤝' : ''}</span>
-                      <div class="mp-bar-track"><div class="mp-bar-fill" style="width:${pct}%;background:${c.color};"></div></div>
+                      <span style="min-width:96px;color:${esc(c.color)};font-weight:700;">${esc(c.name)}${pactSet.has(c.id) ? ' 🤝' : ''}</span>
+                      <div class="mp-bar-track"><div class="mp-bar-fill" style="width:${pct}%;background:${esc(c.color)};"></div></div>
                       <strong>${raw}/${activeMp.targetProgress}</strong>
                     </div>`;
                   })
@@ -4767,10 +4798,10 @@ export class ModalsController {
     });
 
     // [feat-worldgen-terraform]
-    paintPresetThumbs(this.worldBody);
+    paintPresetThumbs(this.worldBody, () => this.worldDialog.open);
     document.getElementById('btn-reroll-world-seed')?.addEventListener('click', () => {
       rerollPickerSeed();
-      paintPresetThumbs(this.worldBody);
+      paintPresetThumbs(this.worldBody, () => this.worldDialog.open);
     });
     document.getElementById('btn-open-map-studio')?.addEventListener('click', () => {
       const openStudio = this.deps.openMapGenerator;
@@ -5000,9 +5031,15 @@ export class ModalsController {
           ev.preventDefault();
           this.worldBody.querySelector<HTMLButtonElement>('[data-save-act="rename-ok"]')?.click();
         } else if (ev.key === 'Escape') {
+          ev.preventDefault();
           ev.stopPropagation();
+          const slotId = this.savesEditing?.id ?? '';
           this.savesEditing = null;
           this.renderWorld();
+          if (slotId) {
+            const safeId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(slotId) : slotId.replace(/["\\]/g, '\\$&');
+            this.worldBody.querySelector<HTMLButtonElement>(`[data-save-act="rename"][data-slot-id="${safeId}"]`)?.focus();
+          }
         }
       });
     });

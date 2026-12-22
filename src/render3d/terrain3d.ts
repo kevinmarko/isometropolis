@@ -1722,7 +1722,7 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
     beach: BeachLip | null = null
   ): void => {
     if (blocks.length === 0) {
-      emitWall(walls, p0, p1, hiA, hiB, loA, loB, facing, kind, hiX, hiY, null, beach);
+      emitWall(walls, p0, p1, hiA, hiB, loA, loB, facing, kind, hiX, hiY, null, beach, pal);
       return;
     }
     const cuts = [0, 1];

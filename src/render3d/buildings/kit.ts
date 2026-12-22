@@ -951,7 +951,7 @@ export function windowRows(
         if (!o.warm && hash01(seed + i * 7, r + side * 13, 409) > 0.8) lc = litColor(hash01(seed + i, r * 3 + side, 613), o.office);
         const paneHash = hash01(seed + i * 5, r + side * 19, 421);
         const baseE = p === 1 ? 0.8 + paneHash * 0.06 : 0.42 + paneHash * 0.3;
-        e = o.warm ? 1 : o.office ? 0.12 + baseE * 0.1 : baseE;
+        e = o.warm ? 2.68 : o.office ? 0.12 + baseE * 0.1 : baseE;
         col = mix(day, lc, 0.1);
         f.face(eBat, cu, cv, nu, nv, c - hw, c + hw, y, y + wh, col, e, 0.004);
       } else {

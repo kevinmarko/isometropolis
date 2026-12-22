@@ -13,6 +13,8 @@ import {
   elRailBranchY,
   elRailDiagMask,
   elRailNodeY,
+  elRailRunY,
+  elRailSeamYAtWorld,
   elRailTileProfile,
 } from './elRailProfile.ts';
 import { RAIL_HEAD_Y, RAIL_WIRE_H, nearOnly } from './railGeom.ts';
@@ -81,13 +83,11 @@ function emitHsrY_Pier(ctx: ChunkBuildContext, x: number, yTop: number, z: numbe
 export function emitHsrViaductTile(ctx: ChunkBuildContext, tx: number, ty: number, t: Tile): void {
   const { tiles } = ctx;
   const gSolid = ctx.batches.solid;
-  const gGround = ctx.batches.ground;
   const gMetal = ctx.batches.metal;
   const gEmis = ctx.batches.emissive;
 
   const profile = elRailTileProfile(ctx.mesh, tiles, tx, ty);
   const path = (a: number): { x: number; y: number; z: number; dx: number; dz: number } => {
-    const baseY = elRailNodeY(ctx.mesh, tiles, tx, ty);
     const f = ARM_STEPS[profile.from];
     const n = ARM_STEPS[profile.to];
     const x0 = tx + 0.5 + f[0] * 0.5;
@@ -97,7 +97,7 @@ export function emitHsrViaductTile(ctx: ChunkBuildContext, tx: number, ty: numbe
     const dx = x1 - x0;
     const dz = z1 - z0;
     const l = Math.hypot(dx, dz) || 1;
-    return { x: x0 + dx * a, y: baseY, z: z0 + dz * a, dx: dx / l, dz: dz / l };
+    return { x: x0 + dx * a, y: elRailRunY(profile, a), z: z0 + dz * a, dx: dx / l, dz: dz / l };
   };
 
   // Use smooth Bezier arc when curved/bent (`shape === 'corner'` or `curveGeom`), else linear span
@@ -106,13 +106,15 @@ export function emitHsrViaductTile(ctx: ChunkBuildContext, tx: number, ty: numbe
   const pts: V3[] = [];
   if (cg) {
     const baseY = elRailNodeY(ctx.mesh, tiles, tx, ty);
+    const y0 = elRailSeamYAtWorld(ctx.mesh, tiles, tx, ty, baseY, tx + cg.inPt[0], ty + cg.inPt[1]);
+    const y2 = elRailSeamYAtWorld(ctx.mesh, tiles, tx, ty, baseY, tx + cg.outPt[0], ty + cg.outPt[1]);
     const steps = 8;
     for (let i = 0; i <= steps; i++) {
       const u = i / steps;
       const mu = 1 - u;
       pts.push([
         tx + mu * mu * cg.inPt[0] + 2 * mu * u * cg.ctrlPt[0] + u * u * cg.outPt[0],
-        baseY,
+        mu * mu * y0 + 2 * mu * u * baseY + u * u * y2,
         ty + mu * mu * cg.inPt[1] + 2 * mu * u * cg.ctrlPt[1] + u * u * cg.outPt[1],
       ]);
     }
@@ -123,13 +125,15 @@ export function emitHsrViaductTile(ctx: ChunkBuildContext, tx: number, ty: numbe
     const p0: [number, number] = [tx + 0.5 + f[0] * 0.5, ty + 0.5 + f[1] * 0.5];
     const pc: [number, number] = [tx + 0.5, ty + 0.5];
     const p2: [number, number] = [tx + 0.5 + n[0] * 0.5, ty + 0.5 + n[1] * 0.5];
+    const y0 = elRailSeamYAtWorld(ctx.mesh, tiles, tx, ty, baseY, p0[0], p0[1]);
+    const y2 = elRailSeamYAtWorld(ctx.mesh, tiles, tx, ty, baseY, p2[0], p2[1]);
     const steps = 8;
     for (let i = 0; i <= steps; i++) {
       const u = i / steps;
       const mu = 1 - u;
       pts.push([
         mu * mu * p0[0] + 2 * mu * u * pc[0] + u * u * p2[0],
-        baseY,
+        mu * mu * y0 + 2 * mu * u * baseY + u * u * y2,
         mu * mu * p0[1] + 2 * mu * u * pc[1] + u * u * p2[1],
       ]);
     }
@@ -197,9 +201,4 @@ export function emitHsrViaductTile(ctx: ChunkBuildContext, tx: number, ty: numbe
       }
     });
   }
-  // Light track slab bed undertone
-  gGround.box(tx + 0.5, midF.y - 0.002, ty + 0.5, 0.62, 0.004, 0.62, HSR.slabTrack, {
-    rotY: midRotY,
-    noBottom: true,
-  });
 }

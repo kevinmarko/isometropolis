@@ -151,6 +151,7 @@ function canOverwriteForStamp(t: Tile | undefined, civId: number): boolean {
   if (t.ownerCivId !== null && t.ownerCivId !== civId && t.structure !== 'none') return false;
   if (t.historic || t.structure === 'town_hall' || t.structure === 'wonder' || isMegaWonder(t.structure)) return false;
   if (t.elevatedDeck) return false;
+  if (t.tunnelTube || t.isTunnel || t.sunkenHighway) return false;
   return true;
 }
 

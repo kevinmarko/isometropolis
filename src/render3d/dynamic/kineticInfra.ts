@@ -3168,7 +3168,7 @@ export class KineticInfra3D {
           closed = goal;
         }
         this.floodGateClosedByKey.set(fdKey, closed);
-        const baseY = Math.min(fr.y0, WATER_Y - 0.06);
+        const baseY = fr.y0 + Math.min(0, WATER_Y - fr.y0 - 0.06);
         const gateY = baseY + 0.14 - closed * 0.11;
         this.composeBasis(fr.Ux, 0, fr.Uz, 0, 1, 0, fr.Vx, 0, fr.Vz, fr.cx, gateY, fr.cz, 1, 1, 1);
         this.emitInstance(this.floodDamGatePool, this._mat, !isTileBoarded(t), undefined);

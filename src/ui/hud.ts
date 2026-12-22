@@ -603,6 +603,12 @@ export class HudView {
       this.chroniclePopover?.classList?.toggle('show-timelapse', tab === 'timelapse');
       this.lastTrendsKey = ''; // redraw on the next HUD pass
       this.lastTimelapseKey = '';
+      if (tab === 'trends' && this.lastHudState && this.chronicleTrendsPanel) {
+        const ledger = this.lastHudState.yearLedger ?? [];
+        const events = this.lastHudState.yearEvents ?? [];
+        this.lastTrendsKey = trendsKey(ledger, events);
+        this.chronicleTrendsPanel.innerHTML = renderTrendsPanel(ledger, events);
+      }
       if (tab === 'timelapse' && this.lastHudState) {
         this.syncTimelapsePanel(this.lastHudState);
       }
@@ -771,7 +777,7 @@ export class HudView {
 
   private lastTpBtnText = '';
 
-  private syncThemeParkFlyoutButton(state: WorldState): void {
+  public syncThemeParkFlyoutButton(state: WorldState): void {
     const btn = document.getElementById('btn-flyout-theme-park-studio');
     if (!btn) return;
     const mini = state.getChosenCiv()?.themeParkMiniGame;
@@ -785,6 +791,17 @@ export class HudView {
       if (span) span.textContent = nextText;
       else btn.textContent = nextText;
     }
+  }
+
+  public stopTimelapse(): void {
+    if (this.timelapsePlayTimer !== null) {
+      window.clearInterval(this.timelapsePlayTimer);
+      this.timelapsePlayTimer = null;
+    }
+  }
+
+  public flushProblemsPanel(): void {
+    this.problemsPanel.flushNow();
   }
 
   public syncEnvironmentReadouts(state: WorldState): void {
@@ -1762,6 +1779,7 @@ export class HudView {
 
   public updateMetrics(state: WorldState, force = false): void {
     this.milestoneBanner.receive(state.milestoneNotices);
+    this.syncThemeParkFlyoutButton(state);
     const chosen = state.getChosenCiv();
     this.currentSearchEra = state.infiniteMana ? MAX_ERA : chosen.era;
     const rush = getRushHourPhase(state.dayTime);
@@ -2324,7 +2342,7 @@ export class HudView {
           : '';
         const status = c.isAlive ? `${ERA_DEFS[c.era].shortName} · ${c.population}👤 · ${rel}${trustTag}` : 'Fallen';
         return `<div class="standing-line">
-          <span><span class="civ-dot" style="background:${c.color}"></span><strong>${esc(c.name)}</strong></span>
+          <span><span class="civ-dot" style="background:${esc(c.color)}"></span><strong>${esc(c.name)}</strong></span>
           <span class="insp-k">${esc(status)}</span>
         </div>`;
       })
@@ -2445,7 +2463,7 @@ export class HudView {
       window.clearInterval(this.timelapsePlayTimer);
       this.timelapsePlayTimer = null;
     }
-    this.chronicleTimelapsePanel.innerHTML = renderTimelapsePanelHtml(frames);
+    this.chronicleTimelapsePanel.innerHTML = renderTimelapsePanelHtml(frames, this.timelapseSpeed);
     if (frames.length === 0) return;
 
     this.timelapseFrameIdx = Math.max(0, frames.length - 1);
@@ -3669,6 +3687,9 @@ export class HudView {
     this.inspectorEl.innerHTML = inspectorHtml;
     // The first upgrade button the inspector just drew becomes the strip's Upgrade.
     const upgrade = findUpgradeButton(inspectorHtml);
+    if (this.inspectorEl.dataset) {
+      this.inspectorEl.dataset.mirroredUpgrade = upgrade ? upgrade.action : '';
+    }
     this.writeInspectActions(
       renderInspectActionsHtml(
         inspectActionsFor({

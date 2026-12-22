@@ -484,7 +484,7 @@ export interface DynamicEmitter {
     swing?: number
   ): void;
   /** Submit a V-wake behind a moving water vessel. */
-  emitWake(x: number, z: number, dx: number, dz: number, length: number, width: number, intensity?: number): void;
+  emitWake(x: number, z: number, dx: number, dz: number, length: number, width: number, intensity?: number, y?: number): void;
   /** Begin a curved night light trail (only active when nightFactor > 0.15). */
   emitTrailFromPoints(pts: Float32Array, count: number, r: number, g: number, b: number, width?: number): void;
   /** Submit a small glowing light dot (brake/turn/head light) with HDR colour and diameter `size`. */

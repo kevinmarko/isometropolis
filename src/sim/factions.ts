@@ -12,6 +12,7 @@ import { computeActiveDealsEffects } from './deals.ts';
 import { isRoadPassable } from './maritime.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
 import { applyFlatTaxRate, getTaxFactionDeltas } from './macroFinance.ts';
+import { massTransitModeSharePct } from './trafficSolver.ts';
 import {
   ActiveCharterBuff,
   CivicDilemma,
@@ -494,14 +495,7 @@ export function evaluateCivilizationFactions(
   // --- 2. Commuter Union ---
   const cStats = civ.commuteStats ?? ctx.commuteStatsByCiv?.get(civ.id);
   const modeSplit = cStats?.modeSplitPct;
-  const massTransitShare = modeSplit
-    ? (modeSplit.bus ?? 0) +
-      (modeSplit.tram ?? 0) +
-      (modeSplit.subway ?? 0) +
-      (modeSplit.rail ?? 0) +
-      (modeSplit.ferry ?? 0) +
-      (modeSplit.park_and_ride ?? 0)
-    : 0;
+  const massTransitShare = massTransitModeSharePct(modeSplit);
   const effectiveTransitPct = clamp((sys?.transitPct ?? 0) + charterMods.transitBoost, 0, 100);
   const potholedCount = Math.max(cStats?.potholedRoadCount ?? 0, scan.potholedRoadCount);
   const bottleneckCount = cStats?.topBottlenecks.length ?? 0;

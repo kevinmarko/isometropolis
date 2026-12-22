@@ -436,7 +436,7 @@ function emitSuspensionTile(ctx: ChunkBuildContext, tx: number, ty: number): voi
       emitStrut3D(gMetal, a, b, 0.0085, C.ggHanger);
       // String of small warm lights along the main cable (electric: off when unpowered).
       if (t?.powered !== false) {
-        gEmis.box(b[0], b[1] + 0.016, b[2], 0.032, 0.032, 0.032, C.cableLight, { e: 1.0 });
+        gEmis.box(b[0], b[1] + 0.016, b[2], 0.032, 0.032, 0.032, C.cableLight, { e: 2.68 });
       }
     }
   }
@@ -478,7 +478,7 @@ function emitSuspensionTile(ctx: ChunkBuildContext, tx: number, ty: number): voi
       gMetal.box(lx, deckY + legH * 0.34, lz, 0.125, legH * 0.34, 0.125, C.ggTower, { rotY: tRot });
       gMetal.box(lx, deckY + legH * 0.68, lz, 0.10, legH * 0.32, 0.10, C.ggTower, { rotY: tRot });
       gMetal.box(lx, towerTopY, lz, 0.13, 0.03, 0.13, shade(C.ggTower, 0.85), { rotY: tRot }); // saddle cap
-      gEmis.box(lx, towerTopY + 0.03, lz, 0.04, 0.04, 0.04, C.beaconRed, { e: 1.0 });
+      gEmis.box(lx, towerTopY + 0.03, lz, 0.04, 0.04, 0.04, C.beaconRed, { e: 2.75 });
     }
     // Portal cross-bracing: 4 struts, with X diagonals between the lower ones (up to ~70% height)
     const ys = [deckY + 0.12, deckY + legH * 0.36, deckY + legH * 0.68, towerTopY - 0.07];
@@ -768,8 +768,8 @@ function emitDrawbridgeTile(ctx: ChunkBuildContext, tx: number, ty: number, t: T
     gSolid.box(px, deckY, pz, 0.13, 0.36, 0.13, C.stoneMid, { top: C.stoneLight });
     gSolid.hipRoof(px, deckY + 0.36, pz, 0.16, 0.16, 0.10, C.slateRoof);
     if (t.powered !== false) {
-      gEmis.box(px, deckY + 0.24, pz, 0.14, 0.06, 0.075, C.warmLamp, { e: 0.9 });
-      gEmis.box(px, deckY + 0.47, pz, 0.032, 0.032, 0.032, isOpen ? C.beaconRed : C.warmLamp, { e: 1.0 });
+      gEmis.box(px, deckY + 0.24, pz, 0.14, 0.06, 0.075, C.warmLamp, { e: 2.65 });
+      gEmis.box(px, deckY + 0.47, pz, 0.032, 0.032, 0.032, isOpen ? C.beaconRed : C.warmLamp, { e: 2.72 });
     } else {
       gSolid.box(px, deckY + 0.24, pz, 0.14, 0.06, 0.075, C.slateRoof);
     }
@@ -1382,7 +1382,7 @@ function emitRailHellGateArchTile(ctx: ChunkBuildContext, tx: number, ty: number
       gSolid.box(lx, towerTopY, lz, 0.26, 0.055, 0.23, C.graniteCap, { rotY: tRot });
       gSolid.box(lx, towerTopY + 0.055, lz, 0.18, 0.05, 0.16, C.graniteDark, { rotY: tRot });
       if (t?.powered !== false) {
-        gEmis.box(lx, towerTopY + 0.105, lz, 0.042, 0.042, 0.042, C.warmLamp, { e: 0.9 });
+        gEmis.box(lx, towerTopY + 0.105, lz, 0.042, 0.042, 0.042, C.warmLamp, { e: 2.65 });
       }
     }
 
@@ -1492,7 +1492,7 @@ function emitCoveredBridgeTile(ctx: ChunkBuildContext, tx: number, ty: number): 
       const wz = f.z + f.nz * side * (wallHalf + 0.008);
       gSolid.box(wx, f.y + 0.145, wz, 0.13, 0.09, 0.018, C.white, { rotY });
       if (t?.powered !== false) {
-        gEmis.box(wx + f.nx * side * 0.005, f.y + 0.155, wz + f.nz * side * 0.005, 0.095, 0.068, 0.012, C.warmLamp, { e: 0.85, rotY });
+        gEmis.box(wx + f.nx * side * 0.005, f.y + 0.155, wz + f.nz * side * 0.005, 0.095, 0.068, 0.012, C.warmLamp, { e: 2.62, rotY });
       } else {
         gEmis.box(wx + f.nx * side * 0.005, f.y + 0.155, wz + f.nz * side * 0.005, 0.095, 0.068, 0.012, C.warmLamp, { e: 2.42, rotY });
       }
@@ -1519,7 +1519,7 @@ function emitCoveredBridgeTile(ctx: ChunkBuildContext, tx: number, ty: number): 
     gSolid.tri(fL, fR, fTop, C.barnRed);
     gSolid.tri(fR, fL, fTop, C.barnRedDark);
     // Hanging warm brass portal lantern (electric when powered, dim oil flame when unpowered)
-    gEmis.box(ef.x, ef.y + wallH - 0.03, ef.z, 0.036, 0.036, 0.036, C.warmLamp, { e: t?.powered !== false ? 0.92 : 2.48 });
+    gEmis.box(ef.x, ef.y + wallH - 0.03, ef.z, 0.036, 0.036, 0.036, C.warmLamp, { e: t?.powered !== false ? 2.65 : 2.48 });
   }
 
   // Cut-stone river piers every 2 tiles & shore abutments at ends
@@ -1654,7 +1654,7 @@ function emitSteelArchTile(ctx: ChunkBuildContext, tx: number, ty: number, isRai
           emitStrut3D(gMetal, archPt(ua, side, dA + 0.055), pLA, 0.01, C.archBlueHi);
           // Warm architectural arch rib accent lamp (electric: off when unpowered)
           if (t?.powered !== false) {
-            gEmis.box(pUA[0], pUA[1] + 0.022, pUA[2], 0.028, 0.028, 0.028, C.cableLight, { e: 0.95 });
+            gEmis.box(pUA[0], pUA[1] + 0.022, pUA[2], 0.028, 0.028, 0.028, C.cableLight, { e: 2.68 });
           }
         }
       }
@@ -1692,7 +1692,7 @@ function emitSteelArchTile(ctx: ChunkBuildContext, tx: number, ty: number, isRai
       gSolid.box(px, tc.y + uH * 0.6, pz, 0.24, uH * 0.4, 0.22, shade(C.graniteTower, 1.06), { top: C.graniteCap, rotY: tRot });
       gSolid.box(px, pyTop, pz, 0.28, 0.05, 0.26, C.graniteCap, { rotY: tRot });
       if (t?.powered !== false) {
-        gEmis.box(px, pyTop + 0.05, pz, 0.045, 0.045, 0.045, C.warmLamp, { e: 0.95 });
+        gEmis.box(px, pyTop + 0.05, pz, 0.045, 0.045, 0.045, C.warmLamp, { e: 2.65 });
       }
     }
     gSolid.box(tc.x, tc.y - 0.22, tc.z, 0.34, 0.13, deckW + 0.38, C.graniteTower, { top: C.graniteCap, rotY: tRot });
@@ -1856,7 +1856,7 @@ function emitCantileverTrussTile(ctx: ChunkBuildContext, tx: number, ty: number,
       gSolid.cylinder(px, bot, pz, 0.24, 0.18, C.graniteDark, 10);
       // Heavy inclined cantilever tower crown & red aviation beacon
       gMetal.box(px, f.y + peakH - 0.04, pz, 0.12, 0.08, 0.12, C.forthRedDark, { rotY });
-      gEmis.box(px, f.y + peakH + 0.05, pz, 0.04, 0.04, 0.04, C.beaconRed, { e: 1.0 });
+      gEmis.box(px, f.y + peakH + 0.05, pz, 0.04, 0.04, 0.04, C.beaconRed, { e: 2.75 });
     }
     gSolid.box(f.x, f.y - 0.24, f.z, 0.30, 0.14, deckW + 0.26, C.graniteTower, { top: C.graniteCap, rotY });
   }
@@ -1996,7 +1996,7 @@ function emitCableStayedTile(ctx: ChunkBuildContext, tx: number, ty: number, isR
       const deckPt: V3 = [dx + nx * side * edgeOff, dy + 0.055, dz + nz * side * edgeOff];
       const mastPt: V3 = [bestT.x + nx * side * mastHalf, mastY, bestT.z + nz * side * mastHalf];
       emitStrut3D(gMetal, deckPt, mastPt, 0.0095, C.stayCable);
-      gEmis.box(deckPt[0], deckPt[1] + 0.014, deckPt[2], 0.024, 0.024, 0.024, C.stayLed, { e: 0.92 });
+      gEmis.box(deckPt[0], deckPt[1] + 0.014, deckPt[2], 0.024, 0.024, 0.024, C.stayLed, { e: 2.65 });
     }
   }
 
@@ -2045,9 +2045,9 @@ function emitCableStayedTile(ctx: ChunkBuildContext, tx: number, ty: number, isR
       C.stayWhite
     );
     // Illuminated architectural mast spire & red aviation beacon
-    gEmis.box(tb.x, kneeY + (topY - kneeY) * 0.5, tb.z, 0.04, (topY - kneeY) * 0.68, 0.04, C.stayLed, { e: 0.9 });
+    gEmis.box(tb.x, kneeY + (topY - kneeY) * 0.5, tb.z, 0.04, (topY - kneeY) * 0.68, 0.04, C.stayLed, { e: 2.65 });
     gSolid.box(tb.x, topY, tb.z, 0.16, 0.06, 0.16, C.stayWhite, { rotY: tRot });
-    gEmis.box(tb.x, topY + 0.06, tb.z, 0.044, 0.044, 0.044, C.beaconRed, { e: 1.0 });
+    gEmis.box(tb.x, topY + 0.06, tb.z, 0.044, 0.044, 0.044, C.beaconRed, { e: 2.75 });
   }
 
   if (!hasTowerHere && !(t?.underCanal) && layout.pierTiles.includes(info.indexInSpan)) {

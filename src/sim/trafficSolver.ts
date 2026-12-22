@@ -219,6 +219,23 @@ function emptyModeSplit(): Record<CommuteMode, number> {
   };
 }
 
+/** Combined percentage share of mass-transit modes (bus, tram, subway, rail, bullet rail HSR, gondola, ferry, park & ride). */
+export function massTransitModeSharePct(
+  ms: Partial<Record<CommuteMode, number>> | undefined | null
+): number {
+  if (!ms) return 0;
+  return (
+    (ms.bus ?? 0) +
+    (ms.tram ?? 0) +
+    (ms.subway ?? 0) +
+    (ms.rail ?? 0) +
+    (ms.hsr ?? 0) +
+    (ms.gondola ?? 0) +
+    (ms.ferry ?? 0) +
+    (ms.park_and_ride ?? 0)
+  );
+}
+
 const SHORTEST_DIRS: ReadonlyArray<readonly [number, number]> = [
   [0, -1],
   [1, 0],

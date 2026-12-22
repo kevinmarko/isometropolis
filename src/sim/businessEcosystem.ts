@@ -424,11 +424,6 @@ export function evaluateBusinessEcosystem(
 
   const processors: Tile[] = [];
   const commercials: Tile[] = [];
-  const anchors: Tile[] = [];
-  const anchorsAndOffices: Tile[] = [];
-  const homes: Tile[] = [];
-  const magnets: Tile[] = [];
-  const plazas: Tile[] = [];
   const activePorts: Tile[] = [];
   let hasLogisticsHub = false;
 
@@ -471,18 +466,8 @@ export function evaluateBusinessEcosystem(
 
     if (st === 'warehouse' || st === 'freight_depot' || st === 'logistics_hub') hasLogisticsHub = true;
 
-    if (st === 'house' || st === 'townhouse' || st === 'villa' || st === 'apartment') {
-      homes.push(t);
+    if (st === 'house' || st === 'townhouse' || st === 'villa' || st === 'apartment' || st === 'pedestrian_street') {
       continue;
-    }
-
-    if (st === 'pedestrian_street') {
-      plazas.push(t);
-      continue;
-    }
-
-    if (MAGNET_ATTRACTION_STRUCTURES.has(st)) {
-      magnets.push(t);
     }
 
     if (st in UPSTREAM_INPUT_NEEDED) {
@@ -509,16 +494,6 @@ export function evaluateBusinessEcosystem(
       if (HOSPITALITY_STRUCTURES.has(st)) hospitalityCount++;
       if (RETAIL_STRUCTURES.has(st)) retailCount++;
       if (FINANCE_STRUCTURES.has(st)) financeCount++;
-      if (ANCHOR_STORE_STRUCTURES.has(st)) anchors.push(t);
-      if (
-        ANCHOR_STORE_STRUCTURES.has(st) ||
-        st === 'office_tower' ||
-        st === 'business_park' ||
-        st === 'data_center' ||
-        st === 'bank'
-      ) {
-        anchorsAndOffices.push(t);
-      }
       activeDistinctCommercialTypes.add(st);
     }
   }
@@ -612,9 +587,21 @@ export function evaluateBusinessEcosystem(
   let commercialMultWeightSum = 0;
   let commercialWeightTotal = 0;
 
+  const maxY = tiles.length - 1;
+  const maxX = (tiles[0]?.length ?? 0) - 1;
+  const isComStructure = (st: StructureType): boolean =>
+    DIVERSE_COMMERCIAL_STRUCTURES.has(st) ||
+    st === 'market' ||
+    st === 'tavern' ||
+    st === 'bank' ||
+    st === 'emporium' ||
+    st === 'office_tower' ||
+    isNightlifeVenue(st);
+
   for (let i = 0; i < commercials.length; i++) {
     const c = commercials[i];
     const st = c.structure;
+    const isAnchor = ANCHOR_STORE_STRUCTURES.has(st);
     const sought = getCommercialSoughtCommodities(st);
     const connected = tileHasDeliveryAccess(tiles, c) && !c.stockout;
     const stockedLabels: string[] = [];
@@ -642,27 +629,67 @@ export function evaluateBusinessEcosystem(
       parts.push(`Seeking ${sought.slice(0, 2).map((k) => COMMODITY_META[k].shortLabel).join(' / ')}`);
     }
 
-    // Anchor Store Halo: Department Store / Emporium boosts non-anchor shops/dining within 5 tiles
+    // Bounded local neighborhood scan (max Chebyshev radius = 6) replaces O(N^2) city-wide scans.
     let hasAnchorHalo = false;
-    if (!ANCHOR_STORE_STRUCTURES.has(st)) {
-      for (let ai = 0; ai < anchors.length; ai++) {
-        const a = anchors[ai];
-        if (Math.max(Math.abs(a.x - c.x), Math.abs(a.y - c.y)) <= 5) {
-          hasAnchorHalo = true;
-          break;
+    let neighborShops = 0;
+    let nearbyHomes = 0;
+    let nearbyMagnet = false;
+    let nearbyOffice = false;
+    let bestPlazaPct = 0;
+    let bestPlazaName = '';
+
+    const y0 = Math.max(0, c.y - 6);
+    const y1 = Math.min(maxY, c.y + 6);
+    const x0 = Math.max(0, c.x - 6);
+    const x1 = Math.min(maxX, c.x + 6);
+    for (let ny = y0; ny <= y1; ny++) {
+      const row = tiles[ny];
+      const dy = Math.abs(ny - c.y);
+      for (let nx = x0; nx <= x1; nx++) {
+        const o = row[nx];
+        if (o.ownerCivId !== civ.id || o.structure === 'none' || o.buildProgress < 80 || !isMultiTilePrimary(o)) continue;
+        const ost = o.structure;
+        const fullReq = ost === 'coal_mine' || ost === 'oil_derrick' || ost === 'refinery' || ost === 'hunting_lodge';
+        if (fullReq && o.buildProgress < 100) continue;
+
+        const dist = Math.max(Math.abs(nx - c.x), dy);
+        if (dist <= 4 && (ost === 'house' || ost === 'townhouse' || ost === 'villa' || ost === 'apartment')) {
+          nearbyHomes++;
+        } else if (dist <= 2 && ost === 'pedestrian_street') {
+          const pStyle = o.plazaStyle ?? 'cobble_plaza';
+          const pct = pStyle === 'night_market_street' ? 25 : pStyle === 'cafe_promenade' ? 18 : 12;
+          if (pct > bestPlazaPct) {
+            bestPlazaPct = pct;
+            bestPlazaName =
+              pStyle === 'night_market_street'
+                ? 'Night Market'
+                : pStyle === 'cafe_promenade'
+                  ? 'Café Promenade'
+                  : 'Pedestrian Plaza';
+          }
+        }
+        if (MAGNET_ATTRACTION_STRUCTURES.has(ost)) {
+          nearbyMagnet = true;
+        }
+        if (dist <= 5 && !isVacant(o) && isComStructure(ost)) {
+          const oAnchor = ANCHOR_STORE_STRUCTURES.has(ost);
+          if (!isAnchor) {
+            if (oAnchor) hasAnchorHalo = true;
+          } else if (o !== c && !oAnchor) {
+            neighborShops++;
+          }
+          if (
+            o !== c &&
+            (oAnchor || ost === 'office_tower' || ost === 'business_park' || ost === 'data_center' || ost === 'bank')
+          ) {
+            nearbyOffice = true;
+          }
         }
       }
-    } else {
-      // Count nearby shops boosted by this anchor
-      let neighborShops = 0;
-      for (let oi = 0; oi < commercials.length; oi++) {
-        const o = commercials[oi];
-        if (o === c || ANCHOR_STORE_STRUCTURES.has(o.structure)) continue;
-        if (Math.max(Math.abs(o.x - c.x), Math.abs(o.y - c.y)) <= 5) neighborShops++;
-      }
-      if (neighborShops > 0) {
-        parts.push(`Anchor Halo: lifting ${neighborShops} nearby shop${neighborShops === 1 ? '' : 's'}`);
-      }
+    }
+
+    if (isAnchor && neighborShops > 0) {
+      parts.push(`Anchor Halo: lifting ${neighborShops} nearby shop${neighborShops === 1 ? '' : 's'}`);
     }
     if (hasAnchorHalo) {
       mult += 0.14;
@@ -672,31 +699,6 @@ export function evaluateBusinessEcosystem(
 
     // Footfall / Walkability Synergy for hospitality & street retail
     let footfallPct = 0;
-    let nearbyHomes = 0;
-    for (let hi = 0; hi < homes.length; hi++) {
-      const h = homes[hi];
-      if (Math.max(Math.abs(h.x - c.x), Math.abs(h.y - c.y)) <= 4) {
-        nearbyHomes++;
-        if (nearbyHomes >= 4) break;
-      }
-    }
-    let nearbyMagnet = false;
-    for (let mi = 0; mi < magnets.length; mi++) {
-      const m = magnets[mi];
-      if (Math.max(Math.abs(m.x - c.x), Math.abs(m.y - c.y)) <= 6) {
-        nearbyMagnet = true;
-        break;
-      }
-    }
-    let nearbyOffice = false;
-    for (let oi = 0; oi < anchorsAndOffices.length; oi++) {
-      const ao = anchorsAndOffices[oi];
-      if (ao !== c && Math.max(Math.abs(ao.x - c.x), Math.abs(ao.y - c.y)) <= 5) {
-        nearbyOffice = true;
-        break;
-      }
-    }
-
     if (HOSPITALITY_STRUCTURES.has(st) || isNightlifeVenue(st)) {
       hospitalityEvaluated++;
       if (nearbyHomes >= 2) footfallPct += 8;
@@ -723,28 +725,9 @@ export function evaluateBusinessEcosystem(
     }
 
     // Car-free Pedestrian Plaza / Night Market / Café Promenade foot-traffic revenue uplift
-    if (plazas.length > 0) {
-      let bestPlazaPct = 0;
-      let bestPlazaName = '';
-      for (let pi = 0; pi < plazas.length; pi++) {
-        const pt = plazas[pi];
-        if (Math.max(Math.abs(pt.x - c.x), Math.abs(pt.y - c.y)) > 2) continue;
-        const pStyle = pt.plazaStyle ?? 'cobble_plaza';
-        const pct = pStyle === 'night_market_street' ? 25 : pStyle === 'cafe_promenade' ? 18 : 12;
-        if (pct > bestPlazaPct) {
-          bestPlazaPct = pct;
-          bestPlazaName =
-            pStyle === 'night_market_street'
-              ? 'Night Market'
-              : pStyle === 'cafe_promenade'
-                ? 'Café Promenade'
-                : 'Pedestrian Plaza';
-        }
-      }
-      if (bestPlazaPct > 0) {
-        mult += bestPlazaPct / 100;
-        parts.push(`${bestPlazaName} (+${bestPlazaPct}%)`);
-      }
+    if (bestPlazaPct > 0) {
+      mult += bestPlazaPct / 100;
+      parts.push(`${bestPlazaName} (+${bestPlazaPct}%)`);
     }
 
     const finalOutputMult = Number(Math.min(1.85, mult).toFixed(2));

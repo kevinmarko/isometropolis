@@ -6200,9 +6200,9 @@ export const CIVIC_BUILDERS: Record<CivicStructureType, (lot: Lot) => void> = {
 };
 
 function buildCemetery(lot: Lot): void {
-  const { f, hu, hv, lit, abandoned, damaged } = lot;
+  const { f, hu, hv, lit, abandoned, damaged, scorched } = lot;
   const s = f.b.s;
-  const boarded = abandoned || damaged;
+  const boarded = abandoned || damaged || scorched;
   const on = lit > 0 && !boarded;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   const seed = lot.tx * 97 + lot.ty;
@@ -6231,10 +6231,10 @@ function buildCemetery(lot: Lot): void {
   for (const side of [-1, 1]) {
     f.box(s, side * 0.13, plazaY, wV, 0.036, 0.088, 0.036, capCol);
     if (on) {
-      f.box(f.b.e, side * 0.13, plazaY + 0.088, wV, 0.02, 0.022, 0.02, WARM_LAMP, { e: 0.85 });
+      f.box(f.b.e, side * 0.13, plazaY + 0.088, wV, 0.02, 0.022, 0.02, WARM_LAMP, { e: 2.65 });
     }
   }
-  f.box(f.b.m, 0, plazaY + 0.092, wV, 0.26, 0.014, 0.014, iron);
+  f.box(f.b.m, 0, plazaY + 0.092, wV, 0.22, 0.014, 0.014, iron);
 
   // Non-overlapping gravel paths (3 distinct segments so zero coplanar faces)
   const pathY = plazaY + 0.002;
@@ -6303,9 +6303,9 @@ function buildCemetery(lot: Lot): void {
 }
 
 function buildCrematorium(lot: Lot): void {
-  const { f, hu, hv, lit, abandoned, damaged } = lot;
+  const { f, hu, hv, lit, abandoned, damaged, scorched } = lot;
   const s = f.b.s;
-  const boarded = abandoned || damaged;
+  const boarded = abandoned || damaged || scorched;
   const on = lit > 0 && !boarded;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   const seed = lot.tx * 113 + lot.ty;
@@ -6336,7 +6336,7 @@ function buildCrematorium(lot: Lot): void {
   // Recessed dark roof membrane + central penthouse skylight (distinct Y layers, no z-fighting)
   f.box(s, 0, hallTop, 0, (u1 - u0) * 0.62, 0.028, (v1 - v0) * 0.62, wc(SLATE_DEEP));
   if (on) {
-    f.box(f.b.e, 0, hallTop + 0.028, 0.04, 0.15, 0.014, 0.11, WARM_GLOW, { e: 0.32 });
+    f.box(f.b.e, 0, hallTop + 0.028, 0.04, 0.15, 0.014, 0.11, WARM_GLOW, { e: 2.65 });
   }
 
   // Tall slender stone flue chimney at rear corner (-u, -v), clear of central penthouse
@@ -6360,9 +6360,9 @@ function buildCrematorium(lot: Lot): void {
 }
 
 function buildHomelessShelter(lot: Lot): void {
-  const { f, hu, hv, lit, abandoned, damaged } = lot;
+  const { f, hu, hv, lit, abandoned, damaged, scorched } = lot;
   const s = f.b.s;
-  const boarded = abandoned || damaged;
+  const boarded = abandoned || damaged || scorched;
   const on = lit > 0 && !boarded;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   const seed = lot.tx * 137 + lot.ty;
@@ -6401,7 +6401,7 @@ function buildHomelessShelter(lot: Lot): void {
   // Front canopy awning & warm doorway
   awning(f, 0, -0.18, 0.18, v1, plazaY + 0.075, 0.055, wc(TEAL));
   if (on) {
-    f.box(f.b.e, 0, plazaY + 0.01, v1 + 0.002, 0.07, 0.055, 0.008, WARM_GLOW, { e: 0.42 });
+    f.box(f.b.e, 0, plazaY + 0.01, v1 + 0.002, 0.07, 0.055, 0.008, WARM_GLOW, { e: 2.65 });
   }
 
   detail(f, () => {
@@ -6416,9 +6416,9 @@ function buildHomelessShelter(lot: Lot): void {
 }
 
 function buildMayorsStatue(lot: Lot): void {
-  const { f, hu, hv, lit, abandoned, damaged } = lot;
+  const { f, hu, hv, lit, abandoned, damaged, scorched } = lot;
   const s = f.b.s;
-  const boarded = abandoned || damaged;
+  const boarded = abandoned || damaged || scorched;
   const on = lit > 0 && !boarded;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
 
@@ -6452,7 +6452,7 @@ function buildMayorsStatue(lot: Lot): void {
     const torchY = figBase + 0.095;
     f.cyl(s, 0.016, figBase + 0.055, 0.008, 0.008, 0.055, goldTrim, 6, 0.002);
     if (on) {
-      f.box(f.b.e, 0.016, torchY + 0.015, 0.008, 0.022, 0.024, 0.022, WARM_GLOW, { e: 0.72 });
+      f.box(f.b.e, 0.016, torchY + 0.015, 0.008, 0.022, 0.024, 0.022, WARM_GLOW, { e: 2.75 });
     } else {
       f.box(s, 0.016, torchY + 0.015, 0.008, 0.022, 0.024, 0.022, goldTrim);
     }

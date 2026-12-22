@@ -8,12 +8,13 @@ import type { WorldState } from '../../sim/engine.ts';
 import { getEffectiveRoadStyle } from '../../sim/constants.ts';
 import { computeBikeShareCoverage } from '../../sim/microMobility.ts';
 import { getTerrainMeshCache } from '../../render/sprites.ts';
-import { ROAD_LIFT, tileBaseY } from '../coords3d.ts';
-import { getRoadDeckHeightAt } from '../roads/splines.ts';
+import { tileBaseY } from '../coords3d.ts';
 import { rgb } from '../geoKit.ts';
 import { markUsedRange } from '../instanceUpload.ts';
+import { isDrawbridgeBlocked } from './drawbridgeState.ts';
 import { getDynamicDepthMaterial, getDynamicVehicleMaterial } from './materials.ts';
 import { VehicleGeoBuilder } from './models.ts';
+import { sampleWorldHeight, type HeightSample } from './paths.ts';
 import type { DynamicEmitter } from './types.ts';
 
 const CAPS = {
@@ -45,28 +46,28 @@ interface MicroPool {
 
 function buildCyclistGeo(): THREE.BufferGeometry {
   const b = new VehicleGeoBuilder();
-  // Front & rear bicycle tires
-  b.box(0, 0.015, -0.045, 0.012, 0.030, 0.030, WHEEL_DARK);
-  b.box(0, 0.015, 0.045, 0.012, 0.030, 0.030, WHEEL_DARK);
+  // Front & rear bicycle tires (bottom-Y coordinates)
+  b.box(0, 0, -0.045, 0.012, 0.030, 0.030, WHEEL_DARK);
+  b.box(0, 0, 0.045, 0.012, 0.030, 0.030, WHEEL_DARK);
   // Emerald diamond frame & handlebars
-  b.box(0, 0.032, 0, 0.012, 0.016, 0.072, FRAME_EMERALD);
-  b.box(0, 0.048, 0.034, 0.036, 0.008, 0.010, FRAME_EMERALD);
+  b.box(0, 0.024, 0, 0.012, 0.016, 0.072, FRAME_EMERALD);
+  b.box(0, 0.044, 0.034, 0.036, 0.008, 0.010, FRAME_EMERALD);
   // Rider torso + white safety helmet
-  b.box(0, 0.058, -0.008, 0.028, 0.038, 0.026, RIDER_JACKET);
-  b.box(0, 0.084, -0.002, 0.022, 0.018, 0.022, RIDER_HELMET);
-  b.box(0, 0.048, 0.044, 0.010, 0.010, 0.008, LAMP_WHITE, { e: 2.0 });
+  b.box(0, 0.039, -0.008, 0.028, 0.038, 0.026, RIDER_JACKET);
+  b.box(0, 0.075, -0.002, 0.022, 0.018, 0.022, RIDER_HELMET);
+  b.box(0, 0.043, 0.044, 0.010, 0.010, 0.008, LAMP_WHITE, { e: 2.0 });
   return b.toGeometry();
 }
 
 function buildEscooterGeo(): THREE.BufferGeometry {
   const b = new VehicleGeoBuilder();
-  // Scooter deck & small tires
-  b.box(0, 0.012, 0, 0.024, 0.012, 0.076, SCOOTER_CYAN);
-  b.box(0, 0.050, 0.030, 0.010, 0.070, 0.010, SCOOTER_CYAN);
-  b.box(0, 0.086, 0.030, 0.034, 0.008, 0.010, WHEEL_DARK);
+  // Scooter deck & small tires (bottom-Y coordinates)
+  b.box(0, 0.006, 0, 0.024, 0.012, 0.076, SCOOTER_CYAN);
+  b.box(0, 0.015, 0.030, 0.010, 0.070, 0.010, SCOOTER_CYAN);
+  b.box(0, 0.082, 0.030, 0.034, 0.008, 0.010, WHEEL_DARK);
   // Upright standing commuter
-  b.box(0, 0.058, -0.004, 0.024, 0.052, 0.022, FRAME_EMERALD);
-  b.box(0, 0.092, -0.002, 0.020, 0.018, 0.020, RIDER_HELMET);
+  b.box(0, 0.032, -0.004, 0.024, 0.052, 0.022, FRAME_EMERALD);
+  b.box(0, 0.083, -0.002, 0.020, 0.018, 0.020, RIDER_HELMET);
   return b.toGeometry();
 }
 
@@ -89,10 +90,12 @@ export class Cyclists3D {
   private readonly cyclistPool: MicroPool;
   private readonly scooterPool: MicroPool;
   private segments: BikeLaneSegment[] = [];
+  private lastTilesRef: WorldState['tiles'] | null = null;
   private lastScanTick = -1;
   private lastDirty = -1;
   private disposed = false;
 
+  private readonly _heightSample: HeightSample = { y: 0, hidden: false };
   private readonly _pos = new THREE.Vector3();
   private readonly _euler = new THREE.Euler();
   private readonly _quat = new THREE.Quaternion();
@@ -107,6 +110,7 @@ export class Cyclists3D {
   }
 
   public invalidate(): void {
+    this.lastTilesRef = null;
     this.lastDirty = -1;
   }
 
@@ -127,7 +131,8 @@ export class Cyclists3D {
     // a growing city. Lanes, docks and power all mark non-progress kinds; the one input that moves on progress marks
     // alone (a dock passing buildProgress 80) is picked up by the 10-tick refresh below.
     const dirtyVer = state.structureDirtyVersion ?? state.renderDirtyVersion ?? 0;
-    if (dirtyVer !== this.lastDirty || Math.abs(state.totalTicks - this.lastScanTick) >= 10) {
+    if (this.lastTilesRef !== state.tiles || dirtyVer !== this.lastDirty || Math.abs(state.totalTicks - this.lastScanTick) >= 10) {
+      this.lastTilesRef = state.tiles;
       this.lastDirty = dirtyVer;
       this.lastScanTick = state.totalTicks;
       const segs: BikeLaneSegment[] = [];
@@ -140,16 +145,16 @@ export class Cyclists3D {
         const row = tiles[y];
         for (let x = 0; x < w; x++) {
           const t = row[x];
-          if (!t) continue;
+          if (!t || t.isTunnel || t.tunnelTube) continue;
           const rs = getEffectiveRoadStyle(t);
           const isCanal = (t.structure === 'canal' || t.structure === 'quay') && Boolean(t.hasBikeLane);
-          const isBikeRoad = (t.structure === 'road' || t.structure === 'bridge' || t.structure === 'pedestrian_street') && (t.hasBikeLane || rs === 'bike_green');
+          const isBikeRoad = (t.structure === 'road' || t.structure === 'bridge' || t.structure === 'drawbridge' || t.structure === 'pedestrian_street') && (t.hasBikeLane || rs === 'bike_green');
           if (!isCanal && !isBikeRoad) continue;
           const nN = tiles[y - 1]?.[x];
           const nS = tiles[y + 1]?.[x];
           const axisNS = Boolean(
-            (nN && (nN.hasBikeLane || nN.structure === 'road' || nN.structure === 'canal')) ||
-              (nS && (nS.hasBikeLane || nS.structure === 'road' || nS.structure === 'canal'))
+            (nN && (nN.hasBikeLane || nN.structure === 'road' || nN.structure === 'canal' || nN.structure === 'quay')) ||
+              (nS && (nS.hasBikeLane || nS.structure === 'road' || nS.structure === 'canal' || nS.structure === 'quay'))
           );
           bikeShareCov ??= computeBikeShareCoverage(tiles);
           segs.push({
@@ -183,20 +188,23 @@ export class Cyclists3D {
       if (dxC * dxC + dzC * dzC > cull2) continue;
 
       const t = tiles[seg.ty]?.[seg.tx];
-      if (!t || t.sunkenHighway) continue;
+      if (!t || t.sunkenHighway || t.isTunnel || t.tunnelTube || isDrawbridgeBlocked(t, seg.tx, seg.ty)) continue;
 
       const dir = (i & 1) === 0 ? 1 : -1;
       const progress = ((timeSec * 0.32 + i * 0.37) % 1);
       const u = dir > 0 ? progress : 1 - progress;
-      const laneOff = seg.isCanal ? 0.42 * dir : 0.24 * dir;
+      const laneOff = t.structure === 'quay' ? 0.03 * dir : seg.isCanal ? 0.42 * dir : 0.24 * dir;
       const wx = seg.axisNS ? seg.tx + 0.5 + laneOff : seg.tx + u;
       const wz = seg.axisNS ? seg.ty + u : seg.ty + 0.5 + laneOff;
 
-      const y = seg.isCanal
-        ? tileBaseY(t) + 0.064
-        : t.structure === 'bridge'
-          ? getRoadDeckHeightAt(meshCache, tiles, wx, wz, 'bridge') + 0.005
-          : tileBaseY(t) + ROAD_LIFT + 0.005;
+      let y: number;
+      if (seg.isCanal) {
+        y = tileBaseY(t) + 0.067;
+      } else {
+        const hs = sampleWorldHeight(meshCache, tiles, wx, wz, 'surface', this._heightSample, true);
+        if (hs.hidden) continue;
+        y = hs.y + 0.005;
+      }
 
       const dx = seg.axisNS ? 0 : dir;
       const dz = seg.axisNS ? dir : 0;

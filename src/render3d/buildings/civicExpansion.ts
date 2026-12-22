@@ -35,6 +35,7 @@ import {
   type V3,
 } from './kit.ts';
 import { isAbandonedLook } from '../../sim/vacancy.ts';
+import { isCanalOrWaterEdge, isWaterTaxiNavigable } from '../../sim/canalsAndFlood.ts';
 import type { Tile } from '../../types.ts';
 import { tileBaseY } from '../coords3d.ts';
 import { BRICK, LIME_HI, LIME_LO, TEAL, TEAL_DARK, archFace, groundPlaza, pitchedRoof } from './heroKit.ts';
@@ -1012,6 +1013,32 @@ export function buildServicePlaza(lot: Lot): void {
   });
 }
 
+/** Return N/E/S/W adjacency booleans across a multi-tile footprint using a custom neighbor predicate. */
+function matchingWorldSides(
+  tiles: Tile[][],
+  tx: number,
+  ty: number,
+  w: number,
+  h: number,
+  pred: (t: Tile | undefined) => boolean
+): [boolean, boolean, boolean, boolean] {
+  const H = tiles.length;
+  const W = tiles[0]?.length ?? 0;
+  let n = false;
+  let e = false;
+  let s = false;
+  let west = false;
+  for (let dx = 0; dx < w; dx++) {
+    if (ty - 1 >= 0 && pred(tiles[ty - 1]?.[tx + dx])) n = true;
+    if (ty + h < H && pred(tiles[ty + h]?.[tx + dx])) s = true;
+  }
+  for (let dy = 0; dy < h; dy++) {
+    if (tx + w < W && pred(tiles[ty + dy]?.[tx + w])) e = true;
+    if (tx - 1 >= 0 && pred(tiles[ty + dy]?.[tx - 1])) west = true;
+  }
+  return [n, e, s, west];
+}
+
 /**
  * Water Taxi Landing (`water_taxi_stop`): canalside stone promenade, timber floating pier projecting toward the
  * adjacent canal/river, striped shelter awning, destination board, and warm dockside globe lantern.
@@ -1023,7 +1050,7 @@ export function buildWaterTaxiStop(lot: Lot): void {
   const m = f.b.m;
   const e = f.b.e;
   const active = lit > 0 && !lot.abandoned && !lot.damaged && !lot.scorched;
-  const waterSides = waterWorldSides(lot.tiles, lot.tx, lot.ty, lot.w, lot.h);
+  const waterSides = matchingWorldSides(lot.tiles, lot.tx, lot.ty, lot.w, lot.h, isWaterTaxiNavigable);
   const wLocal = localSides(waterSides, f.rot);
   const waterDir = wLocal.findIndex(Boolean);
   const orientRot = waterDir >= 0 ? (f.rot + waterDir) % 4 : f.rot;
@@ -1067,16 +1094,17 @@ export function buildWaterTaxiStop(lot: Lot): void {
  * and a walkable stone promenade crest.
  */
 export function buildSeawall(lot: Lot): void {
-  const { f, hu, hv, y0 } = lot;
+  const { f, hu, hv } = lot;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   const s = f.b.s;
   const m = f.b.m;
-  const waterSides = waterWorldSides(lot.tiles, lot.tx, lot.ty, lot.w, lot.h);
+  const waterSides = matchingWorldSides(lot.tiles, lot.tx, lot.ty, lot.w, lot.h, isCanalOrWaterEdge);
   const wLocal = localSides(waterSides, f.rot);
   const waterDir = wLocal.findIndex(Boolean);
   const of = waterDir >= 0 ? orientedFrame(lot, (f.rot + waterDir) % 4).f : f;
 
-  const base = y0 - 0.08;
+  // Frame `f` already anchors at lot.y0; keep seawall skirt and promenade deck in local Y.
+  const base = -0.08;
   const wallH = 0.22;
   // Concrete levee footing & angled granite revetment wall
   of.rbox(s, -hu, -hv, hu, hv, base, 0.1, wc(rgb('#8c9298')));
@@ -1108,7 +1136,7 @@ export function buildFloodDam(lot: Lot): void {
   const m = f.b.m;
   const e = f.b.e;
   const active = lit > 0 && !lot.abandoned && !lot.damaged && !lot.scorched;
-  const base = Math.min(y0, WATER_Y - 0.06);
+  const base = Math.min(0, WATER_Y - 0.06 - y0);
   const topH = 0.28;
 
   // Submerged spillway sill

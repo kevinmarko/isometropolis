@@ -193,7 +193,7 @@ import {
   ZoneDensity,
   type Coord,
 } from '../types.ts';
-import { isViaductOverhead } from './elRailPlacement.ts';
+import { isElevatedDeckOverhead } from './elRailPlacement.ts';
 import { computeIndustrialNeeds, scanLocalIndustrySupport } from './industrialNeeds.ts';
 import {
   CLOSURE_CHANCE,
@@ -1556,7 +1556,7 @@ export function growNightlifeQuarters(ctx: WorldContext, civ: Civilization, zone
               c.elevation !== zt.elevation ||
               (c.structure !== 'none' && c.structure !== 'ruins') ||
               isMultiTile(c) ||
-              isViaductOverhead(c, ctx.tiles)
+              isElevatedDeckOverhead(c, ctx.tiles)
             ) {
               fits2x2 = false;
             }
@@ -1905,7 +1905,7 @@ export function processZonesForCiv(
         if (t.vacantSince !== undefined) setVacancy(ctx, t, undefined);
         // Standalone zoned buildings require direct orthogonal road frontage; roadless interior tiles remain
         // mid-block yards / ranches / parking lots unless absorbed into a road-facing multi-tile building.
-        if (!blockConnected || isViaductOverhead(t, ctx.tiles)) continue;
+        if (!blockConnected || isElevatedDeckOverhead(t, ctx.tiles)) continue;
         if (!hasDirectRoadFrontage(ctx, x, y)) {
           // A burned building's back cells have no frontage and can never be a standalone lot, so they would stay
           // ruins forever. Once cleared they are an ordinary mid-block yard (and can still be absorbed into a
@@ -2081,7 +2081,7 @@ export function processZonesForCiv(
               cell.zoneDensity !== t.zoneDensity ||
               cell.elevation !== t.elevation ||
               (cell.structure !== 'none' && cell.structure !== 'ruins') ||
-              isViaductOverhead(cell, ctx.tiles) ||
+              isElevatedDeckOverhead(cell, ctx.tiles) ||
               isMultiTile(cell) ||
               isReservedDeposit(cell) || // a merged lot never swallows a neighbouring seam or oil field either
               cell.onFire > 0 ||
@@ -2314,7 +2314,7 @@ export function processZonesForCiv(
                   cell.structure !== 'none' &&
                   isInUpgradeGrace(cell, ctx.paceYear) &&
                   !(getStructureDensityTier(cell.structure) === 1 && demand[t.zone] >= 80)) ||
-                isViaductOverhead(cell, ctx.tiles) ||
+                isElevatedDeckOverhead(cell, ctx.tiles) ||
                 cell.onFire > 0 ||
                 cell.plagueTimer > 0
               ) {
@@ -2389,6 +2389,7 @@ export function processZonesForCiv(
         cell.builtYear = redevYear;
         cell.blightLevel = 0;
         cell.vacantSince = undefined;
+        cell.hasEncampment = undefined;
         cell.multiTileOrigin = isMerged ? { ...originCoord } : null;
         cell.multiTileSize = isMerged ? { ...sizeObj } : null;
         cell.buildingRot = undefined;
@@ -7054,7 +7055,7 @@ function leisureFree(ctx: WorldContext, civ: Civilization, c: Tile, strict: bool
     return false;
   }
   if (c.ownerCivId !== civ.id && (strict || c.ownerCivId !== null)) return false;
-  return !isViaductOverhead(c, ctx.tiles);
+  return !isElevatedDeckOverhead(c, ctx.tiles);
 }
 
 /** A flat, dry, empty footprint at elevation 1 or 2 (the engine's normal rule), without resource nodes. */

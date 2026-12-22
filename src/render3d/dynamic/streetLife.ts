@@ -785,7 +785,7 @@ varying vec3 vCol;
 void main() {
   float d = length(vUv);
   if (d >= 1.0) discard;
-  float a = pow(1.0 - smoothstep(0.25, 1.0, d), 1.35) * vAlpha;
+  float a = pow(max(1.0 - smoothstep(0.25, 1.0, d), 1e-5), 1.35) * vAlpha;
   if (a < 0.01) discard;
   vec3 shaded = mix(vCol * vec3(0.70, 0.76, 0.86), vCol * 1.18, clamp(vUv.y * 0.5 + 0.5, 0.0, 1.0));
   gl_FragColor = vec4(shaded, a);

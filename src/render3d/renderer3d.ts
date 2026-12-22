@@ -86,6 +86,8 @@ import { buildRoadsChunk } from './roads3d.ts';
 import { computeRoadTileTopology, getBridgeSpanInfo, getRoadDeckHeightAt, surfaceRoadYAt } from './roads/splines.ts';
 import { OVERPASS_INFLUENCE_RADIUS, isOverpassTile, overpassLift } from './roads/overpassGeometry.ts';
 import { EL_RAIL_PROFILE_RADIUS } from './roads/elRailProfile.ts';
+import { BUOY_LANE_REACH, PORT_STRUCTURES } from './roads/infraLighting.ts';
+import { SUNKEN_HIGHWAY_DEPTH } from './roads/sunkenHighway.ts';
 import { buildBuildingsChunk } from './buildings3d.ts';
 import { damageBucket, chunkIndexOfTile } from './buildings/damageTint.ts';
 import { ChunkShotHold, pendingBuildingHits } from '../sim/war/hitHold.ts';
@@ -221,7 +223,7 @@ export function tileSig(t: Tile): number {
   h = (Math.imul(h, 31) + (t.vacantSince !== undefined ? 1 : 0)) | 0;
   h = (Math.imul(h, 31) + (t.breached ? 1 : 0)) | 0;
   h = (Math.imul(h, 31) + (t.blockaded ? 1 : 0)) | 0;
-  h = (Math.imul(h, 31) + (t.manualStopKind === 'tram' ? 2 : t.manualStopKind === 'bus' ? 1 : 0)) | 0;
+  h = (Math.imul(h, 31) + (t.manualStopKind === 'tour_bus' ? 3 : t.manualStopKind === 'tram' ? 2 : t.manualStopKind === 'bus' ? 1 : 0)) | 0;
   h = (Math.imul(h, 31) + ((t.tramRouteMask ?? 0) | 0)) | 0;
   h = (Math.imul(h, 31) + ((t.roadCondition ?? 100) < 60 ? 1 : 0)) | 0;
   h = (Math.imul(h, 31) + (t.waterPipe ? 1 : 0)) | 0;
@@ -300,7 +302,10 @@ export function tileSig(t: Tile): number {
     (t.viaductHalt ? 128 : 0) +
     (t.sunkenHighway ? 256 : 0) +
     (t.hasBikeLane ? 512 : 0) +
-    (t.hasEncampment ? 1024 : 0);
+    (t.hasEncampment ? 1024 : 0) +
+    (t.hasTourBusStop ? 2048 : 0) +
+    (t.underCanal ? 4096 : 0) +
+    (t.hasWaterfall ? 8192 : 0);
   h = (Math.imul(h, 31) + flags) | 0;
   h = (Math.imul(h, 31) + strSigId(t.parkCapStyle ?? '')) | 0;
   h = (Math.imul(h, 31) + ((t.bridgeGroupId ?? -1) | 0)) | 0;
@@ -349,7 +354,8 @@ export function elRailHaloTiles(tiles: Tile[][], xs: number, xe: number, ys: num
   for (let y = ys; y < ye; y++) {
     const row = tiles[y];
     for (let x = xs; x < xe; x++) {
-      if (row[x].elevatedDeck?.kind !== 'el_rail') continue;
+      const elKind = row[x].elevatedDeck?.kind;
+      if (elKind !== 'el_rail' && elKind !== 'hsr') continue;
       seen ??= new Set<number>();
       for (let yy = Math.max(0, y - R); yy <= Math.min(MAP_SIZE - 1, y + R); yy++) {
         const reach = R - Math.abs(yy - y);
@@ -368,7 +374,8 @@ export function elRailHaloTiles(tiles: Tile[][], xs: number, xe: number, ys: num
 
 /** The parts of a tile the el-rail profile reads: its height, water, and the viaduct standing on it. */
 function elRailProfileSig(t: Tile): number {
-  const d = t.elevatedDeck?.kind === 'el_rail' ? t.elevatedDeck : undefined;
+  const elKind = t.elevatedDeck?.kind;
+  const d = elKind === 'el_rail' || elKind === 'hsr' ? t.elevatedDeck : undefined;
   const deck = d ? 1 + (d.isRamp ? 1 + ((d.rampConnectDir ?? 0) << 2) + ((d.rampStep ?? 0) << 6) + ((d.rampLen ?? 0) << 8) : 0) : 0;
   return (t.elevation & 0xf) | (isWaterTile(t) ? 16 : 0) | (deck << 5);
 }
@@ -698,6 +705,8 @@ export function computeChunkSignature(tiles: Tile[][], cx: number, cy: number, d
             h = (Math.imul(h, 16777619) ^ (yy * MAP_SIZE + xx)) | 0;
             h = (Math.imul(h, 16777619) ^ strSigId(rt.structure)) | 0;
             h = (Math.imul(h, 16777619) ^ (rt.level | 0)) | 0;
+            h = (Math.imul(h, 16777619) ^ (rt.powered === false ? 0 : 1)) | 0;
+            h = (Math.imul(h, 16777619) ^ strSigId(rt.bridgeKind ?? '')) | 0;
           }
         }
       }
@@ -935,6 +944,14 @@ function forEachLampPoolCandidate(
 
       if (st === 'none') continue;
       if (st === 'road') {
+        if (t.sunkenHighway) {
+          if (t.parkCapStyle) {
+            if (powered && (tx + ty) % 2 === 0) emit(1, tx + 0.5, ty + 0.5, 1.75, 'ground', LAMP_WARM);
+          } else if (powered && (tx + ty) % 2 === 0) {
+            emit(1, tx + 0.5, ty + 0.5, 1.85, 'fixed', LAMP_COOL, tileBaseY(t) - SUNKEN_HIGHWAY_DEPTH + 0.036);
+          }
+          continue;
+        }
         const rs = t.roadStyle ?? 'cobble';
         if (rs === 'cobble') {
           if (powered) {
@@ -1767,8 +1784,9 @@ export function collectChunksToEnqueueOnDirty(
     }
     let r: number;
     if (kind === 3) {
-      // Utility/shortage/bus-stop/tram mark (topology = false): only affects 1-tile tileSig + multiTileOrigin + overpass + seam highway.
-      r = 1;
+      // Utility/shortage/bus-stop/tram mark (topology = false): only affects 1-tile tileSig + multiTileOrigin + overpass + seam highway,
+      // plus neighboring water chunks within REFLECT_RADIUS when toggling power on a reflective structure.
+      r = dirtyTile && tileReflectSpec(dirtyTile) ? REFLECT_RADIUS : 1;
       for (let ny = Math.max(0, ty - 1); ny <= Math.min(MAP_SIZE - 1, ty + 1); ny++) {
         const nrow = state.tiles[ny];
         if (!nrow) continue;
@@ -1820,7 +1838,7 @@ export function collectChunksToEnqueueOnDirty(
       if (dirtyTile?.hasOverpass || dirtyTile?.roadStyle === 'highway') {
         r = Math.max(r, OVERPASS_INFLUENCE_RADIUS);
       }
-      if (dirtyTile?.elevatedDeck?.kind === 'el_rail') {
+      if (dirtyTile?.elevatedDeck?.kind === 'el_rail' || dirtyTile?.elevatedDeck?.kind === 'hsr') {
         r = Math.max(r, EL_RAIL_PROFILE_RADIUS + 2);
       }
       for (let ny = Math.max(0, ty - 1); ny <= Math.min(MAP_SIZE - 1, ty + 1); ny++) {
@@ -1905,7 +1923,7 @@ export function collectChunksToEnqueueOnDirty(
       const hwyHalo = dirtyTile?.elevatedDeck?.kind === 'highway' ? 2 : 1;
       r = Math.max(NEIGHBOURHOOD_HALO, REFLECT_RADIUS, hwyHalo, SHORE_HALO);
     }
-    if (kind === 1 || kind === 2 || dirtyTile?.elevatedDeck?.kind === 'el_rail') {
+    if (kind === 1 || kind === 2 || dirtyTile?.elevatedDeck?.kind === 'el_rail' || dirtyTile?.elevatedDeck?.kind === 'hsr') {
       const elR = EL_RAIL_PROFILE_RADIUS + 2;
       const ey0 = Math.max(0, ty - elR);
       const ey1 = Math.min(MAP_SIZE - 1, ty + elR);
@@ -1916,8 +1934,37 @@ export function collectChunksToEnqueueOnDirty(
         const ex0 = Math.max(0, tx - reach);
         const ex1 = Math.min(MAP_SIZE - 1, tx + reach);
         for (let ex = ex0; ex <= ex1; ex++) {
-          if (erow[ex]?.elevatedDeck?.kind === 'el_rail') {
+          const dk = erow[ex]?.elevatedDeck?.kind;
+          if (dk === 'el_rail' || dk === 'hsr') {
             addChunksTouchingTileBorder(ex, ey);
+          }
+        }
+      }
+    }
+    // Harbour channel buoys are emitted on PORT_STRUCTURES chunks up to BUOY_LANE_REACH + port rim tiles away.
+    if (
+      kind !== 3 &&
+      dirtyTile &&
+      (isWaterTile(dirtyTile) ||
+        isBridgeTile(dirtyTile) ||
+        Boolean(dirtyTile.underCanal) ||
+        dirtyTile.structure === 'landfill' ||
+        dirtyTile.structure === 'seawall' ||
+        dirtyTile.structure === 'flood_dam' ||
+        dirtyTile.structure === 'canal' ||
+        PORT_STRUCTURES.has(dirtyTile.structure))
+    ) {
+      const buoyR = BUOY_LANE_REACH + 4;
+      const py0 = Math.max(0, ty - buoyR);
+      const py1 = Math.min(MAP_SIZE - 1, ty + buoyR);
+      const px0 = Math.max(0, tx - buoyR);
+      const px1 = Math.min(MAP_SIZE - 1, tx + buoyR);
+      for (let py = py0; py <= py1; py++) {
+        const prow = state.tiles[py];
+        if (!prow) continue;
+        for (let px = px0; px <= px1; px++) {
+          if (PORT_STRUCTURES.has(prow[px]?.structure ?? '')) {
+            addChunk((px / CHUNK) | 0, (py / CHUNK) | 0);
           }
         }
       }
@@ -2623,6 +2670,7 @@ export class Renderer3D {
   private msaaGuard: { pass: MsaaRenderPass; framesLeft: number } | null = null;
   private readonly nightAmbient = new THREE.AmbientLight(0x2c4a80, 0);
   private readonly fog = new THREE.Fog(0xb9d8ee, 400, 2000);
+  private envRenderTarget: THREE.WebGLRenderTarget | null = null;
   private readonly skyTex: THREE.DataTexture;
   private readonly skyData = new Uint8Array(SKY_TEX_H * 4);
   private lastSkyKey = '';
@@ -2759,14 +2807,17 @@ export class Renderer3D {
     this.appliedRendererW = 0;
     this.appliedRendererH = 0;
     this.appliedRendererDpr = 0;
+    const oldEnvTarget = this.envRenderTarget;
     const oldEnv = this.scene.environment;
     try {
       const pmrem = new THREE.PMREMGenerator(this.renderer);
       const roomEnv = new RoomEnvironment();
-      this.scene.environment = pmrem.fromScene(roomEnv, 0.04).texture;
+      this.envRenderTarget = pmrem.fromScene(roomEnv, 0.04);
+      this.scene.environment = this.envRenderTarget.texture;
       roomEnv.dispose();
       pmrem.dispose();
-      oldEnv?.dispose();
+      if (oldEnvTarget) oldEnvTarget.dispose();
+      else oldEnv?.dispose();
     } catch {
       /* ignore PMREM failures during context restore */
     }
@@ -2836,7 +2887,8 @@ export class Renderer3D {
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     const roomEnv = new RoomEnvironment();
-    this.scene.environment = pmrem.fromScene(roomEnv, 0.04).texture;
+    this.envRenderTarget = pmrem.fromScene(roomEnv, 0.04);
+    this.scene.environment = this.envRenderTarget.texture;
     roomEnv.dispose();
     this.scene.environmentIntensity = 0.4;
     pmrem.dispose();
@@ -3072,11 +3124,17 @@ void main() {
     this.lastLampPoolCount = n;
     this.lastLampPoolsTruncated = result.truncated;
     // The wash between the pools follows the same roads and power state, so it rebuilds with them.
-    this.streetGlow.rebuild(state.tiles, (surface, x, z) =>
-      surface === 'bridge'
-        ? getRoadDeckHeightAt(mesh, state.tiles, x, z, 'bridge') + 0.03
-        : groundHeightAt(mesh, state.tiles, x, z) + ROAD_LIFT + 0.028
-    );
+    this.streetGlow.rebuild(state.tiles, (surface, x, z) => {
+      if (surface === 'bridge') return getRoadDeckHeightAt(mesh, state.tiles, x, z, 'bridge') + 0.03;
+      if (surface === 'overpass') return surfaceRoadYAt(mesh, state.tiles, x, z) + overpassLift(state.tiles, x, z) + 0.03;
+      const gx = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(x)));
+      const gz = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(z)));
+      const st = state.tiles[gz]?.[gx];
+      if (st?.structure === 'road' && st.sunkenHighway && !st.parkCapStyle) {
+        return tileBaseY(st) - SUNKEN_HIGHWAY_DEPTH + 0.028;
+      }
+      return groundHeightAt(mesh, state.tiles, x, z) + ROAD_LIFT + 0.028;
+    });
     this.lastLampPoolRebuildMs = performance.now();
   }
 
@@ -3421,6 +3479,8 @@ void main() {
     }
     this.lampPoolsDirty = true;
     this.forceShadowNext = true;
+    this.aerialLines?.invalidate();
+    this.districtLabels?.invalidate();
   }
 
   private cancelPendingJob(): void {
@@ -3542,14 +3602,19 @@ void main() {
     this.streetGlow?.dispose();
     this.lampPoolMesh.geometry.dispose();
     (this.lampPoolMesh.material as THREE.Material).dispose();
+    this.lampPoolMesh.dispose();
     this.miracleTileMesh.geometry.dispose();
     (this.miracleTileMesh.material as THREE.Material).dispose();
+    this.miracleTileMesh.dispose();
     this.miracleRingMesh.geometry.dispose();
     (this.miracleRingMesh.material as THREE.Material).dispose();
+    this.miracleRingMesh.dispose();
     this.sun.shadow.map?.dispose();
     (this.sun.shadow as { map: THREE.WebGLRenderTarget | null }).map = null;
     this.sunDyn.shadow.map?.dispose();
     (this.sunDyn.shadow as { map: THREE.WebGLRenderTarget | null }).map = null;
+    this.envRenderTarget?.dispose();
+    this.envRenderTarget = null;
     this.scene.environment?.dispose();
     this.scene.environment = null;
     this.renderer.dispose();
@@ -4105,6 +4170,13 @@ void main() {
     this.fog.far = env.fogFar;
     setMaterialsSkyColor(env.reflectColor);
 
+    this.applyPostFxEnv(env);
+
+    this.lastLighting = env;
+    return nf;
+  }
+
+  private applyPostFxEnv(env: EnvironmentLightingRaw): void {
     if (this.grade) {
       const u = this.grade.uniforms;
       u.uSat.value = env.grade.uSat;
@@ -4133,9 +4205,6 @@ void main() {
       this.bloom.threshold = env.bloom.threshold;
       this.bloom.radius = env.bloom.radius;
     }
-
-    this.lastLighting = env;
-    return nf;
   }
 
   public render(state: WorldState, cam: CameraState, vw: number, vh: number, opts: Render3DOptions): void {
@@ -4509,6 +4578,7 @@ void main() {
         `Switched to SMAA for this session (stats3D().aa.fallback keeps the reason). Reload the page to try MSAA again.`,
     );
     this.setupComposer(); // composerAaMode now answers 'smaa' (or the explicit off/smaa force); disposes the MSAA target
+    if (this.lastLighting) this.applyPostFxEnv(this.lastLighting);
     return this.composer !== null;
   }
 

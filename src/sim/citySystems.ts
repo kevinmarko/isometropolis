@@ -3444,19 +3444,10 @@ function emitStructureStamps(
       stampField(cx, cy, scaleStampRadius(sz.w >= 4 ? 9 : 8, svcRadMult), transitGrid, 100 * svcPeakMult, oid);
       stampField(cx, cy, scaleStampRadius(sz.w >= 4 ? 7 : 6, svcRadMult), lvBonusGrid, (sz.w >= 4 ? 28 : 24) * svcPeakMult);
       break;
+    // gondola_station, funicular_station & bike_share_dock require final t.powered, so they stamp post-Pass-2C/2E.
     case 'gondola_station':
     case 'funicular_station':
-      if (t.powered !== false) {
-        stampField(cx, cy, scaleStampRadius(5, svcRadMult), transitGrid, 54 * svcPeakMult, oid);
-        stampField(cx, cy, scaleStampRadius(4, svcRadMult), lvBonusGrid, 14 * svcPeakMult);
-      }
-      break;
     case 'bike_share_dock':
-      if (t.powered !== false) {
-        stampField(cx, cy, scaleStampRadius(5, svcRadMult), transitGrid, 42 * svcPeakMult, oid);
-        stampField(cx, cy, scaleStampRadius(4, svcRadMult), lvBonusGrid, 10 * svcPeakMult);
-        stampField(cx, cy, scaleStampRadius(3, rMult), pollGrid, -6);
-      }
       break;
     case 'pedestrian_street': {
       const lvPlaza =
@@ -3847,7 +3838,6 @@ export function evaluateCitySystems(
   // AD9: an el-rail viaduct never meets ground track directly; insert / repair / drop ramps first (only recomputed
   // when the rail / deck topology changed).
   syncElRailRamps(ctx as ElRailRampSyncSource);
-  const aerialResult = evaluateAerialTransitNetwork(ctx);
   let borderHsrLinksByCiv = new Map<number, number>();
   const bikeShareMask = computeBikeShareCoverage(tiles);
   const parkCapCountByCiv = new Map<number, number>();
@@ -3923,6 +3913,7 @@ export function evaluateCitySystems(
   const seaportsByCiv = new Map<number, Tile[]>();
   const manualTramStopsByCiv = new Map<number, Tile[]>();
   const manualTourBusStopsByCiv = new Map<number, Tile[]>();
+  const postPowerAerialOrMicroStations: Tile[] = [];
   const connectedTunnel = reuseBufs ? (EVAL_TUNNEL_BUF.fill(0), EVAL_TUNNEL_BUF) : new Uint8Array(TOTAL_TILES);
   const multiTilePrimaries: Tile[] = [];
   const roadConnectCandidates: Tile[] = [];
@@ -4364,6 +4355,9 @@ export function evaluateCitySystems(
           const arr = recyclingByCiv.get(oid) ?? [];
           arr.push(t);
           recyclingByCiv.set(oid, arr);
+        }
+        if (st === 'gondola_station' || st === 'funicular_station' || st === 'bike_share_dock') {
+          postPowerAerialOrMicroStations.push(t);
         }
 
         // Collect tourism gateways, hotels, sightseeing, nightlife & retail anchors for auto-bus & tour-bus routing
@@ -5046,6 +5040,27 @@ export function evaluateCitySystems(
       }
     }
   }
+
+  // Post-power stamps: power propagation (Pass 2C), substation relays, and whole-block sharing (Pass 2E) are now
+  // final, so powered checks on aerial stations, bike-share docks, and the aerial chord network read live state
+  // and stamp into transitGrid / lvBonusGrid / pollGrid before Pass 3 finalizes Tile fields.
+  for (let i = 0; i < postPowerAerialOrMicroStations.length; i++) {
+    const pt = postPowerAerialOrMicroStations[i];
+    if (pt.powered === false) continue;
+    const sg = stationStampGeom(pt);
+    if (pt.structure === 'bike_share_dock') {
+      stampField(sg.cx, sg.cy, scaleStampRadius(5, sg.svcRadMult), transitGrid, 42 * sg.svcPeakMult, pt.ownerCivId);
+      stampField(sg.cx, sg.cy, scaleStampRadius(4, sg.svcRadMult), lvBonusGrid, 10 * sg.svcPeakMult);
+      stampField(sg.cx, sg.cy, scaleStampRadius(3, sg.rMult), pollGrid, -6);
+    } else {
+      stampField(sg.cx, sg.cy, scaleStampRadius(5, sg.svcRadMult), transitGrid, 54 * sg.svcPeakMult, pt.ownerCivId);
+      stampField(sg.cx, sg.cy, scaleStampRadius(4, sg.svcRadMult), lvBonusGrid, 14 * sg.svcPeakMult);
+    }
+  }
+  const aerialResult = evaluateAerialTransitNetwork(ctx, {
+    stampTransit: (cx, cy, radius, peak, civId) => stampField(cx, cy, radius, transitGrid, peak, civId),
+    stampLandValue: (cx, cy, radius, peak) => stampField(cx, cy, radius, lvBonusGrid, peak),
+  });
 
   // Rebuild Transit Lines (Metro/Subway tunnels + Surface/El Rail + Freight Rail + Trams + Bus Loops + Ferries)
   const transitLines: TransitLine[] = [];

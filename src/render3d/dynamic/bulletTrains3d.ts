@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import type { WorldState } from '../../sim/engine.ts';
 import { getTerrainMeshCache } from '../../render/sprites.ts';
 import { getRoadDeckHeightAt } from '../roads/splines.ts';
-import { RAIL_HEAD_Y } from '../roads/railGeom.ts';
+import { RAIL_HEAD_Y, RAIL_TRACK_OFFSET } from '../roads/railGeom.ts';
 import { rgb } from '../geoKit.ts';
 import { markUsedRange } from '../instanceUpload.ts';
 import { getDynamicDepthMaterial, getDynamicVehicleMaterial } from './materials.ts';
@@ -36,28 +36,28 @@ interface TrainPool {
 
 function buildHsrNoseGeo(): THREE.BufferGeometry {
   const b = new VehicleGeoBuilder();
-  // Chassis bogie skirt
-  b.box(0, 0.022, -0.02, 0.145, 0.036, 0.42, BOGIE_DARK);
+  // Chassis bogie skirt (bottom-Y coordinates)
+  b.box(0, 0.004, -0.02, 0.145, 0.036, 0.42, BOGIE_DARK);
   // Aerodynamic rear body + cobalt stripe
-  b.box(0, 0.068, -0.05, 0.156, 0.062, 0.34, SHINKANSEN_WHITE);
-  b.box(0, 0.058, -0.04, 0.160, 0.016, 0.34, COBALT_STRIPE);
+  b.box(0, 0.037, -0.05, 0.156, 0.062, 0.34, SHINKANSEN_WHITE);
+  b.box(0, 0.050, -0.04, 0.160, 0.016, 0.34, COBALT_STRIPE);
   // Illuminated side passenger window band
-  b.box(0, 0.078, -0.06, 0.159, 0.020, 0.24, WIN_GLOW, { e: 1.5 });
+  b.box(0, 0.068, -0.06, 0.159, 0.020, 0.24, WIN_GLOW, { e: 1.5 });
   // Tapered stepped aerodynamic Shinkansen duckbill nose (+Z forward)
-  b.box(0, 0.056, 0.16, 0.132, 0.042, 0.12, SHINKANSEN_WHITE);
-  b.box(0, 0.046, 0.24, 0.098, 0.026, 0.08, SHINKANSEN_WHITE);
-  b.box(0, 0.082, 0.12, 0.112, 0.022, 0.09, CAB_GLASS);
-  b.box(0, 0.042, 0.278, 0.075, 0.012, 0.012, HEADLIGHT, { e: 2.2 });
+  b.box(0, 0.035, 0.16, 0.132, 0.042, 0.12, SHINKANSEN_WHITE);
+  b.box(0, 0.033, 0.24, 0.098, 0.026, 0.08, SHINKANSEN_WHITE);
+  b.box(0, 0.071, 0.12, 0.112, 0.022, 0.09, CAB_GLASS);
+  b.box(0, 0.036, 0.278, 0.075, 0.012, 0.012, HEADLIGHT, { e: 2.2 });
   return b.toGeometry();
 }
 
 function buildHsrCoachGeo(): THREE.BufferGeometry {
   const b = new VehicleGeoBuilder();
-  b.box(0, 0.022, 0, 0.145, 0.036, 0.44, BOGIE_DARK);
-  b.box(0, 0.068, 0, 0.156, 0.064, 0.45, SHINKANSEN_WHITE);
-  b.box(0, 0.058, 0, 0.160, 0.016, 0.45, COBALT_STRIPE);
-  b.box(0, 0.078, 0, 0.159, 0.020, 0.38, WIN_GLOW, { e: 1.5 });
-  b.box(0, 0.104, 0, 0.12, 0.010, 0.40, SHINKANSEN_WHITE);
+  b.box(0, 0.004, 0, 0.145, 0.036, 0.44, BOGIE_DARK);
+  b.box(0, 0.036, 0, 0.156, 0.064, 0.45, SHINKANSEN_WHITE);
+  b.box(0, 0.050, 0, 0.160, 0.016, 0.45, COBALT_STRIPE);
+  b.box(0, 0.068, 0, 0.159, 0.020, 0.38, WIN_GLOW, { e: 1.5 });
+  b.box(0, 0.099, 0, 0.12, 0.010, 0.40, SHINKANSEN_WHITE);
   return b.toGeometry();
 }
 
@@ -139,12 +139,16 @@ export class BulletTrains3D {
       for (let ti = 0; ti < trains; ti++) {
         const headS = ((timeSec * speedTilesPerSec + ti * (roundTripLen / trains) + li * 3.1) % roundTripLen) / totalPts;
         const dir = headS <= 1 ? 1 : -1;
-        const basePos = headS <= 1 ? headS * totalPts : (2 - headS) * totalPts;
+        const rawFrac = headS <= 1 ? headS : 2 - headS;
+        const spanScale = totalPts >= 3.8 ? 1 : totalPts / 3.8;
+        const minCenter = 1.88 * spanScale;
+        const maxCenter = Math.max(minCenter, totalPts - minCenter);
+        const basePos = minCenter + rawFrac * (maxCenter - minCenter);
 
         // 5-car Shinkansen consist: Lead nose, 3 coaches, Trailing reversed nose
-        const offsets = [0, -0.47, -0.94, -1.41, -1.88];
-        for (let ci = 0; ci < offsets.length; ci++) {
-          const distTiles = basePos + dir * offsets[ci];
+        const baseOffsets = [0, -0.47, -0.94, -1.41, -1.88];
+        for (let ci = 0; ci < baseOffsets.length; ci++) {
+          const distTiles = basePos + dir * baseOffsets[ci] * spanScale;
           const clampedIdx = Math.max(0, Math.min(totalPts - 0.001, distTiles));
           const i0 = Math.floor(clampedIdx);
           const frac = clampedIdx - i0;
@@ -163,22 +167,24 @@ export class BulletTrains3D {
           const dx = tx / len;
           const dz = tz / len;
 
-          const y = getRoadDeckHeightAt(meshCache, tiles, wx, wz, 'el_rail') + RAIL_HEAD_Y;
+          const rx = wx + -dz * RAIL_TRACK_OFFSET;
+          const rz = wz + dx * RAIL_TRACK_OFFSET;
+          const y = getRoadDeckHeightAt(meshCache, tiles, rx, rz, 'el_rail') + 0.008 + RAIL_HEAD_Y;
           const isNose = ci === 0 || ci === 4;
           const isTailNose = ci === 4;
           const pool = isNose ? this.nosePool : this.coachPool;
           if (pool.count >= pool.cap) continue;
 
           const yaw = Math.atan2(dx, dz) + (isTailNose ? Math.PI : 0);
-          this._pos.set(wx, y, wz);
+          this._pos.set(rx, y, rz);
           this._euler.set(0, yaw, 0, 'YXZ');
           this._quat.setFromEuler(this._euler);
           this._mat.compose(this._pos, this._quat, this._scale);
           pool.mesh.setMatrixAt(pool.count++, this._mat);
-          emitter.emitContactShadow?.(wx, y + 0.008, wz, dx, 0, dz, 0.22, 0.56, 0.45);
+          emitter.emitContactShadow?.(rx, y + 0.008, rz, dx, 0, dz, 0.22, 0.56, 0.45);
 
           if (ci === 0) {
-            emitter.emitHeadlightPool?.(wx + dx * 0.28, y + 0.04, wz + dz * 0.28, dx, 0, dz, 0.28);
+            emitter.emitHeadlightPool?.(rx + dx * 0.28, y + 0.04, rz + dz * 0.28, dx, 0, dz, 0.28);
           }
         }
       }

@@ -17,6 +17,7 @@ import {
   type BlueprintAxis,
   type BlueprintCaptureResult,
 } from '../sim/blueprints.ts';
+import { wireDialogFallback } from './a11yFallbacks.ts';
 
 /** The part of `Storage` the library uses. */
 export interface StorageLike {
@@ -256,7 +257,15 @@ export class BlueprintPanel {
     // (closerequest); a click outside is handled below, and only once the dialog has been up for a moment.
     d.setAttribute('closedby', 'closerequest');
     d.addEventListener('click', (e) => this.onClick(e));
+    d.addEventListener('keydown', (e) => {
+      const target = e.target as HTMLElement | null;
+      if (e.key === 'Enter' && target?.id === 'bp-name-input') {
+        e.preventDefault();
+        d.querySelector<HTMLButtonElement>('[data-bp-action="save-pending"]')?.click();
+      }
+    });
     document.body.appendChild(d);
+    wireDialogFallback(d);
     this.dlg = d;
     return d;
   }
@@ -322,7 +331,7 @@ export class BlueprintPanel {
       })
       .join('');
     d.innerHTML = `<form method="dialog">
-      <div class="ac-head"><h2 id="blueprint-title">Blueprints</h2><button type="submit" value="" autofocus aria-label="Close blueprints">✕</button></div>
+      <div class="ac-head"><h2 id="blueprint-title">Blueprints</h2><button type="button" data-bp-action="close" autofocus aria-label="Close blueprints">✕</button></div>
       <p class="ac-note">Copy a block of your own city, keep it, and stamp copies elsewhere. While stamping: Q and E turn it, X and Y flip it, M stamps it with its mirror image, click builds, Esc cancels. One Undo reverses a whole stamp.</p>
       <div class="bp-row">
         <button type="button" class="mini-btn" data-bp-action="capture">Capture an area</button>
@@ -394,6 +403,9 @@ export class BlueprintPanel {
     const lib = this.deps.library;
     this.deps.playClick?.();
     switch (action) {
+      case 'close':
+        this.close();
+        break;
       case 'capture':
         this.close();
         this.deps.onStartCapture();

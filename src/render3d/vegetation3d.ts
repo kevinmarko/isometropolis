@@ -72,15 +72,29 @@ export function farTreeColour(col: RGB, area: RGB): RGB {
 const BLOB = rgb('#4f7f2f');
 const TRUNK = rgb('#6b4a2e');
 
-/** Tapered open frustum (side quads only): optional `eTop` interpolates `aEmis` from base (`e`) to top (`eTop`). */
-function emitConeSkirt(g: GeoBatch, x: number, y0: number, z: number, r0: number, r1: number, h: number, col: RGB, seg: number, e = 0, eTop = e): void {
+/** Tapered open frustum (side quads only): optional `eTop` interpolates `aEmis` from base (`e`) to top (`eTop`), and optional `dxTop`/`dzTop` shift top center for leaning trunks. */
+function emitConeSkirt(
+  g: GeoBatch,
+  x: number,
+  y0: number,
+  z: number,
+  r0: number,
+  r1: number,
+  h: number,
+  col: RGB,
+  seg: number,
+  e = 0,
+  eTop = e,
+  dxTop = 0,
+  dzTop = 0
+): void {
   const grad = eTop !== e;
   for (let i = 0; i < seg; i++) {
     const a0 = (i / seg) * Math.PI * 2, a1 = ((i + 1) / seg) * Math.PI * 2;
     const ca0 = Math.cos(a0), sa0 = Math.sin(a0), ca1 = Math.cos(a1), sa1 = Math.sin(a1);
     const p0: V3 = [x + ca0 * r0, y0, z + sa0 * r0];
-    const p1: V3 = [x + ca0 * r1, y0 + h, z + sa0 * r1];
-    const p2: V3 = [x + ca1 * r1, y0 + h, z + sa1 * r1];
+    const p1: V3 = [x + dxTop + ca0 * r1, y0 + h, z + dzTop + sa0 * r1];
+    const p2: V3 = [x + dxTop + ca1 * r1, y0 + h, z + dzTop + sa1 * r1];
     const p3: V3 = [x + ca1 * r0, y0, z + sa1 * r0];
     if (grad) {
       g.triGrad(p0, p1, p2, col, e, eTop, eTop);
@@ -133,8 +147,22 @@ export function emitPalmTree(g: GeoBatch, x: number, y: number, z: number, s: nu
   const midSway = 0.22 * sway;
   const crownSway = 0.48 * sway;
   const midBladeSway = 0.74 * sway;
-  emitConeSkirt(g, x, y, z, 0.022 * s, 0.015 * s, h * 0.55, PALM_TRUNK, 4, 0, midSway);
-  emitConeSkirt(g, midX, y + h * 0.52, midZ, 0.015 * s, 0.011 * s, h * 0.50, shade(PALM_TRUNK, 1.06), 4, midSway, crownSway);
+  emitConeSkirt(g, x, y, z, 0.022 * s, 0.015 * s, h * 0.54, PALM_TRUNK, 4, 0, midSway, midX - x, midZ - z);
+  emitConeSkirt(
+    g,
+    midX,
+    y + h * 0.52,
+    midZ,
+    0.015 * s,
+    0.011 * s,
+    h * 0.48,
+    shade(PALM_TRUNK, 1.06),
+    4,
+    midSway,
+    crownSway,
+    topX - midX,
+    topZ - midZ
+  );
   const crown: V3 = [topX, topY, topZ];
   for (let i = 0; i < 5; i++) {
     const a = leanAngle + (i / 5) * Math.PI * 2;
@@ -331,7 +359,8 @@ export function planGrassTufts(ctx: ChunkBuildContext, env?: TuftEnv): TuftPlan[
       }
     }
   }
-  return thinEvenly(out, Math.floor(TUFT_CHUNK_TRI_CAP / TUFT_TRIS));
+  const sliceFrac = Math.max(1 / CHUNK, (y1 - y0) / CHUNK);
+  return thinEvenly(out, Math.max(1, Math.floor((TUFT_CHUNK_TRI_CAP / TUFT_TRIS) * sliceFrac)));
 }
 
 /** Keeps exactly `cap` of `items` (all when they fit), evenly spread through the list and in the same order. */

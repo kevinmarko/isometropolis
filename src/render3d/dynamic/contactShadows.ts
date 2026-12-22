@@ -119,8 +119,8 @@ export const CONTACT_SHADOW_SPEC: Record<ArchetypeId, ContactShadowSpec> = {
   bus_trailer: BUS_SPEC,
   subway_cab: RAIL_SPEC,
   subway_car: RAIL_SPEC,
-  repair_crew: PERSON_SPEC,
-  hearse: PERSON_SPEC,
+  repair_crew: TRUCK_SPEC,
+  hearse: VAN_SPEC,
 };
 
 /**

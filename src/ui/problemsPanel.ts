@@ -27,10 +27,14 @@ class DeferredHtml {
   constructor(private readonly el: HTMLElement | null) {
     this.canDefer = typeof el?.addEventListener === 'function';
     if (!el || !this.canDefer) return;
-    el.addEventListener('pointerenter', () => {
-      this.hovered = true;
+    el.addEventListener('pointerenter', (e: Event) => {
+      if ((e as PointerEvent).pointerType === 'mouse') this.hovered = true;
     });
     el.addEventListener('pointerleave', () => {
+      this.hovered = false;
+      this.flush();
+    });
+    el.addEventListener('pointercancel', () => {
       this.hovered = false;
       this.flush();
     });
@@ -56,6 +60,11 @@ class DeferredHtml {
       return;
     }
     this.commit(html);
+  }
+
+  flushNow(): void {
+    this.hovered = false;
+    this.flush();
   }
 
   private flush(): void {
@@ -91,6 +100,11 @@ export class ProblemsPanel {
       },
       true
     );
+  }
+
+  flushNow(): void {
+    this.list.flushNow();
+    this.pins.flushNow();
   }
 
   render(g: ProblemGroups, mapSize: number): void {

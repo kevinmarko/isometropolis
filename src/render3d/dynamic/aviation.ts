@@ -19,11 +19,13 @@
  * size at gameplay zoom where the baked 0.02-unit lenses shrink to a pinpoint.
  */
 import * as THREE from 'three';
+import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
+import { getTerrainMeshCache } from '../../render/sprites.ts';
 import type { WorldState } from '../../sim/engine.ts';
 import { collectAirportComplexes, isAirportPieceOperating, isAirportStructure } from '../../sim/aviation.ts';
 import { isMultiTilePrimary } from '../../sim/constants.ts';
 import { MAP_SIZE, type Tile } from '../../types.ts';
-import { hash01, isWaterTile } from '../coords3d.ts';
+import { WATER_Y, groundHeightAt, hash01, isWaterTile } from '../coords3d.ts';
 import { rgb } from '../geoKit.ts';
 import { markUsedRange } from '../instanceUpload.ts';
 import { AIRFIELD_LAYOUT, airfieldLightSpots, type AirfieldLightSpot } from '../buildings/aviationBuildings.ts';
@@ -392,7 +394,7 @@ export class AviationPlanes3D {
     this.near.count = 0;
     this.far.count = 0;
     this.shadow.count = 0;
-    if (cullR > 0) this.emitPlanes(time, Number.isFinite(nightFactor) ? nightFactor : 0, targetX, targetZ, cullR, emitter, farLod);
+    if (cullR > 0) this.emitPlanes(state.tiles, getTerrainMeshCache(), time, Number.isFinite(nightFactor) ? nightFactor : 0, targetX, targetZ, cullR, emitter, farLod);
     for (let i = 0; i <= this.pools.length; i++) {
       const p = i < this.pools.length ? this.pools[i] : this.shadow;
       p.mesh.count = p.count;
@@ -405,6 +407,8 @@ export class AviationPlanes3D {
   }
 
   private emitPlanes(
+    tiles: Tile[][],
+    mesh: TerrainMeshCache,
     time: number,
     night: number,
     targetX: number,
@@ -441,23 +445,32 @@ export class AviationPlanes3D {
         pool.mesh.setMatrixAt(idx, this._mat);
         pool.mesh.setColorAt(idx, this._col.setHex(LIVERIES[(i * 3 + k) % LIVERIES.length]));
         if (night > 0.15 && pool === this.near) this.emitNightLights(time, night, k, site.seed, wx, wy, wz, emitter);
-        this.emitShadow(site, wx, wz, wy - site.y0);
+        this.emitShadow(site, tiles, mesh, wx, wy, wz, s.airborne);
       }
       if (night > 0.15 && dxs * dxs + dzs * dzs <= (cullR + 4) * (cullR + 4)) this.emitRunwayLights(site, night, emitter);
     }
   }
 
   /** Soft blob under a plane: stays tight and dark on the ground, grows and fades as the plane climbs. */
-  private emitShadow(site: AviationSite, wx: number, wz: number, alt: number): void {
+  private emitShadow(
+    site: AviationSite,
+    tiles: Tile[][],
+    mesh: TerrainMeshCache,
+    wx: number,
+    wy: number,
+    wz: number,
+    airborne: boolean
+  ): void {
     const sh = this.shadow;
     if (sh.count >= AVIATION_PLANE_CAP) return;
-    const h = Math.max(0, alt - site.geom.runwayY);
+    const groundY = airborne ? Math.max(WATER_Y, groundHeightAt(mesh, tiles, wx, wz)) : site.y0 + site.geom.runwayY;
+    const h = Math.max(0, wy - groundY);
     const a = Math.max(SHADOW_MIN, SHADOW_MAX * (1 - h / SHADOW_FADE_HEIGHT));
     const grow = 1 + h * 0.35;
     const yaw = Math.atan2(this._fwd.x, this._fwd.z);
     this._shQuat.setFromAxisAngle(this._worldUp, yaw);
     this._shScale.set(SHADOW_HALF_X * grow, 1, SHADOW_HALF_Z * grow);
-    this._pos.set(wx, site.y0 + site.geom.runwayY + 0.006, wz);
+    this._pos.set(wx, groundY + 0.006, wz);
     this._mat.compose(this._pos, this._shQuat, this._shScale);
     const idx = sh.count++;
     sh.mesh.setMatrixAt(idx, this._mat);
@@ -526,8 +539,8 @@ export class AviationPlanes3D {
     const phase = (time * 1.3 + k * 0.37 + seed) % 1;
     if (s.airborne && phase < 0.12) {
       const half = 0.222;
-      emitter.emitLight(wx + this._right.x * half, wy + 0.04, wz + this._right.z * half, g, g, g * 1.08, 0.05);
-      emitter.emitLight(wx - this._right.x * half, wy + 0.04, wz - this._right.z * half, g, g, g * 1.08, 0.05);
+      emitter.emitLight(wx + this._right.x * half, wy + 0.04 + this._right.y * half, wz + this._right.z * half, g, g, g * 1.08, 0.05);
+      emitter.emitLight(wx - this._right.x * half, wy + 0.04 - this._right.y * half, wz - this._right.z * half, g, g, g * 1.08, 0.05);
     }
     if (s.phase !== 'parked' && phase > 0.5 && phase < 0.62) {
       emitter.emitLight(wx + this._up.x * 0.09, wy + this._up.y * 0.09, wz + this._up.z * 0.09, g * 1.2, g * 0.12, g * 0.1, 0.045);

@@ -1805,7 +1805,7 @@ function emitRoadOverlays(
     ctx.batches.solid.box(sx, sy + 0.025, sz, 0.09, 0.018, 0.09, C.iron);
     ctx.batches.glass.box(sx, sy + 0.09, sz, 0.14, 0.025, 0.14, C.subwayCyan, { e: 2.45 });
     ctx.batches.metal.cylinder(sx + dxPole, sy + 0.02, sz + dzPole, 0.01, 0.16, C.iron, 6);
-    ctx.batches.emissive.box(sx + dxPole, sy + 0.16, sz + dzPole, 0.045, 0.045, 0.045, C.subwayCyan, { e: 1.0 });
+    ctx.batches.emissive.box(sx + dxPole, sy + 0.16, sz + dzPole, 0.045, 0.045, 0.045, C.subwayCyan, { e: 2.65 });
   }
   void mesh;
   void tiles;
@@ -3161,8 +3161,8 @@ export function emitTollBoothTile(ctx: ChunkBuildContext, tx: number, ty: number
 
   // Glowing green toll status beacons (electric: off when unpowered)
   if (t.powered !== false) {
-    gEmis.box(cx + (isNS ? -0.14 : 0), baseY + 0.205, cz + (isNS ? 0 : -0.14), 0.032, 0.032, 0.032, C.greenBeacon, { e: 1.0 });
-    gEmis.box(cx + (isNS ? 0.14 : 0), baseY + 0.205, cz + (isNS ? 0 : 0.14), 0.032, 0.032, 0.032, C.greenBeacon, { e: 1.0 });
+    gEmis.box(cx + (isNS ? -0.14 : 0), baseY + 0.205, cz + (isNS ? 0 : -0.14), 0.032, 0.032, 0.032, C.greenBeacon, { e: 2.65 });
+    gEmis.box(cx + (isNS ? 0.14 : 0), baseY + 0.205, cz + (isNS ? 0 : 0.14), 0.032, 0.032, 0.032, C.greenBeacon, { e: 2.65 });
   } else {
     gSolid.box(cx + (isNS ? -0.14 : 0), baseY + 0.205, cz + (isNS ? 0 : -0.14), 0.032, 0.032, 0.032, C.unlitBulb);
     gSolid.box(cx + (isNS ? 0.14 : 0), baseY + 0.205, cz + (isNS ? 0 : 0.14), 0.032, 0.032, 0.032, C.unlitBulb);
@@ -3266,7 +3266,7 @@ export function emitPedestrianStreetTile(ctx: ChunkBuildContext, tx: number, ty:
         // Bright market canopy + night menu lantern strip
         gSolid.box(sx, sy + 0.155, sz, 0.24, 0.022, 0.18, roofCol, { top: shade(roofCol, 1.1) });
         if (powered) {
-          gEmis.box(sx, sy + 0.115, sz, 0.16, 0.018, 0.11, rgb('#ffdf8a'), { e: 0.35 });
+          gEmis.box(sx, sy + 0.115, sz, 0.16, 0.018, 0.11, rgb('#ffdf8a'), { e: 2.65 });
         }
       }
     }

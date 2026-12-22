@@ -250,8 +250,8 @@ export class DynamicLayer3D {
           }
         }
       },
-      emitWake: (x, z, dx, dz, length, width, intensity = 1) => {
-        this.wakes.add(x, z, dx, dz, length, width, intensity);
+      emitWake: (x, z, dx, dz, length, width, intensity = 1, y) => {
+        this.wakes.add(x, z, dx, dz, length, width, intensity, y);
       },
       emitTrailFromPoints: (pts, count, r, g, b, width = 0.032) => {
         this.trails.addFromPoints(pts, count, r, g, b, width);

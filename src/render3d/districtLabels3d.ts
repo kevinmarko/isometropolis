@@ -98,6 +98,7 @@ export class DistrictLabels3D {
   private siteVersion = -1;
   private siteKey = '';
   private siteBuiltAt = -1e9;
+  private lastTilesRef: Tile[][] | null = null;
   private lastTime = 0;
   private shown: Array<LabelBox & { alpha: number }> = [];
   private readonly tmp = new THREE.Vector3();
@@ -338,12 +339,24 @@ export class DistrictLabels3D {
     this.drawnCount = 0;
   }
 
+  /** Clears cached district sites & heights (e.g. on world replacement or full scene invalidation). */
+  public invalidate(): void {
+    this.siteVersion = -1;
+    this.siteKey = '';
+    this.siteBuiltAt = -1e9;
+    this.lastTilesRef = null;
+    this.sites = [];
+    this.siteY.clear();
+  }
+
   /** Re-scans the district map when it changed (at most once a second) or the set of districts changed. */
   private refreshSites(inp: DistrictLabelsInput): void {
     let key = '';
     for (const d of inp.districts) if (d.civId === inp.civId) key += `${d.id},`;
+    const reset = this.lastTilesRef !== inp.tiles || inp.timeSec < this.siteBuiltAt;
     const stale = inp.version !== this.siteVersion && inp.timeSec - this.siteBuiltAt >= SITE_REBUILD_SECONDS;
-    if (key === this.siteKey && !stale && this.siteVersion >= 0) return;
+    if (!reset && key === this.siteKey && !stale && this.siteVersion >= 0) return;
+    this.lastTilesRef = inp.tiles;
     this.siteKey = key;
     this.siteVersion = inp.version;
     this.siteBuiltAt = inp.timeSec;

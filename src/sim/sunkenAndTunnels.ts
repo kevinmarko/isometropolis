@@ -230,7 +230,7 @@ export function canApplyParkCap(
   if (t.ownerCivId !== null && t.ownerCivId !== civId) {
     return { ok: false, needsExcavate: false, reason: 'Belongs to another realm.' };
   }
-  if (t.structure !== 'road' || t.elevation <= 0 || t.isTunnel || t.tunnelTube || t.hasOverpass) {
+  if (t.structure !== 'road' || t.elevation <= 0 || t.isTunnel || t.tunnelTube || t.hasOverpass || t.elevatedDeck) {
     return {
       ok: false,
       needsExcavate: false,

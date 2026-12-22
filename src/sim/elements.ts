@@ -1,7 +1,7 @@
 import { ERA_DEFS, STRUCTURE_DEFS, getMultiTileSize, isMegaWonder } from './constants.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
 import { clearFishNode } from './fishing.ts';
-import { isViaductOverhead } from './elRailPlacement.ts';
+import { isElevatedDeckOverhead } from './elRailPlacement.ts';
 import { stepCascadingDisastersTick } from './disasters.ts';
 import { markUnitHazardKilled } from './warfare.ts';
 import {
@@ -535,7 +535,7 @@ export function castDivinePower(
       Infinity
     );
     let foundedOutpost = false;
-    const underViaduct = isViaductOverhead(t, ctx.tiles); // the settlers still come, but no Town Hall fits under it
+    const underViaduct = isElevatedDeckOverhead(t, ctx.tiles); // the settlers still come, but no Town Hall fits under it
     if (
       !underViaduct &&
       t.structure === 'none' &&

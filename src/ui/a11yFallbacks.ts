@@ -55,6 +55,56 @@ export async function closeTopLayer(element: HTMLElement): Promise<void> {
   }
 }
 
+const wiredDialogs = new WeakSet<HTMLDialogElement>();
+const wiredClosedByAny = new WeakSet<HTMLDialogElement>();
+
+/**
+ * Installs returnValue cleanup, smooth exit fallback, and `closedby="any"` light-dismiss on dynamically
+ * created or static `<dialog>` elements (idempotent per dialog).
+ */
+export function wireDialogFallback(dialog: HTMLDialogElement): void {
+  if (!wiredDialogs.has(dialog)) {
+    wiredDialogs.add(dialog);
+    dialog.addEventListener('close', () => {
+      dialog.removeAttribute('data-closing');
+      // Defer reset to a macrotask so later 'close' listeners on the same <dialog>
+      // still observe dialog.returnValue before cleanup (microtasks run between listeners).
+      setTimeout(() => {
+        if (!dialog.open) dialog.returnValue = '';
+      }, 0);
+    });
+    dialog.addEventListener('cancel', (event) => {
+      event.preventDefault();
+      if (dialog.getAttribute('closedby') === 'none') return;
+      void closeTopLayer(dialog);
+    });
+    dialog.addEventListener('command', (event) => {
+      const cmd = (event as { command?: string }).command;
+      if (cmd === 'close' && !supportsTopLayerExit()) {
+        event.preventDefault();
+        void closeTopLayer(dialog);
+      }
+    });
+  }
+  if (!('closedBy' in HTMLDialogElement.prototype) && dialog.getAttribute('closedby') === 'any' && !wiredClosedByAny.has(dialog)) {
+    wiredClosedByAny.add(dialog);
+    let pressedOutside = false;
+    const outside = (e: PointerEvent): boolean => {
+      const r = dialog.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    dialog.addEventListener('pointerdown', (e) => {
+      pressedOutside = outside(e);
+    });
+    dialog.addEventListener('pointerup', (e) => {
+      if (pressedOutside && outside(e)) {
+        void closeTopLayer(dialog);
+      }
+      pressedOutside = false;
+    });
+  }
+}
+
 export function initModernWebFallbacks(): void {
   // 1. Switch control polyfill (load ONLY when native HTMLInputElement.prototype.switch is absent)
   if (!('switch' in HTMLInputElement.prototype)) {
@@ -108,48 +158,8 @@ export function initModernWebFallbacks(): void {
   }
 
   // 5. Dialog returnValue cleanup, smooth exit fallback & closedby="any" light-dismiss
-  const dialogs = document.querySelectorAll<HTMLDialogElement>('dialog');
-  for (const dialog of dialogs) {
-    dialog.addEventListener('close', () => {
-      dialog.removeAttribute('data-closing');
-      // Defer reset to a macrotask so later 'close' listeners on the same <dialog>
-      // still observe dialog.returnValue before cleanup (microtasks run between listeners).
-      setTimeout(() => {
-        if (!dialog.open) dialog.returnValue = '';
-      }, 0);
-    });
-    dialog.addEventListener('cancel', (event) => {
-      event.preventDefault();
-      if (dialog.getAttribute('closedby') === 'none') return;
-      void closeTopLayer(dialog);
-    });
-    dialog.addEventListener('command', (event) => {
-      const cmd = (event as { command?: string }).command;
-      if (cmd === 'close' && !supportsTopLayerExit()) {
-        event.preventDefault();
-        void closeTopLayer(dialog);
-      }
-    });
-  }
-
-  if (!('closedBy' in HTMLDialogElement.prototype)) {
-    const outside = (e: PointerEvent, dialog: HTMLDialogElement): boolean => {
-      const r = dialog.getBoundingClientRect();
-      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
-    };
-
-    for (const dialog of document.querySelectorAll<HTMLDialogElement>('dialog[closedby="any"]')) {
-      let pressedOutside = false;
-      dialog.addEventListener('pointerdown', (e) => {
-        pressedOutside = outside(e, dialog);
-      });
-      dialog.addEventListener('pointerup', (e) => {
-        if (pressedOutside && outside(e, dialog)) {
-          void closeTopLayer(dialog);
-        }
-        pressedOutside = false;
-      });
-    }
+  for (const dialog of document.querySelectorAll<HTMLDialogElement>('dialog')) {
+    wireDialogFallback(dialog);
   }
 
   // 6. Toolbar focusgroup roving-tabindex fallback (install ONLY when native focusGroup is absent)

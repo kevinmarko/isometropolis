@@ -457,6 +457,7 @@ function applyEarthquakeImpactTick(ctx: WorldContext, d: TelegraphedDisaster): v
         st === 'rail_track' ||
         st === 'town_hall' ||
         st === 'wonder' ||
+        t.historic ||
         isMegaWonder(st) ||
         isRoadPassable(t) ||
         !isMultiTilePrimary(t)
@@ -483,6 +484,8 @@ function applyEarthquakeImpactTick(ctx: WorldContext, d: TelegraphedDisaster): v
               const sub = tiles[y + dy]?.[x + dx];
               if (!sub) continue;
               sub.structure = 'ruins';
+              sub.excavated = true;
+              sub.ruinArtifactSeed = undefined;
               sub.ruinKind = 'collapsed';
               sub.hp = 0;
               sub.maxHp = 0;
@@ -494,6 +497,13 @@ function applyEarthquakeImpactTick(ctx: WorldContext, d: TelegraphedDisaster): v
               sub.builtYear = undefined;
               sub.cemeteryUsed = undefined;
               sub.hasEncampment = undefined;
+              sub.hasSubwayStation = false;
+              sub.elevatedDeck = undefined;
+              sub.landfillFill = undefined;
+              sub.parkStyle = undefined;
+              sub.casinoTheme = undefined;
+              sub.customCoaster = undefined;
+              sub.underCanal = undefined;
               removeSkybridgesAt(ctx, sub.x, sub.y);
               ctx.markTileDirty?.(sub.x, sub.y);
             }
@@ -683,7 +693,6 @@ export function stepTelegraphedDisasterTick(ctx: WorldContext): void {
           color: '#f59e0b',
           label: '🫨 Seismic Quake',
         });
-        applyEarthquakeImpactTick(ctx, active);
       } else {
         ctx.spawnEffect({
           type: 'spark',

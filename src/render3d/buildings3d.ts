@@ -200,7 +200,7 @@ function buildParkFurniture(lot: Lot): void {
   detail(f, () => {
     f.box(s, -0.085, 0.008, hv - 0.035, 0.028, 0.09, 0.028, wc(P.limestone[1]));
     f.box(s, 0.085, 0.008, hv - 0.035, 0.028, 0.09, 0.028, wc(P.limestone[1]));
-    f.box(f.b.m, 0, 0.098, hv - 0.035, 0.19, 0.016, 0.016, wc(P.steelDark));
+    f.box(f.b.m, 0, 0.098, hv - 0.035, 0.14, 0.016, 0.016, wc(P.steelDark));
     if (activeLit > 0) {
       f.box(f.b.e, -0.085, 0.10, hv - 0.035, 0.018, 0.02, 0.018, rgb('#ffe08c'), { e: 2.85 });
       f.box(f.b.e, 0.085, 0.10, hv - 0.035, 0.018, 0.02, 0.018, rgb('#ffe08c'), { e: 2.85 });

@@ -6,6 +6,7 @@
  */
 import * as THREE from 'three';
 import type { Tile } from '../types.ts';
+import { isOverpassTile, overpassLift } from './roads/overpassGeometry.ts';
 import { getDimUniform } from './materials3d.ts';
 
 export const MAX_STREET_GLOW = 32768;
@@ -17,7 +18,7 @@ export const GLOW_DIM: readonly [number, number, number] = [0.031, 0.018, 0.007]
 const GLOW_COLORS: readonly (readonly [number, number, number])[] = [GLOW_WARM, GLOW_COOL, GLOW_DIM];
 
 /** What the wash is laid on; the renderer turns this into a height. */
-export type GlowSurface = 'ground' | 'bridge';
+export type GlowSurface = 'ground' | 'bridge' | 'overpass';
 
 /** Struct-of-arrays output of `collectStreetGlowInto`, reused between rebuilds. */
 export interface StreetGlowSoA {
@@ -55,6 +56,7 @@ export function streetGlowColor(t: Tile): number {
   if (t.powered === false) return -1;
   const st = t.structure;
   if (st === 'road') {
+    if (t.parkCapStyle) return -1;
     const rs = t.roadStyle ?? 'cobble';
     // Dirt tracks have no lamps; elevated highways are lit on their deck, not on the ground under it.
     if (rs === 'dirt' || rs === 'highway_elevated') return -1;
@@ -82,7 +84,12 @@ export function collectStreetGlowInto(
       const t = row[tx];
       const color = streetGlowColor(t);
       if (color < 0) continue;
-      const surface: GlowSurface = t.structure === 'bridge' || t.structure === 'drawbridge' ? 'bridge' : 'ground';
+      const isBridge = t.structure === 'bridge' || t.structure === 'drawbridge';
+      const isOverpass =
+        !isBridge &&
+        t.structure === 'road' &&
+        (isOverpassTile(t) || overpassLift(tiles, tx + 0.5, ty + 0.5) > 0.01);
+      const surface: GlowSurface = isBridge ? 'bridge' : isOverpass ? 'overpass' : 'ground';
       const x = tx + 0.5;
       const z = ty + 0.5;
       const hx = surfaceY(surface, x + 0.4, z) - surfaceY(surface, x - 0.4, z);
@@ -108,9 +115,19 @@ export function collectStreetGlowInto(
   return buf;
 }
 
+const BRIDGE_KIND_TAG: Record<string, number> = {
+  stone_arch: 1,
+  covered_bridge: 2,
+  truss: 3,
+  box_girder: 4,
+  suspension: 5,
+  cable_stayed: 6,
+  drawbridge: 7,
+};
+
 /**
- * Fingerprint of everything a wash depends on: which tiles are lit streets, their surface, and the terrain level
- * on and beside them. Lets the rebuild skip its height sampling when only buildings changed.
+ * Fingerprint of everything a wash depends on: which tiles are lit streets, their surface, bridge style/abutments,
+ * and the terrain level on and beside them. Lets the rebuild skip its height sampling when only buildings changed.
  */
 export function streetGlowSignature(tiles: Tile[][]): number {
   let h = 0x811c9dc5;
@@ -121,15 +138,28 @@ export function streetGlowSignature(tiles: Tile[][]): number {
       const color = streetGlowColor(t);
       if (color < 0) continue;
       const bridge = t.structure === 'bridge' || t.structure === 'drawbridge' ? 1 : 0;
+      const bKind = bridge ? (BRIDGE_KIND_TAG[t.bridgeKind ?? ''] ?? 8) : 0;
+      const surfFlags =
+        color +
+        bridge * 4 +
+        (t.sunkenHighway ? 8 : 0) +
+        (t.hasOverpass ? 16 : 0) +
+        (bKind << 5);
+      const nBridgeMask =
+        (tiles[ty - 1]?.[tx]?.structure === 'bridge' || tiles[ty - 1]?.[tx]?.structure === 'drawbridge' ? 16 : 0) |
+        (row[tx + 1]?.structure === 'bridge' || row[tx + 1]?.structure === 'drawbridge' ? 32 : 0) |
+        (tiles[ty + 1]?.[tx]?.structure === 'bridge' || tiles[ty + 1]?.[tx]?.structure === 'drawbridge' ? 64 : 0) |
+        (row[tx - 1]?.structure === 'bridge' || row[tx - 1]?.structure === 'drawbridge' ? 128 : 0);
       for (const v of [
         ty * row.length + tx,
-        color * 2 + bridge,
+        surfFlags,
         t.elevation,
         tiles[ty - 1]?.[tx]?.elevation ?? 0,
         row[tx + 1]?.elevation ?? 0,
         tiles[ty + 1]?.[tx]?.elevation ?? 0,
         row[tx - 1]?.elevation ?? 0,
-        (JOINS.has(tiles[ty - 1]?.[tx]?.structure ?? '') ? 1 : 0) |
+        nBridgeMask |
+          (JOINS.has(tiles[ty - 1]?.[tx]?.structure ?? '') ? 1 : 0) |
           (JOINS.has(row[tx + 1]?.structure ?? '') ? 2 : 0) |
           (JOINS.has(tiles[ty + 1]?.[tx]?.structure ?? '') ? 4 : 0) |
           (JOINS.has(row[tx - 1]?.structure ?? '') ? 8 : 0),

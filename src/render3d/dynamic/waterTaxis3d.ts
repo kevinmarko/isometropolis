@@ -35,39 +35,39 @@ const NAV_RED = rgb('#ef4444');
 
 export function buildGondolaGeometry(): THREE.BufferGeometry {
   const b = new VehicleGeoBuilder();
-  // Sleek tapered Venetian gondola hull
-  b.box(0, 0.014, 0, 0.072, 0.028, 0.34, HULL_BLACK);
-  b.box(0, 0.026, 0.19, 0.042, 0.032, 0.09, HULL_BLACK);
-  b.box(0, 0.026, -0.19, 0.042, 0.032, 0.09, HULL_BLACK);
+  // Sleek tapered Venetian gondola hull (bottom-Y coordinates)
+  b.box(0, 0, 0, 0.072, 0.028, 0.34, HULL_BLACK);
+  b.box(0, 0.01, 0.19, 0.042, 0.032, 0.09, HULL_BLACK);
+  b.box(0, 0.01, -0.19, 0.042, 0.032, 0.09, HULL_BLACK);
   // Upturned bow ferro & stern ornament
-  b.box(0, 0.046, 0.232, 0.014, 0.046, 0.026, FERRO);
-  b.box(0, 0.04, -0.228, 0.02, 0.028, 0.02, GOLD_TRIM);
+  b.box(0, 0.023, 0.232, 0.014, 0.046, 0.026, FERRO);
+  b.box(0, 0.026, -0.228, 0.02, 0.028, 0.02, GOLD_TRIM);
   // Velvet midship seating + gold trim
-  b.box(0, 0.034, -0.02, 0.056, 0.024, 0.12, CRIMSON);
-  b.box(0, 0.042, -0.05, 0.058, 0.014, 0.03, GOLD_TRIM);
+  b.box(0, 0.022, -0.02, 0.056, 0.024, 0.12, CRIMSON);
+  b.box(0, 0.035, -0.05, 0.058, 0.014, 0.03, GOLD_TRIM);
   // Gondolier standing astern with oar
-  b.box(0, 0.058, -0.13, 0.022, 0.048, 0.02, BUS_WHITE);
-  b.box(0, 0.09, -0.13, 0.028, 0.008, 0.028, OAR_WOOD);
-  b.box(0.032, 0.036, -0.07, 0.008, 0.008, 0.18, OAR_WOOD);
+  b.box(0, 0.034, -0.13, 0.022, 0.048, 0.02, BUS_WHITE);
+  b.box(0, 0.086, -0.13, 0.028, 0.008, 0.028, OAR_WOOD);
+  b.box(0.032, 0.032, -0.07, 0.008, 0.008, 0.18, OAR_WOOD);
   // Warm bow lantern (night glow band 1.8)
-  b.box(0, 0.054, 0.205, 0.016, 0.018, 0.016, BOW_LANTERN, { e: 1.8 });
+  b.box(0, 0.045, 0.205, 0.016, 0.018, 0.016, BOW_LANTERN, { e: 1.8 });
   return b.toGeometry();
 }
 
 export function buildWaterBusGeometry(): THREE.BufferGeometry {
   const b = new VehicleGeoBuilder();
-  // Amsterdam glass-top canal cruiser hull & superstructure
-  b.box(0, 0.016, 0, 0.115, 0.034, 0.36, BUS_HULL);
-  b.box(0, 0.038, 0.01, 0.118, 0.012, 0.35, BUS_WHITE);
-  // Panoramic glazed passenger cabin with glowing night interior
-  b.box(0, 0.058, -0.01, 0.098, 0.046, 0.24, BUS_GLASS);
-  b.box(0, 0.064, -0.01, 0.084, 0.026, 0.21, BUS_CABIN_GLOW, { e: 1.5 });
-  b.box(0, 0.086, -0.01, 0.096, 0.01, 0.24, BUS_WHITE);
+  // Amsterdam glass-top canal cruiser hull & superstructure (bottom-Y coordinates)
+  b.box(0, -0.001, 0, 0.115, 0.034, 0.36, BUS_HULL);
+  b.box(0, 0.032, 0.01, 0.118, 0.012, 0.35, BUS_WHITE);
+  // Panoramic glazed passenger cabin with proud glowing night window band
+  b.box(0, 0.035, -0.01, 0.098, 0.046, 0.24, BUS_GLASS);
+  b.box(0, 0.051, -0.01, 0.100, 0.026, 0.21, BUS_CABIN_GLOW, { e: 1.5 });
+  b.box(0, 0.081, -0.01, 0.096, 0.01, 0.24, BUS_WHITE);
   // Wheelhouse & navigation lights
-  b.box(0, 0.054, 0.135, 0.086, 0.036, 0.05, BUS_WHITE);
-  b.box(0.052, 0.046, 0.145, 0.01, 0.01, 0.012, NAV_GREEN, { e: 1.8 });
-  b.box(-0.052, 0.046, 0.145, 0.01, 0.01, 0.012, NAV_RED, { e: 1.8 });
-  b.box(0, 0.044, 0.184, 0.024, 0.012, 0.01, BOW_LANTERN, { e: 1.8 });
+  b.box(0, 0.036, 0.135, 0.086, 0.036, 0.05, BUS_WHITE);
+  b.box(0.052, 0.041, 0.145, 0.01, 0.01, 0.012, NAV_GREEN, { e: 1.8 });
+  b.box(-0.052, 0.041, 0.145, 0.01, 0.01, 0.012, NAV_RED, { e: 1.8 });
+  b.box(0, 0.038, 0.184, 0.024, 0.012, 0.01, BOW_LANTERN, { e: 1.8 });
   return b.toGeometry();
 }
 
@@ -233,7 +233,7 @@ export class WaterTaxis3D {
       emitter.emitContactShadow?.(u.x, waterY + 0.006, u.y, tr.hx, 0, tr.hz, isGondola ? 0.16 : 0.24, isGondola ? 0.36 : 0.48, 0.32);
 
       if (tr.speed > 0.1 && curTile && isWaterTaxiNavigable(curTile)) {
-        emitter.emitWake(u.x + tr.hx * 0.14, u.y + tr.hz * 0.14, tr.hx, tr.hz, 0.36, 0.18, 0.42);
+        emitter.emitWake(u.x + tr.hx * 0.14, u.y + tr.hz * 0.14, tr.hx, tr.hz, 0.36, 0.18, 0.42, waterY);
       }
     }
 

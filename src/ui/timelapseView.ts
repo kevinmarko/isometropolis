@@ -33,7 +33,7 @@ export function timelapseKey(frames: readonly TimelapseFrame[]): string {
   return `${frames.length}:${frames[0].paceYear}:${last.paceYear}:${last.population}:${last.gold}`;
 }
 
-export function renderTimelapsePanelHtml(frames: readonly TimelapseFrame[]): string {
+export function renderTimelapsePanelHtml(frames: readonly TimelapseFrame[], speed = 1): string {
   if (frames.length === 0) {
     return `<div class="timelapse-empty">Play through your first year to record the city's history replay.</div>`;
   }
@@ -57,7 +57,7 @@ export function renderTimelapsePanelHtml(frames: readonly TimelapseFrame[]): str
     </div>
     <div class="timelapse-controls">
       <button type="button" class="mini-btn" id="btn-timelapse-play" aria-pressed="false">▶ Play</button>
-      <button type="button" class="mini-btn" id="btn-timelapse-speed" data-speed="1">1×</button>
+      <button type="button" class="mini-btn" id="btn-timelapse-speed" data-speed="${speed}">${speed}×</button>
       <input type="range" id="timelapse-scrubber" min="0" max="${maxIdx}" value="${maxIdx}" aria-label="Timelapse year scrubber" />
       <span class="timelapse-count" id="timelapse-count">${maxIdx + 1}/${frames.length}</span>
     </div>

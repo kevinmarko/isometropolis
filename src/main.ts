@@ -770,6 +770,8 @@ const coasterDesigner = new CoasterDesignerModal({
     return { ok: true, summary: msg };
   },
   onStartPlaceOnMap: (design) => {
+    const cd = document.getElementById('city-dialog') as HTMLDialogElement | null;
+    if (cd?.open) cd.close();
     armCustomCoasterStamp(design);
   },
   playClick: () => sound.playClick(),
@@ -787,9 +789,13 @@ const themeParkStudio = new ThemeParkMinigameStudio({
     hud.announce(`Mini-Park Blueprint (★${design.stars} · ${design.rating}/100) applied to 3D city!`);
   },
   onStartMapPlace: (design, grid) => {
+    const cd = document.getElementById('city-dialog') as HTMLDialogElement | null;
+    if (cd?.open) cd.close();
     armThemeParkStamp(design, grid);
   },
   onAutoBuild: (design) => {
+    const cd = document.getElementById('city-dialog') as HTMLDialogElement | null;
+    if (cd?.open) cd.close();
     const civ = state.getChosenCiv();
     const res = state.autoBuildThemeParkBlueprint(civ.id, design);
     if (!res.ok) {
@@ -1506,6 +1512,9 @@ function resetUiForNewWorld(): void {
   syncFollowCamUI();
   hud.resetInvasionDismissal();
   hud.resetDisasterCardState();
+  hud.stopTimelapse();
+  if (tour.active) tour.skip();
+  hud.syncThemeParkFlyoutButton(state);
   lastDraftAffordable = false;
   hud.setSelectedSquadCount(0, state);
   hud.syncBrushSizeSelection(state.getBrushSize());
@@ -2656,6 +2665,8 @@ document.getElementById('btn-flyout-coaster-designer')?.addEventListener('click'
   (e.currentTarget as HTMLElement | null)?.blur();
 });
 document.getElementById('tp-mg-open-coaster-btn')?.addEventListener('click', () => {
+  const cd = document.getElementById('city-dialog') as HTMLDialogElement | null;
+  if (cd?.open) cd.close();
   const mini = state.getChosenCiv()?.themeParkMiniGame;
   themeParkStudio.close();
   coasterDesigner.open(
@@ -2674,6 +2685,8 @@ document.getElementById('tp-mg-open-coaster-btn')?.addEventListener('click', () 
 document.getElementById('city-dialog')?.addEventListener('click', (e) => {
   const openBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-open-theme-park-minigame]');
   if (!openBtn) return;
+  const cd = document.getElementById('city-dialog') as HTMLDialogElement | null;
+  if (cd?.open) cd.close();
   themeParkStudio.open();
   sound.playClick();
 });
@@ -3730,6 +3743,14 @@ for (const id of ['census-details', 'standings-details', 'regional-details', 'ci
 // The dock's Problems / Layers / Inspect tabs, opened on the tab the player left selected last time. `dockTabs` is null
 // when the dock markup is missing; the Fix handler below uses it to bring the Inspect tab forward.
 const dockTabs = mountDockTabs(document.querySelector('.right-dock'), browserStorage());
+document.getElementById('dock-tab-problems')?.addEventListener('click', () => hud.flushProblemsPanel());
+document.querySelector('.dock-tabs')?.addEventListener('keydown', () => {
+  setTimeout(() => {
+    if (document.getElementById('dock-tab-problems')?.getAttribute('aria-selected') === 'true') {
+      hud.flushProblemsPanel();
+    }
+  }, 0);
+});
 
 /**
  * Show, Fix and minimap-pin clicks on the Problems list (`#city-growth-advisor`) and the pins over the minimap
@@ -5061,7 +5082,7 @@ window.addEventListener('keydown', (e) => {
     document.querySelector('dialog[open]:not([popover])') ||
     isTextEntry ||
     activeEl?.closest('dialog:not([popover])') ||
-    (activeEl?.closest('[popover="auto"]') && !escapeFromFlyout && !rotateBuildingKey)
+    (activeEl?.closest('[popover]:not([popover="manual"])') && !escapeFromFlyout && !rotateBuildingKey)
   ) {
     return;
   }
@@ -5143,29 +5164,29 @@ window.addEventListener('keydown', (e) => {
   }
 
   const keyUpper = e.key.toUpperCase();
-  if (e.key === '\\') {
+  if (!focusOnControl && e.key === '\\') {
     e.preventDefault();
     toggleUndergroundMode();
     return;
   }
-  if (e.shiftKey && keyUpper === 'F') {
+  if (!focusOnControl && e.shiftKey && keyUpper === 'F') {
     e.preventDefault();
     toggleFollowCam();
     return;
   }
-  if (e.shiftKey && keyUpper === 'C') {
+  if (!focusOnControl && e.shiftKey && keyUpper === 'C') {
     e.preventDefault();
     togglePhotoMode();
     return;
   }
-  if (photoMode && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && keyUpper === 'H') {
+  if (!focusOnControl && photoMode && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && keyUpper === 'H') {
     e.preventDefault();
     photoBarHidden = !photoBarHidden;
     syncPhotoModeControls();
     hud.announce(photoBarHidden ? 'Photo controls hidden — press H to restore' : 'Photo controls shown');
     return;
   }
-  if (e.shiftKey && keyUpper === 'P' && !photoMode) {
+  if (!focusOnControl && e.shiftKey && keyUpper === 'P' && !photoMode) {
     e.preventDefault();
     toggleDraftPlanMode();
     return;
@@ -5534,7 +5555,8 @@ function startTour(): void {
 }
 
 function inspectedTileSig(t: Tile): string {
-  return `${t.structure}|${t.level}|${Math.round(t.hp)}|${t.maxHp}|${t.zone}|${t.zoneDensity}|${t.powered}|${t.watered}|${Math.round(t.landValue ?? 0)}|${Math.round(t.pollution ?? 0)}|${Math.round(t.noiseLevel ?? 0)}|${Math.round(t.crimeRisk ?? 0)}|${t.historic ? 1 : 0}|${effectiveDesignSeed(t)}|${t.multiTileOrigin?.x ?? t.x},${t.multiTileOrigin?.y ?? t.y}|${t.multiTileSize?.w ?? 1}x${t.multiTileSize?.h ?? 1}`;
+  const dist = t.districtId != null ? state.districts.find((d) => d.id === t.districtId) : undefined;
+  return `${t.structure}|${t.level}|${Math.round(t.hp)}|${t.maxHp}|${Math.round(t.buildProgress ?? 100)}|${t.zone}|${t.zoneDensity}|${t.powered}|${t.watered}|${Math.round(t.landValue ?? 0)}|${Math.round(t.pollution ?? 0)}|${Math.round(t.noiseLevel ?? 0)}|${Math.round(t.crimeRisk ?? 0)}|${t.historic ? 1 : 0}|${t.hasTourBusStop ? 1 : 0}|${t.manualStopKind ?? ''}|${t.districtId ?? ''}|${dist?.archTheme ?? ''}|${t.ownerCivId ?? ''}|${state.chosenCivId}|${t.structureEra}|${effectiveDesignSeed(t)}|${t.multiTileOrigin?.x ?? t.x},${t.multiTileOrigin?.y ?? t.y}|${t.multiTileSize?.w ?? 1}x${t.multiTileSize?.h ?? 1}`;
 }
 
 function buildingCardPayload(anchorTile: Tile, ax: number, ay: number) {

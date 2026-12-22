@@ -9,18 +9,14 @@
 import * as THREE from 'three';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
 import type { WorldState } from '../../sim/engine.ts';
-import { MAP_SIZE, type SupplyChainId, type UnitAgent } from '../../types.ts';
+import { type SupplyChainId, type UnitAgent } from '../../types.ts';
 import { ROAD_LIFT, tileBaseY } from '../coords3d.ts';
 import { rgb } from '../geoKit.ts';
 import { markUsedRange } from '../instanceUpload.ts';
-import {
-  type BridgeSpanInfo,
-  getBridgeDeckHeightWithInfo,
-  getBridgeSpanInfo,
-  surfaceRoadYAt,
-} from '../roads/splines.ts';
+import { isDrawbridgeBlocked } from './drawbridgeState.ts';
 import { getDynamicDepthMaterial, getDynamicVehicleMaterial } from './materials.ts';
 import { VehicleGeoBuilder } from './models.ts';
+import { getRightHandLaneOffset, sampleWorldHeight, type HeightSample } from './paths.ts';
 import type { DynamicEmitter } from './types.ts';
 
 export const FREIGHT_VEHICLE_CAPS: Record<SupplyChainId, number> = {
@@ -56,41 +52,41 @@ export function buildFreightTruckGeometry(chain: SupplyChainId): THREE.BufferGeo
           ? TECH_CYAN
           : FOOD_GREEN;
 
-  // Tractor chassis + cab + windshield + wheels
-  b.box(0, 0.018, -0.02, 0.072, 0.014, 0.27, CHASSIS);
-  b.box(0, 0.044, 0.085, 0.068, 0.042, 0.064, cabCol);
-  b.box(0, 0.052, 0.114, 0.058, 0.022, 0.012, GLASS_CAB);
+  // Tractor chassis + cab + windshield + wheels (bottom-Y coordinates)
+  b.box(0, 0.011, -0.02, 0.072, 0.014, 0.27, CHASSIS);
+  b.box(0, 0.023, 0.085, 0.068, 0.042, 0.064, cabCol);
+  b.box(0, 0.041, 0.114, 0.058, 0.022, 0.012, GLASS_CAB);
   for (const wz of [0.092, -0.025, -0.11]) {
-    b.box(0, 0.01, wz, 0.08, 0.02, 0.026, WHEEL);
+    b.box(0, 0, wz, 0.08, 0.02, 0.026, WHEEL);
   }
 
   // Chain-specific semi-trailer cargo body
   if (chain === 'food') {
     // Refrigerated box van + front chiller unit
-    b.box(0, 0.052, -0.045, 0.074, 0.054, 0.175, CAB_WHITE);
-    b.box(0, 0.052, -0.045, 0.076, 0.014, 0.165, FOOD_GREEN);
-    b.box(0, 0.066, 0.044, 0.048, 0.022, 0.018, CAB_SLATE);
+    b.box(0, 0.025, -0.045, 0.074, 0.054, 0.175, CAB_WHITE);
+    b.box(0, 0.045, -0.045, 0.076, 0.014, 0.165, FOOD_GREEN);
+    b.box(0, 0.055, 0.044, 0.048, 0.022, 0.018, CAB_SLATE);
   } else if (chain === 'timber') {
     // Stake flatbed with stacked timber logs
-    b.box(0, 0.028, -0.045, 0.072, 0.01, 0.175, CAB_SLATE);
+    b.box(0, 0.023, -0.045, 0.072, 0.01, 0.175, CAB_SLATE);
     for (const sx of [-0.028, 0.028]) {
       for (const sz of [-0.11, -0.045, 0.02]) {
-        b.box(sx, 0.048, sz, 0.008, 0.036, 0.008, CAB_SLATE);
+        b.box(sx, 0.030, sz, 0.008, 0.036, 0.008, CAB_SLATE);
       }
     }
-    b.box(0, 0.042, -0.045, 0.052, 0.022, 0.165, LOG_BROWN);
-    b.box(0, 0.058, -0.045, 0.038, 0.016, 0.165, LOG_END);
+    b.box(0, 0.031, -0.045, 0.052, 0.022, 0.165, LOG_BROWN);
+    b.box(0, 0.050, -0.045, 0.038, 0.016, 0.165, LOG_END);
   } else if (chain === 'steel_auto') {
     // Open steel/auto rack carrier with steel coils & upper ramp deck
-    b.box(0, 0.028, -0.045, 0.074, 0.012, 0.175, STEEL_BLUE);
-    b.box(0, 0.064, -0.05, 0.068, 0.008, 0.155, CAB_SLATE);
-    b.box(0, 0.046, -0.01, 0.046, 0.024, 0.052, STEEL_COIL);
-    b.box(0, 0.08, -0.075, 0.048, 0.022, 0.055, rgb('#ef4444'));
+    b.box(0, 0.022, -0.045, 0.074, 0.012, 0.175, STEEL_BLUE);
+    b.box(0, 0.060, -0.05, 0.068, 0.008, 0.155, CAB_SLATE);
+    b.box(0, 0.034, -0.01, 0.046, 0.024, 0.052, STEEL_COIL);
+    b.box(0, 0.069, -0.075, 0.048, 0.022, 0.055, rgb('#ef4444'));
   } else {
     // Aerodynamic Clean-Tech wafer & electronics semi
-    b.box(0, 0.052, -0.045, 0.074, 0.052, 0.175, CAB_WHITE);
-    b.box(0, 0.079, -0.038, 0.06, 0.008, 0.155, TECH_CYAN);
-    b.box(0, 0.052, -0.045, 0.076, 0.012, 0.165, TECH_GLOW);
+    b.box(0, 0.026, -0.045, 0.074, 0.052, 0.175, CAB_WHITE);
+    b.box(0, 0.075, -0.038, 0.06, 0.008, 0.155, TECH_CYAN);
+    b.box(0, 0.046, -0.045, 0.076, 0.012, 0.165, TECH_GLOW);
   }
 
   return b.toGeometry();
@@ -116,12 +112,10 @@ export class FreightVehicles3D {
   private readonly pools: Record<SupplyChainId, FreightPool>;
   private readonly allPools: FreightPool[];
   private readonly tracks = new Map<number, Track>();
-  private readonly spans = new Map<number, BridgeSpanInfo>();
-  private lastTilesRef: WorldState['tiles'] | null = null;
-  private lastDirtyVersion = -1;
   private frameStamp = 0;
   private disposed = false;
 
+  private readonly _heightSample: HeightSample = { y: 0, hidden: false };
   private readonly _pos = new THREE.Vector3();
   private readonly _quat = new THREE.Quaternion();
   private readonly _scale = new THREE.Vector3(1.15, 1.15, 1.15);
@@ -159,9 +153,6 @@ export class FreightVehicles3D {
 
   public invalidate(): void {
     this.tracks.clear();
-    this.spans.clear();
-    this.lastTilesRef = null;
-    this.lastDirtyVersion = -1;
   }
 
   public update(
@@ -182,12 +173,6 @@ export class FreightVehicles3D {
         p.mesh.visible = false;
       }
       return;
-    }
-
-    if (this.lastTilesRef !== state.tiles || this.lastDirtyVersion !== state.renderDirtyVersion) {
-      this.spans.clear();
-      this.lastTilesRef = state.tiles;
-      this.lastDirtyVersion = state.renderDirtyVersion;
     }
 
     const stamp = ++this.frameStamp;
@@ -233,29 +218,26 @@ export class FreightVehicles3D {
       const tx = Math.floor(u.x);
       const ty = Math.floor(u.y);
       const curTile = tiles[ty]?.[tx];
+      if (!curTile || isDrawbridgeBlocked(curTile, tx, ty)) continue;
+      const laneOff = getRightHandLaneOffset(curTile, 'surface');
+      const wx = u.x + -tr.hz * laneOff;
+      const wz = u.y + tr.hx * laneOff;
       let surfaceY = ROAD_LIFT;
-      if (mesh && curTile) {
-        if (curTile.structure === 'bridge' || curTile.structure === 'drawbridge') {
-          const spanKey = ty * MAP_SIZE + tx;
-          let info = this.spans.get(spanKey);
-          if (!info) {
-            info = getBridgeSpanInfo(tiles, tx, ty);
-            this.spans.set(spanKey, info);
-          }
-          surfaceY = getBridgeDeckHeightWithInfo(mesh, tiles, tx, ty, u.x - tx, u.y - ty, info) + 0.008;
-        } else {
-          surfaceY = surfaceRoadYAt(mesh, tiles, u.x, u.y);
-        }
-      } else if (curTile) {
+      if (mesh) {
+        const hs = sampleWorldHeight(mesh, tiles, wx, wz, 'surface', this._heightSample, true);
+        if (hs.hidden) continue;
+        surfaceY = hs.y;
+      } else {
+        if (curTile.isTunnel || curTile.tunnelTube || curTile.sunkenHighway) continue;
         surfaceY = tileBaseY(curTile) + ROAD_LIFT + (curTile.structure === 'bridge' || curTile.structure === 'drawbridge' ? 0.015 : 0);
       }
       const yaw = Math.atan2(tr.hx, tr.hz);
-      this._pos.set(u.x, surfaceY, u.y);
+      this._pos.set(wx, surfaceY, wz);
       this._euler.set(0, yaw, 0, 'YXZ');
       this._quat.setFromEuler(this._euler);
       this._mat.compose(this._pos, this._quat, this._scale);
       pool.mesh.setMatrixAt(pool.count++, this._mat);
-      emitter?.emitContactShadow?.(u.x, surfaceY + 0.009, u.y, tr.hx, 0, tr.hz, 0.21, 0.44, 0.45);
+      emitter?.emitContactShadow?.(wx, surfaceY + 0.009, wz, tr.hx, 0, tr.hz, 0.21, 0.44, 0.45);
     }
 
     if (stamp % 120 === 0 || this.tracks.size > 96) {
@@ -280,7 +262,6 @@ export class FreightVehicles3D {
       p.geo.dispose();
     }
     this.tracks.clear();
-    this.spans.clear();
     this.group.removeFromParent();
     this.group.clear();
   }

@@ -443,7 +443,6 @@ export class ThemeParkMinigameStudio {
 
       // Full Keyboard Grid Cursor Support
       this.canvas.addEventListener('keydown', (e) => {
-        e.stopPropagation(); // Keep global city hotkeys inactive inside Mini-Park Canvas
         if (!this.runtime) return;
         let handled = true;
         if (e.key === 'ArrowUp') this.cursorTile.gy = Math.max(0, this.cursorTile.gy - 1);
@@ -458,6 +457,7 @@ export class ThemeParkMinigameStudio {
           handled = false;
         }
         if (handled) {
+          e.stopPropagation();
           e.preventDefault();
           this.updateCellInspector();
         }

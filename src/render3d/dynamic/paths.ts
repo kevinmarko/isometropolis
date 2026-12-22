@@ -101,7 +101,7 @@ export function sampleWorldHeight(
   // Interior mountain / underwater tunnels: hide vehicles inside bores
   if (
     (t.isTunnel || t.tunnelTube) &&
-    !(t.elevatedDeck && (layerHint === 'elevated' || (layerHint === 'rail' && t.elevatedDeck.kind === 'el_rail')))
+    !(t.elevatedDeck && (layerHint === 'elevated' || (layerHint === 'rail' && (t.elevatedDeck.kind === 'el_rail' || t.elevatedDeck.kind === 'hsr'))))
   ) {
     if (!t.tunnelTube?.isPortal) {
       res.y = getRoadDeckHeightAt(mesh, tiles, x, z, 'auto');

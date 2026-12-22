@@ -91,6 +91,8 @@ export class MapGeneratorModal {
   private values: MapGenStudioValues = defaultMapGenStudioValues();
   private thumbCache = new Map<MapPreset, Uint8ClampedArray>();
   private previewTimer: ReturnType<typeof setTimeout> | null = null;
+  private stripThumbTimer: ReturnType<typeof setTimeout> | null = null;
+  private stripThumbGen = 0;
   private initialized = false;
 
   constructor(private deps: MapGeneratorDependencies) {
@@ -104,6 +106,11 @@ export class MapGeneratorModal {
     });
 
     this.dialog.addEventListener('close', () => {
+      this.stripThumbGen++;
+      if (this.stripThumbTimer !== null) {
+        clearTimeout(this.stripThumbTimer);
+        this.stripThumbTimer = null;
+      }
       if (this.previewTimer !== null) {
         clearTimeout(this.previewTimer);
         this.previewTimer = null;
@@ -431,10 +438,17 @@ export class MapGeneratorModal {
 
   private paintPresetStripThumbs(): void {
     if (!this.body) return;
+    const gen = ++this.stripThumbGen;
+    if (this.stripThumbTimer !== null) {
+      clearTimeout(this.stripThumbTimer);
+      this.stripThumbTimer = null;
+    }
     const numericSeed = hashSeedString(this.seedText);
     const canvases = [...this.body.querySelectorAll<HTMLCanvasElement>('canvas[data-studio-thumb]')];
     let i = 0;
     const step = (): void => {
+      this.stripThumbTimer = null;
+      if (gen !== this.stripThumbGen || !this.dialog?.open) return;
       const cv = canvases[i++];
       if (!cv || !cv.isConnected) return;
       const preset = cv.dataset.studioThumb as MapPreset;
@@ -448,9 +462,11 @@ export class MapGeneratorModal {
       if (ctx) {
         ctx.putImageData(new ImageData(new Uint8ClampedArray(px), THUMB_PX, THUMB_PX), 0, 0);
       }
-      setTimeout(step, 0);
+      if (i < canvases.length) {
+        this.stripThumbTimer = setTimeout(step, 0);
+      }
     };
-    setTimeout(step, 0);
+    this.stripThumbTimer = setTimeout(step, 0);
   }
 
   private updateLivePreview(): void {
