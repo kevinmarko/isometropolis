@@ -4250,6 +4250,71 @@ document.getElementById('tile-inspector')!.addEventListener('click', (e) => {
     }
     return;
   }
+  if (action === 'cemetery-transfer') {
+    const wrap = btn.closest<HTMLElement>('[data-tile-x]');
+    const tx = wrap ? Number(wrap.dataset.tileX) : selectedTile?.x;
+    const ty = wrap ? Number(wrap.dataset.tileY) : selectedTile?.y;
+    if (tx !== undefined && ty !== undefined && Number.isFinite(tx) && Number.isFinite(ty)) {
+      const res = state.toggleCemeteryTransfer(tx, ty);
+      if (res.ok) hasUnsavedChanges = true;
+      hud.updateMetrics(state, true);
+      refreshInspector();
+      hud.announce(res.message);
+      if (res.ok) sound.playClick();
+    }
+    return;
+  }
+  if (action === 'cemetery-consecrate') {
+    const wrap = btn.closest<HTMLElement>('[data-tile-x]');
+    const tx = wrap ? Number(wrap.dataset.tileX) : selectedTile?.x;
+    const ty = wrap ? Number(wrap.dataset.tileY) : selectedTile?.y;
+    if (tx !== undefined && ty !== undefined && Number.isFinite(tx) && Number.isFinite(ty)) {
+      const res = state.consecrateCemeteryMemorial(tx, ty);
+      if (res.ok) {
+        hasUnsavedChanges = true;
+        hud.syncHistoryButtons(state);
+        sound.playBlessing();
+      }
+      hud.updateMetrics(state, true);
+      refreshInspector();
+      hud.announce(res.message);
+    }
+    return;
+  }
+  if (action === 'ruins-dig') {
+    const wrap = btn.closest<HTMLElement>('[data-tile-x]');
+    const tx = wrap ? Number(wrap.dataset.tileX) : selectedTile?.x;
+    const ty = wrap ? Number(wrap.dataset.tileY) : selectedTile?.y;
+    if (tx !== undefined && ty !== undefined && Number.isFinite(tx) && Number.isFinite(ty)) {
+      const res = state.fundRuinsDig(tx, ty);
+      if (res.ok) {
+        hasUnsavedChanges = true;
+        hud.syncHistoryButtons(state);
+        sound.playBlessing();
+      }
+      hud.updateMetrics(state, true);
+      refreshInspector();
+      hud.announce(res.message);
+    }
+    return;
+  }
+  if (action === 'ruins-preserve') {
+    const wrap = btn.closest<HTMLElement>('[data-tile-x]');
+    const tx = wrap ? Number(wrap.dataset.tileX) : selectedTile?.x;
+    const ty = wrap ? Number(wrap.dataset.tileY) : selectedTile?.y;
+    if (tx !== undefined && ty !== undefined && Number.isFinite(tx) && Number.isFinite(ty)) {
+      const res = state.preserveArchaeologicalPark(tx, ty);
+      if (res.ok) {
+        hasUnsavedChanges = true;
+        hud.syncHistoryButtons(state);
+        sound.playBlessing();
+      }
+      hud.updateMetrics(state, true);
+      refreshInspector();
+      hud.announce(res.message);
+    }
+    return;
+  }
   if (action === 'toggle-historic') {
     const wrap = btn.closest<HTMLElement>('[data-tile-x]');
     const tx = wrap ? Number(wrap.dataset.tileX) : selectedTile?.x;

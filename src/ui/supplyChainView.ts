@@ -130,15 +130,32 @@ function ecosystemHtml(eco: BusinessEcosystemReport, civ?: Civilization): string
   const coalLinked = hasDomesticCoalFeed(civ);
   const fuelLinked = hasRefinedFuelSupply(civ);
   const foodLinked = eco.commodityFlows.some((f) => f.commodity === 'fresh_seafood_game' && f.supplierCount > 0);
+  const coalPolicy = civ?.coalTradePolicy ?? 'export';
+  const oilPolicy = civ?.oilTradePolicy ?? 'export';
+  const policyBtns = (res: 'coal' | 'oil', cur: string) =>
+    (['export', 'balanced', 'reserve'] as const)
+      .map(
+        (p) =>
+          `<button type="button" class="${cur === p ? 'primary-btn' : 'mini-btn'}" data-resource-policy="${res}:${p}" aria-pressed="${cur === p}">${p === 'export' ? 'Export' : p === 'balanced' ? 'Balanced (40t floor)' : 'Reserve'}</button>`
+      )
+      .join('');
   const resourceStrip = `<div class="insp-k" style="margin-top:6px;">
     Resource Logistics:
     <span class="supply-badge ${coalLinked ? 'supply-ok' : ''}">⛏️ Coal→Steel &amp; Power ${coalLinked ? '+12% MW' : 'Idle'}</span>
     <span class="supply-badge ${fuelLinked ? 'supply-ok' : ''}">⛽ Refined Oil→Air &amp; Freight ${fuelLinked ? '+15% Yield' : 'Idle'}</span>
     <span class="supply-badge ${foodLinked ? 'supply-ok' : ''}">🐟 Fish &amp; Game→Markets ${foodLinked ? 'Active' : 'Idle'}</span>
+  </div>
+  <div class="hud-toolbar" style="flex-wrap:wrap;gap:6px;margin-top:6px;">
+    <span class="insp-k">⛏️ Coal:</span>${policyBtns('coal', coalPolicy)}
+    <span class="insp-k" style="margin-left:8px;">⛽ Oil:</span>${policyBtns('oil', oilPolicy)}
   </div>`;
+  const logisticsNote =
+    (eco.hubRelayedCount ?? 0) > 0 || (eco.outOfReachCount ?? 0) > 0 || (eco.capacityShortfallCount ?? 0) > 0
+      ? ` · Hub Relays <strong>${eco.hubRelayedCount ?? 0}</strong> · Out of Reach <strong>${eco.outOfReachCount ?? 0}</strong> · Cap Shortfall <strong>${eco.capacityShortfallCount ?? 0}</strong>`
+      : '';
   return `<div class="slider-header" style="margin-top:10px;">
       <h4>🏪 Business Ecosystem &amp; Specialty Commodities</h4>
-      <span class="insp-k">Diversity <strong>${eco.diversityScore}/100</strong> · Variety <strong>×${eco.commodityVarietyMult.toFixed(2)}</strong> · B2B Linked <strong>${eco.b2bMatchedProcessors}/${eco.b2bProcessorCount}</strong> · Anchor Halos <strong>${eco.anchorStoreHalos}</strong> · Hospitality Footfall <strong>+${eco.hospitalityFootfallBonusPct}%</strong></span>
+      <span class="insp-k">Diversity <strong>${eco.diversityScore}/100</strong> · Variety <strong>×${eco.commodityVarietyMult.toFixed(2)}</strong> · B2B Linked <strong>${eco.b2bMatchedProcessors}/${eco.b2bProcessorCount}</strong> · Anchor Halos <strong>${eco.anchorStoreHalos}</strong> · Hospitality Footfall <strong>+${eco.hospitalityFootfallBonusPct}%</strong>${logisticsNote}</span>
     </div>
     ${resourceStrip}
     <div class="supply-grid">${flowCells}</div>`;

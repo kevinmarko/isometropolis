@@ -689,6 +689,7 @@ export interface DistrictPolicies {
   taxRelief: boolean;
   historicPreservation?: boolean;
   inclusionaryZoning?: boolean;
+  rentStabilization?: boolean;
 }
 
 export type DistrictArchTheme =
@@ -780,10 +781,30 @@ export interface AerialTransitLine {
   to: Coord;
   pylons: Coord[];
   cabins: number;
-  /** Derived per citySystems pass (not saved). */
+  /** (saved) Fare tier for aerial rides (default 'standard'). */
+  fareTier?: 'free' | 'standard' | 'premium';
+  /** (saved) Paid cabin/consist capacity tier 1..4 (default 1). */
+  capacityLevel?: 1 | 2 | 3 | 4;
+  /** Derived per citySystems/trafficSolver pass (not saved). */
   riders?: number;
   /** Derived per citySystems pass (not saved). */
   dailyTourists?: number;
+  /** Derived per trafficSolver pass (not saved). */
+  headwayMin?: number;
+  /** Derived per trafficSolver pass (not saved). */
+  peakLoadPct?: number;
+  /** Derived per trafficSolver pass (not saved). */
+  overcrowded?: boolean;
+  /** Derived per trafficSolver pass (not saved). */
+  fareRevenue?: number;
+  /** Derived per trafficSolver pass (not saved). */
+  operatingCost?: number;
+  /** Derived per citySystems pass (not saved): true when storm/tornado winds hold suspended cabins. */
+  windHold?: boolean;
+  /** Derived per citySystems pass (not saved): destination-anchored scenic/tourism strength. */
+  destinationScore?: number;
+  /** Derived per citySystems pass (not saved): top destination anchor names near terminals. */
+  destinationNames?: string[];
 }
 
 export type OverlayMode =
@@ -1033,8 +1054,8 @@ export interface Tile {
   floodTimer?: number;
   ruinArtifactSeed?: number;
   excavated?: boolean;
-  /** Set when a building collapsed (fire, disaster, war) into this ruins tile. Unset ruins are genuine ancient/world-gen ruins. */
-  ruinKind?: 'collapsed';
+  /** Set when a building collapsed (fire, disaster, war) into this ruins tile, or when preserved as an Archaeological Park. Unset ruins are genuine ancient/world-gen ruins. */
+  ruinKind?: 'collapsed' | 'archaeological_park';
   eventSurgeLoad?: number;
   underCanal?: boolean;
   breachedGate?: boolean;
@@ -1054,6 +1075,10 @@ export interface Tile {
   hasBikeLane?: boolean;
   /** (saved, key 'cu') Burials stored on a primary `cemetery` tile (0..capacity). */
   cemeteryUsed?: number;
+  /** (saved, key 'ctr') True while a cemetery is transferring remains to a crematorium to reclaim space. */
+  cemeteryTransferring?: boolean;
+  /** (saved, key 'ccn') True when a full/historic cemetery has been consecrated as a Historic Memorial Park. */
+  cemeteryConsecrated?: boolean;
   /** (saved, key 'hmp') True when an informal homeless encampment occupies a park or vacant lot. */
   hasEncampment?: boolean;
 }
@@ -1188,9 +1213,45 @@ export interface CivicDilemmaChoice {
   ordinanceId?: CityOrdinanceId;
 }
 
+export type CampaignPlankId = 'green_accord' | 'transit_push' | 'fiscal_discipline' | 'civic_harmony';
+
+export type MandatePerkId = 'tax_dividend' | 'civic_efficiency' | 'transit_charter' | 'cultural_renaissance';
+
+export type CampaignPromiseMetric = 'max_smog' | 'min_transit' | 'max_tax' | 'min_happiness';
+
+export interface MayorCampaignPromise {
+  plankId: CampaignPlankId;
+  label: string;
+  summary: string;
+  factionId: FactionId;
+  pledgedPaceYear: number;
+  targetPaceYear: number;
+  metric: CampaignPromiseMetric;
+  targetValue: number;
+  currentValue?: number;
+  status: 'active' | 'kept' | 'broken';
+}
+
+export interface MayorChallenger {
+  name: string;
+  title: string;
+  factionId: FactionId;
+  grievance: string;
+  strength: number;
+  spawnedPaceYear: number;
+}
+
 export interface CivicDilemma {
   id: string;
-  kind: 'worlds_fair' | 'grand_festival' | 'merchant_armada' | 'ordinance' | CouncilCrisisKind;
+  kind:
+    | 'worlds_fair'
+    | 'grand_festival'
+    | 'merchant_armada'
+    | 'ordinance'
+    | 'campaign_plank'
+    | 'mandate_perk'
+    | 'confidence_vote'
+    | CouncilCrisisKind;
   title: string;
   description: string;
   choices: CivicDilemmaChoice[];
@@ -1216,6 +1277,12 @@ export interface BilateralStanding {
   resourceFriction?: number;
   /** Plain-language note of strategic resource leverage over this partner. */
   resourceLeverage?: string;
+  /** (saved) Bilateral Climate Accord cutting industrial emissions and boosting clean trade. */
+  climateAccordActive?: boolean;
+  /** (saved) Unilateral Carbon Tariff levied on a partner's dirty exports. */
+  carbonTariffActive?: boolean;
+  /** (saved) Ticks remaining before another archaeological relic swap with this partner. */
+  relicSwapCooldown?: number;
 }
 
 export interface RegionalCompetitionProfile {
@@ -2270,6 +2337,12 @@ export interface BusinessEcosystemReport {
   hospitalityFootfallBonusPct: number;
   /** Area-weighted average commercial output multiplier from business ecosystem & tourist stroll bonuses (1.0..1.45). */
   weightedOutputMult?: number;
+  /** Count of B2B/retail links satisfied via an active logistics hub relay. */
+  hubRelayedCount?: number;
+  /** Count of buyers left unlinked because no supplier was within direct or hub reach. */
+  outOfReachCount?: number;
+  /** Count of buyers left unlinked because reachable suppliers or hubs hit capacity. */
+  capacityShortfallCount?: number;
   sectors: BusinessSectorStats;
   commodityFlows: BusinessSupplyEdgeSummary[];
   buildingNotes: Record<string, string>;
@@ -2288,6 +2361,18 @@ export interface SpectacleRefund {
   civId: number;
   gold: number;
   title: string;
+}
+
+export type ResourceTradePolicy = 'export' | 'balanced' | 'reserve';
+
+export type SpectacleKindId = 'parade' | 'harbor_fireworks' | 'regatta' | 'drone_show';
+
+export interface SpectacleAfterglow {
+  kind: SpectacleKindId;
+  remainingTicks: number;
+  tourismBoostPct: number;
+  happinessBonus: number;
+  mayorApprovalBonus: number;
 }
 
 export interface Civilization {
@@ -2480,6 +2565,24 @@ export interface Civilization {
   mayorTermStatus?: MayorTermStatus;
   /** (saved) Vote share % from the most recent election or confidence vote. */
   lastElectionVotePct?: number;
+  /** (saved) Active or recently settled campaign promise for the 4-year election cycle (sim/mayor.ts). */
+  mayorPromise?: MayorCampaignPromise | null;
+  /** (saved) Named opposition challenger mobilized by broken promises or unhappy factions (sim/mayor.ts). */
+  mayorChallenger?: MayorChallenger | null;
+  /** (saved) Selected Mandate Perk while governing with a Mandate (sim/mayor.ts). */
+  mayorMandatePerk?: MandatePerkId | null;
+  /** (saved) Pace year in which the player last chose a Campaign Plank. */
+  lastCampaignPlankPaceYear?: number;
+  /** (saved) Count of kept campaign promises. */
+  promisesKept?: number;
+  /** (saved) Count of broken campaign promises. */
+  promisesBroken?: number;
+  /** (saved) Active post-spectacle Tourism, Happiness, and Mayor Approval afterglows (sim/spectacles.ts). */
+  spectacleAfterglows?: SpectacleAfterglow[];
+  /** (saved) Player reserve vs. export policy for Coal stockpiles (sim/constants.ts). */
+  coalTradePolicy?: ResourceTradePolicy;
+  /** (saved) Player reserve vs. export policy for Oil stockpiles (sim/constants.ts). */
+  oilTradePolicy?: ResourceTradePolicy;
   /** Derived Mayor & Elections report (not saved; rebuilt per evaluateCitySystems pass). */
   mayorReport?: MayorReport;
 }
@@ -2493,6 +2596,10 @@ export interface DeathcareReport {
   crematoriumCapacityPerYear: number;
   coveragePct: number;
   activeHearses: number;
+  disconnectedFacilities?: number;
+  transferringCemeteries?: number;
+  consecratedCemeteries?: number;
+  hotspotDistrictName?: string;
   status: 'healthy' | 'strained' | 'crisis';
   summary: string;
 }
@@ -2506,6 +2613,10 @@ export interface HomelessnessReport {
   shelteredCount: number;
   encampmentCount: number;
   inclusionaryCoveredPct: number;
+  hotspotDistrictName?: string;
+  inactiveShelterCount?: number;
+  rentStabilizedCoveredPct?: number;
+  loftCount?: number;
   status: 'stable' | 'tight' | 'crisis';
   summary: string;
 }
@@ -2530,10 +2641,28 @@ export interface MayorReport {
   statueUnlocked: boolean;
   unlockReason: string;
   lastVotePct?: number;
+  activePromise?: MayorCampaignPromise | null;
+  challenger?: MayorChallenger | null;
+  mandatePerk?: MandatePerkId | null;
+  promisesKept?: number;
+  promisesBroken?: number;
+  spectacleApprovalBonus?: number;
   summary: string;
 }
 
 export type SeaLevelStage = 'stable' | 'advisory' | 'king_tide' | 'surge';
+
+export interface CivEmissionsSummary {
+  civId: number;
+  civName: string;
+  grossCarbon: number;
+  sequestration: number;
+  netCarbonPerTick: number;
+  fossilEmitters: number;
+  zeroCarbonGenerators: number;
+  sequestrationSites: number;
+  climateAccordActive: boolean;
+}
 
 export interface SeaLevelReport {
   seaLevelCm: number;
@@ -2541,6 +2670,12 @@ export interface SeaLevelReport {
   netCarbonPerTick: number;
   fossilEmitters: number;
   cleanOffsetCount: number;
+  zeroCarbonGenerators?: number;
+  sequestrationSites?: number;
+  sequestrationOffset?: number;
+  surgeMultiplier?: number;
+  surgeLabel?: string;
+  byCiv?: Record<number, CivEmissionsSummary>;
   vulnerableCoastalTiles: number;
   shieldedCoastalTiles: number;
   activeTideFloodedTiles: number;
@@ -3046,6 +3181,10 @@ export interface CityEvent {
   /** Regatta only: index of the winning boat, fixed when the regatta is created (the race is drawn to match). */
   winner?: number;
   // [/feat-living-waterfronts]
+  /** Curated theme set powering a blockbuster museum exhibition. */
+  exhibitionTheme?: ArtifactTheme;
+  /** True when an active museum curated theme set upgrades this exhibition to a blockbuster. */
+  isBlockbuster?: boolean;
 }
 
 export interface UnitAgent {
@@ -3104,6 +3243,12 @@ export interface UnitAgent {
   huntTargetId?: number;
   /** [feat-resource-deposits-fish-game] Seconds a `hunter` has been out on its trip; the trip is dropped at HUNT_TRIP_LIMIT_S. */
   huntClock?: number;
+  /** Runtime hearse dispatch task (sim/units.ts). */
+  hearseTask?: 'plague' | 'aging' | 'transfer' | 'patrol';
+  /** Runtime hearse destination tile X. */
+  hearseDestX?: number;
+  /** Runtime hearse destination tile Y. */
+  hearseDestY?: number;
 }
 
 export type WeatherType = 'rain' | 'storm' | 'solar_blessing' | 'tornado';

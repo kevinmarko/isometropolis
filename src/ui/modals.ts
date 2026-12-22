@@ -3,11 +3,17 @@ import { applyStopEdit, renderStopEditorHtml, type StopEdit } from '../render/ro
 import { bindBudgetPanel, ratingAfterBondTier, ratingAfterText, ratingDrops, renderBudgetPanel } from './budgetPanel.ts';
 // [/feat-budget-emergency]
 import { TRANSIT_LINE_COLOR_SWATCHES, TRANSIT_MODE_ICON, planLineRoute, transitLineColor } from '../render3d/dynamic/transitService.ts';
+import { AERIAL_COLORS, AERIAL_MODE_SPECS } from '../sim/aerialTransit.ts';
 import { aiAcceptsPeaceOffer } from '../sim/aiRivalry.ts';
 import { computeCityAttractiveness, computeEconomyBreakdown } from '../sim/civAi.ts';
 import { CitySystemsReport, ORDINANCE_DEFS, findShortestGridPath, getLatestCitySystemsReport } from '../sim/citySystems.ts';
-import { CONFIDENCE_VOTE_COST_GOLD, evaluateMayorApproval } from '../sim/mayor.ts';
-import { stepSeaLevelTick } from '../sim/seaLevel.ts';
+import {
+  CONFIDENCE_CONCESSION_DEFS,
+  MANDATE_PERK_DEFS,
+  MANDATE_PERK_ORDER,
+  evaluateMayorApproval,
+} from '../sim/mayor.ts';
+import { getSeaLevelSurgeProfile, stepSeaLevelTick } from '../sim/seaLevel.ts';
 import { findRailRoute } from '../sim/railRouting.ts';
 import { isNavigableWater } from '../sim/maritime.ts';
 import {
@@ -164,6 +170,7 @@ import {
 } from './newWorldSetup.ts';
 // [/feat-worldgen-terraform]
 import {
+  ASPECT_MIRACLE_NOTES,
   DEITY_ASPECT_DEFS,
   DEITY_ASPECT_ORDER,
   DEITY_SWITCH_FAITH_COST,
@@ -171,6 +178,7 @@ import {
   MEGA_WONDER_ORDER,
   STREET_FESTIVAL_FAITH_COST,
   canTriggerStreetFestival,
+  evaluateDeityPerkTier,
   getDeityModifiers,
   getMegaWonderUnlockStatus,
 } from '../sim/pantheon.ts';
@@ -633,12 +641,22 @@ export class ModalsController {
         return;
       }
       const actionBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-mayor-action]');
-      if (actionBtn?.dataset.mayorAction === 'confidence-vote') {
+      if (actionBtn) {
         const state = this.deps.getState();
         const chosen = state.getChosenCiv();
-        const res = state.callMayorConfidenceVote(chosen.id);
-        this.renderCityHall();
-        this.deps.onStateMutated(res.message, res.won ? 'blessing' : 'click');
+        const act = actionBtn.dataset.mayorAction;
+        if (act === 'confidence-vote') {
+          const factionId = actionBtn.dataset.mayorConcession as FactionId | undefined;
+          const res = state.callMayorConfidenceVote(chosen.id, factionId);
+          this.renderCityHall();
+          this.deps.onStateMutated(res.message, res.won ? 'blessing' : 'click');
+        } else if (act === 'select-perk') {
+          const perkId = actionBtn.dataset.mayorPerk as import('../types.ts').MandatePerkId | undefined;
+          if (perkId && state.selectMayorMandatePerk(perkId, chosen.id)) {
+            this.renderCityHall();
+            this.deps.onStateMutated(`Mandate Perk set: ${MANDATE_PERK_DEFS[perkId].label}`, 'blessing');
+          }
+        }
       }
     });
 
@@ -764,6 +782,81 @@ export class ModalsController {
         }
         return;
       }
+      const aerialBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-aerial-op]');
+      if (aerialBtn) {
+        const aOp = aerialBtn.dataset.aerialOp;
+        const aLineId = aerialBtn.dataset.lineId;
+        const state = this.deps.getState();
+        const aLine = aLineId ? (state.aerialLines ?? []).find((l) => l.id === aLineId) : undefined;
+        if (!aLineId || !aLine) return;
+        const spec = AERIAL_MODE_SPECS[aLine.kind] ?? AERIAL_MODE_SPECS.gondola;
+        if (aOp === 'cabins-up' || aOp === 'cabins-down') {
+          const cur = aLine.cabins ?? spec.minCabins;
+          const next =
+            aOp === 'cabins-up'
+              ? Math.min(spec.maxCabins, cur + (aLine.kind === 'gondola' ? 2 : 1))
+              : Math.max(spec.minCabins, cur - (aLine.kind === 'gondola' ? 2 : 1));
+          if (next !== cur && state.updateAerialLine(aLineId, { cabins: next })) {
+            this.renderCityHall();
+            this.deps.onStateMutated(`${aLine.name ?? spec.label} cabins set to ${next}.`, 'click');
+          }
+          return;
+        }
+        if (aOp === 'fare-cycle') {
+          const order: Array<'free' | 'standard' | 'premium'> = ['free', 'standard', 'premium'];
+          const nextFare = order[(order.indexOf(aLine.fareTier ?? 'standard') + 1) % order.length];
+          if (state.updateAerialLine(aLineId, { fareTier: nextFare })) {
+            this.renderCityHall();
+            this.deps.onStateMutated(`${aLine.name ?? spec.label} fare set to ${nextFare}.`, 'click');
+          }
+          return;
+        }
+        if (aOp === 'cap-upgrade') {
+          const res = state.upgradeAerialLineCapacity(aLineId);
+          if (res.ok) {
+            this.renderCityHall();
+            this.deps.onStateMutated(
+              `${aLine.name ?? spec.label} upgraded to Cap Lv.${res.level}${res.cost ? ` (-${res.cost}🪙)` : ''}.`,
+              'place'
+            );
+          } else if (this.deps.onUiFeedback) {
+            this.deps.onUiFeedback(res.reason, 'alert');
+          } else {
+            this.deps.onStateMutated(res.reason, 'click');
+          }
+          return;
+        }
+        if (aOp === 'color-cycle') {
+          const palette = AERIAL_COLORS[aLine.kind] ?? AERIAL_COLORS.gondola;
+          const curIdx = palette.findIndex((hex) => hex.toLowerCase() === (aLine.color ?? '').toLowerCase());
+          const nextHex = palette[(curIdx + 1) % palette.length];
+          if (state.updateAerialLine(aLineId, { color: nextHex })) {
+            this.renderCityHall();
+            this.deps.onStateMutated(`${aLine.name ?? spec.label} color updated.`, 'click');
+          }
+          return;
+        }
+        if (aOp === 'rename') {
+          const nextName =
+            typeof window !== 'undefined' && typeof window.prompt === 'function'
+              ? window.prompt('Rename aerial line:', aLine.name ?? spec.label)
+              : null;
+          if (nextName && nextName.trim() && state.updateAerialLine(aLineId, { name: nextName.trim() })) {
+            this.renderCityHall();
+            this.deps.onStateMutated(`Renamed aerial line to ${nextName.trim()}.`, 'click');
+          }
+          return;
+        }
+        if (aOp === 'delete') {
+          if (state.deleteAerialLine(aLineId)) {
+            this.renderCityHall();
+            this.deps.onStateMutated(`Removed aerial line.`, 'click');
+          }
+          return;
+        }
+        return;
+      }
+
       const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-transit-op]');
       if (!btn) return;
       const op = btn.dataset.transitOp;
@@ -1301,6 +1394,17 @@ export class ModalsController {
         return;
       }
 
+      const resPolicyBtn = target.closest<HTMLButtonElement>('button[data-resource-policy]');
+      if (resPolicyBtn?.dataset.resourcePolicy) {
+        const [resKind, pol] = resPolicyBtn.dataset.resourcePolicy.split(':') as ['coal' | 'oil', import('../types.ts').ResourceTradePolicy];
+        const state = this.deps.getState();
+        if (state.setResourceTradePolicy(resKind, pol)) {
+          this.renderCityHall();
+          this.deps.onStateMutated(`${resKind === 'coal' ? 'Coal' : 'Oil'} trade policy set to ${pol}.`);
+        }
+        return;
+      }
+
       const importBtn = target.closest<HTMLButtonElement>('button[data-port-import]');
       if (importBtn?.dataset.portImport) {
         const channel = importBtn.dataset.portImport as PortImportChannel;
@@ -1686,7 +1790,11 @@ export class ModalsController {
       ? dilemma.severity === 'urgent'
         ? '🚨 URGENT COUNCIL CRISIS · '
         : '⚠️ CITY COUNCIL CRISIS · '
-      : '';
+      : dilemma.kind === 'campaign_plank'
+        ? '🗳️ ELECTION CAMPAIGN · '
+        : dilemma.kind === 'mandate_perk'
+          ? '🏛️ MANDATE CHARTER · '
+          : '';
     this.dilemmaTitle.textContent = `${crisisPrefix}${dilemma.title}`;
     if (dilemma.isCrisis) {
       const sevLabel = dilemma.severity === 'urgent' ? 'URGENT EMERGENCY' : 'COUNCIL ALERT';
@@ -2055,12 +2163,42 @@ export class ModalsController {
         civAerial.length > 0
           ? `<div class="regional-card" style="margin-top:8px;">
               <strong>🚡 Aerial Gondolas, Cable Cars &amp; Funiculars (${civAerial.length})</strong>
-              <div style="display:grid;gap:4px;margin-top:6px;">
+              <div style="display:grid;gap:6px;margin-top:6px;">
                 ${civAerial
                   .map((al) => {
+                    const spec = AERIAL_MODE_SPECS[al.kind] ?? AERIAL_MODE_SPECS.gondola;
                     const icon = al.kind === 'funicular' ? '🚞' : al.kind === 'cable_car' ? '🚠' : '🚡';
-                    const kindLabel = al.kind === 'funicular' ? 'Funicular' : al.kind === 'cable_car' ? 'Cable Car' : 'Gondola';
-                    return `<div class="insp-k">${icon} <strong>${kindLabel}</strong> (${al.from.x},${al.from.y}) → (${al.to.x},${al.to.y}) · ${al.pylons.length} pylons · ${al.riders ?? 0} commuters · ${al.dailyTourists ?? 0} alpine tourists</div>`;
+                    const capLv = Math.max(1, Math.min(MAX_TRANSIT_CAPACITY_LEVEL, Math.round(al.capacityLevel ?? 1)));
+                    const capCost = transitLineUpgradeCost('gondola', capLv);
+                    const capMultPct = Math.round(getTransitCapacityLevelMult(capLv) * 100);
+                    const fare = al.fareTier ?? 'standard';
+                    const netGold = (al.fareRevenue ?? 0) - (al.operatingCost ?? 0);
+                    const netStr = `${netGold >= 0 ? '+' : ''}${netGold.toFixed(1)}🪙`;
+                    const windBadge = al.windHold ? ' · <strong style="color:#d97706;">⚠️ Wind Hold (Storm Pause)</strong>' : '';
+                    const destNames =
+                      al.destinationNames && al.destinationNames.length > 0
+                        ? ` · 🎯 ${esc(al.destinationNames.join(', '))}`
+                        : '';
+                    const capBtn =
+                      capLv < MAX_TRANSIT_CAPACITY_LEVEL
+                        ? `<button type="button" class="mini-btn" data-aerial-op="cap-upgrade" data-line-id="${esc(al.id)}" title="Upgrade cabin haul capacity (${capCost}🪙)">⬆️ Cap Lv.${capLv + 1} (${capCost}🪙)</button>`
+                        : `<span class="insp-k">★ Max Cap</span>`;
+                    return `<div class="regional-card" style="padding:6px 8px;">
+                      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+                        <strong><span class="civ-dot" style="background:${esc(al.color ?? '#ea580c')}"></span>${icon} ${esc(al.name || spec.label)}</strong>
+                        <span class="insp-k">${esc(spec.label)} (${al.from.x},${al.from.y}) → (${al.to.x},${al.to.y}) · Every ${al.headwayMin ?? 0}m · ${al.riders ?? 0} riders · ${al.dailyTourists ?? 0} tourists · ${al.peakLoadPct ?? 0}% load · Net ${netStr}${al.overcrowded ? ' · ⚠️ Crowded' : ''}${windBadge}${destNames}</span>
+                      </div>
+                      <div style="display:flex;gap:6px;align-items:center;margin-top:6px;flex-wrap:wrap;">
+                        <button type="button" class="mini-btn" data-aerial-op="color-cycle" data-line-id="${esc(al.id)}" title="Cycle cable color">🎨 Color</button>
+                        <button type="button" class="mini-btn" data-aerial-op="rename" data-line-id="${esc(al.id)}" title="Rename line">✏️</button>
+                        <button type="button" class="mini-btn" data-aerial-op="cabins-down" data-line-id="${esc(al.id)}" title="Decrease cabins">− Cabins</button>
+                        <span class="insp-k"><strong>${al.cabins}</strong>/${spec.maxCabins} (${capMultPct}%)</span>
+                        <button type="button" class="mini-btn" data-aerial-op="cabins-up" data-line-id="${esc(al.id)}" title="Increase cabins">+ Cabins</button>
+                        ${capBtn}
+                        <button type="button" class="mini-btn" data-aerial-op="fare-cycle" data-line-id="${esc(al.id)}" title="Cycle fare tier">Fare: ${esc(fare)}</button>
+                        <button type="button" class="mini-btn" data-aerial-op="delete" data-line-id="${esc(al.id)}" title="Remove aerial line">✕</button>
+                      </div>
+                    </div>`;
                   })
                   .join('')}
               </div>
@@ -2331,6 +2469,7 @@ export class ModalsController {
         const stLabel = distNeigh ? formatNeighborhoodStatusLabel(distNeigh.status) : 'Balanced Ward';
         const hpChecked = activeDist.policies?.historicPreservation ? 'checked' : '';
         const izChecked = activeDist.policies?.inclusionaryZoning ? 'checked' : '';
+        const rsChecked = activeDist.policies?.rentStabilization ? 'checked' : '';
         const canAffordRenew = state.infiniteMana || chosen.gold >= DISTRICT_RENEWAL_GRANT_GOLD_COST;
         const demoBox = chosen.demographics ?? sys.demographics;
         const distCohort = demoBox?.districtCohorts?.find((dc) => dc.districtId === activeDist.id);
@@ -2373,6 +2512,10 @@ export class ModalsController {
               <label class="insp-k" style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
                 <input type="checkbox" data-district-policy-w3="inclusionaryZoning" ${izChecked} />
                 <span>🏘️ Inclusionary Zoning (+28 Affordability, −8% Tax)</span>
+              </label>
+              <label class="insp-k" style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
+                <input type="checkbox" data-district-policy-w3="rentStabilization" ${rsChecked} />
+                <span>🛡️ Rent Stabilization (-26 Pressure, +22 Affordability, −6% Tax)</span>
               </label>
             </div>
           </div>
@@ -2976,10 +3119,11 @@ export class ModalsController {
             })
             .join('');
           const chosenOpt = dDef.choices.find((c) => c.id === dis.chosenResponse);
+          const surgeInfo = dis.kind === 'hurricane' ? getSeaLevelSurgeProfile(state.seaLevelCm ?? 0) : null;
           return `<div class="regional-card" style="margin-top:8px;border-color:${dis.stage === 'impact' ? '#f87171' : '#fbbf24'};">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
               <strong>${dDef.icon} ${esc(dDef.title)} · ${esc(stageLabel)}</strong>
-              <span class="insp-k">Center: (${dis.center.x}, ${dis.center.y})</span>
+              <span class="insp-k">Center: (${dis.center.x}, ${dis.center.y})${surgeInfo && surgeInfo.surgeMult > 1 ? ` · 🌊 ${esc(surgeInfo.label)}` : ''}</span>
             </div>
             <div class="insp-k" style="margin-top:4px;">${esc(dis.summary ?? dDef.warningHeadline)}</div>
             ${
@@ -3090,9 +3234,10 @@ export class ModalsController {
     const sea = state.seaLevelReport ?? stepSeaLevelTick(state, false);
     section.hidden = false;
 
+    const perkShort = mayor.mandatePerk ? MANDATE_PERK_DEFS[mayor.mandatePerk].shortLabel : '+6% tax';
     const termLabel =
       mayor.termStatus === 'mandate'
-        ? 'Mandate (+6% tax)'
+        ? `Mandate (${perkShort})`
         : mayor.termStatus === 'probation'
           ? 'Probation (-5% tax)'
           : 'Serving';
@@ -3102,10 +3247,36 @@ export class ModalsController {
         : '';
     const voteBtnHtml =
       mayor.termStatus === 'probation'
-        ? `<button type="button" class="mini-btn" data-mayor-action="confidence-vote" style="margin-top:4px;" ${
-            !state.infiniteMana && chosen.gold < CONFIDENCE_VOTE_COST_GOLD ? 'disabled' : ''
-          }>🗳️ Call Confidence Vote (${CONFIDENCE_VOTE_COST_GOLD}🪙)</button>`
+        ? `<div style="margin-top:6px;display:flex;flex-direction:column;gap:4px;">
+            <div class="city-subhint">Coalition Confidence Vote (choose a faction concession):</div>
+            <div style="display:flex;gap:4px;flex-wrap:wrap;">
+              ${FACTION_ORDER.map((fid) => {
+                const cdef = CONFIDENCE_CONCESSION_DEFS[fid];
+                const fdef = FACTION_DEFS[fid];
+                return `<button type="button" class="mini-btn" data-mayor-action="confidence-vote" data-mayor-concession="${fid}" title="${esc(cdef.summary)}">${fdef.icon} ${esc(cdef.label)}</button>`;
+              }).join('')}
+            </div>
+          </div>`
         : '';
+    const mandatePerkHtml =
+      mayor.termStatus === 'mandate'
+        ? `<div style="margin-top:6px;display:flex;flex-direction:column;gap:4px;">
+            <div class="city-subhint">Mandate Perk:</div>
+            <div style="display:flex;gap:4px;flex-wrap:wrap;">
+              ${MANDATE_PERK_ORDER.map((pid) => {
+                const pdef = MANDATE_PERK_DEFS[pid];
+                const active = (mayor.mandatePerk ?? 'tax_dividend') === pid;
+                return `<button type="button" class="mini-btn${active ? ' active' : ''}" data-mayor-action="select-perk" data-mayor-perk="${pid}" title="${esc(pdef.summary)}"${active ? ' aria-pressed="true"' : ''}>${esc(pdef.label)} (${esc(pdef.shortLabel)})</button>`;
+              }).join('')}
+            </div>
+          </div>`
+        : '';
+    const promiseHtml = mayor.activePromise
+      ? `<div class="city-subhint">📜 Term Promise (${esc(mayor.activePromise.status)}): <strong>${esc(mayor.activePromise.label)}</strong> · Current: <strong>${mayor.activePromise.currentValue ?? '?'}</strong> / Target: ${mayor.activePromise.metric.startsWith('max_') ? '≤' : '≥'} ${mayor.activePromise.targetValue} (due Yr ${mayor.activePromise.targetPaceYear})</div>`
+      : '';
+    const challengerHtml = mayor.challenger
+      ? `<div class="city-subhint" style="color:#fca5a5;">⚔️ Opposition Challenger: <strong>${esc(mayor.challenger.name)}</strong> (${esc(mayor.challenger.title)}, ${FACTION_DEFS[mayor.challenger.factionId].icon} ${esc(mayor.challenger.grievance)}, -${mayor.challenger.strength}% vote)</div>`
+      : '';
 
     const stageLabel =
       sea.stage === 'surge'
@@ -3123,13 +3294,17 @@ export class ModalsController {
       <progress value="${mayor.approval}" max="100" aria-label="Mayor approval" style="width:100%;height:7px;margin:4px 0;"></progress>
       <div>Reward Statue: <strong>${mayor.statueUnlocked ? 'Unlocked' : 'Locked'}</strong></div>
       <div class="city-subhint">${esc(mayor.unlockReason)}</div>
-      <div style="display:flex;gap:6px;flex-wrap:wrap;">${statueBtnHtml}${voteBtnHtml}</div>
+      ${promiseHtml}
+      ${challengerHtml}
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">${statueBtnHtml}</div>
+      ${mandatePerkHtml}
+      ${voteBtnHtml}
     </div>`;
 
     const seaHtml = `<div class="social-service-card">
       <strong>🌊 Coastal Climate &amp; Sea Level (${esc(stageLabel)})</strong>
-      <div>Sea Rise: <strong>+${sea.seaLevelCm.toFixed(1)} cm</strong> / 150 cm · Net Carbon: <strong>${netSign}/t</strong> (${sea.fossilEmitters} fossil vs ${sea.cleanOffsetCount} clean)</div>
-      <div>Coastal Lowlands: <strong>${sea.shieldedCoastalTiles} shielded</strong> · <strong>${sea.vulnerableCoastalTiles} exposed</strong>${sea.activeTideFloodedTiles > 0 ? ` (${sea.activeTideFloodedTiles} flooded)` : ''}</div>
+      <div>Sea Rise: <strong>+${sea.seaLevelCm.toFixed(1)} cm</strong> / 150 cm · Net Carbon: <strong>${netSign}/t</strong> (${sea.fossilEmitters} fossil · ${sea.zeroCarbonGenerators ?? 0} zero-carbon · ${sea.sequestrationSites ?? sea.cleanOffsetCount} sinks)</div>
+      <div>Coastal Lowlands: <strong>${sea.shieldedCoastalTiles} shielded</strong> · <strong>${sea.vulnerableCoastalTiles} exposed</strong>${sea.activeTideFloodedTiles > 0 ? ` (${sea.activeTideFloodedTiles} flooded)` : ''}${(sea.surgeMultiplier ?? 1) > 1 ? ` · Storm Surge: <strong>${esc(sea.surgeLabel ?? '')}</strong>` : ''}</div>
       <div class="city-subhint">${esc(sea.summary)}</div>
     </div>`;
 
@@ -3149,6 +3324,11 @@ export class ModalsController {
       return;
     }
     section.hidden = false;
+    const deathExtras: string[] = [];
+    if (death?.disconnectedFacilities) deathExtras.push(`${death.disconnectedFacilities} roadless`);
+    if (death?.transferringCemeteries) deathExtras.push(`${death.transferringCemeteries} transferring`);
+    if (death?.consecratedCemeteries) deathExtras.push(`${death.consecratedCemeteries} memorial parks`);
+    if (death?.hotspotDistrictName) deathExtras.push(`aging: ${esc(death.hotspotDistrictName)}`);
     const deathBtnHtml =
       death && death.status !== 'healthy'
         ? (() => {
@@ -3163,11 +3343,18 @@ export class ModalsController {
       ? `<div class="social-service-card">
           <strong>🪦 Deathcare (${esc(death.status)})</strong>
           <div>Coverage: <strong>${death.coveragePct}%</strong> · Pending: <strong>${death.pendingDeceased}</strong> · Hearses: <strong>${death.activeHearses}</strong></div>
-          <div>Cemetery Plots: <strong>${death.cemeteryUsed} / ${death.cemeteryCapacity}</strong> · Cremation: <strong>${death.crematoriumCapacityPerYear}/yr</strong></div>
+          <div>Cemetery Plots: <strong>${death.cemeteryUsed} / ${death.cemeteryCapacity}</strong> · Cremation: <strong>${death.crematoriumCapacityPerYear}/yr</strong>${
+            deathExtras.length > 0 ? ` · ${deathExtras.join(', ')}` : ''
+          }</div>
           <div class="city-subhint">${esc(death.summary)}</div>
           ${deathBtnHtml}
         </div>`
       : '';
+    const homeExtras: string[] = [];
+    if (home?.rentStabilizedCoveredPct) homeExtras.push(`Rent Stabilized: ${home.rentStabilizedCoveredPct}%`);
+    if (home?.loftCount) homeExtras.push(`${home.loftCount} lofts`);
+    if (home?.hotspotDistrictName) homeExtras.push(`Hotspot: ${esc(home.hotspotDistrictName)}`);
+    if (home?.inactiveShelterCount) homeExtras.push(`${home.inactiveShelterCount} unserviced shelters`);
     const homeBtnHtml =
       home && home.status !== 'stable'
         ? `<div style="margin-top:6px;"><button type="button" class="mini-btn" data-suggest-tool="civ_homeless_shelter">🏚️ Build Homeless Shelter</button></div>`
@@ -3176,7 +3363,9 @@ export class ModalsController {
       ? `<div class="social-service-card">
           <strong>🏚️ Housing Affordability (${esc(home.status)})</strong>
           <div>Rent Burden: <strong>${home.rentBurdenPct}%</strong> · Unhoused: <strong>${home.homelessCount}</strong> (${home.homelessnessRatePct}%)</div>
-          <div>Sheltered: <strong>${home.shelteredCount} / ${home.shelterCapacity}</strong> · Camps: <strong>${home.encampmentCount}</strong> · Inclusionary: <strong>${home.inclusionaryCoveredPct}%</strong></div>
+          <div>Sheltered: <strong>${home.shelteredCount} / ${home.shelterCapacity}</strong> · Camps: <strong>${home.encampmentCount}</strong> · Inclusionary: <strong>${home.inclusionaryCoveredPct}%</strong>${
+            homeExtras.length > 0 ? ` · ${homeExtras.join(' · ')}` : ''
+          }</div>
           <div class="city-subhint">${esc(home.summary)}</div>
           ${homeBtnHtml}
         </div>`
@@ -3675,6 +3864,8 @@ export class ModalsController {
               · ${esc(standing.driverSummary)}
               ${standing.embargoActive ? ' · <strong style="color:#f87171">🚫 Tariff Embargo (-45% trade)</strong>' : ''}
               ${standing.sisterCityCompact ? ' · <strong style="color:#4ade80">📜 Sister-City Compact (+25% trade &amp; commuters)</strong>' : ''}
+              ${standing.climateAccordActive ? ' · <strong style="color:#34d399">🌿 Climate Accord (-15% emissions, +8% trade)</strong>' : ''}
+              ${standing.carbonTariffActive ? ' · <strong style="color:#fb923c">🏭 Carbon Tariff Active</strong>' : ''}
               ${standing.borderSmogSpillover > 0 ? ` · 💨 Smog Spillover: ${standing.borderSmogSpillover}` : ''}
               ${(standing.resourceFriction ?? 0) > 0 ? ` · <span style="color:#fbbf24">⛏️ Contested Resources: -${standing.resourceFriction}</span>` : ''}
               ${standing.resourceLeverage ? ` · <span style="color:#38bdf8">🔗 ${esc(standing.resourceLeverage)}</span>` : ''}
@@ -3716,7 +3907,11 @@ export class ModalsController {
           <div class="insp-k">
             Pop: <strong>${civ.population}/${civ.housingCap}</strong> · Lore: <strong>${Math.floor(civ.knowledge)}</strong> ·
             🌾 ${Math.floor(civ.food)} · 🪵 ${Math.floor(civ.wood)} · 🪨 ${Math.floor(civ.stone)} · 🪙 ${Math.floor(civ.gold)} ·
-            ⚔️ ${soldiers} Forces (${veterans}★ Vet) · 📚 ${scholars} Scholars · ⛵ ${ships} Ships · 🎈 ${skyships} Skyships
+            ⚔️ ${soldiers} Forces (${veterans}★ Vet) · 📚 ${scholars} Scholars · ⛵ ${ships} Ships · 🎈 ${skyships} Skyships${
+              state.seaLevelReport?.byCiv?.[civ.id]
+                ? ` · 💨 CO₂: <strong>${state.seaLevelReport.byCiv[civ.id].netCarbonPerTick >= 0 ? '+' : ''}${state.seaLevelReport.byCiv[civ.id].netCarbonPerTick.toFixed(1)}/t</strong>`
+                : ''
+            }
           </div>
           ${isChosen ? renderCivWarEconomyCard(civ) : ''}
           ${standingHtml}
@@ -3744,6 +3939,9 @@ export class ModalsController {
                         : ''
                   }
                   <button type="button" class="${standing?.sanctionActive ? 'danger-action-btn' : 'secondary-btn'}" data-sanction-civ="${civ.id}">🚫 ${standing?.sanctionActive ? 'Lift Sanction' : 'Trade Sanction'}</button>
+                  <button type="button" class="${standing?.climateAccordActive ? 'primary-btn' : 'secondary-btn'}" data-climate-accord="${civ.id}" title="Sign bilateral Climate Accord (42+ Trust: -15% emissions, +8% trade)">🌿 ${standing?.climateAccordActive ? 'Climate Accord ✓' : 'Climate Accord'}</button>
+                  <button type="button" class="${standing?.carbonTariffActive ? 'danger-action-btn' : 'secondary-btn'}" data-carbon-tariff="${civ.id}" title="Levy Carbon Border Tariff on high-emission exports">🏭 ${standing?.carbonTariffActive ? 'Lift Carbon Tariff' : 'Carbon Tariff'}</button>
+                  <button type="button" class="secondary-btn" data-relic-swap="${civ.id}" ${(standing?.relicSwapCooldown ?? 0) > 0 || (chosen.archaeology?.artifacts?.length ?? 0) === 0 || (civ.archaeology?.artifacts?.length ?? 0) === 0 ? 'disabled' : ''} title="Swap museum relics (35+ Trust, smart-picks set-completing artifacts)">🏺 ${(standing?.relicSwapCooldown ?? 0) > 0 ? `Relic Swap (${standing!.relicSwapCooldown}t)` : 'Relic Swap'}</button>
                 </div>
                 <div class="diplo-row" style="margin-top:4px;">
                   <span class="insp-k">Ops${(standing?.envoyCooldown ?? 0) > 0 ? ` (${standing!.envoyCooldown}t cd)` : ''}:</span>
@@ -3784,6 +3982,7 @@ export class ModalsController {
     const festTimer = chosen.festivalTimer ?? state.activeFestivalTimer ?? 0;
     const festCheck = canTriggerStreetFestival(state, chosen);
     const deityMods = getDeityModifiers(activeAspect, activeTier, festTimer > 0);
+    const featEval = evaluateDeityPerkTier(state, chosen);
     const econ = computeEconomyBreakdown(state, chosen, getLatestCitySystemsReport(state, chosen.id));
     const borders = (state.borderConnections ?? []).filter((b) => b.civId === chosen.id);
     const contracts = (econ.systems.neighborContracts ?? chosen.neighborContracts ?? []).filter((c) => c.active);
@@ -3812,8 +4011,10 @@ export class ModalsController {
         <div class="insp-k">
           ${
             activeAspect
-              ? `Active Bonuses: Faith ×${deityMods.faithRateMult.toFixed(2)} · Lore ×${deityMods.knowledgeMult.toFixed(2)} · Harvest ×${deityMods.harvestMult.toFixed(2)} · Goods ×${deityMods.goodsOutputMult.toFixed(2)} · Seaport ×${deityMods.seaportGoldMult.toFixed(2)} · Ferry ×${deityMods.ferrySpeedMult.toFixed(2)}${festTimer > 0 ? ' (Festival +35% Amplified!)' : ''}`
-              : 'Consecrate a Patron Deity Aspect to unlock passive domain tiers and -20% affinity cost on its favored Mega-Wonder.'
+              ? `Active Bonuses: Faith ×${deityMods.faithRateMult.toFixed(2)} · Lore ×${deityMods.knowledgeMult.toFixed(2)} · Harvest ×${deityMods.harvestMult.toFixed(2)} · Goods ×${deityMods.goodsOutputMult.toFixed(2)} · Seaport ×${deityMods.seaportGoldMult.toFixed(2)} · Ferry ×${deityMods.ferrySpeedMult.toFixed(2)}${festTimer > 0 ? ' (Festival +35% Amplified!)' : ''}
+                 <br/>Miracles: ${esc(ASPECT_MIRACLE_NOTES[activeAspect])}
+                 <br/>Tier 3 Feat: <strong>${esc(featEval.tier3FeatTitle)}</strong> (${featEval.tier3Unlocked ? 'Completed ✓' : esc(featEval.tier3FeatProgress)})`
+              : 'Consecrate a Patron Deity Aspect to unlock passive domain tiers, empowered divine miracles, and -20% affinity cost on its favored Mega-Wonder.'
           }
         </div>
         <div class="ord-row" style="margin-top:8px;">
@@ -3845,6 +4046,7 @@ export class ModalsController {
                   <span class="insp-k">${esc(adef.title)}</span>
                 </div>
                 <div class="insp-k">${esc(adef.summary)}</div>
+                <div class="insp-k" style="margin-top:2px;">Miracles: ${esc(ASPECT_MIRACLE_NOTES[aid])}</div>
                 <div class="insp-k" style="margin-top:3px;">Favored Wonder: <strong>${esc(mwName)}</strong> (-20% cost)</div>
                 <ul class="perk-tier-list">
                   ${adef.perks
@@ -4245,6 +4447,33 @@ export class ModalsController {
             : res.reason,
           'click'
         );
+        this.renderPantheon();
+      });
+    });
+
+    this.pantheonBody.querySelectorAll<HTMLButtonElement>('[data-climate-accord]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const otherId = Number(btn.dataset.climateAccord);
+        const res = state.toggleClimateAccord(otherId);
+        this.deps.onStateMutated(res.message, res.ok && res.active ? 'blessing' : 'click');
+        this.renderPantheon();
+      });
+    });
+
+    this.pantheonBody.querySelectorAll<HTMLButtonElement>('[data-carbon-tariff]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const otherId = Number(btn.dataset.carbonTariff);
+        const res = state.toggleCarbonTariff(otherId);
+        this.deps.onStateMutated(res.message, 'click');
+        this.renderPantheon();
+      });
+    });
+
+    this.pantheonBody.querySelectorAll<HTMLButtonElement>('[data-relic-swap]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const otherId = Number(btn.dataset.relicSwap);
+        const res = state.swapDiplomaticRelic(otherId);
+        this.deps.onStateMutated(res.message, res.ok ? 'blessing' : 'click');
         this.renderPantheon();
       });
     });

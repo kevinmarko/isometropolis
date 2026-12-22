@@ -24,6 +24,7 @@
  */
 import {
   MAP_SIZE,
+  type ArtifactTheme,
   type Civilization,
   type CityEvent,
   type CityEventIssue,
@@ -41,7 +42,7 @@ import { incidentCategory, startIncident } from './incidents.ts';
 import { isRoadPassable } from './maritime.ts';
 import { getNightModifiers } from './seasons.ts';
 import { getServiceStrength } from './serviceCapacity.ts';
-import { ensureParadeFloats, regattaWinnerIndex, stepSpectacleSeasons } from './spectacles.ts';
+import { ensureParadeFloats, grantSpectacleAfterglow, regattaWinnerIndex, stepSpectacleSeasons } from './spectacles.ts';
 import { venueClassOf, type VenueClass } from './venueTypes.ts';
 
 /** Real seconds a finished event stays in `ctx.events` so the renderer can fade lights and crowds. */
@@ -1028,6 +1029,7 @@ function finish(ctx: WorldContext, ev: CityEvent, cancelled: boolean): void {
     score = serviceScoreOf(access, protectionAt(ctx, ev.x, ev.y));
   }
   runtimeOf(ctx).celebrationIds?.delete(ev.id);
+  grantSpectacleAfterglow(ctx, civ, ev.kind, Boolean(ev.spectacleOnly));
   const icon = EVENT_KIND_INFO[ev.kind].icon;
   if (ev.spectacleOnly) {
     ctx.addChronicle(
@@ -1038,12 +1040,14 @@ function finish(ctx: WorldContext, ev: CityEvent, cancelled: boolean): void {
     );
     return;
   }
-  const gold =
+  const baseGold =
     ev.kind === 'regatta' || ev.kind === 'drone_show'
       ? spectacleBonus(ev.kind, ev.attendance)
       : reliefOn(ctx)
         ? Math.max(eventPayout(ev.kind, ev.attendance, 1), 1)
         : eventPayout(ev.kind, ev.attendance, score);
+  const gold =
+    ev.kind === 'exhibition' && ev.isBlockbuster ? Math.round(baseGold * 1.9) : baseGold;
   civ.gold += gold;
   if (worst && !reliefOn(ctx) && worst.severity >= 50) {
     ctx.addChronicle(
@@ -1380,20 +1384,43 @@ const SEASONAL_HOLIDAYS: Record<string, { title: string; parade: boolean; firewo
   Winter: { title: 'Winter Solstice Harbor Fireworks', parade: false, fireworks: true },
 };
 
+const EXHIBITION_THEME_LABELS: Record<ArtifactTheme, string> = {
+  ancient_solar: 'Ancient Solar',
+  sunken_maritime: 'Sunken Maritime',
+  arcane_astral: 'Arcane Astral',
+  imperial_civic: 'Imperial Civic',
+};
+
 function startExhibition(ctx: WorldContext, civ: Civilization, museums: Tile[]): CityEvent | null {
   if (museums.length === 0) return null;
   const events = ctx.events ?? [];
   const free = museums.filter((m) => !events.some((e) => e.kind === 'exhibition' && e.phase !== 'done' && e.x === m.x && e.y === m.y));
   if (free.length === 0) return null;
-  const m = free[eventHash(ctx.totalTicks, free.length, 5, 7) % free.length];
+  const slots = civ.archaeology?.slots ?? [];
+  const setFree = free.filter((m) =>
+    slots.some((s) => s.x === m.x && s.y === m.y && s.setBonusActive && Boolean(s.activeThemeSet))
+  );
+  const pool = setFree.length > 0 ? setFree : free;
+  const m = pool[eventHash(ctx.totalTicks, pool.length, 5, 7) % pool.length];
   return makeExhibition(ctx, civ, m);
 }
 
 function makeExhibition(ctx: WorldContext, civ: Civilization, m: Tile): CityEvent {
   const { w, h } = getMultiTileSize(m);
   const capacity = eventCapacity(m.structure);
-  const attendance = Math.max(60, Math.min(capacity, Math.round(civ.population * 10)));
+  const activeSlot = civ.archaeology?.slots?.find(
+    (s) => s.x === m.x && s.y === m.y && s.setBonusActive && Boolean(s.activeThemeSet)
+  );
+  const isBlockbuster = Boolean(activeSlot?.activeThemeSet);
+  const rawAttendance = Math.round(civ.population * 10 * (isBlockbuster ? 1.6 : 1.0));
+  const attendance = Math.max(60, Math.min(capacity, rawAttendance));
   const ev = newRecord(ctx, 'exhibition', { x: m.x, y: m.y, w, h, structure: m.structure }, ctx.totalTicks, attendance, clamp(attendance / capacity, 0.05, 1));
+  if (isBlockbuster && activeSlot?.activeThemeSet) {
+    ev.isBlockbuster = true;
+    ev.exhibitionTheme = activeSlot.activeThemeSet;
+    const themeLabel = EXHIBITION_THEME_LABELS[activeSlot.activeThemeSet];
+    ev.title = `Blockbuster ${themeLabel} Exhibition at ${labelOf(m.structure)}`;
+  }
   (ctx.events ??= []).push(ev);
   announce(ctx, ev);
   return ev;

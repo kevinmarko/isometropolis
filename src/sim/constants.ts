@@ -207,10 +207,25 @@ export const COAL_SALE_CLEARANCE_TONS = 0.05;
  * so the stock ends at exactly 0 instead of shrinking by a quarter forever. Pure: never more than is held, never
  * negative, and nothing for an empty or NaN stock. The caller removes `tons` from the stock and credits `gold`.
  */
-export function coalSale(stock: number): { tons: number; gold: number } {
-  if (!(stock > 0)) return { tons: 0, gold: 0 };
+export const RESOURCE_RESERVE_FLOOR_TONS = 40;
+
+export function coalSaleForPolicy(
+  stock: number,
+  policy: 'export' | 'balanced' | 'reserve' = 'export'
+): { tons: number; gold: number } {
+  if (!(stock > 0) || policy === 'reserve') return { tons: 0, gold: 0 };
+  if (policy === 'balanced') {
+    const excess = stock - RESOURCE_RESERVE_FLOOR_TONS;
+    if (!(excess > 0)) return { tons: 0, gold: 0 };
+    const tons = excess < COAL_SALE_CLEARANCE_TONS ? excess : excess * 0.15;
+    return { tons, gold: tons * COAL_PRICE_GOLD };
+  }
   const tons = stock < COAL_SALE_CLEARANCE_TONS ? stock : stock * COAL_SALE_FRACTION;
   return { tons, gold: tons * COAL_PRICE_GOLD };
+}
+
+export function coalSale(stock: number): { tons: number; gold: number } {
+  return coalSaleForPolicy(stock, 'export');
 }
 
 // [feat-resource-deposits-oil] Oil: a derrick pumps its field down and the stockpile sells for gold every macro tick.
@@ -242,10 +257,24 @@ export function oilPriceGold(refined: boolean): number {
  * `OIL_SALE_CLEARANCE_TONS`, so the stock ends at exactly 0. Pure, same rule as `coalSale`: never more than is held,
  * never negative, nothing for an empty or NaN stock. The caller removes `tons` from the stock and credits `gold`.
  */
-export function oilSale(stock: number, refined: boolean): { tons: number; gold: number } {
-  if (!(stock > 0)) return { tons: 0, gold: 0 };
+export function oilSaleForPolicy(
+  stock: number,
+  refined: boolean,
+  policy: 'export' | 'balanced' | 'reserve' = 'export'
+): { tons: number; gold: number } {
+  if (!(stock > 0) || policy === 'reserve') return { tons: 0, gold: 0 };
+  if (policy === 'balanced') {
+    const excess = stock - RESOURCE_RESERVE_FLOOR_TONS;
+    if (!(excess > 0)) return { tons: 0, gold: 0 };
+    const tons = excess < OIL_SALE_CLEARANCE_TONS ? excess : excess * 0.15;
+    return { tons, gold: tons * oilPriceGold(refined) };
+  }
   const tons = stock < OIL_SALE_CLEARANCE_TONS ? stock : stock * OIL_SALE_FRACTION;
   return { tons, gold: tons * oilPriceGold(refined) };
+}
+
+export function oilSale(stock: number, refined: boolean): { tons: number; gold: number } {
+  return oilSaleForPolicy(stock, refined, 'export');
 }
 
 export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
@@ -8514,11 +8543,12 @@ export function createInitialWarRelics(): WarRelicState[] {
 }
 
 /** True for ruins left by a building that burned or was destroyed (not world-gen ancient ruins). */
-export function isCollapsedRuin(t: { structure: string; ruinKind?: 'collapsed' }): boolean {
+export function isCollapsedRuin(t: { structure: string; ruinKind?: 'collapsed' | 'archaeological_park' }): boolean {
   return t.structure === 'ruins' && t.ruinKind === 'collapsed';
 }
 
 /** Player-facing name for a ruins tile. */
-export function ruinsLabel(t: { structure: string; ruinKind?: 'collapsed' }): string {
+export function ruinsLabel(t: { structure: string; ruinKind?: 'collapsed' | 'archaeological_park' }): string {
+  if (t.structure === 'ruins' && t.ruinKind === 'archaeological_park') return 'Archaeological Park';
   return isCollapsedRuin(t) ? 'Collapsed Building' : 'Ancient Ruins';
 }

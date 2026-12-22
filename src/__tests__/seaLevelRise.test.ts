@@ -26,10 +26,21 @@ describe('Rising Sea Levels & Coastal Defense', () => {
     expect(r1.netCarbonPerTick).toBeGreaterThan(0);
     expect(w.seaLevelCm).toBeGreaterThan(0);
 
-    // Replace emitters with clean wind turbines & parks -> net carbon turns negative
+    // Replace emitters with clean wind turbines -> zero emissions (halts rise without draining sea levels backward)
     for (let i = 0; i < 4; i++) {
       const p = w.tiles[25][25 + i];
       p.structure = 'wind_turbine';
+      p.buildProgress = 100;
+    }
+    const cmBeforeZeroCarbon = w.seaLevelCm;
+    const rZeroCarbon = stepSeaLevelTick(w, true);
+    expect(rZeroCarbon.netCarbonPerTick).toBe(0);
+    expect(w.seaLevelCm).toBe(cmBeforeZeroCarbon);
+
+    // Replace with active sequestration sinks (botanical domes) -> net carbon turns negative
+    for (let i = 0; i < 4; i++) {
+      const p = w.tiles[25][25 + i];
+      p.structure = 'botanical_dome';
       p.buildProgress = 100;
     }
     const cmBeforeClean = w.seaLevelCm;
@@ -113,10 +124,10 @@ describe('Rising Sea Levels & Coastal Defense', () => {
   it('prints clean receding advisory text, shields barriers accurately, and suppresses player warnings for AI-only tide flooding', () => {
     const w = new WorldState();
     const chosen = w.getChosenCiv();
-    const wind = w.tiles[25][25];
-    wind.ownerCivId = chosen.id;
-    wind.structure = 'wind_turbine';
-    wind.buildProgress = 100;
+    const sink = w.tiles[25][25];
+    sink.ownerCivId = chosen.id;
+    sink.structure = 'botanical_dome';
+    sink.buildProgress = 100;
     w.seaLevelCm = SEA_LEVEL_ADVISORY_CM + 5;
 
     const adv = stepSeaLevelTick(w, false);

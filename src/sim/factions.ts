@@ -621,6 +621,16 @@ export function evaluateCivilizationFactions(
     ecologistsEq += 11;
     ecoPos.push('Verdant Shepherd patron');
   }
+  const climateBonus = Object.values(civ.diplomacyStandings ?? {}).reduce((sum, st) => {
+    let b = 0;
+    if (st?.climateAccordActive) b += 4;
+    if (st?.carbonTariffActive) b += 5;
+    return sum + b;
+  }, 0);
+  if (climateBonus > 0) {
+    ecologistsEq += Math.min(12, climateBonus);
+    ecoPos.push('Climate Diplomacy');
+  }
 
   const dirtyDeals =
     (activeDealSet.has('waste_to_energy') ? 1 : 0) +

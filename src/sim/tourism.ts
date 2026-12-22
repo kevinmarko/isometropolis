@@ -20,6 +20,9 @@ import {
 import { refreshCivSeaport } from './seaport.ts';
 // [/feat-aviation]
 import { computeActiveDealsEffects } from './deals.ts';
+import { getStandingWith, trustToStandingTier } from './diplomacy.ts';
+import { getMayorMandateModifiers } from './mayor.ts';
+import { getActiveSpectacleEffects } from './spectacles.ts';
 import { getNightModifiers, getSeasonalTourismModifiers } from './seasons.ts';
 import { advanceVenueEvent, isEventVenue, paradeRoadLoads, roadSurgeCap, venueSurgeLoads } from './events.ts';
 import {
@@ -713,7 +716,7 @@ export function excavateRuinsTile(
   civ: Civilization,
   tile: Tile
 ): ArchaeologicalArtifact | null {
-  if (!civ || !civ.isAlive || tile.structure !== 'ruins' || tile.excavated) {
+  if (!civ || !civ.isAlive || tile.structure !== 'ruins' || tile.excavated || tile.ruinKind === 'collapsed' || tile.ruinKind === 'archaeological_park') {
     return null;
   }
   const worldSeed = (ctx as { worldSeed?: number }).worldSeed ?? 2026;
@@ -745,6 +748,256 @@ export function excavateRuinsTile(
     { x: tile.x, y: tile.y }
   );
   return artifact;
+}
+
+const ARCHAEOLOGY_DIG_COST = 45;
+const ARCHAEOLOGY_DIG_KNOWLEDGE = 15;
+const ARCHAEOLOGY_PARK_COST = 30;
+const RELIC_SWAP_MIN_TRUST = 35;
+const RELIC_SWAP_COOLDOWN_TICKS = 12;
+
+function canCivActOnRuinsTile(ctx: WorldContext, civ: Civilization, tile: Tile): boolean {
+  if (tile.ownerCivId === civ.id) return true;
+  if (tile.ownerCivId !== null) return false;
+  const r = 6;
+  for (let dy = -r; dy <= r; dy++) {
+    const ny = tile.y + dy;
+    const row = ctx.tiles[ny];
+    if (!row) continue;
+    for (let dx = -r; dx <= r; dx++) {
+      if (Math.abs(dx) + Math.abs(dy) > r) continue;
+      if (row[tile.x + dx]?.ownerCivId === civ.id) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Fund a supervised archaeological dig on ancient ruins (45🪙, +15 Knowledge, biased toward completing a
+ * 1-of-N museum theme set if the civ already holds a single relic of a theme).
+ */
+export function fundRuinsDigOnTile(
+  ctx: WorldContext,
+  civ: Civilization,
+  x: number,
+  y: number
+):
+  | { ok: true; artifact: ArchaeologicalArtifact; knowledgeGain: number; cost: number }
+  | { ok: false; reason: string } {
+  if (!civ || !civ.isAlive) return { ok: false, reason: 'Civilization is inactive.' };
+  const tile = ctx.tiles[y]?.[x];
+  if (!tile || tile.structure !== 'ruins') {
+    return { ok: false, reason: 'Target tile is not ancient ruins.' };
+  }
+  if (tile.ruinKind === 'collapsed') {
+    return { ok: false, reason: 'Collapsed rubble contains no ancient relics.' };
+  }
+  if (tile.ruinKind === 'archaeological_park') {
+    return { ok: false, reason: 'These ruins are already preserved as an Archaeological Park.' };
+  }
+  if (tile.excavated) {
+    return { ok: false, reason: 'These ruins have already been excavated.' };
+  }
+  if (!canCivActOnRuinsTile(ctx, civ, tile)) {
+    return { ok: false, reason: 'Ruins are outside territory and beyond field-team reach (6 tiles).' };
+  }
+  const cost = ctx.infiniteMana ? 0 : ARCHAEOLOGY_DIG_COST;
+  if (civ.gold < cost) {
+    return { ok: false, reason: `${civ.name} needs ${ARCHAEOLOGY_DIG_COST}🪙 to fund an archaeological dig.` };
+  }
+
+  civ.gold -= cost;
+  if (tile.ownerCivId === null) tile.ownerCivId = civ.id;
+
+  const worldSeed = (ctx as { worldSeed?: number }).worldSeed ?? 2026;
+  const seed = tile.ruinArtifactSeed ?? tileHashInt(tile.x, tile.y, worldSeed + 7919);
+  tile.ruinArtifactSeed = seed;
+  tile.excavated = true;
+
+  const arch = ensureCivArchaeology(civ);
+  const counts = new Map<ArtifactTheme, number>();
+  for (const a of arch.artifacts) {
+    counts.set(a.theme, (counts.get(a.theme) ?? 0) + 1);
+  }
+  const singleTheme = ARTIFACT_THEMES.find((th) => counts.get(th) === 1);
+  let { theme, name } = pickThemeAndName(tile, seed, 'ruins', ctx);
+  if (singleTheme) {
+    theme = singleTheme;
+    const pool = ARTIFACT_CATALOG[theme];
+    const usedNames = new Set(arch.artifacts.map((a) => a.name));
+    name = pool.find((cand) => !usedNames.has(cand)) ?? pool[tileHashInt(tile.x, tile.y, seed + 17) % pool.length];
+  }
+
+  const id = `art-${civ.id}-r-${tile.x}-${tile.y}-${seed}`;
+  const artifact: ArchaeologicalArtifact = {
+    id,
+    name,
+    theme,
+    source: 'ruins',
+    discoveredTick: ctx.totalTicks ?? 0,
+    originTile: { x: tile.x, y: tile.y },
+  };
+  if (!arch.artifacts.some((a) => a.id === id)) {
+    arch.artifacts.push(artifact);
+  }
+  civ.knowledge += ARCHAEOLOGY_DIG_KNOWLEDGE;
+  recomputeCurationState(ctx, civ);
+  ctx.markTileDirty?.(tile.x, tile.y);
+  ctx.addChronicle(
+    `⛏️ ${civ.name} funded an expedition at (${tile.x}, ${tile.y}), uncovering ${name} (${theme.replace('_', ' ')}) and +${ARCHAEOLOGY_DIG_KNOWLEDGE} Lore!`,
+    'good',
+    { x: tile.x, y: tile.y }
+  );
+  return { ok: true, artifact, knowledgeGain: ARCHAEOLOGY_DIG_KNOWLEDGE, cost };
+}
+
+/**
+ * Consecrate ancient ruins as a permanent Historic Archaeological Park (30🪙; +16 LV radius 4, -6 smog radius 3,
+ * +8 Tourism appeal, protected from redevelopment). Allowed even if previously excavated.
+ */
+export function preserveArchaeologicalParkOnTile(
+  ctx: WorldContext,
+  civ: Civilization,
+  x: number,
+  y: number
+): { ok: true; cost: number } | { ok: false; reason: string } {
+  if (!civ || !civ.isAlive) return { ok: false, reason: 'Civilization is inactive.' };
+  const tile = ctx.tiles[y]?.[x];
+  if (!tile || tile.structure !== 'ruins') {
+    return { ok: false, reason: 'Target tile is not ancient ruins.' };
+  }
+  if (tile.ruinKind === 'collapsed') {
+    return { ok: false, reason: 'Collapsed building rubble cannot be preserved as an Archaeological Park.' };
+  }
+  if (tile.ruinKind === 'archaeological_park') {
+    return { ok: false, reason: 'Already preserved as an Archaeological Park.' };
+  }
+  if (!canCivActOnRuinsTile(ctx, civ, tile)) {
+    return { ok: false, reason: 'Ruins are outside territory and beyond preservation reach (6 tiles).' };
+  }
+  const cost = ctx.infiniteMana ? 0 : ARCHAEOLOGY_PARK_COST;
+  if (civ.gold < cost) {
+    return { ok: false, reason: `${civ.name} needs ${ARCHAEOLOGY_PARK_COST}🪙 to preserve an Archaeological Park.` };
+  }
+
+  civ.gold -= cost;
+  if (tile.ownerCivId === null) tile.ownerCivId = civ.id;
+  tile.ruinKind = 'archaeological_park';
+  tile.excavated = true;
+  tile.historic = true;
+  ctx.markTileDirty?.(tile.x, tile.y);
+  ctx.addChronicle(
+    `🏛️ ${civ.name} preserved the ancient ruins at (${tile.x}, ${tile.y}) as a Historic Archaeological Park!`,
+    'good',
+    { x: tile.x, y: tile.y }
+  );
+  return { ok: true, cost };
+}
+
+/**
+ * Bilateral Diplomatic Relic Swap: exchange an artifact with a non-hostile civ (Trust >= 35, 12-tick cooldown).
+ * When specific artifact IDs are omitted, smart-picks a relic that helps complete a museum theme set.
+ */
+export function swapRelicWithCiv(
+  ctx: WorldContext,
+  civId: number,
+  targetCivId: number,
+  giveId?: string,
+  takeId?: string
+): { ok: true; given: ArchaeologicalArtifact; received: ArchaeologicalArtifact } | { ok: false; reason: string } {
+  const civ = ctx.getCiv(civId);
+  const target = ctx.getCiv(targetCivId);
+  if (!civ || !civ.isAlive || !target || !target.isAlive || civ.id === target.id) {
+    return { ok: false, reason: 'Invalid diplomatic partner for relic swap.' };
+  }
+  if ((civ.relations[target.id] ?? 'neutral') === 'war' || (target.relations[civ.id] ?? 'neutral') === 'war') {
+    return { ok: false, reason: `Cannot swap relics while at war with ${target.name}.` };
+  }
+  const stAB = getStandingWith(civ, target.id);
+  const stBA = getStandingWith(target, civ.id);
+  if (Math.min(stAB.trust, stBA.trust) < RELIC_SWAP_MIN_TRUST) {
+    return { ok: false, reason: `Need ${RELIC_SWAP_MIN_TRUST}+ Trust with ${target.name} to arrange a museum relic swap.` };
+  }
+  if ((stAB.relicSwapCooldown ?? 0) > 0) {
+    return {
+      ok: false,
+      reason: `Relic exchange envoy with ${target.name} is on cooldown (${stAB.relicSwapCooldown} ticks remaining).`,
+    };
+  }
+
+  const archA = ensureCivArchaeology(civ);
+  const archB = ensureCivArchaeology(target);
+  if (archA.artifacts.length === 0) {
+    return { ok: false, reason: `${civ.name} holds no relics to offer in exchange.` };
+  }
+  if (archB.artifacts.length === 0) {
+    return { ok: false, reason: `${target.name} holds no relics available for exchange.` };
+  }
+
+  const countThemes = (arts: ArchaeologicalArtifact[]) => {
+    const m = new Map<ArtifactTheme, number>();
+    for (const a of arts) m.set(a.theme, (m.get(a.theme) ?? 0) + 1);
+    return m;
+  };
+  const countsA = countThemes(archA.artifacts);
+  const countsB = countThemes(archB.artifacts);
+
+  let received = takeId ? archB.artifacts.find((a) => a.id === takeId) : undefined;
+  if (!received) {
+    received =
+      archB.artifacts.find((a) => countsA.get(a.theme) === 1) ??
+      archB.artifacts.find((a) => (countsB.get(a.theme) ?? 0) !== 2) ??
+      archB.artifacts[0];
+  }
+  let given = giveId ? archA.artifacts.find((a) => a.id === giveId) : undefined;
+  if (!given) {
+    given =
+      archA.artifacts.find((a) => !a.slottedAt && a.theme !== received!.theme && (countsA.get(a.theme) ?? 0) !== 2 && countsB.get(a.theme) === 1) ??
+      archA.artifacts.find((a) => a.theme !== received!.theme && (countsA.get(a.theme) ?? 0) !== 2) ??
+      archA.artifacts.find((a) => !a.slottedAt) ??
+      archA.artifacts[0];
+  }
+  if (!given || !received) {
+    return { ok: false, reason: 'Selected relics could not be found.' };
+  }
+
+  const idxA = archA.artifacts.indexOf(given);
+  const idxB = archB.artifacts.indexOf(received);
+  if (idxA < 0 || idxB < 0) return { ok: false, reason: 'Relic exchange failed.' };
+
+  given.slottedAt = undefined;
+  received.slottedAt = undefined;
+  archA.artifacts[idxA] = received;
+  archB.artifacts[idxB] = given;
+
+  recomputeCurationState(ctx, civ);
+  recomputeCurationState(ctx, target);
+
+  if (!civ.diplomacyStandings) civ.diplomacyStandings = {};
+  if (!target.diplomacyStandings) target.diplomacyStandings = {};
+  const nextTrustAB = Math.min(100, stAB.trust + 6);
+  const nextTrustBA = Math.min(100, stBA.trust + 6);
+  civ.diplomacyStandings[target.id] = {
+    ...stAB,
+    trust: nextTrustAB,
+    tier: trustToStandingTier(nextTrustAB, civ.relations[target.id]),
+    relicSwapCooldown: RELIC_SWAP_COOLDOWN_TICKS,
+    driverSummary: 'Cultural relic exchange (+6 Trust)',
+  };
+  target.diplomacyStandings[civ.id] = {
+    ...stBA,
+    trust: nextTrustBA,
+    tier: trustToStandingTier(nextTrustBA, target.relations[civ.id]),
+    relicSwapCooldown: RELIC_SWAP_COOLDOWN_TICKS,
+    driverSummary: 'Cultural relic exchange (+6 Trust)',
+  };
+
+  ctx.addChronicle(
+    `🏺 ${civ.name} & ${target.name} completed a Cultural Relic Swap: ${given.name} ⇄ ${received.name} (+6 Trust)!`,
+    'good',
+    civ.capital ?? undefined
+  );
+  return { ok: true, given, received };
 }
 
 export function maybeDiscoverTunnelArtifact(
@@ -1637,6 +1890,12 @@ export function evaluateCivTourism(
           parkAppeal = Math.min(18, parkAppeal + 3);
         }
         break;
+      case 'ruins':
+        if (t.ruinKind === 'archaeological_park') {
+          parkAppeal = Math.min(28, parkAppeal + 8);
+          landmarkAppeal += 4;
+        }
+        break;
       case 'ferry_terminal':
         if (!isFerryTerminalBlockaded(ctx.tiles, t)) {
           ferryTerminalCount++;
@@ -1953,7 +2212,9 @@ export function evaluateCivTourism(
         heritageBoostMult
     )
   );
-  const appealMult = 0.6 + Math.min(2.4, culturalAppealScore / 45);
+  const spectacleFx = getActiveSpectacleEffects(ctx, civ);
+  const spectacleTourismMult = 1 + spectacleFx.tourismBoostPct / 100;
+  const appealMult = (0.6 + Math.min(2.4, culturalAppealScore / 45)) * spectacleTourismMult;
 
   // Tour Bus & Municipal Transit Reach Multiplier (transitReachMult ∈ [0.75, 1.50])
   const civTourBusLines = transitLines.filter(
@@ -2326,12 +2587,14 @@ export function evaluateCivTourism(
       : 0;
   let aerialScenicGold = 0;
   for (const al of ctx.aerialLines ?? []) {
-    if (al.ownerCivId !== civ.id || (al.dailyTourists ?? 0) <= 0) continue;
+    if (al.ownerCivId !== civ.id || al.windHold || (al.dailyTourists ?? 0) <= 0) continue;
     const tA = ctx.tiles[al.from.y]?.[al.from.x];
     const tB = ctx.tiles[al.to.y]?.[al.to.x];
     if (!tA || !tB || tA.buildProgress < 80 || tB.buildProgress < 80 || tA.powered === false || tB.powered === false) continue;
-    const elevDelta = Math.abs(tA.elevation - tB.elevation);
-    aerialScenicGold += Number((((al.dailyTourists ?? 0) * 0.16) + (elevDelta >= 2 ? 1.4 : 0)).toFixed(2));
+    const goldPerTourist = al.fareTier === 'free' ? 0.1 : al.fareTier === 'premium' ? 0.24 : 0.18;
+    aerialScenicGold += Number(
+      (((al.dailyTourists ?? 0) * goldPerTourist) + ((al.destinationScore ?? 0) >= 20 ? 1.2 : 0)).toFixed(2)
+    );
   }
   const sightseeingGold = Number((visitorSightseeingGold + curationTourismGold + aerialScenicGold).toFixed(2));
 
@@ -2540,16 +2803,18 @@ export function evaluateCivTourism(
   const infrastructureUpkeepGold = Number((structureUpkeepSum + tourBusOperatingCostSum).toFixed(2));
 
   // Total Itemized Tourism P&L
+  const mandateTourismMult = getMayorMandateModifiers(civ).tourismMult;
   const grossTourismGold = Number(
     (
-      visitorsTotal * 0.02 +
-      sightseeingGold +
-      themeParkGold +
-      nightlifeGold +
-      retailTourismGold +
-      lodgingGold +
-      leisureDistrictGold +
-      tourBusFareGold
+      (visitorsTotal * 0.02 +
+        sightseeingGold +
+        themeParkGold +
+        nightlifeGold +
+        retailTourismGold +
+        lodgingGold +
+        leisureDistrictGold +
+        tourBusFareGold) *
+      mandateTourismMult
     ).toFixed(2)
   );
   const netTourismGold = Number((grossTourismGold - infrastructureUpkeepGold).toFixed(2));

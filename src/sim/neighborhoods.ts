@@ -380,6 +380,7 @@ function finalizeBucketMetrics(accum: NeighborhoodBucketAccum, citywideHistoric 
   // [/feat-district-identity]
   const preservePolicy = Boolean(district?.policies.historicPreservation) || citywideHistoric || waterfrontCharter;
   const inclusionaryPolicy = Boolean(district?.policies.inclusionaryZoning);
+  const rentStabilizationPolicy = Boolean(district?.policies.rentStabilization);
 
   if (accum.buildingCount <= 0) {
     const idleTourismMult = preservePolicy
@@ -436,6 +437,7 @@ function finalizeBucketMetrics(accum: NeighborhoodBucketAccum, citywideHistoric 
     accum.residentialCount > 0 ? accum.multiFamilyCount / accum.residentialCount : 0;
   const multiFamilyBonus = multiFamilyShare * 18;
   const inclusionaryBonus = inclusionaryPolicy ? 28 : 0;
+  const rentStabilizationBonus = rentStabilizationPolicy ? 22 : 0;
 
   const emergent = evaluateEmergentDistrictTraits({
     buildingCount: n,
@@ -446,6 +448,7 @@ function finalizeBucketMetrics(accum: NeighborhoodBucketAccum, citywideHistoric 
     avgTransit,
     multiFamilyShare,
     inclusionaryZoning: inclusionaryPolicy,
+    rentStabilization: rentStabilizationPolicy,
     techCount: accum.techBuildings,
     portCount: accum.portBuildings,
     maritimeCount: accum.maritimeBuildings,
@@ -462,7 +465,8 @@ function finalizeBucketMetrics(accum: NeighborhoodBucketAccum, citywideHistoric 
         transitBonus +
         freeTransitBonus +
         multiFamilyBonus +
-        inclusionaryBonus -
+        inclusionaryBonus +
+        rentStabilizationBonus -
         traitAffordabilityDrag
     ),
     0,
@@ -644,7 +648,10 @@ export function evaluateNeighborhoods(
       bucket.historicLotCount++;
     }
 
-    const heritagePts = computeBuildingHeritagePoints(t, age, civ.era);
+    const heritagePts =
+      t.structure === 'cemetery' && t.cemeteryConsecrated
+        ? 4
+        : computeBuildingHeritagePoints(t, age, civ.era);
     if (heritagePts > 0) {
       bucket.totalHeritagePts += heritagePts;
       bucket.heritageBuildingCount++;
@@ -664,11 +671,11 @@ export function evaluateNeighborhoods(
       if (zoneCat === 'commercial') bucket.closedShops++;
       else bucket.closedFactories++;
     }
-    if (zoneCat === 'residential') {
+    if (zoneCat === 'residential' || t.structure === 'loft_apartments') {
       bucket.residentialCount++;
       bucket.totalHomeSmog += t.pollution ?? 0;
       if (t.safetyCoverage === false || (t.crimeRisk ?? 0) >= 50) bucket.unsafeHomes++;
-      if (t.structure === 'apartment' || t.structure === 'townhouse') {
+      if (t.structure === 'apartment' || t.structure === 'townhouse' || t.structure === 'loft_apartments') {
         bucket.multiFamilyCount++;
       }
     }

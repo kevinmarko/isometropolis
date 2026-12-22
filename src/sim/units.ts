@@ -4807,35 +4807,171 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
     }
 
     if (u.role === 'hearse') {
+      const homeTile = ctx.tiles[u.homeY]?.[u.homeX];
       if (u.state === 'return') {
         u.tx = u.homeX + 0.5;
         u.ty = u.homeY + 0.5;
-        if (Math.hypot(u.tx - u.x, u.ty - u.y) <= 1.5 || moveUnit(ctx, u, dt, 2.6, 'land')) {
+        if (Math.hypot(u.tx - u.x, u.ty - u.y) <= 1.5 || moveUnit(ctx, u, dt, 2.8, 'land')) {
+          if (u.carryAmount > 0 && u.hearseTask !== 'transfer') {
+            civ.pendingDeceased = Math.max(0, (civ.pendingDeceased ?? 0) - u.carryAmount);
+            if (homeTile?.structure === 'cemetery' && !homeTile.cemeteryConsecrated && !homeTile.cemeteryTransferring) {
+              const cap = 400 * Math.max(1, Math.min(4, Math.round(homeTile.level || 1)));
+              homeTile.cemeteryUsed = Math.min(cap, (homeTile.cemeteryUsed ?? 0) + u.carryAmount);
+            }
+          }
+          u.carryAmount = 0;
+          u.carryType = 'none';
+          u.hearseTask = undefined;
+          u.hearseDestX = undefined;
+          u.hearseDestY = undefined;
           u.state = 'idle';
           u.stateTimer = 2.0;
         }
       } else if (u.state === 'idle' || u.stateTimer <= 0) {
-        const target = findNearestTile(
-          ctx.tiles,
-          u.homeX + 0.5,
-          u.homeY + 0.5,
-          16,
-          (t) =>
-            t.ownerCivId === civ.id &&
-            (t.structure === 'house' ||
-              t.structure === 'townhouse' ||
-              t.structure === 'villa' ||
-              t.structure === 'apartment' ||
-              t.structure === 'road') &&
-            Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 2.0
-        );
-        if (target) {
-          u.tx = target.x + 0.5;
-          u.ty = target.y + 0.5;
-          u.state = 'patrol';
-          u.stateTimer = 4.5;
+        // Priority 1: Transfer remains from a transferring cemetery to an operational crematorium
+        const transferSrc =
+          homeTile?.structure === 'cemetery' &&
+          homeTile.cemeteryTransferring &&
+          !homeTile.cemeteryConsecrated &&
+          (homeTile.cemeteryUsed ?? 0) > 0
+            ? homeTile
+            : throttledScan(u, SCAN_HAZARD, 20, () =>
+                findNearestTile(
+                  ctx.tiles,
+                  u.homeX + 0.5,
+                  u.homeY + 0.5,
+                  20,
+                  (t) =>
+                    t.ownerCivId === civ.id &&
+                    t.structure === 'cemetery' &&
+                    Boolean(t.cemeteryTransferring) &&
+                    !t.cemeteryConsecrated &&
+                    (t.cemeteryUsed ?? 0) > 0
+                )
+              );
+        const opCrem = transferSrc
+          ? throttledScan(u, SCAN_HAZARD, 28, () =>
+              findNearestTile(
+                ctx.tiles,
+                u.homeX + 0.5,
+                u.homeY + 0.5,
+                28,
+                (t) =>
+                  t.ownerCivId === civ.id &&
+                  t.structure === 'crematorium' &&
+                  t.buildProgress >= 100 &&
+                  Boolean(t.powered && t.watered && t.roadConnected)
+              )
+            )
+          : null;
+
+        if (transferSrc && opCrem) {
+          u.hearseTask = 'transfer';
+          u.hearseDestX = transferSrc.x;
+          u.hearseDestY = transferSrc.y;
+          u.tx = opCrem.x + 0.5;
+          u.ty = opCrem.y + 0.5;
+          u.carryAmount = 2;
+          u.state = 'work';
+          u.stateTimer = 6.0;
+        } else {
+          // Priority 2: Plagued homes/wards
+          const plagueSpot = throttledScan(u, SCAN_HAZARD, 22, () =>
+            findNearestTile(
+              ctx.tiles,
+              u.x,
+              u.y,
+              22,
+              (t) => t.ownerCivId === civ.id && t.plagueTimer > 0 && t.structure !== 'none'
+            )
+          );
+          if (plagueSpot) {
+            u.hearseTask = 'plague';
+            u.hearseDestX = plagueSpot.x;
+            u.hearseDestY = plagueSpot.y;
+            u.tx = plagueSpot.x + 0.5;
+            u.ty = plagueSpot.y + 0.5;
+            u.state = 'work';
+            u.stateTimer = 6.0;
+          } else {
+            // Priority 3: Aging districtCohorts wards
+            let agingDistrictId: number | null = null;
+            let bestDemand = 1.14;
+            for (const dc of civ.demographics?.districtCohorts ?? []) {
+              if ((dc.seniorSharePct >= 22 || dc.seniorCareDemandFactor >= 1.15) && dc.seniorCareDemandFactor > bestDemand) {
+                bestDemand = dc.seniorCareDemandFactor;
+                agingDistrictId = dc.districtId;
+              }
+            }
+            const agingTarget =
+              agingDistrictId !== null
+                ? throttledScan(u, SCAN_HAZARD, 24, () =>
+                    findNearestTile(
+                      ctx.tiles,
+                      u.homeX + 0.5,
+                      u.homeY + 0.5,
+                      24,
+                      (t) =>
+                        t.ownerCivId === civ.id &&
+                        t.districtId === agingDistrictId &&
+                        (t.structure === 'house' ||
+                          t.structure === 'townhouse' ||
+                          t.structure === 'villa' ||
+                          t.structure === 'apartment' ||
+                          t.structure === 'loft_apartments')
+                    )
+                  )
+                : null;
+            if (agingTarget) {
+              u.hearseTask = 'aging';
+              u.hearseDestX = agingTarget.x;
+              u.hearseDestY = agingTarget.y;
+              u.tx = agingTarget.x + 0.5;
+              u.ty = agingTarget.y + 0.5;
+              u.state = 'work';
+              u.stateTimer = 5.5;
+            } else {
+              const target = findNearestTile(
+                ctx.tiles,
+                u.homeX + 0.5,
+                u.homeY + 0.5,
+                16,
+                (t) =>
+                  t.ownerCivId === civ.id &&
+                  (t.structure === 'house' ||
+                    t.structure === 'townhouse' ||
+                    t.structure === 'villa' ||
+                    t.structure === 'apartment' ||
+                    t.structure === 'road') &&
+                  Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 2.0
+              );
+              if (target) {
+                u.hearseTask = 'patrol';
+                u.tx = target.x + 0.5;
+                u.ty = target.y + 0.5;
+                u.state = 'patrol';
+                u.stateTimer = 4.5;
+              }
+            }
+          }
         }
-      } else if (moveUnit(ctx, u, dt, 2.4, 'land')) {
+      } else if (moveUnit(ctx, u, dt, u.hearseTask === 'plague' || u.hearseTask === 'transfer' ? 3.2 : 2.5, 'land')) {
+        if (u.hearseTask === 'transfer' && u.hearseDestX !== undefined && u.hearseDestY !== undefined) {
+          const srcCem = ctx.tiles[u.hearseDestY]?.[u.hearseDestX];
+          if (srcCem && srcCem.structure === 'cemetery' && srcCem.cemeteryTransferring && (srcCem.cemeteryUsed ?? 0) > 0) {
+            srcCem.cemeteryUsed = Math.max(0, (srcCem.cemeteryUsed ?? 0) - 2);
+            if (srcCem.cemeteryUsed <= 0) srcCem.cemeteryTransferring = false;
+          }
+          u.carryAmount = 0;
+        } else if (u.hearseTask === 'plague' && u.hearseDestX !== undefined && u.hearseDestY !== undefined) {
+          const pt = ctx.tiles[u.hearseDestY]?.[u.hearseDestX];
+          if (pt && pt.plagueTimer > 0) pt.plagueTimer = Math.max(0, pt.plagueTimer - 1);
+          u.carryAmount = (civ.pendingDeceased ?? 0) > 0 ? 1 : 0;
+        } else if (u.hearseTask === 'aging') {
+          u.carryAmount = (civ.pendingDeceased ?? 0) > 0 ? 1 : 0;
+        } else {
+          u.carryAmount = (civ.pendingDeceased ?? 0) > 0 ? 1 : 0;
+        }
         u.state = 'return';
       }
       return true;

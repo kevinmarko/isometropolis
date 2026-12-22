@@ -6,12 +6,12 @@
  * A city from before coal existed has no coal stock (`civ.coal === undefined`): it gets no chip, no coal line and no sale.
  */
 import type { EconomyBreakdown } from '../sim/civAi.ts';
-import { COAL_PRICE_GOLD, COAL_SALE_FRACTION, coalSale } from '../sim/constants.ts';
+import { COAL_PRICE_GOLD, COAL_SALE_FRACTION, coalSaleForPolicy } from '../sim/constants.ts';
 import { isCoalMineToolVisible } from '../sim/mineSites.ts';
 import type { Civilization, Tile } from '../types.ts';
 import { formatChipRate } from './rateText.ts';
 
-type CoalCiv = Pick<Civilization, 'coal'>;
+type CoalCiv = Pick<Civilization, 'coal' | 'coalTradePolicy'>;
 type CoalEconomy = Pick<EconomyBreakdown, 'coalPerTick' | 'coalSalesGoldPerTick'>;
 
 /** What the top-bar coal chip shows. */
@@ -35,14 +35,15 @@ export interface CoalChipView {
  */
 export function coalNetPerTick(civ: CoalCiv, econ: CoalEconomy): number {
   if (civ.coal === undefined) return 0;
-  return econ.coalPerTick - coalSale(civ.coal + econ.coalPerTick).tons;
+  return econ.coalPerTick - coalSaleForPolicy(civ.coal + econ.coalPerTick, civ.coalTradePolicy ?? 'export').tons;
 }
 
 /** The top-bar coal chip for this civ, from the economy breakdown the HUD already computed. */
 export function coalChipView(civ: CoalCiv, econ: CoalEconomy): CoalChipView {
   const stock = civ.coal ?? 0;
   const dug = civ.coal === undefined ? 0 : econ.coalPerTick;
-  const soldTons = civ.coal === undefined ? 0 : coalSale(civ.coal + dug).tons;
+  const policy = civ.coalTradePolicy ?? 'export';
+  const soldTons = civ.coal === undefined ? 0 : coalSaleForPolicy(civ.coal + dug, policy).tons;
   const salePct = Math.round(COAL_SALE_FRACTION * 100);
   const title = [
     `Coal: your Coal Mines dig coal, and each tick ${salePct}% of the stockpile sells for gold at ${COAL_PRICE_GOLD} gold a ton.`,

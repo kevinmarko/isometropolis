@@ -18,7 +18,13 @@ export function renderCitizenFeedHtml(posts: readonly CitizenPost[], mayor?: May
         <span>🗳️ Mayor Approval: <strong>${mayor.approval}%</strong></span>
         <span class="pulse-term-badge status-${esc(mayor.termStatus)}">${
           mayor.termStatus === 'mandate'
-            ? 'Mandate (+6% tax)'
+            ? mayor.mandatePerk === 'civic_efficiency'
+              ? 'Mandate (-14% upkeep)'
+              : mayor.mandatePerk === 'transit_charter'
+                ? 'Mandate (+8% growth)'
+                : mayor.mandatePerk === 'cultural_renaissance'
+                  ? 'Mandate (+18% faith/tourism)'
+                  : 'Mandate (+6% tax)'
             : mayor.termStatus === 'probation'
               ? 'Probation (-5% tax)'
               : 'Serving'
