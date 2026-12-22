@@ -202,6 +202,7 @@ describe('Deathcare: Cemeteries, Crematoria & Hearses', () => {
     cem.structure = 'cemetery';
     cem.buildProgress = 100;
     cem.level = 1;
+    cem.roadConnected = true;
     cem.cemeteryUsed = 0;
 
     let prev = 0;

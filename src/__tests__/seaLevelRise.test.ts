@@ -124,10 +124,10 @@ describe('Rising Sea Levels & Coastal Defense', () => {
   it('prints clean receding advisory text, shields barriers accurately, and suppresses player warnings for AI-only tide flooding', () => {
     const w = new WorldState();
     const chosen = w.getChosenCiv();
-    const wind = w.tiles[25][25];
-    wind.ownerCivId = chosen.id;
-    wind.structure = 'wind_turbine';
-    wind.buildProgress = 100;
+    const sink = w.tiles[25][25];
+    sink.ownerCivId = chosen.id;
+    sink.structure = 'botanical_dome';
+    sink.buildProgress = 100;
     w.seaLevelCm = SEA_LEVEL_ADVISORY_CM + 5;
 
     const adv = stepSeaLevelTick(w, false);
