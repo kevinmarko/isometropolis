@@ -227,7 +227,7 @@ export function planLineRoute(line: Pick<TransitLine, 'mode' | 'path' | 'stops'>
   const isStop = (p: Coord): boolean => {
     const t = tiles[p.y]?.[p.x];
     if (!t) return false;
-    if (mode === 'rail' || mode === 'el_rail') {
+    if (mode === 'rail' || mode === 'el_rail' || mode === 'hsr') {
       if (line.stops?.some((s) => s.x === p.x && s.y === p.y)) return true;
       if (isStationTile(t)) return true;
       return (

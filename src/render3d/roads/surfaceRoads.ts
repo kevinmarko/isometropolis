@@ -25,7 +25,7 @@ import {
 
 // Shared palette
 function emitSeasonalRoadTree(ctx: ChunkBuildContext, g: GeoBatch, x: number, y: number, z: number, sc: number, col: RGB): void {
-  const snowy = ctx.season === 'Winter' && (typeof ctx.state?.getSnowyWinter !== 'function' || ctx.state.getSnowyWinter());
+  const snowy = ctx.season === 'Winter' && (ctx.snowyWinter ?? (typeof ctx.state?.getSnowyWinter !== 'function' || ctx.state.getSnowyWinter()));
   const c = seasonalLeafCol(col, ctx.season, snowy, Math.round(x * 7 + z * 13));
   const nearTree = ctx.batches.treeNear && ctx.batches.treeFar ? ctx.batches.treeNear : g;
   const farTree = ctx.batches.treeNear && ctx.batches.treeFar ? ctx.batches.treeFar : null;
@@ -1805,10 +1805,10 @@ function emitRoadOverlays(
       solid.box(pnX, pyT + 0.136, pnZ, 0.040, 0.007, 0.012, C.tourGold, { rotY });
     }
     const [bx, bz] = at(0, -0.04);
-    glass.box(bx, sy + 0.012, bz, 0.18, 0.105, 0.008, C.glassTint, { rotY, e: isTourBus ? (stopPowered ? 2.3 : 0) : 2.3 });
+    glass.box(bx, sy + 0.012, bz, 0.18, 0.105, 0.008, C.glassTint, { rotY, e: stopPowered ? 2.3 : 0 });
     emitBench(solid, benchX, sy, benchZ, rotY);
     const [ax2, az2] = at(0.085, 0.005);
-    if (isTourBus && !stopPowered) {
+    if (!stopPowered) {
       solid.box(ax2, sy + 0.025, az2, 0.008, 0.085, 0.07, C.unlitBulb, { rotY });
     } else {
       emis.box(ax2, sy + 0.025, az2, 0.008, 0.085, 0.07, C.advert, { rotY, e: 2.85 });
@@ -1831,9 +1831,14 @@ function emitRoadOverlays(
     const sy = yAt(sx, sz) + sidewalkH;
     ctx.batches.solid.box(sx, sy, sz, 0.14, 0.03, 0.14, C.stone);
     ctx.batches.solid.box(sx, sy + 0.025, sz, 0.09, 0.018, 0.09, C.iron);
-    ctx.batches.glass.box(sx, sy + 0.09, sz, 0.14, 0.025, 0.14, C.subwayCyan, { e: 2.45 });
+    const subPowered = t.powered !== false;
+    ctx.batches.glass.box(sx, sy + 0.09, sz, 0.14, 0.025, 0.14, C.subwayCyan, { e: subPowered ? 2.45 : 0 });
     ctx.batches.metal.cylinder(sx + dxPole, sy + 0.02, sz + dzPole, 0.01, 0.16, C.iron, 6);
-    ctx.batches.emissive.box(sx + dxPole, sy + 0.16, sz + dzPole, 0.045, 0.045, 0.045, C.subwayCyan, { e: 2.65 });
+    if (subPowered) {
+      ctx.batches.emissive.box(sx + dxPole, sy + 0.16, sz + dzPole, 0.045, 0.045, 0.045, C.subwayCyan, { e: 2.65 });
+    } else {
+      ctx.batches.solid.box(sx + dxPole, sy + 0.16, sz + dzPole, 0.045, 0.045, 0.045, C.unlitBulb);
+    }
   }
   void mesh;
   void tiles;
@@ -3133,7 +3138,7 @@ export function emitRoundaboutTile(ctx: ChunkBuildContext, tx: number, ty: numbe
 
   // Central tiered stone fountain
   gSolid.cylinder(cx, baseY + 0.02, cz, 0.11, 0.035, C.stone, 12);
-  emitDisc(gGlass, cx, baseY + 0.056, cz, 0.09, 12, C.fountainWater, 2.25);
+  emitDisc(gGlass, cx, baseY + 0.056, cz, 0.09, 12, C.fountainWater, t.powered !== false ? 2.25 : 0);
   gSolid.cylinder(cx, baseY + 0.05, cz, 0.028, 0.06, C.stone, 8);
   gSolid.cylinder(cx, baseY + 0.105, cz, 0.055, 0.02, C.stone, 10);
   gSolid.cylinder(cx, baseY + 0.125, cz, 0.012, 0.04, C.fountainWater);
@@ -3178,7 +3183,7 @@ export function emitTollBoothTile(ctx: ChunkBuildContext, tx: number, ty: number
     gSolid.box(bx, baseY + 0.004, bz, 0.08, 0.022, 0.14, C.jerseyCap, { rotY });
     if (off !== 0) {
       gSolid.box(bx, baseY + 0.026, bz, 0.065, 0.095, 0.11, C.boothWhite, { rotY });
-      gGlass.box(bx, baseY + 0.065, bz, 0.068, 0.04, 0.07, C.glassTint, { rotY, e: 2.35 });
+      gGlass.box(bx, baseY + 0.065, bz, 0.068, 0.04, 0.07, C.glassTint, { rotY, e: t.powered !== false ? 2.35 : 0 });
     }
   }
 

@@ -552,15 +552,18 @@ export function computeHappiness(ctx: WorldContext, civ: Civilization, sysOpt?: 
   applyDistrictIdentityMood(ctx, civ, needs); // [feat-district-identity]
   const distReps = civ.neighborhoodReport?.districtReports;
   if (distReps && distReps.length > 0) {
-    let cultureBoost = 0;
-    let funBoost = 0;
-    let airShift = 0;
+    // Deduplicate emergent traits by ID across wards (keeping strongest instance) so small wards don't infinitely stack citywide mood.
+    const uniqueTraits = new Map<string, NonNullable<typeof distReps[number]['emergentTraits']>[number]>();
     for (const dr of distReps) {
-      const fxTrait = emergentTraitEffects(dr.emergentTraits);
-      cultureBoost += fxTrait.cultureMood;
-      funBoost += fxTrait.funMood;
-      airShift += fxTrait.airMood;
+      for (const tr of dr.emergentTraits ?? []) {
+        const prev = uniqueTraits.get(tr.id);
+        if (!prev || tr.strength > prev.strength) uniqueTraits.set(tr.id, tr);
+      }
     }
+    const fxTrait = emergentTraitEffects([...uniqueTraits.values()]);
+    const cultureBoost = Math.max(-8, Math.min(10, fxTrait.cultureMood));
+    const funBoost = Math.max(-8, Math.min(10, fxTrait.funMood));
+    const airShift = Math.max(-6, Math.min(4, fxTrait.airMood));
     if (cultureBoost !== 0 || funBoost !== 0 || airShift !== 0) {
       for (const n of needs) {
         const delta =

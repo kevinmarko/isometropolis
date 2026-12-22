@@ -28,7 +28,7 @@ class DeferredHtml {
     this.canDefer = typeof el?.addEventListener === 'function';
     if (!el || !this.canDefer) return;
     el.addEventListener('pointerenter', (e: Event) => {
-      if ((e as PointerEvent).pointerType === 'mouse') this.hovered = true;
+      if ((e as PointerEvent | undefined)?.pointerType !== 'touch') this.hovered = true;
     });
     el.addEventListener('pointerleave', () => {
       this.hovered = false;

@@ -41,6 +41,17 @@ function getScratch2D(canvas: ScratchCanvas | null): CanvasRenderingContext2D | 
   }
 }
 
+export type LandValueSubMode = 'landValue' | 'pollution';
+let activeLandValueSubMode: LandValueSubMode = 'landValue';
+
+export function getLandValueSubMode(): LandValueSubMode {
+  return activeLandValueSubMode;
+}
+
+export function setLandValueSubMode(sub: LandValueSubMode): void {
+  activeLandValueSubMode = sub;
+}
+
 const abgrCache = new Map<string, number>();
 
 function hexToAbgr(hex: string): number {
@@ -66,6 +77,7 @@ let lastMinimapTotalTicks = -1;
 let lastMinimapOverlay: OverlayMode | null = null;
 let lastMinimapServiceKind = '';
 let lastMinimapUtilityLayer = '';
+let lastMinimapLandValueSubMode = '';
 let lastMinimapClimate: WorldClimate | null = null;
 
 /** Utilities overhaul: the new power / water / sewage / trash buildings read at a glance on the minimap. */
@@ -268,10 +280,17 @@ export function getMinimapColor(state: WorldState, x: number, y: number, overlay
     if (c && c.level !== 'full') return c.hex;
   }
   if (overlay === 'land_value' && t.elevation > 0) {
-    const lv = t.landValue ?? 40;
-    if ((t.pollution ?? 0) >= 45 || lv < 35) return '#b45309';
-    if (lv >= 70) return '#a855f7';
-    if (lv >= 52) return '#38bdf8';
+    if (activeLandValueSubMode === 'pollution') {
+      const pol = t.pollution ?? 0;
+      if (pol >= 65) return '#eb2e8f';
+      if (pol >= 32) return '#f56b24';
+      if (pol >= 10) return '#f2c738';
+    } else {
+      const lv = t.landValue ?? 40;
+      if ((t.pollution ?? 0) >= 45 || lv < 35) return '#b45309';
+      if (lv >= 70) return '#a855f7';
+      if (lv >= 52) return '#38bdf8';
+    }
   }
   if (overlay === 'utilities' && getUtilityLayer() !== 'overview') {
     const hex = utilityLayerMinimapHex(t, getUtilityLayer());
@@ -427,10 +446,12 @@ export function renderMinimap(
       lastMinimapTotalTicks !== simTickKey ||
       lastMinimapClimate !== climate ||
       (overlay === 'services' && lastMinimapServiceKind !== getServiceOverlayKind()) ||
-      (overlay === 'utilities' && lastMinimapUtilityLayer !== getUtilityLayer())
+      (overlay === 'utilities' && lastMinimapUtilityLayer !== getUtilityLayer()) ||
+      (overlay === 'land_value' && lastMinimapLandValueSubMode !== activeLandValueSubMode)
     ) {
       lastMinimapServiceKind = getServiceOverlayKind();
       lastMinimapUtilityLayer = getUtilityLayer();
+      lastMinimapLandValueSubMode = activeLandValueSubMode;
       lastMinimapClimate = climate;
       lastMinimapTilesRef = state.tiles;
       lastMinimapDirtyVersion = dirtyVer;
@@ -520,6 +541,12 @@ export function renderMinimap(
       ctx.fillRect(u.x * cell - 1.25, u.y * cell - 1.25, 2.5, 2.5);
     } else if (u.role === 'hearse') {
       ctx.fillStyle = '#94a3b8';
+      ctx.fillRect(u.x * cell - 1.25, u.y * cell - 1.25, 2.5, 2.5);
+    } else if (u.role === 'dump_truck') {
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillRect(u.x * cell - 1.25, u.y * cell - 1.25, 2.5, 2.5);
+    } else if (u.role === 'school_bus') {
+      ctx.fillStyle = '#facc15';
       ctx.fillRect(u.x * cell - 1.25, u.y * cell - 1.25, 2.5, 2.5);
     }
     // [/feat-budget-emergency]

@@ -13,7 +13,7 @@ import { getClimateWaterPalette } from './climatePalettes.ts';
 import { perfOn } from './perf/perfFlags.ts';
 import { CHUNK, WATER_Y, isWaterTile } from './coords3d.ts';
 import { waterDepthAt } from './terrainField.ts';
-import { getHourUniform, getNightUniform, getTimeUniform, getWeatherUniforms, patchFocusDim } from './materials3d.ts';
+import { getHourUniform, getNightUniform, getSideShadeUniform, getTimeUniform, getWeatherUniforms, patchFocusDim } from './materials3d.ts';
 import { buildReflectionSampler } from './water/shoreReflect.ts';
 
 /**
@@ -229,6 +229,8 @@ function mergeOpenWater(tiles: Tile[][], mesh: TerrainMeshCache, list: WaterTile
 let waterMat: THREE.MeshStandardMaterial | null = null;
 /** Live normalized horizontal vector pointing toward the camera (updated every frame, including mid-rotation tween). */
 const camTowardUniform = { value: new THREE.Vector2(Math.SQRT1_2, Math.SQRT1_2) };
+/** Live world XZ look target under the camera, so sun-path reflections stay view-centered across Q/E rotations. */
+const camTargetUniform = { value: new THREE.Vector2(0, 0) };
 
 function toLinColor(srgb: readonly [number, number, number]): THREE.Vector3 {
   return new THREE.Vector3(Math.pow(srgb[0], 2.2), Math.pow(srgb[1], 2.2), Math.pow(srgb[2], 2.2));
@@ -252,13 +254,15 @@ const waterUniforms = {
   /** 0..1 storm rain & overcast cloud cover from active Weather3D state. */
   uWaterRain: { value: 0 },
   uWaterOvercast: { value: 0 },
+  uWaterSwell: { value: 0 },
   /** 0..1 normalized sea-level rise (`clamp(seaLevelCm / 150, 0, 1)`). */
   uSeaRise: { value: 0 },
 };
 
-export function setWaterWeather(rain: number, overcast: number): void {
+export function setWaterWeather(rain: number, overcast: number, swell = 0): void {
   waterUniforms.uWaterRain.value = Number.isFinite(rain) ? Math.min(1, Math.max(0, rain)) : 0;
   waterUniforms.uWaterOvercast.value = Number.isFinite(overcast) ? Math.min(1, Math.max(0, overcast)) : 0;
+  waterUniforms.uWaterSwell.value = Number.isFinite(swell) ? Math.min(1, Math.max(0, swell)) : 0;
 }
 
 export function setWaterSeaRise(seaLevelCm: number): number {
@@ -271,10 +275,11 @@ export function getWaterSeaRise(): number {
   return waterUniforms.uSeaRise.value;
 }
 
-export function getWaterWeather(): { rain: number; overcast: number; seaRise: number } {
+export function getWaterWeather(): { rain: number; overcast: number; swell: number; seaRise: number } {
   return {
     rain: waterUniforms.uWaterRain.value,
     overcast: waterUniforms.uWaterOvercast.value,
+    swell: waterUniforms.uWaterSwell.value,
     seaRise: waterUniforms.uSeaRise.value,
   };
 }
@@ -283,9 +288,12 @@ export function setWaterNightReflect(on: boolean): void {
   waterUniforms.uNightRefl.value = on ? 1 : 0;
 }
 
-export function setWaterCameraDir(dx: number, dz: number): void {
+export function setWaterCameraDir(dx: number, dz: number, targetX?: number, targetZ?: number): void {
   const len = Math.hypot(dx, dz) || 1;
   camTowardUniform.value.set(dx / len, dz / len);
+  if (typeof targetX === 'number' && Number.isFinite(targetX) && typeof targetZ === 'number' && Number.isFinite(targetZ)) {
+    camTargetUniform.value.set(targetX, targetZ);
+  }
 }
 
 let lastWaterClimateKey = '';
@@ -331,6 +339,7 @@ export function getWaterMaterial(): THREE.MeshStandardMaterial {
     shader.uniforms.uNight = getNightUniform();
     shader.uniforms.uHour = getHourUniform();
     shader.uniforms.uCamToward = camTowardUniform;
+    shader.uniforms.uCamTarget = camTargetUniform;
     shader.uniforms.uWSand = waterUniforms.uWSand;
     shader.uniforms.uWShallow = waterUniforms.uWShallow;
     shader.uniforms.uWLagoon = waterUniforms.uWLagoon;
@@ -345,14 +354,17 @@ export function getWaterMaterial(): THREE.MeshStandardMaterial {
     const wx = getWeatherUniforms();
     shader.uniforms.uCloud = wx.uCloud;
     shader.uniforms.uLightning = wx.uLightning;
+    shader.uniforms.uWinter = wx.uWinter;
+    shader.uniforms.uWaterSun = getSideShadeUniform();
     shader.uniforms.uWaterRain = waterUniforms.uWaterRain;
     shader.uniforms.uWaterOvercast = waterUniforms.uWaterOvercast;
+    shader.uniforms.uWaterSwell = waterUniforms.uWaterSwell;
     shader.uniforms.uSeaRise = waterUniforms.uSeaRise;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aEmis;\nuniform float uSeaRise;\nvarying float vDepth;\nvarying vec3 vWPos;')
+      .replace('#include <common>', '#include <common>\nattribute float aEmis;\nuniform float uTime;\nuniform float uSeaRise;\nuniform float uWaterSwell;\nvarying float vDepth;\nvarying vec3 vWPos;')
       .replace(
         '#include <begin_vertex>',
-        '#include <begin_vertex>\ntransformed.y += uSeaRise * 0.075;\nvDepth = aEmis;\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;'
+        '#include <begin_vertex>\ntransformed.y += uSeaRise * 0.075;\nvec3 wPosTmp = (modelMatrix * vec4(transformed, 1.0)).xyz;\nfloat swEnv = uWaterSwell * 0.042 * smoothstep(0.4, 2.2, aEmis);\ntransformed.y += (sin(dot(wPosTmp.xz, vec2(0.48, 0.26)) + uTime * 2.1) + 0.55 * sin(dot(wPosTmp.xz, vec2(-0.22, 0.41)) + uTime * 1.65)) * 0.65 * swEnv;\nvDepth = aEmis;\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;'
       );
     shader.fragmentShader = shader.fragmentShader
       // vertex colour is the reflection tint here, not a multiplier on the water colour
@@ -364,6 +376,7 @@ uniform float uTime;
 uniform float uNight;
 uniform float uHour;
 uniform vec2 uCamToward;
+uniform vec2 uCamTarget;
 uniform vec3 uWSand;
 uniform vec3 uWShallow;
 uniform vec3 uWLagoon;
@@ -377,9 +390,12 @@ uniform float uMapSeed;
 uniform float uNightRefl;
 uniform float uCloud;
 uniform float uLightning;
+uniform float uWinter;
 uniform float uWaterRain;
 uniform float uWaterOvercast;
+uniform float uWaterSwell;
 uniform float uSeaRise;
+uniform vec3 uWaterSun;
 varying float vDepth;
 varying vec3 vWPos;
 float wHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -478,8 +494,8 @@ wc += causticTint * caustic * shallowMask * 0.22 * (1.0 - uNight) * (1.0 - uWate
 float n1 = wNoise(vWPos.xz * 0.9 + vec2(uTime * 0.12, uTime * 0.08));
 wc *= 0.980 + n1 * 0.040;
 // Long diagonal swell bands in open water
-float swell = wNoise(vWPos.xz * vec2(0.5, 0.18) + vec2(uTime * 0.05, uTime * 0.03));
-wc *= mix(1.0, 0.93 + 0.11 * swell, smoothstep(1.6, 3.0, depW));
+float swell = wNoise(vWPos.xz * vec2(0.5, 0.18) + vec2(uTime * (0.05 + uWaterSwell * 0.16), uTime * (0.03 + uWaterSwell * 0.09)));
+wc *= mix(1.0, 0.93 + (0.11 + uWaterSwell * 0.16) * swell, smoothstep(1.6, 3.0, depW));
 // Faint daytime building reflections: vertical screen-space smear of nearby facade colour
 float reflStrength = max(max(vColor.r, vColor.g), vColor.b);
 {
@@ -514,7 +530,7 @@ float laceBreak = mix(0.42, laceCells, zoomFade);
 float washZone = (1.0 - smoothstep(foamEdge - 0.02, foamEdge + 0.48, dep)) * smoothstep(0.06, 0.20, dep);
 float wash = washZone * laceBreak * (0.34 + 0.38 * (1.0 - lap));
 // Two staggered incoming surf crests rolling shoreward across dep 0.18..1.38 with sharp white lip + lacy trailing tail
-float waveCoord = dep * 0.94 + uTime * 0.19 + n3 * 0.48 + nCoast * 0.32 + (vWPos.x * 0.06 + vWPos.z * 0.045);
+float waveCoord = dep * 0.94 + uTime * (0.19 + uWaterSwell * 0.12) + n3 * 0.48 + nCoast * 0.32 + (vWPos.x * 0.06 + vWPos.z * 0.045);
 float wA = fract(waveCoord);
 float wB = fract(waveCoord + 0.5);
 float crestA = smoothstep(0.04, 0.10, wA) * (1.0 - smoothstep(0.10, 0.20, wA))
@@ -523,8 +539,11 @@ float crestB = smoothstep(0.04, 0.10, wB) * (1.0 - smoothstep(0.10, 0.20, wB))
   + smoothstep(0.10, 0.18, wB) * (1.0 - smoothstep(0.18, 0.34, wB)) * laceBreak * 0.36;
 float surfEnv = smoothstep(0.18, 0.38, dep) * (1.0 - smoothstep(0.88, 1.38, dep));
 float crestBreak = smoothstep(0.24, 0.72, nCoast * 0.38 + n2 * 0.36 + nLace * 0.26);
-float surfCrests = (crestA * 0.74 + crestB * 0.48) * surfEnv * crestBreak;
-float foamAmt = clamp(max(foamCore * 0.92, foamRim * (0.76 + 0.24 * laceBreak)) + wash * 0.72 + surfCrests, 0.0, 0.96);
+float surfCrests = (crestA * 0.74 + crestB * 0.48) * surfEnv * crestBreak * (1.0 + uWaterSwell * 0.45);
+float whitecapEnv = smoothstep(0.25, 0.85, max(uWaterRain, uWaterSwell)) * smoothstep(1.25, 2.8, dep);
+float whitecapNoise = wNoise(vWPos.xz * 2.1 + vec2(uTime * 0.42, -uTime * 0.34)) * 0.6 + wNoise(vWPos.xz * 5.2 + vec2(-uTime * 0.55, uTime * 0.45)) * 0.4;
+float stormWhitecaps = smoothstep(0.60 - uWaterSwell * 0.12, 0.78 - uWaterSwell * 0.08, whitecapNoise) * whitecapEnv * (0.68 + uWaterSwell * 0.25);
+float foamAmt = clamp(max(foamCore * 0.92, foamRim * (0.76 + 0.24 * laceBreak)) + wash * 0.72 + surfCrests + stormWhitecaps, 0.0, 0.96);
 // Warm sunlit ivory surf at golden hour; quiet moonlit slate-silver lace at night (never muddy grey or chalky white)
 vec3 cFoamDay = mix(cFoam, cFoam * vec3(1.06, 0.99, 0.91), warmSun * 0.85);
 vec3 cFoamLit = mix(cFoamDay, cFoam * vec3(0.44, 0.56, 0.80), uNight);
@@ -591,7 +610,7 @@ roughnessFactor = mix(mix(0.20, 0.18, uNight), 0.76, foamVis);`
     float shoreOut    = mix(shoreOutOld, max(shoreOutOld, reflFalloff * 0.94), uNightRefl);
     float rfade       = shoreIn * shoreOut;
     float distBreak   = mix(smoothstep(0.4, 2.6, dn), smoothstep(0.72, 0.12, reflStrength), uNightRefl);
-    float waveMod  = mix(0.32 + 0.68 * rippleBody, rippleBody * (0.25 + 0.75 * rippleSpark), distBreak * 0.65);
+    float waveMod  = mix(0.18 + 0.82 * rippleBody, rippleBody * (0.25 + 0.75 * rippleSpark), distBreak * 0.65);
     // Authentic city-light palette: warm sodium amber + cool downtown ice-white + vivid waterfront/neon hues
     float colHue = wNoise(vec2(rx * 1.45 + latWarp * 0.30, ry * 0.10) + vec2(2.3, -1.7));
     float coolMix = clamp(smoothstep(0.46, 0.76, rc.b) * 0.72 + smoothstep(0.45, 0.82, colHue) * 0.35, 0.0, 1.0);
@@ -603,10 +622,28 @@ roughnessFactor = mix(mix(0.20, 0.18, uNight), 0.76, foamVis);`
     vec3 shimCol = mix(nightPalette, rcHue * mix(warmAmber, vec3(1.12), 0.62), mix(0.34, 0.62, uNightRefl));
     vec3 glintCol = mix(shimCol, vec3(1.0, 0.94, 0.80), 0.45);
     float colCore = colEnv * sqrt(max(colEnv, 0.0));
-    float softShaft  = mix(0.20 + 0.80 * colEnv, 0.14 + 0.86 * colCore, uNightRefl * 0.65) * waveMod;
+    float softShaft  = mix(0.14 + 0.86 * colEnv, 0.08 + 0.92 * colCore, uNightRefl * 0.65) * waveMod;
     float crispGlint = (0.35 + 0.65 * colEnv) * (rippleSpark * 0.42 + microGlint * 0.85) * zoomFade;
     float shimScale  = pow(max(reflStrength, 1e-5), mix(1.15, 0.96, uNightRefl)) * rfade * (1.0 - foamVis * 0.72);
     skylineShimmer = (shimCol * softShaft * mix(0.42, 0.58, uNightRefl) + glintCol * crispGlint * mix(0.34, 0.48, uNightRefl)) * shimScale;
+  }
+  // Capillary wave-broken Winter Aurora reflection on open clear Winter night water
+  vec3 auroraRefl = vec3(0.0);
+  if (uWinter > 0.15 && uNight > 0.25 && uWaterOvercast < 0.78 && dn > 0.6) {
+    float aurVis = smoothstep(0.15, 0.65, uWinter) * smoothstep(0.25, 0.75, uNight) * (1.0 - smoothstep(0.15, 0.78, uWaterOvercast));
+    float aurW1 = wNoise(vec2(rx * 0.14 + sin(ry * 0.08 + tt * 0.12) * 0.45, ry * 0.05) + vec2(tt * 0.04, -tt * 0.03));
+    float aurW2 = wNoise(vec2(rx * 0.32 - tt * 0.06, ry * 0.22 + tt * 0.08));
+    float curtain = smoothstep(0.42, 0.86, aurW1 * 0.65 + aurW2 * 0.35);
+    float capBreak = smoothstep(0.28, 0.80, wNoise(vec2(rx * 2.1, ry * 5.2 + tt * 0.24)));
+    float bandMix = wNoise(vec2(rx * 0.09 + tt * 0.025, ry * 0.11));
+    vec3 cAur = pow(
+      bandMix < 0.5
+        ? mix(vec3(0.08, 0.72, 0.42), vec3(0.10, 0.56, 0.76), bandMix * 2.0)
+        : mix(vec3(0.10, 0.56, 0.76), vec3(0.36, 0.18, 0.68), (bandMix - 0.5) * 2.0),
+      vec3(2.2)
+    );
+    float openMask = smoothstep(0.6, 2.2, dn) * (1.0 - foamVis * 0.75) * (1.0 - clamp(reflStrength * 1.4, 0.0, 0.85));
+    auroraRefl = cAur * (curtain * capBreak * aurVis * openMask * 0.11);
   }
   // Gentle shoreline ambient lamp dots & organic moonlit wave ripples (two 45°-offset octaves -> zero grid/L-shape artifacts)
   float shoreDev = 0.16 + 0.84 * clamp(reflStrength * 1.45, 0.0, 1.0);
@@ -615,6 +652,19 @@ roughnessFactor = mix(mix(0.20, 0.18, uNight), 0.76, foamVis);`
   float moonN = wNoise(vec2(rx * 2.3, ry * 1.15) + vec2(-tt * 0.14, tt * 0.09)) * wNoise(vWPos.xz * 2.6 + vec2(tt * 0.08, -tt * 0.11));
   float moon = pow(max(moonN, 1e-5), 8.0) * zoomFade;
   float sunClear = 1.0 - uWaterOvercast * 0.85;
+  vec3 sunPathGlow = vec3(0.0);
+  if (warmSun > 0.01 && uNight < 0.95 && dn > 0.35) {
+    vec2 sunDir = length(uWaterSun.xy) > 1e-4 ? normalize(uWaterSun.xy) : vec2(0.7071, 0.7071);
+    vec2 acrossDir = vec2(-sunDir.y, sunDir.x);
+    float acrossCoord = dot(vWPos.xz - uCamTarget, acrossDir) * 0.085 + (nW - 0.5) * 0.65;
+    float corridor = exp(-acrossCoord * acrossCoord * 1.65);
+    float waveSpark1 = wNoise(vec2(dot(vWPos.xz, acrossDir) * 3.8 + tt * 0.24, dot(vWPos.xz, sunDir) * 1.4 - tt * 0.32));
+    float waveSpark2 = wNoise(vec2(dot(vWPos.xz, acrossDir) * 6.4 - tt * 0.31, dot(vWPos.xz, sunDir) * 2.2 + tt * 0.28));
+    float glintBand = pow(clamp(waveSpark1 * 0.55 + waveSpark2 * 0.45, 0.0, 1.0), 7.5);
+    float waterOpen = smoothstep(0.35, 1.6, dn) * (1.0 - foamVis * 0.85);
+    vec3 ribbonCol = mix(vec3(1.0, 0.78, 0.62), vec3(1.08, 0.84, 0.46), clamp(goldW / max(goldW + dawnW, 1e-3), 0.0, 1.0));
+    sunPathGlow = ribbonCol * (corridor * (0.012 + 0.48 * glintBand * (0.45 + 0.55 * zoomFade)) * waterOpen * warmSun * sunClear);
+  }
   vec3 weatherSparks = vec3(0.0);
   if (uWaterRain > 0.02 && zoomFade > 0.01) {
     vec2 rp = vWPos.xz * 3.1;
@@ -624,19 +674,21 @@ roughnessFactor = mix(mix(0.20, 0.18, uNight), 0.76, foamVis);`
       vec2 cell = floor(rOff);
       float rh = wHash(cell + float(ri) * 17.3);
       vec2 ctr = cell + vec2(0.2 + 0.6 * rh, 0.2 + 0.6 * fract(rh * 19.7));
-      float ph = fract(tt * 1.15 + rh);
+      float rh2 = wHash(cell * 1.37 + vec2(31.7, 11.3));
+      float ph = fract(tt * (1.05 + 0.3 * rh2) + rh2);
       float dR = length(rOff - ctr);
-      float dtR = (dR - ph * 0.44) * 16.0;
+      float dtR = (dR - ph * (0.38 + 0.1 * float(ri))) * 16.0;
       rAcc += exp(-(dtR * dtR)) * (1.0 - ph);
     }
-    weatherSparks += mix(vec3(0.62, 0.76, 0.90), vec3(0.28, 0.36, 0.56), uNight) * (rAcc * uWaterRain * zoomFade * 0.14);
+    weatherSparks += mix(vec3(0.62, 0.76, 0.90), vec3(0.28, 0.36, 0.56), uNight) * (rAcc * uWaterRain * zoomFade * 0.12);
   }
   if (uLightning > 0.001) {
     float waveGlint = smoothstep(0.58, 0.92, wNoise(vWPos.xz * 2.4 + vec2(tt * 0.2, -tt * 0.16)));
-    weatherSparks += vec3(0.72, 0.86, 1.06) * (uLightning * (0.28 + 0.72 * waveGlint) * 0.48);
+    weatherSparks += vec3(0.72, 0.86, 1.06) * (uLightning * (0.28 + 0.72 * waveGlint) * 0.28);
   }
-  totalEmissiveRadiance += (1.0 - uNight) * ((sp + crestGlint) * sunGlintCol * sunClear + foamScatter + reefGlowCol * reefGlowAmt * 0.16)
+  totalEmissiveRadiance += (1.0 - uNight) * ((sp + crestGlint) * sunGlintCol * sunClear + foamScatter + reefGlowCol * reefGlowAmt * 0.16 + sunPathGlow)
     + uNight * (skylineShimmer + lamp * vec3(0.56, 0.30, 0.09) * 0.36 + moon * vec3(0.14, 0.22, 0.36) * sunClear + reefGlowCol * reefGlowAmt * 0.24)
+    + auroraRefl
     + weatherSparks;
 }`
       )
@@ -651,9 +703,13 @@ roughnessFactor = mix(mix(0.20, 0.18, uNight), 0.76, foamVis);`
   float hC = wNoise(p1) * 0.74 + wNoise(p2) * w2;
   float hX = wNoise(p1 + vec2(e * 2.1, 0.0)) * 0.74 + wNoise(p2 + vec2(e * 3.8, 0.0)) * w2;
   float hZ = wNoise(p1 + vec2(0.0, e * 2.1)) * 0.74 + wNoise(p2 + vec2(0.0, e * 3.8)) * w2;
-  float stormChop = 1.0 + uWaterRain * 0.65 + uWaterOvercast * 0.25;
+  float stormChop = 1.0 + uWaterRain * 0.65 + uWaterOvercast * 0.25 + uWaterSwell * 0.85;
   float damp = (1.0 - foamAmt * 0.65) * mix(1.0, 0.62, uNight) * stormChop;
-  vec3 pert = vec3((hC - hX) * 0.095 * damp, 0.0, (hC - hZ) * 0.095 * damp);
+  float sw1C = cos(dot(vWPos.xz, vec2(0.48, 0.26)) + uTime * 2.1);
+  float sw2C = cos(dot(vWPos.xz, vec2(-0.22, 0.41)) + uTime * 1.65);
+  float swD = uWaterSwell * 0.042 * smoothstep(0.4, 2.2, vDepth) * 0.65;
+  vec2 swPert = vec2(sw1C * 0.48 - sw2C * 0.121, sw1C * 0.26 + sw2C * 0.2255) * swD;
+  vec3 pert = vec3((hC - hX) * 0.095 * damp + swPert.x, 0.0, (hC - hZ) * 0.095 * damp + swPert.y);
   normal = normalize(normal + (viewMatrix * vec4(pert, 0.0)).xyz);
 }`
       )

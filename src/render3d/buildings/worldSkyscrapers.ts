@@ -17,6 +17,7 @@
  */
 import type { GeoBatch, RGB, V3 } from '../geoKit.ts';
 import { mix, rgb, shade } from '../geoKit.ts';
+import { AVIATION_BEACON_EMIS } from '../materials3d.ts';
 import { emitCurtainRingStack, emitWindowedBand } from './world/shared.ts';
 import {
   FLOOR_H,
@@ -254,7 +255,7 @@ function dressPlaza(f: Frame, hu: number, hv: number, wc: (c: RGB) => RGB): void
 /** Add a lit or dark spire beacon cleanly above `y` (never emissive when `!on`). */
 function emitSpireBeacon(f: Frame, u: number, v: number, y: number, r: number, h: number, on: boolean, col: RGB = RED_BEACON): void {
   if (on) {
-    f.cyl(f.b.e, u, y + 0.002, v, r, h, col, 6, r * 0.85, col, 1.45);
+    f.cyl(f.b.e, u, y + 0.002, v, r, h, col, 6, r * 0.85, col, AVIATION_BEACON_EMIS);
   } else {
     f.cyl(f.b.m, u, y + 0.002, v, r, h, IRON_DARK, 6, r * 0.85);
   }

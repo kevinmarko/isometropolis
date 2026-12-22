@@ -33,6 +33,7 @@ import { isNavigableWaterForVessel } from './transit.ts';
 import type { DynamicEmitter } from './types.ts';
 import { LIVING_WORLD_RESCAN, RescanGate, type RescanFrameBudget } from './kineticInfra.ts';
 import { computeAirShadow } from './contactShadows.ts';
+import { nightLightLevel } from './vehicleLights.ts';
 
 /* ========================================================================================== */
 /* Constants & Shared Palette                                                                 */
@@ -1340,15 +1341,18 @@ export class TourismVehicles3D {
     state: WorldState,
     dt: number,
     timeSec: number,
+    nightFactor: number,
     targetX: number,
     targetZ: number,
     cullR: number,
-    emitter: DynamicEmitter
+    emitter: DynamicEmitter,
+    seaRiseY = 0
   ): void {
     const units = state.units;
     const tiles = state.tiles;
     const stepDt = clamp(dt, 0, 0.1);
     const cullR2 = (cullR + 4) * (cullR + 4);
+    const lightLevel = nightLightLevel(nightFactor);
     const stamp = ++this.frameStamp;
     const pool = this.cruiseShipPool;
 
@@ -1474,7 +1478,8 @@ export class TourismVehicles3D {
         }
       }
 
-      const wy = WATER_Y + Math.sin(timeSec * 1.4 + u.id) * 0.006;
+      const waterSurfaceY = WATER_Y + seaRiseY;
+      const wy = waterSurfaceY + Math.sin(timeSec * 1.4 + u.id) * 0.006;
       const yaw = Math.atan2(renderHx, renderHz);
       this._pos.set(renderX, wy, renderZ);
       this._euler.set(0, yaw, 0, 'YXZ');
@@ -1486,7 +1491,23 @@ export class TourismVehicles3D {
       pool.mesh.setMatrixAt(idx, this._mat);
       const livery = CRUISE_LIVERIES[u.id % CRUISE_LIVERIES.length];
       pool.mesh.setColorAt(idx, this._col.setHex(livery));
-      emitter.emitContactShadow?.(renderX, WATER_Y + 0.006, renderZ, renderHx, 0, renderHz, 0.46, 1.15, 0.35);
+      emitter.emitContactShadow?.(renderX, waterSurfaceY + 0.006, renderZ, renderHx, 0, renderHz, 0.94, 2.85, 0.35);
+
+      // Smooth night navigation lights, foremast, funnel wash & lido pool glow
+      if (lightLevel > 0.01) {
+        const sc = CRUISE_SHIP_RENDER_SCALE;
+        const stX = -renderHz;
+        const stZ = renderHx;
+        // Foremast white + bow white
+        emitter.emitLight?.(renderX + renderHx * 0.42 * sc, wy + 0.384 * sc, renderZ + renderHz * 0.42 * sc, 1.5 * lightLevel, 1.45 * lightLevel, 1.2 * lightLevel, 0.029);
+        emitter.emitLight?.(renderX + renderHx * 0.73 * sc, wy + 0.112 * sc, renderZ + renderHz * 0.73 * sc, 1.45 * lightLevel, 1.4 * lightLevel, 1.1 * lightLevel, 0.025);
+        // Port (+X = renderHz, -renderHx) red & Starboard (-X = -renderHz, renderHx) green bridge-wing lights
+        emitter.emitLight?.(renderX + renderHx * 0.46 * sc - stX * 0.225 * sc, wy + 0.262 * sc, renderZ + renderHz * 0.46 * sc - stZ * 0.225 * sc, 1.5 * lightLevel, 0.22 * lightLevel, 0.18 * lightLevel, 0.026);
+        emitter.emitLight?.(renderX + renderHx * 0.46 * sc + stX * 0.225 * sc, wy + 0.262 * sc, renderZ + renderHz * 0.46 * sc + stZ * 0.225 * sc, 0.22 * lightLevel, 1.45 * lightLevel, 0.48 * lightLevel, 0.026);
+        // Funnel wash + lido pool glow
+        emitter.emitLight?.(renderX - renderHx * 0.35 * sc, wy + 0.315 * sc, renderZ - renderHz * 0.35 * sc, 1.45 * lightLevel, 1.05 * lightLevel, 0.45 * lightLevel, 0.030);
+        emitter.emitLight?.(renderX - renderHx * 0.02 * sc, wy + 0.285 * sc, renderZ - renderHz * 0.02 * sc, 0.32 * lightLevel, 1.15 * lightLevel, 1.35 * lightLevel, 0.028);
+      }
 
       // Grand Kelvin V-wake strictly while moving in navigable water; completely suppressed when berthed!
       if (track.speed > 0.08) {
@@ -1495,7 +1516,7 @@ export class TourismVehicles3D {
         const wakeX = renderX + renderHx * bowOffset;
         const wakeZ = renderZ + renderHz * bowOffset;
         if (isNavigableWaterForVessel(tiles, wakeX, wakeZ)) {
-          emitter.emitWake(wakeX, wakeZ, renderHx, renderHz, 2.05, 0.92, 0.96 * speedFactor);
+          emitter.emitWake(wakeX, wakeZ, renderHx, renderHz, 2.05, 0.92, 0.96 * speedFactor, waterSurfaceY);
         }
       }
     }
@@ -1517,7 +1538,8 @@ export class TourismVehicles3D {
     cullR: number,
     emitter: DynamicEmitter,
     deferRebuild = false,
-    budget?: RescanFrameBudget | null
+    budget?: RescanFrameBudget | null,
+    seaRiseY = 0
   ): void {
     if (this.disposed) return;
 
@@ -1540,7 +1562,7 @@ export class TourismVehicles3D {
     this.cruiseShipPool.count = 0;
 
     this.updateAirports(safeTime, nightFactor, targetX, targetZ, cullR, emitter);
-    this.updateCruiseShips(state, dt, safeTime, targetX, targetZ, cullR, emitter);
+    this.updateCruiseShips(state, dt, safeTime, nightFactor, targetX, targetZ, cullR, emitter, seaRiseY);
 
     // Commit GPU buffers with zero-cost idle fast path (`count = 0; visible = false`)
     for (let i = 0; i < this.allPools.length; i++) {

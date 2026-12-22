@@ -8,6 +8,7 @@ import { computeLightingRig } from '../render/lighting.ts';
 import { getTerrainMeshCache } from '../render/sprites.ts';
 import type { TerrainMeshCache } from '../render/terrainMesh.ts';
 import { WATER_Y, groundHeightAt } from './coords3d.ts';
+import { getWeatherUniforms } from './materials3d.ts';
 import { perfOn } from './perf/perfFlags.ts';
 import {
   ARCHETYPE_ANIMATED,
@@ -266,6 +267,9 @@ export class DynamicLayer3D {
       emitEmergencyStrobePool: (x, y, z, dx, dy, dz, r, g, b) => {
         this.headlights.addStrobe(x, y, z, dx, dy, dz, r, g, b);
       },
+      emitSignalReflection: (x, y, z, dx, dz, r, g, b, dy = 0) => {
+        this.headlights.addSignalReflection(x, y, z, dx, dz, r, g, b, dy);
+      },
       emitContactShadow: (x, y, z, dx, dy, dz, w, l, alpha = 0.42) => {
         if (!this.currentFarLod && perfOn('contactShadows')) {
           this.contactShadows.add(x, y, z, dx, dy, dz, w, l, alpha);
@@ -288,7 +292,8 @@ export class DynamicLayer3D {
     target: THREE.Vector3,
     cullR: number,
     deferRebuild?: boolean,
-    farLod?: boolean
+    farLod?: boolean,
+    fxFarLod?: boolean
   ): void;
   /** PROJECT.md §4 6/7/8/9-arg contract. */
   public update(
@@ -300,7 +305,8 @@ export class DynamicLayer3D {
     cullR: number,
     nightFactor?: number,
     deferRebuild?: boolean,
-    farLod?: boolean
+    farLod?: boolean,
+    fxFarLod?: boolean
   ): void;
   public update(
     state: WorldState,
@@ -322,15 +328,17 @@ export class DynamicLayer3D {
     let cullR: number;
     let deferRebuild = false;
     let farLod = false;
+    let fxFarLod = false;
 
     if (arg3 instanceof THREE.Vector3) {
-      // 5/6/7-arg legacy signature: (state, timeSec, nightFactor, target, cullR, deferRebuild?, farLod?)
+      // 5/6/7-arg legacy signature: (state, timeSec, nightFactor, target, cullR, deferRebuild?, farLod?, fxFarLod?)
       timeSec = arg1;
       nightFactor = arg2;
       target = arg3;
       cullR = arg4 as number;
       deferRebuild = Boolean(arg5);
       farLod = Boolean(arg6);
+      fxFarLod = arg7 !== undefined ? Boolean(arg7) : farLod;
       dt = this.lastTimeSec >= 0 ? Math.min(0.1, Math.max(0, timeSec - this.lastTimeSec)) : 0.016;
     } else {
       // 6/7/8/9-arg PROJECT.md §4 signature: (state, dt, timeSec, dayTime, target, cullR, nightFactor?, deferRebuild?, farLod?)
@@ -342,6 +350,7 @@ export class DynamicLayer3D {
       nightFactor = typeof arg6 === 'number' ? arg6 : computeLightingRig(dayTime, 'Summer').nightFactor;
       deferRebuild = Boolean(arg7);
       farLod = Boolean(arg8);
+      fxFarLod = farLod;
     }
     this.lastTimeSec = timeSec;
     this.currentFarLod = farLod;
@@ -406,13 +415,13 @@ export class DynamicLayer3D {
     this.tourismVehicles.beginFrame(this.emitter);
     this.traffic.update(state, mesh, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, this.transit.busOccupancy, deferRebuild);
     this.transit.update(state, mesh, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, this.traffic.occupancy, this.emitTourBusFn);
-    this.tourismVehicles.update(state, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, deferRebuild, rescanBudget);
-    this.waterTaxis.update(state, dt, timeSec, target.x, target.z, cullR, this.emitter);
-    this.freightVehicles.update(state, target.x, target.z, cullR, mesh, this.emitter);
+    this.tourismVehicles.update(state, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, deferRebuild, rescanBudget, this.seaRiseY);
+    this.waterTaxis.update(state, dt, timeSec, target.x, target.z, cullR, this.emitter, nightFactor, this.seaRiseY);
+    this.freightVehicles.update(state, target.x, target.z, cullR, mesh, this.emitter, nightFactor, dt);
     this.aviation.update(state, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, farLod, deferRebuild, rescanBudget); // [feat-aviation]
     this.aerialCabins.update(state, timeSec, target.x, target.z, cullR, this.emitter);
-    this.bulletTrains.update(state, timeSec, target.x, target.z, cullR, this.emitter);
-    this.cyclists.update(state, timeSec, target.x, target.z, cullR, this.emitter);
+    this.bulletTrains.update(state, timeSec, target.x, target.z, cullR, this.emitter, nightFactor);
+    this.cyclists.update(state, timeSec, target.x, target.z, cullR, this.emitter, nightFactor, dt);
     // Fires / crimes before the people so the suspect always gets a slot in the shared pedestrian pool
     this.incidentFx.update(state, mesh, timeSec, nightFactor, target.x, target.z, cullR, this.emitter);
     // Blight, broken-down/damaged buildings, abandoned debris, smoldering ruins, and tile fires
@@ -428,12 +437,12 @@ export class DynamicLayer3D {
     bf.camX = target.x;
     bf.camZ = target.z;
     bf.cullR = cullR;
-    bf.farLod = farLod;
+    bf.farLod = fxFarLod;
     for (const layer of this.battleLayers) layer.update(bf);
     this.pedestrians.update(state, mesh, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, deferRebuild, this.activeCounts.pedestrian);
 
     this.birds.update(state.tiles, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, mesh, this.seaRiseY);
-    this.boats.update(state.tiles, timeSec, target.x, target.z, cullR, this.emitter, state.season, this.seaRiseY, nightFactor);
+    this.boats.update(state.tiles, timeSec, target.x, target.z, cullR, this.emitter, state.season, this.seaRiseY, nightFactor, state.activeDisaster);
     this.balloons.update(state, mesh, timeSec, nightFactor, target.x, target.z, cullR, this.emitter);
     this.beams.update(state, timeSec, nightFactor, target.x, target.z, cullR);
     this.themeParkRides.update(state, timeSec, nightFactor, target.x, target.z, cullR, this.emitter);
@@ -464,7 +473,7 @@ export class DynamicLayer3D {
     this.wakes.commit();
     this.trails.commit(nightFactor);
     this.lightDots.commit();
-    this.headlights.commit(nightLightLevel(nightFactor));
+    this.headlights.commit(nightLightLevel(nightFactor), getWeatherUniforms().uWet.value);
     this.contactShadows.commit(nightFactor, this.currentOvercast, !farLod && perfOn('contactShadows'));
   }
 

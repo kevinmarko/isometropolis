@@ -108,6 +108,7 @@ export type CivicStructureType =
   | 'mayors_manor'
   | 'hospital'
   | 'school'
+  | 'high_school'
   | 'university'
   | 'academy'
   | 'library'
@@ -1157,6 +1158,202 @@ function buildSchool(lot: Lot): void {
       } else {
         propBarrel(f, -hu + 0.1, v1 + 0.026, plazaY, wc(P.wood));
       }
+    });
+  }
+}
+
+/** Age II+ High School campus: multi-story academic hall, barrel-vaulted gym, waving flag, courts & varsity track. */
+function buildHighSchool(lot: Lot): void {
+  const { f, hu, hv, era, r, lit, abandoned, damaged, civCol } = lot;
+  const s = f.b.s;
+  const boarded = abandoned || damaged;
+  const on = lit > 0 && !boarded;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const seed = lot.tx * 131 + lot.ty + 17;
+
+  const plazaY = groundPlaza(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, 0, {
+    col: wc(P.paving),
+    curb: wc(P.limestone[2]),
+    h: 0.008,
+  });
+
+  const compound = isCompound(lot);
+  const u0 = -hu + MARGIN;
+  const u1 = hu - MARGIN;
+  const v0 = -hv + MARGIN;
+  const v1 = hv - MARGIN - 0.04;
+  const mainV1 = v0 + (v1 - v0) * (compound ? 0.36 : 0.44);
+
+  const brick = wc(era <= 3 ? rgb('#9d4c41') : rgb('#b8946e'));
+  const trim = wc(era <= 3 ? P.limestone[1] : P.limestone[0]);
+  const roofCol = wc(era <= 3 ? SLATE_DEEP : SLATE_ROOF);
+  const floors = compound ? (era >= 4 ? 3 : 2) : 2;
+
+  // Main academic building across the rear
+  const topY = windowedBlock(
+    f,
+    u0,
+    v0,
+    u1,
+    mainV1,
+    plazaY,
+    floors,
+    {
+      wall: brick,
+      trim,
+      roof: roofCol,
+      bayW: 0.135,
+      lit,
+      boarded,
+      piers: true,
+      parapet: false,
+      entrance: false,
+    },
+    seed
+  );
+  const entryU = u0 + (u1 - u0) * (compound ? 0.56 : 0.62);
+  pitchedRoof(f, u0, v0, u1, mainV1, topY, 0.11, roofCol, {
+    kind: 'hip',
+    overhang: 0.016,
+    dormers: compound ? 3 : 2,
+    lit: on ? lit : 0,
+    seed,
+    trim,
+    chimney: ridgeChimney(u0, v0, u1, mainV1, wc(BRICK), { kind: 'hip', avoidU: [entryU - 0.12, entryU + 0.12] }),
+  });
+
+  // Front entrance portico & central clock cupola
+  emitFrontEntry(f, entryU, mainV1, plazaY, 0.052, 0.105, trim, wc(P.door), on);
+  const cv = (v0 + mainV1) * 0.5;
+  f.box(s, entryU, topY, cv, 0.13, 0.18, 0.13, trim);
+  const cupTop = pitchedRoof(f, entryU - 0.068, cv - 0.068, entryU + 0.068, cv + 0.068, topY + 0.18, 0.095, wc(TEAL), {
+    kind: 'hip',
+    overhang: 0.012,
+    trim,
+  });
+  f.cyl(f.b.m, entryU, cupTop, cv, 0.005, 0.05, P.gold, 5, 0.001);
+  clockFace(f, entryU, cv + 0.066, 0, 1, topY + 0.135, 0.032, on);
+
+  // Attached Gymnasium wing (left-front) with barrel vault roof
+  const gymU0 = u0 + 0.004;
+  const gymU1 = u0 + (u1 - u0) * (compound ? 0.34 : 0.42);
+  const gymV0 = mainV1 + 0.006;
+  const gymV1 = mainV1 + (v1 - mainV1) * (compound ? 0.48 : 0.68);
+  const gymTop = windowedBlock(
+    f,
+    gymU0,
+    gymV0,
+    gymU1,
+    gymV1,
+    plazaY,
+    1,
+    {
+      wall: shade(brick, 0.94),
+      trim,
+      roof: roofCol,
+      bayW: 0.12,
+      lit,
+      boarded,
+      parapet: false,
+      entrance: false,
+      blind: [2],
+      floorH: FLOOR_H * 1.4,
+    },
+    seed + 9
+  );
+  f.barrelV(
+    s,
+    gymU0 - 0.003,
+    gymU1 + 0.003,
+    gymV0 + 0.002,
+    gymV1 - 0.002,
+    gymTop,
+    Math.min(0.11, (gymU1 - gymU0) * 0.25),
+    wc(rgb('#748fa3')),
+    8,
+    0,
+    shade(brick, 0.95)
+  );
+  // Gymnasium high clerestory light band along front (+v) and flank (-u) walls
+  if (on && !boarded) {
+    const gyW = gymU1 - gymU0;
+    const gyD = gymV1 - gymV0;
+    const cwH0 = gymTop - 0.036;
+    const cwH1 = gymTop - 0.014;
+    if (gyW > 0.14) {
+      f.face(f.b.e, (gymU0 + gymU1) * 0.5, gymV1, 0, 1, -gyW * 0.34, gyW * 0.34, cwH0, cwH1, WARM_LAMP, 0.215, 0.002);
+    }
+    if (gyD > 0.14) {
+      f.face(f.b.e, gymU0, (gymV0 + gymV1) * 0.5, -1, 0, -gyD * 0.32, gyD * 0.32, cwH0, cwH1, WARM_LAMP, 0.215, 0.002);
+    }
+  }
+
+  // Campus courts, running track & sports pitch
+  const courtCol = wc(COURT_BLUE);
+  const clay = wc(TRACK_CLAY);
+  const grass = wc(P.lawn);
+  if (compound) {
+    const cU0 = gymU1 + 0.065;
+    const cU1 = u1 - 0.04;
+    const cV0 = mainV1 + 0.08;
+    const cV1 = gymV1 - 0.01;
+    const courtTop = sportsCourt(f, cU0, cV0, cU1, cV1, plazaY, courtCol);
+    if (!boarded) hoop(f, (cU0 + cU1) * 0.5, cV0 + 0.08, courtTop, 1);
+
+    const trV0 = gymV1 + 0.065;
+    const trV1 = v1 - 0.015;
+    runningTrack(f, u0 + 0.04, trV0, u1 - 0.04, trV1, plazaY, clay, grass);
+    detail(f, () => {
+      // Field yard markings cleanly above the turf oval
+      const cu = (u0 + u1) * 0.5;
+      const cvField = (trV0 + trV1) * 0.5;
+      for (let i = -2; i <= 2; i++) {
+        f.flat(s, cu + i * 0.11 - 0.003, cvField - 0.09, cu + i * 0.11 + 0.003, cvField + 0.09, plazaY + 0.0072, CHALK);
+      }
+      // Small bleachers beside the track
+      const blU0 = Math.max(u0 + 0.08, -0.35);
+      const blU1 = Math.min(u1 - 0.08, 0.15);
+      if (blU1 - blU0 > 0.18) {
+        f.rbox(s, blU0, trV0 - 0.045, blU1, trV0 - 0.01, plazaY, 0.032, trim);
+        f.rbox(s, blU0 + 0.01, trV0 - 0.043, blU1 - 0.01, trV0 - 0.025, plazaY + 0.032, 0.024, shade(trim, 0.92));
+      }
+    });
+  } else {
+    const cU0 = gymU1 + 0.05;
+    const cU1 = u1 - 0.015;
+    const cV0 = mainV1 + 0.065;
+    const cV1 = v1;
+    const courtTop = sportsCourt(f, cU0, cV0, cU1, cV1, plazaY, courtCol);
+    if (!boarded) hoop(f, (cU0 + cU1) * 0.5, cV0 + 0.065, courtTop, 1);
+    const gV0 = gymV1 + 0.045;
+    if (v1 - gV0 > 0.06) {
+      f.rbox(s, u0 + 0.02, gV0, gymU1 - 0.01, v1, plazaY, 0.006, grass);
+    }
+  }
+
+  if (!boarded) {
+    flagPole(f, Math.min(u1 - 0.08, entryU + 0.16), mainV1 + 0.04, plazaY, 0.18, civCol);
+    lampPost(f, -0.06, hv - 0.05, plazaY, 0.085, on);
+    if (compound) {
+      f.tree(-hu + 0.09, hv - 0.07, 0.44, r(2));
+      f.tree(hu - 0.09, hv - 0.07, 0.42, r(3));
+      if (on) {
+        detail(f, () => {
+          for (const fu of [u0 + 0.1, u1 - 0.1]) {
+            f.cyl(f.b.m, fu, plazaY, v1 - 0.03, 0.006, 0.16, P.steelDark, 5);
+            f.box(f.b.e, fu, plazaY + 0.16, v1 - 0.03, 0.034, 0.018, 0.018, WARM_LAMP, { e: 2.75 });
+          }
+        });
+      }
+    }
+    detail(f, () => {
+      const rail = wc(P.steelDark);
+      propRailing(f, -hu + 0.035, -0.09, hv - 0.026, plazaY, rail);
+      propRailing(f, 0.09, hu - 0.035, hv - 0.026, plazaY, rail);
+      if (entryU - gymU1 > 0.09) {
+        propBikeRack(f, Math.max(gymU1 + 0.055, entryU - 0.14), mainV1 + 0.032, plazaY);
+      }
+      bench(f, Math.min(u1 - 0.06, entryU + 0.06), mainV1 + 0.036, true, plazaY);
     });
   }
 }
@@ -6162,6 +6359,7 @@ export const CIVIC_BUILDERS: Record<CivicStructureType, (lot: Lot) => void> = {
   mayors_manor: buildMayorsManor,
   hospital: buildHospital,
   school: buildSchool,
+  high_school: buildHighSchool,
   university: buildUniversity,
   academy: buildAcademy,
   library: buildLibrary,

@@ -110,6 +110,7 @@ export function utilityLayerTint(t: Tile, layer: UtilityLayer): UtilityTint | nu
     }
     case 'trash': {
       if (t.structure === 'landfill') return num(t.landfillFill) >= 90 ? { hex: RED, alpha: 0.72 } : { hex: VIOLET, alpha: 0.6 };
+      if (t.structure === 'recycling_center') return { hex: CYAN, alpha: 0.62 };
       if (t.structure === 'incinerator' || t.structure === 'plasma_gasifier') return { hex: VIOLET, alpha: 0.6 };
       if (t.structure === 'compost_yard') return { hex: GREEN, alpha: 0.58 };
       const w = num(t.wasteLoad);

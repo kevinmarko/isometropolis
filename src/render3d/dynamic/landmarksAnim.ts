@@ -29,7 +29,7 @@ import { tileStyleEra } from '../../render/styleEra.ts';
 import { MAP_SIZE, type DistrictArchTheme, type StructureType, type Tile } from '../../types.ts';
 import { rgb, shade, type RGB, type V3 } from '../geoKit.ts';
 import { FLOOR_H, hash01 } from '../coords3d.ts';
-import { getNightUniform, getTimeUniform, patchSideShade } from '../materials3d.ts';
+import { getNightUniform, getTimeUniform, getWindUniform, patchSideShade } from '../materials3d.ts';
 import { markUsedRange } from '../instanceUpload.ts';
 import { MARGIN } from '../buildings/kit.ts';
 import { civicVariant } from '../buildings/civicKit.ts';
@@ -87,6 +87,8 @@ const TRACKED_STRUCTURES = new Set<StructureType>([
   'hospital',
   'regional_airport',
   'international_airport',
+  'airfield',
+  'control_tower',
 ]);
 
 /* ========================================================================================== */
@@ -803,7 +805,7 @@ function buildWindsockGeo(): THREE.BufferGeometry {
   const white = rgb('#f8f7f2');
   const steel = rgb('#5c6672');
 
-  // Metal swivel bracket & mouth ring
+  // Metal swivel bracket, mouth ring & recessed dark throat inside open mouth
   pushStrut(b, [0, 0, 0], [0, 0, 0.011], 0.0032, 0.0032, steel, 4);
   const segs = 5;
   const ringSeg = 8;
@@ -811,6 +813,15 @@ function buildWindsockGeo(): THREE.BufferGeometry {
   const sockLen = 0.088;
   const rMouth = 0.017;
   const rTail = 0.008;
+  const throat = rgb('#20242c');
+  const throatCenter: V3 = [0, 0, z0 + 0.003];
+  for (let i = 0; i < ringSeg; i++) {
+    const a0 = (i / ringSeg) * Math.PI * 2;
+    const a1 = ((i + 1) / ringSeg) * Math.PI * 2;
+    const tp0: V3 = [Math.cos(a0) * (rMouth - 0.0015), Math.sin(a0) * (rMouth - 0.0015), z0 + 0.003];
+    const tp1: V3 = [Math.cos(a1) * (rMouth - 0.0015), Math.sin(a1) * (rMouth - 0.0015), z0 + 0.003];
+    pushTri(b, throatCenter, tp1, tp0, throat);
+  }
   for (let s = 0; s < segs; s++) {
     const f0 = s / segs;
     const f1 = (s + 1) / segs;
@@ -1226,13 +1237,13 @@ if (abs(aLimb.x) > 0.001) {
     transformed.x = aLimb.z + px * dc - py * ds;
     transformed.y = aLimb.y + px * ds + py * dc;
   } else {
-    // Mode 3: Windsock cloth wave along +Z (tuned for 1.5x sockLen = 0.088)
+    // Mode 3: Windsock cloth wave along +Z (tuned for 1.5x sockLen = 0.088, dramatic calm droop)
     float amp = mAbs - 4.0;
-    float zDist = max(0.0, transformed.z - 0.009);
     float gust = 0.45 + 0.55 * aSwing;
+    float zDist = max(0.0, transformed.z - 0.009);
     transformed.x += sin(uTime * 7.4 + aSwing * 6.2831 - zDist * 36.0) * (zDist * 0.24) * amp * gust;
     transformed.y += cos(uTime * 5.8 + aSwing * 4.71 - zDist * 28.0) * (zDist * 0.14) * amp * gust
-                   - (zDist * zDist * 1.15) * (1.0 - 0.55 * gust);
+                   - (zDist * zDist * 5.2) * (1.0 - 0.85 * clamp(aSwing, 0.0, 1.0));
   }
 }`;
 
@@ -1669,6 +1680,25 @@ interface CachedAirport {
   sockY: number;
 }
 
+interface CachedAirfield {
+  tx: number;
+  ty: number;
+  frame: RideLotFrame;
+  operating: boolean;
+  seed: number;
+  sockU: number;
+  sockV: number;
+  sockY: number;
+}
+
+interface CachedControlTower {
+  tx: number;
+  ty: number;
+  frame: RideLotFrame;
+  operating: boolean;
+  seed: number;
+}
+
 /* ========================================================================================== */
 /* Zoo Closed-Loop Waypoint Paths (Strictly Bounded Inside Each Biome Enclosure!)             */
 /* ========================================================================================== */
@@ -1815,6 +1845,8 @@ export class LandmarksAnim3D {
   private airdocks: CachedAirdock[] = [];
   private hospitals: CachedHospital[] = [];
   private airports: CachedAirport[] = [];
+  private airfields: CachedAirfield[] = [];
+  private controlTowers: CachedControlTower[] = [];
 
   /** Rescan scheduling: structure edits, finished watched sites, 2.5 s throttle, defer + per-frame token. */
   public readonly rescanGate = new RescanGate(100, LANDMARKS_ANIM_CFG.rescanSec);
@@ -2132,6 +2164,8 @@ export class LandmarksAnim3D {
     const ad: CachedAirdock[] = [];
     const hs: CachedHospital[] = [];
     const ap: CachedAirport[] = [];
+    const af: CachedAirfield[] = [];
+    const ct: CachedControlTower[] = [];
 
     const tiles = state.tiles;
     const districtThemes = new Map<number, DistrictArchTheme>();
@@ -2270,6 +2304,53 @@ export class LandmarksAnim3D {
             sockV: layout.windsockV,
             sockY: layout.windsockY,
           });
+        } else if (t.structure === 'airfield') {
+          let afr = fr;
+          if (afr.hu < afr.hv) {
+            const rot = (afr.rot + 1) % 4;
+            const V = [
+              [0, 1],
+              [1, 0],
+              [0, -1],
+              [-1, 0],
+            ][rot];
+            const U = [
+              [1, 0],
+              [0, -1],
+              [-1, 0],
+              [0, 1],
+            ][rot];
+            afr = {
+              ...afr,
+              rot,
+              Ux: U[0],
+              Uz: U[1],
+              Vx: V[0],
+              Vz: V[1],
+              hu: fr.hv,
+              hv: fr.hu,
+            };
+          }
+          const uSc = Math.min(1, afr.hu / 2);
+          const vSc = Math.min(1, afr.hv / 1);
+          af.push({
+            tx: x,
+            ty: y,
+            frame: afr,
+            operating,
+            seed,
+            sockU: 1.55 * uSc,
+            sockV: 0.55 * vSc,
+            sockY: 0.008 + 0.145,
+          });
+        } else if (t.structure === 'control_tower') {
+          ct.push({
+            tx: x,
+            ty: y,
+            frame: fr,
+            operating,
+            seed,
+          });
         }
       }
     }
@@ -2280,6 +2361,8 @@ export class LandmarksAnim3D {
     this.airdocks = ad;
     this.hospitals = hs;
     this.airports = ap;
+    this.airfields = af;
+    this.controlTowers = ct;
   }
 
   /* ---------------------------------------------------------------------------------------- */
@@ -3060,10 +3143,18 @@ export class LandmarksAnim3D {
       this.composeLocalYaw(fr, su, baseY, sv, 0, 1, 1.0);
       this.emitInstance(this.windsockPolePool, this._mat, '#ffffff', operating, 0);
     }
-    // Natural wind gust yaw & flutter amplitude
-    const windAng = 0.55 + seed * 0.9 + Math.sin(timeSec * 0.65 + seed * 6.28) * 0.34 + Math.sin(timeSec * 1.9 + seed * 11.0) * 0.12;
-    const gust = 0.5 + 0.5 * Math.sin(timeSec * 1.35 + seed * 4.5);
-    this.composeLocalYaw(fr, su, tipY, sv, Math.cos(windAng), Math.sin(windAng), 1.0);
+    // Orient windsock downwind toward world-XZ SMOKE_DRIFT (0.878, 0.479) + +/-0.22 rad gust sway
+    const wind = getWindUniform().value;
+    const baseWorldAng = Math.atan2(0.479, 0.878);
+    const sway =
+      Math.sin(timeSec * (0.65 + wind * 0.5) + seed * 6.28) * 0.16 +
+      Math.sin(timeSec * (1.9 + wind * 1.4) + seed * 11.0) * 0.06;
+    const worldAng = baseWorldAng + Math.max(-0.22, Math.min(0.22, sway));
+    const gust = clamp01((0.35 + wind * 0.85) * (0.55 + 0.45 * Math.sin(timeSec * (1.35 + wind * 1.4) + seed * 4.5)));
+    this.toWorld(fr, su, tipY, sv);
+    const ca = Math.cos(worldAng);
+    const sa = Math.sin(worldAng);
+    this.composeBasis(sa, 0, -ca, 0, 1, 0, ca, 0, sa, this._wx, this._wy, this._wz, 1.0);
     this.emitInstance(this.windsockPool, this._mat, '#ffffff', operating, gust);
   }
 
@@ -3245,6 +3336,14 @@ export class LandmarksAnim3D {
         const e = this.airports[i];
         e.operating = isRideOperating(tiles[e.ty][e.tx]);
       }
+      for (let i = 0; i < this.airfields.length; i++) {
+        const e = this.airfields[i];
+        e.operating = isRideOperating(tiles[e.ty][e.tx]);
+      }
+      for (let i = 0; i < this.controlTowers.length; i++) {
+        const e = this.controlTowers[i];
+        e.operating = isRideOperating(tiles[e.ty][e.tx]);
+      }
     }
 
     const totalCached =
@@ -3253,7 +3352,9 @@ export class LandmarksAnim3D {
       this.waterParks.length +
       this.airdocks.length +
       this.hospitals.length +
-      this.airports.length;
+      this.airports.length +
+      this.airfields.length +
+      this.controlTowers.length;
 
     // Zero-cost idle / culled fast path (0 draw calls, 0 visible meshes!)
     if (cullR <= 0 || totalCached === 0) {
@@ -3325,6 +3426,24 @@ export class LandmarksAnim3D {
       this.updateAirport(ap, safeTime, nightFactor, emitter);
     }
 
+    for (let i = 0; i < this.airfields.length && !farLod; i++) {
+      const af = this.airfields[i];
+      if ((af.frame.cx - targetX) ** 2 + (af.frame.cz - targetZ) ** 2 > smallCull2) continue;
+      const t = tiles[af.ty]?.[af.tx];
+      if (t) af.operating = isRideOperating(t);
+      this.emitWindsockAt(af.frame, af.sockU, af.sockY, af.sockV, 0.008, true, af.operating, safeTime, af.seed);
+    }
+
+    for (let i = 0; i < this.controlTowers.length; i++) {
+      const ct = this.controlTowers[i];
+      if ((ct.frame.cx - targetX) ** 2 + (ct.frame.cz - targetZ) ** 2 > smallCull2) continue;
+      const t = tiles[ct.ty]?.[ct.tx];
+      if (t) ct.operating = isRideOperating(t);
+      const spinAng = ct.operating ? safeTime * 1.9 + ct.seed * 6.28 : ct.seed * 6.28;
+      this.composeLocalYaw(ct.frame, -0.05, 0.693, -0.16, Math.cos(spinAng), Math.sin(spinAng), 0.78);
+      this.emitInstance(this.atcRadarPool, this._mat, '#ffffff', ct.operating, 0);
+    }
+
     for (let i = 0; i < this.allPools.length; i++) {
       this.commitPool(this.allPools[i]);
     }
@@ -3352,6 +3471,8 @@ export class LandmarksAnim3D {
     this.airdocks.length = 0;
     this.hospitals.length = 0;
     this.airports.length = 0;
+    this.airfields.length = 0;
+    this.controlTowers.length = 0;
     this.rescanGate.invalidate();
     this.activeSpaceports = 0;
     this.activeWaterParkParticles = 0;

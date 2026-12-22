@@ -66,6 +66,7 @@ function isWorkplaceBuilding(st: StructureType): boolean {
   return (
     st === 'town_hall' ||
     st === 'university' ||
+    st === 'high_school' ||
     st === 'school' ||
     st === 'hospital' ||
     st === 'dock' ||

@@ -243,12 +243,14 @@ describe('Theme Park 3D Ride Animations & Live Guests', () => {
       const tubeMesh = root.getObjectByName('dyn-water-tubes') as THREE.InstancedMesh;
       const m1 = new THREE.Matrix4();
       tubeMesh.getMatrixAt(0, m1);
-      rides3d.update(w, 4.0, 0.8, 20, 20, 64);
+      rides3d.update(w, 4.0, 0.25, 20, 20, 64);
       const m2 = new THREE.Matrix4();
       tubeMesh.getMatrixAt(0, m2);
       const p1 = new THREE.Vector3().setFromMatrixPosition(m1);
       const p2 = new THREE.Vector3().setFromMatrixPosition(m2);
       expect(p1.distanceTo(p2)).toBeGreaterThan(0.1);
+      rides3d.update(w, 5.0, 0.85, 20, 20, 64);
+      expect(rides3d.lastTubeCount).toBe(0);
     } finally {
       rides3d.dispose();
     }

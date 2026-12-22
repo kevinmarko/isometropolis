@@ -3046,8 +3046,9 @@ progress.sys-progress::-moz-progress-bar {
   max-height: 75dvh;
   padding: 0;
   border-radius: 10px;
-  border: 1px solid var(--border-strong);
-  background: var(--bg-panel);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(12, 17, 26, 0.99);
+  backdrop-filter: blur(12px);
   color: var(--text-main);
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.72);
 }
@@ -3098,15 +3099,15 @@ progress.sys-progress::-moz-progress-bar {
 .atmo-modifiers-summary {
   padding: 8px 10px;
   border-radius: 7px;
-  background: rgba(15, 23, 42, 0.72);
+  background: rgba(15, 23, 42, 0.98);
   border: 1px solid var(--border-subtle);
   font-size: 11.5px;
   line-height: 1.45;
-  color: var(--text-muted);
+  color: #cbd5e1;
 }
 
 .atmo-modifiers-summary strong {
-  color: var(--text-main);
+  color: #f8fafc;
 }
 
 .dilemma-dialog {
@@ -3328,15 +3329,39 @@ dialog[popover='manual'].follow-cam-card:is(:popover-open, .\:popover-open) {
   left: 50%;
   transform: translateX(-50%);
   display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  max-width: calc(100vw - 24px);
   padding: 8px 12px;
   border-radius: 10px;
-  background: rgba(21, 23, 26, 0.94);
+  background: rgba(15, 20, 30, 0.96);
   border: 1px solid var(--border-accent);
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.72);
   z-index: 60;
+}
+
+.photo-bar-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.photo-bar-row .mini-btn,
+.photo-bar-row select.mini-btn,
+.photo-bar-row .photo-sun-wrap {
+  height: 28px;
+  min-height: 28px;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+}
+
+.photo-bar-row .photo-sun-label {
+  height: 22px;
+  min-height: 22px;
 }
 
 body.photo-mode .viewport-wrap {
@@ -3955,6 +3980,42 @@ body:has(#underground-bar:is(:popover-open, .\:popover-open)) .milestone-banner 
 #casino-theme-card { width: 348px; }
 #casino-theme-toolbar { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 #casino-theme-toolbar button:last-child:nth-child(odd) { grid-column: auto; }
+#reuse-target-card {
+  width: auto;
+  min-width: 340px;
+  max-width: calc(100% - 80px);
+  padding: 8px 12px;
+  gap: 6px;
+}
+#reuse-target-card .road-picker-head {
+  flex-direction: row;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+#reuse-target-toolbar {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 5px;
+}
+#reuse-target-toolbar button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-block-size: 28px;
+  padding: 4px 8px;
+  font-size: 11px;
+}
+.reuse-fee-pill {
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(250, 204, 21, 0.16);
+  border: 1px solid rgba(250, 204, 21, 0.38);
+  color: #fde047;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1.25;
+}
 body.photo-mode .picker-float { display: none; }
 @media (max-width: 1400px) {
   .tool-hint-pill {
@@ -5504,6 +5565,31 @@ dialog.map-gen-dialog {
 .photo-mode-bar.controls-hidden {
   opacity: 0;
   pointer-events: none;
+}
+
+.photo-sun-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(15, 23, 42, 0.72);
+  font-size: 11px;
+}
+
+.photo-sun-slider {
+  width: 92px;
+  accent-color: #e5b454;
+  cursor: pointer;
+}
+
+.photo-sun-label {
+  min-width: 44px;
+  text-align: right;
+  font-size: 11px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 body.photo-filter-golden #city-canvas-3d,

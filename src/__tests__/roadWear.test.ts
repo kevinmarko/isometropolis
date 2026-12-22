@@ -293,7 +293,9 @@ describe('road wear (vertex colour only)', () => {
     });
 
     it('leaves sidewalks, kerbs and markings untouched', () => {
-      const carriageway = new Set<number>([...streetIdx, ...avenueIdx]);
+      const gutterStreet: RGB = [BASE_STREET[0] * 0.86, BASE_STREET[1] * 0.86, BASE_STREET[2] * 0.86];
+      const gutterAvenue: RGB = [BASE_AVENUE[0] * 0.86, BASE_AVENUE[1] * 0.86, BASE_AVENUE[2] * 0.86];
+      const carriageway = new Set<number>([...streetIdx, ...avenueIdx, ...withAnyColour(off, [gutterStreet, gutterAvenue])]);
       let untouched = 0;
       for (let i = 0; i < off.n; i++) {
         if (carriageway.has(i)) continue;
@@ -384,7 +386,10 @@ describe('road wear (vertex colour only)', () => {
       // the sloped tiles really are sloped: the street's carriageway is not one height
       expect(new Set(idx.map((i) => off.pos[i * 3 + 1].toFixed(5))).size).toBeGreaterThan(2);
       expectFollowsField(on, idx, BASE_STREET);
-      const carriageway = new Set(idx);
+      const gutterStreet: RGB = [BASE_STREET[0] * 0.86, BASE_STREET[1] * 0.86, BASE_STREET[2] * 0.86];
+      const gutterIdx = withColour(off, gutterStreet);
+      expectFollowsField(on, gutterIdx, gutterStreet);
+      const carriageway = new Set([...idx, ...gutterIdx]);
       for (let i = 0; i < off.n; i++) {
         if (carriageway.has(i)) continue;
         expect(on.col[i * 3]).toBe(off.col[i * 3]);
@@ -448,7 +453,10 @@ describe('road wear (vertex colour only)', () => {
       const idx = withColour(off, BASE_STREET);
       expect(idx.length).toBeGreaterThan(40);
       expectFollowsField(on, idx, BASE_STREET);
-      const carriageway = new Set(idx);
+      const gutterStreet: RGB = [BASE_STREET[0] * 0.86, BASE_STREET[1] * 0.86, BASE_STREET[2] * 0.86];
+      const gutterIdx = withColour(off, gutterStreet);
+      expectFollowsField(on, gutterIdx, gutterStreet);
+      const carriageway = new Set([...idx, ...gutterIdx]);
       for (let i = 0; i < off.n; i++) {
         if (carriageway.has(i)) continue;
         expect(on.col[i * 3]).toBe(off.col[i * 3]);

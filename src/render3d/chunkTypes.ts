@@ -47,6 +47,8 @@ export interface ChunkBuildContext {
   y1: number;
   season: Season;
   batches: ChunkBatches;
+  /** Optional override (e.g. Photo Mode seasonOverride) so Winter renders snowy even on a mild-winter year. */
+  snowyWinter?: boolean;
   /** When true (live 3D renderer), drawbridge bascule leaves are rendered & animated by `KineticInfra3D` instead of static road chunks. */
   dynamicDrawbridgeLeaves?: boolean;
 }

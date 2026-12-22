@@ -2,7 +2,7 @@
  * Custom materials for dynamic 3D vehicles, V-shaped water wakes, and curved night light trails.
  */
 import * as THREE from 'three';
-import { getNightUniform, getTimeUniform, patchFocusDim } from '../materials3d.ts';
+import { getNightUniform, getSideShadeUniform, getTimeUniform, getWeatherUniforms, patchFocusDim } from '../materials3d.ts';
 import { peopleGlslHeader } from './peopleLook.ts';
 
 let vehicleMat: THREE.MeshStandardMaterial | null = null;
@@ -49,14 +49,20 @@ export function getDynamicVehicleMaterial(): THREE.MeshStandardMaterial {
   });
 
   mat.onBeforeCompile = (shader) => {
+    const wx = getWeatherUniforms();
     shader.uniforms.uNight = getNightUniform();
     shader.uniforms.uTime = getTimeUniform();
     shader.uniforms.uWindowGlow = { value: new THREE.Color('#ffd078') };
+    shader.uniforms.uCloud = wx.uCloud;
+    shader.uniforms.uWet = wx.uWet;
+    shader.uniforms.uLightning = wx.uLightning;
+    shader.uniforms.uWxSky = wx.uWxSky;
+    shader.uniforms.uSideShade = getSideShadeUniform();
 
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
-        '#include <common>\nattribute float aEmis;\nattribute float aTint;\nattribute vec3 aLimb;\nattribute float aSwing;\nvarying float vEmis;\n' + peopleGlslHeader()
+        '#include <common>\nattribute float aEmis;\nattribute float aTint;\nattribute vec3 aLimb;\nattribute float aSwing;\nvarying float vEmis;\nvarying vec3 vDynWPos;\nvarying float vDynTint;\n' + peopleGlslHeader()
       )
       .replace(
         '#include <beginnormal_vertex>',
@@ -103,7 +109,13 @@ if (abs(aLimb.x) > 0.001) {
     transformed.z = aLimb.z + py * ds + pz * dc;
   }
 }
-if (dynHide > 0.5) transformed = vec3(0.0, 0.05, 0.0);`
+if (dynHide > 0.5) transformed = vec3(0.0, 0.05, 0.0);
+vDynTint = aTint;
+vec4 dynWLocal = vec4(transformed, 1.0);
+#ifdef USE_INSTANCING
+  dynWLocal = instanceMatrix * dynWLocal;
+#endif
+vDynWPos = (modelMatrix * dynWLocal).xyz;`
       )
       .replace(
         '#include <color_vertex>',
@@ -132,7 +144,61 @@ if (aTint > 1.5) dynHide = float(((int(aTint + 0.5) - 2) >> 3) & 1); // no tint:
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nuniform float uNight;\nuniform float uTime;\nuniform vec3 uWindowGlow;\nvarying float vEmis;'
+        `#include <common>
+uniform float uNight;
+uniform float uTime;
+uniform vec3 uWindowGlow;
+uniform float uCloud;
+uniform float uWet;
+uniform float uLightning;
+uniform vec3 uWxSky;
+uniform vec3 uSideShade;
+varying float vEmis;
+varying vec3 vDynWPos;
+varying float vDynTint;
+float dynH(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float dynN(vec2 p){ vec2 i=floor(p); vec2 f=fract(p); f=f*f*(3.0-2.0*f);
+  return mix(mix(dynH(i),dynH(i+vec2(1.0,0.0)),f.x), mix(dynH(i+vec2(0.0,1.0)),dynH(i+vec2(1.0,1.0)),f.x), f.y); }`
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+if (uCloud > 0.001) {
+  vec2 dynCp = vDynWPos.xz * 0.032 + vec2(uTime * 0.021, uTime * 0.009);
+  float dynCn = dynN(dynCp) * 0.62 + dynN(dynCp * 2.3 + 7.1) * 0.38;
+  diffuseColor.rgb *= 1.0 - uCloud * 0.3 * smoothstep(0.46, 0.68, dynCn);
+}`
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+float dynIsVeh = 1.0 - step(1.5, vDynTint);
+vec3 dynUp = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+float dynUpN = clamp(dot(normal, dynUp), 0.0, 1.0);
+float dynWetM = uWet * smoothstep(0.15, 0.92, dynUpN) * dynIsVeh;
+if (dynWetM > 0.001) {
+  diffuseColor.rgb *= 1.0 - dynWetM * 0.14 * (1.0 - step(0.05, vEmis));
+  roughnessFactor = mix(roughnessFactor, 0.16, dynWetM * 0.85);
+}
+float dynVLen = length(vViewPosition);
+vec3 dynV = dynVLen > 1e-6 ? vViewPosition / dynVLen : vec3(0.0, 0.0, 1.0);
+float dynFresBase = max(1.0 - clamp(abs(dot(normal, dynV)), 0.0, 1.0), 0.0);
+float dynFres = dynFresBase * dynFresBase;
+float dynLum = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+float dynPaintMask = smoothstep(0.025, 0.09, dynLum);
+float dynBodyMask = dynIsVeh * (1.0 - step(0.05, vEmis)) * dynPaintMask;
+if (dynBodyMask > 0.01) {
+  float dynDay = (1.0 - dynNightOn) * (1.0 - uCloud * 0.55);
+  vec3 dynSunW = normalize(vec3(uSideShade.x, 0.62, uSideShade.y));
+  vec3 dynSunV = normalize((viewMatrix * vec4(dynSunW, 0.0)).xyz);
+  vec3 dynHVec = normalize(dynSunV + dynV);
+  float dynSpec = pow(max(dot(normal, dynHVec), 0.0), 28.0);
+  totalEmissiveRadiance += uWxSky * (dynBodyMask * dynFres * (0.14 * dynDay + 0.16 * dynWetM));
+  totalEmissiveRadiance += vec3(1.0, 0.96, 0.88) * (dynBodyMask * dynSpec * dynDay * (0.18 + 0.14 * dynWetM));
+}
+if (uLightning > 0.001 && dynWetM > 0.001) {
+  totalEmissiveRadiance += vec3(0.76, 0.88, 1.05) * (uLightning * dynWetM * (0.30 + 0.70 * dynFres) * 0.65);
+}`
       )
       .replace(
         'vec3 totalEmissiveRadiance = emissive;',

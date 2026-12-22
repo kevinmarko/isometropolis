@@ -71,6 +71,8 @@ const ARCH_MAP: Partial<Record<UnitRole, ArchetypeId>> = {
   // [/feat-budget-emergency]
   hearse: 'hearse',
   sanitation_truck: 'sanitation_truck',
+  dump_truck: 'dump_truck',
+  school_bus: 'school_bus',
   delivery_van: 'delivery_van',
   ferry: 'ferry',
   cargo_ship: 'cargo_ship',
@@ -741,6 +743,8 @@ function is3DRenderedUnitRole(role: UnitRole): boolean {
     // [/feat-budget-emergency]
     role === 'hearse' ||
     role === 'sanitation_truck' ||
+    role === 'dump_truck' ||
+    role === 'school_bus' ||
     role === 'delivery_van' ||
     role === 'ferry' ||
     role === 'cargo_ship' ||
@@ -792,6 +796,7 @@ export class TransitManager {
   public readonly busOccupancy = new CarOccupancy(256);
   private readonly trailPts = new Float32Array(TRAIL_SLOTS * 3);
   private readonly heightScratch: HeightSample = { y: 0, hidden: false };
+  private readonly unitLightState = { brakeHold: 0, signalPhase: 0 };
   private readonly lineUnitCounts = new Map<string, number>();
   private readonly lineTint = new Map<string, number>();
   /** Rail lines that run under a viaduct somewhere: line id to the tiles where they stay on the ground. */
@@ -1400,6 +1405,8 @@ export class TransitManager {
         // [/feat-budget-emergency]
         u.role === 'hearse' ||
         u.role === 'sanitation_truck' ||
+        u.role === 'dump_truck' ||
+        u.role === 'school_bus' ||
         u.role === 'delivery_van'
       ) {
         laneOff = getRightHandLaneOffset(tile, layerHint, 1);
@@ -1442,6 +1449,9 @@ export class TransitManager {
           u.role === 'repair_crew' ||
           // [/feat-budget-emergency]
           u.role === 'hearse' ||
+          u.role === 'sanitation_truck' ||
+          u.role === 'dump_truck' ||
+          u.role === 'school_bus' ||
           u.role === 'delivery_van')
       ) {
         track.histAccum += stepDt;
@@ -1496,10 +1506,32 @@ export class TransitManager {
         if (!arch) continue;
         // Police only run the light bar while answering a call; on patrol it stays dark.
         if (arch === 'police_car' && u.orderTargetId !== undefined) arch = 'police_car_code3';
+        if (arch === 'dump_truck' && u.carryType !== 'none') arch = 'dump_truck_loaded';
         const tint = unitTint ?? (u.role === 'tram' ? 0xe6b333 : civColor);
-        emitter.emitVehicle(arch, px, py, pz, track.hx, 0, track.hz, tint, 1);
-        // [review-fix] responding emergency / repair vehicles flash a readable glow dot at the bar (idle ones stay dark)
-        if (isRespondingUnit(u.orderTargetId)) emitEmergencyBar(emitter, arch, px, py, pz, track.hx, track.hz, timeSec, u.id * 0.37, nightFactor);
+        let hy = 0;
+        if (!isWater && !isAir && laneOff !== 0) {
+          sampleWorldHeight(mesh, tiles, px + track.hx * 0.18, pz + track.hz * 0.18, layerHint, this.heightScratch);
+          if (!this.heightScratch.hidden) {
+            hy = clamp((this.heightScratch.y - py) / 0.18, -0.45, 0.45);
+          }
+        }
+        emitter.emitVehicle(arch, px, py, pz, track.hx, hy, track.hz, tint, 1);
+        const uls = !isWater && !isAir ? VEHICLE_LIGHTS[arch] : undefined;
+        if (uls) {
+          this.unitLightState.brakeHold = u.state === 'work' || u.state === 'idle' ? 0.2 : 0;
+          this.unitLightState.signalPhase = u.id * 0.41;
+          emitVehicleLights(emitter, this.unitLightState, uls, px, py, pz, track.hx, hy, track.hz, 0, timeSec, nightFactor);
+        }
+        const stopNear = Math.hypot(u.tx - u.x, u.ty - u.y) < 3.0;
+        const beaconActive =
+          isRespondingUnit(u.orderTargetId) ||
+          ((u.role === 'sanitation_truck' || u.role === 'dump_truck') && (u.state === 'work' || u.carryType !== 'none')) ||
+          (u.role === 'school_bus' && (u.state === 'work' || u.state === 'return') && stopNear);
+        const withStrobePool = u.role !== 'dump_truck' || u.state === 'work';
+        if (beaconActive) emitEmergencyBar(emitter, arch, px, py, pz, track.hx, track.hz, timeSec, u.id * 0.37, nightFactor, withStrobePool);
+        if (nightFactor > 0.2 && laneOff !== 0) {
+          emitter.emitHeadlightPool?.(px, py, pz, track.hx, hy, track.hz, 0.05);
+        }
 
         // Emit Kelvin V-wakes behind moving water vessels only (validating wake emission coord in navigable water)
         if (isWater && track.wakeActive > 0.1) {
@@ -1607,13 +1639,10 @@ export class TransitManager {
 
         // Right-hand running: forward trips on one track, return trips on the other; trains and trams cross to
         // the centreline over the last TERMINUS_CROSSOVER tiles so changing ends at a terminus has no jump.
-        // Buses swing to the centre of the street the same way before turning round at a terminus.
-        let fade = 1;
-        if (mode !== 'ferry') {
-          const dEnd = Math.min(sC - ts.minS, ts.maxS - sC);
-          fade = clamp(dEnd / TERMINUS_CROSSOVER, 0, 1);
-          fade = fade * fade * (3 - 2 * fade);
-        }
+        // Buses and ferries swing to the centre the same way before turning round at a terminus.
+        const dEnd = Math.min(sC - ts.minS, ts.maxS - sC);
+        let fade = clamp(dEnd / TERMINUS_CROSSOVER, 0, 1);
+        fade = fade * fade * (3 - 2 * fade);
 
         // Turning vehicles (bus, ferry) turn round during the terminus dwell: the whole formation (an articulated
         // bus and its trailer) swings 180 degrees about the stop point, from the arrival layout to the departure
@@ -1673,6 +1702,8 @@ export class TransitManager {
             const tileX = clamp(Math.floor(cx0), 0, MAP_SIZE - 1);
             const tileY = clamp(Math.floor(cz0), 0, MAP_SIZE - 1);
             lat = dir * fade * getRightHandLaneOffset(tiles[tileY]?.[tileX], ts.layerHint, 1);
+          } else if (mode === 'ferry') {
+            lat = dir * 0.24 * fade;
           }
           const px = cx0 + rx * lat;
           const pz = cz0 + rz * lat;

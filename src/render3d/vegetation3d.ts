@@ -317,7 +317,7 @@ export interface TuftEnv {
  */
 export function planGrassTufts(ctx: ChunkBuildContext, env?: TuftEnv): TuftPlan[] {
   const { tiles, mesh, x0, y0, x1, y1, season } = ctx;
-  if (season === 'Winter' && (typeof ctx.state?.getSnowyWinter !== 'function' || ctx.state.getSnowyWinter())) return [];
+  if (season === 'Winter' && (ctx.snowyWinter ?? (typeof ctx.state?.getSnowyWinter !== 'function' || ctx.state.getSnowyWinter()))) return [];
   const pal = getClimateTerrainPalette(ctx.state?.climate);
   const surfH = env?.surfH ?? makeSurfaceHeightSampler(mesh, tiles);
   const onStream = env?.onStream ?? streamBedTest(tiles, mesh, Math.floor(y0 / CHUNK) * CHUNKS_PER_SIDE + Math.floor(x0 / CHUNK));
@@ -391,7 +391,7 @@ export function emitGrassTuft(g: GeoBatch, p: TuftPlan, sway = 0): void {
 export function buildVegetationChunk(ctx: ChunkBuildContext): void {
   const { tiles, mesh, x0, y0, x1, y1, season } = ctx;
   const vPal = getClimateVegetationPalette(ctx.state?.climate);
-  const snowyWinter = season === 'Winter' && (typeof ctx.state?.getSnowyWinter !== 'function' || ctx.state.getSnowyWinter());
+  const snowyWinter = season === 'Winter' && (ctx.snowyWinter ?? (typeof ctx.state?.getSnowyWinter !== 'function' || ctx.state.getSnowyWinter()));
   const g = ctx.batches.solid;
   const gg = ctx.batches.ground;
   // Wild trees use a near/far LOD pair when the renderer provides one (park trees always stay full detail in `solid`)

@@ -149,6 +149,7 @@ import { protectionStatus } from '../sim/incidents.ts';
 import { eventAtTile, isEventVenue } from '../sim/events.ts';
 import { venueEventDetailHtml } from './eventsView.ts';
 import { campusSynergyInspectorText } from '../sim/campusSynergy.ts';
+import { REUSE_SOURCES, reuseFee } from '../sim/cleanTech/adaptiveReuse.ts';
 import { themeParkSynergyInspectorText } from '../sim/themeParkSynergy.ts';
 import { getTourismInfrastructureUpkeep } from '../sim/tourism.ts';
 // [feat-aviation]
@@ -172,10 +173,12 @@ import './panel.css';
 import { OVERLAY_COPY, showsTrafficTools } from './overlayGroups.ts';
 import { terrainEffectsText } from './terrainCombatTips.ts';
 import { disposalCapacityPerTick } from '../sim/utilities/waste.ts';
+import { educationInspectorText } from '../sim/education.ts';
 import { UTILITY_LAYER_LEGEND, getUtilityLayer, type UtilityLayer } from '../render/utilityOverlay.ts';
 import { utilityInspectorInfo } from './utilityReport.ts';
 import { MilestoneBanner } from './milestoneBanner.ts';
 import {
+  AdaptiveReuseChoice,
   ArtifactTheme,
   CameraRotation,
   CivDoctrine,
@@ -455,6 +458,8 @@ export class HudView {
   private trafficLensSlot = document.getElementById('traffic-lens-slot');
   private serviceKindPicker = document.getElementById('service-kind-picker');
   private utilityLayerPicker = document.getElementById('utility-layer-picker');
+  private landValueLayerPicker = document.getElementById('land-value-layer-picker');
+  private landValueSubMode: 'landValue' | 'pollution' = 'landValue';
   private roadStyleCard = document.getElementById('road-style-card')!;
   private roadPickerMeta = document.getElementById('road-picker-meta')!;
   private militaryCommandCard = document.getElementById('military-command-card')!;
@@ -462,12 +467,14 @@ export class HudView {
   private plazaStyleCard = document.getElementById('plaza-style-card');
   private canalStyleCard = document.getElementById('canal-style-card');
   private parkCapStyleCard = document.getElementById('park-cap-picker-card');
+  private reuseTargetCard = document.getElementById('reuse-target-card');
   private casinoThemeCard = document.getElementById('casino-theme-card')!;
   private districtBrushCard = document.getElementById('district-brush-card')!;
   private parkPickerMeta = document.getElementById('park-picker-meta')!;
   private plazaPickerMeta = document.getElementById('plaza-picker-meta');
   private canalPickerMeta = document.getElementById('canal-picker-meta');
   private parkCapPickerMeta = document.getElementById('park-cap-picker-meta');
+  private reuseTargetMeta = document.getElementById('reuse-target-meta');
   private militaryPickerMeta = document.getElementById('military-picker-meta')!;
   private milSquadStatus = document.getElementById('mil-squad-status')!;
   private milRelicsCount = document.getElementById('mil-relics-count')!;
@@ -787,7 +794,7 @@ export class HudView {
         : '🎨 Mini-Park Builder Minigame';
     if (nextText !== this.lastTpBtnText) {
       this.lastTpBtnText = nextText;
-      const span = btn.querySelector('span');
+      const span = typeof btn.querySelector === 'function' ? btn.querySelector('span') : null;
       if (span) span.textContent = nextText;
       else btn.textContent = nextText;
     }
@@ -1055,6 +1062,7 @@ export class HudView {
     if (this.plazaStyleCard) this.plazaStyleCard.hidden = tool !== 'civ_plaza';
     if (this.canalStyleCard) this.canalStyleCard.hidden = tool !== 'civ_canal' && tool !== 'civ_canal_footbridge';
     if (this.parkCapStyleCard) this.parkCapStyleCard.hidden = tool !== 'civ_park_cap';
+    if (this.reuseTargetCard) this.reuseTargetCard.hidden = tool !== 'civ_adapt_reuse';
     this.casinoThemeCard.hidden = tool !== 'civ_neon_casino';
     this.districtBrushCard.hidden = tool !== 'paint_district' && tool !== 'erase_district';
     if (!this.districtBrushCard.hidden && state) this.syncDistrictBrush(state);
@@ -1066,6 +1074,9 @@ export class HudView {
     }
     if (tool === 'civ_park_cap' && state) {
       this.syncParkCapStyleSelection(state.activeParkCapStyle);
+    }
+    if (tool === 'civ_adapt_reuse' && state) {
+      this.syncReuseTargetSelection(state.activeReuseTarget);
     }
     if (state && isMilitaryTool(tool)) {
       this.syncMilitaryCommand(state);
@@ -1449,6 +1460,7 @@ export class HudView {
     }
     if (this.serviceKindPicker) this.serviceKindPicker.hidden = mode !== 'services';
     if (this.utilityLayerPicker) this.utilityLayerPicker.hidden = mode !== 'utilities';
+    if (this.landValueLayerPicker) this.landValueLayerPicker.hidden = mode !== 'land_value';
     if (this.trafficLensSlot) this.trafficLensSlot.hidden = !showsTrafficTools(mode);
     const copy = mode === 'none' ? undefined : OVERLAY_COPY[mode];
     if (this.legendTitle) this.legendTitle.textContent = copy ? copy.label : '';
@@ -1462,6 +1474,7 @@ export class HudView {
       this.legendGrad.style.background = def.gradient;
       this.legendHigh.textContent = def.highLabel;
       if (mode === 'utilities') this.syncUtilityLayerSelection(getUtilityLayer());
+      if (mode === 'land_value') this.syncLandValueSubMode(this.landValueSubMode);
     }
     this.renderLayerFix();
   }
@@ -1475,6 +1488,29 @@ export class HudView {
     if (html === this.lastLayerFixHtml) return;
     this.lastLayerFixHtml = html;
     slot.innerHTML = html;
+  }
+
+  /** Marks the Land Value / Smog sub-picker and updates the legend ramp and copy. */
+  public syncLandValueSubMode(sub: 'landValue' | 'pollution'): void {
+    this.landValueSubMode = sub;
+    const buttons = document.querySelectorAll<HTMLButtonElement>('#land-value-layer-picker button[data-land-value-mode]');
+    for (const btn of buttons) btn.setAttribute('aria-checked', String(btn.dataset.landValueMode === sub));
+    if (this.activeOverlay !== 'land_value') return;
+    if (sub === 'pollution') {
+      if (this.legendTitle) this.legendTitle.textContent = 'Smog & Pollution';
+      if (this.legendNote) {
+        this.legendNote.textContent = 'Industrial fumes and heavy traffic smog. Parks, clean power and eco districts clear it.';
+      }
+      this.legendLow.textContent = 'Clean Air';
+      this.legendGrad.style.background = 'linear-gradient(90deg, rgba(148,163,184,0.45) 0%, #f2c738 25%, #f56b24 60%, #eb2e8f 100%)';
+      this.legendHigh.textContent = 'Heavy Smog';
+    } else {
+      if (this.legendTitle) this.legendTitle.textContent = OVERLAY_COPY.land_value.label;
+      if (this.legendNote) this.legendNote.textContent = OVERLAY_COPY.land_value.says;
+      this.legendLow.textContent = 'Low value';
+      this.legendGrad.style.background = 'linear-gradient(90deg, #ad4d0f 0%, #c29438 38%, #29bdf5 62%, #a84dfa 100%)';
+      this.legendHigh.textContent = 'Prime District';
+    }
   }
 
   /** Marks the Utilities overlay's picked layer and retitles its legend (power / water / contamination / trash). */
@@ -1648,6 +1684,27 @@ export class HudView {
     if (this.parkCapPickerMeta) {
       const d = PARK_CAP_STYLE_DEFS[style];
       if (this.parkCapPickerMeta.textContent !== d.label) this.parkCapPickerMeta.textContent = d.label;
+    }
+  }
+
+  public syncReuseTargetSelection(target: AdaptiveReuseChoice): void {
+    const btns = document.querySelectorAll<HTMLButtonElement>('#reuse-target-toolbar button[data-reuse-target]');
+    for (const btn of btns) {
+      const id = btn.dataset.reuseTarget as AdaptiveReuseChoice | undefined;
+      if (!id) continue;
+      const pressed = String(id === target);
+      if (btn.getAttribute('aria-pressed') !== pressed) btn.setAttribute('aria-pressed', pressed);
+    }
+    if (this.reuseTargetMeta) {
+      const label =
+        target === 'auto'
+          ? 'Context Auto'
+          : target === 'loft_apartments'
+            ? `${STRUCTURE_DEFS.loft_apartments.label} (${reuseFee('loft_apartments')}🪙)`
+            : target === 'gallery_loft'
+              ? `${STRUCTURE_DEFS.gallery_loft.label} (${reuseFee('gallery_loft')}🪙)`
+              : `${STRUCTURE_DEFS.craft_market.label} (${reuseFee('craft_market')}🪙)`;
+      if (this.reuseTargetMeta.textContent !== label) this.reuseTargetMeta.textContent = label;
     }
   }
 
@@ -1997,6 +2054,7 @@ export class HudView {
       ['civ_post_office', 'post_office'],
       ['civ_war_memorial', 'war_memorial'],
       ['civ_museum', 'museum'],
+      ['civ_high_school', 'high_school'],
       ['civ_arena', 'arena'],
       ['civ_art_museum', 'art_museum'],
       ['civ_natural_history_museum', 'natural_history_museum'],
@@ -3587,6 +3645,25 @@ export class HudView {
             `+16 Land Value r=5 · +5 Mayor Approval · Zero upkeep (${ownerCiv?.mayorReport?.approval ?? 65}% approval)`
           )
         : '';
+    const eduSummaryText = educationInspectorText(tile, ownerCiv, (x, y) => state.tiles[y]?.[x]);
+    const eduInspectorRow = eduSummaryText ? row('🎓 Education', esc(eduSummaryText)) : '';
+    const isWasteFacility =
+      tile.structure === 'landfill' ||
+      tile.structure === 'recycling_center' ||
+      tile.structure === 'compost_yard' ||
+      tile.structure === 'incinerator' ||
+      tile.structure === 'plasma_gasifier';
+    let wasteFleetRow = '';
+    if (isWasteFacility && ownerCiv) {
+      let compactors = 0;
+      let dumpTrucks = 0;
+      for (const u of state.units) {
+        if (u.hp <= 0 || u.civId !== ownerCiv.id) continue;
+        if (u.role === 'sanitation_truck') compactors++;
+        else if (u.role === 'dump_truck') dumpTrucks++;
+      }
+      wasteFleetRow = row('🚛 Sanitation Fleet', `${compactors} Compactor${compactors === 1 ? '' : 's'} · ${dumpTrucks} Dump Truck${dumpTrucks === 1 ? '' : 's'}`);
+    }
     const seaRow = isCoastalLowlandTile(state.tiles, tile)
       ? row(
           '🌊 Coastal Tide',
@@ -3601,8 +3678,25 @@ export class HudView {
               })`
         )
       : '';
+    const distNeighReport =
+      district && ownerCiv?.neighborhoodReport?.districtReports
+        ? ownerCiv.neighborhoodReport.districtReports.find((r) => r.districtId === district.id)
+        : undefined;
+    const districtTraitText =
+      distNeighReport && ((distNeighReport.emergentTraits?.length ?? 0) > 0 || (distNeighReport.housingPressurePct ?? 0) > 0)
+        ? `${(distNeighReport.emergentTraits ?? []).map((tr) => `${tr.icon}${tr.label}`).join(' · ')}${(distNeighReport.emergentTraits?.length ?? 0) > 0 ? ' · ' : ''}Housing Pressure ${distNeighReport.housingPressurePct ?? 0}% (Commute ×${(distNeighReport.commuterDemandMult ?? 1).toFixed(2)})`
+        : '';
+    const reuseDiscoverRow =
+      isBuilt &&
+      tile.ownerCivId === state.chosenCivId &&
+      tile.buildProgress >= 100 &&
+      (ownerCiv?.era ?? 1) >= 2 &&
+      REUSE_SOURCES.has(tile.structure)
+        ? row('🔄 Adaptive Reuse', 'Eligible — use Adapt Old Building to convert into Lofts, Gallery, or Craft Market.')
+        : '';
     const summaryRows = [
       tile.ownerCivId !== state.chosenCivId ? row('Realm', esc(owner)) : '',
+      districtTraitText ? row('Ward Identity', esc(districtTraitText)) : '',
       // First in the list for a bare seam and for a Coal Mine alike, so the player always finds it in the same place.
       coalSeamText ? row('Resources', esc(coalSeamText)) : '',
       oilFieldText ? row('Resources', esc(oilFieldText)) : '',
@@ -3617,10 +3711,12 @@ export class HudView {
       worldArchRow,
       designActionsRow,
       campusInspectorRow,
+      eduInspectorRow,
       themeParkInspectorRow,
       tourismImpactRow,
       ecoInspectorRow,
       cleanTechRows,
+      reuseDiscoverRow,
       cohortInspectorRow,
       ruinsInspectorRow,
       nonRoadSurgeRow,
@@ -3629,6 +3725,7 @@ export class HudView {
       serviceLoadRow,
       supplyInspectorRow,
       utilityRow ? row(esc(utilityRow.label), esc(utilityRow.value)) : '',
+      wasteFleetRow,
       constructionInspectorRow,
       isBuilt
         ? row('Build / HP', `${Math.round(tile.buildProgress)}% · ${Math.ceil(tile.hp)}/${tile.maxHp}${esc(housingInfo)}`)
@@ -3636,14 +3733,6 @@ export class HudView {
       row('Status', esc(hazard)),
       isBuilt ? row('Services', esc(serviceSummary)) : '',
     ].join('');
-    const distNeighReport =
-      district && ownerCiv?.neighborhoodReport?.districtReports
-        ? ownerCiv.neighborhoodReport.districtReports.find((r) => r.districtId === district.id)
-        : undefined;
-    const districtTraitText =
-      distNeighReport && ((distNeighReport.emergentTraits?.length ?? 0) > 0 || (distNeighReport.housingPressurePct ?? 0) > 0)
-        ? `${(distNeighReport.emergentTraits ?? []).map((tr) => `${tr.icon}${tr.label}`).join(' · ')}${(distNeighReport.emergentTraits?.length ?? 0) > 0 ? ' · ' : ''}Housing Pressure ${distNeighReport.housingPressurePct ?? 0}% (Commute ×${(distNeighReport.commuterDemandMult ?? 1).toFixed(2)})`
-        : '';
     const detailRows = [
       row('Terrain / Elev', `${esc(tile.terrain)} · Lv ${tile.elevation}`),
       tile.ownerCivId === state.chosenCivId ? row('Realm', esc(owner)) : '',
@@ -3654,7 +3743,6 @@ export class HudView {
             ? ` <button type="button" class="mini-btn" data-inspector-action="district-manage" data-district-id="${district.id}" title="Make this the active district, arm the District+ brush and show its settings">Manage</button>`
             : '')
       ),
-      districtTraitText ? row('Ward Identity', esc(districtTraitText)) : '',
       row('Zone Layer', esc(zoneText)),
       tile.buildingRot !== undefined ? row('Orientation', `${tile.buildingRot * 90}°`) : '',
       row('Fertility / Moist', `${tile.fertility}% / ${tile.moisture}%`),

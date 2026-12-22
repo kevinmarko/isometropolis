@@ -2,7 +2,7 @@
  * Articulated 3D people, units, wildlife, and ambient sidewalk/plaza/park/quay pedestrians
  * for DynamicLayer3D. Zero per-frame heap allocations in update().
  */
-import { MAP_SIZE, StructureType, Tile, UnitAgent, UnitRole } from '../../types.ts';
+import { MAP_SIZE, Season, StructureType, Tile, UnitAgent, UnitRole } from '../../types.ts';
 import type { WorldState } from '../../sim/engine.ts';
 import { isUnitGarrisoned } from '../../sim/units.ts';
 import { pendingHitHp, stillDying } from '../../sim/war/hitHold.ts';
@@ -16,6 +16,7 @@ import { isNaturalTile, terrainSurfaceHeightAt } from '../terrainField.ts';
 import { getRoadDeckHeightAt, roadWidthSpec, surfaceRoadYAt } from '../roads/splines.ts';
 import { frontRot } from '../buildings/kit.ts';
 import { isRideOperating } from '../buildings/ridePaths.ts';
+import { getLiveWeatherState } from '../materials3d.ts';
 import { precipitationAt } from '../fx/weather3d.ts';
 import { ArchetypeId, DynamicEmitter, POOL_CAPS } from './types.ts';
 import {
@@ -232,6 +233,70 @@ function smoothstep01(t: number): number {
   return c * c * (3 - 2 * c);
 }
 
+export interface PedestrianCadence {
+  streetKeep: number;
+  parkKeep: number;
+  beachKeep: number;
+  beachAllowed: boolean;
+  waterParkAllowed: boolean;
+  speedMult: number;
+}
+
+/** Weather- and time-of-day pedestrian & beach/water-park attendance rules (no winter/midnight beachgoers). */
+export function pedestrianCadenceFactor(
+  season: Season,
+  nightFactor: number,
+  rain: number,
+  snow: number,
+  activeDisaster?: WorldState['activeDisaster']
+): PedestrianCadence {
+  const nf = clamp(Number.isFinite(nightFactor) ? nightFactor : 0, 0, 1);
+  const rn = clamp(Number.isFinite(rain) ? rain : 0, 0, 1);
+  const sn = clamp(Number.isFinite(snow) ? snow : 0, 0, 1);
+  const kind = activeDisaster?.kind;
+  const stage = activeDisaster?.stage;
+  const severeStorm = (kind === 'blizzard' || kind === 'hurricane') && (stage === 'impact' || stage === 'warning');
+  const quakeImpact = kind === 'earthquake' && stage === 'impact';
+
+  const beachAllowed = season !== 'Winter' && nf <= 0.55 && rn <= 0.35 && sn <= 0.15 && !severeStorm && !quakeImpact;
+  const waterParkAllowed = season !== 'Winter' && nf <= 0.65 && rn <= 0.45 && sn <= 0.15 && !severeStorm && !quakeImpact;
+
+  let streetKeep = 1.0 * (1 - rn * 0.45) * (1 - sn * 0.55) * (1 - nf * 0.42);
+  let parkKeep = 1.0 * (1 - rn * 0.72) * (1 - sn * 0.65) * (1 - nf * 0.65);
+  let beachKeep = beachAllowed ? 1.0 * (1 - rn * 0.55) * (1 - nf * 0.35) : 0;
+  let speedMult = 1.0;
+
+  if (kind === 'blizzard' || kind === 'hurricane') {
+    const impactMul = stage === 'impact' ? 0.18 : 0.45;
+    streetKeep *= impactMul;
+    parkKeep *= stage === 'impact' ? 0.1 : 0.32;
+    speedMult = stage === 'impact' ? 0.74 : 0.86;
+  } else if (quakeImpact) {
+    streetKeep *= 0.35;
+    parkKeep *= 0.25;
+    beachKeep = 0;
+    speedMult = 1.25;
+  } else if (kind === 'heatwave' && nf < 0.35) {
+    streetKeep *= 0.78;
+    parkKeep *= 0.68;
+    if (beachAllowed) beachKeep = Math.min(1.15, Math.max(beachKeep, 1.0) * 1.15);
+    speedMult = 0.88;
+  } else if (rn > 0.25) {
+    speedMult = 1.18;
+  } else if (sn > 0.2) {
+    speedMult = 0.82;
+  }
+
+  return {
+    streetKeep: clamp(streetKeep, 0.12, 1.0),
+    parkKeep: clamp(parkKeep, 0.06, 1.0),
+    beachKeep: beachAllowed ? clamp(beachKeep, 0.25, 1.15) : 0,
+    beachAllowed,
+    waterParkAllowed,
+    speedMult,
+  };
+}
+
 /** Continuous ambient-people budget for a given people view radius. */
 export function ambientBudgetFor(viewR: number): number {
   if (viewR <= THIN_R1) return AMBIENT_BUDGET;
@@ -347,6 +412,8 @@ interface AmbientWalker {
   keep: number;
   /** After-dark crowd (queues outside clubs and casinos): shown only at night, more of them the later it gets. */
   nightOnly: boolean;
+  /** Semantic area for weather/seasonal attendance filtering. */
+  area?: 'beach' | 'water_park' | 'park' | 'street';
 }
 
 /** Daytime ambient crowd cap; the after-dark venue queues are added on top of it so thinning never drops them. */
@@ -498,6 +565,7 @@ export class PedestrianManager {
   private lastDirtyVersion = -1;
   private lastAmbientRebuildSec = -Infinity;
   private frameStamp = 0;
+  private walkClock = -1;
   /** Scratch result for sampleUnitGroundY (keeps update() allocation-free). */
   private readonly _groundY = { y: 0, skip: false };
   // Per-frame scratch for the ambient budget pass (positions of every walker, keep-hash histogram)
@@ -559,7 +627,7 @@ export class PedestrianManager {
 
     const pickSidewalkArch = (tx: number, ty: number, salt: number): CivilianArch => {
       const h = hash01(tx, ty, salt);
-      if (h < 0.12 && hasNearStructure(tiles, tx, ty, 3, (s) => s === 'school' || s === 'university' || s === 'academy' || s === 'library' || s === 'campus_dorm' || s === 'science_hall' || s === 'campus_quad' || s === 'student_union' || s === 'lecture_hall' || s === 'campus_chapel')) {
+      if (h < 0.12 && hasNearStructure(tiles, tx, ty, 3, (s) => s === 'school' || s === 'high_school' || s === 'university' || s === 'academy' || s === 'library' || s === 'campus_dorm' || s === 'science_hall' || s === 'campus_quad' || s === 'student_union' || s === 'lecture_hall' || s === 'campus_chapel')) {
         return 'scholar';
       }
       if (h < 0.14 && hasNearStructure(tiles, tx, ty, 3, (s) => s === 'factory' || s === 'warehouse' || s === 'cargo_seaport' || s === 'workshop')) {
@@ -862,7 +930,16 @@ export class PedestrianManager {
   }
 
   /** Two people facing each other (chatting) at a fixed spot; `alongX` sets which axis they stand along. */
-  private pushChatPair(cx: number, cz: number, yOffset: number, roadSurface: boolean, R: Rand, out: AmbientWalker[], alongX = true): void {
+  private pushChatPair(
+    cx: number,
+    cz: number,
+    yOffset: number,
+    roadSurface: boolean,
+    R: Rand,
+    out: AmbientWalker[],
+    alongX = true,
+    area?: AmbientWalker['area']
+  ): void {
     const gap = 0.023;
     for (let k = 0; k < 2; k++) {
       const sgn = k === 0 ? -1 : 1;
@@ -876,6 +953,7 @@ export class PedestrianManager {
           phase: R(74),
           dirX: alongX ? -sgn : 0,
           dirZ: alongX ? 0 : -sgn,
+          area,
         })
       );
     }
@@ -997,7 +1075,7 @@ export class PedestrianManager {
     {
       const speed = 0.13 + R(1) * 0.06;
       const spec = R(5) < 0.15 ? makeHandsBusy(R, LOOK_DOG) : makePerson('pedestrian', R);
-      out.push(walkerFrom(spec, 'park_orbit', { ax: cx, az: cz, radius: 0.172, yOffset: 0.012, speed, phase: R(2), cadence: cadenceFor(speed, 1) }));
+      out.push(walkerFrom(spec, 'park_orbit', { ax: cx, az: cz, radius: 0.172, yOffset: 0.012, speed, phase: R(2), cadence: cadenceFor(speed, 1), area: 'park' }));
     }
 
     // Bench sitters: benches at local (-0.15, 0.075) and (0.15, -0.075), seat top y0 + 0.026, long along U
@@ -1015,6 +1093,7 @@ export class PedestrianManager {
           dirX: V[0] * face,
           dirZ: V[1] * face,
           rainLook: -1,
+          area: 'park',
         })
       );
     }
@@ -1035,6 +1114,7 @@ export class PedestrianManager {
             dirX: -V[0] * sv,
             dirZ: -V[1] * sv,
             rainLook: -1,
+            area: 'park',
           })
         );
       }
@@ -1057,6 +1137,7 @@ export class PedestrianManager {
           phase: R(32),
           cadence: jog ? BASE_CADENCE * 1.55 : cadenceFor(speed, 1),
           rainLook: jog ? LOOK_UMBRELLA : -1,
+          area: 'park',
         })
       );
     }
@@ -1078,6 +1159,7 @@ export class PedestrianManager {
           scale: CHILD_SCALE,
           cadence: cadenceFor(speed, CHILD_SCALE),
           rainLook: -1,
+          area: 'park',
         })
       );
     }
@@ -1123,6 +1205,7 @@ export class PedestrianManager {
           speed,
           phase: R(106 + i),
           cadence: cadenceFor(speed, 1),
+          area: 'beach',
         })
       );
     }
@@ -1142,6 +1225,7 @@ export class PedestrianManager {
           speed,
           phase: R(126 + i),
           cadence: cadenceFor(speed, 1),
+          area: 'beach',
         })
       );
     }
@@ -1161,6 +1245,7 @@ export class PedestrianManager {
           speed,
           phase: R(142),
           cadence: cadenceFor(speed, 1),
+          area: 'beach',
         })
       );
     }
@@ -1169,7 +1254,7 @@ export class PedestrianManager {
     if (R(160) < 0.7) {
       const ku = -hu + Math.min(0.22, hu * 0.42);
       const along = Math.abs(U[0]) > 0.5;
-      this.pushChatPair(wx(ku, bwV1 + 0.1), wz(ku, bwV1 + 0.1), 0.006, false, (s) => R(170 + s), out, along);
+      this.pushChatPair(wx(ku, bwV1 + 0.1), wz(ku, bwV1 + 0.1), 0.006, false, (s) => R(170 + s), out, along, 'beach');
     }
 
     // Kids running around on the sand
@@ -1188,6 +1273,7 @@ export class PedestrianManager {
           scale: CHILD_SCALE,
           cadence: cadenceFor(speed, CHILD_SCALE),
           rainLook: -1,
+          area: 'beach',
         })
       );
     }
@@ -1375,6 +1461,7 @@ export class PedestrianManager {
             speed,
             phase: R(505 + i),
             cadence: cadenceFor(speed, 1),
+            area: 'water_park',
           })
         );
       }
@@ -1418,6 +1505,7 @@ export class PedestrianManager {
             speed,
             phase: R(705 + i),
             cadence: cadenceFor(speed, 1),
+            area: 'beach',
           })
         );
       }
@@ -1860,6 +1948,19 @@ export class PedestrianManager {
     // in-view count only changes a few walkers (no stride cliffs). Pass 2 emits.
     const bins = this._bins;
     bins.fill(0);
+    const liveWx = getLiveWeatherState();
+    const precip = precipitationAt(state.weather, targetX, targetZ, 6);
+    const season = state.season ?? 'Summer';
+    const rainLvl = forcedRain !== undefined ? (forcedRain ? 0.75 : 0) : season === 'Winter' ? 0 : Math.max(precip, liveWx.rain);
+    const snowLvl = season === 'Winter' ? Math.max(precip, liveWx.snow) : 0;
+    const cadence = pedestrianCadenceFactor(season, nightFactor, rainLvl, snowLvl, state.activeDisaster);
+    if (this.walkClock < 0) this.walkClock = timeSec;
+    else if (stepDt > 0) this.walkClock += stepDt * cadence.speedMult;
+    const walkTime = stepDt > 0 ? this.walkClock : timeSec * cadence.speedMult;
+    const severeImpact =
+      (state.activeDisaster?.kind === 'blizzard' || state.activeDisaster?.kind === 'hurricane') &&
+      state.activeDisaster.stage === 'impact';
+
     const sitFrac = smoothstep01((THIN_R1 - viewR) / (THIN_R1 - SITTER_FULL_R));
     // 0 by day, all of the queue by about midnight
     const queueFrac = clamp((nightFactor - 0.2) / 0.7, 0, 1);
@@ -1867,9 +1968,21 @@ export class PedestrianManager {
     for (let i = 0; i < this.ambient.length; i++) {
       const w = this.ambient[i];
       this._aok[i] = 0;
+      if (w.area === 'beach' && !cadence.beachAllowed) continue;
+      if (w.area === 'water_park' && !cadence.waterParkAllowed) continue;
       if (w.kind === 'seated' && (raining || w.keep >= sitFrac)) continue; // no benches at this LOD / in the rain
       // the queues form as dusk falls: a stable per-person threshold so the line grows from the door outward
-      if (w.nightOnly && w.phase >= queueFrac) continue;
+      if (w.nightOnly) {
+        if (w.phase >= queueFrac || (severeImpact && w.keep >= 0.2)) continue;
+      } else {
+        const areaKeep =
+          w.area === 'beach' || w.area === 'water_park'
+            ? cadence.beachKeep
+            : w.area === 'park'
+              ? cadence.parkKeep
+              : cadence.streetKeep;
+        if (w.keep >= areaKeep) continue;
+      }
       let px = w.ax;
       let pz = w.az;
       let dx = w.dirX;
@@ -1880,7 +1993,7 @@ export class PedestrianManager {
         const segX = w.bx - w.ax;
         const segZ = w.bz - w.az;
         const segLen = Math.hypot(segX, segZ) || 1;
-        let raw = ((timeSec * w.speed) / segLen + w.phase - w.lag / segLen) % 2;
+        let raw = ((walkTime * w.speed) / segLen + w.phase - w.lag / segLen) % 2;
         if (raw < 0) raw += 2;
         const forward = raw <= 1;
         const u = forward ? raw : 2 - raw;
@@ -1894,7 +2007,7 @@ export class PedestrianManager {
         const ex = w.bx;
         const ez = w.bz;
         const per = 4 * (ex + ez);
-        let s = ((timeSec * w.speed + w.phase * per) % per + per) % per;
+        let s = ((walkTime * w.speed + w.phase * per) % per + per) % per;
         if (s < 2 * ex) {
           px = w.ax - ex + s; pz = w.az - ez; dx = 1; dz = 0;
         } else if ((s -= 2 * ex) < 2 * ez) {
@@ -1908,7 +2021,7 @@ export class PedestrianManager {
       } else if (moving) {
         // Linear pace ~half the walker speed (circles read as strolling, not orbiting); kids run tight loops
         const lin = w.speed * (w.kind === 'play' ? 0.45 : 0.5);
-        const ang = (timeSec * lin) / Math.max(0.03, w.radius) + w.phase * Math.PI * 2;
+        const ang = (walkTime * lin) / Math.max(0.03, w.radius) + w.phase * Math.PI * 2;
         px = w.ax + Math.cos(ang) * w.radius;
         pz = w.az + Math.sin(ang) * w.radius;
         dx = -Math.sin(ang);

@@ -240,7 +240,7 @@ export function buildBuildingsChunk(ctx: ChunkBuildContext): void {
   }
   // [/feat-district-identity]
 
-  const snowyWinter = season === 'Winter' && (typeof state.getSnowyWinter !== 'function' || state.getSnowyWinter());
+  const snowyWinter = season === 'Winter' && (ctx.snowyWinter ?? (typeof state.getSnowyWinter !== 'function' || state.getSnowyWinter()));
   for (let ty = y0; ty < y1; ty++) {
     for (let tx = x0; tx < x1; tx++) {
       const t = tiles[ty][tx];

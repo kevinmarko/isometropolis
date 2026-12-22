@@ -20,7 +20,7 @@ import { deathcareHealthPenalty } from './deathcare.ts';
 import { emergentTraitEffects } from './emergentTraits.ts';
 import { hpVisualCrossed } from './war/damageBucket.ts';
 // [/feat-budget-emergency]
-import { COLLECTION_RATE, RECYCLING_GENERATION_CUT, aiWasteBuildWanted, retireFullLandfills, settleWaste, wasteGenerationOf, wasteSiteCount } from './utilities/waste.ts';
+import { COLLECTION_RATE, RECYCLING_GENERATION_CUT, aiWasteBuildWanted, heavyWasteSiteCount, retireFullLandfills, settleWaste, wasteGenerationOf, wasteSiteCount } from './utilities/waste.ts';
 import {
   SERVICE_MAX_LEVEL,
   getAllStationLoads,
@@ -683,6 +683,7 @@ function hasCivicAuraNearby(ctx: WorldContext, civId: number, x: number, y: numb
         t.structure === 'shrine' ||
         t.structure === 'academy' ||
         t.structure === 'school' ||
+        t.structure === 'high_school' ||
         t.structure === 'university' ||
         t.structure === 'metro_station' ||
         t.structure === 'amphitheater' ||
@@ -3446,6 +3447,7 @@ export interface CivStructureCounts {
   campusChapels: number;
   campusDistrictLoreBonus: number;
   schools: number;
+  highSchools: number;
   universities: number;
   forges: number;
   theaters: number;
@@ -3614,6 +3616,7 @@ export function createEmptyCounts(): CivStructureCounts {
     campusChapels: 0,
     campusDistrictLoreBonus: 0,
     schools: 0,
+    highSchools: 0,
     universities: 0,
     forges: 0,
     theaters: 0,
@@ -3822,7 +3825,21 @@ export function accumulateStructureCount(ctx: WorldContext, c: CivStructureCount
   else if (t.structure === 'townhouse') c.townhouses++;
   else if (t.structure === 'villa') c.villas++;
   else if (t.structure === 'apartment') c.apartments++;
-  else if (t.structure === 'farm') {
+  else if (t.structure === 'loft_apartments') {
+    c.resLotCells += area;
+    c.apartments += yieldWt;
+  } else if (t.structure === 'gallery_loft') {
+    c.comLotCells += area;
+    c.specialtyComCount += yieldWt;
+    c.specialtyComGoldBonus += 3.2 * yieldWt * lvlMult;
+    c.specialtyLoreBonus += 1.4 * yieldWt * lvlMult;
+    if (spec === 'tourism_leisure') c.tourismGoldBonus += 1.2 * yieldWt;
+  } else if (t.structure === 'craft_market') {
+    c.comLotCells += area;
+    c.specialtyComCount += yieldWt;
+    c.specialtyComGoldBonus += 3.4 * yieldWt * lvlMult;
+    if (spec === 'tourism_leisure') c.tourismGoldBonus += 1.2 * yieldWt;
+  } else if (t.structure === 'farm') {
     c.farms++;
     c.farmLevels += t.level * yieldWt;
     if (spec === 'agri_food') c.agriFoodBonus += 0.9 * yieldWt;
@@ -3999,6 +4016,7 @@ export function accumulateStructureCount(ctx: WorldContext, c: CivStructureCount
     if (spec === 'university_campus') c.campusDistrictLoreBonus += 1.3;
   }
   else if (t.structure === 'school') c.schools++;
+  else if (t.structure === 'high_school') c.highSchools++;
   else if (t.structure === 'university') c.universities++;
   else if (t.structure === 'forge') {
     c.forges++;
@@ -4463,13 +4481,16 @@ function computeRawYields(
   const disasterMods = getActiveDisasterModifiers(ctx, civ.id);
   let maxTraitOfficeBonus = 0;
   let maxTraitFreightBonus = 0;
+  let maxTraitNightlifeBonus = 0;
   for (const dr of civ.neighborhoodReport?.districtReports ?? []) {
     const fx = emergentTraitEffects(dr.emergentTraits);
     if (fx.officeGoldBonus > maxTraitOfficeBonus) maxTraitOfficeBonus = fx.officeGoldBonus;
     if (fx.freightBonus > maxTraitFreightBonus) maxTraitFreightBonus = fx.freightBonus;
+    if (fx.nightlifeGoldBonus > maxTraitNightlifeBonus) maxTraitNightlifeBonus = fx.nightlifeGoldBonus;
   }
   const traitOfficeMult = 1 + Math.min(0.12, maxTraitOfficeBonus);
   const traitPortMult = 1 + Math.min(0.14, maxTraitFreightBonus);
+  const traitNightlifeMult = 1 + Math.min(0.12, maxTraitNightlifeBonus);
   const commercialGold =
     ((stat.marketLevels * 2.6 +
       stat.taverns * 2.4 +
@@ -4497,7 +4518,7 @@ function computeRawYields(
       districtTourismBonus +
       postOfficeWt * 2.6 +
       stat.museums * 4.5 * heritageTourismMult +
-      stat.nightlifeVenues * 1.2 +
+      stat.nightlifeVenues * 1.2 * traitNightlifeMult +
       stat.skyNeedles * 5.0 +
       stat.servicePlazaGold +
       borderTourismGold * heritageTourismMult) *
@@ -4613,9 +4634,11 @@ function computeRawYields(
       stat.emporiums * 2.2 +
       stat.offices * 3.2 * officeMult +
       (stat.schools * 2.4 +
+        stat.highSchools * 4.6 +
         stat.academies * (4.2 + eraWeight(civ.era) * 1.2) +
         stat.universities * 6.5) *
         eduBudgetMult +
+      (civ.educationReport?.ladderTier === 3 ? 3.0 * eduBudgetMult : 0) +
       theaterWt * 1.8 +
       operaWt * 4.5 +
       biodomeWt * 4.0 * domeMult +
@@ -4814,6 +4837,7 @@ function evaluateTileUpgradeFactors(
         ((isResTarget &&
           (s.structure === 'hospital' ||
             s.structure === 'school' ||
+            s.structure === 'high_school' ||
             s.structure === 'university')) ||
           s.structure === 'amphitheater' ||
           s.structure === 'shrine' ||
@@ -5019,6 +5043,7 @@ export function computeEconomyBreakdown(
         stat.halls +
         stat.shrines +
         stat.schools +
+        stat.highSchools +
         stat.academies +
         stat.universities +
         stat.libraries +
@@ -5749,14 +5774,18 @@ export function computeCityAttractiveness(
   }
 
   if (civ.era >= 2 && sys.educationLevel < 58) {
+    const needHighSchool =
+      (civ.educationReport?.elementaryCount ?? 0) > 0 && (civ.educationReport?.highSchoolCount ?? 0) === 0;
     recommendations.push({
       id: 'education',
       priority: 'opportunity',
-      icon: '🎓',
+      icon: needHighSchool ? '🎒' : '🎓',
       headline: `Education ${sys.educationLevel}% (58% Unlocks Offices)`,
-      detail: 'Build a Schoolhouse or Grand University to unlock zero-smog High-Tech Office Towers!',
-      toolId: 'civ_university',
-      buttonLabel: '🎓 University',
+      detail: needHighSchool
+        ? 'Build a High School 🎒 to link your Schoolhouses to Universities, lift Graduation, and cut youth crime!'
+        : 'Build a Schoolhouse, High School, or Grand University to unlock zero-smog High-Tech Office Towers!',
+      toolId: needHighSchool ? 'civ_high_school' : 'civ_university',
+      buttonLabel: needHighSchool ? '🎒 High School' : '🎓 University',
     });
   }
 
@@ -6025,6 +6054,7 @@ export const AI_GROWTH_CFG = {
    */
   scale: {
     school: { popPer: 250, max: 8 },
+    highSchool: { popPer: 550, max: 5 },
     hospital: { popPer: 400, max: 6 },
     fireStation: { popPer: 350, max: 7 },
     policeStation: { popPer: 400, max: 6 },
@@ -6381,6 +6411,7 @@ export function chooseAiBuild(
       ? Math.max(1, Math.floor(tgt('school') * aiDemo.schoolDemandFactor))
       : tgt('school');
   const schoolTarget = staffingShort ? baseSchoolTarget + 1 : baseSchoolTarget;
+  const highSchoolTarget = staffingShort ? tgt('highSchool') + 1 : tgt('highSchool');
   const universityTarget = staffingShort ? tgt('university') + 1 : tgt('university');
   const seniorCareBoost = Boolean(cpu && aiDemo && aiDemo.seniorCareDemandFactor >= 1.25);
   const hospitalTarget =
@@ -6440,6 +6471,14 @@ export function chooseAiBuild(
     (have('school', stat.schools) < schoolTarget ||
       (overloadedKinds.has('education') && have('school', stat.schools) < schoolTarget + 3)) &&
       pop >= 15
+  );
+  pick(
+    'high_school',
+    era >= 2 &&
+      pop >= 42 &&
+      stat.schools >= 1 &&
+      (have('high_school', stat.highSchools) < highSchoolTarget ||
+        (overloadedKinds.has('education') && have('high_school', stat.highSchools) < highSchoolTarget + 2))
   );
   pick(
     'fire_station',
@@ -7776,7 +7815,13 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
           dealCrime = Math.round(computeActiveDealsEffects(civ).crimeDelta * 0.3);
           dealCrimeByCiv.set(civ.id, dealCrime);
         }
-        const cg = (getStructureDensityTier(t.structure) >= 2 ? 4 : 2) + dealCrime;
+        const eduCrimeCut =
+          isResidentialServiceTarget(t) &&
+          (t.educationAccess ?? 0) >= 60 &&
+          (civ.educationReport?.ladderTier ?? 0) >= 2
+            ? 1
+            : 0;
+        const cg = Math.max(1, (getStructureDensityTier(t.structure) >= 2 ? 4 : 2) + dealCrime - eduCrimeCut);
         // Service capacity: an overloaded station only partly holds crime down, and so does one far away (far
         // strength, serviceCapacity.ts). q = 1 is the old covered rate, q = 0 (no police at all) the old uncovered one.
         const q = getServiceStrength(ctx, 'police', x, y) / 100;
@@ -8365,20 +8410,42 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
     growNightlifeQuarters(ctx, civ, zonedTilesByCiv.get(civ.id));
 
     // Phase 1, 2 & 5 Municipal Transit, Dispatch & Freight Fleet Spawning
+    const depotPriority = (role: UnitRole, st: StructureType): number => {
+      if (role === 'school_bus') return st === 'high_school' ? 2 : 1;
+      if (role === 'dump_truck') return st === 'plasma_gasifier' ? 3 : st === 'incinerator' ? 2 : 1;
+      if (role === 'sanitation_truck') return st === 'recycling_center' ? 3 : st === 'compost_yard' ? 2 : 1;
+      return 1;
+    };
     const spawnFleetVehicle = (
       role: UnitRole,
       homePred: (t: Tile) => boolean,
       targetCap: number
     ): void => {
       if (targetCap <= 0 || countNonWildlifeUnits(ctx) >= 260) return;
-      const existing = ctx.units.filter((u) => u.civId === civ.id && u.role === role).length;
+      let existing = 0;
+      const homedByKey = new Map<number, number>();
+      for (let ui = 0; ui < ctx.units.length; ui++) {
+        const u = ctx.units[ui];
+        if (u.hp > 0 && u.civId === civ.id && u.role === role) {
+          existing++;
+          const key = u.homeY * MAP_SIZE + u.homeX;
+          homedByKey.set(key, (homedByKey.get(key) ?? 0) + 1);
+        }
+      }
       if (existing >= targetCap) return;
       let homeTile: Tile | undefined;
+      let bestCount = Infinity;
+      let bestPrio = -1;
       for (let si = 0; si < civStructTiles.length; si++) {
         const t = civStructTiles[si];
-        if (t.ownerCivId === civ.id && t.buildProgress >= 100 && homePred(t)) {
+        if (isMultiTile(t) && !isMultiTilePrimary(t)) continue;
+        if (t.ownerCivId !== civ.id || t.buildProgress < 100 || !homePred(t)) continue;
+        const cnt = homedByKey.get(t.y * MAP_SIZE + t.x) ?? 0;
+        const prio = depotPriority(role, t.structure);
+        if (cnt < bestCount || (cnt === bestCount && prio > bestPrio)) {
+          bestCount = cnt;
+          bestPrio = prio;
           homeTile = t;
-          break;
         }
       }
       if (!homeTile) return;
@@ -8513,15 +8580,34 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
         ? Math.min(4, stat.cemeteries + stat.crematoria)
         : 0
     );
+    const compactorDepots = stat.recyclingCenters + stat.compostYards;
+    const heavyWasteSites = heavyWasteSiteCount(civ);
     spawnFleetVehicle(
       'sanitation_truck',
       (t) =>
         t.structure === 'recycling_center' ||
+        t.structure === 'compost_yard' ||
         t.structure === 'landfill' ||
         t.structure === 'incinerator' ||
-        t.structure === 'compost_yard' ||
         t.structure === 'plasma_gasifier',
-      Math.min(3, stat.recyclingCenters + wasteSiteCount(civ))
+      compactorDepots > 0
+        ? Math.min(6, compactorDepots + (wasteSiteCount(civ) > 0 ? 1 : 0))
+        : Math.min(2, wasteSiteCount(civ))
+    );
+    spawnFleetVehicle(
+      'dump_truck',
+      (t) =>
+        t.structure === 'landfill' ||
+        t.structure === 'incinerator' ||
+        t.structure === 'plasma_gasifier',
+      heavyWasteSites > 0 ? Math.min(6, heavyWasteSites * 2) : 0
+    );
+    spawnFleetVehicle(
+      'school_bus',
+      (t) => t.structure === 'high_school' || t.structure === 'school',
+      civ.era >= 2 && civ.population >= 40 && stat.schools + stat.highSchools > 0
+        ? Math.min(4, stat.schools + stat.highSchools * 2)
+        : 0
     );
     const freightSources = stat.warehouses + stat.factories + stat.specialtyIndCount + stat.farms;
     const freightSinks = stat.markets + stat.taverns + stat.emporiums + stat.offices + stat.specialtyComCount;

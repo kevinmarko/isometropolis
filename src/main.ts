@@ -26,7 +26,8 @@ import { stampStructure } from './sim/stampStructure.ts'; // [feat-living-waterf
 import { stampCleanTechDemo } from './sim/cleanTech/demo.ts';
 import { computeAirportTier } from './sim/aviation.ts';
 // [/feat-aviation]
-import type { CityEventKind, CustomCoasterDesign, DisasterResponseChoice, PlacementSynergy, TelegraphedDisasterKind, ThemeParkMiniGameData, UnitAgent } from './types.ts';
+import type { AdaptiveReuseChoice, CityEventKind, CustomCoasterDesign, DisasterResponseChoice, PlacementSynergy, Season, TelegraphedDisasterKind, ThemeParkMiniGameData, UnitAgent } from './types.ts';
+import { compositeTiltShift, effectivePhotoViewYaw, formatPhotoSunTime } from './ui/photoPostcard.ts';
 import { evaluatePlacementSynergy } from './sim/placementSynergy.ts';
 import {
   addDraftItem,
@@ -52,7 +53,7 @@ import {
   zoomAtScreenPoint,
   setCloseZoomAllowed,
 } from './render/isoMath.ts';
-import { renderMinimap } from './render/minimap.ts';
+import { renderMinimap, setLandValueSubMode as setMinimapLandValueSubMode } from './render/minimap.ts';
 import { FollowCamController } from './render/followCam.ts';
 import { clearRouteQueryCache } from './render/routeQuery.ts';
 import {
@@ -177,6 +178,7 @@ import {
   resolveSkybridgeGeometry,
   skybridgeFootprintAt,
 } from './sim/cleanTech/skybridge.ts';
+import { reuseLotCoords } from './sim/cleanTech/adaptiveReuse.ts';
 import { BlueprintLibrary, BlueprintPanel, browserStorage as blueprintStorage } from './ui/blueprintPanel.ts';
 import {
   IDENTITY_TRANSFORM,
@@ -975,6 +977,7 @@ let photoTiltShift = false;
 let photoOrbitActive = false;
 let photoOrbitAngle = 0;
 let photoBarHidden = false;
+let photoSeasonOverride: Season | null = null;
 type PhotoFilterPreset = 'none' | 'golden' | 'noir' | 'vintage' | 'blueprint';
 let photoFilter: PhotoFilterPreset = 'none';
 const PHOTO_FILTER_CSS: Record<PhotoFilterPreset, string> = {
@@ -990,11 +993,33 @@ function syncPhotoModeControls(): void {
   if (tsBtn) tsBtn.setAttribute('aria-pressed', String(photoMode && photoTiltShift));
   if (tsOverlay) tsOverlay.hidden = !(photoMode && photoTiltShift);
   const orbBtn = document.getElementById('btn-photo-orbit');
-  if (orbBtn) orbBtn.setAttribute('aria-pressed', String(photoMode && photoOrbitActive));
+  if (orbBtn) {
+    orbBtn.setAttribute('aria-pressed', String(photoMode && photoOrbitActive));
+    orbBtn.textContent = photoMode && photoOrbitActive ? '⏸ Orbit' : '🔄 Orbit';
+  }
+  const yawResetBtn = document.getElementById('btn-photo-yaw-reset');
+  if (yawResetBtn) {
+    const hasYaw = photoMode && Math.abs(photoOrbitAngle) > 1e-3;
+    yawResetBtn.hidden = !hasYaw;
+    if (hasYaw) {
+      const deg = Math.round(((photoOrbitAngle * 180) / Math.PI) % 360);
+      yawResetBtn.textContent = `↺ ${deg}°`;
+    }
+  }
   const hideBtn = document.getElementById('btn-photo-hide-bar');
   if (hideBtn) hideBtn.setAttribute('aria-pressed', String(photoMode && photoBarHidden));
   const bar = document.getElementById('photo-mode-bar');
   if (bar) bar.classList.toggle('controls-hidden', photoMode && photoBarHidden);
+  const seasonSel = document.getElementById('photo-season-select') as HTMLSelectElement | null;
+  const wantSeason = photoSeasonOverride ?? 'live';
+  if (seasonSel && seasonSel.value !== wantSeason) seasonSel.value = wantSeason;
+  const sunSlider = document.getElementById('photo-sun-slider') as HTMLInputElement | null;
+  const sunVal = photoDayTimeOverride ?? state.dayTime;
+  if (sunSlider && Math.abs(Number(sunSlider.value) - sunVal) > 1e-4) {
+    sunSlider.value = String(sunVal);
+  }
+  const sunLabel = document.getElementById('photo-sun-label');
+  if (sunLabel) sunLabel.textContent = formatPhotoSunTime(photoDayTimeOverride);
   const filterSel = document.getElementById('photo-filter-select') as HTMLSelectElement | null;
   if (filterSel && filterSel.value !== photoFilter) filterSel.value = photoFilter;
   for (const k of ['golden', 'noir', 'vintage', 'blueprint'] as const) {
@@ -1788,6 +1813,7 @@ function togglePhotoMode(force?: boolean): void {
     syncFollowCamUI();
   } else {
     photoDayTimeOverride = null;
+    photoSeasonOverride = null;
     photoTiltShift = false;
     photoOrbitActive = false;
     photoOrbitAngle = 0;
@@ -1831,6 +1857,12 @@ function exportPhotoPostcard(): void {
   octx.lineWidth = Math.round(4 * dpr);
   const inset = Math.round(8 * dpr);
   octx.strokeRect(inset, inset, outCanvas.width - inset * 2, outCanvas.height - inset * 2);
+  const sceneCanvas = document.createElement('canvas');
+  sceneCanvas.width = canvas.width;
+  sceneCanvas.height = canvas.height;
+  const sctx = sceneCanvas.getContext('2d');
+  if (!sctx) return;
+
   const draw3DSurface = renderer3d !== null && viewLayer === 'surface';
   if (draw3DSurface && renderer3d) {
     const prevDataVis = dataOverlays?.group.visible ?? false;
@@ -1855,14 +1887,15 @@ function exportPhotoPostcard(): void {
     renderer3d.render(state, cam, viewportW, viewportH, {
       timeSec: frozenTimeSec ?? performance.now() / 1000,
       dayTimeOverride: photoDayTimeOverride,
+      seasonOverride: photoMode ? photoSeasonOverride : null,
       focusDimTarget: 0,
-      viewYaw: photoMode && photoOrbitActive ? photoOrbitAngle : 0,
+      viewYaw: effectivePhotoViewYaw(photoMode, photoOrbitAngle),
     });
     renderer3d.districtLabelsHidden = photoMode; // [feat-district-identity]
-    octx.save();
-    octx.filter = PHOTO_FILTER_CSS[photoFilter];
-    octx.drawImage(canvas3d, pad, pad, canvas.width, canvas.height);
-    octx.restore();
+    sctx.save();
+    sctx.filter = PHOTO_FILTER_CSS[photoFilter];
+    sctx.drawImage(canvas3d, 0, 0, canvas.width, canvas.height);
+    sctx.restore();
     if (!photoMode && !document.body.classList.contains('photo-mode')) {
       if (dataOverlays) dataOverlays.group.visible = prevDataVis;
       if (transitOverlay) transitOverlay.mesh.visible = prevTransitVis;
@@ -1897,11 +1930,17 @@ function exportPhotoPostcard(): void {
     followTarget: null,
     photoModeClean: true,
     photoDayTimeOverride,
+    photoSeasonOverride: photoMode ? photoSeasonOverride : null,
+    draw3D: draw3DSurface,
   });
-  octx.save();
-  octx.filter = PHOTO_FILTER_CSS[photoFilter];
-  octx.drawImage(canvas, pad, pad);
-  octx.restore();
+  sctx.save();
+  sctx.filter = PHOTO_FILTER_CSS[photoFilter];
+  sctx.drawImage(canvas, 0, 0);
+  sctx.restore();
+  octx.drawImage(sceneCanvas, pad, pad, canvas.width, canvas.height);
+  if (photoMode && photoTiltShift) {
+    compositeTiltShift(octx, sceneCanvas, pad, pad, canvas.width, canvas.height, dpr);
+  }
   const chosen = state.getChosenCiv();
   octx.fillStyle = '#e5b454';
   octx.font = `700 ${Math.round(18 * dpr)}px Inter, system-ui, sans-serif`;
@@ -1996,6 +2035,17 @@ function selectTool(tool: ToolId): void {
   sound.playClick();
 }
 
+type LandValueSubMode = 'landValue' | 'pollution';
+let landValueSubMode: LandValueSubMode = 'landValue';
+
+function selectLandValueSubMode(sub: LandValueSubMode): void {
+  landValueSubMode = sub;
+  setMinimapLandValueSubMode(sub);
+  hud.syncLandValueSubMode(sub);
+  hud.announce(sub === 'pollution' ? 'Land Value overlay: Smog & Pollution' : 'Land Value overlay: Land Value');
+  sound.playClick();
+}
+
 function selectOverlay(mode: OverlayMode): void {
   // Choosing Services while it is already shown (its key 8 or its button again) steps to the next service kind.
   if (mode === 'services' && overlay === 'services') {
@@ -2007,11 +2057,24 @@ function selectOverlay(mode: OverlayMode): void {
     selectUtilityLayer(nextUtilityLayer(getUtilityLayer()));
     return;
   }
+  // Clicking Land value again toggles between Land Value and Smog.
+  if (mode === 'land_value' && overlay === 'land_value') {
+    selectLandValueSubMode(landValueSubMode === 'landValue' ? 'pollution' : 'landValue');
+    return;
+  }
+  if (mode === 'none') {
+    ux.setOverlays({ traffic: false, landValue: false, pollution: false, transit: false });
+  }
   overlay = mode;
   hud.syncOverlaySelection(mode);
   ux.setTrafficShown(mode === 'traffic'); // the trip-purpose chips belong to the Traffic view
   if (mode === 'utilities') hud.announce(`Utilities overlay: ${UTILITY_LAYER_LABEL[getUtilityLayer()]}`);
   if (mode === 'services') hud.announce(`Services overlay: ${SERVICE_KIND_LABEL[getServiceOverlayKind()]}`);
+  if (mode === 'land_value') {
+    hud.announce(
+      landValueSubMode === 'pollution' ? 'Land Value overlay: Smog & Pollution' : 'Land Value overlay: Land Value'
+    );
+  }
   if (mode === 'network_gaps') {
     const gaps = findNetworkGaps(state.tiles);
     hud.announce(`Gaps overlay: ${gaps.deadEnds.length} dead-end roads (amber), ${gaps.disconnected.length} buildings with no road (red)`);
@@ -2400,6 +2463,9 @@ function updatePreview(): void {
         activeTool === 'civ_hsr' ||
         activeTool === 'civ_subway',
     });
+  }
+  if (activeTool === 'civ_adapt_reuse' && previewTiles.length > 0) {
+    previewTiles = reuseLotCoords(state, previewTiles);
   }
   const isDragPreview = Boolean(
     isPlacingDrag && dragStartTile && (dragStartTile.x !== hoverTile.x || dragStartTile.y !== hoverTile.y)
@@ -3295,11 +3361,36 @@ document.getElementById('btn-photo-orbit')?.addEventListener('click', () => {
   syncPhotoModeControls();
   sound.playClick();
 });
+document.getElementById('btn-photo-yaw-reset')?.addEventListener('click', () => {
+  photoOrbitActive = false;
+  photoOrbitAngle = 0;
+  syncPhotoModeControls();
+  sound.playClick();
+});
+document.getElementById('photo-sun-label')?.addEventListener('click', (e) => {
+  e.preventDefault();
+  photoDayTimeOverride = null;
+  syncPhotoModeControls();
+  sound.playClick();
+});
 document.getElementById('btn-photo-hide-bar')?.addEventListener('click', () => {
   photoBarHidden = !photoBarHidden;
   syncPhotoModeControls();
   hud.announce(photoBarHidden ? 'Photo controls hidden — press H to restore' : 'Photo controls shown');
   sound.playClick();
+});
+document.getElementById('photo-season-select')?.addEventListener('change', (e) => {
+  const val = (e.currentTarget as HTMLSelectElement).value;
+  photoSeasonOverride = val === 'Spring' || val === 'Summer' || val === 'Autumn' || val === 'Winter' ? val : null;
+  syncPhotoModeControls();
+  sound.playClick();
+});
+document.getElementById('photo-sun-slider')?.addEventListener('input', (e) => {
+  const val = Number((e.currentTarget as HTMLInputElement).value);
+  if (!Number.isFinite(val)) return;
+  photoDayTimeOverride = Math.max(0, Math.min(1, val));
+  const sunLabel = document.getElementById('photo-sun-label');
+  if (sunLabel) sunLabel.textContent = formatPhotoSunTime(photoDayTimeOverride);
 });
 document.getElementById('photo-filter-select')?.addEventListener('change', (e) => {
   const val = (e.target as HTMLSelectElement).value as PhotoFilterPreset;
@@ -3320,6 +3411,7 @@ document.getElementById('photo-mode-bar')?.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-photo-time]');
   if (!btn?.dataset.photoTime) return;
   photoDayTimeOverride = Number(btn.dataset.photoTime);
+  syncPhotoModeControls();
   sound.playClick();
 });
 
@@ -3479,6 +3571,27 @@ document.getElementById('park-cap-style-toolbar')?.addEventListener('click', (e)
   hud.syncParkCapStyleSelection(style);
   updatePreview();
   hud.announce(`Park Cap style: ${PARK_CAP_STYLE_DEFS[style].label}`);
+  sound.playClick();
+});
+
+document.getElementById('reuse-target-toolbar')?.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-reuse-target]');
+  const target = btn?.dataset.reuseTarget as AdaptiveReuseChoice | undefined;
+  if (!target || (target !== 'auto' && target !== 'loft_apartments' && target !== 'gallery_loft' && target !== 'craft_market')) return;
+  state.setReuseTarget(target);
+  if (activeTool !== 'civ_adapt_reuse') selectTool('civ_adapt_reuse');
+  else hud.syncToolSelection(activeTool, state);
+  hud.syncReuseTargetSelection(target);
+  updatePreview();
+  const label =
+    target === 'auto'
+      ? 'Context Auto'
+      : target === 'loft_apartments'
+        ? 'Loft Apartments'
+        : target === 'gallery_loft'
+          ? 'Warehouse Gallery'
+          : 'Craft Market';
+  hud.announce(`Adapt Old Building target: ${label}`);
   sound.playClick();
 });
 
@@ -3671,6 +3784,12 @@ document.getElementById('utility-layer-picker')?.addEventListener('click', (e) =
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-utility-layer]');
   const layer = btn?.dataset.utilityLayer;
   if (isUtilityLayer(layer)) selectUtilityLayer(layer);
+});
+
+document.getElementById('land-value-layer-picker')?.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-land-value-mode]');
+  const mode = btn?.dataset.landValueMode;
+  if (mode === 'landValue' || mode === 'pollution') selectLandValueSubMode(mode);
 });
 
 document.getElementById('civ-selector')!.addEventListener('click', (e) => {
@@ -5377,6 +5496,8 @@ let macroAccum = 0;
 let lastWheelAt = -Infinity; // tick() `now` timebase (rAF timestamp) of the last wheel zoom
 let hudAccum = 0;
 let minimapFrame = 0;
+let peakLightningAudio = 0;
+let lastDisasterAudioKey = '';
 let rafId: number | null = null;
 let isViewportSkipped = false;
 
@@ -5853,22 +5974,25 @@ function tick(now: number): void {
   const swinging = draw3D && rotTween.active(nowPerf);
   if (isPhotoMode && photoOrbitActive && !manualPanning && !swinging) {
     photoOrbitAngle = (photoOrbitAngle + dt * 0.14) % (Math.PI * 2);
+    const yawResetBtn = document.getElementById('btn-photo-yaw-reset');
+    if (yawResetBtn) {
+      const hasYaw = Math.abs(photoOrbitAngle) > 1e-3;
+      yawResetBtn.hidden = !hasYaw;
+      if (hasYaw) {
+        const deg = Math.round(((photoOrbitAngle * 180) / Math.PI) % 360);
+        const nextTxt = `↺ ${deg}°`;
+        if (yawResetBtn.textContent !== nextTxt) yawResetBtn.textContent = nextTxt;
+      }
+    }
   }
-  const viewYaw = (swinging ? rotTween.yawAt(nowPerf) : 0) + (isPhotoMode && photoOrbitActive ? photoOrbitAngle : 0);
-  let viewOffset = swinging ? rotTween.offsetAtInto(nowPerf, viewOffsetScratch) : undefined;
-  const quakeShaking =
-    draw3D &&
-    !isPhotoMode &&
-    state.activeDisaster?.kind === 'earthquake' &&
-    state.activeDisaster.stage === 'impact' &&
-    (typeof window.matchMedia !== 'function' || !window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-  if (quakeShaking) {
-    const qx = Math.sin(nowPerf * 0.047) * 0.09;
-    const qz = Math.cos(nowPerf * 0.061) * 0.07;
-    viewOffsetScratch.x = (viewOffset?.x ?? 0) + qx;
-    viewOffsetScratch.z = (viewOffset?.z ?? 0) + qz;
-    viewOffset = viewOffsetScratch;
+  if (isPhotoMode && photoDayTimeOverride === null) {
+    const sunSlider = document.getElementById('photo-sun-slider') as HTMLInputElement | null;
+    if (sunSlider && document.activeElement !== sunSlider && Math.abs(Number(sunSlider.value) - state.dayTime) > 0.005) {
+      sunSlider.value = String(state.dayTime);
+    }
   }
+  const viewYaw = (swinging ? rotTween.yawAt(nowPerf) : 0) + effectivePhotoViewYaw(isPhotoMode, photoOrbitAngle);
+  const viewOffset = swinging ? rotTween.offsetAtInto(nowPerf, viewOffsetScratch) : undefined;
   if (draw3D) rotTween.markDrawn(nowPerf); // picking between now and the next frame uses this frame's camera
   hud.syncCompassYaw(getCameraRotation(cam), viewYaw);
   if (draw3D) {
@@ -5894,8 +6018,8 @@ function tick(now: number): void {
       const lookAt = cameraLookTarget(cam);
       // The World Overlays "Traffic" button shows the road heatmap in 3D (the 2D tile tint is skipped there)
       dataOverlayFlags.traffic = ux.flags.traffic || overlay === 'traffic';
-      dataOverlayFlags.landValue = ux.flags.landValue;
-      dataOverlayFlags.pollution = ux.flags.pollution;
+      dataOverlayFlags.landValue = ux.flags.landValue || (overlay === 'land_value' && landValueSubMode === 'landValue');
+      dataOverlayFlags.pollution = ux.flags.pollution || (overlay === 'land_value' && landValueSubMode === 'pollution');
       dataOverlayFlags.network_gaps = overlay === 'network_gaps';
       dataOverlayFlags.tourism = overlay === 'tourism';
       // All-traffic (the default) needs no phase lookup or per-frame object: null means "all".
@@ -5991,12 +6115,14 @@ function tick(now: number): void {
     r3.render(state, cam, viewportW, viewportH, {
       timeSec: frozenTimeSec ?? now / 1000,
       dayTimeOverride: photoDayTimeOverride ?? tourDayOverride,
+      seasonOverride: isPhotoMode ? photoSeasonOverride : null,
       deferChunkSync: (didMacroTick || swinging) && !pendingInteractiveCommit && !hasUrgent3D,
       deferShadowRefresh: didMacroTick && !pendingInteractiveCommit && !hasUrgent3D,
       viewYaw,
       viewOffset,
       interactiveCamera: manualPanning || swinging || nowPerf - lastWheelAt < ZOOM_INTERACTIVE_MS,
       focusDimTarget,
+      paused: simSpeed === 0 || isPhotoMode,
     });
     if (!isPhotoMode && buildingHighlight?.visible && ux.cardVisible) {
       const sp = worldToScreen(r3.camera, buildingHighlight.anchor, viewportW, viewportH);
@@ -6058,6 +6184,8 @@ function tick(now: number): void {
     followTarget: followCam.target,
     photoModeClean: isPhotoMode,
     photoDayTimeOverride,
+    photoSeasonOverride: isPhotoMode ? photoSeasonOverride : null,
+    draw3D,
     lineBuilder: isPhotoMode ? null : getLineBuilderOverlayState(),
   });
 
@@ -6065,11 +6193,28 @@ function tick(now: number): void {
   if (!didMacroTick && !didHudUpdate && !wasInteractiveCommit && !hasUrgent3D && !isPlacingDrag && !isPhotoMode && minimapFrame % 6 === 0) {
     renderMinimap(minimapCanvas, state, cam, viewportW, viewportH, overlay);
   }
+  if (draw3D && simSpeed > 0 && !isPhotoMode) {
+    peakLightningAudio = Math.max(peakLightningAudio, renderer3d?.getAudioWeatherSnapshot().lightning ?? 0);
+  }
+  // One-shot audio telegraph stings on disaster stage transitions
+  {
+    const disNow = state.activeDisaster;
+    const disKey = disNow ? `${disNow.id}:${disNow.stage}` : '';
+    if (simSpeed > 0 && !isPhotoMode && disNow && disKey !== lastDisasterAudioKey) {
+      if (disNow.stage === 'warning') sound.playAlert();
+      else if (disNow.stage === 'impact') {
+        if (disNow.kind === 'earthquake') sound.playRoar();
+        else sound.playThunder();
+      } else if (disNow.stage === 'recovery') sound.playBlessing();
+    }
+    lastDisasterAudioKey = disKey;
+  }
   if (!didMacroTick && minimapFrame % 12 === 0) {
     const center = screenToTileElevated(viewportW / 2, viewportH / 2, state.tiles, cam, viewportW, viewportH, getTerrainMeshCache());
     let waterSamples = 0;
     let urbanSamples = 0;
     let totalSamples = 0;
+    let hasHarbor = false;
     for (let dy = -6; dy <= 6; dy += 3) {
       for (let dx = -6; dx <= 6; dx += 3) {
         const stTile = state.tiles[center.ty + dy]?.[center.tx + dx];
@@ -6077,11 +6222,61 @@ function tick(now: number): void {
         totalSamples++;
         if (stTile.elevation === 0) waterSamples++;
         else if (stTile.structure !== 'none') urbanSamples++;
+        const st = stTile.structure;
+        if (
+          st === 'dock' ||
+          st === 'cargo_seaport' ||
+          st === 'ferry_terminal' ||
+          st === 'cruise_terminal' ||
+          st === 'poseidon_harbor'
+        ) {
+          hasHarbor = true;
+        }
       }
     }
     const denom = Math.max(1, totalSamples);
-    sound.updateAmbience(cam.zoom, waterSamples / denom, urbanSamples / denom);
-    }
+    const wxAudio = renderer3d?.getAudioWeatherSnapshot();
+    const dis = state.activeDisaster;
+    const audioPaused = simSpeed === 0 || isPhotoMode;
+    const earthquake =
+      wxAudio?.quakeShake ??
+      (dis?.kind === 'earthquake' ? (dis.stage === 'impact' ? 1.0 : dis.stage === 'recovery' ? 0.25 : 0.35) : 0);
+    const cueDist = 28;
+    const activeFireworks =
+      state.effects.some(
+        (e) => e.type === 'fireworks' && Math.hypot(e.x - center.tx, e.y - center.ty) <= cueDist
+      ) ||
+      (state.events ?? []).some(
+        (e) => e.kind === 'harbor_fireworks' && e.phase === 'live' && Math.hypot(e.x - center.tx, e.y - center.ty) <= cueDist
+      );
+    const activeEmergency =
+      (state.incidents ?? []).some(
+        (inc) => inc.phase !== 'resolved' && Math.hypot(inc.x - center.tx, inc.y - center.ty) <= cueDist
+      ) ||
+      state.units.some(
+        (u) =>
+          u.hp > 0 &&
+          (u.role === 'fire_engine' || u.role === 'police_car' || u.role === 'medic_cart') &&
+          u.orderTargetId !== undefined &&
+          Math.hypot(u.x - center.tx, u.y - center.ty) <= cueDist
+      );
+    const lightning = peakLightningAudio;
+    peakLightningAudio = 0;
+    sound.updateAmbience(cam.zoom, waterSamples / denom, urbanSamples / denom, {
+      rain: wxAudio?.rain ?? 0,
+      snow: wxAudio?.snow ?? 0,
+      wind: wxAudio?.wind ?? 0.24,
+      lightning,
+      dayTime: photoDayTimeOverride ?? tourDayOverride ?? state.dayTime,
+      nightFactor: wxAudio?.nightFactor ?? 0,
+      season: isPhotoMode && photoSeasonOverride ? photoSeasonOverride : state.season,
+      earthquake,
+      activeFireworks,
+      activeEmergency,
+      hasHarbor,
+      paused: audioPaused,
+    });
+  }
 
   startRenderLoop(true);
 }

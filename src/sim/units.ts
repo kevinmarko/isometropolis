@@ -16,6 +16,7 @@ import {
   eraWeight,
 } from './constants.ts';
 import { isTransitPriority } from './roadSpec.ts';
+import { landfillFillBucket } from './utilities/waste.ts';
 import { unitStyleEra } from '../render/styleEra.ts';
 import { hpVisualCrossed } from './war/damageBucket.ts';
 import {
@@ -107,6 +108,7 @@ import {
   ShotHit,
   ShotAtBuilding,
   type TerrainCombatMods,
+  type StructureType,
   type UnitRole,
 } from '../types.ts';
 
@@ -572,6 +574,8 @@ const CALM_SIM_ROLES: ReadonlySet<UnitRole> = new Set<UnitRole>([
   'tram',
   'tour_bus',
   'sanitation_truck',
+  'dump_truck',
+  'school_bus',
   'hearse',
   'delivery_van',
   'water_taxi',
@@ -624,10 +628,12 @@ function moveUnit(
         // [/feat-budget-emergency]
       const isBusOrEmergency =
         u.role === 'bus' ||
+        u.role === 'school_bus' ||
         u.role === 'tram' ||
         u.role === 'tour_bus' ||
         isEmergencySiren ||
         u.role === 'sanitation_truck' ||
+        u.role === 'dump_truck' ||
         u.role === 'hearse';
       const isActiveWalker =
         u.role === 'villager' ||
@@ -736,6 +742,8 @@ function moveUnit(
           u.role === 'repair_crew' ||
           // [/feat-budget-emergency]
           u.role === 'sanitation_truck' ||
+          u.role === 'dump_truck' ||
+          u.role === 'school_bus' ||
           u.role === 'hearse' ||
           u.role === 'parade_float') &&
         rt.structure === 'pedestrian_street';
@@ -2902,6 +2910,426 @@ function hasWarRelation(relations: Record<number, string>): boolean {
   return false;
 }
 
+/** Reassigns a municipal vehicle's home depot if its current depot was destroyed, sold, or is unfinished. */
+function ensureValidDepotHome(
+  ctx: WorldContext,
+  civ: Civilization,
+  u: UnitAgent,
+  isDepot: (st: StructureType | undefined) => boolean
+): StructureType | undefined {
+  const home = ctx.tiles[u.homeY]?.[u.homeX];
+  if (home && home.ownerCivId === civ.id && home.buildProgress >= 80 && isDepot(home.structure)) {
+    return home.structure;
+  }
+  const replacement = findNearestTile(
+    ctx.tiles,
+    u.x,
+    u.y,
+    48,
+    (t) => t.ownerCivId === civ.id && t.buildProgress >= 80 && isDepot(t.structure)
+  );
+  if (replacement) {
+    u.homeX = replacement.x;
+    u.homeY = replacement.y;
+    return replacement.structure;
+  }
+  return home?.structure;
+}
+
+/** Collects local tile trash scaled by civilization waste disposal headroom. */
+function applyCurbsideSweep(
+  tiles: Tile[][],
+  civId: number,
+  cx: number,
+  cy: number,
+  radius: number,
+  disposalRatio: number
+): void {
+  for (let wy = -radius; wy <= radius; wy++) {
+    for (let wx = -radius; wx <= radius; wx++) {
+      const wt = tiles[cy + wy]?.[cx + wx];
+      if (wt && wt.ownerCivId === civId && (wt.wasteLoad ?? 0) > 0) {
+        wt.wasteLoad =
+          disposalRatio >= 0.85 ? 0 : Math.max(0, Math.round((wt.wasteLoad ?? 0) * (1 - 0.5 * disposalRatio)));
+      }
+    }
+  }
+}
+
+/** Physically scoops a dump-truck load (0.5 fill pts) from a landfill's primary tile and dirties terrain chunks if bucket steps change. */
+function scoopLandfillTons(ctx: WorldContext, tile: Tile): boolean {
+  const ox = tile.multiTileOrigin?.x ?? tile.x;
+  const oy = tile.multiTileOrigin?.y ?? tile.y;
+  const primary = ctx.tiles[oy]?.[ox] ?? tile;
+  const oldFill = primary.landfillFill ?? 0;
+  if (oldFill <= 0) return false;
+  const newFill = Math.max(0, oldFill - 0.5);
+  primary.landfillFill = newFill;
+  if (landfillFillBucket(oldFill) !== landfillFillBucket(newFill)) {
+    ctx.markTileDirty?.(primary.x, primary.y, false, 'full');
+  }
+  return true;
+}
+
+function stepSanitationTruckUnit(ctx: WorldContext, civ: Civilization, u: UnitAgent, dt: number): void {
+  const isWasteDepot = (st: StructureType | undefined): boolean =>
+    st === 'recycling_center' ||
+    st === 'compost_yard' ||
+    st === 'landfill' ||
+    st === 'incinerator' ||
+    st === 'plasma_gasifier';
+  const homeSt = ensureValidDepotHome(ctx, civ, u, isWasteDepot);
+
+  if (u.carryType === 'stone') {
+    u.tx = u.homeX + 0.5;
+    u.ty = u.homeY + 0.5;
+    if (Math.hypot(u.tx - u.x, u.ty - u.y) <= 1.5 || moveUnit(ctx, u, dt, 2.5, 'land')) {
+      if (homeSt === 'compost_yard') {
+        civ.food += 2.0;
+        civ.wood += 0.8;
+      } else if (homeSt === 'plasma_gasifier') {
+        civ.stone += 1.8;
+        civ.gold += 1.0;
+      } else if (homeSt === 'incinerator') {
+        civ.gold += 0.9;
+      } else if (homeSt === 'landfill') {
+        civ.gold += 0.3;
+      } else {
+        civ.wood += 1.5;
+        civ.stone += 1.0;
+      }
+      u.carryType = 'none';
+      u.state = 'idle';
+      u.stateTimer = 1.4;
+    }
+    return;
+  }
+
+  const dr = civ.wasteDisposalRatio ?? 1;
+  if (u.state === 'work') {
+    if (Math.hypot(u.tx - u.x, u.ty - u.y) <= 1.8 || moveUnit(ctx, u, dt, 2.5, 'land')) {
+      const cx = Math.floor(u.tx);
+      const cy = Math.floor(u.ty);
+      const radius = (ctx.tiles[cy]?.[cx]?.wasteLoad ?? 0) >= 15 ? 2 : 1;
+      applyCurbsideSweep(ctx.tiles, civ.id, cx, cy, radius, dr);
+      u.carryType = 'stone';
+      u.state = 'return';
+    } else if (u.stateTimer <= 0) {
+      u.state = 'idle';
+      u.stateTimer = 1.5;
+    }
+    return;
+  }
+
+  if (u.state === 'idle' || u.stateTimer <= 0) {
+    const target =
+      findNearestTile(
+        ctx.tiles,
+        u.x,
+        u.y,
+        28,
+        (t) => t.ownerCivId === civ.id && (t.wasteLoad ?? 0) >= 15
+      ) ??
+      findNearestTile(
+        ctx.tiles,
+        u.homeX + 0.5,
+        u.homeY + 0.5,
+        20,
+        (t) =>
+          t.ownerCivId === civ.id &&
+          t.buildProgress >= 80 &&
+          (t.structure === 'house' ||
+            t.structure === 'townhouse' ||
+            t.structure === 'villa' ||
+            t.structure === 'apartment' ||
+            t.structure === 'market' ||
+            t.structure === 'bistro' ||
+            t.structure === 'grocer' ||
+            t.structure === 'factory') &&
+          Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 3.5 &&
+          ((u.id + t.x * 7 + t.y * 13) % 3 === 0 || ctx.rng() < 0.35)
+      );
+    if (target) {
+      u.tx = target.x + 0.5;
+      u.ty = target.y + 0.5;
+      u.state = 'work';
+      u.stateTimer = 7.5;
+    } else {
+      const patrolRoad = findNearestTile(
+        ctx.tiles,
+        u.homeX + 0.5,
+        u.homeY + 0.5,
+        14,
+        (t) =>
+          t.ownerCivId === civ.id &&
+          (t.structure === 'road' || isWasteDepot(t.structure)) &&
+          Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 2.0
+      );
+      if (patrolRoad) {
+        u.tx = patrolRoad.x + 0.5;
+        u.ty = patrolRoad.y + 0.5;
+        u.state = 'patrol';
+        u.stateTimer = 4.0;
+      } else {
+        u.stateTimer = 1.5;
+      }
+    }
+  } else if (moveUnit(ctx, u, dt, 2.1, 'land')) {
+    u.state = 'idle';
+    u.stateTimer = 1.2;
+  }
+}
+
+function awardDumpDelivery(civ: Civilization, plantStructure: StructureType | undefined): void {
+  if (plantStructure === 'plasma_gasifier') {
+    civ.stone += 1.2;
+    civ.gold += 0.9;
+  } else if (plantStructure === 'incinerator') {
+    civ.gold += 0.8;
+  } else {
+    civ.gold += 0.25;
+  }
+}
+
+function stepDumpTruckUnit(ctx: WorldContext, civ: Civilization, u: UnitAgent, dt: number): void {
+  const isHeavyDepot = (st: StructureType | undefined): boolean =>
+    st === 'landfill' || st === 'incinerator' || st === 'plasma_gasifier';
+  const homeSt = ensureValidDepotHome(ctx, civ, u, isHeavyDepot);
+  const dr = civ.wasteDisposalRatio ?? 1;
+
+  // Hauling loaded waste from landfill/curbside: either delivering outbound to WTE plant (`work`) or returning home (`return`)
+  if (u.carryType === 'stone') {
+    if (u.state !== 'work') {
+      u.tx = u.homeX + 0.5;
+      u.ty = u.homeY + 0.5;
+    }
+    if (Math.hypot(u.tx - u.x, u.ty - u.y) <= 1.8 || moveUnit(ctx, u, dt, 2.35, 'land')) {
+      const destTile = ctx.tiles[Math.floor(u.ty)]?.[Math.floor(u.tx)];
+      awardDumpDelivery(civ, u.state === 'work' ? destTile?.structure : homeSt);
+      u.carryType = 'none';
+      if (u.state === 'work') {
+        u.tx = u.homeX + 0.5;
+        u.ty = u.homeY + 0.5;
+        u.state = 'return';
+        u.stateTimer = 8.0;
+      } else {
+        u.state = 'idle';
+        u.stateTimer = 1.6;
+      }
+    } else if (u.state === 'work' && u.stateTimer <= 0) {
+      u.state = 'return';
+    }
+    return;
+  }
+
+  // Empty truck committed to an active pickup target
+  if (u.state === 'work') {
+    if (Math.hypot(u.tx - u.x, u.ty - u.y) <= 2.2 || moveUnit(ctx, u, dt, 2.35, 'land')) {
+      const cx = Math.floor(u.tx);
+      const cy = Math.floor(u.ty);
+      const targetTile = ctx.tiles[cy]?.[cx];
+      if (targetTile?.structure === 'landfill') {
+        scoopLandfillTons(ctx, targetTile);
+      } else {
+        const radius = (targetTile?.wasteLoad ?? 0) >= 15 ? 2 : 1;
+        applyCurbsideSweep(ctx.tiles, civ.id, cx, cy, radius, dr);
+      }
+      u.carryType = 'stone';
+      u.state = 'return';
+    } else if (u.stateTimer <= 0) {
+      u.state = 'idle';
+      u.stateTimer = 1.5;
+    }
+    return;
+  }
+
+  // Empty truck returning home after delivering a landfill haul
+  if (u.state === 'return') {
+    u.tx = u.homeX + 0.5;
+    u.ty = u.homeY + 0.5;
+    if (Math.hypot(u.tx - u.x, u.ty - u.y) <= 1.6 || moveUnit(ctx, u, dt, 2.3, 'land')) {
+      u.state = 'idle';
+      u.stateTimer = 1.6;
+    } else if (u.stateTimer <= 0) {
+      u.state = 'idle';
+      u.stateTimer = 1.5;
+    }
+    return;
+  }
+
+  // Idle / timer ready -> pick next haul or landfill mining job
+  if (u.state === 'idle' || u.stateTimer <= 0) {
+    if (homeSt === 'landfill') {
+      const homeTile = ctx.tiles[u.homeY]?.[u.homeX];
+      const homePrim = homeTile?.multiTileOrigin
+        ? ctx.tiles[homeTile.multiTileOrigin.y]?.[homeTile.multiTileOrigin.x] ?? homeTile
+        : homeTile;
+      if (homePrim && (homePrim.landfillFill ?? 0) >= 10) {
+        const wtePlant = findNearestTile(
+          ctx.tiles,
+          u.homeX + 0.5,
+          u.homeY + 0.5,
+          44,
+          (t) =>
+            t.ownerCivId === civ.id &&
+            t.buildProgress >= 80 &&
+            (t.structure === 'plasma_gasifier' || t.structure === 'incinerator')
+        );
+        if (wtePlant && scoopLandfillTons(ctx, homePrim)) {
+          u.carryType = 'stone';
+          u.tx = wtePlant.x + 0.5;
+          u.ty = wtePlant.y + 0.5;
+          u.state = 'work';
+          u.stateTimer = 9.0;
+          return;
+        }
+      }
+    }
+
+    const mineLandfill =
+      homeSt === 'incinerator' || homeSt === 'plasma_gasifier'
+        ? findNearestTile(
+            ctx.tiles,
+            u.x,
+            u.y,
+            44,
+            (t) => t.ownerCivId === civ.id && t.structure === 'landfill' && (t.landfillFill ?? 0) >= 5
+          )
+        : null;
+    if (mineLandfill) {
+      u.tx = mineLandfill.x + 0.5;
+      u.ty = mineLandfill.y + 0.5;
+      u.state = 'work';
+      u.stateTimer = 9.0;
+      return;
+    }
+
+    const haulTarget =
+      findNearestTile(
+        ctx.tiles,
+        u.x,
+        u.y,
+        30,
+        (t) => t.ownerCivId === civ.id && (t.wasteLoad ?? 0) >= 15
+      ) ??
+      findNearestTile(
+        ctx.tiles,
+        u.homeX + 0.5,
+        u.homeY + 0.5,
+        28,
+        (t) =>
+          t.ownerCivId === civ.id &&
+          t.buildProgress >= 80 &&
+          (t.structure === 'recycling_center' || t.structure === 'compost_yard') &&
+          Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 2.2
+      );
+    if (haulTarget) {
+      u.tx = haulTarget.x + 0.5;
+      u.ty = haulTarget.y + 0.5;
+      u.state = 'work';
+      u.stateTimer = 8.0;
+      return;
+    }
+
+    const patrolRoad = findNearestTile(
+      ctx.tiles,
+      u.homeX + 0.5,
+      u.homeY + 0.5,
+      16,
+      (t) =>
+        t.ownerCivId === civ.id &&
+        (t.structure === 'road' || isHeavyDepot(t.structure)) &&
+        Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 2.2
+    );
+    if (patrolRoad) {
+      u.tx = patrolRoad.x + 0.5;
+      u.ty = patrolRoad.y + 0.5;
+      u.state = 'patrol';
+      u.stateTimer = 4.2;
+    } else {
+      u.stateTimer = 1.5;
+    }
+  } else if (moveUnit(ctx, u, dt, 2.1, 'land')) {
+    u.state = 'idle';
+    u.stateTimer = 1.2;
+  }
+}
+
+function stepSchoolBusUnit(ctx: WorldContext, civ: Civilization, u: UnitAgent, dt: number): void {
+  const isSchoolDepot = (st: StructureType | undefined): boolean =>
+    st === 'school' || st === 'high_school';
+  ensureValidDepotHome(ctx, civ, u, isSchoolDepot);
+
+  const dtDay = ctx.dayTime ?? 0.4;
+  const isSchoolHours = dtDay >= 0.16 && dtDay <= 0.80;
+  if (u.carryType === 'gold' || !isSchoolHours) {
+    u.tx = u.homeX + 0.5;
+    u.ty = u.homeY + 0.5;
+    if (Math.hypot(u.tx - u.x, u.ty - u.y) <= 1.5 || moveUnit(ctx, u, dt, 2.5, 'land')) {
+      u.carryType = 'none';
+      u.state = 'idle';
+      u.stateTimer = isSchoolHours ? 1.8 : 4.0;
+    }
+    return;
+  }
+
+  if (u.state === 'work') {
+    if (Math.hypot(u.tx - u.x, u.ty - u.y) <= 1.6 || moveUnit(ctx, u, dt, 2.5, 'land')) {
+      u.carryType = 'gold';
+      u.state = 'return';
+    } else if (u.stateTimer <= 0) {
+      u.state = 'idle';
+      u.stateTimer = 1.5;
+    }
+    return;
+  }
+
+  if (u.state === 'idle' || u.stateTimer <= 0) {
+    const stop =
+      findNearestTile(
+        ctx.tiles,
+        u.homeX + 0.5,
+        u.homeY + 0.5,
+        24,
+        (t) =>
+          t.ownerCivId === civ.id &&
+          t.buildProgress >= 80 &&
+          (t.structure === 'house' ||
+            t.structure === 'townhouse' ||
+            t.structure === 'villa' ||
+            t.structure === 'apartment') &&
+          Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 2.5 &&
+          ((u.id + t.x * 7 + t.y * 13) % 3 === 0 || ctx.rng() < 0.4)
+      ) ??
+      findNearestTile(
+        ctx.tiles,
+        u.homeX + 0.5,
+        u.homeY + 0.5,
+        24,
+        (t) =>
+          t.ownerCivId === civ.id &&
+          t.buildProgress >= 80 &&
+          (t.structure === 'house' ||
+            t.structure === 'townhouse' ||
+            t.structure === 'villa' ||
+            t.structure === 'apartment' ||
+            t.structure === 'road') &&
+          Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 2.0
+      );
+    if (stop) {
+      u.tx = stop.x + 0.5;
+      u.ty = stop.y + 0.5;
+      u.state = 'work';
+      u.stateTimer = 7.0;
+    } else {
+      u.stateTimer = 1.5;
+    }
+  } else if (moveUnit(ctx, u, dt, 2.2, 'land')) {
+    u.state = 'idle';
+    u.stateTimer = 1.2;
+  }
+}
+
 export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
   if (dt <= 0) return;
   scanClock += dt;
@@ -4414,72 +4842,17 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
     }
 
     if (u.role === 'sanitation_truck') {
-      if (u.carryType === 'stone') {
-        u.tx = u.homeX + 0.5;
-        u.ty = u.homeY + 0.5;
-        if (Math.hypot(u.tx - u.x, u.ty - u.y) <= 1.5 || moveUnit(ctx, u, dt, 2.5, 'land')) {
-          const homeSt = ctx.tiles[u.homeY]?.[u.homeX]?.structure;
-          if (homeSt === 'compost_yard') {
-            civ.food += 2.0;
-            civ.wood += 0.8;
-          } else if (homeSt === 'plasma_gasifier') {
-            civ.stone += 1.8;
-            civ.gold += 1.0;
-          } else {
-            civ.wood += 1.5;
-            civ.stone += 1.0;
-          }
-          u.carryType = 'none';
-          u.state = 'idle';
-        }
-      } else {
-        const wasteSpot = findNearestTile(
-          ctx.tiles,
-          u.x,
-          u.y,
-          26,
-          (t) => t.ownerCivId === civ.id && (t.wasteLoad ?? 0) >= 15
-        );
-        if (wasteSpot) {
-          u.tx = wasteSpot.x + 0.5;
-          u.ty = wasteSpot.y + 0.5;
-          u.state = 'work';
-          if (Math.hypot(u.tx - u.x, u.ty - u.y) <= 1.8 || moveUnit(ctx, u, dt, 2.6, 'land')) {
-            for (let wy = -2; wy <= 2; wy++) {
-              for (let wx = -2; wx <= 2; wx++) {
-                const wt = ctx.tiles[wasteSpot.y + wy]?.[wasteSpot.x + wx];
-                if (wt && wt.ownerCivId === civ.id) wt.wasteLoad = 0;
-              }
-            }
-            u.carryType = 'stone';
-            u.state = 'return';
-          }
-        } else if (u.state === 'idle' || u.stateTimer <= 0) {
-          const patrolRoad = findNearestTile(
-            ctx.tiles,
-            u.homeX + 0.5,
-            u.homeY + 0.5,
-            12,
-            (t) =>
-              t.ownerCivId === civ.id &&
-              (t.structure === 'road' ||
-                t.structure === 'recycling_center' ||
-                t.structure === 'landfill' ||
-                t.structure === 'incinerator' ||
-                t.structure === 'compost_yard' ||
-                t.structure === 'plasma_gasifier') &&
-              Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 1.5
-          );
-          if (patrolRoad) {
-            u.tx = patrolRoad.x + 0.5;
-            u.ty = patrolRoad.y + 0.5;
-            u.state = 'patrol';
-            u.stateTimer = 3.5;
-          }
-        } else if (moveUnit(ctx, u, dt, 2.1, 'land')) {
-          u.state = 'idle';
-        }
-      }
+      stepSanitationTruckUnit(ctx, civ, u, dt);
+      return true;
+    }
+
+    if (u.role === 'dump_truck') {
+      stepDumpTruckUnit(ctx, civ, u, dt);
+      return true;
+    }
+
+    if (u.role === 'school_bus') {
+      stepSchoolBusUnit(ctx, civ, u, dt);
       return true;
     }
 

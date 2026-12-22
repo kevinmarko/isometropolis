@@ -127,8 +127,13 @@ function drawCoalMine(lot: Lot): void {
     farOnly(f, () => f.rbox(s, hx - 0.048, hz - 0.045, hx + 0.048, hz + 0.045, Y0 + 0.052, 0.29, timber));
     f.rbox(s, hx - 0.052, hz - 0.048, hx + 0.052, hz + 0.048, top, 0.014, timber);
     const wy = top + 0.014 + 0.044;
-    f.hcylV(s, hz - 0.01, hz + 0.01, hx, wy, 0.044, woodLt, 10, true);
+    farOnly(f, () => f.hcylV(s, hz - 0.01, hz + 0.01, hx, wy, 0.044, woodLt, 10, true));
     f.hcylV(m, hz - 0.026, hz + 0.026, hx, wy, 0.007, steelDk, 6, true);
+    // Bearing pillow blocks & vertical shaft drop cable
+    for (const k of [-1, 1]) {
+      f.box(m, hx, top + 0.0145, hz + k * 0.022, 0.018, 0.040, 0.010, steelDk);
+    }
+    f.cyl(m, hx - 0.020, 0.08, hz, 0.003, wy - 0.08, steelDk, 5, 0.003);
 
     // Winding shed (-u)
     const eu0 = u0 + 0.04;
@@ -179,16 +184,18 @@ function drawCoalMine(lot: Lot): void {
     farOnly(f, () => f.rbox(m, hx - 0.045, hz - 0.045, hx + 0.045, hz + 0.045, Y0 + 0.068, H - 0.068, frameCol));
     f.rbox(m, hx - 0.05, hz - 0.045, hx + 0.05, hz + 0.045, top, 0.012, frameCol);
     const wy = top + 0.012 + 0.05;
-    for (const k of [-1, 1]) {
-      f.hcylV(m, hz + k * 0.024 - 0.005, hz + k * 0.024 + 0.005, hx, wy, 0.05, steel, 10, true);
-    }
-    f.hcylV(m, hz - 0.04, hz + 0.04, hx, wy, 0.008, steelDk, 6, true);
-    detail(f, () => {
+    farOnly(f, () => {
       for (const k of [-1, 1]) {
-        const zFace = hz + k * 0.024 + k * 0.007;
-        strut(f, m, [hx - 0.032, wy - 0.032, zFace], [hx + 0.032, wy + 0.032, zFace], 0.0018, steelDk);
-        strut(f, m, [hx - 0.032, wy + 0.032, zFace], [hx + 0.032, wy - 0.032, zFace], 0.0018, steelDk);
+        f.hcylV(m, hz + k * 0.024 - 0.005, hz + k * 0.024 + 0.005, hx, wy, 0.05, steel, 10, true);
       }
+    });
+    f.hcylV(m, hz - 0.04, hz + 0.04, hx, wy, 0.008, steelDk, 6, true);
+    // Bearing pedestals & vertical twin hoist drop cables
+    for (const k of [-1, 1]) {
+      f.box(m, hx, top + 0.0125, hz + k * 0.036, 0.020, 0.046, 0.010, steelDk);
+      f.cyl(m, hx - 0.024, 0.08, hz + k * 0.024, 0.003, wy - 0.08, steelDk, 5, 0.003);
+    }
+    detail(f, () => {
       f.box(m, hx + 0.036, top + 0.012, hz + 0.032, 0.008, 0.008, 0.008, steelDk);
       f.box(on ? e : s, hx + 0.036, top + 0.02, hz + 0.032, 0.016, 0.012, 0.016, on ? LAMP_LENS : rgb('#7d8288'), on ? { e: LAMP_GLOW } : {});
     });

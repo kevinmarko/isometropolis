@@ -12,6 +12,17 @@ import { SMOKE_GLSL_FRAG, SMOKE_GLSL_FRAG_DECL, SMOKE_GLSL_VERT, SMOKE_GLSL_VERT
 import { INFRA_LIGHT_BASE, infraLightGlslBlock, infraLightGlslFunctions } from './infraLights.ts';
 // [/feat-infra-lighting]
 
+/** Emissive tag for skyscraper rooftop aviation warning beacons (slow red pulse, out of the 7 Hz neon band). */
+export const AVIATION_BEACON_EMIS = 12.5;
+
+/** Slow red aviation warning beacon pulse `[~0.14..1.29]` (~2.85 s period, crisp strobe & hashed cellKey). */
+export function aviationBeaconPulse(timeSec: number, cellKey: number): number {
+  const raw = Math.sin(cellKey * 12.9898) * 43758.5453;
+  const seed = raw - Math.floor(raw);
+  const p = 0.5 + 0.5 * Math.sin(timeSec * 2.2 + seed * 6.2831853);
+  return 0.14 + 1.15 * Math.pow(p, 5.5);
+}
+
 const nightUniform = { value: 0 };
 const timeUniform = { value: 0 };
 /** Hour of day 0..24 (drives per-window light schedules in patchEmissive; no geometry rebuilds). */
@@ -105,6 +116,17 @@ export function getWeatherUniforms(): typeof wxUniforms {
   return wxUniforms;
 }
 
+const liveWeatherState = { rain: 0, snow: 0 };
+
+export function setLiveWeatherState(rain: number, snow: number): void {
+  liveWeatherState.rain = Number.isFinite(rain) ? Math.max(0, Math.min(1, rain)) : 0;
+  liveWeatherState.snow = Number.isFinite(snow) ? Math.max(0, Math.min(1, snow)) : 0;
+}
+
+export function getLiveWeatherState(): { readonly rain: number; readonly snow: number } {
+  return liveWeatherState;
+}
+
 export function setMaterialsWeather(winter: number, wet: number, cloud: number): void {
   wxUniforms.uWinter.value = winter;
   wxUniforms.uWet.value = wet;
@@ -175,7 +197,7 @@ const WX_SURFACE_COMMON = `
     totalEmissiveRadiance += uWxSky * ((wetM * (0.04 + 0.34 * road) + puddle * 0.45) * (0.25 + 0.75 * fres));
     if (uLightning > 0.001) {
       float glintMask = (wetM * (0.12 + 0.88 * road) + puddle * 1.15) * (0.35 + 0.65 * fres);
-      totalEmissiveRadiance += vec3(0.76, 0.88, 1.05) * (uLightning * glintMask * 0.72);
+      totalEmissiveRadiance += vec3(0.76, 0.88, 1.05) * (uLightning * glintMask * 0.38);
     }
     __RAIN_RIPPLES__
   }
@@ -396,10 +418,11 @@ function patchEmissive(mat: THREE.MeshStandardMaterial, glow: THREE.Color, stren
     }
     shader.uniforms.uHour = hourUniform;
     shader.uniforms.uLcdTime = timeUniform;
+    shader.uniforms.uWind = windUniform;
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
-        `#include <common>\nattribute float aEmis;\nattribute float aWinCell;\nvarying float vEmis;\nflat varying float vWPosCell;\nvarying float vWinY;\n${reflect > 0 ? 'varying vec3 vGlassPos;\n' : ''}uniform float uLcdTime;\n` + SMOKE_GLSL_VERT_DECL
+        `#include <common>\nattribute float aEmis;\nattribute float aWinCell;\nvarying float vEmis;\nflat varying float vWPosCell;\nvarying float vWinY;\n${reflect > 0 ? 'varying vec3 vGlassPos;\n' : ''}uniform float uLcdTime;\nuniform float uWind;\n` + SMOKE_GLSL_VERT_DECL
       )
       .replace(
         '#include <begin_vertex>',
@@ -431,7 +454,8 @@ function patchEmissive(mat: THREE.MeshStandardMaterial, glow: THREE.Color, stren
           '  if (vEmis >= 4.0 && vEmis < 8.0) {',
           '    vE = vEmis - 4.0;',
           '    float beamFade = smoothstep(0.08, 0.55, uNight);',
-          '    if (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) >= beamFade) discard;',
+          '    float beamIgn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));',
+          '    if (beamIgn >= beamFade) discard;',
           '  }',
           '  if (vEmis >= 0.12 && vEmis < 0.9 && uNight > 0.0) {',
           '    float hs = uHour < 12.0 ? uHour + 24.0 : uHour;',
@@ -466,6 +490,13 @@ function patchEmissive(mat: THREE.MeshStandardMaterial, glow: THREE.Color, stren
           // [feat-infra-lighting] bridge LED shows + channel buoys (10..12): animated on the GPU from uLcdTime. The LCD
           // range below now ends where this band starts (was the smoke base, 16); LCD tags stay under 9.
           infraLightGlslBlock(),
+          // Rooftop aviation beacons (band 12..13): slow red aviation pulse instead of 7 Hz neon buzz.
+          '  if (vEmis >= 12.0 && vEmis < 13.0) {',
+          '    float avSeed = fract(sin(vWPosCell * 12.9898) * 43758.5453);',
+          '    float avP = 0.5 + 0.5 * sin(uLcdTime * 2.2 + avSeed * 6.2831853);',
+          '    vE = 0.14 + 1.15 * pow(avP, 5.5);',
+          '    glowCol = hue;',
+          '  }',
           `  if (vEmis >= ${LCD_EMIS_BASE.toFixed(1)} && vEmis < ${INFRA_LIGHT_BASE.toFixed(1)}) {`,
           // [/feat-infra-lighting]
           `    float q = floor((vEmis - ${LCD_EMIS_BASE.toFixed(1)}) * ${LCD_EMIS_STEPS.toFixed(1)} + 0.5);`,
@@ -637,7 +668,7 @@ function patchMetal(mat: THREE.MeshStandardMaterial, reflect: number): void {
           '      totalEmissiveRadiance += vec3(1.0, 0.96, 0.88) * (mGlint * 0.24);',
           '    }',
           '    if (uMetalLightning > 0.001) {',
-          '      totalEmissiveRadiance += vec3(0.76, 0.88, 1.05) * (uMetalLightning * (0.25 + 0.75 * mFres) * 0.55);',
+          '      totalEmissiveRadiance += vec3(0.76, 0.88, 1.05) * (uMetalLightning * (0.25 + 0.75 * mFres) * 0.32);',
           '    }',
           '  }',
         ].join('\n')
@@ -776,23 +807,27 @@ export function getFlagMaterial(): THREE.MeshStandardMaterial {
     });
     flagMat.onBeforeCompile = (shader) => {
       shader.uniforms.uTime = timeUniform;
+      shader.uniforms.uWind = windUniform;
       shader.vertexShader = shader.vertexShader
         .replace(
           '#include <common>',
-          '#include <common>\nattribute float aEmis;\nuniform float uTime;\nvarying float vFlagWave;'
+          '#include <common>\nattribute float aEmis;\nuniform float uTime;\nuniform float uWind;\nvarying float vFlagWave;'
         )
         .replace(
           '#include <begin_vertex>',
           [
             '#include <begin_vertex>',
             'float flFly = clamp(aEmis, 0.0, 1.0);',
+            'float flWind = clamp(uWind, 0.0, 1.0);',
+            'float flFreq = 3.8 + flWind * 6.8;',
             'float flPhase = dot(position.xz, vec2(1.73, 2.41));',
-            'float flW1 = sin(uTime * 5.6 - flFly * 4.6 + flPhase);',
-            'float flW2 = sin(uTime * 9.1 - flFly * 7.8 + flPhase * 1.7);',
-            'float flAmp = flFly * flFly;',
+            'float flW1 = sin(uTime * flFreq - flFly * 4.6 + flPhase);',
+            'float flW2 = sin(uTime * (flFreq * 1.6) - flFly * 7.8 + flPhase * 1.7);',
+            'float flAmp = flFly * flFly * (0.55 + flWind * 1.65);',
             'transformed += objectNormal * (flAmp * (0.022 * flW1 + 0.007 * flW2));',
-            'transformed.y += flAmp * 0.006 * cos(uTime * 4.4 - flFly * 3.9 + flPhase);',
-            'vFlagWave = flFly * (0.7 * flW1 + 0.3 * flW2);',
+            'transformed.y += flAmp * 0.006 * cos(uTime * (flFreq * 0.8) - flFly * 3.9 + flPhase) - (1.0 - flWind) * flFly * 0.012;',
+            'float flSlope = 0.7 * cos(uTime * flFreq - flFly * 4.6 + flPhase) + 0.3 * cos(uTime * (flFreq * 1.6) - flFly * 7.8 + flPhase * 1.7);',
+            'vFlagWave = flFly * flSlope;',
           ].join('\n')
         );
       shader.fragmentShader = shader.fragmentShader
@@ -850,7 +885,7 @@ export function getGlassMaterial(): THREE.MeshStandardMaterial {
             '    float glVLen = length(vViewPosition);',
             '    vec3 glV = glVLen > 1e-6 ? vViewPosition / glVLen : vec3(0.0, 0.0, 1.0);',
             '    float gfres = max(1.0 - clamp(abs(dot(normal, glV)), 0.0, 1.0), 0.0);',
-            '    totalEmissiveRadiance += vec3(0.76, 0.88, 1.05) * (uGlassLightning * (0.28 + 0.72 * gfres * gfres) * 0.65);',
+            '    totalEmissiveRadiance += vec3(0.76, 0.88, 1.05) * (uGlassLightning * (0.28 + 0.72 * gfres * gfres) * 0.34);',
             '  }',
             '}',
           ].join('\n')

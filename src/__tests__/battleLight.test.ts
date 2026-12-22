@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { WorldState } from '../sim/engine.ts';
 import { TerrainMeshCache } from '../render/terrainMesh.ts';
-import { ELEV_UNIT, groundHeightAt } from '../render3d/coords3d.ts';
+import { groundHeightAt } from '../render3d/coords3d.ts';
+import { terrainSurfaceHeightAt } from '../render3d/terrainField.ts';
 import type { BattleFxFrame } from '../render3d/fx/battleLayers.ts';
 import {
   BATTLE_LIGHT_CAPACITY,
@@ -520,10 +521,14 @@ describe('BattleLight (layer)', () => {
     const diameter = m[10]; // z column is (0, sz * D, D)
     expect(m[0]).toBeCloseTo(diameter, 6);
     const slopeX = m[1] / m[0];
-    expect(slopeX).toBeCloseTo(0.5 * ELEV_UNIT, 4);
+    const expectedSlopeX =
+      (terrainSurfaceHeightAt(slopeMesh, state.tiles, 100.5 + 0.75, 100.5) -
+        terrainSurfaceHeightAt(slopeMesh, state.tiles, 100.5 - 0.75, 100.5)) /
+      1.5;
+    expect(slopeX).toBeCloseTo(expectedSlopeX, 4);
     expect(m[2]).toBe(0);
     expect(m[9] / m[10]).toBeCloseTo(0, 6); // flat along z
-    const h = groundHeightAt(slopeMesh, state.tiles, 100.5, 100.5);
+    const h = terrainSurfaceHeightAt(slopeMesh, state.tiles, 100.5, 100.5);
     expect(m[13]).toBeGreaterThan(h);
     expect(m[13] - h).toBeLessThan(0.1);
     layer.dispose();

@@ -173,6 +173,7 @@ const TRANSIT_STRUCTS = new Set<StructureType>([
 ]);
 const CIVIC_STRUCTS = new Set<StructureType>([
   'school',
+  'high_school',
   'university',
   'academy',
   'library',

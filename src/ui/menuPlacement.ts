@@ -33,9 +33,25 @@ export function menuUnderButton(
   return { top: btn.bottom + MENU_GAP, right };
 }
 
-/** The Sky and Audio panel's spot: level with the View menu, just left of it. */
+/** The Sky and Audio panel's spot: level with the View menu, just left of it, or clear of `.right-dock`. */
 export function panelLeftOf(menu: { left: number; top: number }, viewportWidth: number): Spot {
   return { top: menu.top, right: Math.max(MENU_MARGIN, viewportWidth - menu.left + MENU_GAP) };
+}
+
+/** Shifts a popover spot left so it sits clear of a visible right dock without leaving the viewport. */
+export function clearRightDock(
+  spot: Spot,
+  dockRect: { width: number; height: number; left: number } | null | undefined,
+  viewportWidth: number,
+  popoverWidth: number
+): Spot {
+  if (!dockRect || (dockRect.width <= 0 && dockRect.height <= 0)) return spot;
+  const dockClearRight = viewportWidth - dockRect.left + MENU_GAP;
+  const maxRight = Math.max(MENU_MARGIN, viewportWidth - popoverWidth - MENU_MARGIN);
+  return {
+    top: spot.top,
+    right: Math.max(MENU_MARGIN, Math.min(Math.max(spot.right, dockClearRight), maxRight)),
+  };
 }
 
 function place(el: HTMLElement, spot: Spot): void {
@@ -76,14 +92,17 @@ export function bindTopMenuPlacement(doc: Document = document, win: Window = win
   const viewMenu = doc.getElementById('menu-view');
   const placeAtmosphere = (): void => {
     if (!atmosphere) return;
+    const dockRect = doc.querySelector<HTMLElement>('.right-dock')?.getBoundingClientRect();
+    const atmoW = widthOf(atmosphere);
     const viewBtn = viewMenu ? buttonFor(viewMenu) : null;
     const r = viewBtn?.getBoundingClientRect();
     if (r && (r.width > 0 || r.height > 0)) {
-      place(atmosphere, menuUnderButton(r, win.innerWidth, widthOf(atmosphere)));
+      const spot = clearRightDock(menuUnderButton(r, win.innerWidth, atmoW), dockRect, win.innerWidth, atmoW);
+      place(atmosphere, spot);
       return;
     }
     if (!viewMenu || !isOpen(viewMenu)) return; // CSS spot when the View menu is closed
-    place(atmosphere, panelLeftOf(viewMenu.getBoundingClientRect(), win.innerWidth));
+    place(atmosphere, clearRightDock(panelLeftOf(viewMenu.getBoundingClientRect(), win.innerWidth), dockRect, win.innerWidth, atmoW));
   };
 
   for (const menu of menus) {

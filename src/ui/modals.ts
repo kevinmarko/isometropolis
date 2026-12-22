@@ -1784,7 +1784,7 @@ export class ModalsController {
     }
     const sections = this.cityDialog.querySelectorAll<HTMLElement>('section.modal-section[data-city-section-tab]');
     for (const sec of sections) {
-      sec.classList.toggle('city-tab-hidden', sec.dataset.citySectionTab !== this.cityTab);
+      sec.classList.toggle('city-tab-hidden', sec.dataset?.citySectionTab !== this.cityTab);
     }
   }
 
@@ -1878,7 +1878,9 @@ export class ModalsController {
     this.valLandval.textContent = `${sys.avgLandValue} LV · ${sys.avgPollution} smog`;
 
     this.progEducation.value = Math.min(100, sys.educationLevel);
-    const eduSuffix = wf ? ` · ${wf.artisanSharePct}% Art · ${wf.scholarSharePct}% Sch` : '';
+    const eduRep = chosen.educationReport ?? sys.educationReport;
+    const hsNote = eduRep && eduRep.highSchoolCount > 0 ? ` · ${eduRep.highSchoolCount} HS` : '';
+    const eduSuffix = wf ? ` · ${wf.artisanSharePct}% Art · ${wf.scholarSharePct}% Sch${hsNote}` : hsNote;
     this.valEducation.textContent = `${sys.educationLevel}% Edu (${sys.officeCount} off.${eduSuffix})`;
 
     this.progTransit.value = Math.min(100, sys.transitPct);
@@ -2479,7 +2481,7 @@ export class ModalsController {
       const section = document.createElement('section');
       section.id = 'city-workforce-section';
       section.className = 'modal-section';
-      section.dataset.citySectionTab = 'economy';
+      if (section.dataset) section.dataset.citySectionTab = 'economy';
       const inner = document.createElement('div');
       inner.id = 'city-workforce-body';
       if (typeof section.appendChild === 'function') {
@@ -2536,6 +2538,14 @@ export class ModalsController {
         ? mig.drivers.map(formatMigrationDriverLabel).join(' · ')
         : 'Balanced civic push/pull';
     const netDelta = mig?.netSkilledDelta ?? 0;
+    const edu = chosen.educationReport ?? sys?.educationReport;
+    const eduCardHtml = `
+        <div class="regional-card">
+          <strong>🎓 Education System Ladder</strong>
+          <div class="insp-k">Pipeline: <strong>${esc(edu?.ladderLabel ?? 'Unorganized')}</strong> · Literacy <strong>${edu?.literacyIndex ?? sys?.educationLevel ?? 15}%</strong></div>
+          <div class="insp-k">Elem: <strong>${edu?.elementaryCount ?? 0}</strong> (${edu?.elementarySeats ?? 0} seats) · HS: <strong>${edu?.highSchoolCount ?? 0}</strong> (${edu?.highSchoolSeats ?? 0} seats) · Higher: <strong>${edu?.higherEdCount ?? 0}</strong> (${edu?.higherEdSeats ?? 0} seats)</div>
+          <div class="insp-k">Enrollment: <strong>${edu?.enrollmentPct ?? 0}%</strong> of ${edu?.schoolAgeYouth ?? demo?.youth ?? 0} youth · Grad <strong>${edu?.graduationRatePct ?? 0}%</strong> · 🚌 <strong>${edu?.activeSchoolBuses ?? 0}</strong> buses · Youth Crime <strong>-${edu?.crimeReductionPct ?? 0}%</strong></div>
+        </div>`;
 
     body.innerHTML = `
       <div class="regional-grid">
@@ -2543,7 +2553,7 @@ export class ModalsController {
           <strong>🛠️ 3-Tier Workforce Pipeline</strong>
           <div class="insp-k">Laborers: <strong>${wf?.laborers ?? sys?.workforce ?? 0}</strong> · Artisans: <strong>${wf?.artisans ?? 0}/${wf?.artisanCapacity ?? 0}</strong> (${wf?.artisanSharePct ?? 0}%)</div>
           <div class="insp-k">Scholars &amp; Engineers: <strong>${wf?.scholarsEngineers ?? 0}/${wf?.scholarCapacity ?? 0}</strong> (${wf?.scholarSharePct ?? 0}%)</div>
-          <div class="insp-k">High-Era Yield Mult: <strong>×${(wf?.highEraStaffingMult ?? 1).toFixed(2)}</strong> (Schools/Workshops → Artisans · Academies/Universities → Scholars)</div>
+          <div class="insp-k">High-Era Yield Mult: <strong>×${(wf?.highEraStaffingMult ?? 1).toFixed(2)}</strong> (Schools/High Schools/Workshops → Artisans · High Schools/Academies/Universities → Scholars)</div>
         </div>
         <div class="regional-card">
           <strong>⚙️ High-Era Staffing Bottlenecks</strong>
@@ -2562,6 +2572,7 @@ export class ModalsController {
           <div class="insp-k">Push Score: <strong>${mig?.pushScore ?? 0}</strong> · Pull Score: <strong>${mig?.pullScore ?? 0}</strong></div>
           <div class="insp-k">Drivers: ${esc(driversText)}</div>
         </div>
+        ${eduCardHtml}
       </div>
     `;
   }
@@ -2576,7 +2587,7 @@ export class ModalsController {
       const section = document.createElement('section');
       section.id = 'city-tourism-curation-section';
       section.className = 'modal-section';
-      section.dataset.citySectionTab = 'economy';
+      if (section.dataset) section.dataset.citySectionTab = 'economy';
       const inner = document.createElement('div');
       inner.id = 'city-tourism-curation-body';
       if (typeof section.appendChild === 'function') {
@@ -2814,7 +2825,7 @@ export class ModalsController {
         <div class="regional-card">
           <strong>🌙 Leisure, Nightlife &amp; Event Surges</strong>
           <div class="insp-k">Tourism Revenue: <strong>+${(tour?.totalTourismGold ?? 0).toFixed(1)}🪙/t</strong> (Leisure +${(tour?.leisureDistrictGold ?? 0).toFixed(1)} · Nightlife +${(tour?.nightlifeGold ?? 0).toFixed(1)})</div>
-          ${chosen.themeParkSynergy && (chosen.themeParkSynergy.attractionsCount > 0 || chosen.themeParkMiniGame) ? `<div class="insp-k">🎢 Theme Park: <strong>${chosen.themeParkSynergy.attractionsCount > 0 ? `Tier ${chosen.themeParkSynergy.tier} (${esc(chosen.themeParkSynergy.tierLabel)})` : 'Mini-Park Ready'}</strong>${chosen.themeParkMiniGame ? ` · <strong>★${chosen.themeParkMiniGame.stars}</strong> (${chosen.themeParkMiniGame.rating}/100)` : ''} · ×${chosen.themeParkSynergy.attendanceMult.toFixed(2)} attendance (+${chosen.themeParkSynergy.tourismGoldBonus}🪙/t) <button type="button" class="mini-btn" data-open-theme-park-minigame="1">🎨 Studio</button></div>` : `<div class="insp-k">🎢 Mini-Park Studio: <button type="button" class="mini-btn" data-open-theme-park-minigame="1">🎨 Design Mini Theme Park</button></div>`}
+          ${chosen.themeParkSynergy && (chosen.themeParkSynergy.attractionsCount > 0 || chosen.themeParkMiniGame) ? `<div class="insp-k">🎢 Theme Park: <strong>${chosen.themeParkSynergy.attractionsCount > 0 ? `Tier ${chosen.themeParkSynergy.tier} (${esc(chosen.themeParkSynergy.tierLabel)})` : 'Mini-Park Ready'}</strong>${chosen.themeParkMiniGame ? ` · <strong>★${chosen.themeParkMiniGame.stars}</strong> (${chosen.themeParkMiniGame.rating}/100)` : ''} · ×${chosen.themeParkSynergy.attendanceMult.toFixed(2)} attendance${chosen.themeParkSynergy.seasonMult !== undefined && Math.abs(chosen.themeParkSynergy.seasonMult - 1) >= 0.005 ? ` (×${chosen.themeParkSynergy.seasonMult.toFixed(2)} ${esc(state.season.toLowerCase())})` : ''} (+${chosen.themeParkSynergy.tourismGoldBonus}🪙/t) <button type="button" class="mini-btn" data-open-theme-park-minigame="1">🎨 Studio</button></div>` : `<div class="insp-k">🎢 Mini-Park Studio: <button type="button" class="mini-btn" data-open-theme-park-minigame="1">🎨 Design Mini Theme Park</button></div>`}
           <div class="insp-k">Nightlife: <strong>${tour?.isNightlifeActive ? '🌙 Active' : '☀️ Daytime'}</strong> · Crime/Blight Damping: <strong>×${(tour?.crimeNightlifeDamping ?? 1).toFixed(2)}</strong></div>
           <div class="insp-k">Event Transit Boost: <strong>+${tour?.eventTransitRidershipBoost ?? 0}</strong> riders · Surge Roads: <strong>${tour?.eventSurgeCongestionTiles ?? 0}</strong></div>
           ${surgeLinesHtml}
@@ -2845,7 +2856,7 @@ export class ModalsController {
       section = document.createElement('section');
       section.id = 'city-grid-priority-section';
       section.className = 'modal-section';
-      section.dataset.citySectionTab = 'transit';
+      if (section.dataset) section.dataset.citySectionTab = 'transit';
       const metersEl =
         typeof this.progPower?.closest === 'function'
           ? this.progPower.closest('.city-meters-grid')
@@ -3196,7 +3207,7 @@ export class ModalsController {
       section = document.createElement('section');
       section.id = 'city-happiness-section';
       section.className = 'modal-section';
-      section.dataset.citySectionTab = 'civic';
+      if (section.dataset) section.dataset.citySectionTab = 'civic';
       const supplySection = document.getElementById('city-supply-chain-section');
       if (supplySection?.parentElement) {
         supplySection.parentElement.insertBefore(section, supplySection);
@@ -3218,7 +3229,7 @@ export class ModalsController {
       section = document.createElement('section');
       section.id = 'city-events-section';
       section.className = 'modal-section';
-      section.dataset.citySectionTab = 'civic';
+      if (section.dataset) section.dataset.citySectionTab = 'civic';
       const supplySection = document.getElementById('city-supply-chain-section');
       if (supplySection?.parentElement) {
         supplySection.parentElement.insertBefore(section, supplySection);
@@ -3240,7 +3251,7 @@ export class ModalsController {
       section = document.createElement('section');
       section.id = 'city-supply-chain-section';
       section.className = 'modal-section';
-      section.dataset.citySectionTab = 'economy';
+      if (section.dataset) section.dataset.citySectionTab = 'economy';
       const regionalSection = document.getElementById('city-regional-section');
       if (regionalSection?.parentElement) {
         regionalSection.parentElement.insertBefore(section, regionalSection);
@@ -3264,7 +3275,7 @@ export class ModalsController {
       section = document.createElement('section');
       section.id = 'city-council-factions-section';
       section.className = 'modal-section';
-      section.dataset.citySectionTab = 'council';
+      if (section.dataset) section.dataset.citySectionTab = 'council';
       const ordInput =
         typeof this.cityDialog.querySelector === 'function'
           ? this.cityDialog.querySelector('input[data-ordinance]')

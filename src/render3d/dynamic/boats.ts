@@ -235,7 +235,8 @@ export class BoatFleet {
     emitter: DynamicEmitter,
     season: Season = 'Summer',
     seaRiseY = 0,
-    nightFactor = 0
+    nightFactor = 0,
+    activeDisaster?: { kind: string; stage: string } | null
   ): void {
     if (this.tilesRef !== tiles) {
       this.tilesRef = tiles;
@@ -246,8 +247,11 @@ export class BoatFleet {
     const cull2 = cullR <= 0 ? -1 : (cullR + 4) * (cullR + 4);
     const n = [0, 0];
     this.lastActive = 0;
-    const maxSail = season === 'Summer' ? BOAT_CFG.regattaSailboats : season === 'Winter' ? 1 : BOAT_CFG.sailboats;
-    const maxKayak = season === 'Winter' ? 0 : BOAT_CFG.kayaks;
+    const severeStorm =
+      (activeDisaster?.kind === 'hurricane' || activeDisaster?.kind === 'blizzard' || activeDisaster?.kind === 'earthquake') &&
+      activeDisaster.stage === 'impact';
+    const maxSail = severeStorm ? 0 : season === 'Summer' ? BOAT_CFG.regattaSailboats : season === 'Winter' ? 1 : BOAT_CFG.sailboats;
+    const maxKayak = severeStorm || season === 'Winter' ? 0 : BOAT_CFG.kayaks;
     let sailSeen = 0;
     let kayakSeen = 0;
     // cullR <= 0 means "show nothing" (matches traffic/transit/pedestrians)

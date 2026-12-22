@@ -25,6 +25,7 @@ import {
   type ThemeParkLotInfo,
 } from './themeParkSynergy.ts';
 import { evaluateBusinessEcosystem } from './businessEcosystem.ts';
+import { evaluateCivEducation } from './education.ts';
 import { stepDeathcareTick } from './deathcare.ts';
 import { stepHomelessnessTick } from './homelessness.ts';
 import { evaluateMayorApproval, mayorTaxMultiplier } from './mayor.ts';
@@ -145,6 +146,7 @@ import {
   CrossCivLaborSummary,
   CurationState,
   DemographicsReport,
+  EducationReport,
   MAP_SIZE,
   MigrationReport,
   NeighborContract,
@@ -418,6 +420,7 @@ export interface CitySystemsReport {
   migration?: MigrationReport;
   archaeology?: CurationState;
   tourism?: TourismReport;
+  educationReport?: EducationReport;
 }
 
 function inBounds(x: number, y: number): boolean {
@@ -1965,6 +1968,7 @@ const URBAN_ROAD_REQUIRED_STRUCTS: ReadonlySet<StructureType> = new Set([
   'police_station',
   'recycling_center',
   'school',
+  'high_school',
   'university',
   'stadium',
   'arena',
@@ -2377,6 +2381,8 @@ export function jobsProvidedBy(st: StructureType, level: number): number {
       return 1;
     case 'school':
       return 4;
+    case 'high_school':
+      return 6 + level;
     case 'university':
       return 7 + level;
     case 'stadium':
@@ -2676,6 +2682,8 @@ function trafficWeightOf(st: StructureType, level: number): number {
     case 'school':
     case 'recycling_center':
       return 5 + level;
+    case 'high_school':
+      return 7 + level;
     case 'compost_yard':
       return 4 + level;
     default:
@@ -2728,6 +2736,7 @@ interface CivAccum {
   crimeSum: number;
   landTileCount: number;
   schools: number;
+  highSchools: number;
   workshops: number;
   academies: number;
   universities: number;
@@ -2800,6 +2809,7 @@ class CivAccumState implements CivAccum {
   crimeSum: number;
   landTileCount: number;
   schools: number;
+  highSchools: number;
   workshops: number;
   academies: number;
   universities: number;
@@ -2866,6 +2876,7 @@ class CivAccumState implements CivAccum {
     this.crimeSum = 0;
     this.landTileCount = 0;
     this.schools = 0;
+    this.highSchools = 0;
     this.workshops = 0;
     this.academies = 0;
     this.universities = 0;
@@ -3466,6 +3477,19 @@ function emitStructureStamps(
         peak: 45 * eduMult * svcPeakMult,
       });
       stampField(cx, cy, scaleStampRadius(3, svcRadMult), lvBonusGrid, 12 * svcPeakMult);
+      break;
+    }
+    case 'high_school': {
+      const eduMult = getDepartmentBudgetMult(owner, 'educationHealth', 'education');
+      eduStations.push({
+        t,
+        cx,
+        cy,
+        civId: oid,
+        radius: getStructureServiceRadius('high_school', owner, lv, sz.w, sz.h) ?? 14,
+        peak: 62 * eduMult * svcPeakMult,
+      });
+      stampField(cx, cy, scaleStampRadius(4, svcRadMult), lvBonusGrid, 18 * svcPeakMult);
       break;
     }
     case 'academy': {
@@ -4915,7 +4939,7 @@ export function evaluateCitySystems(
       campusEvalByCiv.set(civ.id, ev);
       civ.campusSynergy = ev.summary;
       for (const z of ev.techZones) techZones.push(z);
-      const tpEv = evaluateThemeParkSynergy(themeParkLotsByCiv.get(civ.id) ?? [], civ.themeParkMiniGame);
+      const tpEv = evaluateThemeParkSynergy(themeParkLotsByCiv.get(civ.id) ?? [], civ.themeParkMiniGame, ctx.season);
       themeParkEvalByCiv.set(civ.id, tpEv);
       civ.themeParkSynergy = tpEv.summary;
     }
@@ -6544,6 +6568,7 @@ export function evaluateCitySystems(
       }
 
       if (t.structure === 'school' && t.buildProgress >= 80) acc.schools++;
+      else if (t.structure === 'high_school' && t.buildProgress >= 80) acc.highSchools++;
       else if (t.structure === 'workshop' && t.buildProgress >= 80) acc.workshops++;
       else if (t.structure === 'academy' && t.buildProgress >= 80) acc.academies++;
       else if (t.structure === 'university' && t.buildProgress >= 80) acc.universities++;
@@ -6924,6 +6949,7 @@ export function evaluateCitySystems(
       civ,
       {
         schools: acc.schools,
+        highSchools: acc.highSchools,
         workshops: acc.workshops,
         academies: acc.academies,
         universities: acc.universities,
@@ -7193,6 +7219,9 @@ export function evaluateCitySystems(
       });
     }
 
+    const educationReport = evaluateCivEducation(ctx, civ, acc.civOwnedTiles);
+    civ.educationReport = educationReport;
+
     reports.set(civ.id, {
       civId: civ.id,
       factionScan: finalizeFactionTileScan(acc.factionScan),
@@ -7248,6 +7277,7 @@ export function evaluateCitySystems(
       migration: wfEval.migration,
       archaeology: civ.archaeology,
       tourism: tourismReport,
+      educationReport,
     });
   }
   };

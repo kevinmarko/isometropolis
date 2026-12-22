@@ -57,9 +57,17 @@ void main() {
   float pud = uWet > 0.001 ? smoothstep(0.54, 0.72, hpN(vWPos.xz * 0.55 + 3.7)) : 0.0;
   float wetSheen = 1.0 + uWet * (0.28 + 0.95 * pud);
   vec3 col;
-  if (vTint.w > 0.5) {
+  float gain = uLevel;
+  if (vTint.w > 1.5) {
+    // Wet-asphalt red/amber/green traffic-signal reflection puddle centered cleanly under the signal head
+    float micro = 0.72 + 0.28 * hpN(vWPos.xz * 7.0);
+    float rad = length(vec2(vP.x * 1.35, (vP.y - 0.20) * 3.4));
+    float fall = max(0.0, 1.0 - rad);
+    col = vTint.rgb * (fall * fall * uWet * (0.28 + 0.56 * pud) * micro);
+    gain = max(uLevel, uWet * 0.36);
+  } else if (vTint.w > 0.5) {
     // Radial emergency strobe puddle splash (alternating red/blue/amber on night asphalt)
-    float rad = length(vec2(vP.x * 1.15, (vP.y - 0.14) * 2.1));
+    float rad = length(vec2(vP.x * 1.15, (vP.y - 0.14) * 2.65));
     float fall = max(0.0, 1.0 - rad);
     col = vTint.rgb * (fall * fall * (0.26 + uWet * 0.28));
   } else {
@@ -71,7 +79,7 @@ void main() {
     float tail = max(0.0, 1.0 - dot(t, t));
     col = vec3(1.0, 0.82, 0.5) * (head * 0.42 * wetSheen) + vec3(1.0, 0.05, 0.02) * (tail * tail * (0.22 + uWet * (0.18 + 0.34 * pud)));
   }
-  gl_FragColor = vec4(col * uLevel, 1.0);
+  gl_FragColor = vec4(col * gain, 1.0);
 }`,
       transparent: true,
       depthWrite: false,
@@ -113,6 +121,21 @@ void main() {
   /** Emit an alternating red/blue/amber ground strobe splash beneath an active emergency vehicle at night. */
   public addStrobe(x: number, y: number, z: number, dx: number, dy: number, dz: number, r: number, g: number, b: number): void {
     this.pushPool(x, y, z, dx, dy, dz, -0.08, r, g, b, 1);
+  }
+
+  /** Emit a wet-asphalt red/amber/green traffic-signal reflection puddle centered beneath an active signal head. */
+  public addSignalReflection(
+    x: number,
+    y: number,
+    z: number,
+    dx: number,
+    dz: number,
+    r: number,
+    g: number,
+    b: number,
+    dy = 0
+  ): void {
+    this.pushPool(x, y, z, dx, dy, dz, -((AHEAD + BACK) * 0.5), r, g, b, 2);
   }
 
   private pushPool(
@@ -160,10 +183,10 @@ void main() {
     this.tintArr[to + 3] = mode;
   }
 
-  /** `level` is the night strength of the vehicle lamps, 0..1 (vehicleLights.nightLightLevel). */
-  public commit(level: number): void {
+  /** `level` is the night strength of the vehicle lamps, 0..1; `wet` enables wet-asphalt signal reflections. */
+  public commit(level: number, wet = 0): void {
     this.level.value = level;
-    const n = level > 0 ? this.n : 0;
+    const n = level > 0 || wet > 0.05 ? this.n : 0;
     this.mesh.count = n;
     this.mesh.visible = n > 0;
     if (n > 0) {

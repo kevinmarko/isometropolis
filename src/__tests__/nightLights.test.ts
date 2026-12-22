@@ -455,6 +455,7 @@ describe('instanced lamp pool coverage & truncation resilience', () => {
       fog: { color: new THREE.Color(), near: 1, far: 100 },
       grade: null,
       bloom: null,
+      applyPostFxEnv: (Renderer3D.prototype as unknown as { applyPostFxEnv: (env: unknown) => void }).applyPostFxEnv,
       lastLighting: null,
     };
     const updateLighting = (
@@ -682,7 +683,7 @@ describe('M4 emissive shader bands, infra isolation, window schedule & dynamic v
     expect(glassVals.some((e) => e >= 2.05 && e <= 2.5)).toBe(true);
   });
 
-  it('encodes windowRows into disjoint office [0.12,0.23) vs residential/decorative [0.23,0.90) bands, warm=1, lit=0=>0', () => {
+  it('encodes windowRows into disjoint office [0.12,0.23) vs residential/decorative [0.23,0.90) bands, warm=2.68, lit=0=>0', () => {
     const makeBatches = () => {
       const s = new GeoBatch().enableLod();
       const e = new GeoBatch().enableLod();
@@ -716,7 +717,7 @@ describe('M4 emissive shader bands, infra isolation, window schedule & dynamic v
     windowRows(warmFrame, -0.4, -0.4, 0.4, 0.4, 0, rowYs(0.05, 1), 103, { lit: 1.0, warm: true, office: true });
     const warmEmis = [...warmB.e.emis, ...(warmB.e.lodNear?.emis ?? []), ...(warmB.e.lodFar?.emis ?? [])].filter((v) => v > 0);
     expect(warmEmis.length).toBeGreaterThan(0);
-    expect(warmEmis.every((v) => v === 1)).toBe(true);
+    expect(warmEmis.every((v) => Math.abs(v - 2.68) < 1e-4)).toBe(true);
 
     const darkB = makeBatches();
     const darkFrame = new Frame(darkB, 16.5, 10.5, 0.4, 0);

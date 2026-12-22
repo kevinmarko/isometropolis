@@ -53,6 +53,7 @@ const FUNICULAR_BLOCKERS: ReadonlySet<StructureType> = new Set<StructureType>([
   'farm',
   'hospital',
   'school',
+  'high_school',
   'university',
   'fire_station',
   'police_station',

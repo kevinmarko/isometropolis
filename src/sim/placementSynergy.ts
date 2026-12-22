@@ -60,6 +60,7 @@ const POLLUTING_STRUCTS = new Set<StructureType>([
 
 const CIVIC_GOOD_STRUCTS = new Set<StructureType>([
   'school',
+  'high_school',
   'university',
   'library',
   'hospital',
@@ -194,6 +195,7 @@ export function evaluatePlacementSynergy(
   } else if (
     st === 'hospital' ||
     st === 'school' ||
+    st === 'high_school' ||
     st === 'university' ||
     st === 'fire_station' ||
     st === 'police_station' ||

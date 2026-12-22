@@ -35,7 +35,8 @@ import { getTerrainMeshCache } from '../../render/sprites.ts';
 import { tileStyleEra } from '../../render/styleEra.ts';
 import { rgb, shade, type RGB, type V3 } from '../geoKit.ts';
 import { WATER_Y, hash01, isWaterTile, tileBaseY } from '../coords3d.ts';
-import { getNightUniform, getTimeUniform, patchSideShade } from '../materials3d.ts';
+import { getNightUniform, getTimeUniform, getWindUniform, patchSideShade } from '../materials3d.ts';
+import { hasWinterIceRink } from '../buildings/seasonProps.ts';
 import { markUsedRange } from '../instanceUpload.ts';
 import { getBridgeDeckHeightWithInfo, getBridgeSpanInfo, type BridgeSpanInfo } from '../roads/splines.ts';
 import {
@@ -83,6 +84,10 @@ export const KINETIC_INFRA_CFG = {
   fountainJetCap: 3072,
   fountainRippleCap: 512,
   floodDamGateCap: 64,
+  pumpjackCap: 128,
+  refineryFlareCap: 64,
+  coalSheaveCap: 192,
+  iceSkaterCap: 256,
   /** Minimum seconds between full-map rescans of the same world (see `LIVING_WORLD_RESCAN`). */
   rescanSec: 2.5,
   drawbridgeSlewRate: 0.42,
@@ -329,6 +334,9 @@ const KINETIC_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
   'rail_transfer_yard',
   'titan_foundry',
   'flood_dam',
+  'oil_derrick',
+  'refinery',
+  'coal_mine',
   ...FOUNTAIN_STRUCTURES,
 ]);
 
@@ -1020,6 +1028,157 @@ function buildFountainRippleGeo(): THREE.BufferGeometry {
   return finalizeGeo(b);
 }
 
+/** Unit-radius box rotated around the local Z axis centered at `(cx, cy, cz)`. */
+function pushBoxRotZ(
+  b: KinGeoBuilder,
+  cx: number,
+  cy: number,
+  cz: number,
+  sx: number,
+  sy: number,
+  sz: number,
+  angZ: number,
+  c: RGB,
+  opts: { e?: number; t?: number } = {}
+): void {
+  const ca = Math.cos(angZ);
+  const sa = Math.sin(angZ);
+  const hx = sx * 0.5;
+  const hy = sy * 0.5;
+  const hz = sz * 0.5;
+  const pt = (dx: number, dy: number, dz: number): V3 => [
+    cx + dx * ca - dy * sa,
+    cy + dx * sa + dy * ca,
+    cz + dz,
+  ];
+  const e = opts.e ?? 0;
+  const t = opts.t ?? 0;
+  const side = shade(c, 0.9);
+  const bot = shade(c, 0.8);
+  const p000 = pt(-hx, -hy, -hz), p100 = pt(hx, -hy, -hz);
+  const p110 = pt(hx, hy, -hz), p010 = pt(-hx, hy, -hz);
+  const p001 = pt(-hx, -hy, hz), p101 = pt(hx, -hy, hz);
+  const p111 = pt(hx, hy, hz), p011 = pt(-hx, hy, hz);
+  pushQuad(b, p001, p101, p111, p011, c, e, t);
+  pushQuad(b, p100, p000, p010, p110, bot, e, t);
+  pushQuad(b, p010, p011, p111, p110, side, e, t);
+  pushQuad(b, p000, p100, p101, p001, bot, e, t);
+  pushQuad(b, p100, p110, p111, p101, side, e, t);
+  pushQuad(b, p000, p001, p011, p010, side, e, t);
+}
+
+/** Walking beam + curved horsehead arc + counterweight pivoted around the Sampson post bearing `(0, 0, 0)`. */
+function buildPumpjackBeamGeo(): THREE.BufferGeometry {
+  const b = makeBuilder();
+  const steel = rgb('#8a96a3');
+  const steelDk = rgb('#3a424d');
+  const pumpRed = rgb('#b8382e');
+  const pivot = rgb('#4a5460');
+  pushBox(b, 0, -0.0085, 0, 0.242, 0.017, 0.017, steel);
+  // Central saddle bearing
+  pushBox(b, 0, -0.014, 0, 0.032, 0.026, 0.026, pivot);
+  // Curved horsehead arc profile
+  pushBoxRotZ(b, -0.118, 0.004, 0, 0.028, 0.022, 0.028, -0.25, pumpRed);
+  pushBoxRotZ(b, -0.128, -0.018, 0, 0.026, 0.032, 0.028, -0.08, pumpRed);
+  pushBoxRotZ(b, -0.126, -0.046, 0, 0.024, 0.032, 0.028, 0.14, shade(pumpRed, 0.94));
+  // Rear walking beam clevis
+  pushBox(b, 0.117, -0.056, 0, 0.04, 0.062, 0.04, steelDk);
+  return finalizeGeo(b);
+}
+
+/** Unit-length (`Y = 0..1`) steel pitman connecting rod linking crank wrist pin to walking-beam clevis. */
+function buildPumpjackPitmanGeo(): THREE.BufferGeometry {
+  const b = makeBuilder();
+  const steel = rgb('#94a0ad');
+  const dark = rgb('#3a424d');
+  pushBox(b, 0, 0, 0, 0.008, 1.0, 0.008, steel);
+  pushBox(b, 0, 0, 0, 0.015, 0.07, 0.014, dark);
+  pushBox(b, 0, 0.93, 0, 0.015, 0.07, 0.014, dark);
+  return finalizeGeo(b);
+}
+
+/** Rotating pumpjack gearbox crank wheel + counterweight pivoted around gearbox axle `(0, 0, 0)`. */
+function buildPumpjackCrankGeo(): THREE.BufferGeometry {
+  const b = makeBuilder();
+  const steel = rgb('#8a96a3');
+  const dark = rgb('#2b333d');
+  const pumpRed = rgb('#b8382e');
+  // Axle collar + crank arm + heavy teardrop counterweight
+  pushBox(b, 0, -0.012, 0, 0.024, 0.024, 0.022, dark);
+  pushBox(b, 0.024, -0.007, 0, 0.052, 0.014, 0.014, steel);
+  pushBox(b, 0.044, -0.022, 0, 0.032, 0.042, 0.018, pumpRed);
+  return finalizeGeo(b);
+}
+
+/** Reciprocating vertical steel polished rod (`y = 0..0.075`). */
+function buildPumpjackRodGeo(): THREE.BufferGeometry {
+  const b = makeBuilder();
+  pushBox(b, 0, 0, 0, 0.007, 0.075, 0.007, rgb('#cbd5e1'));
+  return finalizeGeo(b);
+}
+
+/** Flickering glowing 3-zone terraced refinery flare plume (`y = 0..0.092`, non-overlapping tiers gated by `aInstLit`). */
+function buildRefineryFlareGeo(): THREE.BufferGeometry {
+  const b = makeBuilder();
+  const outer = rgb('#ff5c1a');
+  const mid = rgb('#ffb238');
+  const inner = rgb('#fff4b8');
+  // Non-overlapping terraced burner collar -> amber body -> tapered orange-red tongue tip
+  pushCylinderY(b, 0, 0, 0, 0.015, 0.013, 0.028, inner, 8, 3.2, 0, inner);
+  pushCylinderY(b, 0, 0.028, 0, 0.0145, 0.0095, 0.032, mid, 8, 2.95, 0, mid);
+  pushCylinderY(b, 0, 0.060, 0, 0.010, 0.001, 0.032, outer, 7, 2.8, 0, outer);
+  return finalizeGeo(b);
+}
+
+/** Unit-radius (`r = 1.0`, outer <= 0.93) spoked coal headframe sheave wheel rotating in `X-Y` around `Z`. */
+function buildCoalSheaveGeo(): THREE.BufferGeometry {
+  const b = makeBuilder();
+  const white = rgb('#ffffff');
+  const dark = rgb('#3a424d');
+  // 12-segment rotated tangential circular rim cleared comfortably above pithead deck
+  const seg = 12;
+  const r = 0.86;
+  for (let i = 0; i < seg; i++) {
+    const a = (i / seg) * Math.PI * 2;
+    pushBoxRotZ(b, Math.cos(a) * r, Math.sin(a) * r, 0, 0.14, 0.48, 0.24, a, white, { t: 1 });
+  }
+  // 6 crossed radial spokes (3 full-diameter bars)
+  for (let i = 0; i < 3; i++) {
+    const a = (i * Math.PI) / 3;
+    pushBoxRotZ(b, 0, 0, 0, 1.68, 0.10, 0.14, a, white, { t: 1 });
+  }
+  // Flanged center hub
+  pushBoxRotZ(b, 0, 0, 0, 0.40, 0.40, 0.34, 0, dark);
+  pushBoxRotZ(b, 0, 0, 0, 0.40, 0.40, 0.34, Math.PI / 4, dark);
+  return finalizeGeo(b);
+}
+
+/** Low-poly gliding Winter ice-rink skater (`~0.078` tall, blades at `y = 0`, beanie, scarf & tintable coat `t = 1`). */
+function buildIceSkaterGeo(): THREE.BufferGeometry {
+  const b = makeBuilder();
+  const white = rgb('#ffffff');
+  const skin = rgb('#f0c8a0');
+  const pants = rgb('#24303f');
+  const blades = rgb('#cbd5e1');
+  const scarf = rgb('#f5efe6');
+  const beanie = rgb('#3b4a5e');
+  // Skates at y = 0 + darker boots/trousers
+  pushBox(b, -0.005, 0, 0, 0.006, 0.004, 0.018, blades);
+  pushBox(b, 0.005, 0, 0, 0.006, 0.004, 0.018, blades);
+  pushBox(b, 0, 0.004, 0, 0.017, 0.020, 0.015, pants);
+  // Flared winter coat (`t = 1` tintable) & skating arms
+  pushBox(b, 0, 0.024, 0, 0.023, 0.028, 0.018, white, { t: 1 });
+  pushBoxRotZ(b, -0.015, 0.038, 0.003, 0.014, 0.007, 0.008, 0.42, white, { t: 1 });
+  pushBoxRotZ(b, 0.015, 0.038, -0.003, 0.014, 0.007, 0.008, -0.42, white, { t: 1 });
+  // Cream scarf collar + fluttering tail
+  pushBox(b, 0, 0.052, -0.002, 0.018, 0.006, 0.018, scarf);
+  pushBox(b, 0, 0.047, -0.017, 0.009, 0.006, 0.018, scarf);
+  // Head & knit winter beanie
+  pushBox(b, 0, 0.057, 0, 0.015, 0.013, 0.015, skin);
+  pushBox(b, 0, 0.070, 0, 0.016, 0.008, 0.016, beanie);
+  return finalizeGeo(b);
+}
+
 /* ========================================================================================== */
 /* Materials & InstancedMesh Pools                                                            */
 /* ========================================================================================== */
@@ -1283,6 +1442,43 @@ interface CachedFloodDam {
   frame: RideLotFrame;
 }
 
+interface CachedPumpjack {
+  tx: number;
+  ty: number;
+  frame: RideLotFrame;
+  seed: number;
+}
+
+interface CachedRefineryFlare {
+  tx: number;
+  ty: number;
+  frame: RideLotFrame;
+  seed: number;
+}
+
+interface CachedCoalHeadframe {
+  tx: number;
+  ty: number;
+  frame: RideLotFrame;
+  era: number;
+  wy: number;
+  hx: number;
+  hz: number;
+  radius: number;
+  twin: boolean;
+  tintHex: string;
+  seed: number;
+}
+
+interface CachedIceRink {
+  tx: number;
+  ty: number;
+  frame: RideLotFrame;
+  rx: number;
+  rz: number;
+  seed: number;
+}
+
 interface CachedFountain {
   tx: number;
   ty: number;
@@ -1297,6 +1493,8 @@ interface CachedFountain {
   skipCrown: boolean;
   /** Inner radial jet launch offset as a fraction of basin radius `r`. */
   rad0Frac: number;
+  /** Skip spraying when this park hosts a frozen Winter ice-skating rink. */
+  skipInWinterRink?: boolean;
 }
 
 /* ========================================================================================== */
@@ -1566,6 +1764,13 @@ export class KineticInfra3D {
   private readonly fountainJetPool: KinInstPool;
   private readonly fountainRipplePool: KinInstPool;
   private readonly floodDamGatePool: KinInstPool;
+  private readonly pumpjackBeamPool: KinInstPool;
+  private readonly pumpjackRodPool: KinInstPool;
+  private readonly pumpjackCrankPool: KinInstPool;
+  private readonly pumpjackPitmanPool: KinInstPool;
+  private readonly refineryFlarePool: KinInstPool;
+  private readonly coalSheavePool: KinInstPool;
+  private readonly iceSkaterPool: KinInstPool;
   private readonly allPools: KinInstPool[];
 
   private turbines: CachedTurbine[] = [];
@@ -1579,6 +1784,10 @@ export class KineticInfra3D {
   private drawbridges: CachedDrawbridgeLeafTile[] = [];
   private fountains: CachedFountain[] = [];
   private floodDams: CachedFloodDam[] = [];
+  private pumpjacks: CachedPumpjack[] = [];
+  private refineryFlares: CachedRefineryFlare[] = [];
+  private coalHeadframes: CachedCoalHeadframe[] = [];
+  private iceRinks: CachedIceRink[] = [];
   private readonly floodGateClosedByKey = new Map<number, number>();
   private readonly _berthedX = new Float32Array(32);
   private readonly _berthedY = new Float32Array(32);
@@ -1755,6 +1964,58 @@ export class KineticInfra3D {
       this.metalMat,
       KINETIC_INFRA_CFG.floodDamGateCap
     );
+    this.pumpjackBeamPool = createKinInstPool(
+      this.group,
+      'kin-oil-pumpjacks',
+      buildPumpjackBeamGeo(),
+      this.metalMat,
+      KINETIC_INFRA_CFG.pumpjackCap
+    );
+    this.pumpjackRodPool = createKinInstPool(
+      this.group,
+      'kin-oil-pumpjack-rods',
+      buildPumpjackRodGeo(),
+      this.metalMat,
+      KINETIC_INFRA_CFG.pumpjackCap
+    );
+    this.pumpjackCrankPool = createKinInstPool(
+      this.group,
+      'kin-oil-pumpjack-cranks',
+      buildPumpjackCrankGeo(),
+      this.metalMat,
+      KINETIC_INFRA_CFG.pumpjackCap
+    );
+    this.pumpjackPitmanPool = createKinInstPool(
+      this.group,
+      'kin-oil-pumpjack-pitmans',
+      buildPumpjackPitmanGeo(),
+      this.metalMat,
+      KINETIC_INFRA_CFG.pumpjackCap
+    );
+    this.refineryFlarePool = createKinInstPool(
+      this.group,
+      'kin-refinery-flares',
+      buildRefineryFlareGeo(),
+      this.matteMat,
+      KINETIC_INFRA_CFG.refineryFlareCap,
+      { shadows: false }
+    );
+    this.coalSheavePool = createKinInstPool(
+      this.group,
+      'kin-coal-sheaves',
+      buildCoalSheaveGeo(),
+      this.metalMat,
+      KINETIC_INFRA_CFG.coalSheaveCap,
+      { tinted: true }
+    );
+    this.iceSkaterPool = createKinInstPool(
+      this.group,
+      'kin-ice-skaters',
+      buildIceSkaterGeo(),
+      this.matteMat,
+      KINETIC_INFRA_CFG.iceSkaterCap,
+      { tinted: true }
+    );
 
     this.allPools = [
       this.turbine3Pool,
@@ -1774,6 +2035,13 @@ export class KineticInfra3D {
       this.fountainJetPool,
       this.fountainRipplePool,
       this.floodDamGatePool,
+      this.pumpjackBeamPool,
+      this.pumpjackRodPool,
+      this.pumpjackCrankPool,
+      this.pumpjackPitmanPool,
+      this.refineryFlarePool,
+      this.coalSheavePool,
+      this.iceSkaterPool,
     ];
   }
 
@@ -1887,6 +2155,10 @@ export class KineticInfra3D {
     const drawbridges: CachedDrawbridgeLeafTile[] = [];
     const fountains: CachedFountain[] = [];
     const floodDams: CachedFloodDam[] = [];
+    const pumpjacks: CachedPumpjack[] = [];
+    const refineryFlares: CachedRefineryFlare[] = [];
+    const coalHeadframes: CachedCoalHeadframe[] = [];
+    const iceRinks: CachedIceRink[] = [];
 
     const activeTurbineKeys = new Set<number>();
     const activeOffshoreKeys = new Set<number>();
@@ -1922,7 +2194,8 @@ export class KineticInfra3D {
       salt: number,
       heightScale = 1,
       skipCrown = false,
-      rad0Frac = 0.14
+      rad0Frac = 0.14,
+      skipInWinterRink = false
     ): void => {
       const [wx, wy, wz] = lotLocalToWorld(fr, u, yLocal, v);
       fountains.push({
@@ -1936,6 +2209,7 @@ export class KineticInfra3D {
         heightScale,
         skipCrown,
         rad0Frac,
+        skipInWinterRink,
       });
     };
 
@@ -2155,7 +2429,51 @@ export class KineticInfra3D {
           continue;
         }
 
-        // 4. Park, Plaza & Civic Fountains
+        // 2D. Oil Pumpjacks, Refinery Flares & Coal Headframe Sheaves
+        if (st === 'oil_derrick') {
+          pumpjacks.push({
+            tx,
+            ty,
+            frame: resolveRideLotFrame(tiles, t, tx, ty),
+            seed: hash01(tx, ty, 761) * 6.283,
+          });
+          continue;
+        }
+        if (st === 'refinery') {
+          refineryFlares.push({
+            tx,
+            ty,
+            frame: resolveRideLotFrame(tiles, t, tx, ty),
+            seed: hash01(tx, ty, 763) * 6.283,
+          });
+          continue;
+        }
+        if (st === 'coal_mine') {
+          const fr = resolveRideLotFrame(tiles, t, tx, ty);
+          const civ = state.getCiv(t.ownerCivId);
+          const era = tileStyleEra(t.structureEra || civ?.era || 1, tx, ty);
+          if (era <= 4) {
+            const hx = fr.hu * 0.34;
+            const hz = -fr.hv * 0.14;
+            const wy = era <= 2 ? 0.008 + 0.34 + 0.014 + 0.044 : 0.008 + 0.43 + 0.012 + 0.05;
+            coalHeadframes.push({
+              tx,
+              ty,
+              frame: fr,
+              era,
+              wy,
+              hx,
+              hz,
+              radius: era <= 2 ? 0.044 : 0.05,
+              twin: era >= 3,
+              tintHex: era <= 2 ? '#c8a57a' : '#98a4b0',
+              seed: hash01(tx, ty, 767) * 6.283,
+            });
+          }
+          continue;
+        }
+
+        // 4. Park, Plaza & Civic Fountains (also cache Winter ice-skating rink candidates)
         if (!FOUNTAIN_STRUCTURES.has(st)) continue;
         const fr = resolveRideLotFrame(tiles, t, tx, ty);
         const sz = getMultiTileSize(t);
@@ -2166,15 +2484,27 @@ export class KineticInfra3D {
         const rFn = (salt: number): number => hash01(tx, ty, salt);
 
         if (st === 'park') {
+          const hasIceRink = hasWinterIceRink({ season: 'Winter', tx, ty, hu: fr.hu, hv: fr.hv, t });
+          if (hasIceRink) {
+            const ck = Math.min(1.55, Math.max(1, Math.min(fr.hu, fr.hv) / 0.5));
+            iceRinks.push({
+              tx,
+              ty,
+              frame: fr,
+              rx: Math.min(fr.hu - 0.2, 0.19 * ck),
+              rz: Math.min(fr.hv - 0.2, 0.19 * ck),
+              seed: hash01(tx, ty, 769) * 6.283,
+            });
+          }
           if (t.parkStyle === 'town_square') {
             const k = Math.min(fr.hu, fr.hv) / 0.5;
             const hasStatue = k >= 2;
-            addFountain(fr, tx, ty, 0, 0, 0.15 * k, 0.015, 801, 1, hasStatue, hasStatue ? 0.34 : 0.14);
+            addFountain(fr, tx, ty, 0, 0, 0.15 * k, 0.015, 801, 1, hasStatue, hasStatue ? 0.34 : 0.14, hasIceRink);
           } else if (!t.parkStyle || t.parkStyle === 'classic') {
             const variant = ((t.variant | 0) + stratifiedIndex(tx, ty, 4, 601)) % 4;
             if (variant === 0) {
               const ck = Math.min(1.55, Math.max(1, Math.min(fr.hu, fr.hv) / 0.5));
-              addFountain(fr, tx, ty, 0, 0, 0.145 * ck, 0.016, 802);
+              addFountain(fr, tx, ty, 0, 0, 0.145 * ck, 0.016, 802, 1, false, 0.14, hasIceRink);
             }
           }
         } else if (st === 'town_hall') {
@@ -2297,6 +2627,10 @@ export class KineticInfra3D {
     this.drawbridges = drawbridges;
     this.fountains = fountains;
     this.floodDams = floodDams;
+    this.pumpjacks = pumpjacks;
+    this.refineryFlares = refineryFlares;
+    this.coalHeadframes = coalHeadframes;
+    this.iceRinks = iceRinks;
   }
 
   /* ---------------------------------------------------------------------------------------- */
@@ -3031,6 +3365,7 @@ export class KineticInfra3D {
         const fountainCull2 = Math.min(cull2, fountainR * fountainR);
         for (let i = 0; i < this.fountains.length; i++) {
           const fn = this.fountains[i];
+          if (season === 'Winter' && fn.skipInWinterRink) continue;
           const dx = fn.wx - targetX;
           const dz = fn.wz - targetZ;
           if (dx * dx + dz * dz > fountainCull2) continue;
@@ -3188,6 +3523,234 @@ export class KineticInfra3D {
       }
     }
 
+    // 5. Animated Pumpjacks, Refinery Flares, Coal Headframe Sheaves & Winter Ice Skaters
+    if (cullR > 0) {
+      const smallR = smallDetailRadius(cullR, farLod) + 4;
+      const smallCull2 = smallR * smallR;
+      const tiles = state.tiles;
+      const windVal = getWindUniform().value;
+
+      // 5A. Nodding Oil Pumpjacks (true 4-bar crank-pitman linkage & anchored polished rod)
+      if (!farLod) {
+        for (let i = 0; i < this.pumpjacks.length; i++) {
+          const pj = this.pumpjacks[i];
+          const fr = pj.frame;
+          const dx = fr.cx - targetX;
+          const dz = fr.cz - targetZ;
+          if (dx * dx + dz * dz > smallCull2) continue;
+          const t = tiles[pj.ty]?.[pj.tx];
+          if (!t || t.structure !== 'oil_derrick') continue;
+          const operating = !isTileBoarded(t) && !isTileUnpowered(t);
+          const ang = operating ? Math.sin(safeTime * 1.45 + pj.seed) * 0.22 : 0.12;
+          const ca = Math.cos(ang);
+          const sa = Math.sin(ang);
+          this.toWorld(fr, 0.14, 0.02 + 0.167, 0.16);
+          this.composeBasis(
+            ca * fr.Ux,
+            sa,
+            ca * fr.Uz,
+            -sa * fr.Ux,
+            ca,
+            -sa * fr.Uz,
+            fr.Vx,
+            0,
+            fr.Vz,
+            this._wx,
+            this._wy,
+            this._wz
+          );
+          this.emitInstance(this.pumpjackBeamPool, this._mat, operating);
+
+          // Polished rod anchored to stuffing box at yBot and spanning dynamically to horsehead arc yTop
+          const yBot = 0.02 + 0.024;
+          const yTop = 0.02 + 0.167 - sa * 0.118 - 0.025;
+          const rodLen = Math.max(0.02, yTop - yBot);
+          this.toWorld(fr, 0.14 - 0.118, yBot, 0.16);
+          this.composeBasis(fr.Ux, 0, fr.Uz, 0, 1, 0, fr.Vx, 0, fr.Vz, this._wx, this._wy, this._wz, 1, rodLen / 0.075, 1);
+          this.emitInstance(this.pumpjackRodPool, this._mat, operating);
+
+          const crankAng = operating ? safeTime * 1.45 + pj.seed : 0.4;
+          const cc = Math.cos(crankAng);
+          const sc = Math.sin(crankAng);
+          this.toWorld(fr, 0.14 + 0.07, 0.02 + 0.045, 0.16 + 0.034);
+          this.composeBasis(
+            cc * fr.Ux,
+            sc,
+            cc * fr.Uz,
+            -sc * fr.Ux,
+            cc,
+            -sc * fr.Uz,
+            fr.Vx,
+            0,
+            fr.Vz,
+            this._wx,
+            this._wy,
+            this._wz
+          );
+          this.emitInstance(this.pumpjackCrankPool, this._mat, operating);
+
+          // True 2-point articulated pitman connecting crank wrist pin P0 to rear beam clevis P1
+          this.toWorld(fr, 0.14 + 0.07 + cc * 0.038, 0.02 + 0.045 + sc * 0.038, 0.16 + 0.031);
+          const p0x = this._wx, p0y = this._wy, p0z = this._wz;
+          this.toWorld(fr, 0.14 + ca * 0.117 + sa * 0.046, 0.02 + 0.167 + sa * 0.117 - ca * 0.046, 0.16 + 0.031);
+          const p1x = this._wx, p1y = this._wy, p1z = this._wz;
+          const pdx = p1x - p0x;
+          const pdy = p1y - p0y;
+          const pdz = p1z - p0z;
+          const plen = Math.hypot(pdx, pdy, pdz) || 1;
+          const pux = pdx / plen;
+          const puy = pdy / plen;
+          const puz = pdz / plen;
+          const pzx = fr.Vx;
+          const pzz = fr.Vz;
+          // Right-handed X' = Y' x Z' (Z' = (pzx, 0, pzz))
+          const prx = puy * pzz;
+          const pry = puz * pzx - pux * pzz;
+          const prz = -puy * pzx;
+          this.composeBasis(prx, pry, prz, pux, puy, puz, pzx, 0, pzz, p0x, p0y, p0z, 1, plen, 1);
+          this.emitInstance(this.pumpjackPitmanPool, this._mat, operating);
+        }
+      }
+
+      // 5B. Flickering Wind-Leaning Refinery Flare Plumes (exact SMOKE_DRIFT vector, dark when unpowered)
+      const flareCull2 = (cullR + 4) * (cullR + 4);
+      for (let i = 0; i < this.refineryFlares.length; i++) {
+        const rf = this.refineryFlares[i];
+        const fr = rf.frame;
+        const dx = fr.cx - targetX;
+        const dz = fr.cz - targetZ;
+        if (dx * dx + dz * dz > flareCull2) continue;
+        const t = tiles[rf.ty]?.[rf.tx];
+        if (!t || t.structure !== 'refinery') continue;
+        if (isTileBoarded(t) || isTileUnpowered(t)) continue;
+        const fl = 0.8 + 0.35 * Math.sin(safeTime * 15.0 + rf.seed) + 0.16 * Math.cos(safeTime * 27.0 + rf.seed * 1.7);
+        const lean = Math.min(0.45, windVal * 0.42);
+        const cl = Math.cos(lean);
+        const sl = Math.sin(lean);
+        const wxDir = 0.878;
+        const wzDir = 0.479;
+        this.toWorld(fr, 0.34, 0.636, -0.31);
+        const fx = this._wx, fy = this._wy, fz = this._wz;
+        this.composeBasis(
+          wxDir * cl, -sl, wzDir * cl,
+          wxDir * sl, cl, wzDir * sl,
+          -wzDir, 0, wxDir,
+          fx, fy, fz,
+          0.9 + 0.15 * fl,
+          0.95 + 0.4 * fl,
+          0.9 + 0.15 * fl
+        );
+        this.emitInstance(this.refineryFlarePool, this._mat, true);
+        if (emitter && nightFactor > 0.15) {
+          emitter.emitLight(fx, fy + 0.04, fz, 2.4 * fl * nightFactor, 1.1 * fl * nightFactor, 0.25 * fl * nightFactor, 0.08);
+        }
+      }
+
+      // 5C. Spinning Coal Headframe Sheaves (16 s trapezoidal colliery winding cycle + decking dwell)
+      if (!farLod) {
+        for (let i = 0; i < this.coalHeadframes.length; i++) {
+          const ch = this.coalHeadframes[i];
+          const fr = ch.frame;
+          const dx = fr.cx - targetX;
+          const dz = fr.cz - targetZ;
+          if (dx * dx + dz * dz > smallCull2) continue;
+          const t = tiles[ch.ty]?.[ch.tx];
+          if (!t || t.structure !== 'coal_mine') continue;
+          const operating = !isTileBoarded(t) && !isTileUnpowered(t);
+          let ang = ch.seed;
+          if (operating) {
+            const cyc = (((safeTime / 16.0 + ch.seed * 0.15915) % 1) + 1) % 1;
+            const hoist =
+              cyc < 0.34
+                ? smoothstep(0.0, 0.34, cyc)
+                : cyc < 0.48
+                  ? 1
+                  : cyc < 0.82
+                    ? 1 - smoothstep(0.48, 0.82, cyc)
+                    : 0;
+            ang = hoist * 18.0 + ch.seed;
+          }
+          const wheelTint = operating ? ch.tintHex : '#52565c';
+          const vOffsets: readonly number[] = ch.twin ? [-0.024, 0.024] : [0];
+          for (let wi = 0; wi < vOffsets.length; wi++) {
+            const wheelAng = ang + (wi === 1 ? 0.4 : 0);
+            const ca = Math.cos(wheelAng);
+            const sa = Math.sin(wheelAng);
+            this.toWorld(fr, ch.hx, ch.wy, ch.hz + vOffsets[wi]);
+            this.composeBasis(
+              ca * fr.Ux,
+              sa,
+              ca * fr.Uz,
+              -sa * fr.Ux,
+              ca,
+              -sa * fr.Uz,
+              fr.Vx,
+              0,
+              fr.Vz,
+              this._wx,
+              this._wy,
+              this._wz,
+              ch.radius,
+              ch.radius,
+              ch.radius
+            );
+            this.emitInstance(this.coalSheavePool, this._mat, operating, wheelTint);
+          }
+        }
+      }
+
+      // 5D. Gliding Winter Ice-Rink Skaters (Winter only, non-colliding outer oval & inner figure-8 lanes)
+      const wxDbgSk = (globalThis as { __wx?: { season?: string } }).__wx;
+      const skaterSeason = wxDbgSk?.season ?? state.season ?? 'Summer';
+      const inBlizzard = state.activeDisaster?.kind === 'blizzard' && state.activeDisaster.stage === 'impact';
+      if (!farLod && skaterSeason === 'Winter' && !inBlizzard && this.iceRinks.length > 0) {
+        const skaterCoats = ['#d94b5a', '#3b82c4', '#eab308', '#22a06b', '#9353d3'] as const;
+        for (let i = 0; i < this.iceRinks.length; i++) {
+          const rk = this.iceRinks[i];
+          const fr = rk.frame;
+          const dx = fr.cx - targetX;
+          const dz = fr.cz - targetZ;
+          if (dx * dx + dz * dz > smallCull2) continue;
+          const t = tiles[rk.ty]?.[rk.tx];
+          if (!t || t.structure !== 'park') continue;
+          const lit = !isTileBoarded(t);
+          for (let si = 0; si < 3; si++) {
+            const isCenter = si === 1;
+            const omega = isCenter ? 0.98 : 0.85;
+            const ph = safeTime * omega + rk.seed + (si === 2 ? Math.PI : 0);
+            const m = isCenter ? 2 : 1;
+            const laneRx = rk.rx * (isCenter ? 0.34 : 0.72);
+            const laneRz = rk.rz * (isCenter ? 0.34 : 0.72);
+            const lu = Math.sin(ph) * laneRx;
+            const lv = Math.sin(ph * m + Math.PI * 0.5) * laneRz;
+            const dlu = Math.cos(ph) * laneRx;
+            const dlv = m * Math.cos(ph * m + Math.PI * 0.5) * laneRz;
+            const d2lu = -lu;
+            const d2lv = -m * m * lv;
+            const flen = Math.hypot(dlu, dlv) || 1;
+            const fu = dlu / flen;
+            const fv = dlv / flen;
+            const ru = fv;
+            const rv = -fu;
+            const turn = (dlu * d2lv - dlv * d2lu) / (flen * flen + 0.01);
+            const bank = Math.max(-0.22, Math.min(0.22, turn * 0.35));
+            const cb = Math.cos(bank);
+            const sb = Math.sin(bank);
+            const rwx = ru * fr.Ux + rv * fr.Vx;
+            const rwz = ru * fr.Uz + rv * fr.Vz;
+            this.toWorld(fr, lu, 0.027, lv);
+            this.composeBasis(
+              rwx * cb, sb, rwz * cb,
+              -rwx * sb, cb, -rwz * sb,
+              fu * fr.Ux + fv * fr.Vx, 0, fu * fr.Uz + fv * fr.Vz,
+              this._wx, this._wy, this._wz
+            );
+            this.emitInstance(this.iceSkaterPool, this._mat, lit, skaterCoats[(rk.tx + rk.ty + si) % skaterCoats.length]);
+          }
+        }
+      }
+    }
+
     this.activeCounts.windTurbines = this.turbine3Pool.count + this.turbine2Pool.count;
     this.activeCounts.windmills = this.windmillPool.count;
     this.activeCounts.gantryCranes = this.gantryTrolleyPool.count + this.foundryTrolleyPool.count;
@@ -3279,6 +3842,10 @@ export class KineticInfra3D {
     this.drawbridges.length = 0;
     this.fountains.length = 0;
     this.floodDams.length = 0;
+    this.pumpjacks.length = 0;
+    this.refineryFlares.length = 0;
+    this.coalHeadframes.length = 0;
+    this.iceRinks.length = 0;
     this.turbineAngle.clear();
     this.offshoreAngle.clear();
     this.windmillAngle.clear();

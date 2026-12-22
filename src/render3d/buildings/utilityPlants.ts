@@ -1235,15 +1235,15 @@ function buildLandfill(lot: Lot): void {
     const bu0 = hu - 0.205, bu1 = hu - 0.068, bv0 = hv - 0.155, bv1 = hv - 0.068;
     f.rbox(s, bu0, bv0, bu1, bv1, y0, 0.072, wc(P.white), { top: wc(P.slateDark) });
     if (lit > 0) {
-      f.face(f.b.e, (bu0 + bu1) / 2, bv1, 0, 1, -0.042, 0.042, y0 + 0.032, y0 + 0.058, WIN, 0.95, 0.004);
+      f.face(f.b.e, (bu0 + bu1) / 2, bv1, 0, 1, -0.042, 0.042, y0 + 0.032, y0 + 0.058, WIN, 2.36, 0.004);
       detail(f, () => f.cyl(f.b.m, -hu + 0.075, y0, hv - 0.075, 0.005, 0.082, P.steel, 5));
-      f.box(f.b.e, -hu + 0.075, y0 + 0.082, hv - 0.075, 0.022, 0.018, 0.022, LAMP, { e: 1 });
+      f.box(f.b.e, -hu + 0.075, y0 + 0.082, hv - 0.075, 0.022, 0.018, 0.022, LAMP, { e: 2.75 });
     }
     const Hm = 0.045 + (steps / LANDFILL_STEPS) * 0.28;
     const crown = rectBerm(f, s, -hu + 0.09, -hv + 0.09, hu - 0.09, hv - 0.175, y0, Hm, cols, capCol);
     f.cyl(s, crown.cu, y0 + Hm, crown.cv, 0.009, 0.055, wc(P.steel), 6);
     if (lit > 0 && steps >= 1) {
-      f.box(f.b.e, crown.cu, y0 + Hm + 0.055, crown.cv, 0.018, 0.022, 0.018, FLAME, { e: 1 });
+      f.box(f.b.e, crown.cu, y0 + Hm + 0.055, crown.cv, 0.018, 0.022, 0.018, FLAME, { e: 2.85 });
     }
     detail(f, () => {
       // Baled recyclables, a skip and the site sign by the gate (all kept lower than the mound)
@@ -1309,7 +1309,7 @@ function buildLandfill(lot: Lot): void {
   for (const [vu, vv] of vents) {
     f.cyl(s, vu, y0 + Hm, vv, 0.01, 0.07, wc(P.steel), 6);
     if (lit > 0 && steps >= 1) {
-      f.box(f.b.e, vu, y0 + Hm + 0.07, vv, 0.022, 0.026, 0.022, FLAME, { e: 1 });
+      f.box(f.b.e, vu, y0 + Hm + 0.07, vv, 0.022, 0.026, 0.022, FLAME, { e: 2.85 });
     }
   }
 
@@ -1320,7 +1320,7 @@ function buildLandfill(lot: Lot): void {
   const htu0 = htu1 - 0.28;
   f.rbox(s, htu0, fz - 0.13, htu1, fz + 0.03, y0, 0.095, wc(P.white), { top: wc(P.slateDark) });
   if (lit > 0) {
-    f.face(f.b.e, (htu0 + htu1) / 2, fz + 0.03, 0, 1, -0.095, 0.095, y0 + 0.045, y0 + 0.08, WIN, 0.95, 0.004);
+    f.face(f.b.e, (htu0 + htu1) / 2, fz + 0.03, 0, 1, -0.095, 0.095, y0 + 0.045, y0 + 0.08, WIN, 2.36, 0.004);
   }
   fence(f, -hu + 0.05, -hv + 0.05, hu - 0.05, hv - 0.05, 0.03, wc(P.steel), 0.36, y0);
   if (!boarded) lorry(f, -0.14, fz - 0.04, y0 + 0.006, true, wc(rgb('#3f5a48')), wc(P.red));
@@ -1329,8 +1329,8 @@ function buildLandfill(lot: Lot): void {
       f.cyl(f.b.m, -hu + 0.09, y0, hv - 0.09, 0.006, 0.15, P.steel, 5);
       f.cyl(f.b.m, hu - 0.09, y0, -hv + 0.09, 0.006, 0.15, P.steel, 5);
     });
-    f.box(f.b.e, -hu + 0.09, y0 + 0.15, hv - 0.09, 0.03, 0.024, 0.03, LAMP, { e: 1 });
-    f.box(f.b.e, hu - 0.09, y0 + 0.15, -hv + 0.09, 0.03, 0.024, 0.03, LAMP, { e: 1 });
+    f.box(f.b.e, -hu + 0.09, y0 + 0.15, hv - 0.09, 0.03, 0.024, 0.03, LAMP, { e: 2.75 });
+    f.box(f.b.e, hu - 0.09, y0 + 0.15, -hv + 0.09, 0.03, 0.024, 0.03, LAMP, { e: 2.75 });
   }
   detail(f, () => {
     // Bulldozer, stacked bales and striped gate posts (ground level, so the mound still shows how full it is)
@@ -1345,6 +1345,20 @@ function buildLandfill(lot: Lot): void {
     f.box(s, zu, y0, zv, 0.09, 0.022, 0.07, wc(TYRE));
     f.box(s, zu - 0.008, y0 + 0.022, zv, 0.06, 0.03, 0.05, wc(SAFETY_YELLOW));
     f.box(s, zu + 0.06, y0 + 0.002, zv, 0.012, 0.032, 0.09, wc(P.steelDark));
+    // Weighbridge barrier gate arm & parked yellow tipper dump truck + rear leachate retention basin
+    const gateV = hv - 0.095;
+    f.box(s, -0.22, y0, gateV, 0.018, 0.036, 0.018, wc(SAFETY_YELLOW));
+    f.box(s, -0.04, y0 + 0.036, gateV, 0.34, 0.01, 0.01, wc(P.red));
+    f.box(s, -0.04, y0 + 0.0365, gateV, 0.10, 0.011, 0.011, wc(rgb('#f8fafc')));
+    if (lit > 0) {
+      f.box(f.b.e, -0.22, y0 + 0.036, gateV, 0.016, 0.012, 0.016, LAMP, { e: 2.65 });
+    }
+    lorry(f, 0.18, fz - 0.04, y0 + 0.006, false, wc(SAFETY_YELLOW), wc(P.slateDark));
+    if (hu >= 0.9 && hv >= 0.9) {
+      const pu0 = -hu + 0.08, pu1 = -hu + 0.24, pv0 = -hv + 0.08, pv1 = -hv + 0.24;
+      f.rbox(s, pu0, pv0, pu1, pv1, y0, 0.012, wc(P.concrete[1]));
+      f.flat(s, pu0 + 0.018, pv0 + 0.018, pu1 - 0.018, pv1 - 0.018, y0 + 0.015, wc(rgb('#2c5268')));
+    }
   });
 }
 

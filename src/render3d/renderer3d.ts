@@ -42,6 +42,7 @@ import { GEO_BLOCKS, GEO_BLOCK_SHIFT, type TerrainMeshCache, type ViewTileCorner
 import { getCameraRotation } from '../render/isoMath.ts';
 import { computeDayPhaseWeights, computeLightingRig, type DayPhaseWeights, type LightingPhase } from '../render/lighting.ts';
 import { CHUNK, CHUNKS_PER_SIDE, ELEV_UNIT, HIGHWAY_DECK_H, PX_PER_UNIT, ROAD_LIFT, WATER_Y, groundHeightAt, isWaterTile, tileBaseY } from './coords3d.ts';
+import { computeFloodTileLayout } from './floodWater.ts';
 import { StreetGlowLayer } from './streetGlow.ts';
 import { syncIsoCamera } from './isoCamera.ts';
 import { applyViewYaw, visualTowardCameraDirInto } from './cameraTween.ts';
@@ -122,6 +123,7 @@ import {
 } from './perf/shadowFit.ts';
 import { Weather3D } from './fx/weather3d.ts';
 import { SeasonalParticles3D } from './fx/seasonalParticles3d.ts';
+import { NightSky3D } from './fx/nightSky3d.ts';
 // [feat-district-identity]
 import { DistrictLabels3D } from './districtLabels3d.ts';
 import { AerialLines3D } from './aerialLines3d.ts';
@@ -145,6 +147,7 @@ export interface Render3DOptions {
   interactiveCamera?: boolean;
   /** Target [0..1] background dim factor while 3D data overlays or Smart Fix focus marks are active. */
   focusDimTarget?: number;
+  paused?: boolean;
 }
 
 export const BUILDERS: ChunkBuilder[] = [buildTerrainChunk, buildWaterChunk, buildRoadsChunk, buildBuildingsChunk, buildVegetationChunk];
@@ -857,6 +860,7 @@ const CIVIC_LANDMARK_LAMP_STRUCTS = new Set<string>([
   'crematorium',
   'homeless_shelter',
   'school',
+  'high_school',
   'university',
   'library',
   'academy',
@@ -1664,6 +1668,7 @@ interface PendingChunkJob {
   idx: number;
   sig: number;
   season: Season;
+  snowyWinter: boolean;
   batches: ChunkBatches;
   meshes: THREE.Mesh[];
   bounds: THREE.Box3;
@@ -2116,6 +2121,8 @@ const GradeShader = {
     uAutumn: { value: 0.0 }, // weather-sky: seasonal grade (fx/weather3d.ts)
     uWinterG: { value: 0.0 },
     uWetG: { value: 0.0 },
+    uHeatwave: { value: 0.0 },
+    uGradeTime: { value: 0.0 },
     uSharp: { value: 0.0 }, // postfx/sharpen.ts, set by updateAaSharpen()
     uTexel: { value: new THREE.Vector2(1, 1) },
   },
@@ -2143,6 +2150,8 @@ uniform vec2 uSunDir2D;
 uniform float uAutumn;
 uniform float uWinterG;
 uniform float uWetG;
+uniform float uHeatwave;
+uniform float uGradeTime;
 uniform float uSharp;
 uniform vec2 uTexel;
 varying vec2 vUv;
@@ -2150,9 +2159,22 @@ ${CAS_GLSL}
 ${SAFE_HDR_GLSL}
 const vec3 LW = vec3(0.2126, 0.7152, 0.0722);
 void main() {
-  vec4 src = texture2D(tDiffuse, vUv);
+  vec2 gUv = vUv;
+  if (uHeatwave > 0.001) {
+    float edgeMask = smoothstep(0.0, 0.04, vUv.x) * smoothstep(0.0, 0.04, 1.0 - vUv.x)
+      * smoothstep(0.0, 0.04, vUv.y) * smoothstep(0.0, 0.04, 1.0 - vUv.y);
+    float distMask = smoothstep(0.15, 0.85, vUv.y);
+    float plume = 0.65 + 0.35 * sin(vUv.x * 9.0 + vUv.y * 5.0 - uGradeTime * 1.8);
+    float w1 = sin(vUv.y * 85.0 - uGradeTime * 5.8 + vUv.x * 15.0 + plume);
+    float w2 = cos(vUv.y * 165.0 - uGradeTime * 9.1 - vUv.x * 27.0);
+    gUv.x += (w1 * 0.65 + w2 * 0.35) * 0.00085 * edgeMask * distMask * plume * uHeatwave;
+    gUv.y += (w2 * 0.55 - w1 * 0.35) * 0.00045 * edgeMask * distMask * plume * uHeatwave;
+    gUv = clamp(gUv, 0.001, 0.999);
+  }
+  vec4 src = texture2D(tDiffuse, gUv);
   vec3 col = safeHdr(src.rgb);
-  if (uSharp > 0.0) col = safeHdr(casSharpen(tDiffuse, vUv, uTexel, uSharp));
+  float sharpEff = uSharp * (1.0 - uHeatwave * 0.65);
+  if (sharpEff > 0.0) col = safeHdr(casSharpen(tDiffuse, gUv, uTexel, sharpEff));
   float l = dot(col, LW);
   float mid = 1.0 - abs(l * 2.0 - 1.0);
   col = mix(vec3(l), col, 1.0 + uSat * (0.35 + 0.65 * mid));
@@ -2163,9 +2185,11 @@ void main() {
   // Lamp-lit asphalt is dim, so warmth is judged by hue from a low luminance: street light stays amber.
   float warm = clamp((col.r - col.b) * 5.0, 0.0, 1.0) * smoothstep(0.08, 0.3, l);
   col = mix(col, vec3(0.36, 0.64, 1.08) * (l * 1.02 + 0.008), dim * 0.8 * (1.0 - warm));
-  // Golden hour: warm amber wash, slightly deeper/cooler shadows for long-light contrast.
-  col *= mix(vec3(1.0), vec3(1.10, 0.92, 0.72), uGold);
-  col *= 1.0 - 0.12 * uGold * (1.0 - smoothstep(0.0, 0.5, l));
+  // Golden hour: warm amber wash weighted toward midtones/highlights; keep Winter snow shadows crisp ice-blue rather than peachy-tan.
+  float goldMask = mix(0.28, 1.0, smoothstep(0.18, 0.78, l));
+  float winterGoldSoften = 1.0 - 0.55 * uWinterG;
+  col *= mix(vec3(1.0), vec3(1.10, 0.92, mix(0.72, 0.90, uWinterG)), uGold * goldMask);
+  col *= 1.0 - (0.12 * winterGoldSoften) * uGold * (1.0 - smoothstep(0.0, 0.5, l));
   // Dawn rose-gold freshness + directional atmospheric airlight scatter along the solar edge
   col *= mix(vec3(1.0), vec3(1.04, 0.97, 0.96), uDawn * 0.65 * uAtmoGlow);
   float atmoW = (uGold * 0.068 + uDawn * 0.042) * uAtmoGlow * (1.0 - uWetG * 0.8);
@@ -2183,6 +2207,11 @@ void main() {
   col = mix(col, vec3(mix(col.r, col.g, 0.8) * 1.05, col.g * 0.8, col.b * 0.7), aFol * 0.6);
   col = mix(col, vec3(l), uWinterG * 0.14) * mix(vec3(1.0), vec3(0.93, 0.98, 1.07), uWinterG);
   col = mix(col, vec3(l) * vec3(0.93, 0.98, 1.05), uWetG * 0.4) * (1.0 - 0.09 * uWetG);
+  if (uHeatwave > 0.001) {
+    float hwTone = smoothstep(0.22, 0.92, l) * (1.0 - uGold * 0.5);
+    col *= mix(vec3(1.0), vec3(1.10, 0.96, 0.78), uHeatwave * hwTone * 0.72);
+    col += vec3(0.045, 0.025, 0.004) * uHeatwave * smoothstep(0.38, 0.95, l) * (1.0 - uGold * 0.4);
+  }
   float sw = 1.0 - smoothstep(0.0, 0.45, l);
   float hw = smoothstep(0.55, 1.0, l);
   vec3 sT = uShadowTint / max(dot(uShadowTint, LW), 1e-3);
@@ -2247,9 +2276,13 @@ const C_AMBIENT_NIGHT_HEX = '#2c4a80';
 const C_SKY_WINTER_TOP = new THREE.Color('#7caad4');
 const C_SKY_WINTER_HOR = new THREE.Color('#cde0f0');
 const C_FOG_WINTER = new THREE.Color('#d2e2ee');
+const C_HEMI_SKY_WINTER = new THREE.Color('#b8d4f0');
+const C_HEMI_GND_WINTER = new THREE.Color('#7c93ad');
+const C_GRADE_SH_WINTER = new THREE.Color('#2c4472');
 const C_SKY_AUTUMN_HOR = new THREE.Color('#cbb8a2');
 const C_FOG_AUTUMN = new THREE.Color('#d6c6b2');
-const MAX_FLOOD_WATER_TILES = 512;
+const MAX_FLOOD_WATER_TILES = 2048;
+const FLOOD_UP_AXIS = new THREE.Vector3(0, 1, 0);
 const SKY_TEX_H = 64;
 
 export interface EnvironmentLightingState {
@@ -2488,6 +2521,9 @@ export function computeEnvironmentLightingInto(
     .lerp(C_REFL_NIGHT, nightVis);
   if (season === 'Winter') {
     const wDay = Math.max(0, 1 - nightVis) * 0.22;
+    const wCool = Math.max(0, 1 - nightVis) * (0.18 + goldenW * 0.34);
+    out.hemiSkyColor.lerp(C_HEMI_SKY_WINTER, wCool);
+    out.hemiGroundColor.lerp(C_HEMI_GND_WINTER, wCool);
     out.skyTopColor.lerp(C_SKY_WINTER_TOP, wDay);
     out.skyHorizonColor.lerp(C_SKY_WINTER_HOR, wDay);
     out.fogColor.lerp(C_FOG_WINTER, wDay);
@@ -2512,6 +2548,9 @@ export function computeEnvironmentLightingInto(
     .lerp(C_GRADE_SH_GOLD, goldenW)
     .lerp(C_GRADE_SH_TWILIGHT, twilightW)
     .lerp(C_GRADE_SH_NIGHT, nightVis);
+  if (season === 'Winter') {
+    g.uShadowTint.lerp(C_GRADE_SH_WINTER, Math.max(0, 1 - nightVis) * (0.15 + goldenW * 0.40));
+  }
   g.uHighTint
     .copy(C_GRADE_HI_DAY)
     .lerp(C_GRADE_HI_DAWN, dawnW)
@@ -2715,12 +2754,20 @@ export class Renderer3D {
   private dpr = 1;
   private readonly dynamic: DynamicLayer3D;
   private readonly weather: Weather3D;
+  private readonly nightSky: NightSky3D;
   private readonly seasonalParticles: SeasonalParticles3D;
   private readonly lampPoolMesh: THREE.InstancedMesh;
   private readonly lampPoolColorArr = new Float32Array(MAX_LAMP_POOLS * 3);
   private lampPoolColorAttr: THREE.InstancedBufferAttribute | null = null;
   private readonly streetGlow = new StreetGlowLayer(getNightUniform());
   private readonly floodWaterMesh: THREE.InstancedMesh;
+  private readonly floodWaterNeighborsArr = new Float32Array(MAX_FLOOD_WATER_TILES * 4);
+  private floodWaterNeighborsAttr: THREE.InstancedBufferAttribute | null = null;
+  private readonly floodWaterWaterNeighborsArr = new Float32Array(MAX_FLOOD_WATER_TILES * 4);
+  private floodWaterWaterNeighborsAttr: THREE.InstancedBufferAttribute | null = null;
+  private readonly floodWaterCornersArr = new Float32Array(MAX_FLOOD_WATER_TILES * 4);
+  private floodWaterCornersAttr: THREE.InstancedBufferAttribute | null = null;
+  private readonly floodWaterRainUniform = { value: 0 };
   private floodWaterTilesRef: unknown = null;
   private floodWaterVersion = -1;
   private lastLampPoolCount = 0;
@@ -2812,6 +2859,26 @@ export class Renderer3D {
 
   public hasUrgentWork(): boolean {
     return (this.urgentChunks?.size ?? 0) > 0;
+  }
+
+  public getAudioWeatherSnapshot(): {
+    rain: number;
+    snow: number;
+    wind: number;
+    lightning: number;
+    overcast: number;
+    nightFactor: number;
+    quakeShake: number;
+  } {
+    return {
+      rain: this.weather.rain,
+      snow: this.weather.snow,
+      wind: this.weather.wind,
+      lightning: this.weather.lightning,
+      overcast: this.weather.overcast,
+      nightFactor: this.lastLighting?.nightFactor ?? 0,
+      quakeShake: this.weather.quakeShake,
+    };
   }
 
   private readonly onContextLost = (e: Event): void => this.handleContextLost(e);
@@ -2975,6 +3042,7 @@ export class Renderer3D {
     this.dynamic = new DynamicLayer3D(this.scene);
     this.dynRoot = this.scene.getObjectByName('dynamic-layer-3d') ?? null;
     this.weather = new Weather3D(this.scene);
+    this.nightSky = new NightSky3D(this.scene);
     this.seasonalParticles = new SeasonalParticles3D(this.scene);
     this.setupComposer();
   }
@@ -3075,15 +3143,40 @@ void main() {
   }
 
   private createFloodWaterMesh(): THREE.InstancedMesh {
-    const geo = new THREE.PlaneGeometry(0.98, 0.98);
+    const geo = new THREE.PlaneGeometry(1.0, 1.0);
     geo.rotateX(-Math.PI / 2);
+    this.floodWaterNeighborsAttr = new THREE.InstancedBufferAttribute(this.floodWaterNeighborsArr, 4);
+    this.floodWaterNeighborsAttr.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('aNeighbors', this.floodWaterNeighborsAttr);
+    this.floodWaterWaterNeighborsAttr = new THREE.InstancedBufferAttribute(this.floodWaterWaterNeighborsArr, 4);
+    this.floodWaterWaterNeighborsAttr.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('aWaterNeighbors', this.floodWaterWaterNeighborsAttr);
+    this.floodWaterCornersAttr = new THREE.InstancedBufferAttribute(this.floodWaterCornersArr, 4);
+    this.floodWaterCornersAttr.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('aCorners', this.floodWaterCornersAttr);
+    const wx = getWeatherUniforms();
     const mat = new THREE.ShaderMaterial({
-      uniforms: { uTime: getTimeUniform(), uNight: getNightUniform() },
+      uniforms: {
+        uTime: getTimeUniform(),
+        uNight: getNightUniform(),
+        uWet: wx.uWet,
+        uRain: this.floodWaterRainUniform,
+        uLightning: wx.uLightning,
+      },
       vertexShader: `
+attribute vec4 aNeighbors;
+attribute vec4 aWaterNeighbors;
+attribute vec4 aCorners;
 varying vec3 vWPos;
 varying vec2 vUv;
+varying vec4 vNeighbors;
+varying vec4 vWaterNeighbors;
+varying vec4 vCorners;
 void main() {
   vUv = uv;
+  vNeighbors = aNeighbors;
+  vWaterNeighbors = aWaterNeighbors;
+  vCorners = aCorners;
   vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
   vWPos = wp.xyz;
   gl_Position = projectionMatrix * viewMatrix * wp;
@@ -3091,21 +3184,72 @@ void main() {
       fragmentShader: `
 uniform float uTime;
 uniform float uNight;
+uniform float uWet;
+uniform float uRain;
+uniform float uLightning;
 varying vec3 vWPos;
 varying vec2 vUv;
+varying vec4 vNeighbors;
+varying vec4 vWaterNeighbors;
+varying vec4 vCorners;
 float fwH(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float fwN(vec2 p){ vec2 i=floor(p); vec2 f=fract(p); f=f*f*(3.0-2.0*f);
   return mix(mix(fwH(i),fwH(i+vec2(1.0,0.0)),f.x), mix(fwH(i+vec2(0.0,1.0)),fwH(i+vec2(1.0,1.0)),f.x), f.y); }
+float rainSplash(vec2 p, float t) {
+  vec2 cell = floor(p);
+  vec2 jitter = vec2(fwH(cell + 0.17), fwH(cell + 3.91)) - 0.5;
+  vec2 f = fract(p) - 0.5 - jitter * 0.55;
+  float seed = fwH(cell);
+  float phase = fract(t * (0.9 + seed * 0.6) + seed * 6.283);
+  float r = phase * 0.42;
+  float ring = exp(-abs(length(f) - r) * 28.0) * (1.0 - phase);
+  return ring;
+}
+float shoreEdge(float d, float wobble, float connected, float waterAdj) {
+  float fade = smoothstep(0.04, 0.24, d + wobble) * smoothstep(0.0, 0.035, d);
+  float seaFeather = mix(1.0, smoothstep(0.0, 0.16, d + wobble * 0.5), waterAdj);
+  return mix(fade, seaFeather, connected);
+}
 void main() {
-  float dEdge = max(abs(vUv.x - 0.5), abs(vUv.y - 0.5));
-  float rim = 1.0 - smoothstep(0.38, 0.5, dEdge);
+  float shoreWobble = (fwN(vWPos.xz * 3.4) - 0.5) * 0.07;
+  float fW = shoreEdge(vUv.x, shoreWobble, vNeighbors.x, vWaterNeighbors.x);
+  float fE = shoreEdge(1.0 - vUv.x, shoreWobble, vNeighbors.y, vWaterNeighbors.y);
+  float fN = shoreEdge(1.0 - vUv.y, shoreWobble, vNeighbors.z, vWaterNeighbors.z);
+  float fS = shoreEdge(vUv.y, shoreWobble, vNeighbors.w, vWaterNeighbors.w);
+  float rim = min(min(fW, fE), min(fN, fS));
+  // Smooth concave shoreline rounding on L-shaped corners when both cardinal neighbors exist without the diagonal
+  if (vNeighbors.x > 0.5 && vNeighbors.z > 0.5 && vCorners.x < 0.5) {
+    float dc = length(vec2(vUv.x, 1.0 - vUv.y));
+    rim = min(rim, shoreEdge(dc, shoreWobble, 0.0, 0.0));
+  }
+  if (vNeighbors.y > 0.5 && vNeighbors.z > 0.5 && vCorners.y < 0.5) {
+    float dc = length(vec2(1.0 - vUv.x, 1.0 - vUv.y));
+    rim = min(rim, shoreEdge(dc, shoreWobble, 0.0, 0.0));
+  }
+  if (vNeighbors.x > 0.5 && vNeighbors.w > 0.5 && vCorners.z < 0.5) {
+    float dc = length(vec2(vUv.x, vUv.y));
+    rim = min(rim, shoreEdge(dc, shoreWobble, 0.0, 0.0));
+  }
+  if (vNeighbors.y > 0.5 && vNeighbors.w > 0.5 && vCorners.w < 0.5) {
+    float dc = length(vec2(1.0 - vUv.x, vUv.y));
+    rim = min(rim, shoreEdge(dc, shoreWobble, 0.0, 0.0));
+  }
   float rip = fwN(vWPos.xz * 4.2 + vec2(uTime * 0.45, -uTime * 0.35));
-  vec3 dayCol = mix(vec3(0.16, 0.42, 0.54), vec3(0.32, 0.60, 0.72), rip);
-  vec3 nightCol = mix(vec3(0.06, 0.14, 0.26), vec3(0.18, 0.28, 0.46), rip);
+  float rainAmt = max(uRain, uWet * 0.45);
+  float splash = rainAmt * (rainSplash(vWPos.xz * 2.2, uTime) + 0.65 * rainSplash(vWPos.xz * 3.1 + 7.3, uTime * 1.15));
+  vec3 dayCol = mix(vec3(0.035, 0.085, 0.115), vec3(0.085, 0.165, 0.21), rip);
+  vec3 nightCol = mix(vec3(0.008, 0.022, 0.048), vec3(0.024, 0.055, 0.105), rip);
   vec3 col = mix(dayCol, nightCol, uNight);
-  float a = rim * (0.48 + 0.16 * rip);
+  float meniscus = smoothstep(0.04, 0.18, rim) * (1.0 - smoothstep(0.18, 0.52, rim));
+  col += vec3(0.14, 0.36, 0.44) * (meniscus * (0.28 + 0.12 * uWet));
+  col += vec3(0.28, 0.44, 0.56) * (splash * 0.34);
+  if (uLightning > 0.001) {
+    float glint = smoothstep(0.54, 0.90, rip) * 1.05 + splash * 0.9;
+    col += vec3(0.76, 0.90, 1.0) * (uLightning * glint * 0.78);
+  }
+  float a = rim * (0.50 + 0.16 * rip + 0.12 * splash + 0.08 * meniscus);
   if (a < 0.01) discard;
-  gl_FragColor = vec4(col, a);
+  gl_FragColor = vec4(col, clamp(a, 0.0, 0.88));
 }`,
       transparent: true,
       depthWrite: false,
@@ -3138,22 +3282,44 @@ void main() {
     );
     let count = 0;
     const tiles = state.tiles;
+    const sampleH = (x: number, z: number): number =>
+      mesh ? terrainSurfaceHeightAt(mesh, tiles, x, z) : groundHeightAt(mesh, tiles, x, z);
     for (let ty = 0; ty < tiles.length && count < MAX_FLOOD_WATER_TILES; ty++) {
       const row = tiles[ty];
       for (let tx = 0; tx < row.length && count < MAX_FLOOD_WATER_TILES; tx++) {
         const t = row[tx];
         if ((t.floodTimer ?? 0) <= 0 || isWaterTile(t)) continue;
-        const gy = groundHeightAt(mesh, tiles, tx + 0.5, ty + 0.5);
-        this._tmpPos.set(tx + 0.5, gy + 0.022, ty + 0.5);
-        this._tmpQuat.identity();
-        this._tmpScale.set(1, 1, 1);
+        const layout = computeFloodTileLayout(tiles, tx, ty, sampleH);
+        this._tmpPos.set(tx + 0.5, layout.y, ty + 0.5);
+        this._tmpNorm.set(layout.nx, layout.ny, layout.nz);
+        this._tmpQuat.setFromUnitVectors(FLOOD_UP_AXIS, this._tmpNorm);
+        this._tmpScale.set(layout.sx, 1, layout.sz);
         this._tmpMat.compose(this._tmpPos, this._tmpQuat, this._tmpScale);
-        this.floodWaterMesh.setMatrixAt(count++, this._tmpMat);
+        this.floodWaterMesh.setMatrixAt(count, this._tmpMat);
+        const o = count * 4;
+        this.floodWaterNeighborsArr[o] = layout.neighbors[0];
+        this.floodWaterNeighborsArr[o + 1] = layout.neighbors[1];
+        this.floodWaterNeighborsArr[o + 2] = layout.neighbors[2];
+        this.floodWaterNeighborsArr[o + 3] = layout.neighbors[3];
+        this.floodWaterWaterNeighborsArr[o] = layout.waterNeighbors[0];
+        this.floodWaterWaterNeighborsArr[o + 1] = layout.waterNeighbors[1];
+        this.floodWaterWaterNeighborsArr[o + 2] = layout.waterNeighbors[2];
+        this.floodWaterWaterNeighborsArr[o + 3] = layout.waterNeighbors[3];
+        this.floodWaterCornersArr[o] = layout.corners[0];
+        this.floodWaterCornersArr[o + 1] = layout.corners[1];
+        this.floodWaterCornersArr[o + 2] = layout.corners[2];
+        this.floodWaterCornersArr[o + 3] = layout.corners[3];
+        count++;
       }
     }
     this.floodWaterMesh.count = count;
     this.floodWaterMesh.visible = count > 0;
-    if (count > 0) this.floodWaterMesh.instanceMatrix.needsUpdate = true;
+    if (count > 0) {
+      this.floodWaterMesh.instanceMatrix.needsUpdate = true;
+      if (this.floodWaterNeighborsAttr) this.floodWaterNeighborsAttr.needsUpdate = true;
+      if (this.floodWaterWaterNeighborsAttr) this.floodWaterWaterNeighborsAttr.needsUpdate = true;
+      if (this.floodWaterCornersAttr) this.floodWaterCornersAttr.needsUpdate = true;
+    }
   }
 
   private createLampPoolMesh(): THREE.InstancedMesh {
@@ -3720,20 +3886,21 @@ void main() {
     }
     this.dynamic.dispose();
     this.weather.dispose();
+    this.nightSky?.dispose();
     this.seasonalParticles?.dispose();
     this.streetGlow?.dispose();
     this.lampPoolMesh.geometry.dispose();
     (this.lampPoolMesh.material as THREE.Material).dispose();
-    this.lampPoolMesh.dispose();
+    if (this.lampPoolMesh instanceof THREE.InstancedMesh) this.lampPoolMesh.dispose();
     this.miracleTileMesh.geometry.dispose();
     (this.miracleTileMesh.material as THREE.Material).dispose();
-    this.miracleTileMesh.dispose();
+    if (this.miracleTileMesh instanceof THREE.InstancedMesh) this.miracleTileMesh.dispose();
     this.miracleRingMesh.geometry.dispose();
     (this.miracleRingMesh.material as THREE.Material).dispose();
-    this.miracleRingMesh.dispose();
+    if (this.miracleRingMesh instanceof THREE.InstancedMesh) this.miracleRingMesh.dispose();
     this.floodWaterMesh?.geometry.dispose();
     (this.floodWaterMesh?.material as THREE.Material | undefined)?.dispose();
-    this.floodWaterMesh?.dispose();
+    if (this.floodWaterMesh instanceof THREE.InstancedMesh) this.floodWaterMesh.dispose();
     this.sun.shadow.map?.dispose();
     (this.sun.shadow as { map: THREE.WebGLRenderTarget | null }).map = null;
     this.sunDyn.shadow.map?.dispose();
@@ -3745,7 +3912,7 @@ void main() {
     this.renderer.dispose();
   }
 
-  private buildChunk(state: WorldState, idx: number, season: Season): void {
+  private buildChunk(state: WorldState, idx: number, season: Season, snowyWinter: boolean): void {
     const cx = idx % CHUNKS_PER_SIDE;
     const cy = Math.floor(idx / CHUNKS_PER_SIDE);
     const entry = this.chunks[idx];
@@ -3762,6 +3929,7 @@ void main() {
       y1: (cy + 1) * CHUNK,
       season,
       batches,
+      snowyWinter,
       dynamicDrawbridgeLeaves: true,
     };
     for (const b of BUILDERS) {
@@ -3811,6 +3979,7 @@ void main() {
         y1: cy1,
         season: job.season,
         batches: job.batches,
+        snowyWinter: job.snowyWinter,
       };
       for (const b of [buildTerrainChunk, buildWaterChunk]) {
         try {
@@ -3837,6 +4006,7 @@ void main() {
         y1: y0 + rowsPerSlice,
         season: job.season,
         batches: job.batches,
+        snowyWinter: job.snowyWinter,
       };
       try {
         buildVegetationChunk(ctx);
@@ -3859,6 +4029,7 @@ void main() {
         y1: cy0 + row + 1,
         season: job.season,
         batches: job.batches,
+        snowyWinter: job.snowyWinter,
         dynamicDrawbridgeLeaves: true,
       };
       try {
@@ -3885,6 +4056,7 @@ void main() {
         y1: cy0 + row + 1,
         season: job.season,
         batches: job.batches,
+        snowyWinter: job.snowyWinter,
       };
       try {
         buildBuildingsChunk(ctx);
@@ -3931,13 +4103,13 @@ void main() {
     return false;
   }
 
-  private syncChunks(state: WorldState, season: Season, now: number, target: THREE.Vector3): number {
+  private syncChunks(state: WorldState, season: Season, now: number, target: THREE.Vector3, forceSnowy = false): number {
     const t0 = performance.now();
     this._rebuiltIdx.length = 0;
     const mesh = getTerrainMeshCache();
     const prevState = this.lastStateRef;
     const stateOrTilesChanged = prevState !== state || this.lastTilesRef !== state.tiles;
-    const snowy = typeof state.getSnowyWinter !== 'function' || state.getSnowyWinter();
+    const snowy = forceSnowy || typeof state.getSnowyWinter !== 'function' || state.getSnowyWinter();
     const climate: WorldClimate = state.climate ?? 'temperate';
     const seasonChanged = this.lastSeason !== season || this.lastSnowy !== snowy || this.lastClimate !== climate;
     if (stateOrTilesChanged) {
@@ -3990,7 +4162,7 @@ void main() {
         if (this._frustum.intersectsBox(this._padBox)) {
           entry.sig = computeChunkSignature(state.tiles, cx, cy, dSigs) /* [review-fix] L1 */;
           this.chunkSigs[i] = entry.sig;
-          this.buildChunk(state, i, season);
+          this.buildChunk(state, i, season, snowy);
           this._rebuiltIdx.push(i);
           rebuilt++;
         } else if (!this.dirtyQueueSet.has(i) && this.pendingJob?.idx !== i) {
@@ -4138,7 +4310,7 @@ void main() {
         if (entry.built && entry.sig === sig) continue;
         entry.sig = sig;
         this.chunkSigs[idx] = sig;
-        this.buildChunk(state, idx, season);
+        this.buildChunk(state, idx, season, snowy);
         this._rebuiltIdx.push(idx);
         rebuilt++;
         this.lampPoolsDirty = true;
@@ -4175,6 +4347,7 @@ void main() {
           idx: nextIdx,
           sig: nextSig,
           season,
+          snowyWinter: snowy,
           batches: makeBatches(),
           meshes: [],
           bounds: new THREE.Box3(),
@@ -4375,12 +4548,12 @@ void main() {
     });
     // [/feat-district-identity]
     const isInteractiveFrame = this.interactiveCommitPending;
-    const rebuilt = opts.deferChunkSync ? 0 : this.syncChunks(state, season, opts.timeSec, visualTarget);
+    const rebuilt = opts.deferChunkSync ? 0 : this.syncChunks(state, season, opts.timeSec, visualTarget, Boolean(opts.seasonOverride));
     this.aerialLines.update(state.aerialLines, state.tiles, state.aerialLinesVersion ?? 0);
 
     const rot = getCameraRotation(cam);
     visualTowardCameraDirInto(rot, viewYaw, this._camDir);
-    setWaterCameraDir(this._camDir.x, this._camDir.y);
+    setWaterCameraDir(this._camDir.x, this._camDir.y, visualTarget.x, visualTarget.z);
     setWaterClimate(state.climate, state.mapPreset, state.worldSeed);
     setWaterNightReflect(perfOn('nightWaterReflect'));
     const forcedDimRaw = (globalThis as { __isoDimForce?: unknown }).__isoDimForce;
@@ -4407,16 +4580,19 @@ void main() {
         dpr: weatherDpr,
         dayTime,
         nightFactor: nf, timeSec: opts.timeSec, season: opts.seasonOverride ?? state.season, weather: state.weather,
+        activeDisaster: state.activeDisaster,
         yearFrac: opts.seasonOverride || typeof state.getYearFraction !== 'function' ? undefined : state.getYearFraction(),
         snowyWinter: opts.seasonOverride || typeof state.getSnowyWinter !== 'function' ? true : state.getSnowyWinter(),
         tiles: state.tiles,
         mapVersion: (state.renderFullDirtyVersion ?? 0) * 1000003 + (state.structureDirtyVersion ?? 0),
         shotMode: this.resolutionHold,
+        paused: opts.paused === true,
       },
       this.grade?.uniforms
     );
-    setWaterWeather(this.weather.rain, overcast);
+    setWaterWeather(this.weather.rain, overcast, this.weather.swell);
     const seaRiseY = setWaterSeaRise(state.seaLevelCm ?? 0);
+    this.floodWaterRainUniform.value = this.weather.rain;
     this.updateFloodWater(state);
     this.seasonalParticles.update(
       state,
@@ -4428,21 +4604,36 @@ void main() {
       visualTarget.x,
       visualTarget.z
     );
-    setMaterialsWind(perfOn('treeWind') ? Math.min(1, 0.24 + overcast * 0.55 + this.weather.rain * 0.45) : 0);
+    setMaterialsWind(
+      perfOn('treeWind')
+        ? Math.min(1, Math.max(0.24 + overcast * 0.55 + this.weather.rain * 0.45, this.weather.wind))
+        : 0
+    );
     setMaterialsGlassSheen(perfOn('glassSheen'));
     setMaterialsSurfaceGrain(perfOn('surfaceGrain'));
     this.dynamic.setOvercast(overcast, seaRiseY);
     this.sun.intensity *= 1 - 0.5 * overcast;
     this.hemi.intensity *= 1 + 0.25 * overcast;
     const flash = perfOn('stormLightning') ? this.weather.lightning : 0;
+    this.nightSky.update(
+      opts.timeSec,
+      nf,
+      overcast,
+      getWeatherUniforms().uWinter.value,
+      flash,
+      vh > 0 ? vw / vh : 1.77,
+      Math.atan2(this._camDir.x, this._camDir.y),
+      0.6
+    );
     setMaterialsLightning(flash);
     if (flash > 0.001) {
-      this.sun.intensity += flash * 1.45;
-      this.hemi.intensity += flash * 0.95;
-      this.sun.color.lerp(_lightningCol, flash * 0.65);
-      this.hemi.color.lerp(_lightningCol, flash * 0.65);
+      const flashDayNight = 0.45 + 0.55 * nf;
+      this.sun.intensity += flash * 1.15 * flashDayNight;
+      this.hemi.intensity += flash * 0.78 * flashDayNight;
+      this.sun.color.lerp(_lightningCol, flash * 0.6);
+      this.hemi.color.lerp(_lightningCol, flash * 0.6);
       if (this.lastLighting) {
-        this._lightningSky.copy(this.lastLighting.reflectColor).lerp(_lightningCol, flash * 0.75).multiplyScalar(1 + flash * 1.2);
+        this._lightningSky.copy(this.lastLighting.reflectColor).lerp(_lightningCol, flash * 0.7).multiplyScalar(1 + flash * 0.75 * flashDayNight);
         setMaterialsSkyColor(this._lightningSky);
       }
     }
@@ -4527,7 +4718,8 @@ void main() {
       visualTarget,
       cullR,
       rebuilt > 0 || Boolean(opts.deferChunkSync) || isInteractiveFrame || this.urgentChunks.size > 0,
-      farBldg
+      farBldg,
+      cam.zoom < BLDG_LOD_ZOOM
     );
     this.updateMiracleHighlights(state);
 
@@ -4643,6 +4835,22 @@ void main() {
       this.gtao.enabled = this.gtaoForce === 'on' ? true : this.gtaoForce === 'off' ? false : auto;
     }
     this.updateEdgeAccent(cam.zoom, this.lastLighting?.weights.nightVis ?? 0);
+    const reducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (this.weather.quakeShake > 0.01 && !this.resolutionHold && opts.paused !== true && !reducedMotion) {
+      const qt = opts.timeSec;
+      const burst = 0.25 + 0.75 * Math.pow(0.5 + 0.5 * Math.sin(qt * 2.1) * Math.cos(qt * 0.85), 2.0);
+      const qAmp = (0.055 / Math.sqrt(Math.max(0.45, cam.zoom))) * this.weather.quakeShake * burst;
+      const m = this.camera.matrixWorld.elements;
+      const sx = Math.sin(qt * 37.0) * qAmp;
+      const sy = Math.cos(qt * 49.0) * qAmp * 0.72;
+      this.camera.position.x += m[0] * sx + m[4] * sy;
+      this.camera.position.y += m[1] * sx + m[5] * sy;
+      this.camera.position.z += m[2] * sx + m[6] * sy;
+      this.camera.updateMatrixWorld();
+    }
     this.drawFrame(t0);
   }
 

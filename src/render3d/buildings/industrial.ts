@@ -2188,6 +2188,9 @@ function buildRecyclingCenter(lot: Lot): void {
   for (const bu of [u0 + (u1 - u0) * 0.28, u0 + (u1 - u0) * 0.72]) {
     f.face(s, bu, v1, 0, 1, -0.068, 0.068, 0.008, 0.105, wc(P.concrete[1]), 0, 0.004);
     f.face(s, bu, v1, 0, 1, -0.054, 0.054, 0.008, 0.092, DARK_RECESS, 0, 0.007);
+    if (lit > 0 && !boarded) {
+      f.face(f.b.e, bu, v1, 0, 1, -0.044, 0.044, 0.078, 0.088, WARM_LANTERN, 2.55, 0.009);
+    }
   }
   awning(f, 0, u0 + 0.03, u1 - 0.03, v1, 0.118, 0.04, wc(P.steelDark));
 

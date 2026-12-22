@@ -24,6 +24,9 @@ import { DISTRICT_IDENTITY_DEFS, identityActive, isCultureVenue, isIdentitySpec,
 import {
   emergentTraitEffects,
   evaluateEmergentDistrictTraits,
+  isCollegeTownStructure,
+  isMaritimeAnchorStructure,
+  isNightlifeStripStructure,
   isPortDistrictStructure,
   isResortStripStructure,
   isTechHubStructure,
@@ -163,7 +166,10 @@ interface NeighborhoodBucketAccum {
   // [/feat-district-identity]
   techBuildings: number;
   portBuildings: number;
+  maritimeBuildings: number;
   resortBuildings: number;
+  nightlifeBuildings: number;
+  collegeBuildings: number;
 }
 
 function clamp(v: number, lo: number, hi: number): number {
@@ -194,7 +200,10 @@ function createBucketAccum(district?: CityDistrict): NeighborhoodBucketAccum {
     // [/feat-district-identity]
     techBuildings: 0,
     portBuildings: 0,
+    maritimeBuildings: 0,
     resortBuildings: 0,
+    nightlifeBuildings: 0,
+    collegeBuildings: 0,
   };
 }
 
@@ -272,6 +281,7 @@ function structureHeritageCategoryBonus(st: StructureType): number {
     case 'post_office':
     case 'hospital':
     case 'school':
+    case 'high_school':
       return 11;
     case 'tavern':
     case 'bistro':
@@ -438,7 +448,10 @@ function finalizeBucketMetrics(accum: NeighborhoodBucketAccum, citywideHistoric 
     inclusionaryZoning: inclusionaryPolicy,
     techCount: accum.techBuildings,
     portCount: accum.portBuildings,
+    maritimeCount: accum.maritimeBuildings,
     resortCount: accum.resortBuildings,
+    nightlifeCount: accum.nightlifeBuildings,
+    collegeCount: accum.collegeBuildings,
   });
   const traitFx = emergentTraitEffects(emergent.traits);
   const traitAffordabilityDrag = emergent.housingPressurePct >= 70 ? Math.min(8, Math.round((emergent.housingPressurePct - 65) * 0.25)) : 0;
@@ -622,7 +635,10 @@ export function evaluateNeighborhoods(
     // [/feat-district-identity]
     if (isTechHubStructure(t.structure)) bucket.techBuildings++;
     if (isPortDistrictStructure(t.structure)) bucket.portBuildings++;
+    if (isMaritimeAnchorStructure(t.structure)) bucket.maritimeBuildings++;
     if (isResortStripStructure(t.structure)) bucket.resortBuildings++;
+    if (isNightlifeStripStructure(t.structure)) bucket.nightlifeBuildings++;
+    if (isCollegeTownStructure(t.structure)) bucket.collegeBuildings++;
 
     if (t.historic) {
       bucket.historicLotCount++;

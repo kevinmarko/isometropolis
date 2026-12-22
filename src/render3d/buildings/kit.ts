@@ -14,6 +14,7 @@ import { emitBroadleafTree, emitConifer, emitFarBroadleaf, emitFarConifer, seaso
 import type { WorldState } from '../../sim/engine.ts';
 import type { VisualDistrict } from './districtStyle.ts';
 import { smokeTag } from '../smoke.ts';
+import { AVIATION_BEACON_EMIS } from '../materials3d.ts';
 import { perfOn } from '../perf/perfFlags.ts';
 import { stratifiedIndex } from './spatialVariety.ts';
 
@@ -1361,7 +1362,7 @@ export const BEACON = rgb('#ff5a3c');
 /** Rooftop mast with an emissive aviation beacon. */
 export function beacon(f: Frame, u: number, v: number, y: number, mast = 0.05): void {
   detail(f, () => f.cyl(f.b.m, u, y, v, 0.005, mast, P.steel, 5, 0.002));
-  f.box(f.b.e, u, y + mast, v, 0.02, 0.02, 0.02, BEACON, { e: 1 });
+  f.box(f.b.e, u, y + mast, v, 0.02, 0.02, 0.02, BEACON, { e: AVIATION_BEACON_EMIS });
 }
 
 export function waterTank(f: Frame, u: number, v: number, y: number, s = 1): void {
@@ -1962,7 +1963,7 @@ function emitRoofClutter(f: Frame, u0: number, v0: number, u1: number, v1: numbe
         if (!far) {
           f.cyl(f.b.m, cu, y, cv, 0.004, 0.075, P.steel, 4);
           f.cyl(s, cu + 0.01, y + 0.044, cv, 0.014, 0.008, P.white, 5, 0.002);
-          if (floors >= 8 && isLit) f.box(f.b.e, cu, y + 0.075, cv, 0.016, 0.016, 0.016, BEACON, { e: 0.95 });
+          if (floors >= 8 && isLit) f.box(f.b.e, cu, y + 0.075, cv, 0.016, 0.016, 0.016, BEACON, { e: AVIATION_BEACON_EMIS });
         }
       }
     }
@@ -2690,7 +2691,7 @@ export function decoCrown(f: Frame, u0: number, v0: number, u1: number, v1: numb
     const mu = (cu0 + cu1) / 2, mv = (cv0 + cv1) / 2;
     f.rbox(f.b.m, mu - 0.02, mv - 0.02, mu + 0.02, mv + 0.02, cy, 0.012, P.gold);
     f.cyl(f.b.m, mu, cy + 0.012, mv, 0.011, 0.1, P.gold, 6, 0.002);
-    if (lit > 0) f.box(f.b.e, mu, cy + 0.11, mv, 0.02, 0.02, 0.02, BEACON, { e: 1 });
+    if (lit > 0) f.box(f.b.e, mu, cy + 0.11, mv, 0.02, 0.02, 0.02, BEACON, { e: AVIATION_BEACON_EMIS });
   }
   return cy;
 }
@@ -2769,7 +2770,7 @@ export function curtainTower(lot: Lot, u0: number, v0: number, u1: number, v1: n
     // setback mechanical crown + antenna
     f.box(f.b.s, mu, cy, mv, hu * 1.1, 0.07, hv * 1.1, P.concrete[1], { top: P.flatRoof[0] });
     f.cyl(f.b.m, mu, cy + 0.07, mv, 0.008, o.needle ? 0.4 : 0.22, P.steel, 6, 0.002);
-    if (lit > 0) f.box(f.b.e, mu, cy + 0.07 + (o.needle ? 0.4 : 0.22), mv, 0.02, 0.02, 0.02, BEACON, { e: 1 });
+    if (lit > 0) f.box(f.b.e, mu, cy + 0.07 + (o.needle ? 0.4 : 0.22), mv, 0.02, 0.02, 0.02, BEACON, { e: AVIATION_BEACON_EMIS });
   } else if (!boarded) {
     roofClutter(f, mu - hu, mv - hv, mu + hu, mv + hv, cy, seed, {
       wall: P.concrete[0],

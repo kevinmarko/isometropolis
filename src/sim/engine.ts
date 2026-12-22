@@ -21,7 +21,7 @@ import {
 } from './mayor.ts';
 import { SEA_LEVEL_MAX_CM, stepSeaLevelTick } from './seaLevel.ts';
 import { generateCitizenFeed } from './citizenFeed.ts';
-import type { CanalStyle, MilestoneNotice, PlazaStyle } from '../types.ts';
+import type { AdaptiveReuseChoice, CanalStyle, MilestoneNotice, PlazaStyle } from '../types.ts';
 import {
   SERVICE_MAX_LEVEL,
   type TransitCorridorKind,
@@ -170,7 +170,7 @@ import { needsWaterIntake, touchesIntakeWater } from './utilities/common.ts';
 import { canPlaceCleanTech } from './cleanTech/rules.ts';
 import { removeSkybridgesAt, skybridgeLinks, tickSkybridges } from './cleanTech/skybridge.ts';
 import { tickEcoArcologies } from './cleanTech/ecoArcology.ts';
-import { convertToReuse, playerReuseCheck, reuseLotCoords, tickAdaptiveReuse } from './cleanTech/adaptiveReuse.ts';
+import { convertToReuse, isReuseTarget, playerReuseCheck, reuseLotCoords, tickAdaptiveReuse } from './cleanTech/adaptiveReuse.ts';
 import {
   DEITY_SWITCH_COOLDOWN_TICKS,
   DEITY_SWITCH_FAITH_COST,
@@ -942,6 +942,8 @@ const PACKED_STRUCTURES: readonly StructureType[] = [
   'homeless_shelter',
   // [feat-city-sim-wave2] (appended; never reorder)
   'mayors_statue',
+  // [feat-high-school-education] (appended; never reorder)
+  'high_school',
 ];
 
 const PACKED_TERRAIN_IDX = new Map<string, number>(PACKED_TERRAINS.map((v, i) => [v, i]));
@@ -1147,6 +1149,8 @@ export class WorldState implements WorldContext {
   public activePlazaBrushSize: 1 | 2 | 3 = 1;
   /** Style the Big Dig park cap tool applies ('meadow' | 'promenade' | 'plaza_garden'). */
   public activeParkCapStyle: ParkCapStyle = 'meadow';
+  /** Target building when manually adapting an old industrial building (`civ_adapt_reuse`). */
+  public activeReuseTarget: AdaptiveReuseChoice = 'auto';
   /** Architectural style applied to placed canals and footbridges ('venetian' | 'dutch' | 'modern'). */
   public activeCanalStyle: CanalStyle = 'venetian';
   /** Resort design the casino tool places; 'random' lets each casino roll its own (the old behaviour). */
@@ -3465,6 +3469,10 @@ export class WorldState implements WorldContext {
 
   public setParkCapStyle(style: ParkCapStyle): void {
     this.activeParkCapStyle = style;
+  }
+
+  public setReuseTarget(target: AdaptiveReuseChoice): void {
+    this.activeReuseTarget = target === 'auto' || isReuseTarget(target as StructureType) ? target : 'auto';
   }
 
   public setCanalStyle(style: CanalStyle): void {
@@ -6172,6 +6180,7 @@ export class WorldState implements WorldContext {
     if (tool === 'civ_police') return 'police_station';
     if (tool === 'civ_sanitation') return 'recycling_center';
     if (tool === 'civ_school') return 'school';
+    if (tool === 'civ_high_school') return 'high_school';
     if (tool === 'civ_university') return 'university';
     if (tool === 'civ_quay') return 'quay';
     if (tool === 'civ_plaza') return 'pedestrian_street';
@@ -6867,6 +6876,57 @@ export class WorldState implements WorldContext {
             : afford
               ? `${capCount} ${PARK_CAP_STYLE_DEFS[this.activeParkCapStyle].label}`
               : `Can't afford Park Cap`,
+      };
+    }
+
+    if (tool === 'civ_adapt_reuse') {
+      const first = coords[0];
+      const targetTile = first ? this.tiles[first.y]?.[first.x] : undefined;
+      const check = playerReuseCheck(this, chosen, targetTile, this.activeReuseTarget);
+      if (!check.ok) {
+        const concise = check.reason.startsWith('Only old warehouses')
+          ? 'Click an old warehouse, workshop, or mill'
+          : check.reason;
+        return {
+          totalFaith: 0,
+          woodCost: 0,
+          stoneCost: 0,
+          goldCost: 0,
+          housingDelta: 0,
+          jobsDelta: 0,
+          validTiles: 0,
+          label: concise,
+        };
+      }
+      const defTarget = STRUCTURE_DEFS[check.target];
+      const fee = this.infiniteMana ? 0 : check.fee;
+      const { w, h } = getMultiTileSize(check.origin);
+      const area = w * h;
+      const previewEra = Math.min(3, Math.max(defTarget.minEra, chosen.era)) as EraId;
+      let housingDelta = 0;
+      for (let dy = 0; dy < h; dy++) {
+        for (let dx = 0; dx < w; dx++) {
+          const cell = this.tiles[check.origin.y + dy]?.[check.origin.x + dx];
+          if (!cell) continue;
+          housingDelta += tileHousingCapacity({
+            ...cell,
+            structure: check.target,
+            structureEra: previewEra,
+            level: 1,
+            buildProgress: 100,
+            vacantSince: undefined,
+          });
+        }
+      }
+      return {
+        totalFaith: 0,
+        woodCost: 0,
+        stoneCost: 0,
+        goldCost: fee,
+        housingDelta,
+        jobsDelta: jobsProvidedBy(check.target, 1) * area,
+        validTiles: 1,
+        label: `Adapt → ${defTarget.label}`,
       };
     }
 
@@ -10181,7 +10241,7 @@ export class WorldState implements WorldContext {
 
     // [clean-tech] Adapt Old Building: the rules, the fee and the player-facing messages live in cleanTech/adaptiveReuse.ts
     if (tool === 'civ_adapt_reuse') {
-      const check = playerReuseCheck(this, chosen, this.tiles[coords[0].y]?.[coords[0].x]);
+      const check = playerReuseCheck(this, chosen, this.tiles[coords[0].y]?.[coords[0].x], this.activeReuseTarget);
       if (!check.ok) return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: check.reason };
       if (!convertToReuse(this, check.origin, check.target)) {
         return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: 'That building cannot be adapted right now.' };
