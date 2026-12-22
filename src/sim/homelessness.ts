@@ -23,6 +23,15 @@ export function shelterLotCapacity(t: Pick<Tile, 'level'>, budgetMult = 1): numb
   return Math.round(SHELTER_CAPACITY_PER_LEVEL * lv * budgetMult);
 }
 
+function isValidEncampmentTile(t: Tile, civId: number): boolean {
+  return (
+    t.ownerCivId === civId &&
+    (t.onFire ?? 0) <= 0 &&
+    (t.floodTimer ?? 0) <= 0 &&
+    ((t.structure === 'park' && t.buildProgress >= 100) || (t.structure === 'none' && t.zone === 'residential'))
+  );
+}
+
 /**
  * Evaluates housing affordability, shelter capacity, and informal encampments (`Tile.hasEncampment`).
  * Only mutates `civ.homelessCount` and `Tile.hasEncampment` when `advanceTick` is true.
@@ -64,10 +73,7 @@ export function stepHomelessnessTick(
         if (dist?.policies?.inclusionaryZoning) inclusionaryCount++;
       }
     }
-    if (
-      t.ownerCivId === civ.id &&
-      (t.structure === 'park' || (t.structure === 'none' && t.zone === 'residential'))
-    ) {
+    if (isValidEncampmentTile(t, civ.id)) {
       campCandidates.push(t);
     }
   }
@@ -117,7 +123,7 @@ export function stepHomelessnessTick(
     // Clear invalid encampments (tiles built over) or excess encampments deterministically.
     for (let i = currentEncampments.length - 1; i >= 0; i--) {
       const ct = currentEncampments[i];
-      const stillValid = ct.structure === 'park' || (ct.structure === 'none' && ct.zone === 'residential');
+      const stillValid = isValidEncampmentTile(ct, civ.id);
       if (!stillValid || currentEncampments.length > desiredCamps) {
         ct.hasEncampment = undefined;
         ctx.markTileDirty?.(ct.x, ct.y);

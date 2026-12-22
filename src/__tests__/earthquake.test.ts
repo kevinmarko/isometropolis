@@ -116,4 +116,36 @@ describe('Earthquakes & Seismic Building Code', () => {
     expect(w.activeDisaster).toBeNull();
     expect(startTelegraphedDisaster(w, 'earthquake', cap)).toBeNull();
   });
+
+  it('never leaves non-collapsed buildings at 0 HP after seismic impact', () => {
+    const w = new WorldState();
+    const civ = w.getChosenCiv();
+    civ.gold = 1000;
+    civ.ordinances.seismic_code = true;
+    const cap = { x: 40, y: 40 };
+    for (let dy = -4; dy <= 4; dy++) {
+      for (let dx = -4; dx <= 4; dx++) {
+        const t = w.tiles[cap.y + dy][cap.x + dx];
+        t.terrain = 'grass';
+        t.elevation = 1;
+        t.ownerCivId = civ.id;
+        t.structure = 'office_tower';
+        t.buildProgress = 100;
+        t.level = 3;
+        t.hp = 10;
+        t.maxHp = 200;
+      }
+    }
+    startTelegraphedDisaster(w, 'earthquake', cap);
+    chooseDisasterResponse(w, 'emergency_brace');
+    for (let i = 0; i < 8; i++) stepTelegraphedDisasterTick(w);
+    for (let dy = -4; dy <= 4; dy++) {
+      for (let dx = -4; dx <= 4; dx++) {
+        const t = w.tiles[cap.y + dy][cap.x + dx];
+        if (t.structure !== 'ruins') {
+          expect(t.hp).toBeGreaterThan(0);
+        }
+      }
+    }
+  });
 });

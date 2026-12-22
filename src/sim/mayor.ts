@@ -137,11 +137,19 @@ export function evaluateMayorApproval(
       : `Unlocked: ${approval}% Mayor Approval (≥ ${MAYOR_STATUE_UNLOCK_APPROVAL}%)`
     : `Reach ${MAYOR_STATUE_UNLOCK_APPROVAL}% Approval (now ${approval}%) or win a Municipal Election.`;
 
-  let summary = `Public approval stands at ${approval}% (${termStatus === 'mandate' ? 'Strong Mandate +6% tax' : termStatus === 'probation' ? 'Probation -5% tax' : 'Standard term'}).`;
+  const termTag =
+    termStatus === 'mandate'
+      ? 'Mandate +6% tax'
+      : termStatus === 'probation'
+        ? 'Probation -5% tax'
+        : 'Standard term';
+  let summary: string;
   if ((civ.population ?? 0) < MAYOR_ELECTION_MIN_POP) {
-    summary = `Approval ${approval}%. Elections begin once population reaches ${MAYOR_ELECTION_MIN_POP} (now ${civ.population}).`;
+    summary = `Approval ${approval}% (${termTag}). Elections begin once population reaches ${MAYOR_ELECTION_MIN_POP} (now ${civ.population}).`;
+  } else if (yearsUntilElection === 0) {
+    summary = `Approval ${approval}% (${termTag}) · Next ballot in Year ${nextElectionPaceYear} (this year).`;
   } else {
-    summary = `Approval ${approval}% · Next ballot in Year ${nextElectionPaceYear} (${yearsUntilElection} yr${yearsUntilElection === 1 ? '' : 's'}).`;
+    summary = `Approval ${approval}% (${termTag}) · Next ballot in Year ${nextElectionPaceYear} (${yearsUntilElection} yr${yearsUntilElection === 1 ? '' : 's'}).`;
   }
 
   const report: MayorReport = {
