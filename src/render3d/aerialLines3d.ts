@@ -25,19 +25,28 @@ const FUNICULAR_RACK = rgb('#dc2626');
 export class AerialLines3D {
   public readonly group = new THREE.Group();
   private lastSig = '';
+  private lastTilesRef: Tile[][] | null = null;
+  private geoVersion = 0;
 
   constructor(parent: THREE.Scene) {
     this.group.name = 'aerialLines3d';
     parent.add(this.group);
   }
 
+  public invalidate(): void {
+    this.lastSig = '';
+    this.lastTilesRef = null;
+    this.geoVersion++;
+  }
+
   public update(lines: readonly AerialTransitLine[] | undefined, tiles: Tile[][], version: number): void {
     const list = lines ?? [];
     const meshCache: TerrainMeshCache = getTerrainMeshCache();
     const holdMask = list.map((l) => (l.windHold ? '1' : '0')).join('');
-    const sig = `${version}|${list.length}|${holdMask}|${meshCache.builtVersion}`;
-    if (sig === this.lastSig) return;
+    const sig = `${version}|${list.length}|${holdMask}|${meshCache.builtVersion}|${this.geoVersion}`;
+    if (sig === this.lastSig && this.lastTilesRef === tiles) return;
     this.lastSig = sig;
+    this.lastTilesRef = tiles;
     this.clearMeshes();
 
     if (list.length === 0) {
@@ -87,6 +96,7 @@ export class AerialLines3D {
     const addBatch = (batch: GeoBatch, mat: THREE.Material, castShadow: boolean): void => {
       const m = batch.toMesh(mat, castShadow, false);
       if (m) this.group.add(m);
+      batch.release();
     };
     addBatch(gSolid, getStdMaterial(), true);
     addBatch(gMetal, getMetalMaterial(), true);
@@ -107,7 +117,7 @@ export class AerialLines3D {
     const gy = groundHeightAt(meshCache, tiles, px, pz);
     const dx = line.to.x - line.from.x;
     const dz = line.to.y - line.from.y;
-    const rotY = Math.atan2(dx, dz);
+    const rotY = Math.atan2(dx, -dz);
     const topY = gy + PYLON_TOWER_LIFT;
     const legH = topY - gy;
 

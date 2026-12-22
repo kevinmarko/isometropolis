@@ -213,6 +213,7 @@ export function targetConstructionHeight(
     case 'factory':
     case 'warehouse':
     case 'school':
+    case 'high_school':
     case 'library':
     case 'academy':
     case 'fire_station':

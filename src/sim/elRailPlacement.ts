@@ -41,8 +41,8 @@ const RAIL_STOPS = EL_RAIL_INLINE_STOPS;
 export const VIADUCT_BLOCK_REASON = 'Blocked: an Elevated Rail viaduct is in the way (demolish it or build beside it)';
 
 /**
- * True when a viaduct runs over `t`: an el-rail deck or ramp of the player's line. A ramp the fix-up laid over ground
- * track is not one (it is the track). Pass `tiles` so that ramps from old saves are told apart correctly.
+ * True when an Elevated Rail viaduct runs over `t`: an el-rail deck or ramp of the player's line. A ramp the fix-up
+ * laid over ground track is not one (it is the track). Pass `tiles` so that ramps from old saves are told apart correctly.
  */
 export function isViaductOverhead(t: Tile | undefined, tiles?: Tile[][]): boolean {
   if (t?.elevatedDeck?.kind !== 'el_rail') return false;
@@ -51,11 +51,23 @@ export function isViaductOverhead(t: Tile | undefined, tiles?: Tile[][]): boolea
 }
 
 /**
- * True when `st` cannot be placed on `t` because of the viaduct over it: only the low ground works in PASSES_OVER fit.
- * A subway station on a street or plaza is a stairway in the sidewalk (the street stays), so it fits too.
+ * True when ANY raised deck runs over `t`: an Elevated Rail viaduct (`isViaductOverhead`), a Bullet Rail HSR viaduct,
+ * or an Elevated Highway deck. Use this (never `isViaductOverhead` alone) when gating zoning or ground buildings so
+ * they cannot clip through HSR piers or Elevated Highway spans.
+ */
+export function isElevatedDeckOverhead(t: Tile | undefined, tiles?: Tile[][]): boolean {
+  const kind = t?.elevatedDeck?.kind;
+  if (!kind) return false;
+  if (kind === 'el_rail') return isViaductOverhead(t, tiles);
+  return kind === 'hsr' || kind === 'highway';
+}
+
+/**
+ * True when `st` cannot be placed on `t` because of a raised deck over it: only the low ground works in PASSES_OVER
+ * fit. A subway station on a street or plaza is a stairway in the sidewalk (the street stays), so it fits too.
  */
 export function viaductBlocks(t: Tile | undefined, st: StructureType, tiles?: Tile[][]): boolean {
-  if (!t || PASSES_OVER.has(st) || !isViaductOverhead(t, tiles)) return false;
+  if (!t || PASSES_OVER.has(st) || !isElevatedDeckOverhead(t, tiles)) return false;
   return !(st === 'metro_station' && (t.structure === 'road' || t.structure === 'pedestrian_street'));
 }
 

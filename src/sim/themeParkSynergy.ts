@@ -240,10 +240,11 @@ export function evaluateThemeParkSynergy(
 
   const bestFx = THEME_PARK_TIER_EFFECTS[bestTier];
   const miniStars = miniGame?.stars ?? 0;
-  const miniGoldBonus = miniStars > 0 ? (n > 0 ? miniStars * 3 + (miniGame?.coasterClosed ? 2 : 0) : miniStars) : 0;
-  const miniAttBonus = miniStars > 0 ? Number((miniStars * 0.05).toFixed(2)) : 0;
-  const miniHappyBonus = miniStars > 0 ? miniStars : 0;
-  const miniSpillBonus = miniStars > 0 ? miniStars * 4 : 0;
+  const activeMiniStars = n > 0 ? miniStars : 0;
+  const miniGoldBonus = activeMiniStars > 0 ? activeMiniStars * 3 + (miniGame?.coasterClosed ? 2 : 0) : 0;
+  const miniAttBonus = activeMiniStars > 0 ? Number((activeMiniStars * 0.05).toFixed(2)) : 0;
+  const miniHappyBonus = activeMiniStars > 0 ? activeMiniStars : 0;
+  const miniSpillBonus = activeMiniStars > 0 ? activeMiniStars * 4 : 0;
 
   // Custom-designed 3D roller coasters add distinctive landmark variety (+2 gold & +1 happiness per archetype, capped!)
   const customArchetypes = new Set<string>();
@@ -266,6 +267,7 @@ export function evaluateThemeParkSynergy(
     distinctKinds: allDistinct.size,
     clustersCount,
     attendanceMult: Math.min(2.0, Number((rawAttendanceMult * seasonMult).toFixed(2))),
+    ...(season ? { seasonMult } : {}),
     tourismGoldBonus: season ? Number((rawTourismGold * seasonMult).toFixed(2)) : rawTourismGold,
     landValueBonus: bestLandValueBonus + (miniStars >= 4 && n > 0 ? 2 : 0),
     happinessBonus: Math.min(24, totalHappinessBonus + miniHappyBonus + customHappyBonus),
@@ -395,8 +397,15 @@ export function themeParkSynergyInspectorText(s: ThemeParkSynergySummary): strin
     s.miniParkStars && s.miniParkStars > 0
       ? ` · Studio ★${s.miniParkStars} (${s.miniParkRating}/100)${styleMeta}`
       : '';
+  if (s.attractionsCount === 0 && s.miniParkStars && s.miniParkStars > 0) {
+    return `Mini-Park Studio ★${s.miniParkStars} (${s.miniParkRating}/100)${styleMeta} saved — build a Theme Park ride on the map to activate bonuses`;
+  }
   if (s.tier === 0) {
     return `Single attraction${studioNote} — cluster 2+ distinct Theme Park attractions within 6 tiles for Carnival Fairground Tier I`;
   }
-  return `Tier ${s.tier}: ${s.tierLabel} · ${s.attractionsCount} attractions (${s.distinctKinds} kinds)${studioNote} · ×${s.attendanceMult.toFixed(2)} attendance, +${s.tourismGoldBonus} Tour Gold, +${s.commercialSpilloverPct}% nearby dining & retail`;
+  const seasonNote =
+    s.seasonMult !== undefined && Math.abs(s.seasonMult - 1) >= 0.005
+      ? ` (×${s.seasonMult.toFixed(2)} season)`
+      : '';
+  return `Tier ${s.tier}: ${s.tierLabel} · ${s.attractionsCount} attractions (${s.distinctKinds} kinds)${studioNote} · ×${s.attendanceMult.toFixed(2)} attendance${seasonNote}, +${s.tourismGoldBonus} Tour Gold, +${s.commercialSpilloverPct}% nearby dining & retail`;
 }

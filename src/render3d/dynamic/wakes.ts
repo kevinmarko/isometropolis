@@ -69,11 +69,11 @@ export class WakePool {
     this.count = 0;
   }
 
-  public add(x: number, z: number, dx: number, dz: number, length: number, width: number, intensity = 1): void {
+  public add(x: number, z: number, dx: number, dz: number, length: number, width: number, intensity = 1, y = WATER_Y): void {
     if (this.count >= MAX_WAKES) return;
     const idx = this.count++;
     const yaw = Math.atan2(dx, dz);
-    this._pos.set(x, WATER_Y + 0.005, z);
+    this._pos.set(x, y + 0.005, z);
     this._euler.set(0, yaw, 0, 'YXZ');
     this._quat.setFromEuler(this._euler);
     this._scale.set(width * 0.6, 1, length * 2);

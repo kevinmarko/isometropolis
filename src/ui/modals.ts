@@ -418,10 +418,23 @@ function renderPresetCards(): string {
   }).join('');
 }
 /** Paint the thumbnails one per timer tick, so opening the dialog never freezes on seven map generations at once. */
-function paintPresetThumbs(root: ParentNode): void {
+let presetThumbsGen = 0;
+let presetThumbsTimer: ReturnType<typeof setTimeout> | null = null;
+function stopPresetThumbs(): void {
+  presetThumbsGen++;
+  if (presetThumbsTimer !== null) {
+    clearTimeout(presetThumbsTimer);
+    presetThumbsTimer = null;
+  }
+}
+function paintPresetThumbs(root: ParentNode, isOpen: () => boolean = () => true): void {
+  stopPresetThumbs();
+  const gen = presetThumbsGen;
   const canvases = [...root.querySelectorAll<HTMLCanvasElement>('canvas[data-preset-thumb]')];
   let i = 0;
   const step = (): void => {
+    presetThumbsTimer = null;
+    if (gen !== presetThumbsGen || !isOpen()) return;
     const cv = canvases[i++];
     if (!cv || !cv.isConnected) return;
     const ctx2d = cv.getContext('2d');
@@ -429,9 +442,11 @@ function paintPresetThumbs(root: ParentNode): void {
       const px = presetPreview(cv.dataset.presetThumb as MapPreset);
       ctx2d.putImageData(new ImageData(new Uint8ClampedArray(px), PREVIEW_PX, PREVIEW_PX), 0, 0);
     }
-    setTimeout(step, 0);
+    if (i < canvases.length) {
+      presetThumbsTimer = setTimeout(step, 0);
+    }
   };
-  setTimeout(step, 0);
+  presetThumbsTimer = setTimeout(step, 0);
 }
 function rerollPickerSeed(): void {
   pickerSeed = (pickerSeed * 7919 + 104729 + Math.floor(Date.now() % 997)) % 100000;
@@ -462,6 +477,9 @@ export class ModalsController {
   private savesEditing: { id: string; mode: 'rename' | 'delete' | 'overwrite' } | null = null;
   private savesNote = '';
   private savesNoteBad = false;
+  private saveNameDirty = false;
+  private cityTab: 'overview' | 'economy' | 'transit' | 'civic' | 'council' = 'overview';
+  private transitRenamingId: string | null = null;
 
   private cityDialog = document.getElementById('city-dialog') as HTMLDialogElement;
   private cityAppealBadge = document.getElementById('city-appeal-badge')!;
@@ -551,11 +569,37 @@ export class ModalsController {
     for (const [dialog, renderFn] of dialogRenders) {
       dialog.addEventListener('command', (event) => {
         if ((event as { command?: string }).command === 'show-modal') {
+          if (typeof document.querySelectorAll === 'function') {
+            for (const el of document.querySelectorAll<HTMLElement>('.top-menu[popover], .rail-flyout[popover]')) {
+              try {
+                (el as HTMLElement & { hidePopover?: () => void }).hidePopover?.();
+              } catch {
+                // Already closed or not in top layer.
+              }
+              el.classList?.remove?.('popover-open');
+            }
+          }
           renderFn();
           this.deps.onUiFeedback?.(undefined, 'click');
         }
       });
     }
+    this.worldDialog.addEventListener('close', () => stopPresetThumbs());
+    this.worldDialog.addEventListener(
+      'cancel',
+      (ev) => {
+        if (this.savesEditing) {
+          ev.preventDefault();
+          ev.stopImmediatePropagation();
+          const slotId = this.savesEditing.id;
+          this.savesEditing = null;
+          this.renderWorld();
+          const safeId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(slotId) : slotId.replace(/["\\]/g, '\\$&');
+          this.worldBody.querySelector<HTMLButtonElement>(`[data-save-act="rename"][data-slot-id="${safeId}"]`)?.focus();
+        }
+      },
+      true
+    );
 
     // Utilities report: power / water / sewage / trash tabs from civ.utilityLedger (ui/utilityReport.ts)
     // (minimal test stubs have no querySelector: skip the report there)
@@ -671,6 +715,67 @@ export class ModalsController {
       this.deps.onUiFeedback?.('District brush ready: drag on the map to paint.', 'click');
       this.startPaintingDistrict();
     });
+
+    this.cityDialog.addEventListener(
+      'cancel',
+      (ev) => {
+        if (this.transitRenamingId) {
+          ev.preventDefault();
+          ev.stopImmediatePropagation();
+          const lineId = this.transitRenamingId;
+          this.transitRenamingId = null;
+          this.renderCityHall();
+          const safeId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(lineId) : lineId.replace(/["\\]/g, '\\$&');
+          this.cityTransitBody?.querySelector<HTMLButtonElement>(`[data-transit-op="rename"][data-line-id="${safeId}"]`)?.focus();
+        }
+      },
+      true
+    );
+    if (typeof this.cityDialog?.addEventListener === 'function') {
+      this.cityDialog.addEventListener('click', (e) => {
+        const tabBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('.city-hall-tab[data-city-tab]');
+        const nextTab = tabBtn?.dataset.cityTab as 'overview' | 'economy' | 'transit' | 'civic' | 'council' | undefined;
+        if (nextTab) this.selectCityHallTab(nextTab);
+      });
+      this.cityDialog.addEventListener('keydown', (e) => {
+        const tabBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('.city-hall-tab[data-city-tab]');
+        if (!tabBtn) return;
+        const tabs = Array.from(this.cityDialog.querySelectorAll<HTMLButtonElement>('.city-hall-tab[data-city-tab]'));
+        const idx = tabs.indexOf(tabBtn);
+        if (idx < 0 || tabs.length === 0) return;
+        let nextIdx = -1;
+        if (e.key === 'ArrowRight') nextIdx = (idx + 1) % tabs.length;
+        else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + tabs.length) % tabs.length;
+        else if (e.key === 'Home') nextIdx = 0;
+        else if (e.key === 'End') nextIdx = tabs.length - 1;
+        if (nextIdx >= 0) {
+          e.preventDefault();
+          const t = tabs[nextIdx].dataset.cityTab as 'overview' | 'economy' | 'transit' | 'civic' | 'council';
+          this.selectCityHallTab(t);
+          tabs[nextIdx].focus();
+        }
+      });
+    }
+
+    if (typeof this.cityTransitBody?.addEventListener === 'function') {
+      this.cityTransitBody.addEventListener('keydown', (ev) => {
+        const inp = (ev.target as HTMLElement).closest<HTMLInputElement>('[data-transit-rename-input]');
+        if (!inp) return;
+        const lineId = inp.dataset.transitRenameInput ?? '';
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          const safeId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(lineId) : lineId.replace(/["\\]/g, '\\$&');
+          this.cityTransitBody?.querySelector<HTMLButtonElement>(`[data-transit-op="rename-ok"][data-line-id="${safeId}"]`)?.click();
+        } else if (ev.key === 'Escape') {
+          ev.preventDefault();
+          ev.stopPropagation();
+          this.transitRenamingId = null;
+          this.renderCityHall();
+          const safeId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(lineId) : lineId.replace(/["\\]/g, '\\$&');
+          this.cityTransitBody?.querySelector<HTMLButtonElement>(`[data-transit-op="rename"][data-line-id="${safeId}"]`)?.focus();
+        }
+      });
+    }
 
     if (this.cityTourismBody && typeof this.cityTourismBody.addEventListener === 'function') {
       this.cityTourismBody.addEventListener('click', this.handleCurationClick);
@@ -1015,14 +1120,30 @@ export class ModalsController {
         return;
       }
       if (op === 'rename') {
-        const nextName =
-          typeof window !== 'undefined' && typeof window.prompt === 'function'
-            ? window.prompt('Rename transit line:', line.name ?? '')
-            : null;
-        if (nextName && nextName.trim() && state.updateTransitLine(lineId, { name: nextName.trim() })) {
+        this.transitRenamingId = line.id;
+        this.renderCityHall();
+        const safeId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(line.id) : line.id.replace(/["\\]/g, '\\$&');
+        const inp = this.cityTransitBody?.querySelector<HTMLInputElement>(`[data-transit-rename-input="${safeId}"]`);
+        inp?.focus();
+        inp?.select();
+        return;
+      }
+      if (op === 'rename-ok') {
+        const safeId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(line.id) : line.id.replace(/["\\]/g, '\\$&');
+        const inp = this.cityTransitBody?.querySelector<HTMLInputElement>(`[data-transit-rename-input="${safeId}"]`);
+        const nextName = inp?.value.trim() ?? '';
+        this.transitRenamingId = null;
+        if (nextName && state.updateTransitLine(lineId, { name: nextName })) {
           this.renderCityHall();
-          this.deps.onStateMutated(`Renamed line to ${nextName.trim()}.`, 'click');
+          this.deps.onStateMutated(`Renamed line to ${nextName}.`, 'click');
+        } else {
+          this.renderCityHall();
         }
+        return;
+      }
+      if (op === 'rename-cancel') {
+        this.transitRenamingId = null;
+        this.renderCityHall();
         return;
       }
       if (op === 'fleet-up' || op === 'fleet-down') {
@@ -1761,8 +1882,35 @@ export class ModalsController {
     this.deps.selectTool?.('paint_district');
   }
 
+  public selectCityHallTab(
+    tab: 'overview' | 'economy' | 'transit' | 'civic' | 'council',
+    scrollTargetId?: string
+  ): void {
+    this.cityTab = tab;
+    this.applyCityHallTabVisibility();
+    if (scrollTargetId) {
+      document.getElementById(scrollTargetId)?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    }
+  }
+
+  private applyCityHallTabVisibility(): void {
+    if (typeof this.cityDialog?.querySelectorAll !== 'function') return;
+    const tabs = this.cityDialog.querySelectorAll<HTMLButtonElement>('.city-hall-tab[data-city-tab]');
+    for (const btn of tabs) {
+      const selected = btn.dataset.cityTab === this.cityTab;
+      btn.setAttribute('aria-selected', selected ? 'true' : 'false');
+      btn.tabIndex = selected ? 0 : -1;
+    }
+    const sections = this.cityDialog.querySelectorAll<HTMLElement>('section.modal-section[data-city-section-tab]');
+    for (const sec of sections) {
+      sec.classList.toggle('city-tab-hidden', sec.dataset?.citySectionTab !== this.cityTab);
+    }
+  }
+
   public openCityHall(): void {
+    this.transitRenamingId = null;
     this.renderCityHall();
+    this.applyCityHallTabVisibility();
     if (!this.cityDialog.open) this.cityDialog.showModal();
   }
 
@@ -1849,7 +1997,9 @@ export class ModalsController {
     this.valLandval.textContent = `${sys.avgLandValue} LV · ${sys.avgPollution} smog`;
 
     this.progEducation.value = Math.min(100, sys.educationLevel);
-    const eduSuffix = wf ? ` · ${wf.artisanSharePct}% Art · ${wf.scholarSharePct}% Sch` : '';
+    const eduRep = chosen.educationReport ?? sys.educationReport;
+    const hsNote = eduRep && eduRep.highSchoolCount > 0 ? ` · ${eduRep.highSchoolCount} HS` : '';
+    const eduSuffix = wf ? ` · ${wf.artisanSharePct}% Art · ${wf.scholarSharePct}% Sch${hsNote}` : hsNote;
     this.valEducation.textContent = `${sys.educationLevel}% Edu (${sys.officeCount} off.${eduSuffix})`;
 
     this.progTransit.value = Math.min(100, sys.transitPct);
@@ -1998,7 +2148,13 @@ export class ModalsController {
                   <div style="display:flex;gap:6px;align-items:center;margin-top:6px;flex-wrap:wrap;">
                     <button type="button" class="mini-btn" data-transit-op="edit-on-map" data-line-id="${esc(l.id)}" title="Edit this line's stops, color &amp; loop directly on the map">🗺️ Edit Route</button>
                     <button type="button" class="mini-btn" data-transit-op="color-cycle" data-line-id="${esc(l.id)}" title="Cycle line color">🎨 Color</button>
-                    <button type="button" class="mini-btn" data-transit-op="rename" data-line-id="${esc(l.id)}" title="Rename line">✏️</button>
+                    ${
+                      this.transitRenamingId === l.id
+                        ? `<input type="text" class="text-input" style="max-width:160px;padding:2px 6px;" data-transit-rename-input="${esc(l.id)}" maxlength="40" value="${esc(l.name ?? '')}" aria-label="New transit line name" />
+                           <button type="button" class="mini-btn" data-transit-op="rename-ok" data-line-id="${esc(l.id)}">Save</button>
+                           <button type="button" class="mini-btn" data-transit-op="rename-cancel" data-line-id="${esc(l.id)}">Cancel</button>`
+                        : `<button type="button" class="mini-btn" data-transit-op="rename" data-line-id="${esc(l.id)}" title="Rename line">✏️</button>`
+                    }
                     <button type="button" class="mini-btn" data-transit-op="toggle-loop" data-line-id="${esc(l.id)}" title="Toggle Circle Loop vs End-to-End route">${l.loop ? '🔄 Loop' : '⇄ Line'}</button>
                     <button type="button" class="mini-btn" data-transit-op="fleet-down" data-line-id="${esc(l.id)}" title="Decrease fleet">− Fleet</button>
                     <span class="insp-k"><strong>${fleet}</strong>/${MAX_TRANSIT_FLEET} veh</span>
@@ -2203,7 +2359,7 @@ export class ModalsController {
             <strong>🗺️ Map-Edge Borders (${borders.length}) &amp; Contracts</strong>
             <div class="insp-k">${
               borders.length > 0
-                ? borders.slice(0, 4).map((b) => `${b.side} ${b.kind} (${b.x},${b.y})`).join(' · ')
+                ? borders.slice(0, 4).map((b) => `${esc(b.side)} ${esc(b.kind)} (${b.x},${b.y})`).join(' · ')
                 : `Extend a Highway, Rail, or Canal/Sea Lane to the ${MAP_SIZE}×${MAP_SIZE} edge to unlock Neighbor Contracts.`
             }</div>
             <div class="insp-k">${
@@ -2211,7 +2367,7 @@ export class ModalsController {
                 ? contracts
                     .map(
                       (c) =>
-                        `${esc(c.kindLabel)} (${c.connectedBy}, ${c.goldDeltaPerTick >= 0 ? '+' : ''}${c.goldDeltaPerTick.toFixed(1)}🪙/t)`
+                        `${esc(c.kindLabel)} (${esc(c.connectedBy)}, ${c.goldDeltaPerTick >= 0 ? '+' : ''}${c.goldDeltaPerTick.toFixed(1)}🪙/t)`
                     )
                     .join(' · ')
                 : 'No active off-map neighbor contracts yet.'
@@ -2241,6 +2397,7 @@ export class ModalsController {
       const ordId = toggle.dataset.ordinance as CityOrdinanceId | undefined;
       if (ordId) toggle.checked = Boolean(chosen.ordinances?.[ordId]);
     }
+    this.applyCityHallTabVisibility();
 
     const distSummaries = computeDistrictSummaries(state, chosen.id);
     if (distSummaries.length === 0) {
@@ -2478,6 +2635,7 @@ export class ModalsController {
       const section = document.createElement('section');
       section.id = 'city-workforce-section';
       section.className = 'modal-section';
+      if (section.dataset) section.dataset.citySectionTab = 'economy';
       const inner = document.createElement('div');
       inner.id = 'city-workforce-body';
       if (typeof section.appendChild === 'function') {
@@ -2534,6 +2692,14 @@ export class ModalsController {
         ? mig.drivers.map(formatMigrationDriverLabel).join(' · ')
         : 'Balanced civic push/pull';
     const netDelta = mig?.netSkilledDelta ?? 0;
+    const edu = chosen.educationReport ?? sys?.educationReport;
+    const eduCardHtml = `
+        <div class="regional-card">
+          <strong>🎓 Education System Ladder</strong>
+          <div class="insp-k">Pipeline: <strong>${esc(edu?.ladderLabel ?? 'Unorganized')}</strong> · Literacy <strong>${edu?.literacyIndex ?? sys?.educationLevel ?? 15}%</strong></div>
+          <div class="insp-k">Elem: <strong>${edu?.elementaryCount ?? 0}</strong> (${edu?.elementarySeats ?? 0} seats) · HS: <strong>${edu?.highSchoolCount ?? 0}</strong> (${edu?.highSchoolSeats ?? 0} seats) · Higher: <strong>${edu?.higherEdCount ?? 0}</strong> (${edu?.higherEdSeats ?? 0} seats)</div>
+          <div class="insp-k">Enrollment: <strong>${edu?.enrollmentPct ?? 0}%</strong> of ${edu?.schoolAgeYouth ?? demo?.youth ?? 0} youth · Grad <strong>${edu?.graduationRatePct ?? 0}%</strong> · 🚌 <strong>${edu?.activeSchoolBuses ?? 0}</strong> buses · Youth Crime <strong>-${edu?.crimeReductionPct ?? 0}%</strong></div>
+        </div>`;
 
     body.innerHTML = `
       <div class="regional-grid">
@@ -2541,7 +2707,7 @@ export class ModalsController {
           <strong>🛠️ 3-Tier Workforce Pipeline</strong>
           <div class="insp-k">Laborers: <strong>${wf?.laborers ?? sys?.workforce ?? 0}</strong> · Artisans: <strong>${wf?.artisans ?? 0}/${wf?.artisanCapacity ?? 0}</strong> (${wf?.artisanSharePct ?? 0}%)</div>
           <div class="insp-k">Scholars &amp; Engineers: <strong>${wf?.scholarsEngineers ?? 0}/${wf?.scholarCapacity ?? 0}</strong> (${wf?.scholarSharePct ?? 0}%)</div>
-          <div class="insp-k">High-Era Yield Mult: <strong>×${(wf?.highEraStaffingMult ?? 1).toFixed(2)}</strong> (Schools/Workshops → Artisans · Academies/Universities → Scholars)</div>
+          <div class="insp-k">High-Era Yield Mult: <strong>×${(wf?.highEraStaffingMult ?? 1).toFixed(2)}</strong> (Schools/High Schools/Workshops → Artisans · High Schools/Academies/Universities → Scholars)</div>
         </div>
         <div class="regional-card">
           <strong>⚙️ High-Era Staffing Bottlenecks</strong>
@@ -2560,6 +2726,7 @@ export class ModalsController {
           <div class="insp-k">Push Score: <strong>${mig?.pushScore ?? 0}</strong> · Pull Score: <strong>${mig?.pullScore ?? 0}</strong></div>
           <div class="insp-k">Drivers: ${esc(driversText)}</div>
         </div>
+        ${eduCardHtml}
       </div>
     `;
   }
@@ -2574,6 +2741,7 @@ export class ModalsController {
       const section = document.createElement('section');
       section.id = 'city-tourism-curation-section';
       section.className = 'modal-section';
+      if (section.dataset) section.dataset.citySectionTab = 'economy';
       const inner = document.createElement('div');
       inner.id = 'city-tourism-curation-body';
       if (typeof section.appendChild === 'function') {
@@ -2811,7 +2979,7 @@ export class ModalsController {
         <div class="regional-card">
           <strong>🌙 Leisure, Nightlife &amp; Event Surges</strong>
           <div class="insp-k">Tourism Revenue: <strong>+${(tour?.totalTourismGold ?? 0).toFixed(1)}🪙/t</strong> (Leisure +${(tour?.leisureDistrictGold ?? 0).toFixed(1)} · Nightlife +${(tour?.nightlifeGold ?? 0).toFixed(1)})</div>
-          ${chosen.themeParkSynergy && (chosen.themeParkSynergy.attractionsCount > 0 || chosen.themeParkMiniGame) ? `<div class="insp-k">🎢 Theme Park: <strong>${chosen.themeParkSynergy.attractionsCount > 0 ? `Tier ${chosen.themeParkSynergy.tier} (${esc(chosen.themeParkSynergy.tierLabel)})` : 'Mini-Park Ready'}</strong>${chosen.themeParkMiniGame ? ` · <strong>★${chosen.themeParkMiniGame.stars}</strong> (${chosen.themeParkMiniGame.rating}/100)` : ''} · ×${chosen.themeParkSynergy.attendanceMult.toFixed(2)} attendance (+${chosen.themeParkSynergy.tourismGoldBonus}🪙/t) <button type="button" class="mini-btn" data-open-theme-park-minigame="1">🎨 Studio</button></div>` : `<div class="insp-k">🎢 Mini-Park Studio: <button type="button" class="mini-btn" data-open-theme-park-minigame="1">🎨 Design Mini Theme Park</button></div>`}
+          ${chosen.themeParkSynergy && (chosen.themeParkSynergy.attractionsCount > 0 || chosen.themeParkMiniGame) ? `<div class="insp-k">🎢 Theme Park: <strong>${chosen.themeParkSynergy.attractionsCount > 0 ? `Tier ${chosen.themeParkSynergy.tier} (${esc(chosen.themeParkSynergy.tierLabel)})` : 'Mini-Park Ready'}</strong>${chosen.themeParkMiniGame ? ` · <strong>★${chosen.themeParkMiniGame.stars}</strong> (${chosen.themeParkMiniGame.rating}/100)` : ''} · ×${chosen.themeParkSynergy.attendanceMult.toFixed(2)} attendance${chosen.themeParkSynergy.seasonMult !== undefined && Math.abs(chosen.themeParkSynergy.seasonMult - 1) >= 0.005 ? ` (×${chosen.themeParkSynergy.seasonMult.toFixed(2)} ${esc(state.season.toLowerCase())})` : ''} (+${chosen.themeParkSynergy.tourismGoldBonus}🪙/t) <button type="button" class="mini-btn" data-open-theme-park-minigame="1">🎨 Studio</button></div>` : `<div class="insp-k">🎢 Mini-Park Studio: <button type="button" class="mini-btn" data-open-theme-park-minigame="1">🎨 Design Mini Theme Park</button></div>`}
           <div class="insp-k">Nightlife: <strong>${tour?.isNightlifeActive ? '🌙 Active' : '☀️ Daytime'}</strong> · Crime/Blight Damping: <strong>×${(tour?.crimeNightlifeDamping ?? 1).toFixed(2)}</strong></div>
           <div class="insp-k">Event Transit Boost: <strong>+${tour?.eventTransitRidershipBoost ?? 0}</strong> riders · Surge Roads: <strong>${tour?.eventSurgeCongestionTiles ?? 0}</strong></div>
           ${surgeLinesHtml}
@@ -2842,11 +3010,11 @@ export class ModalsController {
       section = document.createElement('section');
       section.id = 'city-grid-priority-section';
       section.className = 'modal-section';
+      if (section.dataset) section.dataset.citySectionTab = 'transit';
       const metersEl =
-        document.getElementById('city-meters-grid') ??
-        (typeof this.progPower?.closest === 'function'
+        typeof this.progPower?.closest === 'function'
           ? this.progPower.closest('.city-meters-grid')
-          : null);
+          : null;
       const metersSection =
         metersEl && typeof metersEl.closest === 'function' ? metersEl.closest('section') : null;
       const transitSection = document.getElementById('city-transit-section');
@@ -3260,6 +3428,7 @@ export class ModalsController {
       section = document.createElement('section');
       section.id = 'city-happiness-section';
       section.className = 'modal-section';
+      if (section.dataset) section.dataset.citySectionTab = 'civic';
       const supplySection = document.getElementById('city-supply-chain-section');
       if (supplySection?.parentElement) {
         supplySection.parentElement.insertBefore(section, supplySection);
@@ -3281,6 +3450,7 @@ export class ModalsController {
       section = document.createElement('section');
       section.id = 'city-events-section';
       section.className = 'modal-section';
+      if (section.dataset) section.dataset.citySectionTab = 'civic';
       const supplySection = document.getElementById('city-supply-chain-section');
       if (supplySection?.parentElement) {
         supplySection.parentElement.insertBefore(section, supplySection);
@@ -3302,6 +3472,7 @@ export class ModalsController {
       section = document.createElement('section');
       section.id = 'city-supply-chain-section';
       section.className = 'modal-section';
+      if (section.dataset) section.dataset.citySectionTab = 'economy';
       const regionalSection = document.getElementById('city-regional-section');
       if (regionalSection?.parentElement) {
         regionalSection.parentElement.insertBefore(section, regionalSection);
@@ -3325,6 +3496,7 @@ export class ModalsController {
       section = document.createElement('section');
       section.id = 'city-council-factions-section';
       section.className = 'modal-section';
+      if (section.dataset) section.dataset.citySectionTab = 'council';
       const ordInput =
         typeof this.cityDialog.querySelector === 'function'
           ? this.cityDialog.querySelector('input[data-ordinance]')
@@ -3748,7 +3920,7 @@ export class ModalsController {
         return `<section class="modal-section">
           <div class="advisor-top">
             <div>
-              <strong style="color:${civ.color}">${esc(civ.name)}</strong>
+              <strong style="color:${esc(civ.color)}">${esc(civ.name)}</strong>
               <span class="insp-k"> · ${esc(ERA_DEFS[civ.era].name)} · ${civ.cities.length || 1} Cities · ${civ.health}% Health · ${stDef.icon} ${esc(stDef.label)}${esc(compBadge)}${vassalBadge}</span>
             </div>
             <div>
@@ -3948,7 +4120,7 @@ export class ModalsController {
             <strong>Borders &amp; Contracts</strong>
             <div class="insp-k">${
               borders.length > 0
-                ? borders.map((b) => `${b.side} ${b.kind} (${b.x},${b.y})`).join(' · ')
+                ? borders.map((b) => `${esc(b.side)} ${esc(b.kind)} (${b.x},${b.y})`).join(' · ')
                 : `None at ${MAP_SIZE}×${MAP_SIZE} edge yet`
             }</div>
             <div class="insp-k">${
@@ -3988,7 +4160,7 @@ export class ModalsController {
             .map((rciv) => {
               const p = compMap.get(rciv.id);
               return `<div class="regional-card" style="${rciv.id === chosen.id ? 'border-color:var(--gold);' : ''}">
-                <strong>#${p?.rank ?? 1} <span style="color:${rciv.color}">${esc(rciv.name)}</span></strong>
+                <strong>#${p?.rank ?? 1} <span style="color:${esc(rciv.color)}">${esc(rciv.name)}</span></strong>
                 <div class="insp-k">Score: <strong>${p?.competitivenessScore ?? 50}</strong> · Visitors: <strong>${p?.tourismSharePct ?? 25}%</strong> (${rciv.tourism?.visitorsTotal ?? 0} tourists) · Scholars: <strong>${rciv.workforce?.scholarsEngineers ?? 0}</strong> · Tax: <strong>${rciv.taxRate ?? 9}%</strong></div>
                 <div class="insp-k">Commuter Poaching: <strong>${(p?.poachedWorkersDelta ?? 0) >= 0 ? '+' : ''}${p?.poachedWorkersDelta ?? 0}</strong> (${(p?.competitionGoldPerTick ?? 0) >= 0 ? '+' : ''}${(p?.competitionGoldPerTick ?? 0).toFixed(1)}🪙/t)</div>
               </div>`;
@@ -4075,8 +4247,8 @@ export class ModalsController {
                     const raw = Math.round(activeMp.progressByCiv[c.id] ?? 0);
                     const pct = Math.min(100, Math.round((raw / Math.max(1, activeMp.targetProgress)) * 100));
                     return `<div class="mp-bar-row">
-                      <span style="min-width:96px;color:${c.color};font-weight:700;">${esc(c.name)}${pactSet.has(c.id) ? ' 🤝' : ''}</span>
-                      <div class="mp-bar-track"><div class="mp-bar-fill" style="width:${pct}%;background:${c.color};"></div></div>
+                      <span style="min-width:96px;color:${esc(c.color)};font-weight:700;">${esc(c.name)}${pactSet.has(c.id) ? ' 🤝' : ''}</span>
+                      <div class="mp-bar-track"><div class="mp-bar-fill" style="width:${pct}%;background:${esc(c.color)};"></div></div>
                       <strong>${raw}/${activeMp.targetProgress}</strong>
                     </div>`;
                   })
@@ -4810,6 +4982,7 @@ export class ModalsController {
   }
 
   public openWorld(): void {
+    this.saveNameDirty = false;
     this.renderWorld();
     if (!this.worldDialog.open) this.worldDialog.showModal();
   }
@@ -4901,7 +5074,7 @@ export class ModalsController {
         ${CRISIS_KINDS.map((kind) => {
           const def = CRISIS_DEFS[kind];
           const own = crisis[kind];
-          return `<div class="ord-row"${crisesMasterOn ? '' : ' style="opacity:0.6;"'}>
+          return `<div class="ord-row${crisesMasterOn ? '' : ' crisis-row-muted'}">
             <div>
               <strong>${esc(def.label)}</strong>
               <div class="insp-k">${esc(def.summary)}</div>
@@ -4942,12 +5115,26 @@ export class ModalsController {
 
     `;
 
-    document.getElementById('btn-rename-world')?.addEventListener('click', () => {
-      const inp = document.getElementById('world-name-input') as HTMLInputElement;
-      const val = inp.value.trim();
+    const commitWorldRename = (): void => {
+      const inp = document.getElementById('world-name-input') as HTMLInputElement | null;
+      const val = inp?.value.trim() ?? '';
       if (val) {
         state.worldName = val;
+        const saveInp = document.getElementById('save-new-name') as HTMLInputElement | null;
+        if (saveInp && !this.saveNameDirty) saveInp.value = val;
         this.deps.onStateMutated(`World renamed to ${val}`, 'click');
+      }
+    };
+    document.getElementById('btn-rename-world')?.addEventListener('click', commitWorldRename);
+    const worldNameInp = document.getElementById('world-name-input') as HTMLInputElement | null;
+    worldNameInp?.addEventListener('input', () => {
+      const saveInp = document.getElementById('save-new-name') as HTMLInputElement | null;
+      if (saveInp && !this.saveNameDirty) saveInp.value = worldNameInp.value;
+    });
+    worldNameInp?.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        commitWorldRename();
       }
     });
 
@@ -5036,10 +5223,10 @@ export class ModalsController {
     });
 
     // [feat-worldgen-terraform]
-    paintPresetThumbs(this.worldBody);
+    paintPresetThumbs(this.worldBody, () => this.worldDialog.open);
     document.getElementById('btn-reroll-world-seed')?.addEventListener('click', () => {
       rerollPickerSeed();
-      paintPresetThumbs(this.worldBody);
+      paintPresetThumbs(this.worldBody, () => this.worldDialog.open);
     });
     document.getElementById('btn-open-map-studio')?.addEventListener('click', () => {
       const openStudio = this.deps.openMapGenerator;
@@ -5174,9 +5361,20 @@ export class ModalsController {
       (this.worldBody.querySelector(selector) as HTMLElement | null)?.focus();
     };
 
+    const saveNewInput = document.getElementById('save-new-name') as HTMLInputElement | null;
+    saveNewInput?.addEventListener('input', () => {
+      this.saveNameDirty = true;
+    });
+    saveNewInput?.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        document.getElementById('btn-save-new')?.click();
+      }
+    });
     document.getElementById('btn-save-new')?.addEventListener('click', () => {
       const input = document.getElementById('save-new-name') as HTMLInputElement | null;
       const res = api.saveAsNew((input?.value ?? '').trim() || this.deps.getState().worldName);
+      this.saveNameDirty = false;
       this.applySaveResult(res, res.ok ? `Saved as “${res.slot.name}”.` : '');
       this.savesEditing = null;
       refocus('#btn-save-new');
@@ -5269,9 +5467,15 @@ export class ModalsController {
           ev.preventDefault();
           this.worldBody.querySelector<HTMLButtonElement>('[data-save-act="rename-ok"]')?.click();
         } else if (ev.key === 'Escape') {
+          ev.preventDefault();
           ev.stopPropagation();
+          const slotId = this.savesEditing?.id ?? '';
           this.savesEditing = null;
           this.renderWorld();
+          if (slotId) {
+            const safeId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(slotId) : slotId.replace(/["\\]/g, '\\$&');
+            this.worldBody.querySelector<HTMLButtonElement>(`[data-save-act="rename"][data-slot-id="${safeId}"]`)?.focus();
+          }
         }
       });
     });

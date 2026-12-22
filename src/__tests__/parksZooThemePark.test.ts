@@ -131,12 +131,12 @@ describe('Parks Spruce-Up, Beach Resort, Campsite, Zoo & Theme Park Suite', () =
     expect(ev.summary.tier).toBe(2);
     expect(ev.summary.tierLabel).toBe('Adventure Theme Park');
 
-    // +Kingdom Gate (3x3) -> Tier 3 Grand Resort Kingdom
+    // +Kingdom Gate (3x3) -> Tier 3 Grand Resort Kingdom (with seasonal parks modifier applied)
     w.applyToolToTiles('civ_theme_park_gate', [{ x: 18, y: 22 }]);
     evaluateCitySystems(w);
     expect(civ.themeParkSynergy?.tier).toBe(3);
     expect(civ.themeParkSynergy?.tierLabel).toBe('Grand Resort Kingdom');
-    expect(civ.themeParkSynergy?.tourismGoldBonus).toBe(20);
+    expect(civ.themeParkSynergy?.tourismGoldBonus).toBeCloseTo(20 * 1.18, 2);
     expect(w.tiles[19][19].landValue).toBeGreaterThan(50);
   });
 

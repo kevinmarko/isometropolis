@@ -15,6 +15,7 @@ import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
 import { ProjectileFx } from './projectileFx.ts';
 import { ImpactFx } from './impactFx.ts';
 import { BattleLight } from './battleLight.ts';
+import { WorldFx3D } from './worldFx3d.ts';
 
 /** Everything a layer needs for one frame. One object is reused every frame, so do not keep a reference to it. */
 export interface BattleFxFrame {
@@ -40,5 +41,5 @@ export interface BattleFxLayer {
 }
 
 export function createBattleLayers(root: THREE.Object3D, scene: THREE.Scene): BattleFxLayer[] {
-  return [new ProjectileFx(root, scene), new ImpactFx(root, scene), new BattleLight(root, scene)];
+  return [new ProjectileFx(root, scene), new ImpactFx(root, scene), new BattleLight(root, scene), new WorldFx3D(root, scene)];
 }

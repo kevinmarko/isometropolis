@@ -11,6 +11,7 @@
  */
 import {
   MAP_SIZE,
+  type AerialTransitLine,
   type ArchaeologicalArtifact,
   type CityDistrict,
   type Civilization,
@@ -85,6 +86,7 @@ export interface EditHistoryWorld {
   units: UnitAgent[];
   districts: CityDistrict[];
   transitLines: TransitLine[];
+  aerialLines?: AerialTransitLine[];
   faith: number;
   maxFaith: number;
   weather?: WeatherCell[];
@@ -121,6 +123,7 @@ export interface EditCapture {
   civs: Map<number, { stock: number[]; state: string[] }>;
   districts: CityDistrict[];
   transitLines: TransitLine[];
+  aerialLines?: AerialTransitLine[];
   units: Map<number, UnitAgent>;
   weather: Map<number, WeatherCell>;
   victory: VictoryRecord | null;
@@ -155,6 +158,7 @@ export interface EditPatch {
   civState: Array<{ civId: number; key: CivStateKey; before: unknown; after: unknown }>;
   districts?: IdCollectionPatch<CityDistrict>;
   transitLines?: IdCollectionPatch<TransitLine>;
+  aerialLines?: IdCollectionPatch<AerialTransitLine>;
   unitsAdded: UnitAgent[];
   unitsRemoved: UnitAgent[];
   unitHpChanges?: UnitHpChange[];
@@ -244,6 +248,7 @@ function cloneTileField(k: string, v: object): unknown {
 const NESTED_TILE_KEYS: readonly string[] = [
   'multiTileOrigin',
   'multiTileSize',
+  'customCoaster',
   'elevatedDeck',
   'tunnelTube',
   'curveGeom',
@@ -352,6 +357,15 @@ function cloneTransitLine(tl: TransitLine): TransitLine {
     to: { x: tl.to.x, y: tl.to.y },
     path: tl.path ? tl.path.map((p) => ({ x: p.x, y: p.y })) : undefined,
     stops: tl.stops ? tl.stops.map((s) => ({ x: s.x, y: s.y })) : undefined,
+  };
+}
+
+function cloneAerialLine(al: AerialTransitLine): AerialTransitLine {
+  return {
+    ...al,
+    from: { x: al.from.x, y: al.from.y },
+    to: { x: al.to.x, y: al.to.y },
+    pylons: Array.isArray(al.pylons) ? al.pylons.map((p) => ({ x: p.x, y: p.y })) : [],
   };
 }
 
@@ -538,6 +552,7 @@ export function captureForEdit(world: EditHistoryWorld, scopeCoords?: Iterable<n
     civs,
     districts: world.districts.map(cloneDistrict),
     transitLines: world.transitLines.map(cloneTransitLine),
+    aerialLines: world.aerialLines ? world.aerialLines.map(cloneAerialLine) : undefined,
     units,
     weather,
     victory: world.victory ? { ...world.victory } : null,
@@ -678,6 +693,10 @@ export function diffSinceCapture(world: EditHistoryWorld, cap: EditCapture): Edi
 
   const districts = diffById(cap.districts, world.districts, sameValue);
   const transitLines = diffById(cap.transitLines, world.transitLines, sameTransitLineStructural);
+  const aerialLines =
+    cap.aerialLines !== undefined && world.aerialLines !== undefined
+      ? diffById(cap.aerialLines, world.aerialLines, sameValue)
+      : undefined;
 
   const unitsAdded: UnitAgent[] = [];
   const unitHpChanges: UnitHpChange[] = [];
@@ -727,6 +746,7 @@ export function diffSinceCapture(world: EditHistoryWorld, cap: EditCapture): Edi
     civState,
     districts,
     transitLines,
+    aerialLines,
     unitsAdded,
     unitsRemoved,
     unitHpChanges: unitHpChanges.length > 0 ? unitHpChanges : undefined,
@@ -744,6 +764,7 @@ export function isEmptyPatch(p: EditPatch): boolean {
     p.civState.length === 0 &&
     !p.districts &&
     !p.transitLines &&
+    !p.aerialLines &&
     p.unitsAdded.length === 0 &&
     p.unitsRemoved.length === 0 &&
     (!p.unitHpChanges || p.unitHpChanges.length === 0) &&
@@ -849,6 +870,27 @@ export function applyEditPatch(world: EditHistoryWorld, p: EditPatch, side: 'bef
       for (const k of Object.keys(target)) {
         if (DERIVED_TRANSIT_LINE_KEYS.has(k)) continue;
         dst[k] = target[k];
+      }
+    }
+  }
+
+  if (p.aerialLines && world.aerialLines) {
+    const drop = side === 'before' ? p.aerialLines.added : p.aerialLines.removed;
+    const bring = side === 'before' ? p.aerialLines.removed : p.aerialLines.added;
+    if (drop.length > 0) {
+      const dropIds = new Set(drop.map((l) => l.id));
+      world.aerialLines = world.aerialLines.filter((l) => !dropIds.has(l.id));
+    }
+    if (bring.length > 0) {
+      const haveIds = new Set(world.aerialLines.map((l) => l.id));
+      for (const l of bring) {
+        if (!haveIds.has(l.id)) world.aerialLines.push(deepClone(l));
+      }
+    }
+    for (const u of p.aerialLines.updated) {
+      const idx = world.aerialLines.findIndex((l) => l.id === u.id);
+      if (idx >= 0) {
+        world.aerialLines[idx] = deepClone(side === 'before' ? u.before : u.after);
       }
     }
   }

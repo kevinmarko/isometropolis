@@ -101,6 +101,7 @@ export function niceAxis(lo: number, hi: number): NiceAxis {
 }
 
 function tickLabel(v: number, step: number): string {
+  if (Math.abs(v) >= 1_000_000) return `${(v / 1_000_000).toFixed(Math.abs(v) % 1_000_000 === 0 ? 0 : 1)}M`;
   if (Math.abs(v) >= 10000) return `${(v / 1000).toFixed(Math.abs(v) % 1000 === 0 ? 0 : 1)}k`;
   const decimals = step >= 1 ? 0 : Math.min(3, Math.ceil(-Math.log10(step) - 1e-9));
   const t = v.toFixed(decimals);

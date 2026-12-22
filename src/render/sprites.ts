@@ -40,7 +40,7 @@ import { fishShoalColors } from '../ui/fishGameDisplay.ts';
 import { networkGapMap } from '../sim/networkDiagnostics.ts';
 import { BUSY_TRAFFIC_LOAD, CONGESTED_TRAFFIC_LOAD, TRAFFIC_ROAD_STRUCTURES } from '../sim/trafficThresholds.ts';
 import { isUnitGarrisoned } from '../sim/units.ts';
-import { drawnBy3D, flightEnd, flightProgressAt, hasStarted, pendingHitHp, shownHp, stillDying } from '../render3d/fx/battleFxLogic.ts';
+import { drawnBy3D, drawnTornadoBy3D, drawnWorldFxBy3D, flightEnd, flightProgressAt, hasStarted, pendingHitHp, shownHp, stillDying } from '../render3d/fx/battleFxLogic.ts';
 import {
   CameraRotation,
   CameraState,
@@ -51,6 +51,7 @@ import {
   MAP_SIZE,
   OverlayMode,
   PlacementSynergy,
+  Season,
   StructureType,
   SurveyGridMode,
   TILE_H,
@@ -121,6 +122,7 @@ export interface RenderInteractionState {
   followTarget?: FollowTarget | null;
   photoModeClean?: boolean;
   photoDayTimeOverride?: number | null;
+  photoSeasonOverride?: Season | null;
   corridorPlan?: CorridorDragPlan | null;
   decreeRotation?: 0 | 1 | 2 | 3;
   lineBuilder?: LineBuilderOverlayState | null;
@@ -129,6 +131,8 @@ export interface RenderInteractionState {
    * the visible 3D surface instead of the unlifted tile elevation. Unset: overlays sit at the tile elevation.
    */
   overlayCornerProvider?: ViewCornerProvider;
+  /** True when the WebGL 3D scene is actively rendered under this 2D overlay pass. */
+  draw3D?: boolean;
 }
 
 /** Smart Fix target: the problem area (amber outline) and where to act (pulsing cyan). Keys are "x,y". Drawn in 3D. */
@@ -1001,6 +1005,7 @@ export function resolvePreviewStructure(state: WorldState, tool: ToolId, t: Tile
   if (tool === 'civ_police') return 'police_station';
   if (tool === 'civ_sanitation') return 'recycling_center';
   if (tool === 'civ_school') return 'school';
+  if (tool === 'civ_high_school') return 'high_school';
   if (tool === 'civ_university') return 'university';
   if (tool === 'civ_quay') return 'quay';
   if (tool === 'civ_plaza') return 'pedestrian_street';
@@ -1324,7 +1329,8 @@ export function renderWorld(
 ): void {
   if (vw <= 0 || vh <= 0) return;
   const effectiveDayTime = interaction.photoDayTimeOverride ?? state.dayTime;
-  const nightFactor = computeLightingRig(effectiveDayTime, state.season).nightFactor;
+  const effectiveSeason = interaction.photoSeasonOverride ?? state.season;
+  const nightFactor = computeLightingRig(effectiveDayTime, effectiveSeason).nightFactor;
 
   activeRenderRot = getCameraRotation(cam);
   const bounds = computeVisibleViewBounds(cam, vw, vh, 5);
@@ -1785,7 +1791,14 @@ export function renderWorld(
 
       // Data Overlays & RCI Zone Pads
       if (!pmClean) {
-        // The traffic & tourism overlays are 3D overlays (overlays3d.ts); tinting whole tiles here would bury them.
+        // The traffic, tourism, defense, and (in 3D) land_value / network_gaps overlays live in 3D (overlays3d.ts);
+        // painting 2D diamonds here would float over skyscrapers and double-draw.
+        const suppress2DOverlay =
+          interaction.overlay === 'traffic' ||
+          interaction.overlay === 'tourism' ||
+          interaction.overlay === 'defense' ||
+          (Boolean(interaction.draw3D) &&
+            (interaction.overlay === 'land_value' || interaction.overlay === 'network_gaps'));
         drawOverlayTint(
           ctx,
           state,
@@ -1794,7 +1807,7 @@ export function renderWorld(
           sy,
           tileW,
           tileH,
-          interaction.overlay === 'traffic' || interaction.overlay === 'tourism' || interaction.overlay === 'defense' ? 'none' : interaction.overlay
+          suppress2DOverlay ? 'none' : interaction.overlay
         );
         drawZonePad(ctx, state, t, sx, sy, tileW, tileH, z, interaction.overlay, interaction.activeTool);
       }
@@ -2571,8 +2584,8 @@ export function renderWorld(
   }
 
 
-  // Atmospheric Ambient Bird Flocks gliding smoothly across world
-  if (!pmClean) {
+  // Atmospheric Ambient Bird Flocks gliding smoothly across world (2D mode only; 3D has its own birds)
+  if (!pmClean && !interaction.draw3D) {
     ctx.strokeStyle = nightFactor > 0.5 ? 'rgba(226, 232, 240, 0.35)' : 'rgba(248, 250, 252, 0.8)';
     ctx.lineWidth = 1.4;
     for (let i = 0; i < 4; i++) {
@@ -2595,14 +2608,17 @@ export function renderWorld(
   if (!pmClean) for (const fx of state.effects) {
     // Arrows, impacts and combat sparks are real 3D objects now (render3d/fx); the flat versions below are only for
     // the zoomed-out view, where the 3D layers draw nothing.
-    if (drawnBy3D(fx, z)) continue;
+    if (drawnBy3D(fx, z, Boolean(interaction.draw3D))) continue;
     if (!hasStarted(fx)) continue; // waiting for its shell (a siege shockwave): not there yet
     const alpha = clamp(fx.timer / fx.maxTimer, 0, 1);
     const elev = state.tiles[clamp(Math.floor(fx.y), 0, MAP_SIZE - 1)]?.[clamp(Math.floor(fx.x), 0, MAP_SIZE - 1)]?.elevation ?? 1;
     const p1 = tileToScreenElevated(fx.x - 0.5, fx.y - 0.5, elev, cam, vw, vh);
     const y1 = p1.y + (TILE_H * z) / 2;
 
+    const worldFx3D = drawnWorldFxBy3D(fx, z, Boolean(interaction.draw3D));
+
     if (fx.type === 'lightning' && fx.x2 !== undefined && fx.y2 !== undefined) {
+      if (worldFx3D) continue;
       const p2 = tileToScreenElevated(fx.x2 - 0.5, fx.y2 - 0.5, elev, cam, vw, vh);
       const y2 = p2.y + (TILE_H * z) / 2 - 22 * z;
       ctx.strokeStyle = fx.color ?? `rgba(186, 230, 253, ${alpha})`;
@@ -2613,28 +2629,46 @@ export function renderWorld(
       ctx.lineTo(p2.x, y2);
       ctx.stroke();
     } else if (fx.type === 'meteor' && fx.x2 !== undefined && fx.y2 !== undefined) {
-      const tProg = 1 - alpha;
-      const skyP = tileToScreenElevated(fx.x2, fx.y2, 6, cam, vw, vh);
-      const mx = skyP.x + (p1.x - skyP.x) * tProg;
-      const my = skyP.y + (y1 - skyP.y) * tProg;
-      ctx.strokeStyle = `rgba(251, 146, 60, ${alpha})`;
-      ctx.lineWidth = 7 * z;
-      ctx.beginPath();
-      ctx.moveTo(skyP.x, skyP.y);
-      ctx.lineTo(mx, my);
-      ctx.stroke();
-      ctx.fillStyle = '#fef08a';
-      ctx.beginPath();
-      ctx.arc(mx, my, 8 * z, 0, Math.PI * 2);
-      ctx.fill();
+      if (!worldFx3D) {
+        const tProg = 1 - alpha;
+        const skyP = tileToScreenElevated(fx.x2, fx.y2, 6, cam, vw, vh);
+        const mx = skyP.x + (p1.x - skyP.x) * tProg;
+        const my = skyP.y + (y1 - skyP.y) * tProg;
+        ctx.strokeStyle = `rgba(251, 146, 60, ${alpha})`;
+        ctx.lineWidth = 7 * z;
+        ctx.beginPath();
+        ctx.moveTo(skyP.x, skyP.y);
+        ctx.lineTo(mx, my);
+        ctx.stroke();
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath();
+        ctx.arc(mx, my, 8 * z, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (fx.label) {
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.font = `700 ${Math.round(12 * clamp(z, 0.85, 1.4))}px Inter, sans-serif`;
+        ctx.textAlign = 'center';
+        const ly = y1 - 36 * z - (1 - alpha) * 18 * z;
+        ctx.strokeStyle = 'rgba(6, 11, 22, 0.88)';
+        ctx.lineWidth = 3;
+        ctx.strokeText(fx.label, p1.x, ly);
+        ctx.fillStyle = fx.color ?? '#fb923c';
+        ctx.fillText(fx.label, p1.x, ly);
+        ctx.restore();
+      }
     } else if (fx.type === 'shockwave' || fx.type === 'banner_pulse') {
       const r = (1 - alpha) * 44 * z + 8 * z;
-      ctx.strokeStyle = fx.color ?? '#fde047';
+      ctx.save();
       ctx.globalAlpha = alpha;
-      ctx.lineWidth = 2.5 * z;
-      ctx.beginPath();
-      ctx.ellipse(p1.x, y1, r, r * 0.52, 0, 0, Math.PI * 2);
-      ctx.stroke();
+      if (!worldFx3D) {
+        ctx.strokeStyle = fx.color ?? '#fde047';
+        ctx.lineWidth = 2.5 * z;
+        ctx.beginPath();
+        ctx.ellipse(p1.x, y1, r, r * 0.52, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
       if (fx.label) {
         ctx.font = `700 ${Math.round(12 * clamp(z, 0.85, 1.4))}px Inter, sans-serif`;
         ctx.textAlign = 'center';
@@ -2645,14 +2679,17 @@ export function renderWorld(
         ctx.fillStyle = fx.color ?? '#fde047';
         ctx.fillText(fx.label, p1.x, ly);
       }
-      ctx.globalAlpha = 1;
+      ctx.restore();
     } else if (fx.type === 'faith_mote' || fx.type === 'spark') {
       const rise = (1 - alpha) * 28 * z;
+      ctx.save();
       ctx.globalAlpha = alpha;
-      ctx.fillStyle = fx.color ?? '#fde047';
-      ctx.beginPath();
-      ctx.arc(p1.x, y1 - 12 * z - rise, 3.2 * z, 0, Math.PI * 2);
-      ctx.fill();
+      if (!worldFx3D) {
+        ctx.fillStyle = fx.color ?? '#fde047';
+        ctx.beginPath();
+        ctx.arc(p1.x, y1 - 12 * z - rise, 3.2 * z, 0, Math.PI * 2);
+        ctx.fill();
+      }
       if (fx.label) {
         ctx.font = `700 ${Math.round(11 * clamp(z, 0.85, 1.3))}px Inter, sans-serif`;
         ctx.textAlign = 'center';
@@ -2662,7 +2699,7 @@ export function renderWorld(
         ctx.strokeText(fx.label, p1.x, ly);
         ctx.fillText(fx.label, p1.x, ly);
       }
-      ctx.globalAlpha = 1;
+      ctx.restore();
     } else if (fx.type === 'steam') {
       const rise = (1 - alpha) * 24 * z;
       ctx.fillStyle = `rgba(226, 232, 240, ${alpha * 0.65})`;
@@ -2752,6 +2789,7 @@ export function renderWorld(
     const sc = tileToScreenElevated(w.x - 0.5, w.y - 0.5, 4, cam, vw, vh);
     const cy = sc.y - 16 * z;
     if (w.type === 'rain' || w.type === 'storm') {
+      if (interaction.draw3D) continue;
       const rx = w.radius * 18 * z;
       ctx.fillStyle = w.type === 'storm' ? 'rgba(51, 65, 85, 0.72)' : 'rgba(203, 213, 225, 0.66)';
       ctx.beginPath();
@@ -2772,7 +2810,7 @@ export function renderWorld(
         ctx.lineTo(dx - 4 * z, dy + 10 * z);
         ctx.stroke();
       }
-    } else if (w.type === 'tornado') {
+    } else if (w.type === 'tornado' && !drawnTornadoBy3D(z, Boolean(interaction.draw3D))) {
       const spin = Math.sin(interaction.timeSec * 15) * 6 * z;
       ctx.strokeStyle = 'rgba(226, 232, 240, 0.78)';
       for (let i = 0; i < 6; i++) {
@@ -2911,16 +2949,27 @@ export function renderWorld(
         previewDetails !== null &&
         previewDetails.validTiles === 0;
 
+      const maxTextW = 292;
+      const fitText = (text: string): string => {
+        if (!text || ctx.measureText(text).width <= maxTextW) return text;
+        let out = text;
+        while (out.length > 4 && ctx.measureText(`${out}…`).width > maxTextW) {
+          out = out.slice(0, -1);
+        }
+        return `${out.trimEnd()}…`;
+      };
       ctx.save();
       ctx.font = '600 12px Inter, sans-serif';
-      const w1 = ctx.measureText(line1).width;
+      const drawLine1 = fitText(line1);
+      const w1 = ctx.measureText(drawLine1).width;
       ctx.font = '500 11px Inter, sans-serif';
-      const w2 = line2 ? ctx.measureText(line2).width : 0;
+      const drawLine2 = line2 ? fitText(line2) : '';
+      const w2 = drawLine2 ? ctx.measureText(drawLine2).width : 0;
       const padX = 10;
       const tw = Math.max(w1, w2) + padX * 2;
-      const boxH = line2 ? 38 : 22;
+      const boxH = drawLine2 ? 38 : 22;
       const bx = clamp(hp.x - tw / 2, 8, vw - tw - 8);
-      const by = clamp(hp.y - (line2 ? 44 : 28), 8, vh - boxH - 8);
+      const by = clamp(hp.y - (drawLine2 ? 44 : 28), 8, vh - boxH - 8);
       ctx.fillStyle = isInvalidPlacement ? 'rgba(69, 10, 10, 0.92)' : 'rgba(9, 13, 22, 0.92)';
       ctx.strokeStyle = isInvalidPlacement ? '#ef4444' : '#fbbf24';
       ctx.lineWidth = 1.2;
@@ -2931,11 +2980,11 @@ export function renderWorld(
       ctx.textAlign = 'left';
       ctx.font = '600 12px Inter, sans-serif';
       ctx.fillStyle = isInvalidPlacement ? '#fecaca' : '#fef08a';
-      ctx.fillText(line1, bx + padX, by + 15);
-      if (line2) {
+      ctx.fillText(drawLine1, bx + padX, by + 15);
+      if (drawLine2) {
         ctx.font = '500 11px Inter, sans-serif';
         ctx.fillStyle = isInvalidPlacement ? '#fca5a5' : '#cbd5e1';
-        ctx.fillText(line2, bx + padX, by + 31);
+        ctx.fillText(drawLine2, bx + padX, by + 31);
       }
       ctx.restore();
     }

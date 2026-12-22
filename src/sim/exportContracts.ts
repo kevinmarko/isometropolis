@@ -240,8 +240,18 @@ export function refreshExportContracts(civ: Civilization, totalTicks: number): E
     const tpl = CHAIN_OFFER_TEMPLATES[i];
     if (activeOrAvailChains.has(tpl.chain)) continue;
     const scale = 1 + Math.min(2, Math.max(0, civ.era - 1)) * 0.25;
+    const baseId = `exp-${civ.id}-${tpl.chain}-${epoch}`;
+    let id = baseId;
+    if (kept.some((x) => x.id === id)) {
+      let seq = Math.max(0, Math.round(totalTicks));
+      id = `${baseId}-${seq}`;
+      while (kept.some((x) => x.id === id)) {
+        seq++;
+        id = `${baseId}-${seq}`;
+      }
+    }
     kept.push({
-      id: `exp-${civ.id}-${tpl.chain}-${epoch}`,
+      id,
       title: tpl.title,
       chain: tpl.chain,
       commodity: tpl.commodity,
@@ -263,8 +273,8 @@ export function acceptExportContract(
   totalTicks: number
 ): boolean {
   const { exportContracts } = ensureCivSupplyEconomy(civ);
-  const c = exportContracts.find((item) => item.id === contractId);
-  if (!c || c.status !== 'available') return false;
+  const c = exportContracts.find((item) => item.id === contractId && item.status === 'available');
+  if (!c) return false;
   c.status = 'active';
   c.deliveredUnits = 0;
   c.startedTick = totalTicks;

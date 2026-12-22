@@ -155,6 +155,7 @@ const MEDIUM_STRUCTURES = new Set<StructureType>([
   'forge',
   'granary',
   'school',
+  'high_school',
   'town_hall',
   'library',
   'academy',

@@ -410,19 +410,26 @@ export function bindBudgetPanel(host: HTMLElement | null, deps: BudgetPanelDeps,
     const el = e.target as HTMLInputElement | null;
     if (!el || el.type !== 'range') return;
     const state = deps.getState();
+    const refocusSlider = (selector: string): void => {
+      const active = typeof document !== 'undefined' ? document.activeElement : null;
+      if (!active || !el.isConnected || active !== el) {
+        const next = host.querySelector<HTMLInputElement>(selector);
+        next?.focus?.();
+      }
+    };
     if (el.dataset.budgetTax) {
       const field = el.dataset.budgetTax as keyof TaxPolicy;
       const p = state.setTaxPolicy({ [field]: Number(el.value) });
-      el.blur();
       deps.onChanged(
         `Taxes set: homes ${p.residentialTaxPct}%, shops and offices ${p.commercialTaxPct}%, factories ${p.industrialTaxPct}%.`,
         true
       );
+      refocusSlider(`input[type="range"][data-budget-tax="${el.dataset.budgetTax}"]`);
     } else if (el.dataset.budgetFund) {
       const id = el.dataset.budgetFund as ServiceFundingId;
       const v = state.setServiceFunding(id, Number(el.value));
-      el.blur();
       deps.onChanged(`${SERVICE_FUNDING_DEFS[id].label} funding set to ${v}%.`, true);
+      refocusSlider(`input[type="range"][data-budget-fund="${el.dataset.budgetFund}"]`);
     }
   });
   const onClick = (e: Event): void => {

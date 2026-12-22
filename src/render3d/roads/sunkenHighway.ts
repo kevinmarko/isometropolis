@@ -116,7 +116,7 @@ function emitParkLidTop(ctx: ChunkBuildContext, tx: number, ty: number, t: Tile,
     [cx + 0.11, lidY + 0.032, cz + 0.11],
     [cx + 0.11, lidY + 0.032, cz - 0.11],
     C.waterBasin,
-    2.2
+    lit ? 2.65 : 0
   );
   if (lit) {
     nearOnly(gEmis, () => {
@@ -197,16 +197,16 @@ export function emitSunkenHighwayTile(ctx: ChunkBuildContext, tx: number, ty: nu
     emitParkLidTop(ctx, tx, ty, t, lidY + 0.002);
   } else {
     // End ramp aprons where an uncapped sunken trench connects directly into an ordinary surface road
-    const emitRamp = (ax: number, az: number, bx: number, bz: number): void => {
+    const emitRamp = (ax: number, az: number, bx: number, bz: number, cx: number, cz: number, dx: number, dz: number): void => {
       const p0: V3 = [ax, deckY + 0.004, az];
       const p1: V3 = [bx, deckY + 0.004, bz];
-      const p2: V3 = [bx, baseY + 0.012, bz];
-      const p3: V3 = [ax, baseY + 0.012, az];
+      const p2: V3 = [cx, baseY + 0.012, cz];
+      const p3: V3 = [dx, baseY + 0.012, dz];
       gGround.quad(p0, p1, p2, p3, C.asphalt);
     };
-    if (isRoadNeighbor(nN) && !isSunkenNeighbor(nN)) emitRamp(tx + 0.12, ty + 0.18, tx + 0.88, ty);
-    if (isRoadNeighbor(nS) && !isSunkenNeighbor(nS)) emitRamp(tx + 0.88, ty + 0.82, tx + 0.12, ty + 1);
-    if (isRoadNeighbor(nW) && !isSunkenNeighbor(nW)) emitRamp(tx + 0.18, ty + 0.88, tx, ty + 0.12);
-    if (isRoadNeighbor(nE) && !isSunkenNeighbor(nE)) emitRamp(tx + 0.82, ty + 0.12, tx + 1, ty + 0.88);
+    if (isRoadNeighbor(nN) && !isSunkenNeighbor(nN)) emitRamp(tx + 0.12, ty + 0.18, tx + 0.88, ty + 0.18, tx + 0.88, ty, tx + 0.12, ty);
+    if (isRoadNeighbor(nS) && !isSunkenNeighbor(nS)) emitRamp(tx + 0.88, ty + 0.82, tx + 0.12, ty + 0.82, tx + 0.12, ty + 1, tx + 0.88, ty + 1);
+    if (isRoadNeighbor(nW) && !isSunkenNeighbor(nW)) emitRamp(tx + 0.18, ty + 0.88, tx + 0.18, ty + 0.12, tx, ty + 0.12, tx, ty + 0.88);
+    if (isRoadNeighbor(nE) && !isSunkenNeighbor(nE)) emitRamp(tx + 0.82, ty + 0.12, tx + 0.82, ty + 0.88, tx + 1, ty + 0.88, tx + 1, ty + 0.12);
   }
 }

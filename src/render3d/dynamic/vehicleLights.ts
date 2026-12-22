@@ -65,7 +65,10 @@ export const VEHICLE_LIGHTS: Partial<Record<ArchetypeId, VehicleLightSpec>> = {
   police_car: spec(0.062, 0.14 * 0.5 + 0.002, -0.14 * 0.5 - 0.002, 0.018, 1.5),
   police_car_code3: spec(0.062, 0.14 * 0.5 + 0.002, -0.14 * 0.5 - 0.002, 0.018, 1.5),
   medic_cart: spec(0.068, 0.165 * 0.49 + 0.001, -0.165 * 0.44 - 0.001, 0.021, 1.4),
-  sanitation_truck: spec(0.074, 0.195 * 0.47 + 0.001, -0.195 * 0.49 - 0.001, 0.022, 1.35),
+  sanitation_truck: spec(0.076, 0.205 * 0.47 + 0.001, -0.205 * 0.49 - 0.001, 0.022, 1.35),
+  dump_truck: spec(0.078, 0.215 * 0.50 + 0.001, -0.215 * 0.453 - 0.001, 0.022, 1.38),
+  dump_truck_loaded: spec(0.078, 0.215 * 0.50 + 0.001, -0.215 * 0.453 - 0.001, 0.022, 1.38),
+  school_bus: spec(0.076, 0.235 * 0.50 + 0.001, -0.235 * 0.46 - 0.001, 0.022, 1.35),
   // [feat-budget-emergency]
   repair_crew: spec(0.072, 0.19 * 0.5 + 0.001, -0.19 * 0.45 - 0.001, 0.02, 1.35),
   // [/feat-budget-emergency]

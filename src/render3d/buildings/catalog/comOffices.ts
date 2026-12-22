@@ -7,6 +7,7 @@
  * nothing. All randomness is lot.r(3600..3649) or stratifiedPick inside the same salt band.
  */
 import type { ComIndVariantEntry } from '../commercialIndustrialVariants.ts';
+import { AVIATION_BEACON_EMIS } from '../../materials3d.ts';
 import {
   FLOOR_H,
   P,
@@ -236,7 +237,7 @@ function roofPlant(
 function beaconAt(c: C, u: number, v: number, y: number, mast = 0.06): void {
   const { f } = c;
   f.cyl(f.b.m, u, y, v, 0.0045, mast, col(c, '#8b939c'), 5, 0.003);
-  if (c.on) f.box(f.b.e, u, y + mast, v, 0.018, 0.018, 0.018, rgb('#ff5a3c'), { e: 1.0 });
+  if (c.on) f.box(f.b.e, u, y + mast, v, 0.018, 0.018, 0.018, rgb('#ff5a3c'), { e: AVIATION_BEACON_EMIS });
   else f.box(f.b.m, u, y + mast, v, 0.018, 0.018, 0.018, col(c, '#8a3a2c'));
 }
 

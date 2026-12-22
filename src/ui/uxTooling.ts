@@ -93,6 +93,15 @@ export interface BuildingCardInfo {
   pinned?: boolean;
 }
 
+const esc = (s: unknown): string =>
+  String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+
+const ZONE_DISPLAY: Record<string, string> = {
+  residential: 'Residential',
+  commercial: 'Commercial',
+  industrial: 'Industrial',
+};
+
 export function buildingCardRows(t: Tile): Array<[string, string]> {
   const def = STRUCTURE_DEFS[t.structure];
   const rows: Array<[string, string]> = [];
@@ -104,7 +113,10 @@ export function buildingCardRows(t: Tile): Array<[string, string]> {
   }
   rows.push(['Level', `${t.level}`]);
   if (def && t.maxHp > 0) rows.push(['Condition', `${Math.round((t.hp / Math.max(1, t.maxHp)) * 100)}%`]);
-  if (t.zone && t.zone !== 'none') rows.push(['Zone', `${t.zone}${t.zoneDensity ? ' / ' + t.zoneDensity : ''}`]);
+  if (t.zone && t.zone !== 'none') {
+    const zLabel = ZONE_DISPLAY[t.zone] ?? t.zone;
+    rows.push(['Zone', `${zLabel}${t.zoneDensity ? ` · Tier ${t.zoneDensity}` : ''}`]);
+  }
   if (t.powered !== undefined) rows.push(['Power', t.powered ? 'On' : 'Off']);
   if (t.watered !== undefined) rows.push(['Water', t.watered ? 'On' : 'Off']);
   if (t.landValue !== undefined) rows.push(['Land value', `${Math.round(t.landValue)}`]);
@@ -379,7 +391,7 @@ export class UxHud {
     const rowsList = buildingCardRows(info.tile);
     if (info.architectureLabel) rowsList.unshift(['Architecture', info.architectureLabel]);
     const rows = rowsList
-      .map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`)
+      .map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`)
       .join('');
     const designBar = info.canRedesign
       ? `<div style="display:flex;gap:4px;margin-top:6px;flex-wrap:wrap">
@@ -389,7 +401,7 @@ export class UxHud {
         </div>`
       : '';
     this.card.innerHTML = `<button type="button" class="ux-close" aria-label="Close building card">✕</button>
-      <h3>${def?.label ?? info.tile.structure}</h3>
+      <h3>${esc(def?.label ?? info.tile.structure)}</h3>
       <div style="color:var(--text-muted);margin-bottom:4px">Lot (${info.x}, ${info.y})</div>
       <dl>${rows}</dl>${designBar}`;
     this.card.hidden = false;

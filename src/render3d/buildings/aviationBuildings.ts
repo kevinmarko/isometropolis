@@ -16,7 +16,8 @@
  * jet bridge use the bright end of the office band (CONCOURSE_EMIS) with several glass shades that switch separately.
  */
 import { mix, rgb, shade, type RGB } from '../geoKit.ts';
-import { Frame, P, detail, keepColours, orientedFrame, pad, weatherCol, type Lot } from './kit.ts';
+import { AVIATION_BEACON_EMIS } from '../materials3d.ts';
+import { Frame, P, detail, farOnly, keepColours, orientedFrame, pad, weatherCol, type Lot } from './kit.ts';
 
 export type AviationStructureType = 'airfield' | 'control_tower' | 'air_terminal' | 'hangar' | 'jet_bridge';
 
@@ -208,12 +209,14 @@ function buildAirfield(lot: Lot): void {
     f.flat(s, u - 0.06, apV + 0.12, u + 0.06, apV + 0.136, markY, yel);
   }
 
-  // Windsock (striped mast + sock) on the turf beyond the apron
+  // Windsock (striped mast + sock; animated cloth takes over when near)
   const wsU = 1.55 * uSc;
   const wsV = 0.55 * vSc;
   detail(f, () => {
     f.cyl(f.b.m, wsU, turfTop, wsV, 0.007, 0.1, wc(PAINT_WHITE), 6, 0.006);
     f.cyl(f.b.m, wsU, turfTop + 0.1, wsV, 0.006, 0.05, wc(rgb('#c42636')), 6, 0.005);
+  });
+  farOnly(f, () => {
     f.box(s, wsU + 0.035, turfTop + 0.13, wsV, 0.07, 0.022, 0.022, wc(WINDSOCK));
   });
 
@@ -258,11 +261,10 @@ function buildControlTower(lot: Lot): void {
   const glassCol = active ? mix(wc(GLASS), GLASS_LIT, 0.12) : wc(GLASS);
   f.cyl(f.b.g, 0, cabY + 0.02, -0.18, 0.14, 0.075, glassCol, 8, 0.15, undefined, active ? CAB_EMIS : 0);
   f.cyl(s, 0, cabY + 0.095, -0.18, 0.16, 0.018, wc(HOUSING), 8, 0.12);
-  detail(f, () => {
-    f.cyl(f.b.m, 0.04, cabY + 0.113, -0.18, 0.006, 0.09, wc(STEEL), 5, 0.004);
-    f.box(f.b.m, -0.05, cabY + 0.113, -0.16, 0.05, 0.02, 0.05, wc(P.hvac));
-  });
-  if (active) f.box(f.b.e, 0.04, cabY + 0.203, -0.18, 0.018, 0.018, 0.018, OPTIC_RED, { e: 3.85 });
+  // Roof mast and grounded radar pedestal sit outside detail() so beacons never float at far LOD
+  f.cyl(f.b.m, 0.04, cabY + 0.113, -0.18, 0.006, 0.09, wc(STEEL), 5, 0.004);
+  f.cyl(f.b.m, -0.05, cabY + 0.113, -0.16, 0.026, 0.022, wc(P.steelDark), 8, 0.022);
+  if (active) f.box(f.b.e, 0.04, cabY + 0.203, -0.18, 0.018, 0.018, 0.018, OPTIC_RED, { e: AVIATION_BEACON_EMIS });
   else f.box(f.b.s, 0.04, cabY + 0.203, -0.18, 0.018, 0.018, 0.018, wc(rgb('#7a4640')));
 }
 

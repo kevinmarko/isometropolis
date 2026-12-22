@@ -15,7 +15,7 @@
  * Everything here is deterministic: rolls hash the lot position and `ctx.totalTicks` (never `ctx.rng` or
  * `Math.random`), so a saved game replays the same conversions. Age is read from the pace clock (`paceYear`).
  */
-import type { Civilization, Coord, EraId, StructureType, Tile, WorldContext } from '../../types.ts';
+import type { AdaptiveReuseChoice, Civilization, Coord, EraId, StructureType, Tile, WorldContext } from '../../types.ts';
 import { MAP_SIZE } from '../../types.ts';
 import { ERA_DEFS, STRUCTURE_DEFS, eraWeight, getMultiTileSize, getStructureZoneCategory } from '../constants.ts';
 import { isNeighborhoodBuildingStructure } from '../neighborhoods.ts';
@@ -328,7 +328,12 @@ export type PlayerReuseCheck =
  * or neighbourhood conditions of the macro tick; only a finished, idle old industrial building of their own, no freight
  * still arriving, and enough gold. `reason` is plain language for the player.
  */
-export function playerReuseCheck(ctx: WorldContext, civ: Civilization, t: Tile | undefined): PlayerReuseCheck {
+export function playerReuseCheck(
+  ctx: WorldContext,
+  civ: Civilization,
+  t: Tile | undefined,
+  preferredTarget: AdaptiveReuseChoice = 'auto'
+): PlayerReuseCheck {
   const o = lotOrigin(ctx, t);
   if (!o || !REUSE_SOURCES.has(o.structure)) {
     return {
@@ -346,7 +351,8 @@ export function playerReuseCheck(ctx: WorldContext, civ: Civilization, t: Tile |
   if (hasFreightRoutedTo(ctx, o)) {
     return { ok: false, reason: 'Freight trucks are still delivering here. Try again in a moment.' };
   }
-  const target = pickTarget(ctx, o);
+  const target: StructureType =
+    preferredTarget !== 'auto' && isReuseTarget(preferredTarget) ? preferredTarget : pickTarget(ctx, o);
   const fee = reuseFee(target);
   if (!ctx.infiniteMana && civ.gold < fee) {
     return { ok: false, reason: `Needs ${fee} gold to turn this into ${targetLabel(target)}.` };

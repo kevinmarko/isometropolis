@@ -74,6 +74,9 @@ interface OperationalShelter {
 function isValidEncampmentTile(t: Tile, civId: number): boolean {
   return (
     t.ownerCivId === civId &&
+    !t.elevatedDeck &&
+    !t.isTunnel &&
+    !t.tunnelTube &&
     (t.onFire ?? 0) <= 0 &&
     (t.floodTimer ?? 0) <= 0 &&
     ((t.structure === 'park' && t.buildProgress >= 100) || (t.structure === 'none' && t.zone === 'residential'))

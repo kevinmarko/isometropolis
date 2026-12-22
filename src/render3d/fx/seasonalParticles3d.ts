@@ -14,7 +14,7 @@ import { getTerrainMeshCache } from '../../render/sprites.ts';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
 import { tileBaseY, hash01 } from '../coords3d.ts';
 import { frontRot } from '../buildings/kit.ts';
-import { getDimUniform } from '../materials3d.ts';
+import { getDimUniform, getWindUniform } from '../materials3d.ts';
 import { perfOn } from '../perf/perfFlags.ts';
 import type { WeatherDebugOverride } from './weather3d.ts';
 
@@ -33,8 +33,8 @@ export interface SeasonalEmitter {
   y: number;
   z: number;
   span: number;
-  /** 0 = falling blossom/leaf, 1 = rising hearth woodsmoke */
-  mode: 0 | 1;
+  /** 0 = falling blossom/leaf, 1 = rising hearth woodsmoke, 2 = summer night firefly */
+  mode: 0 | 1 | 2;
   variant: number;
 }
 
@@ -54,6 +54,12 @@ const AUTUMN_COLS: ReadonlyArray<[number, number, number]> = [
 
 const HEARTH_SMOKE_COL: readonly [number, number, number] = [0.84, 0.82, 0.79];
 
+const FIREFLY_COLS: ReadonlyArray<[number, number, number]> = [
+  [0.86, 1.0, 0.34],
+  [0.95, 0.96, 0.42],
+  [0.72, 1.0, 0.3],
+];
+
 /**
  * Pure emitter collector for seasonal particles so placement rules can be unit-tested without WebGL.
  */
@@ -61,9 +67,10 @@ export function collectSeasonalEmitters(
   tiles: Tile[][],
   season: Season,
   _mesh?: TerrainMeshCache,
-  bounds?: SeasonalBounds
+  bounds?: SeasonalBounds,
+  nightFactor = 0
 ): SeasonalEmitter[] {
-  if (season === 'Summer') return [];
+  if (season === 'Summer' && nightFactor <= 0.15) return [];
   const out: SeasonalEmitter[] = [];
   const h = tiles.length;
   const w = tiles[0]?.length ?? 0;
@@ -81,7 +88,19 @@ export function collectSeasonalEmitters(
       const baseY = tileBaseY(t);
       const st = t.structure;
 
-      if (season === 'Spring') {
+      if (season === 'Summer') {
+        if (
+          st === 'park' ||
+          st === 'botanical_dome' ||
+          st === 'reserve_lodge' ||
+          st === 'nature_boardwalk' ||
+          st === 'world_tree_sanctum' ||
+          st === 'canal' ||
+          st === 'canal_footbridge'
+        ) {
+          out.push({ x: tx + 0.5, y: baseY + 0.16, z: ty + 0.5, span: 0.44, mode: 2, variant: 3 });
+        }
+      } else if (season === 'Spring') {
         if (
           (st === 'park' && t.parkStyle !== 'sports') ||
           st === 'botanical_dome' ||
@@ -123,6 +142,7 @@ attribute vec4 aSeed;
 attribute float aSize;
 uniform float uTime;
 uniform float uPxScale;
+uniform float uWind;
 varying vec3 vColor;
 varying float vAlpha;
 varying float vMode;
@@ -138,18 +158,28 @@ void main() {
   float sz = aSize * uPxScale;
   if (mode < 0.5) {
     float sw = uTime * (1.2 + speed * 3.0) + phase * 37.0;
-    p.x += sin(sw) * span * 0.65 + cycle * 0.12;
-    p.z += cos(sw * 0.85) * span * 0.65 + cycle * 0.06;
+    p.x += sin(sw) * span * 0.65 + cycle * (0.12 + uWind * 0.32);
+    p.z += cos(sw * 0.85) * span * 0.65 + cycle * (0.06 + uWind * 0.18);
     p.y -= cycle * 0.48;
     fade = smoothstep(0.0, 0.15, cycle) * (1.0 - smoothstep(0.72, 1.0, cycle));
     sz *= 0.8 + 0.4 * fract(phase * 19.3);
-  } else {
+  } else if (mode < 1.5) {
     float sw = uTime * 1.4 + phase * 29.0;
-    p.x += cycle * 0.16 + sin(sw) * 0.018 * cycle;
-    p.z += cycle * 0.08 + cos(sw * 0.8) * 0.015 * cycle;
+    p.x += cycle * (0.16 + uWind * 0.28) + sin(sw) * 0.018 * cycle;
+    p.z += cycle * (0.08 + uWind * 0.16) + cos(sw * 0.8) * 0.015 * cycle;
     p.y += cycle * 0.36;
     fade = smoothstep(0.0, 0.14, cycle) * (1.0 - smoothstep(0.45, 1.0, cycle)) * 0.52;
     sz *= 0.75 + 1.35 * cycle;
+  } else {
+    float sw = uTime * 0.9 + phase * 31.0;
+    p.x += sin(sw) * span * 0.52 + cos(sw * 0.53) * 0.11 + sin(uTime * 0.35 + phase * 11.0) * 0.08 * uWind;
+    p.z += cos(uTime * 0.75 + phase * 19.0) * span * 0.52 + sin(sw * 0.47) * 0.11 + cos(uTime * 0.31 + phase * 13.0) * 0.05 * uWind;
+    p.y += 0.08 * sin(uTime * 1.1 + phase * 23.0) + 0.04;
+    float p1 = 0.5 + 0.5 * sin(uTime * (0.85 + speed * 2.1) + phase * 43.0);
+    float p2 = 0.65 + 0.35 * sin(uTime * 2.7 + phase * 17.0);
+    float pulse = pow(max(0.0, p1 * p2), 2.6);
+    fade = pulse;
+    sz *= 0.85 + 0.78 * pulse;
   }
   vColor = aColor;
   vAlpha = fade;
@@ -176,17 +206,28 @@ void main() {
     float sn = sin(vSpin);
     vec2 q = vec2(c.x * cs - c.y * sn, c.x * sn + c.y * cs) * vec2(1.45, 2.2);
     float d = length(q);
-    a = (1.0 - smoothstep(0.45, 0.95, d)) * vAlpha * 0.88;
-    col *= mix(1.0, 0.38, uNight);
-  } else {
+    float sparkle = 0.82 + 0.18 * sin(vSpin * 1.7);
+    a = (1.0 - smoothstep(0.45, 0.95, d)) * vAlpha * 0.88 * sparkle;
+    col *= mix(vec3(1.0), vec3(0.14, 0.19, 0.32), uNight);
+  } else if (vMode < 1.5) {
     float d = length(c) * 2.0;
     if (d >= 1.0) discard;
     a = exp(-d * d * 4.2) * (1.0 - smoothstep(0.65, 1.0, d)) * vAlpha;
     col = mix(col, col * vec3(0.55, 0.6, 0.75) + vec3(0.12, 0.07, 0.03), uNight);
+  } else {
+    float d = length(c) * 2.0;
+    if (d >= 1.0) discard;
+    float halo = exp(-d * d * 5.2);
+    a = halo * vAlpha * smoothstep(0.15, 0.5, uNight) * 0.95;
+    col = mix(col, vec3(1.0, 1.0, 0.82), smoothstep(0.35, 0.0, d) * 0.65);
   }
   a *= uZoomFade * mix(1.0, 0.35, uDim);
   if (a < 0.015) discard;
-  gl_FragColor = vec4(col, a);
+  if (vMode > 1.5) {
+    gl_FragColor = vec4(col * (a * 2.1), 0.0);
+  } else {
+    gl_FragColor = vec4(col * a, a);
+  }
 }`;
 
 export class SeasonalParticles3D {
@@ -204,6 +245,7 @@ export class SeasonalParticles3D {
   private lastTilesRef: Tile[][] | null = null;
   private lastStructureVersion = -1;
   private lastSeason: Season | null = null;
+  private lastFireflyActive = false;
   private lastCenterX = NaN;
   private lastCenterZ = NaN;
   private count = 0;
@@ -226,10 +268,15 @@ export class SeasonalParticles3D {
         uNight: { value: 0 },
         uZoomFade: { value: 1 },
         uDim: getDimUniform(),
+        uWind: getWindUniform(),
       },
       vertexShader: VERT,
       fragmentShader: FRAG,
       transparent: true,
+      blending: THREE.CustomBlending,
+      blendEquation: THREE.AddEquation,
+      blendSrc: THREE.OneFactor,
+      blendDst: THREE.OneMinusSrcAlphaFactor,
       depthWrite: false,
       fog: false,
     });
@@ -246,15 +293,21 @@ export class SeasonalParticles3D {
     return this.count;
   }
 
-  private rebuild(tiles: Tile[][], season: Season, mesh: TerrainMeshCache, bounds?: SeasonalBounds): void {
-    const emitters = collectSeasonalEmitters(tiles, season, mesh, bounds);
+  private rebuild(
+    tiles: Tile[][],
+    season: Season,
+    mesh: TerrainMeshCache,
+    bounds?: SeasonalBounds,
+    nightFactor = 0
+  ): void {
+    const emitters = collectSeasonalEmitters(tiles, season, mesh, bounds, nightFactor);
     if (emitters.length === 0) {
       this.count = 0;
       this.points.geometry.setDrawRange(0, 0);
       return;
     }
 
-    const perEmitter = season === 'Winter' ? 5 : 4;
+    const perEmitter = season === 'Winter' ? 5 : season === 'Summer' ? 3 : 4;
     const totalWanted = emitters.length * perEmitter;
     const keepProb = totalWanted > MAX_SEASONAL_PARTICLES ? MAX_SEASONAL_PARTICLES / totalWanted : 1;
 
@@ -271,10 +324,17 @@ export class SeasonalParticles3D {
 
         const p3 = n * 3;
         this.posArr[p3] = em.x + (h1 - 0.5) * em.span;
-        this.posArr[p3 + 1] = em.y + (em.mode === 0 ? (h2 - 0.5) * 0.14 : 0);
+        this.posArr[p3 + 1] = em.y + (em.mode === 0 ? (h2 - 0.5) * 0.14 : em.mode === 2 ? h2 * 0.16 : 0);
         this.posArr[p3 + 2] = em.z + (h3 - 0.5) * em.span;
 
-        const palette = season === 'Spring' ? SPRING_COLS : season === 'Autumn' ? AUTUMN_COLS : null;
+        const palette =
+          season === 'Spring'
+            ? SPRING_COLS
+            : season === 'Autumn'
+              ? AUTUMN_COLS
+              : em.mode === 2
+                ? FIREFLY_COLS
+                : null;
         const c = palette ? palette[(i + k) % palette.length] : HEARTH_SMOKE_COL;
         this.colArr[p3] = c[0];
         this.colArr[p3 + 1] = c[1];
@@ -282,11 +342,12 @@ export class SeasonalParticles3D {
 
         const s4 = n * 4;
         this.seedArr[s4] = (k / perEmitter + h1 * 0.35) % 1;
-        this.seedArr[s4 + 1] = em.mode === 0 ? 0.12 + h2 * 0.08 : 0.16 + h2 * 0.06;
+        this.seedArr[s4 + 1] =
+          em.mode === 0 ? 0.12 + h2 * 0.08 : em.mode === 2 ? 0.25 + h2 * 0.35 : 0.16 + h2 * 0.06;
         this.seedArr[s4 + 2] = em.span;
         this.seedArr[s4 + 3] = em.mode;
 
-        this.sizeArr[n] = em.mode === 0 ? 3.4 : 4.2;
+        this.sizeArr[n] = em.mode === 0 ? 3.4 : em.mode === 2 ? 3.8 : 4.2;
         n++;
       }
     }
@@ -312,8 +373,11 @@ export class SeasonalParticles3D {
     const dbg = (globalThis as { __wx?: WeatherDebugOverride }).__wx;
     const season = dbg?.season ?? seasonOverride ?? state.season;
 
-    if (!perfOn('seasonalParticles') || zoom < SEASONAL_MIN_ZOOM || season === 'Summer') {
+    const fireflyActive = season === 'Summer' && nightFactor > 0.15;
+
+    if (!perfOn('seasonalParticles') || zoom < SEASONAL_MIN_ZOOM || (season === 'Summer' && !fireflyActive)) {
       this.points.visible = false;
+      this.lastFireflyActive = fireflyActive;
       return;
     }
 
@@ -327,11 +391,13 @@ export class SeasonalParticles3D {
       state.tiles !== this.lastTilesRef ||
       structVer !== this.lastStructureVersion ||
       season !== this.lastSeason ||
+      fireflyActive !== this.lastFireflyActive ||
       moved
     ) {
       this.lastTilesRef = state.tiles;
       this.lastStructureVersion = structVer;
       this.lastSeason = season;
+      this.lastFireflyActive = fireflyActive;
       if (hasCenter) {
         this.lastCenterX = targetX;
         this.lastCenterZ = targetZ;
@@ -344,7 +410,7 @@ export class SeasonalParticles3D {
             y1: Math.ceil(targetZ + 36),
           }
         : undefined;
-      this.rebuild(state.tiles, season, getTerrainMeshCache(), bounds);
+      this.rebuild(state.tiles, season, getTerrainMeshCache(), bounds, nightFactor);
     }
 
     this.points.visible = this.count > 0;

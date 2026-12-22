@@ -66,6 +66,7 @@ function isWorkplaceBuilding(st: StructureType): boolean {
   return (
     st === 'town_hall' ||
     st === 'university' ||
+    st === 'high_school' ||
     st === 'school' ||
     st === 'hospital' ||
     st === 'dock' ||
@@ -220,7 +221,9 @@ function evaluateLocalFeedback(
         dis.chosenResponse === 'rolling_conservation' ||
         dis.chosenResponse === 'water_rationing' ||
         dis.chosenResponse === 'plow_and_shelter' ||
-        dis.chosenResponse === 'district_heating_boost';
+        dis.chosenResponse === 'district_heating_boost' ||
+        dis.chosenResponse === 'drop_cover_evacuate' ||
+        dis.chosenResponse === 'emergency_brace';
       if (mitigated) {
         return {
           kind: 'praise',
@@ -232,7 +235,7 @@ function evaluateLocalFeedback(
         kind: 'complaint',
         title: `${dDef.icon} Exposed to ${dDef.title} Impact`,
         detail: `${dDef.impactHeadline}`,
-        tip: 'Next forecast, pre-deploy flood barriers, conservation, or plow crews during the warning window.',
+        tip: 'Next forecast, pre-deploy flood barriers, seismic bracing, conservation, or plow crews during the warning window.',
       };
     }
   }

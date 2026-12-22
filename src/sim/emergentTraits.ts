@@ -6,15 +6,19 @@
  *   - Tech Hub (`tech_hub`)
  *   - Port District (`port_district`)
  *   - Resort Strip (`resort_strip`)
+ *   - Nightlife Strip (`nightlife_strip`)
+ *   - College Town (`college_town`)
  *
- * Each trait brings real benefits (land value, tourism, office/port efficiency, mood) alongside
- * real trade-offs (rising housing pressure, commuter demand, freight traffic/noise).
+ * Each trait brings real benefits (land value, tourism, office/port/nightlife efficiency, mood)
+ * alongside real trade-offs (rising housing pressure, commuter demand, air impact).
  */
 import type {
   EmergentDistrictTrait,
   EmergentDistrictTraitId,
   StructureType,
 } from '../types.ts';
+import { CAMPUS_STRUCTURES } from './constants.ts';
+import { NIGHTLIFE_VENUES } from './nightlife.ts';
 
 export interface EmergentDistrictCounts {
   buildingCount: number;
@@ -28,7 +32,10 @@ export interface EmergentDistrictCounts {
   rentStabilization?: boolean;
   techCount: number;
   portCount: number;
+  maritimeCount?: number;
   resortCount: number;
+  nightlifeCount?: number;
+  collegeCount?: number;
 }
 
 const TECH_HUB_STRUCTURES: ReadonlySet<StructureType> = new Set([
@@ -41,6 +48,18 @@ const TECH_HUB_STRUCTURES: ReadonlySet<StructureType> = new Set([
   'university',
   'science_hall',
 ]);
+
+const MARITIME_ANCHOR_STRUCTURES: ReadonlySet<StructureType> = new Set([
+  'dock',
+  'cargo_seaport',
+  'cargo_quay',
+  'ferry_terminal',
+  'cruise_terminal',
+]);
+
+export function isMaritimeAnchorStructure(st: StructureType): boolean {
+  return MARITIME_ANCHOR_STRUCTURES.has(st);
+}
 
 const PORT_DISTRICT_STRUCTURES: ReadonlySet<StructureType> = new Set([
   'dock',
@@ -75,6 +94,16 @@ const RESORT_STRIP_STRUCTURES: ReadonlySet<StructureType> = new Set([
   'cocktail_bar',
 ]);
 
+const NIGHTLIFE_STRIP_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
+  ...NIGHTLIFE_VENUES,
+  'cocktail_bar',
+  'taproom',
+]);
+
+const COLLEGE_TOWN_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
+  ...CAMPUS_STRUCTURES,
+]);
+
 export function isTechHubStructure(st: StructureType): boolean {
   return TECH_HUB_STRUCTURES.has(st);
 }
@@ -85,6 +114,14 @@ export function isPortDistrictStructure(st: StructureType): boolean {
 
 export function isResortStripStructure(st: StructureType): boolean {
   return RESORT_STRIP_STRUCTURES.has(st);
+}
+
+export function isNightlifeStripStructure(st: StructureType): boolean {
+  return NIGHTLIFE_STRIP_STRUCTURES.has(st);
+}
+
+export function isCollegeTownStructure(st: StructureType): boolean {
+  return COLLEGE_TOWN_STRUCTURES.has(st);
 }
 
 function clamp(v: number, lo: number, hi: number): number {
@@ -119,7 +156,7 @@ export function evaluateEmergentDistrictTraits(c: EmergentDistrictCounts): Emerg
       label: 'Historic Quarter',
       icon: '🏛️',
       strength,
-      proSummary: '+8 Land Value · ×1.14 Tourism · +4 Culture Mood',
+      proSummary: '+4 Land Value · +12% Tourism · +4 Culture Mood',
       conSummary: '+14 Housing Pressure (preservation limits new towers)',
     });
   }
@@ -131,20 +168,20 @@ export function evaluateEmergentDistrictTraits(c: EmergentDistrictCounts): Emerg
       label: 'Tech Hub',
       icon: '💻',
       strength,
-      proSummary: '+10 Land Value · +12% Office/Tech Yield · +6% Staffing',
+      proSummary: '+5 Land Value · +12% Office/Tech Yield · +5% Staffing',
       conSummary: '+20 Housing Pressure · +18% Commuter Demand',
     });
   }
 
-  if (c.portCount >= 2) {
+  if (c.portCount >= 2 && (c.maritimeCount === undefined || c.maritimeCount >= 1)) {
     const strength = clamp(Math.round(32 + c.portCount * 14), 32, 100);
     candidates.push({
       id: 'port_district',
       label: 'Port District',
       icon: '⚓',
       strength,
-      proSummary: '+14% Logistics & Port Throughput · +10% Industrial Output',
-      conSummary: '-5 Residential Land Value · +12% Freight Traffic & Noise',
+      proSummary: '+14% Seaport & Dock Yield',
+      conSummary: '-2 Land Value · -2 Air Mood · +10% Commuter Demand',
     });
   }
 
@@ -155,8 +192,34 @@ export function evaluateEmergentDistrictTraits(c: EmergentDistrictCounts): Emerg
       label: 'Resort Strip',
       icon: '🏖️',
       strength,
-      proSummary: '+9 Land Value · ×1.18 Tourism Revenue · +5 Fun Mood',
-      conSummary: '+16 Housing Pressure · +15% Visitor & Commuter Traffic',
+      proSummary: '+4 Land Value · +16% Tourism · +5 Fun Mood',
+      conSummary: '+16 Housing Pressure · +15% Commuter Demand',
+    });
+  }
+
+  const nightlifeCount = c.nightlifeCount ?? 0;
+  if (nightlifeCount >= 3 && nightlifeCount / c.buildingCount >= 0.18) {
+    const strength = clamp(Math.round(34 + nightlifeCount * 12), 34, 100);
+    candidates.push({
+      id: 'nightlife_strip',
+      label: 'Nightlife Strip',
+      icon: '🌃',
+      strength,
+      proSummary: '+2 Land Value · +10% Tourism · +12% Nightlife Yield · +6 Fun Mood',
+      conSummary: '+10 Housing Pressure · +12% Commuter Demand',
+    });
+  }
+
+  const collegeCount = c.collegeCount ?? 0;
+  if (collegeCount >= 3 && collegeCount / c.buildingCount >= 0.18) {
+    const strength = clamp(Math.round(34 + collegeCount * 12), 34, 100);
+    candidates.push({
+      id: 'college_town',
+      label: 'College Town',
+      icon: '🎓',
+      strength,
+      proSummary: '+3 Land Value · +6% Staffing · +4 Culture Mood · +2 Fun Mood',
+      conSummary: '+12 Housing Pressure · +12% Commuter Demand',
     });
   }
 
@@ -175,6 +238,12 @@ export function evaluateEmergentDistrictTraits(c: EmergentDistrictCounts): Emerg
       commuterBonus += 0.15;
     } else if (tr.id === 'port_district') {
       commuterBonus += 0.1;
+    } else if (tr.id === 'nightlife_strip') {
+      traitHousingCost += 10;
+      commuterBonus += 0.12;
+    } else if (tr.id === 'college_town') {
+      traitHousingCost += 12;
+      commuterBonus += 0.12;
     }
   }
 
@@ -197,6 +266,7 @@ export interface EmergentTraitEffects {
   staffingBonus: number;
   officeGoldBonus: number;
   freightBonus: number;
+  nightlifeGoldBonus: number;
   cultureMood: number;
   funMood: number;
   airMood: number;
@@ -209,6 +279,7 @@ export function emergentTraitEffects(traits: readonly EmergentDistrictTrait[] | 
     staffingBonus: 0,
     officeGoldBonus: 0,
     freightBonus: 0,
+    nightlifeGoldBonus: 0,
     cultureMood: 0,
     funMood: 0,
     airMood: 0,
@@ -236,6 +307,18 @@ export function emergentTraitEffects(traits: readonly EmergentDistrictTrait[] | 
         out.tourismMultBonus += 0.16;
         out.funMood += 5;
         break;
+      case 'nightlife_strip':
+        out.landValueDelta += 2;
+        out.tourismMultBonus += 0.1;
+        out.nightlifeGoldBonus += 0.12;
+        out.funMood += 6;
+        break;
+      case 'college_town':
+        out.landValueDelta += 3;
+        out.staffingBonus += 0.06;
+        out.cultureMood += 4;
+        out.funMood += 2;
+        break;
     }
   }
   return out;
@@ -246,5 +329,12 @@ export function formatTraitPill(tr: EmergentDistrictTrait): string {
 }
 
 export function isKnownTraitId(v: unknown): v is EmergentDistrictTraitId {
-  return v === 'historic_quarter' || v === 'tech_hub' || v === 'port_district' || v === 'resort_strip';
+  return (
+    v === 'historic_quarter' ||
+    v === 'tech_hub' ||
+    v === 'port_district' ||
+    v === 'resort_strip' ||
+    v === 'nightlife_strip' ||
+    v === 'college_town'
+  );
 }

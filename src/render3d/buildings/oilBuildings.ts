@@ -13,6 +13,7 @@
  * the neon band, and exist only on a powered, cared-for lot.
  */
 import { rgb, shade, type GeoBatch, type RGB, type V3 } from '../geoKit.ts';
+import { AVIATION_BEACON_EMIS } from '../materials3d.ts';
 import { MARGIN, P, detail, farOnly, lampPost, pad, tintCol, weatherCol, BEACON, type Frame, type Lot } from './kit.ts';
 
 export type OilStructureType = 'oil_derrick' | 'refinery';
@@ -137,7 +138,7 @@ export function buildOilDerrick(lot: Lot): void {
   // Crown block, mast and beacon at the top (always drawn: the tower's silhouette).
   f.box(m, tu, topY, tv, 0.11, 0.024, 0.11, accent, { top: shade(accent, 1.1) });
   f.box(m, tu, topY + 0.024, tv, 0.008, 0.04, 0.008, wc(P.steelDark));
-  if (on) f.box(f.b.e, tu, topY + 0.064, tv, 0.02, 0.02, 0.02, BEACON, { e: GLOW });
+  if (on) f.box(f.b.e, tu, topY + 0.064, tv, 0.02, 0.02, 0.02, BEACON, { e: AVIATION_BEACON_EMIS });
   else f.box(s, tu, topY + 0.064, tv, 0.02, 0.02, 0.02, wc(shade(BEACON, 0.5)));
 
   // ---- Static pumpjack (front right), beam along u. ----
@@ -148,20 +149,19 @@ export function buildOilDerrick(lot: Lot): void {
   // Sampson post: a tapering four-sided post with a bearing block on top.
   taperBox(f, m, pu, sk, pv, 0.034, 0.011, 0.16, wc(P.steelDark));
   f.box(m, pu, sk + 0.16, pv, 0.02, 0.014, 0.05, wc(P.steel));
-  // Walking beam: tilted a touch so the horsehead end sits low.
-  const beamFront: V3 = [pu - 0.115, sk + 0.172, pv];
-  const beamRear: V3 = [pu + 0.115, sk + 0.205, pv];
-  strut(f, m, beamFront, beamRear, 0.0085, wc(P.steel));
-  // Horsehead at the front end, polished rod down to the wellhead.
-  f.box(m, pu - 0.118, sk + 0.1, pv, 0.028, 0.076, 0.028, pumpCol, { top: shade(pumpCol, 1.1) });
-  strut(f, m, [pu - 0.118, sk + 0.096, pv], [pu - 0.118, sk + 0.03, pv], 0.0035, wc(P.hvac));
-  // Counterweight at the rear end and the crank, gearbox and pitman arm that drive it.
-  f.box(m, pu + 0.117, sk + 0.13, pv, 0.04, 0.062, 0.04, wc(P.steelDark));
-  f.box(m, pu + 0.07, sk, pv, 0.06, 0.06, 0.05, accent, { top: shade(accent, 1.1) });
-  detail(f, () => {
-    f.hcylV(m, pv + 0.027, pv + 0.036, pu + 0.07, sk + 0.04, 0.025, wc(P.steelDark), 10, true);
-    strut(f, m, [pu + 0.082, sk + 0.056, pv + 0.0315], [pu + 0.117, sk + 0.17, pv + 0.0315], 0.004, wc(P.steel));
+  farOnly(f, () => {
+    // Walking beam: tilted a touch so the horsehead end sits low (near LOD uses animated Pumpjack in KineticInfra3D).
+    const beamFront: V3 = [pu - 0.115, sk + 0.172, pv];
+    const beamRear: V3 = [pu + 0.115, sk + 0.205, pv];
+    strut(f, m, beamFront, beamRear, 0.0085, wc(P.steel));
+    // Horsehead at the front end, polished rod down to the wellhead.
+    f.box(m, pu - 0.118, sk + 0.1, pv, 0.028, 0.076, 0.028, pumpCol, { top: shade(pumpCol, 1.1) });
+    strut(f, m, [pu - 0.118, sk + 0.096, pv], [pu - 0.118, sk + 0.03, pv], 0.0035, wc(P.hvac));
+    // Counterweight at the rear end.
+    f.box(m, pu + 0.117, sk + 0.13, pv, 0.04, 0.062, 0.04, wc(P.steelDark));
   });
+  // Static gearbox housing on the pad; near LOD draws animated beam, crank & pitman arm in KineticInfra3D.
+  f.box(m, pu + 0.07, sk, pv, 0.06, 0.06, 0.05, accent, { top: shade(accent, 1.1) });
   // Wellhead (a small red tree) under the horsehead.
   f.box(m, pu - 0.118, sk, pv, 0.034, 0.024, 0.034, pumpCol, { top: shade(pumpCol, 1.1) });
   detail(f, () => {
@@ -293,8 +293,11 @@ export function buildRefinery(lot: Lot): void {
   f.cyl(m, fu, deck + 0.02, fv, 0.012, stackH, wc(P.steel), 8, 0.008);
   const tipY = deck + 0.02 + stackH;
   f.cyl(m, fu, tipY, fv, 0.014, 0.008, wc(P.steelDark), 8, 0.014);
-  if (on) f.cyl(f.b.e, fu, tipY + 0.008, fv, 0.012, 0.05, FLARE_FLAME, 6, 0.002, undefined, GLOW);
-  else f.cyl(s, fu, tipY + 0.008, fv, 0.012, 0.05, wc(P.steelDark), 6, 0.002);
+  if (on) {
+    // Compact pilot ember inside burner collar (near-LOD dynamic flare owns the tall plume); tall static flame at far LOD.
+    f.cyl(f.b.e, fu, tipY + 0.008, fv, 0.010, 0.010, FLARE_FLAME, 6, 0.004, undefined, GLOW);
+    farOnly(f, () => f.cyl(f.b.e, fu, tipY + 0.008, fv, 0.012, 0.048, FLARE_FLAME, 6, 0.002, undefined, GLOW));
+  } else f.cyl(s, fu, tipY + 0.008, fv, 0.012, 0.05, wc(P.steelDark), 6, 0.002);
   detail(f, () => {
     f.box(m, fu + 0.016, deck + 0.02, fv, 0.007, stackH * 0.8, 0.007, wc(P.steelDark));
     f.cyl(m, fu, deck + 0.02 + stackH * 0.45, fv, 0.02, 0.006, wc(P.steelDark), 8, 0.02);

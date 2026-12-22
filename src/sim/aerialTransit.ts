@@ -62,6 +62,7 @@ const FUNICULAR_BLOCKERS: ReadonlySet<StructureType> = new Set<StructureType>([
   'farm',
   'hospital',
   'school',
+  'high_school',
   'university',
   'fire_station',
   'police_station',
@@ -476,6 +477,11 @@ export interface AerialEvalResult {
   prunedCount: number;
 }
 
+export interface AerialStampTarget {
+  stampTransit: (cx: number, cy: number, radius: number, peak: number, civId: number) => void;
+  stampLandValue: (cx: number, cy: number, radius: number, peak: number) => void;
+}
+
 export interface AerialModeSpec {
   label: string;
   capPerCabin: number;
@@ -658,7 +664,10 @@ export function evaluateAerialDestinationAnchors(
  * Evaluates all aerial transit lines: prunes orphaned lines, stamps transit coverage & land value around
  * active terminals, applies storm wind-holds, and calculates destination-anchored tourism & ridership.
  */
-export function evaluateAerialTransitNetwork(ctx: WorldContext): AerialEvalResult {
+export function evaluateAerialTransitNetwork(
+  ctx: WorldContext,
+  stampTarget?: AerialStampTarget
+): AerialEvalResult {
   const tourismGoldByCiv = new Map<number, number>();
   const ridersByCiv = new Map<number, number>();
   const lines = ctx.aerialLines;
@@ -718,20 +727,25 @@ export function evaluateAerialTransitNetwork(ctx: WorldContext): AerialEvalResul
 
     // Stamp local transit coverage (r=5) & scenic land value lift (r=4) around both valley & summit terminals
     for (const endCoord of [line.from, line.to]) {
-      const minY = Math.max(0, endCoord.y - 5);
-      const maxY = Math.min(h - 1, endCoord.y + 5);
-      const minX = Math.max(0, endCoord.x - 5);
-      const maxX = Math.min(w - 1, endCoord.x + 5);
-      for (let ty = minY; ty <= maxY; ty++) {
-        const row = ctx.tiles[ty];
-        for (let tx = minX; tx <= maxX; tx++) {
-          const d = Math.hypot(tx - endCoord.x, ty - endCoord.y);
-          const tile = row[tx];
-          if (d <= 5) {
-            tile.transitCoverage = Math.min(100, Math.max(tile.transitCoverage ?? 0, Math.round(52 - d * 6)));
-          }
-          if (d <= 4 && tile.elevation > 0) {
-            tile.landValue = Math.min(100, (tile.landValue ?? 40) + Math.round(14 - d * 2.5));
+      if (stampTarget) {
+        stampTarget.stampTransit(endCoord.x, endCoord.y, 5, 52, line.ownerCivId);
+        stampTarget.stampLandValue(endCoord.x, endCoord.y, 4, 14);
+      } else {
+        const minY = Math.max(0, endCoord.y - 5);
+        const maxY = Math.min(h - 1, endCoord.y + 5);
+        const minX = Math.max(0, endCoord.x - 5);
+        const maxX = Math.min(w - 1, endCoord.x + 5);
+        for (let ty = minY; ty <= maxY; ty++) {
+          const row = ctx.tiles[ty];
+          for (let tx = minX; tx <= maxX; tx++) {
+            const d = Math.hypot(tx - endCoord.x, ty - endCoord.y);
+            const tile = row[tx];
+            if (d <= 5) {
+              tile.transitCoverage = Math.min(100, Math.max(tile.transitCoverage ?? 0, Math.round(52 - d * 6)));
+            }
+            if (d <= 4 && tile.elevation > 0) {
+              tile.landValue = Math.min(100, (tile.landValue ?? 40) + Math.round(14 - d * 2.5));
+            }
           }
         }
       }

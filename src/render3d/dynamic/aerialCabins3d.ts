@@ -38,35 +38,35 @@ interface CabinPool {
 
 function buildGondolaCabinGeo(): THREE.BufferGeometry {
   const b = new VehicleGeoBuilder();
-  // Grip hanger arm reaching down from cable at y = 0
-  b.box(0, -0.025, 0, 0.014, 0.052, 0.018, HANGER_STEEL);
-  b.box(0, -0.054, 0, 0.068, 0.012, 0.095, CABIN_SILVER);
+  // Grip hanger arm reaching down from cable at y = 0 (bottom-Y coordinates)
+  b.box(0, -0.051, 0, 0.014, 0.052, 0.018, HANGER_STEEL);
+  b.box(0, -0.060, 0, 0.068, 0.012, 0.095, CABIN_SILVER);
   // Panoramic glass window pod (soft night interior glow) + tinted lower body skirt
-  b.box(0, -0.082, 0, 0.072, 0.044, 0.092, CABIN_GLASS, { e: 0.65 });
-  b.box(0, -0.118, 0, 0.076, 0.032, 0.098, CABIN_TINT, { t: 1 });
+  b.box(0, -0.104, 0, 0.072, 0.044, 0.092, CABIN_GLASS, { e: 0.65 });
+  b.box(0, -0.134, 0, 0.076, 0.032, 0.098, CABIN_TINT, { t: 1 });
   return b.toGeometry();
 }
 
 function buildCableCarGeo(): THREE.BufferGeometry {
   const b = new VehicleGeoBuilder();
   // Dual-bogie carriage clamp & steel hanger struts from cable at y = 0
-  b.box(0, -0.01, 0, 0.024, 0.022, 0.14, HANGER_STEEL);
-  b.box(0, -0.045, 0, 0.018, 0.068, 0.028, HANGER_STEEL);
+  b.box(0, -0.021, 0, 0.024, 0.022, 0.14, HANGER_STEEL);
+  b.box(0, -0.079, 0, 0.018, 0.068, 0.028, HANGER_STEEL);
   // Wide alpine aerial tramway cabin
-  b.box(0, -0.084, 0, 0.105, 0.014, 0.17, CABIN_GOLD);
-  b.box(0, -0.118, 0, 0.108, 0.054, 0.165, CABIN_GLASS, { e: 0.65 });
-  b.box(0, -0.158, 0, 0.112, 0.034, 0.174, CABIN_TINT, { t: 1 });
+  b.box(0, -0.091, 0, 0.105, 0.014, 0.17, CABIN_GOLD);
+  b.box(0, -0.145, 0, 0.108, 0.054, 0.165, CABIN_GLASS, { e: 0.65 });
+  b.box(0, -0.175, 0, 0.112, 0.034, 0.174, CABIN_TINT, { t: 1 });
   return b.toGeometry();
 }
 
 function buildFunicularCarGeo(): THREE.BufferGeometry {
   const b = new VehicleGeoBuilder();
   // Inclined chassis frame + cog bogie riding above rail
-  b.box(0, 0.016, 0, 0.092, 0.024, 0.24, HANGER_STEEL);
+  b.box(0, 0.004, 0, 0.092, 0.024, 0.24, HANGER_STEEL);
   // Tinted alpine funicular body + panoramic windows
-  b.box(0, 0.044, 0, 0.098, 0.036, 0.22, CABIN_TINT, { t: 1 });
-  b.box(0, 0.074, 0, 0.092, 0.034, 0.20, CABIN_GLASS, { e: 0.65 });
-  b.box(0, 0.095, 0, 0.096, 0.014, 0.21, CABIN_SILVER);
+  b.box(0, 0.026, 0, 0.098, 0.036, 0.22, CABIN_TINT, { t: 1 });
+  b.box(0, 0.057, 0, 0.092, 0.034, 0.20, CABIN_GLASS, { e: 0.65 });
+  b.box(0, 0.088, 0, 0.096, 0.014, 0.21, CABIN_SILVER);
   return b.toGeometry();
 }
 

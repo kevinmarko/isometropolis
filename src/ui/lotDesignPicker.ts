@@ -9,6 +9,7 @@ import { effectiveDesignSeed } from '../sim/designSeed.ts';
 import { getMultiTileSize } from '../sim/constants.ts';
 import { LOT_DESIGN_COST, type WorldState } from '../sim/engine.ts';
 import type { DistrictArchTheme } from '../types.ts';
+import { wireDialogFallback } from './a11yFallbacks.ts';
 
 const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
@@ -22,6 +23,7 @@ function ensureDialog(): HTMLDialogElement {
   dlg.setAttribute('aria-labelledby', 'lot-design-title');
   dlg.setAttribute('closedby', 'any');
   document.body.appendChild(dlg);
+  wireDialogFallback(dlg);
   return dlg;
 }
 

@@ -25,6 +25,7 @@ import {
   type ThemeParkLotInfo,
 } from './themeParkSynergy.ts';
 import { evaluateBusinessEcosystem } from './businessEcosystem.ts';
+import { evaluateCivEducation } from './education.ts';
 import { stepDeathcareTick } from './deathcare.ts';
 import { stepHomelessnessTick } from './homelessness.ts';
 import { evaluateMayorApproval, getMayorMandateModifiers, mayorTaxMultiplier } from './mayor.ts';
@@ -145,6 +146,7 @@ import {
   CrossCivLaborSummary,
   CurationState,
   DemographicsReport,
+  EducationReport,
   MAP_SIZE,
   MigrationReport,
   NeighborContract,
@@ -418,6 +420,7 @@ export interface CitySystemsReport {
   migration?: MigrationReport;
   archaeology?: CurationState;
   tourism?: TourismReport;
+  educationReport?: EducationReport;
 }
 
 function inBounds(x: number, y: number): boolean {
@@ -1965,6 +1968,7 @@ const URBAN_ROAD_REQUIRED_STRUCTS: ReadonlySet<StructureType> = new Set([
   'police_station',
   'recycling_center',
   'school',
+  'high_school',
   'university',
   'stadium',
   'arena',
@@ -2379,6 +2383,8 @@ export function jobsProvidedBy(st: StructureType, level: number): number {
       return 1;
     case 'school':
       return 4;
+    case 'high_school':
+      return 6 + level;
     case 'university':
       return 7 + level;
     case 'stadium':
@@ -2678,6 +2684,8 @@ function trafficWeightOf(st: StructureType, level: number): number {
     case 'school':
     case 'recycling_center':
       return 5 + level;
+    case 'high_school':
+      return 7 + level;
     case 'compost_yard':
       return 4 + level;
     default:
@@ -2733,6 +2741,7 @@ interface CivAccum {
   crimeSum: number;
   landTileCount: number;
   schools: number;
+  highSchools: number;
   workshops: number;
   academies: number;
   universities: number;
@@ -2808,6 +2817,7 @@ class CivAccumState implements CivAccum {
   crimeSum: number;
   landTileCount: number;
   schools: number;
+  highSchools: number;
   workshops: number;
   academies: number;
   universities: number;
@@ -2877,6 +2887,7 @@ class CivAccumState implements CivAccum {
     this.crimeSum = 0;
     this.landTileCount = 0;
     this.schools = 0;
+    this.highSchools = 0;
     this.workshops = 0;
     this.academies = 0;
     this.universities = 0;
@@ -3459,16 +3470,12 @@ function emitStructureStamps(
       stampField(cx, cy, scaleStampRadius(sz.w >= 4 ? 9 : 8, svcRadMult), transitGrid, 100 * svcPeakMult, oid);
       stampField(cx, cy, scaleStampRadius(sz.w >= 4 ? 7 : 6, svcRadMult), lvBonusGrid, (sz.w >= 4 ? 28 : 24) * svcPeakMult);
       break;
+    // gondola_station, funicular_station & bike_share_dock require final t.powered, so they stamp post-Pass-2C/2E.
     case 'gondola_station':
     case 'funicular_station':
       // Aerial coverage and scenic LV are stamped from active non-windHold lines in stampAerialTransitGrids.
       break;
     case 'bike_share_dock':
-      if (t.powered !== false) {
-        stampField(cx, cy, scaleStampRadius(5, svcRadMult), transitGrid, 42 * svcPeakMult, oid);
-        stampField(cx, cy, scaleStampRadius(4, svcRadMult), lvBonusGrid, 10 * svcPeakMult);
-        stampField(cx, cy, scaleStampRadius(3, rMult), pollGrid, -6);
-      }
       break;
     case 'pedestrian_street': {
       const lvPlaza =
@@ -3487,6 +3494,19 @@ function emitStructureStamps(
         peak: 45 * eduMult * svcPeakMult,
       });
       stampField(cx, cy, scaleStampRadius(3, svcRadMult), lvBonusGrid, 12 * svcPeakMult);
+      break;
+    }
+    case 'high_school': {
+      const eduMult = getDepartmentBudgetMult(owner, 'educationHealth', 'education');
+      eduStations.push({
+        t,
+        cx,
+        cy,
+        civId: oid,
+        radius: getStructureServiceRadius('high_school', owner, lv, sz.w, sz.h) ?? 14,
+        peak: 62 * eduMult * svcPeakMult,
+      });
+      stampField(cx, cy, scaleStampRadius(4, svcRadMult), lvBonusGrid, 18 * svcPeakMult);
       break;
     }
     case 'academy': {
@@ -3944,6 +3964,7 @@ export function evaluateCitySystems(
   const seaportsByCiv = new Map<number, Tile[]>();
   const manualTramStopsByCiv = new Map<number, Tile[]>();
   const manualTourBusStopsByCiv = new Map<number, Tile[]>();
+  const postPowerAerialOrMicroStations: Tile[] = [];
   const connectedTunnel = reuseBufs ? (EVAL_TUNNEL_BUF.fill(0), EVAL_TUNNEL_BUF) : new Uint8Array(TOTAL_TILES);
   const multiTilePrimaries: Tile[] = [];
   const roadConnectCandidates: Tile[] = [];
@@ -4385,6 +4406,9 @@ export function evaluateCitySystems(
           const arr = recyclingByCiv.get(oid) ?? [];
           arr.push(t);
           recyclingByCiv.set(oid, arr);
+        }
+        if (st === 'gondola_station' || st === 'funicular_station' || st === 'bike_share_dock') {
+          postPowerAerialOrMicroStations.push(t);
         }
 
         // Collect tourism gateways, hotels, sightseeing, nightlife & retail anchors for auto-bus & tour-bus routing
@@ -4943,7 +4967,7 @@ export function evaluateCitySystems(
       campusEvalByCiv.set(civ.id, ev);
       civ.campusSynergy = ev.summary;
       for (const z of ev.techZones) techZones.push(z);
-      const tpEv = evaluateThemeParkSynergy(themeParkLotsByCiv.get(civ.id) ?? [], civ.themeParkMiniGame);
+      const tpEv = evaluateThemeParkSynergy(themeParkLotsByCiv.get(civ.id) ?? [], civ.themeParkMiniGame, ctx.season);
       themeParkEvalByCiv.set(civ.id, tpEv);
       civ.themeParkSynergy = tpEv.summary;
     }
@@ -5068,6 +5092,27 @@ export function evaluateCitySystems(
       }
     }
   }
+
+  // Post-power stamps: power propagation (Pass 2C), substation relays, and whole-block sharing (Pass 2E) are now
+  // final, so powered checks on aerial stations, bike-share docks, and the aerial chord network read live state
+  // and stamp into transitGrid / lvBonusGrid / pollGrid before Pass 3 finalizes Tile fields.
+  for (let i = 0; i < postPowerAerialOrMicroStations.length; i++) {
+    const pt = postPowerAerialOrMicroStations[i];
+    if (pt.powered === false) continue;
+    const sg = stationStampGeom(pt);
+    if (pt.structure === 'bike_share_dock') {
+      stampField(sg.cx, sg.cy, scaleStampRadius(5, sg.svcRadMult), transitGrid, 42 * sg.svcPeakMult, pt.ownerCivId);
+      stampField(sg.cx, sg.cy, scaleStampRadius(4, sg.svcRadMult), lvBonusGrid, 10 * sg.svcPeakMult);
+      stampField(sg.cx, sg.cy, scaleStampRadius(3, sg.rMult), pollGrid, -6);
+    } else {
+      stampField(sg.cx, sg.cy, scaleStampRadius(5, sg.svcRadMult), transitGrid, 54 * sg.svcPeakMult, pt.ownerCivId);
+      stampField(sg.cx, sg.cy, scaleStampRadius(4, sg.svcRadMult), lvBonusGrid, 14 * sg.svcPeakMult);
+    }
+  }
+  const aerialResult = evaluateAerialTransitNetwork(ctx, {
+    stampTransit: (cx, cy, radius, peak, civId) => stampField(cx, cy, radius, transitGrid, peak, civId),
+    stampLandValue: (cx, cy, radius, peak) => stampField(cx, cy, radius, lvBonusGrid, peak),
+  });
 
   // Rebuild Transit Lines (Metro/Subway tunnels + Surface/El Rail + Freight Rail + Trams + Bus Loops + Ferries)
   const transitLines: TransitLine[] = [];
@@ -6562,6 +6607,7 @@ export function evaluateCitySystems(
       }
 
       if (t.structure === 'school' && t.buildProgress >= 80) acc.schools++;
+      else if (t.structure === 'high_school' && t.buildProgress >= 80) acc.highSchools++;
       else if (t.structure === 'workshop' && t.buildProgress >= 80) acc.workshops++;
       else if (t.structure === 'academy' && t.buildProgress >= 80) acc.academies++;
       else if (t.structure === 'university' && t.buildProgress >= 80) acc.universities++;
@@ -6942,6 +6988,7 @@ export function evaluateCitySystems(
       civ,
       {
         schools: acc.schools,
+        highSchools: acc.highSchools,
         workshops: acc.workshops,
         academies: acc.academies,
         universities: acc.universities,
@@ -7223,6 +7270,9 @@ export function evaluateCitySystems(
       });
     }
 
+    const educationReport = evaluateCivEducation(ctx, civ, acc.civOwnedTiles);
+    civ.educationReport = educationReport;
+
     reports.set(civ.id, {
       civId: civ.id,
       factionScan: finalizeFactionTileScan(acc.factionScan),
@@ -7278,6 +7328,7 @@ export function evaluateCitySystems(
       migration: wfEval.migration,
       archaeology: civ.archaeology,
       tourism: tourismReport,
+      educationReport,
     });
   }
   };

@@ -214,6 +214,7 @@ export type StructureType =
   | 'police_station'
   | 'recycling_center'
   | 'school'
+  | 'high_school'
   | 'university'
   | 'office_tower'
   | 'quay'
@@ -454,6 +455,7 @@ export type ToolId =
   | 'civ_police'
   | 'civ_sanitation'
   | 'civ_school'
+  | 'civ_high_school'
   | 'civ_university'
   | 'civ_quay'
   | 'civ_plaza'
@@ -1472,7 +1474,15 @@ export interface SpatialSupplyChainReport {
   problems?: SupplyProblem[];
 }
 
-export type EmergentDistrictTraitId = 'historic_quarter' | 'tech_hub' | 'port_district' | 'resort_strip';
+export type AdaptiveReuseChoice = 'auto' | 'loft_apartments' | 'gallery_loft' | 'craft_market';
+
+export type EmergentDistrictTraitId =
+  | 'historic_quarter'
+  | 'tech_hub'
+  | 'port_district'
+  | 'resort_strip'
+  | 'nightlife_strip'
+  | 'college_town';
 
 export interface EmergentDistrictTrait {
   id: EmergentDistrictTraitId;
@@ -1578,6 +1588,7 @@ export interface WorkforceTiers {
   /** Cached education facility counts for migration pull evaluation. */
   universitiesCount?: number;
   academiesCount?: number;
+  highSchoolsCount?: number;
 }
 
 export interface GenerationalCohorts {
@@ -2212,6 +2223,25 @@ export interface CampusSynergySummary {
   transitRidershipPct: number;
 }
 
+export interface EducationReport {
+  elementaryCount: number;
+  highSchoolCount: number;
+  higherEdCount: number;
+  elementarySeats: number;
+  highSchoolSeats: number;
+  higherEdSeats: number;
+  totalSeats: number;
+  schoolAgeYouth: number;
+  enrollmentPct: number;
+  coveragePct: number;
+  graduationRatePct: number;
+  literacyIndex: number;
+  ladderTier: 0 | 1 | 2 | 3;
+  ladderLabel: string;
+  activeSchoolBuses: number;
+  crimeReductionPct: number;
+}
+
 export type ThemeParkPaletteId = 'classic_crimson' | 'electric_neon' | 'royal_sapphire' | 'emerald_tropic';
 
 export type ThemeParkDispatchMode = 'relaxed' | 'balanced' | 'turbo';
@@ -2273,6 +2303,7 @@ export interface ThemeParkSynergySummary {
   distinctKinds: number;
   clustersCount: number;
   attendanceMult: number;
+  seasonMult?: number;
   tourismGoldBonus: number;
   landValueBonus: number;
   happinessBonus: number;
@@ -2470,6 +2501,7 @@ export interface Civilization {
   /** Transient per-tile tourism metrics keyed by `y * MAP_SIZE + x` (not serialized; rebuilt in evaluateCitySystems). */
   tourismTileMetrics?: Map<number, TileTourismMetric>;
   campusSynergy?: CampusSynergySummary;
+  educationReport?: EducationReport;
   themeParkSynergy?: ThemeParkSynergySummary;
   themeParkMiniGame?: ThemeParkMiniGameData;
   businessEcosystem?: BusinessEcosystemReport;
@@ -3023,6 +3055,8 @@ export type UnitRole =
   // [feat-resource-deposits-fish-game] The Hunting Lodge's hunter: a citizen-like worker (never a combat unit or a vehicle).
   | 'hunter'
   | 'hearse'
+  | 'dump_truck'
+  | 'school_bus'
   ;
 
 /** A fire or crime in progress at a commercial / industrial building (sim/incidents.ts). */

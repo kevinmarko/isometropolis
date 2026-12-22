@@ -96,7 +96,7 @@ void main() {
     float x = uv.x + sway;
     float lick = sin(v * 9.0 - uTime * 12.0 + seed * 13.0) * 0.14 * v
                + sin(x * 7.0 + v * 14.0 - uTime * 16.0 + seed * 5.0) * 0.08;
-    float width = (0.92 + lick) * pow(max(1.0 - v, 0.0), 0.85) * (0.5 + 0.5 * smoothstep(0.0, 0.28, v));
+    float width = (0.92 + lick) * pow(max(1.0 - v, 1e-5), 0.85) * (0.5 + 0.5 * smoothstep(0.0, 0.28, v));
     float d = abs(x) / max(width, 0.001);
     a = (1.0 - smoothstep(0.35, 1.0, d)) * (1.0 - smoothstep(0.82, 1.0, v));
     col = mix(vColor, vec3(vColor.r * 0.72, vColor.g * 0.14, vColor.b * 0.04), smoothstep(0.18, 0.88, v));
@@ -107,7 +107,7 @@ void main() {
   } else if (kind < 3.5) {
     // flat ground glow / grime haze (softened falloff so curbside grime & ember beds read cleanly)
     float d = length(uv);
-    a = pow(1.0 - smoothstep(0.0, 1.0, d), 1.15);
+    a = pow(max(1.0 - smoothstep(0.0, 1.0, d), 1e-5), 1.15);
   } else if (kind < 4.5) {
     // tumbling paper / litter / debris flake
     float flut = max(0.24, abs(sin(uTime * 5.2 + seed * 47.0)));
