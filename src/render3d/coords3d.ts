@@ -18,6 +18,12 @@ export const ELEV_UNIT = ELEVATION_PX / PX_PER_UNIT_Y;
 export const FLOOR_H = 0.105;
 /** Water surface height. Land at elevation 1 sits ELEV_UNIT above this. */
 export const WATER_Y = -0.02;
+
+/** World-space vertical surface lift from sim seaLevelCm (0..150 cm -> 0..0.14 units). */
+export function computeSeaLevelLift(seaLevelCm: number | undefined): number {
+  const cm = typeof seaLevelCm === 'number' && Number.isFinite(seaLevelCm) ? Math.max(0, Math.min(150, seaLevelCm)) : 0;
+  return Number(((cm / 150) * 0.14).toFixed(4));
+}
 /** Lift of road surfaces above the terrain to avoid z-fighting. */
 export const ROAD_LIFT = 0.012;
 /** Elevated highway / el-rail deck height above local ground. */

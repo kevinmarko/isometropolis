@@ -11,7 +11,7 @@ import type { ChunkBuildContext } from './chunkTypes.ts';
 import type { GeoBatch } from './geoKit.ts';
 import { getClimateWaterPalette } from './climatePalettes.ts';
 import { perfOn } from './perf/perfFlags.ts';
-import { CHUNK, WATER_Y, isWaterTile } from './coords3d.ts';
+import { CHUNK, WATER_Y, computeSeaLevelLift, isWaterTile } from './coords3d.ts';
 import { waterDepthAt } from './terrainField.ts';
 import { getHourUniform, getNightUniform, getTimeUniform, patchFocusDim } from './materials3d.ts';
 import { buildReflectionSampler } from './water/shoreReflect.ts';
@@ -249,7 +249,16 @@ const waterUniforms = {
   uMapSeed: { value: 0.2026 },
   /** 1 = vivid nighttime harbor light reflections on bridges/piers/towers (`__perfAB.nightWaterReflect`). */
   uNightRefl: { value: perfOn('nightWaterReflect') ? 1 : 0 },
+  /** Sea-level rise vertex elevation in world units (0..0.14 for 0..150 cm). */
+  uSeaLevelLift: { value: 0 },
+  /** Active coastal storm / hurricane wave agitation (0..1). */
+  uStormChop: { value: 0 },
 };
+
+export function setWaterSeaState(seaLevelCm: number | undefined, stormChop: number): void {
+  waterUniforms.uSeaLevelLift.value = computeSeaLevelLift(seaLevelCm);
+  waterUniforms.uStormChop.value = Number.isFinite(stormChop) ? Math.max(0, Math.min(1, stormChop)) : 0;
+}
 
 export function setWaterNightReflect(on: boolean): void {
   waterUniforms.uNightRefl.value = on ? 1 : 0;
@@ -314,11 +323,16 @@ export function getWaterMaterial(): THREE.MeshStandardMaterial {
     shader.uniforms.uWCalm = waterUniforms.uWCalm;
     shader.uniforms.uMapSeed = waterUniforms.uMapSeed;
     shader.uniforms.uNightRefl = waterUniforms.uNightRefl;
+    shader.uniforms.uSeaLevelLift = waterUniforms.uSeaLevelLift;
+    shader.uniforms.uStormChop = waterUniforms.uStormChop;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aEmis;\nvarying float vDepth;\nvarying vec3 vWPos;')
+      .replace(
+        '#include <common>',
+        '#include <common>\nuniform float uTime;\nuniform float uSeaLevelLift;\nuniform float uStormChop;\nattribute float aEmis;\nvarying float vDepth;\nvarying vec3 vWPos;'
+      )
       .replace(
         '#include <begin_vertex>',
-        '#include <begin_vertex>\nvDepth = aEmis;\nvWPos = (modelMatrix * vec4(position, 1.0)).xyz;'
+        '#include <begin_vertex>\nvDepth = aEmis;\ntransformed.y += uSeaLevelLift + sin(transformed.x * 2.1 + uTime * 2.6) * cos(transformed.z * 1.9 + uTime * 2.2) * (0.014 * uStormChop);\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;'
       );
     shader.fragmentShader = shader.fragmentShader
       // vertex colour is the reflection tint here, not a multiplier on the water colour
@@ -341,6 +355,7 @@ uniform float uReefBoost;
 uniform float uWCalm;
 uniform float uMapSeed;
 uniform float uNightRefl;
+uniform float uStormChop;
 varying float vDepth;
 varying vec3 vWPos;
 float wHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -465,7 +480,7 @@ float nBubble = wNoise(vWPos.xz * 8.4 + vec2(-uTime * 0.26, uTime * 0.20));
 float phase = n3 * 6.2831 + nCoast * 3.1415 + vWPos.x * 0.28 + vWPos.z * 0.19;
 float lap = 0.5 + 0.5 * sin(uTime * 0.92 + phase);
 // Crisp shoreline contact froth + organically scalloped breathing swash rim
-float foamEdge = 0.23 + 0.17 * lap + (n2 - 0.5) * 0.16 + (nCoast - 0.5) * 0.08;
+float foamEdge = 0.23 + 0.17 * lap + 0.06 * uStormChop + (n2 - 0.5) * 0.16 + (nCoast - 0.5) * 0.08;
 float foamCore = 1.0 - smoothstep(0.02, 0.14 + 0.05 * n2, dep);
 float foamRim = (1.0 - smoothstep(foamEdge - 0.05, foamEdge + 0.04, dep))
   * smoothstep(foamEdge - 0.17, foamEdge - 0.06, dep);

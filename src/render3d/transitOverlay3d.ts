@@ -342,7 +342,7 @@ export function buildTransitOverlayGeometry(
     const sampler = (wx: number, wz: number): number => groundHeightAt(mesh, tiles, wx, wz);
     const white: [number, number, number] = [0.97, 0.98, 0.99];
     for (const al of aerialLines) {
-      const c = hexToRgb(al.kind === 'funicular' ? '#f59e0b' : al.kind === 'cable_car' ? '#ec4899' : '#f43f5e');
+      const c = hexToRgb(al.color || (al.kind === 'funicular' ? '#f59e0b' : al.kind === 'cable_car' ? '#ec4899' : '#f43f5e'));
       const steps = 16;
       const hw = TRANSIT_OVERLAY_WIDTH * 0.45;
       let prevL = -1;

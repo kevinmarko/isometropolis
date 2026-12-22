@@ -709,6 +709,8 @@ export function evaluateBusinessEcosystem(
     const sought = getCommercialSoughtCommodities(st);
     const connected = tileHasDeliveryAccess(tiles, c) && !c.stockout;
     const stockedLabels: string[] = [];
+    let comOutOfReach = false;
+    let comNoCapacity = false;
 
     for (const want of sought) {
       commodityBuyerCounts.set(want, (commodityBuyerCounts.get(want) ?? 0) + 1);
@@ -717,6 +719,10 @@ export function evaluateBusinessEcosystem(
         if (mRes === 'direct' || mRes === 'hub') {
           commodityLinkedBuyers.set(want, (commodityLinkedBuyers.get(want) ?? 0) + 1);
           stockedLabels.push(COMMODITY_META[want].shortLabel);
+        } else if (mRes === 'no_capacity') {
+          comNoCapacity = true;
+        } else if (mRes === 'out_of_reach') {
+          comOutOfReach = true;
         }
       }
     }
@@ -732,7 +738,10 @@ export function evaluateBusinessEcosystem(
       mult += supplyBoost;
       parts.push(`Stocked: ${stockedLabels.slice(0, 3).join(', ')}${stockedLabels.length > 3 ? ` +${stockedLabels.length - 3}` : ''} (+${Math.round(supplyBoost * 100)}%)`);
     } else if (sought.length > 0) {
-      parts.push(`Seeking ${sought.slice(0, 2).map((k) => COMMODITY_META[k].shortLabel).join(' / ')}`);
+      const wantLbl = sought.slice(0, 2).map((k) => COMMODITY_META[k].shortLabel).join(' / ');
+      if (comNoCapacity) parts.push(`Seeking ${wantLbl} (suppliers at capacity)`);
+      else if (comOutOfReach) parts.push(`Seeking ${wantLbl} (>22t out of reach — add Warehouse/Hub)`);
+      else parts.push(`Seeking ${wantLbl}`);
     }
 
     // Anchor Store Halo: Department Store / Emporium boosts non-anchor shops/dining within 5 tiles

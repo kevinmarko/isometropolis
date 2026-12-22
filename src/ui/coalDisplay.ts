@@ -44,12 +44,18 @@ export function coalChipView(civ: CoalCiv, econ: CoalEconomy): CoalChipView {
   const dug = civ.coal === undefined ? 0 : econ.coalPerTick;
   const policy = civ.coalTradePolicy ?? 'export';
   const soldTons = civ.coal === undefined ? 0 : coalSaleForPolicy(civ.coal + dug, policy).tons;
-  const salePct = Math.round(COAL_SALE_FRACTION * 100);
+  const salePct = policy === 'reserve' ? 0 : Math.round((policy === 'balanced' ? COAL_SALE_FRACTION * 0.5 : COAL_SALE_FRACTION) * 100);
+  const policyText =
+    policy === 'reserve'
+      ? `Coal Policy: Reserve (0% exported — holding stockpile for domestic security & upkeep buffer).`
+      : policy === 'balanced'
+        ? `Coal Policy: Balanced (40t reserve floor, ${salePct}% of excess exported at ${COAL_PRICE_GOLD} gold/ton).`
+        : `Coal Policy: Export (${salePct}% of stockpile sells each tick at ${COAL_PRICE_GOLD} gold/ton).`;
   const title = [
-    `Coal: your Coal Mines dig coal, and each tick ${salePct}% of the stockpile sells for gold at ${COAL_PRICE_GOLD} gold a ton.`,
+    `Coal: your Coal Mines dig coal and feed Steel Mills & +12% Coal Plant power efficiency.`,
+    policyText,
     `This tick: ${dug.toFixed(1)} tons dug, ${soldTons.toFixed(1)} tons sold for +${econ.coalSalesGoldPerTick.toFixed(1)} gold.`,
     dug > 0 ? '' : 'Build a Coal Mine on a coal seam to dig some: the Resources map layer shows where the seams are.',
-    'Power plants do not need coal.',
   ]
     .filter((s) => s !== '')
     .join(' ');
@@ -69,7 +75,7 @@ export function coalChipView(civ: CoalCiv, econ: CoalEconomy): CoalChipView {
  * stock at all (so gaining or losing the stock redraws the chip too).
  */
 export function coalStockKey(civ: CoalCiv): string {
-  return civ.coal === undefined ? 'none' : String(Math.floor(civ.coal));
+  return civ.coal === undefined ? 'none' : `${Math.floor(civ.coal)}:${civ.coalTradePolicy ?? 'export'}`;
 }
 
 type SaleEconomy = Pick<EconomyBreakdown, 'goldPerTick' | 'coalSalesGoldPerTick'> & { oilSalesGoldPerTick?: number };

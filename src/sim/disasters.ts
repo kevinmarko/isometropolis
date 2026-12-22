@@ -1,9 +1,8 @@
 import { getServiceStrength } from './serviceCapacity.ts';
 import { getDepartmentBudgetMult, isMultiTile, isMultiTilePrimary } from './constants.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
-import { evaluateFloodBarrierShield } from './canalsAndFlood.ts';
 import { getActiveDisasterModifiers, stepTelegraphedDisasterTick } from './telegraphedDisasters.ts';
-import { getSeaLevelSurgeProfile } from './seaLevel.ts';
+import { getSeaLevelSurgeProfile, isCoastalTileShielded } from './seaLevel.ts';
 import type {
   Civilization,
   Coord,
@@ -230,66 +229,7 @@ interface LocalFloodProtection {
  * - At least 2 upland `forest` watershed tiles (`elevation >= 2 && terrain === 'forest'`) within radius <= 4
  */
 function inspectLocalFloodProtection(tiles: Tile[][], x: number, y: number): LocalFloodProtection {
-  const h = tiles.length;
-
-  // 1. Quay / Canal / Seawall / Flood Dam barrier check
-  const barrier = evaluateFloodBarrierShield(tiles, x, y);
-  if (barrier.protected) {
-    return { protected: true, byQuayOrCanal: true };
-  }
-
-  const minY3 = Math.max(0, y - 3);
-  const maxY3 = Math.min(h - 1, y + 3);
-  for (let ny = minY3; ny <= maxY3; ny++) {
-    const row = tiles[ny];
-    if (!row) continue;
-    const minX3 = Math.max(0, x - 3);
-    const maxX3 = Math.min(row.length - 1, x + 3);
-    for (let nx = minX3; nx <= maxX3; nx++) {
-      const s = row[nx];
-      if (s.buildProgress >= 100 && (s.structure === 'quay' || s.structure === 'canal')) {
-        return { protected: true, byQuayOrCanal: true };
-      }
-    }
-  }
-
-  // 2. Upland forest watershed retention check (>= 2 tiles within Chebyshev r <= 4)
-  let watershedForests = 0;
-  const minY4 = Math.max(0, y - 4);
-  const maxY4 = Math.min(h - 1, y + 4);
-  for (let ny = minY4; ny <= maxY4; ny++) {
-    const row = tiles[ny];
-    if (!row) continue;
-    const minX4 = Math.max(0, x - 4);
-    const maxX4 = Math.min(row.length - 1, x + 4);
-    for (let nx = minX4; nx <= maxX4; nx++) {
-      const s = row[nx];
-      if (s.elevation >= 2 && s.terrain === 'forest') {
-        watershedForests++;
-        if (watershedForests >= 2) {
-          return { protected: true, byQuayOrCanal: false };
-        }
-      }
-    }
-  }
-
-  // 3. Poseidon Grand Harbor breakwater check (Chebyshev r <= 6)
-  const minY6 = Math.max(0, y - 6);
-  const maxY6 = Math.min(h - 1, y + 6);
-  for (let ny = minY6; ny <= maxY6; ny++) {
-    const row = tiles[ny];
-    if (!row) continue;
-    const minX6 = Math.max(0, x - 6);
-    const maxX6 = Math.min(row.length - 1, x + 6);
-    for (let nx = minX6; nx <= maxX6; nx++) {
-      const s = row[nx];
-      if (s.buildProgress >= 100 && s.structure === 'poseidon_harbor') {
-        return { protected: true, byQuayOrCanal: false };
-      }
-    }
-  }
-
-  return { protected: false, byQuayOrCanal: false };
+  return isCoastalTileShielded(tiles, x, y);
 }
 
 function hasCompletedHospitalWithin(tiles: Tile[][], x: number, y: number, radius: number): boolean {
@@ -664,10 +604,12 @@ export function stepCascadingDisastersTick(
         const owner = t.ownerCivId !== null ? ctx.getCiv(t.ownerCivId) : undefined;
         const mobilized = owner?.emergencyMode === 'flood_mobilization';
         const dMods = owner ? getActiveDisasterModifiers(ctx, owner.id) : undefined;
+        const stormSurgeMult = w.type === 'storm' ? surge.surgeMult : 1;
+        const floodMult = (dMods ? Math.min(2.0, dMods.floodDamageMult) : 1) * stormSurgeMult;
         const isTornadoCore =
           w.type === 'tornado' && dist <= Math.max(1.5, w.radius * 0.75);
         const baseChance = isTornadoCore ? 1.0 : w.type === 'tornado' ? 0.6 : 0.45;
-        const chance = (mobilized ? baseChance * 0.5 : baseChance) * (dMods ? Math.min(2.0, dMods.floodDamageMult) : 1);
+        const chance = (mobilized ? baseChance * 0.5 : baseChance) * Math.min(2.2, floodMult);
         const shouldFlood =
           chance >= 1.0
             ? true
@@ -688,7 +630,7 @@ export function stepCascadingDisastersTick(
           t.blessedTimer <= 0
         ) {
           inundatedThisTick.add(key);
-          const dmg = Math.max(1, Math.round(6 * (dMods?.floodDamageMult ?? 1)));
+          const dmg = Math.max(1, Math.round(6 * (dMods?.floodDamageMult ?? 1) * stormSurgeMult));
           t.hp -= dmg;
           if (t.hp <= 0) {
             ctx.destroyStructureAt(x, y, true);

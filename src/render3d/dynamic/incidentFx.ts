@@ -358,8 +358,8 @@ export class IncidentFx {
     cullR: number,
     emitter: DynamicEmitter
   ): void {
-    const incidents = state.incidents;
-    if (!incidents || incidents.length === 0 || cullR <= 0) {
+    const incidents = state.incidents ?? [];
+    if (cullR <= 0) {
       if (this.wasActive) {
         this.alpha.hide();
         this.add.hide();
@@ -400,10 +400,34 @@ export class IncidentFx {
       vis.length = MAX_INCIDENT_FX;
     }
     this.lastIncidents = vis.length;
-    if (vis.length === 0) {
-      this.alpha.hide();
-      this.add.hide();
-      this.wasActive = false;
+    const tiles = state.tiles;
+    // Collect flooded coastal/inland tiles within camera cull radius so standing surge/rain puddles render even without an active incident entry.
+    const floodedCoords: number[] = [];
+    if (tiles && tiles.length > 0) {
+      const rTiles = Math.min(28, Math.ceil(cullR));
+      const h = tiles.length;
+      const w = tiles[0]?.length ?? 0;
+      const x0 = Math.max(0, Math.floor(tx - rTiles));
+      const x1 = Math.min(w - 1, Math.ceil(tx + rTiles));
+      const z0 = Math.max(0, Math.floor(tz - rTiles));
+      const z1 = Math.min(h - 1, Math.ceil(tz + rTiles));
+      for (let z = z0; z <= z1 && floodedCoords.length < 192; z++) {
+        const row = tiles[z];
+        if (!row) continue;
+        for (let x = x0; x <= x1 && floodedCoords.length < 192; x++) {
+          const tile = row[x];
+          if (tile && (tile.floodTimer ?? 0) > 0) {
+            floodedCoords.push(x, z);
+          }
+        }
+      }
+    }
+    if (vis.length === 0 && floodedCoords.length === 0) {
+      if (this.wasActive) {
+        this.alpha.hide();
+        this.add.hide();
+        this.wasActive = false;
+      }
       this.lastParticles = 0;
       return;
     }
@@ -446,7 +470,23 @@ export class IncidentFx {
 
     this.alpha.begin();
     this.add.begin();
-    const tiles = state.tiles;
+    for (let fi = 0; fi < floodedCoords.length; fi += 2) {
+      const fxTile = floodedCoords[fi];
+      const fzTile = floodedCoords[fi + 1];
+      const tile = tiles[fzTile]?.[fxTile];
+      if (!tile) continue;
+      const depthK = Math.min(1, 0.38 + (tile.floodTimer ?? 1) * 0.14);
+      const cx = fxTile + 0.5;
+      const cz = fzTile + 0.5;
+      const gy = terrainSurfaceHeightAt(mesh, tiles, cx, cz);
+      const wr = 0.18 * (1 - nightFactor) + 0.11 * nightFactor;
+      const wg = 0.44 * (1 - nightFactor) + 0.33 * nightFactor;
+      const wb = 0.58 * (1 - nightFactor) + 0.65 * nightFactor;
+      this.alpha.add(cx, gy + 0.028, cz, 0.56, 0.56, 0.52 * depthK, FX_KIND.flatDisc, (fxTile + fzTile) * 0.17, wr, wg, wb);
+      const rPh = (timeSec * 0.4 + fxHash(fxTile * 131 + fzTile, 1, 71)) % 1;
+      const rRad = 0.14 + 0.34 * rPh;
+      this.add.add(cx, gy + 0.033, cz, rRad, rRad, (0.28 + 0.24 * nightFactor) * depthK * (1 - rPh), FX_KIND.flatRing, 0, 0.52, 0.82, 1.15);
+    }
     for (let n = 0; n < vis.length; n++) {
       const inc = vis[n];
       const info = this.infoFor(state, inc, timeSec);

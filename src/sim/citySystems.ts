@@ -106,7 +106,7 @@ import {
 } from './utilities/power.ts';
 import { landfillNuisanceScale, wasteCollectionRadius } from './utilities/waste.ts';
 import { runMultiModalTrafficSolver, stampRoadWithin4 } from './trafficSolver.ts';
-import { evaluateAerialTransitNetwork } from './aerialTransit.ts';
+import { evaluateAerialTransitNetwork, stampAerialTransitGrids } from './aerialTransit.ts';
 import { computeAutoHsrLines } from './hsrPlacement.ts';
 import { computeAllCivMicroMobilitySavings, computeBikeShareCoverage } from './microMobility.ts';
 import { evaluateSpatialSupplyChain } from './supplyChain.ts';
@@ -2066,7 +2066,9 @@ export function computeTileMissingUtility(
     (civ !== undefined && civ.era >= 2 && civ.population >= 40) ||
     tier >= 3 ||
     t.level >= 3 ||
-    t.structure === 'airdock';
+    t.structure === 'airdock' ||
+    t.structure === 'crematorium' ||
+    (t.structure === 'homeless_shelter' && (civ?.era ?? 1) >= 2);
   if (needsPower && !t.powered) {
     return 'power';
   }
@@ -2693,6 +2695,8 @@ interface CivAccum {
   highValueTileCount: number;
   inclusionaryTileCount: number;
   rentStabilizedTileCount: number;
+  inclusionaryResCount: number;
+  rentStabilizedResCount: number;
   jobsAvailable: number;
   resCount: number;
   comCount: number;
@@ -2766,6 +2770,8 @@ class CivAccumState implements CivAccum {
   highValueTileCount: number;
   inclusionaryTileCount: number;
   rentStabilizedTileCount: number;
+  inclusionaryResCount: number;
+  rentStabilizedResCount: number;
   jobsAvailable: number;
   resCount: number;
   comCount: number;
@@ -2832,6 +2838,8 @@ class CivAccumState implements CivAccum {
     this.highValueTileCount = 0;
     this.inclusionaryTileCount = 0;
     this.rentStabilizedTileCount = 0;
+    this.inclusionaryResCount = 0;
+    this.rentStabilizedResCount = 0;
     this.jobsAvailable = 0;
     this.resCount = 0;
     this.comCount = 0;
@@ -3453,10 +3461,7 @@ function emitStructureStamps(
       break;
     case 'gondola_station':
     case 'funicular_station':
-      if (t.powered !== false) {
-        stampField(cx, cy, scaleStampRadius(5, svcRadMult), transitGrid, 54 * svcPeakMult, oid);
-        stampField(cx, cy, scaleStampRadius(4, svcRadMult), lvBonusGrid, 14 * svcPeakMult);
-      }
+      // Aerial coverage and scenic LV are stamped from active non-windHold lines in stampAerialTransitGrids.
       break;
     case 'bike_share_dock':
       if (t.powered !== false) {
@@ -3714,10 +3719,14 @@ function emitStructureStamps(
       }
       break;
     case 'crematorium':
-      stampField(cx, cy, 3, pollGrid, 4 * cleanAirMult);
+      if (t.powered && t.watered) {
+        stampField(cx, cy, 3, pollGrid, 4 * cleanAirMult);
+      }
       break;
     case 'homeless_shelter':
-      stampField(cx, cy, 3, lvBonusGrid, 4);
+      if (t.watered && ((owner?.era ?? 1) < 2 || t.powered)) {
+        stampField(cx, cy, 3, lvBonusGrid, 4);
+      }
       break;
     case 'aqueduct':
       stampField(x, y, 3, lvBonusGrid, 14);
@@ -3859,7 +3868,7 @@ export function evaluateCitySystems(
   // AD9: an el-rail viaduct never meets ground track directly; insert / repair / drop ramps first (only recomputed
   // when the rail / deck topology changed).
   syncElRailRamps(ctx as ElRailRampSyncSource);
-  const aerialResult = evaluateAerialTransitNetwork(ctx);
+  evaluateAerialTransitNetwork(ctx);
   let borderHsrLinksByCiv = new Map<number, number>();
   const bikeShareMask = computeBikeShareCoverage(tiles);
   const parkCapCountByCiv = new Map<number, number>();
@@ -4472,6 +4481,7 @@ export function evaluateCitySystems(
   }
   };
   seedEmittersPass();
+  stampAerialTransitGrids(ctx, transitGrid, lvBonusGrid, MAP_SIZE);
   fillOwnerRowsThrough(MAP_SIZE - 1);
   stampCurationLandValuePass(ctx, ownedTiles, lvBonusGrid);
 
@@ -6159,7 +6169,8 @@ export function evaluateCitySystems(
       const ownerDeals = owner ? dealsByCiv.get(owner.id)! : null;
       const dealPoll = ownerDeals && st !== 'none' ? ownerDeals.pollDelta : 0;
       const dealTransit = ownerDeals && st !== 'none' ? Math.round(ownerDeals.transitBoost * 0.8) : 0;
-      const rawPoll = Math.round(pollGrid[idx] + dealPoll);
+      const blessedScrub = (t.blessedTimer ?? 0) > 0 ? 18 : 0;
+      const rawPoll = Math.round(pollGrid[idx] + dealPoll - blessedScrub);
       const poll = rawPoll < 0 ? 0 : rawPoll > 100 ? 100 : rawPoll;
       // -0 (Math.round of a tiny negative stamp sum) is stored as +0: the same number to every reader (no code divides
       // by pollution, and JSON saves write both as 0), but a single -0 makes V8 keep the field as a boxed double on
@@ -6483,9 +6494,15 @@ export function evaluateCitySystems(
         }
         if (d?.policies.inclusionaryZoning && t.elevation > 0) {
           acc.inclusionaryTileCount++;
+          if (getStructureZoneCategory(t.structure) === 'residential' || t.structure === 'loft_apartments') {
+            acc.inclusionaryResCount++;
+          }
         }
         if (d?.policies.rentStabilization && t.elevation > 0) {
           acc.rentStabilizedTileCount++;
+          if (getStructureZoneCategory(t.structure) === 'residential' || t.structure === 'loft_apartments') {
+            acc.rentStabilizedResCount++;
+          }
         }
       }
 
@@ -7060,7 +7077,9 @@ export function evaluateCitySystems(
       (r) => r.kind === 'cross_border_hsr' && r.succeeded && r.participantCivIds.includes(civ.id)
     ).length;
     civ.hsrBorderLinks = (borderHsrLinksByCiv.get(civ.id) ?? 0) + mpHsrLinks;
-    civ.aerialRiders = aerialResult.ridersByCiv.get(civ.id) ?? 0;
+    civ.aerialRiders = (ctx.aerialLines ?? [])
+      .filter((l) => l.ownerCivId === civ.id && !l.windHold)
+      .reduce((s, l) => s + (l.riders ?? 0), 0);
     civ.emissionsSavedPct = microSummary.emissionsSavedPct;
     civ.bikeLaneTiles = microSummary.bikeLaneTiles;
     civ.bikeShareDocks = microSummary.bikeShareDocks;
@@ -7076,10 +7095,16 @@ export function evaluateCitySystems(
 
     const foodConsumedPerTick =
       safePop <= 24 ? 0 : Number(((safePop - 24) * 0.045).toFixed(2));
-    const inclusionaryShare =
+    const inclusionaryLandShare =
       acc.landTileCount > 0 ? acc.inclusionaryTileCount / acc.landTileCount : 0;
-    const rentStabShare =
+    const rentStabLandShare =
       acc.landTileCount > 0 ? acc.rentStabilizedTileCount / acc.landTileCount : 0;
+    const inclusionaryResShare =
+      acc.resCount > 0 ? acc.inclusionaryResCount / acc.resCount : 0;
+    const rentStabResShare =
+      acc.resCount > 0 ? acc.rentStabilizedResCount / acc.resCount : 0;
+    const inclusionaryShare = Math.max(inclusionaryLandShare, inclusionaryResShare);
+    const rentStabShare = Math.max(rentStabLandShare, rentStabResShare);
     const inclusionaryTaxMult = 1 - 0.08 * inclusionaryShare - 0.06 * rentStabShare;
     const rawTaxGold = civ.taxPolicy
       ? computeSplitTaxGoldPerTick(civ, {

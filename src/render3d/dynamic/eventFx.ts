@@ -23,7 +23,7 @@ import { paradeFloatLineId } from '../../sim/spectacles.ts';
 import type { CityEvent } from '../../types.ts';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
 import { terrainSurfaceHeightAt } from '../terrainField.ts';
-import { WATER_Y } from '../coords3d.ts';
+import { WATER_Y, computeSeaLevelLift } from '../coords3d.ts';
 import { measureTopY } from '../inspectHighlight.ts';
 import { markUsedRange } from '../instanceUpload.ts';
 import { packPersonTint } from './peopleLook.ts';
@@ -619,6 +619,8 @@ export class EventFx {
       v.route = ev.route;
       v.course = ev.course;
       v.winner = ev.winner;
+      v.isBlockbuster = ev.isBlockbuster;
+      v.exhibitionTheme = ev.exhibitionTheme;
       if (ev.kind === 'parade') people += this.drawParade(state, mesh, v, info, timeSec, nightFactor, tx, tz, cullR, emitter);
       else if (ev.kind === 'regatta') this.drawRegatta(state, mesh, v, info, timeSec, nightFactor);
       else if (ev.kind === 'drone_show') {
@@ -697,7 +699,8 @@ export class EventFx {
     if (showActive(info.show, t)) {
       if (ev.kind === 'harbor_fireworks') {
         const bay = findBayFireworkPoint(tiles, ev.x, ev.y, ev.w, ev.h);
-        this.drawFireworks(ev.id, bay.wx, bay.overWater ? WATER_Y : gy, bay.wz, info.show, fade, t, nf, bay.overWater);
+        const bayWaterY = WATER_Y + computeSeaLevelLift(state.seaLevelCm);
+        this.drawFireworks(ev.id, bay.wx, bay.overWater ? bayWaterY : gy, bay.wz, info.show, fade, t, nf, bay.overWater);
       } else {
         this.drawFireworks(ev.id, cx, gy, cz, info.show, fade, t, nf, false);
       }
@@ -954,6 +957,7 @@ export class EventFx {
     const weight = (ev.phase === 'announced' ? 0.3 + 0.7 * smooth(0, 0.6, ev.phaseProgress) : 1) * fade;
     const g = EVENT_STYLE.regatta.glow;
     const add = this.add;
+    const waterY = WATER_Y + computeSeaLevelLift(state.seaLevelCm);
 
     const alpha = this.alpha;
     // -- the racing line: a faint dotted track between the marks with a light running along it in the race direction, so the
@@ -965,7 +969,7 @@ export class EventFx {
       const d = (i + 0.5) * spacing;
       polylineAt(loop, d, this.gatePose);
       const run = 0.55 + 0.45 * Math.sin(d * 1.1 - t * 3);
-      add.add(this.gatePose.x, WATER_Y + 0.025, this.gatePose.z, 0.04, 0.04, lineA * run, EVENT_FX_KIND.flatDisc, 0, g.r, g.g, g.b);
+      add.add(this.gatePose.x, waterY + 0.025, this.gatePose.z, 0.04, 0.04, lineA * run, EVENT_FX_KIND.flatDisc, 0, g.r, g.g, g.b);
     }
     // -- buoys: a lit float with a mast, a pennant and a ring round the mark where boats turn (blinking at night); the
     //    start mark is green, the others orange so the line of buoys reads as a course
@@ -978,13 +982,13 @@ export class EventFx {
       const lamp = (0.6 + 0.4 * nf) * blink * weight;
       const c = start ? BUOY_START_COLOUR : BUOY_MARK_COLOUR;
       // the float on the water (this is the marker at the mark's tile centre) and a lamp on top of its mast
-      add.add(bx, WATER_Y + 0.05, bz, 0.09, 0.09, lamp, EVENT_FX_KIND.disc, 0, c.r, c.g, c.b);
-      add.add(bx, WATER_Y + 0.02, bz, 0.016, 0.3, 0.55 * weight, EVENT_FX_KIND.beam, 0, c.r, c.g, c.b);
-      add.add(bx, WATER_Y + 0.33, bz, 0.05, 0.05, lamp, EVENT_FX_KIND.disc, 0, c.r, c.g, c.b);
-      alpha.add(bx, WATER_Y + 0.33, bz, 0.05, 0.1, 0.95 * weight, EVENT_FX_KIND.pennant, (i % 5) * 0.2, c.r * 0.55, c.g * 0.55, c.b * 0.55);
+      add.add(bx, waterY + 0.05, bz, 0.09, 0.09, lamp, EVENT_FX_KIND.disc, 0, c.r, c.g, c.b);
+      add.add(bx, waterY + 0.02, bz, 0.016, 0.3, 0.55 * weight, EVENT_FX_KIND.beam, 0, c.r, c.g, c.b);
+      add.add(bx, waterY + 0.33, bz, 0.05, 0.05, lamp, EVENT_FX_KIND.disc, 0, c.r, c.g, c.b);
+      alpha.add(bx, waterY + 0.33, bz, 0.05, 0.1, 0.95 * weight, EVENT_FX_KIND.pennant, (i % 5) * 0.2, c.r * 0.55, c.g * 0.55, c.b * 0.55);
       // the turning zone on the surface
-      add.add(bx, WATER_Y + 0.03, bz, 0.42, 0.42, (0.16 + 0.2 * nf) * blink * weight, EVENT_FX_KIND.flatRing, 0, g.r, g.g, g.b);
-      add.add(bx, WATER_Y + 0.03, bz, 0.3, 0.3, (0.1 + 0.2 * nf) * blink * weight, EVENT_FX_KIND.flatDisc, 0, g.r, g.g, g.b);
+      add.add(bx, waterY + 0.03, bz, 0.42, 0.42, (0.16 + 0.2 * nf) * blink * weight, EVENT_FX_KIND.flatRing, 0, g.r, g.g, g.b);
+      add.add(bx, waterY + 0.03, bz, 0.3, 0.3, (0.1 + 0.2 * nf) * blink * weight, EVENT_FX_KIND.flatDisc, 0, g.r, g.g, g.b);
     }
     // -- the start / finish gate on course[0]: two lit posts a little wider than the fleet, a line of light on the water
     //    between them and a string of bunting across the top
@@ -996,13 +1000,13 @@ export class EventFx {
     for (const side of GATE_SIDES) {
       const px = sx + gate.ax * half * side;
       const pz = sz + gate.az * half * side;
-      add.add(px, WATER_Y + 0.02, pz, 0.026, 0.62, 0.8 * weight, EVENT_FX_KIND.beam, 0, 0.9, 1.9, 0.9);
-      add.add(px, WATER_Y + 0.63, pz, 0.075, 0.075, postLit, EVENT_FX_KIND.disc, 0, 0.9, 1.9, 0.9);
-      add.add(px, WATER_Y + 0.03, pz, 0.26, 0.26, (0.25 + 0.2 * nf) * weight, EVENT_FX_KIND.flatDisc, 0, 0.5, 1.9, 0.6);
+      add.add(px, waterY + 0.02, pz, 0.026, 0.62, 0.8 * weight, EVENT_FX_KIND.beam, 0, 0.9, 1.9, 0.9);
+      add.add(px, waterY + 0.63, pz, 0.075, 0.075, postLit, EVENT_FX_KIND.disc, 0, 0.9, 1.9, 0.9);
+      add.add(px, waterY + 0.03, pz, 0.26, 0.26, (0.25 + 0.2 * nf) * weight, EVENT_FX_KIND.flatDisc, 0, 0.5, 1.9, 0.6);
     }
     for (let i = 0; i < GATE_LINE_DOTS; i++) {
       const l = ((i + 0.5) / GATE_LINE_DOTS - 0.5) * 2 * half;
-      add.add(sx + gate.ax * l, WATER_Y + 0.03, sz + gate.az * l, 0.045, 0.045, (0.3 + 0.3 * nf) * weight, EVENT_FX_KIND.flatDisc, 0, 0.8, 1.9, 0.9);
+      add.add(sx + gate.ax * l, waterY + 0.03, sz + gate.az * l, 0.045, 0.045, (0.3 + 0.3 * nf) * weight, EVENT_FX_KIND.flatDisc, 0, 0.8, 1.9, 0.9);
     }
     for (let i = 0; i < GATE_BUNTING; i++) {
       const u = (i + 0.5) / GATE_BUNTING;
@@ -1010,7 +1014,7 @@ export class EventFx {
       const sag = Math.sin(u * Math.PI);
       const c = FESTIVE[i % FESTIVE.length];
       const dim = 0.55 + 0.1 * nf;
-      alpha.add(sx + gate.ax * l, WATER_Y + 0.63 - 0.07 * sag, sz + gate.az * l, 0.05, 0.1, 0.95 * weight, EVENT_FX_KIND.pennant, (i % 5) * 0.2, c.r * dim, c.g * dim, c.b * dim);
+      alpha.add(sx + gate.ax * l, waterY + 0.63 - 0.07 * sag, sz + gate.az * l, 0.05, 0.1, 0.95 * weight, EVENT_FX_KIND.pennant, (i % 5) * 0.2, c.r * dim, c.g * dim, c.b * dim);
     }
 
     // -- the boats: poses for the fleet to draw this frame

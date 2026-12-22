@@ -52,15 +52,21 @@ export function oilChipView(civ: OilCiv, econ: OilEconomy): OilChipView {
   const has = civ.oil !== undefined;
   const pumped = has ? econ.oilPerTick : 0;
   const burned = has ? Math.min(econ.oilBurnedPerTick, stock) : 0;
-  const soldTons = has ? oilSaleForPolicy(oilOnSale(civ, econ), econ.oilRefined, civ.oilTradePolicy ?? 'export').tons : 0;
-  const salePct = Math.round(OIL_SALE_FRACTION * 100);
+  const policy = civ.oilTradePolicy ?? 'export';
+  const soldTons = has ? oilSaleForPolicy(oilOnSale(civ, econ), econ.oilRefined, policy).tons : 0;
+  const salePct = policy === 'reserve' ? 0 : Math.round((policy === 'balanced' ? OIL_SALE_FRACTION * 0.5 : OIL_SALE_FRACTION) * 100);
+  const policyText =
+    policy === 'reserve'
+      ? `Oil Policy: Reserve (0% exported — stockpiled to offset Gas Plant fuel costs).`
+      : policy === 'balanced'
+        ? `Oil Policy: Balanced (40t reserve floor, ${salePct}% of excess exported at ${OIL_PRICE_GOLD}g crude / ${OIL_REFINED_PRICE_GOLD}g refined).`
+        : `Oil Policy: Export (${salePct}% sells each tick at ${OIL_PRICE_GOLD}g crude / ${OIL_REFINED_PRICE_GOLD}g refined).`;
   const title = [
-    `Oil: your Oil Derricks pump oil, and each tick ${salePct}% of the stockpile sells for gold at ${OIL_PRICE_GOLD} gold a ton, or ${OIL_REFINED_PRICE_GOLD} with a Refinery.`,
+    policyText,
     econ.oilRefined ? 'Your Refinery is working.' : '',
-    'Gas power plants burn oil before gold, which only lowers their fuel bill.',
+    'Gas power plants burn stockpiled oil before gold to lower their fuel bill.',
     `This tick: ${pumped.toFixed(1)} tons pumped, ${burned.toFixed(1)} burned, ${soldTons.toFixed(1)} sold for +${econ.oilSalesGoldPerTick.toFixed(1)} gold.`,
     pumped > 0 ? '' : 'Build an Oil Derrick on an oil field to pump some: the Resources map layer shows where the fields are (they show dark blue).',
-    'Power plants and vehicles never need oil.',
   ]
     .filter((s) => s !== '')
     .join(' ');
@@ -80,7 +86,7 @@ export function oilChipView(civ: OilCiv, econ: OilEconomy): OilChipView {
  * stock at all (so gaining or losing the stock redraws the chip too).
  */
 export function oilStockKey(civ: OilCiv): string {
-  return civ.oil === undefined ? 'none' : String(Math.floor(civ.oil));
+  return civ.oil === undefined ? 'none' : `${Math.floor(civ.oil)}:${civ.oilTradePolicy ?? 'export'}`;
 }
 
 /**

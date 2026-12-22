@@ -17,6 +17,7 @@ const PYLON_CAP = rgb('#cbd5e1');
 const FOOTING_CONCRETE = rgb('#94a3b8');
 const CABLE_DARK = rgb('#1e293b');
 const BEACON_RED = rgb('#ff3b30');
+const BEACON_AMBER = rgb('#f59e0b');
 const FUNICULAR_BED = rgb('#6b7280');
 const FUNICULAR_RAIL = rgb('#e2e8f0');
 const FUNICULAR_RACK = rgb('#dc2626');
@@ -33,7 +34,8 @@ export class AerialLines3D {
   public update(lines: readonly AerialTransitLine[] | undefined, tiles: Tile[][], version: number): void {
     const list = lines ?? [];
     const meshCache: TerrainMeshCache = getTerrainMeshCache();
-    const sig = `${version}|${list.length}|${meshCache.builtVersion}`;
+    const holdMask = list.map((l) => (l.windHold ? '1' : '0')).join('');
+    const sig = `${version}|${list.length}|${holdMask}|${meshCache.builtVersion}`;
     if (sig === this.lastSig) return;
     this.lastSig = sig;
     this.clearMeshes();
@@ -109,14 +111,25 @@ export class AerialLines3D {
     const topY = gy + PYLON_TOWER_LIFT;
     const legH = topY - gy;
 
+    const lowerH = Math.max(0.08, (legH - 0.04) * 0.55);
+    const upperH = Math.max(0.06, legH - 0.04 - lowerH);
+    const rx = Math.cos(rotY);
+    const rz = -Math.sin(rotY);
+
     // Concrete pier footing
-    gSolid.box(px, gy - 0.04, pz, 0.16, 0.08, 0.16, FOOTING_CONCRETE, { rotY });
-    // Tapered central lattice mast + cross-arm sheave bar
-    gMetal.box(px, gy + 0.04, pz, 0.068, legH - 0.04, 0.068, PYLON_STEEL, { rotY });
+    gSolid.box(px, gy - 0.04, pz, 0.17, 0.08, 0.17, FOOTING_CONCRETE, { rotY });
+    // Tapered 2-tier lattice steel mast + cross-arm + twin bullwheel sheaves
+    gMetal.box(px, gy + 0.04, pz, 0.088, lowerH, 0.088, PYLON_STEEL, { rotY });
+    gMetal.box(px, gy + 0.04 + lowerH, pz, 0.056, upperH, 0.056, PYLON_STEEL, { rotY });
     const crossW = line.kind === 'cable_car' ? 0.44 : 0.36;
     gMetal.box(px, topY - 0.015, pz, crossW, 0.032, 0.052, PYLON_CAP, { rotY });
-    // Red warning beacon on mast crown
-    gEmis.box(px, topY + 0.025, pz, 0.026, 0.026, 0.026, BEACON_RED, { e: 2.55 });
+    for (const sgn of [-1, 1] as const) {
+      const tipX = px + sgn * crossW * 0.44 * rx;
+      const tipZ = pz + sgn * crossW * 0.44 * rz;
+      gMetal.box(tipX, topY - 0.004, tipZ, 0.022, 0.044, 0.044, CABLE_DARK, { rotY });
+    }
+    // Aviation warning beacon on mast crown (amber when paused under wind hold)
+    gEmis.box(px, topY + 0.025, pz, 0.028, 0.028, 0.028, line.windHold ? BEACON_AMBER : BEACON_RED, { e: 2.55 });
   }
 
   private emitFunicularTrack(
@@ -138,7 +151,7 @@ export class AerialLines3D {
         const pt = sampleAerialCatenary(tiles, line, s, side, (wx, wz) => groundHeightAt(meshCache, tiles, wx, wz));
         const cur: V3 = [pt.x, pt.y - 0.015, pt.z];
         if (prevC) {
-          emitCableSpan(gSolid, prevC, [cur[0], cur[1] - 0.014, cur[2]], 0.14, FUNICULAR_BED);
+          emitCableSpan(gSolid, [prevC[0], prevC[1] - 0.014, prevC[2]], [cur[0], cur[1] - 0.014, cur[2]], 0.14, FUNICULAR_BED);
           emitCableSpan(gMetal, prevC, cur, 0.018, FUNICULAR_RAIL);
         }
         prevC = cur;

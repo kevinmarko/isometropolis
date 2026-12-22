@@ -431,6 +431,8 @@ export interface WeatherFrame {
   mapVersion?: number;
   /** Suppress spontaneous lightning flashes during deterministic screenshot captures. */
   shotMode?: boolean;
+  /** Active hurricane intensity 0..1 when a coastal hurricane hits, boosting rain & overcast. */
+  hurricaneIntensity?: number;
 }
 
 export interface GradeSeasonUniforms {
@@ -565,7 +567,7 @@ export class Weather3D {
     const look = seasonLookAt(season, dbg?.season ? undefined : f.yearFrac, snowy);
     const reach = 0.55 * Math.max(f.halfW, f.halfH) + 4;
     const cellP = precipitationAt(f.weather, f.target.x, f.target.z, reach);
-    const stormP = stormIntensityAt(f.weather, f.target.x, f.target.z, reach);
+    const stormP = Math.max(stormIntensityAt(f.weather, f.target.x, f.target.z, reach), clamp01(f.hurricaneIntensity ?? 0));
     this.lightning =
       dbg?.lightning !== undefined
         ? clamp01(dbg.lightning)
@@ -593,12 +595,12 @@ export class Weather3D {
     this.winter += (winterT - this.winter) * k(0.6);
     this.autumn += (look.autumn - this.autumn) * k(0.6);
     this.frost += (look.frost - this.frost) * k(0.6);
-    const precip = Math.max(this.rain, this.snow * 0.8);
+    const precip = Math.max(this.rain, this.snow * 0.8, clamp01(f.hurricaneIntensity ?? 0) * 0.9);
     this.overcast = clamp01(precip * 0.85);
     const day = 1 - f.nightFactor;
     const cloudT = dbg?.cloud ?? clamp01(0.62 + this.overcast * 0.3) * day * (1 - this.overcast * 0.6);
     this.cloud = cloudT;
-    setMaterialsWeather(this.winter, this.wet, cloudT);
+    setMaterialsWeather(this.winter, this.wet, cloudT, this.overcast);
 
     if (grade) {
       if (grade.uAutumn) grade.uAutumn.value = this.autumn;

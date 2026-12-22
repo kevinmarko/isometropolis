@@ -70,6 +70,7 @@ export function stepDeathcareTick(
   let cemeteryCapacity = 0;
   let crematoriumRate = 0;
   let operationalCrematoria = 0;
+  let operationalCrematoriaLevelSum = 0;
   let disconnectedFacilities = 0;
   let transferringCemeteries = 0;
   let consecratedCemeteries = 0;
@@ -117,6 +118,9 @@ export function stepDeathcareTick(
         const lv = Math.max(1, Math.min(4, Math.round(t.level || 1)));
         crematoriumRate += CREMATORIUM_RATE_PER_TICK * lv * budgetMult;
         operationalCrematoria++;
+        operationalCrematoriaLevelSum += lv;
+      } else {
+        disconnectedFacilities++;
       }
     }
   }
@@ -173,9 +177,9 @@ export function stepDeathcareTick(
   let pending = Math.max(0, Number(civ.pendingDeceased ?? 0));
 
   if (advanceTick) {
-    // Transferring cemeteries empty plots into operational road-connected crematoria.
+    // Transferring cemeteries empty plots into operational road-connected crematoria (scales by crematorium level).
     if (operationalCrematoria > 0 && transferList.length > 0) {
-      let transferBudget = CREMATORIUM_TRANSFER_PER_TICK * operationalCrematoria * budgetMult;
+      let transferBudget = CREMATORIUM_TRANSFER_PER_TICK * operationalCrematoriaLevelSum * budgetMult;
       for (let i = 0; i < transferList.length && transferBudget > 0; i++) {
         const cem = transferList[i];
         const curUsed = cem.cemeteryUsed ?? 0;

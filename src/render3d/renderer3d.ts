@@ -41,7 +41,7 @@ import { getTerrainMeshCache } from '../render/sprites.ts';
 import { GEO_BLOCKS, GEO_BLOCK_SHIFT, type TerrainMeshCache, type ViewTileCorners } from '../render/terrainMesh.ts';
 import { getCameraRotation } from '../render/isoMath.ts';
 import { computeDayPhaseWeights, computeLightingRig, type DayPhaseWeights, type LightingPhase } from '../render/lighting.ts';
-import { CHUNK, CHUNKS_PER_SIDE, ELEV_UNIT, HIGHWAY_DECK_H, PX_PER_UNIT, ROAD_LIFT, WATER_Y, groundHeightAt, isWaterTile, tileBaseY } from './coords3d.ts';
+import { CHUNK, CHUNKS_PER_SIDE, ELEV_UNIT, HIGHWAY_DECK_H, PX_PER_UNIT, ROAD_LIFT, WATER_Y, computeSeaLevelLift, groundHeightAt, isWaterTile, tileBaseY } from './coords3d.ts';
 import { StreetGlowLayer } from './streetGlow.ts';
 import { syncIsoCamera } from './isoCamera.ts';
 import { applyViewYaw, visualTowardCameraDirInto } from './cameraTween.ts';
@@ -80,7 +80,7 @@ import {
   terrainSurfaceHeightAt,
   waterBitsHash,
 } from './terrainField.ts';
-import { buildWaterChunk, getWaterMaterial, setWaterCameraDir, setWaterClimate, setWaterNightReflect } from './water3d.ts';
+import { buildWaterChunk, getWaterMaterial, setWaterCameraDir, setWaterClimate, setWaterNightReflect, setWaterSeaState } from './water3d.ts';
 import { REFLECT_RADIUS, tileReflectSpec } from './water/shoreReflect.ts';
 import { buildRoadsChunk } from './roads3d.ts';
 import { computeRoadTileTopology, getBridgeSpanInfo, getRoadDeckHeightAt, surfaceRoadYAt } from './roads/splines.ts';
@@ -300,9 +300,21 @@ export function tileSig(t: Tile): number {
     (t.viaductHalt ? 128 : 0) +
     (t.sunkenHighway ? 256 : 0) +
     (t.hasBikeLane ? 512 : 0) +
-    (t.hasEncampment ? 1024 : 0);
+    (t.hasEncampment ? 1024 : 0) +
+    (t.cemeteryConsecrated ? 2048 : 0) +
+    (t.cemeteryTransferring ? 4096 : 0) +
+    (t.excavated ? 8192 : 0);
   h = (Math.imul(h, 31) + flags) | 0;
   h = (Math.imul(h, 31) + strSigId(t.parkCapStyle ?? '')) | 0;
+  h = (Math.imul(h, 31) + strSigId(t.ruinKind ?? '')) | 0;
+  if (t.structure === 'cemetery') {
+    const cap = Math.max(120, (t.level || 1) * 400);
+    const fillBucket = (t.cemeteryUsed ?? 0) <= 0 ? 0 : Math.min(3, Math.ceil(((t.cemeteryUsed ?? 0) / cap) * 3));
+    h = (Math.imul(h, 31) + fillBucket) | 0;
+  }
+  if (t.structure === 'homeless_shelter' || t.structure === 'crematorium') {
+    h = (Math.imul(h, 31) + (t.watered === false ? 0 : 1)) | 0;
+  }
   h = (Math.imul(h, 31) + ((t.bridgeGroupId ?? -1) | 0)) | 0;
   h = (Math.imul(h, 31) + ((t.ownerCivId ?? -1) | 0)) | 0;
   return h;
@@ -1536,9 +1548,11 @@ const _mhQuat = new THREE.Quaternion();
 const _mhScale = new THREE.Vector3();
 const _mhNorm = new THREE.Vector3();
 const _mhCol = new THREE.Color();
+const _mhEmpCol = new THREE.Color();
+const _mhWhite = new THREE.Color(0xffffff);
 
 export function buildMiracleHighlightInstances(
-  state: Pick<WorldState, 'tiles' | 'miracleHighlights'>,
+  state: Pick<WorldState, 'tiles' | 'miracleHighlights'> & { seaLevelCm?: number },
   mesh: TerrainMeshCache,
   tileMatrices: Float32Array,
   tileColors: Float32Array,
@@ -1552,6 +1566,7 @@ export function buildMiracleHighlightInstances(
     return { tileCount: 0, ringCount: 0 };
   }
   const tiles = state.tiles;
+  const waterY = WATER_Y + computeSeaLevelLift(state.seaLevelCm);
   let tileCount = 0;
   let ringCount = 0;
 
@@ -1559,9 +1574,9 @@ export function buildMiracleHighlightInstances(
     const cx = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(wx)));
     const cz = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(wz)));
     const t = tiles[cz]?.[cx];
-    if (t && isWaterTile(t)) return WATER_Y;
+    if (t && isWaterTile(t)) return waterY;
     // Natural hills are relief-lifted in 3D; sample the rendered surface so highlights sit on top of it.
-    return Math.max(WATER_Y, terrainSurfaceHeightAt(mesh, tiles, wx, wz));
+    return Math.max(waterY, terrainSurfaceHeightAt(mesh, tiles, wx, wz));
   };
 
   for (let i = 0; i < highlights.length; i++) {
@@ -1628,6 +1643,19 @@ export function buildMiracleHighlightInstances(
       ringColors[cOff + 2] = _mhCol.b;
       ringAlphas[ringCount] = ringAlpha;
       ringCount++;
+      if (mh.empowered && ringCount < MAX_MIRACLE_RINGS) {
+        const pulseScale = rScale * (1.18 + 0.06 * Math.sin((1 - tNorm) * Math.PI * 3));
+        _mhScale.set(pulseScale, 1, pulseScale);
+        _mhMat.compose(_mhPos, _mhQuat, _mhScale);
+        _mhMat.toArray(ringMatrices, ringCount * 16);
+        _mhEmpCol.copy(_mhCol).lerp(_mhWhite, 0.35);
+        const eOff = ringCount * 3;
+        ringColors[eOff] = _mhEmpCol.r;
+        ringColors[eOff + 1] = _mhEmpCol.g;
+        ringColors[eOff + 2] = _mhEmpCol.b;
+        ringAlphas[ringCount] = ringAlpha * 0.65;
+        ringCount++;
+      }
     }
   }
 
@@ -2937,7 +2965,7 @@ void main() {
       transparent: true,
       depthWrite: false,
       depthTest: true,
-      blending: THREE.NormalBlending,
+      blending: softTile ? THREE.NormalBlending : THREE.AdditiveBlending,
       side: THREE.DoubleSide,
       polygonOffset: true,
       polygonOffsetFactor: -3,
@@ -4205,6 +4233,15 @@ void main() {
     const halfH = vh / 2 / (cam.zoom * PX_PER_UNIT);
     const halfExtent = Math.max(halfW, halfH);
     const nf = this.updateLighting(dayTime, 'Summer', visualTarget, rot, halfH, viewYaw);
+    const activeDis = state.activeDisaster;
+    const hurricaneIntensity =
+      activeDis?.kind === 'hurricane'
+        ? activeDis.stage === 'impact'
+          ? 1.0
+          : activeDis.stage === 'warning'
+            ? 0.55
+            : 0.25
+        : 0;
     // weather-sky: rain/snow/fog particles, wet+snow+cloud-shadow uniforms, seasonal grade (fx/weather3d.ts).
     const weatherDpr = this.composer ? this.getTierComposerDpr() : this.renderer.getPixelRatio();
     const overcast = this.weather.update(
@@ -4218,9 +4255,11 @@ void main() {
         tiles: state.tiles,
         mapVersion: (state.renderFullDirtyVersion ?? 0) * 1000003 + (state.structureDirtyVersion ?? 0),
         shotMode: this.resolutionHold,
+        hurricaneIntensity,
       },
       this.grade?.uniforms
     );
+    setWaterSeaState(state.seaLevelCm, Math.min(1, Math.max(hurricaneIntensity, this.weather.rain * 0.65)));
     this.seasonalParticles.update(
       state,
       opts.seasonOverride,

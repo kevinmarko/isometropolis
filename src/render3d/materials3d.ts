@@ -94,6 +94,7 @@ const wxUniforms = {
   uWinter: { value: 0 }, // 0..1 snow cover on up-facing surfaces
   uWet: { value: 0 }, // 0..1 rain wetness (darker + sheen on roads, puddles on flat ground)
   uCloud: { value: 0 }, // 0..1 strength of drifting cloud shadows
+  uOvercast: { value: 0 }, // 0..1 true cloud/storm overcast (suppresses clear-sky glints & canopy SSS)
   uLightning: { value: 0 }, // 0..1 transient storm lightning flash glints on wet asphalt/puddles
   uSurfaceGrain: surfaceGrainUniform, // 0..1 close-zoom procedural asphalt/masonry/terrain micro-grain
   uWxNight: nightUniform,
@@ -105,10 +106,11 @@ export function getWeatherUniforms(): typeof wxUniforms {
   return wxUniforms;
 }
 
-export function setMaterialsWeather(winter: number, wet: number, cloud: number): void {
+export function setMaterialsWeather(winter: number, wet: number, cloud: number, overcast = 0): void {
   wxUniforms.uWinter.value = winter;
   wxUniforms.uWet.value = wet;
   wxUniforms.uCloud.value = cloud;
+  wxUniforms.uOvercast.value = Number.isFinite(overcast) ? Math.min(1, Math.max(0, overcast)) : 0;
 }
 
 /** Feeds transient storm lightning flash intensity `[0..1]` for wet-road & puddle specular glints. */
@@ -120,6 +122,7 @@ const WX_VERT_DECL = 'varying vec3 vWxPos;';
 const WX_FRAG_DECL = `uniform float uWinter;
 uniform float uWet;
 uniform float uCloud;
+uniform float uOvercast;
 uniform float uLightning;
 uniform float uSurfaceGrain;
 uniform float uWxNight;
@@ -351,7 +354,7 @@ function patchEmissive(mat: THREE.MeshStandardMaterial, glow: THREE.Color, stren
     shader.uniforms.uReflect = { value: reflect };
     if (reflect > 0) {
       shader.uniforms.uGlassSheen = glassSheenUniform;
-      shader.uniforms.uGlassCloud = wxUniforms.uCloud;
+      shader.uniforms.uGlassCloud = wxUniforms.uOvercast;
     }
     shader.uniforms.uHour = hourUniform;
     shader.uniforms.uLcdTime = timeUniform;
@@ -568,7 +571,7 @@ export function getTreeMaterial(): THREE.MeshStandardMaterial {
             'if (uWind > 0.001 && vCanopy > 0.01) {',
             '  vec3 wP = (modelMatrix * vec4(transformed, 1.0)).xyz;',
             '  float g1 = sin(uTreeTime * 1.45 + dot(wP.xz, vec2(0.45, 0.31)));',
-            '  float g2 = sin(uTreeTime * 2.90 + dot(wP.xz, vec2(1.30, -0.95)));',
+            '  float g2 = sin(uTreeTime * 2.90 + dot(wP.xz, vec2(0.68, -0.52)));',
             '  float amp = vCanopy * vCanopy * (0.014 + 0.032 * uWind);',
             '  transformed.x += (g1 * 0.72 + g2 * 0.28) * amp;',
             '  transformed.z += (g1 * 0.42 - g2 * 0.36) * amp;',
@@ -584,7 +587,7 @@ export function getTreeMaterial(): THREE.MeshStandardMaterial {
             'if (vCanopy > 0.25 && uTreeNight < 0.98) {',
             '  vec3 trUp = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);',
             '  float upF = clamp(dot(normal, trUp), 0.0, 1.0);',
-            '  float sss = vCanopy * smoothstep(0.25, 0.85, upF) * (1.0 - uTreeNight) * (1.0 - uCloud * 0.55) * 0.13;',
+            '  float sss = vCanopy * smoothstep(0.25, 0.85, upF) * (1.0 - uTreeNight) * (1.0 - uOvercast * 0.65) * 0.13;',
             '  reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1.14, 1.18, 0.68) * sss;',
             '}',
           ].join('\n')

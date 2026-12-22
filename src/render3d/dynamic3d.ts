@@ -428,7 +428,7 @@ export class DynamicLayer3D {
     this.pedestrians.update(state, mesh, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, deferRebuild, this.activeCounts.pedestrian);
 
     this.birds.update(state.tiles, timeSec, nightFactor, target.x, target.z, cullR);
-    this.boats.update(state.tiles, timeSec, target.x, target.z, cullR, this.emitter, state.season);
+    this.boats.update(state.tiles, timeSec, target.x, target.z, cullR, this.emitter, state.season, state.seaLevelCm ?? 0);
     this.balloons.update(state, mesh, timeSec, nightFactor, target.x, target.z, cullR, this.emitter);
     this.beams.update(state, timeSec, nightFactor, target.x, target.z, cullR);
     this.themeParkRides.update(state, timeSec, nightFactor, target.x, target.z, cullR, this.emitter);

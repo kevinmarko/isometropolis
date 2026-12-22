@@ -29,6 +29,10 @@ export interface Batches {
   beam?: GeoBatch;
   /** Wind-animated fluttering flag cloth (see `ChunkBatches.flag`). */
   flag?: GeoBatch;
+  /** Animated foliage LOD batch shared with vegetation (`ChunkBatches.treeNear`). */
+  treeNear?: GeoBatch;
+  /** Far simplified foliage silhouette batch (`ChunkBatches.treeFar`). */
+  treeFar?: GeoBatch;
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -444,14 +448,17 @@ export class Frame {
     const q = this.p(u, y, v);
     const baseCol = pick(TREE_COLS, h);
     const col = conifer ? shade(baseCol, 0.8) : seasonalLeafCol(baseCol, lotSeasonNow, lotSnowyNow, Math.round(h * 97 + q[0] * 3 + q[2] * 5));
-    // LOD: full tree near, the vegetation far silhouette when zoomed out (same as wild trees).
+    // LOD: route building-lot trees through `treeNear` (with wind sway 0.55) + `treeFar` silhouette when present.
     const sb = this.b.s;
-    const near = sb.lodNear && !sb.sink ? sb.lodNear : sb;
-    if (conifer) emitConifer(near, q[0], q[1], q[2], s, col);
-    else emitBroadleafTree(near, q[0], q[1], q[2], s, col);
-    if (near !== sb && sb.lodFar) {
-      if (conifer) emitFarConifer(sb.lodFar, q[0], q[1], q[2], s, col);
-      else emitFarBroadleaf(sb.lodFar, q[0], q[1], q[2], s, col);
+    const useTreeLayer = Boolean(this.b.treeNear && !sb.sink);
+    const near = useTreeLayer ? this.b.treeNear! : sb.lodNear && !sb.sink ? sb.lodNear : sb;
+    const sway = useTreeLayer ? 0.55 : 0;
+    if (conifer) emitConifer(near, q[0], q[1], q[2], s, col, sway);
+    else emitBroadleafTree(near, q[0], q[1], q[2], s, col, false, sway);
+    const far = useTreeLayer ? this.b.treeFar : sb.lodFar;
+    if (near !== sb && far) {
+      if (conifer) emitFarConifer(far, q[0], q[1], q[2], s, col);
+      else emitFarBroadleaf(far, q[0], q[1], q[2], s, col);
     }
   }
 }

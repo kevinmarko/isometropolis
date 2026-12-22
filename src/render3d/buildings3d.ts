@@ -34,6 +34,7 @@ import {
   bench,
   damagedAccents,
   detail,
+  farOnly,
   fireAccents,
   fountain,
   frontRot,
@@ -230,7 +231,16 @@ function buildParkFurniture(lot: Lot): void {
 
 export function buildBuildingsChunk(ctx: ChunkBuildContext): void {
   const { state, tiles, mesh, x0, y0, x1, y1, season, batches } = ctx;
-  const b = { s: batches.solid, e: batches.emissive, g: batches.glass, m: batches.metal, beam: batches.beam, flag: batches.flag };
+  const b = {
+    s: batches.solid,
+    e: batches.emissive,
+    g: batches.glass,
+    m: batches.metal,
+    beam: batches.beam,
+    flag: batches.flag,
+    treeNear: batches.treeNear,
+    treeFar: batches.treeFar,
+  };
   const districtThemes = new Map<number, DistrictArchTheme>();
   // [feat-district-identity] districts whose specialty draws street props (Arts, Financial, Waterfront, Night Market)
   const identityDistricts = new Map<number, DistrictSpecialization>();
@@ -271,7 +281,12 @@ export function buildBuildingsChunk(ctx: ChunkBuildContext): void {
       for (const sock of collectLotRailSockets(tiles, tx, ty, sz.w, sz.h)) {
         railWorld[sock.worldSide] = true;
       }
-      const unpowered = t.missingUtility === 'power' || t.missingUtility === 'road' || t.powered === false;
+      const unpowered =
+        t.missingUtility === 'power' ||
+        t.missingUtility === 'water' ||
+        t.missingUtility === 'road' ||
+        t.powered === false ||
+        ((t.structure === 'homeless_shelter' || t.structure === 'crematorium') && t.watered === false);
       const abandoned = isAbandonedLook(t);
       const damaged = t.maxHp > 0 && t.hp < t.maxHp * 0.45;
       const scorched = t.onFire > 0;
@@ -386,21 +401,32 @@ export function buildBuildingsChunk(ctx: ChunkBuildContext): void {
 }
 
 function emitEncampmentTents(lot: Lot): void {
-  const { f } = lot;
+  const { f, hu, hv, lit } = lot;
   const s = f.b.s;
   const tentColors = [rgb('#4b7fa8'), rgb('#7c8754'), rgb('#b8895a')];
+  const minX = -hu + 0.16;
+  const maxX = hu - 0.17;
+  const minZ = -hv + 0.16;
+  const maxZ = hv - 0.17;
   const spots: readonly [number, number][] = [
-    [-0.18, -0.15],
-    [0.18, -0.1],
-    [-0.08, 0.18],
+    [minX, minZ],
+    [maxX, minZ],
+    [minX, maxZ],
   ];
   detail(f, () => {
     for (let i = 0; i < spots.length; i++) {
       const [tu, tv] = spots[i];
       const col = tentColors[(i + (lot.tx + lot.ty)) % tentColors.length];
-      // Small raised tent body + pitched ridge, strictly inside tile bounds and above ground pads
-      f.box(s, tu, 0.014, tv, 0.095, 0.032, 0.075, shade(col, 0.88));
-      f.box(s, tu, 0.046, tv, 0.07, 0.022, 0.05, col);
+      // Perimeter-placed pitched gable canvas tents clearing central park fountains/monuments
+      f.box(s, tu, 0.012, tv, 0.105, 0.01, 0.088, shade(col, 0.72));
+      f.box(s, tu, 0.022, tv, 0.095, 0.024, 0.078, shade(col, 0.88));
+      f.prismU(s, tu - 0.048, tu + 0.048, tv - 0.04, tv + 0.04, 0.046, 0.028, col, shade(col, 0.85));
+      if (i === 0 && lit > 0) {
+        f.box(f.b.e, tu + 0.036, 0.028, tv, 0.018, 0.014, 0.018, rgb('#f59e0b'), { e: 0.72 });
+      }
     }
+  });
+  farOnly(f, () => {
+    f.box(s, minX, 0.014, minZ, 0.12, 0.02, 0.11, shade(tentColors[0], 0.82));
   });
 }

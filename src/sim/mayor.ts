@@ -29,7 +29,7 @@ import { deathcareHappinessPenalty } from './deathcare.ts';
 import { FACTION_DEFS, FACTION_ORDER, applyFactionDeltas, upsertCharterBuff } from './factions.ts';
 import { getCachedHappiness } from './happiness.ts';
 import { homelessnessHappinessPenalty } from './homelessness.ts';
-import { getLatestCitySystemsReport } from './citySystems.ts';
+import { createDefaultOrdinances, getLatestCitySystemsReport } from './citySystems.ts';
 import { getActiveSpectacleEffects } from './spectacles.ts';
 
 export const ELECTION_CYCLE_PACE_YEARS = 4;
@@ -361,7 +361,10 @@ export function evaluatePromiseProgress(
       return { currentValue: rounded, met: rounded >= promise.targetValue };
     }
     case 'max_tax': {
-      const val = Math.round(civ.taxRate ?? 9);
+      const effTax = civ.taxPolicy
+        ? (civ.taxPolicy.residentialTaxPct + civ.taxPolicy.commercialTaxPct + civ.taxPolicy.industrialTaxPct) / 3
+        : (civ.taxRate ?? 9);
+      const val = Math.round(effTax);
       return { currentValue: val, met: val <= promise.targetValue };
     }
     case 'min_happiness': {
@@ -377,12 +380,23 @@ export function evaluateElectionCampaignDilemma(
 ): CivicDilemma | null {
   if (civ.id !== ctx.chosenCivId || !civ.isAlive) return null;
   if ((civ.population ?? 0) < MAYOR_ELECTION_MIN_POP) return null;
-  const py = Math.floor(Number.isFinite(ctx.paceYear) ? ctx.paceYear : 1);
-  if (py < ELECTION_CYCLE_PACE_YEARS || py % ELECTION_CYCLE_PACE_YEARS !== 0) return null;
-  if ((civ.lastCampaignPlankPaceYear ?? 0) >= py) return null;
-  if ((civ.lastElectionPaceYear ?? 0) >= py) return null;
+  const py = Math.max(1, Math.floor(Number.isFinite(ctx.paceYear) ? ctx.paceYear : 1));
+  if (py < ELECTION_CYCLE_PACE_YEARS) return null;
+  // Never overwrite an active term promise before its target election closes
+  if (civ.mayorPromise?.status === 'active' && civ.mayorPromise.targetPaceYear <= py) {
+    return null;
+  }
+  const mod = py % ELECTION_CYCLE_PACE_YEARS;
+  if (mod !== 0 && mod !== 1) return null;
+  const cycleAnchor = Math.floor(py / ELECTION_CYCLE_PACE_YEARS) * ELECTION_CYCLE_PACE_YEARS;
+  // Do not fire Year 4k plank before Year 4k's own election closes if an earlier election hasn't settled yet
+  if (mod === 0 && (civ.lastElectionPaceYear ?? 0) < py && civ.mayorPromise?.status === 'active') {
+    return null;
+  }
+  if ((civ.lastCampaignPlankPaceYear ?? 0) >= cycleAnchor) return null;
   const dilemmaId = `campaign_plank:${py}`;
   if (ctx.resolvedDilemmaIds?.includes(dilemmaId)) return null;
+  if (ctx.resolvedDilemmaIds?.includes(`campaign_plank:${cycleAnchor}`)) return null;
 
   return {
     id: dilemmaId,
@@ -419,7 +433,7 @@ export function applyCampaignPlankChoice(
   const plankId = choiceId as CampaignPlankId;
   const def = CAMPAIGN_PLANK_DEFS[plankId];
   const py = Math.max(1, Math.floor(Number.isFinite(ctx.paceYear) ? ctx.paceYear : 1));
-  const targetPaceYear = py + ELECTION_CYCLE_PACE_YEARS;
+  const targetPaceYear = Math.ceil((py + 1) / ELECTION_CYCLE_PACE_YEARS) * ELECTION_CYCLE_PACE_YEARS;
   const promise: MayorCampaignPromise = {
     plankId,
     label: def.label,
@@ -429,6 +443,8 @@ export function applyCampaignPlankChoice(
     targetPaceYear,
     metric: def.metric,
     targetValue: def.targetValue,
+    ticksTracked: 0,
+    ticksCompliant: 0,
     status: 'active',
   };
   const evalRes = evaluatePromiseProgress(ctx, civ, promise);
@@ -528,8 +544,59 @@ export function evaluateMayorApproval(
   if (activePromise && activePromise.status === 'active') {
     const prog = evaluatePromiseProgress(ctx, civ, activePromise);
     activePromise.currentValue = prog.currentValue;
-    if (civ.mayorPromise) civ.mayorPromise.currentValue = prog.currentValue;
+    if (advanceTick) {
+      activePromise.ticksTracked = (activePromise.ticksTracked ?? 0) + 1;
+      if (prog.met) activePromise.ticksCompliant = (activePromise.ticksCompliant ?? 0) + 1;
+    }
+    if (civ.mayorPromise) {
+      civ.mayorPromise.currentValue = prog.currentValue;
+      civ.mayorPromise.ticksTracked = activePromise.ticksTracked;
+      civ.mayorPromise.ticksCompliant = activePromise.ticksCompliant;
+    }
     promiseDelta = prog.met ? 3 : -2;
+  }
+
+  // Mobilize an opposition challenger 1-2 years pre-election if a promise is off-track or a faction is disgruntled
+  if (
+    advanceTick &&
+    !civ.mayorChallenger &&
+    (civ.population ?? 0) >= MAYOR_ELECTION_MIN_POP &&
+    yearsUntilElection <= 2
+  ) {
+    const offTrackPromise =
+      activePromise &&
+      activePromise.status === 'active' &&
+      ((activePromise.ticksTracked ?? 0) >= 3
+        ? (activePromise.ticksCompliant ?? 0) / Math.max(1, activePromise.ticksTracked ?? 1) < 0.55
+        : !evaluatePromiseProgress(ctx, civ, activePromise).met);
+    if (offTrackPromise && activePromise) {
+      civ.mayorChallenger = generateOppositionChallenger(
+        2026 + civ.id,
+        paceYear,
+        activePromise.factionId,
+        `Off-track promise: ${activePromise.label}`,
+        7
+      );
+    } else if (civ.factions) {
+      let lowestFid: FactionId | null = null;
+      let lowestApp = 42;
+      for (const fid of FACTION_ORDER) {
+        const app = civ.factions[fid]?.approval ?? 62;
+        if (app < lowestApp) {
+          lowestApp = app;
+          lowestFid = fid;
+        }
+      }
+      if (lowestFid) {
+        civ.mayorChallenger = generateOppositionChallenger(
+          2026 + civ.id,
+          paceYear,
+          lowestFid,
+          `${FACTION_DEFS[lowestFid].name} discontent (${Math.round(lowestApp)}%)`,
+          5
+        );
+      }
+    }
   }
   const challengerDrag = civ.mayorChallenger ? Math.round(civ.mayorChallenger.strength * 0.35) : 0;
 
@@ -650,7 +717,11 @@ export function stepMayorElectionAtPaceYear(
   if (promise && promise.status === 'active' && promise.targetPaceYear <= closingPaceYear) {
     const evalRes = evaluatePromiseProgress(ctx, civ, promise);
     promise.currentValue = evalRes.currentValue;
-    if (evalRes.met) {
+    const tracked = promise.ticksTracked ?? 0;
+    const compliant = promise.ticksCompliant ?? 0;
+    const sustainedMet =
+      tracked >= 4 ? evalRes.met && compliant / tracked >= 0.6 : evalRes.met;
+    if (sustainedMet) {
       promise.status = 'kept';
       civ.promisesKept = (civ.promisesKept ?? 0) + 1;
       promiseBonus = 7;
@@ -744,13 +815,16 @@ export function stepMayorElectionAtPaceYear(
 
     if (
       Array.isArray(ctx.pendingDilemmas) &&
-      !ctx.activeDilemma &&
-      !ctx.resolvedDilemmaIds?.includes(`mandate_perk:${closingPaceYear}`)
+      !ctx.resolvedDilemmaIds?.includes(`mandate_perk:${closingPaceYear}`) &&
+      !ctx.pendingDilemmas.some((d) => d.id === `mandate_perk:${closingPaceYear}`)
     ) {
       const perkDilemma = buildMandatePerkDilemma(civ, closingPaceYear);
       ctx.pendingDilemmas.push(perkDilemma);
-      (ctx as WorldContext).activeDilemma = ctx.pendingDilemmas[0] ?? null;
+      if (!ctx.activeDilemma) {
+        (ctx as WorldContext).activeDilemma = ctx.pendingDilemmas[0] ?? null;
+      }
     }
+    civ.mayorMandatePerkLockedUntilYear = 0;
   } else {
     civ.mayorTermStatus = 'probation';
     ctx.addChronicle(
@@ -786,37 +860,69 @@ export function executeConfidenceVoteWithConcession(
       message: 'Confidence Votes can only be called while the administration is on Probation.',
     };
   }
+  if ((civ.confidenceVoteCooldown ?? 0) > 0) {
+    return {
+      ok: false,
+      votePct: 0,
+      won: false,
+      message: `Confidence Vote is on cooldown (${civ.confidenceVoteCooldown} ticks remaining).`,
+    };
+  }
+  civ.confidenceVoteCooldown = 8;
 
   let coalitionBoost = 0;
   let partnerLabel = '';
-  if (concessionFactionId && concessionFactionId in CONFIDENCE_CONCESSION_DEFS) {
-    const def = CONFIDENCE_CONCESSION_DEFS[concessionFactionId];
-    if (concessionFactionId === 'merchants') {
-      civ.taxRate = Math.max(5, Math.round((civ.taxRate ?? 9) - 2));
-    } else if (concessionFactionId === 'ecologists' && civ.ordinances) {
-      civ.ordinances.clean_air = true;
-    }
-    upsertCharterBuff(civ, def.buff);
-    applyFactionDeltas(civ, def.factionDeltas, 1, def.label);
-    const partnerApp = civ.factions?.[concessionFactionId]?.approval ?? 62;
+  const def =
+    concessionFactionId && concessionFactionId in CONFIDENCE_CONCESSION_DEFS
+      ? CONFIDENCE_CONCESSION_DEFS[concessionFactionId]
+      : null;
+  if (def) {
+    const partnerApp = civ.factions?.[def.factionId]?.approval ?? 62;
     coalitionBoost = partnerApp >= 70 ? 12 : partnerApp >= 55 ? 8 : 4;
-    partnerLabel = ` with ${FACTION_DEFS[concessionFactionId].name} backing`;
+    partnerLabel = ` with ${FACTION_DEFS[def.factionId].name} backing`;
   }
 
-  const report = evaluateMayorApproval(ctx, civ, [], false);
-  let factionsAtOrAbove50 = 0;
+  const preReport = evaluateMayorApproval(ctx, civ, [], false);
+  let preFactionsAt50 = 0;
   if (civ.factions) {
     for (const fid of FACTION_ORDER) {
-      if ((civ.factions[fid]?.approval ?? 0) >= 50) factionsAtOrAbove50++;
+      if ((civ.factions[fid]?.approval ?? 0) >= 50) preFactionsAt50++;
     }
   }
   const challengerDrag = civ.mayorChallenger ? Math.round(civ.mayorChallenger.strength * 0.4) : 0;
-  const coalitionStandingBonus = concessionFactionId ? coalitionBoost : factionsAtOrAbove50 >= 2 ? 0 : -10;
-  const votePct = clamp(Math.round(report.approval + coalitionStandingBonus - challengerDrag), 5, 98);
-  const won = votePct >= 50 && (Boolean(concessionFactionId) || factionsAtOrAbove50 >= 2 || report.approval >= 60);
+  const coalitionStandingBonus = def ? coalitionBoost : preFactionsAt50 >= 2 ? 0 : -10;
+  const votePct = clamp(Math.round(preReport.approval + coalitionStandingBonus - challengerDrag), 5, 98);
+  const won = votePct >= 50 && (Boolean(def) || preFactionsAt50 >= 2 || preReport.approval >= 60);
   civ.lastElectionVotePct = votePct;
 
   if (won) {
+    if (def) {
+      if (def.factionId === 'merchants') {
+        const effTax = civ.taxPolicy
+          ? Math.round((civ.taxPolicy.residentialTaxPct + civ.taxPolicy.commercialTaxPct + civ.taxPolicy.industrialTaxPct) / 3)
+          : Math.round(civ.taxRate ?? 9);
+        const newRate = Math.max(5, effTax - 2);
+        civ.taxRate = newRate;
+        if (civ.taxPolicy) {
+          civ.taxPolicy = {
+            ...civ.taxPolicy,
+            residentialTaxPct: Math.max(5, civ.taxPolicy.residentialTaxPct - 2),
+            commercialTaxPct: Math.max(5, civ.taxPolicy.commercialTaxPct - 2),
+            industrialTaxPct: Math.max(5, civ.taxPolicy.industrialTaxPct - 2),
+          };
+        }
+        civ.concessionTaxCap = { maxRate: newRate, remainingTicks: 12 };
+      } else if (def.factionId === 'ecologists') {
+        if (!civ.ordinances) {
+          civ.ordinances = { ...createDefaultOrdinances(), clean_air: true };
+        } else {
+          civ.ordinances.clean_air = true;
+        }
+        civ.concessionCleanAirLockTicks = 12;
+      }
+      upsertCharterBuff(civ, def.buff);
+      applyFactionDeltas(civ, def.factionDeltas, 1, def.label);
+    }
     const prevWins = Number.isFinite(civ.electionsWon) ? Math.max(0, Math.floor(civ.electionsWon!)) : 0;
     civ.electionsWon = Math.max(1, prevWins + 1);
     civ.mayorTermStatus = 'mandate';
@@ -832,7 +938,7 @@ export function executeConfidenceVoteWithConcession(
   }
 
   civ.mayorTermStatus = 'probation';
-  const msg = `🗳️ Confidence Vote fell short (${votePct}%). Offer a stronger coalition concession or raise faction approval.`;
+  const msg = `🗳️ Confidence Vote fell short (${votePct}%). Wait out cooldown (8t) and raise faction approval before retrying.`;
   ctx.addChronicle(msg, 'warn', civ.capital ?? undefined);
   evaluateMayorApproval(ctx, civ, [], false);
   return { ok: true, votePct, won: false, message: msg };

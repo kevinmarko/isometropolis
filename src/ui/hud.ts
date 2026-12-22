@@ -78,6 +78,7 @@ import { vacantBuildingNotice } from '../sim/vacancy.ts';
 import {
   DEITY_ASPECT_DEFS,
   MEGA_WONDER_DEFS,
+  getAspectMiracleBonus,
   getMegaWonderUnlockStatus,
   isMegaWonder,
   type MegaWonderId,
@@ -104,8 +105,9 @@ import {
 } from '../sim/utilities/power.ts';
 import { renderTrendsPanel, trendsKey } from './chronicleDashboard.ts';
 import { paintTimelapseCanvas, renderTimelapsePanelHtml, timelapseKey } from './timelapseView.ts';
-import { cemeteryLotCapacity } from '../sim/deathcare.ts';
-import { shelterLotCapacity } from '../sim/homelessness.ts';
+import { cemeteryLotCapacity, hasDeathcareRoadAccess } from '../sim/deathcare.ts';
+import { hasShelterUtilityAccess, shelterLotCapacity } from '../sim/homelessness.ts';
+import { getDepartmentBudgetMult } from '../sim/constants.ts';
 import { citizenFeedKey, renderCitizenFeedHtml } from './citizenFeedView.ts';
 import { generateCitizenFeed } from '../sim/citizenFeed.ts';
 import { isCoastalLowlandTile, isTileProtectedFromSeaLevel } from '../sim/seaLevel.ts';
@@ -2056,6 +2058,34 @@ export class HudView {
       btn.title = `${MEGA_WONDER_DEFS[mwId].name} (${MEGA_WONDER_DEFS[mwId].width}×${MEGA_WONDER_DEFS[mwId].height}) — ${status.reason}`;
     }
 
+    const miracleBtns: ToolId[] = [
+      'rain_cloud',
+      'sun_inspire',
+      'heal_shield',
+      'spark_settlers',
+      'lightning_bolt',
+      'meteor_strike',
+      'volcano',
+      'tornado',
+      'summon_avatar',
+      'spawn_kraken',
+    ];
+    for (const mid of miracleBtns) {
+      const btn = this.getBuildToolbarBtn(mid);
+      if (!btn) continue;
+      const def = TOOL_DEFS[mid];
+      const bonus = getAspectMiracleBonus(activeAspect, chosen.deityPerkTier ?? 1, mid);
+      const effectiveCost = Math.max(1, Math.round(def.faithCost * bonus.faithCostMult));
+      btn.dataset.empowered = String(bonus.empowered);
+      const costText =
+        bonus.empowered && effectiveCost < def.faithCost
+          ? `${effectiveCost}⚡ (was ${def.faithCost}⚡)`
+          : `${effectiveCost}⚡`;
+      btn.title = bonus.empowered
+        ? `${def.label} — ${costText} · ✨ ${bonus.summary}`
+        : `${def.label} (${costText}) — ${def.description}`;
+    }
+
     if (chosen.era < MAX_ERA) {
       const next = ERA_DEFS[(chosen.era + 1) as EraId];
       const lorePct = Math.min(100, (chosen.knowledge / next.knowledgeReq) * 100);
@@ -3368,11 +3398,17 @@ export class HudView {
                   primaryDeathcareTile.cemeteryTransferring ? '⏸️ Pause Transfer' : '⚱️ Transfer to Crematorium'
                 }</button>`
               : ''
-          }${
-            (primaryDeathcareTile.cemeteryUsed ?? 0) >= cemeteryLotCapacity(primaryDeathcareTile) * 0.85
-              ? `<button type="button" class="mini-btn" data-inspector-action="cemetery-consecrate" title="Consecrate full cemetery permanently as a Historic Memorial Park (+18 Land Value, -6 Smog)">🏛️ Consecrate Memorial Park</button>`
-              : ''
-          }`
+          }${(() => {
+            const usedPlots = Math.round(primaryDeathcareTile.cemeteryUsed ?? 0);
+            const capPlots = cemeteryLotCapacity(primaryDeathcareTile);
+            const reqPlots = Math.ceil(capPlots * 0.85);
+            const ready = usedPlots >= reqPlots;
+            return `<button type="button" class="mini-btn" data-inspector-action="cemetery-consecrate" ${ready ? '' : 'disabled'} title="${
+              ready
+                ? 'Consecrate full cemetery permanently as a Historic Memorial Park (+18 Land Value, -6 Smog)'
+                : `Available at 85% fill (${usedPlots}/${reqPlots} plots occupied)`
+            }">🏛️ Consecrate Memorial Park${ready ? '' : ` (${usedPlots}/${reqPlots})`}</button>`;
+          })()}`
         : '';
     const canActOnAncientRuins =
       tile.structure === 'ruins' &&
@@ -3600,42 +3636,69 @@ export class HudView {
             herdCap(habitatCount(state, tile.x, tile.y))
           )
         : '';
+    const lotHearses = state.units.filter(
+      (u) =>
+        u.hp > 0 &&
+        u.civId === tile.ownerCivId &&
+        u.role === 'hearse' &&
+        u.homeX === primaryDeathcareTile.x &&
+        u.homeY === primaryDeathcareTile.y
+    );
+    const activeLotHearseDesc =
+      lotHearses.length > 0
+        ? `${lotHearses.length} local hearse${lotHearses.length === 1 ? '' : 's'} (${lotHearses[0].hearseTask ?? 'standby'})`
+        : `${ownerCiv?.deathcareReport?.activeHearses ?? 0} city hearses`;
     const deathcareInspectorRow =
       primaryDeathcareTile.structure === 'cemetery'
-        ? row(
-            primaryDeathcareTile.cemeteryConsecrated ? '🏛️ Memorial Park' : '🪦 Burials',
-            primaryDeathcareTile.cemeteryConsecrated
-              ? `Historic Memorial Park (${Math.round(primaryDeathcareTile.cemeteryUsed ?? 0)} resting · +18 LV aura)`
-              : !primaryDeathcareTile.roadConnected
-                ? 'Needs Road Access to dispatch hearses'
-                : `${Math.round(primaryDeathcareTile.cemeteryUsed ?? 0)} / ${cemeteryLotCapacity(primaryDeathcareTile)} plots${
-                    primaryDeathcareTile.cemeteryTransferring ? ' · Transferring to Crematorium' : ''
-                  } (${ownerCiv?.deathcareReport?.activeHearses ?? 0} hearses)`
-          )
+        ? (() => {
+            const roadOk = hasDeathcareRoadAccess(state.tiles, primaryDeathcareTile);
+            const pausedTransfer =
+              Boolean(primaryDeathcareTile.cemeteryTransferring) &&
+              (ownerCiv?.deathcareReport?.crematoriumCapacityPerYear ?? 0) <= 0;
+            return row(
+              primaryDeathcareTile.cemeteryConsecrated ? '🏛️ Memorial Park' : '🪦 Burials',
+              primaryDeathcareTile.cemeteryConsecrated
+                ? `Historic Memorial Park (${Math.round(primaryDeathcareTile.cemeteryUsed ?? 0)} resting · +18 LV aura)`
+                : !roadOk
+                  ? 'Needs Road Access to dispatch hearses'
+                  : `${Math.round(primaryDeathcareTile.cemeteryUsed ?? 0)} / ${cemeteryLotCapacity(primaryDeathcareTile)} plots${
+                      pausedTransfer
+                        ? ' · ⏸️ Transfer Paused (needs operational Crematorium)'
+                        : primaryDeathcareTile.cemeteryTransferring
+                          ? ' · Transferring to Crematorium'
+                          : ''
+                    } (${activeLotHearseDesc})`
+            );
+          })()
         : primaryDeathcareTile.structure === 'crematorium'
-          ? row(
-              '⚱️ Cremation',
-              !primaryDeathcareTile.roadConnected
-                ? 'Needs Road Access'
-                : primaryDeathcareTile.powered && primaryDeathcareTile.watered
-                  ? `${ownerCiv?.deathcareReport?.crematoriumCapacityPerYear ?? 48} / yr active (${ownerCiv?.deathcareReport?.activeHearses ?? 0} hearses)`
-                  : 'Needs Power & Water'
-            )
+          ? (() => {
+              const roadOk = hasDeathcareRoadAccess(state.tiles, primaryDeathcareTile);
+              return row(
+                '⚱️ Cremation',
+                !roadOk
+                  ? 'Needs Road Access'
+                  : primaryDeathcareTile.powered && primaryDeathcareTile.watered
+                    ? `${ownerCiv?.deathcareReport?.crematoriumCapacityPerYear ?? 48} / yr active (${activeLotHearseDesc})`
+                    : 'Needs Power & Water'
+              );
+            })()
           : '';
     const shelterInspectorRow =
       tile.structure === 'homeless_shelter'
         ? (() => {
-            const shelterUtilityOk = Boolean(
-              tile.roadConnected && tile.watered && ((ownerCiv?.era ?? 1) < 2 || tile.powered)
-            );
+            const shelterUtilityOk = ownerCiv
+              ? hasShelterUtilityAccess(state.tiles, ownerCiv, tile)
+              : Boolean(tile.roadConnected && tile.watered);
+            const roadOk = hasDeathcareRoadAccess(state.tiles, tile);
             const { w, h } = getMultiTileSize(tile);
             const radius = getStructureServiceRadius('homeless_shelter', ownerCiv, tile.level ?? 1, w, h) ?? 11;
+            const healthMult = getDepartmentBudgetMult(ownerCiv, 'educationHealth', 'health');
             return row(
               '🏚️ Shelter Beds',
               shelterUtilityOk
-                ? `${shelterLotCapacity(tile)} beds · ${radius}-tile reach (${ownerCiv?.homelessnessReport?.homelessCount ?? 0} unhoused city-wide)`
+                ? `${shelterLotCapacity(tile, healthMult)} beds · ${radius}-tile reach (${ownerCiv?.homelessnessReport?.homelessCount ?? 0} unhoused city-wide)`
                 : `Inactive — needs ${[
-                    !tile.roadConnected ? 'Road' : '',
+                    !roadOk ? 'Road' : '',
                     !tile.watered ? 'Water' : '',
                     (ownerCiv?.era ?? 1) >= 2 && !tile.powered ? 'Power' : '',
                   ]

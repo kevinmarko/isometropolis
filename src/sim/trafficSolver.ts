@@ -3600,6 +3600,14 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
       transitRidership += econ.effectiveRiders;
       rawTransitFareGold += econ.fareRevenue;
     }
+    for (const al of state.aerialLines ?? []) {
+      if (al.ownerCivId !== civ.id) continue;
+      rawTransitUpkeepGold += al.operatingCost ?? 0;
+      if (!al.windHold) {
+        transitRidership += al.riders ?? 0;
+        rawTransitFareGold += al.fareRevenue ?? 0;
+      }
+    }
     const transitFareGold = Number(rawTransitFareGold.toFixed(1));
     const transitUpkeepGold = Number(rawTransitUpkeepGold.toFixed(1));
     const congestionZoneGold =

@@ -62,7 +62,7 @@ const OCEAN_MARITIME_STRUCTS: ReadonlySet<StructureType> = new Set([
   'cruise_pier',
   'marina_berth',
   'lighthouse',
-  'dock',
+  'poseidon_harbor',
 ]);
 
 const FORGE_INDUSTRY_STRUCTS: ReadonlySet<StructureType> = new Set([
@@ -70,9 +70,11 @@ const FORGE_INDUSTRY_STRUCTS: ReadonlySet<StructureType> = new Set([
   'steel_mill',
   'refinery',
   'auto_plant',
-  'forge',
+  'electronics_plant',
+  'semiconductor_fab',
+  'warehouse',
+  'freight_depot',
   'citadel',
-  'barracks',
 ]);
 
 const VERDANT_ECO_STRUCTS: ReadonlySet<StructureType> = new Set([
@@ -204,13 +206,13 @@ export interface AspectMiracleBonus {
 
 export const ASPECT_MIRACLE_NOTES: Readonly<Record<DeityAspectId, string>> = {
   sun_architect:
-    'Empowers Solar Inspiration (-20%⚡, +30 build, +20 Lore, clears smog), Chain Lightning (+2 chains, +35% dmg, spares allies), & Meteor Strike (85% Gold Ore).',
+    'Empowers Solar Inspiration (-20%⚡, +30 build, +20 Lore, scrubs smog), Chain Lightning (+2 chains, +35% dmg, spares allies), & Meteor Strike (85% Gold Ore).',
   ocean_sovereign:
     'Empowers Rain Cloud (+1.5 radius, calms storms at T2+, scrubs smog), Kraken (-20%⚡, +40% HP, +25% atk), Tornado (+radius/dur), & Sacred Ward (drains floods).',
   forge_titan:
-    'Empowers Divine Avatar (-20%⚡, +35% HP, +35–55% atk), Meteor Strike (+35% dmg, guaranteed ore), Volcano (rim gold/coal ore), & Sacred Ward (+15 build on forts/industry).',
+    'Empowers Divine Avatar (-20%⚡, +35% HP, +35–55% atk), Meteor Strike (+35% dmg, guaranteed ore), Volcano (rim gold/coal ore), & Sacred Ward (+15 build).',
   verdant_shepherd:
-    'Empowers Rain Cloud (+35 fertility, blooms barren ground at T2+), Sacred Ward (+1.5 radius, +100% heal), Spark Settlers (-20%⚡, +2 settlers), & Solar Inspiration (+25 fertility).',
+    'Empowers Rain Cloud (+35 fertility, blooms barren ground at T2+), Sacred Ward (+1.5 radius, +14s ward & +18 fertility), Spark Settlers (-20%⚡, +2 settlers), & Solar Inspiration (+25 fertility).',
 };
 
 export function getAspectMiracleBonus(
@@ -263,7 +265,7 @@ export function getAspectMiracleBonus(
         damageMult: tier >= 3 ? 1.5 : 1.35,
         extraTargets: 2,
         sparesFriendlyFire: true,
-        summary: 'Sun Architect Empowerment: +2 chain targets, higher bolt damage, spares friendly structures',
+        summary: 'Sun Architect Empowerment: +2 chain targets, higher bolt damage, spares friendly structures & units',
       };
     }
     if (tool === 'meteor_strike') {
@@ -338,7 +340,7 @@ export function getAspectMiracleBonus(
         ...base,
         empowered: true,
         oreChanceBonus: 0.75,
-        summary: 'Forge Titan Empowerment: volcanic rim leaves abundant Gold & Iron seams',
+        summary: 'Forge Titan Empowerment: volcanic rim leaves abundant Gold & Coal seams',
       };
     }
     if (tool === 'heal_shield') {
@@ -346,7 +348,7 @@ export function getAspectMiracleBonus(
         ...base,
         empowered: true,
         buildBonus: 15,
-        summary: 'Forge Titan Empowerment: Sacred Ward reinforces unfinished forts & industry (+15 build)',
+        summary: 'Forge Titan Empowerment: Sacred Ward accelerates nearby construction (+15 build)',
       };
     }
   } else if (aspect === 'verdant_shepherd') {
@@ -364,8 +366,9 @@ export function getAspectMiracleBonus(
         ...base,
         empowered: true,
         radiusBonus: 1.5,
-        durationBonus: 9,
-        summary: 'Verdant Shepherd Empowerment: wider Sacred Ward, longer blessing & full plague purge',
+        durationBonus: 14,
+        fertilityBonus: 18,
+        summary: 'Verdant Shepherd Empowerment: wider Sacred Ward, +14s blessing & +18 soil fertility',
       };
     }
     if (tool === 'spark_settlers') {

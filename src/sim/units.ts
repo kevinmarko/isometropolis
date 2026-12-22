@@ -35,6 +35,7 @@ import { isNonHostileRelation } from './regional.ts';
 import { getSeasonalModifiers } from './seasons.ts';
 import { StructureCensus, getRealtimeStructureCensus } from './structureCensus.ts';
 import { noteElementsTile } from './elements.ts';
+import { hasDeathcareRoadAccess } from './deathcare.ts';
 import { excavateRuinsTile } from './tourism.ts';
 import { isNightlifeVenue } from './nightlife.ts';
 import { isReservedDeposit } from './mineSites.ts';
@@ -4379,16 +4380,44 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
     }
 
     if (u.role === 'hearse') {
-      const homeTile = ctx.tiles[u.homeY]?.[u.homeX];
+      const isValidHearseHome = (t: Tile | undefined): boolean => {
+        if (!t || t.ownerCivId !== civ.id || t.buildProgress < 100) return false;
+        if (!hasDeathcareRoadAccess(ctx.tiles, t)) return false;
+        if (t.structure === 'cemetery') return !t.cemeteryConsecrated;
+        if (t.structure === 'crematorium') return Boolean(t.powered && t.watered);
+        return false;
+      };
+      let homeTile = ctx.tiles[u.homeY]?.[u.homeX];
+      if (!isValidHearseHome(homeTile)) {
+        const replacement = findNearestTile(ctx.tiles, u.x, u.y, 40, (t) => isValidHearseHome(t));
+        if (replacement) {
+          u.homeX = replacement.x;
+          u.homeY = replacement.y;
+          homeTile = replacement;
+        } else {
+          return false;
+        }
+      }
       if (u.state === 'return') {
         u.tx = u.homeX + 0.5;
         u.ty = u.homeY + 0.5;
         if (Math.hypot(u.tx - u.x, u.ty - u.y) <= 1.5 || moveUnit(ctx, u, dt, 2.8, 'land')) {
           if (u.carryAmount > 0 && u.hearseTask !== 'transfer') {
-            civ.pendingDeceased = Math.max(0, (civ.pendingDeceased ?? 0) - u.carryAmount);
-            if (homeTile?.structure === 'cemetery' && !homeTile.cemeteryConsecrated && !homeTile.cemeteryTransferring) {
+            if (homeTile?.structure === 'crematorium' && homeTile.powered && homeTile.watered) {
+              civ.pendingDeceased = Math.max(0, (civ.pendingDeceased ?? 0) - u.carryAmount);
+            } else if (
+              homeTile?.structure === 'cemetery' &&
+              !homeTile.cemeteryConsecrated &&
+              !homeTile.cemeteryTransferring
+            ) {
               const cap = 400 * Math.max(1, Math.min(4, Math.round(homeTile.level || 1)));
-              homeTile.cemeteryUsed = Math.min(cap, (homeTile.cemeteryUsed ?? 0) + u.carryAmount);
+              const used = homeTile.cemeteryUsed ?? 0;
+              const room = Math.max(0, cap - used);
+              const accepted = Math.min(u.carryAmount, room);
+              if (accepted > 0) {
+                homeTile.cemeteryUsed = Math.min(cap, used + accepted);
+                civ.pendingDeceased = Math.max(0, (civ.pendingDeceased ?? 0) - accepted);
+              }
             }
           }
           u.carryAmount = 0;
@@ -4432,7 +4461,8 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
                   t.ownerCivId === civ.id &&
                   t.structure === 'crematorium' &&
                   t.buildProgress >= 100 &&
-                  Boolean(t.powered && t.watered && t.roadConnected)
+                  Boolean(t.powered && t.watered) &&
+                  hasDeathcareRoadAccess(ctx.tiles, t)
               )
             )
           : null;
@@ -4441,8 +4471,10 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
           u.hearseTask = 'transfer';
           u.hearseDestX = transferSrc.x;
           u.hearseDestY = transferSrc.y;
-          u.tx = opCrem.x + 0.5;
-          u.ty = opCrem.y + 0.5;
+          // Two-leg physical haul: Crematorium-based hearses drive to transferSrc first, then return to opCrem.
+          const destTile = homeTile.structure === 'crematorium' ? transferSrc : opCrem;
+          u.tx = destTile.x + 0.5;
+          u.ty = destTile.y + 0.5;
           u.carryAmount = 2;
           u.state = 'work';
           u.stateTimer = 6.0;
@@ -4531,10 +4563,13 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
         if (u.hearseTask === 'transfer' && u.hearseDestX !== undefined && u.hearseDestY !== undefined) {
           const srcCem = ctx.tiles[u.hearseDestY]?.[u.hearseDestX];
           if (srcCem && srcCem.structure === 'cemetery' && srcCem.cemeteryTransferring && (srcCem.cemeteryUsed ?? 0) > 0) {
-            srcCem.cemeteryUsed = Math.max(0, (srcCem.cemeteryUsed ?? 0) - 2);
+            const drained = Math.min(2, srcCem.cemeteryUsed ?? 0);
+            srcCem.cemeteryUsed = Math.max(0, (srcCem.cemeteryUsed ?? 0) - drained);
             if (srcCem.cemeteryUsed <= 0) srcCem.cemeteryTransferring = false;
+            u.carryAmount = homeTile.structure === 'crematorium' ? drained : 0;
+          } else {
+            u.carryAmount = 0;
           }
-          u.carryAmount = 0;
         } else if (u.hearseTask === 'plague' && u.hearseDestX !== undefined && u.hearseDestY !== undefined) {
           const pt = ctx.tiles[u.hearseDestY]?.[u.hearseDestX];
           if (pt && pt.plagueTimer > 0) pt.plagueTimer = Math.max(0, pt.plagueTimer - 1);

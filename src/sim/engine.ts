@@ -2024,7 +2024,11 @@ export class WorldState implements WorldContext {
   public setTaxRate(civId: number, rate: number): number {
     const c = this.getCiv(civId);
     if (!c) return 9;
-    applyFlatTaxRate(c, rate); // also moves a split R/C/I policy, which is what income reads once it exists
+    const cappedRate =
+      c.concessionTaxCap && c.concessionTaxCap.remainingTicks > 0
+        ? Math.min(rate, c.concessionTaxCap.maxRate)
+        : rate;
+    applyFlatTaxRate(c, cappedRate); // also moves a split R/C/I policy, which is what income reads once it exists
     evaluateCitySystems(this, { reuseBorders: true });
     return c.taxRate;
   }
@@ -2033,6 +2037,14 @@ export class WorldState implements WorldContext {
     const c = this.getCiv(civId);
     if (!c) return false;
     if (!c.ordinances) c.ordinances = createDefaultOrdinances();
+    if (id === 'clean_air' && c.ordinances.clean_air && (c.concessionCleanAirLockTicks ?? 0) > 0) {
+      this.addChronicle(
+        `🌿 Clean Air Control is locked by coalition concession (${c.concessionCleanAirLockTicks} ticks remaining).`,
+        'warn',
+        c.capital ?? undefined
+      );
+      return true;
+    }
     c.ordinances[id] = !c.ordinances[id];
     const state = c.ordinances[id] ? 'enacted' : 'repealed';
     this.addChronicle(
@@ -2092,6 +2104,9 @@ export class WorldState implements WorldContext {
     }
     const histCap = captureForEdit(this, nearElRail ? undefined : scope);
     const nextVal = !Boolean(this.tiles[oy]?.[ox]?.historic ?? t.historic);
+    if (!nextVal && this.tiles[oy]?.[ox]?.structure === 'cemetery' && this.tiles[oy]?.[ox]?.cemeteryConsecrated) {
+      return true;
+    }
     for (let dy = 0; dy < mh; dy++) {
       for (let dx = 0; dx < mw; dx++) {
         const cell = this.tiles[oy + dy]?.[ox + dx];
@@ -2368,7 +2383,19 @@ export class WorldState implements WorldContext {
   public setTaxPolicy(partial: Partial<TaxPolicy>, civId = this.chosenCivId): TaxPolicy {
     const civ = this.getCiv(civId) ?? this.getChosenCiv();
     const cur = normalizeTaxPolicy(civ.taxPolicy, civ.taxRate ?? 9);
-    civ.taxPolicy = normalizeTaxPolicy({ ...cur, ...partial }, civ.taxRate ?? 9);
+    let next = normalizeTaxPolicy({ ...cur, ...partial }, civ.taxRate ?? 9);
+    if (civ.concessionTaxCap && civ.concessionTaxCap.remainingTicks > 0) {
+      const cap = civ.concessionTaxCap.maxRate;
+      next = normalizeTaxPolicy(
+        {
+          residentialTaxPct: Math.min(cap, next.residentialTaxPct),
+          commercialTaxPct: Math.min(cap, next.commercialTaxPct),
+          industrialTaxPct: Math.min(cap, next.industrialTaxPct),
+        },
+        civ.taxRate ?? 9
+      );
+    }
+    civ.taxPolicy = next;
     const synced = syncEffectiveTaxRate(civ);
     evaluateCitySystems(this, { reuseBorders: true, reuseSupplyChain: true });
     return synced;
@@ -2544,11 +2571,22 @@ export class WorldState implements WorldContext {
     const civ = this.getCiv(civId);
     if (!civ || !civ.isAlive || civ.mayorTermStatus !== 'mandate') return false;
     if (!(perkId in MANDATE_PERK_DEFS)) return false;
+    const lockedUntil = civ.mayorMandatePerkLockedUntilYear ?? 0;
+    if (civ.mayorMandatePerk === perkId && lockedUntil > this.paceYear) return true;
+    const revisionCost = !this.infiniteMana && lockedUntil > this.paceYear && civ.mayorMandatePerk ? 60 : 0;
+    if (revisionCost > 0) {
+      if (civ.gold < revisionCost) {
+        this.addChronicle(`Need ${revisionCost}🪙 to revise an active Mandate Charter mid-term.`, 'warn', civ.capital ?? undefined);
+        return false;
+      }
+      civ.gold -= revisionCost;
+    }
     civ.mayorMandatePerk = perkId;
+    civ.mayorMandatePerkLockedUntilYear = (Math.floor(Math.max(0, this.paceYear) / 4) + 1) * 4;
     evaluateMayorApproval(this, civ, [], false);
     evaluateCitySystems(this, { reuseBorders: true });
     this.addChronicle(
-      `🏛️ Mandate Perk activated: ${MANDATE_PERK_DEFS[perkId].label} (${MANDATE_PERK_DEFS[perkId].shortLabel}).`,
+      `🏛️ Mandate Perk activated: ${MANDATE_PERK_DEFS[perkId].label} (${MANDATE_PERK_DEFS[perkId].shortLabel})${revisionCost > 0 ? ` (-${revisionCost}🪙 charter fee)` : ''}.`,
       'good',
       civ.capital ?? undefined
     );
@@ -3289,6 +3327,7 @@ export class WorldState implements WorldContext {
         if (t.ownerCivId !== null && t.ownerCivId !== chosenId) return false;
         // Only the raised deck or Big Dig park cap comes down on this click, so the structure/road beneath stays
         if (isViaductOverhead(t, this.tiles) || isHsrDeck(t) || isHighwayOverpass(t) || (t.sunkenHighway && Boolean(t.parkCapStyle))) return true;
+        if (t.structure === 'cemetery' && t.cemeteryConsecrated) return false;
         if (t.structure === 'town_hall' && t.ownerCivId === chosenId) {
           // Counted fresh each time: a drag that clears one hall must not then clear the last.
           let ownHalls = 0;
@@ -5611,6 +5650,16 @@ export class WorldState implements WorldContext {
     for (const civ of this.civs) {
       if (!civ.isAlive) continue;
       tickSpectacleAfterglows(civ);
+      if ((civ.confidenceVoteCooldown ?? 0) > 0) {
+        civ.confidenceVoteCooldown = Math.max(0, (civ.confidenceVoteCooldown ?? 0) - 1);
+      }
+      if (civ.concessionTaxCap && civ.concessionTaxCap.remainingTicks > 0) {
+        const rem = civ.concessionTaxCap.remainingTicks - 1;
+        civ.concessionTaxCap = rem > 0 ? { ...civ.concessionTaxCap, remainingTicks: rem } : null;
+      }
+      if ((civ.concessionCleanAirLockTicks ?? 0) > 0) {
+        civ.concessionCleanAirLockTicks = Math.max(0, (civ.concessionCleanAirLockTicks ?? 0) - 1);
+      }
       if (civ.deityAspect) {
         const tier = this.computeDeityPerkTier(civ);
         civ.deityPerkTier = Math.max(civ.deityPerkTier ?? 1, tier);
@@ -12475,6 +12524,19 @@ export class WorldState implements WorldContext {
           typeof c.promisesBroken === 'number' && Number.isFinite(c.promisesBroken)
             ? Math.max(0, Math.floor(c.promisesBroken))
             : 0,
+        confidenceVoteCooldown:
+          typeof c.confidenceVoteCooldown === 'number' && Number.isFinite(c.confidenceVoteCooldown)
+            ? Math.max(0, Math.floor(c.confidenceVoteCooldown))
+            : 0,
+        concessionTaxCap: c.concessionTaxCap ? { ...c.concessionTaxCap } : undefined,
+        concessionCleanAirLockTicks:
+          typeof c.concessionCleanAirLockTicks === 'number' && Number.isFinite(c.concessionCleanAirLockTicks)
+            ? Math.max(0, Math.floor(c.concessionCleanAirLockTicks))
+            : 0,
+        mayorMandatePerkLockedUntilYear:
+          typeof c.mayorMandatePerkLockedUntilYear === 'number' && Number.isFinite(c.mayorMandatePerkLockedUntilYear)
+            ? Math.max(0, Math.floor(c.mayorMandatePerkLockedUntilYear))
+            : 0,
         spectacleAfterglows: Array.isArray(c.spectacleAfterglows)
           ? c.spectacleAfterglows.map((ag) => ({ ...ag }))
           : undefined,
@@ -12996,6 +13058,22 @@ export class WorldState implements WorldContext {
         promisesBroken:
           typeof c.promisesBroken === 'number' && Number.isFinite(c.promisesBroken)
             ? Math.max(0, Math.floor(c.promisesBroken))
+            : 0,
+        confidenceVoteCooldown:
+          typeof c.confidenceVoteCooldown === 'number' && Number.isFinite(c.confidenceVoteCooldown)
+            ? Math.max(0, Math.floor(c.confidenceVoteCooldown))
+            : 0,
+        concessionTaxCap:
+          c.concessionTaxCap && typeof c.concessionTaxCap === 'object' && c.concessionTaxCap.remainingTicks > 0
+            ? { ...c.concessionTaxCap }
+            : undefined,
+        concessionCleanAirLockTicks:
+          typeof c.concessionCleanAirLockTicks === 'number' && Number.isFinite(c.concessionCleanAirLockTicks)
+            ? Math.max(0, Math.floor(c.concessionCleanAirLockTicks))
+            : 0,
+        mayorMandatePerkLockedUntilYear:
+          typeof c.mayorMandatePerkLockedUntilYear === 'number' && Number.isFinite(c.mayorMandatePerkLockedUntilYear)
+            ? Math.max(0, Math.floor(c.mayorMandatePerkLockedUntilYear))
             : 0,
         spectacleAfterglows: Array.isArray(c.spectacleAfterglows)
           ? c.spectacleAfterglows

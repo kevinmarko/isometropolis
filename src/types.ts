@@ -1227,6 +1227,8 @@ export interface MayorCampaignPromise {
   metric: CampaignPromiseMetric;
   targetValue: number;
   currentValue?: number;
+  ticksTracked?: number;
+  ticksCompliant?: number;
   status: 'active' | 'kept' | 'broken';
 }
 
@@ -1281,6 +1283,8 @@ export interface BilateralStanding {
   carbonTariffActive?: boolean;
   /** (saved) Ticks remaining before another archaeological relic swap with this partner. */
   relicSwapCooldown?: number;
+  /** (saved) Ticks remaining before signing a new Climate Accord after cancelling one. */
+  climateAccordCooldown?: number;
 }
 
 export interface RegionalCompetitionProfile {
@@ -2545,6 +2549,14 @@ export interface Civilization {
   promisesKept?: number;
   /** (saved) Count of broken campaign promises. */
   promisesBroken?: number;
+  /** (saved) Cooldown ticks before another Confidence Vote can be called. */
+  confidenceVoteCooldown?: number;
+  /** (saved) Temporary tax cap enforced after a Merchant Confidence Vote concession. */
+  concessionTaxCap?: { maxRate: number; remainingTicks: number } | null;
+  /** (saved) Ticks remaining where Clean Air ordinance cannot be repealed after an Ecologist concession. */
+  concessionCleanAirLockTicks?: number;
+  /** (saved) Pace year until which the selected Mandate Perk is locked without paying a revision fee. */
+  mayorMandatePerkLockedUntilYear?: number;
   /** (saved) Active post-spectacle Tourism, Happiness, and Mayor Approval afterglows (sim/spectacles.ts). */
   spectacleAfterglows?: SpectacleAfterglow[];
   /** (saved) Player reserve vs. export policy for Coal stockpiles (sim/constants.ts). */
@@ -2585,6 +2597,8 @@ export interface HomelessnessReport {
   inactiveShelterCount?: number;
   rentStabilizedCoveredPct?: number;
   loftCount?: number;
+  localCoveragePct?: number;
+  unservicedShelterCoords?: Coord[];
   status: 'stable' | 'tight' | 'crisis';
   summary: string;
 }
@@ -3322,6 +3336,7 @@ export interface MiracleHighlight {
   timer: number;
   maxDuration: number;
   tiles?: Coord[];
+  empowered?: boolean;
 }
 
 export interface OracleReport {

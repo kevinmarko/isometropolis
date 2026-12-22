@@ -627,10 +627,13 @@ export function evaluateCivilizationFactions(
     ecologistsEq += 11;
     ecoPos.push('Verdant Shepherd patron');
   }
-  const climateBonus = Object.values(civ.diplomacyStandings ?? {}).reduce((sum, st) => {
+  const climateBonus = Object.entries(civ.diplomacyStandings ?? {}).reduce((sum, [cidStr, st]) => {
+    const other = ctx.getCiv(Number(cidStr));
+    if (!other || !other.isAlive) return sum;
     let b = 0;
     if (st?.climateAccordActive) b += 4;
-    if (st?.carbonTariffActive) b += 5;
+    const targetNet = ctx.seaLevelReport?.byCiv?.[other.id]?.netCarbonPerTick ?? 0;
+    if (st?.carbonTariffActive && targetNet > 0) b += 5;
     return sum + b;
   }, 0);
   if (climateBonus > 0) {

@@ -3838,12 +3838,47 @@ function buildMageTower(lot: Lot): void {
 }
 
 function buildRuins(lot: Lot): void {
-  const { f, hu, hv, r } = lot;
+  const { f, hu, hv, r, lit } = lot;
   const s = f.b.s;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
 
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.concrete[3]), 0, 0.008);
   const stone = wc(P.limestone[3]);
+
+  if (lot.t.ruinKind === 'archaeological_park') {
+    const sandPath = wc(rgb('#c8b693'));
+    const timber = wc(P.timber);
+    const canopy = wc(rgb('#dfd2b5'));
+    const postRope = wc(rgb('#a16207'));
+    pad(f, -hu + 0.04, -hv + 0.04, hu - 0.04, hv - 0.04, wc(P.lawnDark), 0.008, 0.005);
+    // Preserved L-wall & column remains with clean interpretive gravel paths
+    pad(f, -0.07, -hv + 0.06, 0.07, hv - 0.06, sandPath, 0.013, 0.005);
+    pad(f, -hu + 0.06, -0.07, hu - 0.06, 0.07, sandPath, 0.013, 0.005);
+    f.rbox(s, -hu + 0.1, -hv + 0.1, -0.04, -hv + 0.19, 0.013, 0.125, stone);
+    f.rbox(s, -hu + 0.1, -hv + 0.19, -hu + 0.19, -0.04, 0.013, 0.105, shade(stone, 0.94));
+    f.cyl(s, 0.17, 0.013, -0.17, 0.034, 0.16, wc(P.limestone[1]), 8);
+    // Shade awning & excavation viewing deck on +u/-v quadrant
+    for (const [ax, az] of [[0.11, 0.11], [0.33, 0.11], [0.11, 0.31], [0.33, 0.31]] as const) {
+      f.box(s, ax, 0.013, az, 0.016, 0.145, 0.016, timber);
+    }
+    f.box(s, 0.22, 0.158, 0.21, 0.26, 0.014, 0.24, canopy);
+    // Interpretive placard lectern
+    f.box(s, -0.14, 0.013, 0.16, 0.016, 0.055, 0.016, timber);
+    f.box(s, -0.14, 0.068, 0.16, 0.072, 0.012, 0.046, wc(P.limestone[2]));
+    // Post-and-rope stanchions framing the relic perimeter
+    detail(f, () => {
+      for (const [px, pz] of [[-0.28, 0.28], [-0.08, 0.28], [-0.28, 0.08]] as const) {
+        f.box(s, px, 0.013, pz, 0.014, 0.042, 0.014, postRope);
+      }
+      f.box(s, -0.18, 0.046, 0.28, 0.2, 0.006, 0.006, canopy);
+      f.box(s, -0.28, 0.046, 0.18, 0.006, 0.006, 0.2, canopy);
+    });
+    if (lit > 0) {
+      f.box(f.b.e, -hu + 0.15, 0.018, -hv + 0.22, 0.022, 0.014, 0.022, WARM_LAMP, { e: 2.75 });
+      f.box(f.b.e, 0.17, 0.018, -0.12, 0.022, 0.014, 0.022, WARM_LAMP, { e: 2.75 });
+    }
+    return;
+  }
 
   if (lot.t.breached) {
     // Stepped broken rampart bastions + angled rubble + scorched lane + charred timber + embers
@@ -3915,6 +3950,14 @@ function buildRuins(lot: Lot): void {
   f.box(s, 0.24, 0.008, 0.26, 0.055, 0.026, 0.045, shade(stone, 0.86), { rotY: 0.4 });
   f.tree(0.18, -0.02, 0.52, r(3));
   detail(f, () => {
+    // Excavation grid stakes & plank walkway once funded
+    if (lot.t.excavated) {
+      const stakeCol = wc(P.timber);
+      for (const [sx, sz] of [[-0.24, -0.2], [0.24, -0.2], [-0.24, 0.22], [0.24, 0.22]] as const) {
+        f.box(s, sx, 0.008, sz, 0.016, 0.068, 0.016, stakeCol);
+      }
+      f.box(s, 0, 0.012, 0.18, 0.42, 0.008, 0.048, shade(stakeCol, 1.15));
+    }
     // Scattered fallen ashlar and weed tufts
     for (let i = 0; i < 3; i++) {
       const cu = -0.26 + r(640 + i) * 0.3, cv = -0.1 + i * 0.09;
@@ -6227,9 +6270,12 @@ function buildCemetery(lot: Lot): void {
   f.box(s, -wU * 0.56, plazaY, wV, wU * 0.78, 0.046, 0.024, wallCol, { top: capCol });
   f.box(s, wU * 0.56, plazaY, wV, wU * 0.78, 0.046, 0.024, wallCol, { top: capCol });
 
-  // Front gate piers and iron arch
+  // Front gate piers and iron arch (+ gilded finials when consecrated as Historic Memorial Park)
   for (const side of [-1, 1]) {
     f.box(s, side * 0.13, plazaY, wV, 0.036, 0.088, 0.036, capCol);
+    if (lot.t.cemeteryConsecrated) {
+      f.box(s, side * 0.13, plazaY + 0.088, wV, 0.026, 0.018, 0.026, rgb('#d97706'));
+    }
     if (on) {
       f.box(f.b.e, side * 0.13, plazaY + 0.088, wV, 0.02, 0.022, 0.02, WARM_LAMP, { e: 0.85 });
     }
@@ -6271,22 +6317,56 @@ function buildCemetery(lot: Lot): void {
     f.tree(wU - 0.14, wV - 0.14, 0.44, lot.r(13));
   }
 
+  // Consecrated Historic Memorial Park: central granite obelisk, floral planter beds, warm gold uplights
+  if (lot.t.cemeteryConsecrated) {
+    f.box(s, 0, pathY + 0.006, 0.02, 0.12, 0.022, 0.12, wc(P.limestone[1]));
+    f.cyl(s, 0, pathY + 0.028, 0.02, 0.042, 0.18, wc(P.limestone[3]), 4, 0.014);
+    f.box(s, 0, pathY + 0.208, 0.02, 0.022, 0.018, 0.022, rgb('#eab308'));
+    for (const qSide of [-1, 1] as const) {
+      f.box(s, qSide * 0.12, plazaY + 0.002, 0.12, 0.07, 0.018, 0.055, wc(rgb('#78350f')));
+      f.box(s, qSide * 0.12, plazaY + 0.02, 0.12, 0.058, 0.016, 0.044, rgb(qSide < 0 ? '#e11d48' : '#f59e0b'));
+    }
+    if (on) {
+      f.box(f.b.e, 0, pathY + 0.029, 0.09, 0.02, 0.012, 0.02, WARM_LAMP, { e: 2.75 });
+    }
+  }
+
+  // Crematorium transfer staging canopy & crate carts when actively transferring remains
+  if (lot.t.cemeteryTransferring) {
+    for (const [px, pz] of [[-0.24, 0.2], [-0.08, 0.2], [-0.24, 0.34], [-0.08, 0.34]] as const) {
+      f.box(s, px, plazaY, pz, 0.014, 0.082, 0.014, wc(P.timber));
+    }
+    f.box(s, -0.16, plazaY + 0.082, 0.27, 0.2, 0.012, 0.18, rgb('#d97706'));
+    f.box(s, -0.16, plazaY, 0.27, 0.08, 0.036, 0.055, wc(P.concrete[2]));
+  }
+
+  const maxCap = Math.max(120, (lot.t.level || 1) * 400);
+  const used = lot.t.cemeteryUsed ?? 0;
+  const fillTier = used <= 0 ? 0 : Math.min(3, Math.ceil((used / maxCap) * 3));
+
   detail(f, () => {
-    // Rows of deterministic headstones in the four lawn quadrants
+    // Rows of deterministic headstones scaled across 4 fill tiers (0 = starter stones, 3 = full quadrants)
     for (const qSide of [-1, 1]) {
       for (let row = 0; row < 3; row++) {
+        if (fillTier === 0 && row > 0) continue;
+        if (fillTier === 1 && row > 1) continue;
         const gv = 0.06 + row * 0.22;
         for (let col = 0; col < 3; col++) {
+          if (fillTier === 0 && col > 1) continue;
+          if (fillTier === 1 && qSide > 0) continue;
           const gu = qSide * (0.18 + col * 0.2);
           const h = 0.032 + ((row + col) % 2) * 0.012;
           f.box(s, gu, plazaY, gv, 0.032, h, 0.012, wc((row + col) % 2 === 0 ? P.limestone[3] : P.concrete[1]));
         }
       }
-      for (let row = 0; row < 2; row++) {
-        const gv = -0.34 - row * 0.22;
-        for (let col = 0; col < 2; col++) {
-          const gu = qSide * (0.36 + col * 0.2);
-          f.box(s, gu, plazaY, gv, 0.03, 0.034, 0.012, wc(P.limestone[2]));
+      if (fillTier >= 2) {
+        for (let row = 0; row < 2; row++) {
+          if (fillTier === 2 && row > 0) continue;
+          const gv = -0.34 - row * 0.22;
+          for (let col = 0; col < 2; col++) {
+            const gu = qSide * (0.36 + col * 0.2);
+            f.box(s, gu, plazaY, gv, 0.03, 0.034, 0.012, wc(P.limestone[2]));
+          }
         }
       }
     }

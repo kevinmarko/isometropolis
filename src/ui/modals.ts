@@ -618,6 +618,17 @@ export class ModalsController {
 
     const socialServicesSection = document.getElementById('city-social-services-section');
     socialServicesSection?.addEventListener('click', (e) => {
+      const jumpBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-jump-x][data-jump-y]');
+      if (jumpBtn) {
+        const jx = Number(jumpBtn.dataset.jumpX);
+        const jy = Number(jumpBtn.dataset.jumpY);
+        if (Number.isFinite(jx) && Number.isFinite(jy)) {
+          void closeTopLayer(this.cityDialog).then(() => {
+            this.deps.focusTile({ x: jx, y: jy });
+          });
+          return;
+        }
+      }
       const toolBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-suggest-tool]');
       const tid = toolBtn?.dataset.suggestTool as ToolId | undefined;
       if (tid && this.deps.selectTool) {
@@ -2343,7 +2354,7 @@ export class ModalsController {
             </div>
             <div class="insp-k" style="margin-top:3px;">
               Housing Pressure: <strong style="color:${housingPressure >= 65 ? '#f87171' : housingPressure >= 40 ? '#fbbf24' : '#4ade80'}">${housingPressure}%</strong> · Commuter Demand: <strong>×${commuterDemand.toFixed(2)}</strong>
-              ${housingPressure >= 60 ? ' · Tip: enable Inclusionary Zoning, add Multi-Family Housing, or improve Transit.' : ''}
+              ${housingPressure >= 60 ? ' · Tip: enable Rent Stabilization / Inclusionary Zoning, build Loft Apartments, or add a Homeless Shelter nearby.' : ''}
             </div>
             ${traitPillsHtml}
             ${cohortBoxHtml}
@@ -3077,23 +3088,29 @@ export class ModalsController {
       mayor.statueUnlocked || state.infiniteMana
         ? `<button type="button" class="mini-btn" data-suggest-tool="civ_mayors_statue" style="margin-top:4px;">🗽 Build Mayor's Statue</button>`
         : '';
+    const voteCd = chosen.confidenceVoteCooldown ?? 0;
     const voteBtnHtml =
       mayor.termStatus === 'probation'
         ? `<div style="margin-top:6px;display:flex;flex-direction:column;gap:4px;">
-            <div class="city-subhint">Coalition Confidence Vote (choose a faction concession):</div>
+            <div class="city-subhint">Coalition Confidence Vote${voteCd > 0 ? ` (Cooldown: ${voteCd} ticks)` : ' (50% threshold to restore Mandate)'}:</div>
             <div style="display:flex;gap:4px;flex-wrap:wrap;">
               ${FACTION_ORDER.map((fid) => {
                 const cdef = CONFIDENCE_CONCESSION_DEFS[fid];
                 const fdef = FACTION_DEFS[fid];
-                return `<button type="button" class="mini-btn" data-mayor-action="confidence-vote" data-mayor-concession="${fid}" title="${esc(cdef.summary)}">${fdef.icon} ${esc(cdef.label)}</button>`;
+                const pApp = chosen.factions?.[fid]?.approval ?? 62;
+                const cBoost = pApp >= 70 ? 12 : pApp >= 55 ? 8 : 4;
+                const cDrag = mayor.challenger ? Math.round(mayor.challenger.strength * 0.4) : 0;
+                const estVote = Math.max(5, Math.min(98, Math.round(mayor.approval + cBoost - cDrag)));
+                return `<button type="button" class="mini-btn" data-mayor-action="confidence-vote" data-mayor-concession="${fid}" ${voteCd > 0 ? 'disabled' : ''} title="${esc(cdef.summary)}">${fdef.icon} ${esc(cdef.label)} (~${estVote}%)</button>`;
               }).join('')}
             </div>
           </div>`
         : '';
+    const charterLocked = (chosen.mayorMandatePerkLockedUntilYear ?? 0) > state.paceYear;
     const mandatePerkHtml =
       mayor.termStatus === 'mandate'
         ? `<div style="margin-top:6px;display:flex;flex-direction:column;gap:4px;">
-            <div class="city-subhint">Mandate Perk:</div>
+            <div class="city-subhint">Mandate Perk${charterLocked ? ' (60🪙 charter revision fee mid-term)' : ''}:</div>
             <div style="display:flex;gap:4px;flex-wrap:wrap;">
               ${MANDATE_PERK_ORDER.map((pid) => {
                 const pdef = MANDATE_PERK_DEFS[pid];
@@ -3103,8 +3120,15 @@ export class ModalsController {
             </div>
           </div>`
         : '';
+    const promiseOnTrack = mayor.activePromise
+      ? mayor.activePromise.metric.startsWith('max_')
+        ? (mayor.activePromise.currentValue ?? 0) <= mayor.activePromise.targetValue
+        : (mayor.activePromise.currentValue ?? 0) >= mayor.activePromise.targetValue
+      : false;
     const promiseHtml = mayor.activePromise
-      ? `<div class="city-subhint">📜 Term Promise (${esc(mayor.activePromise.status)}): <strong>${esc(mayor.activePromise.label)}</strong> · Current: <strong>${mayor.activePromise.currentValue ?? '?'}</strong> / Target: ${mayor.activePromise.metric.startsWith('max_') ? '≤' : '≥'} ${mayor.activePromise.targetValue} (due Yr ${mayor.activePromise.targetPaceYear})</div>`
+      ? `<div class="city-subhint">📜 Term Promise (<strong style="color:${
+          mayor.activePromise.status === 'broken' ? '#f87171' : promiseOnTrack ? '#4ade80' : '#fbbf24'
+        }">${mayor.activePromise.status === 'active' ? (promiseOnTrack ? 'On Track' : 'At Risk') : esc(mayor.activePromise.status)}</strong>): <strong>${esc(mayor.activePromise.label)}</strong> · Current: <strong>${mayor.activePromise.currentValue ?? '?'}</strong> / Target: ${mayor.activePromise.metric.startsWith('max_') ? '≤' : '≥'} ${mayor.activePromise.targetValue} (due Yr ${mayor.activePromise.targetPaceYear})</div>`
       : '';
     const challengerHtml = mayor.challenger
       ? `<div class="city-subhint" style="color:#fca5a5;">⚔️ Opposition Challenger: <strong>${esc(mayor.challenger.name)}</strong> (${esc(mayor.challenger.title)}, ${FACTION_DEFS[mayor.challenger.factionId].icon} ${esc(mayor.challenger.grievance)}, -${mayor.challenger.strength}% vote)</div>`
@@ -3183,14 +3207,22 @@ export class ModalsController {
         </div>`
       : '';
     const homeExtras: string[] = [];
+    if (home?.localCoveragePct !== undefined) homeExtras.push(`Reach: ${home.localCoveragePct}%`);
     if (home?.rentStabilizedCoveredPct) homeExtras.push(`Rent Stabilized: ${home.rentStabilizedCoveredPct}%`);
     if (home?.loftCount) homeExtras.push(`${home.loftCount} lofts`);
     if (home?.hotspotDistrictName) homeExtras.push(`Hotspot: ${esc(home.hotspotDistrictName)}`);
     if (home?.inactiveShelterCount) homeExtras.push(`${home.inactiveShelterCount} unserviced shelters`);
-    const homeBtnHtml =
+    const unservicedCoord = home?.unservicedShelterCoords?.[0];
+    const homeBtnHtml = `${
       home && home.status !== 'stable'
-        ? `<div style="margin-top:6px;"><button type="button" class="mini-btn" data-suggest-tool="civ_homeless_shelter">🏚️ Build Homeless Shelter</button></div>`
-        : '';
+        ? `<button type="button" class="mini-btn" data-suggest-tool="civ_homeless_shelter">🏚️ Build Homeless Shelter</button>`
+        : ''
+    }${
+      unservicedCoord
+        ? `<button type="button" class="mini-btn" data-jump-x="${unservicedCoord.x}" data-jump-y="${unservicedCoord.y}">📍 Locate Unserviced Shelter</button>`
+        : ''
+    }`;
+    const homeBtnWrap = homeBtnHtml ? `<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;">${homeBtnHtml}</div>` : '';
     const homeHtml = home
       ? `<div class="social-service-card">
           <strong>🏚️ Housing Affordability (${esc(home.status)})</strong>
@@ -3199,7 +3231,7 @@ export class ModalsController {
             homeExtras.length > 0 ? ` · ${homeExtras.join(' · ')}` : ''
           }</div>
           <div class="city-subhint">${esc(home.summary)}</div>
-          ${homeBtnHtml}
+          ${homeBtnWrap}
         </div>`
       : '';
     section.innerHTML = `<div class="slider-header">
@@ -3769,7 +3801,15 @@ export class ModalsController {
                   <button type="button" class="${standing?.sanctionActive ? 'danger-action-btn' : 'secondary-btn'}" data-sanction-civ="${civ.id}">🚫 ${standing?.sanctionActive ? 'Lift Sanction' : 'Trade Sanction'}</button>
                   <button type="button" class="${standing?.climateAccordActive ? 'primary-btn' : 'secondary-btn'}" data-climate-accord="${civ.id}" title="Sign bilateral Climate Accord (42+ Trust: -15% emissions, +8% trade)">🌿 ${standing?.climateAccordActive ? 'Climate Accord ✓' : 'Climate Accord'}</button>
                   <button type="button" class="${standing?.carbonTariffActive ? 'danger-action-btn' : 'secondary-btn'}" data-carbon-tariff="${civ.id}" title="Levy Carbon Border Tariff on high-emission exports">🏭 ${standing?.carbonTariffActive ? 'Lift Carbon Tariff' : 'Carbon Tariff'}</button>
-                  <button type="button" class="secondary-btn" data-relic-swap="${civ.id}" ${(standing?.relicSwapCooldown ?? 0) > 0 || (chosen.archaeology?.artifacts?.length ?? 0) === 0 || (civ.archaeology?.artifacts?.length ?? 0) === 0 ? 'disabled' : ''} title="Swap museum relics (35+ Trust, smart-picks set-completing artifacts)">🏺 ${(standing?.relicSwapCooldown ?? 0) > 0 ? `Relic Swap (${standing!.relicSwapCooldown}t)` : 'Relic Swap'}</button>
+                  <button type="button" class="secondary-btn" data-relic-swap="${civ.id}" ${(standing?.relicSwapCooldown ?? 0) > 0 || (chosen.archaeology?.artifacts?.length ?? 0) === 0 || (civ.archaeology?.artifacts?.length ?? 0) === 0 ? 'disabled' : ''} title="${
+                    (standing?.relicSwapCooldown ?? 0) > 0
+                      ? `Relic swap on cooldown (${standing!.relicSwapCooldown}t left)`
+                      : (chosen.archaeology?.artifacts?.length ?? 0) === 0
+                        ? 'You hold 0 museum relics (Fund Dig on ancient ruins first)'
+                        : (civ.archaeology?.artifacts?.length ?? 0) === 0
+                          ? `${esc(civ.name)} holds 0 museum relics`
+                          : `Swap museum relics with ${esc(civ.name)} (${civ.archaeology?.artifacts?.length ?? 0} held · 25🪙 envoy · 35+ Trust)`
+                  }">🏺 ${(standing?.relicSwapCooldown ?? 0) > 0 ? `Relic Swap (${standing!.relicSwapCooldown}t)` : `Relic Swap (${civ.archaeology?.artifacts?.length ?? 0})`}</button>
                 </div>
                 <div class="diplo-row" style="margin-top:4px;">
                   <span class="insp-k">Ops${(standing?.envoyCooldown ?? 0) > 0 ? ` (${standing!.envoyCooldown}t cd)` : ''}:</span>
