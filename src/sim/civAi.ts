@@ -16,7 +16,9 @@ import { MUNICIPAL_UNIT_CAP, takeHealthDrain } from './emergencyResponse.ts'; //
 import { findWaterTaxiNetwork } from './canalsAndFlood.ts';
 import { SUPPLY_CHAINS } from './exportContracts.ts';
 import { getActiveDisasterModifiers } from './telegraphedDisasters.ts';
+import { deathcareHealthPenalty } from './deathcare.ts';
 import { emergentTraitEffects } from './emergentTraits.ts';
+import { hpVisualCrossed } from './war/damageBucket.ts';
 // [/feat-budget-emergency]
 import { COLLECTION_RATE, RECYCLING_GENERATION_CUT, aiWasteBuildWanted, retireFullLandfills, settleWaste, wasteGenerationOf, wasteSiteCount } from './utilities/waste.ts';
 import {
@@ -3237,6 +3239,8 @@ function siteSharedScore(
   }
   if (kind === 'granary' && hasNearbyTile(ctx.tiles, x, y, 3, (n) => n.structure === 'farm')) score += 11;
   if (kind === 'hospital' && hasNearbyTile(ctx.tiles, x, y, 3, (n) => n.structure === 'house')) score += 10;
+  if ((kind === 'cemetery' || kind === 'homeless_shelter') && hasNearbyTile(ctx.tiles, x, y, 4, (n) => n.structure === 'house' || n.structure === 'apartment')) score += 9;
+  if (kind === 'crematorium' && hasRoadNearby(ctx, x, y, 1)) score += 7;
   if (
     kind === 'park' &&
     hasNearbyTile(
@@ -3446,6 +3450,9 @@ export interface CivStructureCounts {
   walls: number;
   granaries: number;
   hospitals: number;
+  cemeteries: number;
+  crematoria: number;
+  homelessShelters: number;
   aqueducts: number;
   airports: number;
   parks: number;
@@ -3611,6 +3618,9 @@ export function createEmptyCounts(): CivStructureCounts {
     walls: 0,
     granaries: 0,
     hospitals: 0,
+    cemeteries: 0,
+    crematoria: 0,
+    homelessShelters: 0,
     aqueducts: 0,
     airports: 0,
     parks: 0,
@@ -3992,6 +4002,9 @@ export function accumulateStructureCount(ctx: WorldContext, c: CivStructureCount
     if (spec === 'mining') c.miningStoneBonus += 0.55;
   } else if (t.structure === 'granary') c.granaries++;
   else if (t.structure === 'hospital') c.hospitals++;
+  else if (t.structure === 'cemetery') c.cemeteries++;
+  else if (t.structure === 'crematorium') c.crematoria++;
+  else if (t.structure === 'homeless_shelter') c.homelessShelters++;
   else if (t.structure === 'aqueduct') c.aqueducts++;
   else if (t.structure === 'airdock') {
     c.airports++;
@@ -5756,6 +5769,36 @@ export function computeCityAttractiveness(
     });
   }
 
+  const deathRep = civ.deathcareReport;
+  if (deathRep && deathRep.status !== 'healthy') {
+    const useCrem = civ.era >= 3 && deathRep.cemeteryCapacity > 0 && deathRep.cemeteryUsed >= deathRep.cemeteryCapacity * 0.85;
+    recommendations.push({
+      id: 'deathcare',
+      priority: deathRep.status === 'crisis' ? 'critical' : 'high',
+      icon: '🪦',
+      headline:
+        deathRep.pendingDeceased > 0
+          ? `${deathRep.pendingDeceased} Uncollected Deceased`
+          : 'Cemeteries Nearly Full',
+      detail: deathRep.summary,
+      toolId: useCrem ? 'civ_crematorium' : 'civ_cemetery',
+      buttonLabel: useCrem ? '⚱️ Crematorium' : '🪦 Cemetery',
+    });
+  }
+
+  const homelessRep = civ.homelessnessReport;
+  if (homelessRep && homelessRep.status !== 'stable') {
+    recommendations.push({
+      id: 'homelessness',
+      priority: homelessRep.status === 'crisis' ? 'critical' : 'high',
+      icon: '🏚️',
+      headline: `${homelessRep.homelessCount} Unhoused Residents (${homelessRep.homelessnessRatePct}%)`,
+      detail: homelessRep.summary,
+      toolId: 'civ_homeless_shelter',
+      buttonLabel: '🏚️ Shelter',
+    });
+  }
+
   if (recommendations.length === 0) {
     recommendations.push({
       id: 'thriving',
@@ -6351,6 +6394,26 @@ export function chooseAiBuild(
     (have('hospital', stat.hospitals) < hospitalTarget ||
       (overloadedKinds.has('health') && have('hospital', stat.hospitals) < hospitalTarget + 3)) &&
       (pop >= 10 || stat.plaguedTiles > 0)
+  );
+  pick(
+    'cemetery',
+    pop >= 120 &&
+      have('cemetery', stat.cemeteries) <
+        Math.max(1, Math.floor(pop / 800) + (civ.deathcareReport?.status !== 'healthy' ? 1 : 0))
+  );
+  pick(
+    'crematorium',
+    era >= 3 &&
+      pop >= 200 &&
+      civ.deathcareReport !== undefined &&
+      civ.deathcareReport.status !== 'healthy' &&
+      have('crematorium', stat.crematoria) < 1 + Math.floor(pop / 1200)
+  );
+  pick(
+    'homeless_shelter',
+    era >= 2 &&
+      (civ.homelessnessReport?.homelessnessRatePct ?? 0) >= 4 &&
+      have('homeless_shelter', stat.homelessShelters) < 1 + Math.floor((civ.homelessCount ?? 0) / 60)
   );
   pick(
     'aqueduct',
@@ -7874,7 +7937,9 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
       }
       if (t.plagueTimer > 0) {
         if (t.structure !== 'none' && t.structure !== 'ruins' && t.structure !== 'hospital') {
+          const beforeHp = t.hp;
           t.hp = Math.max(20, t.hp - 2);
+          if (hpVisualCrossed(beforeHp, t.hp, t.maxHp)) ctx.markTileDirty?.(x, y, false);
         }
         const spreadChance = owner?.ordinances?.free_clinics ? 0.04 : 0.08;
         if (ctx.rng() < spreadChance) {
@@ -8158,7 +8223,8 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
       Math.min(12, Math.floor((sys.unwateredBuildings + sys.unpoweredBuildings * 0.5) * 0.6)) -
       Math.max(0, (taxRate - 11) * 2) -
       plagueHealthPenalty(stat.plaguedTiles, totalHousing) -
-      sewageHealthPenalty(civ);
+      sewageHealthPenalty(civ) -
+      deathcareHealthPenalty(civ);
     const demoHealth = sys.demographics ?? civ.demographics;
     let seniorCareHealthDelta = 0;
     if (demoHealth && demoHealth.seniorCareDemandFactor >= 1.15) {
@@ -8436,6 +8502,13 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
       'medic_cart',
       (t) => t.structure === 'hospital',
       stat.hospitals > 0 && (civ.population >= 18 || stat.plaguedTiles > 0) ? Math.min(2, stat.hospitals) : 0
+    );
+    spawnFleetVehicle(
+      'hearse',
+      (t) => t.structure === 'cemetery' || t.structure === 'crematorium',
+      stat.cemeteries + stat.crematoria > 0 && civ.population >= 60
+        ? Math.min(4, stat.cemeteries + stat.crematoria)
+        : 0
     );
     spawnFleetVehicle(
       'sanitation_truck',

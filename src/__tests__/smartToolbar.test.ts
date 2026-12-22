@@ -61,7 +61,7 @@ describe('Smart Toolbar Registry & Context-Smart Recommendations', () => {
     expect(PRIMARY_SMART_TOOLS.length).toBeGreaterThanOrEqual(20);
 
     const allDefIds = Object.keys(TOOL_DEFS) as ToolId[];
-    expect(allDefIds.length).toBe(240); // +1 [feat-resource-deposits-fish-game] (civ_hunting_lodge), +1 [feat-resource-deposits-oil] (civ_refinery), +16 [feat-city-gameplay-infra] +14 transit-engineering +6 [clean-tech-megaprojects] +9 [feat-living-waterfronts] +1 War Memorial +1 [feat-resource-deposits] +1 [feat-resource-deposits-oil]
+    expect(allDefIds.length).toBe(243); // +3 [feat-city-sim-wave1] (civ_cemetery, civ_crematorium, civ_homeless_shelter)
     expect(ALL_SMART_TOOLS.length).toBe(allDefIds.length);
     expect(new Set(ALL_SMART_TOOLS).size).toBe(allDefIds.length);
 
@@ -243,8 +243,8 @@ describe('Smart Toolbar Registry & Context-Smart Recommendations', () => {
     // All data-tool buttons present inside #build-toolbar with no duplicates
     const htmlTools = [...toolbarHtml.matchAll(/data-tool="([^"]+)"/g)].map((m) => m[1] as ToolId);
     // Demolish (smite_clear) is listed twice on purpose: in Inspect and in Roads. Every other tool appears once.
-    expect(htmlTools.length).toBe(241); // +1 [feat-resource-deposits-fish-game] (civ_hunting_lodge), +1 [feat-resource-deposits-oil] (civ_refinery), +16 [feat-city-gameplay-infra] +14 transit-engineering +6 [clean-tech-megaprojects] +9 [feat-living-waterfronts] +1 War Memorial +1 [feat-resource-deposits] +1 [feat-resource-deposits-oil]
-    expect(new Set(htmlTools).size).toBe(240); // +1 [feat-resource-deposits-fish-game] (civ_hunting_lodge), +1 [feat-resource-deposits-oil] (civ_refinery)
+    expect(htmlTools.length).toBe(244); // +3 [feat-city-sim-wave1] (civ_cemetery, civ_crematorium, civ_homeless_shelter)
+    expect(new Set(htmlTools).size).toBe(243);
     expect(htmlTools.filter((t) => t === 'smite_clear')).toHaveLength(2);
     for (const tid of Object.keys(TOOL_DEFS) as ToolId[]) {
       expect(htmlTools).toContain(tid);

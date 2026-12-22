@@ -25,6 +25,8 @@ import {
   type ThemeParkLotInfo,
 } from './themeParkSynergy.ts';
 import { evaluateBusinessEcosystem } from './businessEcosystem.ts';
+import { stepDeathcareTick } from './deathcare.ts';
+import { stepHomelessnessTick } from './homelessness.ts';
 import { ensureCivSupplyEconomy, refreshExportContracts, stepExportContractsTick } from './exportContracts.ts';
 import { stampOrdinanceLooks } from './ordinanceLooks.ts';
 import { type ElRailRampSyncSource, syncElRailRamps } from './elRailRamps.ts';
@@ -232,6 +234,13 @@ export const ORDINANCE_DEFS: Record<CityOrdinanceId, OrdinanceDef> = {
     perPopUpkeep: 0.012,
     summary: 'Buildings 10+ years old are landmarked city-wide (no teardown, +5 Land Value, more heritage tourism), which slows redevelopment.',
   },
+  seismic_code: {
+    id: 'seismic_code',
+    label: '🏗️ Seismic Building Code',
+    baseUpkeep: 1.5,
+    perPopUpkeep: 0.02,
+    summary: 'Reinforces tall buildings and civic infrastructure, halving earthquake structural damage and collapse risk.',
+  },
 };
 
 export function createDefaultOrdinances(): Record<CityOrdinanceId, boolean> {
@@ -245,6 +254,7 @@ export function createDefaultOrdinances(): Record<CityOrdinanceId, boolean> {
     green_roof_mandate: false,
     nightlife_24h: false,
     historic_zone: false,
+    seismic_code: false,
   };
 }
 
@@ -1933,6 +1943,9 @@ const URBAN_ROAD_REQUIRED_STRUCTS: ReadonlySet<StructureType> = new Set([
   'card_room',
   'granary',
   'hospital',
+  'cemetery',
+  'crematorium',
+  'homeless_shelter',
   'academy',
   'library',
   'campus_dorm',
@@ -2042,7 +2055,9 @@ export function computeTileMissingUtility(
     (civ !== undefined && civ.era >= 2 && civ.population >= 24) ||
     tier >= 2 ||
     t.level >= 2 ||
-    t.structure === 'hospital';
+    t.structure === 'hospital' ||
+    t.structure === 'crematorium' ||
+    t.structure === 'homeless_shelter';
   if (needsWater && !t.watered) {
     return 'water';
   }
@@ -2404,6 +2419,9 @@ export function jobsProvidedBy(st: StructureType, level: number): number {
       return 2;
     case 'granary':
     case 'hospital':
+    case 'cemetery':
+    case 'crematorium':
+    case 'homeless_shelter':
     case 'academy':
     case 'library':
     case 'lecture_hall':
@@ -2635,6 +2653,9 @@ function trafficWeightOf(st: StructureType, level: number): number {
     case 'workshop':
     case 'tavern':
     case 'hospital':
+    case 'cemetery':
+    case 'crematorium':
+    case 'homeless_shelter':
     case 'academy':
     case 'library':
     case 'lecture_hall':
@@ -3672,6 +3693,15 @@ function emitStructureStamps(
       break;
     case 'hospital':
       stampField(cx, cy, scaleStampRadius(4, svcRadMult), lvBonusGrid, 18 * svcPeakMult);
+      break;
+    case 'cemetery':
+      stampField(cx, cy, 4, lvBonusGrid, 8);
+      break;
+    case 'crematorium':
+      stampField(cx, cy, 3, pollGrid, 4 * cleanAirMult);
+      break;
+    case 'homeless_shelter':
+      stampField(cx, cy, 3, lvBonusGrid, 4);
       break;
     case 'aqueduct':
       stampField(x, y, 3, lvBonusGrid, 14);
@@ -6803,6 +6833,8 @@ export function evaluateCitySystems(
     civ.hazardReport = evaluateHazardResilience(ctx, civ, {
       civOwnedTiles: acc.civOwnedTiles,
     });
+    stepDeathcareTick(ctx, civ, acc.civOwnedTiles, Boolean(opts?.advanceNeighborhoodTick));
+    stepHomelessnessTick(ctx, civ, acc.civOwnedTiles, Boolean(opts?.advanceNeighborhoodTick));
     const baseStaffingMult =
       acc.jobsAvailable <= 0
         ? 1.0

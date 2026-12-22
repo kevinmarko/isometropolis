@@ -470,6 +470,33 @@ function buildMedicCart(): THREE.BufferGeometry {
   return b.toGeometry();
 }
 
+function buildHearse(): THREE.BufferGeometry {
+  const b = new VehicleGeoBuilder();
+  const L = 0.17, W = 0.064;
+  // Lifted obsidian-slate body (>22% luminance) with silver coach trim
+  const obsidian = rgb('#3a404d');
+  const silver = rgb('#cbd5e1');
+  const roof = rgb('#4b5563');
+  b.box(0, 0.008, 0, W * 0.92, 0.008, L * 0.95, CHASSIS);
+  addFourWheels(b, W, L * 0.3, -L * 0.3, 0.012);
+  // Lower body shell
+  b.box(0, 0.014, 0, W, 0.018, L, obsidian);
+  // Silver coach side beltline
+  b.box(0, 0.025, 0, W + 0.002, 0.004, L * 0.9, silver);
+  // Elongated rear funeral coach cabin + glass
+  b.box(0, 0.032, -L * 0.11, W * 0.94, 0.022, L * 0.64, obsidian);
+  b.box(0, 0.036, -L * 0.11, W * 0.96, 0.013, L * 0.46, WIN_GLASS, { e: 0.32 });
+  // Front sloped hood & windshield
+  b.taperedBox(0, 0.032, L * 0.34, W * 0.96, L * 0.28, W * 0.88, L * 0.22, 0.006, 0, obsidian);
+  b.taperedBox(0, 0.034, L * 0.18, W * 0.88, L * 0.14, W * 0.78, L * 0.1, 0.017, -0.002, WIN_GLASS, { e: 0.32 });
+  // Coach roof & subtle silver landau rails
+  b.box(0, 0.053, -L * 0.06, W * 0.86, 0.005, L * 0.68, roof);
+  b.box(-W * 0.38, 0.057, -L * 0.1, 0.005, 0.003, L * 0.56, silver);
+  b.box(W * 0.38, 0.057, -L * 0.1, 0.005, 0.003, L * 0.56, silver);
+  addHeadAndTailLights(b, W, L * 0.49 + 0.001, -L * 0.49 - 0.001, 0.019, 2.0, 1.8);
+  return b.toGeometry();
+}
+
 // [feat-budget-emergency]
 /**
  * Repair crew (sim role `repair_crew`): orange public-works utility truck with a white cab, a stowed boom and work
@@ -1204,6 +1231,7 @@ const ARCHETYPE_SCALE: Partial<Record<ArchetypeId, number>> = {
   // [feat-budget-emergency]
   repair_crew: 1.35,
   // [/feat-budget-emergency]
+  hearse: 1.42,
   tram: 1.15, ferry: 1.9, cargo_ship: 1.75, boat: 1.6,
   pedestrian: 1.18, commuter: 1.18, worker: 1.18, scholar: 1.18, priest: 1.18,
 };
@@ -1271,5 +1299,6 @@ function createRawGeometries(): Record<ArchetypeId, THREE.BufferGeometry> {
     // [feat-budget-emergency]
     repair_crew: buildRepairCrew(),
     // [/feat-budget-emergency]
+    hearse: buildHearse(),
   };
 }

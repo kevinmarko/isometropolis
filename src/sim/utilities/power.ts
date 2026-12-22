@@ -28,6 +28,7 @@ import { computeFloodDamHydroMw } from '../canalsAndFlood.ts';
 import { incineratorMw, plasmaGasifierMw } from './waste.ts';
 import { ecoArcologyYield } from '../cleanTech/ecoArcology.ts';
 import { hasDomesticCoalFeed } from '../businessEcosystem.ts';
+import { hpVisualCrossed } from '../war/damageBucket.ts';
 
 function eraIndex(era: number): 1 | 2 | 3 {
   const e = Math.round(Number.isFinite(era) ? era : 1);
@@ -60,8 +61,6 @@ export const OFFSHORE_SUMMER_MULT = 0.9;
 /** With the `disasters` crisis on, a storm over a farm takes this share of its max HP per tick; calm ticks repair a smaller share. */
 export const OFFSHORE_STORM_DAMAGE_FRAC = 0.02;
 export const OFFSHORE_REPAIR_FRAC = 0.01;
-/** Below this share of max HP a building draws as battered (the same line the fire damage pass uses). */
-const BATTERED_FRAC = 0.45;
 /**
  * Heliostat solar tower (clean-tech megaprojects): 1,400 MW in full sun, scaled by how sunny the world's climate is, cut
  * in Winter, and held at 55% overnight by molten-salt storage (a solar farm's batteries hold 35%).
@@ -441,8 +440,8 @@ function stepOffshoreStorms(
     const t = sources[i];
     if (t.structure !== 'offshore_wind' || t.buildProgress < 80 || !(t.maxHp > 0)) continue;
     const stormy = disastersOn && stormOverLot(ctx, t);
+    const beforeHp = t.hp;
     const wasUntouched = t.hp >= t.maxHp;
-    const wasBattered = t.hp < t.maxHp * BATTERED_FRAC;
     if (stormy) {
       t.hp -= Math.max(1, Math.ceil(t.maxHp * OFFSHORE_STORM_DAMAGE_FRAC));
       if (t.hp <= 0) {
@@ -469,8 +468,8 @@ function stepOffshoreStorms(
     } else {
       continue;
     }
-    // The 3D view only changes its look (cracked, rotors frozen) when the farm crosses into or out of "battered".
-    if (wasBattered !== t.hp < t.maxHp * BATTERED_FRAC) ctx.markTileDirty?.(t.x, t.y);
+    // The 3D view changes its look when crossing damage/battered thresholds.
+    if (hpVisualCrossed(beforeHp, t.hp, t.maxHp)) ctx.markTileDirty?.(t.x, t.y);
   }
 }
 

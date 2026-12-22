@@ -1,4 +1,11 @@
 import { openArchitectureCatalog } from './ui/architectureCatalog.ts';
+import {
+  ACHIEVEMENT_STORAGE_KEY,
+  evaluateAchievements,
+  parseStoredAchievements,
+  serializeStoredAchievements,
+} from './sim/achievements.ts';
+import { formatAchievementToastText } from './ui/achievementsView.ts';
 // [feat-budget-emergency]
 import type { ServiceFundingId } from './types.ts';
 // [/feat-budget-emergency]
@@ -870,12 +877,49 @@ function followUpWorldTick(): void {
     syncBridgeKindToolbar();
     hud.syncRoadStyleSelection(state.activeRoadStyle, state);
   }
+  if (state.totalTicks % 5 === 0) {
+    checkAndUnlockAchievements();
+  }
   if (state.totalTicks % 45 === 0) {
     scheduleBackgroundAutosave();
   }
   if (state.draftPlan.items.length > 0) {
     syncDraftPlanUI();
   }
+}
+
+let unlockedAchievements = (() => {
+  try {
+    return parseStoredAchievements(typeof localStorage !== 'undefined' ? localStorage.getItem(ACHIEVEMENT_STORAGE_KEY) : null);
+  } catch {
+    return new Map();
+  }
+})();
+let achievementToastTimer: number | null = null;
+
+function checkAndUnlockAchievements(): void {
+  const newly = evaluateAchievements(state, unlockedAchievements);
+  if (newly.length === 0) return;
+  for (const a of newly) unlockedAchievements.set(a.id, a);
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(ACHIEVEMENT_STORAGE_KEY, serializeStoredAchievements(unlockedAchievements));
+    }
+  } catch {
+    // Ignore storage errors in private browsing.
+  }
+  const toastEl = document.getElementById('achievement-toast');
+  const msg = formatAchievementToastText(newly);
+  if (toastEl && msg) {
+    toastEl.textContent = msg;
+    toastEl.hidden = false;
+    if (achievementToastTimer !== null) window.clearTimeout(achievementToastTimer);
+    achievementToastTimer = window.setTimeout(() => {
+      toastEl.hidden = true;
+    }, 5000);
+  }
+  if (msg) hud.announce(msg);
+  sound.playBlessing();
 }
 
 const cam: CameraState = { x: 0, y: 0, zoom: 1.38, rotation: 0 };
@@ -906,6 +950,34 @@ const undergroundFilters: UndergroundFilters = {
   power: true,
 };
 let photoMode = false;
+let photoTiltShift = false;
+let photoOrbitActive = false;
+let photoOrbitAngle = 0;
+let photoBarHidden = false;
+type PhotoFilterPreset = 'none' | 'golden' | 'noir' | 'vintage' | 'blueprint';
+let photoFilter: PhotoFilterPreset = 'none';
+const PHOTO_FILTER_CSS: Record<PhotoFilterPreset, string> = {
+  none: 'none',
+  golden: 'sepia(0.22) saturate(1.25) contrast(1.06)',
+  noir: 'grayscale(1) contrast(1.22)',
+  vintage: 'sepia(0.32) contrast(0.96) brightness(1.04)',
+  blueprint: 'hue-rotate(185deg) saturate(1.4) contrast(1.15)',
+};
+function syncPhotoModeControls(): void {
+  const tsBtn = document.getElementById('btn-photo-tiltshift');
+  const tsOverlay = document.getElementById('photo-tiltshift-overlay');
+  if (tsBtn) tsBtn.setAttribute('aria-pressed', String(photoMode && photoTiltShift));
+  if (tsOverlay) tsOverlay.hidden = !(photoMode && photoTiltShift);
+  const orbBtn = document.getElementById('btn-photo-orbit');
+  if (orbBtn) orbBtn.setAttribute('aria-pressed', String(photoMode && photoOrbitActive));
+  const bar = document.getElementById('photo-mode-bar');
+  if (bar) bar.classList.toggle('controls-hidden', photoMode && photoBarHidden);
+  const filterSel = document.getElementById('photo-filter-select') as HTMLSelectElement | null;
+  if (filterSel && filterSel.value !== photoFilter) filterSel.value = photoFilter;
+  for (const k of ['golden', 'noir', 'vintage', 'blueprint'] as const) {
+    document.body.classList.toggle(`photo-filter-${k}`, photoMode && photoFilter === k);
+  }
+}
 let photoDayTimeOverride: number | null = null;
 const followCam = new FollowCamController();
 let dynamicRootCache: Object3D | null = null;
@@ -1691,6 +1763,11 @@ function togglePhotoMode(force?: boolean): void {
     syncFollowCamUI();
   } else {
     photoDayTimeOverride = null;
+    photoTiltShift = false;
+    photoOrbitActive = false;
+    photoOrbitAngle = 0;
+    photoBarHidden = false;
+    photoFilter = 'none';
     if (dataOverlays) dataOverlays.group.visible = true;
     if (buildingHighlight) buildingHighlight.group.visible = buildingHighlight.visible;
     if (smartFixMark3d) smartFixMark3d.group.visible = smartFixMark3d.active;
@@ -1709,6 +1786,7 @@ function togglePhotoMode(force?: boolean): void {
     }
     syncFollowCamUI();
   }
+  syncPhotoModeControls();
   hud.announce(photoMode ? 'Photo Mode enabled — HUD hidden (Shift+C to exit)' : 'Exited Photo Mode');
   sound.playClick();
 }
@@ -1755,7 +1833,10 @@ function exportPhotoPostcard(): void {
       focusDimTarget: 0,
     });
     renderer3d.districtLabelsHidden = photoMode; // [feat-district-identity]
+    octx.save();
+    octx.filter = PHOTO_FILTER_CSS[photoFilter];
     octx.drawImage(canvas3d, pad, pad, canvas.width, canvas.height);
+    octx.restore();
     if (!photoMode && !document.body.classList.contains('photo-mode')) {
       if (dataOverlays) dataOverlays.group.visible = prevDataVis;
       if (transitOverlay) transitOverlay.mesh.visible = prevTransitVis;
@@ -1791,7 +1872,10 @@ function exportPhotoPostcard(): void {
     photoModeClean: true,
     photoDayTimeOverride,
   });
+  octx.save();
+  octx.filter = PHOTO_FILTER_CSS[photoFilter];
   octx.drawImage(canvas, pad, pad);
+  octx.restore();
   const chosen = state.getChosenCiv();
   octx.fillStyle = '#e5b454';
   octx.font = `700 ${Math.round(18 * dpr)}px Inter, system-ui, sans-serif`;
@@ -3190,6 +3274,39 @@ document.getElementById('btn-draft-commit')?.addEventListener('click', () => {
 document.getElementById('btn-photo-mode')?.addEventListener('click', () => togglePhotoMode());
 document.getElementById('flyout-btn-photo-mode')?.addEventListener('click', () => togglePhotoMode());
 document.getElementById('btn-photo-exit')?.addEventListener('click', () => togglePhotoMode(false));
+document.getElementById('btn-photo-tiltshift')?.addEventListener('click', () => {
+  photoTiltShift = !photoTiltShift;
+  syncPhotoModeControls();
+  sound.playClick();
+});
+document.getElementById('btn-photo-orbit')?.addEventListener('click', () => {
+  photoOrbitActive = !photoOrbitActive;
+  syncPhotoModeControls();
+  sound.playClick();
+});
+document.getElementById('btn-photo-hide-bar')?.addEventListener('click', () => {
+  photoBarHidden = !photoBarHidden;
+  syncPhotoModeControls();
+  sound.playClick();
+});
+document.getElementById('photo-filter-select')?.addEventListener('change', (e) => {
+  const val = (e.target as HTMLSelectElement).value as PhotoFilterPreset;
+  photoFilter = val in PHOTO_FILTER_CSS ? val : 'none';
+  syncPhotoModeControls();
+  sound.playClick();
+});
+document.getElementById('btn-trophy-room')?.addEventListener('click', () => {
+  const menuCity = document.getElementById('menu-city') as (HTMLElement & { hidePopover?: () => void }) | null;
+  try {
+    menuCity?.hidePopover?.();
+  } catch {
+    // Already closed.
+  }
+  const dlg = document.getElementById('city-dialog') as HTMLDialogElement | null;
+  modals.renderCityHall();
+  dlg?.showModal?.();
+  document.getElementById('city-achievements-section')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+});
 document.getElementById('btn-photo-export')?.addEventListener('click', exportPhotoPostcard);
 document.getElementById('photo-mode-bar')?.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-photo-time]');
@@ -5011,6 +5128,12 @@ window.addEventListener('keydown', (e) => {
     togglePhotoMode();
     return;
   }
+  if (photoMode && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && keyUpper === 'H') {
+    e.preventDefault();
+    photoBarHidden = !photoBarHidden;
+    syncPhotoModeControls();
+    return;
+  }
   if (e.shiftKey && keyUpper === 'P' && !photoMode) {
     e.preventDefault();
     toggleDraftPlanMode();
@@ -5673,8 +5796,24 @@ function tick(now: number): void {
   if (canvas3d) canvas3d.hidden = !draw3D;
   const nowPerf = performance.now();
   const swinging = draw3D && rotTween.active(nowPerf);
-  const viewYaw = swinging ? rotTween.yawAt(nowPerf) : 0;
-  const viewOffset = swinging ? rotTween.offsetAtInto(nowPerf, viewOffsetScratch) : undefined;
+  if (isPhotoMode && photoOrbitActive && !manualPanning && !swinging) {
+    photoOrbitAngle = (photoOrbitAngle + dt * 0.14) % (Math.PI * 2);
+  }
+  const viewYaw = (swinging ? rotTween.yawAt(nowPerf) : 0) + (isPhotoMode && photoOrbitActive ? photoOrbitAngle : 0);
+  let viewOffset = swinging ? rotTween.offsetAtInto(nowPerf, viewOffsetScratch) : undefined;
+  const quakeShaking =
+    draw3D &&
+    !isPhotoMode &&
+    state.activeDisaster?.kind === 'earthquake' &&
+    state.activeDisaster.stage === 'impact' &&
+    (typeof window.matchMedia !== 'function' || !window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  if (quakeShaking) {
+    const qx = Math.sin(nowPerf * 0.047) * 0.09;
+    const qz = Math.cos(nowPerf * 0.061) * 0.07;
+    viewOffsetScratch.x = (viewOffset?.x ?? 0) + qx;
+    viewOffsetScratch.z = (viewOffset?.z ?? 0) + qz;
+    viewOffset = viewOffsetScratch;
+  }
   if (draw3D) rotTween.markDrawn(nowPerf); // picking between now and the next frame uses this frame's camera
   hud.syncCompassYaw(getCameraRotation(cam), viewYaw);
   if (draw3D) {

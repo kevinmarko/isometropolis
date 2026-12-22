@@ -262,6 +262,11 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
     ],
     [
       {
+        id: 'civic-social-services',
+        summary: '🏥 Deathcare & Shelters (3)',
+        tools: ['civ_cemetery', 'civ_crematorium', 'civ_homeless_shelter'],
+      },
+      {
         id: 'civic-education-campus',
         summary: '🎓 Education & Campus (8)',
         tools: ['civ_library', 'civ_campus_dorm', 'civ_science_hall', 'civ_lecture_hall', 'civ_student_union', 'civ_campus_chapel', 'civ_campus_quad', 'civ_campus_field'],
@@ -507,6 +512,9 @@ const TOOL_STRUCTURE_MAP: Partial<Record<ToolId, StructureType>> = {
   civ_aqueduct: 'aqueduct',
   civ_granary: 'granary',
   civ_hospital: 'hospital',
+  civ_cemetery: 'cemetery',
+  civ_crematorium: 'crematorium',
+  civ_homeless_shelter: 'homeless_shelter',
   civ_gate: 'gate',
   civ_outpost: 'town_hall',
   civ_airdock: 'airdock',
@@ -1023,6 +1031,9 @@ const TOOL_KEYWORDS: Partial<Record<ToolId, string>> = {
   civ_police: 'crime safety cop precinct watch law',
   civ_sanitation: 'garbage trash waste recycling dump cleanliness',
   civ_hospital: 'health clinic doctor plague medic',
+  civ_cemetery: 'cemetery graveyard burial deathcare hearse funeral',
+  civ_crematorium: 'crematorium cremation deathcare ashes funeral',
+  civ_homeless_shelter: 'homeless shelter housing affordability camp beds',
   civ_school: 'education elementary lore students',
   civ_academy: 'scholar lore research knowledge',
   civ_library: 'public library books reading literacy lore education campus study',

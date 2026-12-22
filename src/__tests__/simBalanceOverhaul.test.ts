@@ -154,6 +154,7 @@ function makeSoloWorld(era: EraId = 3): { world: WorldState; civ: Civilization }
     green_roof_mandate: false,
     nightlife_24h: false,
     historic_zone: false,
+    seismic_code: false,
   };
   civ.capital = { x: 60, y: 60 };
   civ.cities = [{ x: 60, y: 60 }];

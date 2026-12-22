@@ -273,7 +273,7 @@ describe('repairs reach every tile of a big building', () => {
     t.hp = 10; // bucket 2
     for (let i = 0; i < 120; i++) stepWarRepairs(w, civ.id); // 1% a step away from a depot
     expect(t.hp).toBe(100);
-    // it crossed 2 -> 1 and 1 -> 0 once each; repeated repair steps inside a bucket marked nothing extra
-    expect(marks.length).toBe(2);
+    // it crossed 1/3 (bucket 2 -> 1), 0.45 (battered -> unbattered), and 2/3 (bucket 1 -> 0) once each; repeated repair steps inside a tier marked nothing extra
+    expect(marks.length).toBe(3);
   });
 });

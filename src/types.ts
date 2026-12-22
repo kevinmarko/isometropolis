@@ -376,6 +376,11 @@ export type StructureType =
   // [feat-resource-deposits-fish-game] (appended; never reorder PACKED_STRUCTURES)
   | 'hunting_lodge'
   // [/feat-resource-deposits-fish-game]
+  // [feat-city-sim-wave1] (appended; never reorder PACKED_STRUCTURES)
+  | 'cemetery'
+  | 'crematorium'
+  | 'homeless_shelter'
+  // [/feat-city-sim-wave1]
   ;
 
 export type ToolId =
@@ -631,8 +636,13 @@ export type ToolId =
   | 'civ_refinery'
   // [/feat-resource-deposits-oil]
   // [feat-resource-deposits-fish-game]
-  | 'civ_hunting_lodge';
+  | 'civ_hunting_lodge'
   // [/feat-resource-deposits-fish-game]
+  // [feat-city-sim-wave1]
+  | 'civ_cemetery'
+  | 'civ_crematorium'
+  | 'civ_homeless_shelter';
+  // [/feat-city-sim-wave1]
 
 /** What an AI civ's industry still lacks, from `computeIndustrialNeeds` (how many more of each to build). */
 export interface IndustrialNeeds {
@@ -1034,6 +1044,10 @@ export interface Tile {
   parkCapStyle?: ParkCapStyle;
   /** (saved) Paintable protected green cycleway along streets, avenues, bridges, canals, or quays. */
   hasBikeLane?: boolean;
+  /** (saved, key 'cu') Burials stored on a primary `cemetery` tile (0..capacity). */
+  cemeteryUsed?: number;
+  /** (saved, key 'hmp') True when an informal homeless encampment occupies a park or vacant lot. */
+  hasEncampment?: boolean;
 }
 
 export type CivDoctrine = 'peaceful' | 'balanced' | 'conquest';
@@ -1090,7 +1104,8 @@ export type CityOrdinanceId =
   | 'congestion_pricing'
   | 'green_roof_mandate'
   | 'nightlife_24h'
-  | 'historic_zone';
+  | 'historic_zone'
+  | 'seismic_code';
 export type DepartmentBudgetId = 'roadsTransit' | 'firePolice' | 'educationHealth' | 'utilities';
 
 export interface DepartmentBudget {
@@ -1898,6 +1913,51 @@ export interface CommuteStats {
   bikeLaneTiles?: number;
   bikeShareDocks?: number;
   parkCapTiles?: number;
+  /** (saved) Uncollected deceased awaiting hearse/cremation (sim/deathcare.ts). */
+  pendingDeceased?: number;
+  /** Derived deathcare report (not saved; rebuilt per evaluateCitySystems pass). */
+  deathcareReport?: DeathcareReport;
+  /** (saved) Current sheltered + unsheltered homeless population (sim/homelessness.ts). */
+  homelessCount?: number;
+  /** Derived homelessness & housing affordability report (not saved; rebuilt per evaluateCitySystems pass). */
+  homelessnessReport?: HomelessnessReport;
+  /** (saved) Number of earthquake disasters survived by this city. */
+  earthquakesSurvived?: number;
+}
+
+/** Derived deathcare summary (sim/deathcare.ts); not saved. */
+export interface DeathcareReport {
+  deathsPerYear: number;
+  pendingDeceased: number;
+  cemeteryUsed: number;
+  cemeteryCapacity: number;
+  crematoriumCapacityPerYear: number;
+  coveragePct: number;
+  activeHearses: number;
+  status: 'healthy' | 'strained' | 'crisis';
+  summary: string;
+}
+
+/** Derived housing affordability & homelessness summary (sim/homelessness.ts); not saved. */
+export interface HomelessnessReport {
+  homelessCount: number;
+  homelessnessRatePct: number;
+  rentBurdenPct: number;
+  shelterCapacity: number;
+  shelteredCount: number;
+  encampmentCount: number;
+  inclusionaryCoveredPct: number;
+  status: 'stable' | 'tight' | 'crisis';
+  summary: string;
+}
+
+/** Compact run-length-encoded 32x32 map frame captured once per pace year (sim/timelapse.ts). */
+export interface TimelapseFrame {
+  paceYear: number;
+  population: number;
+  gold: number;
+  gridSize: number;
+  rle: string;
 }
 
 /** One trip purpose's day: how many trips, how far, how long, by what mode. */
@@ -2053,7 +2113,9 @@ export type ScenarioId =
   | 'megacity_blackout'
   | 'island_space_race'
   | 'canal_venice_zero_car'
-  | 'delta_renewable_megaport';
+  | 'delta_renewable_megaport'
+  | 'seismic_faultline'
+  | 'affordability_crisis';
 
 export interface ScenarioObjective {
   id: string;
@@ -2395,6 +2457,51 @@ export interface Civilization {
   bikeLaneTiles?: number;
   bikeShareDocks?: number;
   parkCapTiles?: number;
+  /** (saved) Uncollected deceased awaiting hearse/cremation (sim/deathcare.ts). */
+  pendingDeceased?: number;
+  /** Derived deathcare report (not saved; rebuilt per evaluateCitySystems pass). */
+  deathcareReport?: DeathcareReport;
+  /** (saved) Current sheltered + unsheltered homeless population (sim/homelessness.ts). */
+  homelessCount?: number;
+  /** Derived homelessness & housing affordability report (not saved; rebuilt per evaluateCitySystems pass). */
+  homelessnessReport?: HomelessnessReport;
+  /** (saved) Number of earthquake disasters survived by this city. */
+  earthquakesSurvived?: number;
+}
+
+/** Derived deathcare summary (sim/deathcare.ts); not saved. */
+export interface DeathcareReport {
+  deathsPerYear: number;
+  pendingDeceased: number;
+  cemeteryUsed: number;
+  cemeteryCapacity: number;
+  crematoriumCapacityPerYear: number;
+  coveragePct: number;
+  activeHearses: number;
+  status: 'healthy' | 'strained' | 'crisis';
+  summary: string;
+}
+
+/** Derived housing affordability & homelessness summary (sim/homelessness.ts); not saved. */
+export interface HomelessnessReport {
+  homelessCount: number;
+  homelessnessRatePct: number;
+  rentBurdenPct: number;
+  shelterCapacity: number;
+  shelteredCount: number;
+  encampmentCount: number;
+  inclusionaryCoveredPct: number;
+  status: 'stable' | 'tight' | 'crisis';
+  summary: string;
+}
+
+/** Compact run-length-encoded 32x32 map frame captured once per pace year (sim/timelapse.ts). */
+export interface TimelapseFrame {
+  paceYear: number;
+  population: number;
+  gold: number;
+  gridSize: number;
+  rle: string;
 }
 
 /** Derived nature-reserve complex summary (sim/natureReserve.ts `refreshCivNatureReserve`); not saved. */
@@ -2479,7 +2586,7 @@ export interface CivAviationSummary {
 }
 // [/feat-aviation]
 
-export type TelegraphedDisasterKind = 'hurricane' | 'heatwave' | 'blizzard';
+export type TelegraphedDisasterKind = 'hurricane' | 'heatwave' | 'blizzard' | 'earthquake';
 export type TelegraphedDisasterStage = 'warning' | 'impact' | 'recovery';
 export type DisasterResponseChoice =
   | 'none'
@@ -2491,7 +2598,10 @@ export type DisasterResponseChoice =
   | 'water_rationing'
   | 'plow_and_shelter'
   | 'keep_commerce_moving'
-  | 'district_heating_boost';
+  | 'district_heating_boost'
+  | 'drop_cover_evacuate'
+  | 'emergency_brace'
+  | 'keep_industry_running';
 
 /** (saved) Multi-stage telegraphed disaster with player pre-impact trade-off decision. */
 export interface TelegraphedDisaster {
@@ -2728,6 +2838,7 @@ export type UnitRole =
   | 'freight_truck'
   // [feat-resource-deposits-fish-game] The Hunting Lodge's hunter: a citizen-like worker (never a combat unit or a vehicle).
   | 'hunter'
+  | 'hearse'
   ;
 
 /** A fire or crime in progress at a commercial / industrial building (sim/incidents.ts). */
@@ -3222,6 +3333,8 @@ export interface WorldSnapshot {
   /** City Chronicle trend data (one row per pace year). Optional: saves from before it existed load without it. */
   yearLedger?: YearRecord[];
   yearEvents?: YearEvent[];
+  /** (saved) Compact annual map timelapse frames (capped at 60). */
+  timelapseFrames?: TimelapseFrame[];
 }
 
 export interface UndergroundClearMask {
@@ -3374,6 +3487,8 @@ export interface WorldContext {
   history: HistorySample[];
   yearLedger?: YearRecord[];
   yearEvents?: YearEvent[];
+  /** (saved) Compact annual map timelapse frames (sim/timelapse.ts). */
+  timelapseFrames?: TimelapseFrame[];
   /** True while some tile carries an `ordLook` mark, so a later pass knows to clear them (sim/ordinanceLooks.ts). Not saved. */
   ordLookStamped?: boolean;
   /** Notes a dated happening for the Chronicle's trend charts (a marker at the current pace year). */

@@ -107,6 +107,7 @@ function makeTestWorld(gridSize = 12) {
       green_roof_mandate: false,
       nightlife_24h: false,
       historic_zone: false,
+      seismic_code: false,
     },
     budget: createDefaultBudget(),
     relations: {},

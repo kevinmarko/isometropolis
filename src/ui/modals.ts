@@ -99,6 +99,8 @@ import {
   ENVOY_MISSION_ORDER,
 } from '../sim/envoysAndCharters.ts';
 import { SCENARIO_DEFS, SCENARIO_ORDER, scenarioDurationLabel } from '../sim/scenarios.ts';
+import { ACHIEVEMENT_STORAGE_KEY, parseStoredAchievements } from '../sim/achievements.ts';
+import { renderAchievementsSection } from './achievementsView.ts';
 import { BATTERY_MAX_MW, countBatteryYards, storageCapacityMwh } from '../sim/cleanTech/storage.ts';
 import type { SaveResult, SaveSlotInfo } from '../sim/saveSlots.ts';
 import { computeTreasuryPensionDrag } from '../sim/workforce.ts';
@@ -1969,6 +1971,8 @@ export class ModalsController {
     }
 
     this.renderCityMilestonesSection(state, chosen);
+    this.renderCitySocialServicesSection(chosen);
+    this.renderCityAchievementsSection();
     this.renderCityHappinessSection(state, chosen);
     this.renderCityEventsSection(state, chosen);
     this.renderCitySupplyChainSection(state, chosen);
@@ -2870,6 +2874,51 @@ export class ModalsController {
     const html = renderMilestonesSection(getMilestoneProgress(state, chosen), moreOpen);
     section.innerHTML = html;
     section.hidden = html === '';
+  }
+
+  private renderCitySocialServicesSection(chosen: ReturnType<WorldState['getChosenCiv']>): void {
+    const section = document.getElementById('city-social-services-section');
+    if (!section || !chosen) return;
+    const death = chosen.deathcareReport;
+    const home = chosen.homelessnessReport;
+    if (!death && !home) {
+      section.hidden = true;
+      return;
+    }
+    section.hidden = false;
+    const deathHtml = death
+      ? `<div class="social-service-card">
+          <strong>🪦 Deathcare (${esc(death.status)})</strong>
+          <div>Coverage: <strong>${death.coveragePct}%</strong> · Pending: <strong>${death.pendingDeceased}</strong> · Hearses: <strong>${death.activeHearses}</strong></div>
+          <div>Cemetery Plots: <strong>${death.cemeteryUsed} / ${death.cemeteryCapacity}</strong> · Cremation: <strong>${death.crematoriumCapacityPerYear}/yr</strong></div>
+          <div class="city-subhint">${esc(death.summary)}</div>
+        </div>`
+      : '';
+    const homeHtml = home
+      ? `<div class="social-service-card">
+          <strong>🏚️ Housing Affordability (${esc(home.status)})</strong>
+          <div>Rent Burden: <strong>${home.rentBurdenPct}%</strong> · Unhoused: <strong>${home.homelessCount}</strong> (${home.homelessnessRatePct}%)</div>
+          <div>Sheltered: <strong>${home.shelteredCount} / ${home.shelterCapacity}</strong> · Camps: <strong>${home.encampmentCount}</strong> · Inclusionary: <strong>${home.inclusionaryCoveredPct}%</strong></div>
+          <div class="city-subhint">${esc(home.summary)}</div>
+        </div>`
+      : '';
+    section.innerHTML = `<div class="slider-header">
+        <h3>🏥 Deathcare &amp; Housing Affordability</h3>
+      </div>
+      <div class="social-services-grid">${deathHtml}${homeHtml}</div>`;
+  }
+
+  private renderCityAchievementsSection(): void {
+    const section = document.getElementById('city-achievements-section');
+    if (!section) return;
+    let raw: string | null = null;
+    try {
+      raw = typeof localStorage !== 'undefined' ? localStorage.getItem(ACHIEVEMENT_STORAGE_KEY) : null;
+    } catch {
+      raw = null;
+    }
+    const unlocked = parseStoredAchievements(raw);
+    section.innerHTML = renderAchievementsSection(unlocked);
   }
 
   /** "What citizens want": overall mood, the top unmet wants with what to build and where, and what is going well. */

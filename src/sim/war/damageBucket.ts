@@ -30,3 +30,10 @@ export function damageBucket(hp: number, maxHp: number): DamageBucket {
 export function bucketCrossed(hpBefore: number, hpAfter: number, maxHp: number): boolean {
   return damageBucket(hpBefore, maxHp) !== damageBucket(hpAfter, maxHp);
 }
+
+/** True when going from `hpBefore` to `hpAfter` crosses any renderer HP visual threshold (damageBucket 2/3, 1/3, or battered 0.45). */
+export function hpVisualCrossed(hpBefore: number, hpAfter: number, maxHp: number): boolean {
+  if (!(maxHp > 0)) return false;
+  if (bucketCrossed(hpBefore, hpAfter, maxHp)) return true;
+  return (hpBefore < maxHp * 0.45) !== (hpAfter < maxHp * 0.45);
+}

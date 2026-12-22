@@ -74,6 +74,7 @@ const PRIORITY_ROLES: ReadonlyArray<UnitAgent['role']> = [
   // [feat-budget-emergency]
   'repair_crew',
   // [/feat-budget-emergency]
+  'hearse',
   'cargo_ship',
   'airship',
   'trader',

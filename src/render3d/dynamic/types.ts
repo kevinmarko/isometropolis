@@ -91,6 +91,7 @@ export type ArchetypeId =
   // [feat-budget-emergency]
   | 'repair_crew'
   // [/feat-budget-emergency]
+  | 'hearse'
   ;
 
 export const ARCHETYPE_IDS: readonly ArchetypeId[] = [
@@ -180,6 +181,7 @@ export const ARCHETYPE_IDS: readonly ArchetypeId[] = [
   // [feat-budget-emergency]
   'repair_crew',
   // [/feat-budget-emergency]
+  'hearse',
 ] as const;
 
 export const POOL_CAPS: Record<ArchetypeId, number> = {
@@ -269,6 +271,7 @@ export const POOL_CAPS: Record<ArchetypeId, number> = {
   // [feat-budget-emergency]
   repair_crew: 12,
   // [/feat-budget-emergency]
+  hearse: 16,
 };
 
 /** Whether an archetype uses instanceColor tinting (only vertices with aTint > 0 are multiplied). */
@@ -359,6 +362,7 @@ export const ARCHETYPE_TINTABLE: Record<ArchetypeId, boolean> = {
   // [feat-budget-emergency]
   repair_crew: false,
   // [/feat-budget-emergency]
+  hearse: false,
 };
 
 /** Whether an archetype uses per-instance `aSwing` limb animation in the vertex shader. */
@@ -449,6 +453,7 @@ export const ARCHETYPE_ANIMATED: Record<ArchetypeId, boolean> = {
   // [feat-budget-emergency]
   repair_crew: false,
   // [/feat-budget-emergency]
+  hearse: false,
 };
 
 export type LayerHint = 'surface' | 'elevated' | 'rail' | 'water' | 'air';

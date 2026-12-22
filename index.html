@@ -140,6 +140,7 @@
                 title="Choose Patron Deity Aspect &amp; launch Street Festivals"
               >✨ No Patron</button>
               <button type="button" id="btn-city-hall" class="nav-btn accent-btn" commandfor="city-dialog" command="show-modal">City Hall</button>
+              <button type="button" id="btn-trophy-room" class="nav-btn" title="Open City Hall Trophy Room &amp; Achievements">🏆 Trophies</button>
               <button type="button" id="btn-utilities" class="nav-btn" commandfor="utilities-dialog" command="show-modal" title="Power, water, sewage and trash: supply, demand and sources">⚡ Utilities</button>
               <button type="button" id="btn-pantheon" class="nav-btn" commandfor="pantheon-dialog" command="show-modal">Pantheon</button>
               <button type="button" id="btn-ages" class="nav-btn accent-btn" commandfor="ages-dialog" command="show-modal">Ages</button>
@@ -832,6 +833,14 @@
                 <button type="button" data-tool="civ_university" aria-pressed="false" title="Grand University"><span class="t-ico">🎓</span><span class="t-lbl">University</span></button>
               </div>
               <details class="smart-subpalette">
+                <summary>🏥 Deathcare &amp; Shelters (3)</summary>
+                <div role="toolbar" focusgroup="toolbar wrap" aria-label="Deathcare and homeless shelters" aria-controls="city-canvas" class="tool-group">
+                  <button type="button" data-tool="civ_cemetery" aria-pressed="false" title="2×2 Memorial Cemetery (Deathcare + Hearses)"><span class="t-ico">🪦</span><span class="t-lbl">Cemetery</span></button>
+                  <button type="button" data-tool="civ_crematorium" aria-pressed="false" title="Age III+ Crematorium (Continuous Deathcare)"><span class="t-ico">⚱️</span><span class="t-lbl">Crematorium</span></button>
+                  <button type="button" data-tool="civ_homeless_shelter" aria-pressed="false" title="Age II+ Homeless Shelter (60 beds/lv)"><span class="t-ico">🏚️</span><span class="t-lbl">Shelter</span></button>
+                </div>
+              </details>
+              <details class="smart-subpalette">
                 <summary>🎓 Education &amp; Campus (8)</summary>
                 <div role="toolbar" focusgroup="toolbar wrap" aria-label="Education and college campus" aria-controls="city-canvas" class="tool-group">
                   <button type="button" data-tool="civ_library" aria-pressed="false" title="Public Library (drag 1×1–4×4, Lv 1–4)"><span class="t-ico">📖</span><span class="t-lbl">Library</span></button>
@@ -1101,6 +1110,8 @@
           <h2 id="viewport-heading" class="visually-hidden" tabindex="-1">Isometric Living World Map</h2>
           <canvas id="city-canvas-3d" aria-hidden="true"></canvas>
           <canvas id="city-canvas" aria-label="Isometric living world map"></canvas>
+          <div id="photo-tiltshift-overlay" class="photo-tiltshift-overlay" hidden aria-hidden="true"></div>
+          <div id="achievement-toast" class="achievement-toast" role="status" aria-live="polite" hidden></div>
           <div class="tool-hint-pill" id="active-tool-banner" style="z-index: 2;">
             <strong id="banner-tool-name">Inspect World</strong>
             <span id="banner-tool-desc">Inspect tile elevation, realm ownership, fertility, structures, and nearby agents.</span>
@@ -1260,6 +1271,17 @@
             <button type="button" class="mini-btn" data-photo-time="0.28">☀️ Noon</button>
             <button type="button" class="mini-btn" data-photo-time="0.72">🌇 Golden Hour</button>
             <button type="button" class="mini-btn" data-photo-time="0.92">🌃 Night</button>
+            <button type="button" id="btn-photo-tiltshift" class="mini-btn" aria-pressed="false" title="Toggle miniature tilt-shift blur">🔭 Tilt-Shift</button>
+            <button type="button" id="btn-photo-orbit" class="mini-btn" aria-pressed="false" title="Slowly orbit the camera around the city">🔄 Orbit</button>
+            <label class="visually-hidden" for="photo-filter-select">Photo color filter</label>
+            <select id="photo-filter-select" class="mini-btn" title="Choose color filter preset">
+              <option value="none">🎨 Filter: None</option>
+              <option value="golden">🌇 Golden Film</option>
+              <option value="noir">🎞️ Crisp Noir</option>
+              <option value="vintage">📜 Vintage Postcard</option>
+              <option value="blueprint">📐 Blueprint</option>
+            </select>
+            <button type="button" id="btn-photo-hide-bar" class="mini-btn" title="Hide Photo Mode controls (press H to toggle)">👁️ Hide (H)</button>
             <button type="button" id="btn-photo-export" class="mini-btn">💾 Save PNG Postcard</button>
             <button type="button" id="btn-photo-exit" class="mini-btn">✕ Exit (⇧C)</button>
           </div>
@@ -1559,12 +1581,14 @@
       <div class="chronicle-tabs" role="tablist" aria-label="Chronicle views">
         <button type="button" role="tab" id="chronicle-tab-log" data-chronicle-tab="log" aria-selected="true" tabindex="0">Log</button>
         <button type="button" role="tab" id="chronicle-tab-trends" data-chronicle-tab="trends" aria-selected="false" tabindex="-1">Trends</button>
+        <button type="button" role="tab" id="chronicle-tab-timelapse" data-chronicle-tab="timelapse" aria-selected="false" tabindex="-1">Timelapse</button>
       </div>
       <div id="chronicle-log-panel" class="chronicle-panel" role="tabpanel" aria-labelledby="chronicle-tab-log">
         <div id="chronicle-ledger-summary" class="chronicle-ledger-summary"></div>
         <ol id="chronicle-history-list" class="chronicle-history-list"></ol>
       </div>
       <div id="chronicle-trends-panel" class="chronicle-panel" role="tabpanel" aria-labelledby="chronicle-tab-trends" tabindex="0" hidden></div>
+      <div id="chronicle-timelapse-panel" class="chronicle-panel" role="tabpanel" aria-labelledby="chronicle-tab-timelapse" tabindex="0" hidden></div>
     </div>
 
     <!-- Declarative Audio & Atmosphere Popover -->
@@ -1708,6 +1732,8 @@
       </div>
       <div class="dialog-body">
         <section class="modal-section" id="city-milestones-section" hidden></section>
+        <section class="modal-section" id="city-social-services-section" hidden></section>
+        <section class="modal-section" id="city-achievements-section"></section>
 
         <section class="modal-section">
           <div class="slider-header">
@@ -2050,6 +2076,16 @@
               <label class="switch-pill" for="ord-zero_waste">
                 <span>Active</span>
                 <input id="ord-zero_waste" type="checkbox" switch data-ordinance="zero_waste" />
+              </label>
+            </div>
+            <div class="ord-row">
+              <div>
+                <strong>🏗️ Seismic Building Code</strong>
+                <div class="city-subhint">Reinforces buildings and infrastructure, halving earthquake damage and collapse risk.</div>
+              </div>
+              <label class="switch-pill" for="ord-seismic_code">
+                <span>Active</span>
+                <input id="ord-seismic_code" type="checkbox" switch data-ordinance="seismic_code" />
               </label>
             </div>
           </div>

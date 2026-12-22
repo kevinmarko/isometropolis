@@ -69,6 +69,7 @@ export const VEHICLE_LIGHTS: Partial<Record<ArchetypeId, VehicleLightSpec>> = {
   // [feat-budget-emergency]
   repair_crew: spec(0.072, 0.19 * 0.5 + 0.001, -0.19 * 0.45 - 0.001, 0.02, 1.35),
   // [/feat-budget-emergency]
+  hearse: spec(0.064, 0.17 * 0.49 + 0.001, -0.17 * 0.49 - 0.001, 0.019, 1.42),
 };
 
 /**
