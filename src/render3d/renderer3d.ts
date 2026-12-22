@@ -861,6 +861,7 @@ const CIVIC_LANDMARK_LAMP_STRUCTS = new Set<string>([
   'transit_depot',
   'metro_station',
   'mayors_manor',
+  'mayors_statue',
   'botanical_dome',
   'stock_exchange',
   'observation_tower',

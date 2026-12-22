@@ -215,6 +215,7 @@ const NOT_COPIED: Readonly<Partial<Record<StructureType, string>>> = {
   town_hall: LANDMARK_NOTE,
   wonder: LANDMARK_NOTE,
   mayors_manor: LANDMARK_NOTE,
+  mayors_statue: LANDMARK_NOTE,
   grand_central: LANDMARK_NOTE,
   grand_central_hall: LANDMARK_NOTE,
   gondola_station: 'aerial transit stations',

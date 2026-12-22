@@ -50,6 +50,7 @@ import {
   FollowTarget,
   MAP_SIZE,
   OverlayMode,
+  PlacementSynergy,
   StructureType,
   SurveyGridMode,
   TILE_H,
@@ -114,6 +115,7 @@ export interface RenderInteractionState {
   selectionScreenRect?: { x0: number; y0: number; x1: number; y1: number } | null;
   showProblemBadges?: boolean;
   previewDetails?: ToolPreviewDetails | null;
+  placementSynergy?: PlacementSynergy | null;
   viewLayer?: ViewLayerMode;
   undergroundFilters?: UndergroundFilters;
   followTarget?: FollowTarget | null;
@@ -415,7 +417,8 @@ export function drawOverlayTint(
       t.structure === 'granary' ||
       t.structure === 'cemetery' ||
       t.structure === 'crematorium' ||
-      t.structure === 'homeless_shelter'
+      t.structure === 'homeless_shelter' ||
+      t.structure === 'mayors_statue'
     ) {
       fill = 'rgba(52, 211, 153, 0.65)';
     }
@@ -1005,6 +1008,7 @@ export function resolvePreviewStructure(state: WorldState, tool: ToolId, t: Tile
   if (tool === 'civ_opera') return 'opera_house';
   if (tool === 'civ_biodome') return 'botanical_dome';
   if (tool === 'civ_manor') return 'mayors_manor';
+  if (tool === 'civ_mayors_statue') return 'mayors_statue';
   if (tool === 'civ_grand_central') return 'grand_central';
   if (tool === 'civ_grand_central_3x3' || tool === 'civ_grand_central_4x4') return 'grand_central_hall';
   if (tool === 'civ_gondola_station') return 'gondola_station';
@@ -2179,6 +2183,76 @@ export function renderWorld(
       ctx.fillText(loadLine.text, rBx + rTw * 0.5, rBy + 27.5);
     }
     ctx.restore();
+  }
+
+  // Islanders-style Placement Synergy Hover Badge (+/- score + top factors)
+  if (
+    !pmClean &&
+    interaction.placementSynergy &&
+    interaction.placementSynergy.factors.length > 0 &&
+    interaction.hoverTile &&
+    interaction.previewTiles.length > 0 &&
+    !interaction.selectionScreenRect &&
+    !interaction.lineBuilder
+  ) {
+    const syn = interaction.placementSynergy;
+    const ht = state.tiles[interaction.hoverTile.y]?.[interaction.hoverTile.x];
+    if (ht) {
+      const hp = tileToScreenElevated(ht.x, ht.y, ht.elevation, cam, vw, vh);
+      const sign = syn.total >= 0 ? `+${syn.total}` : `${syn.total}`;
+      const gradeLabel =
+        syn.grade === 'great'
+          ? 'Great Fit'
+          : syn.grade === 'good'
+            ? 'Good Fit'
+            : syn.grade === 'poor'
+              ? 'Poor Fit'
+              : 'Neutral';
+      const headText = `★ ${sign} ${gradeLabel}`;
+      const subText = syn.factors
+        .map((f) => `${f.delta >= 0 ? '+' : ''}${f.delta} ${f.label}`)
+        .join(' · ');
+      const borderCol =
+        syn.grade === 'great'
+          ? '#10b981'
+          : syn.grade === 'good'
+            ? '#38bdf8'
+            : syn.grade === 'poor'
+              ? '#f59e0b'
+              : '#94a3b8';
+
+      ctx.save();
+      ctx.font = '700 11px Inter, sans-serif';
+      const hw = ctx.measureText(headText).width;
+      ctx.font = '600 10px Inter, sans-serif';
+      const sw = ctx.measureText(subText).width;
+      const boxW = Math.max(hw, sw) + 18;
+      const boxH = 36;
+      const bx = clamp(hp.x - boxW * 0.5, 8, Math.max(8, vw - boxW - 8));
+      const baseBelowY = hp.y + tileH * 1.05 + 6;
+      const by = clamp(
+        baseBelowY + boxH > vh - 46 ? hp.y - boxH - 12 : baseBelowY,
+        62,
+        Math.max(62, vh - boxH - 46)
+      );
+
+      ctx.fillStyle = 'rgba(9, 13, 22, 0.92)';
+      ctx.strokeStyle = borderCol;
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, boxW, boxH, 7);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.textAlign = 'center';
+      ctx.font = '700 11px Inter, sans-serif';
+      ctx.fillStyle = borderCol;
+      ctx.fillText(headText, bx + boxW * 0.5, by + 13.5);
+      ctx.font = '600 10px Inter, sans-serif';
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillText(subText, bx + boxW * 0.5, by + 27.5);
+      ctx.restore();
+    }
   }
 
   // Animated Trade Routes (land / sea / air): the dashed arcs float over the buildings, so only in the Trade overlay

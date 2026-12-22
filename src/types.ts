@@ -381,6 +381,9 @@ export type StructureType =
   | 'crematorium'
   | 'homeless_shelter'
   // [/feat-city-sim-wave1]
+  // [feat-city-sim-wave2] (appended; never reorder PACKED_STRUCTURES)
+  | 'mayors_statue'
+  // [/feat-city-sim-wave2]
   ;
 
 export type ToolId =
@@ -641,8 +644,11 @@ export type ToolId =
   // [feat-city-sim-wave1]
   | 'civ_cemetery'
   | 'civ_crematorium'
-  | 'civ_homeless_shelter';
+  | 'civ_homeless_shelter'
   // [/feat-city-sim-wave1]
+  // [feat-city-sim-wave2]
+  | 'civ_mayors_statue';
+  // [/feat-city-sim-wave2]
 
 /** What an AI civ's industry still lacks, from `computeIndustrialNeeds` (how many more of each to build). */
 export interface IndustrialNeeds {
@@ -1925,41 +1931,6 @@ export interface CommuteStats {
   earthquakesSurvived?: number;
 }
 
-/** Derived deathcare summary (sim/deathcare.ts); not saved. */
-export interface DeathcareReport {
-  deathsPerYear: number;
-  pendingDeceased: number;
-  cemeteryUsed: number;
-  cemeteryCapacity: number;
-  crematoriumCapacityPerYear: number;
-  coveragePct: number;
-  activeHearses: number;
-  status: 'healthy' | 'strained' | 'crisis';
-  summary: string;
-}
-
-/** Derived housing affordability & homelessness summary (sim/homelessness.ts); not saved. */
-export interface HomelessnessReport {
-  homelessCount: number;
-  homelessnessRatePct: number;
-  rentBurdenPct: number;
-  shelterCapacity: number;
-  shelteredCount: number;
-  encampmentCount: number;
-  inclusionaryCoveredPct: number;
-  status: 'stable' | 'tight' | 'crisis';
-  summary: string;
-}
-
-/** Compact run-length-encoded 32x32 map frame captured once per pace year (sim/timelapse.ts). */
-export interface TimelapseFrame {
-  paceYear: number;
-  population: number;
-  gold: number;
-  gridSize: number;
-  rle: string;
-}
-
 /** One trip purpose's day: how many trips, how far, how long, by what mode. */
 export interface PurposeStats {
   /** Trips per day that found a mode (the unreachable ones are counted apart). */
@@ -2467,6 +2438,18 @@ export interface Civilization {
   homelessnessReport?: HomelessnessReport;
   /** (saved) Number of earthquake disasters survived by this city. */
   earthquakesSurvived?: number;
+  /** (saved) Civic approval rating 0..100 for Mayor's Office & Elections (sim/mayor.ts). */
+  mayorApproval?: number;
+  /** (saved) Count of municipal elections won by this city. */
+  electionsWon?: number;
+  /** (saved) Pace year of the last municipal election held. */
+  lastElectionPaceYear?: number;
+  /** (saved) Current mayor mandate status after elections / confidence votes. */
+  mayorTermStatus?: MayorTermStatus;
+  /** (saved) Vote share % from the most recent election or confidence vote. */
+  lastElectionVotePct?: number;
+  /** Derived Mayor & Elections report (not saved; rebuilt per evaluateCitySystems pass). */
+  mayorReport?: MayorReport;
 }
 
 /** Derived deathcare summary (sim/deathcare.ts); not saved. */
@@ -2502,6 +2485,58 @@ export interface TimelapseFrame {
   gold: number;
   gridSize: number;
   rle: string;
+}
+
+export type MayorTermStatus = 'serving' | 'mandate' | 'probation';
+
+export interface MayorReport {
+  approval: number;
+  termStatus: MayorTermStatus;
+  electionsWon: number;
+  nextElectionPaceYear: number;
+  yearsUntilElection: number;
+  statueUnlocked: boolean;
+  unlockReason: string;
+  lastVotePct?: number;
+  summary: string;
+}
+
+export type SeaLevelStage = 'stable' | 'advisory' | 'king_tide' | 'surge';
+
+export interface SeaLevelReport {
+  seaLevelCm: number;
+  stage: SeaLevelStage;
+  netCarbonPerTick: number;
+  fossilEmitters: number;
+  cleanOffsetCount: number;
+  vulnerableCoastalTiles: number;
+  shieldedCoastalTiles: number;
+  activeTideFloodedTiles: number;
+  summary: string;
+}
+
+export interface PlacementSynergyFactor {
+  label: string;
+  delta: number;
+}
+
+export interface PlacementSynergy {
+  total: number;
+  grade: 'great' | 'good' | 'neutral' | 'poor';
+  factors: PlacementSynergyFactor[];
+}
+
+export type CitizenPostMood = 'positive' | 'neutral' | 'concern';
+
+export interface CitizenPost {
+  id: string;
+  handle: string;
+  avatar: string;
+  tag: string;
+  text: string;
+  mood: CitizenPostMood;
+  tile?: Coord;
+  paceYear: number;
 }
 
 /** Derived nature-reserve complex summary (sim/natureReserve.ts `refreshCivNatureReserve`); not saved. */
@@ -3335,6 +3370,8 @@ export interface WorldSnapshot {
   yearEvents?: YearEvent[];
   /** (saved) Compact annual map timelapse frames (capped at 60). */
   timelapseFrames?: TimelapseFrame[];
+  /** (saved) Global sea level rise in cm (0..150, sim/seaLevel.ts). */
+  seaLevelCm?: number;
 }
 
 export interface UndergroundClearMask {
@@ -3489,6 +3526,12 @@ export interface WorldContext {
   yearEvents?: YearEvent[];
   /** (saved) Compact annual map timelapse frames (sim/timelapse.ts). */
   timelapseFrames?: TimelapseFrame[];
+  /** (saved) Global sea level rise in cm (0..150, sim/seaLevel.ts). */
+  seaLevelCm?: number;
+  /** Derived coastal sea-level telemetry (not saved; rebuilt per tick). */
+  seaLevelReport?: SeaLevelReport;
+  /** Derived City Pulse social feed cache (not saved). */
+  citizenFeed?: CitizenPost[];
   /** True while some tile carries an `ordLook` mark, so a later pass knows to clear them (sim/ordinanceLooks.ts). Not saved. */
   ordLookStamped?: boolean;
   /** Notes a dated happening for the Chronicle's trend charts (a marker at the current pace year). */

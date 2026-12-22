@@ -104,6 +104,10 @@ import { renderTrendsPanel, trendsKey } from './chronicleDashboard.ts';
 import { paintTimelapseCanvas, renderTimelapsePanelHtml, timelapseKey } from './timelapseView.ts';
 import { cemeteryLotCapacity } from '../sim/deathcare.ts';
 import { shelterLotCapacity } from '../sim/homelessness.ts';
+import { citizenFeedKey, renderCitizenFeedHtml } from './citizenFeedView.ts';
+import { generateCitizenFeed } from '../sim/citizenFeed.ts';
+import { isCoastalLowlandTile, isTileProtectedFromSeaLevel } from '../sim/seaLevel.ts';
+import { isCrisisEnabled } from '../sim/crisisSettings.ts';
 import {
   SMART_CATEGORIES,
   getSmartCategoryForTool,
@@ -486,6 +490,10 @@ export class HudView {
   private chronicleLogPanel = document.getElementById('chronicle-log-panel');
   private chronicleTrendsPanel = document.getElementById('chronicle-trends-panel');
   private chronicleTimelapsePanel = document.getElementById('chronicle-timelapse-panel');
+  private citizenPulseCount = document.getElementById('citizen-pulse-count');
+  private citizenPulseBody = document.getElementById('citizen-pulse-body');
+  private lastCitizenPulseKey = '';
+  private lastCitizenPulseCountText = '';
   private chronicleTab: 'log' | 'trends' | 'timelapse' = 'log';
   private lastTrendsKey = '';
   private lastTimelapseKey = '';
@@ -1052,6 +1060,7 @@ export class HudView {
     this.bannerToolName.textContent = def.label;
     const landmarkMap: Partial<Record<ToolId, StructureType>> = {
       civ_manor: 'mayors_manor',
+      civ_mayors_statue: 'mayors_statue',
       civ_grand_central: 'grand_central',
       civ_exchange: 'stock_exchange',
       civ_spaceport: 'spaceport',
@@ -1902,6 +1911,7 @@ export class HudView {
 
     const landmarkBtns: Array<[ToolId, StructureType]> = [
       ['civ_manor', 'mayors_manor'],
+      ['civ_mayors_statue', 'mayors_statue'],
       ['civ_grand_central', 'grand_central'],
       ['civ_exchange', 'stock_exchange'],
       ['civ_spaceport', 'spaceport'],
@@ -2068,7 +2078,8 @@ export class HudView {
 
     // Live City Attractiveness & Actionable "What to Build Next" Advisor
     const mood = getCachedHappiness(state, chosen.id);
-    this.growthAppealLabel.textContent = `Appeal ${attract.score}/100 · ${attract.tierLabel}${mood ? ` · ${mood.face} Mood ${mood.score}` : ''}`;
+    const mayorApp = chosen.mayorReport?.approval;
+    this.growthAppealLabel.textContent = `Appeal ${attract.score}/100 · ${attract.tierLabel}${mood ? ` · ${mood.face} Mood ${mood.score}` : ''}${mayorApp !== undefined ? ` · 🗳️ ${mayorApp}%` : ''}`;
     if (mood) this.growthAppealLabel.title = `Citizen mood: ${mood.moodLabel}. Open City Hall to see what they want.`;
     if (attract.projectedGrowthPerTick < 0) {
       this.growthRateBadge.textContent = `${attract.projectedGrowthPerTick.toFixed(1)}/t`;
@@ -2335,6 +2346,7 @@ export class HudView {
     }
 
     this.renderTickerTrack(state);
+    this.syncCitizenPulsePopover(state);
     this.updateScenarioPill(state);
     this.updateDisasterPill(state);
     this.updateMegaprojectPill(state);
@@ -2389,6 +2401,23 @@ export class HudView {
     if (this.chronicleTab === 'timelapse' && this.chronicleTimelapsePanel) {
       this.syncTimelapsePanel(state);
     }
+  }
+
+  private syncCitizenPulsePopover(state: WorldState): void {
+    const chosen = state.getChosenCiv();
+    const posts = state.citizenFeed && state.citizenFeed.length > 0 ? state.citizenFeed : generateCitizenFeed(state);
+    state.citizenFeed = posts;
+    const countText = String(posts.length);
+    if (this.citizenPulseCount && this.lastCitizenPulseCountText !== countText) {
+      this.lastCitizenPulseCountText = countText;
+      this.citizenPulseCount.textContent = countText;
+    }
+    if (!this.citizenPulseBody) return;
+    const mr = chosen?.mayorReport;
+    const key = `${citizenFeedKey(posts)}|${mr?.approval ?? 0}:${mr?.termStatus ?? ''}`;
+    if (key === this.lastCitizenPulseKey) return;
+    this.lastCitizenPulseKey = key;
+    this.citizenPulseBody.innerHTML = renderCitizenFeedHtml(posts, mr);
   }
 
   private syncTimelapsePanel(state: WorldState): void {
@@ -3506,6 +3535,27 @@ export class HudView {
               'Informal homeless camp — build a Homeless Shelter, lower residential tax, or enable Inclusionary Zoning.'
             )
           : '';
+    const mayorStatueRow =
+      tile.structure === 'mayors_statue'
+        ? row(
+            "🗽 Mayor's Statue",
+            `+16 Land Value r=5 · +5 Mayor Approval · Zero upkeep (${ownerCiv?.mayorReport?.approval ?? 65}% approval)`
+          )
+        : '';
+    const seaRow = isCoastalLowlandTile(state.tiles, tile)
+      ? row(
+          '🌊 Coastal Tide',
+          isTileProtectedFromSeaLevel(state.tiles, tile)
+            ? `Shielded (Seawall / Flood Dam / Canal / Quay) · Sea +${(state.seaLevelCm ?? 0).toFixed(1)} cm`
+            : `Exposed lowland · Sea +${(state.seaLevelCm ?? 0).toFixed(1)} cm (${
+                !isCrisisEnabled(state, 'disasters')
+                  ? 'relaxed mode: flooding off'
+                  : (state.seaLevelCm ?? 0) >= 60
+                    ? 'King Tide flooding active!'
+                    : 'build Seawall before 60 cm'
+              })`
+        )
+      : '';
     const summaryRows = [
       tile.ownerCivId !== state.chosenCivId ? row('Realm', esc(owner)) : '',
       // First in the list for a bare seam and for a Coal Mine alike, so the player always finds it in the same place.
@@ -3517,6 +3567,8 @@ export class HudView {
       tile.structure === 'refinery' ? row('Refinery', esc(refineryInspectorText(isWorkingRefinery(tile)))) : '',
       deathcareInspectorRow,
       shelterInspectorRow,
+      mayorStatueRow,
+      seaRow,
       worldArchRow,
       designActionsRow,
       campusInspectorRow,

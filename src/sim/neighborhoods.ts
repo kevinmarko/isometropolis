@@ -241,6 +241,7 @@ function structureHeritageCategoryBonus(st: StructureType): number {
       return 18;
     case 'town_hall':
     case 'mayors_manor':
+    case 'mayors_statue':
     case 'courthouse':
     case 'university':
     case 'academy':

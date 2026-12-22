@@ -6,6 +6,8 @@ import { TRANSIT_LINE_COLOR_SWATCHES, TRANSIT_MODE_ICON, planLineRoute, transitL
 import { aiAcceptsPeaceOffer } from '../sim/aiRivalry.ts';
 import { computeCityAttractiveness, computeEconomyBreakdown } from '../sim/civAi.ts';
 import { CitySystemsReport, ORDINANCE_DEFS, findShortestGridPath, getLatestCitySystemsReport } from '../sim/citySystems.ts';
+import { CONFIDENCE_VOTE_COST_GOLD, evaluateMayorApproval } from '../sim/mayor.ts';
+import { stepSeaLevelTick } from '../sim/seaLevel.ts';
 import { findRailRoute } from '../sim/railRouting.ts';
 import { isNavigableWater } from '../sim/maritime.ts';
 import {
@@ -573,6 +575,27 @@ export class ModalsController {
       void closeTopLayer(this.cityDialog).then(() => {
         selectFn(tid);
       });
+    });
+
+    const mayorClimateSection = document.getElementById('city-mayor-climate-section');
+    mayorClimateSection?.addEventListener('click', (e) => {
+      const toolBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-suggest-tool]');
+      const tid = toolBtn?.dataset.suggestTool as ToolId | undefined;
+      if (tid && this.deps.selectTool) {
+        const selectFn = this.deps.selectTool;
+        void closeTopLayer(this.cityDialog).then(() => {
+          selectFn(tid);
+        });
+        return;
+      }
+      const actionBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-mayor-action]');
+      if (actionBtn?.dataset.mayorAction === 'confidence-vote') {
+        const state = this.deps.getState();
+        const chosen = state.getChosenCiv();
+        const res = state.callMayorConfidenceVote(chosen.id);
+        this.renderCityHall();
+        this.deps.onStateMutated(res.message, res.won ? 'blessing' : 'click');
+      }
     });
 
     // [review-fix] The old flat tax slider and the old department sliders were removed from City Hall: City Budget (budgetPanel.ts) is the one place.
@@ -1971,6 +1994,7 @@ export class ModalsController {
     }
 
     this.renderCityMilestonesSection(state, chosen);
+    this.renderCityMayorClimateSection(state, chosen);
     this.renderCitySocialServicesSection(chosen);
     this.renderCityAchievementsSection();
     this.renderCityHappinessSection(state, chosen);
@@ -2874,6 +2898,65 @@ export class ModalsController {
     const html = renderMilestonesSection(getMilestoneProgress(state, chosen), moreOpen);
     section.innerHTML = html;
     section.hidden = html === '';
+  }
+
+  private renderCityMayorClimateSection(
+    state: WorldState,
+    chosen: ReturnType<WorldState['getChosenCiv']>
+  ): void {
+    const section = document.getElementById('city-mayor-climate-section');
+    if (!section || !chosen) return;
+    const mayor = chosen.mayorReport ?? evaluateMayorApproval(state, chosen, [], false);
+    const sea = state.seaLevelReport ?? stepSeaLevelTick(state, false);
+    section.hidden = false;
+
+    const termLabel =
+      mayor.termStatus === 'mandate'
+        ? 'Mandate (+6% tax)'
+        : mayor.termStatus === 'probation'
+          ? 'Probation (-5% tax)'
+          : 'Serving';
+    const statueBtnHtml =
+      mayor.statueUnlocked || state.infiniteMana
+        ? `<button type="button" class="mini-btn" data-suggest-tool="civ_mayors_statue" style="margin-top:4px;">🗽 Build Mayor's Statue</button>`
+        : '';
+    const voteBtnHtml =
+      mayor.termStatus === 'probation'
+        ? `<button type="button" class="mini-btn" data-mayor-action="confidence-vote" style="margin-top:4px;" ${
+            !state.infiniteMana && chosen.gold < CONFIDENCE_VOTE_COST_GOLD ? 'disabled' : ''
+          }>🗳️ Call Confidence Vote (${CONFIDENCE_VOTE_COST_GOLD}🪙)</button>`
+        : '';
+
+    const stageLabel =
+      sea.stage === 'surge'
+        ? 'Coastal Surge'
+        : sea.stage === 'king_tide'
+          ? 'King Tides'
+          : sea.stage === 'advisory'
+            ? 'Advisory'
+            : 'Stable';
+    const netSign = sea.netCarbonPerTick > 0 ? `+${sea.netCarbonPerTick.toFixed(1)}` : sea.netCarbonPerTick.toFixed(1);
+
+    const mayorHtml = `<div class="social-service-card">
+      <strong>🗳️ Mayor's Office &amp; Elections (${esc(termLabel)})</strong>
+      <div>Approval: <strong>${mayor.approval}%</strong> · Elections Won: <strong>${mayor.electionsWon}</strong> · Next Ballot: <strong>Year ${mayor.nextElectionPaceYear}</strong></div>
+      <progress value="${mayor.approval}" max="100" aria-label="Mayor approval" style="width:100%;height:7px;margin:4px 0;"></progress>
+      <div>Reward Statue: <strong>${mayor.statueUnlocked ? 'Unlocked' : 'Locked'}</strong></div>
+      <div class="city-subhint">${esc(mayor.unlockReason)}</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">${statueBtnHtml}${voteBtnHtml}</div>
+    </div>`;
+
+    const seaHtml = `<div class="social-service-card">
+      <strong>🌊 Coastal Climate &amp; Sea Level (${esc(stageLabel)})</strong>
+      <div>Sea Rise: <strong>+${sea.seaLevelCm.toFixed(1)} cm</strong> / 150 cm · Net Carbon: <strong>${netSign}/t</strong> (${sea.fossilEmitters} fossil vs ${sea.cleanOffsetCount} clean)</div>
+      <div>Coastal Lowlands: <strong>${sea.shieldedCoastalTiles} shielded</strong> · <strong>${sea.vulnerableCoastalTiles} exposed</strong>${sea.activeTideFloodedTiles > 0 ? ` (${sea.activeTideFloodedTiles} flooded)` : ''}</div>
+      <div class="city-subhint">${esc(sea.summary)}</div>
+    </div>`;
+
+    section.innerHTML = `<div class="slider-header">
+      <h3>🏛️ Mayor's Office &amp; Coastal Climate</h3>
+    </div>
+    <div class="social-services-grid">${mayorHtml}${seaHtml}</div>`;
   }
 
   private renderCitySocialServicesSection(chosen: ReturnType<WorldState['getChosenCiv']>): void {

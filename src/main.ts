@@ -26,7 +26,8 @@ import { stampStructure } from './sim/stampStructure.ts'; // [feat-living-waterf
 import { stampCleanTechDemo } from './sim/cleanTech/demo.ts';
 import { computeAirportTier } from './sim/aviation.ts';
 // [/feat-aviation]
-import type { CityEventKind, CustomCoasterDesign, DisasterResponseChoice, TelegraphedDisasterKind, ThemeParkMiniGameData, UnitAgent } from './types.ts';
+import type { CityEventKind, CustomCoasterDesign, DisasterResponseChoice, PlacementSynergy, TelegraphedDisasterKind, ThemeParkMiniGameData, UnitAgent } from './types.ts';
+import { evaluatePlacementSynergy } from './sim/placementSynergy.ts';
 import {
   addDraftItem,
   evaluateDraftPlan,
@@ -512,6 +513,7 @@ function cancelBlueprintModes(silent: boolean): void {
   previewTiles = [];
   previewDetails = null;
   previewLabel = '';
+  previewSynergy = null;
   hud.syncToolSelection(activeTool, state);
   canvas.style.cursor = toolCursor();
   updatePreview();
@@ -1256,6 +1258,7 @@ let previewTiles: Coord[] = [];
 let previewCostFaith = 0;
 let previewLabel = '';
 let previewDetails: ToolPreviewDetails | null = null;
+let previewSynergy: PlacementSynergy | null = null;
 const keysPressed = new Set<string>();
 
 function pruneSelectedUnits(): void {
@@ -2078,6 +2081,7 @@ function updateSkybridgePreview(): void {
   previewCostFaith = 0;
   previewLabel = '';
   previewDetails = null;
+  previewSynergy = null;
   if (!hoverTile) return;
   const civ = state.getChosenCiv();
   const dragged = isPlacingDrag && dragStartTile && (dragStartTile.x !== hoverTile.x || dragStartTile.y !== hoverTile.y);
@@ -2384,6 +2388,7 @@ function updatePreview(): void {
   previewDetails = res;
   previewCostFaith = res.totalFaith;
   previewLabel = res.label;
+  previewSynergy = !isDragPreview && hoverTile ? evaluatePlacementSynergy(state, activeTool, hoverTile.x, hoverTile.y) : null;
   if (isRoadStampTool(activeTool)) {
     const sp = previewRoadStamp(state, activeTool, previewTiles, state.activeDecreeRotation, isDragPreview);
     const tilesOut: GhostInput['tiles'] = [];
@@ -4130,6 +4135,21 @@ document.getElementById('chronicle-history-list')!.addEventListener('click', (e)
   selectedTile = { x, y };
   refreshInspector();
   const pop = document.getElementById('chronicle-popover');
+  if (pop) void closeTopLayer(pop);
+  sound.playClick();
+});
+
+// Delegated clickable City Pulse citizen feed jump-to-tile inside #citizen-pulse-popover
+document.getElementById('citizen-pulse-body')?.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-focus-x]');
+  if (!btn) return;
+  const x = Number(btn.dataset.focusX);
+  const y = Number(btn.dataset.focusY);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+  centerCameraOnTile(cam, x, y);
+  selectedTile = { x, y };
+  refreshInspector();
+  const pop = document.getElementById('citizen-pulse-popover');
   if (pop) void closeTopLayer(pop);
   sound.playClick();
 });
@@ -5995,6 +6015,7 @@ function tick(now: number): void {
     gridMode: isPhotoMode ? 'off' : gridMode,
     showProblemBadges: isPhotoMode ? false : showProblemBadges,
     previewDetails,
+    placementSynergy: isPhotoMode ? null : previewSynergy,
     corridorPlan: isPhotoMode ? null : (isPlacingDrag || (dragCurveMode && curvePendingStart !== null) ? currentCorridorPlan : null),
     decreeRotation: state.activeDecreeRotation,
     viewLayer,

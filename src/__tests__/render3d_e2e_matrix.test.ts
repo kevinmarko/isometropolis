@@ -256,6 +256,7 @@ const STRUCTURE_EXHAUSTIVE: Record<StructureType, true> = {
   cemetery: true,
   crematorium: true,
   homeless_shelter: true,
+  mayors_statue: true,
 };
 
 const ALL_STRUCTURES = Object.keys(STRUCTURE_EXHAUSTIVE) as StructureType[];
@@ -795,9 +796,9 @@ beforeAll(() => {
 // ---------------------------------------------------------------------------
 
 describe('Tier 1 — StructureType × 186 Exhaustive 3D Partition & Multi-Tile Ownership', () => {
-  it('enforces exact 189 StructureType values and emits 0 non-terrain verts for "none"', () => {
-    expect(ALL_STRUCTURES).toHaveLength(189); // +3 [feat-city-sim-wave1] (cemetery, crematorium, homeless_shelter)
-    expect(NON_NONE_STRUCTURES).toHaveLength(188);
+  it('enforces exact 190 StructureType values and emits 0 non-terrain verts for "none"', () => {
+    expect(ALL_STRUCTURES).toHaveLength(190); // +1 [feat-city-sim-wave2] (mayors_statue)
+    expect(NON_NONE_STRUCTURES).toHaveLength(189);
 
     const world = createIsolatedWorld();
     clearMap(world, 'sand', 1);

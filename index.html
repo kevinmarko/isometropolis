@@ -854,7 +854,7 @@
                 </div>
               </details>
               <details class="smart-subpalette">
-                <summary>🏛️ Civic Halls, Milestones &amp; Wonders (16)</summary>
+                <summary>🏛️ Civic Halls, Milestones &amp; Wonders (18)</summary>
                 <div role="toolbar" focusgroup="toolbar wrap" aria-label="Civic halls, milestones and wonders" aria-controls="city-canvas" class="tool-group">
                   <button type="button" data-tool="civ_academy" aria-pressed="false" title="Lore Academy"><span class="t-ico">📚</span><span class="t-lbl">Academy</span></button>
                   <button type="button" data-tool="civ_granary" aria-pressed="false" title="Granary"><span class="t-ico">🏺</span><span class="t-lbl">Granary</span></button>
@@ -865,6 +865,7 @@
                   <button type="button" data-tool="civ_post_office" aria-pressed="false" title="Royal Post Office (Age II+)"><span class="t-ico">📮</span><span class="t-lbl">Post Office</span></button>
                   <button type="button" data-tool="civ_war_memorial" aria-pressed="false" title="War Memorial (Age II+): homes nearby are happier, and people recover from war faster"><span class="t-ico">🎖️</span><span class="t-lbl">War Memorial</span></button>
                   <button type="button" data-tool="civ_manor" aria-pressed="false" title="Milestone: Mayor's Manor"><span class="t-ico">🎩</span><span class="t-lbl">Manor ★</span></button>
+                  <button type="button" data-tool="civ_mayors_statue" aria-pressed="false" title="Reward: Mayor's Statue (75%+ Approval or 1 Election Won)"><span class="t-ico">🗽</span><span class="t-lbl">Statue ★</span></button>
                   <button type="button" data-tool="civ_grand_central" aria-pressed="false" title="Milestone: Grand Central Terminal"><span class="t-ico">🕰️</span><span class="t-lbl">Central ★</span></button>
                   <button type="button" data-tool="civ_exchange" aria-pressed="false" title="Milestone: Stock Exchange"><span class="t-ico">📈</span><span class="t-lbl">Exchange ★</span></button>
                   <button type="button" data-tool="civ_spaceport" aria-pressed="false" title="Milestone: Astral Spaceport"><span class="t-ico">🚀</span><span class="t-lbl">Spaceport ★</span></button>
@@ -1523,6 +1524,17 @@
         >
           <span aria-hidden="true">📜</span> Log (<span id="chronicle-count">1</span>)
         </button>
+        <button
+          type="button"
+          id="btn-citizen-pulse"
+          class="ticker-log-btn pulse-trigger-btn"
+          commandfor="citizen-pulse-popover"
+          command="toggle-popover"
+          aria-expanded="false"
+          title="Open City Pulse clickable citizen social feed"
+        >
+          <span aria-hidden="true">💬</span> Pulse (<span id="citizen-pulse-count">0</span>)
+        </button>
         <button type="button" id="ticker-prev" class="ticker-ctrl-btn" aria-label="Previous headline">‹</button>
         <button type="button" id="ticker-pause" class="ticker-ctrl-btn" aria-pressed="false" aria-label="Pause news ticker">❚❚</button>
         <button type="button" id="ticker-next" class="ticker-ctrl-btn" aria-label="Next headline">›</button>
@@ -1589,6 +1601,15 @@
       </div>
       <div id="chronicle-trends-panel" class="chronicle-panel" role="tabpanel" aria-labelledby="chronicle-tab-trends" tabindex="0" hidden></div>
       <div id="chronicle-timelapse-panel" class="chronicle-panel" role="tabpanel" aria-labelledby="chronicle-tab-timelapse" tabindex="0" hidden></div>
+    </div>
+
+    <!-- Clickable Citizen Social Feed Popover -->
+    <div id="citizen-pulse-popover" popover role="region" class="chronicle-popover citizen-pulse-popover" aria-labelledby="citizen-pulse-title">
+      <div class="dialog-head">
+        <h2 id="citizen-pulse-title">💬 City Pulse &mdash; Citizen Feed</h2>
+        <button type="button" class="close-x" commandfor="citizen-pulse-popover" command="hide-popover" aria-label="Close citizen pulse feed">✕</button>
+      </div>
+      <div id="citizen-pulse-body" class="citizen-pulse-body"></div>
     </div>
 
     <!-- Declarative Audio & Atmosphere Popover -->
@@ -1732,6 +1753,7 @@
       </div>
       <div class="dialog-body">
         <section class="modal-section" id="city-milestones-section" hidden></section>
+        <section class="modal-section" id="city-mayor-climate-section" hidden></section>
         <section class="modal-section" id="city-social-services-section" hidden></section>
         <section class="modal-section" id="city-achievements-section"></section>
 

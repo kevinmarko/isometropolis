@@ -273,7 +273,7 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
       },
       {
         id: 'civic-landmarks-wonders',
-        summary: '🏛️ Civic Halls, Milestones & Wonders (17)',
+        summary: '🏛️ Civic Halls, Milestones & Wonders (18)',
         tools: [
           'civ_academy',
           'civ_granary',
@@ -284,6 +284,7 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
           'civ_post_office',
           'civ_war_memorial',
           'civ_manor',
+          'civ_mayors_statue',
           'civ_grand_central',
           'civ_exchange',
           'civ_spaceport',
@@ -536,6 +537,7 @@ const TOOL_STRUCTURE_MAP: Partial<Record<ToolId, StructureType>> = {
   civ_train_station: 'train_station',
   civ_viaduct_station: 'train_station',
   civ_manor: 'mayors_manor',
+  civ_mayors_statue: 'mayors_statue',
   civ_grand_central: 'grand_central',
   civ_grand_central_3x3: 'grand_central_hall',
   civ_grand_central_4x4: 'grand_central_hall',
@@ -1081,6 +1083,7 @@ const TOOL_KEYWORDS: Partial<Record<ToolId, string>> = {
   civ_air_terminal: 'airport terminal passenger gates departures arrivals aviation',
   civ_hangar: 'aircraft hangar maintenance airport aviation plane',
   civ_jet_bridge: 'jet bridge boarding gate airbridge airport aviation international',
+  civ_mayors_statue: 'mayor statue reward approval election monument landmark civic',
   // [/feat-aviation]
   civ_university: 'college campus research education high-tech',
   civ_wonder: 'ziggurat monument marvel prestige',
