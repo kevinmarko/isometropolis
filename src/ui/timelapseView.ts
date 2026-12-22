@@ -30,7 +30,7 @@ export function frameToColorGrid(frame: TimelapseFrame): string[] {
 export function timelapseKey(frames: readonly TimelapseFrame[]): string {
   if (frames.length === 0) return 'empty';
   const last = frames[frames.length - 1];
-  return `${frames.length}:${last.paceYear}:${last.population}`;
+  return `${frames.length}:${frames[0].paceYear}:${last.paceYear}:${last.population}:${last.gold}`;
 }
 
 export function renderTimelapsePanelHtml(frames: readonly TimelapseFrame[]): string {

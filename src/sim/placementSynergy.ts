@@ -10,8 +10,10 @@ import type {
   WorldContext,
 } from '../types.ts';
 import { getStructureZoneCategory, isHighwayTile } from './constants.ts';
+import { isCrisisEnabled } from './crisisSettings.ts';
 import { isRoadPassable } from './maritime.ts';
 import { isCoastalLowlandTile, SEA_LEVEL_KING_TIDE_CM, seaLevelDesirabilityPenalty } from './seaLevel.ts';
+import { getToolStructureType } from './smartTools.ts';
 
 const SKIP_TOOLS = new Set<ToolId>([
   'inspect',
@@ -67,73 +69,32 @@ const CIVIC_GOOD_STRUCTS = new Set<StructureType>([
   'train_station',
 ]);
 
+const MARITIME_STRUCTS = new Set<StructureType>([
+  'offshore_wind',
+  'dock',
+  'ferry_terminal',
+  'cargo_seaport',
+  'cruise_terminal',
+  'sea_fort',
+  'bridge',
+  'rail_bridge',
+  'drawbridge',
+  'canal_footbridge',
+  'seawall',
+  'flood_dam',
+  'water_taxi_stop',
+  'quay',
+]);
+
 function mapToolToPreviewStructure(tool: ToolId): StructureType | null {
-  switch (tool) {
-    case 'zone_res':
-      return 'house';
-    case 'zone_com':
-      return 'market';
-    case 'zone_ind':
-      return 'workshop';
-    case 'civ_house':
-      return 'house';
-    case 'civ_townhouse':
-      return 'townhouse';
-    case 'civ_villa':
-      return 'villa';
-    case 'civ_apartment':
-      return 'apartment';
-    case 'civ_market':
-      return 'market';
-    case 'civ_tavern':
-      return 'tavern';
-    case 'civ_workshop':
-      return 'workshop';
-    case 'civ_warehouse':
-      return 'warehouse';
-    case 'civ_factory':
-      return 'factory';
-    case 'civ_park':
-      return 'park';
-    case 'civ_hospital':
-      return 'hospital';
-    case 'civ_cemetery':
-      return 'cemetery';
-    case 'civ_crematorium':
-      return 'crematorium';
-    case 'civ_homeless_shelter':
-      return 'homeless_shelter';
-    case 'civ_school':
-      return 'school';
-    case 'civ_university':
-      return 'university';
-    case 'civ_fire':
-      return 'fire_station';
-    case 'civ_police':
-      return 'police_station';
-    case 'civ_sanitation':
-      return 'recycling_center';
-    case 'civ_power':
-      return 'power_plant';
-    case 'civ_wind_turbine':
-      return 'wind_turbine';
-    case 'civ_solar_farm':
-      return 'solar_farm';
-    case 'civ_seawall':
-      return 'seawall';
-    case 'civ_flood_dam':
-      return 'flood_dam';
-    case 'civ_manor':
-      return 'mayors_manor';
-    case 'civ_mayors_statue':
-      return 'mayors_statue';
-    default:
-      return null;
-  }
+  if (tool === 'zone_res') return 'house';
+  if (tool === 'zone_com') return 'market';
+  if (tool === 'zone_ind') return 'workshop';
+  return getToolStructureType(tool);
 }
 
 export function evaluatePlacementSynergy(
-  ctx: Pick<WorldContext, 'tiles' | 'seaLevelCm'>,
+  ctx: Pick<WorldContext, 'tiles' | 'seaLevelCm'> & { crisisSettings?: WorldContext['crisisSettings'] },
   tool: ToolId,
   tx: number,
   ty: number
@@ -145,6 +106,12 @@ export function evaluatePlacementSynergy(
   const tiles = ctx.tiles;
   const center = tiles[ty]?.[tx];
   if (!center) return null;
+  if (
+    (center.terrain === 'water' || center.terrain === 'deep_water' || center.terrain === 'lava') &&
+    !MARITIME_STRUCTS.has(st)
+  ) {
+    return null;
+  }
 
   const factors: PlacementSynergyFactor[] = [];
   const R = 5;
@@ -166,6 +133,8 @@ export function evaluatePlacementSynergy(
   let exposedCoastNeighbors = 0;
 
   const seaCm = ctx.seaLevelCm ?? 0;
+  const disastersOn = isCrisisEnabled(ctx as WorldContext, 'disasters');
+  const checkCoast = st === 'seawall' || st === 'flood_dam';
 
   for (let y = y0; y <= y1; y++) {
     const row = tiles[y];
@@ -176,7 +145,7 @@ export function evaluatePlacementSynergy(
       const dist = Math.max(Math.abs(x - tx), Math.abs(y - ty));
       if (dist === 1 && isRoadPassable(n)) adjRoad = true;
       if (dist <= 3 && GREEN_STRUCTS.has(n.structure)) nearPark = true;
-      if (dist <= 2 && (n.terrain === 'water' || n.structure === 'canal')) nearWater = true;
+      if (dist <= 2 && (n.terrain === 'water' || n.terrain === 'deep_water' || n.structure === 'canal')) nearWater = true;
       if (dist <= 4 && CIVIC_GOOD_STRUCTS.has(n.structure)) nearCivic = true;
       if (dist <= 4 && POLLUTING_STRUCTS.has(n.structure)) nearSmog = true;
       if (dist <= 3 && n.hasEncampment) nearEncampment = true;
@@ -194,7 +163,7 @@ export function evaluatePlacementSynergy(
       if (dist > 0 && (zCat === 'residential' || n.zone === 'residential')) nearbyHomes++;
       if (dist > 0 && (zCat === 'commercial' || n.zone === 'commercial')) nearbyShops++;
       if (dist > 0 && dist <= 4 && n.structure === st && n.buildProgress >= 100) nearbyDuplicate = true;
-      if (dist <= 4 && isCoastalLowlandTile(tiles, n)) exposedCoastNeighbors++;
+      if (checkCoast && dist <= 4 && isCoastalLowlandTile(tiles, n)) exposedCoastNeighbors++;
     }
   }
 
@@ -202,12 +171,16 @@ export function evaluatePlacementSynergy(
   if (zone === 'residential') {
     if (adjRoad) factors.push({ label: 'Road Access', delta: 6 });
     if (nearPark) factors.push({ label: 'Park & Beauty', delta: 6 });
-    if (nearWater && seaCm < SEA_LEVEL_KING_TIDE_CM) factors.push({ label: 'Waterfront', delta: 4 });
+    if (nearWater && (!disastersOn || seaCm < SEA_LEVEL_KING_TIDE_CM)) {
+      factors.push({ label: 'Waterfront', delta: 4 });
+    }
     if (nearCivic) factors.push({ label: 'Civic Services', delta: 4 });
     if (nearSmog) factors.push({ label: 'Industrial Smog', delta: -8 });
     if (nearEncampment) factors.push({ label: 'Encampment Nearby', delta: -6 });
-    const seaPen = seaLevelDesirabilityPenalty(tiles, center, seaCm);
-    if (seaPen > 0) factors.push({ label: 'High Tide Risk', delta: -seaPen });
+    if (disastersOn) {
+      const seaPen = seaLevelDesirabilityPenalty(tiles, center, seaCm);
+      if (seaPen > 0) factors.push({ label: 'High Tide Risk', delta: -seaPen });
+    }
   } else if (zone === 'commercial') {
     if (adjRoad) factors.push({ label: 'Street Frontage', delta: 6 });
     if (nearbyHomes > 0) factors.push({ label: 'Nearby Customers', delta: Math.min(8, nearbyHomes * 2) });
@@ -231,6 +204,33 @@ export function evaluatePlacementSynergy(
     if (nearbyHomes > 0) factors.push({ label: `Serves ${nearbyHomes} Homes`, delta: Math.min(12, nearbyHomes * 2) });
     if (adjRoad) factors.push({ label: 'Road Link', delta: 4 });
     if (nearbyDuplicate) factors.push({ label: 'Duplicate Overlap', delta: -6 });
+  } else if (
+    st === 'metro_station' ||
+    st === 'train_station' ||
+    st === 'grand_central' ||
+    st === 'transit_depot' ||
+    st === 'ferry_terminal'
+  ) {
+    if (nearbyHomes + nearbyShops > 0) {
+      factors.push({ label: 'Ridership Reach', delta: Math.min(10, (nearbyHomes + nearbyShops) * 2) });
+    }
+    if (adjRoad) factors.push({ label: 'Road Transfer', delta: 4 });
+    if (st === 'ferry_terminal' && nearWater) factors.push({ label: 'Harbor Berth', delta: 6 });
+    if (nearbyDuplicate) factors.push({ label: 'Station Overlap', delta: -5 });
+  } else if (
+    st === 'library' ||
+    st === 'museum' ||
+    st === 'art_museum' ||
+    st === 'natural_history_museum' ||
+    st === 'stadium' ||
+    st === 'arena' ||
+    st === 'opera_house'
+  ) {
+    if (nearbyHomes + nearbyShops > 0) {
+      factors.push({ label: 'Civic Audience', delta: Math.min(10, (nearbyHomes + nearbyShops) * 2) });
+    }
+    if (adjRoad) factors.push({ label: 'Road Access', delta: 4 });
+    if (nearbyDuplicate) factors.push({ label: 'Duplicate Venue', delta: -5 });
   } else if (GREEN_STRUCTS.has(st)) {
     if (nearbyHomes + nearbyShops > 0) {
       factors.push({ label: 'Neighborhood Lift', delta: Math.min(10, (nearbyHomes + nearbyShops) * 2) });
@@ -239,8 +239,17 @@ export function evaluatePlacementSynergy(
   } else if (st === 'wind_turbine') {
     if (center.elevation >= 2) factors.push({ label: 'Highland Wind', delta: 8 });
     else factors.push({ label: 'Low Wind Elevation', delta: -2 });
-  } else if (st === 'solar_farm') {
+  } else if (st === 'offshore_wind') {
+    if (center.terrain === 'water' || center.terrain === 'deep_water' || nearWater) {
+      factors.push({ label: 'Offshore Breeze', delta: 8 });
+    } else {
+      factors.push({ label: 'Needs Open Water', delta: -5 });
+    }
+  } else if (st === 'solar_farm' || st === 'heliostat_tower') {
     if (center.elevation === 1) factors.push({ label: 'Open Sunlit Plain', delta: 6 });
+  } else if (st === 'nuclear_plant') {
+    if (nearWater) factors.push({ label: 'Reactor Cooling', delta: 6 });
+    if (nearbyHomes > 0) factors.push({ label: 'Too Close to Homes', delta: -Math.min(10, nearbyHomes * 2) });
   } else if (st === 'seawall' || st === 'flood_dam') {
     if (exposedCoastNeighbors > 0 || nearWater) {
       factors.push({ label: 'Coastal Shield', delta: Math.min(12, Math.max(6, exposedCoastNeighbors * 2)) });

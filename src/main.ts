@@ -972,6 +972,8 @@ function syncPhotoModeControls(): void {
   if (tsOverlay) tsOverlay.hidden = !(photoMode && photoTiltShift);
   const orbBtn = document.getElementById('btn-photo-orbit');
   if (orbBtn) orbBtn.setAttribute('aria-pressed', String(photoMode && photoOrbitActive));
+  const hideBtn = document.getElementById('btn-photo-hide-bar');
+  if (hideBtn) hideBtn.setAttribute('aria-pressed', String(photoMode && photoBarHidden));
   const bar = document.getElementById('photo-mode-bar');
   if (bar) bar.classList.toggle('controls-hidden', photoMode && photoBarHidden);
   const filterSel = document.getElementById('photo-filter-select') as HTMLSelectElement | null;
@@ -1834,6 +1836,7 @@ function exportPhotoPostcard(): void {
       timeSec: frozenTimeSec ?? performance.now() / 1000,
       dayTimeOverride: photoDayTimeOverride,
       focusDimTarget: 0,
+      viewYaw: photoMode && photoOrbitActive ? photoOrbitAngle : 0,
     });
     renderer3d.districtLabelsHidden = photoMode; // [feat-district-identity]
     octx.save();
@@ -2388,7 +2391,10 @@ function updatePreview(): void {
   previewDetails = res;
   previewCostFaith = res.totalFaith;
   previewLabel = res.label;
-  previewSynergy = !isDragPreview && hoverTile ? evaluatePlacementSynergy(state, activeTool, hoverTile.x, hoverTile.y) : null;
+  previewSynergy =
+    !isDragPreview && hoverTile && res.validTiles > 0
+      ? evaluatePlacementSynergy(state, activeTool, hoverTile.x, hoverTile.y)
+      : null;
   if (isRoadStampTool(activeTool)) {
     const sp = previewRoadStamp(state, activeTool, previewTiles, state.activeDecreeRotation, isDragPreview);
     const tilesOut: GhostInput['tiles'] = [];
@@ -3292,6 +3298,7 @@ document.getElementById('btn-photo-orbit')?.addEventListener('click', () => {
 document.getElementById('btn-photo-hide-bar')?.addEventListener('click', () => {
   photoBarHidden = !photoBarHidden;
   syncPhotoModeControls();
+  hud.announce(photoBarHidden ? 'Photo controls hidden — press H to restore' : 'Photo controls shown');
   sound.playClick();
 });
 document.getElementById('photo-filter-select')?.addEventListener('change', (e) => {
@@ -3309,8 +3316,11 @@ document.getElementById('btn-trophy-room')?.addEventListener('click', () => {
   }
   const dlg = document.getElementById('city-dialog') as HTMLDialogElement | null;
   modals.renderCityHall();
-  dlg?.showModal?.();
-  document.getElementById('city-achievements-section')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+  if (dlg && !dlg.open) dlg.showModal();
+  const achSection = document.getElementById('city-achievements-section');
+  const achDetails = achSection?.querySelector<HTMLDetailsElement>('details.achievement-fold');
+  if (achDetails) achDetails.open = true;
+  achSection?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
 });
 document.getElementById('btn-photo-export')?.addEventListener('click', exportPhotoPostcard);
 document.getElementById('photo-mode-bar')?.addEventListener('click', (e) => {
@@ -5217,6 +5227,7 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
     photoBarHidden = !photoBarHidden;
     syncPhotoModeControls();
+    hud.announce(photoBarHidden ? 'Photo controls hidden — press H to restore' : 'Photo controls shown');
     return;
   }
   if (e.shiftKey && keyUpper === 'P' && !photoMode) {

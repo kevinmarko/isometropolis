@@ -18,6 +18,7 @@ import {
   STRUCTURE_DEFS,
   TOOL_DEFS,
   eraWeight,
+  isMegaWonder,
 } from './constants.ts';
 import { evaluateCitySystems } from './citySystems.ts';
 import { TRAM_E, TRAM_N, TRAM_S, TRAM_W } from '../render3d/roads/railGeom.ts';
@@ -148,7 +149,7 @@ function canOverwriteForStamp(t: Tile | undefined, civId: number): boolean {
   if (!t) return false;
   if (t.terrain === 'water' || t.terrain === 'lava' || t.elevation <= 0 || t.elevation >= 3) return false;
   if (t.ownerCivId !== null && t.ownerCivId !== civId && t.structure !== 'none') return false;
-  if (t.historic) return false;
+  if (t.historic || t.structure === 'town_hall' || t.structure === 'wonder' || isMegaWonder(t.structure)) return false;
   if (t.elevatedDeck) return false;
   return true;
 }

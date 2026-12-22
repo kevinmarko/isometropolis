@@ -616,6 +616,18 @@ export class ModalsController {
       }
     });
 
+    const socialServicesSection = document.getElementById('city-social-services-section');
+    socialServicesSection?.addEventListener('click', (e) => {
+      const toolBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-suggest-tool]');
+      const tid = toolBtn?.dataset.suggestTool as ToolId | undefined;
+      if (tid && this.deps.selectTool) {
+        const selectFn = this.deps.selectTool;
+        void closeTopLayer(this.cityDialog).then(() => {
+          selectFn(tid);
+        });
+      }
+    });
+
     // [review-fix] The old flat tax slider and the old department sliders were removed from City Hall: City Budget (budgetPanel.ts) is the one place.
 
     for (const toggle of this.cityDialog.querySelectorAll<HTMLInputElement>('input[data-ordinance]')) {
@@ -3149,6 +3161,16 @@ export class ModalsController {
     if (death?.transferringCemeteries) deathExtras.push(`${death.transferringCemeteries} transferring`);
     if (death?.consecratedCemeteries) deathExtras.push(`${death.consecratedCemeteries} memorial parks`);
     if (death?.hotspotDistrictName) deathExtras.push(`aging: ${esc(death.hotspotDistrictName)}`);
+    const deathBtnHtml =
+      death && death.status !== 'healthy'
+        ? (() => {
+            const useCrem =
+              chosen.era >= 3 && death.cemeteryCapacity > 0 && death.cemeteryUsed >= death.cemeteryCapacity * 0.85;
+            return `<div style="margin-top:6px;"><button type="button" class="mini-btn" data-suggest-tool="${
+              useCrem ? 'civ_crematorium' : 'civ_cemetery'
+            }">${useCrem ? '⚱️ Build Crematorium' : '🪦 Build Cemetery'}</button></div>`;
+          })()
+        : '';
     const deathHtml = death
       ? `<div class="social-service-card">
           <strong>🪦 Deathcare (${esc(death.status)})</strong>
@@ -3157,6 +3179,7 @@ export class ModalsController {
             deathExtras.length > 0 ? ` · ${deathExtras.join(', ')}` : ''
           }</div>
           <div class="city-subhint">${esc(death.summary)}</div>
+          ${deathBtnHtml}
         </div>`
       : '';
     const homeExtras: string[] = [];
@@ -3164,6 +3187,10 @@ export class ModalsController {
     if (home?.loftCount) homeExtras.push(`${home.loftCount} lofts`);
     if (home?.hotspotDistrictName) homeExtras.push(`Hotspot: ${esc(home.hotspotDistrictName)}`);
     if (home?.inactiveShelterCount) homeExtras.push(`${home.inactiveShelterCount} unserviced shelters`);
+    const homeBtnHtml =
+      home && home.status !== 'stable'
+        ? `<div style="margin-top:6px;"><button type="button" class="mini-btn" data-suggest-tool="civ_homeless_shelter">🏚️ Build Homeless Shelter</button></div>`
+        : '';
     const homeHtml = home
       ? `<div class="social-service-card">
           <strong>🏚️ Housing Affordability (${esc(home.status)})</strong>
@@ -3172,6 +3199,7 @@ export class ModalsController {
             homeExtras.length > 0 ? ` · ${homeExtras.join(' · ')}` : ''
           }</div>
           <div class="city-subhint">${esc(home.summary)}</div>
+          ${homeBtnHtml}
         </div>`
       : '';
     section.innerHTML = `<div class="slider-header">

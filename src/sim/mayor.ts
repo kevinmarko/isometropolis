@@ -583,11 +583,19 @@ export function evaluateMayorApproval(
     : `Reach ${MAYOR_STATUE_UNLOCK_APPROVAL}% Approval (now ${approval}%) or win a Municipal Election.`;
 
   const perkLabel = mandatePerk ? MANDATE_PERK_DEFS[mandatePerk].shortLabel : '+6% tax';
-  let summary = `Public approval stands at ${approval}% (${termStatus === 'mandate' ? `Strong Mandate ${perkLabel}` : termStatus === 'probation' ? 'Probation -5% tax' : 'Standard term'}).`;
+  const termTag =
+    termStatus === 'mandate'
+      ? `Mandate ${perkLabel}`
+      : termStatus === 'probation'
+        ? 'Probation -5% tax'
+        : 'Standard term';
+  let summary: string;
   if ((civ.population ?? 0) < MAYOR_ELECTION_MIN_POP) {
-    summary = `Approval ${approval}%. Elections begin once population reaches ${MAYOR_ELECTION_MIN_POP} (now ${civ.population}).`;
+    summary = `Approval ${approval}% (${termTag}). Elections begin once population reaches ${MAYOR_ELECTION_MIN_POP} (now ${civ.population}).`;
+  } else if (yearsUntilElection === 0) {
+    summary = `Approval ${approval}% (${termTag}) · Next ballot in Year ${nextElectionPaceYear} (this year).`;
   } else {
-    summary = `Approval ${approval}% · Next ballot in Year ${nextElectionPaceYear} (${yearsUntilElection} yr${yearsUntilElection === 1 ? '' : 's'}).`;
+    summary = `Approval ${approval}% (${termTag}) · Next ballot in Year ${nextElectionPaceYear} (${yearsUntilElection} yr${yearsUntilElection === 1 ? '' : 's'}).`;
   }
   if (civ.mayorChallenger) {
     summary += ` Challenger ${civ.mayorChallenger.name} (${FACTION_DEFS[civ.mayorChallenger.factionId].shortName}) campaigns on: ${civ.mayorChallenger.grievance}.`;

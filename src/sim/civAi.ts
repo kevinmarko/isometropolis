@@ -2136,6 +2136,7 @@ export function processZonesForCiv(
         }
         cell.ruinArtifactSeed = undefined;
         cell.vacantSince = undefined;
+        cell.hasEncampment = undefined;
         cell.structure = nextStruct;
         cell.structureEra = Math.max(cell.structureEra, civ.era) as EraId;
         cell.level = startLvl;

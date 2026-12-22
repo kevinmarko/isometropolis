@@ -192,4 +192,32 @@ describe('Deathcare: Cemeteries, Crematoria & Hearses', () => {
       expect(maxEmis(darkBatches), `${st} unpowered emissive`).toBe(0);
     }
   });
+
+  it('preserves fractional cemetery burials below 0.5/tick and drops coverage when full', () => {
+    const w = new WorldState();
+    const civ = w.getChosenCiv();
+    civ.population = DEATHCARE_MIN_POP + 20; // ~0.175 deaths/tick (< 0.5)
+    const cem = w.tiles[20][20];
+    cem.ownerCivId = civ.id;
+    cem.structure = 'cemetery';
+    cem.buildProgress = 100;
+    cem.level = 1;
+    cem.cemeteryUsed = 0;
+
+    let prev = 0;
+    for (let i = 0; i < 10; i++) {
+      stepDeathcareTick(w, civ, [cem], true);
+      expect(cem.cemeteryUsed ?? 0).toBeGreaterThan(prev);
+      prev = cem.cemeteryUsed ?? 0;
+    }
+    expect(cem.cemeteryUsed ?? 0).toBeGreaterThan(1);
+
+    // Filling the last fraction of a cemetery drops open rate / coverage to 0
+    civ.population = 450;
+    cem.cemeteryUsed = CEMETERY_CAPACITY_PER_LOT - 0.25;
+    civ.pendingDeceased = 5;
+    const filledRep = stepDeathcareTick(w, civ, [cem], true);
+    expect(cem.cemeteryUsed).toBe(CEMETERY_CAPACITY_PER_LOT);
+    expect(filledRep.coveragePct).toBe(0);
+  });
 });

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { generateCitizenFeed } from '../sim/citizenFeed.ts';
 import { WorldState } from '../sim/engine.ts';
 import { evaluatePlacementSynergy } from '../sim/placementSynergy.ts';
+import { SEA_LEVEL_SURGE_CM } from '../sim/seaLevel.ts';
 import { renderCitizenFeedHtml } from '../ui/citizenFeedView.ts';
 
 describe('Placement Synergy Preview & Clickable Citizen Feed', () => {
@@ -82,5 +83,66 @@ describe('Placement Synergy Preview & Clickable Citizen Feed', () => {
     expect(indexHtml).toContain('id="citizen-pulse-popover"');
     expect(indexHtml).toContain('id="city-mayor-climate-section"');
     expect(indexHtml).toContain('data-tool="civ_mayors_statue"');
+  });
+
+  it('covers expanded tools via getToolStructureType, skips land tools on water, respects disasters toggle & quay shields', () => {
+    const w = new WorldState();
+    const civ = w.getChosenCiv();
+
+    // Land tiles + nearby homes/water
+    w.tiles[35][35].terrain = 'grass';
+    w.tiles[35][35].elevation = 1;
+    w.tiles[35][36].structure = 'road';
+    w.tiles[36][35].structure = 'house';
+    w.tiles[34][35].terrain = 'water';
+    w.tiles[34][35].elevation = 0;
+
+    expect(evaluatePlacementSynergy(w, 'civ_metro', 35, 35)).not.toBeNull();
+    expect(evaluatePlacementSynergy(w, 'civ_library', 35, 35)).not.toBeNull();
+    expect(evaluatePlacementSynergy(w, 'civ_nuclear_plant', 35, 35)).not.toBeNull();
+
+    // Land zone tool hovered over water returns null; offshore wind returns non-null
+    expect(evaluatePlacementSynergy(w, 'zone_res', 35, 34)).toBeNull();
+    expect(evaluatePlacementSynergy(w, 'civ_offshore_wind', 35, 34)?.total).toBeGreaterThan(0);
+
+    // Coastal tile in Relaxed mode skips High Tide Risk and skips #Climate flood complaint
+    for (const row of w.tiles) {
+      for (const t of row) {
+        if (t.ownerCivId === civ.id && t.elevation === 1) t.elevation = 2;
+      }
+    }
+    w.tiles[60][60].terrain = 'water';
+    w.tiles[60][60].elevation = 0;
+    const coast = w.tiles[60][61];
+    coast.terrain = 'sand';
+    coast.elevation = 1;
+    coast.ownerCivId = civ.id;
+    w.seaLevelCm = SEA_LEVEL_SURGE_CM;
+    w.setCrisisSettings({ disasters: false });
+
+    const relaxedSyn = evaluatePlacementSynergy(w, 'zone_res', 61, 60);
+    expect(relaxedSyn?.factors.some((f) => f.label === 'High Tide Risk')).toBe(false);
+    expect(generateCitizenFeed(w).some((p) => p.tag === '#Climate')).toBe(false);
+
+    // Adjacent quay shields coast from #Climate complaint even with disasters enabled
+    w.setCrisisSettings({ disasters: true });
+    w.tiles[60][62].structure = 'quay';
+    expect(generateCitizenFeed(w).some((p) => p.tag === '#Climate')).toBe(false);
+
+    // Zero cemetery capacity avoids printing "0/0 plots"
+    civ.deathcareReport = {
+      deathsPerYear: 24,
+      pendingDeceased: 18,
+      cemeteryUsed: 0,
+      cemeteryCapacity: 0,
+      crematoriumCapacityPerYear: 0,
+      coveragePct: 0,
+      activeHearses: 0,
+      status: 'crisis',
+      summary: 'Uncollected deceased.',
+    };
+    const deathPost = generateCitizenFeed(w).find((p) => p.tag === '#Deathcare');
+    expect(deathPost).toBeDefined();
+    expect(deathPost!.text).not.toContain('0/0 plots');
   });
 });

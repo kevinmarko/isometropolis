@@ -572,6 +572,7 @@ const CALM_SIM_ROLES: ReadonlySet<UnitRole> = new Set<UnitRole>([
   'tram',
   'tour_bus',
   'sanitation_truck',
+  'hearse',
   'delivery_van',
   'water_taxi',
   'ferry',

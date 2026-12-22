@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { WorldState } from '../sim/engine.ts';
 import { computeDesirability } from '../sim/desirability.ts';
-import { SEA_LEVEL_KING_TIDE_CM, SEA_LEVEL_SURGE_CM, stepSeaLevelTick } from '../sim/seaLevel.ts';
+import {
+  SEA_LEVEL_ADVISORY_CM,
+  SEA_LEVEL_KING_TIDE_CM,
+  SEA_LEVEL_SURGE_CM,
+  isTileProtectedFromSeaLevel,
+  stepSeaLevelTick,
+} from '../sim/seaLevel.ts';
 
 describe('Rising Sea Levels & Coastal Defense', () => {
   it('rises with fossil emitters, falls with clean sinks, and floods only unprotected coastal lowlands >= 60cm', () => {
@@ -113,5 +119,62 @@ describe('Rising Sea Levels & Coastal Defense', () => {
     delete raw.seaLevelCm;
     const legacy = WorldState.deserialize(JSON.stringify(raw));
     expect(legacy.seaLevelCm).toBe(0);
+  });
+
+  it('prints clean receding advisory text, shields barriers accurately, and suppresses player warnings for AI-only tide flooding', () => {
+    const w = new WorldState();
+    const chosen = w.getChosenCiv();
+    const wind = w.tiles[25][25];
+    wind.ownerCivId = chosen.id;
+    wind.structure = 'wind_turbine';
+    wind.buildProgress = 100;
+    w.seaLevelCm = SEA_LEVEL_ADVISORY_CM + 5;
+
+    const adv = stepSeaLevelTick(w, false);
+    expect(adv.netCarbonPerTick).toBeLessThan(0);
+    expect(adv.summary).not.toContain('+-');
+    expect(adv.summary.toLowerCase()).toContain('down');
+
+    // Check fast barrier parity against seawall (r=4), flood_dam (r=8), and adjacent quay (r=1)
+    w.tiles[70][60].terrain = 'water';
+    w.tiles[70][60].elevation = 0;
+    const damProtected = w.tiles[70][61];
+    damProtected.terrain = 'sand';
+    damProtected.elevation = 1;
+    damProtected.ownerCivId = chosen.id;
+
+    w.tiles[70][69].ownerCivId = chosen.id;
+    w.tiles[70][69].structure = 'flood_dam';
+    w.tiles[70][69].buildProgress = 100;
+
+    expect(isTileProtectedFromSeaLevel(w.tiles, damProtected)).toBe(true);
+    const rep = stepSeaLevelTick(w, false);
+    expect(rep.shieldedCoastalTiles).toBeGreaterThanOrEqual(1);
+
+    // AI-only coastal flooding must not post a chronicle warning for chosen civ
+    const rival = w.civs.find((c) => c.id !== chosen.id && c.isAlive);
+    if (rival) {
+      for (const row of w.tiles) {
+        for (const t of row) {
+          if (t.ownerCivId === chosen.id && t.elevation === 1) t.elevation = 2;
+        }
+      }
+      w.tiles[85][80].terrain = 'water';
+      w.tiles[85][80].elevation = 0;
+      const aiCoast = w.tiles[85][81];
+      aiCoast.terrain = 'sand';
+      aiCoast.elevation = 1;
+      aiCoast.ownerCivId = rival.id;
+      aiCoast.floodTimer = 0;
+      w.seaLevelCm = SEA_LEVEL_SURGE_CM;
+      w.setCrisisSettings({ disasters: true });
+      const beforeWarn = w.chronicle.filter((e) => e.text.includes('King Tide flooding')).length;
+      for (let i = 0; i < 6; i++) {
+        w.totalTicks++;
+        stepSeaLevelTick(w, true);
+      }
+      const afterWarn = w.chronicle.filter((e) => e.text.includes('King Tide flooding')).length;
+      expect(afterWarn).toBe(beforeWarn);
+    }
   });
 });

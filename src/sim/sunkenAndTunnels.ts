@@ -140,7 +140,7 @@ function canSunkenTileBePlaced(t: Tile | undefined, civId: number): boolean {
   if (!t || t.terrain === 'lava' || t.elevation <= 0 || t.elevation >= 3) return false;
   if (t.ownerCivId !== null && t.ownerCivId !== civId && t.structure !== 'none') return false;
   if (t.historic || t.structure === 'town_hall' || t.structure === 'wonder' || isMegaWonder(t.structure)) return false;
-  if (t.elevatedDeck || t.tunnelTube || t.isTunnel) return false;
+  if (t.sunkenHighway || t.elevatedDeck || t.tunnelTube || t.isTunnel) return false;
   return true;
 }
 

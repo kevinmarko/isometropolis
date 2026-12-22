@@ -9,6 +9,7 @@
  */
 import type {
   CivEmissionsSummary,
+  Coord,
   SeaLevelReport,
   SeaLevelStage,
   StructureType,
@@ -190,9 +191,10 @@ export function stepSeaLevelTick(ctx: WorldContext, advanceTick = true): SeaLeve
     });
   }
 
-  let vulnerableCoastalTiles = 0;
-  let shieldedCoastalTiles = 0;
-  let activeTideFloodedTiles = 0;
+  const floodDams: Coord[] = [];
+  const seawalls: Coord[] = [];
+  const localBarriers: Coord[] = [];
+  const ownedCoastal: Tile[] = [];
 
   for (let y = 0; y < h; y++) {
     const row = tiles[y];
@@ -200,6 +202,13 @@ export function stepSeaLevelTick(ctx: WorldContext, advanceTick = true): SeaLeve
     for (let x = 0; x < w; x++) {
       const t = row[x];
       if (!t) continue;
+
+      if (t.structure === 'quay' || t.structure === 'canal' || t.structure === 'canal_footbridge') {
+        localBarriers.push({ x, y });
+      } else if (t.buildProgress >= 100) {
+        if (t.structure === 'flood_dam') floodDams.push({ x, y });
+        else if (t.structure === 'seawall') seawalls.push({ x, y });
+      }
 
       if (t.ownerCivId !== null) {
         const cAcc = accByCiv.get(t.ownerCivId);
@@ -228,14 +237,58 @@ export function stepSeaLevelTick(ctx: WorldContext, advanceTick = true): SeaLeve
         }
       }
 
-      if (t.ownerCivId !== null && isCoastalLowlandTile(tiles, t)) {
-        const shielded = isTileProtectedFromSeaLevel(tiles, t);
-        if (shielded) {
-          shieldedCoastalTiles++;
-        } else {
-          vulnerableCoastalTiles++;
-          if ((t.floodTimer ?? 0) > 0) activeTideFloodedTiles++;
+      if (isCoastalLowlandTile(tiles, t)) {
+        if (!disastersOn && advanceTick && (t.floodTimer ?? 0) > 0) {
+          t.floodTimer = 0;
+          ctx.markTileDirty?.(x, y);
         }
+        if (t.ownerCivId !== null) {
+          ownedCoastal.push(t);
+        }
+      }
+    }
+  }
+
+  const isProtectedFast = (t: Tile): boolean => {
+    if (
+      t.structure === 'seawall' ||
+      t.structure === 'flood_dam' ||
+      t.structure === 'quay' ||
+      t.structure === 'canal'
+    ) {
+      return true;
+    }
+    for (let i = 0; i < floodDams.length; i++) {
+      const b = floodDams[i];
+      if (Math.abs(b.x - t.x) <= 8 && Math.abs(b.y - t.y) <= 8) return true;
+    }
+    for (let i = 0; i < seawalls.length; i++) {
+      const b = seawalls[i];
+      if (Math.abs(b.x - t.x) <= 4 && Math.abs(b.y - t.y) <= 4) return true;
+    }
+    for (let i = 0; i < localBarriers.length; i++) {
+      const b = localBarriers[i];
+      if (Math.abs(b.x - t.x) <= 1 && Math.abs(b.y - t.y) <= 1) return true;
+    }
+    return false;
+  };
+
+  let vulnerableCoastalTiles = 0;
+  let shieldedCoastalTiles = 0;
+  let activeTideFloodedTiles = 0;
+  let prevChosenFlooded = 0;
+  const unprotectedCoastal: Tile[] = [];
+
+  for (let i = 0; i < ownedCoastal.length; i++) {
+    const t = ownedCoastal[i];
+    if (isProtectedFast(t)) {
+      shieldedCoastalTiles++;
+    } else {
+      vulnerableCoastalTiles++;
+      unprotectedCoastal.push(t);
+      if ((t.floodTimer ?? 0) > 0) {
+        activeTideFloodedTiles++;
+        if (t.ownerCivId === ctx.chosenCivId) prevChosenFlooded++;
       }
     }
   }
@@ -287,60 +340,52 @@ export function stepSeaLevelTick(ctx: WorldContext, advanceTick = true): SeaLeve
     ctx.seaLevelCm = seaLevelCm;
 
     if (disastersOn && seaLevelCm >= SEA_LEVEL_KING_TIDE_CM) {
-      const prevFlooded = activeTideFloodedTiles;
       activeTideFloodedTiles = 0;
+      let chosenFloodedCount = 0;
+      let firstChosenFlooded: Coord | undefined;
       const tideProb = seaLevelCm >= SEA_LEVEL_SURGE_CM ? 0.35 : 0.14;
-      for (let y = 0; y < h; y++) {
-        const row = tiles[y];
-        if (!row) continue;
-        for (let x = 0; x < w; x++) {
-          const t = row[x];
-          if (!t || t.ownerCivId === null || !isCoastalLowlandTile(tiles, t)) continue;
-          if (isTileProtectedFromSeaLevel(tiles, t)) continue;
 
-          if ((t.floodTimer ?? 0) > 0) {
-            activeTideFloodedTiles++;
-          } else if (seaHashRoll(tick * 73 + x, y * 139 + 19) < tideProb) {
-            t.floodTimer = Math.max(t.floodTimer ?? 0, 3);
-            ctx.markTileDirty?.(x, y);
-            activeTideFloodedTiles++;
+      for (let i = 0; i < unprotectedCoastal.length; i++) {
+        const t = unprotectedCoastal[i];
+        if ((t.floodTimer ?? 0) > 0) {
+          activeTideFloodedTiles++;
+          if (t.ownerCivId === ctx.chosenCivId) {
+            chosenFloodedCount++;
+            firstChosenFlooded ??= { x: t.x, y: t.y };
           }
-
-          if (
-            seaLevelCm >= SEA_LEVEL_SURGE_CM &&
-            (t.floodTimer ?? 0) > 0 &&
-            t.structure !== 'none' &&
-            t.structure !== 'ruins' &&
-            t.maxHp > 0 &&
-            t.hp > t.maxHp * 0.35 &&
-            seaHashRoll(tick + 11, x * 29 + y) < 0.25
-          ) {
-            const beforeHp = t.hp;
-            t.hp = Math.max(Math.round(t.maxHp * 0.35), t.hp - 3);
-            if (hpVisualCrossed(beforeHp, t.hp, t.maxHp)) ctx.markTileDirty?.(x, y);
+        } else if (seaHashRoll(tick * 73 + t.x, t.y * 139 + 19) < tideProb) {
+          t.floodTimer = Math.max(t.floodTimer ?? 0, 3);
+          ctx.markTileDirty?.(t.x, t.y);
+          activeTideFloodedTiles++;
+          if (t.ownerCivId === ctx.chosenCivId) {
+            chosenFloodedCount++;
+            firstChosenFlooded ??= { x: t.x, y: t.y };
           }
         }
+
+        if (
+          seaLevelCm >= SEA_LEVEL_SURGE_CM &&
+          (t.floodTimer ?? 0) > 0 &&
+          t.structure !== 'none' &&
+          t.structure !== 'ruins' &&
+          t.maxHp > 0 &&
+          t.hp > t.maxHp * 0.35 &&
+          seaHashRoll(tick + 11, t.x * 29 + t.y) < 0.25
+        ) {
+          const beforeHp = t.hp;
+          t.hp = Math.max(Math.round(t.maxHp * 0.35), t.hp - 3);
+          if (hpVisualCrossed(beforeHp, t.hp, t.maxHp)) ctx.markTileDirty?.(t.x, t.y);
+        }
       }
-      if (prevFlooded === 0 && activeTideFloodedTiles > 0) {
-        const chosen = ctx.getCiv(ctx.chosenCivId);
+
+      if (prevChosenFlooded === 0 && chosenFloodedCount > 0) {
+        const chosen = civById.get(ctx.chosenCivId) ?? ctx.getCiv(ctx.chosenCivId);
         if (chosen) {
           ctx.addChronicle(
-            `🌊 Rising seas (+${seaLevelCm.toFixed(0)} cm) brought King Tide flooding to ${activeTideFloodedTiles} unprotected coastal tile(s). Build Seawalls or Flood Dams!`,
+            `🌊 Rising seas (+${seaLevelCm.toFixed(0)} cm) brought King Tide flooding to ${chosenFloodedCount} unprotected coastal tile(s). Build Seawalls or Flood Dams!`,
             'warn',
-            chosen.capital ?? undefined
+            firstChosenFlooded ?? chosen.capital ?? undefined
           );
-        }
-      }
-    } else if (!disastersOn) {
-      for (let y = 0; y < h; y++) {
-        const row = tiles[y];
-        if (!row) continue;
-        for (let x = 0; x < w; x++) {
-          const t = row[x];
-          if (t && (t.floodTimer ?? 0) > 0 && isCoastalLowlandTile(tiles, t)) {
-            t.floodTimer = 0;
-            ctx.markTileDirty?.(x, y);
-          }
         }
       }
     }
@@ -357,7 +402,13 @@ export function stepSeaLevelTick(ctx: WorldContext, advanceTick = true): SeaLeve
   } else if (stage === 'king_tide') {
     summary = `King Tide Alert (+${seaLevelCm.toFixed(0)} cm · Hurricane Surge ×${surge.surgeMult.toFixed(2)}): ${vulnerableCoastalTiles} unprotected coastal tiles risk flooding (${shieldedCoastalTiles} shielded).`;
   } else if (stage === 'advisory') {
-    summary = `Advisory (+${seaLevelCm.toFixed(1)} cm · Hurricane Surge ×${surge.surgeMult.toFixed(2)}): Net carbon (${netCarbonPerTick >= 0 ? '+' : ''}${netCarbonPerTick.toFixed(1)}/t) is pushing seas toward King Tides (60 cm).`;
+    if (netCarbonPerTick > 0.1) {
+      summary = `Advisory (+${seaLevelCm.toFixed(1)} cm · Hurricane Surge ×${surge.surgeMult.toFixed(2)}): Net carbon emissions (+${netCarbonPerTick.toFixed(1)}/t) are warming seas toward King Tides (60 cm).`;
+    } else if (netCarbonPerTick < -0.1) {
+      summary = `Advisory (+${seaLevelCm.toFixed(1)} cm · Hurricane Surge ×${surge.surgeMult.toFixed(2)}): Active carbon sinks (${netCarbonPerTick.toFixed(1)}/t) are drawing sea levels back down.`;
+    } else {
+      summary = `Advisory (+${seaLevelCm.toFixed(1)} cm · Hurricane Surge ×${surge.surgeMult.toFixed(2)}): Net carbon is balanced (${netCarbonPerTick.toFixed(1)}/t).`;
+    }
   }
 
   const report: SeaLevelReport = {

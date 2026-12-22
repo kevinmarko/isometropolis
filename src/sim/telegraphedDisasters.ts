@@ -23,7 +23,9 @@ import { getMultiTileSize, isMegaWonder, isMultiTilePrimary } from './constants.
 import { isCrisisEnabled } from './crisisSettings.ts';
 import { startIncident } from './incidents.ts';
 import { isRoadPassable } from './maritime.ts';
+import { removeSkybridgesAt } from './cleanTech/skybridge.ts';
 import { getSeaLevelSurgeProfile } from './seaLevel.ts';
+import { hpVisualCrossed } from './war/damageBucket.ts';
 
 export const DISASTER_GRACE_TICKS = 36;
 export const DISASTER_COOLDOWN_TICKS = 32;
@@ -471,35 +473,47 @@ function applyEarthquakeImpactTick(ctx: WorldContext, d: TelegraphedDisaster): v
       if (roll >= hitChance) continue;
 
       const baseDmg = Math.max(12, Math.round((28 + (t.level ?? 1) * 14) * dmgMult));
+      const beforeHp = t.hp;
       if (t.maxHp > 0 && t.hp > 0) {
         t.hp = Math.max(0, t.hp - baseDmg);
       }
 
       const collapseChance = (seismicCode ? 0.4 : 1.0) * (d.chosenResponse === 'emergency_brace' ? 0.6 : 1.0);
-      if (t.hp <= 0 && disasterHashRoll(tick + 7, x * 31 + y) < collapseChance) {
-        const sz = getMultiTileSize(t);
-        for (let dy = 0; dy < sz.h; dy++) {
-          for (let dx = 0; dx < sz.w; dx++) {
-            const sub = tiles[y + dy]?.[x + dx];
-            if (!sub) continue;
-            sub.structure = 'ruins';
-            sub.ruinKind = 'collapsed';
-            sub.hp = 0;
-            sub.maxHp = 0;
-            sub.multiTileOrigin = null;
-            sub.multiTileSize = null;
-            sub.cemeteryUsed = undefined;
-            sub.cemeteryTransferring = undefined;
-            sub.cemeteryConsecrated = undefined;
-            sub.hasEncampment = undefined;
-            ctx.markTileDirty?.(sub.x, sub.y);
+      if (t.hp <= 0) {
+        if (disasterHashRoll(tick + 7, x * 31 + y) < collapseChance) {
+          const sz = getMultiTileSize(t);
+          for (let dy = 0; dy < sz.h; dy++) {
+            for (let dx = 0; dx < sz.w; dx++) {
+              const sub = tiles[y + dy]?.[x + dx];
+              if (!sub) continue;
+              sub.structure = 'ruins';
+              sub.ruinKind = 'collapsed';
+              sub.hp = 0;
+              sub.maxHp = 0;
+              sub.multiTileOrigin = null;
+              sub.multiTileSize = null;
+              sub.historic = false;
+              sub.vacantSince = undefined;
+              sub.adaptedFrom = undefined;
+              sub.builtYear = undefined;
+              sub.cemeteryUsed = undefined;
+              sub.cemeteryTransferring = undefined;
+              sub.cemeteryConsecrated = undefined;
+              sub.hasEncampment = undefined;
+              removeSkybridgesAt(ctx, sub.x, sub.y);
+              ctx.markTileDirty?.(sub.x, sub.y);
+            }
           }
+          collapsedAny = true;
+          continue;
         }
-        collapsedAny = true;
-        continue;
+        // Reinforced or braced structure survived without collapsing: keep it above 0 HP.
+        t.hp = Math.max(1, Math.round(t.maxHp * 0.12));
       }
 
-      ctx.markTileDirty?.(x, y);
+      if (hpVisualCrossed(beforeHp, t.hp, t.maxHp)) {
+        ctx.markTileDirty?.(x, y);
+      }
       if (
         firesStarted < 1 &&
         !t.fireCoverage &&

@@ -227,10 +227,10 @@ export function stepDeathcareTick(
 
   const totalRatePerTick =
     crematoriumRate +
-    activeCemeteries.reduce(
-      (s, t) => s + CEMETERY_ABSORB_PER_TICK * Math.max(1, Math.min(4, Math.round(t.level || 1))) * budgetMult,
-      0
-    );
+    activeCemeteries.reduce((s, t) => {
+      if ((t.cemeteryUsed ?? 0) >= cemeteryLotCapacity(t)) return s;
+      return s + CEMETERY_ABSORB_PER_TICK * Math.max(1, Math.min(4, Math.round(t.level || 1))) * budgetMult;
+    }, 0);
 
   const coveragePct =
     pop < DEATHCARE_MIN_POP || baseDeathsPerTick <= 0
