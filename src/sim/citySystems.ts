@@ -5109,10 +5109,6 @@ export function evaluateCitySystems(
       stampField(sg.cx, sg.cy, scaleStampRadius(4, sg.svcRadMult), lvBonusGrid, 14 * sg.svcPeakMult);
     }
   }
-  const aerialResult = evaluateAerialTransitNetwork(ctx, {
-    stampTransit: (cx, cy, radius, peak, civId) => stampField(cx, cy, radius, transitGrid, peak, civId),
-    stampLandValue: (cx, cy, radius, peak) => stampField(cx, cy, radius, lvBonusGrid, peak),
-  });
 
   // Rebuild Transit Lines (Metro/Subway tunnels + Surface/El Rail + Freight Rail + Trams + Bus Loops + Ferries)
   const transitLines: TransitLine[] = [];
