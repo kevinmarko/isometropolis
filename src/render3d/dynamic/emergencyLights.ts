@@ -64,7 +64,8 @@ export function emitEmergencyBar(
   fx: number,
   fz: number,
   timeSec: number,
-  phase = 0
+  phase = 0,
+  nightFactor = 0
 ): number {
   const bar = EMERGENCY_BARS[arch];
   if (!bar) return 0;
@@ -73,5 +74,8 @@ export function emitEmergencyBar(
   // Model +x is the vehicle's left in world space for heading (fx, fz): (fz, -fx)
   const side = aOn ? bar.x : -bar.x;
   emitter.emitLight(px + fx * bar.z + fz * side, py + bar.y, pz + fz * bar.z - fx * side, col[0], col[1], col[2], EMERGENCY_DOT_SIZE);
+  if (nightFactor > 0.15) {
+    emitter.emitEmergencyStrobePool?.(px, py, pz, fx, 0, fz, col[0] * 0.42, col[1] * 0.42, col[2] * 0.42);
+  }
   return 1;
 }

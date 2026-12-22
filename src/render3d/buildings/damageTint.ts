@@ -133,22 +133,38 @@ export function tintColourRange(col: Float64Array, emis: Float64Array, v0: numbe
 /* Tinting what one lot just emitted                                                                              */
 /* ------------------------------------------------------------------------------------------------------------- */
 
-/** The four building layers a lot draws into (the same shape as `Batches` in kit.ts, without the optional beam/flag). */
+/** The four building layers a lot draws into plus optional tree LOD batches (so wind-weight `aEmis` never blocks scorched tree tinting). */
 export interface TintBatches {
   s: GeoBatch;
   e: GeoBatch;
   g: GeoBatch;
   m: GeoBatch;
+  treeNear?: GeoBatch;
+  treeFar?: GeoBatch;
+}
+
+/** Tints all vertices [v0, v1) regardless of `aEmis` (used on tree batches where `aEmis` encodes wind sway). */
+function tintColourRangeAll(col: Float64Array, v0: number, v1: number, bucket: DamageBucket): void {
+  if (bucket === 0) return;
+  const end = Math.min(v1, Math.floor(col.length / 3));
+  const m = MUL[bucket], ar = ADD_R[bucket], ag = ADD_G[bucket], ab = ADD_B[bucket];
+  for (let v = v0 < 0 ? 0 : v0; v < end; v++) {
+    const i = v * 3;
+    col[i] = col[i] * m + ar;
+    col[i + 1] = col[i + 1] * m + ag;
+    col[i + 2] = col[i + 2] * m + ab;
+  }
 }
 
 /**
- * Remembers how many vertices each building layer holds (the core mesh and its near/far LOD children, 12 numbers), so
+ * Remembers how many vertices each building layer holds (the core mesh and its near/far LOD children, 12+2 numbers), so
  * everything the lot emits after this call can be found again. The chunk builder appends lot after lot into shared
  * batches, so "this building's vertices" is just the tail past this mark.
  */
 export function markTintBatches(b: TintBatches): number[] {
   const out: number[] = [];
   for (const g of [b.s, b.e, b.g, b.m]) out.push(g.vertexCount, g.lodNear ? g.lodNear.vertexCount : 0, g.lodFar ? g.lodFar.vertexCount : 0);
+  out.push(b.treeNear ? b.treeNear.vertexCount : 0, b.treeFar ? b.treeFar.vertexCount : 0);
   return out;
 }
 
@@ -171,6 +187,10 @@ export function tintBatchesSince(b: TintBatches, marks: readonly number[], bucke
     if (g.lodNear) tintTail(g.lodNear, marks[i * 3 + 1], bucket);
     if (g.lodFar) tintTail(g.lodFar, marks[i * 3 + 2], bucket);
   }
+  const tnFrom = marks[12] ?? 0;
+  if (b.treeNear && b.treeNear.vertexCount > tnFrom) tintColourRangeAll(b.treeNear.col, tnFrom, b.treeNear.vertexCount, bucket);
+  const tfFrom = marks[13] ?? 0;
+  if (b.treeFar && b.treeFar.vertexCount > tfFrom) tintColourRangeAll(b.treeFar.col, tfFrom, b.treeFar.vertexCount, bucket);
 }
 
 /* ------------------------------------------------------------------------------------------------------------- */

@@ -233,7 +233,9 @@ export class BoatFleet {
     tz: number,
     cullR: number,
     emitter: DynamicEmitter,
-    season: Season = 'Summer'
+    season: Season = 'Summer',
+    seaRiseY = 0,
+    nightFactor = 0
   ): void {
     if (this.tilesRef !== tiles) {
       this.tilesRef = tiles;
@@ -283,8 +285,9 @@ export class BoatFleet {
       const k = b.kind;
       if (n[k] >= this.meshes[k].instanceMatrix.count) continue;
       const bob = Math.sin(timeSec * 1.9 + b.ph) * 0.006;
+      const waterSurfaceY = WATER_Y + seaRiseY;
       const heel = k === 0 ? 0.14 + Math.sin(timeSec * 0.6 + b.ph) * 0.04 : Math.sin(timeSec * 1.4 + b.ph) * 0.04;
-      this._p.set(b.x, WATER_Y + 0.004 + bob, b.z);
+      this._p.set(b.x, waterSurfaceY + 0.004 + bob, b.z);
       this._e.set(Math.sin(timeSec * 1.5 + b.ph) * 0.03, b.hd, heel, 'YXZ');
       this._q.setFromEuler(this._e);
       this._m.compose(this._p, this._q, this._s);
@@ -292,11 +295,15 @@ export class BoatFleet {
       this.meshes[k].setColorAt(n[k], this._c.setHex(b.tint));
       n[k]++;
       this.lastActive++;
-      if (k === 0) emitter.emitWake(b.x + Math.sin(b.hd) * 0.06, b.z + Math.cos(b.hd) * 0.06, Math.sin(b.hd), Math.cos(b.hd), 0.4, 0.2, 0.45);
-      else emitter.emitWake(b.x + Math.sin(b.hd) * 0.07, b.z + Math.cos(b.hd) * 0.07, Math.sin(b.hd), Math.cos(b.hd), 0.28, 0.12, 0.4);
+      if (k === 0) {
+        emitter.emitWake(b.x + Math.sin(b.hd) * 0.06, b.z + Math.cos(b.hd) * 0.06, Math.sin(b.hd), Math.cos(b.hd), 0.4, 0.2, 0.45);
+        if (nightFactor > 0.25) {
+          emitter.emitLight(b.x, waterSurfaceY + 0.26 * BOAT_CFG.scale + bob, b.z, 1.35, 1.25, 0.98, 0.024);
+        }
+      } else emitter.emitWake(b.x + Math.sin(b.hd) * 0.07, b.z + Math.cos(b.hd) * 0.07, Math.sin(b.hd), Math.cos(b.hd), 0.28, 0.12, 0.4);
       emitter.emitContactShadow?.(
         b.x,
-        WATER_Y + 0.005,
+        waterSurfaceY + 0.005,
         b.z,
         Math.sin(b.hd),
         0,
@@ -322,11 +329,13 @@ export class BoatFleet {
         if (cull2 > 0 && (rb.x - tx) ** 2 + (rb.z - tz) ** 2 > cull2) continue;
         if (n[0] >= sail.instanceMatrix.count || rb.scale <= 0.02) continue;
         const bob = Math.sin(timeSec * 1.9 + i * 1.3) * 0.006;
-        this._p.set(rb.x, WATER_Y + 0.004 + bob, rb.z);
+        const waterSurfaceY = WATER_Y + seaRiseY;
+        this._p.set(rb.x, waterSurfaceY + 0.004 + bob, rb.z);
         this._e.set(Math.sin(timeSec * 1.5 + i) * 0.03, rb.heading, rb.heel, 'YXZ');
         this._q.setFromEuler(this._e);
         const boat = i % REGATTA_FLEET;
-        this._s.setScalar(BOAT_CFG.scale * rb.scale * REGATTA_BOAT_SCALE * (0.92 + 0.08 * ((boat * 5) % 3)));
+        const mastScale = BOAT_CFG.scale * rb.scale * REGATTA_BOAT_SCALE * (0.92 + 0.08 * ((boat * 5) % 3));
+        this._s.setScalar(mastScale);
         this._m.compose(this._p, this._q, this._s);
         sail.setMatrixAt(n[0], this._m);
         sail.setColorAt(n[0], this._c.setHex(REGATTA_TINTS[(i % REGATTA_FLEET) % REGATTA_TINTS.length]));
@@ -334,10 +343,13 @@ export class BoatFleet {
         this.lastRegatta++;
         // a longer, whiter wake than the ambient boats leave: the race should leave a trail
         emitter.emitWake(rb.x + Math.sin(rb.heading) * 0.08, rb.z + Math.cos(rb.heading) * 0.08, Math.sin(rb.heading), Math.cos(rb.heading), 0.8, 0.32, 0.7);
+        if (nightFactor > 0.25) {
+          emitter.emitLight(rb.x, waterSurfaceY + 0.26 * mastScale + bob, rb.z, 1.35, 1.25, 0.98, 0.024);
+        }
         const rs = rb.scale * REGATTA_BOAT_SCALE;
         emitter.emitContactShadow?.(
           rb.x,
-          WATER_Y + 0.005,
+          waterSurfaceY + 0.005,
           rb.z,
           Math.sin(rb.heading),
           0,

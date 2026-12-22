@@ -433,14 +433,16 @@ export function buildVegetationChunk(ctx: ChunkBuildContext): void {
             let pc = vPal.pine[q % vPal.pine.length];
             if (dryK > 0) pc = mix(pc, DRY_PINE, dryK);
             if (snowyWinter) pc = mix(pc, WINTER_PINE_FROST, 0.35);
-            emitConifer(g, px, py, pz, s * 1.1, pc);
+            emitConifer(gNear, px, py, pz, s * 1.1, pc, nearSway);
+            if (gFar) emitFarConifer(gFar, px, py, pz, s * 1.1, pc);
           } else {
             let lc = vPal.leaf[(tx * 3 + ty + q) % vPal.leaf.length];
             if (season === 'Spring' && vPal.blossomWeight >= 0.4 && hash01(tx, ty, 95 + q) < 0.52) lc = SAKURA[(tx + ty + q) % SAKURA.length];
             else if (season === 'Autumn' && vPal.autumnLeafWeight >= 0.35) lc = AUTUMN_LEAF[(tx * 3 + ty + q) % AUTUMN_LEAF.length];
             else if (season === 'Winter') lc = snowyWinter ? mix(WINTER_LEAF, WINTER_FROST, 0.55) : WINTER_LEAF;
             if (dryK > 0 && season !== 'Winter') lc = mix(lc, DRY_LEAF, dryK);
-            emitBroadleafTree(g, px, py, pz, s, lc);
+            emitBroadleafTree(gNear, px, py, pz, s, lc, false, nearSway);
+            if (gFar) emitFarBroadleaf(gFar, px, py, pz, s, lc);
           }
         }
         continue;

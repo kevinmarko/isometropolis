@@ -49,6 +49,10 @@ import {
   setDrawbridgeLeafTile,
   setDrawbridgeLiftPhase,
 } from './drawbridgeState.ts';
+
+export function shouldFloodDamClose(stormNear: boolean, seaLevelCm: number): boolean {
+  return stormNear || (Number.isFinite(seaLevelCm) && seaLevelCm >= 60);
+}
 import { lotLocalToWorld, resolveRideLotFrame, type RideLotFrame } from '../buildings/ridePaths.ts';
 import { P, SIDE_N, localSides, resolveStyle, waterWorldSides, type Frame, type Lot } from '../buildings/kit.ts';
 import { lotDistrict } from '../buildings/districtStyle.ts';
@@ -3160,7 +3164,9 @@ export class KineticInfra3D {
           }
         }
         const fdKey = fd.ty * MAP_SIZE + fd.tx;
-        const goal = stormNear ? 1 : 0;
+        const seaLevelCm = state.seaLevelCm ?? 0;
+        const surgeClose = shouldFloodDamClose(stormNear, seaLevelCm);
+        const goal = surgeClose ? 1 : 0;
         let closed = this.floodGateClosedByKey.get(fdKey) ?? goal;
         if (effDt > 0) {
           closed += (goal - closed) * Math.min(1, effDt * 2.2);
@@ -3171,7 +3177,14 @@ export class KineticInfra3D {
         const baseY = fr.y0 + Math.min(0, WATER_Y - fr.y0 - 0.06);
         const gateY = baseY + 0.14 - closed * 0.11;
         this.composeBasis(fr.Ux, 0, fr.Uz, 0, 1, 0, fr.Vx, 0, fr.Vz, fr.cx, gateY, fr.cz, 1, 1, 1);
-        this.emitInstance(this.floodDamGatePool, this._mat, !isTileBoarded(t), undefined);
+        const damLit = !isTileBoarded(t);
+        this.emitInstance(this.floodDamGatePool, this._mat, damLit, undefined);
+        if (surgeClose && damLit && emitter) {
+          const amberPhase = Math.sin(timeSec * 5.0 + fd.tx * 0.7) > 0;
+          this.toWorld(fr, -0.39, (baseY - fr.y0) + 0.375, -0.05);
+          if (amberPhase) emitter.emitLight(this._wx, this._wy, this._wz, 3.0, 1.85, 0.25, 0.052);
+          else emitter.emitLight(this._wx, this._wy, this._wz, 3.0, 0.32, 0.22, 0.052);
+        }
       }
     }
 

@@ -29,6 +29,9 @@ export interface Batches {
   beam?: GeoBatch;
   /** Wind-animated fluttering flag cloth (see `ChunkBatches.flag`). */
   flag?: GeoBatch;
+  /** Animated wind-sway urban & lot trees (`getTreeMaterial`) paired with far silhouettes. */
+  treeNear?: GeoBatch;
+  treeFar?: GeoBatch;
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -281,14 +284,20 @@ export class Frame {
   p(u: number, y: number, v: number): V3 {
     return [this.cx + u * this.Ux + v * this.Vx, this.y0 + y, this.cz + u * this.Uz + v * this.Vz];
   }
-  box(bat: GeoBatch, u: number, y: number, v: number, su: number, sy: number, sv: number, col: RGB, opts: { top?: RGB; noBottom?: boolean; e?: number; rotY?: number } = {}): void {
+  box(bat: GeoBatch, u: number, y: number, v: number, su: number, sy: number, sv: number, col: RGB, opts: { top?: RGB; noBottom?: boolean; e?: number; rotY?: number; baseAo?: number } = {}): void {
     const q = this.p(u, y, v);
     let side = col, top = opts.top;
+    let baseAo = opts.baseAo;
     if (this.isSolid(bat) && !opts.e && !this.plain) {
       side = gradeCol(this.cx, this.cz, col, 'wall');
       top = gradeCol(this.cx, this.cz, top ?? col, flatRole(y + sy));
+      if (baseAo === undefined && y <= 0.04 && sy >= 0.08) {
+        const lum = 0.2126 * side[0] + 0.7152 * side[1] + 0.0722 * side[2];
+        const k = Math.min(1, Math.max(0.25, (lum - 0.08) / 0.35));
+        baseAo = 1 - 0.12 * k;
+      }
     }
-    bat.box(q[0], q[1], q[2], this.odd ? sv : su, sy, this.odd ? su : sv, side, { noBottom: true, ...opts, top });
+    bat.box(q[0], q[1], q[2], this.odd ? sv : su, sy, this.odd ? su : sv, side, { noBottom: true, ...opts, top, baseAo });
   }
   /** Box from local rect corners. */
   rbox(bat: GeoBatch, u0: number, v0: number, u1: number, v1: number, y: number, h: number, col: RGB, opts: { top?: RGB; e?: number } = {}): void {
@@ -444,15 +453,41 @@ export class Frame {
     const q = this.p(u, y, v);
     const baseCol = pick(TREE_COLS, h);
     const col = conifer ? shade(baseCol, 0.8) : seasonalLeafCol(baseCol, lotSeasonNow, lotSnowyNow, Math.round(h * 97 + q[0] * 3 + q[2] * 5));
-    // LOD: full tree near, the vegetation far silhouette when zoomed out (same as wild trees).
-    const sb = this.b.s;
-    const near = sb.lodNear && !sb.sink ? sb.lodNear : sb;
-    if (conifer) emitConifer(near, q[0], q[1], q[2], s, col);
-    else emitBroadleafTree(near, q[0], q[1], q[2], s, col);
-    if (near !== sb && sb.lodFar) {
-      if (conifer) emitFarConifer(sb.lodFar, q[0], q[1], q[2], s, col);
-      else emitFarBroadleaf(sb.lodFar, q[0], q[1], q[2], s, col);
+    emitUrbanTree(this, q[0], q[1], q[2], s, col, conifer, false);
+  }
+}
+
+/** Emits a wind-swaying near tree (`treeNear`) paired with its far LOD silhouette (`treeFar`), preserving fallback for test batches. */
+export function emitUrbanTree(
+  f: Frame,
+  x: number,
+  y: number,
+  z: number,
+  s: number,
+  col: RGB,
+  conifer = false,
+  lite = false
+): void {
+  const sb = f.b.s;
+  const inFar = sb.sink !== null && sb.sink === sb.lodFar;
+  const inDetail = sb.sink !== null && sb.sink === sb.lodNear;
+  if (f.b.treeNear && f.b.treeFar) {
+    if (!inFar) {
+      if (conifer) emitConifer(f.b.treeNear, x, y, z, s, col, 1);
+      else emitBroadleafTree(f.b.treeNear, x, y, z, s, col, lite, 1);
     }
+    if (!inDetail) {
+      if (conifer) emitFarConifer(f.b.treeFar, x, y, z, s, col);
+      else emitFarBroadleaf(f.b.treeFar, x, y, z, s, col);
+    }
+    return;
+  }
+  const near = sb.lodNear && !sb.sink ? sb.lodNear : sb;
+  if (conifer) emitConifer(near, x, y, z, s, col);
+  else emitBroadleafTree(near, x, y, z, s, col, lite);
+  if (near !== sb && sb.lodFar) {
+    if (conifer) emitFarConifer(sb.lodFar, x, y, z, s, col);
+    else emitFarBroadleaf(sb.lodFar, x, y, z, s, col);
   }
 }
 

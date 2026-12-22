@@ -115,6 +115,7 @@ export class DynamicLayer3D {
   private currentMesh: TerrainMeshCache | null = null;
   private currentFarLod = false;
   private currentOvercast = 0;
+  private seaRiseY = 0;
   private disposed = false;
 
   // Pre-allocated math scratch (zero per-frame heap allocations)
@@ -251,7 +252,7 @@ export class DynamicLayer3D {
         }
       },
       emitWake: (x, z, dx, dz, length, width, intensity = 1, y) => {
-        this.wakes.add(x, z, dx, dz, length, width, intensity, y);
+        this.wakes.add(x, z, dx, dz, length, width, intensity, y ?? WATER_Y + this.seaRiseY);
       },
       emitTrailFromPoints: (pts, count, r, g, b, width = 0.032) => {
         this.trails.addFromPoints(pts, count, r, g, b, width);
@@ -262,6 +263,9 @@ export class DynamicLayer3D {
       emitHeadlightPool: (x, y, z, dx, dy, dz, nose) => {
         this.headlights.add(x, y, z, dx, dy, dz, nose);
       },
+      emitEmergencyStrobePool: (x, y, z, dx, dy, dz, r, g, b) => {
+        this.headlights.addStrobe(x, y, z, dx, dy, dz, r, g, b);
+      },
       emitContactShadow: (x, y, z, dx, dy, dz, w, l, alpha = 0.42) => {
         if (!this.currentFarLod && perfOn('contactShadows')) {
           this.contactShadows.add(x, y, z, dx, dy, dz, w, l, alpha);
@@ -270,9 +274,10 @@ export class DynamicLayer3D {
     };
   }
 
-  /** Feeds weather overcast `[0..1]` so contact shadows soften naturally under heavy cloud/rain. */
-  public setOvercast(overcast: number): void {
+  /** Feeds weather overcast `[0..1]` and 3D sea-level rise offset so shadows and sea-level vessels stay synchronized. */
+  public setOvercast(overcast: number, seaRiseY = 0): void {
     this.currentOvercast = Number.isFinite(overcast) ? overcast : 0;
+    this.seaRiseY = Number.isFinite(seaRiseY) ? seaRiseY : 0;
   }
 
   /** Legacy 5/6/7-arg call from current Renderer3D (`renderer3d.ts:3673`). */
@@ -427,8 +432,8 @@ export class DynamicLayer3D {
     for (const layer of this.battleLayers) layer.update(bf);
     this.pedestrians.update(state, mesh, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, deferRebuild, this.activeCounts.pedestrian);
 
-    this.birds.update(state.tiles, timeSec, nightFactor, target.x, target.z, cullR);
-    this.boats.update(state.tiles, timeSec, target.x, target.z, cullR, this.emitter, state.season);
+    this.birds.update(state.tiles, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, mesh, this.seaRiseY);
+    this.boats.update(state.tiles, timeSec, target.x, target.z, cullR, this.emitter, state.season, this.seaRiseY, nightFactor);
     this.balloons.update(state, mesh, timeSec, nightFactor, target.x, target.z, cullR, this.emitter);
     this.beams.update(state, timeSec, nightFactor, target.x, target.z, cullR);
     this.themeParkRides.update(state, timeSec, nightFactor, target.x, target.z, cullR, this.emitter);

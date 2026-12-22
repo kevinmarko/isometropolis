@@ -56,7 +56,9 @@ import {
   getNightUniform,
   getStdMaterial,
   getTerrainMaterial,
+  getTimeUniform,
   getTreeMaterial,
+  getWeatherUniforms,
   setMaterialsNightFactor,
   setMaterialsSideShade,
   sideShadeStrength,
@@ -80,7 +82,7 @@ import {
   terrainSurfaceHeightAt,
   waterBitsHash,
 } from './terrainField.ts';
-import { buildWaterChunk, getWaterMaterial, setWaterCameraDir, setWaterClimate, setWaterNightReflect } from './water3d.ts';
+import { buildWaterChunk, getWaterMaterial, setWaterCameraDir, setWaterClimate, setWaterNightReflect, setWaterSeaRise, setWaterWeather } from './water3d.ts';
 import { REFLECT_RADIUS, tileReflectSpec } from './water/shoreReflect.ts';
 import { buildRoadsChunk } from './roads3d.ts';
 import { computeRoadTileTopology, getBridgeSpanInfo, getRoadDeckHeightAt, surfaceRoadYAt } from './roads/splines.ts';
@@ -2242,6 +2244,12 @@ const C_GRADE_HI_GOLD = new THREE.Color('#ffd8a6');
 const C_GRADE_HI_TWILIGHT = new THREE.Color('#f2b2cc');
 const C_GRADE_HI_NIGHT = new THREE.Color('#ffd9a0');
 const C_AMBIENT_NIGHT_HEX = '#2c4a80';
+const C_SKY_WINTER_TOP = new THREE.Color('#7caad4');
+const C_SKY_WINTER_HOR = new THREE.Color('#cde0f0');
+const C_FOG_WINTER = new THREE.Color('#d2e2ee');
+const C_SKY_AUTUMN_HOR = new THREE.Color('#cbb8a2');
+const C_FOG_AUTUMN = new THREE.Color('#d6c6b2');
+const MAX_FLOOD_WATER_TILES = 512;
 const SKY_TEX_H = 64;
 
 export interface EnvironmentLightingState {
@@ -2415,7 +2423,9 @@ export function computeEnvironmentLightingInto(
   const rightZ = -tdx;
   const dayFrac = THREE.MathUtils.clamp((mod - 0.08) / 0.78, 0, 1);
   const daySweep = (dayFrac - 0.5) * 0.44;
-  const dayElev = THREE.MathUtils.lerp(0.62, 0.32, THREE.MathUtils.smoothstep(Math.abs(mod - 0.45), 0.03, 0.26));
+  const peakSunElev =
+    season === 'Winter' ? 0.44 : season === 'Autumn' ? 0.54 : season === 'Spring' ? 0.58 : 0.62;
+  const dayElev = THREE.MathUtils.lerp(peakSunElev, 0.32, THREE.MathUtils.smoothstep(Math.abs(mod - 0.45), 0.03, 0.26));
   const moonBlend = THREE.MathUtils.smoothstep(nf, 0.45, 0.98);
   const sunSweep = THREE.MathUtils.lerp(daySweep, 0.0, moonBlend);
   const sunElevation = THREE.MathUtils.lerp(dayElev, 0.48, moonBlend);
@@ -2476,6 +2486,17 @@ export function computeEnvironmentLightingInto(
     .lerp(C_REFL_GOLD, goldenW * 0.85)
     .lerp(C_REFL_TWILIGHT, twilightW)
     .lerp(C_REFL_NIGHT, nightVis);
+  if (season === 'Winter') {
+    const wDay = Math.max(0, 1 - nightVis) * 0.22;
+    out.skyTopColor.lerp(C_SKY_WINTER_TOP, wDay);
+    out.skyHorizonColor.lerp(C_SKY_WINTER_HOR, wDay);
+    out.fogColor.lerp(C_FOG_WINTER, wDay);
+    out.reflectColor.lerp(C_FOG_WINTER, wDay * 0.8);
+  } else if (season === 'Autumn') {
+    const aDay = Math.max(0, 1 - nightVis) * 0.14;
+    out.skyHorizonColor.lerp(C_SKY_AUTUMN_HOR, aDay);
+    out.fogColor.lerp(C_FOG_AUTUMN, aDay * 0.8);
+  }
 
   const span = 1.732 * Math.max(halfH, 14);
   // `cleanGrade` (PerfAB, high/medium only): haze starts further out, lighter vignette, a touch more contrast, tighter
@@ -2699,6 +2720,9 @@ export class Renderer3D {
   private readonly lampPoolColorArr = new Float32Array(MAX_LAMP_POOLS * 3);
   private lampPoolColorAttr: THREE.InstancedBufferAttribute | null = null;
   private readonly streetGlow = new StreetGlowLayer(getNightUniform());
+  private readonly floodWaterMesh: THREE.InstancedMesh;
+  private floodWaterTilesRef: unknown = null;
+  private floodWaterVersion = -1;
   private lastLampPoolCount = 0;
   private lastLampPoolsTruncated = false;
   /** Last frame's lighting (non-allocating raw form; reused every frame, stringified only in getStats()). */
@@ -2945,6 +2969,8 @@ export class Renderer3D {
     ringGeo.setAttribute('aAlpha', this.miracleRingAlphaAttr);
     this.miracleRingMesh = this.createMiracleMesh(ringGeo, MAX_MIRACLE_RINGS, false);
     this.scene.add(this.miracleRingMesh);
+    this.floodWaterMesh = this.createFloodWaterMesh();
+    this.scene.add(this.floodWaterMesh);
 
     this.dynamic = new DynamicLayer3D(this.scene);
     this.dynRoot = this.scene.getObjectByName('dynamic-layer-3d') ?? null;
@@ -3048,28 +3074,119 @@ void main() {
     }
   }
 
+  private createFloodWaterMesh(): THREE.InstancedMesh {
+    const geo = new THREE.PlaneGeometry(0.98, 0.98);
+    geo.rotateX(-Math.PI / 2);
+    const mat = new THREE.ShaderMaterial({
+      uniforms: { uTime: getTimeUniform(), uNight: getNightUniform() },
+      vertexShader: `
+varying vec3 vWPos;
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
+  vWPos = wp.xyz;
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}`,
+      fragmentShader: `
+uniform float uTime;
+uniform float uNight;
+varying vec3 vWPos;
+varying vec2 vUv;
+float fwH(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float fwN(vec2 p){ vec2 i=floor(p); vec2 f=fract(p); f=f*f*(3.0-2.0*f);
+  return mix(mix(fwH(i),fwH(i+vec2(1.0,0.0)),f.x), mix(fwH(i+vec2(0.0,1.0)),fwH(i+vec2(1.0,1.0)),f.x), f.y); }
+void main() {
+  float dEdge = max(abs(vUv.x - 0.5), abs(vUv.y - 0.5));
+  float rim = 1.0 - smoothstep(0.38, 0.5, dEdge);
+  float rip = fwN(vWPos.xz * 4.2 + vec2(uTime * 0.45, -uTime * 0.35));
+  vec3 dayCol = mix(vec3(0.16, 0.42, 0.54), vec3(0.32, 0.60, 0.72), rip);
+  vec3 nightCol = mix(vec3(0.06, 0.14, 0.26), vec3(0.18, 0.28, 0.46), rip);
+  vec3 col = mix(dayCol, nightCol, uNight);
+  float a = rim * (0.48 + 0.16 * rip);
+  if (a < 0.01) discard;
+  gl_FragColor = vec4(col, a);
+}`,
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    const inst = new THREE.InstancedMesh(geo, mat, MAX_FLOOD_WATER_TILES);
+    inst.name = 'standing-floodwater';
+    inst.count = 0;
+    inst.frustumCulled = false;
+    inst.renderOrder = 1;
+    inst.matrixAutoUpdate = false;
+    inst.visible = false;
+    return inst;
+  }
+
+  private updateFloodWater(state: WorldState): void {
+    if (this.floodWaterTilesRef === state.tiles && this.floodWaterVersion === state.renderDirtyVersion) return;
+    this.floodWaterTilesRef = state.tiles;
+    this.floodWaterVersion = state.renderDirtyVersion;
+    const mesh = getTerrainMeshCache();
+    mesh.rebuildIfNeeded(
+      state.tiles,
+      state.renderDirtyVersion,
+      state.dirtyTileCoords,
+      state.dirtyTileOverflow,
+      state.renderFullDirtyVersion,
+      state.dirtyTileSeqBase
+    );
+    let count = 0;
+    const tiles = state.tiles;
+    for (let ty = 0; ty < tiles.length && count < MAX_FLOOD_WATER_TILES; ty++) {
+      const row = tiles[ty];
+      for (let tx = 0; tx < row.length && count < MAX_FLOOD_WATER_TILES; tx++) {
+        const t = row[tx];
+        if ((t.floodTimer ?? 0) <= 0 || isWaterTile(t)) continue;
+        const gy = groundHeightAt(mesh, tiles, tx + 0.5, ty + 0.5);
+        this._tmpPos.set(tx + 0.5, gy + 0.022, ty + 0.5);
+        this._tmpQuat.identity();
+        this._tmpScale.set(1, 1, 1);
+        this._tmpMat.compose(this._tmpPos, this._tmpQuat, this._tmpScale);
+        this.floodWaterMesh.setMatrixAt(count++, this._tmpMat);
+      }
+    }
+    this.floodWaterMesh.count = count;
+    this.floodWaterMesh.visible = count > 0;
+    if (count > 0) this.floodWaterMesh.instanceMatrix.needsUpdate = true;
+  }
+
   private createLampPoolMesh(): THREE.InstancedMesh {
     const geo = new THREE.PlaneGeometry(1, 1);
     geo.rotateX(-Math.PI / 2);
     this.lampPoolColorAttr = new THREE.InstancedBufferAttribute(this.lampPoolColorArr, 3);
     this.lampPoolColorAttr.setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('aColor', this.lampPoolColorAttr);
+    const wx = getWeatherUniforms();
     const mat = new THREE.ShaderMaterial({
-      uniforms: { uNight: getNightUniform(), uDim: getDimUniform() },
+      uniforms: { uNight: getNightUniform(), uDim: getDimUniform(), uWet: wx.uWet },
       vertexShader: `
 attribute vec3 aColor;
 varying vec2 vUv;
 varying vec3 vColor;
+varying vec3 vWPos;
 void main() {
   vUv = uv;
   vColor = aColor;
-  gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+  vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
+  vWPos = wp.xyz;
+  gl_Position = projectionMatrix * viewMatrix * wp;
 }`,
       fragmentShader: `
 uniform float uNight;
 uniform float uDim;
+uniform float uWet;
 varying vec2 vUv;
 varying vec3 vColor;
+varying vec3 vWPos;
+float lpH(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float lpN(vec2 p){ vec2 i=floor(p); vec2 f=fract(p); f=f*f*(3.0-2.0*f);
+  return mix(mix(lpH(i),lpH(i+vec2(1.0,0.0)),f.x), mix(lpH(i+vec2(0.0,1.0)),lpH(i+vec2(1.0,1.0)),f.x), f.y); }
 void main() {
   float d = length(vUv * 2.0 - 1.0);
   if (d >= 1.0) discard;
@@ -3078,7 +3195,12 @@ void main() {
   float r = 1.0 - d;
   float core = r * r * r * r;
   float tail = r * r;
-  float falloff = (core * 0.3 + tail * 0.07) * smoothstep(1.0, 0.7, d);
+  float wetCore = 0.0;
+  if (uWet > 0.001) {
+    float pud = smoothstep(0.54, 0.72, lpN(vWPos.xz * 0.55 + 3.7));
+    wetCore = uWet * (0.28 + 0.55 * pud) * core;
+  }
+  float falloff = (core * 0.3 + tail * 0.07 + wetCore) * smoothstep(1.0, 0.7, d);
   float visFade = smoothstep(0.05, 0.15, uNight);
   vec3 col = vColor * (falloff * uNight * visFade * mix(1.0, 0.35, uDim));
   gl_FragColor = vec4(col, 1.0);
@@ -3609,6 +3731,9 @@ void main() {
     this.miracleRingMesh.geometry.dispose();
     (this.miracleRingMesh.material as THREE.Material).dispose();
     this.miracleRingMesh.dispose();
+    this.floodWaterMesh?.geometry.dispose();
+    (this.floodWaterMesh?.material as THREE.Material | undefined)?.dispose();
+    this.floodWaterMesh?.dispose();
     this.sun.shadow.map?.dispose();
     (this.sun.shadow as { map: THREE.WebGLRenderTarget | null }).map = null;
     this.sunDyn.shadow.map?.dispose();
@@ -4273,7 +4398,7 @@ void main() {
     const halfW = vw / 2 / (cam.zoom * PX_PER_UNIT);
     const halfH = vh / 2 / (cam.zoom * PX_PER_UNIT);
     const halfExtent = Math.max(halfW, halfH);
-    const nf = this.updateLighting(dayTime, 'Summer', visualTarget, rot, halfH, viewYaw);
+    const nf = this.updateLighting(dayTime, season, visualTarget, rot, halfH, viewYaw);
     // weather-sky: rain/snow/fog particles, wet+snow+cloud-shadow uniforms, seasonal grade (fx/weather3d.ts).
     const weatherDpr = this.composer ? this.getTierComposerDpr() : this.renderer.getPixelRatio();
     const overcast = this.weather.update(
@@ -4290,6 +4415,9 @@ void main() {
       },
       this.grade?.uniforms
     );
+    setWaterWeather(this.weather.rain, overcast);
+    const seaRiseY = setWaterSeaRise(state.seaLevelCm ?? 0);
+    this.updateFloodWater(state);
     this.seasonalParticles.update(
       state,
       opts.seasonOverride,
@@ -4303,7 +4431,7 @@ void main() {
     setMaterialsWind(perfOn('treeWind') ? Math.min(1, 0.24 + overcast * 0.55 + this.weather.rain * 0.45) : 0);
     setMaterialsGlassSheen(perfOn('glassSheen'));
     setMaterialsSurfaceGrain(perfOn('surfaceGrain'));
-    this.dynamic.setOvercast(overcast);
+    this.dynamic.setOvercast(overcast, seaRiseY);
     this.sun.intensity *= 1 - 0.5 * overcast;
     this.hemi.intensity *= 1 + 0.25 * overcast;
     const flash = perfOn('stormLightning') ? this.weather.lightning : 0;

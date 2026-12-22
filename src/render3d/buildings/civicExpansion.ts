@@ -1094,33 +1094,66 @@ export function buildWaterTaxiStop(lot: Lot): void {
  * and a walkable stone promenade crest.
  */
 export function buildSeawall(lot: Lot): void {
-  const { f, hu, hv } = lot;
+  const { f, hu, hv, lit } = lot;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   const s = f.b.s;
   const m = f.b.m;
+  const e = f.b.e;
+  const active = lit > 0 && !lot.abandoned && !lot.damaged && !lot.scorched;
   const waterSides = matchingWorldSides(lot.tiles, lot.tx, lot.ty, lot.w, lot.h, isCanalOrWaterEdge);
   const wLocal = localSides(waterSides, f.rot);
   const waterDir = wLocal.findIndex(Boolean);
-  const of = waterDir >= 0 ? orientedFrame(lot, (f.rot + waterDir) % 4).f : f;
+  const primaryDir = waterDir >= 0 ? waterDir : 0;
+  const of = orientedFrame(lot, (f.rot + primaryDir) % 4).f;
 
   // Frame `f` already anchors at lot.y0; keep seawall skirt and promenade deck in local Y.
   const base = -0.08;
   const wallH = 0.22;
-  // Concrete levee footing & angled granite revetment wall
+  // Concrete levee footing & angled granite revetment wall along primary seaward edge
   of.rbox(s, -hu, -hv, hu, hv, base, 0.1, wc(rgb('#8c9298')));
   of.rbox(s, -hu, 0.02, hu, hv * 0.72, base + 0.1, wallH - 0.1, wc(rgb('#b8b5ab')), { top: wc(rgb('#dbd6c9')) });
   // Walkable inner crest coping + safety rail
-  of.rbox(s, -hu, -hv * 0.65, hu, 0.02, base + 0.1, 0.06, wc(rgb('#cfc8b6')));
+  of.rbox(s, -hu + 0.14, -hv * 0.65, hu - 0.14, 0.02, base + 0.1, 0.06, wc(rgb('#cfc8b6')));
+
+  // Continuous granite revetment wings on any secondary water sides (strictly disjoint from primary wall)
+  const hasSecPlusU = wLocal[(primaryDir + 1) % 4];
+  const hasSecBack = wLocal[(primaryDir + 2) % 4];
+  const hasSecMinusU = wLocal[(primaryDir + 3) % 4];
+  if (hasSecPlusU) {
+    of.rbox(s, hu - 0.138, -hv, hu, 0.018, base + 0.1, wallH - 0.1, wc(rgb('#b8b5ab')), { top: wc(rgb('#dbd6c9')) });
+  }
+  if (hasSecMinusU) {
+    of.rbox(s, -hu, -hv, -hu + 0.138, 0.018, base + 0.1, wallH - 0.1, wc(rgb('#b8b5ab')), { top: wc(rgb('#dbd6c9')) });
+  }
+  if (hasSecBack) {
+    of.rbox(s, -hu + 0.142, -hv, hu - 0.142, -hv + 0.17, base + 0.1, wallH - 0.1, wc(rgb('#b8b5ab')), { top: wc(rgb('#dbd6c9')) });
+  }
+
   detail(of, () => {
     of.box(m, 0, base + wallH + 0.025, 0.34, hu * 1.9, 0.01, 0.01, P.steelDark);
     for (const pu of [-0.36, 0, 0.36]) {
       of.box(m, pu, base + wallH, 0.34, 0.014, 0.028, 0.014, P.steelDark);
     }
-    // Wave-breaker riprap boulders on the seaward toe (+v)
+    // Wave-breaker armored riprap stones on primary and any secondary seaward toes
     for (let k = -2; k <= 2; k++) {
       const rx = k * 0.18;
       const rh = 0.055 + ((Math.abs(k) * 17 + lot.tx + lot.ty) % 3) * 0.014;
       of.box(s, rx, base + 0.01, hv - 0.07, 0.12, rh, 0.1, wc(rgb('#78756e')));
+    }
+    if (hasSecPlusU) {
+      of.box(s, hu - 0.055, base + 0.01, -0.24, 0.09, 0.06, 0.12, wc(rgb('#78756e')));
+    }
+    if (hasSecMinusU) {
+      of.box(s, -hu + 0.055, base + 0.01, -0.24, 0.09, 0.06, 0.12, wc(rgb('#78756e')));
+    }
+    // Powered waterfront promenade bollards
+    for (const lu of [-0.32, 0.32]) {
+      of.cyl(m, lu, base + 0.16, -0.06, 0.012, 0.075, P.steelDark, 6);
+      if (active) {
+        of.box(e, lu, base + 0.236, -0.06, 0.024, 0.022, 0.024, WARM, { e: 2.65 });
+      } else {
+        of.box(s, lu, base + 0.236, -0.06, 0.024, 0.022, 0.024, rgb('#334155'));
+      }
     }
   });
 }
@@ -1154,4 +1187,19 @@ export function buildFloodDam(lot: Lot): void {
   if (active) {
     f.box(e, -hu + 0.11, base + topH + 0.09, -0.05, 0.028, 0.024, 0.028, AQUA_GLOW, { e: 2.6 });
   }
+  detail(f, () => {
+    // Stepped downstream concrete buttresses & aerated spillway whitewater apron
+    for (const su of [-hu + 0.11, hu - 0.11]) {
+      f.box(s, su, base + 0.02, 0.32, 0.14, 0.14, 0.08, wc(rgb('#9aa0a8')), { top: wc(rgb('#cbd5e1')) });
+      f.box(s, su, base + 0.02, -0.32, 0.14, 0.14, 0.08, wc(rgb('#9aa0a8')), { top: wc(rgb('#cbd5e1')) });
+    }
+    f.rbox(s, -hu + 0.22, 0.17, hu - 0.22, 0.29, base + 0.05, 0.014, wc(rgb('#e0f2fe')));
+    // Gantry work lights along maintenance bridge
+    for (const lu of [-0.14, 0.18]) {
+      f.cyl(m, lu, base + topH, 0.09, 0.008, 0.055, P.steelDark, 5);
+      if (active) {
+        f.box(e, lu, base + topH + 0.055, 0.09, 0.018, 0.018, 0.018, WARM, { e: 2.65 });
+      }
+    }
+  });
 }

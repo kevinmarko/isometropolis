@@ -45,6 +45,7 @@ import {
   fountain,
   hash01,
   isWaterTile,
+  keepColours,
   lampPost,
   lawn,
   localSides,
@@ -55,6 +56,7 @@ import {
   rgb,
   roofClutter,
   shade,
+  smokePuffs,
   weatherCol,
   windowRows,
   windowedBlock,
@@ -6196,7 +6198,7 @@ export const CIVIC_BUILDERS: Record<CivicStructureType, (lot: Lot) => void> = {
   cemetery: buildCemetery,
   crematorium: buildCrematorium,
   homeless_shelter: buildHomelessShelter,
-  mayors_statue: buildMayorsStatue,
+  mayors_statue: keepColours(buildMayorsStatue),
 };
 
 function buildCemetery(lot: Lot): void {
@@ -6227,14 +6229,14 @@ function buildCemetery(lot: Lot): void {
   f.box(s, -wU * 0.56, plazaY, wV, wU * 0.78, 0.046, 0.024, wallCol, { top: capCol });
   f.box(s, wU * 0.56, plazaY, wV, wU * 0.78, 0.046, 0.024, wallCol, { top: capCol });
 
-  // Front gate piers and iron arch
+  // Front gate piers and iron arch (seated cleanly below pier lantern caps)
   for (const side of [-1, 1]) {
     f.box(s, side * 0.13, plazaY, wV, 0.036, 0.088, 0.036, capCol);
     if (on) {
       f.box(f.b.e, side * 0.13, plazaY + 0.088, wV, 0.02, 0.022, 0.02, WARM_LAMP, { e: 2.65 });
     }
   }
-  f.box(f.b.m, 0, plazaY + 0.092, wV, 0.22, 0.014, 0.014, iron);
+  f.box(f.b.m, 0, plazaY + 0.072, wV, 0.224, 0.012, 0.014, iron);
 
   // Non-overlapping gravel paths (3 distinct segments so zero coplanar faces)
   const pathY = plazaY + 0.002;
@@ -6265,26 +6267,36 @@ function buildCemetery(lot: Lot): void {
   f.cyl(s, 0, chapelTop + 0.185, (cV0 + cV1) * 0.5, 0.04, 0.075, wc(P.copper), 4, 0.004);
 
   if (!boarded) {
-    f.tree(-wU + 0.14, -wV + 0.14, 0.48, lot.r(3));
-    f.tree(wU - 0.14, -wV + 0.14, 0.48, lot.r(7));
-    f.tree(-wU + 0.14, wV - 0.14, 0.44, lot.r(11));
-    f.tree(wU - 0.14, wV - 0.14, 0.44, lot.r(13));
+    f.tree(-wU + 0.14, -wV + 0.14, 0.48, lot.r(3), true);
+    f.tree(wU - 0.14, -wV + 0.14, 0.48, lot.r(7), true);
+    f.tree(-wU + 0.14, wV - 0.14, 0.44, lot.r(11), true);
+    f.tree(wU - 0.14, wV - 0.14, 0.44, lot.r(13), true);
   }
 
   detail(f, () => {
-    // Rows of deterministic headstones in the four lawn quadrants
+    // Corner limestone family mausoleum in the quiet northeast terrace (+u, -v)
+    f.box(s, wU - 0.26, plazaY, -wV + 0.26, 0.14, 0.085, 0.12, wallCol, { top: capCol });
+    f.gable(s, wU - 0.26, plazaY + 0.085, -wV + 0.26, 0.156, 0.136, 0.036, wc(SLATE_DEEP), true, 0.008);
+    f.box(s, wU - 0.26, plazaY, -wV + 0.323, 0.036, 0.056, 0.006, iron);
+    // Rows of deterministic headstones + taller memorial obelisks in the four lawn quadrants
     for (const qSide of [-1, 1]) {
       for (let row = 0; row < 3; row++) {
         const gv = 0.06 + row * 0.22;
         for (let col = 0; col < 3; col++) {
           const gu = qSide * (0.18 + col * 0.2);
-          const h = 0.032 + ((row + col) % 2) * 0.012;
-          f.box(s, gu, plazaY, gv, 0.032, h, 0.012, wc((row + col) % 2 === 0 ? P.limestone[3] : P.concrete[1]));
+          if (row === 1 && col === 1) {
+            f.box(s, gu, plazaY, gv, 0.044, 0.016, 0.044, wallCol);
+            f.cyl(s, gu, plazaY + 0.016, gv, 0.016, 0.075, capCol, 4, 0.004);
+          } else {
+            const h = 0.032 + ((row + col) % 2) * 0.012;
+            f.box(s, gu, plazaY, gv, 0.032, h, 0.012, wc((row + col) % 2 === 0 ? P.limestone[3] : P.concrete[1]));
+          }
         }
       }
       for (let row = 0; row < 2; row++) {
         const gv = -0.34 - row * 0.22;
         for (let col = 0; col < 2; col++) {
+          if (qSide === 1 && col === 1) continue;
           const gu = qSide * (0.36 + col * 0.2);
           f.box(s, gu, plazaY, gv, 0.03, 0.034, 0.012, wc(P.limestone[2]));
         }
@@ -6344,6 +6356,9 @@ function buildCrematorium(lot: Lot): void {
   const chimV = v0 + 0.07;
   f.box(s, chimU, hallTop, chimV, 0.072, 0.24, 0.072, wc(P.bricks[0]), { top: wc(P.limestone[3]) });
   f.box(s, chimU, hallTop + 0.24, chimV, 0.09, 0.02, 0.09, wc(P.limestone[3]));
+  if (on) {
+    smokePuffs(f, chimU, hallTop + 0.265, chimV, 0.022, 3);
+  }
 
   // Welcoming front entrance portico on +v
   emitFrontEntry(f, 0, v1, plazaY, 0.048, 0.086, wc(P.limestone[2]), wc(P.door), on);
@@ -6431,30 +6446,46 @@ function buildMayorsStatue(lot: Lot): void {
 
   const stoneBase = wc(P.limestone[2]);
   const stoneTrim = wc(P.limestone[3]);
-  const bronze = wc(rgb('#b45309'));
-  const goldTrim = wc(rgb('#eab308'));
+  const bronze = wc(rgb('#a16207'));
+  const bronzeDark = wc(rgb('#78350f'));
+  const goldTrim = wc(rgb('#facc15'));
 
-  // First pedestal tier stays in core across all LODs
+  // Stepped pedestal tier stays in core across all LODs
   const step1Top = plazaY + 0.036;
-  f.box(s, 0, plazaY, 0, 0.24, 0.036, 0.24, stoneBase);
+  f.box(s, 0, plazaY, 0, 0.25, 0.036, 0.25, stoneBase);
 
-  // Detailed monument column, statue, torch, hedges & corner lamps (near LOD only)
+  // Detailed monument column, sculpted bronze Mayor hero figure, floodlights, hedges & corner lamps (near LOD only)
   detail(f, () => {
     const step2Top = step1Top + 0.042;
-    f.box(s, 0, step1Top, 0, 0.16, 0.042, 0.16, stoneTrim);
+    f.box(s, 0, step1Top, 0, 0.17, 0.042, 0.17, stoneTrim);
 
     const shaftTop = step2Top + 0.165;
-    f.cyl(s, 0, step2Top, 0, 0.056, 0.165, stoneTrim, 8, 0.008);
-    f.box(s, 0, shaftTop, 0, 0.09, 0.018, 0.09, stoneBase);
+    f.cyl(s, 0, step2Top, 0, 0.058, 0.165, stoneTrim, 8, 0.046);
+    f.box(s, 0, shaftTop, 0, 0.10, 0.018, 0.10, stoneBase);
 
     const figBase = shaftTop + 0.018;
-    f.cyl(s, 0, figBase, 0, 0.032, 0.095, bronze, 8, 0.008);
-    const torchY = figBase + 0.095;
-    f.cyl(s, 0.016, figBase + 0.055, 0.008, 0.008, 0.055, goldTrim, 6, 0.002);
+    // Bronze plinth, draped robe/cloak, torso, sash, laureate head, raised arm & gilded torch
+    floodWash(
+      lot,
+      FLOOD_CROWN_E,
+      (bat) => {
+        f.box(bat, 0, figBase, 0, 0.068, 0.010, 0.068, bronzeDark);
+        f.cyl(bat, 0, figBase + 0.010, -0.004, 0.025, 0.052, bronzeDark, 8, 0.019);
+        f.box(bat, 0, figBase + 0.062, 0, 0.036, 0.034, 0.024, bronze);
+        f.box(bat, 0, figBase + 0.066, 0.014, 0.034, 0.008, 0.004, goldTrim);
+        f.cyl(bat, 0, figBase + 0.096, 0.001, 0.012, 0.020, bronze, 8, 0.011);
+        f.cyl(bat, 0, figBase + 0.116, 0.001, 0.013, 0.005, goldTrim, 8);
+        // Raised right arm (+u) holding the torch clear of torso
+        f.box(bat, 0.024, figBase + 0.088, 0.006, 0.011, 0.032, 0.011, bronze);
+        f.cyl(bat, 0.024, figBase + 0.120, 0.006, 0.006, 0.026, goldTrim, 6, 0.009);
+      },
+      f.b.m
+    );
+    const torchTopY = figBase + 0.146;
     if (on) {
-      f.box(f.b.e, 0.016, torchY + 0.015, 0.008, 0.022, 0.024, 0.022, WARM_GLOW, { e: 2.75 });
+      f.box(f.b.e, 0.024, torchTopY, 0.006, 0.018, 0.024, 0.018, WARM_GLOW, { e: 2.8 });
     } else {
-      f.box(s, 0.016, torchY + 0.015, 0.008, 0.022, 0.024, 0.022, goldTrim);
+      f.box(s, 0.024, torchTopY, 0.006, 0.018, 0.022, 0.018, goldTrim);
     }
 
     f.box(s, -hu + 0.08, plazaY, -hv + 0.08, 0.06, 0.024, 0.06, wc(P.hedge));
@@ -6464,6 +6495,8 @@ function buildMayorsStatue(lot: Lot): void {
       lampPost(f, hu - 0.08, hv - 0.08, plazaY, 0.085, on);
     }
   });
+
+  floodlights(lot, f, hu, hv, plazaY, 2);
 
   // Simplified far silhouette substituting cleanly above step1
   farOnly(f, () => {

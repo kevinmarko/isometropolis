@@ -144,15 +144,16 @@ if (uCloud > 0.001) {
  * most of its colour. In rain, up-facing surfaces darken, roads gain a sky-reflection sheen and flat
  * ground collects glossy puddles.
  */
-const WX_SURFACE = `
+const WX_SURFACE_COMMON = `
 {
   vec3 wxUp = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
   float upN = clamp(dot(normal, wxUp), 0.0, 1.0);
   float lumC = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-  float mxc = max(max(diffuseColor.r, diffuseColor.g), diffuseColor.b);
-  float mnc = min(min(diffuseColor.r, diffuseColor.g), diffuseColor.b);
+  vec3 satBase = __SAT_BASE__;
+  float mxc = max(max(satBase.r, satBase.g), satBase.b);
+  float mnc = min(min(satBase.r, satBase.g), satBase.b);
   float sat = (mxc - mnc) / max(mxc, 1e-3);
-  float road = (1.0 - smoothstep(0.075, 0.17, lumC)) * (1.0 - smoothstep(0.22, 0.4, sat)) * smoothstep(0.7, 0.95, upN);
+  float road = (1.0 - smoothstep(0.075, __ROAD_LUM_HI__, lumC)) * (1.0 - smoothstep(0.22, __ROAD_SAT_HI__, sat)) * smoothstep(0.7, 0.95, upN);
   if (uWinter > 0.001) {
     float sn = wxN(vWxPos.xz * 2.1);
     float cover = uWinter * smoothstep(0.6, 0.86, upN + (sn - 0.5) * 0.14) * (1.0 - 0.85 * road);
@@ -176,6 +177,7 @@ const WX_SURFACE = `
       float glintMask = (wetM * (0.12 + 0.88 * road) + puddle * 1.15) * (0.35 + 0.65 * fres);
       totalEmissiveRadiance += vec3(0.76, 0.88, 1.05) * (uLightning * glintMask * 0.72);
     }
+    __RAIN_RIPPLES__
   }
   if (uSurfaceGrain > 0.001) {
     float fw = length(fwidth(vWxPos.xz));
@@ -191,7 +193,45 @@ const WX_SURFACE = `
   }
 }`;
 
-/** Adds the weather varyings/uniforms/effects to a std-like material's compiled shader. */
+const WX_GROUND_RIPPLES = `
+    float rFade = (1.0 - smoothstep(0.03, 0.11, length(fwidth(vWxPos.xz)))) * smoothstep(0.1, 0.45, puddle);
+    if (rFade > 0.005) {
+      vec2 rp = vWxPos.xz * 2.8;
+      float ringAcc = 0.0;
+      for (int ri = 0; ri < 2; ri++) {
+        vec2 rpOff = rp + float(ri) * 0.5;
+        vec2 cell = floor(rpOff);
+        float rh = wxH(cell + float(ri) * 19.3);
+        vec2 ctr = cell + vec2(0.25 + 0.5 * rh, 0.25 + 0.5 * fract(rh * 13.7));
+        float ph = fract(uWxTime * 0.95 + rh);
+        float rd = length(rpOff - ctr);
+        float dtRing = (rd - ph * 0.42) * 18.0;
+        ringAcc += exp(-(dtRing * dtRing)) * (1.0 - ph);
+      }
+      totalEmissiveRadiance += uWxSky * (ringAcc * rFade * 0.24);
+    }`;
+
+function buildWxSurface(isGround: boolean): string {
+  return WX_SURFACE_COMMON
+    .replace('__SAT_BASE__', isGround ? 'sqrt(max(diffuseColor.rgb, vec3(0.0)))' : 'diffuseColor.rgb')
+    .replace('__ROAD_LUM_HI__', isGround ? '0.19' : '0.17')
+    .replace('__ROAD_SAT_HI__', isGround ? '0.42' : '0.4')
+    .replace('__RAIN_RIPPLES__', isGround ? WX_GROUND_RIPPLES : '');
+}
+
+const WX_SURFACE = buildWxSurface(false);
+
+const WX_HEIGHT_FOG = `#ifdef USE_FOG
+  #ifdef FOG_EXP2
+    float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );
+  #else
+    float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );
+  #endif
+  fogFactor *= clamp(1.0 - vWxPos.y * 0.22, 0.48, 1.15);
+  gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, clamp(fogFactor, 0.0, 1.0) );
+#endif`;
+
+/** Adds the weather varyings/uniforms/effects and height-modulated aerial fog to a std-like material's compiled shader. */
 function patchWeather(
   shader: { uniforms: Record<string, { value: unknown }>; vertexShader: string; fragmentShader: string },
   surface = WX_SURFACE
@@ -203,7 +243,8 @@ function patchWeather(
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', `#include <common>\n${WX_FRAG_DECL}`)
     .replace('#include <color_fragment>', `#include <color_fragment>${WX_CLOUD}`)
-    .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>${surface}`);
+    .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>${surface}`)
+    .replace('#include <fog_fragment>', WX_HEIGHT_FOG);
 }
 
 /**
@@ -358,16 +399,16 @@ function patchEmissive(mat: THREE.MeshStandardMaterial, glow: THREE.Color, stren
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
-        `#include <common>\nattribute float aEmis;\nattribute float aWinCell;\nvarying float vEmis;\nflat varying float vWPosCell;\n${reflect > 0 ? 'varying vec3 vGlassPos;\n' : ''}uniform float uLcdTime;\n` + SMOKE_GLSL_VERT_DECL
+        `#include <common>\nattribute float aEmis;\nattribute float aWinCell;\nvarying float vEmis;\nflat varying float vWPosCell;\nvarying float vWinY;\n${reflect > 0 ? 'varying vec3 vGlassPos;\n' : ''}uniform float uLcdTime;\n` + SMOKE_GLSL_VERT_DECL
       )
       .replace(
         '#include <begin_vertex>',
-        `#include <begin_vertex>\nvEmis = aEmis;\nvWPosCell = aWinCell;\n${reflect > 0 ? 'vGlassPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\n' : ''}` + SMOKE_GLSL_VERT
+        `#include <begin_vertex>\nvEmis = aEmis;\nvWPosCell = aWinCell;\nvWinY = (modelMatrix * vec4(transformed, 1.0)).y;\n${reflect > 0 ? 'vGlassPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\n' : ''}` + SMOKE_GLSL_VERT
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        `#include <common>\nuniform float uNight;\nuniform vec3 uGlow;\nuniform float uGlowStrength;\nuniform vec3 uSkyReflect;\nuniform float uReflect;\n${reflect > 0 ? 'uniform float uGlassSheen;\nuniform float uGlassCloud;\nvarying vec3 vGlassPos;\n' : ''}uniform float uHour;\nuniform float uLcdTime;\nvarying float vEmis;\nflat varying float vWPosCell;\n` + SMOKE_GLSL_FRAG_DECL + '\n' + WIN_SCHEDULE_GLSL + '\n' + lcdGlslSource() + '\n' + infraLightGlslFunctions() // [feat-infra-lighting]
+        `#include <common>\nuniform float uNight;\nuniform vec3 uGlow;\nuniform float uGlowStrength;\nuniform vec3 uSkyReflect;\nuniform float uReflect;\n${reflect > 0 ? 'uniform float uGlassSheen;\nuniform float uGlassCloud;\nvarying vec3 vGlassPos;\n' : ''}uniform float uHour;\nuniform float uLcdTime;\nvarying float vEmis;\nflat varying float vWPosCell;\nvarying float vWinY;\n` + SMOKE_GLSL_FRAG_DECL + '\n' + WIN_SCHEDULE_GLSL + '\n' + lcdGlslSource() + '\n' + infraLightGlslFunctions() // [feat-infra-lighting]
       )
       .replace(
         'vec3 totalEmissiveRadiance = emissive;',
@@ -410,6 +451,8 @@ function patchEmissive(mat: THREE.MeshStandardMaterial, glow: THREE.Color, stren
           '      if (tw > 0.8) vE *= 0.5 + 0.5 * sin(uLcdTime * (0.9 + tw * 2.8) + rnd * 60.0);',
           '      if (tw < 0.05) vE *= step(0.3, fract(uLcdTime * 0.22 + rnd * 13.0));',
           '    }',
+          '    float roomY = fract(vWinY / 0.105);',
+          '    vE *= mix(0.82, 1.12, smoothstep(0.15, 0.78, roomY));',
           '    diffuseColor.rgb = mix(vec3(0.07, 0.1, 0.14), diffuseColor.rgb, on);',
           '  }',
           // Neon signs (steady band) buzz: a gentle shimmer plus the odd brief dropout, out of step per sign.
@@ -519,9 +562,86 @@ function patchMetal(mat: THREE.MeshStandardMaterial, reflect: number): void {
   mat.onBeforeCompile = (shader, renderer) => {
     emissivePatch.call(mat, shader, renderer);
     shader.uniforms.uMetalReflect = { value: reflect };
+    shader.uniforms.uMetalSheen = glassSheenUniform;
+    shader.uniforms.uMetalCloud = wxUniforms.uCloud;
+    shader.uniforms.uMetalWinter = wxUniforms.uWinter;
+    shader.uniforms.uMetalLightning = wxUniforms.uLightning;
+    shader.uniforms.uMetalTime = wxUniforms.uWxTime;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vMetalPos;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMetalPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uMetalReflect;')
-      .replace('vec3 totalEmissiveRadiance = emissive;', `vec3 totalEmissiveRadiance = emissive;\n${metalReflectGlsl('uMetalReflect')}`);
+      .replace(
+        '#include <common>',
+        [
+          '#include <common>',
+          'uniform float uMetalReflect;',
+          'uniform float uMetalSheen;',
+          'uniform float uMetalCloud;',
+          'uniform float uMetalWinter;',
+          'uniform float uMetalLightning;',
+          'uniform float uMetalTime;',
+          'varying vec3 vMetalPos;',
+          'float mtH(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }',
+          'float mtN(vec2 p){ vec2 i=floor(p); vec2 f=fract(p); f=f*f*(3.0-2.0*f);',
+          '  return mix(mix(mtH(i),mtH(i+vec2(1.0,0.0)),f.x), mix(mtH(i+vec2(0.0,1.0)),mtH(i+vec2(1.0,1.0)),f.x), f.y); }',
+        ].join('\n')
+      )
+      .replace(
+        '#include <color_fragment>',
+        [
+          '#include <color_fragment>',
+          'if (uMetalCloud > 0.001) {',
+          '  vec2 mcp = vMetalPos.xz * 0.032 + vec2(uMetalTime * 0.021, uMetalTime * 0.009);',
+          '  float mcn = mtN(mcp) * 0.62 + mtN(mcp * 2.3 + 7.1) * 0.38;',
+          '  diffuseColor.rgb *= 1.0 - uMetalCloud * 0.28 * smoothstep(0.46, 0.68, mcn);',
+          '}',
+        ].join('\n')
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        [
+          '#include <normal_fragment_maps>',
+          'if (uMetalWinter > 0.001) {',
+          '  vec3 mtUp = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);',
+          '  float mtUpN = clamp(dot(normal, mtUp), 0.0, 1.0);',
+          '  if (mtUpN > 0.72) {',
+          '    float msn = mtN(vMetalPos.xz * 2.1);',
+          '    float mcov = uMetalWinter * smoothstep(0.72, 0.90, mtUpN + (msn - 0.5) * 0.1);',
+          '    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.79, 0.86), mcov * 0.65);',
+          '    roughnessFactor = mix(roughnessFactor, 0.85, mcov * 0.65);',
+          '  }',
+          '}',
+        ].join('\n')
+      )
+      .replace('vec3 totalEmissiveRadiance = emissive;', `vec3 totalEmissiveRadiance = emissive;\n${metalReflectGlsl('uMetalReflect')}`)
+      .replace(
+        'diffuseColor.rgb *= 1.0 - clamp(vE * uNight, 0.0, 1.0) * 0.55;',
+        [
+          'diffuseColor.rgb *= 1.0 - clamp(vE * uNight, 0.0, 1.0) * 0.55;',
+          '  if (uMetalSheen > 0.5 || uMetalLightning > 0.001) {',
+          '    vec3 mCross = cross(dFdx(vViewPosition), dFdy(vViewPosition));',
+          '    float mCLen = length(mCross);',
+          '    vec3 mVN = mCLen > 1e-6 ? mCross / mCLen : vec3(0.0, 0.0, 1.0);',
+          '    float mVLen = length(vViewPosition);',
+          '    vec3 mVV = mVLen > 1e-6 ? vViewPosition / mVLen : vec3(0.0, 0.0, 1.0);',
+          '    float mFresB = max(1.0 - clamp(abs(dot(mVN, mVV)), 0.0, 1.0), 0.0);',
+          '    float mFres = mFresB * mFresB;',
+          '    if (uMetalSheen > 0.5) {',
+          '      vec3 mWN = inverseTransformDirection(mVN, viewMatrix);',
+          '      float mXzLen = length(mWN.xz);',
+          '      vec2 mWNxz = mXzLen > 1e-3 ? mWN.xz / mXzLen : vec2(0.0);',
+          '      float mDot = max(dot(mWNxz, uSideShade.xy), 0.0);',
+          '      float mDot2 = mDot * mDot;',
+          '      float mGlint = (mDot2 * mDot2 * mDot2) * (0.4 + 0.6 * mFres) * (1.0 - uNight) * (1.0 - uMetalCloud * 0.85);',
+          '      totalEmissiveRadiance += vec3(1.0, 0.96, 0.88) * (mGlint * 0.24);',
+          '    }',
+          '    if (uMetalLightning > 0.001) {',
+          '      totalEmissiveRadiance += vec3(0.76, 0.88, 1.05) * (uMetalLightning * (0.25 + 0.75 * mFres) * 0.55);',
+          '    }',
+          '  }',
+        ].join('\n')
+      );
   };
   mat.customProgramCacheKey = () => `${emissiveKey}-metal-${reflect.toFixed(2)}`;
 }
@@ -690,6 +810,53 @@ export function getGlassMaterial(): THREE.MeshStandardMaterial {
   if (!glassMat) {
     glassMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.14, metalness: 0.45, flatShading: true });
     patchEmissive(glassMat, new THREE.Color('#ffc98a'), 1.25, 0.12);
+    const glassBasePatch = glassMat.onBeforeCompile;
+    const glassBaseKey = glassMat.customProgramCacheKey();
+    glassMat.onBeforeCompile = (shader, renderer) => {
+      glassBasePatch.call(glassMat, shader, renderer);
+      shader.uniforms.uGlassWinter = wxUniforms.uWinter;
+      shader.uniforms.uGlassLightning = wxUniforms.uLightning;
+      shader.uniforms.uGlassTime = wxUniforms.uWxTime;
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          '#include <common>\nuniform float uGlassWinter;\nuniform float uGlassLightning;\nuniform float uGlassTime;\nfloat glH(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\nfloat glN(vec2 p){ vec2 i=floor(p); vec2 f=fract(p); f=f*f*(3.0-2.0*f);\n  return mix(mix(glH(i),glH(i+vec2(1.0,0.0)),f.x), mix(glH(i+vec2(0.0,1.0)),glH(i+vec2(1.0,1.0)),f.x), f.y); }'
+        )
+        .replace(
+          '#include <color_fragment>',
+          [
+            '#include <color_fragment>',
+            'if (uGlassCloud > 0.001) {',
+            '  vec2 gcp = vGlassPos.xz * 0.032 + vec2(uGlassTime * 0.021, uGlassTime * 0.009);',
+            '  float gcn = glN(gcp) * 0.62 + glN(gcp * 2.3 + 7.1) * 0.38;',
+            '  diffuseColor.rgb *= 1.0 - uGlassCloud * 0.3 * smoothstep(0.46, 0.68, gcn);',
+            '}',
+          ].join('\n')
+        )
+        .replace(
+          '#include <normal_fragment_maps>',
+          [
+            '#include <normal_fragment_maps>',
+            '{',
+            '  vec3 glUp = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);',
+            '  float glUpN = clamp(dot(normal, glUp), 0.0, 1.0);',
+            '  if (uGlassWinter > 0.001 && glUpN > 0.72 && vEmis < 0.12) {',
+            '    float gsn = glN(vGlassPos.xz * 2.1);',
+            '    float gcov = uGlassWinter * smoothstep(0.72, 0.90, glUpN + (gsn - 0.5) * 0.1);',
+            '    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.76, 0.82, 0.89), gcov * 0.75);',
+            '    roughnessFactor = mix(roughnessFactor, 0.85, gcov * 0.75);',
+            '  }',
+            '  if (uGlassLightning > 0.001) {',
+            '    float glVLen = length(vViewPosition);',
+            '    vec3 glV = glVLen > 1e-6 ? vViewPosition / glVLen : vec3(0.0, 0.0, 1.0);',
+            '    float gfres = max(1.0 - clamp(abs(dot(normal, glV)), 0.0, 1.0), 0.0);',
+            '    totalEmissiveRadiance += vec3(0.76, 0.88, 1.05) * (uGlassLightning * (0.28 + 0.72 * gfres * gfres) * 0.65);',
+            '  }',
+            '}',
+          ].join('\n')
+        );
+    };
+    glassMat.customProgramCacheKey = () => `${glassBaseKey}-wx`;
   }
   return glassMat;
 }
@@ -719,7 +886,7 @@ export function getTerrainMaterial(): THREE.MeshStandardMaterial {
     terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0.0, flatShading: false });
     terrainMat.onBeforeCompile = (shader) => {
       shader.uniforms.uNight = nightUniform;
-      patchWeather(shader);
+      patchWeather(shader, buildWxSurface(true));
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', '#include <common>\nuniform float uNight;')
         .replace(

@@ -372,7 +372,8 @@ void main() {
   float bank = smoothstep(0.42, 0.72, n);
   float edge = 1.0 - smoothstep(uRadius * 0.55, uRadius, length(vP.xz - uCenter.xz));
   float waterM = texture2D(uWaterMask, clamp(vP.xz / max(uMapSize, vec2(1.0)), 0.0, 1.0)).r;
-  float coastEnv = mix(1.0, 0.14 + 0.86 * smoothstep(0.05, 0.65, waterM), uMistCoast);
+  float coastSoft = smoothstep(0.28, 0.82, waterM);
+  float coastEnv = mix(1.0, 0.14 + 0.86 * mix(smoothstep(0.05, 0.65, waterM), coastSoft, step(0.2, vP.y)), uMistCoast);
   float a = bank * edge * coastEnv * uAmount * 0.55;
   if (a < 0.003) discard;
   gl_FragColor = vec4(uColor, a);

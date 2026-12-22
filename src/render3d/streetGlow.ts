@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import type { Tile } from '../types.ts';
 import { isOverpassTile, overpassLift } from './roads/overpassGeometry.ts';
-import { getDimUniform } from './materials3d.ts';
+import { getDimUniform, getWeatherUniforms } from './materials3d.ts';
 
 export const MAX_STREET_GLOW = 32768;
 
@@ -193,33 +193,48 @@ export class StreetGlowLayer {
     this.openAttr = new THREE.InstancedBufferAttribute(new Float32Array(MAX_STREET_GLOW * 4), 4);
     geo.setAttribute('aColor', this.colorAttr);
     geo.setAttribute('aOpen', this.openAttr);
+    const wx = getWeatherUniforms();
     const mat = new THREE.ShaderMaterial({
-      uniforms: { uNight: nightUniform, uDim: getDimUniform() },
+      uniforms: { uNight: nightUniform, uDim: getDimUniform(), uWet: wx.uWet },
       vertexShader: `
 attribute vec3 aColor;
 attribute vec4 aOpen;
 varying vec2 vLocal;
 varying vec3 vColor;
 varying vec4 vOpen;
+varying vec3 vWPos;
 void main() {
   vLocal = position.xz + 0.5;
   vColor = aColor;
   vOpen = aOpen;
-  gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+  vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
+  vWPos = wp.xyz;
+  gl_Position = projectionMatrix * viewMatrix * wp;
 }`,
       fragmentShader: `
 uniform float uNight;
 uniform float uDim;
+uniform float uWet;
 varying vec2 vLocal;
 varying vec3 vColor;
 varying vec4 vOpen;
+varying vec3 vWPos;
+float sgH(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float sgN(vec2 p){ vec2 i=floor(p); vec2 f=fract(p); f=f*f*(3.0-2.0*f);
+  return mix(mix(sgH(i),sgH(i+vec2(1.0,0.0)),f.x), mix(sgH(i+vec2(0.0,1.0)),sgH(i+vec2(1.0,1.0)),f.x), f.y); }
 void main() {
   // vOpen = north, east, south, west: closed sides fade to nothing so the wash stays on the street.
   vec4 edge = vec4(vLocal.y, 1.0 - vLocal.x, 1.0 - vLocal.y, vLocal.x);
   vec4 f = mix(smoothstep(vec4(0.0), vec4(0.24), edge), vec4(1.0), vOpen);
   float fade = f.x * f.y * f.z * f.w;
   float night = uNight * smoothstep(0.3, 0.8, uNight);
-  gl_FragColor = vec4(vColor * (fade * night * mix(1.0, 0.35, uDim)), 1.0);
+  float wetBoost = 1.0;
+  if (uWet > 0.001) {
+    float pud = smoothstep(0.54, 0.72, sgN(vWPos.xz * 0.55 + 3.7));
+    float laneStreak = 0.72 + 0.28 * sgN(vWPos.xz * vec2(1.4, 3.8));
+    wetBoost = 1.0 + uWet * (0.28 + 0.92 * pud) * laneStreak;
+  }
+  gl_FragColor = vec4(vColor * (fade * night * mix(1.0, 0.35, uDim) * wetBoost), 1.0);
 }`,
       transparent: true,
       depthWrite: false,

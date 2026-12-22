@@ -12,8 +12,8 @@
 import { mix, rgb, shade, type RGB, type V3 } from '../geoKit.ts';
 // [review-fix] park dryness (sim/budget.ts steps 1..4) also wilts the planted lawn props of the styled parks
 import { getParkDrynessBucket } from '../../sim/budget.ts';
-import { emitBroadleafTree, emitConifer, seasonalLeafCol } from '../vegetation3d.ts';
-import { Frame, P, bench, detail, fountain, lampPost, pad, parapet, weatherCol, type Lot } from './kit.ts';
+import { emitConifer, seasonalLeafCol } from '../vegetation3d.ts';
+import { Frame, P, bench, detail, emitUrbanTree, fountain, lampPost, pad, parapet, weatherCol, type Lot } from './kit.ts';
 import { hasWinterIceRink } from './seasonProps.ts';
 import { yardBed, yardPaint, yardShrub } from './industrial.ts';
 import { emitFestoon, emitSweptProfile } from './rideKit.ts';
@@ -46,14 +46,14 @@ function planterTree(lot: Lot, u: number, v: number, s: number): void {
   f.box(f.b.s, u, 0.004, v, half * 2, 0.028, half * 2, weatherCol(lot, P.limestone[2]), { top: weatherCol(lot, dried(lot, P.lawnDark, DRY_TURF)) });
   const q = f.p(u, 0.032, v);
   const col = seasonalLeafCol(dried(lot, LEAF_PLANTER), lot.season, lot.season === 'Winter', Math.round(lot.tx * 7 + lot.ty * 13 + u * 11 + v * 17));
-  emitBroadleafTree(f.b.s, q[0], q[1], q[2], 0.62 * s, col, true);
+  emitUrbanTree(f, q[0], q[1], q[2], 0.62 * s, col, false, true);
 }
 
 /** Full-size shade tree standing on the ground at local (u, v). */
 function shadeTree(lot: Lot, u: number, v: number, s: number): void {
   const q = lot.f.p(u, 0.004, v);
   const col = seasonalLeafCol(dried(lot, LEAF_SHADE), lot.season, lot.season === 'Winter', Math.round(lot.tx * 11 + lot.ty * 19 + u * 13 + v * 7));
-  emitBroadleafTree(lot.f.b.s, q[0], q[1], q[2], s, col);
+  emitUrbanTree(lot.f, q[0], q[1], q[2], s, col, false, false);
 }
 
 /** Thin stone curb around the lot edge (ties a paved style to the street grid). */

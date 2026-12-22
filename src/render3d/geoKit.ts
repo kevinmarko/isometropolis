@@ -622,7 +622,7 @@ export class GeoBatch {
     sy: number,
     sz: number,
     color: RGB,
-    opts: { top?: RGB; rotY?: number; noBottom?: boolean; sides?: RGB; e?: number } = {}
+    opts: { top?: RGB; rotY?: number; noBottom?: boolean; sides?: RGB; e?: number; baseAo?: number } = {}
   ): void {
     const hx = sx / 2, hz = sz / 2, y1 = y0 + sy;
     const r = opts.rotY ?? 0;
@@ -647,10 +647,26 @@ export class GeoBatch {
     K[0] = top[0]; K[1] = top[1]; K[2] = top[2]; K[3] = e;
     K[4] = side[0]; K[5] = side[1]; K[6] = side[2]; K[7] = e;
     this.emitQuad(12, 21, 18, 15, 0); // top (+Y)
+    const ao = opts.baseAo ?? 1;
+    const dst = this.sink ?? this;
+    const sideStart = dst._vc;
     this.emitQuad(9, 6, 18, 21, 4); // +Z
     this.emitQuad(3, 0, 12, 15, 4); // -Z
     this.emitQuad(6, 3, 15, 18, 4); // +X
     this.emitQuad(0, 9, 21, 12, 4); // -X
+    if (ao < 0.999) {
+      // Darken only bottom corners (local indices 0, 1, 3 of each 6-vertex side quad): 0 extra triangles.
+      const c = dst._c;
+      for (let q = 0; q < 4; q++) {
+        const b = sideStart + q * 6;
+        for (const k of [0, 1, 3]) {
+          const ci = (b + k) * 3;
+          c[ci] *= ao;
+          c[ci + 1] *= ao;
+          c[ci + 2] *= ao;
+        }
+      }
+    }
     if (!opts.noBottom) this.emitQuad(0, 3, 6, 9, 4);
   }
 

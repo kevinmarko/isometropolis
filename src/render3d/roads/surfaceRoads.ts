@@ -13,7 +13,7 @@ import { ROAD_LIFT, WATER_Y, hash01, tileBaseY, tileCornerHeights } from '../coo
 import { GeoBatch, RGB, V3, mix, rgb, shade } from '../geoKit.ts';
 import { perfOn } from '../perf/perfFlags.ts';
 import { valueNoise2 } from '../terrainField.ts';
-import { emitBroadleafTree, seasonalLeafCol } from '../vegetation3d.ts';
+import { emitBroadleafTree, emitFarBroadleaf, seasonalLeafCol } from '../vegetation3d.ts';
 import { hasNearbyOverpass, isRailOverRoadOverpassTile, overpassLift, overpassSpanAt } from './overpassGeometry.ts';
 import { emitRailOverpassSpan } from './overpassDeck.ts';
 import {
@@ -27,7 +27,12 @@ import {
 function emitSeasonalRoadTree(ctx: ChunkBuildContext, g: GeoBatch, x: number, y: number, z: number, sc: number, col: RGB): void {
   const snowy = ctx.season === 'Winter' && (typeof ctx.state?.getSnowyWinter !== 'function' || ctx.state.getSnowyWinter());
   const c = seasonalLeafCol(col, ctx.season, snowy, Math.round(x * 7 + z * 13));
-  emitBroadleafTree(g, x, y, z, sc, c);
+  const nearTree = ctx.batches.treeNear && ctx.batches.treeFar ? ctx.batches.treeNear : g;
+  const farTree = ctx.batches.treeNear && ctx.batches.treeFar ? ctx.batches.treeFar : null;
+  emitBroadleafTree(nearTree, x, y, z, sc, c, false, farTree ? 1 : 0);
+  if (farTree && g === ctx.batches.solid) {
+    emitFarBroadleaf(farTree, x, y, z, sc, c);
+  }
 }
 
 const C = {
@@ -164,6 +169,29 @@ export function roadWearFactor(x: number, z: number): number {
 }
 
 /** Wear strength of a road style: 1 asphalt, 0.5 cobble, 0 (skipped) for dirt (already hashed per tile) and bike_green. */
+/** Darkens outer curb-adjacent carriageway vertices (crown-to-curb gutter shadow, zero extra materials). */
+function applyCurbGutterAO(
+  g: GeoBatch,
+  from: number,
+  centerCoord: number,
+  isNS: boolean,
+  halfW: number
+): void {
+  const to = g.vertexCount;
+  if (to <= from) return;
+  const pos = g.pos;
+  const col = g.col;
+  const edgeThresh = halfW - 0.015;
+  for (let i = from; i < to; i++) {
+    const coord = isNS ? pos[i * 3] : pos[i * 3 + 2];
+    if (Math.abs(coord - centerCoord) >= edgeThresh) {
+      col[i * 3] *= 0.86;
+      col[i * 3 + 1] *= 0.86;
+      col[i * 3 + 2] *= 0.86;
+    }
+  }
+}
+
 function roadWearAmpFor(style: RoadStyle): number {
   if (!perfOn('roadWear') || style === 'dirt' || style === 'bike_green') return 0;
   return style === 'cobble' ? 0.5 : 1;
@@ -2372,6 +2400,16 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
       emitConformingQuad(gGround, hi, tx + 0.5, z0, x1, ty + 0.5, 0, surfaceCol);
       emitConformingQuad(gGround, hi, x0, ty + 0.5, tx + 0.5, z1, 0, surfaceCol);
       emitConformingQuad(gGround, hi, tx + 0.5, ty + 0.5, x1, z1, 0, surfaceCol);
+    } else if (style !== 'dirt' && style !== 'bike_green') {
+      // Split left/right across the crown so outer curb-adjacent vertices get subtle gutter contact AO
+      if (propNS) {
+        emitConformingQuad(gGround, hi, x0, z0, tx + 0.5, z1, 0, surfaceCol);
+        emitConformingQuad(gGround, hi, tx + 0.5, z0, x1, z1, 0, surfaceCol);
+      } else {
+        emitConformingQuad(gGround, hi, x0, z0, x1, ty + 0.5, 0, surfaceCol);
+        emitConformingQuad(gGround, hi, x0, ty + 0.5, x1, z1, 0, surfaceCol);
+      }
+      applyCurbGutterAO(gGround, wearFrom, propNS ? tx + 0.5 : ty + 0.5, propNS, spec.kRoad);
     } else {
       emitConformingQuad(gGround, hi, x0, z0, x1, z1, 0, surfaceCol);
     }
@@ -3615,9 +3653,21 @@ export function emitOverpassUnderpass(ctx: ChunkBuildContext, tx: number, ty: nu
     const isNS = mask === 5;
     const wearFrom = gGround.vertexCount;
     if (isNS) {
-      emitConformingQuad(gGround, hi, tx + 0.5 - spec.kRoad, ty, tx + 0.5 + spec.kRoad, ty + 1, 0, col);
+      if (style !== 'dirt' && style !== 'bike_green' && style !== 'cobble') {
+        emitConformingQuad(gGround, hi, tx + 0.5 - spec.kRoad, ty, tx + 0.5, ty + 1, 0, col);
+        emitConformingQuad(gGround, hi, tx + 0.5, ty, tx + 0.5 + spec.kRoad, ty + 1, 0, col);
+        applyCurbGutterAO(gGround, wearFrom, tx + 0.5, true, spec.kRoad);
+      } else {
+        emitConformingQuad(gGround, hi, tx + 0.5 - spec.kRoad, ty, tx + 0.5 + spec.kRoad, ty + 1, 0, col);
+      }
     } else {
-      emitConformingQuad(gGround, hi, tx, ty + 0.5 - spec.kRoad, tx + 1, ty + 0.5 + spec.kRoad, 0, col);
+      if (style !== 'dirt' && style !== 'bike_green' && style !== 'cobble') {
+        emitConformingQuad(gGround, hi, tx, ty + 0.5 - spec.kRoad, tx + 1, ty + 0.5, 0, col);
+        emitConformingQuad(gGround, hi, tx, ty + 0.5, tx + 1, ty + 0.5 + spec.kRoad, 0, col);
+        applyCurbGutterAO(gGround, wearFrom, ty + 0.5, false, spec.kRoad);
+      } else {
+        emitConformingQuad(gGround, hi, tx, ty + 0.5 - spec.kRoad, tx + 1, ty + 0.5 + spec.kRoad, 0, col);
+      }
     }
     applyRoadWear(gGround, wearFrom, wearAmp, null);
     const linePts: V3[] = isNS

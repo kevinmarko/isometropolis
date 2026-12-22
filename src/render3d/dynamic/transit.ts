@@ -1499,7 +1499,7 @@ export class TransitManager {
         const tint = unitTint ?? (u.role === 'tram' ? 0xe6b333 : civColor);
         emitter.emitVehicle(arch, px, py, pz, track.hx, 0, track.hz, tint, 1);
         // [review-fix] responding emergency / repair vehicles flash a readable glow dot at the bar (idle ones stay dark)
-        if (isRespondingUnit(u.orderTargetId)) emitEmergencyBar(emitter, arch, px, py, pz, track.hx, track.hz, timeSec, u.id * 0.37);
+        if (isRespondingUnit(u.orderTargetId)) emitEmergencyBar(emitter, arch, px, py, pz, track.hx, track.hz, timeSec, u.id * 0.37, nightFactor);
 
         // Emit Kelvin V-wakes behind moving water vessels only (validating wake emission coord in navigable water)
         if (isWater && track.wakeActive > 0.1) {

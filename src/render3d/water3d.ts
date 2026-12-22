@@ -13,7 +13,7 @@ import { getClimateWaterPalette } from './climatePalettes.ts';
 import { perfOn } from './perf/perfFlags.ts';
 import { CHUNK, WATER_Y, isWaterTile } from './coords3d.ts';
 import { waterDepthAt } from './terrainField.ts';
-import { getHourUniform, getNightUniform, getTimeUniform, patchFocusDim } from './materials3d.ts';
+import { getHourUniform, getNightUniform, getTimeUniform, getWeatherUniforms, patchFocusDim } from './materials3d.ts';
 import { buildReflectionSampler } from './water/shoreReflect.ts';
 
 /**
@@ -249,7 +249,35 @@ const waterUniforms = {
   uMapSeed: { value: 0.2026 },
   /** 1 = vivid nighttime harbor light reflections on bridges/piers/towers (`__perfAB.nightWaterReflect`). */
   uNightRefl: { value: perfOn('nightWaterReflect') ? 1 : 0 },
+  /** 0..1 storm rain & overcast cloud cover from active Weather3D state. */
+  uWaterRain: { value: 0 },
+  uWaterOvercast: { value: 0 },
+  /** 0..1 normalized sea-level rise (`clamp(seaLevelCm / 150, 0, 1)`). */
+  uSeaRise: { value: 0 },
 };
+
+export function setWaterWeather(rain: number, overcast: number): void {
+  waterUniforms.uWaterRain.value = Number.isFinite(rain) ? Math.min(1, Math.max(0, rain)) : 0;
+  waterUniforms.uWaterOvercast.value = Number.isFinite(overcast) ? Math.min(1, Math.max(0, overcast)) : 0;
+}
+
+export function setWaterSeaRise(seaLevelCm: number): number {
+  const norm = Number.isFinite(seaLevelCm) ? Math.min(1, Math.max(0, seaLevelCm / 150)) : 0;
+  waterUniforms.uSeaRise.value = norm;
+  return norm * 0.075;
+}
+
+export function getWaterSeaRise(): number {
+  return waterUniforms.uSeaRise.value;
+}
+
+export function getWaterWeather(): { rain: number; overcast: number; seaRise: number } {
+  return {
+    rain: waterUniforms.uWaterRain.value,
+    overcast: waterUniforms.uWaterOvercast.value,
+    seaRise: waterUniforms.uSeaRise.value,
+  };
+}
 
 export function setWaterNightReflect(on: boolean): void {
   waterUniforms.uNightRefl.value = on ? 1 : 0;
@@ -314,11 +342,17 @@ export function getWaterMaterial(): THREE.MeshStandardMaterial {
     shader.uniforms.uWCalm = waterUniforms.uWCalm;
     shader.uniforms.uMapSeed = waterUniforms.uMapSeed;
     shader.uniforms.uNightRefl = waterUniforms.uNightRefl;
+    const wx = getWeatherUniforms();
+    shader.uniforms.uCloud = wx.uCloud;
+    shader.uniforms.uLightning = wx.uLightning;
+    shader.uniforms.uWaterRain = waterUniforms.uWaterRain;
+    shader.uniforms.uWaterOvercast = waterUniforms.uWaterOvercast;
+    shader.uniforms.uSeaRise = waterUniforms.uSeaRise;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aEmis;\nvarying float vDepth;\nvarying vec3 vWPos;')
+      .replace('#include <common>', '#include <common>\nattribute float aEmis;\nuniform float uSeaRise;\nvarying float vDepth;\nvarying vec3 vWPos;')
       .replace(
         '#include <begin_vertex>',
-        '#include <begin_vertex>\nvDepth = aEmis;\nvWPos = (modelMatrix * vec4(position, 1.0)).xyz;'
+        '#include <begin_vertex>\ntransformed.y += uSeaRise * 0.075;\nvDepth = aEmis;\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;'
       );
     shader.fragmentShader = shader.fragmentShader
       // vertex colour is the reflection tint here, not a multiplier on the water colour
@@ -341,6 +375,11 @@ uniform float uReefBoost;
 uniform float uWCalm;
 uniform float uMapSeed;
 uniform float uNightRefl;
+uniform float uCloud;
+uniform float uLightning;
+uniform float uWaterRain;
+uniform float uWaterOvercast;
+uniform float uSeaRise;
 varying float vDepth;
 varying vec3 vWPos;
 float wHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -434,7 +473,7 @@ float cRaw = clamp(1.0 - abs(c1 - c2) * 3.0, 0.0, 1.0);
 float caustic = cRaw * cRaw * cRaw;
 float shallowMask = smoothstep(0.08, 0.32, dep) * (1.0 - smoothstep(0.95, 1.80, dep));
 vec3 causticTint = mix(cShallow, vec3(0.95, 0.90, 0.68), warmSun * 0.35);
-wc += causticTint * caustic * shallowMask * 0.22 * (1.0 - uNight) * zoomFade;
+wc += causticTint * caustic * shallowMask * 0.22 * (1.0 - uNight) * (1.0 - uWaterOvercast * 0.85) * zoomFade;
 // Slow, broad ripple swells
 float n1 = wNoise(vWPos.xz * 0.9 + vec2(uTime * 0.12, uTime * 0.08));
 wc *= 0.980 + n1 * 0.040;
@@ -464,8 +503,8 @@ float nLace = wNoise(vWPos.xz * 4.6 + vec2(uTime * 0.20, -uTime * 0.16) + n2 * 1
 float nBubble = wNoise(vWPos.xz * 8.4 + vec2(-uTime * 0.26, uTime * 0.20));
 float phase = n3 * 6.2831 + nCoast * 3.1415 + vWPos.x * 0.28 + vWPos.z * 0.19;
 float lap = 0.5 + 0.5 * sin(uTime * 0.92 + phase);
-// Crisp shoreline contact froth + organically scalloped breathing swash rim
-float foamEdge = 0.23 + 0.17 * lap + (n2 - 0.5) * 0.16 + (nCoast - 0.5) * 0.08;
+// Crisp shoreline contact froth + organically scalloped breathing swash rim (expands slightly at King Tide / Sea Rise)
+float foamEdge = 0.23 + uSeaRise * 0.14 + 0.17 * lap + (n2 - 0.5) * 0.16 + (nCoast - 0.5) * 0.08;
 float foamCore = 1.0 - smoothstep(0.02, 0.14 + 0.05 * n2, dep);
 float foamRim = (1.0 - smoothstep(foamEdge - 0.05, foamEdge + 0.04, dep))
   * smoothstep(foamEdge - 0.17, foamEdge - 0.06, dep);
@@ -491,6 +530,11 @@ vec3 cFoamDay = mix(cFoam, cFoam * vec3(1.06, 0.99, 0.91), warmSun * 0.85);
 vec3 cFoamLit = mix(cFoamDay, cFoam * vec3(0.44, 0.56, 0.80), uNight);
 float foamVis = foamAmt * mix(1.0, 0.72, uNight);
 wc = mix(wc, cFoamLit, foamVis);
+if (uCloud > 0.001) {
+  vec2 wcp = vWPos.xz * 0.032 + vec2(uTime * 0.021, uTime * 0.009);
+  float wcn = wNoise(wcp) * 0.62 + wNoise(wcp * 2.3 + 7.1) * 0.38;
+  wc *= 1.0 - uCloud * 0.28 * smoothstep(0.46, 0.68, wcn);
+}
 wc = mix(wc, wc * vec3(0.50, 0.64, 1.04), uNight);
 vec4 diffuseColor = vec4(wc, opacity);`
       )
@@ -570,8 +614,30 @@ roughnessFactor = mix(mix(0.20, 0.18, uNight), 0.76, foamVis);`
   float lamp = pow(max(lampN, 1e-5), 6.0) * (1.0 - smoothstep(0.5, 4.0, dn)) * shoreDev;
   float moonN = wNoise(vec2(rx * 2.3, ry * 1.15) + vec2(-tt * 0.14, tt * 0.09)) * wNoise(vWPos.xz * 2.6 + vec2(tt * 0.08, -tt * 0.11));
   float moon = pow(max(moonN, 1e-5), 8.0) * zoomFade;
-  totalEmissiveRadiance += (1.0 - uNight) * ((sp + crestGlint) * sunGlintCol + foamScatter + reefGlowCol * reefGlowAmt * 0.16)
-    + uNight * (skylineShimmer + lamp * vec3(0.56, 0.30, 0.09) * 0.36 + moon * vec3(0.14, 0.22, 0.36) + reefGlowCol * reefGlowAmt * 0.24);
+  float sunClear = 1.0 - uWaterOvercast * 0.85;
+  vec3 weatherSparks = vec3(0.0);
+  if (uWaterRain > 0.02 && zoomFade > 0.01) {
+    vec2 rp = vWPos.xz * 3.1;
+    float rAcc = 0.0;
+    for (int ri = 0; ri < 2; ri++) {
+      vec2 rOff = rp + float(ri) * 0.48;
+      vec2 cell = floor(rOff);
+      float rh = wHash(cell + float(ri) * 17.3);
+      vec2 ctr = cell + vec2(0.2 + 0.6 * rh, 0.2 + 0.6 * fract(rh * 19.7));
+      float ph = fract(tt * 1.15 + rh);
+      float dR = length(rOff - ctr);
+      float dtR = (dR - ph * 0.44) * 16.0;
+      rAcc += exp(-(dtR * dtR)) * (1.0 - ph);
+    }
+    weatherSparks += mix(vec3(0.62, 0.76, 0.90), vec3(0.28, 0.36, 0.56), uNight) * (rAcc * uWaterRain * zoomFade * 0.14);
+  }
+  if (uLightning > 0.001) {
+    float waveGlint = smoothstep(0.58, 0.92, wNoise(vWPos.xz * 2.4 + vec2(tt * 0.2, -tt * 0.16)));
+    weatherSparks += vec3(0.72, 0.86, 1.06) * (uLightning * (0.28 + 0.72 * waveGlint) * 0.48);
+  }
+  totalEmissiveRadiance += (1.0 - uNight) * ((sp + crestGlint) * sunGlintCol * sunClear + foamScatter + reefGlowCol * reefGlowAmt * 0.16)
+    + uNight * (skylineShimmer + lamp * vec3(0.56, 0.30, 0.09) * 0.36 + moon * vec3(0.14, 0.22, 0.36) * sunClear + reefGlowCol * reefGlowAmt * 0.24)
+    + weatherSparks;
 }`
       )
       .replace(
@@ -585,10 +651,23 @@ roughnessFactor = mix(mix(0.20, 0.18, uNight), 0.76, foamVis);`
   float hC = wNoise(p1) * 0.74 + wNoise(p2) * w2;
   float hX = wNoise(p1 + vec2(e * 2.1, 0.0)) * 0.74 + wNoise(p2 + vec2(e * 3.8, 0.0)) * w2;
   float hZ = wNoise(p1 + vec2(0.0, e * 2.1)) * 0.74 + wNoise(p2 + vec2(0.0, e * 3.8)) * w2;
-  float damp = (1.0 - foamAmt * 0.65) * mix(1.0, 0.62, uNight);
+  float stormChop = 1.0 + uWaterRain * 0.65 + uWaterOvercast * 0.25;
+  float damp = (1.0 - foamAmt * 0.65) * mix(1.0, 0.62, uNight) * stormChop;
   vec3 pert = vec3((hC - hX) * 0.095 * damp, 0.0, (hC - hZ) * 0.095 * damp);
   normal = normalize(normal + (viewMatrix * vec4(pert, 0.0)).xyz);
 }`
+      )
+      .replace(
+        '#include <fog_fragment>',
+        `#ifdef USE_FOG
+  #ifdef FOG_EXP2
+    float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );
+  #else
+    float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );
+  #endif
+  fogFactor *= clamp(1.0 - vWPos.y * 0.22, 0.48, 1.15);
+  gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, clamp(fogFactor, 0.0, 1.0) );
+#endif`
       );
     patchFocusDim(shader);
   };

@@ -3,6 +3,7 @@
  * patch behind - as one InstancedMesh of ground quads (one draw call, no per-frame allocations). Hidden by day.
  */
 import * as THREE from 'three';
+import { getWeatherUniforms } from '../materials3d.ts';
 
 export const MAX_HEADLIGHT_POOLS = 1024;
 
@@ -17,30 +18,59 @@ export class HeadlightPool {
   public readonly mesh: THREE.InstancedMesh;
   private readonly level = { value: 0 };
   private readonly matArr: Float32Array;
+  private readonly tintAttr: THREE.InstancedBufferAttribute;
+  private readonly tintArr: Float32Array;
   private n = 0;
 
   constructor(parent: THREE.Object3D) {
     const geo = new THREE.PlaneGeometry(1, 1);
     geo.rotateX(-Math.PI / 2);
+    this.tintArr = new Float32Array(MAX_HEADLIGHT_POOLS * 4);
+    this.tintAttr = new THREE.InstancedBufferAttribute(this.tintArr, 4);
+    this.tintAttr.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('aTint', this.tintAttr);
+    const wx = getWeatherUniforms();
     const mat = new THREE.ShaderMaterial({
-      uniforms: { uLevel: this.level },
+      uniforms: { uLevel: this.level, uWet: wx.uWet },
       vertexShader: `
+attribute vec4 aTint;
 varying vec2 vP;
+varying vec3 vWPos;
+varying vec4 vTint;
 void main() {
   vP = vec2(position.x * 2.0, mix(${BACK.toFixed(3)}, ${AHEAD.toFixed(3)}, position.z + 0.5));
-  gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+  vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
+  vWPos = wp.xyz;
+  vTint = aTint;
+  gl_Position = projectionMatrix * viewMatrix * wp;
 }`,
       fragmentShader: `
 uniform float uLevel;
+uniform float uWet;
 varying vec2 vP;
+varying vec3 vWPos;
+varying vec4 vTint;
+float hpH(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float hpN(vec2 p){ vec2 i=floor(p); vec2 f=fract(p); f=f*f*(3.0-2.0*f);
+  return mix(mix(hpH(i),hpH(i+vec2(1.0,0.0)),f.x), mix(hpH(i+vec2(0.0,1.0)),hpH(i+vec2(1.0,1.0)),f.x), f.y); }
 void main() {
-  float ax = abs(vP.x);
-  float a = clamp((vP.y - 0.07) / ${(AHEAD - 0.07).toFixed(3)}, 0.0, 1.0);
-  float hw = mix(0.5, 1.0, a);
-  float head = (1.0 - smoothstep(hw * 0.35, hw, ax)) * smoothstep(0.0, 0.12, a) * (1.0 - a) * sqrt(1.0 - a);
-  vec2 t = vec2(vP.x / 0.85, (vP.y + 0.13) / 0.12);
-  float tail = max(0.0, 1.0 - dot(t, t));
-  vec3 col = vec3(1.0, 0.82, 0.5) * (head * 0.42) + vec3(1.0, 0.05, 0.02) * (tail * tail * 0.22);
+  float pud = uWet > 0.001 ? smoothstep(0.54, 0.72, hpN(vWPos.xz * 0.55 + 3.7)) : 0.0;
+  float wetSheen = 1.0 + uWet * (0.28 + 0.95 * pud);
+  vec3 col;
+  if (vTint.w > 0.5) {
+    // Radial emergency strobe puddle splash (alternating red/blue/amber on night asphalt)
+    float rad = length(vec2(vP.x * 1.15, (vP.y - 0.14) * 2.1));
+    float fall = max(0.0, 1.0 - rad);
+    col = vTint.rgb * (fall * fall * (0.26 + uWet * 0.28));
+  } else {
+    float ax = abs(vP.x);
+    float a = clamp((vP.y - 0.07) / ${(AHEAD - 0.07).toFixed(3)}, 0.0, 1.0);
+    float hw = mix(0.5, 1.0, a);
+    float head = (1.0 - smoothstep(hw * 0.35, hw, ax)) * smoothstep(0.0, 0.12, a) * (1.0 - a) * sqrt(1.0 - a);
+    vec2 t = vec2(vP.x / (0.85 + uWet * 0.12), (vP.y + 0.13) / (0.12 + uWet * 0.09));
+    float tail = max(0.0, 1.0 - dot(t, t));
+    col = vec3(1.0, 0.82, 0.5) * (head * 0.42 * wetSheen) + vec3(1.0, 0.05, 0.02) * (tail * tail * (0.22 + uWet * (0.18 + 0.34 * pud)));
+  }
   gl_FragColor = vec4(col * uLevel, 1.0);
 }`,
       transparent: true,
@@ -77,6 +107,27 @@ void main() {
    * longer than a sedan. Ignored once the cap is hit.
    */
   public add(x: number, y: number, z: number, dx: number, dy: number, dz: number, nose: number): void {
+    this.pushPool(x, y, z, dx, dy, dz, nose, 1, 0.82, 0.5, 0);
+  }
+
+  /** Emit an alternating red/blue/amber ground strobe splash beneath an active emergency vehicle at night. */
+  public addStrobe(x: number, y: number, z: number, dx: number, dy: number, dz: number, r: number, g: number, b: number): void {
+    this.pushPool(x, y, z, dx, dy, dz, -0.08, r, g, b, 1);
+  }
+
+  private pushPool(
+    x: number,
+    y: number,
+    z: number,
+    dx: number,
+    dy: number,
+    dz: number,
+    nose: number,
+    r: number,
+    g: number,
+    b: number,
+    mode: number
+  ): void {
     const i = this.n;
     const h = Math.hypot(dx, dz);
     if (i >= MAX_HEADLIGHT_POOLS || h < 1e-6) return;
@@ -102,6 +153,11 @@ void main() {
     m[o + 13] = y + slope * mid + LIFT;
     m[o + 14] = z + fz * mid;
     m[o + 15] = 1;
+    const to = i * 4;
+    this.tintArr[to] = r;
+    this.tintArr[to + 1] = g;
+    this.tintArr[to + 2] = b;
+    this.tintArr[to + 3] = mode;
   }
 
   /** `level` is the night strength of the vehicle lamps, 0..1 (vehicleLights.nightLightLevel). */
@@ -114,6 +170,9 @@ void main() {
       this.mesh.instanceMatrix.clearUpdateRanges();
       this.mesh.instanceMatrix.addUpdateRange(0, n * 16);
       this.mesh.instanceMatrix.needsUpdate = true;
+      this.tintAttr.clearUpdateRanges();
+      this.tintAttr.addUpdateRange(0, n * 4);
+      this.tintAttr.needsUpdate = true;
     }
   }
 
