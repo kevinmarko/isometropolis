@@ -3819,15 +3819,27 @@ hud.audioSwitch.addEventListener('change', () => {
   if (!sound.muted) sound.playClick();
 });
 
-document.getElementById('btn-atmosphere')?.addEventListener('click', () => {
+document.getElementById('btn-atmosphere')?.addEventListener('click', (e) => {
+  e.preventDefault();
+  const atmo = document.getElementById('atmosphere-popover') as
+    | (HTMLElement & { showPopover?: () => void; hidePopover?: () => void })
+    | null;
+  let wasOpen = false;
+  try {
+    wasOpen = !!atmo?.matches(':popover-open');
+  } catch {
+    wasOpen = !!atmo?.classList.contains(':popover-open');
+  }
+  closeAllPopovers();
+  if (!wasOpen) {
+    try {
+      atmo?.showPopover?.();
+    } catch {
+      // Ignore if popover API is unsupported.
+    }
+  }
   sound.playClick();
   hud.syncAudioControls(sound, state);
-});
-
-document.getElementById('atmosphere-popover')?.addEventListener('toggle', (e) => {
-  if ((e as Event & { newState?: string }).newState === 'open') {
-    closeAllPopovers(e.currentTarget as HTMLElement);
-  }
 });
 
 if (hud.masterVolumeSlider) {

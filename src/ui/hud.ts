@@ -1879,8 +1879,16 @@ export class HudView {
     const econ = computeEconomyBreakdown(state, chosen, getLatestCitySystemsReport(state, chosen.id));
     const attract = computeCityAttractiveness(state, chosen, econ, undefined, undefined, { serviceGaps: true });
     const fmtRate = (v: number): string => `${v >= 0 ? '+' : ''}${v.toFixed(1)}/t`;
+    const fmtStock = (v: number): string => {
+      const n = Math.floor(v);
+      const abs = Math.abs(n);
+      if (abs >= 1_000_000_000) return `${(n / 1_000_000_000).toFixed(2).replace(/\.?0+$/, '')}B`;
+      if (abs >= 1_000_000) return `${(n / 1_000_000).toFixed(abs >= 100_000_000 ? 1 : 2).replace(/\.?0+$/, '')}M`;
+      return n.toLocaleString();
+    };
 
-    this.foodLabel.textContent = Math.floor(chosen.food).toLocaleString();
+    this.foodLabel.textContent = fmtStock(chosen.food);
+    this.foodLabel.title = Math.floor(chosen.food).toLocaleString();
     // [feat-resource-deposits-fish-game] The Food chip counts what boats and hunters land on top of the buildings' net rate. With
     // nothing landed (a fresh load, or no shoal or lodge) it reads exactly as before. The dock count is worked out only when
     // fishing is landing food, so the common case adds nothing.
@@ -1888,9 +1896,11 @@ export class HudView {
     this.foodRateLabel.textContent = formatChipRate(foodNet);
     this.foodRateLabel.dataset.deficit = String(foodNet < 0);
     this.foodRateLabel.title = foodChipTitle(econ, econ.fishingPerTick > 0 ? docksNearShoals(state, chosen) : 0, econ.huntingLodges);
-    this.woodLabel.textContent = Math.floor(chosen.wood).toLocaleString();
+    this.woodLabel.textContent = fmtStock(chosen.wood);
+    this.woodLabel.title = Math.floor(chosen.wood).toLocaleString();
     this.woodRateLabel.textContent = formatChipRate(econ.woodPerTick);
-    this.stoneLabel.textContent = Math.floor(chosen.stone).toLocaleString();
+    this.stoneLabel.textContent = fmtStock(chosen.stone);
+    this.stoneLabel.title = Math.floor(chosen.stone).toLocaleString();
     this.stoneRateLabel.textContent = formatChipRate(econ.stonePerTick);
     // The coal chip: a city from before coal existed has no stock, so no chip.
     const coalView = coalChipView(chosen, econ);
@@ -1906,11 +1916,13 @@ export class HudView {
     this.oilLabel.textContent = oilView.value;
     this.oilRateLabel.textContent = formatChipRate(oilView.netPerTick);
     this.oilRateLabel.dataset.deficit = String(oilView.deficit);
-    this.goldLabel.textContent = Math.floor(chosen.gold).toLocaleString();
+    this.goldLabel.textContent = fmtStock(chosen.gold);
+    this.goldLabel.title = Math.floor(chosen.gold).toLocaleString();
     // goldPerTick leaves the coal and oil sales out, so add them: a mining city's rate must match what it really gains.
     this.goldRateLabel.textContent = formatChipRate(displayedGoldRate(econ));
     this.goldRateLabel.title = goldRateTooltip(econ);
-    this.knowLabel.textContent = Math.floor(chosen.knowledge).toLocaleString();
+    this.knowLabel.textContent = fmtStock(chosen.knowledge);
+    this.knowLabel.title = Math.floor(chosen.knowledge).toLocaleString();
     this.knowRateLabel.textContent = formatChipRate(econ.lorePerTick);
     const liveDelta =
       chosen.lastPopGrowth !== undefined && chosen.lastPopGrowth !== 0

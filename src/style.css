@@ -4529,6 +4529,7 @@ dialog.theme-park-dialog {
 
 /* Living Inspector: reroll / pick architecture */
 .design-actions {
+  grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
