@@ -54,8 +54,12 @@ Read `docs/HANDOFF.md` first for the stack, verify commands and rules; this file
 2. If high still looks soft, the 1.0 composer DPR vs 1.25 canvas stretch (`getTierComposerDpr`) is the next cause.
 3. Make tuft thinning stable per tile (`thinEvenly` in `vegetation3d.ts` keeps every k-th tuft, so an edit in a capped
    chunk reshuffles survivors).
-4. Wash the remaining metal pieces (Colossus drum, pauldrons, cloak, armillary ring; Poseidon pylon ring, lantern
-   cage, finials, detail caps): one `floodWash(lot, FLOOD_CROWN_E, bat => ..., m)` wrap each in `wonders.ts`.
+4. Done, no work left: the metal pieces once listed here (Colossus drum, pauldrons, cloak, armillary ring; Poseidon
+   pylon ring, lantern cage, finials, trident tips) were wrapped in `floodWash` by the later graphics pass (commit
+   `53d8cd4`, PR #198). Checked on a powered 3x3 lot, `lod` off: Colossus 510 metal triangles tagged, 224 not;
+   Poseidon 258 tagged, 1,492 not. The untagged ones are deliberately not lit features: dark steel fixture bodies
+   (`#12161b`), quay timber and crates (Poseidon), brazier bowls, and the small brass caps drawn by shared kit helpers
+   (`flagPole` finial, the gold cap on `domeOnDrum`), which every building uses.
 5. Other real-world town hall looks and wonder variants outside `civic.ts`, `globalCivic.ts`, `wonders.ts` have no
    wash. Look at the toll apron wear on a real map (one quad, gradient only).
 6. A hand-built city has not been looked at (the grown one was made by the auto-builder).
