@@ -379,7 +379,7 @@ export function stepSeaLevelTick(ctx: WorldContext, advanceTick = true): SeaLeve
       }
 
       if (prevChosenFlooded === 0 && chosenFloodedCount > 0) {
-        const chosen = civById.get(ctx.chosenCivId) ?? ctx.getCiv(ctx.chosenCivId);
+        const chosen = ctx.getCiv(ctx.chosenCivId);
         if (chosen) {
           ctx.addChronicle(
             `🌊 Rising seas (+${seaLevelCm.toFixed(0)} cm) brought King Tide flooding to ${chosenFloodedCount} unprotected coastal tile(s). Build Seawalls or Flood Dams!`,
