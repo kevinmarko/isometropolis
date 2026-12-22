@@ -11,6 +11,7 @@ import type { ChunkBatches } from '../render3d/chunkTypes.ts';
 import { GeoBatch, rgb } from '../render3d/geoKit.ts';
 import {
   getDimUniform,
+  getEmissiveMaterial,
   getGlassMaterial,
   getGlassSheenUniform,
   getSideShadeUniform,
@@ -92,6 +93,31 @@ describe('Graphics Pass II: living foliage, glass sheen, surface grain, and atmo
       expect(em.some((v) => v > 0)).toBe(true);
     }
 
+    // Graduated joint-welded aEmis prevents sub-mesh detachment during wind sway
+    const hasEmis = (em: number[], target: number) => em.some((v) => Math.abs(v - target) < 1e-4);
+
+    const broadleafG = new GeoBatch();
+    emitBroadleafTree(broadleafG, 2, 0, 2, 1, c, false, 1);
+    const broadleafEm = Array.from(broadleafG.emis);
+    expect(hasEmis(broadleafEm, 0)).toBe(true);
+    expect(hasEmis(broadleafEm, 0.25)).toBe(true);
+    expect(hasEmis(broadleafEm, 0.68)).toBe(true);
+    expect(hasEmis(broadleafEm, 1.0)).toBe(true);
+
+    const coniferG = new GeoBatch();
+    emitConifer(coniferG, 2, 0, 2, 1, c, 1);
+    const coniferEm = Array.from(coniferG.emis);
+    expect(hasEmis(coniferEm, 0)).toBe(true);
+    expect(hasEmis(coniferEm, 0.22)).toBe(true);
+    expect(hasEmis(coniferEm, 1.0)).toBe(true);
+
+    const palmG = new GeoBatch();
+    emitPalmTree(palmG, 2, 0, 2, 1, c, 0, 1);
+    const palmEm = Array.from(palmG.emis);
+    expect(hasEmis(palmEm, 0)).toBe(true);
+    expect(hasEmis(palmEm, 0.48)).toBe(true);
+    expect(hasEmis(palmEm, 1.0)).toBe(true);
+
     const state = new WorldState();
     for (let y = 0; y < 16; y++) {
       for (let x = 0; x < 16; x++) {
@@ -131,8 +157,19 @@ describe('Graphics Pass II: living foliage, glass sheen, surface grain, and atmo
     expect(glass.customProgramCacheKey()).toMatch(/^emis7-/);
     const cg = compile(glass);
     expect(cg.uniforms.uGlassSheen).toBe(getGlassSheenUniform());
+    expect(cg.uniforms.uGlassCloud).toBe(getWeatherUniforms().uCloud);
     expect(cg.vert).toContain('vGlassPos');
     expect(cg.frag).toContain('sunGlint');
+    expect(cg.frag).toContain('uGlassCloud');
+    expect(cg.frag).toContain('(1.0 - uNight)');
+    expect(cg.frag).toContain('xzLen');
+
+    const emis = getEmissiveMaterial();
+    expect(emis.customProgramCacheKey()).toMatch(/^emis7-/);
+    const ce = compile(emis);
+    expect(ce.vert).not.toContain('vGlassPos');
+    expect(ce.frag).not.toContain('uGlassSheen');
+    expect(ce.frag).not.toContain('sunGlint');
 
     setMaterialsSurfaceGrain(false);
     expect(getSurfaceGrainUniform().value).toBe(0);

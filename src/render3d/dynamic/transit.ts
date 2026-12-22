@@ -1219,7 +1219,7 @@ export class TransitManager {
             pz += oz * q;
             hx = ox;
             hz = oz;
-            swing = Math.sin(timeSec * 9 + r2 * 20);
+            swing = Math.sin(timeSec * 5.4 + r2 * 20);
             yOff *= 1 - clamp((q - 0.4) / 0.4, 0, 1); // step off the kerb onto the road
           }
         }

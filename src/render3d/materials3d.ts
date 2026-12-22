@@ -349,16 +349,25 @@ function patchEmissive(mat: THREE.MeshStandardMaterial, glow: THREE.Color, stren
     shader.uniforms.uGlowStrength = { value: strength };
     shader.uniforms.uSkyReflect = skyReflectUniform;
     shader.uniforms.uReflect = { value: reflect };
-    shader.uniforms.uGlassSheen = glassSheenUniform;
+    if (reflect > 0) {
+      shader.uniforms.uGlassSheen = glassSheenUniform;
+      shader.uniforms.uGlassCloud = wxUniforms.uCloud;
+    }
     shader.uniforms.uHour = hourUniform;
     shader.uniforms.uLcdTime = timeUniform;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aEmis;\nattribute float aWinCell;\nvarying float vEmis;\nflat varying float vWPosCell;\nvarying vec3 vGlassPos;\nuniform float uLcdTime;\n' + SMOKE_GLSL_VERT_DECL)
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvEmis = aEmis;\nvWPosCell = aWinCell;\nvGlassPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\n' + SMOKE_GLSL_VERT);
+      .replace(
+        '#include <common>',
+        `#include <common>\nattribute float aEmis;\nattribute float aWinCell;\nvarying float vEmis;\nflat varying float vWPosCell;\n${reflect > 0 ? 'varying vec3 vGlassPos;\n' : ''}uniform float uLcdTime;\n` + SMOKE_GLSL_VERT_DECL
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>\nvEmis = aEmis;\nvWPosCell = aWinCell;\n${reflect > 0 ? 'vGlassPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\n' : ''}` + SMOKE_GLSL_VERT
+      );
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nuniform float uNight;\nuniform vec3 uGlow;\nuniform float uGlowStrength;\nuniform vec3 uSkyReflect;\nuniform float uReflect;\nuniform float uGlassSheen;\nuniform float uHour;\nuniform float uLcdTime;\nvarying float vEmis;\nflat varying float vWPosCell;\nvarying vec3 vGlassPos;\n' + SMOKE_GLSL_FRAG_DECL + '\n' + WIN_SCHEDULE_GLSL + '\n' + lcdGlslSource() + '\n' + infraLightGlslFunctions() // [feat-infra-lighting]
+        `#include <common>\nuniform float uNight;\nuniform vec3 uGlow;\nuniform float uGlowStrength;\nuniform vec3 uSkyReflect;\nuniform float uReflect;\n${reflect > 0 ? 'uniform float uGlassSheen;\nuniform float uGlassCloud;\nvarying vec3 vGlassPos;\n' : ''}uniform float uHour;\nuniform float uLcdTime;\nvarying float vEmis;\nflat varying float vWPosCell;\n` + SMOKE_GLSL_FRAG_DECL + '\n' + WIN_SCHEDULE_GLSL + '\n' + lcdGlslSource() + '\n' + infraLightGlslFunctions() // [feat-infra-lighting]
       )
       .replace(
         'vec3 totalEmissiveRadiance = emissive;',
@@ -440,18 +449,24 @@ function patchEmissive(mat: THREE.MeshStandardMaterial, glow: THREE.Color, stren
           '    float fres = fresBase * fresBase;',
           '    float litFade = 1.0 - clamp(vE * uNight * 1.5, 0.0, 1.0);',
           '    float skyAmt = uReflect * (0.35 + 0.65 * fres) * litFade;',
-          '    if (uGlassSheen > 0.5) {',
-          '      vec3 wN = inverseTransformDirection(vN, viewMatrix);',
-          '      vec3 horizonCol = mix(uSkyReflect * 1.35, vec3(1.0, 0.90, 0.76), 0.18);',
-          '      vec3 zenithCol = uSkyReflect * 0.72;',
-          '      float hBand = clamp(fract(vGlassPos.y * 0.65) * 0.45 + smoothstep(0.0, 3.2, vGlassPos.y) * 0.55, 0.0, 1.0);',
-          '      float paneTilt = fract(sin(floor(vGlassPos.y * 5.0) * 91.7 + floor(vGlassPos.x * 3.0 + vGlassPos.z * 3.0) * 17.3) * 43758.5453);',
-          '      vec3 envRefl = mix(horizonCol, zenithCol, hBand) * (0.88 + 0.24 * paneTilt);',
-          '      float sunGlint = pow(max(dot(normalize(wN.xz + 1e-4), uSideShade.xy), 0.0), 6.0) * (1.0 - smoothstep(0.45, 0.85, abs(wN.y))) * (0.45 + 0.55 * paneTilt) * (1.0 - uNight);',
-          '      totalEmissiveRadiance += envRefl * skyAmt + vec3(1.0, 0.95, 0.84) * (sunGlint * 0.22 * uReflect);',
-          '    } else {',
-          '      totalEmissiveRadiance += uSkyReflect * skyAmt;',
-          '    }',
+          ...(reflect > 0
+            ? [
+                '    if (uGlassSheen > 0.5) {',
+                '      vec3 wN = inverseTransformDirection(vN, viewMatrix);',
+                '      vec3 horizonCol = mix(uSkyReflect * 1.35, vec3(1.0, 0.90, 0.76), 0.18 * (1.0 - uNight));',
+                '      vec3 zenithCol = uSkyReflect * 0.72;',
+                '      float hBand = clamp(fract(vGlassPos.y * 0.65) * 0.45 + smoothstep(0.0, 3.2, vGlassPos.y) * 0.55, 0.0, 1.0);',
+                '      float paneTilt = fract(sin(floor(vGlassPos.y * 5.0 + 0.017) * 91.7 + floor(vGlassPos.x * 3.0 + vGlassPos.z * 3.0 + 0.013) * 17.3) * 43758.5453);',
+                '      vec3 envRefl = mix(horizonCol, zenithCol, hBand) * (0.88 + 0.24 * paneTilt);',
+                '      float xzLen = length(wN.xz);',
+                '      vec2 wNxz = xzLen > 1e-3 ? wN.xz / xzLen : vec2(0.0);',
+                '      float sunGlint = pow(max(dot(wNxz, uSideShade.xy), 0.0), 6.0) * (1.0 - smoothstep(0.45, 0.85, abs(wN.y))) * (0.45 + 0.55 * paneTilt) * (1.0 - uNight) * (1.0 - uGlassCloud * 0.85) * litFade;',
+                '      totalEmissiveRadiance += envRefl * skyAmt + vec3(1.0, 0.95, 0.84) * (sunGlint * 0.22 * uReflect);',
+                '    } else {',
+                '      totalEmissiveRadiance += uSkyReflect * skyAmt;',
+                '    }',
+              ]
+            : ['    totalEmissiveRadiance += uSkyReflect * skyAmt;']),
           '  }',
           '}',
         ].join('\n')

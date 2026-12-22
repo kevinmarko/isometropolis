@@ -581,6 +581,18 @@ export class GeoBatch {
     this.emitTri(0, 3, 6, 0);
   }
 
+  /** Adds a triangle with a computed flat normal and per-vertex emissive/sway weights (`ea`, `eb`, `ec`). */
+  triGrad(a: V3, b: V3, c: V3, color: RGB, ea: number, eb: number, ec: number): void {
+    const dst = this.sink ?? this;
+    const vc = dst._vc;
+    this.tri(a, b, c, color, ea);
+    const em = dst._e;
+    em[vc] = ea;
+    em[vc + 1] = eb;
+    em[vc + 2] = ec;
+    if (ea > 0 || eb > 0 || ec > 0) dst.useEmis = true;
+  }
+
   /** Quad a-b-c-d with its own colour at every corner (light beams that fade out). Normals are not meaningful. */
   quadShade(a: V3, b: V3, c: V3, d: V3, ca: RGB, cb: RGB, cc: RGB, cd: RGB): void {
     this.pushTriRaw(a, b, c, 0, 1, 0, ca[0], ca[1], ca[2], cb[0], cb[1], cb[2], cc[0], cc[1], cc[2], 0);
@@ -642,8 +654,8 @@ export class GeoBatch {
     if (!opts.noBottom) this.emitQuad(0, 3, 6, 9, 4);
   }
 
-  /** Vertical cylinder / prism with `seg` sides. */
-  cylinder(cx: number, y0: number, cz: number, r: number, h: number, color: RGB, seg = 8, topR = r, capColor?: RGB, e = 0): void {
+  /** Vertical cylinder / prism with `seg` sides. Optional `eTop` linearly blends `aEmis` from base to top. */
+  cylinder(cx: number, y0: number, cz: number, r: number, h: number, color: RGB, seg = 8, topR = r, capColor?: RGB, e = 0, eTop = e): void {
     const y1 = y0 + h;
     const ring = seg + 1;
     ensureScratchV(3 * (2 * ring + 1));
@@ -661,19 +673,33 @@ export class GeoBatch {
     const capC = capColor ?? color;
     K[0] = color[0]; K[1] = color[1]; K[2] = color[2]; K[3] = e;
     K[4] = capC[0]; K[5] = capC[1]; K[6] = capC[2]; K[7] = e;
+    const grad = eTop !== e;
+    const dst = grad ? (this.sink ?? this) : null;
     for (let i = 0; i < seg; i++) {
       const b0 = 3 * i, b1 = b0 + 3, t0 = tb + b0, t1 = t0 + 3;
+      const vc = dst ? dst._vc : 0;
       if (topR <= 0.0001) {
         this.emitTri(b0, t0, b1, 0);
+        if (dst) {
+          const em = dst._e;
+          em[vc] = e; em[vc + 1] = eTop; em[vc + 2] = e;
+        }
       } else {
         this.emitQuad(b0, t0, t1, b1, 0);
         this.emitTri(cc, t1, t0, 4);
+        if (dst) {
+          const em = dst._e;
+          em[vc] = e; em[vc + 1] = eTop; em[vc + 2] = eTop;
+          em[vc + 3] = e; em[vc + 4] = eTop; em[vc + 5] = e;
+          em[vc + 6] = eTop; em[vc + 7] = eTop; em[vc + 8] = eTop;
+        }
       }
     }
+    if (dst && (e > 0 || eTop > 0)) dst.useEmis = true;
   }
 
-  /** Hemisphere / dome. */
-  dome(cx: number, y0: number, cz: number, r: number, color: RGB, seg = 10, rings = 4, hScale = 1, e = 0): void {
+  /** Hemisphere / dome. Optional `eTop` interpolates `aEmis` from equator (`e`) to apex (`eTop`). */
+  dome(cx: number, y0: number, cz: number, r: number, color: RGB, seg = 10, rings = 4, hScale = 1, e = 0, eTop = e): void {
     if (seg + 1 > _domeTrigCap) {
       _domeTrigCap = Math.max(seg + 1, 32);
       _domeCos = new Float64Array(_domeTrigCap);
@@ -699,17 +725,32 @@ export class GeoBatch {
       }
     }
     K[0] = color[0]; K[1] = color[1]; K[2] = color[2]; K[3] = e;
+    const grad = eTop !== e;
+    const dst = grad ? (this.sink ?? this) : null;
     for (let j = 0; j < rings; j++) {
       const r0 = j * (seg + 1), r1 = r0 + seg + 1;
+      const ej = grad ? e + (eTop - e) * (j / rings) : e;
+      const ej1 = grad ? e + (eTop - e) * ((j + 1) / rings) : e;
       for (let i = 0; i < seg; i++) {
         const i00 = 3 * (r0 + i), i10 = 3 * (r1 + i), i01 = 3 * (r0 + i + 1);
+        const vc = dst ? dst._vc : 0;
         if (j === rings - 1) {
           this.emitTri(i00, i10, i01, 0);
+          if (dst) {
+            const em = dst._e;
+            em[vc] = ej; em[vc + 1] = ej1; em[vc + 2] = ej;
+          }
         } else {
           this.emitQuad(i00, i10, 3 * (r1 + i + 1), i01, 0);
+          if (dst) {
+            const em = dst._e;
+            em[vc] = ej; em[vc + 1] = ej1; em[vc + 2] = ej1;
+            em[vc + 3] = ej; em[vc + 4] = ej1; em[vc + 5] = ej;
+          }
         }
       }
     }
+    if (dst && (e > 0 || eTop > 0)) dst.useEmis = true;
   }
 
   /** Gable roof over an axis-aligned rectangle; ridge along X if `ridgeX` else along Z. */

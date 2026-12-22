@@ -72,48 +72,55 @@ export function farTreeColour(col: RGB, area: RGB): RGB {
 const BLOB = rgb('#4f7f2f');
 const TRUNK = rgb('#6b4a2e');
 
-/** Tapered open frustum (side quads only): the top cap would sit inside the canopy dome and is never seen. */
-function emitConeSkirt(g: GeoBatch, x: number, y0: number, z: number, r0: number, r1: number, h: number, col: RGB, seg: number, e = 0): void {
+/** Tapered open frustum (side quads only): optional `eTop` interpolates `aEmis` from base (`e`) to top (`eTop`). */
+function emitConeSkirt(g: GeoBatch, x: number, y0: number, z: number, r0: number, r1: number, h: number, col: RGB, seg: number, e = 0, eTop = e): void {
+  const grad = eTop !== e;
   for (let i = 0; i < seg; i++) {
     const a0 = (i / seg) * Math.PI * 2, a1 = ((i + 1) / seg) * Math.PI * 2;
-    g.quad(
-      [x + Math.cos(a0) * r0, y0, z + Math.sin(a0) * r0],
-      [x + Math.cos(a0) * r1, y0 + h, z + Math.sin(a0) * r1],
-      [x + Math.cos(a1) * r1, y0 + h, z + Math.sin(a1) * r1],
-      [x + Math.cos(a1) * r0, y0, z + Math.sin(a1) * r0],
-      col,
-      e
-    );
+    const ca0 = Math.cos(a0), sa0 = Math.sin(a0), ca1 = Math.cos(a1), sa1 = Math.sin(a1);
+    const p0: V3 = [x + ca0 * r0, y0, z + sa0 * r0];
+    const p1: V3 = [x + ca0 * r1, y0 + h, z + sa0 * r1];
+    const p2: V3 = [x + ca1 * r1, y0 + h, z + sa1 * r1];
+    const p3: V3 = [x + ca1 * r0, y0, z + sa1 * r0];
+    if (grad) {
+      g.triGrad(p0, p1, p2, col, e, eTop, eTop);
+      g.triGrad(p0, p2, p3, col, e, eTop, e);
+    } else {
+      g.quad(p0, p1, p2, p3, col, e);
+    }
   }
 }
 
 /**
- * Broadleaf tree: trunk + under-skirt + main dome (+ offset secondary dome).
+ * Broadleaf tree: trunk + under-skirt + main dome (+ offset secondary dome), seam-welded at every joint.
  * `lite` drops the secondary dome: used on alternate trees of dense stands, where neighbouring canopies
  * overlap so heavily the lumpy second dome never reads (saves ~30% of the tree).
  */
 export function emitBroadleafTree(g: GeoBatch, x: number, y: number, z: number, s: number, col: RGB, lite = false, sway = 0): void {
-  g.cylinder(x, y, z, 0.032 * s, 0.17 * s, TRUNK, 4, 0);
+  const trunkTopSway = 0.25 * sway;
+  const skirtTopSway = 0.68 * sway;
+  g.cylinder(x, y, z, 0.032 * s, 0.17 * s, TRUNK, 4, 0, undefined, 0, trunkTopSway);
   const r = 0.135 * s;
   const cy = y + 0.12 * s;
-  // Closed lumpy canopy: shaded under-cone + main dome + offset secondary dome
-  emitConeSkirt(g, x, cy, z, r * 0.35, r, r * 0.62, shade(col, 0.8), 5, 0.45 * sway);
-  g.dome(x, cy + r * 0.62, z, r, col, 6, 2, 1.1, 0.85 * sway);
+  // Closed lumpy canopy: shaded under-cone + main dome + offset secondary dome, welded across joints
+  emitConeSkirt(g, x, cy, z, r * 0.35, r, r * 0.62, shade(col, 0.8), 5, trunkTopSway, skirtTopSway);
+  g.dome(x, cy + r * 0.62, z, r, col, 6, 2, 1.1, skirtTopSway, 0.92 * sway);
   if (lite) return;
   const a = (x * 7.3 + z * 3.1) % (Math.PI * 2);
   const ox = Math.cos(a) * r * 0.45, oz = Math.sin(a) * r * 0.45;
-  g.dome(x + ox, cy + r * 0.85, z + oz, r * 0.62, shade(col, 1.07), 5, 2, 1.15, sway);
+  g.dome(x + ox, cy + r * 0.85, z + oz, r * 0.62, shade(col, 1.07), 5, 2, 1.15, 0.84 * sway, sway);
 }
 
 export function emitConifer(g: GeoBatch, x: number, y: number, z: number, s: number, col: RGB, sway = 0): void {
-  emitConeSkirt(g, x, y, z, 0.021 * s, 0.021 * s, 0.08 * s, TRUNK, 3);
-  g.cylinder(x, y + 0.06 * s, z, 0.12 * s, 0.22 * s, shade(col, 0.82), 5, 0, undefined, 0.55 * sway);
-  g.cylinder(x, y + 0.17 * s, z, 0.085 * s, 0.2 * s, col, 5, 0, undefined, sway);
+  const trunkTopSway = 0.22 * sway;
+  emitConeSkirt(g, x, y, z, 0.021 * s, 0.021 * s, 0.08 * s, TRUNK, 3, 0, trunkTopSway);
+  g.cylinder(x, y + 0.06 * s, z, 0.12 * s, 0.22 * s, shade(col, 0.82), 5, 0, undefined, trunkTopSway, 0.72 * sway);
+  g.cylinder(x, y + 0.17 * s, z, 0.085 * s, 0.2 * s, col, 5, 0, undefined, 0.55 * sway, sway);
 }
 
 const PALM_TRUNK = rgb('#8a6845');
 
-/** Lightweight tropical/oasis palm tree: gently leaning trunk + 5 arched frond blades. */
+/** Lightweight tropical/oasis palm tree: gently leaning trunk + 5 arched frond blades welded at the crown. */
 export function emitPalmTree(g: GeoBatch, x: number, y: number, z: number, s: number, col: RGB, leanAngle = 0, sway = 0): void {
   const h = 0.34 * s;
   const leanX = Math.cos(leanAngle) * 0.045 * s;
@@ -123,10 +130,12 @@ export function emitPalmTree(g: GeoBatch, x: number, y: number, z: number, s: nu
   const topX = x + leanX;
   const topZ = z + leanZ;
   const topY = y + h;
-  emitConeSkirt(g, x, y, z, 0.022 * s, 0.015 * s, h * 0.55, PALM_TRUNK, 4);
-  emitConeSkirt(g, midX, y + h * 0.52, midZ, 0.015 * s, 0.011 * s, h * 0.50, shade(PALM_TRUNK, 1.06), 4, 0.35 * sway);
+  const midSway = 0.22 * sway;
+  const crownSway = 0.48 * sway;
+  const midBladeSway = 0.74 * sway;
+  emitConeSkirt(g, x, y, z, 0.022 * s, 0.015 * s, h * 0.55, PALM_TRUNK, 4, 0, midSway);
+  emitConeSkirt(g, midX, y + h * 0.52, midZ, 0.015 * s, 0.011 * s, h * 0.50, shade(PALM_TRUNK, 1.06), 4, midSway, crownSway);
   const crown: V3 = [topX, topY, topZ];
-  const frondSway = 0.95 * sway;
   for (let i = 0; i < 5; i++) {
     const a = leanAngle + (i / 5) * Math.PI * 2;
     const ca = Math.cos(a), sa = Math.sin(a);
@@ -134,10 +143,17 @@ export function emitPalmTree(g: GeoBatch, x: number, y: number, z: number, s: nu
     const reach = 0.145 * s;
     const w = 0.028 * s;
     const mid: V3 = [topX + ca * reach * 0.52, topY + 0.036 * s, topZ + sa * reach * 0.52];
+    const midL: V3 = [mid[0] + px * w, mid[1], mid[2] + pz * w];
+    const midR: V3 = [mid[0] - px * w, mid[1], mid[2] - pz * w];
     const tip: V3 = [topX + ca * reach, topY - 0.022 * s, topZ + sa * reach];
     const fc = shade(col, i % 2 === 0 ? 1.04 : 0.92);
-    g.tri(crown, [mid[0] + px * w, mid[1], mid[2] + pz * w], [mid[0] - px * w, mid[1], mid[2] - pz * w], fc, frondSway);
-    g.tri([mid[0] + px * w, mid[1], mid[2] + pz * w], tip, [mid[0] - px * w, mid[1], mid[2] - pz * w], shade(fc, 0.9), frondSway);
+    if (sway > 0) {
+      g.triGrad(crown, midL, midR, fc, crownSway, midBladeSway, midBladeSway);
+      g.triGrad(midL, tip, midR, shade(fc, 0.9), midBladeSway, sway, midBladeSway);
+    } else {
+      g.tri(crown, midL, midR, fc);
+      g.tri(midL, tip, midR, shade(fc, 0.9));
+    }
   }
 }
 
@@ -334,16 +350,12 @@ export function thinEvenly<T>(items: readonly T[], cap: number): T[] {
  */
 export function emitGrassTuft(g: GeoBatch, p: TuftPlan, sway = 0): void {
   const apex: V3 = [p.x + 0.25 * p.r * Math.cos(p.rot), p.y + p.h, p.z + 0.25 * p.r * Math.sin(p.rot)];
-  const dst = g.sink ?? g;
-  const vStart = dst.vertexCount;
   for (let k = 0; k < 3; k++) {
     const a0 = p.rot + (k * Math.PI * 2) / 3, a1 = p.rot + ((k + 1) * Math.PI * 2) / 3;
-    g.tri([p.x + Math.cos(a0) * p.r, p.y, p.z + Math.sin(a0) * p.r], apex, [p.x + Math.cos(a1) * p.r, p.y, p.z + Math.sin(a1) * p.r], p.col);
-  }
-  if (sway > 0) {
-    const em = dst.emis;
-    for (let k = 0; k < 3; k++) em[vStart + k * 3 + 1] = sway;
-    dst.useEmis = true;
+    const v0: V3 = [p.x + Math.cos(a0) * p.r, p.y, p.z + Math.sin(a0) * p.r];
+    const v1: V3 = [p.x + Math.cos(a1) * p.r, p.y, p.z + Math.sin(a1) * p.r];
+    if (sway > 0) g.triGrad(v0, apex, v1, p.col, 0, sway, 0);
+    else g.tri(v0, apex, v1, p.col);
   }
 }
 
