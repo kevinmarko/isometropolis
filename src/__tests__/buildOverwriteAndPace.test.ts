@@ -79,6 +79,27 @@ describe('calmer vehicle and pedestrian pace', () => {
       era: 3,
     });
 
+    const hearse = w.spawnUnit({
+      civId: civ.id,
+      role: 'hearse',
+      x: vStart,
+      y: 40.5,
+      tx: 58.5,
+      ty: 40.5,
+      hp: 15,
+      maxHp: 15,
+      homeX: 26,
+      homeY: 40,
+      state: 'patrol',
+      stateTimer: 5,
+      animPhase: 0,
+      carryType: 'none',
+      carryAmount: 0,
+      attack: 0,
+      cooldown: 0,
+      era: 3,
+    });
+
     // Place a burning house beside the road within stray-fire range (48, 41) and spawn a fire_engine at x=26.5
     const fireSite = w.tiles[41][48];
     fireSite.structure = 'house';
@@ -109,10 +130,14 @@ describe('calmer vehicle and pedestrian pace', () => {
       w.stepRealtime(0.05);
     }
     const villagerDist = villager.x - vStart;
+    const hearseDist = hearse.x - vStart;
     const fireDist = fireTruck.x - 26.5;
     expect(villagerDist).toBeGreaterThan(0.5);
     expect(villagerDist).toBeLessThan(2.5);
+    expect(hearseDist).toBeGreaterThan(0.5);
+    expect(hearseDist).toBeLessThan(3.2);
     expect(fireDist).toBeGreaterThan(villagerDist * 2);
+    expect(fireDist).toBeGreaterThan(hearseDist * 1.8);
   });
 });
 
@@ -263,5 +288,92 @@ describe('build directly over existing structures without bulldozing first', () 
     expect(w.toggleTileHistoric(29, 70)).toBe(true);
     expect(w.applyToolToTiles('civ_road', [{ x: 29, y: 70 }]).appliedCount).toBe(0);
     expect(w.tiles[70][29].structure).toBe('house');
+  });
+
+  it('recalculates housingCap, clears orphan subway flags, protects transit/statue/monuments, preserves Big Dig caps, and fixes tunnel portal types', () => {
+    const w = flatArena();
+    const civ = w.getChosenCiv();
+
+    // 1. Sunken highway re-drag over Big Dig park-capped highway does not rebuild or wipe parkCapStyle
+    const sunkenLine = [
+      { x: 24, y: 24 },
+      { x: 25, y: 24 },
+      { x: 26, y: 24 },
+      { x: 27, y: 24 },
+    ];
+    expect(w.applyToolToTiles('civ_sunken_highway', sunkenLine).appliedCount).toBe(8);
+    expect(w.applyToolToTiles('civ_park_cap', [{ x: 25, y: 24 }]).appliedCount).toBe(1);
+    const savedCap = w.tiles[24][25].parkCapStyle;
+    expect(savedCap).toBeTruthy();
+    expect(w.applyToolToTiles('civ_sunken_highway', sunkenLine).appliedCount).toBe(0);
+    expect(w.tiles[24][25].sunkenHighway).toBe(true);
+    expect(w.tiles[24][25].parkCapStyle).toBe(savedCap);
+
+    // 2. Tunnel portals replace mismatched road/rail portal structures
+    expect(w.applyToolToTiles('civ_road', [{ x: 24, y: 30 }, { x: 28, y: 30 }]).appliedCount).toBe(2);
+    expect(
+      w.applyToolToTiles('civ_rail_tunnel', [
+        { x: 24, y: 30 },
+        { x: 25, y: 30 },
+        { x: 26, y: 30 },
+        { x: 27, y: 30 },
+        { x: 28, y: 30 },
+      ]).appliedCount
+    ).toBe(5);
+    expect(w.tiles[30][24].structure).toBe('rail_track');
+    expect(w.tiles[30][28].structure).toBe('rail_track');
+    expect(w.tiles[30][26].isTunnel).toBe(true);
+
+    expect(w.applyToolToTiles('civ_rail', [{ x: 32, y: 30 }, { x: 36, y: 30 }]).appliedCount).toBe(2);
+    expect(
+      w.applyToolToTiles('civ_road_tunnel', [
+        { x: 32, y: 30 },
+        { x: 33, y: 30 },
+        { x: 34, y: 30 },
+        { x: 35, y: 30 },
+        { x: 36, y: 30 },
+      ]).appliedCount
+    ).toBe(5);
+    expect(w.tiles[30][32].structure).toBe('road');
+    expect(w.tiles[30][36].structure).toBe('road');
+    expect(w.tiles[30][34].isTunnel).toBe(true);
+
+    // 3. Zoning and el-rail clear houses with immediate housingCap update and no orphan hasSubwayStation
+    w.recalculatePopAndCap();
+    const baseCap = civ.housingCap;
+    expect(w.applyToolToTiles('civ_house', [{ x: 24, y: 36 }]).appliedCount).toBe(1);
+    expect(w.applyToolToTiles('civ_house', [{ x: 25, y: 36 }]).appliedCount).toBe(1);
+    w.recalculatePopAndCap();
+    const twoHouseCap = civ.housingCap;
+    expect(twoHouseCap).toBeGreaterThan(baseCap);
+
+    expect(w.applyToolToTiles('civ_park', [{ x: 24, y: 36 }]).appliedCount).toBe(1);
+    expect(civ.housingCap).toBeLessThan(twoHouseCap);
+
+    w.tiles[36][25].hasSubwayStation = true;
+    const elPlan = w.planCorridor({ tool: 'civ_el_rail', start: { x: 24, y: 36 }, end: { x: 27, y: 36 } });
+    expect(w.applyCorridorPlan(elPlan, { tool: 'civ_el_rail' }).appliedCount).toBe(4);
+    expect(w.tiles[36][25].structure).toBe('none');
+    expect(w.tiles[36][25].hasSubwayStation).toBeFalsy();
+    expect(civ.housingCap).toBe(baseCap);
+
+    // 4. Drag-zoning spares transit_depot and mayors_statue
+    w.tiles[42][24].structure = 'transit_depot';
+    w.tiles[42][25].structure = 'mayors_statue';
+    expect(w.applyToolToTiles('civ_park', [{ x: 26, y: 42 }]).appliedCount).toBe(1);
+    const dragProtect = w.computeDragTiles('zone_res', { x: 24, y: 42 }, { x: 26, y: 42 });
+    expect(w.applyToolToTiles('zone_res', dragProtect).appliedCount).toBe(1);
+    expect(w.tiles[42][24].structure).toBe('transit_depot');
+    expect(w.tiles[42][25].structure).toBe('mayors_statue');
+    expect(w.tiles[42][26].zone).toBe('residential');
+
+    // 5. Road stamp refuses to overwrite town_hall or wonder
+    w.tiles[48][25].structure = 'town_hall';
+    expect(w.applyToolToTiles('civ_roundabout_grand', [{ x: 24, y: 47 }]).appliedCount).toBe(0);
+    expect(w.tiles[48][25].structure).toBe('town_hall');
+
+    w.tiles[48][35].structure = 'wonder';
+    expect(w.applyToolToTiles('civ_roundabout_grand', [{ x: 34, y: 47 }]).appliedCount).toBe(0);
+    expect(w.tiles[48][35].structure).toBe('wonder');
   });
 });

@@ -465,6 +465,14 @@ const ZONE_PROTECTED_INFRASTRUCTURE: ReadonlySet<StructureType> = new Set<Struct
   'cruise_terminal',
   'cargo_quay',
   'cruise_pier',
+  'transit_depot',
+  'tour_bus_depot',
+  'bike_share_dock',
+  'airdock',
+  'gantry_crane',
+  'rail_transfer_yard',
+  'container_yard',
+  'mayors_statue',
   'coal_mine',
   'oil_derrick',
 ]);
@@ -8883,14 +8891,15 @@ export class WorldState implements WorldContext {
         chosen.stone -= stone;
         chosen.gold -= gold;
       }
+      let elRailCleared = false;
       for (const i of elPlan.build) {
         const c = plan.coords[i];
         const t = this.tiles[c.y][c.x];
         if (t.structure !== 'none' && !EL_RAIL_PASSES_OVER.has(t.structure)) {
-          const { preservedPipe, preservedSubway, preservedSubwayStation } = this.clearCellForOverwrite(t.x, t.y, chosen);
+          const { preservedPipe, preservedSubway } = this.clearCellForOverwrite(t.x, t.y, chosen);
           t.waterPipe = preservedPipe || undefined;
           t.subwayTunnel = preservedSubway || undefined;
-          if (preservedSubwayStation) t.hasSubwayStation = true;
+          elRailCleared = true;
         }
         const k = `${c.x},${c.y}`;
         const next = plan.coords[i + 1];
@@ -8931,6 +8940,7 @@ export class WorldState implements WorldContext {
       }
       recalculateTerritories(this);
       evaluateCitySystems(this);
+      if (elRailCleared) this.recalculatePopAndCap();
       const outcome: ToolApplyOutcome = { appliedCount: totalChanged, faithSpent: 0, sound: 'place' };
       const notes: string[] = [];
       const raised = [plan.coords[0], plan.coords[plan.coords.length - 1]].find((c) =>
@@ -9606,14 +9616,15 @@ export class WorldState implements WorldContext {
       chosen.stone -= stone;
       chosen.gold -= gold;
     }
+    let clearedBuilding = false;
     for (const i of plan.build) {
       const c = coords[i];
       const t = this.tiles[c.y][c.x];
       if (t.structure !== 'none' && !EL_RAIL_PASSES_OVER.has(t.structure)) {
-        const { preservedPipe, preservedSubway, preservedSubwayStation } = this.clearCellForOverwrite(t.x, t.y, chosen);
+        const { preservedPipe, preservedSubway } = this.clearCellForOverwrite(t.x, t.y, chosen);
         t.waterPipe = preservedPipe || undefined;
         t.subwayTunnel = preservedSubway || undefined;
-        if (preservedSubwayStation) t.hasSubwayStation = true;
+        clearedBuilding = true;
       }
       const next = coords[i + 1];
       const prev = coords[i - 1];
@@ -9638,6 +9649,7 @@ export class WorldState implements WorldContext {
     }
     recalculateTerritories(this);
     evaluateCitySystems(this);
+    if (clearedBuilding) this.recalculatePopAndCap();
     const outcome: ToolApplyOutcome = { appliedCount: plan.build.length, faithSpent: 0, sound: 'place' };
     const notes: string[] = [];
     const raised = [coords[0], coords[coords.length - 1]].find((c) => isElRailRaisedEnd(this.tiles, c.x, c.y));
@@ -9679,14 +9691,15 @@ export class WorldState implements WorldContext {
       chosen.stone -= stone;
       chosen.gold -= gold;
     }
+    let hsrCleared = false;
     for (const i of plan.build) {
       const c = coords[i];
       const t = this.tiles[c.y][c.x];
       if (t.structure !== 'none' && !EL_RAIL_PASSES_OVER.has(t.structure)) {
-        const { preservedPipe, preservedSubway, preservedSubwayStation } = this.clearCellForOverwrite(t.x, t.y, chosen);
+        const { preservedPipe, preservedSubway } = this.clearCellForOverwrite(t.x, t.y, chosen);
         t.waterPipe = preservedPipe || undefined;
         t.subwayTunnel = preservedSubway || undefined;
-        if (preservedSubwayStation) t.hasSubwayStation = true;
+        hsrCleared = true;
       }
       const k = `${c.x},${c.y}`;
       const next = coords[i + 1];
@@ -9725,6 +9738,7 @@ export class WorldState implements WorldContext {
     if (changed === 0) return fail('Bullet Rail viaduct is already built here.');
     recalculateTerritories(this);
     evaluateCitySystems(this);
+    if (hsrCleared) this.recalculatePopAndCap();
     return { appliedCount: changed, faithSpent: 0, sound: 'place' };
   }
 
@@ -9762,22 +9776,23 @@ export class WorldState implements WorldContext {
     const builtYear = Number.isFinite(this.paceYear) ? this.paceYear : 1;
     const tA = this.tiles[plan.from.y][plan.from.x];
     const tB = this.tiles[plan.to.y][plan.to.x];
+    let clearedEndpoint = false;
     if (plan.placeStartStation) {
       if (tA.structure !== 'none') {
-        const { preservedPipe, preservedSubway, preservedSubwayStation } = this.clearCellForOverwrite(plan.from.x, plan.from.y, chosen);
+        const { preservedPipe, preservedSubway } = this.clearCellForOverwrite(plan.from.x, plan.from.y, chosen);
         tA.waterPipe = preservedPipe || undefined;
         tA.subwayTunnel = preservedSubway || undefined;
-        if (preservedSubwayStation) tA.hasSubwayStation = true;
+        clearedEndpoint = true;
       }
       stampAerialStationTile(tA, chosen.id, chosen.era, stationSt, 100, builtYear);
       tA.buildingRot = axisRot;
     }
     if (plan.placeEndStation) {
       if (tB.structure !== 'none') {
-        const { preservedPipe, preservedSubway, preservedSubwayStation } = this.clearCellForOverwrite(plan.to.x, plan.to.y, chosen);
+        const { preservedPipe, preservedSubway } = this.clearCellForOverwrite(plan.to.x, plan.to.y, chosen);
         tB.waterPipe = preservedPipe || undefined;
         tB.subwayTunnel = preservedSubway || undefined;
-        if (preservedSubwayStation) tB.hasSubwayStation = true;
+        clearedEndpoint = true;
       }
       stampAerialStationTile(tB, chosen.id, chosen.era, stationSt, 100, builtYear);
       tB.buildingRot = axisRot;
@@ -9802,6 +9817,7 @@ export class WorldState implements WorldContext {
     this.aerialLinesVersion++;
     recalculateTerritories(this);
     evaluateCitySystems(this);
+    if (clearedEndpoint) this.recalculatePopAndCap();
     this.addChronicle(
       `${chosen.name} opened ${prefix} ${idx + 1} (${plan.spanTiles} tiles).`,
       'good',
@@ -9842,15 +9858,18 @@ export class WorldState implements WorldContext {
     const entryPortalDir = (((dir + 4) % 8) as 0 | 2 | 4 | 6);
     const exitPortalDir = (dir as 0 | 2 | 4 | 6);
 
+    let clearedPortal = false;
     for (let i = 0; i < allPts.length; i++) {
       const c = allPts[i];
       const t = this.tiles[c.y][c.x];
       const isPortal = i === 0 || i === allPts.length - 1;
       const portalDir = i === 0 ? entryPortalDir : i === allPts.length - 1 ? exitPortalDir : undefined;
-      if (isPortal && t.structure !== 'none' && t.structure !== 'ruins' && t.structure !== 'road' && t.structure !== 'rail_track') {
+      const matchesPortalKind = kind === 'rail' ? t.structure === 'rail_track' : t.structure === 'road';
+      if (isPortal && !matchesPortalKind && t.structure !== 'none' && t.structure !== 'ruins') {
         const { preservedPipe, preservedSubway } = this.clearCellForOverwrite(t.x, t.y, chosen);
         t.waterPipe = preservedPipe || undefined;
         t.subwayTunnel = preservedSubway || undefined;
+        clearedPortal = true;
       }
       t.tunnelTube = {
         groupId,
@@ -9886,6 +9905,7 @@ export class WorldState implements WorldContext {
 
     recalculateTerritories(this);
     evaluateCitySystems(this);
+    if (clearedPortal) this.recalculatePopAndCap();
     return { appliedCount: allPts.length, faithSpent: 0, sound: 'place' };
   }
 
@@ -9909,12 +9929,14 @@ export class WorldState implements WorldContext {
     }
     const builtYear = Number.isFinite(this.paceYear) ? this.paceYear : 1;
     let built = 0;
+    let clearedSunken = false;
     for (const item of plan.tiles) {
       const t = this.tiles[item.coord.y][item.coord.x];
       if (t.structure !== 'none') {
         const { preservedPipe, preservedSubway } = this.clearCellForOverwrite(t.x, t.y, chosen);
         t.waterPipe = preservedPipe || undefined;
         t.subwayTunnel = preservedSubway || undefined;
+        clearedSunken = true;
       }
       if (t.terrain === 'forest') t.terrain = 'grass';
       t.ownerCivId = chosen.id;
@@ -9935,6 +9957,7 @@ export class WorldState implements WorldContext {
     }
     recalculateTerritories(this);
     evaluateCitySystems(this);
+    if (clearedSunken) this.recalculatePopAndCap();
     return { appliedCount: built, faithSpent: 0, sound: 'place' };
   }
 
@@ -10431,6 +10454,7 @@ export class WorldState implements WorldContext {
         } else {
           recalculateTerritories(this);
           evaluateCitySystems(this);
+          this.recalculatePopAndCap();
           this.pendingCitySystemsSync = false;
         }
         return { appliedCount: zoned + carvedRoads, faithSpent: 0, sound: 'place' };
