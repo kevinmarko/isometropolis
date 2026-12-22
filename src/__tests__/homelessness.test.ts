@@ -133,4 +133,41 @@ describe('Housing Affordability & Homelessness', () => {
     const dark = build(w, mesh);
     expect(maxEmis(dark)).toBe(0);
   });
+
+  it('clears hasEncampment on cell overwrite and skips burning/flooded parks for new camps', () => {
+    const w = new WorldState();
+    const civ = w.getChosenCiv();
+    civ.population = HOMELESSNESS_MIN_POP + 200;
+    civ.homelessCount = 45;
+
+    const vac = w.tiles[25][25];
+    vac.ownerCivId = civ.id;
+    vac.structure = 'none';
+    vac.zone = 'residential';
+    vac.hasEncampment = true;
+    w.clearCellForStamp(25, 25);
+    expect(vac.hasEncampment).toBeUndefined();
+
+    const burningPark = w.tiles[26][25];
+    burningPark.ownerCivId = civ.id;
+    burningPark.structure = 'park';
+    burningPark.buildProgress = 100;
+    burningPark.onFire = 2;
+
+    const floodedPark = w.tiles[26][26];
+    floodedPark.ownerCivId = civ.id;
+    floodedPark.structure = 'park';
+    floodedPark.buildProgress = 100;
+    floodedPark.floodTimer = 2;
+
+    const cleanPark = w.tiles[26][27];
+    cleanPark.ownerCivId = civ.id;
+    cleanPark.structure = 'park';
+    cleanPark.buildProgress = 100;
+
+    stepHomelessnessTick(w, civ, [burningPark, floodedPark, cleanPark], true);
+    expect(burningPark.hasEncampment).toBeUndefined();
+    expect(floodedPark.hasEncampment).toBeUndefined();
+    expect(cleanPark.hasEncampment).toBe(true);
+  });
 });

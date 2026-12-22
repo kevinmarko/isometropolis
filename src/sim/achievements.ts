@@ -16,7 +16,12 @@ export interface AchievementDef {
   icon: string;
   category: AchievementCategory;
   description: string;
-  check(ctx: WorldContext, civ: Civilization, sys: CitySystemsReport | undefined): boolean;
+  check(
+    ctx: WorldContext,
+    civ: Civilization,
+    sys: CitySystemsReport | undefined,
+    getTileSummary?: () => CivTileAchSummary
+  ): boolean;
 }
 
 export interface AchievementUnlock {
@@ -28,24 +33,19 @@ export interface AchievementUnlock {
 
 export const ACHIEVEMENT_STORAGE_KEY = 'isometropolis_achievements_v1';
 
-function countOwnedStructures(ctx: WorldContext, civId: number, pred: (st: string) => boolean): number {
-  let n = 0;
-  const tiles = ctx.tiles;
-  for (let y = 0; y < tiles.length; y++) {
-    const row = tiles[y];
-    for (let x = 0; x < row.length; x++) {
-      const t = row[x];
-      if (t.ownerCivId === civId && t.buildProgress >= 100 && pred(t.structure)) {
-        if (!t.multiTileOrigin || (t.multiTileOrigin.x === x && t.multiTileOrigin.y === y)) n++;
-      }
-    }
-  }
-  return n;
+interface CivTileAchSummary {
+  cemeteries: number;
+  crematoria: number;
+  wonders: number;
+  renewableSharePct: number;
 }
 
-function renewableSharePct(ctx: WorldContext, civ: Civilization): number {
-  let renew = 0;
-  let total = 0;
+function scanCivTileAchSummary(ctx: WorldContext, civ: Civilization): CivTileAchSummary {
+  let cemeteries = 0;
+  let crematoria = 0;
+  let wonders = 0;
+  let renewMw = 0;
+  let totalMw = 0;
   let gasRank = 0;
   const tiles = ctx.tiles;
   for (let y = 0; y < tiles.length; y++) {
@@ -55,22 +55,39 @@ function renewableSharePct(ctx: WorldContext, civ: Civilization): number {
       if (t.ownerCivId !== civ.id || t.buildProgress < 100) continue;
       if (t.multiTileOrigin && (t.multiTileOrigin.x !== x || t.multiTileOrigin.y !== y)) continue;
       const st = t.structure;
-      const mw = powerSourceCapacityMw(ctx, civ, t, st === 'gas_plant' ? gasRank++ : 0);
-      if (mw <= 0) continue;
-      total += mw;
-      if (
-        st === 'wind_turbine' ||
-        st === 'solar_farm' ||
-        st === 'offshore_wind' ||
-        st === 'heliostat_tower' ||
-        st === 'flood_dam' ||
-        st === 'eco_arcology'
+      if (st === 'cemetery') cemeteries++;
+      else if (st === 'crematorium') crematoria++;
+      else if (
+        st === 'wonder' ||
+        st === 'solar_colossus' ||
+        st === 'poseidon_harbor' ||
+        st === 'titan_foundry' ||
+        st === 'world_tree_sanctum'
       ) {
-        renew += mw;
+        wonders++;
+      }
+      const mw = powerSourceCapacityMw(ctx, civ, t, st === 'gas_plant' ? gasRank++ : 0);
+      if (mw > 0) {
+        totalMw += mw;
+        if (
+          st === 'wind_turbine' ||
+          st === 'solar_farm' ||
+          st === 'offshore_wind' ||
+          st === 'heliostat_tower' ||
+          st === 'flood_dam' ||
+          st === 'eco_arcology'
+        ) {
+          renewMw += mw;
+        }
       }
     }
   }
-  return total > 0 ? Math.round((renew / total) * 100) : 0;
+  return {
+    cemeteries,
+    crematoria,
+    wonders,
+    renewableSharePct: totalMw > 0 ? Math.round((renewMw / totalMw) * 100) : 0,
+  };
 }
 
 export const ACHIEVEMENT_DEFS: readonly AchievementDef[] = [
@@ -112,7 +129,8 @@ export const ACHIEVEMENT_DEFS: readonly AchievementDef[] = [
     icon: '🌿',
     category: 'civic',
     description: 'With 400+ residents, generate at least 80% of your power from renewables.',
-    check: (ctx, civ) => civ.population >= 400 && renewableSharePct(ctx, civ) >= 80,
+    check: (ctx, civ, _sys, getTileSummary) =>
+      civ.population >= 400 && (getTileSummary ? getTileSummary() : scanCivTileAchSummary(ctx, civ)).renewableSharePct >= 80,
   },
   {
     id: 'transit_champion',
@@ -133,13 +151,12 @@ export const ACHIEVEMENT_DEFS: readonly AchievementDef[] = [
     icon: '🕊️',
     category: 'civic',
     description: 'Operate both a Cemetery and a Crematorium with 95%+ deathcare coverage (pop 200+).',
-    check: (ctx, civ) => {
+    check: (ctx, civ, _sys, getTileSummary) => {
       if (civ.population < 200) return false;
       const rep = civ.deathcareReport;
       if (!rep || rep.coveragePct < 95) return false;
-      const hasCem = countOwnedStructures(ctx, civ.id, (s) => s === 'cemetery') >= 1;
-      const hasCrem = countOwnedStructures(ctx, civ.id, (s) => s === 'crematorium') >= 1;
-      return hasCem && hasCrem;
+      const sum = getTileSummary ? getTileSummary() : scanCivTileAchSummary(ctx, civ);
+      return sum.cemeteries >= 1 && sum.crematoria >= 1;
     },
   },
   {
@@ -210,13 +227,8 @@ export const ACHIEVEMENT_DEFS: readonly AchievementDef[] = [
     icon: '🏛️',
     category: 'mastery',
     description: 'Complete a Grand Wonder or Mega-Wonder monument.',
-    check: (ctx, civ) =>
-      civ.wonderBuilt ||
-      countOwnedStructures(
-        ctx,
-        civ.id,
-        (s) => s === 'wonder' || s === 'solar_colossus' || s === 'poseidon_harbor' || s === 'titan_foundry' || s === 'world_tree_sanctum'
-      ) >= 1,
+    check: (ctx, civ, _sys, getTileSummary) =>
+      civ.wonderBuilt || (getTileSummary ? getTileSummary() : scanCivTileAchSummary(ctx, civ)).wonders >= 1,
   },
   {
     id: 'scenario_victor',
@@ -258,11 +270,13 @@ export function evaluateAchievements(
   const sys = getLatestCitySystemsReport(ctx, civ.id);
   const paceYear = ctx.paceYear ?? 1;
   const newlyUnlocked: AchievementUnlock[] = [];
+  let cachedTileSummary: CivTileAchSummary | null = null;
+  const getTileSummary = (): CivTileAchSummary => (cachedTileSummary ??= scanCivTileAchSummary(ctx, civ));
   for (const def of ACHIEVEMENT_DEFS) {
     if (unlocked.has(def.id)) continue;
     let passed = false;
     try {
-      passed = def.check(ctx, civ, sys);
+      passed = def.check(ctx, civ, sys, getTileSummary);
     } catch {
       passed = false;
     }

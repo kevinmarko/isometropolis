@@ -3,8 +3,9 @@
  * Pure & deterministic (never calls ctx.rng(), reads only paceYear).
  */
 import type { CitizenPost, WorldContext } from '../types.ts';
-import { isCoastalLowlandTile, SEA_LEVEL_ADVISORY_CM } from './seaLevel.ts';
-import { evaluateFloodBarrierShield } from './canalsAndFlood.ts';
+import { isCrisisEnabled } from './crisisSettings.ts';
+import { isRoadPassable } from './maritime.ts';
+import { isCoastalLowlandTile, isTileProtectedFromSeaLevel, SEA_LEVEL_ADVISORY_CM } from './seaLevel.ts';
 
 const HANDLES = [
   '@maya_commutes',
@@ -43,6 +44,7 @@ export function generateCitizenFeed(ctx: WorldContext): CitizenPost[] {
   let homeTile: { x: number; y: number } | undefined;
 
   const seaCm = ctx.seaLevelCm ?? 0;
+  const checkSeaLevel = isCrisisEnabled(ctx, 'disasters') && seaCm >= SEA_LEVEL_ADVISORY_CM;
 
   for (let y = 0; y < h; y++) {
     const row = tiles[y];
@@ -51,7 +53,7 @@ export function generateCitizenFeed(ctx: WorldContext): CitizenPost[] {
       const t = row[x];
       if (t.ownerCivId !== chosen.id) continue;
       const tl = t.trafficLoad ?? 0;
-      if (t.structure === 'road' && tl > 70 && tl > jamScore) {
+      if (isRoadPassable(t) && tl > 70 && tl > jamScore) {
         jamScore = tl;
         jamTile = { x, y };
       }
@@ -71,9 +73,8 @@ export function generateCitizenFeed(ctx: WorldContext): CitizenPost[] {
       if (!homeTile && (t.structure === 'house' || t.structure === 'apartment' || t.structure === 'townhouse')) {
         homeTile = { x, y };
       }
-      if (!coastTile && seaCm >= SEA_LEVEL_ADVISORY_CM && isCoastalLowlandTile(tiles, t)) {
-        const shield = evaluateFloodBarrierShield(tiles, x, y);
-        if (!shield.protected) coastTile = { x, y };
+      if (!coastTile && checkSeaLevel && isCoastalLowlandTile(tiles, t)) {
+        if (!isTileProtectedFromSeaLevel(tiles, t)) coastTile = { x, y };
       }
     }
   }
@@ -130,11 +131,16 @@ export function generateCitizenFeed(ctx: WorldContext): CitizenPost[] {
   // 4. Deathcare strain
   if (chosen.deathcareReport && chosen.deathcareReport.status !== 'healthy') {
     const p = pickPersona(23);
+    const dr = chosen.deathcareReport;
+    const deathText =
+      dr.cemeteryCapacity === 0
+        ? `Uncollected deceased are piling up (${dr.pendingDeceased} pending) — build a Cemetery or Crematorium.`
+        : `Cemetery capacity is strained (${dr.cemeteryUsed}/${dr.cemeteryCapacity} plots) — time for a new Cemetery or Crematorium.`;
     posts.push({
-      id: `deathcare-${chosen.deathcareReport.status}`,
+      id: `deathcare-${dr.status}`,
       ...p,
       tag: '#Deathcare',
-      text: `Cemetery capacity is strained (${chosen.deathcareReport.cemeteryUsed}/${chosen.deathcareReport.cemeteryCapacity} plots) — time for a new Cemetery or Crematorium.`,
+      text: deathText,
       mood: 'concern',
       tile: homeTile ?? chosen.capital ?? undefined,
       paceYear,

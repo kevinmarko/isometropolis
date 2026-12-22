@@ -598,6 +598,18 @@ export class ModalsController {
       }
     });
 
+    const socialServicesSection = document.getElementById('city-social-services-section');
+    socialServicesSection?.addEventListener('click', (e) => {
+      const toolBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-suggest-tool]');
+      const tid = toolBtn?.dataset.suggestTool as ToolId | undefined;
+      if (tid && this.deps.selectTool) {
+        const selectFn = this.deps.selectTool;
+        void closeTopLayer(this.cityDialog).then(() => {
+          selectFn(tid);
+        });
+      }
+    });
+
     // [review-fix] The old flat tax slider and the old department sliders were removed from City Hall: City Budget (budgetPanel.ts) is the one place.
 
     for (const toggle of this.cityDialog.querySelectorAll<HTMLInputElement>('input[data-ordinance]')) {
@@ -2969,20 +2981,36 @@ export class ModalsController {
       return;
     }
     section.hidden = false;
+    const deathBtnHtml =
+      death && death.status !== 'healthy'
+        ? (() => {
+            const useCrem =
+              chosen.era >= 3 && death.cemeteryCapacity > 0 && death.cemeteryUsed >= death.cemeteryCapacity * 0.85;
+            return `<div style="margin-top:6px;"><button type="button" class="mini-btn" data-suggest-tool="${
+              useCrem ? 'civ_crematorium' : 'civ_cemetery'
+            }">${useCrem ? '⚱️ Build Crematorium' : '🪦 Build Cemetery'}</button></div>`;
+          })()
+        : '';
     const deathHtml = death
       ? `<div class="social-service-card">
           <strong>🪦 Deathcare (${esc(death.status)})</strong>
           <div>Coverage: <strong>${death.coveragePct}%</strong> · Pending: <strong>${death.pendingDeceased}</strong> · Hearses: <strong>${death.activeHearses}</strong></div>
           <div>Cemetery Plots: <strong>${death.cemeteryUsed} / ${death.cemeteryCapacity}</strong> · Cremation: <strong>${death.crematoriumCapacityPerYear}/yr</strong></div>
           <div class="city-subhint">${esc(death.summary)}</div>
+          ${deathBtnHtml}
         </div>`
       : '';
+    const homeBtnHtml =
+      home && home.status !== 'stable'
+        ? `<div style="margin-top:6px;"><button type="button" class="mini-btn" data-suggest-tool="civ_homeless_shelter">🏚️ Build Homeless Shelter</button></div>`
+        : '';
     const homeHtml = home
       ? `<div class="social-service-card">
           <strong>🏚️ Housing Affordability (${esc(home.status)})</strong>
           <div>Rent Burden: <strong>${home.rentBurdenPct}%</strong> · Unhoused: <strong>${home.homelessCount}</strong> (${home.homelessnessRatePct}%)</div>
           <div>Sheltered: <strong>${home.shelteredCount} / ${home.shelterCapacity}</strong> · Camps: <strong>${home.encampmentCount}</strong> · Inclusionary: <strong>${home.inclusionaryCoveredPct}%</strong></div>
           <div class="city-subhint">${esc(home.summary)}</div>
+          ${homeBtnHtml}
         </div>`
       : '';
     section.innerHTML = `<div class="slider-header">

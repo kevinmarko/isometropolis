@@ -63,9 +63,11 @@ describe("Mayor Approval, Elections & Mayor's Statue", () => {
     // Calling confidence vote before probation is blocked
     expect(w.callMayorConfidenceVote(civ.id).ok).toBe(false);
 
-    // Election year 4 schedule reports 4 during paceYear 4 (before closing)
+    // Election year 4 schedule reports 4 during paceYear 4 (before closing) and prints "this year"
     w.paceYear = 4;
-    expect(evaluateMayorApproval(w, civ, [], false).nextElectionPaceYear).toBe(4);
+    const electionYearRep = evaluateMayorApproval(w, civ, [], false);
+    expect(electionYearRep.nextElectionPaceYear).toBe(4);
+    expect(electionYearRep.summary).toContain('this year');
 
     civ.mayorApproval = 32;
     const loseRes = stepMayorElectionAtPaceYear(w, ELECTION_CYCLE_PACE_YEARS * 2);
@@ -78,7 +80,7 @@ describe("Mayor Approval, Elections & Mayor's Statue", () => {
     civ.mayorApproval = Number.NaN;
     expect(getLandmarkUnlockStatus(w, civ, 'mayors_statue').reason).not.toContain('NaN');
 
-    // Boost factions and call confidence vote when healthy
+    // Boost factions and call confidence vote when healthy; verify citizenFeed refreshes immediately
     if (civ.factions) {
       for (const f of Object.values(civ.factions)) {
         f.approval = 85;
@@ -89,6 +91,7 @@ describe("Mayor Approval, Elections & Mayor's Statue", () => {
     expect(cv.ok).toBe(true);
     expect(cv.won).toBe(true);
     expect(civ.mayorTermStatus).toBe('mandate');
+    expect(w.citizenFeed?.some((p) => p.tag === '#Election')).toBe(true);
   });
 
   it('survives compact & snapshot save round-trip and builds clean T5-01 3D statue geometry', () => {

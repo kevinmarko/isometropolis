@@ -2450,24 +2450,25 @@ export class WorldState implements WorldContext {
       };
     }
     if (!this.infiniteMana) civ.gold -= CONFIDENCE_VOTE_COST_GOLD;
-    const report = evaluateMayorApproval(this, civ, [], false);
-    const votePct = Math.max(5, Math.min(98, Math.round(report.approval)));
+    const preReport = evaluateMayorApproval(this, civ, [], false);
+    const votePct = Math.max(5, Math.min(98, Math.round(preReport.approval)));
     const won = votePct >= 50;
     civ.lastElectionVotePct = votePct;
+    let msg: string;
     if (won) {
       const prevWins = Number.isFinite(civ.electionsWon) ? Math.max(0, Math.floor(civ.electionsWon!)) : 0;
       civ.electionsWon = Math.max(1, prevWins + 1);
       civ.mayorTermStatus = 'mandate';
-      const msg = `🗳️ Confidence Vote passed (${votePct}%)! Mandate restored (+6% tax yield).`;
+      msg = `🗳️ Confidence Vote passed (${votePct}%)! Mandate restored (+6% tax yield).`;
       this.addChronicle(msg, 'good', civ.capital ?? undefined);
-      evaluateMayorApproval(this, civ, [], false);
-      return { ok: true, votePct, won: true, message: msg };
+    } else {
+      civ.mayorTermStatus = 'probation';
+      msg = `🗳️ Confidence Vote fell short (${votePct}%). Lift citizen mood or lobby Council factions above 50%.`;
+      this.addChronicle(msg, 'warn', civ.capital ?? undefined);
     }
-    civ.mayorTermStatus = 'probation';
-    const msg = `🗳️ Confidence Vote fell short (${votePct}%). Lift citizen mood or lobby Council factions above 50%.`;
-    this.addChronicle(msg, 'warn', civ.capital ?? undefined);
     evaluateMayorApproval(this, civ, [], false);
-    return { ok: true, votePct, won: false, message: msg };
+    this.citizenFeed = generateCitizenFeed(this);
+    return { ok: true, votePct, won, message: msg };
   }
 
   public toggleDistrictPolicy(districtId: number, policy: keyof DistrictPolicies): boolean {
@@ -7396,6 +7397,8 @@ export class WorldState implements WorldContext {
     if (t.structure !== 'none') {
       this.destroyStructureAt(x, y, false, false);
     }
+    t.hasEncampment = undefined;
+    t.cemeteryUsed = undefined;
     t.waterPipe = preservedPipe || undefined;
     t.subwayTunnel = preservedSubway || undefined;
     return { preservedPipe, preservedSubway, preservedSubwayStation, preservedElevatedDeck };

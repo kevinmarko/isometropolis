@@ -630,6 +630,21 @@ export class HudView {
         }
       });
     }
+    this.chroniclePopover?.addEventListener?.('toggle', (e: Event) => {
+      const newState = (e as { newState?: string }).newState;
+      const isOpen = newState
+        ? newState === 'open'
+        : Boolean(this.chroniclePopover?.matches?.(':popover-open, .\\:popover-open'));
+      if (!isOpen && this.timelapsePlayTimer !== null) {
+        window.clearInterval(this.timelapsePlayTimer);
+        this.timelapsePlayTimer = null;
+        const playBtn = document.getElementById('btn-timelapse-play') as HTMLButtonElement | null;
+        if (playBtn) {
+          playBtn.textContent = '▶ Play';
+          playBtn.setAttribute('aria-pressed', 'false');
+        }
+      }
+    });
     // The Living Inspector's lot-design buttons are handled here; Smart Fix buttons are read by `onSmartToolClick`,
     // registered on this same element below. The two never match one click: a lot-design button has no data-smart-tool.
     this.inspectorEl?.addEventListener?.('click', (e: Event) => {
@@ -2405,7 +2420,7 @@ export class HudView {
 
   private syncCitizenPulsePopover(state: WorldState): void {
     const chosen = state.getChosenCiv();
-    const posts = state.citizenFeed && state.citizenFeed.length > 0 ? state.citizenFeed : generateCitizenFeed(state);
+    const posts = state.citizenFeed !== undefined ? state.citizenFeed : generateCitizenFeed(state);
     state.citizenFeed = posts;
     const countText = String(posts.length);
     if (this.citizenPulseCount && this.lastCitizenPulseCountText !== countText) {

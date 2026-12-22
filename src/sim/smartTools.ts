@@ -660,6 +660,10 @@ const TOOL_STRUCTURE_MAP: Partial<Record<ToolId, StructureType>> = {
   // [/feat-living-waterfronts]
 };
 
+export function getToolStructureType(tool: ToolId): StructureType | null {
+  return TOOL_STRUCTURE_MAP[tool] ?? null;
+}
+
 const MEGA_WONDER_TOOL_MAP: Partial<Record<ToolId, MegaWonderId>> = {
   civ_solar_colossus: 'solar_colossus',
   civ_poseidon_harbor: 'poseidon_harbor',
