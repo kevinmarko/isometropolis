@@ -65,7 +65,7 @@ export function generateOracleReports(ctx: WorldContext): OracleReport[] {
         if (t.structure === 'shrine' || t.structure === 'wonder') chosenShrines++;
         if (t.structure === 'farm') chosenFarms++;
         if (t.structure === 'hospital') hospitals++;
-        if (t.structure === 'dock' && t.blockaded) {
+        if ((t.structure === 'dock' || t.structure === 'cargo_seaport' || t.structure === 'cargo_quay') && t.blockaded) {
           blockadedDocks++;
           if (!firstBlockade) firstBlockade = { x, y };
         }
@@ -80,7 +80,11 @@ export function generateOracleReports(ctx: WorldContext): OracleReport[] {
           (t.structure === 'office_tower' ||
             t.structure === 'mage_tower' ||
             t.structure === 'botanical_dome' ||
-            t.structure === 'spaceport')
+            t.structure === 'spaceport' ||
+            t.structure === 'data_center' ||
+            t.structure === 'pharma_lab' ||
+            t.structure === 'electronics_plant' ||
+            t.structure === 'semiconductor_fab')
         ) {
           firstBottleneckedSite = { x, y };
         }
@@ -354,11 +358,11 @@ export function generateOracleReports(ctx: WorldContext): OracleReport[] {
     role: 'Civic Comptroller',
     status: sysStatus,
     summary: sys
-      ? `Tax ${chosen.taxRate ?? 9}% (+${sys.taxGoldPerTick.toFixed(1)}🪙/t), Education ${sys.educationLevel}%, Transit ${sys.transitPct}%, Water ${sys.wateredPct}%, Power ${sys.poweredPct}%.`
+      ? `Tax ${chosen.taxRate ?? 9}% (+${sys.taxGoldPerTick.toFixed(1)}🪙/t), Supply ${sys.supplyChainPct}%, Education ${sys.educationLevel}%, Water ${sys.wateredPct}%, Power ${sys.poweredPct}%.`
       : 'Capital currently offline — rebuild a Town Hall to restore municipal treasury & grid.',
     details: sys
       ? [
-          `Shortages: ${sys.unroadedBuildings} road · ${sys.unwateredBuildings} dry · ${sys.unpoweredBuildings} power | Waste ${sys.avgWaste} · Crime ${sys.avgCrime} | Offices: ${sys.officeCount} · Districts: ${sys.districtCount}.`,
+          `Shortages: ${sys.unroadedBuildings} road · ${sys.unwateredBuildings} dry · ${sys.unpoweredBuildings} power | Supply ${sys.supplyChainPct}% · Jobs ${sys.employmentPct}% · Smog ${sys.avgPollution} · Crime ${sys.avgCrime}.`,
           sys.unroadedBuildings > 0
             ? 'Connect isolated neighborhoods to the Town Hall street grid with the Road tool.'
             : congestionLeads
@@ -367,15 +371,21 @@ export function generateOracleReports(ctx: WorldContext): OracleReport[] {
               ? 'Place an Aqueduct along connected streets to pressurize dry Age II+ or dense blocks.'
               : sys.unpoweredBuildings > 0
                 ? 'Build a Power Works next to a connected street to energize Age II+ high-rises.'
-                : sys.avgWaste >= 55
-                  ? 'Waste is accumulating — Decree a Recycling Works ♻️ so Sanitation Trucks scrub blocks and reclaim timber/stone.'
-                  : sys.avgCrime >= 55
-                    ? 'Build a Precinct Watch 🚓 to suppress neighborhood crime and restore full retail output.'
-                    : sys.educationLevel < 58 && chosen.era >= 2
-                      ? 'Build a Schoolhouse 🏫 and Grand University 🎓 to push Education >= 58% and unlock clean Office Towers.'
-                      : sys.congestedRoads > 0
-                        ? congestionAdvice
-                        : 'Open City Hall to manage named Districts, local policies, Tax Rate (4–16%), or Ordinances.',
+                : sys.supplyChainPct < 60
+                  ? `Commercial goods supply is only ${sys.supplyChainPct}% — zone Industrial blocks near freight links, add Logistics Hubs, or turn on Port Imports at a Cargo Seaport/Quay.`
+                  : sys.avgPollution >= 45
+                    ? `City smog averages ${sys.avgPollution} — pass Clean Air filters or move smoky plants away from homes.`
+                    : sys.employmentPct < 75
+                      ? `Employment is ${sys.employmentPct}% — build more homes or transit links so workers can fill open jobs.`
+                      : sys.avgWaste >= 55
+                        ? 'Waste is accumulating — Decree a Recycling Works ♻️ so Sanitation Trucks scrub blocks and reclaim timber/stone.'
+                        : sys.avgCrime >= 55
+                          ? 'Build a Precinct Watch 🚓 to suppress neighborhood crime and restore full retail output.'
+                          : sys.educationLevel < 58 && chosen.era >= 2
+                            ? 'Build a Schoolhouse 🏫 and Grand University 🎓 to push Education >= 58% and unlock clean Office Towers.'
+                            : sys.congestedRoads > 0
+                              ? congestionAdvice
+                              : 'Open City Hall to manage named Districts, local policies, City Budget (Taxes & Service Funding), or Ordinances.',
         ]
       : ['Place an Outpost to re-establish civic administration and street conduction.'],
     focusTile: (congestionLeads && worstJam ? { x: worstJam.x, y: worstJam.y } : undefined) ?? chosen.capital ?? undefined,
@@ -520,9 +530,9 @@ export function generateOracleReports(ctx: WorldContext): OracleReport[] {
           ? `Crime/blight is damping Nightlife revenue by ${dampingLossPct}% (×${damping.toFixed(2)}, +${(tourism?.nightlifeGold ?? 0).toFixed(1)}🪙/t) — add Precinct Watch 🚓!`
           : surgeCongestion >= 3
             ? `Post-event egress surge crowding ${surgeCongestion} road(s) around venues — expand Transit/Metro lines!`
-            : `${tourism?.visitorsTotal ?? 0} visitors (+${(tourism?.totalTourismGold ?? 0).toFixed(1)}🪙/t) · ${arch?.activeSetCount ?? 0} curation set(s) · ${tourism?.isNightlifeActive ? 'Nightlife active' : 'Daytime'}.`;
+            : `${tourism?.visitorsTotal ?? 0} visitors (+${(tourism?.economy?.netTourismGold ?? tourism?.totalTourismGold ?? 0).toFixed(1)}🪙/t net) · ${arch?.activeSetCount ?? 0} curation set(s) · ${tourism?.isNightlifeActive ? 'Nightlife active' : 'Daytime'}.`;
 
-  const gw = tourism?.arrivalsByGateway ?? { ferry: 0, grandCentral: 0, highway: 0, airdock: 0 };
+  const gw = tourism?.arrivalsByGateway ?? { airport: 0, cruise: 0, ferry: 0, grandCentral: 0, highway: 0, airdock: 0, nature: 0 };
   reports.push({
     id: 'tourism',
     name: 'Curator Aurelia',
@@ -533,7 +543,7 @@ export function generateOracleReports(ctx: WorldContext): OracleReport[] {
       unslotted.length > 0
         ? `Archaeology: ${artifacts.length} discovered (${unslotted.length} unslotted) — ${openArchSlot ? 'open City Hall → Artifact Curation or click Auto-Curate' : 'build a Museum or Cathedral to slot relics for themed set bonuses'}.`
         : `Archaeology: ${artifacts.length} relic(s), ${arch?.activeSetCount ?? 0} active set(s) (+${arch?.totalTourismBonus ?? 0} Tour · +${arch?.totalLoreBonus ?? 0} Lore · +${arch?.totalFaithBonus ?? 0} Faith).${firstRuinsSite ? ' Excavate ancient ruins or bore tunnels for more relics.' : ''}`,
-      `Gateways: ⛴️${gw.ferry} Ferry · 🚉${gw.grandCentral} Grand Central · 🛣️${gw.highway} Highway · 🎈${gw.airdock} Airdock${gw.nature ? ` · 🌿${gw.nature} Nature` : ''} | Leisure +${(tourism?.leisureDistrictGold ?? 0).toFixed(1)}🪙/t · Nightlife +${(tourism?.nightlifeGold ?? 0).toFixed(1)}🪙/t.`,
+      `Gateways: ✈️${gw.airport ?? 0} Airport · 🚢${gw.cruise ?? 0} Cruise · ⛴️${gw.ferry} Ferry · 🚉${gw.grandCentral} Grand Central · 🛣️${gw.highway} Highway · 🎈${gw.airdock} Airdock${gw.nature ? ` · 🌿${gw.nature} Nature` : ''} | Leisure +${(tourism?.leisureDistrictGold ?? 0).toFixed(1)}🪙/t · Nightlife +${(tourism?.nightlifeGold ?? 0).toFixed(1)}🪙/t.`,
       damping < 0.98
         ? `Nightlife Damping: -${dampingLossPct}% (×${damping.toFixed(2)}) from neighborhood crime/blight — deploy Precinct Watch 🚓, Courthouse ⚖️, or a Renewal Grant.`
         : activeSurges.length > 0

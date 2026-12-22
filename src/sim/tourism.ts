@@ -24,7 +24,7 @@ import { getStandingWith, trustToStandingTier } from './diplomacy.ts';
 import { getMayorMandateModifiers } from './mayor.ts';
 import { getActiveSpectacleEffects } from './spectacles.ts';
 import { getNightModifiers, getSeasonalTourismModifiers } from './seasons.ts';
-import { advanceVenueEvent, isEventVenue, paradeRoadLoads, roadSurgeCap, venueSurgeLoads } from './events.ts';
+import { advanceVenueEvent, isEventVenue, isTransientKind, paradeRoadLoads, roadSurgeCap, venueSurgeLoads } from './events.ts';
 import {
   NIGHTLIFE_VENUE_DEFS,
   isNightlifeVenue,
@@ -1296,7 +1296,11 @@ export function prepareEventSurgesForCitySystems(
     let bigEvents = 0;
     if (runsEvents) {
       for (const v of tourism.activeEventSurges) if (v.eventPhase) bigEvents++;
-      for (const ev of ctx.events ?? []) if (ev.kind === 'parade' && ev.phase !== 'done') bigEvents++;
+      for (const ev of ctx.events ?? []) {
+        if (ev.civId === civ.id && ev.phase !== 'done' && ev.kind !== 'exhibition' && isTransientKind(ev.kind)) {
+          bigEvents++;
+        }
+      }
     }
 
     for (let i = 0; i < ownedTiles.length; i++) {

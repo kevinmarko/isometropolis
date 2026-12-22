@@ -98,7 +98,9 @@ export function isClosableBusiness(st: StructureType): boolean {
     st === 'textile_plant' ||
     st === 'electronics_plant' ||
     st === 'pharma_lab' ||
-    st === 'auto_plant'
+    st === 'auto_plant' ||
+    st === 'steel_mill' ||
+    st === 'semiconductor_fab'
   );
 }
 

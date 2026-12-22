@@ -45,11 +45,17 @@ export function coalChipView(civ: CoalCiv, econ: CoalEconomy): CoalChipView {
   const policy = civ.coalTradePolicy ?? 'export';
   const soldTons = civ.coal === undefined ? 0 : coalSaleForPolicy(civ.coal + dug, policy).tons;
   const salePct = Math.round(COAL_SALE_FRACTION * 100);
+  const policyDesc =
+    policy === 'reserve'
+      ? 'currently set to Reserve (stockpiling for coal power/steel; 0% sold each tick).'
+      : policy === 'balanced'
+        ? `currently set to Balanced (${salePct}% above the 40t floor sells for ${COAL_PRICE_GOLD} gold/ton).`
+        : `each tick ${salePct}% of the stockpile sells for gold at ${COAL_PRICE_GOLD} gold a ton.`;
   const title = [
-    `Coal: your Coal Mines dig coal, and each tick ${salePct}% of the stockpile sells for gold at ${COAL_PRICE_GOLD} gold a ton.`,
+    `Coal: your Coal Mines dig coal; ${policyDesc}`,
     `This tick: ${dug.toFixed(1)} tons dug, ${soldTons.toFixed(1)} tons sold for +${econ.coalSalesGoldPerTick.toFixed(1)} gold.`,
     dug > 0 ? '' : 'Build a Coal Mine on a coal seam to dig some: the Resources map layer shows where the seams are.',
-    'Power plants do not need coal.',
+    'Power plants do not need coal, though active mines add +12% Coal Power output.',
   ]
     .filter((s) => s !== '')
     .join(' ');

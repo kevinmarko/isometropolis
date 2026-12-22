@@ -40,6 +40,7 @@ import {
   getFixedMultiTileDims,
   getMultiTileSize,
   getStructureZoneCategory,
+  isMultiTile2x1Base,
   isMultiTile2x2,
   isMultiTilePrimary,
   isSizableDecreeTool,
@@ -895,7 +896,10 @@ export function planStamp(bp: Blueprint, origin: Coord): StampItem[] {
       if (tool) {
         const tiles: Coord[] = [];
         for (let yy = 0; yy < b.h; yy++) for (let xx = 0; xx < b.w; xx++) tiles.push({ x: x + xx, y: y + yy });
-        const oneClick = getFixedMultiTileDims(b.id) !== null || isMultiTile2x2(b.id) || !isSizableDecreeTool(tool);
+        const oneClick =
+          (getFixedMultiTileDims(b.id) !== null && !isMultiTile2x1Base(b.id)) ||
+          isMultiTile2x2(b.id) ||
+          !isSizableDecreeTool(tool);
         items.push({
           kind: 'building',
           tool,
@@ -1022,7 +1026,7 @@ function lotCostMult(b: BlueprintBuilding): number {
   const area = b.w * b.h;
   const st = b.id;
   if (st === 'landfill') return Math.max(0.35, area / 9);
-  if (getFixedMultiTileDims(st) !== null) return 1;
+  if (getFixedMultiTileDims(st) !== null && !isMultiTile2x1Base(st)) return 1;
   if (isMultiTile2x2(st)) return area === 4 ? 1 : 1 + (area - 4) * 0.35;
   return 1 + (area - 1) * 0.6;
 }

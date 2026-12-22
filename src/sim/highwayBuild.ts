@@ -14,6 +14,7 @@
  * streets, with four ramps (two per end). It never routes a deck over a building.
  */
 import { STRUCTURE_DEFS, getEffectiveRoadStyle, eraWeight, isMegaWonder } from './constants.ts';
+import { isReservedDeposit } from './mineSites.ts';
 import { AI_BYPASS_CONGESTED_LOAD } from './trafficThresholds.ts';
 import { excavateRuinsTile } from './tourism.ts';
 import type { CardinalDir8, Civilization, Coord, EraId, Tile, WorldContext } from '../types.ts';
@@ -192,8 +193,10 @@ export function stampHighwayRamp(
   t.hp = t.maxHp;
   t.buildProgress = 100;
   t.zone = 'none';
-  t.resourceNode = 'none';
-  t.resourceAmount = 0;
+  if (!isReservedDeposit(t)) {
+    t.resourceNode = 'none';
+    t.resourceAmount = 0;
+  }
   t.ruinArtifactSeed = undefined;
   t.multiTileOrigin = null;
   t.multiTileSize = null;

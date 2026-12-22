@@ -1799,12 +1799,23 @@ export class ModalsController {
             <span class="growth-rec-title">${rec.icon} ${esc(rec.headline)}</span>
             <span class="growth-rec-sub">${esc(rec.detail)}</span>
           </div>
-          <button
+          ${
+            rec.selectAtFocus && rec.focus
+              ? `<button
+            type="button"
+            class="mini-btn advisor-act-btn"
+            data-advisor-select="1"
+            data-advisor-focus-x="${rec.focus.x}"
+            data-advisor-focus-y="${rec.focus.y}"
+            title="Jump to (${rec.focus.x}, ${rec.focus.y}) and select building to upgrade"
+          >${esc(rec.buttonLabel)}</button>`
+              : `<button
             type="button"
             class="mini-btn advisor-act-btn"
             data-suggest-tool="${rec.toolId}"
             title="Close City Hall and select ${esc(TOOL_DEFS[rec.toolId].label)}"
-          >${esc(rec.buttonLabel)}</button>
+          >${esc(rec.buttonLabel)}</button>`
+          }
         </li>`
       )
       .join('');
@@ -1823,10 +1834,10 @@ export class ModalsController {
     this.valEmployment.textContent = `${sys.workforce} workers / ${sys.jobsAvailable} jobs (${jobBalanceTxt}${tierSuffix})`;
 
     this.progSupply.value = Math.min(100, sys.supplyChainPct);
-    this.valSupply.textContent = `${sys.supplyChainPct}% (×${sys.retailMult.toFixed(2)})`;
+    this.valSupply.textContent = `${Math.round(sys.goodsProduced)}/${sys.goodsDemanded} goods · ${sys.supplyChainPct}% (×${sys.retailMult.toFixed(2)})`;
 
     this.progPower.value = Math.min(100, sys.poweredPct);
-    this.valPower.textContent = `${sys.poweredPct}% grid (${sys.unpoweredBuildings} dry)`;
+    this.valPower.textContent = `${sys.poweredPct}% grid (${sys.unpoweredBuildings} unpowered)`;
 
     this.progWater.value = Math.min(100, sys.wateredPct);
     this.valWater.textContent = `${sys.wateredPct}% watered (${sys.unwateredBuildings} dry)`;
@@ -1945,7 +1956,14 @@ export class ModalsController {
                 const headway = l.headwayMin ?? 10;
                 const hasHubBonus = (l.stationTransferBonus ?? 0) > 0 || Boolean(l.isTransferHub);
                 const modeIcon = (l.mode === 'tour_bus' ? '🚍' : TRANSIT_MODE_ICON[l.mode]) ?? '';
-                const modeLabel = l.mode === 'tour_bus' ? 'Tour Bus' : l.mode.toUpperCase();
+                const modeLabel =
+                  l.mode === 'tour_bus'
+                    ? 'Tour Bus'
+                    : l.mode === 'el_rail'
+                      ? 'El-Rail'
+                      : l.mode === 'freight_rail'
+                        ? 'Freight Rail'
+                        : l.mode.charAt(0).toUpperCase() + l.mode.slice(1);
                 const label = l.name ?? `${modeLabel} (${l.from.x},${l.from.y}→${l.to.x},${l.to.y})`;
                 const lineCol = transitLineColor(l);
                 const transfers = new Map<string, TransitLine>();
@@ -1960,7 +1978,16 @@ export class ModalsController {
                         .slice(0, 3)
                         .map(
                           (o) =>
-                            `<span style="display:inline-flex;align-items:center;gap:3px;"><span class="civ-dot" style="background:${transitLineColor(o)};width:7px;height:7px;"></span>${esc(o.name ?? (o.mode === 'tour_bus' ? 'Tour Bus' : o.mode.toUpperCase()))}</span>`
+                            `<span style="display:inline-flex;align-items:center;gap:3px;"><span class="civ-dot" style="background:${transitLineColor(o)};width:7px;height:7px;"></span>${esc(
+                              o.name ??
+                                (o.mode === 'tour_bus'
+                                  ? 'Tour Bus'
+                                  : o.mode === 'el_rail'
+                                    ? 'El-Rail'
+                                    : o.mode === 'freight_rail'
+                                      ? 'Freight Rail'
+                                      : o.mode.charAt(0).toUpperCase() + o.mode.slice(1))
+                            )}</span>`
                         )
                         .join(' ')}`
                     : '';
@@ -1994,7 +2021,7 @@ export class ModalsController {
                     <button type="button" class="mini-btn" data-transit-op="fleet-up" data-line-id="${esc(l.id)}" title="Increase fleet (up to ${MAX_TRANSIT_FLEET})">+ Fleet</button>
                     ${capBtnHtml}
                     <button type="button" class="mini-btn" data-transit-op="schedule-cycle" data-line-id="${esc(l.id)}" title="Cycle line schedule">${esc(schedLabel)}</button>
-                    <button type="button" class="mini-btn" data-transit-op="fare-cycle" data-line-id="${esc(l.id)}" title="Cycle fare tier">Fare: ${esc(fare)}</button>
+                    <button type="button" class="mini-btn" data-transit-op="fare-cycle" data-line-id="${esc(l.id)}" title="Cycle fare tier">Fare: ${esc(fare.charAt(0).toUpperCase() + fare.slice(1))}</button>
                     <button type="button" class="mini-btn" data-transit-op="delete" data-line-id="${esc(l.id)}" title="Delete line">✕</button>
                   </div>
                   ${renderStopEditorHtml(l, state.tiles)}
@@ -2039,7 +2066,7 @@ export class ModalsController {
                         <span class="insp-k"><strong>${al.cabins}</strong>/${spec.maxCabins} (${capMultPct}%)</span>
                         <button type="button" class="mini-btn" data-aerial-op="cabins-up" data-line-id="${esc(al.id)}" title="Increase cabins">+ Cabins</button>
                         ${capBtn}
-                        <button type="button" class="mini-btn" data-aerial-op="fare-cycle" data-line-id="${esc(al.id)}" title="Cycle fare tier">Fare: ${esc(fare)}</button>
+                        <button type="button" class="mini-btn" data-aerial-op="fare-cycle" data-line-id="${esc(al.id)}" title="Cycle fare tier">Fare: ${esc(fare.charAt(0).toUpperCase() + fare.slice(1))}</button>
                         <button type="button" class="mini-btn" data-aerial-op="delete" data-line-id="${esc(al.id)}" title="Remove aerial line">✕</button>
                       </div>
                     </div>`;
@@ -2505,7 +2532,7 @@ export class ModalsController {
                 `<div class="insp-k">${esc(formatBottleneckStructureLabel(b.structure))} ×${b.buildingCount}: <strong>${Math.round(b.staffingRatio * 100)}%</strong> (Sch ${b.assignedScholars}/${b.requiredScholars} · Art ${b.assignedArtisans}/${b.requiredArtisans}) ${b.bottlenecked ? '⚠️' : '✅'}</div>`
             )
             .join('')
-        : '<div class="insp-k">No high-era complexes built yet (Office Tower, Mage Tower, Biodome, Spaceport).</div>';
+        : '<div class="insp-k">No high-era complexes built yet (Office Tower, Data Center, Pharma Lab, Electronics Plant, Semiconductor Fab, Mage Tower, Biodome, Spaceport).</div>';
 
     const distCohortsHtml =
       demo?.districtCohorts && demo.districtCohorts.length > 0
@@ -3103,8 +3130,13 @@ export class ModalsController {
             </div>
           </div>`
         : '';
+    const formatStatusLabel = (s: string): string =>
+      s
+        .split('_')
+        .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : ''))
+        .join(' ');
     const promiseHtml = mayor.activePromise
-      ? `<div class="city-subhint">📜 Term Promise (${esc(mayor.activePromise.status)}): <strong>${esc(mayor.activePromise.label)}</strong> · Current: <strong>${mayor.activePromise.currentValue ?? '?'}</strong> / Target: ${mayor.activePromise.metric.startsWith('max_') ? '≤' : '≥'} ${mayor.activePromise.targetValue} (due Yr ${mayor.activePromise.targetPaceYear})</div>`
+      ? `<div class="city-subhint">📜 Term Promise (${esc(formatStatusLabel(mayor.activePromise.status))}): <strong>${esc(mayor.activePromise.label)}</strong> · Current: <strong>${mayor.activePromise.currentValue ?? '?'}</strong> / Target: ${mayor.activePromise.metric.startsWith('max_') ? '≤' : '≥'} ${mayor.activePromise.targetValue} (due Yr ${mayor.activePromise.targetPaceYear})</div>`
       : '';
     const challengerHtml = mayor.challenger
       ? `<div class="city-subhint" style="color:#fca5a5;">⚔️ Opposition Challenger: <strong>${esc(mayor.challenger.name)}</strong> (${esc(mayor.challenger.title)}, ${FACTION_DEFS[mayor.challenger.factionId].icon} ${esc(mayor.challenger.grievance)}, -${mayor.challenger.strength}% vote)</div>`
@@ -3173,7 +3205,7 @@ export class ModalsController {
         : '';
     const deathHtml = death
       ? `<div class="social-service-card">
-          <strong>🪦 Deathcare (${esc(death.status)})</strong>
+          <strong>🪦 Deathcare (${esc(death.status.replace(/_/g, ' ').replace(/\b\w/g, (m) => m.toUpperCase()))})</strong>
           <div>Coverage: <strong>${death.coveragePct}%</strong> · Pending: <strong>${death.pendingDeceased}</strong> · Hearses: <strong>${death.activeHearses}</strong></div>
           <div>Cemetery Plots: <strong>${death.cemeteryUsed} / ${death.cemeteryCapacity}</strong> · Cremation: <strong>${death.crematoriumCapacityPerYear}/yr</strong>${
             deathExtras.length > 0 ? ` · ${deathExtras.join(', ')}` : ''
@@ -3193,7 +3225,7 @@ export class ModalsController {
         : '';
     const homeHtml = home
       ? `<div class="social-service-card">
-          <strong>🏚️ Housing Affordability (${esc(home.status)})</strong>
+          <strong>🏚️ Housing Affordability (${esc(home.status.replace(/_/g, ' ').replace(/\b\w/g, (m) => m.toUpperCase()))})</strong>
           <div>Rent Burden: <strong>${home.rentBurdenPct}%</strong> · Unhoused: <strong>${home.homelessCount}</strong> (${home.homelessnessRatePct}%)</div>
           <div>Sheltered: <strong>${home.shelteredCount} / ${home.shelterCapacity}</strong> · Camps: <strong>${home.encampmentCount}</strong> · Inclusionary: <strong>${home.inclusionaryCoveredPct}%</strong>${
             homeExtras.length > 0 ? ` · ${homeExtras.join(' · ')}` : ''

@@ -4691,6 +4691,11 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
             t.ownerCivId === civ.id &&
             t.buildProgress >= 100 &&
             (t.structure === 'warehouse' ||
+              t.structure === 'freight_depot' ||
+              t.structure === 'rail_transfer_yard' ||
+              t.structure === 'cargo_seaport' ||
+              t.structure === 'cargo_quay' ||
+              t.structure === 'workshop' ||
               t.structure === 'factory' ||
               t.structure === 'farm' ||
               t.structure === 'food_plant' ||
@@ -4700,7 +4705,9 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
               t.structure === 'electronics_plant' ||
               t.structure === 'logistics_hub' ||
               t.structure === 'pharma_lab' ||
-              t.structure === 'auto_plant')
+              t.structure === 'auto_plant' ||
+              t.structure === 'steel_mill' ||
+              t.structure === 'semiconductor_fab')
         );
         if (source) {
           u.tx = source.x + 0.5;

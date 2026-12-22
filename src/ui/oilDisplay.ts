@@ -52,10 +52,17 @@ export function oilChipView(civ: OilCiv, econ: OilEconomy): OilChipView {
   const has = civ.oil !== undefined;
   const pumped = has ? econ.oilPerTick : 0;
   const burned = has ? Math.min(econ.oilBurnedPerTick, stock) : 0;
-  const soldTons = has ? oilSaleForPolicy(oilOnSale(civ, econ), econ.oilRefined, civ.oilTradePolicy ?? 'export').tons : 0;
+  const policy = civ.oilTradePolicy ?? 'export';
+  const soldTons = has ? oilSaleForPolicy(oilOnSale(civ, econ), econ.oilRefined, policy).tons : 0;
   const salePct = Math.round(OIL_SALE_FRACTION * 100);
+  const oilPolicyDesc =
+    policy === 'reserve'
+      ? 'currently set to Reserve (held in reserve; 0% sold each tick).'
+      : policy === 'balanced'
+        ? `currently set to Balanced (${salePct}% above the 40t floor sells at ${OIL_PRICE_GOLD} gold/ton, or ${OIL_REFINED_PRICE_GOLD} refined).`
+        : `each tick ${salePct}% of the stockpile sells for gold at ${OIL_PRICE_GOLD} gold a ton, or ${OIL_REFINED_PRICE_GOLD} with a Refinery.`;
   const title = [
-    `Oil: your Oil Derricks pump oil, and each tick ${salePct}% of the stockpile sells for gold at ${OIL_PRICE_GOLD} gold a ton, or ${OIL_REFINED_PRICE_GOLD} with a Refinery.`,
+    `Oil: your Oil Derricks pump oil; ${oilPolicyDesc}`,
     econ.oilRefined ? 'Your Refinery is working.' : '',
     'Gas power plants burn oil before gold, which only lowers their fuel bill.',
     `This tick: ${pumped.toFixed(1)} tons pumped, ${burned.toFixed(1)} burned, ${soldTons.toFixed(1)} sold for +${econ.oilSalesGoldPerTick.toFixed(1)} gold.`,
@@ -100,6 +107,6 @@ export function oilInspectorText(tile: Pick<Tile, 'resourceNode' | 'resourceAmou
 /** What a Refinery does, for its inspector row: `refined` is true once this one is finished and standing. */
 export function refineryInspectorText(refined: boolean): string {
   return refined
-    ? `Oil sells for ${OIL_REFINED_PRICE_GOLD} gold a ton instead of ${OIL_PRICE_GOLD}. One is enough.`
+    ? `Oil sells for ${OIL_REFINED_PRICE_GOLD} gold a ton instead of ${OIL_PRICE_GOLD}. One is enough for the export price; extra Refineries also supply more B2B factories.`
     : `Not finished yet: once built, oil sells for ${OIL_REFINED_PRICE_GOLD} gold a ton instead of ${OIL_PRICE_GOLD}.`;
 }

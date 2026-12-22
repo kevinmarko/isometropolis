@@ -24,7 +24,12 @@
  * zoned-tile list the zoning pass already walks. No whole-map scan happens here.
  */
 import type { Tile, WorldContext, ZoneDensity } from '../types.ts';
-import { getStructureDensityTier, getStructureZoneCategory } from './constants.ts';
+import {
+  getStructureDensityTier,
+  isMultiTile,
+  isMultiTilePrimary,
+} from './constants.ts';
+import { isStructureNativeToZone } from './nightlife.ts';
 import { tierMixAround, type Desirability, type DesirabilityInputs, type DevZone } from './desirability.ts';
 
 /** Softmax temperature: lower is more decisive. A 9-point lead is worth ~2.7x the odds of the runner-up. */
@@ -62,11 +67,11 @@ export function tallyTierMix(zoned: readonly Tile[]): CivTierMix {
   for (let i = 0; i < zoned.length; i++) {
     const t = zoned[i];
     if (t.structure === 'none' || t.buildProgress < 100) continue;
-    const cat = getStructureZoneCategory(t.structure);
-    if (cat === 'none' || cat !== t.zone) continue;
+    if (isMultiTile(t) && !isMultiTilePrimary(t)) continue;
+    if (t.zone === 'none' || !isStructureNativeToZone(t.structure, t.zone)) continue;
     const idx = getStructureDensityTier(t.structure) - 1;
-    if (cat === 'residential') r[idx]++;
-    else if (cat === 'commercial') c[idx]++;
+    if (t.zone === 'residential') r[idx]++;
+    else if (t.zone === 'commercial') c[idx]++;
     else n[idx]++;
   }
   return {
@@ -148,7 +153,10 @@ function readSignals(
   allowed: ZoneDensity,
   score: number
 ): Signals {
-  const crowdRaw = i.pollution * 0.45 + i.noise * 0.35 + i.crime * 0.35 + i.blight * 0.3 + Math.max(0, (i.traffic ?? 0) - 45) * 0.4;
+  const crowdRaw =
+    zone === 'industrial'
+      ? i.crime * 0.25 + i.blight * 0.35 + Math.max(0, (i.traffic ?? 0) - 60) * 0.4
+      : i.pollution * 0.45 + i.noise * 0.35 + i.crime * 0.35 + i.blight * 0.3 + Math.max(0, (i.traffic ?? 0) - 45) * 0.4;
   const crowd = clamp(crowdRaw / 55, 0, 1);
   const land = clamp((i.landValue - 35) / 55, 0, 1);
   let access: number;
@@ -219,31 +227,87 @@ function evalTier(tier: ZoneDensity, s: Signals, sink?: Sink): number {
     target > 0 && target < 1 ? -pushMax * clamp((share - target) / (1 - target), 0, 1) : 0;
   const mix = pull + crowdedOut(12);
   if (tier === 3) {
-    add('Valuable land', 28 * s.land);
+    if (s.zone === 'industrial') {
+      add('Freight & worker scale', 22 * s.access);
+      add('Industrial services & freight links', 10 * s.served);
+    } else {
+      add('Valuable land', 28 * s.land);
+    }
     add(ACCESS_LABEL[s.zone], 18 * s.access);
     add(SHORTAGE_LABEL[s.zone], 22 * Math.max(0, s.want));
     add('Strong market for this lot', clamp((s.score - 50) * 0.8, 0, 24));
-    add('Towers need a reason to rise', -8);
-    add('Crowded, noisy or polluted', -26 * s.crowd);
-    add('Not enough transit and services for tall buildings', -10 * Math.max(0, 0.55 - s.served) / 0.55);
+    add(s.zone === 'industrial' ? 'Major plants need strong scale' : 'Towers need a reason to rise', -8);
+    add(
+      s.zone === 'industrial' ? 'Traffic jams, blight or crime' : 'Crowded, noisy or polluted',
+      -26 * s.crowd
+    );
+    add(
+      s.zone === 'industrial'
+        ? 'Needs freight access and fire cover for major plants'
+        : 'Not enough transit and services for tall buildings',
+      (-10 * Math.max(0, 0.55 - s.served)) / 0.55
+    );
     add(GLUT_LABEL[s.zone], -14 * Math.max(0, -s.want));
     add('Unhappy city', -10 * s.gloom);
-    add(pull > 0 ? 'Few tall buildings here yet' : 'Plenty of tall buildings already', pull + crowdedOut(14));
+    add(
+      pull > 0
+        ? s.zone === 'industrial'
+          ? 'Few major plants here yet'
+          : 'Few tall buildings here yet'
+        : s.zone === 'industrial'
+          ? 'Plenty of major plants already'
+          : 'Plenty of tall buildings already',
+      pull + crowdedOut(14)
+    );
   } else if (tier === 2) {
-    add('Mid-rise suits most lots', 10);
+    add(s.zone === 'industrial' ? 'Mid-size workshops suit most lots' : 'Mid-rise suits most lots', 10);
     add('Healthy market for this lot', clamp((s.score - 40) * 0.4, 0, 10));
-    add('Land value suits mid-rise', 10 * clamp(1 - Math.abs(s.land - 0.45) * 1.8, 0, 1));
-    add('Crowded, noisy or polluted', -10 * s.crowd);
-    add(mix >= 0 ? 'Few mid-rise buildings here yet' : 'Plenty of mid-rise already', mix);
+    if (s.zone === 'industrial') {
+      add('Mid-size industrial corridor', 8 * clamp(1 - Math.abs(s.access - 0.45) * 1.6, 0, 1));
+    } else {
+      add('Land value suits mid-rise', 10 * clamp(1 - Math.abs(s.land - 0.45) * 1.8, 0, 1));
+    }
+    add(
+      s.zone === 'industrial' ? 'Traffic jams, blight or crime' : 'Crowded, noisy or polluted',
+      -10 * s.crowd
+    );
+    add(
+      mix >= 0
+        ? s.zone === 'industrial'
+          ? 'Few mid-size plants here yet'
+          : 'Few mid-rise buildings here yet'
+        : s.zone === 'industrial'
+          ? 'Plenty of mid-size plants already'
+          : 'Plenty of mid-rise already',
+      mix
+    );
   } else {
-    add('Quiet, clean streets', 12 * (1 - s.crowd));
+    add(s.zone === 'industrial' ? 'Clear roads and low crime' : 'Quiet, clean streets', 12 * (1 - s.crowd));
     add(GLUT_LABEL[s.zone], 14 * Math.max(0, -s.want));
     add('Edge of the busy part of town', 14 * (1 - s.access));
-    add('Cheap land', 10 * (1 - s.land));
-    add('The market supports more than low-rise', -clamp((s.score - 45) * 0.5, 0, 15));
-    add('Land is too valuable for low-rise', -24 * Math.pow(s.land, 1.4));
-    add('Strong demand: room to grow taller', -10 * Math.max(0, s.want) * (1 - s.crowd));
-    add(mix >= 0 ? 'Few low-rise buildings here yet' : 'Plenty of low-rise already', mix);
+    if (s.zone === 'industrial') {
+      add('Local small-lot workshop', 8 * (1 - s.access));
+      add('The market supports larger plants', -clamp((s.score - 45) * 0.5, 0, 15));
+      add('High freight & worker access favours larger plants', -18 * Math.pow(s.access, 1.4));
+    } else {
+      add('Cheap land', 10 * (1 - s.land));
+      add('The market supports more than low-rise', -clamp((s.score - 45) * 0.5, 0, 15));
+      add('Land is too valuable for low-rise', -24 * Math.pow(s.land, 1.4));
+    }
+    add(
+      s.zone === 'industrial' ? 'Strong demand: room for larger plants' : 'Strong demand: room to grow taller',
+      -10 * Math.max(0, s.want) * (1 - s.crowd)
+    );
+    add(
+      mix >= 0
+        ? s.zone === 'industrial'
+          ? 'Few small workshops here yet'
+          : 'Few low-rise buildings here yet'
+        : s.zone === 'industrial'
+          ? 'Plenty of small workshops already'
+          : 'Plenty of low-rise already',
+      mix
+    );
   }
   return net;
 }
@@ -367,20 +431,45 @@ export function shouldDensityDecline(nets: readonly number[], cur: ZoneDensity, 
 }
 
 /** One plain sentence on what this lot wants, from its tier demand. Used by the inspector card. */
-export function densityHeadline(tiers: readonly TierDemand[], allowed: ZoneDensity, painted: ZoneDensity): string {
+export function densityHeadline(
+  tiers: readonly TierDemand[],
+  allowed: ZoneDensity,
+  painted: ZoneDensity,
+  zone?: DevZone
+): string {
   const roman = (n: number): string => (n === 3 ? 'III' : n === 2 ? 'II' : 'I');
   const live = tiers.filter((t) => t.tier <= allowed);
   let best = live[0];
   for (const t of live) if (t.net > best.net) best = t;
-  const label = best.tier === 3 ? 'high-rise' : best.tier === 2 ? 'mid-rise' : 'low-rise';
+  const ind = zone === 'industrial';
+  const label = ind
+    ? best.tier === 3
+      ? 'major heavy industry'
+      : best.tier === 2
+        ? 'mid-size plants'
+        : 'small workshops'
+    : best.tier === 3
+      ? 'high-rise'
+      : best.tier === 2
+        ? 'mid-rise'
+        : 'low-rise';
   if (allowed === 1) {
     return painted > 1
-      ? 'This block can only hold low-rise right now: improve the drags on its market score to let it grow taller.'
-      : 'Painted for low density: it stays low-rise.';
+      ? `This block can only hold ${ind ? 'small workshops' : 'low-rise'} right now: improve the drags on its market score to let it scale up.`
+      : `Painted for low density: it stays ${ind ? 'small-lot workshops' : 'low-rise'}.`;
   }
   const top = live.find((t) => t.tier === allowed)!;
   if (best.tier < allowed) {
     const why = top.pushes[0]?.label.toLowerCase();
+    if (ind) {
+      const topLabel = top.pushes[0]?.label ?? '';
+      const tip = /traffic|blight|crime/i.test(topLabel)
+        ? 'Ease street jams with freight rail or avenues, and add Police or Fire cover to let larger plants grow.'
+        : /freight|fire/i.test(topLabel)
+          ? 'Add a Logistics Hub, Warehouse, Freight Rail Depot, Cargo Quay, and Fire Station nearby.'
+          : 'Add freight hubs, nearby homes for workers, or satisfy industrial goods demand to scale up.';
+      return `This block wants ${label}${why ? `: ${why}` : ''}. ${tip}`;
+    }
     return `This block wants ${label}${why ? `: ${why}` : ''}. ${
       top.pushes[0] && /crowd|noisy|polluted/i.test(top.pushes[0].label)
         ? 'Add transit or parks and cut the smog to let it grow taller.'
@@ -388,6 +477,11 @@ export function densityHeadline(tiers: readonly TierDemand[], allowed: ZoneDensi
           ? 'Add transit, police and clinics to let it grow taller.'
           : 'It will grow taller when the push eases.'
     }`;
+  }
+  if (ind) {
+    return best.tier === 3
+      ? 'This industrial block wants major heavy plants: strong freight, workers, and fire cover.'
+      : `This industrial block wants ${label}${painted > best.tier ? ` (painted ${roman(painted)}, so larger plants are allowed)` : ''}.`;
   }
   return best.tier === 3
     ? 'This block wants high-rise: valuable, well-connected land.'

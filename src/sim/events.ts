@@ -737,7 +737,7 @@ export function isSpectacleKind(kind: CityEventKind): boolean {
 }
 
 /** Events that are not in the saved venue schedule: parades, exhibitions and the spectacles. */
-function isTransientKind(kind: CityEventKind): boolean {
+export function isTransientKind(kind: CityEventKind): boolean {
   return kind === 'parade' || kind === 'exhibition' || isSpectacleKind(kind);
 }
 

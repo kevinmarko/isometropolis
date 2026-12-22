@@ -28,7 +28,13 @@ import { evaluateBusinessEcosystem } from './businessEcosystem.ts';
 import { stepDeathcareTick } from './deathcare.ts';
 import { stepHomelessnessTick } from './homelessness.ts';
 import { evaluateMayorApproval, getMayorMandateModifiers, mayorTaxMultiplier } from './mayor.ts';
-import { ensureCivSupplyEconomy, refreshExportContracts, stepExportContractsTick } from './exportContracts.ts';
+import {
+  canAffordPortImports,
+  ensureCivSupplyEconomy,
+  getEnabledPortImportCommodities,
+  refreshExportContracts,
+  stepExportContractsTick,
+} from './exportContracts.ts';
 import { stampOrdinanceLooks } from './ordinanceLooks.ts';
 import { type ElRailRampSyncSource, syncElRailRamps } from './elRailRamps.ts';
 import { RAIL_DECK, RAIL_GROUND, findRailRoute, railPathLevels, railStopRefusesStep } from './railRouting.ts';
@@ -122,6 +128,7 @@ import { evaluateHazardResilience } from './disasters.ts';
 import { isNightlifeVenue, NIGHTLIFE_VENUE_DEFS } from './nightlife.ts';
 import { computeFlatTaxGoldPerTick, computeSplitTaxGoldPerTick } from './macroFinance.ts'; // [review-fix] flat path
 import { refreshCivNatureReserve } from './natureReserve.ts'; // [feat-living-waterfronts]
+import { refreshCivSeaport } from './seaport.ts';
 import { refreshCivWaterfront } from './waterfront.ts'; // [feat-living-waterfronts]
 import {
   evaluateCivWorkforceAndDemographics,
@@ -373,6 +380,7 @@ export interface CitySystemsReport {
   employmentPct: number;
   staffingMult: number;
   goodsProduced: number;
+  domesticGoodsProduced?: number;
   goodsDemanded: number;
   supplyChainPct: number;
   retailMult: number;
@@ -443,6 +451,8 @@ export function isRailTile(t: Tile | undefined): boolean {
         t.structure === 'grand_central_hall' ||
         t.structure === 'freight_depot' ||
         t.structure === 'cargo_seaport' ||
+        t.structure === 'cargo_quay' ||
+        t.structure === 'rail_transfer_yard' ||
         t.structure === 'transit_portal' ||
         t.elevatedDeck?.kind === 'el_rail' ||
         t.elevatedDeck?.kind === 'hsr' ||
@@ -1467,9 +1477,12 @@ function isNetworkAnchor(st: StructureType): boolean {
     st === 'dock' ||
     st === 'ferry_terminal' ||
     st === 'airdock' ||
+    st === 'airfield' ||
+    st === 'air_terminal' ||
     st === 'regional_airport' ||
     st === 'international_airport' ||
     st === 'cruise_terminal' ||
+    st === 'cruise_pier' ||
     st === 'pedestrian_street' ||
     st === 'transit_depot' ||
     st === 'tour_bus_depot' ||
@@ -1477,11 +1490,13 @@ function isNetworkAnchor(st: StructureType): boolean {
     st === 'train_station' ||
     st === 'grand_central' ||
     st === 'grand_central_hall' ||
+    st === 'rail_transfer_yard' ||
     st === 'gondola_station' ||
     st === 'funicular_station' ||
     st === 'bike_share_dock' ||
     st === 'freight_depot' ||
     st === 'cargo_seaport' ||
+    st === 'cargo_quay' ||
     st === 'parking_garage' ||
     st === 'transit_portal' ||
     st === 'spaceport'
@@ -1980,6 +1995,7 @@ const URBAN_ROAD_REQUIRED_STRUCTS: ReadonlySet<StructureType> = new Set([
   'spaceport',
   'parking_garage',
   'freight_depot',
+  'rail_transfer_yard',
   'courthouse',
   'post_office',
   'museum',
@@ -2022,6 +2038,9 @@ const URBAN_ROAD_REQUIRED_STRUCTS: ReadonlySet<StructureType> = new Set([
   'auto_plant',
   'steel_mill',
   'semiconductor_fab',
+  'craft_market',
+  'gallery_loft',
+  'loft_apartments',
   // Parks, resorts, zoo & theme park attractions
   'beach_resort',
   'zoo',
@@ -2191,6 +2210,16 @@ const NON_JOB_STRUCTS: ReadonlySet<StructureType> = new Set([
   'water_tower',
   'water_well',
   'sewage_outfall',
+  'seawall',
+  'canal_footbridge',
+  'nature_boardwalk',
+  'shore_boardwalk',
+  'war_memorial',
+  'mayors_statue',
+  'roundabout',
+  'toll_booth',
+  'highway_ramp',
+  'highway_interchange',
   'substation',
   'wind_turbine',
   'solar_farm',
@@ -2311,9 +2340,44 @@ export function jobsProvidedBy(st: StructureType, level: number): number {
     case 'auto_plant':
       return 12 + level * 2;
     case 'steel_mill':
-      return 12 + level * 2;
+      return 18 + level * 3;
     case 'semiconductor_fab':
+      return 20 + level * 3;
+    case 'gas_plant':
+      return 8 + level;
+    case 'nuclear_plant':
       return 14 + level * 2;
+    case 'water_treatment':
+    case 'sewage_plant':
+    case 'incinerator':
+      return 6 + level;
+    case 'cargo_quay':
+      return 8 + level;
+    case 'rail_transfer_yard':
+      return 10 + level * 2;
+    case 'freight_depot':
+    case 'container_yard':
+      return 6 + level;
+    case 'cruise_pier':
+      return 10 + level;
+    case 'airfield':
+      return 14 + level * 2;
+    case 'air_terminal':
+      return 10 + level;
+    case 'stock_exchange':
+      return 12 + level * 2;
+    case 'spaceport':
+      return 18 + level * 2;
+    case 'coastal_aquarium':
+      return 8 + level;
+    case 'wildlife_enclosure':
+    case 'arcade_pier':
+    case 'yacht_club':
+      return 6 + level;
+    case 'reserve_lodge':
+      return 5 + level;
+    case 'marina_berth':
+      return 3 + level;
     case 'campsite':
       return 2;
     case 'beach_resort':
@@ -2438,8 +2502,8 @@ export function jobsProvidedBy(st: StructureType, level: number): number {
     case 'gallery_loft':
       return 4 + level;
     case 'eco_arcology':
-      // 15 x the 4x4 footprint multiplier (x20) = ECO_ARCOLOGY_JOBS (300); the totals loop uses ecoArcologyYield itself
-      return 15;
+      // Base jobs match ECO_ARCOLOGY_JOBS (300); desirability.ts and engine previews scale with lotAreaRatio (1.0).
+      return 300;
     default:
       return 2 + level;
   }
@@ -2448,56 +2512,56 @@ export function jobsProvidedBy(st: StructureType, level: number): number {
 function goodsOutputOf(st: StructureType, level: number): number {
   switch (st) {
     case 'factory':
-      return 18 + level * 3;
+      return 24 + level * 4;
     case 'titan_foundry':
-      return 16 + level * 2;
-    case 'office_tower':
-      return 14 + level * 2;
-    case 'data_center':
-      return 8 + level;
-    case 'business_park':
-      return 11 + level * 2;
+      return 96 + level * 14;
     case 'workshop':
-      return 10 + level * 2;
+      return 11 + level * 2;
     case 'food_plant':
     case 'brewery':
-      return 10 + level * 2;
+      return 16 + level * 3;
     case 'furniture_mill':
-      return 11 + level * 2;
+      return 17 + level * 3;
     case 'textile_plant':
-      return 13 + level * 2;
+      return 19 + level * 3;
     case 'electronics_plant':
     case 'pharma_lab':
-      return 16 + level * 3;
+      return 26 + level * 4;
     case 'auto_plant':
-      return 19 + level * 3;
+      return 30 + level * 5;
     case 'steel_mill':
-      return 18 + level * 3;
+      return 116 + level * 16;
     case 'semiconductor_fab':
-      return 24 + level * 4;
+      return 132 + level * 20;
+    case 'eco_arcology':
+      return 28 + level * 4;
+    case 'refinery':
+      return 14 + level * 2;
     case 'logistics_hub':
       return 12 + level * 2;
+    case 'rail_transfer_yard':
+      return 12 + level * 2;
+    case 'freight_depot':
+      return 8 + level * 2;
     case 'warehouse':
       return 8 + level * 2;
     case 'cargo_seaport':
+    case 'cargo_quay':
       return 6 + level;
-    case 'regional_airport':
-      return 14;
-    case 'international_airport':
-      return 30;
-    case 'cruise_terminal':
-      return 16;
-    case 'tour_bus_depot':
-      return 8;
-    case 'grand_hotel':
-      return 12 + level * 4;
+    case 'dock':
+      return 5 + level;
+    case 'granary':
+      return 5 + level;
     case 'train_station':
       return 8;
     case 'forge':
-      return 7 + level;
+      return 13 + level * 2;
     case 'mine':
+    case 'coal_mine':
+    case 'oil_derrick':
       return 6 + level;
     case 'lumber_camp':
+    case 'hunting_lodge':
       return 5 + level;
     case 'plasma_gasifier':
       return 6;
@@ -2516,20 +2580,32 @@ function goodsDemandOf(st: StructureType, level: number): number {
       return 15 + level * 2;
     case 'department_store':
       return 16 + level * 2;
+    case 'grand_hotel':
+      return 12 + level * 2;
     case 'boutique_arcade':
     case 'showroom':
       return 9 + level * 1.5;
     case 'business_park':
       return 8 + level;
+    case 'office_tower':
+      return 4 + level;
     case 'data_center':
       return 10 + level * 1.5;
+    case 'stock_exchange':
+      return 8 + level;
     case 'grocer':
       return 8 + level * 1.5;
     case 'taproom':
       return 7 + level;
     case 'bistro':
     case 'cocktail_bar':
+    case 'craft_market':
+    case 'arcade_pier':
+    case 'yacht_club':
       return 6 + level;
+    case 'ferris_wheel':
+    case 'water_park':
+      return 8 + level;
     case 'beach_resort':
     case 'zoo':
     case 'theme_park_gate':
@@ -2577,6 +2653,22 @@ function trafficWeightOf(st: StructureType, level: number): number {
       return 24 + level * 2;
     case 'grand_hotel':
       return 16 + level * 2;
+    case 'grand_central_hall':
+      return 20 + level * 2;
+    case 'eco_arcology':
+      return 24 + level * 2;
+    case 'airfield':
+    case 'air_terminal':
+    case 'cruise_pier':
+      return 14 + level;
+    case 'gondola_station':
+    case 'funicular_station':
+      return 10 + level;
+    case 'craft_market':
+    case 'gallery_loft':
+      return 10 + level;
+    case 'loft_apartments':
+      return 12;
     case 'tour_bus_depot':
       return 12 + level;
     case 'opera_house':
@@ -2703,6 +2795,7 @@ interface CivAccum {
   civicFoodCount: number;
   civicFoodJobs: number;
   goodsProduced: number;
+  domesticGoodsProduced?: number;
   goodsDemanded: number;
   roadTiles: number;
   connectedRoads: number;
@@ -2720,6 +2813,8 @@ interface CivAccum {
   powerPlants: number;
   /** Finished Oil Refineries (the oil price premium; [feat-resource-deposits-oil]). */
   refineries: number;
+  activePortHubs: number;
+  hasModularPortPiece: boolean;
   powerSourceCount: number;
   rawPowerDemandUnits: number;
   hasPoseidonHarbor: boolean;
@@ -2776,6 +2871,7 @@ class CivAccumState implements CivAccum {
   civicFoodCount: number;
   civicFoodJobs: number;
   goodsProduced: number;
+  domesticGoodsProduced?: number;
   goodsDemanded: number;
   roadTiles: number;
   connectedRoads: number;
@@ -2793,6 +2889,8 @@ class CivAccumState implements CivAccum {
   powerPlants: number;
   /** Finished Oil Refineries (the oil price premium; [feat-resource-deposits-oil]). */
   refineries: number;
+  activePortHubs: number;
+  hasModularPortPiece: boolean;
   powerSourceCount: number;
   rawPowerDemandUnits: number;
   hasPoseidonHarbor: boolean;
@@ -2858,6 +2956,8 @@ class CivAccumState implements CivAccum {
     this.joblessBuildings = 0;
     this.powerPlants = 0;
     this.refineries = 0;
+    this.activePortHubs = 0;
+    this.hasModularPortPiece = false;
     this.powerSourceCount = 0;
     this.utilSourceMw = 0;
     this.utilitySites.length = 0;
@@ -2946,12 +3046,23 @@ function isRootNetworkAnchor(t: Tile): boolean {
     st === 'dock' ||
     st === 'ferry_terminal' ||
     st === 'airdock' ||
+    st === 'airfield' ||
+    st === 'air_terminal' ||
+    st === 'regional_airport' ||
+    st === 'international_airport' ||
+    st === 'cruise_terminal' ||
+    st === 'cruise_pier' ||
     st === 'transit_depot' ||
+    st === 'tour_bus_depot' ||
     st === 'metro_station' ||
     st === 'train_station' ||
     st === 'grand_central' ||
     st === 'grand_central_hall' ||
+    st === 'rail_transfer_yard' ||
+    st === 'gondola_station' ||
+    st === 'funicular_station' ||
     st === 'cargo_seaport' ||
+    st === 'cargo_quay' ||
     st === 'spaceport' ||
     hasSubwayStation(t)
   );
@@ -4160,6 +4271,8 @@ export function evaluateCitySystems(
             st === 'grand_central_hall' ||
             st === 'freight_depot' ||
             st === 'cargo_seaport' ||
+            st === 'cargo_quay' ||
+            st === 'rail_transfer_yard' ||
             st === 'transit_portal' ||
             deck?.kind === 'el_rail' ||
             deck?.kind === 'hsr' ||
@@ -4266,6 +4379,10 @@ export function evaluateCitySystems(
         st === 'gondola_station' ||
         st === 'funicular_station' ||
         st === 'cargo_seaport' ||
+        st === 'cargo_quay' ||
+        st === 'cruise_pier' ||
+        st === 'airfield' ||
+        st === 'air_terminal' ||
         st === 'spaceport' ||
         hasSubwayStation(t)
       ) {
@@ -4341,7 +4458,7 @@ export function evaluateCitySystems(
             arr.push(t);
             ferryTerminalsByCiv.set(oid, arr);
           }
-        } else if (st === 'cargo_seaport') {
+        } else if (st === 'cargo_seaport' || st === 'cargo_quay') {
           const sg = stationStampGeom(t);
           stampField(sg.cx, sg.cy, scaleStampRadius(3, sg.rMult), pollGrid, 14 * cleanAirMult);
           stampField(sg.cx, sg.cy, scaleStampRadius(4, sg.svcRadMult), transitGrid, 45 * sg.svcPeakMult, oid);
@@ -4349,7 +4466,7 @@ export function evaluateCitySystems(
           const arr = seaportsByCiv.get(oid) ?? [];
           arr.push(t);
           seaportsByCiv.set(oid, arr);
-        } else if (st === 'freight_depot') {
+        } else if (st === 'freight_depot' || st === 'rail_transfer_yard') {
           const sg = stationStampGeom(t);
           stampField(sg.cx, sg.cy, scaleStampRadius(3, sg.rMult), pollGrid, 10 * cleanAirMult);
           stampField(sg.cx, sg.cy, scaleStampRadius(4, sg.svcRadMult), transitGrid, 40 * sg.svcPeakMult, oid);
@@ -4399,7 +4516,10 @@ export function evaluateCitySystems(
         if (
           st === 'international_airport' ||
           st === 'regional_airport' ||
+          st === 'airfield' ||
           st === 'cruise_terminal' ||
+          st === 'cruise_pier' ||
+          st === 'train_station' ||
           st === 'grand_central' ||
           st === 'grand_central_hall' ||
           st === 'gondola_station' ||
@@ -4415,6 +4535,7 @@ export function evaluateCitySystems(
           st === 'museum' ||
           st === 'art_museum' ||
           st === 'natural_history_museum' ||
+          st === 'gallery_loft' ||
           st === 'opera_house' ||
           st === 'stadium' ||
           st === 'arena' ||
@@ -6533,8 +6654,31 @@ export function evaluateCitySystems(
       }
 
       if (isWorkingRefinery(t)) acc.refineries++;
+      if ((t.structure === 'cargo_seaport' || t.structure === 'cargo_quay') && t.buildProgress >= 100 && !t.blockaded) {
+        acc.activePortHubs++;
+      }
+      if (
+        t.structure === 'cargo_quay' ||
+        t.structure === 'gantry_crane' ||
+        t.structure === 'rail_transfer_yard' ||
+        t.structure === 'container_yard' ||
+        t.structure === 'cruise_pier' ||
+        t.structure === 'cargo_seaport'
+      ) {
+        acc.hasModularPortPiece = true;
+      }
 
-      if (t.structure !== 'wall') {
+      const isNonBuildingProp =
+        t.structure === 'wall' ||
+        t.structure === 'ruins' ||
+        t.structure === 'seawall' ||
+        t.structure === 'canal_footbridge' ||
+        t.structure === 'nature_boardwalk' ||
+        t.structure === 'shore_boardwalk' ||
+        t.structure === 'war_memorial' ||
+        t.structure === 'mayors_statue';
+
+      if (!isNonBuildingProp) {
         acc.buildingsTotal++;
         if (t.powered) acc.poweredBuildings++;
         if (t.watered) acc.wateredBuildings++;
@@ -6554,7 +6698,9 @@ export function evaluateCitySystems(
       else if ((t.structure === 'office_tower' || t.structure === 'business_park') && t.buildProgress >= 80) acc.officeCount++;
       else if (t.structure === 'data_center' && t.buildProgress >= 80) acc.dataCenters++;
       else if (t.structure === 'pharma_lab' && t.buildProgress >= 80) acc.pharmaLabs++;
-      else if (t.structure === 'electronics_plant' && t.buildProgress >= 80) acc.electronicsPlants++;
+      else if ((t.structure === 'electronics_plant' || t.structure === 'semiconductor_fab') && t.buildProgress >= 80) {
+        acc.electronicsPlants++;
+      }
       else if (t.structure === 'power_plant' && t.buildProgress >= 80) {
         acc.powerPlants += powerPlantLotUnits(t);
         acc.powerSourceCount += 1;
@@ -6601,6 +6747,7 @@ export function evaluateCitySystems(
           ts === 'cathedral' ||
           ts === 'botanical_dome' ||
           ts === 'wonder' ||
+          ts === 'gallery_loft' ||
           isNightlifeVenue(ts)
         ) {
           acc.tourAttractions++;
@@ -6608,16 +6755,19 @@ export function evaluateCitySystems(
       }
 
       if (
-        t.structure === 'market' ||
-        t.structure === 'tavern' ||
-        t.structure === 'emporium' ||
-        t.structure === 'bistro' ||
-        t.structure === 'grocer' ||
-        t.structure === 'taproom' ||
-        t.structure === 'cocktail_bar' ||
-        t.structure === 'boutique_arcade' ||
-        t.structure === 'department_store' ||
-        t.structure === 'showroom'
+        !isVacant(t) &&
+        (t.structure === 'market' ||
+          t.structure === 'tavern' ||
+          t.structure === 'emporium' ||
+          t.structure === 'bistro' ||
+          t.structure === 'grocer' ||
+          t.structure === 'taproom' ||
+          t.structure === 'cocktail_bar' ||
+          t.structure === 'boutique_arcade' ||
+          t.structure === 'department_store' ||
+          t.structure === 'showroom' ||
+          t.structure === 'craft_market' ||
+          isNightlifeVenue(t.structure))
       ) {
         if (allowWearAndStock && (t.transitCoverage ?? 0) >= 80) {
           t.retailStock = clamp((t.retailStock ?? 50) + 14, 0, 100);
@@ -6633,7 +6783,7 @@ export function evaluateCitySystems(
 
       const { w: mw, h: mh } = getMultiTileSize(t);
       const ratio = lotAreaRatio(t.structure, mw, mh);
-      if (t.structure !== 'wall' && t.buildProgress >= 80) {
+      if (!isNonBuildingProp && t.buildProgress >= 80) {
         acc.rawPowerDemandUnits +=
           t.structure === 'data_center'
             ? 12 * Math.max(1, ratio)
@@ -6650,7 +6800,13 @@ export function evaluateCitySystems(
           ? ecoArcologyYield(ctx, t).jobs
           : Math.round(jobsProvidedBy(t.structure, t.level) * footprintMult);
       // A closed (vacant) shop, factory or office employs nobody, so jobs and wage tax follow.
-      const jobs = isVacant(t) ? 0 : shortage === 'road' ? Math.max(1, Math.round(baseJobs * 0.5)) : baseJobs;
+      const jobs = isVacant(t)
+        ? 0
+        : baseJobs === 0
+          ? 0
+          : shortage === 'road'
+            ? Math.max(1, Math.round(baseJobs * 0.5))
+            : baseJobs;
       acc.jobsAvailable += jobs;
       const utilMult =
         shortage === 'road'
@@ -6667,29 +6823,42 @@ export function evaluateCitySystems(
         zone === 'industrial' || t.structure === 'titan_foundry' ? nightMods.industrialDayMult : 1.0;
       // A closed workshop or factory makes no goods and a closed shop asks for none.
       if (!isVacant(t)) {
-        acc.goodsProduced += goodsOutputOf(t.structure, t.level) * footprintMult * utilMult * nightIndMult;
+        const readyForGoods = t.buildProgress >= 80 || getStructureZoneCategory(t.structure) !== 'industrial';
+        if (readyForGoods) {
+          acc.goodsProduced += goodsOutputOf(t.structure, t.level) * footprintMult * utilMult * nightIndMult;
+        }
         acc.goodsDemanded += goodsDemandOf(t.structure, t.level) * footprintMult;
+        const stc = t.structure;
         if (t.buildProgress >= 80 && t.powered) {
-          const stc = t.structure;
-          if (stc === 'food_plant' || stc === 'brewery') acc.chainFood += 10;
-          else if (stc === 'farm' || stc === 'granary') acc.chainFood += 4;
+          const chainWt = Math.max(1, Math.round(footprintMult));
+          if (stc === 'food_plant' || stc === 'brewery') acc.chainFood += 10 * chainWt;
+          else if (stc === 'hunting_lodge') acc.chainFood += 5 * chainWt;
+          else if (stc === 'farm' || stc === 'granary') acc.chainFood += 4 * chainWt;
           else if (stc === 'eco_arcology') acc.chainFood += ecoArcologyYield(ctx, t).foodUnits;
-          else if (stc === 'furniture_mill' || stc === 'lumber_camp') acc.chainTimber += 8;
-          else if (stc === 'steel_mill' || stc === 'auto_plant') acc.chainSteelAuto += 10;
-          else if (stc === 'semiconductor_fab') acc.chainCleanTech += 12;
-          else if (stc === 'electronics_plant' || stc === 'pharma_lab') acc.chainCleanTech += 8;
+          else if (stc === 'furniture_mill' || stc === 'lumber_camp') acc.chainTimber += 8 * chainWt;
+          else if (stc === 'steel_mill' || stc === 'auto_plant') acc.chainSteelAuto += 10 * chainWt;
+          else if (stc === 'titan_foundry') acc.chainSteelAuto += 12 * chainWt;
+          else if (stc === 'semiconductor_fab') acc.chainCleanTech += 12 * chainWt;
+          else if (stc === 'electronics_plant' || stc === 'pharma_lab' || stc === 'data_center') {
+            acc.chainCleanTech += 8 * chainWt;
+          }
         }
       }
 
-      if (zone === 'residential') {
+      if (zone === 'residential' || t.structure === 'loft_apartments' || t.structure === 'eco_arcology') {
         acc.resCount++;
-      } else if (zone === 'commercial') {
+      } else if (
+        zone === 'commercial' ||
+        t.structure === 'grand_hotel' ||
+        t.structure === 'craft_market' ||
+        isNightlifeVenue(t.structure)
+      ) {
         acc.comCount++;
         acc.comJobs += jobs;
       } else if (zone === 'industrial') {
         acc.indCount++;
         acc.indJobs += jobs;
-      } else if (t.structure !== 'wall') {
+      } else if (!isNonBuildingProp) {
         acc.civicFoodCount++;
         acc.civicFoodJobs += jobs;
       }
@@ -6876,8 +7045,8 @@ export function evaluateCitySystems(
     const avgWaste = acc.landTileCount > 0 ? Math.round(acc.wasteSum / acc.landTileCount) : 0;
     const avgRetailStock = acc.retailCount > 0 ? acc.retailStockSum / acc.retailCount : 0;
 
-    const goodsDemanded = Math.max(4, Math.round(safePop * 0.35 + acc.goodsDemanded));
-    const supplyChainPct = clamp(Math.round((acc.goodsProduced / goodsDemanded) * 100), 25, 160);
+    const popGoodsDemand = safePop <= 200 ? safePop * 0.16 : 32 + (safePop - 200) * 0.11;
+    const goodsDemanded = Math.max(4, Math.round(popGoodsDemand + acc.goodsDemanded));
     const nightBoost = (ordinances.night_markets ? 0.14 : 0) + (ordinances.nightlife_24h ? 0.1 : 0);
     const deliveryStockBoost = (avgRetailStock / 100) * 0.12;
     const crimeDrag = avgCrime >= 65 ? 0.8 : 1.0;
@@ -6892,10 +7061,30 @@ export function evaluateCitySystems(
     civ.supplyChainReport = spReport;
     const ecoEval = evaluateBusinessEcosystem(tiles, civ, acc.civOwnedTiles);
     civ.businessEcosystem = ecoEval.report;
+    let b2bGoodsBonus = 0;
+    for (const [pt, bonus] of ecoEval.tileBonuses.entries()) {
+      if (bonus.outputMult <= 1) continue;
+      const baseOut = goodsOutputOf(pt.structure, pt.level);
+      if (baseOut <= 0) continue;
+      const { w: pw, h: ph } = getMultiTileSize(pt);
+      const pRatio = lotAreaRatio(pt.structure, pw, ph);
+      const pMult = pRatio <= 1 ? 1 : pRatio * (pRatio >= 16 ? 1.25 : pRatio >= 9 ? 1.18 : 1.1);
+      const scaled = Math.round(baseOut * pMult * (bonus.outputMult - 1));
+      b2bGoodsBonus += Math.max(bonus.outputMult >= 1.15 ? 4 : 2, scaled);
+    }
+    const portImportGoodsBonus =
+      acc.activePortHubs > 0 && canAffordPortImports(civ)
+        ? Math.round(
+            getEnabledPortImportCommodities(civ).length * 14 * (1 + Math.max(0, acc.activePortHubs - 1) * 0.35)
+          )
+        : 0;
+    const domesticGoodsProduced = acc.goodsProduced + b2bGoodsBonus;
+    const totalGoodsProduced = domesticGoodsProduced + portImportGoodsBonus;
+    const supplyChainPct = clamp(Math.round((totalGoodsProduced / goodsDemanded) * 100), 25, 160);
     const varietyRetailBoost = 1 + Math.max(0, ecoEval.report.commodityVarietyMult - 1) * 0.5;
     const retailMult = Number(
       clamp(
-        (0.72 + Math.min(1.3, acc.goodsProduced / goodsDemanded) * 0.28 + nightBoost + deliveryStockBoost) *
+        (0.72 + Math.min(1.3, totalGoodsProduced / goodsDemanded) * 0.28 + nightBoost + deliveryStockBoost) *
           crimeDrag *
           nightMods.commercialNightMult *
           spReport.spatialSupplyMult *
@@ -6989,8 +7178,11 @@ export function evaluateCitySystems(
     const powerCapacity = peakReport.effectivePowerCap;
     const powerLoadPct = peakReport.powerLoadPct;
 
+    if (acc.hasModularPortPiece) {
+      refreshCivSeaport(civ, tiles, acc.civOwnedTiles);
+    }
     const neighborContracts = evaluateNeighborContracts(borderConnections, civ, {
-      goodsProduced: acc.goodsProduced,
+      goodsProduced: domesticGoodsProduced,
       goodsDemanded,
       poweredPct,
     });
@@ -7005,7 +7197,7 @@ export function evaluateCitySystems(
     const seaportExport = computeSeaportExportReport(
       ctx,
       civ,
-      acc.goodsProduced,
+      domesticGoodsProduced,
       goodsDemanded,
       seaportGoldMult,
       seaportsByCiv.get(civ.id) ?? []
@@ -7086,7 +7278,7 @@ export function evaluateCitySystems(
           population: safePop,
           comJobs: acc.comJobs,
           indJobs: acc.indJobs,
-          goodsProduced: acc.goodsProduced,
+          goodsProduced: totalGoodsProduced,
           avgLandValue,
           highValueTileCount: acc.highValueTileCount,
           retailMult,
@@ -7143,7 +7335,7 @@ export function evaluateCitySystems(
         sector: 'Industrial',
         structures: acc.indCount,
         jobsOrCap: `${acc.indJobs} jobs`,
-        utilityPct: `${Math.round(acc.goodsProduced)} goods`,
+        utilityPct: `${Math.round(totalGoodsProduced)} goods`,
         efficiency: `${avgPollution} smog`,
       },
       {
@@ -7207,7 +7399,8 @@ export function evaluateCitySystems(
       indJobs: acc.indJobs,
       employmentPct,
       staffingMult: Number(staffingMult.toFixed(2)),
-      goodsProduced: Number(acc.goodsProduced.toFixed(1)),
+      goodsProduced: Number(totalGoodsProduced.toFixed(1)),
+      domesticGoodsProduced: Number(domesticGoodsProduced.toFixed(1)),
       goodsDemanded,
       supplyChainPct,
       retailMult,

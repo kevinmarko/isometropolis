@@ -480,9 +480,14 @@ export function isAltPowerPlant(st: StructureType): boolean {
   return (
     st === 'gas_plant' ||
     st === 'wind_turbine' ||
+    st === 'offshore_wind' ||
     st === 'solar_farm' ||
+    st === 'heliostat_tower' ||
     st === 'nuclear_plant' ||
-    st === 'plasma_gasifier'
+    st === 'plasma_gasifier' ||
+    st === 'flood_dam' ||
+    st === 'eco_arcology' ||
+    st === 'incinerator'
   );
 }
 

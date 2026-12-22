@@ -464,7 +464,7 @@ function finalizeBucketMetrics(accum: NeighborhoodBucketAccum, citywideHistoric 
   let status: NeighborhoodStatus = 'balanced';
   if (blightPct >= 35) {
     status = 'blighted';
-  } else if (avgLandValue >= 76 && affordabilityPct < 42) {
+  } else if (accum.residentialCount > 0 && avgLandValue >= 76 && affordabilityPct < 42) {
     status = 'affordability_squeeze';
   } else if (heritageScore >= 48 && blightPct < 25) {
     status = 'heritage_quarter';

@@ -3,6 +3,7 @@ import { LOT_DESIGN_COST } from '../sim/engine.ts';
 import { SoundEngine } from '../audio.ts';
 import { CASINO_THEME_DEFS } from '../sim/nightlife.ts';
 import {
+  REZONE_CONVERSION_MIN_DEMAND,
   SKYSCRAPER_UPGRADE_MIN_DEMAND,
   ZONE_UPGRADE_MIN_DEMAND,
   computeCityAttractiveness,
@@ -42,7 +43,9 @@ import {
   getLandmarkUnlockStatus,
   getMultiTileSize,
   getStructureServiceRadius,
+  getStructureZoneCategory,
   getUnitVeterancyRank,
+  lotAreaRatio,
   isMilitaryTool,
   isMultiTile,
   isMultiTile2x2,
@@ -50,7 +53,6 @@ import {
   isSizableDecreeTool,
   isSizableLandfillTool,
   isWaterPipeEra,
-  eraWeight,
   SERVICE_RADIUS_GROWTH_PER_LEVEL,
   isViaductStation,
   ruinsLabel,
@@ -74,7 +76,7 @@ import { getStandingWith } from '../sim/diplomacy.ts';
 import { WorldState } from '../sim/engine.ts';
 import { generateCityHeadlines } from '../sim/newsTicker.ts';
 import { computeConstructionRate, formatConstructionInspectorSummary } from '../sim/construction.ts';
-import { vacantBuildingNotice } from '../sim/vacancy.ts';
+import { isVacant, vacantBuildingNotice } from '../sim/vacancy.ts';
 import {
   DEITY_ASPECT_DEFS,
   MEGA_WONDER_DEFS,
@@ -124,7 +126,7 @@ import { oilChipView, oilInspectorText, oilStockKey, refineryInspectorText } fro
 import { dockInspectorText, foodChipTitle, foodNetWithSources, lodgeInspectorText, shoalInspectorText } from './fishGameDisplay.ts';
 import { docksNearShoals, nearestFinishedDock, nearestShoalDistance } from '../sim/fishing.ts';
 import { HUNT_RANGE, deerNear, habitatCount, herdCap } from '../sim/hunting.ts';
-import { isSupplyChainStructure } from '../sim/supplyChain.ts';
+import { isStage3Commercial } from '../sim/supplyChain.ts';
 import { computeTreasuryPensionDrag } from '../sim/workforce.ts';
 import {
   SERVICE_MAX_LEVEL,
@@ -1829,13 +1831,23 @@ export class HudView {
     const surgeKey = tmKey?.activeEventSurges
       ? tmKey.activeEventSurges.map((v) => `${v.phase[0]}${v.ticksRemaining}`).join('')
       : '';
+    const taxPolicyKey = chosen.taxPolicy
+      ? `${chosen.taxPolicy.residentialTaxPct}/${chosen.taxPolicy.commercialTaxPct}/${chosen.taxPolicy.industrialTaxPct}/${chosen.taxPolicy.landValueTaxPct ?? 0}`
+      : '';
+    const fundingKey = chosen.serviceFunding
+      ? Object.values(chosen.serviceFunding).join(',')
+      : '';
+    const tradePolicyKey = `${chosen.coalTradePolicy ?? 'export'}:${chosen.oilTradePolicy ?? 'export'}:${Object.entries(chosen.portImports ?? {})
+      .filter(([, on]) => on)
+      .map(([k]) => k)
+      .join(',')}`;
     const metricsKey =
       `${state.totalTicks}:${state.renderDirtyVersion}:${chosen.id}:${chosen.era}:${chosen.population}:${chosen.housingCap}:` +
       `${Math.floor(chosen.food)}:${Math.floor(chosen.wood)}:${Math.floor(chosen.stone)}:${Math.floor(chosen.gold)}:${Math.floor(chosen.knowledge)}:${Math.floor(state.faith)}:${coalStockKey(chosen)}:${oilStockKey(chosen)}:` +
       `${state.infiniteMana ? 1 : 0}:${state.autoCycleDay ? 1 : 0}:${state.activeZoneDensity}:${state.activeRoadStyle}:` +
       `${chosen.deityAspect ?? ''}:${chosen.deityPerkTier ?? 0}:${chosen.festivalTimer ?? 0}:${rush.id}:${state.season}:${state.worldName}:${state.victory?.type ?? ''}:` +
       `${chosen.doctrine}:${chosen.militaryStance ?? ''}:${relicBits}:${state.invasions.length}:${activeInvId}:${activeInvUnits}:` +
-      `${chosen.taxRate}:${ordBits}:${budgetMask}:${deals?.length ?? 0}:${dealBits}:${chosen.bonds?.length ?? 0}:` +
+      `${chosen.taxRate}:${taxPolicyKey}:${ordBits}:${budgetMask}:${fundingKey}:${tradePolicyKey}:${deals?.length ?? 0}:${dealBits}:${chosen.bonds?.length ?? 0}:` +
       `${state.transitLines.length}:${state.chronicle.length}:${state.chronicle[0]?.id ?? 0}:${state.activeDilemma?.id ?? ''}:${state.pendingPetition?.id ?? ''}:${scKey}:${chosen.autoBuild ? 1 : 0}:` +
       `${wfKey?.laborers ?? 0}:${wfKey?.artisans ?? 0}:${wfKey?.scholarsEngineers ?? 0}:${wfKey?.highEraStaffingMult ?? 1}:${bottleneckCountKey}:` +
       `${dmKey?.youth ?? 0}:${dmKey?.workingAge ?? 0}:${dmKey?.seniors ?? 0}:${Math.round((dmKey?.pensionCostGold ?? 0) * 10)}:${Math.round((dmKey?.seniorCareDemandFactor ?? 1) * 10)}:` +
@@ -2059,8 +2071,10 @@ export class HudView {
     if (chosen.era < MAX_ERA) {
       const next = ERA_DEFS[(chosen.era + 1) as EraId];
       const lorePct = Math.min(100, (chosen.knowledge / next.knowledgeReq) * 100);
+      const popPct = next.popReq > 0 ? Math.min(100, (chosen.population / next.popReq) * 100) : 100;
+      const eraPct = Math.min(lorePct, popPct);
       this.eraProgressLabel.textContent = `Age ${chosen.era}→${next.id}: ${Math.floor(chosen.knowledge)}/${next.knowledgeReq} Lore · ${chosen.population}/${next.popReq} Pop`;
-      this.eraProgressBar.style.width = `${lorePct.toFixed(0)}%`;
+      this.eraProgressBar.style.width = `${eraPct.toFixed(0)}%`;
     } else {
       this.eraProgressLabel.textContent = `Age III Metropolis · Wonder ${chosen.wonderBuilt ? 'Built!' : 'Ready'}`;
       this.eraProgressBar.style.width = '100%';
@@ -2249,7 +2263,7 @@ export class HudView {
         <span><span aria-hidden="true">🛤️</span> Roads: <strong>${econ.counts.roads}</strong></span>
         <span><span aria-hidden="true">💼</span> Jobs: <strong>${econ.systems.jobsAvailable}</strong> (${esc(jobsCensusLabel)})</span>
         <span title="3-Tier Workforce: Laborers / Artisans (Schools &amp; Workshops) / Scholars &amp; Engineers (Academies &amp; Universities)"><span aria-hidden="true">🛠️</span> Tiers: <strong>${wf ? `${wf.laborers}L/${wf.artisans}A/${wf.scholarsEngineers}S` : `${econ.systems.workforce}W`}</strong></span>
-        <span title="High-Era Skilled Staffing (Office Towers, Mage Towers, Biodomes &amp; Spaceports)"><span aria-hidden="true">⚙️</span> Staffing: <strong>${esc(staffingLabel)}</strong></span>
+        <span title="High-Era Skilled Staffing (Office Towers, Data Centers, Pharma Labs, Electronics Plants, Semiconductor Fabs, Mage Towers, Biodomes &amp; Spaceports)"><span aria-hidden="true">⚙️</span> Staffing: <strong>${esc(staffingLabel)}</strong></span>
         <span title="Generational Cohorts: Youth / Working-Age / Seniors"><span aria-hidden="true">🧬</span> Cohorts: <strong>${demo ? `${demo.youthSharePct}%Y/${demo.workingSharePct}%W/${demo.seniorSharePct}%S` : '28%Y/60%W/12%S'}</strong></span>
         <span title="Treasury Pension Co-Pay (Gross outlay -${(demo?.pensionCostGold ?? 0).toFixed(1)}🪙/t; worker payroll offsets up to 80% when in surplus)"><span aria-hidden="true">🏦</span> Pensions: <strong>-${treasuryPension.toFixed(1)}🪙/t (${(demo?.netPensionBalanceGold ?? 0) >= 0 ? '+' : ''}${(demo?.netPensionBalanceGold ?? 0).toFixed(1)})</strong></span>
         <span><span aria-hidden="true">📦</span> Supply: <strong>${econ.systems.supplyChainPct}%</strong></span>
@@ -2257,8 +2271,8 @@ export class HudView {
         <span><span aria-hidden="true">⚡</span> Grid: <strong>${econ.systems.poweredPct}% (${powerLoadPct}% load)</strong></span>
         <span><span aria-hidden="true">🎓</span> Edu: <strong>${econ.systems.educationLevel}%</strong></span>
         <span><span aria-hidden="true">🚌</span> Transit: <strong>${econ.systems.transitPct}%</strong></span>
-        <span title="Arriving Visitors &amp; Net Tourism Gold across Airports, Cruise Ships, Ferries, Rail, Highways &amp; Skyports"><span aria-hidden="true">🧳</span> Tourists: <strong>${tour?.visitorsTotal ?? 0} (${tourNetGold >= 0 ? '+' : ''}${tourNetGold.toFixed(1)}🪙/t)</strong></span>
-        <span title="6-Gateway Tourist Arrivals: Airports, Cruise Ships, Ferries, Rail, Highways &amp; Skyports"><span aria-hidden="true">✈️</span> Gateways: <strong>✈️${tourGw.airport ?? 0} 🛳️${tourGw.cruise ?? 0} ⛴️${tourGw.ferry} 🚉${tourGw.grandCentral} 🛣️${tourGw.highway} 🎈${tourGw.airdock}</strong></span>
+        <span title="Arriving Visitors &amp; Net Tourism Gold across Airports, Cruise Ships, Ferries, Rail, Highways, Skyports &amp; Nature"><span aria-hidden="true">🧳</span> Tourists: <strong>${tour?.visitorsTotal ?? 0} (${tourNetGold >= 0 ? '+' : ''}${tourNetGold.toFixed(1)}🪙/t)</strong></span>
+        <span title="7-Gateway Tourist Arrivals: Airports, Cruise Ships, Ferries, Rail, Highways, Skyports &amp; Nature Reserves"><span aria-hidden="true">✈️</span> Gateways: <strong>✈️${tourGw.airport ?? 0} 🛳️${tourGw.cruise ?? 0} ⛴️${tourGw.ferry} 🚉${tourGw.grandCentral} 🛣️${tourGw.highway} 🎈${tourGw.airdock}${tourGw.nature ? ` 🌿${tourGw.nature}` : ''}</strong></span>
         <span title="Sightseeing Tour Bus Loops &amp; Hotel Occupancy (${tourEcon?.lodgingCapacity ?? 0} rooms)"><span aria-hidden="true">🚍</span> Tour Loops: <strong>${tourBusLoops}</strong> · 🏨 <strong>${hotelOccPct}%</strong></span>
         <span title="Evening Entertainment &amp; Tavern/Venue Spending. Powered clubs, bars, markets and casinos earn a bonus when 3+ stand within 4 tiles of each other (a neon district)."><span aria-hidden="true">🌙</span> Nightlife: <strong>+${(tour?.nightlifeGold ?? 0).toFixed(1)}🪙/t${tour?.isNightlifeActive ? ' (Live)' : ''}</strong>${(tour?.nightlifeVenueCount ?? 0) > 0 ? ` · ${tour?.nightlifeVenueCount} venue${tour?.nightlifeVenueCount === 1 ? '' : 's'}${(tour?.neonDistricts ?? 0) > 0 ? ` · 🌃 ${tour?.neonDistricts} neon district${tour?.neonDistricts === 1 ? '' : 's'}` : ''}` : ''}</span>
         <span title="${unslottedRelics > 0 ? `${unslottedRelics} uncurated Relic(s) ready in Vault — exhibit in a Museum, Art Gallery, Natural History Museum or Cathedral!` : 'Discovered Relics &amp; Active 2+/3-Piece Landmark Set Bonuses'}"><span aria-hidden="true">🏺</span> Relics: <strong>${arch?.artifacts.length ?? 0} (${arch?.activeSetCount ?? 0} sets)</strong>${unslottedRelics > 0 ? ' ✨' : ''}</span>
@@ -2540,11 +2554,7 @@ export class HudView {
         : null;
     const roadTierLabel =
       tile.structure === 'road'
-        ? tile.level >= 3
-          ? 'Lv.3'
-          : tile.level === 2
-            ? 'Lv.2'
-            : 'Lv.1'
+        ? `Lv.${Math.max(1, Math.round(tile.level || 1))}`
         : '';
     const tierText =
       tile.level > 1 || tile.structure === 'house' || tile.structure === 'farm' || tile.structure === 'market'
@@ -2603,24 +2613,32 @@ export class HudView {
     const densityRoman = tile.zoneDensity === 1 ? 'I' : tile.zoneDensity === 2 ? 'II' : 'III';
     const zoneText =
       tile.zone === 'none' ? 'Unzoned' : `${ZONE_META[tile.zone].label} · Density ${densityRoman}`;
-    const baseHousing = STRUCTURE_DEFS[tile.structure].housing;
-    let tileHousing = baseHousing;
-    if (tile.structure === 'house') tileHousing += (eraWeight(tile.structureEra) - 1) * 2 + (tile.level - 1) * 3;
-    else if (tile.structure === 'townhouse') tileHousing += (eraWeight(tile.structureEra) - 1) * 2 + (tile.level - 1) * 5;
-    else if (tile.structure === 'villa') tileHousing += (eraWeight(tile.structureEra) - 1) * 2 + (tile.level - 1) * 4;
-    else if (tile.structure === 'apartment') tileHousing += (eraWeight(tile.structureEra) - 1) * 4 + (tile.level - 1) * 8;
-    else if (baseHousing > 0 && tile.level > 1) tileHousing += (tile.level - 1) * 2;
+    const perCellHousing = tileHousingCapacity(tile);
     const { w: tileW, h: tileH } = getMultiTileSize(tile);
     const tileArea = tileW * tileH;
-    if (tileHousing > 0 && isMultiTile(tile) && !isMegaWonder(tile.structure) && getFixedMultiTileDims(tile.structure) === null) {
-      const bonus = tileArea >= 16 ? 1.32 : tileArea >= 9 ? 1.22 : tileArea >= 4 ? 1.15 : 1;
-      tileHousing = Math.round(tileHousing * bonus) * tileArea;
-    } else if (tileHousing > 0 && isMultiTile(tile) && isMultiTile2x2(tile.structure)) {
-      tileHousing = Math.round(tileHousing);
-    }
-    const fMult = tileArea <= 1 ? 1 : tileArea * (tileArea >= 16 ? 1.25 : tileArea >= 9 ? 1.18 : 1.1);
-    const tileJobs =
-      tile.structure === 'none' ? 0 : Math.round(jobsProvidedBy(tile.structure, tile.level) * fMult);
+    const isMergedMultiHousing =
+      tileArea > 1 &&
+      isMultiTile(tile) &&
+      tile.structure !== 'campus_dorm' &&
+      !isMultiTile2x2(tile.structure) &&
+      !isMegaWonder(tile.structure) &&
+      getFixedMultiTileDims(tile.structure) === null;
+    const tileHousing = perCellHousing > 0 ? (isMergedMultiHousing ? perCellHousing * tileArea : perCellHousing) : 0;
+    const jobRatio = lotAreaRatio(tile.structure, tileW, tileH);
+    const fMult = jobRatio <= 1 ? 1 : jobRatio * (jobRatio >= 16 ? 1.25 : jobRatio >= 9 ? 1.18 : 1.1);
+    const baseTileJobs =
+      tile.structure === 'none'
+        ? 0
+        : tile.structure === 'eco_arcology'
+          ? ecoArcologyYield(state, tile).jobs
+          : Math.round(jobsProvidedBy(tile.structure, tile.level) * fMult);
+    const tileJobs = isVacant(tile)
+      ? 0
+      : baseTileJobs === 0
+        ? 0
+        : tile.missingUtility === 'road'
+          ? Math.max(1, Math.round(baseTileJobs * 0.5))
+          : baseTileJobs;
     const housingInfo = tileHousing > 0 ? ` · +${tileHousing} Housing` : '';
     const housingJobsParts: string[] = [];
     if (tileHousing > 0) housingJobsParts.push(`🏠 ${tileHousing} Housing`);
@@ -2643,7 +2661,8 @@ export class HudView {
               const rank = getUnitVeterancyRank(u.xp ?? 0);
               const stars = rank >= 2 ? ' ★★' : rank === 1 ? ' ★' : '';
               const supplyTag = u.inSupply === false && !u.isRaider ? ' [Low Supply]' : '';
-              return `${u.role}${stars}${ownerName ? ` (${ownerName})` : ''}${supplyTag}`;
+              const roleLabel = u.role.replace(/_/g, ' ').replace(/\b\w/g, (m) => m.toUpperCase());
+              return `${roleLabel}${stars}${ownerName ? ` (${ownerName})` : ''}${supplyTag}`;
             })
             .join(', ')
         : 'None';
@@ -2685,7 +2704,11 @@ export class HudView {
       tile.structure !== 'quay' &&
       tile.buildProgress >= 100
         ? tile.missingUtility === 'road'
-          ? '🚫 Disconnected from Road (-45% cap)'
+          ? tileHousing > 0
+            ? '🚫 Disconnected from Road (-45% cap)'
+            : tileJobs > 0
+              ? '🚫 Disconnected from Road (-50% jobs)'
+              : '🚫 Disconnected from Road'
           : tile.missingUtility === 'water'
             ? '💧 Needs Aqueduct / Water Main'
             : tile.missingUtility === 'power'
@@ -2707,7 +2730,7 @@ export class HudView {
             <span>${diag.hasCivicAura ? '✅' : '⚪'} Aura</span>
             <span>${diag.hasPower ? '⚡' : '⚪'} Power</span>
           </div>
-          <div class="insp-k">${esc(diag.nextHint)} (Land Val ${diag.landValue} · Smog ${diag.pollution})</div>
+          <div class="insp-k">${esc(diag.nextHint)}${tile.zone === 'industrial' || getStructureZoneCategory(tile.structure) === 'industrial' ? '' : ` (Land Val ${diag.landValue} · Smog ${diag.pollution})`}</div>
           ${tile.missingUtility === 'job' && utilityNotice ? `<div class="insp-k">${esc(utilityNotice)}</div>` : ''}
         </div>`
       : utilityNotice
@@ -2735,12 +2758,19 @@ export class HudView {
           const inUpgradeHold = tile.structure !== 'none' && isInUpgradeGrace(tile, state.paceYear);
           const declining = poorSpot && !inGrace && shouldDecline(des.score, tierNow, des.inputs.demand);
           const heldByDemand = poorSpot && !inGrace && !declining;
-          const nextUpDemand = tierNow >= 2 ? SKYSCRAPER_UPGRADE_MIN_DEMAND : ZONE_UPGRADE_MIN_DEMAND;
+          const tileCat = tile.structure !== 'none' ? getStructureZoneCategory(tile.structure) : 'none';
+          const isRezoneHere =
+            tileCat !== 'none' &&
+            tileCat !== tile.zone &&
+            !(tile.zone === 'industrial' && (tileCat === 'commercial' && (tile.structure === 'office_tower' || tile.structure === 'data_center' || tile.structure === 'business_park')));
+          const nextUpDemand = isRezoneHere
+            ? REZONE_CONVERSION_MIN_DEMAND
+            : tierNow >= 2 || tile.structure === 'workshop'
+              ? SKYSCRAPER_UPGRADE_MIN_DEMAND
+              : ZONE_UPGRADE_MIN_DEMAND;
           const waitingForDemand =
             tile.structure !== 'none' &&
-            curDensityTier > 0 &&
-            curDensityTier < tile.zoneDensity &&
-            des.tier > curDensityTier &&
+            (isRezoneHere || (curDensityTier > 0 && curDensityTier < tile.zoneDensity && des.tier > curDensityTier)) &&
             des.inputs.demand < nextUpDemand;
           const note = preserved
             ? '🏛️ Historic protection active — shielded from automatic redevelopment.'
@@ -2761,7 +2791,18 @@ export class HudView {
           const allowedTier = highestSupportedTier(state, state.getCiv(tile.ownerCivId) ?? state.getChosenCiv(), tile.x, tile.y, tile.zoneDensity);
           const allowed = (des.tier < allowedTier ? des.tier : allowedTier) as 1 | 2 | 3;
           const tiers = explainTierDemand(state, tile, des, allowed, getCivTierMix(state, tile.ownerCivId));
-          const tierName = (n: number): string => (n === 3 ? 'High-rise' : n === 2 ? 'Mid-rise' : 'Low-rise');
+          const tierName = (n: number): string =>
+            tile.zone === 'industrial'
+              ? n === 3
+                ? 'Heavy plants'
+                : n === 2
+                  ? 'Mid-size plants'
+                  : 'Small workshops'
+              : n === 3
+                ? 'High-rise'
+                : n === 2
+                  ? 'Mid-rise'
+                  : 'Low-rise';
           const tierRows = tiers
             .filter((td) => td.tier <= allowed)
             .map((td) => {
@@ -2773,7 +2814,7 @@ export class HudView {
             .join('');
           const tierHtml =
             allowed >= 2
-              ? `<div class="insp-k insp-tier-head">${esc(densityHeadline(tiers, allowed, tile.zoneDensity))}</div>${tierRows}`
+              ? `<div class="insp-k insp-tier-head">${esc(densityHeadline(tiers, allowed, tile.zoneDensity, des.zone))}</div>${tierRows}`
               : '';
           return `<div class="insp-upgrade insp-market">
           <div class="insp-k">🏙️ Market demand for this lot: <strong>${des.score}</strong>/100</div>
@@ -2787,7 +2828,7 @@ export class HudView {
 
     const ownerCiv = tile.ownerCivId !== null ? state.getCiv(tile.ownerCivId) : undefined;
     const seaportSummary =
-      tile.structure === 'cargo_seaport' && ownerCiv
+      (tile.structure === 'cargo_seaport' || tile.structure === 'cargo_quay') && ownerCiv
         ? computeEconomyBreakdown(state, ownerCiv, getLatestCitySystemsReport(state, ownerCiv.id)).systems.seaportExport
         : null;
     const megaWonderDef = isMegaWonder(tile.structure) ? MEGA_WONDER_DEFS[tile.structure] : null;
@@ -3051,7 +3092,12 @@ export class HudView {
       (tile.eventSurgeLoad ?? 0) > 0 && !roadHtml
         ? `<span class="insp-k">🏟️ Event Surge</span><span class="insp-v">+${tile.eventSurgeLoad}% post-event egress load</span>`
         : '';
-    const staffingStructureKey = tile.structure === 'business_park' ? 'office_tower' : tile.structure;
+    const staffingStructureKey =
+      tile.structure === 'business_park'
+        ? 'office_tower'
+        : tile.structure === 'semiconductor_fab'
+          ? 'electronics_plant'
+          : tile.structure;
     const staffingEntry = ownerCiv?.workforce?.staffingBottlenecks.find(
       (b) => b.structure === staffingStructureKey
     );
@@ -3295,8 +3341,8 @@ export class HudView {
     if ((tile.transitCoverage ?? 0) >= 20) serviceBadges.push(`🚌${tile.transitCoverage}%`);
     if (isResTarget && (tile.educationAccess ?? 0) >= 20) serviceBadges.push(`🎓${tile.educationAccess}%`);
     const serviceSummary = serviceBadges.length > 0 ? serviceBadges.join(' ') : 'Basic';
-    const isShop = tile.structure === 'market' || tile.structure === 'tavern' || tile.structure === 'emporium';
-    const showSupplyStatus = tile.buildProgress >= 80 && isSupplyChainStructure(tile.structure);
+    const isShop = isStage3Commercial(tile.structure);
+    const showSupplyStatus = tile.buildProgress >= 80 && isShop;
     const supplyInspectorRow = showSupplyStatus
       ? `<span class="insp-k">📦 Supply:</span><span class="insp-v"> ${
           tile.stockout || tile.blockaded
@@ -3713,8 +3759,10 @@ export class HudView {
       distNeighReport && ((distNeighReport.emergentTraits?.length ?? 0) > 0 || (distNeighReport.housingPressurePct ?? 0) > 0)
         ? `${(distNeighReport.emergentTraits ?? []).map((tr) => `${tr.icon}${tr.label}`).join(' · ')}${(distNeighReport.emergentTraits?.length ?? 0) > 0 ? ' · ' : ''}Housing Pressure ${distNeighReport.housingPressurePct ?? 0}% (Commute ×${(distNeighReport.commuterDemandMult ?? 1).toFixed(2)})`
         : '';
+    const formatTokenLabel = (raw: string): string =>
+      raw.replace(/_/g, ' ').replace(/\b\w/g, (m) => m.toUpperCase());
     const detailRows = [
-      row('Terrain / Elev', `${esc(tile.terrain)} · Lv ${tile.elevation}`),
+      row('Terrain / Elev', `${esc(formatTokenLabel(tile.terrain))} · Lv ${tile.elevation}`),
       tile.ownerCivId === state.chosenCivId ? row('Realm', esc(owner)) : '',
       row(
         'District',
@@ -3736,7 +3784,9 @@ export class HudView {
         : '',
       // A coal seam or oil field, or the mine or derrick on one, is named in the main list above ("Coal seam (N)" / "Seam exhausted" / "Oil field (N)" / "Field exhausted").
       // (A fish shoal is named in the main list too, and a stray fish node on land is inert, so neither shows a raw "fish (60)" here.)
-      tile.resourceNode !== 'none' && tile.resourceNode !== 'fish' && !coalSeamText && !oilFieldText ? row('Resources', `${tile.resourceNode} (${tile.resourceAmount})`) : '',
+      tile.resourceNode !== 'none' && tile.resourceNode !== 'fish' && !coalSeamText && !oilFieldText
+        ? row('Resources', `${tile.resourceNode} (${tile.resourceAmount})`)
+        : '',
       row('Living Nearby', esc(unitSummary)),
       terrainEffectsText(state, nearbyUnits, tile) ? row('Terrain Effects', esc(terrainEffectsText(state, nearbyUnits, tile))) : '',
     ].join('');

@@ -2306,6 +2306,8 @@ export interface BusinessEcosystemReport {
   hospitalityFootfallBonusPct: number;
   /** Area-weighted average commercial output multiplier from business ecosystem & tourist stroll bonuses (1.0..1.45). */
   weightedOutputMult?: number;
+  /** Area-weighted average Stage 2 industrial processor output multiplier from B2B links (1.0..1.45). */
+  weightedProcessorMult?: number;
   /** Count of B2B/retail links satisfied via an active logistics hub relay. */
   hubRelayedCount?: number;
   /** Count of buyers left unlinked because no supplier was within direct or hub reach. */

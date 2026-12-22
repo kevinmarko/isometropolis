@@ -1071,7 +1071,7 @@ function addPortStructure(
     const arr = docksByCiv.get(t.ownerCivId) ?? [];
     arr.push(t);
     docksByCiv.set(t.ownerCivId, arr);
-  } else if (t.structure === 'cargo_seaport' && isMultiTilePrimary(t)) {
+  } else if ((t.structure === 'cargo_seaport' || t.structure === 'cargo_quay' || t.structure === 'cruise_pier') && isMultiTilePrimary(t)) {
     const arr = seaportsByCiv.get(t.ownerCivId) ?? [];
     arr.push(t);
     seaportsByCiv.set(t.ownerCivId, arr);
@@ -1110,7 +1110,7 @@ export function evaluateNavalBlockades(ctx: WorldContext, census?: StructureCens
   }
 
   const isBlockadablePort = (st: StructureType): boolean =>
-    st === 'dock' || st === 'cargo_seaport' || st === 'ferry_terminal';
+    st === 'dock' || st === 'cargo_seaport' || st === 'cargo_quay' || st === 'cruise_pier' || st === 'ferry_terminal';
 
   if (census) {
     for (const t of census.staleBlockaded) {
@@ -1211,7 +1211,7 @@ export function evaluateNavalBlockades(ctx: WorldContext, census?: StructureCens
       for (let dy = 0; dy < mh; dy++) {
         for (let dx = 0; dx < mw; dx++) {
           const cell = ctx.tiles[port.y + dy]?.[port.x + dx];
-          if (cell && cell.structure === 'cargo_seaport') {
+          if (cell && (cell.structure === 'cargo_seaport' || cell.structure === 'cargo_quay' || cell.structure === 'cruise_pier')) {
             cell.blockaded = blocked;
           }
         }

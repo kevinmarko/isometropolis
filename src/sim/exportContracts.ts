@@ -235,13 +235,13 @@ export function refreshExportContracts(civ: Civilization, totalTicks: number): E
     }
   }
 
-  const epoch = Math.floor(Math.max(0, totalTicks) / 24);
+  const tickStamp = Math.max(0, Math.floor(totalTicks));
   for (let i = 0; i < CHAIN_OFFER_TEMPLATES.length; i++) {
     const tpl = CHAIN_OFFER_TEMPLATES[i];
     if (activeOrAvailChains.has(tpl.chain)) continue;
     const scale = 1 + Math.min(2, Math.max(0, civ.era - 1)) * 0.25;
     kept.push({
-      id: `exp-${civ.id}-${tpl.chain}-${epoch}`,
+      id: `exp-${civ.id}-${tpl.chain}-${tickStamp}`,
       title: tpl.title,
       chain: tpl.chain,
       commodity: tpl.commodity,
