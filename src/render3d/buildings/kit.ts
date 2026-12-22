@@ -284,20 +284,14 @@ export class Frame {
   p(u: number, y: number, v: number): V3 {
     return [this.cx + u * this.Ux + v * this.Vx, this.y0 + y, this.cz + u * this.Uz + v * this.Vz];
   }
-  box(bat: GeoBatch, u: number, y: number, v: number, su: number, sy: number, sv: number, col: RGB, opts: { top?: RGB; noBottom?: boolean; e?: number; rotY?: number; baseAo?: number } = {}): void {
+  box(bat: GeoBatch, u: number, y: number, v: number, su: number, sy: number, sv: number, col: RGB, opts: { top?: RGB; noBottom?: boolean; e?: number; rotY?: number } = {}): void {
     const q = this.p(u, y, v);
     let side = col, top = opts.top;
-    let baseAo = opts.baseAo;
     if (this.isSolid(bat) && !opts.e && !this.plain) {
       side = gradeCol(this.cx, this.cz, col, 'wall');
       top = gradeCol(this.cx, this.cz, top ?? col, flatRole(y + sy));
-      if (baseAo === undefined && y <= 0.04 && sy >= 0.08) {
-        const lum = 0.2126 * side[0] + 0.7152 * side[1] + 0.0722 * side[2];
-        const k = Math.min(1, Math.max(0.25, (lum - 0.08) / 0.35));
-        baseAo = 1 - 0.12 * k;
-      }
     }
-    bat.box(q[0], q[1], q[2], this.odd ? sv : su, sy, this.odd ? su : sv, side, { noBottom: true, ...opts, top, baseAo });
+    bat.box(q[0], q[1], q[2], this.odd ? sv : su, sy, this.odd ? su : sv, side, { noBottom: true, ...opts, top });
   }
   /** Box from local rect corners. */
   rbox(bat: GeoBatch, u0: number, v0: number, u1: number, v1: number, y: number, h: number, col: RGB, opts: { top?: RGB; e?: number } = {}): void {
