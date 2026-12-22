@@ -266,7 +266,7 @@ describe('water shader wiring', () => {
     const f = patchedFragment();
     // foam
     expect(f).toContain('vec3 cFoam = pow(vec3(0.975, 0.996, 0.994), vec3(2.2));');
-    expect(f).toContain('float foamAmt = clamp(max(foamCore * 0.92, foamRim * (0.76 + 0.24 * laceBreak)) + wash * 0.72 + surfCrests, 0.0, 0.96);');
+    expect(f).toContain('float foamAmt = clamp(max(foamCore * 0.92, foamRim * (0.76 + 0.24 * laceBreak)) + wash * 0.72 + surfCrests + stormWhitecaps, 0.0, 0.96);');
     expect(f).toContain('vec3 cFoamLit = mix(cFoamDay, cFoam * vec3(0.44, 0.56, 0.80), uNight);');
     expect(f).toContain('wc = mix(wc, cFoamLit, foamVis);');
     // depth ramp breakpoints

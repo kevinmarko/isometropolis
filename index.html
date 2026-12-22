@@ -841,8 +841,9 @@
                 </div>
               </details>
               <details class="smart-subpalette">
-                <summary>🎓 Education &amp; Campus (8)</summary>
+                <summary>🎓 Education &amp; Campus (9)</summary>
                 <div role="toolbar" focusgroup="toolbar wrap" aria-label="Education and college campus" aria-controls="city-canvas" class="tool-group">
+                  <button type="button" data-tool="civ_high_school" aria-pressed="false" title="High School (Age II+, drag 1×1–4×4, r=14)"><span class="t-ico">🎒</span><span class="t-lbl">High School</span></button>
                   <button type="button" data-tool="civ_library" aria-pressed="false" title="Public Library (drag 1×1–4×4, Lv 1–4)"><span class="t-ico">📖</span><span class="t-lbl">Library</span></button>
                   <button type="button" data-tool="civ_campus_dorm" aria-pressed="false" title="Student Dormitory (Age II+, drag 1×1–4×4)"><span class="t-ico">🏠</span><span class="t-lbl">Dorm Hall</span></button>
                   <button type="button" data-tool="civ_science_hall" aria-pressed="false" title="Science &amp; Research Hall (Age II+, drag 1×1–4×4, Lv 1–4)"><span class="t-ico">🔬</span><span class="t-lbl">Science Hall</span></button>
@@ -1192,6 +1193,18 @@
                   <button type="button" data-park-cap-style="plaza_garden" aria-pressed="false">⛲ Plaza Garden</button>
                 </div>
               </div>
+              <div id="reuse-target-card" class="road-picker-card picker-float" hidden>
+                <div class="road-picker-head">
+                  <span id="reuse-target-label" class="density-picker-lbl">Adapt Old Building Into</span>
+                  <span id="reuse-target-meta" class="road-picker-meta"></span>
+                </div>
+                <div id="reuse-target-toolbar" class="hud-toolbar road-style-btns" role="toolbar" focusgroup="toolbar wrap" aria-labelledby="reuse-target-label" aria-controls="city-canvas">
+                  <button type="button" data-reuse-target="auto" aria-pressed="true" title="Automatically pick Gallery (near Heritage), Craft Market (near Water), or Lofts">✨ Auto</button>
+                  <button type="button" data-reuse-target="loft_apartments" aria-pressed="false" title="Convert into Loft Apartments (40 gold · Housing)"><span>🏠 Lofts</span><span class="reuse-fee-pill">40🪙</span></button>
+                  <button type="button" data-reuse-target="gallery_loft" aria-pressed="false" title="Convert into Warehouse Gallery (60 gold · Culture &amp; Tourism)"><span>🖼️ Gallery</span><span class="reuse-fee-pill">60🪙</span></button>
+                  <button type="button" data-reuse-target="craft_market" aria-pressed="false" title="Convert into Craft Market (50 gold · Shop Jobs &amp; Tourism)"><span>🧺 Market</span><span class="reuse-fee-pill">50🪙</span></button>
+                </div>
+              </div>
               <div id="casino-theme-card" class="road-picker-card picker-float" hidden>
                 <div class="road-picker-head">
                   <span id="casino-picker-label" class="density-picker-lbl">Casino Resort Design</span>
@@ -1268,23 +1281,41 @@
             <button type="button" id="btn-draft-exit" class="mini-btn" title="Pause/resume Master Plan sketch mode (keeps staged ghosts until cleared or committed) (⇧P)">✕ Pause (⇧P)</button>
           </div>
           <div id="photo-mode-bar" class="photo-mode-bar" hidden>
-            <strong>📷 Postcard Photo Mode</strong>
-            <button type="button" class="mini-btn" data-photo-time="0.28">☀️ Noon</button>
-            <button type="button" class="mini-btn" data-photo-time="0.72">🌇 Golden Hour</button>
-            <button type="button" class="mini-btn" data-photo-time="0.92">🌃 Night</button>
-            <button type="button" id="btn-photo-tiltshift" class="mini-btn" aria-pressed="false" title="Toggle miniature tilt-shift blur">🔭 Tilt-Shift</button>
-            <button type="button" id="btn-photo-orbit" class="mini-btn" aria-pressed="false" title="Slowly orbit the camera around the city">🔄 Orbit</button>
-            <label class="visually-hidden" for="photo-filter-select">Photo color filter</label>
-            <select id="photo-filter-select" class="mini-btn" title="Choose color filter preset">
-              <option value="none">🎨 Filter: None</option>
-              <option value="golden">🌇 Golden Film</option>
-              <option value="noir">🎞️ Crisp Noir</option>
-              <option value="vintage">📜 Vintage Postcard</option>
-              <option value="blueprint">📐 Blueprint</option>
-            </select>
-            <button type="button" id="btn-photo-hide-bar" class="mini-btn" title="Hide Photo Mode controls (press H to toggle)">👁️ Hide (H)</button>
-            <button type="button" id="btn-photo-export" class="mini-btn">💾 Save PNG Postcard</button>
-            <button type="button" id="btn-photo-exit" class="mini-btn">✕ Exit (⇧C)</button>
+            <div class="photo-bar-row" role="group" aria-label="Scene and camera controls">
+              <strong>📷 Postcard Studio</strong>
+              <button type="button" class="mini-btn" data-photo-time="0.28">☀️ Noon</button>
+              <button type="button" class="mini-btn" data-photo-time="0.72">🌇 Golden Hour</button>
+              <button type="button" class="mini-btn" data-photo-time="0.92">🌃 Night</button>
+              <label class="photo-sun-wrap" for="photo-sun-slider" title="Scrub sun position smoothly across the full 24-hour cycle">
+                <span aria-hidden="true">🌤️</span>
+                <input type="range" id="photo-sun-slider" class="photo-sun-slider" min="0" max="1" step="0.005" value="0.28" aria-label="Sun time of day" />
+                <button type="button" id="photo-sun-label" class="mini-btn photo-sun-label" title="Click to return sun to live time">Live</button>
+              </label>
+              <button type="button" id="btn-photo-orbit" class="mini-btn" aria-pressed="false" title="Slowly orbit the camera around the city">🔄 Orbit</button>
+              <button type="button" id="btn-photo-yaw-reset" class="mini-btn" hidden title="Reset orbit angle to 0°">↺ 0°</button>
+              <label class="visually-hidden" for="photo-season-select">Photo season override</label>
+              <select id="photo-season-select" class="mini-btn" title="Override season instantly for this photo">
+                <option value="live">🗓️ Season: Live</option>
+                <option value="Spring">🌸 Spring</option>
+                <option value="Summer">☀️ Summer</option>
+                <option value="Autumn">🍂 Autumn</option>
+                <option value="Winter">❄️ Winter</option>
+              </select>
+            </div>
+            <div class="photo-bar-row" role="group" aria-label="Frame and export controls">
+              <button type="button" id="btn-photo-tiltshift" class="mini-btn" aria-pressed="false" title="Toggle miniature tilt-shift blur">🔭 Tilt-Shift</button>
+              <label class="visually-hidden" for="photo-filter-select">Photo color filter</label>
+              <select id="photo-filter-select" class="mini-btn" title="Choose color filter preset">
+                <option value="none">🎨 Filter: None</option>
+                <option value="golden">🌇 Golden Film</option>
+                <option value="noir">🎞️ Crisp Noir</option>
+                <option value="vintage">📜 Vintage Postcard</option>
+                <option value="blueprint">📐 Blueprint</option>
+              </select>
+              <button type="button" id="btn-photo-hide-bar" class="mini-btn" title="Hide Photo Mode controls (press H to toggle)">👁️ Hide (H)</button>
+              <button type="button" id="btn-photo-export" class="mini-btn">💾 Save PNG Postcard</button>
+              <button type="button" id="btn-photo-exit" class="mini-btn">✕ Exit (⇧C)</button>
+            </div>
           </div>
           <div id="invasion-alert-bar" class="invasion-alert-bar" role="region" aria-label="Active invasion warning" hidden>
             <span id="invasion-alert-text" class="invasion-alert-text"></span>
@@ -1490,6 +1521,10 @@
               <button type="button" role="radio" data-utility-layer="contam" aria-checked="false" title="Raw-sewage contamination of lakes, rivers and the sea">☣️ Dirty</button>
               <button type="button" role="radio" data-utility-layer="trash" aria-checked="false" title="Trash piling up on tiles, and landfills">🗑️ Trash</button>
             </div>
+            <div id="land-value-layer-picker" class="service-kind-picker land-value-layer-picker" role="radiogroup" aria-label="Land value or smog layer" hidden>
+              <button type="button" role="radio" data-land-value-mode="landValue" aria-checked="true" title="Neighborhood property values (click Land value again to toggle Smog)">💎 Land Value</button>
+              <button type="button" role="radio" data-land-value-mode="pollution" aria-checked="false" title="Industrial and traffic smog density (click Land value again to toggle Land Value)">🌫️ Smog</button>
+            </div>
             <!-- Stable slots for controls src/ui/uxTooling.ts builds at runtime (Transit lines, Replay tour; Traffic). -->
             <div id="layers-extras" class="layers-extras"></div>
             <div id="traffic-lens-slot" class="traffic-lens-slot" hidden></div>
@@ -1585,7 +1620,7 @@
     </dialog>
 
     <!-- Declarative Realm Chronicle & Yield Ledger Popover -->
-    <div id="chronicle-popover" popover class="chronicle-popover" aria-labelledby="chronicle-popover-title">
+    <div id="chronicle-popover" popover="auto" class="chronicle-popover" aria-labelledby="chronicle-popover-title">
       <div class="dialog-head">
         <h2 id="chronicle-popover-title">Realm Chronicle &amp; Yield Ledger</h2>
         <button type="button" class="close-x" commandfor="chronicle-popover" command="hide-popover" aria-label="Close chronicle log">✕</button>
@@ -1604,7 +1639,7 @@
     </div>
 
     <!-- Clickable Citizen Social Feed Popover -->
-    <div id="citizen-pulse-popover" popover role="region" class="chronicle-popover citizen-pulse-popover" aria-labelledby="citizen-pulse-title">
+    <div id="citizen-pulse-popover" popover="auto" role="region" class="chronicle-popover citizen-pulse-popover" aria-labelledby="citizen-pulse-title">
       <div class="dialog-head">
         <h2 id="citizen-pulse-title">💬 City Pulse &mdash; Citizen Feed</h2>
         <button type="button" class="close-x" commandfor="citizen-pulse-popover" command="hide-popover" aria-label="Close citizen pulse feed">✕</button>
@@ -1752,12 +1787,19 @@
         <button type="button" commandfor="city-dialog" command="close" class="close-x" autofocus aria-label="Close city hall dialog">✕</button>
       </div>
       <div class="dialog-body">
-        <section class="modal-section" id="city-milestones-section" hidden></section>
-        <section class="modal-section" id="city-mayor-climate-section" hidden></section>
-        <section class="modal-section" id="city-social-services-section" hidden></section>
-        <section class="modal-section" id="city-achievements-section"></section>
+        <div class="city-hall-tabs" role="tablist" aria-label="City Hall sections">
+          <button type="button" role="tab" class="city-hall-tab" data-city-tab="overview" aria-selected="true" tabindex="0">Overview</button>
+          <button type="button" role="tab" class="city-hall-tab" data-city-tab="economy" aria-selected="false" tabindex="-1">Economy</button>
+          <button type="button" role="tab" class="city-hall-tab" data-city-tab="transit" aria-selected="false" tabindex="-1">Transit &amp; Utilities</button>
+          <button type="button" role="tab" class="city-hall-tab" data-city-tab="civic" aria-selected="false" tabindex="-1">Civic &amp; Social</button>
+          <button type="button" role="tab" class="city-hall-tab" data-city-tab="council" aria-selected="false" tabindex="-1">Council &amp; Trophies</button>
+        </div>
+        <section class="modal-section" id="city-milestones-section" data-city-section-tab="overview" hidden></section>
+        <section class="modal-section" id="city-mayor-climate-section" data-city-section-tab="civic" hidden></section>
+        <section class="modal-section" id="city-social-services-section" data-city-section-tab="civic" hidden></section>
+        <section class="modal-section" id="city-achievements-section" data-city-section-tab="council"></section>
 
-        <section class="modal-section">
+        <section class="modal-section" data-city-section-tab="overview">
           <div class="slider-header">
             <h3>Population Magnet &amp; What Citizens Want</h3>
             <span id="city-appeal-badge" class="tax-output">Appeal 75/100</span>
@@ -1776,7 +1818,7 @@
 
         <!-- [review-fix] The old flat "Municipal Tax Rate" slider and the old "Department Funding Allocations" sliders were removed: City Budget (below) is the one place for taxes and funding. -->
 
-        <section class="modal-section">
+        <section class="modal-section" data-city-section-tab="overview">
           <h3>Multi-Year City History Trends</h3>
           <figure id="city-history-figure" class="history-chart-figure">
             <svg id="city-history-svg" class="history-chart-svg" role="img" viewBox="0 0 560 156"></svg>
@@ -1801,7 +1843,7 @@
           </div>
         </section>
 
-        <section class="modal-section">
+        <section class="modal-section" data-city-section-tab="overview">
           <h3>Interlocking City Systems</h3>
           <div class="city-meters-grid">
             <div class="meter-card">
@@ -1863,23 +1905,23 @@
           </div>
         </section>
 
-        <section class="modal-section" id="city-workforce-section">
+        <section class="modal-section" id="city-workforce-section" data-city-section-tab="economy">
           <h3>👥 Workforce Pipeline, Demographics &amp; Talent Migration</h3>
           <div id="city-workforce-body"></div>
         </section>
 
-        <section class="modal-section" id="city-tourism-curation-section">
+        <section class="modal-section" id="city-tourism-curation-section" data-city-section-tab="economy">
           <h3>🧳 Tourism, Gateways, Nightlife &amp; Artifact Curation</h3>
           <div id="city-tourism-curation-body"></div>
         </section>
 
-        <section class="modal-section" id="city-transit-section">
+        <section class="modal-section" id="city-transit-section" data-city-section-tab="transit">
           <h3>Multi-Modal Commuter Split &amp; Transit Lines</h3>
           <div id="city-transit-manager-body"></div>
         </section>
 
         <!-- [feat-budget-emergency] [review-fix] one City Budget group: month summary first, then Taxes and Service funding folds (drawn into #city-budget-body), then the Loans and bonds fold below -->
-        <section class="modal-section" id="city-budget-section">
+        <section class="modal-section" id="city-budget-section" data-city-section-tab="economy">
           <h3>City Budget: Taxes, Service Funding, Loans &amp; Bonds</h3>
           <div id="city-budget-body"></div>
           <details class="budget-fold" id="city-loans-fold" data-fold="loans">
@@ -1892,12 +1934,12 @@
         </section>
         <!-- [/feat-budget-emergency] -->
 
-        <section class="modal-section" id="city-regional-section">
+        <section class="modal-section" id="city-regional-section" data-city-section-tab="economy">
           <h3>Maritime Exports, Borders &amp; Cross-Civ Economy</h3>
           <div id="city-regional-body"></div>
         </section>
 
-        <section class="modal-section">
+        <section class="modal-section" data-city-section-tab="civic">
           <div class="district-header-row">
             <h3>Named Neighborhood Districts</h3>
             <div class="district-header-actions">
@@ -2007,7 +2049,7 @@
           </div>
         </section>
 
-        <section class="modal-section">
+        <section class="modal-section" data-city-section-tab="civic">
           <h3>Municipal Ordinances</h3>
           <div class="ordinance-grid">
             <div class="ord-row">
@@ -2113,7 +2155,7 @@
           </div>
         </section>
 
-        <section class="modal-section">
+        <section class="modal-section" data-city-section-tab="overview">
           <div class="table-wrapper" tabindex="0" role="region" aria-labelledby="city-sectors-caption">
             <table class="city-table">
               <caption id="city-sectors-caption">Municipal Sector &amp; Infrastructure Ledger</caption>

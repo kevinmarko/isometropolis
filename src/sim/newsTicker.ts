@@ -7,6 +7,7 @@ import { civicHazardHeadlines } from './emergencyResponse.ts';
 import { EVENT_KIND_INFO, EVENT_PHASE_LABEL } from './events.ts';
 import { NewsHeadline, SupplyProblemCause, WorldContext } from '../types.ts';
 import { scenarioTimeLeftLabel } from './scenarios.ts';
+import { massTransitModeSharePct } from './trafficSolver.ts';
 import { warHeadlines } from './war/warNews.ts';
 
 const SUPPLY_CAUSE_LABEL: Record<SupplyProblemCause, string> = {
@@ -429,17 +430,7 @@ export function generateCityHeadlines(ctx: WorldContext): NewsHeadline[] {
   }
 
   if (stats && stats.transitRidership > 0) {
-    const sharePct = Math.max(
-      0,
-      Math.min(
-        100,
-        (stats.modeSplitPct.bus ?? 0) +
-          (stats.modeSplitPct.tram ?? 0) +
-          (stats.modeSplitPct.subway ?? 0) +
-          (stats.modeSplitPct.rail ?? 0) +
-          (stats.modeSplitPct.ferry ?? 0)
-      )
-    );
+    const sharePct = Math.max(0, Math.min(100, massTransitModeSharePct(stats.modeSplitPct)));
     headlines.push({
       id: `transit-share-${ctx.totalTicks}`,
       text: `🚆 Mass Transit Carrying ${sharePct}% of ${chosen.name} Trips (${Math.round(stats.transitRidership)} daily riders, ${stats.fareboxRecoveryPct}% farebox)!`,

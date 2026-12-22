@@ -21,7 +21,7 @@ import { MAP_SIZE, type RoadStyle, type Season, type Tile } from '../../types.ts
 import { ROAD_LIFT, hash01, tileBaseY } from '../coords3d.ts';
 import { type RGB, type V3, rgb, shade } from '../geoKit.ts';
 import { markUsedRange } from '../instanceUpload.ts';
-import { getNightUniform, getTimeUniform } from '../materials3d.ts';
+import { getNightUniform, getTimeUniform, getWeatherUniforms } from '../materials3d.ts';
 import { hasNearbyOverpass, isRailOverRoadOverpassTile, overpassLift } from '../roads/overpassGeometry.ts';
 import { roadWidthSpec, surfaceRoadYAt } from '../roads/splines.ts';
 import { getIntersectionSignalLayout } from '../roads/surfaceRoads.ts';
@@ -785,7 +785,7 @@ varying vec3 vCol;
 void main() {
   float d = length(vUv);
   if (d >= 1.0) discard;
-  float a = pow(1.0 - smoothstep(0.25, 1.0, d), 1.35) * vAlpha;
+  float a = pow(max(1.0 - smoothstep(0.25, 1.0, d), 1e-5), 1.35) * vAlpha;
   if (a < 0.01) discard;
   vec3 shaded = mix(vCol * vec3(0.70, 0.76, 0.86), vCol * 1.18, clamp(vUv.y * 0.5 + 0.5, 0.0, 1.0));
   gl_FragColor = vec4(shaded, a);
@@ -1844,6 +1844,7 @@ export class StreetLife3D {
     }
 
     const tiles = state.tiles;
+    const wet = getWeatherUniforms().uWet.value;
     const cullR2 = (safeCull + 2) * (safeCull + 2);
     // Signals and repair crews are small detail: capped radius (no change at normal zoom), tighter at far LOD
     const smallR = smallDetailRadius(safeCull, farLod) + 2;
@@ -1925,6 +1926,22 @@ export class StreetLife3D {
           } else {
             emitter.emitLight(h.headX + 0.013, lensY, h.headZ, hr, hg, hb, 0.019);
             emitter.emitLight(h.headX - 0.013, lensY, h.headZ, hr, hg, hb, 0.019);
+          }
+        }
+        // Wet-asphalt red/amber/green signal reflection puddle beneath powered intersections when pavement is wet
+        if (wet > 0.05 && emitter?.emitSignalReflection) {
+          const roadY = surfaceRoadYAt(mesh, tiles, h.headX, h.headZ);
+          const sdx = h.axis === 'EW' ? 1 : 0;
+          const sdz = h.axis === 'NS' ? 1 : 0;
+          const yF = surfaceRoadYAt(mesh, tiles, h.headX + sdx * 0.15, h.headZ + sdz * 0.15);
+          const yB = surfaceRoadYAt(mesh, tiles, h.headX - sdx * 0.15, h.headZ - sdz * 0.15);
+          const sdy = (yF - yB) / 0.3;
+          if (aspect === 'red') {
+            emitter.emitSignalReflection(h.headX, roadY, h.headZ, sdx, sdz, 1.0, 0.14, 0.08, sdy);
+          } else if (aspect === 'yellow') {
+            emitter.emitSignalReflection(h.headX, roadY, h.headZ, sdx, sdz, 1.0, 0.72, 0.12, sdy);
+          } else {
+            emitter.emitSignalReflection(h.headX, roadY, h.headZ, sdx, sdz, 0.12, 0.95, 0.36, sdy);
           }
         }
       }

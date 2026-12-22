@@ -318,7 +318,8 @@ export function elRailDeckHeightAt(mesh: TerrainMeshCache, tiles: Tile[][], x: n
   const tx = Math.floor(x);
   const ty = Math.floor(z);
   const t = tiles[ty]?.[tx];
-  const cg = t?.elevatedDeck?.kind === 'el_rail' ? t.elevatedDeck.curveGeom : undefined;
+  const kind = t?.elevatedDeck?.kind;
+  const cg = kind === 'el_rail' || kind === 'hsr' ? t?.elevatedDeck?.curveGeom : undefined;
   if (cg) {
     const node = elRailNodeY(mesh, tiles, tx, ty);
     const y0 = elRailSeamYAtWorld(mesh, tiles, tx, ty, node, tx + cg.inPt[0], ty + cg.inPt[1]);

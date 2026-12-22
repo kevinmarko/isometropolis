@@ -125,7 +125,7 @@ void main() {
     float x = uv.x + sway;
     float lick = sin(v * 9.0 - uTime * 12.0 + seed * 13.0) * 0.14 * v
                + sin(x * 7.0 + v * 14.0 - uTime * 16.0 + seed * 5.0) * 0.08;
-    float width = (0.92 + lick) * pow(max(1.0 - v, 0.0), 0.85) * (0.5 + 0.5 * smoothstep(0.0, 0.28, v));
+    float width = (0.92 + lick) * pow(max(1.0 - v, 1e-5), 0.85) * (0.5 + 0.5 * smoothstep(0.0, 0.28, v));
     float d = abs(x) / max(width, 0.001);
     a = (1.0 - smoothstep(0.35, 1.0, d)) * (1.0 - smoothstep(0.82, 1.0, v));
     col = mix(vColor, vec3(vColor.r * 0.72, vColor.g * 0.14, vColor.b * 0.04), smoothstep(0.18, 0.88, v));
@@ -135,10 +135,12 @@ void main() {
     a = 1.0 - smoothstep(0.35, 1.0, d);
   } else if (kind < 3.5) {
     float d = length(uv);
-    a = pow(1.0 - smoothstep(0.0, 1.0, d), 1.6);
+    a = pow(max(1.0 - smoothstep(0.0, 1.0, d), 1e-5), 1.6);
   } else if (kind < 4.5) {
     // rounded-square ring that matches the footprint
-    float d = pow(pow(abs(uv.x), 4.0) + pow(abs(uv.y), 4.0), 0.25);
+    vec2 a4 = uv * uv;
+    a4 *= a4;
+    float d = pow(max(a4.x + a4.y, 1e-5), 0.25);
     a = smoothstep(0.80, 0.90, d) * (1.0 - smoothstep(0.93, 1.0, d));
   } else if (kind < 5.5) {
     // caution tape: diagonal yellow / black stripes

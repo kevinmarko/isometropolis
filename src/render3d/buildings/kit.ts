@@ -14,6 +14,7 @@ import { emitBroadleafTree, emitConifer, emitFarBroadleaf, emitFarConifer, seaso
 import type { WorldState } from '../../sim/engine.ts';
 import type { VisualDistrict } from './districtStyle.ts';
 import { smokeTag } from '../smoke.ts';
+import { AVIATION_BEACON_EMIS } from '../materials3d.ts';
 import { perfOn } from '../perf/perfFlags.ts';
 import { stratifiedIndex } from './spatialVariety.ts';
 
@@ -29,6 +30,9 @@ export interface Batches {
   beam?: GeoBatch;
   /** Wind-animated fluttering flag cloth (see `ChunkBatches.flag`). */
   flag?: GeoBatch;
+  /** Animated wind-sway urban & lot trees (`getTreeMaterial`) paired with far silhouettes. */
+  treeNear?: GeoBatch;
+  treeFar?: GeoBatch;
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -444,15 +448,41 @@ export class Frame {
     const q = this.p(u, y, v);
     const baseCol = pick(TREE_COLS, h);
     const col = conifer ? shade(baseCol, 0.8) : seasonalLeafCol(baseCol, lotSeasonNow, lotSnowyNow, Math.round(h * 97 + q[0] * 3 + q[2] * 5));
-    // LOD: full tree near, the vegetation far silhouette when zoomed out (same as wild trees).
-    const sb = this.b.s;
-    const near = sb.lodNear && !sb.sink ? sb.lodNear : sb;
-    if (conifer) emitConifer(near, q[0], q[1], q[2], s, col);
-    else emitBroadleafTree(near, q[0], q[1], q[2], s, col);
-    if (near !== sb && sb.lodFar) {
-      if (conifer) emitFarConifer(sb.lodFar, q[0], q[1], q[2], s, col);
-      else emitFarBroadleaf(sb.lodFar, q[0], q[1], q[2], s, col);
+    emitUrbanTree(this, q[0], q[1], q[2], s, col, conifer, false);
+  }
+}
+
+/** Emits a wind-swaying near tree (`treeNear`) paired with its far LOD silhouette (`treeFar`), preserving fallback for test batches. */
+export function emitUrbanTree(
+  f: Frame,
+  x: number,
+  y: number,
+  z: number,
+  s: number,
+  col: RGB,
+  conifer = false,
+  lite = false
+): void {
+  const sb = f.b.s;
+  const inFar = sb.sink !== null && sb.sink === sb.lodFar;
+  const inDetail = sb.sink !== null && sb.sink === sb.lodNear;
+  if (f.b.treeNear && f.b.treeFar) {
+    if (!inFar) {
+      if (conifer) emitConifer(f.b.treeNear, x, y, z, s, col, 1);
+      else emitBroadleafTree(f.b.treeNear, x, y, z, s, col, lite, 1);
     }
+    if (!inDetail) {
+      if (conifer) emitFarConifer(f.b.treeFar, x, y, z, s, col);
+      else emitFarBroadleaf(f.b.treeFar, x, y, z, s, col);
+    }
+    return;
+  }
+  const near = sb.lodNear && !sb.sink ? sb.lodNear : sb;
+  if (conifer) emitConifer(near, x, y, z, s, col);
+  else emitBroadleafTree(near, x, y, z, s, col, lite);
+  if (near !== sb && sb.lodFar) {
+    if (conifer) emitFarConifer(sb.lodFar, x, y, z, s, col);
+    else emitFarBroadleaf(sb.lodFar, x, y, z, s, col);
   }
 }
 
@@ -951,7 +981,7 @@ export function windowRows(
         if (!o.warm && hash01(seed + i * 7, r + side * 13, 409) > 0.8) lc = litColor(hash01(seed + i, r * 3 + side, 613), o.office);
         const paneHash = hash01(seed + i * 5, r + side * 19, 421);
         const baseE = p === 1 ? 0.8 + paneHash * 0.06 : 0.42 + paneHash * 0.3;
-        e = o.warm ? 1 : o.office ? 0.12 + baseE * 0.1 : baseE;
+        e = o.warm ? 2.68 : o.office ? 0.12 + baseE * 0.1 : baseE;
         col = mix(day, lc, 0.1);
         f.face(eBat, cu, cv, nu, nv, c - hw, c + hw, y, y + wh, col, e, 0.004);
       } else {
@@ -1332,7 +1362,7 @@ export const BEACON = rgb('#ff5a3c');
 /** Rooftop mast with an emissive aviation beacon. */
 export function beacon(f: Frame, u: number, v: number, y: number, mast = 0.05): void {
   detail(f, () => f.cyl(f.b.m, u, y, v, 0.005, mast, P.steel, 5, 0.002));
-  f.box(f.b.e, u, y + mast, v, 0.02, 0.02, 0.02, BEACON, { e: 1 });
+  f.box(f.b.e, u, y + mast, v, 0.02, 0.02, 0.02, BEACON, { e: AVIATION_BEACON_EMIS });
 }
 
 export function waterTank(f: Frame, u: number, v: number, y: number, s = 1): void {
@@ -1933,7 +1963,7 @@ function emitRoofClutter(f: Frame, u0: number, v0: number, u1: number, v1: numbe
         if (!far) {
           f.cyl(f.b.m, cu, y, cv, 0.004, 0.075, P.steel, 4);
           f.cyl(s, cu + 0.01, y + 0.044, cv, 0.014, 0.008, P.white, 5, 0.002);
-          if (floors >= 8 && isLit) f.box(f.b.e, cu, y + 0.075, cv, 0.016, 0.016, 0.016, BEACON, { e: 0.95 });
+          if (floors >= 8 && isLit) f.box(f.b.e, cu, y + 0.075, cv, 0.016, 0.016, 0.016, BEACON, { e: AVIATION_BEACON_EMIS });
         }
       }
     }
@@ -2661,7 +2691,7 @@ export function decoCrown(f: Frame, u0: number, v0: number, u1: number, v1: numb
     const mu = (cu0 + cu1) / 2, mv = (cv0 + cv1) / 2;
     f.rbox(f.b.m, mu - 0.02, mv - 0.02, mu + 0.02, mv + 0.02, cy, 0.012, P.gold);
     f.cyl(f.b.m, mu, cy + 0.012, mv, 0.011, 0.1, P.gold, 6, 0.002);
-    if (lit > 0) f.box(f.b.e, mu, cy + 0.11, mv, 0.02, 0.02, 0.02, BEACON, { e: 1 });
+    if (lit > 0) f.box(f.b.e, mu, cy + 0.11, mv, 0.02, 0.02, 0.02, BEACON, { e: AVIATION_BEACON_EMIS });
   }
   return cy;
 }
@@ -2740,7 +2770,7 @@ export function curtainTower(lot: Lot, u0: number, v0: number, u1: number, v1: n
     // setback mechanical crown + antenna
     f.box(f.b.s, mu, cy, mv, hu * 1.1, 0.07, hv * 1.1, P.concrete[1], { top: P.flatRoof[0] });
     f.cyl(f.b.m, mu, cy + 0.07, mv, 0.008, o.needle ? 0.4 : 0.22, P.steel, 6, 0.002);
-    if (lit > 0) f.box(f.b.e, mu, cy + 0.07 + (o.needle ? 0.4 : 0.22), mv, 0.02, 0.02, 0.02, BEACON, { e: 1 });
+    if (lit > 0) f.box(f.b.e, mu, cy + 0.07 + (o.needle ? 0.4 : 0.22), mv, 0.02, 0.02, 0.02, BEACON, { e: AVIATION_BEACON_EMIS });
   } else if (!boarded) {
     roofClutter(f, mu - hu, mv - hv, mu + hu, mv + hv, cy, seed, {
       wall: P.concrete[0],

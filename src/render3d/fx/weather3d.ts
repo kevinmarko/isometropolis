@@ -12,9 +12,9 @@
  * values (rain/snow/fog/cloud 0..1). Delete `window.__wx` to return to the simulation.
  */
 import * as THREE from 'three';
-import type { Season, Tile, WeatherCell } from '../../types.ts';
+import type { Season, TelegraphedDisaster, Tile, WeatherCell } from '../../types.ts';
 import { isWaterTile } from '../coords3d.ts';
-import { setMaterialsWeather } from '../materials3d.ts';
+import { setLiveWeatherState, setMaterialsWeather } from '../materials3d.ts';
 
 export interface WeatherDebugOverride {
   season?: Season;
@@ -141,6 +141,138 @@ export function stormIntensityAt(cells: readonly WeatherCell[] | undefined, x: n
     if (k > best) best = k;
   }
   return best;
+}
+
+export interface DisasterAtmosphereState {
+  snowBoost: number;
+  rainBoost: number;
+  stormBoost: number;
+  windBoost: number;
+  fogBoost: number;
+  heatwave: number;
+  swell: number;
+  quakeShake: number;
+  whiteout: number;
+}
+
+/**
+ * Pure disaster atmosphere driver reading `state.activeDisaster` across warning -> impact -> recovery.
+ */
+export function computeDisasterAtmosphere(
+  activeDisaster: TelegraphedDisaster | null | undefined,
+  dayTime: number,
+  nightFactor: number
+): DisasterAtmosphereState {
+  if (!activeDisaster) {
+    return {
+      snowBoost: 0,
+      rainBoost: 0,
+      stormBoost: 0,
+      windBoost: 0,
+      fogBoost: 0,
+      heatwave: 0,
+      swell: 0,
+      quakeShake: 0,
+      whiteout: 0,
+    };
+  }
+  const st = activeDisaster.stage;
+  const rem = activeDisaster.ticksRemainingInStage;
+  const warnTot = Math.max(1, activeDisaster.warningTicksTotal || 1);
+  const recTot = Math.max(1, activeDisaster.recoveryTicksTotal || 1);
+  const warnFrac = Number.isFinite(rem) ? clamp01(1 - rem / warnTot) : 0.5;
+  const recDecay = Number.isFinite(rem) ? clamp01(rem / recTot) : 0.5;
+  const warnRamp = 0.25 + 0.45 * warnFrac;
+  const recScale = 0.45 * recDecay;
+
+  if (activeDisaster.kind === 'blizzard') {
+    if (st === 'warning') {
+      return {
+        snowBoost: 0.72 * warnRamp,
+        rainBoost: 0,
+        stormBoost: 0,
+        windBoost: 0.72 * warnRamp,
+        fogBoost: 0.38 * warnRamp,
+        heatwave: 0,
+        swell: 0.22 * warnRamp,
+        quakeShake: 0,
+        whiteout: 0.52 * warnRamp,
+      };
+    }
+    if (st === 'impact') {
+      return { snowBoost: 1.0, rainBoost: 0, stormBoost: 0, windBoost: 1.0, fogBoost: 0.58, heatwave: 0, swell: 0.35, quakeShake: 0, whiteout: 1.0 };
+    }
+    return {
+      snowBoost: 0.7 * recScale,
+      rainBoost: 0,
+      stormBoost: 0,
+      windBoost: 0.65 * recScale,
+      fogBoost: 0.35 * recScale,
+      heatwave: 0,
+      swell: 0.2 * recScale,
+      quakeShake: 0,
+      whiteout: 0.5 * recScale,
+    };
+  }
+  if (activeDisaster.kind === 'heatwave') {
+    const m = ((dayTime % 1) + 1) % 1;
+    const dayArc = Math.sin(clamp01((m - 0.15) / 0.7) * Math.PI);
+    const midday = (1 - clamp01(nightFactor)) * (0.4 + 0.6 * dayArc);
+    const intensity = st === 'impact' ? 1.0 : st === 'warning' ? 0.85 * warnRamp : 0.75 * recScale;
+    return {
+      snowBoost: 0,
+      rainBoost: 0,
+      stormBoost: 0,
+      windBoost: 0,
+      fogBoost: 0,
+      heatwave: clamp01(intensity * midday),
+      swell: 0,
+      quakeShake: 0,
+      whiteout: 0,
+    };
+  }
+  if (activeDisaster.kind === 'hurricane') {
+    if (st === 'warning') {
+      return {
+        snowBoost: 0,
+        rainBoost: 0.88 * warnRamp,
+        stormBoost: 0.88 * warnRamp,
+        windBoost: 0.96 * warnRamp,
+        fogBoost: 0.34 * warnRamp,
+        heatwave: 0,
+        swell: 0.92 * warnRamp,
+        quakeShake: 0,
+        whiteout: 0,
+      };
+    }
+    if (st === 'impact') {
+      return { snowBoost: 0, rainBoost: 1.0, stormBoost: 1.0, windBoost: 1.0, fogBoost: 0.44, heatwave: 0, swell: 1.0, quakeShake: 0, whiteout: 0 };
+    }
+    return {
+      snowBoost: 0,
+      rainBoost: 0.7 * recScale,
+      stormBoost: 0.45 * recScale,
+      windBoost: 0.8 * recScale,
+      fogBoost: 0.35 * recScale,
+      heatwave: 0,
+      swell: 0.85 * recScale,
+      quakeShake: 0,
+      whiteout: 0,
+    };
+  }
+  // earthquake: progressive warning buildup, full impact, decaying aftershocks in recovery
+  const quake = st === 'impact' ? 1.0 : st === 'warning' ? 0.45 * warnRamp : 0.38 * recScale;
+  return {
+    snowBoost: 0,
+    rainBoost: 0,
+    stormBoost: 0,
+    windBoost: 0,
+    fogBoost: st === 'impact' ? 0.15 : st === 'recovery' ? 0.08 * recScale : 0,
+    heatwave: 0,
+    swell: 0,
+    quakeShake: quake,
+    whiteout: 0,
+  };
 }
 
 /**
@@ -300,7 +432,7 @@ void main() {
   p.xz += uWind * (h / uHeight);
   vec3 dir = normalize(vec3(uWind.x * 0.5, -1.0, uWind.y * 0.5));
   p -= dir * uLen * aEnd * (0.8 + 0.4 * aSeed.x);
-  vA = 1.0 - 0.55 * aEnd;
+  vA = pow(1.0 - aEnd, 1.7) * smoothstep(0.0, 1.1, h) * smoothstep(uHeight, uHeight - 1.8, h);
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
 }`;
 
@@ -328,7 +460,8 @@ void main() {
   p.x += sin(sw) * 0.35 + uWind.x * (h / uHeight);
   p.z += cos(sw * 0.8) * 0.35 + uWind.y * (h / uHeight);
   gl_PointSize = uPx * (0.7 + 0.8 * fract(aSeed.x * 91.7));
-  vA = 0.55 + 0.45 * fract(aSeed.z * 57.3);
+  float slabFade = smoothstep(0.0, 1.2, h) * smoothstep(uHeight, uHeight - 1.6, h);
+  vA = (0.55 + 0.45 * fract(aSeed.z * 57.3)) * slabFade;
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
 }`;
 
@@ -355,6 +488,7 @@ void main() {
 const FOG_FRAG = `
 uniform float uTime;
 uniform float uAmount;
+uniform float uWind;
 uniform vec3 uColor;
 uniform vec3 uCenter;
 uniform float uRadius;
@@ -367,12 +501,15 @@ float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float n2(vec2 p){ vec2 i=floor(p); vec2 f=fract(p); f=f*f*(3.0-2.0*f);
   return mix(mix(h2(i),h2(i+vec2(1.0,0.0)),f.x), mix(h2(i+vec2(0.0,1.0)),h2(i+vec2(1.0,1.0)),f.x), f.y); }
 void main() {
-  vec2 q = vP.xz * vec2(0.045, 0.07) + vec2(uTime * 0.012 * (1.0 + uSeed), uTime * 0.004) + uSeed * 9.3;
+  float windDrift = 1.0 + uWind * 3.5;
+  vec2 q0 = vP.xz * vec2(0.045, 0.07) + vec2(uTime * 0.012 * (1.0 + uSeed) * windDrift, uTime * 0.004 * windDrift) + uSeed * 9.3;
+  vec2 q = q0 + vec2(n2(q0 * 0.65 + 1.7), n2(q0 * 0.65 - 3.2)) * 0.6;
   float n = n2(q) * 0.55 + n2(q * 2.7 + 4.1) * 0.3 + n2(q * 6.1 - 2.3) * 0.15;
-  float bank = smoothstep(0.42, 0.72, n);
+  float bank = smoothstep(0.38, 0.78, n);
   float edge = 1.0 - smoothstep(uRadius * 0.55, uRadius, length(vP.xz - uCenter.xz));
   float waterM = texture2D(uWaterMask, clamp(vP.xz / max(uMapSize, vec2(1.0)), 0.0, 1.0)).r;
-  float coastEnv = mix(1.0, 0.14 + 0.86 * smoothstep(0.05, 0.65, waterM), uMistCoast);
+  float coastSoft = smoothstep(0.28, 0.82, waterM);
+  float coastEnv = mix(1.0, 0.14 + 0.86 * mix(smoothstep(0.05, 0.65, waterM), coastSoft, step(0.2, vP.y)), uMistCoast);
   float a = bank * edge * coastEnv * uAmount * 0.55;
   if (a < 0.003) discard;
   gl_FragColor = vec4(uColor, a);
@@ -425,18 +562,23 @@ export interface WeatherFrame {
   /** Whether this winter is snowy (WorldState.getSnowyWinter). Omit for snowy. Ignored when `__wx.season` forces a season. */
   snowyWinter?: boolean;
   weather: readonly WeatherCell[] | undefined;
+  /** Active telegraphed disaster (blizzard, heatwave, hurricane, earthquake). */
+  activeDisaster?: TelegraphedDisaster | null;
   /** World tile grid for coastal/river mist masking (optional). */
   tiles?: Tile[][];
   /** Dirty version paired with `tiles` so the water-proximity mask only rebuilds on map edits. */
   mapVersion?: number;
-  /** Suppress spontaneous lightning flashes during deterministic screenshot captures. */
+  /** Suppress spontaneous lightning flashes during deterministic screenshot captures or pause. */
   shotMode?: boolean;
+  paused?: boolean;
 }
 
 export interface GradeSeasonUniforms {
   uAutumn?: { value: number };
   uWinterG?: { value: number };
   uWetG?: { value: number };
+  uHeatwave?: { value: number };
+  uGradeTime?: { value: number };
 }
 
 export class Weather3D {
@@ -458,6 +600,10 @@ export class Weather3D {
   public overcast = 0;
   public cloud = 0;
   public lightning = 0;
+  public wind = 0.24;
+  public heatwave = 0;
+  public swell = 0;
+  public quakeShake = 0;
   private readonly fallbackWaterMask: THREE.DataTexture;
   private waterMaskTex: THREE.DataTexture | null = null;
   private waterMaskTiles: Tile[][] | null = null;
@@ -525,6 +671,7 @@ export class Weather3D {
         uniforms: {
           uTime: { value: 0 },
           uAmount: { value: 0 },
+          uWind: { value: 0 },
           uColor: { value: new THREE.Color('#f2dccf') },
           uCenter: { value: new THREE.Vector3() },
           uRadius: { value: 60 },
@@ -564,19 +711,23 @@ export class Weather3D {
     const snowy = dbg?.season ? true : f.snowyWinter !== false;
     const look = seasonLookAt(season, dbg?.season ? undefined : f.yearFrac, snowy);
     const reach = 0.55 * Math.max(f.halfW, f.halfH) + 4;
+    const dis = computeDisasterAtmosphere(f.activeDisaster, f.dayTime, f.nightFactor);
     const cellP = precipitationAt(f.weather, f.target.x, f.target.z, reach);
-    const stormP = stormIntensityAt(f.weather, f.target.x, f.target.z, reach);
+    const stormP = Math.max(stormIntensityAt(f.weather, f.target.x, f.target.z, reach), dis.stormBoost);
     this.lightning =
       dbg?.lightning !== undefined
         ? clamp01(dbg.lightning)
-        : f.shotMode
+        : f.shotMode || f.paused
           ? 0
           : lightningFlashEnvelope(f.timeSec, stormP);
     const isWinter = season === 'Winter';
     const targets = precipitationTargets(season, snowy, cellP);
-    let rainT = targets.rain;
-    let snowT = targets.snow;
+    let rainT = Math.max(targets.rain, dis.rainBoost);
+    let snowT = Math.max(targets.snow, dis.snowBoost);
+    if (dis.whiteout > 0.5) rainT = 0;
     let fogT = dawnFactor(f.dayTime) * 0.9 + cellP * 0.25;
+    if (dis.heatwave > 0.2) fogT *= 1 - dis.heatwave * 0.7;
+    else fogT = clamp01(fogT + dis.fogBoost);
     if (dbg) {
       if (dbg.rain !== undefined) rainT = dbg.rain;
       if (dbg.snow !== undefined) snowT = dbg.snow;
@@ -589,22 +740,32 @@ export class Weather3D {
     this.fog += (fogT - this.fog) * k(0.5);
     const wetT = dbg?.wet ?? Math.min(1, this.rain * 1.15 + (isWinter ? 0 : this.snow * 0));
     this.wet += (wetT - this.wet) * k(wetT > this.wet ? 0.35 : 0.05);
-    const winterT = dbg?.winter ?? look.winter;
+    const winterT = dbg?.winter ?? Math.max(look.winter, dis.whiteout * 0.92);
     this.winter += (winterT - this.winter) * k(0.6);
     this.autumn += (look.autumn - this.autumn) * k(0.6);
     this.frost += (look.frost - this.frost) * k(0.6);
     const precip = Math.max(this.rain, this.snow * 0.8);
     this.overcast = clamp01(precip * 0.85);
+    const windBase = clamp01(Math.max(0.24 + this.overcast * 0.45 + this.rain * 0.35 + this.snow * 0.25, dis.windBoost));
+    const windT = dis.heatwave > 0.25 && dis.windBoost <= 0 ? 0.15 : windBase;
+    this.wind += (windT - this.wind) * k(1.1);
+    this.heatwave += (dis.heatwave - this.heatwave) * k(1.2);
+    const swellT = Math.max(dis.swell, stormP * 0.5);
+    this.swell += (swellT - this.swell) * k(0.9);
+    this.quakeShake += (dis.quakeShake - this.quakeShake) * k(2.4);
     const day = 1 - f.nightFactor;
     const cloudT = dbg?.cloud ?? clamp01(0.62 + this.overcast * 0.3) * day * (1 - this.overcast * 0.6);
     this.cloud = cloudT;
     setMaterialsWeather(this.winter, this.wet, cloudT);
+    setLiveWeatherState(this.rain, this.snow);
 
     if (grade) {
       if (grade.uAutumn) grade.uAutumn.value = this.autumn;
       // The cool, desaturated grade serves both looks: snow-cover winter, or the mild winter's frost.
       if (grade.uWinterG) grade.uWinterG.value = Math.max(this.winter, this.frost);
       if (grade.uWetG) grade.uWetG.value = this.overcast;
+      if (grade.uHeatwave) grade.uHeatwave.value = this.heatwave;
+      if (grade.uGradeTime) grade.uGradeTime.value = f.timeSec;
     }
 
     // --- particle uniforms
@@ -633,11 +794,21 @@ export class Weather3D {
         syncParticleMat(this.rainMat, this.rain, 0.28);
         (this.rainMat.uniforms.uColor.value as THREE.Color).set('#c7d9ec').lerp(_rainFlashCol, this.lightning * 0.75);
         this.rainMat.uniforms.uAlpha.value *= 1 + this.lightning * 0.85;
+        this.rainMat.uniforms.uLen.value = 0.78 + this.wind * 1.1;
       }
-      if (showSnow) syncParticleMat(this.snowMat, this.snow, 0.76);
-      this.rainMat.uniforms.uWind.value.set(1.2 + this.rain * 1.5, 0.4);
+      if (showSnow) {
+        syncParticleMat(this.snowMat, this.snow, 0.76 + dis.whiteout * 0.16);
+        const snowWarm = dawnFactor(f.dayTime);
+        (this.snowMat.uniforms.uColor.value as THREE.Color)
+          .set('#ffffff')
+          .lerp(_snowDawnCol, snowWarm * 0.65)
+          .lerp(_snowNightCol, f.nightFactor * 0.85);
+      }
+      this.rainMat.uniforms.uWind.value.set(1.2 + this.rain * 1.5 + this.wind * 3.8, 0.4 + this.wind * 1.4);
+      this.snowMat.uniforms.uWind.value.set(0.8 + this.wind * 5.2, 0.3 + this.wind * 1.8);
+      this.snowMat.uniforms.uFall.value = 1.5 + this.wind * 2.6;
       // Flake size in device pixels, a touch larger when zoomed in.
-      this.snowMat.uniforms.uPx.value = Math.max(2, f.dpr * (2.1 + 1.2 * Math.min(2.2, f.zoom)));
+      this.snowMat.uniforms.uPx.value = Math.max(2, f.dpr * (2.1 + 1.2 * Math.min(2.2, f.zoom) + dis.whiteout * 0.8));
     }
 
     // --- fog
@@ -661,7 +832,7 @@ export class Weather3D {
       }
     }
     const maskTex = this.waterMaskTex ?? this.fallbackWaterMask;
-    const mistCoast = f.tiles ? clamp01(1 - stormP * 0.6) : 0;
+    const mistCoast = f.tiles ? clamp01(1 - Math.max(stormP * 0.65, dis.whiteout, dis.quakeShake * 0.85)) : 0;
     for (let i = 0; i < this.fogLayers.length; i++) {
       const m = this.fogLayers[i];
       m.visible = fogOn;
@@ -673,6 +844,7 @@ export class Weather3D {
       const u = this.fogMats[i].uniforms;
       u.uTime.value = f.timeSec;
       u.uAmount.value = this.fog * (i === 0 ? 1 : 0.7);
+      u.uWind.value = this.wind;
       u.uRadius.value = radius;
       u.uWaterMask.value = maskTex;
       u.uMistCoast.value = mistCoast;
@@ -682,6 +854,7 @@ export class Weather3D {
       (u.uColor.value as THREE.Color)
         .set('#cfd9e4')
         .lerp(_peach, warm)
+        .lerp(_blizzardMist, dis.whiteout * 0.85)
         .multiplyScalar(0.25 + 0.75 * day)
         .lerp(_lightningTint, this.lightning * 0.55);
     }
@@ -701,5 +874,8 @@ export class Weather3D {
 }
 
 const _peach = new THREE.Color('#f6d3c0');
+const _blizzardMist = new THREE.Color('#e8f1fb');
 const _lightningTint = new THREE.Color('#d8e8ff');
 const _rainFlashCol = new THREE.Color('#eef6ff');
+const _snowDawnCol = new THREE.Color('#ffe8cf');
+const _snowNightCol = new THREE.Color('#98b4dc');

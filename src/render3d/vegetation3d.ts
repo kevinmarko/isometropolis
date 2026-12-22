@@ -72,15 +72,29 @@ export function farTreeColour(col: RGB, area: RGB): RGB {
 const BLOB = rgb('#4f7f2f');
 const TRUNK = rgb('#6b4a2e');
 
-/** Tapered open frustum (side quads only): optional `eTop` interpolates `aEmis` from base (`e`) to top (`eTop`). */
-function emitConeSkirt(g: GeoBatch, x: number, y0: number, z: number, r0: number, r1: number, h: number, col: RGB, seg: number, e = 0, eTop = e): void {
+/** Tapered open frustum (side quads only): optional `eTop` interpolates `aEmis` from base (`e`) to top (`eTop`), and optional `dxTop`/`dzTop` shift top center for leaning trunks. */
+function emitConeSkirt(
+  g: GeoBatch,
+  x: number,
+  y0: number,
+  z: number,
+  r0: number,
+  r1: number,
+  h: number,
+  col: RGB,
+  seg: number,
+  e = 0,
+  eTop = e,
+  dxTop = 0,
+  dzTop = 0
+): void {
   const grad = eTop !== e;
   for (let i = 0; i < seg; i++) {
     const a0 = (i / seg) * Math.PI * 2, a1 = ((i + 1) / seg) * Math.PI * 2;
     const ca0 = Math.cos(a0), sa0 = Math.sin(a0), ca1 = Math.cos(a1), sa1 = Math.sin(a1);
     const p0: V3 = [x + ca0 * r0, y0, z + sa0 * r0];
-    const p1: V3 = [x + ca0 * r1, y0 + h, z + sa0 * r1];
-    const p2: V3 = [x + ca1 * r1, y0 + h, z + sa1 * r1];
+    const p1: V3 = [x + dxTop + ca0 * r1, y0 + h, z + dzTop + sa0 * r1];
+    const p2: V3 = [x + dxTop + ca1 * r1, y0 + h, z + dzTop + sa1 * r1];
     const p3: V3 = [x + ca1 * r0, y0, z + sa1 * r0];
     if (grad) {
       g.triGrad(p0, p1, p2, col, e, eTop, eTop);
@@ -133,8 +147,22 @@ export function emitPalmTree(g: GeoBatch, x: number, y: number, z: number, s: nu
   const midSway = 0.22 * sway;
   const crownSway = 0.48 * sway;
   const midBladeSway = 0.74 * sway;
-  emitConeSkirt(g, x, y, z, 0.022 * s, 0.015 * s, h * 0.55, PALM_TRUNK, 4, 0, midSway);
-  emitConeSkirt(g, midX, y + h * 0.52, midZ, 0.015 * s, 0.011 * s, h * 0.50, shade(PALM_TRUNK, 1.06), 4, midSway, crownSway);
+  emitConeSkirt(g, x, y, z, 0.022 * s, 0.015 * s, h * 0.54, PALM_TRUNK, 4, 0, midSway, midX - x, midZ - z);
+  emitConeSkirt(
+    g,
+    midX,
+    y + h * 0.52,
+    midZ,
+    0.015 * s,
+    0.011 * s,
+    h * 0.48,
+    shade(PALM_TRUNK, 1.06),
+    4,
+    midSway,
+    crownSway,
+    topX - midX,
+    topZ - midZ
+  );
   const crown: V3 = [topX, topY, topZ];
   for (let i = 0; i < 5; i++) {
     const a = leanAngle + (i / 5) * Math.PI * 2;
@@ -289,7 +317,7 @@ export interface TuftEnv {
  */
 export function planGrassTufts(ctx: ChunkBuildContext, env?: TuftEnv): TuftPlan[] {
   const { tiles, mesh, x0, y0, x1, y1, season } = ctx;
-  if (season === 'Winter' && (typeof ctx.state?.getSnowyWinter !== 'function' || ctx.state.getSnowyWinter())) return [];
+  if (season === 'Winter' && (ctx.snowyWinter ?? (typeof ctx.state?.getSnowyWinter !== 'function' || ctx.state.getSnowyWinter()))) return [];
   const pal = getClimateTerrainPalette(ctx.state?.climate);
   const surfH = env?.surfH ?? makeSurfaceHeightSampler(mesh, tiles);
   const onStream = env?.onStream ?? streamBedTest(tiles, mesh, Math.floor(y0 / CHUNK) * CHUNKS_PER_SIDE + Math.floor(x0 / CHUNK));
@@ -331,7 +359,8 @@ export function planGrassTufts(ctx: ChunkBuildContext, env?: TuftEnv): TuftPlan[
       }
     }
   }
-  return thinEvenly(out, Math.floor(TUFT_CHUNK_TRI_CAP / TUFT_TRIS));
+  const sliceFrac = Math.max(1 / CHUNK, (y1 - y0) / CHUNK);
+  return thinEvenly(out, Math.max(1, Math.floor((TUFT_CHUNK_TRI_CAP / TUFT_TRIS) * sliceFrac)));
 }
 
 /** Keeps exactly `cap` of `items` (all when they fit), evenly spread through the list and in the same order. */
@@ -362,7 +391,7 @@ export function emitGrassTuft(g: GeoBatch, p: TuftPlan, sway = 0): void {
 export function buildVegetationChunk(ctx: ChunkBuildContext): void {
   const { tiles, mesh, x0, y0, x1, y1, season } = ctx;
   const vPal = getClimateVegetationPalette(ctx.state?.climate);
-  const snowyWinter = season === 'Winter' && (typeof ctx.state?.getSnowyWinter !== 'function' || ctx.state.getSnowyWinter());
+  const snowyWinter = season === 'Winter' && (ctx.snowyWinter ?? (typeof ctx.state?.getSnowyWinter !== 'function' || ctx.state.getSnowyWinter()));
   const g = ctx.batches.solid;
   const gg = ctx.batches.ground;
   // Wild trees use a near/far LOD pair when the renderer provides one (park trees always stay full detail in `solid`)
@@ -404,14 +433,16 @@ export function buildVegetationChunk(ctx: ChunkBuildContext): void {
             let pc = vPal.pine[q % vPal.pine.length];
             if (dryK > 0) pc = mix(pc, DRY_PINE, dryK);
             if (snowyWinter) pc = mix(pc, WINTER_PINE_FROST, 0.35);
-            emitConifer(g, px, py, pz, s * 1.1, pc);
+            emitConifer(gNear, px, py, pz, s * 1.1, pc, nearSway);
+            if (gFar) emitFarConifer(gFar, px, py, pz, s * 1.1, pc);
           } else {
             let lc = vPal.leaf[(tx * 3 + ty + q) % vPal.leaf.length];
             if (season === 'Spring' && vPal.blossomWeight >= 0.4 && hash01(tx, ty, 95 + q) < 0.52) lc = SAKURA[(tx + ty + q) % SAKURA.length];
             else if (season === 'Autumn' && vPal.autumnLeafWeight >= 0.35) lc = AUTUMN_LEAF[(tx * 3 + ty + q) % AUTUMN_LEAF.length];
             else if (season === 'Winter') lc = snowyWinter ? mix(WINTER_LEAF, WINTER_FROST, 0.55) : WINTER_LEAF;
             if (dryK > 0 && season !== 'Winter') lc = mix(lc, DRY_LEAF, dryK);
-            emitBroadleafTree(g, px, py, pz, s, lc);
+            emitBroadleafTree(gNear, px, py, pz, s, lc, false, nearSway);
+            if (gFar) emitFarBroadleaf(gFar, px, py, pz, s, lc);
           }
         }
         continue;

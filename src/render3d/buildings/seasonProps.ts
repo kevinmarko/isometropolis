@@ -11,7 +11,7 @@
 import type { Season, Tile } from '../../types.ts';
 import type { GeoBatch, RGB } from '../geoKit.ts';
 import { rgb, shade } from '../geoKit.ts';
-import { detail, Frame, hash01, isWaterTile, Lot } from './kit.ts';
+import { detail, farOnly, Frame, hash01, isWaterTile, Lot } from './kit.ts';
 
 const CAFE_COLS: readonly RGB[] = [rgb('#f48fb1'), rgb('#5ec4e8'), rgb('#f5deb3'), rgb('#7fd4a8'), rgb('#f7a26a')];
 const BEACH_COLS: readonly RGB[] = [rgb('#ef4444'), rgb('#3b82f6'), rgb('#facc15'), rgb('#ec4899'), rgb('#14b8a6'), rgb('#f97316')];
@@ -230,7 +230,9 @@ export function emitSeasonalParkFeature(lot: Lot): void {
     if (hu >= rx + 0.14) {
       emitFestiveEvergreen(f, -(rx + 0.095), -(rz + 0.045), 0.014, lit, seed);
     }
-    // 2–3 tiny skaters on the ice
+    // 2–3 tiny skaters on the ice (animated in KineticInfra3D when close)
+  });
+  farOnly(f, () => {
     const skaters = 2 + Math.floor(hash01(lot.tx, lot.ty, 7622) * 2);
     for (let i = 0; i < skaters; i++) {
       const su = (hash01(lot.tx + i * 5, lot.ty, 7623) - 0.5) * rx * 1.25;

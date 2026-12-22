@@ -464,8 +464,8 @@ function buildMedicCart(): THREE.BufferGeometry {
   b.taperedBox(0, 0.015, L * 0.38, W * 0.94, L * 0.22, W * 0.86, L * 0.15, 0.038, -0.006, white);
   b.box(0, 0.035, L * 0.4, W * 0.86, 0.015, L * 0.1, WIN_GLASS, { e: 0.4 });
   // [review-fix] Light bar: white and red lenses, unlit (the flash is a glow dot while responding, emergencyLights.ts)
-  b.box(-0.014, 0.064, L * 0.24, 0.016, 0.01, 0.014, rgb('#eef2f7'));
-  b.box(0.014, 0.064, L * 0.24, 0.016, 0.01, 0.014, rgb('#e23a3a'));
+  b.box(-0.014, 0.063, L * 0.24, 0.016, 0.01, 0.014, rgb('#eef2f7'));
+  b.box(0.014, 0.063, L * 0.24, 0.016, 0.01, 0.014, rgb('#e23a3a'));
   addHeadAndTailLights(b, W, L * 0.49 + 0.001, -L * 0.44 - 0.001, 0.021, 2.3, 2.0);
   return b.toGeometry();
 }
@@ -522,8 +522,8 @@ function buildRepairCrew(): THREE.BufferGeometry {
   b.box(0, 0.05, -L * 0.06, 0.008, 0.008, L * 0.5, steel);
   b.box(0, 0.046, L * 0.17, 0.02, 0.02, 0.02, amber);
   // [review-fix] Amber light bar on the cab roof: two unlit lenses (the flash is a glow dot while on a job)
-  b.box(-0.013, 0.061, L * 0.33, 0.018, 0.009, 0.013, amber);
-  b.box(0.013, 0.061, L * 0.33, 0.018, 0.009, 0.013, amber);
+  b.box(-0.013, 0.057, L * 0.33, 0.018, 0.009, 0.013, amber);
+  b.box(0.013, 0.057, L * 0.33, 0.018, 0.009, 0.013, amber);
   addHeadAndTailLights(b, W, L * 0.5 + 0.001, -L * 0.45 - 0.001, 0.02, 2.3, 2.0);
   return b.toGeometry();
 }
@@ -531,22 +531,103 @@ function buildRepairCrew(): THREE.BufferGeometry {
 
 function buildSanitationTruck(): THREE.BufferGeometry {
   const b = new VehicleGeoBuilder();
-  const L = 0.195, W = 0.074;
-  const green = rgb('#16a34a');
-  b.box(0, 0.009, 0, W * 0.9, 0.008, L * 0.95, CHASSIS);
-  addFourWheels(b, W, L * 0.32, -L * 0.3, 0.013);
-  b.wheelX(-W * 0.46, 0.013, -L * 0.12, 0.013, 0.009, TIRE);
-  b.wheelX(W * 0.46, 0.013, -L * 0.12, 0.013, 0.009, TIRE);
+  const L = 0.205, W = 0.076;
+  const green = rgb('#15803d');
+  const white = rgb('#f1f5f9');
+  const grey = rgb('#cbd5e1');
+  const amber = rgb('#fbbf24');
+  b.box(0, 0.009, 0, W * 0.9, 0.008, L * 0.96, CHASSIS);
+  addFourWheels(b, W, L * 0.34, -L * 0.34, 0.013);
+  // Dual rear tandem axles
+  b.wheelX(-W * 0.46, 0.013, -L * 0.16, 0.013, 0.009, TIRE);
+  b.wheelX(W * 0.46, 0.013, -L * 0.16, 0.013, 0.009, TIRE);
 
-  // Compactor body & sloped rear hopper
-  b.box(0, 0.018, -L * 0.06, W, 0.052, L * 0.56, green);
-  b.box(0, 0.038, -L * 0.06, W + 0.002, 0.008, L * 0.52, P.yellow);
-  b.taperedBox(0, 0.02, -L * 0.41, W * 0.94, L * 0.16, W * 0.88, L * 0.1, 0.044, 0.01, rgb('#cbd5e1'));
-  // Cab
-  b.box(0, 0.016, L * 0.34, W * 0.94, 0.048, L * 0.26, green);
-  b.box(0, 0.042, L * 0.39, W * 0.86, 0.016, L * 0.12, WIN_GLASS, { e: 0.4 });
-  b.box(0, 0.066, L * 0.34, 0.014, 0.009, 0.014, TAXI_SIGN, { e: 2.4 });
+  // Emerald ribbed compactor body + safety stripes
+  b.box(0, 0.017, -L * 0.05, W, 0.054, L * 0.52, green);
+  b.box(0, 0.036, -L * 0.05, W + 0.002, 0.008, L * 0.48, P.yellow);
+  b.box(0, 0.048, -L * 0.05, W + 0.002, 0.004, L * 0.48, white);
+  // Sloped rear steel compactor hopper & compaction blade
+  b.taperedBox(0, 0.018, -L * 0.40, W * 0.94, L * 0.18, W * 0.86, L * 0.11, 0.046, 0.012, grey);
+  b.box(0, 0.014, -L * 0.49, W * 0.78, 0.006, 0.014, CHASSIS);
+  // Cab-over white cabin + wrap windshield + chrome bumper + exhaust stack
+  b.box(0, 0.016, L * 0.34, W * 0.95, 0.050, L * 0.25, white);
+  b.box(0, 0.041, L * 0.41, W * 0.88, 0.018, L * 0.11, WIN_GLASS, { e: 0.4 });
+  b.box(0, 0.018, L * 0.47, W * 0.98, 0.008, 0.008, grey);
+  b.box(-W * 0.38, 0.022, L * 0.20, 0.007, 0.050, 0.007, grey);
+  // Unlit twin amber roof work beacons (emergencyLights.ts flashes while on collection/curbside stops)
+  b.box(-0.016, 0.066, L * 0.33, 0.014, 0.008, 0.014, amber);
+  b.box(0.016, 0.066, L * 0.33, 0.014, 0.008, 0.014, amber);
   addHeadAndTailLights(b, W, L * 0.47 + 0.001, -L * 0.49 - 0.001, 0.022, 2.2, 2.0);
+  return b.toGeometry();
+}
+
+function buildDumpTruck(loaded: boolean): THREE.BufferGeometry {
+  const b = new VehicleGeoBuilder();
+  const L = 0.215, W = 0.078;
+  const cabYellow = rgb('#eab308');
+  const bedSteel = rgb('#475569');
+  const chrome = rgb('#cbd5e1');
+  const amber = rgb('#fbbf24');
+  b.box(0, 0.009, 0, W * 0.92, 0.009, L * 0.96, CHASSIS);
+  // Heavy 6x4 axles (steer + tandem rear)
+  addFourWheels(b, W, L * 0.35, -L * 0.35, 0.014);
+  b.wheelX(-W * 0.46, 0.014, -L * 0.17, 0.014, 0.01, TIRE);
+  b.wheelX(W * 0.46, 0.014, -L * 0.17, 0.014, 0.01, TIRE);
+
+  // Heavy ribbed tipper dump bed + cab guard overhang + hydraulic lift cylinder
+  b.box(0, 0.018, -L * 0.11, W, 0.044, L * 0.62, bedSteel, { top: shade(bedSteel, 0.72) });
+  for (const rz of [-L * 0.30, -L * 0.12, L * 0.06]) {
+    b.box(0, 0.020, rz, W + 0.004, 0.040, 0.012, shade(bedSteel, 1.15));
+  }
+  b.box(0, 0.062, L * 0.12, W * 0.96, 0.008, 0.022, bedSteel);
+  b.box(0, 0.026, L * 0.19, 0.014, 0.026, 0.014, chrome);
+  if (loaded) {
+    // Mounded sorted waste / fill cargo rising cleanly above dump rails
+    b.taperedBox(0, 0.056, -L * 0.10, W * 0.86, L * 0.56, W * 0.64, L * 0.42, 0.024, 0, rgb('#78716c'), {
+      top: rgb('#8b6f4e'),
+    });
+    b.taperedBox(0, 0.062, -L * 0.16, W * 0.64, L * 0.34, W * 0.40, L * 0.22, 0.018, 0, rgb('#64748b'));
+  }
+
+  // Vocational yellow cab + hood + windshield + chrome bumper + twin vertical stacks + roof strobe lenses
+  b.taperedBox(0, 0.017, L * 0.41, W * 0.94, L * 0.18, W * 0.86, L * 0.15, 0.026, -0.004, cabYellow);
+  b.box(0, 0.017, L * 0.28, W * 0.94, 0.048, L * 0.18, cabYellow);
+  b.box(0, 0.043, L * 0.35, W * 0.86, 0.017, L * 0.08, WIN_GLASS, { e: 0.4 });
+  b.box(0, 0.016, L * 0.50, W * 0.98, 0.009, 0.008, chrome);
+  b.box(-W * 0.39, 0.024, L * 0.19, 0.006, 0.052, 0.006, chrome);
+  b.box(W * 0.39, 0.024, L * 0.19, 0.006, 0.052, 0.006, chrome);
+  b.box(-0.015, 0.065, L * 0.28, 0.014, 0.008, 0.014, amber);
+  b.box(0.015, 0.065, L * 0.28, 0.014, 0.008, 0.014, amber);
+  b.box(0, 0.017, -L * 0.43, W * 0.92, 0.014, 0.010, bedSteel);
+  addHeadAndTailLights(b, W, L * 0.50 + 0.001, -L * 0.453 - 0.001, 0.022, 2.2, 2.0);
+  return b.toGeometry();
+}
+
+function buildSchoolBus(): THREE.BufferGeometry {
+  const b = new VehicleGeoBuilder();
+  const L = 0.235, W = 0.076;
+  const busYellow = rgb('#f59e0b');
+  const whiteRoof = rgb('#f8fafc');
+  const rubRail = rgb('#1e293b');
+  const amber = rgb('#fbbf24');
+  const red = rgb('#ef4444');
+  b.box(0, 0.009, 0, W * 0.9, 0.008, L * 0.96, CHASSIS);
+  addFourWheels(b, W, L * 0.34, -L * 0.32, 0.013);
+  // Short conventional hood + grille
+  b.taperedBox(0, 0.016, L * 0.42, W * 0.88, L * 0.15, W * 0.78, L * 0.12, 0.024, -0.004, busYellow);
+  b.box(0, 0.016, L * 0.495, W * 0.92, 0.008, 0.008, rgb('#cbd5e1'));
+  // Long bus coach body + white heat-reflective roof + black rub rails
+  b.box(0, 0.016, -L * 0.05, W, 0.048, L * 0.82, busYellow);
+  b.box(0, 0.064, -L * 0.05, W * 0.90, 0.005, L * 0.78, whiteRoof);
+  b.box(0, 0.027, -L * 0.05, W + 0.002, 0.004, L * 0.80, rubRail);
+  b.box(0, 0.036, -L * 0.05, W + 0.002, 0.003, L * 0.80, rubRail);
+  // Continuous tinted side & front windows
+  b.box(0, 0.042, -L * 0.04, W + 0.002, 0.016, L * 0.72, WIN_GLASS, { e: 0.42 });
+  b.box(0, 0.041, L * 0.365, W * 0.86, 0.017, 0.01, WIN_GLASS, { e: 0.42 });
+  // Rooftop alternating amber/red stop beacons (flashed while boarding at neighborhoods)
+  b.box(-0.016, 0.069, L * 0.30, 0.013, 0.007, 0.012, amber);
+  b.box(0.016, 0.069, L * 0.30, 0.013, 0.007, 0.012, red);
+  addHeadAndTailLights(b, W, L * 0.50 + 0.001, -L * 0.46 - 0.001, 0.022, 2.2, 2.0);
   return b.toGeometry();
 }
 
@@ -1227,7 +1308,7 @@ function buildWildlife(): THREE.BufferGeometry {
 /** Visual scale per archetype so vehicles read against 1-tile lanes at zoom 2-3. */
 const ARCHETYPE_SCALE: Partial<Record<ArchetypeId, number>> = {
   sedan: 1.5, taxi: 1.5, van: 1.5, delivery_van: 1.5, cart: 1.5,
-  truck: 1.35, bus: 1.35, bus_trailer: 1.35, fire_engine: 1.35, police_car: 1.5, police_car_code3: 1.5, medic_cart: 1.4, sanitation_truck: 1.35,
+  truck: 1.35, bus: 1.35, bus_trailer: 1.35, fire_engine: 1.35, police_car: 1.5, police_car_code3: 1.5, medic_cart: 1.4, sanitation_truck: 1.35, dump_truck: 1.38, dump_truck_loaded: 1.38, school_bus: 1.35,
   // [feat-budget-emergency]
   repair_crew: 1.35,
   // [/feat-budget-emergency]
@@ -1300,5 +1381,8 @@ function createRawGeometries(): Record<ArchetypeId, THREE.BufferGeometry> {
     repair_crew: buildRepairCrew(),
     // [/feat-budget-emergency]
     hearse: buildHearse(),
+    dump_truck: buildDumpTruck(false),
+    dump_truck_loaded: buildDumpTruck(true),
+    school_bus: buildSchoolBus(),
   };
 }

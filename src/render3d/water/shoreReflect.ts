@@ -109,6 +109,13 @@ const SPECS: Partial<Record<Tile['structure'], Spec>> = {
   cruise_pier: { h: 1.55, c: GOLD },
   shore_boardwalk: { h: 0.95, c: GOLD },
   spaceport: { h: 2.5, c: NEON_COOL },
+  seawall: { h: 0.75, c: STONE },
+  flood_dam: { h: 1.4, c: STEEL },
+  mayors_statue: { h: 1.25, c: GOLD },
+  eco_arcology: { h: 2.8, c: GREEN },
+  heliostat_tower: { h: 2.6, c: GOLD },
+  cemetery: { h: 0.55, c: GREEN },
+  crematorium: { h: 0.95, c: STONE },
 };
 
 /** Over-water structures (bridges, piers, marinas, offshore turbines, rail/highway spans) that reflect onto surrounding water. */
@@ -128,6 +135,8 @@ const WATER_SPECS: Partial<Record<Tile['structure'], Spec>> = {
   cruise_terminal: { h: 1.65, c: GOLD },
   cargo_seaport: { h: 1.35, c: BRIDGE_AMBER },
   lighthouse: { h: 2.3, c: GOLD },
+  flood_dam: { h: 1.4, c: BRIDGE_AMBER },
+  seawall: { h: 0.75, c: STONE },
 };
 
 /** Reflection spec of one tile, or null if it is plain open water / does not reflect. Height scales mildly with level. */

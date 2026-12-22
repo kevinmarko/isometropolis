@@ -83,12 +83,19 @@ export function fillWindowCells(
         (emis === null || emis[w0] === emis[v0]);
       if (quad) verts = 6;
     }
+    const isAviationBeacon = emis !== null && emis[v0] >= 12.0 && emis[v0] < 13.0;
     if (verts === 6) {
       const ax = (pos[p0] + pos[p0 + 3] + pos[p0 + 6] + pos[p0 + 15]) * 0.25;
       const az = (pos[p0 + 2] + pos[p0 + 5] + pos[p0 + 8] + pos[p0 + 17]) * 0.25;
-      key = windowCellKey(ax, az);
+      key = isAviationBeacon
+        ? windowCellKey(Math.round(ax), Math.round(az))
+        : windowCellKey(ax, az);
     } else {
-      key = windowCellKey((pos[p0] + pos[p0 + 3] + pos[p0 + 6]) / 3, (pos[p0 + 2] + pos[p0 + 5] + pos[p0 + 8]) / 3);
+      const ax = (pos[p0] + pos[p0 + 3] + pos[p0 + 6]) / 3;
+      const az = (pos[p0 + 2] + pos[p0 + 5] + pos[p0 + 8]) / 3;
+      key = isAviationBeacon
+        ? windowCellKey(Math.round(ax), Math.round(az))
+        : windowCellKey(ax, az);
     }
     const o = vStart + v0;
     for (let k = 0; k < verts; k++) out[o + k] = key;

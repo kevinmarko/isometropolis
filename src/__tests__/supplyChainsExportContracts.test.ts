@@ -183,7 +183,7 @@ describe('Supply Chains, Specialized Industry & Export Contracts', () => {
   });
 
   it('builds finite 3D Steel Mill, Semiconductor Fab, FreightVehicles3D pools, and Export Contract HTML', () => {
-    expect(ARCHETYPE_IDS).toHaveLength(85); // [feat-city-sim-wave1] +hearse
+    expect(ARCHETYPE_IDS).toHaveLength(88); // [feat-city-sim-wave1] +hearse, +dump_truck, +dump_truck_loaded, +school_bus
 
     for (const ch of SUPPLY_CHAIN_ORDER) {
       const geo = buildFreightTruckGeometry(ch);

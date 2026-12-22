@@ -8,6 +8,7 @@ import { HIGHWAY_DECK_H, ROAD_LIFT, WATER_Y, groundHeightAt, isWaterTile, tileBa
 import { resolveBuildingFootprint, resolveStationElevationMode } from '../../sim/stationAlignment.ts';
 import { getRoadDeckHeightAt } from '../roads/splines.ts';
 import { overpassLift } from '../roads/overpassGeometry.ts';
+import { getWaterSeaRise } from '../water3d.ts';
 import { DIR8_VEC, LayerHint } from './types.ts';
 
 export interface HeightSample {
@@ -61,7 +62,7 @@ export function sampleWorldHeight(
       res.y = tileBaseY(t) + 0.016;
       return res;
     }
-    res.y = WATER_Y;
+    res.y = WATER_Y + getWaterSeaRise() * 0.075;
     return res;
   }
 
@@ -83,7 +84,7 @@ export function sampleWorldHeight(
     t.structure !== 'drawbridge' &&
     !t.elevatedDeck
   ) {
-    res.y = WATER_Y;
+    res.y = WATER_Y + getWaterSeaRise() * 0.075;
     return res;
   }
 
@@ -101,7 +102,7 @@ export function sampleWorldHeight(
   // Interior mountain / underwater tunnels: hide vehicles inside bores
   if (
     (t.isTunnel || t.tunnelTube) &&
-    !(t.elevatedDeck && (layerHint === 'elevated' || (layerHint === 'rail' && t.elevatedDeck.kind === 'el_rail')))
+    !(t.elevatedDeck && (layerHint === 'elevated' || (layerHint === 'rail' && (t.elevatedDeck.kind === 'el_rail' || t.elevatedDeck.kind === 'hsr'))))
   ) {
     if (!t.tunnelTube?.isPortal) {
       res.y = getRoadDeckHeightAt(mesh, tiles, x, z, 'auto');

@@ -197,11 +197,24 @@ export function wasteGenerationOf(structure: StructureType): number {
   return structure === 'factory' || structure === 'market' ? 5 : 3;
 }
 
-/** Finished landfills + incinerators of the civ (from its last ledger): the trucks' extra depots. */
+/** Finished landfills + incinerators + compost + plasma of the civ (from its last ledger): the trucks' extra depots. */
 export function wasteSiteCount(civ: Civilization): number {
   const src = civ.utilityLedger?.waste.sources;
   let n = 0;
   if (src) for (let i = 0; i < src.length; i++) if (src[i].structure !== 'recycling_center') n += src[i].count;
+  return n;
+}
+
+/** Finished heavy hauling facilities (`landfill`, `incinerator`, `plasma_gasifier`) that dispatch Dump Trucks. */
+export function heavyWasteSiteCount(civ: Civilization): number {
+  const src = civ.utilityLedger?.waste.sources;
+  let n = 0;
+  if (src) {
+    for (let i = 0; i < src.length; i++) {
+      const st = src[i].structure;
+      if (st === 'landfill' || st === 'incinerator' || st === 'plasma_gasifier') n += src[i].count;
+    }
+  }
   return n;
 }
 

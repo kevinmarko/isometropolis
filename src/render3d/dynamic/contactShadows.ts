@@ -28,10 +28,10 @@ const BUS_SPEC: ContactShadowSpec = { w: 0.22, l: 0.52, alpha: 0.47, lift: 0.009
 const RAIL_SPEC: ContactShadowSpec = { w: 0.23, l: 0.62, alpha: 0.48, lift: 0.010 };
 const PERSON_SPEC: ContactShadowSpec = { w: 0.11, l: 0.11, alpha: 0.38, lift: 0.007 };
 const RIDER_SPEC: ContactShadowSpec = { w: 0.16, l: 0.24, alpha: 0.40, lift: 0.008 };
-const BOAT_SPEC: ContactShadowSpec = { w: 0.22, l: 0.44, alpha: 0.33, lift: 0.006 };
-const SHIP_SPEC: ContactShadowSpec = { w: 0.34, l: 0.78, alpha: 0.36, lift: 0.006 };
+const BOAT_SPEC: ContactShadowSpec = { w: 0.20, l: 0.42, alpha: 0.33, lift: 0.011 };
+const SHIP_SPEC: ContactShadowSpec = { w: 0.48, l: 1.50, alpha: 0.36, lift: 0.011 };
 const MONSTER_GROUND_SPEC: ContactShadowSpec = { w: 0.46, l: 0.58, alpha: 0.48, lift: 0.010 };
-const MONSTER_SEA_SPEC: ContactShadowSpec = { w: 0.48, l: 0.72, alpha: 0.36, lift: 0.006 };
+const MONSTER_SEA_SPEC: ContactShadowSpec = { w: 0.48, l: 0.72, alpha: 0.36, lift: 0.011 };
 const AIR_SPEC: ContactShadowSpec = { w: 0.36, l: 0.48, alpha: 0.34, lift: 0.012, air: true };
 
 /** Footprint shadow specification for every `ArchetypeId`. */
@@ -47,12 +47,15 @@ export const CONTACT_SHADOW_SPEC: Record<ArchetypeId, ContactShadowSpec> = {
   police_car_code3: CAR_SPEC,
   medic_cart: VAN_SPEC,
   sanitation_truck: TRUCK_SPEC,
+  dump_truck: TRUCK_SPEC,
+  dump_truck_loaded: TRUCK_SPEC,
+  school_bus: BUS_SPEC,
   cart: { w: 0.15, l: 0.24, alpha: 0.38, lift: 0.008 },
   tram: { w: 0.21, l: 0.54, alpha: 0.46, lift: 0.010 },
   train_loco: RAIL_SPEC,
   train_coach: RAIL_SPEC,
   freight_car: RAIL_SPEC,
-  ferry: { w: 0.32, l: 0.68, alpha: 0.34, lift: 0.006 },
+  ferry: { w: 0.36, l: 0.78, alpha: 0.34, lift: 0.011 },
   cargo_ship: SHIP_SPEC,
   boat: BOAT_SPEC,
   airship: { w: 0.42, l: 0.76, alpha: 0.32, lift: 0.012, air: true },
@@ -119,8 +122,8 @@ export const CONTACT_SHADOW_SPEC: Record<ArchetypeId, ContactShadowSpec> = {
   bus_trailer: BUS_SPEC,
   subway_cab: RAIL_SPEC,
   subway_car: RAIL_SPEC,
-  repair_crew: PERSON_SPEC,
-  hearse: PERSON_SPEC,
+  repair_crew: TRUCK_SPEC,
+  hearse: VAN_SPEC,
 };
 
 /**

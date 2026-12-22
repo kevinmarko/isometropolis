@@ -89,6 +89,7 @@ function isPlainSurfaceHighway(t: Tile | undefined): boolean {
     t &&
       t.structure === 'road' &&
       (t.roadStyle === 'highway' || t.roadStyle === 'highway_elevated') &&
+      !t.sunkenHighway &&
       !t.elevatedDeck &&
       !t.tunnelTube &&
       !t.isTunnel &&

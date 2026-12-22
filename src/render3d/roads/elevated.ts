@@ -1739,7 +1739,7 @@ function emitCurvedOrDiagElRailViaductTile(
     const side = ((cg?.seq ?? (tx + ty)) & 3) === 0 ? EL_HW_DECK - EL_PAR_T * 0.5 : -(EL_HW_DECK - EL_PAR_T * 0.5);
     const lp = W(0.5, side, midQ.y + EL_PAR_H);
     ctx.batches.metal.cylinder(lp[0], lp[1], lp[2], 0.011, 0.17, C.pole, 5);
-    ctx.batches.emissive.box(lp[0], lp[1] + 0.17, lp[2], 0.036, 0.036, 0.036, C.warmLamp, { e: 1.0 });
+    ctx.batches.emissive.box(lp[0], lp[1] + 0.17, lp[2], 0.036, 0.036, 0.036, C.warmLamp, { e: 2.65 });
   }
 }
 
@@ -1967,7 +1967,7 @@ function emitElRailLantern(ctx: ChunkBuildContext, tx: number, ty: number, junct
   const side = (tx + ty) % 4 === 0 ? EL_HW_DECK - EL_PAR_T * 0.5 : -(EL_HW_DECK - EL_PAR_T * 0.5);
   const lp = W(0.5, side, midY + EL_PAR_H);
   ctx.batches.metal.cylinder(lp[0], lp[1], lp[2], 0.011, 0.17, C.pole, 5);
-  ctx.batches.emissive.box(lp[0], lp[1] + 0.17, lp[2], 0.036, 0.036, 0.036, C.warmLamp, { e: 1.0 });
+  ctx.batches.emissive.box(lp[0], lp[1] + 0.17, lp[2], 0.036, 0.036, 0.036, C.warmLamp, { e: 2.65 });
 }
 
 /**

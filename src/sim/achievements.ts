@@ -5,7 +5,9 @@
  */
 import type { Civilization, WorldContext } from '../types.ts';
 import { getLatestCitySystemsReport, type CitySystemsReport } from './citySystems.ts';
+import { MAX_ERA } from './constants.ts';
 import { getCachedHappiness } from './happiness.ts';
+import { massTransitModeSharePct } from './trafficSolver.ts';
 import { powerSourceCapacityMw } from './utilities/power.ts';
 
 export type AchievementCategory = 'growth' | 'civic' | 'resilience' | 'mastery';
@@ -112,8 +114,8 @@ export const ACHIEVEMENT_DEFS: readonly AchievementDef[] = [
     title: 'Space Age Dawn',
     icon: '🚀',
     category: 'growth',
-    description: 'Advance your civilization to Age V.',
-    check: (_ctx, civ) => civ.era >= 5,
+    description: 'Advance your civilization to Age III (Metropolis).',
+    check: (_ctx, civ) => civ.era >= MAX_ERA,
   },
   {
     id: 'balanced_books',
@@ -140,9 +142,7 @@ export const ACHIEVEMENT_DEFS: readonly AchievementDef[] = [
     description: 'With 400+ residents, move at least 40% of commuters by transit.',
     check: (_ctx, civ) => {
       if (civ.population < 400 || !civ.commuteStats?.modeSplitPct) return false;
-      const ms = civ.commuteStats.modeSplitPct;
-      const share = (ms.bus ?? 0) + (ms.tram ?? 0) + (ms.subway ?? 0) + (ms.rail ?? 0) + (ms.ferry ?? 0) + (ms.park_and_ride ?? 0);
-      return share >= 40;
+      return massTransitModeSharePct(civ.commuteStats.modeSplitPct) >= 40;
     },
   },
   {

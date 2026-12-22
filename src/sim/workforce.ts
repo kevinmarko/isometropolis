@@ -217,6 +217,7 @@ export function createDefaultWorkforce(pop: number, workingAgeOverride?: number)
     migratedScholars: 0,
     universitiesCount: 0,
     academiesCount: 0,
+    highSchoolsCount: 0,
   };
 }
 
@@ -377,6 +378,7 @@ export function getCivEmployedWorkforce(civ?: Civilization): number {
 
 export interface CivWorkforceEvalInput {
   schools: number;
+  highSchools?: number;
   workshops: number;
   academies: number;
   universities: number;
@@ -511,6 +513,7 @@ function computePushPullMetrics(
   civ: Civilization,
   universities: number,
   academies: number,
+  highSchools: number,
   avgLandValue: number,
   avgPollution: number,
   avgCrime: number,
@@ -533,6 +536,7 @@ function computePushPullMetrics(
   const safeCap = Number.isFinite(civ.housingCap) ? civ.housingCap : 0;
   const safeUnis = Number.isFinite(universities) ? Math.max(0, universities) : 0;
   const safeAcads = Number.isFinite(academies) ? Math.max(0, academies) : 0;
+  const safeHigh = Number.isFinite(highSchools) ? Math.max(0, highSchools) : 0;
   const safeTrophies = Number.isFinite(civ.regionalTrophies) ? Math.max(0, civ.regionalTrophies!) : 0;
 
   const taxPush = Math.max(0, (effectiveTax - 10) * 7);
@@ -559,7 +563,7 @@ function computePushPullMetrics(
   );
   const lowTaxPull = Math.max(0, (9 - effectiveTax) * 4);
   const livabilityPull = Math.max(0, (livabilityScore - 52) * 1.15) + lowTaxPull;
-  const uniPull = Math.min(40, safeUnis * 14 + safeAcads * 4 + safeTrophies * 3);
+  const uniPull = Math.min(40, safeUnis * 14 + safeAcads * 4 + Math.min(8, safeHigh * 3) + safeTrophies * 3);
   const pullScore = clamp(Math.round(livabilityPull + uniPull), 0, 100);
 
   const drivers: string[] = [];
@@ -594,6 +598,7 @@ export function evaluateCivWorkforceAndDemographics(
   const scalarWorkforce = Math.max(6, pool);
 
   const safeSchools = Number.isFinite(input.schools) ? Math.max(0, input.schools) : 0;
+  const safeHighSchools = Number.isFinite(input.highSchools) ? Math.max(0, input.highSchools!) : 0;
   const safeWorkshops = Number.isFinite(input.workshops) ? Math.max(0, input.workshops) : 0;
   const safeAcademies = Number.isFinite(input.academies) ? Math.max(0, input.academies) : 0;
   const safeUniversities = Number.isFinite(input.universities) ? Math.max(0, input.universities) : 0;
@@ -631,7 +636,7 @@ export function evaluateCivWorkforceAndDemographics(
   const metroScale =
     1 + Math.min(6.5, Math.max(0, pool - 180) / 95) + Math.max(0, pool - 800) / 250;
   const facilityScale = eduBudgetMult * metroScale;
-  const artisanCapacity = Math.round((safeSchools * 16 + safeWorkshops * 8) * facilityScale);
+  const artisanCapacity = Math.round((safeSchools * 16 + safeHighSchools * 28 + safeWorkshops * 8) * facilityScale);
   // Libraries and Science Halls train scholars too (campus buildings of the civ), and a Tier II+ campus graduates more
   // (civ.campusSynergy.scholarBonusPct, set by evaluateCampusSynergy).
   let campusLibraries = 0;
@@ -645,7 +650,7 @@ export function evaluateCivWorkforceAndDemographics(
   }
   const campusScholarMult = 1 + Math.max(0, civ.campusSynergy?.scholarBonusPct ?? 0) / 100;
   const campusScholarCap = Math.round(
-    (safeAcademies * 10 + safeUniversities * 18 + campusLibraries * 5 + campusScienceHalls * 9) *
+    (safeAcademies * 10 + safeUniversities * 18 + safeHighSchools * 6 + campusLibraries * 5 + campusScienceHalls * 9) *
       facilityScale *
       campusScholarMult
   );
@@ -660,8 +665,9 @@ export function evaluateCivWorkforceAndDemographics(
         : Math.min(Math.max(0, pool - artisansTrained), Math.floor(scholarCapacity * 0.2))
       : 0;
   const gradScholarSlots = Math.max(0, scholarCapacity - directScholarRecruits);
+  const promoRate = safeHighSchools > 0 ? Math.min(0.72, 0.5 + safeHighSchools * 0.08) : 0.5;
   const promotedArtisans =
-    gradScholarSlots > 0 ? Math.min(gradScholarSlots, Math.floor(artisansTrained * 0.5)) : 0;
+    gradScholarSlots > 0 ? Math.min(gradScholarSlots, Math.floor(artisansTrained * promoRate)) : 0;
   const baseScholars = directScholarRecruits + promotedArtisans;
   const untrainedLaborers = Math.max(0, pool - artisansTrained - directScholarRecruits);
   const refillShare = pool > 180 ? Math.min(0.85, 0.55 + (pool - 180) / 200) : 0;
@@ -682,8 +688,10 @@ export function evaluateCivWorkforceAndDemographics(
   const artisanSharePct = pool > 0 ? Math.round((artisans / pool) * 100) : 0;
   const scholarSharePct = pool > 0 ? Math.round((scholarsEngineers / pool) * 100) : 0;
 
+  const hasHigherEd = safeUniversities + safeAcademies + campusLibraries + campusScienceHalls > 0;
+  const ladderEduBonus = safeHighSchools > 0 ? (safeSchools > 0 && hasHigherEd ? 10 : safeSchools > 0 ? 6 : 4) : 0;
   const computedEdu = clamp(
-    Math.round(15 + artisanSharePct * 0.45 + scholarSharePct * 0.95),
+    Math.round(15 + artisanSharePct * 0.45 + scholarSharePct * 0.95 + ladderEduBonus),
     10,
     100
   );
@@ -755,6 +763,7 @@ export function evaluateCivWorkforceAndDemographics(
     migratedScholars: migS,
     universitiesCount: safeUniversities,
     academiesCount: safeAcademies,
+    highSchoolsCount: safeHighSchools,
   };
   civ.workforce = workforceTiers;
 
@@ -875,6 +884,7 @@ export function evaluateCivWorkforceAndDemographics(
     civ,
     safeUniversities,
     safeAcademies,
+    safeHighSchools,
     input.avgLandValue,
     input.avgPollution,
     input.avgCrime,
@@ -906,6 +916,7 @@ export function syncCivWorkforceAndDemographicsForInit(ctx: WorldContext, civ: C
   syncCivCohortsToPopulation(civ);
   const ownedTiles: Tile[] = [];
   let schools = 0;
+  let highSchools = 0;
   let workshops = 0;
   let academies = 0;
   let universities = 0;
@@ -929,6 +940,7 @@ export function syncCivWorkforceAndDemographicsForInit(ctx: WorldContext, civ: C
       if (isMultiTile(t) && !isMultiTilePrimary(t)) continue;
       if (t.buildProgress >= 80) {
         if (t.structure === 'school') schools++;
+        else if (t.structure === 'high_school') highSchools++;
         else if (t.structure === 'workshop') workshops++;
         else if (t.structure === 'academy') academies++;
         else if (t.structure === 'university') universities++;
@@ -954,6 +966,7 @@ export function syncCivWorkforceAndDemographicsForInit(ctx: WorldContext, civ: C
     civ,
     {
       schools,
+      highSchools,
       workshops,
       academies,
       universities,
@@ -1067,6 +1080,7 @@ export function stepWorkforceAndMigrationTick(
     const sys = systemsByCiv.get(civ.id);
     const universities = civ.workforce?.universitiesCount ?? 0;
     const academies = civ.workforce?.academiesCount ?? 0;
+    const highSchools = civ.workforce?.highSchoolsCount ?? 0;
     const avgLandValue = sys?.avgLandValue ?? 45;
     const avgPollution = sys?.avgPollution ?? 0;
     const avgCrime = sys?.avgCrime ?? 0;
@@ -1077,6 +1091,7 @@ export function stepWorkforceAndMigrationTick(
       civ,
       universities,
       academies,
+      highSchools,
       avgLandValue,
       avgPollution,
       avgCrime,

@@ -443,7 +443,6 @@ export class ThemeParkMinigameStudio {
 
       // Full Keyboard Grid Cursor Support
       this.canvas.addEventListener('keydown', (e) => {
-        e.stopPropagation(); // Keep global city hotkeys inactive inside Mini-Park Canvas
         if (!this.runtime) return;
         let handled = true;
         if (e.key === 'ArrowUp') this.cursorTile.gy = Math.max(0, this.cursorTile.gy - 1);
@@ -458,6 +457,7 @@ export class ThemeParkMinigameStudio {
           handled = false;
         }
         if (handled) {
+          e.stopPropagation();
           e.preventDefault();
           this.updateCellInspector();
         }
@@ -575,9 +575,12 @@ export class ThemeParkMinigameStudio {
         : `${bp.woodCost}🪵 ${bp.stoneCost}🪨 ${bp.goldCost}🪙`;
       const cityGoldBonus = ev.stars > 0 ? `+${ev.stars * 3 + (ev.coaster.closedLoop ? 2 : 0)}🪙/t Tour Gold` : 'Earn 1★+ for Tour Bonus';
       const lvBonus = ev.stars >= 4 ? ' · +2 City Land Val' : '';
+      const builtAttractions = state.getChosenCiv().themeParkSynergy?.attractionsCount ?? 0;
+      const activationNote =
+        builtAttractions === 0 ? ' · <em>Activates once a Theme Park ride is built on the map</em>' : '';
       this.evalEl.innerHTML = `
         <div class="tp-tip-row"><strong>3D Map Stamp (${bp.width}×${bp.height}):</strong> ${bp.attractionsLabel} · <strong>${costText}</strong> · <em>${ev.tip}</em></div>
-        <div class="tp-bonus-row">City Reward: <strong>${cityGoldBonus}</strong> · <strong>+${ev.stars * 5}%</strong> Attendance · <strong>+${ev.stars * 4}%</strong> Retail${lvBonus} · <strong>${THEME_PARK_PALETTES[rt.palette].label}</strong></div>
+        <div class="tp-bonus-row">City Reward: <strong>${cityGoldBonus}</strong> · <strong>+${ev.stars * 5}%</strong> Attendance · <strong>+${ev.stars * 4}%</strong> Retail${lvBonus} · <strong>${THEME_PARK_PALETTES[rt.palette].label}</strong>${activationNote}</div>
       `;
     }
   }
