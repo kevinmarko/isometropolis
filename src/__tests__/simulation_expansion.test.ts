@@ -543,7 +543,12 @@ describe('IsoPantheon M2 Simulation & Systems Integration', () => {
       world.stepWorldTick();
     }
     expect(world.activeFestivalTimer).toBe(0);
-    expect(world.units.filter((u) => u.civId === civ1.id && u.role === 'parade_float').length).toBe(0);
+    // Festival-specific floats prune to 0 when the festival ends (excluding any independent hosted parade event floats).
+    expect(
+      world.units.filter(
+        (u) => u.civId === civ1.id && u.role === 'parade_float' && !u.lineId?.startsWith('parade:')
+      ).length
+    ).toBe(0);
   });
 
   it('Regression (R4): setDiplomacy(..., "war") immediately blocks crossCivLabor, ferry TransitLines, in-flight ferry, trader & villager return', () => {
