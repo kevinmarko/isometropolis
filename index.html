@@ -1613,7 +1613,7 @@
     </div>
 
     <!-- Declarative Audio & Atmosphere Popover -->
-    <div id="atmosphere-popover" popover="auto" class="atmosphere-popover" aria-labelledby="atmosphere-popover-title">
+    <div id="atmosphere-popover" popover class="atmosphere-popover" aria-labelledby="atmosphere-popover-title">
       <div class="dialog-head">
         <h2 id="atmosphere-popover-title">Atmosphere, Seasons &amp; Audio</h2>
         <button type="button" class="close-x" commandfor="atmosphere-popover" command="hide-popover" aria-label="Close atmosphere popover">✕</button>
@@ -1752,12 +1752,19 @@
         <button type="button" commandfor="city-dialog" command="close" class="close-x" autofocus aria-label="Close city hall dialog">✕</button>
       </div>
       <div class="dialog-body">
-        <section class="modal-section" id="city-milestones-section" hidden></section>
-        <section class="modal-section" id="city-mayor-climate-section" hidden></section>
-        <section class="modal-section" id="city-social-services-section" hidden></section>
-        <section class="modal-section" id="city-achievements-section"></section>
+        <div class="city-hall-tabs" role="tablist" aria-label="City Hall sections">
+          <button type="button" role="tab" class="city-hall-tab" data-city-tab="overview" aria-selected="true" tabindex="0">Overview</button>
+          <button type="button" role="tab" class="city-hall-tab" data-city-tab="economy" aria-selected="false" tabindex="-1">Economy</button>
+          <button type="button" role="tab" class="city-hall-tab" data-city-tab="transit" aria-selected="false" tabindex="-1">Transit &amp; Utilities</button>
+          <button type="button" role="tab" class="city-hall-tab" data-city-tab="civic" aria-selected="false" tabindex="-1">Civic &amp; Social</button>
+          <button type="button" role="tab" class="city-hall-tab" data-city-tab="council" aria-selected="false" tabindex="-1">Council &amp; Trophies</button>
+        </div>
+        <section class="modal-section" id="city-milestones-section" data-city-section-tab="overview" hidden></section>
+        <section class="modal-section" id="city-mayor-climate-section" data-city-section-tab="civic" hidden></section>
+        <section class="modal-section" id="city-social-services-section" data-city-section-tab="civic" hidden></section>
+        <section class="modal-section" id="city-achievements-section" data-city-section-tab="council"></section>
 
-        <section class="modal-section">
+        <section class="modal-section" data-city-section-tab="overview">
           <div class="slider-header">
             <h3>Population Magnet &amp; What Citizens Want</h3>
             <span id="city-appeal-badge" class="tax-output">Appeal 75/100</span>
@@ -1776,7 +1783,7 @@
 
         <!-- [review-fix] The old flat "Municipal Tax Rate" slider and the old "Department Funding Allocations" sliders were removed: City Budget (below) is the one place for taxes and funding. -->
 
-        <section class="modal-section">
+        <section class="modal-section" data-city-section-tab="overview">
           <h3>Multi-Year City History Trends</h3>
           <figure id="city-history-figure" class="history-chart-figure">
             <svg id="city-history-svg" class="history-chart-svg" role="img" viewBox="0 0 560 156"></svg>
@@ -1801,7 +1808,7 @@
           </div>
         </section>
 
-        <section class="modal-section">
+        <section class="modal-section" data-city-section-tab="overview">
           <h3>Interlocking City Systems</h3>
           <div class="city-meters-grid">
             <div class="meter-card">
@@ -1863,23 +1870,23 @@
           </div>
         </section>
 
-        <section class="modal-section" id="city-workforce-section">
+        <section class="modal-section" id="city-workforce-section" data-city-section-tab="economy">
           <h3>👥 Workforce Pipeline, Demographics &amp; Talent Migration</h3>
           <div id="city-workforce-body"></div>
         </section>
 
-        <section class="modal-section" id="city-tourism-curation-section">
+        <section class="modal-section" id="city-tourism-curation-section" data-city-section-tab="economy">
           <h3>🧳 Tourism, Gateways, Nightlife &amp; Artifact Curation</h3>
           <div id="city-tourism-curation-body"></div>
         </section>
 
-        <section class="modal-section" id="city-transit-section">
+        <section class="modal-section" id="city-transit-section" data-city-section-tab="transit">
           <h3>Multi-Modal Commuter Split &amp; Transit Lines</h3>
           <div id="city-transit-manager-body"></div>
         </section>
 
         <!-- [feat-budget-emergency] [review-fix] one City Budget group: month summary first, then Taxes and Service funding folds (drawn into #city-budget-body), then the Loans and bonds fold below -->
-        <section class="modal-section" id="city-budget-section">
+        <section class="modal-section" id="city-budget-section" data-city-section-tab="economy">
           <h3>City Budget: Taxes, Service Funding, Loans &amp; Bonds</h3>
           <div id="city-budget-body"></div>
           <details class="budget-fold" id="city-loans-fold" data-fold="loans">
@@ -1892,12 +1899,12 @@
         </section>
         <!-- [/feat-budget-emergency] -->
 
-        <section class="modal-section" id="city-regional-section">
+        <section class="modal-section" id="city-regional-section" data-city-section-tab="economy">
           <h3>Maritime Exports, Borders &amp; Cross-Civ Economy</h3>
           <div id="city-regional-body"></div>
         </section>
 
-        <section class="modal-section">
+        <section class="modal-section" data-city-section-tab="civic">
           <div class="district-header-row">
             <h3>Named Neighborhood Districts</h3>
             <div class="district-header-actions">
@@ -2007,7 +2014,7 @@
           </div>
         </section>
 
-        <section class="modal-section">
+        <section class="modal-section" data-city-section-tab="civic">
           <h3>Municipal Ordinances</h3>
           <div class="ordinance-grid">
             <div class="ord-row">
@@ -2113,7 +2120,7 @@
           </div>
         </section>
 
-        <section class="modal-section">
+        <section class="modal-section" data-city-section-tab="overview">
           <div class="table-wrapper" tabindex="0" role="region" aria-labelledby="city-sectors-caption">
             <table class="city-table">
               <caption id="city-sectors-caption">Municipal Sector &amp; Infrastructure Ledger</caption>

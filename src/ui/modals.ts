@@ -469,6 +469,9 @@ export class ModalsController {
   private savesEditing: { id: string; mode: 'rename' | 'delete' | 'overwrite' } | null = null;
   private savesNote = '';
   private savesNoteBad = false;
+  private saveNameDirty = false;
+  private cityTab: 'overview' | 'economy' | 'transit' | 'civic' | 'council' = 'overview';
+  private transitRenamingId: string | null = null;
 
   private cityDialog = document.getElementById('city-dialog') as HTMLDialogElement;
   private cityAppealBadge = document.getElementById('city-appeal-badge')!;
@@ -558,6 +561,16 @@ export class ModalsController {
     for (const [dialog, renderFn] of dialogRenders) {
       dialog.addEventListener('command', (event) => {
         if ((event as { command?: string }).command === 'show-modal') {
+          if (typeof document.querySelectorAll === 'function') {
+            for (const el of document.querySelectorAll<HTMLElement>('.top-menu[popover], .rail-flyout[popover]')) {
+              try {
+                (el as HTMLElement & { hidePopover?: () => void }).hidePopover?.();
+              } catch {
+                // Already closed or not in top layer.
+              }
+              el.classList?.remove?.('popover-open');
+            }
+          }
           renderFn();
           this.deps.onUiFeedback?.(undefined, 'click');
         }
@@ -673,6 +686,67 @@ export class ModalsController {
       this.deps.onUiFeedback?.('District brush ready: drag on the map to paint.', 'click');
       this.startPaintingDistrict();
     });
+
+    this.cityDialog.addEventListener(
+      'cancel',
+      (ev) => {
+        if (this.transitRenamingId) {
+          ev.preventDefault();
+          ev.stopImmediatePropagation();
+          const lineId = this.transitRenamingId;
+          this.transitRenamingId = null;
+          this.renderCityHall();
+          const safeId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(lineId) : lineId.replace(/["\\]/g, '\\$&');
+          this.cityTransitBody?.querySelector<HTMLButtonElement>(`[data-transit-op="rename"][data-line-id="${safeId}"]`)?.focus();
+        }
+      },
+      true
+    );
+    if (typeof this.cityDialog?.addEventListener === 'function') {
+      this.cityDialog.addEventListener('click', (e) => {
+        const tabBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('.city-hall-tab[data-city-tab]');
+        const nextTab = tabBtn?.dataset.cityTab as 'overview' | 'economy' | 'transit' | 'civic' | 'council' | undefined;
+        if (nextTab) this.selectCityHallTab(nextTab);
+      });
+      this.cityDialog.addEventListener('keydown', (e) => {
+        const tabBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('.city-hall-tab[data-city-tab]');
+        if (!tabBtn) return;
+        const tabs = Array.from(this.cityDialog.querySelectorAll<HTMLButtonElement>('.city-hall-tab[data-city-tab]'));
+        const idx = tabs.indexOf(tabBtn);
+        if (idx < 0 || tabs.length === 0) return;
+        let nextIdx = -1;
+        if (e.key === 'ArrowRight') nextIdx = (idx + 1) % tabs.length;
+        else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + tabs.length) % tabs.length;
+        else if (e.key === 'Home') nextIdx = 0;
+        else if (e.key === 'End') nextIdx = tabs.length - 1;
+        if (nextIdx >= 0) {
+          e.preventDefault();
+          const t = tabs[nextIdx].dataset.cityTab as 'overview' | 'economy' | 'transit' | 'civic' | 'council';
+          this.selectCityHallTab(t);
+          tabs[nextIdx].focus();
+        }
+      });
+    }
+
+    if (typeof this.cityTransitBody?.addEventListener === 'function') {
+      this.cityTransitBody.addEventListener('keydown', (ev) => {
+        const inp = (ev.target as HTMLElement).closest<HTMLInputElement>('[data-transit-rename-input]');
+        if (!inp) return;
+        const lineId = inp.dataset.transitRenameInput ?? '';
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          const safeId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(lineId) : lineId.replace(/["\\]/g, '\\$&');
+          this.cityTransitBody?.querySelector<HTMLButtonElement>(`[data-transit-op="rename-ok"][data-line-id="${safeId}"]`)?.click();
+        } else if (ev.key === 'Escape') {
+          ev.preventDefault();
+          ev.stopPropagation();
+          this.transitRenamingId = null;
+          this.renderCityHall();
+          const safeId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(lineId) : lineId.replace(/["\\]/g, '\\$&');
+          this.cityTransitBody?.querySelector<HTMLButtonElement>(`[data-transit-op="rename"][data-line-id="${safeId}"]`)?.focus();
+        }
+      });
+    }
 
     if (this.cityTourismBody && typeof this.cityTourismBody.addEventListener === 'function') {
       this.cityTourismBody.addEventListener('click', this.handleCurationClick);
@@ -942,14 +1016,30 @@ export class ModalsController {
         return;
       }
       if (op === 'rename') {
-        const nextName =
-          typeof window !== 'undefined' && typeof window.prompt === 'function'
-            ? window.prompt('Rename transit line:', line.name ?? '')
-            : null;
-        if (nextName && nextName.trim() && state.updateTransitLine(lineId, { name: nextName.trim() })) {
+        this.transitRenamingId = line.id;
+        this.renderCityHall();
+        const safeId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(line.id) : line.id.replace(/["\\]/g, '\\$&');
+        const inp = this.cityTransitBody?.querySelector<HTMLInputElement>(`[data-transit-rename-input="${safeId}"]`);
+        inp?.focus();
+        inp?.select();
+        return;
+      }
+      if (op === 'rename-ok') {
+        const safeId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(line.id) : line.id.replace(/["\\]/g, '\\$&');
+        const inp = this.cityTransitBody?.querySelector<HTMLInputElement>(`[data-transit-rename-input="${safeId}"]`);
+        const nextName = inp?.value.trim() ?? '';
+        this.transitRenamingId = null;
+        if (nextName && state.updateTransitLine(lineId, { name: nextName })) {
           this.renderCityHall();
-          this.deps.onStateMutated(`Renamed line to ${nextName.trim()}.`, 'click');
+          this.deps.onStateMutated(`Renamed line to ${nextName}.`, 'click');
+        } else {
+          this.renderCityHall();
         }
+        return;
+      }
+      if (op === 'rename-cancel') {
+        this.transitRenamingId = null;
+        this.renderCityHall();
         return;
       }
       if (op === 'fleet-up' || op === 'fleet-down') {
@@ -1673,8 +1763,35 @@ export class ModalsController {
     this.deps.selectTool?.('paint_district');
   }
 
+  public selectCityHallTab(
+    tab: 'overview' | 'economy' | 'transit' | 'civic' | 'council',
+    scrollTargetId?: string
+  ): void {
+    this.cityTab = tab;
+    this.applyCityHallTabVisibility();
+    if (scrollTargetId) {
+      document.getElementById(scrollTargetId)?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    }
+  }
+
+  private applyCityHallTabVisibility(): void {
+    if (typeof this.cityDialog?.querySelectorAll !== 'function') return;
+    const tabs = this.cityDialog.querySelectorAll<HTMLButtonElement>('.city-hall-tab[data-city-tab]');
+    for (const btn of tabs) {
+      const selected = btn.dataset.cityTab === this.cityTab;
+      btn.setAttribute('aria-selected', selected ? 'true' : 'false');
+      btn.tabIndex = selected ? 0 : -1;
+    }
+    const sections = this.cityDialog.querySelectorAll<HTMLElement>('section.modal-section[data-city-section-tab]');
+    for (const sec of sections) {
+      sec.classList.toggle('city-tab-hidden', sec.dataset.citySectionTab !== this.cityTab);
+    }
+  }
+
   public openCityHall(): void {
+    this.transitRenamingId = null;
     this.renderCityHall();
+    this.applyCityHallTabVisibility();
     if (!this.cityDialog.open) this.cityDialog.showModal();
   }
 
@@ -1910,7 +2027,13 @@ export class ModalsController {
                   <div style="display:flex;gap:6px;align-items:center;margin-top:6px;flex-wrap:wrap;">
                     <button type="button" class="mini-btn" data-transit-op="edit-on-map" data-line-id="${esc(l.id)}" title="Edit this line's stops, color &amp; loop directly on the map">🗺️ Edit Route</button>
                     <button type="button" class="mini-btn" data-transit-op="color-cycle" data-line-id="${esc(l.id)}" title="Cycle line color">🎨 Color</button>
-                    <button type="button" class="mini-btn" data-transit-op="rename" data-line-id="${esc(l.id)}" title="Rename line">✏️</button>
+                    ${
+                      this.transitRenamingId === l.id
+                        ? `<input type="text" class="text-input" style="max-width:160px;padding:2px 6px;" data-transit-rename-input="${esc(l.id)}" maxlength="40" value="${esc(l.name ?? '')}" aria-label="New transit line name" />
+                           <button type="button" class="mini-btn" data-transit-op="rename-ok" data-line-id="${esc(l.id)}">Save</button>
+                           <button type="button" class="mini-btn" data-transit-op="rename-cancel" data-line-id="${esc(l.id)}">Cancel</button>`
+                        : `<button type="button" class="mini-btn" data-transit-op="rename" data-line-id="${esc(l.id)}" title="Rename line">✏️</button>`
+                    }
                     <button type="button" class="mini-btn" data-transit-op="toggle-loop" data-line-id="${esc(l.id)}" title="Toggle Circle Loop vs End-to-End route">${l.loop ? '🔄 Loop' : '⇄ Line'}</button>
                     <button type="button" class="mini-btn" data-transit-op="fleet-down" data-line-id="${esc(l.id)}" title="Decrease fleet">− Fleet</button>
                     <span class="insp-k"><strong>${fleet}</strong>/${MAX_TRANSIT_FLEET} veh</span>
@@ -2123,6 +2246,7 @@ export class ModalsController {
       const ordId = toggle.dataset.ordinance as CityOrdinanceId | undefined;
       if (ordId) toggle.checked = Boolean(chosen.ordinances?.[ordId]);
     }
+    this.applyCityHallTabVisibility();
 
     const distSummaries = computeDistrictSummaries(state, chosen.id);
     if (distSummaries.length === 0) {
@@ -2355,6 +2479,7 @@ export class ModalsController {
       const section = document.createElement('section');
       section.id = 'city-workforce-section';
       section.className = 'modal-section';
+      section.dataset.citySectionTab = 'economy';
       const inner = document.createElement('div');
       inner.id = 'city-workforce-body';
       if (typeof section.appendChild === 'function') {
@@ -2451,6 +2576,7 @@ export class ModalsController {
       const section = document.createElement('section');
       section.id = 'city-tourism-curation-section';
       section.className = 'modal-section';
+      section.dataset.citySectionTab = 'economy';
       const inner = document.createElement('div');
       inner.id = 'city-tourism-curation-body';
       if (typeof section.appendChild === 'function') {
@@ -2719,11 +2845,11 @@ export class ModalsController {
       section = document.createElement('section');
       section.id = 'city-grid-priority-section';
       section.className = 'modal-section';
+      section.dataset.citySectionTab = 'transit';
       const metersEl =
-        document.getElementById('city-meters-grid') ??
-        (typeof this.progPower?.closest === 'function'
+        typeof this.progPower?.closest === 'function'
           ? this.progPower.closest('.city-meters-grid')
-          : null);
+          : null;
       const metersSection =
         metersEl && typeof metersEl.closest === 'function' ? metersEl.closest('section') : null;
       const transitSection = document.getElementById('city-transit-section');
@@ -3070,6 +3196,7 @@ export class ModalsController {
       section = document.createElement('section');
       section.id = 'city-happiness-section';
       section.className = 'modal-section';
+      section.dataset.citySectionTab = 'civic';
       const supplySection = document.getElementById('city-supply-chain-section');
       if (supplySection?.parentElement) {
         supplySection.parentElement.insertBefore(section, supplySection);
@@ -3091,6 +3218,7 @@ export class ModalsController {
       section = document.createElement('section');
       section.id = 'city-events-section';
       section.className = 'modal-section';
+      section.dataset.citySectionTab = 'civic';
       const supplySection = document.getElementById('city-supply-chain-section');
       if (supplySection?.parentElement) {
         supplySection.parentElement.insertBefore(section, supplySection);
@@ -3112,6 +3240,7 @@ export class ModalsController {
       section = document.createElement('section');
       section.id = 'city-supply-chain-section';
       section.className = 'modal-section';
+      section.dataset.citySectionTab = 'economy';
       const regionalSection = document.getElementById('city-regional-section');
       if (regionalSection?.parentElement) {
         regionalSection.parentElement.insertBefore(section, regionalSection);
@@ -3135,6 +3264,7 @@ export class ModalsController {
       section = document.createElement('section');
       section.id = 'city-council-factions-section';
       section.className = 'modal-section';
+      section.dataset.citySectionTab = 'council';
       const ordInput =
         typeof this.cityDialog.querySelector === 'function'
           ? this.cityDialog.querySelector('input[data-ordinance]')
@@ -4572,6 +4702,7 @@ export class ModalsController {
   }
 
   public openWorld(): void {
+    this.saveNameDirty = false;
     this.renderWorld();
     if (!this.worldDialog.open) this.worldDialog.showModal();
   }
@@ -4663,7 +4794,7 @@ export class ModalsController {
         ${CRISIS_KINDS.map((kind) => {
           const def = CRISIS_DEFS[kind];
           const own = crisis[kind];
-          return `<div class="ord-row"${crisesMasterOn ? '' : ' style="opacity:0.6;"'}>
+          return `<div class="ord-row${crisesMasterOn ? '' : ' crisis-row-muted'}">
             <div>
               <strong>${esc(def.label)}</strong>
               <div class="insp-k">${esc(def.summary)}</div>
@@ -4704,12 +4835,26 @@ export class ModalsController {
 
     `;
 
-    document.getElementById('btn-rename-world')?.addEventListener('click', () => {
-      const inp = document.getElementById('world-name-input') as HTMLInputElement;
-      const val = inp.value.trim();
+    const commitWorldRename = (): void => {
+      const inp = document.getElementById('world-name-input') as HTMLInputElement | null;
+      const val = inp?.value.trim() ?? '';
       if (val) {
         state.worldName = val;
+        const saveInp = document.getElementById('save-new-name') as HTMLInputElement | null;
+        if (saveInp && !this.saveNameDirty) saveInp.value = val;
         this.deps.onStateMutated(`World renamed to ${val}`, 'click');
+      }
+    };
+    document.getElementById('btn-rename-world')?.addEventListener('click', commitWorldRename);
+    const worldNameInp = document.getElementById('world-name-input') as HTMLInputElement | null;
+    worldNameInp?.addEventListener('input', () => {
+      const saveInp = document.getElementById('save-new-name') as HTMLInputElement | null;
+      if (saveInp && !this.saveNameDirty) saveInp.value = worldNameInp.value;
+    });
+    worldNameInp?.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        commitWorldRename();
       }
     });
 
@@ -4936,9 +5081,20 @@ export class ModalsController {
       (this.worldBody.querySelector(selector) as HTMLElement | null)?.focus();
     };
 
+    const saveNewInput = document.getElementById('save-new-name') as HTMLInputElement | null;
+    saveNewInput?.addEventListener('input', () => {
+      this.saveNameDirty = true;
+    });
+    saveNewInput?.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        document.getElementById('btn-save-new')?.click();
+      }
+    });
     document.getElementById('btn-save-new')?.addEventListener('click', () => {
       const input = document.getElementById('save-new-name') as HTMLInputElement | null;
       const res = api.saveAsNew((input?.value ?? '').trim() || this.deps.getState().worldName);
+      this.saveNameDirty = false;
       this.applySaveResult(res, res.ok ? `Saved as “${res.slot.name}”.` : '');
       this.savesEditing = null;
       refocus('#btn-save-new');

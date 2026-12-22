@@ -333,8 +333,8 @@ input[type='checkbox'][switch]:focus-visible {
 }
 
 .badge-count {
-  background: #ef4444;
-  color: #fff;
+  background: #b91c1c;
+  color: #ffffff;
   border-radius: 999px;
   padding: 0 5px;
   font-size: 10.5px;
@@ -1965,10 +1965,14 @@ input[type='checkbox'][switch]:focus-visible {
   position: relative;
   flex: 1;
   min-width: 0;
+  margin-right: 10px;
+  padding-inline: 14px;
   overflow: hidden;
   display: flex;
   align-items: center;
   contain: layout style paint;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 18px, #000 calc(100% - 18px), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 18px, #000 calc(100% - 18px), transparent);
 }
 
 .ticker-track {
@@ -2107,7 +2111,8 @@ input[type='checkbox'][switch]:focus-visible {
   padding: 0;
   border-radius: 10px;
   border: 1px solid var(--border-strong);
-  background: var(--bg-panel);
+  background: rgba(15, 20, 30, 0.96);
+  backdrop-filter: blur(12px);
   color: var(--text-main);
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.72);
 }
@@ -3207,7 +3212,7 @@ dialog[popover='manual'].underground-bar {
   right: var(--dock-w);
   margin-inline: auto;
   margin-block: 0;
-  width: min(740px, calc(100vw - 340px));
+  width: min(740px, calc(100vw - var(--dock-w) - 80px));
   max-height: none;
   padding: 8px 12px;
   border-radius: 10px;
@@ -3356,7 +3361,8 @@ body.photo-mode #underground-bar,
 body.photo-mode #draft-plan-bar,
 body.photo-mode #disaster-quick-card,
 body.photo-mode .hud-top-left-stack,
-body.photo-mode .invasion-alert-bar {
+body.photo-mode .invasion-alert-bar,
+body.photo-mode .overlay-legend {
   display: none !important;
   opacity: 0;
   pointer-events: none;
@@ -3950,8 +3956,16 @@ body:has(#underground-bar:is(:popover-open, .\:popover-open)) .milestone-banner 
 #casino-theme-toolbar { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 #casino-theme-toolbar button:last-child:nth-child(odd) { grid-column: auto; }
 body.photo-mode .picker-float { display: none; }
-@media (max-width: 1120px) {
-  .picker-float { top: 56px; }
+@media (max-width: 1400px) {
+  .tool-hint-pill {
+    max-width: calc(100% - 360px);
+  }
+  .picker-float {
+    top: 56px;
+  }
+  .viewport-wrap:has(.picker-float:not([hidden])) .disaster-quick-card {
+    top: 224px;
+  }
 }
 
 .district-header-actions { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -3988,7 +4002,7 @@ body.photo-mode .picker-float { display: none; }
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.1);
 }
-#city-supply-chain-section .supply-critical .supply-chip { background: #ef4444; color: #fff; }
+#city-supply-chain-section .supply-critical .supply-chip { background: #b91c1c; color: #ffffff; }
 #city-supply-chain-section .supply-warn .supply-chip { background: #eab308; color: #111; }
 #city-supply-chain-section .supply-fix-title {
   margin-top: 6px;
@@ -4665,7 +4679,18 @@ dialog:modal {
 }
 
 .ac-card.locked {
-  opacity: 0.55;
+  opacity: 1;
+  background: rgba(15, 23, 42, 0.72);
+  border-color: rgba(148, 163, 184, 0.28);
+  color: #cbd5e1;
+}
+
+.ac-card.locked span {
+  color: #cbd5e1;
+}
+
+.ac-card.locked em {
+  color: #94a3b8;
 }
 
 .ac-card.seen {
@@ -5545,7 +5570,10 @@ body.photo-filter-blueprint #city-canvas {
 }
 
 .achievement-card.locked {
-  opacity: 0.62;
+  opacity: 1;
+  background: rgba(15, 23, 42, 0.68);
+  border-color: rgba(148, 163, 184, 0.25);
+  color: #cbd5e1;
 }
 
 .achievement-icon {
@@ -5560,12 +5588,12 @@ body.photo-filter-blueprint #city-canvas {
 
 .achievement-desc {
   font-size: 11px;
-  opacity: 0.86;
+  color: #cbd5e1;
 }
 
 .achievement-meta {
   font-size: 10px;
-  opacity: 0.72;
+  color: #94a3b8;
   margin-top: 3px;
 }
 
@@ -5610,11 +5638,58 @@ body.photo-filter-blueprint #city-canvas {
 }
 
 .citizen-pulse-body {
-  padding: 10px 12px 14px;
+  padding: 10px 12px 18px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 8px;
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 16px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 16px), transparent);
+}
+
+#chronicle-timelapse-panel {
+  padding-bottom: 14px;
+}
+
+.crisis-row-muted {
+  background: rgba(15, 23, 42, 0.52);
+  border-color: rgba(148, 163, 184, 0.22);
+  color: #94a3b8;
+}
+
+.city-hall-tabs {
+  position: sticky;
+  top: -12px;
+  z-index: 4;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: -12px -12px 12px;
+  padding: 8px 12px;
+  background: rgba(15, 20, 30, 0.96);
+  border-bottom: 1px solid var(--border-subtle);
+  backdrop-filter: blur(10px);
+}
+
+.city-hall-tab {
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(30, 41, 59, 0.75);
+  color: #cbd5e1;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.city-hall-tab[aria-selected='true'] {
+  background: rgba(56, 189, 248, 0.2);
+  border-color: #38bdf8;
+  color: #f8fafc;
+}
+
+.city-tab-hidden {
+  display: none !important;
 }
 
 .pulse-mayor-strip {

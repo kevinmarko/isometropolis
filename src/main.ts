@@ -464,18 +464,31 @@ function syncDraftPlanUI(): void {
   draftPlanGhostInput = evalRes.ghostTiles.length > 0 ? { tiles: evalRes.ghostTiles, outline: null } : null;
 }
 
+function closeAllPopovers(except?: HTMLElement | null): void {
+  const selectors =
+    '.top-menu[popover], .rail-flyout[popover], #chronicle-popover, #citizen-pulse-popover, #atmosphere-popover';
+  document.querySelectorAll<HTMLElement>(selectors).forEach((el) => {
+    if (except && el === except) return;
+    try {
+      (el as HTMLElement & { hidePopover?: () => void }).hidePopover?.();
+    } catch {
+      // Already closed or not in top layer.
+    }
+    el.classList.remove('popover-open');
+  });
+}
+
+function refreshCityHallIfOpen(): void {
+  const dlg = document.getElementById('city-dialog') as HTMLDialogElement | null;
+  if (dlg?.open || dlg?.hasAttribute('open')) {
+    modals.renderCityHall();
+  }
+}
+
 function toggleDraftPlanMode(force?: boolean): void {
   const next = force !== undefined ? force : !state.draftPlan.active;
   if (next && blueprintsActive()) cancelBlueprintModes(true);
-  if (next) {
-    document.querySelectorAll<HTMLElement>('.top-menu[popover]').forEach((m) => {
-      try {
-        (m as HTMLElement & { hidePopover?: () => void }).hidePopover?.();
-      } catch {
-        // Already closed.
-      }
-    });
-  }
+  if (next) closeAllPopovers();
   state.draftPlan.active = next;
   syncDraftPlanUI();
   hud.announce(
@@ -763,7 +776,7 @@ const coasterDesigner = new CoasterDesignerModal({
     pendingInteractiveCommit = true;
     hud.updateMetrics(state, true);
     refreshInspector();
-    modals.renderCityHall();
+    refreshCityHallIfOpen();
     const msg = `🎢 Updated 3D Coaster to "${design.name}"!`;
     hud.announce(msg);
     hud.showToast(msg, 3400);
@@ -785,7 +798,7 @@ const themeParkStudio = new ThemeParkMinigameStudio({
     hasUnsavedChanges = true;
     hud.updateMetrics(state, true);
     refreshInspector();
-    modals.renderCityHall();
+    refreshCityHallIfOpen();
     hud.announce(`Mini-Park Blueprint (★${design.stars} · ${design.rating}/100) applied to 3D city!`);
   },
   onStartMapPlace: (design, grid) => {
@@ -813,7 +826,7 @@ const themeParkStudio = new ThemeParkMinigameStudio({
     }
     hud.updateMetrics(state, true);
     refreshInspector();
-    modals.renderCityHall();
+    refreshCityHallIfOpen();
     updatePreview();
     requestAnimationFrame(() => {
       const el = document.activeElement as HTMLElement | null;
@@ -1639,7 +1652,10 @@ function syncSubwayCurveView(): void {
 function toggleUndergroundMode(force?: ViewLayerMode): void {
   undergroundAutoForSubwayCurve = false;
   viewLayer = force ?? (viewLayer === 'surface' ? 'underground' : 'surface');
-  if (viewLayer === 'underground' && curvePreview3d) curvePreview3d.group.visible = false;
+  if (viewLayer === 'underground') {
+    closeAllPopovers();
+    if (curvePreview3d) curvePreview3d.group.visible = false;
+  }
   closeBuildingInspect();
   const btn = document.getElementById('btn-underground-toggle');
   if (btn) btn.setAttribute('aria-pressed', String(viewLayer === 'underground'));
@@ -1712,6 +1728,7 @@ function toggleFollowCam(nearCoord?: Coord): void {
     sound.playAlert();
     return;
   }
+  closeAllPopovers();
   syncFollowCamUI();
   hud.announce('Follow-Cam locked onto active commuter unit');
   sound.playClick();
@@ -1744,14 +1761,8 @@ function togglePhotoMode(force?: boolean): void {
   if (renderer3d) renderer3d.districtLabelsHidden = photoMode; // [feat-district-identity]
   document.body.classList.toggle('photo-mode', photoMode);
   if (photoMode) {
-    // An open top menu (View, City, World) would otherwise sit over the clean shot and come back afterwards.
-    document.querySelectorAll<HTMLElement>('.top-menu[popover]').forEach((m) => {
-      try {
-        (m as HTMLElement & { hidePopover?: () => void }).hidePopover?.();
-      } catch {
-        // Already closed.
-      }
-    });
+    // An open top menu or floating popover would otherwise sit over the clean shot and come back afterwards.
+    closeAllPopovers();
   }
   const bar = document.getElementById('photo-mode-bar');
   if (bar) bar.hidden = !photoMode;
@@ -2617,25 +2628,13 @@ document.getElementById('btn-flyout-new-tour-line')?.addEventListener('click', (
   (e.currentTarget as HTMLElement | null)?.blur();
 });
 document.getElementById('btn-flyout-manage-lines')?.addEventListener('click', (e) => {
-  for (const el of document.querySelectorAll<HTMLElement>('.rail-flyout[popover="auto"]')) {
-    try {
-      if (el.matches(':popover-open')) el.hidePopover();
-    } catch {
-      /* ignore */
-    }
-  }
+  closeAllPopovers();
   modals.openCityHall();
-  document.querySelector<HTMLButtonElement>('#city-dialog [data-city-tab="transit"]')?.click();
+  modals.selectCityHallTab('transit', 'city-transit-section');
   (e.currentTarget as HTMLElement | null)?.blur();
 });
 document.getElementById('btn-flyout-erase-subway')?.addEventListener('click', (e) => {
-  for (const el of document.querySelectorAll<HTMLElement>('.rail-flyout[popover="auto"]')) {
-    try {
-      if (el.matches(':popover-open')) el.hidePopover();
-    } catch {
-      /* ignore */
-    }
-  }
+  closeAllPopovers();
   toggleUndergroundMode('underground');
   setSubwayOnlyFocus(true);
   selectTool('smite_clear');
@@ -2643,24 +2642,12 @@ document.getElementById('btn-flyout-erase-subway')?.addEventListener('click', (e
   (e.currentTarget as HTMLElement | null)?.blur();
 });
 document.getElementById('btn-flyout-theme-park-studio')?.addEventListener('click', (e) => {
-  for (const el of document.querySelectorAll<HTMLElement>('.rail-flyout[popover="auto"]')) {
-    try {
-      if (el.matches(':popover-open')) el.hidePopover();
-    } catch {
-      /* ignore */
-    }
-  }
+  closeAllPopovers();
   themeParkStudio.open();
   (e.currentTarget as HTMLElement | null)?.blur();
 });
 document.getElementById('btn-flyout-coaster-designer')?.addEventListener('click', (e) => {
-  for (const el of document.querySelectorAll<HTMLElement>('.rail-flyout[popover="auto"]')) {
-    try {
-      if (el.matches(':popover-open')) el.hidePopover();
-    } catch {
-      /* ignore */
-    }
-  }
+  closeAllPopovers();
   coasterDesigner.open(null);
   (e.currentTarget as HTMLElement | null)?.blur();
 });
@@ -3230,7 +3217,7 @@ document.getElementById('disaster-quick-card')?.addEventListener('click', (e) =>
     const res = state.chooseDisasterResponse(choice);
     if (res.ok) hasUnsavedChanges = true;
     hud.updateMetrics(state, true);
-    modals.renderCityHall();
+    refreshCityHallIfOpen();
     hud.announce(res.message);
     if (res.ok) sound.playThunder();
     else sound.playAlert();
@@ -3287,7 +3274,7 @@ document.getElementById('btn-draft-commit')?.addEventListener('click', () => {
     hud.updateMetrics(state, true);
     hud.syncHistoryButtons(state);
     refreshInspector();
-    modals.renderCityHall();
+    refreshCityHallIfOpen();
     sound.playBlessing();
   } else {
     sound.playAlert();
@@ -3321,19 +3308,12 @@ document.getElementById('photo-filter-select')?.addEventListener('change', (e) =
   sound.playClick();
 });
 document.getElementById('btn-trophy-room')?.addEventListener('click', () => {
-  const menuCity = document.getElementById('menu-city') as (HTMLElement & { hidePopover?: () => void }) | null;
-  try {
-    menuCity?.hidePopover?.();
-  } catch {
-    // Already closed.
-  }
-  const dlg = document.getElementById('city-dialog') as HTMLDialogElement | null;
-  modals.renderCityHall();
-  if (dlg && !dlg.open) dlg.showModal();
+  closeAllPopovers();
+  modals.openCityHall();
+  modals.selectCityHallTab('council', 'city-achievements-section');
   const achSection = document.getElementById('city-achievements-section');
   const achDetails = achSection?.querySelector<HTMLDetailsElement>('details.achievement-fold');
   if (achDetails) achDetails.open = true;
-  achSection?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
 });
 document.getElementById('btn-photo-export')?.addEventListener('click', exportPhotoPostcard);
 document.getElementById('photo-mode-bar')?.addEventListener('click', (e) => {
@@ -3842,6 +3822,12 @@ hud.audioSwitch.addEventListener('change', () => {
 document.getElementById('btn-atmosphere')?.addEventListener('click', () => {
   sound.playClick();
   hud.syncAudioControls(sound, state);
+});
+
+document.getElementById('atmosphere-popover')?.addEventListener('toggle', (e) => {
+  if ((e as Event & { newState?: string }).newState === 'open') {
+    closeAllPopovers(e.currentTarget as HTMLElement);
+  }
 });
 
 if (hud.masterVolumeSlider) {
@@ -4392,7 +4378,7 @@ canvas.addEventListener('pointerdown', (e) => {
     canvas.style.cursor = toolCursor();
     hud.updateMetrics(state, true);
     refreshInspector();
-    modals.renderCityHall();
+    refreshCityHallIfOpen();
     updatePreview();
     sound.playBlessing();
     const msg = `🎢 Built Custom 3D Coaster "${stamp.design.name}"!`;
@@ -4423,7 +4409,7 @@ canvas.addEventListener('pointerdown', (e) => {
     canvas.style.cursor = toolCursor();
     hud.updateMetrics(state, true);
     refreshInspector();
-    modals.renderCityHall();
+    refreshCityHallIfOpen();
     updatePreview();
     requestAnimationFrame(() => {
       const el = document.activeElement as HTMLElement | null;
@@ -5457,16 +5443,20 @@ hud.onLotDesign = (action, x, y) => {
   refresh();
 };
 // [feat-blueprints]
-document.getElementById('btn-blueprints')?.addEventListener('click', () => blueprintPanel.open());
+document.getElementById('btn-blueprints')?.addEventListener('click', () => {
+  closeAllPopovers();
+  blueprintPanel.open();
+});
 // [/feat-blueprints]
-document.getElementById('btn-arch-catalog')?.addEventListener('click', () =>
+document.getElementById('btn-arch-catalog')?.addEventListener('click', () => {
+  closeAllPopovers();
   openArchitectureCatalog(state, (x, y) => {
     centerCameraOnTile(cam, x, y);
     selectedTile = { x, y };
     openBuildingInspect(x, y);
     refreshInspector();
-  })
-);
+  });
+});
 
 hud.onSmartFix = (x, y) => {
   const tile = state.tiles[y]?.[x];

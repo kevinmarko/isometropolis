@@ -75,7 +75,14 @@ export function bindTopMenuPlacement(doc: Document = document, win: Window = win
   const atmosphere = doc.getElementById('atmosphere-popover');
   const viewMenu = doc.getElementById('menu-view');
   const placeAtmosphere = (): void => {
-    if (!atmosphere || !viewMenu || !isOpen(viewMenu)) return; // CSS spot when the View menu is closed
+    if (!atmosphere) return;
+    const viewBtn = viewMenu ? buttonFor(viewMenu) : null;
+    const r = viewBtn?.getBoundingClientRect();
+    if (r && (r.width > 0 || r.height > 0)) {
+      place(atmosphere, menuUnderButton(r, win.innerWidth, widthOf(atmosphere)));
+      return;
+    }
+    if (!viewMenu || !isOpen(viewMenu)) return; // CSS spot when the View menu is closed
     place(atmosphere, panelLeftOf(viewMenu.getBoundingClientRect(), win.innerWidth));
   };
 

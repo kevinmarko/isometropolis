@@ -532,9 +532,34 @@
   flex: 0 1 auto;
   min-width: 0;
   gap: 2px;
+  padding-inline: 8px;
   overflow-x: auto;
   overflow-y: hidden;
-  scrollbar-width: thin;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 10px, #000 calc(100% - 10px), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 10px, #000 calc(100% - 10px), transparent);
+}
+
+#app > .top-bar > .metrics-strip::-webkit-scrollbar {
+  display: none;
+}
+
+@media (max-width: 1360px) {
+  #app > .top-bar {
+    gap: 2px;
+    padding: 0 4px;
+  }
+  #app > .top-bar .city-title-btn {
+    max-width: 96px;
+    font-size: 11.5px;
+    padding: 3px 5px;
+  }
+  #app > .top-bar .metric-chip {
+    padding: 2px 5px;
+  }
+  #app > .top-bar .controls-cluster {
+    gap: 2px;
+  }
 }
 
 #app > .top-bar .metrics-strip > .metric-chip {
@@ -632,7 +657,8 @@
   padding: var(--pn-space-3);
   border-radius: 10px;
   border: 1px solid var(--border-strong);
-  background: var(--bg-panel);
+  background: rgba(15, 20, 30, 0.96);
+  backdrop-filter: blur(12px);
   color: var(--text-main);
   box-shadow: 0 18px 42px rgba(0, 0, 0, 0.72);
   white-space: normal;
