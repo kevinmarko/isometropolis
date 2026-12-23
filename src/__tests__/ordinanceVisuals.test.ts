@@ -12,7 +12,6 @@ import { isMultiTilePrimary } from '../sim/constants.ts';
 import type { ChunkBatches } from '../render3d/chunkTypes.ts';
 import type { CityOrdinanceId, Tile } from '../types.ts';
 import type { WorldState } from '../sim/engine.ts';
-import { SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 
 function newBatches(): ChunkBatches {
   return { solid: new GeoBatch(), emissive: new GeoBatch(), glass: new GeoBatch(), metal: new GeoBatch(), ground: new GeoBatch(), water: new GeoBatch() };
@@ -101,7 +100,7 @@ describe('ordinance marks in the 3D build', () => {
     for (const row of w.tiles) for (const t of row) if (t.ownerCivId === w.chosenCivId && t.zone === 'residential') t.historic = true;
     evaluateCitySystems(w);
     expect(build()).toBeGreaterThan(base);
-  }, SIM_TEST_TIMEOUT_MS);
+  });
 
   it('a toll gantry is drawn where a straight street crosses the cordon', () => {
     const w = createShowcaseMetropolis();

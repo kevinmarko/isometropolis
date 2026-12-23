@@ -1,7 +1,6 @@
 // [review-fix] S2: responder caps, blocked streets, airport overlap and stacking, noise, district specialties, hazards.
 import { afterEach, describe, expect, it } from 'vitest';
 import { yieldToEventLoop } from './support/eventLoop.ts';
-import { BUSY_WORLD_SIM_TIMEOUT_MS } from './support/timeouts.ts';
 import { STRUCTURE_DEFS, getStructureDensityTier, getStructureZoneCategory } from '../sim/constants.ts';
 import { evaluateCitySystems } from '../sim/citySystems.ts';
 import { WorldState } from '../sim/engine.ts';
@@ -389,5 +388,5 @@ describe('express transit in a busy city', () => {
         expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(0.5);
       }
     }
-  }, BUSY_WORLD_SIM_TIMEOUT_MS);
+  });
 });

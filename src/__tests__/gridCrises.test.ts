@@ -16,7 +16,6 @@ import { createShowcaseMetropolis } from '../sim/showcaseCity.ts';
 import { ModalsController } from '../ui/modals.ts';
 import type { GridPriorityMode, StructureType, Tile } from '../types.ts';
 import { MAP_SIZE } from '../types.ts';
-import { SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 
 function clearTestMap(world: WorldState, civId: number): void {
   for (let y = 0; y < MAP_SIZE; y++) {
@@ -374,7 +373,7 @@ describe('Peak-Load Seasonal & Night Grid Crises, Substation Buffers, and Load-S
 
     const peakingEcon = computeEconomyBreakdown(world, civ);
     expect(peakingEcon.goldPerTick).toBeLessThan(balancedEcon.goldPerTick);
-  }, SIM_TEST_TIMEOUT_MS);
+  });
 
   it('triggers summer_drawdown / low_pressure during Summer droughts and relieves pressure with Aqueducts or Utilities budget', () => {
     const world = new WorldState('living_pantheon', 404);
@@ -625,5 +624,5 @@ describe('Peak-Load Seasonal & Night Grid Crises, Substation Buffers, and Load-S
     expect(showCiv.utilityPeakReport).toBeDefined();
     expect(showCiv.utilityPeakReport!.substationCount).toBeGreaterThanOrEqual(2);
     expect(showCiv.utilityPeakReport!.substationBufferBonusPct).toBeGreaterThanOrEqual(24);
-  }, SIM_TEST_TIMEOUT_MS);
+  });
 });

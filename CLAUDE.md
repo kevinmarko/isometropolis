@@ -9,9 +9,9 @@ rendering or performance. This file is the short version plus the rules that bit
 ```bash
 npm run dev                     # vite on :5189 (the PLAYER's game; see "Dev servers")
 npx tsc --noEmit                # type-check (noUnusedLocals/Parameters are errors)
-npx vitest run <file>           # one test file; add --testTimeout=60000 for heavy ones
+npx vitest run <file>           # one test file (60 s per test; TEST_TIMEOUT_MS raises it)
 npm run test:fast               # skips HEAVY_TESTS (vitest.config.ts)
-npm test                        # full suite, ~2 min on 4 cores
+npm test                        # full suite, 30-40 min on a 4-core cloud container (2026-12-23)
 npm run build                   # tsc + vite build
 npm run check                   # build (tsc + vite) then the full suite: the pre-merge check
 ```

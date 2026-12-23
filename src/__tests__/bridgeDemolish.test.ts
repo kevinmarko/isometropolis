@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { WorldState } from '../sim/engine';
-import { SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 
 function setup() {
   const world = new WorldState('living_pantheon', 2026);
@@ -53,5 +52,5 @@ describe('Clear tool removes bridges', () => {
     world.applyToolToTiles('smite_clear', [{ x: sx + 2, y: sy }, { x: sx + 3, y: sy }, { x: sx + 4, y: sy }]);
     for (let i = 0; i < 30; i++) world.stepWorldTick();
     for (let xx = sx + 2; xx <= sx + 4; xx++) expect(world.tiles[sy][xx].structure).toBe('none');
-  }, SIM_TEST_TIMEOUT_MS);
+  });
 });

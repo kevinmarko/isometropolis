@@ -11,7 +11,6 @@ import { WorldState, type ToolApplyOutcome } from '../sim/engine.ts';
 import { recommendSmartToolForTile } from '../sim/smartTools.ts';
 import type { Coord, StructureType, Tile, ToolId } from '../types.ts';
 import { resetTile } from './helpers/render3dProbe.ts';
-import { SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 
 const Y = 50;
 /** A level deck tile in the middle of the line `viaductWorld` lays from x=30 to x=39. */
@@ -211,7 +210,7 @@ describe('building under an Elevated Rail viaduct', () => {
       expect(at(w, X).structure, tool).toBe(st);
       expect(hasDeck(w, X), `${tool} keeps the viaduct`).toBe(true);
     }
-  }, SIM_TEST_TIMEOUT_MS);
+  });
 
   it('keeps the viaduct over a bridge laid beneath it and over a restyled mountain road', () => {
     const w = viaductWorld((s) => set(s, X, Y, { elevation: 0, terrain: 'water' }));
@@ -294,7 +293,7 @@ describe('building under an Elevated Rail viaduct', () => {
     };
     expect(grow(false).under.some((st) => st !== 'none'), 'control: those lots do grow without a viaduct').toBe(true);
     expect(grow(true).under.filter((st) => !PASSES_OVER.has(st))).toEqual([]);
-  }, SIM_TEST_TIMEOUT_MS);
+  });
 });
 
 describe('Demolish on a viaduct tile', () => {

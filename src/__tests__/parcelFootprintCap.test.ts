@@ -3,7 +3,6 @@ import { WorldState } from '../sim/engine.ts';
 import { evaluateCitySystems } from '../sim/citySystems.ts';
 import { getMultiTileSize, isMultiTilePrimary } from '../sim/constants.ts';
 import type { StructureType, ZoneCategory, ZoneDensity } from '../types.ts';
-import { SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 
 /** Serviced, road-fronted zoned block (same layout as the sc3kZoningAndVariety fixtures). */
 function setupServicedBlock(
@@ -123,7 +122,7 @@ describe('redevelopment respects per-tier parcel footprint caps', () => {
       expect(p.w, `${p.structure} width`).toBeLessThanOrEqual(2);
       expect(p.h, `${p.structure} height`).toBeLessThanOrEqual(2);
     }
-  }, SIM_TEST_TIMEOUT_MS);
+  });
 
   it('a uniform 2x2 parcel repainted Tier-I industrial never keeps a 2x2 footprint', () => {
     const { world, ox, oy } = setupServicedBlock(5200, 2, 2, 'industrial', 1);

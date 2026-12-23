@@ -16,7 +16,6 @@ import { noteCivDemand } from '../sim/desirability.ts';
 import { CALENDAR_DEFAULTS, DEFAULT_YEAR_LENGTH_TICKS } from '../sim/calendar.ts';
 import { getStructureDensityTier, getStructureZoneCategory } from '../sim/constants.ts';
 import type { StructureType, Tile } from '../types.ts';
-import { SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 
 function createCleanBuildWorld(seed = 4201): WorldState {
   const w = new WorldState('living_pantheon', seed);
@@ -219,7 +218,7 @@ describe('Gradual Construction Simulation', () => {
     for (const lot of [rLot, cLot, iLot]) {
       expect(w.tiles[lot.y][lot.x].buildProgress).toBe(100);
     }
-  }, SIM_TEST_TIMEOUT_MS);
+  });
 
   it('zone density upgrades start under construction (< 100) and build up gradually', () => {
     const w = createCleanBuildWorld(4203);
@@ -263,7 +262,7 @@ describe('Gradual Construction Simulation', () => {
 
     for (let i = 0; i < 25; i++) w.stepWorldTick();
     expect(lot.buildProgress).toBe(100);
-  }, SIM_TEST_TIMEOUT_MS);
+  });
 
   it('player-placed buildings (including large multi-tile monuments) start < 100 in normal mode and 100 in sandbox', () => {
     const w = createCleanBuildWorld(4204);
@@ -307,7 +306,7 @@ describe('Gradual Construction Simulation', () => {
     for (const c of operaFootprint) {
       expect(w.tiles[c.y][c.x].buildProgress).toBe(100);
     }
-  }, SIM_TEST_TIMEOUT_MS);
+  });
 
   it('small buildings complete significantly faster than medium, and medium faster than large skyscrapers', () => {
     const w = createCleanBuildWorld(4205);

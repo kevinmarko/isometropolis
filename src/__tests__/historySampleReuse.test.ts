@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { evaluateCitySystems, getLatestCitySystemsReport } from '../sim/citySystems.ts';
 import { WorldState } from '../sim/engine.ts';
-import { SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 
 describe('History sample reuses the latest city-systems report', () => {
   it('returns the report of the latest pass from this tick or the previous one, and nothing older', () => {
@@ -40,5 +39,5 @@ describe('History sample reuses the latest city-systems report', () => {
       checked++;
     }
     expect(checked).toBeGreaterThan(0);
-  }, SIM_TEST_TIMEOUT_MS);
+  });
 });

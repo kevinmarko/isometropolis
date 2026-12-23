@@ -21,7 +21,6 @@ import {
 import { generateCityHeadlines } from '../sim/newsTicker.ts';
 import { renderEvents } from '../ui/eventsView.ts';
 import { MAP_SIZE, type CityEvent, type CityEventPhase, type StructureType, type Tile } from '../types.ts';
-import { SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 
 function setStruct(world: WorldState, ox: number, oy: number, st: StructureType, civId: number): Tile {
   const fixed = getFixedMultiTileDims(st);
@@ -305,7 +304,7 @@ describe('crime', () => {
     };
     expect(run(false)).toBeGreaterThan(0);
     expect(run(true)).toBe(0);
-  }, SIM_TEST_TIMEOUT_MS);
+  });
 });
 
 describe('crisis switch', () => {
@@ -386,7 +385,7 @@ describe('who gets events', () => {
     expect((world.events ?? []).every((e) => e.civId === civId)).toBe(true);
     const rivalEntry = rival.tourism?.activeEventSurges.find((v) => v.x === 50 && v.y === 72);
     expect(rivalEntry?.eventPhase).toBeUndefined();
-  }, SIM_TEST_TIMEOUT_MS);
+  });
 
   it('a venue still under construction hosts nothing', () => {
     const { world, civId } = makeTown();
@@ -425,7 +424,7 @@ describe('cooldowns and limits', () => {
       expect(live).toBeLessThanOrEqual(MAX_BIG_EVENTS);
     }
     expect(peak).toBeGreaterThan(0);
-  }, SIM_TEST_TIMEOUT_MS);
+  });
 
   it('is deterministic: two identical towns play out identically', () => {
     const a = makeTown();
@@ -436,7 +435,7 @@ describe('cooldowns and limits', () => {
     expect((b.world.events ?? []).map((e) => [e.id, e.phase, e.attendance])).toEqual(
       (a.world.events ?? []).map((e) => [e.id, e.phase, e.attendance])
     );
-  }, SIM_TEST_TIMEOUT_MS);
+  });
 });
 
 describe('saving', () => {
@@ -551,5 +550,5 @@ describe('review fixes', () => {
     Object.defineProperty(civ, 'population', { get: () => 5, set: () => {}, configurable: true });
     tick(world, 40);
     expect((world.events ?? []).some((e) => e.kind === 'parade' || e.kind === 'exhibition')).toBe(false);
-  }, SIM_TEST_TIMEOUT_MS);
+  });
 });

@@ -35,7 +35,6 @@ import { evaluateWorldTension, stepScoutAndTensionTick } from '../sim/worldTensi
 import { scenarioTicksLeft } from '../sim/scenarios.ts';
 import { seasonLook, seasonLookAt } from '../render3d/fx/weather3d.ts';
 import type { WorldSnapshot } from '../types.ts';
-import { SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 
 const realSetupDefault = CALENDAR_DEFAULTS.yearLengthTicks;
 const realSetupPace = CALENDAR_DEFAULTS.paceYearTicks;
@@ -165,7 +164,7 @@ describe('calendar pacing on a world (production defaults)', () => {
     const last = w.history[w.history.length - 1];
     expect(last.tick).toBe(12);
     expect([last.year, last.season, last.month]).toEqual([1, 'Spring', undefined]);
-  }, SIM_TEST_TIMEOUT_MS);
+  });
 
   it('rolls seasons and the year at the calendar boundaries and re-renders once per season change', () => {
     const w = freshWorld();
@@ -299,7 +298,7 @@ describe('calendar pacing on a world (production defaults)', () => {
     expect(s.calendarTick).toBe(calendarTickForMonthStart(4, DEFAULT_YEAR_LENGTH_TICKS));
     expect([s.paceYear, s.paceMonth, s.paceMonthTick]).toEqual([42, 4, 0]);
     expect(formatGameDate(s.paceYear, s.season)).toBe('Year 42 · ☀️ Summer');
-  }, 30_000);
+  });
 });
 
 describe('gameplay gates follow the pace (gameplay) year', () => {
@@ -555,7 +554,7 @@ describe('the 96-tick pace year (sub-month counter, saves, scenarios, one date)'
     const j = new WorldState('living_pantheon', 1, true);
     j.restoreFromSnapshot(junk, true);
     expect(j.paceMonthTick).toBe(0);
-  }, SIM_TEST_TIMEOUT_MS);
+  });
 
   it('scenario worlds run 12-tick pace years whatever the default, also after a save and load', () => {
     const w = new WorldState('living_pantheon', 7, true);

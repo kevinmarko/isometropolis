@@ -29,7 +29,6 @@ import {
   type WorldSnapshot,
 } from '../types.ts';
 import { resolveUnitArch } from '../render3d/dynamic/pedestrians.ts';
-import { SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 
 const SNAP_CACHE = new Map<string, WorldSnapshot>();
 
@@ -265,7 +264,7 @@ describe('M3 R2 3D People, R5 Miracle Fade, R4 Scaling & R6 Terrain/Overlay', ()
       }
       g.dispose();
     }
-  }, SIM_TEST_TIMEOUT_MS);
+  });
 
   it('R2: DynamicLayer3D emits grounded showcase pedestrians, all 20 new UnitRoles, obeys T5-04 drawbridge & cullR=0', () => {
     const showcase = createShowcaseMetropolis();
@@ -397,7 +396,7 @@ describe('M3 R2 3D People, R5 Miracle Fade, R4 Scaling & R6 Terrain/Overlay', ()
     }
 
     dyn.dispose();
-  }, 15000);
+  });
 
   it('R2 & R5 & R6: sprites.ts suppresses 2D units/zone-pads/blessedTimer/solar_blessing/effects in 3D & bounds subway X-ray', () => {
     const world = createIsolatedWorld();

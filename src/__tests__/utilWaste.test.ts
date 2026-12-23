@@ -20,7 +20,6 @@ import {
 } from '../sim/utilities/waste.ts';
 import { evaluateCitySystems } from '../sim/citySystems.ts';
 import type { Civilization, StructureType } from '../types.ts';
-import { SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 
 /** A flat, owned 30x30 arena at (30..59, 30..59), Age III, AI auto-build off. */
 function arena(): WorldState {
@@ -116,7 +115,7 @@ describe('trash disposal & landfills', () => {
     expect(civ.utilityLedger!.waste.disposalCapPerTick).toBe(0);
     step(w, 5);
     expect(lf.landfillFill).toBe(100); // never above 100
-  }, SIM_TEST_TIMEOUT_MS);
+  });
 
   it('a disposal shortfall grows a backlog, and an incinerator clears it', () => {
     const w = arena();
@@ -136,7 +135,7 @@ describe('trash disposal & landfills', () => {
     // the landfill and incinerator make trash too (3 t each): 96 t against 1,200 t/tick capacity
     expect(w.getChosenCiv().wasteDisposalRatio).toBeGreaterThan(0.9);
     expect(backlog(w, hs)).toBeLessThan(grown * 0.1);
-  }, SIM_TEST_TIMEOUT_MS);
+  });
 
   it('partial disposal sheds less per tick (8 x capacity / demand)', () => {
     const w = arena();
@@ -161,7 +160,7 @@ describe('trash disposal & landfills', () => {
     step(w, 20);
     // each covered factory: -8 r + 5 (1 - r) per tick = about -3.65 until it hits 0, so the pile does not run away
     expect(backlog(w, fs)).toBeLessThanOrEqual(b0 + 1);
-  }, SIM_TEST_TIMEOUT_MS);
+  });
 
   it('a recycling centre cuts the trash its radius makes by 30%', () => {
     const base = arena();
@@ -222,7 +221,7 @@ describe('trash disposal & landfills', () => {
     stepCivilizationsTick(loaded);
     stepCivilizationsTick(loaded);
     expect(loaded.tiles[41][40].landfillFill!).toBeGreaterThanOrEqual(fill - 0.05);
-  }, SIM_TEST_TIMEOUT_MS);
+  });
 
   it('incinerators cost gold upkeep per tick', () => {
     const w = arena();

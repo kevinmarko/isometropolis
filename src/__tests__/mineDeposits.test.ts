@@ -17,7 +17,6 @@ import {
   isCoalSeam,
 } from '../sim/mineSites.ts';
 import { MAP_SIZE, type Civilization, type StructureType, type Tile } from '../types.ts';
-import { SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 
 const SEED = 2026;
 const A0 = 30;
@@ -218,7 +217,7 @@ describe('the Mill / Mine decree', () => {
       expect(t.structure, `${x},${y}`).toBe('mine');
       expect(t.resourceNode).toBe('none');
     }
-  }, SIM_TEST_TIMEOUT_MS);
+  });
 });
 
 describe('the computer civs follow the same rule', () => {

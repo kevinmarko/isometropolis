@@ -5,7 +5,6 @@ import { stepElementsTick, stepWeatherRealtime } from '../sim/elements.ts';
 import { WorldState } from '../sim/engine.ts';
 import { SHOWCASE_OFFSET, createShowcaseMetropolis } from '../sim/showcaseCity.ts';
 import { MAP_SIZE, ToolId } from '../types.ts';
-import { SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 
 function clearFlatGrass(world: WorldState, x0: number, y0: number, x1: number, y1: number): void {
   for (let y = y0; y <= y1; y++) {
@@ -554,5 +553,5 @@ describe('M1 Regressions — R1, R3, R4, R5, R6', () => {
     const fromCompact = WorldState.deserialize(compactJson);
     const fromFull = WorldState.deserialize(JSON.stringify(showcase.toSnapshot()));
     expect(fromCompact.tiles).toEqual(fromFull.tiles);
-  }, SIM_TEST_TIMEOUT_MS);
+  });
 });

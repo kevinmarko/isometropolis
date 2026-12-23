@@ -29,7 +29,6 @@ import {
   withUiHarness,
   type ArchaeologicalArtifactContract,
 } from './support/e2eWave4Harness.ts';
-import { SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 
 let BLANK_SNAP_CACHE: WorldSnapshot | null = null;
 let CACHED_MAPGEN_RUIN: Coord | null = null;
@@ -864,7 +863,7 @@ describe('Wave 4 Opaque-Box E2E — Tier 4: Real-World Application Scenarios', (
       expect(ctx.getEl('city-tourism-curation-body').textContent).toContain('Multi-Gateway');
       expect(branchB.getOracles().length).toBeGreaterThanOrEqual(2);
     });
-  }, SIM_TEST_TIMEOUT_MS);
+  });
 
   it('T4-06: All-Systems Crisis Recovery & Policy Pivot (A1-A10)', async () => {
     const world = createBlankWorld();

@@ -16,7 +16,6 @@ import { getTerrainMeshCache } from '../render/sprites.ts';
 import type { GeoBatch } from '../render3d/geoKit.ts';
 import type { StructureType, Tile } from '../types.ts';
 import { OX, OY, build, countDegenerate, findCoplanarOverlaps, maxEmis, resetPatch } from './helpers/render3dProbe.ts';
-import { SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 
 /** Vertices of a built chunk outside the lot [OX, OX + w] x [OY, OY + h] by more than 0.02 (the lot-bounds guard). */
 function outsideLot(b: { solid: GeoBatch; emissive: GeoBatch; glass: GeoBatch; metal: GeoBatch }, w: number, h: number): number {
@@ -257,7 +256,7 @@ describe('campus dorm, quad and field levels', () => {
         }
       }
     }
-  }, SIM_TEST_TIMEOUT_MS);
+  });
 });
 
 describe('Gothic university quadrangle (3x3 / 4x4)', () => {
@@ -392,7 +391,7 @@ describe('new college campus halls (student_union, lecture_hall, campus_chapel)'
           expect(maxEmis(build(world, mesh)), `dark ${tag}`).toBe(0);
         }
       }
-    }, 20000);
+    });
   }
 });
 

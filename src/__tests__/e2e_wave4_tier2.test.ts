@@ -30,7 +30,6 @@ import {
   unslotArtifactViaApi,
   withUiHarness,
 } from './support/e2eWave4Harness.ts';
-import { SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 
 // ---------------------------------------------------------------------------
 // Clean Arena Helpers
@@ -642,7 +641,7 @@ describe('Wave 4 E2E Tier 2: Boundary Value & Negative/Corner Cases (52 tests)',
       expect(demo.workingAge).toBeGreaterThanOrEqual(0);
       expect(demo.schoolDemandFactor).toBeGreaterThanOrEqual(0);
       expect(demo.youth + demo.workingAge + demo.seniors).toBe(civ.population);
-    }, SIM_TEST_TIMEOUT_MS);
+    });
 
     it('T2-A4-03: treasury insolvency (gold = 0) under heavy pensions stays finite and never crashes', async () => {
       const world = createCleanWorld();
@@ -690,7 +689,7 @@ describe('Wave 4 E2E Tier 2: Boundary Value & Negative/Corner Cases (52 tests)',
       } finally {
         CALENDAR_DEFAULTS.paceYearTicks = 12;
       }
-    }, SIM_TEST_TIMEOUT_MS);
+    });
 
     it('T2-A4-05: districtCohorts reflects heterogeneous aging between young and old districts', () => {
       const world = createCleanWorld();

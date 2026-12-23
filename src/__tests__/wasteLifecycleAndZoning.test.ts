@@ -12,7 +12,6 @@ import {
 } from '../sim/utilities/waste.ts';
 import { LANDFILL_MAX_LOT_DIM, STRUCTURE_DEFS } from '../sim/constants.ts';
 import type { Coord, StructureType } from '../types.ts';
-import { SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 
 function flatArena(era: 1 | 2 | 3 = 3): WorldState {
   const w = new WorldState('archipelago_realms', 77);
@@ -133,7 +132,7 @@ describe('Sustainable waste lifecycle & drag-zoneable landfills (1x1..6x6)', () 
     expect(drop2).toBeLessThan(0.16 * 10 * 1.05 + 1e-9);
     expect(drop2 / drop1).toBeCloseTo(2, 1);
     expect(LANDFILL_ZERO_WASTE_DECAY_PCT_PER_TICK).toBeCloseTo(LANDFILL_DECAY_PCT_PER_TICK * 2, 6);
-  }, SIM_TEST_TIMEOUT_MS);
+  });
 
   it('routes trash through clean facilities first and actively reclaims stored landfill waste with incinerator & plasma gasifier', () => {
     const w = flatArena(3);

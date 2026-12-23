@@ -18,7 +18,6 @@ import {
 import type { CivStructureCounts } from '../sim/civAi.ts';
 import type { CitySystemsReport } from '../sim/citySystems.ts';
 import type { StructureType, Tile } from '../types.ts';
-import { SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 
 /** A flat, owned 30x30 arena at (30..59, 30..59), Age III, AI auto-build off. */
 function arena(): WorldState {
@@ -173,7 +172,7 @@ describe('water towers', () => {
     expect(four / base).toBeGreaterThan(1.38);
     expect(four / base).toBeLessThan(1.42);
     expect(six).toBe(four); // the cap holds
-  }, SIM_TEST_TIMEOUT_MS);
+  });
 
   it('about one tower per 3,000 residents stops Summer drawdown', () => {
     expect(towersCoverCity(0, 100)).toBe(false);

@@ -8,7 +8,6 @@ import { Frame, Lot, frontRot, hash01, localSides } from '../render3d/buildings/
 import { buildEmptyLot } from '../render3d/buildings/archetypes.ts';
 import { coplanarHits, COPLANAR_STRICT } from './helpers/coplanarProbe.ts';
 import type { StructureType, Tile, ZoneCategory, ZoneDensity } from '../types.ts';
-import { SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 
 function setupBoundedBlock(
   seed: number,
@@ -136,7 +135,7 @@ describe('Mid-block road frontage, through-block merges & 3D yards/parking lots'
         }
       }
     }
-  }, SIM_TEST_TIMEOUT_MS);
+  });
 
   it('allows Tier-II and Tier-III blocks to span deeper / through-block while still preventing roadless 1x1 buildings', () => {
     for (const density of [2, 3] as const) {
@@ -167,7 +166,7 @@ describe('Mid-block road frontage, through-block merges & 3D yards/parking lots'
         }
       }
     }
-  }, SIM_TEST_TIMEOUT_MS);
+  });
 
   it('renders mid-block Residential yards/ranches, Commercial parking lots, and Industrial freight yards z-fight-free & dark-lot-safe', () => {
     const N = 12;

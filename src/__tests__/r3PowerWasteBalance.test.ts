@@ -14,7 +14,6 @@ import { emptyUtilityLedger } from '../sim/utilities/ledger.ts';
 import { aiWasteBuildWanted } from '../sim/utilities/waste.ts';
 import type { StructureType, Tile } from '../types.ts';
 import { MAP_SIZE } from '../types.ts';
-import { SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 
 function setupCleanWorld(seed = 777): WorldState {
   const w = new WorldState('living_pantheon', seed);
@@ -325,7 +324,7 @@ describe('M3 R3 Power & Waste Rebalance (50k Metropolis)', () => {
     expect(peaking.effectivePowerCap).toBeCloseTo(baseCap * 1.38, 0);
     expect(peaking.peakingFuelCostGold).toBeGreaterThan(0);
     expect(peaking.gridStatus).not.toBe('grid_blackout');
-  }, SIM_TEST_TIMEOUT_MS);
+  });
 
   it('includes legacy coal power_plant in utilityLedger.power.sources without double-counting MW', () => {
     const w = setupCleanWorld(4040);

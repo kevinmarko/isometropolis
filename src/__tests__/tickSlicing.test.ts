@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { WorldState } from '../sim/engine.ts';
 import { createShowcaseMetropolis } from '../sim/showcaseCity.ts';
-import { SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 
 /**
  * The live game runs the macro tick in phases, one per frame (`stepWorldTickSlice`). These tests pin the two promises
@@ -132,7 +131,7 @@ describe('sliced macro tick', () => {
       expect(p).toBeGreaterThan(p0 * 0.95);
       expect(wa).toBeGreaterThan(w0 * 0.95);
     });
-  }, 30_000);
+  });
 
   it('completes a half-done tick before saving', () => {
     const a = world();
@@ -150,7 +149,7 @@ describe('sliced macro tick', () => {
     halfTick(b);
     expect(hashOf([JSON.stringify(b.toSnapshot())])).toBe(hashOf([JSON.stringify(a.toSnapshot())]));
     expect(b.worldTickInProgress).toBe(false);
-  }, SIM_TEST_TIMEOUT_MS);
+  });
 
   it('completes a half-done tick before a tool is applied, and before undo and redo', () => {
     const a = world();
@@ -175,7 +174,7 @@ describe('sliced macro tick', () => {
     expect(b.redo()).toEqual(a.redo());
     expect(b.worldTickInProgress).toBe(false);
     expect(fingerprint(b)).toBe(fingerprint(a));
-  }, 30_000);
+  });
 
   it('completes a half-done tick before loading a snapshot or starting a scenario', () => {
     const w = world();
@@ -186,7 +185,7 @@ describe('sliced macro tick', () => {
     halfTick(w);
     w.startScenario('gridlock_bay');
     expect(w.worldTickInProgress).toBe(false);
-  }, 30_000);
+  });
 
   it('completes a half-done tick before stepWorldTick runs the next one', () => {
     const a = world();

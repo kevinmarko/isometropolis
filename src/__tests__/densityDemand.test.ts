@@ -10,7 +10,6 @@
  */
 import { describe, expect, it } from 'vitest';
 import { yieldToEventLoop } from './support/eventLoop.ts';
-import { BUSY_WORLD_SIM_TIMEOUT_MS, SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 import { WorldState } from '../sim/engine.ts';
 import { evaluateCitySystems } from '../sim/citySystems.ts';
 import { getStructureDensityTier } from '../sim/constants.ts';
@@ -306,7 +305,7 @@ describe('painted density is a ceiling; demand picks the tier', () => {
     expect(kinds.has('house') || kinds.has('townhouse') || kinds.has('villa')).toBe(true);
     const tiers = new Set(built.map((s) => getStructureDensityTier(s)));
     expect(tiers.size).toBeGreaterThanOrEqual(2);
-  }, SIM_TEST_TIMEOUT_MS);
+  });
 
   it('a tier-I zone never builds above I, even in a rich neighbourhood', () => {
     const { world, ox, oy } = strip(7002, 1, true);
@@ -314,7 +313,7 @@ describe('painted density is a ceiling; demand picks the tier', () => {
     const built = builtStructures(world, ox, oy);
     expect(built.length).toBeGreaterThan(10);
     for (const s of built) expect(['house', 'villa']).toContain(s);
-  }, SIM_TEST_TIMEOUT_MS);
+  });
 
   it('a tier-II zone builds I and II but never an apartment tower', () => {
     const { world, ox, oy } = strip(7003, 2, true);
@@ -323,7 +322,7 @@ describe('painted density is a ceiling; demand picks the tier', () => {
     expect(built.length).toBeGreaterThan(10);
     expect(built).not.toContain('apartment');
     expect(built.some((s) => s === 'townhouse')).toBe(true);
-  }, SIM_TEST_TIMEOUT_MS);
+  });
 
   it('a High-Rise Ban still caps a tier-III zone at II', () => {
     const { world, ox, oy } = strip(7004, 3, true, { ban: true });
@@ -331,7 +330,7 @@ describe('painted density is a ceiling; demand picks the tier', () => {
     const built = builtStructures(world, ox, oy);
     expect(built.length).toBeGreaterThan(10);
     expect(built).not.toContain('apartment');
-  }, SIM_TEST_TIMEOUT_MS);
+  });
 
   it('a polluted block between factories builds fewer towers than the same strip in clean air', async () => {
     const clean = strip(7005, 3, true);
@@ -340,7 +339,7 @@ describe('painted density is a ceiling; demand picks the tier', () => {
     await runTicksYielding(smoky.world, 30);
     const towers = (w: WorldState, ox: number, oy: number): number => builtStructures(w, ox, oy).filter((s) => s === 'apartment').length;
     expect(towers(smoky.world, smoky.ox, smoky.oy)).toBeLessThan(towers(clean.world, clean.ox, clean.oy));
-  }, BUSY_WORLD_SIM_TIMEOUT_MS);
+  });
 
   it('a well-served block builds more towers than a bare one', async () => {
     const bare = strip(7006, 3, false);
@@ -349,7 +348,7 @@ describe('painted density is a ceiling; demand picks the tier', () => {
     await runTicksYielding(rich.world, 30);
     const towers = (w: WorldState, ox: number, oy: number): number => builtStructures(w, ox, oy).filter((s) => s === 'apartment').length;
     expect(towers(rich.world, rich.ox, rich.oy)).toBeGreaterThan(towers(bare.world, bare.ox, bare.oy));
-  }, BUSY_WORLD_SIM_TIMEOUT_MS);
+  });
 
   it('buildings that fit the demand are left alone: nothing flickers between tiers tick to tick', () => {
     const { world, ox, oy } = strip(7007, 3, true);
@@ -366,7 +365,7 @@ describe('painted density is a ceiling; demand picks the tier', () => {
       prev = now;
     }
     expect(changes).toBeLessThanOrEqual(6);
-  }, SIM_TEST_TIMEOUT_MS);
+  });
 
   it('the same seed gives the same mix of buildings', () => {
     const a = strip(7008, 3, true);
@@ -374,7 +373,7 @@ describe('painted density is a ceiling; demand picks the tier', () => {
     runTicks(a.world, 20);
     runTicks(b.world, 20);
     expect(builtStructures(a.world, a.ox, a.oy)).toEqual(builtStructures(b.world, b.ox, b.oy));
-  }, SIM_TEST_TIMEOUT_MS);
+  });
 
   it('the city-wide tier mix counts finished buildings by tier and zone', () => {
     const { world } = strip(7009, 3, false);

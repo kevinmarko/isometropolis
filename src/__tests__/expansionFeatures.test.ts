@@ -7,7 +7,6 @@ import { computeCreditRating, getTotalBondDebt } from '../sim/finance.ts';
 import { generateCityHeadlines } from '../sim/newsTicker.ts';
 import { SCENARIO_ORDER, evaluateScenarioProgress } from '../sim/scenarios.ts';
 import { SHOWCASE_OFFSET, createShowcaseMetropolis } from '../sim/showcaseCity.ts';
-import { SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 
 describe('Milestone 5 — News Ticker, Business Deals, Terraforming, District Themes, Bonds & Scenarios', () => {
   it('generates actionable NewsHeadlines reflecting bottlenecks, potholes, petitions, and transit', () => {
@@ -343,5 +342,5 @@ describe('Milestone 5 — News Ticker, Business Deals, Terraforming, District Th
     expect(afterDirect.counts.residential).toBeGreaterThan(beforeDirect.counts.residential);
     expect(afterDirect.counts.commercial).toBeGreaterThan(beforeDirect.counts.commercial);
     expect(afterDirect.systems.jobsAvailable).toBeGreaterThan(beforeDirect.systems.jobsAvailable);
-  }, SIM_TEST_TIMEOUT_MS);
+  });
 });

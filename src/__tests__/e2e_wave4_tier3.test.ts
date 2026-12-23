@@ -30,7 +30,6 @@ import {
   withUiHarness,
   type ArchaeologicalArtifactContract,
 } from './support/e2eWave4Harness.ts';
-import { SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 
 let BLANK_SNAP_CACHE: WorldSnapshot | null = null;
 let CACHED_MAPGEN_RUIN: Coord | null = null;
@@ -440,7 +439,7 @@ describe('Wave 4 Opaque-Box E2E — Tier 3: Pairwise Combinatorial Integration',
     expect(trCiv.commuteStats?.transitRidership ?? 0).toBeGreaterThan(
       carCiv.commuteStats?.transitRidership ?? 0
     );
-  }, SIM_TEST_TIMEOUT_MS);
+  });
 
   it('T3-02: museum & cathedral curations amplify multi-gateway arrivals and tourismSharePct (A6+A7)', async () => {
     const world = createBlankWorld();

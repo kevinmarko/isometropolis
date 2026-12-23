@@ -42,7 +42,6 @@ import {
 import { WorldState } from '../sim/engine.ts';
 import { isUnitGarrisoned } from '../sim/units.ts';
 import { CameraRotation, CameraState, Coord, MAP_SIZE, RoadStyle, StructureType, TILE_H, TILE_W } from '../types.ts';
-import { SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 
 function findEmptyLandNear(state: WorldState, origin: Coord, civId: number): Coord | null {
   for (let r = 2; r <= 8; r++) {
@@ -1073,7 +1072,7 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
     expect(restored.activeZoneDensity).toBe(3);
     expect(restored.getChosenCiv().population).toBeGreaterThanOrEqual(80);
     expect(restored.getChosenCiv().residents).toBeGreaterThanOrEqual(80);
-  }, SIM_TEST_TIMEOUT_MS);
+  });
 
   it('uses an expanded 256x256 world grid, auto-carves neighborhood streets in 5x5 zone drags, and spaces out Tier-3 towers', async () => {
     expect(MAP_SIZE).toBe(256);
@@ -2810,7 +2809,7 @@ describe('Multi-Tile 1x1, Long (2x1 / 1x3), 2x2 & 3x3 Buildings', () => {
         expect(sib.buildProgress).toBe(rep.buildProgress);
       }
     }
-  }, SIM_TEST_TIMEOUT_MS);
+  });
 });
 
 describe('Aqueducts Over Roads, Age IV+ Water Pipes & Full-Block Road Connectivity', () => {
@@ -3215,7 +3214,7 @@ describe('192x192 Larger Maps, Street Architecture, Route Query, Landmarks & Fer
     const roundTrip = WorldState.deserialize(world.serialize());
     expect(roundTrip.getChosenCiv().budget?.firePolice).toBe(150);
     expect(roundTrip.tiles[house.y][house.x].historic).toBe(true);
-  }, SIM_TEST_TIMEOUT_MS);
+  });
 
   it('pairs coastal Harbor Docks across water into Commuter Ferry transit lines', () => {
     const world = new WorldState('living_pantheon', 2026);

@@ -41,7 +41,6 @@ import {
   stepTicks,
   withUiHarness,
 } from './support/e2eWave4Harness.ts';
-import { SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 
 function setupCoastalDualCivArena(seed = 5050): {
   world: WorldState;
@@ -312,7 +311,7 @@ describe('Wave 4 Tier 5 — White-Box Adversarial Hardening', () => {
     expect(readTourism(hCiv)).toBeDefined();
     assertWorkforceInvariants(hCiv);
     assertDemographicsInvariants(hCiv);
-  }, SIM_TEST_TIMEOUT_MS);
+  });
 
   it('T5-05: workforce.ts & citySystems.ts stay NaN-free under corrupted NaN inputs and tiny-pop aging bounds (Obs 5 & 6)', () => {
     expect(createDefaultDemographics(Number.NaN).youth).toBe(0);
@@ -1017,7 +1016,7 @@ describe('Wave 4 Tier 5 — White-Box Adversarial Hardening', () => {
     seedCompletedLot(world, 1, 27, 31, 'workshop', { era: 3 });
     const wfWithPipeline = evaluateCitySystems(world).get(1)!.workforceTiers!;
     expect(wfWithPipeline.artisans).toBeGreaterThanOrEqual(Math.floor(wfWithPipeline.artisanCapacity * 0.75));
-  }, SIM_TEST_TIMEOUT_MS);
+  });
 
   it('T5-18: Relaxed Mode softens Wave 4 penalties, pension drag credits payroll surplus, and relics connect to smart tools, ticker, factions & culture victory', async () => {
     const world = createIsolatedWorld('living_pantheon', 5318, { rivals: true });
@@ -1122,5 +1121,5 @@ describe('Wave 4 Tier 5 — White-Box Adversarial Hardening', () => {
     expect(generateCityHeadlines(world).some((h) => h.id.startsWith('relic-set-'))).toBe(true);
     const fac = evaluateCivilizationFactions(world, civ, sysCurated);
     expect(fac.clergy.driverSummary).toContain('curated sacred relics');
-  }, SIM_TEST_TIMEOUT_MS);
+  });
 });

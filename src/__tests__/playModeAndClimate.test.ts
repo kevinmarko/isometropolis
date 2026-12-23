@@ -19,7 +19,6 @@ import {
   setNewWorldSetup,
   toWorldOptions,
 } from '../ui/newWorldSetup.ts';
-import { SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 
 describe('Prominent Play Mode Picker & WorldOptions', () => {
   it('supports Solo City Builder, Peaceful (No Raids), Sandbox, and Starting Age I/II/III', () => {
@@ -164,5 +163,5 @@ describe('WorldClimate save compatibility & 2D/3D biome palettes', () => {
       for (const v of batches.ground.col) expect(Number.isFinite(v)).toBe(true);
       for (const v of batches.solid.pos) expect(Number.isFinite(v)).toBe(true);
     }
-  }, SIM_TEST_TIMEOUT_MS);
+  });
 });

@@ -36,7 +36,6 @@ import {
 } from '../sim/fishing.ts';
 import { foldFoodRates, makeRoomForSpecialist, noteFoodLanded, stepFishAndGameTick } from '../sim/foodSources.ts';
 import { MAP_SIZE, type Civilization, type Tile, type UnitAgent } from '../types.ts';
-import { SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 
 // The test harbor, carved over open country far from every capital (seed 2026: capitals at (49,137), (189,61),
 // (189,195)). Land everywhere in the box, one sea basin, a closed pond south of the docks.
@@ -943,5 +942,5 @@ describe('making room for a fishing boat', () => {
     expect(loaded.huntingRate ?? 0).toBe(0);
     expect(loaded.gameTakenFood ?? 0).toBe(0);
     expect(loaded.roomMadeTick).toBeUndefined();
-  }, SIM_TEST_TIMEOUT_MS);
+  });
 });
