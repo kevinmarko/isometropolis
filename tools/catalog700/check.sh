@@ -55,6 +55,10 @@ FILE_ERRORS="$(grep -F "$FILE" "$TSC_LOG" || grep -F "$(basename "$FILE")" "$TSC
 if [ -n "$FILE_ERRORS" ]; then
   echo "== type errors in $FILE =="
   printf '%s\n' "$FILE_ERRORS" | head -40
+elif [ "$TSC_RC" -ge 124 ] || grep -q "Killed" "$TSC_LOG"; then
+  # tsc was killed (out of memory on a loaded machine): its empty log proves nothing about the file.
+  echo "== TYPE CHECK DID NOT FINISH (tsc killed, exit $TSC_RC); wait a minute and run the check again =="
+  TEST_RC=1
 elif [ "$TSC_RC" -ne 0 ]; then
   echo "== no type errors in $FILE (other files reported errors; see $TSC_LOG) =="
 else
