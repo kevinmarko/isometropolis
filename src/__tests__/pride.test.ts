@@ -178,14 +178,43 @@ describe('the yearly Pride parade', () => {
     return undefined;
   }
 
-  it('the first Summer parade is Pride in a city with a gay bar, the next one that year is not', () => {
+  /** Which parades set off by themselves over `ticks`. */
+  function parades(w: WorldState, ticks: number): string[] {
+    const seen = new Map<number, string>();
+    for (let i = 0; i < ticks; i++) {
+      w.totalTicks++;
+      stepEventsTick(w);
+      for (const e of running(w)) if (e.kind === 'parade') seen.set(e.id, String(spectacleIdOf(e)));
+    }
+    return [...seen.values()];
+  }
+
+  it('Pride opens the Summer, once each Summer however long it is, and comes back the next year', () => {
     const w = town([{ x: 74, y: 57 }]);
+    w.season = 'Spring';
+    stepEventsTick(w);
     w.season = 'Summer';
-    const first = firstParade(w);
-    expect(first && spectacleIdOf(first)).toBe('pride_parade');
-    w.events = [];
-    const second = firstParade(w);
-    expect(second && spectacleIdOf(second)).toBe('parade');
+    const summer = parades(w, 600);
+    expect(summer[0]).toBe('pride_parade');
+    expect(summer.length).toBeGreaterThan(2);
+    expect(summer.filter((k) => k === 'pride_parade')).toHaveLength(1);
+    w.season = 'Autumn';
+    expect(parades(w, 200)).not.toContain('pride_parade');
+    w.season = 'Summer';
+    expect(parades(w, 200).filter((k) => k === 'pride_parade')).toHaveLength(1);
+  });
+
+  it('a calendar with very short Summers does not hold one every few minutes', () => {
+    const w = town([{ x: 74, y: 57 }]);
+    let n = 0;
+    for (let y = 0; y < 20; y++) {
+      for (const s of ['Spring', 'Summer', 'Autumn', 'Winter'] as const) {
+        w.season = s;
+        n += parades(w, 3).filter((k) => k === 'pride_parade').length > 0 && s === 'Summer' ? 1 : 0;
+      }
+    }
+    expect(n).toBeGreaterThan(0);
+    expect(n).toBeLessThanOrEqual(8);
   });
 
   it('a city without a gay bar, or in another season, holds the plain parade', () => {
@@ -230,6 +259,7 @@ describe('Pride parade: how it looks', () => {
     const plain = draw(undefined);
     expect(pride.ids).toContain('pride_float');
     expect(pride.ids.filter((i) => i === 'pride_banner')).toHaveLength(1);
+    expect(pride.ids).toContain('pride_float_trans');
     expect(pride.ids).not.toContain('parade_float');
     expect(plain.ids).toContain('parade_float');
     expect(plain.ids).not.toContain('pride_float');
@@ -260,6 +290,6 @@ describe('Pride parade: how it looks', () => {
     const plain = box('parade_float');
     expect(pride.min.y).toBeCloseTo(plain.min.y, 3);
     expect(pride.max.x - pride.min.x).toBeLessThan(0.3);
-    expect(g.pride_float.getAttribute('position').count / 3).toBeLessThan(900);
+    expect(g.pride_float.getAttribute('position').count / 3).toBeLessThan(1100);
   });
 });

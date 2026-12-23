@@ -78,7 +78,7 @@ function nextHtml(v: EventSurgeVenue): string {
 
 const SPECTACLE_BLURB: Readonly<Record<SpectacleKind, string>> = {
   parade: 'Floats march down streets (+12% Tourism, +4 Mood, +5 Mayor Approval)',
-  pride_parade: 'Rainbow floats and dancers march from your gay bars (+18% Tourism, +6 Mood, +5 Mayor Approval)',
+  pride_parade: 'The LGBTQ+ community and friends march with a giant rainbow flag and floats (+18% Tourism, +6 Mood, +5 Mayor Approval)',
   regatta: 'Sailboats race between berths (+22% Tourism, +4 Mood, +4 Mayor Approval)',
   harbor_fireworks: 'Fireworks burst over harbor (+20% Tourism, +6 Mood, +5 Mayor Approval)',
   drone_show: 'Drones light up a landmark after dark (+32% Tourism, +7 Mood, +8 Mayor Approval)',

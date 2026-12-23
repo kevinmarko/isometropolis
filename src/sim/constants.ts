@@ -1871,7 +1871,7 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     housing: 0,
     minEra: 2,
     territoryRadius: 3,
-    summary: 'Friendly LGBTQ+ neighbourhood bar under a rainbow flag (Age II+): pubs, dance bars, piano bars and drag cabarets. Evening Gold and +14 Land Value. A city with one holds a Pride parade every Summer.',
+    summary: 'Friendly LGBTQ+ neighbourhood bar under a rainbow flag (Age II+): pubs, dance bars, a lesbian bar, piano bars, a bookshop café and drag cabarets. Evening Gold and +14 Land Value. A city with one holds a Pride parade every Summer.',
   },
   card_room: {
     type: 'card_room',

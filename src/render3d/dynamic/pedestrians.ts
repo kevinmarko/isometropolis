@@ -1840,6 +1840,7 @@ export class PedestrianManager {
     const inAir = dying.length > 0 ? pendingHitHp(state.effects) : null;
     // [feat-pride] the floats of a Pride parade carry the rainbow (a city holds one at a time)
     let prideLine: string | null = null;
+    let prideFloats = 0;
     for (const ev of state.events ?? []) if (ev.theme === 'pride') prideLine = paradeFloatLineId(ev.id);
     const liveCount = state.units.length;
     for (let i = 0; i < liveCount + dying.length; i++) {
@@ -1848,7 +1849,7 @@ export class PedestrianManager {
       if (isDying ? !stillDying(u, inAir!) : u.hp <= 0) continue;
       let arch = resolveUnitArch(u);
       if (!arch) continue;
-      if (arch === 'parade_float' && prideLine !== null && u.lineId === prideLine) arch = 'pride_float';
+      if (arch === 'parade_float' && prideLine !== null && u.lineId === prideLine) arch = prideFloats++ % 2 ? 'pride_float_trans' : 'pride_float';
 
       const distToTarget = Math.hypot(u.tx - u.x, u.ty - u.y);
       let track = this.tracks.get(u.id);

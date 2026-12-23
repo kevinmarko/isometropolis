@@ -210,7 +210,7 @@ export function edge(c: C, r: Rect, y: number, col: RGB, h = 0.03, th = 0.014): 
 }
 
 /** Row of ink blocks that reads as lettering, on the plane v facing +v. */
-export function letters(c: C, u0: number, u1: number, v: number, y0: number, y1: number, ink: RGB, n: number, e = 1.15): void {
+export function letters(c: C, u0: number, u1: number, v: number, y0: number, y1: number, ink: RGB, n: number, e = 3.4): void {
   const cell = (u1 - u0) / n;
   for (let i = 0; i < n; i++) {
     const a = u0 + i * cell + cell * 0.16;
@@ -422,12 +422,14 @@ function flag(c: C, u: number, y: number, v: number, h: number, lean: number, ho
   const segs = 4;
   // t: distance down from the staff's top; k: 0..1 along the fly, with a slow ripple across the cloth
   const at = (t: number, k: number, off: number): V3 => {
-    const w = Math.sin(k * Math.PI * 1.7) * fly * 0.12;
+    const w = chevron ? 0 : Math.sin(k * Math.PI * 1.7) * fly * 0.12; // the chevron lies on flat cloth
     return [u + dir * (0.004 + k * fly), y + h - t - k * fly * 0.06, v + lean + w + off];
   };
+  // lit softly in its own colours after dark, so the flag still says whose bar this is
+  const bat = c.on ? f.b.e : s, glow = c.on ? 3.2 : 0;
   const both = (a: V3, b: V3, d: V3, e: V3, col: RGB): void => {
-    f.quad(s, a, b, d, e, col);
-    f.quad(s, e, d, b, a, shade(col, 0.92));
+    f.quad(bat, a, b, d, e, col, glow);
+    f.quad(bat, e, d, b, a, shade(col, 0.92), glow);
   };
   const n = cols.length, sh = hoist / n;
   for (let i = 0; i < n; i++) {
@@ -443,8 +445,10 @@ function flag(c: C, u: number, y: number, v: number, h: number, lean: number, ho
     for (const side of [1, -1]) {
       const off = side * (0.0035 + i * 0.0022);
       const a = at(hoist / 2 - half, 0, off), b = at(hoist / 2 + half, 0, off), tip = at(hoist / 2, reach, off);
-      if (side * dir > 0) f.tri(s, b, tip, a, col);
-      else f.tri(s, a, tip, b, col);
+      // the glow keeps only a colour's hue, which would turn black white and brown orange: those two stay plain cloth
+      const [cb, ce] = i < 2 ? [s, 0] : [bat, glow];
+      if (side * dir > 0) f.tri(cb, b, tip, a, col, ce);
+      else f.tri(cb, a, tip, b, col, ce);
     }
   });
 }
@@ -519,7 +523,7 @@ function buildVaultDanceBar(lot: Lot): void {
     const a = Math.PI - (i / 6) * Math.PI - 0.03, b = Math.PI - ((i + 1) / 6) * Math.PI + 0.03;
     const p = (t: number, k: number): V3 => [Math.cos(t) * hw * k, cy + Math.sin(t) * (rise - 0.012) * k, fv];
     // steady stained-glass light (the window schedule would switch single colours off)
-    if (c.on) f.quad(f.b.e, p(b, 0.26), p(b, 0.84), p(a, 0.84), p(a, 0.26), PRIDE[i], 2.55);
+    if (c.on) f.quad(f.b.e, p(b, 0.26), p(b, 0.84), p(a, 0.84), p(a, 0.26), PRIDE[i], 3.35);
     else f.quad(s, p(b, 0.26), p(b, 0.84), p(a, 0.84), p(a, 0.26), shade(weatherCol(lot, PRIDE[i]), 0.6));
   }
   // doors under a deep canopy with bulbs
@@ -594,7 +598,7 @@ function buildDragCabaret(lot: Lot): void {
   }
   for (const k of [-1, 1]) for (const j of [0.13, 0.17, 0.21]) tube(c, k * W * j - 0.004, v1 - 0.012, k * W * j + 0.004, v1 - 0.003, Y0 + 0.2, H - 0.16, j === 0.17 ? rgb('#ffd05a') : rgb('#ff6f9f'));
   // vertical window with drapes under a gold sunburst star
-  pane(c, 0, v1, 0, 1, -W * 0.06, W * 0.06, Y0 + 0.2, Y0 + H + 0.05, rgb('#6a5a70'), 0.8);
+  pane(c, 0, v1, 0, 1, -W * 0.06, W * 0.06, Y0 + 0.2, Y0 + H + 0.05, rgb('#6a5a70'), 2.55);
   for (const k of [-1, 1]) f.rbox(s, k > 0 ? W * 0.035 : -W * 0.064, v1, k > 0 ? W * 0.064 : -W * 0.035, v1 + 0.01, Y0 + 0.2, H - 0.15, red);
   const sy = Y0 + H + 0.215, sr = 0.05 + 0.012 * c.sz;
   pole(c, 0, Y0 + H + 0.16, v1 - 0.02, 0.05, gold, 0.006);
@@ -612,7 +616,7 @@ function buildDragCabaret(lot: Lot): void {
   // porch floor, marquee and doors
   const ph = 0.036;
   f.rbox(s, -W * 0.3, v1, W * 0.3, v1 + 0.07, Y0, ph, shade(cream, 0.9), { top: K(c, '#d9c9b2') });
-  glass(c, 0, v1, -W * 0.2, W * 0.2, Y0 + ph + 0.002, Y0 + 0.125, 4, rgb('#76606a'), gold, 0.86);
+  glass(c, 0, v1, -W * 0.2, W * 0.2, Y0 + ph + 0.002, Y0 + 0.125, 4, rgb('#76606a'), gold, 2.55);
   f.rbox(s, -W * 0.34, v1 + 0.004, W * 0.34, v1 + 0.12, Y0 + 0.14, 0.045, cream, { top: rose });
   letters(c, -W * 0.3, W * 0.3, v1 + 0.1225, Y0 + 0.149, Y0 + 0.176, rgb('#ff4f7e'), 10);
   const nb = 9 * c.sz;
@@ -805,7 +809,7 @@ function buildPrideRooftopTerrace(lot: Lot): void {
 
 export const PRIDE_VENUES_CATALOG: readonly CivicStyleEntry[] = [
   { id: 'gay_bar_vault_dance', label: 'Fan-Window Dance Bar', style: 'Converted barrel-vaulted garage', fn: buildVaultDanceBar, structure: 'gay_bar', minEra: 3 },
-  { id: 'gay_bar_tiled_womens', label: "Garden Room Women's Bar", style: 'Glazed-tile pub front with a mansard', fn: buildTiledWomensBar, structure: 'gay_bar', minEra: 2 },
+  { id: 'gay_bar_tiled_womens', label: 'Garden Room Lesbian Bar', style: 'Glazed-tile pub front with a mansard', fn: buildTiledWomensBar, structure: 'gay_bar', minEra: 2 },
   { id: 'gay_bar_drag_cabaret', label: 'Starlight Drag Cabaret', style: 'Art Deco pocket theatre', fn: buildDragCabaret, structure: 'gay_bar', minEra: 2 },
   { id: 'gay_bar_piano', label: 'Ivory Keys Piano Bar', style: 'Stone townhouse with a bowed window', fn: buildPianoBar, structure: 'gay_bar', minEra: 2 },
   { id: 'gay_bar_bookshop', label: 'Bookshop Café-Bar', style: 'Step-gabled brick shophouse', fn: buildBookshopBar, structure: 'gay_bar', minEra: 2 },
@@ -859,6 +863,7 @@ const campCabin: Cell = (c, u, v, k) => {
     f.rbox(s, u + 0.036, v + 0.085, u + 0.066, v + 0.098, Y0 + 0.028, 0.0215, K(c, TOWELS[k % TOWELS.length]));
     f.cyl(c.m, u - 0.05, Y0 + 0.14, v - 0.05, 0.009, 0.075, DARK, 6);
   });
+  lamp(c, u - 0.045, Y0 + 0.07, v + 0.048, 0.013, 0.018, 0.013); // porch lantern
 };
 
 /** Barrel sauna: a timber drum on cradles with a lit porthole door, a smoking flue and a plunge tub. */
@@ -990,7 +995,7 @@ function campPool(c: C, u: number, v: number): void {
   f.rbox(s, u - 0.37, v - 0.18, u + 0.37, v + 0.18, Y0, 0.012, K(c, '#e6dcc4'));
   f.rbox(s, u - 0.29, v - 0.1, u + 0.29, v + 0.1, Y0 + 0.001, 0.014, K(c, '#fbf6ea'));
   const [a, b] = [0.274, 0.084];
-  if (c.on) f.flat(f.b.e, u - a, v - b, u + a, v + b, Y0 + 0.0175, rgb('#4fc3da'), 2.52);
+  if (c.on) f.flat(f.b.e, u - a, v - b, u + a, v + b, Y0 + 0.0175, rgb('#3fb2cc'), 3.2);
   else f.flat(s, u - a, v - b, u + a, v + b, Y0 + 0.0175, K(c, '#4a9fb3'));
   for (let i = 0; i < 4; i++) {
     const lu = u - 0.24 + i * 0.16;
@@ -1072,7 +1077,12 @@ export function buildNaturistCamp(lot: Lot): void {
 
   const centre = (i: number, j: number): [number, number] => {
     const u = -iu + (i + 0.5) * cw;
-    return [u + Math.sign(u) * Math.min(0.012, cw * 0.03), iv0 + (j + 0.5) * ch];
+    // big camps are laid out loosely, not on a ruled grid
+    const loose = cols >= 6 ? 1 : 0;
+    return [
+      u + Math.sign(u) * Math.min(0.012, cw * 0.03) + loose * (lot.r(5500 + ((i * 3 + j * 5) % 9)) - 0.5) * cw * 0.12,
+      iv0 + (j + 0.5) * ch + loose * (lot.r(5509 + ((i * 5 + j * 2) % 9)) - 0.5) * ch * 0.12,
+    ];
   };
   const free = new Set<string>();
   for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) free.add(`${i},${j}`);
@@ -1122,6 +1132,12 @@ export function buildNaturistCamp(lot: Lot): void {
       used.add(cell);
       place(i, j, cell, k + n);
     });
+  }
+  // low lamps along the path and by the fire
+  for (let v = fv + 0.16, i = 0; v < iv1; v += 0.3, i++) {
+    const u = i % 2 ? 0.042 : -0.042;
+    pole(c, u, Y0 + 0.006, v, 0.03, DARK, 0.004);
+    lamp(c, u, Y0 + 0.036, v, 0.013, 0.013, 0.013);
   }
   // shade trees in the back corners, more of them along the back of bigger camps
   const trees = Math.max(2, cols);

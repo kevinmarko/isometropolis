@@ -526,8 +526,10 @@ export interface EventsRuntime {
   nextHolidayTick: number;
   /** Last tick a player started each spectacle kind (the per-kind cooldown, sim/spectacles.ts). */
   lastSpectacle?: Partial<Record<SpectacleKindId, number>>;
-  /** Pace year of the last automatic Pride parade (one a year, not saved: a parade is not saved either). */
-  lastPridePaceYear?: number;
+  /** This Summer's Pride parade has set off (cleared when the season turns; not saved: a parade is not saved either). */
+  prideDone?: boolean;
+  /** Tick the last automatic Pride parade set off: on a calendar with very short Summers they keep the normal parade gap. */
+  lastPrideTick?: number;
   /** Earliest tick the seasonal regatta looks for berths again (the berth scan is not free). */
   nextBerthCheckTick?: number;
   /** The tile grid whose stale surge loads were swept already (a loaded or restored game has a new grid). */
@@ -933,8 +935,8 @@ function paradeIssues(ctx: WorldContext, ev: CityEvent): CityEventIssue[] {
     issues.push({
       kind: 'crime',
       severity: sevOf(15 + 50 * (1 - protect.policeStrength) * Math.min(1, crowd + 0.2)),
-      title: 'Pickpockets work the parade crowd',
-      fix: 'Build a Police Precinct within 12 tiles of the parade route.',
+      title: ev.theme === 'pride' ? 'The parade route has little safety cover' : 'Pickpockets work the parade crowd',
+      fix: ev.theme === 'pride' ? 'Build a Police Precinct within 12 tiles of the route so help is close by.' : 'Build a Police Precinct within 12 tiles of the parade route.',
     });
   }
   return issues.sort((a, b) => b.severity - a.severity);
@@ -1182,6 +1184,11 @@ function advanceTransient(ctx: WorldContext, ev: CityEvent): void {
     ev.issues = [];
   }
   warnNewIssues(ctx, ev, before);
+}
+
+/** Whether the city still owes this Summer its Pride parade. */
+function prideDue(ctx: WorldContext, rt: EventsRuntime): boolean {
+  return ctx.season === 'Summer' && !rt.prideDone && ctx.totalTicks - (rt.lastPrideTick ?? -Infinity) >= PARADE_GAP_TICKS;
 }
 
 function startParade(ctx: WorldContext, civ: Civilization, anchors: Tile[], pride = false): CityEvent | null {
@@ -1533,6 +1540,9 @@ export function stepEventsTick(ctx: WorldContext): void {
   } else if (curSeason && rt.lastSeason !== curSeason) {
     rt.lastSeason = curSeason;
     rt.pendingHolidaySeason = curSeason;
+    // Pride opens the Summer of a city with a gay bar, whenever the last parade was.
+    rt.prideDone = false;
+    if (prideDue(ctx, rt) && scanGayBars(ctx, civ.id).length > 0) rt.nextParadeTick = Math.min(rt.nextParadeTick, ctx.totalTicks);
   }
   if (
     rt.pendingHolidaySeason === curSeason &&
@@ -1566,10 +1576,13 @@ export function stepEventsTick(ctx: WorldContext): void {
     const scan = paradeOk || exhibitOk ? scanCivic(ctx) : { anchors: [], museums: [] };
     if (wantParade) {
       if (paradeOk) {
-        // The first Summer parade of the year in a city with a gay bar is its Pride parade.
-        const bars = curSeason === 'Summer' && rt.lastPridePaceYear !== ctx.paceYear ? scanGayBars(ctx, civ.id) : [];
+        // The first parade of the Summer in a city with a gay bar is its Pride parade.
+        const bars = prideDue(ctx, rt) ? scanGayBars(ctx, civ.id) : [];
         const pride = bars.length > 0 ? startParade(ctx, civ, bars, true) : null;
-        if (pride) rt.lastPridePaceYear = ctx.paceYear;
+        if (pride) {
+          rt.prideDone = true;
+          rt.lastPrideTick = ctx.totalTicks;
+        }
         const made = pride ?? startParade(ctx, civ, scan.anchors);
         rt.nextParadeTick = ctx.totalTicks + (made ? PARADE_GAP_TICKS + (eventHash(ctx.totalTicks, 1, 2, 3) % 30) : 25);
       } else rt.nextParadeTick = ctx.totalTicks + 8;

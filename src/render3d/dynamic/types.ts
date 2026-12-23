@@ -37,6 +37,7 @@ export type ArchetypeId =
   | 'siege'
   | 'parade_float'
   | 'pride_float'
+  | 'pride_float_trans'
   | 'pride_banner'
   | 'wildlife'
   | 'warship'
@@ -133,6 +134,7 @@ export const ARCHETYPE_IDS: readonly ArchetypeId[] = [
   'siege',
   'parade_float',
   'pride_float',
+  'pride_float_trans',
   'pride_banner',
   'wildlife',
   'warship',
@@ -227,6 +229,7 @@ export const POOL_CAPS: Record<ArchetypeId, number> = {
   avatar: 8,
   siege: 24,
   parade_float: 16,
+  pride_float_trans: 8,
   pride_float: 8, // [feat-pride] at most three floats a parade, one Pride parade at a time
   pride_banner: 4,
   wildlife: 128,
@@ -324,6 +327,7 @@ export const ARCHETYPE_TINTABLE: Record<ArchetypeId, boolean> = {
   siege: true,
   parade_float: true,
   pride_float: true,
+  pride_float_trans: true,
   pride_banner: true,
   wildlife: false,
   warship: true,
@@ -420,6 +424,7 @@ export const ARCHETYPE_ANIMATED: Record<ArchetypeId, boolean> = {
   siege: true, // counterweight pendulum (AD8)
   parade_float: false,
   pride_float: false,
+  pride_float_trans: false,
   pride_banner: false,
   wildlife: true,
   warship: true, // sails, oars, pennant (AD8)

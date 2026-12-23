@@ -119,7 +119,7 @@ import {
 } from './eventFxLogic.ts';
 
 /** Particle shapes (the integer part of the `kind` channel; the fraction carries a per-particle seed). */
-export const EVENT_FX_KIND = { disc: 0, spark: 1, flatDisc: 2, flatRing: 3, beam: 4, confetti: 5, pennant: 6 } as const;
+export const EVENT_FX_KIND = { disc: 0, spark: 1, flatDisc: 2, flatRing: 3, beam: 4, confetti: 5, pennant: 6, handFlag: 7, transFlag: 8, squareFlag: 9 } as const;
 
 export const EVENT_FX_CFG = {
   /** Instance capacity of the two batches. */
@@ -158,8 +158,11 @@ void main() {
       // light beam: anchored at its base, grows upward on screen, the tip sways sideways
       float v = position.y * 0.5 + 0.5;
       mv.xy += vec2(position.x * aParam.x + v * aExtra.x * aParam.y, v * aParam.y);
+    } else if (kind > 6.5 && kind < 8.5) {
+      // a flag on a stick: stands on its foot, the cloth flies to the right of the stick
+      mv.xy += vec2((position.x + 1.0) * aParam.x, (position.y * 0.5 + 0.5) * aParam.y);
     } else if (kind > 5.5) {
-      // pennant: hangs from its top edge
+      // pennant or square bunting: hangs from its top edge
       mv.xy += vec2(position.x * aParam.x, (position.y * 0.5 - 0.5) * aParam.y);
     } else {
       mv.xy += position.xy * aParam.xy;
@@ -209,6 +212,27 @@ void main() {
     float edge = max(abs(uv.x), abs(uv.y) / flut);
     a = 1.0 - smoothstep(0.78, 1.0, edge);
     col *= 0.7 + 0.3 * flut;
+  } else if (kind > 8.5) {
+    // square bunting
+    a = 1.0 - smoothstep(0.84, 1.0, max(abs(uv.x), abs(uv.y)));
+    col *= 0.86 + 0.14 * sin(uTime * 3.2 + seed * 20.0 + uv.x * 2.0);
+  } else if (kind > 6.5) {
+    // hand flag: the stick on the left, the striped cloth over the upper part (aColor is the light on it)
+    float x = uv.x * 0.5 + 0.5;
+    float v = uv.y * 0.5 + 0.5;
+    float d = (0.96 - v + sin(uTime * 5.0 + seed * 20.0 - x * 4.0) * 0.035 * x) / 0.52;
+    vec3 stripe;
+    if (kind < 7.5) {
+      stripe = d < 0.1667 ? vec3(0.78, 0.03, 0.03) : d < 0.3333 ? vec3(0.9, 0.27, 0.02) : d < 0.5 ? vec3(0.95, 0.68, 0.04)
+        : d < 0.6667 ? vec3(0.03, 0.34, 0.08) : d < 0.8333 ? vec3(0.03, 0.13, 0.62) : vec3(0.22, 0.05, 0.4);
+    } else {
+      float k = abs(d - 0.5);
+      stripe = k < 0.1 ? vec3(0.95) : k < 0.3 ? vec3(0.92, 0.4, 0.5) : vec3(0.12, 0.6, 0.93);
+    }
+    float cloth = step(0.0, d) * step(d, 1.0);
+    float stick = step(x, 0.07);
+    a = max(cloth, stick);
+    col *= stick > 0.5 ? vec3(0.8, 0.76, 0.66) : stripe * (0.88 + 0.12 * sin(uTime * 5.0 + seed * 20.0 - x * 4.0));
   } else {
     // pennant: a triangle with its point down, fluttering
     float v = uv.y * 0.5 + 0.5;
@@ -862,7 +886,10 @@ export class EventFx {
         if ((x - tx) * (x - tx) + (z - tz) * (z - tz) > lim) continue;
         const c = colours[bunting[i + 3] % colours.length];
         const y = terrainSurfaceHeightAt(mesh, tiles, x, z) + bunting[i + 2];
-        this.alpha.add(x, y, z, 0.034, 0.075, 0.95 * fade * up, EVENT_FX_KIND.pennant, (i / 4) * 0.037, c.r * dim, c.g * dim, c.b * dim);
+        if (pride) this.alpha.add(x, y, z, 0.036, 0.058, 0.95 * fade * up, EVENT_FX_KIND.squareFlag, (i / 4) * 0.037, c.r * dim, c.g * dim, c.b * dim);
+        else this.alpha.add(x, y, z, 0.034, 0.075, 0.95 * fade * up, EVENT_FX_KIND.pennant, (i / 4) * 0.037, c.r * dim, c.g * dim, c.b * dim);
+        // the poles that hold the string up (the layout sags between them; see buntingLayout)
+        if (Math.floor(i / 8) % 6 === 0) this.alpha.add(x, y + 0.02, z, 0.006, bunting[i + 2] + 0.02, 0.95 * fade * up, EVENT_FX_KIND.squareFlag, 0, 0.5 * dim, 0.48 * dim, 0.44 * dim);
       }
     }
 
@@ -920,7 +947,7 @@ export class EventFx {
         const y = terrainSurfaceHeightAt(mesh, tiles, pose.x, pose.z) + 0.014;
         // on a plaza the route turns on the spot: ease the heading, the position stays on the route line
         const head = paradeHeading(poly, item.dist, this.headingOut);
-        if (item.weight > 0.04 && !simFloats) emitter.emitVehicle(pride ? 'pride_float' : 'parade_float', pose.x, y, pose.z, head.hx, 0, head.hz, FLOAT_TINT, (pride ? 1 : 1.35) * item.weight, 0);
+        if (item.weight > 0.04 && !simFloats) emitter.emitVehicle(pride ? (floatIdx % 2 ? 'pride_float_trans' : 'pride_float') : 'parade_float', pose.x, y, pose.z, head.hx, 0, head.hz, FLOAT_TINT, (pride ? 1 : 1.35) * item.weight, 0);
         // confetti thrown from the float, and a warm lamp on it at night
         for (let c = 0; c < CONFETTI_PER_FLOAT; c++) {
           const p = confettiPiece(ev.id, floatIdx, c, t, this.piece);
@@ -960,9 +987,11 @@ export class EventFx {
           emitter.emitVehicle('pedestrian', x, y, z, pose.hx, 0, pose.hz, packPersonTint(coat, skin, hair, look), sc, Math.sin(t * 7 + who * 1.3));
           drawn++;
           if (lead) continue;
-          const c = PRIDE_RAINBOW[who % PRIDE_RAINBOW.length];
-          const wave = Math.sin(t * 5 + who * 1.9) * 0.012;
-          this.alpha.add(x - pose.hz * wave, y + 0.13 * sc, z + pose.hx * wave, 0.028, 0.055, 0.95 * item.weight, EVENT_FX_KIND.pennant, who * 0.13, c.r * 0.5, c.g * 0.5, c.b * 0.5);
+          // about one in three waves a flag on a stick, held up beside the head so it never covers a face
+          if (fxHash(ev.id, who, 37) > 0.36) continue;
+          const light = 1.15 - 0.6 * nf;
+          const kind = fxHash(ev.id, who, 38) < 0.2 ? EVENT_FX_KIND.transFlag : EVENT_FX_KIND.handFlag;
+          this.alpha.add(x - pose.hz * 0.03, y + 0.075 * sc, z + pose.hx * 0.03, 0.036, 0.13, item.weight, kind, fxHash(ev.id, who, 39), light, light, light);
         }
       } else {
         // marchers zig-zag a little across the road

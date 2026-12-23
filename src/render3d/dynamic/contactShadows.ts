@@ -72,6 +72,7 @@ export const CONTACT_SHADOW_SPEC: Record<ArchetypeId, ContactShadowSpec> = {
   siege: { w: 0.28, l: 0.40, alpha: 0.46, lift: 0.009 },
   parade_float: { w: 0.26, l: 0.56, alpha: 0.46, lift: 0.009 },
   pride_float: { w: 0.26, l: 0.4, alpha: 0.46, lift: 0.009 },
+  pride_float_trans: { w: 0.26, l: 0.4, alpha: 0.46, lift: 0.009 },
   pride_banner: { w: 0.36, l: 0.62, alpha: 0.3, lift: 0.009 },
   wildlife: { w: 0.14, l: 0.22, alpha: 0.38, lift: 0.007 },
   warship: SHIP_SPEC,
