@@ -2063,6 +2063,20 @@ export interface CorridorDragPlan {
   notice?: string;
 }
 
+/** The player's city's running costs (sim/runningCosts.ts). */
+export interface CityBills {
+  /** `totalTicks` when the city first met running costs; they phase in from here. */
+  startTick: number;
+  /** 0..100: how long bills have gone unpaid. Costs mood. */
+  strain: number;
+  /** Last tick, in gold: income before running costs, then what buildings and roads cost. For the budget panel. */
+  income: number;
+  buildings: number;
+  roads: number;
+  /** `totalTicks` of the last "run out of gold" warning. */
+  warnedTick?: number;
+}
+
 /** What war is costing one civ, refreshed each macro tick by `stepWarEconomyTick` (sim/war/warEconomyTick.ts). */
 export interface WarEconomyState {
   /** 0..100. Rises while at war (faster with losses), decays in peace. */
@@ -2513,6 +2527,8 @@ export interface Civilization {
   aiRivalry?: AiRivalryState;
   /** What war is costing this city (sim/war/warEconomyTick.ts). Saved; absent on old saves, which read as peace and full output. */
   warEconomy?: WarEconomyState;
+  /** Running costs of the player's city (saved). Undefined (old saves, rivals): not billed yet; the phase-in starts on the next tick. */
+  cityBills?: CityBills;
   // [feat-aviation]
   /**
    * Airport tier and runway-noise summary (sim/aviation.ts `refreshCivAviation`). Derived: rebuilt on every

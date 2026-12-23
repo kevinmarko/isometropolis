@@ -287,9 +287,10 @@ describe('service funding', () => {
     expect(getParkDrynessBucket(civ.id)).toBe(0);
   });
 
-  it('charges the funding line to the treasury each tick (only for a civ with sliders)', () => {
+  // The player pays services with the other running costs (runningCosts.test.ts); this charge is for rivals.
+  it('charges a rival for funding above 100%, and never pays out for funding below it', () => {
     const w = new WorldState();
-    const civ = w.getChosenCiv();
+    const civ = w.civs.find((c) => c.id !== w.chosenCivId)!;
     place(w, civ.id, 40, 40, 'hospital');
     w.infiniteMana = false;
     civ.gold = 500;
@@ -298,6 +299,10 @@ describe('service funding', () => {
     civ.serviceFunding = { ...createDefaultServiceFunding(), health: 150 };
     stepBudgetTick(w);
     expect(civ.gold).toBeLessThan(500);
+    civ.gold = 500;
+    civ.serviceFunding = { ...createDefaultServiceFunding(), health: 0 };
+    stepBudgetTick(w);
+    expect(civ.gold).toBe(500);
   });
 
   it('transit at 120% or more runs one express vehicle per bus and tram line', () => {

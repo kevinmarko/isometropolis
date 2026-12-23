@@ -106,6 +106,7 @@ import { NIGHTLIFE_GROWTH_EVERY, planNightlifeQuarterGrowth } from './nightlifeG
 import {
   NIGHTLIFE_VENUES,
   isNightlifeVenue,
+  NIGHTLIFE_VENUE_DEFS,
   isStructureNativeToZone,
   nightlifeZoneTiers,
   nightlifeZoneVenue,
@@ -131,6 +132,18 @@ import {
   scanBorderConnections,
 } from './regional.ts';
 import { getNightModifiers, getSeasonalModifiers } from './seasons.ts';
+import {
+  type RunningCostTally,
+  addTileRunningCost,
+  addTransitRunningCost,
+  emptyRunningCostTally,
+  ensureCityBills,
+  paysRunningCosts,
+  runningCostRamp,
+  runningCostsNow,
+  settleCityBills,
+} from './runningCosts.ts';
+import { isBuildingOnFire } from './incidents.ts';
 import { MAX_TRANSIT_FLEET, getNightOwlCommercialMultiplier } from './transitEconomics.ts';
 import { canRedevelopTile } from './neighborhoods.ts';
 import { needsWaterIntake, touchesIntakeWater } from './utilities/common.ts';
@@ -3608,6 +3621,8 @@ export interface CivStructureCounts {
   natureMuseums: number;
   /** Powered or not, completed nightlife venues (jazz cellars, clubs, markets, casinos), area-weighted. */
   nightlifeVenues: number;
+  /** The same venues weighted by what each kind earns (NIGHTLIFE_VENUE_DEFS): a casino out-earns a pool hall. */
+  nightlifeEarning: number;
   lighthouses: number;
   cathedrals: number;
   skyNeedles: number;
@@ -3625,6 +3640,8 @@ export interface CivStructureCounts {
   municipalBlueprints: number;
   /** Buildings still under construction, by kind (one per footprint). The "one of each" wishes count these too. */
   unfinished: Partial<Record<StructureType, number>>;
+  /** Finished shops and workplaces on fire: left out of every other count, but still standing (build planner). */
+  burning: Partial<Record<StructureType, number>>;
   resLotCells: number;
   comLotCells: number;
   indLotCells: number;
@@ -3675,10 +3692,13 @@ export interface CivStructureCounts {
   cruiseTerminals: number;
   tourBusDepots: number;
   grandHotels: number;
+  /** What finished, open buildings and roads cost to run per tick at full cost (sim/runningCosts.ts). */
+  runningCosts: RunningCostTally;
 }
 
 export function createEmptyCounts(): CivStructureCounts {
   return {
+    runningCosts: emptyRunningCostTally(),
     halls: 0,
     houses: 0,
     townhouses: 0,
@@ -3775,6 +3795,7 @@ export function createEmptyCounts(): CivStructureCounts {
     artMuseums: 0,
     natureMuseums: 0,
     nightlifeVenues: 0,
+    nightlifeEarning: 0,
     lighthouses: 0,
     cathedrals: 0,
     skyNeedles: 0,
@@ -3789,6 +3810,7 @@ export function createEmptyCounts(): CivStructureCounts {
     blueprints: 0,
     municipalBlueprints: 0,
     unfinished: {},
+    burning: {},
     resLotCells: 0,
     comLotCells: 0,
     indLotCells: 0,
@@ -3905,6 +3927,12 @@ export function servicePlazaGoldAt(tiles: Tile[][], x: number, y: number): numbe
   return Math.min(6, 1 / crowd + load / 60);
 }
 
+/** Kinds that stop earning while they burn: every shop, workplace and night venue. */
+function closesInFire(st: StructureType, zCat: ReturnType<typeof getStructureZoneCategory>): boolean {
+  if (zCat === 'commercial' || zCat === 'industrial') return true;
+  return st === 'grand_hotel' || st === 'stock_exchange' || st === 'titan_foundry' || isNightlifeVenue(st);
+}
+
 export function accumulateStructureCount(ctx: WorldContext, c: CivStructureCounts, t: Tile): void {
   if (isMultiTile(t) && !isMultiTilePrimary(t)) {
     return;
@@ -3920,6 +3948,13 @@ export function accumulateStructureCount(ctx: WorldContext, c: CivStructureCount
   else if (zCat === 'commercial') c.comLotCells += area;
   else if (zCat === 'industrial') c.indLotCells += area;
   if (isVacant(t)) return;
+  if (t.ownerCivId === ctx.chosenCivId) addTileRunningCost(c.runningCosts, ctx.getCiv(t.ownerCivId), t);
+  // A shop, venue or factory on fire earns nothing until the fire is out (it still costs money to keep). Homes are left
+  // out: they are counted for housing, and people do not lose their home while the fire engine is on its way.
+  if (closesInFire(t.structure, zCat) && isBuildingOnFire(ctx, t)) {
+    c.burning[t.structure] = (c.burning[t.structure] ?? 0) + 1;
+    return;
+  }
   const district = getDistrictForTile(ctx, t);
   const spec = district?.specialization ?? 'general';
   // [feat-district-identity] Gold a building earns by standing in an Arts / Financial / Waterfront / Night Market district
@@ -4285,6 +4320,7 @@ export function accumulateStructureCount(ctx: WorldContext, c: CivStructureCount
   } else if (isNightlifeVenue(t.structure)) {
     const nlWt = getFixedMultiTileDims(t.structure) !== null ? fixedWt(t.structure) : yieldWt;
     c.nightlifeVenues += nlWt;
+    c.nightlifeEarning += nlWt * NIGHTLIFE_VENUE_DEFS[t.structure].nightlifeGold;
     if (spec === 'tourism_leisure') c.tourismGoldBonus += 0.9 * nlWt;
   } else if (t.structure === 'lighthouse') c.lighthouses++;
   else if (t.structure === 'cathedral') c.cathedrals++;
@@ -4419,6 +4455,8 @@ function computeRawYields(
   /** Tons of oil the derricks add to the stockpile this tick. [feat-resource-deposits-oil] */
   oil: number;
   gold: number;
+  /** This tick's running costs, already taken out of `gold`. All 0 for a civ that does not pay them. */
+  running: ReturnType<typeof runningCostsNow>;
   tourismGrossGold: number;
   tourismUpkeepGold: number;
   tourismNetGold: number;
@@ -4641,7 +4679,7 @@ function computeRawYields(
       districtTourismBonus +
       postOfficeWt * 2.6 +
       stat.museums * 4.5 * heritageTourismMult +
-      stat.nightlifeVenues * 1.2 * traitNightlifeMult +
+      stat.nightlifeEarning * 0.9 * traitNightlifeMult +
       stat.skyNeedles * 5.0 +
       stat.servicePlazaGold +
       borderTourismGold * heritageTourismMult) *
@@ -4743,11 +4781,17 @@ function computeRawYields(
     sys.ordinanceUpkeepPerTick -
     pensionCostGold +
     (civ.wonderBuilt ? 6 : 0);
-  // Peaking fuel and emergency mobilization are charged after the +0.2 income floor so they draw on the treasury.
-  const gold =
-    Math.max(0.2, baseNetGold > 0 ? baseNetGold * charterMods.goldMult : baseNetGold) -
-    peakingFuelCost -
-    mobilizationCost;
+  // Peaking fuel, emergency mobilization and running costs are charged after the income floor so they draw on the treasury.
+  // The floor is for civs without running costs; a city that pays its way can also lose money. It fades out with the
+  // phase-in, so an old save that leaned on it is not in the red the moment it loads.
+  const pays = paysRunningCosts(ctx, civ);
+  const tally = { ...stat.runningCosts };
+  if (pays) addTransitRunningCost(tally, ctx, civ);
+  const ramp = runningCostRamp(civ.cityBills, ctx.totalTicks);
+  const running = runningCostsNow(pays ? tally : emptyRunningCostTally(), ramp);
+  const income = baseNetGold > 0 ? baseNetGold * charterMods.goldMult : baseNetGold;
+  const floored = Math.max(0.2, income);
+  const gold = (pays ? floored + (income - floored) * ramp : floored) - running.total - peakingFuelCost - mobilizationCost;
   const eduBudgetMult = getDepartmentBudgetMult(civ, 'educationHealth', 'education'); // [review-fix]
   const lore =
     (1.6 +
@@ -4850,6 +4894,7 @@ function computeRawYields(
     coal,
     oil,
     gold,
+    running,
     tourismGrossGold,
     tourismUpkeepGold,
     tourismNetGold,
@@ -5038,7 +5083,10 @@ export interface EconomyBreakdown {
   huntingPerTick: number;
   /** The player's finished Hunting Lodges (0 for a rival), for the Food chip's tooltip. */
   huntingLodges: number;
+  /** Net gold a tick from the economy step, after `runningCostsPerTick`. */
   goldPerTick: number;
+  /** What buildings, roads and services cost to run this tick (0 for a civ that does not pay). */
+  runningCostsPerTick: number;
   taxGoldPerTick: number;
   ordinanceUpkeepPerTick: number;
   tradeGoldPerTick: number;
@@ -5157,6 +5205,7 @@ export function computeEconomyBreakdown(
     huntingPerTick: civFishesShoals(ctx, civ) ? landedRate(civ.huntingRate) : 0,
     huntingLodges: civFishesShoals(ctx, civ) ? stat.huntingLodges : 0,
     goldPerTick: round1(raw.gold),
+    runningCostsPerTick: round1(raw.running.total),
     taxGoldPerTick: round1(
       sys.taxGoldPerTick * exchangeGoldMult * getFactionYieldModifiers(effectiveCiv).comTaxGoldMult
     ),
@@ -6455,7 +6504,7 @@ export function chooseAiBuild(
     if (t && serviceLevel(t) >= SERVICE_MAX_LEVEL) overloadedKinds.add(st.kind);
   }
   const cpu = o.computer;
-  const have = (t: StructureType, v: number): number => v + (pend[t] ?? 0);
+  const have = (t: StructureType, v: number): number => v + (pend[t] ?? 0) + (stat.burning[t] ?? 0);
   // "One of each" wishes also count copies still under construction, or a landmark is re-wished every tick until
   // the first one finishes (and a rich civ placing 2-3 builds a tick can stack copies in one plan)
   const own = (t: StructureType, v: number): number => have(t, v) + (stat.unfinished[t] ?? 0);
@@ -6713,7 +6762,7 @@ export function chooseAiBuild(
   const aiNightlifeKinds = NIGHTLIFE_VENUES.filter((v) => STRUCTURE_DEFS[v].minEra <= era);
   const aiNightlifeHave =
     Math.round(stat.nightlifeVenues) +
-    NIGHTLIFE_VENUES.reduce((n, v) => n + (pend[v] ?? 0) + (stat.unfinished[v] ?? 0), 0);
+    NIGHTLIFE_VENUES.reduce((n, v) => n + (pend[v] ?? 0) + (stat.unfinished[v] ?? 0) + (stat.burning[v] ?? 0), 0);
   if (cpu && era >= 2 && pop >= 60 && aiNightlifeKinds.length > 0 && aiNightlifeHave < Math.min(8, Math.floor(pop / 90))) {
     pick(aiNightlifeKinds[(o.tick + civ.id) % aiNightlifeKinds.length], true);
   }
@@ -8499,6 +8548,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
     );
 
     // Passive baseline economy scaled by structures, supply chains, power grid & tax policies
+    ensureCityBills(ctx, civ);
     const yields = computeRawYields(ctx, civ, stat, tradeGoldByCiv.get(civ.id) ?? 0, sys);
     civ.food = Math.max(stat.farms > 0 ? 8 : 0, civ.food + yields.netFood);
     civ.wood += yields.wood;
@@ -8579,6 +8629,8 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
       oilSaleGold = sale.gold;
     }
     civ.gold += yields.gold + coalSaleGold + oilSaleGold;
+    if (paysRunningCosts(ctx, civ)) settleCityBills(ctx, civ, yields.running, yields.gold + coalSaleGold + oilSaleGold);
+    else if (civ.cityBills) civ.cityBills.strain = 0; // Infinite Mana switched on: nothing is owed
     civ.knowledge += yields.lore;
 
     // Subtle faith trickle from chosen temples, theaters, sanctums & wonders

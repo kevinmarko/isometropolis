@@ -177,15 +177,17 @@ function summaryHtml(state: WorldState): string {
   rows.push(
     `<div class="budget-line"><span>Tax income</span><strong>${signed(proj.taxPerMonth)} gold</strong></div>`
   );
-  if (proj.fundingPerMonth > 0) {
-    rows.push(
-      `<div class="budget-line"><span>Extra service funding</span><strong>${signed(-proj.fundingPerMonth)} gold</strong></div>`
-    );
-  } else if (proj.fundingPerMonth < 0) {
-    rows.push(
-      `<div class="budget-line budget-line--warn" title="Not free money: these services are running below normal."><span>Savings from underfunding${under ? ` <em>(${esc(under)} below 100%)</em>` : ''}</span><strong>${signed(-proj.fundingPerMonth)} gold</strong></div>`
-    );
-  }
+  const line = (label: string, gold: number, cls = ''): void => {
+    if (gold !== 0) rows.push(`<div class="budget-line${cls}"><span>${label}</span><strong>${signed(gold)} gold</strong></div>`);
+  };
+  line('Shops, homes, trade and other income', proj.otherIncomePerMonth);
+  line('Running buildings', -proj.buildingsPerMonth);
+  line('Keeping up roads', -proj.roadsPerMonth);
+  line(
+    `Services${under ? ` <em>(${esc(under)} below 100%)</em>` : ''}`,
+    -proj.fundingPerMonth,
+    under ? ' budget-line--warn' : ''
+  );
   if (proj.upkeepPerMonth !== 0) {
     rows.push(
       `<div class="budget-line"><span>Ordinances &amp; departments</span><strong>${signed(-proj.upkeepPerMonth)} gold</strong></div>`
@@ -201,10 +203,10 @@ function summaryHtml(state: WorldState): string {
   );
   return `
     <div class="regional-card budget-summary">
-      <strong>Tax income (month)</strong>
-      <span class="insp-k">Taxes only, over one game month (the top bar's per-tick figures times ${proj.ticksPerMonth}).</span>
+      <strong>City budget (month)</strong>
+      <span class="insp-k">Income and costs over one game month (the top bar's per-tick figures times ${proj.ticksPerMonth}).</span>
       <div class="budget-lines">${rows.join('')}</div>
-      <div class="insp-k budget-footnote">Not counted here: shop sales, trade, tourism and other income. The gold rate in the top bar includes all of it, so it is higher than this figure.</div>
+      <div class="insp-k budget-footnote">${state.infiniteMana ? 'Infinite Mana is on, so running costs are not charged and shop and trade income is not listed.' : 'Running costs start small and reach their full amount over the first year.'} Not counted here: gold that boats, buses and trucks bring in, and the bills of gas, nuclear and waste-burning plants.</div>
       ${
         proj.notes.length > 0
           ? `<ul class="budget-notes">${proj.notes.map((n) => `<li class="insp-k">${esc(n)}</li>`).join('')}</ul>`
