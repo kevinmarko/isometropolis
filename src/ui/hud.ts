@@ -3136,7 +3136,9 @@ export class HudView {
                                     (al.to.x === tile.x && al.to.y === tile.y)
                                 );
                                 if (linked.length === 0) {
-                                  return `🚡 Aerial Terminal — valley/summit alpine transfer (${state.getCiv(tile.ownerCivId)?.aerialRiders ?? 0} daily aerial riders)`;
+                                  const lineTool =
+                                    tile.structure === 'funicular_station' ? 'Mountain Funicular' : 'Gondola Line';
+                                  return `🚡 Aerial Terminal — ⚠️ Not connected: no riders until you draw a ${lineTool} from here to a second terminal`;
                                 }
                                 const held = linked.some((al) => al.windHold);
                                 const summary = linked
