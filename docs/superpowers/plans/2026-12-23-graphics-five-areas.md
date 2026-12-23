@@ -20,7 +20,7 @@ Judged from 11 captures of the showcase city at main `80b0aca` (day, dusk, night
 
 ## Owners
 
-Each agent works in its own git worktree and edits only its files. Nobody edits `geoKit.ts`, `perfFlags.ts`,
+All five agents share one working tree, and each edits only its files. Nobody edits `geoKit.ts`, `perfFlags.ts`,
 `buildings/`, `dynamic/` or `src/sim/`; ask the lead instead.
 
 | Agent | Flag (`__perfAB`) | Owns | Port |
@@ -45,9 +45,13 @@ Each agent works in its own git worktree and edits only its files. Nobody edits 
 
 ## Looking at your change
 
-`/home/claude/scratch/shot.sh <your worktree> <your port> <outDir> "<name:x,y,zoom,day,rot;...>" [maxChunks]`
-builds your worktree and captures it (about 3 minutes when `maxChunks` is 60, about 8 for the whole map; at most two
-run at once, so calls may queue). "Before" images of today's game are in `/home/claude/scratch/before/*.png`.
+`/home/claude/scratch/shot.sh <your port> <outDir> "<name:x,y,zoom,day,rot;...>" <maxChunks or 0> <your files...>`
+builds the last commit plus only the files you name, and captures it, so another agent's half-finished edit cannot
+break your pictures. About 3 minutes when `maxChunks` is 60, about 8 for the whole map (`0`); at most two run at once,
+so calls may queue. "Before" images of today's game are in `/home/claude/scratch/before/*.png`.
+
+Because the tree is shared, a type error or test failure in a file you do not own is someone else's work in progress:
+leave it alone and re-run later.
 
 ## Lead: after the agents
 
