@@ -12,7 +12,7 @@ import type { Civilization, CommuteMode, WorldContext } from '../types.ts';
 import { getLastFundingCost } from './budgetSystem.ts';
 import { HISTORY_SAMPLE_TICKS } from './calendar.ts';
 import { getLatestCitySystemsReport, type CitySystemsReport } from './citySystems.ts';
-import { computeHappiness } from './happiness.ts';
+import { getCachedHappiness } from './happiness.ts';
 import { SEA_LEVEL_MAX_CM } from './seaLevel.ts';
 
 /** Maximum number of time-series samples retained in the ring buffer. */
@@ -326,18 +326,17 @@ export function extractCityHistorySample(
         : finite(sys?.avgPollution, 0) * 0.1
   );
 
-  // Happiness & Faith
-  let happiness = Math.round(clamp(finite(civ?.health, 50), 0, 100));
-  if (civ) {
-    try {
-      const report = computeHappiness(state, civ, sys);
-      if (report && Number.isFinite(report.score)) {
-        happiness = Math.round(clamp(report.score, 0, 100));
-      }
-    } catch {
-      // Minimal stub contexts in tests fall back safely to civ.health.
-    }
-  }
+  // Happiness & Faith (strictly O(1) via cached happiness report, falling back to civ.health)
+  const cachedHappiness = civ ? getCachedHappiness(state, civ.id)?.score : undefined;
+  const happiness = Math.round(
+    clamp(
+      typeof cachedHappiness === 'number' && Number.isFinite(cachedHappiness)
+        ? cachedHappiness
+        : finite(civ?.health, 50),
+      0,
+      100
+    )
+  );
   const faith = Math.round(Math.max(0, finite(state.faith, 0)));
   const maxFaith = Math.max(1, Math.round(finite(state.maxFaith, 100)));
 
@@ -632,7 +631,8 @@ function buildMetricDelta(
 export function computePolicyImpactDelta(
   log: CityHistoryLog,
   markerTick: number,
-  windowSamples = 5
+  windowSamples = 5,
+  markerLabel?: string
 ): PolicyImpactDelta {
   const w = Math.max(1, Math.floor(finite(windowSamples, 5)));
   const targetTick = Math.max(0, Math.floor(finite(markerTick, 0)));
@@ -641,7 +641,13 @@ export function computePolicyImpactDelta(
 
   const before = samples.filter((s) => s.tick < targetTick).slice(-w);
   const after = samples.filter((s) => s.tick >= targetTick).slice(0, w);
-  const marker = markers.find((m) => m.tick === targetTick) ?? null;
+  const trimmedLabel = typeof markerLabel === 'string' ? markerLabel.trim() : '';
+  const marker =
+    (trimmedLabel
+      ? markers.find((m) => m.tick === targetTick && m.label === trimmedLabel)
+      : undefined) ??
+    markers.find((m) => m.tick === targetTick) ??
+    null;
 
   return {
     markerTick: targetTick,

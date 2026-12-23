@@ -53,6 +53,7 @@ export interface MultiSeriesChartOptions {
   leftUnit?: string;
   rightUnit?: string;
   selectedMarkerTick?: number | null;
+  selectedMarkerLabel?: string | null;
   /** Force Y-axis floor to 0 when all series values are non-negative (default true). */
   startAtZero?: boolean;
 }
@@ -63,6 +64,7 @@ export interface StackedModalSplitOptions {
   title?: string;
   ariaLabel?: string;
   selectedMarkerTick?: number | null;
+  selectedMarkerLabel?: string | null;
 }
 
 export interface HistoryChartsDialogOptions {
@@ -278,8 +280,7 @@ dialog.hc-dialog::backdrop {
 .hc-marker {
   cursor: pointer;
 }
-.hc-marker:hover line,
-.hc-marker:focus-visible line {
+.hc-marker:hover line {
   stroke-opacity: 1;
   stroke-width: 1.8;
 }
@@ -549,7 +550,8 @@ function renderMarkerPinsSvg(
   padT: number,
   baseY: number,
   w: number,
-  selectedMarkerTick: number | null | undefined
+  selectedMarkerTick: number | null | undefined,
+  selectedMarkerLabel?: string | null
 ): string {
   if (!markers || markers.length === 0) return '';
   const plotW = Math.max(1, w - padL - padR);
@@ -567,7 +569,14 @@ function renderMarkerPinsSvg(
     // Show markers within or near the sampled timeline window
     if (tickSpan > 0 && (m.tick < minTick - 1 || m.tick > maxTick + 1)) continue;
     const meta = MARKER_META[m.category] ?? MARKER_META.project;
-    const isSelected = selectedMarkerTick !== null && selectedMarkerTick !== undefined && m.tick === selectedMarkerTick;
+    const matchesTick =
+      selectedMarkerTick !== null && selectedMarkerTick !== undefined && m.tick === selectedMarkerTick;
+    const isSelected =
+      matchesTick &&
+      (selectedMarkerLabel === null ||
+        selectedMarkerLabel === undefined ||
+        selectedMarkerLabel === '' ||
+        m.label === selectedMarkerLabel);
     const x = coord(xForTick(m.tick));
     const safeLabel = escapeHtml(m.label);
     const tip = `Year ${m.paceYear} (${meta.badge}): ${m.label}`;
@@ -576,11 +585,13 @@ function renderMarkerPinsSvg(
     const pinFill = isSelected ? '#fde047' : meta.color;
     const pinStroke = isSelected ? '#0b0f14' : '#0f172a';
     const badgeY = coord(padT - 8);
-    out += `<g class="hc-marker${isSelected ? ' is-selected' : ''}" data-marker-tick="${m.tick}" data-marker-category="${escapeHtml(m.category)}" role="button" tabindex="0" aria-label="${escapeHtml(tip)}">`;
+    // Keep <g> non-interactive in ARIA tree inside <svg role="img"> (avoids nested-interactive);
+    // keyboard navigation is handled by the native <button class="hc-marker-pill"> controls below.
+    out += `<g class="hc-marker${isSelected ? ' is-selected' : ''}" data-marker-tick="${m.tick}" data-marker-label="${safeLabel}" data-marker-category="${escapeHtml(m.category)}">`;
     out += `<line x1="${x}" x2="${x}" y1="${coord(padT)}" y2="${coord(baseY)}" stroke="${pinFill}" stroke-opacity="${strokeOp}" stroke-width="${strokeW}" stroke-dasharray="4 3"/>`;
     out += `<circle cx="${x}" cy="${badgeY}" r="${isSelected ? '6.5' : '5.2'}" fill="${pinFill}" stroke="${pinStroke}" stroke-width="1.2"/>`;
     out += `<text x="${x}" y="${coord(padT - 5.2)}" font-size="7.5" font-weight="700" fill="#0b0f14" text-anchor="middle">${meta.icon}</text>`;
-    out += `<title>${escapeHtml(tip)} — ${safeLabel}</title>`;
+    out += `<title>${escapeHtml(tip)}</title>`;
     out += `</g>`;
   }
   return out;
@@ -759,7 +770,8 @@ export function renderMultiSeriesChartSvg(
     padT,
     baseY,
     w,
-    options?.selectedMarkerTick
+    options?.selectedMarkerTick,
+    options?.selectedMarkerLabel
   );
 
   // X-axis year ticks
@@ -887,7 +899,8 @@ export function renderStackedModalSplitSvg(
     padT,
     baseY,
     w,
-    options?.selectedMarkerTick
+    options?.selectedMarkerTick,
+    options?.selectedMarkerLabel
   );
   const xAxisSvg = renderXAxisLabelsSvg(samples, padL, padR, w, baseY + 15);
 
@@ -1008,6 +1021,8 @@ export class HistoryChartsDialog {
   private tabButtons = new Map<HistoryChartTabId, HTMLButtonElement>();
   private activeTab: HistoryChartTabId = 'population';
   private selectedMarkerTick: number | null = null;
+  private selectedMarkerLabel: string | null = null;
+  private lastRenderSig = '';
   private currentLog: CityHistoryLog | null = null;
   private readonly impactWindowSamples: number;
   private readonly onClose?: () => void;
@@ -1086,23 +1101,14 @@ export class HistoryChartsDialog {
       this.tabButtons.get(nextId)?.focus();
     });
 
-    // Event delegation for clicking or pressing Enter/Space on marker pins or pills
+    // Event delegation for pointer clicks on SVG marker pins or native marker pill buttons
     this.bodyEl?.addEventListener('click', (ev) => {
       const markerEl = (ev.target as Element | null)?.closest<Element>('[data-marker-tick]');
       if (!markerEl) return;
       const raw = markerEl.getAttribute('data-marker-tick');
+      const label = markerEl.getAttribute('data-marker-label');
       if (raw !== null && Number.isFinite(Number(raw))) {
-        this.selectMarker(Number(raw));
-      }
-    });
-    this.bodyEl?.addEventListener('keydown', (ev) => {
-      if (ev.key !== 'Enter' && ev.key !== ' ') return;
-      const markerEl = (ev.target as Element | null)?.closest<Element>('[data-marker-tick]');
-      if (!markerEl) return;
-      ev.preventDefault();
-      const raw = markerEl.getAttribute('data-marker-tick');
-      if (raw !== null && Number.isFinite(Number(raw))) {
-        this.selectMarker(Number(raw));
+        this.selectMarker(Number(raw), label);
       }
     });
   }
@@ -1111,13 +1117,22 @@ export class HistoryChartsDialog {
     return Boolean(this.dialog?.open);
   }
 
+  private computeLogSig(log: CityHistoryLog): string {
+    const lastSample = log.samples[log.samples.length - 1];
+    const lastMarker = log.markers[log.markers.length - 1];
+    return `${this.activeTab}|${this.selectedMarkerTick ?? ''}|${this.selectedMarkerLabel ?? ''}|${lastSample?.tick ?? -1}:${log.samples.length}|${lastMarker?.tick ?? -1}:${lastMarker?.label ?? ''}:${log.markers.length}`;
+  }
+
   public open(log: CityHistoryLog, initialTab?: HistoryChartTabId): void {
     this.currentLog = log;
     if (initialTab) this.activeTab = initialTab;
     // Default-select the most recent marker if none is selected
     if (this.selectedMarkerTick === null && log.markers.length > 0) {
-      this.selectedMarkerTick = log.markers[log.markers.length - 1].tick;
+      const latestMarker = log.markers[log.markers.length - 1];
+      this.selectedMarkerTick = latestMarker.tick;
+      this.selectedMarkerLabel = latestMarker.label;
     }
+    this.lastRenderSig = '';
     this.syncTabAttributes();
     this.render();
     if (this.dialog && !this.dialog.open) {
@@ -1127,9 +1142,10 @@ export class HistoryChartsDialog {
 
   public update(log: CityHistoryLog): void {
     this.currentLog = log;
-    if (this.isOpen) {
-      this.render();
-    }
+    if (!this.isOpen) return;
+    const sig = this.computeLogSig(log);
+    if (sig === this.lastRenderSig) return;
+    this.render();
   }
 
   public setTab(tab: HistoryChartTabId): void {
@@ -1139,8 +1155,9 @@ export class HistoryChartsDialog {
     this.render();
   }
 
-  public selectMarker(markerTick: number | null): void {
+  public selectMarker(markerTick: number | null, markerLabel?: string | null): void {
     this.selectedMarkerTick = markerTick;
+    this.selectedMarkerLabel = markerLabel ?? null;
     this.render();
   }
 
@@ -1182,8 +1199,10 @@ export class HistoryChartsDialog {
     const pills = markers
       .map((m) => {
         const meta = MARKER_META[m.category] ?? MARKER_META.project;
-        const pressed = this.selectedMarkerTick === m.tick;
-        return `<button type="button" class="hc-marker-pill" data-marker-tick="${m.tick}" aria-pressed="${pressed ? 'true' : 'false'}"><span style="color:${meta.color}">${meta.icon}</span><span>${escapeHtml(m.label)}</span><span style="opacity:0.7">Y${m.paceYear}</span></button>`;
+        const pressed =
+          this.selectedMarkerTick === m.tick &&
+          (this.selectedMarkerLabel === null || this.selectedMarkerLabel === '' || this.selectedMarkerLabel === m.label);
+        return `<button type="button" class="hc-marker-pill" data-marker-tick="${m.tick}" data-marker-label="${escapeHtml(m.label)}" aria-pressed="${pressed ? 'true' : 'false'}"><span style="color:${meta.color}">${meta.icon}</span><span>${escapeHtml(m.label)}</span><span style="opacity:0.7">Y${m.paceYear}</span></button>`;
       })
       .join('');
     return `<div class="hc-marker-bar" role="group" aria-label="Project and policy timeline markers"><span class="hc-marker-bar-label">Markers:</span>${pills}</div>`;
@@ -1192,6 +1211,7 @@ export class HistoryChartsDialog {
   private render(): void {
     if (!this.bodyEl || !this.currentLog) return;
     const log = this.currentLog;
+    this.lastRenderSig = this.computeLogSig(log);
     const samples = log.samples;
     const markers = log.markers;
     const latest = samples[samples.length - 1];
@@ -1239,6 +1259,7 @@ export class HistoryChartsDialog {
           title: 'Population, Housing Capacity & Happiness',
           rightUnit: '%',
           selectedMarkerTick: this.selectedMarkerTick,
+          selectedMarkerLabel: this.selectedMarkerLabel,
         }
       );
     } else if (this.activeTab === 'modal') {
@@ -1267,6 +1288,7 @@ export class HistoryChartsDialog {
       chartSvg = renderStackedModalSplitSvg(samples, markers, {
         title: 'Commuter Modal Split (%)',
         selectedMarkerTick: this.selectedMarkerTick,
+        selectedMarkerLabel: this.selectedMarkerLabel,
       });
     } else if (this.activeTab === 'treasury') {
       kpiHtml =
@@ -1311,6 +1333,7 @@ export class HistoryChartsDialog {
           title: 'Treasury Revenue, Upkeep & Net Cashflow (per tick)',
           leftUnit: '🪙',
           selectedMarkerTick: this.selectedMarkerTick,
+          selectedMarkerLabel: this.selectedMarkerLabel,
           startAtZero: true,
         }
       );
@@ -1359,6 +1382,7 @@ export class HistoryChartsDialog {
           title: 'Carbon Emissions vs. Global Sea-Level Rise',
           rightUnit: 'cm',
           selectedMarkerTick: this.selectedMarkerTick,
+          selectedMarkerLabel: this.selectedMarkerLabel,
           startAtZero: true,
         }
       );
@@ -1366,7 +1390,12 @@ export class HistoryChartsDialog {
 
     const impact =
       this.selectedMarkerTick !== null
-        ? computePolicyImpactDelta(log, this.selectedMarkerTick, this.impactWindowSamples)
+        ? computePolicyImpactDelta(
+            log,
+            this.selectedMarkerTick,
+            this.impactWindowSamples,
+            this.selectedMarkerLabel ?? undefined
+          )
         : null;
 
     this.bodyEl.innerHTML = `<div class="hc-panel-inner">

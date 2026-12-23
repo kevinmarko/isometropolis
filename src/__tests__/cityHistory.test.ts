@@ -358,6 +358,38 @@ describe('City History & Policy Impact (sim/history.ts)', () => {
     expect(noBefore.beforeCount).toBe(0);
     expect(noBefore.afterCount).toBe(3);
     expect(noBefore.population.pctChange).toBeNull();
+
+    // Marker after the last sample has no after window
+    const noAfter = computePolicyImpactDelta(log, 999, 3);
+    expect(noAfter.hasComparison).toBe(false);
+    expect(noAfter.beforeCount).toBe(3);
+    expect(noAfter.afterCount).toBe(0);
+    expect(noAfter.population.pctChange).toBeNull();
+
+    // Empty (0-sample) and 1-sample logs compute finite zero-safe deltas
+    const emptyImpact = computePolicyImpactDelta(createCityHistoryLog(), 48, 3);
+    expect(emptyImpact.hasComparison).toBe(false);
+    expect(emptyImpact.beforeCount).toBe(0);
+    expect(emptyImpact.afterCount).toBe(0);
+    expect(Number.isFinite(emptyImpact.population.delta)).toBe(true);
+
+    const singleLog = createCityHistoryLog();
+    singleLog.samples.push(makeSample({ tick: 48, paceYear: 5, population: 150 }));
+    const singleImpact = computePolicyImpactDelta(singleLog, 48, 3);
+    expect(singleImpact.hasComparison).toBe(false);
+    expect(singleImpact.beforeCount).toBe(0);
+    expect(singleImpact.afterCount).toBe(1);
+
+    // Same-tick markers can be disambiguated via optional markerLabel
+    recordHistoryMarker(log, {
+      tick: 48,
+      paceYear: 5,
+      label: 'Seawall Completion',
+      category: 'project',
+    });
+    const disambiguated = computePolicyImpactDelta(log, 48, 3, 'Seawall Completion');
+    expect(disambiguated.marker?.label).toBe('Seawall Completion');
+    expect(disambiguated.marker?.category).toBe('project');
   });
 });
 
@@ -408,20 +440,52 @@ describe('City History SVG Renderers (ui/historyCharts.ts)', () => {
     const multiSvg = renderMultiSeriesChartSvg(samples, popSeries, [xssMarker], {
       title: 'Population & Growth',
       selectedMarkerTick: 24,
+      selectedMarkerLabel: xssMarker.label,
     });
     assertNoInvalidSvgNumbers(multiSvg);
     expect(multiSvg).toContain('role="img"');
     expect(multiSvg).toContain('<title>Population &amp; Growth</title>');
     expect(multiSvg).toContain('data-marker-tick="24"');
     expect(multiSvg).toContain('stroke-dasharray="4 3"');
+    // No WAI-ARIA nested-interactive controls inside <svg role="img">
+    expect(multiSvg).not.toContain('role="button"');
+    expect(multiSvg).not.toContain('tabindex="0"');
+    // Marker <title> should not duplicate the marker label twice
+    expect(multiSvg).toContain(
+      `<title>Year 3 (Project): ${escapeHtml(xssMarker.label)}</title>`
+    );
     expect(multiSvg).not.toContain('<script>');
     expect(multiSvg).toContain('&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;');
 
-    const modalSvg = renderStackedModalSplitSvg(samples, [xssMarker], { selectedMarkerTick: 24 });
+    const modalSvg = renderStackedModalSplitSvg(samples, [xssMarker], {
+      selectedMarkerTick: 24,
+      selectedMarkerLabel: xssMarker.label,
+    });
     assertNoInvalidSvgNumbers(modalSvg);
     expect(modalSvg).toContain('data-marker-tick="24"');
+    expect(modalSvg).not.toContain('role="button"');
+    expect(modalSvg).not.toContain('tabindex="0"');
     expect(modalSvg).not.toContain('<script>');
     expect(modalSvg).toContain('Bike &amp; Walk %');
+
+    // Edge cases: flat (min === max) series and negative-only netCashflow series
+    const flatSamples = [
+      makeSample({ tick: 12, paceYear: 2, population: 500, housingCap: 500, happiness: 70, netCashflow: -15 }),
+      makeSample({ tick: 24, paceYear: 3, population: 500, housingCap: 500, happiness: 70, netCashflow: -30 }),
+      makeSample({ tick: 36, paceYear: 4, population: 500, housingCap: 500, happiness: 70, netCashflow: -45 }),
+    ];
+    const flatMultiSvg = renderMultiSeriesChartSvg(flatSamples, popSeries, [], { title: 'Flat Series' });
+    assertNoInvalidSvgNumbers(flatMultiSvg);
+
+    const negOnlySeries: ChartSeriesSpec[] = [
+      { id: 'net', label: 'Net Cashflow', color: '#f87171', pick: (s) => s.netCashflow, fillOpacity: 0.14 },
+    ];
+    const negOnlySvg = renderMultiSeriesChartSvg(flatSamples, negOnlySeries, [], {
+      title: 'Deficit Cashflow',
+      leftUnit: '🪙',
+    });
+    assertNoInvalidSvgNumbers(negOnlySvg);
+    expect(negOnlySvg).toContain('-45');
 
     // Policy Impact card also escapes marker labels cleanly
     const log = createCityHistoryLog();
