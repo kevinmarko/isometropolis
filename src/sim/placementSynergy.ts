@@ -37,6 +37,7 @@ const SKIP_TOOLS = new Set<ToolId>([
 const GREEN_STRUCTS = new Set<StructureType>([
   'park',
   'campsite',
+  'naturist_camp',
   'botanical_dome',
   'zoo',
   'mayors_statue',

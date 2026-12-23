@@ -2038,7 +2038,8 @@ export function evaluateCivTourism(
           gatewayEntries.push({ tile: t, channel: 'airport', weight: 32 });
         }
         break;
-      case 'campsite': {
+      case 'campsite':
+      case 'naturist_camp': {
         const scenic =
           t.terrain === 'forest' ||
           t.terrain === 'sand' ||
@@ -2161,6 +2162,7 @@ export function evaluateCivTourism(
           break;
         case 'park':
         case 'campsite':
+        case 'naturist_camp':
         case 'beach_resort':
         case 'zoo':
         case 'theme_park_gate':
@@ -2168,7 +2170,7 @@ export function evaluateCivTourism(
         case 'ferris_wheel':
         case 'water_park':
         case 'theme_plaza':
-          leisureVenuePower += (t.structure === 'park' || t.structure === 'campsite' ? 0.75 : 1.8) * yieldWt;
+          leisureVenuePower += (t.structure === 'park' || t.structure === 'campsite' || t.structure === 'naturist_camp' ? 0.75 : 1.8) * yieldWt;
           break;
         case 'pedestrian_street':
           leisureVenuePower += 0.35;
@@ -2923,7 +2925,7 @@ export function evaluateCivTourism(
     const share = themeParkEffectivePower > 0 ? e.score / themeParkEffectivePower : 0;
     const tileVis = Math.round(themeParkVisitors * share);
     const tileGold = themeParkGold * share;
-    const isLodgingTile = e.tile.structure === 'beach_resort' || e.tile.structure === 'campsite';
+    const isLodgingTile = e.tile.structure === 'beach_resort' || e.tile.structure === 'campsite' || e.tile.structure === 'naturist_camp';
     mergeTileTourismMetric(
       tileMetrics,
       e.tile,

@@ -71,6 +71,10 @@ import type { LotBuilder } from './registry.ts';
 import { stratifiedIndex } from './spatialVariety.ts';
 import { CIVIC_SERVICES_CATALOG } from './catalog/civicServices.ts';
 import { CIVIC_CULTURE_TRANSIT_CATALOG } from './catalog/civicCultureTransit.ts';
+import { CIVIC_LEARNING2_CATALOG } from './catalog/civicLearning2.ts';
+import { CIVIC_TOWN2_CATALOG } from './catalog/civicTown2.ts';
+import { NIGHT_VENUES2_CATALOG } from './catalog/nightVenues2.ts';
+import { PRIDE_VENUES_CATALOG } from './catalog/prideVenues.ts';
 
 export interface CivicStyleEntry {
   id: string;
@@ -2815,6 +2819,11 @@ export const CIVIC_STYLE_VARIANTS: readonly CivicStyleEntry[] = [
   // 700-design catalog wave: civic services and culture/transit catalogs of 35
   ...CIVIC_SERVICES_CATALOG,
   ...CIVIC_CULTURE_TRANSIT_CATALOG,
+  // Pride & 400 buildings wave (docs/features/pride-and-400-buildings.md)
+  ...CIVIC_LEARNING2_CATALOG,
+  ...CIVIC_TOWN2_CATALOG,
+  ...NIGHT_VENUES2_CATALOG,
+  ...PRIDE_VENUES_CATALOG,
 ];
 
 export const CIVIC_STYLE_TYPES = new Set<StructureType>([
@@ -2827,7 +2836,25 @@ export const CIVIC_STYLE_TYPES = new Set<StructureType>([
   'library',
   'courthouse',
   'post_office',
+  // First style variants for these (Pride & 400 buildings wave)
+  'high_school',
+  'academy',
+  'university',
+  'jazz_club',
+  'izakaya_alley',
+  'rooftop_bar',
+  'karaoke_tower',
+  'pool_hall',
+  'card_room',
+  'nightclub',
+  'gay_bar',
+  'loft_apartments',
+  'gallery_loft',
+  'craft_market',
 ]);
+
+/** Types with two or three base designs of their own in the lattice; every other type here has one. */
+const BASE_SLOTS: Partial<Record<StructureType, number>> = { fire_station: 3, school: 2, hospital: 2, police_station: 2 };
 
 const BY_TYPE = new Map<StructureType, CivicStyleEntry[]>();
 for (const entry of CIVIC_STYLE_VARIANTS) {
@@ -2868,7 +2895,7 @@ export function selectCivicStyleEntry(
   if (!fits.length) return null;
   // Unified 2D lattice slot allocation: base AD6 designs occupy slots [0 .. baseSlots - 1],
   // and catalog styles occupy slots [baseSlots .. totalSlots - 1] in the same stratified lattice.
-  const baseSlots = st === 'fire_station' ? 3 : st === 'train_station' || st === 'library' || st === 'courthouse' || st === 'post_office' ? 1 : 2;
+  const baseSlots = BASE_SLOTS[st] ?? 1;
   const totalSlots = fits.length + baseSlots;
   const salt = 562 + st.length * 13 + st.charCodeAt(0) * 7;
   const [dx, dy] = seededXY(tx, ty, designSeed, w, h);

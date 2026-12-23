@@ -62,6 +62,8 @@ import { RES_HOUSES_CATALOG } from './catalog/resHouses.ts';
 import { RES_TOWNHOUSES_CATALOG } from './catalog/resTownhouses.ts';
 import { RES_VILLAS_CATALOG } from './catalog/resVillas.ts';
 import { RES_APARTMENTS_CATALOG } from './catalog/resApartments.ts';
+import { HOMES2_CATALOG } from './catalog/homes2.ts';
+import { HOMES3_CATALOG } from './catalog/homes3.ts';
 
 export interface ResidentialExpansionEntry {
   id: string;
@@ -1707,6 +1709,9 @@ export const RESIDENTIAL_EXPANSION_VARIANTS: readonly ResidentialExpansionEntry[
   ...RES_TOWNHOUSES_CATALOG,
   ...RES_VILLAS_CATALOG,
   ...RES_APARTMENTS_CATALOG,
+  // Pride & 400 buildings wave (docs/features/pride-and-400-buildings.md)
+  ...HOMES2_CATALOG,
+  ...HOMES3_CATALOG,
 ];
 
 const BY_STRUCT = new Map<StructureType, ResidentialExpansionEntry[]>();

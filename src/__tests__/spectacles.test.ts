@@ -392,7 +392,7 @@ describe('triggering spectacles', () => {
     expect(world.events).toContain(res.event);
     expect(res.event.route!.length).toBeGreaterThanOrEqual(PARADE_MIN_ROUTE);
     // And the other costs match the published table.
-    expect(SPECTACLE_COST).toEqual({ parade: 150, regatta: 200, harbor_fireworks: 250, drone_show: 400 });
+    expect(SPECTACLE_COST).toEqual({ parade: 150, pride_parade: 180, regatta: 200, harbor_fireworks: 250, drone_show: 400 });
   });
 
   it('harbor fireworks and a regatta on a lake charge their own costs', () => {

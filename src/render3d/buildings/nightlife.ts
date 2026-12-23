@@ -26,6 +26,7 @@
 import type { GeoBatch } from '../geoKit.ts';
 import { LCD_COLS, LCD_ROWS, lcdEmisTag } from '../lcdSphere.ts';
 import { getNynyCoasterSpec } from './ridePaths.ts';
+import { buildGayBar } from './catalog/prideVenues.ts';
 import type { NightlifeVenue } from '../../sim/nightlife.ts';
 import type { CasinoTheme } from '../../types.ts';
 import {
@@ -3304,6 +3305,7 @@ export const NIGHTLIFE_BUILDERS: Record<NightlifeBuilderType, LotBuilder> = {
   neon_casino: buildNeonCasino,
   pool_hall: buildPoolHall,
   card_room: buildCardRoom,
+  gay_bar: buildGayBar,
 };
 
 /* ------------------------------------------------------------------------------------------ */

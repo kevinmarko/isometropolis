@@ -14,6 +14,7 @@ export const VENUE_CLASS: Readonly<Record<string, VenueClass>> = {
   natural_history_museum: 'museum',
   botanical_dome: 'park',
   campsite: 'park',
+  naturist_camp: 'park',
   beach_resort: 'park',
   zoo: 'park',
   theme_park_gate: 'park',

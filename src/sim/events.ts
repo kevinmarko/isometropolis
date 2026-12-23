@@ -32,6 +32,7 @@ import {
   type CityEventPhase,
   type Coord,
   type EventSurgeVenue,
+  type SpectacleKindId,
   type StructureType,
   type Tile,
   type TransitLine,
@@ -42,8 +43,9 @@ import { incidentCategory, startIncident } from './incidents.ts';
 import { isRoadPassable } from './maritime.ts';
 import { getNightModifiers } from './seasons.ts';
 import { getServiceStrength } from './serviceCapacity.ts';
-import { ensureParadeFloats, grantSpectacleAfterglow, regattaWinnerIndex, stepSpectacleSeasons } from './spectacles.ts';
+import { ensureParadeFloats, grantSpectacleAfterglow, regattaWinnerIndex, spectacleIdOf, stepSpectacleSeasons } from './spectacles.ts';
 import { venueClassOf, type VenueClass } from './venueTypes.ts';
+import { isVacant } from './vacancy.ts';
 
 /** Real seconds a finished event stays in `ctx.events` so the renderer can fade lights and crowds. */
 export const EVENT_DONE_LINGER_SEC = 4;
@@ -77,16 +79,22 @@ export interface EventKindInfo {
   label: string;
 }
 
-export const EVENT_KIND_INFO: Readonly<Record<CityEventKind, EventKindInfo>> = {
+export const EVENT_KIND_INFO: Readonly<Record<CityEventKind | SpectacleKindId, EventKindInfo>> = {
   football_game: { icon: '🏈', label: 'football' },
   soccer_match: { icon: '⚽', label: 'soccer match' },
   concert: { icon: '🎶', label: 'concert' },
   parade: { icon: '🎺', label: 'parade' },
+  pride_parade: { icon: '🏳️‍🌈', label: 'Pride parade' },
   exhibition: { icon: '🖼️', label: 'exhibition' },
   harbor_fireworks: { icon: '🎆', label: 'harbor fireworks' },
   regatta: { icon: '⛵', label: 'regatta' },
   drone_show: { icon: '🛸', label: 'drone show' },
 };
+
+/** Icon and name of an event as the player sees it: a Pride parade shows its own, not the plain parade's. */
+export function eventInfoOf(ev: Pick<CityEvent, 'kind' | 'theme'>): EventKindInfo {
+  return EVENT_KIND_INFO[spectacleIdOf(ev) ?? ev.kind];
+}
 
 export const EVENT_PHASE_LABEL: Readonly<Record<CityEventPhase, string>> = {
   announced: 'Announced',
@@ -517,7 +525,9 @@ export interface EventsRuntime {
   /** Earliest tick a seasonal holiday may trigger. */
   nextHolidayTick: number;
   /** Last tick a player started each spectacle kind (the per-kind cooldown, sim/spectacles.ts). */
-  lastSpectacle?: Partial<Record<CityEventKind, number>>;
+  lastSpectacle?: Partial<Record<SpectacleKindId, number>>;
+  /** Pace year of the last automatic Pride parade (one a year, not saved: a parade is not saved either). */
+  lastPridePaceYear?: number;
   /** Earliest tick the seasonal regatta looks for berths again (the berth scan is not free). */
   nextBerthCheckTick?: number;
   /** The tile grid whose stale surge loads were swept already (a loaded or restored game has a new grid). */
@@ -966,7 +976,7 @@ function newRecord(
 }
 
 function announce(ctx: WorldContext, ev: CityEvent): void {
-  const info = EVENT_KIND_INFO[ev.kind];
+  const info = eventInfoOf(ev);
   const what =
     ev.kind === 'parade'
       ? `${info.icon} ${ev.title} is announced: ${fmtFans(ev.attendance)} people expected along ${ev.route?.length ?? 0} street tiles. Traffic will be diverted.`
@@ -988,7 +998,7 @@ function warnNewIssues(ctx: WorldContext, ev: CityEvent, before: ReadonlyArray<C
   for (const iss of ev.issues) {
     if (had.has(iss.title) || iss.severity < 35) continue;
     ctx.addChronicle(
-      `${EVENT_KIND_INFO[ev.kind].icon} ${iss.title}. ${iss.fix}`,
+      `${eventInfoOf(ev).icon} ${iss.title}. ${iss.fix}`,
       iss.severity >= 70 ? 'warn' : 'info',
       { x: ev.x, y: ev.y }
     );
@@ -1017,7 +1027,7 @@ function finish(ctx: WorldContext, ev: CityEvent, cancelled: boolean): void {
   ev.issues = [];
   runtimeOf(ctx).lastCrime.delete(ev.id);
   if (cancelled || !civ) {
-    ctx.addChronicle(`${EVENT_KIND_INFO[ev.kind].icon} ${ev.title} was called off.`, 'info', { x: ev.x, y: ev.y });
+    ctx.addChronicle(`${eventInfoOf(ev).icon} ${ev.title} was called off.`, 'info', { x: ev.x, y: ev.y });
     return;
   }
   let score = 0.7;
@@ -1031,8 +1041,8 @@ function finish(ctx: WorldContext, ev: CityEvent, cancelled: boolean): void {
     score = serviceScoreOf(access, protectionAt(ctx, ev.x, ev.y));
   }
   runtimeOf(ctx).celebrationIds?.delete(ev.id);
-  grantSpectacleAfterglow(ctx, civ, ev.kind, Boolean(ev.spectacleOnly));
-  const icon = EVENT_KIND_INFO[ev.kind].icon;
+  grantSpectacleAfterglow(ctx, civ, spectacleIdOf(ev), Boolean(ev.spectacleOnly));
+  const icon = eventInfoOf(ev).icon;
   if (ev.spectacleOnly) {
     ctx.addChronicle(
       // A regatta is a daytime race on the water: only the fireworks and drone shows light up the sky.
@@ -1174,7 +1184,7 @@ function advanceTransient(ctx: WorldContext, ev: CityEvent): void {
   warnNewIssues(ctx, ev, before);
 }
 
-function startParade(ctx: WorldContext, civ: Civilization, anchors: Tile[]): CityEvent | null {
+function startParade(ctx: WorldContext, civ: Civilization, anchors: Tile[], pride = false): CityEvent | null {
   if (anchors.length === 0) return null;
   const seed = eventHash(ctx.totalTicks, anchors.length, 17, 31);
   for (let k = 0; k < Math.min(4, anchors.length); k++) {
@@ -1183,7 +1193,7 @@ function startParade(ctx: WorldContext, civ: Civilization, anchors: Tile[]): Cit
     if (!startRoad) continue;
     const route = buildParadeRoute(ctx.tiles, civ.id, startRoad, PARADE_MIN_ROUTE, PARADE_MAX_ROUTE, seed + k);
     if (!route) continue;
-    const ev = makeParade(ctx, civ, anchor, route);
+    const ev = pride ? makePrideParade(ctx, civ, anchor, route) : makeParade(ctx, civ, anchor, route);
     ev.spectacleOnly = true;
     return ev;
   }
@@ -1196,7 +1206,8 @@ export function makeParade(
   civ: Civilization,
   anchor: Pick<Tile, 'structure'>,
   route: Coord[],
-  customTitle?: string
+  customTitle?: string,
+  theme?: CityEvent['theme']
 ): CityEvent {
   const attendance = Math.max(200, Math.min(8000, Math.round(civ.population * 40)));
   const ev = newRecord(
@@ -1209,10 +1220,25 @@ export function makeParade(
     civ.id
   );
   if (customTitle) ev.title = customTitle;
+  if (theme) ev.theme = theme;
   ev.route = route;
   (ctx.events ??= []).push(ev);
   announce(ctx, ev);
   return ev;
+}
+
+/** A Pride parade along `route`: a parade with its own name, look and payoff (see `CityEvent.theme`). */
+export function makePrideParade(ctx: WorldContext, civ: Civilization, anchor: Pick<Tile, 'structure'>, route: Coord[]): CityEvent {
+  return makeParade(ctx, civ, anchor, route, `${civ.name} Pride Parade`, 'pride');
+}
+
+/** The civ's finished, open gay bars. */
+export function scanGayBars(ctx: Pick<WorldContext, 'tiles'>, civId: number): Tile[] {
+  const out: Tile[] = [];
+  for (const row of ctx.tiles) {
+    for (const t of row) if (t.structure === 'gay_bar' && t.ownerCivId === civId && t.buildProgress >= 100 && !isVacant(t)) out.push(t);
+  }
+  return out;
 }
 
 export const HARBOR_STRUCTURES: ReadonlySet<string> = new Set<string>(['cruise_terminal', 'cargo_seaport', 'ferry_terminal', 'dock', 'quay', 'pier']);
@@ -1540,7 +1566,11 @@ export function stepEventsTick(ctx: WorldContext): void {
     const scan = paradeOk || exhibitOk ? scanCivic(ctx) : { anchors: [], museums: [] };
     if (wantParade) {
       if (paradeOk) {
-        const made = startParade(ctx, civ, scan.anchors);
+        // The first Summer parade of the year in a city with a gay bar is its Pride parade.
+        const bars = curSeason === 'Summer' && rt.lastPridePaceYear !== ctx.paceYear ? scanGayBars(ctx, civ.id) : [];
+        const pride = bars.length > 0 ? startParade(ctx, civ, bars, true) : null;
+        if (pride) rt.lastPridePaceYear = ctx.paceYear;
+        const made = pride ?? startParade(ctx, civ, scan.anchors);
         rt.nextParadeTick = ctx.totalTicks + (made ? PARADE_GAP_TICKS + (eventHash(ctx.totalTicks, 1, 2, 3) % 30) : 25);
       } else rt.nextParadeTick = ctx.totalTicks + 8;
     }

@@ -963,6 +963,9 @@ const PACKED_STRUCTURES: readonly StructureType[] = [
   'mayors_statue',
   // [feat-high-school-education] (appended; never reorder)
   'high_school',
+  // [feat-pride] (appended; never reorder)
+  'gay_bar',
+  'naturist_camp',
 ];
 
 const PACKED_TERRAIN_IDX = new Map<string, number>(PACKED_TERRAINS.map((v, i) => [v, i]));
@@ -6534,6 +6537,7 @@ export class WorldState implements WorldContext {
     if (tool === 'civ_neon_casino') return 'neon_casino';
     if (tool === 'civ_pool_hall') return 'pool_hall';
     if (tool === 'civ_card_room') return 'card_room';
+    if (tool === 'civ_gay_bar') return 'gay_bar';
     if (tool === 'civ_bistro') return 'bistro';
     if (tool === 'civ_grocer') return 'grocer';
     if (tool === 'civ_taproom') return 'taproom';
@@ -6552,6 +6556,7 @@ export class WorldState implements WorldContext {
     if (tool === 'civ_pharma_lab') return 'pharma_lab';
     if (tool === 'civ_auto_plant') return 'auto_plant';
     if (tool === 'civ_campsite') return 'campsite';
+    if (tool === 'civ_naturist_camp') return 'naturist_camp';
     if (tool === 'civ_beach_resort') return 'beach_resort';
     if (tool === 'civ_zoo') return 'zoo';
     if (tool === 'civ_theme_park_gate') return 'theme_park_gate';

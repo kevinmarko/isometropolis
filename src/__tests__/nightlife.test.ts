@@ -49,6 +49,7 @@ const TOOL_OF: Record<NightlifeVenue, ToolId> = {
   neon_casino: 'civ_neon_casino',
   pool_hall: 'civ_pool_hall',
   card_room: 'civ_card_room',
+  gay_bar: 'civ_gay_bar',
 };
 const SIZE: Record<NightlifeVenue, { w: number; h: number }> = {
   jazz_club: { w: 1, h: 1 },
@@ -61,6 +62,7 @@ const SIZE: Record<NightlifeVenue, { w: number; h: number }> = {
   neon_casino: { w: 3, h: 3 },
   pool_hall: { w: 1, h: 1 },
   card_room: { w: 1, h: 1 },
+  gay_bar: { w: 1, h: 1 },
 };
 
 /** A flat, owned 30x30 arena at (30..59, 30..59) in a fresh world with AI auto-building off. */
@@ -112,8 +114,8 @@ function powerGrid(w: WorldState): void {
 }
 
 describe('nightlife venues: definitions', () => {
-  it('declares ten venues, each with a real-world inspiration, a tool and a structure def', () => {
-    expect(NIGHTLIFE_VENUES).toHaveLength(10);
+  it('declares eleven venues, each with a real-world inspiration, a tool and a structure def', () => {
+    expect(NIGHTLIFE_VENUES).toHaveLength(11);
     for (const st of NIGHTLIFE_VENUES) {
       expect(isNightlifeVenue(st)).toBe(true);
       expect(STRUCTURE_DEFS[st], st).toBeDefined();

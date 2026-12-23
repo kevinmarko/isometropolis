@@ -16,6 +16,7 @@ export const NIGHTLIFE_GROWTH_POP_GATE: Record<NightlifeVenue, number> = {
   jazz_club: 12,
   pool_hall: 12,
   card_room: 40,
+  gay_bar: 24,
   cabaret_theater: 40,
   night_market: 40,
   rooftop_bar: 70,

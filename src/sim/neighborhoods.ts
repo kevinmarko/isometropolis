@@ -54,6 +54,7 @@ function isParkReliefStructure(st: StructureType): boolean {
   return (
     st === 'park' ||
     st === 'campsite' ||
+    st === 'naturist_camp' ||
     st === 'beach_resort' ||
     st === 'zoo' ||
     st === 'theme_park_gate' ||
@@ -271,6 +272,7 @@ function structureHeritageCategoryBonus(st: StructureType): number {
     case 'arena':
     case 'park':
     case 'campsite':
+    case 'naturist_camp':
     case 'beach_resort':
     case 'zoo':
     case 'theme_park_gate':
@@ -307,6 +309,7 @@ function structureHeritageCategoryBonus(st: StructureType): number {
     case 'neon_casino':
     case 'pool_hall':
     case 'card_room':
+    case 'gay_bar':
       return 7;
     case 'villa':
     case 'townhouse':

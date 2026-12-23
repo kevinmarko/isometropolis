@@ -1,5 +1,5 @@
 /**
- * Nightlife districts: eight placeable late-night venues, each drawn from a real nightlife quarter, and the
+ * Nightlife districts: placeable late-night venues, each drawn from a real nightlife quarter, and the
  * "neon district" cluster bonus that rewards grouping and mixing them (the way Golden Gai, Frenchmen Street,
  * Pigalle or the Strip work: the street is the attraction, not the single door).
  *
@@ -53,6 +53,7 @@ export const NIGHTLIFE_VENUES = [
   'neon_casino',
   'pool_hall',
   'card_room',
+  'gay_bar',
 ] as const;
 
 export type NightlifeVenue = (typeof NIGHTLIFE_VENUES)[number];
@@ -134,6 +135,13 @@ export const NIGHTLIFE_VENUE_DEFS: Record<NightlifeVenue, NightlifeVenueDef> = {
     appeal: 6,
     jobs: 7,
   },
+  gay_bar: {
+    tool: 'civ_gay_bar',
+    inspiredBy: "New York's Stonewall Inn, San Francisco's Castro, London's Soho and Berlin's Schöneberg",
+    nightlifeGold: 2.6,
+    appeal: 7,
+    jobs: 6,
+  },
   neon_casino: {
     tool: 'civ_neon_casino',
     inspiredBy: 'Las Vegas Strip mega-resorts (Luxor, Bellagio, Paris, Caesars, Resorts World, the Sphere, Hard Rock, Venetian, MGM Grand, Wynn, Excalibur, The STRAT, New York-New York, Flamingo) and Macau',
@@ -201,6 +209,7 @@ export function nightlifeQueueSize(v: NightlifeVenue): number {
       return 4;
     case 'karaoke_tower':
     case 'jazz_club':
+    case 'gay_bar':
     case 'rooftop_bar':
     case 'izakaya_alley':
     case 'night_market':
@@ -307,6 +316,7 @@ const ZONE_GROWTH_TIERS: Partial<Record<NightlifeVenue, readonly number[]>> = {
   jazz_club: [1, 2],
   pool_hall: [1, 2],
   card_room: [2],
+  gay_bar: [1, 2],
   rooftop_bar: [2, 3],
   karaoke_tower: [3],
 };
