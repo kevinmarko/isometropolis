@@ -59,6 +59,36 @@ export function stillDying(u: Pick<UnitAgent, 'id' | 'hp' | 'maxHp'>, held: Read
   return inAir !== undefined && shownHp(u.hp, u.maxHp, inAir) > 0;
 }
 
+/**
+ * Seconds from now until a unit the sim has just killed stops being drawn: how long the shots still in the air at it take
+ * to bring its shown hit points (`shownHp`) down to nothing, which is the moment `stillDying` turns false. 0 for a unit
+ * that is not dying (a melee kill, or a shot that already landed), so whatever waits for it acts at once.
+ *
+ * Hits land one by one, and the body goes when the hit that takes the last shown hit point lands, not when the last shot
+ * does: two arrows fired together at a unit that the nearer one kills see the body go with the nearer one. The wait is
+ * counted down on the same clock as the shots' own timers and carries the same `1e-9` allowance as `pendingHitHp`, so a
+ * result queued for this many seconds arrives on the same step the body goes and never one step after it.
+ */
+export function deathLandIn(u: Pick<UnitAgent, 'id' | 'hp' | 'maxHp'>, effects: readonly VisualEffect[]): number {
+  if (u.hp > 0) return 0;
+  const hits: Array<{ sec: number; hp: number }> = [];
+  let total = 0;
+  for (const fx of effects) {
+    const hit = fx.hit;
+    if (!hit || hit.unitId !== u.id || !(hit.hp > 0) || projectileKindOf(fx) === null) continue;
+    if (effectProgress(fx) + 1e-9 >= flightEnd(fx)) continue;
+    hits.push({ sec: Math.max(0, fx.timer - fx.maxTimer * (1 - flightEnd(fx) + 1e-9)), hp: hit.hp });
+    total += hit.hp;
+  }
+  if (hits.length === 0) return 0;
+  hits.sort((a, b) => a.sec - b.sec);
+  for (const h of hits) {
+    total -= h.hp;
+    if (!(shownHp(u.hp, u.maxHp, total) > 0)) return h.sec;
+  }
+  return 0;
+}
+
 /* ------------------------------------------------------------------------------------------------------------- */
 /* Buildings                                                                                                      */
 /* ------------------------------------------------------------------------------------------------------------- */

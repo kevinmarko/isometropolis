@@ -76,7 +76,7 @@ import { terrainCombatMods } from './war/terrainCombat.ts';
 import { terrainSpeedMult } from './war/terrainMovement.ts';
 import { chokepointScore } from './war/chokepoints.ts';
 import { LANDING_SEC, flightSecOf, projectileKindOf } from './war/shotTiming.ts';
-import { pendingHitHp, stillDying } from './war/hitHold.ts';
+import { deathLandIn, pendingHitHp, stillDying } from './war/hitHold.ts';
 import { pickDefensivePosition } from './war/aiTerrainTactics.ts';
 import { HIGH_GROUND_MAX_DIFF } from './war/terrainCombatConfig.ts';
 // [/feat-war-economy]
@@ -3331,6 +3331,86 @@ function stepSchoolBusUnit(ctx: WorldContext, civ: Civilization, u: UnitAgent, d
   }
 }
 
+/**
+ * What a dead unit is worth to the player: the bounty on a mythic boss (gold, lore, faith, the SLAYN! label, the chronicle
+ * line and a champion relic), the reward for an invasion leader, a raider's gold and faith. Runs when the unit's body
+ * goes, `landIn` seconds from now: the sim removes a unit the moment the lethal shot is fired, but the shot is still
+ * flying and the body is still drawn (`dyingUnits`), so a bounty paid at once would pop up before the arrow arrived.
+ * `landIn` is 0 for a unit that fell to a blow that hit at once, or in a context that cannot run things later: then it
+ * pays out immediately, as it always did.
+ *
+ * A unit is collected once (it leaves `ctx.units` in the same step), so a second shot cannot pay it twice. A boss that
+ * burned or sickened to death has no shot in the air and its line is written at once. The avatar's slot is cleared at
+ * once too: that is bookkeeping nobody sees.
+ */
+function payOutKill(ctx: WorldContext, u: UnitAgent, landIn: number): void {
+  const whenBodyGoes = (run: () => void): void => {
+    if (landIn > 0 && ctx.runLater) ctx.runLater(landIn, run);
+    else run();
+  };
+  const x = u.x;
+  const y = u.y;
+  if (isMythicBoss(u.role)) {
+    const isKraken = u.role === 'kraken';
+    const bossTitle =
+      u.role === 'dragon' ? 'Elder Fire Drake' : isKraken ? 'Abyssal Sea Kraken' : 'Colossal Behemoth';
+    if (u.playerSummoned && wasUnitHazardKilled(u)) {
+      ctx.addChronicle(`The summoned ${bossTitle} perished in natural hazards (no spoils awarded).`, 'info', {
+        x: Math.floor(x),
+        y: Math.floor(y),
+      });
+      return;
+    }
+    const goldReward = isKraken ? 140 : 120;
+    const loreReward = isKraken ? 100 : 90;
+    const faithReward = u.playerSummoned && !ctx.infiniteMana ? 25 : isKraken ? 65 : 60;
+    const dropsRelic = !u.playerSummoned;
+    whenBodyGoes(() => {
+      const chosen = ctx.getCiv(ctx.chosenCivId);
+      if (chosen) {
+        chosen.gold += goldReward;
+        chosen.knowledge += loreReward;
+      }
+      ctx.addFaith(faithReward);
+      ctx.spawnEffect({
+        type: 'shockwave',
+        x,
+        y,
+        timer: 1.0,
+        maxTimer: 1.0,
+        color: isKraken ? '#2dd4bf' : '#fbbf24',
+        label: `SLAYN! +${faithReward} ⚡`,
+      });
+      ctx.addChronicle(
+        `The ${bossTitle} was vanquished! (+${faithReward} Faith, +${goldReward} Gold, +${loreReward} Lore)`,
+        'good',
+        { x: Math.floor(x), y: Math.floor(y) }
+      );
+      if (dropsRelic) awardWarRelicDrop(ctx, x, y, bossTitle);
+    });
+  } else if (u.isInvasionLeader) {
+    const leaderTitle = u.role === 'warship' ? 'Corsair Fleet Admiral' : 'Iron Horde Warlord';
+    whenBodyGoes(() => {
+      const chosen = ctx.getCiv(ctx.chosenCivId);
+      if (chosen) {
+        chosen.gold += 55;
+        chosen.knowledge += 35;
+      }
+      ctx.addFaith(25);
+      awardWarRelicDrop(ctx, x, y, leaderTitle);
+    });
+  } else if (u.isRaider) {
+    whenBodyGoes(() => {
+      const chosen = ctx.getCiv(ctx.chosenCivId);
+      if (chosen) chosen.gold += 8;
+      ctx.addFaith(4);
+    });
+  } else if (u.role === 'avatar') {
+    const c = ctx.getCiv(u.civId);
+    if (c && c.avatarUnitId === u.id) c.avatarUnitId = null;
+  }
+}
+
 export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
   if (dt <= 0) return;
   scanClock += dt;
@@ -6214,9 +6294,10 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
   for (const u of ctx.units) stepUnit(u);
 
   // 3. Collect Dead Units, Award Boss Bounties & Drop Champion War Relics!
-  // A unit a shot has killed is out of the sim at once (nobody targets it, it counts for no population, it pays out now),
-  // but the shot is still in the air: keep the body in `dyingUnits` for the renderers until that shot touches down, so it
-  // does not vanish before the arrow reaches it. Display only: the sim never reads the list back.
+  // A unit a shot has killed is out of the sim at once (nobody targets it, it counts for no population), but the shot is
+  // still in the air: keep the body in `dyingUnits` for the renderers until that shot touches down, so it does not vanish
+  // before the arrow reaches it. What the kill is worth waits for the same moment (`payOutKill`), so the bounty, its label
+  // and its chronicle line arrive as the body goes. Display bookkeeping only: the sim never reads the list back.
   const inAir = pendingHitHp(ctx.effects);
   if (ctx.dyingUnits && ctx.dyingUnits.length > 0) {
     ctx.dyingUnits = ctx.dyingUnits.filter((d) => stillDying(d, inAir));
@@ -6226,72 +6307,16 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
   for (const u of ctx.units) {
     if (u.hp > 0) {
       alive.push(u);
-    } else {
-      diedCount++;
-      if (stillDying(u, inAir)) {
-        u.state = 'idle'; // it stands where it fell hit, it does not keep walking in place while the shot arrives
-        (ctx.dyingUnits ??= []).push(u);
-      }
-      if (isMythicBoss(u.role)) {
-        const isKraken = u.role === 'kraken';
-        const bossTitle =
-          u.role === 'dragon'
-            ? 'Elder Fire Drake'
-            : isKraken
-              ? 'Abyssal Sea Kraken'
-              : 'Colossal Behemoth';
-        if (u.playerSummoned && wasUnitHazardKilled(u)) {
-          ctx.addChronicle(
-            `The summoned ${bossTitle} perished in natural hazards (no spoils awarded).`,
-            'info',
-            { x: Math.floor(u.x), y: Math.floor(u.y) }
-          );
-          continue;
-        }
-        const chosen = ctx.getCiv(ctx.chosenCivId);
-        const goldReward = isKraken ? 140 : 120;
-        const loreReward = isKraken ? 100 : 90;
-        const faithReward =
-          u.playerSummoned && !ctx.infiniteMana ? 25 : isKraken ? 65 : 60;
-        if (chosen) {
-          chosen.gold += goldReward;
-          chosen.knowledge += loreReward;
-        }
-        ctx.addFaith(faithReward);
-        ctx.spawnEffect({
-          type: 'shockwave',
-          x: u.x,
-          y: u.y,
-          timer: 1.0,
-          maxTimer: 1.0,
-          color: isKraken ? '#2dd4bf' : '#fbbf24',
-          label: `SLAYN! +${faithReward} ⚡`,
-        });
-        ctx.addChronicle(
-          `The ${bossTitle} was vanquished! (+${faithReward} Faith, +${goldReward} Gold, +${loreReward} Lore)`,
-          'good',
-          { x: Math.floor(u.x), y: Math.floor(u.y) }
-        );
-        if (!u.playerSummoned) {
-          awardWarRelicDrop(ctx, u.x, u.y, bossTitle);
-        }
-      } else if (u.isInvasionLeader) {
-        const chosen = ctx.getCiv(ctx.chosenCivId);
-        if (chosen) {
-          chosen.gold += 55;
-          chosen.knowledge += 35;
-        }
-        ctx.addFaith(25);
-        awardWarRelicDrop(ctx, u.x, u.y, u.role === 'warship' ? 'Corsair Fleet Admiral' : 'Iron Horde Warlord');
-      } else if (u.isRaider) {
-        const chosen = ctx.getCiv(ctx.chosenCivId);
-        if (chosen) chosen.gold += 8;
-        ctx.addFaith(4);
-      } else if (u.role === 'avatar') {
-        const c = ctx.getCiv(u.civId);
-        if (c && c.avatarUnitId === u.id) c.avatarUnitId = null;
-      }
+      continue;
     }
+    diedCount++;
+    let landIn = 0;
+    if (stillDying(u, inAir)) {
+      u.state = 'idle'; // it stands where it fell hit, it does not keep walking in place while the shot arrives
+      (ctx.dyingUnits ??= []).push(u);
+      landIn = deathLandIn(u, ctx.effects);
+    }
+    payOutKill(ctx, u, landIn);
   }
   ctx.units = alive;
   if (diedCount > 0) {
