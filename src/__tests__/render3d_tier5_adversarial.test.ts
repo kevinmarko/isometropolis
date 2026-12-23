@@ -1144,7 +1144,7 @@ describe('Tier 5 Adversarial — Engine, Terrain Slivers, Tile Reset, Overlays &
   });
 
   // 12. tileSig Visual-Only Equivalence Invariant
-  it('T5-12: tileSig ignores non-visual hp/roadCondition/water-utility/tollFee jitter while detecting visual transitions', () => {
+  it('T5-12: tileSig ignores non-visual hp/roadCondition/tollFee jitter while detecting visual transitions', () => {
     const world = createIsolatedWorld();
     clearMapFull(world, 'grass', 1);
     const t = placeStruct(world, 20, 20, 'road');
@@ -1163,7 +1163,9 @@ describe('Tier 5 Adversarial — Engine, Terrain Slivers, Tile Reset, Overlays &
     t.hp = 100;
     t.roadCondition = 75; // >= 60
     expect(tileSig(t)).toBe(base);
-    t.missingUtility = 'water'; // ignored by 3D renderer
+    t.missingUtility = 'water'; // buildings without water render unlit, so the chunk has to rebuild
+    expect(tileSig(t)).not.toBe(base);
+    t.missingUtility = 'none';
     expect(tileSig(t)).toBe(base);
     t.tollFee = 4; // unused in 3D renderer
     expect(tileSig(t)).toBe(base);
