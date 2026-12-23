@@ -9,6 +9,7 @@
  * Fields the city systems recompute every evaluation (coverage, traffic, land value, ...) are left out of the diff;
  * the caller re-runs the evaluation after applying a side.
  */
+import { FAITH_OVERFLOW_MAX } from './milestones.ts';
 import {
   MAP_SIZE,
   type AerialTransitLine,
@@ -792,7 +793,8 @@ export function applyEditPatch(world: EditHistoryWorld, p: EditPatch, side: 'bef
     }
   }
   if (p.faithDelta !== 0) {
-    world.faith = Math.max(0, Math.min(world.maxFaith, world.faith + sign * p.faithDelta));
+    const ceiling = Math.max(world.faith, world.maxFaith + FAITH_OVERFLOW_MAX);
+    world.faith = Math.max(0, Math.min(ceiling, world.faith + sign * p.faithDelta));
   }
   for (const s of p.civStock) {
     const civ = world.civs.find((c) => c.id === s.civId);

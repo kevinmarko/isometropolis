@@ -54,6 +54,7 @@ export function* runWorldTickSteps(
   world.pendingCitySystemsSync = false;
   world.totalTicks++;
   hooks.advanceCalendars();
+  world.syncMaxFaith();
 
   const chosenPre = world.getChosenCiv();
   const chosenDeityMods = getDeityModifiers(
@@ -73,6 +74,7 @@ export function* runWorldTickSteps(
   stepElementsTick(world);
   stepFishAndGameTick(world); // [feat-resource-deposits-fish-game] shoals regrow; the fishing / hunting rates fold
   const { eraAdvanced, systemsByCiv } = yield* stepCivilizationsTickSteps(world);
+  world.syncMaxFaith();
   stepIncidentsTick(world);
   // [clean-tech-megaprojects] cheap per-tick upkeep; each scans only its own structures
   tickSkybridges(world);

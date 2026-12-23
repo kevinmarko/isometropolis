@@ -79,6 +79,7 @@ import {
   sanitizeRegionalMegaproject,
 } from '../regionalMegaprojects.ts';
 import { cloneDraftPlan, sanitizeDraftPlan } from '../draftPlan.ts';
+import { computeMaxFaith } from '../milestones.ts';
 import type {
   AerialLineKind,
   BridgeKind,
@@ -441,8 +442,9 @@ export function applyWorldSnapshotBody(
   const eraOf: (era: number) => EraId =
     (snap.schemaRevision ?? 0) < ERA_SCHEMA_REVISION ? migrateLegacyEra : clampEra;
 
-  world.faith = snap.faith ?? 200;
-  world.maxFaith = snap.maxFaith ?? 500;
+  world.faith = typeof snap.faith === 'number' && Number.isFinite(snap.faith) ? Math.max(0, snap.faith) : 200;
+  world.maxFaith =
+    typeof snap.maxFaith === 'number' && Number.isFinite(snap.maxFaith) ? Math.max(500, snap.maxFaith) : 500;
   world.infiniteMana = Boolean(snap.infiniteMana);
   world.dayTime = snap.dayTime ?? 0.28;
   world.autoCycleDay = snap.autoCycleDay ?? true;
@@ -1172,6 +1174,9 @@ export function applyWorldSnapshotBody(
     evaluateCitySystems(world);
   }
   world.recalculatePopAndCap();
+  // Recompute dynamic Faith cap from restored progression (handles absent or stale legacy maxFaith)
+  // while preserving any saved soft-overflow `world.faith > world.maxFaith`.
+  world.maxFaith = computeMaxFaith(world);
   world.rebuildTradeRoutes();
   hooks.syncChosenPantheonState();
   if (!world.worldTension) {
