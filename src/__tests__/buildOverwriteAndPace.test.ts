@@ -79,6 +79,11 @@ describe('calmer vehicle and pedestrian pace', () => {
       era: 3,
     });
 
+    // a hearse with no cemetery or crematorium to call home is removed, so give it one beside the road
+    const cemetery = w.tiles[41][26];
+    cemetery.structure = 'cemetery';
+    cemetery.buildProgress = 100;
+
     const hearse = w.spawnUnit({
       civId: civ.id,
       role: 'hearse',
@@ -89,7 +94,7 @@ describe('calmer vehicle and pedestrian pace', () => {
       hp: 15,
       maxHp: 15,
       homeX: 26,
-      homeY: 40,
+      homeY: 41,
       state: 'patrol',
       stateTimer: 5,
       animPhase: 0,

@@ -35,7 +35,8 @@ describe('Wave A critical & high regression checks', () => {
     w.infiniteMana = true;
     const tPow = w.tiles[20][20];
     const tGond = w.tiles[20][22];
-    for (const t of [tPow, tGond, w.tiles[20][21]]) {
+    const tFar = w.tiles[20][24];
+    for (const t of [tPow, tGond, tFar, w.tiles[20][21], w.tiles[20][23]]) {
       resetTile(t);
       t.ownerCivId = civ.id;
     }
@@ -43,6 +44,18 @@ describe('Wave A critical & high regression checks', () => {
     tPow.powered = true;
     tGond.structure = 'gondola_station';
     tGond.powered = false; // simulate reset before evaluateCitySystems
+    evaluateCitySystems(w);
+    expect(tGond.powered).toBe(true);
+    // a terminal with no line carries nobody; coverage comes from an active line between two terminals
+    expect(tGond.transitCoverage).toBe(0);
+
+    tFar.structure = 'gondola_station';
+    tFar.powered = false;
+    tGond.powered = false;
+    w.aerialLines = [
+      { id: 'aerial-1', ownerCivId: civ.id, kind: 'gondola', name: 'Test Lift', color: '#ea580c',
+        from: { x: 22, y: 20 }, to: { x: 24, y: 20 }, pylons: [], cabins: 4, fareTier: 'standard' },
+    ];
     evaluateCitySystems(w);
     expect(tGond.powered).toBe(true);
     expect(tGond.transitCoverage).toBeGreaterThan(0);
