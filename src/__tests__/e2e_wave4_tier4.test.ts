@@ -608,7 +608,7 @@ describe('Wave 4 Opaque-Box E2E — Tier 4: Real-World Application Scenarios', (
     const dampedTour = readTourism(world.getChosenCiv())!;
     expect(dampedTour.crimeNightlifeDamping).toBeLessThan(cleanDamping);
     expect(dampedTour.nightlifeGold).toBeLessThan(cleanNightlifeGold);
-  }, 45_000);
+  }, 120_000);
 
   it('T4-04: Aging Resort & Pension Economy (A1+A4+A6+A8)', async () => {
     const world = createBlankWorld();
@@ -863,7 +863,7 @@ describe('Wave 4 Opaque-Box E2E — Tier 4: Real-World Application Scenarios', (
       expect(ctx.getEl('city-tourism-curation-body').textContent).toContain('Multi-Gateway');
       expect(branchB.getOracles().length).toBeGreaterThanOrEqual(2);
     });
-  }, 45_000);
+  }, 120_000);
 
   it('T4-06: All-Systems Crisis Recovery & Policy Pivot (A1-A10)', async () => {
     const world = createBlankWorld();

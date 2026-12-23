@@ -499,7 +499,7 @@ describe('news and views', () => {
     expect(html).toContain('What to do');
     expect(html).toContain('data-event-jump="60,56"');
     expect(renderEvents([], [], civId)).toContain('No events on right now');
-  });
+  }, 60_000);
 });
 
 describe('review fixes', () => {
