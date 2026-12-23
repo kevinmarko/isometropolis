@@ -1231,15 +1231,20 @@ function buildPalmDeckBar(lot: Lot): void {
   const { hu, hv } = c;
   const white = K(c, '#f8f3e8'), mint = K(c, '#7fcbb8'), pink = K(c, '#f09a94');
   const w = hu * 0.72, v0 = -hv * 0.84, vb = hv * 0.08, bow = hv * 0.42;
-  const outline = (k: number): [number, number][] => {
-    const pts: [number, number][] = [[-w - k, v0 - k]];
-    for (let i = 0; i <= 14; i++) {
-      const a = Math.PI - (i / 14) * Math.PI;
-      pts.push([Math.cos(a) * (w + k), vb + Math.sin(a) * (bow + k)]);
-    }
-    pts.push([w + k, v0 - k]);
-    return pts;
-  };
+  const base: [number, number][] = [[-w, v0]];
+  for (let i = 0; i <= 14; i++) {
+    const a = Math.PI - (i / 14) * Math.PI;
+    base.push([Math.cos(a) * w, vb + Math.sin(a) * bow]);
+  }
+  base.push([w, v0]);
+  // every wall moves out by the same `k`, so bands and windows stay parallel to the wall behind them
+  const outline = (k: number): [number, number][] => base.map((p, i) => {
+    const n = base.length, a = base[(i + n - 1) % n], b = base[(i + 1) % n];
+    const l1 = Math.hypot(p[0] - a[0], p[1] - a[1]), l2 = Math.hypot(b[0] - p[0], b[1] - p[1]);
+    const n1 = [(a[1] - p[1]) / l1, (p[0] - a[0]) / l1], n2 = [(p[1] - b[1]) / l2, (b[0] - p[0]) / l2];
+    const m = k / (1 + n1[0] * n2[0] + n1[1] * n2[1]);
+    return [p[0] + (n1[0] + n2[0]) * m, p[1] + (n1[1] + n2[1]) * m];
+  });
   const fl = 3 + (c.sz > 1 ? 1 : 0), fh = 0.112;
   const H = fl * fh + 0.02;
   prism(c, outline(0), Y0, H, white, K(c, '#e2c79c'));
@@ -3693,7 +3698,7 @@ function buildMakersBarns(lot: Lot): void {
         f.tri(s, KR, KL, T, wall);
       }
     }
-    for (const [p, q] of [[[b + 0.01, top - 0.01], [cu + k0, yk]], [[cu + k0, yk], [cu, yr]], [[cu, yr], [cu - k0, yk]], [[cu - k0, yk], [a - 0.01, top - 0.01]]] as [number, number][][]) emitStrut(f, s, [p[0], p[1], z1 - 0.004], [q[0], q[1], z1 - 0.004], 0.01, white);
+    for (const [p, q] of [[[b + 0.012, top - 0.012], [cu + k0, yk]], [[cu + k0, yk], [cu, yr]], [[cu, yr], [cu - k0, yk]], [[cu - k0, yk], [a - 0.012, top - 0.012]]] as [number, number][][]) emitStrut(f, s, [p[0], p[1], z1 - 0.004], [q[0], q[1], z1 - 0.004], 0.01, white);
     // big doors open onto a lit floor, X-braced leaves
     pane(c, cu, front, 0, 1, -hw * 0.34, hw * 0.34, Y0 + 0.004, Y0 + H * 0.86, rgb('#8a7350'), 2.55);
     for (const q of [-1, 1]) {

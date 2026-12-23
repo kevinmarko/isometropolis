@@ -605,7 +605,7 @@ function earthShell(p: Pen, u: number, v: number, r: number, h: number, col: str
       const a = Math.PI / n + (i / n) * Math.PI * 2, c = Math.cos(a), d = Math.sin(a);
       for (let k = 0; k < st - 1; k++) {
         const t0 = k / st, t1 = (k + 1.04) / st;
-        p.strut([u + c * q(t0), h * t0, v + d * q(t0)], [u + c * q(t1), h * t1, v + d * q(t1)], 0.0065, shade(rgb(col), 1.16));
+        p.strut([u + c * q(t0), h * t0, v + d * q(t0)], [u + c * q(t1), h * t1, v + d * q(t1)], 0.0085, shade(rgb(col), 1.16));
       }
     }
   });
@@ -2130,7 +2130,7 @@ const buildFlatironHouses = keepColours((lot: Lot): void => {
       const hi: Pt2[] = g ? [hiF(F1, S1), hiF(F0, S0), S0, S1] : [hiF(F0, S0), hiF(F1, S1), S1, S0];
       p.prism(lo, h, h + 0.075, '#5f7180', '#8d99a2', hi);
       const dl = Math.hypot(F1[0] - F0[0], F1[1] - F0[1]), wx = ((F1[0] - F0[0]) / dl) * 0.007, wz = ((F1[1] - F0[1]) / dl) * 0.007;
-      const F = sp(F0, 0.004), pw: Pt2[] = [[F[0] - wx, F[1] - wz], [F[0] + wx, F[1] + wz], [S0[0] + wx, S0[1] + wz], [S0[0] - wx, S0[1] - wz]];
+      const F = L(F0, S0, 0.02), pw: Pt2[] = [[F[0] - wx, F[1] - wz], [F[0] + wx, F[1] + wz], [S0[0] + wx, S0[1] + wz], [S0[0] - wx, S0[1] - wz]];
       p.prism(g ? [pw[1], pw[0], pw[3], pw[2]] : pw, h - 0.004, h + 0.09, '#e6dcc6', '#f2ead8');
       p.stack(S0[0] * 0.5 + S1[0] * 0.5, S0[1] * 0.5 + S1[1] * 0.5, h, 0.12, '#a0563f', 0.036);
     }

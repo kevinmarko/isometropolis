@@ -967,9 +967,9 @@ function libGrassCone(lot: Lot): void {
   }
   strip(k, 0, v0, 0, -1, u1 - u0 - 0.04, py + 0.014, py + H - 0.02, nB, gl, on ? 0.19 : 0);
   f.rbox(s, u0 - 0.006, v0 - 0.006, u1 + 0.006, v0 + 0.02, py + H + 0.006, 0.02, wc(rgb('#eceae2')));
-  for (const u of [u0, u1 - 0.016]) wave(k, [u, v0 + 0.021, u + 0.016, v1], py + 0.01, (t) => H * Math.pow(1 - t * 0.98 - 0.01, 1.15) + 0.018, 8, wc(rgb('#eceae2')), wc(rgb('#eceae2')), { alongV: true, th: 0.012 });
+  for (const u of [u0, u1 - 0.016]) wave(k, [u, v0, u + 0.016, v1], py + 0.01, (t) => H * Math.pow(1 - t, 1.15) + 0.018, 8, wc(rgb('#eceae2')), wc(rgb('#eceae2')), { alongV: true, th: 0.012 });
   // mown paths up the slope
-  detail(f, () => wave(k, [X(-0.62), v0 + 0.05, X(-0.52), v1 - 0.02], py + 0.0045, (t) => { const tt = (0.05 + t * (v1 - v0 - 0.07)) / (v1 - v0); return H * Math.pow(1 - tt, 1.15) + 0.014; }, 8, wc(rgb('#d9cb9c')), wc(rgb('#d9cb9c')), { alongV: true, th: 0.004 }));
+  detail(f, () => wave(k, [X(-0.62), v0, X(-0.52), v1], py + 0.0045, (t) => H * Math.pow(1 - t, 1.15) + 0.014, 8, wc(rgb('#d9cb9c')), wc(rgb('#d9cb9c')), { alongV: true, th: 0.004 }));
   // the cone, with a glazed tip
   const cu = X(0.26), cv = Y(-0.24), r = k.by(0.15, 0.28, 0.4), ch = k.by(0.52, 0.78, 1.0);
   f.cyl(s, cu, py, cv, r, ch * 0.72, wc(rgb('#e6e4dc')), 20, r * 0.36);
