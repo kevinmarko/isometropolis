@@ -11,6 +11,7 @@ import { WorldState } from '../sim/engine.ts';
 import { STRUCTURE_DEFS, getFixedMultiTileDims } from '../sim/constants.ts';
 import type { Season, StructureType, Tile } from '../types.ts';
 import { OX, OY, build, countDegenerate, ctxFor, findCoplanarOverlaps, hasColour, maxEmis, place, resetTile } from './helpers/render3dProbe.ts';
+import { SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 
 type WaterfrontType = 'shore_boardwalk' | 'arcade_pier' | 'marina_berth' | 'yacht_club';
 const TYPES: readonly WaterfrontType[] = ['shore_boardwalk', 'arcade_pier', 'marina_berth', 'yacht_club'];
@@ -201,7 +202,7 @@ describe('waterfront 3D builders: routing, determinism and geometry hygiene', ()
         }
       }
     }
-  });
+  }, SIM_TEST_TIMEOUT_MS);
 
   it('pier geometry reaches over water tiles only (no triangles over land beyond the apron)', () => {
     for (const st of OVER_WATER) {

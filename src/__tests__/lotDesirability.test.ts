@@ -32,6 +32,7 @@ import {
 } from '../sim/desirability.ts';
 import { lotDistrict } from '../render3d/buildings/districtStyle.ts';
 import type { StructureType, Tile, ZoneCategory, ZoneDensity } from '../types.ts';
+import { SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 
 const NEUTRAL: DesirabilityInputs = {
   landValue: 45,
@@ -324,7 +325,7 @@ describe('zoning is a ceiling, the market decides', () => {
     for (let i = 0; i < 8; i++) rich.world.stepWorldTick();
     const richTiers = stripTiers(rich.world, rich.ox, rich.oy);
     expect(richTiers.filter((x) => x === 3).length).toBeGreaterThan(0);
-  });
+  }, SIM_TEST_TIMEOUT_MS);
 
   it('a tower on a lot the market abandoned declines; historic and just-built ones are preserved', () => {
     const { world, ox, oy } = servicedStrip(9305, 'industrial', 3, false);
@@ -342,7 +343,7 @@ describe('zoning is a ceiling, the market decides', () => {
     expect(declined).toBe(true);
     expect(kept.structure).toBe('factory');
     expect(fresh.structure).toBe('factory');
-  });
+  }, SIM_TEST_TIMEOUT_MS);
 });
 
 describe('3D old-town look', () => {

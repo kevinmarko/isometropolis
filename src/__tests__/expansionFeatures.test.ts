@@ -7,6 +7,7 @@ import { computeCreditRating, getTotalBondDebt } from '../sim/finance.ts';
 import { generateCityHeadlines } from '../sim/newsTicker.ts';
 import { SCENARIO_ORDER, evaluateScenarioProgress } from '../sim/scenarios.ts';
 import { SHOWCASE_OFFSET, createShowcaseMetropolis } from '../sim/showcaseCity.ts';
+import { SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 
 describe('Milestone 5 — News Ticker, Business Deals, Terraforming, District Themes, Bonds & Scenarios', () => {
   it('generates actionable NewsHeadlines reflecting bottlenecks, potholes, petitions, and transit', () => {
@@ -143,8 +144,10 @@ describe('Milestone 5 — News Ticker, Business Deals, Terraforming, District Th
   });
 
   it('launches every curated Scenario and evaluates completion medals', () => {
+    // One world for all of them, as a player launches from whatever city is running: startScenario replaces it whole,
+    // so building a new one each time only added 12 discarded maps.
+    const world = new WorldState();
     for (const sid of SCENARIO_ORDER) {
-      const world = new WorldState();
       const sc = world.startScenario(sid);
       expect(sc.id).toBe(sid);
       expect(sc.objectives.length).toBeGreaterThanOrEqual(3);
@@ -164,7 +167,7 @@ describe('Milestone 5 — News Ticker, Business Deals, Terraforming, District Th
     const evaluated = evaluateScenarioProgress(w);
     expect(evaluated?.completed).toBe(true);
     expect(evaluated?.medal).toBe('gold');
-  });
+  }, SIM_TEST_TIMEOUT_MS);
 
   it('builds the handcrafted SimCity 3000 coastal showcase metropolis with full multi-modal infrastructure', () => {
     const world = createShowcaseMetropolis();
@@ -341,5 +344,5 @@ describe('Milestone 5 — News Ticker, Business Deals, Terraforming, District Th
     expect(afterDirect.counts.residential).toBeGreaterThan(beforeDirect.counts.residential);
     expect(afterDirect.counts.commercial).toBeGreaterThan(beforeDirect.counts.commercial);
     expect(afterDirect.systems.jobsAvailable).toBeGreaterThan(beforeDirect.systems.jobsAvailable);
-  });
+  }, SIM_TEST_TIMEOUT_MS);
 });

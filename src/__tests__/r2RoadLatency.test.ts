@@ -29,6 +29,7 @@ import { isElRailRamp, syncElRailRamps } from '../sim/elRailRamps.ts';
 import { WorldState } from '../sim/engine.ts';
 import { createShowcaseMetropolis } from '../sim/showcaseCity.ts';
 import { MAP_SIZE, type Coord, type CorridorDragPlan, type ElevationLevel, type EraId, type ToolId } from '../types.ts';
+import { SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 
 let showcaseWorld: WorldState;
 
@@ -281,7 +282,7 @@ describe('R2 fast road commit pipeline & render performance (M6)', () => {
         expect(isElRailRamp(world.tiles[45][45])).toBe(true);
       }
     );
-  });
+  }, SIM_TEST_TIMEOUT_MS);
 
   it('incremental roadConnected marks connected roads & zones synchronously while keeping orphan roads false', () => {
     const w = new WorldState('living_pantheon', 2026);

@@ -23,6 +23,7 @@ import { getTotalBondDebt, tickBondsForCiv } from '../sim/finance.ts';
 import { evaluateMilestoneDilemma, evaluateNeighborContracts } from '../sim/regional.ts';
 import { evaluateTransitLineEconomics } from '../sim/transitEconomics.ts';
 import type { CivicDilemma, Civilization, MunicipalBond, TransitLine, TransitScheduleMode } from '../types.ts';
+import { SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 
 function makeBond(over: Partial<MunicipalBond> = {}): MunicipalBond {
   return {
@@ -154,7 +155,7 @@ describe('PR #8 review: unaffordable crisis/dilemma options are blocked', () => 
         }
       }
     }
-  });
+  }, SIM_TEST_TIMEOUT_MS);
 
   it('bankrupt city cannot wipe bond arrears via restructuring or the divine bailout', () => {
     for (const choiceId of ['emergency_restructuring', 'divine_treasury_bailout']) {

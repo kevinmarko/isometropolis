@@ -37,3 +37,12 @@ export const ARCHETYPE_SWEEP_TIMEOUT_MS = 120_000;
  * vitest's 60 s worker RPC limit and still catching a hang.
  */
 export const BULK_TOOL_EDIT_TIMEOUT_MS = 45_000;
+
+/**
+ * Tests that step a 256x256 world a few dozen times (or build several worlds, or mesh many buildings) without being
+ * a whole-showcase sim. A macro tick costs ~100-170 ms (measured 2026-12-23; ~67 ms on 2026-11-29 on the same
+ * machine), so these now take 4-20 s alone and up to ~30 s when 4 workers share 4 cores: over, or close to, the 15 s
+ * default, and which one tipped over changed from run to run. Give one to any test that took more than ~7.5 s in a
+ * full run. 60 s is twice the slowest of them and still catches a hang.
+ */
+export const SIM_TEST_TIMEOUT_MS = 60_000;

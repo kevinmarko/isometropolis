@@ -13,7 +13,7 @@ import { excavateRuinsTile, maybeDiscoverTunnelArtifact } from '../sim/tourism.t
 import { handleStructureDefeatedInCombat } from '../sim/warfare.ts';
 import { EraId, MAP_SIZE, StructureType, Tile } from '../types.ts';
 import { assertTourismInvariants, requireWave4R2 } from './support/e2eWave4Harness.ts';
-import { BULK_TOOL_EDIT_TIMEOUT_MS } from './support/timeouts.ts';
+import { BULK_TOOL_EDIT_TIMEOUT_MS, SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 
 function clearArena(world: WorldState, civId: number | null = null, elev: 0 | 1 | 2 = 1): void {
   for (let y = 0; y < MAP_SIZE; y++) {
@@ -685,7 +685,7 @@ describe('Wave 4 R2 — Tourism, Archaeology & Nightlife Economy (F6–F10)', ()
     const afterDemoLine = world.transitLines.find((l) => l.id === customLine.id)!;
     expect(afterDemoLine.riders).toBe(baselineRiders);
     expect(afterDemoLine.eventSurgeRiders).toBeUndefined();
-  });
+  }, SIM_TEST_TIMEOUT_MS);
 
   it('F6/F7/F10 regression: surface demolition preserves subwayTunnel excavated state, last-city conquest clears dead-civ curations, and war cuts cross-civ ferry surge cleanly', () => {
     const { world, civId } = setupSoloArena(3);

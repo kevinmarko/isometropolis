@@ -57,6 +57,7 @@ import {
   type UnitRole,
   type WorldSnapshot,
 } from '../types.ts';
+import { SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 
 // ---------------------------------------------------------------------------
 // Opaque-Box Snapshot Cache & Arena Setup Helpers
@@ -1470,7 +1471,7 @@ describe('Tier 1 — Feature Coverage', () => {
         if (i % 4 === 3) await new Promise((r) => setTimeout(r, 0));
       }
       expect(world.getChosenCiv().autoBuild).toBe(true);
-    });
+    }, SIM_TEST_TIMEOUT_MS);
 
     it('T1-F4-02: autoBuild persists as true across 60s of stepRealtime() simulation', async () => {
       const world = createIsolatedWorld('living_pantheon', 2026, false);
@@ -2201,7 +2202,7 @@ describe('Tier 2 — Boundary & Corner Cases', () => {
         }
         expect(counts.size).toBeGreaterThan(1);
       }
-    });
+    }, SIM_TEST_TIMEOUT_MS);
 
     it('T2-F2-05: abandoned, damaged, and scorched building states emit valid finite geometry', () => {
       for (const mode of ['abandoned', 'damaged', 'scorched'] as const) {

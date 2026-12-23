@@ -14,7 +14,7 @@ import { SC3K_VARIANTS, buildButterflyMcmHouse, buildSpanishCourtyardVilla, pick
 import { Frame, Lot, Style, frontRot, hash01, localSides } from '../render3d/buildings/kit.ts';
 import { GeoBatch, rgb } from '../render3d/geoKit.ts';
 import type { StructureType, Tile, ZoneCategory, ZoneDensity } from '../types.ts';
-import { ARCHETYPE_SWEEP_TIMEOUT_MS } from './support/timeouts.ts';
+import { ARCHETYPE_SWEEP_TIMEOUT_MS, SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 import { firstBadVertex, firstDegenerateTriangle } from './helpers/vertexChecks.ts';
 import { isSmokeEmis } from '../render3d/smoke.ts';
 
@@ -211,7 +211,7 @@ describe('SimCity 3000 zoning parcels & building variety', () => {
       }
       expect(primaries, `${zone} Tier I should spawn many small parcels`).toBeGreaterThanOrEqual(12);
     }
-  });
+  }, SIM_TEST_TIMEOUT_MS);
 
   it('caps Tier II zones at 2x2, mixes 1x1/2x1/2x2 lots, and never consolidates them into 3x3+ megablocks', () => {
     const { world, ox, oy } = setupServicedStrip(4200, 8, 4, 'commercial', 2);

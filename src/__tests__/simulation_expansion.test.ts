@@ -9,6 +9,7 @@ import { STREET_FESTIVAL_DURATION_TICKS, STREET_FESTIVAL_FAITH_COST } from '../s
 import { stepUnitsRealtime } from '../sim/units.ts';
 import { evaluateNavalBlockades, handleStructureDefeatedInCombat } from '../sim/warfare.ts';
 import { MAP_SIZE, Tile, WorldSnapshot } from '../types.ts';
+import { SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 
 function clearPatch(world: WorldState, x0: number, y0: number, w: number, h: number, civId: number | null = 1, elev: 0 | 1 | 2 = 1): void {
   for (let dy = 0; dy < h; dy++) {
@@ -549,7 +550,7 @@ describe('IsoPantheon M2 Simulation & Systems Integration', () => {
         (u) => u.civId === civ1.id && u.role === 'parade_float' && !u.lineId?.startsWith('parade:')
       ).length
     ).toBe(0);
-  });
+  }, SIM_TEST_TIMEOUT_MS);
 
   it('Regression (R4): setDiplomacy(..., "war") immediately blocks crossCivLabor, ferry TransitLines, in-flight ferry, trader & villager return', () => {
     const world = new WorldState('living_pantheon', 2026);

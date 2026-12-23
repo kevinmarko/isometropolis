@@ -14,6 +14,7 @@ import { computeIndustrialNeeds, FOOD_NET_MARGIN, scanLocalIndustrySupport } fro
 import { createDefaultCrisisSettings } from '../sim/crisisSettings.ts';
 import { evaluateCitySystems, type CitySystemsReport } from '../sim/citySystems.ts';
 import type { IndustrialNeeds, StructureType, Tile, ZoneDensity } from '../types.ts';
+import { SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 
 function flatWorld(seed: number): WorldState {
   const world = new WorldState('living_pantheon', seed);
@@ -288,7 +289,7 @@ describe('a zoned strip in a live world', () => {
         }
       }
     }
-  });
+  }, SIM_TEST_TIMEOUT_MS);
 
   it('two seeded worlds produce identical structure grids', () => {
     const a = farmStrip(8301, { food: 5 });

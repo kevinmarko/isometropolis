@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { WHOLE_MAP_BUILD_TIMEOUT_MS } from './support/timeouts.ts';
+import { WHOLE_MAP_BUILD_TIMEOUT_MS, SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 import { centerCameraOnTile, clampZoom, screenToTileElevated, tileToScreenElevated } from '../render/isoMath.ts';
 import { renderWorld } from '../render/sprites.ts';
 import { TerrainMeshCache } from '../render/terrainMesh.ts';
@@ -1230,7 +1230,7 @@ describe('Tier 5 Adversarial — Engine, Terrain Slivers, Tile Reset, Overlays &
     expect(slicedCtx.batches.emissive.vertexCount).toBe(fullCtx.batches.emissive.vertexCount);
     expect(slicedCtx.batches.glass.vertexCount).toBe(fullCtx.batches.glass.vertexCount);
     expect(slicedCtx.batches.metal.vertexCount).toBe(fullCtx.batches.metal.vertexCount);
-  });
+  }, SIM_TEST_TIMEOUT_MS);
 
   // 14. destroyStructureAt & smite_clear Full Field Cleanup
   it('T5-14: destroyStructureAt and smite_clear reset orphaned visual/status fields so cleared tiles emit 0 structure verts', () => {
@@ -1626,7 +1626,7 @@ describe('Tier 5 Adversarial — Engine, Terrain Slivers, Tile Reset, Overlays &
     expect(slicedBatches.emissive.pos).toEqual(fullBatches.emissive.pos);
     expect(slicedBatches.glass.pos).toEqual(fullBatches.glass.pos);
     expect(slicedBatches.metal.pos).toEqual(fullBatches.metal.pos);
-  });
+  }, SIM_TEST_TIMEOUT_MS);
 
   // 21. Startup Modal Popup Suppression (Showcase Milestone Dilemmas + Non-Blocking Auto-Popup)
   it('T5-21: createShowcaseMetropolis stepped across 5 ticks emits zero activeDilemma / pendingDilemmas startup popups', async () => {

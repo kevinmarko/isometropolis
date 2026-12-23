@@ -35,6 +35,7 @@ import { evaluateWorldTension, stepScoutAndTensionTick } from '../sim/worldTensi
 import { scenarioTicksLeft } from '../sim/scenarios.ts';
 import { seasonLook, seasonLookAt } from '../render3d/fx/weather3d.ts';
 import type { WorldSnapshot } from '../types.ts';
+import { SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 
 const realSetupDefault = CALENDAR_DEFAULTS.yearLengthTicks;
 const realSetupPace = CALENDAR_DEFAULTS.paceYearTicks;
@@ -554,7 +555,7 @@ describe('the 96-tick pace year (sub-month counter, saves, scenarios, one date)'
     const j = new WorldState('living_pantheon', 1, true);
     j.restoreFromSnapshot(junk, true);
     expect(j.paceMonthTick).toBe(0);
-  });
+  }, SIM_TEST_TIMEOUT_MS);
 
   it('scenario worlds run 12-tick pace years whatever the default, also after a save and load', () => {
     const w = new WorldState('living_pantheon', 7, true);

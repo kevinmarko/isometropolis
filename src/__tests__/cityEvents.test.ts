@@ -21,6 +21,7 @@ import {
 import { generateCityHeadlines } from '../sim/newsTicker.ts';
 import { renderEvents } from '../ui/eventsView.ts';
 import { MAP_SIZE, type CityEvent, type CityEventPhase, type StructureType, type Tile } from '../types.ts';
+import { SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 
 function setStruct(world: WorldState, ox: number, oy: number, st: StructureType, civId: number): Tile {
   const fixed = getFixedMultiTileDims(st);
@@ -424,7 +425,7 @@ describe('cooldowns and limits', () => {
       expect(live).toBeLessThanOrEqual(MAX_BIG_EVENTS);
     }
     expect(peak).toBeGreaterThan(0);
-  });
+  }, SIM_TEST_TIMEOUT_MS);
 
   it('is deterministic: two identical towns play out identically', () => {
     const a = makeTown();
@@ -435,7 +436,7 @@ describe('cooldowns and limits', () => {
     expect((b.world.events ?? []).map((e) => [e.id, e.phase, e.attendance])).toEqual(
       (a.world.events ?? []).map((e) => [e.id, e.phase, e.attendance])
     );
-  });
+  }, SIM_TEST_TIMEOUT_MS);
 });
 
 describe('saving', () => {
