@@ -10,6 +10,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import { WorldState } from '../sim/engine.ts';
+import { yieldToEventLoop } from './support/eventLoop.ts';
+import { MULTI_TICK_SIM_TIMEOUT_MS } from './support/timeouts.ts';
 import { evaluateCitySystems } from '../sim/citySystems.ts';
 import { getStructureDensityTier } from '../sim/constants.ts';
 import { invalidateDesirabilityCache, type DesirabilityInputs } from '../sim/desirability.ts';
@@ -281,14 +283,17 @@ function builtStructures(world: WorldState, ox: number, oy: number): StructureTy
   return out;
 }
 
-function runTicks(world: WorldState, n: number): void {
-  for (let i = 0; i < n; i++) world.stepWorldTick();
+async function runTicks(world: WorldState, n: number): Promise<void> {
+  for (let i = 0; i < n; i++) {
+    world.stepWorldTick();
+    await yieldToEventLoop(); // keep worker RPC alive across 20-60 tick runs under load (support/eventLoop.ts)
+  }
 }
 
 describe('painted density is a ceiling; demand picks the tier', () => {
-  it('a tier-III zone in a well-served neighbourhood mixes houses, townhouses and apartments', () => {
+  it('a tier-III zone in a well-served neighbourhood mixes houses, townhouses and apartments', async () => {
     const { world, ox, oy } = strip(7001, 3, true);
-    runTicks(world, 30);
+    await runTicks(world, 30);
     const built = builtStructures(world, ox, oy);
     const kinds = new Set(built);
     expect(built.length).toBeGreaterThan(20);
@@ -296,54 +301,54 @@ describe('painted density is a ceiling; demand picks the tier', () => {
     expect(kinds.has('house') || kinds.has('townhouse') || kinds.has('villa')).toBe(true);
     const tiers = new Set(built.map((s) => getStructureDensityTier(s)));
     expect(tiers.size).toBeGreaterThanOrEqual(2);
-  });
+  }, MULTI_TICK_SIM_TIMEOUT_MS);
 
-  it('a tier-I zone never builds above I, even in a rich neighbourhood', () => {
+  it('a tier-I zone never builds above I, even in a rich neighbourhood', async () => {
     const { world, ox, oy } = strip(7002, 1, true);
-    runTicks(world, 25);
+    await runTicks(world, 25);
     const built = builtStructures(world, ox, oy);
     expect(built.length).toBeGreaterThan(10);
     for (const s of built) expect(['house', 'villa']).toContain(s);
-  });
+  }, MULTI_TICK_SIM_TIMEOUT_MS);
 
-  it('a tier-II zone builds I and II but never an apartment tower', () => {
+  it('a tier-II zone builds I and II but never an apartment tower', async () => {
     const { world, ox, oy } = strip(7003, 2, true);
-    runTicks(world, 25);
+    await runTicks(world, 25);
     const built = builtStructures(world, ox, oy);
     expect(built.length).toBeGreaterThan(10);
     expect(built).not.toContain('apartment');
     expect(built.some((s) => s === 'townhouse')).toBe(true);
-  });
+  }, MULTI_TICK_SIM_TIMEOUT_MS);
 
-  it('a High-Rise Ban still caps a tier-III zone at II', () => {
+  it('a High-Rise Ban still caps a tier-III zone at II', async () => {
     const { world, ox, oy } = strip(7004, 3, true, { ban: true });
-    runTicks(world, 25);
+    await runTicks(world, 25);
     const built = builtStructures(world, ox, oy);
     expect(built.length).toBeGreaterThan(10);
     expect(built).not.toContain('apartment');
-  });
+  }, MULTI_TICK_SIM_TIMEOUT_MS);
 
-  it('a polluted block between factories builds fewer towers than the same strip in clean air', () => {
+  it('a polluted block between factories builds fewer towers than the same strip in clean air', async () => {
     const clean = strip(7005, 3, true);
     const smoky = strip(7005, 3, true, { smoke: true });
-    runTicks(clean.world, 30);
-    runTicks(smoky.world, 30);
+    await runTicks(clean.world, 30);
+    await runTicks(smoky.world, 30);
     const towers = (w: WorldState, ox: number, oy: number): number => builtStructures(w, ox, oy).filter((s) => s === 'apartment').length;
     expect(towers(smoky.world, smoky.ox, smoky.oy)).toBeLessThan(towers(clean.world, clean.ox, clean.oy));
-  });
+  }, MULTI_TICK_SIM_TIMEOUT_MS);
 
-  it('a well-served block builds more towers than a bare one', () => {
+  it('a well-served block builds more towers than a bare one', async () => {
     const bare = strip(7006, 3, false);
     const rich = strip(7006, 3, true);
-    runTicks(bare.world, 30);
-    runTicks(rich.world, 30);
+    await runTicks(bare.world, 30);
+    await runTicks(rich.world, 30);
     const towers = (w: WorldState, ox: number, oy: number): number => builtStructures(w, ox, oy).filter((s) => s === 'apartment').length;
     expect(towers(rich.world, rich.ox, rich.oy)).toBeGreaterThan(towers(bare.world, bare.ox, bare.oy));
-  });
+  }, MULTI_TICK_SIM_TIMEOUT_MS);
 
-  it('buildings that fit the demand are left alone: nothing flickers between tiers tick to tick', () => {
+  it('buildings that fit the demand are left alone: nothing flickers between tiers tick to tick', async () => {
     const { world, ox, oy } = strip(7007, 3, true);
-    runTicks(world, 25);
+    await runTicks(world, 25);
     const snapshot = (): string => builtStructures(world, ox, oy).join(',');
     const settled = snapshot();
     // Changes can still happen (the city keeps growing), but a settled block must not churn every tick.
@@ -351,20 +356,21 @@ describe('painted density is a ceiling; demand picks the tier', () => {
     let prev = settled;
     for (let i = 0; i < 12; i++) {
       world.stepWorldTick();
+      await yieldToEventLoop();
       const now = snapshot();
       if (now !== prev) changes++;
       prev = now;
     }
     expect(changes).toBeLessThanOrEqual(6);
-  });
+  }, MULTI_TICK_SIM_TIMEOUT_MS);
 
-  it('the same seed gives the same mix of buildings', () => {
+  it('the same seed gives the same mix of buildings', async () => {
     const a = strip(7008, 3, true);
     const b = strip(7008, 3, true);
-    runTicks(a.world, 20);
-    runTicks(b.world, 20);
+    await runTicks(a.world, 20);
+    await runTicks(b.world, 20);
     expect(builtStructures(a.world, a.ox, a.oy)).toEqual(builtStructures(b.world, b.ox, b.oy));
-  });
+  }, MULTI_TICK_SIM_TIMEOUT_MS);
 
   it('the city-wide tier mix counts finished buildings by tier and zone', () => {
     const { world } = strip(7009, 3, false);

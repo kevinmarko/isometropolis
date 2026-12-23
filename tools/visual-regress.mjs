@@ -17,6 +17,8 @@
 //   --no-build        with --serve, reuse existing dist/ without running vite build
 //   --url=<url>       capture against a specific server URL instead of captureLib's default
 //   --json=<path>     write a machine-readable JSON summary report
+//   --ci              CI mode: implies --serve (unless --url is set), writes JSON report (default <out>/report.json),
+//                     and fails (exit 1) on any shot failure or uncaught page error
 //   --self-test       run deterministic unit checks on the pixel-diff and threshold helpers and exit
 //
 // Measured on SwiftShader (2026-11-25): an unchanged build gives 0.1-0.25% changed / mean 0.9-1.3; moving the
@@ -33,10 +35,14 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 /** Pure RGBA buffer comparison (runs identically in Node self-tests and browser diffPage). */
 export function compareRgbaBuffers(da, db, pixelTol) {
+  if (!da || !db || da.length !== db.length) {
+    throw new RangeError(`RGBA buffer length mismatch: ${da?.length ?? 'null'} vs ${db?.length ?? 'null'}`);
+  }
   const total = Math.floor(da.length / 4);
+  const len = total * 4;
   let changed = 0;
   let sumAbs = 0;
-  for (let i = 0; i < da.length; i += 4) {
+  for (let i = 0; i < len; i += 4) {
     const d = Math.max(Math.abs(da[i] - db[i]), Math.abs(da[i + 1] - db[i + 1]), Math.abs(da[i + 2] - db[i + 2]));
     sumAbs += d;
     if (d > pixelTol) changed++;
@@ -46,8 +52,104 @@ export function compareRgbaBuffers(da, db, pixelTol) {
 
 export function evaluateDiffThresholds({ changed, total, meanAbs, threshold, maxMean }) {
   const frac = total > 0 ? changed / total : 1;
-  const pass = frac <= threshold && meanAbs <= maxMean;
+  const pass = total > 0 && frac <= threshold && meanAbs <= maxMean;
   return { frac, pass };
+}
+
+/** Parse and validate CLI flags for visual-regress (pure helper for unit tests & CLI). */
+export function parseVisualRegressArgs(argv) {
+  const args = Object.fromEntries(
+    argv.map((a) => {
+      const stripped = a.replace(/^--/, '');
+      const eq = stripped.indexOf('=');
+      if (eq < 0) return [stripped, true];
+      return [stripped.slice(0, eq), stripped.slice(eq + 1)];
+    })
+  );
+
+  if (args['self-test']) {
+    return { ok: true, selfTest: true };
+  }
+
+  /** A numeric flag, or error: a missing value (`--threshold`) or NaN would otherwise make every shot pass. */
+  function numArg(name, def, min, max) {
+    const raw = args[name];
+    if (raw === undefined) return { ok: true, value: def };
+    const v = typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : NaN;
+    if (!Number.isFinite(v) || v < min || v > max) {
+      return {
+        ok: false,
+        error: `--${name} needs a number in [${min}, ${max}], got ${raw === true ? '(no value)' : JSON.stringify(raw)}`,
+      };
+    }
+    return { ok: true, value: v };
+  }
+
+  const th = numArg('threshold', 0.01, 0, 1);
+  if (!th.ok) return { ok: false, error: th.error, exitCode: 2 };
+  const pt = numArg('pixel-tol', 16, 0, 255);
+  if (!pt.ok) return { ok: false, error: pt.error, exitCode: 2 };
+  const mm = numArg('max-mean', 3, 0, 255);
+  if (!mm.ok) return { ok: false, error: mm.error, exitCode: 2 };
+
+  const ci = !!args.ci;
+  const update = !!args.update;
+  const explicitUrl = typeof args.url === 'string' && args.url.trim() !== '' ? String(args.url) : null;
+  const serve = !!args.serve || (ci && !explicitUrl);
+  const noBuild = !!args['no-build'];
+  const refDir = String(args.ref ?? 'captures/reference');
+  const outDir = String(args.out ?? 'captures/visual-regress');
+  const explicitJson = typeof args.json === 'string' && args.json.trim() !== '' ? String(args.json) : null;
+  const jsonOut = explicitJson ?? (ci ? path.join(outDir, 'report.json') : null);
+  const only = typeof args.shots === 'string' ? new Set(args.shots.split(',').filter(Boolean)) : null;
+
+  return {
+    ok: true,
+    selfTest: false,
+    config: {
+      ci,
+      update,
+      serve,
+      noBuild,
+      explicitUrl,
+      jsonOut,
+      threshold: th.value,
+      pixelTol: pt.value,
+      maxMean: mm.value,
+      refDir,
+      outDir,
+      only,
+    },
+  };
+}
+
+/** Build the machine-readable summary report and exit code (0 = pass, 1 = fail). */
+export function summarizeVisualRegressRun({
+  threshold,
+  pixelTol,
+  maxMean,
+  ci = false,
+  shotReports = [],
+  pageErrors = [],
+}) {
+  const shotFailures = shotReports.filter((s) => s.status !== 'ok' && s.status !== 'updated').length;
+  const pageErrorCount = pageErrors.length;
+  const failures = shotFailures + (ci ? pageErrorCount : 0);
+  const pass = failures === 0;
+  return {
+    timestamp: new Date().toISOString(),
+    ci,
+    pass,
+    exitCode: pass ? 0 : 1,
+    threshold,
+    pixelTol,
+    maxMean,
+    failures,
+    shotFailures,
+    pageErrorCount,
+    pageErrors: pageErrors.slice(0, 20),
+    shots: shotReports,
+  };
 }
 
 function runSelfTest() {
@@ -91,46 +193,39 @@ function runSelfTest() {
   assert.equal(rOk.meanAbs, 0.2);
   assert.equal(evaluateDiffThresholds({ ...rOk, threshold: 0.01, maxMean: 3 }).pass, true);
 
-  console.log('visual-regress self-test passed (4 cases)');
+  // 5. Empty buffer safety -> fails closed even with permissive thresholds
+  const empty = compareRgbaBuffers(new Uint8ClampedArray(0), new Uint8ClampedArray(0), 16);
+  assert.equal(empty.total, 0);
+  assert.equal(evaluateDiffThresholds({ ...empty, threshold: 1, maxMean: 255 }).pass, false);
+
+  // 6. CI summary fails on uncaught page errors when ci=true
+  const ciRep = summarizeVisualRegressRun({
+    threshold: 0.01,
+    pixelTol: 16,
+    maxMean: 3,
+    ci: true,
+    shotReports: [{ name: 'hero', status: 'ok' }],
+    pageErrors: ['Uncaught ReferenceError: boom'],
+  });
+  assert.equal(ciRep.pass, false);
+  assert.equal(ciRep.exitCode, 1);
+
+  console.log('visual-regress self-test passed (6 cases)');
 }
 
 async function runCli() {
-  const args = Object.fromEntries(
-    process.argv.slice(2).map((a) => {
-      const stripped = a.replace(/^--/, '');
-      const eq = stripped.indexOf('=');
-      if (eq < 0) return [stripped, true];
-      return [stripped.slice(0, eq), stripped.slice(eq + 1)];
-    })
-  );
-
-  if (args['self-test']) {
+  const parsed = parseVisualRegressArgs(process.argv.slice(2));
+  if (!parsed.ok) {
+    console.error(parsed.error);
+    process.exit(parsed.exitCode);
+  }
+  if (parsed.selfTest) {
     runSelfTest();
     process.exit(0);
   }
 
-  const update = !!args.update;
-  const serve = !!args.serve;
-  const noBuild = !!args['no-build'];
-  const jsonOut = typeof args.json === 'string' && args.json.trim() !== '' ? String(args.json) : null;
-  const explicitUrl = typeof args.url === 'string' && args.url.trim() !== '' ? String(args.url) : null;
-  /** A numeric flag, or exit 2: a missing value (`--threshold`) or NaN would otherwise make every shot pass. */
-  function numArg(name, def, min, max) {
-    const raw = args[name];
-    if (raw === undefined) return def;
-    const v = typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : NaN;
-    if (!Number.isFinite(v) || v < min || v > max) {
-      console.error(`--${name} needs a number in [${min}, ${max}], got ${raw === true ? '(no value)' : JSON.stringify(raw)}`);
-      process.exit(2);
-    }
-    return v;
-  }
-  const threshold = numArg('threshold', 0.01, 0, 1);
-  const pixelTol = numArg('pixel-tol', 16, 0, 255);
-  const maxMean = numArg('max-mean', 3, 0, 255);
-  const refDir = String(args.ref ?? 'captures/reference');
-  const outDir = String(args.out ?? 'captures/visual-regress');
-  const only = typeof args.shots === 'string' ? new Set(args.shots.split(',')) : null;
+  const { ci, update, serve, noBuild, jsonOut, explicitUrl, threshold, pixelTol, maxMean, refDir, outDir, only } =
+    parsed.config;
   const shots = parseShots().filter((s) => !only || only.has(s.name));
   if (!shots.length) {
     console.error('no shots selected');
@@ -311,20 +406,28 @@ async function runCli() {
     preview?.stop();
   }
 
+  const pageErrors = cap?.errors ?? [];
+  const report = summarizeVisualRegressRun({ threshold, pixelTol, maxMean, ci, shotReports, pageErrors });
+
   if (jsonOut) {
     fs.mkdirSync(path.dirname(path.resolve(ROOT, jsonOut)), { recursive: true });
-    fs.writeFileSync(
-      path.resolve(ROOT, jsonOut),
-      JSON.stringify({ timestamp: new Date().toISOString(), threshold, pixelTol, maxMean, failures, shots: shotReports }, null, 2)
-    );
+    fs.writeFileSync(path.resolve(ROOT, jsonOut), JSON.stringify(report, null, 2));
   }
 
   for (const [n, msg] of rows) console.log(`${n.padEnd(10)} ${msg}`);
-  if (cap?.errors.length) console.log('PAGE ERRORS:\n' + cap.errors.slice(0, 20).join('\n'));
+  if (pageErrors.length) console.log('PAGE ERRORS:\n' + pageErrors.slice(0, 20).join('\n'));
   await cap?.close();
-  if (update) console.log(failures ? `${failures} reference(s) failed` : `${shots.length} reference(s) updated in ${refDir}`);
-  else console.log(failures ? `visual regression: ${failures}/${shots.length} shot(s) failed` : `visual regression: all ${shots.length} shot(s) within threshold`);
-  process.exit(failures ? 1 : 0);
+  if (update) {
+    console.log(report.failures ? `${report.failures} reference(s) failed` : `${shots.length} reference(s) updated in ${refDir}`);
+  } else {
+    console.log(
+      report.pass
+        ? `visual regression: all ${shots.length} shot(s) within threshold`
+        : `visual regression: ${report.shotFailures}/${shots.length} shot(s) failed` +
+            (ci && report.pageErrorCount ? ` (+ ${report.pageErrorCount} page error(s))` : '')
+    );
+  }
+  process.exit(report.exitCode);
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);

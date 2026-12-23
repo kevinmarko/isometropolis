@@ -37,3 +37,11 @@ export const ARCHETYPE_SWEEP_TIMEOUT_MS = 120_000;
  * vitest's 60 s worker RPC limit and still catching a hang.
  */
 export const BULK_TOOL_EDIT_TIMEOUT_MS = 45_000;
+
+/**
+ * Tests that step one or two full-map worlds for 20-60 macro ticks (e.g. zoned-strip density demand comparisons in
+ * densityDemand.test.ts, rival AI build runs in huntingLodge.test.ts). Under 4-worker parallel contention a single
+ * 25-60 tick test takes ~10-25 s locally (~22-55 s on GitHub's 2-vCPU runner), tripping the 15 s default timeout.
+ * Pair with `yieldToEventLoop()` inside tick loops so vitest's 60 s worker RPC timeout cannot fire mid-test.
+ */
+export const MULTI_TICK_SIM_TIMEOUT_MS = 120_000;
