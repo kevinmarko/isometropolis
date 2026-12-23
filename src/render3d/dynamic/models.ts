@@ -1275,6 +1275,44 @@ function buildParadeFloat(): THREE.BufferGeometry {
   return b.toGeometry();
 }
 
+/** The six stripes of the rainbow flag in order, red first (= the outside of an arch, the top of a flag). */
+const PRIDE_STRIPES = ['#e0322f', '#f08a24', '#f4d433', '#2f9e4f', '#2b62c4', '#7a3fa0'].map((h) => rgb(h));
+
+/** [feat-pride] A Pride float: a white flatbed with flower trim, a rainbow arch over the deck and a flag at the back. */
+function buildPrideFloat(): THREE.BufferGeometry {
+  const b = new VehicleGeoBuilder();
+  addFourWheels(b, 0.10, 0.06, -0.06, 0.014);
+  b.box(0, 0.014, 0, 0.105, 0.028, 0.17, WHITE, { t: 1 });
+  b.box(0, 0.042, 0, 0.098, 0.010, 0.162, rgb('#f7f3ea'));
+  // flower balls along both edges of the deck, one colour after the other
+  for (let i = 0; i < 6; i++) {
+    const z = 0.066 - i * 0.0264;
+    for (const x of [-0.047, 0.047]) b.box(x, 0.052, z, 0.013, 0.011, 0.017, PRIDE_STRIPES[i]);
+  }
+  // the arch spans the deck: six nested bands, red outside and violet inside, seen from the front and the back
+  const steps = 8;
+  const zF = 0.028;
+  const zB = 0.004;
+  const y0 = 0.054;
+  for (let s = 0; s < 6; s++) {
+    const ro = 0.05 - s * 0.0052;
+    const ri = ro - 0.0052;
+    for (let k = 0; k < steps; k++) {
+      const a0 = (k / steps) * Math.PI;
+      const a1 = ((k + 1) / steps) * Math.PI;
+      const p = (r: number, a: number, z: number): [number, number, number] => [Math.cos(a) * r, y0 + Math.sin(a) * r * 1.35, z];
+      b.quad(p(ri, a0, zF), p(ro, a0, zF), p(ro, a1, zF), p(ri, a1, zF), PRIDE_STRIPES[s], 0.12);
+      b.quad(p(ro, a0, zB), p(ri, a0, zB), p(ri, a1, zB), p(ro, a1, zB), PRIDE_STRIPES[s], 0.12);
+      if (s === 0) b.quad(p(ro, a0, zF), p(ro, a0, zB), p(ro, a1, zB), p(ro, a1, zF), PRIDE_STRIPES[0]);
+      if (s === 5) b.quad(p(ri, a0, zB), p(ri, a0, zF), p(ri, a1, zF), p(ri, a1, zB), PRIDE_STRIPES[5]);
+    }
+  }
+  // the flag at the back, red stripe on top
+  b.box(0, 0.052, -0.068, 0.006, 0.106, 0.006, WHITE);
+  for (let s = 0; s < 6; s++) b.box(0.034, 0.148 - s * 0.0085, -0.068, 0.062, 0.0085, 0.003, PRIDE_STRIPES[s]);
+  return b.toGeometry();
+}
+
 function buildWildlife(): THREE.BufferGeometry {
   const b = new VehicleGeoBuilder();
   const fawn = rgb('#9c6b43');
@@ -1367,6 +1405,7 @@ function createRawGeometries(): Record<ArchetypeId, THREE.BufferGeometry> {
     priest: buildPriest(),
     avatar: buildAvatar(),
     parade_float: buildParadeFloat(),
+    pride_float: buildPrideFloat(),
     wildlife: buildWildlife(),
     ...createMilitaryGeometries(() => new VehicleGeoBuilder()),
     train_cab: transitGeometry(() => new VehicleGeoBuilder(), buildTrainCab),

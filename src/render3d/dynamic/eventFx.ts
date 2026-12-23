@@ -68,6 +68,7 @@ import {
   CROWD_LOOKS,
   EVENT_STYLE,
   FESTIVE,
+  PRIDE_RAINBOW,
   FIREWORK_RISE_SEC,
   FIREWORK_SLOTS,
   FIREWORK_SPARKS,
@@ -370,6 +371,10 @@ const smooth = (a: number, b: number, x: number): number => {
 /** Marching-band coats (red, white, blue, gold) and the floats' tint. */
 const BAND_COATS = [0xc0392b, 0xf4f1ea, 0x2c5aa0, 0xe0b030] as const;
 const FLOAT_TINT = 0xfff3d6;
+/** [feat-pride] What people wear on a Pride parade: bright everyday clothes, no uniform. */
+const PRIDE_COATS = [0xe8503f, 0xf09a3a, 0xf4d64a, 0x3fae62, 0x3b78d0, 0x9458b8, 0xf4f1ea, 0xf08fb4, 0x5cc4dc] as const;
+/** People walking side by side at each place in a Pride parade (a marching band goes one behind the other). */
+const PRIDE_ABREAST = 3;
 /** Marks lit on a regatta course, and the most drones a show flies (the sprite batch is sized for it; see `EVENT_FX_CFG`). */
 const MAX_BUOYS = 24;
 /** Dots on a regatta's racing line, lights on its start line and pennants on the gate bunting. */
@@ -623,6 +628,7 @@ export class EventFx {
       v.winner = ev.winner;
       v.isBlockbuster = ev.isBlockbuster;
       v.exhibitionTheme = ev.exhibitionTheme;
+      v.theme = ev.theme;
       if (ev.kind === 'parade') people += this.drawParade(state, mesh, v, info, timeSec, nightFactor, tx, tz, cullR, emitter);
       else if (ev.kind === 'regatta') this.drawRegatta(state, mesh, v, info, timeSec, nightFactor);
       else if (ev.kind === 'drone_show') {
@@ -838,6 +844,8 @@ export class EventFx {
     const tiles = state.tiles;
     const g = EVENT_STYLE.parade.glow;
     const fade = eventFade(ev);
+    const pride = ev.theme === 'pride';
+    const colours = pride ? PRIDE_RAINBOW : FESTIVE;
 
     // -- bunting goes up along both sides of the route when the parade is announced
     const bunting = info.bunting;
@@ -849,7 +857,7 @@ export class EventFx {
         const x = bunting[i];
         const z = bunting[i + 1];
         if ((x - tx) * (x - tx) + (z - tz) * (z - tz) > lim) continue;
-        const c = FESTIVE[bunting[i + 3] % FESTIVE.length];
+        const c = colours[bunting[i + 3] % colours.length];
         const y = terrainSurfaceHeightAt(mesh, tiles, x, z) + bunting[i + 2];
         this.alpha.add(x, y, z, 0.034, 0.075, 0.95 * fade * up, EVENT_FX_KIND.pennant, (i / 4) * 0.037, c.r * dim, c.g * dim, c.b * dim);
       }
@@ -909,16 +917,37 @@ export class EventFx {
         const y = terrainSurfaceHeightAt(mesh, tiles, pose.x, pose.z) + 0.014;
         // on a plaza the route turns on the spot: ease the heading, the position stays on the route line
         const head = paradeHeading(poly, item.dist, this.headingOut);
-        if (item.weight > 0.04 && !simFloats) emitter.emitVehicle('parade_float', pose.x, y, pose.z, head.hx, 0, head.hz, FLOAT_TINT, 1.35 * item.weight, 0);
+        if (item.weight > 0.04 && !simFloats) emitter.emitVehicle(pride ? 'pride_float' : 'parade_float', pose.x, y, pose.z, head.hx, 0, head.hz, FLOAT_TINT, 1.35 * item.weight, 0);
         // confetti thrown from the float, and a warm lamp on it at night
         for (let c = 0; c < CONFETTI_PER_FLOAT; c++) {
           const p = confettiPiece(ev.id, floatIdx, c, t, this.piece);
-          const col = FESTIVE[p.colour];
+          const col = colours[p.colour];
           this.alpha.add(pose.x + p.dx, y + 0.1 + p.dy, pose.z + p.dz, p.size, p.size, p.alpha * item.weight, EVENT_FX_KIND.confetti, c * 0.11, col.r * 0.5, col.g * 0.5, col.b * 0.5);
         }
         this.add.add(pose.x, y + 0.14, pose.z, 0.16, 0.16, (0.04 + 0.2 * nf) * item.weight, EVENT_FX_KIND.disc, 0, 1.7, 1.2, 0.5);
         floatIdx++;
         drawn++;
+      } else if (pride) {
+        // people walk and dance side by side, every one with a small flag held up
+        for (let n = 0; n < PRIDE_ABREAST; n++) {
+          const who = k * PRIDE_ABREAST + n;
+          const lat = (n - (PRIDE_ABREAST - 1) / 2) * 0.13 + Math.sin(who * 2.1 + t * 1.3) * 0.02;
+          const back = (fxHash(ev.id, who, 34) - 0.5) * 0.12;
+          const x = pose.x - pose.hz * lat - pose.hx * back;
+          const z = pose.z + pose.hx * lat - pose.hz * back;
+          const y = terrainSurfaceHeightAt(mesh, tiles, x, z) + 0.014 + Math.abs(Math.sin(t * 4.5 + who)) * 0.008;
+          const sc = (0.92 + 0.14 * fxHash(ev.id, who, 33)) * item.weight;
+          if (sc <= 0.03) continue;
+          const coat = PRIDE_COATS[Math.floor(fxHash(ev.id, who, 35) * PRIDE_COATS.length) % PRIDE_COATS.length];
+          const skin = Math.floor(fxHash(ev.id, who, 31) * 8);
+          const hair = Math.floor(fxHash(ev.id, who, 32) * 8);
+          const look = CROWD_LOOKS[Math.floor(fxHash(ev.id, who, 36) * CROWD_LOOKS.length) % CROWD_LOOKS.length];
+          emitter.emitVehicle('pedestrian', x, y, z, pose.hx, 0, pose.hz, packPersonTint(coat, skin, hair, look), sc, Math.sin(t * 7 + who * 1.3));
+          const c = PRIDE_RAINBOW[who % PRIDE_RAINBOW.length];
+          const wave = Math.sin(t * 5 + who * 1.9) * 0.012;
+          this.alpha.add(x - pose.hz * wave, y + 0.125 * sc, z + pose.hx * wave, 0.026, 0.05, 0.95 * item.weight, EVENT_FX_KIND.pennant, who * 0.13, c.r * 0.5, c.g * 0.5, c.b * 0.5);
+          drawn++;
+        }
       } else {
         // marchers zig-zag a little across the road
         const lat = Math.sin(k * 2.1 + t * 0.7) * 0.12;

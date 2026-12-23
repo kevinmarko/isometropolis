@@ -5,6 +5,7 @@
 import { MAP_SIZE, Season, StructureType, Tile, UnitAgent, UnitRole } from '../../types.ts';
 import type { WorldState } from '../../sim/engine.ts';
 import { isUnitGarrisoned } from '../../sim/units.ts';
+import { paradeFloatLineId } from '../../sim/spectacles.ts';
 import { pendingHitHp, stillDying } from '../../sim/war/hitHold.ts';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
 import { getMultiTileSize, isMultiTilePrimary } from '../../sim/constants.ts';
@@ -1837,13 +1838,17 @@ export class PedestrianManager {
     //    until it touches down so nothing vanishes before the arrow reaches it.
     const dying = state.dyingUnits;
     const inAir = dying.length > 0 ? pendingHitHp(state.effects) : null;
+    // [feat-pride] the floats of a Pride parade carry the rainbow (a city holds one at a time)
+    let prideLine: string | null = null;
+    for (const ev of state.events ?? []) if (ev.theme === 'pride') prideLine = paradeFloatLineId(ev.id);
     const liveCount = state.units.length;
     for (let i = 0; i < liveCount + dying.length; i++) {
       const isDying = i >= liveCount;
       const u = isDying ? dying[i - liveCount] : state.units[i];
       if (isDying ? !stillDying(u, inAir!) : u.hp <= 0) continue;
-      const arch = resolveUnitArch(u);
+      let arch = resolveUnitArch(u);
       if (!arch) continue;
+      if (arch === 'parade_float' && prideLine !== null && u.lineId === prideLine) arch = 'pride_float';
 
       const distToTarget = Math.hypot(u.tx - u.x, u.ty - u.y);
       let track = this.tracks.get(u.id);

@@ -25,6 +25,8 @@ export type FxEvent = Pick<CityEvent, 'id' | 'kind' | 'x' | 'y' | 'w' | 'h' | 'p
   isBlockbuster?: boolean;
   /** Active exhibition theme label. */
   exhibitionTheme?: string;
+  /** [feat-pride] A parade held as the city's Pride parade: rainbow bunting, floats and confetti, dancers in place of a band. */
+  theme?: 'pride';
 };
 
 /** Events drawn at once (nearest first). */
@@ -93,6 +95,16 @@ export const FESTIVE: ReadonlyArray<Rgb> = [
   { r: 0.5, g: 1.9, b: 0.6 },
   { r: 1.8, g: 0.55, b: 1.6 },
   { r: 1.9, g: 1.0, b: 0.3 },
+];
+
+/** [feat-pride] The six rainbow-flag colours in order (HDR like `FESTIVE`, and as many, so it can stand in for it by index). */
+export const PRIDE_RAINBOW: ReadonlyArray<Rgb> = [
+  { r: 1.9, g: 0.22, b: 0.2 },
+  { r: 1.9, g: 0.8, b: 0.12 },
+  { r: 1.9, g: 1.6, b: 0.2 },
+  { r: 0.25, g: 1.35, b: 0.4 },
+  { r: 0.25, g: 0.6, b: 1.9 },
+  { r: 1.05, g: 0.35, b: 1.6 },
 ];
 
 /** Coats for the crowd (hex) and which person looks to hand out (no umbrella, no seated). */
