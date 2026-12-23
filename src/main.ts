@@ -179,6 +179,13 @@ import { ModalsController, type ModalsDependencies } from './ui/modals.ts';
 import { MapGeneratorModal } from './ui/mapGeneratorModal.ts';
 import { isDockTab, mountDockTabs } from './ui/dockTabs.ts';
 import { OUTLINE_RING_RADIUS, outlineKeys, ringTileKeys } from './ui/problemsModel.ts';
+import {
+  appCommandRegistry,
+  registerDefaultProviders,
+  type CommandProvider,
+  type PaletteLensId,
+} from './app/commandRegistry.ts';
+import { mountCommandPalette, type CommandPaletteController } from './ui/commandPalette.ts';
 import './style.css';
 import { setElementsIndexEnabled } from './sim/elements.ts';
 import { TRUSTED_CENSUS_MAX_AGE_S, setRealtimeCensusMaxAge } from './sim/structureCensus.ts';
@@ -481,6 +488,7 @@ const undergroundFilters: UndergroundFilters = {
   power: true,
 };
 let photoMode = false;
+let commandPaletteRef: CommandPaletteController | null = null;
 let photoTiltShift = false;
 let photoOrbitActive = false;
 let photoOrbitAngle = 0;
@@ -978,8 +986,9 @@ function togglePhotoMode(force?: boolean): void {
   if (renderer3d) renderer3d.districtLabelsHidden = photoMode; // [feat-district-identity]
   document.body.classList.toggle('photo-mode', photoMode);
   if (photoMode) {
-    // An open top menu or floating popover would otherwise sit over the clean shot and come back afterwards.
+    // An open top menu, floating popover, or command palette would otherwise sit over the clean shot and come back afterwards.
     closeAllPopovers();
+    commandPaletteRef?.close();
   }
   const bar = document.getElementById('photo-mode-bar');
   if (bar) bar.hidden = !photoMode;
@@ -4254,7 +4263,12 @@ window.addEventListener('keydown', (e) => {
       }
     }
   }
-  if (e.key === '/' || e.key === '?') {
+  if (e.key === '/' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !photoMode) {
+    e.preventDefault();
+    commandPalette.open();
+    return;
+  }
+  if (e.key === '?') {
     e.preventDefault();
     routeQueryActive = !routeQueryActive;
     refreshInspector();
@@ -4481,6 +4495,141 @@ function startTour(): void {
   closeBuildingInspect();
   tour.start();
 }
+
+// Command Palette / Quick Search (⌘K, Ctrl+K, or /)
+appCommandRegistry.clearProviders();
+registerDefaultProviders(appCommandRegistry, {
+  getState: () => state,
+  selectTool: (tool) => selectTool(tool),
+  toggleOverlay: (mode) => {
+    const toggleOff =
+      mode !== 'none' &&
+      overlay === mode &&
+      mode !== 'services' &&
+      mode !== 'utilities' &&
+      mode !== 'land_value';
+    selectOverlay(toggleOff ? 'none' : mode);
+  },
+  getCurrentOverlay: () => overlay,
+  toggle3DLens: (lens: PaletteLensId) => {
+    const next = !ux.flags[lens];
+    ux.setOverlay(lens, next);
+    hud.announce(`${next ? 'Enabled' : 'Disabled'} 3D ${lens} lens`);
+  },
+  get3DLensFlags: () => ({
+    traffic: ux.flags.traffic,
+    landValue: ux.flags.landValue,
+    pollution: ux.flags.pollution,
+    transit: Boolean(ux.flags.transit),
+  }),
+  focusDistrict: (districtId, centroid) => {
+    const dist = state.districts.find((d) => d.id === districtId);
+    state.selectActiveDistrict(districtId);
+    hud.syncDistrictBrush(state);
+    if (centroid) {
+      flyTo(centroid.x, centroid.y, Math.max(cam.zoom, 1.15), 700);
+      selectedTile = { x: centroid.x, y: centroid.y };
+      refreshInspector();
+    }
+    hud.announce(dist ? `Focused district: ${dist.name}` : `Selected district #${districtId}`);
+    sound.playClick();
+  },
+  focusTile: (x, y, opts) => {
+    flyTo(x, y, Math.max(cam.zoom, 1.25), 700);
+    selectedTile = { x, y };
+    refreshInspector();
+    if (opts?.inspect) {
+      openBuildingInspect(x, y);
+      dockTabs?.select('inspect');
+    }
+    sound.playClick();
+  },
+  focusProblemSpot: (spot) => {
+    flyTo(spot.coord.x, spot.coord.y, Math.max(cam.zoom, 1.2), 700);
+    selectedTile = { x: spot.coord.x, y: spot.coord.y };
+    refreshInspector();
+    dockTabs?.select('inspect');
+    let area = spot.problemKind
+      ? outlineKeys({ problem: spot.problemKind, focus: spot.coord, tiles: state.tiles, civId: state.getChosenCiv().id })
+      : ringTileKeys(spot.coord, OUTLINE_RING_RADIUS);
+    if (area.size === 0) area = ringTileKeys(spot.coord, OUTLINE_RING_RADIUS);
+    smartFixMark = {
+      area,
+      spot: new Set([`${spot.coord.x},${spot.coord.y}`]),
+      tool: activeTool,
+      until: performance.now() + SMART_FIX_MARK_MS,
+    };
+    hud.announce(spot.label);
+    sound.playClick();
+  },
+  actions: {
+    openCityHall: () => modals.openCityHall(),
+    openWorldMap: () => modals.openWorld(),
+    openMapGenerator: () => mapGeneratorModal.open(),
+    openBlueprints: () => blueprintPanel.open(),
+    openUtilities: () => {
+      const btn = document.getElementById('btn-utilities') as HTMLButtonElement | null;
+      if (btn) btn.click();
+      else (document.getElementById('utilities-dialog') as HTMLDialogElement | null)?.showModal();
+    },
+    openPantheon: () => modals.openPantheon(),
+    openAges: () => modals.openAges(),
+    openOracles: () => modals.openOracles(),
+    openArchCatalog: () => {
+      openArchitectureCatalog(state, (x, y) => {
+        centerCameraOnTile(cam, x, y);
+        selectedTile = { x, y };
+        openBuildingInspect(x, y);
+        refreshInspector();
+      });
+    },
+    saveWorld: () => saveWorld(false),
+    togglePhotoMode: () => togglePhotoMode(),
+    toggleFollowCam: () => toggleFollowCam(),
+    toggleUnderground: () => toggleUndergroundMode(),
+    openLineBuilder: () => openLineBuilder({ mode: 'bus', editLineId: null }),
+    toggleDraftPlan: () => toggleDraftPlanMode(),
+    startTour: () => startTour(),
+    focusCapital: () => {
+      const cap = state.getChosenCiv().capital;
+      if (cap) {
+        flyTo(cap.x, cap.y, Math.max(cam.zoom, 1.25), 700);
+        selectedTile = { ...cap };
+        refreshInspector();
+        sound.playClick();
+      }
+    },
+    undo: () => performUndo(),
+    redo: () => performRedo(),
+  },
+});
+
+const commandPalette = mountCommandPalette({
+  registry: appCommandRegistry,
+  onBeforeOpen: () => closeAllPopovers(),
+  onSoundClick: () => sound.playClick(),
+});
+commandPaletteRef = commandPalette;
+
+// Capture-phase ⌘K / Ctrl+K opens or toggles the native modal Command Palette (takes precedence over legacy flyout search).
+window.addEventListener(
+  'keydown',
+  (e: KeyboardEvent) => {
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k') {
+      if (modals.isDilemmaActive()) return;
+      if (document.querySelector('dialog[open]:not([popover]):not(#command-palette-dialog)')) return;
+      if (photoMode && !commandPalette.isOpen()) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        return;
+      }
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (!e.repeat) commandPalette.toggle();
+    }
+  },
+  { capture: true }
+);
 
 if (!startedFreshShowcase || hasSeenTour() || (typeof navigator !== 'undefined' && navigator.webdriver)) {
   // no auto tour: returning players, already-seen, or automation (keeps capture/test runs clean)
@@ -5075,6 +5224,15 @@ if (typeof window !== 'undefined' && (window.location.hostname === '127.0.0.1' |
       /** Screen -> tile exactly as a click would resolve it (honours the rotation tween). */
       pickAt: (sx: number, sy: number) => pickTileAtScreen(sx, sy),
       surfaceHeight: (x: number, z: number) => terrainSurfaceHeightAt(getTerrainMeshCache(), state.tiles, x, z),
+      /** Command Palette / Quick Search playtest & extension hooks. */
+      openCommandPalette: (initialQuery?: string) => commandPalette.open(initialQuery),
+      closeCommandPalette: () => commandPalette.close(),
+      searchCommands: (query: string, limit = 50) =>
+        appCommandRegistry
+          .search(query, limit)
+          .map(({ id, label, category, subtitle, shortcut, badge }) => ({ id, label, category, subtitle, shortcut, badge })),
+      runCommand: (id: string) => commandPalette.runById(id),
+      registerCommandProvider: (provider: CommandProvider) => appCommandRegistry.registerProvider(provider),
     },
     /** Freeze (seconds) or release (null) the visual animation clock so repeated captures match pixel for pixel. */
     freezeTime: (sec: number | null) => {

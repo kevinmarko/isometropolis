@@ -115,6 +115,16 @@
             <button type="button" id="btn-redo" class="nav-btn history-btn" disabled title="Redo action (Ctrl/⌘+Shift+Z)">↪ Redo</button>
           </div>
 
+          <button
+            type="button"
+            id="btn-command-palette"
+            class="nav-btn cmd-palette-trigger"
+            aria-label="Quick Search (Command Palette)"
+            title="Command Palette / Quick Search (⌘K, Ctrl+K, or /)"
+          >
+            <span class="cmd-trigger-ico" aria-hidden="true">🔍</span><kbd class="cmd-trigger-kbd">⌘K</kbd>
+          </button>
+
           <!-- City, World and View menus: every control that used to fill the bar's lower rows, grouped. Each button keeps its id and dialog binding. -->
           <nav class="modal-nav top-menus" aria-label="Menus">
             <button type="button" id="btn-menu-city" class="nav-btn top-menu-btn" popovertarget="menu-city" title="Your civilization, patron, City Hall, utilities, pantheon and ages">City <svg class="ui-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></button>
@@ -2423,6 +2433,37 @@
           <button type="button" id="cd-update-btn" class="primary-btn" hidden title="Apply this custom 3D track &amp; palette directly to the selected city Roller Coaster">✨ Update 3D Coaster</button>
           <button type="button" id="cd-place-btn" class="primary-btn" title="Close Designer and stamp this 4×4 custom 3D Roller Coaster anywhere on the map (R rotates)">🏗️ Place Coaster on Map</button>
         </div>
+      </div>
+    </dialog>
+
+    <dialog id="command-palette-dialog" closedby="any" aria-labelledby="cmd-palette-heading" class="cmd-palette-dialog">
+      <h2 id="cmd-palette-heading" class="visually-hidden">Command Palette and Quick Search</h2>
+      <div class="cmd-palette-search">
+        <span class="cmd-palette-search-ico" aria-hidden="true">🔍</span>
+        <label for="command-palette-input" class="visually-hidden">Search tools, overlays, districts, landmarks, problems, panels, and actions</label>
+        <input
+          id="command-palette-input"
+          type="search"
+          class="cmd-palette-input"
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded="true"
+          aria-controls="command-palette-list"
+          aria-activedescendant=""
+          placeholder="Search tools, overlays, districts, landmarks, problems, actions…"
+          autocomplete="off"
+          spellcheck="false"
+          autofocus
+        />
+        <button type="button" id="cmd-palette-close" class="close-x" aria-label="Close Command Palette">✕</button>
+      </div>
+      <div id="command-palette-filters" class="cmd-palette-filters" role="group" aria-label="Filter commands by category"></div>
+      <ul id="command-palette-list" class="cmd-palette-list" role="listbox" aria-label="Matching commands"></ul>
+      <div class="cmd-palette-foot">
+        <span id="command-palette-status" class="cmd-palette-status" role="status" aria-live="polite"></span>
+        <span class="cmd-palette-hints" aria-hidden="true">
+          <kbd>↑</kbd><kbd>↓</kbd> Navigate · <kbd>↵</kbd> Run · <kbd>Esc</kbd> Close
+        </span>
       </div>
     </dialog>
 
