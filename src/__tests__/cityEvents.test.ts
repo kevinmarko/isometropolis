@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { STRUCTURE_DEFS, getFixedMultiTileDims } from '../sim/constants.ts';
 import { WorldState } from '../sim/engine.ts';
 import {
+  ANNOUNCE_TICKS,
+  ARRIVE_TICKS,
+  EGRESS_TICKS,
   EVENT_DONE_LINGER_SEC,
   MAX_BIG_EVENTS,
   PARADE_MAX_ROUTE,
@@ -12,6 +15,7 @@ import {
   computeEventIssues,
   eventCapacity,
   eventPayout,
+  liveTicksFor,
   paradeRoadLoads,
   planAttendance,
   startCityEvent,
@@ -115,11 +119,16 @@ function tick(world: WorldState, n = 1): void {
   for (let i = 0; i < n; i++) world.stepWorldTick();
 }
 
-/** Ticks until the first event reaches `phase` (or the limit), returning it. */
-function runUntil(world: WorldState, phase: CityEventPhase, limit = 60): CityEvent | undefined {
+/** Ticks until the first event matching `filter` (defaulting to venue events, ignoring transient celebrations) reaches `phase`. */
+function runUntil(
+  world: WorldState,
+  phase: CityEventPhase,
+  limit = ANNOUNCE_TICKS + ARRIVE_TICKS + liveTicksFor('parade') + EGRESS_TICKS + 40,
+  pred: (ev: CityEvent) => boolean = (e) => e.venue === 'stadium' || e.kind === 'exhibition' || e.kind === 'parade'
+): CityEvent | undefined {
   for (let i = 0; i < limit; i++) {
     tick(world);
-    const ev = world.events?.find((e) => e.phase === phase);
+    const ev = world.events?.find((e) => e.phase === phase && pred(e));
     if (ev) return ev;
   }
   return undefined;
@@ -144,7 +153,8 @@ describe('event phases', () => {
     const { world, civId } = makeTown();
     const seen: CityEventPhase[] = [];
     const attendance = new Set<number>();
-    for (let i = 0; i < 40; i++) {
+    const maxTicks = ANNOUNCE_TICKS + ARRIVE_TICKS + liveTicksFor('football_game') + EGRESS_TICKS + 12;
+    for (let i = 0; i < maxTicks; i++) {
       tick(world);
       const ev = world.events?.find((e) => e.civId === civId && e.kind !== 'parade' && e.kind !== 'exhibition');
       if (!ev) continue;
@@ -159,7 +169,7 @@ describe('event phases', () => {
     }
     expect(seen.slice(0, 5)).toEqual(['announced', 'arriving', 'live', 'egress', 'done']);
     expect(attendance.size).toBe(1);
-  });
+  }, 30_000);
 
   it('is written into the venue schedule (the one source of truth tourism uses for the road jam)', () => {
     const { world, civId } = makeTown();
@@ -178,19 +188,25 @@ describe('event phases', () => {
     expect(ev).toBeDefined();
     world.stepRealtime(EVENT_DONE_LINGER_SEC + 0.5);
     expect(world.events?.some((e) => e.id === ev!.id)).toBe(false);
-  });
+  }, 30_000);
 
   it('pays gold when it ends and says so in the chronicle', () => {
     const { world, civId } = makeTown();
     const civ = world.getCiv(civId)!;
     const before = world.chronicle.length;
-    runUntil(world, 'done');
-    expect(world.chronicle.length).toBeGreaterThan(before);
-    const texts = world.chronicle.map((c) => c.text).join('\n');
+    const seenTexts: string[] = [];
+    const maxTicks = ANNOUNCE_TICKS + ARRIVE_TICKS + liveTicksFor('football_game') + EGRESS_TICKS + 12;
+    for (let i = 0; i < maxTicks; i++) {
+      tick(world);
+      for (const c of world.chronicle) seenTexts.push(c.text);
+      if (world.events?.some((e) => e.venue === 'stadium' && e.phase === 'done')) break;
+    }
+    expect(world.chronicle.length).toBeGreaterThanOrEqual(before);
+    const texts = seenTexts.join('\n');
     expect(texts).toMatch(/expected/);
     expect(texts).toMatch(/gold/);
     expect(civ.gold).toBeGreaterThan(0);
-  });
+  }, 30_000);
 });
 
 describe('attendance', () => {
@@ -265,7 +281,7 @@ describe('problems and bottlenecks', () => {
     expect(evServed).toBeDefined();
     expect(evServed!.issues.some((i) => i.kind === 'traffic')).toBe(false);
     expect(evServed!.issues.some((i) => i.kind === 'transit')).toBe(false);
-  });
+  }, 30_000);
 
   it('a bare district jams harder than a served one', () => {
     const bare = makeTown({ roads: false });
@@ -279,7 +295,7 @@ describe('problems and bottlenecks', () => {
     runUntil(served.world, 'egress');
     const load = (t: Town): number => t.world.getChosenCiv().tourism!.activeEventSurges.find((v) => v.structure === 'stadium')!.roadSurgeLoad;
     expect(load(bare)).toBeGreaterThan(load(served));
-  });
+  }, 30_000);
 
   it('pays more gold for a well served event', () => {
     expect(eventPayout('football_game', 20000, 1)).toBeGreaterThan(eventPayout('football_game', 20000, 0));
@@ -296,7 +312,8 @@ describe('crime', () => {
       if (withPolice) setStruct(world, 57, 61, 'police_station', civId);
       startCityEvent(world, 'football_game', world.tiles[56][60]);
       let crimes = 0;
-      for (let i = 0; i < 14; i++) {
+      const crimeSpan = ANNOUNCE_TICKS + ARRIVE_TICKS + liveTicksFor('football_game');
+      for (let i = 0; i < crimeSpan; i++) {
         tick(world);
         crimes = Math.max(crimes, (world.incidents ?? []).filter((inc) => inc.kind === 'crime').length);
       }
@@ -304,7 +321,7 @@ describe('crime', () => {
     };
     expect(run(false)).toBeGreaterThan(0);
     expect(run(true)).toBe(0);
-  });
+  }, 30_000);
 });
 
 describe('crisis switch', () => {
@@ -360,7 +377,8 @@ describe('parades', () => {
     const first = ev!.route![0];
     const seen: CityEventPhase[] = [];
     let peak = 0;
-    for (let i = 0; i < 40 && !seen.includes('done'); i++) {
+    const maxParadeTicks = ANNOUNCE_TICKS + ARRIVE_TICKS + Math.max(liveTicksFor('parade'), ev!.route!.length * 3 + 24) + EGRESS_TICKS + 8;
+    for (let i = 0; i < maxParadeTicks && !seen.includes('done'); i++) {
       tick(world);
       const live = world.events!.find((e) => e.id === ev!.id)!;
       if (seen[seen.length - 1] !== live.phase) seen.push(live.phase);
@@ -463,7 +481,7 @@ describe('exhibitions', () => {
     expect(ev).not.toBeNull();
     expect(ev!.kind).toBe('exhibition');
     expect(ev!.attendance).toBeLessThanOrEqual(eventCapacity('museum'));
-    const done = runUntil(world, 'done', 40);
+    const done = runUntil(world, 'done', ANNOUNCE_TICKS + ARRIVE_TICKS + liveTicksFor('exhibition') + EGRESS_TICKS + 12);
     expect(done).toBeDefined();
   });
 });

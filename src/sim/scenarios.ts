@@ -70,6 +70,16 @@ export interface ScenarioMetrics {
   homelessnessRatePct: number;
   homelessShelters: number;
   happiness: number;
+  skiResorts: number;
+  gondolaStations: number;
+  thermalSpas: number;
+  observatories: number;
+  verticalFarms: number;
+  fusionReactors: number;
+  tidalSurgeBarriers: number;
+  desalinationPlants: number;
+  emergencyOpsCenters: number;
+  coastalShieldedPct: number;
   baseline: Record<string, number>;
 }
 
@@ -183,6 +193,7 @@ export const RENEWABLE_SOURCE_TYPES: ReadonlySet<StructureType> = new Set<Struct
   'heliostat_tower',
   'flood_dam',
   'eco_arcology',
+  'fusion_reactor',
 ]);
 
 /** Port throughput (goods per tick) the Delta Megaport must reach: a Container Terminal with 2 quays and 2 cranes, or a Megaport. */
@@ -723,6 +734,123 @@ export const SCENARIO_DEFS: Record<ScenarioId, ScenarioDef> = {
       atLeast('happiness', 'Happiness', m.happiness, 70),
     ],
   },
+  alpine_ski_boom: {
+    id: 'alpine_ski_boom',
+    title: 'Alpine Ski Boom',
+    preset: 'living_pantheon',
+    seed: 6341,
+    durationYears: 14,
+    summary:
+      'Carve an alpine destination out of the high ridge: build ≥1 Ski Resort, ≥2 Gondola Stations, draw ≥80 Visitors, and reach Pop 120+. Bonus: add a Thermal Spa or Hilltop Observatory.',
+    startingGoldBonus: 360,
+    setup: (ctx, chosen) => {
+      chosen.era = Math.max(chosen.era, 2) as typeof chosen.era;
+      const at = homeSpot(chosen, 7, -6);
+      // Sculpt a flat elevation-2 alpine shelf beside the capital so Ski Resorts & Gondolas have a scenic ridge.
+      for (let dy = -3; dy <= 3; dy++) {
+        for (let dx = -3; dx <= 3; dx++) {
+          const t = ctx.tiles[at.y + dy]?.[at.x + dx];
+          if (t && t.structure === 'none') {
+            t.elevation = 2;
+            t.terrain = 'hill';
+            t.zone = 'none';
+            t.zoneDensity = 1;
+            t.lavaAge = 0;
+          }
+        }
+      }
+      const town = homeSpot(chosen, 2, 4);
+      clearWildRuins(ctx, town.x, town.y, 4);
+      const seeded = seedTown(ctx, chosen.id, {
+        cx: town.x,
+        cy: town.y,
+        half: 4,
+        kinds: ['house', 'townhouse', 'tavern', 'market'],
+        level: 2,
+        salt: 93,
+      });
+      chosen.residents = Math.max(chosen.residents ?? 0, Math.min(75, Math.round(seeded.housing * 0.3)));
+      chosen.stone += 180;
+      chosen.wood += 180;
+    },
+    objectives: (m) => [
+      atLeast('ski_resort', 'Ski Resorts', m.skiResorts, 1),
+      atLeast('gondola', 'Gondola Stations', m.gondolaStations, 2),
+      atLeast('visitors', 'Alpine Visitors', m.visitors, 80),
+      atLeast('pop', 'Population', m.chosen.population, 120),
+      flag('alpine_bonus', 'Thermal Spa or Observatory', m.thermalSpas + m.observatories >= 1, { bonus: true }),
+    ],
+  },
+  zero_car_transit_city: {
+    id: 'zero_car_transit_city',
+    title: 'Zero-Car Transit City',
+    preset: 'canyon_gorge',
+    seed: 3917,
+    durationYears: 16,
+    summary:
+      'Transform a bustling valley city into a zero-car clean metropolis: ≥80% Transit + Walk/Bike share, Avg Commute ≤ 12m, 0 Fossil/Nuclear plants, Avg Smog ≤ 14, and Pop 650+. Bonus: build a Vertical Farm and Fusion Reactor.',
+    startingGoldBonus: 420,
+    setup: (ctx, chosen) => {
+      chosen.era = Math.max(chosen.era, 3) as typeof chosen.era;
+      const at = homeSpot(chosen, 6, 0);
+      clearWildRuins(ctx, at.x, at.y, 6);
+      const seeded = seedTown(ctx, chosen.id, {
+        cx: at.x,
+        cy: at.y,
+        half: 6,
+        kinds: ['house', 'apartment', 'apartment', 'emporium', 'tavern'],
+        level: 2,
+        salt: 97,
+      });
+      chosen.residents = Math.max(chosen.residents ?? 0, Math.min(340, Math.round(seeded.housing * 0.35)));
+      chosen.stone += 280;
+      chosen.wood += 220;
+    },
+    objectives: (m) => [
+      atLeast('green', 'Transit + Walk/Bike Share', m.commuteTrips >= 30 ? m.transitShare + m.activeShare : 0, 80, { suffix: '%' }),
+      atMost('commute', 'Avg Commute', m.commuteTrips >= 30 ? m.avgCommuteMin : 99, 12, { suffix: 'm' }),
+      atMost('fossil', 'Fossil & Nuclear Plants', m.fossilPlants, 0),
+      atMost('smog', 'Avg Smog', m.avgSmog, 14),
+      atLeast('pop', 'Population', m.chosen.population, 650),
+      flag('clean_bonus', 'Vertical Farm & Fusion Reactor', m.verticalFarms >= 1 && m.fusionReactors >= 1, { bonus: true }),
+    ],
+  },
+  storm_surge_survival: {
+    id: 'storm_surge_survival',
+    title: 'Storm-Surge Survival',
+    preset: 'coastal_highlands',
+    seed: 9413,
+    durationYears: 12,
+    sustainYears: 2,
+    summary:
+      'King Tides (+65 cm) threaten your low-lying coast. Build ≥2 Tidal Surge Barriers, ≥1 Desalination Plant, and ≥1 Emergency Ops Center, hold Citizen Health ≥ 75% and Pop 550+ for 2 years. Bonus: shield 90%+ of coastal lowlands.',
+    startingGoldBonus: 420,
+    setup: (ctx, chosen) => {
+      chosen.era = Math.max(chosen.era, 3) as typeof chosen.era;
+      ctx.seaLevelCm = 65;
+      const at = homeSpot(chosen, 5, 0);
+      clearWildRuins(ctx, at.x, at.y, 5);
+      const seeded = seedTown(ctx, chosen.id, {
+        cx: at.x,
+        cy: at.y,
+        half: 5,
+        kinds: ['house', 'townhouse', 'apartment', 'market', 'tavern'],
+        level: 2,
+        salt: 101,
+      });
+      chosen.residents = Math.max(chosen.residents ?? 0, Math.min(360, Math.round(seeded.housing * 0.45)));
+      chosen.stone += 300;
+      chosen.wood += 200;
+    },
+    objectives: (m) => [
+      atLeast('barriers', 'Tidal Surge Barriers', m.tidalSurgeBarriers, 2),
+      atLeast('desal', 'Desalination Plants', m.desalinationPlants, 1),
+      atLeast('eoc', 'Emergency Ops Centers', m.emergencyOpsCenters, 1),
+      atLeast('health', 'Citizen Health', m.chosen.health, 75, { suffix: '%' }),
+      atLeast('pop', 'Population', m.chosen.population, 550),
+      atLeast('shield', 'Coastal Lowlands Shielded', m.coastalShieldedPct, 90, { suffix: '%', bonus: true }),
+    ],
+  },
 };
 
 export const SCENARIO_ORDER: readonly ScenarioId[] = [
@@ -739,11 +867,15 @@ export const SCENARIO_ORDER: readonly ScenarioId[] = [
   'delta_renewable_megaport',
   'seismic_faultline',
   'affordability_crisis',
+  'alpine_ski_boom',
+  'zero_car_transit_city',
+  'storm_surge_survival',
 ];
 
 const NO_FOSSIL_SCENARIOS: ReadonlySet<ScenarioId> = new Set([
   'delta_renewable_megaport',
   'canal_venice_zero_car',
+  'zero_car_transit_city',
 ]);
 
 /**
@@ -822,6 +954,15 @@ export function computeScenarioMetrics(ctx: WorldContext, sc: ActiveScenarioStat
   let offshoreWind = 0;
   let heliostats = 0;
   let homelessShelters = 0;
+  let skiResorts = 0;
+  let gondolaStations = 0;
+  let thermalSpas = 0;
+  let observatories = 0;
+  let verticalFarms = 0;
+  let fusionReactors = 0;
+  let tidalSurgeBarriers = 0;
+  let desalinationPlants = 0;
+  let emergencyOpsCenters = 0;
   const generators: Tile[] = [];
   const ports: Tile[] = [];
   const otX = sc.baseline?.oldTownX;
@@ -901,6 +1042,15 @@ export function computeScenarioMetrics(ctx: WorldContext, sc: ActiveScenarioStat
           else if (st === 'offshore_wind' && t.buildProgress >= 100) offshoreWind++;
           else if (st === 'heliostat_tower' && t.buildProgress >= 100) heliostats++;
           else if (st === 'homeless_shelter' && t.buildProgress >= 100) homelessShelters++;
+          else if (st === 'ski_resort' && t.buildProgress >= 100) skiResorts++;
+          else if (st === 'gondola_station' && t.buildProgress >= 100) gondolaStations++;
+          else if (st === 'thermal_spa' && t.buildProgress >= 100) thermalSpas++;
+          else if (st === 'hilltop_observatory' && t.buildProgress >= 100) observatories++;
+          else if (st === 'vertical_farm' && t.buildProgress >= 100) verticalFarms++;
+          else if (st === 'fusion_reactor' && t.buildProgress >= 100) fusionReactors++;
+          else if (st === 'tidal_surge_barrier' && t.buildProgress >= 100) tidalSurgeBarriers++;
+          else if (st === 'desalination_plant' && t.buildProgress >= 100) desalinationPlants++;
+          else if (st === 'emergency_ops_center' && t.buildProgress >= 100) emergencyOpsCenters++;
           if ((FOSSIL_PLANT_TYPES.has(st) || RENEWABLE_SOURCE_TYPES.has(st)) && t.buildProgress >= 80) generators.push(t);
           if (isSeaportStructure(st)) ports.push(t);
         }
@@ -920,6 +1070,12 @@ export function computeScenarioMetrics(ctx: WorldContext, sc: ActiveScenarioStat
   }
   const generatedMw = renewableMw + firmMw;
 
+  const seaRep = ctx.seaLevelReport;
+  const chosenSea = seaRep?.byCiv?.[chosen.id];
+  const seaShielded = chosenSea?.shieldedCoastalTiles ?? seaRep?.shieldedCoastalTiles ?? 0;
+  const seaVuln = chosenSea?.vulnerableCoastalTiles ?? seaRep?.vulnerableCoastalTiles ?? 0;
+  const seaTotal = seaShielded + seaVuln;
+  const coastalShieldedPct = seaTotal > 0 ? Math.round((seaShielded / seaTotal) * 100) : 100;
   const walk = ms ? (ms.walk ?? 0) + (ms.bike ?? 0) : 0;
   return {
     ctx,
@@ -952,6 +1108,16 @@ export function computeScenarioMetrics(ctx: WorldContext, sc: ActiveScenarioStat
       (chosen.population > 0 ? Math.round(((chosen.homelessCount ?? 0) / chosen.population) * 1000) / 10 : 0),
     homelessShelters,
     happiness: getCachedHappiness(ctx, chosen.id)?.score ?? 70,
+    skiResorts,
+    gondolaStations,
+    thermalSpas,
+    observatories,
+    verticalFarms,
+    fusionReactors,
+    tidalSurgeBarriers,
+    desalinationPlants,
+    emergencyOpsCenters,
+    coastalShieldedPct,
     baseline: sc.baseline ?? {},
   };
 }

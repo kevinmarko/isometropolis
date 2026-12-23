@@ -97,7 +97,7 @@ export const FLOOD_SPILL_E = 2.55;
  * off they keep the old 1.0 tag.
  */
 export function floodlights(lot: Lot, f: Lot['f'], hu: number, hv: number, y = 0.02, count = 4): void {
-  if (!(lot.lit > 0) || lot.abandoned || lot.damaged) return;
+  if (!(lot.lit > 0) || lot.abandoned || lot.damaged || lot.scorched) return;
   const flood = rgb('#fff1c9');
   const steady = perfOn('floodWash');
   const lampE = steady ? FLOOD_LAMP_E : 1;

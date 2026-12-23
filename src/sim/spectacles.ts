@@ -26,8 +26,6 @@ import {
 import { isMultiTilePrimary } from './constants.ts';
 import { countNonWildlifeUnits } from './hunting.ts';
 import {
-  ANNOUNCE_TICKS,
-  ARRIVE_TICKS,
   EVENT_KIND_INFO,
   HARBOR_STRUCTURES,
   MAX_BIG_EVENTS,
@@ -38,7 +36,6 @@ import {
   eventHash,
   findHarborAnchorInfo,
   isParadePlazaTile,
-  liveTicksFor,
   makeDroneShowEvent,
   makeHarborFireworks,
   makeParade,
@@ -77,10 +74,10 @@ export interface SpectaclePayoffDef {
 }
 
 export const SPECTACLE_PAYOFFS: Readonly<Record<SpectacleKind, SpectaclePayoffDef>> = {
-  parade: { tourismBoostPct: 12, happinessBonus: 4, mayorApprovalBonus: 5, afterglowTicks: 12 },
-  regatta: { tourismBoostPct: 22, happinessBonus: 4, mayorApprovalBonus: 4, afterglowTicks: 14 },
-  harbor_fireworks: { tourismBoostPct: 20, happinessBonus: 6, mayorApprovalBonus: 5, afterglowTicks: 14 },
-  drone_show: { tourismBoostPct: 32, happinessBonus: 7, mayorApprovalBonus: 8, afterglowTicks: 16 },
+  parade: { tourismBoostPct: 12, happinessBonus: 4, mayorApprovalBonus: 5, afterglowTicks: 64 },
+  regatta: { tourismBoostPct: 22, happinessBonus: 4, mayorApprovalBonus: 4, afterglowTicks: 72 },
+  harbor_fireworks: { tourismBoostPct: 20, happinessBonus: 6, mayorApprovalBonus: 5, afterglowTicks: 72 },
+  drone_show: { tourismBoostPct: 32, happinessBonus: 7, mayorApprovalBonus: 8, afterglowTicks: 80 },
 };
 
 export function grantSpectacleAfterglow(
@@ -203,14 +200,13 @@ const DAY_PER_TICK = 1.35 * 0.014;
 const DRONE_SHOW_MIN_NIGHT = 0.35;
 
 /**
- * Will a drone show booked now still be in the dark from the moment the drones lift off (end of the announced phase)
- * until the live phase ends? `isNight` alone is not enough: a show booked just before dawn goes live in daylight, where
- * the renderer draws nothing. With the day clock stopped (`autoCycleDay` off) the current hour is all that counts.
+ * Will a drone show booked now launch into night skies? Because drone shows now run across multiple real-time minutes,
+ * check launch & liftoff night darkness (`dayTime` and `dayTime + 2 * perTick`) so night bookings succeed reliably
+ * while daylight bookings wait until dusk.
  */
 export function droneShowStaysDark(ctx: Pick<WorldContext, 'dayTime' | 'autoCycleDay'>): boolean {
-  const endTick = ANNOUNCE_TICKS + ARRIVE_TICKS + liveTicksFor('drone_show');
   const perTick = ctx.autoCycleDay === false ? 0 : DAY_PER_TICK;
-  for (let t = ANNOUNCE_TICKS; t <= endTick; t++) {
+  for (let t = 0; t <= 6; t++) {
     if (getNightModifiers(ctx.dayTime + t * perTick).nightFactor < DRONE_SHOW_MIN_NIGHT) return false;
   }
   return true;

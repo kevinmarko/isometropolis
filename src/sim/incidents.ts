@@ -451,11 +451,18 @@ function stationsOf(ctx: WorldContext): { fire: Tile[]; police: Tile[] } {
     for (let x = 0; x < MAP_SIZE; x++) {
       const t = row[x];
       if (t.ownerCivId !== ctx.chosenCivId || t.buildProgress < 100) continue;
-      if (t.structure === 'fire_station') fire.push(t);
-      else if (t.structure === 'police_station') police.push(t);
+      if (t.structure === 'fire_station' || (t.structure === 'fire_aviation_base' && isMultiTilePrimary(t))) {
+        fire.push(t);
+      } else if (t.structure === 'police_station' || (t.structure === 'police_hq' && isMultiTilePrimary(t))) {
+        police.push(t);
+      }
       // [feat-budget-emergency]
-      else if (t.structure === 'hospital' && isMultiTilePrimary(t)) hospital.push(t);
-      else if (isRepairDepot(t.structure) && isMultiTilePrimary(t)) depot.push(t);
+      else if (
+        (t.structure === 'hospital' || t.structure === 'neighborhood_clinic' || t.structure === 'medical_research_center') &&
+        isMultiTilePrimary(t)
+      ) {
+        hospital.push(t);
+      } else if (isRepairDepot(t.structure) && isMultiTilePrimary(t)) depot.push(t);
       // [/feat-budget-emergency]
     }
   }

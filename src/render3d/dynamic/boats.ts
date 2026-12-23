@@ -15,8 +15,8 @@ export const BOAT_CFG = {
   sailboats: 6,
   regattaSailboats: 14,
   kayaks: 5,
-  sailSpeed: 0.22,
-  kayakSpeed: 0.13,
+  sailSpeed: 0.12,
+  kayakSpeed: 0.075,
   /** Candidate spots are sampled within this many tiles of the map centre. */
   nearCentre: 38,
   /** World-scale of the models (they read small at city zoom). */
@@ -280,7 +280,7 @@ export class BoatFleet {
           const l = clear(b.hd - 0.7), r = clear(b.hd + 0.7);
           if (l && !r) b.turnSgn = -1;
           else if (r && !l) b.turnSgn = 1;
-          b.hd += b.turnSgn * 1.3 * dt;
+          b.hd += b.turnSgn * 0.8 * dt;
         }
         const sp = b.speed * (clear(b.hd) ? 1 : 0.35);
         b.x += Math.sin(b.hd) * sp * dt;

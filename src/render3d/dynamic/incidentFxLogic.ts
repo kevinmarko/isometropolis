@@ -309,15 +309,15 @@ export interface SuspectPose {
   scale: number;
 }
 
-export const SUSPECT_RUN_SPEED = 1.7; // tiles / s
-export const SUSPECT_WALK_SPEED = 1.1;
+export const SUSPECT_RUN_SPEED = 0.85; // tiles / s
+export const SUSPECT_WALK_SPEED = 0.65;
 /** The walk to the police car never takes longer than this (the walker speeds up when the car is far). */
 export const SUSPECT_WALK_MAX_SEC = 1.2;
 /** Time to duck into the car, once there. Walk + duck stays inside the car's ~1.6 s hold and the 3 s linger. */
 export const SUSPECT_DUCK_SEC = 0.3;
 /** A suspect who got away sprints off and is out of sight (faded) by this time after the crime resolves. */
 export const SUSPECT_ESCAPE_FADE_SEC = 2.4;
-export const SUSPECT_ESCAPE_SPEED = 2.4;
+export const SUSPECT_ESCAPE_SPEED = 1.2;
 
 /** Seconds the arrest walk takes for a car `dist` tiles away (capped), and whether the walker had to speed up. */
 export function arrestWalkSec(dist: number): number {

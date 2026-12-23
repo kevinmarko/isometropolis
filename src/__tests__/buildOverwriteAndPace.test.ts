@@ -79,6 +79,11 @@ describe('calmer vehicle and pedestrian pace', () => {
       era: 3,
     });
 
+    const hearseHome = w.tiles[39][26];
+    hearseHome.structure = 'cemetery';
+    hearseHome.ownerCivId = civ.id;
+    hearseHome.buildProgress = 100;
+
     const hearse = w.spawnUnit({
       civId: civ.id,
       role: 'hearse',
@@ -89,7 +94,7 @@ describe('calmer vehicle and pedestrian pace', () => {
       hp: 15,
       maxHp: 15,
       homeX: 26,
-      homeY: 40,
+      homeY: 39,
       state: 'patrol',
       stateTimer: 5,
       animPhase: 0,
