@@ -152,6 +152,33 @@ function setupSoloArena(era: EraId = 3): { world: WorldState; civId: number } {
   return { world, civId: civ.id };
 }
 
+/** A stadium beside a road of bus stops with its own transit line, plus one unowned road tile inside the surge radius. */
+function setupStadiumSurge() {
+  const { world, civId } = setupSoloArena(3);
+  world.autoCycleDay = false;
+  world.dayTime = 0.88;
+
+  setStruct(world, 60, 56, 'stadium', civId, 3);
+  for (let x = 57; x <= 65; x++) {
+    setStruct(world, x, 58, 'road', civId, 3);
+    world.tiles[58][x].hasBusStop = true;
+  }
+  // Unowned road tile within 5 tiles of 2x2 stadium at (60, 56): (60, 51) is dist 5.0
+  const unownedRoad = world.tiles[51][60];
+  unownedRoad.structure = 'road';
+  unownedRoad.ownerCivId = null;
+  unownedRoad.buildProgress = 100;
+
+  const customLine = world.createTransitLine({
+    civId,
+    mode: 'bus',
+    from: { x: 57, y: 58 },
+    to: { x: 65, y: 58 },
+  })!;
+  expect(customLine).not.toBeNull();
+  return { world, civId, unownedRoad, customLine };
+}
+
 describe('Wave 4 R2 — Tourism, Archaeology & Nightlife Economy (F6–F10)', () => {
   it('F6: seeds deterministic ancient ruins far from spawns and uncovers relics via tunnels and ruins excavation (never combat rubble)', () => {
     const mapA = createWorldMap('living_pantheon', 2026);
@@ -576,29 +603,8 @@ describe('Wave 4 R2 — Tourism, Archaeology & Nightlife Economy (F6–F10)', ()
   });
 
   it('F10 regression: custom transit line riders are idempotent per tick and return to exact baseline on idle, and unowned road eventSurgeLoad clears cleanly', () => {
-    const { world, civId } = setupSoloArena(3);
+    const { world, civId, unownedRoad, customLine } = setupStadiumSurge();
     const civ = world.getCiv(civId)!;
-    world.autoCycleDay = false;
-    world.dayTime = 0.88;
-
-    setStruct(world, 60, 56, 'stadium', civId, 3);
-    for (let x = 57; x <= 65; x++) {
-      setStruct(world, x, 58, 'road', civId, 3);
-      world.tiles[58][x].hasBusStop = true;
-    }
-    // Unowned road tile within 5 tiles of 2x2 stadium at (60, 56): (60, 51) is dist 5.0
-    const unownedRoad = world.tiles[51][60];
-    unownedRoad.structure = 'road';
-    unownedRoad.ownerCivId = null;
-    unownedRoad.buildProgress = 100;
-
-    const customLine = world.createTransitLine({
-      civId,
-      mode: 'bus',
-      from: { x: 57, y: 58 },
-      to: { x: 65, y: 58 },
-    })!;
-    expect(customLine).not.toBeNull();
     const baselineRiders = customLine.riders;
     expect(customLine.customEdited).toBe(true);
     expect(customLine.eventSurgeRiders).toBeUndefined();
@@ -667,10 +673,12 @@ describe('Wave 4 R2 — Tourism, Archaeology & Nightlife Economy (F6–F10)', ()
     expect(sawReturnedIdle).toBe(true);
     expect(maxSurgeLineRiders).toBeGreaterThan(baselineRiders);
     expect(maxSurgeUnownedLoad).toBeGreaterThan(0);
+  });
 
-    // Demolishing a stadium mid-surge also clears unowned road eventSurgeLoad and restores line baseline
-    world.dayTime = 0.88;
-    // City events have a cooldown between games (sim/events.ts), so give the next one time to reach its egress.
+  // Its own world: waiting out the cooldown to a second game made one test run past the time limit on a busy machine
+  it('F10 regression: demolishing a stadium mid-surge clears unowned road eventSurgeLoad and restores the custom line baseline', () => {
+    const { world, civId, unownedRoad, customLine } = setupStadiumSurge();
+    const baselineRiders = customLine.riders;
     for (let t = 0; t < 40; t++) {
       world.stepWorldTick();
       unownedRoad.ownerCivId = null;
