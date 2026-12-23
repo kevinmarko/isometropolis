@@ -1,14 +1,14 @@
 # Handover - 400 more building looks
 
 **Date:** 2026-12-23
-**State:** on branch `feat/catalog-400-more`, PR PRNUM draft. Not merged. Nothing else in flight. `~/Isometropolis` was not touched.
+**State:** on branch `feat/catalog-400-more`, PR #211 draft. Not merged. Nothing else in flight. `~/Isometropolis` was not touched.
 
 Read `docs/HANDOFF.md` first for the stack, verify commands and rules; this file only covers this wave. Counts, files and
 night-window rules are in `docs/features/catalog-700-designs.md` ("Second wave").
 
 ## 1. What shipped
 
-### PR PRNUM - 400 more looks for existing buildings
+### PR #211 - 400 more looks for existing buildings
 - 40 designs in each of ten files, `catalog/*2.ts`. Ten builder agents, one file each; contact sheets reviewed and weak
   designs sent back (duplicate villas replaced, bare roofs fixed, dark facades relit).
 - `catalog/mottleWindows.ts`: per-face night on/off roll for the new designs.
