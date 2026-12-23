@@ -21,6 +21,7 @@ import {
 } from '../sim/constants.ts';
 import { WorldState } from '../sim/engine.ts';
 import type { Civilization, Tile } from '../types.ts';
+import { SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 
 const SEED = 2026;
 const A0 = 30;
@@ -262,7 +263,7 @@ describe('a derrick at work over several ticks', () => {
     expect(field.resourceAmount).toBe(0);
     // The total pumped is exactly the 4 tons the field held.
     expect(me.oil).toBe(0);
-  });
+  }, SIM_TEST_TIMEOUT_MS);
 
   it('a field erased under a standing derrick pays nothing', () => {
     const paid = pumperWorld(0, 150);

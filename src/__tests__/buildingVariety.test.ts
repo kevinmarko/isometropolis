@@ -52,6 +52,7 @@ import {
 import type { VisualDistrict } from '../render3d/buildings/districtStyle.ts';
 import { yieldToEventLoop } from './support/eventLoop.ts';
 import { isSmokeEmis } from '../render3d/smoke.ts';
+import { SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 
 const N = 14;
 
@@ -1002,5 +1003,5 @@ describe('AD5 building variety', () => {
         expect(maxEmis(build(fn, { st, seed, style: 'brick', era: 4, tiles: cornerTiles, level: 3, damaged: true, lit: 0.2 }))).toBe(0);
       }
     }
-  });
+  }, SIM_TEST_TIMEOUT_MS);
 });

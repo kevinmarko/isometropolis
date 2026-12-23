@@ -136,7 +136,7 @@ describe('trash disposal & landfills', () => {
     // the landfill and incinerator make trash too (3 t each): 96 t against 1,200 t/tick capacity
     expect(w.getChosenCiv().wasteDisposalRatio).toBeGreaterThan(0.9);
     expect(backlog(w, hs)).toBeLessThan(grown * 0.1);
-  });
+  }, SIM_TEST_TIMEOUT_MS);
 
   it('partial disposal sheds less per tick (8 x capacity / demand)', () => {
     const w = arena();

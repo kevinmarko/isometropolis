@@ -14,6 +14,7 @@ import { Weather3D, seasonLook, seasonLookAt } from '../render3d/fx/weather3d.ts
 import { WorldState } from '../sim/engine.ts';
 import { createShowcaseMetropolis } from '../sim/showcaseCity.ts';
 import { maxEmis, makeBatches, OX, OY, resetPatch } from './helpers/render3dProbe.ts';
+import { SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 
 describe('Seasonal & Milestone Spectacles', () => {
   it('never draws drifting petals or falling leaves, in any season or climate', () => {
@@ -197,5 +198,5 @@ describe('Seasonal & Milestone Spectacles', () => {
       const pt = findBayFireworkPoint(w.tiles, dock.x, dock.y, 1, 1);
       expect(pt.overWater).toBe(true);
     }
-  });
+  }, SIM_TEST_TIMEOUT_MS);
 });

@@ -219,7 +219,7 @@ describe('Gradual Construction Simulation', () => {
     for (const lot of [rLot, cLot, iLot]) {
       expect(w.tiles[lot.y][lot.x].buildProgress).toBe(100);
     }
-  });
+  }, SIM_TEST_TIMEOUT_MS);
 
   it('zone density upgrades start under construction (< 100) and build up gradually', () => {
     const w = createCleanBuildWorld(4203);

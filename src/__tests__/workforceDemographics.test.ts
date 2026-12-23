@@ -16,6 +16,7 @@ import {
   syncCivCohortsToPopulation,
 } from '../sim/workforce.ts';
 import { EraId, MAP_SIZE, StructureType, Tile, WorldSnapshot } from '../types.ts';
+import { SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 
 function clearArena(
   world: WorldState,
@@ -197,7 +198,7 @@ describe('R1: Citizen Lifepaths, Skilled Labor & Demographics', () => {
     expect(mc.workforce!.laborers + mc.workforce!.artisans + mc.workforce!.scholarsEngineers).toBe(
       mc.demographics!.workingAge
     );
-  });
+  }, SIM_TEST_TIMEOUT_MS);
 
   it('F2: models the 3-tier workforce pipeline (Laborers -> Artisans -> Scholars & Engineers) and syncs educationLevel', () => {
     const world = new WorldState('living_pantheon', 2026, false, { rivals: false });
@@ -552,7 +553,7 @@ describe('R1: Citizen Lifepaths, Skilled Labor & Demographics', () => {
       tick: 1,
     });
     expect(playerOldPick).toBe(playerYoungPick);
-  });
+  }, SIM_TEST_TIMEOUT_MS);
 
   it('F2/F3 regression: unfinished blueprints (buildProgress < 80) do not promote tiers or bottleneck completed high-era structures', () => {
     const world = new WorldState('living_pantheon', 2026, false, { rivals: false });

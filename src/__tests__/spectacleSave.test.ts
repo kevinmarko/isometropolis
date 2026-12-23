@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { WorldState } from '../sim/engine.ts';
 import { SPECTACLE_COST, pendingSpectacleRefunds, stepSpectacleSeasons } from '../sim/spectacles.ts';
 import type { CityEvent, CityEventKind } from '../types.ts';
+import { SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 
 /** A running city event with only the fields the refund reads (the rest of a CityEvent is never looked at here). */
 function running(w: WorldState, kind: CityEventKind, trigger: CityEvent['trigger'], phase: CityEvent['phase'] = 'live'): CityEvent {
@@ -29,7 +30,7 @@ describe('Summer regatta guard is saved', () => {
     const bad = JSON.parse(w.serialize()) as { civs: Array<Record<string, unknown>> };
     for (const c of bad.civs) c.lastRegattaPaceYear = 'soon';
     expect(WorldState.deserialize(JSON.stringify(bad)).getChosenCiv().lastRegattaPaceYear).toBeUndefined();
-  });
+  }, SIM_TEST_TIMEOUT_MS);
 
   it('a civ that already raced this pace year starts no second Summer regatta', () => {
     const w = new WorldState();

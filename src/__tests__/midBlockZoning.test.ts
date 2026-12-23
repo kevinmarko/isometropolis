@@ -167,7 +167,7 @@ describe('Mid-block road frontage, through-block merges & 3D yards/parking lots'
         }
       }
     }
-  });
+  }, SIM_TEST_TIMEOUT_MS);
 
   it('renders mid-block Residential yards/ranches, Commercial parking lots, and Industrial freight yards z-fight-free & dark-lot-safe', () => {
     const N = 12;

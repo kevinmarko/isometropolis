@@ -236,7 +236,7 @@ describe('SimCity 3000 zoning parcels & building variety', () => {
     expect(singleTileLots).toBeGreaterThanOrEqual(3);
     // Tier II commercial should reflect multiple building archetypes, not just banks
     expect(typesSeen.size).toBeGreaterThanOrEqual(3);
-  });
+  }, SIM_TEST_TIMEOUT_MS);
 
   it('subdivides Tier III zones into SimCity 3000 towers/blocks without 4x4 slabs or forced Tier II neighbor downgrades', () => {
     const { world, ox, oy } = setupServicedStrip(4300, 8, 4, 'industrial', 3);

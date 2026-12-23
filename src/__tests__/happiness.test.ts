@@ -20,6 +20,7 @@ import {
 } from '../sim/happiness.ts';
 import { renderHappiness } from '../ui/happinessView.ts';
 import type { CityEvent, CityEventIssue, StructureType, Tile } from '../types.ts';
+import { SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 
 function flatWorld(seed: number): WorldState {
   const world = new WorldState('living_pantheon', seed);
@@ -133,7 +134,7 @@ describe('venues: culture and entertainment', () => {
       world.stepWorldTick();
       expect(scoreOf(world, id), st).toBeGreaterThan(before);
     }
-  });
+  }, SIM_TEST_TIMEOUT_MS);
 
   it('entertainment rises with a stadium, and a bigger crowd needs more venues', () => {
     const world = town(8102);

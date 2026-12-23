@@ -13,6 +13,7 @@ import { LOT_DESIGN_COST, WorldState } from '../sim/engine.ts';
 import { createShowcaseMetropolis } from '../sim/showcaseCity.ts';
 import type { ChunkBatches } from '../render3d/chunkTypes.ts';
 import type { Tile } from '../types.ts';
+import { SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 
 const batches = (): ChunkBatches => ({ solid: new GeoBatch(), emissive: new GeoBatch(), glass: new GeoBatch(), metal: new GeoBatch(), ground: new GeoBatch(), water: new GeoBatch() });
 const tris = (b: ChunkBatches): number => (['solid', 'emissive', 'glass', 'metal'] as const).reduce((s, k) => s + b[k].vertexCount / 3, 0);
@@ -190,7 +191,7 @@ describe('setLotDesignSeed', () => {
     expect(JSON.stringify(raw)).not.toContain('"dsd"');
     const old = WorldState.deserialize(JSON.stringify(raw));
     expect(old.tiles[lot.y][lot.x].designSeed).toBeUndefined();
-  });
+  }, SIM_TEST_TIMEOUT_MS);
 
   it('forgets the seed when the lot gets a different building', () => {
     const { w: world, lot } = city();

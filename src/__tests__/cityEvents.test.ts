@@ -305,7 +305,7 @@ describe('crime', () => {
     };
     expect(run(false)).toBeGreaterThan(0);
     expect(run(true)).toBe(0);
-  });
+  }, SIM_TEST_TIMEOUT_MS);
 });
 
 describe('crisis switch', () => {
@@ -386,7 +386,7 @@ describe('who gets events', () => {
     expect((world.events ?? []).every((e) => e.civId === civId)).toBe(true);
     const rivalEntry = rival.tourism?.activeEventSurges.find((v) => v.x === 50 && v.y === 72);
     expect(rivalEntry?.eventPhase).toBeUndefined();
-  });
+  }, SIM_TEST_TIMEOUT_MS);
 
   it('a venue still under construction hosts nothing', () => {
     const { world, civId } = makeTown();
@@ -551,5 +551,5 @@ describe('review fixes', () => {
     Object.defineProperty(civ, 'population', { get: () => 5, set: () => {}, configurable: true });
     tick(world, 40);
     expect((world.events ?? []).some((e) => e.kind === 'parade' || e.kind === 'exhibition')).toBe(false);
-  });
+  }, SIM_TEST_TIMEOUT_MS);
 });

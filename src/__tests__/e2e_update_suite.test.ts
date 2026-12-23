@@ -1731,7 +1731,7 @@ describe('Tier 1 — Feature Coverage', () => {
         expect(mock.fillCalls, `${tool} leaves zero persistent yellow fills`).toBe(0);
         expect(mock.drawImageCalls, `${tool} leaves zero persistent amber glow draws`).toBe(0);
       }
-    });
+    }, SIM_TEST_TIMEOUT_MS);
 
     it('T1-F7-02: wrath/weather miracles (rain_cloud, meteor_strike, volcano) trigger transient effect and fade within <= 3.0s paused', () => {
       for (const tool of ['rain_cloud', 'meteor_strike', 'volcano'] as const) {

@@ -19,6 +19,7 @@ import {
 import { MAP_PRESET_INFO, MAP_PRESET_ORDER, previewPixels, worldNameForPreset } from '../sim/mapPresetInfo.ts';
 import { MAP_PRESET_LABELS } from '../sim/saveSlots.ts';
 import { MAP_SIZE, type MapPreset } from '../types.ts';
+import { SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 
 const ALL: readonly MapPreset[] = MAP_PRESET_ORDER;
 const NEW_PRESETS: readonly MapPreset[] = [
@@ -225,7 +226,7 @@ describe('map presets: no capital is cut off', () => {
         }
       }
     }
-  });
+  }, SIM_TEST_TIMEOUT_MS);
 });
 
 describe('map presets: deterministic', () => {

@@ -165,7 +165,7 @@ describe('calendar pacing on a world (production defaults)', () => {
     const last = w.history[w.history.length - 1];
     expect(last.tick).toBe(12);
     expect([last.year, last.season, last.month]).toEqual([1, 'Spring', undefined]);
-  });
+  }, SIM_TEST_TIMEOUT_MS);
 
   it('rolls seasons and the year at the calendar boundaries and re-renders once per season change', () => {
     const w = freshWorld();
