@@ -10,7 +10,6 @@
  */
 import { describe, expect, it } from 'vitest';
 import { yieldToEventLoop } from './support/eventLoop.ts';
-import { BUSY_WORLD_SIM_TIMEOUT_MS } from './support/timeouts.ts';
 import { WorldState } from '../sim/engine.ts';
 import { evaluateCitySystems } from '../sim/citySystems.ts';
 import { getStructureDensityTier } from '../sim/constants.ts';
@@ -340,7 +339,7 @@ describe('painted density is a ceiling; demand picks the tier', () => {
     await runTicksYielding(smoky.world, 30);
     const towers = (w: WorldState, ox: number, oy: number): number => builtStructures(w, ox, oy).filter((s) => s === 'apartment').length;
     expect(towers(smoky.world, smoky.ox, smoky.oy)).toBeLessThan(towers(clean.world, clean.ox, clean.oy));
-  }, BUSY_WORLD_SIM_TIMEOUT_MS);
+  });
 
   it('a well-served block builds more towers than a bare one', async () => {
     const bare = strip(7006, 3, false);
@@ -349,7 +348,7 @@ describe('painted density is a ceiling; demand picks the tier', () => {
     await runTicksYielding(rich.world, 30);
     const towers = (w: WorldState, ox: number, oy: number): number => builtStructures(w, ox, oy).filter((s) => s === 'apartment').length;
     expect(towers(rich.world, rich.ox, rich.oy)).toBeGreaterThan(towers(bare.world, bare.ox, bare.oy));
-  }, BUSY_WORLD_SIM_TIMEOUT_MS);
+  });
 
   it('buildings that fit the demand are left alone: nothing flickers between tiers tick to tick', () => {
     const { world, ox, oy } = strip(7007, 3, true);

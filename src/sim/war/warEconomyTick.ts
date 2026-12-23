@@ -96,10 +96,13 @@ export function stepWarEconomyTick(ctx: WorldContext): void {
   }
   mem.units = now;
 
+  // One walk for all civs: neither step below builds, demolishes or captures, so each civ's list stays true.
+  const builtByCiv = builtTilesByCiv(ctx.tiles);
   for (const civ of ctx.civs) {
     if (!civ.isAlive) continue;
-    stepCivWarEconomy(ctx, civ, lossesByCiv.get(civ.id) ?? 0);
-    stepWarRepairs(ctx, civ.id);
+    const built = builtByCiv.get(civ.id) ?? [];
+    stepCivWarEconomy(ctx, civ, lossesByCiv.get(civ.id) ?? 0, built);
+    stepWarRepairs(ctx, civ.id, built);
   }
 
   const chosen = ctx.getCiv(ctx.chosenCivId);
@@ -128,7 +131,21 @@ export function stepWarEconomyTick(ctx: WorldContext): void {
   mem.siegeFires = [];
 }
 
-function stepCivWarEconomy(ctx: WorldContext, civ: Civilization, losses: number): void {
+/** Every civ's built tiles, row-major. */
+function builtTilesByCiv(tiles: Tile[][]): Map<number, Tile[]> {
+  const out = new Map<number, Tile[]>();
+  for (const row of tiles) {
+    for (const t of row) {
+      if (t.ownerCivId === null || t.structure === 'none') continue;
+      const list = out.get(t.ownerCivId);
+      if (list) list.push(t);
+      else out.set(t.ownerCivId, [t]);
+    }
+  }
+  return out;
+}
+
+function stepCivWarEconomy(ctx: WorldContext, civ: Civilization, losses: number, built: readonly Tile[]): void {
   const prev = civ.warEconomy ?? defaultWarEconomy();
   const draw = conscriptDraw(ctx.units, civ.id);
   const workforce = getCivActiveWorkforce(civ);
@@ -137,7 +154,7 @@ function stepCivWarEconomy(ctx: WorldContext, civ: Civilization, losses: number)
     weariness: stepWeariness(Number.isFinite(prev.weariness) ? prev.weariness : 0, isCivAtWar(ctx, civ), losses, hasMemorial),
     conscripts: conscriptsTaken(workforce, draw), // workers actually taken, beyond the free garrison
     outputMult: conscriptionOutputMult(workforce, draw),
-    armorySupply: computeArmorySupply(ctx.tiles, civ.id),
+    armorySupply: computeArmorySupply(ctx.tiles, civ.id, built),
     lossesThisTick: losses,
   };
 }

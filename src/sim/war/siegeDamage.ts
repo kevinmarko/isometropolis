@@ -58,19 +58,22 @@ function isBlockingHostile(ctx: WorldContext, civId: number, u: UnitAgent): bool
   return isHostileUnit(ctx, civId, u);
 }
 
-/** Restore hp on civ `civId`'s damaged buildings that are clear of enemies. Returns how many tiles were repaired. */
-export function stepWarRepairs(ctx: WorldContext, civId: number): number {
+/**
+ * Restore hp on civ `civId`'s damaged buildings that are clear of enemies. Returns how many tiles were repaired.
+ * A caller that already holds the civ's built tiles (row-major) passes them as `built`, which saves a walk over the map.
+ */
+export function stepWarRepairs(ctx: WorldContext, civId: number, built?: readonly Tile[]): number {
   // One pass to find the damaged primaries and the civ's depots.
   const damaged: Tile[] = [];
   const depots: Tile[] = [];
-  for (const row of ctx.tiles) {
-    for (const t of row) {
-      if (t.ownerCivId !== civId || t.structure === 'none') continue;
-      if (isRepairDepot(t.structure)) depots.push(t);
-      // Every footprint tile counts, not only the origin: sieges hit the NEAREST tile of a big building.
-      if (t.hp < t.maxHp && t.structure !== 'ruins') damaged.push(t);
-    }
-  }
+  const sort = (t: Tile): void => {
+    if (t.ownerCivId !== civId || t.structure === 'none') return;
+    if (isRepairDepot(t.structure)) depots.push(t);
+    // Every footprint tile counts, not only the origin: sieges hit the NEAREST tile of a big building.
+    if (t.hp < t.maxHp && t.structure !== 'ruins') damaged.push(t);
+  };
+  if (built) built.forEach(sort);
+  else for (const row of ctx.tiles) row.forEach(sort);
   if (damaged.length === 0) return 0;
 
   const hostiles: UnitAgent[] = [];

@@ -391,7 +391,7 @@ describe('new college campus halls (student_union, lecture_hall, campus_chapel)'
           expect(maxEmis(build(world, mesh)), `dark ${tag}`).toBe(0);
         }
       }
-    }, 20000);
+    });
   }
 });
 

@@ -1208,7 +1208,7 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage (90 tests)', ()
     expect(seen.slice(3, 6).every((s) => s.season === 'Summer')).toBe(true);
     expect(seen.slice(6, 9).every((s) => s.season === 'Autumn')).toBe(true);
     expect(seen.slice(9, 12).every((s) => s.season === 'Winter')).toBe(true);
-  }, 15_000);
+  });
 
   it('T1-F09-02: restoreFromSnapshot syncs season from month', () => {
     const w = createIsolatedWorld();
@@ -1376,7 +1376,7 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage F10–F18 (45 t
     expect(powerMultBySeason.get('Winter')!).toBeGreaterThan(powerMultBySeason.get('Summer')!);
     expect(powerMultBySeason.get('Winter')!).toBeGreaterThan(powerMultBySeason.get('Autumn')!);
     expect(powerMultBySeason.get('Winter')!).toBeGreaterThan(powerMultBySeason.get('Spring')!);
-  }, 15_000);
+  });
 
   // === F11: Nightlife Cityscape Visuals ===
   it('T1-F11-01: dayTime advances via stepRealtime', () => {
@@ -1713,7 +1713,7 @@ describe('IsoPantheon Expansion E2E — Tier 1: Feature Coverage F10–F18 (45 t
     expect(loaded.resolvedDilemmaIds).toContain(dResolved.id);
     loaded.stepWorldTick();
     expect(loaded.pendingDilemmas.some((x) => x.id === dResolved.id)).toBe(false);
-  }, 15_000);
+  });
 
   // === F15: Cross-Civilization Residency & Economy ===
   it('T1-F15-01: isNonHostileRelation predicate', () => {
@@ -2707,7 +2707,7 @@ describe('IsoPantheon Expansion E2E — Tier 2: Boundary, Corner Cases & Negativ
     expect(w.year).toBe(3);
     expect(w.month).toBe(1);
     expect(w.season).toBe('Spring');
-  }, 15_000);
+  });
 
   it('T2-F09-03: Winter snow rendering does not corrupt tile.terrain', () => {
     const w = createIsolatedWorld();
@@ -2867,7 +2867,7 @@ describe('IsoPantheon Expansion E2E — Tier 2: Boundary, Corner Cases & Negativ
     for (const u of w.units) {
       expect(Number.isFinite(u.x) && Number.isFinite(u.y) && Number.isFinite(u.hp)).toBe(true);
     }
-  }, 15_000);
+  });
 
   // === F12 Boundaries ===
   it('T2-F12-01: setMasterVolume out-of-range clamping', () => {
@@ -3049,7 +3049,7 @@ describe('IsoPantheon Expansion E2E — Tier 2: Boundary, Corner Cases & Negativ
     expect(w.resolveCivicDilemma('worlds_fair', 'trade_expo')).toBe(true);
     for (let i = 0; i < 10; i++) w.stepWorldTick();
     expect(w.pendingDilemmas.some((x) => x.kind === 'worlds_fair')).toBe(false);
-  }, 15_000);
+  });
 
   it('T2-F14-05: resolution when treasury gold is 0 clamps gold >= 0', () => {
     const w = createIsolatedWorld();
@@ -3272,7 +3272,7 @@ describe('IsoPantheon Expansion E2E — Tier 2: Boundary, Corner Cases & Negativ
     for (let i = 0; i < STREET_FESTIVAL_DURATION_TICKS; i++) w.stepWorldTick();
     expect(w.activeFestivalTimer).toBe(0);
     expect(w.units.filter((u) => u.civId === 1 && u.role === 'parade_float').length).toBe(0);
-  }, 15_000);
+  });
 
   // === F17 Boundaries ===
   it('T2-F17-01: Mega-Wonder blocked below required Era', () => {
@@ -4068,7 +4068,7 @@ describe('IsoPantheon Expansion E2E — Tier 3: Pairwise Cross-Feature Combinati
     w.stepWorldTick();
     expect(w.deityAspect).toBe('ocean_sovereign');
     expect(w.transitLines.some((l) => l.mode === 'ferry')).toBe(true);
-  }, 15_000);
+  });
 
   it('T3-24 (F4xF15): cross-civ commuters alleviate job shortage badge', () => {
     const w = createIsolatedWorld();
@@ -4254,7 +4254,7 @@ describe('IsoPantheon Expansion E2E — Tier 4: Real-World End-User Workload Sce
     expect(portRep.goldPerTick).toBeGreaterThan(0);
     expect(w.tiles[42][52].roadConnected).toBe(true);
     expect(w.tiles[49][52].roadConnected).toBe(true);
-  }, 15_000);
+  });
 
   it('T4-03: Four-Season & Day-Night Cycle (12 months + 24h loop + night_markets + SoundEngine)', async () => {
     const w = createIsolatedWorld('living_pantheon', 2026);
@@ -4307,7 +4307,7 @@ describe('IsoPantheon Expansion E2E — Tier 4: Real-World End-User Workload Sce
     const nightPower = evaluateCitySystems(w).get(1)!.powerDemand!;
     expect(nightEcon.goldPerTick).toBeGreaterThan(dayEcon.goldPerTick);
     expect(nightPower).toBeGreaterThan(dayPower);
-  }, 35_000);
+  });
 
   it('T4-04: Continental Highway, Rail & Regional Contracts (border links, contracts, dilemma + save)', () => {
     const w = createIsolatedWorld('living_pantheon', 2026);
@@ -4353,7 +4353,7 @@ describe('IsoPantheon Expansion E2E — Tier 4: Real-World End-User Workload Sce
     expect(loaded.resolvedDilemmaIds).toContain(d.id);
     loaded.stepWorldTick();
     expect(loaded.pendingDilemmas.some((x) => x.id === d.id)).toBe(false);
-  }, 15_000);
+  });
 
   it('T4-05: Cross-Civilization Alliance, Commuting & War Cutoff (alliance -> war -> neutral)', () => {
     const w = createIsolatedWorld('twin_continents', 2026);
@@ -4732,5 +4732,5 @@ describe('IsoPantheon Expansion E2E — Tier 4: Real-World End-User Workload Sce
     expect(loaded.neighborContracts.some((c) => c.active)).toBe(true);
     expect(Number.isFinite(econ.goldPerTick)).toBe(true);
     expect(() => loaded.stepWorldTick()).not.toThrow();
-  }, 45_000);
+  });
 });

@@ -1,5 +1,8 @@
 import type { Tile } from '../types.ts';
 
+/** The fields listed below, read off the first copy made. */
+let listedKeys: Set<string> | undefined;
+
 /**
  * Returns a copy of `t` that declares every `Tile` field up front, in one fixed order.
  *
@@ -137,9 +140,12 @@ export function withCanonicalTileShape(t: Tile): Tile {
     cemeteryConsecrated: t.cemeteryConsecrated,
     hasEncampment: t.hasEncampment,
   } satisfies Record<keyof Tile, unknown>; // compile error if a new Tile field is missing from this list
-  // Keep any field the list above does not know (e.g. from an old save), after the shared ones.
+  // Keep any field the list above does not know (e.g. from an old save), after the shared ones. The Set answers for
+  // the listed fields, which is nearly every key of every tile: probing the big object itself is several times slower,
+  // and this runs 65k times per map load. `k in dst` still decides for the rest (it also skips `__proto__` & co.).
+  const known = (listedKeys ??= new Set(Object.keys(out)));
   const src = t as unknown as Record<string, unknown>;
   const dst = out as unknown as Record<string, unknown>;
-  for (const k in src) if (!(k in dst)) dst[k] = src[k];
+  for (const k in src) if (!known.has(k) && !(k in dst)) dst[k] = src[k];
   return out;
 }
