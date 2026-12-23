@@ -2950,7 +2950,6 @@ export function canMergeMultiTileBuilding(st: StructureType): boolean {
     st !== 'coal_mine' &&
     st !== 'oil_derrick' &&
     st !== 'refinery' &&
-    st !== 'hunting_lodge' &&
     st !== 'substation' &&
     st !== 'wind_turbine' &&
     st !== 'water_well' &&
