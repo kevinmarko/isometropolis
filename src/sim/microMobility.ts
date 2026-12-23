@@ -61,30 +61,36 @@ export function canPaintBikeLane(t: Tile | undefined, civId: number): { action: 
   return { action: 'blocked', reason: 'Paint over streets, bridges, canals, quays, or open land.' };
 }
 
-/** Computes a per-tile mask (`1` where within radius 6 of an active, powered `bike_share_dock` owned by `civId`). */
-export function computeBikeShareCoverage(tiles: Tile[][], civId?: number): Uint8Array {
-  const h = tiles.length;
-  const w = tiles[0]?.length ?? 0;
-  const cov = new Uint8Array(w * h);
-  for (let y = 0; y < h; y++) {
-    const row = tiles[y];
-    for (let x = 0; x < w; x++) {
-      const t = row[x];
-      if (!t || t.structure !== 'bike_share_dock' || t.buildProgress < 80 || t.powered === false) continue;
-      if (civId !== undefined && t.ownerCivId !== civId) continue;
-      const minY = Math.max(0, y - BIKE_SHARE_RADIUS);
-      const maxY = Math.min(h - 1, y + BIKE_SHARE_RADIUS);
-      const minX = Math.max(0, x - BIKE_SHARE_RADIUS);
-      const maxX = Math.min(w - 1, x + BIKE_SHARE_RADIUS);
-      for (let ny = minY; ny <= maxY; ny++) {
-        for (let nx = minX; nx <= maxX; nx++) {
-          if (Math.hypot(nx - x, ny - y) <= BIKE_SHARE_RADIUS) {
-            cov[ny * w + nx] = 1;
-          }
-        }
+/** Marks the tiles within a dock's radius in a `w` x `h` coverage mask. */
+export function paintBikeShareDock(cov: Uint8Array, x: number, y: number, w = MAP_SIZE, h = MAP_SIZE): void {
+  const minY = Math.max(0, y - BIKE_SHARE_RADIUS);
+  const maxY = Math.min(h - 1, y + BIKE_SHARE_RADIUS);
+  const minX = Math.max(0, x - BIKE_SHARE_RADIUS);
+  const maxX = Math.min(w - 1, x + BIKE_SHARE_RADIUS);
+  for (let ny = minY; ny <= maxY; ny++) {
+    for (let nx = minX; nx <= maxX; nx++) {
+      if (Math.hypot(nx - x, ny - y) <= BIKE_SHARE_RADIUS) {
+        cov[ny * w + nx] = 1;
       }
     }
   }
+}
+
+/**
+ * Computes a per-tile mask (`1` where within radius 6 of an active, powered `bike_share_dock` owned by `civId`).
+ * A caller that already holds the docks passes them as `docks`, which saves a walk over the whole map.
+ */
+export function computeBikeShareCoverage(tiles: Tile[][], civId?: number, docks?: readonly Tile[]): Uint8Array {
+  const h = tiles.length;
+  const w = tiles[0]?.length ?? 0;
+  const cov = new Uint8Array(w * h);
+  const add = (t: Tile): void => {
+    if (!t || t.structure !== 'bike_share_dock' || t.buildProgress < 80 || t.powered === false) return;
+    if (civId !== undefined && t.ownerCivId !== civId) return;
+    paintBikeShareDock(cov, t.x, t.y, w, h);
+  };
+  if (docks) docks.forEach(add);
+  else for (const row of tiles) row.forEach(add);
   return cov;
 }
 
@@ -94,8 +100,11 @@ export interface MicroMobilitySummary {
   emissionsSavedPct: number;
 }
 
-/** Computes citywide micro-mobility stats & tailpipe emissions reduction percentage (0..35%) for all civs in one pass. */
-export function computeAllCivMicroMobilitySavings(tiles: Tile[][]): Map<number, MicroMobilitySummary> {
+/**
+ * Computes citywide micro-mobility stats & tailpipe emissions reduction percentage (0..35%) for all civs in one pass.
+ * `ownedTiles`: every owned tile, in row-major order.
+ */
+export function computeAllCivMicroMobilitySavings(ownedTiles: readonly Tile[]): Map<number, MicroMobilitySummary> {
   const counts = new Map<number, { bikeLaneTiles: number; bikeShareDocks: number; roadTiles: number }>();
   const ensure = (civId: number) => {
     let entry = counts.get(civId);
@@ -106,24 +115,21 @@ export function computeAllCivMicroMobilitySavings(tiles: Tile[][]): Map<number, 
     return entry;
   };
 
-  for (let y = 0; y < tiles.length; y++) {
-    const row = tiles[y];
-    for (let x = 0; x < row.length; x++) {
-      const t = row[x];
-      if (!t || t.ownerCivId === null) continue;
-      if (t.structure === 'none') continue;
-      const isDock = t.structure === 'bike_share_dock' && t.buildProgress >= 80 && t.powered !== false;
-      const isRoad = t.structure === 'road' || t.structure === 'bridge';
-      const isPath = t.structure === 'canal' || t.structure === 'quay' || t.structure === 'pedestrian_street';
-      if (!isDock && !isRoad && !isPath) continue;
-      const c = ensure(t.ownerCivId);
-      if (isDock) c.bikeShareDocks++;
-      if (isRoad) {
-        c.roadTiles++;
-        if (t.hasBikeLane || getEffectiveRoadStyle(t) === 'bike_green') c.bikeLaneTiles++;
-      } else if (isPath && t.hasBikeLane) {
-        c.bikeLaneTiles++;
-      }
+  for (let i = 0; i < ownedTiles.length; i++) {
+    const t = ownedTiles[i];
+    if (t.ownerCivId === null) continue;
+    if (t.structure === 'none') continue;
+    const isDock = t.structure === 'bike_share_dock' && t.buildProgress >= 80 && t.powered !== false;
+    const isRoad = t.structure === 'road' || t.structure === 'bridge';
+    const isPath = t.structure === 'canal' || t.structure === 'quay' || t.structure === 'pedestrian_street';
+    if (!isDock && !isRoad && !isPath) continue;
+    const c = ensure(t.ownerCivId);
+    if (isDock) c.bikeShareDocks++;
+    if (isRoad) {
+      c.roadTiles++;
+      if (t.hasBikeLane || getEffectiveRoadStyle(t) === 'bike_green') c.bikeLaneTiles++;
+    } else if (isPath && t.hasBikeLane) {
+      c.bikeLaneTiles++;
     }
   }
 

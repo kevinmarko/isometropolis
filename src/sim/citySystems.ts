@@ -115,7 +115,7 @@ import { landfillNuisanceScale, wasteCollectionRadius } from './utilities/waste.
 import { runMultiModalTrafficSolver, stampRoadWithin4 } from './trafficSolver.ts';
 import { evaluateAerialTransitNetwork, stampAerialTransitGrids } from './aerialTransit.ts';
 import { computeAutoHsrLines } from './hsrPlacement.ts';
-import { computeAllCivMicroMobilitySavings, computeBikeShareCoverage } from './microMobility.ts';
+import { computeAllCivMicroMobilitySavings, paintBikeShareDock } from './microMobility.ts';
 import { evaluateSpatialSupplyChain } from './supplyChain.ts';
 import { autoFleetSize, getDistrictStreetReliefMult } from './transitEconomics.ts';
 import { evaluateNeighborhoods, isDistrictRenewalActive } from './neighborhoods.ts';
@@ -3997,7 +3997,8 @@ export function evaluateCitySystems(
   // when the rail / deck topology changed).
   syncElRailRamps(ctx as ElRailRampSyncSource);
   let borderHsrLinksByCiv = new Map<number, number>();
-  const bikeShareMask = computeBikeShareCoverage(tiles);
+  // Filled by seedEmittersPass from each dock's power state before that pass resets it
+  const bikeShareMask = new Uint8Array(TOTAL_TILES);
   const parkCapCountByCiv = new Map<number, number>();
   const civById = new Map<number, Civilization>();
   const dealsByCiv = new Map<number, ReturnType<typeof computeActiveDealsEffects>>();
@@ -4181,6 +4182,9 @@ export function evaluateCitySystems(
       const hadBusStop = t.hasBusStop;
       const hadTourBusStop = t.hasTourBusStop;
       prevRenderCode[idx] = renderCodeOf(wasPowered, wasMissing, hadBusStop, hadTourBusStop);
+      if (st === 'bike_share_dock' && wasPowered !== false && !(t.buildProgress < 80)) {
+        paintBikeShareDock(bikeShareMask, x, y);
+      }
       if (t.roadConnected !== false) t.roadConnected = false;
       if (t.trafficLoad !== 0) t.trafficLoad = 0;
       if (wasPowered !== false) t.powered = false;
@@ -6091,7 +6095,7 @@ export function evaluateCitySystems(
   }
 
   // Sync automatic Shinkansen/TGV bullet-rail corridors onto transitLines before coverage & transfer hub passes
-  const hsrSync = computeAutoHsrLines(ctx, preservedCustomLines);
+  const hsrSync = computeAutoHsrLines(ctx, preservedCustomLines, ownedTiles);
   borderHsrLinksByCiv = hsrSync.borderHsrLinksByCiv;
   for (const hl of hsrSync.lines) {
     const prevHsr = prevLinesById.get(hl.id);
@@ -7066,7 +7070,7 @@ export function evaluateCitySystems(
     }
   }
 
-  const microSummaryByCiv = computeAllCivMicroMobilitySavings(tiles);
+  const microSummaryByCiv = computeAllCivMicroMobilitySavings(ownedTiles);
   for (const civ of ctx.civs) {
     if (!civ.isAlive) continue;
     const acc = accumMap.get(civ.id)!;
