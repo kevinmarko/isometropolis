@@ -1,3 +1,7 @@
+import { browserStorage, createSaveStorageController } from './app/saveStorage.ts';
+import { createLineBuilderController } from './app/lineBuilderController.ts';
+import { createStampSessionsController } from './app/stampSessions.ts';
+import { createCameraAndInspectController } from './app/cameraAndInspect.ts';
 import { openArchitectureCatalog } from './ui/architectureCatalog.ts';
 import {
   ACHIEVEMENT_STORAGE_KEY,
@@ -9,13 +13,8 @@ import { formatAchievementToastText } from './ui/achievementsView.ts';
 // [feat-budget-emergency]
 import type { ServiceFundingId } from './types.ts';
 // [/feat-budget-emergency]
-import { canLotRedesign, describeLotDesign } from './render3d/buildings/designCatalog.ts';
-import { getMultiTileSize } from './sim/constants.ts';
-// [feat-worldgen-terraform]
 import { isSculptTool } from './sim/terraformBrushes.ts';
 // [/feat-worldgen-terraform]
-import { effectiveDesignSeed } from './sim/designSeed.ts';
-import { tileStyleEra } from './render/styleEra.ts';
 import { openLotDesignPicker } from './ui/lotDesignPicker.ts';
 import { startIncident } from './sim/incidents.ts';
 import { startCityEvent } from './sim/events.ts';
@@ -26,54 +25,40 @@ import { stampStructure } from './sim/stampStructure.ts'; // [feat-living-waterf
 import { stampCleanTechDemo } from './sim/cleanTech/demo.ts';
 import { computeAirportTier } from './sim/aviation.ts';
 // [/feat-aviation]
-import type { AdaptiveReuseChoice, CityEventKind, CustomCoasterDesign, DisasterResponseChoice, PlacementSynergy, Season, TelegraphedDisasterKind, ThemeParkMiniGameData, UnitAgent } from './types.ts';
+import type { AdaptiveReuseChoice, CityEventKind, CustomCoasterDesign, DisasterResponseChoice, PlacementSynergy, Season, TelegraphedDisasterKind } from './types.ts';
 import { compositeTiltShift, effectivePhotoViewYaw, formatPhotoSunTime } from './ui/photoPostcard.ts';
 import { evaluatePlacementSynergy } from './sim/placementSynergy.ts';
 import {
   addDraftItem,
-  evaluateDraftPlan,
   isDraftableTool,
   removeDraftAt,
-  stageBlueprintIntoDraft,
   toDraftCorridorSpec,
   undoLastDraftItem,
 } from './sim/draftPlan.ts';
-import { CoasterDesignerModal } from './ui/coasterDesignerModal.ts';
 import { SoundEngine } from './audio.ts';
 import { CASINO_THEME_DEFS } from './sim/nightlife.ts';
 import {
   centerCameraOnTile,
   clampZoom,
   getCameraRotation,
-  getCompassHeadingLabel,
   inBounds,
-  rotateCameraBy,
   screenToTileElevated,
   tileToScreenElevated,
   zoomAtScreenPoint,
   setCloseZoomAllowed,
 } from './render/isoMath.ts';
 import { renderMinimap, setLandValueSubMode as setMinimapLandValueSubMode } from './render/minimap.ts';
-import { FollowCamController } from './render/followCam.ts';
 import { clearRouteQueryCache } from './render/routeQuery.ts';
 import {
   getTerrainMeshCache,
   renderWorld,
   resolveAutoPreviewRotation,
-  type LineBuilderOverlayState,
   type SmartFixMark,
 } from './render/sprites.ts';
-import { TRANSIT_LINE_COLOR_SWATCHES, transitLineColor } from './render3d/dynamic/transitService.ts';
 import { isRotateKeyBlockedTarget } from './ui/keyboardFocus.ts';
 import { subwayCurveViewAction } from './ui/subwayCurveView.ts';
 import { recommendSmartToolForTile } from './sim/smartTools.ts';
-import {
-  MAP_PRESET_LABELS,
-  createSaveSlots,
-  type SaveResult,
-  type SlotMeta,
-  type StorageLike,
-} from './sim/saveSlots.ts';
+import { MAP_PRESET_LABELS } from './sim/saveSlots.ts';
 import { locateSmartFixTarget } from './sim/smartFixTarget.ts';
 import type { ProblemKind } from './sim/problemSpots.ts';
 import {
@@ -94,14 +79,11 @@ import {
   CANAL_STYLE_DEFS,
   PARK_CAP_STYLE_DEFS,
   ROAD_STYLE_ORDER,
-  STRUCTURE_DEFS,
   TOOL_DEFS,
   WAR_RELIC_DEFS,
   isCombatUnitRole,
-  isViaductStation,
   MAX_ERA,
 } from './sim/constants.ts';
-import { WorldState } from './sim/engine.ts';
 import { isRoadStampTool, previewRoadStamp } from './sim/roadStamps.ts';
 import { bridgeKindProblem } from './sim/roadPlanner.ts';
 import { createShowcaseMetropolis } from './sim/showcaseCity.ts';
@@ -131,7 +113,6 @@ import {
   StructureType,
   SurveyGridMode,
   TILE_H,
-  Tile,
   ToolId,
   ToolPreviewDetails,
   TransitMode,
@@ -179,23 +160,6 @@ import {
   skybridgeFootprintAt,
 } from './sim/cleanTech/skybridge.ts';
 import { reuseLotCoords } from './sim/cleanTech/adaptiveReuse.ts';
-import { BlueprintLibrary, BlueprintPanel, browserStorage as blueprintStorage } from './ui/blueprintPanel.ts';
-import {
-  IDENTITY_TRANSFORM,
-  MAX_CAPTURE_SIDE,
-  applyStamp,
-  captureBlueprint,
-  describeValidation,
-  mirrorBlueprint,
-  originForCursor,
-  rotateBlueprint,
-  transformedBlueprint,
-  validateStamp,
-  type Blueprint,
-  type BlueprintAxis,
-  type StampValidation,
-  type TileRect,
-} from './sim/blueprints.ts';
 // [/feat-blueprints]
 // [feat-district-identity]
 import { openDistrictRename } from './ui/districtRenameBox.ts';
@@ -204,24 +168,17 @@ import { districtSpecBlocker } from './sim/districtIdentity.ts';
 import { CurvePreview3D } from './render3d/curvePreview3d.ts';
 import { findNetworkGaps } from './sim/networkDiagnostics.ts';
 import { TransitLineOverlay3D } from './render3d/transitOverlay3d.ts';
-import { BuildingHighlight, footprintOf, isInspectableBuilding } from './render3d/inspectHighlight.ts';
-import { ROTATION_TWEEN_MS, RotationTween, pickGroundAtScreen, shortestRotationSteps, tweenedCamera, type GroundOffset } from './render3d/cameraTween.ts';
+import { pickGroundAtScreen, shortestRotationSteps, tweenedCamera, type GroundOffset } from './render3d/cameraTween.ts';
 import { WATER_Y, groundHeightAt } from './render3d/coords3d.ts';
 import { getRoadDeckHeightAt } from './render3d/roads/splines.ts';
 import { maxSurfaceHeight, surfaceHeightSampler, terrainSurfaceHeightAt } from './render3d/terrainField.ts';
-import { OrthographicCamera, Vector3, type Object3D } from 'three';
+import { OrthographicCamera, Vector3 } from 'three';
 import { cameraLookTarget } from './render3d/isoCamera.ts';
-import { pickDynamicAt, trackDynamic, prettyKind, worldToScreen } from './render3d/dynamicPicker.ts';
+import { worldToScreen } from './render3d/dynamicPicker.ts';
 import { ModalsController, type ModalsDependencies } from './ui/modals.ts';
 import { MapGeneratorModal } from './ui/mapGeneratorModal.ts';
-import { ThemeParkMinigameStudio } from './ui/themeParkMinigameModal.ts';
 import { isDockTab, mountDockTabs } from './ui/dockTabs.ts';
 import { OUTLINE_RING_RADIUS, outlineKeys, ringTileKeys } from './ui/problemsModel.ts';
-import {
-  compileMiniParkBlueprint,
-  type CompiledParkBlueprint,
-  type MiniParkCellKind,
-} from './sim/themeParkMinigame.ts';
 import './style.css';
 import { setElementsIndexEnabled } from './sim/elements.ts';
 import { TRUSTED_CENSUS_MAX_AGE_S, setRealtimeCensusMaxAge } from './sim/structureCensus.ts';
@@ -232,8 +189,6 @@ import { TRUSTED_CENSUS_MAX_AGE_S, setRealtimeCensusMaxAge } from './sim/structu
 setElementsIndexEnabled(true);
 setRealtimeCensusMaxAge(TRUSTED_CENSUS_MAX_AGE_S);
 
-/** The single autosave older builds wrote; moved into a saved-game slot on first start (see sim/saveSlots.ts). */
-const STORAGE_KEY = 'isometropolis_autosave_v9';
 const PROBLEM_BADGES_KEY = 'isopantheon_problem_badges_v1';
 
 initModernWebFallbacks();
@@ -273,198 +228,8 @@ setCloseZoomAllowed(true);
 
 const sound = new SoundEngine();
 const hud = new HudView();
-let activeThemeParkStamp: {
-  design: ThemeParkMiniGameData;
-  grid: MiniParkCellKind[][];
-  rot: 0 | 1 | 2 | 3;
-  plan: CompiledParkBlueprint;
-} | null = null;
-
-let activeCustomCoasterStamp: {
-  design: CustomCoasterDesign;
-  rot: 0 | 1 | 2 | 3;
-} | null = null;
-
-function syncCustomCoasterStampBanner(): void {
-  if (!activeCustomCoasterStamp) return;
-  const { design, rot } = activeCustomCoasterStamp;
-  const nameEl = document.getElementById('banner-tool-name');
-  const descEl = document.getElementById('banner-tool-desc');
-  const def = STRUCTURE_DEFS.roller_coaster;
-  const costText = state.infiniteMana ? 'Free (Inf. Mana)' : `${def.woodCost}🪵 ${def.stoneCost}🪨 ${def.goldCost}🪙`;
-  if (nameEl) nameEl.textContent = `🎢 Place Custom Coaster: ${design.name} (4×4 · ${rot * 90}°)`;
-  if (descEl) {
-    descEl.textContent = `Custom 3D Roller Coaster (${costText}) — Click flat open land to construct · Press R to rotate · Esc or Right-click to cancel`;
-  }
-}
-
-function armCustomCoasterStamp(design: CustomCoasterDesign): void {
-  if (isPlacingDrag || isBoxSelecting) cancelPointerGestures(false);
-  if (lineBuilderSession) closeLineBuilder();
-  activeThemeParkStamp = null;
-  // [feat-blueprints]
-  cancelBlueprintModes(true);
-  // [/feat-blueprints]
-  syncDraftPlanUI();
-  activeCustomCoasterStamp = { design: { ...design }, rot: 0 };
-  syncCustomCoasterStampBanner();
-  canvas.style.cursor = 'crosshair';
-  const clearBtnFocus = () => {
-    const el = document.activeElement as HTMLElement | null;
-    if (el && el !== document.body && el !== canvas) el.blur();
-  };
-  clearBtnFocus();
-  requestAnimationFrame(clearBtnFocus);
-  updatePreview();
-  hud.announce(`Armed Custom 3D Coaster "${design.name}" (4×4). Click flat land to build, or press R to rotate.`);
-  sound.playClick();
-}
-
-function cancelCustomCoasterStamp(silent = false): void {
-  if (!activeCustomCoasterStamp) return;
-  activeCustomCoasterStamp = null;
-  hud.syncToolSelection(activeTool, state);
-  canvas.style.cursor = toolCursor();
-  updatePreview();
-  if (!silent) {
-    hud.announce('Cancelled Custom Coaster placement.');
-    sound.playClick();
-  }
-}
-
-function rotateCustomCoasterStamp(): void {
-  if (!activeCustomCoasterStamp) return;
-  const nextRot = (((activeCustomCoasterStamp.rot + 1) % 4) as 0 | 1 | 2 | 3);
-  activeCustomCoasterStamp.rot = nextRot;
-  syncCustomCoasterStampBanner();
-  updatePreview();
-  hud.announce(`Rotated Custom Coaster (${nextRot * 90}°)`);
-  sound.playClick();
-}
-
-function syncThemeParkStampBanner(): void {
-  if (!activeThemeParkStamp) return;
-  const { plan, rot } = activeThemeParkStamp;
-  const nameEl = document.getElementById('banner-tool-name');
-  const descEl = document.getElementById('banner-tool-desc');
-  const costText = state.infiniteMana
-    ? 'Free (Inf. Mana)'
-    : `${plan.woodCost}🪵 ${plan.stoneCost}🪨 ${plan.goldCost}🪙`;
-  if (nameEl) nameEl.textContent = `🏗️ Place Mini-Park Blueprint (${plan.width}×${plan.height} · ${rot * 90}°)`;
-  if (descEl) {
-    descEl.textContent = `${plan.attractionsLabel} (${costText}) — Click flat open land to construct · Press R to rotate · Esc or Right-click to cancel`;
-  }
-}
-
-function armThemeParkStamp(design: ThemeParkMiniGameData, grid: MiniParkCellKind[][]): void {
-  if (isPlacingDrag || isBoxSelecting) cancelPointerGestures(false);
-  if (lineBuilderSession) closeLineBuilder();
-  // [feat-blueprints]
-  cancelBlueprintModes(true);
-  // [/feat-blueprints]
-  syncDraftPlanUI();
-  const plan = compileMiniParkBlueprint(grid, 0);
-  activeThemeParkStamp = { design, grid, rot: 0, plan };
-  syncThemeParkStampBanner();
-  canvas.style.cursor = 'crosshair';
-  // Native <dialog>.close() returns focus to the button that opened it; clear it so R / WASD / Esc work right away.
-  const clearBtnFocus = () => {
-    const el = document.activeElement as HTMLElement | null;
-    if (el && el !== document.body && el !== canvas) el.blur();
-  };
-  clearBtnFocus();
-  requestAnimationFrame(clearBtnFocus);
-  updatePreview();
-  hud.announce(`Armed Mini-Park Blueprint (${plan.width}×${plan.height}). Click open flat land to build, or press R to rotate.`);
-  sound.playClick();
-}
-
-function cancelThemeParkStamp(silent = false): void {
-  if (!activeThemeParkStamp) return;
-  activeThemeParkStamp = null;
-  hud.syncToolSelection(activeTool, state);
-  canvas.style.cursor = toolCursor();
-  updatePreview();
-  if (!silent) {
-    hud.announce('Cancelled Mini-Park Blueprint placement.');
-    sound.playClick();
-  }
-}
-
-function rotateThemeParkStamp(): void {
-  if (!activeThemeParkStamp) return;
-  const nextRot = (((activeThemeParkStamp.rot + 1) % 4) as 0 | 1 | 2 | 3);
-  activeThemeParkStamp.rot = nextRot;
-  activeThemeParkStamp.plan = compileMiniParkBlueprint(activeThemeParkStamp.grid, nextRot);
-  syncThemeParkStampBanner();
-  updatePreview();
-  hud.announce(`Rotated Mini-Park Blueprint (${nextRot * 90}°)`);
-  sound.playClick();
-}
-
-// [feat-blueprints]
-/**
- * Blueprints (sim/blueprints.ts): the saved library, the stamp being placed, and the area-capture drag. Stamp keys
- * (Q/E turn, X/Y flip, M mirrored pair, Esc cancel) only act while a stamp is armed, so no other tool changes.
- */
-const blueprintLibrary = new BlueprintLibrary(blueprintStorage());
-blueprintLibrary.load();
-const blueprintPanel = new BlueprintPanel({
-  library: blueprintLibrary,
-  onStartCapture: () => armBlueprintCapture(),
-  onStartStamp: (bp, symmetry) => armBlueprintStamp(bp, symmetry),
-  onStageToDraft: (bp) => {
-    if (blueprintsActive()) cancelBlueprintModes(true);
-    state.draftPlan.active = true;
-    const look = renderer3d ? cameraLookTarget(cam) : null;
-    const rawX = Math.floor(look?.x ?? MAP_SIZE / 2) - Math.floor(bp.width / 2);
-    const rawY = Math.floor(look?.z ?? MAP_SIZE / 2) - Math.floor(bp.height / 2);
-    const maxX = Math.max(0, MAP_SIZE - bp.width);
-    const maxY = Math.max(0, MAP_SIZE - bp.height);
-    const origin = {
-      x: Math.max(0, Math.min(maxX, rawX)),
-      y: Math.max(0, Math.min(maxY, rawY)),
-    };
-    const staged = stageBlueprintIntoDraft(state.draftPlan, bp, origin);
-    hasUnsavedChanges = true;
-    syncDraftPlanUI();
-    hud.announce(`Staged ${staged} ghost piece(s) from "${bp.name}" into Master Plan at (${origin.x}, ${origin.y}).`);
-    sound.playClick();
-  },
-  announce: (m) => hud.announce(m),
-  playClick: () => sound.playClick(),
-});
-interface BlueprintStampSession {
-  /** The blueprint as saved. */
-  bp: Blueprint;
-  /** The blueprint as the player has turned and flipped it so far (before any mirrored pair). */
-  shown: Blueprint;
-  symmetry: BlueprintAxis | null;
-  /** Bumped on every change, so the preview is only recomputed when something moved. */
-  rev: number;
-  validation: StampValidation | null;
-  cacheKey: string;
-}
-let activeBlueprintStamp: BlueprintStampSession | null = null;
-let blueprintCapture: { anchor: Coord | null; end: Coord | null; dragging: boolean } | null = null;
-/** What the 3D ghost should show; a new object only when it changes (the ghost rebuilds by identity). */
-let blueprintGhostInput: GhostInput | null = null;
 let blueprintGhost3d: BlueprintGhost3D | null = null;
-let blueprintCaptureKey = '';
-let draftPlanGhostInput: GhostInput | null = null;
 let draftPlanGhost3d: BlueprintGhost3D | null = null;
-let lastDraftAffordable = false;
-
-function syncDraftPlanUI(): void {
-  const evalRes = evaluateDraftPlan(state, state.draftPlan);
-  const nowReady = evalRes.itemCount > 0 && evalRes.affordable;
-  if (nowReady && !lastDraftAffordable && state.draftPlan.items.length > 0) {
-    hud.announce('✅ Funds ready! Your Master Plan can now be committed in one click.');
-  }
-  lastDraftAffordable = nowReady;
-  hud.syncDraftPlanBar(state, evalRes);
-  draftPlanGhostInput = evalRes.ghostTiles.length > 0 ? { tiles: evalRes.ghostTiles, outline: null } : null;
-}
 
 function closeAllPopovers(except?: HTMLElement | null): void {
   const selectors =
@@ -487,383 +252,126 @@ function refreshCityHallIfOpen(): void {
   }
 }
 
-function toggleDraftPlanMode(force?: boolean): void {
-  const next = force !== undefined ? force : !state.draftPlan.active;
-  if (next && blueprintsActive()) cancelBlueprintModes(true);
-  if (next) closeAllPopovers();
-  state.draftPlan.active = next;
-  syncDraftPlanUI();
-  hud.announce(
-    next
-      ? 'Master Plan Ghost Mode ON — sketch roads, transit, zones & buildings without spending funds yet.'
-      : 'Master Plan Ghost Mode paused (staged ghosts remain until committed or cleared).'
-  );
-  sound.playClick();
-}
-
-function blueprintsActive(): boolean {
-  return activeBlueprintStamp !== null || blueprintCapture !== null;
-}
-
-/** Whether the city can pay `c` right now (same rule as the stamp check's shortfall). */
-// [review-fix] U1
-function blueprintAffordableNow(c: StampValidation['cost']): boolean {
-  if (state.infiniteMana) return true;
-  const civ = state.getChosenCiv();
-  return c.gold <= civ.gold && c.wood <= civ.wood && c.stone <= civ.stone && c.faith <= state.faith;
-}
-
-/** The blueprint with the mirrored pair applied: what a click would stamp. */
-function blueprintStampShape(s: BlueprintStampSession): Blueprint {
-  return transformedBlueprint(s.shown, { ...IDENTITY_TRANSFORM, symmetry: s.symmetry });
-}
-
-function cancelBlueprintModes(silent: boolean): void {
-  if (!blueprintsActive()) return;
-  const wasStamp = activeBlueprintStamp !== null;
-  activeBlueprintStamp = null;
-  blueprintCapture = null;
-  blueprintGhostInput = null;
-  blueprintCaptureKey = '';
-  previewTiles = [];
-  previewDetails = null;
-  previewLabel = '';
-  previewSynergy = null;
-  hud.syncToolSelection(activeTool, state);
-  canvas.style.cursor = toolCursor();
-  updatePreview();
-  if (!silent) {
-    hud.announce(wasStamp ? 'Cancelled the blueprint stamp.' : 'Cancelled the blueprint capture.');
-    sound.playClick();
-  }
-}
-
-function armBlueprintStamp(bp: Blueprint, symmetry: BlueprintAxis | null): void {
-  if (isPlacingDrag || isBoxSelecting) cancelPointerGestures(false);
-  if (lineBuilderSession) closeLineBuilder();
-  activeThemeParkStamp = null;
-  activeCustomCoasterStamp = null;
-  blueprintCapture = null;
-  blueprintGhostInput = null;
-  activeBlueprintStamp = { bp, shown: bp, symmetry, rev: 0, validation: null, cacheKey: '' };
-  canvas.style.cursor = 'crosshair';
-  const clearBtnFocus = () => {
-    const el = document.activeElement as HTMLElement | null;
-    if (el && el !== document.body && el !== canvas) el.blur();
-  };
-  clearBtnFocus();
-  requestAnimationFrame(clearBtnFocus);
-  updatePreview();
-  hud.announce(`Armed blueprint "${bp.name}". Click to stamp it. Q and E turn it, X and Y flip it, M adds its mirror image, Esc cancels.`);
-  sound.playClick();
-}
-
-function armBlueprintCapture(): void {
-  if (isPlacingDrag || isBoxSelecting) cancelPointerGestures(false);
-  if (lineBuilderSession) closeLineBuilder();
-  activeThemeParkStamp = null;
-  activeCustomCoasterStamp = null;
-  activeBlueprintStamp = null;
-  blueprintCapture = { anchor: null, end: null, dragging: false };
-  blueprintGhostInput = null;
-  blueprintCaptureKey = '';
-  canvas.style.cursor = 'crosshair';
-  updatePreview();
-  hud.announce(`Drag across your city to pick the area to copy (up to ${MAX_CAPTURE_SIDE} by ${MAX_CAPTURE_SIDE} tiles). Esc cancels.`);
-  sound.playClick();
-}
-
-function syncBlueprintBanner(text: string): void {
-  const nameEl = document.getElementById('banner-tool-name');
-  const descEl = document.getElementById('banner-tool-desc');
-  if (nameEl) {
-    nameEl.textContent = activeBlueprintStamp
-      ? `📐 Stamp: ${activeBlueprintStamp.bp.name}${activeBlueprintStamp.symmetry ? ' (mirrored pair)' : ''}`
-      : '📐 Capture a blueprint';
-  }
-  if (descEl) descEl.textContent = text;
-}
-
-/** Rebuild the stamp preview (cost banner and 3D ghost) for the current cursor tile; cheap when nothing changed. */
-function updateBlueprintPreview(): void {
-  previewTiles = [];
-  previewCostFaith = 0;
-  currentCorridorPlan = null;
-  const cap = blueprintCapture;
-  if (cap) {
-    previewLabel = '';
-    previewDetails = null;
-    const a = cap.anchor ?? hoverTile;
-    const b = cap.dragging ? (hoverTile ?? cap.end ?? a) : a;
-    if (cap.dragging && hoverTile) cap.end = { ...hoverTile };
-    if (!a || !b) {
-      blueprintGhostInput = null;
-      syncBlueprintBanner('Drag across your city to pick the area to copy. Esc or right-click cancels.');
-      return;
-    }
-    const x0 = Math.min(a.x, b.x);
-    const y0 = Math.min(a.y, b.y);
-    const w = Math.abs(a.x - b.x) + 1;
-    const h = Math.abs(a.y - b.y) + 1;
-    const tooBig = w > MAX_CAPTURE_SIDE || h > MAX_CAPTURE_SIDE;
-    const key = `c${x0},${y0},${w},${h}`;
-    if (!blueprintGhostInput || blueprintCaptureKey !== key) {
-      const tilesOut: GhostInput['tiles'] = [];
-      for (let y = y0; y < y0 + h; y++) {
-        for (let x = x0; x < x0 + w; x++) if (inBounds(x, y)) tilesOut.push({ x, y, state: tooBig ? 'blocked' : 'select' });
-      }
-      blueprintCaptureKey = key;
-      blueprintGhostInput = { tiles: tilesOut, outline: { x: x0, y: y0, w, h } };
-    }
-    syncBlueprintBanner(
-      tooBig
-        ? `That area is ${w} by ${h}: too big. Keep it within ${MAX_CAPTURE_SIDE} by ${MAX_CAPTURE_SIDE} tiles.`
-        : `Area ${w} by ${h}. Release to copy it. Esc or right-click cancels.`
-    );
-    return;
-  }
-  const s = activeBlueprintStamp;
-  if (!s) return;
-  if (!hoverTile) {
-    blueprintGhostInput = null;
-    s.validation = null;
-    s.cacheKey = '';
-    previewLabel = '';
-    previewDetails = null;
-    // [review-fix] U1: replace the old tool's banner ("Inspect World ...") straight away, not on the first mouse move
-    syncBlueprintBanner('Move over the map to place it. Click to stamp · Q/E turn · X/Y flip · M mirrored pair · Esc or right-click cancels');
-    return;
-  }
-  const shape = blueprintStampShape(s);
-  const origin = originForCursor(shape, hoverTile);
-  const key = `${origin.x},${origin.y}|${s.rev}|${s.symmetry ?? ''}|${state.renderDirtyVersion}|${state.chosenCivId}`;
-  // [review-fix] U1: the key ignores gold, so also redo the check when what the player can afford has flipped
-  if (s.cacheKey !== key || !s.validation || !blueprintGhostInput || blueprintAffordableNow(s.validation.cost) !== s.validation.affordable) {
-    s.cacheKey = key;
-    const v = validateStamp(state, shape, origin, state.chosenCivId);
-    s.validation = v;
-    const tilesOut: GhostInput['tiles'] = [];
-    for (const t of v.tiles) {
-      if (!inBounds(t.x, t.y)) continue;
-      tilesOut.push({ x: t.x, y: t.y, state: !t.ok ? 'blocked' : t.noop ? 'noop' : 'ok' });
-    }
-    blueprintGhostInput = { tiles: tilesOut, outline: { x: origin.x, y: origin.y, w: shape.width, h: shape.height } };
-  }
-  const v = s.validation!;
-  const free = state.infiniteMana;
-  previewLabel = v.canStamp ? `📐 ${describeValidation(v)}` : `⚠️ ${describeValidation(v)}`;
-  previewDetails = {
-    totalFaith: free ? 0 : v.cost.faith,
-    woodCost: free ? 0 : v.cost.wood,
-    stoneCost: free ? 0 : v.cost.stone,
-    goldCost: free ? 0 : v.cost.gold,
-    housingDelta: 0,
-    jobsDelta: 0,
-    validTiles: v.okTiles,
-    label: previewLabel,
-  };
-  const costText = free
-    ? 'Free (Inf. Mana)'
-    : `${v.cost.gold} gold, ${v.cost.stone} stone, ${v.cost.wood} wood`;
-  // [review-fix] U1: name the most common block reason; and when nothing can be built say so instead of "(0 gold, ...). Click to stamp"
-  const topBlock = (v.blockedReasons[0]?.reason ?? '').split(/[.!]\s/)[0].replace(/[.!\s]+$/, '');
-  const keys = 'Q/E turn · X/Y flip · M mirrored pair · Esc or right-click cancels';
-  if (v.canStamp) {
-    const why = v.blockedTiles > 0 && topBlock ? `, mostly: ${topBlock}` : '';
-    syncBlueprintBanner(`${describeValidation(v)}${why} (${costText}). Click to stamp · ${keys}`);
-  } else if (v.okTiles === 0 && v.noopTiles === 0) {
-    syncBlueprintBanner(`Nothing here can be built${topBlock ? `: ${topBlock}` : ''}. ${keys}`);
-  } else {
-    syncBlueprintBanner(`${describeValidation(v).replace(/\s*Nothing was built\.?$/, '')} · ${keys}`);
-  }
-}
-
-function commitBlueprintStamp(): void {
-  const s = activeBlueprintStamp;
-  if (!s || !hoverTile) return;
-  const shape = blueprintStampShape(s);
-  const origin = originForCursor(shape, hoverTile);
-  const res = applyStamp(state, shape, origin, state.chosenCivId, { label: `Blueprint: ${s.bp.name}` });
-  if (!res.ok) {
-    hud.announceFailure(res.message);
-    sound.playAlert();
-    return;
-  }
-  hasUnsavedChanges = true;
-  pendingInteractiveCommit = true;
-  renderer3d?.markInteractiveCommit();
-  sound.playPlace(Math.max(1, res.placedTiles));
-  hud.updateMetrics(state, true);
-  refreshInspector();
-  s.cacheKey = '';
-  updatePreview();
-  hud.announce(res.message);
-  hud.showToast(res.message, 3600);
-}
-
-function finishBlueprintCapture(): void {
-  const cap = blueprintCapture;
-  if (!cap || !cap.anchor) return;
-  const b = cap.end ?? cap.anchor;
-  const rect: TileRect = {
-    x: Math.min(cap.anchor.x, b.x),
-    y: Math.min(cap.anchor.y, b.y),
-    w: Math.abs(cap.anchor.x - b.x) + 1,
-    h: Math.abs(cap.anchor.y - b.y) + 1,
-  };
-  blueprintCapture = null;
-  blueprintGhostInput = null;
-  blueprintCaptureKey = '';
-  canvas.style.cursor = toolCursor();
-  hud.syncToolSelection(activeTool, state);
-  updatePreview();
-  const result = captureBlueprint(state, rect, state.chosenCivId, {
-    name: `Block ${blueprintLibrary.size + 1}`,
-    createdAt: Date.now(),
-  });
-  if (!result.ok) {
-    hud.announceFailure(result.summary);
-    sound.playAlert();
-  } else {
-    sound.playBlessing();
-  }
-  // [review-fix] U1: open the result on the next tick, not inside the pointerup/click that ended the drag (that click used
-  // to light-dismiss the dialog about a second later, so the player never saw "Copied N tiles" or the name box).
-  window.setTimeout(() => blueprintPanel.showCapture(result), 60);
-}
-
-/** Stamp keys. Returns true when the key was a blueprint key (only while a stamp is armed). */
-function handleBlueprintKey(e: KeyboardEvent): boolean {
-  if (!blueprintsActive()) return false;
-  if (e.key === 'Escape') {
-    e.preventDefault();
-    cancelBlueprintModes(false);
-    return true;
-  }
-  const s = activeBlueprintStamp;
-  if (!s || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return false;
-  const k = e.key.toUpperCase();
-  if (k === 'Q' || k === 'E') {
-    s.shown = rotateBlueprint(s.shown, k === 'E' ? 1 : -1);
-    hud.announce(k === 'E' ? 'Turned the blueprint right.' : 'Turned the blueprint left.');
-  } else if (k === 'X' || k === 'Y') {
-    s.shown = mirrorBlueprint(s.shown, k === 'X' ? 'x' : 'y');
-    hud.announce(k === 'X' ? 'Flipped the blueprint left to right.' : 'Flipped the blueprint top to bottom.');
-  } else if (k === 'M') {
-    s.symmetry = s.symmetry === null ? 'x' : s.symmetry === 'x' ? 'y' : null;
-    hud.announce(
-      s.symmetry === null
-        ? 'Stamping the blueprint on its own.'
-        : s.symmetry === 'x'
-          ? 'Stamping the blueprint with its mirror image on the right.'
-          : 'Stamping the blueprint with its mirror image below.'
-    );
-  } else {
-    return false;
-  }
-  e.preventDefault();
-  s.rev++;
-  sound.playClick();
-  updatePreview();
-  return true;
-}
-// [/feat-blueprints]
-
-const coasterDesigner = new CoasterDesignerModal({
+const saveStorage = createSaveStorageController({
   getState: () => state,
-  onUpdateExisting: (coord, design) => {
-    const res = state.applyCustomCoasterDesign(coord.x, coord.y, design);
-    if (!res.ok) return { ok: false, reason: res.reason };
-    hasUnsavedChanges = true;
-    pendingInteractiveCommit = true;
-    hud.updateMetrics(state, true);
-    refreshInspector();
-    refreshCityHallIfOpen();
-    const msg = `🎢 Updated 3D Coaster to "${design.name}"!`;
-    hud.announce(msg);
-    hud.showToast(msg, 3400);
-    return { ok: true, summary: msg };
+  setState: (next) => {
+    state = next;
   },
-  onStartPlaceOnMap: (design) => {
-    const cd = document.getElementById('city-dialog') as HTMLDialogElement | null;
-    if (cd?.open) cd.close();
-    armCustomCoasterStamp(design);
-  },
-  playClick: () => sound.playClick(),
-  playSuccess: () => sound.playBlessing(),
-  playAlert: () => sound.playAlert(),
+  getCam: () => cam,
+  getHud: () => hud,
+  getSound: () => sound,
+  getRouteQueryActive: () => routeQueryActive,
+  settleWorldTick: () => settleWorldTick(),
+  resetUiForNewWorld: () => resetUiForNewWorld(),
+  syncHudPlannerToggles: () => syncHudPlannerToggles(),
+  maybeOpenPendingDilemma: () => maybeOpenPendingDilemma(),
 });
 
-const themeParkStudio = new ThemeParkMinigameStudio({
+const markUnsaved = (): void => saveStorage.setHasUnsavedChanges(true);
+const saveWorld = saveStorage.saveWorld;
+const flushBeforeWorldSwap = saveStorage.flushBeforeWorldSwap;
+const loadWorldFromSlot = saveStorage.loadWorldFromSlot;
+const exportSlotToFile = saveStorage.exportSlotToFile;
+const importSlotFromFile = saveStorage.importSlotFromFile;
+const scheduleBackgroundAutosave = saveStorage.scheduleBackgroundAutosave;
+
+const stamps = createStampSessionsController({
   getState: () => state,
-  onApplied: (design) => {
-    hasUnsavedChanges = true;
-    hud.updateMetrics(state, true);
-    refreshInspector();
-    refreshCityHallIfOpen();
-    hud.announce(`Mini-Park Blueprint (★${design.stars} · ${design.rating}/100) applied to 3D city!`);
+  getCam: () => cam,
+  getCanvas: () => canvas,
+  getRenderer3d: () => renderer3d,
+  getHud: () => hud,
+  getSound: () => sound,
+  getActiveTool: () => activeTool,
+  getHoverTile: () => hoverTile,
+  isDraggingOrBoxSelecting: () => isPlacingDrag || isBoxSelecting,
+  cancelPointerGestures: (includePan) => cancelPointerGestures(includePan),
+  closeLineBuilder: () => closeLineBuilder(),
+  closeAllPopovers: (except) => closeAllPopovers(except),
+  toolCursor: () => toolCursor(),
+  updatePreview: () => updatePreview(),
+  refreshInspector: () => refreshInspector(),
+  refreshCityHallIfOpen: () => refreshCityHallIfOpen(),
+  setSelectedTile: (c) => {
+    selectedTile = c;
   },
-  onStartMapPlace: (design, grid) => {
-    const cd = document.getElementById('city-dialog') as HTMLDialogElement | null;
-    if (cd?.open) cd.close();
-    armThemeParkStamp(design, grid);
-  },
-  onAutoBuild: (design) => {
-    const cd = document.getElementById('city-dialog') as HTMLDialogElement | null;
-    if (cd?.open) cd.close();
-    const civ = state.getChosenCiv();
-    const res = state.autoBuildThemeParkBlueprint(civ.id, design);
-    if (!res.ok) {
-      return { ok: false, reason: res.reason };
-    }
-    activeThemeParkStamp = null;
-    hasUnsavedChanges = true;
+  markUnsaved,
+  markInteractiveCommit: () => {
     pendingInteractiveCommit = true;
-    if (res.center) {
-      centerCameraOnTile(cam, res.center.x + 0.5, res.center.y + 0.5);
-      cam.zoom = Math.max(cam.zoom, 1.5);
-    }
-    if (res.focusTile) {
-      selectedTile = { ...res.focusTile };
-    }
-    hud.updateMetrics(state, true);
-    refreshInspector();
-    refreshCityHallIfOpen();
-    updatePreview();
-    requestAnimationFrame(() => {
-      const el = document.activeElement as HTMLElement | null;
-      if (el && el !== document.body && el !== canvas) el.blur();
-    });
-    sound.playBlessing();
-    const roadNote = res.roadConnectedTiles > 0 ? ' + street link' : '';
-    const msg = `⚡ Built Mini-Park Blueprint (${res.placedCount} structures${roadNote}) in ${civ.name}!`;
-    hud.announce(msg);
-    hud.showToast(msg, 3800);
-    return { ok: true, summary: msg };
   },
-  playClick: () => sound.playClick(),
-  playSuccess: () => sound.playBlessing(),
-  playAlert: () => sound.playAlert(),
+  setPreviewFromBlueprint: (label, details) => {
+    previewTiles = [];
+    previewCostFaith = 0;
+    currentCorridorPlan = null;
+    previewSynergy = null;
+    previewLabel = label;
+    previewDetails = details;
+  },
 });
 
-let startedFreshShowcase = false; // set by loadInitialWorld (function hoisting) when no autosave exists
-/** Browser storage for saved games; a blocked/unavailable localStorage degrades to "saving fails with a message". */
-function browserStorage(): StorageLike {
-  try {
-    return localStorage;
-  } catch {
-    const no = (): never => {
-      throw new Error('storage unavailable');
-    };
-    return { length: 0, key: no, getItem: no, setItem: no, removeItem: no };
-  }
-}
-const saveSlots = createSaveSlots(browserStorage());
-/** The saved-game slot the running world autosaves into; null until the world has been saved once. */
-let activeSlotId: string | null = null;
-/** Which map the running world came from (a preset or the showcase), recorded with each save for the list. */
-let currentMap: { key?: string; label?: string } = {};
-let state = loadInitialWorld();
+const blueprintPanel = stamps.blueprintPanel;
+const coasterDesigner = stamps.coasterDesigner;
+const themeParkStudio = stamps.themeParkStudio;
+const syncDraftPlanUI = stamps.syncDraftPlanUI;
+const toggleDraftPlanMode = stamps.toggleDraftPlanMode;
+const blueprintsActive = stamps.blueprintsActive;
+const cancelBlueprintModes = stamps.cancelBlueprintModes;
+const updateBlueprintPreview = stamps.updateBlueprintPreview;
+const commitBlueprintStamp = stamps.commitBlueprintStamp;
+const finishBlueprintCapture = stamps.finishBlueprintCapture;
+const handleBlueprintKey = stamps.handleBlueprintKey;
+const cancelCustomCoasterStamp = stamps.cancelCustomCoasterStamp;
+const rotateCustomCoasterStamp = stamps.rotateCustomCoasterStamp;
+const cancelThemeParkStamp = stamps.cancelThemeParkStamp;
+const rotateThemeParkStamp = stamps.rotateThemeParkStamp;
+
+const camCtrl = createCameraAndInspectController({
+  getState: () => state,
+  getCam: () => cam,
+  getViewport: () => ({ w: viewportW, h: viewportH }),
+  getViewLayer: () => viewLayer,
+  getGridMode: () => gridMode,
+  getPhotoMode: () => photoMode,
+  getRenderer3d: () => renderer3d,
+  getHud: () => hud,
+  getUx: () => ux,
+  getSound: () => sound,
+  closeAllPopovers: (except) => closeAllPopovers(except),
+  prefersReducedMotion: () => prefersReducedMotion(),
+});
+
+const rotTween = camCtrl.rotTween;
+const followCam = camCtrl.followCam;
+const flyTo = camCtrl.flyTo;
+const stepFlight = camCtrl.stepFlight;
+const rotateCamera = camCtrl.rotateCamera;
+const resetCameraNorth = camCtrl.resetCameraNorth;
+const syncFollowCamUI = camCtrl.syncFollowCamUI;
+const toggleFollowCam = camCtrl.toggleFollowCam;
+const openBuildingInspect = camCtrl.openBuildingInspect;
+const closeBuildingInspect = camCtrl.closeBuildingInspect;
+const syncBuildingInspectCard = camCtrl.syncBuildingInspectCard;
+const tryFollowSimUnitAt = camCtrl.tryFollowSimUnitAt;
+const tryFollowDynamicAt = camCtrl.tryFollowDynamicAt;
+
+const lineBuilder = createLineBuilderController({
+  getState: () => state,
+  getHoverTile: () => hoverTile,
+  getViewLayer: () => viewLayer,
+  toggleUndergroundMode: (force) => toggleUndergroundMode(force),
+  getUx: () => ux,
+  getHud: () => hud,
+  getSound: () => sound,
+  markUnsaved,
+  refreshInspector: () => refreshInspector(),
+});
+
+const openLineBuilder = lineBuilder.open;
+const closeLineBuilder = lineBuilder.close;
+const getLineBuilderOverlayState = lineBuilder.getOverlayState;
+
+let state = saveStorage.loadInitialWorld();
+const startedFreshShowcase = saveStorage.startedFreshShowcase();
 let activeTool: ToolId = 'inspect';
 let overlay: OverlayMode = 'none';
 let simSpeed: 0 | 1 | 2 | 4 = 1;
@@ -894,7 +402,7 @@ function settleWorldTick(): void {
 function followUpWorldTick(): void {
   const done = state.takeFinishedWorldTick();
   if (!done) return;
-  hasUnsavedChanges = true;
+  markUnsaved();
   if (done.eraAdvanced) {
     sound.playEraAdvance();
     syncBridgeKindToolbar();
@@ -1027,42 +535,21 @@ function syncPhotoModeControls(): void {
   }
 }
 let photoDayTimeOverride: number | null = null;
-const followCam = new FollowCamController();
-let dynamicRootCache: Object3D | null = null;
-/** The cars/people layer root (cached): picking and per-frame tracking walk ~35 pools, not the whole scene. */
-function dynamicRoot(): Object3D | null {
-  if (!renderer3d) return null;
-  if (!dynamicRootCache || dynamicRootCache.parent !== renderer3d.scene) {
-    dynamicRootCache = renderer3d.scene.getObjectByName('dynamic-layer-3d') ?? renderer3d.scene;
-  }
-  return dynamicRootCache;
-}
-followCam.setProceduralTracker((kind, x, z) => {
-  const root = dynamicRoot();
-  return root ? trackDynamic(root, kind, x, z) : null;
-});
 
 // ---- ux-tooling state: smooth rotation, day speed, 3D overlays, click inspection, tour
-const rotTween = new RotationTween();
 const viewOffsetScratch: GroundOffset = { x: 0, z: 0 };
-let rotTweenMs = ROTATION_TWEEN_MS; // debug: __isoDebug.ux.setRotateMs() stretches it for tests
+const unitProjVec = new Vector3();
 let daySpeed = 1;
 let dataOverlays: DataOverlays3D | null = null;
 /** Which trips the 3D traffic heatmap shows (the Traffic Diagnosis lens chips). */
 let trafficLens: TrafficLens = { purpose: 'all', atPeak: false };
 const dataOverlayFlags: DataOverlayFlags = { traffic: false, landValue: false, pollution: false, tourism: false };
 let transitOverlay: TransitLineOverlay3D | null = null;
-let buildingHighlight: BuildingHighlight | null = null;
 /** Smart Fix outline in the 3D scene (draped, depth-tested so buildings occlude it). */
 let smartFixMark3d: SmartFixMark3D | null = null;
 let defenseOverlay3d: DefenseOverlay3D | null = null; // [feat-terrain-combat]
 let curvePreview3d: CurvePreview3D | null = null;
-let inspectedBuilding: { x: number; y: number } | null = null;
-let inspectedBuildingSig = '';
-const unitProjVec = new Vector3();
 let tourDayOverride: number | null = null;
-let wasFollowing = false;
-let flight: { sx: number; sy: number; sz: number; tx: number; ty: number; tz: number; t0: number; dur: number } | null = null;
 let preTourOverlays: DataOverlayFlags | null = null;
 /** Smart Fix outline: where the recommended action belongs. Cleared on a new tool, a new selection or after a while. */
 let smartFixMark: (SmartFixMark & { tool: ToolId; until: number }) | null = null;
@@ -1180,7 +667,7 @@ function pickTileAtScreen(sx: number, sy: number): { tx: number; ty: number } {
       screenToTileElevated(sx, sy - depthPx, state.tiles, cam, viewportW, viewportH, mesh, undefined);
     const lockSubwayPlane =
       activeTool === 'civ_subway' ||
-      lineBuilderSession?.mode === 'metro' ||
+      lineBuilder.getSession()?.mode === 'metro' ||
       (activeTool === 'smite_clear' && isSubwayOnlyFocus());
     if (lockSubwayPlane) {
       return pickAtDepth(SUBWAY_DEPTH_Y * cam.zoom);
@@ -1224,51 +711,6 @@ function pickTileAtScreen(sx: number, sy: number): { tx: number; ty: number } {
     mesh,
     in3D ? (tiles, tx, ty, rot) => surfaceViewTileCorners(mesh, tiles, tx, ty, rot) : undefined
   );
-}
-
-function rotateCamera(deltaSteps: -1 | 1, quiet = false): void {
-  // Cancel any active camera flight before rotating: flight endpoints live in the old rotation's view-grid space
-  // and would otherwise yank the camera away on the next frame.
-  flight = null;
-  const prevRot = getCameraRotation(cam);
-  const prevTarget = cameraLookTarget(cam);
-  const nextRot = rotateCameraBy(cam, deltaSteps, state.tiles, viewportW, viewportH, getTerrainMeshCache());
-  // cam.rotation is already final (state + 2D maths exact); the 3D view swings (and pans) there over ~340 ms.
-  if (renderer3d && viewLayer === 'surface' && !prefersReducedMotion()) {
-    rotTween.start(prevRot, nextRot, performance.now(), rotTweenMs, prevTarget, cameraLookTarget(cam));
-  } else rotTween.cancel();
-  if (quiet) return;
-  hud.syncCompassAndGrid(nextRot, gridMode, rotTween.yawAt(performance.now()));
-  const heading = getCompassHeadingLabel(nextRot);
-  hud.announce(`Rotated camera 90° — Compass ${heading.full}`);
-  sound.playClick();
-}
-
-function resetCameraNorth(): void {
-  const curRot = getCameraRotation(cam);
-  const steps = shortestRotationSteps(curRot, 0);
-  if (steps === 0) {
-    // Already logically at North: let any in-progress swing finish, or give gentle feedback if settled.
-    if (!rotTween.active(performance.now())) {
-      hud.nudgeCompass();
-      hud.announce('Compass already facing North');
-      sound.playClick();
-    }
-    return;
-  }
-  if (steps === -1) {
-    rotateCamera(-1, true);
-  } else if (steps === 1) {
-    rotateCamera(1, true);
-  } else {
-    // 180° return: if already mid-swing, unwind in the direction that takes the shorter arc back to North.
-    const dir: -1 | 1 = rotTween.yawAt(performance.now()) < 0 ? -1 : 1;
-    rotateCamera(dir, true);
-    rotateCamera(dir, true);
-  }
-  hud.syncCompassAndGrid(getCameraRotation(cam), gridMode, rotTween.yawAt(performance.now()));
-  hud.announce('Reset camera — Compass North-Top (0°)');
-  sound.playClick();
 }
 
 function cycleSurveyGrid(): void {
@@ -1319,203 +761,6 @@ function pruneSelectedUnits(): void {
   hud.setSelectedSquadCount(selectedUnitIds.size, state);
 }
 
-function loadInitialWorld(): WorldState {
-  try {
-    saveSlots.migrateLegacy(STORAGE_KEY, { name: 'Autosave' });
-    const slots = saveSlots.list();
-    const lastId = saveSlots.getActiveId();
-    // Last-played slot first, then the rest newest-first, so one damaged save never blocks the others.
-    const order = [...slots].sort((a, b) => Number(b.id === lastId) - Number(a.id === lastId));
-    for (const slot of order) {
-      const raw = saveSlots.load(slot.id);
-      if (!raw) continue;
-      try {
-        const world = WorldState.deserialize(raw);
-        if (slot.era == null) {
-          // A save from before slots existed: record its facts now so the list can describe it.
-          const chosen = world.getChosenCiv();
-          saveSlots.updateMeta(slot.id, {
-            seed: world.worldSeed,
-            era: chosen.era,
-            population: chosen.population,
-            year: world.paceYear,
-          });
-        }
-        activeSlotId = slot.id;
-        currentMap = { key: slot.mapKey, label: slot.mapLabel };
-        saveSlots.setActiveId(slot.id);
-        return world;
-      } catch {
-        // Stale/invalid slot: leave it in the list (never delete a player's save) and try the next.
-      }
-    }
-  } catch {
-    // Ignore unreadable storage and start fresh Simtropolis Bay
-  }
-  startedFreshShowcase = true;
-  currentMap = { key: 'showcase', label: MAP_PRESET_LABELS.showcase };
-  return createShowcaseMetropolis();
-}
-
-let hasUnsavedChanges = false;
-let autosaveScheduled = false;
-
-function currentSlotMeta(): SlotMeta {
-  const chosen = state.getChosenCiv();
-  return {
-    mapKey: currentMap.key,
-    mapLabel: currentMap.label,
-    seed: state.worldSeed,
-    era: chosen.era,
-    population: chosen.population,
-    year: state.paceYear,
-  };
-}
-
-let autosaveFailureShown = false;
-
-/**
- * Write the running world to browser storage. By default into the active slot (a first save, or `asNew`, makes a
- * new one named `name` or after the world). `intoId` writes into another existing slot and makes it the active one.
- */
-function saveWorld(
-  silent = false,
-  opts: { asNew?: boolean; name?: string; intoId?: string } = {}
-): SaveResult {
-  let res: SaveResult;
-  settleWorldTick();
-  try {
-    const targetId = opts.asNew ? null : (opts.intoId ?? activeSlotId);
-    res = saveSlots.saveSlot({
-      id: targetId,
-      // New slots are named after the world; overwrites keep their (possibly renamed) name unless asked.
-      name: opts.name,
-      nameIfNew: state.worldName,
-      data: state.serialize(),
-      meta: currentSlotMeta(),
-    });
-  } catch {
-    res = { ok: false, reason: 'unavailable', message: 'Could not save the world.' };
-  }
-  if (res.ok) {
-    activeSlotId = res.slot.id;
-    saveSlots.setActiveId(res.slot.id);
-    hasUnsavedChanges = false;
-    autosaveFailureShown = false;
-    if (!silent) {
-      state.addChronicle(`World "${state.worldName}" saved as "${res.slot.name}".`, 'good');
-      hud.updateMetrics(state, true);
-      hud.announce(`Saved "${res.slot.name}"`);
-    }
-  } else if (!silent) {
-    hud.announceFailure(res.message);
-  } else if (!autosaveFailureShown) {
-    // A failing background autosave must not go unnoticed (progress would be lost), but say it once, not per tick.
-    autosaveFailureShown = true;
-    hud.announceFailure(`Autosave failed. ${res.message}`);
-  }
-  return res;
-}
-
-/** Keep the running world's unsaved progress in its slot before it is swapped for another world. */
-function flushBeforeWorldSwap(): void {
-  settleWorldTick();
-  if (hasUnsavedChanges) saveWorld(true);
-}
-
-function enterSlot(id: string, map: { key?: string; label?: string }): void {
-  activeSlotId = id;
-  currentMap = map;
-  saveSlots.setActiveId(id);
-}
-
-/** Load a saved game into the running session. The world being left keeps its own slot, so nothing is lost. */
-function loadWorldFromSlot(id: string): boolean {
-  const raw = saveSlots.load(id);
-  const info = saveSlots.list().find((s) => s.id === id);
-  if (!raw || !info) {
-    hud.announceFailure('That saved game could not be found');
-    return false;
-  }
-  try {
-    flushBeforeWorldSwap();
-    state = WorldState.deserialize(raw);
-    resetUiForNewWorld();
-    enterSlot(id, { key: info.mapKey, label: info.mapLabel });
-    hud.updateInspector(null, state, routeQueryActive);
-    const cap = state.getChosenCiv().capital ?? { x: MAP_SIZE / 2, y: MAP_SIZE / 2 };
-    cam.rotation = 0;
-    centerCameraOnTile(cam, cap.x, cap.y);
-    syncHudPlannerToggles();
-    hasUnsavedChanges = false;
-    hud.updateMetrics(state, true);
-    hud.announce(`Loaded "${info.name}"`);
-    sound.playBlessing();
-    maybeOpenPendingDilemma();
-    return true;
-  } catch {
-    hud.announceFailure('Failed to load that saved game. It may be damaged; it was not deleted.');
-    return false;
-  }
-}
-
-function safeFileStem(name: string): string {
-  return name.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').slice(0, 40) || 'isometropolis-save';
-}
-
-function exportSlotToFile(id: string): boolean {
-  const raw = saveSlots.load(id);
-  const info = saveSlots.list().find((s) => s.id === id);
-  if (!raw || !info) return false;
-  const url = URL.createObjectURL(new Blob([raw], { type: 'application/json' }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `${safeFileStem(info.name)}.isometropolis.json`;
-  a.click();
-  URL.revokeObjectURL(url);
-  return true;
-}
-
-async function importSlotFromFile(file: File): Promise<SaveResult> {
-  let raw = '';
-  let world: WorldState;
-  try {
-    raw = await file.text();
-    world = WorldState.deserialize(raw);
-  } catch {
-    return { ok: false, reason: 'invalid', message: 'That file is not an Isometropolis saved game.' };
-  }
-  return saveSlots.saveSlot({
-    name: world.worldName || file.name.replace(/\.[^.]*$/, ''),
-    data: raw,
-    meta: {
-      mapLabel: 'Imported',
-      seed: world.worldSeed,
-      era: world.getChosenCiv().era,
-      population: world.getChosenCiv().population,
-      year: world.paceYear,
-    },
-  });
-}
-
-function scheduleBackgroundAutosave(): void {
-  if (autosaveScheduled) return;
-  autosaveScheduled = true;
-  const run = () => {
-    autosaveScheduled = false;
-    // Mid-tick: saving now would force the rest of the tick into this frame. Try again in a moment.
-    if (state.worldTickInProgress) return scheduleBackgroundAutosave();
-    if (!hasUnsavedChanges) return;
-    saveWorld(true);
-  };
-  const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
-  if (typeof ric === 'function') {
-    ric(run, { timeout: 5000 });
-  } else {
-    setTimeout(run, 150);
-  }
-}
-
 /**
  * Call right after `state` is swapped for another world (new game, browser-save load, showcase): the old world's
  * pinned tile, ghost preview, squad ids, follow-cam target and dismissed raid banner mean nothing in the new one
@@ -1523,8 +768,8 @@ function scheduleBackgroundAutosave(): void {
  */
 function resetUiForNewWorld(): void {
   pendingInteractiveCommit = false;
-  activeThemeParkStamp = null;
-  activeCustomCoasterStamp = null;
+  stamps.clearActiveThemeParkStamp();
+  stamps.clearActiveCustomCoasterStamp();
   // [feat-blueprints]
   cancelBlueprintModes(true);
   // [/feat-blueprints]
@@ -1545,7 +790,7 @@ function resetUiForNewWorld(): void {
   closeBuildingInspect();
   modals.resetTransientModals();
   rotTween.cancel();
-  flight = null;
+  camCtrl.clearFlight();
   followCam.stop();
   syncFollowCamUI();
   hud.resetInvasionDismissal();
@@ -1553,7 +798,7 @@ function resetUiForNewWorld(): void {
   hud.stopTimelapse();
   if (tour.active) tour.skip();
   hud.syncThemeParkFlyoutButton(state);
-  lastDraftAffordable = false;
+  stamps.resetLastDraftAffordable();
   hud.setSelectedSquadCount(0, state);
   hud.syncBrushSizeSelection(state.getBrushSize());
   hud.syncToolSelection(activeTool, state);
@@ -1567,12 +812,11 @@ const modalsDeps: ModalsDependencies = {
   replaceState: (nextState, presetUsed, mapLabel) => {
     // The old city stays in its slot; the new world gets a slot of its own on its first save.
     flushBeforeWorldSwap();
-    activeSlotId = null;
-    saveSlots.setActiveId(null);
-    currentMap = {
+    saveStorage.clearActiveSlot();
+    saveStorage.setCurrentMap({
       key: presetUsed,
       label: mapLabel ?? (presetUsed ? MAP_PRESET_LABELS[presetUsed] : undefined),
-    };
+    });
     state = nextState;
     resetUiForNewWorld();
     const cap = state.getChosenCiv().capital ?? { x: MAP_SIZE / 2, y: MAP_SIZE / 2 };
@@ -1580,7 +824,7 @@ const modalsDeps: ModalsDependencies = {
     centerCameraOnTile(cam, cap.x, cap.y);
     cam.zoom = 1.38;
     syncHudPlannerToggles();
-    hasUnsavedChanges = true;
+    markUnsaved();
     hud.updateMetrics(state, true);
     hud.updateInspector(null, state, routeQueryActive);
     hud.announce(`Loaded ${state.worldName}`, true);
@@ -1600,7 +844,7 @@ const modalsDeps: ModalsDependencies = {
     openLineBuilder(opts);
   },
   onStateMutated: (msg, sfx) => {
-    hasUnsavedChanges = true;
+    markUnsaved();
     pruneSelectedUnits();
     syncBridgeKindToolbar();
     hud.syncRoadStyleSelection(state.activeRoadStyle, state);
@@ -1624,7 +868,7 @@ const modalsDeps: ModalsDependencies = {
   },
   getSecondsPerTick: () => (simSpeed === 0 ? null : secondsPerWorldTick(simSpeed)),
   loadFromLocalStorage: () => {
-    const id = activeSlotId ?? saveSlots.list()[0]?.id;
+    const id = saveStorage.getActiveSlotId() ?? saveStorage.saveSlots.list()[0]?.id;
     if (!id) {
       hud.announce('No saved game found');
       return false;
@@ -1632,20 +876,19 @@ const modalsDeps: ModalsDependencies = {
     return loadWorldFromSlot(id);
   },
   saveSlots: {
-    list: () => saveSlots.list(),
-    activeId: () => activeSlotId,
-    totalBytes: () => saveSlots.totalBytes(),
+    list: () => saveStorage.saveSlots.list(),
+    activeId: () => saveStorage.getActiveSlotId(),
+    totalBytes: () => saveStorage.saveSlots.totalBytes(),
     saveAsNew: (name) => saveWorld(false, { asNew: true, name }),
     saveInto: (id) => saveWorld(false, { intoId: id }),
     load: (id) => loadWorldFromSlot(id),
-    rename: (id, name) => saveSlots.rename(id, name),
-    duplicate: (id) => saveSlots.duplicate(id),
+    rename: (id, name) => saveStorage.saveSlots.rename(id, name),
+    duplicate: (id) => saveStorage.saveSlots.duplicate(id),
     remove: (id) => {
-      const gone = saveSlots.remove(id);
+      const gone = saveStorage.saveSlots.remove(id);
       // Deleting the slot being played: the open game stays as it is and starts a new slot when next saved.
-      if (gone && id === activeSlotId) {
-        activeSlotId = null;
-        saveSlots.setActiveId(null);
+      if (gone && id === saveStorage.getActiveSlotId()) {
+        saveStorage.clearActiveSlot();
       }
       return gone;
     },
@@ -1708,57 +951,6 @@ function toggleUndergroundMode(force?: ViewLayerMode): void {
   updatePreview();
 }
 
-function syncFollowCamUI(): void {
-  const btn = document.getElementById('btn-follow-cam');
-  if (btn) btn.setAttribute('aria-pressed', String(followCam.isActive));
-  const card = document.getElementById('follow-cam-card') as (HTMLElement & { showPopover?: () => void; hidePopover?: () => void }) | null;
-  if (followCam.isActive) {
-    const info = followCam.describeCommuteDiary(state);
-    hud.updateFollowCamCard(info.title, info.html);
-    if (photoMode || document.body.classList.contains('photo-mode')) {
-      try {
-        card?.hidePopover?.();
-      } catch {
-        // Ignore if already hidden
-      }
-    } else {
-      try {
-        card?.showPopover?.();
-        const focused = document.activeElement as HTMLElement | null;
-        if (focused && card?.contains(focused)) focused.blur();
-      } catch {
-        // Ignore if already open
-      }
-    }
-  } else {
-    try {
-      card?.hidePopover?.();
-    } catch {
-      // Ignore if already hidden
-    }
-  }
-}
-
-function toggleFollowCam(nearCoord?: Coord): void {
-  if (followCam.isActive && !nearCoord) {
-    followCam.stop();
-    syncFollowCamUI();
-    hud.announce('Exited Follow-Cam');
-    sound.playClick();
-    return;
-  }
-  const target = followCam.pickTarget(state, nearCoord);
-  if (!target) {
-    hud.announce('No moving transit or municipal units in world yet');
-    sound.playAlert();
-    return;
-  }
-  closeAllPopovers();
-  syncFollowCamUI();
-  hud.announce('Follow-Cam locked onto active commuter unit');
-  sound.playClick();
-}
-
 // [review-fix] U1: closing a top-bar dialog (Blueprints, City Hall, World, ...) hands focus back to the button that opened
 // it, and the "keys belong to a focused control" rule below then muted every hotkey until the map was clicked. Drop that
 // focus once the dialog is gone. Only buttons: a text box the player is typing in keeps its keys.
@@ -1795,9 +987,10 @@ function togglePhotoMode(force?: boolean): void {
   if (btn) btn.setAttribute('aria-pressed', String(photoMode));
   const ugBar = document.getElementById('underground-bar') as (HTMLElement & { showPopover?: () => void; hidePopover?: () => void }) | null;
   if (photoMode) {
+    const bh = camCtrl.getBuildingHighlight();
     if (dataOverlays) dataOverlays.group.visible = false;
     if (transitOverlay) transitOverlay.mesh.visible = false;
-    if (buildingHighlight) buildingHighlight.group.visible = false;
+    if (bh) bh.group.visible = false;
     if (smartFixMark3d) smartFixMark3d.group.visible = false;
     if (defenseOverlay3d) defenseOverlay3d.group.visible = false;
     if (curvePreview3d) curvePreview3d.group.visible = false;
@@ -1812,6 +1005,7 @@ function togglePhotoMode(force?: boolean): void {
     }
     syncFollowCamUI();
   } else {
+    const bh = camCtrl.getBuildingHighlight();
     photoDayTimeOverride = null;
     photoSeasonOverride = null;
     photoTiltShift = false;
@@ -1820,7 +1014,7 @@ function togglePhotoMode(force?: boolean): void {
     photoBarHidden = false;
     photoFilter = 'none';
     if (dataOverlays) dataOverlays.group.visible = true;
-    if (buildingHighlight) buildingHighlight.group.visible = buildingHighlight.visible;
+    if (bh) bh.group.visible = bh.visible;
     if (smartFixMark3d) smartFixMark3d.group.visible = smartFixMark3d.active;
     if (defenseOverlay3d) defenseOverlay3d.group.visible = defenseOverlay3d.active;
     // [feat-blueprints]
@@ -1865,9 +1059,10 @@ function exportPhotoPostcard(): void {
 
   const draw3DSurface = renderer3d !== null && viewLayer === 'surface';
   if (draw3DSurface && renderer3d) {
+    const bh = camCtrl.getBuildingHighlight();
     const prevDataVis = dataOverlays?.group.visible ?? false;
     const prevTransitVis = transitOverlay?.mesh.visible ?? false;
-    const prevBldgVis = buildingHighlight?.group.visible ?? false;
+    const prevBldgVis = bh?.group.visible ?? false;
     const prevSmartFixVis = smartFixMark3d?.group.visible ?? false;
     const prevCurveVis = curvePreview3d?.group.visible ?? false;
     const prevDefenseVis = defenseOverlay3d?.group.visible ?? false;
@@ -1880,7 +1075,7 @@ function exportPhotoPostcard(): void {
     if (draftPlanGhost3d) draftPlanGhost3d.group.visible = false;
     if (dataOverlays) dataOverlays.group.visible = false;
     if (transitOverlay) transitOverlay.mesh.visible = false;
-    if (buildingHighlight) buildingHighlight.group.visible = false;
+    if (bh) bh.group.visible = false;
     if (smartFixMark3d) smartFixMark3d.group.visible = false;
     if (curvePreview3d) curvePreview3d.group.visible = false;
     renderer3d.districtLabelsHidden = true; // [feat-district-identity] postcards never carry the district names
@@ -1899,7 +1094,7 @@ function exportPhotoPostcard(): void {
     if (!photoMode && !document.body.classList.contains('photo-mode')) {
       if (dataOverlays) dataOverlays.group.visible = prevDataVis;
       if (transitOverlay) transitOverlay.mesh.visible = prevTransitVis;
-      if (buildingHighlight) buildingHighlight.group.visible = prevBldgVis;
+      if (bh) bh.group.visible = prevBldgVis;
       if (smartFixMark3d) smartFixMark3d.group.visible = prevSmartFixVis;
       if (defenseOverlay3d) defenseOverlay3d.group.visible = prevDefenseVis;
       if (curvePreview3d) curvePreview3d.group.visible = prevCurveVis;
@@ -1973,7 +1168,7 @@ function maybeOpenPendingDilemma(): void {
 /** The canvas cursor for the armed tool (a held Space shows the pan hand over any tool). */
 function toolCursor(): string {
   if (spacePan.held || activeTool === 'pan') return 'grab';
-  if (activeThemeParkStamp || activeCustomCoasterStamp) return 'crosshair';
+  if (stamps.getActiveThemeParkStamp() || stamps.getActiveCustomCoasterStamp()) return 'crosshair';
   // [feat-blueprints]
   if (blueprintsActive()) return 'crosshair';
   // [/feat-blueprints]
@@ -1994,15 +1189,15 @@ function syncSculptBrushFromSliders(): void {
 // [/feat-worldgen-terraform]
 
 function selectTool(tool: ToolId): void {
-  if (activeThemeParkStamp) activeThemeParkStamp = null;
-  if (activeCustomCoasterStamp) activeCustomCoasterStamp = null;
+  stamps.clearActiveThemeParkStamp();
+  stamps.clearActiveCustomCoasterStamp();
   // [feat-blueprints]
   cancelBlueprintModes(true);
   // [/feat-blueprints]
   syncDraftPlanUI();
   if (smartFixMark && tool !== smartFixMark.tool) smartFixMark = null;
   // [review-fix] U1: the floating building card covered the map once a build tool was armed
-  if (tool !== 'inspect' && tool !== 'pan' && inspectedBuilding) closeBuildingInspect();
+  if (tool !== 'inspect' && tool !== 'pan' && camCtrl.getInspectedBuilding()) closeBuildingInspect();
   // A shortcut pressed mid-drag must not hand the dragged path to the new tool (X would demolish a road drag).
   if (isPlacingDrag && tool !== activeTool) cancelPointerGestures(false);
   if (curvePendingStart !== null && tool !== activeTool) cancelPointerGestures(false);
@@ -2119,7 +1314,7 @@ function setSpeed(speed: 0 | 1 | 2 | 4): void {
 function performUndo(): void {
   const res = state.undo();
   if (!res.restored) return;
-  hasUnsavedChanges = true;
+  markUnsaved();
   pruneSelectedUnits();
   hud.syncBrushSizeSelection(state.getBrushSize());
   hud.syncToolSelection(activeTool, state);
@@ -2138,7 +1333,7 @@ function performUndo(): void {
 function performRedo(): void {
   const res = state.redo();
   if (!res.restored) return;
-  hasUnsavedChanges = true;
+  markUnsaved();
   pruneSelectedUnits();
   hud.syncBrushSizeSelection(state.getBrushSize());
   hud.syncToolSelection(activeTool, state);
@@ -2162,7 +1357,7 @@ function performRedo(): void {
  */
 function updateSkybridgePreview(): void {
   currentCorridorPlan = null;
-  blueprintGhostInput = null;
+  stamps.setBlueprintGhostInput(null);
   previewTiles = [];
   previewCostFaith = 0;
   previewLabel = '';
@@ -2202,7 +1397,7 @@ function updateSkybridgePreview(): void {
         if (c.x > maxX) maxX = c.x;
         if (c.y > maxY) maxY = c.y;
       }
-      blueprintGhostInput = { tiles: tilesOut, outline: { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 } };
+      stamps.setBlueprintGhostInput({ tiles: tilesOut, outline: { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 } });
     }
   };
 
@@ -2289,7 +1484,7 @@ function commitSkybridgeClick(e: PointerEvent): void {
     updatePreview();
     return;
   }
-  hasUnsavedChanges = true;
+  markUnsaved();
   pendingInteractiveCommit = true;
   renderer3d?.markInteractiveCommit();
   sound.playPlace(1);
@@ -2307,9 +1502,10 @@ function updatePreview(): void {
   }
   // [/feat-blueprints]
   if (!isRoadStampTool(activeTool)) {
-    blueprintGhostInput = null;
+    stamps.setBlueprintGhostInput(null);
   }
-  if (activeCustomCoasterStamp) {
+  const coasterStamp = stamps.getActiveCustomCoasterStamp();
+  if (coasterStamp) {
     currentCorridorPlan = null;
     if (!hoverTile) {
       previewTiles = [];
@@ -2318,7 +1514,7 @@ function updatePreview(): void {
       previewDetails = null;
       return;
     }
-    const { design } = activeCustomCoasterStamp;
+    const { design } = coasterStamp;
     const ox = hoverTile.x - 2;
     const oy = hoverTile.y - 2;
     const tilesOut: Coord[] = [];
@@ -2348,7 +1544,8 @@ function updatePreview(): void {
     };
     return;
   }
-  if (activeThemeParkStamp) {
+  const parkStamp = stamps.getActiveThemeParkStamp();
+  if (parkStamp) {
     currentCorridorPlan = null;
     if (!hoverTile) {
       previewTiles = [];
@@ -2357,7 +1554,7 @@ function updatePreview(): void {
       previewDetails = null;
       return;
     }
-    const { design, rot, plan } = activeThemeParkStamp;
+    const { design, rot, plan } = parkStamp;
     const ox = hoverTile.x - Math.floor(plan.width / 2);
     const oy = hoverTile.y - Math.floor(plan.height / 2);
     const tilesOut: Coord[] = [];
@@ -2395,7 +1592,7 @@ function updatePreview(): void {
     previewLabel = '';
     previewDetails = null;
     currentCorridorPlan = null;
-    blueprintGhostInput = null;
+    stamps.setBlueprintGhostInput(null);
     return;
   }
   if (activeTool === 'civ_skybridge') {
@@ -2496,10 +1693,11 @@ function updatePreview(): void {
       if (c.y > maxY) maxY = c.y;
       tilesOut.push({ x: c.x, y: c.y, state: validSet.has(`${c.x},${c.y}`) ? 'ok' : 'blocked' });
     }
-    blueprintGhostInput =
+    stamps.setBlueprintGhostInput(
       maxX >= minX
         ? { tiles: tilesOut, outline: { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 } }
-        : null;
+        : null
+    );
   }
   syncRotateLabel();
 }
@@ -2745,430 +1943,7 @@ document.getElementById('city-dialog')?.addEventListener('click', (e) => {
 });
 
 // ---------------- Interactive Metro & Rail Map Line Builder ----------------
-interface LineBuilderSession {
-  mode: TransitMode;
-  editLineId: string | null;
-  name: string;
-  nameUserEdited: boolean;
-  color: string;
-  stops: Coord[];
-  loop: boolean;
-  previewPath: Coord[];
-  legPaths: Coord[][];
-  failedLeg: number;
-  valid: boolean;
-  reason?: string;
-  candidateStations: Coord[];
-}
-
-let lineBuilderSession: LineBuilderSession | null = null;
-
-function civHasTransitPortal(civId: number): boolean {
-  for (let y = 0; y < MAP_SIZE; y++) {
-    const row = state.tiles[y];
-    for (let x = 0; x < MAP_SIZE; x++) {
-      const t = row[x];
-      if (t.structure === 'transit_portal' && (t.ownerCivId === null || t.ownerCivId === civId)) return true;
-    }
-  }
-  return false;
-}
-
-const TOUR_BUS_STOP_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
-  'tour_bus_depot',
-  'regional_airport',
-  'international_airport',
-  'cruise_terminal',
-  'airdock',
-  'grand_central',
-  'ferry_terminal',
-  'grand_hotel',
-  'beach_resort',
-  'museum',
-  'art_museum',
-  'natural_history_museum',
-  'opera_house',
-  'stadium',
-  'arena',
-  'zoo',
-  'theme_park_gate',
-  'roller_coaster',
-  'ferris_wheel',
-  'water_park',
-  'neon_casino',
-  'department_store',
-  'boutique_arcade',
-  'emporium',
-  'market',
-  'observation_tower',
-  'cathedral',
-  'botanical_dome',
-  'wonder',
-  'town_hall',
-]);
-
-function isStationForBuilderMode(t: Tile | undefined, mode: TransitMode, civId: number, hasPortal = false): boolean {
-  if (!t) return false;
-  if (t.ownerCivId !== null && t.ownerCivId !== civId) return false;
-  if (mode === 'metro') {
-    if (
-      t.hasSubwayStation ||
-      t.structure === 'metro_station' ||
-      t.structure === 'grand_central' ||
-      t.structure === 'grand_central_hall' ||
-      t.structure === 'transit_portal'
-    ) {
-      return true;
-    }
-    return hasPortal && (t.structure === 'train_station' || isViaductStation(t));
-  }
-  if (mode === 'rail' || mode === 'el_rail' || mode === 'hsr') {
-    if (
-      t.structure === 'train_station' ||
-      t.structure === 'grand_central' ||
-      t.structure === 'grand_central_hall' ||
-      t.structure === 'transit_portal' ||
-      isViaductStation(t)
-    ) {
-      return true;
-    }
-    return hasPortal && Boolean(t.hasSubwayStation || t.structure === 'metro_station');
-  }
-  if (mode === 'tram') {
-    return (
-      t.manualStopKind === 'tram' ||
-      t.structure === 'transit_depot' ||
-      t.structure === 'train_station' ||
-      t.structure === 'grand_central' ||
-      t.structure === 'grand_central_hall'
-    );
-  }
-  if (mode === 'tour_bus') {
-    return Boolean(
-      t.hasTourBusStop ||
-        t.manualStopKind === 'tour_bus' ||
-        TOUR_BUS_STOP_STRUCTURES.has(t.structure)
-    );
-  }
-  if (mode === 'bus') {
-    return Boolean(
-      t.hasBusStop ||
-        t.manualStopKind === 'bus' ||
-        t.structure === 'transit_depot' ||
-        t.structure === 'train_station' ||
-        t.structure === 'grand_central' ||
-        t.structure === 'grand_central_hall' ||
-        t.structure === 'metro_station' ||
-        t.structure === 'ferry_terminal' ||
-        t.structure === 'town_hall'
-    );
-  }
-  return false;
-}
-
-function collectBuilderCandidateStations(mode: TransitMode): Coord[] {
-  const civId = state.chosenCivId;
-  const hasPortal = (mode === 'metro' || mode === 'rail' || mode === 'el_rail') && civHasTransitPortal(civId);
-  const out: Coord[] = [];
-  for (let y = 0; y < MAP_SIZE; y++) {
-    const row = state.tiles[y];
-    for (let x = 0; x < MAP_SIZE; x++) {
-      const t = row[x];
-      if (!t || (t.multiTileOrigin && (t.multiTileOrigin.x !== x || t.multiTileOrigin.y !== y))) continue;
-      if (isStationForBuilderMode(t, mode, civId, hasPortal)) out.push({ x, y });
-    }
-  }
-  return out;
-}
-
-function findBuilderStationNear(tile: Coord | null, candidates: readonly Coord[]): Coord | null {
-  if (!tile) return null;
-  const clicked = state.tiles[tile.y]?.[tile.x];
-  const anchor = clicked?.multiTileOrigin ?? tile;
-  let best: Coord | null = null;
-  let bestD = 1.6;
-  for (const c of candidates) {
-    if (c.x === anchor.x && c.y === anchor.y) return c;
-    const d = Math.hypot(c.x - tile.x, c.y - tile.y);
-    if (d < bestD) {
-      bestD = d;
-      best = c;
-    }
-  }
-  return best;
-}
-
-function suggestLineBuilderNameAndColor(mode: TransitMode): { name: string; color: string } {
-  const existing = state.transitLines.filter((l) => l.civId === state.chosenCivId && l.mode === mode);
-  const used = new Set(existing.map((l) => (l.color ?? '').toLowerCase()));
-  const swatch =
-    TRANSIT_LINE_COLOR_SWATCHES.find((s) => !used.has(s.hex.toLowerCase())) ??
-    TRANSIT_LINE_COLOR_SWATCHES[existing.length % TRANSIT_LINE_COLOR_SWATCHES.length];
-  const prefix =
-    mode === 'metro'
-      ? 'M'
-      : mode === 'rail'
-        ? 'R'
-        : mode === 'el_rail'
-          ? 'E'
-          : mode === 'hsr'
-            ? 'H'
-            : mode === 'tram'
-            ? 'T'
-            : mode === 'tour_bus'
-              ? 'TB'
-              : 'B';
-  const suffix = mode === 'tour_bus' ? 'Sightseeing Loop' : 'Line';
-  return { name: `${prefix}${existing.length + 1} ${swatch.name} ${suffix}`, color: swatch.hex };
-}
-
-function refreshLineBuilderPreview(): void {
-  const s = lineBuilderSession;
-  if (!s) return;
-  s.candidateStations = collectBuilderCandidateStations(s.mode);
-  const prev = state.previewTransitLineRoute(s.mode, s.stops, s.loop);
-  s.previewPath = prev.path;
-  s.legPaths = prev.legPaths;
-  s.failedLeg = prev.failedLeg;
-  s.valid = prev.valid;
-  s.reason = prev.reason;
-  syncLineBuilderDom();
-}
-
-function syncLineBuilderDom(): void {
-  const bar = document.getElementById('line-builder-bar');
-  if (!bar) return;
-  const s = lineBuilderSession;
-  bar.hidden = !s;
-  if (!s) return;
-  const titleEl = document.getElementById('lb-title');
-  if (titleEl) titleEl.textContent = s.editLineId ? '🗺️ Edit Transit Line' : '🗺️ Build Transit Line';
-  for (const btn of bar.querySelectorAll<HTMLButtonElement>('.lb-mode-btn')) {
-    btn.setAttribute('aria-pressed', String(btn.dataset.lbMode === s.mode));
-    btn.disabled = Boolean(s.editLineId);
-  }
-  const nameInput = document.getElementById('lb-name-input') as HTMLInputElement | null;
-  if (nameInput && nameInput.value !== s.name) nameInput.value = s.name;
-
-  const swWrap = document.getElementById('lb-color-swatches');
-  if (swWrap) {
-    if (swWrap.childElementCount === 0) {
-      swWrap.innerHTML = TRANSIT_LINE_COLOR_SWATCHES.map(
-        (sw) =>
-          `<button type="button" class="lb-swatch" data-lb-color="${sw.hex}" style="background:${sw.hex}" title="${sw.name}" aria-label="${sw.name}" aria-pressed="false"></button>`
-      ).join('');
-    }
-    for (const swBtn of swWrap.querySelectorAll<HTMLButtonElement>('.lb-swatch')) {
-      swBtn.setAttribute('aria-pressed', String(swBtn.dataset.lbColor?.toLowerCase() === s.color.toLowerCase()));
-    }
-  }
-
-  const loopBtn = document.getElementById('lb-loop-btn') as HTMLButtonElement | null;
-  if (loopBtn) {
-    loopBtn.setAttribute('aria-pressed', String(s.loop));
-    loopBtn.textContent = s.loop ? '🔄 Circle Loop' : '⇄ End-to-End';
-  }
-  const undoBtn = document.getElementById('lb-undo-btn') as HTMLButtonElement | null;
-  if (undoBtn) undoBtn.disabled = s.stops.length === 0;
-  const saveBtn = document.getElementById('lb-save-btn') as HTMLButtonElement | null;
-  if (saveBtn) {
-    saveBtn.disabled = !s.valid || s.stops.length < 2;
-    saveBtn.textContent = s.editLineId ? '✓ Update Line' : '✓ Save Line';
-  }
-
-  const stopsEl = document.getElementById('lb-stops-list');
-  if (stopsEl) {
-    stopsEl.innerHTML = s.stops
-      .map(
-        (st, idx) =>
-          `<span class="lb-chip"><span class="lb-chip-num" style="background:${s.color}">${idx + 1}</span>(${st.x},${st.y})<button type="button" class="lb-chip-rm" data-lb-rm="${idx}" aria-label="Remove stop ${idx + 1}">✕</button></span>`
-      )
-      .join('<span style="color:#64748b;">→</span>') +
-      (s.loop && s.stops.length >= 2
-        ? `<span style="color:#64748b;">→</span><span class="lb-chip"><span class="lb-chip-num" style="background:${s.color}">1</span>🔄 Loop</span>`
-        : '');
-  }
-
-  const statusEl = document.getElementById('lb-status');
-  if (statusEl) {
-    statusEl.classList.remove('lb-err', 'lb-ok');
-    if (s.candidateStations.length < 2) {
-      statusEl.classList.add('lb-err');
-      statusEl.textContent =
-        s.mode === 'tour_bus'
-          ? 'Build at least 2 Tour Bus stops, Gateways (Airports / Cruise Pier), Hotels, or Sightseeing landmarks connected by roads first.'
-          : `Build at least 2 ${s.mode === 'metro' ? 'Subway' : s.mode.toUpperCase()} stations connected by tunnels/tracks first.`;
-    } else if (s.stops.length < 2) {
-      statusEl.textContent =
-        s.stops.length === 0
-          ? `Click highlighted stations on the map in order (1 → 2 → 3...). ${s.candidateStations.length} stations found.`
-          : 'Click the next station along the route...';
-    } else if (!s.valid) {
-      statusEl.classList.add('lb-err');
-      statusEl.textContent = `⚠️ ${s.reason ?? 'Route disconnected'}`;
-    } else {
-      statusEl.classList.add('lb-ok');
-      statusEl.textContent = `✅ ${s.stops.length} stops · ${s.previewPath.length} tiles${s.loop ? ' (Circle Loop)' : ''} — click more stations or Save Line`;
-    }
-  }
-}
-
-function openLineBuilder(opts?: { mode?: TransitMode; editLineId?: string | null }): void {
-  const editLine = opts?.editLineId
-    ? state.transitLines.find((l) => l.id === opts.editLineId) ?? null
-    : null;
-  const mode: TransitMode = editLine?.mode ?? opts?.mode ?? 'metro';
-  const def = suggestLineBuilderNameAndColor(mode);
-  const stops: Coord[] = editLine
-    ? [{ ...editLine.from }, ...(editLine.stops ?? []).map((st) => ({ ...st })), { ...editLine.to }]
-    : [];
-  lineBuilderSession = {
-    mode,
-    editLineId: editLine?.id ?? null,
-    name: editLine?.name ?? def.name,
-    nameUserEdited: Boolean(editLine?.name),
-    color: editLine ? transitLineColor(editLine) : def.color,
-    stops,
-    loop: Boolean(editLine?.loop),
-    previewPath: [],
-    legPaths: [],
-    failedLeg: -1,
-    valid: false,
-    candidateStations: [],
-  };
-  if (mode === 'metro') {
-    toggleUndergroundMode('underground');
-  } else {
-    if (viewLayer === 'underground') toggleUndergroundMode('surface');
-    ux.setOverlays({ transit: true });
-  }
-  refreshLineBuilderPreview();
-  hud.announce(
-    editLine
-      ? `Editing ${editLine.name ?? editLine.id} — click stations on the map to add or adjust stops.`
-      : `Line Builder (${mode.toUpperCase()}) — click stations on the map in order.`,
-    true
-  );
-}
-
-function closeLineBuilder(): void {
-  if (!lineBuilderSession) return;
-  lineBuilderSession = null;
-  syncLineBuilderDom();
-}
-
-function getLineBuilderOverlayState(): LineBuilderOverlayState | null {
-  const s = lineBuilderSession;
-  if (!s) return null;
-  return {
-    mode: s.mode,
-    color: s.color,
-    stops: s.stops,
-    loop: s.loop,
-    previewPath: s.previewPath,
-    legPaths: s.legPaths,
-    failedLeg: s.failedLeg,
-    hoverStation: findBuilderStationNear(hoverTile, s.candidateStations),
-    candidateStations: s.candidateStations,
-  };
-}
-
-document.getElementById('lb-mode-group')?.addEventListener('click', (e) => {
-  const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('.lb-mode-btn');
-  const nextMode = (btn?.dataset.lbMode ?? btn?.dataset.lineMode) as TransitMode | undefined;
-  if (!btn || !nextMode || !lineBuilderSession || lineBuilderSession.editLineId) return;
-  lineBuilderSession.mode = nextMode;
-  lineBuilderSession.stops = [];
-  lineBuilderSession.loop = false;
-  if (!lineBuilderSession.nameUserEdited) {
-    const def = suggestLineBuilderNameAndColor(nextMode);
-    lineBuilderSession.name = def.name;
-    lineBuilderSession.color = def.color;
-  }
-  if (nextMode === 'metro') toggleUndergroundMode('underground');
-  else {
-    if (viewLayer === 'underground') toggleUndergroundMode('surface');
-    ux.setOverlays({ transit: true });
-  }
-  refreshLineBuilderPreview();
-  sound.playClick();
-});
-document.getElementById('lb-name-input')?.addEventListener('input', (e) => {
-  if (!lineBuilderSession) return;
-  lineBuilderSession.name = (e.target as HTMLInputElement).value;
-  lineBuilderSession.nameUserEdited = true;
-});
-document.getElementById('lb-color-swatches')?.addEventListener('click', (e) => {
-  const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('.lb-swatch');
-  const col = btn?.dataset.lbColor;
-  if (!col || !lineBuilderSession) return;
-  lineBuilderSession.color = col;
-  syncLineBuilderDom();
-  sound.playClick();
-});
-document.getElementById('lb-loop-btn')?.addEventListener('click', () => {
-  if (!lineBuilderSession) return;
-  lineBuilderSession.loop = !lineBuilderSession.loop;
-  refreshLineBuilderPreview();
-  sound.playClick();
-});
-document.getElementById('lb-undo-btn')?.addEventListener('click', () => {
-  if (!lineBuilderSession || lineBuilderSession.stops.length === 0) return;
-  lineBuilderSession.stops.pop();
-  if (lineBuilderSession.stops.length < 3) lineBuilderSession.loop = false;
-  refreshLineBuilderPreview();
-  sound.playClick();
-});
-document.getElementById('lb-stops-list')?.addEventListener('click', (e) => {
-  const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('.lb-chip-rm');
-  if (!btn || !lineBuilderSession) return;
-  const idx = Number(btn.dataset.lbRm);
-  if (Number.isFinite(idx) && idx >= 0 && idx < lineBuilderSession.stops.length) {
-    lineBuilderSession.stops.splice(idx, 1);
-    if (lineBuilderSession.stops.length < 3) lineBuilderSession.loop = false;
-    refreshLineBuilderPreview();
-    sound.playClick();
-  }
-});
-document.getElementById('lb-save-btn')?.addEventListener('click', () => {
-  const s = lineBuilderSession;
-  if (!s || !s.valid || s.stops.length < 2) return;
-  const from = s.stops[0];
-  const to = s.stops[s.stops.length - 1];
-  const midStops = s.stops.slice(1, -1);
-  if (s.editLineId) {
-    state.updateTransitLine(s.editLineId, {
-      name: s.name.trim() || undefined,
-      color: s.color,
-      from,
-      to,
-      stops: midStops,
-      loop: s.loop,
-    });
-    hud.announce(`Updated ${s.name} (${s.stops.length} stops${s.loop ? ', Circle Loop' : ''}).`, true);
-  } else {
-    state.createTransitLine({
-      civId: state.chosenCivId,
-      mode: s.mode,
-      from,
-      to,
-      stops: midStops,
-      loop: s.loop,
-      name: s.name.trim() || undefined,
-      color: s.color,
-    });
-    hud.announce(`Created ${s.name} (${s.stops.length} stops${s.loop ? ', Circle Loop' : ''})!`, true);
-  }
-  hasUnsavedChanges = true;
-  sound.playPlace(1);
-  closeLineBuilder();
-  hud.updateMetrics(state, true);
-  refreshInspector();
-});
-document.getElementById('lb-cancel-btn')?.addEventListener('click', () => {
-  closeLineBuilder();
-  sound.playClick();
-});
+lineBuilder.bindDomEvents();
 
 document.getElementById('btn-underground-toggle')?.addEventListener('click', () => toggleUndergroundMode());
 document.getElementById('btn-ug-close')?.addEventListener('click', () => toggleUndergroundMode('surface'));
@@ -3267,7 +2042,7 @@ document.getElementById('disaster-alert-pill')?.addEventListener('click', () => 
     followCam.stop();
     syncFollowCamUI();
     rotTween.cancel();
-    flight = null;
+    camCtrl.clearFlight();
     centerCameraOnTile(cam, dis.center.x, dis.center.y);
     selectedTile = { ...dis.center };
     refreshInspector();
@@ -3281,7 +2056,7 @@ document.getElementById('disaster-quick-card')?.addEventListener('click', (e) =>
   if (choiceBtn?.dataset.disasterQuickChoice) {
     const choice = choiceBtn.dataset.disasterQuickChoice as DisasterResponseChoice;
     const res = state.chooseDisasterResponse(choice);
-    if (res.ok) hasUnsavedChanges = true;
+    if (res.ok) markUnsaved();
     hud.updateMetrics(state, true);
     refreshCityHallIfOpen();
     hud.announce(res.message);
@@ -3295,7 +2070,7 @@ document.getElementById('disaster-quick-card')?.addEventListener('click', (e) =>
       followCam.stop();
       syncFollowCamUI();
       rotTween.cancel();
-      flight = null;
+      camCtrl.clearFlight();
       centerCameraOnTile(cam, dis.center.x, dis.center.y);
       selectedTile = { ...dis.center };
       refreshInspector();
@@ -3317,7 +2092,7 @@ document.getElementById('btn-draft-exit')?.addEventListener('click', () => toggl
 document.getElementById('btn-draft-undo')?.addEventListener('click', () => {
   const popped = undoLastDraftItem(state.draftPlan);
   if (!popped) return;
-  hasUnsavedChanges = true;
+  markUnsaved();
   syncDraftPlanUI();
   hud.announce(`Removed staged ghost "${popped.label}".`);
   sound.playClick();
@@ -3325,7 +2100,7 @@ document.getElementById('btn-draft-undo')?.addEventListener('click', () => {
 document.getElementById('btn-draft-clear')?.addEventListener('click', () => {
   if (state.draftPlan.items.length === 0) return;
   state.draftPlan.items = [];
-  hasUnsavedChanges = true;
+  markUnsaved();
   syncDraftPlanUI();
   hud.announce('Cleared all staged Master Plan ghosts.');
   sound.playClick();
@@ -3334,7 +2109,7 @@ document.getElementById('btn-draft-commit')?.addEventListener('click', () => {
   const res = state.commitDraftPlan();
   syncDraftPlanUI();
   if (res.ok) {
-    hasUnsavedChanges = true;
+    markUnsaved();
     pendingInteractiveCommit = true;
     renderer3d?.markInteractiveCommit();
     hud.updateMetrics(state, true);
@@ -3460,7 +2235,7 @@ document.getElementById('road-style-toolbar')!.addEventListener('click', (e) => 
   const activeId = (): number => Number(dsel.value) || (state.activeDistrictId ?? 0);
   const done = (msg: string, sfx: 'click' | 'place' = 'click'): void => {
     hud.syncDistrictBrush(state);
-    hasUnsavedChanges = true;
+    markUnsaved();
     hud.announce(msg);
     if (sfx === 'place') sound.playPlace(1);
     else sound.playClick();
@@ -3664,7 +2439,7 @@ document.getElementById('military-toolbar')!.addEventListener('click', (e) => {
   if (stanceBtn?.dataset.milStance) {
     const stance = stanceBtn.dataset.milStance as MilitaryStance;
     state.setMilitaryStance(state.chosenCivId, stance);
-    hasUnsavedChanges = true;
+    markUnsaved();
     hud.syncMilitaryCommand(state);
     hud.syncToolSelection(activeTool, state);
     hud.updateMetrics(state, true);
@@ -3746,7 +2521,7 @@ document.getElementById('mil-relics-toolbar')!.addEventListener('click', (e) => 
     return;
   }
   const res = state.toggleWarRelic(rid);
-  if (res.ok) hasUnsavedChanges = true;
+  if (res.ok) markUnsaved();
   hud.updateMetrics(state, true);
   hud.announce(res.message);
   if (res.ok) sound.playBlessing();
@@ -3813,7 +2588,7 @@ document.getElementById('civ-selector')!.addEventListener('click', (e) => {
     hud.syncToolSelection(activeTool, state);
     const cap = state.getChosenCiv().capital;
     if (cap) centerCameraOnTile(cam, cap.x, cap.y);
-    hasUnsavedChanges = true;
+    markUnsaved();
     hud.updateMetrics(state, true);
     sound.playClick();
   }
@@ -3823,7 +2598,7 @@ document.getElementById('doctrine-toolbar')!.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-doctrine]');
   if (btn?.dataset.doctrine) {
     state.setCivDoctrine(state.chosenCivId, btn.dataset.doctrine as CivDoctrine);
-    hasUnsavedChanges = true;
+    markUnsaved();
     hud.updateMetrics(state, true);
     sound.playClick();
   }
@@ -3924,7 +2699,7 @@ function blurSwitchIfPointerFocused(el: HTMLInputElement | null | undefined): vo
 
 hud.manaSwitch.addEventListener('change', () => {
   state.infiniteMana = hud.manaSwitch.checked;
-  hasUnsavedChanges = true;
+  markUnsaved();
   syncBridgeKindToolbar();
   hud.syncRoadStyleSelection(state.activeRoadStyle, state);
   hud.syncToolSelection(activeTool, state);
@@ -3935,7 +2710,7 @@ hud.manaSwitch.addEventListener('change', () => {
 
 hud.cycleSwitch.addEventListener('change', () => {
   state.autoCycleDay = hud.cycleSwitch.checked;
-  hasUnsavedChanges = true;
+  markUnsaved();
   blurSwitchIfPointerFocused(hud.cycleSwitch);
   sound.playClick();
 });
@@ -3998,7 +2773,7 @@ document.getElementById('atmosphere-popover')?.addEventListener('click', (e) => 
   if (!btn?.dataset.atmoDay) return;
   state.dayTime = Number(btn.dataset.atmoDay);
   state.autoCycleDay = false;
-  hasUnsavedChanges = true;
+  markUnsaved();
   hud.updateMetrics(state, true);
   hud.syncAudioControls(sound, state);
   sound.playClick();
@@ -4021,7 +2796,7 @@ if (hud.problemBadgesSwitch) {
 
 hud.autoBuildSwitch.addEventListener('change', () => {
   state.getChosenCiv().autoBuild = hud.autoBuildSwitch.checked;
-  hasUnsavedChanges = true;
+  markUnsaved();
   hud.updateMetrics(state, true);
   blurSwitchIfPointerFocused(hud.autoBuildSwitch);
   sound.playClick();
@@ -4029,7 +2804,7 @@ hud.autoBuildSwitch.addEventListener('change', () => {
 
 hud.autoGridSwitch.addEventListener('change', () => {
   state.autoZoneGridRoads = hud.autoGridSwitch.checked;
-  hasUnsavedChanges = true;
+  markUnsaved();
   hud.announce(
     state.autoZoneGridRoads
       ? 'Auto-Grid Streets enabled inside large zones'
@@ -4110,7 +2885,7 @@ document.getElementById('tile-inspector')!.addEventListener('click', (e) => {
         (preferredTheme ? unslotted.find((a) => a.theme === preferredTheme) : undefined) ??
         unslotted[0];
       if (pick && state.slotArtifact(chosen.id, pick.id, ax, ay)) {
-        hasUnsavedChanges = true;
+        markUnsaved();
         hud.updateMetrics(state, true);
         refreshInspector();
         hud.announce(`Exhibited ${pick.name} at (${ax}, ${ay})`);
@@ -4125,7 +2900,7 @@ document.getElementById('tile-inspector')!.addEventListener('click', (e) => {
     const ty = wrap ? Number(wrap.dataset.tileY) : selectedTile?.y;
     if (tx !== undefined && ty !== undefined && Number.isFinite(tx) && Number.isFinite(ty)) {
       const res = state.applyToolToTiles('civ_muster', [{ x: tx, y: ty }]);
-      if (res.appliedCount > 0) hasUnsavedChanges = true;
+      if (res.appliedCount > 0) markUnsaved();
       hud.updateMetrics(state, true);
       refreshInspector();
       if (res.appliedCount > 0) {
@@ -4145,7 +2920,7 @@ document.getElementById('tile-inspector')!.addEventListener('click', (e) => {
     const tx = wrap ? Number(wrap.dataset.tileX) : selectedTile?.x;
     const ty = wrap ? Number(wrap.dataset.tileY) : selectedTile?.y;
     if (tx !== undefined && ty !== undefined && state.reverseOneWayAt(tx, ty)) {
-      hasUnsavedChanges = true;
+      markUnsaved();
       hud.updateMetrics(state, true);
       refreshInspector();
       hud.announce(`Reversed lane direction at (${tx}, ${ty})`);
@@ -4160,7 +2935,7 @@ document.getElementById('tile-inspector')!.addEventListener('click', (e) => {
     if (tx === undefined || ty === undefined) return;
     const res = state.upgradeServiceBuilding(tx, ty);
     if (res.ok) {
-      hasUnsavedChanges = true;
+      markUnsaved();
       hud.updateMetrics(state, true);
       refreshInspector();
       hud.announce(`Upgraded to level ${res.level} for ${res.cost} gold`);
@@ -4177,7 +2952,7 @@ document.getElementById('tile-inspector')!.addEventListener('click', (e) => {
     if (tx === undefined || ty === undefined) return;
     const res = state.upgradeTransitBuilding(tx, ty);
     if (res.ok) {
-      hasUnsavedChanges = true;
+      markUnsaved();
       hud.updateMetrics(state, true);
       refreshInspector();
       hud.announce(`Upgraded transit hub to Level ${res.level} for ${res.cost} gold`);
@@ -4200,7 +2975,7 @@ document.getElementById('tile-inspector')!.addEventListener('click', (e) => {
         : undefined;
     const res = state.upgradeCorridorCapacity(tx, ty, preferredKind);
     if (res.ok) {
-      hasUnsavedChanges = true;
+      markUnsaved();
       hud.updateMetrics(state, true);
       refreshInspector();
       hud.announce(`Upgraded corridor to Level ${res.level} for ${res.cost} gold`);
@@ -4225,7 +3000,7 @@ document.getElementById('tile-inspector')!.addEventListener('click', (e) => {
     }
     const res = state.upgradeCorridorSegment(tx, ty, kindAttr);
     if (res.ok) {
-      hasUnsavedChanges = true;
+      markUnsaved();
       hud.updateMetrics(state, true);
       refreshInspector();
       hud.announce(`Upgraded ${res.tiles} corridor tiles for ${res.cost} gold`);
@@ -4242,7 +3017,7 @@ document.getElementById('tile-inspector')!.addEventListener('click', (e) => {
     const ty = wrap ? Number(wrap.dataset.tileY) : selectedTile?.y;
     const fee = Number(btn.dataset.tollFee) as 1 | 2 | 4;
     if (tx !== undefined && ty !== undefined && (fee === 1 || fee === 2 || fee === 4) && state.setTollFee(tx, ty, fee)) {
-      hasUnsavedChanges = true;
+      markUnsaved();
       hud.updateMetrics(state, true);
       refreshInspector();
       hud.announce(`Toll fee set to ${fee} gold`);
@@ -4265,7 +3040,7 @@ document.getElementById('tile-inspector')!.addEventListener('click', (e) => {
     const ty = wrap ? Number(wrap.dataset.tileY) : selectedTile?.y;
     if (tx !== undefined && ty !== undefined && Number.isFinite(tx) && Number.isFinite(ty)) {
       const res = state.toggleCemeteryTransfer(tx, ty);
-      if (res.ok) hasUnsavedChanges = true;
+      if (res.ok) markUnsaved();
       hud.updateMetrics(state, true);
       refreshInspector();
       if (res.ok) {
@@ -4284,7 +3059,7 @@ document.getElementById('tile-inspector')!.addEventListener('click', (e) => {
     if (tx !== undefined && ty !== undefined && Number.isFinite(tx) && Number.isFinite(ty)) {
       const res = state.consecrateCemeteryMemorial(tx, ty);
       if (res.ok) {
-        hasUnsavedChanges = true;
+        markUnsaved();
         hud.syncHistoryButtons(state);
         sound.playBlessing();
         hud.announce(res.message);
@@ -4303,7 +3078,7 @@ document.getElementById('tile-inspector')!.addEventListener('click', (e) => {
     if (tx !== undefined && ty !== undefined && Number.isFinite(tx) && Number.isFinite(ty)) {
       const res = state.fundRuinsDig(tx, ty);
       if (res.ok) {
-        hasUnsavedChanges = true;
+        markUnsaved();
         hud.syncHistoryButtons(state);
         sound.playBlessing();
       }
@@ -4320,7 +3095,7 @@ document.getElementById('tile-inspector')!.addEventListener('click', (e) => {
     if (tx !== undefined && ty !== undefined && Number.isFinite(tx) && Number.isFinite(ty)) {
       const res = state.preserveArchaeologicalPark(tx, ty);
       if (res.ok) {
-        hasUnsavedChanges = true;
+        markUnsaved();
         hud.syncHistoryButtons(state);
         sound.playBlessing();
       }
@@ -4337,7 +3112,7 @@ document.getElementById('tile-inspector')!.addEventListener('click', (e) => {
     if (tx !== undefined && ty !== undefined && Number.isFinite(tx) && Number.isFinite(ty)) {
       const nextVal = state.toggleTileHistoric(tx, ty);
       if (nextVal !== null) {
-        hasUnsavedChanges = true;
+        markUnsaved();
         hud.syncHistoryButtons(state);
         hud.updateMetrics(state, true);
         refreshInspector();
@@ -4458,17 +3233,17 @@ document.getElementById('btn-grid-mode')!.addEventListener('click', (e) => {
 });
 
 document.getElementById('btn-zoom-in')!.addEventListener('click', (e) => {
-  flight = null;
+  camCtrl.clearFlight();
   zoomAtScreenPoint(cam, cam.zoom * 1.2, viewportW / 2, viewportH / 2, viewportW, viewportH);
   blurIfPointerClick(e);
 });
 document.getElementById('btn-zoom-out')!.addEventListener('click', (e) => {
-  flight = null;
+  camCtrl.clearFlight();
   zoomAtScreenPoint(cam, cam.zoom / 1.2, viewportW / 2, viewportH / 2, viewportW, viewportH);
   blurIfPointerClick(e);
 });
 document.getElementById('btn-recenter')!.addEventListener('click', (e) => {
-  flight = null;
+  camCtrl.clearFlight();
   rotTween.cancel();
   const cap = state.getChosenCiv().capital ?? { x: MAP_SIZE / 2, y: MAP_SIZE / 2 };
   centerCameraOnTile(cam, cap.x, cap.y);
@@ -4504,7 +3279,7 @@ canvas.addEventListener(
     // the underground view does not redraw the 3D labels, so the last drawn ones must not stay clickable
     if (e.button !== 0 || photoMode || viewLayer !== 'surface' || !labels || spacePan.held) return;
     // [review-fix] U1: with Zones, Roads, a stamp or a blueprint capture armed the click belongs to that tool, not the label
-    if (activeTool !== 'inspect' || blueprintsActive() || activeThemeParkStamp || activeCustomCoasterStamp || lineBuilderSession) return;
+    if (activeTool !== 'inspect' || blueprintsActive() || stamps.getActiveThemeParkStamp() || stamps.getActiveCustomCoasterStamp() || lineBuilder.isActive()) return;
     const { sx, sy } = getCanvasCoords(e);
     const id = labels.pick(sx, sy);
     if (id === null) return;
@@ -4522,7 +3297,7 @@ canvas.addEventListener(
       initial: district.name,
       onCommit: (name) => {
         if (!state.renameDistrict(id, name)) return false;
-        hasUnsavedChanges = true;
+        markUnsaved();
         hud.syncDistrictBrush(state);
         hud.announce('District renamed.');
         sound.playClick();
@@ -4535,18 +3310,18 @@ canvas.addEventListener(
 // [/feat-district-identity]
 
 canvas.addEventListener('pointerdown', (e) => {
-  flight = null;
+  camCtrl.clearFlight();
   // [feat-blueprints]
   if (e.button === 2 && blueprintsActive()) {
     cancelBlueprintModes(false);
     return;
   }
   // [/feat-blueprints]
-  if (e.button === 2 && activeCustomCoasterStamp) {
+  if (e.button === 2 && stamps.getActiveCustomCoasterStamp()) {
     cancelCustomCoasterStamp(false);
     return;
   }
-  if (e.button === 2 && activeThemeParkStamp) {
+  if (e.button === 2 && stamps.getActiveThemeParkStamp()) {
     cancelThemeParkStamp(false);
     return;
   }
@@ -4556,23 +3331,25 @@ canvas.addEventListener('pointerdown', (e) => {
   const onMap = inBounds(picked.tx, picked.ty);
 
   // [feat-blueprints]
-  if (e.button === 0 && onMap && blueprintCapture && !photoMode && !spacePan.held) {
+  const bpCapDown = stamps.getBlueprintCapture();
+  if (e.button === 0 && onMap && bpCapDown && !photoMode && !spacePan.held) {
     hoverTile = { x: picked.tx, y: picked.ty };
-    blueprintCapture.anchor = { ...hoverTile };
-    blueprintCapture.end = { ...hoverTile };
-    blueprintCapture.dragging = true;
+    bpCapDown.anchor = { ...hoverTile };
+    bpCapDown.end = { ...hoverTile };
+    bpCapDown.dragging = true;
     canvas.setPointerCapture(e.pointerId);
     updatePreview();
     return;
   }
-  if (e.button === 0 && onMap && activeBlueprintStamp && !photoMode && !spacePan.held) {
+  if (e.button === 0 && onMap && stamps.getActiveBlueprintStamp() && !photoMode && !spacePan.held) {
     hoverTile = { x: picked.tx, y: picked.ty };
     commitBlueprintStamp();
     return;
   }
   // [/feat-blueprints]
-  if (e.button === 0 && onMap && activeCustomCoasterStamp && !photoMode && !spacePan.held) {
-    const stamp = activeCustomCoasterStamp;
+  const coasterStampDown = stamps.getActiveCustomCoasterStamp();
+  if (e.button === 0 && onMap && coasterStampDown && !photoMode && !spacePan.held) {
+    const stamp = coasterStampDown;
     const ox = picked.tx - 2;
     const oy = picked.ty - 2;
     const res = state.buildCustomCoasterAt(state.chosenCivId, stamp.design, ox, oy, stamp.rot);
@@ -4581,8 +3358,8 @@ canvas.addEventListener('pointerdown', (e) => {
       sound.playAlert();
       return;
     }
-    activeCustomCoasterStamp = null;
-    hasUnsavedChanges = true;
+    stamps.clearActiveCustomCoasterStamp();
+    markUnsaved();
     pendingInteractiveCommit = true;
     if (res.origin) selectedTile = { ...res.origin };
     hud.syncToolSelection(activeTool, state);
@@ -4598,8 +3375,9 @@ canvas.addEventListener('pointerdown', (e) => {
     return;
   }
 
-  if (e.button === 0 && onMap && activeThemeParkStamp && !photoMode && !spacePan.held) {
-    const stamp = activeThemeParkStamp;
+  const parkStampDown = stamps.getActiveThemeParkStamp();
+  if (e.button === 0 && onMap && parkStampDown && !photoMode && !spacePan.held) {
+    const stamp = parkStampDown;
     const ox = picked.tx - Math.floor(stamp.plan.width / 2);
     const oy = picked.ty - Math.floor(stamp.plan.height / 2);
     const res = state.buildThemeParkBlueprintAt(state.chosenCivId, stamp.design, ox, oy, stamp.rot, {
@@ -4610,8 +3388,8 @@ canvas.addEventListener('pointerdown', (e) => {
       sound.playAlert();
       return;
     }
-    activeThemeParkStamp = null;
-    hasUnsavedChanges = true;
+    stamps.clearActiveThemeParkStamp();
+    markUnsaved();
     pendingInteractiveCommit = true;
     if (res.focusTile) {
       selectedTile = { ...res.focusTile };
@@ -4672,34 +3450,10 @@ canvas.addEventListener('pointerdown', (e) => {
     return;
   }
 
-  if (e.button === 0 && activeTool === 'inspect' && !lineBuilderSession && (tryFollowDynamicAt(sx, sy) || tryFollowSimUnitAt(sx, sy))) return;
+  if (e.button === 0 && activeTool === 'inspect' && !lineBuilder.isActive() && (tryFollowDynamicAt(sx, sy) || tryFollowSimUnitAt(sx, sy))) return;
 
-  if (e.button === 0 && onMap && lineBuilderSession) {
-    const s = lineBuilderSession;
-    const hit = findBuilderStationNear({ x: picked.tx, y: picked.ty }, s.candidateStations);
-    if (!hit) {
-      hud.announce(`Click a highlighted ${s.mode === 'metro' ? 'Subway' : s.mode.toUpperCase()} station to add it to ${s.name}.`, true);
-      sound.playClick();
-      return;
-    }
-    const existingIdx = s.stops.findIndex((st) => st.x === hit.x && st.y === hit.y);
-    if (existingIdx === 0 && s.stops.length >= 3) {
-      s.loop = !s.loop;
-      refreshLineBuilderPreview();
-      hud.announce(s.loop ? `Closed ${s.name} into a 🔄 Circle Loop!` : `Switched ${s.name} to End-to-End.`, true);
-      sound.playPlace(1);
-      return;
-    }
-    if (existingIdx >= 0) {
-      s.stops.splice(existingIdx, 1);
-      if (s.stops.length < 3) s.loop = false;
-      refreshLineBuilderPreview();
-      sound.playClick();
-      return;
-    }
-    s.stops.push({ x: hit.x, y: hit.y });
-    refreshLineBuilderPreview();
-    sound.playPlace(1);
+  if (e.button === 0 && onMap && lineBuilder.isActive()) {
+    lineBuilder.handleMapClick({ x: picked.tx, y: picked.ty });
     return;
   }
 
@@ -4761,9 +3515,9 @@ canvas.addEventListener('pointermove', (e) => {
       viewLayer === 'surface' &&
       !spacePan.held &&
       !blueprintsActive() &&
-      !activeThemeParkStamp &&
-      !activeCustomCoasterStamp &&
-      !lineBuilderSession &&
+      !stamps.getActiveThemeParkStamp() &&
+      !stamps.getActiveCustomCoasterStamp() &&
+      !lineBuilder.isActive() &&
       renderer3d !== null &&
       renderer3d.districtLabels.pick(sx, sy) !== null;
     if (overLabel) {
@@ -4796,8 +3550,9 @@ canvas.addEventListener('pointermove', (e) => {
 
 function finishPointerInteraction(e: PointerEvent): void {
   // [feat-blueprints]
-  if (blueprintCapture?.dragging) {
-    blueprintCapture.dragging = false;
+  const bpCapFinish = stamps.getBlueprintCapture();
+  if (bpCapFinish?.dragging) {
+    bpCapFinish.dragging = false;
     if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
     finishBlueprintCapture();
     return;
@@ -4918,7 +3673,7 @@ function finishPointerInteraction(e: PointerEvent): void {
         if (inBounds(picked.tx, picked.ty)) {
           const removed = removeDraftAt(state.draftPlan, { x: picked.tx, y: picked.ty });
           if (removed > 0) {
-            hasUnsavedChanges = true;
+            markUnsaved();
             syncDraftPlanUI();
             hud.announce(`Removed ${removed} staged ghost tile(s) at (${picked.tx}, ${picked.ty}).`);
             sound.playClick();
@@ -4934,7 +3689,7 @@ function finishPointerInteraction(e: PointerEvent): void {
         if (inBounds(picked.tx, picked.ty)) {
           const res = state.issueTacticalOrder([...selectedUnitIds], { x: picked.tx, y: picked.ty }, 'auto');
           if (res.orderedCount > 0) {
-            hasUnsavedChanges = true;
+            markUnsaved();
             hud.updateMetrics(state, true);
             hud.announce(res.label);
             if (res.orderKind === 'attack_unit' || res.orderKind === 'attack_tile') {
@@ -4969,7 +3724,7 @@ function finishPointerInteraction(e: PointerEvent): void {
 
     const finishCommit = (res: { appliedCount: number; sound: string; reason?: string }) => {
       if (res.appliedCount > 0) {
-        hasUnsavedChanges = true;
+        markUnsaved();
         pendingInteractiveCommit = true;
         renderer3d?.markInteractiveCommit();
         if (res.sound === 'bulldoze') sound.playBulldoze();
@@ -5064,7 +3819,7 @@ function finishPointerInteraction(e: PointerEvent): void {
         ...(hasCorridor && planSnap ? { corridorPlan: toDraftCorridorSpec(planSnap) } : {}),
       });
       if (added) {
-        hasUnsavedChanges = true;
+        markUnsaved();
         syncDraftPlanUI();
         hud.announce(`Staged "${added.label}" (${added.tiles.length}t) into Master Plan.`);
         sound.playClick();
@@ -5073,7 +3828,7 @@ function finishPointerInteraction(e: PointerEvent): void {
       }
     } else if (isOneWayReverseClick) {
       if (state.reverseOneWayAt(coords[0].x, coords[0].y)) {
-        hasUnsavedChanges = true;
+        markUnsaved();
         pendingInteractiveCommit = true;
         renderer3d?.markInteractiveCommit();
         hud.updateMetrics(state, true);
@@ -5211,7 +3966,7 @@ canvas.addEventListener(
   'wheel',
   (e) => {
     e.preventDefault();
-    flight = null;
+    camCtrl.clearFlight();
     lastWheelAt = performance.now();
     const { sx, sy } = getCanvasCoords(e);
     const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
@@ -5226,7 +3981,7 @@ canvas.addEventListener(
 // Interactive Minimap Panning
 let minimapDragging = false;
 function panFromMinimapEvent(e: PointerEvent): void {
-  flight = null;
+  camCtrl.clearFlight();
   rotTween.cancel();
   if (followCam.isActive) {
     followCam.stop();
@@ -5334,22 +4089,22 @@ window.addEventListener('keydown', (e) => {
   // [feat-blueprints]
   if (!focusOnControl && handleBlueprintKey(e)) return;
   // [/feat-blueprints]
-  if (!focusOnControl && activeCustomCoasterStamp && e.key.toUpperCase() === 'R' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+  if (!focusOnControl && stamps.getActiveCustomCoasterStamp() && e.key.toUpperCase() === 'R' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
     e.preventDefault();
     rotateCustomCoasterStamp();
     return;
   }
-  if (e.key === 'Escape' && activeCustomCoasterStamp) {
+  if (e.key === 'Escape' && stamps.getActiveCustomCoasterStamp()) {
     e.preventDefault();
     cancelCustomCoasterStamp(false);
     return;
   }
-  if (!focusOnControl && activeThemeParkStamp && e.key.toUpperCase() === 'R' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+  if (!focusOnControl && stamps.getActiveThemeParkStamp() && e.key.toUpperCase() === 'R' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
     e.preventDefault();
     rotateThemeParkStamp();
     return;
   }
-  if (e.key === 'Escape' && activeThemeParkStamp) {
+  if (e.key === 'Escape' && stamps.getActiveThemeParkStamp()) {
     e.preventDefault();
     cancelThemeParkStamp(false);
     return;
@@ -5388,7 +4143,7 @@ window.addEventListener('keydown', (e) => {
     toggleDraftPlanMode();
     return;
   }
-  if (e.key === 'Escape' && lineBuilderSession && !photoMode) {
+  if (e.key === 'Escape' && lineBuilder.isActive() && !photoMode) {
     closeLineBuilder();
     hud.announce('Closed Line Builder.');
     sound.playClick();
@@ -5602,7 +4357,7 @@ const ux = new UxHud({
   setDayTime: (t) => {
     state.dayTime = t;
     tourDayOverride = null; // the user took over the sun: stop pinning it
-    hasUnsavedChanges = true;
+    markUnsaved();
   },
   setDaySpeed: (m) => {
     daySpeed = m;
@@ -5641,7 +4396,7 @@ const ux = new UxHud({
 
 hud.onLotDesign = (action, x, y) => {
   const refresh = (): void => {
-    hasUnsavedChanges = true;
+    markUnsaved();
     hud.updateMetrics(state, true);
     hud.syncHistoryButtons(state);
     hud.updateInspector(state.tiles[y]?.[x] ?? null, state, routeQueryActive);
@@ -5696,36 +4451,6 @@ hud.onSmartFix = (x, y) => {
   hud.announce(`${rec.label}: ${target.hint}`);
 };
 
-function flyTo(x: number, y: number, zoom: number, ms = 1400): void {
-  if (followCam.isActive) {
-    // a flight and the follow camera would fight: the follow pulls the camera back once the flight ends
-    followCam.stop();
-    syncFollowCamUI();
-  }
-  const scratch: CameraState = { x: cam.x, y: cam.y, zoom: cam.zoom, rotation: cam.rotation };
-  centerCameraOnTile(scratch, x, y);
-  const tz = clampZoom(zoom);
-  if (prefersReducedMotion() || ms <= 0) {
-    cam.x = scratch.x;
-    cam.y = scratch.y;
-    cam.zoom = tz;
-    flight = null;
-    rotTween.cancel();
-    return;
-  }
-  flight = { sx: cam.x, sy: cam.y, sz: cam.zoom, tx: scratch.x, ty: scratch.y, tz, t0: performance.now(), dur: ms };
-}
-
-function stepFlight(nowMs: number): void {
-  if (!flight) return;
-  const t = Math.min(1, (nowMs - flight.t0) / flight.dur);
-  const e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
-  cam.x = flight.sx + (flight.tx - flight.sx) * e;
-  cam.y = flight.sy + (flight.ty - flight.sy) * e;
-  cam.zoom = flight.sz + (flight.tz - flight.sz) * e;
-  if (t >= 1) flight = null;
-}
-
 const tour: TourController = new TourController({
   onStep: (step: TourStep, i: number, total: number) => {
     if (!preTourOverlays) preTourOverlays = { ...ux.flags };
@@ -5755,167 +4480,6 @@ function startTour(): void {
   if (tour.active) return;
   closeBuildingInspect();
   tour.start();
-}
-
-function inspectedTileSig(t: Tile): string {
-  const dist = t.districtId != null ? state.districts.find((d) => d.id === t.districtId) : undefined;
-  return `${t.structure}|${t.level}|${Math.round(t.hp)}|${t.maxHp}|${Math.round(t.buildProgress ?? 100)}|${t.zone}|${t.zoneDensity}|${t.powered}|${t.watered}|${Math.round(t.landValue ?? 0)}|${Math.round(t.pollution ?? 0)}|${Math.round(t.noiseLevel ?? 0)}|${Math.round(t.crimeRisk ?? 0)}|${t.historic ? 1 : 0}|${t.hasTourBusStop ? 1 : 0}|${t.manualStopKind ?? ''}|${t.districtId ?? ''}|${dist?.archTheme ?? ''}|${t.ownerCivId ?? ''}|${state.chosenCivId}|${t.structureEra}|${effectiveDesignSeed(t)}|${t.multiTileOrigin?.x ?? t.x},${t.multiTileOrigin?.y ?? t.y}|${t.multiTileSize?.w ?? 1}x${t.multiTileSize?.h ?? 1}`;
-}
-
-function buildingCardPayload(anchorTile: Tile, ax: number, ay: number) {
-  const sz = getMultiTileSize(anchorTile);
-  const owner = state.getCiv(anchorTile.ownerCivId);
-  const era = tileStyleEra(anchorTile.structureEra || owner?.era || 1, ax, ay);
-  const dist = anchorTile.districtId != null ? state.districts.find((d) => d.id === anchorTile.districtId) : undefined;
-  const seed = effectiveDesignSeed(anchorTile);
-  const d =
-    anchorTile.buildProgress >= 100
-      ? describeLotDesign(anchorTile.structure, state.tiles, ax, ay, sz.w, sz.h, era, anchorTile.level, dist?.archTheme ?? 'auto_era', seed)
-      : null;
-  const canRedesign =
-    anchorTile.ownerCivId === state.chosenCivId &&
-    anchorTile.buildProgress >= 100 &&
-    canLotRedesign(anchorTile.structure, state.tiles, ax, ay, sz.w, sz.h, era, anchorTile.level, dist?.archTheme ?? 'auto_era', seed);
-  return {
-    tile: anchorTile,
-    x: ax,
-    y: ay,
-    architectureLabel: d?.label ?? null,
-    canRedesign,
-    pinned: seed > 0,
-  };
-}
-
-function closeBuildingInspect(): void {
-  inspectedBuilding = null;
-  inspectedBuildingSig = '';
-  ux?.hideBuildingCard();
-  buildingHighlight?.hide();
-}
-
-function openBuildingInspect(tx: number, ty: number): void {
-  const t = state.tiles[ty]?.[tx];
-  const in3D = renderer3d !== null && viewLayer === 'surface';
-  if (!t || !in3D || !isInspectableBuilding(t)) {
-    closeBuildingInspect();
-    return;
-  }
-  const r = renderer3d!;
-  if (!buildingHighlight) buildingHighlight = new BuildingHighlight(r.scene);
-  const o = t.multiTileOrigin;
-  const ax = o ? o.x : tx;
-  const ay = o ? o.y : ty;
-  const anchorTile = state.tiles[ay]?.[ax] ?? t;
-  const fp = footprintOf(anchorTile, ax, ay);
-  buildingHighlight.show(r.scene, fp);
-  inspectedBuilding = { x: ax, y: ay };
-  inspectedBuildingSig = inspectedTileSig(anchorTile);
-  ux.showBuildingCard(buildingCardPayload(anchorTile, ax, ay));
-}
-
-function syncBuildingInspectCard(): void {
-  if (!inspectedBuilding) return;
-  if (!renderer3d || viewLayer !== 'surface') {
-    closeBuildingInspect();
-    return;
-  }
-  const bt = state.tiles[inspectedBuilding.y]?.[inspectedBuilding.x];
-  if (!bt || !isInspectableBuilding(bt)) {
-    closeBuildingInspect();
-    return;
-  }
-  const ax = bt.multiTileOrigin ? bt.multiTileOrigin.x : inspectedBuilding.x;
-  const ay = bt.multiTileOrigin ? bt.multiTileOrigin.y : inspectedBuilding.y;
-  const anchorTile = state.tiles[ay]?.[ax] ?? bt;
-  if (!isInspectableBuilding(anchorTile)) {
-    closeBuildingInspect();
-    return;
-  }
-  const nextSig = inspectedTileSig(anchorTile);
-  if (nextSig !== inspectedBuildingSig || ax !== inspectedBuilding.x || ay !== inspectedBuilding.y) {
-    inspectedBuilding = { x: ax, y: ay };
-    inspectedBuildingSig = nextSig;
-    buildingHighlight?.show(renderer3d.scene, footprintOf(anchorTile, ax, ay));
-    ux.showBuildingCard(buildingCardPayload(anchorTile, ax, ay));
-  }
-}
-
-const CLICKABLE_LIFE_ROLES: ReadonlySet<UnitAgent['role']> = new Set([
-  'hunter',
-  'boat',
-  'villager',
-  'freight_truck',
-  'bus',
-  'tram',
-  'train',
-  'freight_train',
-  'ferry',
-  'water_taxi',
-  'cargo_ship',
-  'trader',
-]);
-
-/** Click a live sim citizen/hunter/boat/freight/transit unit in Inspect mode to open its Follow & Life Story. */
-function tryFollowSimUnitAt(sx: number, sy: number): boolean {
-  if (viewLayer !== 'surface') return false;
-  const mesh3d = renderer3d ? getTerrainMeshCache() : null;
-  let best: UnitAgent | null = null;
-  let bestPx = 18;
-  for (const u of state.units) {
-    if (u.hp <= 0 || !CLICKABLE_LIFE_ROLES.has(u.role)) continue;
-    const tx = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(u.x)));
-    const ty = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(u.y)));
-    const tile = state.tiles[ty]?.[tx];
-    let uScreenX: number;
-    let uScreenY: number;
-    if (renderer3d && mesh3d) {
-      const unitY =
-        u.role === 'boat' || u.role === 'ferry' || u.role === 'water_taxi' || u.role === 'cargo_ship'
-          ? WATER_Y
-          : tile &&
-              (tile.structure === 'bridge' ||
-                tile.structure === 'drawbridge' ||
-                tile.structure === 'highway_ramp' ||
-                tile.structure === 'highway_interchange' ||
-                tile.elevatedDeck)
-            ? getRoadDeckHeightAt(mesh3d, state.tiles, u.x, u.y, 'auto') + 0.05
-            : terrainSurfaceHeightAt(mesh3d, state.tiles, u.x, u.y) + 0.1;
-      unitProjVec.set(u.x, unitY, u.y);
-      const sp = worldToScreen(renderer3d.camera, unitProjVec, viewportW, viewportH);
-      uScreenX = sp.x;
-      uScreenY = sp.y;
-    } else {
-      const elev = tile?.elevation ?? 0;
-      const sp = tileToScreenElevated(u.x - 0.5, u.y - 0.5, elev, cam, viewportW, viewportH);
-      uScreenX = sp.x;
-      uScreenY = sp.y + (TILE_H * cam.zoom) / 2 - 4 * cam.zoom;
-    }
-    const px = Math.hypot(uScreenX - sx, uScreenY - sy);
-    if (px < bestPx) {
-      bestPx = px;
-      best = u;
-    }
-  }
-  if (!best) return false;
-  closeBuildingInspect();
-  followCam.followUnit(best.id);
-  syncFollowCamUI();
-  hud.announce(`Following ${best.role.replace(/_/g, ' ')} #${best.id} — Esc to stop`);
-  sound.playClick();
-  return true;
-}
-
-/** Click a 3D car / pedestrian (inspect tool): lock the follow camera onto it. Returns true when one was hit. */
-function tryFollowDynamicAt(sx: number, sy: number): boolean {
-  if (!(renderer3d && viewLayer === 'surface')) return false;
-  const hit = pickDynamicAt(dynamicRoot() ?? renderer3d.scene, renderer3d.camera, sx, sy, viewportW, viewportH);
-  if (!hit) return false;
-  closeBuildingInspect();
-  followCam.followProcedural(hit);
-  syncFollowCamUI();
-  hud.announce(`Following ${prettyKind(hit.kind)} — Esc to stop`);
-  sound.playClick();
-  return true;
 }
 
 if (!startedFreshShowcase || hasSeenTour() || (typeof navigator !== 'undefined' && navigator.webdriver)) {
@@ -5972,21 +4536,18 @@ function tick(now: number): void {
     followCam.stop();
     syncFollowCamUI();
   }
-  if (manualPanning) flight = null;
-  if (flight) stepFlight(performance.now());
+  if (manualPanning) camCtrl.clearFlight();
+  if (camCtrl.hasFlight()) stepFlight(performance.now());
   else if (!manualPanning && followCam.isActive) {
     followCam.updateCamera(cam, state, dt);
   }
-  if (wasFollowing && !followCam.isActive) syncFollowCamUI(); // tracked car/pedestrian despawned
-  wasFollowing = followCam.isActive;
+  if (camCtrl.isWasFollowing() && !followCam.isActive) syncFollowCamUI(); // tracked car/pedestrian despawned
+  camCtrl.setWasFollowing(followCam.isActive);
 
   const isPhotoMode = photoMode || document.body.classList.contains('photo-mode');
 
   // [review-fix] U1: gold arrived or was spent while the cursor sat still on a stamp: refresh the banner without a mouse move
-  {
-    const bs = activeBlueprintStamp;
-    if (bs?.validation && blueprintAffordableNow(bs.validation.cost) !== bs.validation.affordable) updatePreview();
-  }
+  if (stamps.checkBlueprintAffordabilityChanged()) updatePreview();
 
   const draw3D = renderer3d !== null && viewLayer === 'surface';
   const hasUrgent3D = draw3D && Boolean(renderer3d?.hasUrgentWork());
@@ -6080,11 +4641,12 @@ function tick(now: number): void {
     syncBuildingInspectCard();
     // [review-fix] X: hide the 3D district pills while the old 2D centroid labels are drawn (same condition as render/sprites.ts)
     r3.districtLabelsLegacyShown = !isPhotoMode && (overlay === 'zoning' || activeTool === 'paint_district' || activeTool === 'erase_district');
+    const bh = camCtrl.getBuildingHighlight();
     if (isPhotoMode) {
       dataOverlayFlags.tourism = false;
       if (dataOverlays) dataOverlays.group.visible = false;
       if (transitOverlay) transitOverlay.mesh.visible = false;
-      if (buildingHighlight) buildingHighlight.group.visible = false;
+      if (bh) bh.group.visible = false;
       if (smartFixMark3d) smartFixMark3d.group.visible = false;
       if (defenseOverlay3d) defenseOverlay3d.group.visible = false;
       if (curvePreview3d) curvePreview3d.group.visible = false;
@@ -6111,9 +4673,9 @@ function tick(now: number): void {
         if (!transitOverlay) transitOverlay = new TransitLineOverlay3D(r3.scene);
         transitOverlay.update(state, getTerrainMeshCache(), Boolean(ux.flags.transit), now / 1000);
       }
-      if (buildingHighlight) {
-        buildingHighlight.group.visible = buildingHighlight.visible;
-        buildingHighlight.update(nowPerf);
+      if (bh) {
+        bh.group.visible = bh.visible;
+        bh.update(nowPerf);
       }
       // Smart Fix outline lives in the scene (occluded by buildings) until it expires.
       const liveSmartFix = !smartFixMark || now > smartFixMark.until ? null : smartFixMark;
@@ -6140,16 +4702,18 @@ function tick(now: number): void {
         defenseOverlay3d.update(frozenTimeSec ?? now / 1000);
       }
       // [feat-blueprints] stamp ghost / capture selection, draped and depth-tested like the Smart Fix mark
-      if (blueprintGhostInput || blueprintGhost3d) {
+      const bpGhost = stamps.getBlueprintGhostInput();
+      if (bpGhost || blueprintGhost3d) {
         if (!blueprintGhost3d) blueprintGhost3d = new BlueprintGhost3D(r3.scene);
-        blueprintGhost3d.set(blueprintGhostInput, state.tiles, getTerrainMeshCache());
+        blueprintGhost3d.set(bpGhost, state.tiles, getTerrainMeshCache());
         blueprintGhost3d.group.visible = blueprintGhost3d.active;
         blueprintGhost3d.update(frozenTimeSec ?? now / 1000);
       }
       // [/feat-blueprints]
-      if (draftPlanGhostInput || draftPlanGhost3d) {
+      const dpGhost = stamps.getDraftPlanGhostInput();
+      if (dpGhost || draftPlanGhost3d) {
         if (!draftPlanGhost3d) draftPlanGhost3d = new BlueprintGhost3D(r3.scene, -4);
-        draftPlanGhost3d.set(draftPlanGhostInput, state.tiles, getTerrainMeshCache());
+        draftPlanGhost3d.set(dpGhost, state.tiles, getTerrainMeshCache());
         draftPlanGhost3d.group.visible = draftPlanGhost3d.active;
         draftPlanGhost3d.update(frozenTimeSec ?? now / 1000);
       }
@@ -6204,8 +4768,9 @@ function tick(now: number): void {
       focusDimTarget,
       paused: simSpeed === 0 || isPhotoMode,
     });
-    if (!isPhotoMode && buildingHighlight?.visible && ux.cardVisible) {
-      const sp = worldToScreen(r3.camera, buildingHighlight.anchor, viewportW, viewportH);
+    const bh2 = camCtrl.getBuildingHighlight();
+    if (!isPhotoMode && bh2?.visible && ux.cardVisible) {
+      const sp = worldToScreen(r3.camera, bh2.anchor, viewportW, viewportH);
       ux.placeBuildingCard(sp.x, sp.y, viewportW, viewportH);
     }
   }
@@ -6390,7 +4955,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     stopRenderLoop();
     settleWorldTick();
-    if (hasUnsavedChanges) saveWorld(true);
+    if (saveStorage.getHasUnsavedChanges()) saveWorld(true);
   } else {
     startRenderLoop();
   }
@@ -6398,7 +4963,7 @@ document.addEventListener('visibilitychange', () => {
 
 window.addEventListener('pagehide', () => {
   settleWorldTick();
-  if (hasUnsavedChanges) saveWorld(true);
+  if (saveStorage.getHasUnsavedChanges()) saveWorld(true);
 });
 
 if (typeof window !== 'undefined' && (window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost')) {
@@ -6490,7 +5055,7 @@ if (typeof window !== 'undefined' && (window.location.hostname === '127.0.0.1' |
       rotate: (d: -1 | 1) => rotateCamera(d),
       rotating: () => rotTween.active(performance.now()),
       setRotateMs: (ms: number) => {
-        rotTweenMs = Math.max(1, ms);
+        camCtrl.setRotTweenMs(ms);
       },
       /** Viewport (canvas) size in CSS px: the space pickAt / followAtScreen coordinates live in. */
       viewport: () => ({ w: viewportW, h: viewportH }),
@@ -6528,9 +5093,8 @@ if (typeof window !== 'undefined' && (window.location.hostname === '127.0.0.1' |
     loadShowcase: () => {
       const next = createShowcaseMetropolis();
       flushBeforeWorldSwap();
-      activeSlotId = null;
-      saveSlots.setActiveId(null);
-      currentMap = { key: 'showcase', label: MAP_PRESET_LABELS.showcase };
+      saveStorage.clearActiveSlot();
+      saveStorage.setCurrentMap({ key: 'showcase', label: MAP_PRESET_LABELS.showcase });
       state = next;
       resetUiForNewWorld();
       cam.rotation = 0;
