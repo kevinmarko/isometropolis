@@ -45,7 +45,9 @@ import { markUsedRange } from './instanceUpload.ts';
 import type { ChunkBatches, ChunkBuildContext, ChunkBuilder } from './chunkTypes.ts';
 import {
   bloomBlurCoefficients,
+  getBeamMaterial,
   getEmissiveMaterial,
+  getFlagMaterial,
   getDimUniform,
   getGlassMaterial,
   getMetalMaterial,
@@ -80,7 +82,10 @@ import { ChunkShotHold, pendingBuildingHits } from '../sim/war/hitHold.ts';
 import { buildVegetationChunk } from './vegetation3d.ts';
 import { DynamicLayer3D } from './dynamic3d.ts';
 import { setDroneViewRight } from './dynamic/eventFxLogic.ts';
-import { perfOn } from './perf/perfFlags.ts';
+import { chunkWorkerOn, perfOn, type PerfAB } from './perf/perfFlags.ts';
+import { decodeBatchToGeometry } from './worker/codec.ts';
+import { ChunkWorkerPool } from './worker/chunkWorkerPool.ts';
+import type { EncodedChunkBatches } from './worker/protocol.ts';
 import { shadowTargetRefreshDue } from '../sim/tickDeferral.ts';
 import { dynShadowMapSize, installDynShadowChunk } from './perf/dynShadow.ts';
 import {
@@ -474,6 +479,7 @@ export class Renderer3D {
   /** performance.now() of the last lamp-pool rebuild (throttle while chunk jobs are still streaming in). */
   private lastLampPoolRebuildMs = -Infinity;
   private pendingJob: PendingChunkJob | null = null;
+  private chunkWorkerPool: ChunkWorkerPool | null = null;
   private readonly dirtyQueue: number[] = [];
   private readonly dirtyQueueSet = new Set<number>();
   private readonly urgentChunks = new Set<number>();
@@ -490,7 +496,12 @@ export class Renderer3D {
   }
 
   public hasPendingWork(): boolean {
-    return this.pendingJob !== null || this.dirtyQueue.length > 0 || (this.urgentChunks?.size ?? 0) > 0;
+    return (
+      this.pendingJob !== null ||
+      this.dirtyQueue.length > 0 ||
+      (this.urgentChunks?.size ?? 0) > 0 ||
+      (this.chunkWorkerPool?.hasPendingWork() ?? false)
+    );
   }
 
   public hasUrgentWork(): boolean {
@@ -1392,6 +1403,7 @@ void main() {
   /** Forces every chunk to rebuild on the next frame (e.g. after loading a new world). */
   public invalidateAll(): void {
     this.cancelPendingJob();
+    this.chunkWorkerPool?.invalidateAll();
     this.dirtyQueue.length = 0;
     this.dirtyQueueSet.clear();
     this.urgentChunks?.clear();
@@ -1450,6 +1462,7 @@ void main() {
     // A job for this chunk that already emitted its terrain used the old data: make it re-queue on completion.
     const job = this.pendingJob;
     if (job && job.idx === idx && job.stage > 0) job.sig = 0x7fffffff;
+    this.chunkWorkerPool?.invalidateChunk(idx);
     if (!entry.built) return; // unbuilt chunks are queued and built from scratch anyway
     this.shotHold.release(idx); // a chunk that must be rebuilt anyway does not also wait for a shell
     entry.sig = 0x7fffffff;
@@ -1489,6 +1502,8 @@ void main() {
     this.districtLabels?.dispose(); // [feat-district-identity]
     this.aerialLines?.dispose();
     this.cancelPendingJob();
+    this.chunkWorkerPool?.dispose();
+    this.chunkWorkerPool = null;
     this.dirtyQueue.length = 0;
     this.dirtyQueueSet.clear();
     this.urgentChunks?.clear();
@@ -1597,6 +1612,100 @@ void main() {
     add(tagLod(batches.treeFar?.toMesh(getStdMaterial(), true, true) ?? null, 'far'));
     releaseBatches(batches);
     entry.built = true;
+  }
+
+  private getActiveWorkerPool(): ChunkWorkerPool | null {
+    if (!chunkWorkerOn()) {
+      if (this.chunkWorkerPool) {
+        const pending = this.chunkWorkerPool.getPendingChunkIndices();
+        this.chunkWorkerPool.dispose();
+        this.chunkWorkerPool = null;
+        for (let i = 0; i < pending.length; i++) {
+          this.enqueueChunk(pending[i], false);
+        }
+      }
+      return null;
+    }
+    if (!this.chunkWorkerPool) {
+      const pool = new ChunkWorkerPool();
+      pool.onJobFailed = (idx: number) => this.enqueueChunk(idx, false);
+      this.chunkWorkerPool = pool;
+    }
+    return this.chunkWorkerPool.isAvailable() ? this.chunkWorkerPool : null;
+  }
+
+  private applyEncodedChunk(idx: number, sig: number, encoded: EncodedChunkBatches): void {
+    const entry = this.chunks[idx];
+    this.disposeGroup(entry.group);
+    entry.bounds.makeEmpty();
+    const wrap = (
+      key: keyof EncodedChunkBatches,
+      material: THREE.Material,
+      castShadow: boolean,
+      receiveShadow: boolean,
+      tag?: 'terrain' | 'near' | 'far'
+    ): void => {
+      const enc = encoded[key];
+      if (!enc) return;
+      const g = decodeBatchToGeometry(enc);
+      const m = new THREE.Mesh(g, material);
+      m.castShadow = castShadow;
+      m.receiveShadow = receiveShadow;
+      m.matrixAutoUpdate = false;
+      m.updateMatrix();
+      if (tag === 'terrain') tagTerrain(m);
+      else if (tag === 'near' || tag === 'far') tagLod(m, tag);
+      entry.group.add(m);
+      if (g.boundingBox) entry.bounds.union(g.boundingBox);
+    };
+    wrap('ground', getTerrainMaterial(), false, true, 'terrain');
+    wrap('solid', getStdMaterial(), true, true);
+    wrap('emissive', getEmissiveMaterial(), true, true);
+    wrap('glass', getGlassMaterial(), true, true);
+    wrap('metal', getMetalMaterial(), true, true);
+    wrap('beam', getBeamMaterial(), false, false);
+    wrap('flag', getFlagMaterial(), true, false, 'near');
+    wrap('water', getWaterMaterial(), false, true, 'terrain');
+    wrap('treeNear', getTreeMaterial(), true, true, 'near');
+    wrap('treeFar', getStdMaterial(), true, true, 'far');
+    entry.sig = sig;
+    this.chunkSigs[idx] = sig;
+    entry.built = true;
+  }
+
+  private dispatchWorkerChunks(
+    pool: ChunkWorkerPool,
+    state: WorldState,
+    season: Season,
+    snowy: boolean,
+    dSigs: DistrictSigMap
+  ): void {
+    if (!pool.canDispatch() || this.dirtyQueue.length === 0) return;
+    const g = globalThis as { __perfAB?: PerfAB; __bldgLod?: boolean };
+    const perfAB = g.__perfAB ? { ...g.__perfAB } : undefined;
+    const bldgLod = g.__bldgLod;
+    while (pool.canDispatch() && this.dirtyQueue.length > 0) {
+      const cand = this.dirtyQueue.shift()!;
+      this.dirtyQueueSet.delete(cand);
+      const cx = cand % CHUNKS_PER_SIDE;
+      const cy = Math.floor(cand / CHUNKS_PER_SIDE);
+      const sig = computeChunkSignature(state.tiles, cx, cy, dSigs);
+      if (this.chunks[cand].built && this.chunks[cand].sig === sig) continue;
+      if (
+        !pool.dispatch({
+          idx: cand,
+          sig,
+          season,
+          snowyWinter: snowy,
+          dynamicDrawbridgeLeaves: true,
+          perfAB,
+          bldgLod,
+        })
+      ) {
+        this.enqueueChunk(cand, true);
+        break;
+      }
+    }
   }
 
   private stepPendingJob(state: WorldState, mesh: TerrainMeshCache, job: PendingChunkJob): boolean {
@@ -1788,6 +1897,11 @@ void main() {
 
     const allBuilt = this.chunks.every((c) => c.built);
     const dSigs = districtSigMap(state.districts);
+    const workerPool = this.getActiveWorkerPool();
+    let workerSyncedThisFrame = false;
+    if (workerPool) {
+      for (const idx of workerPool.takeStreamDirtyChunks()) this.forceChunkRebuild(idx);
+    }
     let rebuilt = 0;
 
     if (!allBuilt) {
@@ -1800,12 +1914,13 @@ void main() {
         this._padBox.min.set(cx * CHUNK - 4, -2, cy * CHUNK - 4);
         this._padBox.max.set((cx + 1) * CHUNK + 4, 14, (cy + 1) * CHUNK + 4);
         if (this._frustum.intersectsBox(this._padBox)) {
+          workerPool?.invalidateChunk(i);
           entry.sig = computeChunkSignature(state.tiles, cx, cy, dSigs) /* [review-fix] L1 */;
           this.chunkSigs[i] = entry.sig;
           this.buildChunk(state, i, season, snowy);
           this._rebuiltIdx.push(i);
           rebuilt++;
-        } else if (!this.dirtyQueueSet.has(i) && this.pendingJob?.idx !== i) {
+        } else if (!this.dirtyQueueSet.has(i) && this.pendingJob?.idx !== i && !workerPool?.isChunkPending(i)) {
           this.enqueueChunk(i);
           queuedNew = true;
         }
@@ -1820,14 +1935,26 @@ void main() {
         });
       }
       if (this.dirtySync.lastDirtyVersion === -1) {
+        if (workerPool) {
+          workerPool.syncWorld(state, stateOrTilesChanged);
+          workerSyncedThisFrame = true;
+        }
         // Every chunk is about to be built from the current tiles, so the pending dirty entries are already covered.
         state.trimRenderDirtyTiles();
+        workerPool?.noteDirtyTilesTrimmed(state);
         this.dirtySync.lastDirtyVersion = state.renderDirtyVersion;
         this.dirtySync.lastFullDirtyVersion = state.renderFullDirtyVersion;
         this.dirtySync.lastDirtyArrLen = 0;
         this.dirtySync.lastDirtySeqBase = state.dirtyTileSeqBase;
       }
       if (rebuilt > 0) {
+        if (workerPool) {
+          if (!workerSyncedThisFrame) {
+            workerPool.syncWorld(state);
+            workerSyncedThisFrame = true;
+          }
+          this.dispatchWorkerChunks(workerPool, state, season, snowy, dSigs);
+        }
         this.lastBuildMs = performance.now() - t0;
         this.lampPoolsDirty = true;
         return rebuilt;
@@ -1852,8 +1979,13 @@ void main() {
         state,
         this.chunkSigs
       );
+      if (workerPool) {
+        workerPool.syncWorld(state);
+        workerSyncedThisFrame = true;
+      }
       // Consumed: empty the list so it never fills up (it used to be cleared only on a season change).
       state.trimRenderDirtyTiles();
+      workerPool?.noteDirtyTilesTrimmed(state);
       this.dirtySync.lastDirtyArrLen = 0;
       this.dirtySync.lastDirtySeqBase = state.dirtyTileSeqBase;
       const changedChunks: number[] = [];
@@ -1863,7 +1995,7 @@ void main() {
         const cx = idx % CHUNKS_PER_SIDE;
         const cy = Math.floor(idx / CHUNKS_PER_SIDE);
         const sig = computeChunkSignature(state.tiles, cx, cy, dSigs) /* [review-fix] L1 */;
-        if (entry.built && this.pendingJob?.idx !== idx && entry.sig === sig) continue;
+        if (entry.built && this.pendingJob?.idx !== idx && !workerPool?.isChunkPending(idx) && entry.sig === sig) continue;
         changedChunks.push(idx);
       }
       const plan = planDirtyChunkPriorities(
@@ -1948,6 +2080,7 @@ void main() {
         const cy = Math.floor(idx / CHUNKS_PER_SIDE);
         const sig = computeChunkSignature(state.tiles, cx, cy, dSigs) /* [review-fix] L1 */;
         if (entry.built && entry.sig === sig) continue;
+        workerPool?.invalidateChunk(idx);
         entry.sig = sig;
         this.chunkSigs[idx] = sig;
         this.buildChunk(state, idx, season, snowy);
@@ -1963,6 +2096,37 @@ void main() {
       ? (isInteractive && rebuilt === 0 ? INTERACTIVE_BUDGET_MS : SLICE_BUDGET_MS)
       : INITIAL_SLICE_BUDGET_MS;
     let didWork = false;
+    if (workerPool && this.urgentChunks.size === 0) {
+      if (this.pendingJob) {
+        const pIdx = this.pendingJob.idx;
+        this.cancelPendingJob();
+        this.enqueueChunk(pIdx, true);
+      }
+      if (!workerSyncedThisFrame) {
+        workerPool.syncWorld(state);
+        workerSyncedThisFrame = true;
+      }
+      while (workerPool.completedCount() > 0 && (performance.now() - t0 < budgetMs || !didWork)) {
+        const res = workerPool.shiftCompleted();
+        if (!res) break;
+        const cx = res.idx % CHUNKS_PER_SIDE;
+        const cy = Math.floor(res.idx / CHUNKS_PER_SIDE);
+        const curSig = computeChunkSignature(state.tiles, cx, cy, dSigs);
+        if (curSig !== res.sig) {
+          const entry = this.chunks[res.idx];
+          if (!entry.built || entry.sig !== curSig) this.enqueueChunk(res.idx);
+          continue;
+        }
+        didWork = true;
+        this.applyEncodedChunk(res.idx, res.sig, res.batches);
+        this._rebuiltIdx.push(res.idx);
+        rebuilt++;
+        this.lampPoolsDirty = true;
+      }
+      this.dispatchWorkerChunks(workerPool, state, season, snowy, dSigs);
+      this.lastBuildMs = didWork || rebuilt > 0 ? performance.now() - t0 : 0;
+      return rebuilt;
+    }
     while (
       this.urgentChunks.size === 0 &&
       (performance.now() - t0 < budgetMs || (!didWork && rebuilt === 0 && performance.now() - t0 < budgetMs * 1.35))
