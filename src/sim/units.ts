@@ -3539,11 +3539,13 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
       const isFly = u.role === 'dragon';
       const isKraken = u.role === 'kraken';
       const moveMode = isFly ? 'flying' : isKraken ? 'amphibious' : 'land';
+      const guardChosen = isKraken && u.playerSummoned && ctx.getCiv(ctx.chosenCivId)?.deityAspect === 'ocean_sovereign';
       let targetUnit: UnitAgent | null = null;
       let minScore = isKraken ? 11 : 9;
       let minDist = Infinity;
       for (const other of ctx.units) {
         if (other.id === u.id || other.hp <= 0 || isMythicBoss(other.role) || other.isRaider) continue;
+        if (guardChosen && other.civId === ctx.chosenCivId) continue;
         const d = Math.hypot(other.x - u.x, other.y - u.y);
         const bonus = isKraken && (other.role === 'warship' || other.role === 'boat') ? 2.5 : 0;
         if (d - bonus < minScore) {
@@ -3578,6 +3580,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
           } else {
             const bldg = findNearestTile(ctx.tiles, u.x, u.y, 24, (t) => {
               if (t.structure === 'none' || t.structure === 'road' || t.structure === 'ruins') return false;
+              if (guardChosen && t.ownerCivId === ctx.chosenCivId) return false;
               if (!isKraken) return true;
               return (
                 t.elevation <= 1 &&
@@ -4810,20 +4813,27 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
     if (u.role === 'hearse') {
       const isValidHearseHome = (t: Tile | undefined): boolean => {
         if (!t || t.ownerCivId !== civ.id || t.buildProgress < 100) return false;
-        if (!hasDeathcareRoadAccess(ctx.tiles, t)) return false;
-        if (t.structure === 'cemetery') return !t.cemeteryConsecrated;
+        if (t.structure === 'cemetery') {
+          if (t.cemeteryConsecrated) return false;
+          const cap = 400 * Math.max(1, Math.min(4, Math.round(t.level || 1)));
+          return Boolean(t.cemeteryTransferring) || (t.cemeteryUsed ?? 0) < cap;
+        }
         if (t.structure === 'crematorium') return Boolean(t.powered && t.watered);
         return false;
       };
       let homeTile = ctx.tiles[u.homeY]?.[u.homeX];
       if (!isValidHearseHome(homeTile)) {
-        const replacement = findNearestTile(ctx.tiles, u.x, u.y, 40, (t) => isValidHearseHome(t));
+        const replacement = throttledScan(u, SCAN_STRUCTURE, 40, () =>
+          findNearestTile(ctx.tiles, u.x, u.y, 40, (t) => isValidHearseHome(t))
+        );
         if (replacement) {
           u.homeX = replacement.x;
           u.homeY = replacement.y;
           homeTile = replacement;
         } else {
-          return false;
+          // Despawn orphaned hearses cleanly instead of freezing on dead facilities.
+          u.hp = 0;
+          return true;
         }
       }
       if (u.state === 'return') {
@@ -4843,8 +4853,13 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
               const room = Math.max(0, cap - used);
               const accepted = Math.min(u.carryAmount, room);
               if (accepted > 0) {
-                homeTile.cemeteryUsed = Math.min(cap, used + accepted);
+                const prevUsed = used;
+                const nextUsed = Math.min(cap, used + accepted);
+                homeTile.cemeteryUsed = nextUsed;
                 civ.pendingDeceased = Math.max(0, (civ.pendingDeceased ?? 0) - accepted);
+                const prevTier = prevUsed <= 0 ? 0 : Math.min(3, Math.ceil((prevUsed / cap) * 3));
+                const nextTier = nextUsed <= 0 ? 0 : Math.min(3, Math.ceil((nextUsed / cap) * 3));
+                if (prevTier !== nextTier) ctx.markTileDirty?.(homeTile.x, homeTile.y);
               }
             }
           }
@@ -4878,8 +4893,10 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
                     (t.cemeteryUsed ?? 0) > 0
                 )
               );
+        // Use SCAN_STRUCTURE for opCrem so an unpowered/distant crematorium miss (r=28)
+        // never poisons SCAN_HAZARD for plagueSpot (r=22) or agingTarget (r=24).
         const opCrem = transferSrc
-          ? throttledScan(u, SCAN_HAZARD, 28, () =>
+          ? throttledScan(u, SCAN_STRUCTURE, 28, () =>
               findNearestTile(
                 ctx.tiles,
                 u.homeX + 0.5,
@@ -4991,9 +5008,17 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
         if (u.hearseTask === 'transfer' && u.hearseDestX !== undefined && u.hearseDestY !== undefined) {
           const srcCem = ctx.tiles[u.hearseDestY]?.[u.hearseDestX];
           if (srcCem && srcCem.structure === 'cemetery' && srcCem.cemeteryTransferring && (srcCem.cemeteryUsed ?? 0) > 0) {
-            const drained = Math.min(2, srcCem.cemeteryUsed ?? 0);
-            srcCem.cemeteryUsed = Math.max(0, (srcCem.cemeteryUsed ?? 0) - drained);
-            if (srcCem.cemeteryUsed <= 0) srcCem.cemeteryTransferring = false;
+            const cap = 400 * Math.max(1, Math.min(4, Math.round(srcCem.level || 1)));
+            const prevUsed = srcCem.cemeteryUsed ?? 0;
+            const drained = Math.min(2, prevUsed);
+            const nextUsed = Math.max(0, prevUsed - drained);
+            srcCem.cemeteryUsed = nextUsed;
+            if (nextUsed <= 0) srcCem.cemeteryTransferring = false;
+            const prevTier = prevUsed <= 0 ? 0 : Math.min(3, Math.ceil((prevUsed / cap) * 3));
+            const nextTier = nextUsed <= 0 ? 0 : Math.min(3, Math.ceil((nextUsed / cap) * 3));
+            if (nextUsed <= 0 || prevTier !== nextTier) {
+              ctx.markTileDirty?.(srcCem.x, srcCem.y);
+            }
             u.carryAmount = homeTile.structure === 'crematorium' ? drained : 0;
           } else {
             u.carryAmount = 0;

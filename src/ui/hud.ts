@@ -1154,6 +1154,16 @@ export class HudView {
         !state.infiniteMana && chosen.era < mEra
           ? ` (Requires ${ERA_DEFS[mEra].name})`
           : ` (${ERA_DEFS[mEra].shortName}+)`;
+    } else if (def.faithCost > 0 && state) {
+      const chosen = state.getChosenCiv();
+      const aspectBonus = getAspectMiracleBonus(
+        chosen.deityAspect ?? state.deityAspect ?? null,
+        chosen.deityPerkTier ?? 1,
+        tool
+      );
+      if (aspectBonus.empowered) {
+        gateNote = ` · ✨ ${aspectBonus.summary}`;
+      }
     }
     this.bannerToolDesc.textContent = isSizableLandfillTool(tool)
       ? `${def.description}${gateNote} · Click for 1×1, or drag up to ${LANDFILL_MAX_LOT_DIM}×${LANDFILL_MAX_LOT_DIM} for a larger landfill zone (naturally biodegrades & reclaimed by incinerators/plasma).`
@@ -1371,6 +1381,7 @@ export class HudView {
               <button type="button" class="mini-btn" data-disaster-dismiss="1" title="Minimize (click warning pill to reopen)">✕</button>
             </div>
           </div>
+          ${surgeNote ? `<div style="font-size:11px;color:#38bdf8;font-weight:600;">${esc(surgeNote.replace(/^ · /, ''))}</div>` : ''}
           <div style="font-size:11.5px;opacity:0.9;">${esc(dis.summary ?? def.warningHeadline)}</div>
           ${choicesHtml}
         `;
@@ -3090,7 +3101,7 @@ export class HudView {
                                 const summary = linked
                                   .map(
                                     (al) =>
-                                      `${al.name} (${al.cabins} cabins · Cap Lv.${al.capacityLevel ?? 1} · Fare: ${al.fareTier ?? 'standard'}${al.windHold ? ' · ⚠️ Wind Hold' : ''})`
+                                      `${esc(al.name || 'Aerial Line')} (${al.cabins} cabins · Cap Lv.${al.capacityLevel ?? 1} · Fare: ${esc(al.fareTier ?? 'standard')}${al.windHold ? ' · ⚠️ Wind Hold' : ''})`
                                   )
                                   .join(' | ');
                                 return `🚡 Aerial Terminal — ${summary}${held ? ' · ⚠️ High Winds Paused Service' : ''}`;
@@ -3482,9 +3493,17 @@ export class HudView {
       !primaryDeathcareTile.cemeteryConsecrated
         ? `${
             (primaryDeathcareTile.cemeteryUsed ?? 0) > 0
-              ? `<button type="button" class="mini-btn" data-inspector-action="cemetery-transfer" aria-pressed="${Boolean(primaryDeathcareTile.cemeteryTransferring)}" title="Transfer burials to an operational Crematorium to reclaim plots">${
-                  primaryDeathcareTile.cemeteryTransferring ? '⏸️ Pause Transfer' : '⚱️ Transfer to Crematorium'
-                }</button>`
+              ? (() => {
+                  const isTransfer = Boolean(primaryDeathcareTile.cemeteryTransferring);
+                  const hasOpCrem = (ownerCiv?.deathcareReport?.crematoriumCapacityPerYear ?? 0) > 0;
+                  const dis = !isTransfer && !hasOpCrem;
+                  const tip = dis
+                    ? 'Build and power/water a Crematorium with road access first to transfer remains'
+                    : 'Transfer burials to an operational Crematorium to reclaim plots';
+                  return `<button type="button" class="mini-btn" data-inspector-action="cemetery-transfer" aria-pressed="${isTransfer}" ${dis ? 'disabled' : ''} title="${tip}">${
+                    isTransfer ? '⏸️ Pause Transfer' : '⚱️ Transfer to Crematorium'
+                  }</button>`;
+                })()
               : ''
           }${(() => {
             const usedPlots = Math.round(primaryDeathcareTile.cemeteryUsed ?? 0);

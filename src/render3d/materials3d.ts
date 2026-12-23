@@ -417,7 +417,8 @@ function patchEmissive(mat: THREE.MeshStandardMaterial, glow: THREE.Color, stren
     shader.uniforms.uReflect = { value: reflect };
     if (reflect > 0) {
       shader.uniforms.uGlassSheen = glassSheenUniform;
-      shader.uniforms.uGlassCloud = wxUniforms.uOvercast;
+      shader.uniforms.uGlassCloud = wxUniforms.uCloud;
+      shader.uniforms.uGlassOvercast = wxUniforms.uOvercast;
     }
     shader.uniforms.uHour = hourUniform;
     shader.uniforms.uLcdTime = timeUniform;
@@ -434,7 +435,7 @@ function patchEmissive(mat: THREE.MeshStandardMaterial, glow: THREE.Color, stren
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        `#include <common>\nuniform float uNight;\nuniform vec3 uGlow;\nuniform float uGlowStrength;\nuniform vec3 uSkyReflect;\nuniform float uReflect;\n${reflect > 0 ? 'uniform float uGlassSheen;\nuniform float uGlassCloud;\nvarying vec3 vGlassPos;\n' : ''}uniform float uHour;\nuniform float uLcdTime;\nvarying float vEmis;\nflat varying float vWPosCell;\nvarying float vWinY;\n` + SMOKE_GLSL_FRAG_DECL + '\n' + WIN_SCHEDULE_GLSL + '\n' + lcdGlslSource() + '\n' + infraLightGlslFunctions() // [feat-infra-lighting]
+        `#include <common>\nuniform float uNight;\nuniform vec3 uGlow;\nuniform float uGlowStrength;\nuniform vec3 uSkyReflect;\nuniform float uReflect;\n${reflect > 0 ? 'uniform float uGlassSheen;\nuniform float uGlassCloud;\nuniform float uGlassOvercast;\nvarying vec3 vGlassPos;\n' : ''}uniform float uHour;\nuniform float uLcdTime;\nvarying float vEmis;\nflat varying float vWPosCell;\nvarying float vWinY;\n` + SMOKE_GLSL_FRAG_DECL + '\n' + WIN_SCHEDULE_GLSL + '\n' + lcdGlslSource() + '\n' + infraLightGlslFunctions() // [feat-infra-lighting]
       )
       .replace(
         'vec3 totalEmissiveRadiance = emissive;',
@@ -538,7 +539,7 @@ function patchEmissive(mat: THREE.MeshStandardMaterial, glow: THREE.Color, stren
                 '      float xzLen = length(wN.xz);',
                 '      vec2 wNxz = xzLen > 1e-3 ? wN.xz / xzLen : vec2(0.0);',
                 '      float gDot = max(dot(wNxz, uSideShade.xy), 0.0); float gDot2 = gDot * gDot;',
-          '      float sunGlint = (gDot2 * gDot2 * gDot2) * (1.0 - smoothstep(0.45, 0.85, abs(wN.y))) * (0.45 + 0.55 * paneTilt) * (1.0 - uNight) * (1.0 - uGlassCloud * 0.85) * litFade;',
+          '      float sunGlint = (gDot2 * gDot2 * gDot2) * (1.0 - smoothstep(0.45, 0.85, abs(wN.y))) * (0.45 + 0.55 * paneTilt) * (1.0 - uNight) * (1.0 - max(uGlassCloud, uGlassOvercast) * 0.85) * litFade;',
                 '      totalEmissiveRadiance += envRefl * skyAmt + vec3(1.0, 0.95, 0.84) * (sunGlint * 0.22 * uReflect);',
                 '    } else {',
                 '      totalEmissiveRadiance += uSkyReflect * skyAmt;',
@@ -598,6 +599,7 @@ function patchMetal(mat: THREE.MeshStandardMaterial, reflect: number): void {
     shader.uniforms.uMetalReflect = { value: reflect };
     shader.uniforms.uMetalSheen = glassSheenUniform;
     shader.uniforms.uMetalCloud = wxUniforms.uCloud;
+    shader.uniforms.uMetalOvercast = wxUniforms.uOvercast;
     shader.uniforms.uMetalWinter = wxUniforms.uWinter;
     shader.uniforms.uMetalLightning = wxUniforms.uLightning;
     shader.uniforms.uMetalTime = wxUniforms.uWxTime;
@@ -612,6 +614,7 @@ function patchMetal(mat: THREE.MeshStandardMaterial, reflect: number): void {
           'uniform float uMetalReflect;',
           'uniform float uMetalSheen;',
           'uniform float uMetalCloud;',
+          'uniform float uMetalOvercast;',
           'uniform float uMetalWinter;',
           'uniform float uMetalLightning;',
           'uniform float uMetalTime;',
@@ -667,7 +670,7 @@ function patchMetal(mat: THREE.MeshStandardMaterial, reflect: number): void {
           '      vec2 mWNxz = mXzLen > 1e-3 ? mWN.xz / mXzLen : vec2(0.0);',
           '      float mDot = max(dot(mWNxz, uSideShade.xy), 0.0);',
           '      float mDot2 = mDot * mDot;',
-          '      float mGlint = (mDot2 * mDot2 * mDot2) * (0.4 + 0.6 * mFres) * (1.0 - uNight) * (1.0 - uMetalCloud * 0.85);',
+          '      float mGlint = (mDot2 * mDot2 * mDot2) * (0.4 + 0.6 * mFres) * (1.0 - uNight) * (1.0 - max(uMetalCloud, uMetalOvercast) * 0.85);',
           '      totalEmissiveRadiance += vec3(1.0, 0.96, 0.88) * (mGlint * 0.24);',
           '    }',
           '    if (uMetalLightning > 0.001) {',

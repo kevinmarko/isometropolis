@@ -24,8 +24,35 @@ import {
   MAX_MIRACLE_RINGS,
   MAX_MIRACLE_TILES,
   buildMiracleHighlightInstances,
+  tileSig,
 } from '../render3d/renderer3d.ts';
 import { TerrainMeshCache } from '../render/terrainMesh.ts';
+import { evaluateCitySystems } from '../sim/citySystems.ts';
+import { getActiveDisasterModifiers } from '../sim/telegraphedDisasters.ts';
+import type { StructureType, Tile } from '../types.ts';
+
+function stampFootprint(
+  tiles: Tile[][],
+  ox: number,
+  oy: number,
+  w: number,
+  h: number,
+  structure: StructureType,
+  ownerCivId: number
+): void {
+  for (let dy = 0; dy < h; dy++) {
+    for (let dx = 0; dx < w; dx++) {
+      const t = tiles[oy + dy][ox + dx];
+      t.terrain = 'grass';
+      t.elevation = 1;
+      t.ownerCivId = ownerCivId;
+      t.structure = structure;
+      t.buildProgress = 100;
+      t.multiTileOrigin = { x: ox, y: oy };
+      t.multiTileSize = { w, h };
+    }
+  }
+}
 
 describe('Wave 3.5 Polish: Gameplay & 3D Parity Regressions', () => {
   it('preserves active Mayor campaign promise before targetPaceYear and enforces sustained compliance', () => {
@@ -112,7 +139,7 @@ describe('Wave 3.5 Polish: Gameplay & 3D Parity Regressions', () => {
     expect(civ.gold).toBe(140);
   });
 
-  it('counts unpowered or unwatered crematoria as disconnected in Deathcare', () => {
+  it('separates unpowered/unwatered crematoria from roadless facilities in Deathcare', () => {
     const w = new WorldState();
     const civ = w.getChosenCiv();
     civ.population = DEATHCARE_MIN_POP + 100;
@@ -130,7 +157,9 @@ describe('Wave 3.5 Polish: Gameplay & 3D Parity Regressions', () => {
     crem.roadConnected = true;
 
     const rep = stepDeathcareTick(w, civ, [rd, crem], true);
-    expect(rep.disconnectedFacilities).toBe(1);
+    expect(rep.disconnectedFacilities).toBe(0);
+    expect(rep.unservicedUtilities).toBe(1);
+    expect(rep.unservicedFacilityCoords?.length).toBe(1);
     expect(rep.crematoriumCapacityPerYear).toBe(0);
   });
 
@@ -183,10 +212,13 @@ describe('Wave 3.5 Polish: Gameplay & 3D Parity Regressions', () => {
     const coastTile = w.tiles[25][26];
     coastTile.terrain = 'grass';
     expect(isCoastalTileShielded(w.tiles, 25, 25).protected).toBe(true);
+    expect(isCoastalTileShielded(w.tiles, 26, 25).protected).toBe(true);
 
-    // Directional trust gate + Climate Accord cancel cooldown
-    getStandingWith(c1, c2.id).trust = 75;
-    getStandingWith(c2, c1.id).trust = 25;
+    // Directional trust gate + Climate Accord cancel cooldown (both partners need 42+ Trust)
+    (c1.diplomacyStandings ??= {})[c2.id] = { ...getStandingWith(c1, c2.id), trust: 75 };
+    (c2.diplomacyStandings ??= {})[c1.id] = { ...getStandingWith(c2, c1.id), trust: 25 };
+    expect(toggleClimateAccordBetween(w, c1.id, c2.id).ok).toBe(false);
+    c2.diplomacyStandings[c1.id]!.trust = 65;
     const accord = toggleClimateAccordBetween(w, c1.id, c2.id);
     expect(accord.ok).toBe(true);
     expect(accord.active).toBe(true);
@@ -229,8 +261,8 @@ describe('Wave 3.5 Polish: Gameplay & 3D Parity Regressions', () => {
 
   it('renders Sea Level lift, Blockbuster VFX, Archaeological Park exclusion, Hearse shadow, and Empowered miracle double-ring', () => {
     expect(computeSeaLevelLift(0)).toBe(0);
-    expect(computeSeaLevelLift(75)).toBeCloseTo(0.07, 4);
-    expect(computeSeaLevelLift(150)).toBeCloseTo(0.14, 4);
+    expect(computeSeaLevelLift(75)).toBeCloseTo(0.0375, 4);
+    expect(computeSeaLevelLift(150)).toBeCloseTo(0.075, 4);
 
     expect(CONTACT_SHADOW_SPEC.hearse).toEqual(CONTACT_SHADOW_SPEC.sedan);
 
@@ -306,5 +338,130 @@ describe('Wave 3.5 Polish: Gameplay & 3D Parity Regressions', () => {
     // 1 ring for normal highlight + 2 concentric rings for empowered highlight = 3 rings
     expect(res.ringCount).toBe(3);
     expect(computeAreaDisc({ x: 20, y: 20 }, 1).length).toBeGreaterThan(1);
+  });
+
+  it('clamps inclusionary/rent-stabilized tax multiplier >= 0.5 with multi-tile homes and runs crematorium/shelter post-power', () => {
+    const w = new WorldState('living_pantheon', 3501);
+    const civ = w.getChosenCiv();
+    const cap = civ.capital!;
+    civ.population = 120;
+    const d = w.createDistrict(civ.id);
+    d.policies.inclusionaryZoning = true;
+    d.policies.rentStabilization = true;
+
+    // 2x2 apartment footprint + power plant + road + crematorium + homeless_shelter
+    stampFootprint(w.tiles, cap.x + 2, cap.y, 2, 2, 'apartment', civ.id);
+    for (let dy = 0; dy < 2; dy++) {
+      for (let dx = 0; dx < 2; dx++) {
+        w.tiles[cap.y + dy][cap.x + 2 + dx].districtId = d.id;
+      }
+    }
+    const rd = w.tiles[cap.y + 2][cap.x + 2];
+    rd.ownerCivId = civ.id;
+    rd.structure = 'road';
+    rd.buildProgress = 100;
+    const pp = w.tiles[cap.y + 2][cap.x + 1];
+    pp.ownerCivId = civ.id;
+    pp.structure = 'power_plant';
+    pp.buildProgress = 100;
+    const crem = w.tiles[cap.y + 2][cap.x + 3];
+    crem.ownerCivId = civ.id;
+    crem.structure = 'crematorium';
+    crem.buildProgress = 100;
+
+    const sys = evaluateCitySystems(w);
+    const rep = sys.get(civ.id)!;
+    expect(rep.taxGoldPerTick).toBeGreaterThanOrEqual(0);
+    expect(civ.deathcareReport?.unservicedUtilities ?? 0).toBe(0);
+    expect((civ.deathcareReport?.crematoriumCapacityPerYear ?? 0)).toBeGreaterThan(0);
+  });
+
+  it('keeps Hurricane surgeMultiplier separate from floodDamageMult and protects 4-tile consecrated cemeteries', () => {
+    const w = new WorldState('living_pantheon', 3502);
+    const civ = w.getChosenCiv();
+    w.seaLevelCm = 120;
+    w.activeDisaster = {
+      id: 'hur-1',
+      kind: 'hurricane',
+      stage: 'impact',
+      targetCivId: civ.id,
+      center: { x: 20, y: 20 },
+      ticksRemainingInStage: 2,
+      warningTicksTotal: 3,
+      impactTicksTotal: 3,
+      recoveryTicksTotal: 2,
+      chosenResponse: 'none',
+      responseCostGold: 0,
+      startedTick: 1,
+    };
+    const mods = getActiveDisasterModifiers(w, civ.id);
+    expect(mods.surgeMultiplier).toBeGreaterThan(1);
+    expect(mods.floodDamageMult).toBe(1.0);
+
+    // 2x2 consecrated cemetery protects all 4 tiles from smite_clear
+    const ox = civ.capital!.x + 4;
+    const oy = civ.capital!.y + 4;
+    stampFootprint(w.tiles, ox, oy, 2, 2, 'cemetery', civ.id);
+    const primary = w.tiles[oy][ox];
+    primary.cemeteryConsecrated = true;
+    const secondary = w.tiles[oy + 1][ox + 1];
+    w.applyToolToTiles('smite_clear', [{ x: secondary.x, y: secondary.y }]);
+    expect(secondary.structure).toBe('cemetery');
+  });
+
+  it('preserves pendingDilemmas, aerialLines maxId, clears transient tourismTileMetrics across serialize/snapshot, and hashes missingUtility water in tileSig', () => {
+    const w = new WorldState('living_pantheon', 3503);
+    const civ = w.getChosenCiv();
+    civ.tourismTileMetrics = new Map([
+      [10, { visitors: 5, goldPerTick: 2, tourBusServed: false, spendBoostPct: 0, role: 'sightseeing' }],
+    ]);
+    w.pendingDilemmas = [
+      {
+        id: 'pending-1',
+        title: 'Test Dilemma',
+        prompt: 'Choose one',
+        factionId: 'ecologists',
+        choices: [],
+      } as unknown as import('../types.ts').CivicDilemma,
+    ];
+    w.aerialLines = [
+      {
+        id: 'aerial-42',
+        ownerCivId: civ.id,
+        kind: 'gondola',
+        name: 'Summit Lift',
+        color: '#ea580c',
+        from: { x: 10, y: 10 },
+        to: { x: 16, y: 10 },
+        pylons: [{ x: 13, y: 10 }],
+        cabins: 4,
+        fareTier: 'standard',
+      },
+    ];
+
+    const snap = w.toSnapshot();
+    expect(snap.pendingDilemmas?.length).toBe(1);
+    expect(snap.civs.find((c) => c.id === civ.id)?.tourismTileMetrics).toBeUndefined();
+
+    const restored = new WorldState('living_pantheon', 3503);
+    restored.restoreFromSnapshot(snap);
+    expect(restored.pendingDilemmas.length).toBe(1);
+    expect(restored.nextId()).toBeGreaterThan(42);
+
+    const rawSerialized = w.serialize();
+    const parsedSerialized = JSON.parse(rawSerialized) as { civs: Array<{ id: number; tourismTileMetrics?: unknown }> };
+    expect(parsedSerialized.civs.find((c) => c.id === civ.id)?.tourismTileMetrics).toBeUndefined();
+
+    const deser = WorldState.deserialize(rawSerialized);
+    expect(deser.pendingDilemmas.length).toBe(1);
+    expect(deser.nextId()).toBeGreaterThan(42);
+
+    // tileSig invalidates on missingUtility = 'water'
+    const t = w.tiles[15][15];
+    t.missingUtility = undefined;
+    const s0 = tileSig(t);
+    t.missingUtility = 'water';
+    const sWater = tileSig(t);
+    expect(sWater).not.toBe(s0);
   });
 });

@@ -717,8 +717,7 @@ export class Weather3D {
     const cellP = precipitationAt(f.weather, f.target.x, f.target.z, reach);
     const stormP = Math.max(
       stormIntensityAt(f.weather, f.target.x, f.target.z, reach),
-      dis.stormBoost,
-      clamp01(f.hurricaneIntensity ?? 0)
+      dis.stormBoost
     );
     this.lightning =
       dbg?.lightning !== undefined
@@ -750,7 +749,7 @@ export class Weather3D {
     this.winter += (winterT - this.winter) * k(0.6);
     this.autumn += (look.autumn - this.autumn) * k(0.6);
     this.frost += (look.frost - this.frost) * k(0.6);
-    const precip = Math.max(this.rain, this.snow * 0.8, clamp01(f.hurricaneIntensity ?? 0) * 0.9);
+    const precip = Math.max(this.rain, this.snow * 0.8);
     this.overcast = clamp01(precip * 0.85);
     const windBase = clamp01(Math.max(0.24 + this.overcast * 0.45 + this.rain * 0.35 + this.snow * 0.25, dis.windBoost));
     const windT = dis.heatwave > 0.25 && dis.windBoost <= 0 ? 0.15 : windBase;

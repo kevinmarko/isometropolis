@@ -376,15 +376,7 @@ export function getBilateralTradeMultiplier(
   }
   if (compact) mult *= 1.25;
   if (accord) mult *= 1.08;
-  const byCiv = ctx?.seaLevelReport?.byCiv;
-  if (stAB?.carbonTariffActive) {
-    const netB = byCiv?.[b.id]?.netCarbonPerTick ?? 0;
-    if (netB > 0) mult *= Math.max(0.55, 1 - Math.min(0.45, netB * 0.08));
-  }
-  if (stBA?.carbonTariffActive) {
-    const netA = byCiv?.[a.id]?.netCarbonPerTick ?? 0;
-    if (netA > 0) mult *= Math.max(0.55, 1 - Math.min(0.45, netA * 0.08));
-  }
+  void ctx?.seaLevelReport;
   if (avgTrust >= 75) mult *= 1.1;
   else if (avgTrust < 32) mult *= 0.82;
   return Number(mult.toFixed(3));

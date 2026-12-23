@@ -395,10 +395,13 @@ function emitEncampmentTents(lot: Lot): void {
   const { f, hu, hv, lit } = lot;
   const s = f.b.s;
   const tentColors = [rgb('#4b7fa8'), rgb('#7c8754'), rgb('#b8895a')];
-  const minX = -hu + 0.16;
-  const maxX = hu - 0.17;
-  const minZ = -hv + 0.16;
-  const maxZ = hv - 0.17;
+  const isPark = lot.t.structure === 'park';
+  const baseY = isPark ? 0.016 : 0.024;
+  const edgePad = isPark ? Math.max(0.16, hu * 0.34) : 0.17;
+  const minX = -hu + edgePad;
+  const maxX = hu - edgePad;
+  const minZ = -hv + edgePad;
+  const maxZ = hv - edgePad;
   const spots: readonly [number, number][] = [
     [minX, minZ],
     [maxX, minZ],
@@ -408,16 +411,22 @@ function emitEncampmentTents(lot: Lot): void {
     for (let i = 0; i < spots.length; i++) {
       const [tu, tv] = spots[i];
       const col = tentColors[(i + (lot.tx + lot.ty)) % tentColors.length];
-      // Perimeter-placed A-frame gable tents clearing central park fountains & paths + doorway flap
-      f.box(s, tu, 0.012, tv, 0.105, 0.01, 0.088, shade(col, 0.72));
-      f.prismU(s, tu - 0.048, tu + 0.048, tv - 0.036, tv + 0.036, 0.022, 0.046, col, shade(col, 0.86));
-      f.box(s, tu, 0.022, tv + 0.038, 0.024, 0.024, 0.004, rgb('#1e242c'));
+      // Perimeter-placed A-frame gable tents clearing central park fountains & sloped lot edges + doorway flap
+      f.box(s, tu, baseY, tv, 0.098, 0.01, 0.082, shade(col, 0.72));
+      f.prismU(s, tu - 0.044, tu + 0.044, tv - 0.034, tv + 0.034, baseY + 0.01, 0.046, col, shade(col, 0.86));
+      f.box(s, tu, baseY + 0.01, tv + 0.036, 0.024, 0.024, 0.005, rgb('#363c44'));
     }
     if (!lot.scorched && lit > 0) {
-      f.box(f.b.e, minX + 0.05, 0.022, minZ + 0.04, 0.014, 0.018, 0.014, rgb('#ffcf70'), { e: 2.65 });
+      // Non-clipping stone fire ring & ember glow in clear open quadrant
+      f.box(s, maxX * 0.75, baseY, maxZ * 0.75, 0.036, 0.008, 0.036, rgb('#6b7280'));
+      f.box(f.b.e, maxX * 0.75, baseY + 0.008, maxZ * 0.75, 0.016, 0.018, 0.016, rgb('#ffcf70'), { e: 2.65 });
     }
   });
   farOnly(f, () => {
-    f.box(s, minX, 0.014, minZ, 0.12, 0.02, 0.11, shade(tentColors[0], 0.82));
+    for (let i = 0; i < spots.length; i++) {
+      const [tu, tv] = spots[i];
+      const col = tentColors[(i + (lot.tx + lot.ty)) % tentColors.length];
+      f.box(s, tu, baseY, tv, 0.1, 0.024, 0.086, shade(col, 0.82));
+    }
   });
 }

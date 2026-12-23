@@ -4050,9 +4050,10 @@ function buildRuins(lot: Lot): void {
     const canopy = wc(rgb('#dfd2b5'));
     const postRope = wc(rgb('#a16207'));
     pad(f, -hu + 0.04, -hv + 0.04, hu - 0.04, hv - 0.04, wc(P.lawnDark), 0.008, 0.005);
-    // Preserved L-wall & column remains with clean interpretive gravel paths
+    // Preserved L-wall & column remains with non-overlapping interpretive gravel paths
     pad(f, -0.07, -hv + 0.06, 0.07, hv - 0.06, sandPath, 0.013, 0.005);
-    pad(f, -hu + 0.06, -0.07, hu - 0.06, 0.07, sandPath, 0.013, 0.005);
+    pad(f, -hu + 0.06, -0.07, -0.07, 0.07, sandPath, 0.013, 0.005);
+    pad(f, 0.07, -0.07, hu - 0.06, 0.07, sandPath, 0.013, 0.005);
     f.rbox(s, -hu + 0.1, -hv + 0.1, -0.04, -hv + 0.19, 0.013, 0.125, stone);
     f.rbox(s, -hu + 0.1, -hv + 0.19, -hu + 0.19, -0.04, 0.013, 0.105, shade(stone, 0.94));
     f.cyl(s, 0.17, 0.013, -0.17, 0.034, 0.16, wc(P.limestone[1]), 8);
@@ -4064,13 +4065,13 @@ function buildRuins(lot: Lot): void {
     // Interpretive placard lectern
     f.box(s, -0.14, 0.013, 0.16, 0.016, 0.055, 0.016, timber);
     f.box(s, -0.14, 0.068, 0.16, 0.072, 0.012, 0.046, wc(P.limestone[2]));
-    // Post-and-rope stanchions framing the relic perimeter
+    // Post-and-rope stanchions framing the relic perimeter (non-overlapping rail ends)
     detail(f, () => {
       for (const [px, pz] of [[-0.28, 0.28], [-0.08, 0.28], [-0.28, 0.08]] as const) {
         f.box(s, px, 0.013, pz, 0.014, 0.042, 0.014, postRope);
       }
-      f.box(s, -0.18, 0.046, 0.28, 0.2, 0.006, 0.006, canopy);
-      f.box(s, -0.28, 0.046, 0.18, 0.006, 0.006, 0.2, canopy);
+      f.box(s, -0.18, 0.046, 0.28, 0.186, 0.006, 0.006, canopy);
+      f.box(s, -0.28, 0.046, 0.18, 0.006, 0.006, 0.186, canopy);
     });
     if (lit > 0) {
       f.box(f.b.e, -hu + 0.15, 0.018, -hv + 0.22, 0.022, 0.014, 0.022, WARM_LAMP, { e: 2.75 });
@@ -4093,12 +4094,12 @@ function buildRuins(lot: Lot): void {
   }
 
   if (lot.t.terrain === 'scorched' || lot.t.ruinKind === 'collapsed') {
-    // Freshly burned-down building skeleton: 4-value contrast (dark ash, pale wood-ash drifts, soot walls, exposed brick, charred beams).
-    const ashDark = rgb('#24201d');
-    const ashLight = rgb('#7d766e');
-    const sootWall = rgb('#342d29');
-    const rawBrick = rgb('#7a4636');
-    const charTimber = rgb('#1a1513');
+    // Freshly burned-down building skeleton: 4-value contrast with PBR-safe (>=22% lum) albedos.
+    const ashDark = rgb('#3f3a36');
+    const ashLight = rgb('#8c857c');
+    const sootWall = rgb('#4d443f');
+    const rawBrick = rgb('#8c5342');
+    const charTimber = rgb('#3a332f');
     pad(f, -hu + 0.025, -hv + 0.025, hu - 0.025, hv - 0.025, ashDark, 0.008, 0.006);
     // Offset pale wood-ash drift pad so the floor reads clearly in daylight & moonlight
     pad(f, -hu + 0.11, -hv + 0.11, hu - 0.13, hv - 0.12, ashLight, 0.014, 0.004);
@@ -6470,14 +6471,15 @@ function buildCemetery(lot: Lot): void {
   f.box(s, -wU * 0.56, plazaY, wV, wU * 0.78, 0.046, 0.024, wallCol, { top: capCol });
   f.box(s, wU * 0.56, plazaY, wV, wU * 0.78, 0.046, 0.024, wallCol, { top: capCol });
 
-  // Front gate piers and iron arch (gilded finials when consecrated; seated cleanly below pier lantern caps)
+  // Front gate piers and iron arch (gilded finials when consecrated; warm lamps stacked cleanly atop)
   for (const side of [-1, 1]) {
     f.box(s, side * 0.13, plazaY, wV, 0.036, 0.088, 0.036, capCol);
+    const finialTop = lot.t.cemeteryConsecrated ? plazaY + 0.106 : plazaY + 0.088;
     if (lot.t.cemeteryConsecrated) {
       f.box(s, side * 0.13, plazaY + 0.088, wV, 0.026, 0.018, 0.026, rgb('#d97706'));
     }
     if (on) {
-      f.box(f.b.e, side * 0.13, plazaY + 0.088, wV, 0.02, 0.022, 0.02, WARM_LAMP, { e: 2.65 });
+      f.box(f.b.e, side * 0.13, finialTop, wV, 0.02, 0.022, 0.02, WARM_LAMP, { e: 2.65 });
     }
   }
   f.box(f.b.m, 0, plazaY + 0.072, wV, 0.224, 0.012, 0.014, iron);
@@ -6558,6 +6560,7 @@ function buildCemetery(lot: Lot): void {
         for (let col = 0; col < 3; col++) {
           if (fillTier === 0 && col > 1) continue;
           if (fillTier === 1 && qSide > 0) continue;
+          if (lot.t.cemeteryTransferring && qSide === -1 && col === 0 && row === 1) continue;
           const gu = qSide * (0.18 + col * 0.2);
           if (row === 1 && col === 1) {
             f.box(s, gu, plazaY, gv, 0.044, 0.016, 0.044, wallCol);
@@ -6691,10 +6694,11 @@ function buildHomelessShelter(lot: Lot): void {
     trim: wc(P.limestone[2]),
   });
 
-  // Front canopy awning & warm doorway
+  // Front canopy awning & warm doorway (solid doorframe + recessed glow clear of windowedBlock 0.004 trim)
   awning(f, 0, -0.18, 0.18, v1, plazaY + 0.075, 0.055, wc(TEAL));
+  f.box(s, 0, plazaY, v1 + 0.002, 0.074, 0.064, 0.002, wc(P.door));
   if (on) {
-    f.box(f.b.e, 0, plazaY + 0.01, v1 + 0.002, 0.07, 0.055, 0.008, WARM_GLOW, { e: 2.65 });
+    f.box(f.b.e, 0, plazaY + 0.01, v1 + 0.0045, 0.056, 0.048, 0.002, WARM_GLOW, { e: 2.65 });
   }
 
   detail(f, () => {

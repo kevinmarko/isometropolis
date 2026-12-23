@@ -2609,6 +2609,8 @@ export interface DeathcareReport {
   coveragePct: number;
   activeHearses: number;
   disconnectedFacilities?: number;
+  unservicedUtilities?: number;
+  unservicedFacilityCoords?: Coord[];
   transferringCemeteries?: number;
   consecratedCemeteries?: number;
   hotspotDistrictName?: string;
@@ -3521,6 +3523,7 @@ export interface WorldSnapshot {
   victory?: VictoryRecord | null;
   borderConnections?: BorderEdgeConnection[];
   activeDilemma?: CivicDilemma | null;
+  pendingDilemmas?: CivicDilemma[];
   resolvedDilemmaIds?: string[];
   rivalNews?: import('./sim/rivalNews.ts').RivalNewsState;
   /**
@@ -3670,6 +3673,7 @@ export interface WorldContext {
   victory: VictoryRecord | null;
   borderConnections?: BorderEdgeConnection[];
   activeDilemma?: CivicDilemma | null;
+  pendingDilemmas?: CivicDilemma[];
   resolvedDilemmaIds?: string[];
   pendingPetition?: AdvisorPetition | null;
   pendingPeaceOffer?: PeaceOffer | null;

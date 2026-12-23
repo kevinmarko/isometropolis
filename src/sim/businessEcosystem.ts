@@ -176,6 +176,8 @@ export const COMMERCIAL_SOUGHT_COMMODITIES: Partial<Record<StructureType, readon
   emporium: ['automobiles', 'semiconductors', 'manufactured_goods', 'furniture_goods', 'apparel_goods', 'tech_goods'],
   bank: ['manufactured_goods', 'tech_goods'],
   office_tower: ['semiconductors', 'tech_goods', 'processed_food', 'manufactured_goods'],
+  gallery_loft: ['furniture_goods', 'apparel_goods', 'tech_goods'],
+  craft_market: ['furniture_goods', 'apparel_goods', 'processed_food', 'brewed_goods'],
 };
 
 const HOSPITALITY_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
@@ -244,14 +246,16 @@ export function getCommercialSoughtCommodities(st: StructureType): readonly Comm
   return [];
 }
 
-/** True when a civilization has an active domestic Coal Mine supplying coal into the supply chain (never bare stock). */
+/** True when a civilization has an active domestic Coal Mine (or Reserved/Balanced stockpile feed) supplying coal_fuel. */
 export function hasDomesticCoalFeed(
-  civ: Pick<Civilization, 'businessEcosystem'> | undefined
+  civ: Pick<Civilization, 'businessEcosystem' | 'coal' | 'coalTradePolicy'> | undefined
 ): boolean {
   return Boolean(
     civ?.businessEcosystem?.commodityFlows.some(
       (f) => f.commodity === 'coal_fuel' && f.supplierCount > 0
-    )
+    ) ||
+      ((civ?.coalTradePolicy === 'reserve' || civ?.coalTradePolicy === 'balanced') &&
+        (civ?.coal ?? 0) >= 1)
   );
 }
 
@@ -397,7 +401,7 @@ function dockHasFishNearby(tiles: Tile[][], dock: Tile): boolean {
 export function evaluateBusinessEcosystem(
   tiles: Tile[][],
   civ: Pick<Civilization, 'id' | 'era' | 'supplyChainReport' | 'portImports' | 'fishingRate'> &
-    Partial<Pick<Civilization, 'gold'>>,
+    Partial<Pick<Civilization, 'gold' | 'coal' | 'coalTradePolicy' | 'capital'>>,
   ownedTiles?: readonly Tile[]
 ): BusinessEcosystemEvaluation {
   const civTiles: Tile[] = [];
@@ -489,7 +493,14 @@ export function evaluateBusinessEcosystem(
       logisticsHubs.push({ tile: t, reach, remainingCap: cap });
     }
 
-    if (st === 'house' || st === 'townhouse' || st === 'villa' || st === 'apartment' || st === 'pedestrian_street') {
+    if (
+      st === 'house' ||
+      st === 'townhouse' ||
+      st === 'villa' ||
+      st === 'apartment' ||
+      st === 'loft_apartments' ||
+      st === 'pedestrian_street'
+    ) {
       continue;
     }
 
@@ -505,6 +516,8 @@ export function evaluateBusinessEcosystem(
 
     const isCom =
       DIVERSE_COMMERCIAL_STRUCTURES.has(st) ||
+      st === 'gallery_loft' ||
+      st === 'craft_market' ||
       st === 'market' ||
       st === 'tavern' ||
       st === 'bank' ||
@@ -537,6 +550,29 @@ export function evaluateBusinessEcosystem(
           arr.push(pTile);
         }
       }
+    }
+  }
+
+  let usedStockpileCoalFeed = false;
+  if (
+    (commoditySupplierCounts.get('coal_fuel') ?? 0) === 0 &&
+    (civ.coalTradePolicy === 'reserve' || civ.coalTradePolicy === 'balanced') &&
+    (civ.coal ?? 0) >= 1
+  ) {
+    usedStockpileCoalFeed = true;
+    commoditySupplierCounts.set('coal_fuel', 1);
+    const feedTile =
+      logisticsHubs[0]?.tile ??
+      activePorts[0] ??
+      (civ.capital ? tiles[civ.capital.y]?.[civ.capital.x] : undefined);
+    if (feedTile) {
+      if (!supplierRemaining.has(feedTile)) supplierRemaining.set(feedTile, 6);
+      let coalArr = commoditySuppliersList.get('coal_fuel');
+      if (!coalArr) {
+        coalArr = [];
+        commoditySuppliersList.set('coal_fuel', coalArr);
+      }
+      coalArr.push(feedTile);
     }
   }
 
@@ -671,6 +707,15 @@ export function evaluateBusinessEcosystem(
     tileBonuses.set(p, { outputMult: Number(mult.toFixed(2)), note });
   }
 
+  if (usedStockpileCoalFeed) {
+    const hasCoalDemand =
+      (commodityBuyerCounts.get('coal_fuel') ?? 0) > 0 ||
+      civTiles.some((t) => isMultiTilePrimary(t) && t.buildProgress >= 80 && t.structure === 'power_plant');
+    if (hasCoalDemand) {
+      civ.coal = Math.max(0, Number(((civ.coal ?? 0) - 1.0).toFixed(2)));
+    }
+  }
+
   // Evaluate Stage 3 commercial businesses: commodity matching + anchor halos + footfall
   let anchorHalosHit = 0;
   let totalHospitalityFootfallPct = 0;
@@ -682,6 +727,8 @@ export function evaluateBusinessEcosystem(
   const maxX = (tiles[0]?.length ?? 0) - 1;
   const isComStructure = (st: StructureType): boolean =>
     DIVERSE_COMMERCIAL_STRUCTURES.has(st) ||
+    st === 'gallery_loft' ||
+    st === 'craft_market' ||
     st === 'market' ||
     st === 'tavern' ||
     st === 'bank' ||
@@ -755,7 +802,14 @@ export function evaluateBusinessEcosystem(
         if (fullReq && o.buildProgress < 100) continue;
 
         const dist = Math.max(Math.abs(nx - c.x), dy);
-        if (dist <= 4 && (ost === 'house' || ost === 'townhouse' || ost === 'villa' || ost === 'apartment')) {
+        if (
+          dist <= 4 &&
+          (ost === 'house' ||
+            ost === 'townhouse' ||
+            ost === 'villa' ||
+            ost === 'apartment' ||
+            ost === 'loft_apartments')
+        ) {
           nearbyHomes++;
         } else if (dist <= 2 && ost === 'pedestrian_street') {
           const pStyle = o.plazaStyle ?? 'cobble_plaza';

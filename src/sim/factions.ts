@@ -621,14 +621,14 @@ export function evaluateCivilizationFactions(
     ecologistsEq += 11;
     ecoPos.push('Verdant Shepherd patron');
   }
+  const actorNet = ctx.seaLevelReport?.byCiv?.[civ.id]?.netCarbonPerTick ?? 0;
   const climateBonus = Object.entries(civ.diplomacyStandings ?? {}).reduce((sum, [cidStr, st]) => {
     const other = ctx.getCiv(Number(cidStr));
     if (!other || !other.isAlive) return sum;
-    let b = 0;
-    if (st?.climateAccordActive) b += 4;
     const targetNet = ctx.seaLevelReport?.byCiv?.[other.id]?.netCarbonPerTick ?? 0;
-    if (st?.carbonTariffActive && targetNet > 0) b += 5;
-    return sum + b;
+    const accordPts = st?.climateAccordActive ? 4 : 0;
+    const tariffPts = st?.carbonTariffActive && targetNet > 0 && targetNet > actorNet ? 5 : 0;
+    return sum + Math.max(accordPts, tariffPts);
   }, 0);
   if (climateBonus > 0) {
     ecologistsEq += Math.min(12, climateBonus);
@@ -1062,10 +1062,6 @@ export function evaluateReactiveCouncilCrisis(
 
   if (commutersApp < 34 || potholedRoadCount >= 5) {
     return buildCouncilCrisisDilemma('transit_strike', ctx, civ);
-  }
-
-  if (avgRoadCondition <= 68 && potholedRoadCount >= 3) {
-    return buildCouncilCrisisDilemma('pothole_protest', ctx, civ);
   }
 
   if (ecologistsApp < 34 || effectivePollution >= 44) {

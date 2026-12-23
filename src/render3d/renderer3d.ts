@@ -47,6 +47,7 @@ import { StreetGlowLayer } from './streetGlow.ts';
 import { syncIsoCamera } from './isoCamera.ts';
 import { applyViewYaw, visualTowardCameraDirInto } from './cameraTween.ts';
 import { GeoBatch, applyGeoLod } from './geoKit.ts';
+import { markUsedRange } from './instanceUpload.ts';
 import type { ChunkBatches, ChunkBuildContext, ChunkBuilder } from './chunkTypes.ts';
 import {
   bloomBlurCoefficients,
@@ -178,7 +179,9 @@ export function tileSig(t: Tile): number {
         ? 2
         : t.missingUtility === 'job'
           ? 3
-          : 0;
+          : t.missingUtility === 'water'
+            ? 4
+            : 0;
   h = (Math.imul(h, 31) + mu) | 0;
   h = (Math.imul(h, 31) + (t.elevation | 0)) | 0;
   h = (Math.imul(h, 31) + (t.level | 0)) | 0;
@@ -3187,6 +3190,7 @@ void main() {
       uniforms: {
         uTime: getTimeUniform(),
         uNight: getNightUniform(),
+        uDim: getDimUniform(),
         uWet: wx.uWet,
         uRain: this.floodWaterRainUniform,
         uLightning: wx.uLightning,
@@ -3212,6 +3216,7 @@ void main() {
       fragmentShader: `
 uniform float uTime;
 uniform float uNight;
+uniform float uDim;
 uniform float uWet;
 uniform float uRain;
 uniform float uLightning;
@@ -3277,6 +3282,10 @@ void main() {
   }
   float a = rim * (0.50 + 0.16 * rip + 0.12 * splash + 0.08 * meniscus);
   if (a < 0.01) discard;
+  if (uDim > 0.001) {
+    float fdLum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    col = mix(col, vec3(fdLum), uDim * 0.38) * mix(1.0, 0.56, uDim);
+  }
   gl_FragColor = vec4(col, clamp(a, 0.0, 0.88));
 }`,
       transparent: true,
@@ -3343,10 +3352,10 @@ void main() {
     this.floodWaterMesh.count = count;
     this.floodWaterMesh.visible = count > 0;
     if (count > 0) {
-      this.floodWaterMesh.instanceMatrix.needsUpdate = true;
-      if (this.floodWaterNeighborsAttr) this.floodWaterNeighborsAttr.needsUpdate = true;
-      if (this.floodWaterWaterNeighborsAttr) this.floodWaterWaterNeighborsAttr.needsUpdate = true;
-      if (this.floodWaterCornersAttr) this.floodWaterCornersAttr.needsUpdate = true;
+      markUsedRange(this.floodWaterMesh.instanceMatrix, count);
+      if (this.floodWaterNeighborsAttr) markUsedRange(this.floodWaterNeighborsAttr, count);
+      if (this.floodWaterWaterNeighborsAttr) markUsedRange(this.floodWaterWaterNeighborsAttr, count);
+      if (this.floodWaterCornersAttr) markUsedRange(this.floodWaterCornersAttr, count);
     }
   }
 
@@ -3929,6 +3938,10 @@ void main() {
     this.floodWaterMesh?.geometry.dispose();
     (this.floodWaterMesh?.material as THREE.Material | undefined)?.dispose();
     if (this.floodWaterMesh instanceof THREE.InstancedMesh) this.floodWaterMesh.dispose();
+    this.floodWaterTilesRef = null;
+    this.floodWaterNeighborsAttr = null;
+    this.floodWaterWaterNeighborsAttr = null;
+    this.floodWaterCornersAttr = null;
     this.sun.shadow.map?.dispose();
     (this.sun.shadow as { map: THREE.WebGLRenderTarget | null }).map = null;
     this.sunDyn.shadow.map?.dispose();
@@ -4600,15 +4613,6 @@ void main() {
     const halfH = vh / 2 / (cam.zoom * PX_PER_UNIT);
     const halfExtent = Math.max(halfW, halfH);
     const nf = this.updateLighting(dayTime, season, visualTarget, rot, halfH, viewYaw);
-    const activeDis = state.activeDisaster;
-    const hurricaneIntensity =
-      activeDis?.kind === 'hurricane'
-        ? activeDis.stage === 'impact'
-          ? 1.0
-          : activeDis.stage === 'warning'
-            ? 0.55
-            : 0.25
-        : 0;
     // weather-sky: rain/snow/fog particles, wet+snow+cloud-shadow uniforms, seasonal grade (fx/weather3d.ts).
     const weatherDpr = this.composer ? this.getTierComposerDpr() : this.renderer.getPixelRatio();
     const overcast = this.weather.update(
@@ -4623,7 +4627,6 @@ void main() {
         tiles: state.tiles,
         mapVersion: (state.renderFullDirtyVersion ?? 0) * 1000003 + (state.structureDirtyVersion ?? 0),
         shotMode: this.resolutionHold,
-        hurricaneIntensity,
         paused: opts.paused === true,
       },
       this.grade?.uniforms

@@ -39,6 +39,15 @@ export function coalNetPerTick(civ: CoalCiv, econ: CoalEconomy): number {
 }
 
 /** The top-bar coal chip for this civ, from the economy breakdown the HUD already computed. */
+/** Formats large resource stockpiles compactly for top-bar metric chips. */
+export function fmtCompactStock(v: number): string {
+  const n = Math.floor(Number.isFinite(v) ? v : 0);
+  const abs = Math.abs(n);
+  if (abs >= 1_000_000_000) return `${(n / 1_000_000_000).toFixed(2).replace(/\.?0+$/, '')}B`;
+  if (abs >= 1_000_000) return `${(n / 1_000_000).toFixed(abs >= 100_000_000 ? 1 : 2).replace(/\.?0+$/, '')}M`;
+  return n.toLocaleString();
+}
+
 export function coalChipView(civ: CoalCiv, econ: CoalEconomy): CoalChipView {
   const stock = civ.coal ?? 0;
   const dug = civ.coal === undefined ? 0 : econ.coalPerTick;
@@ -47,13 +56,12 @@ export function coalChipView(civ: CoalCiv, econ: CoalEconomy): CoalChipView {
   const salePct = policy === 'reserve' ? 0 : Math.round((policy === 'balanced' ? COAL_SALE_FRACTION * 0.5 : COAL_SALE_FRACTION) * 100);
   const policyText =
     policy === 'reserve'
-      ? `Coal Policy: Reserve (0% exported — holding stockpile for domestic security & upkeep buffer).`
+      ? `Policy: Reserve (0% exported — holding stockpile for Steel Mills & power buffer).`
       : policy === 'balanced'
-        ? `Coal Policy: Balanced (40t reserve floor, ${salePct}% of excess exported at ${COAL_PRICE_GOLD} gold/ton).`
-        : `Coal Policy: Export (${salePct}% of stockpile sells each tick at ${COAL_PRICE_GOLD} gold/ton).`;
+        ? `Policy: Balanced (40t reserve floor; ${salePct}% of excess sells at ${COAL_PRICE_GOLD} gold a ton).`
+        : `${salePct}% of stockpile sells each tick at ${COAL_PRICE_GOLD} gold a ton.`;
   const title = [
-    `Coal: your Coal Mines dig coal and feed Steel Mills & +12% Coal Plant power efficiency.`,
-    policyText,
+    `Coal: your Coal Mines dig coal and ${policyText} Power plants do not need coal.`,
     `This tick: ${dug.toFixed(1)} tons dug, ${soldTons.toFixed(1)} tons sold for +${econ.coalSalesGoldPerTick.toFixed(1)} gold.`,
     dug > 0 ? '' : 'Build a Coal Mine on a coal seam to dig some: the Resources map layer shows where the seams are.',
   ]
@@ -62,7 +70,7 @@ export function coalChipView(civ: CoalCiv, econ: CoalEconomy): CoalChipView {
   const netPerTick = coalNetPerTick(civ, econ);
   return {
     hidden: !isCoalMineToolVisible(civ),
-    value: Math.floor(stock).toLocaleString(),
+    value: fmtCompactStock(stock),
     netPerTick,
     // Judged on the text the player reads, so a tiny loss that rounds to "+0.0/t" is not painted red.
     deficit: formatChipRate(netPerTick).startsWith('-'),

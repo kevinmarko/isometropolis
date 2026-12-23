@@ -506,7 +506,7 @@ export const AERIAL_MODE_SPECS: Record<AerialLineKind, AerialModeSpec> = {
     windHoldMinSeverity: 'storm',
     baseOpCostPerCabin: 0.35,
     fareRate: { free: 0, standard: 0.14, premium: 0.24 },
-    fareTourismMult: { free: 1.2, standard: 1.0, premium: 0.82 },
+    fareTourismMult: { free: 1.3, standard: 1.0, premium: 0.62 },
   },
   cable_car: {
     label: 'Cable Car',
@@ -518,7 +518,7 @@ export const AERIAL_MODE_SPECS: Record<AerialLineKind, AerialModeSpec> = {
     windHoldMinSeverity: 'storm',
     baseOpCostPerCabin: 0.9,
     fareRate: { free: 0, standard: 0.18, premium: 0.30 },
-    fareTourismMult: { free: 1.2, standard: 1.0, premium: 0.82 },
+    fareTourismMult: { free: 1.3, standard: 1.0, premium: 0.62 },
   },
   funicular: {
     label: 'Funicular',
@@ -530,7 +530,7 @@ export const AERIAL_MODE_SPECS: Record<AerialLineKind, AerialModeSpec> = {
     windHoldMinSeverity: 'tornado',
     baseOpCostPerCabin: 0.75,
     fareRate: { free: 0, standard: 0.15, premium: 0.26 },
-    fareTourismMult: { free: 1.2, standard: 1.0, premium: 0.82 },
+    fareTourismMult: { free: 1.3, standard: 1.0, premium: 0.62 },
   },
 };
 
@@ -562,6 +562,7 @@ export function isAerialLineWindHeld(
   line: AerialTransitLine
 ): boolean {
   const spec = AERIAL_MODE_SPECS[line.kind] ?? AERIAL_MODE_SPECS.gondola;
+  const capLevel = Math.max(1, Math.min(4, Math.round(line.capacityLevel ?? 1)));
   const midX = (line.from.x + line.to.x) * 0.5;
   const midY = (line.from.y + line.to.y) * 0.5;
   const hitsArea = (cx: number, cy: number, radius: number): boolean => {
@@ -576,7 +577,8 @@ export function isAerialLineWindHeld(
     if (wc.type === 'tornado' && hitsArea(wc.x, wc.y, wc.radius ?? 4)) {
       return true;
     }
-    if (spec.stormSensitive && wc.type === 'storm' && hitsArea(wc.x, wc.y, wc.radius ?? 5)) {
+    // Cap Lv.3+ aerial lines add heavy stabilized haul cables capable of riding through standard storms
+    if (spec.stormSensitive && capLevel < 3 && wc.type === 'storm' && hitsArea(wc.x, wc.y, wc.radius ?? 5)) {
       return true;
     }
   }
@@ -772,7 +774,7 @@ export function evaluateAerialTransitNetwork(
       1,
       Math.round(baseScenic * destBoost * fareElasticity * kindBonus * cabinsFactor)
     );
-    const goldPerTourist = fareTier === 'free' ? 0.1 : fareTier === 'premium' ? 0.24 : 0.18;
+    const goldPerTourist = 0.18;
     const gold = Number((scenicTourists * goldPerTourist + (dest.score >= 20 ? 1.2 : 0)).toFixed(2));
     line.dailyTourists = scenicTourists;
     if (line.riders === undefined || line.riders === 0) {

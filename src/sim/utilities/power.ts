@@ -18,6 +18,7 @@ import {
   lotCapacityMult,
   lotRadiusMult,
   OIL_PRICE_GOLD,
+  oilPriceGold,
   withinFootprintRadius,
 } from '../constants.ts';
 import { isCrisisEnabled } from '../crisisSettings.ts';
@@ -27,7 +28,7 @@ import { isPowerSourceType } from './common.ts';
 import { computeFloodDamHydroMw } from '../canalsAndFlood.ts';
 import { incineratorMw, plasmaGasifierMw } from './waste.ts';
 import { ecoArcologyYield } from '../cleanTech/ecoArcology.ts';
-import { hasDomesticCoalFeed } from '../businessEcosystem.ts';
+import { hasDomesticCoalFeed, hasRefinedFuelSupply } from '../businessEcosystem.ts';
 import { hpVisualCrossed } from '../war/damageBucket.ts';
 
 function eraIndex(era: number): 1 | 2 | 3 {
@@ -239,7 +240,9 @@ export function gasPlantsFueled(ctx: WorldContext, civ: Civilization): number {
   if (civ.powerBilledTick === (ctx.totalTicks ?? 0) && civ.gasPlantsFueled !== undefined) return civ.gasPlantsFueled;
   const oil = burnableOilTons(ctx, civ);
   if (oil <= 0) return Math.max(0, Math.floor(civ.gold / fuel));
-  return Math.max(0, Math.floor((civ.gold + oil * OIL_PRICE_GOLD) / fuel + 1e-12));
+  const oilValuePerTon =
+    oilPriceGold(hasRefinedFuelSupply(civ)) * (civ.oilTradePolicy === 'reserve' ? 1.25 : 1.0);
+  return Math.max(0, Math.floor((civ.gold + oil * oilValuePerTon) / fuel + 1e-12));
 }
 
 export function coalPowerBonusMult(civ: Pick<Civilization, 'businessEcosystem'> | undefined): number {
@@ -372,6 +375,7 @@ export function tickPowerSources(
   // Oil pays first (a civ with none, a legacy save or a computer civ bills in gold exactly as before). Read once: it is
   // burned here, once per tick, because the powerBilledTick guard above returns before a second bill.
   const canBurnOil = gasFuel > 0 && burnableOilTons(ctx, civ) > 0;
+  const effOilGoldPerTon = oilGoldPerTon * (civ.oilTradePolicy === 'reserve' ? 1.25 : 1.0);
   // Bill gas fuel before nuclear upkeep so Pass-1 gasPlantsFueled() and post-bill ledger/Pass-2 agree deterministically.
   for (let i = 0; i < sources.length; i++) {
     const t = sources[i];
@@ -379,7 +383,7 @@ export function tickPowerSources(
     if (paid >= fueledCap) continue;
     if (canBurnOil) {
       const stock = civ.oil ?? 0;
-      const bill = payGasFuel(gasFuel, civ.gold, stock, oilGoldPerTon);
+      const bill = payGasFuel(gasFuel, civ.gold, stock, effOilGoldPerTon);
       if (!bill) continue;
       civ.gold = Math.max(0, civ.gold - bill.gold);
       civ.oil = Math.max(0, stock - bill.oilTons);

@@ -532,6 +532,7 @@ export function stepCascadingDisastersTick(
         for (let x = 0; x < row.length; x++) {
           if ((row[x].floodTimer ?? 0) > 0) {
             row[x].floodTimer = 0;
+            ctx.markTileDirty?.(x, y);
           }
         }
       }
@@ -597,6 +598,7 @@ export function stepCascadingDisastersTick(
         if (prot.protected) {
           if (prot.byQuayOrCanal || (t.floodTimer ?? 0) > 0) {
             t.floodTimer = 0;
+            ctx.markTileDirty?.(x, y);
           }
           continue;
         }

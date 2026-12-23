@@ -35,7 +35,6 @@ import { getActiveSpectacleEffects } from './spectacles.ts';
 export const ELECTION_CYCLE_PACE_YEARS = 4;
 export const MAYOR_ELECTION_MIN_POP = 60;
 export const MAYOR_STATUE_UNLOCK_APPROVAL = 75;
-export const CONFIDENCE_VOTE_COST_GOLD = 50;
 
 export interface CampaignPlankDef {
   id: CampaignPlankId;
@@ -566,6 +565,7 @@ export function evaluateMayorApproval(
     const offTrackPromise =
       activePromise &&
       activePromise.status === 'active' &&
+      activePromise.targetPaceYear <= nextElectionPaceYear &&
       ((activePromise.ticksTracked ?? 0) >= 3
         ? (activePromise.ticksCompliant ?? 0) / Math.max(1, activePromise.ticksTracked ?? 1) < 0.55
         : !evaluatePromiseProgress(ctx, civ, activePromise).met);
@@ -906,9 +906,9 @@ export function executeConfidenceVoteWithConcession(
         if (civ.taxPolicy) {
           civ.taxPolicy = {
             ...civ.taxPolicy,
-            residentialTaxPct: Math.max(5, civ.taxPolicy.residentialTaxPct - 2),
-            commercialTaxPct: Math.max(5, civ.taxPolicy.commercialTaxPct - 2),
-            industrialTaxPct: Math.max(5, civ.taxPolicy.industrialTaxPct - 2),
+            residentialTaxPct: Math.min(newRate, Math.max(5, civ.taxPolicy.residentialTaxPct - 2)),
+            commercialTaxPct: Math.min(newRate, Math.max(5, civ.taxPolicy.commercialTaxPct - 2)),
+            industrialTaxPct: Math.min(newRate, Math.max(5, civ.taxPolicy.industrialTaxPct - 2)),
           };
         }
         civ.concessionTaxCap = { maxRate: newRate, remainingTicks: 12 };

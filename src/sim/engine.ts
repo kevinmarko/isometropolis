@@ -669,6 +669,7 @@ const TRANSIENT_FISH_AND_GAME_FIELDS = {
   gameTakenFood: undefined,
   huntingRate: undefined,
   roomMadeTick: undefined,
+  tourismTileMetrics: undefined,
 } as const;
 
 function cloneCurveTileGeom(g: CurveTileGeom): CurveTileGeom {
@@ -2131,9 +2132,13 @@ export class WorldState implements WorldContext {
     const chosen = this.getChosenCiv();
     const res = toggleCemeteryTransferOnTile(this, chosen, x, y);
     if (res.ok) {
+      const clicked = this.tiles[y][x];
+      const ox = clicked.multiTileOrigin ? clicked.multiTileOrigin.x : x;
+      const oy = clicked.multiTileOrigin ? clicked.multiTileOrigin.y : y;
+      this.markTileDirty(ox, oy);
       this.markTileDirty(x, y);
       evaluateCitySystems(this, { reuseBorders: true });
-      this.addChronicle(`🪦 ${res.message}`, 'info', { x, y });
+      this.addChronicle(`🪦 ${res.message}`, 'info', { x: ox, y: oy });
     }
     return res;
   }
@@ -2393,6 +2398,7 @@ export class WorldState implements WorldContext {
       const cap = civ.concessionTaxCap.maxRate;
       next = normalizeTaxPolicy(
         {
+          ...next,
           residentialTaxPct: Math.min(cap, next.residentialTaxPct),
           commercialTaxPct: Math.min(cap, next.commercialTaxPct),
           industrialTaxPct: Math.min(cap, next.industrialTaxPct),
@@ -3332,7 +3338,8 @@ export class WorldState implements WorldContext {
         if (t.ownerCivId !== null && t.ownerCivId !== chosenId) return false;
         // Only the raised deck or Big Dig park cap comes down on this click, so the structure/road beneath stays
         if (isViaductOverhead(t, this.tiles) || isHsrDeck(t) || isHighwayOverpass(t) || (t.sunkenHighway && Boolean(t.parkCapStyle))) return true;
-        if (t.structure === 'cemetery' && t.cemeteryConsecrated) return false;
+        const prim = t.multiTileOrigin ? this.tiles[t.multiTileOrigin.y]?.[t.multiTileOrigin.x] : t;
+        if (prim?.structure === 'cemetery' && prim.cemeteryConsecrated) return false;
         if (t.structure === 'town_hall' && t.ownerCivId === chosenId) {
           // Counted fresh each time: a drag that clears one hall must not then clear the last.
           let ownHalls = 0;
@@ -5007,11 +5014,22 @@ export class WorldState implements WorldContext {
     if (patch.name !== undefined && patch.name.trim()) {
       line.name = patch.name.trim().slice(0, 32);
     }
-    if (patch.color !== undefined) {
+    if (patch.color !== undefined && /^#[0-9a-fA-F]{6}$/.test(patch.color)) {
       line.color = patch.color;
     }
     if (patch.cabins !== undefined && Number.isFinite(patch.cabins)) {
-      line.cabins = Math.max(spec.minCabins, Math.min(spec.maxCabins, Math.round(patch.cabins)));
+      const nextCabins = Math.max(spec.minCabins, Math.min(spec.maxCabins, Math.round(patch.cabins)));
+      if (nextCabins > line.cabins && !this.infiniteMana) {
+        const added = nextCabins - line.cabins;
+        const addCost = added * 12;
+        const chosen = this.getChosenCiv();
+        if (chosen.gold < addCost) {
+          this.addChronicle(`Need ${addCost}🪙 to add ${added} aerial cabin${added > 1 ? 's' : ''}.`, 'warn', line.from);
+          return false;
+        }
+        chosen.gold -= addCost;
+      }
+      line.cabins = nextCabins;
     }
     if (patch.capacityLevel !== undefined && Number.isFinite(patch.capacityLevel)) {
       line.capacityLevel = Math.max(1, Math.min(MAX_TRANSIT_CAPACITY_LEVEL, Math.round(patch.capacityLevel))) as
@@ -5937,7 +5955,7 @@ export class WorldState implements WorldContext {
     evaluateCitySystems(this, { reuseBorders: true });
     return {
       ok: true,
-      message: `🏺 Swapped ${res.given.name} for ${res.received.name} (+6 Trust)!`,
+      message: `🏺 Swapped ${res.given.name} for ${res.received.name} (+4 Trust)!`,
     };
   }
 
@@ -12786,6 +12804,13 @@ export class WorldState implements WorldContext {
             })),
           }
         : null,
+      pendingDilemmas: this.pendingDilemmas.map((d) => ({
+        ...d,
+        choices: d.choices.map((ch) => ({
+          ...ch,
+          factionDeltas: ch.factionDeltas ? { ...ch.factionDeltas } : undefined,
+        })),
+      })),
       resolvedDilemmaIds: [...this.resolvedDilemmaIds],
       rivalNews: this.rivalNews ? JSON.parse(JSON.stringify(this.rivalNews)) : undefined,
       serviceCapacityRules: 1,
@@ -13242,8 +13267,17 @@ export class WorldState implements WorldContext {
             ? Math.max(0, Math.floor(c.confidenceVoteCooldown))
             : 0,
         concessionTaxCap:
-          c.concessionTaxCap && typeof c.concessionTaxCap === 'object' && c.concessionTaxCap.remainingTicks > 0
-            ? { ...c.concessionTaxCap }
+          c.concessionTaxCap &&
+          typeof c.concessionTaxCap === 'object' &&
+          typeof c.concessionTaxCap.remainingTicks === 'number' &&
+          Number.isFinite(c.concessionTaxCap.remainingTicks) &&
+          c.concessionTaxCap.remainingTicks > 0 &&
+          typeof c.concessionTaxCap.maxRate === 'number' &&
+          Number.isFinite(c.concessionTaxCap.maxRate)
+            ? {
+                maxRate: Math.max(4, Math.min(16, Math.round(c.concessionTaxCap.maxRate))),
+                remainingTicks: Math.max(1, Math.min(24, Math.floor(c.concessionTaxCap.remainingTicks))),
+              }
             : undefined,
         concessionCleanAirLockTicks:
           typeof c.concessionCleanAirLockTicks === 'number' && Number.isFinite(c.concessionCleanAirLockTicks)
@@ -13398,9 +13432,12 @@ export class WorldState implements WorldContext {
               al.fareTier === 'free' || al.fareTier === 'premium' || al.fareTier === 'standard'
                 ? al.fareTier
                 : 'standard';
+            const pal = AERIAL_COLORS[kind] ?? AERIAL_COLORS.gondola;
+            const color = typeof al.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(al.color) ? al.color : pal[0];
             return {
               ...al,
               kind,
+              color,
               cabins,
               fareTier,
               capacityLevel: capLv,
@@ -13463,7 +13500,19 @@ export class WorldState implements WorldContext {
           })),
         }
       : null;
-    this.pendingDilemmas = this.activeDilemma ? [this.activeDilemma] : [];
+    if (Array.isArray(snap.pendingDilemmas) && snap.pendingDilemmas.length > 0) {
+      this.pendingDilemmas = snap.pendingDilemmas.map((d) => ({
+        ...d,
+        choices: d.choices.map((ch) => ({
+          ...ch,
+          goldCost: ch.goldCost ?? LEGACY_CLASSIC_DILEMMA_GOLD_COST[ch.id],
+          factionDeltas: ch.factionDeltas ? { ...ch.factionDeltas } : undefined,
+        })),
+      }));
+      this.activeDilemma = this.pendingDilemmas[0] ?? null;
+    } else {
+      this.pendingDilemmas = this.activeDilemma ? [this.activeDilemma] : [];
+    }
     this.resolvedDilemmaIds = Array.isArray(snap.resolvedDilemmaIds)
       ? [...snap.resolvedDilemmaIds]
       : [];
@@ -13543,6 +13592,10 @@ export class WorldState implements WorldContext {
     }
     for (const tl of this.transitLines) {
       const m = /(\d+)$/.exec(tl.id);
+      if (m) maxId = Math.max(maxId, Number(m[1]) + 1);
+    }
+    for (const al of this.aerialLines) {
+      const m = /(\d+)$/.exec(al.id);
       if (m) maxId = Math.max(maxId, Number(m[1]) + 1);
     }
     for (const civ of this.civs) {
@@ -13858,6 +13911,7 @@ export class WorldState implements WorldContext {
       victory: this.victory,
       borderConnections: this.borderConnections,
       activeDilemma: this.activeDilemma,
+      pendingDilemmas: this.pendingDilemmas,
       resolvedDilemmaIds: this.resolvedDilemmaIds,
       // Rival-news bookkeeping (what was already announced). Plain JSON; older saves lack it and start fresh.
       rivalNews: this.rivalNews,

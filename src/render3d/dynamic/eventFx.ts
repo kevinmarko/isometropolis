@@ -800,7 +800,7 @@ export class EventFx {
       if (overWater) {
         const lifeT = 1 - a / FIREWORK_SPARK_LIFE;
         const shimAlpha = (0.22 + 0.16 * nf) * level * lifeT;
-        add.add(ex, WATER_Y + 0.025, ez, 1.25, 1.25, shimAlpha, EVENT_FX_KIND.flatDisc, 0, c.r * 1.15, c.g * 1.15, c.b * 1.15);
+        add.add(ex, ay + 0.025, ez, 1.25, 1.25, shimAlpha, EVENT_FX_KIND.flatDisc, 0, c.r * 1.15, c.g * 1.15, c.b * 1.15);
       }
       for (let k = 0; k < FIREWORK_SPARKS; k++) {
         const s = sparkAt(b, k, a, this.spark);
@@ -1041,7 +1041,17 @@ export class EventFx {
     updateFireworkShow(info.show, fireworkLevel(ev, ev.phaseProgress), t, t === info.bornAt);
     if (showActive(info.show, t)) {
       const bay = findBayFireworkPoint(state.tiles, course[0].x, course[0].y, 1, 1);
-      this.drawFireworks(ev.id, bay.wx, bay.overWater ? WATER_Y : terrainSurfaceHeightAt(mesh, state.tiles, sx, sz), bay.wz, info.show, fade, t, nf, bay.overWater);
+      this.drawFireworks(
+        ev.id,
+        bay.wx,
+        bay.overWater ? WATER_Y + computeSeaLevelLift(state.seaLevelCm) : terrainSurfaceHeightAt(mesh, state.tiles, sx, sz),
+        bay.wz,
+        info.show,
+        fade,
+        t,
+        nf,
+        bay.overWater
+      );
     }
   }
 
@@ -1131,7 +1141,7 @@ export class EventFx {
     updateFireworkShow(info.show, fireworkLevel(ev, ev.phaseProgress) * night, t, t === info.bornAt);
     if (showActive(info.show, t)) {
       const bay = findBayFireworkPoint(tiles, ev.x, ev.y, ev.w, ev.h);
-      this.drawFireworks(ev.id, bay.wx, bay.overWater ? WATER_Y : roof, bay.wz, info.show, fade, t, nf, bay.overWater);
+      this.drawFireworks(ev.id, bay.wx, bay.overWater ? WATER_Y + computeSeaLevelLift(state.seaLevelCm) : roof, bay.wz, info.show, fade, t, nf, bay.overWater);
     }
   }
 

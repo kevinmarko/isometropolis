@@ -80,7 +80,7 @@ export const SPECTACLE_PAYOFFS: Readonly<Record<SpectacleKind, SpectaclePayoffDe
   parade: { tourismBoostPct: 12, happinessBonus: 4, mayorApprovalBonus: 5, afterglowTicks: 12 },
   regatta: { tourismBoostPct: 22, happinessBonus: 4, mayorApprovalBonus: 4, afterglowTicks: 14 },
   harbor_fireworks: { tourismBoostPct: 20, happinessBonus: 6, mayorApprovalBonus: 5, afterglowTicks: 14 },
-  drone_show: { tourismBoostPct: 32, happinessBonus: 5, mayorApprovalBonus: 6, afterglowTicks: 16 },
+  drone_show: { tourismBoostPct: 32, happinessBonus: 7, mayorApprovalBonus: 8, afterglowTicks: 16 },
 };
 
 export function grantSpectacleAfterglow(
@@ -146,6 +146,7 @@ export function getActiveSpectacleEffects(
       !ev ||
       ev.civId !== civ.id ||
       ev.phase === 'done' ||
+      ev.phase === 'announced' ||
       (ev.kind !== 'parade' && ev.kind !== 'regatta' && ev.kind !== 'harbor_fireworks' && ev.kind !== 'drone_show')
     ) {
       continue;

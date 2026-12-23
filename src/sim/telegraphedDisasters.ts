@@ -299,20 +299,20 @@ export function getActiveDisasterModifiers(
     }
     switch (d.chosenResponse) {
       case 'fortify_evacuate':
-        out.floodDamageMult = 0.25 * surge.surgeMult;
+        out.floodDamageMult = 0.25;
         out.blockSubstationCascade = true;
         out.coastalIncomeMult = 0.6;
         break;
       case 'emergency_drainage':
-        out.floodDamageMult = 0.55 * surge.surgeMult;
+        out.floodDamageMult = 0.55;
         out.coastalIncomeMult = 0.8;
         break;
       case 'keep_ports_open':
-        out.floodDamageMult = 1.15 * surge.surgeMult;
+        out.floodDamageMult = 1.15;
         out.coastalIncomeMult = 1.1;
         break;
       default:
-        out.floodDamageMult = 1.0 * surge.surgeMult;
+        out.floodDamageMult = 1.0;
         out.coastalIncomeMult = 0.9;
         break;
     }

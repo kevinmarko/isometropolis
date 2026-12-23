@@ -393,7 +393,8 @@ export function castDivinePower(
     if (aspectBonus.calmStorms) {
       for (const w of ctx.weather) {
         if ((w.type === 'storm' || w.type === 'tornado') && Math.hypot(w.x - (center.x + 0.5), w.y - (center.y + 0.5)) <= rad + 4) {
-          w.duration = Math.min(w.duration, 2);
+          w.duration = 0;
+          w.expiresAtTick = ctx.totalTicks ?? 0;
         }
       }
     }
@@ -408,8 +409,11 @@ export function castDivinePower(
         const t = ctx.tiles[ty][tx];
         t.moisture = 100;
         t.fertility = Math.min(100, t.fertility + 15 + aspectBonus.fertilityBonus);
-        if (aspectBonus.clearsSmog && (t.pollution ?? 0) > 0) {
-          t.pollution = Math.max(0, (t.pollution ?? 0) - 20);
+        if (aspectBonus.clearsSmog) {
+          t.blessedTimer = Math.max(t.blessedTimer, 10);
+          if ((t.pollution ?? 0) > 0) {
+            t.pollution = Math.max(0, (t.pollution ?? 0) - 20);
+          }
         }
         if (aspectBonus.fertilityBonus > 0 && (chosenCiv?.deityPerkTier ?? 1) >= 2 && (t.terrain === 'scorched' || t.terrain === 'sand')) {
           t.terrain = 'grass';
@@ -527,6 +531,7 @@ export function castDivinePower(
         t.plagueTimer = 0;
         if (aspectBonus.drainsFlood && (t.floodTimer ?? 0) > 0) {
           t.floodTimer = 0;
+          ctx.markTileDirty?.(tx, ty);
         }
         if (aspectBonus.fertilityBonus > 0 && t.elevation > 0) {
           t.fertility = Math.min(100, t.fertility + aspectBonus.fertilityBonus);
@@ -735,7 +740,13 @@ export function castDivinePower(
     const maxTargets = 4 + aspectBonus.extraTargets;
     const boltDmg = Math.round(190 * aspectBonus.damageMult);
     const targets = ctx.units
-      .filter((u) => Math.hypot(u.x - (center.x + 0.5), u.y - (center.y + 0.5)) <= boltRad)
+      .filter((u) => {
+        if (u.hp <= 0) return false;
+        if (u.civId === ctx.chosenCivId && (aspectBonus.sparesFriendlyFire || u.role === 'avatar' || u.role === 'villager')) {
+          return false;
+        }
+        return Math.hypot(u.x - (center.x + 0.5), u.y - (center.y + 0.5)) <= boltRad;
+      })
       .sort((a, b) => {
         const aBoss = isBossRole(a.role) ? 0 : 1;
         const bBoss = isBossRole(b.role) ? 0 : 1;
@@ -793,7 +804,7 @@ export function castDivinePower(
       struckUnits > 0
         ? `Chain Lightning blasted ${struckUnits} nearby targets (${boltDmg} dmg)!`
         : `Thunderbolt struck (${center.x}, ${center.y})!`;
-    pushMiracleHighlight(ctx, 'lightning_bolt', center.x + 0.5, center.y + 0.5, 2.5, '#7dd3fc', 1.5, undefined, aspectBonus.empowered);
+    pushMiracleHighlight(ctx, 'lightning_bolt', center.x + 0.5, center.y + 0.5, boltRad, '#7dd3fc', 1.5, undefined, aspectBonus.empowered);
     ctx.addChronicle(msg, 'warn', center);
     return { triggered: true, sound: 'thunder', message: msg };
   }

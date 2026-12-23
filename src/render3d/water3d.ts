@@ -11,7 +11,7 @@ import type { ChunkBuildContext } from './chunkTypes.ts';
 import type { GeoBatch } from './geoKit.ts';
 import { getClimateWaterPalette } from './climatePalettes.ts';
 import { perfOn } from './perf/perfFlags.ts';
-import { CHUNK, WATER_Y, isWaterTile } from './coords3d.ts';
+import { CHUNK, SEA_RISE_MAX_Y, WATER_Y, isWaterTile } from './coords3d.ts';
 import { waterDepthAt } from './terrainField.ts';
 import { getHourUniform, getNightUniform, getSideShadeUniform, getTimeUniform, getWeatherUniforms, patchFocusDim } from './materials3d.ts';
 import { buildReflectionSampler } from './water/shoreReflect.ts';
@@ -268,7 +268,7 @@ export function setWaterWeather(rain: number, overcast: number, swell = 0): void
 export function setWaterSeaRise(seaLevelCm: number): number {
   const norm = Number.isFinite(seaLevelCm) ? Math.min(1, Math.max(0, seaLevelCm / 150)) : 0;
   waterUniforms.uSeaRise.value = norm;
-  return norm * 0.075;
+  return norm * SEA_RISE_MAX_Y;
 }
 
 export function getWaterSeaRise(): number {

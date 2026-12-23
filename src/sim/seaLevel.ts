@@ -336,7 +336,7 @@ export function stepSeaLevelTick(ctx: WorldContext, advanceTick = true): SeaLeve
 
   for (let i = 0; i < ownedCoastal.length; i++) {
     const t = ownedCoastal[i];
-    if (isProtectedFast(t)) {
+    if (isProtectedFast(t) || isCoastalTileShielded(tiles, t.x, t.y).protected) {
       shieldedCoastalTiles++;
     } else {
       vulnerableCoastalTiles++;

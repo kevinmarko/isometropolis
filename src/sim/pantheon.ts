@@ -212,7 +212,7 @@ export const ASPECT_MIRACLE_NOTES: Readonly<Record<DeityAspectId, string>> = {
   forge_titan:
     'Empowers Divine Avatar (-20%⚡, +35% HP, +35–55% atk), Meteor Strike (+35% dmg, guaranteed ore), Volcano (rim gold/coal ore), & Sacred Ward (+15 build).',
   verdant_shepherd:
-    'Empowers Rain Cloud (+35 fertility, blooms barren ground at T2+), Sacred Ward (+1.5 radius, +14s ward & +18 fertility), Spark Settlers (-20%⚡, +2 settlers), & Solar Inspiration (+25 fertility).',
+    'Empowers Rain Cloud (+20/+35 fertility, blooms barren ground at T2+), Sacred Ward (+1.5 radius, +14s ward & +18 fertility), Spark Settlers (-20%⚡, +2 settlers), & Solar Inspiration (+25 fertility).',
 };
 
 export function getAspectMiracleBonus(
@@ -353,12 +353,13 @@ export function getAspectMiracleBonus(
     }
   } else if (aspect === 'verdant_shepherd') {
     if (tool === 'rain_cloud') {
+      const fertilityBonus = 20 + (tier >= 3 ? 15 : 0);
       return {
         ...base,
         empowered: true,
         radiusBonus: 1.0,
-        fertilityBonus: 20 + (tier >= 3 ? 15 : 0),
-        summary: 'Verdant Shepherd Empowerment: +35 Fertility & reclaims barren/scorched earth at Tier 2+',
+        fertilityBonus,
+        summary: `Verdant Shepherd Empowerment: +${fertilityBonus} Fertility & reclaims barren/scorched earth at Tier 2+`,
       };
     }
     if (tool === 'heal_shield') {

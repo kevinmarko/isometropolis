@@ -2705,6 +2705,7 @@ interface CivAccum {
   rentStabilizedTileCount: number;
   inclusionaryResCount: number;
   rentStabilizedResCount: number;
+  loftResCount: number;
   jobsAvailable: number;
   resCount: number;
   comCount: number;
@@ -2781,6 +2782,7 @@ class CivAccumState implements CivAccum {
   rentStabilizedTileCount: number;
   inclusionaryResCount: number;
   rentStabilizedResCount: number;
+  loftResCount: number;
   jobsAvailable: number;
   resCount: number;
   comCount: number;
@@ -2850,6 +2852,7 @@ class CivAccumState implements CivAccum {
     this.rentStabilizedTileCount = 0;
     this.inclusionaryResCount = 0;
     this.rentStabilizedResCount = 0;
+    this.loftResCount = 0;
     this.jobsAvailable = 0;
     this.resCount = 0;
     this.comCount = 0;
@@ -3738,15 +3741,9 @@ function emitStructureStamps(
         stampField(cx, cy, 4, lvBonusGrid, 8);
       }
       break;
+      // crematorium & homeless_shelter depend on final t.powered / t.watered, so they stamp post-Pass-2E.
     case 'crematorium':
-      if (t.powered && t.watered) {
-        stampField(cx, cy, 3, pollGrid, 4 * cleanAirMult);
-      }
-      break;
     case 'homeless_shelter':
-      if (t.watered && ((owner?.era ?? 1) < 2 || t.powered)) {
-        stampField(cx, cy, 3, lvBonusGrid, 4);
-      }
       break;
     case 'aqueduct':
       stampField(x, y, 3, lvBonusGrid, 14);
@@ -3888,7 +3885,6 @@ export function evaluateCitySystems(
   // AD9: an el-rail viaduct never meets ground track directly; insert / repair / drop ramps first (only recomputed
   // when the rail / deck topology changed).
   syncElRailRamps(ctx as ElRailRampSyncSource);
-  evaluateAerialTransitNetwork(ctx);
   let borderHsrLinksByCiv = new Map<number, number>();
   const bikeShareMask = computeBikeShareCoverage(tiles);
   const parkCapCountByCiv = new Map<number, number>();
@@ -4407,7 +4403,7 @@ export function evaluateCitySystems(
           arr.push(t);
           recyclingByCiv.set(oid, arr);
         }
-        if (st === 'gondola_station' || st === 'funicular_station' || st === 'bike_share_dock') {
+        if (st === 'bike_share_dock' || st === 'crematorium' || st === 'homeless_shelter') {
           postPowerAerialOrMicroStations.push(t);
         }
 
@@ -4505,7 +4501,6 @@ export function evaluateCitySystems(
   }
   };
   seedEmittersPass();
-  stampAerialTransitGrids(ctx, transitGrid, lvBonusGrid, MAP_SIZE);
   fillOwnerRowsThrough(MAP_SIZE - 1);
   stampCurationLandValuePass(ctx, ownedTiles, lvBonusGrid);
 
@@ -5093,22 +5088,33 @@ export function evaluateCitySystems(
     }
   }
 
-  // Post-power stamps: power propagation (Pass 2C), substation relays, and whole-block sharing (Pass 2E) are now
-  // final, so powered checks on aerial stations, bike-share docks, and the aerial chord network read live state
-  // and stamp into transitGrid / lvBonusGrid / pollGrid before Pass 3 finalizes Tile fields.
+  // Post-power stamps: power & water propagation (Pass 2B/2C), substation relays, and whole-block sharing (Pass 2E)
+  // are now final, so bike-share docks, crematoria, homeless shelters, and aerial lines read live utility state.
   for (let i = 0; i < postPowerAerialOrMicroStations.length; i++) {
     const pt = postPowerAerialOrMicroStations[i];
-    if (pt.powered === false) continue;
     const sg = stationStampGeom(pt);
-    if (pt.structure === 'bike_share_dock') {
-      stampField(sg.cx, sg.cy, scaleStampRadius(5, sg.svcRadMult), transitGrid, 42 * sg.svcPeakMult, pt.ownerCivId);
-      stampField(sg.cx, sg.cy, scaleStampRadius(4, sg.svcRadMult), lvBonusGrid, 10 * sg.svcPeakMult);
-      stampField(sg.cx, sg.cy, scaleStampRadius(3, sg.rMult), pollGrid, -6);
-    } else {
-      stampField(sg.cx, sg.cy, scaleStampRadius(5, sg.svcRadMult), transitGrid, 54 * sg.svcPeakMult, pt.ownerCivId);
-      stampField(sg.cx, sg.cy, scaleStampRadius(4, sg.svcRadMult), lvBonusGrid, 14 * sg.svcPeakMult);
+    if (pt.structure === 'crematorium') {
+      if (pt.powered && pt.watered) {
+        const pOwner = pt.ownerCivId !== null ? civById.get(pt.ownerCivId) : undefined;
+        const pCleanAirMult = pOwner?.ordinances?.clean_air ? 0.55 : 1;
+        stampField(sg.cx, sg.cy, 3, pollGrid, 4 * pCleanAirMult);
+      }
+      continue;
     }
+    if (pt.structure === 'homeless_shelter') {
+      const pOwner = pt.ownerCivId !== null ? civById.get(pt.ownerCivId) : undefined;
+      if (pt.watered && ((pOwner?.era ?? 1) < 2 || pt.powered)) {
+        stampField(sg.cx, sg.cy, 3, lvBonusGrid, 4);
+      }
+      continue;
+    }
+    if (pt.powered === false) continue;
+    stampField(sg.cx, sg.cy, scaleStampRadius(5, sg.svcRadMult), transitGrid, 42 * sg.svcPeakMult, pt.ownerCivId);
+    stampField(sg.cx, sg.cy, scaleStampRadius(4, sg.svcRadMult), lvBonusGrid, 10 * sg.svcPeakMult);
+    stampField(sg.cx, sg.cy, scaleStampRadius(3, sg.rMult), pollGrid, -6);
   }
+  evaluateAerialTransitNetwork(ctx);
+  stampAerialTransitGrids(ctx, transitGrid, lvBonusGrid, MAP_SIZE);
 
   // Rebuild Transit Lines (Metro/Subway tunnels + Surface/El Rail + Freight Rail + Trams + Bus Loops + Ferries)
   const transitLines: TransitLine[] = [];
@@ -6535,15 +6541,9 @@ export function evaluateCitySystems(
         }
         if (d?.policies.inclusionaryZoning && t.elevation > 0) {
           acc.inclusionaryTileCount++;
-          if (getStructureZoneCategory(t.structure) === 'residential' || t.structure === 'loft_apartments') {
-            acc.inclusionaryResCount++;
-          }
         }
         if (d?.policies.rentStabilization && t.elevation > 0) {
           acc.rentStabilizedTileCount++;
-          if (getStructureZoneCategory(t.structure) === 'residential' || t.structure === 'loft_apartments') {
-            acc.rentStabilizedResCount++;
-          }
         }
       }
 
@@ -6588,6 +6588,13 @@ export function evaluateCitySystems(
 
       if (isMultiTile(t) && !isMultiTilePrimary(t)) {
         continue;
+      }
+
+      if (t.structure === 'loft_apartments') acc.loftResCount++;
+      if (t.districtId && t.elevation > 0 && (getStructureZoneCategory(t.structure) === 'residential' || t.structure === 'loft_apartments')) {
+        const d = districtById.get(t.districtId);
+        if (d?.policies.inclusionaryZoning) acc.inclusionaryResCount++;
+        if (d?.policies.rentStabilization) acc.rentStabilizedResCount++;
       }
 
       if (isWorkingRefinery(t)) acc.refineries++;
@@ -7139,16 +7146,17 @@ export function evaluateCitySystems(
     const foodConsumedPerTick =
       safePop <= 24 ? 0 : Number(((safePop - 24) * 0.045).toFixed(2));
     const inclusionaryLandShare =
-      acc.landTileCount > 0 ? acc.inclusionaryTileCount / acc.landTileCount : 0;
+      acc.landTileCount > 0 ? Math.min(1, acc.inclusionaryTileCount / acc.landTileCount) : 0;
     const rentStabLandShare =
-      acc.landTileCount > 0 ? acc.rentStabilizedTileCount / acc.landTileCount : 0;
+      acc.landTileCount > 0 ? Math.min(1, acc.rentStabilizedTileCount / acc.landTileCount) : 0;
+    const resDenom = acc.resCount + acc.loftResCount;
     const inclusionaryResShare =
-      acc.resCount > 0 ? acc.inclusionaryResCount / acc.resCount : 0;
+      resDenom > 0 ? Math.min(1, acc.inclusionaryResCount / resDenom) : 0;
     const rentStabResShare =
-      acc.resCount > 0 ? acc.rentStabilizedResCount / acc.resCount : 0;
+      resDenom > 0 ? Math.min(1, acc.rentStabilizedResCount / resDenom) : 0;
     const inclusionaryShare = Math.max(inclusionaryLandShare, inclusionaryResShare);
     const rentStabShare = Math.max(rentStabLandShare, rentStabResShare);
-    const inclusionaryTaxMult = 1 - 0.08 * inclusionaryShare - 0.06 * rentStabShare;
+    const inclusionaryTaxMult = Math.max(0.5, 1 - 0.08 * inclusionaryShare - 0.06 * rentStabShare);
     const rawTaxGold = civ.taxPolicy
       ? computeSplitTaxGoldPerTick(civ, {
           population: safePop,

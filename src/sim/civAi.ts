@@ -2091,6 +2091,7 @@ export function processZonesForCiv(
               cell.zone !== t.zone ||
               cell.zoneDensity !== t.zoneDensity ||
               cell.elevation !== t.elevation ||
+              (cell.structure === 'ruins' && (cell.ruinKind === 'archaeological_park' || cell.historic)) ||
               (cell.structure !== 'none' && cell.structure !== 'ruins') ||
               isElevatedDeckOverhead(cell, ctx.tiles) ||
               isMultiTile(cell) ||
@@ -8167,24 +8168,28 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
   const tradeGoldByCiv = new Map<number, number>();
   for (const r of ctx.tradeRoutes) {
     if (!r.active) continue;
-    tradeGoldByCiv.set(r.fromCivId, (tradeGoldByCiv.get(r.fromCivId) ?? 0) + r.goldPerTick);
+    let fromGain = r.goldPerTick;
+    let toGain = r.toCivId !== r.fromCivId ? r.goldPerTick * 0.65 : 0;
     if (r.toCivId !== r.fromCivId) {
-      tradeGoldByCiv.set(r.toCivId, (tradeGoldByCiv.get(r.toCivId) ?? 0) + r.goldPerTick * 0.65);
       const fromCiv = ctx.getCiv(r.fromCivId);
       const toCiv = ctx.getCiv(r.toCivId);
-      if (fromCiv?.diplomacyStandings?.[r.toCivId]?.carbonTariffActive) {
-        const netTo = ctx.seaLevelReport?.byCiv?.[r.toCivId]?.netCarbonPerTick ?? 0;
-        if (netTo > 0) {
-          tradeGoldByCiv.set(r.fromCivId, (tradeGoldByCiv.get(r.fromCivId) ?? 0) + r.goldPerTick * Math.min(0.2, netTo * 0.03));
+      const netFrom = ctx.seaLevelReport?.byCiv?.[r.fromCivId]?.netCarbonPerTick ?? 0;
+      const netTo = ctx.seaLevelReport?.byCiv?.[r.toCivId]?.netCarbonPerTick ?? 0;
+      if (fromCiv?.diplomacyStandings?.[r.toCivId]?.carbonTariffActive && netTo > 0) {
+        if (netFrom < netTo) {
+          fromGain += r.goldPerTick * Math.min(0.25, netTo * 0.03);
         }
+        toGain *= Math.max(0.65, 1 - Math.min(0.35, netTo * 0.05));
       }
-      if (toCiv?.diplomacyStandings?.[r.fromCivId]?.carbonTariffActive) {
-        const netFrom = ctx.seaLevelReport?.byCiv?.[r.fromCivId]?.netCarbonPerTick ?? 0;
-        if (netFrom > 0) {
-          tradeGoldByCiv.set(r.toCivId, (tradeGoldByCiv.get(r.toCivId) ?? 0) + r.goldPerTick * Math.min(0.2, netFrom * 0.03));
+      if (toCiv?.diplomacyStandings?.[r.fromCivId]?.carbonTariffActive && netFrom > 0) {
+        if (netTo < netFrom) {
+          toGain += r.goldPerTick * Math.min(0.25, netFrom * 0.03);
         }
+        fromGain *= Math.max(0.65, 1 - Math.min(0.35, netFrom * 0.05));
       }
+      tradeGoldByCiv.set(r.toCivId, (tradeGoldByCiv.get(r.toCivId) ?? 0) + toGain);
     }
+    tradeGoldByCiv.set(r.fromCivId, (tradeGoldByCiv.get(r.fromCivId) ?? 0) + fromGain);
   }
 
   syncMultiTileProgressAndLevels(ctx, multiTilePrimaryList);
@@ -9525,7 +9530,12 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
     const taxGrowth = taxGrowthMult(
       effectiveTaxSchedule(civ) ?? { residentialTaxPct: 9, commercialTaxPct: 9, industrialTaxPct: 9 }
     );
-    const growthMult = seasonMods.growthMult * deityMods.popGrowthMult * borderGrowthMult * taxGrowth;
+    const growthMult =
+      seasonMods.growthMult *
+      deityMods.popGrowthMult *
+      borderGrowthMult *
+      taxGrowth *
+      getMayorMandateModifiers(civ).growthMult;
     const delta = computeProjectedPopDelta(
       civ,
       attract.score,

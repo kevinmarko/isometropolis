@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import type { WorldState } from '../../sim/engine.ts';
 import { sampleAerialCatenary } from '../../sim/aerialTransit.ts';
 import { getTerrainMeshCache } from '../../render/sprites.ts';
-import { WATER_Y, groundHeightAt } from '../coords3d.ts';
+import { WATER_Y, computeSeaLevelLift, groundHeightAt } from '../coords3d.ts';
 import { rgb } from '../geoKit.ts';
 import { markUsedRange } from '../instanceUpload.ts';
 import { computeAirShadow } from './contactShadows.ts';
@@ -78,6 +78,8 @@ function makePool(root: THREE.Group, name: string, geo: THREE.BufferGeometry, ca
   mesh.receiveShadow = true;
   mesh.customDepthMaterial = getDynamicDepthMaterial();
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  mesh.setColorAt(0, new THREE.Color(0xffffff));
+  mesh.instanceColor?.setUsage(THREE.DynamicDrawUsage);
   mesh.count = 0;
   mesh.visible = false;
   root.add(mesh);
@@ -99,6 +101,11 @@ export class AerialCabins3D {
   private readonly _mat = new THREE.Matrix4();
   private readonly _color = new THREE.Color();
   private readonly linePhase = new Map<string, number>();
+  private readonly liveIds = new Set<string>();
+  private samplerTiles: WorldState['tiles'] | null = null;
+  private samplerMesh = getTerrainMeshCache();
+  private readonly sampleGround = (wx: number, wz: number): number =>
+    this.samplerTiles ? groundHeightAt(this.samplerMesh, this.samplerTiles, wx, wz) : 0;
   private lastSec = -1;
 
   constructor(parent: THREE.Scene | THREE.Group) {
@@ -111,7 +118,8 @@ export class AerialCabins3D {
   }
 
   public invalidate(): void {
-    // Re-reads live state.aerialLines every frame
+    this.linePhase.clear();
+    this.lastSec = -1;
   }
 
   public update(state: WorldState, timeSec: number, targetX: number, targetZ: number, cullR: number, emitter?: DynamicEmitter): void {
@@ -130,12 +138,15 @@ export class AerialCabins3D {
     }
 
     const tiles = state.tiles;
-    const meshCache = getTerrainMeshCache();
-    const sampler = (wx: number, wz: number): number => groundHeightAt(meshCache, tiles, wx, wz);
+    this.samplerTiles = tiles;
+    this.samplerMesh = getTerrainMeshCache();
+    const sampler = this.sampleGround;
+    const waterSurfaceY = WATER_Y + computeSeaLevelLift(state.seaLevelCm);
     const cull2 = (cullR + 18) * (cullR + 18);
     const dtSec = this.lastSec < 0 ? 0 : Math.min(0.25, Math.max(0, timeSec - this.lastSec));
     this.lastSec = timeSec;
-    const liveIds = new Set<string>();
+    const liveIds = this.liveIds;
+    liveIds.clear();
 
     for (let li = 0; li < lines.length; li++) {
       const line = lines[li];
@@ -178,7 +189,7 @@ export class AerialCabins3D {
             const idx = this.gondolaPool.count++;
             this.gondolaPool.mesh.setMatrixAt(idx, this._mat);
             this.gondolaPool.mesh.setColorAt(idx, this._color);
-            const gy = Math.max(WATER_Y, sampler(pt.x, pt.z));
+            const gy = Math.max(waterSurfaceY, sampler(pt.x, pt.z));
             const sh = computeAirShadow(pt.y - gy, 0.16, 0.20, 0.28);
             emitter?.emitContactShadow?.(pt.x, gy + 0.012, pt.z, pt.tx, 0, pt.tz, sh.w, sh.l, sh.alpha);
           }
@@ -203,7 +214,7 @@ export class AerialCabins3D {
             this.cableCarPool.mesh.setMatrixAt(idx, this._mat);
             this.cableCarPool.mesh.setColorAt(idx, this._color);
             placed++;
-            const gy = Math.max(WATER_Y, sampler(pt.x, pt.z));
+            const gy = Math.max(waterSurfaceY, sampler(pt.x, pt.z));
             const sh = computeAirShadow(pt.y - gy, 0.22, 0.34, 0.30);
             emitter?.emitContactShadow?.(pt.x, gy + 0.012, pt.z, pt.tx, 0, pt.tz, sh.w, sh.l, sh.alpha);
           }
@@ -223,7 +234,7 @@ export class AerialCabins3D {
             const yaw = Math.atan2(pt.tx, pt.tz);
             const horiz = Math.hypot(pt.tx, pt.tz) || 1;
             const pitch = -Math.atan2(pt.ty, horiz);
-            this._pos.set(pt.x, pt.y - 0.04, pt.z);
+            this._pos.set(pt.x, pt.y - 0.004, pt.z);
             this._euler.set(pitch, yaw, 0, 'YXZ');
             this._quat.setFromEuler(this._euler);
             this._mat.compose(this._pos, this._quat, this._scale);
@@ -231,7 +242,7 @@ export class AerialCabins3D {
             this.funicularPool.mesh.setMatrixAt(idx, this._mat);
             this.funicularPool.mesh.setColorAt(idx, this._color);
             placed++;
-            emitter?.emitContactShadow?.(pt.x, pt.y - 0.032, pt.z, pt.tx, pt.ty, pt.tz, 0.20, 0.38, 0.42);
+            emitter?.emitContactShadow?.(pt.x, pt.y - 0.018, pt.z, pt.tx, pt.ty, pt.tz, 0.20, 0.38, 0.42);
           }
         }
       }
@@ -253,6 +264,9 @@ export class AerialCabins3D {
   public dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.linePhase.clear();
+    this.liveIds.clear();
+    this.samplerTiles = null;
     for (const p of this.allPools) {
       p.mesh.dispose();
       p.mesh.removeFromParent();

@@ -151,12 +151,12 @@ export function stepHomelessnessTick(
       }
     }
     const isLoft = t.structure === 'loft_apartments';
-    if (getStructureZoneCategory(t.structure) === 'residential' || isLoft) {
+    if ((getStructureZoneCategory(t.structure) === 'residential' || isLoft) && t.buildProgress >= 80 && isMultiTilePrimary(t)) {
       resCount++;
       resHomes.push(t);
       const effLv = Math.max(10, (t.landValue ?? 45) - (isLoft ? 12 : 0));
       resLvSum += effLv;
-      if (isLoft && isMultiTilePrimary(t)) loftCount++;
+      if (isLoft) loftCount++;
       const dist = t.districtId !== null && t.districtId !== undefined ? districtById.get(t.districtId) : undefined;
       if (dist?.policies?.inclusionaryZoning) inclusionaryCount++;
       if (dist?.policies?.rentStabilization) rentStabilizedCount++;
@@ -276,7 +276,9 @@ export function stepHomelessnessTick(
   };
 
   const districtDisplacementScore = (t: Tile): number => {
-    if (t.districtId === null || t.districtId === undefined) return 30;
+    if (t.districtId === null || t.districtId === undefined) {
+      return isInsideActiveShelter(t.x, t.y) ? -10 : 30;
+    }
     const dr = distReportById.get(t.districtId);
     const dist = districtById.get(t.districtId);
     let score = dr?.housingPressurePct ?? 30;
