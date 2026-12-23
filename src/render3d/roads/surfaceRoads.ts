@@ -16,6 +16,7 @@ import { valueNoise2 } from '../terrainField.ts';
 import { emitBroadleafTree, emitFarBroadleaf, seasonalLeafCol } from '../vegetation3d.ts';
 import { hasNearbyOverpass, isRailOverRoadOverpassTile, overpassLift, overpassSpanAt } from './overpassGeometry.ts';
 import { emitRailOverpassSpan } from './overpassDeck.ts';
+import { emitCountryTrack, trackEnv } from './countryTrack.ts';
 import {
   buildRoadSpline,
   computeRoadTileTopology,
@@ -57,6 +58,7 @@ const C = {
   grassVerge: rgb('#65a43c'),
   grassVergeDark: rgb('#518930'),
   woodFence: rgb('#7a4820'),
+  weatheredFence: rgb('#85735a'),
   // Cobble
   cobbleBase: rgb('#bdb094'),
   cobbleA: rgb('#d4c5a8'),
@@ -1614,7 +1616,7 @@ function emitSidewalkApron(
   void kCurb;
 }
 
-function emitWoodenFenceSegment(g: GeoBatch, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): void {
+function emitWoodenFenceSegment(g: GeoBatch, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, col: RGB = C.woodFence): void {
   const dx = x1 - x0;
   const dz = z1 - z0;
   const len = Math.hypot(dx, dz) || 1;
@@ -1625,12 +1627,12 @@ function emitWoodenFenceSegment(g: GeoBatch, x0: number, y0: number, z0: number,
     const px = x0 + dx * u;
     const py = y0 + (y1 - y0) * u;
     const pz = z0 + dz * u;
-    g.box(px, py, pz, 0.024, 0.088, 0.024, C.woodFence);
+    g.box(px, py, pz, 0.024, 0.088, 0.024, col);
   }
   const mx = (x0 + x1) * 0.5;
   const my = (y0 + y1) * 0.5;
   const mz = (z0 + z1) * 0.5;
-  const railCol = shade(C.woodFence, 1.12);
+  const railCol = shade(col, 1.12);
   g.box(mx, my + 0.036, mz, len, 0.014, 0.014, railCol, { rotY });
   g.box(mx, my + 0.068, mz, len, 0.014, 0.014, railCol, { rotY });
 }
@@ -2142,7 +2144,12 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
   const curvePtsForSidewalk = isCurveRoad && spline.startTan && spline.endTan ? spline.centerline : undefined;
 
   // 1. Sidewalks / Verges
-  if (style === 'dirt') {
+  // [gfxRoads] a dirt road is one country-track strip over the natural terrain: no apron, ribbons or decals
+  const countryTrack = style === 'dirt' && perfOn('gfxRoads');
+  if (countryTrack) {
+    const snowy = ctx.snowyWinter ?? (typeof ctx.state?.getSnowyWinter !== 'function' || ctx.state.getSnowyWinter());
+    emitCountryTrack(gGround, hi, trackEnv(t, ctx.state?.climate, ctx.season, snowy), spline, isCurveRoad);
+  } else if (style === 'dirt') {
     emitSidewalkApron(ctx, tx, ty, hi, topo.orthoMask, topo.diagMask, spec.kRoad, spec.kCurb, 0, C.grassVerge, true, curvePtsForSidewalk, spline.startTan, spline.endTan, topo.armCount);
   } else if (style === 'bike_green') {
     emitSidewalkApron(ctx, tx, ty, hi, topo.orthoMask, topo.diagMask, spec.kRoad, spec.kCurb, 0, C.grassVergeDark, true, curvePtsForSidewalk, spline.startTan, spline.endTan, topo.armCount);
@@ -2191,7 +2198,9 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
     topo.diagMask === 0 &&
     (topo.orthoMask === 3 || topo.orthoMask === 6 || topo.orthoMask === 12 || topo.orthoMask === 9);
 
-  if (isCurveRoad && spline.startTan && spline.endTan) {
+  if (countryTrack) {
+    // surface already drawn above
+  } else if (isCurveRoad && spline.startTan && spline.endTan) {
     const cg = t.curveGeom!;
     const phase0 = cg.s0 ?? 0;
     const seq = cg.seq ?? (tx + ty);
@@ -2464,7 +2473,17 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
   const markingLines: ReadonlyArray<V3[]> = fullStraightPts ? [fullStraightPts] : spline.arms.map((a) => a.pts);
 
   if (!isCurveRoad) {
-  if (style === 'dirt') {
+  if (countryTrack) {
+    // A weathered field fence along one side of a few three-tile stretches, never a continuous pair of dark lines
+    if ((topo.orthoMask === 5 || topo.orthoMask === 10) && hash01(Math.floor(tx / 3), Math.floor(ty / 3), 53) < 0.2) {
+      const x0 = tx + 0.04, z0 = ty + 0.04;
+      if (topo.orthoMask === 5) {
+        emitWoodenFenceSegment(gSolid, x0, yAt(x0, z0), z0, x0, yAt(x0, ty + 0.96), ty + 0.96, C.weatheredFence);
+      } else {
+        emitWoodenFenceSegment(gSolid, x0, yAt(x0, z0), z0, tx + 0.96, yAt(tx + 0.96, z0), z0, C.weatheredFence);
+      }
+    }
+  } else if (style === 'dirt') {
     if (!topo.isBend) {
       for (const pts of markingLines) {
         emitConformingRibbon(gGround, hi, pts, 0.055, C.dirtRut, 0.0018, 0.085);
