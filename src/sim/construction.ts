@@ -124,6 +124,7 @@ const LARGE_STRUCTURES = new Set<StructureType>([
   'poseidon_harbor',
   'titan_foundry',
   'world_tree_sanctum',
+  'sovereign_monument',
 ]);
 
 /** Structures that are inherently mid-rise, civic, commercial-mid, or industrial buildings. */

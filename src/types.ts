@@ -385,6 +385,9 @@ export type StructureType =
   // [feat-city-sim-wave2] (appended; never reorder PACKED_STRUCTURES)
   | 'mayors_statue'
   // [/feat-city-sim-wave2]
+  // [feat-treasury-sinks] (appended; never reorder PACKED_STRUCTURES)
+  | 'sovereign_monument'
+  // [/feat-treasury-sinks]
   ;
 
 export type ToolId =
@@ -649,8 +652,11 @@ export type ToolId =
   | 'civ_homeless_shelter'
   // [/feat-city-sim-wave1]
   // [feat-city-sim-wave2]
-  | 'civ_mayors_statue';
+  | 'civ_mayors_statue'
   // [/feat-city-sim-wave2]
+  // [feat-treasury-sinks]
+  | 'civ_sovereign_monument';
+  // [/feat-treasury-sinks]
 
 /** What an AI civ's industry still lacks, from `computeIndustrialNeeds` (how many more of each to build). */
 export interface IndustrialNeeds {
@@ -2597,8 +2603,60 @@ export interface Civilization {
   coalTradePolicy?: ResourceTradePolicy;
   /** (saved) Player reserve vs. export policy for Oil stockpiles (sim/constants.ts). */
   oilTradePolicy?: ResourceTradePolicy;
+  /** (saved) Late-game treasury sink history, foreign aid cooldowns & district commissions (sim/sinks/treasurySinks.ts). */
+  treasurySinks?: TreasurySinkState;
   /** Derived Mayor & Elections report (not saved; rebuilt per evaluateCitySystems pass). */
   mayorReport?: MayorReport;
+}
+
+/** Foreign aid grant tier for late-game treasury sinks (sim/sinks/treasurySinks.ts). */
+export type ForeignAidTier = 'relief' | 'reconstruction' | 'marshall_plan';
+
+/** Serializable audit entry for a dispatched Foreign Aid grant. */
+export interface ForeignAidRecord {
+  targetCivId: number;
+  tier: ForeignAidTier;
+  goldSpent: number;
+  sentAtTick: number;
+  cooldownUntilTick: number;
+  relationBefore: RelationState;
+  relationAfter: RelationState;
+}
+
+/** High-cost bespoke district commission identifiers (sim/sinks/treasurySinks.ts). */
+export type DistrictCommissionId =
+  | 'grand_boulevard_beautification'
+  | 'civic_cultural_endowment'
+  | 'smart_grid_modernization'
+  | 'heritage_facade_restoration';
+
+/** Serializable record of an active or permanent bespoke district commission. */
+export interface DistrictCommissionRecord {
+  districtId: number;
+  commissionId: DistrictCommissionId;
+  goldSpent: number;
+  commissionedAtTick: number;
+  /** `totalTicks` when a timed commission expires, or `null` when permanent. */
+  expiresAtTick: number | null;
+  permanent: boolean;
+}
+
+/** Serializable per-civilization late-game treasury sink state (backward-compatible; optional on old saves). */
+export interface TreasurySinkState {
+  /** Target civId -> `totalTicks` until next foreign aid grant to that civ is allowed. */
+  foreignAidCooldowns: Record<number, number>;
+  /** Recent foreign aid transfers (newest last, capped). */
+  foreignAidHistory: ForeignAidRecord[];
+  /** Cumulative gold spent on foreign aid grants. */
+  totalAidGoldSent: number;
+  /** Soft diplomatic prestige earned from foreign aid (0..30). */
+  aidPrestigeBonus: number;
+  /** Soft international trade bonus % earned from foreign aid (0..25). */
+  aidTradeBonusPct: number;
+  /** Active or completed bespoke district commissions. */
+  districtCommissions: DistrictCommissionRecord[];
+  /** Cumulative gold spent on bespoke district commissions. */
+  totalCommissionGoldSpent: number;
 }
 
 /** Derived deathcare summary (sim/deathcare.ts); not saved. */

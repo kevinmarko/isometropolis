@@ -27,6 +27,7 @@ import { GRAND_CENTRAL_HALL_BUILDERS, type GrandCentralHallStructureType } from 
 import { NATURE_RESERVE_BUILDERS, reserveDomeVariant, type NatureReserveStructureType } from './natureReserveBuildings.ts';
 import { WATERFRONT_BUILDERS, type WaterfrontStructureType } from './waterfrontBuildings.ts';
 import { WAR_MEMORIAL_BUILDERS, type WarMemorialStructureType } from './warMemorialBuilding.ts';
+import { SOVEREIGN_MONUMENT_BUILDERS, type SovereignMonumentStructureType } from './sovereignMonument.ts'; // [feat-treasury-sinks]
 import { OIL_BUILDERS, type OilStructureType } from './oilBuildings.ts'; // [feat-resource-deposits-oil]
 import { COAL_BUILDERS, type CoalStructureType } from './coalBuildings.ts';
 import { HUNTING_BUILDERS, type HuntingStructureType } from './huntingBuildings.ts'; // [feat-resource-deposits-fish-game]
@@ -134,6 +135,7 @@ export type M2BuildingStructureType =
   | NatureReserveStructureType // [feat-living-waterfronts]
   | WaterfrontStructureType // [feat-living-waterfronts]
   | WarMemorialStructureType // [feat-war-economy]
+  | SovereignMonumentStructureType // [feat-treasury-sinks]
   | OilStructureType // [feat-resource-deposits-oil]
   | CoalStructureType
   | HuntingStructureType; // [feat-resource-deposits-fish-game]
@@ -158,6 +160,7 @@ const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...NATURE_RESERVE_BUILDERS, // [feat-living-waterfronts]
   ...WATERFRONT_BUILDERS, // [feat-living-waterfronts]
   ...WAR_MEMORIAL_BUILDERS, // [feat-war-economy]
+  ...SOVEREIGN_MONUMENT_BUILDERS, // [feat-treasury-sinks]
   ...OIL_BUILDERS, // [feat-resource-deposits-oil]
   ...COAL_BUILDERS,
   ...HUNTING_BUILDERS, // [feat-resource-deposits-fish-game]
@@ -785,6 +788,7 @@ export const STRUCTURE_COVERAGE: Record<StructureType, StructureRenderLayer> = {
   courthouse: 'building',
   post_office: 'building',
   war_memorial: 'building', // [feat-war-economy]
+  sovereign_monument: 'building', // [feat-treasury-sinks]
   oil_derrick: 'building', // [feat-resource-deposits-oil] its own look (oilBuildings.ts)
   refinery: 'building', // [feat-resource-deposits-oil] its own look (oilBuildings.ts)
   hunting_lodge: 'building', // [feat-resource-deposits-fish-game] its own look (huntingBuildings.ts)

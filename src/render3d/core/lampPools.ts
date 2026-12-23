@@ -102,6 +102,7 @@ const CIVIC_LANDMARK_LAMP_STRUCTS = new Set<string>([
   'lighthouse',
   'shrine',
   'war_memorial',
+  'sovereign_monument',
   'transit_portal',
 ]);
 
