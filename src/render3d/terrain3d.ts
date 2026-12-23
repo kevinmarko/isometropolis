@@ -13,7 +13,7 @@ import type { ChunkBuildContext } from './chunkTypes.ts';
 import { CHUNK, CHUNKS_PER_SIDE, ELEV_UNIT, WATER_Y, hash01, isWaterTile, tileBaseY, tileCornerHeights } from './coords3d.ts';
 import { GeoBatch, RGB, hypot3, mix, rgb, shade, smoothPolyline, V3 } from './geoKit.ts';
 import { smokeTag } from './smoke.ts';
-import { beachRampCorners, fbm2, isNaturalTile, isThinBeachEdge, meadowClump, meadowField, naturalTileSurface, shoreSdfAt, drawnSurfaceHeightAt, terrainSurfaceHeightAt, tileShoreSdf, valueNoise2, RISER_HI, RISER_LO, type TileSurface } from './terrainField.ts';
+import { beachRampCorners, fbm2, isNaturalTile, isThinBeachEdge, meadowClump, meadowField, naturalTileSurface, shoreSdfAt, terrainSurfaceHeightAt, tileShoreSdf, valueNoise2, RISER_HI, RISER_LO, type TileSurface } from './terrainField.ts';
 import { perfOn } from './perf/perfFlags.ts';
 import { computeRoadTileTopology, getBridgeDeckHeightWithInfo, getBridgeSpanInfo } from './roads/splines.ts';
 import { emitTerraceGrid } from './perf/terrainLod.ts';
@@ -585,7 +585,11 @@ const CLIFF_PALETTES = new WeakMap<ClimateTerrainPalette, ClimateTerrainPalette>
 export function cliffPalette(pal: ClimateTerrainPalette): ClimateTerrainPalette {
   let out = CLIFF_PALETTES.get(pal);
   if (!out) {
-    const tone = (c: RGB): RGB => [c[0] * 0.74, c[1] * 0.66, c[2] * 0.55];
+    // warm limestone and sandstone go a little warmer; a cool grey stone (nordic) is only darkened
+    const tone = (c: RGB): RGB => {
+      const warm = smooth01(0, 0.25, (c[0] - c[2]) / Math.max(c[0], 1e-3));
+      return [c[0] * (0.66 + 0.08 * warm), c[1] * 0.66, c[2] * (0.66 - 0.11 * warm)];
+    };
     out = {
       ...pal,
       strata: [tone(pal.strata[0]), tone(pal.strata[1]), tone(pal.strata[2]), tone(pal.strata[3])],
@@ -596,6 +600,16 @@ export function cliffPalette(pal: ClimateTerrainPalette): ClimateTerrainPalette 
     CLIFF_PALETTES.set(pal, out);
   }
   return out;
+}
+
+/**
+ * Colours of the turf overhanging a riser (`lip`) and of the sun-dried edge above it (`rim`). On green ground they
+ * are the turf and dry-grass tones; on anything else (rock, snow, sand) they are that ground's own colour, shaded
+ * and lifted, so peaks and bluffs do not grow green stripes.
+ */
+export function cliffEdgeColours(ground: RGB, turf: RGB, dry: RGB): { lip: RGB; rim: RGB } {
+  const green = smooth01(0.08, 0.35, (ground[1] - ground[0]) / Math.max(ground[1], 1e-3));
+  return { lip: mix(shade(ground, 0.66), turf, green), rim: mix(shade(ground, 1.12), dry, green) };
 }
 
 /** One horizontal layer of a riser: the part of each level between fractions f0 and f1. */
@@ -1201,8 +1215,8 @@ function streamable(mesh: TerrainMeshCache, t: Tile | undefined): boolean {
  * Up to two scenic hill streams. Steepest descent over the tile height grid (raw `mesh.vertexH`, cheap) from a
  * hashed sample of high natural tiles; a path is kept only if it stays on untouched natural land and reaches
  * water. Ranked by total drop plus the number of terrace risers it crosses (each becomes a small cascade).
- * The kept paths are then resampled on the analytic surface (`terrainSurfaceHeightAt`), which is exactly what
- * the ground mesh draws and what `surfaceViewTileCorners` picks against: the streams are decoration only.
+ * The kept paths are then resampled on `terrainSurfaceHeightAt`, the height the ground mesh draws (tile corners,
+ * which `surfaceViewTileCorners` picks against, are the same either way): the streams are decoration only.
  */
 function traceStreams(tiles: Tile[][], mesh: TerrainMeshCache): Stream[] {
   const N = MAP_SIZE, S = mesh.stride;
@@ -1274,8 +1288,7 @@ function traceStreams(tiles: Tile[][], mesh: TerrainMeshCache): Stream[] {
     // With contoured cliffs the drawn riser is sharper than the sampled surface, so the ribbon is held at the highest
     // ground under its two edges and a short step either way, or crests would swallow it.
     const cliffs = perfOn('gfxCliffs');
-    const groundAt = (x: number, z: number): number =>
-      Math.max(WATER_Y + 0.004, cliffs ? drawnSurfaceHeightAt(mesh, tiles, x, z) : terrainSurfaceHeightAt(mesh, tiles, x, z));
+    const groundAt = (x: number, z: number): number => Math.max(WATER_Y + 0.004, terrainSurfaceHeightAt(mesh, tiles, x, z));
     const lay = (x: number, z: number, nx: number, nz: number): void => {
       const y = groundAt(x, z);
       floor.push(y);
@@ -2215,8 +2228,11 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
           };
           if (surf.contour) {
             const turf = seasonGrass(mix(pal.forestFloor, pal.grassA, 0.25), season, 0, snowy, pal);
-            const lip = sandy && t.terrain === 'sand' ? shade(mix(pal.sand, pal.sandWet, 0.5), 0.9) : turf;
-            const rim = seasonGrass(mix(pal.grassC, pal.dryGrass, 0.6), season, 0, snowy, pal);
+            const dry = seasonGrass(mix(pal.grassC, pal.dryGrass, 0.6), season, 0, snowy, pal);
+            const ground = mix(mix(c00, c11, 0.5), mix(c10, c01, 0.5), 0.5);
+            const edge = cliffEdgeColours(ground, turf, dry);
+            const lip = sandy && t.terrain === 'sand' ? shade(mix(pal.sand, pal.sandWet, 0.5), 0.9) : edge.lip;
+            const rim = edge.rim;
             const lod = Boolean(g.lodNear && g.lodFar && !g.sink);
             const tile: ContourTile = { g, tx, ty, surf, c00, c10, c11, c01, bands: cliffBands(pal, lip, sandy, false), rim, sandy, cellW: 1, far: false };
             try {
@@ -2499,7 +2515,9 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
         const x = ocx + Math.cos(a) * d, z = ocz + Math.sin(a) * d;
         const r = (i === 0 ? 0.08 + hash01(tx, ty, 325 + i) * 0.05 : 0.035 + hash01(tx, ty, 325 + i) * 0.04) * big;
         // A stone on a riser would hang in the air or sink: keep to level ground
-        if (cliffs && Math.abs(terrainSurfaceHeightAt(mesh, tiles, x + 0.1, z + 0.1) - terrainSurfaceHeightAt(mesh, tiles, x - 0.1, z - 0.1)) > 0.05) continue;
+        const tilt = (dx: number, dz: number): number =>
+          Math.abs(terrainSurfaceHeightAt(mesh, tiles, x + dx, z + dz) - terrainSurfaceHeightAt(mesh, tiles, x - dx, z - dz));
+        if (cliffs && (tilt(0.1, 0.1) > 0.05 || tilt(0.1, -0.1) > 0.05)) continue;
         const col = [pal.boulderA, pal.boulderB, pal.boulderC][Math.floor(hash01(tx, ty, 335 + i) * 3)];
         const target = i === 0 ? walls : nearRocks;
         emitRock(target, x, terrainSurfaceHeightAt(mesh, tiles, x, z), z, r, r * (0.7 + hash01(tx, ty, 345 + i) * 0.4), col, tx * 31 + ty * 7 + i);

@@ -412,6 +412,8 @@ export interface Plant {
   colFar: RGB;
   /** Drawn in the far LOD (dense stands drop the small ones; see `__perfAB.farThin`). */
   far: boolean;
+  /** Far-LOD size factor: above 1 only where the tile's far set is thinned. */
+  farGrow: number;
   /** Gets a contact patch on the ground. */
   blob: boolean;
   /** Per-plant random 0..1: crown yaw, lumpiness and palm lean. */
@@ -507,6 +509,14 @@ export function planStandTile(ctx: ChunkBuildContext, env: StandEnv, tx: number,
     else if (n.terrain === 'forest') woods[k] = true;
     else meadow[k] = true;
   }
+  // Blocked corner neighbours: a tree close to that corner would hang its crown over the building or road there
+  const corners: Array<[number, number]> = [];
+  for (const dx of [0, 1]) {
+    for (const dz of [0, 1]) {
+      const nx = tx + dx * 2 - 1, ny = ty + dz * 2 - 1;
+      if (!openGround(tiles[ny]?.[nx]) || env.onStream(nx + 0.5, ny + 0.5)) corners.push([tx + dx, ty + dz]);
+    }
+  }
   const fringeGround = (t.terrain === 'grass' || t.terrain === 'fertile' || t.terrain === 'hill' || (t.terrain === 'mountain' && t.elevation < 3));
   const fringe = fringeGround && (woods[0] || woods[1] || woods[2] || woods[3]);
   const count = forest || t.terrain === 'hill' ? clumpedCount(tx, ty, base.count) : base.count;
@@ -525,6 +535,10 @@ export function planStandTile(ctx: ChunkBuildContext, env: StandEnv, tx: number,
 
   const out: Plant[] = [];
   const put = (x: number, z: number, s: number, kind: 'tree' | 'bush', i: number): Plant | null => {
+    const clear = Math.min(0.3, 0.14 * s);
+    for (const [cx, cz] of corners) {
+      if (Math.abs(x - cx) < clear && Math.abs(z - cz) < clear) x = cx === tx ? cx + clear : cx - clear;
+    }
     if (x >= MAP_SIZE || z >= MAP_SIZE) return null;
     if (env.onStream(x, z)) return null;
     // Keep plants off terrace risers / cliff faces
@@ -581,6 +595,7 @@ export function planStandTile(ctx: ChunkBuildContext, env: StandEnv, tx: number,
       col: shade(col, jitter),
       colFar: calmFar ? farTreeColour(shade(col, jitter), area) : shade(col, jitter),
       far: true,
+      farGrow: thin ? FAR_THIN_GROW : 1,
       blob: kind === 'tree',
     };
     out.push(p);
@@ -744,7 +759,7 @@ function emitBush(g: GeoBatch, p: Plant, sway: number): void {
 export function emitPlant(gNear: GeoBatch, gFar: GeoBatch | null, gg: GeoBatch, p: Plant, sway: number): void {
   const { x, y, z, s, form } = p;
   const shape = PLANT_SHAPE[form];
-  const grow = p.far && gFar ? FAR_THIN_GROW : 1;
+  const grow = p.far && gFar ? p.farGrow : 1;
   if (form === 'bush') {
     emitBush(gNear, p, sway);
     if (gFar && p.far) emitPyramid(gFar, x, y, z, 0.082 * s, 0.1 * s, shade(p.colFar, 0.72));

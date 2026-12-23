@@ -8,8 +8,8 @@ import { TerrainMeshCache } from '../render/terrainMesh.ts';
 import { getClimateTerrainPalette } from '../render3d/climatePalettes.ts';
 import { CHUNK, hash01 } from '../render3d/coords3d.ts';
 import { GeoBatch, type RGB } from '../render3d/geoKit.ts';
-import { applyHillTint, buildTerrainChunk, cliffPalette } from '../render3d/terrain3d.ts';
-import { drawnSurfaceHeightAt, naturalTileSurface, terrainSurfaceHeightAt, TERRACE_SUB } from '../render3d/terrainField.ts';
+import { applyHillTint, buildTerrainChunk, cliffEdgeColours, cliffPalette } from '../render3d/terrain3d.ts';
+import { naturalTileSurface, terrainSurfaceHeightAt, TERRACE_SUB } from '../render3d/terrainField.ts';
 import { WorldState } from '../sim/engine.ts';
 import { ctxFor, resetTile } from './helpers/render3dProbe.ts';
 
@@ -80,12 +80,13 @@ describe('cliffs cut along the riser lines', () => {
     expect(before).toBeLessThan(0.6);
   });
 
-  it('leaves the surface that picking, roads and objects use alone, and passes through its samples', () => {
+  it('keeps the sample grid picking reads, and passes through its samples', () => {
     for (let ty = Y0; ty < Y0 + CHUNK; ty++) {
       for (let tx = X0; tx < X0 + CHUNK; tx++) {
         setFlag(false);
         const off = naturalTileSurface(mesh, world.tiles, tx, ty, true);
         expect(off.contour).toBeUndefined();
+        expect(off.exactAt).toBeUndefined();
         const samples: number[] = [];
         for (let j = 0; j <= off.sub; j++) for (let i = 0; i <= off.sub; i++) samples.push(off.sample(i, j));
         setFlag(true);
@@ -108,7 +109,7 @@ describe('cliffs cut along the riser lines', () => {
     expect(onGrid).toBeGreaterThan(200);
   });
 
-  it('can say where the drawn riser is, so a stream lies on it instead of sinking into the crest', () => {
+  it('places things on the drawn riser, so overlays, previews and objects do not sink into a crest', () => {
     const tris = triangles(buildGround());
     const meshY = (x: number, z: number): number => {
       let best = -Infinity;
@@ -122,19 +123,17 @@ describe('cliffs cut along the riser lines', () => {
       }
       return best;
     };
-    let drawnWorst = 0, sampledWorst = 0;
+    let placedWorst = 0, gridWorst = 0;
     for (let k = 0; k < 600; k++) {
       const x = X0 + 1 + hash01(k, 1, 7) * (CHUNK - 2), z = Y0 + 1 + hash01(k, 2, 7) * (CHUNK - 2);
       const y = meshY(x, z);
-      drawnWorst = Math.max(drawnWorst, Math.abs(y - drawnSurfaceHeightAt(mesh, world.tiles, x, z)));
-      sampledWorst = Math.max(sampledWorst, Math.abs(y - terrainSurfaceHeightAt(mesh, world.tiles, x, z)));
+      setFlag(true);
+      placedWorst = Math.max(placedWorst, Math.abs(y - terrainSurfaceHeightAt(mesh, world.tiles, x, z)));
+      setFlag(false); // flag off reads the sample grid, which is the same either way
+      gridWorst = Math.max(gridWorst, Math.abs(y - terrainSurfaceHeightAt(mesh, world.tiles, x, z)));
     }
-    expect(drawnWorst).toBeLessThan(sampledWorst * 0.5);
-    setFlag(false);
-    for (let k = 0; k < 50; k++) {
-      const x = X0 + hash01(k, 3, 7) * CHUNK, z = Y0 + hash01(k, 4, 7) * CHUNK;
-      expect(drawnSurfaceHeightAt(mesh, world.tiles, x, z)).toBe(terrainSurfaceHeightAt(mesh, world.tiles, x, z));
-    }
+    expect(gridWorst).toBeGreaterThan(0.1);
+    expect(placedWorst).toBeLessThan(0.08);
   });
 
   it('leaves no cracks between neighbouring tiles', () => {
@@ -193,6 +192,18 @@ describe('hillside colour', () => {
     const rock = cliffPalette(pal);
     for (let i = 0; i < 4; i++) expect(lum(rock.strata[i])).toBeLessThan(lum(pal.strata[i]) * 0.75);
     expect(cliffPalette(pal)).toBe(rock);
+  });
+
+  it('gives a riser turf edges on grass, and the ground\'s own colour on rock, snow and sand', () => {
+    const turf: RGB = [0.08, 0.2, 0.04], dry: RGB = [0.3, 0.34, 0.08];
+    const grass = cliffEdgeColours([0.18, 0.36, 0.07], turf, dry);
+    expect(grass).toEqual({ lip: turf, rim: dry });
+    const bare: RGB[] = [[0.3, 0.27, 0.23], [0.85, 0.89, 0.93], [0.7, 0.55, 0.25]];
+    for (const ground of bare) {
+      const { lip, rim } = cliffEdgeColours(ground, turf, dry);
+      for (const c of [lip, rim]) expect(c[1] / c[0]).toBeCloseTo(ground[1] / ground[0], 1);
+      expect(lum(lip)).toBeLessThan(lum(ground));
+    }
   });
 
   it('breaks big hillsides into broad darker and paler patches, but not under snow or with the flag off', () => {

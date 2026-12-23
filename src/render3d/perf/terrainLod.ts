@@ -9,6 +9,9 @@
  * (`naturalTileSurface`), not this mesh, so they are unaffected; the far mesh deviates from the analytic
  * surface by at most FAR_TERRAIN_TOL (well under a pixel at far zoom). Batches without LOD children (tests,
  * tools) get the full grid only, byte-identical to before.
+ *
+ * Contoured cliff tiles (`gfxCliffs`) do not come through here: terrain3d cuts its own near and far meshes. Their far
+ * mesh linearises each riser and can differ from the analytic surface by most of a level at a crest.
  */
 import type { GeoBatch, V3 } from '../geoKit.ts';
 

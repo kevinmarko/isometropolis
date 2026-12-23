@@ -424,6 +424,12 @@ export interface TileSurface {
   diag00_11: boolean;
   /** Height at sub-grid sample (i, j), i along X, j along Z, 0..sub. */
   sample(i: number, j: number): number;
+  /**
+   * Set on terraced tiles with `gfxCliffs` on: the unsampled surface height at tile-local (fx, fz). The mesh is cut
+   * along the riser lines, so this, not an interpolation of `sample`, is where the drawn ground is. Valid until the
+   * next naturalTileSurface call unless the surface was built with `keep`.
+   */
+  exactAt?(fx: number, fz: number): number;
   /** Set only when asked for (`contour`), on terraced tiles with `gfxCliffs` on: see `TerraceContour`. */
   contour?: TerraceContour;
 }
@@ -435,8 +441,6 @@ export interface TileSurface {
  * +Z (toward it): a chain of dark and pale diamonds.
  */
 export interface TerraceContour {
-  /** Unsampled surface height at (fx, fz). Valid only until the next naturalTileSurface call. */
-  exactAt(fx: number, fz: number): number;
   /** The field whose n + 0.5 contours are the risers, in levels, at the (sub + 1)^2 samples (row by row). */
   key: Float64Array;
   /** The two fields behind `key` (its minimum): the smooth land field, and the beach cap's (equal to it off the shore). */
@@ -456,7 +460,14 @@ const WIN_SCRATCH = new Float64Array(GAUSS_SPAN * GAUSS_SPAN);
  * Exact description of how a natural tile's ground is triangulated. Non-natural tiles return a
  * plain linear surface (sub = 1) that matches the legacy terrain triangles.
  */
-export function naturalTileSurface(mesh: TerrainMeshCache, tiles: Tile[][], tx: number, ty: number, contour = false): TileSurface {
+export function naturalTileSurface(
+  mesh: TerrainMeshCache,
+  tiles: Tile[][],
+  tx: number,
+  ty: number,
+  contour = false,
+  keep = false
+): TileSurface {
   const [h00, h10, h11, h01] = tileCornerHeights(mesh, tiles, tx, ty);
   const diag = Math.abs(h00 - h11) <= Math.abs(h10 - h01);
   const t = tiles[ty]?.[tx];
@@ -487,7 +498,8 @@ export function naturalTileSurface(mesh: TerrainMeshCache, tiles: Tile[][], tx: 
   const R = (vx: number, vy: number): number =>
     mesh.vertexH[Math.max(0, Math.min(N, vy)) * S + Math.max(0, Math.min(N, vx))] * ELEV_UNIT;
   // Raw vertex heights of the window tx-2..tx+3 x ty-2..ty+3 (the reach of the old [1 2 1]^2 blur + Catmull-Rom).
-  const win = WIN_SCRATCH;
+  // `keep`: a window of its own, for a caller that holds on to the surface and calls exactAt later
+  const win = keep ? new Float64Array(GAUSS_SPAN * GAUSS_SPAN) : WIN_SCRATCH;
   let winFlat = true;
   const r0 = R(tx, ty);
   for (let j = 0; j < GAUSS_SPAN; j++) {
@@ -565,7 +577,9 @@ export function naturalTileSurface(mesh: TerrainMeshCache, tiles: Tile[][], tx: 
     return { sub: 1, diag00_11: cDiag, sample: (i, j) => c[i + j * 2] };
   }
   const surface: TileSurface = { sub, diag00_11: diag, sample: (i, j) => cache[j * (sub + 1) + i] };
-  if (contour && perfOn('gfxCliffs')) {
+  const cliffs = perfOn('gfxCliffs');
+  if (cliffs) surface.exactAt = blend;
+  if (contour && cliffs) {
     // The fields blend() terraces, sampled now because `win` is a shared scratch buffer. Where the beach cap applies
     // it is terraced too (the climb behind a strand), so the visible riser is a contour of the lower of the two.
     const n = (sub + 1) * (sub + 1);
@@ -590,8 +604,6 @@ export function naturalTileSurface(mesh: TerrainMeshCache, tiles: Tile[][], tx: 
     const weight = (fx: number, fz: number): number =>
       w00 * (1 - fx) * (1 - fz) + w10 * fx * (1 - fz) + w11 * fx * fz + w01 * (1 - fx) * fz;
     surface.contour = {
-      // Reads the shared window scratch: only valid until the next naturalTileSurface call.
-      exactAt: blend,
       key,
       land,
       shore,
@@ -619,8 +631,9 @@ export function naturalTileSurface(mesh: TerrainMeshCache, tiles: Tile[][], tx: 
  */
 export function tileHeightSampler(mesh: TerrainMeshCache, tiles: Tile[][], tx: number, ty: number): (u: number, w: number) => number {
   if (!isNaturalTile(mesh, tiles[ty]?.[tx])) return (u, w) => groundHeightAt(mesh, tiles, tx + u, ty + w);
-  const s = naturalTileSurface(mesh, tiles, tx, ty);
+  const s = naturalTileSurface(mesh, tiles, tx, ty, false, true);
   return (u, w) => {
+    if (s.exactAt) return s.exactAt(Math.max(0, Math.min(1, u)), Math.max(0, Math.min(1, w)));
     const fx = Math.max(0, Math.min(1, u)) * s.sub;
     const fz = Math.max(0, Math.min(1, w)) * s.sub;
     const i = Math.min(s.sub - 1, Math.floor(fx));
@@ -680,21 +693,6 @@ export function maxSurfaceHeight(mesh: TerrainMeshCache, tiles: Tile[][]): numbe
 }
 
 /**
- * Height of the ground mesh as drawn. The same as terrainSurfaceHeightAt except inside terrace risers when
- * gfxCliffs is on, where the mesh follows the contour and the sampled surface does not (up to half a level).
- * For thin decoration lying on a slope (streams).
- */
-export function drawnSurfaceHeightAt(mesh: TerrainMeshCache, tiles: Tile[][], x: number, z: number): number {
-  const tx = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(x)));
-  const ty = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(z)));
-  if (perfOn('gfxCliffs') && isNaturalTile(mesh, tiles[ty]?.[tx])) {
-    const c = naturalTileSurface(mesh, tiles, tx, ty, true).contour;
-    if (c) return c.exactAt(Math.max(0, Math.min(1, x - tx)), Math.max(0, Math.min(1, z - ty)));
-  }
-  return terrainSurfaceHeightAt(mesh, tiles, x, z);
-}
-
-/**
  * Height of the rendered ground surface at world (X,Z); falls back to groundHeightAt off natural tiles.
  * Keep in sync with perf/surfaceMemo.ts (memoised copy used by vegetation; perfBudget.test.ts asserts equality).
  */
@@ -703,6 +701,7 @@ export function terrainSurfaceHeightAt(mesh: TerrainMeshCache, tiles: Tile[][], 
   const ty = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(z)));
   if (!isNaturalTile(mesh, tiles[ty]?.[tx])) return groundHeightAt(mesh, tiles, x, z);
   const s = naturalTileSurface(mesh, tiles, tx, ty);
+  if (s.exactAt) return s.exactAt(Math.max(0, Math.min(1, x - tx)), Math.max(0, Math.min(1, z - ty)));
   const fx = Math.max(0, Math.min(1, x - tx)) * s.sub;
   const fz = Math.max(0, Math.min(1, z - ty)) * s.sub;
   const i = Math.min(s.sub - 1, Math.floor(fx)), j = Math.min(s.sub - 1, Math.floor(fz));
