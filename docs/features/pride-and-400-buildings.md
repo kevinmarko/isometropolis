@@ -33,6 +33,11 @@ Seven of the eight gay bar looks (`prideVenues.ts`) and the campground come on t
 and that no two looks in a file are the same shape. Files 2 and 3 of a pair import small drawing helpers from the first
 (`homes3` from `homes2`, `comOffices3` from `comVenues2`, `indDepots2` from `indWorks2`, `nightVenues2` from `prideVenues`).
 
+**Not the same 400 as PR #211.** A separate wave of 400 looks (`catalog-700-designs.md`, ten files, 40 each) reached main
+first. Both are in the game. No id, label or file is shared, but about 25 ideas are (a Samoan fale, a Musgum house, a
+giant-bookshelf library, a cloverleaf hospital), each drawn twice by different agents. Labels must stay different across
+the waves: the building inspector is tested by label. That wave's looks go through `mottled()`; these do not.
+
 ## Rules worth knowing before changing this
 
 - **A Pride parade is `kind: 'parade'` with `theme: 'pride'`.** Traffic, policing, crowds and the crisis switches treat it

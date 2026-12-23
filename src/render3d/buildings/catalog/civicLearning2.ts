@@ -2406,7 +2406,7 @@ export const CIVIC_LEARNING2_CATALOG: readonly CivicStyleEntry[] = [
   entry('library', 'lib2_palazzo', 'Double-Loggia Palazzo Library', 'Venetian Renaissance', libPalazzo, 2),
   entry('library', 'lib2_open_books', 'Four Open Books Library', 'Late Modern Glass Towers', libOpenBooks, 4),
   entry('library', 'lib2_spiral_ramp', 'Spiral Ramp Library', 'Green-Roof Helix', libSpiral, 5),
-  entry('library', 'lib2_giant_bookshelf', 'Giant Bookshelf Library', 'Playful Postmodern', libBookshelf, 4),
+  entry('library', 'lib2_giant_bookshelf', 'Book-Spine Wall Library', 'Playful Postmodern', libBookshelf, 4),
   entry('library', 'lib2_grass_cone', 'Grass Slope Library with Cone', 'Earth-Sheltered Modern', libGrassCone, 4),
   entry('school', 'sch2_flint_village', 'Flint Village School with Bellcote', 'English Village Flintwork', schVillage, 1),
   entry('school', 'sch2_verandah', 'Raised Verandah School', 'Queensland Timber', schVerandah, 2),

@@ -2433,7 +2433,7 @@ export const COM_VENUES2_CATALOG: readonly ComIndVariantEntry[] = [
   { name: 'skepGardenMeadery', label: 'Skep-Garden Meadery', style: 'Hexagonal Timber Honey Halls', fn: skepGardenMeadery, structures: ['taproom', 'tavern'], minEra: 2 },
   { name: 'windmillBreweryTap', label: 'Windmill Brewery Tap', style: 'Tower Mill with Brick Wings', fn: windmillTap, structures: ['taproom', 'tavern'], minEra: 2 },
   { name: 'turfCaskCellar', label: 'Turf-Mound Cask Cellar', style: 'Earth-Sheltered Stone Cellar', fn: turfCaskCellar, structures: ['taproom'], minEra: 2 },
-  { name: 'firehouseTaproom', label: 'Old Firehouse Taproom', style: 'Converted Brick Fire Station', fn: firehouseTaproom, structures: ['taproom'], minEra: 3 },
+  { name: 'firehouseTaproom', label: 'Engine House Taproom', style: 'Converted Brick Fire Station', fn: firehouseTaproom, structures: ['taproom'], minEra: 3 },
   { name: 'tramDepotTaproom', label: 'Tram-Depot Taproom', style: 'Saw-Tooth Tram Shed', fn: tramDepotTaproom, structures: ['taproom'], minEra: 3 },
   { name: 'hopFarmBrewpub', label: 'Rooftop Hop-Farm Brewpub', style: 'Timber-Fin Urban Farm', fn: hopFarmBrewpub, structures: ['taproom', 'bistro'], minEra: 5 },
   { name: 'steamStackNoodles', label: 'Steam-Stack Noodle Canteen', style: 'Corner Canteen with Giant Bowl', fn: steamStackNoodles, structures: ['bistro'], minEra: 3 },

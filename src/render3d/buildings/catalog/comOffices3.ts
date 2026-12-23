@@ -1,5 +1,5 @@
 /**
- * 42 more stores, banks and offices. Registered via this file's COM_OFFICES2_CATALOG array.
+ * 42 more stores, banks and offices. Registered via this file's COM_OFFICES3_CATALOG array.
  * Random salt band: 5150-5199. Built with the parts kit at the top of comVenues2.ts.
  */
 import type { ComIndVariantEntry } from '../commercialIndustrialVariants.ts';
@@ -1008,7 +1008,7 @@ function honeycombServerStack(lot: Lot): void {
 /* ------------------------------------------------------------------------------------------ */
 /* Registry                                                                                     */
 /* ------------------------------------------------------------------------------------------ */
-export const COM_OFFICES2_CATALOG: readonly ComIndVariantEntry[] = [
+export const COM_OFFICES3_CATALOG: readonly ComIndVariantEntry[] = [
   { name: 'octagonLanternArcade', label: 'Octagon-Lantern Shopping Arcade', style: 'Victorian Cross-Plan Glazed Streets', fn: octagonLanternArcade, structures: ['boutique_arcade'], minEra: 2 },
   { name: 'crescentBoutiques', label: 'Crescent Colonnade Boutiques', style: 'Regency Half-Round Terrace', fn: crescentBoutiques, structures: ['boutique_arcade'], minEra: 2 },
   { name: 'umbrellaLane', label: 'Umbrella-Lane Boutiques', style: 'Painted Lane Shops under Umbrellas', fn: umbrellaLane, structures: ['boutique_arcade'], minEra: 2 },

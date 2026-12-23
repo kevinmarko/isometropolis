@@ -59,9 +59,14 @@ import { stratifiedIndex } from './spatialVariety.ts';
 import { cropBed, flowerPatch, groundPath, groundRect, shrub, stepStones } from './homeVariants.ts';
 import { RESIDENTIAL_EXPANSION_2_VARIANTS } from './residentialExpansion2.ts';
 import { RES_HOUSES_CATALOG } from './catalog/resHouses.ts';
+import { RES_HOUSES2_CATALOG } from './catalog/resHouses2.ts';
 import { RES_TOWNHOUSES_CATALOG } from './catalog/resTownhouses.ts';
+import { RES_TOWNHOUSES2_CATALOG } from './catalog/resTownhouses2.ts';
 import { RES_VILLAS_CATALOG } from './catalog/resVillas.ts';
+import { RES_VILLAS2_CATALOG } from './catalog/resVillas2.ts';
 import { RES_APARTMENTS_CATALOG } from './catalog/resApartments.ts';
+import { RES_APARTMENTS2_CATALOG } from './catalog/resApartments2.ts';
+import { mottled } from './catalog/mottleWindows.ts';
 import { HOMES2_CATALOG } from './catalog/homes2.ts';
 import { HOMES3_CATALOG } from './catalog/homes3.ts';
 
@@ -1709,6 +1714,10 @@ export const RESIDENTIAL_EXPANSION_VARIANTS: readonly ResidentialExpansionEntry[
   ...RES_TOWNHOUSES_CATALOG,
   ...RES_VILLAS_CATALOG,
   ...RES_APARTMENTS_CATALOG,
+  ...mottled(RES_HOUSES2_CATALOG),
+  ...mottled(RES_TOWNHOUSES2_CATALOG),
+  ...mottled(RES_VILLAS2_CATALOG),
+  ...mottled(RES_APARTMENTS2_CATALOG),
   // Pride & 400 buildings wave (docs/features/pride-and-400-buildings.md)
   ...HOMES2_CATALOG,
   ...HOMES3_CATALOG,

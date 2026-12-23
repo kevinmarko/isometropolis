@@ -71,7 +71,10 @@ import type { LotBuilder } from './registry.ts';
 import { isNightlifeVenue } from '../../sim/nightlife.ts';
 import { stratifiedIndex } from './spatialVariety.ts';
 import { CIVIC_SERVICES_CATALOG } from './catalog/civicServices.ts';
+import { CIVIC_SERVICES2_CATALOG } from './catalog/civicServices2.ts';
 import { CIVIC_CULTURE_TRANSIT_CATALOG } from './catalog/civicCultureTransit.ts';
+import { CIVIC_CULTURE_TRANSIT2_CATALOG } from './catalog/civicCultureTransit2.ts';
+import { mottled } from './catalog/mottleWindows.ts';
 import { CIVIC_LEARNING2_CATALOG } from './catalog/civicLearning2.ts';
 import { CIVIC_TOWN2_CATALOG } from './catalog/civicTown2.ts';
 import { NIGHT_VENUES2_CATALOG } from './catalog/nightVenues2.ts';
@@ -400,7 +403,7 @@ export function fireStationYard(c: CCtx, bays: readonly number[], bayHW: number,
   const { f, s, m, hu, hv, boarded, on, wc } = c;
   const aU = Math.max(-hu + 0.04, bays[0] - bayHW - 0.02);
   const bU = Math.min(hu - 0.04, bays[bays.length - 1] + bayHW + 0.02);
-  const yApron = 0.010;
+  const yApron = 0.013; // above the plaza deck (0.011), or the apron is hidden under it
   if (hv - 0.028 > vFront + 0.025) {
     f.flat(s, aU, vFront + 0.018, bU, hv - 0.026, yApron, wc(P.concrete[1]));
     // Yellow keep-clear dashes along street curb
@@ -2820,6 +2823,8 @@ export const CIVIC_STYLE_VARIANTS: readonly CivicStyleEntry[] = [
   // 700-design catalog wave: civic services and culture/transit catalogs of 35
   ...CIVIC_SERVICES_CATALOG,
   ...CIVIC_CULTURE_TRANSIT_CATALOG,
+  ...mottled(CIVIC_SERVICES2_CATALOG),
+  ...mottled(CIVIC_CULTURE_TRANSIT2_CATALOG),
   // Pride & 400 buildings wave (docs/features/pride-and-400-buildings.md)
   ...CIVIC_LEARNING2_CATALOG,
   ...CIVIC_TOWN2_CATALOG,
