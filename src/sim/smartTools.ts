@@ -77,7 +77,7 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
     [
       {
         id: 'zones-architect-plop',
-        summary: '🏗️ Architect Direct Plop (34)',
+        summary: '🏗️ Architect Direct Plop (41)',
         tools: [
           'civ_house',
           'civ_townhouse',
@@ -98,6 +98,10 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
           'civ_emporium',
           'civ_office',
           'civ_farm',
+          'civ_vineyard',
+          'civ_orchard',
+          'civ_fishery_cannery',
+          'civ_vertical_farm',
           'civ_hunting_lodge', // [feat-resource-deposits-fish-game]
           'civ_industry',
           'civ_coal_mine',
@@ -172,7 +176,7 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
     [
       {
         id: 'transit-specialist',
-        summary: '⚓ Depots, Canals & Specialist Transit (18)',
+        summary: '⚓ Depots, Canals & Specialist Transit (19)',
         tools: [
           'civ_parking',
           'civ_transit_portal',
@@ -184,6 +188,7 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
           'civ_canal_footbridge',
           'civ_water_taxi_stop',
           'civ_seawall',
+          'civ_tidal_surge_barrier',
           'civ_flood_dam',
           'civ_drawbridge',
           'civ_quay',
@@ -223,12 +228,13 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
     [
       {
         id: 'utilities-power',
-        summary: '⚡ Power Generation & Grid (8)',
+        summary: '⚡ Power Generation & Grid (9)',
         tools: [
           'civ_gas_plant',
           'civ_wind_turbine',
           'civ_solar_farm',
           'civ_nuclear_plant',
+          'civ_fusion_reactor',
           'civ_offshore_wind',
           'civ_heliostat_tower',
           'civ_battery_park',
@@ -237,8 +243,8 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
       },
       {
         id: 'utilities-water-sewage',
-        summary: '💧 Water & Sewage (6)',
-        tools: ['civ_water_pump', 'civ_water_tower', 'civ_water_well', 'civ_water_treatment', 'civ_sewage_outfall', 'civ_sewage_plant'],
+        summary: '💧 Water & Sewage (7)',
+        tools: ['civ_water_pump', 'civ_water_tower', 'civ_water_well', 'civ_water_treatment', 'civ_desalination_plant', 'civ_sewage_outfall', 'civ_sewage_plant'],
       },
       {
         id: 'utilities-trash',
@@ -263,8 +269,17 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
     [
       {
         id: 'civic-social-services',
-        summary: '🏥 Deathcare & Shelters (3)',
-        tools: ['civ_cemetery', 'civ_crematorium', 'civ_homeless_shelter'],
+        summary: '🏥 Healthcare, Emergency & Shelters (8)',
+        tools: [
+          'civ_neighborhood_clinic',
+          'civ_medical_research_center',
+          'civ_emergency_ops_center',
+          'civ_fire_aviation_base',
+          'civ_police_hq',
+          'civ_cemetery',
+          'civ_crematorium',
+          'civ_homeless_shelter',
+        ],
       },
       {
         id: 'civic-education-campus',
@@ -273,7 +288,7 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
       },
       {
         id: 'civic-landmarks-wonders',
-        summary: '🏛️ Civic Halls, Milestones & Wonders (18)',
+        summary: '🏛️ Civic Halls, Media, Diplomacy & Wonders (20)',
         tools: [
           'civ_academy',
           'civ_granary',
@@ -282,6 +297,8 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
           'civ_arcane',
           'civ_courthouse',
           'civ_post_office',
+          'civ_broadcast_tower',
+          'civ_embassy',
           'civ_war_memorial',
           'civ_manor',
           'civ_mayors_statue',
@@ -361,6 +378,20 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
         tools: ['paint_beach', 'civ_shore_boardwalk', 'civ_arcade_pier', 'civ_marina_berth', 'civ_yacht_club'],
       },
       // [/feat-living-waterfronts]
+      {
+        id: 'tourism-alpine-winter',
+        summary: '🏔️ Alpine, Mountain & Community Venues (8)',
+        tools: [
+          'civ_ski_resort',
+          'civ_thermal_spa',
+          'civ_hilltop_observatory',
+          'civ_convention_center',
+          'civ_cinema',
+          'civ_aquatics_center',
+          'civ_public_bathhouse',
+          'civ_botanical_conservatory',
+        ],
+      },
       {
         id: 'tourism-sightseeing-venues',
         summary: '🏛️ Sightseeing, Museums & Venues (12)',
@@ -659,6 +690,30 @@ const TOOL_STRUCTURE_MAP: Partial<Record<ToolId, StructureType>> = {
   civ_marina_berth: 'marina_berth',
   civ_yacht_club: 'yacht_club',
   // [/feat-living-waterfronts]
+  // [feat-endgame-and-building-packs]
+  civ_neighborhood_clinic: 'neighborhood_clinic',
+  civ_medical_research_center: 'medical_research_center',
+  civ_emergency_ops_center: 'emergency_ops_center',
+  civ_fire_aviation_base: 'fire_aviation_base',
+  civ_police_hq: 'police_hq',
+  civ_ski_resort: 'ski_resort',
+  civ_thermal_spa: 'thermal_spa',
+  civ_hilltop_observatory: 'hilltop_observatory',
+  civ_broadcast_tower: 'broadcast_tower',
+  civ_embassy: 'embassy',
+  civ_convention_center: 'convention_center',
+  civ_vineyard: 'vineyard',
+  civ_orchard: 'orchard',
+  civ_fishery_cannery: 'fishery_cannery',
+  civ_vertical_farm: 'vertical_farm',
+  civ_desalination_plant: 'desalination_plant',
+  civ_tidal_surge_barrier: 'tidal_surge_barrier',
+  civ_fusion_reactor: 'fusion_reactor',
+  civ_cinema: 'cinema',
+  civ_aquatics_center: 'aquatics_center',
+  civ_public_bathhouse: 'public_bathhouse',
+  civ_botanical_conservatory: 'botanical_conservatory',
+  // [/feat-endgame-and-building-packs]
 };
 
 export function getToolStructureType(tool: ToolId): StructureType | null {
@@ -1038,6 +1093,28 @@ const TOOL_KEYWORDS: Partial<Record<ToolId, string>> = {
   civ_police: 'crime safety cop precinct watch law',
   civ_sanitation: 'garbage trash waste recycling dump cleanliness',
   civ_hospital: 'health clinic doctor plague medic',
+  civ_neighborhood_clinic: 'neighborhood clinic health doctor medic local affordable',
+  civ_medical_research_center: 'medical research trauma center hospital science lore health',
+  civ_emergency_ops_center: 'emergency operations disaster shelter earthquake hurricane bunker',
+  civ_fire_aviation_base: 'fire aviation helicopter airtanker firefighting station safety',
+  civ_police_hq: 'police hq headquarters precinct crime safety law',
+  civ_ski_resort: 'ski resort alpine chalet mountain winter gondola snow tourism',
+  civ_thermal_spa: 'thermal hot springs mountain spa wellness winter health tourism',
+  civ_hilltop_observatory: 'hilltop observatory planetarium telescope astronomy lore stars mountain',
+  civ_broadcast_tower: 'broadcast radio tv tower media mayor election approval warning',
+  civ_embassy: 'embassy consulate diplomacy rival trade accord envoy',
+  civ_convention_center: 'convention expo center worlds fair business park hotel tourism',
+  civ_vineyard: 'vineyard winery grapes wine food rural tourism',
+  civ_orchard: 'orchard fruit trees farm food rural carbon',
+  civ_fishery_cannery: 'fishery cannery fish shoal seafood coastal food',
+  civ_vertical_farm: 'vertical farm hydroponic tower clean tech urban food',
+  civ_desalination_plant: 'desalination plant seawater water security coastal',
+  civ_tidal_surge_barrier: 'tidal surge barrier storm gate king tide hurricane flood defense',
+  civ_fusion_reactor: 'fusion reactor tokamak clean zero carbon endgame power electricity',
+  civ_cinema: 'cinema multiplex movie theater entertainment culture happiness',
+  civ_aquatics_center: 'aquatics rec center swimming pool city games health sports',
+  civ_public_bathhouse: 'public bathhouse wellness spa onsen health happiness',
+  civ_botanical_conservatory: 'botanical conservatory greenhouse farmers market food carbon',
   civ_cemetery: 'cemetery graveyard burial deathcare hearse funeral',
   civ_crematorium: 'crematorium cremation deathcare ashes funeral',
   civ_homeless_shelter: 'homeless shelter housing affordability camp beds',

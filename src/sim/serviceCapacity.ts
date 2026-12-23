@@ -62,9 +62,11 @@ export type ServiceKind = 'police' | 'fire' | 'education' | 'health';
  */
 export const SERVICE_BASE_CAPACITY: Partial<Record<StructureType, number>> = {
   police_station: 1200,
+  police_hq: 3200,
   courthouse: 1200,
   citadel: 1200,
   fire_station: 1500,
+  fire_aviation_base: 3800,
   school: 900,
   high_school: 1800,
   library: 1100,
@@ -73,6 +75,8 @@ export const SERVICE_BASE_CAPACITY: Partial<Record<StructureType, number>> = {
   academy: 1800,
   university: 3500,
   hospital: 1000,
+  neighborhood_clinic: 450,
+  medical_research_center: 2600,
 };
 
 export const SERVICE_MAX_LEVEL = 4;
@@ -869,10 +873,12 @@ export function buildServiceStations(
 export function serviceKindOf(st: StructureType): ServiceKind | null {
   switch (st) {
     case 'police_station':
+    case 'police_hq':
     case 'courthouse':
     case 'citadel':
       return 'police';
     case 'fire_station':
+    case 'fire_aviation_base':
       return 'fire';
     case 'school':
     case 'high_school':
@@ -883,6 +889,8 @@ export function serviceKindOf(st: StructureType): ServiceKind | null {
     case 'university':
       return 'education';
     case 'hospital':
+    case 'neighborhood_clinic':
+    case 'medical_research_center':
       return 'health';
     default:
       return null;

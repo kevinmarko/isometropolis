@@ -136,6 +136,9 @@ interface RoadAgent {
   /** Seconds stopped behind a bus, and seconds left ignoring buses after a long wait (see BUS_PATIENCE_SEC). */
   busWait: number;
   busIgnore: number;
+  /** Last intersection tile where a non-OD surface car evaluated a turn (prevents double-turning). */
+  lastTurnTile: number;
+  turnCount: number;
 }
 
 /** How far ahead (tiles) a car looks for a bus in its lane. */
@@ -169,7 +172,7 @@ const DENSITY_SLOPE = 2.6;
 const BN_QUEUE_LEN = 2.2;
 const BN_MIN_SPEED = 0.18;
 /** Comfortable braking used to size the safe following speed (tiles/s^2). */
-const FOLLOW_BRAKE = 2.5;
+const FOLLOW_BRAKE = 1.2;
 
 const SEDAN_COLORS = [
   0xb5453a, // brick red
@@ -306,6 +309,7 @@ function odFlowSignature(index: ReadonlyMap<string, ReadonlyArray<{ path: Readon
 export class TrafficManager {
   private streams: RoadStream[] = [];
   private agents: RoadAgent[] = [];
+  private junctionMap = new Map<number, Array<{ streamIdx: number; s: number }>>();
   private signalMask = new Uint8Array(MAP_SIZE * MAP_SIZE);
   /** This frame's drawn cars by tile, for buses to find the car in front (see TransitManager). */
   public readonly occupancy = new CarOccupancy(MAX_AGENTS);
@@ -355,6 +359,7 @@ export class TrafficManager {
   public dispose(): void {
     this.streams.length = 0;
     this.agents.length = 0;
+    this.junctionMap.clear();
     this.lastStateRef = null;
     this.lastTilesRef = null;
     this.lastDirtyVersion = -1;
@@ -405,6 +410,7 @@ export class TrafficManager {
     const oldAgents = this.agents;
     this.streams = [];
     this.agents = [];
+    this.junctionMap.clear();
 
     // Per elevated 4x4 interchange (keyed by origin): flyover axis taken from getCloverleafPaths (the origin tile's
     // direction) and whether a core highway adjoins its flyover columns/rows. Filled in step 1; only interchanges whose
@@ -510,7 +516,7 @@ export class TrafficManager {
                 spline: new SplinePath([fcx - halfSep, fcx - halfSep], [yUpper, yUpper], [oy - 0.1, oy + cp.h + 0.1], false),
                 layerHint: 'elevated',
                 laneSlot: 0,
-                baseSpeed: 1.32,
+                baseSpeed: 0.58,
                 isHighway: true,
                 isDirt: false,
                 isBusTram: false,
@@ -522,7 +528,7 @@ export class TrafficManager {
                 spline: new SplinePath([fcx + halfSep, fcx + halfSep], [yUpper, yUpper], [oy + cp.h + 0.1, oy - 0.1], false),
                 layerHint: 'elevated',
                 laneSlot: 1,
-                baseSpeed: 1.32,
+                baseSpeed: 0.58,
                 isHighway: true,
                 isDirt: false,
                 isBusTram: false,
@@ -536,7 +542,7 @@ export class TrafficManager {
                 spline: new SplinePath([ox - 0.1, ox + cp.w + 0.1], [yUpper, yUpper], [fcz + halfSep, fcz + halfSep], false),
                 layerHint: 'elevated',
                 laneSlot: 1,
-                baseSpeed: 1.32,
+                baseSpeed: 0.58,
                 isHighway: true,
                 isDirt: false,
                 isBusTram: false,
@@ -548,7 +554,7 @@ export class TrafficManager {
                 spline: new SplinePath([ox + cp.w + 0.1, ox - 0.1], [yUpper, yUpper], [fcz - halfSep, fcz - halfSep], false),
                 layerHint: 'elevated',
                 laneSlot: 0,
-                baseSpeed: 1.32,
+                baseSpeed: 0.58,
                 isHighway: true,
                 isDirt: false,
                 isBusTram: false,
@@ -580,7 +586,7 @@ export class TrafficManager {
                 spline: new SplinePath([sPt[0], ePt[0]], [sPt[1], ePt[1]], [sPt[2], ePt[2]], false),
                 layerHint: 'surface',
                 laneSlot: 1,
-                baseSpeed: 1.12,
+                baseSpeed: 0.48,
                 isHighway: true,
                 isDirt: false,
                 isBusTram: false,
@@ -603,7 +609,7 @@ export class TrafficManager {
             spline: new SplinePath(xs, ys, zs, false),
             layerHint: 'elevated',
             laneSlot: 1,
-            baseSpeed: 0.86,
+            baseSpeed: 0.40,
             isHighway: true,
             isDirt: false,
             isBusTram: false,
@@ -862,7 +868,7 @@ export class TrafficManager {
               spline: spl,
               layerHint: hint,
               laneSlot: lane,
-              baseSpeed: lane === 0 ? 1.38 : 1.18,
+              baseSpeed: lane === 0 ? 0.62 : 0.52,
               isHighway: true,
               isDirt: false,
               isBusTram: false,
@@ -916,7 +922,7 @@ export class TrafficManager {
             spline: new SplinePath(xs, ys, zs, false),
             layerHint: 'elevated',
             laneSlot: 1,
-            baseSpeed: 0.86,
+            baseSpeed: 0.38,
             isHighway: true,
             isDirt: false,
             isBusTram: false,
@@ -942,7 +948,7 @@ export class TrafficManager {
           spline: buildFilletedSpline(pts, mesh, tiles, 'elevated', false, 0.2),
           layerHint: 'elevated',
           laneSlot: 1,
-          baseSpeed: 0.84,
+          baseSpeed: 0.38,
           isHighway: true,
           isDirt: false,
           isBusTram: false,
@@ -965,7 +971,7 @@ export class TrafficManager {
         ),
         layerHint: 'elevated',
         laneSlot: 1,
-        baseSpeed: 0.84,
+        baseSpeed: 0.38,
         isHighway: true,
         isDirt: false,
         isBusTram: false,
@@ -1048,7 +1054,7 @@ export class TrafficManager {
                       spline: spl,
                       layerHint: 'surface',
                       laneSlot: 1,
-                      baseSpeed: 0.58,
+                      baseSpeed: 0.30,
                       isHighway: false,
                       isDirt: false,
                       isBusTram: false,
@@ -1110,7 +1116,7 @@ export class TrafficManager {
           }
           // A run never ends inside an overpass: the street has to come out the other side
           while (pts.length > 0 && isOverpassTile(tiles[y]?.[Math.floor(pts[pts.length - 1][0])])) pts.pop();
-          if (pts.length >= 3) {
+          if (pts.length >= 2) {
             if (startOneWay && t.roadDir === 6) pts.reverse();
             let cov = 0;
             for (let k = 0; k < pts.length; k++) cov += odCover[y * MAP_SIZE + Math.floor(pts[k][0])];
@@ -1119,7 +1125,7 @@ export class TrafficManager {
               spline: buildFilletedSpline(pts, mesh, tiles, 'surface', false, 0.25, undefined, true),
               layerHint: 'surface',
               laneSlot: 1,
-              baseSpeed: 0.58,
+              baseSpeed: 0.30,
               isHighway: false,
               isDirt: false,
               isBusTram: busTramCount > pts.length * 0.4,
@@ -1173,7 +1179,7 @@ export class TrafficManager {
             ex++;
           }
           while (pts.length > 0 && isOverpassTile(tiles[Math.floor(pts[pts.length - 1][1])]?.[x])) pts.pop();
-          if (pts.length >= 3) {
+          if (pts.length >= 2) {
             if (startOneWay && t.roadDir === 0) pts.reverse();
             let cov = 0;
             for (let k = 0; k < pts.length; k++) cov += odCover[Math.floor(pts[k][1]) * MAP_SIZE + x];
@@ -1182,7 +1188,7 @@ export class TrafficManager {
               spline: buildFilletedSpline(pts, mesh, tiles, 'surface', false, 0.25, undefined, true),
               layerHint: 'surface',
               laneSlot: 1,
-              baseSpeed: 0.58,
+              baseSpeed: 0.30,
               isHighway: false,
               isDirt: false,
               isBusTram: busTramCount > pts.length * 0.4,
@@ -1322,7 +1328,7 @@ export class TrafficManager {
           spline: spl,
           layerHint: 'surface',
           laneSlot: 1,
-          baseSpeed: 0.58,
+          baseSpeed: 0.30,
           isHighway: false,
           isDirt: false,
           isBusTram: busTramCount > chain.length * 0.4,
@@ -1376,7 +1382,7 @@ export class TrafficManager {
             spline: buildFilletedSpline(chain, mesh, tiles, 'surface', false, 0.3),
             layerHint: 'surface',
             laneSlot: 1,
-            baseSpeed: 0.36,
+            baseSpeed: 0.18,
             isHighway: false,
             isDirt: true,
             isBusTram: false,
@@ -1391,6 +1397,40 @@ export class TrafficManager {
     // 7. Seed deterministic RoadAgents. Streams whose geometry/flags are unchanged keep their cars (no teleporting on
     // unrelated rebuilds); the remaining budget is dealt round-robin across all other streams so the city is covered.
     const nStreams = this.streams.length;
+    // Build intersection graph so surface street cars smoothly turn corners across perpendicular streets instead of
+    // warping straight back and forth forever.
+    const rawJunc = new Map<number, Map<number, { streamIdx: number; s: number; d2: number }>>();
+    for (let si = 0; si < nStreams; si++) {
+      const st = this.streams[si];
+      if (st.layerHint !== 'surface' || st.isHighway || st.isCloverleaf || st.isOd || st.spline.closed) continue;
+      const len = st.spline.totalLen;
+      if (len < 1.0) continue;
+      const steps = Math.max(2, Math.ceil(len / 0.25));
+      for (let k = 0; k <= steps; k++) {
+        const dist = (len * k) / steps;
+        st.spline.sampleAt(dist, this.sampleOut);
+        const jtx = clamp(Math.floor(this.sampleOut[0]), 0, MAP_SIZE - 1);
+        const jty = clamp(Math.floor(this.sampleOut[2]), 0, MAP_SIZE - 1);
+        const key = jty * MAP_SIZE + jtx;
+        const dxC = this.sampleOut[0] - (jtx + 0.5);
+        const dzC = this.sampleOut[2] - (jty + 0.5);
+        const d2 = dxC * dxC + dzC * dzC;
+        let byStream = rawJunc.get(key);
+        if (!byStream) {
+          byStream = new Map();
+          rawJunc.set(key, byStream);
+        }
+        const prev = byStream.get(si);
+        if (!prev || d2 < prev.d2) byStream.set(si, { streamIdx: si, s: dist, d2 });
+      }
+    }
+    for (const [key, byStream] of rawJunc.entries()) {
+      if (byStream.size < 2) continue;
+      const list: Array<{ streamIdx: number; s: number }> = [];
+      for (const entry of byStream.values()) list.push({ streamIdx: entry.streamIdx, s: entry.s });
+      this.junctionMap.set(key, list);
+    }
+
     const oldByKey = new Map<string, number[]>();
     for (let si = 0; si < oldStreams.length; si++) {
       const k = oldStreams[si].key;
@@ -1704,6 +1744,8 @@ export class TrafficManager {
     ag.signalPhase = hash01(si, k, 4242);
     ag.busWait = 0;
     ag.busIgnore = 0;
+    ag.lastTurnTile = -1;
+    ag.turnCount = 0;
     this.agents.push(ag);
   }
 
@@ -1770,8 +1812,16 @@ export class TrafficManager {
       const g = grpOf[order[j]];
       let e = j + 1;
       while (e < n && grpOf[order[e]] === g) e++;
-      // OD streams never wrap: the front car has no leader (cars leave at the destination).
-      leadIdx[order[j]] = e - j >= 2 && !this.streams[g >> 2].isOd ? order[e - 1] : -1;
+      // OD streams and U-turning 2-way surface streets never wrap head-to-tail: their front car has no leader.
+      const gStream = this.streams[g >> 2];
+      const noWrap =
+        gStream.isOd ||
+        (!gStream.spline.closed &&
+          gStream.layerHint === 'surface' &&
+          !gStream.isHighway &&
+          !gStream.isCloverleaf &&
+          !gStream.isOneWay);
+      leadIdx[order[j]] = e - j >= 2 && !noWrap ? order[e - 1] : -1;
       for (let q = j + 1; q < e; q++) leadIdx[order[q]] = order[q - 1];
       j = e;
     }
@@ -1849,7 +1899,7 @@ export class TrafficManager {
         a.archetype === 'police_car_code3' ||
         a.archetype === 'medic_cart';
       let target = a.maxSpeed * (st.speedMul ?? 1) * (isEmergency ? 1 : trafficCadence.speedMult);
-      let brake = 3.6;
+      let brake = 1.6;
       // Jam: cars crawl toward the worst bottleneck tile so a queue builds up behind it.
       const bnS = st.bnS ?? -1;
       if (bnS >= 0) {
@@ -1871,7 +1921,7 @@ export class TrafficManager {
         else cap = Math.sqrt(lead.speed * lead.speed + 2 * FOLLOW_BRAKE * (raw - stopGap));
         if (cap < target) {
           target = cap;
-          brake = 4.5;
+          brake = 2.2;
         }
       }
       // Queue behind a bus in this lane (buses are not on the car streams, so they are found by position)
@@ -1903,7 +1953,7 @@ export class TrafficManager {
           if (raw < gapAhead) gapAhead = raw;
           if (cap < target) {
             target = cap;
-            brake = 4.5;
+            brake = 2.2;
             byBus = true;
           }
         }
@@ -1920,7 +1970,7 @@ export class TrafficManager {
 
       const speedBefore = a.speed;
       if (a.speed > target) a.speed = Math.max(target, a.speed - stepDt * brake);
-      else a.speed = Math.min(target, a.speed + stepDt * 1.45);
+      else a.speed = Math.min(target, a.speed + stepDt * 0.6);
 
       a.brakeHold = nextBrakeHold(
         a.brakeHold,
@@ -1955,6 +2005,107 @@ export class TrafficManager {
       }
       if (spl.closed) {
         a.s = ((a.s % spl.totalLen) + spl.totalLen) % spl.totalLen;
+      } else if (
+        st.layerHint === 'surface' &&
+        !st.isHighway &&
+        !st.isCloverleaf &&
+        !st.isOd &&
+        curTile?.structure !== 'roundabout'
+      ) {
+        // Attempt an intersection turn onto a connected perpendicular/continuing road stream
+        const tileKey = ty * MAP_SIZE + tx;
+        const atEnd = (a.dir > 0 && a.s >= spl.totalLen - 0.35) || (a.dir < 0 && a.s <= 0.35);
+        const nearCenter = Math.hypot(wx - (tx + 0.5), wz - (ty + 0.5)) < 0.28;
+        let turned = false;
+        if (tileKey !== a.lastTurnTile && (atEnd || nearCenter)) {
+          const jList = this.junctionMap.get(tileKey);
+          if (jList && jList.length >= 2) {
+            const wantTurn = atEnd || hash01(ai * 31 + a.turnCount, tileKey, 5150) < 0.45;
+            if (wantTurn) {
+              const startIdx = Math.floor(hash01(ai, tileKey, 737) * jList.length);
+              for (let ji = 0; ji < jList.length; ji++) {
+                const cand = jList[(startIdx + ji) % jList.length];
+                if (cand.streamIdx === a.streamIdx) continue;
+                const tgt = this.streams[cand.streamIdx];
+                if (!tgt || tgt.spline.totalLen < 1.0) continue;
+                let newDir: 1 | -1;
+                if (tgt.isOneWay) {
+                  if (cand.s >= tgt.spline.totalLen - 0.4) continue;
+                  newDir = 1;
+                } else if (cand.s < 0.45) {
+                  newDir = 1;
+                } else if (cand.s > tgt.spline.totalLen - 0.45) {
+                  newDir = -1;
+                } else {
+                  newDir = hash01(ai, tileKey, 919) < 0.5 ? 1 : -1;
+                }
+                const newLane = tgt.isOneWay ? (a.laneSlot & 1) : tgt.laneSlot;
+                let blocked = false;
+                for (let oi2 = 0; oi2 < agents.length; oi2++) {
+                  const o = agents[oi2];
+                  if (
+                    o !== a &&
+                    o.respawnIn <= 0 &&
+                    o.streamIdx === cand.streamIdx &&
+                    o.dir === newDir &&
+                    (o.laneSlot & 1) === (newLane & 1) &&
+                    Math.abs(o.s - cand.s) < 0.52
+                  ) {
+                    blocked = true;
+                    break;
+                  }
+                }
+                if (blocked) continue;
+                a.streamIdx = cand.streamIdx;
+                a.s = cand.s;
+                a.dir = newDir;
+                a.laneSlot = newLane;
+                a.lastTurnTile = tileKey;
+                a.turnCount++;
+                a.maxSpeed = tgt.baseSpeed * (0.88 + hash01(ai, tileKey, 1337) * 0.28);
+                a.speed = Math.min(a.speed, a.maxSpeed * 0.65);
+                turned = true;
+                break;
+              }
+            }
+          }
+        }
+        if (turned) continue;
+
+        // If hitting the dead end of a 2-way surface street without turning, smoothly U-turn into opposite lane
+        if ((a.dir > 0 && a.s >= spl.totalLen) || (a.dir < 0 && a.s <= 0)) {
+          if (st.isOneWay) {
+            a.s = 0;
+            a.lastTurnTile = -1;
+          } else {
+            const revDir: 1 | -1 = a.dir > 0 ? -1 : 1;
+            const clampS = clamp(a.s, 0.08, Math.max(0.08, spl.totalLen - 0.08));
+            let oppBlocked = false;
+            for (let oi2 = 0; oi2 < agents.length; oi2++) {
+              const o = agents[oi2];
+              if (
+                o !== a &&
+                o.respawnIn <= 0 &&
+                o.streamIdx === a.streamIdx &&
+                o.dir === revDir &&
+                (o.laneSlot & 1) === (a.laneSlot & 1) &&
+                Math.abs(o.s - clampS) < 0.52
+              ) {
+                oppBlocked = true;
+                break;
+              }
+            }
+            if (oppBlocked) {
+              a.s = clampS;
+              a.speed = 0;
+            } else {
+              a.dir = revDir;
+              a.s = clampS;
+              a.speed = Math.min(a.speed, 0.12);
+              a.lastTurnTile = -1;
+            }
+          }
+        }
       } else if (a.dir > 0 && a.s >= spl.totalLen) {
         a.s = a.s - spl.totalLen;
       } else if (a.dir < 0 && a.s <= 0) {
@@ -2018,7 +2169,7 @@ export class TrafficManager {
       }
 
       // Curved golden-white/amber night light trails behind moving vehicles (nightFactor > 0.15)
-      if (drawTrails && a.isFastTrail && a.speed > 0.4) {
+      if (drawTrails && a.isFastTrail && a.speed > 0.18) {
         const trailLen = clamp(0.85 + a.speed * 0.45, 0.95, 1.85);
         const segStep = trailLen / 8;
         let validPts = 0;

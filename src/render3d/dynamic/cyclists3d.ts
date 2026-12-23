@@ -416,7 +416,7 @@ export class Cyclists3D {
       const route = this.routes[ri];
       const spl = route.spline;
       if (spl.totalLen <= 0.05) continue;
-      const baseSpeed = route.isScooter ? 0.56 : 0.48;
+      const baseSpeed = route.isScooter ? 0.26 : 0.22;
       const activeRiders = Math.max(cadence.streetKeep > 0.2 ? 1 : 0, Math.round(route.riders * cadence.streetKeep));
       const roundLen = spl.totalLen * 2;
 
@@ -466,7 +466,7 @@ export class Cyclists3D {
         this._mat.compose(this._pos, this._quat, this._scale);
         pool.mesh.setMatrixAt(idx, this._mat);
         pool.mesh.setColorAt(idx, this._col.setHex(COMMUTER_COLORS[(route.seed + k * 3 + ri) % COMMUTER_COLORS.length]));
-        pool.swingArr[idx] = useScooter ? 0 : Math.sin(timeSec * 10.5 + k * 1.9 + route.seed) * 0.58;
+        pool.swingArr[idx] = useScooter ? 0 : Math.sin(timeSec * 5.8 + k * 1.9 + route.seed) * 0.58;
 
         emitter?.emitContactShadow?.(wx, cy + 0.006, wz, tx, ty, tz, 0.12, 0.20, 0.36);
         if (lightLevel > 0.01) {

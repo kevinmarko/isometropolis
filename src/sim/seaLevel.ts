@@ -44,6 +44,7 @@ export const ZERO_CARBON_GENERATORS: ReadonlySet<StructureType> = new Set([
   'solar_farm',
   'heliostat_tower',
   'nuclear_plant',
+  'fusion_reactor',
   'battery_park',
   'plasma_gasifier',
 ]);
@@ -53,8 +54,10 @@ export const ACTIVE_SEQUESTRATION_SINKS: Readonly<Partial<Record<StructureType, 
   world_tree_sanctum: 1.2,
   eco_arcology: 0.9,
   botanical_dome: 0.5,
+  botanical_conservatory: 0.45,
   reserve_lodge: 0.35,
   wildlife_enclosure: 0.25,
+  orchard: 0.22,
   nature_boardwalk: 0.22,
   compost_yard: 0.18,
   park: 0.14,
@@ -178,6 +181,7 @@ export function isCoastalTileShielded(
   if (
     t &&
     (t.structure === 'seawall' ||
+      t.structure === 'tidal_surge_barrier' ||
       t.structure === 'flood_dam' ||
       t.structure === 'quay' ||
       t.structure === 'canal' ||
@@ -249,6 +253,8 @@ export function stepSeaLevelTick(ctx: WorldContext, advanceTick = true): SeaLeve
     zeroCarbonGenerators: number;
     sequestrationSites: number;
     climateAccordActive: boolean;
+    shieldedCoastalTiles: number;
+    vulnerableCoastalTiles: number;
   }
 
   const accByCiv = new Map<number, CivCarbonAcc>();
@@ -265,10 +271,13 @@ export function stepSeaLevelTick(ctx: WorldContext, advanceTick = true): SeaLeve
       zeroCarbonGenerators: 0,
       sequestrationSites: 0,
       climateAccordActive: hasAccord,
+      shieldedCoastalTiles: 0,
+      vulnerableCoastalTiles: 0,
     });
   }
 
   const floodDams: Coord[] = [];
+  const tidalBarriers: Coord[] = [];
   const seawalls: Coord[] = [];
   const harborBreakwaters: Coord[] = [];
   const localBarriers: Coord[] = [];
@@ -285,7 +294,8 @@ export function stepSeaLevelTick(ctx: WorldContext, advanceTick = true): SeaLeve
       if (t.structure === 'quay' || t.structure === 'canal' || t.structure === 'canal_footbridge') {
         localBarriers.push({ x, y });
       } else if (t.buildProgress >= 100) {
-        if (t.structure === 'flood_dam') floodDams.push({ x, y });
+        if (t.structure === 'tidal_surge_barrier') tidalBarriers.push({ x, y });
+        else if (t.structure === 'flood_dam') floodDams.push({ x, y });
         else if (t.structure === 'poseidon_harbor') harborBreakwaters.push({ x, y });
         else if (t.structure === 'seawall') seawalls.push({ x, y });
       }
@@ -332,11 +342,16 @@ export function stepSeaLevelTick(ctx: WorldContext, advanceTick = true): SeaLeve
   const isProtectedFast = (t: Tile): boolean => {
     if (
       t.structure === 'seawall' ||
+      t.structure === 'tidal_surge_barrier' ||
       t.structure === 'flood_dam' ||
       t.structure === 'quay' ||
       t.structure === 'canal'
     ) {
       return true;
+    }
+    for (let i = 0; i < tidalBarriers.length; i++) {
+      const b = tidalBarriers[i];
+      if (Math.abs(b.x - t.x) <= 10 && Math.abs(b.y - t.y) <= 10) return true;
     }
     for (let i = 0; i < floodDams.length; i++) {
       const b = floodDams[i];
@@ -363,12 +378,35 @@ export function stepSeaLevelTick(ctx: WorldContext, advanceTick = true): SeaLeve
   let prevChosenFlooded = 0;
   const unprotectedCoastal: Tile[] = [];
 
+  const hasWatershedForestCover = (tx: number, ty: number): boolean => {
+    let forestCount = 0;
+    const minY4 = Math.max(0, ty - 4);
+    const maxY4 = Math.min(h - 1, ty + 4);
+    for (let ny = minY4; ny <= maxY4; ny++) {
+      const r = tiles[ny];
+      if (!r) continue;
+      const minX4 = Math.max(0, tx - 4);
+      const maxX4 = Math.min(w - 1, tx + 4);
+      for (let nx = minX4; nx <= maxX4; nx++) {
+        const s = r[nx];
+        if (s && s.terrain === 'forest' && s.elevation >= 1 && s.structure === 'none') {
+          forestCount++;
+          if (forestCount >= 2) return true;
+        }
+      }
+    }
+    return false;
+  };
+
   for (let i = 0; i < ownedCoastal.length; i++) {
     const t = ownedCoastal[i];
-    if (isProtectedFast(t) || isCoastalTileShielded(tiles, t.x, t.y).protected) {
+    const cAcc = t.ownerCivId !== null ? accByCiv.get(t.ownerCivId) : undefined;
+    if (isProtectedFast(t) || hasWatershedForestCover(t.x, t.y)) {
       shieldedCoastalTiles++;
+      if (cAcc) cAcc.shieldedCoastalTiles++;
     } else {
       vulnerableCoastalTiles++;
+      if (cAcc) cAcc.vulnerableCoastalTiles++;
       unprotectedCoastal.push(t);
       if ((t.floodTimer ?? 0) > 0) {
         activeTideFloodedTiles++;
@@ -404,6 +442,8 @@ export function stepSeaLevelTick(ctx: WorldContext, advanceTick = true): SeaLeve
       zeroCarbonGenerators: cAcc.zeroCarbonGenerators,
       sequestrationSites: cAcc.sequestrationSites,
       climateAccordActive: cAcc.climateAccordActive,
+      shieldedCoastalTiles: cAcc.shieldedCoastalTiles,
+      vulnerableCoastalTiles: cAcc.vulnerableCoastalTiles,
     };
   }
 

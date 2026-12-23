@@ -351,7 +351,7 @@ describe('player boats fish from their dock', () => {
     carveHarbor(w);
     placeShoal(w, SHOAL_A, 40);
     spawnBoat(w, civ.id, WATER_A, civ.capital!);
-    const pays = runAndRecordPays(w, civ, 160);
+    const pays = runAndRecordPays(w, civ, 320); // calmer boats sail slower, so a trip takes longer to land
     expect(pays.length).toBeGreaterThan(0);
     expect(civ.fishLandedFood).toBe(fishCatchFor(1) * pays.length);
     foldFoodRates(civ);
@@ -640,7 +640,7 @@ describe('player boats fish from their dock', () => {
     ];
     placeShoal(w, patch, FISH_TILE_FULL);
     for (let i = 0; i < 4; i++) spawnBoat(w, civ.id, WATER_A, civ.capital!);
-    const pays = runAndRecordPays(w, civ, 2400, { dt: 0.25, regrowEvery: 1.35 });
+    const pays = runAndRecordPays(w, civ, 3600, { dt: 0.25, regrowEvery: 1.35 });
     const flat = flatFood(1);
     const bonuses: number[] = [];
     for (const p of pays) {
@@ -671,7 +671,7 @@ describe('player boats fish from their dock', () => {
     const t0 = w.totalTicks;
     const pays = runAndRecordPays(w, civ, Math.ceil((600 * 1.35) / 0.25), { dt: 0.25, regrowEvery: 1.35 });
     expect(w.totalTicks - t0).toBeGreaterThanOrEqual(599);
-    expect(pays.length).toBeGreaterThan(50);
+    expect(pays.length).toBeGreaterThan(35); // calmer boats make fewer trips per 600 ticks
     for (const p of pays) expect(p.food).toBe(flatFood(1) + fishCatchFor(1));
     expect(stockOf(w, patch)).toBeGreaterThan(10 * FISH_TILE_FULL * 0.5);
   });

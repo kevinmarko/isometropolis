@@ -778,6 +778,8 @@ export function evaluateCivWorkforceAndDemographics(
     const t = ownedTiles[i];
     if (t.buildProgress >= 80 && (!isMultiTile(t) || isMultiTilePrimary(t))) {
       if (t.structure === 'hospital') hospitals.push(makeCareFootprint(t, 81));
+      else if (t.structure === 'neighborhood_clinic') hospitals.push(makeCareFootprint(t, 36));
+      else if (t.structure === 'medical_research_center') hospitals.push(makeCareFootprint(t, 121));
       else if (
         t.structure === 'park' ||
         t.structure === 'theme_plaza' ||
@@ -787,7 +789,12 @@ export function evaluateCivWorkforceAndDemographics(
         parks.push(makeCareFootprint(t, 25));
       } else if (t.structure === 'campsite') {
         parks.push(makeCareFootprint(t, 36));
-      } else if (t.structure === 'botanical_dome' || t.structure === 'beach_resort' || t.structure === 'zoo') {
+      } else if (
+        t.structure === 'botanical_dome' ||
+        t.structure === 'botanical_conservatory' ||
+        t.structure === 'beach_resort' ||
+        t.structure === 'zoo'
+      ) {
         parks.push(makeCareFootprint(t, 49));
       } else if (t.structure === 'world_tree_sanctum') {
         parks.push(makeCareFootprint(t, 81));

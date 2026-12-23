@@ -26,7 +26,7 @@ import { stampStructure } from './sim/stampStructure.ts'; // [feat-living-waterf
 import { stampCleanTechDemo } from './sim/cleanTech/demo.ts';
 import { computeAirportTier } from './sim/aviation.ts';
 // [/feat-aviation]
-import type { AdaptiveReuseChoice, CityEventKind, CustomCoasterDesign, DisasterResponseChoice, PlacementSynergy, Season, TelegraphedDisasterKind, ThemeParkMiniGameData, UnitAgent } from './types.ts';
+import type { AdaptiveReuseChoice, CityEventKind, CivicSpectacleKind, CustomCoasterDesign, DisasterResponseChoice, PlacementSynergy, Season, TelegraphedDisasterKind, ThemeParkMiniGameData, UnitAgent } from './types.ts';
 import { compositeTiltShift, effectivePhotoViewYaw, formatPhotoSunTime } from './ui/photoPostcard.ts';
 import { evaluatePlacementSynergy } from './sim/placementSynergy.ts';
 import {
@@ -867,6 +867,7 @@ let state = loadInitialWorld();
 let activeTool: ToolId = 'inspect';
 let overlay: OverlayMode = 'none';
 let simSpeed: 0 | 1 | 2 | 4 = 1;
+let visualTimeSec = 0;
 
 /** Tick phases to run in one frame once the next tick is already due (a tick has about a dozen). */
 const OVERDUE_PHASES_PER_FRAME = 4;
@@ -5998,7 +5999,11 @@ function tick(now: number): void {
   let didHudUpdate = false;
   if (simSpeed > 0) {
     const simDt = dt * (simSpeed === 1 ? 1.0 : simSpeed === 2 ? 2.0 : 3.6);
-    state.stepRealtime(simDt, dt);
+    const unitDt = dt * (simSpeed === 1 ? 1.0 : simSpeed === 2 ? 1.25 : 1.5);
+    if (!isPhotoMode) {
+      visualTimeSec += dt * (simSpeed === 1 ? 1.0 : simSpeed === 2 ? 1.15 : 1.3);
+    }
+    state.stepRealtime(simDt, dt, unitDt);
     if (daySpeed !== 1 && state.autoCycleDay) {
       state.dayTime = (((state.dayTime + simDt * 0.014 * (daySpeed - 1)) % 1) + 1) % 1; // engine already advanced 1x
     }
@@ -6197,7 +6202,7 @@ function tick(now: number): void {
     const focusDimTarget = isPhotoMode ? 0 : overlayFocusActive ? 0.72 : smartFixMark3d?.active ? 0.58 : 0;
     r3.districtLabelsHidden = isPhotoMode; // [feat-district-identity]
     r3.render(state, cam, viewportW, viewportH, {
-      timeSec: frozenTimeSec ?? now / 1000,
+      timeSec: frozenTimeSec ?? visualTimeSec,
       dayTimeOverride: photoDayTimeOverride ?? tourDayOverride,
       seasonOverride: isPhotoMode ? photoSeasonOverride : null,
       deferChunkSync: (didMacroTick || swinging) && !pendingInteractiveCommit && !hasUrgent3D,
@@ -6437,6 +6442,10 @@ if (typeof window !== 'undefined' && (window.location.hostname === '127.0.0.1' |
       const t = state.tiles[y]?.[x];
       const o = t?.multiTileOrigin ? state.tiles[t.multiTileOrigin.y]?.[t.multiTileOrigin.x] : t;
       return o ? startCityEvent(state, kind, o) : null;
+    },
+    startCivicSpectacle: (kind: CivicSpectacleKind) => {
+      settleWorldTick();
+      return state.launchCivicSpectacle(kind);
     },
     // [feat-living-waterfronts]
     /** Starts a regatta, drone show, parade or harbor fireworks around (x, y); returns `{ ok, event | reason }` (sim/spectacles.ts). */

@@ -4,7 +4,16 @@ import { isCrisisEnabled } from '../sim/crisisSettings.ts';
 import { SCENARIO_DEFS, SCENARIO_ORDER, evaluateScenarioProgress } from '../sim/scenarios.ts';
 import type { ScenarioId } from '../types.ts';
 
-const NEW_IDS: ScenarioId[] = ['worlds_fair_boom', 'zero_car_utopia', 'historic_old_town', 'megacity_blackout', 'island_space_race'];
+const NEW_IDS: ScenarioId[] = [
+  'worlds_fair_boom',
+  'zero_car_utopia',
+  'historic_old_town',
+  'megacity_blackout',
+  'island_space_race',
+  'alpine_ski_boom',
+  'zero_car_transit_city',
+  'storm_surge_survival',
+];
 
 function start(id: ScenarioId): WorldState {
   const w = new WorldState();
@@ -14,11 +23,11 @@ function start(id: ScenarioId): WorldState {
 
 describe('handcrafted scenarios', () => {
   it('lists every scenario once, with a definition and a distinct seed', () => {
-    expect(SCENARIO_ORDER.length).toBe(13);
-    expect(new Set(SCENARIO_ORDER).size).toBe(13);
+    expect(SCENARIO_ORDER.length).toBe(16);
+    expect(new Set(SCENARIO_ORDER).size).toBe(16);
     for (const id of NEW_IDS) expect(SCENARIO_ORDER).toContain(id);
     const keys = SCENARIO_ORDER.map((id) => `${SCENARIO_DEFS[id].preset}:${SCENARIO_DEFS[id].seed}`);
-    expect(new Set(keys).size).toBe(13);
+    expect(new Set(keys).size).toBe(16);
   });
 
   it.each(NEW_IDS)('%s starts with objectives and is neither won nor lost', (id) => {

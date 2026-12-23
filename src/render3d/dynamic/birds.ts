@@ -125,7 +125,7 @@ export class BirdFlocks {
           ph: rng() * Math.PI * 2,
           dr: (rng() - 0.5) * 0.9,
           da: (rng() - 0.5) * 0.3,
-          flap: 5 + rng() * 2.5,
+          flap: 3.5 + rng() * 1.6,
           speedMul: 0.9 + rng() * 0.2,
         });
       }
@@ -136,7 +136,7 @@ export class BirdFlocks {
         driftB: 1 + rng() * 2,
         driftPh: rng() * 6.28,
         radius: BIRD_CFG.radius[0] + rng() * (BIRD_CFG.radius[1] - BIRD_CFG.radius[0]),
-        omega: (0.22 + rng() * 0.2) * (rng() < 0.5 ? -1 : 1),
+        omega: (0.13 + rng() * 0.11) * (rng() < 0.5 ? -1 : 1),
         alt: BIRD_CFG.altitude[0] + rng() * (BIRD_CFG.altitude[1] - BIRD_CFG.altitude[0]),
         birds,
       });
@@ -163,8 +163,8 @@ export class BirdFlocks {
     const cull2 = cullR <= 0 ? -1 : (cullR + 4) * (cullR + 4);
     if (cullR > 0 && nightFactor < BIRD_CFG.roostNight) {
       for (const fl of this.flocks) {
-        const cx = fl.cx + Math.sin(timeSec * 0.05 * fl.driftA + fl.driftPh) * 2.2;
-        const cz = fl.cz + Math.cos(timeSec * 0.04 * fl.driftB + fl.driftPh) * 2.2;
+        const cx = fl.cx + Math.sin(timeSec * 0.025 * fl.driftA + fl.driftPh) * 2.2;
+        const cz = fl.cz + Math.cos(timeSec * 0.02 * fl.driftB + fl.driftPh) * 2.2;
         if (cull2 > 0 && (cx - tx) ** 2 + (cz - tz) ** 2 > cull2) continue;
         for (const b of fl.birds) {
           const ang = timeSec * fl.omega * b.speedMul + b.ph;

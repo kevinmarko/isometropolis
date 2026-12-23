@@ -111,6 +111,11 @@ const URBAN_GROUND = new Set<string>([
   // tourism gateways & hospitality
   // [review-fix] regional_airport / international_airport removed: their lot stands on the natural grass (the painted turf pad was a lighter patch)
   'cruise_terminal', 'tour_bus_depot', 'grand_hotel',
+  // Healthcare, Emergency, Civic Media, Expo, Late-Game & Community Packs
+  'neighborhood_clinic', 'medical_research_center', 'emergency_ops_center', 'fire_aviation_base', 'police_hq',
+  'broadcast_tower', 'embassy', 'convention_center',
+  'fishery_cannery', 'vertical_farm', 'desalination_plant', 'fusion_reactor',
+  'cinema', 'aquatics_center', 'public_bathhouse', 'botanical_conservatory',
 ]);
 
 /** Paved surface roads (excluding dirt tracks, green bikeways, and underground/portal tunnel tiles) sit on an urban stone substrate. */

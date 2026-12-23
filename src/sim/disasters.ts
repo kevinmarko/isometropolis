@@ -322,11 +322,11 @@ export function evaluateHazardResilience(
       if (t.plagueTimer > 0) activePlagueTiles++;
     }
     if (
-      t.structure === 'hospital' &&
+      (t.structure === 'hospital' || t.structure === 'neighborhood_clinic' || t.structure === 'medical_research_center') &&
       t.buildProgress >= 100 &&
       (!isMultiTile(t) || isMultiTilePrimary(t))
     ) {
-      hospitalCount++;
+      hospitalCount += t.structure === 'medical_research_center' ? 2 : t.structure === 'neighborhood_clinic' ? 0.5 : 1;
     }
     if (isVulnerableLowlandTile(ctx.tiles, t)) {
       vulnerableLowlandTiles++;
@@ -573,6 +573,16 @@ export function stepCascadingDisastersTick(
   const surge = getSeaLevelSurgeProfile(seaCm);
   const allowElev2AtEdge = seaCm >= 100;
 
+  const dModsByCiv = new Map<number, ReturnType<typeof getActiveDisasterModifiers>>();
+  const getCachedDMods = (civId: number) => {
+    let m = dModsByCiv.get(civId);
+    if (!m) {
+      m = getActiveDisasterModifiers(ctx, civId);
+      dModsByCiv.set(civId, m);
+    }
+    return m;
+  };
+
   for (let wi = 0; wi < ctx.weather.length; wi++) {
     const w = ctx.weather[wi];
     if ((w.type !== 'storm' && w.type !== 'tornado') || w.duration <= 0) continue;
@@ -605,7 +615,7 @@ export function stepCascadingDisastersTick(
 
         const owner = t.ownerCivId !== null ? ctx.getCiv(t.ownerCivId) : undefined;
         const mobilized = owner?.emergencyMode === 'flood_mobilization';
-        const dMods = owner ? getActiveDisasterModifiers(ctx, owner.id) : undefined;
+        const dMods = owner ? getCachedDMods(owner.id) : undefined;
         const stormSurgeMult = w.type === 'storm' ? surge.surgeMult : 1;
         const floodMult = (dMods ? Math.min(2.0, dMods.floodDamageMult) : 1) * stormSurgeMult;
         const isTornadoCore =

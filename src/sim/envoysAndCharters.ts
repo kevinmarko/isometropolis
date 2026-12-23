@@ -13,6 +13,7 @@ import {
   trustToStandingTier,
 } from './diplomacy.ts';
 import { upsertCharterBuff } from './factions.ts';
+import { countCivStructureCached } from './structureCensus.ts';
 
 function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
@@ -187,6 +188,11 @@ export function executeEnvoyMission(
   if (!actorCiv.diplomacyStandings) actorCiv.diplomacyStandings = {};
   if (!targetCiv.diplomacyStandings) targetCiv.diplomacyStandings = {};
 
+  const actorHasEmbassy = countCivStructureCached(ctx, actorCiv.id, 'embassy', 100) > 0;
+  const effectiveCooldown = actorHasEmbassy
+    ? Math.max(3, Math.round(ENVOY_COOLDOWN_TICKS * 0.65))
+    : ENVOY_COOLDOWN_TICKS;
+
   if (mission === 'broker_rival_truce') {
     let endedThird: Civilization | null = null;
     for (const third of ctx.civs) {
@@ -226,10 +232,11 @@ export function executeEnvoyMission(
       });
     }
 
-    actorCiv.diplomacyStandings[targetCiv.id] = {
+    const nextStanding = {
       ...getStandingWith(actorCiv, targetCiv.id),
-      envoyCooldown: ENVOY_COOLDOWN_TICKS,
+      envoyCooldown: effectiveCooldown,
     };
+    actorCiv.diplomacyStandings[targetCiv.id] = nextStanding;
 
     const message = endedThird
       ? `🕊️ Envoys of ${actorCiv.name} brokered a truce ending the war between ${targetCiv.name} & ${endedThird.name} (+14 Trust, Prestige #${actorCiv.envoyPrestigeCount})!`
@@ -241,7 +248,7 @@ export function executeEnvoyMission(
       mission,
       message,
       endedWarWithCivId: endedThird ? endedThird.id : null,
-      cooldownTicks: ENVOY_COOLDOWN_TICKS,
+      cooldownTicks: effectiveCooldown,
       trustAfter: updated.trust,
     };
   }
@@ -265,10 +272,11 @@ export function executeEnvoyMission(
     });
 
     const updated = adjustBilateralTrust(actorCiv, targetCiv, trustDelta, reasonLabel);
-    actorCiv.diplomacyStandings[targetCiv.id] = {
+    const nextStanding = {
       ...getStandingWith(actorCiv, targetCiv.id),
-      envoyCooldown: ENVOY_COOLDOWN_TICKS,
+      envoyCooldown: effectiveCooldown,
     };
+    actorCiv.diplomacyStandings[targetCiv.id] = nextStanding;
 
     const message =
       trustDelta < 0
@@ -284,7 +292,7 @@ export function executeEnvoyMission(
       ok: true,
       mission,
       message,
-      cooldownTicks: ENVOY_COOLDOWN_TICKS,
+      cooldownTicks: effectiveCooldown,
       trustAfter: updated.trust,
     };
   }
@@ -294,12 +302,14 @@ export function executeEnvoyMission(
     const nextAB = {
       ...getStandingWith(actorCiv, targetCiv.id),
       embargoActive: false,
+      playerEmbargoActive: false,
       sanctionActive: false,
-      envoyCooldown: ENVOY_COOLDOWN_TICKS,
+      envoyCooldown: effectiveCooldown,
     };
     const nextBA = {
       ...getStandingWith(targetCiv, actorCiv.id),
       embargoActive: false,
+      playerEmbargoActive: false,
       sanctionActive: false,
     };
     actorCiv.diplomacyStandings[targetCiv.id] = nextAB;
@@ -324,7 +334,7 @@ export function executeEnvoyMission(
       ok: true,
       mission,
       message,
-      cooldownTicks: ENVOY_COOLDOWN_TICKS,
+      cooldownTicks: effectiveCooldown,
       trustAfter: updated.trust,
     };
   }
@@ -344,7 +354,7 @@ export function executeEnvoyMission(
 
   actorCiv.diplomacyStandings[targetCiv.id] = {
     ...standing,
-    envoyCooldown: ENVOY_COOLDOWN_TICKS,
+    envoyCooldown: effectiveCooldown,
   };
 
   const message = `🔭 ${intelReport}.`;
@@ -355,7 +365,7 @@ export function executeEnvoyMission(
     mission,
     message,
     intelReport,
-    cooldownTicks: ENVOY_COOLDOWN_TICKS,
+    cooldownTicks: effectiveCooldown,
     trustAfter: standing.trust,
   };
 }

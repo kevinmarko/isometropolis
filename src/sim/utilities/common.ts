@@ -13,6 +13,7 @@ export const POWER_SOURCE_TYPES: ReadonlySet<StructureType> = new Set<StructureT
   'heliostat_tower',
   'eco_arcology',
   'nuclear_plant',
+  'fusion_reactor',
   'incinerator',
   'plasma_gasifier',
   'flood_dam',
@@ -23,6 +24,7 @@ export const WATER_SOURCE_TYPES: ReadonlySet<StructureType> = new Set<StructureT
   'water_pump',
   'water_tower',
   'water_treatment',
+  'desalination_plant',
 ]);
 
 export const SEWAGE_TYPES: ReadonlySet<StructureType> = new Set<StructureType>(['sewage_outfall', 'sewage_plant']);
@@ -59,7 +61,12 @@ export function isPowerSourceType(st: StructureType): boolean {
 
 /** Structures that must be built touching water (a lake, river, sea or canal). */
 export function needsWaterIntake(st: StructureType): boolean {
-  return st === 'water_pump' || st === 'water_treatment' || st === 'sewage_outfall';
+  return (
+    st === 'water_pump' ||
+    st === 'water_treatment' ||
+    st === 'sewage_outfall' ||
+    st === 'desalination_plant'
+  );
 }
 
 /** Water a pump can draw from or an outfall can drain into: open water (bridged or not) or a canal. */
