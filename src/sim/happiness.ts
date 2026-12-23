@@ -38,6 +38,7 @@ import { emergentTraitEffects } from './emergentTraits.ts';
 import { applyBudgetToNeeds } from './budget.ts';
 // [/feat-budget-emergency]
 // [feat-war-economy]
+import { STRAIN_MAX_MOOD_PENALTY, billsMoodPenalty } from './runningCosts.ts';
 import { wearinessHappinessPenalty } from './war/warWeariness.ts';
 import { warMemorialMoodBonus } from './war/warMemorial.ts';
 // [/feat-war-economy]
@@ -56,7 +57,9 @@ export type NeedId =
   | 'culture'
   | 'fun'
   // [feat-war-economy] only present while war weariness costs happiness (sim/war/warWeariness.ts)
-  | 'peace';
+  | 'peace'
+  // only present while unpaid city bills cost happiness (sim/runningCosts.ts)
+  | 'bills';
 
 export interface HappinessNeed {
   id: NeedId;
@@ -84,7 +87,7 @@ export interface HappinessReport {
   moodLabel: string;
   face: string;
   needs: HappinessNeed[];
-  /** The unmet needs hurting the mood most (at most three, each below GOOD_SCORE). */
+  /** The unmet needs hurting the mood most (at most three, each below GOOD_SCORE, and unpaid bills however small). */
   topWants: HappinessNeed[];
   /** Needs that are going well (at least GOOD_SCORE), best first. */
   happy: HappinessNeed[];
@@ -112,6 +115,7 @@ const WEIGHTS: Record<NeedId, number> = {
   culture: 0.7,
   fun: 0.8,
   peace: 1.2,
+  bills: 1.2,
 };
 
 const LABELS: Record<NeedId, string> = {
@@ -125,6 +129,7 @@ const LABELS: Record<NeedId, string> = {
   culture: 'Culture',
   fun: 'Entertainment & sport',
   peace: 'Peace',
+  bills: 'City bills',
 };
 
 interface VenueKind {
@@ -410,6 +415,18 @@ function peaceNeed(weariness: number, penalty: number): HappinessNeed {
 }
 // [/feat-war-economy]
 
+/** The "City bills" need: 100 when paid, 0 at the full penalty. Not part of the weighted blend. */
+function billsNeed(penalty: number, payingAgain: boolean): HappinessNeed {
+  return need(
+    'bills',
+    100 - (penalty * 100) / STRAIN_MAX_MOOD_PENALTY,
+    `${payingAgain ? 'The city is paying its bills again, but people remember the missed ones' : 'The city cannot pay its bills'}, costing ${penalty} mood point${penalty === 1 ? '' : 's'}.`,
+    payingAgain
+      ? 'Keep the gold rate above zero and this fades within a few months.'
+      : 'Raise taxes, cut service funding, switch off ordinances or build more shops and factories until the gold rate is above zero.'
+  );
+}
+
 function baseNeeds(civ: Civilization, sys: CitySystemsReport | undefined, fx: EventEffects): HappinessNeed[] {
   const crime = sys?.avgCrime ?? 15;
   const servicePct = sys?.servicePct ?? 60;
@@ -646,7 +663,7 @@ export function computeHappiness(
     // Name a spot for the other wants too: the busiest housing area is where any of them lands first.
     let generic: { x: number; y: number } | undefined;
     for (const n of needs) {
-      if (n.x !== undefined || n.score >= GOOD_SCORE) continue;
+      if (n.x !== undefined || n.score >= GOOD_SCORE || n.id === 'bills') continue; // money has no spot on the map
       generic ??= neediestSpot(ctx, civ, venues, null) ?? (civ.capital ? { x: civ.capital.x, y: civ.capital.y } : undefined);
       if (generic) {
         n.x = generic.x;
@@ -666,17 +683,20 @@ export function computeHappiness(
   // civs with no war economy, or with weariness too low to cost a point, get no Peace need at all.
   const warPenalty = civ.warEconomy ? wearinessHappinessPenalty(civ.warEconomy.weariness) : 0;
   if (warPenalty > 0) needs.push(peaceNeed(civ.warEconomy!.weariness, warPenalty));
+  // Unpaid bills work the same way: straight off the mood, shown as their own want.
+  const billPenalty = billsMoodPenalty(civ.cityBills);
+  if (billPenalty > 0) needs.push(billsNeed(billPenalty, civ.gold >= 1));
   // [/feat-war-economy]
   const memorialBonus = warMemorialMoodBonus(ctx, civ); // 0..WAR_MEMORIAL_HAPPINESS, homes near a War Memorial
   // Use afterglowHappinessBonus here because active non-spectacleOnly events already contribute via eventEffects().funBonus
   const spectacleMoodBonus = Math.min(10, getActiveSpectacleEffects(ctx, civ).afterglowHappinessBonus);
-  const score = round(clamp((wsum > 0 ? total / wsum : 50) - warPenalty + memorialBonus + spectacleMoodBonus, 0, 100));
+  const score = round(clamp((wsum > 0 ? total / wsum : 50) - warPenalty - billPenalty + memorialBonus + spectacleMoodBonus, 0, 100));
   const m = moodOf(score);
   const topWants = needs
-    .filter((n) => n.score < GOOD_SCORE)
+    .filter((n) => n.score < GOOD_SCORE || n.id === 'bills')
     .sort((a, b) => b.weight * (100 - b.score) - a.weight * (100 - a.score))
     .slice(0, 3);
-  const happy = needs.filter((n) => n.score >= GOOD_SCORE).sort((a, b) => b.score - a.score);
+  const happy = needs.filter((n) => n.score >= GOOD_SCORE && n.id !== 'bills').sort((a, b) => b.score - a.score);
   const report: HappinessReport = {
     civId: civ.id,
     tick,

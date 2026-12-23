@@ -98,11 +98,15 @@ export function displayedGoldRate(econ: SaleEconomy): number {
 }
 
 /** The gold-rate tooltip: which sales are inside the number, or '' when none are. */
-export function goldRateTooltip(econ: Pick<SaleEconomy, 'coalSalesGoldPerTick' | 'oilSalesGoldPerTick'>): string {
+export function goldRateTooltip(
+  econ: Pick<SaleEconomy, 'coalSalesGoldPerTick' | 'oilSalesGoldPerTick'> & { runningCostsPerTick?: number }
+): string {
   const parts: string[] = [];
   if (econ.coalSalesGoldPerTick > 0) parts.push(`+${econ.coalSalesGoldPerTick.toFixed(1)}/t from selling coal`);
   if ((econ.oilSalesGoldPerTick ?? 0) > 0) parts.push(`+${(econ.oilSalesGoldPerTick ?? 0).toFixed(1)}/t from selling oil`);
-  return parts.length > 0 ? `Includes ${parts.join(' and ')}` : '';
+  const cost = econ.runningCostsPerTick ?? 0;
+  const costs = cost > 0 ? `Running costs of buildings, roads and services take ${cost.toFixed(1)}/t, already counted.` : '';
+  return [parts.length > 0 ? `Includes ${parts.join(' and ')}` : '', costs].filter((s) => s !== '').join('. ');
 }
 
 /**
@@ -112,12 +116,13 @@ export function goldRateTooltip(econ: Pick<SaleEconomy, 'coalSalesGoldPerTick' |
  */
 export function goldLedgerHtml(econ: SaleEconomy): string {
   const gold = displayedGoldRate(econ).toFixed(1);
+  const sign = gold.startsWith('-') ? '' : '+'; // running costs can push the rate below zero
   const coal = econ.coalSalesGoldPerTick > 0;
   const oil = (econ.oilSalesGoldPerTick ?? 0) > 0;
-  if (!coal && !oil) return `<span>Gold <strong>+${gold}</strong></span>`;
+  if (!coal && !oil) return `<span>Gold <strong>${sign}${gold}</strong></span>`;
   const what = coal && oil ? 'coal and oil sales' : coal ? 'coal sale' : 'oil sale';
   return (
-    `<span>Gold (incl. ${what}) <strong>+${gold}</strong></span>` +
+    `<span>Gold (incl. ${what}) <strong>${sign}${gold}</strong></span>` +
     (coal ? `<span>of which coal sale <strong>+${econ.coalSalesGoldPerTick.toFixed(1)}</strong></span>` : '') +
     (oil ? `<span>of which oil sale <strong>+${(econ.oilSalesGoldPerTick ?? 0).toFixed(1)}</strong></span>` : '')
   );

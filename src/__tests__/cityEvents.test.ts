@@ -285,6 +285,24 @@ describe('problems and bottlenecks', () => {
     expect(eventPayout('football_game', 20000, 1)).toBeGreaterThan(eventPayout('football_game', 20000, 0));
     expect(eventPayout('football_game', 20000, 0)).toBeGreaterThan(0);
   });
+
+  it('pays what the crowd spends in shops near the stadium, and says when there are none', () => {
+    const run = (shops: number): string => {
+      const { world, civId, stadium } = makeTown();
+      for (let i = 0; i < shops; i++) setStruct(world, 52 + i, 57, 'market', civId);
+      const lines: string[] = [];
+      const say = world.addChronicle.bind(world);
+      world.addChronicle = (...args: Parameters<typeof say>) => {
+        lines.push(args[0]);
+        return say(...args);
+      };
+      startCityEvent(world, 'football_game', stadium);
+      runUntil(world, 'done');
+      return lines.find((l) => /Stadium/.test(l) && /attended|is over/.test(l)) ?? '';
+    };
+    expect(run(6)).toMatch(/Visitors spent [1-9]\d* of it in nearby shops/);
+    expect(run(0)).toMatch(/no shops nearby/);
+  });
 });
 
 describe('crime', () => {

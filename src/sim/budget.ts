@@ -32,8 +32,8 @@
  * At or below 12 % the revenue factor is exactly 1.
  *
  * Funding. `Civilization.serviceFunding` holds 0..150 % per service (undefined = all 100 %, identical to before).
- * Each service has an upkeep per building at 100 %; the budget line charges the difference from 100 % every tick
- * (`fundingCostPerTick`, negative = savings). Funding scales effects through `fundingEffect` (0 % -> 0.4,
+ * Each service has an upkeep per building at 100 %; the player pays the whole line with the
+ * city's other running costs (sim/runningCosts.ts). Rivals pay only for funding above 100 % (`fundingCostPerTick`). Funding scales effects through `fundingEffect` (0 % -> 0.4,
  * 50 % -> 0.7, 100 % -> 1, 150 % -> 1.3): station reach and strength through the department budget multiplier
  * (`serviceFundingDeptMult`, read by constants.ts getDepartmentBudgetMult; [review-fix] each slider drives its own
  * service when the caller names it, and Transit no longer changes road capacity), responder speed, dispatch delay and
@@ -84,7 +84,7 @@ export interface ServiceFundingDef {
   id: ServiceFundingId;
   label: string;
   icon: string;
-  /** Gold per tick per building (per line for transit) at 100 %. The slider charges the difference from 100 %. */
+  /** Gold per tick per building (per line for transit) at 100 %; the slider scales it. */
   upkeepPerUnit: number;
   /** What the slider does, in plain words. */
   what: string;
@@ -238,8 +238,8 @@ export function serviceNeedCoverage(id: ServiceFundingId, count: number): number
 }
 
 /**
- * Gold per tick the funding sliders add to (positive) or save from (negative) the budget: for every service, its
- * buildings x upkeep per building x (funding - 100 %). Zero for a civ without sliders.
+ * How far the funding sliders move the services' cost from its 100 % level, in gold per tick: for every service, its
+ * buildings x upkeep per building x (funding - 100 %). Negative below 100 %. Zero for a civ without sliders.
  */
 export function fundingCostPerTick(funding: ServiceFunding | undefined, counts: ServiceBuildingCounts): number {
   if (!funding) return 0;

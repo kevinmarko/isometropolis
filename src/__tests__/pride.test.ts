@@ -10,8 +10,10 @@ import { FESTIVE, PRIDE_RAINBOW } from '../render3d/dynamic/eventFxLogic.ts';
 import { EventFx } from '../render3d/dynamic/eventFx.ts';
 import { createArchetypeGeometries } from '../render3d/dynamic/models.ts';
 import type { ArchetypeId, DynamicEmitter } from '../render3d/dynamic/types.ts';
+import { computeEconomyBreakdown } from '../sim/civAi.ts';
 import { WorldState } from '../sim/engine.ts';
 import { eventInfoOf, stepEventsTick } from '../sim/events.ts';
+import { baseRunningCost } from '../sim/runningCosts.ts';
 import {
   SPECTACLE_COOLDOWN_TICKS,
   SPECTACLE_COST,
@@ -163,6 +165,56 @@ describe('hosting a Pride parade', () => {
     const w = town();
     host(w);
     expect(pendingSpectacleRefunds(w).map((r) => r.gold)).toEqual([SPECTACLE_COST.pride_parade]);
+  });
+});
+
+describe('Pride, the gay bar and the campground in the city budget', () => {
+  /** Income before running costs that one such building adds to the town. */
+  function earns(st: StructureType, night = false): number {
+    const w = town();
+    if (night) w.dayTime = 0.95;
+    const civ = w.getChosenCiv();
+    const income = (): number => {
+      const e = computeEconomyBreakdown(w, civ);
+      return e.goldPerTick + e.runningCostsPerTick;
+    };
+    const before = income();
+    Object.assign(w.tiles[57][62], { structure: st, structureEra: 3, level: 1, hp: 100, maxHp: 100, powered: true, watered: true, roadConnected: true });
+    return income() - before;
+  }
+
+  it('both cost money to run and bring money in, and a gay bar earns more than a pool hall', () => {
+    for (const st of ['gay_bar', 'naturist_camp'] as const) {
+      expect(baseRunningCost(st), st).toBeGreaterThan(0);
+      expect(earns(st, true), st).toBeGreaterThan(0);
+    }
+    expect(earns('gay_bar', true)).toBeGreaterThan(earns('pool_hall', true));
+  });
+
+  it('visitors spend in the shops along a hosted parade, but it never earns back its own fee', () => {
+    const held = (kind: 'parade' | 'pride_parade', shops: number): number => {
+      const w = town();
+      const civ = w.getChosenCiv();
+      for (let i = 0; i < shops; i++) {
+        Object.assign(w.tiles[i % 2 ? 57 : 59][47 + (i >> 1)], { structure: 'emporium', structureEra: 3, level: 1, hp: 100, maxHp: 100, powered: true, watered: true, roadConnected: true });
+        Object.assign(w.tiles[i % 2 ? 57 : 59][67 + (i >> 1)], { structure: 'emporium', structureEra: 3, level: 1, hp: 100, maxHp: 100, powered: true, watered: true, roadConnected: true });
+      }
+      civ.population = 6000;
+      expect(triggerSpectacle(w, w.chosenCivId, kind, 60, 58).ok).toBe(true);
+      const start = civ.gold;
+      const ev = running(w)[0];
+      ev.attendance = 9000;
+      for (let i = 0; i < 400 && ev.phase !== 'done'; i++) {
+        w.totalTicks++;
+        stepEventsTick(w);
+      }
+      expect(ev.phase).toBe('done');
+      return civ.gold - start;
+    };
+    expect(held('pride_parade', 16)).toBeGreaterThan(held('pride_parade', 0));
+    expect(held('pride_parade', 16)).toBeLessThan(SPECTACLE_COST.pride_parade);
+    // each is measured against its own fee, so Pride, which costs more to host, can also bring in more
+    expect(held('pride_parade', 16)).toBeGreaterThan(held('parade', 16));
   });
 });
 
