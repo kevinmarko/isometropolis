@@ -104,8 +104,10 @@ function footprintHasRoadFrontage(world: WorldState, ox: number, oy: number, w: 
 }
 
 describe('Mid-block road frontage, through-block merges & 3D yards/parking lots', () => {
-  it('never spawns standalone houses, shops, or workshops on roadless middle tiles of Tier-I 3-deep blocks', () => {
-    for (const zone of ['residential', 'commercial', 'industrial'] as const) {
+  // One test per zone: together they ran past the time limit on a busy machine
+  it.each(['residential', 'commercial', 'industrial'] as const)(
+    'never spawns standalone %s buildings on roadless middle tiles of Tier-I 3-deep blocks',
+    (zone) => {
       const { world, ox, oy } = setupBoundedBlock(8100, 10, 3, zone, 1);
       for (let i = 0; i < 12; i++) world.stepWorldTick();
 
@@ -135,7 +137,7 @@ describe('Mid-block road frontage, through-block merges & 3D yards/parking lots'
         }
       }
     }
-  });
+  );
 
   it('allows Tier-II and Tier-III blocks to span deeper / through-block while still preventing roadless 1x1 buildings', () => {
     for (const density of [2, 3] as const) {
