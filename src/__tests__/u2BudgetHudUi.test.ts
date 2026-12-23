@@ -35,7 +35,7 @@ describe('City Budget summary wording', () => {
   it('calls the month figure "Tax income", hides the always-zero ordinances line, and never says "ticks"', () => {
     const w = new WorldState();
     const html = budgetPanelHtml(w);
-    expect(html).toContain('Tax income (month)');
+    expect(html).toContain('City budget (month)');
     expect(html).toContain('Left after these costs');
     expect(html).not.toMatch(/Projected month/);
     expect(html).not.toMatch(/one month is \d+ ticks/);

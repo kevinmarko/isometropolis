@@ -486,8 +486,8 @@ describe('Peak-Load Seasonal & Night Grid Crises, Substation Buffers, and Load-S
     expect(fuel).toBeGreaterThanOrEqual(4);
     expect(civ.utilityPeakReport!.effectivePowerCap).toBeCloseTo(balancedCap * 1.38, 1);
 
-    // Push income down to the +0.2 floor (every ordinance on, huge per-capita upkeep). The old code
-    // subtracted fuel before that floor, so peaking was free here; now it is billed on top of it.
+    // Costs above income (every ordinance on, huge per-capita upkeep). The player's city has no income floor
+    // (sim/runningCosts.ts), so it runs a real deficit, and peaking fuel is billed on top of it.
     const allOrdinances = createDefaultOrdinances();
     for (const k of Object.keys(allOrdinances) as Array<keyof typeof allOrdinances>) {
       allOrdinances[k] = true;
@@ -496,14 +496,15 @@ describe('Peak-Load Seasonal & Night Grid Crises, Substation Buffers, and Load-S
     civ.taxRate = 4;
     civ.population = 60000;
     world.setGridPriorityMode('balanced', civ.id);
-    const floorEcon = computeEconomyBreakdown(world, civ);
-    expect(floorEcon.goldPerTick).toBeCloseTo(0.2, 5);
+    const deficitEcon = computeEconomyBreakdown(world, civ);
+    expect(deficitEcon.goldPerTick).toBeLessThan(0);
     world.setGridPriorityMode('emergency_peaking', civ.id);
     const peakFuel = civ.utilityPeakReport!.peakingFuelCostGold;
     expect(peakFuel).toBeGreaterThan(0);
     const peakEcon = computeEconomyBreakdown(world, civ);
-    expect(peakEcon.goldPerTick).toBeCloseTo(0.2 - peakFuel, 1);
-    expect(peakEcon.goldPerTick).toBeLessThan(0);
+    // The extra power earns a little back, but never the whole fuel bill: peaking is not free in a deficit.
+    expect(peakEcon.goldPerTick).toBeLessThan(deficitEcon.goldPerTick - 1);
+    expect(peakEcon.goldPerTick).toBeGreaterThanOrEqual(deficitEcon.goldPerTick - peakFuel - 0.1);
   });
 
   it('renders #city-grid-priority-section in City Hall and switches priority modes interactively', () => {

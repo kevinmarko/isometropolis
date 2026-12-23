@@ -25,6 +25,7 @@ import {
   FUNDING_LOW_PCT,
 } from './budget.ts';
 import { paceMonthTicks } from './calendar.ts';
+import { paysRunningCosts, runningCostRamp } from './runningCosts.ts';
 import { isMultiTilePrimary } from './constants.ts';
 import { serviceKindOf } from './serviceCapacity.ts';
 import { MAX_TRANSIT_FLEET } from './transitEconomics.ts';
@@ -169,7 +170,8 @@ export function stepBudgetTick(ctx: WorldContext): void {
     const bucket = chosen.serviceFunding ? parkDrynessBucket(fundingPct(chosen, 'parks')) : 0;
     if (setParkDrynessBucket(chosen.id, bucket)) repaintParks(ctx, chosen.id);
   }
-  let any = false;
+  // The player's service buildings are counted even without sliders: they are billed at 100 % and the panel shows it.
+  let any = !!chosen && paysRunningCosts(ctx, chosen);
   for (const c of ctx.civs) if (c.isAlive && c.serviceFunding) any = true;
   if (!any) return;
   const rt = runtimeOf(ctx);
@@ -177,7 +179,9 @@ export function stepBudgetTick(ctx: WorldContext): void {
   for (const civ of ctx.civs) {
     if (!civ.isAlive || !civ.serviceFunding) continue;
     const counts = getServiceBuildingCounts(ctx, civ.id);
-    const cost = fundingCostPerTick(civ.serviceFunding, counts);
+    // The player's services are paid in full with the other running costs (sim/runningCosts.ts). Anyone else only pays
+    // for funding above 100 %: below it there is no bill to save on, so a cut must not hand out gold.
+    const cost = paysRunningCosts(ctx, civ) ? 0 : Math.max(0, fundingCostPerTick(civ.serviceFunding, counts));
     rt.lastCost.set(civ.id, cost);
     if (cost !== 0 && !ctx.infiniteMana) civ.gold = Math.max(0, Number((civ.gold - cost).toFixed(2)));
     // [review-fix] steady drain every tick (see SICKNESS_MAX_DRAIN_PER_TICK) so the effect survives civAi's smoothing
@@ -193,7 +197,7 @@ export interface BudgetServiceLine {
   id: ServiceFundingId;
   pct: number;
   buildings: number;
-  /** Gold per month this service's line costs at its funding (the 100 % share is part of normal upkeep). */
+  /** Gold per month this service costs at its funding, with the phase-in of running costs. */
   costPerMonth: number;
 }
 
@@ -201,13 +205,18 @@ export interface BudgetProjection {
   ticksPerMonth: number;
   /** Tax income per month (all sectors, after the collection curve). */
   taxPerMonth: number;
-  /** Extra (or saved, if negative) gold per month from the funding sliders. */
+  /** Everything else the city earns: shops, homes, trade, tourism (0 until the first billed tick). */
+  otherIncomePerMonth: number;
+  /** Running costs of buildings and of roads. */
+  buildingsPerMonth: number;
+  roadsPerMonth: number;
+  /** What the six services cost at their funding. */
   fundingPerMonth: number;
   /** Ordinances and department budgets per month. */
   upkeepPerMonth: number;
   /** Bond installments per month. */
   bondsPerMonth: number;
-  /** taxPerMonth - fundingPerMonth - upkeepPerMonth - bondsPerMonth. */
+  /** All income minus every cost above. */
   netPerMonth: number;
   lines: BudgetServiceLine[];
   notes: string[];
@@ -223,28 +232,44 @@ export function computeBudgetProjection(
   const counts = getServiceBuildingCounts(ctx, civ.id);
   const perTick = {
     tax: sys?.taxGoldPerTick ?? 0,
-    funding: fundingCostPerTick(civ.serviceFunding, counts),
     upkeep: sys?.ordinanceUpkeepPerTick ?? 0,
     bonds: (civ.bonds ?? []).reduce((s, b) => s + (b.remainingTicks > 0 ? b.paymentPerTick : 0), 0),
   };
   const m = (v: number): number => Math.round(v * ticksPerMonth);
+  const pays = paysRunningCosts(ctx, civ);
+  const ramp = pays ? runningCostRamp(civ.cityBills, ctx.totalTicks) : 0;
+  // The part up to 100 % is phased in; the part above it is a choice and is charged in full.
+  const serviceCost = (id: ServiceFundingId): number => {
+    const pct = fundingPct(civ, id);
+    const normal = serviceLineCost(id, Math.min(100, pct), counts[id]);
+    return pays ? normal * ramp + (serviceLineCost(id, pct, counts[id]) - normal) : 0;
+  };
   const lines = SERVICE_FUNDING_IDS.map((id) => ({
     id,
     pct: fundingPct(civ, id),
     buildings: counts[id],
-    costPerMonth: m(serviceLineCost(id, fundingPct(civ, id), counts[id])),
+    costPerMonth: m(serviceCost(id)),
   }));
   const taxPerMonth = m(perTick.tax);
-  const fundingPerMonth = m(perTick.funding);
+  const fundingPerMonth = lines.reduce((s, l) => s + l.costPerMonth, 0);
+  const bills = pays ? civ.cityBills : undefined;
+  const buildingsPerMonth = m(bills?.buildings ?? 0);
+  const roadsPerMonth = m(bills?.roads ?? 0);
+  // `income` is what the last tick earned with ordinances already taken out, so add those back to show them on their own.
+  const otherIncomePerMonth = bills ? m(bills.income + perTick.upkeep - perTick.tax) : 0;
   const upkeepPerMonth = m(perTick.upkeep);
   const bondsPerMonth = m(perTick.bonds);
   return {
     ticksPerMonth,
     taxPerMonth,
+    otherIncomePerMonth,
+    buildingsPerMonth,
+    roadsPerMonth,
     fundingPerMonth,
     upkeepPerMonth,
     bondsPerMonth,
-    netPerMonth: taxPerMonth - fundingPerMonth - upkeepPerMonth - bondsPerMonth,
+    netPerMonth:
+      taxPerMonth + otherIncomePerMonth - buildingsPerMonth - roadsPerMonth - fundingPerMonth - upkeepPerMonth - bondsPerMonth,
     lines,
     notes: fundingNotes(civ, counts),
   };

@@ -77,6 +77,7 @@ import {
 import { acceptPeaceOffer, refusePeaceOffer, stepPeaceOffer } from './peaceOffers.ts';
 // [feat-war-economy]
 import { invalidateChokepoints, invalidateChokepointTile } from './war/chokepoints.ts';
+import { normalizeCityBills } from './runningCosts.ts';
 import { normalizeWarEconomy, stepWarEconomyTick } from './war/warEconomyTick.ts';
 // [/feat-war-economy]
 import { getAiCampaignInfo } from './aiRivalry.ts';
@@ -12642,6 +12643,7 @@ export class WorldState implements WorldContext {
           : undefined,
         aiRivalry: cloneAiRivalryState(c.aiRivalry),
         warEconomy: c.warEconomy ? { ...c.warEconomy } : undefined, // [feat-war-economy]
+        cityBills: c.cityBills ? { ...c.cityBills } : undefined,
         commuteStats: c.commuteStats
           ? {
               ...c.commuteStats,
@@ -13331,6 +13333,7 @@ export class WorldState implements WorldContext {
           : undefined,
         aiRivalry: cloneAiRivalryState(c.aiRivalry),
         warEconomy: normalizeWarEconomy(c.warEconomy), // [feat-war-economy] (saved)
+        cityBills: normalizeCityBills(c.cityBills), // (saved)
         seaport: c.seaport && typeof c.seaport === 'object' ? { ...c.seaport } : undefined,
         portImports: c.portImports && typeof c.portImports === 'object' ? { ...c.portImports, enabled: Boolean(c.portImports.enabled) } : undefined,
         exportContracts: Array.isArray(c.exportContracts)
