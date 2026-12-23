@@ -2235,7 +2235,7 @@ function mountainHutTavern(lot: Lot): void {
   const b0 = a1.map(([u, v]): Pt2 => [u * 0.95, v * 0.95]), b1 = R3(0.74, 1), ym = G + hh * 0.55;
   loft(c, a1, a1, ym - 0.002, ym, '#83983f', '#83983f'); loft(c, b1, b1, G + hh - 0.007, G + hh - 0.005, '#93ae5c', '#93ae5c');
   crag(a0, a1, G, ym - 0.002, 1); crag(b0, b1, ym, G + hh - 0.007, 2);
-  a1.forEach(([u, v], i) => { if (i % 2 === 0 && v > -V * 0.5) f.ellipsoid(f.b.s, u, ym, v, 0.03 * s, 0.02 * s, 0.026 * s, K(c, i % 4 ? '#a59a84' : '#8c8068'), 6, 4); });
+  a1.forEach(([u, v], i) => { if (i % 2 === 0 && v > -V * 0.5) f.ellipsoid(f.b.s, Math.max(0.03 * s - U, Math.min(U - 0.03 * s, u)), ym, v, 0.03 * s, 0.02 * s, 0.026 * s, K(c, i % 4 ? '#a59a84' : '#8c8068'), 6, 4); });
   const y = G + hh, h: R = rc(c, -0.6, -0.72, 0.5, 0.06), n = fl(c, 1);
   const y1 = bx(c, h, y - 0.02, 0.11, '#b0a694');
   const wf = side(h, 0);

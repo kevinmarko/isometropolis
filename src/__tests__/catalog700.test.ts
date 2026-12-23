@@ -313,12 +313,12 @@ interface BuildResult {
   overlaps: number;
   strict: number;
   overlapSample: string;
+  /** The batches as built, for checks that need the faces themselves. */
+  near: GeoBatch[];
 }
 
-function buildOnce(w: WorldState, mesh: TerrainMeshCache, item: Item, size: number, lit: boolean, era: number): BuildResult {
+function buildOnce(w: WorldState, mesh: TerrainMeshCache, item: Item, size: number, lit: boolean, era: number, [tx, ty]: readonly [number, number] = [40, 40], derelict = false): BuildResult {
   const w2 = item.wide ? size * 2 : size;
-  const tx = 40;
-  const ty = 40;
   const st = item.structures[0];
   const b = { s: new GeoBatch(), e: new GeoBatch(), g: new GeoBatch(), m: new GeoBatch() };
   for (const bat of Object.values(b)) bat.enableLod();
@@ -346,7 +346,7 @@ function buildOnce(w: WorldState, mesh: TerrainMeshCache, item: Item, size: numb
     style: 'glass',
     theme: item.theme ?? 'auto_era',
     lit: lit ? 0.72 : 0,
-    abandoned: false,
+    abandoned: derelict,
     damaged: false,
     scorched: false,
     waterSides: [false, false, false, false],
@@ -363,7 +363,7 @@ function buildOnce(w: WorldState, mesh: TerrainMeshCache, item: Item, size: numb
   item.fn(lot);
   const near = [b.s, b.e, b.g, b.m, b.s.lodNear!, b.e.lodNear!, b.g.lodNear!, b.m.lodNear!];
   const far = [b.s, b.e, b.g, b.m, b.s.lodFar!, b.e.lodFar!, b.g.lodFar!, b.m.lodFar!];
-  const res: BuildResult = { verts: 0, maxNearY: 0, maxFarY: 0, maxEmis: 0, colSum: 0, outOfLot: 0, nonFinite: 0, degen: 0, overlaps: 0, strict: 0, overlapSample: '' };
+  const res: BuildResult = { verts: 0, maxNearY: 0, maxFarY: 0, maxEmis: 0, colSum: 0, outOfLot: 0, nonFinite: 0, degen: 0, overlaps: 0, strict: 0, overlapSample: '', near };
   const minX = tx - 0.025;
   const maxX = tx + w2 + 0.025;
   const minZ = ty - 0.025;
@@ -518,6 +518,42 @@ for (const group of ACTIVE) {
       expect(failures).toEqual([]);
     }, 600_000);
   });
+}
+
+// The checks above build every design on one lot. Colours, wings and planting vary with the lot, and faces that share a plane
+// can fall either side of a rounding edge there, so the Pride & 400 buildings designs are built on other lots too.
+const OTHER_LOTS: ReadonlyArray<readonly [number, number, boolean]> = [[36, 44, false], [45, 32, false], [33, 35, false], [41, 38, true]];
+/** Overlapping leaves and petals are allowed: they are smaller than this. */
+const LEAF_AREA = 4e-4;
+const NEW_GROUPS = GROUPS.slice(-(WAVE_400.length + 1));
+for (const group of ONLY?.length ? NEW_GROUPS.filter((g) => ONLY.includes(g.key)) : NEW_GROUPS) {
+  it(`700-design catalog: ${group.key} stays inside its lot and flicker-free on other lots, also when derelict`, () => {
+    const w = makeWorld();
+    const mesh = new TerrainMeshCache();
+    mesh.rebuildIfNeeded(w.tiles, w.renderDirtyVersion);
+    const failures: string[] = [];
+    for (const item of group.items()) {
+      for (const size of item.sizes) {
+        for (const [x, y, derelict] of OTHER_LOTS) {
+          const r = buildOnce(w, mesh, item, size, true, Math.max(item.minEra, Math.min(item.maxEra, 5)), [x, y], derelict);
+          const tag = `${item.id} ${size}x${size} at ${x},${y}${derelict ? ' derelict' : ''}`;
+          if (r.nonFinite) failures.push(`${tag}: ${r.nonFinite} non-finite vertices`);
+          if (r.outOfLot) failures.push(`${tag}: ${r.outOfLot} vertices outside the lot or below ground`);
+          if (derelict && r.maxEmis > 0) failures.push(`${tag}: emissive ${r.maxEmis} on a derelict lot`);
+          // measured from the lot's own middle, so that the distance to the map's corner does not blur the planes
+          for (const bat of r.near) {
+            for (let i = 0; i < bat.pos.length; i += 3) {
+              bat.pos[i] -= x + size / 2;
+              bat.pos[i + 2] -= y + size / 2;
+            }
+          }
+          const hits = coplanarHits(r.near, LEAF_AREA, true);
+          if (hits) failures.push(`${tag}: ${hits} faces share a plane (CPDBG=1 for positions)`);
+        }
+      }
+    }
+    expect(failures).toEqual([]);
+  }, 600_000);
 }
 
 describe('700-design catalog: ids are unique across every pool', () => {

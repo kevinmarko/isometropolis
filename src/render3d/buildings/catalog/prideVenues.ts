@@ -700,7 +700,7 @@ function buildBookshopBar(lot: Lot): void {
   // lean-to reading room on the right
   const l: Rect = [u1 + 0.004, v0 + 0.08, c.hu * 0.86, v1 - 0.12];
   const lt = walls(c, l, Y0, 1, { wall: cream, trim: blue, gh: 0.12, bay: 0.11, wFrac: 0.7, blind: [3], cornice: false });
-  f.quad(s, [l[0], lt, l[3] + 0.02], [l[2] + 0.02, lt, l[3] + 0.02], [l[2] + 0.02, lt + 0.004, l[1] - 0.02], [l[0], lt + 0.004, l[1] - 0.02], K(c, '#78a08c'));
+  f.quad(s, [l[0], lt + 0.003, l[3] + 0.02], [l[2] + 0.02, lt + 0.003, l[3] + 0.02], [l[2] + 0.02, lt + 0.007, l[1] - 0.02], [l[0], lt + 0.007, l[1] - 0.02], K(c, '#78a08c'));
   f.rbox(s, l[0] + 0.003, l[1] - 0.02, l[2] + 0.02, l[3] + 0.02, lt - 0.012, 0.01, blue);
   for (let i = 0; i < 2 * c.sz; i++) f.rbox(c.g, l[0] + 0.05, l[1] + 0.05 + i * ((l[3] - l[1] - 0.06) / (2 * c.sz)), l[2] - 0.04, l[1] + 0.05 + (i + 0.55) * ((l[3] - l[1] - 0.06) / (2 * c.sz)), lt + 0.001, 0.02, K(c, '#8fb7c6'));
   // terrace: timber deck with benches, festoon and a book barrow with an awning

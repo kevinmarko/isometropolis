@@ -385,7 +385,6 @@ export type StructureType =
   // [feat-city-sim-wave2] (appended; never reorder PACKED_STRUCTURES)
   | 'mayors_statue'
   // [/feat-city-sim-wave2]
-  
   // Pride & naturist wave (appended; see PACKED_STRUCTURES)
   | 'gay_bar'
   | 'naturist_camp';

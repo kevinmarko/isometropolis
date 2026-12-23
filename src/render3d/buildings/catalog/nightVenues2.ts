@@ -1655,7 +1655,7 @@ function buildMicrophoneTower(lot: Lot): void {
     }
   });
   f.cyl(s, 0, cy + 0.04 + R * 0.88 - 0.014, cv, R + 0.012, 0.028, gold, 20, R + 0.012);
-  tubeRingRound(c, 0, cv, R + 0.016, cy + 0.04 + R * 0.88 - 0.0045, N.amber);
+  tubeRingRound(c, 0, cv, R + 0.024, cy + 0.04 + R * 0.88 - 0.0045, N.amber);
   // cable curling across the plaza
   const cab: V3[] = [];
   for (let i = 0; i <= 10; i++) cab.push([q1 * 1.4 + (hu * 0.86 - q1 * 1.4) * (i / 10), Y0 + 0.012, hv * 0.62 + Math.sin(i * 0.9) * hv * 0.16]);

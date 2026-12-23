@@ -1177,10 +1177,10 @@ function schRoofPlay(lot: Lot): void {
   const st = blkR(k, [a.u1 - a.w * 0.24, a.v0 + 0.02, a.u1 - 0.02, a.v0 + a.d * 0.36], 1, rgb('#e0672f'), trim, { y: ry, cornice: false });
   flt(k, st, C.tar, 0.014);
   f.dome(m, a.u1 - a.w * 0.13, ry, a.v0 + a.d * 0.66, k.t(0.05), rgb('#e8b43a'), 8, 3, 0.9);
-  // covered slide: square chute zig-zag on the +u side
+  // covered slide: square chute zig-zag on the +u side; every other run is slimmer, so two runs that cross never share a face
   const su = a.u1 + k.t(0.055);
-  const pts: V3[] = [[a.u1 - 0.01, ry + 0.04, a.v1 - 0.06], [su, ry - 0.02, a.v1 - 0.06], [su, ry * 0.62, a.v0 + a.d * 0.3], [su + 0.004, ry * 0.36, a.v1 - 0.04], [su, py + 0.03, a.v0 + a.d * 0.34]];
-  for (let i = 0; i < pts.length - 1; i++) bar(k, pts[i], pts[i + 1], k.t(0.017), i % 2 ? rgb('#e8b43a') : rgb('#c8455c'), false);
+  const pts: V3[] = [[a.u1 - 0.01, ry + 0.04, a.v1 - 0.06], [su, ry - 0.02, a.v1 - 0.06], [su, ry * 0.62, a.v0 + a.d * 0.3], [su, ry * 0.36, a.v1 - 0.04], [su, py + 0.03, a.v0 + a.d * 0.34]];
+  for (let i = 0; i < pts.length - 1; i++) bar(k, pts[i], pts[i + 1], k.t(i % 2 ? 0.0135 : 0.017), i % 2 ? rgb('#e8b43a') : rgb('#c8455c'), false);
   for (const v of [a.v1 - 0.05, a.v0 + a.d * 0.32]) f.cyl(m, su + 0.03, py, v, 0.006, ry * 0.7, P.steel, 6);
   playground(k, X(0.8) - 0.03, Y(0.5), py);
   door(k, a.um - a.w * 0.12, a.v1, 0.05, 0.085, trim, { col: rgb('#2f6f86') });
@@ -2153,7 +2153,7 @@ function uniBrickQuad(lot: Lot): void {
   const dt = drum(k, du, dv, dr, py, k.by(0.18, 0.2, 0.22), brick, trim, { seg: 16, rows: 1, warm: true, winH: 0.7, frac: 0.5 });
   f.cyl(s, du, dt, dv, dr * 1.04, k.by(0.05, 0.08, 0.1), wc(roof), 16, dr * 0.2);
   // central gable with rose window
-  const c = blk(k, [-0.24, -0.96, 0.24, -0.52], 3, brick, trim, { cornice: false, blind: [1, 3] }); gab(k, c, k.by(0.12, 0.18, 0.23), roof, { ridgeU: false, wall: brick });
+  const c = blk(k, [-0.24, -0.96, 0.24, -0.52], 3, brick, trim, { y: py - 0.003, cornice: false, blind: [1, 3] }); gab(k, c, k.by(0.12, 0.18, 0.23), roof, { ridgeU: false, wall: brick });
   const rr = c.w * 0.17, ry = c.top + c.w * 0.18;
   const gl = dayGlassTint(C.glass, WARM_LIT, on, 0.14);
   for (let i = 0; i < 12; i++) { const a = (i / 12) * Math.PI * 2, b = ((i + 1) / 12) * Math.PI * 2, p = (t: number, q: number, z: number): V3 => [c.um + Math.cos(t) * q, ry + Math.sin(t) * q, c.v1 + z]; f.tri(s, p(0, 0, 0.0045), p(a, rr * 1.25, 0.0045), p(b, rr * 1.25, 0.0045), wc(trim)); f.tri(k.g, p(0, 0, 0.0085), p(a, rr, 0.0085), p(b, rr, 0.0085), gl, on ? 0.3 : 0); }

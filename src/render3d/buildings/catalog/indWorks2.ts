@@ -897,7 +897,7 @@ function buildBeetSugarWorks(lot: Lot): void {
   const r = Math.min(k.u(0.26), k.v(0.3)), sh = k.h(0.5);
   for (const [u, v] of [[-0.66, -0.62], [-0.66, 0.06]]) {
     tank(k, k.u(u), k.v(v), Y0, r, sh, '#e9dcc0', { roof: 'dome', roofHex: '#d0dbe0', hoop: '#c9563d', seg: 18 });
-    detail(f, () => { for (let i = 0; i < 18; i += 3) { const a = ((i + 0.5) / 18) * Math.PI * 2; f.box(f.b.s, k.u(u) + Math.cos(a) * r * 0.99, Y0, k.v(v) + Math.sin(a) * r * 0.99, 0.012, sh, 0.012, k.c('#d3c4a4')); } });
+    detail(f, () => { for (let i = 0; i < 18; i += 3) { const a = ((i + 0.5) / 18) * Math.PI * 2; f.box(f.b.s, k.u(u) + Math.cos(a) * r * 0.99, Y0, k.v(v) + Math.sin(a) * r * 0.99, 0.012, sh - 0.003, 0.012, k.c('#d3c4a4')); } });
   }
   const main = k.r(-0.22, -0.94, 0.62, -0.24), y = block(k, main, Y0, k.h(0.36), '#a8503b', { floors: 3, bars: 2, bands: true, trim: '#dcc79a', par: 0.02 });
   const up = k.r(-0.1, -0.86, 0.26, -0.36), uy = block(k, up, y - 0.004, k.h(0.17), '#b35c45', { floors: 1, bars: 3, hf: 0.7 });
