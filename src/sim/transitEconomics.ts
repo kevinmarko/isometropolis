@@ -571,6 +571,8 @@ export interface TransitEconomicsContext {
   tourismVisitors?: number;
   /** Optional civilization reference for reading `civ.tourism?.visitorsTotal` directly. */
   civ?: Pick<Civilization, 'tourism'>;
+  /** Explicit per-vehicle capacity override (used by aerial transit lines). */
+  capacityOverride?: number;
   activeGarages?: ReadonlyArray<{
     x: number;
     y: number;
@@ -732,7 +734,7 @@ export function evaluateTransitLineEconomics(
   }
   const stationTransferBonus = hasTransferSynergy ? 0.22 : 0;
 
-  const vehicleCapacity = getEffectiveLineVehicleCapacity(line, context.tiles);
+  const vehicleCapacity = context.capacityOverride ?? getEffectiveLineVehicleCapacity(line, context.tiles);
   const totalCapacity = Math.max(1, fleet * vehicleCapacity);
   const fleetInducedMult = 1 + Math.min(0.36, (fleet - 1) * 0.08);
   const fareRiderMult =

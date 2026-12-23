@@ -217,19 +217,25 @@ function taxesHtml(state: WorldState, opts?: FoldOpts): string {
   const civ = state.getChosenCiv();
   const proj = state.budgetProjection(civ.id);
   const policy = normalizeTaxPolicy(civ.taxPolicy, civ.taxRate ?? 9);
+  const taxCap =
+    civ.concessionTaxCap && civ.concessionTaxCap.remainingTicks > 0 ? civ.concessionTaxCap : null;
+  const maxSliderRate = taxCap ? Math.min(TAX_RATE_MAX, taxCap.maxRate) : TAX_RATE_MAX;
   const mood = Math.round(taxHappinessDelta(policy));
   const taxRows = TAX_FIELDS.map(({ field, sector, label }) => {
-    const v = policy[field];
+    const v = Math.min(maxSliderRate, policy[field]);
     return `
       <div class="budget-row">
         <label style="display:flex;align-items:center;gap:8px;">
           <span style="min-width:120px;">${label}</span>
-          <input type="range" min="${TAX_RATE_MIN}" max="${TAX_RATE_MAX}" step="1" value="${v}" data-budget-tax="${field}" aria-label="${esc(label)} tax rate" />
+          <input type="range" min="${TAX_RATE_MIN}" max="${maxSliderRate}" step="1" value="${v}" data-budget-tax="${field}" aria-label="${esc(label)} tax rate" />
           <output data-budget-out="${field}"><strong>${v}%</strong></output>
         </label>
         <div class="insp-k" data-budget-line="${field}">${esc(taxSliderLine(sector, v))}</div>
       </div>`;
   }).join('');
+  const taxCapNotice = taxCap
+    ? `<div class="insp-k" style="color:#fbbf24;">🤝 Coalition concession caps tax rates at ≤${taxCap.maxRate}% (${taxCap.remainingTicks} ticks left).</div>`
+    : '';
   const moodText =
     mood > 0
       ? `Residents like these rates (+${mood} on Homes &amp; rent).`
@@ -265,6 +271,7 @@ function taxesHtml(state: WorldState, opts?: FoldOpts): string {
   // [/review-fix]
   const body = `
       <div class="insp-k">Yield now: about ${Math.round(proj?.taxPerMonth ?? 0)} gold a month. ${moodText}</div>
+      ${taxCapNotice}
       <div class="insp-k" data-budget-growth>${esc(growthText)}</div>
       <div class="insp-k budget-footnote">"Demand" is the R, C and I bars in the side panel: +10 makes that kind of building appear sooner, −10 makes it slower.</div>
       ${taxRows}`;

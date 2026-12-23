@@ -299,20 +299,20 @@ export function getActiveDisasterModifiers(
     }
     switch (d.chosenResponse) {
       case 'fortify_evacuate':
-        out.floodDamageMult = 0.25 * surge.surgeMult;
+        out.floodDamageMult = 0.25;
         out.blockSubstationCascade = true;
         out.coastalIncomeMult = 0.6;
         break;
       case 'emergency_drainage':
-        out.floodDamageMult = 0.55 * surge.surgeMult;
+        out.floodDamageMult = 0.55;
         out.coastalIncomeMult = 0.8;
         break;
       case 'keep_ports_open':
-        out.floodDamageMult = 1.15 * surge.surgeMult;
+        out.floodDamageMult = 1.15;
         out.coastalIncomeMult = 1.1;
         break;
       default:
-        out.floodDamageMult = 1.0 * surge.surgeMult;
+        out.floodDamageMult = 1.0;
         out.coastalIncomeMult = 0.9;
         break;
     }
@@ -575,6 +575,7 @@ export function startTelegraphedDisaster(
   const center = centerOpt ?? civ.capital ?? civ.cities[0] ?? { x: 128, y: 128 };
   const tick = ctx.totalTicks ?? 0;
   const def = DISASTER_DEFS[kind];
+  const surge = kind === 'hurricane' ? getSeaLevelSurgeProfile(ctx.seaLevelCm ?? 0) : null;
   const created: TelegraphedDisaster = {
     id: `disaster-${kind}-${tick}`,
     kind,
@@ -588,11 +589,16 @@ export function startTelegraphedDisaster(
     chosenResponse: 'none',
     responseCostGold: 0,
     startedTick: tick,
-    summary: def.warningHeadline,
+    summary:
+      surge && surge.surgeMult > 1
+        ? `${def.warningHeadline} Elevated Sea Level amplifies Storm Surge: ${surge.label}!`
+        : def.warningHeadline,
   };
   ctx.activeDisaster = created;
   ctx.addChronicle(
-    `${def.icon} EARLY WARNING (${DISASTER_WARNING_TICKS} ticks): ${def.title} approaching ${civ.name}! Open Emergency Dispatch to choose a response.`,
+    `${def.icon} EARLY WARNING (${DISASTER_WARNING_TICKS} ticks): ${def.title} approaching ${civ.name}${
+      surge && surge.surgeMult > 1 ? ` [${surge.label}]` : ''
+    }! Open Emergency Dispatch to choose a response.`,
     'warn',
     created.center
   );
@@ -716,7 +722,7 @@ export function stepTelegraphedDisasterTick(ctx: WorldContext): void {
         });
       }
       ctx.addChronicle(
-        `${def.icon} ${def.title.toUpperCase()} IMPACT: ${def.impactHeadline}`,
+        `${def.icon} ${def.title.toUpperCase()} IMPACT: ${active.summary}`,
         'urgent',
         active.center
       );

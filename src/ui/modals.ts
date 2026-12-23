@@ -179,6 +179,7 @@ import {
   STREET_FESTIVAL_FAITH_COST,
   canTriggerStreetFestival,
   evaluateDeityPerkTier,
+  getAspectMiracleBonus,
   getDeityModifiers,
   getMegaWonderUnlockStatus,
 } from '../sim/pantheon.ts';
@@ -480,6 +481,9 @@ export class ModalsController {
   private saveNameDirty = false;
   private cityTab: 'overview' | 'economy' | 'transit' | 'civic' | 'council' = 'overview';
   private transitRenamingId: string | null = null;
+  private aerialRenamingId: string | null = null;
+  private shelterLocateIdx = 0;
+  private deathcareLocateIdx = 0;
 
   private cityDialog = document.getElementById('city-dialog') as HTMLDialogElement;
   private cityAppealBadge = document.getElementById('city-appeal-badge')!;
@@ -652,9 +656,17 @@ export class ModalsController {
           this.deps.onStateMutated(res.message, res.won ? 'blessing' : 'click');
         } else if (act === 'select-perk') {
           const perkId = actionBtn.dataset.mayorPerk as import('../types.ts').MandatePerkId | undefined;
-          if (perkId && state.selectMayorMandatePerk(perkId, chosen.id)) {
+          if (!perkId) return;
+          if (state.selectMayorMandatePerk(perkId, chosen.id)) {
             this.renderCityHall();
             this.deps.onStateMutated(`Mandate Perk set: ${MANDATE_PERK_DEFS[perkId].label}`, 'blessing');
+          } else {
+            const locked = (chosen.mayorMandatePerkLockedUntilYear ?? 0) > state.paceYear;
+            const msg = locked && !state.infiniteMana && chosen.gold < 60
+              ? 'Need 60🪙 to revise Mandate Perk mid-term.'
+              : 'Mandate Perk could not be changed right now.';
+            if (this.deps.onUiFeedback) this.deps.onUiFeedback(msg, 'alert');
+            else this.deps.onStateMutated(msg, 'click');
           }
         }
       }
@@ -662,6 +674,39 @@ export class ModalsController {
 
     const socialServicesSection = document.getElementById('city-social-services-section');
     socialServicesSection?.addEventListener('click', (e) => {
+      const locateBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-locate-list]');
+      if (locateBtn) {
+        const listKind = locateBtn.dataset.locateList;
+        const chosen = this.deps.getState().getChosenCiv();
+        const coords =
+          listKind === 'unserviced-deathcare'
+            ? chosen.deathcareReport?.unservicedFacilityCoords
+            : listKind === 'unserviced-shelters'
+              ? chosen.homelessnessReport?.unservicedShelterCoords
+              : undefined;
+        if (coords && coords.length > 0) {
+          const idx =
+            listKind === 'unserviced-deathcare'
+              ? this.deathcareLocateIdx++ % coords.length
+              : this.shelterLocateIdx++ % coords.length;
+          const pt = coords[idx];
+          void closeTopLayer(this.cityDialog).then(() => {
+            this.deps.focusTile({ x: pt.x, y: pt.y });
+          });
+          return;
+        }
+      }
+      const jumpBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-jump-x][data-jump-y]');
+      if (jumpBtn) {
+        const jx = Number(jumpBtn.dataset.jumpX);
+        const jy = Number(jumpBtn.dataset.jumpY);
+        if (Number.isFinite(jx) && Number.isFinite(jy)) {
+          void closeTopLayer(this.cityDialog).then(() => {
+            this.deps.focusTile({ x: jx, y: jy });
+          });
+          return;
+        }
+      }
       const toolBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-suggest-tool]');
       const tid = toolBtn?.dataset.suggestTool as ToolId | undefined;
       if (tid && this.deps.selectTool) {
@@ -708,14 +753,22 @@ export class ModalsController {
     this.cityDialog.addEventListener(
       'cancel',
       (ev) => {
-        if (this.transitRenamingId) {
+        if (this.transitRenamingId || this.aerialRenamingId) {
           ev.preventDefault();
           ev.stopImmediatePropagation();
-          const lineId = this.transitRenamingId;
-          this.transitRenamingId = null;
-          this.renderCityHall();
-          const safeId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(lineId) : lineId.replace(/["\\]/g, '\\$&');
-          this.cityTransitBody?.querySelector<HTMLButtonElement>(`[data-transit-op="rename"][data-line-id="${safeId}"]`)?.focus();
+          if (this.transitRenamingId) {
+            const lineId = this.transitRenamingId;
+            this.transitRenamingId = null;
+            this.renderCityHall();
+            const safeId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(lineId) : lineId.replace(/["\\]/g, '\\$&');
+            this.cityTransitBody?.querySelector<HTMLButtonElement>(`[data-transit-op="rename"][data-line-id="${safeId}"]`)?.focus();
+          } else if (this.aerialRenamingId) {
+            const lineId = this.aerialRenamingId;
+            this.aerialRenamingId = null;
+            this.renderCityHall();
+            const safeId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(lineId) : lineId.replace(/["\\]/g, '\\$&');
+            this.cityTransitBody?.querySelector<HTMLButtonElement>(`[data-aerial-op="rename"][data-line-id="${safeId}"]`)?.focus();
+          }
         }
       },
       true
@@ -748,6 +801,23 @@ export class ModalsController {
 
     if (typeof this.cityTransitBody?.addEventListener === 'function') {
       this.cityTransitBody.addEventListener('keydown', (ev) => {
+        const aerialInp = (ev.target as HTMLElement).closest<HTMLInputElement>('[data-aerial-rename-input]');
+        if (aerialInp) {
+          const lineId = aerialInp.dataset.aerialRenameInput ?? '';
+          if (ev.key === 'Enter') {
+            ev.preventDefault();
+            const safeId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(lineId) : lineId.replace(/["\\]/g, '\\$&');
+            this.cityTransitBody?.querySelector<HTMLButtonElement>(`[data-aerial-op="rename-ok"][data-line-id="${safeId}"]`)?.click();
+          } else if (ev.key === 'Escape') {
+            ev.preventDefault();
+            ev.stopPropagation();
+            this.aerialRenamingId = null;
+            this.renderCityHall();
+            const safeId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(lineId) : lineId.replace(/["\\]/g, '\\$&');
+            this.cityTransitBody?.querySelector<HTMLButtonElement>(`[data-aerial-op="rename"][data-line-id="${safeId}"]`)?.focus();
+          }
+          return;
+        }
         const inp = (ev.target as HTMLElement).closest<HTMLInputElement>('[data-transit-rename-input]');
         if (!inp) return;
         const lineId = inp.dataset.transitRenameInput ?? '';
@@ -837,14 +907,31 @@ export class ModalsController {
           return;
         }
         if (aOp === 'rename') {
+          this.transitRenamingId = null;
+          this.aerialRenamingId = aLineId;
+          this.renderCityHall();
+          const safeId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(aLineId) : aLineId.replace(/["\\]/g, '\\$&');
+          const inp = this.cityTransitBody?.querySelector<HTMLInputElement>(`[data-aerial-rename-input="${safeId}"]`);
+          inp?.focus();
+          inp?.select();
+          return;
+        }
+        if (aOp === 'rename-ok') {
+          const safeId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(aLineId) : aLineId.replace(/["\\]/g, '\\$&');
           const nextName =
-            typeof window !== 'undefined' && typeof window.prompt === 'function'
-              ? window.prompt('Rename aerial line:', aLine.name ?? spec.label)
-              : null;
-          if (nextName && nextName.trim() && state.updateAerialLine(aLineId, { name: nextName.trim() })) {
+            this.cityTransitBody?.querySelector<HTMLInputElement>(`[data-aerial-rename-input="${safeId}"]`)?.value.trim() ?? '';
+          this.aerialRenamingId = null;
+          if (nextName && state.updateAerialLine(aLineId, { name: nextName })) {
             this.renderCityHall();
-            this.deps.onStateMutated(`Renamed aerial line to ${nextName.trim()}.`, 'click');
+            this.deps.onStateMutated(`Renamed aerial line to ${nextName}.`, 'click');
+          } else {
+            this.renderCityHall();
           }
+          return;
+        }
+        if (aOp === 'rename-cancel') {
+          this.aerialRenamingId = null;
+          this.renderCityHall();
           return;
         }
         if (aOp === 'delete') {
@@ -1380,6 +1467,10 @@ export class ModalsController {
         if (res) {
           st.addChronicle(res.message, res.ok ? 'good' : 'warn', civ.capital ?? undefined);
           this.renderCityEventsSection(st, civ);
+          this.renderCityMayorClimateSection(st, civ);
+          if (res.ok) this.deps.onStateMutated(res.message, 'blessing');
+          else if (this.deps.onUiFeedback) this.deps.onUiFeedback(res.message, 'alert');
+          else this.deps.onStateMutated(res.message, 'click');
         }
         return;
       }
@@ -1898,6 +1989,7 @@ export class ModalsController {
 
   public openCityHall(): void {
     this.transitRenamingId = null;
+    this.aerialRenamingId = null;
     this.renderCityHall();
     this.applyCityHallTabVisibility();
     if (!this.cityDialog.open) this.cityDialog.showModal();
@@ -2199,6 +2291,16 @@ export class ModalsController {
                     const capCost = transitLineUpgradeCost('gondola', capLv);
                     const capMultPct = Math.round(getTransitCapacityLevelMult(capLv) * 100);
                     const fare = al.fareTier ?? 'standard';
+                    const safeColor = /^#[0-9a-fA-F]{6}$/.test(al.color ?? '') ? al.color! : '#ea580c';
+                    const tFrom = state.tiles[al.from.y]?.[al.from.x];
+                    const tTo = state.tiles[al.to.y]?.[al.to.x];
+                    const isBuilding = (tFrom?.buildProgress ?? 100) < 80 || (tTo?.buildProgress ?? 100) < 80;
+                    const isUnpowered = !isBuilding && (tFrom?.powered === false || tTo?.powered === false);
+                    const termBadge = isBuilding
+                      ? ' · <strong style="color:#fbbf24;">🚧 Building</strong>'
+                      : isUnpowered
+                        ? ' · <strong style="color:#f87171;">⚠️ Unpowered</strong>'
+                        : '';
                     const netGold = (al.fareRevenue ?? 0) - (al.operatingCost ?? 0);
                     const netStr = `${netGold >= 0 ? '+' : ''}${netGold.toFixed(1)}🪙`;
                     const windBadge = al.windHold ? ' · <strong style="color:#d97706;">⚠️ Wind Hold (Storm Pause)</strong>' : '';
@@ -2206,21 +2308,35 @@ export class ModalsController {
                       al.destinationNames && al.destinationNames.length > 0
                         ? ` · 🎯 ${esc(al.destinationNames.join(', '))}`
                         : '';
+                    const cabinStep = al.kind === 'gondola' ? 2 : 1;
+                    const cabinsCur = al.cabins ?? spec.minCabins;
+                    const downDis = cabinsCur <= spec.minCabins;
+                    const nextAddStep = Math.min(spec.maxCabins, cabinsCur + cabinStep) - cabinsCur;
+                    const addCost = nextAddStep * 12;
+                    const upDis = cabinsCur >= spec.maxCabins || (!state.infiniteMana && chosen.gold < addCost);
+                    const capDis = !state.infiniteMana && chosen.gold < capCost;
                     const capBtn =
                       capLv < MAX_TRANSIT_CAPACITY_LEVEL
-                        ? `<button type="button" class="mini-btn" data-aerial-op="cap-upgrade" data-line-id="${esc(al.id)}" title="Upgrade cabin haul capacity (${capCost}🪙)">⬆️ Cap Lv.${capLv + 1} (${capCost}🪙)</button>`
+                        ? `<button type="button" class="mini-btn" data-aerial-op="cap-upgrade" data-line-id="${esc(al.id)}" ${capDis ? 'disabled' : ''} title="Upgrade cabin haul capacity (${capCost}🪙)">⬆️ Cap Lv.${capLv + 1} (${capCost}🪙)</button>`
                         : `<span class="insp-k">★ Max Cap</span>`;
                     return `<div class="regional-card" style="padding:6px 8px;">
                       <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
-                        <strong><span class="civ-dot" style="background:${esc(al.color ?? '#ea580c')}"></span>${icon} ${esc(al.name || spec.label)}</strong>
-                        <span class="insp-k">${esc(spec.label)} (${al.from.x},${al.from.y}) → (${al.to.x},${al.to.y}) · Every ${al.headwayMin ?? 0}m · ${al.riders ?? 0} riders · ${al.dailyTourists ?? 0} tourists · ${al.peakLoadPct ?? 0}% load · Net ${netStr}${al.overcrowded ? ' · ⚠️ Crowded' : ''}${windBadge}${destNames}</span>
+                        <strong><span class="civ-dot" style="background:${safeColor}"></span>${icon} ${esc(al.name || spec.label)}</strong>
+                        <span class="insp-k">${esc(spec.label)} (${al.from.x},${al.from.y}) → (${al.to.x},${al.to.y}) · Every ${al.headwayMin ?? 0}m · ${al.riders ?? 0} riders · ${al.dailyTourists ?? 0} tourists · ${al.peakLoadPct ?? 0}% load · Net ${netStr}${al.overcrowded ? ' · ⚠️ Crowded' : ''}${termBadge}${windBadge}${destNames}</span>
                       </div>
                       <div style="display:flex;gap:6px;align-items:center;margin-top:6px;flex-wrap:wrap;">
+                        <button type="button" class="mini-btn" data-focus-x="${al.from.x}" data-focus-y="${al.from.y}" title="Center camera on aerial terminal">📍</button>
                         <button type="button" class="mini-btn" data-aerial-op="color-cycle" data-line-id="${esc(al.id)}" title="Cycle cable color">🎨 Color</button>
-                        <button type="button" class="mini-btn" data-aerial-op="rename" data-line-id="${esc(al.id)}" title="Rename line">✏️</button>
-                        <button type="button" class="mini-btn" data-aerial-op="cabins-down" data-line-id="${esc(al.id)}" title="Decrease cabins">− Cabins</button>
+                        ${
+                          this.aerialRenamingId === al.id
+                            ? `<input type="text" class="text-input" style="max-width:150px;padding:2px 6px;" data-aerial-rename-input="${esc(al.id)}" maxlength="40" value="${esc(al.name ?? '')}" aria-label="New aerial line name" />
+                               <button type="button" class="mini-btn" data-aerial-op="rename-ok" data-line-id="${esc(al.id)}">Save</button>
+                               <button type="button" class="mini-btn" data-aerial-op="rename-cancel" data-line-id="${esc(al.id)}">Cancel</button>`
+                            : `<button type="button" class="mini-btn" data-aerial-op="rename" data-line-id="${esc(al.id)}" title="Rename line">✏️</button>`
+                        }
+                        <button type="button" class="mini-btn" data-aerial-op="cabins-down" data-line-id="${esc(al.id)}" ${downDis ? 'disabled' : ''} title="Decrease cabins">− Cabins</button>
                         <span class="insp-k"><strong>${al.cabins}</strong>/${spec.maxCabins} (${capMultPct}%)</span>
-                        <button type="button" class="mini-btn" data-aerial-op="cabins-up" data-line-id="${esc(al.id)}" title="Increase cabins">+ Cabins</button>
+                        <button type="button" class="mini-btn" data-aerial-op="cabins-up" data-line-id="${esc(al.id)}" ${upDis ? 'disabled' : ''} title="Add cabin${nextAddStep > 1 ? 's' : ''} (+${nextAddStep} · ${addCost}🪙)">+ Cabins</button>
                         ${capBtn}
                         <button type="button" class="mini-btn" data-aerial-op="fare-cycle" data-line-id="${esc(al.id)}" title="Cycle fare tier">Fare: ${esc(fare.charAt(0).toUpperCase() + fare.slice(1))}</button>
                         <button type="button" class="mini-btn" data-aerial-op="delete" data-line-id="${esc(al.id)}" title="Remove aerial line">✕</button>
@@ -2411,7 +2527,16 @@ export class ModalsController {
 
     for (const toggle of this.cityDialog.querySelectorAll<HTMLInputElement>('input[data-ordinance]')) {
       const ordId = toggle.dataset.ordinance as CityOrdinanceId | undefined;
-      if (ordId) toggle.checked = Boolean(chosen.ordinances?.[ordId]);
+      if (!ordId) continue;
+      toggle.checked = Boolean(chosen.ordinances?.[ordId]);
+      const locked =
+        ordId === 'clean_air' &&
+        Boolean(chosen.ordinances?.clean_air) &&
+        (chosen.concessionCleanAirLockTicks ?? 0) > 0;
+      toggle.disabled = locked;
+      toggle.title = locked
+        ? `Clean Air Control is locked by coalition concession (${chosen.concessionCleanAirLockTicks} ticks remaining).`
+        : '';
     }
     this.applyCityHallTabVisibility();
 
@@ -2527,7 +2652,7 @@ export class ModalsController {
             </div>
             <div class="insp-k" style="margin-top:3px;">
               Housing Pressure: <strong style="color:${housingPressure >= 65 ? '#f87171' : housingPressure >= 40 ? '#fbbf24' : '#4ade80'}">${housingPressure}%</strong> · Commuter Demand: <strong>×${commuterDemand.toFixed(2)}</strong>
-              ${housingPressure >= 60 ? ' · Tip: enable Inclusionary Zoning, add Multi-Family Housing, or improve Transit.' : ''}
+              ${housingPressure >= 60 ? ' · Tip: enable Rent Stabilization / Inclusionary Zoning, build Loft Apartments, or add a Homeless Shelter nearby.' : ''}
             </div>
             ${traitPillsHtml}
             ${cohortBoxHtml}
@@ -3272,28 +3397,35 @@ export class ModalsController {
       mayor.statueUnlocked || state.infiniteMana
         ? `<button type="button" class="mini-btn" data-suggest-tool="civ_mayors_statue" style="margin-top:4px;">🗽 Build Mayor's Statue</button>`
         : '';
+    const voteCd = chosen.confidenceVoteCooldown ?? 0;
     const voteBtnHtml =
       mayor.termStatus === 'probation'
         ? `<div style="margin-top:6px;display:flex;flex-direction:column;gap:4px;">
-            <div class="city-subhint">Coalition Confidence Vote (choose a faction concession):</div>
+            <div class="city-subhint">Coalition Confidence Vote${voteCd > 0 ? ` (Cooldown: ${voteCd} ticks)` : ' (50% threshold to restore Mandate)'}:</div>
             <div style="display:flex;gap:4px;flex-wrap:wrap;">
               ${FACTION_ORDER.map((fid) => {
                 const cdef = CONFIDENCE_CONCESSION_DEFS[fid];
                 const fdef = FACTION_DEFS[fid];
-                return `<button type="button" class="mini-btn" data-mayor-action="confidence-vote" data-mayor-concession="${fid}" title="${esc(cdef.summary)}">${fdef.icon} ${esc(cdef.label)}</button>`;
+                const pApp = chosen.factions?.[fid]?.approval ?? 62;
+                const cBoost = pApp >= 70 ? 12 : pApp >= 55 ? 8 : 4;
+                const cDrag = mayor.challenger ? Math.round(mayor.challenger.strength * 0.4) : 0;
+                const estVote = Math.max(5, Math.min(98, Math.round(mayor.approval + cBoost - cDrag)));
+                return `<button type="button" class="mini-btn" data-mayor-action="confidence-vote" data-mayor-concession="${fid}" ${voteCd > 0 ? 'disabled' : ''} title="${esc(cdef.summary)}">${fdef.icon} ${esc(cdef.label)} (~${estVote}%)</button>`;
               }).join('')}
             </div>
           </div>`
         : '';
+    const charterLocked = (chosen.mayorMandatePerkLockedUntilYear ?? 0) > state.paceYear;
     const mandatePerkHtml =
       mayor.termStatus === 'mandate'
         ? `<div style="margin-top:6px;display:flex;flex-direction:column;gap:4px;">
-            <div class="city-subhint">Mandate Perk:</div>
+            <div class="city-subhint">Mandate Perk${charterLocked ? ' (60🪙 charter revision fee mid-term)' : ''}:</div>
             <div style="display:flex;gap:4px;flex-wrap:wrap;">
               ${MANDATE_PERK_ORDER.map((pid) => {
                 const pdef = MANDATE_PERK_DEFS[pid];
                 const active = (mayor.mandatePerk ?? 'tax_dividend') === pid;
-                return `<button type="button" class="mini-btn${active ? ' active' : ''}" data-mayor-action="select-perk" data-mayor-perk="${pid}" title="${esc(pdef.summary)}"${active ? ' aria-pressed="true"' : ''}>${esc(pdef.label)} (${esc(pdef.shortLabel)})</button>`;
+                const revCost = charterLocked && !active ? ' · 60🪙' : '';
+                return `<button type="button" class="mini-btn${active ? ' active' : ''}" data-mayor-action="select-perk" data-mayor-perk="${pid}" title="${esc(pdef.summary)}${charterLocked && !active ? ' (Mid-term revision costs 60🪙)' : ''}"${active ? ' aria-pressed="true"' : ''}>${esc(pdef.label)} (${esc(pdef.shortLabel)}${revCost})</button>`;
               }).join('')}
             </div>
           </div>`
@@ -3303,8 +3435,33 @@ export class ModalsController {
         .split('_')
         .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : ''))
         .join(' ');
+    const concessionNotes: string[] = [];
+    if (chosen.concessionTaxCap && chosen.concessionTaxCap.remainingTicks > 0) {
+      concessionNotes.push(`🤝 Tax cap ≤${chosen.concessionTaxCap.maxRate}% (${chosen.concessionTaxCap.remainingTicks}t)`);
+    }
+    if ((chosen.concessionCleanAirLockTicks ?? 0) > 0) {
+      concessionNotes.push(`🌿 Clean Air locked (${chosen.concessionCleanAirLockTicks}t)`);
+    }
+    const concessionHtml =
+      concessionNotes.length > 0
+        ? `<div class="city-subhint" style="color:#fbbf24;">Active Coalition Concessions: ${concessionNotes.join(' · ')}</div>`
+        : '';
+    const promiseOnTrack = mayor.activePromise
+      ? mayor.activePromise.metric.startsWith('max_')
+        ? (mayor.activePromise.currentValue ?? 0) <= mayor.activePromise.targetValue
+        : (mayor.activePromise.currentValue ?? 0) >= mayor.activePromise.targetValue
+      : false;
+    const trackedTicks = mayor.activePromise?.ticksTracked ?? 0;
+    const sustainedPct =
+      trackedTicks > 0
+        ? Math.round(((mayor.activePromise?.ticksCompliant ?? 0) / trackedTicks) * 100)
+        : null;
+    const sustainedTxt =
+      sustainedPct !== null ? ` · Sustained: <strong>${sustainedPct}%</strong> (need ≥60%)` : '';
     const promiseHtml = mayor.activePromise
-      ? `<div class="city-subhint">📜 Term Promise (${esc(formatStatusLabel(mayor.activePromise.status))}): <strong>${esc(mayor.activePromise.label)}</strong> · Current: <strong>${mayor.activePromise.currentValue ?? '?'}</strong> / Target: ${mayor.activePromise.metric.startsWith('max_') ? '≤' : '≥'} ${mayor.activePromise.targetValue} (due Yr ${mayor.activePromise.targetPaceYear})</div>`
+      ? `<div class="city-subhint">📜 Term Promise (<strong style="color:${
+          mayor.activePromise.status === 'broken' ? '#f87171' : promiseOnTrack ? '#4ade80' : '#fbbf24'
+        }">${mayor.activePromise.status === 'active' ? (promiseOnTrack ? 'On Track' : 'At Risk') : esc(formatStatusLabel(mayor.activePromise.status))}</strong>): <strong>${esc(mayor.activePromise.label)}</strong> · Current: <strong>${mayor.activePromise.currentValue ?? '?'}</strong> / Target: ${mayor.activePromise.metric.startsWith('max_') ? '≤' : '≥'} ${mayor.activePromise.targetValue} (due Yr ${mayor.activePromise.targetPaceYear})${sustainedTxt}</div>`
       : '';
     const challengerHtml = mayor.challenger
       ? `<div class="city-subhint" style="color:#fca5a5;">⚔️ Opposition Challenger: <strong>${esc(mayor.challenger.name)}</strong> (${esc(mayor.challenger.title)}, ${FACTION_DEFS[mayor.challenger.factionId].icon} ${esc(mayor.challenger.grievance)}, -${mayor.challenger.strength}% vote)</div>`
@@ -3326,6 +3483,7 @@ export class ModalsController {
       <progress value="${mayor.approval}" max="100" aria-label="Mayor approval" style="width:100%;height:7px;margin:4px 0;"></progress>
       <div>Reward Statue: <strong>${mayor.statueUnlocked ? 'Unlocked' : 'Locked'}</strong></div>
       <div class="city-subhint">${esc(mayor.unlockReason)}</div>
+      ${concessionHtml}
       ${promiseHtml}
       ${challengerHtml}
       <div style="display:flex;gap:6px;flex-wrap:wrap;">${statueBtnHtml}</div>
@@ -3358,18 +3516,27 @@ export class ModalsController {
     section.hidden = false;
     const deathExtras: string[] = [];
     if (death?.disconnectedFacilities) deathExtras.push(`${death.disconnectedFacilities} roadless`);
+    if (death?.unservicedUtilities) deathExtras.push(`${death.unservicedUtilities} unpowered/dry`);
     if (death?.transferringCemeteries) deathExtras.push(`${death.transferringCemeteries} transferring`);
     if (death?.consecratedCemeteries) deathExtras.push(`${death.consecratedCemeteries} memorial parks`);
     if (death?.hotspotDistrictName) deathExtras.push(`aging: ${esc(death.hotspotDistrictName)}`);
-    const deathBtnHtml =
+    const unservicedDeathCoord = death?.unservicedFacilityCoords?.[0];
+    const deathSuggestBtn =
       death && death.status !== 'healthy'
         ? (() => {
             const useCrem =
               chosen.era >= 3 && death.cemeteryCapacity > 0 && death.cemeteryUsed >= death.cemeteryCapacity * 0.85;
-            return `<div style="margin-top:6px;"><button type="button" class="mini-btn" data-suggest-tool="${
+            return `<button type="button" class="mini-btn" data-suggest-tool="${
               useCrem ? 'civ_crematorium' : 'civ_cemetery'
-            }">${useCrem ? '⚱️ Build Crematorium' : '🪦 Build Cemetery'}</button></div>`;
+            }">${useCrem ? '⚱️ Build Crematorium' : '🪦 Build Cemetery'}</button>`;
           })()
+        : '';
+    const deathLocateBtn = unservicedDeathCoord
+      ? `<button type="button" class="mini-btn" data-locate-list="unserviced-deathcare" data-jump-x="${unservicedDeathCoord.x}" data-jump-y="${unservicedDeathCoord.y}">📍 Locate Unserviced</button>`
+      : '';
+    const deathBtnHtml =
+      deathSuggestBtn || deathLocateBtn
+        ? `<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;">${deathSuggestBtn}${deathLocateBtn}</div>`
         : '';
     const deathHtml = death
       ? `<div class="social-service-card">
@@ -3383,14 +3550,22 @@ export class ModalsController {
         </div>`
       : '';
     const homeExtras: string[] = [];
+    if (home?.localCoveragePct !== undefined) homeExtras.push(`Reach: ${home.localCoveragePct}%`);
     if (home?.rentStabilizedCoveredPct) homeExtras.push(`Rent Stabilized: ${home.rentStabilizedCoveredPct}%`);
     if (home?.loftCount) homeExtras.push(`${home.loftCount} lofts`);
     if (home?.hotspotDistrictName) homeExtras.push(`Hotspot: ${esc(home.hotspotDistrictName)}`);
     if (home?.inactiveShelterCount) homeExtras.push(`${home.inactiveShelterCount} unserviced shelters`);
-    const homeBtnHtml =
+    const unservicedCoord = home?.unservicedShelterCoords?.[0];
+    const homeBtnHtml = `${
       home && home.status !== 'stable'
-        ? `<div style="margin-top:6px;"><button type="button" class="mini-btn" data-suggest-tool="civ_homeless_shelter">🏚️ Build Homeless Shelter</button></div>`
-        : '';
+        ? `<button type="button" class="mini-btn" data-suggest-tool="civ_homeless_shelter">🏚️ Build Homeless Shelter</button>`
+        : ''
+    }${
+      unservicedCoord
+        ? `<button type="button" class="mini-btn" data-locate-list="unserviced-shelters" data-jump-x="${unservicedCoord.x}" data-jump-y="${unservicedCoord.y}">📍 Locate Unserviced Shelter</button>`
+        : ''
+    }`;
+    const homeBtnWrap = homeBtnHtml ? `<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;">${homeBtnHtml}</div>` : '';
     const homeHtml = home
       ? `<div class="social-service-card">
           <strong>🏚️ Housing Affordability (${esc(home.status.replace(/_/g, ' ').replace(/\b\w/g, (m) => m.toUpperCase()))})</strong>
@@ -3399,7 +3574,7 @@ export class ModalsController {
             homeExtras.length > 0 ? ` · ${homeExtras.join(' · ')}` : ''
           }</div>
           <div class="city-subhint">${esc(home.summary)}</div>
-          ${homeBtnHtml}
+          ${homeBtnWrap}
         </div>`
       : '';
     section.innerHTML = `<div class="slider-header">
@@ -3971,9 +4146,59 @@ export class ModalsController {
                         : ''
                   }
                   <button type="button" class="${standing?.sanctionActive ? 'danger-action-btn' : 'secondary-btn'}" data-sanction-civ="${civ.id}">🚫 ${standing?.sanctionActive ? 'Lift Sanction' : 'Trade Sanction'}</button>
-                  <button type="button" class="${standing?.climateAccordActive ? 'primary-btn' : 'secondary-btn'}" data-climate-accord="${civ.id}" title="Sign bilateral Climate Accord (42+ Trust: -15% emissions, +8% trade)">🌿 ${standing?.climateAccordActive ? 'Climate Accord ✓' : 'Climate Accord'}</button>
-                  <button type="button" class="${standing?.carbonTariffActive ? 'danger-action-btn' : 'secondary-btn'}" data-carbon-tariff="${civ.id}" title="Levy Carbon Border Tariff on high-emission exports">🏭 ${standing?.carbonTariffActive ? 'Lift Carbon Tariff' : 'Carbon Tariff'}</button>
-                  <button type="button" class="secondary-btn" data-relic-swap="${civ.id}" ${(standing?.relicSwapCooldown ?? 0) > 0 || (chosen.archaeology?.artifacts?.length ?? 0) === 0 || (civ.archaeology?.artifacts?.length ?? 0) === 0 ? 'disabled' : ''} title="Swap museum relics (35+ Trust, smart-picks set-completing artifacts)">🏺 ${(standing?.relicSwapCooldown ?? 0) > 0 ? `Relic Swap (${standing!.relicSwapCooldown}t)` : 'Relic Swap'}</button>
+                  ${(() => {
+                    const accordActive = Boolean(standing?.climateAccordActive);
+                    const accordCd = standing?.climateAccordCooldown ?? 0;
+                    const lowTrustAccord = !accordActive && (standing?.trust ?? 50) < 42;
+                    const accordDis = rel === 'war' || (!accordActive && (accordCd > 0 || lowTrustAccord));
+                    const accordTitle =
+                      rel === 'war'
+                        ? 'Cannot sign a Climate Accord during war'
+                        : !accordActive && accordCd > 0
+                          ? `Climate Accord cooldown (${accordCd}t left)`
+                          : lowTrustAccord
+                            ? 'Need 42+ Trust to sign Climate Accord'
+                            : 'Sign bilateral Climate Accord (42+ Trust: -15% emissions, +8% trade)';
+                    const accordLbl = accordActive
+                      ? 'Climate Accord ✓'
+                      : accordCd > 0
+                        ? `Climate Accord (${accordCd}t)`
+                        : 'Climate Accord';
+                    const actorNet = state.seaLevelReport?.byCiv?.[chosen.id]?.netCarbonPerTick ?? 0;
+                    const targetNet = state.seaLevelReport?.byCiv?.[civ.id]?.netCarbonPerTick ?? 0;
+                    const tariffClean = targetNet <= actorNet;
+                    const estRebate = tariffClean ? 0 : Math.min(25, Math.round((targetNet - actorNet) * 2.5));
+                    const tariffTitle = standing?.carbonTariffActive
+                      ? `Lift Carbon Tariff (${tariffClean ? '0🪙 rebate: rival has lower/equal emissions' : `collecting ~${estRebate}% clean-trade rebate`})`
+                      : tariffClean
+                        ? `Levy Carbon Tariff (0🪙 rebate: ${esc(civ.name)} emits ≤ your net CO₂)`
+                        : `Levy Carbon Border Tariff (~+${estRebate}% clean-trade rebate on ${esc(civ.name)} polluter exports)`;
+                    const myArts = chosen.archaeology?.artifacts ?? [];
+                    const theirArts = civ.archaeology?.artifacts ?? [];
+                    const themeCounts = new Map<string, number>();
+                    for (const a of myArts) themeCounts.set(a.theme, (themeCounts.get(a.theme) ?? 0) + 1);
+                    const allLocked =
+                      myArts.length > 0 &&
+                      myArts.every((a) => Boolean(a.slottedAt) && (themeCounts.get(a.theme) ?? 0) >= 3);
+                    const lowTrustSwap = (standing?.trust ?? 50) < 35;
+                    const swapCd = standing?.relicSwapCooldown ?? 0;
+                    const swapDis = swapCd > 0 || myArts.length === 0 || theirArts.length === 0 || allLocked || lowTrustSwap;
+                    const swapTitle =
+                      swapCd > 0
+                        ? `Relic swap on cooldown (${swapCd}t left)`
+                        : myArts.length === 0
+                          ? 'You hold 0 museum relics (Fund Dig on ancient ruins first)'
+                          : theirArts.length === 0
+                            ? `${esc(civ.name)} holds 0 museum relics`
+                            : allLocked
+                              ? 'All your relics are locked inside completed 3-of-3 museum sets'
+                              : lowTrustSwap
+                                ? 'Need 35+ Trust for Cultural Relic Swap'
+                                : `Swap museum relics with ${esc(civ.name)} (${theirArts.length} held · 25🪙 envoy · 35+ Trust · +4 Trust)`;
+                    return `<button type="button" class="${accordActive ? 'primary-btn' : 'secondary-btn'}" data-climate-accord="${civ.id}" ${accordDis ? 'disabled' : ''} title="${esc(accordTitle)}">🌿 ${accordLbl}</button>
+                      <button type="button" class="${standing?.carbonTariffActive ? 'danger-action-btn' : 'secondary-btn'}" data-carbon-tariff="${civ.id}" title="${esc(tariffTitle)}">🏭 ${standing?.carbonTariffActive ? `Lift Tariff${tariffClean ? ' (0🪙: clean rival)' : ` (+${estRebate}%)`}` : `Carbon Tariff${tariffClean ? ' (0🪙: clean)' : ''}`}</button>
+                      <button type="button" class="secondary-btn" data-relic-swap="${civ.id}" ${swapDis ? 'disabled' : ''} title="${swapTitle}">🏺 ${swapCd > 0 ? `Relic Swap (${swapCd}t)` : `Relic Swap (25🪙 · ${theirArts.length})`}</button>`;
+                  })()}
                 </div>
                 <div class="diplo-row" style="margin-top:4px;">
                   <span class="insp-k">Ops${(standing?.envoyCooldown ?? 0) > 0 ? ` (${standing!.envoyCooldown}t cd)` : ''}:</span>
@@ -4487,7 +4712,13 @@ export class ModalsController {
       btn.addEventListener('click', () => {
         const otherId = Number(btn.dataset.climateAccord);
         const res = state.toggleClimateAccord(otherId);
-        this.deps.onStateMutated(res.message, res.ok && res.active ? 'blessing' : 'click');
+        if (res.ok) {
+          this.deps.onStateMutated(res.message, res.active ? 'blessing' : 'click');
+        } else if (this.deps.onUiFeedback) {
+          this.deps.onUiFeedback(res.message, 'alert');
+        } else {
+          this.deps.onStateMutated(res.message, 'click');
+        }
         this.renderPantheon();
       });
     });
@@ -4496,7 +4727,13 @@ export class ModalsController {
       btn.addEventListener('click', () => {
         const otherId = Number(btn.dataset.carbonTariff);
         const res = state.toggleCarbonTariff(otherId);
-        this.deps.onStateMutated(res.message, 'click');
+        if (res.ok) {
+          this.deps.onStateMutated(res.message, 'click');
+        } else if (this.deps.onUiFeedback) {
+          this.deps.onUiFeedback(res.message, 'alert');
+        } else {
+          this.deps.onStateMutated(res.message, 'click');
+        }
         this.renderPantheon();
       });
     });
@@ -4505,7 +4742,13 @@ export class ModalsController {
       btn.addEventListener('click', () => {
         const otherId = Number(btn.dataset.relicSwap);
         const res = state.swapDiplomaticRelic(otherId);
-        this.deps.onStateMutated(res.message, res.ok ? 'blessing' : 'click');
+        if (res.ok) {
+          this.deps.onStateMutated(res.message, 'blessing');
+        } else if (this.deps.onUiFeedback) {
+          this.deps.onUiFeedback(res.message, 'alert');
+        } else {
+          this.deps.onStateMutated(res.message, 'click');
+        }
         this.renderPantheon();
       });
     });
@@ -4861,15 +5104,32 @@ export class ModalsController {
         </div>
       </section>
       <div class="disaster-grid">
-        <button type="button" class="primary-btn" data-quick-power="summon_avatar">🪽 Summon Divine Avatar (45 ⚡)</button>
-        <button type="button" class="primary-btn" data-quick-power="sun_inspire">☀️ Golden Age Inspiration (22 ⚡)</button>
-        <button type="button" class="primary-btn" data-quick-power="rain_cloud">🌧️ Quench &amp; Rain Cloud (14 ⚡)</button>
-        <button type="button" class="primary-btn" data-quick-power="spark_settlers">✨ Spark 3 Citizens (24 ⚡)</button>
-        <button type="button" class="danger-action-btn" data-quick-power="volcano">🌋 Erupt Volcano (55 ⚡)</button>
-        <button type="button" class="danger-action-btn" data-quick-power="meteor_strike">☄️ Meteor Impact (45 ⚡)</button>
-        <button type="button" class="danger-action-btn" data-quick-power="spawn_dragon">🐉 Elder Fire Drake (50 ⚡)</button>
-        <button type="button" class="danger-action-btn" data-quick-power="spawn_behemoth">🗿 Stone Behemoth (55 ⚡)</button>
-        <button type="button" class="danger-action-btn" data-quick-power="spawn_kraken">🐙 Abyssal Sea Kraken (52 ⚡)</button>
+        ${(
+          [
+            { tool: 'summon_avatar', icon: '🪽', cls: 'primary-btn', label: () => 'Summon Divine Avatar' },
+            { tool: 'sun_inspire', icon: '☀️', cls: 'primary-btn', label: () => 'Golden Age Inspiration' },
+            { tool: 'rain_cloud', icon: '🌧️', cls: 'primary-btn', label: () => 'Quench & Rain Cloud' },
+            { tool: 'spark_settlers', icon: '✨', cls: 'primary-btn', label: (b: ReturnType<typeof getAspectMiracleBonus>) => `Spark ${3 + b.extraUnits} Citizens` },
+            { tool: 'volcano', icon: '🌋', cls: 'danger-action-btn', label: () => 'Erupt Volcano' },
+            { tool: 'meteor_strike', icon: '☄️', cls: 'danger-action-btn', label: () => 'Meteor Impact' },
+            { tool: 'spawn_dragon', icon: '🐉', cls: 'danger-action-btn', label: () => 'Elder Fire Drake' },
+            { tool: 'spawn_behemoth', icon: '🗿', cls: 'danger-action-btn', label: () => 'Stone Behemoth' },
+            { tool: 'spawn_kraken', icon: '🐙', cls: 'danger-action-btn', label: () => 'Abyssal Sea Kraken' },
+          ] as const
+        )
+          .map((item) => {
+            const def = TOOL_DEFS[item.tool];
+            const bonus = getAspectMiracleBonus(
+              chosen.deityAspect ?? state.deityAspect ?? null,
+              chosen.deityPerkTier ?? 1,
+              item.tool
+            );
+            const effCost = Math.max(1, Math.round(def.faithCost * bonus.faithCostMult));
+            return `<button type="button" class="${item.cls}" data-quick-power="${item.tool}" ${
+              bonus.empowered ? `title="${esc(bonus.summary)}" style="box-shadow:0 0 0 1px rgba(251,191,36,0.55);"` : ''
+            }>${item.icon} ${bonus.empowered ? '✨ ' : ''}${esc(item.label(bonus))} (${effCost} ⚡)</button>`;
+          })
+          .join('')}
       </div>
       <section class="modal-section" style="margin-top:10px;">
         <div class="advisor-top">

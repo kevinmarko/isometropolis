@@ -570,6 +570,8 @@ export interface WeatherFrame {
   mapVersion?: number;
   /** Suppress spontaneous lightning flashes during deterministic screenshot captures or pause. */
   shotMode?: boolean;
+  /** Active hurricane intensity 0..1 when a coastal hurricane hits, boosting rain & overcast. */
+  hurricaneIntensity?: number;
   paused?: boolean;
 }
 
@@ -713,7 +715,10 @@ export class Weather3D {
     const reach = 0.55 * Math.max(f.halfW, f.halfH) + 4;
     const dis = computeDisasterAtmosphere(f.activeDisaster, f.dayTime, f.nightFactor);
     const cellP = precipitationAt(f.weather, f.target.x, f.target.z, reach);
-    const stormP = Math.max(stormIntensityAt(f.weather, f.target.x, f.target.z, reach), dis.stormBoost);
+    const stormP = Math.max(
+      stormIntensityAt(f.weather, f.target.x, f.target.z, reach),
+      dis.stormBoost
+    );
     this.lightning =
       dbg?.lightning !== undefined
         ? clamp01(dbg.lightning)
@@ -756,7 +761,7 @@ export class Weather3D {
     const day = 1 - f.nightFactor;
     const cloudT = dbg?.cloud ?? clamp01(0.62 + this.overcast * 0.3) * day * (1 - this.overcast * 0.6);
     this.cloud = cloudT;
-    setMaterialsWeather(this.winter, this.wet, cloudT);
+    setMaterialsWeather(this.winter, this.wet, cloudT, this.overcast);
     setLiveWeatherState(this.rain, this.snow);
 
     if (grade) {

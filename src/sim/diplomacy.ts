@@ -122,6 +122,9 @@ export function cloneDiplomacyStandings(
     if (typeof v.relicSwapCooldown === 'number' && Number.isFinite(v.relicSwapCooldown)) {
       cloned.relicSwapCooldown = Math.max(0, Math.floor(v.relicSwapCooldown));
     }
+    if (typeof v.climateAccordCooldown === 'number' && Number.isFinite(v.climateAccordCooldown)) {
+      cloned.climateAccordCooldown = Math.max(0, Math.floor(v.climateAccordCooldown));
+    }
     out[Number(k)] = cloned;
   }
   return out;
@@ -373,15 +376,7 @@ export function getBilateralTradeMultiplier(
   }
   if (compact) mult *= 1.25;
   if (accord) mult *= 1.08;
-  const byCiv = ctx?.seaLevelReport?.byCiv;
-  if (stAB?.carbonTariffActive) {
-    const netB = byCiv?.[b.id]?.netCarbonPerTick ?? 0;
-    if (netB > 0) mult *= Math.max(0.55, 1 - Math.min(0.45, netB * 0.08));
-  }
-  if (stBA?.carbonTariffActive) {
-    const netA = byCiv?.[a.id]?.netCarbonPerTick ?? 0;
-    if (netA > 0) mult *= Math.max(0.55, 1 - Math.min(0.45, netA * 0.08));
-  }
+  void ctx?.seaLevelReport;
   if (avgTrust >= 75) mult *= 1.1;
   else if (avgTrust < 32) mult *= 0.82;
   return Number(mult.toFixed(3));
@@ -406,6 +401,14 @@ export function toggleClimateAccordBetween(
   const stBA = getStandingWith(target, actor.id);
   const currentlyActive = Boolean(stAB.climateAccordActive || stBA.climateAccordActive);
   const nextActive = !currentlyActive;
+  if (nextActive && ((stAB.climateAccordCooldown ?? 0) > 0 || (stBA.climateAccordCooldown ?? 0) > 0)) {
+    const cd = Math.max(stAB.climateAccordCooldown ?? 0, stBA.climateAccordCooldown ?? 0);
+    return {
+      ok: false,
+      active: false,
+      message: `Climate Accord negotiations with ${target.name} are on cooldown (${cd} ticks remaining).`,
+    };
+  }
   if (nextActive && Math.min(stAB.trust, stBA.trust) < 42) {
     return {
       ok: false,
@@ -413,8 +416,16 @@ export function toggleClimateAccordBetween(
       message: `Need 42+ Trust with ${target.name} to sign a Climate Accord.`,
     };
   }
-  actor.diplomacyStandings[target.id] = { ...stAB, climateAccordActive: nextActive };
-  target.diplomacyStandings[actor.id] = { ...stBA, climateAccordActive: nextActive };
+  actor.diplomacyStandings[target.id] = {
+    ...stAB,
+    climateAccordActive: nextActive,
+    ...(nextActive ? {} : { climateAccordCooldown: 12 }),
+  };
+  target.diplomacyStandings[actor.id] = {
+    ...stBA,
+    climateAccordActive: nextActive,
+    ...(nextActive ? {} : { climateAccordCooldown: 12 }),
+  };
   if (nextActive) {
     adjustBilateralTrust(actor, target, 4, 'Signed Bilateral Climate Accord');
     ctx.addChronicle(
@@ -423,9 +434,10 @@ export function toggleClimateAccordBetween(
       actor.capital ?? undefined
     );
   } else {
+    adjustBilateralTrust(actor, target, -5, 'Cancelled Climate Accord');
     ctx.addChronicle(
-      `🌿 Climate Accord ended between ${actor.name} and ${target.name}.`,
-      'info',
+      `🌿 Climate Accord ended between ${actor.name} and ${target.name} (-5 Trust).`,
+      'warn',
       actor.capital ?? undefined
     );
   }
@@ -741,10 +753,16 @@ export function stepDiplomacyAndCompetitionTick(
     if (!standings) continue;
     for (const key of Object.keys(standings)) {
       const st = standings[Number(key)];
-      if (!st?.sanctionActive) continue;
+      if (!st?.sanctionActive && !st?.climateAccordActive && !st?.carbonTariffActive) continue;
       const other = ctx.getCiv(Number(key));
       if (!other || !other.isAlive) {
-        standings[Number(key)] = { ...st, sanctionActive: false, driverSummary: 'Trade Sanctions Lapsed' };
+        standings[Number(key)] = {
+          ...st,
+          sanctionActive: false,
+          climateAccordActive: false,
+          carbonTariffActive: false,
+          driverSummary: 'Diplomatic Treaties Lapsed',
+        };
       }
     }
   }
@@ -807,7 +825,7 @@ export function stepDiplomacyAndCompetitionTick(
           target += 8;
           notes.push('+Climate Accord');
         }
-        const subjectTariffed = viewer.id === a.id ? Boolean(prevAB.carbonTariffActive) : Boolean(prevBA.carbonTariffActive);
+        const subjectTariffed = viewer.id === a.id ? Boolean(prevBA.carbonTariffActive) : Boolean(prevAB.carbonTariffActive);
         if (subjectTariffed) {
           target -= 7;
           notes.push('-Carbon Tariff');
@@ -862,6 +880,14 @@ export function stepDiplomacyAndCompetitionTick(
       const nextRelicCdBA =
         typeof prevBA.relicSwapCooldown === 'number' && prevBA.relicSwapCooldown > 0
           ? Math.max(0, Math.floor(prevBA.relicSwapCooldown) - 1)
+          : 0;
+      const nextAccordCdAB =
+        typeof prevAB.climateAccordCooldown === 'number' && prevAB.climateAccordCooldown > 0
+          ? Math.max(0, Math.floor(prevAB.climateAccordCooldown) - 1)
+          : 0;
+      const nextAccordCdBA =
+        typeof prevBA.climateAccordCooldown === 'number' && prevBA.climateAccordCooldown > 0
+          ? Math.max(0, Math.floor(prevBA.climateAccordCooldown) - 1)
           : 0;
 
       // B's view of A (stored on A's standing entry for B so player sees how B feels about A!)
@@ -956,6 +982,7 @@ export function stepDiplomacyAndCompetitionTick(
         carbonTariffActive: Boolean(prevAB.carbonTariffActive),
         envoyCooldown: nextCooldownAB,
         ...(nextRelicCdAB > 0 ? { relicSwapCooldown: nextRelicCdAB } : {}),
+        ...(nextAccordCdAB > 0 ? { climateAccordCooldown: nextAccordCdAB } : {}),
         driverSummary: summaryBofA,
         ...(resFriction > 0 ? { resourceFriction: resFriction } : {}),
         ...(levAoverB ? { resourceLeverage: levAoverB } : {}),
@@ -973,6 +1000,7 @@ export function stepDiplomacyAndCompetitionTick(
         carbonTariffActive: Boolean(prevBA.carbonTariffActive),
         envoyCooldown: nextCooldownBA,
         ...(nextRelicCdBA > 0 ? { relicSwapCooldown: nextRelicCdBA } : {}),
+        ...(nextAccordCdBA > 0 ? { climateAccordCooldown: nextAccordCdBA } : {}),
         driverSummary: summaryAofB,
         ...(resFriction > 0 ? { resourceFriction: resFriction } : {}),
         ...(levBoverA ? { resourceLeverage: levBoverA } : {}),

@@ -44,7 +44,7 @@ export function buildGondolaStation(lot: Lot): void {
   f.rbox(s, -0.34, -0.32, 0.34, 0.28, 0.024, 0.16, wc(ALPINE_STONE), { top: wc(ALPINE_SLATE) });
 
   // Glazed panoramic alpine concourse band
-  const glassCol = boarded ? rgb('#232a33') : on ? rgb('#ffcf7a') : rgb('#7bb0ce');
+  const glassCol = boarded ? rgb('#3b4654') : on ? rgb('#ffcf7a') : rgb('#7bb0ce');
   f.rbox(on ? e : g, -0.30, -0.26, 0.30, 0.24, 0.184, 0.12, glassCol, on ? { e: 0.22 } : undefined);
 
   // Four structural steel portal mullions around the glass concourse (stand 0.008 proud of glass)
@@ -61,8 +61,8 @@ export function buildGondolaStation(lot: Lot): void {
 
   // Exposed mechanical bullwheel drive housing mounted on upper roof terrace
   f.rbox(m, -0.20, -0.22, 0.20, 0.14, 0.374, 0.075, steelDark);
-  f.cyl(m, 0, 0.452, -0.04, 0.175, 0.034, wc(GONDOLA_RED), 14);
-  f.cyl(m, 0, 0.486, -0.04, 0.065, 0.024, wc(CHROME_SILVER), 10);
+  f.cyl(m, 0, 0.449, -0.04, 0.175, 0.034, wc(GONDOLA_RED), 14);
+  f.cyl(m, 0, 0.483, -0.04, 0.065, 0.024, wc(CHROME_SILVER), 10);
 
   // Twin steel tension sheave arms projecting outward just below cedar roof eaves (+Z / -Z mouth axis)
   for (const sz of [-0.36, 0.32]) {
@@ -77,7 +77,7 @@ export function buildGondolaStation(lot: Lot): void {
     lampPost(f, 0.35, 0.36, 0.024, 0.13, on);
     if (on) {
       f.box(e, 0, 0.325, 0.345, 0.22, 0.024, 0.012, rgb('#38bdf8'), { e: 1.4 });
-      f.box(e, 0, 0.50, -0.04, 0.022, 0.022, 0.022, rgb('#ff453a'), { e: 2.6 });
+      f.box(e, 0, 0.507, -0.04, 0.022, 0.022, 0.022, rgb('#ff453a'), { e: 2.6 });
     }
   });
 
@@ -107,16 +107,16 @@ export function buildFunicularStation(lot: Lot): void {
   f.rbox(s, -0.36, -0.36, -0.14, 0.36, 0.028, 0.22, wc(P.limestone[2]));
   f.rbox(s, 0.14, -0.36, 0.36, 0.36, 0.028, 0.22, wc(P.limestone[2]));
 
-  // Central rack-and-cable pit floor + steel guide rails running straight through the throat
+  // Central rack-and-cable pit floor + steel guide rails seated flush on pit deck
   f.rbox(s, -0.135, -0.44, 0.135, 0.44, 0.028, 0.024, wc(P.slate));
   for (const ru of [-0.072, 0.072]) {
-    f.box(m, ru, 0.060, 0, 0.018, 0.018, 0.86, wc(CHROME_SILVER));
+    f.box(m, ru, 0.052, 0, 0.018, 0.018, 0.86, wc(CHROME_SILVER));
   }
   // Central toothed rack cog strip
-  f.box(m, 0, 0.056, 0, 0.024, 0.014, 0.84, wc(GONDOLA_RED));
+  f.box(m, 0, 0.052, 0, 0.024, 0.014, 0.84, wc(GONDOLA_RED));
 
-  // Timber & slate Alpine chalet canopy spanning the station hall
-  f.rbox(s, -0.38, -0.32, 0.38, 0.32, 0.250, 0.055, wc(ALPINE_CEDAR));
+  // Timber & slate Alpine chalet canopy spanning the station hall (seated at 0.248 stair deck top)
+  f.rbox(s, -0.38, -0.32, 0.38, 0.32, 0.248, 0.057, wc(ALPINE_CEDAR));
   f.rbox(s, -0.34, -0.28, 0.34, 0.28, 0.305, 0.065, wc(ALPINE_SLATE));
   // Upper winch & machinery cupola
   f.rbox(m, -0.16, -0.16, 0.16, 0.14, 0.370, 0.075, wc(P.steelDark));
@@ -126,9 +126,9 @@ export function buildFunicularStation(lot: Lot): void {
     lampPost(f, -0.34, 0.35, 0.028, 0.13, on);
     lampPost(f, 0.34, 0.35, 0.028, 0.13, on);
     if (on) {
-      // Glowing warm alpine entrance soffits & cog winch beacon
+      // Glowing warm alpine entrance soffits & cog winch beacon seated flush on cupola
       f.box(e, 0, 0.244, 0.32, 0.24, 0.010, 0.018, WARM_LAMP, { e: 2.6 });
-      f.box(e, 0, 0.456, 0, 0.022, 0.020, 0.022, rgb('#fbbf24'), { e: 2.6 });
+      f.box(e, 0, 0.445, 0, 0.022, 0.020, 0.022, rgb('#fbbf24'), { e: 2.6 });
     }
   });
 }

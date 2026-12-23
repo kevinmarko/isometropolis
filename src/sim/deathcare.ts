@@ -9,7 +9,7 @@
  * `Tile.cemeteryUsed`. Full or near-full cemeteries can either Transfer to Crematorium (`cemeteryTransferring`)
  * to reclaim burial plots or be Consecrated as a Historic Memorial Park (`cemeteryConsecrated`).
  */
-import type { Civilization, DeathcareReport, Tile, WorldContext } from '../types.ts';
+import type { Civilization, Coord, DeathcareReport, Tile, WorldContext } from '../types.ts';
 import { getDepartmentBudgetMult, getMultiTileSize, isMultiTilePrimary } from './constants.ts';
 import { isRoadPassable } from './maritime.ts';
 
@@ -58,7 +58,8 @@ export function hasDeathcareRoadAccess(tiles: Tile[][] | undefined, t: Tile): bo
  * never double-count deaths.
  */
 export function stepDeathcareTick(
-  ctx: Pick<WorldContext, 'units' | 'activeDisaster' | 'crisisSettings'> & Partial<Pick<WorldContext, 'tiles'>>,
+  ctx: Pick<WorldContext, 'units' | 'activeDisaster' | 'crisisSettings'> &
+    Partial<Pick<WorldContext, 'tiles' | 'markTileDirty'>>,
   civ: Civilization,
   ownedTiles: readonly Tile[],
   advanceTick: boolean
@@ -70,7 +71,10 @@ export function stepDeathcareTick(
   let cemeteryCapacity = 0;
   let crematoriumRate = 0;
   let operationalCrematoria = 0;
+  let operationalCrematoriaLevelSum = 0;
   let disconnectedFacilities = 0;
+  let unservicedUtilities = 0;
+  const unservicedFacilityCoords: Coord[] = [];
   let transferringCemeteries = 0;
   let consecratedCemeteries = 0;
   let plaguedCount = 0;
@@ -90,6 +94,7 @@ export function stepDeathcareTick(
       const roadOk = hasDeathcareRoadAccess(ctx.tiles, t);
       if (!roadOk) {
         disconnectedFacilities++;
+        unservicedFacilityCoords.push({ x: t.x, y: t.y });
         continue;
       }
       const cap = cemeteryLotCapacity(t);
@@ -103,6 +108,7 @@ export function stepDeathcareTick(
           transferList.push(t);
         } else if (advanceTick) {
           t.cemeteryTransferring = false;
+          ctx.markTileDirty?.(t.x, t.y);
         }
       } else if (used < cap) {
         activeCemeteries.push(t);
@@ -111,12 +117,17 @@ export function stepDeathcareTick(
       const roadOk = hasDeathcareRoadAccess(ctx.tiles, t);
       if (!roadOk) {
         disconnectedFacilities++;
+        unservicedFacilityCoords.push({ x: t.x, y: t.y });
         continue;
       }
       if (t.powered && t.watered) {
         const lv = Math.max(1, Math.min(4, Math.round(t.level || 1)));
         crematoriumRate += CREMATORIUM_RATE_PER_TICK * lv * budgetMult;
         operationalCrematoria++;
+        operationalCrematoriaLevelSum += lv;
+      } else {
+        unservicedUtilities++;
+        unservicedFacilityCoords.push({ x: t.x, y: t.y });
       }
     }
   }
@@ -173,9 +184,9 @@ export function stepDeathcareTick(
   let pending = Math.max(0, Number(civ.pendingDeceased ?? 0));
 
   if (advanceTick) {
-    // Transferring cemeteries empty plots into operational road-connected crematoria.
+    // Transferring cemeteries empty plots into operational road-connected crematoria (scales by crematorium level).
     if (operationalCrematoria > 0 && transferList.length > 0) {
-      let transferBudget = CREMATORIUM_TRANSFER_PER_TICK * operationalCrematoria * budgetMult;
+      let transferBudget = CREMATORIUM_TRANSFER_PER_TICK * operationalCrematoriaLevelSum * budgetMult;
       for (let i = 0; i < transferList.length && transferBudget > 0; i++) {
         const cem = transferList[i];
         const curUsed = cem.cemeteryUsed ?? 0;
@@ -184,12 +195,18 @@ export function stepDeathcareTick(
           continue;
         }
         const drained = Math.min(curUsed, transferBudget);
+        const cap = cemeteryLotCapacity(cem);
+        const prevTier = curUsed <= 0 ? 0 : Math.min(3, Math.ceil((curUsed / cap) * 3));
         const nextUsed = Math.max(0, Math.round((curUsed - drained) * 100) / 100);
+        const nextTier = nextUsed <= 0 ? 0 : Math.min(3, Math.ceil((nextUsed / cap) * 3));
         cem.cemeteryUsed = nextUsed;
         cemeteryUsed = Math.max(0, cemeteryUsed - drained);
         transferBudget -= drained;
         if (nextUsed <= 0) {
           cem.cemeteryTransferring = false;
+          ctx.markTileDirty?.(cem.x, cem.y);
+        } else if (nextTier !== prevTier) {
+          ctx.markTileDirty?.(cem.x, cem.y);
         }
       }
     }
@@ -242,6 +259,8 @@ export function stepDeathcareTick(
   let summary = 'Deathcare capacity is keeping up with demand.';
   if (disconnectedFacilities > 0 && pop >= DEATHCARE_MIN_POP) {
     summary = `${disconnectedFacilities} deathcare facilit${disconnectedFacilities === 1 ? 'y lacks' : 'ies lack'} road access and cannot dispatch hearses.`;
+  } else if (unservicedUtilities > 0 && pop >= DEATHCARE_MIN_POP) {
+    summary = `${unservicedUtilities} Crematori${unservicedUtilities === 1 ? 'um needs' : 'a need'} power and water to operate.`;
   } else if (transferringCemeteries > 0 && operationalCrematoria === 0) {
     summary = 'Cemetery transfer is paused: build a road-connected, powered & watered Crematorium.';
   } else if (hotspotDistrictName) {
@@ -254,17 +273,22 @@ export function stepDeathcareTick(
       summary =
         disconnectedFacilities > 0
           ? 'Deceased are uncollected because deathcare facilities lack road access. Connect a road.'
-          : cemeteryCapacity > 0 && cemeteryUsed >= cemeteryCapacity
-            ? 'Cemeteries are full and deceased are uncollected. Transfer plots to a Crematorium or build a new one.'
-            : 'Uncollected deceased are piling up. Build a Cemetery or Crematorium and connect roads.';
+          : unservicedUtilities > 0
+            ? 'Deceased are uncollected because a Crematorium lacks power or water.'
+            : cemeteryCapacity > 0 && cemeteryUsed >= cemeteryCapacity
+              ? 'Cemeteries are full and deceased are uncollected. Transfer plots to a Crematorium or build a new one.'
+              : 'Uncollected deceased are piling up. Build a Cemetery or Crematorium and connect roads.';
     } else if (
       roundedPending > 4 ||
       disconnectedFacilities > 0 ||
+      unservicedUtilities > 0 ||
       (cemeteryCapacity > 0 && cemeteryUsed >= cemeteryCapacity * 0.9 && crematoriumRate <= 0)
     ) {
       status = 'strained';
       if (disconnectedFacilities > 0) {
         summary = `${disconnectedFacilities} Cemetery/Crematorium needs road access before hearses can serve the city.`;
+      } else if (unservicedUtilities > 0) {
+        summary = `${unservicedUtilities} Crematori${unservicedUtilities === 1 ? 'um requires' : 'a require'} power & water.`;
       } else if (cemeteryCapacity > 0 && cemeteryUsed >= cemeteryCapacity * 0.9) {
         summary = 'Cemeteries are nearly full. Transfer to a Crematorium or consecrate as a Historic Memorial Park.';
       } else {
@@ -282,6 +306,8 @@ export function stepDeathcareTick(
     coveragePct,
     activeHearses,
     disconnectedFacilities,
+    unservicedUtilities,
+    unservicedFacilityCoords,
     transferringCemeteries,
     consecratedCemeteries,
     hotspotDistrictName,

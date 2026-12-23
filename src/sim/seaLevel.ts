@@ -119,9 +119,9 @@ export function isCoastalLowlandTile(tiles: Tile[][], t: Tile | undefined): bool
   return false;
 }
 
-function hasLocalQuayOrCanal(tiles: Tile[][], x: number, y: number): boolean {
-  for (let dy = -1; dy <= 1; dy++) {
-    for (let dx = -1; dx <= 1; dx++) {
+function hasLocalQuayOrCanal(tiles: Tile[][], x: number, y: number, radius = 2): boolean {
+  for (let dy = -radius; dy <= radius; dy++) {
+    for (let dx = -radius; dx <= radius; dx++) {
       const nt = tiles[y + dy]?.[x + dx];
       if (!nt) continue;
       if (
@@ -136,12 +136,61 @@ function hasLocalQuayOrCanal(tiles: Tile[][], x: number, y: number): boolean {
   return false;
 }
 
-export function isTileProtectedFromSeaLevel(tiles: Tile[][], t: Tile): boolean {
-  if (t.structure === 'seawall' || t.structure === 'flood_dam' || t.structure === 'quay' || t.structure === 'canal') {
-    return true;
+/**
+ * Canonical coastal flood & surge shield check shared by Sea Level rise and Coastal Storms:
+ * Flood Dam (r<=8), Poseidon Grand Harbor (r<=6), Seawall (r<=4), Quay/Canal/Footbridge (r<=2),
+ * or >=2 upland watershed forest tiles (r<=4).
+ */
+export function isCoastalTileShielded(
+  tiles: Tile[][],
+  x: number,
+  y: number
+): { protected: boolean; byQuayOrCanal: boolean } {
+  const t = tiles[y]?.[x];
+  if (
+    t &&
+    (t.structure === 'seawall' ||
+      t.structure === 'flood_dam' ||
+      t.structure === 'quay' ||
+      t.structure === 'canal' ||
+      t.structure === 'canal_footbridge')
+  ) {
+    return { protected: true, byQuayOrCanal: true };
   }
-  if (evaluateFloodBarrierShield(tiles, t.x, t.y).protected) return true;
-  return hasLocalQuayOrCanal(tiles, t.x, t.y);
+  if (evaluateFloodBarrierShield(tiles, x, y).protected) {
+    return { protected: true, byQuayOrCanal: true };
+  }
+  if (hasLocalQuayOrCanal(tiles, x, y, 2)) {
+    return { protected: true, byQuayOrCanal: true };
+  }
+  const h = tiles.length;
+  let watershedForests = 0;
+  for (let ny = Math.max(0, y - 4); ny <= Math.min(h - 1, y + 4); ny++) {
+    const row = tiles[ny];
+    if (!row) continue;
+    for (let nx = Math.max(0, x - 4); nx <= Math.min(row.length - 1, x + 4); nx++) {
+      const s = row[nx];
+      if (s.elevation >= 2 && s.terrain === 'forest') {
+        watershedForests++;
+        if (watershedForests >= 2) return { protected: true, byQuayOrCanal: false };
+      }
+    }
+  }
+  for (let ny = Math.max(0, y - 6); ny <= Math.min(h - 1, y + 6); ny++) {
+    const row = tiles[ny];
+    if (!row) continue;
+    for (let nx = Math.max(0, x - 6); nx <= Math.min(row.length - 1, x + 6); nx++) {
+      const s = row[nx];
+      if (s.buildProgress >= 100 && s.structure === 'poseidon_harbor') {
+        return { protected: true, byQuayOrCanal: false };
+      }
+    }
+  }
+  return { protected: false, byQuayOrCanal: false };
+}
+
+export function isTileProtectedFromSeaLevel(tiles: Tile[][], t: Tile): boolean {
+  return isCoastalTileShielded(tiles, t.x, t.y).protected;
 }
 
 /** Local residential desirability penalty near rising seas (0, 4, or 8). */
@@ -193,6 +242,7 @@ export function stepSeaLevelTick(ctx: WorldContext, advanceTick = true): SeaLeve
 
   const floodDams: Coord[] = [];
   const seawalls: Coord[] = [];
+  const harborBreakwaters: Coord[] = [];
   const localBarriers: Coord[] = [];
   const ownedCoastal: Tile[] = [];
 
@@ -207,6 +257,7 @@ export function stepSeaLevelTick(ctx: WorldContext, advanceTick = true): SeaLeve
         localBarriers.push({ x, y });
       } else if (t.buildProgress >= 100) {
         if (t.structure === 'flood_dam') floodDams.push({ x, y });
+        else if (t.structure === 'poseidon_harbor') harborBreakwaters.push({ x, y });
         else if (t.structure === 'seawall') seawalls.push({ x, y });
       }
 
@@ -262,13 +313,17 @@ export function stepSeaLevelTick(ctx: WorldContext, advanceTick = true): SeaLeve
       const b = floodDams[i];
       if (Math.abs(b.x - t.x) <= 8 && Math.abs(b.y - t.y) <= 8) return true;
     }
+    for (let i = 0; i < harborBreakwaters.length; i++) {
+      const b = harborBreakwaters[i];
+      if (Math.abs(b.x - t.x) <= 6 && Math.abs(b.y - t.y) <= 6) return true;
+    }
     for (let i = 0; i < seawalls.length; i++) {
       const b = seawalls[i];
       if (Math.abs(b.x - t.x) <= 4 && Math.abs(b.y - t.y) <= 4) return true;
     }
     for (let i = 0; i < localBarriers.length; i++) {
       const b = localBarriers[i];
-      if (Math.abs(b.x - t.x) <= 1 && Math.abs(b.y - t.y) <= 1) return true;
+      if (Math.abs(b.x - t.x) <= 2 && Math.abs(b.y - t.y) <= 2) return true;
     }
     return false;
   };
@@ -281,7 +336,7 @@ export function stepSeaLevelTick(ctx: WorldContext, advanceTick = true): SeaLeve
 
   for (let i = 0; i < ownedCoastal.length; i++) {
     const t = ownedCoastal[i];
-    if (isProtectedFast(t)) {
+    if (isProtectedFast(t) || isCoastalTileShielded(tiles, t.x, t.y).protected) {
       shieldedCoastalTiles++;
     } else {
       vulnerableCoastalTiles++;

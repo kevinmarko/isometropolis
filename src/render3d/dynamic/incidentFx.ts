@@ -360,8 +360,8 @@ export class IncidentFx {
     cullR: number,
     emitter: DynamicEmitter
   ): void {
-    const incidents = state.incidents;
-    if (!incidents || incidents.length === 0 || cullR <= 0) {
+    const incidents = state.incidents ?? [];
+    if (cullR <= 0) {
       if (this.wasActive) {
         this.alpha.hide();
         this.add.hide();
@@ -403,9 +403,11 @@ export class IncidentFx {
     }
     this.lastIncidents = vis.length;
     if (vis.length === 0) {
-      this.alpha.hide();
-      this.add.hide();
-      this.wasActive = false;
+      if (this.wasActive) {
+        this.alpha.hide();
+        this.add.hide();
+        this.wasActive = false;
+      }
       this.lastParticles = 0;
       return;
     }
@@ -852,5 +854,6 @@ export class IncidentFx {
     this.add.dispose();
     this.info.clear();
     this.responders.clear();
+    this.lastTiles = null;
   }
 }

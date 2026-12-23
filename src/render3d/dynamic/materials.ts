@@ -54,6 +54,7 @@ export function getDynamicVehicleMaterial(): THREE.MeshStandardMaterial {
     shader.uniforms.uTime = getTimeUniform();
     shader.uniforms.uWindowGlow = { value: new THREE.Color('#ffd078') };
     shader.uniforms.uCloud = wx.uCloud;
+    shader.uniforms.uOvercast = wx.uOvercast;
     shader.uniforms.uWet = wx.uWet;
     shader.uniforms.uLightning = wx.uLightning;
     shader.uniforms.uWxSky = wx.uWxSky;
@@ -149,6 +150,7 @@ uniform float uNight;
 uniform float uTime;
 uniform vec3 uWindowGlow;
 uniform float uCloud;
+uniform float uOvercast;
 uniform float uWet;
 uniform float uLightning;
 uniform vec3 uWxSky;
@@ -188,7 +190,7 @@ float dynLum = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
 float dynPaintMask = smoothstep(0.025, 0.09, dynLum);
 float dynBodyMask = dynIsVeh * (1.0 - step(0.05, vEmis)) * dynPaintMask;
 if (dynBodyMask > 0.01) {
-  float dynDay = (1.0 - dynNightOn) * (1.0 - uCloud * 0.55);
+  float dynDay = (1.0 - dynNightOn) * (1.0 - max(uCloud, uOvercast) * 0.55);
   vec3 dynSunW = normalize(vec3(uSideShade.x, 0.62, uSideShade.y));
   vec3 dynSunV = normalize((viewMatrix * vec4(dynSunW, 0.0)).xyz);
   vec3 dynHVec = normalize(dynSunV + dynV);

@@ -80,7 +80,7 @@ const SPECTACLE_BLURB: Readonly<Record<SpectacleKind, string>> = {
   parade: 'Floats march down streets (+12% Tourism, +4 Mood, +5 Mayor Approval)',
   regatta: 'Sailboats race between berths (+22% Tourism, +4 Mood, +4 Mayor Approval)',
   harbor_fireworks: 'Fireworks burst over harbor (+20% Tourism, +6 Mood, +5 Mayor Approval)',
-  drone_show: 'Drones light up a landmark after dark (+32% Tourism, +5 Mood, +6 Mayor Approval)',
+  drone_show: 'Drones light up a landmark after dark (+32% Tourism, +7 Mood, +8 Mayor Approval)',
 };
 
 function spectacleButtonHtml(kind: SpectacleKind, availability: ReturnType<typeof cachedSpectacleAvailability> | null, at: string): string {
@@ -106,9 +106,21 @@ export function spectacleRowHtml(ctx: WorldContext | undefined, civId: number): 
   const yearsUntil = Math.max(0, Math.ceil(py / 4) * 4 - py);
   const preElection = Boolean(ctx && yearsUntil <= 1);
   const buttons = TRIGGERABLE_SPECTACLES.map((k) => spectacleButtonHtml(k, ctx && civ ? cachedSpectacleAvailability(ctx, civId, k, civ.capital?.x, civ.capital?.y) : null, at)).join('');
+  const afterglows = civ?.spectacleAfterglows?.filter((ag) => ag && ag.remainingTicks > 0) ?? [];
+  const afterglowHtml =
+    afterglows.length > 0
+      ? `<div class="insp-k" style="margin-top:6px;">✨ <strong>Active Spectacle Afterglows:</strong> ${afterglows
+          .map((ag) => {
+            const info = EVENT_KIND_INFO[ag.kind];
+            const effMayor = preElection && ag.mayorApprovalBonus > 0 ? Math.min(18, Math.round(ag.mayorApprovalBonus * 1.5)) : ag.mayorApprovalBonus;
+            return `${info.icon} ${esc(info.label)} (${ag.remainingTicks}t · +${ag.tourismBoostPct}% Tour · +${ag.happinessBonus} Mood${effMayor > 0 ? ` · +${effMayor} Mayor${preElection ? ' (×1.5)' : ''}` : ''})`;
+          })
+          .join(' · ')}</div>`
+      : '';
   return `<div class="spectacle-row">
     <div class="slider-header"><h3>🎉 Host a spectacle</h3><span class="insp-k">boosts Tourism, Happiness &amp; Mayor Approval${preElection ? ' (×1.5 Election-Year Approval!)' : ''}</span></div>
     <div class="spectacle-options">${buttons}</div>
+    ${afterglowHtml}
   </div>`;
 }
 

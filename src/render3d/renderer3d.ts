@@ -41,12 +41,13 @@ import { getTerrainMeshCache } from '../render/sprites.ts';
 import { GEO_BLOCKS, GEO_BLOCK_SHIFT, type TerrainMeshCache, type ViewTileCorners } from '../render/terrainMesh.ts';
 import { getCameraRotation } from '../render/isoMath.ts';
 import { computeDayPhaseWeights, computeLightingRig, type DayPhaseWeights, type LightingPhase } from '../render/lighting.ts';
-import { CHUNK, CHUNKS_PER_SIDE, ELEV_UNIT, HIGHWAY_DECK_H, PX_PER_UNIT, ROAD_LIFT, WATER_Y, groundHeightAt, isWaterTile, tileBaseY } from './coords3d.ts';
+import { CHUNK, CHUNKS_PER_SIDE, ELEV_UNIT, HIGHWAY_DECK_H, PX_PER_UNIT, ROAD_LIFT, WATER_Y, computeSeaLevelLift, groundHeightAt, isWaterTile, tileBaseY } from './coords3d.ts';
 import { computeFloodTileLayout } from './floodWater.ts';
 import { StreetGlowLayer } from './streetGlow.ts';
 import { syncIsoCamera } from './isoCamera.ts';
 import { applyViewYaw, visualTowardCameraDirInto } from './cameraTween.ts';
 import { GeoBatch, applyGeoLod } from './geoKit.ts';
+import { markUsedRange } from './instanceUpload.ts';
 import type { ChunkBatches, ChunkBuildContext, ChunkBuilder } from './chunkTypes.ts';
 import {
   bloomBlurCoefficients,
@@ -178,7 +179,9 @@ export function tileSig(t: Tile): number {
         ? 2
         : t.missingUtility === 'job'
           ? 3
-          : 0;
+          : t.missingUtility === 'water'
+            ? 4
+            : 0;
   h = (Math.imul(h, 31) + mu) | 0;
   h = (Math.imul(h, 31) + (t.elevation | 0)) | 0;
   h = (Math.imul(h, 31) + (t.level | 0)) | 0;
@@ -310,9 +313,21 @@ export function tileSig(t: Tile): number {
     (t.hasEncampment ? 1024 : 0) +
     (t.hasTourBusStop ? 2048 : 0) +
     (t.underCanal ? 4096 : 0) +
-    (t.hasWaterfall ? 8192 : 0);
+    (t.hasWaterfall ? 8192 : 0) +
+    (t.cemeteryConsecrated ? 16384 : 0) +
+    (t.cemeteryTransferring ? 32768 : 0) +
+    (t.excavated ? 65536 : 0);
   h = (Math.imul(h, 31) + flags) | 0;
   h = (Math.imul(h, 31) + strSigId(t.parkCapStyle ?? '')) | 0;
+  h = (Math.imul(h, 31) + strSigId(t.ruinKind ?? '')) | 0;
+  if (t.structure === 'cemetery') {
+    const cap = Math.max(120, (t.level || 1) * 400);
+    const fillBucket = (t.cemeteryUsed ?? 0) <= 0 ? 0 : Math.min(3, Math.ceil(((t.cemeteryUsed ?? 0) / cap) * 3));
+    h = (Math.imul(h, 31) + fillBucket) | 0;
+  }
+  if (t.structure === 'homeless_shelter' || t.structure === 'crematorium') {
+    h = (Math.imul(h, 31) + (t.watered === false ? 0 : 1)) | 0;
+  }
   h = (Math.imul(h, 31) + ((t.bridgeGroupId ?? -1) | 0)) | 0;
   h = (Math.imul(h, 31) + ((t.ownerCivId ?? -1) | 0)) | 0;
   return h;
@@ -1559,9 +1574,11 @@ const _mhQuat = new THREE.Quaternion();
 const _mhScale = new THREE.Vector3();
 const _mhNorm = new THREE.Vector3();
 const _mhCol = new THREE.Color();
+const _mhEmpCol = new THREE.Color();
+const _mhWhite = new THREE.Color(0xffffff);
 
 export function buildMiracleHighlightInstances(
-  state: Pick<WorldState, 'tiles' | 'miracleHighlights'>,
+  state: Pick<WorldState, 'tiles' | 'miracleHighlights'> & { seaLevelCm?: number },
   mesh: TerrainMeshCache,
   tileMatrices: Float32Array,
   tileColors: Float32Array,
@@ -1575,6 +1592,7 @@ export function buildMiracleHighlightInstances(
     return { tileCount: 0, ringCount: 0 };
   }
   const tiles = state.tiles;
+  const waterY = WATER_Y + computeSeaLevelLift(state.seaLevelCm);
   let tileCount = 0;
   let ringCount = 0;
 
@@ -1582,9 +1600,9 @@ export function buildMiracleHighlightInstances(
     const cx = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(wx)));
     const cz = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(wz)));
     const t = tiles[cz]?.[cx];
-    if (t && isWaterTile(t)) return WATER_Y;
+    if (t && isWaterTile(t)) return waterY;
     // Natural hills are relief-lifted in 3D; sample the rendered surface so highlights sit on top of it.
-    return Math.max(WATER_Y, terrainSurfaceHeightAt(mesh, tiles, wx, wz));
+    return Math.max(waterY, terrainSurfaceHeightAt(mesh, tiles, wx, wz));
   };
 
   for (let i = 0; i < highlights.length; i++) {
@@ -1651,6 +1669,19 @@ export function buildMiracleHighlightInstances(
       ringColors[cOff + 2] = _mhCol.b;
       ringAlphas[ringCount] = ringAlpha;
       ringCount++;
+      if (mh.empowered && ringCount < MAX_MIRACLE_RINGS) {
+        const pulseScale = rScale * (1.18 + 0.06 * Math.sin((1 - tNorm) * Math.PI * 3));
+        _mhScale.set(pulseScale, 1, pulseScale);
+        _mhMat.compose(_mhPos, _mhQuat, _mhScale);
+        _mhMat.toArray(ringMatrices, ringCount * 16);
+        _mhEmpCol.copy(_mhCol).lerp(_mhWhite, 0.35);
+        const eOff = ringCount * 3;
+        ringColors[eOff] = _mhEmpCol.r;
+        ringColors[eOff + 1] = _mhEmpCol.g;
+        ringColors[eOff + 2] = _mhEmpCol.b;
+        ringAlphas[ringCount] = ringAlpha * 0.65;
+        ringCount++;
+      }
     }
   }
 
@@ -3083,7 +3114,7 @@ void main() {
       transparent: true,
       depthWrite: false,
       depthTest: true,
-      blending: THREE.NormalBlending,
+      blending: softTile ? THREE.NormalBlending : THREE.AdditiveBlending,
       side: THREE.DoubleSide,
       polygonOffset: true,
       polygonOffsetFactor: -3,
@@ -3159,6 +3190,7 @@ void main() {
       uniforms: {
         uTime: getTimeUniform(),
         uNight: getNightUniform(),
+        uDim: getDimUniform(),
         uWet: wx.uWet,
         uRain: this.floodWaterRainUniform,
         uLightning: wx.uLightning,
@@ -3184,6 +3216,7 @@ void main() {
       fragmentShader: `
 uniform float uTime;
 uniform float uNight;
+uniform float uDim;
 uniform float uWet;
 uniform float uRain;
 uniform float uLightning;
@@ -3249,6 +3282,10 @@ void main() {
   }
   float a = rim * (0.50 + 0.16 * rip + 0.12 * splash + 0.08 * meniscus);
   if (a < 0.01) discard;
+  if (uDim > 0.001) {
+    float fdLum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    col = mix(col, vec3(fdLum), uDim * 0.38) * mix(1.0, 0.56, uDim);
+  }
   gl_FragColor = vec4(col, clamp(a, 0.0, 0.88));
 }`,
       transparent: true,
@@ -3315,10 +3352,10 @@ void main() {
     this.floodWaterMesh.count = count;
     this.floodWaterMesh.visible = count > 0;
     if (count > 0) {
-      this.floodWaterMesh.instanceMatrix.needsUpdate = true;
-      if (this.floodWaterNeighborsAttr) this.floodWaterNeighborsAttr.needsUpdate = true;
-      if (this.floodWaterWaterNeighborsAttr) this.floodWaterWaterNeighborsAttr.needsUpdate = true;
-      if (this.floodWaterCornersAttr) this.floodWaterCornersAttr.needsUpdate = true;
+      markUsedRange(this.floodWaterMesh.instanceMatrix, count);
+      if (this.floodWaterNeighborsAttr) markUsedRange(this.floodWaterNeighborsAttr, count);
+      if (this.floodWaterWaterNeighborsAttr) markUsedRange(this.floodWaterWaterNeighborsAttr, count);
+      if (this.floodWaterCornersAttr) markUsedRange(this.floodWaterCornersAttr, count);
     }
   }
 
@@ -3901,6 +3938,10 @@ void main() {
     this.floodWaterMesh?.geometry.dispose();
     (this.floodWaterMesh?.material as THREE.Material | undefined)?.dispose();
     if (this.floodWaterMesh instanceof THREE.InstancedMesh) this.floodWaterMesh.dispose();
+    this.floodWaterTilesRef = null;
+    this.floodWaterNeighborsAttr = null;
+    this.floodWaterWaterNeighborsAttr = null;
+    this.floodWaterCornersAttr = null;
     this.sun.shadow.map?.dispose();
     (this.sun.shadow as { map: THREE.WebGLRenderTarget | null }).map = null;
     this.sunDyn.shadow.map?.dispose();

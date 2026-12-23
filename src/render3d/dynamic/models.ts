@@ -489,10 +489,11 @@ function buildHearse(): THREE.BufferGeometry {
   // Front sloped hood & windshield
   b.taperedBox(0, 0.032, L * 0.34, W * 0.96, L * 0.28, W * 0.88, L * 0.22, 0.006, 0, obsidian);
   b.taperedBox(0, 0.034, L * 0.18, W * 0.88, L * 0.14, W * 0.78, L * 0.1, 0.017, -0.002, WIN_GLASS, { e: 0.32 });
-  // Coach roof & subtle silver landau rails
+  // Coach roof, subtle silver landau rails & roof crest
   b.box(0, 0.053, -L * 0.06, W * 0.86, 0.005, L * 0.68, roof);
   b.box(-W * 0.38, 0.057, -L * 0.1, 0.005, 0.003, L * 0.56, silver);
   b.box(W * 0.38, 0.057, -L * 0.1, 0.005, 0.003, L * 0.56, silver);
+  b.box(0, 0.058, -L * 0.06, 0.012, 0.004, 0.024, silver);
   addHeadAndTailLights(b, W, L * 0.49 + 0.001, -L * 0.49 - 0.001, 0.019, 2.0, 1.8);
   return b.toGeometry();
 }

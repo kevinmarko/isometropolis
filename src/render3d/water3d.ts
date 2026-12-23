@@ -11,7 +11,7 @@ import type { ChunkBuildContext } from './chunkTypes.ts';
 import type { GeoBatch } from './geoKit.ts';
 import { getClimateWaterPalette } from './climatePalettes.ts';
 import { perfOn } from './perf/perfFlags.ts';
-import { CHUNK, WATER_Y, isWaterTile } from './coords3d.ts';
+import { CHUNK, SEA_RISE_MAX_Y, WATER_Y, isWaterTile } from './coords3d.ts';
 import { waterDepthAt } from './terrainField.ts';
 import { getHourUniform, getNightUniform, getSideShadeUniform, getTimeUniform, getWeatherUniforms, patchFocusDim } from './materials3d.ts';
 import { buildReflectionSampler } from './water/shoreReflect.ts';
@@ -268,7 +268,7 @@ export function setWaterWeather(rain: number, overcast: number, swell = 0): void
 export function setWaterSeaRise(seaLevelCm: number): number {
   const norm = Number.isFinite(seaLevelCm) ? Math.min(1, Math.max(0, seaLevelCm / 150)) : 0;
   waterUniforms.uSeaRise.value = norm;
-  return norm * 0.075;
+  return norm * SEA_RISE_MAX_Y;
 }
 
 export function getWaterSeaRise(): number {
@@ -520,7 +520,7 @@ float nBubble = wNoise(vWPos.xz * 8.4 + vec2(-uTime * 0.26, uTime * 0.20));
 float phase = n3 * 6.2831 + nCoast * 3.1415 + vWPos.x * 0.28 + vWPos.z * 0.19;
 float lap = 0.5 + 0.5 * sin(uTime * 0.92 + phase);
 // Crisp shoreline contact froth + organically scalloped breathing swash rim (expands slightly at King Tide / Sea Rise)
-float foamEdge = 0.23 + uSeaRise * 0.14 + 0.17 * lap + (n2 - 0.5) * 0.16 + (nCoast - 0.5) * 0.08;
+float foamEdge = 0.23 + uSeaRise * 0.14 + uWaterSwell * 0.06 + 0.17 * lap + (n2 - 0.5) * 0.16 + (nCoast - 0.5) * 0.08;
 float foamCore = 1.0 - smoothstep(0.02, 0.14 + 0.05 * n2, dep);
 float foamRim = (1.0 - smoothstep(foamEdge - 0.05, foamEdge + 0.04, dep))
   * smoothstep(foamEdge - 0.17, foamEdge - 0.06, dep);

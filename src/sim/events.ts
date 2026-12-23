@@ -741,9 +741,11 @@ export function isTransientKind(kind: CityEventKind): boolean {
   return kind === 'parade' || kind === 'exhibition' || isSpectacleKind(kind);
 }
 
-/** Gold a player-triggered regatta or drone show pays when it ends: a small bonus, well under what it cost. */
+/** Gold a player-triggered harbor fireworks, regatta or drone show pays when it ends: a small bonus, well under what it cost. */
 export function spectacleBonus(kind: CityEventKind, attendance: number): number {
-  return kind === 'drone_show' ? 60 + Math.round(attendance / 50) : 30 + Math.round(attendance / 60);
+  if (kind === 'drone_show') return 60 + Math.round(attendance / 50);
+  if (kind === 'harbor_fireworks') return 40 + Math.round(attendance / 55);
+  return 30 + Math.round(attendance / 60);
 }
 
 export function activeBigCount(ctx: WorldContext): number {
@@ -1041,7 +1043,7 @@ function finish(ctx: WorldContext, ev: CityEvent, cancelled: boolean): void {
     return;
   }
   const baseGold =
-    ev.kind === 'regatta' || ev.kind === 'drone_show'
+    ev.kind === 'regatta' || ev.kind === 'drone_show' || ev.kind === 'harbor_fireworks'
       ? spectacleBonus(ev.kind, ev.attendance)
       : reliefOn(ctx)
         ? Math.max(eventPayout(ev.kind, ev.attendance, 1), 1)
@@ -1181,7 +1183,9 @@ function startParade(ctx: WorldContext, civ: Civilization, anchors: Tile[]): Cit
     if (!startRoad) continue;
     const route = buildParadeRoute(ctx.tiles, civ.id, startRoad, PARADE_MIN_ROUTE, PARADE_MAX_ROUTE, seed + k);
     if (!route) continue;
-    return makeParade(ctx, civ, anchor, route);
+    const ev = makeParade(ctx, civ, anchor, route);
+    ev.spectacleOnly = true;
+    return ev;
   }
   return null;
 }
@@ -1514,7 +1518,11 @@ export function stepEventsTick(ctx: WorldContext): void {
     const holiday = SEASONAL_HOLIDAYS[curSeason];
     rt.pendingHolidaySeason = undefined;
     if (holiday) {
-      const made = triggerCityCelebration(ctx, holiday.title, { parade: holiday.parade, fireworks: holiday.fireworks });
+      const made = triggerCityCelebration(ctx, holiday.title, {
+        parade: holiday.parade,
+        fireworks: holiday.fireworks,
+        spectacleOnly: true,
+      });
       for (const m of made) (rt.celebrationIds ??= new Set()).add(m.id);
       if (made.length > 0) rt.nextHolidayTick = ctx.totalTicks + HOLIDAY_MIN_GAP_TICKS;
     }

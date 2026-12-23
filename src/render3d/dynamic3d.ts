@@ -243,7 +243,7 @@ export class DynamicLayer3D {
           const spec = CONTACT_SHADOW_SPEC[id];
           if (spec) {
             if (spec.air && this.lastStateRef && this.currentMesh) {
-              const groundY = Math.max(WATER_Y, groundHeightAt(this.currentMesh, this.lastStateRef.tiles, x, z));
+              const groundY = Math.max(WATER_Y + this.seaRiseY, groundHeightAt(this.currentMesh, this.lastStateRef.tiles, x, z));
               const sh = computeAirShadow(y - groundY, spec.w * scale, spec.l * scale, spec.alpha);
               this.contactShadows.add(x, groundY + spec.lift, z, dx, 0, dz, sh.w, sh.l, sh.alpha);
             } else if (!spec.air) {

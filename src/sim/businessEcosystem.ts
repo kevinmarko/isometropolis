@@ -178,7 +178,8 @@ export const COMMERCIAL_SOUGHT_COMMODITIES: Partial<Record<StructureType, readon
   emporium: ['automobiles', 'semiconductors', 'manufactured_goods', 'furniture_goods', 'apparel_goods', 'tech_goods'],
   bank: ['manufactured_goods', 'tech_goods'],
   office_tower: ['semiconductors', 'tech_goods', 'processed_food', 'manufactured_goods'],
-  craft_market: ['grain_food', 'processed_food', 'furniture_goods', 'apparel_goods'],
+  gallery_loft: ['furniture_goods', 'apparel_goods', 'tech_goods'],
+  craft_market: ['grain_food', 'processed_food', 'furniture_goods', 'apparel_goods', 'brewed_goods'],
 };
 
 const HOSPITALITY_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
@@ -265,14 +266,16 @@ export function getCommercialSoughtCommodities(st: StructureType): readonly Comm
   return [];
 }
 
-/** True when a civilization has an active domestic Coal Mine supplying coal into the supply chain (never bare stock). */
+/** True when a civilization has an active domestic Coal Mine (or Reserved/Balanced stockpile feed) supplying coal_fuel. */
 export function hasDomesticCoalFeed(
-  civ: Pick<Civilization, 'businessEcosystem'> | undefined
+  civ: Pick<Civilization, 'businessEcosystem' | 'coal' | 'coalTradePolicy'> | undefined
 ): boolean {
   return Boolean(
     civ?.businessEcosystem?.commodityFlows.some(
       (f) => f.commodity === 'coal_fuel' && f.supplierCount > 0
-    )
+    ) ||
+      ((civ?.coalTradePolicy === 'reserve' || civ?.coalTradePolicy === 'balanced') &&
+        (civ?.coal ?? 0) >= 1)
   );
 }
 
@@ -421,7 +424,7 @@ function dockHasFishNearby(tiles: Tile[][], dock: Tile): boolean {
 export function evaluateBusinessEcosystem(
   tiles: Tile[][],
   civ: Pick<Civilization, 'id' | 'era' | 'supplyChainReport' | 'portImports' | 'fishingRate'> &
-    Partial<Pick<Civilization, 'gold'>>,
+    Partial<Pick<Civilization, 'gold' | 'coal' | 'coalTradePolicy' | 'capital'>>,
   ownedTiles?: readonly Tile[]
 ): BusinessEcosystemEvaluation {
   const civTiles: Tile[] = [];
@@ -548,12 +551,13 @@ export function evaluateBusinessEcosystem(
 
     const isCom =
       DIVERSE_COMMERCIAL_STRUCTURES.has(st) ||
+      st === 'gallery_loft' ||
+      st === 'craft_market' ||
       st === 'market' ||
       st === 'tavern' ||
       st === 'bank' ||
       st === 'emporium' ||
       st === 'office_tower' ||
-      st === 'craft_market' ||
       isNightlifeVenue(st);
 
     if (isCom && !vac) {
@@ -590,6 +594,29 @@ export function evaluateBusinessEcosystem(
         const curCap = supplierRemaining.get(pTile) ?? 12;
         supplierRemaining.set(pTile, curCap + importedKinds.length * 6);
       }
+    }
+  }
+
+  let usedStockpileCoalFeed = false;
+  if (
+    (commoditySupplierCounts.get('coal_fuel') ?? 0) === 0 &&
+    (civ.coalTradePolicy === 'reserve' || civ.coalTradePolicy === 'balanced') &&
+    (civ.coal ?? 0) >= 1
+  ) {
+    usedStockpileCoalFeed = true;
+    commoditySupplierCounts.set('coal_fuel', 1);
+    const feedTile =
+      logisticsHubs[0]?.tile ??
+      activePorts[0] ??
+      (civ.capital ? tiles[civ.capital.y]?.[civ.capital.x] : undefined);
+    if (feedTile) {
+      if (!supplierRemaining.has(feedTile)) supplierRemaining.set(feedTile, 6);
+      let coalArr = commoditySuppliersList.get('coal_fuel');
+      if (!coalArr) {
+        coalArr = [];
+        commoditySuppliersList.set('coal_fuel', coalArr);
+      }
+      coalArr.push(feedTile);
     }
   }
 
@@ -746,6 +773,15 @@ export function evaluateBusinessEcosystem(
     processorWeightTotal += pArea;
   }
 
+  if (usedStockpileCoalFeed) {
+    const hasCoalDemand =
+      (commodityBuyerCounts.get('coal_fuel') ?? 0) > 0 ||
+      civTiles.some((t) => isMultiTilePrimary(t) && t.buildProgress >= 80 && t.structure === 'power_plant');
+    if (hasCoalDemand) {
+      civ.coal = Math.max(0, Number(((civ.coal ?? 0) - 1.0).toFixed(2)));
+    }
+  }
+
   // Evaluate Stage 3 commercial businesses: commodity matching + anchor halos + footfall
   let anchorHalosHit = 0;
   let totalHospitalityFootfallPct = 0;
@@ -757,12 +793,13 @@ export function evaluateBusinessEcosystem(
   const maxX = (tiles[0]?.length ?? 0) - 1;
   const isComStructure = (st: StructureType): boolean =>
     DIVERSE_COMMERCIAL_STRUCTURES.has(st) ||
+    st === 'gallery_loft' ||
+    st === 'craft_market' ||
     st === 'market' ||
     st === 'tavern' ||
     st === 'bank' ||
     st === 'emporium' ||
     st === 'office_tower' ||
-    st === 'craft_market' ||
     isNightlifeVenue(st);
 
   for (let i = 0; i < commercials.length; i++) {
@@ -772,6 +809,8 @@ export function evaluateBusinessEcosystem(
     const sought = getCommercialSoughtCommodities(st);
     const connected = tileHasDeliveryAccess(tiles, c) && !c.stockout;
     const stockedLabels: string[] = [];
+    let comOutOfReach = false;
+    let comNoCapacity = false;
 
     for (const want of sought) {
       commodityBuyerCounts.set(want, (commodityBuyerCounts.get(want) ?? 0) + 1);
@@ -780,6 +819,10 @@ export function evaluateBusinessEcosystem(
         if (mRes === 'direct' || mRes === 'hub') {
           commodityLinkedBuyers.set(want, (commodityLinkedBuyers.get(want) ?? 0) + 1);
           stockedLabels.push(COMMODITY_META[want].shortLabel);
+        } else if (mRes === 'no_capacity') {
+          comNoCapacity = true;
+        } else if (mRes === 'out_of_reach') {
+          comOutOfReach = true;
         }
       }
     }
@@ -795,7 +838,10 @@ export function evaluateBusinessEcosystem(
       mult += supplyBoost;
       parts.push(`Stocked: ${stockedLabels.slice(0, 3).join(', ')}${stockedLabels.length > 3 ? ` +${stockedLabels.length - 3}` : ''} (+${Math.round(supplyBoost * 100)}%)`);
     } else if (sought.length > 0) {
-      parts.push(`Seeking ${sought.slice(0, 2).map((k) => COMMODITY_META[k].shortLabel).join(' / ')}`);
+      const wantLbl = sought.slice(0, 2).map((k) => COMMODITY_META[k].shortLabel).join(' / ');
+      if (comNoCapacity) parts.push(`Seeking ${wantLbl} (suppliers at capacity)`);
+      else if (comOutOfReach) parts.push(`Seeking ${wantLbl} (>22t out of reach — add Warehouse/Hub)`);
+      else parts.push(`Seeking ${wantLbl}`);
     }
 
     // Bounded local neighborhood scan (max Chebyshev radius = 6) replaces O(N^2) city-wide scans.

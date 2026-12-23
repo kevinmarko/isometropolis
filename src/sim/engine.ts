@@ -670,6 +670,7 @@ const TRANSIENT_FISH_AND_GAME_FIELDS = {
   gameTakenFood: undefined,
   huntingRate: undefined,
   roomMadeTick: undefined,
+  tourismTileMetrics: undefined,
 } as const;
 
 function cloneCurveTileGeom(g: CurveTileGeom): CurveTileGeom {
@@ -2030,7 +2031,11 @@ export class WorldState implements WorldContext {
   public setTaxRate(civId: number, rate: number): number {
     const c = this.getCiv(civId);
     if (!c) return 9;
-    applyFlatTaxRate(c, rate); // also moves a split R/C/I policy, which is what income reads once it exists
+    const cappedRate =
+      c.concessionTaxCap && c.concessionTaxCap.remainingTicks > 0
+        ? Math.min(rate, c.concessionTaxCap.maxRate)
+        : rate;
+    applyFlatTaxRate(c, cappedRate); // also moves a split R/C/I policy, which is what income reads once it exists
     evaluateCitySystems(this, { reuseBorders: true });
     return c.taxRate;
   }
@@ -2039,6 +2044,14 @@ export class WorldState implements WorldContext {
     const c = this.getCiv(civId);
     if (!c) return false;
     if (!c.ordinances) c.ordinances = createDefaultOrdinances();
+    if (id === 'clean_air' && c.ordinances.clean_air && (c.concessionCleanAirLockTicks ?? 0) > 0) {
+      this.addChronicle(
+        `🌿 Clean Air Control is locked by coalition concession (${c.concessionCleanAirLockTicks} ticks remaining).`,
+        'warn',
+        c.capital ?? undefined
+      );
+      return true;
+    }
     c.ordinances[id] = !c.ordinances[id];
     const state = c.ordinances[id] ? 'enacted' : 'repealed';
     this.addChronicle(
@@ -2098,6 +2111,9 @@ export class WorldState implements WorldContext {
     }
     const histCap = captureForEdit(this, nearElRail ? undefined : scope);
     const nextVal = !Boolean(this.tiles[oy]?.[ox]?.historic ?? t.historic);
+    if (!nextVal && this.tiles[oy]?.[ox]?.structure === 'cemetery' && this.tiles[oy]?.[ox]?.cemeteryConsecrated) {
+      return true;
+    }
     for (let dy = 0; dy < mh; dy++) {
       for (let dx = 0; dx < mw; dx++) {
         const cell = this.tiles[oy + dy]?.[ox + dx];
@@ -2117,9 +2133,13 @@ export class WorldState implements WorldContext {
     const chosen = this.getChosenCiv();
     const res = toggleCemeteryTransferOnTile(this, chosen, x, y);
     if (res.ok) {
+      const clicked = this.tiles[y][x];
+      const ox = clicked.multiTileOrigin ? clicked.multiTileOrigin.x : x;
+      const oy = clicked.multiTileOrigin ? clicked.multiTileOrigin.y : y;
+      this.markTileDirty(ox, oy);
       this.markTileDirty(x, y);
       evaluateCitySystems(this, { reuseBorders: true });
-      this.addChronicle(`🪦 ${res.message}`, 'info', { x, y });
+      this.addChronicle(`🪦 ${res.message}`, 'info', { x: ox, y: oy });
     }
     return res;
   }
@@ -2374,7 +2394,20 @@ export class WorldState implements WorldContext {
   public setTaxPolicy(partial: Partial<TaxPolicy>, civId = this.chosenCivId): TaxPolicy {
     const civ = this.getCiv(civId) ?? this.getChosenCiv();
     const cur = normalizeTaxPolicy(civ.taxPolicy, civ.taxRate ?? 9);
-    civ.taxPolicy = normalizeTaxPolicy({ ...cur, ...partial }, civ.taxRate ?? 9);
+    let next = normalizeTaxPolicy({ ...cur, ...partial }, civ.taxRate ?? 9);
+    if (civ.concessionTaxCap && civ.concessionTaxCap.remainingTicks > 0) {
+      const cap = civ.concessionTaxCap.maxRate;
+      next = normalizeTaxPolicy(
+        {
+          ...next,
+          residentialTaxPct: Math.min(cap, next.residentialTaxPct),
+          commercialTaxPct: Math.min(cap, next.commercialTaxPct),
+          industrialTaxPct: Math.min(cap, next.industrialTaxPct),
+        },
+        civ.taxRate ?? 9
+      );
+    }
+    civ.taxPolicy = next;
     const synced = syncEffectiveTaxRate(civ);
     evaluateCitySystems(this, { reuseBorders: true, reuseSupplyChain: true });
     return synced;
@@ -2550,11 +2583,22 @@ export class WorldState implements WorldContext {
     const civ = this.getCiv(civId);
     if (!civ || !civ.isAlive || civ.mayorTermStatus !== 'mandate') return false;
     if (!(perkId in MANDATE_PERK_DEFS)) return false;
+    const lockedUntil = civ.mayorMandatePerkLockedUntilYear ?? 0;
+    if (civ.mayorMandatePerk === perkId && lockedUntil > this.paceYear) return true;
+    const revisionCost = !this.infiniteMana && lockedUntil > this.paceYear && civ.mayorMandatePerk ? 60 : 0;
+    if (revisionCost > 0) {
+      if (civ.gold < revisionCost) {
+        this.addChronicle(`Need ${revisionCost}🪙 to revise an active Mandate Charter mid-term.`, 'warn', civ.capital ?? undefined);
+        return false;
+      }
+      civ.gold -= revisionCost;
+    }
     civ.mayorMandatePerk = perkId;
+    civ.mayorMandatePerkLockedUntilYear = (Math.floor(Math.max(0, this.paceYear) / 4) + 1) * 4;
     evaluateMayorApproval(this, civ, [], false);
     evaluateCitySystems(this, { reuseBorders: true });
     this.addChronicle(
-      `🏛️ Mandate Perk activated: ${MANDATE_PERK_DEFS[perkId].label} (${MANDATE_PERK_DEFS[perkId].shortLabel}).`,
+      `🏛️ Mandate Perk activated: ${MANDATE_PERK_DEFS[perkId].label} (${MANDATE_PERK_DEFS[perkId].shortLabel})${revisionCost > 0 ? ` (-${revisionCost}🪙 charter fee)` : ''}.`,
       'good',
       civ.capital ?? undefined
     );
@@ -3295,6 +3339,8 @@ export class WorldState implements WorldContext {
         if (t.ownerCivId !== null && t.ownerCivId !== chosenId) return false;
         // Only the raised deck or Big Dig park cap comes down on this click, so the structure/road beneath stays
         if (isViaductOverhead(t, this.tiles) || isHsrDeck(t) || isHighwayOverpass(t) || (t.sunkenHighway && Boolean(t.parkCapStyle))) return true;
+        const prim = t.multiTileOrigin ? this.tiles[t.multiTileOrigin.y]?.[t.multiTileOrigin.x] : t;
+        if (prim?.structure === 'cemetery' && prim.cemeteryConsecrated) return false;
         if (t.structure === 'town_hall' && t.ownerCivId === chosenId) {
           // Counted fresh each time: a drag that clears one hall must not then clear the last.
           let ownHalls = 0;
@@ -4969,11 +5015,22 @@ export class WorldState implements WorldContext {
     if (patch.name !== undefined && patch.name.trim()) {
       line.name = patch.name.trim().slice(0, 32);
     }
-    if (patch.color !== undefined) {
+    if (patch.color !== undefined && /^#[0-9a-fA-F]{6}$/.test(patch.color)) {
       line.color = patch.color;
     }
     if (patch.cabins !== undefined && Number.isFinite(patch.cabins)) {
-      line.cabins = Math.max(spec.minCabins, Math.min(spec.maxCabins, Math.round(patch.cabins)));
+      const nextCabins = Math.max(spec.minCabins, Math.min(spec.maxCabins, Math.round(patch.cabins)));
+      if (nextCabins > line.cabins && !this.infiniteMana) {
+        const added = nextCabins - line.cabins;
+        const addCost = added * 12;
+        const chosen = this.getChosenCiv();
+        if (chosen.gold < addCost) {
+          this.addChronicle(`Need ${addCost}🪙 to add ${added} aerial cabin${added > 1 ? 's' : ''}.`, 'warn', line.from);
+          return false;
+        }
+        chosen.gold -= addCost;
+      }
+      line.cabins = nextCabins;
     }
     if (patch.capacityLevel !== undefined && Number.isFinite(patch.capacityLevel)) {
       line.capacityLevel = Math.max(1, Math.min(MAX_TRANSIT_CAPACITY_LEVEL, Math.round(patch.capacityLevel))) as
@@ -5633,6 +5690,16 @@ export class WorldState implements WorldContext {
     for (const civ of this.civs) {
       if (!civ.isAlive) continue;
       tickSpectacleAfterglows(civ);
+      if ((civ.confidenceVoteCooldown ?? 0) > 0) {
+        civ.confidenceVoteCooldown = Math.max(0, (civ.confidenceVoteCooldown ?? 0) - 1);
+      }
+      if (civ.concessionTaxCap && civ.concessionTaxCap.remainingTicks > 0) {
+        const rem = civ.concessionTaxCap.remainingTicks - 1;
+        civ.concessionTaxCap = rem > 0 ? { ...civ.concessionTaxCap, remainingTicks: rem } : null;
+      }
+      if ((civ.concessionCleanAirLockTicks ?? 0) > 0) {
+        civ.concessionCleanAirLockTicks = Math.max(0, (civ.concessionCleanAirLockTicks ?? 0) - 1);
+      }
       if (civ.deityAspect) {
         const tier = this.computeDeityPerkTier(civ);
         civ.deityPerkTier = Math.max(civ.deityPerkTier ?? 1, tier);
@@ -5889,7 +5956,7 @@ export class WorldState implements WorldContext {
     evaluateCitySystems(this, { reuseBorders: true });
     return {
       ok: true,
-      message: `🏺 Swapped ${res.given.name} for ${res.received.name} (+6 Trust)!`,
+      message: `🏺 Swapped ${res.given.name} for ${res.received.name} (+4 Trust)!`,
     };
   }
 
@@ -12640,6 +12707,19 @@ export class WorldState implements WorldContext {
           typeof c.promisesBroken === 'number' && Number.isFinite(c.promisesBroken)
             ? Math.max(0, Math.floor(c.promisesBroken))
             : 0,
+        confidenceVoteCooldown:
+          typeof c.confidenceVoteCooldown === 'number' && Number.isFinite(c.confidenceVoteCooldown)
+            ? Math.max(0, Math.floor(c.confidenceVoteCooldown))
+            : 0,
+        concessionTaxCap: c.concessionTaxCap ? { ...c.concessionTaxCap } : undefined,
+        concessionCleanAirLockTicks:
+          typeof c.concessionCleanAirLockTicks === 'number' && Number.isFinite(c.concessionCleanAirLockTicks)
+            ? Math.max(0, Math.floor(c.concessionCleanAirLockTicks))
+            : 0,
+        mayorMandatePerkLockedUntilYear:
+          typeof c.mayorMandatePerkLockedUntilYear === 'number' && Number.isFinite(c.mayorMandatePerkLockedUntilYear)
+            ? Math.max(0, Math.floor(c.mayorMandatePerkLockedUntilYear))
+            : 0,
         spectacleAfterglows: Array.isArray(c.spectacleAfterglows)
           ? c.spectacleAfterglows.map((ag) => ({ ...ag }))
           : undefined,
@@ -12726,6 +12806,13 @@ export class WorldState implements WorldContext {
             })),
           }
         : null,
+      pendingDilemmas: this.pendingDilemmas.map((d) => ({
+        ...d,
+        choices: d.choices.map((ch) => ({
+          ...ch,
+          factionDeltas: ch.factionDeltas ? { ...ch.factionDeltas } : undefined,
+        })),
+      })),
       resolvedDilemmaIds: [...this.resolvedDilemmaIds],
       rivalNews: this.rivalNews ? JSON.parse(JSON.stringify(this.rivalNews)) : undefined,
       serviceCapacityRules: 1,
@@ -13177,6 +13264,31 @@ export class WorldState implements WorldContext {
           typeof c.promisesBroken === 'number' && Number.isFinite(c.promisesBroken)
             ? Math.max(0, Math.floor(c.promisesBroken))
             : 0,
+        confidenceVoteCooldown:
+          typeof c.confidenceVoteCooldown === 'number' && Number.isFinite(c.confidenceVoteCooldown)
+            ? Math.max(0, Math.floor(c.confidenceVoteCooldown))
+            : 0,
+        concessionTaxCap:
+          c.concessionTaxCap &&
+          typeof c.concessionTaxCap === 'object' &&
+          typeof c.concessionTaxCap.remainingTicks === 'number' &&
+          Number.isFinite(c.concessionTaxCap.remainingTicks) &&
+          c.concessionTaxCap.remainingTicks > 0 &&
+          typeof c.concessionTaxCap.maxRate === 'number' &&
+          Number.isFinite(c.concessionTaxCap.maxRate)
+            ? {
+                maxRate: Math.max(4, Math.min(16, Math.round(c.concessionTaxCap.maxRate))),
+                remainingTicks: Math.max(1, Math.min(24, Math.floor(c.concessionTaxCap.remainingTicks))),
+              }
+            : undefined,
+        concessionCleanAirLockTicks:
+          typeof c.concessionCleanAirLockTicks === 'number' && Number.isFinite(c.concessionCleanAirLockTicks)
+            ? Math.max(0, Math.floor(c.concessionCleanAirLockTicks))
+            : 0,
+        mayorMandatePerkLockedUntilYear:
+          typeof c.mayorMandatePerkLockedUntilYear === 'number' && Number.isFinite(c.mayorMandatePerkLockedUntilYear)
+            ? Math.max(0, Math.floor(c.mayorMandatePerkLockedUntilYear))
+            : 0,
         spectacleAfterglows: Array.isArray(c.spectacleAfterglows)
           ? c.spectacleAfterglows
               .filter((ag) => ag && typeof ag.kind === 'string' && ag.remainingTicks > 0)
@@ -13322,9 +13434,12 @@ export class WorldState implements WorldContext {
               al.fareTier === 'free' || al.fareTier === 'premium' || al.fareTier === 'standard'
                 ? al.fareTier
                 : 'standard';
+            const pal = AERIAL_COLORS[kind] ?? AERIAL_COLORS.gondola;
+            const color = typeof al.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(al.color) ? al.color : pal[0];
             return {
               ...al,
               kind,
+              color,
               cabins,
               fareTier,
               capacityLevel: capLv,
@@ -13387,7 +13502,19 @@ export class WorldState implements WorldContext {
           })),
         }
       : null;
-    this.pendingDilemmas = this.activeDilemma ? [this.activeDilemma] : [];
+    if (Array.isArray(snap.pendingDilemmas) && snap.pendingDilemmas.length > 0) {
+      this.pendingDilemmas = snap.pendingDilemmas.map((d) => ({
+        ...d,
+        choices: d.choices.map((ch) => ({
+          ...ch,
+          goldCost: ch.goldCost ?? LEGACY_CLASSIC_DILEMMA_GOLD_COST[ch.id],
+          factionDeltas: ch.factionDeltas ? { ...ch.factionDeltas } : undefined,
+        })),
+      }));
+      this.activeDilemma = this.pendingDilemmas[0] ?? null;
+    } else {
+      this.pendingDilemmas = this.activeDilemma ? [this.activeDilemma] : [];
+    }
     this.resolvedDilemmaIds = Array.isArray(snap.resolvedDilemmaIds)
       ? [...snap.resolvedDilemmaIds]
       : [];
@@ -13467,6 +13594,10 @@ export class WorldState implements WorldContext {
     }
     for (const tl of this.transitLines) {
       const m = /(\d+)$/.exec(tl.id);
+      if (m) maxId = Math.max(maxId, Number(m[1]) + 1);
+    }
+    for (const al of this.aerialLines) {
+      const m = /(\d+)$/.exec(al.id);
       if (m) maxId = Math.max(maxId, Number(m[1]) + 1);
     }
     for (const civ of this.civs) {
@@ -13782,6 +13913,7 @@ export class WorldState implements WorldContext {
       victory: this.victory,
       borderConnections: this.borderConnections,
       activeDilemma: this.activeDilemma,
+      pendingDilemmas: this.pendingDilemmas,
       resolvedDilemmaIds: this.resolvedDilemmaIds,
       // Rival-news bookkeeping (what was already announced). Plain JSON; older saves lack it and start fresh.
       rivalNews: this.rivalNews,

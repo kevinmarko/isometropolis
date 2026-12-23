@@ -206,7 +206,7 @@ describe('Wave 4 R2 — Tourism, Archaeology & Nightlife Economy (F6–F10)', ()
     );
     expect(world.tiles[58][71].excavated).toBe(true);
 
-    // 3) Territory expansion onto unowned ancient ruins uncovers ruins relic
+    // 3) Territory expansion onto unowned ancient ruins brings them under player stewardship (Fund Dig vs Preserve Park)
     const ruinTile = world.tiles[60][68];
     ruinTile.structure = 'ruins';
     ruinTile.ownerCivId = null;
@@ -214,6 +214,9 @@ describe('Wave 4 R2 — Tourism, Archaeology & Nightlife Economy (F6–F10)', ()
     ruinTile.excavated = undefined;
     recalculateTerritories(world);
     expect(ruinTile.ownerCivId).toBe(civId);
+    expect(ruinTile.excavated).toBeUndefined();
+    civ.gold = Math.max(civ.gold, 100);
+    expect(world.fundRuinsDig(68, 60).ok).toBe(true);
     expect(ruinTile.excavated).toBe(true);
     expect(civ.archaeology?.artifacts.some((a) => a.source === 'ruins')).toBe(true);
 

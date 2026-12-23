@@ -2460,16 +2460,16 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
         if (al.ownerCivId !== civ.id) continue;
         const tA = tiles[al.from.y]?.[al.from.x];
         const tB = tiles[al.to.y]?.[al.to.x];
-        if (!tA || !tB || tA.buildProgress < 80 || tB.buildProgress < 80) continue;
-        if (tA.powered === false || tB.powered === false) continue;
-        if (al.windHold) {
+        if (!tA || !tB || tA.buildProgress < 80 || tB.buildProgress < 80 || tA.powered === false || tB.powered === false || al.windHold) {
           al.riders = 0;
           al.fareRevenue = 0;
+          al.operatingCost = 0;
           al.peakLoadPct = 0;
           al.overcrowded = false;
           al.headwayMin = 0;
           continue;
         }
+        const modeSpec = AERIAL_MODE_SPECS[al.kind] ?? AERIAL_MODE_SPECS.gondola;
         const vLine: TransitLine = {
           id: al.id,
           civId: civ.id,
@@ -2485,9 +2485,8 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
           stops: [],
         };
         aerialVirtualMap.set(vLine.id, al);
-        const econ = evaluateTransitLineEconomics(vLine, econCtx);
+        const econ = evaluateTransitLineEconomics(vLine, { ...econCtx, capacityOverride: modeSpec.capPerCabin } as Parameters<typeof evaluateTransitLineEconomics>[1]);
         const li = buildLineInfo(vLine, econ, nightMods.isNight, tiles);
-        const modeSpec = AERIAL_MODE_SPECS[al.kind] ?? AERIAL_MODE_SPECS.gondola;
         li.minPerTile = modeSpec.minutesPerTile;
         pLines.push(li);
       }
@@ -3622,6 +3621,14 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
       if (line.mode === 'freight_rail' || line.serviceKind === 'freight') continue;
       transitRidership += econ.effectiveRiders;
       rawTransitFareGold += econ.fareRevenue;
+    }
+    for (const al of state.aerialLines ?? []) {
+      if (al.ownerCivId !== civ.id) continue;
+      rawTransitUpkeepGold += al.operatingCost ?? 0;
+      if (!al.windHold) {
+        transitRidership += al.riders ?? 0;
+        rawTransitFareGold += al.fareRevenue ?? 0;
+      }
     }
     const transitFareGold = Number(rawTransitFareGold.toFixed(1));
     const transitUpkeepGold = Number(rawTransitUpkeepGold.toFixed(1));

@@ -111,6 +111,31 @@ function pipelineHtml(sp: SpatialSupplyChainReport): string {
   </div>`;
 }
 
+function resourcePolicyHtml(civ: Civilization, eco?: BusinessEcosystemReport): string {
+  const coalLinked = hasDomesticCoalFeed(civ);
+  const fuelLinked = hasRefinedFuelSupply(civ);
+  const foodLinked = Boolean(eco?.commodityFlows.some((f) => f.commodity === 'fresh_seafood_game' && f.supplierCount > 0));
+  const coalPolicy = civ.coalTradePolicy ?? 'export';
+  const oilPolicy = civ.oilTradePolicy ?? 'export';
+  const policyBtns = (res: 'coal' | 'oil', cur: string) =>
+    (['export', 'balanced', 'reserve'] as const)
+      .map(
+        (p) =>
+          `<button type="button" class="${cur === p ? 'primary-btn' : 'mini-btn'}" data-resource-policy="${res}:${p}" aria-pressed="${cur === p}">${p === 'export' ? 'Export' : p === 'balanced' ? 'Balanced (40t floor)' : 'Reserve'}</button>`
+      )
+      .join('');
+  return `<div class="insp-k" style="margin-top:6px;">
+    Resource Logistics:
+    <span class="supply-badge ${coalLinked ? 'supply-ok' : ''}">⛏️ Coal→Steel &amp; Power ${coalLinked ? '+12% MW' : 'Idle'}</span>
+    <span class="supply-badge ${fuelLinked ? 'supply-ok' : ''}">⛽ Refined Oil→Air &amp; Freight ${fuelLinked ? '+10–15% Yield' : 'Idle'}</span>
+    <span class="supply-badge ${foodLinked ? 'supply-ok' : ''}">🐟 Fish &amp; Game→Markets ${foodLinked ? 'Active' : 'Idle'}</span>
+  </div>
+  <div class="hud-toolbar" style="flex-wrap:wrap;gap:6px;margin-top:6px;">
+    <span class="insp-k">⛏️ Coal:</span>${policyBtns('coal', coalPolicy)}
+    <span class="insp-k" style="margin-left:8px;">⛽ Oil:</span>${policyBtns('oil', oilPolicy)}
+  </div>`;
+}
+
 function ecosystemHtml(eco: BusinessEcosystemReport, civ?: Civilization): string {
   const activeFlows = eco.commodityFlows.filter((f) => f.supplierCount > 0 || f.buyerCount > 0);
   const flowCells =
@@ -127,28 +152,7 @@ function ecosystemHtml(eco: BusinessEcosystemReport, civ?: Civilization): string
           })
           .join('')
       : '<p class="city-subhint">Build specialized processors (Food Plant, Brewery, Furniture Mill, Textile Plant, Electronics Plant, Steel Mill, Auto Plant, Pharma Lab, Semiconductor Fab) &amp; shops (Bistro, Grocer, Taproom, Boutique, Department Store) to activate commodity trade links.</p>';
-  const coalLinked = hasDomesticCoalFeed(civ);
-  const fuelLinked = hasRefinedFuelSupply(civ);
-  const foodLinked = eco.commodityFlows.some((f) => f.commodity === 'fresh_seafood_game' && f.supplierCount > 0);
-  const coalPolicy = civ?.coalTradePolicy ?? 'export';
-  const oilPolicy = civ?.oilTradePolicy ?? 'export';
-  const policyBtns = (res: 'coal' | 'oil', cur: string) =>
-    (['export', 'balanced', 'reserve'] as const)
-      .map(
-        (p) =>
-          `<button type="button" class="${cur === p ? 'primary-btn' : 'mini-btn'}" data-resource-policy="${res}:${p}" aria-pressed="${cur === p}">${p === 'export' ? 'Export' : p === 'balanced' ? 'Balanced (40t floor)' : 'Reserve'}</button>`
-      )
-      .join('');
-  const resourceStrip = `<div class="insp-k" style="margin-top:6px;">
-    Resource Logistics:
-    <span class="supply-badge ${coalLinked ? 'supply-ok' : ''}">⛏️ Coal→Steel &amp; Power ${coalLinked ? '+12% MW' : 'Idle'}</span>
-    <span class="supply-badge ${fuelLinked ? 'supply-ok' : ''}">⛽ Refined Oil→Air &amp; Freight ${fuelLinked ? '+10–15% Yield' : 'Idle'}</span>
-    <span class="supply-badge ${foodLinked ? 'supply-ok' : ''}">🐟 Fish &amp; Game→Markets ${foodLinked ? 'Active' : 'Idle'}</span>
-  </div>
-  <div class="hud-toolbar" style="flex-wrap:wrap;gap:6px;margin-top:6px;">
-    <span class="insp-k">⛏️ Coal:</span>${policyBtns('coal', coalPolicy)}
-    <span class="insp-k" style="margin-left:8px;">⛽ Oil:</span>${policyBtns('oil', oilPolicy)}
-  </div>`;
+  const resourceStrip = civ ? resourcePolicyHtml(civ, eco) : '';
   const logisticsNote =
     (eco.hubRelayedCount ?? 0) > 0 || (eco.outOfReachCount ?? 0) > 0 || (eco.capacityShortfallCount ?? 0) > 0
       ? ` · Hub Relays <strong>${eco.hubRelayedCount ?? 0}</strong> · Out of Reach <strong>${eco.outOfReachCount ?? 0}</strong> · Cap Shortfall <strong>${eco.capacityShortfallCount ?? 0}</strong>`
@@ -221,7 +225,7 @@ export function renderSupplyChain(sp: SpatialSupplyChainReport, eco?: BusinessEc
     sp.districtStatuses.length > 0
       ? `<div class="regional-grid supply-districts">${sp.districtStatuses.map(districtHtml).join('')}</div>`
       : '<p class="city-subhint">Paint Named Districts (🗺️ District+) to see supply status for each neighborhood.</p>';
-  const ecoBlock = eco ? ecosystemHtml(eco, civ) : '';
+  const ecoBlock = eco ? ecosystemHtml(eco, civ) : civ ? resourcePolicyHtml(civ) : '';
   const contractsBlock = civ ? contractsAndImportsHtml(civ) : '';
   return `<div class="slider-header">
       <h3>📦 Spatial Supply Chain: are my shops stocked?</h3>

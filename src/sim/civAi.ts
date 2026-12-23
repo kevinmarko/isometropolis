@@ -16,7 +16,7 @@ import { MUNICIPAL_UNIT_CAP, takeHealthDrain } from './emergencyResponse.ts'; //
 import { findWaterTaxiNetwork } from './canalsAndFlood.ts';
 import { SUPPLY_CHAINS } from './exportContracts.ts';
 import { getActiveDisasterModifiers } from './telegraphedDisasters.ts';
-import { deathcareHealthPenalty } from './deathcare.ts';
+import { deathcareHealthPenalty, hasDeathcareRoadAccess } from './deathcare.ts';
 import { getMayorMandateModifiers } from './mayor.ts';
 import { emergentTraitEffects } from './emergentTraits.ts';
 import { hpVisualCrossed } from './war/damageBucket.ts';
@@ -1925,8 +1925,13 @@ export function processZonesForCiv(
         if (!hasDirectRoadFrontage(ctx, x, y)) {
           // A burned building's back cells have no frontage and can never be a standalone lot, so they would stay
           // ruins forever. Once cleared they are an ordinary mid-block yard (and can still be absorbed into a
-          // road-facing multi-tile building). The roll keeps the rubble visible for a few ticks first.
-          if (t.structure === 'ruins' && hashedRoll(x, y, ctx.totalTicks, 91) < 0.25) {
+          // road-facing multi-tile building). Keep Archaeological Parks & historic ruins strictly protected.
+          if (
+            t.structure === 'ruins' &&
+            t.ruinKind !== 'archaeological_park' &&
+            !t.historic &&
+            hashedRoll(x, y, ctx.totalTicks, 91) < 0.25
+          ) {
             if (!t.excavated) excavateRuinsTile(ctx, civ, t);
             t.ruinArtifactSeed = undefined;
             t.ruinKind = undefined;
@@ -1936,6 +1941,9 @@ export function processZonesForCiv(
             t.maxHp = 0;
             ctx.markTileDirty?.(x, y);
           }
+          continue;
+        }
+        if (t.structure === 'ruins' && (t.ruinKind === 'archaeological_park' || t.historic)) {
           continue;
         }
         if (zoneDemand >= 5) {
@@ -2125,6 +2133,7 @@ export function processZonesForCiv(
               cell.zone !== t.zone ||
               cell.zoneDensity !== t.zoneDensity ||
               cell.elevation !== t.elevation ||
+              (cell.structure === 'ruins' && (cell.ruinKind === 'archaeological_park' || cell.historic)) ||
               (cell.structure !== 'none' && cell.structure !== 'ruins') ||
               isElevatedDeckOverhead(cell, ctx.tiles) ||
               isMultiTile(cell) ||
@@ -2180,6 +2189,9 @@ export function processZonesForCiv(
     for (let dy = 0; dy < chosenH; dy++) {
       for (let dx = 0; dx < chosenW; dx++) {
         const cell = ctx.tiles[chosenOy + dy][chosenOx + dx];
+        if (cell.structure === 'ruins' && (cell.ruinKind === 'archaeological_park' || cell.historic)) {
+          continue;
+        }
         if (cell.structure === 'ruins' && !cell.excavated) {
           excavateRuinsTile(ctx, civ, cell);
         }
@@ -2879,14 +2891,15 @@ export function recalculateTerritories(ctx: WorldContext): void {
       // A Viaduct Station is a marker, not a building, but it claims land like a train station so it never drops out
       // of the rail network when it stands between stations (see isViaductStation).
       const halt = t.viaductHalt === true;
-      const hasBuilding = (t.structure !== 'none' && t.structure !== 'ruins') || halt;
+      const isArchPark = t.structure === 'ruins' && t.ruinKind === 'archaeological_park';
+      const hasBuilding = (t.structure !== 'none' && (t.structure !== 'ruins' || isArchPark)) || halt;
       const hasZone = t.zone !== 'none';
       if ((!hasBuilding && !hasZone) || tileOwnerId === null || deadCivIds.has(tileOwnerId)) {
         continue;
       }
       const rad = hasBuilding
         ? Math.max(
-            t.structure !== 'none' && t.structure !== 'ruins' ? STRUCTURE_DEFS[t.structure].territoryRadius : 0,
+            isArchPark ? 2 : t.structure !== 'none' && t.structure !== 'ruins' ? STRUCTURE_DEFS[t.structure].territoryRadius : 0,
             halt ? STRUCTURE_DEFS.train_station.territoryRadius : 0
           )
         : 2;
@@ -2923,7 +2936,7 @@ export function recalculateTerritories(ctx: WorldContext): void {
     const x = idx - y * MAP_SIZE;
     const t = tiles[y][x];
     if (
-      ((t.structure !== 'none' && t.structure !== 'ruins') || t.zone !== 'none' || t.viaductHalt === true) &&
+      ((t.structure !== 'none' && (t.structure !== 'ruins' || t.ruinKind === 'archaeological_park')) || t.zone !== 'none' || t.viaductHalt === true) &&
       t.ownerCivId !== null &&
       !deadCivIds.has(t.ownerCivId)
     ) {
@@ -2937,7 +2950,8 @@ export function recalculateTerritories(ctx: WorldContext): void {
         t.zone = 'none';
         t.zoneDensity = 1;
       }
-      if (t.structure === 'ruins' && !t.excavated && nextOwner !== null) {
+      // AI civs auto-excavate newly claimed ruins for relic swap diversity; players actively choose Fund Dig vs Preserve Park.
+      if (t.structure === 'ruins' && !t.excavated && nextOwner !== null && nextOwner !== ctx.chosenCivId) {
         const claimCiv = ctx.getCiv(nextOwner);
         if (claimCiv) excavateRuinsTile(ctx, claimCiv, t);
       }
@@ -4802,7 +4816,8 @@ function computeRawYields(
     ((civ.id === ctx.chosenCivId ? 2.5 : 0) + structureFaith) *
     deityMods.faithRateMult *
     factionMods.faithMult *
-    charterMods.faithMult;
+    charterMods.faithMult *
+    getMayorMandateModifiers(civ).faithMult;
   // Coal Mines: a flat load from each seam that still has coal (no staffing or power factor), never more than the seam
   // holds. A city from before coal existed has no stockpile to add it to, so it digs nothing, and only the player's
   // city digs at all (see civMinesCoal).
@@ -5093,6 +5108,14 @@ export function computeEconomyBreakdown(
     if (!r.active) continue;
     if (r.fromCivId === civ.id) tradeGold += r.goldPerTick;
     else if (r.toCivId === civ.id && r.toCivId !== r.fromCivId) tradeGold += r.goldPerTick * 0.65;
+    if (r.fromCivId === civ.id || r.toCivId === civ.id) {
+      const otherId = r.fromCivId === civ.id ? r.toCivId : r.fromCivId;
+      const st = civ.diplomacyStandings?.[otherId];
+      const otherNet = ctx.seaLevelReport?.byCiv?.[otherId]?.netCarbonPerTick ?? 0;
+      if (st?.carbonTariffActive && otherNet > 0) {
+        tradeGold += r.goldPerTick * Math.min(0.2, otherNet * 0.03);
+      }
+    }
   }
 
   const sys = sysOpt ?? evaluateCitySystems(ctx).get(civ.id) ?? createEmptyReport(ctx, civ);
@@ -8288,10 +8311,28 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
   const tradeGoldByCiv = new Map<number, number>();
   for (const r of ctx.tradeRoutes) {
     if (!r.active) continue;
-    tradeGoldByCiv.set(r.fromCivId, (tradeGoldByCiv.get(r.fromCivId) ?? 0) + r.goldPerTick);
+    let fromGain = r.goldPerTick;
+    let toGain = r.toCivId !== r.fromCivId ? r.goldPerTick * 0.65 : 0;
     if (r.toCivId !== r.fromCivId) {
-      tradeGoldByCiv.set(r.toCivId, (tradeGoldByCiv.get(r.toCivId) ?? 0) + r.goldPerTick * 0.65);
+      const fromCiv = ctx.getCiv(r.fromCivId);
+      const toCiv = ctx.getCiv(r.toCivId);
+      const netFrom = ctx.seaLevelReport?.byCiv?.[r.fromCivId]?.netCarbonPerTick ?? 0;
+      const netTo = ctx.seaLevelReport?.byCiv?.[r.toCivId]?.netCarbonPerTick ?? 0;
+      if (fromCiv?.diplomacyStandings?.[r.toCivId]?.carbonTariffActive && netTo > 0) {
+        if (netFrom < netTo) {
+          fromGain += r.goldPerTick * Math.min(0.25, netTo * 0.03);
+        }
+        toGain *= Math.max(0.65, 1 - Math.min(0.35, netTo * 0.05));
+      }
+      if (toCiv?.diplomacyStandings?.[r.fromCivId]?.carbonTariffActive && netFrom > 0) {
+        if (netTo < netFrom) {
+          toGain += r.goldPerTick * Math.min(0.25, netFrom * 0.03);
+        }
+        fromGain *= Math.max(0.65, 1 - Math.min(0.35, netFrom * 0.05));
+      }
+      tradeGoldByCiv.set(r.toCivId, (tradeGoldByCiv.get(r.toCivId) ?? 0) + toGain);
     }
+    tradeGoldByCiv.set(r.fromCivId, (tradeGoldByCiv.get(r.fromCivId) ?? 0) + fromGain);
   }
 
   syncMultiTileProgressAndLevels(ctx, multiTilePrimaryList);
@@ -8545,7 +8586,8 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
         yields.structureFaith *
           deityMods.faithRateMult *
           factionMods.faithMult *
-          charterMods.faithMult
+          charterMods.faithMult *
+          getMayorMandateModifiers(civ).faithMult
       );
     }
 
@@ -8728,16 +8770,23 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
       (t) => t.structure === 'hospital',
       stat.hospitals > 0 && (civ.population >= 18 || stat.plaguedTiles > 0) ? Math.min(2, stat.hospitals) : 0
     );
+    const activeDeathcareSites = civStructTiles.filter(
+      (t) =>
+        t.ownerCivId === civ.id &&
+        t.buildProgress >= 100 &&
+        isMultiTilePrimary(t) &&
+        hasDeathcareRoadAccess(ctx.tiles, t) &&
+        ((t.structure === 'cemetery' && !t.cemeteryConsecrated) ||
+          (t.structure === 'crematorium' && Boolean(t.powered && t.watered)))
+    ).length;
     spawnFleetVehicle(
       'hearse',
       (t) =>
         isMultiTilePrimary(t) &&
-        Boolean(t.roadConnected) &&
+        hasDeathcareRoadAccess(ctx.tiles, t) &&
         ((t.structure === 'cemetery' && !t.cemeteryConsecrated) ||
           (t.structure === 'crematorium' && Boolean(t.powered && t.watered))),
-      stat.cemeteries + stat.crematoria > 0 && civ.population >= 60
-        ? Math.min(4, stat.cemeteries + stat.crematoria)
-        : 0
+      activeDeathcareSites > 0 && civ.population >= 60 ? Math.min(4, activeDeathcareSites) : 0
     );
     const compactorDepots = stat.recyclingCenters + stat.compostYards;
     const heavyWasteSites = heavyWasteSiteCount(civ);

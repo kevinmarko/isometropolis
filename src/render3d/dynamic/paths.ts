@@ -4,7 +4,7 @@
  */
 import { MAP_SIZE, Tile, getElRailCurveGeom, getRailCurveGeom } from '../../types.ts';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
-import { HIGHWAY_DECK_H, ROAD_LIFT, WATER_Y, groundHeightAt, isWaterTile, tileBaseY } from '../coords3d.ts';
+import { HIGHWAY_DECK_H, ROAD_LIFT, SEA_RISE_MAX_Y, WATER_Y, groundHeightAt, isWaterTile, tileBaseY } from '../coords3d.ts';
 import { resolveBuildingFootprint, resolveStationElevationMode } from '../../sim/stationAlignment.ts';
 import { getRoadDeckHeightAt } from '../roads/splines.ts';
 import { overpassLift } from '../roads/overpassGeometry.ts';
@@ -62,7 +62,7 @@ export function sampleWorldHeight(
       res.y = tileBaseY(t) + 0.016;
       return res;
     }
-    res.y = WATER_Y + getWaterSeaRise() * 0.075;
+    res.y = WATER_Y + getWaterSeaRise() * SEA_RISE_MAX_Y;
     return res;
   }
 
@@ -84,7 +84,7 @@ export function sampleWorldHeight(
     t.structure !== 'drawbridge' &&
     !t.elevatedDeck
   ) {
-    res.y = WATER_Y + getWaterSeaRise() * 0.075;
+    res.y = WATER_Y + getWaterSeaRise() * SEA_RISE_MAX_Y;
     return res;
   }
 

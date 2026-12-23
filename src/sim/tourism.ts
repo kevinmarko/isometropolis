@@ -945,28 +945,47 @@ export function swapRelicWithCiv(
   let received = takeId ? archB.artifacts.find((a) => a.id === takeId) : undefined;
   if (!received) {
     received =
-      archB.artifacts.find((a) => countsA.get(a.theme) === 1) ??
-      archB.artifacts.find((a) => (countsB.get(a.theme) ?? 0) !== 2) ??
+      archB.artifacts.find((a) => countsA.get(a.theme) === 1 || countsA.get(a.theme) === 2) ??
+      archB.artifacts.find((a) => (countsB.get(a.theme) ?? 0) < 2) ??
       archB.artifacts[0];
   }
   let given = giveId ? archA.artifacts.find((a) => a.id === giveId) : undefined;
   if (!given) {
     given =
-      archA.artifacts.find((a) => !a.slottedAt && a.theme !== received!.theme && (countsA.get(a.theme) ?? 0) !== 2 && countsB.get(a.theme) === 1) ??
-      archA.artifacts.find((a) => a.theme !== received!.theme && (countsA.get(a.theme) ?? 0) !== 2) ??
-      archA.artifacts.find((a) => !a.slottedAt) ??
-      archA.artifacts[0];
+      archA.artifacts.find((a) => !a.slottedAt && a.theme !== received!.theme && (countsA.get(a.theme) ?? 0) < 2 && countsB.get(a.theme) === 1) ??
+      archA.artifacts.find((a) => !a.slottedAt && a.theme !== received!.theme && (countsA.get(a.theme) ?? 0) < 2) ??
+      archA.artifacts.find((a) => !a.slottedAt && a.theme !== received!.theme) ??
+      archA.artifacts.find((a) => a.theme !== received!.theme && (countsA.get(a.theme) ?? 0) < 2) ??
+      archA.artifacts.find((a) => a.theme !== received!.theme);
   }
   if (!given || !received) {
-    return { ok: false, reason: 'Selected relics could not be found.' };
+    return { ok: false, reason: 'No distinct-theme relic available to swap.' };
   }
+  const envoyFee = ctx.infiniteMana ? 0 : 25;
+  if (!giveId && (countsA.get(given.theme) ?? 0) >= 3 && given.slottedAt) {
+    return { ok: false, reason: 'All relics are currently locked inside completed 3-of-3 museum sets.' };
+  }
+  if (civ.gold < envoyFee) {
+    return { ok: false, reason: `Need ${envoyFee}🪙 to dispatch a museum relic envoy.` };
+  }
+  civ.gold -= envoyFee;
 
   const idxA = archA.artifacts.indexOf(given);
   const idxB = archB.artifacts.indexOf(received);
   if (idxA < 0 || idxB < 0) return { ok: false, reason: 'Relic exchange failed.' };
 
   given.slottedAt = undefined;
-  received.slottedAt = undefined;
+  // Auto-slot received relic if the player has a museum wing of that theme with an open slot
+  const openWing =
+    archA.slots.find(
+      (s) =>
+        s.slottedArtifactIds.filter((id) => id !== given!.id).length < s.capacity &&
+        s.slottedArtifactIds.some((id) => id !== given!.id && archA.artifacts.find((a) => a.id === id)?.theme === received!.theme)
+    ) ??
+    archA.slots.find((s) => s.slottedArtifactIds.filter((id) => id !== given!.id).length < s.capacity);
+  received.slottedAt = openWing
+    ? { x: openWing.x, y: openWing.y, structure: openWing.structure }
+    : undefined;
   archA.artifacts[idxA] = received;
   archB.artifacts[idxB] = given;
 
@@ -975,25 +994,25 @@ export function swapRelicWithCiv(
 
   if (!civ.diplomacyStandings) civ.diplomacyStandings = {};
   if (!target.diplomacyStandings) target.diplomacyStandings = {};
-  const nextTrustAB = Math.min(100, stAB.trust + 6);
-  const nextTrustBA = Math.min(100, stBA.trust + 6);
+  const nextTrustAB = Math.min(100, stAB.trust + 4);
+  const nextTrustBA = Math.min(100, stBA.trust + 4);
   civ.diplomacyStandings[target.id] = {
     ...stAB,
     trust: nextTrustAB,
     tier: trustToStandingTier(nextTrustAB, civ.relations[target.id]),
     relicSwapCooldown: RELIC_SWAP_COOLDOWN_TICKS,
-    driverSummary: 'Cultural relic exchange (+6 Trust)',
+    driverSummary: 'Cultural relic exchange (+4 Trust)',
   };
   target.diplomacyStandings[civ.id] = {
     ...stBA,
     trust: nextTrustBA,
     tier: trustToStandingTier(nextTrustBA, target.relations[civ.id]),
     relicSwapCooldown: RELIC_SWAP_COOLDOWN_TICKS,
-    driverSummary: 'Cultural relic exchange (+6 Trust)',
+    driverSummary: 'Cultural relic exchange (+4 Trust)',
   };
 
   ctx.addChronicle(
-    `🏺 ${civ.name} & ${target.name} completed a Cultural Relic Swap: ${given.name} ⇄ ${received.name} (+6 Trust)!`,
+    `🏺 ${civ.name} & ${target.name} completed a Cultural Relic Swap: ${given.name} ⇄ ${received.name} (+4 Trust)!`,
     'good',
     civ.capital ?? undefined
   );
@@ -2595,7 +2614,7 @@ export function evaluateCivTourism(
     const tA = ctx.tiles[al.from.y]?.[al.from.x];
     const tB = ctx.tiles[al.to.y]?.[al.to.x];
     if (!tA || !tB || tA.buildProgress < 80 || tB.buildProgress < 80 || tA.powered === false || tB.powered === false) continue;
-    const goldPerTourist = al.fareTier === 'free' ? 0.1 : al.fareTier === 'premium' ? 0.24 : 0.18;
+    const goldPerTourist = 0.18;
     aerialScenicGold += Number(
       (((al.dailyTourists ?? 0) * goldPerTourist) + ((al.destinationScore ?? 0) >= 20 ? 1.2 : 0)).toFixed(2)
     );

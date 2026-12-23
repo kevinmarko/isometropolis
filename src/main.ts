@@ -3406,6 +3406,15 @@ document.getElementById('btn-trophy-room')?.addEventListener('click', () => {
   const achDetails = achSection?.querySelector<HTMLDetailsElement>('details.achievement-fold');
   if (achDetails) achDetails.open = true;
 });
+for (const chipId of ['hud-coal-chip', 'hud-oil-chip']) {
+  const chip = document.getElementById(chipId);
+  const openSupply = () => {
+    closeAllPopovers();
+    modals.openCityHall();
+    modals.selectCityHallTab('economy', 'city-supply-chain-section');
+  };
+  chip?.addEventListener('click', openSupply);
+}
 document.getElementById('btn-photo-export')?.addEventListener('click', exportPhotoPostcard);
 document.getElementById('photo-mode-bar')?.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-photo-time]');
@@ -4259,8 +4268,12 @@ document.getElementById('tile-inspector')!.addEventListener('click', (e) => {
       if (res.ok) hasUnsavedChanges = true;
       hud.updateMetrics(state, true);
       refreshInspector();
-      hud.announce(res.message);
-      if (res.ok) sound.playClick();
+      if (res.ok) {
+        hud.announce(res.message);
+        sound.playClick();
+      } else {
+        hud.announceFailure(res.message);
+      }
     }
     return;
   }
@@ -4274,10 +4287,12 @@ document.getElementById('tile-inspector')!.addEventListener('click', (e) => {
         hasUnsavedChanges = true;
         hud.syncHistoryButtons(state);
         sound.playBlessing();
+        hud.announce(res.message);
+      } else {
+        hud.announceFailure(res.message);
       }
       hud.updateMetrics(state, true);
       refreshInspector();
-      hud.announce(res.message);
     }
     return;
   }

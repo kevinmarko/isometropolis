@@ -21,6 +21,10 @@ export type FxEvent = Pick<CityEvent, 'id' | 'kind' | 'x' | 'y' | 'w' | 'h' | 'p
   course?: ReadonlyArray<Coord>;
   /** Regatta: index of the winning boat (the sim may set it late; see `regattaWinner`). */
   winner?: number;
+  /** True when museum exhibition / spectacle is a blockbuster with curated bonus effects. */
+  isBlockbuster?: boolean;
+  /** Active exhibition theme label. */
+  exhibitionTheme?: string;
 };
 
 /** Events drawn at once (nearest first). */
@@ -118,18 +122,25 @@ export function hasVenue(ev: Pick<FxEvent, 'kind'>): boolean {
 export function venueGlow(ev: FxEvent): number {
   if (!hasVenue(ev)) return 0;
   const p = clamp01(ev.phaseProgress);
+  let base: number;
   switch (ev.phase) {
     case 'announced':
-      return 0.12 + 0.2 * p;
+      base = 0.12 + 0.2 * p;
+      break;
     case 'arriving':
-      return 0.34 + 0.4 * p;
+      base = 0.34 + 0.4 * p;
+      break;
     case 'live':
-      return 1;
+      base = 1;
+      break;
     case 'egress':
-      return 1 - 0.45 * p;
+      base = 1 - 0.45 * p;
+      break;
     default:
-      return 0.55 * eventFade(ev);
+      base = 0.55 * eventFade(ev);
+      break;
   }
+  return ev.isBlockbuster ? Math.min(1.25, base * 1.35) : base;
 }
 
 /** Pulse of the rooftop ring that marks an announced event (it fades out while the crowd arrives). */
@@ -725,8 +736,10 @@ export function buntingLayout(poly: Polyline): Float32Array {
  * last quarter of the game; a parade for its finale. Parades and venues show them even by day, only fainter.
  */
 export function fireworkLevel(ev: FxEvent, shown: number): number {
-  if (!EVENT_STYLE[ev.kind].fireworks) return 0;
   const p = clamp01(shown);
+  if (!EVENT_STYLE[ev.kind].fireworks) {
+    return ev.isBlockbuster && ev.phase === 'live' ? 0.55 + 0.3 * smooth(0.2, 0.8, p) : 0;
+  }
   if (ev.kind === 'harbor_fireworks') {
     if (ev.phase === 'live') return 0.85 + 0.15 * smooth(0.2, 0.8, p);
     if (ev.phase === 'egress' && p < 0.5) return 0.65;
@@ -914,7 +927,8 @@ export function sparkAt(b: Pick<Burst, 'seed'>, k: number, age: number, out: Spa
 /** Beams on while the crowd is there. */
 export function searchlightCount(ev: FxEvent): number {
   if (!crowdPhase(ev) && !(ev.phase === 'done' && eventFade(ev) > 0)) return 0;
-  return EVENT_STYLE[ev.kind].beams;
+  const base = EVENT_STYLE[ev.kind].beams;
+  return ev.isBlockbuster ? Math.max(2, base + 2) : base;
 }
 
 export interface Beam {
