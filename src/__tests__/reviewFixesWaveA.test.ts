@@ -34,18 +34,39 @@ describe('Wave A critical & high regression checks', () => {
     civ.era = 2;
     w.infiniteMana = true;
     const tPow = w.tiles[20][20];
-    const tGond = w.tiles[20][22];
-    for (const t of [tPow, tGond, w.tiles[20][21]]) {
+    const tGondA = w.tiles[20][22];
+    const tGondB = w.tiles[20][25];
+    for (let x = 20; x <= 25; x++) {
+      const t = w.tiles[20][x];
       resetTile(t);
       t.ownerCivId = civ.id;
     }
     tPow.structure = 'power_plant';
     tPow.powered = true;
-    tGond.structure = 'gondola_station';
-    tGond.powered = false; // simulate reset before evaluateCitySystems
+    w.tiles[20][21].structure = 'road';
+    w.tiles[20][23].structure = 'road';
+    w.tiles[20][24].structure = 'road';
+    tGondA.structure = 'gondola_station';
+    tGondA.buildProgress = 100;
+    tGondA.powered = false; // simulate reset before evaluateCitySystems
+    tGondB.structure = 'gondola_station';
+    tGondB.buildProgress = 100;
+    tGondB.powered = false;
+    w.aerialLines.push({
+      id: 'aerial_test_1',
+      ownerCivId: civ.id,
+      kind: 'gondola',
+      name: 'Test Gondola',
+      from: { x: 22, y: 20 },
+      to: { x: 25, y: 20 },
+      pylons: [],
+      cabins: 4,
+    });
     evaluateCitySystems(w);
-    expect(tGond.powered).toBe(true);
-    expect(tGond.transitCoverage).toBeGreaterThan(0);
+    expect(tGondA.powered).toBe(true);
+    expect(tGondB.powered).toBe(true);
+    expect(tGondA.transitCoverage).toBeGreaterThan(0);
+    expect(tGondB.transitCoverage).toBeGreaterThan(0);
   });
 
   it('grounds seawall in local Frame Y without doubling elevation', () => {
