@@ -305,6 +305,7 @@ describe('problems and bottlenecks', () => {
   it('pays what the crowd spends in shops near the stadium, and says when there are none', () => {
     const run = (shops: number): string => {
       const { world, civId, stadium } = makeTown();
+      world.getChosenCiv().autoBuild = false; // a game now lasts minutes: the town must not build its own shops meanwhile
       for (let i = 0; i < shops; i++) setStruct(world, 52 + i, 57, 'market', civId);
       const lines: string[] = [];
       const say = world.addChronicle.bind(world);
