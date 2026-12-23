@@ -643,6 +643,10 @@ export function evaluateBusinessEcosystem(
   let outOfReachCount = 0;
   let capacityShortfallCount = 0;
 
+  // Scratch for matchSpatialSupply: the hubs within reach of the consumer, in logisticsHubs order, and their distance
+  const nearHubs: HubNode[] = [];
+  const nearHubDist: number[] = [];
+
   const matchSpatialSupply = (
     consumer: Tile,
     kind: CommodityKind,
@@ -655,6 +659,17 @@ export function evaluateBusinessEcosystem(
     let bestRelay: { src: Tile; hub: HubNode; score: number } | null = null;
     let sawReachableFull = false;
     let sawExternalSupplier = false;
+
+    // A hub out of the consumer's reach can relay nothing to it, so it is dropped once here rather than per supplier
+    let near = 0;
+    for (let hi = 0; hi < logisticsHubs.length; hi++) {
+      const hub = logisticsHubs[hi];
+      const d2 = Math.abs(hub.tile.x - consumer.x) + Math.abs(hub.tile.y - consumer.y);
+      if (d2 <= hub.reach) {
+        nearHubs[near] = hub;
+        nearHubDist[near++] = d2;
+      }
+    }
 
     for (let si = 0; si < srcs.length; si++) {
       const s = srcs[si];
@@ -673,11 +688,12 @@ export function evaluateBusinessEcosystem(
         }
         continue;
       }
-      for (let hi = 0; hi < logisticsHubs.length; hi++) {
-        const hub = logisticsHubs[hi];
+      if (bestDirect) continue; // a direct supplier beats any relay, so there is nothing left to relay
+      for (let hi = 0; hi < near; hi++) {
+        const hub = nearHubs[hi];
         const d1 = Math.abs(s.x - hub.tile.x) + Math.abs(s.y - hub.tile.y);
-        const d2 = Math.abs(hub.tile.x - consumer.x) + Math.abs(hub.tile.y - consumer.y);
-        if (d1 <= hub.reach && d2 <= hub.reach) {
+        const d2 = nearHubDist[hi];
+        if (d1 <= hub.reach) {
           if (rem > 0 && hub.remainingCap > 0) {
             const score = d1 + d2;
             if (!bestRelay || score < bestRelay.score) {

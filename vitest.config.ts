@@ -29,16 +29,16 @@ import viteConfig from './vite.config.ts';
 const MAX_WORKERS = Math.max(1, Math.min(4, availableParallelism()));
 
 /**
- * Default per-test timeout. 15 s is tuned for a 4-core dev machine; tests that are slow by design pass their own
- * (see src/__tests__/support/timeouts.ts). Set TEST_TIMEOUT_MS to scale it for a slower machine: CI's full-suite job
- * and fast-tests jobs both use 45 s because GitHub's 2-vCPU runner runs each test ~2.2x slower (e.g. e2e_expansion
- * T4-10: ~10 s locally, ~23 s there; with 15 s the fast job lost a different few tests to timeouts on each run).
- * The timeout is a hard per-test ceiling, not just a hang detector: vitest also fails a synchronous
- * test that overruns it, after the test finishes (the runner checks `now() - startTime >= timeout`). That is why a
- * 15 s default flaked on slow machines. The perf budgets are still checked by their own tests. Kept here rather than
- * as a --testTimeout flag in package.json because a repeated CLI flag could not override it (see MAX_WORKERS).
+ * Default per-test timeout: a hang detector with room to spare, not a performance budget. It was 15 s until 2026-12-23,
+ * when sim ticks had slowed enough that dozens of ordinary tests sat near it, and a test's time swings 1.4x between
+ * full runs on 4 cores (2.4x worst). Only tests that need LONGER than this pass their own limit
+ * (src/__tests__/support/timeouts.ts). Speed budgets are checked by their own tests.
+ * Set TEST_TIMEOUT_MS to raise it on a slower machine: CI uses 135 s because GitHub's 2-vCPU runner runs each test
+ * ~2.2x slower. It is a hard ceiling: vitest also fails a synchronous test that overruns it, after the test finishes.
+ * Kept here rather than as a --testTimeout flag in package.json because a repeated CLI flag could not override it
+ * (see MAX_WORKERS).
  */
-const TEST_TIMEOUT_MS = Number(process.env.TEST_TIMEOUT_MS) || 15_000;
+const TEST_TIMEOUT_MS = Number(process.env.TEST_TIMEOUT_MS) || 60_000;
 
 export const HEAVY_TESTS = [
   'src/__tests__/spectacles.test.ts', // ~9 s: regatta, drone show and parade world runs
@@ -95,6 +95,7 @@ export const HEAVY_TESTS = [
   'src/__tests__/roadBugs_uiAndAi.test.ts', // ~29 s
   'src/__tests__/e2e_wave4_tier2.test.ts', // ~28 s
   'src/__tests__/tourismArchaeology.test.ts', // ~17 s
+  'src/__tests__/campusPhaseB.test.ts', // ~24 s: campus buildings at every level and lot size through the 3D builders
   'src/__tests__/e2e_wave4_tier1.test.ts', // ~22 s
   'src/__tests__/e2e_wave4_tier4.test.ts', // ~22 s
   'src/__tests__/pr8Review.test.ts', // ~17 s

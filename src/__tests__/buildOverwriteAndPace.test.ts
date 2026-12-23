@@ -131,6 +131,15 @@ describe('calmer vehicle and pedestrian pace', () => {
       era: 3,
     });
 
+    // A hearse with no working cemetery or crematorium in reach is removed, so give it one
+    Object.assign(w.tiles[39][26], {
+      structure: 'crematorium',
+      ownerCivId: civ.id,
+      buildProgress: 100,
+      powered: true,
+      watered: true,
+    });
+
     for (let i = 0; i < 20; i++) {
       w.stepRealtime(0.05);
     }
@@ -143,6 +152,33 @@ describe('calmer vehicle and pedestrian pace', () => {
     expect(hearseDist).toBeLessThan(3.2);
     expect(fireDist).toBeGreaterThan(villagerDist * 2);
     expect(fireDist).toBeGreaterThan(hearseDist * 1.8);
+  });
+
+  it('removes a hearse that has no working cemetery or crematorium to return to', () => {
+    const w = new WorldState('living_pantheon', 11, false, { rivals: false });
+    const civ = w.getChosenCiv()!;
+    const hearse = w.spawnUnit({
+      civId: civ.id,
+      role: 'hearse',
+      x: 26.5,
+      y: 40.5,
+      tx: 48.5,
+      ty: 40.5,
+      hp: 20,
+      maxHp: 20,
+      homeX: 26,
+      homeY: 40,
+      state: 'patrol',
+      stateTimer: 5,
+      animPhase: 0,
+      carryType: 'none',
+      carryAmount: 0,
+      attack: 0,
+      cooldown: 0,
+      era: 3,
+    });
+    w.stepRealtime(0.05);
+    expect(hearse.hp).toBe(0);
   });
 });
 

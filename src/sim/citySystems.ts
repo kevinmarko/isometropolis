@@ -115,7 +115,7 @@ import { landfillNuisanceScale, wasteCollectionRadius } from './utilities/waste.
 import { runMultiModalTrafficSolver, stampRoadWithin4 } from './trafficSolver.ts';
 import { evaluateAerialTransitNetwork, stampAerialTransitGrids } from './aerialTransit.ts';
 import { computeAutoHsrLines } from './hsrPlacement.ts';
-import { computeAllCivMicroMobilitySavings, computeBikeShareCoverage } from './microMobility.ts';
+import { computeAllCivMicroMobilitySavings, paintBikeShareDock } from './microMobility.ts';
 import { evaluateSpatialSupplyChain } from './supplyChain.ts';
 import { autoFleetSize, getDistrictStreetReliefMult } from './transitEconomics.ts';
 import { evaluateNeighborhoods, isDistrictRenewalActive } from './neighborhoods.ts';
@@ -694,11 +694,18 @@ const EVAL_WSEED_X_BUF = new Int16Array(TOTAL_TILES * 2);
 const EVAL_WSEED_Y_BUF = new Int16Array(TOTAL_TILES * 2);
 const EVAL_WSEED_CIV_BUF = new Int16Array(TOTAL_TILES * 2);
 const EVAL_WSEED_RAD_BUF = new Uint8Array(TOTAL_TILES * 2);
-let evalBuffersInUse = false;
+/**
+ * The world whose evaluation holds the shared EVAL_* buffers. A sliced evaluation keeps them while it is suspended, so
+ * any other evaluation meanwhile allocates its own. Weak, so a world dropped mid-tick does not hold them for good.
+ */
+let evalBuffersOwner: WeakRef<WorldContext> | null = null;
 /** Per-tile `renderUtilityCode` from before an evaluateCitySystems pass, to mark the tiles whose look it changed. */
 const EVAL_RENDER_CODE_BUF = new Int32Array(TOTAL_TILES);
 /** Flag in a captured code: the tile's shortage is rewritten after Pass 3, so it is compared at the end instead. */
 const RENDER_CODE_LATE = 128;
+/** The shortage part of a render code, and its value for 'job'. */
+const RENDER_CODE_SHORTAGE = 28;
+const RENDER_CODE_JOB = 16;
 
 /**
  * The derived utility fields evaluateCitySystems recomputes from scratch that the renderers draw and that are not
@@ -728,7 +735,7 @@ function renderCodeOf(
       code += 12;
       break;
     case 'job':
-      code += 16;
+      code += RENDER_CODE_JOB;
       break;
     default:
       break;
@@ -4073,6 +4080,13 @@ function syncCellBuildProgress(ctx: WorldContext, cell: Tile, maxBp: number): vo
   }
 }
 
+export interface CitySystemsOptions {
+  reuseBorders?: boolean;
+  reuseSupplyChain?: boolean;
+  advanceNeighborhoodTick?: boolean;
+  skipWearAndStock?: boolean;
+}
+
 /**
  * Evaluates spatial fields (road connectivity, Aqueduct water mains, Power Works conduction,
  * industrial pollution, Civic Parks, Land Value, traffic, shortages) and aggregates per-civ metrics.
@@ -4085,17 +4099,25 @@ function syncCellBuildProgress(ctx: WorldContext, cell: Tile, maxBp: number): vo
  * variables, so the results are identical. Keep new whole-map passes in a closure too;
  * `src/__tests__/jitBytecodeBudget.test.ts` fails if any of these functions goes over the limit again.
  */
-export function evaluateCitySystems(
+export function evaluateCitySystems(ctx: WorldContext, opts?: CitySystemsOptions): Map<number, CitySystemsReport> {
+  const steps = evaluateCitySystemsSteps(ctx, opts);
+  let r = steps.next();
+  while (!r.done) r = steps.next();
+  return r.value;
+}
+
+/**
+ * `evaluateCitySystems` in three parts, so the live tick can run them in three frames. The passes up to
+ * `trafficAndFieldsPass` reset most per-tile flags and set them again, so there must be no `yield` among them (power,
+ * coverage, transit and schooling would read as missing). By the first `yield` every tile field is whole again except
+ * the 'job' shortage, which the last part decides: `holdJobIcons` shows the old answer meanwhile.
+ */
+export function* evaluateCitySystemsSteps(
   ctx: WorldContext,
-  opts?: {
-    reuseBorders?: boolean;
-    reuseSupplyChain?: boolean;
-    advanceNeighborhoodTick?: boolean;
-    skipWearAndStock?: boolean;
-  }
-): Map<number, CitySystemsReport> {
-  const reuseBufs = !evalBuffersInUse;
-  evalBuffersInUse = true;
+  opts?: CitySystemsOptions
+): Generator<string, Map<number, CitySystemsReport>, void> {
+  const reuseBufs = evalBuffersOwner === null || evalBuffersOwner.deref() === undefined;
+  if (reuseBufs) evalBuffersOwner = new WeakRef(ctx);
   try {
   const tiles = ctx.tiles;
   lastEvaluatedTiles = tiles;
@@ -4109,7 +4131,8 @@ export function evaluateCitySystems(
   // when the rail / deck topology changed).
   syncElRailRamps(ctx as ElRailRampSyncSource);
   let borderHsrLinksByCiv = new Map<number, number>();
-  const bikeShareMask = computeBikeShareCoverage(tiles);
+  // Filled by seedEmittersPass from each dock's power state before that pass resets it
+  const bikeShareMask = new Uint8Array(TOTAL_TILES);
   const parkCapCountByCiv = new Map<number, number>();
   const civById = new Map<number, Civilization>();
   const dealsByCiv = new Map<number, ReturnType<typeof computeActiveDealsEffects>>();
@@ -4293,6 +4316,9 @@ export function evaluateCitySystems(
       const hadBusStop = t.hasBusStop;
       const hadTourBusStop = t.hasTourBusStop;
       prevRenderCode[idx] = renderCodeOf(wasPowered, wasMissing, hadBusStop, hadTourBusStop);
+      if (st === 'bike_share_dock' && wasPowered !== false && !(t.buildProgress < 80)) {
+        paintBikeShareDock(bikeShareMask, x, y);
+      }
       if (t.roadConnected !== false) t.roadConnected = false;
       if (t.trafficLoad !== 0) t.trafficLoad = 0;
       if (wasPowered !== false) t.powered = false;
@@ -4320,7 +4346,6 @@ export function evaluateCitySystems(
       const wantTourBusStop = stopKind === 'tour_bus';
       if (Boolean(hadTourBusStop) !== wantTourBusStop) t.hasTourBusStop = wantTourBusStop;
       if (t.transferHub !== false) t.transferHub = false;
-      if (t.roadWithin4 !== false) t.roadWithin4 = false;
       // isRoadPassable(t), inlined so the deck / tube are read once (the rail check below needs them too)
       const deck = t.elevatedDeck;
       const tube = t.tunnelTube;
@@ -6203,7 +6228,7 @@ export function evaluateCitySystems(
   }
 
   // Sync automatic Shinkansen/TGV bullet-rail corridors onto transitLines before coverage & transfer hub passes
-  const hsrSync = computeAutoHsrLines(ctx, preservedCustomLines);
+  const hsrSync = computeAutoHsrLines(ctx, preservedCustomLines, ownedTiles);
   borderHsrLinksByCiv = hsrSync.borderHsrLinksByCiv;
   for (const hl of hsrSync.lines) {
     const prevHsr = prevLinesById.get(hl.id);
@@ -6717,8 +6742,30 @@ export function evaluateCitySystems(
       }
     }
   }
+  };
+  trafficAndFieldsPass();
+
+  // The job pass near the end is the only writer of 'job', and a tile whose final look equals its look before this
+  // evaluation is never marked dirty. A renderer that redraws such a tile while we are suspended must therefore see
+  // 'job' too, or it would keep the wrong look afterwards.
+  const jobIconTiles: Tile[] = [];
+  forEachLateShortageTile(multiTilePrimaries, jobCheckTiles, (x, y) => {
+    const t = tiles[y][x];
+    if (t.missingUtility === 'none' && (prevRenderCode[y * MAP_SIZE + x] & RENDER_CODE_SHORTAGE) === RENDER_CODE_JOB) {
+      jobIconTiles.push(t);
+    }
+  });
+  const holdJobIcons = (hold: boolean): void => {
+    const from = hold ? 'none' : 'job';
+    const to = hold ? 'job' : 'none';
+    for (const t of jobIconTiles) if (t.missingUtility === from) t.missingUtility = to;
+  };
+  holdJobIcons(true);
+  yield 'cityFields';
+  holdJobIcons(false);
 
   // Stamp 4-tile road proximity field & run 2-iteration BPR/MSA multi-modal OD traffic solver
+  const trafficSolverPass = (): void => {
   stampRoadWithin4(tiles, driveableTiles);
   runMultiModalTrafficSolver(ctx, solverScanTiles);
   for (let oi = 0; oi < ownedTiles.length; oi++) {
@@ -6729,7 +6776,10 @@ export function evaluateCitySystems(
     }
   }
   };
-  trafficAndFieldsPass();
+  trafficSolverPass();
+  holdJobIcons(true);
+  yield 'cityTraffic';
+  holdJobIcons(false);
 
   // Pass 4: Aggregate per-civ reports
   // A closure so it is optimized on its own (V8 bytecode size limit; see the doc comment above)
@@ -7047,7 +7097,7 @@ export function evaluateCitySystems(
   const borderConnections: BorderEdgeConnection[] =
     opts?.reuseBorders && Array.isArray(ctx.borderConnections)
       ? ctx.borderConnections
-      : scanBorderConnections(tiles);
+      : scanBorderConnections(tiles, ownedTiles);
   ctx.borderConnections = borderConnections;
 
   const civInputs: CivLaborInput[] = [];
@@ -7180,7 +7230,7 @@ export function evaluateCitySystems(
     }
   }
 
-  const microSummaryByCiv = computeAllCivMicroMobilitySavings(tiles);
+  const microSummaryByCiv = computeAllCivMicroMobilitySavings(ownedTiles);
   for (const civ of ctx.civs) {
     if (!civ.isAlive) continue;
     const acc = accumMap.get(civ.id)!;
@@ -7333,7 +7383,7 @@ export function evaluateCitySystems(
     );
     // Grid batteries (src/sim/cleanTech/storage.ts): idempotent within one tick; MW released from storage rescues the
     // peak before brownouts are judged.
-    const storageMw = stepGridStorage(ctx, civ, basePowerCapacity, powerDemand).servedMw;
+    const storageMw = stepGridStorage(ctx, civ, basePowerCapacity, powerDemand, solverScanTiles).servedMw;
     const peakReport = evaluateUtilityPeakCrises(ctx, civ, {
       basePowerCapacity: basePowerCapacity + storageMw,
       powerDemand,
@@ -7416,8 +7466,10 @@ export function evaluateCitySystems(
       (u) => u.hp > 0 && u.civId === civ.id && u.role === 'cruise_ship'
     ).length;
     // [feat-living-waterfronts] derived reserve / waterfront summaries, fresh before tourism and happiness read them
-    refreshCivNatureReserve(ctx, civ);
-    refreshCivWaterfront(ctx, civ);
+    // solverScanTiles holds every built tile, row-major. A meltdown (runUtilityHooks) is the one thing here that
+    // changes a structure, and it only turns a reactor into ruins.
+    refreshCivNatureReserve(ctx, civ, solverScanTiles);
+    refreshCivWaterfront(ctx, civ, solverScanTiles);
     const tourismReport = evaluateCivTourism(ctx, civ, {
       ownedTiles: acc.civOwnedTiles,
       borderConnections,
@@ -7669,7 +7721,7 @@ export function evaluateCitySystems(
   stampOrdinanceLooks(ctx);
   return reports;
   } finally {
-    evalBuffersInUse = false;
+    if (reuseBufs) evalBuffersOwner = null;
   }
 }
 

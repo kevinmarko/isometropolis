@@ -869,6 +869,8 @@ let overlay: OverlayMode = 'none';
 let simSpeed: 0 | 1 | 2 | 4 = 1;
 let visualTimeSec = 0;
 
+/** Tick phases to run in one frame once the next tick is already due (a tick has about a dozen). */
+const OVERDUE_PHASES_PER_FRAME = 4;
 // The macro tick runs in phases, one per frame (engine.stepWorldTickSlice), so no single frame carries all of it.
 // Anything the player does must see a whole tick: these listeners are registered first, in the capture phase, so a
 // half-done tick completes before any button, shortcut or dialog handler reads or edits the world.
@@ -6024,14 +6026,16 @@ function tick(now: number): void {
       state.stepWorldTickSlice();
     } else if (state.worldTickInProgress) {
       didMacroTick = true;
-      // Next phase of the tick under way. Two when the following tick is already due (very low frame rates), so
-      // the city keeps its pace.
-      const { done } = state.stepWorldTickSlice();
-      if (!done && macroAccum >= tickDuration) state.stepWorldTickSlice();
+      // Next phase of the tick under way. Several when the following tick is already due (low frame rates at a fast
+      // speed), so the city keeps its pace.
+      let phasesLeft = macroAccum >= tickDuration ? OVERDUE_PHASES_PER_FRAME : 1;
+      while (phasesLeft-- > 0 && !state.stepWorldTickSlice().done);
     }
 
     hudAccum += dt;
-    if (!didMacroTick && !pendingInteractiveCommit && !hasUrgent3D && !isPlacingDrag && !isPhotoMode && hudAccum >= 0.5 && (minimapFrame + 1) % 6 !== 0) {
+    // The HUD normally waits for a frame without tick work, but not for long: at a fast speed and a low frame rate
+    // nearly every frame has some.
+    if ((!didMacroTick || hudAccum >= 1) && !pendingInteractiveCommit && !hasUrgent3D && !isPlacingDrag && !isPhotoMode && hudAccum >= 0.5 && (minimapFrame + 1) % 6 !== 0) {
       hudAccum = 0;
       didHudUpdate = true;
       pruneSelectedUnits();

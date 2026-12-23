@@ -227,34 +227,33 @@ describe('campus dorm, quad and field levels', () => {
     expect(tileHousingCapacity(big)).toBeGreaterThan(h4 * 2);
   });
 
-  it('render at every level and lot size without overlaps, escapes or glow when unlit', () => {
+  // One test per building and lot size (each still checks all four levels): together they ran past the time limit on a
+  // busy machine
+  const renderCases = (['campus_dorm', 'campus_quad', 'campus_field'] as const).flatMap((st) => [1, 2, 3].map((size) => ({ st, size })));
+  it.each(renderCases)('$st at lot size $size renders at every level without overlaps, escapes or glow when unlit', ({ st, size }) => {
     const mesh = getTerrainMeshCache();
-    for (const st of ['campus_dorm', 'campus_quad', 'campus_field'] as const) {
-      for (const size of [1, 2, 3]) {
-        for (const level of [1, 2, 3, 4]) {
-          const world = new WorldState('living_pantheon', 2026);
-          resetPatch(world);
-          for (let dy = 0; dy < size; dy++) {
-            for (let dx = 0; dx < size; dx++) {
-              const t = world.tiles[OY + dy][OX + dx];
-              t.structure = st;
-              t.structureEra = 3;
-              t.buildProgress = 100;
-              t.powered = true;
-              t.level = level as Tile['level'];
-              t.multiTileOrigin = size > 1 ? { x: OX, y: OY } : null;
-              t.multiTileSize = size > 1 ? { w: size, h: size } : null;
-            }
-          }
-          const tag = `${st} ${size}x${size} Lv${level}`;
-          const lit = build(world, mesh);
-          expect(outsideLot(lit, size, size), `${tag} escapes the lot`).toBe(0);
-          expect(findCoplanarOverlaps([lit.solid, lit.emissive, lit.glass, lit.metal]), tag).toEqual([]);
-          for (const b of [lit.solid, lit.emissive, lit.glass, lit.metal]) expect(countDegenerate(b), tag).toBe(0);
-          for (let dy = 0; dy < size; dy++) for (let dx = 0; dx < size; dx++) world.tiles[OY + dy][OX + dx].powered = false;
-          expect(maxEmis(build(world, mesh)), `dark ${tag}`).toBe(0);
+    for (const level of [1, 2, 3, 4]) {
+      const world = new WorldState('living_pantheon', 2026);
+      resetPatch(world);
+      for (let dy = 0; dy < size; dy++) {
+        for (let dx = 0; dx < size; dx++) {
+          const t = world.tiles[OY + dy][OX + dx];
+          t.structure = st;
+          t.structureEra = 3;
+          t.buildProgress = 100;
+          t.powered = true;
+          t.level = level as Tile['level'];
+          t.multiTileOrigin = size > 1 ? { x: OX, y: OY } : null;
+          t.multiTileSize = size > 1 ? { w: size, h: size } : null;
         }
       }
+      const tag = `${st} ${size}x${size} Lv${level}`;
+      const lit = build(world, mesh);
+      expect(outsideLot(lit, size, size), `${tag} escapes the lot`).toBe(0);
+      expect(findCoplanarOverlaps([lit.solid, lit.emissive, lit.glass, lit.metal]), tag).toEqual([]);
+      for (const b of [lit.solid, lit.emissive, lit.glass, lit.metal]) expect(countDegenerate(b), tag).toBe(0);
+      for (let dy = 0; dy < size; dy++) for (let dx = 0; dx < size; dx++) world.tiles[OY + dy][OX + dx].powered = false;
+      expect(maxEmis(build(world, mesh)), `dark ${tag}`).toBe(0);
     }
   });
 });
@@ -391,7 +390,7 @@ describe('new college campus halls (student_union, lecture_hall, campus_chapel)'
           expect(maxEmis(build(world, mesh)), `dark ${tag}`).toBe(0);
         }
       }
-    }, 20000);
+    });
   }
 });
 

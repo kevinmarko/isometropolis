@@ -104,6 +104,34 @@ export function seaLevelStageOf(cm: number): SeaLevelStage {
   return 'stable';
 }
 
+/** 1 for every water tile: the neighbour test of isCoastalLowlandTile, read once per tile for a whole-map pass. */
+function waterMask(tiles: Tile[][], w: number): Uint8Array {
+  const mask = new Uint8Array(tiles.length * w);
+  for (let y = 0; y < tiles.length; y++) {
+    const row = tiles[y];
+    if (!row) continue;
+    for (let x = 0; x < w; x++) {
+      const terrain = row[x]?.terrain;
+      if (terrain === 'water' || terrain === 'deep_water') mask[y * w + x] = 1;
+    }
+  }
+  return mask;
+}
+
+/** `isCoastalLowlandTile` for the tile at (`t.x`, `t.y`), with its neighbours' water looked up in `water`. */
+function isCoastalLowlandMasked(water: Uint8Array, w: number, h: number, t: Tile): boolean {
+  if (t.elevation !== 1) return false;
+  if (t.terrain === 'water' || t.terrain === 'deep_water' || t.terrain === 'lava') return false;
+  const { x, y } = t;
+  for (let ny = Math.max(0, y - 1); ny <= Math.min(h - 1, y + 1); ny++) {
+    // the centre cell is dry (tested above), so it needs no skipping
+    for (let nx = Math.max(0, x - 1); nx <= Math.min(w - 1, x + 1); nx++) {
+      if (water[ny * w + nx]) return true;
+    }
+  }
+  return false;
+}
+
 export function isCoastalLowlandTile(tiles: Tile[][], t: Tile | undefined): boolean {
   if (!t || t.elevation !== 1) return false;
   if (t.terrain === 'water' || t.terrain === 'deep_water' || t.terrain === 'lava') return false;
@@ -254,6 +282,7 @@ export function stepSeaLevelTick(ctx: WorldContext, advanceTick = true): SeaLeve
   const harborBreakwaters: Coord[] = [];
   const localBarriers: Coord[] = [];
   const ownedCoastal: Tile[] = [];
+  const water = waterMask(tiles, w); // the loop below changes no tile's terrain
 
   for (let y = 0; y < h; y++) {
     const row = tiles[y];
@@ -298,7 +327,7 @@ export function stepSeaLevelTick(ctx: WorldContext, advanceTick = true): SeaLeve
         }
       }
 
-      if (isCoastalLowlandTile(tiles, t)) {
+      if (isCoastalLowlandMasked(water, w, h, t)) {
         if (!disastersOn && advanceTick && (t.floodTimer ?? 0) > 0) {
           t.floodTimer = 0;
           ctx.markTileDirty?.(x, y);

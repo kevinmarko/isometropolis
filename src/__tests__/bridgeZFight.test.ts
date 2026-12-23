@@ -124,5 +124,5 @@ describe.each<BridgeKind>(['cable_stayed', 'tied_arch'])('%s z-fight sweep', (ki
       if (n > 0) hits.push(`L=${len}: ${n}`);
     }
     expect(hits).toEqual([]);
-  }, 45000);
+  });
 });

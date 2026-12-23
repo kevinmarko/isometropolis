@@ -38,6 +38,7 @@ import { emergentTraitEffects } from './emergentTraits.ts';
 import { applyBudgetToNeeds } from './budget.ts';
 // [/feat-budget-emergency]
 // [feat-war-economy]
+import { STRAIN_MAX_MOOD_PENALTY, billsMoodPenalty } from './runningCosts.ts';
 import { wearinessHappinessPenalty } from './war/warWeariness.ts';
 import { warMemorialMoodBonus } from './war/warMemorial.ts';
 // [/feat-war-economy]
@@ -56,7 +57,9 @@ export type NeedId =
   | 'culture'
   | 'fun'
   // [feat-war-economy] only present while war weariness costs happiness (sim/war/warWeariness.ts)
-  | 'peace';
+  | 'peace'
+  // only present while unpaid city bills cost happiness (sim/runningCosts.ts)
+  | 'bills';
 
 export interface HappinessNeed {
   id: NeedId;
@@ -84,7 +87,7 @@ export interface HappinessReport {
   moodLabel: string;
   face: string;
   needs: HappinessNeed[];
-  /** The unmet needs hurting the mood most (at most three, each below GOOD_SCORE). */
+  /** The unmet needs hurting the mood most (at most three, each below GOOD_SCORE, and unpaid bills however small). */
   topWants: HappinessNeed[];
   /** Needs that are going well (at least GOOD_SCORE), best first. */
   happy: HappinessNeed[];
@@ -112,6 +115,7 @@ const WEIGHTS: Record<NeedId, number> = {
   culture: 0.7,
   fun: 0.8,
   peace: 1.2,
+  bills: 1.2,
 };
 
 const LABELS: Record<NeedId, string> = {
@@ -125,6 +129,7 @@ const LABELS: Record<NeedId, string> = {
   culture: 'Culture',
   fun: 'Entertainment & sport',
   peace: 'Peace',
+  bills: 'City bills',
 };
 
 interface VenueKind {
@@ -416,6 +421,18 @@ function peaceNeed(weariness: number, penalty: number): HappinessNeed {
 }
 // [/feat-war-economy]
 
+/** The "City bills" need: 100 when paid, 0 at the full penalty. Not part of the weighted blend. */
+function billsNeed(penalty: number, payingAgain: boolean): HappinessNeed {
+  return need(
+    'bills',
+    100 - (penalty * 100) / STRAIN_MAX_MOOD_PENALTY,
+    `${payingAgain ? 'The city is paying its bills again, but people remember the missed ones' : 'The city cannot pay its bills'}, costing ${penalty} mood point${penalty === 1 ? '' : 's'}.`,
+    payingAgain
+      ? 'Keep the gold rate above zero and this fades within a few months.'
+      : 'Raise taxes, cut service funding, switch off ordinances or build more shops and factories until the gold rate is above zero.'
+  );
+}
+
 function baseNeeds(civ: Civilization, sys: CitySystemsReport | undefined, fx: EventEffects): HappinessNeed[] {
   const crime = sys?.avgCrime ?? 15;
   const servicePct = sys?.servicePct ?? 60;
@@ -542,11 +559,41 @@ function venueNeed(
   return n;
 }
 
+/** A civ's car-free streets: how much they add to walkability and to street life. */
+interface PlazaTally {
+  walk: number;
+  fun: number;
+}
+
+/** Every civ's plaza tally from one pass over the map (each civ's sums are still added up in row-major order). */
+function tallyPlazas(ctx: WorldContext): Map<number, PlazaTally> {
+  const byCiv = new Map<number, PlazaTally>();
+  for (let y = 0; y < MAP_SIZE; y++) {
+    const row = ctx.tiles[y];
+    for (let x = 0; x < MAP_SIZE; x++) {
+      const t = row[x];
+      if (t.structure !== 'pedestrian_street' || !(t.buildProgress >= 80) || t.ownerCivId === null) continue;
+      let tally = byCiv.get(t.ownerCivId);
+      if (!tally) byCiv.set(t.ownerCivId, (tally = { walk: 0, fun: 0 }));
+      tally.walk += t.plazaStyle === 'cafe_promenade' ? 1.5 : 1.0;
+      if (t.plazaStyle === 'night_market_street') tally.fun += 1.5;
+      else if (t.plazaStyle === 'cafe_promenade') tally.fun += 0.8;
+    }
+  }
+  return byCiv;
+}
+
 /**
  * The happiness report for `civ`: overall mood, every need, the top unmet wants and what is going well. Cached per
  * tick (and re-computed when live events change). Safe with missing city reports and with `ctx.events` unset.
  */
-export function computeHappiness(ctx: WorldContext, civ: Civilization, sysOpt?: CitySystemsReport): HappinessReport {
+export function computeHappiness(
+  ctx: WorldContext,
+  civ: Civilization,
+  sysOpt?: CitySystemsReport,
+  /** Lets a caller rating several civs share one map pass; only called if this civ's report is not cached. */
+  plazasOf: (ctx: WorldContext) => Map<number, PlazaTally> = tallyPlazas
+): HappinessReport {
   const tick = typeof ctx.totalTicks === 'number' ? ctx.totalTicks : Number.NaN;
   const eventsSig = eventsSignature(ctx.events, civ.spectacleAfterglows);
   let perCiv = CACHE.get(ctx);
@@ -594,19 +641,9 @@ export function computeHappiness(ctx: WorldContext, civ: Civilization, sysOpt?: 
   }
 
   // Car-free pedestrian plazas & night market streets boost walkability (green) & lively street fun
-  let plazaWalkScore = 0;
-  let nightMarketFun = 0;
-  for (let y = 0; y < MAP_SIZE; y++) {
-    const row = ctx.tiles[y];
-    for (let x = 0; x < MAP_SIZE; x++) {
-      const t = row[x];
-      if (t.ownerCivId === civ.id && t.structure === 'pedestrian_street' && t.buildProgress >= 80) {
-        plazaWalkScore += t.plazaStyle === 'cafe_promenade' ? 1.5 : 1.0;
-        if (t.plazaStyle === 'night_market_street') nightMarketFun += 1.5;
-        else if (t.plazaStyle === 'cafe_promenade') nightMarketFun += 0.8;
-      }
-    }
-  }
+  const plazas = plazasOf(ctx).get(civ.id);
+  const plazaWalkScore = plazas?.walk ?? 0;
+  const nightMarketFun = plazas?.fun ?? 0;
   // [feat-living-waterfronts] nature reserves lift Green space, beaches / boardwalks / marinas lift Entertainment
   const reserveWellbeing = civ.natureReserve?.wellbeing ?? 0;
   const waterfrontWellbeing = civ.waterfront?.wellbeing ?? 0;
@@ -632,7 +669,7 @@ export function computeHappiness(ctx: WorldContext, civ: Civilization, sysOpt?: 
     // Name a spot for the other wants too: the busiest housing area is where any of them lands first.
     let generic: { x: number; y: number } | undefined;
     for (const n of needs) {
-      if (n.x !== undefined || n.score >= GOOD_SCORE) continue;
+      if (n.x !== undefined || n.score >= GOOD_SCORE || n.id === 'bills') continue; // money has no spot on the map
       generic ??= neediestSpot(ctx, civ, venues, null) ?? (civ.capital ? { x: civ.capital.x, y: civ.capital.y } : undefined);
       if (generic) {
         n.x = generic.x;
@@ -652,17 +689,20 @@ export function computeHappiness(ctx: WorldContext, civ: Civilization, sysOpt?: 
   // civs with no war economy, or with weariness too low to cost a point, get no Peace need at all.
   const warPenalty = civ.warEconomy ? wearinessHappinessPenalty(civ.warEconomy.weariness) : 0;
   if (warPenalty > 0) needs.push(peaceNeed(civ.warEconomy!.weariness, warPenalty));
+  // Unpaid bills work the same way: straight off the mood, shown as their own want.
+  const billPenalty = billsMoodPenalty(civ.cityBills);
+  if (billPenalty > 0) needs.push(billsNeed(billPenalty, civ.gold >= 1));
   // [/feat-war-economy]
   const memorialBonus = warMemorialMoodBonus(ctx, civ); // 0..WAR_MEMORIAL_HAPPINESS, homes near a War Memorial
   // Use afterglowHappinessBonus here because active non-spectacleOnly events already contribute via eventEffects().funBonus
   const spectacleMoodBonus = Math.min(10, getActiveSpectacleEffects(ctx, civ).afterglowHappinessBonus);
-  const score = round(clamp((wsum > 0 ? total / wsum : 50) - warPenalty + memorialBonus + spectacleMoodBonus, 0, 100));
+  const score = round(clamp((wsum > 0 ? total / wsum : 50) - warPenalty - billPenalty + memorialBonus + spectacleMoodBonus, 0, 100));
   const m = moodOf(score);
   const topWants = needs
-    .filter((n) => n.score < GOOD_SCORE)
+    .filter((n) => n.score < GOOD_SCORE || n.id === 'bills')
     .sort((a, b) => b.weight * (100 - b.score) - a.weight * (100 - a.score))
     .slice(0, 3);
-  const happy = needs.filter((n) => n.score >= GOOD_SCORE).sort((a, b) => b.score - a.score);
+  const happy = needs.filter((n) => n.score >= GOOD_SCORE && n.id !== 'bills').sort((a, b) => b.score - a.score);
   const report: HappinessReport = {
     civId: civ.id,
     tick,
@@ -681,13 +721,15 @@ export function computeHappiness(ctx: WorldContext, civ: Civilization, sysOpt?: 
 
 /**
  * Macro-tick hook (engine.ts): refresh every living civ's mood and tell the zoning code about it. One report per
- * civ, derived from the city report of this tick; no map scan beyond the grids the zoning pass already builds.
+ * civ, derived from the city report of this tick; the car-free streets are tallied once for all civs.
  */
 export function stepHappinessTick(ctx: WorldContext): void {
+  let tallies: Map<number, PlazaTally> | undefined;
+  const plazasOf = (): Map<number, PlazaTally> => (tallies ??= tallyPlazas(ctx));
   for (const civ of ctx.civs) {
     if (!civ.isAlive) continue;
     const sys = getLatestCitySystemsReport(ctx, civ.id);
-    const report = computeHappiness(ctx, civ, sys);
+    const report = computeHappiness(ctx, civ, sys, plazasOf);
     noteCivTone(ctx, civ.id, report.score, sys?.avgTraffic ?? 0);
   }
 }

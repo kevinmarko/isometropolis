@@ -2008,6 +2008,7 @@ export class HudView {
     this.goldLabel.title = Math.floor(chosen.gold).toLocaleString();
     // goldPerTick leaves the coal and oil sales out, so add them: a mining city's rate must match what it really gains.
     this.goldRateLabel.textContent = formatChipRate(displayedGoldRate(econ));
+    this.goldRateLabel.dataset.deficit = String(displayedGoldRate(econ) < 0);
     this.goldRateLabel.title = goldRateTooltip(econ);
     this.knowLabel.textContent = fmtStock(chosen.knowledge);
     this.knowLabel.title = Math.floor(chosen.knowledge).toLocaleString();
@@ -3158,13 +3159,28 @@ export class HudView {
                                     (al.to.x === tile.x && al.to.y === tile.y)
                                 );
                                 if (linked.length === 0) {
-                                  return `🚡 Aerial Terminal — valley/summit alpine transfer (${state.getCiv(tile.ownerCivId)?.aerialRiders ?? 0} daily aerial riders)`;
+                                  const lineTool =
+                                    tile.structure === 'funicular_station' ? 'Mountain Funicular' : 'Gondola Line';
+                                  return `🚡 Aerial Terminal — ⚠️ Not connected: no riders until you draw a ${lineTool} from here to a second terminal`;
                                 }
                                 const held = linked.some((al) => al.windHold);
+                                // A line runs only when both terminals are powered and at least 80% built
+                                const stopped = (al: (typeof linked)[number]): string => {
+                                  const why = [al.from, al.to].flatMap((end) => {
+                                    const t = state.tiles[end.y]?.[end.x];
+                                    const here = end.x === tile.x && end.y === tile.y;
+                                    const name = here ? 'this terminal' : `the terminal at (${end.x}, ${end.y})`;
+                                    if (!t) return [];
+                                    if (t.buildProgress < 80) return [`${name} is still being built`];
+                                    if (t.powered === false) return [`${name} has no power (connect it by road to a power plant)`];
+                                    return [];
+                                  });
+                                  return why.length ? ` · ⚠️ Not running: ${why.join(' and ')}` : '';
+                                };
                                 const summary = linked
                                   .map(
                                     (al) =>
-                                      `${esc(al.name || 'Aerial Line')} (${al.cabins} cabins · Cap Lv.${al.capacityLevel ?? 1} · Fare: ${esc(al.fareTier ?? 'standard')}${al.windHold ? ' · ⚠️ Wind Hold' : ''})`
+                                      `${esc(al.name || 'Aerial Line')} (${al.cabins} cabins · Cap Lv.${al.capacityLevel ?? 1} · Fare: ${esc(al.fareTier ?? 'standard')}${al.windHold ? ' · ⚠️ Wind Hold' : ''}${stopped(al)})`
                                   )
                                   .join(' | ');
                                 return `🚡 Aerial Terminal — ${summary}${held ? ' · ⚠️ High Winds Paused Service' : ''}`;

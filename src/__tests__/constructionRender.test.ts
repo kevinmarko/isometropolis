@@ -209,7 +209,7 @@ describe('static 3D construction sites (constructionSite3d.ts)', () => {
         }
       }
     }
-  }, 30_000);
+  });
 
   it('LOD parity & reduction: near === plain, far < near, and detail() emits zero emissives', () => {
     const lodSpecs: SiteSpec[] = [

@@ -396,7 +396,7 @@ describe('M3 R2 3D People, R5 Miracle Fade, R4 Scaling & R6 Terrain/Overlay', ()
     }
 
     dyn.dispose();
-  }, 15000);
+  });
 
   it('R2 & R5 & R6: sprites.ts suppresses 2D units/zone-pads/blessedTimer/solar_blessing/effects in 3D & bounds subway X-ray', () => {
     const world = createIsolatedWorld();

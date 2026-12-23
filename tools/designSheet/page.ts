@@ -379,8 +379,13 @@ const baseName = (fnName: string): string => {
   return n.charAt(0).toLowerCase() + n.slice(1);
 };
 
+/** The registry entry of a builder, looking through wrappers that keep the original as `source`. */
+function registered(fn: unknown): [string, string] | undefined {
+  return FN_REGISTRY.get(fn) ?? FN_REGISTRY.get((fn as { source?: unknown } | undefined)?.source);
+}
+
 function reg(fn: unknown, fallbackFile: string): { name: string; file: string } {
-  const r = FN_REGISTRY.get(fn);
+  const r = registered(fn);
   return { name: r?.[0] ?? '', file: r?.[1] ?? fallbackFile };
 }
 
@@ -522,7 +527,7 @@ function pickerDesigns(claimed: Set<LotFn>, out: Design[]): void {
                   r = k;
                   for (const [src, pick] of pickers) {
                     const fn = pick(st, lot, d);
-                    if (!fn || claimed.has(fn) || !FN_REGISTRY.has(fn)) continue;
+                    if (!fn || claimed.has(fn) || !registered(fn)) continue;
                     let list = hits.get(fn);
                     if (!list) hits.set(fn, (list = []));
                     if (!list.some((x) => x.st === st && x.era === era && x.d === d && x.w * x.h === w * h && x.level === level)) {
@@ -549,7 +554,7 @@ function pickerDesigns(claimed: Set<LotFn>, out: Design[]): void {
               Object.assign(lot, { st, w: 1, h: 1, era, level, district: d, style: resolveStyle('auto_era', era), tx, ty });
               r = k;
               const fn = districtVariant(st, lot, d);
-              if (!fn || claimed.has(fn) || !FN_REGISTRY.has(fn)) continue;
+              if (!fn || claimed.has(fn) || !registered(fn)) continue;
               let list = hits.get(fn);
               if (!list) hits.set(fn, (list = []));
               if (!list.some((x) => x.st === st && x.era === era && x.d === d && x.level === level)) {
@@ -588,7 +593,7 @@ function baseDesigns(out: Design[]): void {
   for (const st of Object.keys(BASE) as StructureType[]) {
     if (positional.has(st)) continue;
     const fn = BASE[st];
-    const file = FN_REGISTRY.get(fn)?.[1] ?? tableFile(st);
+    const file = registered(fn)?.[1] ?? tableFile(st);
     const make = (era: number, level: Design['level'], roll?: number, slot?: number): Design =>
       design({
         id: `${st}@e${era}${level !== 2 ? `.L${level}` : ''}${roll !== undefined ? `.r${Math.round(roll * 10)}` : ''}${slot !== undefined ? `.v${slot}` : ''}`,

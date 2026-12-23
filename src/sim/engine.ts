@@ -77,6 +77,7 @@ import {
 import { acceptPeaceOffer, refusePeaceOffer, stepPeaceOffer } from './peaceOffers.ts';
 // [feat-war-economy]
 import { invalidateChokepoints, invalidateChokepointTile } from './war/chokepoints.ts';
+import { normalizeCityBills } from './runningCosts.ts';
 import { normalizeWarEconomy, stepWarEconomyTick } from './war/warEconomyTick.ts';
 // [/feat-war-economy]
 import { getAiCampaignInfo } from './aiRivalry.ts';
@@ -5756,6 +5757,7 @@ export class WorldState implements WorldContext {
     stepElementsTick(this);
     stepFishAndGameTick(this); // [feat-resource-deposits-fish-game] shoals regrow; the fishing / hunting rates fold
     const { eraAdvanced, systemsByCiv } = yield* stepCivilizationsTickSteps(this);
+    yield 'civReports';
     stepIncidentsTick(this);
     // [clean-tech-megaprojects] cheap per-tick upkeep; each scans only its own structures
     tickSkybridges(this);
@@ -5857,6 +5859,8 @@ export class WorldState implements WorldContext {
             );
     }
 
+    yield 'council';
+
     stepSeaLevelTick(this, true);
     this.citizenFeed = generateCitizenFeed(this);
 
@@ -5924,6 +5928,8 @@ export class WorldState implements WorldContext {
         }
       }
     }
+
+    yield 'seaAndFeed';
 
     stepDiplomacyAndCompetitionTick(this, systemsByCiv);
     stepCivicSpectacleTick(this, systemsByCiv.get(this.chosenCivId));
@@ -12769,6 +12775,7 @@ export class WorldState implements WorldContext {
           : undefined,
         aiRivalry: cloneAiRivalryState(c.aiRivalry),
         warEconomy: c.warEconomy ? { ...c.warEconomy } : undefined, // [feat-war-economy]
+        cityBills: c.cityBills ? { ...c.cityBills } : undefined,
         commuteStats: c.commuteStats
           ? {
               ...c.commuteStats,
@@ -13460,6 +13467,7 @@ export class WorldState implements WorldContext {
           : undefined,
         aiRivalry: cloneAiRivalryState(c.aiRivalry),
         warEconomy: normalizeWarEconomy(c.warEconomy), // [feat-war-economy] (saved)
+        cityBills: normalizeCityBills(c.cityBills), // (saved)
         seaport: c.seaport && typeof c.seaport === 'object' ? { ...c.seaport } : undefined,
         portImports: c.portImports && typeof c.portImports === 'object' ? { ...c.portImports, enabled: Boolean(c.portImports.enabled) } : undefined,
         exportContracts: Array.isArray(c.exportContracts)

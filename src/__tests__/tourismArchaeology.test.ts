@@ -13,7 +13,6 @@ import { excavateRuinsTile, maybeDiscoverTunnelArtifact } from '../sim/tourism.t
 import { handleStructureDefeatedInCombat } from '../sim/warfare.ts';
 import { EraId, MAP_SIZE, StructureType, Tile } from '../types.ts';
 import { assertTourismInvariants, requireWave4R2 } from './support/e2eWave4Harness.ts';
-import { BULK_TOOL_EDIT_TIMEOUT_MS } from './support/timeouts.ts';
 
 function clearArena(world: WorldState, civId: number | null = null, elev: 0 | 1 | 2 = 1): void {
   for (let y = 0; y < MAP_SIZE; y++) {
@@ -151,6 +150,34 @@ function setupSoloArena(era: EraId = 3): { world: WorldState; civId: number } {
   }
   world.recalculatePopAndCap();
   return { world, civId: civ.id };
+}
+
+/** A stadium beside a road of bus stops with its own transit line, plus one unowned road tile inside the surge radius. */
+function setupStadiumSurge() {
+  const { world, civId } = setupSoloArena(3);
+  world.getCiv(civId)!.autoBuild = false;
+  world.autoCycleDay = false;
+  world.dayTime = 0.88;
+
+  setStruct(world, 60, 56, 'stadium', civId, 3);
+  for (let x = 57; x <= 65; x++) {
+    setStruct(world, x, 58, 'road', civId, 3);
+    world.tiles[58][x].hasBusStop = true;
+  }
+  // Unowned road tile within 5 tiles of 2x2 stadium at (60, 56): (60, 51) is dist 5.0
+  const unownedRoad = world.tiles[51][60];
+  unownedRoad.structure = 'road';
+  unownedRoad.ownerCivId = null;
+  unownedRoad.buildProgress = 100;
+
+  const customLine = world.createTransitLine({
+    civId,
+    mode: 'bus',
+    from: { x: 57, y: 58 },
+    to: { x: 65, y: 58 },
+  })!;
+  expect(customLine).not.toBeNull();
+  return { world, civId, unownedRoad, customLine };
 }
 
 describe('Wave 4 R2 — Tourism, Archaeology & Nightlife Economy (F6–F10)', () => {
@@ -576,33 +603,11 @@ describe('Wave 4 R2 — Tourism, Archaeology & Nightlife Economy (F6–F10)', ()
     expect(surgeRidership).toBeGreaterThan(idleRidership);
     expect(surgeFare).toBeGreaterThan(0);
     expect(maxBottleneckDelay).toBeGreaterThan(0);
-  }, 45_000);
+  });
 
-  it('F10 regression: custom transit line riders are idempotent per tick and return to exact baseline on idle, and unowned road eventSurgeLoad clears cleanly', async () => {
-    const { world, civId } = setupSoloArena(3);
+  it('F10 regression: custom transit line riders are idempotent per tick and return to exact baseline on idle, and unowned road eventSurgeLoad clears cleanly', () => {
+    const { world, civId, unownedRoad, customLine } = setupStadiumSurge();
     const civ = world.getCiv(civId)!;
-    civ.autoBuild = false;
-    world.autoCycleDay = false;
-    world.dayTime = 0.88;
-
-    setStruct(world, 60, 56, 'stadium', civId, 3);
-    for (let x = 57; x <= 65; x++) {
-      setStruct(world, x, 58, 'road', civId, 3);
-      world.tiles[58][x].hasBusStop = true;
-    }
-    // Unowned road tile within 5 tiles of 2x2 stadium at (60, 56): (60, 51) is dist 5.0
-    const unownedRoad = world.tiles[51][60];
-    unownedRoad.structure = 'road';
-    unownedRoad.ownerCivId = null;
-    unownedRoad.buildProgress = 100;
-
-    const customLine = world.createTransitLine({
-      civId,
-      mode: 'bus',
-      from: { x: 57, y: 58 },
-      to: { x: 65, y: 58 },
-    })!;
-    expect(customLine).not.toBeNull();
     const baselineRiders = customLine.riders;
     expect(customLine.customEdited).toBe(true);
     expect(customLine.eventSurgeRiders).toBeUndefined();
@@ -615,9 +620,6 @@ describe('Wave 4 R2 — Tourism, Archaeology & Nightlife Economy (F6–F10)', ()
 
     let sawSurge = false;
     let sawReturnedIdle = false;
-    let checkedMidSnapshot = false;
-    let surgeChecks = 0;
-    let lastPhase: string | undefined = initSys.tourism!.activeEventSurges[0].phase;
     let maxSurgeLineRiders = baselineRiders;
     let maxSurgeUnownedLoad = 0;
 
@@ -631,24 +633,19 @@ describe('Wave 4 R2 — Tourism, Archaeology & Nightlife Economy (F6–F10)', ()
       const ridersAfter1 = line1.riders;
       const ridershipAfter1 = civ.commuteStats?.transitRidership ?? 0;
       const fareAfter1 = civ.commuteStats?.transitFareGold ?? 0;
+
+      // Calling evaluateCitySystems multiple times on the same tick must be 100% idempotent
+      const sys2 = evaluateCitySystems(world).get(civId)!;
+      evaluateCitySystems(world);
+      const line2 = world.transitLines.find((l) => l.id === customLine.id)!;
+      expect(line2.riders).toBe(ridersAfter1);
+      expect(civ.commuteStats?.transitRidership ?? 0).toBe(ridershipAfter1);
+      expect(civ.commuteStats?.transitFareGold ?? 0).toBe(fareAfter1);
+      expect(sys2.tourism!.eventTransitRidershipBoost).toBe(sys1.tourism!.eventTransitRidershipBoost);
+
       const phase = sys1.tourism!.activeEventSurges.find((v) => v.structure === 'stadium')?.phase;
-
-      let line2 = line1;
-      if (phase !== lastPhase || (phase === 'post_event_surge' && surgeChecks < 3) || tick % 15 === 0) {
-        // Calling evaluateCitySystems multiple times on the same tick must be 100% idempotent
-        const sys2 = evaluateCitySystems(world).get(civId)!;
-        evaluateCitySystems(world);
-        line2 = world.transitLines.find((l) => l.id === customLine.id)!;
-        expect(line2.riders).toBe(ridersAfter1);
-        expect(civ.commuteStats?.transitRidership ?? 0).toBe(ridershipAfter1);
-        expect(civ.commuteStats?.transitFareGold ?? 0).toBe(fareAfter1);
-        expect(sys2.tourism!.eventTransitRidershipBoost).toBe(sys1.tourism!.eventTransitRidershipBoost);
-      }
-      lastPhase = phase;
-
       if (phase === 'post_event_surge') {
         sawSurge = true;
-        surgeChecks++;
         maxSurgeLineRiders = Math.max(maxSurgeLineRiders, line2.riders);
         maxSurgeUnownedLoad = Math.max(maxSurgeUnownedLoad, unownedRoad.eventSurgeLoad ?? 0);
         expect(line2.riders).toBeGreaterThan(baselineRiders);
@@ -657,16 +654,13 @@ describe('Wave 4 R2 — Tourism, Archaeology & Nightlife Economy (F6–F10)', ()
         expect(ridershipAfter1).toBeGreaterThan(baselineRidership);
         expect(fareAfter1).toBeGreaterThan(baselineFare);
 
-        if (!checkedMidSnapshot) {
-          checkedMidSnapshot = true;
-          // Snapshot & restore mid-surge preserves baseline + eventSurgeRiders without compounding
-          const midSnap = world.toSnapshot();
-          const midRestored = new WorldState();
-          midRestored.restoreFromSnapshot(midSnap, false);
-          const restoredLine = midRestored.transitLines.find((l) => l.id === customLine.id)!;
-          expect(restoredLine.riders).toBe(line2.riders);
-          expect(restoredLine.eventSurgeRiders).toBe(line2.eventSurgeRiders);
-        }
+        // Snapshot & restore mid-surge preserves baseline + eventSurgeRiders without compounding
+        const midSnap = world.toSnapshot();
+        const midRestored = new WorldState();
+        midRestored.restoreFromSnapshot(midSnap, false);
+        const restoredLine = midRestored.transitLines.find((l) => l.id === customLine.id)!;
+        expect(restoredLine.riders).toBe(line2.riders);
+        expect(restoredLine.eventSurgeRiders).toBe(line2.eventSurgeRiders);
       } else if (sawSurge && phase === 'idle') {
         sawReturnedIdle = true;
         expect(line2.riders).toBe(baselineRiders);
@@ -676,25 +670,24 @@ describe('Wave 4 R2 — Tourism, Archaeology & Nightlife Economy (F6–F10)', ()
         expect(unownedRoad.eventSurgeLoad).toBeUndefined();
         break;
       }
-      if ((tick + 1) % 20 === 0) await new Promise((r) => setTimeout(r, 0));
     }
 
     expect(sawSurge).toBe(true);
     expect(sawReturnedIdle).toBe(true);
     expect(maxSurgeLineRiders).toBeGreaterThan(baselineRiders);
     expect(maxSurgeUnownedLoad).toBeGreaterThan(0);
+  });
 
-    // Demolishing a stadium mid-surge also clears unowned road eventSurgeLoad and restores line baseline
-    world.dayTime = 0.88;
-    // City events have a cooldown between games (sim/events.ts), so give the next one time to reach its egress.
-    for (let t = 0; t < 240; t++) {
+  // Its own world: waiting out the cooldown to a second game made one test run past the time limit on a busy machine
+  it('F10 regression: demolishing a stadium mid-surge clears unowned road eventSurgeLoad and restores the custom line baseline', () => {
+    const { world, civId, unownedRoad, customLine } = setupStadiumSurge();
+    const baselineRiders = customLine.riders;
+    for (let t = 0; t < 135; t++) {
       world.stepWorldTick();
       unownedRoad.ownerCivId = null;
-      const p = civ.tourism?.activeEventSurges[0]?.phase;
+      const p = evaluateCitySystems(world).get(civId)!.tourism!.activeEventSurges[0]?.phase;
       if (p === 'post_event_surge') break;
-      if ((t + 1) % 20 === 0) await new Promise((r) => setTimeout(r, 0));
     }
-    evaluateCitySystems(world);
     expect(unownedRoad.eventSurgeLoad ?? 0).toBeGreaterThan(0);
     world.destroyStructureAt(60, 56, false);
     evaluateCitySystems(world);
@@ -702,7 +695,7 @@ describe('Wave 4 R2 — Tourism, Archaeology & Nightlife Economy (F6–F10)', ()
     const afterDemoLine = world.transitLines.find((l) => l.id === customLine.id)!;
     expect(afterDemoLine.riders).toBe(baselineRiders);
     expect(afterDemoLine.eventSurgeRiders).toBeUndefined();
-  }, 90_000);
+  });
 
   it('F6/F7/F10 regression: surface demolition preserves subwayTunnel excavated state, last-city conquest clears dead-civ curations, and war cuts cross-civ ferry surge cleanly', () => {
     const { world, civId } = setupSoloArena(3);
@@ -771,7 +764,7 @@ describe('Wave 4 R2 — Tourism, Archaeology & Nightlife Economy (F6–F10)', ()
     world.dayTime = 0.88;
 
     let sawCrossFerrySurge = false;
-    for (let tick = 0; tick < 5; tick++) {
+    for (let tick = 0; tick < 135; tick++) {
       world.stepWorldTick();
       const crossFerry = world.transitLines.find((l) => l.id.startsWith('ferry-x-'));
       const sys = evaluateCitySystems(world).get(civId)!;
@@ -873,5 +866,5 @@ describe('Wave 4 R2 — Tourism, Archaeology & Nightlife Economy (F6–F10)', ()
     world.destroyStructureAt(62, 61, false);
     expect(tubeTile.excavated).toBe(true);
     expect(maybeDiscoverTunnelArtifact(world, civ, tubeTile, 'mountain_tunnel')).toBeNull();
-  }, BULK_TOOL_EDIT_TIMEOUT_MS); // 31 applyToolToTiles calls, each ~0.35 s of whole-map undo snapshot/diff
+  }); // 31 applyToolToTiles calls, each ~0.35 s of whole-map undo snapshot/diff
 });

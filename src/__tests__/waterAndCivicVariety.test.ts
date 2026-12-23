@@ -194,7 +194,7 @@ describe('Shoreline, water polish & cliff/waterfall terrain features', () => {
     }
     expect(glassVerts).toBeGreaterThan(0);
     expect(mistVerts).toBeGreaterThan(0);
-  }, 30_000);
+  });
 });
 
 // The first 30 entries are the original six looks per type; the 700-design catalog appends more to the same pools.

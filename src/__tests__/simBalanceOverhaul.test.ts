@@ -353,7 +353,7 @@ describe('1. Fixed multi-tile scaling (lotAreaRatio) & tpAttendanceMult isolatio
     { st: 'zoo', w: 4, h: 4, expectedGoodsDemand: 5, maxGoldDelta: 12 },
     { st: 'theme_park_gate', w: 3, h: 3, expectedGoodsDemand: 5, maxGoldDelta: 12 },
     { st: 'roller_coaster', w: 4, h: 4, expectedGoodsDemand: 0, maxGoldDelta: 14 },
-    { st: 'neon_casino', w: 3, h: 3, expectedGoodsDemand: 6, maxGoldDelta: 3 },
+    { st: 'neon_casino', w: 3, h: 3, expectedGoodsDemand: 6, maxGoldDelta: 12 }, // earns by kind (NIGHTLIFE_VENUE_DEFS), about 10; area scaling would give ~60
   ];
 
   it('lotAreaRatio and lotCapacityMult equal 1 for native fixed multi-tile footprints', () => {

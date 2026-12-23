@@ -1,7 +1,6 @@
 // [review-fix] S2: responder caps, blocked streets, airport overlap and stacking, noise, district specialties, hazards.
 import { afterEach, describe, expect, it } from 'vitest';
 import { yieldToEventLoop } from './support/eventLoop.ts';
-import { BUSY_WORLD_SIM_TIMEOUT_MS } from './support/timeouts.ts';
 import { STRUCTURE_DEFS, getStructureDensityTier, getStructureZoneCategory } from '../sim/constants.ts';
 import { evaluateCitySystems } from '../sim/citySystems.ts';
 import { WorldState } from '../sim/engine.ts';
@@ -23,6 +22,7 @@ import {
   responderEfficiency,
   takeHealthDrain,
 } from '../sim/emergencyResponse.ts';
+import { countNonWildlifeUnits } from '../sim/hunting.ts';
 import { HAZARD_CFG, resetIncidentRuntime, startIncident, stepIncidentsTick } from '../sim/incidents.ts';
 import { identityMoodDeltas, identityNightlifeBonus, identityStructureGold } from '../sim/districtIdentity.ts';
 import { createShowcaseMetropolis } from '../sim/showcaseCity.ts';
@@ -352,19 +352,25 @@ describe('express transit in a busy city', () => {
     w.infiniteMana = false;
     const civ = w.getChosenCiv();
     civ.autoBuild = false;
-    for (let i = 0; i < 30; i++) {
+    const transit = (): number => w.units.filter((u) => u.civId === civ.id && (u.role === 'bus' || u.role === 'tram')).length;
+    // warm up until the base fleet has spawned (it does on the first tick), and check it has stopped growing
+    for (let i = 0; i < 5; i++) {
       w.stepWorldTick();
       await yieldToEventLoop();
     }
-    // pad the world to the cap with idle villagers of another civ so only the cap, not the economy, is under test
+    const settled = transit();
+    w.stepWorldTick();
+    await yieldToEventLoop();
+    expect(transit()).toBe(settled);
+    // pad the world to the cap with idle villagers of another civ so only the cap, not the economy, is under test.
+    // Count the way the game's cap does (wildlife is free): `units.length` was already past it, so nothing was added.
     const other = w.civs.find((c) => c.id !== civ.id)!.id;
-    while (w.units.length < UNIT_SOFT_CAP + 6) {
+    while (countNonWildlifeUnits(w) < UNIT_SOFT_CAP + 6) {
       w.spawnUnit({
         role: 'villager', civId: other, x: 3.5, y: 3.5, tx: 3.5, ty: 3.5, state: 'idle', homeX: 3, homeY: 3,
         carryType: 'none', carryAmount: 0, hp: 40, maxHp: 40, attack: 0, cooldown: 0, era: 1, animPhase: 0, stateTimer: 99,
       });
     }
-    const transit = (): number => w.units.filter((u) => u.civId === civ.id && (u.role === 'bus' || u.role === 'tram')).length;
     const before = transit();
     const maxIdBefore = Math.max(...w.units.map((u) => u.id));
     w.setServiceFunding('transit', 150);
@@ -382,5 +388,5 @@ describe('express transit in a busy city', () => {
         expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(0.5);
       }
     }
-  }, BUSY_WORLD_SIM_TIMEOUT_MS);
+  });
 });

@@ -9,8 +9,8 @@ wave), cut from `main` at 608302d.
 
 - **City Hall > City Budget** (`index.html`, drawn by `src/ui/budgetPanel.ts`). It is a summary plus three folds; the old
   flat tax slider and the department sliders are gone from City Hall:
-  - the summary, always visible: "Tax income (month)" (taxes only, so lower than the top bar's gold rate), extra service
-    funding, ordinances and department budgets, bond payments, and what is left (`computeBudgetProjection`,
+  - the summary, always visible: "City budget (month)": taxes, other income, running costs of buildings and roads, services
+    (`docs/features/running-costs.md`), ordinances and department budgets, bond payments, and what is left (`computeBudgetProjection`,
     `src/sim/budgetSystem.ts`), with plain sentences for every visible consequence, e.g. "Parks are dry and weedy because
     funding is 40%. Raise Parks to 50% or more to green them again." (`fundingNotes`, `src/sim/budget.ts`);
   - **Taxes** fold: three sliders (homes, shops and offices, factories), each with a "what this does" line
@@ -62,7 +62,7 @@ wave), cut from `main` at 608302d.
   - **Loans and bonds** fold: four Megaproject Bonds (Grand Works, Stadium, Theme Park, Airport) with their terms. Each
     button shows "Rating after" and "Debt after" and is disabled, with the reason, when the loan would drop the credit
     rating below A, or on the debt limit or the 3-bond limit. A bond carries a 1.5 % origination fee.
-- **Service funding** (`Civilization.serviceFunding`, saved). 100 % is exactly the old behaviour. The funding effect
+- **Service funding** (`Civilization.serviceFunding`, saved). 100 % is normal service. The player pays the whole line (running costs); below 100 % costs less but never pays gold out. The funding effect
   is `fundingEffect(pct)` = 0.4 + 0.6 x pct / 100 (0 % 0.4, 50 % 0.7, 100 % 1, 150 % 1.3). It reaches the game through:
   - station reach and strength: `getDepartmentBudgetMult(civ, dept, service?)` (`src/sim/constants.ts`) multiplies the
     department budget by `serviceFundingDeptMult`. With `service` named, each slider drives only its own service
