@@ -342,7 +342,7 @@ export function buildTransitOverlayGeometry(
     const sampler = (wx: number, wz: number): number => groundHeightAt(mesh, tiles, wx, wz);
     const white: [number, number, number] = [0.97, 0.98, 0.99];
     for (const al of aerialLines) {
-      const c = hexToRgb(al.kind === 'funicular' ? '#f59e0b' : al.kind === 'cable_car' ? '#ec4899' : '#f43f5e');
+      const c = hexToRgb(al.color || (al.kind === 'funicular' ? '#f59e0b' : al.kind === 'cable_car' ? '#ec4899' : '#f43f5e'));
       const steps = 16;
       const hw = TRANSIT_OVERLAY_WIDTH * 0.45;
       let prevL = -1;
@@ -419,11 +419,12 @@ export class TransitLineOverlay3D {
     const dt = this.lastNowSec < 0 ? 1 : Math.max(0, Math.min(0.5, nowSec - this.lastNowSec));
     this.lastNowSec = nowSec;
     if (on) {
-      // transitLinesVersion (bumped by every line edit / rebuilt-lines change) is the cheap key; without it,
-      // fall back to a numeric hash (no per-frame string building).
+      // transitLinesVersion + aerialLinesVersion are bumped on line edits; without them, fall back to a numeric hash.
       const linesVersion = (state as { transitLinesVersion?: number }).transitLinesVersion;
+      const aerialVersion = (state as { aerialLinesVersion?: number }).aerialLinesVersion ?? 0;
       const sig = linesVersion === undefined ? transitOverlayHash(state.transitLines) : 0;
-      const linesChanged = linesVersion === undefined ? sig !== this.lastSig : (linesVersion | 0) !== this.lastLinesVersion;
+      const combinedVer = linesVersion === undefined ? 0 : (((linesVersion | 0) * 1000003) ^ (aerialVersion | 0)) | 0;
+      const linesChanged = linesVersion === undefined ? sig !== this.lastSig : combinedVer !== this.lastLinesVersion;
       const stale =
         !this.hasGeo ||
         linesChanged ||
@@ -438,7 +439,7 @@ export class TransitLineOverlay3D {
         g.setIndex(new THREE.BufferAttribute(data.indices, 1));
         this.mesh.geometry = g;
         this.lastSig = sig;
-        this.lastLinesVersion = (linesVersion ?? 0) | 0;
+        this.lastLinesVersion = combinedVer;
         this.lastVersion = state.renderDirtyVersion;
         this.lastBuildSec = nowSec;
         this.lastTiles = state.tiles;

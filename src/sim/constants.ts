@@ -2639,6 +2639,8 @@ export const DIVERSE_COMMERCIAL_STRUCTURES: ReadonlySet<StructureType> = new Set
   'bank',
   'emporium',
   'office_tower',
+  'gallery_loft',
+  'craft_market',
 ]);
 
 export const SPECIALTY_INDUSTRIAL_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([

@@ -646,7 +646,8 @@ export function computeHappiness(ctx: WorldContext, civ: Civilization, sysOpt?: 
   if (warPenalty > 0) needs.push(peaceNeed(civ.warEconomy!.weariness, warPenalty));
   // [/feat-war-economy]
   const memorialBonus = warMemorialMoodBonus(ctx, civ); // 0..WAR_MEMORIAL_HAPPINESS, homes near a War Memorial
-  const spectacleMoodBonus = Math.min(8, getActiveSpectacleEffects(ctx, civ).happinessBonus);
+  // Use afterglowHappinessBonus here because active non-spectacleOnly events already contribute via eventEffects().funBonus
+  const spectacleMoodBonus = Math.min(10, getActiveSpectacleEffects(ctx, civ).afterglowHappinessBonus);
   const score = round(clamp((wsum > 0 ? total / wsum : 50) - warPenalty + memorialBonus + spectacleMoodBonus, 0, 100));
   const m = moodOf(score);
   const topWants = needs

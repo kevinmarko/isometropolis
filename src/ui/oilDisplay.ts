@@ -11,6 +11,7 @@ import type { EconomyBreakdown } from '../sim/civAi.ts';
 import { OIL_PRICE_GOLD, OIL_REFINED_PRICE_GOLD, OIL_SALE_FRACTION, oilSaleForPolicy } from '../sim/constants.ts';
 import { isOilToolVisible } from '../sim/mineSites.ts';
 import type { Civilization, Tile } from '../types.ts';
+import { fmtCompactStock } from './coalDisplay.ts';
 import { formatChipRate } from './rateText.ts';
 
 type OilCiv = Pick<Civilization, 'oil' | 'oilTradePolicy'>;
@@ -52,22 +53,28 @@ export function oilChipView(civ: OilCiv, econ: OilEconomy): OilChipView {
   const has = civ.oil !== undefined;
   const pumped = has ? econ.oilPerTick : 0;
   const burned = has ? Math.min(econ.oilBurnedPerTick, stock) : 0;
-  const soldTons = has ? oilSaleForPolicy(oilOnSale(civ, econ), econ.oilRefined, civ.oilTradePolicy ?? 'export').tons : 0;
-  const salePct = Math.round(OIL_SALE_FRACTION * 100);
+  const policy = civ.oilTradePolicy ?? 'export';
+  const soldTons = has ? oilSaleForPolicy(oilOnSale(civ, econ), econ.oilRefined, policy).tons : 0;
+  const salePct = policy === 'reserve' ? 0 : Math.round((policy === 'balanced' ? OIL_SALE_FRACTION * 0.5 : OIL_SALE_FRACTION) * 100);
+  const policyText =
+    policy === 'reserve'
+      ? `Policy: Reserve (0% exported — held for gas plants & refineries).`
+      : policy === 'balanced'
+        ? `Policy: Balanced (40t reserve floor; ${salePct}% of excess sells at ${OIL_PRICE_GOLD} gold a ton, ${OIL_REFINED_PRICE_GOLD} with a Refinery).`
+        : `${salePct}% of stockpile sells at ${OIL_PRICE_GOLD} gold a ton (${OIL_REFINED_PRICE_GOLD} with a Refinery).`;
   const title = [
-    `Oil: your Oil Derricks pump oil, and each tick ${salePct}% of the stockpile sells for gold at ${OIL_PRICE_GOLD} gold a ton, or ${OIL_REFINED_PRICE_GOLD} with a Refinery.`,
+    `Oil: your Oil Derricks pump oil and ${policyText}`,
     econ.oilRefined ? 'Your Refinery is working.' : '',
-    'Gas power plants burn oil before gold, which only lowers their fuel bill.',
+    'Gas power plants burn oil before gold to lower their fuel bill. Power plants and vehicles never need oil.',
     `This tick: ${pumped.toFixed(1)} tons pumped, ${burned.toFixed(1)} burned, ${soldTons.toFixed(1)} sold for +${econ.oilSalesGoldPerTick.toFixed(1)} gold.`,
     pumped > 0 ? '' : 'Build an Oil Derrick on an oil field to pump some: the Resources map layer shows where the fields are (they show dark blue).',
-    'Power plants and vehicles never need oil.',
   ]
     .filter((s) => s !== '')
     .join(' ');
   const netPerTick = oilNetPerTick(civ, econ);
   return {
     hidden: !isOilToolVisible(civ),
-    value: Math.floor(stock).toLocaleString(),
+    value: fmtCompactStock(stock),
     netPerTick,
     // Judged on the text the player reads, so a tiny loss that rounds to "+0.0/t" is not painted red.
     deficit: formatChipRate(netPerTick).startsWith('-'),
@@ -80,7 +87,7 @@ export function oilChipView(civ: OilCiv, econ: OilEconomy): OilChipView {
  * stock at all (so gaining or losing the stock redraws the chip too).
  */
 export function oilStockKey(civ: OilCiv): string {
-  return civ.oil === undefined ? 'none' : String(Math.floor(civ.oil));
+  return civ.oil === undefined ? 'none' : `${Math.floor(civ.oil)}:${civ.oilTradePolicy ?? 'export'}`;
 }
 
 /**

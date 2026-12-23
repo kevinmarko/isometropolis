@@ -126,6 +126,7 @@ export function stepHomelessnessTick(
   let highPressureHomeCount = 0;
   let shelterCapacity = 0;
   let inactiveShelterCount = 0;
+  const unservicedShelterCoords: { x: number; y: number }[] = [];
   const shelters: OperationalShelter[] = [];
   const resHomes: Tile[] = [];
   const currentEncampments: Tile[] = [];
@@ -146,10 +147,11 @@ export function stepHomelessnessTick(
         shelters.push({ tile: t, ox, oy, w, h, radius, capacity: cap, remaining: cap });
       } else {
         inactiveShelterCount++;
+        unservicedShelterCoords.push({ x: t.x, y: t.y });
       }
     }
     const isLoft = t.structure === 'loft_apartments';
-    if (getStructureZoneCategory(t.structure) === 'residential' || isLoft) {
+    if ((getStructureZoneCategory(t.structure) === 'residential' || isLoft) && t.buildProgress >= 80 && isMultiTilePrimary(t)) {
       resCount++;
       resHomes.push(t);
       const effLv = Math.max(10, (t.landValue ?? 45) - (isLoft ? 12 : 0));
@@ -177,52 +179,93 @@ export function stepHomelessnessTick(
   const occupancy = housingCap > 0 ? pop / housingCap : pop > 0 ? 1.25 : 0;
 
   // Rent burden 0..100: climbs with LV, tax, occupancy, and high-pressure gentrifying wards;
-  // relieved by inclusionary zoning, rent stabilization, and adaptive-reuse loft apartments.
+  // relieved by inclusionary zoning, rent stabilization (with diminishing stacking), and loft apartments.
+  const izRelief = (inclusionaryCoveredPct / 100) * 22;
+  const rsRelief = (rentStabilizedCoveredPct / 100) * 18;
+  const stackedPolicyRelief = Math.max(izRelief, rsRelief) + Math.min(izRelief, rsRelief) * 0.6;
   const rawRentBurden =
     24 +
     Math.max(0, avgResLv - 40) * 0.65 +
     Math.max(0, resTax - 8) * 2.4 +
     Math.max(0, occupancy - 0.85) * 85 +
     highPressureShare * 18 -
-    (inclusionaryCoveredPct / 100) * 22 -
-    (rentStabilizedCoveredPct / 100) * 18 -
+    stackedPolicyRelief -
     loftRelief;
   const rentBurdenPct = Math.round(clamp(rawRentBurden, 5, 100));
 
   let homelessCount = Math.max(0, Math.round(civ.homelessCount ?? 0));
 
-  // Pre-compute spatial shelter coverage: share of homes within operational shelter radii
-  let localDemandShare = 0;
-  if (shelters.length > 0 && resHomes.length > 0) {
-    let coveredWeight = 0;
-    let totalWeight = 0;
-    for (let i = 0; i < resHomes.length; i++) {
-      const h = resHomes[i];
-      const dr = h.districtId !== null && h.districtId !== undefined ? distReportById.get(h.districtId) : undefined;
-      const distPol = h.districtId !== null && h.districtId !== undefined ? districtById.get(h.districtId) : undefined;
-      let w = 1 + Math.max(0, (dr?.housingPressurePct ?? 30) - 30) * 0.025;
-      if (dr?.emergentTraits?.some((tr) => tr.id === 'tech_hub' || tr.id === 'resort_strip')) w += 0.6;
-      if (distPol?.policies?.rentStabilization) w *= 0.5;
-      totalWeight += w;
-      for (let s = 0; s < shelters.length; s++) {
-        const sh = shelters[s];
-        if (withinFootprintRadius(h.x, h.y, sh.ox, sh.oy, sh.w, sh.h, sh.radius)) {
-          coveredWeight += w;
-          break;
-        }
+  // Pre-compute spatial shelter coverage: per-home covering shelters & demand weights
+  const homeWeights: number[] = new Array(resHomes.length);
+  const homeCoveringShelters: OperationalShelter[][] = new Array(resHomes.length);
+  let totalWeight = 0;
+  let coveredWeight = 0;
+  for (let i = 0; i < resHomes.length; i++) {
+    const h = resHomes[i];
+    const dr = h.districtId !== null && h.districtId !== undefined ? distReportById.get(h.districtId) : undefined;
+    const distPol = h.districtId !== null && h.districtId !== undefined ? districtById.get(h.districtId) : undefined;
+    let w = 1 + Math.max(0, (dr?.housingPressurePct ?? 30) - 30) * 0.025;
+    if (dr?.emergentTraits?.some((tr) => tr.id === 'tech_hub' || tr.id === 'resort_strip')) w += 0.6;
+    if (distPol?.policies?.rentStabilization) w *= 0.5;
+    homeWeights[i] = w;
+    totalWeight += w;
+    const cov: OperationalShelter[] = [];
+    for (let s = 0; s < shelters.length; s++) {
+      const sh = shelters[s];
+      if (withinFootprintRadius(h.x, h.y, sh.ox, sh.oy, sh.w, sh.h, sh.radius)) {
+        cov.push(sh);
       }
     }
-    localDemandShare = totalWeight > 0 ? clamp(coveredWeight / totalWeight, 0, 1) : 1;
-  } else if (shelters.length > 0) {
-    localDemandShare = 1;
+    homeCoveringShelters[i] = cov;
+    if (cov.length > 0) coveredWeight += w;
   }
+  const localDemandShare =
+    shelters.length === 0 ? 0 : resHomes.length > 0 && totalWeight > 0 ? clamp(coveredWeight / totalWeight, 0, 1) : 1;
+  const localCoveragePct = Math.round(localDemandShare * 100);
 
-  // Local demand gets full 100% shelter absorption; out-of-radius unhoused get only 25% spillover outreach.
-  const localUnhousedPool = Math.round(homelessCount * Math.max(localDemandShare, shelters.length > 0 ? 0.15 : 0));
-  const localSheltered = Math.min(localUnhousedPool, shelterCapacity);
-  const leftoverBeds = Math.max(0, shelterCapacity - localSheltered);
-  const spilloverSheltered = Math.min(Math.max(0, homelessCount - localSheltered), Math.round(leftoverBeds * 0.25));
-  const preShelteredCount = Math.min(homelessCount, localSheltered + spilloverSheltered);
+  // Per-shelter spatial bed allocation so remote empty-corner shelters cannot absorb District A at 100%
+  const allocateSpatialBeds = (count: number): number => {
+    if (count <= 0 || shelters.length === 0) return 0;
+    for (let s = 0; s < shelters.length; s++) {
+      shelters[s].remaining = shelters[s].capacity;
+    }
+    let localAbsorbed = 0;
+    if (resHomes.length > 0 && totalWeight > 0) {
+      for (let i = 0; i < resHomes.length; i++) {
+        const cov = homeCoveringShelters[i];
+        if (cov.length === 0) continue;
+        let need = count * (homeWeights[i] / totalWeight);
+        for (let c = 0; c < cov.length && need > 0.001; c++) {
+          const sh = cov[c];
+          if (sh.remaining <= 0) continue;
+          const take = Math.min(need, sh.remaining);
+          sh.remaining -= take;
+          need -= take;
+          localAbsorbed += take;
+        }
+      }
+    } else {
+      localAbsorbed = Math.min(count, shelterCapacity);
+      let rem = localAbsorbed;
+      for (let s = 0; s < shelters.length && rem > 0; s++) {
+        const take = Math.min(rem, shelters[s].remaining);
+        shelters[s].remaining -= take;
+        rem -= take;
+      }
+    }
+    const localSheltered = Math.min(count, Math.round(localAbsorbed));
+    let leftoverBeds = 0;
+    for (let s = 0; s < shelters.length; s++) {
+      leftoverBeds += Math.max(0, shelters[s].remaining);
+    }
+    const spilloverSheltered = Math.min(
+      Math.max(0, count - localSheltered),
+      Math.round(leftoverBeds * 0.25)
+    );
+    return Math.min(count, localSheltered + spilloverSheltered);
+  };
+
+  const preShelteredCount = allocateSpatialBeds(homelessCount);
 
   const isInsideActiveShelter = (tx: number, ty: number): boolean => {
     for (let s = 0; s < shelters.length; s++) {
@@ -233,7 +276,9 @@ export function stepHomelessnessTick(
   };
 
   const districtDisplacementScore = (t: Tile): number => {
-    if (t.districtId === null || t.districtId === undefined) return 30;
+    if (t.districtId === null || t.districtId === undefined) {
+      return isInsideActiveShelter(t.x, t.y) ? -10 : 30;
+    }
     const dr = distReportById.get(t.districtId);
     const dist = districtById.get(t.districtId);
     let score = dr?.housingPressurePct ?? 30;
@@ -265,7 +310,8 @@ export function stepHomelessnessTick(
     }
     civ.homelessCount = homelessCount;
 
-    const unshelteredAfterStep = Math.max(0, homelessCount - preShelteredCount);
+    const postShelteredCount = allocateSpatialBeds(homelessCount);
+    const unshelteredAfterStep = Math.max(0, homelessCount - postShelteredCount);
     const desiredCamps =
       pop < HOMELESSNESS_MIN_POP || unshelteredAfterStep < 15
         ? 0
@@ -309,11 +355,7 @@ export function stepHomelessnessTick(
     }
   }
 
-  const finalLocalPool = Math.round(homelessCount * Math.max(localDemandShare, shelters.length > 0 ? 0.15 : 0));
-  const finalLocalSheltered = Math.min(finalLocalPool, shelterCapacity);
-  const finalLeftoverBeds = Math.max(0, shelterCapacity - finalLocalSheltered);
-  const finalSpillover = Math.min(Math.max(0, homelessCount - finalLocalSheltered), Math.round(finalLeftoverBeds * 0.25));
-  const shelteredCount = Math.min(homelessCount, finalLocalSheltered + finalSpillover);
+  const shelteredCount = allocateSpatialBeds(homelessCount);
   const unshelteredCount = Math.max(0, homelessCount - shelteredCount);
   const encampmentCount = currentEncampments.filter((t) => t.hasEncampment).length;
   const homelessnessRatePct = pop > 0 ? Math.round((homelessCount / pop) * 1000) / 10 : 0;
@@ -354,6 +396,8 @@ export function stepHomelessnessTick(
     inactiveShelterCount,
     rentStabilizedCoveredPct,
     loftCount,
+    localCoveragePct,
+    unservicedShelterCoords: unservicedShelterCoords.length > 0 ? unservicedShelterCoords : undefined,
     status,
     summary,
   };

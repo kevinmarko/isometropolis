@@ -1049,7 +1049,7 @@ function resolveTourismMetrics(
     let merged: Map<number, TileTourismMetric> | null = null;
     for (let i = 0; i < civs.length; i++) {
       const m = civs[i]?.tourismTileMetrics;
-      if (!m || m.size === 0) continue;
+      if (!(m instanceof Map) || m.size === 0) continue;
       if (!single) {
         single = m;
       } else {
@@ -1063,7 +1063,8 @@ function resolveTourismMetrics(
     if (merged) return merged;
     if (single) return single;
   }
-  return s.getChosenCiv?.()?.tourismTileMetrics ?? null;
+  const chosenMetrics = s.getChosenCiv?.()?.tourismTileMetrics;
+  return chosenMetrics instanceof Map ? chosenMetrics : null;
 }
 
 /** True when the height field changed in any block the layer's geometry read terrain from since it was built. */

@@ -506,7 +506,7 @@ export const AERIAL_MODE_SPECS: Record<AerialLineKind, AerialModeSpec> = {
     windHoldMinSeverity: 'storm',
     baseOpCostPerCabin: 0.35,
     fareRate: { free: 0, standard: 0.14, premium: 0.24 },
-    fareTourismMult: { free: 1.2, standard: 1.0, premium: 0.82 },
+    fareTourismMult: { free: 1.3, standard: 1.0, premium: 0.62 },
   },
   cable_car: {
     label: 'Cable Car',
@@ -518,7 +518,7 @@ export const AERIAL_MODE_SPECS: Record<AerialLineKind, AerialModeSpec> = {
     windHoldMinSeverity: 'storm',
     baseOpCostPerCabin: 0.9,
     fareRate: { free: 0, standard: 0.18, premium: 0.30 },
-    fareTourismMult: { free: 1.2, standard: 1.0, premium: 0.82 },
+    fareTourismMult: { free: 1.3, standard: 1.0, premium: 0.62 },
   },
   funicular: {
     label: 'Funicular',
@@ -530,7 +530,7 @@ export const AERIAL_MODE_SPECS: Record<AerialLineKind, AerialModeSpec> = {
     windHoldMinSeverity: 'tornado',
     baseOpCostPerCabin: 0.75,
     fareRate: { free: 0, standard: 0.15, premium: 0.26 },
-    fareTourismMult: { free: 1.2, standard: 1.0, premium: 0.82 },
+    fareTourismMult: { free: 1.3, standard: 1.0, premium: 0.62 },
   },
 };
 
@@ -562,6 +562,7 @@ export function isAerialLineWindHeld(
   line: AerialTransitLine
 ): boolean {
   const spec = AERIAL_MODE_SPECS[line.kind] ?? AERIAL_MODE_SPECS.gondola;
+  const capLevel = Math.max(1, Math.min(4, Math.round(line.capacityLevel ?? 1)));
   const midX = (line.from.x + line.to.x) * 0.5;
   const midY = (line.from.y + line.to.y) * 0.5;
   const hitsArea = (cx: number, cy: number, radius: number): boolean => {
@@ -576,7 +577,8 @@ export function isAerialLineWindHeld(
     if (wc.type === 'tornado' && hitsArea(wc.x, wc.y, wc.radius ?? 4)) {
       return true;
     }
-    if (spec.stormSensitive && wc.type === 'storm' && hitsArea(wc.x, wc.y, wc.radius ?? 5)) {
+    // Cap Lv.3+ aerial lines add heavy stabilized haul cables capable of riding through standard storms
+    if (spec.stormSensitive && capLevel < 3 && wc.type === 'storm' && hitsArea(wc.x, wc.y, wc.radius ?? 5)) {
       return true;
     }
   }
@@ -767,12 +769,12 @@ export function evaluateAerialTransitNetwork(
     const fareElasticity = spec.fareTourismMult[fareTier];
     const baseScenic = 2 + elevDelta * 2 + (crossesWater ? 3 : 0) + Math.min(6, span * 0.25);
     const destBoost = 1 + dest.score * 0.045;
-    const cabinsFactor = Math.min(1.8, 0.8 + (line.cabins * spec.capPerCabin * capMult) / 140);
+    const cabinsFactor = Math.min(2.2, 0.75 + (line.cabins * spec.capPerCabin * capMult) / 220);
     const scenicTourists = Math.max(
       1,
       Math.round(baseScenic * destBoost * fareElasticity * kindBonus * cabinsFactor)
     );
-    const goldPerTourist = fareTier === 'free' ? 0.1 : fareTier === 'premium' ? 0.24 : 0.18;
+    const goldPerTourist = 0.18;
     const gold = Number((scenicTourists * goldPerTourist + (dest.score >= 20 ? 1.2 : 0)).toFixed(2));
     line.dailyTourists = scenicTourists;
     if (line.riders === undefined || line.riders === 0) {
@@ -796,4 +798,44 @@ export function evaluateAerialTransitNetwork(
   }
 
   return { tourismGoldByCiv, ridersByCiv, prunedCount };
+}
+
+/**
+ * Stamps active non-windHold aerial terminal coverage & scenic LV lift into `evaluateCitySystems`
+ * grids so later tile assignment does not overwrite aerial transit coverage or reward wind-held lines.
+ */
+export function stampAerialTransitGrids(
+  ctx: Pick<WorldContext, 'tiles' | 'aerialLines'>,
+  transitGrid: Float32Array,
+  lvBonusGrid: Float32Array,
+  mapSize: number
+): void {
+  const lines = ctx.aerialLines ?? [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (line.windHold) continue;
+    const tA = ctx.tiles[line.from.y]?.[line.from.x];
+    const tB = ctx.tiles[line.to.y]?.[line.to.x];
+    if (!tA || !tB || tA.buildProgress < 80 || tB.buildProgress < 80) continue;
+    if (tA.powered === false || tB.powered === false) continue;
+    for (const endCoord of [line.from, line.to]) {
+      const minY = Math.max(0, endCoord.y - 5);
+      const maxY = Math.min(mapSize - 1, endCoord.y + 5);
+      const minX = Math.max(0, endCoord.x - 5);
+      const maxX = Math.min(mapSize - 1, endCoord.x + 5);
+      for (let ty = minY; ty <= maxY; ty++) {
+        for (let tx = minX; tx <= maxX; tx++) {
+          const d = Math.hypot(tx - endCoord.x, ty - endCoord.y);
+          const idx = ty * mapSize + tx;
+          if (d <= 5) {
+            const cov = Math.round(52 - d * 6);
+            if (cov > transitGrid[idx]) transitGrid[idx] = cov;
+          }
+          if (d <= 4 && (ctx.tiles[ty]?.[tx]?.elevation ?? 0) > 0) {
+            lvBonusGrid[idx] += Math.round(14 - d * 2.5);
+          }
+        }
+      }
+    }
+  }
 }

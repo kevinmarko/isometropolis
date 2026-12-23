@@ -238,6 +238,7 @@ export class BoatFleet {
     nightFactor = 0,
     activeDisaster?: { kind: string; stage: string } | null
   ): void {
+    const waterSurfaceY = WATER_Y + seaRiseY;
     if (this.tilesRef !== tiles) {
       this.tilesRef = tiles;
       this.seed(tiles);
@@ -333,7 +334,6 @@ export class BoatFleet {
         if (cull2 > 0 && (rb.x - tx) ** 2 + (rb.z - tz) ** 2 > cull2) continue;
         if (n[0] >= sail.instanceMatrix.count || rb.scale <= 0.02) continue;
         const bob = Math.sin(timeSec * 1.9 + i * 1.3) * 0.006;
-        const waterSurfaceY = WATER_Y + seaRiseY;
         this._p.set(rb.x, waterSurfaceY + 0.004 + bob, rb.z);
         this._e.set(Math.sin(timeSec * 1.5 + i) * 0.03, rb.heading, rb.heel, 'YXZ');
         this._q.setFromEuler(this._e);

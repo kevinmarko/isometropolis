@@ -107,7 +107,7 @@ import {
 } from './utilities/power.ts';
 import { landfillNuisanceScale, wasteCollectionRadius } from './utilities/waste.ts';
 import { runMultiModalTrafficSolver, stampRoadWithin4 } from './trafficSolver.ts';
-import { evaluateAerialTransitNetwork } from './aerialTransit.ts';
+import { evaluateAerialTransitNetwork, stampAerialTransitGrids } from './aerialTransit.ts';
 import { computeAutoHsrLines } from './hsrPlacement.ts';
 import { computeAllCivMicroMobilitySavings, computeBikeShareCoverage } from './microMobility.ts';
 import { evaluateSpatialSupplyChain } from './supplyChain.ts';
@@ -2070,7 +2070,9 @@ export function computeTileMissingUtility(
     (civ !== undefined && civ.era >= 2 && civ.population >= 40) ||
     tier >= 3 ||
     t.level >= 3 ||
-    t.structure === 'airdock';
+    t.structure === 'airdock' ||
+    t.structure === 'crematorium' ||
+    (t.structure === 'homeless_shelter' && (civ?.era ?? 1) >= 2);
   if (needsPower && !t.powered) {
     return 'power';
   }
@@ -2701,6 +2703,9 @@ interface CivAccum {
   highValueTileCount: number;
   inclusionaryTileCount: number;
   rentStabilizedTileCount: number;
+  inclusionaryResCount: number;
+  rentStabilizedResCount: number;
+  loftResCount: number;
   jobsAvailable: number;
   resCount: number;
   comCount: number;
@@ -2775,6 +2780,9 @@ class CivAccumState implements CivAccum {
   highValueTileCount: number;
   inclusionaryTileCount: number;
   rentStabilizedTileCount: number;
+  inclusionaryResCount: number;
+  rentStabilizedResCount: number;
+  loftResCount: number;
   jobsAvailable: number;
   resCount: number;
   comCount: number;
@@ -2842,6 +2850,9 @@ class CivAccumState implements CivAccum {
     this.highValueTileCount = 0;
     this.inclusionaryTileCount = 0;
     this.rentStabilizedTileCount = 0;
+    this.inclusionaryResCount = 0;
+    this.rentStabilizedResCount = 0;
+    this.loftResCount = 0;
     this.jobsAvailable = 0;
     this.resCount = 0;
     this.comCount = 0;
@@ -3465,6 +3476,8 @@ function emitStructureStamps(
     // gondola_station, funicular_station & bike_share_dock require final t.powered, so they stamp post-Pass-2C/2E.
     case 'gondola_station':
     case 'funicular_station':
+      // Aerial coverage and scenic LV are stamped from active non-windHold lines in stampAerialTransitGrids.
+      break;
     case 'bike_share_dock':
       break;
     case 'pedestrian_street': {
@@ -3728,11 +3741,9 @@ function emitStructureStamps(
         stampField(cx, cy, 4, lvBonusGrid, 8);
       }
       break;
+      // crematorium & homeless_shelter depend on final t.powered / t.watered, so they stamp post-Pass-2E.
     case 'crematorium':
-      stampField(cx, cy, 3, pollGrid, 4 * cleanAirMult);
-      break;
     case 'homeless_shelter':
-      stampField(cx, cy, 3, lvBonusGrid, 4);
       break;
     case 'aqueduct':
       stampField(x, y, 3, lvBonusGrid, 14);
@@ -4392,7 +4403,7 @@ export function evaluateCitySystems(
           arr.push(t);
           recyclingByCiv.set(oid, arr);
         }
-        if (st === 'gondola_station' || st === 'funicular_station' || st === 'bike_share_dock') {
+        if (st === 'bike_share_dock' || st === 'crematorium' || st === 'homeless_shelter') {
           postPowerAerialOrMicroStations.push(t);
         }
 
@@ -5077,26 +5088,33 @@ export function evaluateCitySystems(
     }
   }
 
-  // Post-power stamps: power propagation (Pass 2C), substation relays, and whole-block sharing (Pass 2E) are now
-  // final, so powered checks on aerial stations, bike-share docks, and the aerial chord network read live state
-  // and stamp into transitGrid / lvBonusGrid / pollGrid before Pass 3 finalizes Tile fields.
+  // Post-power stamps: power & water propagation (Pass 2B/2C), substation relays, and whole-block sharing (Pass 2E)
+  // are now final, so bike-share docks, crematoria, homeless shelters, and aerial lines read live utility state.
   for (let i = 0; i < postPowerAerialOrMicroStations.length; i++) {
     const pt = postPowerAerialOrMicroStations[i];
-    if (pt.powered === false) continue;
     const sg = stationStampGeom(pt);
-    if (pt.structure === 'bike_share_dock') {
-      stampField(sg.cx, sg.cy, scaleStampRadius(5, sg.svcRadMult), transitGrid, 42 * sg.svcPeakMult, pt.ownerCivId);
-      stampField(sg.cx, sg.cy, scaleStampRadius(4, sg.svcRadMult), lvBonusGrid, 10 * sg.svcPeakMult);
-      stampField(sg.cx, sg.cy, scaleStampRadius(3, sg.rMult), pollGrid, -6);
-    } else {
-      stampField(sg.cx, sg.cy, scaleStampRadius(5, sg.svcRadMult), transitGrid, 54 * sg.svcPeakMult, pt.ownerCivId);
-      stampField(sg.cx, sg.cy, scaleStampRadius(4, sg.svcRadMult), lvBonusGrid, 14 * sg.svcPeakMult);
+    if (pt.structure === 'crematorium') {
+      if (pt.powered && pt.watered) {
+        const pOwner = pt.ownerCivId !== null ? civById.get(pt.ownerCivId) : undefined;
+        const pCleanAirMult = pOwner?.ordinances?.clean_air ? 0.55 : 1;
+        stampField(sg.cx, sg.cy, 3, pollGrid, 4 * pCleanAirMult);
+      }
+      continue;
     }
+    if (pt.structure === 'homeless_shelter') {
+      const pOwner = pt.ownerCivId !== null ? civById.get(pt.ownerCivId) : undefined;
+      if (pt.watered && ((pOwner?.era ?? 1) < 2 || pt.powered)) {
+        stampField(sg.cx, sg.cy, 3, lvBonusGrid, 4);
+      }
+      continue;
+    }
+    if (pt.powered === false) continue;
+    stampField(sg.cx, sg.cy, scaleStampRadius(5, sg.svcRadMult), transitGrid, 42 * sg.svcPeakMult, pt.ownerCivId);
+    stampField(sg.cx, sg.cy, scaleStampRadius(4, sg.svcRadMult), lvBonusGrid, 10 * sg.svcPeakMult);
+    stampField(sg.cx, sg.cy, scaleStampRadius(3, sg.rMult), pollGrid, -6);
   }
-  const aerialResult = evaluateAerialTransitNetwork(ctx, {
-    stampTransit: (cx, cy, radius, peak, civId) => stampField(cx, cy, radius, transitGrid, peak, civId),
-    stampLandValue: (cx, cy, radius, peak) => stampField(cx, cy, radius, lvBonusGrid, peak),
-  });
+  evaluateAerialTransitNetwork(ctx);
+  stampAerialTransitGrids(ctx, transitGrid, lvBonusGrid, MAP_SIZE);
 
   // Rebuild Transit Lines (Metro/Subway tunnels + Surface/El Rail + Freight Rail + Trams + Bus Loops + Ferries)
   const transitLines: TransitLine[] = [];
@@ -6198,7 +6216,8 @@ export function evaluateCitySystems(
       const ownerDeals = owner ? dealsByCiv.get(owner.id)! : null;
       const dealPoll = ownerDeals && st !== 'none' ? ownerDeals.pollDelta : 0;
       const dealTransit = ownerDeals && st !== 'none' ? Math.round(ownerDeals.transitBoost * 0.8) : 0;
-      const rawPoll = Math.round(pollGrid[idx] + dealPoll);
+      const blessedScrub = (t.blessedTimer ?? 0) > 0 ? 18 : 0;
+      const rawPoll = Math.round(pollGrid[idx] + dealPoll - blessedScrub);
       const poll = rawPoll < 0 ? 0 : rawPoll > 100 ? 100 : rawPoll;
       // -0 (Math.round of a tiny negative stamp sum) is stored as +0: the same number to every reader (no code divides
       // by pollution, and JSON saves write both as 0), but a single -0 makes V8 keep the field as a boxed double on
@@ -6569,6 +6588,13 @@ export function evaluateCitySystems(
 
       if (isMultiTile(t) && !isMultiTilePrimary(t)) {
         continue;
+      }
+
+      if (t.structure === 'loft_apartments') acc.loftResCount++;
+      if (t.districtId && t.elevation > 0 && (getStructureZoneCategory(t.structure) === 'residential' || t.structure === 'loft_apartments')) {
+        const d = districtById.get(t.districtId);
+        if (d?.policies.inclusionaryZoning) acc.inclusionaryResCount++;
+        if (d?.policies.rentStabilization) acc.rentStabilizedResCount++;
       }
 
       if (isWorkingRefinery(t)) acc.refineries++;
@@ -7101,7 +7127,9 @@ export function evaluateCitySystems(
       (r) => r.kind === 'cross_border_hsr' && r.succeeded && r.participantCivIds.includes(civ.id)
     ).length;
     civ.hsrBorderLinks = (borderHsrLinksByCiv.get(civ.id) ?? 0) + mpHsrLinks;
-    civ.aerialRiders = aerialResult.ridersByCiv.get(civ.id) ?? 0;
+    civ.aerialRiders = (ctx.aerialLines ?? [])
+      .filter((l) => l.ownerCivId === civ.id && !l.windHold)
+      .reduce((s, l) => s + (l.riders ?? 0), 0);
     civ.emissionsSavedPct = microSummary.emissionsSavedPct;
     civ.bikeLaneTiles = microSummary.bikeLaneTiles;
     civ.bikeShareDocks = microSummary.bikeShareDocks;
@@ -7117,11 +7145,18 @@ export function evaluateCitySystems(
 
     const foodConsumedPerTick =
       safePop <= 24 ? 0 : Number(((safePop - 24) * 0.045).toFixed(2));
-    const inclusionaryShare =
-      acc.landTileCount > 0 ? acc.inclusionaryTileCount / acc.landTileCount : 0;
-    const rentStabShare =
-      acc.landTileCount > 0 ? acc.rentStabilizedTileCount / acc.landTileCount : 0;
-    const inclusionaryTaxMult = 1 - 0.08 * inclusionaryShare - 0.06 * rentStabShare;
+    const inclusionaryLandShare =
+      acc.landTileCount > 0 ? Math.min(1, acc.inclusionaryTileCount / acc.landTileCount) : 0;
+    const rentStabLandShare =
+      acc.landTileCount > 0 ? Math.min(1, acc.rentStabilizedTileCount / acc.landTileCount) : 0;
+    const resDenom = acc.resCount + acc.loftResCount;
+    const inclusionaryResShare =
+      resDenom > 0 ? Math.min(1, acc.inclusionaryResCount / resDenom) : 0;
+    const rentStabResShare =
+      resDenom > 0 ? Math.min(1, acc.rentStabilizedResCount / resDenom) : 0;
+    const inclusionaryShare = Math.max(inclusionaryLandShare, inclusionaryResShare);
+    const rentStabShare = Math.max(rentStabLandShare, rentStabResShare);
+    const inclusionaryTaxMult = Math.max(0.5, 1 - 0.08 * inclusionaryShare - 0.06 * rentStabShare);
     const rawTaxGold = civ.taxPolicy
       ? computeSplitTaxGoldPerTick(civ, {
           population: safePop,

@@ -64,11 +64,12 @@ export function classifyDecayTile(
     | 'plagueTimer'
     | 'terrain'
     | 'breached'
+    | 'ruinKind'
   >,
   coveredByIncidentFire = false
 ): DecayFlags | null {
   const tileFire = t.onFire > 0 && !coveredByIncidentFire;
-  const isRuins = t.structure === 'ruins';
+  const isRuins = t.structure === 'ruins' && t.ruinKind !== 'archaeological_park';
   const isBuilding =
     t.structure !== 'none' &&
     !isRuins &&
