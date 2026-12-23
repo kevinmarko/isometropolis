@@ -142,15 +142,16 @@ describe('Milestone 5 — News Ticker, Business Deals, Terraforming, District Th
     expect(civ.bonds!.length).toBe(0);
   });
 
-  it('launches every curated Scenario and evaluates completion medals', () => {
-    for (const sid of SCENARIO_ORDER) {
-      const world = new WorldState();
-      const sc = world.startScenario(sid);
-      expect(sc.id).toBe(sid);
-      expect(sc.objectives.length).toBeGreaterThanOrEqual(3);
-      expect(world.activeScenario?.completed).toBe(false);
-    }
+  // One test per scenario: each builds two whole worlds (~1 s), and all of them in one test ran past the 15 s default.
+  it.each(SCENARIO_ORDER)('launches the curated Scenario %s', (sid) => {
+    const world = new WorldState();
+    const sc = world.startScenario(sid);
+    expect(sc.id).toBe(sid);
+    expect(sc.objectives.length).toBeGreaterThanOrEqual(3);
+    expect(world.activeScenario?.completed).toBe(false);
+  });
 
+  it('evaluates a completion medal once a Scenario\'s objectives are met', () => {
     const w = new WorldState();
     w.startScenario('caldera_recovery');
     const c = w.getChosenCiv();
