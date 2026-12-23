@@ -13,6 +13,8 @@ import hudSrc from '../ui/hud.ts?raw';
 // @ts-ignore vite ?raw imports
 import indexHtml from '../../index.html?raw';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { yieldToEventLoop } from './support/eventLoop.ts';
+import { MULTI_TICK_SIM_TIMEOUT_MS } from './support/timeouts.ts';
 import { resolvePreviewStructure } from '../render/sprites.ts';
 import { accumulateStructureCount, createEmptyCounts, stepCivilizationsTick } from '../sim/civAi.ts';
 import { jobsProvidedBy } from '../sim/citySystems.ts';
@@ -465,7 +467,7 @@ describe('who builds a lodge', () => {
     expect(scanPickCode(civAi, names)).toEqual({ missing: ['noSuchThing'], naming: ['AI_TARGETS', 'weightedPick'] });
   });
 
-  it('computer civs can build rival hunting lodges alongside other buildings', () => {
+  it('computer civs can build rival hunting lodges alongside other buildings', async () => {
     const w = new WorldState('living_pantheon', SEED, false, { rivals: true });
     const rivals = w.civs.filter((c) => c.id !== w.chosenCivId);
     expect(rivals.length).toBeGreaterThan(0);
@@ -485,10 +487,13 @@ describe('who builds a lodge', () => {
       return { rivalBuildings };
     };
     const before = scan();
-    for (let i = 0; i < RIVAL_TICKS; i++) stepCivilizationsTick(w);
+    for (let i = 0; i < RIVAL_TICKS; i++) {
+      stepCivilizationsTick(w);
+      await yieldToEventLoop(); // keep worker RPC alive through 60-tick rival run (support/eventLoop.ts)
+    }
     const after = scan();
     expect(after.rivalBuildings).toBeGreaterThan(before.rivalBuildings);
-  }, 120000);
+  }, MULTI_TICK_SIM_TIMEOUT_MS);
 });
 
 describe('saves and the toolbar', () => {
