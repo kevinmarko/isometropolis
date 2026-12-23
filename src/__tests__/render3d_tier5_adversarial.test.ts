@@ -1163,6 +1163,10 @@ describe('Tier 5 Adversarial — Engine, Terrain Slivers, Tile Reset, Overlays &
     t.hp = 100;
     t.roadCondition = 75; // >= 60
     expect(tileSig(t)).toBe(base);
+    t.missingUtility = 'water'; // buildings without water render unlit, so the chunk has to rebuild
+    expect(tileSig(t)).not.toBe(base);
+    t.missingUtility = 'none';
+    expect(tileSig(t)).toBe(base);
     t.tollFee = 4; // unused in 3D renderer
     expect(tileSig(t)).toBe(base);
 
@@ -1175,8 +1179,6 @@ describe('Tier 5 Adversarial — Engine, Terrain Slivers, Tile Reset, Overlays &
     t.roadCondition = 50; // < 60 -> potholed
     expect(tileSig(t)).not.toBe(base);
     t.roadCondition = 100;
-    t.missingUtility = 'water'; // a building without water is drawn dark
-    expect(tileSig(t)).not.toBe(base);
     t.missingUtility = 'power';
     expect(tileSig(t)).not.toBe(base);
     t.missingUtility = 'job';

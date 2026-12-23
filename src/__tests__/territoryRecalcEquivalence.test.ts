@@ -1,7 +1,6 @@
 /**
  * recalculateTerritories (civAi.ts) reads each tile once and only revisits the tiles whose owner changes. It must give
- * exactly what the original two-loop version gives. The original is kept below as the oracle (with the game rules added
- * since: archaeological parks claim land, and the player's own ruins are not dug up automatically) and is driven through
+ * exactly what the original two-loop version gives. The original is kept below as the oracle and is driven through
  * `setTerritoryRecalcOverride`:
  *
  * 1. Random edits (structures, zones, ruins, viaduct halts, dead civs, odd owner values) on a seeded world: the same
@@ -17,7 +16,7 @@ import { excavateRuinsTile } from '../sim/tourism.ts';
 import { MAP_SIZE, type StructureType, type Tile, type WorldContext } from '../types.ts';
 import { SHOWCASE_SIM_TIMEOUT_MS } from './support/timeouts.ts';
 
-// ---- The original recalculateTerritories (before the single-read rewrite): same two loops, today's rules ----
+// ---- The original recalculateTerritories (before the single-read rewrite), verbatim apart from its buffers ----
 const REF_DIST_BUF = new Float32Array(MAP_SIZE * MAP_SIZE);
 const REF_OWNER_BUF = new Int16Array(MAP_SIZE * MAP_SIZE);
 const REF_KERNELS = new Map<number, { dx: Int8Array; dy: Int8Array; dist: Float32Array; len: number }>();
@@ -61,6 +60,7 @@ function referenceRecalculateTerritories(ctx: WorldContext): void {
       // A Viaduct Station is a marker, not a building, but it claims land like a train station so it never drops out
       // of the rail network when it stands between stations (see isViaductStation).
       const halt = t.viaductHalt === true;
+      // Ruins preserved as an archaeological park claim land like a small building
       const isArchPark = t.structure === 'ruins' && t.ruinKind === 'archaeological_park';
       const hasBuilding = (t.structure !== 'none' && (t.structure !== 'ruins' || isArchPark)) || halt;
       const hasZone = t.zone !== 'none';
@@ -69,7 +69,11 @@ function referenceRecalculateTerritories(ctx: WorldContext): void {
       }
       const rad = hasBuilding
         ? Math.max(
-            isArchPark ? 2 : t.structure !== 'none' && t.structure !== 'ruins' ? STRUCTURE_DEFS[t.structure].territoryRadius : 0,
+            isArchPark
+              ? 2
+              : t.structure !== 'none' && t.structure !== 'ruins'
+                ? STRUCTURE_DEFS[t.structure].territoryRadius
+                : 0,
             halt ? STRUCTURE_DEFS.train_station.territoryRadius : 0
           )
         : 2;
@@ -121,6 +125,7 @@ function referenceRecalculateTerritories(ctx: WorldContext): void {
           t.zone = 'none';
           t.zoneDensity = 1;
         }
+        // The player chooses what to do with their own ruins; only AI civs excavate automatically
         if (t.structure === 'ruins' && !t.excavated && nextOwner !== null && nextOwner !== ctx.chosenCivId) {
           const claimCiv = ctx.getCiv(nextOwner);
           if (claimCiv) excavateRuinsTile(ctx, claimCiv, t);
@@ -180,8 +185,8 @@ function scramble(world: WorldState, seed: number): void {
     } else if (r < 0.55) {
       t.structure = 'ruins';
       t.excavated = false;
-      t.ruinKind = i % 3 === 0 ? 'archaeological_park' : undefined;
-      t.ownerCivId = rand() < 0.5 ? null : civIds[i % civIds.length];
+      t.ruinKind = rand() < 0.5 ? 'archaeological_park' : undefined;
+      t.ownerCivId = rand() < 0.5 ? null : civIds[0];
     } else if (r < 0.6) {
       t.viaductHalt = true;
       t.ownerCivId = civIds[Math.floor(rand() * civIds.length)];

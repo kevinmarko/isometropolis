@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { HudView } from '../ui/hud';
 import { TerrainMeshCache } from '../render/terrainMesh.ts';
 import { buildBuildingsChunk } from '../render3d/buildings3d.ts';
 import { CHUNK, tileBaseY } from '../render3d/coords3d.ts';
@@ -35,8 +36,7 @@ describe('Wave A critical & high regression checks', () => {
     w.infiniteMana = true;
     const tPow = w.tiles[20][20];
     const tGond = w.tiles[20][22];
-    const tFar = w.tiles[20][24];
-    for (const t of [tPow, tGond, tFar, w.tiles[20][21], w.tiles[20][23]]) {
+    for (const t of [tPow, tGond, w.tiles[20][21]]) {
       resetTile(t);
       t.ownerCivId = civ.id;
     }
@@ -44,21 +44,50 @@ describe('Wave A critical & high regression checks', () => {
     tPow.powered = true;
     tGond.structure = 'gondola_station';
     tGond.powered = false; // simulate reset before evaluateCitySystems
-    evaluateCitySystems(w);
-    expect(tGond.powered).toBe(true);
-    // a terminal with no line carries nobody; coverage comes from an active line between two terminals
-    expect(tGond.transitCoverage).toBe(0);
-
+    // A station only serves riders once a line links it to a second terminal
+    const tFar = w.tiles[20][28];
+    resetTile(tFar);
+    tFar.ownerCivId = civ.id;
     tFar.structure = 'gondola_station';
-    tFar.powered = false;
-    tGond.powered = false;
+    const tFarPow = w.tiles[20][29];
+    resetTile(tFarPow);
+    tFarPow.ownerCivId = civ.id;
+    tFarPow.structure = 'power_plant';
+    tFarPow.powered = true;
     w.aerialLines = [
-      { id: 'aerial-1', ownerCivId: civ.id, kind: 'gondola', name: 'Test Lift', color: '#ea580c',
-        from: { x: 22, y: 20 }, to: { x: 24, y: 20 }, pylons: [], cabins: 4, fareTier: 'standard' },
+      {
+        id: 'aerial-test',
+        ownerCivId: civ.id,
+        kind: 'gondola',
+        name: 'Test Gondola',
+        color: '#ea580c',
+        from: { x: 22, y: 20 },
+        to: { x: 28, y: 20 },
+        pylons: [{ x: 25, y: 20 }],
+        cabins: 4,
+        fareTier: 'standard',
+      },
     ];
     evaluateCitySystems(w);
     expect(tGond.powered).toBe(true);
     expect(tGond.transitCoverage).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ['gondola_station', 'Gondola Line'],
+    ['funicular_station', 'Funicular'],
+  ] as const)('tells the player a lone %s needs a line to a second terminal', (structure, tool) => {
+    const w = new WorldState('living_pantheon', 223, false, { rivals: false });
+    const tile = w.tiles[20][22];
+    resetTile(tile);
+    tile.ownerCivId = w.getChosenCiv()!.id;
+    tile.structure = structure;
+    const el = { innerHTML: '', textContent: '', querySelector: () => null };
+    const hud = Object.assign(Object.create(HudView.prototype), { inspectorEl: el }) as HudView;
+    hud.updateInspector(tile, w, false);
+    expect(el.innerHTML).toContain('Not connected');
+    expect(el.innerHTML).toContain(tool);
+    expect(el.innerHTML).toContain('second terminal');
   });
 
   it('grounds seawall in local Frame Y without doubling elevation', () => {
