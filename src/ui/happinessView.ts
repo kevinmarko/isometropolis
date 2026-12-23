@@ -28,7 +28,7 @@ const NEED_ICON: Record<string, string> = {
 /** One-line summary under the face. */
 export function moodHeadline(r: HappinessReport): string {
   if (r.topWants.length === 0) return 'Citizens are content: nothing pressing is missing.';
-  const names = r.topWants.map((n) => n.label.toLowerCase());
+  const names = r.topWants.map((n) => (n.id === 'bills' ? 'city finances' : n.label.toLowerCase()));
   const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
   return `Citizens are asking for better ${list}.`;
 }

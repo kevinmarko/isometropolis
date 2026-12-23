@@ -206,7 +206,7 @@ function summaryHtml(state: WorldState): string {
       <strong>City budget (month)</strong>
       <span class="insp-k">Income and costs over one game month (the top bar's per-tick figures times ${proj.ticksPerMonth}).</span>
       <div class="budget-lines">${rows.join('')}</div>
-      <div class="insp-k budget-footnote">${state.infiniteMana ? 'Infinite Mana is on, so running costs are not charged.' : 'Running costs start small and reach their full amount over the first year.'} Not counted here: gold that boats, buses and trucks bring in, and fuel for gas and nuclear plants.</div>
+      <div class="insp-k budget-footnote">${state.infiniteMana ? 'Infinite Mana is on, so running costs are not charged and shop and trade income is not listed.' : 'Running costs start small and reach their full amount over the first year.'} Not counted here: gold that boats, buses and trucks bring in, and the bills of gas, nuclear and waste-burning plants.</div>
       ${
         proj.notes.length > 0
           ? `<ul class="budget-notes">${proj.notes.map((n) => `<li class="insp-k">${esc(n)}</li>`).join('')}</ul>`

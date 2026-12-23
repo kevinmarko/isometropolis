@@ -2073,6 +2073,8 @@ export interface CityBills {
   income: number;
   buildings: number;
   roads: number;
+  /** `totalTicks` of the last "run out of gold" warning. */
+  warnedTick?: number;
 }
 
 /** What war is costing one civ, refreshed each macro tick by `stepWarEconomyTick` (sim/war/warEconomyTick.ts). */

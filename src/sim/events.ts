@@ -38,7 +38,8 @@ import {
   type WorldContext,
 } from '../types.ts';
 import { STRUCTURE_DEFS, getMultiTileSize, getStructureZoneCategory, isMultiTilePrimary } from './constants.ts';
-import { incidentCategory, startIncident } from './incidents.ts';
+import { isNightlifeVenue } from './nightlife.ts';
+import { incidentCategory, isBuildingOnFire, startIncident } from './incidents.ts';
 import { isRoadPassable } from './maritime.ts';
 import { getNightModifiers } from './seasons.ts';
 import { getServiceStrength } from './serviceCapacity.ts';
@@ -1015,14 +1016,20 @@ export function eventShopSpending(attendance: number, shops: number, serviceScor
   return Math.round(Math.max(0, attendance) * EVENT_SPEND_PER_VISITOR * (shops / (shops + 8)) * quality);
 }
 
+/** Somewhere a visitor would spend money. Offices, banks and data centres are zoned commercial but sell nothing to a crowd. */
+export function isVisitorShop(st: StructureType): boolean {
+  if (st === 'office_tower' || st === 'business_park' || st === 'data_center' || st === 'bank') return false;
+  return st === 'grand_hotel' || isNightlifeVenue(st) || getStructureZoneCategory(st) === 'commercial';
+}
+
 /** Finished, open shops, bars and hotels of `civId` within reach of a tile (one per building). */
 function shopsNear(ctx: WorldContext, civId: number, x: number, y: number): number {
   let n = 0;
   for (let ty = Math.max(0, y - EVENT_SHOP_REACH); ty <= Math.min(MAP_SIZE - 1, y + EVENT_SHOP_REACH); ty++) {
     for (let tx = Math.max(0, x - EVENT_SHOP_REACH); tx <= Math.min(MAP_SIZE - 1, x + EVENT_SHOP_REACH); tx++) {
       const t = ctx.tiles[ty][tx];
-      if (t.ownerCivId !== civId || t.buildProgress < 100 || t.onFire > 0 || isVacant(t) || !isMultiTilePrimary(t)) continue;
-      if (getStructureZoneCategory(t.structure) === 'commercial') n++;
+      if (t.ownerCivId !== civId || t.buildProgress < 100 || !isVisitorShop(t.structure)) continue;
+      if (isMultiTilePrimary(t) && !isVacant(t) && !isBuildingOnFire(ctx, t)) n++;
     }
   }
   return n;
@@ -1074,7 +1081,7 @@ function finish(ctx: WorldContext, ev: CityEvent, cancelled: boolean): void {
       : reliefOn(ctx)
         ? Math.max(eventPayout(ev.kind, ev.attendance, 1), 1)
         : eventPayout(ev.kind, ev.attendance, score);
-  const spotAt = ev.route ? ev.route[Math.floor(ev.route.length / 2)] : ev;
+  const spotAt = ev.route?.[Math.floor(ev.route.length / 2)] ?? ev;
   const shops = shopsNear(ctx, ev.civId, spotAt.x, spotAt.y);
   let spent = eventShopSpending(ev.attendance, shops, reliefOn(ctx) ? 1 : score);
   // Spectacles can be hosted for a fee on a short cooldown. What they earn stays below that fee, so the reason to host
@@ -1087,9 +1094,11 @@ function finish(ctx: WorldContext, ev: CityEvent, cancelled: boolean): void {
     (ev.kind === 'exhibition' && ev.isBlockbuster ? Math.round(baseGold * 1.9) : baseGold) + spent;
   civ.gold += gold;
   const shopNote =
-    shops > 0
+    spent > 0
       ? ` Visitors spent ${spent} of it in nearby shops.`
-      : ' There were no shops nearby for visitors to spend in: build some within 10 tiles.';
+      : shops > 0
+        ? ''
+        : ' There were no shops nearby for visitors to spend in: build some within 10 tiles.';
   if (worst && !reliefOn(ctx) && worst.severity >= 50) {
     ctx.addChronicle(
       `${icon} ${ev.title} is over: +${gold} gold, but ${worst.title.charAt(0).toLowerCase()}${worst.title.slice(1)}.${shopNote}`,

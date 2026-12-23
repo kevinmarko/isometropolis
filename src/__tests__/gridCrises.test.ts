@@ -486,8 +486,8 @@ describe('Peak-Load Seasonal & Night Grid Crises, Substation Buffers, and Load-S
     expect(fuel).toBeGreaterThanOrEqual(4);
     expect(civ.utilityPeakReport!.effectivePowerCap).toBeCloseTo(balancedCap * 1.38, 1);
 
-    // Costs above income (every ordinance on, huge per-capita upkeep). The player's city has no income floor
-    // (sim/runningCosts.ts), so it runs a real deficit, and peaking fuel is billed on top of it.
+    // Costs above income (every ordinance on, huge per-capita upkeep). Past its first year the player's city has
+    // no income floor (sim/runningCosts.ts), so it runs a real deficit, and peaking fuel is billed on top of it.
     const allOrdinances = createDefaultOrdinances();
     for (const k of Object.keys(allOrdinances) as Array<keyof typeof allOrdinances>) {
       allOrdinances[k] = true;
@@ -496,6 +496,7 @@ describe('Peak-Load Seasonal & Night Grid Crises, Substation Buffers, and Load-S
     civ.taxRate = 4;
     civ.population = 60000;
     world.setGridPriorityMode('balanced', civ.id);
+    civ.cityBills = { startTick: world.totalTicks - 96, strain: 0, income: 0, buildings: 0, roads: 0 };
     const deficitEcon = computeEconomyBreakdown(world, civ);
     expect(deficitEcon.goldPerTick).toBeLessThan(0);
     world.setGridPriorityMode('emergency_peaking', civ.id);

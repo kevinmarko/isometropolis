@@ -4,7 +4,8 @@
  * express transit pruning, dry parks) and builds the budget panel's monthly projection.
  *
  * Cost: `stepBudgetTick` does nothing for a civ without funding sliders (every AI civ, and the player until the
- * sliders are first moved), so default games are unchanged. Building counts are refreshed from a slice of
+ * sliders are first moved). The gold itself is charged by the running costs in the civ step (runningCosts.ts).
+ * Building counts are refreshed from a slice of
  * BUDGET_SCAN_ROWS_PER_TICK rows per tick (a full pass every MAP_SIZE / 16 ticks); the very first request does one
  * full scan. Parks are repainted (markTileDirty) only when the dryness step changes.
  */
@@ -109,7 +110,7 @@ export function getServiceBuildingCounts(ctx: WorldContext, civId: number): Serv
   return c;
 }
 
-/** Gold the funding line charged a civ last tick (negative = saved). 0 before the first tick or without sliders. */
+/** Gold the funding line charged a civ last tick; 0 before the first tick or without sliders. */
 export function getLastFundingCost(ctx: WorldContext, civId: number): number {
   return RUNTIME.get(ctx)?.lastCost.get(civId) ?? 0;
 }

@@ -15,7 +15,7 @@
  */
 import type { CityBills, Civilization, StructureType, Tile, WorldContext } from '../types.ts';
 import { SERVICE_FUNDING_DEFS, fundingPct } from './budget.ts';
-import { STRUCTURE_DEFS, getFixedMultiTileDims, getMultiTileSize, getStructureZoneCategory } from './constants.ts';
+import { STRUCTURE_DEFS, getMultiTileSize, getStructureZoneCategory, lotBaseArea } from './constants.ts';
 import { serviceKindOf } from './serviceCapacity.ts';
 
 /** Ticks from the first bill to full cost (one pace year, about 2 minutes at 1x). */
@@ -35,6 +35,8 @@ export const STRAIN_GAIN_PER_TICK = 4;
 export const STRAIN_RECOVERY_PER_TICK = 3;
 /** Mood points lost at full strain (100). */
 export const STRAIN_MAX_MOOD_PENALTY = 15;
+/** Least ticks between two "run out of gold" warnings (one pace year): a city hovering around 0 must not flood the news. */
+export const BROKE_WARNING_GAP_TICKS = 96;
 
 /** Built things with no bill here: natural or passive ones, and those already billed by their own system. */
 const NO_RUNNING_COST: ReadonlySet<StructureType> = new Set<StructureType>([
@@ -43,6 +45,7 @@ const NO_RUNNING_COST: ReadonlySet<StructureType> = new Set<StructureType>([
   'town_hall',
   'wall',
   'gate',
+  'mayors_statue', // a civic reward, promised as free to keep
   // fuel, reactor and waste bills: sim/utilities/power.ts and waste.ts
   'gas_plant',
   'nuclear_plant',
@@ -53,6 +56,7 @@ const NO_RUNNING_COST: ReadonlySet<StructureType> = new Set<StructureType>([
   'international_airport',
   'cruise_terminal',
   'tour_bus_depot',
+  'grand_hotel',
 ]);
 
 /** Built by the stretch, so each tile costs the road rate: a long line must not cost like a street of shops. */
@@ -69,6 +73,9 @@ const PER_TILE_COST: ReadonlySet<StructureType> = new Set<StructureType>([
   'seawall',
   'shore_boardwalk',
   'nature_boardwalk',
+  'aqueduct',
+  'flood_dam',
+  'roundabout',
 ]);
 
 /** What one civ's finished buildings cost per tick at full cost, by budget line. */
@@ -85,6 +92,18 @@ export function emptyRunningCostTally(): RunningCostTally {
   return { buildings: 0, roads: 0, services: 0, servicesExtra: 0 };
 }
 
+/** Lofts are homes, though zoning does not list them as residential. */
+function isHome(st: StructureType): boolean {
+  return st === 'loft_apartments' || getStructureZoneCategory(st) === 'residential';
+}
+
+/** Tiles a kind normally covers, which its build price already pays for. */
+function usualArea(st: StructureType): number {
+  // Both are priced for a 3x3 lot (engine.ts), which `lotBaseArea` does not know.
+  if (st === 'landfill' || st === 'highway_interchange') return 9;
+  return lotBaseArea(st);
+}
+
 const priceCache = new Map<StructureType, number>();
 
 /** Gold per tick one level-1, one-tile building of a kind costs to run (0 for roads, services and exempt kinds). */
@@ -95,7 +114,7 @@ export function baseRunningCost(st: StructureType): number {
   if (!def || PER_TILE_COST.has(st) || st === 'park' || NO_RUNNING_COST.has(st) || serviceKindOf(st)) v = 0;
   else {
     const price = def.goldCost + (def.woodCost + def.stoneCost) * MATERIAL_PRICE_SHARE;
-    const share = st === 'farm' ? FARM_COST_SHARE : getStructureZoneCategory(st) === 'residential' ? HOME_COST_SHARE : 1;
+    const share = st === 'farm' ? FARM_COST_SHARE : isHome(st) ? HOME_COST_SHARE : 1;
     v = BUILDING_COST_FACTOR * Math.sqrt(Math.max(0, price)) * share;
   }
   priceCache.set(st, v);
@@ -125,12 +144,14 @@ export function addTileRunningCost(into: RunningCostTally, civ: Civilization | u
   // Bigger than its usual footprint costs more. A landmark's price already covers its whole footprint, so size alone
   // must not multiply it.
   const { w, h } = getMultiTileSize(t);
-  const usual = getFixedMultiTileDims(st);
-  const ratio = Math.max(1, (w * h) / (usual ? usual.w * usual.h : 1));
+  const ratio = Math.max(1, (w * h) / usualArea(st));
   into.buildings += base * (1 + (ratio - 1) * 0.72) * (1 + 0.35 * ((t.level || 1) - 1));
 }
 
-/** Transit is paid per line, like its funding slider. */
+/**
+ * Transit is paid per line, like its funding slider: stops, track and staff. What the vehicles cost to drive, less
+ * fares, is a separate figure already inside the city's income (`transitNet` in civAi.ts).
+ */
 export function addTransitRunningCost(into: RunningCostTally, ctx: Pick<WorldContext, 'transitLines'>, civ: Civilization): void {
   for (const l of ctx.transitLines ?? []) {
     if (l.civId !== civ.id || l.mode === 'ferry' || l.mode === 'freight_rail' || l.mode === 'tour_bus') continue;
@@ -164,10 +185,10 @@ export function ensureCityBills(ctx: Pick<WorldContext, 'chosenCivId' | 'infinit
 
 /**
  * Settles the tick after income (net of the bill) was added: covers a shortfall from the reserve, stops gold at 0, and
- * moves the strain. Warns once when the city first cannot pay.
+ * moves the strain. Warns when the city first cannot pay, then at most once per `BROKE_WARNING_GAP_TICKS`.
  */
 export function settleCityBills(
-  ctx: Pick<WorldContext, 'addChronicle'>,
+  ctx: Pick<WorldContext, 'addChronicle' | 'totalTicks'>,
   civ: Civilization,
   bill: { buildings: number; roads: number; total: number },
   netGold: number
@@ -186,9 +207,10 @@ export function settleCityBills(
   }
   if (civ.gold < -0.005) {
     const unpaidShare = Math.min(1, -civ.gold / Math.max(1, bill.total));
-    if (bills.strain === 0) {
+    if (bills.warnedTick === undefined || ctx.totalTicks - bills.warnedTick >= BROKE_WARNING_GAP_TICKS) {
+      bills.warnedTick = ctx.totalTicks;
       ctx.addChronicle(
-        `${civ.name} has run out of gold and cannot pay its bills. Raise taxes, cut service funding or add shops before people lose patience.`,
+        `${civ.name} has run out of gold and cannot pay its bills. Raise taxes, cut service funding, switch off ordinances or add shops before people lose patience.`,
         'urgent',
         civ.capital ?? undefined
       );
@@ -218,5 +240,6 @@ export function normalizeCityBills(raw: unknown): CityBills | undefined {
     income: num(r.income, -1e9, 1e9),
     buildings: num(r.buildings, 0, 1e9),
     roads: num(r.roads, 0, 1e9),
+    ...(typeof r.warnedTick === 'number' && Number.isFinite(r.warnedTick) ? { warnedTick: r.warnedTick } : {}),
   };
 }

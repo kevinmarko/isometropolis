@@ -32,7 +32,7 @@ function middlingCiv(w: WorldState, gold: number, reserve: number): void {
 }
 
 describe('City Budget summary wording', () => {
-  it('calls the month figure "Tax income", hides the always-zero ordinances line, and never says "ticks"', () => {
+  it('says "City budget (month)", hides the always-zero ordinances line, and never says "ticks"', () => {
     const w = new WorldState();
     const html = budgetPanelHtml(w);
     expect(html).toContain('City budget (month)');
@@ -44,20 +44,12 @@ describe('City Budget summary wording', () => {
     expect(html).toContain('Demand');
   });
 
-  it('shows funding savings as a muted warning line, not a plain +N', () => {
+  it('never shows underfunded services as money coming in', () => {
     const w = new WorldState();
     w.setServiceFunding('parks', 0);
     w.setServiceFunding('police', 20);
-    const proj = w.budgetProjection()!;
-    const html = budgetPanelHtml(w);
-    if (proj.fundingPerMonth < 0) {
-      expect(html).toContain('Savings from underfunding');
-      expect(html).toContain('budget-line--warn');
-      expect(html).toMatch(/Parks and Police below 100%|Police and Parks below 100%|below 100%/);
-    } else {
-      // no service buildings yet: nothing to save, and the label must not appear
-      expect(html).not.toContain('Savings from underfunding');
-    }
+    expect(w.budgetProjection()!.fundingPerMonth).toBeGreaterThanOrEqual(0);
+    expect(budgetPanelHtml(w)).not.toContain('Savings');
   });
 
   it('keeps the old flat tax / department ids out of the panel and draws Taxes and Service funding as folds', () => {

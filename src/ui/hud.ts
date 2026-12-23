@@ -2008,6 +2008,7 @@ export class HudView {
     this.goldLabel.title = Math.floor(chosen.gold).toLocaleString();
     // goldPerTick leaves the coal and oil sales out, so add them: a mining city's rate must match what it really gains.
     this.goldRateLabel.textContent = formatChipRate(displayedGoldRate(econ));
+    this.goldRateLabel.dataset.deficit = String(displayedGoldRate(econ) < 0);
     this.goldRateLabel.title = goldRateTooltip(econ);
     this.knowLabel.textContent = fmtStock(chosen.knowledge);
     this.knowLabel.title = Math.floor(chosen.knowledge).toLocaleString();

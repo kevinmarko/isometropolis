@@ -6,6 +6,7 @@ import { STRUCTURE_DEFS } from '../sim/constants.ts';
 import { WorldState } from '../sim/engine.ts';
 import { computeHappiness } from '../sim/happiness.ts';
 import {
+  BROKE_WARNING_GAP_TICKS,
   RUNNING_COST_RAMP_TICKS,
   STRAIN_MAX_MOOD_PENALTY,
   addTileRunningCost,
@@ -110,7 +111,7 @@ describe('phase-in', () => {
 });
 
 describe('a city that cannot pay', () => {
-  const ctx = { addChronicle: () => {} };
+  const ctx = { addChronicle: () => {}, totalTicks: 0 };
 
   it('draws the reserve first, and only then runs up strain', () => {
     const civ = { name: 'X', gold: -30, reserveFundGold: 50, cityBills: bills() } as unknown as Civilization;
@@ -130,7 +131,7 @@ describe('a city that cannot pay', () => {
     const civ = { name: 'X', gold: 0, cityBills: bills() } as unknown as Civilization;
     for (let i = 0; i < 60; i++) {
       civ.gold = -40;
-      settleCityBills({ addChronicle: (m: string) => void said.push(m) }, civ, { buildings: 40, roads: 0, total: 40 }, -40);
+      settleCityBills({ addChronicle: (m: string) => void said.push(m), totalTicks: i }, civ, { buildings: 40, roads: 0, total: 40 }, -40);
     }
     expect(said).toHaveLength(1);
     expect(civ.cityBills!.strain).toBe(100);
@@ -140,6 +141,42 @@ describe('a city that cannot pay', () => {
       settleCityBills(ctx, civ, { buildings: 5, roads: 0, total: 5 }, 10);
     }
     expect(billsMoodPenalty(civ.cityBills)).toBe(0);
+  });
+
+  it('does not repeat the warning while the city hovers around zero, but does warn again a year later', () => {
+    const said: number[] = [];
+    const civ = { name: 'X', gold: 0, cityBills: bills() } as unknown as Civilization;
+    for (let tick = 0; tick <= BROKE_WARNING_GAP_TICKS; tick++) {
+      civ.gold = tick % 2 ? 4 : -4; // short, paid, short, paid
+      settleCityBills({ addChronicle: () => void said.push(tick), totalTicks: tick }, civ, { buildings: 40, roads: 0, total: 40 }, -4);
+    }
+    expect(said).toEqual([0, BROKE_WARNING_GAP_TICKS]);
+    expect(normalizeCityBills({ ...civ.cityBills! })?.warnedTick).toBe(BROKE_WARNING_GAP_TICKS);
+  });
+
+  it('never lists unpaid bills under "Going well", and says so when the city is paying again', () => {
+    const { w, civ } = soloCity();
+    w.stepWorldTick();
+    civ.cityBills!.strain = 10; // one or two mood points
+    civ.gold = 0;
+    w.totalTicks++; // the report is kept for the rest of a tick
+    let r = computeHappiness(w, civ);
+    expect(r.happy.some((n) => n.id === 'bills')).toBe(false);
+    expect(r.needs.find((n) => n.id === 'bills')?.detail).toMatch(/cannot pay its bills/);
+    civ.gold = 200;
+    w.totalTicks++;
+    r = computeHappiness(w, civ);
+    expect(r.needs.find((n) => n.id === 'bills')?.detail).toMatch(/paying its bills again/);
+  });
+
+  it('phases in: a save whose ordinances outrun its income is not in the red the moment it loads', () => {
+    const { w, civ } = soloCity();
+    civ.cityBills = bills({ startTick: w.totalTicks });
+    // Any big drain will do: a regional deal that loses 600 gold a tick.
+    civ.regionalCompetition = { ...(civ.regionalCompetition ?? {}), competitionGoldPerTick: -600 } as Civilization['regionalCompetition'];
+    expect(computeEconomyBreakdown(w, civ).goldPerTick).toBeCloseTo(0.2, 1);
+    civ.cityBills.startTick = w.totalTicks - RUNNING_COST_RAMP_TICKS;
+    expect(computeEconomyBreakdown(w, civ).goldPerTick).toBeLessThan(-10);
   });
 
   it('really loses gold in the game when it overspends, and people mind', () => {

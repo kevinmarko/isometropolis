@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { computeEconomyBreakdown } from '../sim/civAi.ts';
+import { accumulateStructureCount, computeEconomyBreakdown, createEmptyCounts } from '../sim/civAi.ts';
 import { STRUCTURE_DEFS, getStructureZoneCategory } from '../sim/constants.ts';
 import { WorldState } from '../sim/engine.ts';
-import { eventShopSpending } from '../sim/events.ts';
+import { isBuildingOnFire, startIncident } from '../sim/incidents.ts';
+import { eventShopSpending, isVisitorShop } from '../sim/events.ts';
 import { NIGHTLIFE_VENUES } from '../sim/nightlife.ts';
 import { addTileRunningCost, baseRunningCost, emptyRunningCostTally } from '../sim/runningCosts.ts';
 import { stampStructure } from '../sim/stampStructure.ts';
@@ -39,8 +40,22 @@ describe('every building is linked to the economy', () => {
     }
   });
 
+  it('charges a building at its smallest or usual size the base rate, and more only when it is bigger', () => {
+    const cost = (st: StructureType, n: number): number => {
+      const tally = emptyRunningCostTally();
+      addTileRunningCost(tally, undefined, { structure: st, level: 1, buildProgress: 100, x: 0, y: 0, multiTileOrigin: { x: 0, y: 0 }, multiTileSize: { w: n, h: n } } as Tile);
+      return tally.buildings;
+    };
+    for (const st of ['stadium', 'arena', 'opera_house', 'botanical_dome', 'grand_central'] as StructureType[]) {
+      expect(cost(st, 2), st).toBeCloseTo(baseRunningCost(st));
+      expect(cost(st, 3), st).toBeGreaterThan(baseRunningCost(st));
+    }
+    for (const st of ['landfill', 'highway_interchange'] as StructureType[]) expect(cost(st, 3), st).toBeCloseTo(baseRunningCost(st));
+    expect(cost('highway_interchange', 4)).toBeGreaterThan(baseRunningCost('highway_interchange'));
+  });
+
   it('charges long lines (rail, canal, quay, seawall) the road rate per tile', () => {
-    for (const st of ['rail_track', 'canal', 'quay', 'seawall', 'bridge'] as StructureType[]) {
+    for (const st of ['rail_track', 'canal', 'quay', 'seawall', 'bridge', 'aqueduct', 'flood_dam', 'roundabout'] as StructureType[]) {
       const tally = emptyRunningCostTally();
       addTileRunningCost(tally, undefined, { structure: st, level: 1, buildProgress: 100 } as Tile);
       expect(tally.buildings, st).toBe(0);
@@ -83,7 +98,40 @@ describe('every building is linked to the economy', () => {
   });
 });
 
+describe('an ordinary fire, the kind a fire engine answers', () => {
+  it('closes the shop too, and does not hide it from the build planner', () => {
+    const { w, civ } = emptyCity();
+    stampStructure(w, 'emporium', 60, 60);
+    const open = gross(w, civ);
+    const inc = startIncident(w, 'fire', w.tiles[60][60], 1);
+    expect(inc).toBeTruthy();
+    expect(w.tiles[60][60].onFire).toBe(0); // the flag the first version relied on is never set by these
+    expect(isBuildingOnFire(w, w.tiles[60][60])).toBe(true);
+    expect(gross(w, civ)).toBeLessThan(open - 1);
+    const c = createEmptyCounts();
+    accumulateStructureCount(w, c, w.tiles[60][60]);
+    expect(c.emporiums).toBe(0);
+    expect(c.burning.emporium).toBe(1);
+    inc!.phase = 'resolved';
+    expect(gross(w, civ)).toBeCloseTo(open);
+  });
+
+  it('leaves homes counted, so nobody loses their home while the fire is fought', () => {
+    const { w } = emptyCity();
+    stampStructure(w, 'house', 60, 60);
+    w.tiles[60][60].onFire = 40;
+    const c = createEmptyCounts();
+    accumulateStructureCount(w, c, w.tiles[60][60]);
+    expect(c.houses).toBe(1);
+  });
+});
+
 describe('events are linked to the economy', () => {
+  it('counts shops, bars and hotels as places to spend, not offices', () => {
+    for (const st of ['market', 'emporium', 'cocktail_bar', 'grand_hotel', 'cabaret_theater'] as StructureType[]) expect(isVisitorShop(st), st).toBe(true);
+    for (const st of ['office_tower', 'data_center', 'business_park', 'bank', 'factory', 'house'] as StructureType[]) expect(isVisitorShop(st), st).toBe(false);
+  });
+
   it('crowds spend in the shops nearby: more shops and better service, more gold', () => {
     expect(eventShopSpending(5000, 0, 1)).toBe(0);
     expect(eventShopSpending(5000, 10, 1)).toBeGreaterThan(eventShopSpending(5000, 2, 1));
