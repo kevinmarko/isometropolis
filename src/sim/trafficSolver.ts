@@ -3890,4 +3890,15 @@ export function stampRoadWithin4(tiles: Tile[][], driveableTilesOpt?: Tile[]): v
       }
     }
   }
+
+  // The caller's list says where the roads are: every tile the search did not reach has none within 4.
+  if (driveableTilesOpt) {
+    for (let y = 0; y < MAP_SIZE; y++) {
+      const row = tiles[y];
+      const rowBase = y * MAP_SIZE;
+      for (let x = 0; x < MAP_SIZE; x++) {
+        if (SOLVER_STAMP_BUF[rowBase + x] !== stamp && row[x].roadWithin4 !== false) row[x].roadWithin4 = false;
+      }
+    }
+  }
 }
