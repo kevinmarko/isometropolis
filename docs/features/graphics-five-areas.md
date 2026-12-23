@@ -19,13 +19,13 @@ __isoDebug.r3d().invalidateAll(); // rebuilds the map so the geometry switches t
 | `gfxWater` | Flat blue sea; buoys like lollipops | Swell and two ripple trains, crest highlights, sky on dusk water, a moonlit sea, floating buoys | No surface detail below the shore band |
 | `gfxForest` | Same-size trees in diagonal rows, abrupt edges | Mixed sizes and crown shapes, thickets and glades, shrubs at the edge | Trees were jittered inside the middle 76% of each tile, leaving a lane along every tile edge |
 | `gfxRoads` | Dirt roads read as a bright orange twin rail; highway a plain grey band | A soft country track with grass crown and verges, a few weathered fences; highway shoulders, joints, shaded piers | Two crisp dark ruts and fences on both sides of every tile |
-| `gfxLight` | Countryside almost black at night, cliffs as pale blue stripes; no depth zoomed out | A moonlit fill shaped by slope and height, navy floor, warmer dusk shadows, day haze at wide zoom | Flat ambient light and a grade that crushed the darks |
+| `gfxLight` | Countryside almost black at night, cliffs as pale blue stripes; no depth zoomed out | A moonlit fill shaped by slope and height, navy floor, lighter, cooler-filled dusk shadows, day haze at wide zoom | Flat ambient light and a grade that crushed the darks |
 
 Player-visible removals: dirt roads lose their grass tufts and most of their fences.
 
 ## Rules to keep
 
-- **The drawn ground is the placement ground.** With `gfxCliffs` on, a terraced tile's mesh is cut along the riser
+- **The drawn ground is the placement ground** (bar isolated points, see the limits). With `gfxCliffs` on, a terraced tile's mesh is cut along the riser
   lines of the smooth field (`TerraceContour` in `terrainField.ts`, the `emitContour*` / `emitCliff*` code in
   `terrain3d.ts`). `terrainSurfaceHeightAt`, `tileHeightSampler` and `perf/surfaceMemo.ts` evaluate that field
   directly (`TileSurface.exactAt`). Interpolating the sample grid instead puts overlays and previews up to about a
@@ -36,8 +36,9 @@ Player-visible removals: dirt roads lose their grass tufts and most of their fen
   grow green stripes. The showcase city has no mountains, so check a peak by raising one in `__isoDebug.getState()`.
 - The sea stays darker than the land at night. Two switches brighten it (`gfxWater` and `gfxLight`), so judge them
   together.
-- `verdureAt` (`roads/countryTrack.ts`) copies the terrain's grass recipe. A new ground tint in `terrain3d.ts` has
-  to be added there too, or dirt road verges show as a band.
+- `verdureAt` (`roads/countryTrack.ts`) copies the terrain's grass recipe (the alpine rock and snow ramp is shared,
+  `applyAlpineRock`). A new ground tint in `terrain3d.ts` has to be added there too, or dirt road verges show as a band.
+- Far-zoom haze follows the zoom level, not the height of the window.
 
 ## Rendering cost
 
@@ -55,6 +56,12 @@ The water shader cache key is now `iso-water-v10`.
   measured, and water and wind motion were not watched.
 - Winter, autumn, spring and the other climates were not captured.
 - The far-zoom cliff mesh straightens each riser, so a thin overlay can dip into a cliff edge when zoomed far out.
+- The near mesh also straightens risers a little (0.4 tile). About 1% of points on cliff tiles differ from the height
+  query by more than 0.02 and 0.02% by more than 0.08; the worst found is one full level on a sand strand. Drawing
+  every sample line fixes most of it but nearly doubles the ground triangles.
+- Data tints (land value and the like) sample each tile 3x3, so sharper cliffs let the ground show through them a
+  little more often than before (8.9% of points on the showcase land-value tint, was 8.0%).
+- Buoys do not ride the water. A storm swell stays below the float; a high sea level covers it.
 - Dirt road verges take their colour from their own tile's terrain, so they can step at a sand or forest boundary.
 - `gfxLight`'s moon test checks a copy of the shading maths, not the shader itself.
 - The new water detail also runs on the low quality setting.

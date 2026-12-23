@@ -10,7 +10,7 @@ import type { Season, Tile } from '../../types.ts';
 import { getClimateTerrainPalette, type ClimateTerrainPalette } from '../climatePalettes.ts';
 import { ELEV_UNIT } from '../coords3d.ts';
 import { GeoBatch, RGB, mix, rgb, shade } from '../geoKit.ts';
-import { applyHillTint, applyMeadowTint } from '../terrain3d.ts';
+import { applyAlpineRock, applyHillTint, applyMeadowTint } from '../terrain3d.ts';
 import { fbm2, valueNoise2 } from '../terrainField.ts';
 import type { RoadSplineResult } from './splines.ts';
 
@@ -51,29 +51,41 @@ export interface TrackEnv {
   snowy: boolean;
   /** Ground height in elevation levels at world (x, z), for the hillside tint. Set while a tile is drawn. */
   levelAt?: (x: number, z: number) => number;
+  /** Sand away from any water: the terrain draws it as dry grass, not beach. */
+  inland?: boolean;
 }
 
-export function trackEnv(t: Tile, climate: Parameters<typeof getClimateTerrainPalette>[0], season: Season, snowy: boolean): TrackEnv {
-  return { pal: getClimateTerrainPalette(climate), terrain: t.terrain, season, snowy };
+export function trackEnv(
+  t: Tile,
+  climate: Parameters<typeof getClimateTerrainPalette>[0],
+  season: Season,
+  snowy: boolean,
+  inland = false
+): TrackEnv {
+  return { pal: getClimateTerrainPalette(climate), terrain: t.terrain, season, snowy, inland };
 }
 
 /** Ground colour beside the track at world (x, z): the terrain builder's natural-ground recipe, without creases. */
 export function verdureAt(env: TrackEnv, x: number, z: number): RGB {
   const { pal, terrain, season, snowy } = env;
+  const beach = terrain === 'sand' && !env.inland;
   const n = fbm2(x * 0.06, z * 0.06, 3);
   let c = n < 0.5 ? mix(pal.grassB, pal.grassA, n * 2) : mix(pal.grassA, pal.grassC, (n - 0.5) * 2);
   c = shade(c, 0.94 + 0.12 * fbm2(x * 0.04 + 50, z * 0.04 - 20, 9));
-  if (terrain === 'sand') c = mix(c, pal.sand, 0.75);
+  if (beach) c = mix(c, pal.sand, 0.75);
+  else if (terrain === 'sand') c = mix(c, pal.dryGrass, 0.3);
   else if (terrain === 'forest') c = mix(c, pal.forestFloor, 0.45);
   else if (terrain === 'hill' || terrain === 'mountain') c = mix(c, pal.hill, 0.2);
   else if (terrain === 'fertile') c = mix(c, pal.fertile, 0.2);
-  if (terrain !== 'sand' && terrain !== 'forest' && terrain !== 'mountain') c = applyMeadowTint(c, x, z, pal, season, snowy);
+  if (!beach && terrain !== 'forest' && terrain !== 'mountain') c = applyMeadowTint(c, x, z, pal, season, snowy);
   // the ground's heath and pale grazing patches (gfxCliffs), or the verge shows as a band across them
-  if (terrain !== 'sand') c = applyHillTint(c, x, z, env.levelAt?.(x, z) ?? 0, pal, season, snowy);
-  if (season === 'Winter') return snowy ? mix(c, pal.snow, 0.82) : mix(c, FROST, 0.5);
-  if (season === 'Autumn') return mix(c, AUTUMN, 0.47);
-  if (season === 'Spring') return mix(c, SPRING, 0.25);
-  return c;
+  const level = env.levelAt?.(x, z) ?? 0;
+  if (!beach) c = applyHillTint(c, x, z, level, pal, season, snowy);
+  if (season === 'Winter') c = snowy ? mix(c, pal.snow, 0.82) : mix(c, FROST, 0.5);
+  else if (season === 'Autumn') c = mix(c, AUTUMN, 0.47);
+  else if (season === 'Spring') c = mix(c, SPRING, 0.25);
+  // bare rock and the snow line on high mountain ground, or the verge shows green across a grey summit
+  return terrain === 'mountain' ? applyAlpineRock(c, x, z, level, 1, pal, season, snowy) : c;
 }
 
 /** A point of a cross-section: world x/z and linear colour. */
@@ -279,6 +291,29 @@ function hub(g: GeoBatch, hi: TrackHeight, env: TrackEnv, mask: number): void {
   }
 }
 
+const PATCH_SEGS = 16;
+
+/**
+ * Worn round patch under arms that meet at an angle: their square ends would otherwise leave a notch on the outside of
+ * the turn, and a diagonal dead end would be cut off at 45 degrees.
+ */
+function patch(g: GeoBatch, hi: TrackHeight, env: TrackEnv, cx: number, cz: number): void {
+  const worn = (x: number, z: number): P => pt(x, z, shade(TRACK_WORN, toneAt(x, z)));
+  const centre = pt(cx, cz, shade(rutColour(env), toneAt(cx, cz)));
+  const at = (k: number, r: number): [number, number] => {
+    const a = (k / PATCH_SEGS) * Math.PI * 2;
+    return [cx + Math.cos(a) * r, cz + Math.sin(a) * r];
+  };
+  for (let k = 0; k < PATCH_SEGS; k++) {
+    const i0 = worn(...at(k, TRACK_HALF_W));
+    const i1 = worn(...at(k + 1, TRACK_HALF_W));
+    tri(g, hi, centre, i0, i1, 0);
+    const [ax, az] = at(k, TRACK_HALF_W + TRACK_VERGE_W);
+    const [bx, bz] = at(k + 1, TRACK_HALF_W + TRACK_VERGE_W);
+    quad(g, hi, i0, pt(ax, az, verdureAt(env, ax, az)), pt(bx, bz, verdureAt(env, bx, bz)), i1, 0);
+  }
+}
+
 /** Arc round the inner corner of a 90 degree bend: the same curve the paved bends use. */
 function bendSamples(tx: number, ty: number, mask: number): Sample[] {
   const east = (mask & 2) !== 0;
@@ -328,6 +363,7 @@ export function emitCountryTrack(
     spline.arms.forEach((arm, k) => {
       const pts = flat(arm.pts);
       const s = polySamples(pts);
+      s[0].nominal = true; // the same width as the patch under the meeting point
       for (const near of s.slice(0, 2)) {
         near.fade = 1;
         near.closed = true;
@@ -345,6 +381,7 @@ export function emitCountryTrack(
     if (topo.orthoMask === 0 && (topo.diagMask === 5 || topo.diagMask === 10)) {
       strip(g, hi, env, polySamples(flat(spline.centerline)));
     } else {
+      if (spline.arms.length > 0) patch(g, hi, env, spline.arms[0].pts[0][0], spline.arms[0].pts[0][2]);
       branches();
     }
     return;

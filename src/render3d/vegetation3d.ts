@@ -498,6 +498,10 @@ export function planStandTile(ctx: ChunkBuildContext, env: StandEnv, tx: number,
   const { tiles, season } = ctx;
   const t = tiles[ty][tx];
   const forest = t.terrain === 'forest';
+  const fringeGround = (t.terrain === 'grass' || t.terrain === 'fertile' || t.terrain === 'hill' || (t.terrain === 'mountain' && t.elevation < 3));
+  const count = forest || t.terrain === 'hill' ? clumpedCount(tx, ty, base.count) : base.count;
+  // Most open tiles grow nothing: leave before the neighbour and stream checks
+  if (count <= 0 && !(fringeGround && STAND_SIDES.some(([dx, dy]) => tiles[ty + dy]?.[tx + dx]?.terrain === 'forest'))) return [];
   // Which sides are blocked (keep canopies back), open meadow (the forest ends here) or forest (we are its fringe)
   const blocked = [false, false, false, false];
   const meadow = [false, false, false, false];
@@ -517,9 +521,7 @@ export function planStandTile(ctx: ChunkBuildContext, env: StandEnv, tx: number,
       if (!openGround(tiles[ny]?.[nx]) || env.onStream(nx + 0.5, ny + 0.5)) corners.push([tx + dx, ty + dz]);
     }
   }
-  const fringeGround = (t.terrain === 'grass' || t.terrain === 'fertile' || t.terrain === 'hill' || (t.terrain === 'mountain' && t.elevation < 3));
   const fringe = fringeGround && (woods[0] || woods[1] || woods[2] || woods[3]);
-  const count = forest || t.terrain === 'hill' ? clumpedCount(tx, ty, base.count) : base.count;
   if (count <= 0 && !fringe) return [];
 
   const vPal = getClimateVegetationPalette(ctx.state?.climate);

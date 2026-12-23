@@ -2301,6 +2301,10 @@ const C_SKY_HOR_NIGHT = new THREE.Color('#1a2a58');
 const C_FOG_DAY = new THREE.Color('#c3dff2');
 /** [gfxLight] wide-zoom day haze: a bluer, less white veil, so distance reads as colour rather than washout. */
 const C_FOG_DAY_WIDE = new THREE.Color('#a6c9ee');
+/** [gfxLight] The haze fades in between these zooms. A caller that gives no zoom gets one from a 780 px tall view. */
+const HAZE_REF_HALF_PX = 390;
+const HAZE_ZOOM_FULL = HAZE_REF_HALF_PX / (22 * PX_PER_UNIT);
+const HAZE_ZOOM_NONE = HAZE_REF_HALF_PX / (15 * PX_PER_UNIT);
 /** [gfxLight] cool skylight that fills the shadows against the amber golden-hour sun. */
 const C_HEMI_SKY_GOLD_FILL = new THREE.Color('#bcc6e8');
 const C_FOG_DAWN = new THREE.Color('#e2cbbd');
@@ -2502,7 +2506,8 @@ export function computeEnvironmentLightingInto(
   quality: Quality3D = 'high',
   rot = 0,
   halfH = 26,
-  viewYaw = 0
+  viewYaw = 0,
+  zoom = HAZE_REF_HALF_PX / (halfH * PX_PER_UNIT)
 ): EnvironmentLightingRaw {
   const safeDayTime = Number.isFinite(dayTime) ? dayTime : 0.35;
   const weights = computeDayPhaseWeights(safeDayTime);
@@ -2556,8 +2561,9 @@ export function computeEnvironmentLightingInto(
     out.hemiSkyColor.lerp(C_HEMI_SKY_GOLD_FILL, goldenW * 0.65);
     out.hemiIntensity += goldenW * 0.14;
   }
-  // Wide zoom only (halfH 15..22 view units, about zoom 0.75 to 0.55), by day: gentle aerial perspective.
-  const hazeWide = gfx && quality !== 'low' ? THREE.MathUtils.smoothstep(halfH, 15, 22) * (1 - nightVis) : 0;
+  // Wide zoom only (zoom about 0.77 down to 0.52), by day: gentle aerial perspective. Judged by zoom, not by view
+  // height, or a tall window would be hazy at ordinary zoom.
+  const hazeWide = gfx && quality !== 'low' ? (1 - THREE.MathUtils.smoothstep(zoom, HAZE_ZOOM_FULL, HAZE_ZOOM_NONE)) * (1 - nightVis) : 0;
 
   out.nightAmbientColor.copy(C_AMBIENT_NIGHT);
   out.nightAmbientIntensity = (quality === 'low' ? 0.34 : 0.28) * nightVis;
@@ -2723,9 +2729,10 @@ export function computeEnvironmentLighting(
   quality: Quality3D = 'high',
   rot = 0,
   halfH = 26,
-  viewYaw = 0
+  viewYaw = 0,
+  zoom?: number
 ): EnvironmentLightingState {
-  return environmentLightingToState(computeEnvironmentLightingInto(_envScratch, dayTime, season, quality, rot, halfH, viewYaw));
+  return environmentLightingToState(computeEnvironmentLightingInto(_envScratch, dayTime, season, quality, rot, halfH, viewYaw, zoom));
 }
 function linToSrgb(x: number): number {
   return x <= 0.0031308 ? x * 12.92 : 1.055 * Math.pow(x, 1 / 2.4) - 0.055;
@@ -4522,9 +4529,10 @@ void main() {
     target: THREE.Vector3,
     rot: number,
     halfH: number,
-    viewYaw = 0
+    viewYaw: number,
+    zoom: number
   ): number {
-    const env = computeEnvironmentLightingInto((this.envRaw ??= createEnvironmentLightingRaw()), dayTime, season, this.quality, rot, halfH, viewYaw);
+    const env = computeEnvironmentLightingInto((this.envRaw ??= createEnvironmentLightingRaw()), dayTime, season, this.quality, rot, halfH, viewYaw, zoom);
     const nf = env.nightFactor;
     setMaterialsNightFactor(nf);
     setMaterialsDayTime(env.mod);
@@ -4662,7 +4670,7 @@ void main() {
     const halfW = vw / 2 / (cam.zoom * PX_PER_UNIT);
     const halfH = vh / 2 / (cam.zoom * PX_PER_UNIT);
     const halfExtent = Math.max(halfW, halfH);
-    const nf = this.updateLighting(dayTime, season, visualTarget, rot, halfH, viewYaw);
+    const nf = this.updateLighting(dayTime, season, visualTarget, rot, halfH, viewYaw, cam.zoom);
     // weather-sky: rain/snow/fog particles, wet+snow+cloud-shadow uniforms, seasonal grade (fx/weather3d.ts).
     const weatherDpr = this.composer ? this.getTierComposerDpr() : this.renderer.getPixelRatio();
     const overcast = this.weather.update(

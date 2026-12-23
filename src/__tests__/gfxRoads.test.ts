@@ -126,6 +126,32 @@ describe('country track', () => {
     }
   });
 
+  it('leaves no notch where a diagonal track meets a straight one, and rounds a diagonal dead end', () => {
+    const w = flatWorld();
+    dirt(w, [[19, 20], [20, 20], [21, 21]]);
+    w.tiles[20][20].diagEdges = 2; // south-east
+    w.tiles[21][21].diagEdges = 8; // north-west
+    const p = build(w).ground.pos;
+    const covered = (x: number, z: number): boolean => {
+      for (let i = 0; i < p.length; i += 9) {
+        const d = (p[i + 5] - p[i + 8]) * (p[i] - p[i + 6]) + (p[i + 6] - p[i + 3]) * (p[i + 2] - p[i + 8]);
+        if (Math.abs(d) < 1e-12) continue;
+        const u = ((p[i + 5] - p[i + 8]) * (x - p[i + 6]) + (p[i + 6] - p[i + 3]) * (z - p[i + 8])) / d;
+        const v = ((p[i + 8] - p[i + 2]) * (x - p[i + 6]) + (p[i] - p[i + 6]) * (z - p[i + 8])) / d;
+        if (u >= -1e-7 && v >= -1e-7 && u + v <= 1 + 1e-7) return true;
+      }
+      return false;
+    };
+    const missing: string[] = [];
+    for (const [tx, ty] of [[20, 20], [21, 21]]) {
+      for (let a = 0; a < 360; a += 10) {
+        const x = tx + 0.5 + 0.19 * Math.cos((a * Math.PI) / 180), z = ty + 0.5 + 0.19 * Math.sin((a * Math.PI) / 180);
+        if (!covered(x, z)) missing.push(`${tx},${ty} at ${a} degrees`);
+      }
+    }
+    expect(missing).toEqual([]);
+  });
+
   it('draws diagonal tracks and diagonal junctions with every face up', () => {
     const w = flatWorld();
     dirt(w, [[18, 18], [19, 19], [20, 20], [20, 19], [20, 21]]);
@@ -229,5 +255,21 @@ describe('country track verge on a hillside', () => {
     expect(verdureAt(high, 40.3, 40.7)).not.toEqual(verdureAt(low, 40.3, 40.7));
     setAB({ gfxCliffs: false });
     expect(verdureAt(high, 40.3, 40.7)).toEqual(verdureAt(low, 40.3, 40.7));
+  });
+});
+
+describe('country track verge matches the ground it runs across', () => {
+  const base: TrackEnv = { pal: getClimateTerrainPalette('temperate'), terrain: 'sand', season: 'Summer', snowy: false };
+
+  it('is dry grass, not beach sand, on sand away from any water', () => {
+    const beach = verdureAt(base, 40.3, 40.7);
+    const inland = verdureAt({ ...base, inland: true }, 40.3, 40.7);
+    expect(inland[1] - inland[0]).toBeGreaterThan(beach[1] - beach[0] + 0.05); // greener than the beach verge
+  });
+
+  it('turns to grey rock high on a mountain, as the ground around it does', () => {
+    const at = (level: number): RGB => verdureAt({ ...base, terrain: 'mountain', levelAt: () => level }, 40.3, 40.7);
+    const spread = (c: RGB): number => Math.max(...c) - Math.min(...c); // how far from grey
+    expect(spread(at(4))).toBeLessThan(spread(at(1)) * 0.7);
   });
 });

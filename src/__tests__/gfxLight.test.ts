@@ -65,6 +65,14 @@ describe('gfxLight: lighting curves', () => {
     expect(onN.fogColor).toBe(offN.fogColor);
   });
 
+  it('hazes by zoom, not by how tall the window is', () => {
+    flag(true);
+    const tallWindow = computeEnvironmentLighting(NOON, 'Summer', 'high', 0, 19, 0, 1); // 1290 px tall at 100% zoom
+    expect(tallWindow.hazeWide).toBe(0);
+    const shortWindow = computeEnvironmentLighting(NOON, 'Summer', 'high', 0, 14, 0, 0.5);
+    expect(shortWindow.hazeWide).toBe(1);
+  });
+
   it('night keeps the navy rig and only adds the moonlight strength', () => {
     const off = env(false, MIDNIGHT, 24);
     const on = env(true, MIDNIGHT, 24);

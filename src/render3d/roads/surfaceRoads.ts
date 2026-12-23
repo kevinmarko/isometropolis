@@ -12,7 +12,7 @@ import { RAIL_GAUGE_HALF, RAIL_HEAD_CROSSING_Y, RAIL_TRACK_OFFSET, nearOnly } fr
 import { ROAD_LIFT, WATER_Y, hash01, tileBaseY, tileCornerHeights } from '../coords3d.ts';
 import { GeoBatch, RGB, V3, mix, rgb, shade } from '../geoKit.ts';
 import { perfOn } from '../perf/perfFlags.ts';
-import { valueNoise2 } from '../terrainField.ts';
+import { valueNoise2, tileShoreSdf } from '../terrainField.ts';
 import { emitBroadleafTree, emitFarBroadleaf, seasonalLeafCol } from '../vegetation3d.ts';
 import { hasNearbyOverpass, isRailOverRoadOverpassTile, overpassLift, overpassSpanAt } from './overpassGeometry.ts';
 import { emitRailOverpassSpan } from './overpassDeck.ts';
@@ -2148,7 +2148,8 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
   const countryTrack = style === 'dirt' && perfOn('gfxRoads');
   if (countryTrack) {
     const snowy = ctx.snowyWinter ?? (typeof ctx.state?.getSnowyWinter !== 'function' || ctx.state.getSnowyWinter());
-    emitCountryTrack(gGround, hi, trackEnv(t, ctx.state?.climate, ctx.season, snowy), spline, isCurveRoad);
+    const inland = t.terrain === 'sand' && tileShoreSdf(ctx.tiles, ctx.mesh, tx, ty) < -5.5; // the terrain's beach rule
+    emitCountryTrack(gGround, hi, trackEnv(t, ctx.state?.climate, ctx.season, snowy, inland), spline, isCurveRoad);
   } else if (style === 'dirt') {
     emitSidewalkApron(ctx, tx, ty, hi, topo.orthoMask, topo.diagMask, spec.kRoad, spec.kCurb, 0, C.grassVerge, true, curvePtsForSidewalk, spline.startTan, spline.endTan, topo.armCount);
   } else if (style === 'bike_green') {

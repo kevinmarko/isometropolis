@@ -109,6 +109,24 @@ describe('cliffs cut along the riser lines', () => {
     expect(onGrid).toBeGreaterThan(200);
   });
 
+  it('covers each tile once: no holes and no ground folded over itself', () => {
+    const area = new Map<string, number>();
+    for (const [a, b, c] of triangles(buildGround())) {
+      // twice the area seen from above; walls have none
+      const up = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]);
+      const key = `${Math.floor((a[0] + b[0] + c[0]) / 3)},${Math.floor((a[2] + b[2] + c[2]) / 3)}`;
+      if (up > 0) area.set(key, (area.get(key) ?? 0) + up / 2);
+    }
+    const wrong: string[] = [];
+    for (let ty = Y0; ty < Y0 + CHUNK; ty++) {
+      for (let tx = X0; tx < X0 + CHUNK; tx++) {
+        const got = area.get(`${tx},${ty}`) ?? 0;
+        if (Math.abs(got - 1) > 1e-3) wrong.push(`${tx},${ty}: ${got.toFixed(4)}`);
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
   it('places things on the drawn riser, so overlays, previews and objects do not sink into a crest', () => {
     const tris = triangles(buildGround());
     const meshY = (x: number, z: number): number => {

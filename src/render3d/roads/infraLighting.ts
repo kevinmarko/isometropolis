@@ -361,6 +361,7 @@ export function harbourBuoySites(tiles: Tile[][], tx: number, ty: number): BuoyS
 /** [gfxWater] Radius of the float a buoy sits on (world units) and the edge of its smaller lamp lens. */
 export const BUOY_FLOAT_RADIUS = 0.11;
 export const BUOY_FLOAT_LAMP_SIZE = 0.064;
+const BUOY_FLOAT_HEIGHT = 0.064;
 
 /**
  * [gfxWater] A buoy that floats: a broad dark float low in the water, a squat painted body (green: drum, red: cone,
@@ -374,8 +375,9 @@ function emitFloatingBuoy(ctx: ChunkBuildContext, b: BuoySite): void {
   const lamp = b.colour === 'red' ? C.lampRed : b.colour === 'green' ? C.lampGreen : C.lampWhite;
   const R = BUOY_FLOAT_RADIUS;
   // float: dark boot-top with a painted deck, a few centimetres proud of the sea
-  gS.cylinder(b.x, y0, b.z, R, 0.048, shade(body, 0.42), 8, R * 0.9, shade(body, 0.8));
-  const deck = y0 + 0.048;
+  // tall enough that a storm swell (0.042) does not wash over the deck
+  gS.cylinder(b.x, y0, b.z, R, BUOY_FLOAT_HEIGHT, shade(body, 0.42), 8, R * 0.9, shade(body, 0.8));
+  const deck = y0 + BUOY_FLOAT_HEIGHT;
   let top = deck + 0.105;
   if (b.colour === 'green') {
     gS.cylinder(b.x, deck, b.z, R * 0.6, 0.105, body, 8, R * 0.56, shade(body, 1.2));

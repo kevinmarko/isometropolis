@@ -142,6 +142,33 @@ export const MEADOW_LUSH_MAX = 0.21; // deep, damp grass (toward `forestFloor`)
 export const MEADOW_CLUMP_MAX = 0.12; // ~9-tile seed-head patches (toward `dryGrass`)
 
 /**
+ * High ground: mountain tiles blend from alpine meadow into bare grey rock with height, and an altitude snow line caps
+ * the summits in every season (stronger and lower in a snowy Winter). Elevation 3 plateaus get a little scree and the
+ * odd snow patch, elevation 4 peaks are mostly rock under snow; ordinary hills (<= 2) are untouched.
+ * `hv` is the height in elevation levels, `mf` the share of mountain tiles around the point.
+ */
+export function applyAlpineRock(c: RGB, vx: number, vy: number, hv: number, mf: number, pal: ClimateTerrainPalette, season: Season, snowy: boolean): RGB {
+  if (hv <= 1.8) return c;
+  const nR = fbm2(vx * 0.21 + 5, vy * 0.21 + 17, 71);
+  const nS = valueNoise2(vx * 0.35 - 12, vy * 0.35 + 4, 72);
+  const alt = hv + (nR - 0.5) * 0.5;
+  const winterSnow = season === 'Winter' && snowy;
+  const rockT = smooth01(2.1, 3.7, alt);
+  const rockAmt = mf * (0.12 + 0.62 * rockT) * (winterSnow ? 0.55 : 1);
+  if (rockAmt > 0.001) {
+    const rockC = shade(mix(pal.alpineRockA, pal.alpineRockB, nR), 0.94 + nS * 0.12);
+    c = mix(c, rockC, rockAmt);
+  }
+  // Snow density rises with height and is broken up by noise, so peaks read as snow-capped rock, not a white sheet:
+  // roughly 3/4 covered at elevation 4, a few patches at 3 (a snowy Winter lowers the line and covers nearly all).
+  const nS2 = fbm2(vx * 0.33 + 40, vy * 0.33 - 13, 73);
+  const dens = (hv - 3.7) * 0.45 + (nS2 - 0.5) * 1.5 + (winterSnow ? 0.5 : season === 'Winter' ? 0.15 : 0);
+  const snowAmt = mf * smooth01(-0.12, 0.28, dens) * (season === 'Winter' ? 0.95 : 0.9);
+  if (snowAmt > 0.001) c = mix(c, mix(pal.snow, pal.snowShade, nS * 0.5), snowAmt);
+  return c;
+}
+
+/**
  * Low-frequency hue variation for open meadow vertices: hay patches (~36-tile features), damp deep-green patches and
  * smaller seed-head clumps. Colour only; position-static, so the near and far terrain agree and seasons / climates (which
  * already rebuild chunks) need no new signature input. Autumn pushes it x1.3, a mild Winter halves it and a snowy Winter
@@ -1368,7 +1395,9 @@ function streamChunkHashes(streams: Stream[]): Map<number, number> {
       const idx = cy * CHUNKS_PER_SIDE + cx;
       const n = pts[i + 1] ?? p;
       let h = out.get(idx) ?? 17;
-      for (const v of [p[0], p[1], p[2], n[0], n[1], n[2], i === 0 ? 2 : steep[i] ? 1 : 0]) h = (Math.imul(h, 16777619) ^ q(v)) | 0;
+      // the plunge pool sits on `floor`, which can move while the sample heights (a five-point maximum) do not
+      const f = st.floor[i], fn = st.floor[i + 1] ?? f;
+      for (const v of [p[0], p[1], p[2], n[0], n[1], n[2], f, fn, i === 0 ? 2 : steep[i] ? 1 : 0]) h = (Math.imul(h, 16777619) ^ q(v)) | 0;
       out.set(idx, h);
     }
   }
@@ -1884,28 +1913,7 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
     else if (lap < -0.03) c = shade(c, 1.04);
     c = shade(c, 1 + Math.min(0.04, hv * ELEV_UNIT * 0.03));
     c = seasonGrass(c, season, hv * ELEV_UNIT, snowy, pal);
-    // [review-fix] High ground: mountain tiles blend from alpine meadow into bare grey rock with height, and an altitude
-    // snow line caps the summits in every season (stronger and lower in a snowy Winter). Elevation 3 plateaus get a
-    // little scree and the odd snow patch, elevation 4 peaks are mostly rock under snow; ordinary hills (<= 2) are untouched.
-    if (mountain > 0 && cnt > 0 && hv > 1.8) {
-      const mf = mountain / cnt;
-      const nR = fbm2(vx * 0.21 + 5, vy * 0.21 + 17, 71);
-      const nS = valueNoise2(vx * 0.35 - 12, vy * 0.35 + 4, 72);
-      const alt = hv + (nR - 0.5) * 0.5;
-      const winterSnow = season === 'Winter' && snowy;
-      const rockT = smooth01(2.1, 3.7, alt);
-      const rockAmt = mf * (0.12 + 0.62 * rockT) * (winterSnow ? 0.55 : 1);
-      if (rockAmt > 0.001) {
-        const rockC = shade(mix(pal.alpineRockA, pal.alpineRockB, nR), 0.94 + nS * 0.12);
-        c = mix(c, rockC, rockAmt);
-      }
-      // Snow density rises with height and is broken up by noise, so peaks read as snow-capped rock, not a white sheet:
-      // roughly 3/4 covered at elevation 4, a few patches at 3 (a snowy Winter lowers the line and covers nearly all).
-      const nS2 = fbm2(vx * 0.33 + 40, vy * 0.33 - 13, 73);
-      const dens = (hv - 3.7) * 0.45 + (nS2 - 0.5) * 1.5 + (winterSnow ? 0.5 : season === 'Winter' ? 0.15 : 0);
-      const snowAmt = mf * smooth01(-0.12, 0.28, dens) * (season === 'Winter' ? 0.95 : 0.9);
-      if (snowAmt > 0.001) c = mix(c, mix(pal.snow, pal.snowShade, nS * 0.5), snowAmt);
-    }
+    if (mountain > 0 && cnt > 0) c = applyAlpineRock(c, vx, vy, hv, mountain / cnt, pal, season, snowy);
     // [review-fix] cooled basalt rim around lava lakes (the lava tiles themselves are drawn molten, see lavaHeatAt)
     if (lavaChunk) {
       const d = lavaRim(vx, vy);
