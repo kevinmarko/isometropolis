@@ -5675,6 +5675,7 @@ export class WorldState implements WorldContext {
     stepElementsTick(this);
     stepFishAndGameTick(this); // [feat-resource-deposits-fish-game] shoals regrow; the fishing / hunting rates fold
     const { eraAdvanced, systemsByCiv } = yield* stepCivilizationsTickSteps(this);
+    yield 'civReports';
     stepIncidentsTick(this);
     // [clean-tech-megaprojects] cheap per-tick upkeep; each scans only its own structures
     tickSkybridges(this);
@@ -5776,6 +5777,8 @@ export class WorldState implements WorldContext {
             );
     }
 
+    yield 'council';
+
     stepSeaLevelTick(this, true);
     this.citizenFeed = generateCitizenFeed(this);
 
@@ -5843,6 +5846,8 @@ export class WorldState implements WorldContext {
         }
       }
     }
+
+    yield 'seaAndFeed';
 
     stepDiplomacyAndCompetitionTick(this, systemsByCiv);
     // World tension is evaluated once per tick, in stepInvasionsTick; diplomacy shifts show next tick.
