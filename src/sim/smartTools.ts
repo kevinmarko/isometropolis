@@ -563,6 +563,7 @@ const TOOL_STRUCTURE_MAP: Partial<Record<ToolId, StructureType>> = {
   civ_courthouse: 'courthouse',
   civ_post_office: 'post_office',
   civ_war_memorial: 'war_memorial',
+  civ_sovereign_monument: 'sovereign_monument',
   civ_museum: 'museum',
   civ_arena: 'arena',
   civ_art_museum: 'art_museum',

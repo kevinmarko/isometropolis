@@ -258,6 +258,7 @@ const STRUCTURE_EXHAUSTIVE: Record<StructureType, true> = {
   crematorium: true,
   homeless_shelter: true,
   mayors_statue: true,
+  sovereign_monument: true,
 };
 
 const ALL_STRUCTURES = Object.keys(STRUCTURE_EXHAUSTIVE) as StructureType[];

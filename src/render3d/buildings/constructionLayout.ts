@@ -159,6 +159,7 @@ export function targetConstructionHeight(
     case 'poseidon_harbor':
     case 'titan_foundry':
     case 'world_tree_sanctum':
+    case 'sovereign_monument':
     case 'spaceport':
     case 'grand_central':
       return FLOOR_H * (8 + (area >= 9 ? 2 : 0));

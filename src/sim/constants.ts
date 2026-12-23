@@ -2591,8 +2591,28 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     summary: '2×1 clubhouse for the marina (Age III). Link it to Marina Berths to host more boats and regattas.',
   },
   // [/feat-living-waterfronts]
+  // [feat-treasury-sinks] Late-game 3x3 prestige landmark treasury sink
+  sovereign_monument: {
+    type: 'sovereign_monument',
+    label: 'Sovereign Monument',
+    woodCost: 180,
+    stoneCost: 360,
+    goldCost: 12000,
+    maxHp: 1400,
+    housing: 0,
+    minEra: 3,
+    territoryRadius: 14,
+    summary:
+      '3×3 Age III Late-Game Prestige Landmark: tiered marble colonnade & gilded spire projecting +34 Land Value (r=14), +18% Tourism Appeal, +8 Civic Prestige & +6 Mayor Approval.',
+  },
+  // [/feat-treasury-sinks]
 
 };
+
+export const SOVEREIGN_MONUMENT_GOLD_COST = 12000;
+export const SOVEREIGN_MONUMENT_WOOD_COST = 180;
+export const SOVEREIGN_MONUMENT_STONE_COST = 360;
+export const SOVEREIGN_MONUMENT_RADIUS = 14;
 
 export const TOURISM_GATEWAY_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
   'regional_airport',
@@ -2791,6 +2811,7 @@ export function getFixedMultiTileDims(st: StructureType, rot?: 0 | 1 | 2 | 3): {
   else if (st === 'coastal_aquarium') dims = { w: 3, h: 2 };
   // [/feat-living-waterfronts]
   else if (st === 'cemetery') dims = { w: 2, h: 2 };
+  else if (st === 'sovereign_monument') dims = { w: 3, h: 3 };
   else if (isMegaWonder(st)) {
     const def = MEGA_WONDER_DEFS[st];
     dims = { w: def.width, h: def.height };
@@ -7777,6 +7798,24 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     description: 'Ease steep steps in the ground toward their neighbours without moving the shoreline. Buildings and roads are left alone.',
   },
   // [/feat-worldgen-terraform]
+  // [feat-treasury-sinks]
+  civ_sovereign_monument: {
+    id: 'civ_sovereign_monument',
+    label: 'Decree: Sovereign Monument',
+    shortLabel: 'Monument',
+    icon: '🏛️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 180,
+    stoneCost: 360,
+    goldCost: 12000,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description:
+      '3×3 Age III Sovereign Monument (12,000🪙, 360 Stone, 180 Wood): tiered marble sanctuary & gilded spire projecting city-wide prestige, tourism, and +34 Land Value (r=14).',
+  },
+  // [/feat-treasury-sinks]
 };
 
 export interface DepartmentBudgetDef {
@@ -7967,6 +8006,8 @@ export function getStructureServiceRadius(
       return Math.max(7, Math.round(7 * rMult));
     case 'mayors_statue':
       return Math.max(5, Math.round(5 * rMult));
+    case 'sovereign_monument':
+      return Math.max(12, Math.round(SOVEREIGN_MONUMENT_RADIUS * rMult));
     case 'stadium':
     case 'arena':
       return Math.max(8, Math.round(8 * rMult));
