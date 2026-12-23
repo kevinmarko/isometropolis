@@ -39,6 +39,16 @@ import { IND_HEAVY_CATALOG } from '../render3d/buildings/catalog/indHeavy.ts';
 import { IND_LOGISTICS_CATALOG } from '../render3d/buildings/catalog/indLogistics.ts';
 import { CIVIC_SERVICES_CATALOG } from '../render3d/buildings/catalog/civicServices.ts';
 import { CIVIC_CULTURE_TRANSIT_CATALOG } from '../render3d/buildings/catalog/civicCultureTransit.ts';
+import { RES_HOUSES2_CATALOG } from '../render3d/buildings/catalog/resHouses2';
+import { RES_TOWNHOUSES2_CATALOG } from '../render3d/buildings/catalog/resTownhouses2';
+import { RES_VILLAS2_CATALOG } from '../render3d/buildings/catalog/resVillas2';
+import { RES_APARTMENTS2_CATALOG } from '../render3d/buildings/catalog/resApartments2';
+import { COM_SHOPS_FOOD2_CATALOG } from '../render3d/buildings/catalog/comShopsFood2';
+import { COM_RETAIL_BANKS2_CATALOG } from '../render3d/buildings/catalog/comRetailBanks2';
+import { COM_OFFICES2_CATALOG } from '../render3d/buildings/catalog/comOffices2';
+import { INDUSTRY2_CATALOG } from '../render3d/buildings/catalog/industry2';
+import { CIVIC_SERVICES2_CATALOG } from '../render3d/buildings/catalog/civicServices2';
+import { CIVIC_CULTURE_TRANSIT2_CATALOG } from '../render3d/buildings/catalog/civicCultureTransit2';
 import { GLOBAL_HOME_DESIGNS } from '../render3d/buildings/realWorld/globalHomes.ts';
 import { GLOBAL_COMMERCE_DESIGNS } from '../render3d/buildings/realWorld/globalCommerce.ts';
 import { GLOBAL_CIVIC_DESIGNS } from '../render3d/buildings/realWorld/globalCivic.ts';
@@ -60,6 +70,8 @@ interface Item {
 }
 
 interface Group {
+  /** Designs the file must register (default `PER_FILE`). */
+  count?: number;
   key: string;
   kind: Kind;
   allowed: readonly StructureType[];
@@ -187,6 +199,10 @@ const CIVIC_REAL: StructureType[] = [
   'observation_tower', 'art_museum', 'natural_history_museum', 'arena', 'mayors_manor', 'metro_station', 'ferry_terminal',
 ];
 
+function of40(g: Group): Group {
+  return { ...g, count: 40 };
+}
+
 export const GROUPS: Group[] = [
   themeGroup('hongKong', 'hong_kong_kowloon', HONG_KONG_ENTRIES),
   themeGroup('chicago', 'chicago_prairie', CHICAGO_ENTRIES),
@@ -205,6 +221,20 @@ export const GROUPS: Group[] = [
   comGroup('indLogistics', IND_LOGISTICS_CATALOG, ['warehouse', 'logistics_hub', 'freight_depot', 'workshop', 'electronics_plant', 'furniture_mill', 'granary']),
   civicGroup('civicServices', CIVIC_SERVICES_CATALOG, ['school', 'hospital', 'fire_station', 'police_station']),
   civicGroup('civicCultureTransit', CIVIC_CULTURE_TRANSIT_CATALOG, ['train_station', 'library', 'courthouse', 'post_office']),
+  // Second wave: 40 designs per file.
+  of40(resGroup('resHouses2', RES_HOUSES2_CATALOG, 'house')),
+  of40(resGroup('resTownhouses2', RES_TOWNHOUSES2_CATALOG, 'townhouse')),
+  of40(resGroup('resVillas2', RES_VILLAS2_CATALOG, 'villa')),
+  of40(resGroup('resApartments2', RES_APARTMENTS2_CATALOG, 'apartment')),
+  of40(comGroup('comShopsFood2', COM_SHOPS_FOOD2_CATALOG, ['market', 'tavern', 'bistro', 'grocer', 'taproom', 'cocktail_bar'])),
+  of40(comGroup('comRetailBanks2', COM_RETAIL_BANKS2_CATALOG, ['emporium', 'boutique_arcade', 'department_store', 'showroom', 'bank'])),
+  of40(comGroup('comOffices2', COM_OFFICES2_CATALOG, ['office_tower', 'business_park', 'data_center'])),
+  of40(comGroup('industry2', INDUSTRY2_CATALOG, [
+    'factory', 'food_plant', 'brewery', 'textile_plant', 'auto_plant', 'pharma_lab', 'warehouse', 'logistics_hub', 'freight_depot',
+    'workshop', 'electronics_plant', 'furniture_mill', 'granary',
+  ])),
+  of40(civicGroup('civicServices2', CIVIC_SERVICES2_CATALOG, ['school', 'hospital', 'fire_station', 'police_station'])),
+  of40(civicGroup('civicCultureTransit2', CIVIC_CULTURE_TRANSIT2_CATALOG, ['train_station', 'library', 'courthouse', 'post_office'])),
   realGroup('rwHomes', GLOBAL_HOME_DESIGNS, HOMES),
   realGroup('rwCommerce', GLOBAL_COMMERCE_DESIGNS, [
     'office_tower', 'emporium', 'market', 'tavern', 'bank', 'bistro', 'grocer', 'taproom', 'cocktail_bar', 'boutique_arcade',
@@ -217,6 +247,7 @@ const ENV = (globalThis as { process?: { env: Record<string, string | undefined>
 const ONLY = ENV.CATALOG_ONLY?.split(',').map((s: string) => s.trim()).filter(Boolean);
 const ACTIVE = ONLY?.length ? GROUPS.filter((g) => ONLY.includes(g.key)) : GROUPS;
 const PER_FILE = 35;
+
 
 function makeWorld(): WorldState {
   const w = new WorldState('archipelago_realms', 107);
@@ -340,8 +371,8 @@ for (const group of ACTIVE) {
   describe(`700-design catalog: ${group.key}`, () => {
     const items = group.items();
 
-    it(`has ${PER_FILE} registered designs with unique ids, labels, allowed structures and eras`, () => {
-      expect(items.length, `${group.key} registered designs`).toBe(PER_FILE);
+    it(`has ${group.count ?? PER_FILE} registered designs with unique ids, labels, allowed structures and eras`, () => {
+      expect(items.length, `${group.key} registered designs`).toBe(group.count ?? PER_FILE);
       expect(new Set(items.map((i) => i.id)).size, 'unique ids').toBe(items.length);
       expect(new Set(items.map((i) => i.label)).size, 'unique labels').toBe(items.length);
       for (const i of items) {
