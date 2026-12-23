@@ -156,7 +156,7 @@ describe('the production calendar defaults (1 h season cycle, 96-tick pace year)
         expect(maxStale).toBe(0);
         expect(fullScans).toBeLessThan(TICKS / 3);
       }),
-    SHOWCASE_SIM_TIMEOUT_MS
+    480_000 // 200-245 s in full runs on 4 cores: too close to SHOWCASE_SIM_TIMEOUT_MS (300 s)
   );
 
   it(
