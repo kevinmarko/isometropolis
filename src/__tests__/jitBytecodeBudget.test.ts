@@ -59,10 +59,11 @@ async function loadNodeApis(): Promise<NodeApis> {
  * world (its constructor runs the city passes) and steps it a few times (the realtime step runs the unit closures).
  */
 const GUARDED = [
-  'evaluateCitySystems',
+  'evaluateCitySystemsSteps',
   'seedEmittersPass',
   'rebuildTransitLinesPass',
   'trafficAndFieldsPass',
+  'trafficSolverPass',
   'aggregateCivReportsPass',
   'stepUnitsRealtime',
   'stepUnit',
