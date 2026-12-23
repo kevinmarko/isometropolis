@@ -18,6 +18,7 @@ import {
   detail,
   lampPost,
   mansard,
+  orientedFrame,
   pitchedRoof,
   smokePuffs,
   waterTank,
@@ -64,6 +65,22 @@ import {
   type C,
   type Rect,
 } from './prideVenues.ts';
+
+/**
+ * A nightclub lot is always 2x1 along X. When its street is at a short end the lot frame is turned a quarter, which leaves
+ * a deep, narrow plot; these designs are drawn wide, so they turn back to the long side (the back one if only that has a
+ * street).
+ */
+function longSide(fn: (lot: Lot) => void): (lot: Lot) => void {
+  return (lot) => {
+    if (lot.hu >= lot.hv) return fn(lot);
+    const street = (y: number): boolean => {
+      for (let i = 0; i < lot.w; i++) if (lot.tiles[y]?.[lot.tx + i]?.structure === 'road') return true;
+      return false;
+    };
+    fn({ ...lot, ...orientedFrame(lot, street(lot.ty - 1) && !street(lot.ty + lot.h) ? 2 : 0) });
+  };
+}
 
 /** Neon colours. */
 const N = {
@@ -2665,13 +2682,13 @@ const PASS_3: CivicStyleEntry[] = [
   { id: 'card_poker_chips', label: 'Chip Stack Poker Room', style: 'Round pavilions like stacks of chips', fn: buildPokerChips, structure: 'card_room', minEra: 4 },
   { id: 'card_tarock_cafe', label: 'Corner Dome Tarock Café', style: 'Viennese coffee house with a copper dome', fn: buildTarockCafe, structure: 'card_room', minEra: 2 },
   { id: 'card_whist_hall', label: 'Whist Drive Village Hall', style: 'Timber village hall with a bellcote', fn: buildWhistHall, structure: 'card_room', minEra: 2 },
-  { id: 'nightclub_power_station', label: 'Turbine Hall Club', style: 'Converted power station with twin chimneys', fn: buildPowerStationClub, structure: 'nightclub', minEra: 4 },
-  { id: 'nightclub_mirror_dome', label: 'Mirror Dome Disco', style: 'Mirrored dome between swept wings', fn: buildMirrorDome, structure: 'nightclub', minEra: 3 },
-  { id: 'nightclub_picture_palace', label: 'Picture Palace Club', style: 'Converted Deco cinema', fn: buildCinemaClub, structure: 'nightclub', minEra: 3 },
-  { id: 'nightclub_sawtooth', label: 'Five Colours Warehouse Club', style: 'Saw-tooth works lit bay by bay', fn: buildSawtoothClub, structure: 'nightclub', minEra: 3 },
-  { id: 'nightclub_beach_court', label: 'White Island Beach Club', style: 'Whitewashed open-air court with a pool', fn: buildBeachClub, structure: 'nightclub', minEra: 3 },
-  { id: 'nightclub_light_cube', label: 'Light Cube Superclub', style: 'Cube of coloured panels on a ribbed base', fn: buildCubeClub, structure: 'nightclub', minEra: 4 },
-  { id: 'nightclub_container_yard', label: 'Container Yard Club', style: 'Stacked containers round a covered yard', fn: buildContainerClub, structure: 'nightclub', minEra: 4 },
+  { id: 'nightclub_power_station', label: 'Turbine Hall Club', style: 'Converted power station with twin chimneys', fn: longSide(buildPowerStationClub), structure: 'nightclub', minEra: 4 },
+  { id: 'nightclub_mirror_dome', label: 'Mirror Dome Disco', style: 'Mirrored dome between swept wings', fn: longSide(buildMirrorDome), structure: 'nightclub', minEra: 3 },
+  { id: 'nightclub_picture_palace', label: 'Picture Palace Club', style: 'Converted Deco cinema', fn: longSide(buildCinemaClub), structure: 'nightclub', minEra: 3 },
+  { id: 'nightclub_sawtooth', label: 'Five Colours Warehouse Club', style: 'Saw-tooth works lit bay by bay', fn: longSide(buildSawtoothClub), structure: 'nightclub', minEra: 3 },
+  { id: 'nightclub_beach_court', label: 'White Island Beach Club', style: 'Whitewashed open-air court with a pool', fn: longSide(buildBeachClub), structure: 'nightclub', minEra: 3 },
+  { id: 'nightclub_light_cube', label: 'Light Cube Superclub', style: 'Cube of coloured panels on a ribbed base', fn: longSide(buildCubeClub), structure: 'nightclub', minEra: 4 },
+  { id: 'nightclub_container_yard', label: 'Container Yard Club', style: 'Stacked containers round a covered yard', fn: longSide(buildContainerClub), structure: 'nightclub', minEra: 4 },
 ];
 
 /* ========================================================================================== */

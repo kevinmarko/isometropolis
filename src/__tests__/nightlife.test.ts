@@ -1,5 +1,5 @@
 /**
- * Nightlife district venues: ten placeable late-night buildings (including gambling, dance club and pool hall) inspired by real nightlife quarters
+ * Nightlife district venues: eleven placeable late-night buildings (including gambling, dance club and pool hall) inspired by real nightlife quarters
  * (New Orleans / Harlem jazz cellars, Tokyo's Golden Gai and Kabukicho, Berlin and Ibiza clubs, Paris cabaret,
  * Taipei night markets, Bangkok sky bars, Las Vegas and Macau casino strips).
  * Covers placement and footprints, era gates, save/load, the neon-district cluster bonus, the tourism
@@ -143,21 +143,26 @@ describe('nightlife venues: placement', () => {
   it('places every venue with its footprint', () => {
     const w = arena();
     let x = 32;
+    let y = 34;
     for (const st of NIGHTLIFE_VENUES) {
-      const res = w.applyToolToTiles(TOOL_OF[st], [{ x, y: 34 }]);
+      const res = w.applyToolToTiles(TOOL_OF[st], [{ x, y }]);
       expect(res.appliedCount, `${st}: ${res.reason ?? ''}`).toBeGreaterThan(0);
       const { w: fw, h: fh } = SIZE[st];
       for (let dy = 0; dy < fh; dy++) {
         for (let dx = 0; dx < fw; dx++) {
-          const c = w.tiles[34 + dy][x + dx];
+          const c = w.tiles[y + dy][x + dx];
           expect(c.structure, `${st} ${dx},${dy}`).toBe(st);
           if (fw * fh > 1) {
             expect(c.multiTileSize).toEqual({ w: fw, h: fh });
-            expect(c.multiTileOrigin).toEqual({ x, y: 34 });
+            expect(c.multiTileOrigin).toEqual({ x, y });
           }
         }
       }
       x += 3;
+      if (x > 56) {
+        x = 32;
+        y += 4;
+      }
     }
   });
 
@@ -168,7 +173,7 @@ describe('nightlife venues: placement', () => {
     civ.wood = civ.stone = civ.gold = 9999;
     civ.era = 1;
     const early = NIGHTLIFE_VENUES.filter((v) => STRUCTURE_DEFS[v].minEra > 1);
-    expect(early.length).toBe(10);
+    expect(early.length).toBe(11);
     for (const st of early) {
       expect(w.applyToolToTiles(TOOL_OF[st], [{ x: 40, y: 40 }]).appliedCount, `${st} at era 1`).toBe(0);
     }
@@ -329,19 +334,19 @@ describe('nightlife venues: 3D models', () => {
     mesh = new TerrainMeshCache();
   });
 
-  function setup(st: NightlifeVenue, era: number, powered: boolean): void {
+  function setup(st: NightlifeVenue, era: number, powered: boolean, ox = OX, oy = OY): void {
     resetPatch(world);
     const { w: fw, h: fh } = SIZE[st];
-    for (let x = OX - 1; x <= OX + fw; x++) world.tiles[OY + fh][x].structure = 'road';
+    for (let x = ox - 1; x <= ox + fw; x++) world.tiles[oy + fh][x].structure = 'road';
     for (let dy = 0; dy < fh; dy++) {
       for (let dx = 0; dx < fw; dx++) {
-        const t = world.tiles[OY + dy][OX + dx];
+        const t = world.tiles[oy + dy][ox + dx];
         t.structure = st;
         t.structureEra = era as Tile['structureEra'];
         t.level = 2;
         t.powered = powered;
         if (fw * fh > 1) {
-          t.multiTileOrigin = { x: OX, y: OY };
+          t.multiTileOrigin = { x: ox, y: oy };
           t.multiTileSize = { w: fw, h: fh };
         }
       }
@@ -396,8 +401,12 @@ describe('nightlife venues: 3D models', () => {
   });
 
   it('laser beams are tagged night-only (emissive +4) so they vanish by day; the building itself is not', () => {
-    setup('nightclub', 3, true);
-    const vals = Array.from(build(world, mesh).emissive.emis);
+    // [feat-pride] nightclubs come in several looks now: find a lot that has the laser warehouse
+    let vals: number[] = [];
+    for (let k = 0; k < 40 && !vals.some((e) => e >= 4); k++) {
+      setup('nightclub', 3, true, OX - 2 + (k % 5), OY - 4 + Math.floor(k / 5));
+      vals = Array.from(build(world, mesh).emissive.emis);
+    }
     expect(vals.some((e) => e >= 4), 'beam vertices').toBe(true);
     expect(vals.some((e) => e > 0 && e < 4), 'body glow is not night-only').toBe(true);
     setup('nightclub', 3, false);

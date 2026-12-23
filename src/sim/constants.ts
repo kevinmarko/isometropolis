@@ -4073,7 +4073,6 @@ export function getStructureDensityTier(st: StructureType): ZoneDensity {
     st === 'showroom' ||
     st === 'grand_hotel' ||
     st === 'card_room' ||
-    st === 'gay_bar' ||
     st === 'rooftop_bar' ||
     st === 'cabaret_theater' ||
     st === 'night_market' ||

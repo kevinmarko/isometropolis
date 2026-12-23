@@ -706,7 +706,7 @@ const buildTrencadis = keepColours((lot: Lot): void => {
   });
   const H = 0.25;
   p.prism(body, 0, H, wl, wl);
-  p.prism(body.map(([u, v]): Pt2 => [0.04 + (u - 0.04) * 1.02, -0.14 + (v + 0.14) * 1.03]), 0.108, 0.12, wh, wh);
+  p.prism(body.map(([u, v]): Pt2 => [0.04 + (u - 0.04) * 1.035, -0.14 + (v + 0.14) * 1.035]), 0.108, 0.12, wh, wh);
   p.prism(body.map(([u, v]): Pt2 => [0.04 + (u - 0.04) * 1.05, -0.14 + (v + 0.14) * 1.07]), H, H + 0.02, wh, wh);
   p.ringPanes(body, 0.03, 0.062, 1, 0.56, (i) => i % 2 === 0);
   p.ringPanes(body, 0.142, 0.07, 1, 0.62, (i) => i % 2 === 1);
@@ -1073,7 +1073,7 @@ const buildVaultVilla = keepColours((lot: Lot): void => {
     p.cyl(u + 0.026 * s, v, 0.04 * s, 0.009 * s, 0.045 * s, '#5aa066', 0.008 * s, undefined, 6);
   }
   palmTree(p, -0.42, 0.44, 0.3);
-  palmTree(p, 0.44, 0.12, 0.28);
+  palmTree(p, 0.41, 0.12, 0.28);
   p.car(0.15, 0.4, false, 1);
 });
 
@@ -1750,7 +1750,9 @@ const buildCasablanca = keepColours((lot: Lot): void => {
   p.box(-0.2, -0.3, 0.0, -0.1, top, 0.07, wh, '#c9bda2');
   p.posts(0.06, -0.08, 0.2, -0.08, 3, top, 0.05, wd, 0.008);
   p.posts(0.06, -0.3, 0.2, -0.3, 3, top, 0.05, wd, 0.008);
-  for (let i = 0; i < 6; i++) p.box(0.05, -0.31 + i * 0.046, 0.21, -0.302 + i * 0.046, top + 0.05, 0.008, wd);
+  detail(p.f, () => {
+    for (let i = 0; i < 6; i++) p.box(0.05, -0.31 + i * 0.046, 0.21, -0.302 + i * 0.046, top + 0.05, 0.008, wd);
+  });
   // shops under an awning along the pavement
   p.box(-0.42, 0.34, 0.16, 0.4, 0.09, 0.01, tq, wh);
   for (const u of [-0.34, -0.1, 0.04]) p.lantern(u, 0.385, 0.068);
