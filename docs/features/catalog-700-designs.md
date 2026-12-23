@@ -153,3 +153,45 @@ Latin Colonial lowest five 0.089-0.150 to 0.124-0.205 (median 0.251 unchanged).
   Barbican, a medieval hospice).
 - Existing saved cities will see some buildings change look after this update, because many picks now sample in lot
   units and several older gates moved to `thin()`. Nothing about the buildings' function changes.
+
+## Second wave: 400 more looks (2026-12-23)
+
+Why: the player asked for 400 more buildings, built with 10 agents. Same rules as above: new looks for existing
+structure types, no sim change.
+
+| File in `src/render3d/buildings/catalog/` | Pool | 40 looks across |
+|---|---|---|
+| `resHouses2.ts` | `RESIDENTIAL_EXPANSION_VARIANTS` | house |
+| `resTownhouses2.ts` | `RESIDENTIAL_EXPANSION_VARIANTS` | townhouse |
+| `resVillas2.ts` | `RESIDENTIAL_EXPANSION_VARIANTS` | villa |
+| `resApartments2.ts` | `RESIDENTIAL_EXPANSION_VARIANTS` | apartment |
+| `comShopsFood2.ts` | `COMMERCIAL_INDUSTRIAL_VARIANTS` | bistro, cocktail bar, grocer, market, taproom, tavern |
+| `comRetailBanks2.ts` | `COMMERCIAL_INDUSTRIAL_VARIANTS` | bank, boutique arcade, department store, emporium, showroom (8 each) |
+| `comOffices2.ts` | `COMMERCIAL_INDUSTRIAL_VARIANTS` | business park, data center, office tower |
+| `industry2.ts` | `COMMERCIAL_INDUSTRIAL_VARIANTS` | 13 industrial and logistics types |
+| `civicServices2.ts` | `CIVIC_STYLE_VARIANTS` | fire station, police station, hospital, school (10 each) |
+| `civicCultureTransit2.ts` | `CIVIC_STYLE_VARIANTS` | library, courthouse, post office, train station (10 each) |
+
+- `catalog/mottleWindows.ts` `mottled()` wraps these ten arrays where they join the pools. It nudges each window face's
+  emissive by at most 0.003 so faces do not all share one on/off roll at night (see "Night windows" below). The first
+  wave is not wrapped. The wrapper keeps the original builder as `fn.source`; `tools/designSheet/page.ts`
+  `registered()` reads it, without which the sheet tool cannot tell which file a design comes from.
+- Tests: `catalog700.test.ts` has ten more groups (`count: 40`); `mottleWindows.test.ts` (4) covers the wrapper.
+- The brief the builders followed is `tools/catalog700/BRIEF2.md`.
+
+### Night windows
+
+The shader switches windows off in groups that share one emissive value and colour on one tile cell. A design that
+uses one value on every pane can go completely black. Office-band glass (0.12-0.228) below about 0.198 is mostly off
+late at night; residential glass above 0.78 mostly stays on. A scan of the 400 (40 tile positions, 22:00 and
+midnight, a CPU copy of the shader rule) found no design with neither lit windows nor lamps; the scan was a temporary
+test and is not in the repo. Some designs have lamps only, on purpose (ice house, kiln, seed vault, ruin facade), and
+many industrial looks and large-glass stores are dim late at night.
+
+### Known limits of the second wave
+
+- Reviewed on day and night contact sheets. Not played in game and not checked on a real GPU.
+- References to real places come from model knowledge; none were looked up.
+- Some subjects appear in two categories with different takes (for example Tbilisi balconies as a house and a
+  townhouse).
+- Saved cities will show some different looks, because the pools are longer.
