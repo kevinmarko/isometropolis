@@ -39,3 +39,18 @@ in that brief is out of date. Then read the sibling file your prompt names for h
 
 Keep it short: check result per file, counts, a compact table (id, label, structures, minEra, one line on the look), anything
 you are unsure is culturally accurate, and anything unfinished. Say plainly if something fails.
+
+## Fix pass after the reviews
+
+- Fix every "must fix" row for your files and every "should fix" row that names a visible problem. The suggested numbers are
+  untested: aim for the result the row asks for, and look at your picture before you call it done. If a row is wrong, or a
+  fix makes the design worse, leave the design alone and say why. When two reports name one design, one fix must satisfy both.
+- Change only the named designs. Keep ids, labels (unless a row asks for a new label), structures, eras and counts: saved
+  cities pick a look by its place in the list.
+- Emissive tags (`materials3d.ts`): 0.12-0.88 is a window on the city's schedule and can go dark late at night; 0.90-2.0 neon;
+  2.12-2.5 steady and dim to bright; 2.5+ steady, bleached towards warm lamplight; 3.0-4.0 steady in the surface's own colour
+  (use batch `f.b.e`). Every glow stays gated on power, and dark or boarded lots emit nothing.
+- Memory is tight. Render only what you changed: `flock -w 550 /tmp/sheets/sheet.lock node tools/designSheet.mjs --files
+  catalog/<file> --filter id1,id2 --size 2x2 --out /tmp/fix/<file> [--night]`, at most 20 designs a run, Bash timeout
+  600000. Look at each changed design by day and by night, then run `tools/catalog700/check.sh` once per file at the end.
+- Report: one line per row (fixed / left alone and why), the check result, and anything still weak.
