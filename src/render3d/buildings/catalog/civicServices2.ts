@@ -1584,15 +1584,16 @@ function fireIronShed(lot: Lot): void {
     const col = dayGlassTint(pale, COOL_LIT, c.on, 0.14);
     c.f.barrelV(c.g, X(c, a0 + 0.012), X(c, a1 - 0.012), Z(c, -0.369), Z(c, 0.02), Y(c, y), rise * c.Hs, col, 10, c.on ? 0.15 + i * 0.02 : 0, col);
     // iron arch ribs and ridge ventilator
-    const half = (a1 - a0) / 2 - 0.008;
+    const vault = (a1 - a0) / 2 - 0.012, grow = 1 + 0.005 / vault;
+    const half = vault * grow, high = rise * grow;
     for (const b of [-0.32, -0.19, -0.06, 0.024]) {
-      for (let s = 0; s < 8; s++) {
-        const t0 = (s / 8) * Math.PI, t1 = ((s + 1) / 8) * Math.PI;
+      for (let s = 0; s < 10; s++) {
+        const t0 = (s / 10) * Math.PI, t1 = ((s + 1) / 10) * Math.PI;
         slope(c, [
-          [am + Math.cos(t0) * half, y + Math.sin(t0) * (rise + 0.004), b + 0.012],
-          [am + Math.cos(t0) * half, y + Math.sin(t0) * (rise + 0.004), b],
-          [am + Math.cos(t1) * half, y + Math.sin(t1) * (rise + 0.004), b],
-          [am + Math.cos(t1) * half, y + Math.sin(t1) * (rise + 0.004), b + 0.012],
+          [am + Math.cos(t0) * half, y + Math.sin(t0) * high, b + 0.012],
+          [am + Math.cos(t0) * half, y + Math.sin(t0) * high, b],
+          [am + Math.cos(t1) * half, y + Math.sin(t1) * high, b],
+          [am + Math.cos(t1) * half, y + Math.sin(t1) * high, b + 0.012],
         ], iron);
       }
     }
@@ -1855,7 +1856,7 @@ function policeStockade(lot: Lot): void {
   // corner watch platform
   const ta = 0.28, tb = -0.27;
   for (const sa of [-1, 1]) for (const sb of [-1, 1]) leg(c, ta + sa * 0.09, tb + sb * 0.09, 0, ta + sa * 0.072, tb + sb * 0.072, 0.31, 0.022, log);
-  leg(c, ta - 0.085, tb + 0.088, 0.04, ta + 0.074, tb + 0.075, 0.27, 0.01, pale);
+  leg(c, ta - 0.085, tb + 0.1, 0.04, ta + 0.074, tb + 0.08665, 0.27, 0.01, pale);
   box(c, ta - 0.1, tb - 0.1, ta + 0.1, tb + 0.1, 0.31, 0.022, pale);
   for (const k of [-1, 1]) {
     box(c, ta - 0.1, tb + k * 0.092 - 0.006, ta + 0.1, tb + k * 0.092 + 0.006, 0.332, 0.05, log);

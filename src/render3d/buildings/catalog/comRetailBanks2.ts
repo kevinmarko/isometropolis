@@ -1015,14 +1015,16 @@ function buildBasketEmporium(lot: Lot): void {
   const at = (t: number): number => (a * 0.84 + (a - a * 0.84) * t);
   const bt = (t: number): number => (b * 0.82 + (b - b * 0.82) * t);
   const slats = bays(2 * a, 0.15, 10);
+  // the slats sample the flared wall at their own end heights, so they run parallel to it (no z-fight)
+  const low = 0.01 / H, high = 1 - 0.02 / H;
   for (let i = 0; i <= slats; i++) {
     const s = -1 + (2 * i) / slats;
-    for (const q of [-1, 1]) emitStrut(f, f.b.s, [s * at(0) * 0.98, Y0 + 0.07, q * (bt(0) + 0.012)], [s * at(1) * 0.98, y1 - 0.02, q * (bt(1) + 0.012)], 0.009, weave);
+    for (const q of [-1, 1]) emitStrut(f, f.b.s, [s * at(low) * 0.98, Y0 + 0.07, q * (bt(low) + 0.012)], [s * at(high) * 0.98, y1 - 0.02, q * (bt(high) + 0.012)], 0.009, weave);
   }
   const vs = bays(2 * b, 0.15, 7);
   for (let i = 1; i < vs; i++) {
     const s = -1 + (2 * i) / vs;
-    for (const q of [-1, 1]) emitStrut(f, f.b.s, [q * (at(0) + 0.012), Y0 + 0.07, s * bt(0) * 0.96], [q * (at(1) + 0.012), y1 - 0.02, s * bt(1) * 0.96], 0.009, weave);
+    for (const q of [-1, 1]) emitStrut(f, f.b.s, [q * (at(low) + 0.012), Y0 + 0.07, s * bt(low) * 0.96], [q * (at(high) + 0.012), y1 - 0.02, s * bt(high) * 0.96], 0.009, weave);
   }
   // lit windows between the slats; each pane leans with the flared wall
   const pane = (nu: number, nv: number, s0: number, s1: number, t0: number, t1: number): void => {
@@ -1406,7 +1408,8 @@ function buildLanternShotengai(lot: Lot): void {
   for (const v of line(v0 + 0.015, v1 - 0.035, Math.max(4, Math.round((v1 - v0) / 0.2)))) {
     for (let i = 0; i < 10; i++) {
       const t0 = (i / 10) * Math.PI, t1 = ((i + 1) / 10) * Math.PI;
-      emitStrut(f, f.b.m, [Math.cos(t0) * (pw + 0.016), Y0 + spring + Math.sin(t0) * (rise + 0.005), v], [Math.cos(t1) * (pw + 0.016), Y0 + spring + Math.sin(t1) * (rise + 0.005), v], 0.0055, frame);
+      const k = 1 + 0.009 / rise, rx = (pw + 0.012) * k, ry = rise * k;
+      emitStrut(f, f.b.m, [Math.cos(t0) * rx, Y0 + spring + Math.sin(t0) * ry, v], [Math.cos(t1) * rx, Y0 + spring + Math.sin(t1) * ry, v], 0.0055, frame);
     }
     for (const s of [-1, 1]) mx(c, s * (pw - 0.012), Y0, v, 0.012, spring + 0.004, 0.012, frame);
   }
@@ -2326,7 +2329,8 @@ function buildMachineryBarn(lot: Lot): void {
   for (const v of line(v0 + 0.012, v1 - 0.012, Math.max(4, Math.round((v1 - v0) / 0.13)))) {
     for (let i = 0; i < 12; i++) {
       const t0 = (i / 12) * Math.PI, t1 = ((i + 1) / 12) * Math.PI;
-      emitStrut(f, f.b.m, [um + Math.cos(t0) * ru, base + Math.sin(t0) * (rise + 0.002), v], [um + Math.cos(t1) * ru, base + Math.sin(t1) * (rise + 0.002), v], 0.0055, rib);
+      const k = 1 + 0.009 / rise, rx = ru * k, ry = rise * k;
+      emitStrut(f, f.b.m, [um + Math.cos(t0) * rx, base + Math.sin(t0) * ry, v], [um + Math.cos(t1) * rx, base + Math.sin(t1) * ry, v], 0.0055, rib);
     }
   }
   // glazed end wall and big sliding door

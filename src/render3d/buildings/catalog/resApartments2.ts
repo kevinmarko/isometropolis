@@ -1870,8 +1870,8 @@ function buildCraggyValleyTowers(lot: Lot): void {
       f.face(f.b.g, (a + b) / 2, nv < 0 ? d : e, 0, nv, -(b - a) / 2 + 0.012, (b - a) / 2 - 0.012, y + 0.02, y + h - 0.02, tintCol, lit ? 0.3 : 0, 0.0095);
       y += h;
       // planters on each ledge
-      const pu = eu * hu - Math.sign(du) * 0.035, pv = ev * hv - Math.sign(dv) * 0.035;
-      f.box(f.b.s, pu, y, pv, 0.048, 0.022, 0.048, green);
+      const pu = eu * hu - Math.sign(du) * 0.04, pv = ev * hv - Math.sign(dv) * 0.04;
+      f.ellipsoid(f.b.s, pu, y + 0.022, pv, 0.027, 0.024, 0.027, green, 6, 3);
     }
     f.rbox(f.b.s, (ou + du * 0.08) * hu - 0.02, (ov + dv * 0.08) * hv - 0.02, (ou + du * 0.08) * hu + 0.02, (ov + dv * 0.08) * hv + 0.02, y, 0.11, trim);
   });

@@ -857,8 +857,9 @@ function buildOculus(lot: Lot): void {
     const reach = ridge(t) + (0.04 + 0.13 * Math.sin(t * Math.PI)) * c.k;
     for (const k of [-1, 1]) {
       const zf = zc + k * halfD * 0.62;
-      const p0: [number, number, number] = [u - 0.006, st.y, zf + k * 0.022], p1: [number, number, number] = [u + 0.006, st.y, zf + k * 0.022];
-      const q0: [number, number, number] = [u - 0.005, ridge(t) + 0.006, zc + k * 0.02], q1: [number, number, number] = [u + 0.005, ridge(t) + 0.006, zc + k * 0.02];
+      const foot = zf + k * (0.012 + ((halfD * 0.62 - 0.012) * (base - st.y)) / (ridge(t) - base));
+      const p0: [number, number, number] = [u - 0.006, st.y, foot], p1: [number, number, number] = [u + 0.006, st.y, foot];
+      const q0: [number, number, number] = [u - 0.005, ridge(t), zc + k * 0.024], q1: [number, number, number] = [u + 0.005, ridge(t), zc + k * 0.024];
       const tip: [number, number, number] = [u + lean, reach, zc - k * halfD * 0.55];
       f.quad(s, p0, p1, q1, q0, white);
       f.quad(s, p1, p0, q0, q1, shadow);

@@ -2713,8 +2713,11 @@ function buildPrinted(lot: Lot): void {
           f.quad(sb, [p[0], u.y + k * ch, p[1]], [r[0], u.y + k * ch, r[1]], [r[0], u.y + (k + 1) * ch, r[1]], [p[0], u.y + (k + 1) * ch, p[1]], col);
         }
       }
+      // the coping is the top coil pushed forward, so its facets stay parallel to the coil's
+      const top = (coils - 1) % 2 ? 0.006 : -0.001;
+      const lip = (t: number): Pt => { const q = curve(t, top); return [q[0], q[1] + 0.008]; };
       for (let q = 0; q < seg; q++) {
-        const p = curve(q / seg, 0.008), r = curve((q + 1) / seg, 0.008);
+        const p = lip(q / seg), r = lip((q + 1) / seg);
         f.quad(sb, [p[0], u.y + h + 0.006, p[1]], [r[0], u.y + h + 0.006, r[1]], [r[0], u.y + h + 0.006, u.v1 - 0.032], [p[0], u.y + h + 0.006, u.v1 - 0.032], cc.k('#f0d8b4'));
         f.quad(sb, [p[0], u.y + h - 0.004, p[1]], [r[0], u.y + h - 0.004, r[1]], [r[0], u.y + h + 0.006, r[1]], [p[0], u.y + h + 0.006, p[1]], cc.k('#f0d8b4'));
       }

@@ -1237,7 +1237,7 @@ function buildAirshipHangar(lot: Lot): void {
   f.barrelV(s, u0, u1, v0, v1, sy, rise, c.col('#aab4bd'), 14, 0, c.col('#c9bfa6'));
   for (let i = 0; i < 4; i++) {
     const a = v0 + hv * 0.03 + (i * (v1 - v0 - hv * 0.1)) / 3;
-    f.barrelV(s, u0 - 0.011, u1 + 0.011, a, a + 0.018, sy, rise + 0.012, c.col('#6f7a86'), 14);
+    f.barrelV(s, u0 - 0.011, u1 + 0.011, a, a + 0.018, sy, rise * (1 + 0.022 / (u1 - u0)), c.col('#6f7a86'), 14);
   }
   // open doorway with the nose of an airship
   const rw = (u1 - u0) * 0.36;
@@ -1428,7 +1428,7 @@ function buildQuonsetShops(lot: Lot): void {
     const n = Math.max(3, Math.round((v1 - v0) / 0.14));
     for (let i = 0; i < n; i++) {
       const a0 = v0 + 0.02 + (i * (v1 - v0 - 0.052)) / Math.max(1, n - 1);
-      f.barrelV(s, u0 - 0.004, u1 + 0.004, a0, a0 + 0.012, Y0, rise + 0.005, shade(c.col(hex), 0.82), 12);
+      f.barrelV(s, u0 - 0.005, u1 + 0.005, a0, a0 + 0.012, Y0, rise * (1 + 0.01 / (u1 - u0)), shade(c.col(hex), 0.82), 12);
     }
     door(c, um, v1, 0, 1, (u1 - u0) * 0.5, Y0, rise * 0.6, '#4f5a66', 0.004);
     glass(c, um, v1, 0, 1, -(u1 - u0) * 0.14, (u1 - u0) * 0.14, Y0 + rise * 0.66, Y0 + rise * 0.8, '#8fb4c8', 0.006);

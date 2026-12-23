@@ -2167,7 +2167,7 @@ function buildBubbleDomeMarket(lot: Lot): void {
         const a = (i / seg) * TAU;
         for (let j = 0; j + 1 < prof.length; j++) {
           const [r0, y0] = prof[j], [r1, y1] = prof[j + 1];
-          beam(c, [u + Math.cos(a) * r0 * 1.012, y0 + 0.002, v + Math.sin(a) * r0 * 1.012], [u + Math.cos(a) * r1 * 1.012, y1 + 0.002, v + Math.sin(a) * r1 * 1.012], 0.0032, frame);
+          beam(c, [u + Math.cos(a) * (r0 + 0.008), y0 + 0.003, v + Math.sin(a) * (r0 + 0.008)], [u + Math.cos(a) * (r1 + 0.008), y1 + 0.003, v + Math.sin(a) * (r1 + 0.008)], 0.0032, frame);
         }
       }
     });
@@ -2295,7 +2295,7 @@ function buildSkyPodBar(lot: Lot): void {
   detail(f, () => {
     for (let i = 0; i < seg; i++) {
       const a = (i / seg) * TAU;
-      beam(c, [Math.cos(a) * R * 0.972, y + 0.077, cv + Math.sin(a) * R * 0.972], [Math.cos(a) * R * 0.933, y + 0.165, cv + Math.sin(a) * R * 0.933], 0.004, white);
+      beam(c, [Math.cos(a) * (R * 0.97 + 0.008), y + 0.075, cv + Math.sin(a) * (R * 0.97 + 0.008)], [Math.cos(a) * (R * 0.93 + 0.008), y + 0.165, cv + Math.sin(a) * (R * 0.93 + 0.008)], 0.004, white);
     }
   });
   lathe(c, 0, cv, [[R * 1.04, y + 0.163], [R * 1.04, y + 0.18], [R * 0.82, y + 0.215], [R * 0.36, y + 0.24], [0, y + 0.248]], seg, white);
@@ -2473,10 +2473,12 @@ function buildAframeBrewhouse(lot: Lot): void {
     const n = 5 + 2 * c.sz;
     for (let i = 0; i <= n; i++) {
       const v = v0 - 0.02 + (i * (v1 - v0 + 0.05)) / n;
-      for (const sx of [-1, 1]) beam(c, [um + sx * (x + 0.034), Y0 + 0.006, v], [um + sx * 0.008, T + 0.024, v], 0.0035, shade(roof, 1.4), f.b.m);
+      const run = x + 0.03, up = T + 0.02 - Y0, len = Math.hypot(run, up);
+      const ox = (up / len) * 0.008, oy = (run / len) * 0.008;
+      for (const sx of [-1, 1]) beam(c, [um + sx * (run + ox), Y0 + oy, v], [um + sx * ox, T + 0.02 + oy, v], 0.0035, shade(roof, 1.4), f.b.m);
     }
   });
-  for (const sx of [-1, 1]) beam(c, [um + sx * (x + 0.03), Y0 + 0.008, v1 + 0.04], [um, T + 0.022, v1 + 0.04], 0.012, timber);
+  for (const sx of [-1, 1]) beam(c, [um + sx * (x + 0.03), Y0 + 0.01, v1 + 0.04], [um, T + 0.03, v1 + 0.04], 0.012, timber);
   beam(c, [um, T + 0.022, v0 - 0.03], [um, T + 0.022, v1 + 0.04], 0.012, timber);
   // glazed front gable in horizontal tiers, set just inside the barge boards
   const tiers = 4;

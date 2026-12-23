@@ -1525,13 +1525,14 @@ function buildPalmHouseVilla(lot: Lot): void {
   const spring = Y0 + 0.124;
   f.barrelU(f.b.g, g0 + 0.004, g1, h0, h1, spring, 0.16, col, 10, c.on ? 0.4 : 0, col);
   detail(f, () => {
-    const hm = (h0 + h1) / 2, rv = (h1 - h0) / 2 + 0.004;
+    // ribs are the vault scaled by 1.05 both ways: proud of the glass and parallel to its facets (no z-fight)
+    const hm = (h0 + h1) / 2, rv = ((h1 - h0) / 2) * 1.05;
     for (let i = 0; i <= 6; i++) {
       const x = g0 + 0.008 + ((g1 - g0 - 0.012) * i) / 6;
       let prev: [number, number, number] = [x, spring, hm + rv];
       for (let k = 1; k <= 10; k++) {
         const a = (k / 10) * Math.PI;
-        const next: [number, number, number] = [x, spring + Math.sin(a) * 0.162, hm + Math.cos(a) * rv];
+        const next: [number, number, number] = [x, spring + Math.sin(a) * 0.16 * 1.05, hm + Math.cos(a) * rv];
         strut(c, prev, next, 0.006, rib);
         prev = next;
       }
