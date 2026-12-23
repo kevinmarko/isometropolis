@@ -91,6 +91,17 @@ export interface PerfAB {
   surfaceGrain?: boolean;
   /** per-frame: directional dawn/golden-hour sun scatter and subtle night horizon city glow. */
   atmoGlow?: boolean;
+  // [graphics five-area pass, docs/superpowers/plans/2026-12-23-graphics-five-areas.md] One switch per area.
+  /** rebuild: calmer, layered hill and cliff rock faces and more varied open hillsides (terrain3d, terrainField). */
+  gfxCliffs?: boolean;
+  /** rebuild and per-frame: open-water surface detail and clearer channel buoys (water3d, infraLighting). */
+  gfxWater?: boolean;
+  /** rebuild: more natural forests: size and species variety, no planted-row look, soft forest edges (vegetation3d). */
+  gfxForest?: boolean;
+  /** rebuild: more natural country tracks and more detailed highway decks (render3d/roads). */
+  gfxRoads?: boolean;
+  /** per-frame: readable moonlit countryside at night and more depth at wide zoom (renderer3d lighting and grade). */
+  gfxLight?: boolean;
 }
 
 export function perfOn(key: keyof PerfAB): boolean {
