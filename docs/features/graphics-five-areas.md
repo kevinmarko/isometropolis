@@ -8,6 +8,7 @@ Everything is look only. Each area has its own switch, so one area can be turned
 
 ```js
 window.__perfAB = { gfxCliffs: false, gfxWater: false, gfxForest: false, gfxRoads: false, gfxLight: false };
+__isoDebug.r3d().invalidateAll(); // rebuilds the map so the geometry switches take effect
 ```
 
 ## What the player sees, and why it looked wrong before
@@ -40,8 +41,8 @@ Player-visible removals: dirt roads lose their grass tufts and most of their fen
 
 ## Rendering cost
 
-No new meshes or draw calls. Scene triangles went down in ten of the eleven standard views (hills 953k to 868k,
-rotated 874k to 821k, coast 704k to 679k) and up in one (bridges 709k to 715k).
+No new meshes. Draw calls moved by three at most. Scene triangles went down in ten of the eleven standard views (hills
+953k to 871k, rotated 874k to 824k, coast 704k to 681k) and up in one (bridges 709k to 717k).
 
 ## Tests
 
