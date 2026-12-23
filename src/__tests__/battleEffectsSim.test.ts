@@ -316,15 +316,15 @@ describe('a unit killed by a shot stays on screen until the shot lands', () => {
     expect(w.dyingUnits).not.toContain(foe);
   });
 
-  it('the kill pays out when it happens, not when the shot lands', () => {
-    // a dead raider is worth 8 gold to the civ that killed it
+  it('the kill pays out when the shot lands, not when it is fired', () => {
+    // a dead raider is worth 8 gold to the civ that killed it; the body is on screen until the arrow arrives, so the
+    // gold arrives with it (`unitDeathPayoutTiming.test.ts` covers the bosses, the leaders and the edge cases)
     const { w, a, foe, goldBefore } = killedByShot('archer', 3, {}, { isRaider: true });
     expect(w.dyingUnits).toContain(foe);
-    expect(a.gold - goldBefore).toBeGreaterThanOrEqual(8);
-    const goldAtKill = a.gold;
+    expect(a.gold).toBe(goldBefore); // nothing yet: the arrow is still in the air
     for (let i = 0; i < 6; i++) w.stepRealtime(0.1);
     expect(w.dyingUnits).not.toContain(foe);
-    expect(a.gold).toBe(goldAtKill); // landing paid nothing more
+    expect(a.gold - goldBefore).toBe(8); // landing paid it, once
   });
 
   it('a casualty is not saved: a reloaded world starts with nobody dying', () => {
