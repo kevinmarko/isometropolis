@@ -1284,6 +1284,8 @@ function buildPrideFloat(): THREE.BufferGeometry {
   addFourWheels(b, 0.10, 0.06, -0.06, 0.014);
   b.box(0, 0.014, 0, 0.105, 0.028, 0.17, WHITE, { t: 1 });
   b.box(0, 0.042, 0, 0.098, 0.010, 0.162, rgb('#f7f3ea'));
+  // a skirt of the six colours round the flatbed, front to back
+  for (let i = 0; i < 6; i++) for (const x of [-0.0535, 0.0535]) b.box(x, 0.012, 0.0675 - i * 0.027, 0.004, 0.034, 0.027, PRIDE_STRIPES[i]);
   // flower balls along both edges of the deck, one colour after the other
   for (let i = 0; i < 6; i++) {
     const z = 0.066 - i * 0.0264;
@@ -1310,6 +1312,29 @@ function buildPrideFloat(): THREE.BufferGeometry {
   // the flag at the back, red stripe on top
   b.box(0, 0.052, -0.068, 0.006, 0.106, 0.006, WHITE);
   for (let s = 0; s < 6; s++) b.box(0.034, 0.148 - s * 0.0085, -0.068, 0.062, 0.0085, 0.003, PRIDE_STRIPES[s]);
+  return b.toGeometry();
+}
+
+/**
+ * [feat-pride] The long rainbow flag people carry flat between them at the head of a Pride parade: six stripes along its
+ * length (red on the right-hand side of the march), sagging a little between the bearers. The bearers are ordinary people.
+ */
+function buildPrideBanner(): THREE.BufferGeometry {
+  const b = new VehicleGeoBuilder();
+  const W = 0.24;
+  const L = 0.56;
+  const n = 8;
+  const y = (i: number, s: number): number => 0.072 + 0.006 * Math.cos((i / n) * Math.PI * 6) - 0.012 * (1 - Math.abs(s - 3) / 3);
+  for (let s = 0; s < 6; s++) {
+    const x0 = W / 2 - (s * W) / 6;
+    const x1 = W / 2 - ((s + 1) * W) / 6;
+    for (let i = 0; i < n; i++) {
+      const z0 = -L / 2 + (i * L) / n;
+      const z1 = -L / 2 + ((i + 1) * L) / n;
+      b.quad([x0, y(i, s), z0], [x1, y(i, s + 1), z0], [x1, y(i + 1, s + 1), z1], [x0, y(i + 1, s), z1], PRIDE_STRIPES[s]);
+      b.quad([x0, y(i + 1, s) - 0.002, z1], [x1, y(i + 1, s + 1) - 0.002, z1], [x1, y(i, s + 1) - 0.002, z0], [x0, y(i, s) - 0.002, z0], PRIDE_STRIPES[s]);
+    }
+  }
   return b.toGeometry();
 }
 
@@ -1352,6 +1377,7 @@ const ARCHETYPE_SCALE: Partial<Record<ArchetypeId, number>> = {
   repair_crew: 1.35,
   // [/feat-budget-emergency]
   hearse: 1.42,
+  pride_float: 1.7, // read next to people and cars from the usual zoom
   tram: 1.15, ferry: 1.9, cargo_ship: 1.75, boat: 1.6,
   pedestrian: 1.18, commuter: 1.18, worker: 1.18, scholar: 1.18, priest: 1.18,
 };
@@ -1406,6 +1432,7 @@ function createRawGeometries(): Record<ArchetypeId, THREE.BufferGeometry> {
     avatar: buildAvatar(),
     parade_float: buildParadeFloat(),
     pride_float: buildPrideFloat(),
+    pride_banner: buildPrideBanner(),
     wildlife: buildWildlife(),
     ...createMilitaryGeometries(() => new VehicleGeoBuilder()),
     train_cab: transitGeometry(() => new VehicleGeoBuilder(), buildTrainCab),

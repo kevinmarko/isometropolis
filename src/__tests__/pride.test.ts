@@ -5,6 +5,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { TerrainMeshCache } from '../render/terrainMesh.ts';
+import { selectCivicStyleEntry } from '../render3d/buildings/civicStyleCatalog.ts';
 import { FESTIVE, PRIDE_RAINBOW } from '../render3d/dynamic/eventFxLogic.ts';
 import { EventFx } from '../render3d/dynamic/eventFx.ts';
 import { createArchetypeGeometries } from '../render3d/dynamic/models.ts';
@@ -117,6 +118,16 @@ describe('gay bar and naturist campground: 3D', () => {
   });
 });
 
+describe('gay bars side by side', () => {
+  it('neighbouring bars look different, in a plain district and in a painted one', () => {
+    for (const theme of ['auto_era', 'brick_art_deco'] as const) {
+      const looks = Array.from({ length: 8 }, (_, i) => selectCivicStyleEntry('gay_bar', 40 + i, 40, 4, theme, () => 0.5)?.id ?? 'corner pub');
+      expect(new Set(looks).size, theme).toBeGreaterThanOrEqual(5);
+      for (let i = 1; i < looks.length; i++) expect(looks[i], `${theme} ${i}`).not.toBe(looks[i - 1]);
+    }
+  });
+});
+
 describe('hosting a Pride parade', () => {
   it('costs its price, is a parade with its own name, and starts by the gay bar when there is one', () => {
     const w = town([{ x: 74, y: 57 }]);
@@ -214,15 +225,16 @@ describe('Pride parade: how it looks', () => {
     return { ids, pennants };
   }
 
-  it('has rainbow floats and a crowd walking side by side with flags; a plain parade keeps its band', () => {
+  it('has rainbow floats and a crowd walking side by side with flags behind the long one; a plain parade keeps its band', () => {
     const pride = draw('pride');
     const plain = draw(undefined);
     expect(pride.ids).toContain('pride_float');
+    expect(pride.ids.filter((i) => i === 'pride_banner')).toHaveLength(1);
     expect(pride.ids).not.toContain('parade_float');
     expect(plain.ids).toContain('parade_float');
     expect(plain.ids).not.toContain('pride_float');
     const people = (ids: ArchetypeId[]): number => ids.filter((i) => i === 'pedestrian').length;
-    expect(people(pride.ids)).toBe(people(plain.ids) * 3);
+    expect(people(pride.ids)).toBe(people(plain.ids) * 6);
     expect(pride.pennants).toBeGreaterThan(plain.pennants);
   });
 
@@ -247,7 +259,7 @@ describe('Pride parade: how it looks', () => {
     const pride = box('pride_float');
     const plain = box('parade_float');
     expect(pride.min.y).toBeCloseTo(plain.min.y, 3);
-    expect(pride.max.x - pride.min.x).toBeLessThan((plain.max.x - plain.min.x) * 1.35);
-    expect(g.pride_float.getAttribute('position').count / 3).toBeLessThan(720);
+    expect(pride.max.x - pride.min.x).toBeLessThan(0.3);
+    expect(g.pride_float.getAttribute('position').count / 3).toBeLessThan(900);
   });
 });

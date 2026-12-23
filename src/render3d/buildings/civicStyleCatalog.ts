@@ -68,6 +68,7 @@ import {
 } from './kit.ts';
 import { dayGlassTint, WARM_LIT, COOL_LIT } from './world/shared.ts';
 import type { LotBuilder } from './registry.ts';
+import { isNightlifeVenue } from '../../sim/nightlife.ts';
 import { stratifiedIndex } from './spatialVariety.ts';
 import { CIVIC_SERVICES_CATALOG } from './catalog/civicServices.ts';
 import { CIVIC_CULTURE_TRANSIT_CATALOG } from './catalog/civicCultureTransit.ts';
@@ -2884,7 +2885,8 @@ export function selectCivicStyleEntry(
 ): CivicStyleEntry | null {
   void r;
   if (isCivicVariantOverridden()) return null;
-  if (theme !== 'auto_era') return null;
+  // No painted district theme has night venues of its own, so there they keep varying instead of all sharing one look.
+  if (theme !== 'auto_era' && !isNightlifeVenue(st)) return null;
   const all = BY_TYPE.get(st);
   if (!all) return null;
   // Elevated/dual-mode train stations always probe the real (tx, ty) tile so rerolling never breaks elevated rail alignment
