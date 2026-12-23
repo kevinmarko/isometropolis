@@ -1931,7 +1931,7 @@ export class HudView {
       .join(',')}`;
     const metricsKey =
       `${state.totalTicks}:${state.renderDirtyVersion}:${chosen.id}:${chosen.era}:${chosen.population}:${chosen.housingCap}:` +
-      `${Math.floor(chosen.food)}:${Math.floor(chosen.wood)}:${Math.floor(chosen.stone)}:${Math.floor(chosen.gold)}:${Math.floor(chosen.knowledge)}:${Math.floor(state.faith)}:${coalStockKey(chosen)}:${oilStockKey(chosen)}:` +
+      `${Math.floor(chosen.food)}:${Math.floor(chosen.wood)}:${Math.floor(chosen.stone)}:${Math.floor(chosen.gold)}:${Math.floor(chosen.knowledge)}:${Math.floor(state.faith)}:${Math.floor(state.maxFaith)}:${coalStockKey(chosen)}:${oilStockKey(chosen)}:` +
       `${state.infiniteMana ? 1 : 0}:${state.autoCycleDay ? 1 : 0}:${state.activeZoneDensity}:${state.activeRoadStyle}:` +
       `${chosen.deityAspect ?? ''}:${chosen.deityPerkTier ?? 0}:${chosen.festivalTimer ?? 0}:${rush.id}:${state.season}:${state.worldName}:${state.victory?.type ?? ''}:` +
       `${chosen.doctrine}:${chosen.militaryStance ?? ''}:${relicBits}:${state.invasions.length}:${activeInvId}:${activeInvUnits}:` +
@@ -1958,11 +1958,32 @@ export class HudView {
     this.rushPhaseBadge.textContent = `${rush.icon} ${rush.label}`;
     this.eraBadge.textContent = eraDef.shortName;
 
-    this.faithLabel.textContent = state.infiniteMana
-      ? '∞ ⚡'
-      : `${Math.floor(state.faith)}/${state.maxFaith}`;
-    const faithPct = state.infiniteMana ? 100 : Math.min(100, (state.faith / state.maxFaith) * 100);
-    this.faithBar.style.width = `${faithPct.toFixed(0)}%`;
+    const faithFloor = Math.floor(state.faith);
+    const maxFaithFloor = Math.max(1, Math.floor(state.maxFaith));
+    const faithOverflow = Math.max(0, faithFloor - maxFaithFloor);
+    if (state.infiniteMana) {
+      this.faithLabel.textContent = '∞ ⚡';
+      this.faithLabel.title = 'Infinite Divine Faith enabled';
+      this.faithBar.style.width = '100%';
+      if (this.faithBar.dataset) delete this.faithBar.dataset.overflow;
+      this.faithBar.style.background = '';
+      this.faithBar.style.boxShadow = '';
+    } else if (faithOverflow > 0) {
+      this.faithLabel.textContent = `${faithFloor}/${maxFaithFloor} (+${faithOverflow})`;
+      this.faithLabel.title = `Divine Faith: ${faithFloor}/${maxFaithFloor} (+${faithOverflow} overcharged overflow — preserved until spent; passive regen resumes below ${maxFaithFloor})`;
+      this.faithBar.style.width = '100%';
+      if (this.faithBar.dataset) this.faithBar.dataset.overflow = 'true';
+      this.faithBar.style.background = 'linear-gradient(90deg, #a855f7 0%, #f59e0b 65%, #fde047 100%)';
+      this.faithBar.style.boxShadow = '0 0 8px rgba(250, 204, 21, 0.75)';
+    } else {
+      this.faithLabel.textContent = `${faithFloor}/${maxFaithFloor}`;
+      this.faithLabel.title = `Divine Faith: ${faithFloor}/${maxFaithFloor} (cap scales up to 1,500 via Ages, Milestones & Sacred Landmarks)`;
+      const faithPct = Math.min(100, (state.faith / maxFaithFloor) * 100);
+      this.faithBar.style.width = `${faithPct.toFixed(0)}%`;
+      if (this.faithBar.dataset) delete this.faithBar.dataset.overflow;
+      this.faithBar.style.background = '';
+      this.faithBar.style.boxShadow = '';
+    }
 
     const econ = computeEconomyBreakdown(state, chosen, getLatestCitySystemsReport(state, chosen.id));
     const attract = computeCityAttractiveness(state, chosen, econ, undefined, undefined, { serviceGaps: true });

@@ -65,6 +65,25 @@ import {
   noteJunctionsOutcome,
   type CorridorApplyHost,
 } from './world/corridorApply.ts';
+import {
+  FAITH_CAP_BASE,
+  FAITH_CAP_MAX,
+  FAITH_OVERFLOW_MAX,
+  computeMaxFaith,
+  computeMaxFaithBreakdown,
+  grantFaithWithOverflowOnContext,
+  type FaithGrantResult,
+  type MaxFaithBreakdown,
+} from './milestones.ts';
+export {
+  FAITH_CAP_BASE,
+  FAITH_CAP_MAX,
+  FAITH_OVERFLOW_MAX,
+  computeMaxFaith,
+  computeMaxFaithBreakdown,
+  type FaithGrantResult,
+  type MaxFaithBreakdown,
+};
 import { runWorldTickSteps } from './world/worldTick.ts';
 import { MAX_DESIGN_SEED } from './designSeed.ts';
 import {
@@ -941,6 +960,7 @@ export class WorldState implements WorldContext {
     recalculateTerritories(this);
     const initSystems = evaluateCitySystems(this);
     this.recalculatePopAndCap();
+    this.syncMaxFaith();
     this.rebuildTradeRoutes();
     computeRegionalCompetition(this, initSystems);
     for (const c of this.civs) {
@@ -1773,6 +1793,7 @@ export class WorldState implements WorldContext {
     recalculateTerritories(this);
     evaluateCitySystems(this);
     this.recalculatePopAndCap();
+    this.syncMaxFaith();
     this.rebuildTradeRoutes();
     evaluateScenarioProgress(this);
     this.timelapseFrames = [captureTimelapseFrame(this)];
@@ -1988,9 +2009,20 @@ export class WorldState implements WorldContext {
     while (q.length > 0) q.shift()!.run();
   }
 
+  public syncMaxFaith(): number {
+    this.maxFaith = computeMaxFaith(this);
+    return this.maxFaith;
+  }
+
   public addFaith(amount: number): void {
-    if (amount <= 0) return;
+    if (!Number.isFinite(amount) || amount <= 0) return;
+    // Passive regeneration stops at maxFaith and never clobbers soft-overflow Faith above maxFaith.
+    if (this.faith >= this.maxFaith) return;
     this.faith = Math.min(this.maxFaith, this.faith + amount);
+  }
+
+  public grantFaithWithOverflow(amount: number, _reason?: string): FaithGrantResult {
+    return grantFaithWithOverflowOnContext(this, amount);
   }
 
   public spendFaith(amount: number): boolean {
@@ -3229,6 +3261,7 @@ export class WorldState implements WorldContext {
     civ.population = Math.max(civ.population, req.popReq);
     const advanced = checkAndAdvanceEra(this, civ);
     this.recalculatePopAndCap();
+    this.syncMaxFaith();
     this.rebuildTradeRoutes();
     this.evaluateVictories(true);
     return advanced;
