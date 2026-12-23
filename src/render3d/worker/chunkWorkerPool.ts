@@ -8,7 +8,7 @@
  * - Tracks in-flight jobs per chunk and drops stale `sig` / pre-invalidation results cleanly.
  * - `dispose()` terminates every worker and clears all queues.
  */
-import { MAP_SIZE, type MapPreset, type Season, type Tile, type WorldClimate } from '../../types.ts';
+import { MAP_SIZE, type CustomCoasterDesign, type MapPreset, type Season, type Tile, type WorldClimate } from '../../types.ts';
 import { getParkDrynessBucket } from '../../sim/budget.ts';
 import type { ChunkCivView, ChunkDistrictView } from '../chunkTypes.ts';
 import type { PerfAB } from '../perf/perfFlags.ts';
@@ -85,7 +85,36 @@ export function defaultWorkerCount(): number {
   return Math.min(3, Math.max(1, hc - 1));
 }
 
-function extractWorldMeta(state: WorkerSyncWorldInput): { meta: WorkerWorldMeta; key: string } {
+function hashInt(h: number, v: number): number {
+  return Math.imul((h ^ (v | 0)) | 0, 16777619) | 0;
+}
+
+function hashStr(h: number, s: string | undefined): number {
+  if (!s) return hashInt(h, 0);
+  h = hashInt(h, s.length);
+  for (let i = 0; i < s.length; i++) {
+    h = Math.imul((h ^ s.charCodeAt(i)) | 0, 16777619) | 0;
+  }
+  return h;
+}
+
+function hashCoaster(h: number, c: CustomCoasterDesign | undefined): number {
+  if (!c) return hashInt(h, 0);
+  h = hashInt(h, 1);
+  h = hashStr(h, c.archetype);
+  h = hashStr(h, c.preset);
+  h = hashStr(h, c.gridCode);
+  h = hashInt(h, Math.round(c.heightScale * 1000));
+  h = hashStr(h, c.trackHex);
+  h = hashStr(h, c.supportHex);
+  h = hashStr(h, c.trainHex);
+  h = hashStr(h, c.trainAccentHex);
+  h = hashStr(h, c.lightingMode);
+  h = hashInt(h, (c.hasTunnel ? 1 : 0) | (c.hasSplashPool ? 2 : 0) | (c.hasHeadchopper ? 4 : 0));
+  return h;
+}
+
+function extractWorldMeta(state: WorkerSyncWorldInput): WorkerWorldMeta {
   const districts: ChunkDistrictView[] = state.districts.map((d) => ({
     id: d.id,
     archTheme: d.archTheme,
@@ -107,17 +136,14 @@ function extractWorldMeta(state: WorkerSyncWorldInput): { meta: WorkerWorldMeta;
     const b = getParkDrynessBucket(id);
     if (b > 0) parkDryness.push([id, b]);
   }
-  const key = JSON.stringify({ climate, mapPreset, districts, civs, parkDryness });
-  return {
-    meta: { districts, civs, climate, mapPreset, parkDryness },
-    key,
-  };
+  return { districts, civs, climate, mapPreset, parkDryness };
 }
 
 export class ChunkWorkerPool {
   private readonly slots: WorkerSlot[] = [];
   private readonly maxInFlightPerWorker: number;
   private readonly inFlightByChunk = new Map<number, InFlightEntry>();
+  private readonly jobGenerations = new Map<number, number>();
   private readonly completed: WorkerResultMessage[] = [];
   private readonly pendingStreamDirty: number[] = [];
   private available = false;
@@ -133,7 +159,12 @@ export class ChunkWorkerPool {
   private lastFullDirtyVersion = -1;
   private lastDirtyArrLen = 0;
   private lastDirtySeqBase: number | undefined = undefined;
-  private lastMetaKey = '';
+  private lastMetaHash = 0;
+  private lastMetaDistrictCount = -1;
+  private lastMetaCivCount = -1;
+  private lastMetaClimate: WorldClimate | null = null;
+  private lastMetaPreset: MapPreset | null = null;
+  private readonly lastCoasterRefs: Array<CustomCoasterDesign | undefined> = [];
 
   /** Optional callback fired when a worker reports a job error or dies mid-job (allows caller to re-queue `idx`). */
   public onJobFailed: ((idx: number) => void) | null = null;
@@ -180,6 +211,33 @@ export class ChunkWorkerPool {
     return this.inFlightByChunk.has(idx);
   }
 
+  /** True when chunk `idx` is either actively building in a worker or waiting in the completed queue. */
+  public isChunkPending(idx: number): boolean {
+    if (this.inFlightByChunk.has(idx)) return true;
+    for (let i = 0; i < this.completed.length; i++) {
+      if (this.completed[i].idx === idx) return true;
+    }
+    return false;
+  }
+
+  /** Returns all chunk indices currently in flight or queued in `completed` (deduplicated). */
+  public getPendingChunkIndices(): number[] {
+    const out: number[] = [];
+    const seen = new Set<number>();
+    for (const idx of this.inFlightByChunk.keys()) {
+      seen.add(idx);
+      out.push(idx);
+    }
+    for (let i = 0; i < this.completed.length; i++) {
+      const idx = this.completed[i].idx;
+      if (!seen.has(idx)) {
+        seen.add(idx);
+        out.push(idx);
+      }
+    }
+    return out;
+  }
+
   public inFlightCount(): number {
     return this.inFlightByChunk.size;
   }
@@ -189,6 +247,7 @@ export class ChunkWorkerPool {
   }
 
   public hasPendingWork(): boolean {
+    if (!this.isAvailable()) return false;
     return this.inFlightByChunk.size > 0 || this.completed.length > 0;
   }
 
@@ -201,6 +260,57 @@ export class ChunkWorkerPool {
     return false;
   }
 
+  /** Allocation-free metadata fingerprint check against the last synced metadata snapshot. */
+  private checkMetaFingerprint(state: WorkerSyncWorldInput): { changed: boolean; hash: number } {
+    const climate: WorldClimate = state.climate ?? 'temperate';
+    const mapPreset: MapPreset = state.mapPreset ?? 'living_pantheon';
+    const districts = state.districts;
+    const civs = state.civs;
+
+    let changed =
+      climate !== this.lastMetaClimate ||
+      mapPreset !== this.lastMetaPreset ||
+      districts.length !== this.lastMetaDistrictCount ||
+      civs.length !== this.lastMetaCivCount;
+
+    let h = 2166136261 | 0;
+    h = hashStr(h, climate);
+    h = hashStr(h, mapPreset);
+    h = hashInt(h, districts.length);
+    for (let i = 0; i < districts.length; i++) {
+      const d = districts[i];
+      h = hashInt(h, d.id);
+      h = hashStr(h, d.archTheme);
+      h = hashStr(h, d.specialization);
+    }
+    h = hashInt(h, civs.length);
+    for (let i = 0; i < civs.length; i++) {
+      const c = civs[i];
+      const coaster = c.themeParkMiniGame?.customCoaster;
+      if (!changed && coaster !== this.lastCoasterRefs[i]) changed = true;
+      h = hashInt(h, c.id);
+      h = hashStr(h, c.color);
+      h = hashInt(h, c.era);
+      h = hashInt(h, getParkDrynessBucket(c.id));
+      h = hashCoaster(h, coaster);
+    }
+    if (h !== this.lastMetaHash) changed = true;
+    return { changed, hash: h };
+  }
+
+  private recordMetaSnapshot(state: WorkerSyncWorldInput, hash: number): void {
+    this.lastMetaHash = hash;
+    this.lastMetaClimate = state.climate ?? 'temperate';
+    this.lastMetaPreset = state.mapPreset ?? 'living_pantheon';
+    this.lastMetaDistrictCount = state.districts.length;
+    const civs = state.civs;
+    this.lastMetaCivCount = civs.length;
+    this.lastCoasterRefs.length = civs.length;
+    for (let i = 0; i < civs.length; i++) {
+      this.lastCoasterRefs[i] = civs[i].themeParkMiniGame?.customCoaster;
+    }
+  }
+
   /**
    * Synchronizes every live worker's tile mirror & metadata with `state`.
    * Call BEFORE `state.trimRenderDirtyTiles()`, and call `noteDirtyTilesTrimmed(state)` right after trimming.
@@ -208,6 +318,7 @@ export class ChunkWorkerPool {
   public syncWorld(state: WorkerSyncWorldInput, forceInit = false): void {
     if (!this.isAvailable()) return;
 
+    const dirtyVersionChanged = state.renderDirtyVersion !== this.lastDirtyVersion;
     const prevLen = this.lastDirtyArrLen;
     const len = state.dirtyTileCoords.length;
     const base = state.dirtyTileSeqBase ?? 0;
@@ -217,6 +328,18 @@ export class ChunkWorkerPool {
     const start = base === prevBase ? (len < prevLen ? -1 : prevLen) : prevBase + prevLen === base ? 0 : -1;
     const overflowed = Boolean(state.dirtyTileOverflow) || len >= 512;
 
+    let scanStart = start;
+    let emptyDirtyBump = false;
+    if (dirtyVersionChanged && scanStart === len) {
+      if (len > 0) {
+        // Matches TerrainMeshCache.rebuildIfNeeded: bumped dirtyVersion with same non-empty length rescans from 0.
+        scanStart = 0;
+      } else {
+        // Bumped dirtyVersion with 0 recorded tile coords (unlogged bulk edit): resync full snapshot.
+        emptyDirtyBump = true;
+      }
+    }
+
     const needsInit =
       !this.initialized ||
       forceInit ||
@@ -224,11 +347,13 @@ export class ChunkWorkerPool {
       state.tiles !== this.lastTilesRef ||
       fullDirtyChanged ||
       overflowed ||
-      start < 0;
+      scanStart < 0 ||
+      emptyDirtyBump;
 
-    const { meta, key: metaKey } = extractWorldMeta(state);
+    const metaCheck = this.checkMetaFingerprint(state);
 
     if (needsInit) {
+      const meta = extractWorldMeta(state);
       this.mirrorVersion++;
       const msg: WorkerInitMessage = {
         type: 'init',
@@ -244,16 +369,16 @@ export class ChunkWorkerPool {
       this.lastFullDirtyVersion = fullVer;
       this.lastDirtyArrLen = len;
       this.lastDirtySeqBase = base;
-      this.lastMetaKey = metaKey;
+      this.recordMetaSnapshot(state, metaCheck.hash);
       return;
     }
 
-    if (state.renderDirtyVersion !== this.lastDirtyVersion) {
-      if (len > start) {
+    if (dirtyVersionChanged) {
+      if (len > scanStart) {
         const seen = new Set<number>();
         const coords: number[] = [];
         const tiles: Tile[] = [];
-        for (let i = start; i < len; i++) {
+        for (let i = scanStart; i < len; i++) {
           const packed = state.dirtyTileCoords[i];
           if (seen.has(packed)) continue;
           seen.add(packed);
@@ -282,13 +407,14 @@ export class ChunkWorkerPool {
       this.lastDirtySeqBase = base;
     }
 
-    if (metaKey !== this.lastMetaKey) {
+    if (metaCheck.changed) {
+      const meta = extractWorldMeta(state);
       const msg: WorkerMetaMessage = {
         type: 'meta',
         ...meta,
       };
       this.broadcast(msg);
-      this.lastMetaKey = metaKey;
+      this.recordMetaSnapshot(state, metaCheck.hash);
     }
   }
 
@@ -300,7 +426,8 @@ export class ChunkWorkerPool {
 
   /**
    * Dispatches a chunk build to the least-busy worker.
-   * Returns `true` if dispatched (or already in flight for the exact same `sig`), `false` if all workers are busy.
+   * Returns `true` if dispatched (or already in flight / queued in `completed` for the exact same `sig`),
+   * `false` if all workers are busy or `postMessage` fails.
    */
   public dispatch(params: ChunkDispatchParams): boolean {
     if (!this.isAvailable() || !this.initialized) return false;
@@ -308,6 +435,15 @@ export class ChunkWorkerPool {
     const existing = this.inFlightByChunk.get(params.idx);
     if (existing && existing.sig === params.sig && existing.generation === this.generation) {
       return true;
+    }
+
+    // If a ready result for the exact same `sig` is already waiting in `completed`, skip re-dispatching;
+    // otherwise evict any stale-sig entry for `params.idx` before dispatching the newer job.
+    for (let i = this.completed.length - 1; i >= 0; i--) {
+      if (this.completed[i].idx === params.idx) {
+        if (this.completed[i].sig === params.sig) return true;
+        this.completed.splice(i, 1);
+      }
     }
 
     let bestIdx = -1;
@@ -323,14 +459,6 @@ export class ChunkWorkerPool {
 
     const jobId = this.nextJobId++;
     const slot = this.slots[bestIdx];
-    slot.busy++;
-    this.inFlightByChunk.set(params.idx, {
-      jobId,
-      sig: params.sig,
-      workerIdx: bestIdx,
-      generation: this.generation,
-    });
-
     const msg: WorkerBuildMessage = {
       type: 'build',
       jobId,
@@ -342,7 +470,25 @@ export class ChunkWorkerPool {
       perfAB: params.perfAB,
       bldgLod: params.bldgLod,
     };
-    slot.worker.postMessage(msg);
+
+    slot.busy++;
+    this.inFlightByChunk.set(params.idx, {
+      jobId,
+      sig: params.sig,
+      workerIdx: bestIdx,
+      generation: this.generation,
+    });
+    this.jobGenerations.set(jobId, this.generation);
+    try {
+      slot.worker.postMessage(msg);
+    } catch (err) {
+      if (slot.busy > 0) slot.busy--;
+      const cur = this.inFlightByChunk.get(params.idx);
+      if (cur && cur.jobId === jobId) this.inFlightByChunk.delete(params.idx);
+      this.jobGenerations.delete(jobId);
+      console.warn(`[3D:worker] failed to dispatch chunk #${params.idx}`, err);
+      return false;
+    }
     return true;
   }
 
@@ -380,10 +526,16 @@ export class ChunkWorkerPool {
     this.initialized = false;
     this.generation++;
     this.inFlightByChunk.clear();
+    this.jobGenerations.clear();
     this.completed.length = 0;
     this.pendingStreamDirty.length = 0;
     this.lastStateRef = null;
     this.lastTilesRef = null;
+    this.lastMetaClimate = null;
+    this.lastMetaPreset = null;
+    this.lastMetaDistrictCount = -1;
+    this.lastMetaCivCount = -1;
+    this.lastCoasterRefs.length = 0;
     for (let i = 0; i < this.slots.length; i++) {
       const s = this.slots[i];
       s.alive = false;
@@ -411,6 +563,22 @@ export class ChunkWorkerPool {
     const slot = this.slots[slotIdx];
     if (slot && slot.busy > 0) slot.busy--;
 
+    const jobGen = this.jobGenerations.get(msg.jobId);
+    this.jobGenerations.delete(msg.jobId);
+
+    // Preserve streamDirtyChunks reported by any same-generation build (even if this specific
+    // chunk was superseded by an urgent rebuild or newer dispatch before invalidateAll).
+    if (
+      msg.type === 'result' &&
+      jobGen === this.generation &&
+      msg.streamDirtyChunks &&
+      msg.streamDirtyChunks.length > 0
+    ) {
+      for (let i = 0; i < msg.streamDirtyChunks.length; i++) {
+        this.pendingStreamDirty.push(msg.streamDirtyChunks[i]);
+      }
+    }
+
     const inflight = this.inFlightByChunk.get(msg.idx);
     if (!inflight || inflight.jobId !== msg.jobId || inflight.generation !== this.generation) {
       // Stale result (superseded by a newer job, urgent rebuild, or invalidateAll): discard cleanly.
@@ -422,12 +590,6 @@ export class ChunkWorkerPool {
       console.warn(`[3D:worker] chunk #${msg.idx} build error: ${msg.message}`);
       this.onJobFailed?.(msg.idx);
       return;
-    }
-
-    if (msg.streamDirtyChunks && msg.streamDirtyChunks.length > 0) {
-      for (let i = 0; i < msg.streamDirtyChunks.length; i++) {
-        this.pendingStreamDirty.push(msg.streamDirtyChunks[i]);
-      }
     }
 
     // Replace any older completed result for the same chunk index.
@@ -457,6 +619,7 @@ export class ChunkWorkerPool {
     for (const [idx, entry] of this.inFlightByChunk) {
       if (entry.workerIdx === slotIdx) {
         failedChunks.push(idx);
+        this.jobGenerations.delete(entry.jobId);
       }
     }
     for (let i = 0; i < failedChunks.length; i++) {
@@ -466,5 +629,15 @@ export class ChunkWorkerPool {
     }
 
     this.available = this.slots.some((s) => s.alive);
+    if (!this.available) {
+      // No live workers remain: drain queued completed chunks back to the caller so nothing is orphaned
+      // and `hasPendingWork()` cleanly reports false.
+      const orphanedCompleted = this.completed.splice(0, this.completed.length);
+      this.pendingStreamDirty.length = 0;
+      this.jobGenerations.clear();
+      for (let i = 0; i < orphanedCompleted.length; i++) {
+        this.onJobFailed?.(orphanedCompleted[i].idx);
+      }
+    }
   }
 }

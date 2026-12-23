@@ -1617,8 +1617,12 @@ void main() {
   private getActiveWorkerPool(): ChunkWorkerPool | null {
     if (!chunkWorkerOn()) {
       if (this.chunkWorkerPool) {
+        const pending = this.chunkWorkerPool.getPendingChunkIndices();
         this.chunkWorkerPool.dispose();
         this.chunkWorkerPool = null;
+        for (let i = 0; i < pending.length; i++) {
+          this.enqueueChunk(pending[i], false);
+        }
       }
       return null;
     }
@@ -1676,6 +1680,7 @@ void main() {
     snowy: boolean,
     dSigs: DistrictSigMap
   ): void {
+    if (!pool.canDispatch() || this.dirtyQueue.length === 0) return;
     const g = globalThis as { __perfAB?: PerfAB; __bldgLod?: boolean };
     const perfAB = g.__perfAB ? { ...g.__perfAB } : undefined;
     const bldgLod = g.__bldgLod;
@@ -1893,6 +1898,7 @@ void main() {
     const allBuilt = this.chunks.every((c) => c.built);
     const dSigs = districtSigMap(state.districts);
     const workerPool = this.getActiveWorkerPool();
+    let workerSyncedThisFrame = false;
     if (workerPool) {
       for (const idx of workerPool.takeStreamDirtyChunks()) this.forceChunkRebuild(idx);
     }
@@ -1914,7 +1920,7 @@ void main() {
           this.buildChunk(state, i, season, snowy);
           this._rebuiltIdx.push(i);
           rebuilt++;
-        } else if (!this.dirtyQueueSet.has(i) && this.pendingJob?.idx !== i && !workerPool?.isChunkInFlight(i)) {
+        } else if (!this.dirtyQueueSet.has(i) && this.pendingJob?.idx !== i && !workerPool?.isChunkPending(i)) {
           this.enqueueChunk(i);
           queuedNew = true;
         }
@@ -1929,7 +1935,10 @@ void main() {
         });
       }
       if (this.dirtySync.lastDirtyVersion === -1) {
-        workerPool?.syncWorld(state, true);
+        if (workerPool) {
+          workerPool.syncWorld(state, stateOrTilesChanged);
+          workerSyncedThisFrame = true;
+        }
         // Every chunk is about to be built from the current tiles, so the pending dirty entries are already covered.
         state.trimRenderDirtyTiles();
         workerPool?.noteDirtyTilesTrimmed(state);
@@ -1940,7 +1949,10 @@ void main() {
       }
       if (rebuilt > 0) {
         if (workerPool) {
-          workerPool.syncWorld(state);
+          if (!workerSyncedThisFrame) {
+            workerPool.syncWorld(state);
+            workerSyncedThisFrame = true;
+          }
           this.dispatchWorkerChunks(workerPool, state, season, snowy, dSigs);
         }
         this.lastBuildMs = performance.now() - t0;
@@ -1967,7 +1979,10 @@ void main() {
         state,
         this.chunkSigs
       );
-      workerPool?.syncWorld(state);
+      if (workerPool) {
+        workerPool.syncWorld(state);
+        workerSyncedThisFrame = true;
+      }
       // Consumed: empty the list so it never fills up (it used to be cleared only on a season change).
       state.trimRenderDirtyTiles();
       workerPool?.noteDirtyTilesTrimmed(state);
@@ -1980,7 +1995,7 @@ void main() {
         const cx = idx % CHUNKS_PER_SIDE;
         const cy = Math.floor(idx / CHUNKS_PER_SIDE);
         const sig = computeChunkSignature(state.tiles, cx, cy, dSigs) /* [review-fix] L1 */;
-        if (entry.built && this.pendingJob?.idx !== idx && !workerPool?.isChunkInFlight(idx) && entry.sig === sig) continue;
+        if (entry.built && this.pendingJob?.idx !== idx && !workerPool?.isChunkPending(idx) && entry.sig === sig) continue;
         changedChunks.push(idx);
       }
       const plan = planDirtyChunkPriorities(
@@ -2087,7 +2102,10 @@ void main() {
         this.cancelPendingJob();
         this.enqueueChunk(pIdx, true);
       }
-      workerPool.syncWorld(state);
+      if (!workerSyncedThisFrame) {
+        workerPool.syncWorld(state);
+        workerSyncedThisFrame = true;
+      }
       while (workerPool.completedCount() > 0 && (performance.now() - t0 < budgetMs || !didWork)) {
         const res = workerPool.shiftCompleted();
         if (!res) break;

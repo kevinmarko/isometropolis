@@ -17,7 +17,7 @@ import { MAP_SIZE, type Tile } from '../types.ts';
 import { createShowcaseMetropolis } from '../sim/showcaseCity.ts';
 import { getTerrainMeshCache } from '../render/sprites.ts';
 import { CHUNK, CHUNKS_PER_SIDE, isWaterTile } from '../render3d/coords3d.ts';
-import { BUILDERS, makeBatches, releaseBatches } from '../render3d/renderer3d.ts';
+import { BUILDERS, Renderer3D, makeBatches, releaseBatches } from '../render3d/renderer3d.ts';
 import type { ChunkBuildContext } from '../render3d/chunkTypes.ts';
 import {
   BATCH_ENCODE_SPEC,
@@ -29,6 +29,7 @@ import { ChunkWorkerEngine, WORKER_BUILDERS } from '../render3d/worker/chunkWork
 import {
   ChunkWorkerPool,
   type ChunkWorkerLike,
+  type WorkerSyncWorldInput,
 } from '../render3d/worker/chunkWorkerPool.ts';
 import {
   WORKER_BATCH_KEYS,
@@ -547,4 +548,336 @@ describe('Chunk Web Worker codec, purity, and pool', () => {
     expect(pool.getWorkerCount()).toBe(0);
     expect(pool.hasPendingWork()).toBe(false);
   }, 60_000);
+
+  it('syncWorld handles renderDirtyVersion bumps when len === start (both len > 0 and len === 0) and tracks metadata changes', () => {
+    const mocks: Array<ReturnType<typeof createMockWorker>> = [];
+    const pool = new ChunkWorkerPool({
+      workerCount: 1,
+      workerFactory: () => {
+        const m = createMockWorker({ deferDeliver: true });
+        mocks.push(m);
+        return m.worker;
+      },
+    });
+
+    const dirtyCoords: number[] = [];
+    const fakeState: WorkerSyncWorldInput & {
+      renderDirtyVersion: number;
+      renderFullDirtyVersion: number;
+      dirtyTileCoords: number[];
+      dirtyTileSeqBase: number;
+      climate: 'temperate' | 'arid';
+    } = {
+      tiles: showcase.tiles,
+      districts: showcase.districts,
+      civs: showcase.civs,
+      climate: 'temperate',
+      mapPreset: showcase.mapPreset,
+      renderDirtyVersion: 1,
+      renderFullDirtyVersion: 0,
+      dirtyTileCoords: dirtyCoords,
+      dirtyTileOverflow: false,
+      dirtyTileSeqBase: 0,
+    };
+
+    // Initial sync -> init
+    pool.syncWorld(fakeState, true);
+    expect(mocks[0].received.map((m) => m.type)).toEqual(['init']);
+
+    // Idle frame (same dirtyVersion, same metadata) -> sends nothing
+    pool.syncWorld(fakeState);
+    expect(mocks[0].received.length).toBe(1);
+
+    // Case (a1): renderDirtyVersion bumps with len === start === 0 -> full `init` resync (never silently dropped)
+    fakeState.renderDirtyVersion = 2;
+    pool.syncWorld(fakeState);
+    expect(mocks[0].received.length).toBe(2);
+    expect(mocks[0].received[1].type).toBe('init');
+
+    // Push a dirty coord and sync -> incremental `tiles` delta
+    dirtyCoords.push(5 * MAP_SIZE + 5);
+    fakeState.renderDirtyVersion = 3;
+    pool.syncWorld(fakeState);
+    expect(mocks[0].received.length).toBe(3);
+    expect(mocks[0].received[2].type).toBe('tiles');
+
+    // Case (a2): renderDirtyVersion bumps again while dirtyCoords was overwritten in place (len === start === 1 > 0)
+    // -> rescans from 0 and sends `tiles` delta (matching TerrainMeshCache.rebuildIfNeeded).
+    dirtyCoords[0] = 6 * MAP_SIZE + 6;
+    fakeState.renderDirtyVersion = 4;
+    pool.syncWorld(fakeState);
+    expect(mocks[0].received.length).toBe(4);
+    expect(mocks[0].received[3].type).toBe('tiles');
+    if (mocks[0].received[3].type === 'tiles') {
+      expect(mocks[0].received[3].coords).toEqual([6 * MAP_SIZE + 6]);
+    }
+
+    // Metadata-only change (climate) -> broadcasts `meta` without re-sending `init`
+    fakeState.climate = 'arid';
+    pool.syncWorld(fakeState);
+    expect(mocks[0].received.length).toBe(5);
+    expect(mocks[0].received[4].type).toBe('meta');
+
+    // Repeat unchanged frame -> no redundant `meta`
+    pool.syncWorld(fakeState);
+    expect(mocks[0].received.length).toBe(5);
+
+    pool.dispose();
+  });
+
+  it('deduplicates completed-but-unapplied chunks in isChunkPending and dispatch', () => {
+    const mocks: Array<ReturnType<typeof createMockWorker>> = [];
+    const pool = new ChunkWorkerPool({
+      workerCount: 1,
+      workerFactory: () => {
+        const m = createMockWorker({ deferDeliver: true });
+        mocks.push(m);
+        return m.worker;
+      },
+    });
+
+    pool.syncWorld(showcase, true);
+    expect(
+      pool.dispatch({
+        idx: samples.bay,
+        sig: 500,
+        season: 'Summer',
+        snowyWinter: true,
+        dynamicDrawbridgeLeaves: true,
+      })
+    ).toBe(true);
+    expect(pool.isChunkInFlight(samples.bay)).toBe(true);
+    expect(pool.isChunkPending(samples.bay)).toBe(true);
+
+    // Deliver result into `completed` without shifting it yet.
+    mocks[0].flush();
+    expect(pool.isChunkInFlight(samples.bay)).toBe(false);
+    expect(pool.isChunkPending(samples.bay)).toBe(true);
+    expect(pool.completedCount()).toBe(1);
+
+    const buildMsgsBefore = mocks[0].received.filter((m) => m.type === 'build').length;
+    // Same (idx, sig) must return true WITHOUT posting a duplicate build.
+    expect(
+      pool.dispatch({
+        idx: samples.bay,
+        sig: 500,
+        season: 'Summer',
+        snowyWinter: true,
+        dynamicDrawbridgeLeaves: true,
+      })
+    ).toBe(true);
+    expect(mocks[0].received.filter((m) => m.type === 'build').length).toBe(buildMsgsBefore);
+
+    // Newer sig must evict the stale completed entry and dispatch a fresh build.
+    expect(
+      pool.dispatch({
+        idx: samples.bay,
+        sig: 501,
+        season: 'Summer',
+        snowyWinter: true,
+        dynamicDrawbridgeLeaves: true,
+      })
+    ).toBe(true);
+    expect(pool.completedCount()).toBe(0);
+    expect(pool.isChunkInFlight(samples.bay)).toBe(true);
+    expect(mocks[0].received.filter((m) => m.type === 'build').length).toBe(buildMsgsBefore + 1);
+
+    pool.dispose();
+  });
+
+  it('drains queued completed chunks and clears hasPendingWork when the last live worker crashes', () => {
+    const mocks: Array<ReturnType<typeof createMockWorker>> = [];
+    const pool = new ChunkWorkerPool({
+      workerCount: 1,
+      workerFactory: () => {
+        const m = createMockWorker({ deferDeliver: true });
+        mocks.push(m);
+        return m.worker;
+      },
+    });
+    const failed = vi.fn();
+    pool.onJobFailed = failed;
+
+    pool.syncWorld(showcase, true);
+    // Complete bay into `completed`, then start forest in flight on the sole worker.
+    pool.dispatch({
+      idx: samples.bay,
+      sig: 11,
+      season: 'Summer',
+      snowyWinter: true,
+      dynamicDrawbridgeLeaves: true,
+    });
+    mocks[0].flush();
+    expect(pool.completedCount()).toBe(1);
+
+    pool.dispatch({
+      idx: samples.forest,
+      sig: 22,
+      season: 'Summer',
+      snowyWinter: true,
+      dynamicDrawbridgeLeaves: true,
+    });
+    expect(pool.inFlightCount()).toBe(1);
+
+    // Crash the sole live worker -> BOTH in-flight forest and completed bay are handed back to onJobFailed,
+    // and hasPendingWork() cleanly returns false (never stuck true).
+    mocks[0].triggerError();
+    expect(pool.isAvailable()).toBe(false);
+    expect(pool.completedCount()).toBe(0);
+    expect(pool.inFlightCount()).toBe(0);
+    expect(pool.hasPendingWork()).toBe(false);
+    expect(failed).toHaveBeenCalledWith(samples.forest);
+    expect(failed).toHaveBeenCalledWith(samples.bay);
+
+    pool.dispose();
+  });
+
+  it('toggling __perfAB.chunkWorker off re-enqueues pending (in-flight + completed) chunks into dirtyQueue', () => {
+    const mocks: Array<ReturnType<typeof createMockWorker>> = [];
+    const pool = new ChunkWorkerPool({
+      workerCount: 1,
+      workerFactory: () => {
+        const m = createMockWorker({ deferDeliver: true });
+        mocks.push(m);
+        return m.worker;
+      },
+    });
+    pool.syncWorld(showcase, true);
+    // Queue one completed chunk (bay) and one in-flight chunk (forest).
+    pool.dispatch({
+      idx: samples.bay,
+      sig: 71,
+      season: 'Summer',
+      snowyWinter: true,
+      dynamicDrawbridgeLeaves: true,
+    });
+    mocks[0].flush();
+    pool.dispatch({
+      idx: samples.forest,
+      sig: 72,
+      season: 'Summer',
+      snowyWinter: true,
+      dynamicDrawbridgeLeaves: true,
+    });
+    expect(pool.getPendingChunkIndices().sort((a, b) => a - b)).toEqual(
+      [samples.bay, samples.forest].sort((a, b) => a - b)
+    );
+
+    // Exercise Renderer3D.getActiveWorkerPool() on a minimal prototype stub with chunkWorker disabled.
+    const r3d = Object.create(Renderer3D.prototype) as unknown as {
+      chunkWorkerPool: ChunkWorkerPool | null;
+      dirtyQueue: number[];
+      dirtyQueueSet: Set<number>;
+      getActiveWorkerPool: () => ChunkWorkerPool | null;
+    };
+    r3d.chunkWorkerPool = pool;
+    r3d.dirtyQueue = [];
+    r3d.dirtyQueueSet = new Set<number>();
+
+    const g = globalThis as { __perfAB?: { chunkWorker?: boolean } };
+    const prev = g.__perfAB;
+    g.__perfAB = { chunkWorker: false };
+    try {
+      expect(r3d.getActiveWorkerPool()).toBeNull();
+      expect(r3d.chunkWorkerPool).toBeNull();
+      expect(mocks[0].terminated).toBe(true);
+      expect(r3d.dirtyQueue.sort((a, b) => a - b)).toEqual(
+        [samples.bay, samples.forest].sort((a, b) => a - b)
+      );
+    } finally {
+      if (prev === undefined) delete g.__perfAB;
+      else g.__perfAB = prev;
+    }
+  });
+
+  it('recovers cleanly on postMessage throw and preserves streamDirtyChunks on same-generation superseded results', () => {
+    let throwNextBuild = false;
+    let manualMsg: ((ev: MessageEvent<WorkerOutMessage>) => void) | null = null;
+    const pool = new ChunkWorkerPool({
+      workerCount: 1,
+      workerFactory: () => {
+        const w: ChunkWorkerLike = {
+          onmessage: null,
+          onerror: null,
+          postMessage(msg: WorkerInMessage): void {
+            manualMsg = w.onmessage;
+            if (msg.type === 'build' && throwNextBuild) {
+              throwNextBuild = false;
+              throw new Error('DataCloneError mock');
+            }
+          },
+          terminate(): void {},
+        };
+        return w;
+      },
+    });
+    pool.syncWorld(showcase, true);
+
+    // postMessage throw must roll back busy & inFlightByChunk so subsequent dispatches succeed.
+    throwNextBuild = true;
+    expect(
+      pool.dispatch({
+        idx: samples.bay,
+        sig: 1,
+        season: 'Summer',
+        snowyWinter: true,
+        dynamicDrawbridgeLeaves: true,
+      })
+    ).toBe(false);
+    expect(pool.inFlightCount()).toBe(0);
+    expect(pool.canDispatch()).toBe(true);
+
+    // Dispatch job, then supersede it in the SAME generation via invalidateChunk -> streamDirtyChunks still kept.
+    expect(
+      pool.dispatch({
+        idx: samples.bay,
+        sig: 2,
+        season: 'Summer',
+        snowyWinter: true,
+        dynamicDrawbridgeLeaves: true,
+      })
+    ).toBe(true);
+    pool.invalidateChunk(samples.bay);
+    manualMsg!({
+      data: {
+        type: 'result',
+        jobId: 2,
+        idx: samples.bay,
+        sig: 2,
+        tileVersion: 1,
+        batches: {},
+        streamDirtyChunks: [samples.bridge],
+        buildMs: 1,
+      },
+    } as MessageEvent<WorkerOutMessage>);
+    expect(pool.completedCount()).toBe(0);
+    expect(pool.takeStreamDirtyChunks()).toEqual([samples.bridge]);
+
+    // After invalidateAll(), older-generation streamDirtyChunks are ignored.
+    expect(
+      pool.dispatch({
+        idx: samples.forest,
+        sig: 3,
+        season: 'Summer',
+        snowyWinter: true,
+        dynamicDrawbridgeLeaves: true,
+      })
+    ).toBe(true);
+    pool.invalidateAll();
+    manualMsg!({
+      data: {
+        type: 'result',
+        jobId: 3,
+        idx: samples.forest,
+        sig: 3,
+        tileVersion: 1,
+        batches: {},
+        streamDirtyChunks: [samples.downtown],
+        buildMs: 1,
+      },
+    } as MessageEvent<WorkerOutMessage>);
+    expect(pool.takeStreamDirtyChunks()).toEqual([]);
+
+    pool.dispose();
+  });
 });
