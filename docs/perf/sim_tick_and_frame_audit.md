@@ -61,7 +61,28 @@ enemy that *walks into range* up to ~0.24 s later at 60 fps (a newly spawned uni
 The live game now runs one tick phase per frame (`WorldState.stepWorldTickSlice`), cutting at points where tiles are
 consistent; `stepWorldTick()` drains the same phases and gives bit-identical results. Longest block median 51-62 ms ->
 19-21 ms (showcase, browser-style bundle). Anything that edits or records the world calls `finishWorldTick()` first.
-The two `evaluateCitySystems` passes are still whole: they are now the longest blocks. Item 1 below predates this.
+The two `evaluateCitySystems` passes were still whole then: see round 4. Item 1 below predates both.
+
+## Round 4 (2026-12-23): each city pass takes three frames, and depot vehicles rest
+
+- `evaluateCitySystemsSteps` is the city evaluation as a generator with two cuts: `cityFields` (after
+  `trafficAndFieldsPass`) and `cityTraffic` (after the traffic solver). `evaluateCitySystems()` drains it, same result.
+- **There is no safe cut before `cityFields`.** A probe that compared every tile field at each cut with its value before
+  and after the pass found seven fields half-reset after the services passes (`educationAccess` on 6,642 tiles,
+  `roadWithin4`, `transitCoverage`, ...). At `cityFields` two were left, and both are handled: `roadWithin4` is now
+  cleared by `stampRoadWithin4`, which sets it, and the 'job' shortage shows its old value until the job pass
+  (`holdJobIcons`). `trafficLoad` may read a few points off between the cuts. `tickSlicing.test.ts` checks this.
+- What follows the civ step is cut into four phases: `civReports`, `council`, `seaAndFeed`, `end`.
+- Showcase city, vite-node on the 4-core VM, four alternating runs of old and new, medians: longest block of a tick
+  104-116 ms -> 48-67 ms; whole tick 268-309 ms -> 230-298 ms (no slower; the difference is within noise).
+- A tick now has about 12 phases, so the frame loop runs up to 4 a frame (was 2) when the next tick is already due, and
+  the HUD refreshes at least about once a second even if every frame has tick work.
+- Garbage trucks, dump trucks and school buses with no building left searched 97x97 tiles every frame and the trucks
+  still earned. They now leave the map after one search, as hearses did. Those three and the hearse also ignored their
+  rest timer while idle and searched every frame when there was nothing to do; they now wait it out, so a truck makes
+  slightly fewer trips. `depotVehicles.test.ts`.
+
+The longest block is now `cityFields`. To go lower, the flags `seedEmittersPass` resets need a second buffer.
 
 ## Still open, with the measured cost and the approach
 

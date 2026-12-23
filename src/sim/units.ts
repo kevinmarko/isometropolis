@@ -2911,7 +2911,11 @@ function hasWarRelation(relations: Record<number, string>): boolean {
   return false;
 }
 
-/** Reassigns a municipal vehicle's home depot if its current depot was destroyed, sold, or is unfinished. */
+/**
+ * The building a municipal vehicle works from. If its own was destroyed, sold or is unfinished, it moves to the nearest
+ * other one; with none in reach it leaves the map (hp 0, result undefined), so the wide search runs once, not every
+ * frame, and a truck without a depot earns nothing. The fleet spawner sends a new vehicle once there is a depot again.
+ */
 function ensureValidDepotHome(
   ctx: WorldContext,
   civ: Civilization,
@@ -2934,7 +2938,17 @@ function ensureValidDepotHome(
     u.homeY = replacement.y;
     return replacement.structure;
   }
-  return home?.structure;
+  u.hp = 0;
+  return undefined;
+}
+
+/** Between jobs: a resting (idle) vehicle stays put until its timer runs out; a moving one drives on, then rests. */
+function driveOrRest(ctx: WorldContext, u: UnitAgent, dt: number, speed: number): void {
+  if (u.state === 'idle') return;
+  if (moveUnit(ctx, u, dt, speed, 'land')) {
+    u.state = 'idle';
+    u.stateTimer = 1.2;
+  }
 }
 
 /** Collects local tile trash scaled by civilization waste disposal headroom. */
@@ -2980,6 +2994,7 @@ function stepSanitationTruckUnit(ctx: WorldContext, civ: Civilization, u: UnitAg
     st === 'incinerator' ||
     st === 'plasma_gasifier';
   const homeSt = ensureValidDepotHome(ctx, civ, u, isWasteDepot);
+  if (homeSt === undefined) return;
 
   if (u.carryType === 'stone') {
     u.tx = u.homeX + 0.5;
@@ -3022,7 +3037,7 @@ function stepSanitationTruckUnit(ctx: WorldContext, civ: Civilization, u: UnitAg
     return;
   }
 
-  if (u.state === 'idle' || u.stateTimer <= 0) {
+  if (u.stateTimer <= 0) {
     const target =
       findNearestTile(
         ctx.tiles,
@@ -3075,9 +3090,8 @@ function stepSanitationTruckUnit(ctx: WorldContext, civ: Civilization, u: UnitAg
         u.stateTimer = 1.5;
       }
     }
-  } else if (moveUnit(ctx, u, dt, 2.1, 'land')) {
-    u.state = 'idle';
-    u.stateTimer = 1.2;
+  } else {
+    driveOrRest(ctx, u, dt, 2.1);
   }
 }
 
@@ -3096,6 +3110,7 @@ function stepDumpTruckUnit(ctx: WorldContext, civ: Civilization, u: UnitAgent, d
   const isHeavyDepot = (st: StructureType | undefined): boolean =>
     st === 'landfill' || st === 'incinerator' || st === 'plasma_gasifier';
   const homeSt = ensureValidDepotHome(ctx, civ, u, isHeavyDepot);
+  if (homeSt === undefined) return;
   const dr = civ.wasteDisposalRatio ?? 1;
 
   // Hauling loaded waste from landfill/curbside: either delivering outbound to WTE plant (`work`) or returning home (`return`)
@@ -3159,7 +3174,7 @@ function stepDumpTruckUnit(ctx: WorldContext, civ: Civilization, u: UnitAgent, d
   }
 
   // Idle / timer ready -> pick next haul or landfill mining job
-  if (u.state === 'idle' || u.stateTimer <= 0) {
+  if (u.stateTimer <= 0) {
     if (homeSt === 'landfill') {
       const homeTile = ctx.tiles[u.homeY]?.[u.homeX];
       const homePrim = homeTile?.multiTileOrigin
@@ -3250,16 +3265,15 @@ function stepDumpTruckUnit(ctx: WorldContext, civ: Civilization, u: UnitAgent, d
     } else {
       u.stateTimer = 1.5;
     }
-  } else if (moveUnit(ctx, u, dt, 2.1, 'land')) {
-    u.state = 'idle';
-    u.stateTimer = 1.2;
+  } else {
+    driveOrRest(ctx, u, dt, 2.1);
   }
 }
 
 function stepSchoolBusUnit(ctx: WorldContext, civ: Civilization, u: UnitAgent, dt: number): void {
   const isSchoolDepot = (st: StructureType | undefined): boolean =>
     st === 'school' || st === 'high_school';
-  ensureValidDepotHome(ctx, civ, u, isSchoolDepot);
+  if (ensureValidDepotHome(ctx, civ, u, isSchoolDepot) === undefined) return;
 
   const dtDay = ctx.dayTime ?? 0.4;
   const isSchoolHours = dtDay >= 0.16 && dtDay <= 0.80;
@@ -3285,7 +3299,7 @@ function stepSchoolBusUnit(ctx: WorldContext, civ: Civilization, u: UnitAgent, d
     return;
   }
 
-  if (u.state === 'idle' || u.stateTimer <= 0) {
+  if (u.stateTimer <= 0) {
     const stop =
       findNearestTile(
         ctx.tiles,
@@ -3325,9 +3339,8 @@ function stepSchoolBusUnit(ctx: WorldContext, civ: Civilization, u: UnitAgent, d
     } else {
       u.stateTimer = 1.5;
     }
-  } else if (moveUnit(ctx, u, dt, 2.2, 'land')) {
-    u.state = 'idle';
-    u.stateTimer = 1.2;
+  } else {
+    driveOrRest(ctx, u, dt, 2.2);
   }
 }
 
@@ -4951,7 +4964,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
           u.state = 'idle';
           u.stateTimer = 2.0;
         }
-      } else if (u.state === 'idle' || u.stateTimer <= 0) {
+      } else if (u.stateTimer <= 0) {
         // Priority 1: Transfer remains from a transferring cemetery to an operational crematorium
         const transferSrc =
           homeTile?.structure === 'cemetery' &&
@@ -5080,11 +5093,13 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
                 u.ty = target.y + 0.5;
                 u.state = 'patrol';
                 u.stateTimer = 4.5;
+              } else {
+                u.stateTimer = 1.5; // nowhere to go: rest before searching again
               }
             }
           }
         }
-      } else if (moveUnit(ctx, u, dt, u.hearseTask === 'plague' || u.hearseTask === 'transfer' ? 3.2 : 2.5, 'land')) {
+      } else if (u.state !== 'idle' && moveUnit(ctx, u, dt, u.hearseTask === 'plague' || u.hearseTask === 'transfer' ? 3.2 : 2.5, 'land')) {
         if (u.hearseTask === 'transfer' && u.hearseDestX !== undefined && u.hearseDestY !== undefined) {
           const srcCem = ctx.tiles[u.hearseDestY]?.[u.hearseDestX];
           if (srcCem && srcCem.structure === 'cemetery' && srcCem.cemeteryTransferring && (srcCem.cemeteryUsed ?? 0) > 0) {
