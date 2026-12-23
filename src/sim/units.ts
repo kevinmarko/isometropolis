@@ -76,7 +76,7 @@ import { terrainCombatMods } from './war/terrainCombat.ts';
 import { terrainSpeedMult } from './war/terrainMovement.ts';
 import { chokepointScore } from './war/chokepoints.ts';
 import { LANDING_SEC, flightSecOf, projectileKindOf } from './war/shotTiming.ts';
-import { pendingHitHp, stillDying } from './war/hitHold.ts';
+import { deathLandIn, pendingHitHp, stillDying } from './war/hitHold.ts';
 import { pickDefensivePosition } from './war/aiTerrainTactics.ts';
 import { HIGH_GROUND_MAX_DIFF } from './war/terrainCombatConfig.ts';
 // [/feat-war-economy]
@@ -2911,7 +2911,11 @@ function hasWarRelation(relations: Record<number, string>): boolean {
   return false;
 }
 
-/** Reassigns a municipal vehicle's home depot if its current depot was destroyed, sold, or is unfinished. */
+/**
+ * The building a municipal vehicle works from. If its own was destroyed, sold or is unfinished, it moves to the nearest
+ * other one; with none in reach it leaves the map (hp 0, result undefined), so the wide search runs once, not every
+ * frame, and a truck without a depot earns nothing. The fleet spawner sends a new vehicle once there is a depot again.
+ */
 function ensureValidDepotHome(
   ctx: WorldContext,
   civ: Civilization,
@@ -2934,7 +2938,17 @@ function ensureValidDepotHome(
     u.homeY = replacement.y;
     return replacement.structure;
   }
-  return home?.structure;
+  u.hp = 0;
+  return undefined;
+}
+
+/** Between jobs: a resting (idle) vehicle stays put until its timer runs out; a moving one drives on, then rests. */
+function driveOrRest(ctx: WorldContext, u: UnitAgent, dt: number, speed: number): void {
+  if (u.state === 'idle') return;
+  if (moveUnit(ctx, u, dt, speed, 'land')) {
+    u.state = 'idle';
+    u.stateTimer = 1.2;
+  }
 }
 
 /** Collects local tile trash scaled by civilization waste disposal headroom. */
@@ -2980,6 +2994,7 @@ function stepSanitationTruckUnit(ctx: WorldContext, civ: Civilization, u: UnitAg
     st === 'incinerator' ||
     st === 'plasma_gasifier';
   const homeSt = ensureValidDepotHome(ctx, civ, u, isWasteDepot);
+  if (homeSt === undefined) return;
 
   if (u.carryType === 'stone') {
     u.tx = u.homeX + 0.5;
@@ -3022,7 +3037,7 @@ function stepSanitationTruckUnit(ctx: WorldContext, civ: Civilization, u: UnitAg
     return;
   }
 
-  if (u.state === 'idle' || u.stateTimer <= 0) {
+  if (u.stateTimer <= 0) {
     const target =
       findNearestTile(
         ctx.tiles,
@@ -3075,9 +3090,8 @@ function stepSanitationTruckUnit(ctx: WorldContext, civ: Civilization, u: UnitAg
         u.stateTimer = 1.5;
       }
     }
-  } else if (moveUnit(ctx, u, dt, 2.1, 'land')) {
-    u.state = 'idle';
-    u.stateTimer = 1.2;
+  } else {
+    driveOrRest(ctx, u, dt, 2.1);
   }
 }
 
@@ -3096,6 +3110,7 @@ function stepDumpTruckUnit(ctx: WorldContext, civ: Civilization, u: UnitAgent, d
   const isHeavyDepot = (st: StructureType | undefined): boolean =>
     st === 'landfill' || st === 'incinerator' || st === 'plasma_gasifier';
   const homeSt = ensureValidDepotHome(ctx, civ, u, isHeavyDepot);
+  if (homeSt === undefined) return;
   const dr = civ.wasteDisposalRatio ?? 1;
 
   // Hauling loaded waste from landfill/curbside: either delivering outbound to WTE plant (`work`) or returning home (`return`)
@@ -3159,7 +3174,7 @@ function stepDumpTruckUnit(ctx: WorldContext, civ: Civilization, u: UnitAgent, d
   }
 
   // Idle / timer ready -> pick next haul or landfill mining job
-  if (u.state === 'idle' || u.stateTimer <= 0) {
+  if (u.stateTimer <= 0) {
     if (homeSt === 'landfill') {
       const homeTile = ctx.tiles[u.homeY]?.[u.homeX];
       const homePrim = homeTile?.multiTileOrigin
@@ -3250,16 +3265,15 @@ function stepDumpTruckUnit(ctx: WorldContext, civ: Civilization, u: UnitAgent, d
     } else {
       u.stateTimer = 1.5;
     }
-  } else if (moveUnit(ctx, u, dt, 2.1, 'land')) {
-    u.state = 'idle';
-    u.stateTimer = 1.2;
+  } else {
+    driveOrRest(ctx, u, dt, 2.1);
   }
 }
 
 function stepSchoolBusUnit(ctx: WorldContext, civ: Civilization, u: UnitAgent, dt: number): void {
   const isSchoolDepot = (st: StructureType | undefined): boolean =>
     st === 'school' || st === 'high_school';
-  ensureValidDepotHome(ctx, civ, u, isSchoolDepot);
+  if (ensureValidDepotHome(ctx, civ, u, isSchoolDepot) === undefined) return;
 
   const dtDay = ctx.dayTime ?? 0.4;
   const isSchoolHours = dtDay >= 0.16 && dtDay <= 0.80;
@@ -3285,7 +3299,7 @@ function stepSchoolBusUnit(ctx: WorldContext, civ: Civilization, u: UnitAgent, d
     return;
   }
 
-  if (u.state === 'idle' || u.stateTimer <= 0) {
+  if (u.stateTimer <= 0) {
     const stop =
       findNearestTile(
         ctx.tiles,
@@ -3325,9 +3339,88 @@ function stepSchoolBusUnit(ctx: WorldContext, civ: Civilization, u: UnitAgent, d
     } else {
       u.stateTimer = 1.5;
     }
-  } else if (moveUnit(ctx, u, dt, 2.2, 'land')) {
-    u.state = 'idle';
-    u.stateTimer = 1.2;
+  } else {
+    driveOrRest(ctx, u, dt, 2.2);
+  }
+}
+
+/**
+ * What a dead unit is worth to the player: the bounty on a mythic boss (gold, lore, faith, the SLAYN! label, the chronicle
+ * line and a champion relic), the reward for an invasion leader, a raider's gold and faith. Runs when the unit's body
+ * goes, `landIn` seconds from now: the sim removes a unit the moment the lethal shot is fired, but the shot is still
+ * flying and the body is still drawn (`dyingUnits`), so a bounty paid at once would pop up before the arrow arrived.
+ * `landIn` is 0 for a unit that fell to a blow that hit at once, or in a context that cannot run things later: then it
+ * pays out immediately, as it always did.
+ *
+ * A unit is collected once (it leaves `ctx.units` in the same step), so a second shot cannot pay it twice. A boss that
+ * burned or sickened to death has no shot in the air and its line is written at once. The avatar's slot is cleared at
+ * once too: that is bookkeeping nobody sees.
+ */
+function payOutKill(ctx: WorldContext, u: UnitAgent, landIn: number): void {
+  const whenBodyGoes = (run: () => void): void => {
+    if (landIn > 0 && ctx.runLater) ctx.runLater(landIn, run);
+    else run();
+  };
+  const x = u.x;
+  const y = u.y;
+  if (isMythicBoss(u.role)) {
+    const isKraken = u.role === 'kraken';
+    const bossTitle =
+      u.role === 'dragon' ? 'Elder Fire Drake' : isKraken ? 'Abyssal Sea Kraken' : 'Colossal Behemoth';
+    if (u.playerSummoned && wasUnitHazardKilled(u)) {
+      ctx.addChronicle(`The summoned ${bossTitle} perished in natural hazards (no spoils awarded).`, 'info', {
+        x: Math.floor(x),
+        y: Math.floor(y),
+      });
+      return;
+    }
+    const goldReward = isKraken ? 140 : 120;
+    const loreReward = isKraken ? 100 : 90;
+    const faithReward = u.playerSummoned && !ctx.infiniteMana ? 25 : isKraken ? 65 : 60;
+    const dropsRelic = !u.playerSummoned;
+    whenBodyGoes(() => {
+      const chosen = ctx.getCiv(ctx.chosenCivId);
+      if (chosen) {
+        chosen.gold += goldReward;
+        chosen.knowledge += loreReward;
+      }
+      ctx.addFaith(faithReward);
+      ctx.spawnEffect({
+        type: 'shockwave',
+        x,
+        y,
+        timer: 1.0,
+        maxTimer: 1.0,
+        color: isKraken ? '#2dd4bf' : '#fbbf24',
+        label: `SLAYN! +${faithReward} ⚡`,
+      });
+      ctx.addChronicle(
+        `The ${bossTitle} was vanquished! (+${faithReward} Faith, +${goldReward} Gold, +${loreReward} Lore)`,
+        'good',
+        { x: Math.floor(x), y: Math.floor(y) }
+      );
+      if (dropsRelic) awardWarRelicDrop(ctx, x, y, bossTitle);
+    });
+  } else if (u.isInvasionLeader) {
+    const leaderTitle = u.role === 'warship' ? 'Corsair Fleet Admiral' : 'Iron Horde Warlord';
+    whenBodyGoes(() => {
+      const chosen = ctx.getCiv(ctx.chosenCivId);
+      if (chosen) {
+        chosen.gold += 55;
+        chosen.knowledge += 35;
+      }
+      ctx.addFaith(25);
+      awardWarRelicDrop(ctx, x, y, leaderTitle);
+    });
+  } else if (u.isRaider) {
+    whenBodyGoes(() => {
+      const chosen = ctx.getCiv(ctx.chosenCivId);
+      if (chosen) chosen.gold += 8;
+      ctx.addFaith(4);
+    });
+  } else if (u.role === 'avatar') {
+    const c = ctx.getCiv(u.civId);
+    if (c && c.avatarUnitId === u.id) c.avatarUnitId = null;
   }
 }
 
@@ -4871,7 +4964,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
           u.state = 'idle';
           u.stateTimer = 2.0;
         }
-      } else if (u.state === 'idle' || u.stateTimer <= 0) {
+      } else if (u.stateTimer <= 0) {
         // Priority 1: Transfer remains from a transferring cemetery to an operational crematorium
         const transferSrc =
           homeTile?.structure === 'cemetery' &&
@@ -5000,11 +5093,13 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
                 u.ty = target.y + 0.5;
                 u.state = 'patrol';
                 u.stateTimer = 4.5;
+              } else {
+                u.stateTimer = 1.5; // nowhere to go: rest before searching again
               }
             }
           }
         }
-      } else if (moveUnit(ctx, u, dt, u.hearseTask === 'plague' || u.hearseTask === 'transfer' ? 3.2 : 2.5, 'land')) {
+      } else if (u.state !== 'idle' && moveUnit(ctx, u, dt, u.hearseTask === 'plague' || u.hearseTask === 'transfer' ? 3.2 : 2.5, 'land')) {
         if (u.hearseTask === 'transfer' && u.hearseDestX !== undefined && u.hearseDestY !== undefined) {
           const srcCem = ctx.tiles[u.hearseDestY]?.[u.hearseDestX];
           if (srcCem && srcCem.structure === 'cemetery' && srcCem.cemeteryTransferring && (srcCem.cemeteryUsed ?? 0) > 0) {
@@ -6214,9 +6309,10 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
   for (const u of ctx.units) stepUnit(u);
 
   // 3. Collect Dead Units, Award Boss Bounties & Drop Champion War Relics!
-  // A unit a shot has killed is out of the sim at once (nobody targets it, it counts for no population, it pays out now),
-  // but the shot is still in the air: keep the body in `dyingUnits` for the renderers until that shot touches down, so it
-  // does not vanish before the arrow reaches it. Display only: the sim never reads the list back.
+  // A unit a shot has killed is out of the sim at once (nobody targets it, it counts for no population), but the shot is
+  // still in the air: keep the body in `dyingUnits` for the renderers until that shot touches down, so it does not vanish
+  // before the arrow reaches it. What the kill is worth waits for the same moment (`payOutKill`), so the bounty, its label
+  // and its chronicle line arrive as the body goes. Display bookkeeping only: the sim never reads the list back.
   const inAir = pendingHitHp(ctx.effects);
   if (ctx.dyingUnits && ctx.dyingUnits.length > 0) {
     ctx.dyingUnits = ctx.dyingUnits.filter((d) => stillDying(d, inAir));
@@ -6226,72 +6322,16 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
   for (const u of ctx.units) {
     if (u.hp > 0) {
       alive.push(u);
-    } else {
-      diedCount++;
-      if (stillDying(u, inAir)) {
-        u.state = 'idle'; // it stands where it fell hit, it does not keep walking in place while the shot arrives
-        (ctx.dyingUnits ??= []).push(u);
-      }
-      if (isMythicBoss(u.role)) {
-        const isKraken = u.role === 'kraken';
-        const bossTitle =
-          u.role === 'dragon'
-            ? 'Elder Fire Drake'
-            : isKraken
-              ? 'Abyssal Sea Kraken'
-              : 'Colossal Behemoth';
-        if (u.playerSummoned && wasUnitHazardKilled(u)) {
-          ctx.addChronicle(
-            `The summoned ${bossTitle} perished in natural hazards (no spoils awarded).`,
-            'info',
-            { x: Math.floor(u.x), y: Math.floor(u.y) }
-          );
-          continue;
-        }
-        const chosen = ctx.getCiv(ctx.chosenCivId);
-        const goldReward = isKraken ? 140 : 120;
-        const loreReward = isKraken ? 100 : 90;
-        const faithReward =
-          u.playerSummoned && !ctx.infiniteMana ? 25 : isKraken ? 65 : 60;
-        if (chosen) {
-          chosen.gold += goldReward;
-          chosen.knowledge += loreReward;
-        }
-        ctx.addFaith(faithReward);
-        ctx.spawnEffect({
-          type: 'shockwave',
-          x: u.x,
-          y: u.y,
-          timer: 1.0,
-          maxTimer: 1.0,
-          color: isKraken ? '#2dd4bf' : '#fbbf24',
-          label: `SLAYN! +${faithReward} ⚡`,
-        });
-        ctx.addChronicle(
-          `The ${bossTitle} was vanquished! (+${faithReward} Faith, +${goldReward} Gold, +${loreReward} Lore)`,
-          'good',
-          { x: Math.floor(u.x), y: Math.floor(u.y) }
-        );
-        if (!u.playerSummoned) {
-          awardWarRelicDrop(ctx, u.x, u.y, bossTitle);
-        }
-      } else if (u.isInvasionLeader) {
-        const chosen = ctx.getCiv(ctx.chosenCivId);
-        if (chosen) {
-          chosen.gold += 55;
-          chosen.knowledge += 35;
-        }
-        ctx.addFaith(25);
-        awardWarRelicDrop(ctx, u.x, u.y, u.role === 'warship' ? 'Corsair Fleet Admiral' : 'Iron Horde Warlord');
-      } else if (u.isRaider) {
-        const chosen = ctx.getCiv(ctx.chosenCivId);
-        if (chosen) chosen.gold += 8;
-        ctx.addFaith(4);
-      } else if (u.role === 'avatar') {
-        const c = ctx.getCiv(u.civId);
-        if (c && c.avatarUnitId === u.id) c.avatarUnitId = null;
-      }
+      continue;
     }
+    diedCount++;
+    let landIn = 0;
+    if (stillDying(u, inAir)) {
+      u.state = 'idle'; // it stands where it fell hit, it does not keep walking in place while the shot arrives
+      (ctx.dyingUnits ??= []).push(u);
+      landIn = deathLandIn(u, ctx.effects);
+    }
+    payOutKill(ctx, u, landIn);
   }
   ctx.units = alive;
   if (diedCount > 0) {

@@ -75,6 +75,7 @@ import {
   connectSiteToRoadNetwork,
   createDefaultOrdinances,
   evaluateCitySystems,
+  evaluateCitySystemsSteps,
   getRushHourPhase,
   linkDisconnectedRoadIslands,
   requiresRoadConnection,
@@ -7815,8 +7816,8 @@ export function stepCivilizationsTick(ctx: WorldContext): {
 
 /**
  * The civilization step as resumable phases, so the live game can run one per frame (WorldState.stepWorldTickSlice).
- * Every `yield` sits between two whole-map passes, never inside `evaluateCitySystems` (it resets per-tile flags and
- * sets them again), so tiles are consistent whenever the generator is suspended. Draining it at once is exactly
+ * Every `yield` sits between two whole-map passes, where tiles are consistent (`evaluateCitySystemsSteps` explains
+ * which of its own passes may be split). Draining it at once is exactly
  * `stepCivilizationsTick`.
  */
 export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
@@ -8133,7 +8134,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
   settleWaste(ctx); // trash totals -> disposal ratio, landfill fill, incinerator upkeep (utilities/waste.ts)
   retireFullLandfills(ctx); // auto-build civs cap a full landfill as a park once a replacement runs
   yield 'tally';
-  const systemsByCiv = evaluateCitySystems(ctx, { advanceNeighborhoodTick: true });
+  const systemsByCiv = yield* evaluateCitySystemsSteps(ctx, { advanceNeighborhoodTick: true });
   yield 'cityBefore';
   const widenedRoadCivs = new Set<number>();
   const wideRoom = wideRoadRoom(loop2Candidates);
@@ -9672,7 +9673,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
     }
   }
   yield 'territory';
-  const postSystemsByCiv = evaluateCitySystems(ctx, { reuseBorders: true });
+  const postSystemsByCiv = yield* evaluateCitySystemsSteps(ctx, { reuseBorders: true });
   yield 'cityAfter';
 
   const postStatsByCiv = new Map<
