@@ -1,5 +1,6 @@
 import {
   COMMAND_CATEGORY_LABELS,
+  searchCommands,
   type CommandCategory,
   type CommandEntry,
   type CommandRegistry,
@@ -38,7 +39,7 @@ const FILTER_TABS: ReadonlyArray<{ id: CommandCategory | 'all'; label: string }>
 const esc = (s: string): string =>
   s.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]!);
 
-function highlightLabel(label: string, query: string): string {
+export function highlightLabel(label: string, query: string): string {
   const tokens = query
     .trim()
     .toLowerCase()
@@ -55,12 +56,16 @@ function highlightLabel(label: string, query: string): string {
       for (let i = idx; i < idx + tok.length && i < marks.length; i++) marks[i] = 1;
       continue;
     }
+    const seq: number[] = [];
     let ti = 0;
     for (let i = 0; i < lower.length && ti < tok.length; i++) {
       if (lower[i] === tok[ti]) {
-        marks[i] = 1;
+        seq.push(i);
         ti++;
       }
+    }
+    if (ti === tok.length) {
+      for (const pos of seq) marks[pos] = 1;
     }
   }
 
@@ -97,6 +102,7 @@ export function mountCommandPalette(opts: CommandPaletteOptions): CommandPalette
   const closeBtn = document.getElementById('cmd-palette-close') as HTMLButtonElement | null;
 
   let activeCategory: CommandCategory | 'all' = 'all';
+  let cachedEntries: CommandEntry[] | null = null;
   let currentResults: CommandEntry[] = [];
   let activeIndex = 0;
   let lastTriggerWasPointer = false;
@@ -135,7 +141,8 @@ export function mountCommandPalette(opts: CommandPaletteOptions): CommandPalette
   const renderResults = (): void => {
     if (!list || !input) return;
     const query = input.value;
-    currentResults = opts.registry.search(query, limit, activeCategory);
+    const source = cachedEntries ?? opts.registry.getEntries();
+    currentResults = searchCommands(source, query, limit, activeCategory);
     activeIndex = currentResults.length > 0 ? Math.min(activeIndex, currentResults.length - 1) : -1;
     if (currentResults.length > 0 && activeIndex < 0) activeIndex = 0;
 
@@ -179,6 +186,7 @@ export function mountCommandPalette(opts: CommandPaletteOptions): CommandPalette
   };
 
   const close = (): void => {
+    cachedEntries = null;
     if (!dialog || !dialog.open) return;
     dialog.close();
   };
@@ -201,6 +209,7 @@ export function mountCommandPalette(opts: CommandPaletteOptions): CommandPalette
   const open = (initialQuery = ''): void => {
     if (!dialog) return;
     opts.onBeforeOpen?.();
+    cachedEntries = opts.registry.getEntries();
     if (!dialog.open) {
       activeCategory = 'all';
       activeIndex = 0;
@@ -216,6 +225,11 @@ export function mountCommandPalette(opts: CommandPaletteOptions): CommandPalette
       input.select();
     }
     opts.onSoundClick?.();
+  };
+
+  const refresh = (): void => {
+    cachedEntries = isOpen() ? opts.registry.getEntries() : null;
+    renderResults();
   };
 
   const toggle = (): void => {
@@ -315,6 +329,7 @@ export function mountCommandPalette(opts: CommandPaletteOptions): CommandPalette
   };
 
   const onDialogClose = (): void => {
+    cachedEntries = null;
     if (dialog) dialog.returnValue = '';
     if (!closingForExecution && lastTriggerWasPointer) {
       const focused = document.activeElement as HTMLElement | null;
@@ -368,7 +383,7 @@ export function mountCommandPalette(opts: CommandPaletteOptions): CommandPalette
     close,
     toggle,
     isOpen,
-    refresh: renderResults,
+    refresh,
     runById,
     destroy: () => {
       input?.removeEventListener('input', onInput);

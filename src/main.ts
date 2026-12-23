@@ -185,7 +185,7 @@ import {
   type CommandProvider,
   type PaletteLensId,
 } from './app/commandRegistry.ts';
-import { mountCommandPalette } from './ui/commandPalette.ts';
+import { mountCommandPalette, type CommandPaletteController } from './ui/commandPalette.ts';
 import './style.css';
 import { setElementsIndexEnabled } from './sim/elements.ts';
 import { TRUSTED_CENSUS_MAX_AGE_S, setRealtimeCensusMaxAge } from './sim/structureCensus.ts';
@@ -488,6 +488,7 @@ const undergroundFilters: UndergroundFilters = {
   power: true,
 };
 let photoMode = false;
+let commandPaletteRef: CommandPaletteController | null = null;
 let photoTiltShift = false;
 let photoOrbitActive = false;
 let photoOrbitAngle = 0;
@@ -985,8 +986,9 @@ function togglePhotoMode(force?: boolean): void {
   if (renderer3d) renderer3d.districtLabelsHidden = photoMode; // [feat-district-identity]
   document.body.classList.toggle('photo-mode', photoMode);
   if (photoMode) {
-    // An open top menu or floating popover would otherwise sit over the clean shot and come back afterwards.
+    // An open top menu, floating popover, or command palette would otherwise sit over the clean shot and come back afterwards.
     closeAllPopovers();
+    commandPaletteRef?.close();
   }
   const bar = document.getElementById('photo-mode-bar');
   if (bar) bar.hidden = !photoMode;
@@ -4607,6 +4609,7 @@ const commandPalette = mountCommandPalette({
   onBeforeOpen: () => closeAllPopovers(),
   onSoundClick: () => sound.playClick(),
 });
+commandPaletteRef = commandPalette;
 
 // Capture-phase ⌘K / Ctrl+K opens or toggles the native modal Command Palette (takes precedence over legacy flyout search).
 window.addEventListener(
@@ -4615,6 +4618,11 @@ window.addEventListener(
     if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k') {
       if (modals.isDilemmaActive()) return;
       if (document.querySelector('dialog[open]:not([popover]):not(#command-palette-dialog)')) return;
+      if (photoMode && !commandPalette.isOpen()) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        return;
+      }
       e.preventDefault();
       e.stopImmediatePropagation();
       if (!e.repeat) commandPalette.toggle();

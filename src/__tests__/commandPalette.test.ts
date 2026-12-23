@@ -12,6 +12,7 @@ import {
 import { OVERLAY_DEFS, TOOL_DEFS } from '../sim/constants.ts';
 import { WorldState } from '../sim/engine.ts';
 import { MAP_SIZE, type Coord, type OverlayMode, type ToolId } from '../types.ts';
+import { highlightLabel } from '../ui/commandPalette.ts';
 
 function makeEntry(overrides: Partial<CommandEntry> & Pick<CommandEntry, 'id' | 'label' | 'category'>): CommandEntry {
   return {
@@ -329,5 +330,39 @@ describe('CommandRegistry with live WorldState', () => {
     const hits = registry.search('poseidon', 20, 'landmark');
     expect(hits).toHaveLength(1);
     expect(hits[0].id).toBe(`landmark:poseidon_harbor:${ox}:${oy}`);
+  });
+});
+
+describe('highlightLabel & special-character query safety', () => {
+  it('escapes HTML/XSS payloads safely while highlighting matches', () => {
+    const html = highlightLabel('<script>alert("xss")</script> & \'Road\'', 'road');
+    expect(html).not.toContain('<script>');
+    expect(html).toContain('&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt; &amp; &#39;<mark class="cmd-match">Road</mark>&#39;');
+  });
+
+  it('does not leave stray partial subsequence highlights for non-matching tokens', () => {
+    // "congestion" matches a keyword rather than the label "Traffic Overlay"; its letters must not partially highlight "Traffic".
+    const html = highlightLabel('Traffic Overlay', 'overlay congestion');
+    expect(html).toBe('Traffic <mark class="cmd-match">Overlay</mark>');
+
+    // Token with zero full subsequence match highlights nothing
+    expect(highlightLabel('Smart Road', 'xzq')).toBe('Smart Road');
+  });
+
+  it('handles regex metacharacter queries safely without throwing', () => {
+    const metaQuery = '[(*+?\\';
+    expect(() => fuzzyScore(metaQuery, 'Smart Road [1]')).not.toThrow();
+    expect(fuzzyScore(metaQuery, 'Smart Road [1]')).toBe(0);
+    expect(fuzzyScore('[1]', 'Smart Road [1]')).toBeGreaterThan(0);
+
+    const entries: CommandEntry[] = [
+      makeEntry({ id: 'a', label: 'Road (1×1) [Alt+R]', category: 'tool' }),
+      makeEntry({ id: 'b', label: 'Simple Plaza', category: 'tool' }),
+    ];
+    expect(() => searchCommands(entries, metaQuery, 10)).not.toThrow();
+    expect(searchCommands(entries, '(1×1)', 10).map((e) => e.id)).toEqual(['a']);
+
+    const hl = highlightLabel('Road (1×1) [Alt+R]', '[(*+?\\');
+    expect(hl).toBe('Road (1×1) [Alt+R]');
   });
 });
