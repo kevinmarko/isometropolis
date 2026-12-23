@@ -37,3 +37,11 @@ export const ARCHETYPE_SWEEP_TIMEOUT_MS = 120_000;
  * vitest's 60 s worker RPC limit and still catching a hang.
  */
 export const BULK_TOOL_EDIT_TIMEOUT_MS = 45_000;
+
+/**
+ * Tests that run two whole-world sims side by side, or a whole showcase world past the unit cap (densityDemand's
+ * clean-vs-smoky and rich-vs-bare strips, reviewFixS2Sim's express transit). ~7-10 s alone, up to ~25 s under a full
+ * run on 4 cores, over the 15 s default. They also await `yieldToEventLoop()` once per tick, so 60 s here cannot trip
+ * vitest's worker RPC timeout.
+ */
+export const BUSY_WORLD_SIM_TIMEOUT_MS = 60_000;
