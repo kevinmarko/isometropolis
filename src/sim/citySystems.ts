@@ -6937,7 +6937,7 @@ export function evaluateCitySystems(
   const borderConnections: BorderEdgeConnection[] =
     opts?.reuseBorders && Array.isArray(ctx.borderConnections)
       ? ctx.borderConnections
-      : scanBorderConnections(tiles);
+      : scanBorderConnections(tiles, ownedTiles);
   ctx.borderConnections = borderConnections;
 
   const civInputs: CivLaborInput[] = [];
@@ -7223,7 +7223,7 @@ export function evaluateCitySystems(
     );
     // Grid batteries (src/sim/cleanTech/storage.ts): idempotent within one tick; MW released from storage rescues the
     // peak before brownouts are judged.
-    const storageMw = stepGridStorage(ctx, civ, basePowerCapacity, powerDemand).servedMw;
+    const storageMw = stepGridStorage(ctx, civ, basePowerCapacity, powerDemand, solverScanTiles).servedMw;
     const peakReport = evaluateUtilityPeakCrises(ctx, civ, {
       basePowerCapacity: basePowerCapacity + storageMw,
       powerDemand,
@@ -7306,8 +7306,10 @@ export function evaluateCitySystems(
       (u) => u.hp > 0 && u.civId === civ.id && u.role === 'cruise_ship'
     ).length;
     // [feat-living-waterfronts] derived reserve / waterfront summaries, fresh before tourism and happiness read them
-    refreshCivNatureReserve(ctx, civ);
-    refreshCivWaterfront(ctx, civ);
+    // solverScanTiles holds every built tile, row-major. A meltdown (runUtilityHooks) is the one thing here that
+    // changes a structure, and it only turns a reactor into ruins.
+    refreshCivNatureReserve(ctx, civ, solverScanTiles);
+    refreshCivWaterfront(ctx, civ, solverScanTiles);
     const tourismReport = evaluateCivTourism(ctx, civ, {
       ownedTiles: acc.civOwnedTiles,
       borderConnections,

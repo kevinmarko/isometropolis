@@ -588,8 +588,12 @@ export function invalidateReserveCache(ctx: object): void {
   CACHE.delete(ctx);
 }
 
-function scanLodges(tiles: Tile[][]): Tile[] {
+function scanLodges(tiles: Tile[][], scanTiles?: readonly Tile[]): Tile[] {
   const out: Tile[] = [];
+  if (scanTiles) {
+    for (const t of scanTiles) if (t.structure === 'reserve_lodge') out.push(t);
+    return out;
+  }
   const h = Math.min(MAP_SIZE, tiles.length);
   for (let y = 0; y < h; y++) {
     const row = tiles[y];
@@ -602,7 +606,7 @@ function scanLodges(tiles: Tile[][]): Tile[] {
 /** Diagnostics for tests: how many full-map lodge walks have run. */
 export const reserveCacheStats = { walks: 0 };
 
-function cacheFor(ctx: WorldContext): ReserveCache {
+function cacheFor(ctx: WorldContext, scanTiles?: readonly Tile[]): ReserveCache {
   // Same key as structureCensus.ts: `structureDirtyVersion` skips the progress-only dirtying of every construction step
   const v = ctx as { structureDirtyVersion?: number; renderDirtyVersion?: number };
   const version = v.structureDirtyVersion ?? v.renderDirtyVersion;
@@ -620,7 +624,7 @@ function cacheFor(ctx: WorldContext): ReserveCache {
     tiles: ctx.tiles,
     version,
     scanTick: ctx.totalTicks,
-    lodges: scanLodges(ctx.tiles),
+    lodges: scanLodges(ctx.tiles, scanTiles),
     setpieces: new Map(),
   };
   CACHE.set(ctx, next);
@@ -633,11 +637,16 @@ function cacheFor(ctx: WorldContext): ReserveCache {
  * map walk on most calls. The cost stays small (about 0.1 to 0.6 ms in a full city); a quiet map reads the cached lodge
  * list, flood-fills the few pieces around each and reuses the cached setpiece lookups.
  */
-export function refreshCivNatureReserve(ctx: WorldContext, civ: Civilization): void {
+export function refreshCivNatureReserve(
+  ctx: WorldContext,
+  civ: Civilization,
+  /** Row-major list holding every built tile, when the caller has it: saves a whole-map walk. */
+  scanTiles?: readonly Tile[]
+): void {
   const c = ctx as { climate?: WorldClimate; mapPreset?: MapPreset };
   const climate = reefClimateOf(c.climate, c.mapPreset);
   if (climate) CLIMATE_BY_TILES.set(ctx.tiles, climate);
-  const cache = cacheFor(ctx);
+  const cache = cacheFor(ctx, scanTiles);
   const complexes = collectReserveComplexes(ctx.tiles, civ.id, cache.lodges, {
     climate,
     setpiecesNear: (x0, y0, x1, y1) => {

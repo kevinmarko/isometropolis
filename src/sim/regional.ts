@@ -39,7 +39,11 @@ function isPortStructure(t: Tile | undefined): boolean {
   );
 }
 
-export function scanBorderConnections(grid: Tile[][]): BorderEdgeConnection[] {
+export function scanBorderConnections(
+  grid: Tile[][],
+  /** Every owned tile of the grid in row-major order, when the caller has it: saves a whole-map scan for ports. */
+  ownedTiles?: readonly Tile[]
+): BorderEdgeConnection[] {
   const h = grid.length;
   const w = grid[0]?.length ?? 0;
   if (h === 0 || w === 0) return [];
@@ -117,27 +121,31 @@ export function scanBorderConnections(grid: Tile[][]): BorderEdgeConnection[] {
   const DIR_X = [1, -1, 0, 0];
   const DIR_Y = [0, 0, 1, -1];
 
-  for (let y = 0; y < h; y++) {
-    const row = grid[y];
-    if (!row) continue;
-    for (let x = 0; x < w; x++) {
-      const t = row[x];
-      if (!t || !isPortStructure(t) || t.ownerCivId === null) continue;
-      let list = portSeedsByCiv.get(t.ownerCivId);
-      if (!list) {
-        list = [];
-        portSeedsByCiv.set(t.ownerCivId, list);
+  const seedFromPort = (t: Tile | undefined, x: number, y: number): void => {
+    if (!t || !isPortStructure(t) || t.ownerCivId === null) return;
+    let list = portSeedsByCiv.get(t.ownerCivId);
+    if (!list) {
+      list = [];
+      portSeedsByCiv.set(t.ownerCivId, list);
+    }
+    if (isNavigableWater(t)) {
+      list.push(y * w + x);
+    }
+    for (let d = 0; d < 4; d++) {
+      const nx = x + DIR_X[d];
+      const ny = y + DIR_Y[d];
+      if (nx >= 0 && ny >= 0 && nx < w && ny < h && isNavigableWater(grid[ny]?.[nx])) {
+        list.push(ny * w + nx);
       }
-      if (isNavigableWater(t)) {
-        list.push(y * w + x);
-      }
-      for (let d = 0; d < 4; d++) {
-        const nx = x + DIR_X[d];
-        const ny = y + DIR_Y[d];
-        if (nx >= 0 && ny >= 0 && nx < w && ny < h && isNavigableWater(grid[ny]?.[nx])) {
-          list.push(ny * w + nx);
-        }
-      }
+    }
+  };
+  if (ownedTiles) {
+    for (const t of ownedTiles) seedFromPort(t, t.x, t.y);
+  } else {
+    for (let y = 0; y < h; y++) {
+      const row = grid[y];
+      if (!row) continue;
+      for (let x = 0; x < w; x++) seedFromPort(row[x], x, y);
     }
   }
 
