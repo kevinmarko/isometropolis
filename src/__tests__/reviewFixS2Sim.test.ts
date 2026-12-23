@@ -1,5 +1,7 @@
 // [review-fix] S2: responder caps, blocked streets, airport overlap and stacking, noise, district specialties, hazards.
 import { afterEach, describe, expect, it } from 'vitest';
+import { yieldToEventLoop } from './support/eventLoop.ts';
+import { BUSY_WORLD_SIM_TIMEOUT_MS } from './support/timeouts.ts';
 import { STRUCTURE_DEFS, getStructureDensityTier, getStructureZoneCategory } from '../sim/constants.ts';
 import { evaluateCitySystems } from '../sim/citySystems.ts';
 import { WorldState } from '../sim/engine.ts';
@@ -27,7 +29,6 @@ import { identityMoodDeltas, identityNightlifeBonus, identityStructureGold } fro
 import { createShowcaseMetropolis } from '../sim/showcaseCity.ts';
 import { MAP_SIZE, type CityIncident, type StructureType } from '../types.ts';
 import { addPowerPlant, makeFlatAviationWorld } from './helpers/aviationWorld.ts';
-import { SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 
 const HAZARD_DEFAULTS = JSON.parse(JSON.stringify(HAZARD_CFG)) as typeof HAZARD_CFG;
 afterEach(() => {
@@ -347,16 +348,20 @@ describe('district specialties are distinct choices', () => {
 });
 
 describe('express transit in a busy city', () => {
-  it('still gets its extra vehicles with 260+ units, spawns them apart from each other, and a busy world does not stop the base fleet', () => {
+  it('still gets its extra vehicles with 260+ units, spawns them apart from each other, and a busy world does not stop the base fleet', async () => {
     const w = createShowcaseMetropolis();
     w.infiniteMana = false;
     const civ = w.getChosenCiv();
     civ.autoBuild = false;
     const transit = (): number => w.units.filter((u) => u.civId === civ.id && (u.role === 'bus' || u.role === 'tram')).length;
     // warm up until the base fleet has spawned (it does on the first tick), and check it has stopped growing
-    for (let i = 0; i < 5; i++) w.stepWorldTick();
+    for (let i = 0; i < 5; i++) {
+      w.stepWorldTick();
+      await yieldToEventLoop();
+    }
     const settled = transit();
     w.stepWorldTick();
+    await yieldToEventLoop();
     expect(transit()).toBe(settled);
     // pad the world to the cap with idle villagers of another civ so only the cap, not the economy, is under test.
     // Count the way the game's cap does (wildlife is free): `units.length` was already past it, so nothing was added.
@@ -370,7 +375,10 @@ describe('express transit in a busy city', () => {
     const before = transit();
     const maxIdBefore = Math.max(...w.units.map((u) => u.id));
     w.setServiceFunding('transit', 150);
-    for (let i = 0; i < 12; i++) w.stepWorldTick();
+    for (let i = 0; i < 12; i++) {
+      w.stepWorldTick();
+      await yieldToEventLoop();
+    }
     expect(transit()).toBeGreaterThan(before);
     // the new vehicles are not stacked on one another (they were 0 tiles apart on shared routes)
     const fresh = w.units.filter((u) => u.id > maxIdBefore && (u.role === 'bus' || u.role === 'tram') && u.civId === civ.id);
@@ -381,5 +389,5 @@ describe('express transit in a busy city', () => {
         expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(0.5);
       }
     }
-  }, SIM_TEST_TIMEOUT_MS);
+  }, BUSY_WORLD_SIM_TIMEOUT_MS);
 });

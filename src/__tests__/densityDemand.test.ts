@@ -9,6 +9,8 @@
  *  - Everything is deterministic for a seeded world.
  */
 import { describe, expect, it } from 'vitest';
+import { yieldToEventLoop } from './support/eventLoop.ts';
+import { BUSY_WORLD_SIM_TIMEOUT_MS, SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 import { WorldState } from '../sim/engine.ts';
 import { evaluateCitySystems } from '../sim/citySystems.ts';
 import { getStructureDensityTier } from '../sim/constants.ts';
@@ -25,7 +27,6 @@ import {
   upgradeTarget,
 } from '../sim/densityDemand.ts';
 import type { StructureType, Tile, ZoneCategory, ZoneDensity } from '../types.ts';
-import { SIM_TEST_TIMEOUT_MS } from './support/timeouts.ts';
 
 const NEUTRAL: DesirabilityInputs = {
   landValue: 50,
@@ -286,6 +287,14 @@ function runTicks(world: WorldState, n: number): void {
   for (let i = 0; i < n; i++) world.stepWorldTick();
 }
 
+/** As `runTicks`, yielding once per tick so a long test cannot starve vitest's worker RPC. */
+async function runTicksYielding(world: WorldState, n: number): Promise<void> {
+  for (let i = 0; i < n; i++) {
+    world.stepWorldTick();
+    await yieldToEventLoop();
+  }
+}
+
 describe('painted density is a ceiling; demand picks the tier', () => {
   it('a tier-III zone in a well-served neighbourhood mixes houses, townhouses and apartments', () => {
     const { world, ox, oy } = strip(7001, 3, true);
@@ -324,23 +333,23 @@ describe('painted density is a ceiling; demand picks the tier', () => {
     expect(built).not.toContain('apartment');
   }, SIM_TEST_TIMEOUT_MS);
 
-  it('a polluted block between factories builds fewer towers than the same strip in clean air', () => {
+  it('a polluted block between factories builds fewer towers than the same strip in clean air', async () => {
     const clean = strip(7005, 3, true);
     const smoky = strip(7005, 3, true, { smoke: true });
-    runTicks(clean.world, 30);
-    runTicks(smoky.world, 30);
+    await runTicksYielding(clean.world, 30);
+    await runTicksYielding(smoky.world, 30);
     const towers = (w: WorldState, ox: number, oy: number): number => builtStructures(w, ox, oy).filter((s) => s === 'apartment').length;
     expect(towers(smoky.world, smoky.ox, smoky.oy)).toBeLessThan(towers(clean.world, clean.ox, clean.oy));
-  }, SIM_TEST_TIMEOUT_MS);
+  }, BUSY_WORLD_SIM_TIMEOUT_MS);
 
-  it('a well-served block builds more towers than a bare one', () => {
+  it('a well-served block builds more towers than a bare one', async () => {
     const bare = strip(7006, 3, false);
     const rich = strip(7006, 3, true);
-    runTicks(bare.world, 30);
-    runTicks(rich.world, 30);
+    await runTicksYielding(bare.world, 30);
+    await runTicksYielding(rich.world, 30);
     const towers = (w: WorldState, ox: number, oy: number): number => builtStructures(w, ox, oy).filter((s) => s === 'apartment').length;
     expect(towers(rich.world, rich.ox, rich.oy)).toBeGreaterThan(towers(bare.world, bare.ox, bare.oy));
-  }, SIM_TEST_TIMEOUT_MS);
+  }, BUSY_WORLD_SIM_TIMEOUT_MS);
 
   it('buildings that fit the demand are left alone: nothing flickers between tiers tick to tick', () => {
     const { world, ox, oy } = strip(7007, 3, true);
