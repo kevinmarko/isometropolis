@@ -35,7 +35,8 @@ describe('Wave A critical & high regression checks', () => {
     w.infiniteMana = true;
     const tPow = w.tiles[20][20];
     const tGond = w.tiles[20][22];
-    for (const t of [tPow, tGond, w.tiles[20][21]]) {
+    const tGond2 = w.tiles[23][22];
+    for (const t of [tPow, w.tiles[20][21], tGond, w.tiles[21][22], w.tiles[22][22], tGond2]) {
       resetTile(t);
       t.ownerCivId = civ.id;
     }
@@ -43,8 +44,25 @@ describe('Wave A critical & high regression checks', () => {
     tPow.powered = true;
     tGond.structure = 'gondola_station';
     tGond.powered = false; // simulate reset before evaluateCitySystems
+    tGond2.structure = 'gondola_station';
+    tGond2.powered = false;
+    w.aerialLines.push({
+      id: 'aerial-gondola-wavea',
+      ownerCivId: civ.id,
+      kind: 'gondola',
+      name: 'Gondola 1',
+      color: '#38bdf8',
+      from: { x: 22, y: 20 },
+      to: { x: 22, y: 23 },
+      pylons: [],
+      cabins: 4,
+      fareTier: 'standard',
+      capacityLevel: 1,
+    });
+    w.aerialLinesVersion++;
     evaluateCitySystems(w);
     expect(tGond.powered).toBe(true);
+    expect(tGond2.powered).toBe(true);
     expect(tGond.transitCoverage).toBeGreaterThan(0);
   });
 

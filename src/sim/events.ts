@@ -236,9 +236,11 @@ export function assessVenueAccess(
       if (d <= 4) roadTiles += roadWeight(t);
       if (st === 'none') {
         if (d <= 5 && t.hasBusStop) busStops++;
+        if (d <= 7 && t.hasSubwayStation) stations++;
         continue;
       }
       if (d <= 5 && t.hasBusStop) busStops++;
+      if (d <= 7 && t.hasSubwayStation) stations++;
       if (t.buildProgress < 80) continue;
       if (st === 'road' || st === 'bridge') continue;
       if (!isMultiTilePrimary(t)) continue;

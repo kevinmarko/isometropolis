@@ -192,7 +192,7 @@ describe('road vehicles stop before a raised leaf tile', () => {
     raise(world);
     const where = place(car, inner.routes[car.routeIdx!].spline, x, speed);
     let furthest = where();
-    for (let f = 0; f < 40; f++) {
+    for (let f = 0; f < 60; f++) {
       sl.update(world, 0.05, 1 + f * 0.05, 0, 39, ROW, 40, NOOP);
       inner.snowplows.splice(1);
       furthest = Math.max(furthest, where());

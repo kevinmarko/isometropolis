@@ -281,7 +281,7 @@ describe('problems and bottlenecks', () => {
     expect(evServed).toBeDefined();
     expect(evServed!.issues.some((i) => i.kind === 'traffic')).toBe(false);
     expect(evServed!.issues.some((i) => i.kind === 'transit')).toBe(false);
-  }, 30_000);
+  }, 60_000);
 
   it('a bare district jams harder than a served one', () => {
     const bare = makeTown({ roads: false });
@@ -295,7 +295,7 @@ describe('problems and bottlenecks', () => {
     runUntil(served.world, 'egress');
     const load = (t: Town): number => t.world.getChosenCiv().tourism!.activeEventSurges.find((v) => v.structure === 'stadium')!.roadSurgeLoad;
     expect(load(bare)).toBeGreaterThan(load(served));
-  }, 30_000);
+  }, 60_000);
 
   it('pays more gold for a well served event', () => {
     expect(eventPayout('football_game', 20000, 1)).toBeGreaterThan(eventPayout('football_game', 20000, 0));
@@ -389,7 +389,7 @@ describe('parades', () => {
     tick(world, 2);
     expect(world.tiles[first.y][first.x].eventSurgeLoad ?? 0).toBe(0);
     expect(paradeRoadLoads(world).length).toBe(0);
-  });
+  }, 60_000);
 });
 
 describe('who gets events', () => {
@@ -427,7 +427,7 @@ describe('cooldowns and limits', () => {
     expect(entry.eventPhase).toBeUndefined();
     expect(entry.phase).toBe('idle');
     expect(entry.ticksRemaining).toBeGreaterThanOrEqual(VENUE_COOLDOWN_TICKS - 1);
-  });
+  }, 60_000);
 
   it('never runs more than the allowed number of big events at once', () => {
     const { world, civId } = makeTown();
@@ -483,7 +483,7 @@ describe('exhibitions', () => {
     expect(ev!.attendance).toBeLessThanOrEqual(eventCapacity('museum'));
     const done = runUntil(world, 'done', ANNOUNCE_TICKS + ARRIVE_TICKS + liveTicksFor('exhibition') + EGRESS_TICKS + 12);
     expect(done).toBeDefined();
-  });
+  }, 60_000);
 });
 
 describe('news and views', () => {

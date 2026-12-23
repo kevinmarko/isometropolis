@@ -1851,6 +1851,14 @@ export function cleanupRedundantRoadBlobs(ctx: WorldContext, maxConversions = 12
   let converted = 0;
   const tiles = ctx.tiles;
 
+  const protectedTransit = new Set<number>();
+  for (const line of ctx.transitLines ?? []) {
+    protectedTransit.add(line.from.y * MAP_SIZE + line.from.x);
+    protectedTransit.add(line.to.y * MAP_SIZE + line.to.x);
+    if (line.stops) for (const s of line.stops) protectedTransit.add(s.y * MAP_SIZE + s.x);
+    if (line.path) for (const p of line.path) protectedTransit.add(p.y * MAP_SIZE + p.x);
+  }
+
   for (let pass = 0; pass < 4 && converted < maxConversions; pass++) {
     let changedInPass = false;
     const candidates: { x: number; y: number; score: number }[] = [];
@@ -1880,6 +1888,7 @@ export function cleanupRedundantRoadBlobs(ctx: WorldContext, maxConversions = 12
         if (!paved[y * MAP_SIZE + x]) continue;
         const t = tiles[y][x];
         if (t.structure !== 'road' || t.elevation <= 0) continue;
+        if (t.hasBusStop || t.hasSubwayStation || t.manualStopKind || protectedTransit.has(y * MAP_SIZE + x)) continue;
         // Part of any 2x2 all-paved block?
         if (!inPavedQuad(x, y)) continue;
 

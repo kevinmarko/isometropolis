@@ -772,7 +772,7 @@ export function generateCityHeadlines(ctx: WorldContext): NewsHeadline[] {
   // Most severe first (stable within a severity) so warnings are not the ones the cap drops.
   // Active city events keep up to 2 reserved slots in the bottom ticker since there is no map pop-up banner.
   const rank = (sev: NewsHeadline['severity']): number =>
-    sev === 'urgent' ? 0 : sev === 'warn' ? 1 : sev === 'deal' ? 2 : 3;
+    sev === 'urgent' ? 0 : sev === 'warn' ? 1 : sev === 'deal' ? 2 : sev === 'good' ? 3 : 4;
   const sortByRank = (list: NewsHeadline[]): NewsHeadline[] =>
     list
       .map((h, i) => ({ h, i }))
