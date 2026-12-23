@@ -52,10 +52,15 @@ import { stratifiedIndex } from './spatialVariety.ts';
 import { COMMERCIAL_EXPANSION_VARIANTS } from './commercialExpansion.ts';
 import { INDUSTRIAL_EXPANSION_VARIANTS } from './industrialExpansion.ts';
 import { COM_SHOPS_FOOD_CATALOG } from './catalog/comShopsFood.ts';
+import { COM_SHOPS_FOOD2_CATALOG } from './catalog/comShopsFood2.ts';
 import { COM_RETAIL_BANKS_CATALOG } from './catalog/comRetailBanks.ts';
+import { COM_RETAIL_BANKS2_CATALOG } from './catalog/comRetailBanks2.ts';
 import { COM_OFFICES_CATALOG } from './catalog/comOffices.ts';
+import { COM_OFFICES2_CATALOG } from './catalog/comOffices2.ts';
 import { IND_HEAVY_CATALOG } from './catalog/indHeavy.ts';
 import { IND_LOGISTICS_CATALOG } from './catalog/indLogistics.ts';
+import { INDUSTRY2_CATALOG } from './catalog/industry2.ts';
+import { mottled } from './catalog/mottleWindows.ts';
 
 interface BuildCtx {
   f: Lot['f'];
@@ -1600,6 +1605,10 @@ export const COMMERCIAL_INDUSTRIAL_VARIANTS: readonly ComIndVariantEntry[] = [
   ...COM_OFFICES_CATALOG,
   ...IND_HEAVY_CATALOG,
   ...IND_LOGISTICS_CATALOG,
+  ...mottled(COM_SHOPS_FOOD2_CATALOG),
+  ...mottled(COM_RETAIL_BANKS2_CATALOG),
+  ...mottled(COM_OFFICES2_CATALOG),
+  ...mottled(INDUSTRY2_CATALOG),
 ];
 
 const BY_STRUCT = new Map<StructureType, ComIndVariantEntry[]>();

@@ -70,7 +70,10 @@ import { dayGlassTint, WARM_LIT, COOL_LIT } from './world/shared.ts';
 import type { LotBuilder } from './registry.ts';
 import { stratifiedIndex } from './spatialVariety.ts';
 import { CIVIC_SERVICES_CATALOG } from './catalog/civicServices.ts';
+import { CIVIC_SERVICES2_CATALOG } from './catalog/civicServices2.ts';
 import { CIVIC_CULTURE_TRANSIT_CATALOG } from './catalog/civicCultureTransit.ts';
+import { CIVIC_CULTURE_TRANSIT2_CATALOG } from './catalog/civicCultureTransit2.ts';
+import { mottled } from './catalog/mottleWindows.ts';
 
 export interface CivicStyleEntry {
   id: string;
@@ -2815,6 +2818,8 @@ export const CIVIC_STYLE_VARIANTS: readonly CivicStyleEntry[] = [
   // 700-design catalog wave: civic services and culture/transit catalogs of 35
   ...CIVIC_SERVICES_CATALOG,
   ...CIVIC_CULTURE_TRANSIT_CATALOG,
+  ...mottled(CIVIC_SERVICES2_CATALOG),
+  ...mottled(CIVIC_CULTURE_TRANSIT2_CATALOG),
 ];
 
 export const CIVIC_STYLE_TYPES = new Set<StructureType>([
