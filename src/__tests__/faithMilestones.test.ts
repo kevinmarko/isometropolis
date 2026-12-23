@@ -17,6 +17,7 @@ import {
 } from '../sim/engine.ts';
 import { evaluateCitySystems, getLatestCitySystemsReport } from '../sim/citySystems.ts';
 import { MILESTONES, getMilestoneNoticeFaithInfo, stepMilestonesTick } from '../sim/milestones.ts';
+import { applyEditPatch, captureForEdit, diffSinceCapture } from '../sim/editHistory.ts';
 import { MilestoneBannerQueue, renderMilestonesSection } from '../ui/milestonesView.ts';
 import type { StructureType } from '../types.ts';
 
@@ -135,6 +136,28 @@ describe('dynamic maxFaith scaling (500 -> 1,500)', () => {
     });
     expect(world.syncMaxFaith()).toBe(1500);
   });
+
+  it('refreshes maxFaith immediately when switching active civ via setChosenCiv()', () => {
+    const world = new WorldState('archipelago_realms', 29, false, { rivals: true });
+    const civ1 = world.civs[0];
+    const civ2 = world.civs[1];
+    expect(civ2).toBeDefined();
+
+    // Advance civ1 to Age III (+500) with 2 milestones (+50), leaving civ2 at Age I with 0 milestones
+    world.grantEpiphany(civ1.id);
+    world.grantEpiphany(civ1.id);
+    civ1.milestones = { busy_town: 2, third_age: 4 };
+    world.syncMaxFaith();
+    expect(world.maxFaith).toBe(1050);
+
+    // Switching to civ2 immediately refreshes maxFaith down to civ2's progression (500)
+    expect(world.setChosenCiv(civ2.id)).toBe(true);
+    expect(world.maxFaith).toBe(500);
+
+    // Switching back to civ1 restores 1050 immediately
+    expect(world.setChosenCiv(civ1.id)).toBe(true);
+    expect(world.maxFaith).toBe(1050);
+  });
 });
 
 describe('soft Faith overflow & non-clobbering passive regen', () => {
@@ -213,6 +236,29 @@ describe('soft Faith overflow & non-clobbering passive regen', () => {
     );
     expect(html).toContain('+25 earned so far');
     expect(html).toContain('overflow');
+  });
+
+  it('preserves soft-overflow Faith across Undo and Redo after spending Faith', () => {
+    const world = new WorldState('archipelago_realms', 39, false, { rivals: false });
+    expect(world.maxFaith).toBe(500);
+    world.faith = 500;
+    world.grantFaithWithOverflow(200, 'Milestone');
+    expect(world.faith).toBe(700); // +200 soft overflow
+
+    // Record an edit that spends 50 Faith from overflow (700 -> 650)
+    const before = captureForEdit(world);
+    expect(world.spendFaith(50)).toBe(true);
+    expect(world.faith).toBe(650);
+    const patch = diffSinceCapture(world, before);
+    expect(patch.faithDelta).toBe(-50);
+
+    // Undo must restore full 700 (not clamp down to maxFaith=500!)
+    applyEditPatch(world, patch, 'before');
+    expect(world.faith).toBe(700);
+
+    // Redo must re-apply the 50 Faith spend cleanly (700 -> 650)
+    applyEditPatch(world, patch, 'after');
+    expect(world.faith).toBe(650);
   });
 });
 

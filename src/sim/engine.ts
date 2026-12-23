@@ -1060,6 +1060,7 @@ export class WorldState implements WorldContext {
     if (!c) return false;
     this.chosenCivId = civId;
     this.syncChosenPantheonState();
+    this.syncMaxFaith();
     this.addChronicle(`You now guide ${c.name} (${ERA_DEFS[c.era].shortName}) as your Chosen Civilization.`, 'info', c.capital ?? undefined);
     return true;
   }

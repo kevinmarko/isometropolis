@@ -333,9 +333,8 @@ function payReward(
 ): FaithGrantResult {
   civ.gold += reward.gold ?? 0;
   civ.knowledge += reward.lore ?? 0;
-  // Faith is one pool, the player's. Update dynamic maxFaith before awarding, then preserve excess via soft overflow.
+  // Faith is one pool, the player's. Caller has already synced ctx.maxFaith; preserve excess via soft overflow.
   if (reward.faith && civ.id === ctx.chosenCivId) {
-    ctx.maxFaith = computeMaxFaith(ctx);
     const host = ctx as FaithOverflowHost;
     if (typeof host.grantFaithWithOverflow === 'function') {
       return host.grantFaithWithOverflow(reward.faith, reason);
