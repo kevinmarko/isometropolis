@@ -125,11 +125,15 @@ const buildWalauwa = keepColours((lot: Lot): void => {
   const p = pen(lot, 2);
   p.yard('#6fae4e');
   const wl = '#f5edd8', rf = '#b5563a', wd = '#6a4630';
-  p.box(-0.42, -0.42, 0.42, 0.14, 0, 0.035, '#c9a184', '#b8694c');
+  p.box(-0.425, -0.42, 0.425, 0.145, 0, 0.035, '#c9a184', '#b8694c');
   // four ranges round the court (open in the middle)
-  const w0: [number, number, number, number][] = [[-0.36, -0.36, 0.36, -0.22], [-0.36, -0.06, 0.36, 0.08], [-0.36, -0.22, -0.2, -0.06], [0.2, -0.22, 0.36, -0.06]];
+  const w0: [number, number, number, number][] = [[-0.39, -0.36, 0.39, -0.22], [-0.39, -0.06, 0.39, 0.105], [-0.39, -0.22, -0.2, -0.06], [0.2, -0.22, 0.39, -0.06]];
   for (const [a, b, c, d] of w0) p.box(a, b, c, d, 0.035, 0.12, wl);
-  p.win(-0.36, -0.36, 0.36, 0.08, [0, 1, 3], [0.07], { tr: wd, dens: p.by(8, 10, 13), h: 0.055, wf: 0.4 });
+  p.win(-0.39, -0.36, 0.39, 0.105, [0, 1, 3], [0.05], { tr: wd, dens: p.by(8, 10, 13), h: 0.066, wf: 0.44 });
+  // rooms opening on the court: lit doors and windows on the two walls the street view looks into
+  row(-0.19, 0.19, 5, (i, a, b) => (i === 2 ? p.door(0, -0.22, 0, wd, 0.035, 0.05, 0.085) : p.pane(0, -0.22, (a + b) / 2, 0.042, 0.055, 0.066, wd)));
+  row(-0.215, -0.065, 2, (_i, a, b) => p.pane(1, -0.2, (a + b) / 2, 0.042, 0.055, 0.066, wd));
+  for (const u of [-0.04, 0.04]) p.lantern(u, -0.205, 0.105);
   // roof ring: steep inner pitch, then the flatter skirt over the verandah
   const O: Pt2[] = [[0.43, 0.15], [0.43, -0.43], [-0.43, -0.43], [-0.43, 0.15]], M: Pt2[] = [[0.36, 0.08], [0.36, -0.36], [-0.36, -0.36], [-0.36, 0.08]], T: Pt2[] = [[0.28, 0.0], [0.28, -0.28], [-0.28, -0.28], [-0.28, 0.0]], I: Pt2[] = [[0.21, -0.07], [0.21, -0.21], [-0.21, -0.21], [-0.21, -0.07]];
   const ring = (A: Pt2[], B: Pt2[], y0: number, y1: number, col: Col): void => {
@@ -138,24 +142,24 @@ const buildWalauwa = keepColours((lot: Lot): void => {
       p.quad([A[i][0], y0, A[i][1]], [A[j][0], y0, A[j][1]], [B[j][0], y1, B[j][1]], [B[i][0], y1, B[i][1]], shade(p.c(col), 1 - i * 0.03));
     }
   };
-  ring(O, O, 0.128, 0.142, '#e8d8b8');
-  ring(O, M, 0.142, 0.168, '#cf7650');
+  ring(O, O, 0.142, 0.154, '#e8d8b8');
+  ring(O, M, 0.154, 0.171, '#cf7650');
   ring(M, T, 0.172, 0.258, rf);
   ring(T, I, 0.258, 0.165, '#c4694a');
   p.tree(0.08, -0.14, 0.6);
   for (const [a, b, c, d] of [[-0.285, -0.005, 0.285, 0.005], [-0.285, -0.285, 0.285, -0.275], [-0.285, -0.275, -0.275, -0.005], [0.275, -0.275, 0.285, -0.005]] as const) p.box(a, b, c, d, 0.254, 0.011, '#8a4630');
-  p.posts(-0.405, 0.125, 0.405, 0.125, p.by(8, 10, 12), 0.035, 0.1, wl, 0.02);
-  p.posts(0.405, -0.4, 0.405, 0.08, p.by(5, 7, 9), 0.035, 0.1, wl, 0.02);
-  p.posts(-0.405, -0.4, -0.405, 0.08, p.by(5, 7, 9), 0.035, 0.1, wl, 0.02);
+  p.posts(-0.415, 0.137, 0.415, 0.137, p.by(8, 10, 12), 0.035, 0.112, wl, 0.016);
+  p.posts(0.417, -0.4, 0.417, 0.09, p.by(5, 7, 9), 0.035, 0.112, wl, 0.016);
+  p.posts(-0.417, -0.4, -0.417, 0.09, p.by(5, 7, 9), 0.035, 0.112, wl, 0.016);
   p.pave(-0.2, -0.22, 0.2, -0.06, '#7fbf62');
-  for (const u of [-0.32, -0.2, 0.2, 0.32]) p.lantern(u, 0.142, 0.1);
-  for (const v of [-0.3, -0.12]) p.lantern(0.422, v, 0.1);
+  for (const u of [-0.32, 0.32]) p.lantern(u, 0.148, 0.112);
+  p.lantern(0.43, -0.16, 0.112);
   // carriage porch with its own roof
-  p.box(-0.1, 0.14, 0.1, 0.27, 0, 0.03, '#c9a184', '#b8694c');
+  p.box(-0.1, 0.145, 0.1, 0.27, 0, 0.03, '#c9a184', '#b8694c');
   for (const s of [-1, 1]) p.box(s * 0.082 - 0.016, 0.225, s * 0.082 + 0.016, 0.257, 0.03, 0.12, wl);
   p.roof(-0.1, 0.1, 0.1, 0.262, 0.15, 0.11, rf, { ridgeU: false, wall: wl, trim: '#8a4630', ov: 0.024 });
-  p.arch(0, 0.262, 0, 0.05, 0.17, 0.035, wd);
-  p.door(0, 0.08, 0, wd, 0.035, 0.07, 0.09);
+  p.arch(0, 0.262, 0, 0.07, 0.166, 0.046, '#6f7f86', true);
+  p.door(0, 0.105, 0, wd, 0.035, 0.07, 0.09);
   for (const s of [-1, 1]) p.lantern(s * 0.055, 0.25, 0.1);
   // drive, coconut palms, pond
   p.pave(-0.05, 0.27, 0.05, 0.475, '#d9a878');
@@ -172,7 +176,7 @@ const buildWalauwa = keepColours((lot: Lot): void => {
 const buildHaveli = keepColours((lot: Lot): void => {
   const p = pen(lot, 3, [1, 1.3, 1.45]);
   p.yard('#d8b684');
-  const wl = '#eec98a', wh = '#f8ecd0', bl = '#3f78a8', rd = '#b8482f', gn = '#4f8a6a', ok = '#8a5a34';
+  const wl = '#f0d6a2', wh = '#f8ecd0', bl = '#5a6c9c', rd = '#b4583e', oc = '#d19a44', ok = '#8a5a34';
   const H = 0.31;
   const parts: [number, number, number, number][] = [[-0.4, 0.06, 0.4, 0.24], [-0.4, -0.42, 0.4, -0.26], [-0.4, -0.26, -0.22, 0.06], [0.22, -0.26, 0.4, 0.06], [-0.22, -0.12, 0.22, -0.02]];
   parts.forEach(([a, b, c, d]) => p.box(a, b, c, d, 0, H, wl, '#e0bd86'));
@@ -180,21 +184,46 @@ const buildHaveli = keepColours((lot: Lot): void => {
   p.pave(-0.22, -0.02, 0.22, 0.06, '#c9a06a');
   p.box(-0.41, 0.24, 0.41, 0.252, 0.142, 0.012, wh);
   p.box(0.4, -0.42, 0.412, 0.24, 0.142, 0.012, wh);
-  // mural bands: coloured panels between niches (patterns only)
-  const cols = [bl, rd, gn, '#d99a3a'], n = p.by(9, 11, 15);
+  // courts: arched rooms below, open gallery above, white rim on the roof edge
+  for (const [c0, c1] of [[-0.26, -0.12], [-0.02, 0.06]] as const) {
+    p.arches(0, c0, -0.215, 0.215, 5, 0.012, 0.105, '#6f4a34', 0.6);
+    p.box(-0.22, c0, 0.22, c0 + 0.014, 0.136, 0.014, wh);
+    p.arches(0, c0, -0.215, 0.215, 5, 0.166, 0.098, '#4a6278', 0.62, true);
+    p.panel(0, c0, -0.215, 0.215, 0.276, 0.288, rd, 0.003);
+    p.arches(1, -0.22, c0 + 0.016, c1 - 0.004, (c1 - c0) * 14, 0.166, 0.098, '#4a6278', 0.6, true);
+    p.box(-0.22, c0 + 0.014, -0.208, c1, 0.136, 0.014, wh);
+    for (const [a, b, c, d] of [[-0.236, c0 - 0.016, 0.236, c0], [-0.236, c1, 0.236, c1 + 0.016], [-0.236, c0, -0.22, c1], [0.22, c0, 0.236, c1]] as const) p.box(a, b, c, d, H, 0.018, wh);
+  }
+  // roof: stair hut, low party walls and a shaded sleeping terrace
+  p.box(-0.17, -0.385, -0.05, -0.305, H, 0.075, wl, wh);
+  p.arch(0, -0.305, -0.11, 0.045, H + 0.004, 0.058, ok);
+  for (const u of [-0.2285, 0.2285]) for (const [a, b] of [[-0.408, -0.28], [0.08, 0.13]] as const) p.box(u - 0.005, a, u + 0.005, b, H, 0.014, wh);
+  p.box(0.27, -0.2, 0.36, 0.02, H, 0.008, '#d9b27a', '#c98a5c');
+  // painted fronts: small framed panels on a cream wall (patterns only)
+  const cols = [bl, rd, oc], n = p.by(7, 9, 13);
+  const framed = (s: Side, e: number, a: number, b: number, y0: number, y1: number, c: Col): void => {
+    p.panel(s, e, a, b, y0, y1, c, 0.003);
+    const q = Math.min(0.0045, (b - a) * 0.16);
+    p.panel(s, e, a + q, b - q, y0 + 0.006, y1 - 0.006, wh, 0.005);
+    p.panel(s, e, a + q * 2, b - q * 2, y0 + 0.012, y1 - 0.012, c, 0.007);
+  };
+  // a run of three little panels; the middle one in the second colour
+  const trio = (s: Side, e: number, a: number, b: number, y0: number, y1: number, i: number): void => row(a, b, 3, (k, x0, x1) => framed(s, e, x0 + (x1 - x0) * 0.1, x1 - (x1 - x0) * 0.1, y0, y1, cols[(i + (k === 1 ? 1 : 0)) % 3]));
   row(-0.39, 0.39, n, (i, a, b) => {
     const m = (a + b) / 2, w = b - a;
     if (Math.abs(m) < 0.1) return;
-    p.panel(0, 0.24, a + w * 0.08, b - w * 0.08, 0.02, 0.13, cols[i % 4], 0.003);
-    if (i % 2) p.arch(0, 0.24, m, w * 0.56, 0.03, 0.08, wh, false, 0.008);
-    else p.pane(0, 0.24, m, w * 0.4, 0.05, 0.05, wh, 0.008);
-    p.panel(0, 0.24, a + w * 0.08, b - w * 0.08, 0.245, 0.3, cols[(i + 2) % 4], 0.003);
+    if (i % 2) p.arch(0, 0.24, m, w * 0.5, 0.02, 0.08, ok);
+    else p.pane(0, 0.24, m, w * 0.36, 0.034, 0.054, wh);
+    trio(0, 0.24, a + w * 0.06, b - w * 0.06, 0.107, 0.136, i);
+    trio(0, 0.24, a + w * 0.06, b - w * 0.06, 0.262, 0.3, i + 1);
   });
   row(-0.4, 0.22, p.by(6, 8, 10), (i, a, b) => {
     const w = b - a;
-    p.panel(1, 0.4, a + w * 0.1, b - w * 0.1, 0.02, 0.13, cols[(i + 1) % 4], 0.003);
+    if (i % 2) p.pane(1, 0.4, (a + b) / 2, w * 0.36, 0.034, 0.054, wh);
+    else p.arch(1, 0.4, (a + b) / 2, w * 0.46, 0.02, 0.08, ok);
+    trio(1, 0.4, a + w * 0.06, b - w * 0.06, 0.107, 0.136, i + 1);
     p.arch(1, 0.4, (a + b) / 2, w * 0.5, 0.165, 0.09, '#3f5a72', true);
-    p.panel(1, 0.4, a + w * 0.1, b - w * 0.1, 0.27, 0.3, cols[(i + 3) % 4], 0.003);
+    trio(1, 0.4, a + w * 0.06, b - w * 0.06, 0.267, 0.3, i);
   });
   // jharokha balconies on brackets
   for (const u of [-0.29, -0.16, 0.16, 0.29]) {
@@ -288,10 +317,15 @@ const buildThaiCluster = keepColours((lot: Lot): void => {
     p.win(u0, v0, u1, v1, [0, 1, 3], [y + 0.04], { tr: lt, dens: 9, h: 0.05, wf: 0.4 });
     const du = ru ? 0.012 : 0.03, dv = ru ? 0.03 : 0.012;
     p.roof(u0, v0, u1, v1, y + 0.115, h, rf, { ridgeU: ru, wall: tk, trim: '#f0c878', ov: 0.024 });
-    // flared bargeboard tips
+    // a small point at the ridge and an upturned hook (ngao) at the foot of each bargeboard
     const mid = ru ? (v0 + v1) / 2 : (u0 + u1) / 2, top = y + 0.115 + h;
-    for (const e of ru ? [u0 - du, u1 + du] : [v0 - dv, v1 + dv]) p.strut(ru ? [e, top, mid] : [mid, top, e], ru ? [e, top + 0.045, mid] : [mid, top + 0.045, e], 0.006, '#f0c878');
-
+    for (const e of ru ? [u0 - du, u1 + du] : [v0 - dv, v1 + dv]) p.strut(ru ? [e, top, mid] : [mid, top, e], ru ? [e, top + 0.045, mid] : [mid, top + 0.018, e], 0.0043, '#f0c878');
+    const oe = (0.024 * p.z) / (ru ? p.kv : p.ku), hk = 0.018;
+    for (const e of ru ? [u0 - du, u1 + du] : [v0 - dv, v1 + dv]) for (const [w, s] of [[ru ? v0 : u0, -1], [ru ? v1 : u1, 1]] as const) {
+      const a = w + s * (oe - 0.004), b = w + s * (oe + hk * 0.7), y0 = y + 0.122;
+      p.strut(ru ? [e, y0, a] : [a, y0, e], ru ? [e, y0 + 0.008, b] : [b, y0 + 0.008, e], 0.007, '#f0c878');
+      p.strut(ru ? [e, y0 + 0.006, b] : [b, y0 + 0.006, e], ru ? [e, y0 + 0.036, b + s * 0.004] : [b + s * 0.004, y0 + 0.036, e], 0.006, '#f0c878');
+    }
   };
   room(-0.37, -0.37, 0.02, -0.2, true, 0.19);
   room(0.18, -0.37, 0.36, -0.02, false, 0.2);
@@ -379,33 +413,34 @@ const buildHausa = keepColours((lot: Lot): void => {
 // VILLAS, AGE II (7)
 // ============================================================================
 
-/** 7. Tea planter's bungalow (hill country, Assam / Ceylon type): one long low house under a red iron roof with verandahs all round, on a knoll above clipped tea terraces. */
+/** 7. Tea estate bungalow (hill country, Assam / Ceylon type): one long low house under a red iron roof with verandahs all round, on a knoll above clipped tea terraces. */
 const buildTeaBungalow = keepColours((lot: Lot): void => {
   const p = pen(lot, 7);
   p.yard('#6aa344');
   const wl = '#f5ecd6', wh = '#fbf6ea', rf = '#b8483a', gn = '#3f7a5a';
   p.box(-0.45, -0.44, 0.45, 0.06, 0, 0.03, '#8f8468', '#7fb552');
   const y = 0.03;
-  p.box(-0.38, -0.36, 0.38, -0.02, y, 0.02, '#a89a80', '#c98a60');
-  p.box(-0.3, -0.3, 0.3, -0.09, y + 0.02, 0.13, wl);
-  p.win(-0.3, -0.3, 0.3, -0.09, [0, 1, 3], [y + 0.045], { tr: gn, dens: p.by(8, 10, 13), h: 0.068, wf: 0.44 });
+  p.box(-0.388, -0.36, 0.388, 0.002, y, 0.02, '#a89a80', '#c98a60');
+  p.box(-0.34, -0.3, 0.34, -0.045, y + 0.02, 0.152, wl);
+  p.win(-0.34, -0.3, 0.34, -0.045, [0, 1, 3], [y + 0.034], { tr: gn, dens: p.by(8, 10, 13), h: 0.08, wf: 0.5 });
   // verandah skirt, then the main hip
-  for (const [s, a, b, e] of [[0, -0.4, 0.4, -0.09], [1, -0.38, 0, 0.3], [3, -0.38, 0, -0.3]] as const) p.lean(s, a, b, e, 0.095, y + 0.142, y + 0.108, shade(rgb(rf), 1.1));
-  p.posts(-0.375, -0.012, 0.375, -0.012, p.by(8, 10, 13), y + 0.02, 0.09, wh, 0.012);
-  p.posts(0.375, -0.35, 0.375, -0.06, p.by(4, 5, 7), y + 0.02, 0.09, wh, 0.012);
-  p.posts(-0.375, -0.35, -0.375, -0.06, p.by(4, 5, 7), y + 0.02, 0.09, wh, 0.012);
-  p.box(-0.375, -0.016, -0.06, -0.008, y + 0.045, 0.006, wh);
-  p.box(0.06, -0.016, 0.375, -0.008, y + 0.045, 0.006, wh);
-  p.roof(-0.3, -0.3, 0.3, -0.09, y + 0.15, 0.13, rf, { kind: 'hip', ridgeU: true, ov: 0.022, trim: wh });
+  for (const [s, a, b, e] of [[0, -0.395, 0.395, -0.045], [1, -0.36, 0.005, 0.34], [3, -0.36, 0.005, -0.34]] as const) p.lean(s, a, b, e, 0.05, y + 0.162, y + 0.138, shade(rgb(rf), 1.1));
+  p.posts(-0.375, -0.006, 0.375, -0.006, p.by(8, 10, 13), y + 0.02, 0.12, wh, 0.01);
+  p.posts(0.378, -0.35, 0.378, -0.05, p.by(4, 5, 7), y + 0.02, 0.12, wh, 0.01);
+  p.posts(-0.378, -0.35, -0.378, -0.05, p.by(4, 5, 7), y + 0.02, 0.12, wh, 0.01);
+  p.box(-0.375, -0.009, -0.06, -0.003, y + 0.045, 0.005, wh);
+  p.box(0.06, -0.009, 0.375, -0.003, y + 0.045, 0.005, wh);
+  p.roof(-0.34, -0.3, 0.34, -0.045, y + 0.172, 0.12, rf, { kind: 'hip', ridgeU: true, ov: 0.022, trim: wh });
   // projecting porch gable and bay
-  p.box(-0.07, -0.09, 0.07, 0.03, y + 0.112, 0.034, wh);
-  p.roof(-0.07, -0.18, 0.07, 0.035, y + 0.146, 0.085, rf, { ridgeU: false, wall: wh, trim: gn, ov: 0.014 });
-  p.posts(-0.06, 0.02, 0.06, 0.02, 2, y, 0.112, wh, 0.016);
-  p.entry(-0.09, 0, gn, y + 0.02);
-  for (const u of [-0.2, 0.2]) p.stack(u, -0.2, y + 0.23, 0.12, '#a8584a', 0.046);
+  p.box(-0.07, -0.05, 0.07, 0.03, y + 0.132, 0.034, wh);
+  for (const u of [-0.022, 0.022]) p.pane(0, 0.035, u, 0.034, y + 0.174, 0.03, gn);
+  p.roof(-0.07, -0.16, 0.07, 0.035, y + 0.166, 0.09, rf, { ridgeU: false, wall: wh, trim: gn, ov: 0.014 });
+  p.posts(-0.06, 0.02, 0.06, 0.02, 2, y, 0.132, wh, 0.014);
+  p.entry(-0.045, 0, gn, y + 0.02);
+  for (const u of [-0.2, 0.2]) p.stack(u, -0.2, y + 0.24, 0.12, '#a8584a', 0.046);
   for (let k = 0; k < 3; k++) p.box(-0.05, 0.06, 0.05, 0.09 - k * 0.01, k * 0.01, 0.01, '#cfc2a4');
-  for (const u of [-0.3, -0.16, 0.16, 0.3]) p.lantern(u, 0.004, y + 0.082);
-  for (const v of [-0.26, -0.12]) p.lantern(0.391, v, y + 0.082);
+  for (const u of [-0.24, 0.24]) p.lantern(u, 0.01, y + 0.112);
+  p.lantern(0.394, -0.18, y + 0.112);
   // tea terraces following the slope, broken by the path
   for (let i = 0; i < 5; i++) {
     const v = 0.12 + i * 0.07, hh = 0.026 - i * 0.0035;
@@ -425,7 +460,7 @@ const buildTeaBungalow = keepColours((lot: Lot): void => {
 const buildBahayNaBato = keepColours((lot: Lot): void => {
   const p = pen(lot, 8);
   p.yard('#9ab060');
-  const st = '#c9b48c', wd = '#8a4a34', cp = '#f3ead0', gn = '#4f7f6a';
+  const st = '#c9b48c', wd = '#8a4a34', cp = '#f3ead0', gn = '#4f7f6a', shell = rgb('#e3e4cf');
   const a = -0.3, b = 0.32, v0 = -0.36, v1 = 0.08;
   p.box(a, v0, b, v1, 0, 0.15, st);
   detail(p.f, () => {
@@ -435,8 +470,16 @@ const buildBahayNaBato = keepColours((lot: Lot): void => {
     }
   });
   p.arch(0, v1, 0.01, 0.13, 0, 0.125, wd);
-  for (const u of [-0.2, 0.22]) p.pane(0, v1, u, 0.07, 0.045, 0.06, wd);
-  for (const v of [-0.27, -0.13, 0.0]) p.pane(1, b, v, 0.07, 0.045, 0.06, wd);
+  // store rooms below: dark openings behind upright grilles
+  const grille = (s: Side, e: number, m: number): void => {
+    p.panel(s, e, m - 0.042, m + 0.042, 0.035, 0.112, wd, 0.004);
+    p.panel(s, e, m - 0.034, m + 0.034, 0.043, 0.104, '#4a3a30', 0.007);
+    detail(p.f, () => {
+      for (let k = -2; k < 3; k++) p.panel(s, e, m + k * 0.0135 - 0.002, m + k * 0.0135 + 0.002, 0.043, 0.104, '#b98a62', 0.01);
+    });
+  };
+  for (const u of [-0.2, 0.22]) grille(0, v1, u);
+  for (const v of [-0.27, -0.13, 0.0]) grille(1, b, v);
   p.lantern(0.1, v1 + 0.018, 0.1);
   // overhanging upper storey: sill panels, shell windows, fanlight row
   const A = a - 0.035, B = b + 0.035, W0 = v0 - 0.03, W1 = v1 + 0.045;
@@ -446,23 +489,30 @@ const buildBahayNaBato = keepColours((lot: Lot): void => {
     p.panel(side, e, x0, x1, 0.168, 0.2, gn, 0.003);
     row(x0, x1, n, (i, q0, q1) => {
       const m = (q0 + q1) / 2, w = q1 - q0;
-      p.pane(side, e, m, w * 0.84, 0.206, 0.062, wd);
-      p.pane(side, e, m, w * 0.8, 0.28, 0.02, wd);
+      p.pane(side, e, m, w * 0.88, 0.206, 0.066, wd, 0.006, shell);
+      p.pane(side, e, m, w * 0.84, 0.284, 0.018, wd, 0.006, shell);
       p.panel(side, e, q0 - 0.004, q0 + 0.004, 0.166, 0.31, wd, 0.011);
       if (i === n - 1) p.panel(side, e, q1 - 0.004, q1 + 0.004, 0.166, 0.31, wd, 0.011);
       detail(p.f, () => {
         for (let k = 1; k < 5; k++) p.panel(side, e, q0 + (w * k) / 5 - 0.002, q0 + (w * k) / 5 + 0.002, 0.174, 0.196, cp, 0.006);
+        // small square lights of the sliding shell panels
+        for (let k = 1; k < 6; k++) p.panel(side, e, m + w * 0.88 * (k / 6 - 0.5) - 0.0011, m + w * 0.88 * (k / 6 - 0.5) + 0.0011, 0.206, 0.272, '#a8764e', 0.0105);
+        for (let k = 1; k < 4; k++) p.panel(side, e, m - w * 0.44, m + w * 0.44, 0.206 + k * 0.0165 - 0.001, 0.206 + k * 0.0165 + 0.001, '#a8764e', 0.0112);
       });
     });
   };
   bays(0, W1, A + 0.006, B - 0.006, p.by(5, 6, 8));
   bays(1, B, W0 + 0.006, W1 - 0.006, p.by(4, 5, 6));
-  p.lean(0, A - 0.01, B + 0.01, W1, 0.03, 0.276, 0.262, '#a8b0b0');
-  p.roof(A, W0, B, W1, 0.314, 0.155, '#8f4a38', { kind: 'hip', ridgeU: true, ov: 0.03, trim: '#e0a880' });
-  p.box(-0.06, -0.19, 0.08, -0.09, 0.42, 0.055, cp);
-  for (const u of [-0.025, 0.045]) p.pane(0, -0.09, u, 0.045, 0.446, 0.02, wd);
-  p.pane(1, 0.08, -0.14, 0.06, 0.446, 0.02, wd);
-  p.roof(-0.06, -0.19, 0.08, -0.09, 0.475, 0.055, '#8f4a38', { kind: 'hip', ridgeU: true, ov: 0.022, trim: '#e0a880' });
+  p.roof(A, W0, B, W1, 0.314, 0.11, '#9c5440', { kind: 'hip', ridgeU: true, ov: 0.015, trim: '#e0a880' });
+  // pale mortared hip and ridge lines
+  const oa = (0.015 * p.z) / p.ku, ob = (0.015 * p.z) / p.kv, half = ((W1 - W0) * p.kv) / 2 + 0.015 * p.z, vm = (W0 + W1) / 2, r0 = A - oa + half / p.ku, r1 = B + oa - half / p.ku;
+  const e0 = 0.314 + 0.02 / p.z, e1 = e0 + 0.11;
+  if (r1 - r0 > 0.02) p.strut([r0, e1, vm], [r1, e1, vm], 0.011, '#d99a78');
+  for (const [cu, ru] of [[A - oa, r0], [B + oa, r1]] as const) for (const cv of [W0 - ob, W1 + ob]) p.strut([cu, e0, cv], [ru, e1, vm], 0.008, '#d99a78');
+  p.box(-0.06, -0.19, 0.08, -0.09, 0.37, 0.078, cp);
+  for (const u of [-0.025, 0.045]) p.pane(0, -0.09, u, 0.045, 0.42, 0.02, wd, 0.006, shell);
+  p.pane(1, 0.08, -0.14, 0.06, 0.42, 0.02, wd, 0.006, shell);
+  p.roof(-0.06, -0.19, 0.08, -0.09, 0.448, 0.05, '#9c5440', { kind: 'hip', ridgeU: true, ov: 0.022, trim: '#e0a880' });
   // azotea: raised stone terrace with a balustrade and a well
   p.box(-0.45, -0.3, a, 0.0, 0, 0.13, st, '#c98a62');
   p.rim(-0.45, -0.3, a, 0.0, 0.13, 0.03, cp, 0.01);
@@ -591,11 +641,19 @@ const buildSecession = keepColours((lot: Lot): void => {
   const block = (u0: number, v0: number, u1: number, v1: number, y: number, h: number): void => {
     p.box(u0, v0, u1, v1, y, h, wh, '#b8b4a8');
     p.box(u0 - 0.016, v0 - 0.016, u1 + 0.016, v1 + 0.016, y + h, 0.012, wh, '#c4c0b2');
-    p.box(u0 - 0.004, v0 - 0.004, u1 + 0.004, v1 + 0.004, y + h - 0.012, 0.008, gd);
+    p.box(u0 - 0.005, v0 - 0.005, u1 + 0.005, v1 + 0.005, y + h - 0.02, 0.018, gd);
+    p.rim(u0 - 0.01, v0 - 0.01, u1 + 0.01, v1 + 0.01, y + h + 0.012, 0.02, wh, 0.012);
   };
   block(-0.4, -0.36, 0.3, 0.02, 0, 0.25);
   block(-0.16, -0.3, 0.14, -0.06, 0.262, 0.11);
-  p.prism([[-0.21, -0.06], [-0.21, -0.28], [-0.37, -0.28], [-0.37, -0.06]], 0.262, 0.33, '#8fc0c8', '#f7f2e4', [[-0.28, -0.13], [-0.28, -0.21], [-0.3, -0.21], [-0.3, -0.13]]);
+  // studio rooflight on a white kerb, tiled roof terrace in front
+  p.box(-0.105, -0.27, 0.085, -0.09, 0.384, 0.03, wh, '#e4dcc8');
+  p.prism([[0.07, -0.105], [0.07, -0.255], [-0.09, -0.255], [-0.09, -0.105]], 0.414, 0.476, '#a4d2da', wh, [[-0.004, -0.17], [-0.004, -0.19], [-0.016, -0.19], [-0.016, -0.17]]);
+  for (const [a, b] of [[0.07, -0.105], [0.07, -0.255], [-0.09, -0.255], [-0.09, -0.105]] as const) p.strut([a, 0.414, b], [-0.01, 0.478, -0.18], 0.005, wh);
+  p.box(-0.375, -0.33, -0.2, -0.09, 0.262, 0.012, gd, '#4a7f3a');
+  p.box(-0.385, -0.05, 0.165, 0.005, 0.262, 0.004, '#d9a878');
+  row(-0.385, 0.165, p.by(8, 10, 14), (i, a, b) => (i % 2 ? p.box(a, -0.05, b, 0.005, 0.266, 0.003, wh, '#efe4cc') : undefined));
+  p.box(0.15, -0.35, 0.29, -0.22, 0.262, 0.012, gd, '#4a7f3a');
   block(0.18, -0.2, 0.42, 0.08, 0, 0.36);
   // belvedere: four piers, gold ball lattice reduced to a gilt cap
   for (const [u, v] of [[0.2, -0.18], [0.4, -0.18], [0.2, 0.06], [0.4, 0.06]] as const) p.box(u - 0.016, v - 0.016, u + 0.016, v + 0.016, 0.372, 0.07, wh);
@@ -605,11 +663,11 @@ const buildSecession = keepColours((lot: Lot): void => {
   // tall framed windows with tile grids between
   row(-0.38, 0.17, p.by(5, 6, 8), (i, a, b) => {
     const m = (a + b) / 2, w = b - a;
-    p.pane(0, 0.02, m, w * 0.52, 0.03, 0.075, gy);
-    p.pane(0, 0.02, m, w * 0.52, 0.14, 0.06, gy);
-    p.panel(0, 0.02, m - w * 0.26, m + w * 0.26, 0.113, 0.132, i % 2 ? bl : gn, 0.004);
+    p.pane(0, 0.02, m, w * 0.52, 0.024, 0.062, gy);
+    p.pane(0, 0.02, m, w * 0.52, 0.146, 0.06, gy);
+    p.panel(0, 0.02, a + w * 0.1, b - w * 0.1, 0.096, 0.136, i % 2 ? bl : gn, 0.004);
     detail(p.f, () => {
-      for (let k = 0; k < 3; k++) p.panel(0, 0.02, a + w * 0.02 - 0.004, a + w * 0.02 + 0.004, 0.17 + k * 0.018, 0.178 + k * 0.018, gd, 0.004);
+      for (let k = 0; k < 3; k++) p.panel(0, 0.02, a + w * 0.02 - 0.007, a + w * 0.02 + 0.007, 0.15 + k * 0.022, 0.163 + k * 0.022, gd, 0.004);
     });
   });
   p.panel(0, 0.08, 0.205, 0.395, 0.27, 0.32, gn, 0.004);
@@ -641,15 +699,15 @@ const buildSteamboat = keepColours((lot: Lot): void => {
   const p = pen(lot, 12);
   p.yard('#84ae58');
   const wh = '#fbf6e8', wl = '#e8c878', rf = '#7f8a90', gn = '#3f7a68';
-  p.box(-0.22, -0.34, 0.22, 0.04, 0.03, 0.235, wl);
-  p.win(-0.22, -0.34, 0.22, 0.04, [0, 1, 3], [0.056, 0.172], { tr: wh, dens: p.by(9, 11, 14), h: 0.066, wf: 0.44 });
+  p.box(-0.31, -0.39, 0.31, 0.13, 0.03, 0.235, wl);
+  p.win(-0.31, -0.39, 0.31, 0.13, [0, 1, 3], [0.04, 0.16], { tr: wh, dens: p.by(7, 9, 12), h: 0.082, wf: 0.5 });
   const e = 0.34, f0 = -0.42, f1 = 0.16;
   for (const [y, h] of [[0, 0.03], [0.137, 0.013]] as const) p.box(-e, f0, e, f1, y, h, wh, '#b89468');
   for (const y of [0.03, 0.15]) {
     const hh = y < 0.1 ? 0.107 : 0.112;
-    p.posts(-e + 0.012, f1 - 0.012, e - 0.012, f1 - 0.012, p.by(8, 10, 13), y, hh, wh, 0.012);
-    p.posts(e - 0.012, f0 + 0.02, e - 0.012, f1 - 0.06, p.by(6, 8, 10), y, hh, wh, 0.012);
-    p.posts(-e + 0.012, f0 + 0.02, -e + 0.012, f1 - 0.06, p.by(6, 8, 10), y, hh, wh, 0.012);
+    p.posts(-e + 0.012, f1 - 0.012, e - 0.012, f1 - 0.012, p.by(6, 7, 9), y, hh, wh, 0.0095);
+    p.posts(e - 0.012, f0 + 0.02, e - 0.012, f1 - 0.06, p.by(5, 6, 8), y, hh, wh, 0.0095);
+    p.posts(-e + 0.012, f0 + 0.02, -e + 0.012, f1 - 0.06, p.by(5, 6, 8), y, hh, wh, 0.0095);
     // rail and hanging bead frieze
     for (const q of [0.032, hh - 0.018]) {
       if (y > 0.1 || q > 0.05) p.box(-e + 0.006, f1 - 0.015, e - 0.006, f1 - 0.009, y + q, 0.006, wh);
@@ -677,13 +735,13 @@ const buildSteamboat = keepColours((lot: Lot): void => {
     p.cyl(u, -0.13, 0.32, 0.016, 0.17, '#4a5258', 0.016, undefined, 9);
     p.cyl(u, -0.13, 0.49, 0.018, 0.026, '#e0b23a', 0.03, '#4a5258', 9);
   }
-  p.entry(0.04, 0, gn, 0.03);
+  p.entry(0.13, 0, gn, 0.03);
   for (let k = 0; k < 3; k++) p.box(-0.06, f1, 0.06, f1 + 0.05 - k * 0.013, k * 0.01, 0.01, wh);
   p.lantern(0.05, f1 - 0.02, 0.105);
   p.lantern(-0.05, f1 - 0.02, 0.105);
   for (const y of [0.09, 0.212]) {
-    for (const u of [-0.26, -0.13, 0.13, 0.26]) p.lantern(u, f1 + 0.005, y);
-    for (const v of [-0.3, -0.12, 0.05]) p.lantern(e + 0.005, v, y);
+    for (const u of [-0.2, 0.2]) p.lantern(u, f1 + 0.005, y);
+    p.lantern(e + 0.005, -0.12, y);
   }
   // levee garden
   p.pave(-0.045, f1 + 0.05, 0.045, 0.475, '#d8bf90');
@@ -857,10 +915,14 @@ const buildPinwheel = keepColours((lot: Lot): void => {
     }
     p.box(u0 - 0.03, v0 - 0.03, u1 + 0.03, v1 + 0.03, h + 0.012, 0.018, wh, roof);
   };
-  wing(-0.4, -0.4, 0.06, -0.2, 0.125, wd, '#8fbf60', [0, 3]);
+  wing(-0.4, -0.4, 0.06, -0.2, 0.125, wd, '#e2d5b8', [0, 3]);
   wing(0.18, -0.4, 0.38, 0.06, 0.155, wh, '#c9c2b0', [1, 3]);
-  wing(-0.06, 0.16, 0.36, 0.34, 0.125, wd, '#8fbf60', [0, 1]);
+  wing(-0.06, 0.16, 0.36, 0.34, 0.125, wd, '#e2d5b8', [0, 1]);
   wing(-0.38, -0.08, -0.18, 0.34, 0.155, wh, '#c9c2b0', [0, 1, 3]);
+  // white roof rims; the front wing is planted with dark sedum beds between gravel paths
+  p.rim(-0.43, -0.43, 0.09, -0.17, 0.155, 0.02, wh, 0.016);
+  p.rim(-0.09, 0.13, 0.39, 0.37, 0.155, 0.02, wh, 0.016);
+  row(-0.065, 0.365, 3, (i, a, b) => p.box(a + 0.008, 0.155, b - 0.008, 0.345, 0.153, 0.014, '#8a7a5c', i % 2 ? '#6f8f3a' : '#4a7a38'));
   // brick blades that slide past each wing
   p.box(-0.46, -0.182, 0.0, -0.166, 0, 0.165, br);
   p.box(0.148, -0.46, 0.164, -0.0, 0, 0.2, br);
@@ -878,7 +940,7 @@ const buildPinwheel = keepColours((lot: Lot): void => {
   p.water(0.1, 0.39, 0.4, 0.46, '#f0ead8', '#3fa8c8');
   p.pave(-0.12, 0.36, 0.06, 0.475, '#d8ccb2');
   p.entry(0.34, -0.03, '#e0a83a', 0.012);
-  p.solar(-0.35, -0.38, 0.0, -0.22, 0.155, 3);
+  p.solar(-0.36, -0.38, 0.02, -0.22, 0.155, 3);
   p.trees([[0.43, 0.22, 0.45], [-0.42, 0.42, 0.45], [-0.43, -0.13, 0.4], [0.06, -0.38, 0.45]]);
   p.shrubs(-0.34, 0.42, -0.2, 0.42, 4, '#c85a8a');
   p.car(-0.03, 0.42, false, 1);
@@ -935,32 +997,35 @@ const buildFoldedRoof = keepColours((lot: Lot): void => {
 const buildInvertedZiggurat = keepColours((lot: Lot): void => {
   const p = pen(lot, 18);
   p.yard('#7fb254');
-  const wh = '#f6f0e2', cs = ['#3f6a70', '#c86a3f', '#e0b04a'];
+  const wh = '#f6f0e2', cs = ['#3f7f88', '#cf6a3f', '#e6b84e'], F = 0.17, top = 3 * F;
   const cu = 0.0, cv = -0.1;
-  [[0.15, 0.11], [0.25, 0.19], [0.36, 0.27]].forEach(([a, b], k) => {
-    const y = k * 0.13;
-    p.box(cu - a, cv - b, cu + a, cv + b, y, 0.108, cs[k]);
+  [[0.25, 0.16], [0.305, 0.215], [0.36, 0.27]].forEach(([a, b], k) => {
+    const y = k * F;
+    p.box(cu - a, cv - b, cu + a, cv + b, y, F - 0.022, cs[k]);
     for (const s of [0, 1, 3] as const) {
-      const al = s === 0, h = al ? a : b, c = al ? cu : cv, e = al ? cv + b : s === 1 ? cu + a : cu - a, n = Math.round(h * p.by(16, 20, 26));
-      row(c - h + 0.01, c + h - 0.01, n, (_i, q0, q1) => p.pane(s, e, (q0 + q1) / 2, (q1 - q0) * 0.86, y + 0.018, 0.074, wh));
+      const al = s === 0, h = al ? a : b, c = al ? cu : cv, e = al ? cv + b : s === 1 ? cu + a : cu - a, n = Math.round(h * p.by(14, 18, 24));
+      row(c - h + 0.01, c + h - 0.01, n, (_i, q0, q1) => p.pane(s, e, (q0 + q1) / 2, (q1 - q0) * 0.74, y + 0.024, 0.076, wh));
     }
-    const o = 0.03 + (k < 2 ? 0.04 : 0);
-    p.box(cu - a - o, cv - b - o, cu + a + o, cv + b + o, y + 0.108, 0.022, wh, k === 2 ? '#8fbf5e' : '#cbbfa6');
+    const o = 0.014;
+    p.box(cu - a - o, cv - b - o, cu + a + o, cv + b + o, y + F - 0.022, 0.022, wh, '#dccfb2');
   });
+  // bright raised rim and dark planted beds round the roof court
+  p.rim(cu - 0.374, cv - 0.284, cu + 0.374, cv + 0.284, top, 0.026, wh, 0.02);
+  for (const [a, b, c, d] of [[0.2, -0.36, 0.34, -0.12], [0.2, -0.08, 0.34, 0.15], [-0.34, 0.05, -0.12, 0.15], [-0.08, 0.05, 0.16, 0.15]] as const) p.box(a, b, c, d, top - 0.002, 0.016, wh, '#4a7f3a');
   // roof court cut into the top
-  p.box(-0.17, -0.22, 0.17, 0.02, 0.39, 0.012, '#e6dcc4', '#c09860');
-  p.box(-0.14, -0.19, 0.02, -0.05, 0.402, 0.006, wh, '#3fa8c8');
-  p.parasol(0.1, -0.06, '#c86a3f', 0.402);
-  p.box(0.06, -0.21, 0.16, -0.12, 0.402, 0.07, '#3f6a70', wh);
-  p.solar(-0.33, -0.32, -0.19, -0.02, 0.39, 2);
-  for (const [u, v] of [[0.26, -0.24], [0.28, -0.02], [-0.26, 0.08], [0.02, 0.09]] as const) p.dome(u, v, 0.388, 0.036, 0.046, '#4f9a40', 8, 3);
+  p.box(-0.17, -0.24, 0.17, 0.02, top, 0.012, '#e6dcc4', '#c09860');
+  p.box(-0.14, -0.19, 0.02, -0.05, top + 0.012, 0.006, wh, '#3fa8c8');
+  p.parasol(0.1, -0.06, '#c86a3f', top + 0.012);
+  p.box(0.06, -0.21, 0.16, -0.12, top + 0.012, 0.07, '#3f7f88', wh);
+  p.solar(-0.33, -0.34, -0.19, 0.0, top, 2);
+  for (const [u, v] of [[0.27, -0.26], [0.28, 0.02], [-0.26, 0.1], [0.05, 0.1]] as const) p.dome(u, v, top + 0.01, 0.032, 0.04, '#5fa848', 8, 3);
   // slim corner props under the widest floor
-  for (const s of [-1, 1]) p.strut([s * 0.2, 0.012, 0.17], [s * 0.33, 0.262, 0.15], 0.009, '#46545c');
-  p.pave(-0.36, 0.0, 0.36, 0.2, '#d8ccb2');
-  p.entry(cv + 0.11, 0.0, '#e0b04a');
+  for (const s of [-1, 1]) p.strut([s * 0.3, 0.012, 0.15], [s * 0.34, F * 2, 0.15], 0.008, '#46545c');
+  p.pave(-0.38, -0.02, 0.38, 0.235, '#d8ccb2');
+  p.entry(cv + 0.16, 0.0, '#e0b04a');
   p.water(-0.42, 0.25, -0.12, 0.42, '#f0ead8', '#3fa8c8');
   p.pave(-0.05, 0.2, 0.05, 0.475, '#d8ccb2', 2);
-  p.car(0.24, 0.12, true, 0);
+  p.car(0.2, 0.2, true, 0);
   p.hedge(0.1, 0.43, 0.46, 0.455, 0.035);
   p.trees([[0.22, 0.32, 0.55], [0.4, 0.3, 0.5], [-0.43, -0.42, 0.4], [0.43, -0.42, 0.4]]);
 });
@@ -973,7 +1038,7 @@ const buildCanopyVilla = keepColours((lot: Lot): void => {
   p.pave(-0.44, -0.42, 0.44, 0.24, '#e0d4b8');
   const Y = 0.24, r = 0.075;
   // roof as a grid of cells, some with round (octagonal) holes
-  const U = [-0.45, -0.15, 0.15, 0.45], V = [-0.43, -0.09, 0.25], holes = new Set(['0,0', '2,1']);
+  const U = [-0.45, -0.15, 0.15, 0.45], V = [-0.43, -0.155, 0.12], VF = V[2], holes = new Set(['0,0', '2,0']);
   for (let i = 0; i < 3; i++) {
     for (let j = 0; j < 2; j++) {
       const a = U[i], b = U[i + 1], c = V[j], d = V[j + 1], mu = (a + b) / 2, mv = (c + d) / 2;
@@ -991,11 +1056,16 @@ const buildCanopyVilla = keepColours((lot: Lot): void => {
       for (const [x, z, k0, k1] of [[b, c, 1, 2], [a, c, 3, 4], [a, d, 5, 6], [b, d, 7, 0]] as const) p.tri([x, Y + 0.02, z], [sq[k0][0], Y + 0.02, sq[k0][1]], [sq[k1][0], Y + 0.02, sq[k1][1]], wh), p.tri([sq[k0][0], Y + 0.02, sq[k0][1]], [x, Y + 0.02, z], [sq[k1][0], Y + 0.02, sq[k1][1]], wh);
     }
   }
-  p.box(-0.45, 0.25, 0.45, 0.256, Y - 0.004, 0.026, wh);
-  p.box(0.45, -0.43, 0.456, 0.256, Y - 0.004, 0.026, wh);
-  p.box(-0.456, -0.43, -0.45, 0.256, Y - 0.004, 0.026, wh);
+  p.box(-0.45, VF, 0.45, VF + 0.006, Y - 0.004, 0.026, wh);
+  p.box(0.45, -0.43, 0.456, VF + 0.006, Y - 0.004, 0.026, wh);
+  p.box(-0.456, -0.43, -0.45, VF + 0.006, Y - 0.004, 0.026, wh);
   p.box(-0.456, -0.436, 0.456, -0.43, Y - 0.004, 0.026, wh);
-  for (const u of [-0.42, -0.14, 0.14, 0.42]) for (const v of [0.22, -0.4]) p.post(u, v, 0, Y, '#4a555a', 0.011);
+  for (const u of [-0.42, -0.14, 0.14, 0.42]) for (const v of [VF - 0.02, -0.4]) p.post(u, v, 0, Y, '#4a555a', 0.011);
+  // roof joints and a run of timber sun slats let into the middle of the sheet
+  for (const u of [-0.15, 0.15]) p.box(u - 0.003, -0.428, u + 0.003, VF - 0.002, Y + 0.018, 0.005, '#cfc4a8');
+  p.box(-0.448, -0.158, 0.448, -0.152, Y + 0.018, 0.0062, '#cfc4a8');
+  p.box(-0.42, -0.125, -0.18, 0.09, Y + 0.018, 0.006, '#6a5238');
+  row(-0.415, -0.185, p.by(8, 11, 15), (_i, a, b) => p.box(a + (b - a) * 0.2, -0.12, b - (b - a) * 0.2, 0.085, Y + 0.022, 0.012, '#d09a62'));
   // rooms beneath: timber, glass and one coloured box
   const rm = (u0: number, v0: number, u1: number, v1: number, h: number, c: Col): void => {
     p.box(u0, v0, u1, v1, 0.004, h, c);
@@ -1004,20 +1074,23 @@ const buildCanopyVilla = keepColours((lot: Lot): void => {
       p.pane(s, e, (a + b) / 2, (b - a) * 0.84, 0.026, h - 0.05, wh);
     }
   };
-  rm(-0.12, -0.38, 0.4, -0.12, Y - 0.006, wd);
-  rm(-0.4, -0.06, -0.12, 0.12, 0.15, '#c8573a');
-  p.entry(-0.12, 0.05, '#33505a', 0.004);
+  rm(-0.08, -0.13, 0.42, 0.055, Y - 0.006, wd);
+  rm(-0.4, -0.05, -0.17, 0.215, 0.17, '#c8573a');
+  p.rim(-0.4, VF + 0.012, -0.17, 0.215, 0.174, 0.016, wh, 0.012);
+  p.box(-0.38, VF + 0.03, -0.19, 0.2, 0.172, 0.01, '#d09a62');
+  for (const u of [-0.1, 0.44]) p.lantern(u, VF - 0.004, Y - 0.03);
+  p.entry(0.055, 0.17, '#33505a', 0.004);
   // trees through the holes
-  for (const [u, v] of [[-0.3, -0.26], [0.3, 0.08]] as const) {
+  for (const [u, v] of [[-0.3, -0.2925], [0.3, -0.2925]] as const) {
     p.cyl(u, v, 0, 0.014, 0.25, '#7a5a3c', 0.012, undefined, 7);
     p.dome(u, v, 0.235, 0.088, 0.13, '#4f9a40', 9, 5);
     p.dome(u + 0.035, v + 0.03, 0.225, 0.062, 0.095, '#68b04a', 8, 4);
   }
   p.solar(-0.12, -0.38, 0.12, -0.16, Y + 0.02, 3);
-  p.box(0.18, -0.34, 0.3, -0.24, Y + 0.02, 0.03, wh, '#8fc4d4');
+  for (const u of [0.2, 0.3]) p.box(u, -0.09, u + 0.07, 0.05, Y + 0.018, 0.024, wh, '#8fc4d4');
   // pool from shade to sun
-  p.water(-0.06, 0.1, 0.12, 0.42, '#f4ecd8', '#3fa8c8');
-  for (const v of [0.3, 0.37]) p.box(0.17, v, 0.25, v + 0.03, 0, 0.012, wh, '#e0b23a');
+  p.water(-0.1, 0.17, 0.14, 0.43, '#f4ecd8', '#3fa8c8');
+  for (const v of [0.3, 0.37]) p.box(0.19, v, 0.27, v + 0.03, 0, 0.012, wh, '#e0b23a');
   p.parasol(0.32, 0.34, '#c8573a');
   p.trees([[-0.4, 0.36, 0.5], [0.43, 0.42, 0.4], [-0.22, 0.4, 0.42]]);
   p.shrubs(-0.36, 0.29, -0.14, 0.29, 5, '#d85a8a');
@@ -1091,6 +1164,10 @@ const shrink = (r: readonly Pt2[], k: number): Pt2[] => {
 };
 /** Heights of the window rows of `n` storeys starting at `y`. */
 const levels = (n: number, fh: number, y = 0): number[] => Array.from({ length: n }, (_, k) => y + k * fh + fh * 0.32);
+/** Window rows on an end wall in the same glass as the front, so the end does not outshine the street side at night. */
+function endPanes(p: Pen, side: Side, edge: number, a: number, b: number, ys: readonly number[], n: number, wf: number, h: number, tr: Col): void {
+  row(a, b, n, (_i, x0, x1) => ys.forEach((y) => p.pane(side, edge, (x0 + x1) / 2, (x1 - x0) * wf, y, h, tr)));
+}
 /** Roof clutter for flat roofs: stair head, vents and a couple of units. */
 function plant(p: Pen, u: number, v: number, y: number, col: Col): void {
   p.box(u - 0.05, v - 0.035, u + 0.05, v + 0.035, y, 0.06, col, '#b8b2a6');
@@ -1112,15 +1189,33 @@ const buildSanaa = keepColours((lot: Lot): void => {
   const T: [number, number, number, number, number][] = [[-0.42, -0.42, -0.1, -0.1, p.by(6, 8, 10)], [-0.04, -0.42, 0.24, -0.16, p.by(5, 7, 8)], [0.16, -0.1, 0.42, 0.16, p.by(5, 6, 8)], [-0.4, -0.02, -0.14, 0.24, p.by(4, 5, 6)], [-0.06, 0.02, 0.12, 0.26, p.by(3, 4, 5)]];
   T.forEach(([a, b, c, d, fl], q) => {
     const H = fl * fh, k = br[q % 4], n = Math.max(2, Math.round((c - a) * p.by(11, 13, 17)));
-    p.box(a - 0.006, b - 0.006, c + 0.006, d + 0.006, 0, 0.09, '#8a7a68');
-    p.box(a, b, c, d, 0.09, H - 0.09, k, '#cbb694');
-    p.box(c - 0.07, b + 0.02, c - 0.012, b + 0.1, H, 0.065, k, wh);
+    // two storeys of dark stone, brick only above
+    p.box(a - 0.006, b - 0.006, c + 0.006, d + 0.006, 0, 0.2, '#a59684', '#b8a88e');
+    detail(p.f, () => {
+      for (const s of [0, 1] as const) for (let j = 1; j < 6; j++) p.panel(s, (s ? c : d) + 0.006, (s ? b : a), (s ? d : c), j * 0.033, j * 0.033 + 0.0025, '#857767', 0.002);
+    });
+    p.box(a, b, c, d, 0.2, H - 0.2, k, '#cbb694');
+    // mafraj: the top sitting room with wide windows and coloured fanlights
+    const ma = c - Math.min(0.17, (c - a) * 0.7), mb = b + 0.018, mc = c - 0.018, md = b + Math.min(0.16, (d - b) * 0.62);
+    p.box(ma, mb, mc, md, H, 0.092, k, '#cbb694');
+    p.box(ma - 0.005, mb - 0.005, mc + 0.005, md + 0.005, H + 0.092, 0.01, wh, '#d8c8a8');
+    for (const s of [0, 1] as const) {
+      const x0 = s ? mb : ma, x1 = s ? md : mc, e = s ? mc : md;
+      row(x0 + 0.008, x1 - 0.008, 2, (j, g0, g1) => {
+        p.pane(s, e, (g0 + g1) / 2, (g1 - g0) * 0.74, H + 0.022, 0.034, wh);
+        p.arch(s, e, (g0 + g1) / 2, (g1 - g0) * 0.7, H + 0.06, 0.025, gl[(q + j) % 4], true, 0.007);
+      });
+    }
     p.rim(a, b, c, d, H, 0.026, wh, 0.01);
     for (const [cu, cv] of [[a + 0.01, d - 0.01], [c - 0.01, d - 0.01], [c - 0.01, b + 0.01]] as const) p.box(cu - 0.014, cv - 0.014, cu + 0.014, cv + 0.014, H, 0.05, wh);
     for (const s of [0, 1] as const) {
       const x0 = s ? b : a, x1 = s ? d : c, e = s ? c : d, w = (x1 - x0) / n;
       for (let i = 1; i < fl; i++) {
         const y = i * fh;
+        if (i < 2) {
+          for (let j = 0; j < n; j++) p.pane(s, e + 0.006, x0 + w * (j + 0.5), w * 0.26, y + 0.036, 0.034, '#c8b89c');
+          continue;
+        }
         p.panel(s, e, x0 + 0.004, x1 - 0.004, y - 0.004, y + 0.004, wh, 0.003);
         detail(p.f, () => {
           const z = Math.round((x1 - x0) * p.by(30, 40, 54));
@@ -1128,12 +1223,9 @@ const buildSanaa = keepColours((lot: Lot): void => {
         });
         for (let j = 0; j < n; j++) {
           const m = x0 + w * (j + 0.5);
-          if (i < 2) p.pane(s, e, m, w * 0.3, y + 0.036, 0.036, wh);
-          else {
-            p.pane(s, e, m, w * 0.44, y + 0.026, 0.034, wh);
-            p.arch(s, e, m, w * 0.56, y + 0.063, 0.03, wh, false, 0.004);
-            p.arch(s, e, m, w * 0.42, y + 0.065, 0.024, gl[(i + j) % 4], true, 0.007);
-          }
+          p.pane(s, e, m, w * 0.44, y + 0.026, 0.034, wh);
+          p.arch(s, e, m, w * 0.56, y + 0.063, 0.03, wh, false, 0.004);
+          p.arch(s, e, m, w * 0.42, y + 0.065, 0.024, gl[(i + j) % 4], true, 0.007);
         }
       }
     }
@@ -1262,10 +1354,11 @@ const buildSquareTulou = keepColours((lot: Lot): void => {
   sideBox(-o, cv - o, o, cv - i0, H + 0.05);
   sideBox(-o, cv - i0, -i0, cv + i0, H);
   sideBox(i0, cv - i0, o, cv + i0, H);
-  // roofs: side ranges first, front and a taller back over them
-  const R = { wall: er, trim: '#7a8286', ov: 0.045 } as const;
-  p.roof(-o, cv - i0, -i0, cv + i0, H, 0.1, tl, { ...R, ridgeU: false });
-  p.roof(i0, cv - i0, o, cv + i0, H, 0.1, tl, { ...R, ridgeU: false });
+  // roofs: the side ranges run on into the front and back slopes and die there, leaving clean valleys
+  const R = { wall: er, trim: '#7a8286', ov: 0.02 } as const, in0 = 0.086;
+  p.roof(-o + 0.028, cv - i0 - in0, -i0, cv + i0 + in0, H, 0.096, tl, { ...R, ridgeU: false });
+  p.roof(i0, cv - i0 - in0, o - 0.028, cv + i0 + in0, H, 0.096, tl, { ...R, ridgeU: false });
+  for (const s of [1, 3] as const) p.lean(s, cv - i0 + 0.014, cv + i0 - 0.014, s === 1 ? o - 0.026 : -o + 0.026, 0.048, H + 0.01, H - 0.01, tl);
   p.roof(-o, cv + i0, o, cv + o, H + 0.012, 0.115, tl, { ...R, ridgeU: true });
   p.roof(-o, cv - o, o, cv - i0, H + 0.05, 0.13, tl, { ...R, ridgeU: true });
   // small windows only on the top storeys
@@ -1304,7 +1397,7 @@ const buildSquareTulou = keepColours((lot: Lot): void => {
   p.trees([[-0.43, 0.41, 0.45]]);
 });
 
-/** 25. Kasbah of stacked towers (Atlas valleys, Morocco): battered earth towers crowded round a small court, pierced brick relief along the tops, stepped corner horns. */
+/** 25. Amazigh kasbah of stacked towers (Atlas valleys, southern Morocco): battered earth towers crowded round a small court, pierced brick relief along the tops, stepped corner horns. */
 const buildKasbah = keepColours((lot: Lot): void => {
   const p = pen(lot, 25, TA);
   p.yard('#d2a878');
@@ -1313,10 +1406,17 @@ const buildKasbah = keepColours((lot: Lot): void => {
     const B = rect(u0, v0, u1, v1), T = shrink(B, tall ? 0.84 : 0.95), H = fl * fh + 0.02, k = c[q % 4];
     p.prism(B, 0, H, k, '#b98a5c', T);
     for (let i = 1; i < fl; i++) {
-      const y = i * fh + 0.03, Q = between(B, T, (y - 0.008) / H), n = Math.max(2, Math.round((u1 - u0) * p.by(8, 9, 12)));
+      const y = i * fh + 0.03, Q = between(B, T, (y - 0.008) / H), up = i >= fl - (tall ? 3 : 2);
       if (i === fl - 1 && tall) continue;
-      row(Q[2][0], Q[0][0], n, (_i, a0, a1) => p.pane(0, Q[0][1], (a0 + a1) / 2, 0.032, y, 0.04, lt, 0.009));
-      row(Q[1][1], Q[0][1], Math.max(1, Math.round((v1 - v0) * p.by(8, 9, 12))), (_i, a0, a1) => p.pane(1, Q[0][0], (a0 + a1) / 2, 0.032, y, 0.04, lt, 0.009));
+      // blind walls low down with a few slits; small deep windows only on the upper floors
+      for (const s of [0, 1] as const) {
+        const e = s ? Q[0][0] : Q[0][1], x0 = s ? Q[1][1] : Q[2][0], x1 = s ? Q[0][1] : Q[0][0], n = Math.max(1, Math.round((x1 - x0) * p.by(6, 7, 9)));
+        row(x0, x1, n, (j, a0, a1) => {
+          const m = (a0 + a1) / 2;
+          if (up) p.pane(s, e, m, 0.024, y, 0.034, lt, 0.009, rgb('#5f4436'));
+          else if ((i + j + s) % 2 === 0) p.panel(s, e, m - 0.006, m + 0.006, y + 0.004, y + 0.034, '#5a3a28', 0.011);
+        });
+      }
     }
     // relief band near the top: raised diamonds and slots
     const y0 = H - (tall ? 0.085 : 0.04), a = between(B, T, y0 / H);
@@ -1504,7 +1604,7 @@ const buildModelDwellings = keepColours((lot: Lot): void => {
   const br = '#c9a45e', rd = '#a8472f', ir = '#2f6a5c', wh = '#f3e8cc', fl = p.by(5, 7, 8), fh = 0.105, H = fl * fh + 0.012, v0 = -0.36, v1 = 0.06;
   p.box(-0.42, v0, 0.42, v1, 0, H, br, '#8f887a');
   for (let k = 0; k <= fl; k++) p.box(-0.424, v0 - 0.004, 0.424, v1 + 0.004, k * fh - (k ? 0.002 : 0) + (k === fl ? 0.006 : 0), 0.014, rd, k === fl ? '#a59c8c' : rd);
-  p.win(-0.42, v0, 0.42, v1, [1, 3], levels(fl, fh, 0.004), { tr: wh, dens: p.by(8, 10, 14), h: 0.054, wf: 0.4 });
+  for (const s of [1, 3] as const) endPanes(p, s, s === 1 ? 0.42 : -0.42, v0 + 0.006, v1 - 0.006, levels(fl, fh, 0.004), p.by(3, 5, 7), 0.4, 0.054, wh);
   const n = p.by(3, 4, 6);
   for (const s of [-1, 1]) {
     const a = s < 0 ? -0.42 : 0.07, b = s < 0 ? -0.07 : 0.42;
@@ -1570,9 +1670,27 @@ const buildMillLofts = keepColours((lot: Lot): void => {
   p.box(-0.448, v0 - 0.008, 0.308, v1 + 0.02, H, 0.018, cr, '#8f8a80');
   p.box(-0.443, v0 - 0.003, 0.303, v1 + 0.014, H - fh - 0.004, 0.009, cr);
   // glazed penthouses and roof garden
-  p.box(-0.4, -0.38, 0.2, -0.18, H + 0.018, 0.085, '#46545c', '#b8b2a4');
-  row(-0.39, 0.19, p.by(5, 7, 9), (_i, a, b) => p.pane(0, -0.18, (a + b) / 2, (b - a) * 0.84, H + 0.032, 0.056, wh));
-  p.box(-0.42, -0.4, 0.22, -0.13, H + 0.103, 0.012, wh, '#a9a294');
+  const R0 = H + 0.018;
+  p.rim(-0.448, v0 - 0.008, 0.308, v1 + 0.02, R0, 0.016, cr, 0.014);
+  p.box(-0.42, -0.255, 0.24, -0.085, R0 - 0.002, 0.008, '#a8764a', '#c9945e');
+  for (const [a, b] of [[-0.41, -0.16], [-0.03, 0.2]] as const) {
+    p.box(a, -0.4, b, -0.27, R0, 0.085, '#46545c');
+    row(a + 0.008, b - 0.008, p.by(3, 4, 5), (_i, c, d) => p.pane(0, -0.27, (c + d) / 2, (d - c) * 0.84, R0 + 0.014, 0.056, wh));
+    p.pane(1, b, -0.335, 0.1, R0 + 0.014, 0.056, wh);
+    p.box(a - 0.012, -0.41, b + 0.012, -0.255, R0 + 0.085, 0.012, wh, '#d8cdb2');
+    for (const q of [0.3, 0.7]) p.box(a + (b - a) * q - 0.03, -0.365, a + (b - a) * q + 0.03, -0.3, R0 + 0.095, 0.014, wh, '#8fc4d4');
+  }
+  // planters, trees in tubs and tables on the deck
+  for (const [a, b] of [[-0.41, -0.29], [-0.24, -0.12], [-0.07, 0.05], [0.1, 0.22]] as const) {
+    p.box(a, -0.125, b, -0.092, R0 + 0.006, 0.026, cr, '#4f8a3a');
+    for (const q of [0.25, 0.75]) p.dome(a + (b - a) * q, -0.108, R0 + 0.026, 0.018, 0.034, '#5fa848', 7, 3);
+  }
+  p.box(-0.13, -0.38, -0.06, -0.28, R0 + 0.006, 0.026, cr, '#4f8a3a');
+  p.dome(-0.095, -0.33, R0 + 0.026, 0.036, 0.075, '#4f9a40', 8, 4);
+  p.parasol(-0.3, -0.19, '#e0b23a', R0 + 0.006);
+  p.parasol(0.08, -0.19, '#d8603f', R0 + 0.006);
+  p.lantern(-0.17, -0.19, R0 + 0.03);
+  p.lantern(0.2, -0.17, R0 + 0.03);
   // tower with tank
   const tH = H + 0.17;
   p.box(0.27, -0.2, 0.44, -0.02, 0, tH, br);
@@ -1779,7 +1897,7 @@ const buildSeafront = keepColours((lot: Lot): void => {
       }
     }
   });
-  p.win(-0.38, v0, 0.38, v1, [1, 3], levels(fl, fh), { tr: wh, dens: p.by(8, 10, 14), h: 0.062, wf: 0.42 });
+  for (const s of [1, 3] as const) endPanes(p, s, s === 1 ? 0.38 : -0.38, v0 + 0.006, v1 - 0.1, levels(fl, fh), p.by(3, 4, 6), 0.42, 0.062, wh);
   p.box(-0.39, v0 - 0.01, 0.39, v1 + 0.03, H, 0.018, wh);
   // mansard floor
   const M = rect(-0.375, v0 + 0.005, 0.375, v1 + 0.012), N = rect(-0.33, v0 + 0.05, 0.33, v1 - 0.035);
@@ -1821,31 +1939,31 @@ const buildSeafront = keepColours((lot: Lot): void => {
 const buildSunBlock = keepColours((lot: Lot): void => {
   const p = pen(lot, 34, TA);
   p.yard('#86ac58');
-  const wh = '#faf5e8', cs = ['#f0c040', '#e8763f', '#4aa0b0'], fl = p.by(5, 7, 8), fh = 0.106, H = fl * fh, v0 = -0.34, v1 = -0.14;
+  const wh = '#faf5e8', cs = ['#f0c040', '#e8763f', '#4aa0b0'], fl = p.by(5, 7, 8), fh = 0.106, H = fl * fh, v0 = -0.34, v1 = -0.14, D = 0.03;
   // main slab
   p.box(-0.44, v0, 0.26, v1, 0, H, wh, '#cbc3b2');
   const n = p.by(7, 10, 14);
   for (let k = 0; k < fl; k++) {
     const y = k * fh;
-    p.panel(0, v1, -0.436, 0.256, y + 0.09, y + 0.104, cs[k % 3], 0.003);
-    row(-0.43, 0.25, n, (_i, a, b) => p.pane(0, v1, (a + b) / 2, (b - a) * 0.8, y + 0.014, 0.072, '#d8d2c2'));
+    row(-0.43, 0.25, n, (_i, a, b) => p.pane(0, v1, (a + b) / 2, (b - a) * 0.78, y + 0.012, 0.07, '#e8e0cc'));
     if (k) {
-      p.box(-0.44, v1, 0.26, v1 + 0.07, y - 0.004, 0.012, wh);
-      p.box(-0.44, v1 + 0.062, 0.26, v1 + 0.07, y + 0.008, 0.03, wh);
+      // shallow sun balconies: thin slab, coloured front, fine white handrail
+      p.box(-0.44, v1, 0.26, v1 + D, y - 0.007, 0.01, wh);
+      p.box(-0.44, v1 + D - 0.004, 0.26, v1 + D, y + 0.003, 0.018, cs[k % 3]);
+      p.box(-0.44, v1 + D - 0.003, 0.26, v1 + D - 0.001, y + 0.031, 0.004, wh);
     }
   }
   for (let i = 0; i <= 3; i++) {
     const u = -0.44 + (0.7 * i) / 3;
-    p.box(u - 0.005, v1 - 0.004, u + 0.005, v1 + 0.066, 0, H - 0.003, '#e8e0cc');
+    p.box(u - 0.005, v1 - 0.004, u + 0.005, v1 + D + 0.002, 0, H - 0.003, '#e8e0cc');
   }
-  p.box(-0.45, v0 - 0.01, 0.27, v1 + 0.08, H, 0.014, wh, '#d8c8a4');
-  for (let k = 0; k < fl; k++) for (let i = k % 2; i < 6; i += 2) p.lantern(-0.385 + i * 0.116, v1 + 0.055, k * fh + 0.074);
+  p.box(-0.45, v0 - 0.01, 0.27, v1 + D + 0.006, H, 0.014, wh, '#d8c8a4');
   // open roof deck with its canopy
-  p.posts(-0.4, v1 + 0.02, 0.22, v1 + 0.02, 6, H + 0.014, 0.07, wh, 0.008);
-  p.box(-0.42, v0 + 0.01, 0.24, v1 + 0.03, H + 0.084, 0.012, wh, '#cbc3b2');
+  p.posts(-0.4, v1 - 0.06, 0.22, v1 - 0.06, 6, H + 0.014, 0.07, wh, 0.008);
+  p.box(-0.42, v0 + 0.01, 0.24, v1 - 0.05, H + 0.084, 0.012, wh, '#cbc3b2');
   p.box(-0.42, v0 + 0.012, 0.24, v0 + 0.06, H + 0.014, 0.07, cs[2]);
   detail(p.f, () => {
-    for (let i = 0; i < 8; i++) p.box(-0.383 + i * 0.075, v1 - 0.03, -0.351 + i * 0.075, v1 + 0.031, H + 0.014, 0.012, cs[i % 2], wh);
+    for (let i = 0; i < 8; i++) p.box(-0.383 + i * 0.075, v1 - 0.035, -0.351 + i * 0.075, v1 + 0.026, H + 0.014, 0.012, cs[i % 2], wh);
   });
   // rounded stair tower, all glass
   const T = ngon(16, 0.085, undefined, 0.31, -0.22);
@@ -1857,8 +1975,8 @@ const buildSunBlock = keepColours((lot: Lot): void => {
   p.prism(W, 0, f2 * fh, wh, '#8fb468');
   for (let k = 0; k < f2; k++) p.ringPanes(W, k * fh + 0.03, 0.054, 4, 0.7, (e) => e === 1);
   p.prism(shrink(W, 1.03), f2 * fh, f2 * fh + 0.014, wh, '#8fb468');
-  p.box(-0.12, v1 + 0.07, 0.04, v1 + 0.15, 0.094, 0.012, cs[1], wh);
-  p.posts(-0.11, v1 + 0.14, 0.03, v1 + 0.14, 2, 0, 0.094, wh, 0.01);
+  p.box(-0.12, v1 + D + 0.002, 0.04, v1 + 0.13, 0.082, 0.012, cs[1], wh);
+  p.posts(-0.11, v1 + 0.12, 0.03, v1 + 0.12, 2, 0, 0.082, wh, 0.01);
   p.entry(v1, -0.04, '#3f6f7a');
   // garden of curved paths, pines, sun lawn
   p.cyl(-0.2, 0.2, 0, 0.17, 0.008, '#e6d9b8', 0.17, '#e6d9b8', 24);
@@ -2038,7 +2156,7 @@ const buildFrameBlock = keepColours((lot: Lot): void => {
       } else p.pane(0, v1, m, w * 0.6, lvl[k] - 0.008, 0.062, '#d8cfb8');
     }
   });
-  p.win(-0.43, v0, 0.43, v1, [1], lvl, { tr: '#d8cfb8', dens: p.by(9, 12, 16), h: 0.06, wf: 0.5 });
+  endPanes(p, 1, 0.43, v0 + 0.008, v1 - 0.008, lvl, p.by(3, 4, 5), 0.6, 0.056, '#d8cfb8');
   for (let k = 1; k < gap; k++) row(v0 + 0.02, v1 - 0.02, 3, (_i, x0, x1) => p.pane(1, -a + 0.012, (x0 + x1) / 2, (x1 - x0) * 0.6, (lo + k) * fh + 0.02, 0.056, wh));
   // terrace in the sky
   const Y = lo * fh;
@@ -2048,7 +2166,8 @@ const buildFrameBlock = keepColours((lot: Lot): void => {
     p.dome(u, v, Y + 0.06, 0.05 * s, 0.1 * s, '#4f9a40', 8, 4);
   }
   p.parasol(0, -0.05, c2, Y);
-  p.lantern(-0.03, -0.02, Y + 0.05);
+  for (const [u, v, y] of [[-0.16, 0.015, 0.034], [-0.055, 0.015, 0.034], [0.055, 0.015, 0.034], [0.16, 0.015, 0.034], [-0.03, -0.1, 0.05], [0.04, -0.2, 0.06]] as const) p.lantern(u, v, Y + y);
+  for (const u of [-0.12, 0, 0.12]) p.lantern(u, -0.06, (lo + gap) * fh - 0.036);
   // roof
   p.rim(-0.43, v0, 0.43, v1, H, 0.022, wh, 0.012);
   p.solar(-0.38, v0 + 0.05, -0.02, v1 - 0.05, H, 3);
@@ -2082,9 +2201,15 @@ const buildMuralEstate = keepColours((lot: Lot): void => {
     // abstract mural on the blind gable, drawn as stacked shapes
     const S = (t0: number, t1: number, y0: number, y1: number, c: Col, o: number): void => p.panel(1, u1, v0 + d * t0, v0 + d * t1, y0 * H, y1 * H, c, o);
     if (q === 0) {
-      S(0.04, 0.96, 0.02, 0.98, '#2f5f8a', 0.003);
-      for (let i = 0; i < 7; i++) S(0.04 + i * 0.13, 0.17 + i * 0.13, 0.05 + i * 0.05, 0.4 + i * 0.075, ['#e8763f', '#f0c040', '#f4efe2', '#d84a5a'][i % 4], 0.006);
-      p.arch(1, u1, v0 + d * 0.66, d * 0.5, H * 0.66, H * 0.26, '#f0c040', false, 0.009);
+      // a big sun rising over three broad waves
+      S(0.04, 0.96, 0.02, 0.98, '#8cc0e6', 0.003);
+      p.arch(1, u1, v0 + d * 0.5, d * 0.8, H * 0.4, H * 0.4, '#f8e2a0', false, 0.005);
+      p.arch(1, u1, v0 + d * 0.5, d * 0.62, H * 0.4, H * 0.365, '#f6b23c', false, 0.008);
+      [['#f4efe2', 0.44], ['#3fa0b8', 0.42], ['#f4efe2', 0.3], ['#e8763f', 0.28], ['#f4efe2', 0.16], ['#2f7fb0', 0.14]].forEach(([c, y], i) => {
+        const o = 0.011 + i * 0.003, m = (i >> 1) % 2 ? 3 : 2, t = Number(y);
+        S(0.04, 0.96, 0.02, t, String(c), o);
+        for (let j = 0; j < m; j++) p.arch(1, u1, v0 + d * (0.04 + (0.92 * (j + 0.5)) / m), (d * 0.92) / m, H * (t - 0.03), H * 0.075, String(c), false, o + 0.0015);
+      });
     } else if (q === 1) {
       S(0.04, 0.96, 0.02, 0.98, '#e8b04a', 0.003);
       for (let i = 0; i < 5; i++) p.arch(1, u1, v0 + d * 0.5, d * (0.88 - i * 0.17), H * 0.02, H * (0.92 - i * 0.17), ['#c84a3f', '#f4efe2', '#3f8a7a', '#f0c8a0', '#2f4f7a'][i], false, 0.005 + i * 0.003);
@@ -2207,14 +2332,21 @@ const buildHoneycomb = keepColours((lot: Lot): void => {
   };
   comb(0, v1, u0 + 0.01, u1 - 0.01, p.by(6, 9, 12));
   comb(1, u1, v0 + 0.01, v1 - 0.01, p.by(4, 6, 8));
-  p.box(u0 - 0.008, v0 - 0.008, u1 + 0.034, v1 + 0.034, H, 0.02, wh, '#a8c47a');
+  // white piers close the half cells at the corner and at both outer ends
+  const hu = (u1 - u0 - 0.02) / (p.by(6, 9, 12) + 0.5) / 2, hv = (v1 - v0 - 0.02) / (p.by(4, 6, 8) + 0.5) / 2;
+  p.box(u1 - 0.01 - hu, v1 - 0.01 - hv, u1 + 0.031, v1 + 0.031, 0, H + 0.004, wh);
+  p.box(u0 - 0.004, v1 - 0.02, u0 + 0.01 + hu, v1 + 0.031, 0, H + 0.004, wh);
+  p.box(u1 - 0.02, v0 - 0.004, u1 + 0.031, v0 + 0.01 + hv, 0, H + 0.004, wh);
+  p.box(u0 - 0.008, v0 - 0.008, u1 + 0.036, v1 + 0.036, H, 0.02, wh, '#d9ccb0');
+  p.rim(u0 - 0.008, v0 - 0.008, u1 + 0.036, v1 + 0.036, H + 0.02, 0.022, wh, 0.018);
+  for (const [a, b, c, d] of [[-0.4, -0.05, -0.12, 0.125], [0.11, -0.12, 0.365, 0.125], [-0.1, -0.38, 0.07, -0.2]] as const) p.box(a, b, c, d, H + 0.018, 0.018, wh, '#4a7f3a');
   // hexagonal roof rooms and garden
   for (const [u, v, r, h, c] of [[-0.22, -0.2, 0.11, 0.1, cs[0]], [0.02, -0.1, 0.08, 0.06, cs[1]], [0.18, -0.26, 0.09, 0.13, wh]] as const) {
     const X = ngon(6, r, undefined, u, v);
-    p.prism(X, H + 0.02, H + 0.02 + h, c, '#8fbf5e');
+    p.prism(X, H + 0.02, H + 0.02 + h, c, '#efe6d0');
     if (h > 0.08) p.ringPanes(X, H + 0.036, 0.05, 1, 0.74);
   }
-  for (const [u, v] of [[-0.32, 0.03], [0.22, 0.02], [-0.06, -0.3]] as const) p.dome(u, v, H + 0.018, 0.036, 0.05, '#4f9a40', 8, 3);
+  for (const [u, v] of [[-0.33, 0.04], [-0.2, 0.06], [0.18, 0.04], [0.29, -0.03], [0.29, 0.07], [-0.02, -0.29]] as const) p.dome(u, v, H + 0.03, 0.034, 0.048, '#4f9a40', 8, 3);
   // lobby and hexagon garden beds
   p.box(-0.12, v1 + 0.03, 0.06, v1 + 0.11, 0.096, 0.012, cs[0], wh);
   p.posts(-0.11, v1 + 0.1, 0.05, v1 + 0.1, 2, 0, 0.096, '#5a666c', 0.009);
@@ -2238,7 +2370,7 @@ export const HOMES3_CATALOG: readonly ResidentialExpansionEntry[] = [
   { id: 'cotswold_gabled_manor', label: 'Cotswold Gabled Manor', style: 'Jacobean Cotswold Stone', fn: buildCotswold, structures: V, minEra: 1 },
   { id: 'thai_teak_cluster_house', label: 'Thai Teak Cluster House', style: 'Central Thai Raised House', fn: buildThaiCluster, structures: V, minEra: 1 },
   { id: 'hausa_relief_compound', label: 'Hausa Relief-Wall Compound', style: 'Hausa Earthen (Kano and Zaria)', fn: buildHausa, structures: V, minEra: 1 },
-  { id: 'tea_planters_bungalow', label: 'Tea Planter\'s Bungalow', style: 'Hill-Country Planter Bungalow', fn: buildTeaBungalow, structures: V, minEra: 2 },
+  { id: 'tea_planters_bungalow', label: 'Tea Estate Bungalow', style: 'Hill-Country Verandah Bungalow', fn: buildTeaBungalow, structures: V, minEra: 2 },
   { id: 'bahay_na_bato', label: 'Bahay na Bato', style: 'Filipino Stone and Timber', fn: buildBahayNaBato, structures: V, minEra: 2 },
   { id: 'orangery_villa', label: 'Orangery Villa', style: 'Neoclassical with Glasshouse', fn: buildOrangery, structures: V, minEra: 2 },
   { id: 'stargazers_villa', label: 'Stargazer\'s Villa', style: 'Victorian with Observatory', fn: buildObservatory, structures: V, minEra: 2 },
@@ -2256,7 +2388,7 @@ export const HOMES3_CATALOG: readonly ResidentialExpansionEntry[] = [
   { id: 'cairo_wikala_lodgings', label: 'Cairo Wikala Lodgings', style: 'Mamluk and Ottoman Cairo', fn: buildWikala, structures: A, minEra: 1 },
   { id: 'procida_harbour_flats', label: 'Procida Harbour Stair Flats', style: 'Bay of Naples Vernacular', fn: buildProcida, structures: A, minEra: 1 },
   { id: 'hakka_square_tulou', label: 'Hakka Square Tulou', style: 'Fujian Rammed Earth', fn: buildSquareTulou, structures: A, minEra: 1 },
-  { id: 'atlas_kasbah_towers', label: 'Atlas Kasbah Towers', style: 'Southern Moroccan Earthen', fn: buildKasbah, structures: A, minEra: 1 },
+  { id: 'atlas_kasbah_towers', label: 'Atlas Kasbah Towers', style: 'Amazigh Earthen (Southern Morocco)', fn: buildKasbah, structures: A, minEra: 1 },
   { id: 'timbered_guild_lodgings', label: 'Great Timbered Lodging House', style: 'Lower Saxon Half-Timber', fn: buildGuildLodging, structures: A, minEra: 1 },
   { id: 'town_wall_dwellings', label: 'Homes in the Town Wall', style: 'Medieval European Town Wall', fn: buildTownWall, structures: A, minEra: 1 },
   { id: 'iron_gallery_model_dwellings', label: 'Iron-Gallery Model Dwellings', style: 'Victorian Philanthropic Housing', fn: buildModelDwellings, structures: A, minEra: 2 },

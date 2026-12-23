@@ -505,35 +505,49 @@ export function framing(p: Pen, side: Side, edge: number, a: number, b: number, 
 const buildWealden = keepColours((lot: Lot): void => {
   const p = pen(lot, 0);
   p.yard('#79a24c');
-  const plaster = p.pick(['#f1e3c2', '#f0cf9a', '#e9b9a0']), oak = '#5a3d2a', tile = '#8f5240';
-  const a = -0.42, b = 0.42, v0 = -0.36, vg = 0.06, vj = 0.11;
+  const plaster = p.pick(['#f1e3c2', '#f0cf9a', '#e9b9a0']), oak = '#5a3d2a', tile = '#9a5a44';
+  const a = -0.42, b = 0.42, v0 = -0.36, vh = 0.01, vg = 0.075, vj = 0.12, wt = 0.262;
   p.box(a - 0.01, v0 - 0.01, b + 0.01, vg + 0.01, 0, 0.018, '#8f887a');
-  p.box(a, v0, b, vg, 0.018, 0.2, plaster);
+  p.box(a, v0, b, vh, 0.018, wt - 0.018, plaster);
   for (const [x0, x1] of [[a, -0.15], [0.15, b]] as const) {
-    p.box(x0, vg, x1, vj, 0.112, 0.106, plaster);
-    framing(p, 0, vj, x0, x1, 0.112, 0.218, 5, oak);
-    framing(p, 0, vg, x0, x1, 0.018, 0.11, 5, oak, false);
-    p.box(x0 - 0.004, vg, x1 + 0.004, vj + 0.004, 0.1, 0.012, oak);
-    p.pane(0, vj, (x0 + x1) / 2, 0.11, 0.148, 0.044, oak);
-    p.pane(0, vg, (x0 + x1) / 2 + 0.05, 0.08, 0.045, 0.04, oak);
+    p.box(x0, vh - 0.01, x1, vg, 0.018, 0.115, plaster);
+    p.box(x0, vh - 0.01, x1, vj, 0.14, wt - 0.14, plaster);
+    framing(p, 0, vj, x0, x1, 0.14, wt, 5, oak);
+    framing(p, 0, vg, x0, x1, 0.018, 0.13, 5, oak, false);
+    p.box(x0 - 0.004, vh - 0.016, x1 + 0.004, vj + 0.004, 0.128, 0.013, oak);
+    p.pane(0, vj, (x0 + x1) / 2, 0.12, 0.178, 0.05, oak);
+    p.pane(0, vg, (x0 + x1) / 2 + 0.05, 0.08, 0.04, 0.04, oak);
   }
-  framing(p, 0, vg, -0.15, 0.15, 0.018, 0.218, 4, oak, false);
-  p.pane(0, vg, 0.05, 0.12, 0.05, 0.13, oak);
-  for (const g of [-1, 1]) p.strut([g * 0.15, 0.15, vg + 0.012], [g * 0.055, 0.216, vj - 0.004], 0.006, oak);
-  framing(p, 1, b, v0, vg, 0.018, 0.218, 6, oak);
-  p.pane(1, b, -0.22, 0.09, 0.145, 0.042, oak);
-  p.pane(1, b, -0.06, 0.08, 0.05, 0.04, oak);
-  const rf = p.roof(a, v0, b, vj, 0.218, 0.175, tile, { kind: 'hip', ov: 0.03, trim: '#d0a078' });
+  // the open hall between them: one tall window, braces from the jettied ends up to the flying eaves plate
+  framing(p, 0, vh, -0.15, 0.15, 0.018, wt, 4, oak, false);
+  p.pane(0, vh, 0.055, 0.13, 0.04, 0.15, oak);
+  framing(p, 1, -0.15, vh, vj, 0.14, wt, 1, oak, false);
+  p.box(-0.15, vj - 0.016, 0.15, vj, wt - 0.016, 0.016, oak);
+  for (const g of [-1, 1]) p.strut([g * 0.148, 0.19, vj - 0.008], [g * 0.07, wt - 0.01, vj - 0.008], 0.007, oak);
+  framing(p, 1, b, v0, vh, 0.018, wt, 6, oak);
+  framing(p, 1, b, vh, vj, 0.14, wt, 2, oak, false);
+  p.pane(1, b, -0.24, 0.1, 0.178, 0.048, oak);
+  p.pane(1, b, -0.09, 0.09, 0.05, 0.045, oak);
+  const rise = 0.14, rf = p.roof(a, v0, b, vj, wt, rise, tile, { kind: 'hip', ridgeU: true, ov: 0.012, trim: '#d0a078' });
   rf.lay(0.3, 0.46, 0.2, 0.42, '#a5614a');
-  rf.lay(0.56, 0.66, 0.5, 0.7, '#7c4636');
-  // smoke gablets on the old hall ridge
-  for (const u of [-0.06, 0.12]) {
-    p.box(u - 0.03, -0.12, u + 0.03, -0.03, 0.31, 0.03, plaster);
-    p.roof(u - 0.03, -0.15, u + 0.03, -0.03, 0.34, 0.035, tile, { ridgeU: false, wall: oak, trim: '#d0a078', ov: 0.01 });
+  rf.lay(0.56, 0.66, 0.5, 0.7, '#8a4d3a');
+  // smoke gablets: a small louvred gable where each hip meets the ridge
+  const vm = (v0 + vj) / 2, run = ((vj - v0) / 2) * (p.kv / p.ku), yr = wt + rise + 0.016, k = 0.34;
+  for (const g of [-1, 1]) {
+    const ur = (g > 0 ? b : a) - g * run, ue = ur + g * run * k, hv = ((vj - v0) / 2) * k, yl = yr - rise * k;
+    const A: P3 = [ue, yl, vm + hv], B: P3 = [ue, yl, vm - hv], T: P3 = [ue, yr, vm], Q: P3 = [ur, yr, vm];
+    if (g > 0) p.tri(A, B, T, '#4a3428');
+    else p.tri(B, A, T, '#4a3428');
+    if (g > 0) p.tri(A, T, Q, tile);
+    else p.tri(Q, T, A, tile);
+    if (g > 0) p.tri(B, Q, T, tile);
+    else p.tri(Q, B, T, tile);
+    p.strut(A, T, 0.0035, '#7c4636');
+    p.strut(B, T, 0.0035, '#7c4636');
   }
-  p.stack(-0.17, -0.15, 0.3, 0.16, '#a4523c', 0.05);
-  p.entry(vg, -0.1, '#4a3324', 0.01);
-  p.pave(-0.14, vg, -0.06, 0.47, '#c9b48a');
+  p.stack(-0.17, -0.15, 0.32, 0.16, '#a4523c', 0.05);
+  p.entry(vh, -0.08, '#4a3324', 0.016);
+  p.pave(-0.12, vg + 0.012, -0.04, 0.47, '#c9b48a');
   p.hedge(-0.45, 0.38, -0.2, 0.42, 0.045);
   p.hedge(0, 0.38, 0.45, 0.42, 0.045);
   p.beds(0.08, 0.18, 0.42, 0.33, 3);
@@ -545,12 +559,13 @@ const buildWealden = keepColours((lot: Lot): void => {
 const buildDartmoorLonghouse = keepColours((lot: Lot): void => {
   const p = pen(lot, 1);
   p.yard('#7f9a4a');
-  const gran = '#a39b8c', thatch = '#c7a558';
+  const gran = '#a39b8c', thatch = '#a8946a';
   p.pave(-0.1, 0.02, 0.47, 0.34, '#b5a07a');
   p.box(-0.45, -0.32, 0.02, 0.02, 0, 0.155, gran);
-  p.box(0.02, -0.3, 0.45, 0, 0, 0.105, shade(rgb(gran), 0.92));
-  p.roof(-0.45, -0.32, 0.02, 0.02, 0.155, 0.19, thatch, { kind: 'hip', ridgeU: true, ov: 0.04, trim: '#9b7d3e' });
-  p.roof(0.03, -0.3, 0.45, 0, 0.105, 0.17, shade(rgb(thatch), 0.9), { kind: 'hip', ridgeU: true, ov: 0.036, trim: '#8c7038' });
+  p.box(0.02, -0.3, 0.45, -0.005, 0, 0.13, shade(rgb(gran), 0.92));
+  // one long range: the byre thatch starts inside the house and runs out of its gable, hipped only at the far end
+  p.roof(-0.45, -0.32, 0.02, 0.02, 0.155, 0.17, thatch, { ridgeU: true, ov: 0.018, wall: shade(rgb(thatch), 0.8), trim: '#978460' });
+  p.roof(-0.2, -0.3, 0.45, -0.005, 0.13, 0.168, shade(rgb(thatch), 0.94), { kind: 'hip', ridgeU: true, ov: 0.016, trim: '#7f6e4a' });
   for (const u of [-0.36, -0.21]) {
     p.pane(0, 0.02, u, 0.075, 0.03, 0.036, '#d9d2c0');
     p.pane(0, 0.02, u, 0.065, 0.1, 0.032, '#d9d2c0');
@@ -561,11 +576,11 @@ const buildDartmoorLonghouse = keepColours((lot: Lot): void => {
   p.arch(0, 0.12, -0.035, 0.062, 0, 0.075, '#3f3128');
   p.lantern(0.02, 0.135, 0.07);
   // byre: wide low door, slit vents, dung channel
-  p.panel(0, 0, 0.14, 0.22, 0, 0.066, '#6b4a30');
-  for (const u of [0.28, 0.34, 0.4]) p.panel(0, 0, u - 0.007, u + 0.007, 0.035, 0.075, '#38302a');
+  p.panel(0, -0.005, 0.14, 0.22, 0, 0.074, '#6b4a30');
+  for (const u of [0.28, 0.34, 0.4]) p.panel(0, -0.005, u - 0.007, u + 0.007, 0.035, 0.08, '#38302a');
   p.panel(1, 0.45, -0.18, -0.12, 0.05, 0.085, '#38302a');
-  p.stack(-0.38, -0.15, 0.2, 0.17, '#938b7d', 0.056);
-  p.stack(-0.07, -0.15, 0.27, 0.14, '#938b7d', 0.052);
+  p.stack(-0.4, -0.15, 0.2, 0.17, '#938b7d', 0.056);
+  p.stack(-0.04, -0.15, 0.27, 0.12, '#938b7d', 0.052);
   // granite yard walls, hay, trough
   p.fence(0.47, 0.03, 0.47, 0.35, 0.045, '#8f887a', 0.022);
   p.fence(0.1, 0.35, 0.47, 0.35, 0.045, '#8f887a', 0.022);
@@ -579,17 +594,18 @@ const buildDartmoorLonghouse = keepColours((lot: Lot): void => {
   p.trees([[-0.41, -0.41, 0.5], [0.4, -0.4, 0.42]]);
 });
 
-/** Tall catenary earth shell: stacked rings narrowing to a small smoke opening, with rows of raised ribs. */
+/** Tall catenary earth shell: stacked rings narrowing to a small smoke opening, with raised ribs running unbroken from foot to crown. */
 function earthShell(p: Pen, u: number, v: number, r: number, h: number, col: string): void {
   const n = 12, st = 7, q = (t: number): number => r * (1 - Math.pow(t, 2.1) * 0.9);
   for (let i = 0; i < st; i++) p.prism(ngon(n, q(i / st), undefined, u, v), (h * i) / st, (h * (i + 1)) / st, col, '#4a372a', ngon(n, q((i + 1) / st), undefined, u, v));
   p.cyl(u, v, h - 0.004, r * 0.14, 0.014, shade(rgb(col), 1.15), r * 0.14, '#3a2d24', 8);
+  // ribs sit on the corners of the shell, so each one is a single straight groove line up the wall
   detail(p.f, () => {
-    for (let k = 1; k < st - 1; k++) {
-      for (let i = 0; i < n; i++) {
-        const a = ((i + (k % 2) * 0.5) / n) * Math.PI * 2, t0 = (k - 0.3) / st, t1 = (k + 0.7) / st;
-        const c = Math.cos(a), d = Math.sin(a);
-        p.strut([u + c * q(t0), h * t0, v + d * q(t0)], [u + c * q(t1), h * t1, v + d * q(t1)], 0.005, shade(rgb(col), 1.12));
+    for (let i = 0; i < n; i++) {
+      const a = Math.PI / n + (i / n) * Math.PI * 2, c = Math.cos(a), d = Math.sin(a);
+      for (let k = 0; k < st - 1; k++) {
+        const t0 = k / st, t1 = (k + 1.04) / st;
+        p.strut([u + c * q(t0), h * t0, v + d * q(t0)], [u + c * q(t1), h * t1, v + d * q(t1)], 0.0065, shade(rgb(col), 1.16));
       }
     }
   });
@@ -603,11 +619,13 @@ const buildMusgum = keepColours((lot: Lot): void => {
   const huts: [number, number, number, number][] = [[-0.25, -0.24, 0.17, 0.42], [0.2, -0.28, 0.15, 0.36], [0.32, 0.06, 0.12, 0.28], [-0.35, 0.12, 0.105, 0.24]];
   huts.forEach(([u, v, r, h], i) => {
     earthShell(p, u, v, r, h, cl[i % 3]);
-    // moulded keyhole doorway
-    const e = v + r + 0.012;
-    p.box(u - 0.045, v + r * 0.5, u + 0.045, e, 0, 0.105, shade(rgb(cl[i % 3]), 1.1));
-    p.arch(0, e, u, 0.05, 0.004, 0.085, '#3a2a20');
-    p.lantern(u + 0.036, e + 0.014, 0.06);
+    // keyhole doorway in a round-topped moulding: narrow to the knee, wide at the shoulder
+    const e = v + r + 0.012, md = shade(rgb(cl[i % 3]), 1.14);
+    p.box(u - 0.045, v + r * 0.5, u + 0.045, e, 0, 0.082, md);
+    p.vault(u - 0.045, v + r * 0.4, u + 0.045, e, 0.082, 0.05, md, md, 'v', 8);
+    p.panel(0, e, u - 0.013, u + 0.013, 0.002, 0.06, '#2e2019', 0.006);
+    p.arch(0, e, u, 0.056, 0.05, 0.068, '#2e2019', false, 0.007);
+    p.lantern(u + 0.058, e + 0.01, 0.05);
   });
   const w = '#b57a4c';
   p.fence(-0.44, 0.24, -0.44, -0.38, 0.06, w, 0.02);
@@ -625,7 +643,7 @@ const buildMusgum = keepColours((lot: Lot): void => {
   p.trees([[-0.36, 0.34, 0.5]]);
 });
 
-/** 3. Samoan fale: open oval house on a stone platform, ring of posts, high rounded thatch, woven blinds let down on the weather side. */
+/** 3. Samoan fale afolau (long house): open oval house on a stone platform, ring of posts, high rounded thatch, woven blinds let down on the weather side. */
 const buildFale = keepColours((lot: Lot): void => {
   const p = pen(lot, 3);
   p.yard('#6fae4c');
@@ -651,9 +669,12 @@ const buildFale = keepColours((lot: Lot): void => {
     const [a, b, h] = prof[i], [c, d, g] = prof[i + 1];
     p.prism(ngon(20, a, b, 0, cv), y1 + 0.02 + h, y1 + 0.02 + g, shade(rgb(rf), 0.94 + i * 0.07), '#8f6f3a', ngon(20, c, d, 0, cv));
   }
-  p.box(-0.17, cv - 0.022, 0.17, cv + 0.022, y1 + 0.25, 0.018, '#8a6a38');
-  p.lantern(-0.12, cv + 0.02, y1 - 0.03);
-  p.lantern(0.14, cv + 0.06, y1 - 0.03);
+  // rounded crown and a low thatch ridge cap
+  p.prism(ngon(20, 0.16, 0.045, 0, cv), y1 + 0.255, y1 + 0.268, shade(rgb(rf), 1.12), '#a5823f', ngon(20, 0.13, 0.024, 0, cv));
+  p.vault(-0.13, cv - 0.024, 0.13, cv + 0.024, y1 + 0.266, 0.018, '#a5823f', '#a5823f', 'u', 6);
+  // lanterns hang from the eave between the front posts, where they show from the street
+  for (const u of [-0.24, -0.09, 0.09, 0.24, 0.34]) p.lantern(u, cv + 0.285 * Math.sqrt(1 - (u / 0.41) ** 2), y1 - 0.045);
+  p.lantern(0.085, 0.265, 0.03);
   detail(p.f, () => {
     p.box(-0.12, cv - 0.02, 0.02, cv + 0.08, y0, 0.006, '#d98a4a');
     p.box(0.08, cv - 0.06, 0.18, cv + 0.03, y0, 0.006, '#c9b06a');
@@ -681,23 +702,25 @@ export function palmTree(p: Pen, u: number, v: number, h: number): void {
   }
 }
 
-/** 4. Svaneti tower house (Georgian Caucasus): slim stone defence tower with a machicolated crown beside the broad two-storey family house. */
+/** 4. Svaneti tower house (Georgian Caucasus): slender tapering stone defence tower with a machicolated crown beside the broad two-storey house (machub below, darbazi above). */
 const buildSvanTower = keepColours((lot: Lot): void => {
   const p = pen(lot, 4);
   p.yard('#7d9c52');
   const st = '#9d9484', dk = '#5f6068';
-  const T: Pt2[] = ngon(4, 0.17, 0.17, 0.2, -0.22), T2 = ngon(4, 0.135, 0.135, 0.2, -0.22), C = ngon(4, 0.168, 0.168, 0.2, -0.22);
+  const tu = 0.2, tv = -0.22, slit = '#2e2924';
+  const T: Pt2[] = ngon(4, 0.122, 0.122, tu, tv), T2 = ngon(4, 0.092, 0.092, tu, tv), C = ngon(4, 0.12, 0.12, tu, tv), hw = 0.12 * Math.SQRT1_2;
   p.prism(T, 0, 0.6, st, st, T2);
   p.prism(T2, 0.6, 0.625, shade(rgb(st), 0.8), st, C);
   p.prism(C, 0.625, 0.7, shade(rgb(st), 1.06), dk);
-  p.roof(0.2 - 0.118, -0.22 - 0.118, 0.2 + 0.118, -0.22 + 0.118, 0.7, 0.07, dk, { ridgeU: true, ov: 0.012, wall: st });
-  p.arches(0, -0.22 + 0.119, 0.09, 0.31, 3, 0.635, 0.05, '#3a342e', 0.6);
-  for (const v of [-0.29, -0.22, -0.15]) p.arch(1, 0.2 + 0.119, v, 0.036, 0.635, 0.05, '#3a342e');
+  p.roof(tu - hw, tv - hw, tu + hw, tv + hw, 0.7, 0.06, dk, { ridgeU: true, ov: 0.012, wall: st });
+  p.arches(0, tv + hw + 0.001, tu - hw + 0.004, tu + hw - 0.004, 2, 0.635, 0.05, slit, 0.6);
+  for (const v of [-0.05, 0, 0.05]) p.arch(1, tu + hw + 0.001, tv + v, 0.03, 0.635, 0.05, slit);
   for (const y of [0.2, 0.34, 0.48]) {
-    p.pane(0, -0.22 + 0.117 - y * 0.034, 0.2, 0.022, y, 0.045, null, 0.012);
-    p.panel(1, 0.2 + 0.117 - y * 0.034, -0.228, -0.212, y, y + 0.045, '#38322c', 0.012);
+    const e = (0.122 - 0.05 * y) * Math.SQRT1_2;
+    p.panel(0, tv + e, tu - 0.008, tu + 0.008, y, y + 0.045, slit, 0.012);
+    p.panel(1, tu + e, tv - 0.008, tv + 0.008, y, y + 0.045, slit, 0.012);
   }
-  // machubi: broad low-gabled family house
+  // broad low-gabled house: machub below, darbazi above
   p.wall(-0.44, -0.3, 0.06, 0.1, 0, 2, '#aaa08e', { tr: '#7a6a55', dens: 6, h: 0.036, wf: 0.36, sides: FR, fh: 0.092 });
   p.roof(-0.44, -0.3, 0.06, 0.1, 0.196, 0.085, dk, { ridgeU: false, ov: 0.034, wall: '#aaa08e', trim: '#6a5a48' });
   p.balcony(0, -0.38, 0, 0.1, 0.098, 0.05, '#7a5636', '#8f6a44');
@@ -759,16 +782,22 @@ const buildTakienta = keepColours((lot: Lot): void => {
     [-0.27, cv + 0.13, 0.1, 0.24, 1], [0.27, cv + 0.13, 0.1, 0.24, 1], [-0.32, cv - 0.1, 0.09, 0.2, 0], [0.32, cv - 0.1, 0.09, 0.2, 0], [0, cv - 0.24, 0.11, 0.25, 1],
   ];
   rooms.forEach(([u, v, r, h, cap], i) => {
-    p.cyl(u, v, 0, r, h, i % 2 ? lt : mud, r * 0.92, '#c9925f', 12);
+    const k = i % 2 ? lt : mud;
     if (cap) {
+      // granary: a short round base swelling into an almost spherical store under its thatch
+      const pr: [number, number][] = [[0, 0.9], [0.3, 0.88], [0.45, 1.1], [0.64, 1.2], [0.84, 1.1], [1, 0.84]];
+      for (let q = 0; q < pr.length - 1; q++) p.cyl(u, v, h * pr[q][0], r * pr[q][1], h * (pr[q + 1][0] - pr[q][0]), k, r * pr[q + 1][1], undefined, 12);
       p.cyl(u, v, h - 0.012, r * 1.22, 0.13, '#c6a052', 0, undefined, 12);
       p.cyl(u, v, h + 0.1, 0.012, 0.03, '#9b7b3c', 0.006, undefined, 6);
-    } else p.cyl(u, v, h, r * 0.98, 0.014, lt, r * 0.98, '#8f5a38', 12);
+    } else {
+      p.cyl(u, v, 0, r, h, k, r * 0.92, '#c9925f', 12);
+      p.cyl(u, v, h, r * 0.98, 0.014, lt, r * 0.98, '#8f5a38', 12);
+    }
   });
   // front wall and doorway between the two towers, terrace parapet
   p.box(-0.19, cv + 0.12, 0.19, cv + 0.24, 0, 0.18, lt, '#c9925f');
   p.arch(0, cv + 0.24, 0, 0.075, 0, 0.1, '#33241c');
-  for (const u of [-0.11, 0.11]) p.pane(0, cv + 0.24, u, 0.022, 0.11, 0.026, '#dba67c');
+  for (const u of [-0.11, 0.11]) p.pane(0, cv + 0.24, u, 0.022, 0.11, 0.026, '#dba67c', 0.006, rgb('#3a271c'));
   p.box(-0.19, cv + 0.22, 0.19, cv + 0.242, 0.18, 0.02, '#d39a6c');
   detail(p.f, () => {
     for (let k = 0; k < 5; k++) p.panel(0, cv + 0.24, -0.18, -0.055, 0.02 + k * 0.016, 0.024 + k * 0.016, '#96583a', 0.005);
@@ -777,7 +806,8 @@ const buildTakienta = keepColours((lot: Lot): void => {
   p.lantern(0.055, cv + 0.256, 0.075);
   // notched-log ladder and terrace granary
   p.strut([0.19, 0, cv + 0.33], [0.13, 0.19, cv + 0.25], 0.009, '#d9b27a');
-  p.cyl(0.07, cv - 0.02, 0.17, 0.05, 0.06, lt, 0.055, undefined, 10);
+  p.cyl(0.07, cv - 0.02, 0.17, 0.04, 0.03, lt, 0.058, undefined, 10);
+  p.cyl(0.07, cv - 0.02, 0.2, 0.058, 0.03, lt, 0.044, undefined, 10);
   p.cyl(0.07, cv - 0.02, 0.23, 0.07, 0.065, '#d3ad5e', 0, undefined, 10);
   // baobab, millet plots
   p.cyl(-0.33, 0.32, 0, 0.042, 0.13, '#9c8468', 0.03, undefined, 9);
@@ -999,7 +1029,7 @@ const buildWaterTowerHouse = keepColours((lot: Lot): void => {
   p.trees([[-0.4, 0.36, 0.45], [-0.38, -0.36, 0.55], [0.41, -0.4, 0.5]]);
 });
 
-/** 12. Chiloé palafito (Castro, southern Chile): shingle-clad house on alerce stilts over the tide, bright paint, rounded and pointed shingle courses, boat tied up below. */
+/** 12. Chiloé palafito (Castro, southern Chile): alerce-shingled house on hardwood piles over the tide, bright paint, rounded and pointed shingle courses, boat tied up below. */
 const buildPalafito = keepColours((lot: Lot): void => {
   const p = pen(lot, 12);
   p.yard('#8a9a5a');
@@ -1255,12 +1285,16 @@ const buildGreenhouseHome = keepColours((lot: Lot): void => {
     p.dome(a, b, 0.075, 0.055, 0.07, '#4f9a3e', 8, 3);
   }
   p.box(-0.26, 0.09, 0.12, 0.15, 0.022, 0.02, '#8a6442', '#6fae4a');
-  // glazed shell: back slope and left gable glazed, near side shown as an open frame with alternate panes
-  const gl = p.c('#a9cfd8'), g = (A: P3, B: P3, C: P3, D: P3): void => p.f.quad(p.f.b.g, p.p(...A), p.p(...B), p.p(...C), p.p(...D), gl);
+  // glazed shell: roof and right gable top glazed, the lower front left open to show the cottage; at night the glass glows from the planting lights
+  const on = p.lit > 0, tints = ['#b4d6dc', '#a5ccd6', '#c3e0e2'].map((k) => dayGlassTint(p.c(k), WARM_LIT, on, 0.3));
+  let gi = 0;
+  const g = (A: P3, B: P3, C: P3, D: P3, e = 0): void => p.f.quad(p.f.b.g, p.p(...A), p.p(...B), p.p(...C), p.p(...D), tints[gi++ % 3], on ? e : 0);
   const n = p.by(7, 9), Y = 0.022 + eave;
   for (let i = 0; i < n; i++) {
     const a = u0 + ((u1 - u0) * i) / n, b = u0 + ((u1 - u0) * (i + 1)) / n;
-    if (i % 3 === 0) g([a, Y, v1], [b, Y, v1], [b, Y + rise * 0.5, (v1 + vm) / 2], [a, Y + rise * 0.5, (v1 + vm) / 2]);
+    const hm = Y + rise * 0.5, v2 = (v1 + vm) / 2;
+    g([a, hm, v2], [b, hm, v2], [b, Y + rise, vm], [a, Y + rise, vm], 2.14);
+    if (i % 3 === 0 || i === n - 1) g([a, Y, v1], [b, Y, v1], [b, hm, v2], [a, hm, v2], 2.14);
     g([b, Y, v0], [a, Y, v0], [a, Y + rise, vm], [b, Y + rise, vm]);
     g([a, Y, v0], [b, Y, v0], [b, Y + rise, vm], [a, Y + rise, vm]);
   }
@@ -1277,6 +1311,16 @@ const buildGreenhouseHome = keepColours((lot: Lot): void => {
       const v = v0 + ((v1 - v0) * k) / 6, h = rise * (1 - Math.abs(v - vm) / (v1 - vm));
       p.post(u, v, 0.022, eave + h, fr, 0.007);
     }
+    if (u > 0) {
+      // glazed gable top, one strip between each pair of uprights
+      const top = (v: number): number => Y + rise * (1 - Math.abs(v - vm) / (v1 - vm));
+      for (let k = 0; k < 6; k++) {
+        const va = v0 + ((v1 - v0) * k) / 6, vb = v0 + ((v1 - v0) * (k + 1)) / 6;
+        const P = p.p(u, Y, vb), Q = p.p(u, Y, va), S = p.p(u, top(va), va), T = p.p(u, top(vb), vb), c = tints[k % 3], e = on ? 2.14 : 0;
+        if (k < 5) p.f.tri(p.f.b.g, P, Q, T, c, e);
+        if (k > 0) p.f.tri(p.f.b.g, k < 5 ? T : P, Q, S, c, e);
+      }
+    }
     p.strut([u, 0.022 + eave * 0.5, v0], [u, 0.022 + eave * 0.5, v1], 0.004, fr);
     p.strut([u, Y, v0], [u, Y, v1], 0.005, fr);
   }
@@ -1284,7 +1328,7 @@ const buildGreenhouseHome = keepColours((lot: Lot): void => {
   p.beds(-0.44, 0.28, -0.12, 0.44, 3, ['#6fae4a', '#d9a03a', '#c8504a']);
   p.beds(0.12, 0.28, 0.3, 0.44, 3);
   p.trees([[0.4, 0.34, 0.45]]);
-  p.lantern(0.1, 0.225, 0.02);
+  for (const [u, v, y] of [[0.1, 0.225, 0.02], [0.27, 0.12, 0.09], [0.37, -0.02, 0.09], [-0.36, 0.17, 0.09], [0.16, 0.16, 0.04]] as const) p.lantern(u, v, y);
 });
 
 /** 19. Treehouse home: three timber pods hung round tall trunks at different heights, joined by rope bridges and a spiral stair. */
@@ -1292,7 +1336,7 @@ const buildTreehouse = keepColours((lot: Lot): void => {
   const p = pen(lot, 19);
   p.yard('#6a9a45');
   p.pave(-0.4, -0.38, 0.36, 0.34, '#8fae58');
-  const spots: [number, number, number, number][] = [[-0.22, -0.18, 0.2, 0.62], [0.24, -0.24, 0.3, 0.7], [0.12, 0.17, 0.14, 0.54]];
+  const spots: [number, number, number, number][] = [[-0.22, -0.18, 0.2, 0.62], [0.27, -0.27, 0.27, 0.67], [-0.03, 0.25, 0.16, 0.56]];
   spots.forEach(([u, v, y, h], i) => {
     p.cyl(u, v, 0, 0.042, h, '#7a5a40', 0.026, undefined, 9);
     for (const g of [-1, 1]) {
@@ -1321,24 +1365,29 @@ const buildTreehouse = keepColours((lot: Lot): void => {
       const q = 0.17 + (L - 0.34) * t;
       return [u0 + du * q - dv * s, y0 + (y1 - y0) * t - Math.sin(t * Math.PI) * 0.025 + 0.012 + up, v0 + dv * q + du * s];
     };
+    const w = 0.032, rope = '#f3e6c4';
     for (let i = 0; i < n; i++) {
-      p.quad(P(i / n, 0.022, 0), P((i + 1) / n, 0.022, 0), P((i + 1) / n, -0.022, 0), P(i / n, -0.022, 0), i % 2 ? '#b98a5a' : '#a87848');
-      p.quad(P(i / n, -0.022, -0.002), P((i + 1) / n, -0.022, -0.002), P((i + 1) / n, 0.022, -0.002), P(i / n, 0.022, -0.002), '#7a5434');
-      detail(p.f, () => {
-        for (const s of [-0.022, 0.022]) p.strut(P(i / n, s, 0.034), P((i + 1) / n, s, 0.034), 0.0025, '#e6d3a8');
-      });
+      const a = i / n, b = (i + 1) / n;
+      p.quad(P(a, w, 0), P(b, w, 0), P(b, -w, 0), P(a, -w, 0), i % 2 ? '#e2bd86' : '#cfa46c');
+      p.quad(P(a, -w, -0.004), P(b, -w, -0.004), P(b, w, -0.004), P(a, w, -0.004), '#7a5434');
+      for (const e of [-w, w]) {
+        p.strut(P(a, e, 0.046), P(b, e, 0.046), 0.0042, rope);
+        detail(p.f, () => p.strut(P(a, e, 0), P(a, e, 0.046), 0.0024, rope));
+      }
     }
   };
   bridge(0, 1);
   bridge(0, 2);
+  // the long span between the two front pods, facing the street corner
+  bridge(1, 2);
   // spiral stair up to the lowest pod
   for (let i = 0; i < 9; i++) {
     const a = 0.4 + i * 0.5, c = Math.cos(a), d = Math.sin(a);
-    p.strut([0.33, 0.012 + i * 0.016, 0.29], [0.33 + c * 0.07, 0.012 + i * 0.016, 0.29 + d * 0.07], 0.008, '#c79a68');
+    p.strut([0.21, 0.012 + i * 0.018, 0.34], [0.21 + c * 0.07, 0.012 + i * 0.018, 0.34 + d * 0.07], 0.008, '#c79a68');
   }
-  p.post(0.33, 0.29, 0, 0.2, '#7a5434', 0.012);
-  p.pave(-0.04, 0.34, 0.06, 0.47, '#cdb68c', 2);
-  p.cyl(-0.27, 0.27, 0, 0.055, 0.014, '#8f887a', 0.055, '#5a5048', 10);
+  p.post(0.21, 0.34, 0, 0.22, '#7a5434', 0.012);
+  p.pave(0.15, 0.39, 0.27, 0.47, '#cdb68c', 2);
+  p.cyl(-0.34, 0.24, 0, 0.055, 0.014, '#8f887a', 0.055, '#5a5048', 10);
   p.shrubs(-0.42, 0.42, -0.12, 0.42, 6, '#5fa04a', 0.03);
   p.shrubs(-0.42, -0.42, 0.42, -0.43, 8, '#4a8a3c', 0.032);
   p.trees([[-0.41, 0.12, 0.45], [0.42, 0.42, 0.36]]);
@@ -1470,32 +1519,35 @@ function steppedWall(p: Pen, u: number, t: number, v0: number, v1: number, y0: n
 const buildChesterRows = keepColours((lot: Lot): void => {
   const p = pen(lot, 22, TZ);
   p.yard('#b3a58c');
-  const n = p.by(3, 5, 7), ok = '#3f322a', pl = ['#f3ead2', '#f0dcae', '#efe2c8', '#e9cfa4'], rf = ['#8a4f3a', '#6f5a4c', '#9a5a40'];
-  const v0 = -0.42, v1 = 0.3;
+  const n = p.by(3, 5, 7), ok = '#3f322a', oak = '#a87c50', pl = ['#f3ead2', '#f0dcae', '#efe2c8', '#e9cfa4'], rf = ['#b06a4e', '#9c8470', '#bd7a56'];
+  const v0 = -0.42, v1 = 0.3, gd = 0.055, g0 = 0.105, g1 = 0.245;
   row(-0.45, 0.45, n, (i, a, b) => {
     const m = (a + b) / 2, w = b - a, wl = p.pick(pl, i), h2 = i % 2 ? 0.115 : 0.1;
     p.box(a, v0, b, v1, 0, 0.105, i % 2 ? '#a98f74' : '#96654c', '#a88c6a');
     p.pane(0, v1, m - w * 0.14, w * 0.5, 0.02, 0.058, ok);
     p.door(0, v1, b - w * 0.16, ['#3f6a55', '#8a3a34', '#33507a'][i % 3]);
-    p.box(a, v0, b, v1 - 0.1, 0.105, 0.105, wl);
-    p.pane(0, v1 - 0.1, m, w * 0.62, 0.125, 0.056, ok);
-    p.box(a - 0.001, v1 - 0.014, b + 0.001, v1 - 0.004, 0.135, 0.008, ok);
-    p.posts(a + 0.012, v1 - 0.009, b - 0.012, v1 - 0.009, 3, 0.105, 0.105, ok, 0.012);
+    // the covered walk: pale back wall, light oak posts and a slim rail so the shop windows behind it show
+    p.box(a, v0, b, v1 - gd, g0, g1 - g0, '#f6eeda');
+    p.pane(0, v1 - gd, m - w * 0.12, w * 0.5, g0 + 0.026, 0.066, oak);
+    p.door(0, v1 - gd, b - w * 0.18, ['#8a3a34', '#33507a', '#3f6a55'][i % 3], g0, 0.04, 0.085);
+    p.box(a - 0.001, v1 - 0.012, b + 0.001, v1 - 0.004, g0 + 0.034, 0.007, oak);
+    p.posts(a + 0.012, v1 - 0.009, b - 0.012, v1 - 0.009, 2, g0, g1 - g0, oak, 0.013);
     detail(p.f, () => {
-      for (let k = 1; k < 6; k++) p.post(a + (w * k) / 6, v1 - 0.009, 0.105, 0.03, ok, 0.005);
+      for (let k = 1; k < 6; k++) p.post(a + (w * k) / 6, v1 - 0.009, g0, 0.034, oak, 0.005);
     });
     const v2 = v1 + 0.012;
-    p.box(a + 0.002, v0, b - 0.002, v2, 0.21, h2, wl);
-    framing(p, 0, v2, a + 0.002, b - 0.002, 0.21, 0.21 + h2, 4, ok);
-    p.pane(0, v2, m, w * 0.42, 0.235, 0.05, ok, 0.008);
-    p.roof(a + 0.002, v0, b - 0.002, v2, 0.21 + h2, 0.13 + (i % 3) * 0.02, rf[i % 3], { ridgeU: false, wall: wl, trim: ok, ov: 0.008 });
-    p.pane(0, v2, m, w * 0.18, 0.225 + h2, 0.04, ok, 0.008);
-    detail(p.f, () => p.panel(0, v2, m - w * 0.3, m + w * 0.3, 0.216 + h2, 0.223 + h2, ok, 0.004));
-    p.lantern(b - 0.02, v1 - 0.02, 0.18);
-    if (i % 2 === 0) p.stack(a + 0.03, -0.26, 0.27 + h2, 0.15, '#96543e', 0.04);
+    p.box(a + 0.002, v0, b - 0.002, v2, g1, h2, wl);
+    framing(p, 0, v2, a + 0.002, b - 0.002, g1, g1 + h2, 3, ok);
+    p.pane(0, v2, m, w * 0.42, g1 + 0.025, 0.05, ok, 0.008);
+    p.roof(a + 0.002, v0, b - 0.002, v2, g1 + h2, 0.12 + (i % 3) * 0.02, rf[i % 3], { ridgeU: false, wall: wl, trim: ok, ov: 0.008 });
+    p.pane(0, v2, m, w * 0.18, g1 + 0.015 + h2, 0.04, ok, 0.008);
+    detail(p.f, () => p.panel(0, v2, m - w * 0.3, m + w * 0.3, g1 + 0.006 + h2, g1 + 0.013 + h2, ok, 0.004));
+    p.lantern(b - 0.02, v1 + 0.006, g1 - 0.03);
+    if (i % 2 === 0) p.stack(a + 0.03, -0.26, 0.3 + h2, 0.15, '#96543e', 0.04);
     if (i === n - 1) {
-      framing(p, 1, b - 0.002, v0, v2, 0.21, 0.21 + h2, 8, ok);
-      p.win(a, v0, b - 0.002, v2, [1], [0.24], { tr: ok, dens: 5 });
+      framing(p, 1, b - 0.002, v0, v2, g1, g1 + h2, 8, ok);
+      p.win(a, v0, b - 0.002, v2, [1], [g1 + 0.03], { tr: ok, dens: 5 });
+      p.win(a, v0, b, v1 - gd, [1], [g0 + 0.04], { tr: oak, dens: 4 });
       p.win(a, v0, b, v1, [1], [0.035], { tr: ok, dens: 4 });
     }
   });
@@ -1664,45 +1716,54 @@ const buildGatehouseLane = keepColours((lot: Lot): void => {
   p.trees([[-0.32, 0.32, 0.42], [0.32, 0.32, 0.42]]);
 });
 
-/** 27. Newar brick row (Kathmandu Valley): dark red brick, carved timber windows, tile roofs with deep eaves propped on slanted struts, brick-paved court. */
+/** 27. Newar brick row (Kathmandu Valley): warm red brick, carved timber windows, tile roofs with deep eaves propped on slanted struts, stone-paved court. */
 const buildNewarRow = keepColours((lot: Lot): void => {
   const p = pen(lot, 27, TZ);
-  p.yard('#b0755a');
-  const br = ['#a8452f', '#9a3f2c', '#b5533a'], wd = '#4a2f22', tl = '#a5583c', n = p.by(3, 4, 6), v0 = -0.4, v1 = 0.04;
+  p.yard('#c9b89c');
+  const br = ['#d68e74', '#cb8068', '#dd9a7e'], wd = '#55382a', sill = '#efdcbc', lat = rgb('#5a4a42'), tl = '#7f6150', n = p.by(3, 4, 6), v0 = -0.4, v1 = 0.04;
   row(-0.42, 0.42, n, (i, a, b) => {
-    const m = (a + b) / 2, w = b - a, fl = 3 + ((i + 1) % 2) * p.by(0, 1), H = fl * 0.098 + 0.02;
+    const m = (a + b) / 2, w = b - a, fl = 3 + ((i + 1) % 2) * p.by(0, 1), fh = 0.108, H = fl * fh + 0.03;
     p.box(a, v0, b, v1, 0, H, br[i % 3]);
-    p.box(a - 0.001, v1 - 0.002, b + 0.001, v1 + 0.008, 0.098, 0.009, '#d8a078');
-    p.posts(a + 0.02, v1 + 0.02, b - 0.02, v1 + 0.02, 4, 0, 0.09, wd, 0.011);
-    p.box(a + 0.01, v1, b - 0.01, v1 + 0.03, 0.09, 0.011, wd);
+    p.box(a - 0.001, v1 - 0.002, b + 0.001, v1 + 0.008, fh, 0.009, sill);
+    p.posts(a + 0.02, v1 + 0.02, b - 0.02, v1 + 0.02, 3, 0, 0.098, wd, 0.011);
+    p.box(a + 0.01, v1, b - 0.01, v1 + 0.026, 0.098, 0.01, wd);
     p.door(0, v1, m + w * 0.24, wd);
-    p.pane(0, v1, m - w * 0.12, w * 0.3, 0.025, 0.045, wd);
+    p.pane(0, v1, m - w * 0.12, w * 0.3, 0.025, 0.05, wd);
     for (let k = 1; k < fl; k++) {
-      const y = k * 0.098 + 0.03, top = k === fl - 1;
+      const y = k * fh + 0.026, top = k === fl - 1;
       if (top) {
         // continuous carved top-floor window leaning out
-        p.box(m - w * 0.38, v1, m + w * 0.38, v1 + 0.024, y - 0.008, 0.066, wd);
-        for (let q = 0; q < 3; q++) p.pane(0, v1 + 0.024, m + (q - 1) * w * 0.24, w * 0.16, y + 0.004, 0.038, '#7a4f36');
+        p.box(m - w * 0.42, v1, m + w * 0.42, v1 + 0.03, y - 0.01, 0.078, wd);
+        p.box(m - w * 0.45, v1 - 0.006, m + w * 0.45, v1 + 0.036, y - 0.018, 0.01, sill);
+        for (let q = 0; q < 3; q++) p.pane(0, v1 + 0.03, m + (q - 1) * w * 0.27, w * 0.18, y + 0.004, 0.048, '#b07a4e', 0.006, lat);
       } else {
-        p.box(m - w * 0.16, v1, m + w * 0.16, v1 + 0.012, y - 0.01, 0.068, wd);
-        p.pane(0, v1 + 0.012, m, w * 0.2, y, 0.044, '#7a4f36');
-        for (const s of [-1, 1]) p.pane(0, v1, m + s * w * 0.34, w * 0.1, y + 0.004, 0.036, wd);
+        p.box(m - w * 0.25, v1, m + w * 0.25, v1 + 0.018, y - 0.008, 0.074, wd);
+        p.box(m - w * 0.31, v1 - 0.006, m + w * 0.31, v1 + 0.023, y - 0.016, 0.01, sill);
+        p.pane(0, v1 + 0.018, m, w * 0.34, y + 0.004, 0.048, '#b07a4e', 0.006, lat);
+        for (const s of [-1, 1]) p.pane(0, v1, m + s * w * 0.4, w * 0.09, y + 0.006, 0.036, wd, 0.006, lat);
       }
     }
-    p.roof(a - (i ? 0 : 0.03), v0 - 0.03, b + (i === n - 1 ? 0.03 : 0), v1 + 0.06, H + 0.012 + (i % 2) * 0.004, 0.13, tl, { ridgeU: true, wall: br[i % 3], trim: wd, ov: 0.012 });
-    for (const q of [0.12, 0.5, 0.88]) p.strut([a + w * q, H - 0.055, v1 + 0.004], [a + w * q, H + 0.008, v1 + 0.062], 0.0055, '#7a4a30');
+    p.roof(a - (i ? 0 : 0.03), v0 - 0.03, b + (i === n - 1 ? 0.03 : 0), v1 + 0.048, H + 0.012 + (i % 2) * 0.004, 0.11, tl, { ridgeU: true, wall: br[i % 3], trim: wd, ov: 0.01 });
+    for (const q of [0.05, 0.5, 0.95]) p.strut([a + w * q, H - 0.05, v1 + 0.004], [a + w * q, H + 0.008, v1 + 0.05], 0.005, '#9a6a44');
     if (i === n - 1) {
-      for (let k = 1; k < fl; k++) for (const v of [-0.28, -0.12]) p.pane(1, b, v, 0.05, k * 0.098 + 0.03, 0.044, wd);
-      for (const v of [-0.34, -0.18, -0.02]) p.strut([b + 0.004, H - 0.055, v], [b + 0.034, H + 0.006, v], 0.0055, '#7a4a30');
+      p.box(b - 0.002, v0 + 0.004, b + 0.006, v1 - 0.004, fh, 0.009, sill);
+      for (let k = 1; k < fl; k++) {
+        for (const v of [-0.3, -0.18, -0.06]) {
+          p.box(b, v - 0.034, b + 0.012, v + 0.034, k * fh + 0.018, 0.072, wd);
+          p.box(b - 0.006, v - 0.042, b + 0.016, v + 0.042, k * fh + 0.01, 0.009, sill);
+          p.pane(1, b + 0.012, v, 0.046, k * fh + 0.03, 0.048, '#b07a4e', 0.006, lat);
+        }
+      }
+      for (const v of [-0.37, -0.24, -0.12, 0]) p.strut([b + 0.004, H - 0.05, v], [b + 0.034, H + 0.006, v], 0.005, '#9a6a44');
     }
   });
-  // brick court with herringbone bands, well, drying mats of chillies and grain, low side range
-  p.pave(-0.44, 0.09, 0.44, 0.45, '#bf8464');
-  p.pave(-0.4, 0.2, 0.4, 0.22, '#a5664a', 2);
-  p.pave(-0.4, 0.34, 0.4, 0.36, '#a5664a', 2);
+  // stone-paved court with brick bands, well, drying mats of chillies and grain, low side range
+  p.pave(-0.44, 0.09, 0.44, 0.45, '#ddd0b6');
+  p.pave(-0.4, 0.2, 0.4, 0.22, '#c08a6a', 2);
+  p.pave(-0.4, 0.34, 0.4, 0.36, '#c08a6a', 2);
   p.box(-0.45, 0.12, -0.28, 0.42, 0, 0.11, br[1]);
   p.roof(-0.45, 0.12, -0.28, 0.42, 0.11, 0.075, tl, { ridgeU: false, wall: br[1], trim: wd, ov: 0.022 });
-  for (const v of [0.18, 0.27, 0.36]) p.pane(1, -0.28, v, 0.05, 0.03, 0.05, wd);
+  for (const v of [0.18, 0.27, 0.36]) p.pane(1, -0.28, v, 0.05, 0.03, 0.05, wd, 0.006, lat);
   p.cyl(0.02, 0.28, 0, 0.055, 0.035, '#c98f6c', 0.055, '#3f6f7a', 10);
   p.lantern(0.0, 0.085, 0.075);
   detail(p.f, () => {
@@ -1891,39 +1952,52 @@ const buildCollieryRow = keepColours((lot: Lot): void => {
   p.trees([[0.4, 0.24, 0.32], [-0.1, 0.24, 0.3]]);
 });
 
-/** 32. Three-decker row (New England mill towns): separate wooden houses three flats high, each with full-width porches stacked on the front under a bracketed flat roof. */
+/** 32. Three-decker row (New England mill towns): separate wooden houses three flats high, each with a stack of bay windows beside a stack of porches under a bracketed flat roof. */
 const buildTripleDecker = keepColours((lot: Lot): void => {
   const p = pen(lot, 32, TZ);
   p.yard('#83a85a');
   const n = p.by(3, 4, 6), cs = ['#d9b04a', '#7fa8a0', '#c8694a', '#8fb06a', '#6f92b8', '#d9a08a'], wh = '#f6f0e0', fl = 3, fh = 0.112;
   row(-0.46, 0.46, n, (i, a0, b0) => {
-    const g = (b0 - a0) * 0.12, a = a0 + g, b = b0 - g, w = b - a, m = (a + b) / 2, c = cs[i % 6], v0 = -0.42, v1 = 0.12, H = fl * fh + 0.02;
+    const g = (b0 - a0) * 0.12, a = a0 + g, b = b0 - g, w = b - a, m = (a + b) / 2, c = cs[i % 6], v0 = -0.34, v1 = 0.12, H = fl * fh + 0.02;
     p.box(a, v0, b, v1, 0, H, c, '#8a857c');
     p.win(a, v0, b, v1, [1, 3], [0.045, 0.045 + fh, 0.045 + 2 * fh], { tr: wh, dens: 6, h: 0.054, wf: 0.4 });
     detail(p.f, () => {
       for (let k = 1; k < 12; k++) p.panel(1, b, v0 + 0.004, v1 - 0.004, k * 0.029, k * 0.029 + 0.003, shade(rgb(c), 0.8), 0.002);
     });
+    // left half: a coloured bay with panes on its front and side; right half: open porches one above another
+    const x = m - w * 0.02, bv = v1 + 0.05, pv = v1 + 0.045;
+    p.box(a, v1, x, bv, 0, H, shade(rgb(c), 1.08));
     for (let k = 0; k < fl; k++) {
       const y = k * fh + 0.016;
-      p.box(a, v1, b, v1 + 0.095, y - 0.012, 0.014, wh, '#a8896a');
-      p.posts(a + 0.01, v1 + 0.086, b - 0.01, v1 + 0.086, 3, y, fh - 0.012, wh, 0.013);
-      p.box(a, v1 + 0.082, b, v1 + 0.09, y + 0.026, 0.006, wh);
+      p.pane(0, bv, (a + x) / 2, w * 0.34, y + 0.026, 0.062, wh);
+      p.pane(1, x, v1 + 0.024, 0.026, y + 0.03, 0.054, wh);
+      if (k) p.box(a - 0.003, v1 - 0.006, x + 0.003, bv + 0.004, y - 0.012, 0.01, wh);
+      p.box(x, v1, b, pv, y - 0.012, 0.012, wh, '#c9a67c');
+      p.post(b - 0.008, pv - 0.006, y, fh - 0.012, wh, 0.013);
+      p.box(x, pv - 0.009, b, pv - 0.003, y + 0.028, 0.006, wh);
       detail(p.f, () => {
-        const q = 9;
-        for (let j = 1; j < q; j++) p.post(a + (w * j) / q, v1 + 0.086, y, 0.028, wh, 0.004);
+        for (let j = 1; j < 4; j++) p.post(x + ((b - x) * j) / 4, pv - 0.006, y, 0.028, wh, 0.004);
       });
-      p.pane(0, v1, m - w * 0.16, w * 0.42, y + 0.022, 0.056, wh);
-      p.door(0, v1, m + w * 0.3, ['#8a3a30', '#3f5f7a', '#4a6a4a'][k], y, 0.04, 0.074);
+      p.door(0, v1, x + w * 0.16, ['#8a3a30', '#3f5f7a', '#4a6a4a'][(k + i) % 3], y, 0.04, 0.08);
+      p.pane(0, v1, b - w * 0.12, w * 0.14, y + 0.03, 0.054, wh);
     }
-    p.lantern(m + w * 0.12, v1 + 0.02, 0.085);
-    p.box(a - 0.012, v0 - 0.01, b + 0.012, v1 + 0.107, H, 0.014, wh);
-    p.box(a - 0.018, v0 - 0.016, b + 0.018, v1 + 0.117, H + 0.014, 0.014, wh, ['#8a857c', '#b8aea0', '#77706a'][i % 3]);
+    p.lantern(b - w * 0.04, pv + 0.006, 0.08);
+    p.box(a - 0.01, v0 - 0.01, b + 0.01, bv + 0.01, H, 0.014, wh);
+    p.box(a - 0.015, v0 - 0.015, b + 0.015, bv + 0.016, H + 0.014, 0.012, wh);
+    // roof: tar field inside the white cornice, hatch, skylight, drying deck
+    const rt = H + 0.026;
+    p.box(a + 0.004, v0 + 0.004, b - 0.004, bv - 0.004, rt, 0.004, ['#8f8a86', '#a59a8c', '#84888c'][i % 3]);
     detail(p.f, () => {
-      for (let j = 0; j < 6; j++) p.box(a + (w * (j + 0.4)) / 6, v1 + 0.107, a + (w * (j + 0.6)) / 6, v1 + 0.114, H - 0.012, 0.026, wh);
+      for (let j = 0; j < 6; j++) p.box(a + (w * (j + 0.4)) / 6, bv + 0.01, a + (w * (j + 0.6)) / 6, bv + 0.015, H - 0.012, 0.026, wh);
     });
-    p.box(m - 0.03, -0.3, m + 0.05, -0.2, H + 0.028, 0.04, c, '#b8b2a6');
-    p.stack(a + 0.045, -0.12, H + 0.028, 0.06, '#a4523c', 0.036);
-    for (let k = 0; k < 2; k++) p.box(m + w * 0.16, v1 + 0.095, m + w * 0.44, v1 + 0.13 - k * 0.018, k * 0.008, 0.008, '#b8b0a0');
+    p.box(m - 0.035, -0.29, m + 0.045, -0.2, rt + 0.004, 0.05, c, '#d8d0c0');
+    p.box(a + 0.02, -0.11, b - 0.02, 0.05, rt + 0.004, 0.008, '#a87c50', i % 2 ? '#c9a070' : '#b98e62');
+    if (i % 2) p.laundry(a + 0.03, b - 0.03, -0.03, rt + 0.012);
+    else p.parasol(m, -0.03, ['#d8583a', '#e8c04a', '#3f8a9a'][i % 3], rt + 0.012);
+    p.stack(a + 0.03, -0.155, rt + 0.004, 0.06, '#a4523c', 0.036);
+    for (let k = 0; k < 2; k++) p.box(x + w * 0.04, pv, x + w * 0.3, pv + 0.036 - k * 0.018, k * 0.008, 0.008, '#b8b0a0');
+    if (i % 2 === 0) p.tree(m, -0.41, 0.4);
+    else p.box(m - 0.05, -0.45, m + 0.05, -0.38, 0, 0.07, '#8f7a5c', '#6f655a');
     p.pave(m + w * 0.2, v1 + 0.13, m + w * 0.4, 0.46, '#cfc6b4');
     p.fence(a0 + 0.006, 0.4, m + w * 0.18, 0.4, 0.03, '#5a6066', 0.005);
     if (i % 2) p.car(a - g, -0.2, false, i);
@@ -2037,7 +2111,7 @@ const buildFlatironHouses = keepColours((lot: Lot): void => {
     for (const g of [0, 1]) {
       const t0 = i / n, t1 = (i + 1) / n, F0 = L(g ? C : A, B, t0), F1 = L(g ? C : A, B, t1), S0 = L(S, B, t0 * 0.98), S1 = L(S, B, t1 * 0.98);
       const ring: Pt2[] = g ? [F1, F0, S0, S1] : [F0, F1, S1, S0];
-      const c = cs[(i * 2 + g) % 6], h = fl * 0.104 + 0.02 + ((i + g) % 2) * 0.022, e = g ? 0 : 0;
+      const c = cs[(i * 2 + g) % 6], h = fl * 0.104 + 0.026, e = 0;
       p.prism(ring, 0, h, c, '#8f8880');
       // cornice and coloured shopfront/ground band on the street edge only
       const du = F1[0] - F0[0], dv = F1[1] - F0[1], q = Math.hypot(du, dv), nx = (g ? 1 : -1) * dv / q, nz = (g ? -1 : 1) * du / q;
@@ -2049,8 +2123,15 @@ const buildFlatironHouses = keepColours((lot: Lot): void => {
       lip(h, 0.024, 0.016, wh);
       lip(0.092, 0.01, 0.01, wh);
       for (let k = 0; k < fl; k++) p.ringPanes(ring, k * 0.104 + (k ? 0.034 : 0.02), k ? 0.052 : 0.058, 2, k ? 0.46 : 0.62, (j) => j !== e);
-      const cu = ring.reduce((t, P) => t + P[0], 0) / 4, cv = ring.reduce((t, P) => t + P[1], 0) / 4;
-      p.prism(ring.map(([u, v]): Pt2 => [cu + (u - cu) * 0.93, cv + (v - cv) * 0.93]), h, h + 0.085, ['#5f6f7a', '#6f5a55', '#55707a'][(i + g) % 3], '#a39c90', ring.map(([u, v]): Pt2 => [cu + (u - cu) * 0.6, cv + (v - cv) * 0.6]));
+      // one slate mansard running the length of the wedge, cut by thin pale party walls
+      const sp = (P: Pt2, d: number): Pt2 => [P[0] - nx * d, P[1] - nz * d];
+      const lo: Pt2[] = g ? [sp(F1, 0.008), sp(F0, 0.008), S0, S1] : [sp(F0, 0.008), sp(F1, 0.008), S1, S0];
+      const hiF = (P: Pt2, Q: Pt2): Pt2 => L(P, Q, 0.3);
+      const hi: Pt2[] = g ? [hiF(F1, S1), hiF(F0, S0), S0, S1] : [hiF(F0, S0), hiF(F1, S1), S1, S0];
+      p.prism(lo, h, h + 0.075, '#5f7180', '#8d99a2', hi);
+      const dl = Math.hypot(F1[0] - F0[0], F1[1] - F0[1]), wx = ((F1[0] - F0[0]) / dl) * 0.007, wz = ((F1[1] - F0[1]) / dl) * 0.007;
+      const F = sp(F0, 0.004), pw: Pt2[] = [[F[0] - wx, F[1] - wz], [F[0] + wx, F[1] + wz], [S0[0] + wx, S0[1] + wz], [S0[0] - wx, S0[1] - wz]];
+      p.prism(g ? [pw[1], pw[0], pw[3], pw[2]] : pw, h - 0.004, h + 0.09, '#e6dcc6', '#f2ead8');
       p.stack(S0[0] * 0.5 + S1[0] * 0.5, S0[1] * 0.5 + S1[1] * 0.5, h, 0.12, '#a0563f', 0.036);
     }
   }
@@ -2070,7 +2151,19 @@ const buildFlatironHouses = keepColours((lot: Lot): void => {
   p.pave(0.42, -0.47, 0.475, 0.42, '#7c766c', 2);
   p.pave(-0.47, -0.47, -0.22, -0.02, '#7fae52');
   p.shrubs(-0.44, -0.06, -0.28, -0.1, 4, '#c85a72');
-  p.trees([[-0.38, -0.36, 0.5], [-0.24, 0.34, 0.38], [0.34, -0.22, 0.38]]);
+  p.tree(-0.38, -0.36, 0.5);
+  // both pavements: planted strip along the kerb, street trees, cafe tables under the shopfronts
+  p.pave(-0.46, 0.22, -0.2, 0.4, '#7fae52', 2);
+  p.pave(0.22, -0.46, 0.4, -0.2, '#7fae52', 3);
+  p.hedge(-0.45, 0.385, 0.16, 0.408, 0.03);
+  p.hedge(0.385, -0.45, 0.408, 0.16, 0.03);
+  p.shrubs(-0.43, 0.35, -0.22, 0.35, 5, '#d9688a');
+  p.shrubs(0.35, -0.43, 0.35, -0.22, 5, '#e0b24a');
+  p.trees([[-0.4, 0.27, 0.46], [-0.25, 0.3, 0.42], [-0.04, 0.345, 0.38], [0.27, -0.4, 0.46], [0.3, -0.25, 0.42], [0.345, -0.04, 0.38]]);
+  for (const [t, k] of [[-0.14, '#d8583a'], [0.05, '#e8c04a'], [0.15, '#d8583a']] as const) {
+    p.parasol(t, 0.315 + Math.max(0, t) * 0.3, k);
+    p.parasol(0.31 + Math.max(0, t) * 0.3, t, k);
+  }
   p.lamp(-0.05, 0.4);
   p.car(-0.2, 0.448, true, 1);
 });
@@ -2125,11 +2218,21 @@ const buildTubeHouses = keepColours((lot: Lot): void => {
 const buildStudioRow = keepColours((lot: Lot): void => {
   const p = pen(lot, 37, TZ);
   p.yard('#bdb5a6');
-  const n = p.by(4, 6, 8), sk = ['#b5532f', '#4f5f6a', '#e8e2d2', '#d9963a', '#5f8a7a', '#8a5f48'], v0 = -0.42, v1 = 0.1;
+  const n = p.by(4, 6, 8), sk = ['#b5532f', '#4f5f6a', '#e8e2d2', '#d9963a', '#5f8a7a', '#c98f66'], v0 = -0.42, v1 = 0.1;
   row(-0.46, 0.46, n, (i, a0, b0) => {
-    const a = a0 + 0.004, b = b0 - 0.004, m = (a + b) / 2, w = b - a, c = sk[i % 6], hi = 0.37 + (i % 2) * 0.03, lo = 0.2, up = i % 2 === 0;
+    const a = a0 + 0.004, b = b0 - 0.004, m = (a + b) / 2, w = b - a, c = sk[i === n - 1 ? 5 : i % 6], hi = 0.37 + (i % 2) * 0.03, lo = 0.2, up = i % 2 === 0;
     // roof climbs across the plot, alternating left and right: a jagged street skyline
     p.sheet(a, v0, b, v1, 0, up ? [lo, hi, hi, lo] : [hi, lo, lo, hi], shade(rgb(c), 0.86), c, 0.004, 1, 0.014);
+    // long north-light strips on the slope, lit from the studio below
+    const sk0 = (t: number, v: number, up2: number): P3 => [a + w * t, (up ? lo + (hi - lo) * t : hi - (hi - lo) * t) + 0.014 + up2, v];
+    const bays = p.by(3, 4, 5), on = p.lit > 0, gl = dayGlassTint(p.c('#9cc4d2'), WARM_LIT, on, 0.2);
+    for (const [t0, t1] of [[0.14, 0.42], [0.56, 0.84]]) {
+      p.quad(sk0(t0 - 0.03, v1 - 0.03, 0.004), sk0(t1 + 0.03, v1 - 0.03, 0.004), sk0(t1 + 0.03, v0 + 0.03, 0.004), sk0(t0 - 0.03, v0 + 0.03, 0.004), '#f0ebdf');
+      for (let q = 0; q < bays; q++) {
+        const L = v1 - v0 - 0.08, va = v1 - 0.04 - (L * (q + 0.04)) / bays, vb = v1 - 0.04 - (L * (q + 0.96)) / bays;
+        p.f.quad(p.f.b.g, p.p(...sk0(t0, va, 0.009)), p.p(...sk0(t1, va, 0.009)), p.p(...sk0(t1, vb, 0.009)), p.p(...sk0(t0, vb, 0.009)), gl, on && p.rr(i * 11 + q + t0 * 10) < 0.75 ? 0.5 + q * 0.06 : 0);
+      }
+    }
     p.panel(0, v1, a + w * 0.07, b - w * 0.07, 0.012, 0.09, '#eee7d8', 0.004);
     p.panel(0, v1, a + w * 0.12, m + w * 0.1, 0.012, 0.08, ['#e0b23a', '#d8583a', '#3f8a9a', '#33404a'][i % 4], 0.008);
     p.door(0, v1, b - w * 0.24, '#33404a');
@@ -2400,7 +2503,7 @@ export const HOMES2_CATALOG: readonly ResidentialExpansionEntry[] = [
   { id: 'wealden_hall_house', label: 'Wealden Hall House', style: 'Kentish Medieval Timber Frame', fn: buildWealden, structures: H, minEra: 1 },
   { id: 'dartmoor_longhouse_byre', label: 'Dartmoor Longhouse with Byre', style: 'Devon Granite Vernacular', fn: buildDartmoorLonghouse, structures: H, minEra: 1 },
   { id: 'musgum_shell_homestead', label: 'Musgum Earth-Shell Homestead', style: 'Musgum Earthen Architecture (Cameroon)', fn: buildMusgum, structures: H, minEra: 1 },
-  { id: 'samoan_open_fale', label: 'Samoan Open Fale', style: 'Samoan Fale', fn: buildFale, structures: H, minEra: 1 },
+  { id: 'samoan_open_fale', label: 'Samoan Open Fale', style: 'Samoan Fale Afolau (Long House)', fn: buildFale, structures: H, minEra: 1 },
   { id: 'svaneti_tower_house', label: 'Svaneti Tower House', style: 'Svan Stone Tower (Georgia)', fn: buildSvanTower, structures: H, minEra: 1 },
   { id: 'cappadocian_cave_house', label: 'Cappadocian Cave House', style: 'Cappadocian Rock-Cut', fn: buildCaveHouse, structures: H, minEra: 1 },
   { id: 'takienta_tower_house', label: 'Takienta Earthen Tower House', style: 'Batammariba (Koutammakou)', fn: buildTakienta, structures: H, minEra: 1 },

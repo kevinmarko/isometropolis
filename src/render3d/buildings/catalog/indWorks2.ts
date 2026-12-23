@@ -249,8 +249,8 @@ export function block(k: K, r: R, y: number, h: number, hex: string, o: BO = {})
 }
 
 /* ---- roofs ---- */
-export function gable(k: K, r: R, y: number, h: number, hex: string, wall: string, alongU = true, ov = 0.018): number {
-  return pitchedRoof(k.f, r[0], r[1], r[2], r[3], y, h, k.c(hex), { ridgeU: alongU, gableWall: k.c(wall), overhang: ov });
+export function gable(k: K, r: R, y: number, h: number, hex: string, wall: string, alongU = true, ov = 0.018, trim?: string): number {
+  return pitchedRoof(k.f, r[0], r[1], r[2], r[3], y, h, k.c(hex), { ridgeU: alongU, gableWall: k.c(wall), overhang: ov, trim: trim ? k.c(trim) : undefined });
 }
 export function hip(k: K, r: R, y: number, h: number, hex: string, ov = 0.018): number {
   return pitchedRoof(k.f, r[0], r[1], r[2], r[3], y, h, k.c(hex), { kind: 'hip', overhang: ov });
@@ -655,7 +655,10 @@ function buildClimbingKiln(lot: Lot): void {
     slab4(k, [[ua - 0.012, ry + rr, vm], [ub + 0.012, ry + rr, vm], [ub + 0.012, ry, v0 - o], [ua - 0.012, ry, v0 - o]], 0.01, shade(c, 0.88));
     box(k, [ua - 0.008, vm - 0.012, ub + 0.008, vm + 0.012], ry + rr - 0.004, 0.018, '#4f5a66');
   }
-  // firebox at the foot and a low clay stack at the head
+  // firebox at the foot and a short clay stack at the head, just clear of the top roof
+  const cr = 0.022 * k.k, cu = k.u(-0.97), cm = (v0 + v1) / 2, ct = Y0 + rise * (n - 0.65) + k.h(0.36);
+  f.cyl(f.b.s, cu, Y0, cm, cr, ct - Y0, k.c('#b8764c'), 10, cr * 0.8);
+  f.cyl(f.b.s, cu, ct, cm, cr * 0.98, 0.014, k.c('#d9a07a'), 10, cr * 0.98, k.c('#4a3a30'));
   box(k, [a0, v0 + 0.05, a0 + 0.08, v1 - 0.05], Y0, 0.06, '#a5653f');
   glow(k, a0 + 0.083, Y0 + 0.012, (v0 + v1) / 2, 0.008, 0.034, 0.06, '#ff8a33');
   // throwing shop: plaster and dark timber, tiled hip-and-ridge roof
@@ -749,7 +752,7 @@ function buildTimberModularWorks(lot: Lot): void {
   zone(k, k.r(-0.98, 0.72, 0.98, 0.98), '#6d9d4a');
   const r = k.r(-0.96, -0.94, 0.4, 0.06), y = Y0 + 0.03;
   box(k, inset(r, -0.006), Y0, 0.03, '#a59a86');
-  vault(k, r, y, k.h(0.42), '#7ea05a', '#d8a566', true, '#c98d4c', false);
+  vault(k, r, y, k.h(0.42), '#e2cfa8', '#d8a566', true, '#c07a3a', false);
   // glazed street-side end wall on +u
   const [w, a0, a1] = edge(r, 1), vm = (a0 + a1) / 2, hw = (a1 - a0) / 2;
   along(a0 + 0.02, a1 - 0.02, 0.13, (a, i, n) => {
@@ -1448,7 +1451,7 @@ function buildRailwayArchBrewery(lot: Lot): void {
   for (let i = 0; i < n; i++) {
     const m = u0 + (i + 0.5) * w, hw = w * 0.38, top = Y0 + h * 0.84;
     archFace(f, f.b.s, 0, v1, 0, 1, m, hw, Y0, top, k.c('#e0cda0'), 0, 0.004, 10);
-    archFace(f, f.b.g, 0, v1, 0, 1, m, hw * 0.88, Y0 + 0.004, top - hw * 0.12, dayGlassTint(k.c('#6f9aa6'), COOL_LIT, k.on, 0.15), k.on ? 0.15 + (i % 4) * 0.018 : 0, 0.008, 10);
+    archFace(f, f.b.g, 0, v1, 0, 1, m, hw * 0.88, Y0 + 0.004, top - hw * 0.12, dayGlassTint(k.c('#6f9aa6'), COOL_LIT, k.on, 0.15), k.on ? 0.33 + (i % 6) * 0.009 : 0, 0.008, 10);
     fc(k, 's', 0, v1, m - hw * 0.88, m + hw * 0.88, Y0 + 0.095, Y0 + 0.125, k.c(fronts[i % 5]), 0.012);
     fc(k, 's', 0, v1, m - 0.03, m + 0.03, Y0, Y0 + 0.09, k.c(fronts[(i + 2) % 5]), 0.012);
     archFace(f, f.b.s, 0, v0, 0, -1, -m, hw, Y0, top, k.c('#6b4032'), 0, 0.004, 8);
@@ -1503,9 +1506,20 @@ function buildButterflyEcoBrewery(lot: Lot): void {
   const ov = 0.05, e0 = r[0] - ov, e1 = r[2] + ov, a = r[1] - ov, b = r[3] + ov, H = hi * 0.94;
   slab4(k, [[e0, hi, b], [um, lo, b], [um, lo, a], [e0, hi, a]], 0.026, k.c('#e9dcc0'));
   slab4(k, [[um, lo, b], [e1, H, b], [e1, H, a], [um, lo, a]], 0.026, k.c('#e0d2b2'));
-  const ins = (x: number, s: number): number => x + s * 0.028;
-  slab4(k, [[ins(e0, 1), hi - 0.005, b - 0.028], [um - 0.03, lo + 0.018, b - 0.028], [um - 0.03, lo + 0.018, a + 0.028], [ins(e0, 1), hi - 0.005, a + 0.028]].map((p) => [p[0], p[1] + 0.006, p[2]]) as [V3, V3, V3, V3], 0.008, k.c('#7fae4c'));
-  slab4(k, [[um + 0.03, lo + 0.02, b - 0.028], [ins(e1, -1), H - 0.005, b - 0.028], [ins(e1, -1), H - 0.005, a + 0.028], [um + 0.03, lo + 0.02, a + 0.028]].map((p) => [p[0], p[1] + 0.006, p[2]]) as [V3, V3, V3, V3], 0.008, k.c('#8dba58'));
+  // broken sedum strips inside a wide pale margin, with a row of rooflights along each plane
+  const sed = ['#9a9a4e', '#b8683f', '#b3a552', '#7f8a45', '#c98a4a'], g0 = 0.09, nq = Math.max(3, Math.round((b - a) / 0.22));
+  for (const [i, [ua, ya, ub, yb2]] of ([[e0, hi, um, lo], [um, lo, e1, H]] as const).entries()) {
+    const at = (t: number): [number, number] => [ua + (ub - ua) * t, ya + (yb2 - ya) * t], m = 0.09 / (ub - ua), light = i ? 2 : 1;
+    for (let c = 0; c < 4; c++) {
+      const w = (1 - 2 * m) / 4, [x0, y0] = at(m + c * w + 0.012), [x1, y1] = at(m + (c + 1) * w - 0.012), glassRow = c === light;
+      for (let q = 0; q < nq; q++) {
+        const d = (b - a - 2 * g0) / nq, z1 = b - g0 - q * d - 0.008, z0 = z1 - d + 0.016, up = glassRow ? 0.016 : 0.012;
+        if (!glassRow && (c * 3 + q * 2 + i) % 7 === 3) continue;
+        slab4(k, [[x0, y0 + up, z1], [x1, y1 + up, z1], [x1, y1 + up, z0], [x0, y0 + up, z0]], 0.014, k.c(glassRow ? '#f4eddb' : sed[(c + q * 2 + i) % 5]));
+        if (glassRow) { const [p0, r0] = at(m + c * w + 0.045), [p1, r1] = at(m + (c + 1) * w - 0.045); f.quad(f.b.g, [p0, r0 + up + 0.004, z1 - 0.014], [p1, r1 + up + 0.004, z1 - 0.014], [p1, r1 + up + 0.004, z0 + 0.014], [p0, r0 + up + 0.004, z0 + 0.014], dayGlassTint(k.c('#6fa3b8'), COOL_LIT, k.on, 0.15), k.on ? 0.3 + q * 0.007 + i * 0.003 : 0); }
+      }
+    }
+  }
   box(k, [um - 0.012, a + 0.002, um + 0.012, b - 0.002], lo - 0.004, 0.012, '#5f8fa0');
   // rain tank where the valley spills
   tank(k, um, Math.min(b + 0.07, k.v(0.44)), Y0, 0.05, lo * 0.55, '#b9793f', { hoop: '#e0d2b2', seg: 12 });
@@ -1925,7 +1939,7 @@ function raiseStreamlineMedicineWorks(lot: Lot): void {
   lamps(k, 0, -0.95, 0.95, 0.45);
 }
 
-/** Fully glazed medicine works on flared concrete columns with cantilevered docks (after Boots D10, Beeston, 1932). */
+/** Fully glazed medicine works on flared concrete columns with cantilevered docks (after the all-glass packing halls of early 1930s England). */
 function buildMushroomSlabWorks(lot: Lot): void {
   keepColours(raiseMushroomSlabWorks)(lot);
 }
@@ -2071,10 +2085,12 @@ function raiseCapsuleFillPlant(lot: Lot): void {
   half(-L, 0.05, 1.03, '#e2573f'); cap(-L, -1, 1.03, '#e2573f');
   // seam rim, window ribbon and rooflights
   for (let i = 0; i < seg; i++) { const [va, ya] = prof(i), [vb, y2] = prof(i + 1), m = 1.03, V = (v: number): number => cv + (v - cv) * m, Y = (y: number): number => yb + (y - yb) * m; f.quad(s, [0.05, Y(ya), V(va)], [0.05, ya, va], [0.05, y2, vb], [0.05, Y(y2), V(vb)], k.c('#b8402c')); }
+  // the seam is a steady band of light
+  if (k.on) for (let i = 0; i < seg; i++) { const [va, ya] = prof(i), [vb, y2] = prof(i + 1), m = 1.042, V = (v: number): number => cv + (v - cv) * m, Y = (y: number): number => yb + (y - yb) * m; f.quad(f.b.e, [0.028, Y(ya), V(va)], [0.054, Y(ya), V(va)], [0.054, Y(y2), V(vb)], [0.028, Y(y2), V(vb)], rgb('#fff0cc'), 2.7); f.quad(f.b.e, [0.054, Y(ya), V(va)], [0.054, ya, va], [0.054, y2, vb], [0.054, Y(y2), V(vb)], rgb('#fff0cc'), 2.7); }
   along(-L, L, 0.16, (u, i, n) => {
     const w = ((2 * L) / n) * 0.42, m = u < 0.05 ? 1.03 : 1, a0 = 0.2, a1 = 0.52, P = (a: number, uu: number): V3 => [uu, yb + Math.sin(a) * ry * m + 0.004, cv + Math.cos(a) * r * m + 0.006];
     if (Math.abs(u - 0.05) < w + 0.01) return;
-    f.quad(f.b.g, P(a0, u - w), P(a0, u + w), P(a1, u + w), P(a1, u - w), dayGlassTint(k.c('#6fa3b8'), COOL_LIT, k.on, 0.15), k.on && i % 4 ? 0.14 + (i % 4) * 0.02 : 0);
+    f.quad(f.b.g, P(a0, u - w), P(a0, u + w), P(a1, u + w), P(a1, u - w), dayGlassTint(k.c('#6fa3b8'), COOL_LIT, k.on, 0.15), k.on ? (i % 7 === 4 ? 0.24 : 0.36) + i * 0.004 : 0);
   });
   // glazed entrance slot under the seam
   box(k, [-0.1 * k.k, cv + r * 0.6, 0.1 * k.k, cv + r * 1.12], Y0, k.h(0.14), '#5f7f8c', '#f4f1e8');
@@ -2094,7 +2110,7 @@ function raiseCapsuleFillPlant(lot: Lot): void {
   lamps(k, 0, -0.95, 0.95, 0.5);
 }
 
-/** Medical isotope works: a ribbed concrete dome in an earth ring, with radial lab wings and a slim vent stack. */
+/** Medical isotope works: a ribbed concrete dome in an earth ring, with radial lab wings, a cluster of short vents and a green-cross sign. */
 function buildIsotopeDomeLab(lot: Lot): void {
   const k = mk(lot, 5237), f = k.f;
   ground(k, '#a7a08e');
@@ -2107,8 +2123,8 @@ function buildIsotopeDomeLab(lot: Lot): void {
   const dh = k.h(0.2);
   f.cyl(f.b.s, cu, Y0, cv, R0, dh, k.c('#e0d3b4'), 20);
   drumWins(k, cu, cv, R0, 20, Y0 + k.h(0.085), k.h(0.1), 1, 0.62, 0.62, '#7fb0b6');
-  f.cyl(f.b.s, cu, Y0 + dh, cv, R0 * 1.05, 0.02, k.c('#d98a3a'), 20);
-  f.dome(f.b.s, cu, Y0 + dh + 0.02, cv, R0 * 0.98, k.c('#d6cdb6'), 20, 5, 0.62);
+  f.cyl(f.b.s, cu, Y0 + dh, cv, R0 * 1.05, 0.024, k.c('#3f9aa0'), 20);
+  f.dome(f.b.s, cu, Y0 + dh + 0.02, cv, R0 * 0.98, k.c('#f1f0ea'), 20, 5, 0.62);
   for (let i = 0; i < 10; i++) {
     const t = (i / 10) * Math.PI * 2;
     let p: V3 | null = null;
@@ -2124,11 +2140,23 @@ function buildIsotopeDomeLab(lot: Lot): void {
     along(i ? r[1] + 0.05 : r[0] + 0.05, i ? r[3] - 0.05 : r[2] - 0.05, 0.16, (t) => fan(k, i ? (r[0] + r[2]) / 2 : t, i ? t : (r[1] + r[3]) / 2, y, 0.026));
   }
   door(k, 0, w2[3], (w2[0] + w2[2]) / 2, 0.09, Y0, 0.085, '#3f6a72');
-  // slim banded vent stack
-  const su = k.u(0.68), sv = k.v(-0.76);
-  f.cyl(f.b.s, su, Y0, sv, 0.05, 0.05, k.c('#c9c0a8'), 12);
-  for (let i = 0; i < 8; i++) f.cyl(f.b.s, su, Y0 + 0.05 + (i * k.h(0.8)) / 8, sv, 0.024 - i * 0.0011, k.h(0.8) / 8, k.c(i % 2 ? '#d8573f' : '#f4efe2'), 10);
-  glow(k, su, Y0 + 0.05 + k.h(0.8), sv, 0.02, 0.014, 0.02, '#ff5a4a');
+  // cluster of short plain vents on one plinth
+  const su = k.u(0.72), sv = k.v(-0.74), vr = 0.022 * k.k;
+  box(k, [su - vr * 4.4, sv - vr * 3, su + vr * 4.4, sv + vr * 3], Y0, 0.05, '#e6e2d6', '#c9c8c0');
+  for (const [i, [a, b]] of ([[-2.8, -1.3], [0, -1.3], [2.8, -1.3], [-1.4, 1.3], [1.4, 1.3]] as const).entries()) {
+    const h = k.h(0.2 - (i % 3) * 0.025);
+    f.cyl(f.b.m, su + a * vr, Y0 + 0.05, sv + b * vr, vr, h, k.c('#cfd8da'), 10);
+    f.cyl(f.b.s, su + a * vr, Y0 + 0.05 + h, sv + b * vr, vr * 1.5, vr * 0.9, k.c('#3f9aa0'), 10, vr * 0.3);
+  }
+  // pharmacy sign over the entrance: a green cross on a white board, a two-tone capsule beside it
+  const gu = (w2[0] + w2[2]) / 2, gz = w2[3], gs = Math.min(k.h(0.15), (w2[2] - w2[0]) * 0.42), gy = Y0 + k.h(0.16) - 0.02 + gs * 0.62, gx = gu - gs * 0.42;
+  box(k, [gu - gs * 1.16, gz + 0.004, gu + gs * 1.16, gz + 0.022], gy - gs * 0.62, gs * 1.24, '#f7f7f2');
+  const gb = k.on ? 'e' : 's', ge = k.on ? 3.8 : 0, gc = k.on ? rgb('#1fae62') : k.c('#2a9a5a');
+  fc(k, gb, 0, gz + 0.022, gx - gs * 0.16, gx + gs * 0.16, gy - gs * 0.48, gy + gs * 0.48, gc, 0.004, ge);
+  for (const d of [-1, 1]) fc(k, gb, 0, gz + 0.022, gx + (d > 0 ? gs * 0.16 : -gs * 0.48), gx + (d > 0 ? gs * 0.48 : -gs * 0.16), gy - gs * 0.16, gy + gs * 0.16, gc, 0.004, ge);
+  const px = gu + gs * 0.66, pr = gs * 0.17;
+  f.cyl(f.b.s, px, gy - gs * 0.3, gz + 0.022, pr, gs * 0.3, k.c('#f0b84a'), 10); f.cyl(f.b.s, px, gy, gz + 0.022, pr, gs * 0.3, k.c('#e2573f'), 10);
+  f.dome(f.b.s, px, gy + gs * 0.3, gz + 0.022, pr, k.c('#e2573f'), 10, 3, 1); f.cyl(f.b.s, px, gy - gs * 0.42, gz + 0.022, pr * 0.55, gs * 0.12, k.c('#f0b84a'), 10, pr);
   // shielded casks on low-loaders, delivery bay
   zone(k, k.r(0.2, 0.16, 0.96, 0.94), '#7f8486', 2);
   detail(f, () => along(k.u(0.3), k.u(0.9), 0.16, (u) => { f.box(f.b.m, u, Y0 + 0.012, k.v(0.36), 0.056, 0.01, 0.15, k.c('#3f464c')); f.hcylV(f.b.m, k.v(0.36) - 0.05, k.v(0.36) + 0.03, u, Y0 + 0.046, 0.024, k.c('#e2b23a'), 10); f.box(f.b.s, u, Y0 + 0.012, k.v(0.36) + 0.056, 0.05, 0.04, 0.03, k.c('#efe8d6')); }));

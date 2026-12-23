@@ -9,6 +9,7 @@
  */
 import { SIDE_N } from '../kit.ts';
 import { archFace } from '../heroKit.ts';
+import { COOL_LIT, dayGlassTint, emitStrut } from '../world/shared.ts';
 import type { ComIndVariantEntry } from '../commercialIndustrialVariants.ts';
 import {
   Y0, along, block, boat, box, cars, chimney, clock, cone, canopy, detail, door, doors, drumWins, edge, fan, fc, gable,
@@ -199,6 +200,8 @@ function longHorreo(k: K, u0: number, u1: number, v: number, w: number): void {
   door(k, 1, u1, v, w * 1.1, y2 + 0.008, h * 0.78, '#7a4a2c', false);
   gable(k, [u0, v - w, u1, v + w], y2 + h, w * 0.95, '#bd6a45', gr, true, 0.02);
   const ry = y2 + h + w * 0.95;
+  // lanterns hung under the street-side eave
+  along(u0, u1, 0.34, (u) => glow(k, u, y2 + h - 0.034, v + w + 0.012, 0.02, 0.026, 0.016, '#ffc873', 2.75));
   for (const e of [u0 + 0.01, u1 - 0.01]) f.cyl(f.b.s, e, ry - 0.004, v, 0.013, 0.05, k.c('#c4bcab'), 6, 0.003);
   for (let i = 0; i < 3; i++) box(k, [u1 + 0.05 + i * 0.02, v - 0.03, u1 + 0.07 + i * 0.02, v + 0.03], Y0, 0.08 - i * 0.026, '#a9a190');
 }
@@ -211,6 +214,9 @@ function raiseGranaryRow(lot: Lot): void {
   zone(k, k.r(-0.98, -0.3, 0.98, 0.72), '#b7ae9b');
   detail(f, () => along(k.u(-0.96), k.u(0.96), 0.16, (u) => fc2(k, u)));
   along(k.v(-0.94), k.v(0.62), 0.29, (v, i, n) => longHorreo(k, k.u(-0.92 + (i % 2) * 0.14), k.u(0.62 - (i % 2 ? 0 : 0.16) + (i === n - 1 ? 0.06 : 0)), v, 0.056));
+  // lanterns on short posts down every paved aisle
+  { const nr = Math.max(1, Math.round((k.v(0.62) - k.v(-0.94)) / 0.29)), sp = (k.v(0.62) - k.v(-0.94)) / nr;
+    for (let i = 1; i <= nr; i++) along(k.u(-0.78), k.u(0.72), 0.42, (u) => { const v = k.v(-0.94) + sp * i; post(k, u, v, Y0, 0.085, 0.009, '#6b4a30'); glow(k, u, Y0 + 0.085, v, 0.022, 0.026, 0.022, '#ffc873', 2.75); box(k, [u - 0.015, v - 0.015, u + 0.015, v + 0.015], Y0 + 0.111, 0.007, '#6b4a30'); }); }
   // straw stooks round a pole
   along(k.u(-0.8), k.u(0.5), 0.26, (u) => { heap(k, u, k.v(0.84), 0.05, 0.1, '#dcb65a'); });
   box(k, [k.u(-0.98), k.v(0.94), k.u(0.55), k.v(0.98)], Y0, 0.03, '#a39b8a', '#bcb4a3');
@@ -230,15 +236,16 @@ function stabbur(k: K, u: number, v: number, s: number, hex: string, bell: boole
   const y1 = Y0 + 0.055;
   box(k, [u - s * 0.96, v - s * 0.96, u + s * 0.96, v + s * 0.96], y1, 0.016, '#4e3522');
   box(k, [u - s * 0.86, v - s * 0.86, u + s * 0.86, v + s * 0.86], y1 + 0.016, h1, hex);
-  detail(f, () => { for (const side of [0, 1] as Side[]) { const [w, a0, a1] = edge([u - s * 0.86, v - s * 0.86, u + s * 0.86, v + s * 0.86], side); for (let y = y1 + 0.028; y < y1 + h1; y += 0.016) fc(k, 's', side, w, a0, a1, y, y + 0.003, k.c('#4a2f1c'), 0.003); } });
+  detail(f, () => { for (const side of [0, 1] as Side[]) { const [w, a0, a1] = edge([u - s * 0.86, v - s * 0.86, u + s * 0.86, v + s * 0.86], side); for (let y = y1 + 0.028; y < y1 + h1; y += 0.016) fc(k, 's', side, w, a0, a1, y, y + 0.003, k.c('#8a5f3c'), 0.003); } });
   door(k, 0, v + s * 0.86, u, s * 0.42, y1 + 0.016, h1 * 0.8, '#b5472f', false);
+  glow(k, u + s * 0.42, y1 + 0.016 + h1 * 0.55, v + s * 0.86 + 0.008, 0.016, 0.024, 0.014, '#ffc873', 2.75);
   const y2 = y1 + 0.016 + h1, g = s * 1.14;
-  box(k, [u - g, v - g, u + g, v + g], y2, 0.014, '#5f3f28', '#8a6340');
+  box(k, [u - g, v - g, u + g, v + g], y2, 0.014, '#8a6340', '#b08a5c');
   box(k, [u - s, v - s, u + s, v + s], y2 + 0.014, h2, shadeHex(hex));
   for (const side of [0, 1] as Side[]) {
     const [w, a0, a1] = edge([u - g + 0.006, v - g + 0.006, u + g - 0.006, v + g - 0.006], side), hz = side === 1;
-    box(k, hz ? [w - 0.005, a0, w + 0.005, a1] : [a0, w - 0.005, a1, w + 0.005], y2 + 0.014, h2 * 0.36 + side * 0.002, '#8a5a35');
-    along(a0, a1, s * 0.42, (a) => post(k, hz ? w : a, hz ? a : w, y2 + 0.014, h2, 0.015, '#6b452a'));
+    box(k, hz ? [w - 0.005, a0, w + 0.005, a1] : [a0, w - 0.005, a1, w + 0.005], y2 + 0.014, h2 * 0.36 + side * 0.002, '#a8703f');
+    along(a0, a1, s * 0.42, (a) => post(k, hz ? w : a, hz ? a : w, y2 + 0.014, h2, 0.015, '#8f6238'));
     pane(k, side, side ? u + s : v + s, (side ? v : u) - s * 0.26, (side ? v : u) + s * 0.26, y2 + 0.02 + h2 * 0.45, y2 + 0.014 + h2 * 0.86, side + 7);
   }
   gable(k, [u - g, v - g, u + g, v + g], y2 + 0.014 + h2, s * 0.85, '#6f9a45', shadeHex(hex), false, 0.03);
@@ -257,12 +264,12 @@ function buildStabburYard(lot: Lot): void {
   const k = mk(lot, 5253), f = k.f;
   ground(k, '#7aa650');
   zone(k, k.r(-0.98, 0.06, 0.98, 0.42), '#b09a74');
-  const cols = ['#7f5231', '#9c4a30', '#6e4c30'];
+  const cols = ['#b98452', '#c98a5a', '#a87c50'];
   along(k.u(-0.96), k.u(0.96), 0.52, (u, i) => stabbur(k, u, k.v(-0.02) - 0.12, 0.13, cols[i % 3], i === 0));
   // long hay barn with a ramp behind, on deep lots only
   if (k.hv > 0.8) {
-    const b = k.r(-0.92, -0.94, 0.7, -0.52), y = block(k, b, Y0, k.h(0.2), '#a34a32', { floors: 1, bw: 0.2, wf: 0.4, hf: 0.4, frame: '#efe6d2' });
-    gable(k, b, y, k.h(0.17), '#5f6c78', '#a34a32', true, 0.03);
+    const b = k.r(-0.92, -0.94, 0.7, -0.52), y = block(k, b, Y0, k.h(0.2), '#bdb6a6', { floors: 1, bw: 0.2, wf: 0.4, hf: 0.4, frame: '#efe6d2' });
+    gable(k, b, y, k.h(0.17), '#8f999c', '#bdb6a6', true, 0.03);
   }
   // hay-drying racks
   along(k.v(0.56), k.v(0.94), 0.13, (v) => {
@@ -426,9 +433,10 @@ function buildWindsorChairWorks(lot: Lot): void {
 /** Air-drying sheds: tall ventilated timber halls with slatted walls, steep roofs and long ridge vents. */
 function buildTimberDryingSheds(lot: Lot): void {
   const k = mk(lot, 5258), f = k.f;
+  f.plain = true; // honey-coloured timber as authored: the city grade turns the pale roofs navy
   ground(k, '#a08a64');
   zone(k, k.r(-0.98, 0.58, 0.98, 0.98), '#8d7a58');
-  const cols = ['#9a5a38', '#7f6a4a', '#5a7a5c'];
+  const cols = ['#cf8a5c', '#b89a6c', '#93ab86'];
   along(k.u(-0.98), k.u(0.98), 0.32, (u, i, n) => {
     const w = (k.u(1) / n) * 0.74, r: R = [u - w, k.v(-0.94), u + w, k.v(0.36 - (i % 2) * 0.12)], H = k.h(0.34 - (i % 2) * 0.04), hex = cols[i % 3];
     // plank piles seen between the slats
@@ -436,13 +444,16 @@ function buildTimberDryingSheds(lot: Lot): void {
     for (const side of [0, 1, 3] as Side[]) {
       const [p, a0, a1] = edge(r, side), m = Math.round(H / 0.036);
       for (let q = 0; q < m; q++) wb(k, side, side === 0 || side === 1 ? p - 0.007 : p + 0.007, a0, a1, Y0 + (q + 0.25) * (H / m), Y0 + (q + 0.78) * (H / m), 0.007, hex);
-      along(a0 + 0.006, a1 - 0.006, side === 0 ? w : 0.16, (a) => post(k, side & 1 ? p : a, side & 1 ? a : p, Y0, H, 0.021, '#5a3f2a'));
+      along(a0 + 0.006, a1 - 0.006, side === 0 ? w : 0.16, (a) => post(k, side & 1 ? p : a, side & 1 ? a : p, Y0, H, 0.021, '#8a6544'));
     }
-    const ty = gable(k, r, Y0 + H, k.h(0.17), i % 2 ? '#66737c' : '#7a4a3a', hex, false, 0.028);
+    const roof = i % 2 ? '#a9b3b0' : '#b97f5e', ty = gable(k, r, Y0 + H, k.h(0.17), roof, hex, false, 0.028, '#ead9b4');
     const v: R = [u - 0.026, r[1] + 0.06, u + 0.026, r[3] - 0.06];
-    box(k, v, ty - 0.022, 0.044, '#5a3f2a');
-    gable(k, v, ty + 0.022, 0.03, i % 2 ? '#66737c' : '#7a4a3a', '#5a3f2a', false, 0.014);
-    door(k, 0, r[3] + 0.002, u, w * 0.8, Y0, k.h(0.14), '#4b3524', true, 0.012);
+    box(k, v, ty - 0.022, 0.044, '#c9a878');
+    gable(k, v, ty + 0.022, 0.03, '#ead9b4', '#c9a878', false, 0.014);
+    // lamps under the eaves and in the gable
+    glow(k, u, Y0 + H + 0.012, r[3] + 0.012, 0.03, 0.03, 0.012, '#ffcf8a', 2.8);
+    along(r[1] + 0.05, r[3] - 0.02, 0.22, (z) => glow(k, r[2] + 0.012, Y0 + H * 0.8, z, 0.012, 0.02, 0.03, '#ffcf8a', 2.7));
+    door(k, 0, r[3] + 0.002, u, w * 0.8, Y0, k.h(0.14), '#7a5636', true, 0.012);
   });
   // stickered stacks and a log pile
   along(k.u(-0.94), k.u(0.5), 0.2, (u, i) => {
@@ -1231,16 +1242,17 @@ function raiseIceFadeColdStore(lot: Lot): void {
     detail(f, () => { for (const side of [0, 1] as Side[]) { const [w, a0, a1] = edge(r, side); along(a0, a1, 0.07, (x) => fc(k, 's', side, w, x - 0.0014, x + 0.0014, Y0, Y0 + H, k.c('#f2f7f7'), 0.0025)); } });
     box(k, inset(r, -0.006), Y0 + H - 0.004, 0.014, '#f2f7f7', '#c4d3d8');
     along(r[1] + 0.06, r[3] - 0.04, 0.16, (v) => along(r[0] + 0.03, r[2] - 0.03, 0.16, (u) => fan(k, u, v, Y0 + H + 0.01, 0.036, '#dfe8ea')));
-    if (i === 0) for (const an of [0, Math.PI / 3, (2 * Math.PI) / 3]) { // snowflake
-      const cx = (r[0] + r[2]) / 2, cy = Y0 + H * 0.74, R0 = (r[2] - r[0]) * 0.27, x = Math.sin(an) * R0, y = Math.cos(an) * R0;
-      strut(k, [cx - x, cy - y, r[3] + 0.007 + an * 0.0012], [cx + x, cy + y, r[3] + 0.007 + an * 0.0012], 0.006, '#ffffff', true);
-      for (const s of [-1, 1]) for (const p of [-0.6, 0.6]) { const o = an + s * p, bx = cx + s * x * 0.62, by = cy + s * y * 0.62; strut(k, [bx, by, r[3] + 0.007 + an * 0.0012], [bx + s * Math.sin(o) * R0 * 0.3, by + s * Math.cos(o) * R0 * 0.3, r[3] + 0.007 + an * 0.0012], 0.0045, '#ffffff', true); }
+    if (i === 0) for (const an of [0, Math.PI / 3, (2 * Math.PI) / 3]) { // snowflake sign, glowing ice blue after dark
+      const cx = (r[0] + r[2]) / 2, cy = Y0 + H * 0.7, R0 = Math.min((r[2] - r[0]) * 0.36, H * 0.27), x = Math.sin(an) * R0, y = Math.cos(an) * R0, z = r[3] + 0.0085 + an * 0.0012;
+      const ray = (p: V3, q: V3, w: number): void => emitStrut(f, k.on ? f.b.e : f.b.s, p, q, w, k.on ? rgb('#d5f1ff') : k.c('#ffffff'), k.on ? 3.8 : 0);
+      ray([cx - x, cy - y, z], [cx + x, cy + y, z], 0.0085);
+      for (const s of [-1, 1]) for (const p of [-0.6, 0.6]) { const o = an + s * p, bx = cx + s * x * 0.62, by = cy + s * y * 0.62; ray([bx, by, z], [bx + s * Math.sin(o) * R0 * 0.32, by + s * Math.cos(o) * R0 * 0.32, z], 0.0065); }
     }
   });
   // dock house with padded doors, lorries backed on
   const v = k.v(0.14), dk: R = [k.u(-0.92), v, k.u(0.92), v + 0.08];
   box(k, dk, Y0, 0.115, '#f2f7f7', '#c4d3d8');
-  along(dk[0] + 0.02, dk[2] - 0.02, 0.13, (a, i) => { fc(k, 's', 0, dk[3], a - 0.042, a + 0.042, Y0 + 0.016, Y0 + 0.1, k.c('#22384a'), 0.004); fc(k, 's', 0, dk[3], a - 0.03, a + 0.03, Y0 + 0.022, Y0 + 0.088, k.c(i % 3 ? '#8cc6df' : '#f0b43a'), 0.007); glow(k, a, Y0 + 0.107, dk[3] + 0.005, 0.03, 0.006, 0.006, '#aee6ff', 2.6); });
+  along(dk[0] + 0.02, dk[2] - 0.02, 0.13, (a, i) => { fc(k, 's', 0, dk[3], a - 0.042, a + 0.042, Y0 + 0.016, Y0 + 0.1, k.c('#22384a'), 0.004); fc(k, 's', 0, dk[3], a - 0.03, a + 0.03, Y0 + 0.022, Y0 + 0.088, k.c(i % 3 ? '#8cc6df' : '#f0b43a'), 0.007); glow(k, a, Y0 + 0.103, dk[3] + 0.007, 0.078, 0.014, 0.014, '#e6f6ff', 2.85); });
   lorries(k, dk[0] + 0.02, dk[2] - 0.02, dk[3] + 0.075, 0.13);
   hedge(k, k.r(-0.94, 0.66, 0.94, 0.7));
   trees(k, 0, 0.08, -0.95, 0.95, 0.24, 0.5, true);
@@ -1703,12 +1715,14 @@ function buildFoldedSteelLab(lot: Lot): void {
     // front and back walls: steel shard over glass
     const g = k.c('#6fa3b8'), lo = Y0 + k.h(0.112), z = v1;
     f.quad(f.b.s, [a[0], lo, z], [b[0], lo, z], [b[0], b[1], z], [a[0], a[1], z], k.c(rust[(i + 1) % 4]));
-    f.quad(f.b.g, [a[0] + 0.004, Y0, z - 0.012], [b[0] - 0.004, Y0, z - 0.012], [b[0] - 0.004, lo + 0.004, z - 0.012], [a[0] + 0.004, lo + 0.004, z - 0.012], g, k.on ? 0.19 : 0);
+    f.quad(f.b.g, [a[0] + 0.004, Y0, z - 0.012], [b[0] - 0.004, Y0, z - 0.012], [b[0] - 0.004, lo + 0.004, z - 0.012], [a[0] + 0.004, lo + 0.004, z - 0.012], g, k.on ? 0.79 + i * 0.007 : 0);
     f.quad(f.b.s, P(i + 1, 1, Y0), P(i, 1, Y0), d, c, k.c(rust[(i + 2) % 4]));
     post(k, a[0] + 0.0085, z - 0.0075, Y0, lo - Y0, 0.012, '#3f3a38');
     // tall glass blade in every steel front
     const hi = Math.max(a[1], b[1]), bu = a[1] > b[1] ? a[0] + st * 0.16 : b[0] - st * 0.16;
-    pane(k, 0, z, bu - st * 0.055, bu + st * 0.055, lo + 0.02, lo + (hi - lo) * 0.7, i + 3, '#7fb8cc', 0.004);
+    fc(k, 'g', 0, z, bu - st * 0.075, bu + st * 0.075, lo + 0.02, lo + (hi - lo) * 0.7, dayGlassTint(k.c('#7fb8cc'), COOL_LIT, k.on, 0.15), 0.004, k.on ? 0.793 + i * 0.007 : 0);
+    // light line in the fold between steel and glass
+    if (k.on) k.f.rbox(f.b.e, a[0] + 0.02, z - 0.008, b[0] - 0.006, z + 0.004, lo - 0.009, 0.008, rgb('#ffd9a0'), { e: 2.7 });
   }
   for (const [i, s] of [[0, -1], [n, 1]]) {
     const a = P(i, 0), d = P(i, 1), x = a[0];
