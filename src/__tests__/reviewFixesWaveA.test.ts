@@ -90,6 +90,45 @@ describe('Wave A critical & high regression checks', () => {
     expect(el.innerHTML).toContain('second terminal');
   });
 
+  it.each([
+    ['the far terminal has no power', { far: { powered: false } }, 'the terminal at (28, 20) has no power'],
+    ['this terminal has no power', { near: { powered: false } }, 'this terminal has no power'],
+    ['the far terminal is unfinished', { far: { buildProgress: 40 } }, 'the terminal at (28, 20) is still being built'],
+    ['this terminal is unfinished', { near: { buildProgress: 40 } }, 'this terminal is still being built'],
+    ['both terminals are ready', {}, null],
+  ] as const)('says why a gondola line is stopped when %s', (_name, change, reason) => {
+    const w = new WorldState('living_pantheon', 224, false, { rivals: false });
+    const owner = w.getChosenCiv()!.id;
+    const [near, far] = [w.tiles[20][22], w.tiles[20][28]];
+    for (const t of [near, far]) {
+      resetTile(t);
+      Object.assign(t, { ownerCivId: owner, structure: 'gondola_station', buildProgress: 100, powered: true });
+    }
+    Object.assign(near, 'near' in change ? change.near : {});
+    Object.assign(far, 'far' in change ? change.far : {});
+    w.aerialLines = [
+      {
+        id: 'aerial-test',
+        ownerCivId: owner,
+        kind: 'gondola',
+        name: 'Test Gondola',
+        color: '#ea580c',
+        from: { x: 22, y: 20 },
+        to: { x: 28, y: 20 },
+        pylons: [{ x: 25, y: 20 }],
+        cabins: 4,
+        fareTier: 'standard',
+      },
+    ];
+    const el = { innerHTML: '', textContent: '', querySelector: () => null };
+    const hud = Object.assign(Object.create(HudView.prototype), { inspectorEl: el }) as HudView;
+    hud.updateInspector(near, w, false);
+    expect(el.innerHTML).toContain('Test Gondola');
+    if (reason === null) expect(el.innerHTML).not.toContain('Not running:');
+    else expect(el.innerHTML).toContain(`Not running: ${reason}`);
+    if (reason?.endsWith('no power')) expect(el.innerHTML).toContain('connect it by road to a power plant');
+  });
+
   it('grounds seawall in local Frame Y without doubling elevation', () => {
     const w = new WorldState('living_pantheon', 333, false, { rivals: false });
     for (let y = 18; y <= 24; y++) {

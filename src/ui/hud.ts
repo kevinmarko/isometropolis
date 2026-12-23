@@ -3141,10 +3141,23 @@ export class HudView {
                                   return `🚡 Aerial Terminal — ⚠️ Not connected: no riders until you draw a ${lineTool} from here to a second terminal`;
                                 }
                                 const held = linked.some((al) => al.windHold);
+                                // A line runs only when both terminals are powered and at least 80% built
+                                const stopped = (al: (typeof linked)[number]): string => {
+                                  const why = [al.from, al.to].flatMap((end) => {
+                                    const t = state.tiles[end.y]?.[end.x];
+                                    const here = end.x === tile.x && end.y === tile.y;
+                                    const name = here ? 'this terminal' : `the terminal at (${end.x}, ${end.y})`;
+                                    if (!t) return [];
+                                    if (t.buildProgress < 80) return [`${name} is still being built`];
+                                    if (t.powered === false) return [`${name} has no power (connect it by road to a power plant)`];
+                                    return [];
+                                  });
+                                  return why.length ? ` · ⚠️ Not running: ${why.join(' and ')}` : '';
+                                };
                                 const summary = linked
                                   .map(
                                     (al) =>
-                                      `${esc(al.name || 'Aerial Line')} (${al.cabins} cabins · Cap Lv.${al.capacityLevel ?? 1} · Fare: ${esc(al.fareTier ?? 'standard')}${al.windHold ? ' · ⚠️ Wind Hold' : ''})`
+                                      `${esc(al.name || 'Aerial Line')} (${al.cabins} cabins · Cap Lv.${al.capacityLevel ?? 1} · Fare: ${esc(al.fareTier ?? 'standard')}${al.windHold ? ' · ⚠️ Wind Hold' : ''}${stopped(al)})`
                                   )
                                   .join(' | ');
                                 return `🚡 Aerial Terminal — ${summary}${held ? ' · ⚠️ High Winds Paused Service' : ''}`;
