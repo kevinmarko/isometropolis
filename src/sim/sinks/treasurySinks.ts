@@ -33,6 +33,7 @@ import {
   adjustBilateralTrust,
   getStandingWith,
 } from '../diplomacy.ts';
+import { setVacancy } from '../vacancy.ts';
 
 // ---------------------------------------------------------------------------
 // Constants & Definitions
@@ -340,6 +341,7 @@ export function deserializeTreasurySinks(raw: unknown): TreasurySinkState {
       if (
         typeof r.targetCivId !== 'number' ||
         !Number.isInteger(r.targetCivId) ||
+        r.targetCivId < 0 ||
         typeof r.tier !== 'string' ||
         !VALID_AID_TIERS.has(r.tier)
       ) {
@@ -376,6 +378,7 @@ export function deserializeTreasurySinks(raw: unknown): TreasurySinkState {
       if (
         typeof r.districtId !== 'number' ||
         !Number.isInteger(r.districtId) ||
+        r.districtId < 0 ||
         typeof r.commissionId !== 'string' ||
         !VALID_COMMISSION_IDS.has(r.commissionId)
       ) {
@@ -476,7 +479,9 @@ export function listForeignAidOptions(
       const def = FOREIGN_AID_TIERS[tierId];
       const affordable = Boolean(state.infiniteMana) || player.gold >= def.goldCost;
       let disabledReason: string | null = null;
-      if (cdRem > 0) {
+      if (relation === 'war') {
+        disabledReason = 'Cannot send aid while at war';
+      } else if (cdRem > 0) {
         disabledReason = `On cooldown (${cdRem} ticks remaining)`;
       } else if (!affordable) {
         disabledReason = `Need ${def.goldCost.toLocaleString()} gold (have ${Math.floor(player.gold).toLocaleString()})`;
@@ -543,6 +548,11 @@ export function sendForeignAid(
     return { ok: false, reason: 'Target civilization is no longer active.' };
   }
 
+  const relationBefore: RelationState = player.relations[target.id] ?? 'neutral';
+  if (relationBefore === 'war') {
+    return { ok: false, reason: `Cannot send foreign aid to ${target.name} while at war.` };
+  }
+
   const now = nonNegInt(state.totalTicks);
   const sinks = ensureCivTreasurySinks(player);
   const cdUntil = nonNegInt(sinks.foreignAidCooldowns[targetCivId]);
@@ -576,7 +586,7 @@ export function sendForeignAid(
     const row = state.tiles[y];
     for (let x = 0; x < row.length; x++) {
       const t = row[x];
-      if (t.ownerCivId !== target.id || t.structure === 'none') continue;
+      if (t.ownerCivId !== target.id || t.structure === 'none' || t.structure === 'ruins') continue;
       let changed = false;
       if (def.extinguishFires && t.onFire > 0) {
         t.onFire = 0;
@@ -599,7 +609,6 @@ export function sendForeignAid(
   }
 
   // 3. Boost diplomatic trust & upgrade peaceful relation tier when thresholds are crossed
-  const relationBefore: RelationState = player.relations[target.id] ?? 'neutral';
   const standingAfter = adjustBilateralTrust(
     player,
     target,
@@ -612,7 +621,7 @@ export function sendForeignAid(
     relationAfter = 'trade';
   }
   if (
-    (relationAfter === 'trade' || (relationBefore === 'neutral' && tier === 'marshall_plan')) &&
+    (relationBefore === 'trade' || (relationBefore === 'neutral' && tier === 'marshall_plan')) &&
     standingAfter.trust >= ALLIANCE_TRUST_REQ
   ) {
     relationAfter = 'alliance';
@@ -883,7 +892,7 @@ export function commissionDistrictUpgrade(
           t.blightLevel = 0;
         }
         if (t.vacantSince !== undefined) {
-          t.vacantSince = undefined;
+          setVacancy(state as WorldContext, t, undefined);
         }
       }
       state.markTileDirty?.(x, y, false, 'progress');

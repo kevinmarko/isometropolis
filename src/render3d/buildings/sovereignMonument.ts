@@ -34,7 +34,7 @@ function buildSovereignMonumentRaw(lot: Lot): void {
   const g = f.b.g;
   const e = f.b.e;
   const boarded = abandoned || damaged;
-  const on = lit > 0 && !boarded;
+  const on = lit > 0 && !boarded && !lot.scorched;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
 
   const trav = wc(TRAVERTINE);
@@ -58,8 +58,10 @@ function buildSovereignMonumentRaw(lot: Lot): void {
   const deckY = 0.022;
   f.rbox(s, -plazaHalfU, -plazaHalfV, plazaHalfU, plazaHalfV, 0, deckY, travDark, { top: trav });
 
-  // Ground floodlights along front plaza perimeter (auto-disabled when unlit/boarded)
-  floodlights(lot, f, plazaHalfU, plazaHalfV, deckY, 4);
+  // Ground floodlights along front plaza perimeter (disabled when unlit/boarded/scorched)
+  if (on) {
+    floodlights(lot, f, plazaHalfU, plazaHalfV, deckY, 4);
+  }
 
   // 2. Four corner reflecting basins with raised stone curb, water inlay, and bronze brazier plinth
   const cornerOff = k(1.08);

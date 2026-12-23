@@ -12,7 +12,7 @@ import {
   getStructureServiceRadius,
 } from '../sim/constants.ts';
 import { WorldState } from '../sim/engine.ts';
-import { getToolMinEra } from '../sim/smartTools.ts';
+import { getToolMinEra, searchTools } from '../sim/smartTools.ts';
 import {
   DISTRICT_COMMISSION_DEFS,
   DISTRICT_COMMISSION_ORDER,
@@ -135,6 +135,7 @@ describe('Sovereign Monument: metadata & 3D GeoBatch integrity', () => {
     expect(tool.category).toBe('decree');
     expect(tool.goldCost).toBe(SOVEREIGN_MONUMENT_GOLD_COST);
     expect(getToolMinEra('civ_sovereign_monument')).toBe(3);
+    expect(searchTools('sovereign monument').map((h) => h.tool)).toContain('civ_sovereign_monument');
     expect(getFixedMultiTileDims('sovereign_monument')).toEqual({ w: 3, h: 3 });
     expect(getStructureServiceRadius('sovereign_monument')).toBeGreaterThanOrEqual(12);
     expect(STRUCTURE_COVERAGE.sovereign_monument).toBe('building');
@@ -206,6 +207,13 @@ describe('Sovereign Monument: metadata & 3D GeoBatch integrity', () => {
     stamp3x3Monument(world, OX, OY, { era: 3, powered: true, damaged: true });
     const damaged = build(world, mesh);
     expect(maxEmis(damaged)).toBe(0);
+
+    // Monument floodlights & lanterns stay off when scorched / burning (only buildings3d fireAccents e=1 may appear)
+    resetPatch(world);
+    stamp3x3Monument(world, OX, OY, { era: 3, powered: true });
+    world.tiles[OY][OX].onFire = 3;
+    const scorched = build(world, mesh);
+    expect(maxEmis(scorched)).toBeLessThanOrEqual(1);
   });
 });
 
@@ -240,6 +248,65 @@ describe('Foreign Aid & Reconstruction Grants', () => {
     expect(poorRes.reason).toMatch(/insufficient/i);
     const poorOpts = listForeignAidOptions(w).find((o) => o.targetCivId === rival.id)!;
     expect(poorOpts.tiers.every((t) => !t.canSend && !t.affordable)).toBe(true);
+
+    // War guard blocks foreign aid in both listForeignAidOptions and sendForeignAid
+    player.gold = 100_000;
+    player.relations[rival.id] = 'war';
+    rival.relations[player.id] = 'war';
+    const warOpts = listForeignAidOptions(w).find((o) => o.targetCivId === rival.id)!;
+    expect(warOpts.tiers.every((t) => !t.canSend && t.disabledReason === 'Cannot send aid while at war')).toBe(true);
+    const warRes = sendForeignAid(w, rival.id, 'relief');
+    expect(warRes.ok).toBe(false);
+    expect(warRes.reason).toMatch(/while at war/i);
+  });
+
+  it('promotes neutral civ with high trust to trade (not straight to alliance) on relief grant, and skips ruins when rebuilding', () => {
+    const w = makeFlatWorld();
+    const player = w.getChosenCiv();
+    const rival = w.civs.find((c) => c.id !== player.id && c.isAlive)!;
+    player.relations[rival.id] = 'neutral';
+    rival.relations[player.id] = 'neutral';
+    player.diplomacyStandings = {
+      [rival.id]: {
+        otherCivId: rival.id,
+        trust: 60,
+        tier: 'cordial',
+        trend: 0,
+        borderSmogSpillover: 0,
+        embargoActive: false,
+        sisterCityCompact: false,
+        driverSummary: 'Baseline',
+      },
+    };
+    rival.diplomacyStandings = {
+      [player.id]: {
+        otherCivId: player.id,
+        trust: 60,
+        tier: 'cordial',
+        trend: 0,
+        borderSmogSpillover: 0,
+        embargoActive: false,
+        sisterCityCompact: false,
+        driverSummary: 'Baseline',
+      },
+    };
+
+    // Place a rival ruins tile — rebuilding loop must skip ruins
+    const ruinsTile = w.tiles[36][36];
+    ruinsTile.ownerCivId = rival.id;
+    ruinsTile.structure = 'ruins';
+    ruinsTile.maxHp = 100;
+    ruinsTile.hp = 10;
+    ruinsTile.buildProgress = 20;
+
+    const res = sendForeignAid(w, rival.id, 'relief');
+    expect(res.ok, res.reason).toBe(true);
+    expect(res.trustAfter).toBe(72);
+    expect(res.relationBefore).toBe('neutral');
+    expect(res.relationAfter).toBe('trade'); // must NOT jump straight to alliance
+    expect(player.relations[rival.id]).toBe('trade');
+    expect(ruinsTile.hp).toBe(10);
+    expect(ruinsTile.buildProgress).toBe(20);
   });
 
   it('transfers resources, repairs rival tiles, boosts relations/trust, adds chronicle entry, and enforces deterministic cooldown', () => {
@@ -358,7 +425,13 @@ describe('Bespoke District Commissions & Backward-Compatible Serialization', () 
     w.tiles[30][30].maxHp = 200;
     w.tiles[30][30].hp = 90;
     w.tiles[30][30].blightLevel = 45;
+    // Multi-tile vacant building footprint (2x1) to verify setVacancy clears every cell
+    w.tiles[30][30].multiTileOrigin = { x: 30, y: 30 };
+    w.tiles[30][30].multiTileSize = { w: 2, h: 1 };
     w.tiles[30][30].vacantSince = 100;
+    w.tiles[30][31].multiTileOrigin = { x: 30, y: 30 };
+    w.tiles[30][31].multiTileSize = { w: 2, h: 1 };
+    w.tiles[30][31].vacantSince = 100;
 
     // Insufficient gold
     player.gold = 100;
@@ -396,6 +469,7 @@ describe('Bespoke District Commissions & Backward-Compatible Serialization', () 
     expect(w.tiles[30][30].hp).toBe(200);
     expect(w.tiles[30][30].blightLevel).toBe(0);
     expect(w.tiles[30][30].vacantSince).toBeUndefined();
+    expect(w.tiles[30][31].vacantSince).toBeUndefined();
     expect(dist.renewalUntilTick).toBe(500 + DISTRICT_COMMISSION_DEFS.heritage_facade_restoration.durationTicks!);
 
     // Active timed commission rejected while active
@@ -431,8 +505,15 @@ describe('Bespoke District Commissions & Backward-Compatible Serialization', () 
     expect(
       deserializeTreasurySinks({
         foreignAidCooldowns: { bad: 10, 2: -5, 3: 400 },
-        foreignAidHistory: [{ targetCivId: 3, tier: 'invalid_tier' }, null],
-        districtCommissions: [{ districtId: 1, commissionId: 'unknown' }],
+        foreignAidHistory: [
+          { targetCivId: 3, tier: 'invalid_tier' },
+          { targetCivId: -1, tier: 'relief' },
+          null,
+        ],
+        districtCommissions: [
+          { districtId: 1, commissionId: 'unknown' },
+          { districtId: -2, commissionId: 'smart_grid_modernization' },
+        ],
         aidPrestigeBonus: 999,
         aidTradeBonusPct: 999,
       })

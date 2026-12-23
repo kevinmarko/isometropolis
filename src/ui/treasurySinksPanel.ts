@@ -11,6 +11,7 @@ import type {
   RelationState,
   WorldContext,
 } from '../types.ts';
+import { wireDialogFallback } from './a11yFallbacks.ts';
 import {
   SOVEREIGN_MONUMENT_AURA,
   computeTreasurySinkBonuses,
@@ -333,8 +334,10 @@ export function openTreasurySinksDialog(
   const dialog = existing ?? document.createElement('dialog');
   dialog.id = 'treasury-sinks-dialog';
   dialog.className = 'modal-dialog treasury-sinks-dialog';
+  dialog.setAttribute('closedby', 'any');
+  dialog.setAttribute('aria-labelledby', 'treasury-sinks-dialog-title');
   dialog.innerHTML = `<div class="modal-head" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-    <h3 style="margin:0;">👑 Late-Game Treasury Sinks</h3>
+    <h3 id="treasury-sinks-dialog-title" style="margin:0;">👑 Late-Game Treasury Sinks</h3>
     <button type="button" class="mini-btn" data-close-sinks-dialog="1" aria-label="Close">✕</button>
   </div>
   <div class="treasury-sinks-dialog-body"></div>`;
@@ -349,6 +352,9 @@ export function openTreasurySinksDialog(
 
   if (!existing) {
     document.body.appendChild(dialog);
+  }
+  if (typeof window !== 'undefined' && typeof HTMLDialogElement !== 'undefined' && dialog instanceof HTMLDialogElement) {
+    wireDialogFallback(dialog);
   }
   if (!dialog.open && typeof dialog.showModal === 'function') {
     dialog.showModal();
