@@ -950,7 +950,7 @@ export function syncCivWorkforceAndDemographicsForInit(ctx: WorldContext, civ: C
         else if (t.structure === 'mage_tower') mageTowers++;
         else if (t.structure === 'data_center') dataCenters++;
         else if (t.structure === 'pharma_lab') pharmaLabs++;
-        else if (t.structure === 'electronics_plant') electronicsPlants++;
+        else if (t.structure === 'electronics_plant' || t.structure === 'semiconductor_fab') electronicsPlants++;
       }
       if (isTargetOccupiedBuilding(t)) {
         bCount++;
@@ -1365,7 +1365,7 @@ export function stepWorkforceAndMigrationTick(
     const sys = systemsByCiv.get(civ.id);
     if (sys) {
       sys.educationLevel = civ.educationLevel;
-      sys.workforce = getCivActiveWorkforce(civ);
+      sys.workforce = getCivEmployedWorkforce(civ);
       sys.workforceTiers = civ.workforce;
       sys.demographics = civ.demographics;
       sys.migration = civ.migration;

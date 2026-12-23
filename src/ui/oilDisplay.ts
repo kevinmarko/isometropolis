@@ -55,10 +55,10 @@ export function oilChipView(civ: OilCiv, econ: OilEconomy): OilChipView {
   const burned = has ? Math.min(econ.oilBurnedPerTick, stock) : 0;
   const policy = civ.oilTradePolicy ?? 'export';
   const soldTons = has ? oilSaleForPolicy(oilOnSale(civ, econ), econ.oilRefined, policy).tons : 0;
-  const salePct = policy === 'reserve' ? 0 : Math.round((policy === 'balanced' ? OIL_SALE_FRACTION * 0.5 : OIL_SALE_FRACTION) * 100);
+  const salePct = policy === 'reserve' ? 0 : policy === 'balanced' ? 15 : Math.round(OIL_SALE_FRACTION * 100);
   const policyText =
     policy === 'reserve'
-      ? `Policy: Reserve (0% exported — held for gas plants & refineries).`
+      ? 'Policy: Reserve (0% exported — held for gas plants & refineries).'
       : policy === 'balanced'
         ? `Policy: Balanced (40t reserve floor; ${salePct}% of excess sells at ${OIL_PRICE_GOLD} gold a ton, ${OIL_REFINED_PRICE_GOLD} with a Refinery).`
         : `${salePct}% of stockpile sells at ${OIL_PRICE_GOLD} gold a ton (${OIL_REFINED_PRICE_GOLD} with a Refinery).`;
@@ -107,6 +107,6 @@ export function oilInspectorText(tile: Pick<Tile, 'resourceNode' | 'resourceAmou
 /** What a Refinery does, for its inspector row: `refined` is true once this one is finished and standing. */
 export function refineryInspectorText(refined: boolean): string {
   return refined
-    ? `Oil sells for ${OIL_REFINED_PRICE_GOLD} gold a ton instead of ${OIL_PRICE_GOLD}. One is enough.`
+    ? `Oil sells for ${OIL_REFINED_PRICE_GOLD} gold a ton instead of ${OIL_PRICE_GOLD}. One is enough for the export price; extra Refineries also supply more B2B factories.`
     : `Not finished yet: once built, oil sells for ${OIL_REFINED_PRICE_GOLD} gold a ton instead of ${OIL_PRICE_GOLD}.`;
 }

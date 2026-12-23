@@ -445,9 +445,13 @@ export function bindBudgetPanel(host: HTMLElement | null, deps: BudgetPanelDeps,
     const btn = target.closest<HTMLButtonElement>('button[data-megabond]');
     if (!btn?.dataset.megabond || btn.disabled) return;
     const id = btn.dataset.megabond as MegaprojectBondProjectId;
-    const res = deps.getState().issueMegaprojectBond(id);
+    const st = deps.getState();
+    const civ = st.getChosenCiv();
+    const quote = quoteMegaprojectBond(st, civ, id, getLatestCitySystemsReport(st, civ.id));
+    const res = st.issueMegaprojectBond(id);
+    const netGold = MEGAPROJECT_BOND_PROJECTS[id].principal - (quote.feeGold ?? 0);
     deps.onChanged(
-      res.ok ? `Issued ${MEGAPROJECT_BOND_PROJECTS[id].label} (+${MEGAPROJECT_BOND_PROJECTS[id].principal} gold).` : (res.reason ?? 'Bond refused.'),
+      res.ok ? `Issued ${MEGAPROJECT_BOND_PROJECTS[id].label} (+${netGold} gold after fee).` : (res.reason ?? 'Bond refused.'),
       res.ok
     );
   };

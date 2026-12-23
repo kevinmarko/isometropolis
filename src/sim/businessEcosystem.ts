@@ -27,6 +27,7 @@ import {
   THEME_PARK_STRUCTURES,
   getMultiTileSize,
   isMultiTilePrimary,
+  lotAreaRatio,
 } from './constants.ts';
 import { isNightlifeVenue } from './nightlife.ts';
 import { isRoadPassable } from './maritime.ts';
@@ -152,11 +153,12 @@ const UPSTREAM_INPUT_NEEDED: Partial<Record<StructureType, readonly CommodityKin
   workshop: ['raw_timber', 'raw_stone'],
   forge: ['raw_ore', 'raw_stone', 'coal_fuel'],
   factory: ['raw_ore', 'raw_timber', 'raw_stone', 'coal_fuel', 'refined_fuel'],
-  electronics_plant: ['raw_ore', 'manufactured_goods'],
+  electronics_plant: ['raw_ore', 'manufactured_goods', 'semiconductors'],
   pharma_lab: ['grain_food', 'raw_ore'],
   steel_mill: ['raw_ore', 'coal_fuel'],
   auto_plant: ['steel_alloys', 'raw_ore', 'raw_timber', 'manufactured_goods', 'refined_fuel'],
   semiconductor_fab: ['tech_goods', 'raw_ore'],
+  titan_foundry: ['raw_ore', 'steel_alloys', 'coal_fuel'],
   logistics_hub: ['manufactured_goods', 'processed_food', 'refined_fuel'],
 };
 
@@ -177,7 +179,7 @@ export const COMMERCIAL_SOUGHT_COMMODITIES: Partial<Record<StructureType, readon
   bank: ['manufactured_goods', 'tech_goods'],
   office_tower: ['semiconductors', 'tech_goods', 'processed_food', 'manufactured_goods'],
   gallery_loft: ['furniture_goods', 'apparel_goods', 'tech_goods'],
-  craft_market: ['furniture_goods', 'apparel_goods', 'processed_food', 'brewed_goods'],
+  craft_market: ['grain_food', 'processed_food', 'furniture_goods', 'apparel_goods', 'brewed_goods'],
 };
 
 const HOSPITALITY_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
@@ -194,6 +196,7 @@ const RETAIL_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
   'showroom',
   'department_store',
   'emporium',
+  'craft_market',
 ]);
 
 const FINANCE_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
@@ -223,8 +226,25 @@ const MAGNET_ATTRACTION_STRUCTURES: ReadonlySet<StructureType> = new Set<Structu
   'regional_airport',
   'international_airport',
   'cruise_terminal',
+  'cruise_pier',
+  'airfield',
   'tour_bus_depot',
   'grand_hotel',
+  'gallery_loft',
+  'neon_casino',
+  'amphitheater',
+  'cathedral',
+  'observation_tower',
+  'wonder',
+  'reserve_lodge',
+  'wildlife_enclosure',
+  'coastal_aquarium',
+  'arcade_pier',
+  'yacht_club',
+  'solar_colossus',
+  'titan_foundry',
+  'poseidon_harbor',
+  'world_tree_sanctum',
   ...THEME_PARK_STRUCTURES,
 ]);
 
@@ -298,8 +318,11 @@ export function getBusinessTileCommodities(
     case 'dock':
     case 'cargo_seaport':
     case 'cargo_quay':
+    case 'poseidon_harbor':
     case 'rail_transfer_yard':
       return t.blockaded ? [] : ['grain_food', 'manufactured_goods'];
+    case 'eco_arcology':
+      return ['grain_food'];
     case 'food_plant':
       return ['processed_food'];
     case 'brewery':
@@ -438,10 +461,21 @@ export function evaluateBusinessEcosystem(
   const supplierRemaining = new Map<Tile, number>();
   const supplierDefaultCap = (t: Tile): number => {
     const st = t.structure;
-    if (st === 'cargo_seaport' || st === 'cargo_quay') return 12;
+    if (st === 'cargo_seaport') return 18;
+    if (st === 'cargo_quay') return 12;
+    if (st === 'poseidon_harbor') return 22;
     const lv = Math.max(1, Math.min(4, Math.round(t.level || 1)));
-    if (st in UPSTREAM_INPUT_NEEDED) return 6 * lv;
-    return 4 * lv;
+    const { w: mw, h: mh } = getMultiTileSize(t);
+    const ratio = lotAreaRatio(st, mw, mh);
+    const fixedArea = mw * mh;
+    const areaScale =
+      ratio > 1
+        ? ratio * (ratio >= 9 ? 1.15 : 1.05)
+        : fixedArea > 1
+          ? Math.sqrt(fixedArea) * 1.25
+          : 1;
+    const base = st in UPSTREAM_INPUT_NEEDED ? 6 * lv : 4 * lv;
+    return Math.round(base * areaScale);
   };
 
   let hospitalityCount = 0;
@@ -459,7 +493,7 @@ export function evaluateBusinessEcosystem(
     const vac = isVacant(t);
 
     if (!vac) {
-      if ((st === 'cargo_seaport' || st === 'cargo_quay') && !t.blockaded) {
+      if ((st === 'cargo_seaport' || st === 'cargo_quay' || st === 'poseidon_harbor') && !t.blockaded) {
         activePorts.push(t);
       }
       // Refineries only emit `refined_fuel` after matching an upstream `crude_oil` source in Stage 2.
@@ -499,6 +533,7 @@ export function evaluateBusinessEcosystem(
       st === 'villa' ||
       st === 'apartment' ||
       st === 'loft_apartments' ||
+      st === 'eco_arcology' ||
       st === 'pedestrian_street'
     ) {
       continue;
@@ -507,9 +542,9 @@ export function evaluateBusinessEcosystem(
     if (st in UPSTREAM_INPUT_NEEDED) {
       if (!vac) processors.push(t);
       if (SPECIALTY_INDUSTRIAL_STRUCTURES.has(st)) {
-        specialtyIndustryCount++;
-        activeDistinctIndustrialTypes.add(st);
-      } else if (st === 'workshop' || st === 'forge' || st === 'factory') {
+        if (!vac) specialtyIndustryCount++;
+        if (!vac) activeDistinctIndustrialTypes.add(st);
+      } else if (!vac && (st === 'workshop' || st === 'forge' || st === 'factory' || st === 'refinery')) {
         activeDistinctIndustrialTypes.add(st);
       }
     }
@@ -527,7 +562,7 @@ export function evaluateBusinessEcosystem(
 
     if (isCom && !vac) {
       commercials.push(t);
-      if (HOSPITALITY_STRUCTURES.has(st)) hospitalityCount++;
+      if (isHospitalityBusiness(st)) hospitalityCount++;
       if (RETAIL_STRUCTURES.has(st)) retailCount++;
       if (FINANCE_STRUCTURES.has(st)) financeCount++;
       activeDistinctCommercialTypes.add(st);
@@ -539,16 +574,25 @@ export function evaluateBusinessEcosystem(
     const importedKinds = getEnabledPortImportCommodities(civ);
     if (importedKinds.length > 0) {
       for (const imp of importedKinds) {
-        commoditySupplierCounts.set(imp, (commoditySupplierCounts.get(imp) ?? 0) + activePorts.length);
         let arr = commoditySuppliersList.get(imp);
         if (!arr) {
           arr = [];
           commoditySuppliersList.set(imp, arr);
         }
+        let added = 0;
         for (const pTile of activePorts) {
-          if (!supplierRemaining.has(pTile)) supplierRemaining.set(pTile, 12);
-          arr.push(pTile);
+          if (!arr.includes(pTile)) {
+            arr.push(pTile);
+            added++;
+          }
         }
+        if (added > 0) {
+          commoditySupplierCounts.set(imp, (commoditySupplierCounts.get(imp) ?? 0) + added);
+        }
+      }
+      for (const pTile of activePorts) {
+        const curCap = supplierRemaining.get(pTile) ?? 12;
+        supplierRemaining.set(pTile, curCap + importedKinds.length * 6);
       }
     }
   }
@@ -576,7 +620,11 @@ export function evaluateBusinessEcosystem(
     }
   }
 
-  const hasSupplyBlockage = (civ.supplyChainReport?.stockoutBuildingCount ?? 0) > commercials.length * 0.5;
+  let activeStockoutCount = 0;
+  for (let i = 0; i < commercials.length; i++) {
+    if (commercials[i].stockout) activeStockoutCount++;
+  }
+  const hasSupplyBlockage = commercials.length > 0 && activeStockoutCount > commercials.length * 0.5;
   let hubRelayedCount = 0;
   let outOfReachCount = 0;
   let capacityShortfallCount = 0;
@@ -592,9 +640,12 @@ export function evaluateBusinessEcosystem(
     let bestDirectDist = Infinity;
     let bestRelay: { src: Tile; hub: HubNode; score: number } | null = null;
     let sawReachableFull = false;
+    let sawExternalSupplier = false;
 
     for (let si = 0; si < srcs.length; si++) {
       const s = srcs[si];
+      if (s === consumer) continue;
+      sawExternalSupplier = true;
       const rem = supplierRemaining.get(s) ?? 0;
       const dist = Math.abs(s.x - consumer.x) + Math.abs(s.y - consumer.y);
       if (dist <= directRange) {
@@ -639,6 +690,7 @@ export function evaluateBusinessEcosystem(
       capacityShortfallCount++;
       return 'no_capacity';
     }
+    if (!sawExternalSupplier) return 'none';
     outOfReachCount++;
     return 'out_of_reach';
   };
@@ -651,6 +703,8 @@ export function evaluateBusinessEcosystem(
   const commodityBuyerCounts = new Map<CommodityKind, number>();
   const commodityLinkedBuyers = new Map<CommodityKind, number>();
   let b2bMatchedProcessors = 0;
+  let processorMultWeightSum = 0;
+  let processorWeightTotal = 0;
   for (let i = 0; i < orderedProcessors.length; i++) {
     const p = orderedProcessors[i];
     const needed = UPSTREAM_INPUT_NEEDED[p.structure] ?? [];
@@ -690,7 +744,14 @@ export function evaluateBusinessEcosystem(
       b2bMatchedProcessors++;
       mult += 0.16 + Math.min(0.12, (matchedKinds.length - 1) * 0.06);
     }
-    if ((p.structure === 'electronics_plant' || p.structure === 'pharma_lab' || p.structure === 'auto_plant') && matchedKinds.length >= 2) {
+    if (
+      (p.structure === 'electronics_plant' ||
+        p.structure === 'pharma_lab' ||
+        p.structure === 'auto_plant' ||
+        p.structure === 'steel_mill' ||
+        p.structure === 'semiconductor_fab') &&
+      matchedKinds.length >= 2
+    ) {
       mult += 0.06;
     }
     const pct = Math.round((mult - 1) * 100);
@@ -704,7 +765,12 @@ export function evaluateBusinessEcosystem(
             : procOutOfReach
               ? `Supplier too far (>24 tiles) — add a Warehouse or Logistics Hub within reach`
               : `Needs upstream ${needed.map((k) => COMMODITY_META[k].shortLabel).join(' or ')} supplier for +16–28% B2B boost`;
-    tileBonuses.set(p, { outputMult: Number(mult.toFixed(2)), note });
+    const bonusMult = Number(mult.toFixed(2));
+    tileBonuses.set(p, { outputMult: bonusMult, note });
+    const { w: pw, h: ph } = getMultiTileSize(p);
+    const pArea = Math.max(1, pw * ph);
+    processorMultWeightSum += bonusMult * pArea;
+    processorWeightTotal += pArea;
   }
 
   if (usedStockpileCoalFeed) {
@@ -808,7 +874,8 @@ export function evaluateBusinessEcosystem(
             ost === 'townhouse' ||
             ost === 'villa' ||
             ost === 'apartment' ||
-            ost === 'loft_apartments')
+            ost === 'loft_apartments' ||
+            ost === 'eco_arcology')
         ) {
           nearbyHomes++;
         } else if (dist <= 2 && ost === 'pedestrian_street') {
@@ -938,6 +1005,9 @@ export function evaluateBusinessEcosystem(
   const rawWeightedOutputMult =
     commercialWeightTotal > 0 ? commercialMultWeightSum / commercialWeightTotal : 1.0;
   const weightedOutputMult = Number(Math.max(1.0, Math.min(1.45, rawWeightedOutputMult)).toFixed(2));
+  const rawWeightedProcessorMult =
+    processorWeightTotal > 0 ? processorMultWeightSum / processorWeightTotal : 1.0;
+  const weightedProcessorMult = Number(Math.max(1.0, Math.min(1.45, rawWeightedProcessorMult)).toFixed(2));
 
   const report: BusinessEcosystemReport = {
     civId: civ.id,
@@ -950,6 +1020,7 @@ export function evaluateBusinessEcosystem(
     hospitalityFootfallBonusPct:
       hospitalityEvaluated > 0 ? Math.round(totalHospitalityFootfallPct / hospitalityEvaluated) : 0,
     weightedOutputMult,
+    weightedProcessorMult,
     hubRelayedCount,
     outOfReachCount,
     capacityShortfallCount,

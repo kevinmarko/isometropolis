@@ -25,11 +25,14 @@
 import { MAP_SIZE } from '../types.ts';
 import type { RciDemand, StructureType, Tile, WorldContext, ZoneDensity } from '../types.ts';
 import {
+  getFixedMultiTileDims,
   getMultiTileSize,
   getStructureDensityTier,
   getStructureZoneCategory,
   isHighwayTile,
+  isMegaWonder,
   isMultiTile,
+  isMultiTile2x2,
   isMultiTilePrimary,
   lotAreaRatio,
   STRUCTURE_DEFS,
@@ -64,9 +67,9 @@ export const ACCESS_TUNING = {
   jobHalf: 40,
   customerRadius: 8,
   customerHalf: 60,
-  workerRadius: 12,
+  workerRadius: 18,
   workerHalf: 80,
-  freightRadius: 4,
+  freightRadius: 7,
   freightHalf: 4,
   /** Parks, biodomes and hospitals within this many tiles make a home lot more attractive. */
   amenityRadius: 6,
@@ -92,11 +95,15 @@ const AMENITY_W: Partial<Record<StructureType, number>> = {
 /** Freight weight a tile adds within `freightRadius`. */
 const FREIGHT_W: Partial<Record<StructureType, number>> = {
   cargo_seaport: 6,
+  rail_transfer_yard: 5,
   freight_depot: 4,
+  cargo_quay: 4,
   train_station: 3,
   dock: 3,
+  logistics_hub: 3,
   highway_ramp: 2,
   highway_interchange: 2,
+  warehouse: 1.5,
   rail_track: 0.6,
   rail_bridge: 0.6,
 };
@@ -138,6 +145,8 @@ export interface DesirabilityInputs {
   encampmentPenalty?: number;
   /** Local penalty from unprotected coastal sea level rise (0, 4, or 8). */
   seaLevelPenalty?: number;
+  /** True on high-tech industrial/office lots where high land value should not penalize Tier-3 growth. */
+  techIndustrial?: boolean;
 }
 
 export interface Desirability {
@@ -274,9 +283,9 @@ function ensureGrids(ctx: WorldContext): AccessGrids {
       const idx = (y + 1) * SAT_W + (x + 1);
       const fw = FREIGHT_W[st];
       if (fw !== undefined) freight[idx] += fw;
-      else if (isHighwayTile(t)) freight[idx] += 1;
-      else if (st === 'road' && t.roadStyle === 'avenue_4lane') freight[idx] += 0.3;
-      else if (st === 'road') freight[idx] += 0.05;
+      else if (isHighwayTile(t)) freight[idx] += 1.2;
+      else if (st === 'road' && t.roadStyle === 'avenue_4lane') freight[idx] += 0.35;
+      else if (st === 'road') freight[idx] += 0.025;
       if (t.ownerCivId === null || t.buildProgress < 100) continue;
       if (isMultiTile(t) && !isMultiTilePrimary(t)) continue;
       const { w, h } = getMultiTileSize(t);
@@ -287,7 +296,15 @@ function ensureGrids(ctx: WorldContext): AccessGrids {
       const j = isVacant(t) ? 0 : jobsProvidedBy(st, t.level);
       if (j > 0) jobs[idx] += j * footprintMult;
       const hc = tileHousingCapacity(t);
-      if (hc > 0) housing[idx] += st === 'campus_dorm' ? hc : hc * (area > 1 ? area : 1);
+      if (hc > 0) {
+        const scaleHousingByArea =
+          area > 1 &&
+          st !== 'campus_dorm' &&
+          !isMultiTile2x2(st) &&
+          getFixedMultiTileDims(st) === null &&
+          !isMegaWonder(st);
+        housing[idx] += scaleHousingByArea ? hc * area : hc;
+      }
       const aw = AMENITY_W[st];
       if (aw !== undefined) amenity[idx] += aw;
       recordTierAndVenue(GRIDS, t, st, idx, w, h);
@@ -321,12 +338,11 @@ function zonedTierOf(st: StructureType): number {
 /** Tier mix and venue bookkeeping for one finished, owned building (called from the grid pass). */
 function recordTierAndVenue(g: AccessGrids, t: Tile, st: StructureType, idx: number, w: number, h: number): void {
   const tier = zonedTierOf(st);
-  if (tier > 0) {
-    // Homes only: a residential lot compares itself with the homes around it, not with the offices next door.
-    if (getStructureZoneCategory(st) !== 'residential') return;
+  if (tier > 0 && getStructureZoneCategory(st) === 'residential') {
     const grid = tier === 3 ? g.tier3 : tier === 2 ? g.tier2 : g.tier1;
     grid[idx] += w * h;
-  } else if (VENUE_STRUCTURES.has(st)) {
+  }
+  if (VENUE_STRUCTURES.has(st)) {
     g.venues.push({ x: t.x, y: t.y, w, h, structure: st, civId: t.ownerCivId as number, level: t.level });
   }
 }
@@ -426,7 +442,29 @@ export function readDesirabilityInputs(ctx: WorldContext, t: Tile, zone: DevZone
     demand: d ? d[zone] : 50,
     ...(tone ? { mood: tone.mood, traffic: tone.traffic } : null),
     ...(zone === 'commercial' ? campusOfficeInput(ctx.tiles, t) : null),
+    ...(zone === 'industrial' && isTechIndustrialLot(ctx, t) ? { techIndustrial: true } : null),
   };
+}
+
+function isTechIndustrialLot(ctx: WorldContext, t: Tile): boolean {
+  const st = t.structure;
+  if (
+    st === 'office_tower' ||
+    st === 'data_center' ||
+    st === 'business_park' ||
+    st === 'semiconductor_fab' ||
+    st === 'pharma_lab' ||
+    st === 'electronics_plant'
+  ) {
+    return true;
+  }
+  if (t.districtId != null && ctx.districts) {
+    const d = ctx.districts.find((item) => item.id === t.districtId);
+    if (d?.specialization === 'tech_office' || d?.specialization === 'financial_district') {
+      return true;
+    }
+  }
+  return false;
 }
 
 function campusOfficeInput(tiles: Tile[][], t: Tile): { campusOfficePct?: number } {
@@ -482,10 +520,14 @@ export function scoreDesirability(zone: DevZone, i: DesirabilityInputs): Desirab
     base = 40;
     add('freight', 'Freight access', (i.freightAccess - 30) * 0.25);
     add('workers', 'Workers nearby', (i.workerAccess - 40) * 0.25);
-    add('landCost', 'Land cost', -Math.max(0, i.landValue - 55) * 0.4);
+    if (i.techIndustrial) {
+      add('transit', 'Transit', i.transit * 0.1);
+    } else {
+      add('landCost', 'Land cost', -Math.max(0, i.landValue - 55) * 0.4);
+    }
     add('fire', 'Fire coverage', i.fire * 0.05);
-    add('crime', 'Crime', -i.crime * 0.1);
-    add('blight', 'Blight', -i.blight * 0.15);
+    add('crime', 'Crime', -i.crime * 0.06);
+    add('blight', 'Blight', -i.blight * 0.1);
   }
   add('demand', 'City demand', (i.demand - 50) * 0.2);
   let score = base;

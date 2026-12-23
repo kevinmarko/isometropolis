@@ -188,7 +188,10 @@ export function buildProblemGroups(i: {
       title: stripEmoji(rec.headline),
       cause: rec.detail,
       fixLabel: stripEmoji(rec.buttonLabel),
-      costText: formatToolCost(TOOL_DEFS[rec.toolId], i.infiniteMana),
+      costText:
+        rec.selectAtFocus && rec.upgradeCostGold !== undefined
+          ? `${rec.upgradeCostGold} gold`
+          : formatToolCost(TOOL_DEFS[rec.toolId], i.infiniteMana),
       toolId: rec.toolId,
     };
     if (rec.focus) entry.focus = { x: rec.focus.x, y: rec.focus.y };

@@ -366,12 +366,18 @@ export function refreshCivSeaport(
   let exportCapacityBonus = 0;
   let cruiseArrivalWeight = 0;
 
-  const modulars = complexes.filter((c) => c.kind !== 'cargo_seaport' && (c.tier > 0 || c.cruisePiers > 0));
-  modulars.sort((a, b) => b.exportCapacity - a.exportCapacity);
-  for (let i = 0; i < modulars.length; i++) {
-    const c = modulars[i];
+  const cargoModulars = complexes.filter((c) => c.kind !== 'cargo_seaport' && c.exportCapacity > 0);
+  cargoModulars.sort((a, b) => b.exportCapacity - a.exportCapacity);
+  for (let i = 0; i < cargoModulars.length; i++) {
+    const c = cargoModulars[i];
     const sf = i < SEAPORT_STACK_FACTORS.length ? SEAPORT_STACK_FACTORS[i] : SEAPORT_STACK_TAIL;
     exportCapacityBonus += Math.round(c.exportCapacity * sf);
+  }
+  const cruiseModulars = complexes.filter((c) => c.kind !== 'cargo_seaport' && c.cruiseArrivalWeight > 0);
+  cruiseModulars.sort((a, b) => b.cruiseArrivalWeight - a.cruiseArrivalWeight);
+  for (let i = 0; i < cruiseModulars.length; i++) {
+    const c = cruiseModulars[i];
+    const sf = i < SEAPORT_STACK_FACTORS.length ? SEAPORT_STACK_FACTORS[i] : SEAPORT_STACK_TAIL;
     cruiseArrivalWeight += Math.round(c.cruiseArrivalWeight * sf);
   }
 

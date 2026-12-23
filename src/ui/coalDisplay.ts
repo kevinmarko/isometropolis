@@ -53,15 +53,15 @@ export function coalChipView(civ: CoalCiv, econ: CoalEconomy): CoalChipView {
   const dug = civ.coal === undefined ? 0 : econ.coalPerTick;
   const policy = civ.coalTradePolicy ?? 'export';
   const soldTons = civ.coal === undefined ? 0 : coalSaleForPolicy(civ.coal + dug, policy).tons;
-  const salePct = policy === 'reserve' ? 0 : Math.round((policy === 'balanced' ? COAL_SALE_FRACTION * 0.5 : COAL_SALE_FRACTION) * 100);
+  const salePct = policy === 'reserve' ? 0 : policy === 'balanced' ? 15 : Math.round(COAL_SALE_FRACTION * 100);
   const policyText =
     policy === 'reserve'
-      ? `Policy: Reserve (0% exported — holding stockpile for Steel Mills & power buffer).`
+      ? 'Policy: Reserve (0% exported — holding stockpile for Steel Mills & power buffer).'
       : policy === 'balanced'
         ? `Policy: Balanced (40t reserve floor; ${salePct}% of excess sells at ${COAL_PRICE_GOLD} gold a ton).`
         : `${salePct}% of stockpile sells each tick at ${COAL_PRICE_GOLD} gold a ton.`;
   const title = [
-    `Coal: your Coal Mines dig coal and ${policyText} Power plants do not need coal.`,
+    `Coal: your Coal Mines dig coal and ${policyText} Power plants do not need coal, though active mines add +12% Coal Power output.`,
     `This tick: ${dug.toFixed(1)} tons dug, ${soldTons.toFixed(1)} tons sold for +${econ.coalSalesGoldPerTick.toFixed(1)} gold.`,
     dug > 0 ? '' : 'Build a Coal Mine on a coal seam to dig some: the Resources map layer shows where the seams are.',
   ]

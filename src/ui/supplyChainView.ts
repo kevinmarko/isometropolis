@@ -127,7 +127,7 @@ function resourcePolicyHtml(civ: Civilization, eco?: BusinessEcosystemReport): s
   return `<div class="insp-k" style="margin-top:6px;">
     Resource Logistics:
     <span class="supply-badge ${coalLinked ? 'supply-ok' : ''}">⛏️ Coal→Steel &amp; Power ${coalLinked ? '+12% MW' : 'Idle'}</span>
-    <span class="supply-badge ${fuelLinked ? 'supply-ok' : ''}">⛽ Refined Oil→Air &amp; Freight ${fuelLinked ? '+15% Yield' : 'Idle'}</span>
+    <span class="supply-badge ${fuelLinked ? 'supply-ok' : ''}">⛽ Refined Oil→Air &amp; Freight ${fuelLinked ? '+10–15% Yield' : 'Idle'}</span>
     <span class="supply-badge ${foodLinked ? 'supply-ok' : ''}">🐟 Fish &amp; Game→Markets ${foodLinked ? 'Active' : 'Idle'}</span>
   </div>
   <div class="hud-toolbar" style="flex-wrap:wrap;gap:6px;margin-top:6px;">
@@ -151,7 +151,7 @@ function ecosystemHtml(eco: BusinessEcosystemReport, civ?: Civilization): string
             return `<div class="supply-cell"><span class="supply-cell-n">${meta.icon} ${esc(meta.shortLabel)}</span> <strong>${f.supplierCount} → ${f.buyerCount}</strong> <span class="supply-cell-d">${esc(status)}</span></div>`;
           })
           .join('')
-      : '<p class="city-subhint">Build specialized processors (Food Plant, Brewery, Furniture Mill, Textile Mill, Tech Plant) &amp; shops (Bistro, Grocer, Taproom, Boutique, Department Store) to activate commodity trade links.</p>';
+      : '<p class="city-subhint">Build specialized processors (Food Plant, Brewery, Furniture Mill, Textile Plant, Electronics Plant, Steel Mill, Auto Plant, Pharma Lab, Semiconductor Fab) &amp; shops (Bistro, Grocer, Taproom, Boutique, Department Store) to activate commodity trade links.</p>';
   const resourceStrip = civ ? resourcePolicyHtml(civ, eco) : '';
   const logisticsNote =
     (eco.hubRelayedCount ?? 0) > 0 || (eco.outOfReachCount ?? 0) > 0 || (eco.capacityShortfallCount ?? 0) > 0
@@ -159,7 +159,7 @@ function ecosystemHtml(eco: BusinessEcosystemReport, civ?: Civilization): string
       : '';
   return `<div class="slider-header" style="margin-top:10px;">
       <h4>🏪 Business Ecosystem &amp; Specialty Commodities</h4>
-      <span class="insp-k">Diversity <strong>${eco.diversityScore}/100</strong> · Variety <strong>×${eco.commodityVarietyMult.toFixed(2)}</strong> · B2B Linked <strong>${eco.b2bMatchedProcessors}/${eco.b2bProcessorCount}</strong> · Anchor Halos <strong>${eco.anchorStoreHalos}</strong> · Hospitality Footfall <strong>+${eco.hospitalityFootfallBonusPct}%</strong>${logisticsNote}</span>
+      <span class="insp-k">Diversity <strong>${eco.diversityScore}/100</strong> · Variety <strong>×${eco.commodityVarietyMult.toFixed(2)}</strong> · B2B Linked <strong>${eco.b2bMatchedProcessors}/${eco.b2bProcessorCount}</strong> (+${eco.b2bMatchedProcessors * 4} goods) · Anchor Halos <strong>${eco.anchorStoreHalos}</strong> · Hospitality Footfall <strong>+${eco.hospitalityFootfallBonusPct}%</strong>${logisticsNote}</span>
     </div>
     ${resourceStrip}
     <div class="supply-grid">${flowCells}</div>`;
@@ -174,7 +174,7 @@ function contractsAndImportsHtml(civ: Civilization): string {
     .map((ch) => {
       const m = PORT_IMPORT_CHANNEL_META[ch];
       const on = Boolean(portImports[ch]);
-      return `<button type="button" class="mini-btn" data-port-import="${ch}" aria-pressed="${on}" title="Import ${esc(m.label)} through active Seaport / Cargo Quay (−${m.tariffPerTick}🪙/t tariff)">${m.icon} ${esc(m.label)} ${on ? 'ON' : 'OFF'}</button>`;
+      return `<button type="button" class="mini-btn" data-port-import="${ch}" aria-pressed="${on}" title="Import ${esc(m.label)} through each active Seaport / Cargo Quay (+14 goods/hub, −${m.tariffPerTick}🪙/t tariff)">${m.icon} ${esc(m.label)} ${on ? 'ON' : 'OFF'}</button>`;
     })
     .join('');
 
@@ -206,7 +206,7 @@ function contractsAndImportsHtml(civ: Civilization): string {
       <span class="insp-k">Deliveries <strong>${supplyProfits.totalDeliveredCount}</strong> · Exports <strong>+${supplyProfits.exportEarnings.toFixed(1)}🪙</strong> · Tariffs <strong>−${supplyProfits.importSpend.toFixed(1)}🪙</strong></span>
     </div>
     <div class="supply-grid">${profitChips}</div>
-    <div class="slider-header" style="margin-top:8px;"><span>⚓ Seaport Raw Imports</span><span class="insp-k">Feeds factories when local extractors are scarce</span></div>
+    <div class="slider-header" style="margin-top:8px;"><span>⚓ Seaport Raw Imports</span><span class="insp-k">Adds +14 goods/channel per active Seaport or Cargo Quay and feeds B2B factories</span></div>
     <div class="hud-toolbar" style="flex-wrap:wrap;gap:6px;margin:6px 0;">${importBtns}</div>
     <div class="regional-grid">${contractCards}</div>`;
 }

@@ -61,8 +61,9 @@ export function computeIndustrialNeeds(
     (sc?.jammedFreightCorridors ?? 0) > 0 || Boolean(sc?.districtStatuses?.some((d) => d.cause === 'jammed_road'));
   const warehouses = jammed ? 1 : 0;
 
-  // Goods: demand outrunning output asks for more workshops and factories.
-  const gap = sys.goodsDemanded - sys.goodsProduced;
+  // Goods: demand outrunning domestic output asks for more workshops and factories.
+  const domesticProduced = sys.domesticGoodsProduced ?? sys.goodsProduced;
+  const gap = sys.goodsDemanded - domesticProduced;
   const goodsMakers =
     gap >= Math.max(GOODS_GAP_MIN, sys.goodsDemanded * 0.1)
       ? Math.min(MAX_GOODS_MAKER_BUDGET, Math.ceil(gap / GOODS_PER_MAKER))
@@ -97,8 +98,24 @@ const INDUSTRY_NEEDING_SUPPLY = new Set<string>([
   'electronics_plant',
   'pharma_lab',
   'auto_plant',
+  'steel_mill',
+  'semiconductor_fab',
+  'refinery',
+  'coal_mine',
+  'oil_derrick',
+  'hunting_lodge',
+  'titan_foundry',
 ]);
-const FREIGHT_NODES = new Set<string>(['train_station', 'cargo_seaport', 'dock']);
+const FREIGHT_NODES = new Set<string>([
+  'train_station',
+  'cargo_seaport',
+  'cargo_quay',
+  'dock',
+  'rail_transfer_yard',
+  'freight_depot',
+  'logistics_hub',
+  'warehouse',
+]);
 
 /** One bounded scan around a lot (about 360 tiles); the picker calls it only while a need is open. */
 export function scanLocalIndustrySupport(ctx: WorldContext, x: number, y: number, civId: number | null): LocalIndustrySupport {

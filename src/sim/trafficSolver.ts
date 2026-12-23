@@ -2120,8 +2120,13 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
       }
     }
     const zCat = getStructureZoneCategory(t.structure);
-    if (zCat === 'residential') {
-      const w = t.level * (t.zoneDensity ?? 1) * 4;
+    if (zCat === 'residential' || t.structure === 'loft_apartments' || t.structure === 'eco_arcology') {
+      const w =
+        t.structure === 'eco_arcology'
+          ? 40
+          : t.structure === 'loft_apartments'
+            ? 12
+            : t.level * (t.zoneDensity ?? 1) * 4;
       taz.workers += w;
       taz.hx += t.x * w;
       taz.hy += t.y * w;
@@ -3611,6 +3616,7 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
       const line = civLines[li];
       const econ = lineEconMap.get(line.id);
       if (!econ) continue;
+      if (line.mode === 'tour_bus') continue; // Tour bus fares & operating costs settle cleanly inside tourism.ts
       rawTransitUpkeepGold += econ.operatingCost;
       if (line.mode === 'freight_rail' || line.serviceKind === 'freight') continue;
       transitRidership += econ.effectiveRiders;

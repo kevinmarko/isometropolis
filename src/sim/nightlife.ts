@@ -5,8 +5,8 @@
  *
  * Pure data and maths, no world access: `tourism.ts` feeds it the powered venues of a civ each tick.
  */
-import { STRUCTURE_DEFS } from './constants.ts';
-import type { CasinoTheme, StructureType, ToolId } from '../types.ts';
+import { getStructureZoneCategory, STRUCTURE_DEFS } from './constants.ts';
+import type { CasinoTheme, StructureType, ToolId, ZoneCategory } from '../types.ts';
 
 /** Casino resort designs the player can pick (the casino tool's theme row), in toolbar order. */
 export const CASINO_THEMES: readonly CasinoTheme[] = [
@@ -147,6 +147,32 @@ const VENUE_SET: ReadonlySet<string> = new Set(NIGHTLIFE_VENUES);
 
 export function isNightlifeVenue(st: StructureType): st is NightlifeVenue {
   return VENUE_SET.has(st);
+}
+
+/**
+ * True when `st` legitimately belongs to `zone` (including agri-industrial `farm`/`granary`,
+ * industrial tech offices/data centers/business parks, adaptive reuse lofts/markets, and
+ * commercial hotels/nightlife venues).
+ */
+export function isStructureNativeToZone(st: StructureType, zone: ZoneCategory): boolean {
+  const cat = getStructureZoneCategory(st);
+  if (cat === zone) return true;
+  if (zone === 'residential') {
+    return st === 'loft_apartments';
+  }
+  if (zone === 'industrial') {
+    return (
+      st === 'farm' ||
+      st === 'granary' ||
+      st === 'office_tower' ||
+      st === 'data_center' ||
+      st === 'business_park'
+    );
+  }
+  if (zone === 'commercial') {
+    return st === 'grand_hotel' || st === 'craft_market' || isNightlifeVenue(st);
+  }
+  return false;
 }
 
 /**

@@ -23,6 +23,7 @@ import { isRoadPassable } from './maritime.ts';
 import { isEcoArcologyOnline } from './cleanTech/ecoArcology.ts';
 import { isNightlifeVenue } from './nightlife.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
+import { getBusinessTileCommodities } from './businessEcosystem.ts';
 import { RAIL_DECK, RAIL_GROUND, type RailLevel, canRailStep, hasRailLevel, railStopRefusesStep } from './railRouting.ts';
 
 const MAX_TILES = MAP_SIZE * MAP_SIZE;
@@ -251,60 +252,7 @@ export function isSupplyChainStructure(st: StructureType): boolean {
 export function getTileCommodityKinds(
   t: Pick<Tile, 'structure' | 'resourceNode' | 'blockaded'> & { resourceAmount?: number }
 ): CommodityKind[] {
-  switch (t.structure) {
-    case 'farm':
-    case 'granary':
-      return ['grain_food'];
-    case 'lumber_camp':
-      return ['raw_timber'];
-    case 'mine':
-      return t.resourceNode === 'gold_ore'
-        ? ['raw_ore']
-        : t.resourceNode === 'stone'
-          ? ['raw_stone']
-          : ['raw_stone', 'raw_ore'];
-    case 'coal_mine':
-      return t.resourceNode === 'coal' && (t.resourceAmount ?? 1) > 0 ? ['coal_fuel'] : [];
-    case 'oil_derrick':
-      return t.resourceNode === 'oil' && (t.resourceAmount ?? 1) > 0 ? ['crude_oil'] : [];
-    case 'refinery':
-      return ['refined_fuel'];
-    case 'hunting_lodge':
-      return ['fresh_seafood_game'];
-    case 'dock':
-    case 'cargo_seaport':
-    case 'cargo_quay':
-    case 'rail_transfer_yard':
-      return t.blockaded ? [] : ['grain_food', 'manufactured_goods'];
-    case 'food_plant':
-      return ['processed_food'];
-    case 'brewery':
-      return ['brewed_goods'];
-    case 'furniture_mill':
-      return ['furniture_goods', 'manufactured_goods'];
-    case 'textile_plant':
-      return ['apparel_goods', 'manufactured_goods'];
-    case 'electronics_plant':
-    case 'pharma_lab':
-      return ['tech_goods', 'manufactured_goods'];
-    case 'auto_plant':
-      return ['automobiles', 'tech_goods', 'manufactured_goods'];
-    case 'steel_mill':
-      return ['steel_alloys', 'manufactured_goods'];
-    case 'semiconductor_fab':
-      return ['semiconductors', 'tech_goods'];
-    case 'logistics_hub':
-      return ['manufactured_goods', 'processed_food'];
-    case 'workshop':
-    case 'forge':
-    case 'factory':
-    case 'warehouse':
-    case 'freight_depot':
-    case 'titan_foundry':
-      return ['manufactured_goods'];
-    default:
-      return [];
-  }
+  return getBusinessTileCommodities(t);
 }
 
 export function isJammedFreightArterial(t: Pick<Tile, 'bottleneckDelaySec' | 'trafficLoad'>): boolean {
@@ -368,6 +316,7 @@ function isRailTerminalStructure(st: StructureType): boolean {
   return (
     st === 'freight_depot' ||
     st === 'cargo_seaport' ||
+    st === 'cargo_quay' ||
     st === 'rail_transfer_yard' ||
     st === 'train_station' ||
     st === 'grand_central' ||
@@ -509,20 +458,20 @@ export function supplyFixesFor(cause: SupplyProblemCause, hasHub = false): strin
   switch (cause) {
     case 'no_suppliers':
       return [
-        'Build a Granary Farm, Lumber Mill, Stone & Ore Mine or Heavy Manufactory: nothing makes goods yet',
+        'Build a Granary Farm, Lumber Mill, Stone & Ore Mine, Heavy Manufactory, or Cargo Seaport/Quay with Port Imports',
         'Lay a Road up to the shop so deliveries can reach it',
       ];
     case 'no_road_link':
       return [
         'Build a Road (or Railroad Track / Navigable Canal) touching the shop and join it to your street network',
-        'Make sure that street leads to a Heavy Manufactory, Granary Farm or Deepwater Cargo Seaport',
+        'Make sure that street leads to a Heavy Manufactory, Logistics Hub, Granary Farm, Cargo Quay, or Deepwater Cargo Seaport',
       ];
     case 'jammed_road': {
       const fixes = [
         'Widen the jammed street or add a parallel Road so trucks can go around it',
-        'Add a Railroad Track or Navigable Canal from the factory so freight skips the street',
+        'Add a Railroad Track, Freight Rail Depot, or Navigable Canal from the factory so freight skips the street',
       ];
-      const wh = 'Build a Supply Warehouse or Freight Rail Depot near the shop to buffer peak-hour traffic';
+      const wh = 'Build a Supply Warehouse, Logistics Hub, or Freight Rail Depot near the shop to buffer peak-hour traffic';
       if (hasHub) fixes.push(wh);
       else fixes.unshift(wh);
       return fixes;
@@ -1776,7 +1725,8 @@ class SupplyChainScratch {
           ind.structure === 'warehouse' ||
           ind.structure === 'freight_depot' ||
           ind.structure === 'logistics_hub' ||
-          (ind.structure === 'cargo_seaport' && !ind.blockaded);
+          ind.structure === 'rail_transfer_yard' ||
+          ((ind.structure === 'cargo_seaport' || ind.structure === 'cargo_quay') && !ind.blockaded);
         if (isHub) anyBypass = true;
         this.collectBuildingLayerAnchors(ind, this.scratchRail, this.scratchWater);
         if (this.scratchRail.length > 0 || this.scratchWater.length > 0) anyBypass = true;
@@ -2038,12 +1988,12 @@ class SupplyChainScratch {
     for (let i = 0; i < activeBufferHubs.length; i++) seeds.push(activeBufferHubs[i]);
     for (let i = 0; i < extractors.length; i++) {
       const t = extractors[i];
-      if (t.structure === 'cargo_seaport' || t.structure === 'dock') seeds.push(t);
+      if (t.structure === 'cargo_seaport' || t.structure === 'cargo_quay' || t.structure === 'dock') seeds.push(t);
     }
     for (let i = 0; i < primaryProducers.length; i++) {
       const p = primaryProducers[i];
       // Ports were added above (each producer tile appears once, and hubs are never producers).
-      if (p.structure === 'cargo_seaport' || p.structure === 'dock') continue;
+      if (p.structure === 'cargo_seaport' || p.structure === 'cargo_quay' || p.structure === 'dock') continue;
       this.collectBuildingLayerAnchors(p, this.scratchRail, this.scratchWater);
       if (this.scratchRail.length > 0 || this.scratchWater.length > 0) {
         seeds.push(p);
@@ -2095,7 +2045,10 @@ export function evaluateSpatialSupplyChain(
         isStage3Commercial(st) ||
         isStage2Processor(st) ||
         isStage1ExtractorOrPort(st) ||
-        st === 'canal'
+        st === 'canal' ||
+        st === 'eco_arcology' ||
+        st === 'poseidon_harbor' ||
+        Boolean(t.stockout)
       ) {
         hasRelevantCivStructures = true;
         break;
@@ -2112,7 +2065,10 @@ export function evaluateSpatialSupplyChain(
           isStage3Commercial(st) ||
           isStage2Processor(st) ||
           isStage1ExtractorOrPort(st) ||
-          st === 'canal'
+          st === 'canal' ||
+          st === 'eco_arcology' ||
+          st === 'poseidon_harbor' ||
+          Boolean(t.stockout)
         ) {
           hasRelevantCivStructures = true;
           break;

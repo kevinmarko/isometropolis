@@ -248,7 +248,13 @@ export function serviceUpgradeCost(st: StructureType, level: number, lotW = 1, l
  * false for all commercial, industrial, agricultural, utility, civic, road/rail, and unzoned tiles.
  */
 export function isResidentialServiceTarget(tile: Pick<Tile, 'structure' | 'zone'>): boolean {
-  if (getStructureZoneCategory(tile.structure) === 'residential') return true;
+  if (
+    getStructureZoneCategory(tile.structure) === 'residential' ||
+    tile.structure === 'loft_apartments' ||
+    tile.structure === 'eco_arcology'
+  ) {
+    return true;
+  }
   return tile.structure === 'none' && tile.zone === 'residential';
 }
 
@@ -258,7 +264,13 @@ export function isResidentialServiceTarget(tile: Pick<Tile, 'structure' | 'zone'
  * which unit tests may pass directly via `housingRow` stubs.
  */
 function isNonResidentialTile(tile: Pick<Tile, 'structure' | 'zone'>): boolean {
-  if (getStructureZoneCategory(tile.structure) === 'residential') return false;
+  if (
+    getStructureZoneCategory(tile.structure) === 'residential' ||
+    tile.structure === 'loft_apartments' ||
+    tile.structure === 'eco_arcology'
+  ) {
+    return false;
+  }
   return tile.structure !== 'none' || tile.zone === 'commercial' || tile.zone === 'industrial';
 }
 

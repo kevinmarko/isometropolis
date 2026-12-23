@@ -2903,6 +2903,9 @@ export function getRotatedMultiTileDims(
 }
 
 export function canMergeMultiTileBuilding(st: StructureType): boolean {
+  if (getFixedMultiTileDims(st) !== null && !isMultiTile2x1Base(st)) {
+    return false;
+  }
   return (
     st !== 'none' &&
     st !== 'road' &&
@@ -2919,25 +2922,16 @@ export function canMergeMultiTileBuilding(st: StructureType): boolean {
     st !== 'ruins' &&
     st !== 'canal' &&
     st !== 'drawbridge' &&
-    st !== 'cargo_seaport' &&
-    st !== 'regional_airport' &&
-    st !== 'international_airport' &&
-    st !== 'cruise_terminal' &&
-    st !== 'tour_bus_depot' &&
-    st !== 'grand_hotel' &&
     st !== 'roundabout' &&
     st !== 'toll_booth' &&
     st !== 'transit_portal' &&
     st !== 'highway_ramp' &&
     st !== 'highway_interchange' &&
-    // [feat-aviation] airport pieces keep their fixed footprints (no drag-merging)
     st !== 'airfield' &&
     st !== 'control_tower' &&
     st !== 'air_terminal' &&
     st !== 'hangar' &&
     st !== 'jet_bridge' &&
-    // [/feat-aviation]
-    // [feat-city-gameplay-infra]
     st !== 'canal_footbridge' &&
     st !== 'water_taxi_stop' &&
     st !== 'seawall' &&
@@ -2947,8 +2941,6 @@ export function canMergeMultiTileBuilding(st: StructureType): boolean {
     st !== 'rail_transfer_yard' &&
     st !== 'container_yard' &&
     st !== 'cruise_pier' &&
-    // [/feat-city-gameplay-infra]
-    // [feat-living-waterfronts] fixed footprints, no drag-merging
     st !== 'reserve_lodge' &&
     st !== 'nature_boardwalk' &&
     st !== 'wildlife_enclosure' &&
@@ -2957,7 +2949,21 @@ export function canMergeMultiTileBuilding(st: StructureType): boolean {
     st !== 'arcade_pier' &&
     st !== 'marina_berth' &&
     st !== 'yacht_club' &&
-    // [/feat-living-waterfronts]
+    st !== 'coal_mine' &&
+    st !== 'oil_derrick' &&
+    st !== 'refinery' &&
+    st !== 'substation' &&
+    st !== 'wind_turbine' &&
+    st !== 'water_well' &&
+    st !== 'water_pump' &&
+    st !== 'water_tower' &&
+    st !== 'sewage_outfall' &&
+    st !== 'war_memorial' &&
+    st !== 'lighthouse' &&
+    st !== 'observation_tower' &&
+    st !== 'service_plaza' &&
+    st !== 'mayors_statue' &&
+    st !== 'parking_garage' &&
     !isMegaWonder(st)
   );
 }
@@ -3980,6 +3986,13 @@ export const ZONE_REDEVELOPABLE_STRUCTURES: ReadonlySet<StructureType> = new Set
   'bank',
   'emporium',
   'office_tower',
+  'grand_hotel',
+  'izakaya_alley',
+  'jazz_club',
+  'pool_hall',
+  'card_room',
+  'rooftop_bar',
+  'karaoke_tower',
   'farm',
   // Zoned agri-food Tier-2 granaries must stay redevelopable so promotion/rezoning can replace them.
   // Candidates only ever come from zoned tiles, so civic granaries on unzoned land are never torn down.
@@ -4005,14 +4018,20 @@ export const ZONE_REDEVELOPABLE_STRUCTURES: ReadonlySet<StructureType> = new Set
 export function getStructureDensityTier(st: StructureType): ZoneDensity {
   if (
     st === 'apartment' ||
+    st === 'loft_apartments' ||
     st === 'emporium' ||
     st === 'department_store' ||
     st === 'data_center' ||
+    st === 'karaoke_tower' ||
     st === 'factory' ||
     st === 'office_tower' ||
     st === 'electronics_plant' ||
     st === 'pharma_lab' ||
-    st === 'auto_plant'
+    st === 'auto_plant' ||
+    st === 'steel_mill' ||
+    st === 'semiconductor_fab' ||
+    st === 'neon_casino' ||
+    st === 'nightclub'
   ) {
     return 3;
   }
@@ -4025,6 +4044,11 @@ export function getStructureDensityTier(st: StructureType): ZoneDensity {
     st === 'boutique_arcade' ||
     st === 'business_park' ||
     st === 'showroom' ||
+    st === 'grand_hotel' ||
+    st === 'card_room' ||
+    st === 'rooftop_bar' ||
+    st === 'cabaret_theater' ||
+    st === 'night_market' ||
     st === 'warehouse' ||
     st === 'logistics_hub' ||
     st === 'forge' ||

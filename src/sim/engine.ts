@@ -163,6 +163,7 @@ import {
   isHighwayTile,
   isHsrDeck,
   eraWeight,
+  lotAreaRatio,
 } from './constants.ts';
 import {
   bridgeKindProblem,
@@ -7429,8 +7430,9 @@ export class WorldState implements WorldContext {
         const areaBonus = area >= 16 ? 1.32 : area >= 9 ? 1.22 : area >= 4 ? 1.15 : 1.0;
         housingDelta = Math.round(housingDelta * areaBonus) * area;
       }
+      const jobRatio = lotAreaRatio(st, mw, mh);
       const fMult =
-        area <= 1 ? 1 : area * (area >= 16 ? 1.25 : area >= 9 ? 1.18 : 1.1);
+        jobRatio <= 1 ? 1 : jobRatio * (jobRatio >= 16 ? 1.25 : jobRatio >= 9 ? 1.18 : 1.1);
       const jobsDelta = Math.round(jobsProvidedBy(st, 1) * fMult);
 
       return {

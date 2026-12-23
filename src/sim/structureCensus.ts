@@ -61,6 +61,8 @@ const CENSUS_STRUCTURES: readonly StructureType[] = [
   'ferry_terminal',
   'dock',
   'cargo_seaport',
+  'cargo_quay',
+  'cruise_pier',
   'drawbridge',
 ];
 
@@ -156,7 +158,14 @@ function walk(tiles: Tile[][]): Omit<CensusEntry, 'dirtyVersion' | 'totalTicks' 
           else if (kind & KIND_HOLY_SITE) holySites.push(t);
         }
       }
-      if (t.blockaded && st !== 'dock' && st !== 'cargo_seaport' && st !== 'ferry_terminal') {
+      if (
+        t.blockaded &&
+        st !== 'dock' &&
+        st !== 'cargo_seaport' &&
+        st !== 'cargo_quay' &&
+        st !== 'cruise_pier' &&
+        st !== 'ferry_terminal'
+      ) {
         staleBlockaded.push(t);
       }
       if (t.drawbridgeOpen && st !== 'drawbridge') staleOpenBridges.push(t);
