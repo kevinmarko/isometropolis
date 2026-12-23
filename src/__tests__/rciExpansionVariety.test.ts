@@ -6,7 +6,7 @@ import {
   RESIDENTIAL_EXPANSION_VARIANTS,
   pickResidentialExpansionVariant,
 } from '../render3d/buildings/residentialExpansion.ts';
-import { COM_OFFICES2_CATALOG } from '../render3d/buildings/catalog/comOffices2.ts';
+import { COM_OFFICES2_CATALOG } from '../render3d/buildings/catalog/comOffices3.ts';
 import { COM_VENUES2_CATALOG } from '../render3d/buildings/catalog/comVenues2.ts';
 import { HOMES2_CATALOG } from '../render3d/buildings/catalog/homes2.ts';
 import { HOMES3_CATALOG } from '../render3d/buildings/catalog/homes3.ts';

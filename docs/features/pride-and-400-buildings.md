@@ -24,14 +24,14 @@ agents and checked by art directors and cultural reviewers. Plan: `docs/superpow
 | File in `src/render3d/buildings/catalog/` | Looks | Types |
 |---|---|---|
 | `homes2.ts`, `homes3.ts` | 43 + 42 | house, townhouse; villa, apartment |
-| `comVenues2.ts`, `comOffices2.ts` | 43 + 42 | bars, food shops, markets; stores, banks, offices, data centers |
+| `comVenues2.ts`, `comOffices3.ts` | 43 + 42 | bars, food shops, markets; stores, banks, offices, data centers |
 | `indWorks2.ts`, `indDepots2.ts` | 40 + 40 | factories, breweries, labs; depots, granaries, workshops |
 | `civicLearning2.ts`, `civicTown2.ts` | 43 + 42 | libraries and schools; courts, post, fire, police, hospitals, stations |
 | `nightVenues2.ts` | 65 | seven night venues, lofts, galleries, craft markets |
 
 Seven of the eight gay bar looks (`prideVenues.ts`) and the campground come on top. `catalog700.test.ts` checks the sum
 and that no two looks in a file are the same shape. Files 2 and 3 of a pair import small drawing helpers from the first
-(`homes3` from `homes2`, `comOffices2` from `comVenues2`, `indDepots2` from `indWorks2`, `nightVenues2` from `prideVenues`).
+(`homes3` from `homes2`, `comOffices3` from `comVenues2`, `indDepots2` from `indWorks2`, `nightVenues2` from `prideVenues`).
 
 ## Rules worth knowing before changing this
 

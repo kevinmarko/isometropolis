@@ -57,7 +57,7 @@ import { COM_OFFICES_CATALOG } from './catalog/comOffices.ts';
 import { IND_HEAVY_CATALOG } from './catalog/indHeavy.ts';
 import { IND_LOGISTICS_CATALOG } from './catalog/indLogistics.ts';
 import { COM_VENUES2_CATALOG } from './catalog/comVenues2.ts';
-import { COM_OFFICES2_CATALOG } from './catalog/comOffices2.ts';
+import { COM_OFFICES2_CATALOG } from './catalog/comOffices3.ts';
 import { IND_WORKS2_CATALOG } from './catalog/indWorks2.ts';
 import { IND_DEPOTS2_CATALOG } from './catalog/indDepots2.ts';
 

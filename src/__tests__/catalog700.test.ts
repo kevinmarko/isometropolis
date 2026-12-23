@@ -43,7 +43,7 @@ import { CIVIC_CULTURE_TRANSIT_CATALOG } from '../render3d/buildings/catalog/civ
 import { HOMES2_CATALOG } from '../render3d/buildings/catalog/homes2.ts';
 import { HOMES3_CATALOG } from '../render3d/buildings/catalog/homes3.ts';
 import { COM_VENUES2_CATALOG } from '../render3d/buildings/catalog/comVenues2.ts';
-import { COM_OFFICES2_CATALOG } from '../render3d/buildings/catalog/comOffices2.ts';
+import { COM_OFFICES2_CATALOG } from '../render3d/buildings/catalog/comOffices3.ts';
 import { IND_WORKS2_CATALOG } from '../render3d/buildings/catalog/indWorks2.ts';
 import { IND_DEPOTS2_CATALOG } from '../render3d/buildings/catalog/indDepots2.ts';
 import { CIVIC_LEARNING2_CATALOG } from '../render3d/buildings/catalog/civicLearning2.ts';
@@ -239,7 +239,7 @@ export const WAVE_400: Group[] = [
   counted(43, resGroup('homes2', HOMES2_CATALOG, ['house', 'townhouse'])),
   counted(42, resGroup('homes3', HOMES3_CATALOG, ['villa', 'apartment'])),
   counted(43, comGroup('comVenues2', COM_VENUES2_CATALOG, ['market', 'tavern', 'bistro', 'grocer', 'taproom', 'cocktail_bar'])),
-  counted(42, comGroup('comOffices2', COM_OFFICES2_CATALOG, ['emporium', 'boutique_arcade', 'department_store', 'showroom', 'bank', 'office_tower', 'business_park', 'data_center'])),
+  counted(42, comGroup('comOffices3', COM_OFFICES2_CATALOG, ['emporium', 'boutique_arcade', 'department_store', 'showroom', 'bank', 'office_tower', 'business_park', 'data_center'])),
   counted(40, comGroup('indWorks2', IND_WORKS2_CATALOG, ['factory', 'food_plant', 'brewery', 'textile_plant', 'auto_plant', 'pharma_lab'])),
   counted(40, comGroup('indDepots2', IND_DEPOTS2_CATALOG, ['warehouse', 'logistics_hub', 'freight_depot', 'workshop', 'electronics_plant', 'furniture_mill', 'granary'])),
   counted(43, civicGroup('civicLearning2', CIVIC_LEARNING2_CATALOG, ['school', 'high_school', 'academy', 'university', 'library'])),

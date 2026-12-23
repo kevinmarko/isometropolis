@@ -14,7 +14,7 @@ Pride parade.
 | Agent | Files (`src/render3d/buildings/catalog/`) | Designs |
 |---|---|---|
 | 1 homes | `homes2.ts` 43 (house 22, townhouse 21), `homes3.ts` 42 (villa 21, apartment 21) | 85 |
-| 2 commerce | `comVenues2.ts` 43, `comOffices2.ts` 42 | 85 |
+| 2 commerce | `comVenues2.ts` 43, `comOffices3.ts` 42 | 85 |
 | 3 industry | `indWorks2.ts` 40, `indDepots2.ts` 40 | 80 |
 | 4 civic | `civicLearning2.ts` 43, `civicTown2.ts` 42 | 85 |
 | 5 nightlife and Pride | `nightVenues2.ts` 65, plus `prideVenues.ts` (gay bar x8, campground) | 65 + 9 |

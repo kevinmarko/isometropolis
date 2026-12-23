@@ -1,7 +1,7 @@
 homes2 catalog/homes2 2x2
 homes3 catalog/homes3 2x2
 comVenues2 catalog/comVenues2 2x2
-comOffices2 catalog/comOffices2 2x2
+comOffices3 catalog/comOffices3 2x2
 indWorks2 catalog/indWorks2 2x2
 indDepots2 catalog/indDepots2 2x2
 civicLearning2 catalog/civicLearning2 2x2

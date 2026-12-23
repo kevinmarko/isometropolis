@@ -3,7 +3,7 @@
  * Random salt band: 5100-5149.
  *
  * The first part of the file is a small parts kit (wall sides, shopfronts, awnings, glass roofs, props) that
- * comOffices2.ts also uses; every building composes its own massing from those parts. Light follows the catalog rules:
+ * comOffices3.ts also uses; every building composes its own massing from those parts. Light follows the catalog rules:
  * nothing emissive on a dark lot, day glass through `dayGlassTint`, windows 0.12-0.88, neon 0.9-2.0, lamps 2.5+.
  */
 import type { ComIndVariantEntry } from '../commercialIndustrialVariants.ts';
