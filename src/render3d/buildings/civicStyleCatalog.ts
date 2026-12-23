@@ -395,7 +395,7 @@ export function fireStationYard(c: CCtx, bays: readonly number[], bayHW: number,
   const { f, s, m, hu, hv, boarded, on, wc } = c;
   const aU = Math.max(-hu + 0.04, bays[0] - bayHW - 0.02);
   const bU = Math.min(hu - 0.04, bays[bays.length - 1] + bayHW + 0.02);
-  const yApron = 0.010;
+  const yApron = 0.013; // above the plaza deck (0.011), or the apron is hidden under it
   if (hv - 0.028 > vFront + 0.025) {
     f.flat(s, aU, vFront + 0.018, bU, hv - 0.026, yApron, wc(P.concrete[1]));
     // Yellow keep-clear dashes along street curb
