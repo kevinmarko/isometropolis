@@ -53,7 +53,10 @@ function dirtyVersion(ctx: WorldContext): number | undefined {
   return c.structureDirtyVersion ?? c.renderDirtyVersion;
 }
 
-function yardTiles(ctx: WorldContext): Tile[] {
+/**
+ * `scanTiles`, when the caller has it, is a row-major list holding every built tile of the grid: walked instead of it.
+ */
+function yardTiles(ctx: WorldContext, scanTiles?: readonly Tile[]): Tile[] {
   const tick = ctx.totalTicks ?? 0;
   const version = dirtyVersion(ctx);
   const hit = YARD_CACHE.get(ctx);
@@ -61,13 +64,17 @@ function yardTiles(ctx: WorldContext): Tile[] {
     return hit.yards;
   }
   const yards: Tile[] = [];
-  const rows = Math.min(MAP_SIZE, ctx.tiles.length);
-  for (let y = 0; y < rows; y++) {
-    const row = ctx.tiles[y];
-    const cols = Math.min(MAP_SIZE, row.length);
-    for (let x = 0; x < cols; x++) {
-      const t = row[x];
-      if (t.structure === 'battery_park' && isMultiTilePrimary(t)) yards.push(t);
+  const consider = (t: Tile): void => {
+    if (t.structure === 'battery_park' && isMultiTilePrimary(t)) yards.push(t);
+  };
+  if (scanTiles) {
+    for (const t of scanTiles) consider(t);
+  } else {
+    const rows = Math.min(MAP_SIZE, ctx.tiles.length);
+    for (let y = 0; y < rows; y++) {
+      const row = ctx.tiles[y];
+      const cols = Math.min(MAP_SIZE, row.length);
+      for (let x = 0; x < cols; x++) consider(row[x]);
     }
   }
   if (version !== undefined) YARD_CACHE.set(ctx, { tiles: ctx.tiles, version, tick, yards });
@@ -83,8 +90,8 @@ export function invalidateGridStorageCache(ctx: WorldContext): void {
 }
 
 /** Finished Battery Parks the civ owns. */
-export function countBatteryYards(ctx: WorldContext, civ: Civilization): number {
-  const yards = yardTiles(ctx);
+export function countBatteryYards(ctx: WorldContext, civ: Civilization, scanTiles?: readonly Tile[]): number {
+  const yards = yardTiles(ctx, scanTiles);
   let n = 0;
   for (let i = 0; i < yards.length; i++) {
     const t = yards[i];
@@ -136,10 +143,12 @@ export function stepGridStorage(
   ctx: WorldContext,
   civ: Civilization,
   supplyMw: number,
-  demandMw: number
+  demandMw: number,
+  /** Row-major list holding every built tile, when the caller has it: saves a whole-map walk. */
+  scanTiles?: readonly Tile[]
 ): { servedMw: number; storedMwh: number } {
   const tick = ctx.totalTicks ?? 0;
-  const yards = countBatteryYards(ctx, civ);
+  const yards = countBatteryYards(ctx, civ, scanTiles);
   const hasState =
     civ.gridStorageMwh !== undefined || civ.gridStorageBaseMwh !== undefined || civ.gridStorageTick !== undefined;
   // Most civs never build a yard: leave them (and their saves) untouched.

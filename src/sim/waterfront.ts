@@ -761,16 +761,20 @@ const CENSUS_REWALK_TICKS = 8;
 /** Diagnostics for tests: how many full-map walks have run. */
 export const waterfrontCensusStats = { walks: 0 };
 
-function walkForPieces(tiles: Tile[][]): Tile[] {
+function walkForPieces(tiles: Tile[][], scanTiles?: readonly Tile[]): Tile[] {
   waterfrontCensusStats.walks++;
   const out: Tile[] = [];
-  const h = Math.min(MAP_SIZE, tiles.length);
-  for (let y = 0; y < h; y++) {
-    const row = tiles[y];
-    const w = Math.min(MAP_SIZE, row.length);
-    for (let x = 0; x < w; x++) {
-      const t = row[x];
-      if (t.structure !== 'none' && PIECE_SET.has(t.structure) && isMultiTilePrimary(t)) out.push(t);
+  const consider = (t: Tile): void => {
+    if (t.structure !== 'none' && PIECE_SET.has(t.structure) && isMultiTilePrimary(t)) out.push(t);
+  };
+  if (scanTiles) {
+    for (const t of scanTiles) consider(t);
+  } else {
+    const h = Math.min(MAP_SIZE, tiles.length);
+    for (let y = 0; y < h; y++) {
+      const row = tiles[y];
+      const w = Math.min(MAP_SIZE, row.length);
+      for (let x = 0; x < w; x++) consider(row[x]);
     }
   }
   return out;
@@ -784,14 +788,14 @@ function walkForPieces(tiles: Tile[][]): Tile[] {
  * `structure` per tile (the same walk sim/structureCensus.ts does), measured about 0.3 to 0.6 ms per refresh in a full
  * city; `structureCensus` indexes a fixed set of other types, so it cannot list these four.
  */
-function pieceCensus(ctx: WorldContext): Tile[] {
+function pieceCensus(ctx: WorldContext, scanTiles?: readonly Tile[]): Tile[] {
   const dirtyVersion =
     (ctx as { structureDirtyVersion?: number; renderDirtyVersion?: number }).structureDirtyVersion ??
     (ctx as { renderDirtyVersion?: number }).renderDirtyVersion;
   const tickBucket = Math.floor((ctx.totalTicks ?? 0) / CENSUS_REWALK_TICKS);
   const hit = CENSUS.get(ctx);
   if (hit && hit.tiles === ctx.tiles && hit.dirtyVersion === dirtyVersion && hit.tickBucket === tickBucket) return hit.candidates;
-  const next: PieceCensus = { tiles: ctx.tiles, dirtyVersion, tickBucket, candidates: walkForPieces(ctx.tiles) };
+  const next: PieceCensus = { tiles: ctx.tiles, dirtyVersion, tickBucket, candidates: walkForPieces(ctx.tiles, scanTiles) };
   CENSUS.set(ctx, next);
   return next.candidates;
 }
@@ -802,8 +806,13 @@ export function invalidateWaterfrontCache(ctx: WorldContext): void {
 }
 
 /** Rebuilds `civ.waterfront` (derived, not saved). */
-export function refreshCivWaterfront(ctx: WorldContext, civ: Civilization): void {
-  const complexes = collectWaterfrontComplexes(ctx.tiles, civ.id, pieceCensus(ctx));
+export function refreshCivWaterfront(
+  ctx: WorldContext,
+  civ: Civilization,
+  /** Row-major list holding every built tile, when the caller has it: saves a whole-map walk. */
+  scanTiles?: readonly Tile[]
+): void {
+  const complexes = collectWaterfrontComplexes(ctx.tiles, civ.id, pieceCensus(ctx, scanTiles));
   let leisureScore = 0;
   let arcadeIncome = 0;
   let berths = 0;
