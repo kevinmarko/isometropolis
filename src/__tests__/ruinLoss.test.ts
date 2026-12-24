@@ -5,9 +5,10 @@
 import { describe, expect, it } from 'vitest';
 import { TOOL_DEFS } from '../sim/constants.ts';
 import { WorldState } from '../sim/engine.ts';
+import { renderWorld } from '../render/sprites.ts';
 import { recommendSmartToolForTile } from '../sim/smartTools.ts';
 import { RUIN_LOSS_WARNING, destroyUnexploredRuin, fundRuinsDigOnTile, isUnexploredRuin } from '../sim/tourism.ts';
-import type { Tile, ToolId } from '../types.ts';
+import type { CameraState, Coord, Tile, ToolId } from '../types.ts';
 
 const AT = { x: 40, y: 40 };
 
@@ -305,4 +306,47 @@ describe('the warning comes before the click', () => {
     expect(pick.reason).toMatch(/Fund a dig/);
     expect(pick.reason).toMatch(/loses the relic/);
   });
+});
+
+/** Everything the 2D layer writes for a hover in the X-Ray view, as main.ts hands it over. */
+function xrayText(world: WorldState, tool: ToolId, at: Coord): string[] {
+  const written: string[] = [];
+  const ctx = new Proxy({} as Record<string | symbol, unknown>, {
+    get(bag, key) {
+      if (key in bag) return bag[key];
+      if (key === 'fillText') return (text: string) => written.push(text);
+      if (key === 'measureText') return (text: string) => ({ width: text.length * 6 });
+      if (key === 'createLinearGradient' || key === 'createRadialGradient') return () => ({ addColorStop: () => {} });
+      return () => {};
+    },
+  }) as unknown as CanvasRenderingContext2D;
+  const cam: CameraState = { x: 0, y: 0, zoom: 1, rotation: 0 };
+  const details = world.previewToolDetails(tool, [at]);
+  renderWorld(ctx, world, cam, 800, 600, {
+    hoverTile: at,
+    selectedTile: null,
+    previewTiles: [at],
+    previewCostFaith: details.totalFaith,
+    previewLabel: details.label,
+    previewDetails: details,
+    activeTool: tool,
+    overlay: 'none',
+    timeSec: 1,
+    gridMode: 'off',
+    showProblemBadges: false,
+    viewLayer: 'underground',
+  });
+  return written;
+}
+
+describe('the X-Ray view warns too', () => {
+  for (const tool of ['civ_aqueduct', 'civ_metro', 'civ_transit_portal'] as ToolId[]) {
+    it(`under the cursor price for ${tool}`, () => {
+      const world = makeWorld();
+      ruin(world);
+      expect(world.previewToolDetails(tool, [AT]).warning).toBe(RUIN_LOSS_WARNING);
+      expect(xrayText(world, tool, AT)).toContain(RUIN_LOSS_WARNING);
+      expect(xrayText(world, tool, { x: 34, y: 45 })).not.toContain(RUIN_LOSS_WARNING);
+    });
+  }
 });

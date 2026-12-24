@@ -4,8 +4,8 @@
  * through `WorldState.setLotDesignSeed`, the same as a Reroll. Close and Escape put the old look back.
  *
  * The panel is not modal, so the map stays in view and the game keeps running behind it. It closes itself when the lot
- * is demolished or rebuilt, or another world is loaded. Each design's seed comes from
- * render3d/buildings/designCatalog.ts `lotDesignOptions`.
+ * is demolished or rebuilt, and main.ts closes it when another world is loaded or Photo Mode starts. Each design's seed
+ * comes from render3d/buildings/designCatalog.ts `lotDesignOptions`.
  */
 import { tileStyleEra } from '../render/styleEra.ts';
 import { describeLotDesign, lotDesignOptions, scanSeenDesigns } from '../render3d/buildings/designCatalog.ts';
@@ -19,11 +19,14 @@ const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;',
 /** How often the open panel checks that its lot is still there. */
 const WATCH_MS = 250;
 
-let closeOpenPanel: (() => void) | null = null;
+let closeOpenPanel: ((restoreFocus?: boolean) => void) | null = null;
 
-/** Closes the panel, if open, and puts the lot's saved look back. */
-export function closeLotDesignPicker(): void {
-  closeOpenPanel?.();
+/**
+ * Closes the panel, if open, and puts the lot's saved look back. Pass false when the screen under it is going away
+ * too: handing focus back to a "Pick…" button that is now hidden or stale would mute the game's keys.
+ */
+export function closeLotDesignPicker(restoreFocus = true): void {
+  closeOpenPanel?.(restoreFocus);
 }
 
 function matches(selector: string): boolean {
@@ -120,14 +123,14 @@ export function openLotDesignPicker(getState: () => WorldState, x: number, y: nu
   const opener = document.activeElement as HTMLElement | null;
   let watch: ReturnType<typeof setInterval> | null = null;
 
-  const close = (): void => {
+  const close = (restoreFocus = true): void => {
     if (closeOpenPanel !== close) return;
     closeOpenPanel = null;
     if (watch !== null) clearInterval(watch);
     window.removeEventListener('keydown', onKey, true);
     state.previewLotDesign(ox, oy, null);
     panel.remove();
-    if (opener?.isConnected) opener.focus();
+    if (restoreFocus && opener?.isConnected) opener.focus();
   };
 
   // Escape reaches the panel before the game's own Escape, unless a dialog or a menu is open on top of it.

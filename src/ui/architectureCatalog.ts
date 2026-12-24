@@ -4,10 +4,12 @@
  * the tool. Filterable by group and by seen / not seen. All computed when it opens
  * (render3d/buildings/designCatalog.ts); nothing is saved.
  */
-import { buildDesignCatalog, scanSeenDesignCoords, type DesignGroup } from '../render3d/buildings/designCatalog.ts';
-import { getLandmarkUnlockStatus, isMultiTilePrimary, TOOL_DEFS } from '../sim/constants.ts';
+import { tileStyleEra } from '../render/styleEra.ts';
+import { buildDesignCatalog, canLotRedesign, describeLotDesign, lotDesignOptions, scanSeenDesignCoords, type DesignGroup } from '../render3d/buildings/designCatalog.ts';
+import { getLandmarkUnlockStatus, getMultiTileSize, isMultiTilePrimary, TOOL_DEFS } from '../sim/constants.ts';
+import { effectiveDesignSeed } from '../sim/designSeed.ts';
 import type { WorldState } from '../sim/engine.ts';
-import type { Coord, DistrictArchTheme, StructureType, ToolId } from '../types.ts';
+import type { Coord, DistrictArchTheme, StructureType, Tile, ToolId } from '../types.ts';
 import { wireDialogFallback } from './a11yFallbacks.ts';
 import { buildHintFor, firstAgeOf, toolForStructure, type BuildHintContext } from './catalogHints.ts';
 
@@ -70,24 +72,50 @@ function seenDesigns(state: WorldState): Map<string, Coord[]> {
   return seen;
 }
 
+/**
+ * What a player who already has the one `lot` a city may hold can do to see it as `label`. `locked` is why a new one
+ * could not go up now, so nobody demolishes a landmark they cannot build again.
+ */
+function alreadyBuiltAdvice(state: WorldState, lot: Tile, label: string, locked: string | null): string {
+  const { structure: st, x, y, level } = lot;
+  const { w, h } = getMultiTileSize(lot);
+  const era = tileStyleEra(lot.structureEra || state.getChosenCiv().era, x, y);
+  const theme = state.districts.find((d) => d.id === lot.districtId)?.archTheme ?? 'auto_era';
+  const seed = effectiveDesignSeed(lot);
+  if (lot.buildProgress < 100) {
+    if (describeLotDesign(st, state.tiles, x, y, w, h, era, level, theme, seed)?.label === label) {
+      return 'You already have one going up: it takes this look when it is finished';
+    }
+  } else if (
+    // the building card shows 📋 Pick by the same rule (main.ts)
+    canLotRedesign(st, state.tiles, x, y, w, h, era, level, theme, seed) &&
+    lotDesignOptions(st, state.tiles, x, y, w, h, era, level, theme).some((o) => o.label === label)
+  ) {
+    return 'You already have one: select it and use 📋 Pick to choose this look';
+  }
+  const rebuild = 'You already have one, and it cannot change to this look: demolish it first, then build it again on another spot';
+  return locked ? `${rebuild}. ${locked}` : rebuild;
+}
+
 /** The player's age, the tools and whatever holds a building back, for the hints. Asked once per redraw. */
 function hintContext(state: WorldState): BuildHintContext {
   const civ = state.getChosenCiv();
-  const reasons = new Map<StructureType, string | null>();
-  const owns = (st: StructureType): boolean =>
-    state.tiles.some((row) => row.some((t) => t.structure === st && t.ownerCivId === civ.id && isMultiTilePrimary(t)));
+  const lots = new Map<StructureType, Tile | undefined>();
+  const owned = (st: StructureType): Tile | undefined => {
+    if (!lots.has(st)) {
+      lots.set(st, state.tiles.flat().find((t) => t.structure === st && t.ownerCivId === civ.id && isMultiTilePrimary(t)));
+    }
+    return lots.get(st);
+  };
   return {
     age: civ.era,
     freeBuild: state.infiniteMana,
     toolFor: toolForStructure,
-    blockedFor: (st) => {
-      let reason = reasons.get(st);
-      if (reason === undefined) {
-        const gate = getLandmarkUnlockStatus(state, civ, st);
-        reason = ONE_PER_CITY.has(st) && owns(st) ? 'You already have one: select it and use 📋 Pick to change its look' : gate.unlocked ? null : gate.reason;
-        reasons.set(st, reason);
-      }
-      return reason;
+    blockedFor: (st, entry) => {
+      const gate = getLandmarkUnlockStatus(state, civ, st);
+      const locked = gate.unlocked ? null : gate.reason;
+      const lot = ONE_PER_CITY.has(st) ? owned(st) : undefined;
+      return lot ? alreadyBuiltAdvice(state, lot, entry.label, locked) : locked;
     },
   };
 }
@@ -101,7 +129,7 @@ function updateGrid(state: WorldState, hasJump: boolean, hasArm: boolean): void 
   const noteEl = d.querySelector<HTMLElement>('#ac-note');
   if (noteEl) {
     const themed = state.districts.some((dist) => (dist.archTheme ?? 'auto_era') !== 'auto_era');
-    noteEl.innerHTML = `Your city shows <strong>${found}</strong> of <strong>${all.length}</strong> designs (${pct}%). Each spot gets its own look, so build in a few places, or select a building and use 🎲 Reroll or 📋 Pick in the Inspector.${themed ? ' Inside a themed district, many of these looks do not appear.' : ''}`;
+    noteEl.innerHTML = `Your city shows <strong>${found}</strong> of <strong>${all.length}</strong> designs (${pct}%). Each spot gets its own look, so build in a few places, and some buildings can be changed with 🎲 Reroll or 📋 Pick when you select them.${themed ? ' Inside a themed district, many of these looks do not appear.' : ''}`;
   }
   for (const btn of d.querySelectorAll<HTMLButtonElement>('button[data-ac-group]')) {
     btn.setAttribute('aria-pressed', String(btn.dataset.acGroup === filterGroup));

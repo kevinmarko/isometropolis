@@ -47,7 +47,7 @@ import { centerCameraOnTile, screenToTileElevated } from '../render/isoMath.ts';
 import { TerrainMeshCache } from '../render/terrainMesh.ts';
 import { CameraState, MAP_SIZE, Tile } from '../types.ts';
 import { WorldState } from '../sim/engine.ts';
-import { cardActionsFor, pressInspectorAction, shownUpgrade } from '../ui/inspectActions.ts';
+import { cardActionTile, cardActionsFor, pressInspectorAction, shownUpgrade } from '../ui/inspectActions.ts';
 import { resetTile } from './helpers/render3dProbe.ts';
 
 const VW = 1280;
@@ -1259,6 +1259,33 @@ describe('ux-tooling: building card quick actions', () => {
 
     const fsMod = (await import('node:fs' as string)) as { readFileSync(filePath: string, encoding: string): string };
     const main = fsMod.readFileSync(`${decodeURIComponent(new URL('../../', import.meta.url).pathname)}src/main.ts`, 'utf8');
-    expect(main).toMatch(/onCardAction: \(action, x, y\) => \{[\s\S]{0,600}?pressInspectorAction\(action, document/);
+    // the Inspector is moved to the card's building, and redrawn, before its button is pressed
+    expect(main).toMatch(/onCardAction: \(action, x, y\) => \{[\s\S]{0,300}?selectedTile = cardActionTile\(state\.tiles, selectedTile, \{ x, y \}\);\s*refreshInspector\(\);\s*pressInspectorAction\(action, document/);
+  });
+
+  it("a card action acts on the card's building, even when the Inspector has another one selected", () => {
+    const { w } = damagedHouse(); // the card's building, at (20, 20)
+    const other = w.tiles[40][40];
+    resetTile(other);
+    Object.assign(other, { structure: 'house', ownerCivId: w.chosenCivId, maxHp: 100, hp: 40, onFire: 3 });
+    const card = { x: 20, y: 20 };
+    const aimed = (selected: { x: number; y: number } | null): string => {
+      const on = cardActionTile(w.tiles, selected, card);
+      return /data-tile-x="\d+" data-tile-y="\d+"/.exec(inspectorStrip(w, w.tiles[on.y][on.x]))![0];
+    };
+    expect(cardActionTile(w.tiles, { x: 40, y: 40 }, card)).toEqual(card);
+    expect(aimed({ x: 40, y: 40 })).toBe('data-tile-x="20" data-tile-y="20"');
+    expect(cardActionTile(w.tiles, null, card)).toEqual(card);
+    expect(cardActionTile(w.tiles, { x: -1, y: -1 }, card)).toEqual(card);
+
+    // another part of the card's own building stays selected, so the Inspector still describes the part clicked
+    for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+      const part = w.tiles[30 + dy][30 + dx];
+      resetTile(part);
+      Object.assign(part, { structure: 'opera_house', ownerCivId: w.chosenCivId, multiTileOrigin: { x: 30, y: 30 }, multiTileSize: { w: 2, h: 2 } });
+    }
+    expect(cardActionTile(w.tiles, { x: 31, y: 31 }, { x: 30, y: 30 })).toEqual({ x: 31, y: 31 });
+    // and the building next door is not mistaken for part of it
+    expect(cardActionTile(w.tiles, { x: 31, y: 31 }, card)).toEqual(card);
   });
 });

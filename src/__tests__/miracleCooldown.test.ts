@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { WorldState } from '../sim/engine.ts';
 import { SOLAR_INSPIRATION_COOLDOWN_TICKS, miracleCooldownRemaining, miracleCooldownTicks } from '../sim/pantheon.ts';
+// @ts-ignore vite ?raw imports (no vite/client types in this tsconfig)
+import hudSrc from '../ui/hud.ts?raw';
+// @ts-ignore vite ?raw imports
+import modalsSrc from '../ui/modals.ts?raw';
 
 const HERE = [{ x: 30, y: 30 }];
 
@@ -42,6 +46,36 @@ describe('Solar Inspiration recharge', () => {
     expect(second.reason).toBe(`Solar Inspiration is still recharging. Ready again in ${SOLAR_INSPIRATION_COOLDOWN_TICKS} ticks.`);
     expect(w.faith).toBe(faith);
     expect(w.getChosenCiv().knowledge).toBe(lore);
+  });
+
+  it('guiding another civ does not skip the recharge', () => {
+    const w = miracleWorld();
+    const first = w.getChosenCiv().id;
+    expect(inspire(w).appliedCount).toBe(1);
+    // "Guide civ" in the Pantheon panel: the next caster has never cast, the god still has to wait
+    expect(w.setChosenCiv(w.civs.find((c) => c.id !== first)!.id)).toBe(true);
+    const faith = w.faith;
+
+    const hover = w.previewToolDetails('sun_inspire', HERE);
+    expect(hover.validTiles).toBe(0);
+    expect(hover.label).toMatch(/recharging/);
+
+    const again = inspire(w);
+    expect(again.appliedCount).toBe(0);
+    expect(again.faithSpent).toBe(0);
+    expect(again.reason).toBe(`Solar Inspiration is still recharging. Ready again in ${SOLAR_INSPIRATION_COOLDOWN_TICKS} ticks.`);
+    expect(w.faith).toBe(faith);
+
+    w.totalTicks += SOLAR_INSPIRATION_COOLDOWN_TICKS;
+    expect(inspire(w).appliedCount).toBe(1);
+  });
+
+  // No DOM in these tests, so the two buttons are pinned by the rule they call
+  it('the HUD button and the Miracles dialog count the same wait', () => {
+    for (const src of [hudSrc, modalsSrc]) {
+      expect(src).toMatch(/miracleRechargeRemaining\(state\.civs,/);
+      expect(src).not.toContain('miracleCooldownRemaining');
+    }
   });
 
   it('is ready again after the wait and not one tick sooner', () => {

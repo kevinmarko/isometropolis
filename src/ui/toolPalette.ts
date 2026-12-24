@@ -9,7 +9,7 @@ import { ERA_DEFS, TOOL_DEFS } from '../sim/constants.ts';
 import { SMART_CATEGORIES, getSmartCategoryForTool, getToolMinEra, type ToolSearchHit } from '../sim/smartTools.ts';
 import type { EraId, ToolId } from '../types.ts';
 import { PALETTE_ACTIONS, runPaletteAction, searchPalette, type PaletteAction, type PaletteHit } from './paletteActions.ts';
-import { formatToolCost, isPricedPerTile, type ToolCost } from './toolCost.ts';
+import { priceBadge, type ToolCost } from './toolCost.ts';
 
 /** A modal dialog (City Hall, a dilemma, ...). The underground bar and follow card are manual popovers, not these. */
 const MODAL_DIALOG = 'dialog[open]:not([popover])';
@@ -197,7 +197,7 @@ export class ToolPalette {
       : `🔒 Needs ${esc(ERA_DEFS[getToolMinEra(h.tool)].name.split(':')[0])}`;
     const def = TOOL_DEFS[h.tool];
     const cost = this.deps.cost?.(h.tool);
-    const price = cost ? `<span class="tool-search-cost">${formatToolCost(cost, isPricedPerTile(h.tool))}</span>` : '';
+    const price = cost ? `<span class="tool-search-cost">${priceBadge(h.tool, cost)}</span>` : '';
     return `<button type="button" role="option" tabindex="-1" id="tool-search-opt-${i}" class="tool-search-hit" aria-selected="${i === this.active}" data-search-tool="${h.tool}"${lock} title="${esc(def.description)}">
           <span><span aria-hidden="true">${h.icon}</span> ${esc(h.label)}${keyBadge(def.shortcut)}</span>
           <span class="tool-search-meta">${price}<span class="tool-search-cat">${note}</span></span>

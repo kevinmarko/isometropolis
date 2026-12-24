@@ -3,7 +3,7 @@
  * buttons and their HTML; `HudView` writes it and reads the clicks (`smartToolClick.ts`). The 3D building card offers
  * the same actions (`cardActionsFor`) and presses the Inspector's own buttons for them (`pressInspectorAction`).
  */
-import type { EraId, RoadStyle, Tile, ToolId } from '../types.ts';
+import type { Coord, EraId, RoadStyle, Tile, ToolId } from '../types.ts';
 import { recommendSmartToolForTile } from '../sim/smartTools.ts';
 import { stripEmoji } from './problemsModel.ts';
 import { esc } from './problemsView.ts';
@@ -94,6 +94,16 @@ export function cardActionsFor(i: CardActionsInput): InspectAction[] {
     upgradeAction: i.upgrade?.action,
     upgradeLabel: i.upgrade?.label,
   });
+}
+
+/**
+ * The tile the Inspector must be on before a card action presses its buttons: the selected one when it is part of the
+ * card's building, otherwise that building's corner (`card`), so the action cannot land on another building.
+ */
+export function cardActionTile(tiles: Tile[][], selected: Coord | null, card: Coord): Coord {
+  const t = selected ? tiles[selected.y]?.[selected.x] : undefined;
+  const onCard = t !== undefined && (t.multiTileOrigin?.x ?? t.x) === card.x && (t.multiTileOrigin?.y ?? t.y) === card.y;
+  return onCard ? selected! : card;
 }
 
 interface QueryRoot {

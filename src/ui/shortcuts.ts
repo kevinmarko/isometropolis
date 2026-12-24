@@ -2,9 +2,10 @@
  * Keyboard shortcuts: what each map key does (main.ts asks `mapKeyAction`) and the list the `?` sheet draws.
  *
  * The camera keys go by where they sit (`KeyboardEvent.code`), so they stay together on every layout. Everything else
- * goes by the letter printed on the key.
+ * goes by the letter printed on the key, and so does a camera key that types a tool letter (Colemak R, Dvorak O): it
+ * picks the tool. main.ts pans from the keys held, not from here, so W A S D pan whatever they type.
  */
-import { OVERLAY_DEFS, TOOL_DEFS } from '../sim/constants.ts';
+import { OVERLAY_DEFS, TOOL_DEFS, type ToolDef } from '../sim/constants.ts';
 import type { OverlayMode, ToolId } from '../types.ts';
 import { PALETTE_ACTIONS } from './paletteActions.ts';
 import { shortcutKeyName, type ShortcutKeyEvent } from './toolSelection.ts';
@@ -23,9 +24,12 @@ export function isCameraKey(code: string): boolean {
   return Object.prototype.hasOwnProperty.call(CAMERA_CODES, code);
 }
 
-/** The letter a press counts as: by position for the camera keys, as printed for the rest. */
+const NO_MODIFIERS = { shiftKey: false, altKey: false, ctrlKey: false, metaKey: false };
+
+/** The letter a press counts as: by position for a camera key that types no tool letter, as printed for the rest. */
 export function keyLetter(e: Pick<ShortcutKeyEvent, 'key' | 'code'>): string {
-  return isCameraKey(e.code) ? CAMERA_CODES[e.code] : e.key.toUpperCase();
+  const plain = { ...NO_MODIFIERS, key: e.key, code: e.code };
+  return isCameraKey(e.code) && !typedTool(plain) ? CAMERA_CODES[e.code] : e.key.toUpperCase();
 }
 
 /** `/` keeps Route Query; `?` opens the shortcuts sheet. */
@@ -43,30 +47,30 @@ export type MapKeyAction =
   | { kind: 'overlay'; overlay: OverlayMode };
 
 /**
- * The tool letter a press stands for. French AZERTY has its Z on the camera's W key, so there the key QWERTY calls Z
- * (which types W) picks House instead.
+ * The tool a press asks for. French AZERTY types Z and Q at the camera's W and A places: those only move the camera,
+ * and the key QWERTY calls Z (which types W there) picks House instead.
  */
-function toolKeyName(e: ShortcutKeyEvent): string | null {
-  const name = shortcutKeyName(e);
-  return name === 'W' && e.code === 'KeyZ' ? 'Z' : name;
+function typedTool(e: ShortcutKeyEvent): ToolDef | undefined {
+  let name = shortcutKeyName(e);
+  if ((name === 'Z' && e.code === 'KeyW') || (name === 'Q' && e.code === 'KeyA')) return undefined;
+  if (name === 'W' && e.code === 'KeyZ') name = 'Z';
+  return name ? Object.values(TOOL_DEFS).find((d) => d.shortcut === name) : undefined;
 }
 
-/**
- * What a press on the map does, once dialogs, held commands (Escape, Shift+F, ...) and Ctrl/⌘ shortcuts have had it.
- * A camera key never also picks a tool.
- */
+/** What a press on the map does, once dialogs, held commands (Escape, Shift+F, ...) and Ctrl/⌘ shortcuts have had it. */
 export function mapKeyAction(e: ShortcutKeyEvent): MapKeyAction | null {
-  if (isCameraKey(e.code)) {
+  const tool = typedTool(e);
+  // Q and E turn the view only when they type no tool letter
+  if (isCameraKey(e.code) && !tool) {
     const letter = CAMERA_CODES[e.code];
     return { kind: 'camera', turn: letter === 'Q' ? -1 : letter === 'E' ? 1 : 0 };
   }
   if (e.key.toUpperCase() === 'G') return { kind: 'grid' };
   // Tools before Route Query: on some layouts Shift+digit (the wrath miracles) types '/' (German Shift+7).
-  const name = toolKeyName(e);
-  if (name) {
-    const def = Object.values(TOOL_DEFS).find((d) => d.shortcut && d.shortcut === name);
-    if (def) return { kind: 'tool', tool: def.id };
-  }
+  if (tool) return { kind: 'tool', tool: tool.id };
+  // Colemak and Workman type a tool letter at the E place, so the key that types E turns the view as well
+  const typed = shortcutKeyName(e);
+  if (typed === 'Q' || typed === 'E') return { kind: 'camera', turn: typed === 'Q' ? -1 : 1 };
   const slash = slashKeyAction(e.key);
   if (slash) return { kind: slash };
   const ov = OVERLAY_DEFS.find((o) => o.shortcut === e.key);

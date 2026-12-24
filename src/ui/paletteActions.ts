@@ -10,6 +10,8 @@ export interface PaletteAction {
   id: string;
   kind: 'overlay' | 'studio' | 'dialog' | 'command';
   label: string;
+  /** What its button calls it, where the label says it differently: searched as a name, like the label. */
+  buttonName?: string;
   icon: string;
   keywords: readonly string[];
   hotkey?: string;
@@ -19,6 +21,8 @@ export interface PaletteAction {
   within?: string;
   /** A tab to click once the window is open. */
   then?: string;
+  /** Click even while the button shows as on. */
+  always?: boolean;
 }
 
 export type PaletteHit = { type: 'tool'; tool: ToolSearchHit } | { type: 'action'; action: PaletteAction };
@@ -56,6 +60,8 @@ const overlayActions: PaletteAction[] = OVERLAYS.map(([id, name, icon, words]) =
   hotkey: OVERLAY_DEFS.find((o) => o.id === id)?.shortcut || undefined,
   openerId: 'overlay-toolbar',
   within: `button[data-overlay="${id}"]`,
+  // Normal view stays pressed while the line builder shows its transit layer, and clicking it again only clears
+  always: id === 'none',
 }));
 
 const dialog = (
@@ -73,12 +79,16 @@ export const PALETTE_ACTIONS: readonly PaletteAction[] = [
   }),
   dialog('city-hall', 'City Hall', '🏛️', 'btn-city-hall', ['mayor', 'council', 'policy', 'election', 'ordinance']),
   dialog('utilities-report', 'Utilities report', '⚡', 'btn-utilities', ['power', 'water', 'grid', 'sewage', 'trash', 'supply']),
-  dialog('trophies', 'Trophies', '🏆', 'btn-trophy-room', ['achievements', 'awards', 'milestones']),
+  dialog('trophies', 'Trophies', '🏆', 'btn-trophy-room', ['achievements', 'awards', 'milestones'], {
+    buttonName: 'Trophy Room',
+  }),
   dialog('pantheon', 'Pantheon', '🛐', 'btn-pantheon', ['patron', 'deity', 'god']),
   dialog('ages', 'Ages', '⏳', 'btn-ages', ['era', 'advance']),
   dialog('oracles', 'Oracles', '🔮', 'btn-oracles', ['prophecy', 'advisor', 'advice']),
   dialog('wrath', 'Wrath', '🌩️', 'btn-miracles', ['miracle', 'disaster', 'smite']),
-  dialog('maps', 'Map generator', '🗺️', 'btn-map-generator', ['new map', 'new city', 'new game', 'seed', 'terrain']),
+  dialog('maps', 'Map generator', '🗺️', 'btn-map-generator', ['new map', 'new city', 'new game', 'seed', 'terrain'], {
+    buttonName: 'Maps',
+  }),
   dialog('world', 'Save or load game', '💾', 'btn-world', ['world', 'new game', 'export', 'import', 'slot']),
   dialog('sky', 'Sky and sound', '🌤️', 'btn-atmosphere', ['audio', 'weather', 'time of day', 'volume', 'night', 'season']),
   dialog('catalog', 'Architecture Catalog', '📚', 'btn-arch-catalog', ['buildings', 'designs', 'styles']),
@@ -95,6 +105,7 @@ export const PALETTE_ACTIONS: readonly PaletteAction[] = [
     id: 'park-studio',
     kind: 'studio',
     label: 'Mini-Park Builder',
+    buttonName: 'Mini-Park Builder Minigame',
     icon: '🎡',
     keywords: ['studio', 'theme park', 'amusement', 'rides'],
     openerId: 'btn-flyout-theme-park-studio',
@@ -103,6 +114,7 @@ export const PALETTE_ACTIONS: readonly PaletteAction[] = [
     id: 'coaster-studio',
     kind: 'studio',
     label: 'Roller coaster designer',
+    buttonName: 'Custom 3D Coaster Designer',
     icon: '🎢',
     keywords: ['studio', 'track', 'ride'],
     openerId: 'btn-flyout-coaster-designer',
@@ -173,7 +185,7 @@ export function searchPalette(query: string, era: number): PaletteHit[] {
   // One letter would match half the game
   if (asked.join('').length < 2) return toolHits;
 
-  const byName = PALETTE_ACTIONS.filter((a) => covers(a.label, asked));
+  const byName = PALETTE_ACTIONS.filter((a) => covers(a.label, asked) || covers(a.buttonName ?? '', asked));
   const related = PALETTE_ACTIONS.filter((a) => !byName.includes(a) && covers(`${a.label} ${a.keywords.join(' ')}`, asked));
   let named = 0;
   while (named < tools.length && covers(tools[named].label, asked)) named++;
@@ -189,14 +201,15 @@ export interface ActionPage {
 
 /**
  * Click the action's button. A switch that is already on, or a window already showing, is left alone: the palette only
- * turns things on, and a second click on a shown map layer would step it to its next view. False if the button is gone.
+ * turns things on, and a second click on a shown map layer would step it to its next view (Normal view has none, so it
+ * is clicked regardless). False if the button is gone.
  */
 export function runPaletteAction(action: PaletteAction, page: ActionPage): boolean {
   const opener = page.getElementById(action.openerId);
   const target = action.within ? (opener?.querySelector(action.within) as Clickable | null) : opener;
   if (!target) return false;
   const on = target.getAttribute('aria-pressed') === 'true' || target.getAttribute('aria-expanded') === 'true';
-  if (!on) target.click();
+  if (!on || action.always) target.click();
   if (action.then) page.querySelector(action.then)?.click();
   return true;
 }

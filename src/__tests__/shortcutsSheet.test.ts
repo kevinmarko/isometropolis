@@ -54,6 +54,12 @@ describe('shortcutRows', () => {
     expect(all.some((k) => k.includes('K'))).toBe(true);
   });
 
+  it('the camera note says what AZERTY and the other layouts do', () => {
+    const out = renderShortcutsHtml(shortcutRows());
+    expect(out).toContain('French AZERTY');
+    expect(out).toMatch(/Colemak[^<]*picks that tool/);
+  });
+
   it('every row is drawn in the sheet', () => {
     const out = renderShortcutsHtml(shortcutRows());
     for (const group of ['Tools', 'Overlays', 'Camera', 'Edit', 'View', 'Blueprint', 'Mouse']) expect(out).toContain(group);
@@ -132,9 +138,35 @@ describe('keys', () => {
     expect(mapKeyAction(press('m', 'Semicolon'))).toEqual({ kind: 'tool', tool: 'civ_market' });
   });
 
-  it('on layouts that put a tool letter on a camera key, the key only moves the camera', () => {
-    expect(mapKeyAction(press('r', 'KeyS'))).toEqual({ kind: 'camera', turn: 0 }); // Colemak R
-    expect(mapKeyAction(press('o', 'KeyS'))).toEqual({ kind: 'camera', turn: 0 }); // Dvorak O
+  it('on layouts that put a tool letter on a camera key, the letter still picks its tool', () => {
+    const tool = (t: string) => ({ kind: 'tool', tool: t });
+    // Colemak: R and F sit where QWERTY has S and E
+    expect(mapKeyAction(press('r', 'KeyS'))).toEqual(tool('civ_road'));
+    expect(mapKeyAction(press('f', 'KeyE'))).toEqual(tool('civ_farm'));
+    // Workman: R and H sit where QWERTY has E and D
+    expect(mapKeyAction(press('r', 'KeyE'))).toEqual(tool('civ_road'));
+    expect(mapKeyAction(press('h', 'KeyD'))).toEqual(tool('pan'));
+    // Dvorak: O sits where QWERTY has S
+    expect(mapKeyAction(press('o', 'KeyS'))).toEqual(tool('spawn_ore'));
+    // Camera positions that type no tool letter move the view as before
+    expect(mapKeyAction(press('s', 'KeyD'))).toEqual({ kind: 'camera', turn: 0 }); // Colemak S
+    expect(mapKeyAction(press('q', 'KeyQ'))).toEqual({ kind: 'camera', turn: -1 });
+    expect(mapKeyAction(press('.', 'KeyE'))).toEqual({ kind: 'camera', turn: 1 }); // Dvorak
+    // Blueprint stamps turn by the same rule
+    expect(keyLetter(press('f', 'KeyE'))).toBe('F');
+    expect(keyLetter(press('.', 'KeyE'))).toBe('E');
+    // Held with a modifier it is no tool letter, so the key is still the camera's
+    expect(mapKeyAction(press('R', 'KeyS', { shiftKey: true }))).toEqual({ kind: 'camera', turn: 0 });
+  });
+
+  it('the key that types Q or E turns the view too, so a tool letter on a Q E place leaves a turn key', () => {
+    expect(mapKeyAction(press('e', 'KeyK'))).toEqual({ kind: 'camera', turn: 1 }); // Colemak, Workman
+    expect(mapKeyAction(press('q', 'KeyX'))).toEqual({ kind: 'camera', turn: -1 }); // Dvorak
+    expect(mapKeyAction(press('E', 'KeyK', { shiftKey: true }))).toBeNull();
+  });
+
+  it('a camera key pans whatever it also does: the game notes it as held before asking what it means', () => {
+    expect(mainSrc as string).toMatch(/keysPressed\.add\(e\.code\);\s*(\/\/[^\n]*\s*)?const action = mapKeyAction\(e\);/);
   });
 
   it('QWERTY behaviour is unchanged', () => {

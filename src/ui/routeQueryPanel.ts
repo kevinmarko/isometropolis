@@ -7,6 +7,7 @@
  */
 import {
   ROUTE_CATEGORIES,
+  canInspectRoutesOnTile,
   filterRouteLinks,
   routeLinkKey,
   type RouteQueryCategory,
@@ -53,6 +54,58 @@ export function flyAlongRoute(
 ): void {
   if (!view.selected()) view.select(origin); // only hovered so far: pin it before the camera leaves
   view.flyTo(to);
+}
+
+/** How long the pointer stays on a lot for it to be the one being read, not one crossed on the way somewhere. */
+export const ROUTE_HOVER_REST_MS = 200;
+
+/**
+ * The Inspect tab follows the pointer, and the pointer has to leave the map to reach the rows of a lot that is only
+ * hovered. This keeps the lot being read up while it is away: the last one the pointer rested on (crossing other lots
+ * to get to the dock does not count), or the last one passed if it never stopped.
+ */
+export class RouteHover {
+  private kept: Coord | null = null;
+  private under: { lot: Coord; since: number } | null = null;
+  private rested: Coord | null = null;
+  private passed: Coord | null = null;
+
+  /** The lot that stays up while the pointer is off the map. */
+  public get keptLot(): Coord | null {
+    return this.kept;
+  }
+
+  /** The pointer is on `tile`, at time `now` (ms). */
+  public over(tile: Tile, now: number): void {
+    this.kept = null;
+    const lot = canInspectRoutesOnTile(tile) ? (tile.multiTileOrigin ?? { x: tile.x, y: tile.y }) : null;
+    if (lot && this.under && lot.x === this.under.lot.x && lot.y === this.under.lot.y) return;
+    this.settle(now);
+    this.under = lot ? { lot, since: now } : null;
+    if (lot) this.passed = lot;
+  }
+
+  /** The pointer left the map. `keep`: Route Query is on and nothing is selected. */
+  public leave(keep: boolean, now: number): void {
+    this.settle(now);
+    this.under = null;
+    this.kept = keep ? (this.rested ?? this.passed) : null;
+  }
+
+  /** The lot the inspector shows: the selected one, else the hovered one, else the kept one. */
+  public focus(selected: Coord | null, hover: Coord | null, routesOn: boolean): Coord | null {
+    return selected ?? hover ?? (routesOn ? this.kept : null);
+  }
+
+  /** A new world. */
+  public clear(): void {
+    this.kept = this.rested = this.passed = null;
+    this.under = null;
+  }
+
+  private settle(now: number): void {
+    if (this.under && now - this.under.since >= ROUTE_HOVER_REST_MS) this.rested = this.under.lot;
+  }
 }
 
 const esc = (s: string): string =>

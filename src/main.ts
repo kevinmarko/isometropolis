@@ -17,7 +17,7 @@ import { isSculptTool } from './sim/terraformBrushes.ts';
 import { effectiveDesignSeed } from './sim/designSeed.ts';
 import { RUIN_LOSS_WARNING, isUnexploredRuin } from './sim/tourism.ts';
 import { tileStyleEra } from './render/styleEra.ts';
-import { openLotDesignPicker } from './ui/lotDesignPicker.ts';
+import { closeLotDesignPicker, openLotDesignPicker } from './ui/lotDesignPicker.ts';
 import { startIncident } from './sim/incidents.ts';
 import { startCityEvent } from './sim/events.ts';
 // [feat-aviation]
@@ -64,10 +64,11 @@ import {
   setCloseZoomAllowed,
 } from './render/isoMath.ts';
 import { renderMinimap, setLandValueSubMode as setMinimapLandValueSubMode } from './render/minimap.ts';
-import { FollowCamController, type FollowFilter, emptyRosterMessage } from './render/followCam.ts';
+import { type FollowFilter, emptyRosterMessage } from './render/followCam.ts';
+import { advanceVehicleClock, createFollowCam, cutToTile, releaseFollow } from './render/followWiring.ts';
 import { canInspectRoutesOnTile, clearRouteQueryCache, type RouteQueryView } from './render/routeQuery.ts';
-import { cardActionsFor, pressInspectorAction, shownUpgrade } from './ui/inspectActions.ts';
-import { RouteQueryPanel, flyAlongRoute, routePlaceName } from './ui/routeQueryPanel.ts';
+import { cardActionTile, cardActionsFor, pressInspectorAction, shownUpgrade } from './ui/inspectActions.ts';
+import { RouteHover, RouteQueryPanel, flyAlongRoute, routePlaceName } from './ui/routeQueryPanel.ts';
 import {
   getTerrainMeshCache,
   renderWorld,
@@ -93,7 +94,6 @@ import {
   TUNNEL_DEPTH_Y,
   WATER_DEPTH_Y,
   type UndergroundFilters,
-  undergroundTrainPose,
 } from './render/undergroundRenderer.ts';
 import {
   BRIDGE_KIND_DEFS,
@@ -117,7 +117,6 @@ import { WorldState } from './sim/engine.ts';
 import { isRoadStampTool, previewRoadStamp } from './sim/roadStamps.ts';
 import { bridgeKindProblem } from './sim/roadPlanner.ts';
 import { createShowcaseMetropolis } from './sim/showcaseCity.ts';
-import { isUnitGarrisoned } from './sim/units.ts';
 import { ZOOM_INTERACTIVE_MS, nextMacroAccum, shouldDeferMacroTick } from './sim/tickDeferral.ts';
 import { Renderer3D, surfaceViewTileCorners, type Quality3D } from './render3d/renderer3d.ts';
 import { getMegaWonderUnlockStatus, type MegaWonderId } from './sim/pantheon.ts';
@@ -222,8 +221,6 @@ import { findNetworkGaps } from './sim/networkDiagnostics.ts';
 import { TransitLineOverlay3D } from './render3d/transitOverlay3d.ts';
 import { BuildingHighlight, footprintOf, isInspectableBuilding } from './render3d/inspectHighlight.ts';
 import { ROTATION_TWEEN_MS, RotationTween, pickGroundAtScreen, shortestRotationSteps, tweenedCamera, type GroundOffset } from './render3d/cameraTween.ts';
-import { ELEV_UNIT, WATER_Y, groundHeightAt } from './render3d/coords3d.ts';
-import { getRoadDeckHeightAt } from './render3d/roads/splines.ts';
 import { maxSurfaceHeight, surfaceHeightSampler, terrainSurfaceHeightAt } from './render3d/terrainField.ts';
 import { OrthographicCamera, Vector3, type Object3D } from 'three';
 import { cameraLookTarget } from './render3d/isoCamera.ts';
@@ -921,7 +918,7 @@ const themeParkStudio = new ThemeParkMinigameStudio({
     hasUnsavedChanges = true;
     pendingInteractiveCommit = true;
     if (res.center) {
-      centerCameraOnTile(cam, res.center.x + 0.5, res.center.y + 0.5);
+      jumpCamera(res.center.x + 0.5, res.center.y + 0.5);
       cam.zoom = Math.max(cam.zoom, 1.5);
     }
     if (res.focusTile) {
@@ -1066,6 +1063,8 @@ let viewportH = 600;
 let hoverTile: Coord | null = null;
 let selectedTile: Coord | null = null;
 let routeQueryActive = false;
+/** Keeps a hovered lot's Route Query rows up while the pointer goes to them. */
+const routeHover = new RouteHover();
 /** Route Query's rows live in the Inspect tab, so turning it on brings that tab forward. */
 function setRouteQuery(on: boolean): void {
   routeQueryActive = on;
@@ -1148,7 +1147,19 @@ function syncPhotoModeControls(): void {
   }
 }
 let photoDayTimeOverride: number | null = null;
-const followCam = new FollowCamController();
+/** The clock the drawn vehicles run on: it stops while the game is paused and in Photo Mode. */
+const vehicleClock = (): number => frozenTimeSec ?? visualTimeSec;
+// The follow camera and City Hall's Ride: what a ride samples, unit heights and the ride clock (render/followWiring.ts)
+const {
+  followCam,
+  unitHeight: unitDrawHeight,
+  rideDelta,
+} = createFollowCam({
+  state: () => state,
+  viewLayer: () => viewLayer,
+  renderer: () => renderer3d,
+  vehicleClock,
+});
 let dynamicRootCache: Object3D | null = null;
 /** The cars/people layer root (cached): picking and per-frame tracking walk ~35 pools, not the whole scene. */
 function dynamicRoot(): Object3D | null {
@@ -1161,17 +1172,6 @@ function dynamicRoot(): Object3D | null {
 followCam.setProceduralTracker((kind, x, z) => {
   const root = dynamicRoot();
   return root ? trackDynamic(root, kind, x, z) : null;
-});
-followCam.setUnitHeight((u) => unitDrawHeight(u));
-/** The clock the drawn vehicles run on: it stops while the game is paused and in Photo Mode. */
-const vehicleClock = (): number => frozenTimeSec ?? visualTimeSec;
-// Ride: where the current view draws a line's vehicle. An underground line is ridden from above until X-Ray is on.
-followCam.setLineSampler((lineId, idx) => {
-  if (viewLayer === 'underground') return undergroundTrainPose(state, lineId, idx, vehicleClock(), true);
-  const drawn = renderer3d?.lineVehiclePose(lineId, idx);
-  if (drawn) return drawn;
-  const line = state.transitLines.find((l) => l.id === lineId);
-  return line?.mode === 'metro' ? undergroundTrainPose(state, lineId, idx, vehicleClock(), false) : null;
 });
 
 // ---- ux-tooling state: smooth rotation, day speed, 3D overlays, click inspection, tour
@@ -1194,7 +1194,6 @@ let inspectedBuildingSig = '';
 const unitProjVec = new Vector3();
 let tourDayOverride: number | null = null;
 let wasFollowing = false;
-let lastVehicleClock = 0;
 let flight: { sx: number; sy: number; sz: number; tx: number; ty: number; tz: number; t0: number; dur: number } | null = null;
 let preTourOverlays: DataOverlayFlags | null = null;
 /** Smart Fix outline: where the recommended action belongs. Cleared on a new tool, a new selection or after a while. */
@@ -1416,7 +1415,7 @@ function cycleSurveyGrid(): void {
 }
 
 function refreshInspector(): void {
-  const focus = selectedTile ?? hoverTile;
+  const focus = routeHover.focus(selectedTile, hoverTile, routeQueryActive);
   hud.updateInspector(focus ? state.tiles[focus.y]?.[focus.x] ?? null : null, state, routeQueryActive);
   syncBuildingInspectCard();
 }
@@ -1666,6 +1665,7 @@ function resetUiForNewWorld(): void {
   syncDraftPlanUI();
   cancelPointerGestures(true);
   hoverTile = null;
+  routeHover.clear();
   selectedTile = null;
   previewTiles = [];
   previewCostFaith = 0;
@@ -1678,6 +1678,7 @@ function resetUiForNewWorld(): void {
   clearRouteQueryCache();
   closeLineBuilder();
   closeBuildingInspect();
+  closeLotDesignPicker(false); // its lot coordinates belong to the old world
   modals.resetTransientModals();
   electionNotices.reset(state);
   rotTween.cancel();
@@ -1725,7 +1726,7 @@ const modalsDeps: ModalsDependencies = {
   },
   openMapGenerator: () => mapGeneratorModal.open(),
   focusTile: (coord) => {
-    centerCameraOnTile(cam, coord.x, coord.y);
+    jumpCamera(coord.x, coord.y);
     selectedTile = coord;
     refreshInspector();
   },
@@ -1967,6 +1968,7 @@ function togglePhotoMode(force?: boolean): void {
   if (photoMode) {
     // An open top menu or floating popover would otherwise sit over the clean shot and come back afterwards.
     closeAllPopovers();
+    closeLotDesignPicker(false); // the shot must not show the panel, or a design nobody has paid for
   }
   const bar = document.getElementById('photo-mode-bar');
   if (bar) bar.hidden = !photoMode;
@@ -4031,7 +4033,7 @@ document.getElementById('btn-invasion-jump')!.addEventListener('click', () => {
   const ix = Number(bar.dataset.invX);
   const iy = Number(bar.dataset.invY);
   if (Number.isFinite(ix) && Number.isFinite(iy)) {
-    centerCameraOnTile(cam, ix, iy);
+    jumpCamera(ix, iy);
     selectedTile = { x: ix, y: iy };
     refreshInspector();
     sound.playClick();
@@ -4085,7 +4087,7 @@ document.getElementById('civ-selector')!.addEventListener('click', (e) => {
     hud.syncRoadStyleSelection(state.activeRoadStyle, state);
     hud.syncToolSelection(activeTool, state);
     const cap = state.getChosenCiv().capital;
-    if (cap) centerCameraOnTile(cam, cap.x, cap.y);
+    if (cap) jumpCamera(cap.x, cap.y);
     hasUnsavedChanges = true;
     hud.updateMetrics(state, true);
     sound.playClick();
@@ -4315,7 +4317,7 @@ hud.autoGridSwitch.addEventListener('change', () => {
 document.getElementById('btn-focus-capital')!.addEventListener('click', () => {
   const cap = state.getChosenCiv().capital;
   if (cap) {
-    centerCameraOnTile(cam, cap.x, cap.y);
+    jumpCamera(cap.x, cap.y);
     selectedTile = cap;
     refreshInspector();
     sound.playClick();
@@ -4636,7 +4638,7 @@ document.getElementById('chronicle-history-list')!.addEventListener('click', (e)
   const x = Number(btn.dataset.chronicleX);
   const y = Number(btn.dataset.chronicleY);
   if (!Number.isFinite(x) || !Number.isFinite(y)) return;
-  centerCameraOnTile(cam, x, y);
+  jumpCamera(x, y);
   selectedTile = { x, y };
   refreshInspector();
   const pop = document.getElementById('chronicle-popover');
@@ -4651,7 +4653,7 @@ document.getElementById('citizen-pulse-body')?.addEventListener('click', (e) => 
   const x = Number(btn.dataset.focusX);
   const y = Number(btn.dataset.focusY);
   if (!Number.isFinite(x) || !Number.isFinite(y)) return;
-  centerCameraOnTile(cam, x, y);
+  jumpCamera(x, y);
   selectedTile = { x, y };
   refreshInspector();
   const pop = document.getElementById('citizen-pulse-popover');
@@ -4681,7 +4683,7 @@ document.getElementById('ticker-track')?.addEventListener('click', (e) => {
   if (fx && fy) {
     const x = Number(fx);
     const y = Number(fy);
-    centerCameraOnTile(cam, x, y);
+    jumpCamera(x, y);
     selectedTile = { x, y };
     refreshInspector();
   }
@@ -4705,7 +4707,7 @@ document.getElementById('ticker-msg-btn')!.addEventListener('click', (e) => {
   if (fx && fy) {
     const x = Number(fx);
     const y = Number(fy);
-    centerCameraOnTile(cam, x, y);
+    jumpCamera(x, y);
     selectedTile = { x, y };
     refreshInspector();
   }
@@ -4747,7 +4749,7 @@ document.getElementById('btn-recenter')!.addEventListener('click', (e) => {
   flight = null;
   rotTween.cancel();
   const cap = state.getChosenCiv().capital ?? { x: MAP_SIZE / 2, y: MAP_SIZE / 2 };
-  centerCameraOnTile(cam, cap.x, cap.y);
+  jumpCamera(cap.x, cap.y);
   cam.zoom = 1.38;
   blurIfPointerClick(e);
 });
@@ -5055,6 +5057,7 @@ canvas.addEventListener('pointermove', (e) => {
   const picked = pickTileAtScreen(sx, sy);
   if (inBounds(picked.tx, picked.ty)) {
     hoverTile = { x: picked.tx, y: picked.ty };
+    routeHover.over(state.tiles[picked.ty][picked.tx], performance.now());
     if (isPlacingDrag) {
       dragStraightLock =
         (activeTool === 'civ_road' || activeTool === 'civ_rail' || activeTool === 'civ_highway' || activeTool === 'civ_el_rail' || activeTool === 'civ_hsr' || activeTool === 'civ_subway' || activeTool === 'civ_canal') &&
@@ -5065,8 +5068,11 @@ canvas.addEventListener('pointermove', (e) => {
     }
     updatePreview();
   } else {
+    const wasOnMap = hoverTile !== null;
     hoverTile = null;
     if (!isPlacingDrag) previewTiles = [];
+    routeHover.leave(routeQueryActive && !selectedTile, performance.now());
+    if (wasOnMap && routeQueryActive) refreshInspector();
   }
 });
 
@@ -5128,37 +5134,7 @@ function finishPointerInteraction(e: PointerEvent): void {
         let uScreenX: number;
         let uScreenY: number;
         if (renderer3d && mesh3d) {
-          let unitY: number;
-          if (u.role === 'warship') {
-            unitY = WATER_Y;
-          } else if (u.role === 'airship') {
-            unitY = groundHeightAt(mesh3d, state.tiles, u.x, u.y) + 1.45;
-          } else if (u.role === 'dragon') {
-            unitY = terrainSurfaceHeightAt(mesh3d, state.tiles, u.x, u.y) + 0.95;
-          } else if (
-            tile &&
-            (tile.structure === 'bridge' ||
-              tile.structure === 'drawbridge' ||
-              tile.structure === 'highway_ramp' ||
-              tile.structure === 'highway_interchange' ||
-              tile.elevatedDeck)
-          ) {
-            unitY = getRoadDeckHeightAt(mesh3d, state.tiles, u.x, u.y, 'auto') + 0.05;
-          } else {
-            const baseY = terrainSurfaceHeightAt(mesh3d, state.tiles, u.x, u.y);
-            const garLift =
-              tile && isUnitGarrisoned(state.tiles, u)
-                ? tile.structure === 'citadel'
-                  ? 0.45
-                  : tile.structure === 'watchtower'
-                    ? 0.42
-                    : tile.structure === 'sea_fort'
-                      ? 0.36
-                      : 0.28
-                : 0;
-            unitY = baseY + garLift + 0.05;
-          }
-          unitProjVec.set(u.x, unitY, u.y);
+          unitProjVec.set(u.x, unitDrawHeight(u), u.y);
           const sp = worldToScreen(renderer3d.camera, unitProjVec, viewportW, viewportH);
           uScreenX = sp.x;
           uScreenY = sp.y;
@@ -5478,6 +5454,7 @@ function cancelPointerGestures(includePan: boolean): void {
 canvas.addEventListener('pointerleave', () => {
   if (!isPlacingDrag && !isPanning && !isBoxSelecting) {
     hoverTile = null;
+    routeHover.leave(routeQueryActive && !selectedTile, performance.now());
     updatePreview();
     refreshInspector();
   }
@@ -5889,7 +5866,7 @@ const ux = new UxHud({
     return diagnoseTraffic(state, civ.id, civ.commuteStats ?? state.commuteStatsByCiv.get(civ.id));
   },
   onFocusTile: (x, y) => {
-    centerCameraOnTile(cam, x, y);
+    jumpCamera(x, y);
     selectedTile = { x, y };
     refreshInspector();
   },
@@ -5908,8 +5885,7 @@ const ux = new UxHud({
   onLotDesign: (action, x, y) => hud.onLotDesign?.(action, x, y),
   onCardAction: (action, x, y) => {
     // press the Inspector's own button, so the card and the Inspector do exactly the same thing
-    const t = selectedTile ? state.tiles[selectedTile.y]?.[selectedTile.x] : undefined;
-    if ((t?.multiTileOrigin?.x ?? t?.x) !== x || (t?.multiTileOrigin?.y ?? t?.y) !== y) selectedTile = { x, y };
+    selectedTile = cardActionTile(state.tiles, selectedTile, { x, y });
     refreshInspector();
     pressInspectorAction(action, document, (m) => hud.announce(m));
   },
@@ -5940,7 +5916,7 @@ document.getElementById('btn-blueprints')?.addEventListener('click', () => {
 document.getElementById('btn-arch-catalog')?.addEventListener('click', () => {
   closeAllPopovers();
   openArchitectureCatalog(state, (x, y) => {
-    centerCameraOnTile(cam, x, y);
+    jumpCamera(x, y);
     selectedTile = { x, y };
     openBuildingInspect(x, y);
     refreshInspector();
@@ -6009,12 +5985,16 @@ hud.onSmartFix = (x, y) => {
   hud.announce(`${rec.label}: ${target.hint}`);
 };
 
+/** A Jump button: cut to a tile, ending any flight or follow that would carry the view away from it again. */
+function jumpCamera(x: number, y: number): void {
+  flight = null;
+  rotTween.cancel();
+  cutToTile(followCam, cam, x, y, syncFollowCamUI);
+}
+
 function flyTo(x: number, y: number, zoom: number, ms = 1400): void {
-  if (followCam.isActive) {
-    // a flight and the follow camera would fight: the follow pulls the camera back once the flight ends
-    followCam.stop();
-    syncFollowCamUI();
-  }
+  // a flight and the follow camera would fight: the follow pulls the camera back once the flight ends
+  releaseFollow(followCam, syncFollowCamUI);
   const scratch: CameraState = { x: cam.x, y: cam.y, zoom: cam.zoom, rotation: cam.rotation };
   centerCameraOnTile(scratch, x, y);
   const tz = clampZoom(zoom);
@@ -6192,28 +6172,6 @@ const CLICKABLE_LIFE_ROLES: ReadonlySet<UnitAgent['role']> = new Set([
   'trader',
 ]);
 
-/** World height a sim unit is drawn at: on the water, on the deck of a bridge or viaduct, else on the ground. */
-function unitDrawHeight(u: UnitAgent): number {
-  const tx = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(u.x)));
-  const ty = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(u.y)));
-  const tile = state.tiles[ty]?.[tx];
-  if (!renderer3d || viewLayer !== 'surface') return (tile?.elevation ?? 0) * ELEV_UNIT;
-  if (u.role === 'boat' || u.role === 'ferry' || u.role === 'water_taxi' || u.role === 'cargo_ship' || u.role === 'cruise_ship' || u.role === 'warship') {
-    return WATER_Y;
-  }
-  const mesh3d = getTerrainMeshCache();
-  if (u.role === 'airship') return groundHeightAt(mesh3d, state.tiles, u.x, u.y) + 1.45;
-  if (u.role === 'dragon') return terrainSurfaceHeightAt(mesh3d, state.tiles, u.x, u.y) + 0.95;
-  return tile &&
-    (tile.structure === 'bridge' ||
-      tile.structure === 'drawbridge' ||
-      tile.structure === 'highway_ramp' ||
-      tile.structure === 'highway_interchange' ||
-      tile.elevatedDeck)
-    ? getRoadDeckHeightAt(mesh3d, state.tiles, u.x, u.y, 'auto') + 0.05
-    : terrainSurfaceHeightAt(mesh3d, state.tiles, u.x, u.y) + 0.1;
-}
-
 /** Click a live sim citizen/hunter/boat/freight/transit unit in Inspect mode to open its Follow & Life Story. */
 function tryFollowSimUnitAt(sx: number, sy: number): boolean {
   if (viewLayer !== 'surface') return false;
@@ -6320,9 +6278,7 @@ function tick(now: number): void {
   }
   if (manualPanning) flight = null;
   // Time that has passed for the drawn vehicles since the last frame: none while paused
-  const vehicleNow = vehicleClock();
-  const rideDt = Math.max(0, Math.min(0.2, vehicleNow - lastVehicleClock));
-  lastVehicleClock = vehicleNow;
+  const rideDt = rideDelta();
   if (flight) stepFlight(performance.now());
   else if (!manualPanning && followCam.isActive) {
     const wasStreetZoom = followCam.streetZoom;
@@ -6354,9 +6310,7 @@ function tick(now: number): void {
   if (simSpeed > 0) {
     const simDt = dt * (simSpeed === 1 ? 1.0 : simSpeed === 2 ? 2.0 : 3.6);
     const unitDt = dt * (simSpeed === 1 ? 1.0 : simSpeed === 2 ? 1.25 : 1.5);
-    if (!isPhotoMode) {
-      visualTimeSec += dt * (simSpeed === 1 ? 1.0 : simSpeed === 2 ? 1.15 : 1.3);
-    }
+    visualTimeSec = advanceVehicleClock(visualTimeSec, dt, simSpeed, isPhotoMode);
     state.stepRealtime(simDt, dt, unitDt);
     if (daySpeed !== 1 && state.autoCycleDay) {
       state.dayTime = (((state.dayTime + simDt * 0.014 * (daySpeed - 1)) % 1) + 1) % 1; // engine already advanced 1x
@@ -6616,6 +6570,7 @@ function tick(now: number): void {
     timeSec: frozenTimeSec ?? now / 1000,
     vehicleTimeSec: vehicleClock(),
     routeQueryActive: isPhotoMode ? false : routeQueryActive,
+    routeKeptLot: isPhotoMode ? null : routeHover.keptLot,
     routeQueryView,
     selectedUnitIds: isPhotoMode ? undefined : selectedUnitIds,
     selectionScreenRect: isPhotoMode ? null : selectionScreenRect,
@@ -6831,7 +6786,7 @@ if (typeof window !== 'undefined' && (window.location.hostname === '127.0.0.1' |
       return stampCleanTechDemo(state, x, y);
     },
     focusTile: (x: number, y: number, zoom?: number) => {
-      centerCameraOnTile(cam, x, y);
+      jumpCamera(x, y);
       if (typeof zoom === 'number' && Number.isFinite(zoom)) {
         cam.zoom = clampZoom(zoom);
       }

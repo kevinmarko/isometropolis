@@ -14,7 +14,7 @@ const GROUPS: ReadonlyArray<readonly [ShortcutGroup, string]> = [
 /** Shown under a group's heading. */
 const NOTES: Partial<Record<ShortcutGroup, string>> = {
   Camera:
-    'W A S D and Q E work by where they sit on the keyboard. On French AZERTY they are Z Q S D and A E, and House is the key marked W.',
+    'W A S D and Q E work by where they sit on the keyboard. On French AZERTY they are Z Q S D and A E, and House is the key marked W. On other layouts, such as Colemak or Dvorak, a key there that types a tool letter picks that tool instead of turning the view (in the W A S D places it moves the view as well), and the keys that type Q and E turn it too.',
   Blueprint: 'While a blueprint stamp is on the cursor.',
 };
 

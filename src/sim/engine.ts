@@ -204,8 +204,8 @@ import {
   getMegaWonderUnlockStatus,
   miracleFaithCost,
   miracleCooldownMessage,
-  miracleCooldownRemaining,
   miracleCooldownTicks,
+  miracleRechargeRemaining,
 } from './pantheon.ts';
 import { getToolMinEra } from './smartTools.ts';
 import {
@@ -7068,11 +7068,19 @@ export class WorldState implements WorldContext {
     return this.cellsBuiltOn(tool, coords, opts).some((c) => ruinAt(c) !== null);
   }
 
-  /** The cells a build tool writes over: a single click on a large building covers its whole lot. */
+  /**
+   * The cells a build tool writes over, which can be more than the ones under the pointer: a large building covers
+   * its whole lot, a sunken expressway takes the lane beside it, and a ramp on a two-lane highway brings its twin.
+   */
   private cellsBuiltOn(tool: ToolId, coords: Coord[], opts?: ToolApplyOptions): Coord[] {
     if (isRoadStampTool(tool)) {
       return previewRoadStamp(this, tool, coords, this.activeDecreeRotation, opts?.isDrag).validCoords;
     }
+    // Both ask what applying asks, so the warning and the build cannot drift apart.
+    if (tool === 'civ_sunken_highway') {
+      return planSunkenHighwayDrag(this.tiles, this.chosenCivId, coords).tiles.map((p) => p.coord);
+    }
+    if (tool === 'civ_highway_ramp') return this.withTwinRamps(coords);
     if (coords.length !== 1) {
       // Aerial lines and tunnels only build at the two ends of the drag: they pass over or under everything between.
       return RUIN_ENDPOINT_TOOLS.has(tool) ? [coords[0], coords[coords.length - 1]] : coords;
@@ -7139,7 +7147,7 @@ export class WorldState implements WorldContext {
         );
         if (activeAvatar) faith = 0;
       }
-      const recharging = this.infiniteMana ? 0 : miracleCooldownRemaining(this.getChosenCiv(), tool, this.totalTicks);
+      const recharging = this.infiniteMana ? 0 : miracleRechargeRemaining(this.civs, tool, this.totalTicks);
       if (recharging > 0) return emptyDetails(`⏳ ${miracleCooldownMessage(tool, recharging)}`, faith, 0);
       const price = faith > 0 && !this.infiniteMana ? `${faith} ⚡` : 'Free';
       // Terraforming leaves kept cemeteries alone (elements.ts): count those tiles out and say so before the click.
@@ -11494,7 +11502,7 @@ export class WorldState implements WorldContext {
     }
 
     if (def.category === 'blessing' || def.category === 'wrath') {
-      const recharging = this.infiniteMana ? 0 : miracleCooldownRemaining(chosen, tool, this.totalTicks);
+      const recharging = this.infiniteMana ? 0 : miracleRechargeRemaining(this.civs, tool, this.totalTicks);
       if (recharging > 0) {
         return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: miracleCooldownMessage(tool, recharging) };
       }

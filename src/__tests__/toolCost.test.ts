@@ -3,11 +3,11 @@
  * a deposit or a road where it needs one) and the treasury is compared with the badge.
  */
 import { describe, expect, it } from 'vitest';
-import { ROAD_STYLE_DEFS, STRUCTURE_DEFS, TOOL_DEFS } from '../sim/constants.ts';
+import { ROAD_STYLE_DEFS, STRUCTURE_DEFS, TOOL_DEFS, isSizableDecreeTool } from '../sim/constants.ts';
 import { SKYBRIDGE_COST_PER_TILE } from '../sim/cleanTech/skybridge.ts';
 import { WorldState } from '../sim/engine.ts';
-import { formatToolCost, isPricedPerTile, toolCost, toolCostForState } from '../ui/toolCost.ts';
-import type { Coord, ToolId } from '../types.ts';
+import { formatToolCost, isPricedPerTile, priceBadge, toolCost, toolCostForState } from '../ui/toolCost.ts';
+import type { Coord, Tile, ToolId } from '../types.ts';
 
 const STOCK = 100_000;
 
@@ -336,5 +336,161 @@ describe('toolCost', () => {
     expect(formatToolCost(toolCost('civ_house', 'street')!, false)).toBe('10🪵 2🪨');
     expect(formatToolCost(toolCost('rally_banner', 'street')!, false)).toBe('5⚡');
     expect(formatToolCost(toolCost('civ_road', 'street')!, true)).toMatch(/\/tile$/);
+  });
+});
+
+/** Tiles a test drag covers. */
+const DRAG = 7;
+
+/** Ways to make a whole drag line suit a tool, tried in order until the drag builds. */
+const DRAG_SITES: ReadonlyArray<(w: WorldState, at: Coord) => void> = [
+  () => {},
+  // Beside the sea, then on it
+  (w, at) => water(w, at.x - 1, at.y + 1, DRAG + 2, 5),
+  (w, at) => water(w, at.x, at.y, DRAG, 4),
+  (w, at) => line(w, at, (t) => (t.structure = 'road')),
+  (w, at) => line(w, at, (t) => Object.assign(t, { structure: 'road', roadStyle: 'highway', roadDir: 2 })),
+  (w, at) => line(w, at, (t) => Object.assign(t, { resourceNode: 'coal', resourceAmount: 500 })),
+  (w, at) => line(w, at, (t) => Object.assign(t, { resourceNode: 'oil', resourceAmount: 500 })),
+  (w, at) => line(w, at, (t) => (t.zone = 'residential')),
+  // A climb, for the funicular
+  (w, at) => {
+    for (let i = 4; i < DRAG; i++) w.tiles[at.y][at.x + i].elevation = 3;
+  },
+];
+
+function line(w: WorldState, at: Coord, set: (t: Tile) => unknown): void {
+  for (let i = 0; i < DRAG; i++) set(w.tiles[at.y][at.x + i]);
+}
+
+const times = (p: Spent, n: number): Spent => ({
+  wood: Math.round(p.wood * n),
+  stone: Math.round(p.stone * n),
+  gold: Math.round(p.gold * n),
+  faith: Math.round(p.faith * n),
+  food: Math.round(p.food * n),
+});
+const plus = (a: Spent, b: Partial<Spent>): Spent => ({
+  wood: a.wood + (b.wood ?? 0),
+  stone: a.stone + (b.stone ?? 0),
+  gold: a.gold + (b.gold ?? 0),
+  faith: a.faith + (b.faith ?? 0),
+  food: a.food + (b.food ?? 0),
+});
+const RESOURCES = ['wood', 'stone', 'gold', 'faith', 'food'] as const;
+const atLeast = (a: Spent, b: Spent): boolean => RESOURCES.every((k) => a[k] >= b[k]);
+
+/** Whether `spent` is what the badge's words say a drag of `coords` tiles, building `applied` things, costs. */
+function fitsBadge(tool: ToolId, badge: string, price: Spent, spent: Spent, coords: number, applied: number): boolean {
+  let counts = [1];
+  if (badge.includes('/tile')) counts = [coords, applied];
+  else if (badge.includes('/6 tiles')) counts = [Math.max(1, coords / 6)];
+  else if (badge.includes('/ramp')) counts = [applied];
+  const station = STRUCTURE_DEFS[tool === 'civ_funicular_line' ? 'funicular_station' : 'gondola_station'];
+  const extra = badge.includes('+ stations')
+    ? { wood: 2 * station.woodCost, stone: 2 * station.stoneCost, gold: 2 * station.goldCost }
+    : {};
+  return counts.some((n) => {
+    const want = plus(times(price, n), extra);
+    return badge.startsWith('from ') ? atLeast(spent, want) : JSON.stringify(spent) === JSON.stringify(want);
+  });
+}
+
+function badgeFor(w: WorldState, tool: ToolId): string {
+  const c = toolCostForState(tool, w);
+  return c ? priceBadge(tool, c) : '';
+}
+
+describe('what the badge counts in', () => {
+  it('every dragged build or terraform tool is charged in the unit its badge shows', { timeout: 240_000 }, () => {
+    let w = flatWorld();
+    nextSpot = 0;
+    const wrong: string[] = [];
+    const unbuilt: ToolId[] = [];
+    const dragged = new Set<ToolId>();
+    for (const def of Object.values(TOOL_DEFS)) {
+      if (def.category !== 'decree' && def.category !== 'terraform') continue;
+      // One building on several tiles is priced as a building. The beach brush and the Tram Avenue are drags.
+      const oneClick = w.computeDragTiles(def.id, { x: 5, y: 5 }, { x: 5, y: 5 }).length;
+      const building = def.category === 'decree' && (isSizableDecreeTool(def.id) || oneClick > 1);
+      if (building && def.id !== 'paint_beach' && def.id !== 'civ_avenue_tram_corridor') continue;
+      if (w.computeDragTiles(def.id, { x: 5, y: 5 }, { x: 5 + DRAG - 1, y: 5 }).length < 2) continue;
+
+      let ok = false;
+      for (const site of DRAG_SITES) {
+        // The map only has room for so many spots: start a fresh one
+        if (nextSpot > 380) {
+          w = flatWorld();
+          nextSpot = 0;
+        }
+        const at = spot();
+        site(w, at);
+        const coords = w.computeDragTiles(def.id, at, { x: at.x + DRAG - 1, y: at.y });
+        const badge = badgeFor(w, def.id);
+        const price = priced(w, def.id);
+        const { spent, applied } = place(w, def.id, coords);
+        // One tile alone cannot tell a price per tile from a price per drag
+        if (applied < 2) continue;
+        if (!fitsBadge(def.id, badge, price, spent, coords.length, applied)) {
+          wrong.push(`${def.id}: badge "${badge}" but ${applied} built on ${coords.length} tiles took ${JSON.stringify(spent)}`);
+        }
+        dragged.add(def.id);
+        ok = true;
+        break;
+      }
+      if (!ok) unbuilt.push(def.id);
+    }
+    expect(wrong).toEqual([]);
+    expect(unbuilt).toEqual([]);
+    for (const t of ['civ_road', 'civ_wall', 'civ_gondola_line', 'civ_avenue_tram_corridor', 'paint_beach', 'raise_land']) {
+      expect(dragged, t).toContain(t);
+    }
+    expect(dragged.size).toBeGreaterThan(30);
+  });
+
+  it('a Highway Ramp is priced per ramp: one click at a lane end builds two', () => {
+    const w = flatWorld();
+    const civ = w.getChosenCiv();
+    civ.wood = civ.stone = civ.gold = STOCK;
+    const plan = w.planCorridor({ tool: 'civ_highway', start: { x: 40, y: 44 }, end: { x: 50, y: 44 } });
+    expect(w.applyCorridorPlan(plan, { tool: 'civ_highway' }).appliedCount).toBeGreaterThan(0);
+    const badge = badgeFor(w, 'civ_highway_ramp');
+    const price = priced(w, 'civ_highway_ramp');
+    const { spent, applied } = place(w, 'civ_highway_ramp', [{ x: 39, y: 44 }]);
+    expect(applied).toBe(2);
+    expect(spent).toEqual(times(price, 2));
+    expect(badge).toMatch(/\/ramp$/);
+  });
+
+  it('a Tram Avenue drag is priced per 6 tiles', () => {
+    const w = flatWorld();
+    const badge = badgeFor(w, 'civ_avenue_tram_corridor');
+    const price = priced(w, 'civ_avenue_tram_corridor');
+    const coords = w.computeDragTiles('civ_avenue_tram_corridor', { x: 30, y: 30 }, { x: 41, y: 30 });
+    expect(coords).toHaveLength(12);
+    expect(place(w, 'civ_avenue_tram_corridor', coords).spent).toEqual(times(price, 2));
+    expect(badge).toMatch(/\/6 tiles$/);
+  });
+
+  it('a Big Dig Park Cap shows a starting price: digging the trench under a surface expressway is extra', () => {
+    const w = flatWorld();
+    const badge = badgeFor(w, 'civ_park_cap');
+    const price = priced(w, 'civ_park_cap');
+    for (let x = 30; x < 35; x++) {
+      Object.assign(w.tiles[30][x], { structure: 'road', roadStyle: 'highway' });
+      Object.assign(w.tiles[40][x], { structure: 'road', roadStyle: 'highway', sunkenHighway: true });
+    }
+    const along = (y: number): Coord[] => [30, 31, 32, 33, 34].map((x) => ({ x, y }));
+    expect(place(w, 'civ_park_cap', along(40)).spent).toEqual(times(price, 5));
+    const surface = place(w, 'civ_park_cap', along(30)).spent;
+    expect(surface.gold).toBeGreaterThan(price.gold * 5);
+    expect(badge).toMatch(/^from .*\/tile$/);
+  });
+
+  it('a gondola, cable car or funicular badge says the stations are on top', () => {
+    const w = flatWorld();
+    for (const tool of ['civ_gondola_line', 'civ_cable_car_line', 'civ_funicular_line'] as const) {
+      expect(badgeFor(w, tool), tool).toMatch(/\/tile \+ stations$/);
+    }
   });
 });

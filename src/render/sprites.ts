@@ -115,6 +115,8 @@ export interface RenderInteractionState {
   gridMode?: SurveyGridMode;
   routeQueryActive?: boolean;
   routeQueryView?: RouteQueryView;
+  /** A hovered lot whose arcs stay up while the pointer is off the map (`RouteHover`). */
+  routeKeptLot?: Coord | null;
   selectedUnitIds?: ReadonlySet<number>;
   selectionScreenRect?: { x0: number; y0: number; x1: number; y1: number } | null;
   showProblemBadges?: boolean;
@@ -1577,20 +1579,27 @@ export function renderWorld(
         const text = costParts.length > 0 ? `${interaction.previewLabel} · ${costParts.join(' ')}` : interaction.previewLabel;
         ctx.save();
         ctx.font = '600 11px system-ui, -apple-system, sans-serif';
-        const tw = ctx.measureText(text).width;
+        // The surface card's second warning line (a ruin's relic), for what is placed from down here
+        const warning = d?.warning ?? '';
+        const tw = Math.max(ctx.measureText(text).width, warning ? ctx.measureText(warning).width : 0);
+        const boxH = warning ? 36 : 20;
         const bx = clamp(sp.x - tw * 0.5 - 8, 8, Math.max(8, vw - tw - 24));
-        const by = clamp(sp.y + depthOffset - 26, 8, Math.max(8, vh - 30));
+        const by = clamp(sp.y + depthOffset - 6 - boxH, 8, Math.max(8, vh - 10 - boxH));
         ctx.fillStyle = toolUg === 'smite_clear' ? 'rgba(69, 10, 10, 0.90)' : 'rgba(15, 23, 42, 0.90)';
         ctx.strokeStyle = toolUg === 'smite_clear' ? '#f87171' : '#38bdf8';
         ctx.lineWidth = 1.1;
         ctx.beginPath();
-        ctx.roundRect(bx, by, tw + 16, 20, 6);
+        ctx.roundRect(bx, by, tw + 16, boxH, 6);
         ctx.fill();
         ctx.stroke();
         ctx.fillStyle = '#f8fafc';
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
         ctx.fillText(text, bx + 8, by + 10);
+        if (warning) {
+          ctx.fillStyle = '#fdba74';
+          ctx.fillText(warning, bx + 8, by + 26);
+        }
         ctx.restore();
       }
     }
@@ -2864,7 +2873,7 @@ export function renderWorld(
 
   // Route Query Overlay (Commute, Retail, Freight & Transit Arcs)
   if (!pmClean && interaction.routeQueryActive) {
-    const queryCoord = interaction.selectedTile ?? interaction.hoverTile;
+    const queryCoord = interaction.selectedTile ?? interaction.hoverTile ?? interaction.routeKeptLot;
     if (queryCoord) {
       drawRouteQueryOverlay(ctx, state, cam, vw, vh, queryCoord, interaction.timeSec, interaction.routeQueryView);
     }

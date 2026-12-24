@@ -772,8 +772,13 @@ function railHintAt(x: number, z: number, under: ReadonlySet<number> | undefined
   return under?.has(idx) || own?.includes(idx) ? 'surface' : 'rail';
 }
 
+/** Sim units drawn as vehicles (here, or by the water-taxi and cruise layers on the same water). */
+export function isVehicleRole(role: UnitRole): boolean {
+  return role === 'water_taxi' || role === 'cruise_ship' || is3DRenderedUnitRole(role);
+}
+
 function getUnitLayerHint(u: UnitAgent, t: Tile | undefined): LayerHint {
-  if (u.role === 'ferry' || u.role === 'cargo_ship' || u.role === 'boat') return 'water';
+  if (u.role === 'ferry' || u.role === 'cargo_ship' || u.role === 'boat' || u.role === 'water_taxi' || u.role === 'cruise_ship') return 'water';
   if (u.role === 'airship') return 'air';
   if (u.role === 'train' || u.role === 'freight_train') return 'rail';
   if (u.role === 'tram') return 'surface';
@@ -806,6 +811,7 @@ export class TransitManager {
   public readonly busOccupancy = new CarOccupancy(256);
   private readonly trailPts = new Float32Array(TRAIL_SLOTS * 3);
   private readonly heightScratch: HeightSample = { y: 0, hidden: false };
+  private readonly aimScratch: HeightSample = { y: 0, hidden: false };
   private readonly unitLightState = { brakeHold: 0, signalPhase: 0 };
   private readonly lineUnitCounts = new Map<string, number>();
   private readonly lineTint = new Map<string, number>();
@@ -848,6 +854,21 @@ export class TransitManager {
     p.hx = from[o + 3];
     p.hz = from[o + 4];
     return p;
+  }
+
+  /** The layer a vehicle unit is drawn on: a train running under a viaduct stays on the ground. */
+  private unitLayer(u: UnitAgent, t: Tile | undefined): LayerHint {
+    const hint = getUnitLayerHint(u, t);
+    if (hint !== 'rail') return hint;
+    return u.lineId !== undefined ? railHintAt(u.x, u.y, this.lineUnderDeck.get(u.lineId)) : railHintAt(u.x, u.y, undefined, u.railUnder);
+  }
+
+  /** The height vehicle unit `u` is drawn at, whether it was in view last frame or not. */
+  public unitDrawnHeight(mesh: TerrainMeshCache, tiles: Tile[][], u: UnitAgent): number {
+    const t = tiles[clamp(Math.floor(u.y), 0, MAP_SIZE - 1)]?.[clamp(Math.floor(u.x), 0, MAP_SIZE - 1)];
+    const track = this.unitTracks.get(u.id);
+    const heading: readonly [number, number] = track ? [track.hx, track.hz] : [u.tx - u.x, u.ty - u.y];
+    return sampleWorldHeight(mesh, tiles, u.x, u.y, this.unitLayer(u, t), this.aimScratch, heading).y;
   }
 
   /** Records a timetable vehicle's centre from `sampleOut` (position, tangent) for `lineVehiclePose`. */
@@ -1463,10 +1484,9 @@ export class TransitManager {
       const tileX = clamp(Math.floor(u.x), 0, MAP_SIZE - 1);
       const tileY = clamp(Math.floor(u.y), 0, MAP_SIZE - 1);
       const tile = tiles[tileY]?.[tileX];
-      let layerHint = getUnitLayerHint(u, tile);
+      const layerHint = this.unitLayer(u, tile);
       const underDeck = u.lineId !== undefined ? this.lineUnderDeck.get(u.lineId) : undefined;
       const ownUnder = u.lineId === undefined ? u.railUnder : undefined;
-      if (layerHint === 'rail') layerHint = railHintAt(u.x, u.y, underDeck, ownUnder);
 
       // Right-hand lane offset for road vehicles (not trams, trains, ships, airships)
       let laneOff = 0;

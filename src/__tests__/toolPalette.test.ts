@@ -344,6 +344,8 @@ describe('the palette panel', () => {
     expect(row).toContain('<span class="tool-search-cost">10🪵 2🪨</span>');
     r.type('road');
     expect(r.results.innerHTML).toMatch(/tool-search-cost">[^<]*\/tile</);
+    r.type('highway ramp');
+    expect(r.results.innerHTML).toMatch(/tool-search-cost">[^<]*\/ramp</);
     r.type('volcano');
     expect(r.results.innerHTML).toContain('<kbd class="tool-search-key">⇧6</kbd>');
   });

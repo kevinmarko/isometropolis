@@ -17,12 +17,17 @@ import { WorldState } from '../sim/engine.ts';
 import type { Coord, StructureType } from '../types.ts';
 import { HudView } from '../ui/hud.ts';
 import {
+  ROUTE_HOVER_REST_MS,
+  RouteHover,
   RouteQueryPanel,
   filterRouteLinks,
   flyAlongRoute,
   routeLinkKey,
   routePlaceName,
 } from '../ui/routeQueryPanel.ts';
+
+// Node's fs, without the Node types in the app's tsconfig.
+const { readFileSync } = (await import('node:fs' as string)) as { readFileSync(path: URL, encoding: string): string };
 
 // --- a minimal element tree --------------------------------------------------------------------------------------
 
@@ -508,39 +513,39 @@ describe('Route Query arcs', () => {
   });
 });
 
+function stubDocument(): Map<string, Record<string, unknown>> {
+  const els = new Map<string, Record<string, unknown>>();
+  const stubEl = (): Record<string, unknown> => {
+    const store: Record<string, unknown> = {
+      textContent: '',
+      innerHTML: '',
+      value: '',
+      open: false,
+      dataset: {},
+      style: { setProperty: () => {}, removeProperty: () => {} },
+    };
+    return new Proxy(store, {
+      get(t, p: string) {
+        if (p in t) return t[p];
+        if (p === 'classList') return { add: () => {}, remove: () => {}, toggle: () => {}, contains: () => false };
+        if (p === 'querySelectorAll') return () => [];
+        if (p === 'querySelector' || p === 'closest' || p === 'getAttribute') return () => null;
+        return () => undefined;
+      },
+    });
+  };
+  const get = (id: string) => els.get(id) ?? els.set(id, stubEl()).get(id)!;
+  vi.stubGlobal('document', {
+    getElementById: get,
+    createElement: () => stubEl(),
+    querySelector: () => null,
+    querySelectorAll: () => [],
+  });
+  return els;
+}
+
 describe('the inspector', () => {
   afterEach(() => vi.unstubAllGlobals());
-
-  function stubDocument(): Map<string, Record<string, unknown>> {
-    const els = new Map<string, Record<string, unknown>>();
-    const stubEl = (): Record<string, unknown> => {
-      const store: Record<string, unknown> = {
-        textContent: '',
-        innerHTML: '',
-        value: '',
-        open: false,
-        dataset: {},
-        style: { setProperty: () => {}, removeProperty: () => {} },
-      };
-      return new Proxy(store, {
-        get(t, p: string) {
-          if (p in t) return t[p];
-          if (p === 'classList') return { add: () => {}, remove: () => {}, toggle: () => {}, contains: () => false };
-          if (p === 'querySelectorAll') return () => [];
-          if (p === 'querySelector' || p === 'closest' || p === 'getAttribute') return () => null;
-          return () => undefined;
-        },
-      });
-    };
-    const get = (id: string) => els.get(id) ?? els.set(id, stubEl()).get(id)!;
-    vi.stubGlobal('document', {
-      getElementById: get,
-      createElement: () => stubEl(),
-      querySelector: () => null,
-      querySelectorAll: () => [],
-    });
-    return els;
-  }
 
   it('hands the routes to the panel instead of listing them in the rewritten inspector', () => {
     const { w, at } = town();
@@ -563,5 +568,115 @@ describe('the inspector', () => {
     expect(update).toHaveBeenLastCalledWith(null, []);
     hud.updateInspector(null, w, true);
     expect(update).toHaveBeenLastCalledWith(null, []);
+  });
+});
+
+describe('a lot that is only hovered keeps its rows while the pointer goes to them', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const REST = ROUTE_HOVER_REST_MS;
+  // The town along its main row: house (dx 0), office (dx 4), bare ground between and beyond.
+  function row() {
+    const { w, at } = town();
+    const tile = (dx: number) => w.tiles[at.y][at.x + dx];
+    const lot = (dx: number): Coord => ({ x: at.x + dx, y: at.y });
+    return { w, at, tile, lot, hover: new RouteHover() };
+  }
+
+  it('is still in the panel after the pointer has left the map', () => {
+    const { w, at, tile, hover } = row();
+    stubDocument();
+    const hud = new HudView();
+    const update = vi.fn();
+    hud.routePanel = { update };
+    // What main does: hover, leave, then the per-tick refresh of the inspector.
+    hover.over(tile(0), 1000);
+    hover.leave(true, 1000 + REST);
+    const focus = hover.focus(null, null, true);
+    hud.updateInspector(focus ? w.tiles[focus.y][focus.x] : null, w, true);
+    expect(update).toHaveBeenLastCalledWith(at, computeRouteQueryLinks(w, tile(0)));
+  });
+
+  it('is the lot that was rested on, not one crossed on the way to the dock', () => {
+    const { tile, lot, hover } = row();
+    hover.over(tile(0), 1000);
+    hover.over(tile(2), 2000); // bare ground
+    hover.over(tile(4), 2030); // the office, swept over
+    hover.over(tile(6), 2060);
+    hover.leave(true, 2090);
+    expect(hover.focus(null, null, true)).toEqual(lot(0));
+    expect(hover.keptLot).toEqual(lot(0));
+  });
+
+  it('counts the time on a lot, however many tiles of it the pointer moved over', () => {
+    const { w, at, tile, lot, hover } = row();
+    w.tiles[at.y][at.x + 5].structure = 'office_tower';
+    w.tiles[at.y][at.x + 5].multiTileOrigin = lot(4);
+    hover.over(tile(0), 0);
+    hover.over(tile(5), 1000); // second tile of the office
+    hover.over(tile(4), 1000 + REST * 0.7);
+    hover.over(tile(6), 1000 + REST * 1.4);
+    hover.leave(true, 1000 + REST * 1.5);
+    expect(hover.keptLot).toEqual(lot(4));
+  });
+
+  it('is the last lot passed when the pointer never stopped anywhere', () => {
+    const { tile, lot, hover } = row();
+    hover.over(tile(0), 1000);
+    hover.over(tile(4), 1030);
+    hover.over(tile(6), 1060);
+    hover.leave(true, 1090);
+    expect(hover.keptLot).toEqual(lot(4));
+  });
+
+  it('survives a brief stray back onto the map, and gives way to a lot rested on', () => {
+    const { tile, lot, hover } = row();
+    hover.over(tile(0), 1000);
+    hover.leave(true, 2000);
+    hover.over(tile(4), 3000); // strayed back, and straight out again
+    hover.leave(true, 3030);
+    expect(hover.keptLot).toEqual(lot(0));
+    hover.over(tile(4), 4000);
+    hover.leave(true, 4000 + REST);
+    expect(hover.keptLot).toEqual(lot(4));
+    // Leaving the map's edge and then the canvas is two calls for one departure.
+    hover.leave(true, 9000);
+    expect(hover.keptLot).toEqual(lot(4));
+  });
+
+  it('gives way to the pointer, and is not kept with Route Query off or a lot selected', () => {
+    const { tile, lot, hover } = row();
+    hover.over(tile(0), 1000);
+    hover.leave(true, 2000);
+    expect(hover.focus(null, null, false)).toBeNull(); // switched off while the pointer is in the dock
+    expect(hover.focus(lot(4), null, true)).toEqual(lot(4));
+    expect(hover.focus(null, lot(2), true)).toEqual(lot(2));
+    hover.over(tile(2), 3000);
+    expect(hover.keptLot).toBeNull();
+    hover.leave(false, 4000);
+    expect(hover.focus(null, null, true)).toBeNull();
+  });
+
+  it('is forgotten with the world it was in', () => {
+    const { tile, hover } = row();
+    hover.over(tile(0), 1000);
+    hover.leave(true, 2000);
+    hover.clear();
+    expect(hover.keptLot).toBeNull();
+    hover.leave(true, 3000);
+    expect(hover.keptLot).toBeNull();
+  });
+
+  it('is wired to the map, the inspector and the arcs', () => {
+    const main = readFileSync(new URL('../main.ts', import.meta.url), 'utf8');
+    const block = (start: string) => main.slice(main.indexOf(start), main.indexOf('\n}', main.indexOf(start)));
+    expect(block("canvas.addEventListener('pointermove'")).toContain('routeHover.over(');
+    expect(block("canvas.addEventListener('pointermove'")).toContain('routeHover.leave(');
+    expect(block("canvas.addEventListener('pointerleave'")).toContain('routeHover.leave(');
+    expect(block('function refreshInspector')).toContain('routeHover.focus(selectedTile, hoverTile, routeQueryActive)');
+    expect(block('function resetUiForNewWorld')).toContain('routeHover.clear()');
+    expect(main).toContain('routeKeptLot: isPhotoMode ? null : routeHover.keptLot');
+    const sprites = readFileSync(new URL('../render/sprites.ts', import.meta.url), 'utf8');
+    expect(sprites).toContain('interaction.selectedTile ?? interaction.hoverTile ?? interaction.routeKeptLot');
   });
 });

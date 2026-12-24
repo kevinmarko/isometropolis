@@ -40,6 +40,38 @@ describe('palette actions', () => {
     expect(name(searchPalette('power', 3)[0])).toBe(searchTools('power', 3)[0].tool);
   });
 
+  it('maps, trophy and trophy room find their windows first', () => {
+    for (const [query, id] of [
+      ['maps', 'maps'],
+      ['trophy', 'trophies'],
+      ['trophy room', 'trophies'],
+    ] as const) {
+      expect(searchPalette(query, 3).map(name)[0], query).toBe(id);
+    }
+  });
+
+  it('every button is found by the name written on it', () => {
+    let checked = 0;
+    const missed: string[] = [];
+    for (const a of PALETTE_ACTIONS) {
+      // `within` is an overlay button (listed by its own name below); `then` is a tab inside the window
+      if (a.within || a.then) continue;
+      const button = new RegExp(`<button[^>]*\\bid="${a.openerId}"[^>]*>([\\s\\S]*?)</button>`).exec(html)!;
+      // Without the icon, the "(?)" hint and the count badges
+      const written = button[1]
+        .replace(/<[^>]*>/g, ' ')
+        .replace(/&amp;|\([^)]*\)/g, ' ')
+        .replace(/[^a-zA-Z0-9-]+/g, ' ')
+        .replace(/\b\d+\b/g, ' ')
+        .trim();
+      expect(written, a.id).not.toBe('');
+      if (!actionsFor(written).includes(a.id)) missed.push(`${a.id}: "${written}"`);
+      checked++;
+    }
+    expect(missed).toEqual([]);
+    expect(checked).toBeGreaterThan(15);
+  });
+
   it('every overlay is listed', () => {
     const listed = PALETTE_ACTIONS.filter((a) => a.kind === 'overlay').map((a) => a.id);
     // One per button on the map's overlay toolbar, and nothing in the overlay table is missing
@@ -122,6 +154,12 @@ describe('running an action', () => {
     runPaletteAction(action('follow'), page.doc);
     runPaletteAction(action('overlay:services'), page.doc);
     expect(page.clicks).toEqual([]);
+  });
+
+  it('Normal view is clicked even while shown as pressed: the line builder turns a layer on without touching it', () => {
+    const page = fakePage(['overlay-toolbar button[data-overlay="none"]']);
+    expect(runPaletteAction(action('overlay:none'), page.doc)).toBe(true);
+    expect(page.clicks).toEqual(['overlay-toolbar button[data-overlay="none"]']);
   });
 
   it('says so when the button is missing', () => {

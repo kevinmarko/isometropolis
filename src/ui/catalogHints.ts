@@ -21,7 +21,7 @@ export interface BuildHintContext {
   age: number;
   toolFor(st: StructureType): ToolId | null;
   /** Why this building cannot be placed right now (a landmark's condition, or one already stands), else null. */
-  blockedFor?(st: StructureType): string | null;
+  blockedFor?(st: StructureType, entry: DesignEntry): string | null;
   /** Sandbox play: a building of a later age can be placed now. */
   freeBuild?: boolean;
 }
@@ -43,6 +43,21 @@ export function toolForStructure(st: StructureType): ToolId | null {
   if (getToolStructureType(own) === st) return own;
   return TOOL_IDS.find((id) => getToolStructureType(id) === st) ?? null;
 }
+
+/**
+ * The age a building put up now is stamped with, and so drawn in: the city's own, however late that building normally
+ * comes (sim/engine.ts). An adapted old building takes at least the new building's age (cleanTech/adaptiveReuse.ts).
+ */
+const stampedAge = (st: StructureType, age: number): number => (REUSED.has(st) ? Math.max(age, STRUCTURE_DEFS[st].minEra) : age);
+
+/** Where the buildings that need water can stand (engine.ts `canPlaceDecreeAt`). */
+const BY_WATER: Partial<Record<StructureType, string>> = {
+  desalination_plant: 'It needs a flat 2×2 site right beside water or a canal.',
+  ferry_terminal: 'It must stand on low ground right beside water or a canal.',
+  fishery_cannery: 'It must stand on low ground right beside water or a canal.',
+  lighthouse: 'It must stand on the shore, right beside water or a canal.',
+  tidal_surge_barrier: 'It goes in shallow water or on low ground right beside water, a canal or a seawall.',
+};
 
 /** The first age the player can put `st` up. */
 function buildAge(st: StructureType, tool: ToolId | null): number {
@@ -95,20 +110,22 @@ export function buildHintFor(entry: DesignEntry, ctx: BuildHintContext): BuildHi
       return { text: `Nothing you can place takes this look yet: it needs a lot of at least 2×2 tiles, and ${withArticle(listed(entry.structures))} is always one tile.`, tool: null };
     }
   }
-  // what can go up now and still takes this look (a building is drawn in the newer of the city's age and its own)
-  const now = parts.filter((p) => (ctx.freeBuild || p.from <= age) && looksAt(Math.max(age, STRUCTURE_DEFS[p.st].minEra)).length > 0);
+  // what can go up now and still takes this look
+  const now = parts.filter((p) => (ctx.freeBuild || p.from <= age) && looksAt(stampedAge(p.st, age)).length > 0);
   const lastAge = ageForStyleEra(maxLook);
   if (now.length === 0 && age > lastAge) {
     return { text: `Buildings put up now no longer take this look: it stopped after ${ageName(lastAge)}.`, tool: null };
   }
 
-  const first = firstAgeOf(entry);
-  const use = now.length > 0 ? now : parts.filter((p) => p.from <= first);
-  const era = now.length > 0 ? Math.max(age, STRUCTURE_DEFS[now[0].st].minEra) : first;
-  const open = use.find((p) => !ctx.blockedFor?.(p.st));
+  // sandbox play skips a building's own age, so the look's age is all there is to reach
+  const first = ctx.freeBuild ? ageForStyleEra(entry.minEra) : firstAgeOf(entry);
+  const use = now.length > 0 ? now : parts.filter((p) => ctx.freeBuild || p.from <= first);
+  const era = now.length > 0 ? stampedAge(now[0].st, age) : first;
+  const open = use.find((p) => !ctx.blockedFor?.(p.st, entry));
   const phrase = action(entry, use.map((p) => p.st));
   let text = now.length > 0 ? `${phrase}.` : `Reach ${ageName(first)}, then ${phrase[0].toLowerCase()}${phrase.slice(1)}.`;
 
+  if (use.every((p) => BY_WATER[p.st])) text += ` ${BY_WATER[use[0].st]}`;
   if (need === 'big') {
     if (use.some((p) => !placesBig(p.st))) text += ' Drag it out to cover at least 2×2 tiles.';
   } else if (need === 'level3') {
@@ -116,7 +133,7 @@ export function buildHintFor(entry: DesignEntry, ctx: BuildHintContext): BuildHi
   }
   if (looksAt(era).length < LOOKS_BY_AGE[era - 1].length) text += ' Only some neighbourhoods get this look, so try more than one spot.';
   if (lastAge < 3) text += ` Do it before ${ageName(lastAge + 1)}: newer buildings don't take this look.`;
-  if (!open) text += ` ${ctx.blockedFor!(use[0].st)!.replace(/\.?$/, '.')}`;
+  if (!open) text += ` ${ctx.blockedFor!(use[0].st, entry)!.replace(/\.?$/, '.')}`;
 
   const hint: BuildHint = { text, tool: now.length > 0 && open ? open.tool : null };
   if (now.length === 0 && age < first) hint.lockedUntilAge = first as 2 | 3;

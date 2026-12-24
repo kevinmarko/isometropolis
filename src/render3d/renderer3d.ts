@@ -35,7 +35,7 @@ import { CAS_GLSL, aaSharpenAmount } from './postfx/sharpen.ts';
 import { EdgeAccentPass, edgeAccentAmount } from './postfx/edgeAccent.ts';
 import { MAX_COMPOSER_PIXELS, ResolutionGovernor, forcedResolution, pixelBudgetCap, sharpenAtResolution } from './postfx/adaptiveResolution.ts';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { CameraRotation, CameraState, CityDistrict, MAP_SIZE, Season, Tile, type WorldClimate } from '../types.ts';
+import { CameraRotation, CameraState, CityDistrict, MAP_SIZE, Season, Tile, type UnitAgent, type WorldClimate } from '../types.ts';
 import type { WorldState } from '../sim/engine.ts';
 import type { LinePose } from './dynamic/types.ts';
 import { getTerrainMeshCache } from '../render/sprites.ts';
@@ -3967,6 +3967,11 @@ void main() {
       m.geometry?.dispose();
     }
     group.clear();
+  }
+
+  /** The height a sim unit is drawn at, in view or not (DynamicLayer3D). */
+  public unitDrawnHeight(tiles: Tile[][], u: UnitAgent): number {
+    return this.dynamic.unitDrawnHeight(tiles, u);
   }
 
   /** Ride: where a transit or aerial line's vehicle was in the last frame, drawn or not (DynamicLayer3D). */

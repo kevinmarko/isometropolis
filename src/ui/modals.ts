@@ -192,7 +192,7 @@ import {
   getDeityModifiers,
   getMegaWonderUnlockStatus,
   miracleFaithCost,
-  miracleCooldownRemaining,
+  miracleRechargeRemaining,
 } from '../sim/pantheon.ts';
 import { getNightModifiers, getSeasonalModifiers } from '../sim/seasons.ts';
 import {
@@ -5409,7 +5409,7 @@ export class ModalsController {
               item.tool
             );
             const effCost = miracleFaithCost(chosen, item.tool);
-            const recharging = state.infiniteMana ? 0 : miracleCooldownRemaining(chosen, item.tool, state.totalTicks);
+            const recharging = state.infiniteMana ? 0 : miracleRechargeRemaining(state.civs, item.tool, state.totalTicks);
             const price = recharging > 0 ? `⏳ ready in ${recharging} tick${recharging === 1 ? '' : 's'}` : `${effCost} ⚡`;
             return `<button type="button" class="${item.cls}" data-quick-power="${item.tool}" ${
               bonus.empowered ? `title="${esc(bonus.summary)}" style="box-shadow:0 0 0 1px rgba(251,191,36,0.55);"` : ''

@@ -268,6 +268,18 @@ export function miracleCooldownRemaining(
   return Math.max(0, Math.min(miracleCooldownTicks(tool), Math.ceil(ready - totalTicks)));
 }
 
+/**
+ * The wait the player sits out: the longest one any civ is still in. The wait is saved on the civ that cast, but the
+ * reward goes to whoever owns the tile, so counting only the guided civ would let "Guide civ" skip it.
+ */
+export function miracleRechargeRemaining(
+  civs: ReadonlyArray<Pick<Civilization, 'miracleReadyTick'>>,
+  tool: ToolId,
+  totalTicks: number
+): number {
+  return civs.reduce((longest, civ) => Math.max(longest, miracleCooldownRemaining(civ, tool, totalTicks)), 0);
+}
+
 export function miracleCooldownMessage(tool: ToolId, remaining: number): string {
   const name = tool === 'sun_inspire' ? 'Solar Inspiration' : TOOL_DEFS[tool].label;
   return `${name} is still recharging. Ready again in ${remaining} tick${remaining === 1 ? '' : 's'}.`;

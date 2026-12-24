@@ -2,7 +2,8 @@
  * What one click with a tool takes from the treasury, for the price on a palette row.
  *
  * The engine does not always charge what TOOL_DEFS lists (it charges the building it puts down, the chosen road style,
- * the patron's discount), so each case here follows the charging code. toolCost.test.ts places every tool and compares.
+ * the patron's discount), so each case here follows the charging code. toolCost.test.ts places every tool, and drags
+ * every one that drags, and compares.
  */
 import {
   MEGA_WONDER_DEFS,
@@ -69,7 +70,35 @@ const PER_TILE: ReadonlySet<ToolId> = new Set<ToolId>([
   'civ_funicular_line',
   'civ_skybridge',
   'paint_beach',
+  'civ_coal_mine',
+  'civ_oil_derrick',
+  'civ_wall',
+  'civ_quay',
+  'civ_plaza',
+  'civ_lighthouse',
+  'civ_wind_turbine',
+  'civ_water_well',
+  'civ_water_pump',
+  'civ_water_tower',
+  'civ_sewage_outfall',
+  'civ_seawall',
+  'civ_flood_dam',
+  'civ_nature_boardwalk',
+  'civ_shore_boardwalk',
 ]);
+
+/** Badges that need more than the figure and "/tile": the words put before it and after it. */
+const BADGE_WORDS: Partial<Record<ToolId, readonly [before: string, after: string]>> = {
+  // At a lane end one click builds the twin ramp too
+  civ_highway_ramp: ['', '/ramp'],
+  civ_avenue_tram_corridor: ['', '/6 tiles'],
+  // Over a surface expressway the trench is dug, and charged, as well
+  civ_park_cap: ['from ', ''],
+  // A new line also pays for the station at each end
+  civ_gondola_line: ['', ' + stations'],
+  civ_cable_car_line: ['', ' + stations'],
+  civ_funicular_line: ['', ' + stations'],
+};
 
 /** Clear / Demolish lists a Faith cost but never takes it. */
 const NEVER_CHARGED: ReadonlySet<ToolId> = new Set<ToolId>(['smite_clear']);
@@ -169,4 +198,10 @@ export function formatToolCost(cost: ToolCost, perTile: boolean): string {
   else if (cost.gold) parts.push(`${cost.gold}🪙`);
   if (cost.faith) parts.push(`${cost.faith}⚡`);
   return parts.join(' ') + (perTile ? '/tile' : '');
+}
+
+/** The whole badge on a palette row: the price and what it buys. */
+export function priceBadge(tool: ToolId, cost: ToolCost): string {
+  const [before, after] = BADGE_WORDS[tool] ?? ['', ''];
+  return before + formatToolCost(cost, isPricedPerTile(tool)) + after;
 }

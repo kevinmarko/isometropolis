@@ -289,6 +289,41 @@ describe('follow-cam Street zoom', () => {
     }
   });
 
+  it('off and straight on again still comes back to the zoom you had, not one from half-way', () => {
+    setCloseZoomAllowed(true);
+    try {
+      const state = city([unit(2, 1, 'bus')]);
+      const fc = new FollowCamController();
+      fc.followUnit(2);
+      const cam: CameraState = { x: 0, y: 0, zoom: 1.2, rotation: 0 };
+      fc.toggleStreetZoom(cam);
+      run(fc, cam, state, 200);
+      fc.toggleStreetZoom(cam); // off
+      run(fc, cam, state, 20); // still on the way out
+      expect(cam.zoom).toBeGreaterThan(1.3);
+      expect(cam.zoom).toBeLessThan(STREET_ZOOM * 0.8);
+      fc.toggleStreetZoom(cam); // on
+      run(fc, cam, state, 5);
+      fc.toggleStreetZoom(cam); // and off
+      run(fc, cam, state, 200);
+      expect(cam.zoom).toBeCloseTo(1.2, 6);
+
+      // Zooming by hand during the glide out is still the zoom to come back to
+      fc.toggleStreetZoom(cam);
+      run(fc, cam, state, 200);
+      fc.toggleStreetZoom(cam);
+      run(fc, cam, state, 20);
+      cam.zoom = 2; // the wheel, and the switch before the next frame
+      fc.toggleStreetZoom(cam);
+      run(fc, cam, state, 200);
+      fc.toggleStreetZoom(cam);
+      run(fc, cam, state, 200);
+      expect(cam.zoom).toBeCloseTo(2, 6);
+    } finally {
+      setCloseZoomAllowed(false);
+    }
+  });
+
   it('works on a clicked car, and instantly when motion is reduced', () => {
     setCloseZoomAllowed(true);
     try {

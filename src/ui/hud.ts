@@ -87,7 +87,7 @@ import {
   type MegaWonderId,
   miracleFaithCost,
   miracleCooldownMessage,
-  miracleCooldownRemaining,
+  miracleRechargeRemaining,
 } from '../sim/pantheon.ts';
 import { getNightModifiers, getSeasonalModifiers } from '../sim/seasons.ts';
 import { formatGameDate } from '../sim/calendar.ts';
@@ -2157,7 +2157,7 @@ export class HudView {
         ? `${def.label} — ${costText} · ✨ ${bonus.summary}`
         : `${def.label} (${costText}) — ${def.description}`;
       // A recharging miracle counts down on its button (style.css draws data-cooldown).
-      const recharging = state.infiniteMana ? 0 : miracleCooldownRemaining(chosen, mid, state.totalTicks);
+      const recharging = state.infiniteMana ? 0 : miracleRechargeRemaining(state.civs, mid, state.totalTicks);
       if (recharging > 0) {
         btn.dataset.cooldown = String(recharging);
         btn.title = `${miracleCooldownMessage(mid, recharging)} (${costText})`;

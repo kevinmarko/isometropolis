@@ -484,7 +484,9 @@ export class FollowCamController {
    */
   public toggleStreetZoom(cam: CameraState, instant = false): boolean {
     const close = clampZoom(STREET_ZOOM);
-    if (!this.street) this.zoomBack = cam.zoom < close * 0.8 ? cam.zoom : CITY_ZOOM;
+    // Part way through our own glide the zoom is nobody's choice: keep the one to go back to
+    const gliding = this.zoomGoal !== null && cam.zoom === this.zoomSeen;
+    if (!this.street && !gliding) this.zoomBack = cam.zoom < close * 0.8 ? cam.zoom : CITY_ZOOM;
     this.street = !this.street;
     this.zoomGoal = this.street ? close : clampZoom(this.zoomBack);
     if (instant) {
