@@ -10,7 +10,7 @@ import { CHUNK, CHUNKS_PER_SIDE, groundHeightAt, hash01, isWaterTile } from './c
 import { GeoBatch, RGB, V3, mix, rgb, shade } from './geoKit.ts';
 import { perfOn } from './perf/perfFlags.ts';
 import { fbm2, meadowClump, meadowField } from './terrainField.ts';
-import { MEADOW_WARM_MAX, chunkHasLava, isNearLava, streamBedTest } from './terrain3d.ts';
+import { MEADOW_WARM_HI, MEADOW_WARM_LO, MEADOW_WARM_MAX, chunkHasLava, isNearLava, streamBedTest } from './terrain3d.ts';
 // [review-fix] underfunded parks yellow their planted trees
 import { getParkDrynessBucket } from '../sim/budget.ts';
 import { makeSurfaceHeightSampler, type SurfaceHeightFn } from './perf/surfaceMemo.ts';
@@ -278,6 +278,8 @@ const FAR_THIN_GROW = 1.1;
 /** [review-fix] Wilted canopy tones for dry parks (dryness step 1..4 mixes up to 0.55 of it into the leaf colour). */
 const DRY_LEAF = rgb('#a89c45');
 const DRY_PINE = rgb('#5d6b3a');
+/** [ad11] How far an olive stand (see `planStandTile`) pulls its broadleaf area colour toward olive. */
+export const OLIVE_STAND_MIX = 0.6;
 
 const PARK_QUADRANTS: ReadonlyArray<[number, number]> = [
   [-0.29, -0.29],
@@ -345,7 +347,7 @@ export function planGrassTufts(ctx: ChunkBuildContext, env?: TuftEnv): TuftPlan[
         const hz = surfH(x, z + 0.07), hz2 = surfH(x, z - 0.07);
         if (Math.max(Math.abs(hx - hx2), Math.abs(hz - hz2)) > 0.07) continue;
         // Darker than the ground so the tuft reads as texture, never as a light speckle
-        const warm = hayOn ? smooth(0.5, 0.72, meadowField(x, z)) * MEADOW_WARM_MAX : 0;
+        const warm = hayOn ? smooth(MEADOW_WARM_LO, MEADOW_WARM_HI, meadowField(x, z)) * MEADOW_WARM_MAX : 0;
         let base = mix(pal.grassA, pal.dryGrass, warm);
         if (season === 'Autumn') base = mix(base, pal.dryGrass, 0.45);
         else if (season === 'Winter') base = mix(base, WINTER_LEAF, 0.5); // (a snowy Winter returned above)
@@ -529,7 +531,12 @@ export function planStandTile(ctx: ChunkBuildContext, env: StandEnv, tx: number,
   const st = forestStand(tx, ty);
   const hueN = fbm2(tx * 0.13 + 31, ty * 0.13 - 7, 91);
   // Area-scale value patches (~5 tiles): they survive the far LOD, where per-tree differences would only speckle
-  const value = 0.82 + 0.26 * smooth(0.32, 0.68, fbm2(tx * 0.21 - 7, ty * 0.21 + 3, 733));
+  // [ad11] plus a second, larger value field (~15-tile groves): dense old stands run a step darker, young open ones lighter,
+  // so a forest reads as a few masses of different weight and not as one even mid-green
+  const grove = 0.84 + 0.26 * smooth(0.3, 0.7, fbm2(tx * 0.065 + 60, ty * 0.065 - 11, 811));
+  const value = (0.82 + 0.26 * smooth(0.32, 0.68, fbm2(tx * 0.21 - 7, ty * 0.21 + 3, 733))) * grove;
+  // [ad11] olive stands (~20-tile patches): a drier, warmer broadleaf family beside the lime and the deep green
+  const olive = smooth(0.58, 0.7, fbm2(tx * 0.05 - 20, ty * 0.05 + 44, 877));
   // Birch / poplar groves: a share of the broadleaf trees is tall, narrow and pale
   const birch = smooth(0.55, 0.66, fbm2(tx * 0.12 + 44, ty * 0.12 - 31, 619));
   const thin = !!ctx.batches.treeNear && !!ctx.batches.treeFar && count >= 4 && perfOn('farThin');
@@ -566,8 +573,8 @@ export function planStandTile(ctx: ChunkBuildContext, env: StandEnv, tx: number,
       if (st.conifer > 0) col = mix(col, vPal.pineStand, st.conifer * 0.6);
       area = mix(vPal.pine[1 % vPal.pine.length], vPal.pineStand, st.conifer * 0.6);
       if (snowyWinter) { col = mix(col, WINTER_PINE_FROST, 0.32); area = mix(area, WINTER_PINE_FROST, 0.32); }
-      col = shade(col, 1.14 * value);
-      area = shade(area, 1.14 * value);
+      col = shade(col, (1.14 - 0.1 * st.conifer) * value);
+      area = shade(area, (1.14 - 0.1 * st.conifer) * value);
     } else {
       const shapeRoll = hash01(tx, ty, 60 + i);
       const tall = shapeRoll < birch * 0.75;
@@ -585,6 +592,7 @@ export function planStandTile(ctx: ChunkBuildContext, env: StandEnv, tx: number,
         area = snowyWinter ? mix(WINTER_LEAF, WINTER_FROST, 0.5 + st.tint * 0.25) : mix(WINTER_LEAF, vPal.standDeep, 0.25);
         col = area;
       } else {
+        if (olive > 0) area = mix(area, mix(vPal.standDeep, DRY_LEAF, 0.6), olive * OLIVE_STAND_MIX);
         col = mix(col, area, 0.65);
       }
       col = shade(col, value);

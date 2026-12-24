@@ -3448,7 +3448,7 @@ function marinaSite(lot: Lot, d: number): boolean {
   return true;
 }
 
-function buildQuay(lot: Lot): void {
+export function buildQuay(lot: Lot): void {
   const { f, hu, hv, waterSides, r, lit, abandoned, damaged } = lot;
   const m = f.b.m;
   const boarded = abandoned || damaged || lot.scorched;
@@ -3456,13 +3456,33 @@ function buildQuay(lot: Lot): void {
   const seed = lot.tx * 97 + lot.ty * 31;
 
   // Inset apron strictly inside ±(hu - 0.014) so zero Z-fighting with terrain3d seawall (±0.500) & coping (±0.512)
-  // one warm brick promenade for the whole waterfront (saturated, so the per-lot ground grade leaves it alone)
-  pad(f, -hu + 0.014, -hv + 0.014, hu - 0.014, hv - 0.014, wc(rgb('#cfa474')), 0, 0.014);
-  const deckY = groundPlaza(f, -hu + 0.075, -hv + 0.075, hu - 0.075, hv - 0.075, 0.014, {
-    col: wc(rgb('#bc805a')),
-    curb: wc(P.limestone[1]),
-    h: 0.008,
-  });
+  // one warm brick promenade for the whole waterfront (saturated, so the per-lot ground grade leaves it alone).
+  // Where the next lot along the shore is also a quay, the paving runs straight on to the lot edge: no apron ring
+  // or kerb between them, so a row of quays reads as one continuous promenade, not a grid of tennis courts (AD11).
+  const quayNb = neighborLocalSides(lot.tiles, lot.tx, lot.ty, lot.w, lot.h, f.rot, (nt) => nt.structure === 'quay');
+  // local sides [0=+v, 1=+u, 2=-v, 3=-u]; a side that faces open water is never joined
+  const join = (d: number): boolean => quayNb[d] && !waterSides[d];
+  const ju0 = join(3), ju1 = join(1), jv0 = join(2), jv1 = join(0);
+  const apU0 = ju0 ? -hu : -hu + 0.014, apU1 = ju1 ? hu : hu - 0.014;
+  const apV0 = jv0 ? -hv : -hv + 0.014, apV1 = jv1 ? hv : hv - 0.014;
+  pad(f, apU0, apV0, apU1, apV1, wc(rgb('#cfa474')), 0, 0.014);
+  const kerb = wc(P.limestone[1]);
+  const deckCol = wc(rgb('#bc805a'));
+  const kU0 = ju0 ? -hu : -hu + 0.075, kU1 = ju1 ? hu : hu - 0.075;
+  const kV0 = jv0 ? -hv : -hv + 0.075, kV1 = jv1 ? hv : hv - 0.075;
+  pad(f, kU0, kV0, kU1, kV1, kerb, 0.014, 0.008);
+  f.rbox(
+    f.b.s,
+    ju0 ? -hu : kU0 + 0.018,
+    jv0 ? -hv : kV0 + 0.018,
+    ju1 ? hu : kU1 - 0.018,
+    jv1 ? hv : kV1 - 0.018,
+    0.022,
+    0.003,
+    shade(deckCol, 0.9),
+    { top: deckCol }
+  );
+  const deckY = 0.025;
 
   const copW = 0.044;
   const waterCount = waterSides.filter(Boolean).length;
@@ -3491,10 +3511,12 @@ function buildQuay(lot: Lot): void {
     const alongU = d === 0 || d === 2;
     const at = (t: number, k: number): [number, number] =>
       d === 0 ? [t, hv - k] : d === 1 ? [hu - k, t] : d === 2 ? [t, -hv + k] : [-hu + k, t];
-    // warm cobble inlay stripe along the walkway
+    // warm cobble inlay stripe along the walkway; it runs on across the lot edge into the next quay (AD11)
+    const jNeg = d === 0 || d === 2 ? join(3) : join(2);
+    const jPos = d === 0 || d === 2 ? join(1) : join(0);
     {
-      const [su0, sv0] = at(-0.4, 0.2);
-      const [su1, sv1] = at(0.4, 0.2 + 0.012);
+      const [su0, sv0] = at(jNeg ? -0.5 : -0.4, 0.2);
+      const [su1, sv1] = at(jPos ? 0.5 : 0.4, 0.2 + 0.012);
       f.rbox(f.b.s, Math.min(su0, su1), Math.min(sv0, sv1), Math.max(su0, su1), Math.max(sv0, sv1), deckY, 0.003, wc(rgb('#e8cd96')));
     }
     if (!boarded) {
@@ -3553,7 +3575,7 @@ function buildQuay(lot: Lot): void {
         const [bu0, bv0, bu1, bv1] = span(0.56, 0.63, t0, t1);
         yardBed(lot, bu0, bv0, bu1, bv1, deckY, 3, 967 + d);
       }
-      const [pu0, pv0, pu1, pv1] = span(0.44, 0.465, -0.4, 0.4);
+      const [pu0, pv0, pu1, pv1] = span(0.44, 0.465, jNeg ? -0.5 : -0.4, jPos ? 0.5 : 0.4);
       yardPaint(f, pu0, pv0, pu1, pv1, deckY, wc(rgb('#8f5b42')));
     }
 

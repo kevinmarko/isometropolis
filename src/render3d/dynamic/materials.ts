@@ -379,12 +379,24 @@ export const LIGHT_BEACON_MIN_SIZE = 0.035;
 /** Beacon floor in screen pixels: core diameter and halo diameter (so they still read at zoom 1.0-1.8). */
 export const LIGHT_BEACON_CORE_PX = 3.4;
 export const LIGHT_BEACON_HALO_PX = 15;
+/**
+ * [ad11] Car lamps (night head / tail / brake dots, 0.034 to 0.038) sit just above the beacon threshold so they grow with
+ * the dark, but they are not beacons: at wide zoom every car on a quiet road drew the full 15 px beacon halo, which with
+ * bloom read as a white orb floating over the road (worst where cars queue at a bridge end). Dots up to
+ * LIGHT_LAMP_MAX_SIZE get a smaller pixel floor; strobes, runway lights and everything from 0.04 up keep the beacon floor.
+ */
+export const LIGHT_LAMP_MAX_SIZE = 0.0388;
+export const LIGHT_LAMP_CORE_PX = 2.4;
+export const LIGHT_LAMP_HALO_PX = 7.5;
 
 const LIGHT_DOT_VERT = `
 uniform float uViewW;
 uniform float uBeaconMin;
 uniform float uBeaconCorePx;
 uniform float uBeaconHaloPx;
+uniform float uLampMax;
+uniform float uLampCorePx;
+uniform float uLampHaloPx;
 varying vec2 vP;
 varying vec3 vCol;
 varying float vCoreFrac;
@@ -394,8 +406,13 @@ void main() {
   // Ortho camera: view units are world units, so pixels per unit follows the projection scale.
   float pxPerUnit = max(abs(projectionMatrix[0][0]) * uViewW * 0.5, 1e-4);
   float beacon = smoothstep(uBeaconMin - 0.004, uBeaconMin + 0.004, size);
-  float coreD = max(size, beacon * uBeaconCorePx / pxPerUnit);
-  float haloD = max(coreD * mix(2.8, 3.6, beacon), beacon * uBeaconHaloPx / pxPerUnit);
+  // Car lamps (just above the beacon threshold) keep a small pixel floor; true beacons keep the full one.
+  float lamp = 1.0 - smoothstep(uLampMax, uLampMax + 0.0012, size);
+  float corePx = mix(uBeaconCorePx, uLampCorePx, lamp);
+  float haloPx = mix(uBeaconHaloPx, uLampHaloPx, lamp);
+  beacon *= mix(1.0, 0.5, lamp);
+  float coreD = max(size, beacon * corePx / pxPerUnit);
+  float haloD = max(coreD * mix(2.8, 3.6, beacon), beacon * haloPx / pxPerUnit);
   vec4 mv = modelViewMatrix * (instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0));
   // Camera-facing quad, nudged towards the camera by its radius so it does not slice into the ground or the body.
   mv.xy += position.xy * haloD;
@@ -444,6 +461,9 @@ export function getLightDotMaterial(): THREE.ShaderMaterial {
       uBeaconMin: { value: LIGHT_BEACON_MIN_SIZE },
       uBeaconCorePx: { value: LIGHT_BEACON_CORE_PX },
       uBeaconHaloPx: { value: LIGHT_BEACON_HALO_PX },
+      uLampMax: { value: LIGHT_LAMP_MAX_SIZE },
+      uLampCorePx: { value: LIGHT_LAMP_CORE_PX },
+      uLampHaloPx: { value: LIGHT_LAMP_HALO_PX },
       uCoreMax: { value: 1.7 },
     },
     vertexShader: LIGHT_DOT_VERT,

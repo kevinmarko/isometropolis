@@ -21,7 +21,7 @@ Why: bridges, expressways and harbours had no night identity of their own. Branc
 | Gantry spacing | every `GANTRY_SPACING = 7` tiles along the run, staggered per lane `(lane * 3) % 7` | `roads/infraLighting.ts` |
 | Gantry clearance | `GANTRY_CLEARANCE = 0.4` above the road | same |
 | Buoy lane | reach `BUOY_LANE_REACH = 8`, needs at least `BUOY_LANE_MIN = 5` open tiles | same |
-| Buoy pairs | first at 3 tiles out, then every 3 (`BUOY_FIRST_MARK`, `BUOY_MARK_SPACING`), 1.0 tile either side (`BUOY_HALF_WIDTH`) | same |
+| Buoy marks | one red and one green per lane, staggered `BUOY_STAGGER_MIN..MAX` (1.2 to 2.0) lane tiles apart so they are never abreast, the first at `BUOY_FIRST_MARK` (2.4) tiles out, each `BUOY_HALF_WIDTH` (1.0) plus up to `BUOY_HALF_WIDTH_JITTER` (0.4) from the centre line. No two buoys closer than `BUOY_MIN_SEPARATION` (2.2), and the lower-ranked of two nearby ports yields (`BUOY_RIVAL_RADIUS`, which must stay at or below `BUOY_LANE_REACH + 4` because the renderer re-dirties that far) | same |
 | Buoy water | sea level, water or deep water, `structure === 'none'`, not `underCanal`, all four neighbours the same (`isBuoyWater`) | same |
 
 ## Rendering
