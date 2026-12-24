@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { drawAt } from './helpers/catalogDraw.ts';
+import { WORLD_STYLE_BUILDERS } from '../render3d/buildings/worldStyles.ts';
 import type { DistrictArchTheme, StructureType, Tile } from '../types.ts';
 import { GeoBatch, rgb } from '../render3d/geoKit.ts';
 import { Frame, Lot, hash01, localSides } from '../render3d/buildings/kit.ts';
 import {
   RESIDENTIAL_EXPANSION_VARIANTS,
-  pickResidentialExpansionVariant,
 } from '../render3d/buildings/residentialExpansion.ts';
 import { COM_OFFICES3_CATALOG } from '../render3d/buildings/catalog/comOffices3.ts';
 import { COM_VENUES2_CATALOG } from '../render3d/buildings/catalog/comVenues2.ts';
@@ -16,7 +17,6 @@ import { COMMERCIAL_EXPANSION_VARIANTS } from '../render3d/buildings/commercialE
 import { INDUSTRIAL_EXPANSION_VARIANTS } from '../render3d/buildings/industrialExpansion.ts';
 import {
   COMMERCIAL_INDUSTRIAL_VARIANTS,
-  pickCommercialIndustrialVariant,
 } from '../render3d/buildings/commercialIndustrialVariants.ts';
 import {
   BUILDING_BUILDERS,
@@ -255,6 +255,8 @@ describe('RCI Architecture Expansion (+70 Residential, +70 Commercial, +70 Indus
     for (const e of COMMERCIAL_INDUSTRIAL_VARIANTS) {
       if (e.label && !fnByLabel.has(e.label)) fnByLabel.set(e.label, e.fn);
     }
+    // unpainted lots also draw the city styles, and the same inspector call names those
+    for (const e of WORLD_STYLE_BUILDERS) if (!fnByLabel.has(e.label)) fnByLabel.set(e.label, e.fn);
 
     for (const e of RESIDENTIAL_EXPANSION_VARIANTS) {
       const st = e.structures[0];
@@ -267,7 +269,7 @@ describe('RCI Architecture Expansion (+70 Residential, +70 Commercial, +70 Indus
         for (let tx = 1; tx < 148 && (!directHit || !fullHit || !inspectorHit); tx++) {
           const lvl = st === 'apartment' ? 3 : 2;
           const lot = makeProbeLot(st, tx, ty, era, lvl);
-          if (pickResidentialExpansionVariant(st, lot, 'mixed') === e.fn) directHit = true;
+          if (drawAt(st, tx, ty, era, { level: lvl })?.fn === e.fn) directHit = true;
           const picked = pickVariant(st as M2BuildingStructureType, lot, 'mixed');
           if (picked === e.fn) fullHit = true;
           const desc = describeRciExpansionBuilding(st, tiles, tx, ty, 1, 1, era, lvl, 'auto_era');
@@ -291,7 +293,7 @@ describe('RCI Architecture Expansion (+70 Residential, +70 Commercial, +70 Indus
       for (let ty = 1; ty < 148 && (!directHit || !fullHit || !inspectorHit); ty++) {
         for (let tx = 1; tx < 148 && (!directHit || !fullHit || !inspectorHit); tx++) {
           const lot = makeProbeLot(st, tx, ty, era, 2);
-          if (pickCommercialIndustrialVariant(st, lot, 'mixed') === e.fn) directHit = true;
+          if (drawAt(st, tx, ty, era)?.fn === e.fn) directHit = true;
           const picked = pickVariant(st as M2BuildingStructureType, lot, 'mixed');
           if (picked === e.fn) fullHit = true;
           const desc = describeRciExpansionBuilding(st, tiles, tx, ty, 1, 1, era, 2, 'auto_era');

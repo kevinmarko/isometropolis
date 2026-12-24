@@ -58,6 +58,8 @@ Homes, offices, commerce and civic types take looks modelled on real places from
 - A service building's real-world look keeps the yard markings of the base design (fire apron and keep-clear lines, police patrol bays, hospital emergency lane), or the later-era station looks bare.
 - Tests: `realWorldBuildings.test.ts` and `realWorldRouting.test.ts`.
 
+A catalog look (real-world, shops and works, homes, civic, city style) needs no share or pick order: every one that fits a lot joins one equal draw (`src/render3d/buildings/cityMix.ts`, `docs/features/building-mix.md`).
+
 ## 2c. World Architectural Styles & Multi-Density Skyscraper Catalog
 
 All **8** architectural district styles (`nyc_brownstone`, `parisian_haussmann`, `tokyo_modern`, `nordic_timber`, `classical_mediterranean`, `brick_art_deco`, `glass_metropolis`, `living_pantheon`) live in `src/render3d/buildings/worldStyles.ts`, `worldSkyscrapers.ts`, and `world/{shared,nycBuildings*,parisBuildings*,tokyoBuildings*,nordicBuildings*,mediterraneanBuildings,artDecoBuildings,glassMetropolisBuildings,solarpunkBuildings}.ts` (with district summaries in `src/sim/districts.ts` and Living Inspector labels via `describeExplicitWorldStyleBuilding`).
