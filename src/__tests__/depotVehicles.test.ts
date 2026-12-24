@@ -5,7 +5,8 @@ import type { StructureType, UnitAgent, UnitRole } from '../types.ts';
 
 /**
  * Garbage trucks, dump trucks, school buses and hearses belong to a building. Without one they leave the map (and
- * earn nothing), and between jobs they really wait out their rest timer instead of searching the map every frame.
+ * earn nothing), and between jobs they really wait out their rest timer instead of searching the map every frame. Fire
+ * engines, police cars and ambulances rest between patrols the same way, but never when there is a call.
  */
 
 const X0 = 30;
@@ -144,5 +145,86 @@ describe('vehicles that belong to a depot', () => {
       for (let i = 0; i < 10; i++) stepUnitsRealtime(w, 0.05);
     });
     expect(reads).toBe(0);
+  });
+});
+
+describe('emergency vehicles between calls', () => {
+  const STATION: Record<string, StructureType> = {
+    fire_engine: 'fire_station',
+    police_car: 'police_station',
+    medic_cart: 'hospital',
+  };
+  const RESPONDERS = Object.keys(STATION) as UnitRole[];
+
+  function station(role: UnitRole, roads = true): WorldState {
+    const w = field();
+    if (!roads) for (const row of w.tiles) for (const t of row) if (t.structure === 'road') t.structure = 'none';
+    // Police cars look around a random point near home, so give them streets all round.
+    if (roads) for (let y = X0; y < X0 + 20; y++) for (let x = X0; x < X0 + 20; x++) w.tiles[y][x].structure = 'road';
+    place(w, STATION[role]);
+    return w;
+  }
+
+  it.each(RESPONDERS)('%s rests until its timer runs out, then patrols', (role) => {
+    const w = station(role);
+    const u = vehicle(w, role, { stateTimer: 1 });
+    for (let i = 0; i < 9; i++) stepUnitsRealtime(w, 0.1);
+    expect(u.state).toBe('idle');
+    expect([u.x, u.y]).toEqual([HOME.x + 0.5, HOME.y + 0.5]);
+    for (let i = 0; i < 40 && u.state === 'idle'; i++) stepUnitsRealtime(w, 0.1);
+    expect(u.state).toBe('patrol');
+  });
+
+  it.each(RESPONDERS)('%s takes a short rest at the end of a patrol', (role) => {
+    const w = station(role);
+    const u = vehicle(w, role, { state: 'patrol', stateTimer: 3.5 });
+    stepUnitsRealtime(w, 0.05); // already where it was going
+    expect(u.state).toBe('idle');
+    expect(u.stateTimer).toBeGreaterThanOrEqual(1);
+    expect(u.stateTimer).toBeLessThanOrEqual(3);
+  });
+
+  it.each(RESPONDERS)('%s is back on patrol soon after a call, whatever was left of its response time', (role) => {
+    const w = station(role);
+    const u = vehicle(w, role, { state: 'return', stateTimer: 65 });
+    stepUnitsRealtime(w, 0.05);
+    expect(u.state).toBe('idle');
+    for (let i = 0; i < 60 && u.state === 'idle'; i++) stepUnitsRealtime(w, 0.1);
+    expect(u.state).toBe('patrol');
+  });
+
+  it.each(RESPONDERS)('%s with no street to patrol waits before looking again', (role) => {
+    const w = station(role, false);
+    const u = vehicle(w, role);
+    stepUnitsRealtime(w, 0.05);
+    expect(u.state).toBe('idle');
+    expect(u.stateTimer).toBeGreaterThan(1);
+  });
+
+  it.each([
+    ['fire_engine', 'fire_station'],
+    ['fire_engine', 'fire_aviation_base'],
+    ['medic_cart', 'hospital'],
+    ['medic_cart', 'neighborhood_clinic'],
+    ['medic_cart', 'medical_research_center'],
+  ] as [UnitRole, StructureType][])('%s also patrols to a %s', (role, base) => {
+    const w = station(role, false);
+    place(w, base, HOME.x + 5, HOME.y);
+    const u = vehicle(w, role);
+    stepUnitsRealtime(w, 0.05);
+    expect(u.state).toBe('patrol');
+    expect(Math.floor(u.tx)).toBe(HOME.x + 5);
+  });
+
+  it('a resting fire engine still goes to a fire at once, and a resting ambulance to the sick', () => {
+    for (const role of ['fire_engine', 'medic_cart'] as UnitRole[]) {
+      const w = station(role);
+      const u = vehicle(w, role, { stateTimer: 5 });
+      const t = w.tiles[HOME.y][HOME.x + 8];
+      if (role === 'fire_engine') t.onFire = 50;
+      else t.plagueTimer = 50;
+      for (let i = 0; i < 10; i++) stepUnitsRealtime(w, 0.1);
+      expect(u.x, role).toBeGreaterThan(HOME.x + 1);
+    }
   });
 });
