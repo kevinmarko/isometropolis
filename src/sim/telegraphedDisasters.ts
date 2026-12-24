@@ -532,7 +532,7 @@ export function hurricaneExposure(ctx: WorldContext, d: TelegraphedDisaster): { 
 /** The warning card's line for `hurricaneExposure`. */
 export function hurricaneExposureText({ exposed, shielded }: { exposed: number; shielded: number }): string {
   if (exposed + shielded === 0) return 'None of your buildings are in its path.';
-  return `In its path: ${exposed} exposed · ${shielded} shielded built lots. Seawalls, quays and flood dams shield a lot.`;
+  return `In its path: ${exposed} exposed · ${shielded} shielded built lots. Lots behind seawalls, quays and flood dams count as shielded.`;
 }
 
 function pickSeasonDisasterKind(ctx: WorldContext, tick: number, civId: number): TelegraphedDisasterKind {

@@ -93,7 +93,7 @@ function shortageHtml(s: SupplyShortage): string {
   const building = STRUCTURE_DEFS[s.structure].label;
   const title =
     s.count === 1 ? `${building} is waiting for ${meta.label}` : `${s.count} buildings are waiting for ${meta.label}`;
-  const shown = s.count === 1 ? '' : `<div class="insp-k">What to do is for the ${esc(building)} shown on the map.</div>`;
+  const shown = s.count === 1 ? '' : `<div class="insp-k">The advice below is for the ${esc(building)} shown on the map.</div>`;
   return `<div class="supply-problem supply-warn" data-supply-shortage="${s.reason}">
     <div class="supply-problem-head">
       <span class="supply-chip">${SHORTAGE_CHIP[s.reason]}</span>

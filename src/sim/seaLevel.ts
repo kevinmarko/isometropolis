@@ -144,7 +144,8 @@ export function climateCauseLines(report: SeaLevelReport, civId: number, hasClea
   const next = SEA_STAGES_AHEAD.find((s) => s.cm > report.seaLevelCm);
   if (next && report.yearsToNextStage !== undefined) {
     const n = report.yearsToNextStage;
-    lines.push(`At this rate: about ${n} ${n === 1 ? 'year' : 'years'} until ${next.brings} (${next.cm} cm).`);
+    const when = n > 100 ? 'more than 100 years' : `about ${n} ${n === 1 ? 'year' : 'years'}`;
+    lines.push(`At this rate: ${when} until ${next.brings} (${next.cm} cm).`);
   } else if ((report.cmPerPaceYear ?? 0) < 0) {
     lines.push('The sea is slowly going back down.');
   }
