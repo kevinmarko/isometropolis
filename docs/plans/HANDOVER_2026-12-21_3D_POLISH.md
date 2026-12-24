@@ -52,16 +52,9 @@ Read `docs/HANDOFF.md` first for the stack, verify commands and rules; this file
    msaa/4 on high, smaa on medium and no `fallback`; look for GTAO artefacts the black-frame guard cannot see. Also
    check the larger metal fragment shader's cost (`docs/perf/perfbench.md`).
 2. If high still looks soft, the 1.0 composer DPR vs 1.25 canvas stretch (`getTierComposerDpr`) is the next cause.
-3. Make tuft thinning stable per tile (`thinEvenly` in `vegetation3d.ts` keeps every k-th tuft, so an edit in a capped
-   chunk reshuffles survivors).
-4. Done, no work left: the metal pieces once listed here (Colossus drum, pauldrons, cloak, armillary ring; Poseidon
-   pylon ring, lantern cage, finials, trident tips) were wrapped in `floodWash` by the later graphics pass (commit
-   `53d8cd4`, PR #198). Checked on a powered 3x3 lot, `lod` off: Colossus 510 metal triangles tagged, 224 not;
-   Poseidon 258 tagged, 1,492 not. The untagged ones are deliberately not lit features: dark steel fixture bodies
-   (`#12161b`), quay timber and crates (Poseidon), brazier bowls, and the small brass caps drawn by shared kit helpers
-   (`flagPole` finial, the gold cap on `domeOnDrum`), which every building uses.
-5. Other real-world town hall looks and wonder variants outside `civic.ts`, `globalCivic.ts`, `wonders.ts` have no
-   wash. Look at the toll apron wear on a real map (one quad, gradient only).
+3. **Done (Phase 4 B5):** Grass-tuft thinning is now deterministic and monotonically stable per tile (`thinByPriority` in `src/render3d/vegetation3d.ts` selects the lowest coordinate-hash priority `hash01(tx, ty, 461 + i) + tileSlot * 2^-52` via O(n) quickselect instead of global stride index `thinEvenly`). Editing or clearing tiles in a capped chunk preserves 100% of previously-surviving tufts on all unmodified tiles while keeping chunk and 8-slice builds strictly under `TUFT_CHUNK_TRI_CAP`. Verified in `src/__tests__/polish3dPhase4.test.ts`.
+4. **Done:** Metal statue & trident pieces (Colossus drum, pauldrons, cloak, armillary ring; Poseidon pylon ring, lantern cage, finials, trident tips) were wrapped in `floodWash` (commit `53d8cd4`, PR #198).
+5. **Done (Phase 4 B5) for town halls & wonders:** Extended architectural `floodWash` across all remaining real-world `town_hall` features (Stockholm City Hall copper spire shaft, Paris Hotel de Ville corner pavilion turrets/cones, Vienna Rathaus gilded Rathausmann statue & companion spire cones, Siena Palazzo Pubblico bell chamber & spire cone), base Era 1 town hall plinth, and all `wonder` / mega-wonder hero features (Era 3–4 Pantheon marble cella & bell-tower domes, Era 5 Eco-Arcology ring spandrels & gold spire needle + moved spire beacon from neon band `e=1` to `AVIATION_BEACON_EMIS`, Poseidon's Harbor rotunda `domeOnDrum` & lighthouse domes, Titan Foundry hall cornice / 4 brick chimney plinths / 4 riveted stack collars, World Tree Sanctum conservatory drums / marble dais / sanctum alcoves / primary silver-ash boughs). Also hardened `scorched` dark-lot guards across `civic.ts`, `wonders.ts`, and `realWorld/civicLandmarks.ts` so `lit = 1, scorched = true` emits strictly zero emissive vertices. Verified in `src/__tests__/polish3dPhase4.test.ts`. (Toll apron wear remains a single-quad gradient.)
 6. A hand-built city has not been looked at (the grown one was made by the auto-builder).
 - Do not touch `callingallships/*` branches. The HUD redesign (PR #168) is already on main.
 

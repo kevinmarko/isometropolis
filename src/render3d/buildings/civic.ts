@@ -474,9 +474,9 @@ function fireEngine(f: Lot['f'], u: number, v: number, y: number): void {
 }
 
 function buildTownHall(lot: Lot): void {
-  const { f, hu, hv, era, lit, abandoned, damaged, civCol } = lot;
+  const { f, hu, hv, era, lit, abandoned, damaged, scorched, civCol } = lot;
   const s = f.b.s;
-  const boarded = abandoned || damaged;
+  const boarded = abandoned || damaged || scorched;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
 
   const plazaY = groundPlaza(f, -hu + 0.015, -hv + 0.015, hu - 0.015, hv - 0.015, 0, {
@@ -484,12 +484,15 @@ function buildTownHall(lot: Lot): void {
     curb: wc(P.limestone[2]),
     h: 0.01,
   });
-  floodlights(lot, f, hu, hv, plazaY, 4);
+  if (!boarded) floodlights(lot, f, hu, hv, plazaY, 4);
 
   if (era <= 1) {
     // Timber-and-stone chieftain longhouse with articulated pitched roof & chimney
     const u0 = -hu + 0.09, u1 = hu - 0.09, v0 = -hv + 0.1, v1 = hv - 0.14;
-    const baseTop = plinth(f, u0, v0, u1, v1, plazaY, 0.024, wc(P.limestone[3]), 0.008);
+    let baseTop = plazaY;
+    floodWash(lot, FLOOD_WASH_E, () => {
+      baseTop = plinth(f, u0, v0, u1, v1, plazaY, 0.024, wc(P.limestone[3]), 0.008);
+    });
     const hallH = FLOOR_H * 1.35;
     floodWash(lot, FLOOD_WASH_E, (bat) => f.rbox(bat, u0, v0, u1, v1, baseTop, hallH, wc(HALL_TIMBER), { top: wc(P.wood) }));
     archFace(f, s, 0, v1, 0, 1, 0, 0.055, baseTop, baseTop + 0.12, wc(P.door), 0, 0.004);
@@ -4175,9 +4178,9 @@ function buildRuins(lot: Lot): void {
 
 /** Town hall B: brick civic hall with a front belfry tower and copper spire. */
 function townHallBelfry(lot: Lot, plazaY: number): void {
-  const { f, hu, hv, era, lit, abandoned, damaged, civCol } = lot;
+  const { f, hu, hv, era, lit, abandoned, damaged, scorched, civCol } = lot;
   const s = f.b.s;
-  const boarded = abandoned || damaged;
+  const boarded = abandoned || damaged || scorched;
   const on = lit > 0 && !boarded;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   const seed = lot.tx * 71 + lot.ty + 5;
