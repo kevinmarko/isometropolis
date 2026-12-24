@@ -63,6 +63,7 @@ import {
   huntFoodFor,
   nearestDeer,
 } from './hunting.ts';
+import { villagerLoadShare } from './cityMarket.ts';
 import { advanceResponse, distanceToFootprint, isHeld } from './incidents.ts';
 import { stepParadeFloat } from './spectacles.ts';
 // [feat-budget-emergency]
@@ -4146,7 +4147,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
             if (site.blessedTimer > 0) amt = Math.round(amt * 1.6);
           }
           u.carryType = kind;
-          u.carryAmount = amt;
+          u.carryAmount = amt * villagerLoadShare(ctx, civ);
           const drop = findDropoff(ctx, civ, u.x, u.y);
           u.tx = drop.x;
           u.ty = drop.y;

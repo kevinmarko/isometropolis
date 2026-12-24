@@ -82,6 +82,7 @@ import { acceptPeaceOffer, refusePeaceOffer, stepPeaceOffer } from './peaceOffer
 // [feat-war-economy]
 import { invalidateChokepoints, invalidateChokepointTile } from './war/chokepoints.ts';
 import { normalizeCityBills } from './runningCosts.ts';
+import { createCityMarket, normalizeCityMarket } from './cityMarket.ts';
 import { normalizeWarEconomy, stepWarEconomyTick } from './war/warEconomyTick.ts';
 // [/feat-war-economy]
 import { getAiCampaignInfo } from './aiRivalry.ts';
@@ -2490,6 +2491,15 @@ export class WorldState implements WorldContext {
     civ.serviceFunding[id] = v;
     evaluateCitySystems(this, { reuseBorders: true, reuseSupplyChain: true });
     return v;
+  }
+
+  /** Lets the city market buy the wood, stone and food the player's city is short of, or stops it (sim/cityMarket.ts). */
+  public setMarketBuying(on: boolean): boolean {
+    const civ = this.getChosenCiv();
+    if (!civ) return false;
+    civ.cityMarket ??= createCityMarket(this.totalTicks);
+    civ.cityMarket.buys = on;
+    return on;
   }
 
   /** Issues a named Megaproject Bond for the chosen civ (credit floor and debt cap apply; sim/finance.ts). */
@@ -12978,6 +12988,7 @@ export class WorldState implements WorldContext {
         aiRivalry: cloneAiRivalryState(c.aiRivalry),
         warEconomy: c.warEconomy ? { ...c.warEconomy } : undefined, // [feat-war-economy]
         cityBills: c.cityBills ? { ...c.cityBills } : undefined,
+        cityMarket: c.cityMarket ? { ...c.cityMarket, bought: { ...c.cityMarket.bought } } : undefined,
         commuteStats: c.commuteStats
           ? {
               ...c.commuteStats,
@@ -13675,6 +13686,7 @@ export class WorldState implements WorldContext {
         aiRivalry: cloneAiRivalryState(c.aiRivalry),
         warEconomy: normalizeWarEconomy(c.warEconomy), // [feat-war-economy] (saved)
         cityBills: normalizeCityBills(c.cityBills), // (saved)
+        cityMarket: normalizeCityMarket(c.cityMarket),
         seaport: c.seaport && typeof c.seaport === 'object' ? { ...c.seaport } : undefined,
         portImports: c.portImports && typeof c.portImports === 'object' ? { ...c.portImports, enabled: Boolean(c.portImports.enabled) } : undefined,
         exportContracts: Array.isArray(c.exportContracts)

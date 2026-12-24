@@ -7,7 +7,7 @@
  * Every 4 pace years, cities at >= MAYOR_ELECTION_MIN_POP face an election-year Campaign Plank (CivicDilemma)
  * creating a tracked 4-year Term Promise. Keeping promises boosts vote share and coalition loyalty; breaking
  * promises penalizes ballots and mobilizes a named Opposition Challenger. Winning unlocks selectable Mandate
- * Perks (defaulting to Tax Dividend +6% tax), while losing puts the administration in Probation (-5% tax)
+ * Perks (defaulting to Tax Dividend +10% tax), while losing puts the administration in Probation (-5% tax)
  * until winning a Faction-Concession Confidence Vote in City Hall or the next election.
  */
 import type {
@@ -177,9 +177,9 @@ export const MANDATE_PERK_DEFS: Readonly<Record<MandatePerkId, MandatePerkDef>> 
   tax_dividend: {
     id: 'tax_dividend',
     label: 'Tax Dividend Mandate',
-    shortLabel: '+6% Tax',
-    summary: 'Classic mandate dividend: +6% tax revenue across all neighborhoods.',
-    taxMult: 1.06,
+    shortLabel: '+10% Tax',
+    summary: 'Classic mandate dividend: +10% tax revenue across all neighborhoods.',
+    taxMult: 1.1,
     upkeepMult: 1.0,
     growthMult: 1.0,
     faithMult: 1.0,
@@ -188,10 +188,11 @@ export const MANDATE_PERK_DEFS: Readonly<Record<MandatePerkId, MandatePerkDef>> 
   civic_efficiency: {
     id: 'civic_efficiency',
     label: 'Civic Efficiency Charter',
-    shortLabel: '-14% Upkeep',
-    summary: 'Streamlines the whole city: buildings, roads, services and ordinances cost 14% less to run (+2% tax).',
-    taxMult: 1.02,
-    upkeepMult: 0.86,
+    shortLabel: '-3% Upkeep',
+    summary: 'Streamlines the whole city: buildings, roads, services and ordinances cost 3% less to run. Best for a big city with low taxes.',
+    // Running costs are about four times the tax take in a grown city, so 3 % off them equals about 10 % more tax.
+    taxMult: 1.0,
+    upkeepMult: 0.97,
     growthMult: 1.0,
     faithMult: 1.0,
     tourismMult: 1.0,
@@ -908,7 +909,7 @@ export function evaluateMayorApproval(
       : `Unlocked: ${approval}% Mayor Approval (≥ ${MAYOR_STATUE_UNLOCK_APPROVAL}%)`
     : `Reach ${MAYOR_STATUE_UNLOCK_APPROVAL}% Approval (now ${approval}%) or win a Municipal Election.`;
 
-  const perkLabel = mandatePerk ? MANDATE_PERK_DEFS[mandatePerk].shortLabel : '+6% tax';
+  const perkLabel = mandatePerk ? MANDATE_PERK_DEFS[mandatePerk].shortLabel : '+10% tax';
   const termTag =
     termStatus === 'mandate'
       ? `Mandate ${perkLabel}`

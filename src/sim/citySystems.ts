@@ -28,6 +28,7 @@ import { billReserveFeed, evaluateBusinessEcosystem } from './businessEcosystem.
 import { evaluateCivEducation } from './education.ts';
 import { stepDeathcareTick } from './deathcare.ts';
 import { stepHomelessnessTick } from './homelessness.ts';
+import { marketRamp, wageFactor } from './cityMarket.ts';
 import { evaluateMayorApproval, getMayorMandateModifiers, mayorTaxMultiplier } from './mayor.ts';
 import {
   canAffordPortImports,
@@ -7543,7 +7544,9 @@ export function* evaluateCitySystemsSteps(
         }).totalTaxGold
       : computeFlatTaxGoldPerTick(safePop, taxRate, retailMult); // [review-fix] same base and collection curve as the split schedule
     const tollMult = ordinances.congestion_pricing ? 1.05 : 1;
-    const taxGoldPerTick = Number((rawTaxGold * inclusionaryTaxMult * tollMult * mayorTaxMultiplier(civ)).toFixed(2));
+    // People without work earn, and so pay, less (cityMarket.ts; the player's city only, phased in)
+    const wageMult = 1 - marketRamp(ctx, civ) * (1 - wageFactor(acc.jobsAvailable, effectiveWorkers));
+    const taxGoldPerTick = Number((rawTaxGold * wageMult * inclusionaryTaxMult * tollMult * mayorTaxMultiplier(civ)).toFixed(2));
 
     let ordinanceUpkeepPerTick = acc.freeTransitDistrictPops * 0.25;
     let activeOrdCount = 0;

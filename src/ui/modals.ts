@@ -3561,7 +3561,7 @@ export class ModalsController {
     const sea = state.seaLevelReport ?? stepSeaLevelTick(state, false);
     section.hidden = false;
 
-    const perkShort = mayor.mandatePerk ? MANDATE_PERK_DEFS[mayor.mandatePerk].shortLabel : '+6% tax';
+    const perkShort = mayor.mandatePerk ? MANDATE_PERK_DEFS[mayor.mandatePerk].shortLabel : '+10% tax';
     const termLabel =
       mayor.termStatus === 'mandate'
         ? `Mandate (${perkShort})`

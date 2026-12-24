@@ -97,27 +97,34 @@ export function coalStockKey(civ: CoalCiv): string {
   return civ.coal === undefined ? 'none' : `${Math.floor(civ.coal)}:${civ.coalTradePolicy ?? 'export'}`;
 }
 
-type SaleEconomy = Pick<EconomyBreakdown, 'goldPerTick' | 'coalSalesGoldPerTick'> & { oilSalesGoldPerTick?: number };
+type SaleEconomy = Pick<EconomyBreakdown, 'goldPerTick' | 'coalSalesGoldPerTick'> & { oilSalesGoldPerTick?: number; marketGoldPerTick?: number };
 
 /**
  * The gold rate the top bar shows. `goldPerTick` leaves the coal and oil sales out on purpose (they are paid in the income
  * step, not counted as a building yield), so a mining or pumping player's displayed rate would under-report what they
- * really gain.
+ * really gain. What the city market buys and sells is added for the same reason.
  */
 export function displayedGoldRate(econ: SaleEconomy): number {
-  return econ.goldPerTick + econ.coalSalesGoldPerTick + (econ.oilSalesGoldPerTick ?? 0);
+  return econ.goldPerTick + econ.coalSalesGoldPerTick + (econ.oilSalesGoldPerTick ?? 0) + (econ.marketGoldPerTick ?? 0);
 }
 
 /** The gold-rate tooltip: which sales are inside the number, or '' when none are. */
 export function goldRateTooltip(
-  econ: Pick<SaleEconomy, 'coalSalesGoldPerTick' | 'oilSalesGoldPerTick'> & { runningCostsPerTick?: number }
+  econ: Pick<SaleEconomy, 'coalSalesGoldPerTick' | 'oilSalesGoldPerTick'> & { runningCostsPerTick?: number; marketGoldPerTick?: number }
 ): string {
   const parts: string[] = [];
   if (econ.coalSalesGoldPerTick > 0) parts.push(`+${econ.coalSalesGoldPerTick.toFixed(1)}/t from selling coal`);
   if ((econ.oilSalesGoldPerTick ?? 0) > 0) parts.push(`+${(econ.oilSalesGoldPerTick ?? 0).toFixed(1)}/t from selling oil`);
   const cost = econ.runningCostsPerTick ?? 0;
   const costs = cost > 0 ? `Running costs of buildings, roads and services take ${cost.toFixed(1)}/t, already counted.` : '';
-  return [parts.length > 0 ? `Includes ${parts.join(' and ')}` : '', costs].filter((s) => s !== '').join('. ');
+  const market = econ.marketGoldPerTick ?? 0;
+  const trade =
+    market < 0
+      ? `The city is spending ${(-market).toFixed(1)}/t on materials and food it is short of (City Budget, Trade).`
+      : market > 0
+        ? `Selling surplus food brings in ${market.toFixed(1)}/t.`
+        : '';
+  return [parts.length > 0 ? `Includes ${parts.join(' and ')}` : '', costs, trade].filter((s) => s !== '').join('. ');
 }
 
 /**

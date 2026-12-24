@@ -256,19 +256,20 @@ function billedCity(perk: MandatePerkId) {
 }
 
 describe('mandate perks do what they say', () => {
-  it('Civic Efficiency lowers the city\'s running bill by 14%, in the game and in the budget panel', () => {
+  it('Civic Efficiency lowers the city\'s running bill by 3%, in the game and in the budget panel', () => {
     const plain = billedCity('tax_dividend');
     const lean = billedCity('civic_efficiency');
     const bill = (c: ReturnType<typeof billedCity>) => computeEconomyBreakdown(c.w, c.civ).runningCostsPerTick;
     expect(bill(plain)).toBeGreaterThan(2);
-    expect(bill(lean) / bill(plain)).toBeCloseTo(0.86, 2);
+    expect(bill(lean) / bill(plain)).toBeCloseTo(0.97, 2);
 
     const p = plain.w.budgetProjection(plain.civ.id)!;
     const q = lean.w.budgetProjection(lean.civ.id)!;
     expect(p.fundingPerMonth).toBeGreaterThan(0);
-    expect(q.fundingPerMonth / p.fundingPerMonth).toBeCloseTo(0.86, 1);
+    expect(q.fundingPerMonth).toBeLessThan(p.fundingPerMonth);
+    expect(q.fundingPerMonth / p.fundingPerMonth).toBeCloseTo(0.97, 1);
     const panel = (b: typeof p) => b.buildingsPerMonth + b.roadsPerMonth + b.fundingPerMonth;
-    expect(panel(q) / panel(p)).toBeCloseTo(0.86, 1);
+    expect(panel(q) / panel(p)).toBeCloseTo(0.97, 1);
   });
 
   it('changing a perk picked in the dialog costs 60 gold mid-term', () => {
