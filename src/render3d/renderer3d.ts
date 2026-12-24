@@ -37,6 +37,7 @@ import { MAX_COMPOSER_PIXELS, ResolutionGovernor, forcedResolution, pixelBudgetC
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CameraRotation, CameraState, CityDistrict, MAP_SIZE, Season, Tile, type WorldClimate } from '../types.ts';
 import type { WorldState } from '../sim/engine.ts';
+import type { LinePose } from './dynamic/types.ts';
 import { getTerrainMeshCache } from '../render/sprites.ts';
 import { GEO_BLOCKS, GEO_BLOCK_SHIFT, type TerrainMeshCache, type ViewTileCorners } from '../render/terrainMesh.ts';
 import { getCameraRotation } from '../render/isoMath.ts';
@@ -3954,6 +3955,11 @@ void main() {
       m.geometry?.dispose();
     }
     group.clear();
+  }
+
+  /** Ride: where a transit or aerial line's vehicle was in the last frame, drawn or not (DynamicLayer3D). */
+  public lineVehiclePose(lineId: string, vehicleIdx: number): LinePose | null {
+    return this.dynamic.lineVehiclePose(lineId, vehicleIdx);
   }
 
   public dispose(): void {

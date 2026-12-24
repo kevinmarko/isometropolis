@@ -42,6 +42,10 @@ const TEST_TIMEOUT_MS = Number(process.env.TEST_TIMEOUT_MS) || 60_000;
 
 export const HEAVY_TESTS = [
   'src/__tests__/aerialLineEditing.test.ts', // ~17 s
+  'src/__tests__/ruinLoss.test.ts', // ~50 s: every tool tried on the same unexplored ruin, single clicks and drags
+  'src/__tests__/designReroll.test.ts', // ~38 s: lot designs, each case on a fresh world
+  'src/__tests__/miracleCooldown.test.ts', // ~13 s: the Solar Inspiration wait, on fresh worlds
+  'src/__tests__/rideLine.test.ts', // ~8 s: riding every kind of line, frame by frame
   'src/__tests__/spectacles.test.ts', // ~90 s: show and parade world runs, plus two pace years compared to prove hosting earns nothing
   'src/__tests__/spectacleReloadMoney.test.ts', // ~15 s: towns hosting a show, saved and loaded part way through
   'src/__tests__/warEconomyIntegration.test.ts', // ~15 s: war economy over 50 world ticks and a siege

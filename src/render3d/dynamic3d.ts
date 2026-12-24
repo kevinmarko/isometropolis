@@ -16,6 +16,7 @@ import {
   ARCHETYPE_TINTABLE,
   ArchetypeId,
   DynamicEmitter,
+  LinePose,
   POOL_CAPS,
 } from './dynamic/types.ts';
 import {
@@ -282,6 +283,18 @@ export class DynamicLayer3D {
   public setOvercast(overcast: number, seaRiseY = 0): void {
     this.currentOvercast = Number.isFinite(overcast) ? overcast : 0;
     this.seaRiseY = Number.isFinite(seaRiseY) ? seaRiseY : 0;
+  }
+
+  /**
+   * Ride: where a line's vehicle was in the last frame, drawn or not; null when no layer draws one for it. Read it
+   * before the next call (the object is reused).
+   */
+  public lineVehiclePose(lineId: string, vehicleIdx: number): LinePose | null {
+    return (
+      this.bulletTrains.trainPose(lineId, vehicleIdx) ??
+      this.aerialCabins.cabinPose(lineId, vehicleIdx) ??
+      this.transit.lineVehiclePose(lineId, vehicleIdx)
+    );
   }
 
   /** Legacy 5/6/7-arg call from current Renderer3D (`renderer3d.ts:3673`). */

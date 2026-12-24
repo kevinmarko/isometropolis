@@ -48,6 +48,8 @@ const DERIVED_TILE_KEYS: ReadonlySet<string> = new Set([
   'bottleneckDelaySec',
   'parkingOccupancyPct',
   'stockout',
+  // Not derived, but no edit owns it either: a design being tried on must never come back through undo or redo.
+  'previewSeed',
 ]);
 
 /** TransitLine fields recomputed every evaluateCitySystems pass; excluded from structural line diffs. */
@@ -89,6 +91,7 @@ const CIV_STATE_KEYS = [
   'residents',
   'knowledge',
   'avatarUnitId',
+  'miracleReadyTick',
 ] as const;
 
 type CivStockKey = (typeof CIV_STOCK_KEYS)[number];
@@ -890,7 +893,7 @@ export function applyEditPatch(world: EditHistoryWorld, p: EditPatch, side: 'bef
     }
     const v = deepClone(side === 'before' ? s.before : s.after);
     (civ as unknown as Record<string, unknown>)[s.key] =
-      v === null && (s.key === 'militaryStance' || s.key === 'cities') ? undefined : v;
+      v === null && (s.key === 'militaryStance' || s.key === 'cities' || s.key === 'miracleReadyTick') ? undefined : v;
     if (s.key === 'cities' && !Array.isArray(civ.cities)) civ.cities = [];
   }
 

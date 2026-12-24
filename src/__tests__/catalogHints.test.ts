@@ -1,0 +1,239 @@
+/**
+ * Architecture Catalog build hints (U9): every design says how to get it at the player's age - what to build, whether
+ * a district style or a bigger lot is needed, or that the game has stopped drawing it - and Arm Tool picks the tool.
+ * No DOM library here, so the dialog is a stub.
+ */
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { STRUCTURE_DEFS } from '../sim/constants.ts';
+import { DISTRICT_THEME_DEFS } from '../sim/districts.ts';
+import { WorldState } from '../sim/engine.ts';
+import { getToolMinEra, getToolStructureType } from '../sim/smartTools.ts';
+import { REUSE_TARGETS } from '../sim/cleanTech/adaptiveReuse.ts';
+import { styleEraFor } from '../render/styleEra.ts';
+import { buildDesignCatalog, lotNeededFor, scanSeenDesignCoords, type DesignEntry } from '../render3d/buildings/designCatalog.ts';
+import { describeExplicitWorldStyleBuilding } from '../render3d/buildings/worldStyles.ts';
+import { openArchitectureCatalog } from '../ui/architectureCatalog.ts';
+import { ageForStyleEra, buildHintFor, firstAgeOf, toolForStructure } from '../ui/catalogHints.ts';
+import type { StructureType, Tile, ToolId } from '../types.ts';
+
+const at = (age: number) => ({ age, toolFor: toolForStructure });
+const entry = (p: Partial<DesignEntry>): DesignEntry => ({ label: 'Test Design', detail: '', group: 'Homes & housing', structures: ['house'], minEra: 1, ...p });
+const reuse = new Set<StructureType>(REUSE_TARGETS);
+
+const readIndexHtml = async (): Promise<string> => {
+  const fsMod = (await import('node:fs' as string)) as { readFileSync(filePath: string, encoding: string): string };
+  return fsMod.readFileSync(`${decodeURIComponent(new URL('../../', import.meta.url).pathname)}index.html`, 'utf8');
+};
+
+/** The 22 pack buildings (docs/features/endgame-and-building-packs.md) and the naturist campground. */
+const PACK_BUILDINGS: StructureType[] = [
+  'neighborhood_clinic', 'medical_research_center', 'emergency_ops_center', 'fire_aviation_base', 'police_hq',
+  'ski_resort', 'thermal_spa', 'hilltop_observatory', 'broadcast_tower', 'embassy', 'convention_center',
+  'vineyard', 'orchard', 'fishery_cannery', 'vertical_farm', 'desalination_plant', 'tidal_surge_barrier', 'fusion_reactor',
+  'cinema', 'aquatics_center', 'public_bathhouse', 'botanical_conservatory', 'naturist_camp',
+];
+
+describe('catalog build hints', () => {
+  it('age label matches the styles each age draws', () => {
+    const looks = [1, 2, 3].map((age) => {
+      const out = new Set<number>();
+      for (let a = 0; a < 40; a++) for (let b = 0; b < 40; b++) out.add(styleEraFor(age, a, b));
+      return [...out];
+    });
+    for (const e of buildDesignCatalog()) {
+      const first = [1, 2, 3].find(
+        (age) => looks[age - 1].some((l) => l >= e.minEra && l <= (e.maxEra ?? 5)) && e.structures.some((st) => STRUCTURE_DEFS[st].minEra <= age)
+      );
+      expect(firstAgeOf(e), e.label).toBe(first);
+    }
+    expect([1, 2, 3, 4, 5].map(ageForStyleEra)).toEqual([1, 2, 2, 3, 3]);
+  });
+
+  it('an unlocked unseen design offers a tool that places it', async () => {
+    const html = await readIndexHtml();
+    const beyondReach = new Set<string>();
+    for (const e of buildDesignCatalog()) {
+      for (const age of [1, 2, 3]) {
+        const hint = buildHintFor(e, at(age));
+        const where = `${e.label} at age ${age}: ${hint.text}`;
+        const stopped = age > ageForStyleEra(e.maxEra ?? 5);
+        const locked = age < firstAgeOf(e);
+        if (hint.text.startsWith('Nothing you can place')) {
+          expect(hint.tool, where).toBeNull();
+          beyondReach.add(e.label);
+          continue;
+        }
+        if (stopped || locked) {
+          expect(hint.tool, where).toBeNull();
+          continue;
+        }
+        const tool = hint.tool!;
+        expect(tool, where).toBeTruthy();
+        expect(getToolMinEra(tool), where).toBeLessThanOrEqual(age);
+        expect(html, where).toContain(`data-tool="${tool}"`);
+        if (e.structures.every((st) => reuse.has(st))) {
+          expect(tool, where).toBe('civ_adapt_reuse');
+          expect(hint.text, where).toContain('Adapt Old Building');
+        } else {
+          expect(e.structures, where).toContain(getToolStructureType(tool));
+          expect(hint.text, where).toContain(STRUCTURE_DEFS[getToolStructureType(tool)!].label);
+        }
+      }
+    }
+    // one look needs a 2x2 town hall, and town halls are always one tile: it says so rather than send the player to build
+    expect([...beyondReach]).toEqual(['Gothic five-tower town hall']);
+  });
+
+  it('city-style designs name the district style', () => {
+    const themed = buildDesignCatalog().filter((e) => e.group === 'City styles');
+    expect(themed.length).toBeGreaterThan(500);
+    const unreachable: string[] = [];
+    const needs = { any: 0, big: 0, level3: 0 };
+    for (const e of themed) {
+      const hint = buildHintFor(e, at(3));
+      expect(hint.text, e.label).toContain(`“${DISTRICT_THEME_DEFS[e.theme!].label}”`);
+      expect(hint.text, e.label).toContain('City Hall > Civic & Social');
+      // every building the hint can name really draws this design inside such a district, on the lot the hint asks for
+      const need = lotNeededFor(e);
+      needs[need]++;
+      expect(hint.text.includes('2×2'), e.label).toBe(need === 'big');
+      expect(hint.text.includes('level 3'), e.label).toBe(need === 'level3');
+      const [size, level] = need === 'big' ? [2, 1] : need === 'level3' ? [1, 3] : [1, 1];
+      for (const st of e.structures) {
+        let found = false;
+        for (let y = 0; y < 90 && !found; y++) {
+          for (let x = 0; x < 90 && !found; x++) {
+            found = describeExplicitWorldStyleBuilding(st, x, y, size, size, level, e.theme!, 0)?.label === e.label;
+          }
+        }
+        if (!found) unreachable.push(`${e.label} on ${st} (${need})`);
+      }
+    }
+    expect(unreachable).toEqual([]);
+    // most are drawn on any new building; some towers only on tall ones
+    expect(needs.any).toBeGreaterThan(400);
+    expect(needs.big).toBeGreaterThan(0);
+    expect(needs.level3).toBeGreaterThan(0);
+  });
+
+  it('designs that stop appearing say so', () => {
+    const old = entry({ maxEra: 3 });
+    expect(buildHintFor(old, at(3))).toEqual({ text: 'Buildings put up now no longer take this look: it stopped after Age II.', tool: null });
+    expect(buildHintFor(old, at(2)).text).toContain('before Age III');
+    expect(buildHintFor(old, at(2)).tool).toBe('civ_house');
+    expect(buildDesignCatalog().some((e) => e.maxEra !== undefined && e.maxEra < 4)).toBe(true);
+
+    // a look only some quarters of an age draw
+    expect(buildHintFor(entry({ minEra: 3, maxEra: 3 }), at(2)).text).toContain('Only some neighbourhoods');
+    expect(buildHintFor(entry({ minEra: 5 }), at(3)).text).toContain('Only some neighbourhoods');
+    expect(buildHintFor(entry({}), at(2)).text).not.toContain('Only some neighbourhoods');
+
+    // not there yet
+    const late = buildHintFor(entry({ minEra: 5 }), at(1));
+    expect(late).toMatchObject({ tool: null, lockedUntilAge: 3 });
+    expect(late.text).toBe(`Reach Age III, then build a ${STRUCTURE_DEFS.house.label}. Only some neighbourhoods get this look, so try more than one spot.`);
+    const loft = buildHintFor(entry({ structures: ['loft_apartments'] }), at(1));
+    expect(loft).toMatchObject({ tool: null, lockedUntilAge: 2 });
+    expect(loft.text).toContain('Adapt Old Building');
+
+    // sandbox: a later building can go up now
+    expect(buildHintFor(entry({ structures: ['opera_house'], minEra: 1 }), { ...at(1), freeBuild: true }).tool).toBe('civ_opera');
+    // a landmark whose condition is not met says what it is
+    const blocked = buildHintFor(entry({ structures: ['mayors_manor'] }), { ...at(2), blockedFor: () => 'Requires 80+ Population (now 12/80)' });
+    expect(blocked.tool).toBeNull();
+    expect(blocked.text).toContain('Requires 80+ Population (now 12/80)');
+    // wide designs need a bigger lot
+    expect(buildHintFor(entry({ structures: ['warehouse'], minArea: 4 }), at(3)).text).toContain('at least 2×2 tiles');
+    expect(buildHintFor(entry({ structures: ['museum'], minArea: 4 }), at(3)).text).not.toContain('2×2');
+  });
+
+  it('pack buildings are in the catalog, grouped and hinted', () => {
+    const catalog = buildDesignCatalog();
+    for (const st of PACK_BUILDINGS) {
+      const e = catalog.find((d) => d.structures.includes(st));
+      expect(e, st).toBeDefined();
+      expect(e!.label).toBe(STRUCTURE_DEFS[st].label);
+      expect(e!.detail, st).not.toBe('');
+      expect(buildHintFor(e!, at(3)).tool, st).toBe(`civ_${st}`);
+    }
+  });
+
+  it('a finished pack building counts as seen', () => {
+    const w = new WorldState('living_pantheon', 8101);
+    const t: Tile = w.tiles[20][20];
+    Object.assign(t, { structure: 'cinema', ownerCivId: w.chosenCivId, buildProgress: 100, multiTileOrigin: null, multiTileSize: null });
+    expect(scanSeenDesignCoords(w.tiles, w.chosenCivId, () => 'auto_era', 2).get('Cinema Multiplex')).toContainEqual({ x: 20, y: 20 });
+  });
+});
+
+describe('catalog cards', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  function openCatalog(w: WorldState, onArm?: (tool: ToolId) => void) {
+    const parts: Record<string, { innerHTML: string; value: string }> = {
+      '#ac-grid': { innerHTML: '', value: '' },
+      '#ac-note': { innerHTML: '', value: '' },
+      '#ac-search-input': { innerHTML: '', value: '' },
+    };
+    const log: string[] = [];
+    const dlg = {
+      open: false,
+      innerHTML: '',
+      onclick: null as ((e: unknown) => void) | null,
+      setAttribute() {},
+      getAttribute: () => null,
+      addEventListener() {},
+      querySelector: (sel: string) => parts[sel] ?? null,
+      querySelectorAll: () => [],
+      showModal() {
+        this.open = true;
+      },
+      close() {
+        this.open = false;
+        log.push('close');
+      },
+    };
+    vi.stubGlobal('HTMLDialogElement', class {});
+    vi.stubGlobal('document', { createElement: () => dlg, body: { appendChild() {}, contains: () => false }, activeElement: { blur: () => log.push('blur') } });
+    openArchitectureCatalog(w, undefined, onArm);
+    const cards = () => parts['#ac-grid'].innerHTML.split('</li>').filter(Boolean);
+    return { dlg, log, cards, shell: () => dlg.innerHTML, note: () => parts['#ac-note'].innerHTML };
+  }
+
+  it('every card is in a filter group, and unseen cards say how to get the design', () => {
+    const w = new WorldState('living_pantheon', 8101);
+    const c = openCatalog(w, () => {});
+    const chips = [...c.shell().matchAll(/data-ac-group="([^"]+)"/g)].map((m) => m[1].replace(/&amp;/g, '&'));
+    for (const e of buildDesignCatalog()) expect(chips, e.label).toContain(e.group);
+    const cards = c.cards();
+    expect(cards).toHaveLength(buildDesignCatalog().length);
+    for (const card of cards) {
+      if (card.includes('ac-card locked')) expect(card).toMatch(/<p class="ac-hint">[^<]+<\/p>/);
+      else expect(card).not.toContain('ac-hint');
+    }
+    expect(c.note()).toContain('Reroll');
+    expect(c.note()).not.toContain('themed district');
+  });
+
+  it('Arm Tool arms and closes the catalog', () => {
+    const w = new WorldState('living_pantheon', 8101);
+    const armed: ToolId[] = [];
+    let log: string[] = [];
+    const c = openCatalog(w, (tool) => {
+      armed.push(tool);
+      log.push(`arm:${tool}`);
+    });
+    log = c.log;
+    expect(c.dlg.open).toBe(true);
+    const button = /<button type="button" class="ac-arm" data-ac-arm="([^"]+)">([^<]+)<\/button>/.exec(c.cards().join(''))!;
+    expect(button[2]).toContain('Arm Tool: ');
+    c.dlg.onclick!({ target: { closest: (sel: string) => (sel === '[data-ac-arm]' ? { dataset: { acArm: button[1] } } : null) } });
+    expect(armed).toEqual([button[1]]);
+    expect(c.dlg.open).toBe(false);
+    // closed first, focus dropped (so a key press is not taken by the button that opened the catalog), then armed
+    expect(c.log).toEqual(['close', 'blur', `arm:${button[1]}`]);
+
+    // without a way to arm, no button is offered
+    expect(openCatalog(w).cards().join('')).not.toContain('data-ac-arm');
+  });
+});

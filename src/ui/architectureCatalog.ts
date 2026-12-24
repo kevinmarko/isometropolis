@@ -1,28 +1,25 @@
 /**
  * The Architecture Catalog (📚 in the top bar): every named design in the game, with the ones your city currently
- * shows marked as seen and the rest shown as locked. Filterable by group and by seen / not seen. All computed when it
- * opens (render3d/buildings/designCatalog.ts); nothing is saved.
+ * shows marked as seen and the rest shown as locked, with how to get them (catalogHints.ts) and a button that picks
+ * the tool. Filterable by group and by seen / not seen. All computed when it opens
+ * (render3d/buildings/designCatalog.ts); nothing is saved.
  */
-import { buildDesignCatalog, scanSeenDesignCoords, type DesignEntry, type DesignGroup } from '../render3d/buildings/designCatalog.ts';
-import { STRUCTURE_DEFS } from '../sim/constants.ts';
+import { buildDesignCatalog, scanSeenDesignCoords, type DesignGroup } from '../render3d/buildings/designCatalog.ts';
+import { getLandmarkUnlockStatus, isMultiTilePrimary, TOOL_DEFS } from '../sim/constants.ts';
 import type { WorldState } from '../sim/engine.ts';
-import type { Coord, DistrictArchTheme } from '../types.ts';
+import type { Coord, DistrictArchTheme, StructureType, ToolId } from '../types.ts';
 import { wireDialogFallback } from './a11yFallbacks.ts';
+import { buildHintFor, firstAgeOf, toolForStructure, type BuildHintContext } from './catalogHints.ts';
+
+export { ageForStyleEra } from './catalogHints.ts';
 
 const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 const GROUPS: readonly (DesignGroup | 'All')[] = ['All', 'Real-world landmarks', 'Homes & housing', 'Shops & offices', 'Industry & works', 'City styles', 'Civic & transit', 'Nightlife & lofts'];
 
-/** The first age that draws `styleEra` (render/styleEra.ts: Age I draws look 1, Age II looks 2-3, Age III looks 4-5). */
-export function ageForStyleEra(styleEra: number): 1 | 2 | 3 {
-  if (styleEra <= 1) return 1;
-  return styleEra <= 3 ? 2 : 3;
-}
-
-/** The first age a design can be seen: its look is drawn and at least one building that wears it can be built. */
-function firstAgeOf(entry: DesignEntry): number {
-  return Math.max(ageForStyleEra(entry.minEra), Math.min(...entry.structures.map((st) => STRUCTURE_DEFS[st].minEra)));
-}
+/** A city holds only one of each of these (engine.ts refuses a second). */
+const ONE_PER_CITY: ReadonlySet<StructureType> = new Set<StructureType>(['mayors_manor', 'mayors_statue', 'grand_central', 'stock_exchange', 'spaceport', 'wonder']);
+const AGE_NUMERAL = ['', 'I', 'II', 'III'];
 
 let dlg: HTMLDialogElement | null = null;
 let filterGroup: DesignGroup | 'All' = 'All';
@@ -73,7 +70,29 @@ function seenDesigns(state: WorldState): Map<string, Coord[]> {
   return seen;
 }
 
-function updateGrid(state: WorldState, hasJump: boolean): void {
+/** The player's age, the tools and whatever holds a building back, for the hints. Asked once per redraw. */
+function hintContext(state: WorldState): BuildHintContext {
+  const civ = state.getChosenCiv();
+  const reasons = new Map<StructureType, string | null>();
+  const owns = (st: StructureType): boolean =>
+    state.tiles.some((row) => row.some((t) => t.structure === st && t.ownerCivId === civ.id && isMultiTilePrimary(t)));
+  return {
+    age: civ.era,
+    freeBuild: state.infiniteMana,
+    toolFor: toolForStructure,
+    blockedFor: (st) => {
+      let reason = reasons.get(st);
+      if (reason === undefined) {
+        const gate = getLandmarkUnlockStatus(state, civ, st);
+        reason = ONE_PER_CITY.has(st) && owns(st) ? 'You already have one: select it and use 📋 Pick to change its look' : gate.unlocked ? null : gate.reason;
+        reasons.set(st, reason);
+      }
+      return reason;
+    },
+  };
+}
+
+function updateGrid(state: WorldState, hasJump: boolean, hasArm: boolean): void {
   const d = ensureDialog();
   const all = buildDesignCatalog();
   const seen = seenDesigns(state);
@@ -81,7 +100,8 @@ function updateGrid(state: WorldState, hasJump: boolean): void {
   const pct = all.length ? Math.round((found / all.length) * 100) : 0;
   const noteEl = d.querySelector<HTMLElement>('#ac-note');
   if (noteEl) {
-    noteEl.innerHTML = `Your city shows <strong>${found}</strong> of <strong>${all.length}</strong> designs (${pct}%). Select a building and use 🎲 Reroll or 📋 Pick in the Inspector to try the others.`;
+    const themed = state.districts.some((dist) => (dist.archTheme ?? 'auto_era') !== 'auto_era');
+    noteEl.innerHTML = `Your city shows <strong>${found}</strong> of <strong>${all.length}</strong> designs (${pct}%). Each spot gets its own look, so build in a few places, or select a building and use 🎲 Reroll or 📋 Pick in the Inspector.${themed ? ' Inside a themed district, many of these looks do not appear.' : ''}`;
   }
   for (const btn of d.querySelectorAll<HTMLButtonElement>('button[data-ac-group]')) {
     btn.setAttribute('aria-pressed', String(btn.dataset.acGroup === filterGroup));
@@ -96,39 +116,54 @@ function updateGrid(state: WorldState, hasJump: boolean): void {
       (filterSeen === 'all' || (filterSeen === 'seen') === seen.has(e.label)) &&
       (!q || e.label.toLowerCase().includes(q) || e.detail.toLowerCase().includes(q) || e.group.toLowerCase().includes(q))
   );
+  const ctx = hintContext(state);
   const cards = list
     .map((e) => {
       const coords = seen.get(e.label);
       const has = Boolean(coords && coords.length > 0);
-      const meta = `<span>${esc(e.detail || e.group)}</span><em>${esc(e.group)} · Age ${firstAgeOf(e)}+${has && coords!.length > 1 ? ` · ×${coords!.length}` : ''}${has && hasJump ? ' · 📍 View' : ''}</em>`;
+      const meta = `<span>${esc(e.detail || e.group)}</span><em>${esc(e.group)} · Age ${AGE_NUMERAL[firstAgeOf(e)]}+${has && coords!.length > 1 ? ` · ×${coords!.length}` : ''}${has && hasJump ? ' · 📍 View' : ''}</em>`;
       if (has && hasJump) {
         return `<li class="ac-card seen"><button type="button" class="ac-card-btn" data-ac-label="${esc(e.label)}" title="Click to fly camera to this building" style="display:flex;flex-direction:column;gap:inherit;width:100%;padding:0;background:none;border:0;color:inherit;text-align:inherit;font:inherit;cursor:pointer"><strong>${esc(e.label)}</strong>${meta}</button></li>`;
       }
-      return `<li class="ac-card ${has ? 'seen' : 'locked'}"><strong>${has ? '' : '🔒 '}${esc(e.label)}</strong>${meta}</li>`;
+      if (has) return `<li class="ac-card seen"><strong>${esc(e.label)}</strong>${meta}</li>`;
+      const hint = buildHintFor(e, ctx);
+      const arm = hasArm && hint.tool
+        ? `<button type="button" class="ac-arm" data-ac-arm="${hint.tool}">🔨 Arm Tool: ${esc(TOOL_DEFS[hint.tool].shortLabel)}</button>`
+        : '';
+      return `<li class="ac-card locked"><strong>🔒 ${esc(e.label)}</strong>${meta}<p class="ac-hint">${esc(hint.text)}</p>${arm}</li>`;
     })
     .join('');
   const grid = d.querySelector<HTMLElement>('#ac-grid');
   if (grid) grid.innerHTML = cards || '<li class="ac-empty">Nothing matches that filter.</li>';
 }
 
-export function openArchitectureCatalog(state: WorldState, onJump?: (x: number, y: number) => void): void {
+export function openArchitectureCatalog(state: WorldState, onJump?: (x: number, y: number) => void, onArm?: (tool: ToolId) => void): void {
   const d = ensureDialog();
+  const redraw = (): void => updateGrid(state, Boolean(onJump), Boolean(onArm));
   const input = d.querySelector<HTMLInputElement>('#ac-search-input');
   if (input) {
     input.value = filterQuery;
     input.oninput = () => {
       filterQuery = input.value;
-      updateGrid(state, Boolean(onJump));
+      redraw();
     };
     input.onkeydown = (e) => {
       if (e.key === 'Enter') e.preventDefault();
     };
   }
-  updateGrid(state, Boolean(onJump));
+  redraw();
   d.onclick = (e) => {
     const closeEl = (e.target as HTMLElement).closest<HTMLElement>('[data-ac-close]');
     if (closeEl) {
       d.close();
+      return;
+    }
+    const armEl = (e.target as HTMLElement).closest<HTMLElement>('[data-ac-arm]');
+    if (armEl && onArm) {
+      d.close();
+      // closing hands focus back to the button that opened the catalog, which would then take the next key press
+      (document.activeElement as HTMLElement | null)?.blur?.();
+      onArm(armEl.dataset.acArm as ToolId);
       return;
     }
     const jumpEl = (e.target as HTMLElement).closest<HTMLElement>('[data-ac-label]');
@@ -149,7 +184,7 @@ export function openArchitectureCatalog(state: WorldState, onJump?: (x: number, 
     e.preventDefault();
     if (t.dataset.acGroup) filterGroup = t.dataset.acGroup as DesignGroup | 'All';
     if (t.dataset.acSeen) filterSeen = t.dataset.acSeen as 'all' | 'seen' | 'unseen';
-    updateGrid(state, Boolean(onJump));
+    redraw();
   };
   if (!d.open) d.showModal();
 }
