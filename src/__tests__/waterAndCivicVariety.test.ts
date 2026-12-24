@@ -131,7 +131,7 @@ function batchMaxEmis(bats: readonly GeoBatch[]): number {
 }
 
 describe('Shoreline, water polish & cliff/waterfall terrain features', () => {
-  it('water shader uses v10 cache key, tracks camera direction, and reflection specs cover modern skyline, nightlife & coastal landmarks', () => {
+  it('water shader uses v11 cache key, tracks camera direction, and reflection specs cover modern skyline, nightlife & coastal landmarks', () => {
     const mat = getWaterMaterial();
     expect(mat.vertexColors).toBe(true);
     expect(mat.customProgramCacheKey()).toBe('iso-water-v11');
