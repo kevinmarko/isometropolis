@@ -37,11 +37,15 @@ import {
   isDraftClearArmed,
   pressDraftClear,
   removeDraftAt,
+  removeDraftItem,
   stageBlueprintIntoDraft,
+  draftStageRefusal,
+  draftPlanToBlueprint,
   toDraftCorridorSpec,
   undoLastDraftItem,
   type DraftClearArm,
 } from './sim/draftPlan.ts';
+import { DraftDrawer } from './ui/draftDrawer.ts';
 import { CoasterDesignerModal } from './ui/coasterDesignerModal.ts';
 import { SoundEngine } from './audio.ts';
 import { CASINO_THEME_DEFS } from './sim/nightlife.ts';
@@ -418,28 +422,13 @@ const blueprintPanel = new BlueprintPanel({
   library: blueprintLibrary,
   onStartCapture: () => armBlueprintCapture(),
   onStartStamp: (bp, symmetry) => armBlueprintStamp(bp, symmetry),
-  onStageToDraft: (bp) => {
-    if (blueprintsActive()) cancelBlueprintModes(true);
-    state.draftPlan.active = true;
-    const look = renderer3d ? cameraLookTarget(cam) : null;
-    const rawX = Math.floor(look?.x ?? MAP_SIZE / 2) - Math.floor(bp.width / 2);
-    const rawY = Math.floor(look?.z ?? MAP_SIZE / 2) - Math.floor(bp.height / 2);
-    const maxX = Math.max(0, MAP_SIZE - bp.width);
-    const maxY = Math.max(0, MAP_SIZE - bp.height);
-    const origin = {
-      x: Math.max(0, Math.min(maxX, rawX)),
-      y: Math.max(0, Math.min(maxY, rawY)),
-    };
-    const staged = stageBlueprintIntoDraft(state.draftPlan, bp, origin);
-    hasUnsavedChanges = true;
-    syncDraftPlanUI();
-    hud.announce(`Staged ${staged} ghost piece(s) from "${bp.name}" into Master Plan at (${origin.x}, ${origin.y}).`);
-    sound.playClick();
-  },
+  onStageToDraft: (bp, symmetry) => armBlueprintStamp(bp, symmetry, 'stage'),
   announce: (m) => hud.announce(m),
   playClick: () => sound.playClick(),
 });
 interface BlueprintStampSession {
+  /** 'build' stamps on click; 'stage' adds the blueprint to the Master Plan, unpaid. */
+  mode: 'build' | 'stage';
   /** The blueprint as saved. */
   bp: Blueprint;
   /** The blueprint as the player has turned and flipped it so far (before any mirrored pair). */
@@ -461,6 +450,31 @@ let draftPlanGhost3d: BlueprintGhost3D | null = null;
 let lastDraftAffordable = false;
 let draftClearArm: DraftClearArm | null = null;
 let draftClearTimer: number | null = null;
+/** The "List" in the Master Plan bar. */
+const draftDrawer = new DraftDrawer({
+  onShow: (id) => {
+    const item = state.draftPlan.items.find((it) => it.id === id);
+    const tiles = item?.tiles.filter((c) => c.x >= 0 && c.y >= 0 && c.x < MAP_SIZE && c.y < MAP_SIZE) ?? [];
+    if (!item || tiles.length === 0) return;
+    const xs = tiles.map((c) => c.x);
+    const ys = tiles.map((c) => c.y);
+    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    const span = Math.max(x1 - x0, y1 - y0);
+    flyTo(Math.round((x0 + x1) / 2), Math.round((y0 + y1) / 2), Math.min(2.2, Math.max(0.9, 18 / (span + 6))), 700);
+    hud.announce(`Showing "${item.label}" on the map.`);
+    sound.playClick();
+  },
+  onRemove: (id) => {
+    const gone = removeDraftItem(state.draftPlan, id);
+    if (!gone) return;
+    hasUnsavedChanges = true;
+    syncDraftPlanUI();
+    if (activeBlueprintStamp) activeBlueprintStamp.cacheKey = ''; // the room left in the plan changed
+    updatePreview();
+    hud.announce(`Removed "${gone.label}" from the plan.`);
+    sound.playClick();
+  },
+});
 
 /** Show whether the Master Plan's "Clear" button is waiting for its second press. */
 function setDraftClearArm(arm: DraftClearArm | null): void {
@@ -483,6 +497,7 @@ function syncDraftPlanUI(): void {
   }
   lastDraftAffordable = nowReady;
   hud.syncDraftPlanBar(state, evalRes);
+  draftDrawer.sync(evalRes.items);
   draftPlanGhostInput = evalRes.ghostTiles.length > 0 ? { tiles: evalRes.ghostTiles, outline: null } : null;
 }
 
@@ -541,7 +556,7 @@ function blueprintStampShape(s: BlueprintStampSession): Blueprint {
 
 function cancelBlueprintModes(silent: boolean): void {
   if (!blueprintsActive()) return;
-  const wasStamp = activeBlueprintStamp !== null;
+  const stampMode = activeBlueprintStamp?.mode ?? null;
   activeBlueprintStamp = null;
   blueprintCapture = null;
   blueprintGhostInput = null;
@@ -554,19 +569,25 @@ function cancelBlueprintModes(silent: boolean): void {
   canvas.style.cursor = toolCursor();
   updatePreview();
   if (!silent) {
-    hud.announce(wasStamp ? 'Cancelled the blueprint stamp.' : 'Cancelled the blueprint capture.');
+    hud.announce(
+      stampMode === 'stage'
+        ? 'Finished placing blueprints in the Master Plan.'
+        : stampMode === 'build'
+          ? 'Cancelled the blueprint stamp.'
+          : 'Cancelled the blueprint capture.'
+    );
     sound.playClick();
   }
 }
 
-function armBlueprintStamp(bp: Blueprint, symmetry: BlueprintAxis | null): void {
+function armBlueprintStamp(bp: Blueprint, symmetry: BlueprintAxis | null, mode: BlueprintStampSession['mode'] = 'build'): void {
   if (isPlacingDrag || isBoxSelecting) cancelPointerGestures(false);
   if (lineBuilderSession) closeLineBuilder();
   activeThemeParkStamp = null;
   activeCustomCoasterStamp = null;
   blueprintCapture = null;
   blueprintGhostInput = null;
-  activeBlueprintStamp = { bp, shown: bp, symmetry, rev: 0, validation: null, cacheKey: '' };
+  activeBlueprintStamp = { mode, bp, shown: bp, symmetry, rev: 0, validation: null, cacheKey: '' };
   canvas.style.cursor = 'crosshair';
   const clearBtnFocus = () => {
     const el = document.activeElement as HTMLElement | null;
@@ -575,7 +596,11 @@ function armBlueprintStamp(bp: Blueprint, symmetry: BlueprintAxis | null): void 
   clearBtnFocus();
   requestAnimationFrame(clearBtnFocus);
   updatePreview();
-  hud.announce(`Armed blueprint "${bp.name}". Click to stamp it. Q and E turn it, X and Y flip it, M adds its mirror image, Esc cancels.`);
+  hud.announce(
+    mode === 'stage'
+      ? `Placing "${bp.name}" in the Master Plan. Click to add it; nothing is paid yet. Q and E turn it, X and Y flip it, M adds its mirror image, Esc finishes.`
+      : `Armed blueprint "${bp.name}". Click to stamp it. Q and E turn it, X and Y flip it, M adds its mirror image, Esc cancels.`
+  );
   sound.playClick();
 }
 
@@ -599,7 +624,7 @@ function syncBlueprintBanner(text: string): void {
   const descEl = document.getElementById('banner-tool-desc');
   if (nameEl) {
     nameEl.textContent = activeBlueprintStamp
-      ? `📐 Stamp: ${activeBlueprintStamp.bp.name}${activeBlueprintStamp.symmetry ? ' (mirrored pair)' : ''}`
+      ? `${activeBlueprintStamp.mode === 'stage' ? '📝 Plan' : '📐 Stamp'}: ${activeBlueprintStamp.bp.name}${activeBlueprintStamp.symmetry ? ' (mirrored pair)' : ''}`
       : '📐 Capture a blueprint';
   }
   if (descEl) descEl.textContent = text;
@@ -672,7 +697,13 @@ function updateBlueprintPreview(): void {
   }
   const v = s.validation!;
   const free = state.infiniteMana;
-  previewLabel = v.canStamp ? `📐 ${describeValidation(v)}` : `⚠️ ${describeValidation(v)}`;
+  // Staging costs nothing yet, so money is no reason to refuse; only the plan's own limits are.
+  const staging = s.mode === 'stage';
+  const stageRefusal = staging ? draftStageRefusal(state.draftPlan, shape, origin) : null;
+  const toBuild = v.blockedTiles > 0 ? `${v.okTiles} tiles to build, ${v.blockedTiles} blocked` : `${v.okTiles} tiles to build`;
+  previewLabel = staging
+    ? stageRefusal ? `⚠️ ${stageRefusal}` : `📝 ${toBuild}`
+    : v.canStamp ? `📐 ${describeValidation(v)}` : `⚠️ ${describeValidation(v)}`;
   previewDetails = {
     totalFaith: free ? 0 : v.cost.faith,
     woodCost: free ? 0 : v.cost.wood,
@@ -689,7 +720,13 @@ function updateBlueprintPreview(): void {
   // [review-fix] U1: name the most common block reason; and when nothing can be built say so instead of "(0 gold, ...). Click to stamp"
   const topBlock = (v.blockedReasons[0]?.reason ?? '').split(/[.!]\s/)[0].replace(/[.!\s]+$/, '');
   const keys = 'Q/E turn · X/Y flip · M mirrored pair · Esc or right-click cancels';
-  if (v.canStamp) {
+  if (staging) {
+    syncBlueprintBanner(
+      stageRefusal
+        ? `${stageRefusal} ${keys}`
+        : `Click to add it to the Master Plan (${toBuild}, ${costText} when you commit). Nothing is built or paid yet · ${keys}`
+    );
+  } else if (v.canStamp) {
     const why = v.blockedTiles > 0 && topBlock ? `, mostly: ${topBlock}` : '';
     syncBlueprintBanner(`${describeValidation(v)}${why} (${costText}). Click to stamp · ${keys}`);
   } else if (v.okTiles === 0 && v.noopTiles === 0) {
@@ -704,6 +741,23 @@ function commitBlueprintStamp(): void {
   if (!s || !hoverTile) return;
   const shape = blueprintStampShape(s);
   const origin = originForCursor(shape, hoverTile);
+  if (s.mode === 'stage') {
+    // What goes into the plan is the shape on screen, already turned, flipped and mirrored.
+    const refusal = draftStageRefusal(state.draftPlan, shape, origin);
+    if (refusal) {
+      hud.announceFailure(refusal);
+      sound.playAlert();
+      return;
+    }
+    stageBlueprintIntoDraft(state.draftPlan, shape, origin);
+    state.draftPlan.active = true;
+    hasUnsavedChanges = true;
+    syncDraftPlanUI();
+    updatePreview();
+    hud.announce(`Added "${s.bp.name}" to the Master Plan. Click to add another, or press Esc to finish.`);
+    sound.playClick();
+    return;
+  }
   const res = applyStamp(state, shape, origin, state.chosenCivId, { label: `Blueprint: ${s.bp.name}` });
   if (!res.ok) {
     hud.announceFailure(res.message);
@@ -774,10 +828,10 @@ function handleBlueprintKey(e: KeyboardEvent): boolean {
     s.symmetry = s.symmetry === null ? 'x' : s.symmetry === 'x' ? 'y' : null;
     hud.announce(
       s.symmetry === null
-        ? 'Stamping the blueprint on its own.'
+        ? 'Placing the blueprint on its own.'
         : s.symmetry === 'x'
-          ? 'Stamping the blueprint with its mirror image on the right.'
-          : 'Stamping the blueprint with its mirror image below.'
+          ? 'Placing the blueprint with its mirror image on the right.'
+          : 'Placing the blueprint with its mirror image below.'
     );
   } else {
     return false;
@@ -3405,6 +3459,30 @@ document.getElementById('btn-draft-commit')?.addEventListener('click', () => {
   }
   hud.announce(res.message);
 });
+// Keeping the plan as a blueprint costs nothing: the name is asked for in the Blueprints panel.
+document.getElementById('btn-draft-save')?.addEventListener('click', () => {
+  const res = draftPlanToBlueprint(state, state.draftPlan, `Plan ${blueprintLibrary.size + 1}`);
+  if (!res.ok || !res.blueprint) {
+    hud.announceFailure(res.message);
+    sound.playAlert();
+    return;
+  }
+  const { cells } = res.blueprint;
+  blueprintPanel.showCapture({
+    ok: true,
+    blueprint: res.blueprint,
+    copied: {
+      roads: cells.filter((c) => c.road).length,
+      rails: cells.filter((c) => c.rail).length,
+      pipes: cells.filter((c) => c.pipe).length,
+      zones: cells.filter((c) => c.zone).length,
+      buildings: cells.filter((c) => c.building).length,
+    },
+    skipped: res.skipped.map((s) => ({ reason: s.reason, count: 1 })),
+    summary: res.message,
+  });
+  sound.playClick();
+});
 
 document.getElementById('btn-photo-mode')?.addEventListener('click', () => togglePhotoMode());
 document.getElementById('flyout-btn-photo-mode')?.addEventListener('click', () => togglePhotoMode());
@@ -4139,6 +4217,11 @@ document.getElementById('tile-inspector')!.addEventListener('click', (e) => {
   }
   if (action === 'new-tour-bus-line') {
     openLineBuilder({ mode: 'tour_bus', editLineId: null });
+    sound.playClick();
+    return;
+  }
+  if (action === 'manage-aerial-line') {
+    if (btn.dataset.lineId) modals.openAerialLine(btn.dataset.lineId);
     sound.playClick();
     return;
   }

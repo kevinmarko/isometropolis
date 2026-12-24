@@ -343,6 +343,12 @@ import { SCENARIO_DEFS, evaluateScenarioProgress, initScenarioOnWorld } from './
 import { evaluateOrdinanceDilemma } from './councilOrdinances.ts';
 import { isCouncilBusy } from './councilQueue.ts';
 import {
+  answerClimateOffer,
+  climateAccordRefusal,
+  stepClimateDiplomacyTick,
+  withdrawStaleClimateOffers,
+} from './climateDiplomacy.ts';
+import {
   applyTerraformTool,
   terraformKeepReason,
   castDivinePower,
@@ -571,6 +577,8 @@ import {
   cloneDraftPlan,
   commitDraftPlan as executeDraftPlanCommit,
   createEmptyDraftPlan,
+  mergeDraftPlanAfterRedo,
+  mergeDraftPlanAfterUndo,
   sanitizeDraftPlan,
   type DraftCommitResult,
 } from './draftPlan.ts';
@@ -1810,6 +1818,11 @@ export class WorldState implements WorldContext {
       if (choice.factionDeltas) {
         applyFactionDeltas(chosen, choice.factionDeltas, 1, dilemma.title);
       }
+    } else if (dilemma.kind === 'climate_offer') {
+      if (answerClimateOffer(this, dilemma, choice.id)) {
+        stepSeaLevelTick(this, false);
+        this.rebuildTradeRoutes(false);
+      }
     } else {
       if (choice.ordinanceId) {
         // Mayor's Council ordinance question: voting it in switches the ordinance on (skip redundant eval; we evaluate below).
@@ -2602,8 +2615,11 @@ export class WorldState implements WorldContext {
     targetCivId: number,
     actorCivId = this.chosenCivId
   ): { ok: boolean; active: boolean; message: string } {
+    const refusal = climateAccordRefusal(this, actorCivId, targetCivId);
+    if (refusal) return { ok: false, active: false, message: refusal };
     const res = toggleClimateAccordBetween(this, actorCivId, targetCivId);
     if (res.ok) {
+      withdrawStaleClimateOffers(this);
       stepSeaLevelTick(this, false);
       this.rebuildTradeRoutes(false);
       this.newsFeed = generateCityHeadlines(this);
@@ -5366,6 +5382,7 @@ export class WorldState implements WorldContext {
     body: () => T,
     keep: (result: T) => boolean = () => true
   ): { result: T; kept: boolean } {
+    this.finishWorldTick(); // a tick finished inside the edit would be recorded as part of it, and undone with it
     const cap = captureForEdit(this, undefined);
     const undoBefore = this.undoStack.slice();
     const redoBefore = this.redoStack.slice();
@@ -5492,7 +5509,9 @@ export class WorldState implements WorldContext {
     if (!entry) return { restored: false };
     if (entry.patch) {
       this.applyHistoryPatch(entry.patch, 'before');
-      if (entry.draftBefore) this.draftPlan = cloneDraftPlan(entry.draftBefore);
+      if (entry.draftBefore && entry.draftAfter) {
+        this.draftPlan = mergeDraftPlanAfterUndo(this.draftPlan, entry.draftBefore, entry.draftAfter);
+      }
       this.redoStack.push(entry);
     } else if (entry.snapshot) {
       this.redoStack.push({ label: entry.label, snapshot: this.toSnapshot() });
@@ -5511,7 +5530,9 @@ export class WorldState implements WorldContext {
     if (!entry) return { restored: false };
     if (entry.patch) {
       this.applyHistoryPatch(entry.patch, 'after');
-      if (entry.draftAfter) this.draftPlan = cloneDraftPlan(entry.draftAfter);
+      if (entry.draftBefore && entry.draftAfter) {
+        this.draftPlan = mergeDraftPlanAfterRedo(this.draftPlan, entry.draftBefore, entry.draftAfter);
+      }
       this.undoStack.push(entry);
     } else if (entry.snapshot) {
       this.undoStack.push({ label: entry.label, snapshot: this.toSnapshot() });
@@ -6092,6 +6113,7 @@ export class WorldState implements WorldContext {
     yield 'seaAndFeed';
 
     stepDiplomacyAndCompetitionTick(this, systemsByCiv);
+    stepClimateDiplomacyTick(this);
     stepCivicSpectacleTick(this, systemsByCiv.get(this.chosenCivId));
     // World tension is evaluated once per tick, in stepInvasionsTick; diplomacy shifts show next tick.
     evaluateScenarioProgress(this);
@@ -14617,6 +14639,7 @@ export class WorldState implements WorldContext {
               items: snap.draftPlan.items.map((it) => ({
                 ...it,
                 tiles: Array.isArray(it.tiles) ? it.tiles.filter((c) => inMap(c.x + offset, c.y + offset)).map(shiftCoord) : [],
+                ...(it.stamp ? { stamp: { ...it.stamp, origin: shiftCoord(it.stamp.origin) } } : {}),
                 ...(it.corridorPlan
                   ? {
                       corridorPlan: {

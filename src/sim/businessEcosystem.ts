@@ -18,6 +18,7 @@ import type {
   BusinessSupplyEdgeSummary,
   Civilization,
   CommodityKind,
+  ResourceTradePolicy,
   StructureType,
   Tile,
   WorldContext,
@@ -33,7 +34,7 @@ import {
 import { isNightlifeVenue } from './nightlife.ts';
 import { isVacant } from './vacancy.ts';
 import { type FreightComponents, buildFreightComponents } from './freightComponents.ts';
-import { canAffordPortImports, getEnabledPortImportCommodities } from './exportContracts.ts';
+import { canAffordPortImports, getEnabledPortImportCommodities, nextShipTons } from './exportContracts.ts';
 import { HUB_REACH, listSupplyShortages, type HubNode, type WaitingBuilding } from './supplyShortages.ts';
 
 export interface CommodityMeta {
@@ -378,14 +379,18 @@ export interface TileBusinessBonus {
   note: string;
 }
 
-/** The ecosystem report, plus the reserved coal this city's industry takes from the stockpile on a world tick. */
-export type ReserveFeedReport = BusinessEcosystemReport & { coalFeedTons: number };
+/** The ecosystem report, plus the reserved coal and oil this city's industry takes from stock on a world tick. */
+export type ReserveFeedReport = BusinessEcosystemReport & { coalFeedTons: number; oilFeedTons: number };
 
 /** How far, in tiles, a supplier delivers to a factory or mill with no warehouse in between. */
 const PROCESSOR_RANGE = 24;
 
 /** Tons of reserved coal that feed industry each world tick while no Coal Mine supplies it. */
 export const RESERVE_COAL_FEED_TONS = 1;
+/** Tons of reserved oil that run the Refineries each world tick while no Oil Derrick or import brings crude. */
+export const RESERVE_OIL_FEED_TONS = 1;
+/** How many buildings a stockpile supplies when it comes in somewhere that supplies nothing of its own. */
+const STOCK_FEED_CAPACITY = 6;
 
 export interface BusinessEcosystemEvaluation {
   report: ReserveFeedReport;
@@ -421,19 +426,49 @@ export function billReserveFeed(
   report: BusinessEcosystemReport
 ): void {
   const tick = ctx.totalTicks ?? 0;
-  const tons = (report as Partial<ReserveFeedReport>).coalFeedTons ?? 0;
-  if (tick <= 0 || !(tons > 0) || civ.reserveFeedBilledTick === tick) return;
-  civ.coal = Math.max(0, Number(((civ.coal ?? 0) - tons).toFixed(2)));
+  const { coalFeedTons: coal = 0, oilFeedTons: oil = 0 } = report as Partial<ReserveFeedReport>;
+  if (tick <= 0 || !(coal > 0 || oil > 0) || civ.reserveFeedBilledTick === tick) return;
+  if (coal > 0) civ.coal = Math.max(0, Number(((civ.coal ?? 0) - coal).toFixed(2)));
+  if (oil > 0) civ.oil = Math.max(0, Number(((civ.oil ?? 0) - oil).toFixed(2)));
   civ.reserveFeedBilledTick = tick;
+}
+
+/** True when a stockpile feeds industry: the policy holds some back and there is at least a ton. */
+function stockFeeds(policy: ResourceTradePolicy | undefined, stock: number | undefined): boolean {
+  return (policy === 'reserve' || policy === 'balanced') && (stock ?? 0) >= 1;
 }
 
 /** Tons of reserved coal the next world tick will take, for the top bar. 0 once exporting or with under a ton held. */
 export function nextCoalFeedTons(
   civ: Pick<Civilization, 'coal' | 'coalTradePolicy' | 'businessEcosystem'>
 ): number {
-  if (civ.coalTradePolicy !== 'reserve' && civ.coalTradePolicy !== 'balanced') return 0;
-  if ((civ.coal ?? 0) < 1) return 0;
+  if (!stockFeeds(civ.coalTradePolicy, civ.coal)) return 0;
   return (civ.businessEcosystem as Partial<ReserveFeedReport> | undefined)?.coalFeedTons ?? 0;
+}
+
+/** The same for reserved oil, which a Refinery takes. */
+export function nextOilFeedTons(
+  civ: Pick<Civilization, 'oil' | 'oilTradePolicy' | 'businessEcosystem'>
+): number {
+  if (!stockFeeds(civ.oilTradePolicy, civ.oil)) return 0;
+  return (civ.businessEcosystem as Partial<ReserveFeedReport> | undefined)?.oilFeedTons ?? 0;
+}
+
+/** Coal the next tick's sale has to work on before anything new is dug: industry and any export order go first. */
+export function coalLeftForSale(
+  civ: Parameters<typeof nextCoalFeedTons>[0] & Parameters<typeof nextShipTons>[0]
+): number {
+  const left = Math.max(0, (civ.coal ?? 0) - nextCoalFeedTons(civ));
+  return left - nextShipTons(civ, 'coal', left);
+}
+
+/** Oil the next tick's sale has to work on before anything new is pumped, the gas plants having burned `burned` tons. */
+export function oilLeftForSale(
+  civ: Parameters<typeof nextOilFeedTons>[0] & Parameters<typeof nextShipTons>[0],
+  burned: number
+): number {
+  const left = Math.max(0, (civ.oil ?? 0) - nextOilFeedTons(civ) - burned);
+  return left - nextShipTons(civ, 'oil', left);
 }
 
 /**
@@ -444,7 +479,7 @@ export function nextCoalFeedTons(
 export function evaluateBusinessEcosystem(
   tiles: Tile[][],
   civ: Pick<Civilization, 'id' | 'era' | 'supplyChainReport' | 'portImports' | 'fishingRate'> &
-    Partial<Pick<Civilization, 'gold' | 'coal' | 'coalTradePolicy' | 'capital'>>,
+    Partial<Pick<Civilization, 'gold' | 'coal' | 'coalTradePolicy' | 'oil' | 'oilTradePolicy' | 'capital'>>,
   ownedTiles?: readonly Tile[],
   freight: FreightComponents = buildFreightComponents(tiles, civ),
   /** `listShortages: false` leaves out "Who is waiting for goods?", which only the player's panel reads. */
@@ -707,49 +742,54 @@ export function evaluateBusinessEcosystem(
     return best;
   };
 
-  // Where reserved coal enters the city's trade: a warehouse, else a port, else the town hall, from which it can get
-  // to a building that burns coal. When none can, the first of them there is, so the panel can still say where it is.
-  const coalBuyers = processors.filter((p) => UPSTREAM_INPUT_NEEDED[p.structure]?.includes('coal_fuel'));
-  const reachesCoalBuyer = (feed: Tile): boolean =>
-    coalBuyers.some(
-      (buyer) =>
-        (distanceBetween(feed, buyer) <= PROCESSOR_RANGE && freight.connected(feed, buyer)) ||
-        nearHubs(buyer).some(
-          ({ hub, joined }) =>
-            joined && distanceBetween(feed, hub.tile) <= hub.reach && freight.connected(feed, hub.tile)
-        )
-    );
-  const findCoalFeedTile = (): Tile | undefined => {
+  // Where a reserved stockpile enters the city's trade: a warehouse, else a port, else the town hall, from which it can
+  // get to a building that uses it. When none can, the first of them there is, so the panel can still say where it is.
+  const findFeedTile = (kind: CommodityKind): Tile | undefined => {
+    const users = processors.filter((p) => UPSTREAM_INPUT_NEEDED[p.structure]?.includes(kind));
+    const reachesUser = (feed: Tile): boolean =>
+      users.some(
+        (buyer) =>
+          (distanceBetween(feed, buyer) <= PROCESSOR_RANGE && freight.connected(feed, buyer)) ||
+          nearHubs(buyer).some(
+            ({ hub, joined }) =>
+              joined && distanceBetween(feed, hub.tile) <= hub.reach && freight.connected(feed, hub.tile)
+          )
+      );
     const capital = civ.capital ? tiles[civ.capital.y]?.[civ.capital.x] : undefined;
     return (
-      logisticsHubs.find((hub) => reachesCoalBuyer(hub.tile))?.tile ??
-      activePorts.find(reachesCoalBuyer) ??
-      (capital && reachesCoalBuyer(capital) ? capital : undefined) ??
+      logisticsHubs.find((hub) => reachesUser(hub.tile))?.tile ??
+      activePorts.find(reachesUser) ??
+      (capital && reachesUser(capital) ? capital : undefined) ??
       logisticsHubs.find((hub) => freight.groupsOf(hub.tile).length > 0)?.tile ??
       activePorts[0] ??
       capital
     );
   };
 
-  let usedStockpileCoalFeed = false;
-  if (
-    (commoditySupplierCounts.get('coal_fuel') ?? 0) === 0 &&
-    (civ.coalTradePolicy === 'reserve' || civ.coalTradePolicy === 'balanced') &&
-    (civ.coal ?? 0) >= 1
-  ) {
-    usedStockpileCoalFeed = true;
-    commoditySupplierCounts.set('coal_fuel', 1);
-    const feedTile = findCoalFeedTile();
+  // Tiles that supply only what comes in from stock
+  const stockOnlyTiles = new Set<Tile>();
+  /** Puts a stockpile on the market while nothing else in the city brings that good. True when it is feeding. */
+  const feedFromStock = (kind: CommodityKind, policy: ResourceTradePolicy | undefined, stock?: number): boolean => {
+    if ((commoditySupplierCounts.get(kind) ?? 0) > 0 || !stockFeeds(policy, stock)) return false;
+    commoditySupplierCounts.set(kind, 1);
+    const feedTile = findFeedTile(kind);
     if (feedTile) {
-      if (!supplierRemaining.has(feedTile)) supplierRemaining.set(feedTile, 6);
-      let coalArr = commoditySuppliersList.get('coal_fuel');
-      if (!coalArr) {
-        coalArr = [];
-        commoditySuppliersList.set('coal_fuel', coalArr);
+      // Coal and oil coming in at the same empty spot each bring room of their own
+      if (stockOnlyTiles.has(feedTile) || !supplierRemaining.has(feedTile)) {
+        supplierRemaining.set(feedTile, (supplierRemaining.get(feedTile) ?? 0) + STOCK_FEED_CAPACITY);
+        stockOnlyTiles.add(feedTile);
       }
-      coalArr.push(feedTile);
+      let arr = commoditySuppliersList.get(kind);
+      if (!arr) {
+        arr = [];
+        commoditySuppliersList.set(kind, arr);
+      }
+      arr.push(feedTile);
     }
-  }
+    return true;
+  };
+  const feedingCoal = feedFromStock('coal_fuel', civ.coalTradePolicy, civ.coal);
+  const feedingOil = feedFromStock('crude_oil', civ.oilTradePolicy, civ.oil);
 
   /**
    * Hands out capacity shortest link first. At the same distance the demand listed first wins: buildings in map order,
@@ -932,13 +972,16 @@ export function evaluateBusinessEcosystem(
   }
 
   // Reported, not taken: this function runs many times a tick. billReserveFeed takes it, once.
-  // Coal that no building receives and no power plant burns stays in the stockpile
+  // Coal that no building receives and no power plant burns stays in the stockpile, and so does oil no Refinery gets
+  const received = (kind: CommodityKind): boolean =>
+    processorDemands.some((demands) => demands.some((d) => d.kind === kind && d.linked));
   const coalFeedTons =
-    usedStockpileCoalFeed &&
-    (processorDemands.some((demands) => demands.some((d) => d.kind === 'coal_fuel' && d.linked)) ||
+    feedingCoal &&
+    (received('coal_fuel') ||
       civTiles.some((t) => isMultiTilePrimary(t) && t.buildProgress >= 80 && t.structure === 'power_plant'))
       ? RESERVE_COAL_FEED_TONS
       : 0;
+  const oilFeedTons = feedingOil && received('crude_oil') ? RESERVE_OIL_FEED_TONS : 0;
 
   // Evaluate Stage 3 commercial businesses: commodity matching + anchor halos + footfall
   let anchorHalosHit = 0;
@@ -1213,8 +1256,13 @@ export function evaluateBusinessEcosystem(
           capacityLeft: supplierRemaining,
           hubs: logisticsHubs,
           ports: activePorts,
-          coalFeedTile: waiting.length > 0 ? findCoalFeedTile() : undefined,
-          coalFeeding: usedStockpileCoalFeed,
+          stock:
+            waiting.length > 0
+              ? {
+                  coal_fuel: { tile: findFeedTile('coal_fuel'), feeding: feedingCoal },
+                  crude_oil: { tile: findFeedTile('crude_oil'), feeding: feedingOil },
+                }
+              : {},
           makes,
         },
         waiting
@@ -1224,6 +1272,7 @@ export function evaluateBusinessEcosystem(
   const report: ReserveFeedReport = {
     civId: civ.id,
     coalFeedTons,
+    oilFeedTons,
     diversityScore,
     distinctCommoditiesProduced: distinctProduced,
     commodityVarietyMult,

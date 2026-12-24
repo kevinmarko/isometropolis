@@ -10,23 +10,42 @@ import type {
   BusinessEcosystemReport,
   Civilization,
   DistrictSupplyStatus,
+  ExportContract,
+  ResourceTradePolicy,
   SpatialSupplyChainReport,
+  SupplyChainId,
   SupplyProblem,
   SupplyProblemCause,
   SupplyShortage,
 } from '../types.ts';
 import {
   COMMODITY_META,
+  RESERVE_COAL_FEED_TONS,
+  RESERVE_OIL_FEED_TONS,
   hasDomesticCoalFeed,
   hasRefinedFuelSupply,
 } from '../sim/businessEcosystem.ts';
-import { STRUCTURE_DEFS } from '../sim/constants.ts';
 import {
+  COAL_PRICE_GOLD,
+  COAL_SALE_FRACTION,
+  ERA_DEFS,
+  OIL_PRICE_GOLD,
+  OIL_REFINED_PRICE_GOLD,
+  OIL_SALE_FRACTION,
+  RESERVE_OIL_VALUE_MULT,
+  RESOURCE_RESERVE_FLOOR_TONS,
+  STRUCTURE_DEFS,
+} from '../sim/constants.ts';
+import {
+  EXPORT_CONTRACT_TICKS,
   PORT_IMPORT_CHANNEL_META,
+  STOCKPILE_SHIP_TONS,
   SUPPLY_CHAINS,
   SUPPLY_CHAIN_ORDER,
   defaultPortImports,
   defaultProfitLedger,
+  exportPenalty,
+  hasExportPort,
   type PortImportChannel,
 } from '../sim/exportContracts.ts';
 import type { ConnectedSupplyReport } from '../sim/supplyChain.ts';
@@ -165,6 +184,27 @@ function pipelineHtml(sp: SpatialSupplyChainReport): string {
   </div>`;
 }
 
+/** What a Coal or Oil policy button does, in words: the button's tooltip, and the line shown under the buttons. */
+export function reservePolicyText(res: 'coal' | 'oil', p: ResourceTradePolicy): string {
+  const coal = res === 'coal';
+  if (p === 'export') {
+    const share = Math.round((coal ? COAL_SALE_FRACTION : OIL_SALE_FRACTION) * 100);
+    const price = coal ? `${COAL_PRICE_GOLD} gold a ton` : `${OIL_PRICE_GOLD} gold a ton (${OIL_REFINED_PRICE_GOLD} with a Refinery)`;
+    const held = coal ? 'Stored coal does not feed industry.' : 'Stored oil does not run a Refinery.';
+    return `Export: sells ${share}% of your ${res} every tick at ${price}. ${held}`;
+  }
+  const head =
+    p === 'balanced'
+      ? `Balanced: keeps ${RESOURCE_RESERVE_FLOOR_TONS} tons and sells 15% of anything above that.`
+      : 'Reserve: sells nothing.';
+  if (coal) {
+    return `${head} With no Coal Mine or coal import, ${RESERVE_COAL_FEED_TONS} ton a tick feeds your mills and factories, and Coal Power Plants make 12% more.`;
+  }
+  const gas =
+    p === 'reserve' ? `, and gas plants get ${Math.round((RESERVE_OIL_VALUE_MULT - 1) * 100)}% more from each ton` : '';
+  return `${head} With no Oil Derrick or oil import, ${RESERVE_OIL_FEED_TONS} ton a tick runs your Refineries${gas}.`;
+}
+
 function resourcePolicyHtml(civ: Civilization, eco?: BusinessEcosystemReport): string {
   const coalLinked = hasDomesticCoalFeed(civ);
   const fuelLinked = hasRefinedFuelSupply(civ);
@@ -175,7 +215,7 @@ function resourcePolicyHtml(civ: Civilization, eco?: BusinessEcosystemReport): s
     (['export', 'balanced', 'reserve'] as const)
       .map(
         (p) =>
-          `<button type="button" class="${cur === p ? 'primary-btn' : 'mini-btn'}" data-resource-policy="${res}:${p}" aria-pressed="${cur === p}">${p === 'export' ? 'Export' : p === 'balanced' ? 'Balanced (40t floor)' : 'Reserve'}</button>`
+          `<button type="button" class="${cur === p ? 'primary-btn' : 'mini-btn'}" data-resource-policy="${res}:${p}" title="${esc(reservePolicyText(res, p))}" aria-pressed="${cur === p}">${p === 'export' ? 'Export' : p === 'balanced' ? 'Balanced (40t floor)' : 'Reserve'}</button>`
       )
       .join('');
   return `<div class="insp-k" style="margin-top:6px;">
@@ -187,7 +227,9 @@ function resourcePolicyHtml(civ: Civilization, eco?: BusinessEcosystemReport): s
   <div class="hud-toolbar" style="flex-wrap:wrap;gap:6px;margin-top:6px;">
     <span class="insp-k">⛏️ Coal:</span>${policyBtns('coal', coalPolicy)}
     <span class="insp-k" style="margin-left:8px;">⛽ Oil:</span>${policyBtns('oil', oilPolicy)}
-  </div>`;
+  </div>
+  <div class="insp-k">⛏️ <span data-policy-text="coal">${esc(reservePolicyText('coal', coalPolicy))}</span></div>
+  <div class="insp-k">⛽ <span data-policy-text="oil">${esc(reservePolicyText('oil', oilPolicy))}</span></div>`;
 }
 
 function ecosystemHtml(eco: BusinessEcosystemReport, civ?: Civilization): string {
@@ -219,6 +261,65 @@ function ecosystemHtml(eco: BusinessEcosystemReport, civ?: Civilization): string
     <div class="supply-grid">${flowCells}</div>`;
 }
 
+/** Where each industry's orders come from, in the player's words. */
+const ORDER_SOURCE: Record<SupplyChainId, string> = {
+  food: 'farms, food plants and breweries',
+  timber: 'lumber camps and furniture mills',
+  steel_auto: 'steel mills and auto plants',
+  clean_tech: 'electronics plants and semiconductor fabs',
+};
+
+/** A tick is 1.35 s at normal speed. */
+const ORDER_MINUTES = Math.round((EXPORT_CONTRACT_TICKS * 1.35) / 60);
+
+/** One export order: what it ships, where from, and what it costs to miss, all before it is accepted. */
+function contractCardHtml(civ: Civilization, c: ExportContract): string {
+  const desk = civ.businessEcosystem?.exportDesk;
+  const portOpen = hasExportPort(civ);
+  const meta = COMMODITY_META[c.commodity];
+  const pct = c.targetUnits > 0 ? Math.min(100, Math.round((c.deliveredUnits / c.targetUnits) * 100)) : 0;
+  const penalty = exportPenalty(c);
+  const portEra = STRUCTURE_DEFS.cargo_quay.minEra;
+  const needsPort = !portOpen
+    ? `Needs a working port: ${civ.era < portEra ? `reach ${ERA_DEFS[portEra].name}, then build` : 'build'} a ${STRUCTURE_DEFS.cargo_quay.label} or ${STRUCTURE_DEFS.cargo_seaport.label} on the shore, and keep it clear of blockades.`
+    : '';
+
+  const lines: string[] = [];
+  let action: string;
+  if (c.status === 'completed') {
+    action = `<span class="supply-badge supply-ok">Completed +${c.rewardGold}🪙</span>`;
+  } else {
+    if (c.chain === 'coal' || c.chain === 'oil') {
+      const held = Math.floor(civ[c.chain] ?? 0);
+      lines.push(
+        `Your port loads it from your ${c.chain} stockpile, up to ${STOCKPILE_SHIP_TONS} tons a tick (you hold ${held}). Tons shipped are not returned.`
+      );
+    } else {
+      lines.push(`Your port ships it, up to 2 a tick, from your ${ORDER_SOURCE[c.chain]}.`);
+      if (portOpen && !((desk?.output[c.chain] ?? 0) > 0)) {
+        lines.push(`Your city makes none of these right now: build ${ORDER_SOURCE[c.chain]} first.`);
+      }
+    }
+    if (c.status === 'active') {
+      const left = Math.max(0, (c.deadlineTick ?? 0) - (desk?.tick ?? c.startedTick ?? 0));
+      lines.push(`${left} ticks left. ${penalty > 0 ? `Miss it and you pay ${penalty} gold.` : 'Missing it costs nothing.'}`);
+      action = `<button type="button" class="mini-btn" data-cancel-contract="${esc(c.id)}">Cancel${penalty > 0 ? ` (pay ${penalty} gold)` : ''}</button>`;
+    } else {
+      const risk = penalty > 0 ? `Miss it or cancel and you pay ${penalty} gold.` : 'Missing it costs nothing.';
+      lines.push(`${EXPORT_CONTRACT_TICKS} ticks to fill it (about ${ORDER_MINUTES} minutes at normal speed). ${risk}`);
+      const off = portOpen ? '' : ` disabled title="${esc(needsPort)}"`;
+      action = `<button type="button" class="mini-btn" data-accept-contract="${esc(c.id)}"${off}>Accept (+${c.rewardGold}🪙)</button>`;
+    }
+    if (needsPort) lines.push(c.status === 'active' ? `Nothing is being shipped. ${needsPort}` : needsPort);
+  }
+
+  return `<div class="regional-card${c.status === 'active' ? ' supply-info-card' : ''}" data-contract-id="${esc(c.id)}">
+        <div class="supply-district-head"><strong>${meta.icon} ${esc(c.title)}</strong>${action}</div>
+        <div class="insp-k">Deliver ${c.deliveredUnits}/${c.targetUnits} ${esc(meta.shortLabel)} (${pct}%) · Reward <strong>+${c.rewardGold}🪙</strong></div>
+        ${lines.map((l) => `<div class="insp-k">${esc(l)}</div>`).join('')}
+      </div>`;
+}
+
 function contractsAndImportsHtml(civ: Civilization): string {
   const portImports = civ.portImports ?? defaultPortImports();
   const exportContracts = civ.exportContracts ?? [];
@@ -238,22 +339,7 @@ function contractsAndImportsHtml(civ: Civilization): string {
     return `<div class="supply-cell"><span class="supply-cell-n">${def.icon} ${esc(def.label)}</span> <strong>+${amt.toFixed(1)}🪙</strong></div>`;
   }).join('');
 
-  const contractCards = exportContracts
-    .map((c) => {
-      const pct = c.targetUnits > 0 ? Math.min(100, Math.round((c.deliveredUnits / c.targetUnits) * 100)) : 0;
-      const meta = COMMODITY_META[c.commodity];
-      const actionBtn =
-        c.status === 'available'
-          ? `<button type="button" class="mini-btn" data-accept-contract="${esc(c.id)}">Accept (+${c.rewardGold}🪙)</button>`
-          : c.status === 'active'
-            ? `<button type="button" class="mini-btn" data-cancel-contract="${esc(c.id)}">Cancel</button>`
-            : `<span class="supply-badge supply-ok">Completed +${c.rewardGold}🪙</span>`;
-      return `<div class="regional-card${c.status === 'active' ? ' supply-info-card' : ''}" data-contract-id="${esc(c.id)}">
-        <div class="supply-district-head"><strong>${meta.icon} ${esc(c.title)}</strong>${actionBtn}</div>
-        <div class="insp-k">Deliver ${c.deliveredUnits}/${c.targetUnits} ${esc(meta.shortLabel)} (${pct}%) · Reward <strong>+${c.rewardGold}🪙</strong></div>
-      </div>`;
-    })
-    .join('');
+  const contractCards = exportContracts.map((c) => contractCardHtml(civ, c)).join('');
 
   return `<div class="slider-header" style="margin-top:12px;">
       <h4>🚛 Specialized Industry Profits, Port Imports &amp; Export Contracts</h4>

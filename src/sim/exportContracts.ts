@@ -2,11 +2,20 @@ import type {
   Civilization,
   CommodityKind,
   ExportContract,
+  ExportContractKind,
   PortImportConfig,
   SupplyChainId,
   SupplyChainProfitLedger,
+  Tile,
   WorldContext,
 } from '../types.ts';
+
+/** How long an accepted order has to be filled, in ticks. */
+export const EXPORT_CONTRACT_TICKS = 90;
+/** Missing (or cancelling) an order costs this share of its reward. */
+export const EXPORT_PENALTY_SHARE = 0.5;
+/** Tons of coal or crude a port loads for an order each tick. */
+export const STOCKPILE_SHIP_TONS = 5;
 
 export interface SupplyChainDef {
   id: SupplyChainId;
@@ -73,8 +82,8 @@ export const PORT_IMPORT_CHANNEL_META: Record<
   oil: { commodity: 'crude_oil', label: 'Imported Crude Oil', icon: '🛢️', tariffPerTick: 0.6 },
 };
 
-const CHAIN_OFFER_TEMPLATES: readonly {
-  chain: SupplyChainId;
+const OFFER_TEMPLATES: readonly {
+  chain: ExportContractKind;
   title: string;
   commodity: CommodityKind;
   targetUnits: number;
@@ -113,7 +122,74 @@ const CHAIN_OFFER_TEMPLATES: readonly {
     rewardGold: 135,
     tariffPerUnit: 0.5,
   },
+  // Offered only to a city with a stockpile of its own; worth about three times what the tons would sell for
+  {
+    chain: 'coal',
+    title: 'Overseas Furnace Coal Charter',
+    commodity: 'coal_fuel',
+    targetUnits: 40,
+    rewardGold: 48,
+    tariffPerUnit: 0,
+  },
+  {
+    chain: 'oil',
+    title: 'Deep-Water Tanker Charter',
+    commodity: 'crude_oil',
+    targetUnits: 40,
+    rewardGold: 48,
+    tariffPerUnit: 0,
+  },
 ];
+
+/** The gold a missed or cancelled order costs: 0 for orders from before there was a penalty. */
+export function exportPenalty(c: Pick<ExportContract, 'penaltyGold'>): number {
+  const p = c.penaltyGold;
+  return typeof p === 'number' && Number.isFinite(p) && p > 0 ? p : 0;
+}
+
+/** Takes the order's penalty, or what gold there is. */
+function chargePenalty(civ: Civilization, c: ExportContract): number {
+  const paid = Math.min(exportPenalty(c), Math.max(0, civ.gold));
+  civ.gold -= paid;
+  return paid;
+}
+
+/** Whether the city had a working port when it was last evaluated. */
+export function hasExportPort(civ: Pick<Civilization, 'businessEcosystem'>): boolean {
+  return civ.businessEcosystem?.exportDesk?.portOpen === true;
+}
+
+/** True when (x, y) touches one of the civ's finished, unblockaded ports: a truck driving there is taking goods abroad. */
+export function isPortRoad(tiles: Tile[][], civId: number, x: number, y: number): boolean {
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const t = tiles[y + dy]?.[x + dx];
+      if (!t || t.ownerCivId !== civId || (t.structure !== 'cargo_seaport' && t.structure !== 'cargo_quay')) continue;
+      const lot = t.multiTileOrigin ? (tiles[t.multiTileOrigin.y]?.[t.multiTileOrigin.x] ?? t) : t;
+      if (lot.buildProgress >= 100 && !lot.blockaded && !t.blockaded) return true;
+    }
+  }
+  return false;
+}
+
+/** Tons the port loads for a coal or crude order in one tick: whole tons, never more than is held. */
+function shipTons(c: ExportContract, stock: number): number {
+  const held = Number.isFinite(stock) ? stock : 0;
+  return Math.max(0, Math.floor(Math.min(STOCKPILE_SHIP_TONS, c.targetUnits - c.deliveredUnits, held)));
+}
+
+/** Tons the next tick will take from a stockpile holding `stock` for a running order, for the top bar. */
+export function nextShipTons(
+  civ: Pick<Civilization, 'exportContracts' | 'businessEcosystem'>,
+  resource: 'coal' | 'oil',
+  stock: number
+): number {
+  const desk = civ.businessEcosystem?.exportDesk;
+  if (!desk?.portOpen) return 0;
+  const c = civ.exportContracts?.find((x) => x.chain === resource && x.status === 'active');
+  if (!c || (c.deadlineTick !== undefined && desk.tick + 1 > c.deadlineTick)) return 0;
+  return shipTons(c, stock);
+}
 
 export function defaultPortImports(): PortImportConfig {
   return {
@@ -209,17 +285,28 @@ export function setPortImportEnabled(
   return portImports;
 }
 
-export function refreshExportContracts(civ: Civilization, totalTicks: number): ExportContract[] {
+export function refreshExportContracts(
+  civ: Civilization,
+  totalTicks: number,
+  /** Told about an order that just ran out of time. */
+  say?: (message: string) => void
+): ExportContract[] {
   const { exportContracts } = ensureCivSupplyEconomy(civ);
   // Expire overdue active contracts and prune old completed/expired entries
   const kept: ExportContract[] = [];
-  const activeOrAvailChains = new Set<SupplyChainId>();
+  const activeOrAvailChains = new Set<ExportContractKind>();
 
   for (let i = 0; i < exportContracts.length; i++) {
     const c = exportContracts[i];
     if (c.status === 'active') {
       if (c.deadlineTick !== undefined && totalTicks > c.deadlineTick) {
+        // Dropped from the board here, so the penalty can only ever be taken once
         c.status = 'expired';
+        const paid = chargePenalty(civ, c);
+        say?.(
+          `Export order missed: ${c.title} (${c.deliveredUnits}/${c.targetUnits} shipped).` +
+            (paid > 0 ? ` You paid ${Math.round(paid)} gold.` : '')
+        );
       } else {
         kept.push(c);
         activeOrAvailChains.add(c.chain);
@@ -236,9 +323,10 @@ export function refreshExportContracts(civ: Civilization, totalTicks: number): E
   }
 
   const epoch = Math.floor(Math.max(0, totalTicks) / 24);
-  for (let i = 0; i < CHAIN_OFFER_TEMPLATES.length; i++) {
-    const tpl = CHAIN_OFFER_TEMPLATES[i];
+  for (let i = 0; i < OFFER_TEMPLATES.length; i++) {
+    const tpl = OFFER_TEMPLATES[i];
     if (activeOrAvailChains.has(tpl.chain)) continue;
+    if ((tpl.chain === 'coal' || tpl.chain === 'oil') && civ[tpl.chain] === undefined) continue;
     const scale = 1 + Math.min(2, Math.max(0, civ.era - 1)) * 0.25;
     const baseId = `exp-${civ.id}-${tpl.chain}-${epoch}`;
     let id = baseId;
@@ -258,6 +346,7 @@ export function refreshExportContracts(civ: Civilization, totalTicks: number): E
       targetUnits: Math.round(tpl.targetUnits * scale),
       deliveredUnits: 0,
       rewardGold: Math.round(tpl.rewardGold * scale),
+      penaltyGold: Math.round(Math.round(tpl.rewardGold * scale) * EXPORT_PENALTY_SHARE),
       tariffPerUnit: tpl.tariffPerUnit,
       status: 'available',
     });
@@ -270,15 +359,17 @@ export function refreshExportContracts(civ: Civilization, totalTicks: number): E
 export function acceptExportContract(
   civ: Civilization,
   contractId: string,
-  totalTicks: number
+  totalTicks: number,
+  /** False refuses the order: there is nowhere to ship it from. */
+  hasPort = true
 ): boolean {
   const { exportContracts } = ensureCivSupplyEconomy(civ);
   const c = exportContracts.find((item) => item.id === contractId && item.status === 'available');
-  if (!c) return false;
+  if (!c || !hasPort) return false;
   c.status = 'active';
   c.deliveredUnits = 0;
   c.startedTick = totalTicks;
-  c.deadlineTick = totalTicks + 90;
+  c.deadlineTick = totalTicks + EXPORT_CONTRACT_TICKS;
   return true;
 }
 
@@ -286,6 +377,7 @@ export function cancelExportContract(civ: Civilization, contractId: string): boo
   const { exportContracts } = ensureCivSupplyEconomy(civ);
   const c = exportContracts.find((item) => item.id === contractId);
   if (!c || c.status !== 'active') return false;
+  chargePenalty(civ, c); // the same as missing it, or the deadline could always be dodged
   c.status = 'available';
   c.deliveredUnits = 0;
   c.startedTick = undefined;
@@ -297,7 +389,9 @@ export function recordFreightDeliveryProfit(
   civ: Civilization,
   chain: SupplyChainId,
   goldValue: number,
-  units = 1
+  units = 1,
+  /** `export`: the goods went to the port, so they count toward a running order. City deliveries only earn. */
+  opts: { export?: boolean } = {}
 ): { completedContract?: ExportContract } {
   const { exportContracts, supplyProfits } = ensureCivSupplyEconomy(civ);
   const safeGold = Math.max(0, Number.isFinite(goldValue) ? goldValue : 0);
@@ -308,7 +402,7 @@ export function recordFreightDeliveryProfit(
   supplyProfits.totalDeliveredCount += safeUnits;
 
   let completedContract: ExportContract | undefined;
-  for (let i = 0; i < exportContracts.length; i++) {
+  for (let i = 0; opts.export && i < exportContracts.length; i++) {
     const c = exportContracts[i];
     if (c.status === 'active' && c.chain === chain) {
       c.deliveredUnits = Math.min(c.targetUnits, c.deliveredUnits + safeUnits);
@@ -328,32 +422,44 @@ export function recordFreightDeliveryProfit(
 }
 
 export function stepExportContractsTick(
-  ctx: Pick<WorldContext, 'totalTicks'>,
+  ctx: Pick<WorldContext, 'totalTicks'> & Partial<Pick<WorldContext, 'addChronicle'>>,
   civ: Civilization,
   hasActiveSeaport: boolean,
   producedByChain?: Partial<Record<SupplyChainId, number>>
 ): void {
-  const { supplyProfits, exportContracts } = ensureCivSupplyEconomy(civ);
-  refreshExportContracts(civ, ctx.totalTicks);
+  const { supplyProfits } = ensureCivSupplyEconomy(civ);
+  refreshExportContracts(civ, ctx.totalTicks, (m) => ctx.addChronicle?.(m, 'urgent', civ.capital ?? undefined));
+
+  if (!hasActiveSeaport) return;
 
   // Port Import tariffs charged only when active seaport/cargo_quay is importing
-  if (hasActiveSeaport) {
-    const tariff = getPortImportTariffPerTick(civ);
-    if (tariff > 0 && civ.gold >= tariff) {
-      civ.gold -= tariff;
-      supplyProfits.importSpend = Number((supplyProfits.importSpend + tariff).toFixed(2));
-    }
+  const tariff = getPortImportTariffPerTick(civ);
+  if (tariff > 0 && civ.gold >= tariff) {
+    civ.gold -= tariff;
+    supplyProfits.importSpend = Number((supplyProfits.importSpend + tariff).toFixed(2));
   }
 
-  // Advance active contracts from city surplus output when ports are active (1..2 units/tick baseline)
-  if (hasActiveSeaport && producedByChain) {
-    for (let i = 0; i < exportContracts.length; i++) {
-      const c = exportContracts[i];
-      if (c.status !== 'active') continue;
-      const supply = producedByChain[c.chain] ?? 0;
-      if (supply <= 0) continue;
-      const autoUnits = Math.min(2, Math.max(1, Math.floor(supply / 8)));
-      recordFreightDeliveryProfit(civ, c.chain, autoUnits * SUPPLY_CHAINS[c.chain].unitGoldValue * 0.5, autoUnits);
+  const contracts = civ.exportContracts!;
+  for (let i = 0; i < contracts.length; i++) {
+    const c = contracts[i];
+    if (c.status !== 'active') continue;
+    if (c.chain === 'coal' || c.chain === 'oil') {
+      const tons = shipTons(c, civ[c.chain] ?? 0);
+      if (tons <= 0) continue;
+      civ[c.chain] = (civ[c.chain] ?? 0) - tons;
+      c.deliveredUnits += tons;
+      if (c.deliveredUnits >= c.targetUnits) {
+        c.status = 'completed';
+        civ.gold += c.rewardGold;
+        supplyProfits.exportEarnings = Number((supplyProfits.exportEarnings + c.rewardGold).toFixed(2));
+      }
+      continue;
     }
+    // Advance active contracts from city surplus output (1..2 units/tick baseline)
+    const supply = producedByChain?.[c.chain] ?? 0;
+    if (supply <= 0) continue;
+    const autoUnits = Math.min(2, Math.max(1, Math.floor(supply / 8)));
+    const value = autoUnits * SUPPLY_CHAINS[c.chain].unitGoldValue * 0.5;
+    recordFreightDeliveryProfit(civ, c.chain, value, autoUnits, { export: true });
   }
 }

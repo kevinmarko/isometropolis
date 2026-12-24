@@ -10,6 +10,7 @@ import type {
   WorldContext,
 } from '../types.ts';
 import type { CitySystemsReport } from './citySystems.ts';
+import { brokePromiseLately, carryClimateFields, realmNetCarbon, sanitizeClimateFields } from './climatePledge.ts';
 import { upsertCharterBuff } from './factions.ts';
 import { applyFlatTaxRate } from './macroFinance.ts';
 import { eraWeight } from './constants.ts';
@@ -108,7 +109,7 @@ export function cloneDiplomacyStandings(
   const out: Record<number, BilateralStanding> = {};
   for (const [k, v] of Object.entries(rec)) {
     if (!v) continue;
-    const cloned: BilateralStanding = { ...v };
+    const cloned: BilateralStanding = sanitizeClimateFields(v);
     if (typeof v.sanctionActive === 'boolean') {
       cloned.sanctionActive = v.sanctionActive;
     }
@@ -554,7 +555,7 @@ export function launchTourismRivalryCampaign(
 }
 
 export function toggleClimateAccordBetween(
-  ctx: Pick<WorldContext, 'getCiv' | 'addChronicle'>,
+  ctx: Pick<WorldContext, 'getCiv' | 'addChronicle' | 'totalTicks' | 'seaLevelReport'>,
   actorCivId: number,
   targetCivId: number
 ): { ok: boolean; active: boolean; message: string } {
@@ -587,16 +588,16 @@ export function toggleClimateAccordBetween(
       message: `Need 42+ Trust with ${target.name} to sign a Climate Accord.`,
     };
   }
-  actor.diplomacyStandings[target.id] = {
-    ...stAB,
+  // Each side's promise is measured from its own carbon on the day it signs (climatePledge.ts).
+  const accordFields = (civ: Civilization): Partial<BilateralStanding> => ({
     climateAccordActive: nextActive,
+    climateAccordSinceTick: nextActive ? (ctx.totalTicks ?? 0) : undefined,
+    climateAccordBaseline: nextActive ? realmNetCarbon(ctx, civ.id) : undefined,
+    climateAccordWarnedTick: undefined,
     ...(nextActive ? {} : { climateAccordCooldown: 12 }),
-  };
-  target.diplomacyStandings[actor.id] = {
-    ...stBA,
-    climateAccordActive: nextActive,
-    ...(nextActive ? {} : { climateAccordCooldown: 12 }),
-  };
+  });
+  actor.diplomacyStandings[target.id] = { ...stAB, ...accordFields(actor) };
+  target.diplomacyStandings[actor.id] = { ...stBA, ...accordFields(target) };
   if (nextActive) {
     adjustBilateralTrust(actor, target, 4, 'Signed Bilateral Climate Accord');
     ctx.addChronicle(
@@ -1011,6 +1012,10 @@ export function stepDiplomacyAndCompetitionTick(
           target -= 4;
           notes.push('-Heavy Emissions');
         }
+        if (brokePromiseLately(viewer.id === a.id ? prevBA : prevAB, ctx.totalTicks ?? 0)) {
+          target -= 12;
+          notes.unshift('-Broken Climate Promise');
+        }
         if (viewer.doctrine === 'peaceful' && subject.doctrine === 'peaceful') {
           target += 6;
           notes.push('+Shared Peace');
@@ -1168,6 +1173,7 @@ export function stepDiplomacyAndCompetitionTick(
         envoyCooldown: nextCooldownAB,
         ...(nextRelicCdAB > 0 ? { relicSwapCooldown: nextRelicCdAB } : {}),
         ...(nextAccordCdAB > 0 ? { climateAccordCooldown: nextAccordCdAB } : {}),
+        ...carryClimateFields(prevAB, climateAccord),
         ...(nextTourCampAB > 0 ? { tourismCampaignTicks: nextTourCampAB } : {}),
         driverSummary: summaryBofA,
         ...(resFriction > 0 ? { resourceFriction: resFriction } : {}),
@@ -1188,6 +1194,7 @@ export function stepDiplomacyAndCompetitionTick(
         envoyCooldown: nextCooldownBA,
         ...(nextRelicCdBA > 0 ? { relicSwapCooldown: nextRelicCdBA } : {}),
         ...(nextAccordCdBA > 0 ? { climateAccordCooldown: nextAccordCdBA } : {}),
+        ...carryClimateFields(prevBA, climateAccord),
         ...(nextTourCampBA > 0 ? { tourismCampaignTicks: nextTourCampBA } : {}),
         driverSummary: summaryAofB,
         ...(resFriction > 0 ? { resourceFriction: resFriction } : {}),

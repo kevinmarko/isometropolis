@@ -7451,17 +7451,16 @@ export function* evaluateCitySystemsSteps(
       seaportsByCiv.get(civ.id) ?? []
     );
     ensureCivSupplyEconomy(civ);
-    refreshExportContracts(civ, ctx.totalTicks);
-    if (opts?.advanceNeighborhoodTick) {
-      const chainOutput = {
-        food: acc.chainFood,
-        timber: acc.chainTimber,
-        steel_auto: acc.chainSteelAuto,
-        clean_tech: acc.chainCleanTech,
-      };
-      const hasPort = seaportExport.activeSeaports > 0 || (civ.seaport?.cargoQuays ?? 0) > 0;
-      stepExportContractsTick(ctx, civ, hasPort, chainOutput);
-    }
+    refreshExportContracts(civ, ctx.totalTicks, (m) => ctx.addChronicle(m, 'urgent', civ.capital ?? undefined));
+    const chainOutput = {
+      food: acc.chainFood,
+      timber: acc.chainTimber,
+      steel_auto: acc.chainSteelAuto,
+      clean_tech: acc.chainCleanTech,
+    };
+    const hasPort = seaportExport.activeSeaports > 0 || (civ.seaport?.cargoQuays ?? 0) > 0;
+    ecoEval.report.exportDesk = { portOpen: hasPort, tick: ctx.totalTicks, output: chainOutput };
+    if (opts?.advanceNeighborhoodTick) stepExportContractsTick(ctx, civ, hasPort, chainOutput);
     const ferryLinesCount = transitLines.filter(
       (l) =>
         isFerryLineOperational(tiles, l, civById) &&

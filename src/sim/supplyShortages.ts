@@ -55,7 +55,7 @@ export interface WaitingBuilding {
 export interface SupplyMarket {
   tiles: Tile[][];
   civ: Pick<Civilization, 'id' | 'era' | 'portImports'> &
-    Partial<Pick<Civilization, 'gold' | 'coal' | 'coalTradePolicy'>>;
+    Partial<Pick<Civilization, 'gold' | 'coal' | 'coalTradePolicy' | 'oil' | 'oilTradePolicy'>>;
   civTiles: readonly Tile[];
   freight: FreightComponents;
   suppliers: ReadonlyMap<CommodityKind, readonly Tile[]>;
@@ -63,9 +63,8 @@ export interface SupplyMarket {
   hubs: readonly HubNode[];
   /** Working ports, which port imports arrive through. */
   ports: readonly Tile[];
-  /** Where reserved coal enters the city, and whether it is doing so now. */
-  coalFeedTile: Tile | undefined;
-  coalFeeding: boolean;
+  /** Where each reserved stockpile would enter the city, and whether it is doing so now. */
+  stock: Partial<Record<CommodityKind, { tile: Tile | undefined; feeding: boolean }>>;
   /** What a building would supply were it finished, open and clear of any blockade. */
   makes: (t: Tile) => readonly CommodityKind[];
 }
@@ -158,6 +157,12 @@ const DEPOSIT_NAME: Partial<Record<ResourceNode, string>> = {
   gold_ore: 'gold-ore deposit',
 };
 
+/** The goods the city can hold in a stockpile, what the panel calls them, and what digs or pumps them. */
+const STOCKPILES: Partial<Record<CommodityKind, { res: 'coal' | 'oil'; button: string; makers: string }>> = {
+  coal_fuel: { res: 'coal', button: 'Coal', makers: 'Coal Mines' },
+  crude_oil: { res: 'oil', button: 'Oil', makers: 'Oil Derricks' },
+};
+
 /** Most actionable first: a road is quicker than a new building. */
 const REASON_ORDER: readonly SupplyShortage['reason'][] = ['not_connected', 'supplier_full', 'too_far', 'no_supplier'];
 
@@ -231,7 +236,8 @@ function risingMaker(m: Search, buyer: Tile, kind: CommodityKind, range: number)
 }
 
 function supplierName(m: SupplyMarket, t: Tile, kind: CommodityKind): string {
-  if (kind === 'coal_fuel' && m.coalFeeding && t === m.coalFeedTile) return `your coal stockpile at ${at(t)}`;
+  const stock = m.stock[kind];
+  if (stock?.feeding && t === stock.tile) return `your ${STOCKPILES[kind]!.res} stockpile at ${at(t)}`;
   return `the ${label(t.structure)} at ${at(t)}`;
 }
 
@@ -262,21 +268,35 @@ function freeDeposit(m: Search, buyer: Tile, node: ResourceNode): Tile | null {
 }
 
 /**
- * A button on the supply panel that would bring this good to the building without building anything: reserved coal, or
- * a port import. Null when neither would reach it.
+ * A button on the supply panel that would bring this good to the building without building anything: reserved coal or
+ * oil, or a port import. Null when neither would reach it.
  */
 function panelSwitch(m: SupplyMarket, buyer: Tile, kind: CommodityKind, range: number): string | null {
   const reaches = (t: Tile): boolean => distance(t, buyer) <= range && m.freight.connected(t, buyer);
-  const exporting = m.civ.coalTradePolicy !== 'reserve' && m.civ.coalTradePolicy !== 'balanced';
-  if (
-    kind === 'coal_fuel' &&
-    exporting &&
-    (m.civ.coal ?? 0) >= 1 &&
-    !m.suppliers.get('coal_fuel')?.length &&
-    m.coalFeedTile &&
-    reaches(m.coalFeedTile)
-  ) {
-    return 'switch Coal to Reserve below, so your stockpiled coal feeds it';
+  const reachesThroughHub = (t: Tile): boolean =>
+    m.hubs.some(
+      (hub) =>
+        hub.remainingCap > 0 &&
+        distance(hub.tile, buyer) <= hub.reach &&
+        distance(t, hub.tile) <= hub.reach &&
+        m.freight.connected(hub.tile, buyer) &&
+        m.freight.connected(t, hub.tile)
+    );
+  const pile = STOCKPILES[kind];
+  if (pile) {
+    const policy = m.civ[`${pile.res}TradePolicy`];
+    const feed = m.stock[kind]?.tile;
+    if (
+      policy !== 'reserve' &&
+      policy !== 'balanced' &&
+      (m.civ[pile.res] ?? 0) >= 1 &&
+      !m.suppliers.get(kind)?.length &&
+      feed &&
+      (m.capacityLeft.get(feed) ?? 1) > 0 &&
+      (reaches(feed) || reachesThroughHub(feed))
+    ) {
+      return `switch ${pile.button} to Reserve below, so your stockpiled ${pile.res} feeds it`;
+    }
   }
   const channel = (Object.keys(PORT_IMPORT_CHANNEL_META) as PortImportChannel[]).find(
     (ch) => PORT_IMPORT_CHANNEL_META[ch].commodity === kind
@@ -400,9 +420,10 @@ function fullFix(m: Search, buyer: Tile, kind: CommodityKind, range: number): st
     }
   }
   const build = withSwitch(m, buyer, kind, range, buildMaker(m, buyer, kind, range, true));
-  if (kind === 'coal_fuel' && m.coalFeeding) {
-    // One mine replaces the stockpile feed and carries less than it did
-    return `Your stockpiled coal only stretches to a few buildings. Build at least two Coal Mines. ${build}`;
+  const pile = STOCKPILES[kind];
+  if (pile && m.stock[kind]?.feeding) {
+    // One mine or derrick replaces the stockpile feed and carries less than it did
+    return `Your stockpiled ${pile.res} only stretches to a few buildings. Build at least two ${pile.makers}. ${build}`;
   }
   return `Every maker of ${GOODS[kind]} that can reach it is already fully booked. ${build}`;
 }
@@ -464,7 +485,11 @@ function emptyFix(m: Search, buyer: Tile, kind: CommodityKind, range: number): s
   }
   if (kind === 'refined_fuel') {
     const dry = m.civTiles.find((t) => t.structure === 'refinery' && isMultiTilePrimary(t) && t.buildProgress >= 100);
-    if (dry) return `Your Oil Refinery at ${at(dry)} has no crude oil. Get oil to it first, and it will make fuel.`;
+    if (dry) {
+      const option = panelSwitch(m, dry, 'crude_oil', range);
+      const or = option ? ` You can ${option.replace(/feeds it$/, 'runs the refinery')}.` : '';
+      return `Your Oil Refinery at ${at(dry)} has no crude oil. Get oil to it first, and it will make fuel.${or}`;
+    }
   }
   if (m.suppliers.get(kind)?.includes(buyer)) {
     return `This ${label(buyer.structure)} is the only maker of ${GOODS[kind]} in your city, and a building cannot supply itself. ${build}`;

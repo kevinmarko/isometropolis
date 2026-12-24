@@ -133,6 +133,11 @@ describe('Supply Chains, Specialized Industry & Export Contracts', () => {
       w.tiles[22][x].structure = 'road';
       w.tiles[22][x].buildProgress = 100;
     }
+    // A quay at each end: only a truck that drives to the port counts toward an export order
+    for (const x of [17, 21]) {
+      w.tiles[22][x].structure = 'cargo_quay';
+      w.tiles[22][x].buildProgress = 100;
+    }
 
     const startGold = civ.gold;
     const truck = w.spawnUnit({

@@ -9,12 +9,14 @@
  * Whether goods can make the trip that way round, and at what cost, stays with the delivery search.
  */
 import type { Civilization, Tile } from '../types.ts';
-import { F_RAMP, FreightNetwork, LAYER_COUNT, areBuildingsDirectlyAdjacent } from './freightNetwork.ts';
+import { F_DRIVE, F_OWNER_OK, F_RAMP, FreightNetwork, LAYER_COUNT, areBuildingsDirectlyAdjacent } from './freightNetwork.ts';
 
 export interface FreightComponents {
   /** The freight groups a building can load onto: none when no road, rail or barge landing serves it. */
   groupsOf(t: Tile): readonly number[];
   connected(a: Tile, b: Tile): boolean;
+  /** The group trucks on street tile `t` belong to, or null when this city's trucks cannot drive there. */
+  roadGroup(t: Tile): number | null;
 }
 
 // One set of arrays for every civ. The groups that last filled them own them; older ones start over if asked again.
@@ -84,6 +86,13 @@ class LazyFreightComponents implements FreightComponents {
       for (let i = 0; i < ga.length; i++) if (gb.includes(ga[i])) return true;
     }
     return areBuildingsDirectlyAdjacent(pa, pb);
+  }
+
+  roadGroup(t: Tile): number | null {
+    const net = this.acquire();
+    const idx = t.y * (this.tiles[0]?.length ?? 0) + t.x;
+    const flags = net.fl(idx, t);
+    return (flags & F_OWNER_OK) !== 0 && (flags & F_DRIVE) !== 0 ? this.groupAt(net, idx) : null;
   }
 
   private primary(t: Tile): Tile {

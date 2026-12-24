@@ -58,6 +58,8 @@ export const HEAVY_TESTS = [
   'src/__tests__/vacancyTurnover.test.ts', // ~60 s: multi-year seeded vacancy runs
   'src/__tests__/industrialNeedsZoning.test.ts', // ~11 s: seeded zoning runs
   'src/__tests__/roadStability.test.ts', // ~60 s: two long tick loops on the player's roads
+  'src/__tests__/draftStageFidelity.test.ts', // ~30 s: builds and compares two worlds per case
+  'src/__tests__/draftToBlueprint.test.ts', // ~12 s: sketch, save, stamp and compare worlds
   'src/__tests__/simulation_expansion.test.ts', // ~11 s
   'src/__tests__/territoryRecalcEquivalence.test.ts', // ~13 s: showcase city stepped twice (old / new territory recalc)
   'src/__tests__/expansionFeatures.test.ts', // ~10 s
@@ -150,6 +152,9 @@ export const HEAVY_TESTS = [
   'src/__tests__/huntingHerd.test.ts', // ~30 s: ~23 s of it is two worlds stepped 100 world ticks (the rng twin), the rest small woodlands [feat-resource-deposits-fish-game]
   'src/__tests__/hunterUnit.test.ts', // ~22 s: four spawner runs over real world ticks, plus a 400-tick hunting rate run and small woodlands [feat-resource-deposits-fish-game]
   'src/__tests__/seaLevelPace.test.ts', // ~10 s: a dozen and a half small worlds, saves and a scenario start
+  'src/__tests__/oilReserveFeed.test.ts', // ~8 s on a busy container: small worlds stepped whole world ticks, plus saves
+  'src/__tests__/exportContractsPort.test.ts', // ~8 s on a busy container: small port worlds stepped whole world ticks, plus saves
+  'src/__tests__/climateDiplomacyAi.test.ts', // ~7-11 s: 21 tests, each on a fresh world
 ];
 
 const ALL_TESTS = ['src/**/*.test.ts'];

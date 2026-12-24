@@ -1324,6 +1324,7 @@ export interface CivicDilemma {
     | 'campaign_plank'
     | 'mandate_perk'
     | 'confidence_vote'
+    | 'climate_offer'
     | CouncilCrisisKind;
   title: string;
   description: string;
@@ -1358,6 +1359,17 @@ export interface BilateralStanding {
   relicSwapCooldown?: number;
   /** (saved) Ticks remaining before signing a new Climate Accord after cancelling one. */
   climateAccordCooldown?: number;
+  /** (saved) Tick this side signed the Climate Accord, and its own net carbon then: what its promise is measured from. */
+  climateAccordSinceTick?: number;
+  climateAccordBaseline?: number;
+  /** (saved) Tick this side was warned that it is over its promise. Gone once it is back under. */
+  climateAccordWarnedTick?: number;
+  /** (saved) Tick this side last lost an accord by not keeping its promise. */
+  climateAccordBrokenTick?: number;
+  /** (saved) Tick this computer-run side last offered the other an accord. */
+  climateOfferTick?: number;
+  /** (saved) Tick this computer-run side last decided how to answer the other's Carbon Tariff. */
+  carbonTariffAnswerTick?: number;
   /** (saved) Player-declared bilateral Trade Embargo cutting trade and tourism exchange. */
   playerEmbargoActive?: boolean;
   /** (derived) True when a living rival is actively contesting your tourism share. */
@@ -2466,6 +2478,8 @@ export interface BusinessEcosystemReport {
   waitingBuildingCount?: number;
   /** Extra goods the trade links add to the city's output, as the city evaluation counted them. */
   b2bGoodsBonus?: number;
+  /** What the export order board shows: whether a port is working, what each industry makes, and the tick it was read. */
+  exportDesk?: { portOpen: boolean; tick: number; output: Partial<Record<SupplyChainId, number>> };
   sectors: BusinessSectorStats;
   commodityFlows: BusinessSupplyEdgeSummary[];
   buildingNotes: Record<string, string>;
@@ -2903,10 +2917,13 @@ export interface PortImportConfig {
   oil?: boolean;
 }
 
+/** An order fills from an industry's output, or ships from the coal or crude stockpile. */
+export type ExportContractKind = SupplyChainId | 'coal' | 'oil';
+
 export interface ExportContract {
   id: string;
   title: string;
-  chain: SupplyChainId;
+  chain: ExportContractKind;
   commodity: CommodityKind;
   targetUnits: number;
   deliveredUnits: number;
@@ -2914,6 +2931,8 @@ export interface ExportContract {
   tariffPerUnit: number;
   startedTick?: number;
   deadlineTick?: number;
+  /** (saved) Gold lost if the order is missed or cancelled. Absent means 0: orders from older saves cost nothing. */
+  penaltyGold?: number;
   status: 'available' | 'active' | 'completed' | 'expired';
 }
 
@@ -3099,6 +3118,12 @@ export interface DraftPlanItem {
   casinoTheme?: CasinoTheme;
   brushSize?: number;
   corridorPlan?: DraftCorridorSpec;
+  /**
+   * (saved) A whole blueprint staged as one piece, with its top-left corner on `origin` (which may be off the map by
+   * a little, like a Stamp). Such an item has tool 'inspect', so a build of the game without this field drops it
+   * instead of misreading it. `tiles` lists the map tiles it places on; on load they are worked out again.
+   */
+  stamp?: { blueprint: import('./sim/blueprints.ts').Blueprint; origin: Coord };
 }
 
 /** (saved) Unpaid ghost master-plan that players sketch and commit in one click once funds are ready. */

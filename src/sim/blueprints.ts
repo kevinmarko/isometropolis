@@ -1203,7 +1203,8 @@ function checkItem(w: WorldState, item: StampItem, civId: number): StampItemChec
   }
 
   if (item.kind === 'rail') {
-    if (t0.structure === 'rail_track' || t0.structure === 'rail_bridge') return fine(ZERO_COST, true);
+    // A level crossing is a road tile that already has its track.
+    if (t0.structure === 'rail_track' || t0.structure === 'rail_bridge' || t0.hasRailCrossing) return fine(ZERO_COST, true);
     if (!isEmptyStructure(t0)) return blocked(OCCUPIED_MSG);
     const preview = withToolSetup(w, item.setup, () => w.previewToolDetails('civ_rail', item.applyCoords));
     if (preview.validTiles <= 0) return blocked('Rail track cannot be laid here.');
@@ -1351,6 +1352,7 @@ export function applyStamp(
     blockedReasons: v?.blockedReasons ?? [],
     spent: ZERO_COST,
   });
+  world.finishWorldTick(); // check and charge against a whole city, never half a tick
   const v = validateStamp(world, bp, origin, civId);
   if (v.okTiles === 0) return refuse(v.reason ?? 'Nothing can be built here.', v);
   if (opts.requireAll && v.blockedTiles > 0) {
@@ -1383,6 +1385,11 @@ export function applyStamp(
       if (g) g.push(it);
       else groups.set(key, [it]);
     }
+    // Roads already there that only get wider count as built too, once their level has gone up.
+    const freshRoads = new Set(fresh);
+    const widenOnly = roads
+      .filter((it) => !freshRoads.has(it))
+      .map((it) => ({ tile: world.tiles[it.tiles[0].y][it.tiles[0].x], from: world.tiles[it.tiles[0].y][it.tiles[0].x].level }));
     for (const g of groups.values()) {
       placed += run('civ_road', g[0].setup, g.map((it) => it.applyCoords[0]));
     }
@@ -1404,6 +1411,7 @@ export function applyStamp(
       }
       if (progressed === 0) break;
     }
+    placed += widenOnly.filter((w) => w.tile.level > w.from).length;
     // One-way streets and bridges need the direction they ran in, which a lone click cannot know.
     for (const it of roads) {
       const t = world.tiles[it.tiles[0].y][it.tiles[0].x];

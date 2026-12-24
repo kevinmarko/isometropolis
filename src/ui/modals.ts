@@ -16,6 +16,8 @@ import {
   refreshCampaignPledgeOffer,
 } from '../sim/mayor.ts';
 import { mayorElectionCardHtml, pledgeLineHtml } from './electionNotices.ts';
+import { climateOfferFrom } from '../sim/climateDiplomacy.ts';
+import { accordButton, climateCardHtml } from './climateAccordView.ts';
 import { climateCauseLines, getSeaLevelSurgeProfile, stepSeaLevelTick } from '../sim/seaLevel.ts';
 import { findRailRoute } from '../sim/railRouting.ts';
 import { isNavigableWater } from '../sim/maritime.ts';
@@ -206,6 +208,7 @@ import { evaluateSpatialSupplyChain } from '../sim/supplyChain.ts';
 import {
   acceptExportContract,
   cancelExportContract,
+  hasExportPort,
   type PortImportChannel,
 } from '../sim/exportContracts.ts';
 import { renderSupplyChain } from './supplyChainView.ts';
@@ -1593,7 +1596,8 @@ export class ModalsController {
       if (acceptContractBtn?.dataset.acceptContract) {
         const state = this.deps.getState();
         const chosen = state.getChosenCiv();
-        if (acceptExportContract(chosen, acceptContractBtn.dataset.acceptContract, state.totalTicks)) {
+        const id = acceptContractBtn.dataset.acceptContract;
+        if (acceptExportContract(chosen, id, state.totalTicks, hasExportPort(chosen))) {
           this.renderCityHall();
           this.deps.onStateMutated('Accepted new Export Contract.');
         }
@@ -1604,9 +1608,11 @@ export class ModalsController {
       if (cancelContractBtn?.dataset.cancelContract) {
         const state = this.deps.getState();
         const chosen = state.getChosenCiv();
+        const goldBefore = chosen.gold;
         if (cancelExportContract(chosen, cancelContractBtn.dataset.cancelContract)) {
           this.renderCityHall();
-          this.deps.onStateMutated('Cancelled Export Contract.');
+          const paid = Math.round(goldBefore - chosen.gold);
+          this.deps.onStateMutated(`Cancelled Export Contract.${paid > 0 ? ` You paid ${paid} gold.` : ''}`);
         }
         return;
       }
@@ -1802,6 +1808,13 @@ export class ModalsController {
         if (!state.pendingDilemmas.some((d) => d.id === dilemmaId) && /^(campaign_plank|mandate_perk):/.test(dilemmaId)) {
           this.activeDilemmaId = null;
           const msg = 'The ballot has closed, so that choice is no longer open.';
+          if (this.deps.onUiFeedback) this.deps.onUiFeedback(msg, 'alert');
+          else this.deps.onStateMutated(msg, 'click');
+          return;
+        }
+        if (!state.pendingDilemmas.some((d) => d.id === dilemmaId) && dilemmaId.startsWith('climate_offer:')) {
+          this.activeDilemmaId = null;
+          const msg = 'That climate offer has lapsed. You can still propose an accord yourself.';
           if (this.deps.onUiFeedback) this.deps.onUiFeedback(msg, 'alert');
           else this.deps.onStateMutated(msg, 'click');
           return;
@@ -2038,6 +2051,9 @@ export class ModalsController {
     if (dilemma.kind === 'campaign_plank') {
       this.dilemmaChoices.innerHTML +=
         '<button type="button" class="dilemma-choice-btn" data-dilemma-later="1"><strong>Not now</strong><span>Decide later from the Mayor card in City Hall. The offer closes at the ballot.</span></button>';
+    } else if (dilemma.kind === 'climate_offer') {
+      this.dilemmaChoices.innerHTML +=
+        '<button type="button" class="dilemma-choice-btn" data-dilemma-later="1"><strong>Not now</strong><span>Decide later from its card under Rival Civilizations. The offer lapses if you wait too long.</span></button>';
     }
   }
 
@@ -2110,6 +2126,16 @@ export class ModalsController {
     this.renderCityHall();
     this.applyCityHallTabVisibility();
     if (!this.cityDialog.open) this.cityDialog.showModal();
+  }
+
+  /** A station's "Manage line": City Hall on the Transit tab, scrolled to that line's card with the keyboard on it. */
+  public openAerialLine(lineId: string): void {
+    this.openCityHall();
+    this.selectCityHallTab('transit');
+    const safeId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(lineId) : lineId.replace(/["\\]/g, '\\$&');
+    const card = this.cityTransitBody?.querySelector<HTMLElement>(`[data-aerial-card="${safeId}"]`);
+    card?.scrollIntoView?.({ block: 'center' });
+    card?.focus({ preventScroll: true });
   }
 
   public renderCityHall(): void {
@@ -2294,6 +2320,7 @@ export class ModalsController {
           arr.push(cl);
         }
       }
+      const civAerial = (state.aerialLines ?? []).filter((a) => a.ownerCivId === chosen.id);
       const linesHtml =
         civLines.length > 0
           ? `<div class="regional-grid" style="max-height:420px;overflow-y:auto;">${civLines
@@ -2393,8 +2420,9 @@ export class ModalsController {
                 </div>`;
               })
               .join('')}</div>`
-          : '<p class="city-subhint">No active transit lines for this realm yet.</p>';
-      const civAerial = (state.aerialLines ?? []).filter((a) => a.ownerCivId === chosen.id);
+          : civAerial.length > 0
+            ? '<p class="city-subhint">No bus, tram, rail or ferry lines yet. Your aerial lines are below.</p>'
+            : '<p class="city-subhint">No active transit lines for this realm yet.</p>';
       const aerialHtml =
         civAerial.length > 0
           ? `<div class="regional-card" style="margin-top:8px;">
@@ -2437,7 +2465,7 @@ export class ModalsController {
                       capLv < MAX_TRANSIT_CAPACITY_LEVEL
                         ? `<button type="button" class="mini-btn" data-aerial-op="cap-upgrade" data-line-id="${esc(al.id)}" ${capDis ? 'disabled' : ''} title="Upgrade cabin haul capacity (${capCost}🪙)">⬆️ Cap Lv.${capLv + 1} (${capCost}🪙)</button>`
                         : `<span class="insp-k">★ Max Cap</span>`;
-                    return `<div class="regional-card" style="padding:6px 8px;">
+                    return `<div class="regional-card aerial-line-card" data-aerial-card="${esc(al.id)}" tabindex="-1" style="padding:6px 8px;">
                       <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
                         <strong><span class="civ-dot" style="background:${safeColor}"></span>${icon} ${esc(al.name || spec.label)}</strong>
                         <span class="insp-k">${esc(spec.label)} (${al.from.x},${al.from.y}) → (${al.to.x},${al.to.y}) · Every ${al.headwayMin ?? 0}m · ${al.riders ?? 0} riders · ${al.dailyTourists ?? 0} tourists · ${al.peakLoadPct ?? 0}% load · Net ${netStr}${al.overcrowded ? ' · ⚠️ Crowded' : ''}${termBadge}${windBadge}${destNames}</span>
@@ -4188,7 +4216,7 @@ export class ModalsController {
               ${standing.borderSmogSpillover > 0 ? ` · 💨 Smog Spillover: ${standing.borderSmogSpillover}` : ''}
               ${(standing.resourceFriction ?? 0) > 0 ? ` · <span style="color:#fbbf24">⛏️ Contested Resources: -${standing.resourceFriction}</span>` : ''}
               ${standing.resourceLeverage ? ` · <span style="color:#38bdf8">🔗 ${esc(standing.resourceLeverage)}</span>` : ''}
-            </div>`
+            </div>${climateCardHtml(state, chosen, civ)}`
           : '';
         const compBadge = civComp
           ? ` · Rank #${civComp.rank} (${civComp.tourismSharePct}% Visitors · Tax ${civ.taxRate ?? 9}%)`
@@ -4260,22 +4288,7 @@ export class ModalsController {
                   <button type="button" class="${standing?.sanctionActive ? 'danger-action-btn' : 'secondary-btn'}" data-sanction-civ="${civ.id}">🚫 ${standing?.sanctionActive ? 'Lift Sanction' : 'Trade Sanction'}</button>
                   ${(() => {
                     const accordActive = Boolean(standing?.climateAccordActive);
-                    const accordCd = standing?.climateAccordCooldown ?? 0;
-                    const lowTrustAccord = !accordActive && (standing?.trust ?? 50) < 42;
-                    const accordDis = rel === 'war' || (!accordActive && (accordCd > 0 || lowTrustAccord));
-                    const accordTitle =
-                      rel === 'war'
-                        ? 'Cannot sign a Climate Accord during war'
-                        : !accordActive && accordCd > 0
-                          ? `Climate Accord cooldown (${accordCd}t left)`
-                          : lowTrustAccord
-                            ? 'Need 42+ Trust to sign Climate Accord'
-                            : 'Sign bilateral Climate Accord (42+ Trust: -15% emissions, +8% trade)';
-                    const accordLbl = accordActive
-                      ? 'Climate Accord ✓'
-                      : accordCd > 0
-                        ? `Climate Accord (${accordCd}t)`
-                        : 'Climate Accord';
+                    const accord = accordButton(state, chosen, civ);
                     const actorNet = state.seaLevelReport?.byCiv?.[chosen.id]?.netCarbonPerTick ?? 0;
                     const targetNet = state.seaLevelReport?.byCiv?.[civ.id]?.netCarbonPerTick ?? 0;
                     // The same rule the world tick and the economy panel pay by
@@ -4314,7 +4327,7 @@ export class ModalsController {
                             : lowTrustSwap
                               ? 'Need 35+ Trust for Cultural Relic Swap'
                               : `Choose which relics to trade with ${esc(civ.name)} (${theirArts.length} held · 25🪙 envoy · +4 Trust)`;
-                    return `<button type="button" class="${accordActive ? 'primary-btn' : 'secondary-btn'}" data-climate-accord="${civ.id}" ${accordDis ? 'disabled' : ''} title="${esc(accordTitle)}">🌿 ${accordLbl}</button>
+                    return `<button type="button" class="${accordActive ? 'primary-btn' : 'secondary-btn'}" data-climate-accord="${civ.id}" ${accord.disabled ? 'disabled' : ''} title="${esc(accord.title)}">🌿 ${accord.label}</button>
                       <button type="button" class="${standing?.carbonTariffActive ? 'danger-action-btn' : 'secondary-btn'}" data-carbon-tariff="${civ.id}" title="${esc(tariffTitle)}"${tariffBlocked ? ' disabled' : ''}>🏭 ${tariffOn ? 'Lift Tariff' : 'Carbon Tariff'} (${tariffWorth})</button>
                       <button type="button" class="secondary-btn" data-relic-swap="${civ.id}" ${swapDis ? 'disabled' : ''} title="${swapTitle}">🏺 ${swapCd > 0 ? `Relic Swap (${swapCd}t)` : `Relic Swap (25🪙 · ${theirArts.length})`}</button>
                       <button type="button" class="${standing?.playerEmbargoActive ? 'danger-action-btn' : 'secondary-btn'}" data-player-embargo="${civ.id}" title="Explicit bilateral Trade Embargo (-65% route value, suspends new Trade Pacts)">⛔ ${standing?.playerEmbargoActive ? 'Lift Embargo' : 'Trade Embargo'}</button>
@@ -4846,6 +4859,15 @@ export class ModalsController {
           this.deps.onStateMutated(res.message, 'click');
         }
         this.renderPantheon();
+      });
+    });
+
+    this.pantheonBody.querySelectorAll<HTMLButtonElement>('[data-climate-offer]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const offer = climateOfferFrom(state, Number(btn.dataset.climateOffer));
+        if (!offer) return this.renderPantheon();
+        this.pantheonDialog.close();
+        this.openDilemma(offer);
       });
     });
 
