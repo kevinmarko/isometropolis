@@ -42,6 +42,7 @@ import {
   applyHydroImpoundment,
   canPlaceHydroDamAt,
   drainHydroReservoir,
+  recomputeAllHydroReservoirs,
   resolveHydroDamRot,
 } from './hydro.ts';
 export { PACKED_TILE_BYTES, PACKED_RESOURCE_BYTE, PACKED_RESOURCE_SHIFT };
@@ -2309,13 +2310,15 @@ export class WorldState implements WorldContext {
     x: number,
     y: number,
     leaveRuins = false,
-    preserveCanalOpt: boolean | { preserveCanal?: boolean } = false
+    preserveCanalOpt: boolean | { preserveCanal?: boolean; skipHydroDrain?: boolean } = false
   ): void {
     if (!inBounds(x, y)) return;
     const t = this.tiles[y][x];
     if (t.structure === 'none') return;
     const preserveCanal =
       typeof preserveCanalOpt === 'boolean' ? preserveCanalOpt : Boolean(preserveCanalOpt?.preserveCanal);
+    const skipHydroDrain =
+      typeof preserveCanalOpt === 'object' && preserveCanalOpt !== null && Boolean(preserveCanalOpt.skipHydroDrain);
     if (isCuratableLandmark(t.structure) && t.ownerCivId !== null) {
       const anchorX = t.multiTileOrigin?.x ?? x;
       const anchorY = t.multiTileOrigin?.y ?? y;
@@ -2331,16 +2334,19 @@ export class WorldState implements WorldContext {
           if (cell) {
             cell.multiTileOrigin = null;
             cell.multiTileSize = null;
-            this.destroyStructureAt(ox + dx, oy + dy, leaveRuins, preserveCanal);
+            this.destroyStructureAt(ox + dx, oy + dy, leaveRuins, {
+              preserveCanal,
+              skipHydroDrain: wasHydroDam || skipHydroDrain,
+            });
           }
         }
       }
-      if (wasHydroDam) {
+      if (wasHydroDam && !skipHydroDrain) {
         drainHydroReservoir(this, ox, oy);
       }
       return;
     }
-    const wasSingleHydroDam = t.structure === 'hydro_dam';
+    const wasSingleHydroDam = t.structure === 'hydro_dam' && !skipHydroDrain;
     if (t.structure === 'wonder' && t.ownerCivId !== null) {
       const c = this.getCiv(t.ownerCivId);
       if (c) c.wonderBuilt = false;
@@ -2887,6 +2893,7 @@ export class WorldState implements WorldContext {
       this.activeDistrictId = null;
     }
     recalculateTerritories(this);
+    recomputeAllHydroReservoirs(this);
     evaluateCitySystems(this);
     this.recalculatePopAndCap();
     const TRADE_STRUCTS = new Set<string>([
@@ -7085,6 +7092,7 @@ export class WorldState implements WorldContext {
       const { changed } = applyTerraformTool(this, tool, coords);
       if (changed > 0) {
         this.spendFaith(def.faithCost);
+        recomputeAllHydroReservoirs(this);
         this.markAllRenderDirty();
         recalculateTerritories(this);
         this.recalculatePopAndCap();
@@ -7851,9 +7859,11 @@ export class WorldState implements WorldContext {
             }
           }
         }
+        let overwroteReservoir = false;
         for (let dy = 0; dy < mh; dy++) {
           for (let dx = 0; dx < mw; dx++) {
             const cell = this.tiles[oy + dy][ox + dx];
+            if (cell.reservoirDamKey !== undefined) overwroteReservoir = true;
             if (cell.terrain === 'forest' && st !== 'lumber_camp' && !keepTerrain) cell.terrain = 'grass';
             cell.ownerCivId = chosen.id;
             cell.structure = st;
@@ -7902,6 +7912,8 @@ export class WorldState implements WorldContext {
         }
         if (st === 'hydro_dam') {
           applyHydroImpoundment(this, ox, oy);
+        } else if (overwroteReservoir) {
+          recomputeAllHydroReservoirs(this);
         }
         if (st === 'wonder') chosen.wonderBuilt = true;
         if (faithNeed > 0) this.spendFaith(faithNeed);
@@ -7966,6 +7978,7 @@ export class WorldState implements WorldContext {
       let activeBridgeGroupId: number | null = null;
       const newlyPlacedRoads: Coord[] = [];
       let overwroteBuildingOrPad = false;
+      let overwroteReservoirTile = false;
       let lostLargerTerrRadius = false;
       const touchedCoords: Coord[] = [];
       const newlyPlacedAnchorKeys = new Set<number>();
@@ -8185,6 +8198,12 @@ export class WorldState implements WorldContext {
           const prevBridgeGroupId = t.bridgeGroupId;
           notePreDecree(t, 1);
           const { preservedPipe, preservedSubwayStation, preservedElevatedDeck } = this.clearCellForOverwrite(t.x, t.y);
+          if (t.reservoirDamKey !== undefined) {
+            overwroteReservoirTile = true;
+            t.reservoirDepth = undefined;
+            t.reservoirWaterY = undefined;
+            t.reservoirDamKey = undefined;
+          }
           if (t.terrain === 'forest') {
             t.terrain = 'grass';
           }
@@ -8322,6 +8341,12 @@ export class WorldState implements WorldContext {
         const wasCanal = (t.structure === 'canal' || Boolean(t.underCanal)) && t.elevation >= 1;
         notePreDecree(t, st === 'drawbridge' ? 2 : 1);
         const { preservedPipe, preservedSubwayStation, preservedElevatedDeck } = this.clearCellForOverwrite(t.x, t.y);
+        if (t.reservoirDamKey !== undefined) {
+          overwroteReservoirTile = true;
+          t.reservoirDepth = undefined;
+          t.reservoirWaterY = undefined;
+          t.reservoirDamKey = undefined;
+        }
         if (t.terrain === 'forest' && st !== 'lumber_camp') {
           t.terrain = 'grass';
         }
@@ -8510,6 +8535,9 @@ export class WorldState implements WorldContext {
             color: '#fde047',
             label: def.shortLabel,
           });
+        }
+        if (overwroteReservoirTile) {
+          recomputeAllHydroReservoirs(this);
         }
         const isFastTool =
           (tool === 'civ_road' && this.activeRoadStyle !== 'highway') || tool === 'civ_rail';

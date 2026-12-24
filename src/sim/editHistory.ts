@@ -48,6 +48,10 @@ const DERIVED_TILE_KEYS: ReadonlySet<string> = new Set([
   'bottleneckDelaySec',
   'parkingOccupancyPct',
   'stockout',
+  // [feat-hydro-dam] Derived from placed hydro_dam structures via recomputeAllHydroReservoirs
+  'reservoirDepth',
+  'reservoirWaterY',
+  'reservoirDamKey',
 ]);
 
 /** TransitLine fields recomputed every evaluateCitySystems pass; excluded from structural line diffs. */

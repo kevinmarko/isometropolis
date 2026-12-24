@@ -331,6 +331,92 @@ describe('Upland Impounding Hydroelectric Dam (hydro_dam)', () => {
     expect(recomputeAllHydroReservoirs(loaded)).toBe(0);
   });
 
+  it('recomputes reservoirs immediately across distance 1..7 on Undo/Redo (place->undo, bulldoze->undo) and paused 1x1/terraform edits', () => {
+    const world = createFlatWorld(2, 'grass');
+    // Carve a long narrow 2-wide, 7-tile-deep canyon so impounded tiles reach BFS distance 5..7
+    // (beyond territoryRadius = 4 edit-history scope!).
+    carveUplandValley(world, 30, 30, { damElev: 2, downElev: 1, valleyWidth: 2, valleyLength: 7 });
+    const civ = world.getChosenCiv();
+
+    // 1) Place hydro_dam via applyToolToTiles (records edit history) while paused
+    world.activeDecreeRotation = 0;
+    world.activeDecreeRotationManual = true;
+    const placeRes = world.applyToolToTiles('civ_hydro_dam', [
+      { x: 30, y: 30 },
+      { x: 31, y: 30 },
+      { x: 30, y: 31 },
+      { x: 31, y: 31 },
+    ]);
+    expect(placeRes.appliedCount).toBe(1);
+
+    const impAfterPlace = computeHydroImpoundment(world.tiles, 30, 30, 0);
+    // Verify we actually have impounded tiles at distance >= 5 (y <= 25)
+    expect(impAfterPlace.tiles.some((s) => s.y <= 24)).toBe(true);
+    const mwAfterPlace = powerSourceCapacityMw(world, civ, world.tiles[30][30]);
+    expect(mwAfterPlace).toBeGreaterThan(500);
+    for (const s of impAfterPlace.tiles) {
+      expect(world.tiles[s.y][s.x].reservoirDepth).toBe(s.depth);
+      expect(world.tiles[s.y][s.x].reservoirDamKey).toBe('30,30');
+    }
+
+    // 2) Undo placement while paused -> EVERY tile including distance 5..7 drains immediately!
+    const undoPlace = world.undo();
+    expect(undoPlace.restored).toBe(true);
+    expect(world.tiles[30][30].structure).toBe('none');
+    for (const s of impAfterPlace.tiles) {
+      expect(world.tiles[s.y][s.x].reservoirDepth).toBeUndefined();
+      expect(world.tiles[s.y][s.x].reservoirWaterY).toBeUndefined();
+      expect(world.tiles[s.y][s.x].reservoirDamKey).toBeUndefined();
+    }
+
+    // 3) Redo placement while paused -> full reservoir & MW restored immediately!
+    const redoPlace = world.redo();
+    expect(redoPlace.restored).toBe(true);
+    expect(world.tiles[30][30].structure).toBe('hydro_dam');
+    for (const s of impAfterPlace.tiles) {
+      expect(world.tiles[s.y][s.x].reservoirDepth).toBe(s.depth);
+      expect(world.tiles[s.y][s.x].reservoirDamKey).toBe('30,30');
+    }
+    expect(powerSourceCapacityMw(world, civ, world.tiles[30][30])).toBe(mwAfterPlace);
+
+    // 4) Bulldoze via smite_clear while paused -> drains all tiles, then Undo -> restores full reservoir & MW immediately!
+    const clearRes = world.applyToolToTiles('smite_clear', [{ x: 30, y: 30 }]);
+    expect(clearRes.appliedCount).toBeGreaterThan(0);
+    expect(world.tiles[30][30].structure).toBe('none');
+    for (const s of impAfterPlace.tiles) {
+      expect(world.tiles[s.y][s.x].reservoirDepth).toBeUndefined();
+      expect(world.tiles[s.y][s.x].reservoirDamKey).toBeUndefined();
+    }
+
+    const undoClear = world.undo();
+    expect(undoClear.restored).toBe(true);
+    expect(world.tiles[30][30].structure).toBe('hydro_dam');
+    for (const s of impAfterPlace.tiles) {
+      expect(world.tiles[s.y][s.x].reservoirDepth).toBe(s.depth);
+      expect(world.tiles[s.y][s.x].reservoirDamKey).toBe('30,30');
+    }
+    expect(powerSourceCapacityMw(world, civ, world.tiles[30][30])).toBe(mwAfterPlace);
+
+    // 5) Paused 1x1 placement on an impounded tile immediately clears/recomputes reservoir without waiting for a tick
+    const midTile = impAfterPlace.tiles.find((s) => s.y === 28)!;
+    expect(world.tiles[midTile.y][midTile.x].reservoirDepth).toBeGreaterThan(0);
+    const buildHouseRes = world.applyToolToTiles('civ_house', [{ x: midTile.x, y: midTile.y }]);
+    expect(buildHouseRes.appliedCount).toBe(1);
+    expect(world.tiles[midTile.y][midTile.x].reservoirDepth).toBeUndefined();
+    expect(world.tiles[midTile.y][midTile.x].reservoirDamKey).toBeUndefined();
+
+    // 6) Paused terraform (raising a ridge across y=28 inside the canyon) immediately drains y<=28!
+    world.undo(); // remove house
+    const raiseRes = world.applyToolToTiles('raise_land', [
+      { x: 30, y: 28 },
+      { x: 31, y: 28 },
+    ]);
+    expect(raiseRes.appliedCount).toBeGreaterThan(0);
+    expect(world.tiles[29][30].reservoirDepth).toBeGreaterThan(0);
+    expect(world.tiles[28][30].reservoirDepth).toBeUndefined();
+    expect(world.tiles[27][30].reservoirDepth).toBeUndefined();
+  });
+
   it('changes tileSig when reservoirDepth changes so terrain/water chunks redraw cleanly', () => {
     const world = createFlatWorld(2, 'grass');
     const t = world.tiles[25][25];
