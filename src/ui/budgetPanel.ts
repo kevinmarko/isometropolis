@@ -321,6 +321,7 @@ function tradeHtml(state: WorldState, opts?: FoldOpts): string {
   if (!m || !usesCityMarket(state, civ)) return '';
   const ramp = marketRamp(state, civ);
   const paid = Math.round((1 - ramp * (1 - shopIncomeMult(m.spending, m.shopCapacity))) * 100);
+  const later = Math.round(shopIncomeMult(m.spending, m.shopCapacity) * 100);
   const crowd = m.shopCapacity <= 0 ? Infinity : m.spending / m.shopCapacity;
   const shops =
     m.shopCapacity <= 0
@@ -329,7 +330,7 @@ function tradeHtml(state: WorldState, opts?: FoldOpts): string {
         ? 'Shops are packed. There are customers for more of them.'
         : crowd >= 0.9
           ? 'There are about enough shops for the customers.'
-          : `There are more shops than customers, so each earns about ${paid}% of its normal takings. Bring in residents, jobs or visitors before adding more.`;
+          : `There are more shops than customers, and each earns about ${paid}% of its normal takings${paid > later ? `, on the way down to ${later}%` : ''}. Bring in residents, jobs or visitors before adding more.`;
   const work =
     m.employedPct >= 90
       ? `${m.employedPct}% of workers have a job, so people pay full taxes and spend freely.`

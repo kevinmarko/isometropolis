@@ -5922,13 +5922,19 @@ export function computeCityAttractiveness(
     return focus ? { focus, problem: kind } : {};
   };
 
-  if (civ.food < 18 || econ.netFoodPerTick < 0.8) {
+  // Overflowing stores are no shortage: the card comes back once the surplus has been sold or has spoiled.
+  const storesFull = econ.marketFoodSoldPerTick > 0 || econ.marketFoodSpoiledPerTick > 0;
+  const foodBought = econ.marketFoodBoughtPerTick;
+  if (civ.food < 18 || (econ.netFoodPerTick < 0.8 && !storesFull)) {
     recommendations.push({
       id: 'food',
       priority: 'critical',
       icon: '🌾',
-      headline: civ.food < 12 ? 'Food Reserves Critical!' : `Tight Food (${econ.netFoodPerTick >= 0 ? '+' : ''}${econ.netFoodPerTick.toFixed(1)}/t)`,
-      detail: 'Build Wheat Farms (and a Granary nearby) so incoming families have steady food.',
+      headline: civ.food < 12 ? 'Food Reserves Critical!' : `${foodBought > 0 ? 'Farms Fall Short' : 'Tight Food'} (${econ.netFoodPerTick >= 0 ? '+' : ''}${econ.netFoodPerTick.toFixed(1)}/t)`,
+      detail:
+        foodBought > 0
+          ? `The city is buying ${foodBought.toFixed(1)} food a tick with gold. Build Wheat Farms (and a Granary nearby) to stop paying for it.`
+          : 'Build Wheat Farms (and a Granary nearby) so incoming families have steady food.',
       toolId: 'civ_farm',
       buttonLabel: '🌾 Build Farm',
     });

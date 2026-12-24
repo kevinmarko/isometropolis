@@ -41,6 +41,11 @@ export function foodNetWithSources(econ: FoodRates): number {
   return Math.round((econ.netFoodPerTick + fishing + hunting + market) * 10) / 10 || 0;
 }
 
+/** True while the market sells food or lets it spoil: the stores are full, so a falling stock is no shortage. */
+export function foodStoresFull(econ: MarketFood): boolean {
+  return landed(econ.marketFoodSoldPerTick) > 0 || landed(econ.marketFoodSpoiledPerTick) > 0;
+}
+
 /** Tooltip lines for what the city market did with food last tick (sim/cityMarket.ts). None when it did nothing. */
 export function foodMarketLines(econ: MarketFood): string[] {
   const lines: string[] = [];
@@ -98,7 +103,7 @@ function foodNetNote(econ: Pick<EconomyBreakdown, 'fishingPerTick' | 'huntingPer
  */
 export function foodChipTitle(econ: FoodTitleEconomy, docksNearShoals: number, lodges: number): string {
   const net = foodNetWithSources(econ);
-  const first = `Net ${net >= 0 ? '+' : ''}${net.toFixed(1)}/t (Harvest +${econ.foodPerTick.toFixed(1)}/t · Eaten -${econ.foodConsumedPerTick.toFixed(1)}/t${foodNetNote(econ)})`;
+  const first = `Net ${net >= 0 ? '+' : ''}${net.toFixed(1)}/t (Harvest +${econ.foodPerTick.toFixed(1)}/t · Eaten -${econ.foodConsumedPerTick.toFixed(1)}/t${foodNetNote(econ)}${foodMarketLines(econ).length > 0 ? ', plus trade below' : ''})`;
   return [first, ...foodSourceLines(econ, docksNearShoals, lodges), ...foodMarketLines(econ)].join('\n');
 }
 

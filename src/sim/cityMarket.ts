@@ -207,7 +207,7 @@ export function normalizeCityMarket(raw: unknown): CityMarket | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
   const r = raw as Partial<Record<keyof CityMarket, unknown>>;
   if (typeof r.startTick !== 'number' || !Number.isFinite(r.startTick)) return undefined;
-  const num = (v: unknown, hi = 1e9): number => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, 0, hi) : 0);
+  const num = (v: unknown, hi = 1e6): number => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, 0, hi) : 0);
   const bought = (r.bought && typeof r.bought === 'object' ? r.bought : {}) as Record<string, unknown>;
   // Last tick's report is kept, so a paused game shows the same budget after a load as before it.
   return {

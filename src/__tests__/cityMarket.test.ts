@@ -22,13 +22,13 @@ import {
   wageFactor,
   wantedMarkets,
 } from '../sim/cityMarket.ts';
-import { computeEconomyBreakdown } from '../sim/civAi.ts';
+import { computeCityAttractiveness, computeEconomyBreakdown } from '../sim/civAi.ts';
 import { evaluateCitySystems } from '../sim/citySystems.ts';
 import { WorldState } from '../sim/engine.ts';
 import { MANDATE_PERK_DEFS } from '../sim/mayor.ts';
 import { RUNNING_COST_RAMP_TICKS } from '../sim/runningCosts.ts';
 import { stampStructure } from '../sim/stampStructure.ts';
-import { foodChipTitle, foodNetWithSources } from '../ui/fishGameDisplay.ts';
+import { foodChipTitle, foodNetWithSources, foodStoresFull } from '../ui/fishGameDisplay.ts';
 import { displayedGoldRate, goldRateTooltip } from '../ui/coalDisplay.ts';
 import { budgetPanelHtml } from '../ui/budgetPanel.ts';
 import type { Civilization, StructureType, WorldContext } from '../types.ts';
@@ -265,6 +265,74 @@ describe('who it applies to, and saving', () => {
     expect(foodChipTitle(computeEconomyBreakdown(w, civ), 0, 0)).toContain('Stores are full: sold');
   });
 
+  it('the food, wood and stone rates include what the market bought', () => {
+    const { w, civ } = emptyCity(2000);
+    civ.gold = 50_000;
+    civ.food = 30;
+    civ.wood = civ.stone = 0;
+    w.stepWorldTick();
+    civ.population = 2000; // nobody has a home here, so many left during the tick
+    const econ = computeEconomyBreakdown(w, civ);
+    const m = civ.cityMarket!;
+    expect(m.bought.food).toBeGreaterThan(5);
+    expect(foodNetWithSources(econ) - econ.netFoodPerTick).toBeCloseTo(m.bought.food, 0);
+    expect(econ.marketWoodPerTick).toBeCloseTo(m.bought.wood, 0);
+    expect(econ.marketStonePerTick).toBeCloseTo(m.bought.stone, 0);
+    expect(econ.marketWoodPerTick).toBeGreaterThan(1);
+    expect(econ.marketGoldPerTick).toBeCloseTo(-m.goldSpent, 0);
+    const card = computeCityAttractiveness(w, civ, econ).recommendations.find((r) => r.id === 'food');
+    expect(card?.headline).toContain('Farms Fall Short');
+    expect(card?.detail).toContain('buying');
+  });
+
+  it('full stores raise no food warning, however fast the surplus goes', () => {
+    const { w, civ } = emptyCity(1000);
+    civ.food = 20_000;
+    w.stepWorldTick();
+    civ.population = 1000;
+    const econ = computeEconomyBreakdown(w, civ);
+    expect(econ.netFoodPerTick).toBeLessThan(0); // the farms alone do fall short
+    expect(foodNetWithSources(econ)).toBeLessThan(0);
+    expect(foodStoresFull(econ)).toBe(true);
+    expect(computeCityAttractiveness(w, civ, econ).recommendations.some((r) => r.id === 'food')).toBe(false);
+  });
+
+  it('residents who work in a neighbouring city pay tax as employed', () => {
+    const w = new WorldState('living_pantheon', 7, false);
+    w.infiniteMana = false;
+    const civ = w.getChosenCiv();
+    const other = w.civs.find((c) => c.id !== civ.id && c.isAlive)!;
+    for (let y = 40; y < 90; y++) {
+      for (let x = 40; x < 90; x++) {
+        const ownerCivId = x < 60 ? civ.id : other.id;
+        Object.assign(w.tiles[y][x], { structure: y === 60 ? 'road' : 'none', terrain: 'grass', elevation: 1, ownerCivId, onFire: 0, resourceNode: 'none', buildProgress: 100 });
+      }
+    }
+    for (let i = 0; i < 25; i++) stampStructure(w, 'factory', 62 + (i % 9) * 3, 62 + Math.floor(i / 9) * 4);
+    for (let i = 0; i < 36; i++) stampStructure(w, 'apartment', 41 + (i % 9) * 2, 42 + Math.floor(i / 9) * 2);
+    civ.population = 800;
+    other.population = 0;
+    civ.cityMarket = createCityMarket(w.totalTicks - RUNNING_COST_RAMP_TICKS);
+    const at = (relation: 'neutral' | 'war') => {
+      civ.relations[other.id] = other.relations[civ.id] = relation;
+      return evaluateCitySystems(w).get(civ.id)!;
+    };
+    const closed = at('war');
+    const open = at('neutral');
+    expect(closed.crossCivLabor!.residentsWorkingAbroad).toBe(0);
+    expect(open.crossCivLabor!.residentsWorkingAbroad).toBeGreaterThan(20);
+    expect(open.taxGoldPerTick).toBeGreaterThan(closed.taxGoldPerTick);
+    // One tick with the border open: the budget's "% in work" counts them too
+    const report = (relation: 'neutral' | 'war'): number => {
+      at(relation);
+      civ.population = 800;
+      other.population = 0;
+      w.stepWorldTick();
+      return civ.cityMarket!.employedPct;
+    };
+    expect(report('war')).toBeLessThan(report('neutral'));
+  });
+
   it('forgets its last purchases once Infinite Mana is on', () => {
     const { ctx, civ } = fakeCity();
     stepCityMarket(ctx, civ, inputs);
@@ -284,7 +352,7 @@ describe('who it applies to, and saving', () => {
     Object.assign(civ.cityMarket!, { spending: 4, shopCapacity: 100 });
     expect(budgetPanelHtml(w)).toContain('about 20% of its normal takings');
     civ.cityMarket!.startTick = w.totalTicks;
-    expect(budgetPanelHtml(w)).toContain('about 100% of its normal takings');
+    expect(budgetPanelHtml(w)).toContain('about 100% of its normal takings, on the way down to 20%');
   });
 
   it('explains work, shops and buying in the City Budget', () => {

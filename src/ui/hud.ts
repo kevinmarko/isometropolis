@@ -126,7 +126,7 @@ import { getEffectiveMilitaryStance } from '../sim/units.ts';
 import { isCoalMineToolVisible, isOilToolVisible, isWorkingRefinery } from '../sim/mineSites.ts';
 import { coalChipView, coalInspectorText, coalStockKey, displayedGoldRate, goldLedgerHtml, goldRateTooltip } from './coalDisplay.ts';
 import { oilChipView, oilInspectorText, oilStockKey, refineryInspectorText } from './oilDisplay.ts';
-import { dockInspectorText, foodChipTitle, foodNetWithSources, lodgeInspectorText, shoalInspectorText } from './fishGameDisplay.ts';
+import { dockInspectorText, foodChipTitle, foodNetWithSources, foodStoresFull, lodgeInspectorText, shoalInspectorText } from './fishGameDisplay.ts';
 import { docksNearShoals, nearestFinishedDock, nearestShoalDistance } from '../sim/fishing.ts';
 import { HUNT_RANGE, deerNear, habitatCount, herdCap } from '../sim/hunting.ts';
 import { isStage3Commercial } from '../sim/supplyChain.ts';
@@ -1902,7 +1902,7 @@ export class HudView {
     // fishing is landing food, so the common case adds nothing.
     const foodNet = foodNetWithSources(econ);
     this.foodRateLabel.textContent = formatChipRate(foodNet);
-    this.foodRateLabel.dataset.deficit = String(foodNet < 0);
+    this.foodRateLabel.dataset.deficit = String(foodNet < 0 && !foodStoresFull(econ));
     this.foodRateLabel.title = foodChipTitle(econ, econ.fishingPerTick > 0 ? docksNearShoals(state, chosen) : 0, econ.huntingLodges);
     this.woodLabel.textContent = fmtStock(chosen.wood);
     this.woodLabel.title = Math.floor(chosen.wood).toLocaleString();
@@ -2223,7 +2223,7 @@ export class HudView {
       attract.openJobs >= 0
         ? `💼 ${econ.systems.jobsAvailable} Jobs (+${attract.openJobs} Open)`
         : `💼 ${econ.systems.jobsAvailable} Jobs (${attract.unemployed} Need)`;
-    const foodChipTone = foodNet < 0.8 || chosen.food < 18 ? 'warn' : 'good';
+    const foodChipTone = (foodNet < 0.8 && !foodStoresFull(econ)) || chosen.food < 18 ? 'warn' : 'good';
     const foodChipText = `🌾 ${fmtRate(foodNet)} Food`;
 
     const nextGrowthStripHtml = `
