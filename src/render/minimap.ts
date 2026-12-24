@@ -136,6 +136,16 @@ export function getMinimapColor(state: WorldState, x: number, y: number, overlay
     if (t.plagueTimer > 0) return '#dc2626';
     if (
       t.structure === 'hospital' ||
+      t.structure === 'neighborhood_clinic' ||
+      t.structure === 'medical_research_center' ||
+      t.structure === 'emergency_ops_center' ||
+      t.structure === 'fire_aviation_base' ||
+      t.structure === 'police_hq' ||
+      t.structure === 'broadcast_tower' ||
+      t.structure === 'embassy' ||
+      t.structure === 'aquatics_center' ||
+      t.structure === 'public_bathhouse' ||
+      t.structure === 'botanical_conservatory' ||
       t.structure === 'granary' ||
       t.structure === 'cemetery' ||
       t.structure === 'crematorium' ||

@@ -214,6 +214,7 @@ const ANCHOR_STORE_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureTyp
 const MAGNET_ATTRACTION_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
   'park',
   'campsite',
+  'naturist_camp',
   'beach_resort',
   'zoo',
   'botanical_dome',
@@ -241,6 +242,13 @@ const MAGNET_ATTRACTION_STRUCTURES: ReadonlySet<StructureType> = new Set<Structu
   'coastal_aquarium',
   'arcade_pier',
   'yacht_club',
+  'ski_resort',
+  'thermal_spa',
+  'hilltop_observatory',
+  'convention_center',
+  'cinema',
+  'aquatics_center',
+  'botanical_conservatory',
   'solar_colossus',
   'titan_foundry',
   'poseidon_harbor',
@@ -297,8 +305,15 @@ export function getBusinessTileCommodities(
 ): CommodityKind[] {
   switch (t.structure) {
     case 'farm':
+    case 'orchard':
+    case 'vertical_farm':
+    case 'botanical_conservatory':
     case 'granary':
       return ['grain_food'];
+    case 'vineyard':
+      return ['grain_food', 'brewed_goods'];
+    case 'fishery_cannery':
+      return ['fresh_seafood_game', 'processed_food'];
     case 'lumber_camp':
       return ['raw_timber'];
     case 'mine':

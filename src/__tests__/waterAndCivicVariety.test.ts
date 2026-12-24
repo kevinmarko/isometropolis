@@ -214,27 +214,29 @@ describe('Civic & Train Station Architectural Style Catalog (30 original styles,
     const failures: string[] = [];
     for (const entry of CIVIC_STYLE_VARIANTS) {
       for (const size of [1, 2] as const) {
-        const res = buildLot(entry.fn, { st: entry.structure, w: size, h: size, era: Math.max(entry.minEra, 4), lit: 0.78 });
-        if (res.tris < 20) failures.push(`${entry.id} ${size}x${size}: too few tris (${res.tris})`);
+        // a nightclub is always placed 2 tiles by 1, so its small size is 2x1 (a 1x1 one cannot exist in the game)
+        const w = entry.structure === 'nightclub' ? 2 : size;
+        const res = buildLot(entry.fn, { st: entry.structure, w, h: size, era: Math.max(entry.minEra, 4), lit: 0.78 });
+        if (res.tris < 20) failures.push(`${entry.id} ${w}x${size}: too few tris (${res.tris})`);
         for (const bat of res.batches) {
-          if (countDegenerate(bat) > 0) failures.push(`${entry.id} ${size}x${size}: degenerate triangles`);
-          for (const v of bat.pos) if (!Number.isFinite(v)) { failures.push(`${entry.id} ${size}x${size}: non-finite vertex`); break; }
+          if (countDegenerate(bat) > 0) failures.push(`${entry.id} ${w}x${size}: degenerate triangles`);
+          for (const v of bat.pos) if (!Number.isFinite(v)) { failures.push(`${entry.id} ${w}x${size}: non-finite vertex`); break; }
           for (let i = 0; i < bat.pos.length; i += 3) {
             const x = bat.pos[i], z = bat.pos[i + 2];
-            if (x < res.tx - 0.04 || x > res.tx + size + 0.04 || z < res.ty - 0.04 || z > res.ty + size + 0.04) {
-              failures.push(`${entry.id} ${size}x${size}: outside lot (${x.toFixed(3)}, ${z.toFixed(3)})`);
+            if (x < res.tx - 0.04 || x > res.tx + w + 0.04 || z < res.ty - 0.04 || z > res.ty + size + 0.04) {
+              failures.push(`${entry.id} ${w}x${size}: outside lot (${x.toFixed(3)}, ${z.toFixed(3)})`);
               break;
             }
           }
         }
         const hits = findCoplanarOverlaps(res.batches);
         if (hits.length > 0) {
-          failures.push(`${entry.id} ${size}x${size}: coplanar overlap (${hits.length} hits: ${hits.slice(0, 3).map((h) => `n=${h.normal.map((x) => x.toFixed(1)).join(',')} d=${h.planeDist.toFixed(4)}`).join(' | ')})`);
+          failures.push(`${entry.id} ${w}x${size}: coplanar overlap (${hits.length} hits: ${hits.slice(0, 3).map((h) => `n=${h.normal.map((x) => x.toFixed(1)).join(',')} d=${h.planeDist.toFixed(4)}`).join(' | ')})`);
         }
         // Dark-lot zero-emissive invariant
-        const dark = buildLot(entry.fn, { st: entry.structure, w: size, h: size, era: Math.max(entry.minEra, 4), lit: 0 });
+        const dark = buildLot(entry.fn, { st: entry.structure, w, h: size, era: Math.max(entry.minEra, 4), lit: 0 });
         if (batchMaxEmis(dark.batches) !== 0) {
-          failures.push(`${entry.id} ${size}x${size}: emitted glow when lit=0 (${batchMaxEmis(dark.batches)})`);
+          failures.push(`${entry.id} ${w}x${size}: emitted glow when lit=0 (${batchMaxEmis(dark.batches)})`);
         }
       }
     }

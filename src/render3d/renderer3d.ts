@@ -853,6 +853,7 @@ const COMMERCIAL_PLAZA_LAMP_STRUCTS = new Set<string>([
   'neon_casino',
   'pool_hall',
   'card_room',
+  'gay_bar',
 ]);
 
 const CIVIC_LANDMARK_LAMP_STRUCTS = new Set<string>([
@@ -901,6 +902,24 @@ const CIVIC_LANDMARK_LAMP_STRUCTS = new Set<string>([
   'shrine',
   'war_memorial',
   'transit_portal',
+  'neighborhood_clinic',
+  'medical_research_center',
+  'emergency_ops_center',
+  'fire_aviation_base',
+  'police_hq',
+  'ski_resort',
+  'thermal_spa',
+  'hilltop_observatory',
+  'broadcast_tower',
+  'embassy',
+  'convention_center',
+  'vertical_farm',
+  'desalination_plant',
+  'fusion_reactor',
+  'cinema',
+  'aquatics_center',
+  'public_bathhouse',
+  'botanical_conservatory',
 ]);
 
 export function isLotLit(t: Tile): boolean {

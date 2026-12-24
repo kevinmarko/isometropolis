@@ -31,6 +31,7 @@ import { getCachedHappiness } from './happiness.ts';
 import { homelessnessHappinessPenalty } from './homelessness.ts';
 import { createDefaultOrdinances, getLatestCitySystemsReport } from './citySystems.ts';
 import { getActiveSpectacleEffects } from './spectacles.ts';
+import { countCivStructureCached } from './structureCensus.ts';
 
 export const ELECTION_CYCLE_PACE_YEARS = 4;
 export const MAYOR_ELECTION_MIN_POP = 60;
@@ -515,11 +516,13 @@ export function evaluateMayorApproval(
 
   let hasStatue = false;
   let hasManor = false;
+  let broadcastTowers = 0;
   for (let i = 0; i < ownedTiles.length; i++) {
     const t = ownedTiles[i];
     if (t.buildProgress < 100 || !isMultiTilePrimary(t)) continue;
     if (t.structure === 'mayors_statue') hasStatue = true;
     else if (t.structure === 'mayors_manor') hasManor = true;
+    else if (t.structure === 'broadcast_tower') broadcastTowers++;
   }
 
   let fiscalBonus = civ.gold >= 0 ? 2 : -8;
@@ -528,7 +531,7 @@ export function evaluateMayorApproval(
 
   const deathPenalty = deathcareHappinessPenalty(civ);
   const homelessPenalty = homelessnessHappinessPenalty(civ);
-  const monumentBonus = (hasStatue ? 5 : 0) + (hasManor ? 3 : 0);
+  const monumentBonus = (hasStatue ? 5 : 0) + (hasManor ? 3 : 0) + Math.min(8, broadcastTowers * 4);
   const greenStewardBonus =
     civ.era >= 3 && ctx.seaLevelReport && ctx.seaLevelReport.netCarbonPerTick <= 0 ? 2 : 0;
 
@@ -783,8 +786,14 @@ export function stepMayorElectionAtPaceYear(
   const approval = clamp(Math.round(rawApproval), 0, 100);
   const challengerPenalty = civ.mayorChallenger ? civ.mayorChallenger.strength : 0;
   const spectacleBonus = computeInlineSpectacleApprovalBonus(ctx, civ, 0);
+  const broadcastReachBonus = Math.min(12, countCivStructureCached(ctx, civ.id, 'broadcast_tower', 100) * 6);
   const votePct = clamp(
-    approval + (civ.mayorTermStatus === 'mandate' ? 3 : 0) + promiseBonus + Math.round(spectacleBonus * 0.4) - challengerPenalty,
+    approval +
+      (civ.mayorTermStatus === 'mandate' ? 3 : 0) +
+      promiseBonus +
+      Math.round(spectacleBonus * 0.4) +
+      broadcastReachBonus -
+      challengerPenalty,
     5,
     98
   );

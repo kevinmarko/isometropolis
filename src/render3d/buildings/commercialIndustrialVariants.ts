@@ -61,6 +61,10 @@ import { IND_HEAVY_CATALOG } from './catalog/indHeavy.ts';
 import { IND_LOGISTICS_CATALOG } from './catalog/indLogistics.ts';
 import { INDUSTRY2_CATALOG } from './catalog/industry2.ts';
 import { mottled } from './catalog/mottleWindows.ts';
+import { COM_VENUES2_CATALOG } from './catalog/comVenues2.ts';
+import { COM_OFFICES3_CATALOG } from './catalog/comOffices3.ts';
+import { IND_WORKS2_CATALOG } from './catalog/indWorks2.ts';
+import { IND_DEPOTS2_CATALOG } from './catalog/indDepots2.ts';
 
 interface BuildCtx {
   f: Lot['f'];
@@ -1609,6 +1613,11 @@ export const COMMERCIAL_INDUSTRIAL_VARIANTS: readonly ComIndVariantEntry[] = [
   ...mottled(COM_RETAIL_BANKS2_CATALOG),
   ...mottled(COM_OFFICES2_CATALOG),
   ...mottled(INDUSTRY2_CATALOG),
+  // Pride & 400 buildings wave (docs/features/pride-and-400-buildings.md)
+  ...COM_VENUES2_CATALOG,
+  ...COM_OFFICES3_CATALOG,
+  ...IND_WORKS2_CATALOG,
+  ...IND_DEPOTS2_CATALOG,
 ];
 
 const BY_STRUCT = new Map<StructureType, ComIndVariantEntry[]>();

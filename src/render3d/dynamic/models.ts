@@ -1275,6 +1275,106 @@ function buildParadeFloat(): THREE.BufferGeometry {
   return b.toGeometry();
 }
 
+/** The six stripes of the rainbow flag in order, red first (= the outside of an arch, the top of a flag). */
+const PRIDE_STRIPES = ['#e0322f', '#f08a24', '#f4d433', '#2f9e4f', '#2b62c4', '#7a3fa0'].map((h) => rgb(h));
+
+/** The five stripes of the transgender pride flag, outside in. */
+const TRANS_STRIPES = ['#5bcefa', '#f5a9b8', '#ffffff', '#f5a9b8', '#5bcefa'].map((h) => rgb(h));
+/** The arrow of the Progress Pride flag, from the outer edge to the hoist. */
+const PROGRESS_ARROW = ['#1f1d1f', '#7a4a22', '#5bcefa', '#f5a9b8', '#ffffff'].map((h) => rgb(h));
+
+/** Someone dancing on a float with both arms up. */
+function addFloatDancer(b: VehicleGeoBuilder, x: number, z: number, skin: RGB, top: RGB, legs: RGB, turn: number): void {
+  const y = 0.052;
+  b.box(x, y, z, 0.010, 0.022, 0.008, legs, { rotY: turn });
+  b.box(x, y + 0.022, z, 0.013, 0.02, 0.009, top, { rotY: turn });
+  b.box(x, y + 0.043, z, 0.009, 0.011, 0.009, skin, { rotY: turn, top: rgb('#3a2a22') });
+  for (const k of [-1, 1]) b.box(x + k * 0.0085 * Math.cos(turn), y + 0.036, z + k * 0.0085 * Math.sin(turn), 0.0035, 0.024, 0.0035, skin);
+}
+
+/**
+ * [feat-pride] A Pride float: a white flatbed with flower trim, an arch over the deck, people dancing and a flag at the
+ * back. One kind has the rainbow arch and a Progress flag, the other the colours of the transgender flag on both.
+ */
+function buildPrideFloat(trans = false): THREE.BufferGeometry {
+  const b = new VehicleGeoBuilder();
+  const cols = trans ? TRANS_STRIPES : PRIDE_STRIPES;
+  const n = cols.length;
+  addFourWheels(b, 0.10, 0.06, -0.06, 0.014);
+  b.box(0, 0.014, 0, 0.105, 0.028, 0.17, WHITE, { t: 1 });
+  b.box(0, 0.042, 0, 0.098, 0.010, 0.162, rgb('#f7f3ea'));
+  // a skirt in the colours round the flatbed, front to back, and flower balls along both edges of the deck
+  const step = 0.162 / n;
+  for (let i = 0; i < n; i++) {
+    for (const x of [-0.0535, 0.0535]) b.box(x, 0.012, 0.081 - (i + 0.5) * step, 0.004, 0.034, step, cols[i]);
+    for (const x of [-0.047, 0.047]) b.box(x, 0.052, 0.079 - (i + 0.5) * 0.158 / n, 0.013, 0.011, 0.017, cols[i]);
+  }
+  // the arch spans the deck in nested bands, seen from the front and the back
+  const steps = 8;
+  const zF = 0.02;
+  const zB = -0.004;
+  const y0 = 0.054;
+  const band = 0.0312 / n;
+  for (let s = 0; s < n; s++) {
+    const ro = 0.05 - s * band;
+    const ri = ro - band;
+    for (let k = 0; k < steps; k++) {
+      const a0 = (k / steps) * Math.PI;
+      const a1 = ((k + 1) / steps) * Math.PI;
+      const p = (r: number, a: number, z: number): [number, number, number] => [Math.cos(a) * r, y0 + Math.sin(a) * r * 1.6, z];
+      b.quad(p(ri, a0, zF), p(ro, a0, zF), p(ro, a1, zF), p(ri, a1, zF), cols[s], 0.12);
+      b.quad(p(ro, a0, zB), p(ri, a0, zB), p(ri, a1, zB), p(ro, a1, zB), cols[s], 0.12);
+      if (s === 0) b.quad(p(ro, a0, zF), p(ro, a0, zB), p(ro, a1, zB), p(ro, a1, zF), cols[0]);
+      if (s === n - 1) b.quad(p(ri, a0, zB), p(ri, a0, zF), p(ri, a1, zF), p(ri, a1, zB), cols[n - 1]);
+    }
+  }
+  // dancers: two in front of the arch, two behind it
+  addFloatDancer(b, -0.02, 0.054, rgb('#8a5a3c'), trans ? rgb('#f4d433') : rgb('#ffffff'), rgb('#3b4a78'), 0.3);
+  addFloatDancer(b, 0.021, 0.05, rgb('#e8b48c'), rgb('#e0559a'), rgb('#4a4f5a'), -0.4);
+  addFloatDancer(b, -0.022, -0.034, rgb('#c98a5e'), rgb('#2f9e9a'), rgb('#e9e2d2'), 0.8);
+  addFloatDancer(b, 0.018, -0.038, rgb('#5c3a28'), rgb('#f08a24'), rgb('#6a4a8a'), 0);
+  // the flag at the back, first stripe on top
+  const fz = -0.072;
+  const h = 0.057;
+  const top = 0.178;
+  b.box(0, 0.052, fz, 0.006, 0.13, 0.006, WHITE);
+  for (let s = 0; s < n; s++) b.box(0.041, top - ((s + 1) * h) / n, fz, 0.076, h / n, 0.003, cols[s]);
+  if (!trans) {
+    PROGRESS_ARROW.forEach((col, i) => {
+      const half = (h / 2) * (1 - i * 0.18);
+      const tip = 0.003 + 0.042 - i * 0.0078;
+      const my = top - h / 2;
+      const d = 0.0021 + i * 0.0006;
+      b.tri([0.003, my - half, fz + d], [tip, my, fz + d], [0.003, my + half, fz + d], col);
+      b.tri([0.003, my + half, fz - d], [tip, my, fz - d], [0.003, my - half, fz - d], col);
+    });
+  }
+  return b.toGeometry();
+}
+
+/**
+ * [feat-pride] The long rainbow flag people carry flat between them at the head of a Pride parade: six stripes along its
+ * length (red on the right-hand side of the march), sagging a little between the bearers. The bearers are ordinary people.
+ */
+function buildPrideBanner(): THREE.BufferGeometry {
+  const b = new VehicleGeoBuilder();
+  const W = 0.24;
+  const L = 0.56;
+  const n = 8;
+  const y = (i: number, s: number): number => 0.072 + 0.006 * Math.cos((i / n) * Math.PI * 6) - 0.012 * (1 - Math.abs(s - 3) / 3);
+  for (let s = 0; s < 6; s++) {
+    const x0 = W / 2 - (s * W) / 6;
+    const x1 = W / 2 - ((s + 1) * W) / 6;
+    for (let i = 0; i < n; i++) {
+      const z0 = -L / 2 + (i * L) / n;
+      const z1 = -L / 2 + ((i + 1) * L) / n;
+      b.quad([x0, y(i, s), z0], [x1, y(i, s + 1), z0], [x1, y(i + 1, s + 1), z1], [x0, y(i + 1, s), z1], PRIDE_STRIPES[s]);
+      b.quad([x0, y(i + 1, s) - 0.002, z1], [x1, y(i + 1, s + 1) - 0.002, z1], [x1, y(i, s + 1) - 0.002, z0], [x0, y(i, s) - 0.002, z0], PRIDE_STRIPES[s]);
+    }
+  }
+  return b.toGeometry();
+}
+
 function buildWildlife(): THREE.BufferGeometry {
   const b = new VehicleGeoBuilder();
   const fawn = rgb('#9c6b43');
@@ -1314,6 +1414,7 @@ const ARCHETYPE_SCALE: Partial<Record<ArchetypeId, number>> = {
   repair_crew: 1.35,
   // [/feat-budget-emergency]
   hearse: 1.42,
+  pride_float: 2.0, pride_float_trans: 2.0, // read next to people and cars from the usual zoom
   tram: 1.15, ferry: 1.9, cargo_ship: 1.75, boat: 1.6,
   pedestrian: 1.18, commuter: 1.18, worker: 1.18, scholar: 1.18, priest: 1.18,
 };
@@ -1367,6 +1468,9 @@ function createRawGeometries(): Record<ArchetypeId, THREE.BufferGeometry> {
     priest: buildPriest(),
     avatar: buildAvatar(),
     parade_float: buildParadeFloat(),
+    pride_float: buildPrideFloat(),
+    pride_float_trans: buildPrideFloat(true),
+    pride_banner: buildPrideBanner(),
     wildlife: buildWildlife(),
     ...createMilitaryGeometries(() => new VehicleGeoBuilder()),
     train_cab: transitGeometry(() => new VehicleGeoBuilder(), buildTrainCab),

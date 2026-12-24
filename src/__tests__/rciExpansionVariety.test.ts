@@ -6,6 +6,12 @@ import {
   RESIDENTIAL_EXPANSION_VARIANTS,
   pickResidentialExpansionVariant,
 } from '../render3d/buildings/residentialExpansion.ts';
+import { COM_OFFICES3_CATALOG } from '../render3d/buildings/catalog/comOffices3.ts';
+import { COM_VENUES2_CATALOG } from '../render3d/buildings/catalog/comVenues2.ts';
+import { HOMES2_CATALOG } from '../render3d/buildings/catalog/homes2.ts';
+import { HOMES3_CATALOG } from '../render3d/buildings/catalog/homes3.ts';
+import { IND_DEPOTS2_CATALOG } from '../render3d/buildings/catalog/indDepots2.ts';
+import { IND_WORKS2_CATALOG } from '../render3d/buildings/catalog/indWorks2.ts';
 import { COMMERCIAL_EXPANSION_VARIANTS } from '../render3d/buildings/commercialExpansion.ts';
 import { INDUSTRIAL_EXPANSION_VARIANTS } from '../render3d/buildings/industrialExpansion.ts';
 import {
@@ -330,6 +336,10 @@ describe('RCI Architecture Expansion (+70 Residential, +70 Commercial, +70 Indus
     for (const e of [...COMMERCIAL_EXPANSION_VARIANTS, ...INDUSTRIAL_EXPANSION_VARIANTS]) {
       minEraByFn.set(e.fn, e.minEra);
     }
+
+    // Looks of the 400-building wave share these lots with the expansion's: they count as variety too, and must keep their age.
+    for (const e of [...COM_VENUES2_CATALOG, ...COM_OFFICES3_CATALOG, ...IND_WORKS2_CATALOG, ...IND_DEPOTS2_CATALOG]) minEraByFn.set(e.fn, e.minEra);
+    for (const e of [...HOMES2_CATALOG, ...HOMES3_CATALOG]) minEraByFn.set(e.fn, e.minEra);
 
     const scanEra = (structures: readonly StructureType[], era: number, level: number) => {
       let total = 0;

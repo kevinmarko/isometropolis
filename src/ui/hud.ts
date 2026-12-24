@@ -2008,6 +2008,7 @@ export class HudView {
     this.goldLabel.title = Math.floor(chosen.gold).toLocaleString();
     // goldPerTick leaves the coal and oil sales out, so add them: a mining city's rate must match what it really gains.
     this.goldRateLabel.textContent = formatChipRate(displayedGoldRate(econ));
+    this.goldRateLabel.dataset.deficit = String(displayedGoldRate(econ) < 0);
     this.goldRateLabel.title = goldRateTooltip(econ);
     this.knowLabel.textContent = fmtStock(chosen.knowledge);
     this.knowLabel.title = Math.floor(chosen.knowledge).toLocaleString();
@@ -2099,6 +2100,7 @@ export class HudView {
       ['civ_neon_casino', 'neon_casino'],
       ['civ_pool_hall', 'pool_hall'],
       ['civ_card_room', 'card_room'],
+      ['civ_gay_bar', 'gay_bar'],
       ['civ_lighthouse', 'lighthouse'],
       ['civ_cathedral', 'cathedral'],
       ['civ_observation_tower', 'observation_tower'],
@@ -2112,6 +2114,28 @@ export class HudView {
       ['civ_student_union', 'student_union'],
       ['civ_lecture_hall', 'lecture_hall'],
       ['civ_campus_chapel', 'campus_chapel'],
+      ['civ_neighborhood_clinic', 'neighborhood_clinic'],
+      ['civ_medical_research_center', 'medical_research_center'],
+      ['civ_emergency_ops_center', 'emergency_ops_center'],
+      ['civ_fire_aviation_base', 'fire_aviation_base'],
+      ['civ_police_hq', 'police_hq'],
+      ['civ_ski_resort', 'ski_resort'],
+      ['civ_thermal_spa', 'thermal_spa'],
+      ['civ_hilltop_observatory', 'hilltop_observatory'],
+      ['civ_broadcast_tower', 'broadcast_tower'],
+      ['civ_embassy', 'embassy'],
+      ['civ_convention_center', 'convention_center'],
+      ['civ_vineyard', 'vineyard'],
+      ['civ_orchard', 'orchard'],
+      ['civ_fishery_cannery', 'fishery_cannery'],
+      ['civ_vertical_farm', 'vertical_farm'],
+      ['civ_desalination_plant', 'desalination_plant'],
+      ['civ_tidal_surge_barrier', 'tidal_surge_barrier'],
+      ['civ_fusion_reactor', 'fusion_reactor'],
+      ['civ_cinema', 'cinema'],
+      ['civ_aquatics_center', 'aquatics_center'],
+      ['civ_public_bathhouse', 'public_bathhouse'],
+      ['civ_botanical_conservatory', 'botanical_conservatory'],
     ];
     for (const [tid, st] of civicExpansionBtns) {
       const btn = this.getBuildToolbarBtn(tid);
@@ -3887,6 +3911,44 @@ export class HudView {
             `+16 Land Value r=5 · +5 Mayor Approval · Zero upkeep (${ownerCiv?.mayorReport?.approval ?? 65}% approval)`
           )
         : '';
+    const packSpecialRow = (() => {
+      switch (tile.structure) {
+        case 'ski_resort':
+          return row(
+            '🎿 Alpine Resort',
+            `Elev ${tile.elevation} (${tile.elevation >= 2 ? '+35% mountain' : 'valley'} · 2.0× Winter bonus · pairs with Gondola)`
+          );
+        case 'thermal_spa':
+          return row('♨️ Thermal Springs', `Elev ${tile.elevation} (+3 Health · +40% Winter tourism)`);
+        case 'hilltop_observatory':
+          return row(
+            '🔭 Observatory',
+            `Elev ${tile.elevation} (+${tile.elevation >= 3 ? 12 : tile.elevation >= 2 ? 7 : 3} Lore/t · stargazing tourism)`
+          );
+        case 'broadcast_tower':
+          return row('📡 Civic Broadcast', '+4 Mayor Approval · +6% election reach · early disaster alerts');
+        case 'embassy':
+          return row('🏛️ Diplomatic Mission', '+12% rival trade · +6 Trust · faster Envoy & Relic Swaps');
+        case 'convention_center':
+          return row("🎪 Expo Center", "Draws business travelers · Business Park & Hotel synergy · World's Fair boost");
+        case 'emergency_ops_center':
+          return row('🚨 Disaster Command', '-35% earthquake, hurricane, blizzard & heatwave damage');
+        case 'tidal_surge_barrier':
+          return row('🚧 Surge Barrier', '95% storm-surge & King Tide shield (r=10 coastal lowlands)');
+        case 'desalination_plant':
+          return row('💧 Desalination', '11,000 residents capacity · immune to water contamination');
+        case 'fusion_reactor':
+          return row('⚛️ Fusion Core', '4,800 MW clean zero-carbon endgame power · zero meltdown risk');
+        case 'fishery_cannery':
+          return row('🐟 Fishery & Cannery', 'Harvests nearby fish shoals into food, Gold & preserved seafood');
+        case 'vertical_farm':
+          return row('🌱 Hydroponic Tower', 'High-density urban food yield with zero smog');
+        case 'public_bathhouse':
+          return row('🛁 Wellness Bathhouse', `Age ${tile.structureEra} bathhouse (+Health, +Happiness & Land Value)`);
+        default:
+          return '';
+      }
+    })();
     const eduSummaryText = educationInspectorText(tile, ownerCiv, (x, y) => state.tiles[y]?.[x]);
     const eduInspectorRow = eduSummaryText ? row('🎓 Education', esc(eduSummaryText)) : '';
     const isWasteFacility =
@@ -3949,6 +4011,7 @@ export class HudView {
       deathcareInspectorRow,
       shelterInspectorRow,
       mayorStatueRow,
+      packSpecialRow,
       seaRow,
       worldArchRow,
       designActionsRow,

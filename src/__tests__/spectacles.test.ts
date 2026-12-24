@@ -2,9 +2,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { STRUCTURE_DEFS } from '../sim/constants.ts';
 import { WorldState } from '../sim/engine.ts';
 import {
+  ANNOUNCE_TICKS,
+  ARRIVE_TICKS,
+  EGRESS_TICKS,
   PARADE_MAX_ROUTE,
   PARADE_MIN_ROUTE,
   buildParadeRoute,
+  liveTicksFor,
   paradeRoadLoads,
   makeRegattaEvent,
   regattaVenueFor,
@@ -354,7 +358,7 @@ describe('payouts', () => {
     const made = triggerCityCelebration(free.world, 'Founders Day', { fireworks: true, spectacleOnly: true });
     expect(made.length).toBe(1);
     const goldF = civF.gold;
-    stepEvents(free.world, 20);
+    stepEvents(free.world, liveTicksFor('harbor_fireworks') + EGRESS_TICKS + 4);
     expect(made[0].phase).toBe('done');
     expect(civF.gold).toBe(goldF);
 
@@ -369,7 +373,7 @@ describe('payouts', () => {
     if (!regatta.ok || !drone.ok) return;
     expect(regatta.event.spectacleOnly).not.toBe(true);
     const goldP = civ.gold;
-    stepEvents(paid.world, 24);
+    stepEvents(paid.world, ANNOUNCE_TICKS + ARRIVE_TICKS + liveTicksFor('regatta') + EGRESS_TICKS + 6);
     expect(regatta.event.phase).toBe('done');
     expect(drone.event.phase).toBe('done');
     const earned = civ.gold - goldP;
@@ -392,7 +396,7 @@ describe('triggering spectacles', () => {
     expect(world.events).toContain(res.event);
     expect(res.event.route!.length).toBeGreaterThanOrEqual(PARADE_MIN_ROUTE);
     // And the other costs match the published table.
-    expect(SPECTACLE_COST).toEqual({ parade: 150, regatta: 200, harbor_fireworks: 250, drone_show: 400 });
+    expect(SPECTACLE_COST).toEqual({ parade: 150, pride_parade: 180, regatta: 200, harbor_fireworks: 250, drone_show: 400 });
   });
 
   it('harbor fireworks and a regatta on a lake charge their own costs', () => {
@@ -524,7 +528,7 @@ describe('triggering spectacles', () => {
     expect(regattas[0].title).toBe('Summer Harbor Regatta');
     expect(regattas[0].venue).toBe('marina_berth');
     // when it finishes, the chronicle says it sailed: a daytime race does not "light up the sky"
-    stepEvents(world, 20);
+    stepEvents(world, ANNOUNCE_TICKS + ARRIVE_TICKS + liveTicksFor('regatta') + EGRESS_TICKS + 4);
     const lines = world.chronicle.map((c) => c.text).filter((t) => t.includes('Summer Harbor Regatta'));
     expect(lines.some((t) => t.includes('Summer Harbor Regatta sailed'))).toBe(true);
     expect(lines.some((t) => t.includes('lit up the sky'))).toBe(false);
@@ -693,7 +697,7 @@ describe('parade floats', () => {
     const route = res.event.route!;
     const floats = (): number => world.units.filter((u) => u.role === 'parade_float' && u.hp > 0).length;
     let guard = 0;
-    while (res.event.phase !== 'live' && guard++ < 40) world.stepWorldTick();
+    while (res.event.phase !== 'live' && guard++ < ANNOUNCE_TICKS + ARRIVE_TICKS + 6) world.stepWorldTick();
     expect(res.event.phase).toBe('live');
     for (let i = 0; i < 8; i++) world.stepRealtime(0.5);
     expect(floats()).toBeGreaterThan(0);
@@ -701,10 +705,11 @@ describe('parade floats', () => {
     const near = Math.min(...route.map((c: Coord) => Math.hypot(c.x + 0.5 - f.x, c.y + 0.5 - f.y)));
     expect(near).toBeLessThan(2.5);
     guard = 0;
-    while (res.event.phase !== 'done' && guard++ < 80) world.stepWorldTick();
+    const maxParadeTicks = Math.max(liveTicksFor('parade'), route.length * 3 + 24) + EGRESS_TICKS + 8;
+    while (res.event.phase !== 'done' && guard++ < maxParadeTicks) world.stepWorldTick();
     for (let i = 0; i < 6; i++) world.stepRealtime(0.5);
     expect(floats()).toBe(0);
-  });
+  }, 120_000);
 });
 
 describe('parade floats and street festivals', () => {
@@ -714,7 +719,7 @@ describe('parade floats and street festivals', () => {
     expect(res.ok).toBe(true);
     if (!res.ok) return;
     let guard = 0;
-    while (res.event.phase !== 'live' && guard++ < 40) world.stepWorldTick();
+    while (res.event.phase !== 'live' && guard++ < ANNOUNCE_TICKS + ARRIVE_TICKS + 6) world.stepWorldTick();
     for (let i = 0; i < 4; i++) world.stepRealtime(0.5);
     const eventFloats = (): number =>
       world.units.filter((u) => u.role === 'parade_float' && u.hp > 0 && u.lineId?.startsWith('parade:')).length;
@@ -735,7 +740,7 @@ describe('saving mid-parade', () => {
     const ev = startCityEvent(world, 'parade', world.tiles[58][50]);
     expect(ev).not.toBeNull();
     let guard = 0;
-    while (ev!.phase !== 'live' && guard++ < 40) world.stepWorldTick();
+    while (ev!.phase !== 'live' && guard++ < ANNOUNCE_TICKS + ARRIVE_TICKS + 6) world.stepWorldTick();
     world.stepWorldTick();
     const route = ev!.route!;
     expect(route.some((c) => (world.tiles[c.y][c.x].eventSurgeLoad ?? 0) > 0)).toBe(true);

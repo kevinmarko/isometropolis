@@ -160,7 +160,7 @@ describe('Supply Chains, Specialized Industry & Export Contracts', () => {
       stateTimer: 0,
     });
 
-    stepUnitsRealtime(w, 0.5);
+    stepUnitsRealtime(w, 2.0);
     expect(truck.hp).toBeGreaterThan(0);
     expect(civ.gold).toBeGreaterThan(startGold);
     expect(civ.supplyProfits!.steel_auto).toBeGreaterThan(0);
@@ -177,13 +177,13 @@ describe('Supply Chains, Specialized Industry & Export Contracts', () => {
     truck.homeX = 20;
     truck.homeY = 22;
     truck.cachedPath = undefined;
-    stepUnitsRealtime(w, 0.5);
+    stepUnitsRealtime(w, 2.0);
     expect(steelOffer.status).toBe('completed');
     expect(civ.supplyProfits!.exportEarnings).toBeGreaterThanOrEqual(steelOffer.rewardGold);
   });
 
   it('builds finite 3D Steel Mill, Semiconductor Fab, FreightVehicles3D pools, and Export Contract HTML', () => {
-    expect(ARCHETYPE_IDS).toHaveLength(88); // [feat-city-sim-wave1] +hearse, +dump_truck, +dump_truck_loaded, +school_bus
+    expect(ARCHETYPE_IDS).toHaveLength(91); // +pride_float, +pride_float_trans, +pride_banner [feat-pride]
 
     for (const ch of SUPPLY_CHAIN_ORDER) {
       const geo = buildFreightTruckGeometry(ch);

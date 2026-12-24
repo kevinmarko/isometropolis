@@ -345,7 +345,7 @@ export function accumulateFactionTileScan(scan: CivFactionTileScan, t: Tile): vo
   if (st === 'dock' || st === 'cargo_seaport') {
     if (t.blockaded) scan.blockadedPorts++;
     else scan.activePorts++;
-  } else if (st === 'park' || st === 'campsite') {
+  } else if (st === 'park' || st === 'campsite' || st === 'naturist_camp') {
     scan.parksAndBiodomes += 1;
   } else if (st === 'zoo' || st === 'beach_resort') {
     scan.parksAndBiodomes += 2;
@@ -1858,6 +1858,14 @@ export function cleanupRedundantRoadBlobs(ctx: WorldContext, maxConversions = 12
   let converted = 0;
   const tiles = ctx.tiles;
 
+  const protectedTransit = new Set<number>();
+  for (const line of ctx.transitLines ?? []) {
+    protectedTransit.add(line.from.y * MAP_SIZE + line.from.x);
+    protectedTransit.add(line.to.y * MAP_SIZE + line.to.x);
+    if (line.stops) for (const s of line.stops) protectedTransit.add(s.y * MAP_SIZE + s.x);
+    if (line.path) for (const p of line.path) protectedTransit.add(p.y * MAP_SIZE + p.x);
+  }
+
   for (let pass = 0; pass < 4 && converted < maxConversions; pass++) {
     let changedInPass = false;
     const candidates: { x: number; y: number; score: number }[] = [];
@@ -1887,6 +1895,7 @@ export function cleanupRedundantRoadBlobs(ctx: WorldContext, maxConversions = 12
         if (!paved[y * MAP_SIZE + x]) continue;
         const t = tiles[y][x];
         if (t.structure !== 'road' || t.elevation <= 0) continue;
+        if (t.hasBusStop || t.hasSubwayStation || t.manualStopKind || protectedTransit.has(y * MAP_SIZE + x)) continue;
         // Part of any 2x2 all-paved block?
         if (!inPavedQuad(x, y)) continue;
 
@@ -1967,8 +1976,12 @@ const URBAN_ROAD_REQUIRED_STRUCTS: ReadonlySet<StructureType> = new Set([
   'neon_casino',
   'pool_hall',
   'card_room',
+  'gay_bar',
   'granary',
   'hospital',
+  'neighborhood_clinic',
+  'medical_research_center',
+  'emergency_ops_center',
   'cemetery',
   'crematorium',
   'homeless_shelter',
@@ -1987,7 +2000,9 @@ const URBAN_ROAD_REQUIRED_STRUCTS: ReadonlySet<StructureType> = new Set([
   'metro_station',
   'train_station',
   'fire_station',
+  'fire_aviation_base',
   'police_station',
+  'police_hq',
   'recycling_center',
   'school',
   'high_school',
@@ -1996,6 +2011,20 @@ const URBAN_ROAD_REQUIRED_STRUCTS: ReadonlySet<StructureType> = new Set([
   'arena',
   'opera_house',
   'botanical_dome',
+  'botanical_conservatory',
+  'aquatics_center',
+  'cinema',
+  'public_bathhouse',
+  'ski_resort',
+  'thermal_spa',
+  'hilltop_observatory',
+  'broadcast_tower',
+  'embassy',
+  'convention_center',
+  'vertical_farm',
+  'fishery_cannery',
+  'desalination_plant',
+  'fusion_reactor',
   'mayors_manor',
   'grand_central',
   'grand_central_hall',
@@ -2239,6 +2268,7 @@ const NON_JOB_STRUCTS: ReadonlySet<StructureType> = new Set([
   'offshore_wind',
   'heliostat_tower',
   'battery_park',
+  'tidal_surge_barrier',
   'rail_track',
   'rail_bridge',
 ]);
@@ -2392,6 +2422,7 @@ export function jobsProvidedBy(st: StructureType, level: number): number {
     case 'marina_berth':
       return 3 + level;
     case 'campsite':
+    case 'naturist_camp':
       return 2;
     case 'beach_resort':
     case 'zoo':
@@ -2421,6 +2452,8 @@ export function jobsProvidedBy(st: StructureType, level: number): number {
       return NIGHTLIFE_VENUE_DEFS.neon_casino.jobs + level;
     case 'pool_hall':
       return NIGHTLIFE_VENUE_DEFS.pool_hall.jobs + level;
+    case 'gay_bar':
+      return NIGHTLIFE_VENUE_DEFS.gay_bar.jobs + level;
     case 'card_room':
       return NIGHTLIFE_VENUE_DEFS.card_room.jobs + level;
     case 'bank':
@@ -2481,6 +2514,32 @@ export function jobsProvidedBy(st: StructureType, level: number): number {
     case 'fire_station':
     case 'police_station':
     case 'recycling_center':
+      return 4;
+    case 'fire_aviation_base':
+    case 'police_hq':
+    case 'emergency_ops_center':
+    case 'medical_research_center':
+    case 'convention_center':
+    case 'embassy':
+      return 8;
+    case 'neighborhood_clinic':
+    case 'broadcast_tower':
+      return 3;
+    case 'ski_resort':
+    case 'thermal_spa':
+    case 'hilltop_observatory':
+    case 'aquatics_center':
+    case 'botanical_conservatory':
+    case 'vertical_farm':
+    case 'desalination_plant':
+      return 6;
+    case 'fusion_reactor':
+      return 12;
+    case 'vineyard':
+    case 'orchard':
+    case 'fishery_cannery':
+    case 'cinema':
+    case 'public_bathhouse':
       return 4;
     case 'compost_yard':
       return 3;
@@ -2583,7 +2642,13 @@ function goodsOutputOf(st: StructureType, level: number): number {
     case 'recycling_center':
       return 5;
     case 'farm':
+    case 'orchard':
+    case 'vineyard':
       return 2.5 + level * 0.5;
+    case 'fishery_cannery':
+      return 4.0 + level * 0.8;
+    case 'vertical_farm':
+      return 10.0 + level * 2.0;
     default:
       return 0;
   }
@@ -2642,6 +2707,7 @@ function goodsDemandOf(st: StructureType, level: number): number {
     case 'neon_casino':
     case 'pool_hall':
     case 'card_room':
+    case 'gay_bar':
       return 5 + level;
     default:
       return 0;
@@ -2726,6 +2792,7 @@ function trafficWeightOf(st: StructureType, level: number): number {
     case 'theme_plaza':
       return 10 + level;
     case 'campsite':
+    case 'naturist_camp':
       return 4;
     case 'market':
     case 'bank':
@@ -2744,6 +2811,7 @@ function trafficWeightOf(st: StructureType, level: number): number {
     case 'neon_casino':
     case 'pool_hall':
     case 'card_room':
+    case 'gay_bar':
     case 'botanical_dome':
     case 'museum':
     case 'art_museum':
@@ -3513,6 +3581,7 @@ function emitStructureStamps(
       stampField(cx, cy, scaleStampRadius(4, rMult), lvBonusGrid, 20 * pMult);
       break;
     case 'campsite':
+    case 'naturist_camp':
       stampField(cx, cy, scaleStampRadius(4, rMult), pollGrid, -14 * pMult);
       stampField(cx, cy, scaleStampRadius(3, rMult), lvBonusGrid, 12 * pMult);
       if (owner) owner.beachWellbeing = (owner.beachWellbeing ?? 0) + 0.35;
@@ -3810,6 +3879,7 @@ function emitStructureStamps(
     case 'rooftop_bar':
     case 'karaoke_tower':
     case 'card_room':
+    case 'gay_bar':
       stampField(cx, cy, scaleStampRadius(3, rMult), lvBonusGrid, 8 * pMult);
       break;
     case 'nightclub':
@@ -3850,6 +3920,57 @@ function emitStructureStamps(
       break;
     case 'hospital':
       stampField(cx, cy, scaleStampRadius(4, svcRadMult), lvBonusGrid, 18 * svcPeakMult);
+      break;
+    case 'neighborhood_clinic':
+      stampField(cx, cy, scaleStampRadius(3, svcRadMult), lvBonusGrid, 10 * svcPeakMult);
+      break;
+    case 'medical_research_center':
+      stampField(cx, cy, scaleStampRadius(6, svcRadMult), lvBonusGrid, 26 * svcPeakMult);
+      stampField(cx, cy, scaleStampRadius(10, svcRadMult), eduGrid, 32 * svcPeakMult);
+      break;
+    case 'fire_aviation_base':
+    case 'police_hq':
+    case 'emergency_ops_center':
+      stampField(cx, cy, scaleStampRadius(5, svcRadMult), lvBonusGrid, 16 * svcPeakMult);
+      break;
+    case 'ski_resort':
+      stampField(cx, cy, scaleStampRadius(5, rMult), lvBonusGrid, 20 * pMult);
+      break;
+    case 'thermal_spa':
+      stampField(cx, cy, scaleStampRadius(4, rMult), lvBonusGrid, 16 * pMult);
+      break;
+    case 'hilltop_observatory':
+      stampField(cx, cy, scaleStampRadius(5, rMult), lvBonusGrid, 20 * pMult);
+      stampField(cx, cy, scaleStampRadius(9, rMult), eduGrid, (22 + Math.max(0, t.elevation - 1) * 10) * pMult);
+      break;
+    case 'broadcast_tower':
+      stampField(cx, cy, scaleStampRadius(4, rMult), lvBonusGrid, 8 * pMult);
+      break;
+    case 'embassy':
+      stampField(cx, cy, scaleStampRadius(5, rMult), lvBonusGrid, 24 * pMult);
+      break;
+    case 'convention_center':
+      stampField(cx, cy, scaleStampRadius(6, rMult), lvBonusGrid, 24 * pMult);
+      break;
+    case 'vineyard':
+      stampField(cx, cy, scaleStampRadius(3, rMult), lvBonusGrid, 8 * pMult);
+      break;
+    case 'orchard':
+      stampField(cx, cy, scaleStampRadius(3, rMult), lvBonusGrid, 6 * pMult);
+      stampField(cx, cy, scaleStampRadius(3, rMult), pollGrid, -6 * pMult);
+      break;
+    case 'cinema':
+      stampField(cx, cy, scaleStampRadius(3, rMult), lvBonusGrid, 7 * pMult);
+      break;
+    case 'aquatics_center':
+      stampField(cx, cy, scaleStampRadius(5, rMult), lvBonusGrid, 16 * pMult);
+      break;
+    case 'public_bathhouse':
+      stampField(cx, cy, scaleStampRadius(3, rMult), lvBonusGrid, (t.structureEra >= 3 ? 12 : t.structureEra === 2 ? 9 : 6) * pMult);
+      break;
+    case 'botanical_conservatory':
+      stampField(cx, cy, scaleStampRadius(5, rMult), lvBonusGrid, 16 * pMult);
+      stampField(cx, cy, scaleStampRadius(5, rMult), pollGrid, -24 * pMult);
       break;
     case 'cemetery':
       if (t.cemeteryConsecrated) {
@@ -4528,15 +4649,15 @@ export function* evaluateCitySystemsSteps(
           const arr = substationsByCiv.get(oid) ?? [];
           arr.push(t);
           substationsByCiv.set(oid, arr);
-        } else if (st === 'fire_station') {
+        } else if (st === 'fire_station' || st === 'fire_aviation_base') {
           const arr = fireStationsByCiv.get(oid) ?? [];
           arr.push(t);
           fireStationsByCiv.set(oid, arr);
-        } else if (st === 'police_station' || st === 'citadel' || st === 'courthouse') {
+        } else if (st === 'police_station' || st === 'police_hq' || st === 'citadel' || st === 'courthouse') {
           const arr = policeStationsByCiv.get(oid) ?? [];
           arr.push(t);
           policeStationsByCiv.set(oid, arr);
-        } else if (st === 'hospital') {
+        } else if (st === 'hospital' || st === 'neighborhood_clinic' || st === 'medical_research_center') {
           const arr = hospitalsByCiv.get(oid) ?? [];
           arr.push(t);
           hospitalsByCiv.set(oid, arr);
@@ -6949,7 +7070,9 @@ export function* evaluateCitySystemsSteps(
           const chainWt = Math.max(1, Math.round(footprintMult));
           if (stc === 'food_plant' || stc === 'brewery') acc.chainFood += 10 * chainWt;
           else if (stc === 'hunting_lodge') acc.chainFood += 5 * chainWt;
-          else if (stc === 'farm' || stc === 'granary') acc.chainFood += 4 * chainWt;
+          else if (stc === 'farm' || stc === 'granary' || stc === 'orchard' || stc === 'vineyard') acc.chainFood += 4 * chainWt;
+          else if (stc === 'fishery_cannery') acc.chainFood += 8 * chainWt;
+          else if (stc === 'vertical_farm') acc.chainFood += 14 * chainWt;
           else if (stc === 'eco_arcology') acc.chainFood += ecoArcologyYield(ctx, t).foodUnits;
           else if (stc === 'furniture_mill' || stc === 'lumber_camp') acc.chainTimber += 8 * chainWt;
           else if (stc === 'steel_mill' || stc === 'auto_plant') acc.chainSteelAuto += 10 * chainWt;

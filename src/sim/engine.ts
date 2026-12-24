@@ -77,6 +77,7 @@ import {
 import { acceptPeaceOffer, refusePeaceOffer, stepPeaceOffer } from './peaceOffers.ts';
 // [feat-war-economy]
 import { invalidateChokepoints, invalidateChokepointTile } from './war/chokepoints.ts';
+import { normalizeCityBills } from './runningCosts.ts';
 import { normalizeWarEconomy, stepWarEconomyTick } from './war/warEconomyTick.ts';
 // [/feat-war-economy]
 import { getAiCampaignInfo } from './aiRivalry.ts';
@@ -269,7 +270,17 @@ import {
   stepDiplomacyAndCompetitionTick,
   toggleCarbonTariffBetween,
   toggleClimateAccordBetween,
+  togglePlayerTradeEmbargo,
+  launchTourismRivalryCampaign,
 } from './diplomacy.ts';
+import {
+  cloneCivicSpectacle,
+  investCivicSpectacle,
+  launchCivicSpectacle,
+  sanitizeCivicSpectacle,
+  sanitizeCompletedCivicSpectacles,
+  stepCivicSpectacleTick,
+} from './worldsFairGames.ts';
 import {
   FACTION_DEFS,
   applyCouncilCrisisResolution,
@@ -556,7 +567,10 @@ import { CASINO_THEMES } from './nightlife.ts';
 import {
   type CityIncident,
   type CityEvent,
+  ActiveCivicSpectacle,
   ActiveScenarioState,
+  CivicSpectacleKind,
+  CompletedCivicSpectacleRecord,
   CompletedMegaprojectRecord,
   DisasterResponseChoice,
   DraftPlan,
@@ -963,6 +977,32 @@ const PACKED_STRUCTURES: readonly StructureType[] = [
   'mayors_statue',
   // [feat-high-school-education] (appended; never reorder)
   'high_school',
+  // [feat-endgame-and-building-packs] (appended; never reorder)
+  'neighborhood_clinic',
+  'medical_research_center',
+  'emergency_ops_center',
+  'fire_aviation_base',
+  'police_hq',
+  'ski_resort',
+  'thermal_spa',
+  'hilltop_observatory',
+  'broadcast_tower',
+  'embassy',
+  'convention_center',
+  'vineyard',
+  'orchard',
+  'fishery_cannery',
+  'vertical_farm',
+  'desalination_plant',
+  'tidal_surge_barrier',
+  'fusion_reactor',
+  'cinema',
+  'aquatics_center',
+  'public_bathhouse',
+  'botanical_conservatory',
+  // [feat-pride] (appended; never reorder)
+  'gay_bar',
+  'naturist_camp',
 ];
 
 const PACKED_TERRAIN_IDX = new Map<string, number>(PACKED_TERRAINS.map((v, i) => [v, i]));
@@ -1302,6 +1342,8 @@ export class WorldState implements WorldContext {
   public lastDisasterEndTick: number | undefined = undefined;
   public activeRegionalMegaproject: RegionalMegaproject | null = null;
   public completedRegionalMegaprojects: CompletedMegaprojectRecord[] = [];
+  public activeCivicSpectacle: ActiveCivicSpectacle | null = null;
+  public completedCivicSpectacles: CompletedCivicSpectacleRecord[] = [];
   public draftPlan: DraftPlan = createEmptyDraftPlan();
   public newsFeed: NewsHeadline[] = [];
   public odFlowIndex: Map<string, SimulatedOdFlow[]> = new Map();
@@ -2519,6 +2561,49 @@ export class WorldState implements WorldContext {
     return res;
   }
 
+  public togglePlayerTradeEmbargo(
+    targetCivId: number,
+    actorCivId = this.chosenCivId
+  ): { ok: boolean; active: boolean; message: string } {
+    const res = togglePlayerTradeEmbargo(this, targetCivId, actorCivId);
+    if (res.ok) {
+      this.rebuildTradeRoutes(false);
+      this.newsFeed = generateCityHeadlines(this);
+    }
+    return { ok: res.ok, active: res.embargoActive, message: res.message };
+  }
+
+  public launchTourismRivalryCampaign(
+    targetCivId: number,
+    actorCivId = this.chosenCivId
+  ): { ok: boolean; message: string } {
+    const res = launchTourismRivalryCampaign(this, targetCivId, actorCivId);
+    if (res.ok) {
+      this.newsFeed = generateCityHeadlines(this);
+    }
+    return res;
+  }
+
+  public launchCivicSpectacle(
+    kind: CivicSpectacleKind
+  ): { ok: boolean; message: string } {
+    const res = launchCivicSpectacle(this, kind);
+    if (res.ok) {
+      this.newsFeed = generateCityHeadlines(this);
+    }
+    return res;
+  }
+
+  public investCivicSpectacle(
+    mode: 'gold' | 'faith'
+  ): { ok: boolean; message: string } {
+    const res = investCivicSpectacle(this, mode);
+    if (res.ok) {
+      this.newsFeed = generateCityHeadlines(this);
+    }
+    return res;
+  }
+
   public assignColonyCharter(
     key: string,
     kind: ColonyCharterKind,
@@ -2775,9 +2860,11 @@ export class WorldState implements WorldContext {
       const nextSt = adjustBilateralTrust(chosen, target, 10, '+Sister-City Compact');
       nextSt.sisterCityCompact = true;
       nextSt.embargoActive = false;
+      nextSt.playerEmbargoActive = false;
       if (target.diplomacyStandings?.[chosen.id]) {
         target.diplomacyStandings[chosen.id].sisterCityCompact = true;
         target.diplomacyStandings[chosen.id].embargoActive = false;
+        target.diplomacyStandings[chosen.id].playerEmbargoActive = false;
       }
       if (cur === 'neutral') {
         this.setDiplomacy(chosen.id, target.id, 'trade');
@@ -5540,9 +5627,10 @@ export class WorldState implements WorldContext {
    * @param visualDt wall-clock seconds this sim step represents (defaults to dt). Miracle highlight fades
    *   are UI feedback and use real time, so they last the same on screen at 1×, 2× and 4× speed.
    */
-  public stepRealtime(dt: number, visualDt = dt): void {
+  public stepRealtime(dt: number, visualDt = dt, unitDt = dt): void {
     if (dt <= 0) return;
     const visualScale = visualDt >= 0 ? visualDt / dt : 1;
+    const unitScale = unitDt >= 0 ? unitDt / dt : 1;
     let rem = dt;
     while (rem > 1e-6) {
       const step = Math.min(rem, 0.25);
@@ -5552,7 +5640,7 @@ export class WorldState implements WorldContext {
       }
       stepWeatherRealtime(this, step, step * visualScale);
       this.stepDeferredResults(step);
-      stepUnitsRealtime(this, step);
+      stepUnitsRealtime(this, step * unitScale);
       stepIncidentsRealtime(this, step);
       stepEventsRealtime(this, step);
     }
@@ -5847,6 +5935,7 @@ export class WorldState implements WorldContext {
     yield 'seaAndFeed';
 
     stepDiplomacyAndCompetitionTick(this, systemsByCiv);
+    stepCivicSpectacleTick(this, systemsByCiv.get(this.chosenCivId));
     // World tension is evaluated once per tick, in stepInvasionsTick; diplomacy shifts show next tick.
     evaluateScenarioProgress(this);
     stepPeaceOffer(this);
@@ -6539,6 +6628,7 @@ export class WorldState implements WorldContext {
     if (tool === 'civ_neon_casino') return 'neon_casino';
     if (tool === 'civ_pool_hall') return 'pool_hall';
     if (tool === 'civ_card_room') return 'card_room';
+    if (tool === 'civ_gay_bar') return 'gay_bar';
     if (tool === 'civ_bistro') return 'bistro';
     if (tool === 'civ_grocer') return 'grocer';
     if (tool === 'civ_taproom') return 'taproom';
@@ -6557,6 +6647,7 @@ export class WorldState implements WorldContext {
     if (tool === 'civ_pharma_lab') return 'pharma_lab';
     if (tool === 'civ_auto_plant') return 'auto_plant';
     if (tool === 'civ_campsite') return 'campsite';
+    if (tool === 'civ_naturist_camp') return 'naturist_camp';
     if (tool === 'civ_beach_resort') return 'beach_resort';
     if (tool === 'civ_zoo') return 'zoo';
     if (tool === 'civ_theme_park_gate') return 'theme_park_gate';
@@ -6636,6 +6727,28 @@ export class WorldState implements WorldContext {
     if (tool === 'civ_incinerator') return 'incinerator';
     if (tool === 'civ_compost') return 'compost_yard';
     if (tool === 'civ_plasma_waste') return 'plasma_gasifier';
+    if (tool === 'civ_neighborhood_clinic') return 'neighborhood_clinic';
+    if (tool === 'civ_medical_research_center') return 'medical_research_center';
+    if (tool === 'civ_emergency_ops_center') return 'emergency_ops_center';
+    if (tool === 'civ_fire_aviation_base') return 'fire_aviation_base';
+    if (tool === 'civ_police_hq') return 'police_hq';
+    if (tool === 'civ_ski_resort') return 'ski_resort';
+    if (tool === 'civ_thermal_spa') return 'thermal_spa';
+    if (tool === 'civ_hilltop_observatory') return 'hilltop_observatory';
+    if (tool === 'civ_broadcast_tower') return 'broadcast_tower';
+    if (tool === 'civ_embassy') return 'embassy';
+    if (tool === 'civ_convention_center') return 'convention_center';
+    if (tool === 'civ_vineyard') return 'vineyard';
+    if (tool === 'civ_orchard') return 'orchard';
+    if (tool === 'civ_fishery_cannery') return 'fishery_cannery';
+    if (tool === 'civ_vertical_farm') return 'vertical_farm';
+    if (tool === 'civ_desalination_plant') return 'desalination_plant';
+    if (tool === 'civ_tidal_surge_barrier') return 'tidal_surge_barrier';
+    if (tool === 'civ_fusion_reactor') return 'fusion_reactor';
+    if (tool === 'civ_cinema') return 'cinema';
+    if (tool === 'civ_aquatics_center') return 'aquatics_center';
+    if (tool === 'civ_public_bathhouse') return 'public_bathhouse';
+    if (tool === 'civ_botanical_conservatory') return 'botanical_conservatory';
     if (tool === 'civ_highway') return t.structure === 'none' ? 'road' : t.structure;
     if (tool === 'civ_el_rail') return t.structure === 'none' ? 'rail_track' : t.structure;
     if (tool === 'civ_bus_stop' || tool === 'civ_tram_stop' || tool === 'civ_tour_bus_stop') return t.structure;
@@ -7928,7 +8041,8 @@ export class WorldState implements WorldContext {
     // [feat-living-waterfronts] arcade piers and marina berths may stand partly over shallow water
     const overWater = st === 'arcade_pier' || st === 'marina_berth';
     // [clean-tech] an offshore wind farm stands on open water (elevation 0); canPlaceCleanTech checks the whole footprint
-    if (!base || (st === 'offshore_wind' ? base.elevation !== 0 : base.elevation >= 3 || (base.elevation <= 0 && !overWater))) return false;
+    const highlandOk = st === 'ski_resort' || st === 'thermal_spa' || st === 'hilltop_observatory';
+    if (!base || (st === 'offshore_wind' ? base.elevation !== 0 : base.elevation >= (highlandOk ? 4 : 3) || (base.elevation <= 0 && !overWater))) return false;
     if (
       (st === 'cargo_seaport' ||
         st === 'cruise_terminal' ||
@@ -8078,8 +8192,8 @@ export class WorldState implements WorldContext {
     if (st === 'oil_derrick' && !isOilField(t)) return false; // an Oil Derrick stands on an oil field and on nothing else
     if (this.viaductInTheWay(t, st)) return false;
     const chosen = this.getChosenCiv();
-    // Allow boring Mountain Tunnels for roads & rail tracks through elevation >= 3 ridges!
-    if (t.elevation >= 3 && st !== 'road' && st !== 'rail_track') return false;
+    // Allow boring Mountain Tunnels for roads & rail tracks through elevation >= 3 ridges, plus mountain broadcast towers
+    if (t.elevation >= 3 && st !== 'road' && st !== 'rail_track' && st !== 'broadcast_tower') return false;
     if (!this.infiniteMana && STRUCTURE_DEFS[st].minEra > chosen.era) return false;
     if (!getLandmarkUnlockStatus(this, chosen, st).unlocked) return false;
     if (this.isUniqueLandmarkAlreadyBuilt(chosen.id, st)) return false;
@@ -8212,7 +8326,26 @@ export class WorldState implements WorldContext {
       }
       return t.elevation >= 1 && t.elevation <= 2 && nearWaterOrWall;
     }
+    if (st === 'tidal_surge_barrier') {
+      if (t.structure === 'tidal_surge_barrier') return false;
+      const nearWaterOrBarrier = [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ].some(([dx, dy]) => {
+        const nt = inBounds(t.x + dx, t.y + dy) ? this.tiles[t.y + dy][t.x + dx] : undefined;
+        return isCanalOrWaterEdge(nt) || nt?.structure === 'seawall' || nt?.structure === 'tidal_surge_barrier';
+      });
+      if (t.elevation === 0 && t.terrain === 'water') {
+        return nearWaterOrBarrier;
+      }
+      return t.elevation >= 1 && t.elevation <= 2 && nearWaterOrBarrier;
+    }
     if (t.elevation === 0) return false;
+    if (st === 'fishery_cannery') {
+      return t.elevation >= 1 && t.elevation <= 2 && touchesIntakeWater(this.tiles, t.x, t.y, 1, 1);
+    }
     if (st === 'water_taxi_stop') {
       if (t.elevation < 1 || t.elevation > 2 || t.structure === 'water_taxi_stop') return false;
       return [
@@ -12647,6 +12780,7 @@ export class WorldState implements WorldContext {
           : undefined,
         aiRivalry: cloneAiRivalryState(c.aiRivalry),
         warEconomy: c.warEconomy ? { ...c.warEconomy } : undefined, // [feat-war-economy]
+        cityBills: c.cityBills ? { ...c.cityBills } : undefined,
         commuteStats: c.commuteStats
           ? {
               ...c.commuteStats,
@@ -12845,6 +12979,8 @@ export class WorldState implements WorldContext {
         ...r,
         participantCivIds: [...r.participantCivIds],
       })),
+      activeCivicSpectacle: cloneCivicSpectacle(this.activeCivicSpectacle),
+      completedCivicSpectacles: this.completedCivicSpectacles.map((r) => ({ ...r })),
       draftPlan: cloneDraftPlan(this.draftPlan),
       deityAspect: this.deityAspect,
       festivalTimer: this.festivalTimer,
@@ -13336,6 +13472,7 @@ export class WorldState implements WorldContext {
           : undefined,
         aiRivalry: cloneAiRivalryState(c.aiRivalry),
         warEconomy: normalizeWarEconomy(c.warEconomy), // [feat-war-economy] (saved)
+        cityBills: normalizeCityBills(c.cityBills), // (saved)
         seaport: c.seaport && typeof c.seaport === 'object' ? { ...c.seaport } : undefined,
         portImports: c.portImports && typeof c.portImports === 'object' ? { ...c.portImports, enabled: Boolean(c.portImports.enabled) } : undefined,
         exportContracts: Array.isArray(c.exportContracts)
@@ -13566,6 +13703,8 @@ export class WorldState implements WorldContext {
         : undefined;
     this.activeRegionalMegaproject = sanitizeRegionalMegaproject(snap.activeRegionalMegaproject);
     this.completedRegionalMegaprojects = sanitizeCompletedMegaprojects(snap.completedRegionalMegaprojects);
+    this.activeCivicSpectacle = sanitizeCivicSpectacle(snap.activeCivicSpectacle);
+    this.completedCivicSpectacles = sanitizeCompletedCivicSpectacles(snap.completedCivicSpectacles);
     this.draftPlan = sanitizeDraftPlan(snap.draftPlan);
     this.history = (snap.history ?? []).map((h) => ({ ...h }));
     this.yearLedger = (Array.isArray(snap.yearLedger) ? snap.yearLedger : [])
@@ -13936,6 +14075,8 @@ export class WorldState implements WorldContext {
       lastDisasterEndTick: this.lastDisasterEndTick,
       activeRegionalMegaproject: this.activeRegionalMegaproject,
       completedRegionalMegaprojects: this.completedRegionalMegaprojects,
+      activeCivicSpectacle: this.activeCivicSpectacle,
+      completedCivicSpectacles: this.completedCivicSpectacles,
       draftPlan: this.draftPlan,
       deityAspect: this.deityAspect,
       festivalTimer: this.festivalTimer,

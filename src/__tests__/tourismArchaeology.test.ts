@@ -155,6 +155,7 @@ function setupSoloArena(era: EraId = 3): { world: WorldState; civId: number } {
 /** A stadium beside a road of bus stops with its own transit line, plus one unowned road tile inside the surge radius. */
 function setupStadiumSurge() {
   const { world, civId } = setupSoloArena(3);
+  world.getCiv(civId)!.autoBuild = false;
   world.autoCycleDay = false;
   world.dayTime = 0.88;
 
@@ -535,6 +536,7 @@ describe('Wave 4 R2 — Tourism, Archaeology & Nightlife Economy (F6–F10)', ()
   it('F10: cycles Stadium and Opera House through event and post_event_surge, spiking road traffic/bottlenecks and transit ridership', () => {
     const { world, civId } = setupSoloArena(3);
     const civ = world.getCiv(civId)!;
+    civ.autoBuild = false;
     world.dayTime = 0.88; // evening/night event cadence
 
     // Create a road corridor & bus/tram transit line right next to a 2x2 stadium at (60, 56) and 2x2 opera_house at (63, 56)
@@ -572,7 +574,7 @@ describe('Wave 4 R2 — Tourism, Archaeology & Nightlife Economy (F6–F10)', ()
     idleRidership = civ.commuteStats?.transitRidership ?? 0;
     expect(initSys.tourism!.activeEventSurges.length).toBe(2);
 
-    for (let tick = 0; tick < 8; tick++) {
+    for (let tick = 0; tick < 135; tick++) {
       world.stepWorldTick();
       const sys = evaluateCitySystems(world).get(civId)!;
       assertTourismInvariants(civ, sys);
@@ -590,6 +592,7 @@ describe('Wave 4 R2 — Tourism, Archaeology & Nightlife Economy (F6–F10)', ()
         expect(sys.tourism!.eventTransitRidershipBoost).toBeGreaterThan(0);
         expect(sys.tourism!.eventSurgeCongestionTiles).toBeGreaterThan(0);
       }
+      if (sawPostEventSurge && sawOperaSurge) break;
     }
 
     expect(sawEvent).toBe(true);
@@ -620,7 +623,7 @@ describe('Wave 4 R2 — Tourism, Archaeology & Nightlife Economy (F6–F10)', ()
     let maxSurgeLineRiders = baselineRiders;
     let maxSurgeUnownedLoad = 0;
 
-    for (let tick = 0; tick < 10; tick++) {
+    for (let tick = 0; tick < 160; tick++) {
       world.stepWorldTick();
       // Keep unowned road unowned in case territory check runs
       unownedRoad.ownerCivId = null;
@@ -673,13 +676,13 @@ describe('Wave 4 R2 — Tourism, Archaeology & Nightlife Economy (F6–F10)', ()
     expect(sawReturnedIdle).toBe(true);
     expect(maxSurgeLineRiders).toBeGreaterThan(baselineRiders);
     expect(maxSurgeUnownedLoad).toBeGreaterThan(0);
-  });
+  }, 180_000);
 
   // Its own world: waiting out the cooldown to a second game made one test run past the time limit on a busy machine
   it('F10 regression: demolishing a stadium mid-surge clears unowned road eventSurgeLoad and restores the custom line baseline', () => {
     const { world, civId, unownedRoad, customLine } = setupStadiumSurge();
     const baselineRiders = customLine.riders;
-    for (let t = 0; t < 40; t++) {
+    for (let t = 0; t < 135; t++) {
       world.stepWorldTick();
       unownedRoad.ownerCivId = null;
       const p = evaluateCitySystems(world).get(civId)!.tourism!.activeEventSurges[0]?.phase;
@@ -761,7 +764,7 @@ describe('Wave 4 R2 — Tourism, Archaeology & Nightlife Economy (F6–F10)', ()
     world.dayTime = 0.88;
 
     let sawCrossFerrySurge = false;
-    for (let tick = 0; tick < 5; tick++) {
+    for (let tick = 0; tick < 135; tick++) {
       world.stepWorldTick();
       const crossFerry = world.transitLines.find((l) => l.id.startsWith('ferry-x-'));
       const sys = evaluateCitySystems(world).get(civId)!;

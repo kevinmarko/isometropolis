@@ -122,8 +122,8 @@ describe('buses in traffic', () => {
     // Eastbound buses keep right: lane at z = 45.5 + 0.16
     const carX = 70;
     let maxFrontEast = -Infinity;
-    // Under BUS_CAR_PATIENCE_SEC of waiting (the bus reaches the car at ~6.5 s)
-    for (let t = 0; t < 15; t += 1 / 30) {
+    // Calmer bus speed reaches the car at ~21 s
+    for (let t = 0; t < 30; t += 1 / 30) {
       occ.reset();
       occ.add(carX, 45.66, 1, 0);
       calls.length = 0;
@@ -135,7 +135,7 @@ describe('buses in traffic', () => {
     expect(maxFrontEast).toBeLessThan(carX - 0.09);
     // Car gone: the bus carries on past it
     let passed = false;
-    for (let t = 15; t < 60 && !passed; t += 1 / 30) {
+    for (let t = 30; t < 95 && !passed; t += 1 / 30) {
       occ.reset();
       calls.length = 0;
       tm.update(world, mesh, 1 / 30, t, 0, 67, 45, 200, emitter, occ);
@@ -225,7 +225,7 @@ describe('riders at the stops', () => {
     const tm = new TransitManager();
     const counts: number[] = [];
     let kerbOk = true;
-    for (let t = 0; t < 80; t += 1 / 10) {
+    for (let t = 0; t < 130; t += 1 / 10) {
       calls.length = 0;
       tm.update(world, mesh, 1 / 10, t, 0, 67, 45, 200, emitter, new CarOccupancy(1));
       const riders = calls.filter((c) => (c.id === 'commuter' || c.id === 'pedestrian') && c.x < 63);

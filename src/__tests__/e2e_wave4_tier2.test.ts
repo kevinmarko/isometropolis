@@ -10,6 +10,7 @@ import { CALENDAR_DEFAULTS, PACE_YEAR_TICKS } from '../sim/calendar.ts';
 import { evaluateCitySystems } from '../sim/citySystems.ts';
 import { computeRegionalCompetition } from '../sim/diplomacy.ts';
 import { WorldState } from '../sim/engine.ts';
+import { isTransientKind, resetEventsRuntime } from '../sim/events.ts';
 import { applyFlatTaxRate } from '../sim/macroFinance.ts';
 import { withCanonicalTileShape } from '../sim/tileShape.ts';
 import { MAP_SIZE, type ArchaeologicalArtifact, type Civilization, type EraId, type Tile, type WorldSnapshot } from '../types.ts';
@@ -92,6 +93,10 @@ function resetWorldMetadata(world: WorldState): void {
   world.districts = [];
   world.weather = [];
   world.invasions = [];
+  world.events = [];
+  world.chronicle = [];
+  world.effects = [];
+  resetEventsRuntime(world);
   world.activeDilemma = null;
   world.pendingPetition = null;
   world.paceYear = 1;
@@ -158,6 +163,11 @@ function resetArenaSlice(world: WorldState): void {
     const row = world.tiles[y];
     for (let x = 10; x <= 140; x++) {
       resetTileFields(row[x]);
+    }
+  }
+  for (const row of world.tiles) {
+    for (const t of row) {
+      if (t.eventSurgeLoad !== undefined) t.eventSurgeLoad = undefined;
     }
   }
   resetWorldMetadata(world);
@@ -1281,7 +1291,7 @@ describe('Wave 4 E2E Tier 2: Boundary Value & Negative/Corner Cases (52 tests)',
       seedCompletedLot(world, civ.id, 26, 23, 'stadium', { era: 3 });
 
       let inSurge = false;
-      for (let i = 0; i < 30; i++) {
+      for (let i = 0; i < 135; i++) {
         await stepTicks(world, 1);
         const v = readTourism(civ)?.activeEventSurges.find((s) => s.structure === 'stadium');
         if (v?.phase === 'post_event_surge') {
@@ -1291,12 +1301,14 @@ describe('Wave 4 E2E Tier 2: Boundary Value & Negative/Corner Cases (52 tests)',
       }
       expect(inSurge).toBe(true);
 
+      world.events = (world.events ?? []).filter((e) => !isTransientKind(e.kind));
+      resetEventsRuntime(world);
       world.destroyStructureAt(26, 23, false);
       await stepTicks(world, 1);
       const tmAfter = assertTourismInvariants(civ);
       expect(tmAfter.activeEventSurges.some((s) => s.structure === 'stadium')).toBe(false);
       expect(world.tiles[25][26].eventSurgeLoad ?? 0).toBe(0);
-    });
+    }, 45_000);
 
     it('T2-A9-05: post_event_surge with zero transit lines yields 0 transit boost while keeping road surge', async () => {
       const world = createCleanWorld();
@@ -1305,7 +1317,7 @@ describe('Wave 4 E2E Tier 2: Boundary Value & Negative/Corner Cases (52 tests)',
       world.transitLines = [];
 
       let sawRoadSurge = false;
-      for (let i = 0; i < 30; i++) {
+      for (let i = 0; i < 135; i++) {
         await stepTicks(world, 1);
         const tm = assertTourismInvariants(civ);
         const v = tm.activeEventSurges.find((s) => s.structure === 'stadium');
@@ -1317,7 +1329,7 @@ describe('Wave 4 E2E Tier 2: Boundary Value & Negative/Corner Cases (52 tests)',
         }
       }
       expect(sawRoadSurge).toBe(true);
-    });
+    }, 45_000);
   });
 
   // =========================================================================

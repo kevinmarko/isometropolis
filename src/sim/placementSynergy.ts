@@ -37,7 +37,11 @@ const SKIP_TOOLS = new Set<ToolId>([
 const GREEN_STRUCTS = new Set<StructureType>([
   'park',
   'campsite',
+  'naturist_camp',
   'botanical_dome',
+  'botanical_conservatory',
+  'orchard',
+  'vineyard',
   'zoo',
   'mayors_statue',
   'mayors_manor',
@@ -64,8 +68,15 @@ const CIVIC_GOOD_STRUCTS = new Set<StructureType>([
   'university',
   'library',
   'hospital',
+  'neighborhood_clinic',
+  'medical_research_center',
+  'emergency_ops_center',
   'police_station',
+  'police_hq',
   'fire_station',
+  'fire_aviation_base',
+  'aquatics_center',
+  'public_bathhouse',
   'metro_station',
   'train_station',
 ]);
@@ -82,7 +93,10 @@ const MARITIME_STRUCTS = new Set<StructureType>([
   'drawbridge',
   'canal_footbridge',
   'seawall',
+  'tidal_surge_barrier',
   'flood_dam',
+  'desalination_plant',
+  'fishery_cannery',
   'water_taxi_stop',
   'quay',
 ]);
@@ -135,7 +149,7 @@ export function evaluatePlacementSynergy(
 
   const seaCm = ctx.seaLevelCm ?? 0;
   const disastersOn = isCrisisEnabled(ctx as WorldContext, 'disasters');
-  const checkCoast = st === 'seawall' || st === 'flood_dam';
+  const checkCoast = st === 'seawall' || st === 'flood_dam' || st === 'tidal_surge_barrier';
 
   for (let y = y0; y <= y1; y++) {
     const row = tiles[y];
@@ -194,6 +208,11 @@ export function evaluatePlacementSynergy(
     if (nearbyShops > 0) factors.push({ label: 'Supply Outlets', delta: Math.min(4, nearbyShops) });
   } else if (
     st === 'hospital' ||
+    st === 'neighborhood_clinic' ||
+    st === 'medical_research_center' ||
+    st === 'emergency_ops_center' ||
+    st === 'fire_aviation_base' ||
+    st === 'police_hq' ||
     st === 'school' ||
     st === 'high_school' ||
     st === 'university' ||
@@ -226,7 +245,14 @@ export function evaluatePlacementSynergy(
     st === 'natural_history_museum' ||
     st === 'stadium' ||
     st === 'arena' ||
-    st === 'opera_house'
+    st === 'opera_house' ||
+    st === 'convention_center' ||
+    st === 'aquatics_center' ||
+    st === 'cinema' ||
+    st === 'botanical_conservatory' ||
+    st === 'ski_resort' ||
+    st === 'thermal_spa' ||
+    st === 'hilltop_observatory'
   ) {
     if (nearbyHomes + nearbyShops > 0) {
       factors.push({ label: 'Civic Audience', delta: Math.min(10, (nearbyHomes + nearbyShops) * 2) });

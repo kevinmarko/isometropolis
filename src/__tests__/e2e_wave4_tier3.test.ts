@@ -10,6 +10,7 @@ import { CALENDAR_DEFAULTS } from '../sim/calendar.ts';
 import { evaluateCitySystems, getCachedCitySystems } from '../sim/citySystems.ts';
 import { STRUCTURE_DEFS } from '../sim/constants.ts';
 import { WorldState } from '../sim/engine.ts';
+import { isTransientKind, resetEventsRuntime } from '../sim/events.ts';
 import { MAP_SIZE, type Coord, type EraId, type Tile, type WorldSnapshot } from '../types.ts';
 import {
   assertDemographicsInvariants,
@@ -597,7 +598,7 @@ describe('Wave 4 Opaque-Box E2E — Tier 3: Pairwise Combinatorial Integration',
     expect(metroLine).not.toBeNull();
 
     let sawSurge = false;
-    for (let step = 0; step < 24; step++) {
+    for (let step = 0; step < 135; step++) {
       await stepTicks(roadOnly, 1, { yieldEvery: 0 });
       await stepTicks(metroWorld, 1, { yieldEvery: 0 });
       const tm = readTourism(metroWorld.getChosenCiv());
@@ -644,7 +645,7 @@ describe('Wave 4 Opaque-Box E2E — Tier 3: Pairwise Combinatorial Integration',
       roadCiv.commuteStats?.modeSplitPct.car ?? 0
     );
     expect(avgRoadTrafficLoad(metroWorld)).toBeLessThan(avgRoadTrafficLoad(roadOnly));
-  });
+  }, 90_000);
 
   it('T3-05: heritage_quarter + curated museum + leisure district amplifies visitors and gold (A6+A7+A8)', async () => {
     const [plainWorld, heritageWorld] = createBlankWorldPair();
@@ -897,7 +898,7 @@ describe('Wave 4 Opaque-Box E2E — Tier 3: Pairwise Combinatorial Integration',
     }
 
     let hitOverlap = false;
-    for (let i = 0; i < 24; i++) {
+    for (let i = 0; i < 135; i++) {
       await stepTicks(policed, 1, { dayTime: 0.92, yieldEvery: 0 });
       await stepTicks(unpoliced, 1, { dayTime: 0.92, yieldEvery: 0 });
       const tp = readTourism(policed.getChosenCiv());
@@ -922,7 +923,7 @@ describe('Wave 4 Opaque-Box E2E — Tier 3: Pairwise Combinatorial Integration',
     expect(pTour.eventTransitRidershipBoost).toBeGreaterThan(0);
     expect(uTour.crimeNightlifeDamping).toBeLessThan(pTour.crimeNightlifeDamping);
     expect(uTour.nightlifeGold).toBeLessThan(pTour.nightlifeGold);
-  });
+  }, 180_000);
 
   it('T3-09: ruins excavation -> cathedral curation -> Advisors & City Hall UI updates (A5+A6+A10)', async () => {
     const world = createBlankWorld(true);
@@ -1014,7 +1015,7 @@ describe('Wave 4 Opaque-Box E2E — Tier 3: Pairwise Combinatorial Integration',
     }
 
     let midSurgeTicks = 0;
-    for (let i = 0; i < 24; i++) {
+    for (let i = 0; i < 135; i++) {
       await stepTicks(world, 1, { yieldEvery: 0 });
       const tm = readTourism(world.getChosenCiv());
       const surge = tm?.activeEventSurges.find((s) => s.structure === 'stadium' && s.phase === 'post_event_surge');
@@ -1025,6 +1026,10 @@ describe('Wave 4 Opaque-Box E2E — Tier 3: Pairwise Combinatorial Integration',
     }
     expect(midSurgeTicks).toBeGreaterThanOrEqual(2);
 
+    world.events = (world.events ?? []).filter((e) => !isTransientKind(e.kind));
+    resetEventsRuntime(world);
+    // Prevent an unseeded RNG-based macro cycle double-shift during the 18-tick egress decay window
+    world.macroCycle.remainingTicks = Math.max(world.macroCycle.remainingTicks, midSurgeTicks + 5);
     const savedJson = world.serialize();
     const restored = WorldState.deserialize(savedJson);
 
@@ -1049,7 +1054,7 @@ describe('Wave 4 Opaque-Box E2E — Tier 3: Pairwise Combinatorial Integration',
     }
     expect(returnedIdle).toBe(true);
     expect(restored.tiles[roadY][54].eventSurgeLoad ?? 0).toBe(0);
-  });
+  }, 60_000);
 
   it('T3-11: smoggy industrial gateway triggers brain drain and damps nightlife revenue (A3+A7+A8)', async () => {
     const [cleanWorld, smogWorld] = createBlankWorldPair();

@@ -138,6 +138,7 @@ export function getAttractionSeasonalMult(
     THEME_PARK_STRUCTURES.has(st) ||
     st === 'park' ||
     st === 'campsite' ||
+    st === 'naturist_camp' ||
     st === 'zoo' ||
     st === 'botanical_dome'
   ) {

@@ -101,7 +101,7 @@ const URBAN_GROUND = new Set<string>([
   'quay', 'dock', 'substation', 'toll_booth', 'granary', 'barracks', 'amphitheater', 'mage_tower',
   'transit_portal', 'airdock', 'spaceport', 'botanical_dome', 'plasma_gasifier',
   // nightlife venues stand on urban paving, like the tavern they grow beside
-  'jazz_club', 'izakaya_alley', 'rooftop_bar', 'karaoke_tower', 'nightclub', 'cabaret_theater', 'night_market', 'neon_casino', 'pool_hall', 'card_room',
+  'jazz_club', 'izakaya_alley', 'rooftop_bar', 'karaoke_tower', 'nightclub', 'cabaret_theater', 'night_market', 'neon_casino', 'pool_hall', 'card_room', 'gay_bar',
   // diverse businesses & theme park attractions
   'bistro', 'grocer', 'taproom', 'cocktail_bar', 'boutique_arcade', 'department_store',
   'business_park', 'showroom', 'data_center',
@@ -111,6 +111,11 @@ const URBAN_GROUND = new Set<string>([
   // tourism gateways & hospitality
   // [review-fix] regional_airport / international_airport removed: their lot stands on the natural grass (the painted turf pad was a lighter patch)
   'cruise_terminal', 'tour_bus_depot', 'grand_hotel',
+  // Healthcare, Emergency, Civic Media, Expo, Late-Game & Community Packs
+  'neighborhood_clinic', 'medical_research_center', 'emergency_ops_center', 'fire_aviation_base', 'police_hq',
+  'broadcast_tower', 'embassy', 'convention_center',
+  'fishery_cannery', 'vertical_farm', 'desalination_plant', 'fusion_reactor',
+  'cinema', 'aquatics_center', 'public_bathhouse', 'botanical_conservatory',
 ]);
 
 /** Paved surface roads (excluding dirt tracks, green bikeways, and underground/portal tunnel tiles) sit on an urban stone substrate. */
@@ -253,7 +258,7 @@ function groundColor(
   if ((t.structure !== 'none' && URBAN_GROUND.has(t.structure)) || isPavedRoadGround(t)) return mix(C.paving, C.pavingDark, v * 0.5);
   if (t.structure === 'farm') return seasonGrass(mix(C.farm, pal.grassA, (t.x + t.y) % 2 === 0 ? 0.15 : 0.45), season, 0, snowy, pal);
   if (t.structure === 'beach_resort') return mix(pal.sand, pal.sandWet, v * 0.22);
-  if (t.structure === 'zoo' || t.structure === 'campsite') {
+  if (t.structure === 'zoo' || t.structure === 'campsite' || t.structure === 'naturist_camp') {
     return seasonGrass(mix(pal.grassC, pal.grassA, v * 0.4), season, 0, snowy, pal);
   }
   if (t.structure === 'park' || t.structure === 'campus_quad' || t.structure === 'campus_field') {

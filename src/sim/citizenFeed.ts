@@ -167,7 +167,7 @@ export function generateCitizenFeed(ctx: WorldContext): CitizenPost[] {
     posts.push({
       id: `landmark-${landmarkTile.x}-${landmarkTile.y}`,
       ...p,
-      tag: '#Pride',
+      tag: '#CityPride',
       text: `The new ${landmarkTile.label} at (${landmarkTile.x}, ${landmarkTile.y}) looks iconic at dusk!`,
       mood: 'positive',
       tile: landmarkTile,

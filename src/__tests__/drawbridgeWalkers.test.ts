@@ -131,7 +131,7 @@ describe('walk-trip walkers at a raised drawbridge', () => {
     }
     expect(new Set(poses().map((x) => x.toFixed(2))).size).toBeGreaterThan(2); // not one exact point
     setBridge(w, false);
-    run(22);
+    run(32);
     for (const x of poses()) expect(x).toBeGreaterThan(13);
   });
 
@@ -182,7 +182,7 @@ describe('walk-trip walkers at a raised drawbridge', () => {
     setBridge(w, true, 0.1); // gates coming down
     run(DT);
     expect(isDrawbridgeLeafOccupied(ROW * MAP_SIZE + LEAF)).toBe(true);
-    const seen = run(2.5);
+    const seen = run(5);
     expect(seen.length).toBe(4);
     for (const x of poses()) expect(x).toBeGreaterThan(12);
   });
@@ -300,7 +300,7 @@ describe('sim people walking up to a raised drawbridge', () => {
     expect(villager.y).toBeCloseTo(ROW + 0.5);
     expect(villager.state).toBe('move');
     expect(unitsWaitingAtBridge.has(villager)).toBe(true);
-    run(1.2, false);
+    run(3.2, false);
     expect(villager.x).toBeGreaterThan(12);
     expect(unitsWaitingAtBridge.has(villager)).toBe(false);
   });
