@@ -22,7 +22,7 @@
  * powered.
  */
 import type { GeoBatch } from '../geoKit.ts';
-import { BEACON, Frame, P, detail, fence, pad, pick, pitchedRoof, rgb, shade, tintCol, weatherCol } from './kit.ts';
+import { BEACON, Frame, P, detail, fence, keepColours, pad, pick, pitchedRoof, rgb, shade, tintCol, weatherCol } from './kit.ts';
 import type { Lot, RGB } from './kit.ts';
 import {
   lorry,
@@ -1223,7 +1223,7 @@ function buildLandfill(lot: Lot): void {
   const cover = wc(rgb('#5f8c42'));
   const bales = wc(rgb('#b9a374'));
   const cols: RGB[] = [cover, steps >= 3 ? rubbish : soil, steps >= 4 ? cover : bales, steps >= 5 ? cover : soil];
-  const capCol = steps >= 5 ? cover : wc(rgb('#8c8a80'));
+  const capCol = steps >= 5 ? cover : wc(rgb('#a39478'));
 
   // Compact 1x1 or 1xN sanitary trench/berm (strictly inside [-hu+0.03, hu-0.03] x [-hv+0.03, hv-0.03])
   if (Math.min(hu, hv) < 0.9) {
@@ -1280,6 +1280,27 @@ function buildLandfill(lot: Lot): void {
         const pu = crown.cu + (lot.r(970 + i) - 0.5) * crown.topRu * 1.7;
         const pv = crown.cv + (lot.r(980 + i) - 0.5) * crown.topRv * 1.7;
         f.flat(s, pu, pv, pu + 0.045, pv + 0.035, y0 + Hm + 0.0022 + i * 0.0002, wc(litter[i % 4]));
+      }
+      // The tip face still being filled (AD11): fresh refuse heaps in grey, tarp blue, brown and bag white, and a
+      // dozer working them, so the flat crown reads as a rubbish tip and not as a bare stepped plinth.
+      if (!boarded) {
+        const heapCols = [rgb('#565a61'), rgb('#3f6fa8'), rgb('#6b4a33'), rgb('#d9d6cc'), rgb('#565a61')];
+        const top = y0 + Hm;
+        for (let i = 0; i < 5; i++) {
+          const hu2 = 0.075 + lot.r(1010 + i) * 0.07;
+          const hv2 = 0.06 + lot.r(1020 + i) * 0.06;
+          const hh = 0.022 + lot.r(1030 + i) * 0.022;
+          const pu = crown.cu + (lot.r(1040 + i) - 0.5) * (crown.topRu * 1.5 - hu2);
+          const pv = crown.cv + (lot.r(1050 + i) - 0.5) * (crown.topRv * 1.5 - hv2);
+          const hc = wc(heapCols[i]);
+          f.box(s, pu, top, pv, hu2, hh, hv2, shade(hc, 0.9), { top: hc });
+        }
+        const du = crown.cu + crown.topRu * 0.2, dv = crown.cv - crown.topRv * 0.1;
+        f.box(s, du, top, dv - 0.032, 0.1, 0.014, 0.022, wc(TYRE));
+        f.box(s, du, top, dv + 0.032, 0.1, 0.014, 0.022, wc(TYRE));
+        f.box(s, du, top + 0.012, dv, 0.08, 0.026, 0.05, wc(SAFETY_YELLOW));
+        f.box(s, du - 0.01, top + 0.038, dv, 0.036, 0.022, 0.04, wc(SAFETY_YELLOW), { top: wc(P.slateDark) });
+        f.box(s, du + 0.058, top + 0.006, dv, 0.012, 0.028, 0.1, wc(P.steelDark));
       }
     }
     // haul road climbing the front face to the crown
@@ -1772,7 +1793,8 @@ export const UTILITY_PLANT_BUILDERS: Record<UtilityPlantStructureType, (lot: Lot
   water_treatment: buildWaterTreatment,
   sewage_outfall: buildSewageOutfall,
   sewage_plant: buildSewagePlant,
-  landfill: buildLandfill,
+  // authored earth palette: the city grade would turn the grey tip surface into a terracotta "roof" (AD11)
+  landfill: keepColours(buildLandfill),
   incinerator: buildIncinerator,
   compost_yard: buildCompostYard,
   plasma_gasifier: buildPlasmaGasifier,
