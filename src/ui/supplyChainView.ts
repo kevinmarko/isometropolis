@@ -167,8 +167,8 @@ function ecosystemHtml(eco: BusinessEcosystemReport, civ?: Civilization): string
       : '<p class="city-subhint">Build specialized processors (Food Plant, Brewery, Furniture Mill, Textile Plant, Electronics Plant, Steel Mill, Auto Plant, Pharma Lab, Semiconductor Fab) &amp; shops (Bistro, Grocer, Taproom, Boutique, Department Store) to activate commodity trade links.</p>';
   const resourceStrip = civ ? resourcePolicyHtml(civ, eco) : '';
   const logisticsNote =
-    (eco.hubRelayedCount ?? 0) > 0 || (eco.outOfReachCount ?? 0) > 0 || (eco.capacityShortfallCount ?? 0) > 0
-      ? ` · Hub Relays <strong>${eco.hubRelayedCount ?? 0}</strong> · Out of Reach <strong>${eco.outOfReachCount ?? 0}</strong> · Cap Shortfall <strong>${eco.capacityShortfallCount ?? 0}</strong>`
+    (eco.hubRelayedCount ?? 0) > 0 || (eco.outOfReachCount ?? 0) > 0 || (eco.capacityShortfallCount ?? 0) > 0 || (eco.notConnectedCount ?? 0) > 0
+      ? ` · Hub Relays <strong>${eco.hubRelayedCount ?? 0}</strong> · Out of Reach <strong>${eco.outOfReachCount ?? 0}</strong> · Cap Shortfall <strong>${eco.capacityShortfallCount ?? 0}</strong> · Not Connected <strong>${eco.notConnectedCount ?? 0}</strong>`
       : '';
   return `<div class="slider-header" style="margin-top:10px;">
       <h4>🏪 Business Ecosystem &amp; Specialty Commodities</h4>

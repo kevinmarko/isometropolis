@@ -9,7 +9,7 @@
 import type { CityEvent, CityEventIssue, CivicSpectacleKind, EventSurgeVenue, WorldContext } from '../types.ts';
 import { EVENT_KIND_INFO, eventInfoOf, eventStageBeatLabel } from '../sim/events.ts';
 import { STRUCTURE_DEFS } from '../sim/constants.ts';
-import { SPECTACLE_COST, TRIGGERABLE_SPECTACLES, cachedSpectacleAvailability, triggerSpectacle, type SpectacleKind } from '../sim/spectacles.ts';
+import { SPECTACLE_COST, TRIGGERABLE_SPECTACLES, cachedSpectacleAvailability, spectacleCost, triggerSpectacle, type SpectacleKind } from '../sim/spectacles.ts';
 import {
   CIVIC_SPECTACLE_DEFS,
   CIVIC_SPECTACLE_ORDER,
@@ -92,9 +92,8 @@ const SPECTACLE_BLURB: Readonly<Record<SpectacleKind, string>> = {
   drone_show: 'Drones light up a landmark after dark (+32% Tourism, +7 Mood, +8 Mayor Approval)',
 };
 
-function spectacleButtonHtml(kind: SpectacleKind, availability: ReturnType<typeof cachedSpectacleAvailability> | null, at: string): string {
+function spectacleButtonHtml(kind: SpectacleKind, cost: number, availability: ReturnType<typeof cachedSpectacleAvailability> | null, at: string): string {
   const info = EVENT_KIND_INFO[kind];
-  const cost = SPECTACLE_COST[kind];
   const disabled = availability !== null && !availability.ok;
   const reason = availability && !availability.ok ? availability.reason : '';
   const title = disabled ? reason : SPECTACLE_BLURB[kind];
@@ -114,7 +113,9 @@ export function spectacleRowHtml(ctx: WorldContext | undefined, civId: number): 
   const py = ctx ? Math.max(1, Math.floor(Number.isFinite(ctx.paceYear) ? ctx.paceYear : 1)) : 1;
   const yearsUntil = Math.max(0, Math.ceil(py / 4) * 4 - py);
   const preElection = Boolean(ctx && yearsUntil <= 1);
-  const buttons = TRIGGERABLE_SPECTACLES.map((k) => spectacleButtonHtml(k, ctx && civ ? cachedSpectacleAvailability(ctx, civId, k, civ.capital?.x, civ.capital?.y) : null, at)).join('');
+  const buttons = TRIGGERABLE_SPECTACLES.map((k) =>
+    spectacleButtonHtml(k, civ ? spectacleCost(civ, k) : SPECTACLE_COST[k], ctx && civ ? cachedSpectacleAvailability(ctx, civId, k, civ.capital?.x, civ.capital?.y) : null, at)
+  ).join('');
   const afterglows = civ?.spectacleAfterglows?.filter((ag) => ag && ag.remainingTicks > 0) ?? [];
   const afterglowHtml =
     afterglows.length > 0
@@ -122,12 +123,14 @@ export function spectacleRowHtml(ctx: WorldContext | undefined, civId: number): 
           .map((ag) => {
             const info = EVENT_KIND_INFO[ag.kind];
             const effMayor = preElection && ag.mayorApprovalBonus > 0 ? Math.min(18, Math.round(ag.mayorApprovalBonus * 1.5)) : ag.mayorApprovalBonus;
-            return `${info.icon} ${esc(info.label)} (${ag.remainingTicks}t · +${ag.tourismBoostPct}% Tour · +${ag.happinessBonus} Mood${effMayor > 0 ? ` · +${effMayor} Mayor${preElection ? ' (×1.5)' : ''}` : ''})`;
+            const label = ag.kind === 'exhibition' ? 'Blockbuster exhibition' : info.label;
+            return `${info.icon} ${esc(label)} (${ag.remainingTicks}t · +${ag.tourismBoostPct}% Tour · +${ag.happinessBonus} Mood${effMayor > 0 ? ` · +${effMayor} Mayor${preElection ? ' (×1.5)' : ''}` : ''})`;
           })
           .join(' · ')}</div>`
       : '';
   return `<div class="spectacle-row">
     <div class="slider-header"><h3>🎉 Host a spectacle</h3><span class="insp-k">boosts Tourism, Happiness &amp; Mayor Approval${preElection ? ' (×1.5 Election-Year Approval!)' : ''}</span></div>
+    <div class="insp-k">The fee rises as your city earns more from visitors, so hosting is for the crowds and goodwill, not for profit. Once shows are over, only the best one counts towards approval.</div>
     <div class="spectacle-options">${buttons}</div>
     ${afterglowHtml}
   </div>`;
@@ -150,7 +153,7 @@ export function hostSpectacleFromButton(
   const y = Number.isFinite(ay) ? ay : (civ?.capital?.y ?? 0);
   const res = triggerSpectacle(ctx, civId, kind, x, y);
   if (!res.ok) return { ok: false, message: res.reason };
-  return { ok: true, message: `${EVENT_KIND_INFO[kind].icon} ${res.event.title} is on (${SPECTACLE_COST[kind]} gold).` };
+  return { ok: true, message: `${EVENT_KIND_INFO[kind].icon} ${res.event.title} is on (${res.event.paidGold} gold).` };
 }
 
 /**

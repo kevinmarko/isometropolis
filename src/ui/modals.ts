@@ -11,9 +11,11 @@ import {
   CONFIDENCE_CONCESSION_DEFS,
   MANDATE_PERK_DEFS,
   MANDATE_PERK_ORDER,
+  challengerStandDownHint,
   evaluateMayorApproval,
 } from '../sim/mayor.ts';
-import { getSeaLevelSurgeProfile, stepSeaLevelTick } from '../sim/seaLevel.ts';
+import { mayorElectionCardHtml } from './electionNotices.ts';
+import { climateCauseLines, getSeaLevelSurgeProfile, stepSeaLevelTick } from '../sim/seaLevel.ts';
 import { findRailRoute } from '../sim/railRouting.ts';
 import { isNavigableWater } from '../sim/maritime.ts';
 import {
@@ -94,7 +96,7 @@ import {
   EMERGENCY_MODE_ORDER,
   evaluateHazardResilience,
 } from '../sim/disasters.ts';
-import { DISASTER_DEFS } from '../sim/telegraphedDisasters.ts';
+import { DISASTER_DEFS, hurricaneExposure, hurricaneExposureText } from '../sim/telegraphedDisasters.ts';
 import {
   MEGAPROJECT_CONTRIB_GOLD_COST,
   MEGAPROJECT_CONTRIB_LORE_COST,
@@ -207,6 +209,8 @@ import {
   type PortImportChannel,
 } from '../sim/exportContracts.ts';
 import { renderSupplyChain } from './supplyChainView.ts';
+import { relicSwapChooserHtml, relicSwapSummary } from './relicSwapView.ts';
+import { previewRelicSwap } from '../sim/tourism.ts';
 import { hostSpectacleFromButton, renderEvents } from './eventsView.ts';
 import { renderHappiness } from './happinessView.ts';
 import { renderMilestonesSection } from './milestonesView.ts';
@@ -491,6 +495,8 @@ export class ModalsController {
   private aerialDeletingId: string | null = null;
   private shelterLocateIdx = 0;
   private deathcareLocateIdx = 0;
+  /** The relic swap being chosen in the Pantheon dialog, if any. */
+  private relicSwapDraft: { civId: number; giveId: string; takeId: string } | null = null;
 
   private cityDialog = document.getElementById('city-dialog') as HTMLDialogElement;
   private cityAppealBadge = document.getElementById('city-appeal-badge')!;
@@ -596,6 +602,9 @@ export class ModalsController {
       });
     }
     this.worldDialog.addEventListener('close', () => stopPresetThumbs());
+    this.pantheonDialog.addEventListener('close', () => {
+      this.relicSwapDraft = null;
+    });
     this.worldDialog.addEventListener(
       'cancel',
       (ev) => {
@@ -656,7 +665,15 @@ export class ModalsController {
         const state = this.deps.getState();
         const chosen = state.getChosenCiv();
         const act = actionBtn.dataset.mayorAction;
-        if (act === 'confidence-vote') {
+        if (act === 'open-dilemma') {
+          const waiting = state.pendingDilemmas.find((d) => d.id === actionBtn.dataset.mayorDilemma);
+          if (!waiting) {
+            this.renderCityHall(); // withdrawn or answered since the card was drawn
+            return;
+          }
+          this.cityDialog.close('');
+          this.openDilemma(waiting);
+        } else if (act === 'confidence-vote') {
           const factionId = actionBtn.dataset.mayorConcession as FactionId | undefined;
           const res = state.callMayorConfidenceVote(chosen.id, factionId);
           this.renderCityHall();
@@ -1781,8 +1798,16 @@ export class ModalsController {
           this.deps.onStateMutated('Civic dilemma resolved!', 'blessing');
           return;
         }
+        // A ballot can close an election question while its dialog is open: let it close and say why.
+        if (!state.pendingDilemmas.some((d) => d.id === dilemmaId) && /^(campaign_plank|mandate_perk):/.test(dilemmaId)) {
+          this.activeDilemmaId = null;
+          const msg = 'The ballot has closed, so that choice is no longer open.';
+          if (this.deps.onUiFeedback) this.deps.onUiFeedback(msg, 'alert');
+          else this.deps.onStateMutated(msg, 'click');
+          return;
+        }
         event.preventDefault?.();
-        const pending = state.activeDilemma ?? state.pendingDilemmas.find((d) => d.id === dilemmaId) ?? null;
+        const pending = state.pendingDilemmas.find((d) => d.id === dilemmaId) ?? state.activeDilemma;
         if (pending) {
           this.activeDilemmaId = pending.id;
           this.renderDilemmaContent(pending);
@@ -1806,8 +1831,9 @@ export class ModalsController {
           this.deps.onStateMutated('Civic dilemma resolved!', 'blessing');
           return;
         }
-        const pending = state.activeDilemma;
-        if (pending && pending.id === dilemmaId) {
+        // Still waiting (not only the first in the queue: City Hall can open a pledge queued behind another question).
+        const pending = state.activeDilemma?.id === dilemmaId ? state.activeDilemma : state.pendingDilemmas.find((d) => d.id === dilemmaId);
+        if (pending) {
           this.renderDilemmaContent(pending);
           this.dilemmaDialog.showModal();
           const msg = 'Council dilemma still requires a decision — options refreshed for current treasury and Faith.';
@@ -3330,7 +3356,7 @@ export class ModalsController {
         ${(() => {
           const dis = state.activeDisaster;
           if (!dis || dis.targetCivId !== chosen.id) {
-            return `<div class="insp-k" style="margin-top:6px;">🌦️ Weather &amp; Hazard Forecast: Clear — major storms and extremes telegraph 3 ticks ahead with response options.</div>`;
+            return `<div class="insp-k" style="margin-top:6px;">🌦️ Weather &amp; Hazard Forecast: Clear — major storms and extremes are forecast before they hit, with response options.</div>`;
           }
           const dDef = DISASTER_DEFS[dis.kind];
           const stageLabel =
@@ -3356,6 +3382,7 @@ export class ModalsController {
               <span class="insp-k">Center: (${dis.center.x}, ${dis.center.y})${surgeInfo && surgeInfo.surgeMult > 1 ? ` · 🌊 ${esc(surgeInfo.label)}` : ''}</span>
             </div>
             <div class="insp-k" style="margin-top:4px;">${esc(dis.summary ?? dDef.warningHeadline)}</div>
+            ${dis.kind === 'hurricane' && dis.stage !== 'recovery' ? `<div class="insp-k" style="margin-top:4px;">🏘️ ${esc(hurricaneExposureText(hurricaneExposure(state, dis)))}</div>` : ''}
             ${
               chosenOpt
                 ? `<div class="insp-k" style="margin-top:4px;">Active Plan: <strong>${esc(chosenOpt.label)}</strong> · ✅ ${esc(chosenOpt.proSummary)} · ⚠️ ${esc(chosenOpt.conSummary)}</div>`
@@ -3542,7 +3569,8 @@ export class ModalsController {
         }">${mayor.activePromise.status === 'active' ? (promiseOnTrack ? 'On Track' : 'At Risk') : esc(formatStatusLabel(mayor.activePromise.status))}</strong>): <strong>${esc(mayor.activePromise.label)}</strong> · Current: <strong>${mayor.activePromise.currentValue ?? '?'}</strong> / Target: ${mayor.activePromise.metric.startsWith('max_') ? '≤' : '≥'} ${mayor.activePromise.targetValue} (due Yr ${mayor.activePromise.targetPaceYear})${sustainedTxt}</div>`
       : '';
     const challengerHtml = mayor.challenger
-      ? `<div class="city-subhint" style="color:#fca5a5;">⚔️ Opposition Challenger: <strong>${esc(mayor.challenger.name)}</strong> (${esc(mayor.challenger.title)}, ${FACTION_DEFS[mayor.challenger.factionId].icon} ${esc(mayor.challenger.grievance)}, -${mayor.challenger.strength}% vote)</div>`
+      ? `<div class="city-subhint" style="color:#fca5a5;">⚔️ Opposition Challenger: <strong>${esc(mayor.challenger.name)}</strong> (${esc(mayor.challenger.title)}, ${FACTION_DEFS[mayor.challenger.factionId].icon} ${esc(mayor.challenger.grievance)}, -${mayor.challenger.strength}% vote)</div>
+        <div class="city-subhint">${esc(challengerStandDownHint(chosen))}</div>`
       : '';
 
     const stageLabel =
@@ -3564,6 +3592,7 @@ export class ModalsController {
       ${concessionHtml}
       ${promiseHtml}
       ${challengerHtml}
+      ${mayorElectionCardHtml(chosen, state.pendingDilemmas)}
       <div style="display:flex;gap:6px;flex-wrap:wrap;">${statueBtnHtml}</div>
       ${mandatePerkHtml}
       ${voteBtnHtml}
@@ -3574,6 +3603,7 @@ export class ModalsController {
       <div>Sea Rise: <strong>+${sea.seaLevelCm.toFixed(1)} cm</strong> / 150 cm · Net Carbon: <strong>${netSign}/t</strong> (${sea.fossilEmitters} fossil · ${sea.zeroCarbonGenerators ?? 0} zero-carbon · ${sea.sequestrationSites ?? sea.cleanOffsetCount} sinks)</div>
       <div>Coastal Lowlands: <strong>${sea.shieldedCoastalTiles} shielded</strong> · <strong>${sea.vulnerableCoastalTiles} exposed</strong>${sea.activeTideFloodedTiles > 0 ? ` (${sea.activeTideFloodedTiles} flooded)` : ''}${(sea.surgeMultiplier ?? 1) > 1 ? ` · Storm Surge: <strong>${esc(sea.surgeLabel ?? '')}</strong>` : ''}</div>
       <div class="city-subhint">${esc(sea.summary)}</div>
+      ${climateCauseLines(sea, chosen.id, chosen.ordinances?.clean_air).map((line) => `<div class="city-subhint">${esc(line)}</div>`).join('')}
     </div>`;
 
     section.innerHTML = `<div class="slider-header">
@@ -4271,14 +4301,9 @@ export class ModalsController {
                       : `${tariffOn ? 'Lift Carbon Tariff' : 'Levy Carbon Tariff'}. ${tariffDetail}`;
                     const myArts = chosen.archaeology?.artifacts ?? [];
                     const theirArts = civ.archaeology?.artifacts ?? [];
-                    const themeCounts = new Map<string, number>();
-                    for (const a of myArts) themeCounts.set(a.theme, (themeCounts.get(a.theme) ?? 0) + 1);
-                    const allLocked =
-                      myArts.length > 0 &&
-                      myArts.every((a) => Boolean(a.slottedAt) && (themeCounts.get(a.theme) ?? 0) >= 3);
                     const lowTrustSwap = (standing?.trust ?? 50) < 35;
                     const swapCd = standing?.relicSwapCooldown ?? 0;
-                    const swapDis = swapCd > 0 || myArts.length === 0 || theirArts.length === 0 || allLocked || lowTrustSwap;
+                    const swapDis = swapCd > 0 || myArts.length === 0 || theirArts.length === 0 || lowTrustSwap;
                     const swapTitle =
                       swapCd > 0
                         ? `Relic swap on cooldown (${swapCd}t left)`
@@ -4286,11 +4311,9 @@ export class ModalsController {
                           ? 'You hold 0 museum relics (Fund Dig on ancient ruins first)'
                           : theirArts.length === 0
                             ? `${esc(civ.name)} holds 0 museum relics`
-                            : allLocked
-                              ? 'All your relics are locked inside completed 3-of-3 museum sets'
-                              : lowTrustSwap
-                                ? 'Need 35+ Trust for Cultural Relic Swap'
-                                : `Swap museum relics with ${esc(civ.name)} (${theirArts.length} held · 25🪙 envoy · 35+ Trust · +4 Trust)`;
+                            : lowTrustSwap
+                              ? 'Need 35+ Trust for Cultural Relic Swap'
+                              : `Choose which relics to trade with ${esc(civ.name)} (${theirArts.length} held · 25🪙 envoy · +4 Trust)`;
                     return `<button type="button" class="${accordActive ? 'primary-btn' : 'secondary-btn'}" data-climate-accord="${civ.id}" ${accordDis ? 'disabled' : ''} title="${esc(accordTitle)}">🌿 ${accordLbl}</button>
                       <button type="button" class="${standing?.carbonTariffActive ? 'danger-action-btn' : 'secondary-btn'}" data-carbon-tariff="${civ.id}" title="${esc(tariffTitle)}"${tariffBlocked ? ' disabled' : ''}>🏭 ${tariffOn ? 'Lift Tariff' : 'Carbon Tariff'} (${tariffWorth})</button>
                       <button type="button" class="secondary-btn" data-relic-swap="${civ.id}" ${swapDis ? 'disabled' : ''} title="${swapTitle}">🏺 ${swapCd > 0 ? `Relic Swap (${swapCd}t)` : `Relic Swap (25🪙 · ${theirArts.length})`}</button>
@@ -4298,6 +4321,7 @@ export class ModalsController {
                       <button type="button" class="${(standing?.tourismCampaignTicks ?? 0) > 0 ? 'primary-btn' : 'secondary-btn'}" data-tourism-campaign="${civ.id}" ${(standing?.tourismCampaignTicks ?? 0) > 0 || rel === 'war' ? 'disabled' : ''} title="Launch an 8-tick promotional push to win tourists from ${esc(civ.name)} (${TOURISM_CAMPAIGN_GOLD_COST}🪙 + ${TOURISM_CAMPAIGN_FAITH_COST}⚡)">📣 ${(standing?.tourismCampaignTicks ?? 0) > 0 ? `Campaign (${standing?.tourismCampaignTicks}t)` : `Tourism Push (${TOURISM_CAMPAIGN_GOLD_COST}🪙+${TOURISM_CAMPAIGN_FAITH_COST}⚡)`}</button>`;
                   })()}
                 </div>
+                ${this.relicSwapDraft?.civId === civ.id ? relicSwapChooserHtml(state, chosen.id, civ.id, this.relicSwapDraft) : ''}
                 <div class="diplo-row" style="margin-top:4px;">
                   <span class="insp-k">Ops${(standing?.envoyCooldown ?? 0) > 0 ? ` (${standing!.envoyCooldown}t cd)` : ''}:</span>
                   ${ENVOY_MISSION_ORDER.map((m) => {
@@ -4872,9 +4896,53 @@ export class ModalsController {
 
     this.pantheonBody.querySelectorAll<HTMLButtonElement>('[data-relic-swap]').forEach((btn) => {
       btn.addEventListener('click', () => {
+        // Nothing moves yet: show both relics (starting from a suggestion) and wait for the player to confirm.
         const otherId = Number(btn.dataset.relicSwap);
-        const res = state.swapDiplomaticRelic(otherId);
+        if (this.relicSwapDraft?.civId === otherId) {
+          this.relicSwapDraft = null;
+        } else {
+          const suggested = previewRelicSwap(state, state.chosenCivId, otherId);
+          this.relicSwapDraft = {
+            civId: otherId,
+            giveId: suggested.ok ? suggested.given.id : '',
+            takeId: suggested.ok ? suggested.received.id : '',
+          };
+        }
+        this.renderPantheon();
+      });
+    });
+
+    this.pantheonBody
+      .querySelectorAll<HTMLSelectElement>('select[data-relic-swap-give], select[data-relic-swap-take]')
+      .forEach((sel) => {
+        sel.addEventListener('change', () => {
+          const draft = this.relicSwapDraft;
+          if (!draft) return;
+          if (sel.dataset.relicSwapGive !== undefined) draft.giveId = sel.value;
+          else draft.takeId = sel.value;
+          // Updated in place, so the other choice and the keyboard focus stay where they are
+          const summary = relicSwapSummary(state, state.chosenCivId, draft.civId, draft);
+          const line = this.pantheonBody.querySelector('[data-relic-swap-summary]');
+          if (line) line.textContent = summary.text;
+          const confirm = this.pantheonBody.querySelector<HTMLButtonElement>('[data-relic-swap-confirm]');
+          if (confirm) confirm.disabled = !summary.ready;
+        });
+      });
+
+    this.pantheonBody.querySelectorAll<HTMLButtonElement>('[data-relic-swap-cancel]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.relicSwapDraft = null;
+        this.renderPantheon();
+      });
+    });
+
+    this.pantheonBody.querySelectorAll<HTMLButtonElement>('[data-relic-swap-confirm]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const draft = this.relicSwapDraft;
+        if (!draft?.giveId || !draft.takeId) return;
+        const res = state.swapDiplomaticRelic(draft.civId, draft.giveId, draft.takeId);
         if (res.ok) {
+          this.relicSwapDraft = null;
           this.deps.onStateMutated(res.message, 'blessing');
         } else if (this.deps.onUiFeedback) {
           this.deps.onUiFeedback(res.message, 'alert');

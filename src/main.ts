@@ -203,6 +203,7 @@ import {
 // [/feat-blueprints]
 // [feat-district-identity]
 import { openDistrictRename } from './ui/districtRenameBox.ts';
+import { createElectionNotices } from './ui/electionNotices.ts';
 import { districtSpecBlocker } from './sim/districtIdentity.ts';
 // [/feat-district-identity]
 import { CurvePreview3D } from './render3d/curvePreview3d.ts';
@@ -884,6 +885,14 @@ let activeSlotId: string | null = null;
 /** Which map the running world came from (a preset or the showcase), recorded with each save for the list. */
 let currentMap: { key?: string; label?: string } = {};
 let state = loadInitialWorld();
+// Elections speak up with one toast each (a pledge waiting, a ballot result); City Hall has the button. No dialogs.
+const electionNotices = createElectionNotices(state);
+function announceElectionNews(): void {
+  const msg = electionNotices.next(state);
+  if (!msg) return;
+  hud.showToast(msg, 8000);
+  hud.announce(msg);
+}
 let activeTool: ToolId = 'inspect';
 let overlay: OverlayMode = 'none';
 let simSpeed: 0 | 1 | 2 | 4 = 1;
@@ -1567,6 +1576,7 @@ function resetUiForNewWorld(): void {
   closeLineBuilder();
   closeBuildingInspect();
   modals.resetTransientModals();
+  electionNotices.reset(state);
   rotTween.cancel();
   flight = null;
   followCam.stop();
@@ -6086,6 +6096,7 @@ function tick(now: number): void {
     if (state.worldTickInProgress) state.finishWorldTick();
   }
   followUpWorldTick();
+  announceElectionNews();
 
   maybeOpenPendingDilemma();
 

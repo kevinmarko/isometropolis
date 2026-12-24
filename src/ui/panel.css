@@ -261,6 +261,10 @@
   border-left-color: var(--pn-info);
 }
 
+.problem-row[data-severity='explore'] {
+  border-left-color: var(--pn-gold-text);
+}
+
 .problem-row .growth-rec-title {
   font-size: var(--pn-text-sm);
 }

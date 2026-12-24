@@ -16,7 +16,7 @@ import { MUNICIPAL_UNIT_CAP, takeHealthDrain } from './emergencyResponse.ts'; //
 import { findWaterTaxiNetwork } from './canalsAndFlood.ts';
 import { SUPPLY_CHAINS } from './exportContracts.ts';
 import { getActiveDisasterModifiers } from './telegraphedDisasters.ts';
-import { deathcareHealthPenalty, hasDeathcareRoadAccess, isHearseHome } from './deathcare.ts';
+import { cemeteryLotCapacity, deathcareHealthPenalty, hasDeathcareRoadAccess, isHearseHome } from './deathcare.ts';
 import { shelterMissingUtilities } from './homelessness.ts';
 import { tradeRouteGoldFor } from './diplomacy.ts';
 import { getMayorMandateModifiers } from './mayor.ts';
@@ -164,6 +164,7 @@ import {
   collectCuratableLandmarkTiles,
   excavateRuinsTile,
   isFerryLineOperational,
+  isUnexploredRuin,
   maybeDiscoverTunnelArtifact,
 } from './tourism.ts';
 import {
@@ -1530,6 +1531,14 @@ function isHabitBlockTileForCiv(t: Tile, civId: number): boolean {
 }
 
 /**
+ * The player's town never builds over or clears an unexplored ruin: Fund Dig or Preserve is theirs to choose. Rival
+ * towns have no such choice and dig one up when they build there.
+ */
+function ruinAwaitsPlayer(ctx: WorldContext, civ: Civilization, t: Tile): boolean {
+  return civ.id === ctx.chosenCivId && isUnexploredRuin(t);
+}
+
+/**
  * Painted Nightlife & Neon Quarters fill their commercial-zoned land with venues (clubs, pool halls, casinos...),
  * one per quarter every few ticks, clustered so the strip becomes a neon district. See nightlifeGrowth.ts.
  */
@@ -1586,6 +1595,8 @@ export function growNightlifeQuarters(ctx: WorldContext, civ: Civilization, zone
               c.districtId !== zt.districtId ||
               c.elevation !== zt.elevation ||
               (c.structure !== 'none' && c.structure !== 'ruins') ||
+              // Nothing here digs a ruin up, so a hotel never goes over an unexplored or preserved one.
+              (c.structure === 'ruins' && (isUnexploredRuin(c) || c.ruinKind === 'archaeological_park' || c.historic)) ||
               isMultiTile(c) ||
               isElevatedDeckOverhead(c, ctx.tiles) ||
               isReservedDeposit(c) ||
@@ -1935,6 +1946,7 @@ export function processZonesForCiv(
         orthoBldgs * 6;
 
       if (t.structure === 'none' || t.structure === 'ruins') {
+        if (ruinAwaitsPlayer(ctx, civ, t)) continue;
         // A stamp left on cleared land (fire, bulldozer) would board up whatever is built there next.
         if (t.vacantSince !== undefined) setVacancy(ctx, t, undefined);
         // Standalone zoned buildings require direct orthogonal road frontage; roadless interior tiles remain
@@ -2152,6 +2164,7 @@ export function processZonesForCiv(
               cell.zoneDensity !== t.zoneDensity ||
               cell.elevation !== t.elevation ||
               (cell.structure === 'ruins' && (cell.ruinKind === 'archaeological_park' || cell.historic)) ||
+              ruinAwaitsPlayer(ctx, civ, cell) || // the whole lot is refused, so no half building goes up around it
               (cell.structure !== 'none' && cell.structure !== 'ruins') ||
               isElevatedDeckOverhead(cell, ctx.tiles) ||
               isMultiTile(cell) ||
@@ -3589,6 +3602,8 @@ export interface CivStructureCounts {
   granaries: number;
   hospitals: number;
   cemeteries: number;
+  /** Cemeteries that still take burials: not a memorial park and not full. */
+  openCemeteries: number;
   crematoria: number;
   homelessShelters: number;
   aqueducts: number;
@@ -3772,6 +3787,7 @@ export function createEmptyCounts(): CivStructureCounts {
     granaries: 0,
     hospitals: 0,
     cemeteries: 0,
+    openCemeteries: 0,
     crematoria: 0,
     homelessShelters: 0,
     aqueducts: 0,
@@ -4259,7 +4275,10 @@ export function accumulateStructureCount(ctx: WorldContext, c: CivStructureCount
     c.packFoodBonus += 2.5 * lvlMult;
     c.packTourismGoldBonus += 3.5;
   }
-  else if (t.structure === 'cemetery') c.cemeteries++;
+  else if (t.structure === 'cemetery') {
+    c.cemeteries++;
+    if (!t.cemeteryConsecrated && (t.cemeteryUsed ?? 0) < cemeteryLotCapacity(t)) c.openCemeteries++;
+  }
   else if (t.structure === 'crematorium') c.crematoria++;
   else if (t.structure === 'homeless_shelter') c.homelessShelters++;
   else if (t.structure === 'aqueduct') c.aqueducts++;
@@ -4875,7 +4894,7 @@ function computeRawYields(
   const tally = { ...stat.runningCosts };
   if (pays) addTransitRunningCost(tally, ctx, civ);
   const ramp = runningCostRamp(civ.cityBills, ctx.totalTicks);
-  const running = runningCostsNow(pays ? tally : emptyRunningCostTally(), ramp);
+  const running = runningCostsNow(pays ? tally : emptyRunningCostTally(), ramp, getMayorMandateModifiers(civ).upkeepMult);
   const income = baseNetGold > 0 ? baseNetGold * charterMods.goldMult : baseNetGold;
   const floored = Math.max(0.2, income);
   const gold = (pays ? floored + (income - floored) * ramp : floored) - running.total - peakingFuelCost - mobilizationCost;
@@ -6786,10 +6805,11 @@ export function chooseAiBuild(
       (overloadedKinds.has('health') && have('hospital', stat.hospitals) < hospitalTarget + 3)) &&
       (pop >= 10 || stat.plaguedTiles > 0)
   );
+  // Only cemeteries that still take burials count, so a full one is replaced (and not twice while it is being built).
   pick(
     'cemetery',
     pop >= 120 &&
-      have('cemetery', stat.cemeteries) <
+      own('cemetery', stat.openCemeteries) <
         Math.max(1, Math.floor(pop / 800) + (civ.deathcareReport?.status !== 'healthy' ? 1 : 0))
   );
   pick(

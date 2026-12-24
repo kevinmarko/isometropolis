@@ -763,7 +763,7 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     housing: 0,
     minEra: 1,
     territoryRadius: 3,
-    summary: '2×2 landscaped burial grounds with chapel and hearses. Holds 400 burials per level and keeps deathcare healthy.',
+    summary: '2×2 landscaped burial grounds with chapel and hearses. Holds 1,200 burials per level. Once it has burials, it cannot be bulldozed until they are moved to a Crematorium.',
   },
   crematorium: {
     type: 'crematorium',

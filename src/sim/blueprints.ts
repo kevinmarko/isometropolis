@@ -45,6 +45,7 @@ import {
   isMultiTilePrimary,
   isSizableDecreeTool,
 } from './constants.ts';
+import { cemeteryKeepReason } from './deathcare.ts';
 import { CASINO_THEME_DEFS } from './nightlife.ts';
 import type { WorldState } from './engine.ts';
 
@@ -1150,7 +1151,9 @@ function checkItem(w: WorldState, item: StampItem, civId: number): StampItemChec
 
   // Ground, ownership and protection first: those reasons are the clearest to read.
   for (const c of item.tiles) {
-    const problem = groundProblem(w.tiles[c.y]?.[c.x], civId, item.kind);
+    const t = w.tiles[c.y]?.[c.x];
+    // A water pipe runs under a cemetery; anything else would clear it.
+    const problem = groundProblem(t, civId, item.kind) ?? (item.kind === 'pipe' ? null : cemeteryKeepReason(w.tiles, t));
     if (problem) return blocked(problem);
   }
   const t0 = w.tiles[item.tiles[0].y][item.tiles[0].x];

@@ -31,8 +31,8 @@ import {
   lotAreaRatio,
 } from './constants.ts';
 import { isNightlifeVenue } from './nightlife.ts';
-import { isRoadPassable } from './maritime.ts';
 import { isVacant } from './vacancy.ts';
+import { type FreightComponents, buildFreightComponents } from './freightComponents.ts';
 import { canAffordPortImports, getEnabledPortImportCommodities } from './exportContracts.ts';
 
 export interface CommodityMeta {
@@ -388,38 +388,6 @@ export interface BusinessEcosystemEvaluation {
   tileBonuses: Map<Tile, TileBusinessBonus>;
 }
 
-function tileHasDeliveryAccess(tiles: Tile[][], t: Tile): boolean {
-  const ox = t.multiTileOrigin?.x ?? t.x;
-  const oy = t.multiTileOrigin?.y ?? t.y;
-  const { w: mw, h: mh } = getMultiTileSize(t);
-  const h = tiles.length;
-  const w = tiles[0]?.length ?? 0;
-  for (let dy = 0; dy < mh; dy++) {
-    for (let dx = 0; dx < mw; dx++) {
-      const cx = ox + dx;
-      const cy = oy + dy;
-      const cell = tiles[cy]?.[cx];
-      if (!cell) continue;
-      if (cell.roadConnected) return true;
-      for (const [nxOfs, nyOfs] of [
-        [1, 0],
-        [-1, 0],
-        [0, 1],
-        [0, -1],
-      ] as const) {
-        const nx = cx + nxOfs;
-        const ny = cy + nyOfs;
-        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
-        const nt = tiles[ny][nx];
-        if (isRoadPassable(nt.structure) || nt.structure === 'pedestrian_street' || nt.structure === 'rail_track') {
-          return true;
-        }
-      }
-    }
-  }
-  return false;
-}
-
 function dockHasFishNearby(tiles: Tile[][], dock: Tile): boolean {
   const h = tiles.length;
   const w = tiles[0]?.length ?? 0;
@@ -467,12 +435,14 @@ export function nextCoalFeedTons(
 /**
  * Evaluates B2B upstream input matching, B2C commodity variety, anchor-store halos, and park/office
  * footfall synergies for one civilization. Safe to call both from `citySystems.ts` and standalone tests.
+ * Goods only pass between buildings that `freight` says are joined (by default it reads the whole map).
  */
 export function evaluateBusinessEcosystem(
   tiles: Tile[][],
   civ: Pick<Civilization, 'id' | 'era' | 'supplyChainReport' | 'portImports' | 'fishingRate'> &
     Partial<Pick<Civilization, 'gold' | 'coal' | 'coalTradePolicy' | 'capital'>>,
-  ownedTiles?: readonly Tile[]
+  ownedTiles?: readonly Tile[],
+  freight: FreightComponents = buildFreightComponents(tiles, civ)
 ): BusinessEcosystemEvaluation {
   const civTiles: Tile[] = [];
   if (ownedTiles) {
@@ -566,8 +536,7 @@ export function evaluateBusinessEcosystem(
     if (
       !vac &&
       t.buildProgress >= 100 &&
-      (st === 'warehouse' || st === 'freight_depot' || st === 'rail_transfer_yard' || st === 'logistics_hub') &&
-      tileHasDeliveryAccess(tiles, t)
+      (st === 'warehouse' || st === 'freight_depot' || st === 'rail_transfer_yard' || st === 'logistics_hub')
     ) {
       const reach = st === 'logistics_hub' ? 34 : st === 'rail_transfer_yard' ? 30 : st === 'freight_depot' ? 24 : 18;
       const cap = st === 'logistics_hub' ? 24 : st === 'rail_transfer_yard' ? 18 : st === 'freight_depot' ? 14 : 8;
@@ -653,7 +622,7 @@ export function evaluateBusinessEcosystem(
     usedStockpileCoalFeed = true;
     commoditySupplierCounts.set('coal_fuel', 1);
     const feedTile =
-      logisticsHubs[0]?.tile ??
+      logisticsHubs.find((hub) => freight.groupsOf(hub.tile).length > 0)?.tile ??
       activePorts[0] ??
       (civ.capital ? tiles[civ.capital.y]?.[civ.capital.x] : undefined);
     if (feedTile) {
@@ -675,16 +644,20 @@ export function evaluateBusinessEcosystem(
   let hubRelayedCount = 0;
   let outOfReachCount = 0;
   let capacityShortfallCount = 0;
+  let notConnectedCount = 0;
 
   // Scratch for matchSpatialSupply: the hubs within reach of the consumer, in logisticsHubs order, and their distance
   const nearHubs: HubNode[] = [];
   const nearHubDist: number[] = [];
+  const nearHubLinked: boolean[] = [];
 
+  // `deliver` false only asks: nothing is taken from a supplier, and only a missing link is counted
   const matchSpatialSupply = (
     consumer: Tile,
     kind: CommodityKind,
-    directRange: number
-  ): 'direct' | 'hub' | 'out_of_reach' | 'no_capacity' | 'none' => {
+    directRange: number,
+    deliver = true
+  ): 'direct' | 'hub' | 'out_of_reach' | 'not_connected' | 'no_capacity' | 'none' => {
     const srcs = commoditySuppliersList.get(kind);
     if (!srcs || srcs.length === 0) return 'none';
     let bestDirect: Tile | null = null;
@@ -692,6 +665,8 @@ export function evaluateBusinessEcosystem(
     let bestRelay: { src: Tile; hub: HubNode; score: number } | null = null;
     let sawReachableFull = false;
     let sawExternalSupplier = false;
+    // A supplier or hub near enough to serve this buyer, had freight a way to get here
+    let sawUnlinked = false;
 
     // A hub out of the consumer's reach can relay nothing to it, so it is dropped once here rather than per supplier
     let near = 0;
@@ -700,6 +675,7 @@ export function evaluateBusinessEcosystem(
       const d2 = Math.abs(hub.tile.x - consumer.x) + Math.abs(hub.tile.y - consumer.y);
       if (d2 <= hub.reach) {
         nearHubs[near] = hub;
+        nearHubLinked[near] = freight.connected(hub.tile, consumer);
         nearHubDist[near++] = d2;
       }
     }
@@ -710,16 +686,18 @@ export function evaluateBusinessEcosystem(
       sawExternalSupplier = true;
       const rem = supplierRemaining.get(s) ?? 0;
       const dist = Math.abs(s.x - consumer.x) + Math.abs(s.y - consumer.y);
+      if (bestDirect && dist >= bestDirectDist) continue; // a nearer supplier already delivers direct
       if (dist <= directRange) {
-        if (rem > 0) {
-          if (dist < bestDirectDist) {
+        if (freight.connected(s, consumer)) {
+          if (rem > 0) {
             bestDirectDist = dist;
             bestDirect = s;
+          } else {
+            sawReachableFull = true;
           }
-        } else {
-          sawReachableFull = true;
+          continue;
         }
-        continue;
+        sawUnlinked = true; // a hub joined to both may still pass its goods on
       }
       if (bestDirect) continue; // a direct supplier beats any relay, so there is nothing left to relay
       for (let hi = 0; hi < near; hi++) {
@@ -727,7 +705,9 @@ export function evaluateBusinessEcosystem(
         const d1 = Math.abs(s.x - hub.tile.x) + Math.abs(s.y - hub.tile.y);
         const d2 = nearHubDist[hi];
         if (d1 <= hub.reach) {
-          if (rem > 0 && hub.remainingCap > 0) {
+          if (!nearHubLinked[hi] || !freight.connected(s, hub.tile)) {
+            sawUnlinked = true;
+          } else if (rem > 0 && hub.remainingCap > 0) {
             const score = d1 + d2;
             if (!bestRelay || score < bestRelay.score) {
               bestRelay = { src: s, hub, score };
@@ -740,21 +720,27 @@ export function evaluateBusinessEcosystem(
     }
 
     if (bestDirect) {
+      if (!deliver) return 'direct';
       supplierRemaining.set(bestDirect, (supplierRemaining.get(bestDirect) ?? 1) - 1);
       return 'direct';
     }
     if (bestRelay) {
+      if (!deliver) return 'hub';
       supplierRemaining.set(bestRelay.src, (supplierRemaining.get(bestRelay.src) ?? 1) - 1);
       bestRelay.hub.remainingCap -= 1;
       hubRelayedCount++;
       return 'hub';
     }
     if (sawReachableFull) {
-      capacityShortfallCount++;
+      if (deliver) capacityShortfallCount++;
       return 'no_capacity';
     }
     if (!sawExternalSupplier) return 'none';
-    outOfReachCount++;
+    if (sawUnlinked || freight.groupsOf(consumer).length === 0) {
+      notConnectedCount++;
+      return 'not_connected';
+    }
+    if (deliver) outOfReachCount++;
     return 'out_of_reach';
   };
 
@@ -771,13 +757,12 @@ export function evaluateBusinessEcosystem(
   for (let i = 0; i < orderedProcessors.length; i++) {
     const p = orderedProcessors[i];
     const needed = UPSTREAM_INPUT_NEEDED[p.structure] ?? [];
-    const connected = tileHasDeliveryAccess(tiles, p);
     const matchedKinds: string[] = [];
     let procOutOfReach = false;
     let procNoCapacity = false;
+    let procNotConnected = false;
     for (const rawKind of needed) {
       commodityBuyerCounts.set(rawKind, (commodityBuyerCounts.get(rawKind) ?? 0) + 1);
-      if (!connected) continue;
       const mRes = matchSpatialSupply(p, rawKind, 24);
       if (mRes === 'direct' || mRes === 'hub') {
         matchedKinds.push(COMMODITY_META[rawKind].shortLabel);
@@ -788,6 +773,8 @@ export function evaluateBusinessEcosystem(
         procOutOfReach = true;
       } else if (mRes === 'no_capacity') {
         procNoCapacity = true;
+      } else if (mRes === 'not_connected') {
+        procNotConnected = true;
       }
     }
     if (p.structure === 'refinery' && matchedKinds.length > 0 && !isVacant(p)) {
@@ -821,13 +808,15 @@ export function evaluateBusinessEcosystem(
     const note =
       matchedKinds.length > 0
         ? `B2B Linked: receives ${matchedKinds.join(' + ')} → makes ${produced.join(' & ')} (+${pct}% output)`
-        : !connected
-          ? `No street/rail delivery dock connected yet (makes ${produced.join(' & ')})`
+        : freight.groupsOf(p).length === 0
+          ? `No road, rail or canal reaches this building yet (makes ${produced.join(' & ')})`
           : procNoCapacity
             ? `Reachable suppliers/hubs are at full capacity — build another supplier or Logistics Hub`
-            : procOutOfReach
-              ? `Supplier too far (>24 tiles) — add a Warehouse or Logistics Hub within reach`
-              : `Needs upstream ${needed.map((k) => COMMODITY_META[k].shortLabel).join(' or ')} supplier for +16–28% B2B boost`;
+            : procNotConnected
+              ? `A supplier is close enough, but no road, rail or canal joins it to this building — close the gap or build a bridge`
+              : procOutOfReach
+                ? `Supplier too far (>24 tiles) — add a Warehouse or Logistics Hub within reach`
+                : `Needs upstream ${needed.map((k) => COMMODITY_META[k].shortLabel).join(' or ')} supplier for +16–28% B2B boost`;
     const bonusMult = Number(mult.toFixed(2));
     tileBonuses.set(p, { outputMult: bonusMult, note });
     const { w: pw, h: ph } = getMultiTileSize(p);
@@ -869,23 +858,24 @@ export function evaluateBusinessEcosystem(
     const st = c.structure;
     const isAnchor = ANCHOR_STORE_STRUCTURES.has(st);
     const sought = getCommercialSoughtCommodities(st);
-    const connected = tileHasDeliveryAccess(tiles, c) && !c.stockout;
+    const delivering = !c.stockout && !hasSupplyBlockage;
     const stockedLabels: string[] = [];
     let comOutOfReach = false;
     let comNoCapacity = false;
+    let comNotConnected = false;
 
     for (const want of sought) {
       commodityBuyerCounts.set(want, (commodityBuyerCounts.get(want) ?? 0) + 1);
-      if (connected && !hasSupplyBlockage) {
-        const mRes = matchSpatialSupply(c, want, 22);
-        if (mRes === 'direct' || mRes === 'hub') {
-          commodityLinkedBuyers.set(want, (commodityLinkedBuyers.get(want) ?? 0) + 1);
-          stockedLabels.push(COMMODITY_META[want].shortLabel);
-        } else if (mRes === 'no_capacity') {
-          comNoCapacity = true;
-        } else if (mRes === 'out_of_reach') {
-          comOutOfReach = true;
-        }
+      const mRes = matchSpatialSupply(c, want, 22, delivering);
+      if (mRes === 'not_connected') comNotConnected = true;
+      if (!delivering) continue;
+      if (mRes === 'direct' || mRes === 'hub') {
+        commodityLinkedBuyers.set(want, (commodityLinkedBuyers.get(want) ?? 0) + 1);
+        stockedLabels.push(COMMODITY_META[want].shortLabel);
+      } else if (mRes === 'no_capacity') {
+        comNoCapacity = true;
+      } else if (mRes === 'out_of_reach') {
+        comOutOfReach = true;
       }
     }
 
@@ -902,6 +892,7 @@ export function evaluateBusinessEcosystem(
     } else if (sought.length > 0) {
       const wantLbl = sought.slice(0, 2).map((k) => COMMODITY_META[k].shortLabel).join(' / ');
       if (comNoCapacity) parts.push(`Seeking ${wantLbl} (suppliers at capacity)`);
+      else if (comNotConnected) parts.push(`Seeking ${wantLbl} (no road, rail or canal joins it to a supplier)`);
       else if (comOutOfReach) parts.push(`Seeking ${wantLbl} (>22t out of reach — add Warehouse/Hub)`);
       else parts.push(`Seeking ${wantLbl}`);
     }
@@ -1087,6 +1078,7 @@ export function evaluateBusinessEcosystem(
     hubRelayedCount,
     outOfReachCount,
     capacityShortfallCount,
+    notConnectedCount,
     sectors: {
       hospitalityCount,
       retailCount,

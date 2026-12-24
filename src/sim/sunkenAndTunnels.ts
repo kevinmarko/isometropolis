@@ -5,6 +5,7 @@ import {
   type Tile,
 } from '../types.ts';
 import { TOOL_DEFS, getEffectiveRoadStyle, isMegaWonder } from './constants.ts';
+import { cemeteryKeepReason } from './deathcare.ts';
 import { partnerOffsetFor } from './highwayBuild.ts';
 import { isNavigableWater } from './maritime.ts';
 import { stepToCardinalDir8 } from './roadPlanner.ts';
@@ -168,8 +169,9 @@ export function planSunkenHighwayDrag(
         ? stepToCardinalDir8(c.x - prev.x, c.y - prev.y)
         : 2;
     const tA = tiles[c.y]?.[c.x];
-    if (!canSunkenTileBePlaced(tA, civId)) {
-      blockedReason ??= `Blocked at (${c.x}, ${c.y}) — sunken highways require dry level land (elev 1–2).`;
+    const kept = cemeteryKeepReason(tiles, tA);
+    if (kept || !canSunkenTileBePlaced(tA, civId)) {
+      blockedReason ??= kept ?? `Blocked at (${c.x}, ${c.y}) — sunken highways require dry level land (elev 1–2).`;
       continue;
     }
     const keyA = `${c.x},${c.y}`;
@@ -181,7 +183,7 @@ export function planSunkenHighwayDrag(
     const px = c.x + pOff.x;
     const py = c.y + pOff.y;
     const tB = tiles[py]?.[px];
-    if (canSunkenTileBePlaced(tB, civId)) {
+    if (canSunkenTileBePlaced(tB, civId) && !cemeteryKeepReason(tiles, tB)) {
       const oppDir = ((roadDir + 4) % 8) as CardinalDir8;
       const keyB = `${px},${py}`;
       if (!planned.has(keyB)) {

@@ -89,7 +89,7 @@ import {
 import { getNightModifiers, getSeasonalModifiers } from '../sim/seasons.ts';
 import { formatGameDate } from '../sim/calendar.ts';
 import { SCENARIO_DEFS, scenarioTimeLeftLabel } from '../sim/scenarios.ts';
-import { DISASTER_DEFS } from '../sim/telegraphedDisasters.ts';
+import { DISASTER_DEFS, hurricaneExposure, hurricaneExposureText } from '../sim/telegraphedDisasters.ts';
 import { getSeaLevelSurgeProfile } from '../sim/seaLevel.ts';
 import { REGIONAL_MEGAPROJECT_DEFS } from '../sim/regionalMegaprojects.ts';
 import type { DraftPlanEvaluation } from '../sim/draftPlan.ts';
@@ -140,6 +140,7 @@ import {
   getStationLoad,
   isCapacityService,
   isUpgradeableCampusBuilding,
+  isUpgradeableSocialFacility,
   campusLevelScale,
   tileHousingCapacity,
   isResidentialServiceTarget,
@@ -1296,6 +1297,7 @@ export class HudView {
           </div>
           ${surgeNote ? `<div style="font-size:11px;color:#38bdf8;font-weight:600;">${esc(surgeNote.replace(/^ · /, ''))}</div>` : ''}
           <div style="font-size:11.5px;opacity:0.9;">${esc(dis.summary ?? def.warningHeadline)}</div>
+          ${dis.kind === 'hurricane' && dis.stage !== 'recovery' ? `<div style="font-size:11.5px;font-weight:600;">🏘️ ${esc(hurricaneExposureText(hurricaneExposure(state, dis)))}</div>` : ''}
           ${choicesHtml}
         `;
         if (nextHtml !== this.lastQuickCardHtml) {
@@ -2229,6 +2231,7 @@ export class HudView {
     const groups = buildProblemGroups({
       recommendations: attract.recommendations,
       ruinLots: this.ruinCache.get(state.tiles, chosen.id, chosen.capital ?? { x: 0, y: 0 }, state.totalTicks),
+      ruins: this.ruinCache.explore(state.tiles, chosen.id, chosen.capital ?? { x: 0, y: 0 }, state.totalTicks),
       infiniteMana: state.infiniteMana,
       smartToolFor: (c) => recommendSmartToolForTile(state.tiles[c.y][c.x], this.currentSearchEra).tool,
     });
@@ -2828,8 +2831,17 @@ export class HudView {
     const svcLevel = serviceLevel(primaryTile);
     const isWasteUpgradeable = isUpgradeableWasteFacility(primaryTile.structure);
     const isCampusUpgradeable = isUpgradeableCampusBuilding(primaryTile.structure);
+    // A memorial park takes no more burials, so it has nothing to upgrade.
+    const isSocialUpgradeable =
+      isUpgradeableSocialFacility(primaryTile.structure) && !primaryTile.cemeteryConsecrated;
+    const socialUpgradeGain = (): string => {
+      const next = { level: (svcLevel + 1) as Tile['level'] };
+      if (primaryTile.structure === 'cemetery') return `room for ${cemeteryLotCapacity(next).toLocaleString()} burials`;
+      if (primaryTile.structure === 'crematorium') return `cremates ${next.level}x as many as at level 1`;
+      return `${shelterLotCapacity(next, getDepartmentBudgetMult(state.getChosenCiv(), 'educationHealth', 'health'))} beds`;
+    };
     const canUpgradeService =
-      (stationLoad !== undefined || isWasteUpgradeable || isCampusUpgradeable) &&
+      (stationLoad !== undefined || isWasteUpgradeable || isCampusUpgradeable || isSocialUpgradeable) &&
       primaryTile.ownerCivId === state.chosenCivId &&
       primaryTile.buildProgress >= 100 &&
       svcLevel < SERVICE_MAX_LEVEL;
@@ -2842,7 +2854,7 @@ export class HudView {
         ? `<span class="insp-k">Facility Level</span><span class="insp-v">Lv ${svcLevel} · ${Math.round(disposalCapacityPerTick(primaryTile)).toLocaleString()} t/tick</span>`
         : '';
     const upgradeServiceBtn = canUpgradeService
-      ? `<button type="button" class="mini-btn insp-primary-btn" data-inspector-action="upgrade-service" title="${isCampusUpgradeable ? `Upgrade to level ${svcLevel + 1}: ${primaryTile.structure === 'campus_dorm' ? 'more student housing, ' : ''}richer grounds and +20% Land Value` : isWasteUpgradeable ? `Upgrade to level ${svcLevel + 1}: processes ${(1 + 0.25 * svcLevel).toFixed(2)}x the base tons per tick` : `Upgrade to level ${svcLevel + 1}: serves ${svcLevel + 1}x the base residents and reaches ${1 + SERVICE_RADIUS_GROWTH_PER_LEVEL * svcLevel}x as far`}">⬆ Upgrade to Lv ${svcLevel + 1} · ${upgradeCost}🪙</button>`
+      ? `<button type="button" class="mini-btn insp-primary-btn" data-inspector-action="upgrade-service" title="${isSocialUpgradeable ? `Upgrade to level ${svcLevel + 1}: ${socialUpgradeGain()}` : isCampusUpgradeable ?`Upgrade to level ${svcLevel + 1}: ${primaryTile.structure === 'campus_dorm' ? 'more student housing, ' : ''}richer grounds and +20% Land Value` : isWasteUpgradeable ? `Upgrade to level ${svcLevel + 1}: processes ${(1 + 0.25 * svcLevel).toFixed(2)}x the base tons per tick` : `Upgrade to level ${svcLevel + 1}: serves ${svcLevel + 1}x the base residents and reaches ${1 + SERVICE_RADIUS_GROWTH_PER_LEVEL * svcLevel}x as far`}">⬆ Upgrade to Lv ${svcLevel + 1} · ${upgradeCost}🪙</button>`
       : '';
 
     const isSidewalkMetro =
@@ -3082,7 +3094,7 @@ export class HudView {
             : `<span class="insp-k">🏺 Archaeology</span><span class="insp-v">${
               tile.excavated
                 ? '⛏️ Excavated Ruins — preserve as an Archaeological Park or redevelop'
-                : '🏺 Unexcavated Ancient Ruins — fund a supervised dig (+15 Lore &amp; Relic) or preserve as a Park'
+                : '🏺 Unexcavated Ancient Ruins — fund a supervised dig (+15 Lore &amp; Relic), or preserve as a Park and the relic stays buried for good. Your town will not build here until you choose.'
             }</span>`
         : '';
     const nonRoadSurgeRow =
@@ -3455,7 +3467,7 @@ export class HudView {
           !tile.excavated
             ? `<button type="button" class="mini-btn insp-primary-btn" data-inspector-action="ruins-dig" title="Fund an archaeological expedition (45🪙 -> Relic + 15 Lore)">⛏️ Fund Dig (45🪙)</button>`
             : ''
-        }<button type="button" class="mini-btn" data-inspector-action="ruins-preserve" title="Consecrate ruins into a protected Archaeological Park (30🪙 -> +16 LV, +8 Tourism)">🏛️ Preserve Park (30🪙)</button>`
+        }<button type="button" class="mini-btn" data-inspector-action="ruins-preserve" title="Consecrate ruins into a protected Archaeological Park (30🪙 -> +16 LV, +8 Tourism)${tile.excavated ? '' : '. The relic underneath stays buried for good'}">🏛️ Preserve Park (30🪙)</button>`
       : '';
     const actionsHtml =
       upgradeServiceBtn ||

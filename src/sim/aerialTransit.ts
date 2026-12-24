@@ -17,6 +17,7 @@ import {
   isMegaWonder,
   isMultiTilePrimary,
 } from './constants.ts';
+import { cemeteryKeepReason } from './deathcare.ts';
 import { isNavigableWater } from './maritime.ts';
 import { getTransitCapacityLevelMult } from './transitEconomics.ts';
 
@@ -260,6 +261,8 @@ export function validateAerialLineDrag(
   if (!checkA.ok) return fail(checkA.reason!);
   const checkB = canEndpointHostStation(tB, civId, stationSt);
   if (!checkB.ok) return fail(checkB.reason!);
+  const kept = cemeteryKeepReason(tiles, tA) ?? cemeteryKeepReason(tiles, tB);
+  if (kept) return fail(kept);
 
   if (kind === 'funicular' && tA && tB && Math.abs(tA.elevation - tB.elevation) < 1) {
     return fail('Mountain Funicular needs an elevation climb of at least 1 level between valley and summit.');

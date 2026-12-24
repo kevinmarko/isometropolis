@@ -247,7 +247,7 @@ describe('Wave 4 R2 — Tourism, Archaeology & Nightlife Economy (F6–F10)', ()
     expect(ruinTile.excavated).toBe(true);
     expect(civ.archaeology?.artifacts.some((a) => a.source === 'ruins')).toBe(true);
 
-    // 4) Zoning onto ancient ruins uncovers relic and processZonesForCiv develops over it
+    // 4) Zoning onto an unexplored ruin leaves it for the player to choose about; after a dig the town builds on it
     const zoneRuin = world.tiles[58][60];
     zoneRuin.structure = 'ruins';
     zoneRuin.ownerCivId = civId;
@@ -259,11 +259,17 @@ describe('Wave 4 R2 — Tourism, Archaeology & Nightlife Economy (F6–F10)', ()
     const countBeforeZone = civ.archaeology?.artifacts.length ?? 0;
     const zRes = world.applyToolToTiles('zone_res', [{ x: 60, y: 58 }]);
     expect(zRes.appliedCount).toBeGreaterThanOrEqual(1);
-    expect(zoneRuin.excavated).toBe(true);
-    expect(civ.archaeology?.artifacts.length ?? 0).toBe(countBeforeZone + 1);
+    expect(zoneRuin.excavated).toBeUndefined();
+    expect(civ.archaeology?.artifacts.length ?? 0).toBe(countBeforeZone);
 
     zoneRuin.zone = 'residential';
     zoneRuin.zoneDensity = 1;
+    stepCivilizationsTick(world);
+    expect(zoneRuin.structure).toBe('ruins');
+    civ.gold = Math.max(civ.gold, 100);
+    expect(world.fundRuinsDig(60, 58).ok).toBe(true);
+    expect(civ.archaeology?.artifacts.length ?? 0).toBe(countBeforeZone + 1);
+
     stepCivilizationsTick(world);
     expect(zoneRuin.structure).not.toBe('ruins');
     expect(zoneRuin.structure).not.toBe('none');

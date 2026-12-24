@@ -101,6 +101,7 @@ import { STREET_RUN_REACH } from './buildings/kit.ts';
 import { NEIGHBOURHOOD_HALO, neighbourhoodSig } from './buildings/neighbourhoodSig.ts';
 import { landfillFillBucket } from './buildings/utilityPlants.ts';
 import { getMultiTileSize, isMultiTilePrimary } from '../sim/constants.ts';
+import { cemeteryLotCapacity } from '../sim/deathcare.ts';
 import { isAbandonedLook } from '../sim/vacancy.ts';
 import { buildVegetationChunk } from './vegetation3d.ts';
 import { DynamicLayer3D } from './dynamic3d.ts';
@@ -323,7 +324,7 @@ export function tileSig(t: Tile): number {
   h = (Math.imul(h, 31) + strSigId(t.parkCapStyle ?? '')) | 0;
   h = (Math.imul(h, 31) + strSigId(t.ruinKind ?? '')) | 0;
   if (t.structure === 'cemetery') {
-    const cap = Math.max(120, (t.level || 1) * 400);
+    const cap = cemeteryLotCapacity(t);
     const fillBucket = (t.cemeteryUsed ?? 0) <= 0 ? 0 : Math.min(3, Math.ceil(((t.cemeteryUsed ?? 0) / cap) * 3));
     h = (Math.imul(h, 31) + fillBucket) | 0;
   }

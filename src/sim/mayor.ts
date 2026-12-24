@@ -15,7 +15,9 @@ import type {
   CampaignPlankId,
   CampaignPromiseMetric,
   CivicDilemma,
+  CivicDilemmaChoice,
   Civilization,
+  ElectionBreakdown,
   FactionId,
   MandatePerkId,
   MayorCampaignPromise,
@@ -88,6 +90,68 @@ export const CAMPAIGN_PLANK_DEFS: Readonly<Record<CampaignPlankId, CampaignPlank
   },
 };
 
+/**
+ * How far from where the city stands a pledge reaches. A pledge has to demand a real improvement, so the target is
+ * worked out when the pledge is offered. (`CampaignPlankDef.targetValue` is the old fixed target, used only for a
+ * question already waiting in an older save.)
+ */
+export const PLEDGE_TARGET_RULES = {
+  max_tax: { step: 2, floor: 5, cap: 10 },
+  max_smog: { share: 0.2, minStep: 2, floor: 3, cap: 28 },
+  min_transit: { step: 12, floor: 35, cap: 95 },
+  min_happiness: { step: 6, floor: 65, cap: 90 },
+} as const;
+
+/** The target a plank asks for from `currentValue`, or null when the city is already as good as a pledge can ask. */
+export function campaignPlankTarget(plankId: CampaignPlankId, currentValue: number): number | null {
+  const now = Math.round(currentValue);
+  switch (CAMPAIGN_PLANK_DEFS[plankId].metric) {
+    case 'max_tax': {
+      const r = PLEDGE_TARGET_RULES.max_tax;
+      return now <= r.floor ? null : clamp(now - r.step, r.floor, r.cap);
+    }
+    case 'max_smog': {
+      const r = PLEDGE_TARGET_RULES.max_smog;
+      return now <= r.floor ? null : clamp(Math.min(Math.floor(now * (1 - r.share)), now - r.minStep), r.floor, r.cap);
+    }
+    case 'min_transit': {
+      const r = PLEDGE_TARGET_RULES.min_transit;
+      return now >= r.cap ? null : clamp(now + r.step, r.floor, r.cap);
+    }
+    case 'min_happiness': {
+      const r = PLEDGE_TARGET_RULES.min_happiness;
+      return now >= r.cap ? null : clamp(now + r.step, r.floor, r.cap);
+    }
+  }
+}
+
+/** What the player is held to, in plain words, e.g. "tax at or below 7%". */
+export function pledgeGoalPhrase(metric: CampaignPromiseMetric, target: number): string {
+  switch (metric) {
+    case 'max_smog':
+      return `smog at or below ${target}`;
+    case 'min_transit':
+      return `transit coverage at ${target}% or more`;
+    case 'max_tax':
+      return `tax at or below ${target}%`;
+    case 'min_happiness':
+      return `happiness at ${target}% or more`;
+  }
+}
+
+function pledgeSummary(metric: CampaignPromiseMetric, target: number): string {
+  switch (metric) {
+    case 'max_smog':
+      return `Pledge to keep citywide smog at or below ${target} by the next ballot.`;
+    case 'min_transit':
+      return `Pledge to reach at least ${target}% transit coverage by the next ballot.`;
+    case 'max_tax':
+      return `Pledge to keep the headline tax rate at or below ${target}% through the next ballot.`;
+    case 'min_happiness':
+      return `Pledge to sustain overall citizen happiness at ${target}% or higher.`;
+  }
+}
+
 export interface MandatePerkDef {
   id: MandatePerkId;
   label: string;
@@ -123,7 +187,7 @@ export const MANDATE_PERK_DEFS: Readonly<Record<MandatePerkId, MandatePerkDef>> 
     id: 'civic_efficiency',
     label: 'Civic Efficiency Charter',
     shortLabel: '-14% Upkeep',
-    summary: 'Streamlines municipal ordinances and departments (-14% upkeep, +2% tax).',
+    summary: 'Streamlines the whole city: buildings, roads, services and ordinances cost 14% less to run (+2% tax).',
     taxMult: 1.02,
     upkeepMult: 0.86,
     growthMult: 1.0,
@@ -293,7 +357,8 @@ export function generateOppositionChallenger(
   paceYear: number,
   factionId: FactionId,
   grievance: string,
-  strength: number
+  strength: number,
+  cause: 'promise' | 'faction' = 'faction'
 ): MayorChallenger {
   const roster = CHALLENGER_ROSTER[factionId];
   const hash = Math.abs((worldSeed | 0) * 31 + (paceYear | 0) * 17 + factionId.charCodeAt(0)) % roster.length;
@@ -305,21 +370,82 @@ export function generateOppositionChallenger(
     grievance,
     strength: clamp(Math.round(strength), 2, 16),
     spawnedPaceYear: Math.max(1, Math.floor(paceYear)),
+    cause,
   };
 }
 
+/** A faction below the first mark fields a challenger, who goes home only once it is back to the second. */
+export const CHALLENGER_SPAWN_APPROVAL = 42;
+export const CHALLENGER_STAND_DOWN_APPROVAL = 55;
+/** Share of the term a pledge has to have held: below the first it is off track, at the second back on track. */
+export const PLEDGE_OFF_TRACK_SHARE = 0.55;
+export const PLEDGE_KEPT_SHARE = 0.6;
+/** Ticks before the share above means anything; until then the pledge is judged on today alone. */
+const PLEDGE_MIN_TRACKED = 3;
+
+function sustainedShare(p: MayorCampaignPromise): number {
+  return (p.ticksCompliant ?? 0) / Math.max(1, p.ticksTracked ?? 1);
+}
+
+/** The pledge the challenger is campaigning against, while it can still be put right. */
+function pledgeAtStake(civ: Civilization): MayorCampaignPromise | null {
+  const c = civ.mayorChallenger;
+  const p = civ.mayorPromise;
+  return c?.cause === 'promise' && p?.status === 'active' && p.factionId === c.factionId ? p : null;
+}
+
+/** Why the challenger would go home today, or null while they still have a case. */
+function standDownReason(civ: Civilization, paceYear: number, pledgeMetNow: boolean): string | null {
+  const c = civ.mayorChallenger;
+  if (!c) return null;
+  const pledge = pledgeAtStake(civ);
+  if (pledge) {
+    const held = (pledge.ticksTracked ?? 0) < PLEDGE_MIN_TRACKED || sustainedShare(pledge) >= PLEDGE_KEPT_SHARE;
+    return held && pledgeMetNow ? `your ${pledge.label} is back on track` : null;
+  }
+  // A broken pledge is not forgotten at once: they campaign for at least the year after the ballot.
+  if (c.cause === 'promise' && paceYear <= c.spawnedPaceYear + 1) return null;
+  const approval = civ.factions?.[c.factionId]?.approval ?? 62;
+  return approval >= CHALLENGER_STAND_DOWN_APPROVAL
+    ? `${FACTION_DEFS[c.factionId].shortName} approval is back to ${Math.round(approval)}%`
+    : null;
+}
+
+/** What the player can do about the challenger, for the Mayor card. */
+export function challengerStandDownHint(civ: Civilization): string {
+  const c = civ.mayorChallenger;
+  if (!c) return '';
+  const orWin = 'or win a ballot or confidence vote';
+  const pledge = pledgeAtStake(civ);
+  if (pledge) {
+    return `To send them home: hold ${pledgeGoalPhrase(pledge.metric, pledge.targetValue)} until your pledge is back on track, ${orWin}.`;
+  }
+  const approval = Math.round(civ.factions?.[c.factionId]?.approval ?? 62);
+  const wait = c.cause === 'promise' ? ' After a broken pledge they campaign for at least a year.' : '';
+  return `To send them home: bring ${FACTION_DEFS[c.factionId].shortName} approval up to ${CHALLENGER_STAND_DOWN_APPROVAL}% (now ${approval}%), ${orWin}.${wait}`;
+}
+
+type PledgeCtx = Pick<WorldContext, 'tiles' | 'civs' | 'districts' | 'transitLines' | 'events'> &
+  Partial<Pick<WorldContext, 'totalTicks'>>;
+
 export function evaluatePromiseProgress(
-  ctx: Pick<WorldContext, 'tiles' | 'civs' | 'districts' | 'transitLines' | 'events'> &
-    Partial<Pick<WorldContext, 'totalTicks'>>,
+  ctx: PledgeCtx,
   civ: Civilization,
   promise: MayorCampaignPromise
 ): { currentValue: number; met: boolean } {
+  const currentValue = currentPledgeValue(ctx, civ, promise.metric);
+  const met = promise.metric.startsWith('max_') ? currentValue <= promise.targetValue : currentValue >= promise.targetValue;
+  return { currentValue, met };
+}
+
+/** Where the city stands today on what a pledge measures, rounded as the pledge is judged. */
+function currentPledgeValue(ctx: PledgeCtx, civ: Civilization, metric: CampaignPromiseMetric): number {
   const sys =
     typeof ctx.totalTicks === 'number'
       ? getLatestCitySystemsReport(ctx as WorldContext, civ.id)
       : undefined;
   const happiness = getCachedHappiness(ctx as WorldContext, civ.id);
-  switch (promise.metric) {
+  switch (metric) {
     case 'max_smog': {
       let val = sys?.avgPollution;
       if (val === undefined && Array.isArray(ctx.tiles)) {
@@ -337,8 +463,7 @@ export function evaluatePromiseProgress(
         }
         val = cnt > 0 ? sum / cnt : 0;
       }
-      const rounded = Math.round(val ?? 0);
-      return { currentValue: rounded, met: rounded <= promise.targetValue };
+      return Math.round(val ?? 0);
     }
     case 'min_transit': {
       let val = sys?.transitPct;
@@ -357,27 +482,27 @@ export function evaluatePromiseProgress(
         }
         val = cnt > 0 ? sum / cnt : 0;
       }
-      const rounded = Math.round(val ?? 0);
-      return { currentValue: rounded, met: rounded >= promise.targetValue };
+      return Math.round(val ?? 0);
     }
     case 'max_tax': {
       const effTax = civ.taxPolicy
         ? (civ.taxPolicy.residentialTaxPct + civ.taxPolicy.commercialTaxPct + civ.taxPolicy.industrialTaxPct) / 3
         : (civ.taxRate ?? 9);
-      const val = Math.round(effTax);
-      return { currentValue: val, met: val <= promise.targetValue };
+      return Math.round(effTax);
     }
-    case 'min_happiness': {
-      const val = Math.round(happiness?.score ?? 65);
-      return { currentValue: val, met: val >= promise.targetValue };
-    }
+    case 'min_happiness':
+      return Math.round(happiness?.score ?? 65);
   }
 }
 
 export function evaluateElectionCampaignDilemma(
-  ctx: Pick<WorldContext, 'chosenCivId' | 'paceYear' | 'resolvedDilemmaIds'>,
+  ctx: PledgeCtx &
+    Pick<WorldContext, 'chosenCivId' | 'paceYear' | 'resolvedDilemmaIds'> &
+    Partial<Pick<WorldContext, 'pendingDilemmas'>>,
   civ: Civilization
 ): CivicDilemma | null {
+  // One pledge at a time. Checked first, so while one waits nothing is worked out again each tick.
+  if (ctx.pendingDilemmas?.some((d) => d.kind === 'campaign_plank')) return null;
   if (civ.id !== ctx.chosenCivId || !civ.isAlive) return null;
   if ((civ.population ?? 0) < MAYOR_ELECTION_MIN_POP) return null;
   const py = Math.max(1, Math.floor(Number.isFinite(ctx.paceYear) ? ctx.paceYear : 1));
@@ -398,28 +523,36 @@ export function evaluateElectionCampaignDilemma(
   if (ctx.resolvedDilemmaIds?.includes(dilemmaId)) return null;
   if (ctx.resolvedDilemmaIds?.includes(`campaign_plank:${cycleAnchor}`)) return null;
 
+  const choices: CivicDilemmaChoice[] = [];
+  for (const plankId of CAMPAIGN_PLANK_ORDER) {
+    const def = CAMPAIGN_PLANK_DEFS[plankId];
+    const now = currentPledgeValue(ctx, civ, def.metric);
+    const target = campaignPlankTarget(plankId, now);
+    if (target === null) continue; // nothing left to promise here
+    const factionDeltas: Partial<Record<FactionId, number>> = {};
+    for (const fid of FACTION_ORDER) {
+      factionDeltas[fid] = fid === def.factionId ? 5 : -1;
+    }
+    const unit = def.metric === 'max_smog' ? '' : '%';
+    choices.push({
+      id: def.id,
+      label: `${FACTION_DEFS[def.factionId].icon} ${def.label}`,
+      summary: `${pledgeSummary(def.metric, target)} (now ${now}${unit}, pledge ${target}${unit})`,
+      goldCost: 0,
+      faithCost: 0,
+      factionDeltas,
+      pledgeTarget: target,
+    });
+  }
+  if (choices.length === 0) return null;
+
   return {
     id: dilemmaId,
     kind: 'campaign_plank',
     title: `Year ${py} Mayoral Campaign Plank`,
     description:
       'Voters and council factions want a clear 4-year pledge before ballots open. Pick a platform plank—keeping it wins coalition support, while breaking it mobilizes an opposition challenger.',
-    choices: CAMPAIGN_PLANK_ORDER.map((plankId) => {
-      const def = CAMPAIGN_PLANK_DEFS[plankId];
-      const fdef = FACTION_DEFS[def.factionId];
-      const factionDeltas: Partial<Record<FactionId, number>> = {};
-      for (const fid of FACTION_ORDER) {
-        factionDeltas[fid] = fid === def.factionId ? 5 : -1;
-      }
-      return {
-        id: def.id,
-        label: `${fdef.icon} ${def.label}`,
-        summary: def.summary,
-        goldCost: 0,
-        faithCost: 0,
-        factionDeltas,
-      };
-    }),
+    choices,
   };
 }
 
@@ -427,22 +560,26 @@ export function applyCampaignPlankChoice(
   ctx: Pick<WorldContext, 'paceYear' | 'tiles' | 'civs' | 'districts' | 'transitLines' | 'events'> &
     Partial<Pick<WorldContext, 'totalTicks'>>,
   civ: Civilization,
-  choiceId: string
+  choiceId: string,
+  pledgeTarget?: number
 ): boolean {
   if (!(choiceId in CAMPAIGN_PLANK_DEFS)) return false;
   const plankId = choiceId as CampaignPlankId;
   const def = CAMPAIGN_PLANK_DEFS[plankId];
   const py = Math.max(1, Math.floor(Number.isFinite(ctx.paceYear) ? ctx.paceYear : 1));
   const targetPaceYear = Math.ceil((py + 1) / ELECTION_CYCLE_PACE_YEARS) * ELECTION_CYCLE_PACE_YEARS;
+  // The target the player was shown is the one they are held to.
+  const targetValue =
+    typeof pledgeTarget === 'number' && Number.isFinite(pledgeTarget) ? Math.round(pledgeTarget) : def.targetValue;
   const promise: MayorCampaignPromise = {
     plankId,
     label: def.label,
-    summary: def.summary,
+    summary: pledgeSummary(def.metric, targetValue),
     factionId: def.factionId,
     pledgedPaceYear: py,
     targetPaceYear,
     metric: def.metric,
-    targetValue: def.targetValue,
+    targetValue,
     ticksTracked: 0,
     ticksCompliant: 0,
     status: 'active',
@@ -473,9 +610,17 @@ export function buildMandatePerkDilemma(civ: Civilization, paceYear: number): Ci
   };
 }
 
-export function applyMandatePerkChoice(civ: Civilization, perkId: string): boolean {
+/**
+ * Sets the mandate perk. With the pace year of the pick it also sets the mid-term lock, so a later change costs the
+ * charter fee until the next ballot year, wherever the first pick was made.
+ */
+export function applyMandatePerkChoice(civ: Civilization, perkId: string, paceYear?: number): boolean {
   if (!(perkId in MANDATE_PERK_DEFS)) return false;
   civ.mayorMandatePerk = perkId as MandatePerkId;
+  if (paceYear !== undefined) {
+    const done = Math.floor(Math.max(0, paceYear) / ELECTION_CYCLE_PACE_YEARS);
+    civ.mayorMandatePerkLockedUntilYear = (done + 1) * ELECTION_CYCLE_PACE_YEARS;
+  }
   return true;
 }
 
@@ -492,8 +637,11 @@ function computeInlineSpectacleApprovalBonus(
  * Only mutates `civ.mayorApproval` smoothly when `advanceTick` is true.
  */
 export function evaluateMayorApproval(
-  ctx: Pick<WorldContext, 'paceYear' | 'seaLevelReport' | 'tiles' | 'civs' | 'districts' | 'transitLines' | 'events'> &
-    Partial<Pick<WorldContext, 'totalTicks'>>,
+  ctx: Pick<
+    WorldContext,
+    'chosenCivId' | 'paceYear' | 'seaLevelReport' | 'tiles' | 'civs' | 'districts' | 'transitLines' | 'events'
+  > &
+    Partial<Pick<WorldContext, 'totalTicks' | 'addChronicle'>>,
   civ: Civilization,
   ownedTiles: readonly Tile[],
   advanceTick: boolean
@@ -532,8 +680,9 @@ export function evaluateMayorApproval(
   const deathPenalty = deathcareHappinessPenalty(civ);
   const homelessPenalty = homelessnessHappinessPenalty(civ);
   const monumentBonus = (hasStatue ? 5 : 0) + (hasManor ? 3 : 0) + Math.min(8, broadcastTowers * 4);
-  const greenStewardBonus =
-    civ.era >= 3 && ctx.seaLevelReport && ctx.seaLevelReport.netCarbonPerTick <= 0 ? 2 : 0;
+  // The player's own carbon only: a rival's factories do not take the green bonus away.
+  const ownCarbon = ctx.seaLevelReport?.byCiv?.[civ.id];
+  const greenStewardBonus = civ.era >= 3 && ownCarbon && ownCarbon.netCarbonPerTick <= 0 ? 2 : 0;
 
   const paceYear = Math.max(1, Math.floor(Number.isFinite(ctx.paceYear) ? ctx.paceYear : 1));
   const nextElectionPaceYear = nextElectionYearAfter(paceYear);
@@ -543,8 +692,10 @@ export function evaluateMayorApproval(
 
   let activePromise = civ.mayorPromise ? { ...civ.mayorPromise } : null;
   let promiseDelta = 0;
+  let pledgeMetNow = false;
   if (activePromise && activePromise.status === 'active') {
     const prog = evaluatePromiseProgress(ctx, civ, activePromise);
+    pledgeMetNow = prog.met;
     activePromise.currentValue = prog.currentValue;
     if (advanceTick) {
       activePromise.ticksTracked = (activePromise.ticksTracked ?? 0) + 1;
@@ -558,9 +709,20 @@ export function evaluateMayorApproval(
     promiseDelta = prog.met ? 3 : -2;
   }
 
+  // Only the player's city holds ballots, so only it has challengers (an old save may still carry a rival's).
+  const holdsBallots = civ.id === ctx.chosenCivId;
+  if (advanceTick && civ.mayorChallenger) {
+    const reason = holdsBallots ? standDownReason(civ, paceYear, pledgeMetNow) : null;
+    if (reason) {
+      ctx.addChronicle?.(`🕊️ ${civ.mayorChallenger.name} stands down: ${reason}.`, 'good', civ.capital ?? undefined);
+    }
+    if (reason || !holdsBallots) civ.mayorChallenger = null;
+  }
+
   // Mobilize an opposition challenger 1-2 years pre-election if a promise is off-track or a faction is disgruntled
   if (
     advanceTick &&
+    holdsBallots &&
     !civ.mayorChallenger &&
     (civ.population ?? 0) >= MAYOR_ELECTION_MIN_POP &&
     yearsUntilElection <= 2
@@ -569,20 +731,21 @@ export function evaluateMayorApproval(
       activePromise &&
       activePromise.status === 'active' &&
       activePromise.targetPaceYear <= nextElectionPaceYear &&
-      ((activePromise.ticksTracked ?? 0) >= 3
-        ? (activePromise.ticksCompliant ?? 0) / Math.max(1, activePromise.ticksTracked ?? 1) < 0.55
-        : !evaluatePromiseProgress(ctx, civ, activePromise).met);
+      ((activePromise.ticksTracked ?? 0) >= PLEDGE_MIN_TRACKED
+        ? sustainedShare(activePromise) < PLEDGE_OFF_TRACK_SHARE
+        : !pledgeMetNow);
     if (offTrackPromise && activePromise) {
       civ.mayorChallenger = generateOppositionChallenger(
         2026 + civ.id,
         paceYear,
         activePromise.factionId,
         `Off-track promise: ${activePromise.label}`,
-        7
+        7,
+        'promise'
       );
     } else if (civ.factions) {
       let lowestFid: FactionId | null = null;
-      let lowestApp = 42;
+      let lowestApp = CHALLENGER_SPAWN_APPROVAL;
       for (const fid of FACTION_ORDER) {
         const app = civ.factions[fid]?.approval ?? 62;
         if (app < lowestApp) {
@@ -692,6 +855,38 @@ export function evaluateMayorApproval(
   return report;
 }
 
+/** The vote a ballot reports for the sum of its parts: never a whitewash, either way. */
+export function ballotVotePct(total: number): number {
+  return clamp(total, 5, 98);
+}
+
+/** Validates a saved breakdown (also the copy a snapshot takes). Anything unreadable loads as absent. */
+export function normalizeElectionBreakdown(raw: unknown): ElectionBreakdown | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const r = raw as Partial<Record<keyof ElectionBreakdown, unknown>>;
+  const out = {} as ElectionBreakdown;
+  for (const key of ['paceYear', 'approval', 'incumbent', 'promise', 'spectacle', 'broadcast', 'challenger', 'total'] as const) {
+    const v = r[key];
+    if (typeof v !== 'number' || !Number.isFinite(v)) return undefined;
+    out[key] = v;
+  }
+  return out;
+}
+
+/** A ballot closes the old questions: an unanswered pledge, or a perk not picked since the last win, is withdrawn. */
+function withdrawElectionQuestions(ctx: { pendingDilemmas?: CivicDilemma[]; activeDilemma?: CivicDilemma | null }): void {
+  const queue = ctx.pendingDilemmas;
+  if (!Array.isArray(queue)) return;
+  let removed = false;
+  for (let i = queue.length - 1; i >= 0; i--) {
+    if (queue[i].kind === 'campaign_plank' || queue[i].kind === 'mandate_perk') {
+      queue.splice(i, 1);
+      removed = true;
+    }
+  }
+  if (removed) ctx.activeDilemma = queue[0] ?? null;
+}
+
 /** Runs the periodic election check at the close of a pace year (`recordYearLedger`). */
 export function stepMayorElectionAtPaceYear(
   ctx: Pick<
@@ -715,6 +910,8 @@ export function stepMayorElectionAtPaceYear(
     return { held: false, won: false, votePct: 0 };
   }
 
+  withdrawElectionQuestions(ctx);
+
   let promiseBonus = 0;
   const promise = civ.mayorPromise;
   if (promise && promise.status === 'active' && promise.targetPaceYear <= closingPaceYear) {
@@ -723,7 +920,7 @@ export function stepMayorElectionAtPaceYear(
     const tracked = promise.ticksTracked ?? 0;
     const compliant = promise.ticksCompliant ?? 0;
     const sustainedMet =
-      tracked >= 4 ? evalRes.met && compliant / tracked >= 0.6 : evalRes.met;
+      tracked >= 4 ? evalRes.met && compliant / tracked >= PLEDGE_KEPT_SHARE : evalRes.met;
     if (sustainedMet) {
       promise.status = 'kept';
       civ.promisesKept = (civ.promisesKept ?? 0) + 1;
@@ -747,7 +944,8 @@ export function stepMayorElectionAtPaceYear(
         closingPaceYear,
         promise.factionId,
         `Broken promise: ${promise.label}`,
-        10
+        10,
+        'promise'
       );
       ctx.addChronicle(
         `⚠️ Term Promise Broken: "${promise.label}" missed! Opposition challenger ${civ.mayorChallenger.name} (${civ.mayorChallenger.title}) enters the race.`,
@@ -760,7 +958,7 @@ export function stepMayorElectionAtPaceYear(
   // Unhappy factions can also field a challenger even without a broken promise
   if (!civ.mayorChallenger && civ.factions) {
     let lowestFid: FactionId | null = null;
-    let lowestApp = 42;
+    let lowestApp = CHALLENGER_SPAWN_APPROVAL;
     for (const fid of FACTION_ORDER) {
       const app = civ.factions[fid]?.approval ?? 62;
       if (app < lowestApp) {
@@ -784,22 +982,29 @@ export function stepMayorElectionAtPaceYear(
       ? civ.mayorApproval
       : 65;
   const approval = clamp(Math.round(rawApproval), 0, 100);
-  const challengerPenalty = civ.mayorChallenger ? civ.mayorChallenger.strength : 0;
   const spectacleBonus = computeInlineSpectacleApprovalBonus(ctx, civ, 0);
-  const broadcastReachBonus = Math.min(12, countCivStructureCached(ctx, civ.id, 'broadcast_tower', 100) * 6);
-  const votePct = clamp(
-    approval +
-      (civ.mayorTermStatus === 'mandate' ? 3 : 0) +
-      promiseBonus +
-      Math.round(spectacleBonus * 0.4) +
-      broadcastReachBonus -
-      challengerPenalty,
-    5,
-    98
-  );
+  const breakdown: ElectionBreakdown = {
+    paceYear: closingPaceYear,
+    approval,
+    incumbent: civ.mayorTermStatus === 'mandate' ? 3 : 0,
+    promise: promiseBonus,
+    spectacle: Math.round(spectacleBonus * 0.4),
+    broadcast: Math.min(12, countCivStructureCached(ctx, civ.id, 'broadcast_tower', 100) * 6),
+    challenger: 0 - (civ.mayorChallenger ? civ.mayorChallenger.strength : 0),
+    total: 0,
+  };
+  breakdown.total =
+    breakdown.approval +
+    breakdown.incumbent +
+    breakdown.promise +
+    breakdown.spectacle +
+    breakdown.broadcast +
+    breakdown.challenger;
+  const votePct = ballotVotePct(breakdown.total);
   const won = votePct >= 50;
   civ.lastElectionPaceYear = closingPaceYear;
   civ.lastElectionVotePct = votePct;
+  civ.lastElectionBreakdown = breakdown;
 
   if (won) {
     const prevWins =
@@ -856,7 +1061,7 @@ export function stepMayorElectionAtPaceYear(
 export function executeConfidenceVoteWithConcession(
   ctx: Pick<
     WorldContext,
-    'paceYear' | 'seaLevelReport' | 'tiles' | 'civs' | 'districts' | 'transitLines' | 'events' | 'addChronicle'
+    'chosenCivId' | 'paceYear' | 'seaLevelReport' | 'tiles' | 'civs' | 'districts' | 'transitLines' | 'events' | 'addChronicle'
   > & Partial<Pick<WorldContext, 'totalTicks'>>,
   civ: Civilization,
   concessionFactionId?: FactionId

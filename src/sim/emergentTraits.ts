@@ -128,6 +128,11 @@ function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
 }
 
+/** Housing pressure (0..100) from rents alone: a small district, or a lot outside every district (homelessness.ts). */
+export function landValuePressurePct(landValue: number): number {
+  return clamp(Math.round(Math.max(0, landValue - 45) * 0.8), 0, 100);
+}
+
 export interface EmergentDistrictEvalResult {
   traits: EmergentDistrictTrait[];
   housingPressurePct: number;
@@ -142,7 +147,7 @@ export function evaluateEmergentDistrictTraits(c: EmergentDistrictCounts): Emerg
   if (c.buildingCount < 3) {
     return {
       traits: [],
-      housingPressurePct: clamp(Math.round(Math.max(0, c.avgLandValue - 45) * 0.8), 0, 100),
+      housingPressurePct: landValuePressurePct(c.avgLandValue),
       commuterDemandMult: 1,
     };
   }
