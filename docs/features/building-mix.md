@@ -52,6 +52,20 @@ City size is limited by buildable land, so smaller homes mean smaller cities. Me
 population of all civs ended 30%, 31% and 25% smaller in three and 7% bigger in one: about 20% smaller on average. The
 player chose this trade for the variety (2026-12-24).
 
+## In a grown city
+
+One test city (seed 2026) after 1,200 ticks, before and after this change:
+
+| | before | after |
+|---|---|---|
+| buildings | 2,702 | 2,732 |
+| different looks on screen | 430 | 822 |
+| most repeated apartment block | 120 lots | under 30 lots |
+| apartments | 1,733 | 1,208 |
+| neighbouring lots of the same type | 50% | 26% |
+| neighbouring lots that look identical | 2.5% | 1.2% |
+| population of the player's civ | 5,717 | 4,031 |
+
 ## Effects on existing cities
 
 Looks are fixed by position, so a saved city shows a new mix of faces when it loads. A lot that had been rerolled keeps a
