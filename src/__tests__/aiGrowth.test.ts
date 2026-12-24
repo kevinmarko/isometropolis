@@ -530,10 +530,12 @@ describe('AI pays wood/stone shortfalls with Gold', () => {
     expect(goldSpentOnTop).toBeGreaterThan(0);
   });
 
-  it("the player's own auto-build never buys wood/stone with Gold", () => {
+  it("the player's own auto-build never buys wood/stone with Gold while market buying is switched off", () => {
     const w = new WorldState();
     const player = w.civs.find((c) => c.id === w.chosenCivId)!;
     player.autoBuild = true;
+    // The city market tops up wood and stone for the player (cityMarket.test.ts); the building planner itself still must not.
+    w.setMarketBuying(false);
     const owned = (): number => {
       let n = 0;
       for (const row of w.tiles) {

@@ -155,6 +155,19 @@ import {
   settleCityBills,
 } from './runningCosts.ts';
 import { isBuildingOnFire } from './incidents.ts';
+import { HOME_RENT_SHARE,
+  OFFICE_TRADE_PER_RESIDENT,
+  employedShare, customerPull, ensureCityMarket,
+  factorySalesMult,
+  marketRamp,
+  shopIncomeMult,
+  shopSpending,
+  staffedShare,
+  stepCityMarket,
+  wageFactor,
+  usesCityMarket,
+  wantedMarkets,
+} from './cityMarket.ts';
 import { MAX_TRANSIT_FLEET, getNightOwlCommercialMultiplier } from './transitEconomics.ts';
 import { canRedevelopTile } from './neighborhoods.ts';
 import { needsWaterIntake, touchesIntakeWater } from './utilities/common.ts';
@@ -1408,9 +1421,10 @@ export function computeDetailedRciDemand(
   );
   const comRatio = clamp((targetComJobs - sys.comJobs) / Math.max(12, targetComJobs), -0.9, 1.1);
   const unempComPull = openJobs < 0 ? Math.min(20, Math.abs(openJobs) * 0.35) : 0;
+  const shopPull = Math.round(customerPull(civ.cityMarket) * marketRamp(ctx, civ)); // cityMarket.ts: 0 for rivals
   const supplyPull = sys.supplyChainPct >= 95 ? 8 : sys.supplyChainPct < 65 ? -8 : 0;
   const commercial = clamp(
-    Math.round(48 + comRatio * 44 + unempComPull + supplyPull + comTaxPull * 0.8 + nightBonus),
+    Math.round(48 + comRatio * 44 + unempComPull + supplyPull + shopPull + comTaxPull * 0.8 + nightBonus),
     5,
     98
   );
@@ -1419,21 +1433,25 @@ export function computeDetailedRciDemand(
   const comReason =
     sys.supplyChainPct < 65
       ? 'Goods Low'
-      : sys.comJobs < targetComJobs * 0.72
-        ? officesReady
-          ? 'Offices'
-          : 'Shops Low'
-        : openJobs <= -12
-          ? 'Jobs Low'
-          : comRatio < -0.25
-            ? 'Served'
-            : officesReady
-              ? 'Offices OK'
-              : 'Steady';
+      : shopPull <= -10
+        ? 'Few Buyers'
+        : sys.comJobs < targetComJobs * 0.72
+          ? officesReady
+            ? 'Offices'
+            : 'Shops Low'
+          : openJobs <= -12
+            ? 'Jobs Low'
+            : comRatio < -0.25
+              ? 'Served'
+              : officesReady
+                ? 'Offices OK'
+                : 'Steady';
   const comDetail =
     sys.supplyChainPct < 65
       ? `Shops only have ${sys.supplyChainPct}% goods supply — zone Industrial blocks or add Factories, Logistics Hubs, Freight Rail Depots, or Port Imports.`
-      : `Commercial provides ${sys.comJobs} / ~${targetComJobs} desired retail & office jobs.`;
+      : shopPull <= -10
+        ? 'There are more shops than customers, so each one earns less. Bring in residents, jobs or visitors before adding more.'
+        : `Commercial provides ${sys.comJobs} / ~${targetComJobs} desired retail & office jobs.`;
 
   // 3) Industrial Demand: normalized against Supply Chain deficit, unemployed workers & raw materials
   const goodsGapRatio = clamp(
@@ -4573,6 +4591,9 @@ function computeRawYields(
   gold: number;
   /** This tick's running costs, already taken out of `gold`. All 0 for a civ that does not pay them. */
   running: ReturnType<typeof runningCostsNow>;
+  /** What the shops could sell, and what people and visitors have to spend. */
+  shopCapacity: number;
+  spending: number;
   tourismGrossGold: number;
   tourismUpkeepGold: number;
   tourismNetGold: number;
@@ -4769,14 +4790,35 @@ function computeRawYields(
   const traitOfficeMult = 1 + Math.min(0.12, maxTraitOfficeBonus);
   const traitPortMult = 1 + Math.min(0.14, maxTraitFreightBonus);
   const traitNightlifeMult = 1 + Math.min(0.12, maxTraitNightlifeBonus);
+  // Shops share what people and visitors spend (cityMarket.ts), so more shops than customers earn less each.
+  const market = marketRamp(ctx, civ);
+  const shopGold = stat.marketLevels * 2.6 + stat.taverns * 2.4 + stat.emporiums * 6.5 + stat.specialtyComGoldBonus;
+  const venueGold = stat.nightlifeEarning * 0.9;
+  const shopCapacity = shopGold + venueGold;
+  const wages = wageFactor(sys.jobsAvailable + (sys.crossCivLabor?.residentsWorkingAbroad ?? 0), sys.workforce);
+  const spending = shopSpending(
+    civ.population,
+    wages,
+    (tourEcon?.dayTripVisitors ?? 0) + (tourEcon?.overnightVisitors ?? 0)
+  );
+  const customers = 1 - market * (1 - shopIncomeMult(spending, shopCapacity));
+  // Offices, banks and data centres share the trade of the city's own people and firms the same way.
+  const officeGold =
+    stat.banks * 4.5 +
+    stat.offices * 5.8 * macroOfficeMult * officeMult * traitOfficeMult +
+    stat.businessParkGoldBonus * officeMult * traitOfficeMult +
+    stat.dataCenterGoldBonus * dataCenterMult * traitOfficeMult;
+  const clients = 1 - market * (1 - Math.min(1, shopIncomeMult(civ.population * OFFICE_TRADE_PER_RESIDENT * wages, officeGold)));
+  // Factories earn on goods that find a buyer, and nobody earns fully with empty desks.
+  const sales =
+    1 - market * (1 - factorySalesMult(sys.domesticGoodsProduced ?? sys.goodsProduced, sys.goodsDemanded, conns.length > 0));
+  const staffed = 1 - market * (1 - staffedShare(sys.jobsAvailable, sys.crossCivLabor?.sharedLaborPool ?? sys.workforce));
   const commercialGold =
-    ((stat.marketLevels * 2.6 +
-      stat.taverns * 2.4 +
-      stat.banks * 4.5 +
-      stat.emporiums * 6.5 +
-      stat.specialtyComGoldBonus +
-      stat.businessParkGoldBonus * officeMult * traitOfficeMult +
-      stat.dataCenterGoldBonus * dataCenterMult * traitOfficeMult +
+    ((shopGold * customers +
+      (stat.banks * 4.5 +
+        stat.businessParkGoldBonus * officeMult * traitOfficeMult +
+        stat.dataCenterGoldBonus * dataCenterMult * traitOfficeMult) *
+        clients +
       ecoBonusGold) *
       ecoShopMult *
       tpSpilloverMult *
@@ -4784,7 +4826,7 @@ function computeRawYields(
       stat.themeParkGoldBonus * tpAttendanceMult +
       stat.leisureGoldBonus +
       stat.packTourismGoldBonus +
-      stat.offices * 5.8 * macroOfficeMult * officeMult * traitOfficeMult +
+      stat.offices * 5.8 * macroOfficeMult * officeMult * traitOfficeMult * clients +
       trainStationWt * 3.4 +
       grandCentralWt * 7.5 +
       airportWt * 4.2 +
@@ -4797,11 +4839,12 @@ function computeRawYields(
       districtTourismBonus +
       postOfficeWt * 2.6 +
       stat.museums * 4.5 * heritageTourismMult +
-      stat.nightlifeEarning * 0.9 * traitNightlifeMult +
+      venueGold * customers * traitNightlifeMult +
       stat.skyNeedles * 5.0 +
       stat.servicePlazaGold +
       borderTourismGold * heritageTourismMult) *
     staffing *
+    staffed *
     retail *
     powerBoost *
     roadPenalty *
@@ -4811,9 +4854,7 @@ function computeRawYields(
     disasterMods.commercialIncomeMult;
   const industrialAndCivicGold =
     (0.6 +
-      stat.townhouses * 0.9 +
-      stat.villas * 1.8 +
-      stat.apartments * 2.2 +
+      (stat.townhouses * 0.9 + stat.villas * 1.8 + stat.apartments * 2.2) * (1 - market * (1 - HOME_RENT_SHARE)) +
       (stat.workshops * 1.2 +
         stat.warehouses * 2.8 +
         stat.factories * 4.8 +
@@ -4823,6 +4864,8 @@ function computeRawYields(
         stat.electronicsGoldBonus * electronicsMult) *
         indOutputMult *
         ecoProcessorMult *
+        sales *
+        staffed *
         disasterMods.industrialOutputMult +
       stat.docks * 2.2 * traitPortMult * disasterMods.coastalIncomeMult +
       theaterWt * 2.4 +
@@ -5014,6 +5057,8 @@ function computeRawYields(
     oil,
     gold,
     running,
+    shopCapacity,
+    spending,
     tourismGrossGold,
     tourismUpkeepGold,
     tourismNetGold,
@@ -5207,6 +5252,14 @@ export interface EconomyBreakdown {
   goldPerTick: number;
   /** What buildings, roads and services cost to run this tick (0 for a civ that does not pay). */
   runningCostsPerTick: number;
+  /** What the city market sold less what it bought last tick (sim/cityMarket.ts). Not inside `goldPerTick`. */
+  marketGoldPerTick: number;
+  /** What it delivered, sold and let spoil last tick. Not inside the food, wood and stone rates above. */
+  marketWoodPerTick: number;
+  marketStonePerTick: number;
+  marketFoodBoughtPerTick: number;
+  marketFoodSoldPerTick: number;
+  marketFoodSpoiledPerTick: number;
   taxGoldPerTick: number;
   ordinanceUpkeepPerTick: number;
   tradeGoldPerTick: number;
@@ -5280,6 +5333,7 @@ export function computeEconomyBreakdown(
   const raw = computeRawYields(ctx, effectiveCiv, stat, tradeGold, sys);
   const exchangeGoldMult = stat.stockExchanges > 0 ? 1.18 : 1.0;
   const round1 = (v: number): number => Math.round(v * 10) / 10;
+  const market = usesCityMarket(ctx, civ) ? civ.cityMarket : undefined;
   const landedRate = (v: number | undefined): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? round1(v) : 0);
 
   return {
@@ -5318,6 +5372,12 @@ export function computeEconomyBreakdown(
     huntingPerTick: civFishesShoals(ctx, civ) ? landedRate(civ.huntingRate) : 0,
     huntingLodges: civFishesShoals(ctx, civ) ? stat.huntingLodges : 0,
     goldPerTick: round1(raw.gold),
+    marketGoldPerTick: round1((market?.goldEarned ?? 0) - (market?.goldSpent ?? 0)),
+    marketWoodPerTick: round1(market?.bought.wood ?? 0),
+    marketStonePerTick: round1(market?.bought.stone ?? 0),
+    marketFoodBoughtPerTick: round1(market?.bought.food ?? 0),
+    marketFoodSoldPerTick: round1(market?.foodSold ?? 0),
+    marketFoodSpoiledPerTick: round1(market?.foodSpoiled ?? 0),
     runningCostsPerTick: round1(raw.running.total),
     taxGoldPerTick: round1(
       sys.taxGoldPerTick * exchangeGoldMult * getFactionYieldModifiers(effectiveCiv).comTaxGoldMult
@@ -5863,13 +5923,19 @@ export function computeCityAttractiveness(
     return focus ? { focus, problem: kind } : {};
   };
 
-  if (civ.food < 18 || econ.netFoodPerTick < 0.8) {
+  // Overflowing stores are no shortage: the card comes back once the surplus has been sold or has spoiled.
+  const storesFull = econ.marketFoodSoldPerTick > 0 || econ.marketFoodSpoiledPerTick > 0;
+  const foodBought = econ.marketFoodBoughtPerTick;
+  if (civ.food < 18 || (econ.netFoodPerTick < 0.8 && !storesFull)) {
     recommendations.push({
       id: 'food',
       priority: 'critical',
       icon: '🌾',
-      headline: civ.food < 12 ? 'Food Reserves Critical!' : `Tight Food (${econ.netFoodPerTick >= 0 ? '+' : ''}${econ.netFoodPerTick.toFixed(1)}/t)`,
-      detail: 'Build Wheat Farms (and a Granary nearby) so incoming families have steady food.',
+      headline: civ.food < 12 ? 'Food Reserves Critical!' : `${foodBought > 0 ? 'Farms Fall Short' : 'Tight Food'} (${econ.netFoodPerTick >= 0 ? '+' : ''}${econ.netFoodPerTick.toFixed(1)}/t)`,
+      detail:
+        foodBought > 0
+          ? `The city is buying ${foodBought.toFixed(1)} food a tick with gold. Build Wheat Farms (and a Granary nearby) to stop paying for it.`
+          : 'Build Wheat Farms (and a Granary nearby) so incoming families have steady food.',
       toolId: 'civ_farm',
       buttonLabel: '🌾 Build Farm',
     });
@@ -6804,7 +6870,7 @@ export function chooseAiBuild(
     'lighthouse',
     () => cpu && own('lighthouse', stat.lighthouses) < 1 && stat.docks >= 1 && pop >= 12 && !!siteFor('lighthouse')
   );
-  pick('market', have('market', stat.markets) < tgt('market'));
+  pick('market', have('market', stat.markets) < Math.max(tgt('market'), !usesCityMarket(ctx, civ) ? 0 : wantedMarkets(civ.cityMarket, stat.markets)));
   pick('tavern', have('tavern', stat.taverns) < tgt('tavern') && pop >= 14);
   pick('warehouse', have('warehouse', stat.warehouses) < tgt('warehouse') && era >= 2);
   pick('bank', have('bank', stat.banks) < tgt('bank') && era >= 2 && pop >= 24);
@@ -8735,6 +8801,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
 
     // Passive baseline economy scaled by structures, supply chains, power grid & tax policies
     ensureCityBills(ctx, civ);
+    ensureCityMarket(ctx, civ);
     const yields = computeRawYields(ctx, civ, stat, tradeGoldByCiv.get(civ.id) ?? 0, sys);
     civ.food = Math.max(stat.farms > 0 ? 8 : 0, civ.food + yields.netFood);
     civ.wood += yields.wood;
@@ -8818,6 +8885,18 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
     noteSpectacleTourismGold(ctx, civ, charterMods.goldMult); // what a reload must keep back of a show's fee
     if (paysRunningCosts(ctx, civ)) settleCityBills(ctx, civ, yields.running, yields.gold + coalSaleGold + oilSaleGold);
     else if (civ.cityBills) civ.cityBills.strain = 0; // Infinite Mana switched on: nothing is owed
+    if (civ.cityMarket) {
+      civ.cityMarket.spending = yields.spending;
+      civ.cityMarket.shopCapacity = yields.shopCapacity;
+      civ.cityMarket.employedPct = Math.round(employedShare(sys.jobsAvailable + (sys.crossCivLabor?.residentsWorkingAbroad ?? 0), sys.workforce) * 100);
+      stepCityMarket(ctx, civ, {
+        granaries: stat.granaries,
+        warehouses: stat.warehouses,
+        eaten: yields.foodConsumed,
+        linked: (ctx.borderConnections ?? []).some((c) => c.civId === civ.id),
+        billPerTick: yields.running.total,
+      });
+    }
     civ.knowledge += yields.lore;
 
     // Subtle faith trickle from chosen temples, theaters, sanctums & wonders

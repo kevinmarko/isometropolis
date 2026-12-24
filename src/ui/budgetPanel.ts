@@ -36,6 +36,7 @@ import {
   taxHousingTurnShare,
   taxSliderLine,
 } from '../sim/budget.ts';
+import { SHOP_MULT_MAX, marketRamp, shopIncomeMult, usesCityMarket } from '../sim/cityMarket.ts';
 import {
   MEGAPROJECT_BOND_PROJECTS,
   MEGAPROJECT_BOND_PROJECT_IDS,
@@ -180,9 +181,11 @@ function summaryHtml(state: WorldState): string {
   const line = (label: string, gold: number, cls = ''): void => {
     if (gold !== 0) rows.push(`<div class="budget-line${cls}"><span>${label}</span><strong>${signed(gold)} gold</strong></div>`);
   };
-  line('Shops, homes, trade and other income', proj.otherIncomePerMonth);
+  line('Shops, offices, factories and other income', proj.otherIncomePerMonth);
+  line('Surplus food sold', proj.marketSalesPerMonth);
   line('Running buildings', -proj.buildingsPerMonth);
   line('Keeping up roads', -proj.roadsPerMonth);
+  line('Materials and food bought', -proj.marketBuysPerMonth);
   line(
     `Services${under ? ` <em>(${esc(under)} below 100%)</em>` : ''}`,
     -proj.fundingPerMonth,
@@ -311,12 +314,53 @@ function fundingHtml(state: WorldState, opts?: FoldOpts): string {
   return fold('funding', 'Service funding', summary, body, opts);
 }
 
+/** Work, customers and trade: why the city earns what it does, and the switch for buying materials. */
+function tradeHtml(state: WorldState, opts?: FoldOpts): string {
+  const civ = state.getChosenCiv();
+  const m = civ.cityMarket;
+  if (!m || !usesCityMarket(state, civ)) return '';
+  const ramp = marketRamp(state, civ);
+  const paid = Math.round((1 - ramp * (1 - shopIncomeMult(m.spending, m.shopCapacity))) * 100);
+  const later = Math.round(shopIncomeMult(m.spending, m.shopCapacity) * 100);
+  const crowd = m.shopCapacity <= 0 ? Infinity : m.spending / m.shopCapacity;
+  const shops =
+    m.shopCapacity <= 0
+      ? 'People have money to spend but there are no shops. Zone Commercial land or build a Market.'
+      : crowd >= SHOP_MULT_MAX
+        ? 'Shops are packed. There are customers for more of them.'
+        : crowd >= 0.9
+          ? 'There are about enough shops for the customers.'
+          : `There are more shops than customers, and each earns about ${paid}% of its normal takings${paid > later ? `, on the way down to ${later}%` : ''}. Bring in residents, jobs or visitors before adding more.`;
+  const work =
+    m.employedPct >= 90
+      ? `${m.employedPct}% of workers have a job, so people pay full taxes and spend freely.`
+      : `Only ${m.employedPct}% of workers have a job. People without work pay less tax and spend less: add shops, offices or factories.`;
+  const b = m.bought;
+  const amounts = (['wood', 'stone', 'food'] as const).filter((k) => b[k] >= 0.05).map((k) => `${b[k].toFixed(1)} ${k}`);
+  const buying = !m.buys
+    ? 'Buying is off. Building waits until the city has gathered enough wood and stone itself.'
+    : amounts.length > 0
+      ? `Bought last tick: ${amounts.join(', ')}.`
+      : 'Nothing bought last tick.';
+  const spoiled =
+    m.foodSpoiled >= 1 ? ` ${Math.round(m.foodSpoiled)} food a tick is spoiling because the stores are full: more granaries keep more.` : '';
+  const body = `
+      ${ramp < 1 ? `<div class="insp-k">Jobs and customers count for more and more over the city's first year of these rules: ${Math.round(ramp * 100)}% so far.</div>` : ''}
+      <div class="insp-k"><strong>Work:</strong> ${esc(work)}</div>
+      <div class="insp-k"><strong>Shops:</strong> ${esc(shops)}</div>
+      <label class="insp-k" style="display:flex;align-items:center;gap:8px;margin-top:6px;">
+        <input type="checkbox" data-budget-buy ${m.buys ? 'checked' : ''} /> Buy wood, stone and food when the city runs short
+      </label>
+      <div class="insp-k">${esc(buying + spoiled)} It never spends the last of the gold, and pays half as much again without a road, rail or sea link to the map edge.</div>`;
+  return fold('trade', 'Work, shops and trade', `${m.employedPct}% in work · buying ${m.buys ? 'on' : 'off'}`, body, opts);
+}
+
 /** Inner HTML of the panel for the current state (exported for tests). `open` names the folds to draw open. */
 export function budgetPanelHtml(state: WorldState, open?: ReadonlySet<string>): string {
   const civ = state.getChosenCiv();
   if (!state.budgetProjection(civ.id)) return '<p class="city-subhint">No city to budget for.</p>';
   const opts: FoldOpts = { open };
-  return summaryHtml(state) + taxesHtml(state, opts) + fundingHtml(state, opts);
+  return summaryHtml(state) + taxesHtml(state, opts) + tradeHtml(state, opts) + fundingHtml(state, opts);
 }
 
 /** The Megaproject Bond rows (exported for tests). They sit inside the "Loans and bonds" fold. */
@@ -417,6 +461,11 @@ export function bindBudgetPanel(host: HTMLElement | null, deps: BudgetPanelDeps,
   });
   host.addEventListener('change', (e) => {
     const el = e.target as HTMLInputElement | null;
+    if (el?.type === 'checkbox' && el.dataset.budgetBuy !== undefined) {
+      const on = deps.getState().setMarketBuying(el.checked);
+      deps.onChanged(on ? 'The city buys wood, stone and food it is short of.' : 'The city no longer buys materials or food.', true);
+      return;
+    }
     if (!el || el.type !== 'range') return;
     const state = deps.getState();
     const refocusSlider = (selector: string): void => {

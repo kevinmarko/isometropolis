@@ -132,7 +132,7 @@ import { getEffectiveMilitaryStance } from '../sim/units.ts';
 import { isCoalMineToolVisible, isOilToolVisible, isWorkingRefinery } from '../sim/mineSites.ts';
 import { coalChipView, coalInspectorText, coalStockKey, displayedGoldRate, goldLedgerHtml, goldRateTooltip } from './coalDisplay.ts';
 import { oilChipView, oilInspectorText, oilStockKey, refineryInspectorText } from './oilDisplay.ts';
-import { dockInspectorText, foodChipTitle, foodNetWithSources, lodgeInspectorText, shoalInspectorText } from './fishGameDisplay.ts';
+import { dockInspectorText, foodChipTitle, foodNetWithSources, foodStoresFull, lodgeInspectorText, shoalInspectorText } from './fishGameDisplay.ts';
 import { docksNearShoals, nearestFinishedDock, nearestShoalDistance } from '../sim/fishing.ts';
 import { HUNT_RANGE, deerNear, habitatCount, herdCap } from '../sim/hunting.ts';
 import { isStage3Commercial } from '../sim/supplyChain.ts';
@@ -1916,14 +1916,16 @@ export class HudView {
     // fishing is landing food, so the common case adds nothing.
     const foodNet = foodNetWithSources(econ);
     this.foodRateLabel.textContent = formatChipRate(foodNet);
-    this.foodRateLabel.dataset.deficit = String(foodNet < 0);
+    this.foodRateLabel.dataset.deficit = String(foodNet < 0 && !foodStoresFull(econ));
     this.foodRateLabel.title = foodChipTitle(econ, econ.fishingPerTick > 0 ? docksNearShoals(state, chosen) : 0, econ.huntingLodges);
     this.woodLabel.textContent = fmtStock(chosen.wood);
     this.woodLabel.title = Math.floor(chosen.wood).toLocaleString();
-    this.woodRateLabel.textContent = formatChipRate(econ.woodPerTick);
+    this.woodRateLabel.textContent = formatChipRate(econ.woodPerTick + econ.marketWoodPerTick);
+    this.woodRateLabel.title = econ.marketWoodPerTick > 0 ? `Includes +${econ.marketWoodPerTick.toFixed(1)}/t bought with gold` : '';
     this.stoneLabel.textContent = fmtStock(chosen.stone);
     this.stoneLabel.title = Math.floor(chosen.stone).toLocaleString();
-    this.stoneRateLabel.textContent = formatChipRate(econ.stonePerTick);
+    this.stoneRateLabel.textContent = formatChipRate(econ.stonePerTick + econ.marketStonePerTick);
+    this.stoneRateLabel.title = econ.marketStonePerTick > 0 ? `Includes +${econ.marketStonePerTick.toFixed(1)}/t bought with gold` : '';
     // The coal chip: a city from before coal existed has no stock, so no chip.
     const coalView = coalChipView(chosen, econ);
     this.coalChip.hidden = coalView.hidden;
@@ -2243,7 +2245,7 @@ export class HudView {
       attract.openJobs >= 0
         ? `💼 ${econ.systems.jobsAvailable} Jobs (+${attract.openJobs} Open)`
         : `💼 ${econ.systems.jobsAvailable} Jobs (${attract.unemployed} Need)`;
-    const foodChipTone = foodNet < 0.8 || chosen.food < 18 ? 'warn' : 'good';
+    const foodChipTone = (foodNet < 0.8 && !foodStoresFull(econ)) || chosen.food < 18 ? 'warn' : 'good';
     const foodChipText = `🌾 ${fmtRate(foodNet)} Food`;
 
     const nextGrowthStripHtml = `
@@ -2494,8 +2496,8 @@ export class HudView {
       <div class="ledger-title">${esc(chosen.name)} Live Yields (Per Tick)</div>
       <div class="ledger-rates">
         <span>Food <strong>${foodNet >= 0 ? '+' : ''}${foodNet.toFixed(1)}</strong></span>
-        <span>Wood <strong>+${econ.woodPerTick.toFixed(1)}</strong></span>
-        <span>Stone <strong>+${econ.stonePerTick.toFixed(1)}</strong></span>
+        <span>Wood <strong>+${(econ.woodPerTick + econ.marketWoodPerTick).toFixed(1)}</strong></span>
+        <span>Stone <strong>+${(econ.stonePerTick + econ.marketStonePerTick).toFixed(1)}</strong></span>
         ${goldLedgerHtml(econ)}
         <span>Tax <strong>+${econ.taxGoldPerTick.toFixed(1)}</strong></span>
         <span>Lore <strong>+${econ.lorePerTick.toFixed(1)}</strong></span>
