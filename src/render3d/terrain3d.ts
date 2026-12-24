@@ -13,6 +13,7 @@ import type { ChunkBuildContext } from './chunkTypes.ts';
 import { CHUNK, CHUNKS_PER_SIDE, ELEV_UNIT, WATER_Y, hash01, isWaterTile, tileBaseY, tileCornerHeights } from './coords3d.ts';
 import { GeoBatch, RGB, hypot3, mix, rgb, shade, smoothPolyline, V3 } from './geoKit.ts';
 import { smokeTag } from './smoke.ts';
+import { chamferEdges, collectShoreChamfers, shoreEdgeKey } from './water/shoreLine.ts';
 import { beachRampCorners, fbm2, isNaturalTile, isThinBeachEdge, meadowClump, meadowField, naturalTileSurface, shoreSdfAt, terrainSurfaceHeightAt, tileShoreSdf, valueNoise2, RISER_HI, RISER_LO, type TileSurface } from './terrainField.ts';
 import { perfOn } from './perf/perfFlags.ts';
 import { computeRoadTileTopology, getBridgeDeckHeightWithInfo, getBridgeSpanInfo } from './roads/splines.ts';
@@ -896,6 +897,10 @@ interface BeachLip {
   /** Ground colour at a point on the tile edge. */
   colorAt(x: number, z: number): RGB;
 }
+
+/** The strip under the joint between a cut-off shore corner and the land: half width and depth below the ground. */
+export const SHORE_JOINT_W = 0.03;
+export const SHORE_JOINT_DROP = 0.006;
 
 /** Vertical wall between two ground edges (higher side a0/a1, lower side b0/b1). */
 function emitWall(
@@ -2189,6 +2194,57 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
     }
   };
 
+  // Cut-off corners of the shore staircase: ground at the waterline over the inner corner of each step, with the same
+  // small lip down to the water as a beach (water/shoreLine.ts). The covered walls turn into
+  // ground colour and their pebbles move out to the new edge.
+  const coveredEdges = new Set<number>();
+  for (const c of collectShoreChamfers(tiles, mesh, x0 - 1, y0 - 1, x1 + 1, y1 + 1)) {
+    for (const k of chamferEdges(c)) coveredEdges.add(k);
+    if (c.tx < x0 || c.tx >= x1 || c.ty < y0 || c.ty >= y1) continue;
+    const corner: V3 = [c.vx, 0, c.vy];
+    const rim: V3[] = [];
+    for (let k = c.la; k > 0; k--) rim.push([c.vx + c.ax * k, 0, c.vy]);
+    for (let k = 1; k <= c.lb; k++) rim.push([c.vx, 0, c.vy + c.by * k]);
+    const up = c.ax * c.by > 0; // winding that faces up
+    // one arm is a single tile: fan from its end, so every vertex on the other arm is shared with the land beside it
+    const pivot = c.lb === 1 ? rim[rim.length - 1] : rim[0];
+    const arm = c.lb === 1 ? [...rim.slice(0, -1), corner] : [corner, ...rim.slice(1)];
+    for (let i = 0; i + 1 < arm.length; i++) {
+      const p = arm[i], q = arm[i + 1];
+      const cp = vertexColor(p[0], p[2]), cq = vertexColor(q[0], q[2]), cv = vertexColor(pivot[0], pivot[2]);
+      if (up) pushTri(g, pivot, p, q, UP, cv, cp, cq);
+      else pushTri(g, pivot, q, p, UP, cv, cq, cp);
+    }
+    // The land's edge has more vertices than this ground (terrace samples), so rasterising the two leaves sub-pixel
+    // gaps that let the foam underneath show as a white hairline. A narrow strip just below the joint closes them.
+    const jy = -SHORE_JOINT_DROP;
+    const strip = (len: number, dx: number, dz: number, sx: number, sz: number): void => {
+      for (let k = 0; k < len; k++) {
+        const x0s = c.vx + dx * k, z0s = c.vy + dz * k, x1s = x0s + dx, z1s = z0s + dz;
+        const c0 = vertexColor(x0s, z0s), c1 = vertexColor(x1s, z1s);
+        const w = SHORE_JOINT_W, tip = k === len - 1 ? w * 0.4 : w; // narrower at the pointed end, still wider than the view can see under (~0.009)
+        const l0: V3 = [x0s - sx * w, jy, z0s - sz * w], l1: V3 = [x1s - sx * w, jy, z1s - sz * w];
+        const s0: V3 = [x0s + sx * w, jy, z0s + sz * w], s1: V3 = [x1s + sx * tip, jy, z1s + sz * tip];
+        if (dz * sx - dx * sz > 0) {
+          pushTri(g, l0, l1, s1, UP, c0, c1, c1);
+          pushTri(g, l0, s1, s0, UP, c0, c1, c0);
+        } else {
+          pushTri(g, l0, s1, l1, UP, c0, c1, c1);
+          pushTri(g, l0, s0, s1, UP, c0, c0, c1);
+        }
+      }
+    };
+    strip(c.la, c.ax, 0, 0, c.by);
+    strip(c.lb, 0, c.by, c.ax, 0);
+    const e0: [number, number] = [c.vx + c.ax * c.la, c.vy], e1: [number, number] = [c.vx, c.vy + c.by * c.lb];
+    const len = Math.hypot(c.la, c.lb);
+    const out: [number, number] = [(c.ax * c.lb) / len, (c.by * c.la) / len];
+    const k0 = vertexColor(e0[0], e0[1]), k1 = vertexColor(e1[0], e1[1]);
+    const colorAt = (x: number): RGB => mix(k0, k1, Math.abs(x - e0[0]) / c.la);
+    emitWall(walls, e0, e1, 0, 0, WATER_Y - 0.12, WATER_Y - 0.12, out, 'bank', c.tx, c.ty, null, { batch: g, colorAt }, pal);
+    if (tiles[c.ty][c.tx - c.ax].terrain !== 'sand' && hash01(c.tx, c.ty, 64) < 0.5) emitRiprap(e0, e1, out, c.vx * 7, c.vy, false);
+  }
+
   for (let ty = y0; ty < y1; ty++) {
     for (let tx = x0; tx < x1; tx++) {
       const t = tiles[ty][tx];
@@ -2374,8 +2430,11 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
           side === 'E' ? (meHigher ? [1, 0] : [-1, 0]) : meHigher ? [0, 1] : [0, -1];
         const drop = Math.max(hiA - loA, hiB - loB) / ELEV_UNIT;
         const sandSeawallWing = loWater && !hiPad && hiTile.terrain === 'sand' && Math.max(hiA, hiB) > ELEV_UNIT * 0.35;
-        const kind: 'cliff' | 'seawall' | 'pad' | 'bank' =
-          loWater && (hiPad || sandSeawallWing)
+        // under a cut-off corner: ground on both sides, so the wall takes the ground colour (rock showed as a hairline)
+        const covered = coveredEdges.has(shoreEdgeKey(p0[0], p0[1], side === 'E'));
+        const kind: 'cliff' | 'seawall' | 'pad' | 'bank' = covered
+          ? 'bank'
+          : loWater && (hiPad || sandSeawallWing)
             ? 'seawall'
             : hiPad && drop < 1.6
               ? 'pad'
