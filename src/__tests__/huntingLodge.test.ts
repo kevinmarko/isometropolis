@@ -341,10 +341,9 @@ const LODGE_TOOL_ID = /civ_hunting_lodge/;
 const LODGE_ANY_SPELLING = /hunting[_ ]?lodge/i;
 
 /**
- * Where a lodge may be named in the sim, and why. The computer civs never build one, so the question for every file is
- * whether it could make one *happen* for them. A file that picks or weights what an AI civ builds (a weighted list, a
- * wishlist, a target table, a site scorer) must never be here. A file that only defines the lodge, counts it, refuses to
- * place it or draws on it may be. Judged one by one against today's mentions:
+ * Where a lodge may be named in the sim, and why. Since Phase 4, computer rival civs also build and operate Hunting
+ * Lodges (parity with the player), while the player's decree tool id `civ_hunting_lodge` remains strictly in toolbar /
+ * engine placement files.
  */
 const MAY_NAME_THE_LODGE: Readonly<Record<string, string>> = {
   'src/sim/constants.ts': 'defines it: the structure and tool definitions, and its zone category',
