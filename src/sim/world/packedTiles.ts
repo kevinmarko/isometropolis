@@ -321,6 +321,8 @@ const PACKED_STRUCTURES: readonly StructureType[] = [
   'mayors_statue',
   // [feat-high-school-education] (appended; never reorder)
   'high_school',
+  // [feat-treasury-sinks] (appended; never reorder)
+  'sovereign_monument',
 ];
 
 const PACKED_TERRAIN_IDX = new Map<string, number>(PACKED_TERRAINS.map((v, i) => [v, i]));

@@ -5,6 +5,17 @@ import {
   cloneCurveTileGeom,
 } from './world/packedTiles.ts';
 import {
+  createCityHistoryLog,
+  recordHistoryMarker,
+  recordHistorySample,
+  type CityHistoryLog,
+} from './history.ts';
+import {
+  commissionDistrictUpgrade as commissionDistrictUpgradeInWorld,
+  sendForeignAid as sendForeignAidInWorld,
+} from './sinks/treasurySinks.ts';
+import type { DistrictCommissionId, ForeignAidTier } from '../types.ts';
+import {
   applyWorldSnapshotBody,
   buildWorldSnapshot,
   deserializeWorld,
@@ -842,6 +853,7 @@ export class WorldState implements WorldContext {
   public completedRegionalMegaprojects: CompletedMegaprojectRecord[] = [];
   public draftPlan: DraftPlan = createEmptyDraftPlan();
   public newsFeed: NewsHeadline[] = [];
+  public cityHistory: CityHistoryLog = createCityHistoryLog();
   public odFlowIndex: Map<string, SimulatedOdFlow[]> = new Map();
   public commuteStatsByCiv: Map<number, CommuteStats> = new Map();
   /** Peak-hour vehicles per tile by trip purpose for the current phase (set by the traffic solver; not saved). */
@@ -1041,6 +1053,36 @@ export class WorldState implements WorldContext {
       computeDeityPerkTier: (civ) => this.computeDeityPerkTier(civ),
       syncChosenPantheonState: () => this.syncChosenPantheonState(),
     });
+  }
+
+  public sendForeignAid(targetCivId: number, tier: ForeignAidTier) {
+    const res = sendForeignAidInWorld(this, targetCivId, tier);
+    if (res.ok) {
+      recordHistoryMarker(this.cityHistory, {
+        tick: this.totalTicks,
+        paceYear: this.paceYear,
+        label: `Foreign Aid (${tier})`,
+        category: 'policy',
+      });
+    }
+    return res;
+  }
+
+  public commissionDistrictUpgrade(districtId: number, commissionId: DistrictCommissionId) {
+    const res = commissionDistrictUpgradeInWorld(this, districtId, commissionId);
+    if (res.ok) {
+      recordHistoryMarker(this.cityHistory, {
+        tick: this.totalTicks,
+        paceYear: this.paceYear,
+        label: 'District Commission',
+        category: 'project',
+      });
+    }
+    return res;
+  }
+
+  public recordInitialHistorySample(): void {
+    recordHistorySample(this.cityHistory, this, { force: true });
   }
 
   public triggerStreetFestival(): boolean {
@@ -3853,6 +3895,7 @@ export class WorldState implements WorldContext {
     if (tool === 'civ_biodome') return 'botanical_dome';
     if (tool === 'civ_manor') return 'mayors_manor';
     if (tool === 'civ_mayors_statue') return 'mayors_statue';
+    if (tool === 'civ_sovereign_monument') return 'sovereign_monument';
     if (tool === 'civ_grand_central') return 'grand_central';
     if (tool === 'civ_exchange') return 'stock_exchange';
     if (tool === 'civ_spaceport') return 'spaceport';
@@ -8344,6 +8387,7 @@ export class WorldState implements WorldContext {
           tool === 'civ_wonder' ||
           tool === 'civ_manor' ||
           tool === 'civ_mayors_statue' ||
+          tool === 'civ_sovereign_monument' ||
           tool === 'civ_grand_central' ||
           tool === 'civ_exchange' ||
           tool === 'civ_spaceport'

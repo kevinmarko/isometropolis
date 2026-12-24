@@ -3629,6 +3629,8 @@ export interface WorldSnapshot {
   timelapseFrames?: TimelapseFrame[];
   /** (saved) Global sea level rise in cm (0..150, sim/seaLevel.ts). */
   seaLevelCm?: number;
+  /** (saved) Ring-buffered multi-decade city history & policy impact markers (sim/history.ts). */
+  cityHistory?: import('./sim/history.ts').CityHistoryLog;
 }
 
 export interface UndergroundClearMask {
@@ -3757,6 +3759,7 @@ export interface WorldContext {
   crisisSettings?: CrisisSettings;
   macroCycle?: MacroCycleState;
   newsFeed?: NewsHeadline[];
+  cityHistory?: import('./sim/history.ts').CityHistoryLog;
   odFlowIndex?: Map<string, SimulatedOdFlow[]>;
   /**
    * Phase 2 ("one traffic truth"): peak-hour vehicles per tile (index y * MAP_SIZE + x) that the traffic solver

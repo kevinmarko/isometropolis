@@ -1,4 +1,8 @@
 import { browserStorage, createSaveStorageController } from './app/saveStorage.ts';
+import { WhyPanelController } from './ui/whyPanel.ts';
+import { WHY_METRIC_IDS, WHY_METRIC_META, type WhyMetricId } from './sim/causality/index.ts';
+import { HistoryChartsDialog } from './ui/historyCharts.ts';
+import { openTreasurySinksDialog } from './ui/treasurySinksPanel.ts';
 import { createLineBuilderController } from './app/lineBuilderController.ts';
 import { createStampSessionsController } from './app/stampSessions.ts';
 import { createCameraAndInspectController } from './app/cameraAndInspect.ts';
@@ -4611,6 +4615,122 @@ const commandPalette = mountCommandPalette({
 });
 commandPaletteRef = commandPalette;
 
+// Phase 2 integration: Interactive "Why?" causal drill-down, City History charts, and Late-Game Treasury Sinks.
+const whyPanel = new WhyPanelController({
+  focusTile: (coord) => {
+    flyTo(coord.x, coord.y, Math.max(cam.zoom, 1.35), 700);
+    selectedTile = coord;
+    refreshInspector();
+  },
+  applyFix: (tool, coord, overlayMode) => {
+    if (overlayMode) selectOverlay(overlayMode);
+    if (coord) {
+      flyTo(coord.x, coord.y, Math.max(cam.zoom, 1.35), 700);
+      selectedTile = coord;
+    }
+    selectTool(tool);
+  },
+  setOverlay: (overlayMode) => selectOverlay(overlayMode),
+});
+
+const historyChartsDialog = new HistoryChartsDialog();
+
+const openTreasurySinks = (): void => {
+  openTreasurySinksDialog(state, {
+    onSelectMonumentTool: () => {
+      selectTool('civ_sovereign_monument');
+    },
+    onSendForeignAid: (targetCivId, tier) => {
+      const res = state.sendForeignAid(targetCivId, tier);
+      if (res.ok) {
+        markUnsaved();
+        hud.updateMetrics(state, true);
+        refreshCityHallIfOpen();
+        hud.announce(`Foreign aid (${tier}) dispatched!`, true);
+        sound.playBlessing();
+      } else {
+        hud.announceFailure(res.reason ?? 'Foreign aid unavailable');
+        sound.playAlert();
+      }
+      return res;
+    },
+    onCommissionDistrict: (districtId, commissionId) => {
+      const res = state.commissionDistrictUpgrade(districtId, commissionId);
+      if (res.ok) {
+        markUnsaved();
+        hud.updateMetrics(state, true);
+        refreshCityHallIfOpen();
+        hud.announce(`District commission funded (${res.affectedTiles ?? 0} tiles)!`, true);
+        sound.playBlessing();
+      } else {
+        hud.announceFailure(res.reason ?? 'Commission unavailable');
+        sound.playAlert();
+      }
+      return res;
+    },
+  });
+};
+
+// Clicking top-bar resource chips opens the causal "Why?" drill-down directly.
+const CHIP_WHY_MAP: Record<string, WhyMetricId> = {
+  'hud-faith': 'faith',
+  'hud-food': 'food',
+  'hud-wood': 'wood',
+  'hud-stone': 'stone',
+  'hud-gold': 'gold',
+  'hud-pop': 'population',
+};
+for (const [elId, metric] of Object.entries(CHIP_WHY_MAP)) {
+  const chip = document.getElementById(elId)?.closest<HTMLElement>('.metric-chip');
+  if (chip) {
+    chip.style.cursor = 'pointer';
+    chip.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement | null)?.closest('button, a, input, select')) return;
+      whyPanel.openForMetric(state, metric);
+      sound.playClick();
+    });
+  }
+}
+
+appCommandRegistry.registerProvider(() => [
+  {
+    id: 'panel:city-history-charts',
+    label: 'City History & Policy Impact Charts',
+    category: 'panel',
+    icon: '📈',
+    subtitle: 'Population, modal split, treasury breakdown & emissions vs sea-level rise',
+    keywords: ['history', 'charts', 'sparklines', 'trends', 'modal split', 'emissions', 'sea level', 'policy impact'],
+    badge: 'Charts',
+    priority: 58,
+    run: () => historyChartsDialog.open(state.cityHistory),
+  },
+  {
+    id: 'panel:treasury-sinks',
+    label: 'Late-Game Treasury Sinks',
+    category: 'panel',
+    icon: '👑',
+    subtitle: 'Sovereign Monuments, Foreign Aid Grants & Bespoke District Commissions',
+    keywords: ['treasury', 'sinks', 'sovereign', 'monument', 'foreign aid', 'marshall', 'district', 'commission'],
+    badge: 'Treasury',
+    priority: 56,
+    run: () => openTreasurySinks(),
+  },
+  ...WHY_METRIC_IDS.map((metric) => {
+    const meta = WHY_METRIC_META[metric];
+    return {
+      id: `why:${metric}`,
+      label: `Why? ${meta.label}`,
+      category: 'problem' as const,
+      icon: meta.icon,
+      subtitle: `Causal drill-down for ${meta.label} drivers & quick fixes`,
+      keywords: ['why', 'diagnose', 'cause', 'explain', 'fix', metric, meta.label.toLowerCase()],
+      badge: 'Why?',
+      priority: 44,
+      run: () => whyPanel.openForMetric(state, metric),
+    };
+  }),
+]);
+
 // Capture-phase ⌘K / Ctrl+K opens or toggles the native modal Command Palette (takes precedence over legacy flyout search).
 window.addEventListener(
   'keydown',
@@ -5233,6 +5353,10 @@ if (typeof window !== 'undefined' && (window.location.hostname === '127.0.0.1' |
           .map(({ id, label, category, subtitle, shortcut, badge }) => ({ id, label, category, subtitle, shortcut, badge })),
       runCommand: (id: string) => commandPalette.runById(id),
       registerCommandProvider: (provider: CommandProvider) => appCommandRegistry.registerProvider(provider),
+      openWhyPanel: (metric: WhyMetricId) => whyPanel.openForMetric(state, metric),
+      openWhyTile: (tx: number, ty: number) => whyPanel.openForTile(state, tx, ty),
+      openHistoryCharts: () => historyChartsDialog.open(state.cityHistory),
+      openTreasurySinks: () => openTreasurySinks(),
     },
     /** Freeze (seconds) or release (null) the visual animation clock so repeated captures match pixel for pixel. */
     freezeTime: (sec: number | null) => {

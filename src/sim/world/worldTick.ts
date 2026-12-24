@@ -35,6 +35,7 @@ import { tickSpectacleAfterglows } from '../spectacles.ts';
 import { stepEventsTick, triggerCityCelebration } from '../events.ts';
 import { stepHappinessTick } from '../happiness.ts';
 import { stepFishAndGameTick } from '../foodSources.ts';
+import { recordHistoryMarker, recordHistorySample } from '../history.ts';
 import type { Civilization, FactionId } from '../../types.ts';
 
 function clamp(v: number, lo: number, hi: number): number {
@@ -262,6 +263,12 @@ export function* runWorldTickSteps(
         !world.events.some((e) => e.kind === 'harbor_fireworks' && e.phase !== 'done')
       ) {
         const title = MILESTONES.find((m) => m.id === notice.ids[0])?.title ?? 'City Milestone';
+        recordHistoryMarker(world.cityHistory, {
+          tick: world.totalTicks,
+          paceYear: world.paceYear,
+          label: `Milestone: ${title}`,
+          category: 'milestone',
+        });
         triggerCityCelebration(world, `${title} Milestone`, {
           parade: false,
           fireworks: true,
@@ -270,6 +277,15 @@ export function* runWorldTickSteps(
       }
     }
   }
+  if (eraAdvanced) {
+    recordHistoryMarker(world.cityHistory, {
+      tick: world.totalTicks,
+      paceYear: world.paceYear,
+      label: `Age ${world.getChosenCiv().era} Reached`,
+      category: 'era',
+    });
+  }
+  recordHistorySample(world.cityHistory, world, { sysOpt: systemsByCiv.get(world.chosenCivId) });
 
   return { eraAdvanced };
 }

@@ -48,6 +48,8 @@ import {
   migrateLegacyEra,
 } from '../constants.ts';
 import { isBridgeStructure } from '../roadPlanner.ts';
+import { deserializeCityHistory, serializeCityHistory } from '../history.ts';
+import { cloneTreasurySinks, deserializeTreasurySinks } from '../sinks/treasurySinks.ts';
 import { scanBorderConnections } from '../regional.ts';
 import { WARFARE_PACING_DEFS, evaluateWorldTension } from '../worldTension.ts';
 import { createDefaultDistrictPolicies } from '../districts.ts';
@@ -201,6 +203,7 @@ export function buildWorldSnapshot(world: WorldState, calendar: SlowCalendarPair
       rallyPoint: c.rallyPoint ? { ...c.rallyPoint } : null,
       ordinances: { ...c.ordinances },
       milestones: c.milestones ? { ...c.milestones } : undefined,
+      treasurySinks: c.treasurySinks ? cloneTreasurySinks(c.treasurySinks) : undefined,
       budget: { ...createDefaultBudget(), ...(c.budget ?? {}) },
       relations: { ...c.relations },
       deityAspect: c.deityAspect ?? null,
@@ -429,6 +432,7 @@ export function buildWorldSnapshot(world: WorldState, calendar: SlowCalendarPair
     yearEvents: world.yearEvents.map((e) => ({ ...e })),
     timelapseFrames: world.timelapseFrames.map((f) => ({ ...f })),
     seaLevelCm: world.seaLevelCm,
+    cityHistory: serializeCityHistory(world.cityHistory),
   };
 }
 
@@ -684,6 +688,7 @@ export function applyWorldSnapshotBody(
         c.milestones && typeof c.milestones === 'object'
           ? Object.fromEntries(Object.entries(c.milestones).filter(([, y]) => Number.isFinite(y)))
           : undefined,
+      treasurySinks: c.treasurySinks ? deserializeTreasurySinks(c.treasurySinks) : undefined,
       ordinances: {
         ...createDefaultOrdinances(),
         ...(c.ordinances ?? {}),
@@ -1123,6 +1128,7 @@ export function applyWorldSnapshotBody(
     typeof snap.seaLevelCm === 'number' && Number.isFinite(snap.seaLevelCm)
       ? Math.max(0, Math.min(SEA_LEVEL_MAX_CM, snap.seaLevelCm))
       : 0;
+  world.cityHistory = deserializeCityHistory(snap.cityHistory);
   stepSeaLevelTick(world, false);
   world.citizenFeed = generateCitizenFeed(world);
   world.effects = [];
@@ -1268,6 +1274,7 @@ export function serializeWorld(world: WorldState, calendar: SlowCalendarPair): s
     yearEvents: world.yearEvents,
     timelapseFrames: world.timelapseFrames,
     seaLevelCm: world.seaLevelCm,
+    cityHistory: serializeCityHistory(world.cityHistory),
   });
 }
 

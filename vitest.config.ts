@@ -60,6 +60,7 @@ export const HEAVY_TESTS = [
   'src/__tests__/territoryRecalcEquivalence.test.ts', // ~13 s: showcase city stepped twice (old / new territory recalc)
   'src/__tests__/expansionFeatures.test.ts', // ~11 s (after scenario sweep split out)
   'src/__tests__/scenarioLaunchSweep.showcase.test.ts', // ~15 s: launches all 13 curated scenarios with event-loop yields
+  'src/__tests__/faithMilestones.test.ts', // ~24 s: dynamic maxFaith, soft overflow, and 10k-resident Age III growth verification
   'src/__tests__/perfBudget.test.ts', // ~10 s: meshes the whole showcase map
   'src/__tests__/utilPowerAiSim.test.ts', // ~15 s: long computer-civ sim (utilities overhaul, workstream A)
   'src/__tests__/aiGrowth.test.ts', // ~40 s: 150-tick whole-world AI sim (the town-count check waits 50 more ticks)

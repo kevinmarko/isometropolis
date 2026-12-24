@@ -86,6 +86,7 @@ const EXPECTED_SERIALIZE_KEYS: readonly string[] = [
   'yearEvents',
   'timelapseFrames',
   'seaLevelCm',
+  'cityHistory',
 ];
 
 function fnv1aHex(str: string): string {

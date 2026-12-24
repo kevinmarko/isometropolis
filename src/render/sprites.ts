@@ -1014,6 +1014,7 @@ export function resolvePreviewStructure(state: WorldState, tool: ToolId, t: Tile
   if (tool === 'civ_biodome') return 'botanical_dome';
   if (tool === 'civ_manor') return 'mayors_manor';
   if (tool === 'civ_mayors_statue') return 'mayors_statue';
+  if (tool === 'civ_sovereign_monument') return 'sovereign_monument';
   if (tool === 'civ_grand_central') return 'grand_central';
   if (tool === 'civ_grand_central_3x3' || tool === 'civ_grand_central_4x4') return 'grand_central_hall';
   if (tool === 'civ_gondola_station') return 'gondola_station';
