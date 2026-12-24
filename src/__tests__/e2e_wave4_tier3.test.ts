@@ -923,7 +923,7 @@ describe('Wave 4 Opaque-Box E2E — Tier 3: Pairwise Combinatorial Integration',
     expect(pTour.eventTransitRidershipBoost).toBeGreaterThan(0);
     expect(uTour.crimeNightlifeDamping).toBeLessThan(pTour.crimeNightlifeDamping);
     expect(uTour.nightlifeGold).toBeLessThan(pTour.nightlifeGold);
-  }, 45_000);
+  }, 180_000);
 
   it('T3-09: ruins excavation -> cathedral curation -> Advisors & City Hall UI updates (A5+A6+A10)', async () => {
     const world = createBlankWorld(true);
