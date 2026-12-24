@@ -32,6 +32,7 @@ import { OIL_BUILDERS, type OilStructureType } from './oilBuildings.ts'; // [fea
 import { COAL_BUILDERS, type CoalStructureType } from './coalBuildings.ts';
 import { HUNTING_BUILDERS, type HuntingStructureType } from './huntingBuildings.ts'; // [feat-resource-deposits-fish-game]
 import { PHASE3_BUILDERS, type Phase3StructureType } from './phase3Structures.ts'; // [feat-phase3-buildings]
+import { HYDRO_DAM_BUILDERS, type HydroDamStructureType } from './hydroDam.ts'; // [feat-hydro-dam]
 import { lotDistrict, VisualDistrict } from './districtStyle.ts';
 import {
   buildCorrugatedShed,
@@ -140,7 +141,8 @@ export type M2BuildingStructureType =
   | OilStructureType // [feat-resource-deposits-oil]
   | CoalStructureType
   | HuntingStructureType // [feat-resource-deposits-fish-game]
-  | Phase3StructureType; // [feat-phase3-buildings]
+  | Phase3StructureType // [feat-phase3-buildings]
+  | HydroDamStructureType; // [feat-hydro-dam]
 
 const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...MODULAR_BUILDERS,
@@ -167,6 +169,7 @@ const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...COAL_BUILDERS,
   ...HUNTING_BUILDERS, // [feat-resource-deposits-fish-game]
   ...PHASE3_BUILDERS, // [feat-phase3-buildings]
+  ...HYDRO_DAM_BUILDERS, // [feat-hydro-dam]
 };
 
 /**
@@ -913,6 +916,8 @@ export const STRUCTURE_COVERAGE: Record<StructureType, StructureRenderLayer> = {
   fishing_wharf: 'building',
   cannery: 'building',
   commemorative_plaza: 'building',
+  // Phase 4 upland impounding hydroelectric dam (buildings/hydroDam.ts)
+  hydro_dam: 'building',
 };
 
 export function assertStructureCoverage(): {

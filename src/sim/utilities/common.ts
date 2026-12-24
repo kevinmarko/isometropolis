@@ -16,6 +16,7 @@ export const POWER_SOURCE_TYPES: ReadonlySet<StructureType> = new Set<StructureT
   'incinerator',
   'plasma_gasifier',
   'flood_dam',
+  'hydro_dam',
 ]);
 
 export const WATER_SOURCE_TYPES: ReadonlySet<StructureType> = new Set<StructureType>([

@@ -225,11 +225,12 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
     [
       {
         id: 'utilities-power',
-        summary: '⚡ Power Generation & Grid (8)',
+        summary: '⚡ Power Generation & Grid (9)',
         tools: [
           'civ_gas_plant',
           'civ_wind_turbine',
           'civ_solar_farm',
+          'civ_hydro_dam',
           'civ_nuclear_plant',
           'civ_offshore_wind',
           'civ_heliostat_tower',
@@ -595,6 +596,7 @@ const TOOL_STRUCTURE_MAP: Partial<Record<ToolId, StructureType>> = {
   civ_nuclear_plant: 'nuclear_plant',
   civ_offshore_wind: 'offshore_wind',
   civ_heliostat_tower: 'heliostat_tower',
+  civ_hydro_dam: 'hydro_dam', // [feat-hydro-dam]
   civ_battery_park: 'battery_park',
   civ_eco_arcology: 'eco_arcology',
   civ_water_well: 'water_well',
@@ -1027,6 +1029,7 @@ const TOOL_KEYWORDS: Partial<Record<ToolId, string>> = {
   civ_nuclear_plant: 'nuclear reactor atomic power plant electricity',
   civ_offshore_wind: 'offshore wind turbine sea ocean renewable clean power electricity',
   civ_heliostat_tower: 'heliostat solar tower mirrors concentrated molten salt renewable clean power',
+  civ_hydro_dam: 'hydroelectric dam reservoir valley upland turbine spillway clean renewable zero carbon power', // [feat-hydro-dam]
   civ_battery_park: 'battery storage grid night winter surge peak power',
   civ_eco_arcology: 'eco arcology tower hydroponic farm vertical green housing',
   civ_skybridge: 'skybridge sky bridge walkway glass link towers pedestrian',

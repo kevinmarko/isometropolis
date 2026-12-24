@@ -26,6 +26,7 @@ import { powerPlantCapacityMw } from '../gridCrises.ts';
 import { getNightModifiers } from '../seasons.ts';
 import { isPowerSourceType } from './common.ts';
 import { computeFloodDamHydroMw } from '../canalsAndFlood.ts';
+import { computeHydroDamPowerMW } from '../hydro.ts';
 import { incineratorMw, plasmaGasifierMw } from './waste.ts';
 import { ecoArcologyYield } from '../cleanTech/ecoArcology.ts';
 import { hasDomesticCoalFeed, hasRefinedFuelSupply } from '../businessEcosystem.ts';
@@ -289,9 +290,26 @@ export function powerSourceCapacityMw(ctx: WorldContext, civ: Civilization, t: T
       return plasmaGasifierMw(t);
     case 'flood_dam':
       return computeFloodDamHydroMw(ctx.tiles, t);
+    case 'hydro_dam':
+      return computeHydroDamPowerMW(ctx.tiles, t.x, t.y);
     default:
       return 0;
   }
+}
+
+/** True for zero-carbon / clean renewable power structures (including upland `hydro_dam`). */
+export function isCleanPowerStructure(st: StructureType): boolean {
+  return (
+    st === 'wind_turbine' ||
+    st === 'offshore_wind' ||
+    st === 'solar_farm' ||
+    st === 'heliostat_tower' ||
+    st === 'hydro_dam' ||
+    st === 'flood_dam' ||
+    st === 'nuclear_plant' ||
+    st === 'eco_arcology' ||
+    st === 'solar_colossus'
+  );
 }
 
 /** Nominal gold per tick burned as fuel / upkeep by this source (gas plants, nuclear). */
@@ -490,6 +508,7 @@ export function isAltPowerPlant(st: StructureType): boolean {
     st === 'nuclear_plant' ||
     st === 'plasma_gasifier' ||
     st === 'flood_dam' ||
+    st === 'hydro_dam' ||
     st === 'eco_arcology' ||
     st === 'incinerator'
   );

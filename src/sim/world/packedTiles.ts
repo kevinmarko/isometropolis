@@ -327,6 +327,8 @@ const PACKED_STRUCTURES: readonly StructureType[] = [
   'fishing_wharf',
   'cannery',
   'commemorative_plaza',
+  // [feat-hydro-dam] (appended; never reorder)
+  'hydro_dam',
 ];
 
 const PACKED_TERRAIN_IDX = new Map<string, number>(PACKED_TERRAINS.map((v, i) => [v, i]));

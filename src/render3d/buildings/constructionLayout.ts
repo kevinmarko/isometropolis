@@ -181,6 +181,7 @@ export function targetConstructionHeight(
     case 'cargo_seaport':
     case 'power_plant':
     case 'gas_plant':
+    case 'hydro_dam':
     case 'town_hall':
     case 'mayors_manor':
     case 'hospital':

@@ -36,6 +36,7 @@ import { tickSpectacleAfterglows } from '../spectacles.ts';
 import { stepEventsTick, triggerCityCelebration } from '../events.ts';
 import { stepHappinessTick } from '../happiness.ts';
 import { stepFishAndGameTick } from '../foodSources.ts';
+import { stepHydroReservoirsTick } from '../hydro.ts';
 import { recordHistoryMarker, recordHistorySample } from '../history.ts';
 import { stepCityArcsTick } from '../arcs/index.ts';
 import type { Civilization, FactionId } from '../../types.ts';
@@ -77,6 +78,7 @@ export function* runWorldTickSteps(
   stepElementsTick(world);
   stepFishAndGameTick(world); // [feat-resource-deposits-fish-game] shoals regrow; the fishing / hunting rates fold
   const { eraAdvanced, systemsByCiv } = yield* stepCivilizationsTickSteps(world);
+  stepHydroReservoirsTick(world);
   world.syncMaxFaith();
   stepIncidentsTick(world);
   // [clean-tech-megaprojects] cheap per-tick upkeep; each scans only its own structures

@@ -214,6 +214,7 @@ const POWER_PRODUCER_STRUCTURES = new Set<StructureType>([
   'solar_farm',
   'offshore_wind',
   'heliostat_tower',
+  'hydro_dam',
   'battery_park',
   'nuclear_plant',
   'plasma_gasifier',

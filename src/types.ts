@@ -393,6 +393,9 @@ export type StructureType =
   | 'cannery'
   | 'commemorative_plaza'
   // [/feat-phase3-buildings]
+  // [feat-hydro-dam] (appended; never reorder PACKED_STRUCTURES)
+  | 'hydro_dam'
+  // [/feat-hydro-dam]
   ;
 
 export type ToolId =
@@ -665,8 +668,11 @@ export type ToolId =
   // [feat-phase3-buildings]
   | 'civ_fishing_wharf'
   | 'civ_cannery'
-  | 'civ_commemorative_plaza';
+  | 'civ_commemorative_plaza'
   // [/feat-phase3-buildings]
+  // [feat-hydro-dam]
+  | 'civ_hydro_dam';
+  // [/feat-hydro-dam]
 
 /** What an AI civ's industry still lacks, from `computeIndustrialNeeds` (how many more of each to build). */
 export interface IndustrialNeeds {
@@ -1097,6 +1103,12 @@ export interface Tile {
   cemeteryConsecrated?: boolean;
   /** (saved, key 'hmp') True when an informal homeless encampment occupies a park or vacant lot. */
   hasEncampment?: boolean;
+  /** (derived, not packed) Impounded hydroelectric reservoir depth above terrain elevation (> 0). */
+  reservoirDepth?: number;
+  /** (derived, not packed) World-space Y height of the impounded reservoir surface. */
+  reservoirWaterY?: number;
+  /** (derived, not packed) Owning primary `hydro_dam` coordinate key (`"${damX},${damY}"`). */
+  reservoirDamKey?: string;
 }
 
 export type CivDoctrine = 'peaceful' | 'balanced' | 'conquest';

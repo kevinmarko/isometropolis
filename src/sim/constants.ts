@@ -2647,6 +2647,21 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
       '2×2 Age II+ World Expo & Summer Games permanent civic landmark: travertine ceremonial plaza, bronze globe monument & fountain (+24 Land Value r=8, Tourism & Civic Pride).',
   },
   // [/feat-phase3-buildings]
+  // [feat-hydro-dam]
+  hydro_dam: {
+    type: 'hydro_dam',
+    label: 'Hydroelectric Dam',
+    woodCost: 18,
+    stoneCost: 70,
+    goldCost: 160,
+    maxHp: 380,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 4,
+    summary:
+      '2×2 upland concrete arch-gravity hydroelectric dam (Age II+): impounds an upstream valley reservoir (up to 24 tiles) and generates strong zero-carbon baseload MW scaled by hydraulic head & reservoir volume.',
+  },
+  // [/feat-hydro-dam]
 
 };
 
@@ -2857,6 +2872,9 @@ export function getFixedMultiTileDims(st: StructureType, rot?: 0 | 1 | 2 | 3): {
   // [feat-phase3-buildings]
   else if (st === 'cannery' || st === 'commemorative_plaza') dims = { w: 2, h: 2 };
   // [/feat-phase3-buildings]
+  // [feat-hydro-dam]
+  else if (st === 'hydro_dam') dims = { w: 2, h: 2 };
+  // [/feat-hydro-dam]
   else if (isMegaWonder(st)) {
     const def = MEGA_WONDER_DEFS[st];
     dims = { w: def.width, h: def.height };
@@ -7915,6 +7933,24 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
       '2×2 Age II+ permanent World Expo / Summer Games ceremonial plaza with bronze globe monument, fountain & banner pylons (+24 Land Value r=8).',
   },
   // [/feat-phase3-buildings]
+  // [feat-hydro-dam]
+  civ_hydro_dam: {
+    id: 'civ_hydro_dam',
+    label: 'Decree: Hydroelectric Dam',
+    shortLabel: 'Hydro Dam',
+    icon: '🏞️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 18,
+    stoneCost: 70,
+    goldCost: 160,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description:
+      '2×2 upland concrete arch-gravity hydroelectric dam (Age II+): impounds an upstream valley reservoir and generates high-output zero-carbon MW scaled by head and reservoir volume.',
+  },
+  // [/feat-hydro-dam]
 };
 
 export interface DepartmentBudgetDef {
@@ -8109,6 +8145,8 @@ export function getStructureServiceRadius(
       return Math.max(12, Math.round(SOVEREIGN_MONUMENT_RADIUS * rMult));
     case 'commemorative_plaza':
       return Math.max(7, Math.round(8 * rMult));
+    case 'hydro_dam':
+      return Math.max(6, Math.round(7 * rMult));
     case 'stadium':
     case 'arena':
       return Math.max(8, Math.round(8 * rMult));

@@ -38,6 +38,13 @@ import {
   deserializeWorld,
   serializeWorld,
 } from './world/serialization.ts';
+import {
+  applyHydroImpoundment,
+  canPlaceHydroDamAt,
+  drainHydroReservoir,
+  recomputeAllHydroReservoirs,
+  resolveHydroDamRot,
+} from './hydro.ts';
 export { PACKED_TILE_BYTES, PACKED_RESOURCE_BYTE, PACKED_RESOURCE_SHIFT };
 import {
   lobbyFactionInWorld,
@@ -2303,13 +2310,15 @@ export class WorldState implements WorldContext {
     x: number,
     y: number,
     leaveRuins = false,
-    preserveCanalOpt: boolean | { preserveCanal?: boolean } = false
+    preserveCanalOpt: boolean | { preserveCanal?: boolean; skipHydroDrain?: boolean } = false
   ): void {
     if (!inBounds(x, y)) return;
     const t = this.tiles[y][x];
     if (t.structure === 'none') return;
     const preserveCanal =
       typeof preserveCanalOpt === 'boolean' ? preserveCanalOpt : Boolean(preserveCanalOpt?.preserveCanal);
+    const skipHydroDrain =
+      typeof preserveCanalOpt === 'object' && preserveCanalOpt !== null && Boolean(preserveCanalOpt.skipHydroDrain);
     if (isCuratableLandmark(t.structure) && t.ownerCivId !== null) {
       const anchorX = t.multiTileOrigin?.x ?? x;
       const anchorY = t.multiTileOrigin?.y ?? y;
@@ -2318,18 +2327,26 @@ export class WorldState implements WorldContext {
     if (t.multiTileOrigin) {
       const { x: ox, y: oy } = t.multiTileOrigin;
       const { w: mw, h: mh } = getMultiTileSize(t);
+      const wasHydroDam = t.structure === 'hydro_dam';
       for (let dy = 0; dy < mh; dy++) {
         for (let dx = 0; dx < mw; dx++) {
           const cell = this.tiles[oy + dy]?.[ox + dx];
           if (cell) {
             cell.multiTileOrigin = null;
             cell.multiTileSize = null;
-            this.destroyStructureAt(ox + dx, oy + dy, leaveRuins, preserveCanal);
+            this.destroyStructureAt(ox + dx, oy + dy, leaveRuins, {
+              preserveCanal,
+              skipHydroDrain: wasHydroDam || skipHydroDrain,
+            });
           }
         }
       }
+      if (wasHydroDam && !skipHydroDrain) {
+        drainHydroReservoir(this, ox, oy);
+      }
       return;
     }
+    const wasSingleHydroDam = t.structure === 'hydro_dam' && !skipHydroDrain;
     if (t.structure === 'wonder' && t.ownerCivId !== null) {
       const c = this.getCiv(t.ownerCivId);
       if (c) c.wonderBuilt = false;
@@ -2481,6 +2498,9 @@ export class WorldState implements WorldContext {
       t.eventSurgeLoad = undefined;
       t.ruinArtifactSeed = undefined;
       t.underCanal = undefined;
+    }
+    if (wasSingleHydroDam) {
+      drainHydroReservoir(this, x, y);
     }
     this.markTileDirty(x, y);
   }
@@ -2873,6 +2893,7 @@ export class WorldState implements WorldContext {
       this.activeDistrictId = null;
     }
     recalculateTerritories(this);
+    recomputeAllHydroReservoirs(this);
     evaluateCitySystems(this);
     this.recalculatePopAndCap();
     const TRADE_STRUCTS = new Set<string>([
@@ -4099,6 +4120,7 @@ export class WorldState implements WorldContext {
     if (tool === 'civ_nuclear_plant') return 'nuclear_plant';
     if (tool === 'civ_offshore_wind') return 'offshore_wind';
     if (tool === 'civ_heliostat_tower') return 'heliostat_tower';
+    if (tool === 'civ_hydro_dam') return 'hydro_dam';
     if (tool === 'civ_battery_park') return 'battery_park';
     if (tool === 'civ_eco_arcology') return 'eco_arcology';
     if (tool === 'civ_water_well') return 'water_well';
@@ -4834,6 +4856,10 @@ export class WorldState implements WorldContext {
         if (!viaduct) {
           const cleanTechCheck = canPlaceCleanTech(this, st, ox, oy);
           if (!cleanTechCheck.ok) reasonLabel = cleanTechCheck.reason;
+          if (st === 'hydro_dam') {
+            const hydroCheck = canPlaceHydroDamAt(this.tiles, ox, oy, dispW, dispH, sampleEffRot);
+            if (!hydroCheck.ok && hydroCheck.reason) reasonLabel = hydroCheck.reason;
+          }
         }
         // [review-fix] say why a piece cannot go on an existing airfield / terminal
         if (!viaduct) {
@@ -5346,6 +5372,17 @@ export class WorldState implements WorldContext {
           // shallow open water (own replaceable structures allowed by canOverwriteCellWithDecree) or flat shore land
           const shallow = cell.elevation === 0 && cell.terrain === 'water';
           if (!shallow && cell.elevation !== 1) return false;
+        } else if (st === 'hydro_dam') {
+          // [feat-hydro-dam] upland valley/slope dam: elevation 1..3, dry land, max 1 elevation step across footprint
+          if (
+            cell.elevation <= 0 ||
+            cell.elevation >= 4 ||
+            Math.abs(cell.elevation - base.elevation) > 1 ||
+            cell.terrain === 'water' ||
+            cell.terrain === 'deep_water'
+          ) {
+            return false;
+          }
         } else if (relaxed) {
           // up to one step of slope, dry land only, nothing built (trees and resource nodes are fine)
           if (cell.elevation <= 0 || Math.abs(cell.elevation - base.elevation) > 1) return false;
@@ -5403,7 +5440,18 @@ export class WorldState implements WorldContext {
     // [feat-living-waterfronts] arcade piers and marina berths may stand partly over shallow water
     const overWater = st === 'arcade_pier' || st === 'marina_berth';
     // [clean-tech] an offshore wind farm stands on open water (elevation 0); canPlaceCleanTech checks the whole footprint
-    if (!base || (st === 'offshore_wind' ? base.elevation !== 0 : base.elevation >= 3 || (base.elevation <= 0 && !overWater))) return false;
+    // [feat-hydro-dam] an upland hydroelectric dam stands on dry upland valleys/slopes (elevation 1..3)
+    if (
+      !base ||
+      (st === 'offshore_wind'
+        ? base.elevation !== 0
+        : st === 'hydro_dam'
+          ? base.elevation <= 0 || base.elevation >= 4
+          : base.elevation >= 3 || (base.elevation <= 0 && !overWater))
+    ) {
+      return false;
+    }
+    if (st === 'hydro_dam' && !canPlaceHydroDamAt(this.tiles, ox, oy, mw, mh, rot).ok) return false;
     if (
       (st === 'cargo_seaport' ||
         st === 'cruise_terminal' ||
@@ -7044,6 +7092,7 @@ export class WorldState implements WorldContext {
       const { changed } = applyTerraformTool(this, tool, coords);
       if (changed > 0) {
         this.spendFaith(def.faithCost);
+        recomputeAllHydroReservoirs(this);
         this.markAllRenderDirty();
         recalculateTerritories(this);
         this.recalculatePopAndCap();
@@ -7712,6 +7761,7 @@ export class WorldState implements WorldContext {
             (isMegaWonder(st) && Boolean(MEGA_WONDER_DEFS[st].coastal));
           const siteVeto = this.placementVeto(st, ox, oy, mw, mh); // [feat-living-waterfronts] computed once
           const cleanTechCheck = canPlaceCleanTech(this, st, ox, oy); // [clean-tech] plain reason (open water, grid link, dry ground)
+          const hydroCheck = st === 'hydro_dam' ? canPlaceHydroDamAt(this.tiles, ox, oy, dispW, dispH, firstEffRot) : null;
           return {
             appliedCount: 0,
             faithSpent: 0,
@@ -7720,8 +7770,10 @@ export class WorldState implements WorldContext {
               ? `${VIADUCT_BLOCK_REASON} at (${ox}, ${oy}).`
               : siteVeto // [feat-living-waterfronts]
                 ? `${siteVeto} (${ox}, ${oy}).`
-                : !cleanTechCheck.ok
-                  ? cleanTechCheck.reason
+                : hydroCheck && !hydroCheck.ok && hydroCheck.reason
+                  ? `${hydroCheck.reason} (${ox}, ${oy}).`
+                  : !cleanTechCheck.ok
+                    ? cleanTechCheck.reason
                   : needsCoast
                 ? `${stDef.label} requires a coastal ${dispW}×${dispH} site bordering navigable water (${ox}, ${oy}).`
                 : this.canRelaxFootprint(st, ox, oy)
@@ -7786,11 +7838,13 @@ export class WorldState implements WorldContext {
             ? undefined
             : this.activeDecreeRotationManual
               ? this.activeDecreeRotation
-              : isNonSquareFixed
-                ? firstEffRot
-                : usesAutoAlignmentRot(st)
-                  ? undefined
-                  : resolveBuildingPlacementRot(this.tiles, st, ox, oy, mw, mh, null);
+              : st === 'hydro_dam'
+                ? resolveHydroDamRot(this.tiles, ox, oy, mw, mh)
+                : isNonSquareFixed
+                  ? firstEffRot
+                  : usesAutoAlignmentRot(st)
+                    ? undefined
+                    : resolveBuildingPlacementRot(this.tiles, st, ox, oy, mw, mh, null);
         // [feat-living-waterfronts] a relaxed dome / tower keeps the trees and resources it stands among
         const keepTerrain = this.placedByRelaxedFootprint(ox, oy, mw, mh, st);
         for (let dy = 0; dy < mh; dy++) {
@@ -7805,9 +7859,11 @@ export class WorldState implements WorldContext {
             }
           }
         }
+        let overwroteReservoir = false;
         for (let dy = 0; dy < mh; dy++) {
           for (let dx = 0; dx < mw; dx++) {
             const cell = this.tiles[oy + dy][ox + dx];
+            if (cell.reservoirDamKey !== undefined) overwroteReservoir = true;
             if (cell.terrain === 'forest' && st !== 'lumber_camp' && !keepTerrain) cell.terrain = 'grass';
             cell.ownerCivId = chosen.id;
             cell.structure = st;
@@ -7848,8 +7904,16 @@ export class WorldState implements WorldContext {
             cell.buildingRot = multiPlacedRot;
             cell.multiTileOrigin = { ...originCoord };
             cell.multiTileSize = { ...sizeObj };
+            cell.reservoirDepth = undefined;
+            cell.reservoirWaterY = undefined;
+            cell.reservoirDamKey = undefined;
             this.markTileDirty(ox + dx, oy + dy);
           }
+        }
+        if (st === 'hydro_dam') {
+          applyHydroImpoundment(this, ox, oy);
+        } else if (overwroteReservoir) {
+          recomputeAllHydroReservoirs(this);
         }
         if (st === 'wonder') chosen.wonderBuilt = true;
         if (faithNeed > 0) this.spendFaith(faithNeed);
@@ -7914,6 +7978,7 @@ export class WorldState implements WorldContext {
       let activeBridgeGroupId: number | null = null;
       const newlyPlacedRoads: Coord[] = [];
       let overwroteBuildingOrPad = false;
+      let overwroteReservoirTile = false;
       let lostLargerTerrRadius = false;
       const touchedCoords: Coord[] = [];
       const newlyPlacedAnchorKeys = new Set<number>();
@@ -8133,6 +8198,12 @@ export class WorldState implements WorldContext {
           const prevBridgeGroupId = t.bridgeGroupId;
           notePreDecree(t, 1);
           const { preservedPipe, preservedSubwayStation, preservedElevatedDeck } = this.clearCellForOverwrite(t.x, t.y);
+          if (t.reservoirDamKey !== undefined) {
+            overwroteReservoirTile = true;
+            t.reservoirDepth = undefined;
+            t.reservoirWaterY = undefined;
+            t.reservoirDamKey = undefined;
+          }
           if (t.terrain === 'forest') {
             t.terrain = 'grass';
           }
@@ -8270,6 +8341,12 @@ export class WorldState implements WorldContext {
         const wasCanal = (t.structure === 'canal' || Boolean(t.underCanal)) && t.elevation >= 1;
         notePreDecree(t, st === 'drawbridge' ? 2 : 1);
         const { preservedPipe, preservedSubwayStation, preservedElevatedDeck } = this.clearCellForOverwrite(t.x, t.y);
+        if (t.reservoirDamKey !== undefined) {
+          overwroteReservoirTile = true;
+          t.reservoirDepth = undefined;
+          t.reservoirWaterY = undefined;
+          t.reservoirDamKey = undefined;
+        }
         if (t.terrain === 'forest' && st !== 'lumber_camp') {
           t.terrain = 'grass';
         }
@@ -8458,6 +8535,9 @@ export class WorldState implements WorldContext {
             color: '#fde047',
             label: def.shortLabel,
           });
+        }
+        if (overwroteReservoirTile) {
+          recomputeAllHydroReservoirs(this);
         }
         const isFastTool =
           (tool === 'civ_road' && this.activeRoadStyle !== 'highway') || tool === 'civ_rail';
