@@ -470,6 +470,17 @@ if (warmSun > 0.001) {
   cDeep = mix(cDeep, cDeep * vec3(0.95, 0.97, 1.08), warmSun * 0.45);
   cAbyss = mix(cAbyss, cAbyss * vec3(0.94, 0.96, 1.10), warmSun * 0.45);
 }
+// [ad11] Open sea: the capped deep blues render as ink. The grade's contrast (about 1.08 x - 0.04) takes any linear
+// channel under ~0.04 to zero, so the red of the deep colours was clipped (S = 1.0, one flat royal blue) and the
+// mottling below had nothing to show in. Lift them (red most, blue least) so the deep keeps a cooler, cyan-leaning
+// petrol blue with its swell and current tint visible. Night keeps the old navy, so the sea stays darker than the land.
+// The turquoise shelf and lagoon are not touched; the lifted luma order stays shelf > mid > deep > abyss.
+if (uWCalm > 0.5) {
+  float seaDay = 1.0 - uNight;
+  cMid *= mix(vec3(1.0), vec3(1.5, 1.1, 1.0), seaDay);
+  cDeep *= mix(vec3(1.0), vec3(3.4, 1.9, 1.6), seaDay);
+  cAbyss *= mix(vec3(1.0), vec3(4.0, 2.1, 1.65), seaDay);
+}
 // Rich shallow golden sand -> crystal aquamarine -> glowing turquoise lagoon -> reef shelf -> cobalt -> navy abyss
 vec3 wc = mix(cSand, cShallow, smoothstep(0.04, 0.44, depW));
 wc = mix(wc, cLagoon, smoothstep(0.36, 0.98, depW));
@@ -555,10 +566,14 @@ if (uWGfx > 0.5) {
   gwSky = mix(gwSky, vec3(0.200, 0.260, 0.330), uWaterOvercast * 0.8);
   // the pale crests are kept soft, and softer still zoomed out, where many parallel ones read as scratches
   wc = mix(wc, gwSky, gwCrest * 0.20 * gwRough * mix(0.45, 1.0, 1.0 - smoothstep(0.024, 0.05, gwPx)));
-  float gwM = wNoise(vWPos.xz * 0.115 + vec2(uTime * 0.006 + uMapSeed * 19.0, 3.1)) * 0.66
-    + wNoise(vWPos.xz * 0.31 + vec2(11.0, -uTime * 0.012)) * 0.34;
-  gwMot = clamp((gwM - 0.5) * 2.6, -1.0, 1.0);
+  // [ad11] a third, much larger scale (~25 tiles): broad regions that read as current and depth tint at wide zoom
+  float gwBig = wNoise(vWPos.xz * vec2(0.046, 0.030) + vec2(uTime * 0.003 + uMapSeed * 13.0, -4.0));
+  float gwM = gwBig * 0.34 + wNoise(vWPos.xz * 0.115 + vec2(uTime * 0.006 + uMapSeed * 19.0, 3.1)) * 0.44
+    + wNoise(vWPos.xz * 0.31 + vec2(11.0, -uTime * 0.012)) * 0.22;
+  gwMot = clamp((gwM - 0.5) * 2.7, -1.0, 1.0);
   wc *= 1.0 + vec3(0.14, 0.24, 0.15) * gwMot * gwOpen;
+  // regional hue: teal where the field is low, indigo where it is high (value stays put)
+  wc *= 1.0 + vec3(-0.07, 0.035, 0.05) * (gwBig - 0.5) * 2.0 * gwOpen * smoothstep(1.8, 3.4, depW);
 }
 // Faint daytime building reflections: vertical screen-space smear of nearby facade colour
 float reflStrength = max(max(vColor.r, vColor.g), vColor.b);
@@ -821,7 +836,7 @@ roughnessFactor = mix(mix(0.20, 0.18, uNight), 0.76, foamVis);`
       );
     patchFocusDim(shader);
   };
-  mat.customProgramCacheKey = () => 'iso-water-v10';
+  mat.customProgramCacheKey = () => 'iso-water-v11';
   waterMat = mat;
   return mat;
 }

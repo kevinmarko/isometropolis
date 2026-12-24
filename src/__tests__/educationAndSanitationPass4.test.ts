@@ -535,10 +535,10 @@ describe('Graphics Pass IV shaders (vehicle weather/clearcoat + water sun-path &
     expect(depthShader.vertexShader).not.toContain('vDynWPos');
   });
 
-  it('injects view-centered sunPathGlow and stormWhitecaps into water3d under iso-water-v10', () => {
+  it('injects view-centered sunPathGlow and stormWhitecaps into water3d under iso-water-v11', () => {
     setWaterCameraDir(0.5, 0.5, 72.5, 96.25);
     const waterMat = getWaterMaterial();
-    expect(waterMat.customProgramCacheKey()).toBe('iso-water-v10');
+    expect(waterMat.customProgramCacheKey()).toBe('iso-water-v11');
     const compiled = compileStandardMaterial(waterMat);
 
     expect(compiled.uniforms.uWaterSun).toBeDefined();
