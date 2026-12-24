@@ -153,7 +153,8 @@ export function hasRail(t: Tile | undefined): boolean {
  */
 export function expresswayGoesOver(tiles: Tile[][], c: Coord, prev?: Coord, next?: Coord): boolean {
   const t = tiles[c.y]?.[c.x];
-  if (!t || t.elevation >= 3 || t.tunnelTube || (!prev && !next)) return false;
+  // Water (elevation 0) is bridged or tunnelled by its own rule, which charges no overpass, even beside a rail bridge.
+  if (!t || t.elevation >= 3 || t.elevation === 0 || t.tunnelTube || (!prev && !next)) return false;
   if (hasRail(t)) return true;
   if (t.structure !== 'road' || getEffectiveRoadStyle(t) === 'highway') return false;
   if (prev && next && (c.x - prev.x) * (next.x - c.x) + (c.y - prev.y) * (next.y - c.y) <= 0) return false;

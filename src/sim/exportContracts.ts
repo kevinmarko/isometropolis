@@ -6,10 +6,8 @@ import type {
   PortImportConfig,
   SupplyChainId,
   SupplyChainProfitLedger,
-  Tile,
   WorldContext,
 } from '../types.ts';
-import { isRoadPassable } from './maritime.ts';
 
 /** How long an accepted order has to be filled, in ticks. */
 export const EXPORT_CONTRACT_TICKS = 90;
@@ -158,36 +156,6 @@ function chargePenalty(civ: Civilization, c: ExportContract): number {
 /** Whether the city had a working port when it was last evaluated. */
 export function hasExportPort(civ: Pick<Civilization, 'businessEcosystem'>): boolean {
   return civ.businessEcosystem?.exportDesk?.portOpen === true;
-}
-
-/** True when (x, y) touches one of the civ's finished, unblockaded ports. */
-export function isPortRoad(tiles: Tile[][], civId: number, x: number, y: number): boolean {
-  for (let dy = -1; dy <= 1; dy++) {
-    for (let dx = -1; dx <= 1; dx++) {
-      const t = tiles[y + dy]?.[x + dx];
-      if (!t || t.ownerCivId !== civId || (t.structure !== 'cargo_seaport' && t.structure !== 'cargo_quay')) continue;
-      const lot = t.multiTileOrigin ? (tiles[t.multiTileOrigin.y]?.[t.multiTileOrigin.x] ?? t) : t;
-      if (lot.buildProgress >= 100 && !lot.blockaded && !t.blockaded) return true;
-    }
-  }
-  return false;
-}
-
-/**
- * True when what a truck drove to, stopping on the road at (x, y), was itself a port. A truck remembers only that road,
- * so a port counts only when nothing else of the city's stands at the stop: with a shop or a works there, the trip was
- * a delivery to it.
- */
-export function isPortDelivery(tiles: Tile[][], civId: number, x: number, y: number): boolean {
-  if (!isPortRoad(tiles, civId, x, y)) return false;
-  for (let dy = -1; dy <= 1; dy++) {
-    for (let dx = -1; dx <= 1; dx++) {
-      const t = tiles[y + dy]?.[x + dx];
-      if (!t || t.ownerCivId !== civId || t.structure === 'none' || isRoadPassable(t.structure)) continue;
-      if (t.structure !== 'cargo_seaport' && t.structure !== 'cargo_quay') return false;
-    }
-  }
-  return true;
 }
 
 /** Tons the port loads for a coal or crude order in one tick: whole tons, never more than is held. */
@@ -408,7 +376,7 @@ export function recordFreightDeliveryProfit(
   chain: SupplyChainId,
   goldValue: number,
   units = 1,
-  /** `export`: the goods went to the port, so they count toward a running order. City deliveries only earn. */
+  /** `export`: the port shipped these, so they count toward a running order. City deliveries only earn. */
   opts: { export?: boolean } = {}
 ): { completedContract?: ExportContract } {
   const { exportContracts, supplyProfits } = ensureCivSupplyEconomy(civ);

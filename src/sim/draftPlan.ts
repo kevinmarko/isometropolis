@@ -809,7 +809,7 @@ function groundHash(world: WorldState, watched: readonly Coord[]): number {
     h = mix(h, wordCode(t.roadStyle));
     h = mix(h, wordCode(t.zone));
     h = mix(h, wordCode(t.resourceNode));
-    const flags = (t.waterPipe ? 1 : 0) | (t.historic ? 2 : 0) | (t.elevatedDeck ? 4 : 0);
+    const flags = (t.waterPipe ? 1 : 0) | (t.historic ? 2 : 0) | (t.elevatedDeck ? 4 : 0) | (t.hasRailCrossing ? 8 : 0);
     h = mix(h, (t.elevation & 0xff) | (t.level << 8) | (t.zoneDensity << 12) | (flags << 16));
     h = mix(h, t.ownerCivId ?? -1);
     h = mix(h, t.cemeteryUsed ?? 0);
@@ -1235,7 +1235,8 @@ function priceDrawn(
     return { valid: true, okTiles: preview.validTiles, blockedTiles, ...(reason ? { reason } : {}), cost, tiles };
   }
   if (ROAD_STOP_TOOLS.has(item.tool)) {
-    if (item.tiles.some((c) => road(tileIndex(c)) || sunken(tileIndex(c)))) {
+    // A planned road is already on the ground the preview looked at, so only a planned sunken expressway is left.
+    if (item.tiles.some((c) => sunken(tileIndex(c)))) {
       flat(1);
       if (!world.infiniteMana) cost.faith = Math.max(0, TOOL_DEFS[item.tool].faithCost);
       return { valid: true, okTiles: item.tiles.length, blockedTiles: 0, cost, tiles };

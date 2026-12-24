@@ -293,6 +293,35 @@ describe('the quote covers what Commit adds for crossing pieces', () => {
     expect(taken).toEqual(quoted);
   });
 
+  it('a highway stretch across a rail bridge is not quoted an overpass on the water', () => {
+    const w = arena();
+    const water = off(1, 0);
+    Object.assign(w.tiles[water.y][water.x], { terrain: 'water', elevation: 0, structure: 'rail_bridge' });
+    drag(w, off(-4, 0), off(6, 0));
+    const { quoted, taken } = quoteAndTake(w);
+    expect(taken).toEqual(quoted);
+  });
+
+  it('a road stop on a planned Age I dirt road is shown as blocked, not priced', () => {
+    const w = arena();
+    w.getChosenCiv().era = 1;
+    draw(w, 'dirt');
+    addDraftItem(w.draftPlan, { tool: 'civ_tram_stop', tiles: [AT], label: 'Stop' });
+    expect(evaluateDraftPlan(w, w.draftPlan).items[1].okTiles).toBe(0);
+    const { quoted, taken } = quoteAndTake(w);
+    expect(taken).toEqual(quoted);
+  });
+
+  it('rail laid across a staged rail piece by hand is seen without a fresh check', () => {
+    const w = arena();
+    const t = w.tiles[AT.y][AT.x];
+    Object.assign(t, { structure: 'road', roadStyle: 'street' });
+    stageBlueprintIntoDraft(w.draftPlan, BLOCKS.rail(), AT);
+    evaluateDraftPlan(w, w.draftPlan);
+    t.hasRailCrossing = true;
+    expect(evaluateDraftPlan(w, w.draftPlan).items).toEqual(evaluateDraftPlan(w, w.draftPlan, { fresh: true }).items);
+  });
+
   it('a park cap drawn on a street is shown as blocked, not charged for', () => {
     const w = arena();
     draw(w, 'street');

@@ -12,7 +12,6 @@ import {
   acceptExportContract,
   cancelExportContract,
   hasExportPort,
-  isPortRoad,
   recordFreightDeliveryProfit,
   refreshExportContracts,
   stepExportContractsTick,
@@ -63,24 +62,6 @@ describe('only the port fills an order', () => {
     ship(civ, 6, 1, true, { food: 40 });
     expect(food.deliveredUnits).toBeGreaterThan(0);
     expect(oil.deliveredUnits).toBeGreaterThan(0);
-  });
-
-  it('knows a road that touches a working port', () => {
-    const tiles = Array.from({ length: 6 }, (_, y) =>
-      Array.from(
-        { length: 6 },
-        (_, x) => ({ x, y, structure: 'none', ownerCivId: 1, buildProgress: 100, multiTileOrigin: null }) as unknown as Tile
-      )
-    );
-    tiles[2][2].structure = 'cargo_quay';
-    expect(isPortRoad(tiles, 1, 3, 3)).toBe(true);
-    expect(isPortRoad(tiles, 1, 4, 2)).toBe(false);
-    expect(isPortRoad(tiles, 2, 3, 3)).toBe(false);
-    tiles[2][2].blockaded = true;
-    expect(isPortRoad(tiles, 1, 3, 3)).toBe(false);
-    tiles[2][2].blockaded = false;
-    tiles[2][2].buildProgress = 60;
-    expect(isPortRoad(tiles, 1, 3, 3)).toBe(false);
   });
 });
 
@@ -263,14 +244,12 @@ describe('in the running city', () => {
     expect(hasExportPort(me)).toBe(false);
   });
 
-  it('a truck fills an order only when it drives to the port', () => {
+  it('a truck stopping beside the quay fills nothing; the port ships the order itself', () => {
     const { w, me, put } = portWorld();
     for (let x = HALL - 4; x <= HALL + 4; x++) put(x, HALL + 1, 'road');
     const c = running(me, 'steel_auto', w.totalTicks);
-    driveTruck(w, me, HALL - 1);
-    expect(c.deliveredUnits).toBe(0);
     driveTruck(w, me, HALL + 4);
-    expect(c.deliveredUnits).toBe(1);
+    expect(c.deliveredUnits).toBe(0);
   });
 
   // The quay stands at (HALL + 4, HALL), the road runs along the row below it
