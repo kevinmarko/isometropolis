@@ -4885,6 +4885,11 @@ dialog:modal {
   margin: 2px 4px 2px 0;
 }
 
+/* Wide enough for a card's buttons to sit side by side under its picture */
+#bp-list {
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+}
+
 /* Plan view on each card: the whole block fits, never stretched */
 .bp-thumb {
   display: block;

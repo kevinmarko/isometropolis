@@ -1361,11 +1361,14 @@ export class HudView {
       c.faith > 0 ? `${c.faith}⚡` : '',
     ].filter(Boolean);
     const costStr = costBits.length > 0 ? costBits.join(' ') : 'Free';
+    // "Ready" only means the funds are there, so say how much of the plan the ground will refuse.
+    const blocked = evalRes.items.reduce((n, item) => n + item.blockedTiles, 0);
+    const blockedStr = blocked > 0 ? ` · ⛔ ${blocked} tile${blocked === 1 ? '' : 's'} blocked` : '';
     const statusStr = evalRes.itemCount === 0
       ? 'Sketch roads, zones & buildings as ghosts (0🪙)'
       : evalRes.affordable
-        ? `✅ Ready · ${evalRes.itemCount}${catStr} · ${evalRes.tileCount}t · ${costStr}`
-        : `⚠️ ${evalRes.itemCount}${catStr} · ${evalRes.tileCount}t · ${costStr} · ${evalRes.shortfallText ?? 'Need more funds'}`;
+        ? `✅ Ready · ${evalRes.itemCount}${catStr} · ${evalRes.tileCount}t · ${costStr}${blockedStr}`
+        : `⚠️ ${evalRes.itemCount}${catStr} · ${evalRes.tileCount}t · ${costStr}${blockedStr} · ${evalRes.shortfallText ?? 'Need more funds'}`;
     if (this.draftPlanSummary) this.draftPlanSummary.textContent = statusStr;
     if (this.draftCommitBtn) this.draftCommitBtn.disabled = evalRes.itemCount === 0 || !evalRes.affordable;
     if (this.draftUndoBtn) this.draftUndoBtn.disabled = evalRes.itemCount === 0;

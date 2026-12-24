@@ -560,6 +560,9 @@ function stampMapTiles(bp: Blueprint, origin: Coord): Coord[] {
   return out;
 }
 
+/** The refusal for staging a piece a second time on the same spot. The screen words it as "added" right after a click. */
+export const STAGED_TWIN_REFUSAL = 'That blueprint is already staged right there.';
+
 /** Why `bp` cannot be staged on `origin`, in plain words, or null when it can. */
 export function draftStageRefusal(plan: DraftPlan, bp: Blueprint, origin: Coord): string | null {
   if (bp.width > MAX_BLUEPRINT_SIDE || bp.height > MAX_BLUEPRINT_SIDE) {
@@ -579,7 +582,7 @@ export function draftStageRefusal(plan: DraftPlan, bp: Blueprint, origin: Coord)
       it.stamp!.origin.y === origin.y &&
       JSON.stringify(it.stamp!.blueprint.cells) === cells
   );
-  return twin ? 'That blueprint is already staged right there.' : null;
+  return twin ? STAGED_TWIN_REFUSAL : null;
 }
 
 /**

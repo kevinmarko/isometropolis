@@ -39,6 +39,7 @@ import {
   removeDraftAt,
   removeDraftItem,
   stageBlueprintIntoDraft,
+  STAGED_TWIN_REFUSAL,
   draftStageRefusal,
   draftPlanToBlueprint,
   toDraftCorridorSpec,
@@ -438,6 +439,8 @@ interface BlueprintStampSession {
   rev: number;
   validation: StampValidation | null;
   cacheKey: string;
+  /** Where the last piece went into the Master Plan: the cursor resting there means success, not a refusal. */
+  addedAt?: Coord;
 }
 let activeBlueprintStamp: BlueprintStampSession | null = null;
 let blueprintCapture: { anchor: Coord | null; end: Coord | null; dragging: boolean } | null = null;
@@ -701,8 +704,9 @@ function updateBlueprintPreview(): void {
   const staging = s.mode === 'stage';
   const stageRefusal = staging ? draftStageRefusal(state.draftPlan, shape, origin) : null;
   const toBuild = v.blockedTiles > 0 ? `${v.okTiles} tiles to build, ${v.blockedTiles} blocked` : `${v.okTiles} tiles to build`;
+  const justAdded = stageRefusal === STAGED_TWIN_REFUSAL && s.addedAt?.x === origin.x && s.addedAt?.y === origin.y;
   previewLabel = staging
-    ? stageRefusal ? `⚠️ ${stageRefusal}` : `📝 ${toBuild}`
+    ? justAdded ? '✅ Added to the Master Plan' : stageRefusal ? `⚠️ ${stageRefusal}` : `📝 ${toBuild}`
     : v.canStamp ? `📐 ${describeValidation(v)}` : `⚠️ ${describeValidation(v)}`;
   previewDetails = {
     totalFaith: free ? 0 : v.cost.faith,
@@ -722,7 +726,9 @@ function updateBlueprintPreview(): void {
   const keys = 'Q/E turn · X/Y flip · M mirrored pair · Esc or right-click cancels';
   if (staging) {
     syncBlueprintBanner(
-      stageRefusal
+      justAdded
+        ? `Added to the Master Plan. Move the mouse to add another, or press Esc to finish · ${keys}`
+        : stageRefusal
         ? `${stageRefusal} ${keys}`
         : `Click to add it to the Master Plan (${toBuild}, ${costText} when you commit). Nothing is built or paid yet · ${keys}`
     );
@@ -750,6 +756,7 @@ function commitBlueprintStamp(): void {
       return;
     }
     stageBlueprintIntoDraft(state.draftPlan, shape, origin);
+    s.addedAt = { x: origin.x, y: origin.y };
     state.draftPlan.active = true;
     hasUnsavedChanges = true;
     syncDraftPlanUI();
