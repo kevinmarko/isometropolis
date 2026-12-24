@@ -30,8 +30,13 @@ export const LIBRARY_STORAGE_KEY = 'isometropolis.blueprints';
 export const LIBRARY_FORMAT = 'isometropolis-blueprints';
 export const LIBRARY_VERSION = 1;
 export const MAX_LIBRARY_SIZE = 60;
-/** Longest text the importer will read. Our own saved list has no limit: a library of large blueprints can pass this. */
-export const MAX_IMPORT_CHARS = 2_000_000;
+/**
+ * Longest text the importer will read, set above what a full library of the largest blueprints exports, so that what
+ * Export writes can always be imported again. Our own saved list has no limit at all.
+ */
+export const MAX_IMPORT_CHARS = 50_000_000;
+/** How many damaged saved lists are kept aside before the library stops writing over the current one. */
+const MAX_SET_ASIDE = 5;
 
 /** `localStorage`, or null when the browser blocks it (reading the property itself can throw). */
 export function browserStorage(): StorageLike | null {
@@ -159,15 +164,19 @@ export class BlueprintLibrary {
     return parsed.rejected;
   }
 
-  /** Copy a saved list that cannot be read to a second key, never over an older copy. True when it is safe there. */
+  /** Copy a saved list that cannot be read to a spare key, never over an older copy. True when it is safe there. */
   private setAside(text: string): boolean {
     if (!this.storage) return false;
-    const aside = `${this.key}.unreadable`;
     try {
-      const held = this.storage.getItem(aside);
-      if (held !== null) return held === text;
-      this.storage.setItem(aside, text);
-      return true;
+      for (let n = 1; n <= MAX_SET_ASIDE; n++) {
+        const aside = n === 1 ? `${this.key}.unreadable` : `${this.key}.unreadable-${n}`;
+        const held = this.storage.getItem(aside);
+        if (held === text) return true;
+        if (held !== null) continue;
+        this.storage.setItem(aside, text);
+        return true;
+      }
+      return false;
     } catch {
       return false;
     }
@@ -574,7 +583,7 @@ export class BlueprintPanel {
         const next = inp?.value ?? '';
         this.editingBp = null;
         if (next.trim() && lib.rename(id, next)) {
-          this.message = 'Renamed.';
+          this.message = lib.lastSaveError ? `Renamed until you close the game. ${lib.lastSaveError}` : 'Renamed.';
         }
         this.render();
         break;
@@ -590,7 +599,7 @@ export class BlueprintPanel {
         this.editingBp = null;
         if (bp) {
           lib.remove(id);
-          this.message = 'Deleted.';
+          this.message = lib.lastSaveError ? `Deleted until you close the game. ${lib.lastSaveError}` : 'Deleted.';
         }
         this.render();
         break;

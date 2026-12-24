@@ -827,8 +827,12 @@ function makeRawTrackCollector(sc: number, hSc: number) {
 }
 
 function buildPresetRawTrack(design: CustomCoasterDesign, sc: number): RawCoasterTrackData {
-  // The launch tower is cut off at the lot's height limit, so scale it to just reach that instead of flattening the top.
-  const hSc = design.preset === 'strata_tophat' ? Math.min(design.heightScale, 1.18) : design.heightScale;
+  // The launch tower reaches the lot's height limit at 118%, so its upper slider range (100% to 135%) is squeezed into
+  // 100% to 118%: every step still changes the shape, and the top is never flattened.
+  const hSc =
+    design.preset === 'strata_tophat' && design.heightScale > 1
+      ? 1 + (design.heightScale - 1) * (0.18 / 0.35)
+      : design.heightScale;
 
   // Mini-Park 8x8 Studio Custom Track Compiler
   if (design.preset === 'mini_park_custom' && design.gridCode) {

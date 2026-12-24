@@ -121,6 +121,32 @@ describe('custom coaster track frames', () => {
     }
   });
 
+  it('sharp level curves are banked, not left flat', () => {
+    for (const { name, spec } of tracks) {
+      const n = spec.samples.length;
+      let sharp = 0;
+      let best = 0;
+      for (let i = 0; i < n; i++) {
+        const s = spec.samples[i];
+        const next = spec.samples[(i + 1) % n];
+        const prev = spec.samples[(i + n - 1) % n];
+        const level = unit(cross(s.tangent, [0, 1, 0]));
+        const swing = dot(sub(next.tangent, prev.tangent), level) * 0.5;
+        if (s.isLoop || Math.abs(s.tangent[1]) > 0.3 || Math.abs(swing) < 0.2) continue;
+        sharp++;
+        best = Math.max(best, dot(s.up, level) * Math.sign(swing));
+      }
+      if (sharp > 3) expect(best, name).toBeGreaterThan(0.15);
+    }
+  });
+
+  it('every step of the height slider changes the launch tower', () => {
+    const top = (heightScale: number): number =>
+      Math.max(...compileCustomCoasterSpec({ preset: 'strata_tophat', heightScale }, 1).pts.map((p) => p[1]));
+    const heights = [1.0, 1.05, 1.1, 1.15, 1.2, 1.25, 1.3, 1.35].map(top);
+    for (let i = 1; i < heights.length; i++) expect(heights[i]).toBeGreaterThan(heights[i - 1] + 0.01);
+  });
+
   it('any closed mini-park circuit keeps riders upright and never snaps', () => {
     const rows = [
       'SC....../LC....../......../......../......../......../......../........',

@@ -105,8 +105,8 @@ function warehouseHint(sp: SpatialSupplyChainReport): string {
   if (stranded <= 0) return `${plural(total, 'warehouse or depot', 'warehouses and depots')}, ports and canals add stock buffers`;
   const what = `${stranded} of ${total} ${total === 1 ? 'warehouse or depot' : 'warehouses or depots'}`;
   return stranded === 1
-    ? `${what} is not connected and gives no bonus: join it by road or rail`
-    : `${what} are not connected and give no bonus: join them by road or rail`;
+    ? `${what} is not connected and gives no bonus: link it by road or rail to a factory, farm or port`
+    : `${what} are not connected and give no bonus: link them by road or rail to a factory, farm or port`;
 }
 
 /** Plain-English strip: what each stage of the chain is and how well it is connected. */

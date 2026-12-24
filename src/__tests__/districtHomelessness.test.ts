@@ -221,6 +221,23 @@ describe('Homelessness advice the player can follow', () => {
     expect(stabilized.summary()).not.toMatch(/Rent Stabilization/);
   });
 
+  it('with a home outside the district: never repeats a policy that is already on', () => {
+    const partial = town(2);
+    paintDistrict(partial, { rentStabilization: true });
+    partial.owned[0].districtId = null;
+    partial.owned[1].districtId = null;
+    const text = partial.summary();
+    expect(text).not.toMatch(/turn on Rent Stabilization/i);
+    expect(text).toMatch(/turn on Inclusionary Zoning/i);
+    expect(text).toMatch(/paint your districts over the homes still outside them/i);
+
+    const both = town(2);
+    paintDistrict(both, { rentStabilization: true, inclusionaryZoning: true });
+    both.owned[0].districtId = null;
+    expect(both.summary()).not.toMatch(/turn on/i);
+    expect(both.summary()).toMatch(/homes still outside them/i);
+  });
+
   it('early-era town is not told to add lofts', () => {
     const text = town(1).summary();
     expect(text).not.toMatch(/loft|Adapt Old Building/i);

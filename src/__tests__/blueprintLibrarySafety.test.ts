@@ -113,23 +113,41 @@ describe('blueprint library keeps what it cannot read', () => {
     expect(stored(store)).toContainEqual(many[MAX_LIBRARY_SIZE + 1]);
   });
 
-  it('a saved library bigger than the import limit still loads', () => {
+  it('a saved list longer than the import limit still loads', () => {
+    const lib = loaded(fakeStorage());
+    lib.add(sample('bp-a'));
+    // Padding stands in for the size: JSON ignores the space.
+    const again = loaded(fakeStorage(lib.exportJson() + ' '.repeat(MAX_IMPORT_CHARS)));
+    expect(again.size).toBe(1);
+    expect(again.readOnlyReason).toBe('');
+  });
+
+  it('what Export writes for a library of large blueprints can be imported again', () => {
     const big = (id: string): Blueprint => ({
       ...sample(id),
       width: 64,
       height: 64,
       cells: Array.from({ length: 64 * 64 }, (_, i) => ({ dx: i % 64, dy: Math.floor(i / 64), pipe: true })),
     });
-    const writer = loaded(fakeStorage());
-    const store = fakeStorage();
+    const lib = loaded(fakeStorage());
+    // Each one a tile different, or the importer would take them for copies of one another
+    for (let i = 0; i < 20; i++) lib.add({ ...big(`bp-${i}`), cells: big(`bp-${i}`).cells.filter((_, n) => n !== i) });
+    const text = lib.exportJson();
+    expect(text.length).toBeGreaterThan(2_000_000);
+    const other = loaded(fakeStorage());
+    other.importJson(text);
+    expect(other.size).toBe(20);
+  });
+
+  it('a second damaged list is set aside too, and saving keeps working', () => {
+    const store = fakeStorage('{{{{ first');
+    loaded(store).add(sample('bp-a'));
+    store.data.set(LIBRARY_STORAGE_KEY, '{{{{ second');
     const lib = loaded(store);
-    for (let i = 0; writer.exportJson().length <= MAX_IMPORT_CHARS; i++) {
-      writer.add(big(`bp-${i}`));
-      lib.add(big(`bp-${i}`));
-    }
-    const again = loaded(store);
-    expect(again.size).toBe(lib.size);
-    expect(again.readOnlyReason).toBe('');
+    lib.add(sample('bp-b'));
+    expect(lib.readOnlyReason).toBe('');
+    expect([...store.data.values()]).toEqual(expect.arrayContaining(['{{{{ first', '{{{{ second']));
+    expect(stored(store)).toHaveLength(1);
   });
 
   it('a saved list that makes no sense is set aside, not overwritten', () => {

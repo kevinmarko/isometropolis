@@ -3731,11 +3731,14 @@ export class HudView {
         : tile.hasEncampment
           ? row(
               '⛺ Encampment',
-              `Informal homeless camp. ${
-                ownerCiv?.homelessnessReport
-                  ? homelessnessRemedy(state, ownerCiv, ownerCiv.homelessnessReport)
-                  : 'Zone more homes nearby.'
-              }`
+              // Advice is only for the player's own city: another city's policies are not theirs to set
+              ownerCiv && ownerCiv.id === state.chosenCivId
+                ? `Informal homeless camp. ${
+                    ownerCiv.homelessnessReport
+                      ? homelessnessRemedy(state, ownerCiv, ownerCiv.homelessnessReport)
+                      : 'Zone more homes nearby.'
+                  }`
+                : 'Informal homeless camp.'
             )
           : '';
     const mayorStatueRow =

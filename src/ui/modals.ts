@@ -3599,8 +3599,9 @@ export class ModalsController {
     if (death?.consecratedCemeteries) deathExtras.push(`${death.consecratedCemeteries} memorial parks`);
     if (death?.hotspotDistrictName) deathExtras.push(`aging: ${esc(death.hotspotDistrictName)}`);
     const unservicedDeathCoord = death?.unservicedFacilityCoords?.[0];
+    // A cemetery or crematorium that only lacks road, power or water wants connecting, not a second one beside it.
     const deathSuggestBtn =
-      death && death.status !== 'healthy'
+      death && death.status !== 'healthy' && !unservicedDeathCoord
         ? (() => {
             const useCrem =
               chosen.era >= 3 && death.cemeteryCapacity > 0 && death.cemeteryUsed >= death.cemeteryCapacity * 0.85;
@@ -4261,7 +4262,7 @@ export class ModalsController {
                           : 'no effect';
                     const tariffDetail =
                       tariff.imposerBonusPct > 0
-                        ? `On trade routes you share, you earn an extra ${gain} of their gold and ${civ.name} loses ${loss} of its take.`
+                        ? `On trade routes you share, you earn an extra ${gain} of each route's gold and ${civ.name} loses ${loss} of its take.`
                         : tariff.targetCutPct > 0
                           ? `${civ.name} loses ${loss} of its take from your shared trade routes, but you collect nothing: it emits no more CO₂ than you.`
                           : `No effect: ${civ.name} has no net CO₂ emissions.`;

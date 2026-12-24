@@ -36,11 +36,12 @@ rules (`BlueprintLibrary`, `blueprintPanel.ts`):
 | What was found | What happens |
 |---|---|
 | Some entries are damaged, from a newer game, or past the 60 limit | They are not shown, the dialog says how many, and they are written back unchanged with every save |
-| The whole text is not a blueprint list | It is copied to `isometropolis.blueprints.unreadable` (never over an older copy) and a new list starts. If the copy fails, the list is read-only |
+| The whole text is not a blueprint list | It is copied to `isometropolis.blueprints.unreadable` (`-2` to `-5` for later ones, never over an older copy) and a new list starts. If no copy can be made, the list is read-only |
 | The list was made by a newer game, or the browser refuses to read it | The library is read-only: nothing is written over it, and the dialog says to use Export to keep new work |
 
-The 2,000,000 character limit applies to imports only. It used to apply to the stored list too, so a library of large
-blueprints loaded as empty and was then wiped.
+The size limit applies to imports only. It used to apply to the stored list too, so a library of large blueprints loaded
+as empty and was then wiped. The import limit was also raised from 2,000,000 characters to 50,000,000, because a library
+of large blueprints exported more than it could import.
 
 ## What is copied
 Roads (style, widening level, direction for one-way / highway, bridge design for bridge decks), rail, buried pipes,
@@ -59,8 +60,8 @@ tunnels, elevated roads and rail, tiles owned by another city, buildings that st
 | Longest name | `MAX_NAME_LENGTH` = 48 characters |
 | Saved format version | `BLUEPRINT_VERSION` = 1 (newer files are refused with a plain message) |
 | Library size | `MAX_LIBRARY_SIZE` = 60 blueprints (`blueprintPanel.ts`) |
-| Largest import | `MAX_IMPORT_CHARS` = 2,000,000 characters (the stored list has no limit) |
-| Storage key | `isometropolis.blueprints`, plus `isometropolis.blueprints.unreadable` for a list set aside (browser `localStorage`) |
+| Largest import | `MAX_IMPORT_CHARS` = 50,000,000 characters (the stored list has no limit) |
+| Storage key | `isometropolis.blueprints`, plus `isometropolis.blueprints.unreadable` (and `-2` to `-5`) for lists set aside (browser `localStorage`) |
 | Cost | Exactly what the ordinary tools charge for each piece (wood, stone, gold, faith); the preview adds the same previews up |
 
 Rules checked per tile before building (`validateStamp`): on the map, not water or lava, owned by the player's city (other
@@ -108,7 +109,7 @@ mode and for postcard export. `renderer3d.ts` was not changed.
   checked against the engine's private `resolveDecreeStructure`.
 - `src/__tests__/blueprintGhost3d.test.ts` (6 tests): empty input, tile and index counts, colour per state, heights from the
   sampler, outline of the whole rectangle, duplicate tiles.
-- `src/__tests__/blueprintLibrarySafety.test.ts` (14 tests): the three rules above.
+- `src/__tests__/blueprintLibrarySafety.test.ts` (16 tests): the three rules above, and export then import of a large library.
 - `src/__tests__/draftPlanLoadSafety.test.ts` (8 tests): a saved Master Plan naming a road style or bridge design this
   game does not have still loads and can be priced, and Clear asks twice.
 - Neither of the first two files is in `HEAVY_TESTS` (about 3 s together). Regression files run alongside: `calendarClockGuard`, `editUndo`,

@@ -79,12 +79,17 @@ describe('Verdant rain and beaches', () => {
     expect(scorched.terrain).toBe('grass');
   });
 
-  it('shore sand means sand within three tiles of water', () => {
+  it('a wide beach is shore all the way back, and a patch cut off from the water is not', () => {
     const w = shoreWorld();
-    for (const x of [27, 29, 30]) w.tiles[30][x].terrain = 'sand';
+    // A beach 14 tiles deep, as natural coasts often are, and a patch with grass all round it
+    for (let x = 27; x <= 40; x++) w.tiles[30][x].terrain = 'sand';
+    w.tiles[36][36].terrain = 'sand';
     expect(isShoreSand(w.tiles, 27, 30)).toBe(true);
-    expect(isShoreSand(w.tiles, 29, 30)).toBe(true);
-    expect(isShoreSand(w.tiles, 30, 30)).toBe(false);
-    expect(isShoreSand(w.tiles, 28, 30)).toBe(false); // grass, not sand
+    expect(isShoreSand(w.tiles, 40, 30)).toBe(true);
+    expect(isShoreSand(w.tiles, 36, 36)).toBe(false);
+    expect(isShoreSand(w.tiles, 28, 31)).toBe(false); // grass, not sand
+
+    expect(w.applyToolToTiles('rain_cloud', [{ x: 38, y: 30 }]).appliedCount).toBe(1);
+    expect(w.tiles[30][38].terrain).toBe('sand');
   });
 });

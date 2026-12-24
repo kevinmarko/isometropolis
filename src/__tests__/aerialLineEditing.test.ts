@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { evaluateCitySystems } from '../sim/citySystems.ts';
 import { WorldState } from '../sim/engine.ts';
 import type { AerialTransitLine, Coord } from '../types.ts';
 import { ModalsController } from '../ui/modals.ts';
@@ -157,6 +158,65 @@ describe('aerial cabin charges', () => {
     const data = JSON.parse(w.serialize());
     data.aerialLines[0].paidCabins = 'lots';
     expect(lineNow(WorldState.deserialize(JSON.stringify(data)), line.id).paidCabins).toBeUndefined();
+  });
+});
+
+describe('undo and redo leave what City Hall changed alone', () => {
+  // City Hall changes are not undo steps, so an older or newer step must not write an old copy of the line over them.
+  function shop(w: WorldState, id: string): { cabins: number } {
+    const start = lineNow(w, id).cabins;
+    expect(setCabins(w, id, start + 4)).toBe(48);
+    expect(w.updateAerialLine(id, { name: 'Sky Ride', fareTier: 'premium' })).toBe(true);
+    return { cabins: start + 4 };
+  }
+  function expectKept(w: WorldState, id: string, cabins: number): void {
+    const line = lineNow(w, id);
+    expect({ cabins: line.cabins, paid: line.paidCabins, name: line.name, fare: line.fareTier }).toEqual({
+      cabins,
+      paid: cabins,
+      name: 'Sky Ride',
+      fare: 'premium',
+    });
+  }
+
+  it('undoing an unrelated map edit keeps bought cabins, the name and the fare', () => {
+    const w = flatWorld();
+    const line = buildLine(w, A, HUB);
+    expect(w.applyToolToTiles('civ_museum', [{ x: A.x, y: A.y + 2 }]).appliedCount).toBeGreaterThan(0);
+    // A powered, finished line beside a finished museum, so the line has a scenic score to lose.
+    w.tiles[A.y - 2][A.x].structure = 'power_plant';
+    w.tiles[HUB.y - 2][HUB.x].structure = 'power_plant';
+    for (const row of w.tiles) for (const t of row) if (t.structure !== 'none') t.buildProgress = 100;
+    evaluateCitySystems(w);
+    expect(lineNow(w, line.id).destinationScore).toBeGreaterThan(0);
+    // Demolishing it changes the line's scenic score, so this undo step holds a copy of the line.
+    expect(w.applyToolToTiles('smite_clear', [{ x: A.x, y: A.y + 2 }]).appliedCount).toBeGreaterThan(0);
+    const { cabins } = shop(w, line.id);
+    expect(w.undo().restored).toBe(true);
+    expect(structureAt(w, { x: A.x, y: A.y + 2 })).toBe('museum');
+    expectKept(w, line.id, cabins);
+  });
+
+  it('undoing and redoing the build of the line keeps them', () => {
+    const w = flatWorld();
+    const line = buildLine(w, A, HUB);
+    const { cabins } = shop(w, line.id);
+    expect(w.undo().restored).toBe(true);
+    expect(w.aerialLines).toHaveLength(0);
+    expect(w.redo().restored).toBe(true);
+    expectKept(w, line.id, cabins);
+  });
+
+  it('redoing and undoing a removal keeps what was bought between them', () => {
+    const w = flatWorld();
+    const line = buildLine(w, A, HUB);
+    expect(w.deleteAerialLine(line.id)).toBe(true);
+    expect(w.undo().restored).toBe(true);
+    const { cabins } = shop(w, line.id);
+    expect(w.redo().restored).toBe(true);
+    expect(w.aerialLines).toHaveLength(0);
+    expect(w.undo().restored).toBe(true);
+    expectKept(w, line.id, cabins);
   });
 });
 

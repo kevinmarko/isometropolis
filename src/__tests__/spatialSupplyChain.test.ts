@@ -557,10 +557,10 @@ describe('only connected warehouses give the warehouse bonus', () => {
     expect(html).not.toContain('not connected');
     stranded(2);
     html = renderSupplyChain(evaluateSpatialSupplyChain(world, civ));
-    expect(html).toContain('2 of 3 warehouses or depots are not connected and give no bonus: join them by road or rail');
+    expect(html).toContain('2 of 3 warehouses or depots are not connected and give no bonus: link them by road or rail to a factory, farm or port');
     const lone = town();
     lone.stranded(1);
     html = renderSupplyChain(evaluateSpatialSupplyChain(lone.world, lone.civ));
-    expect(html).toContain('1 of 1 warehouse or depot is not connected and gives no bonus: join it by road or rail');
+    expect(html).toContain('1 of 1 warehouse or depot is not connected and gives no bonus: link it by road or rail to a factory, farm or port');
   });
 });

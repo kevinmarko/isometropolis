@@ -108,10 +108,7 @@ function isValidEncampmentTile(t: Tile, civId: number): boolean {
 export function homelessnessRemedy(
   ctx: Pick<WorldContext, 'districts'>,
   civ: Pick<Civilization, 'id' | 'era' | 'population' | 'housingCap' | 'taxRate' | 'taxPolicy'>,
-  report: Pick<
-    HomelessnessReport,
-    'shelterCapacity' | 'inactiveShelterCount' | 'rentStabilizedCoveredPct' | 'inclusionaryCoveredPct'
-  >
+  report: Pick<HomelessnessReport, 'shelterCapacity' | 'inactiveShelterCount' | 'rentStabilizedCoveredPct'>
 ): string {
   const steps: string[] = [];
   // An offline shelter is fixed by reconnecting it, not by building another.
@@ -122,12 +119,17 @@ export function homelessnessRemedy(
         : 'build a Homeless Shelter on a road with water and power'
     );
   }
-  if (!ctx.districts.some((d) => d.civId === civ.id)) {
+  // Ask the districts which policies are on: coverage of homes stays under 100 whenever a home lies outside a district.
+  const mine = ctx.districts.filter((d) => d.civId === civ.id);
+  if (mine.length === 0) {
     steps.push('first paint a district over the costly homes, then turn on Rent Stabilization for it');
-  } else if ((report.rentStabilizedCoveredPct ?? 0) < 100) {
+  } else if (mine.some((d) => !d.policies?.rentStabilization)) {
     steps.push('turn on Rent Stabilization for your districts in City Hall');
-  } else if (report.inclusionaryCoveredPct < 100) {
-    steps.push('turn on Inclusionary Zoning for your districts in City Hall');
+  } else {
+    if (mine.some((d) => !d.policies?.inclusionaryZoning)) {
+      steps.push('turn on Inclusionary Zoning for your districts in City Hall');
+    }
+    if ((report.rentStabilizedCoveredPct ?? 0) < 100) steps.push('paint your districts over the homes still outside them');
   }
   const occupancy = civ.housingCap > 0 ? civ.population / civ.housingCap : civ.population > 0 ? 1.25 : 0;
   if (occupancy > 0.85) steps.push('zone more homes');
@@ -423,7 +425,6 @@ export function stepHomelessnessTick(
     shelterCapacity,
     inactiveShelterCount,
     rentStabilizedCoveredPct,
-    inclusionaryCoveredPct,
   });
   let offline = '';
   if (inactiveShelterCount > 0) {
