@@ -72,7 +72,16 @@ import {
 } from './materials3d.ts';
 import { buildTerrainChunk, takeStreamDirtyChunks } from './terrain3d.ts';
 import { terrainSurfaceHeightAt } from './terrainField.ts';
-import { buildWaterChunk, getWaterMaterial, setWaterCameraDir, setWaterClimate, setWaterNightReflect, setWaterSeaRise, setWaterWeather } from './water3d.ts';
+import {
+  buildWaterChunk,
+  getWaterMaterial,
+  setWaterCameraDir,
+  setWaterClimate,
+  setWaterNightReflect,
+  setWaterSeaRise,
+  setWaterWeather,
+  takeMountainStreamDirtyChunks,
+} from './water3d.ts';
 import { buildRoadsChunk } from './roads3d.ts';
 import { getRoadDeckHeightAt, surfaceRoadYAt } from './roads/splines.ts';
 import { overpassLift } from './roads/overpassGeometry.ts';
@@ -1897,9 +1906,10 @@ void main() {
       this.dirtySync.lastDirtySeqBase = undefined;
       this.scanCursor = 0;
     }
-    // Scenic streams re-traced during an earlier chunk build: rebuild every other chunk whose share changed.
+    // Scenic & dynamic mountain streams re-traced during an earlier chunk build: rebuild every other chunk whose share changed.
     // (After invalidateAll every chunk rebuilds anyway; draining still clears the list.)
     for (const idx of takeStreamDirtyChunks()) this.forceChunkRebuild(idx);
+    for (const idx of takeMountainStreamDirtyChunks()) this.forceChunkRebuild(idx);
     // Ground rail grading (render/railGrade.ts) moved terrain vertices outside the edited tiles' chunks.
     const gradeDirty = mesh.takeGradeDirtyChunks();
     for (const idx of gradeDirty) this.forceChunkRebuild(idx);

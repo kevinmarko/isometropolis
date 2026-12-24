@@ -19,7 +19,7 @@ import type {
 import { CHUNK, CHUNKS_PER_SIDE } from '../coords3d.ts';
 import { makeBatches, releaseBatches } from '../core/chunkSignatures.ts';
 import { buildTerrainChunk, takeStreamDirtyChunks } from '../terrain3d.ts';
-import { buildWaterChunk } from '../water3d.ts';
+import { buildWaterChunk, takeMountainStreamDirtyChunks } from '../water3d.ts';
 import { buildRoadsChunk } from '../roads3d.ts';
 import { buildBuildingsChunk } from '../buildings3d.ts';
 import { buildVegetationChunk } from '../vegetation3d.ts';
@@ -215,6 +215,16 @@ export class ChunkWorkerEngine {
 
       const { encoded, transfer } = encodeChunkBatches(batches);
       const streamDirty = takeStreamDirtyChunks();
+      const mountainDirty = takeMountainStreamDirtyChunks();
+      if (mountainDirty.length > 0) {
+        const seen = new Set(streamDirty);
+        for (const idx of mountainDirty) {
+          if (!seen.has(idx)) {
+            seen.add(idx);
+            streamDirty.push(idx);
+          }
+        }
+      }
       const buildMs = performance.now() - t0;
 
       return {
