@@ -60,6 +60,7 @@ import {
   setMaterialsNightFactor,
   setMaterialsSideShade,
   sideShadeStrength,
+  setMaterialsCloudShadow,
   setMaterialsDayTime,
   setMaterialsDim,
   setMaterialsGlassSheen,
@@ -107,6 +108,7 @@ import {
 import { Weather3D } from './fx/weather3d.ts';
 import { SeasonalParticles3D } from './fx/seasonalParticles3d.ts';
 import { NightSky3D } from './fx/nightSky3d.ts';
+import { Sunbeams3D } from './fx/sunbeams3d.ts';
 // [feat-district-identity]
 import { DistrictLabels3D } from './districtLabels3d.ts';
 import { AerialLines3D } from './aerialLines3d.ts';
@@ -165,11 +167,13 @@ import {
   GTAO_MIN_ZOOM,
   MAX_FLOOD_WATER_TILES,
   SKY_TEX_H,
+  computeCloudShadowStrength,
   computeEnvironmentLighting,
   computeEnvironmentLightingInto,
   createEnvironmentLightingRaw,
   environmentLightingToState,
   linToSrgb,
+  type CloudShadowWeatherState,
   type EnvironmentLightingRaw,
   type EnvironmentLightingState,
   type Quality3D,
@@ -183,6 +187,7 @@ import {
 } from './core/postfxConfig.ts';
 
 export type {
+  CloudShadowWeatherState,
   DistrictSigMap,
   DirtyChunkSyncState,
   EnvironmentLightingRaw,
@@ -213,6 +218,7 @@ export {
   collectLampPoolPlacementsReference,
   collectLampPoolsInto,
   computeChunkSignature,
+  computeCloudShadowStrength,
   computeEnvironmentLighting,
   computeEnvironmentLightingInto,
   computeShadowHalfExtent,
@@ -397,6 +403,7 @@ export class Renderer3D {
   private readonly weather: Weather3D;
   private readonly nightSky: NightSky3D;
   private readonly seasonalParticles: SeasonalParticles3D;
+  private readonly sunbeams: Sunbeams3D;
   private readonly lampPoolMesh: THREE.InstancedMesh;
   private readonly lampPoolColorArr = new Float32Array(MAX_LAMP_POOLS * 3);
   private lampPoolColorAttr: THREE.InstancedBufferAttribute | null = null;
@@ -691,6 +698,7 @@ export class Renderer3D {
     this.weather = new Weather3D(this.scene);
     this.nightSky = new NightSky3D(this.scene);
     this.seasonalParticles = new SeasonalParticles3D(this.scene);
+    this.sunbeams = new Sunbeams3D(this.scene);
     this.setupComposer();
   }
 
@@ -1152,6 +1160,7 @@ void main() {
     this.dynClearPending = true;
     this.renderer.shadowMap.enabled = q !== 'low';
     this.forceShadowNext = true;
+    this.sunbeams?.setQuality(q);
     this.setupComposer();
     this.resize(this.vw, this.vh, this.dpr);
   }
@@ -1539,6 +1548,7 @@ void main() {
     this.weather.dispose();
     this.nightSky?.dispose();
     this.seasonalParticles?.dispose();
+    this.sunbeams?.dispose();
     this.streetGlow?.dispose();
     this.lampPoolMesh.geometry.dispose();
     (this.lampPoolMesh.material as THREE.Material).dispose();
@@ -2378,6 +2388,7 @@ void main() {
     const nf = this.updateLighting(dayTime, season, visualTarget, rot, halfH, viewYaw);
     // weather-sky: rain/snow/fog particles, wet+snow+cloud-shadow uniforms, seasonal grade (fx/weather3d.ts).
     const weatherDpr = this.composer ? this.getTierComposerDpr() : this.renderer.getPixelRatio();
+    const weatherMapVersion = (state.renderFullDirtyVersion ?? 0) * 1000003 + (state.structureDirtyVersion ?? 0);
     const overcast = this.weather.update(
       {
         camera: this.camera, target: visualTarget, halfW, halfH, zoom: cam.zoom,
@@ -2388,12 +2399,33 @@ void main() {
         yearFrac: opts.seasonOverride || typeof state.getYearFraction !== 'function' ? undefined : state.getYearFraction(),
         snowyWinter: opts.seasonOverride || typeof state.getSnowyWinter !== 'function' ? true : state.getSnowyWinter(),
         tiles: state.tiles,
-        mapVersion: (state.renderFullDirtyVersion ?? 0) * 1000003 + (state.structureDirtyVersion ?? 0),
+        mapVersion: weatherMapVersion,
         shotMode: this.resolutionHold,
         paused: opts.paused === true,
       },
       this.grade?.uniforms
     );
+    const dbgCloud = (globalThis as { __wx?: { cloud?: number } }).__wx?.cloud;
+    const cloudShadow =
+      typeof dbgCloud === 'number' && Number.isFinite(dbgCloud)
+        ? Math.max(0, Math.min(1, dbgCloud))
+        : computeCloudShadowStrength(
+            dayTime,
+            { overcast, rain: this.weather.rain, snow: this.weather.snow },
+            this.quality
+          );
+    setMaterialsCloudShadow(cloudShadow);
+    this.sunbeams?.update({
+      dayTime,
+      timeSec: opts.timeSec,
+      rainIntensity: Math.max(this.weather.rain, this.weather.snow * 0.9),
+      quality: this.quality,
+      sunDirection: this._sunFwd,
+      tiles: state.tiles,
+      mapVersion: weatherMapVersion,
+      target: visualTarget,
+      cullRadius: Math.hypot(halfW, 2 * halfH) + CHUNK,
+    });
     setWaterWeather(this.weather.rain, overcast, this.weather.swell);
     const seaRiseY = setWaterSeaRise(state.seaLevelCm ?? 0);
     this.floodWaterRainUniform.value = this.weather.rain;
