@@ -15,6 +15,7 @@ import { evaluateMilestoneDilemma, evaluateNeighborContracts } from '../regional
 import { stepInvasionsTick, stepVassalTributeTick } from '../warfare.ts';
 import { generateAdvisorPetition } from '../deals.ts';
 import { stepDiplomacyAndCompetitionTick } from '../diplomacy.ts';
+import { stepJointProjectsTick } from '../diplomacy/jointProjects.ts';
 import {
   evaluateCivilizationFactions,
   evaluateReactiveCouncilCrisis,
@@ -245,6 +246,7 @@ export function* runWorldTickSteps(
   }
 
   stepDiplomacyAndCompetitionTick(world, systemsByCiv);
+  stepJointProjectsTick(world);
   // World tension is evaluated once per tick, in stepInvasionsTick; diplomacy shifts show next tick.
   evaluateScenarioProgress(world);
   stepPeaceOffer(world);
