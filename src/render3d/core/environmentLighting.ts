@@ -414,3 +414,68 @@ export function computeEnvironmentLighting(
 export function linToSrgb(x: number): number {
   return x <= 0.0031308 ? x * 12.92 : 1.055 * Math.pow(x, 1 / 2.4) - 0.055;
 }
+
+export interface CloudShadowWeatherState {
+  /** Precipitation/storm overcast `[0..1]`. `0` = clear fair sky, `~0.3..0.5` = partly cloudy, `>= 0.85` = heavy overcast washout. */
+  overcast?: number;
+  /** Active rain intensity `[0..1]`. */
+  rain?: number;
+  /** Active snow intensity `[0..1]`. */
+  snow?: number;
+  /** Optional explicit cloud cover `[0..1]`. `0` = cloudless clear sky, `0.45..0.6` = partly cloudy, `1` = solid overcast. */
+  cloudCover?: number;
+  /** Optional blizzard whiteout intensity `[0..1]`. */
+  whiteout?: number;
+}
+
+const clamp01 = (x: number): number => (x < 0 ? 0 : x > 1 ? 1 : x);
+
+/**
+ * Deterministic strength `[0..1]` for drifting daytime cloud-shadow mottling across terrain hills,
+ * rooftops, and dynamic units.
+ *
+ * - Zero at night (`nightFactor >= 1`) and during solid overcast / heavy storm washout.
+ * - Gentle subtle cumulus wisps on fair clear days; peaks on partly-cloudy days with crisp midday sun.
+ * - Scaled cleanly by `Quality3D` (`'low'` disables shader noise overhead, `'medium'` softens slightly, `'high'` full).
+ */
+export function computeCloudShadowStrength(
+  dayTime: number,
+  weatherState?: CloudShadowWeatherState | null,
+  quality: Quality3D = 'high'
+): number {
+  if (quality === 'low') return 0;
+  const safeDayTime = Number.isFinite(dayTime) ? dayTime : 0.35;
+  const weights = computeDayPhaseWeights(safeDayTime);
+  const { mod, nightFactor } = weights;
+  const dayVis = clamp01(1 - nightFactor);
+  if (dayVis <= 0.001) return 0;
+
+  // Low dawn/dusk sun softens top-down cloud-shadow contrast; midday sun gives crispest mottling.
+  const sunArc =
+    THREE.MathUtils.smoothstep(mod, 0.10, 0.28) * (1 - THREE.MathUtils.smoothstep(mod, 0.64, 0.82));
+  const dayFactor = dayVis * (0.35 + 0.65 * sunArc);
+
+  const rain = clamp01(Number.isFinite(weatherState?.rain) ? weatherState!.rain! : 0);
+  const snow = clamp01(Number.isFinite(weatherState?.snow) ? weatherState!.snow! : 0);
+  const whiteout = clamp01(Number.isFinite(weatherState?.whiteout) ? weatherState!.whiteout! : 0);
+  const derivedOvercast = clamp01(Math.max(rain, snow * 0.8) * 0.85);
+  const overcast = clamp01(
+    Number.isFinite(weatherState?.overcast) ? weatherState!.overcast! : derivedOvercast
+  );
+
+  const hasExplicitCover =
+    typeof weatherState?.cloudCover === 'number' && Number.isFinite(weatherState.cloudCover);
+  const effectiveCover = hasExplicitCover
+    ? clamp01(Math.max(weatherState!.cloudCover!, overcast))
+    : clamp01(0.24 + overcast * 0.82);
+
+  // Bell curve: ramps up from clear to partly cloudy (~0.48..0.58), then washes out to 0 in heavy overcast/storms.
+  const cloudRamp = THREE.MathUtils.smoothstep(effectiveCover, 0.04, 0.48);
+  const overcastWashout = 1 - THREE.MathUtils.smoothstep(Math.max(effectiveCover, overcast), 0.58, 0.86);
+  const precipWashout = 1 - THREE.MathUtils.smoothstep(Math.max(rain, snow * 0.85, whiteout), 0.55, 0.85);
+  const skyFactor = cloudRamp * overcastWashout * precipWashout;
+  if (skyFactor <= 0.0005) return 0;
+
+  const qualityScale = quality === 'medium' ? 0.82 : 1.0;
+  return clamp01(0.78 * dayFactor * skyFactor * qualityScale);
+}

@@ -131,8 +131,13 @@ export function getLiveWeatherState(): { readonly rain: number; readonly snow: n
 export function setMaterialsWeather(winter: number, wet: number, cloud: number, overcast = 0): void {
   wxUniforms.uWinter.value = winter;
   wxUniforms.uWet.value = wet;
-  wxUniforms.uCloud.value = cloud;
+  wxUniforms.uCloud.value = Number.isFinite(cloud) ? Math.min(1, Math.max(0, cloud)) : 0;
   wxUniforms.uOvercast.value = Number.isFinite(overcast) ? Math.min(1, Math.max(0, overcast)) : 0;
+}
+
+/** Updates only the drifting cloud-shadow strength uniform `[0..1]`. */
+export function setMaterialsCloudShadow(cloud: number): void {
+  wxUniforms.uCloud.value = Number.isFinite(cloud) ? Math.min(1, Math.max(0, cloud)) : 0;
 }
 
 /** Feeds transient storm lightning flash intensity `[0..1]` for wet-road & puddle specular glints. */
@@ -155,13 +160,34 @@ float wxH(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float wxN(vec2 p){ vec2 i=floor(p); vec2 f=fract(p); f=f*f*(3.0-2.0*f);
   return mix(mix(wxH(i),wxH(i+vec2(1.0,0.0)),f.x), mix(wxH(i+vec2(0.0,1.0)),wxH(i+vec2(1.0,1.0)),f.x), f.y); }`;
 
-/** Drifting cloud shadows: multiplies the albedo by a slowly scrolling two-octave noise mask. */
-const WX_CLOUD = `
-if (uCloud > 0.001) {
-  vec2 cp = vWxPos.xz * 0.032 + vec2(uWxTime * 0.021, uWxTime * 0.009);
-  float cn = wxN(cp) * 0.62 + wxN(cp * 2.3 + 7.1) * 0.38;
-  diffuseColor.rgb *= 1.0 - uCloud * 0.3 * smoothstep(0.46, 0.68, cn);
-}`;
+/**
+ * Shared 3-octave rotated-domain FBM drifting cloud-shadow mottling GLSL snippet.
+ * Keeps hills, rooftops, glass, metal, and dynamic units moving in lockstep under the same wind-drifting sky deck,
+ * with subtle elevation parallax and a cool skylight penumbra tint.
+ */
+export function buildCloudShadowGlsl(
+  posExpr: string,
+  cloudVar: string,
+  timeVar: string,
+  noiseFn: string,
+  strengthScale = 0.32
+): string {
+  return [
+    `if (${cloudVar} > 0.001) {`,
+    `  vec2 _clBase = (${posExpr}.xz + vec2(${posExpr}.y * 0.35, ${posExpr}.y * 0.18)) * 0.022 + vec2(${timeVar} * 0.018, ${timeVar} * 0.0085);`,
+    '  mat2 _clRot = mat2(0.80, -0.60, 0.60, 0.80);',
+    `  vec2 _clOct2 = _clRot * (_clBase * 2.05) + vec2(7.1, 3.4) + vec2(${timeVar} * 0.005, -${timeVar} * 0.003);`,
+    '  vec2 _clOct3 = _clRot * (_clOct2 * 2.02) + vec2(15.3, 11.7);',
+    `  float _clN = ${noiseFn}(_clBase) * 0.56 + ${noiseFn}(_clOct2) * 0.30 + ${noiseFn}(_clOct3) * 0.14;`,
+    `  float _clMask = ${cloudVar} * smoothstep(0.42, 0.72, _clN);`,
+    '  vec3 _clTint = mix(vec3(1.0), vec3(0.86, 0.91, 1.0), _clMask * 0.55);',
+    `  diffuseColor.rgb *= (1.0 - _clMask * ${strengthScale.toFixed(2)}) * _clTint;`,
+    '}',
+  ].join('\n');
+}
+
+/** Drifting cloud shadows: multiplies the albedo by a slowly scrolling three-octave rotated cloud mask. */
+const WX_CLOUD = `\n${buildCloudShadowGlsl('vWxPos', 'uCloud', 'uWxTime', 'wxN', 0.32)}`;
 
 /**
  * Snow cover + rain wetness, evaluated once the shading normal exists. Up-facing surfaces (roofs, tree
@@ -628,11 +654,7 @@ function patchMetal(mat: THREE.MeshStandardMaterial, reflect: number): void {
         '#include <color_fragment>',
         [
           '#include <color_fragment>',
-          'if (uMetalCloud > 0.001) {',
-          '  vec2 mcp = vMetalPos.xz * 0.032 + vec2(uMetalTime * 0.021, uMetalTime * 0.009);',
-          '  float mcn = mtN(mcp) * 0.62 + mtN(mcp * 2.3 + 7.1) * 0.38;',
-          '  diffuseColor.rgb *= 1.0 - uMetalCloud * 0.28 * smoothstep(0.46, 0.68, mcn);',
-          '}',
+          buildCloudShadowGlsl('vMetalPos', 'uMetalCloud', 'uMetalTime', 'mtN', 0.28),
         ].join('\n')
       )
       .replace(
@@ -867,11 +889,7 @@ export function getGlassMaterial(): THREE.MeshStandardMaterial {
           '#include <color_fragment>',
           [
             '#include <color_fragment>',
-            'if (uGlassCloud > 0.001) {',
-            '  vec2 gcp = vGlassPos.xz * 0.032 + vec2(uGlassTime * 0.021, uGlassTime * 0.009);',
-            '  float gcn = glN(gcp) * 0.62 + glN(gcp * 2.3 + 7.1) * 0.38;',
-            '  diffuseColor.rgb *= 1.0 - uGlassCloud * 0.3 * smoothstep(0.46, 0.68, gcn);',
-            '}',
+            buildCloudShadowGlsl('vGlassPos', 'uGlassCloud', 'uGlassTime', 'glN', 0.30),
           ].join('\n')
         )
         .replace(
