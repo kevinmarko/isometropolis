@@ -1,0 +1,433 @@
+/**
+ * "Who is waiting for goods?": turns the buildings that `businessEcosystem.ts` could not supply into a short list of
+ * causes, each with a building to jump to and something the player can do about it. Every suggestion is checked
+ * against the city's age, the hub reaches, the deposits on the map and the capacity left, so that following it works.
+ *
+ * Whether two buildings are joined is asked of `FreightComponents`, the same answer the matching itself used.
+ */
+import type {
+  Civilization,
+  CommodityKind,
+  ResourceNode,
+  StructureType,
+  SupplyShortage,
+  Tile,
+} from '../types.ts';
+import { ERA_DEFS, STRUCTURE_DEFS, isMultiTilePrimary } from './constants.ts';
+import { PORT_IMPORT_CHANNEL_META, getPortImportTariffPerTick, type PortImportChannel } from './exportContracts.ts';
+import type { FreightComponents } from './freightComponents.ts';
+
+/** How far, in tiles, each kind of warehouse takes goods in and passes them on. */
+export const HUB_REACH = {
+  warehouse: 18,
+  freight_depot: 24,
+  rail_transfer_yard: 30,
+  logistics_hub: 34,
+} as const;
+
+/** How many causes the list holds. */
+export const MAX_SHORTAGES = 8;
+
+export interface HubNode {
+  tile: Tile;
+  reach: number;
+  remainingCap: number;
+}
+
+/** One good a waiting building did not get. */
+export interface SupplyMiss {
+  kind: CommodityKind;
+  /** How far a supplier delivers to it with no warehouse in between. */
+  range: number;
+  reason: SupplyShortage['reason'];
+}
+
+/** A building that receives none of the goods it looks for. */
+export interface WaitingBuilding {
+  buyer: Tile;
+  misses: SupplyMiss[];
+}
+
+/** The city as the matching left it. */
+export interface SupplyMarket {
+  tiles: Tile[][];
+  civ: Pick<Civilization, 'id' | 'era' | 'portImports'> &
+    Partial<Pick<Civilization, 'gold' | 'coal' | 'coalTradePolicy'>>;
+  civTiles: readonly Tile[];
+  freight: FreightComponents;
+  suppliers: ReadonlyMap<CommodityKind, readonly Tile[]>;
+  capacityLeft: ReadonlyMap<Tile, number>;
+  hubs: readonly HubNode[];
+  /** Working ports, which port imports arrive through. */
+  ports: readonly Tile[];
+  /** Where reserved coal enters the city, and whether it is doing so now. */
+  coalFeedTile: Tile | undefined;
+  coalFeeding: boolean;
+}
+
+const GOODS: Record<CommodityKind, string> = {
+  grain_food: 'grain',
+  raw_timber: 'timber',
+  raw_stone: 'stone',
+  raw_ore: 'ore',
+  coal_fuel: 'coal',
+  crude_oil: 'crude oil',
+  refined_fuel: 'refined fuel',
+  fresh_seafood_game: 'fresh fish and game',
+  manufactured_goods: 'manufactured goods',
+  processed_food: 'bread and canned food',
+  brewed_goods: 'beer and spirits',
+  furniture_goods: 'furniture',
+  apparel_goods: 'clothing',
+  tech_goods: 'tech goods',
+  steel_alloys: 'steel',
+  automobiles: 'cars',
+  semiconductors: 'chips',
+};
+
+interface Maker {
+  st: StructureType;
+  /** The deposit it has to stand on. */
+  node?: ResourceNode;
+}
+
+/** What to build to make each good: the first the city's age allows is suggested. */
+const MAKERS: Record<CommodityKind, readonly Maker[]> = {
+  grain_food: [{ st: 'farm' }],
+  raw_timber: [{ st: 'lumber_camp' }],
+  raw_stone: [{ st: 'mine', node: 'stone' }],
+  raw_ore: [{ st: 'mine', node: 'gold_ore' }],
+  coal_fuel: [{ st: 'coal_mine', node: 'coal' }],
+  crude_oil: [{ st: 'oil_derrick', node: 'oil' }],
+  refined_fuel: [{ st: 'refinery' }],
+  fresh_seafood_game: [{ st: 'hunting_lodge' }],
+  manufactured_goods: [{ st: 'warehouse' }],
+  processed_food: [{ st: 'food_plant' }],
+  brewed_goods: [{ st: 'brewery' }],
+  furniture_goods: [{ st: 'furniture_mill' }],
+  apparel_goods: [{ st: 'textile_plant' }],
+  tech_goods: [{ st: 'electronics_plant' }, { st: 'auto_plant' }],
+  steel_alloys: [{ st: 'steel_mill' }],
+  automobiles: [{ st: 'auto_plant' }],
+  semiconductors: [{ st: 'semiconductor_fab' }],
+};
+
+const DEPOSIT_NAME: Partial<Record<ResourceNode, string>> = {
+  coal: 'coal seam',
+  oil: 'oil field',
+  stone: 'stone deposit',
+  gold_ore: 'gold-ore deposit',
+};
+
+/** Most actionable first: a road is quicker than a new building. */
+const REASON_ORDER: readonly SupplyShortage['reason'][] = ['not_connected', 'supplier_full', 'too_far', 'no_supplier'];
+
+const distance = (a: Tile, b: Tile): number => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+const earlier = (a: Tile, b: Tile): boolean => a.y < b.y || (a.y === b.y && a.x < b.x);
+const label = (st: StructureType): string => STRUCTURE_DEFS[st].label;
+const aLabel = (st: StructureType): string => `${/^[AEIOU]/.test(label(st)) ? 'an' : 'a'} ${label(st)}`;
+/** The two buildings whose button carries another name. */
+const button = (st: StructureType): string => (st === 'mine' || st === 'lumber_camp' ? ' (the Mill/Mine button)' : '');
+const at = (t: Tile): string => `(${t.x},${t.y})`;
+const lowerFirst = (s: string): string => s.charAt(0).toLowerCase() + s.slice(1);
+
+function makerFor(m: SupplyMarket, kind: CommodityKind): Maker {
+  const options = MAKERS[kind];
+  return (
+    options.find((o) => STRUCTURE_DEFS[o.st].minEra <= m.civ.era) ??
+    options.reduce((a, b) => (STRUCTURE_DEFS[b.st].minEra < STRUCTURE_DEFS[a.st].minEra ? b : a))
+  );
+}
+
+function supplierName(m: SupplyMarket, t: Tile, kind: CommodityKind): string {
+  if (kind === 'coal_fuel' && m.coalFeeding && t === m.coalFeedTile) return `your coal stockpile at ${at(t)}`;
+  return `the ${label(t.structure)} at ${at(t)}`;
+}
+
+const hasRoom = (m: SupplyMarket, t: Tile): boolean => (m.capacityLeft.get(t) ?? 0) > 0;
+
+/** The warehouse that covers `gap` tiles when put halfway, if this age has one that does. */
+function hubAcross(m: SupplyMarket, gap: number): 'warehouse' | 'logistics_hub' | null {
+  for (const st of ['warehouse', 'logistics_hub'] as const) {
+    // two reaches end to end, with a tile to spare each side of halfway
+    if (gap <= 2 * HUB_REACH[st] - 2 && STRUCTURE_DEFS[st].minEra <= m.civ.era) return st;
+  }
+  return null;
+}
+
+/** The nearest deposit of `node` the city could build on, within anything a warehouse could span. */
+function freeDeposit(m: SupplyMarket, buyer: Tile, node: ResourceNode): Tile | null {
+  const limit = 2 * HUB_REACH[STRUCTURE_DEFS.logistics_hub.minEra <= m.civ.era ? 'logistics_hub' : 'warehouse'] - 2;
+  const usable = (t: Tile | undefined): t is Tile =>
+    t !== undefined &&
+    t.resourceNode === node &&
+    t.structure === 'none' &&
+    (t.ownerCivId === null || t.ownerCivId === m.civ.id) &&
+    t.elevation >= 1 &&
+    t.elevation <= 2 &&
+    ((t as { resourceAmount?: number }).resourceAmount ?? 1) > 0;
+  for (let d = 1; d <= limit; d++) {
+    for (let dy = -d; dy <= d; dy++) {
+      const row = m.tiles[buyer.y + dy];
+      if (!row) continue;
+      const dx = d - Math.abs(dy);
+      const west = row[buyer.x - dx];
+      if (usable(west)) return west;
+      const east = row[buyer.x + dx];
+      if (usable(east)) return east;
+    }
+  }
+  return null;
+}
+
+/**
+ * A button on the supply panel that would bring this good to the building without building anything: reserved coal, or
+ * a port import. Null when neither would reach it.
+ */
+function panelSwitch(m: SupplyMarket, buyer: Tile, kind: CommodityKind, range: number): string | null {
+  const reaches = (t: Tile): boolean => distance(t, buyer) <= range && m.freight.connected(t, buyer);
+  const exporting = m.civ.coalTradePolicy !== 'reserve' && m.civ.coalTradePolicy !== 'balanced';
+  if (
+    kind === 'coal_fuel' &&
+    exporting &&
+    (m.civ.coal ?? 0) >= 1 &&
+    !m.suppliers.get('coal_fuel')?.length &&
+    m.coalFeedTile &&
+    reaches(m.coalFeedTile)
+  ) {
+    return 'switch Coal to Reserve below, so your stockpiled coal feeds it';
+  }
+  const channel = (Object.keys(PORT_IMPORT_CHANNEL_META) as PortImportChannel[]).find(
+    (ch) => PORT_IMPORT_CHANNEL_META[ch].commodity === kind
+  );
+  if (!channel || m.civ.portImports?.[channel] || !m.ports.some(reaches)) return null;
+  const tariff = getPortImportTariffPerTick({
+    portImports: { ...m.civ.portImports, enabled: true, [channel]: true } as Civilization['portImports'],
+  });
+  if ((m.civ.gold ?? Infinity) < tariff) return null;
+  return `switch on ${PORT_IMPORT_CHANNEL_META[channel].label} below`;
+}
+
+/** "Build a Granary Farm within 22 tiles of it…", or what stands in the way of building one. */
+function buildMaker(m: SupplyMarket, buyer: Tile, kind: CommodityKind, range: number, another = false): string {
+  const maker = makerFor(m, kind);
+  const what = `${another ? `another ${label(maker.st)}` : aLabel(maker.st)}${button(maker.st)}`;
+  const age = STRUCTURE_DEFS[maker.st].minEra;
+  if (age > m.civ.era) return `Reach ${ERA_DEFS[age].name} to build ${aLabel(maker.st)}, which makes ${GOODS[kind]}.`;
+  if (!maker.node) {
+    return another
+      ? `Build ${what} close to it (within ${range} tiles) and join the two by road. The nearest buyers are served first.`
+      : `Build ${what} within ${range} tiles of it and join the two by road.`;
+  }
+  const spot = freeDeposit(m, buyer, maker.node);
+  const hub = spot && distance(spot, buyer) > range ? hubAcross(m, distance(spot, buyer)) : null;
+  if (!spot || (distance(spot, buyer) > range && !hub)) {
+    return `There is no free ${DEPOSIT_NAME[maker.node]} close enough to it: move this building nearer to one (the Resources map layer shows them).`;
+  }
+  const where = `Build ${what} on the free ${DEPOSIT_NAME[maker.node]} at ${at(spot)}`;
+  return hub ? `${where}, join it by road, and put ${aLabel(hub)} about halfway.` : `${where} and join it by road.`;
+}
+
+/** Adds the panel's own switch to a building suggestion, in place of "there is no deposit" when that was all. */
+function withSwitch(m: SupplyMarket, buyer: Tile, kind: CommodityKind, range: number, text: string): string {
+  const option = panelSwitch(m, buyer, kind, range);
+  if (!option) return text;
+  const node = makerFor(m, kind).node;
+  if (node && text.includes(`There is no free ${DEPOSIT_NAME[node]}`)) {
+    return text.replace(
+      /There is no free .*$/,
+      `There is no free ${DEPOSIT_NAME[node]} close enough to it, but you can ${option}.`
+    );
+  }
+  return `${text} Or ${option}.`;
+}
+
+/** A supplier or warehouse near enough, with room, that only a missing road keeps away. */
+function joinFix(m: SupplyMarket, buyer: Tile, kind: CommodityKind, range: number): string {
+  let direct: Tile | null = null;
+  let relay: { src: Tile; hub: Tile; toHub: boolean; toSrc: boolean; cost: number; gaps: number } | null = null;
+  let bookedUp = false;
+  for (const src of m.suppliers.get(kind) ?? []) {
+    if (src === buyer) continue;
+    const gap = distance(src, buyer);
+    if (gap <= range && !m.freight.connected(src, buyer)) {
+      if (!hasRoom(m, src)) bookedUp = true;
+      else if (!direct || gap < distance(direct, buyer) || (gap === distance(direct, buyer) && earlier(src, direct))) {
+        direct = src;
+      }
+    }
+    for (const hub of m.hubs) {
+      const onward = distance(hub.tile, buyer);
+      const inward = distance(src, hub.tile);
+      if (onward > hub.reach || inward > hub.reach) continue;
+      const toHub = m.freight.connected(hub.tile, buyer);
+      const toSrc = m.freight.connected(src, hub.tile);
+      if (toHub && toSrc) continue;
+      if (!hasRoom(m, src) || hub.remainingCap <= 0) {
+        bookedUp = true;
+        continue;
+      }
+      const gaps = Number(!toHub) + Number(!toSrc);
+      const cost = onward + inward;
+      if (!relay || gaps < relay.gaps || (gaps === relay.gaps && cost < relay.cost)) {
+        relay = { src, hub: hub.tile, toHub, toSrc, cost, gaps };
+      }
+    }
+  }
+  const stranded = m.freight.groupsOf(buyer).length === 0;
+  const bridge = 'drag the road over water to make a bridge';
+  if (direct) {
+    return stranded
+      ? `No road, rail or canal reaches it. Run a road from it to ${supplierName(m, direct, kind)}; ${bridge}.`
+      : `No road, rail or canal joins it to ${supplierName(m, direct, kind)}. Build a road between them; ${bridge}.`;
+  }
+  if (relay) {
+    const hub = `the ${label(relay.hub.structure)} at ${at(relay.hub)}`;
+    const src = supplierName(m, relay.src, kind);
+    if (relay.toHub) {
+      return `Build a road from ${hub} to ${src}, so the goods can come through that ${label(relay.hub.structure)}.`;
+    }
+    if (relay.toSrc) return `Build a road from it to ${hub}, which can pass on goods from ${src}.`;
+    return `Build a road linking it, ${hub} and ${src}; the ${label(relay.hub.structure)} passes the goods on.`;
+  }
+  const build = withSwitch(m, buyer, kind, range, buildMaker(m, buyer, kind, range));
+  return bookedUp
+    ? `The nearest maker of ${GOODS[kind]} is cut off and already fully booked. ${build}`
+    : `No road, rail or canal reaches it. Run a road to it first. ${build}`;
+}
+
+function fullFix(m: SupplyMarket, buyer: Tile, kind: CommodityKind, range: number): string {
+  // A maker with room that only a booked-up warehouse could pass on: the warehouse is the limit
+  for (const src of m.suppliers.get(kind) ?? []) {
+    if (src === buyer || !hasRoom(m, src)) continue;
+    for (const hub of m.hubs) {
+      if (
+        hub.remainingCap > 0 ||
+        distance(hub.tile, buyer) > hub.reach ||
+        distance(src, hub.tile) > hub.reach ||
+        !m.freight.connected(hub.tile, buyer) ||
+        !m.freight.connected(src, hub.tile)
+      ) {
+        continue;
+      }
+      const gap = distance(src, buyer);
+      const second = gap > range ? hubAcross(m, gap) : null;
+      const build = withSwitch(m, buyer, kind, range, buildMaker(m, buyer, kind, range));
+      const extra = second ? ` Or put another ${label(second)} about halfway to ${supplierName(m, src, kind)}.` : '';
+      return `The ${label(hub.tile.structure)} that would pass it ${GOODS[kind]} is fully booked. ${build}${extra}`;
+    }
+  }
+  const build = withSwitch(m, buyer, kind, range, buildMaker(m, buyer, kind, range, true));
+  if (kind === 'coal_fuel' && m.coalFeeding) {
+    // One mine replaces the stockpile feed and carries less than it did
+    return `Your stockpiled coal only stretches to a few buildings. Build at least two Coal Mines. ${build}`;
+  }
+  return `Every maker of ${GOODS[kind]} that can reach it is already fully booked. ${build}`;
+}
+
+function farFix(m: SupplyMarket, buyer: Tile, kind: CommodityKind, range: number): string {
+  let nearest: Tile | null = null;
+  for (const src of m.suppliers.get(kind) ?? []) {
+    if (src === buyer || !hasRoom(m, src) || !m.freight.connected(src, buyer)) continue;
+    const gap = distance(src, buyer);
+    if (!nearest || gap < distance(nearest, buyer) || (gap === distance(nearest, buyer) && earlier(src, nearest))) {
+      nearest = src;
+    }
+  }
+  const build = withSwitch(m, buyer, kind, range, buildMaker(m, buyer, kind, range));
+  if (!nearest) return `No maker of ${GOODS[kind]} is near enough. ${build}`;
+  const gap = distance(nearest, buyer);
+  const head = `The nearest maker of ${GOODS[kind]} that reaches it is ${gap} tiles away, and a direct delivery goes ${range}.`;
+  const hub = hubAcross(m, gap);
+  if (!hub) return `${head} ${build}`;
+  const halfway = `Put ${aLabel(hub)} about halfway to ${supplierName(m, nearest, kind)}`;
+  return build.startsWith('There is no free') ? `${head} ${halfway}.` : `${head} ${halfway}, or ${lowerFirst(build)}`;
+}
+
+function emptyFix(m: SupplyMarket, buyer: Tile, kind: CommodityKind, range: number): string {
+  const sites = MAKERS[kind].map((o) => o.st);
+  const rising = m.civTiles.find(
+    (t) => sites.includes(t.structure) && isMultiTilePrimary(t) && t.buildProgress < 100 && distance(t, buyer) <= range
+  );
+  if (rising) {
+    const site = aLabel(rising.structure);
+    return `${site.charAt(0).toUpperCase()}${site.slice(1)} at ${at(rising)} is still being built. It will supply this once it is finished.`;
+  }
+  if (kind === 'refined_fuel') {
+    const idle = m.civTiles.find((t) => t.structure === 'refinery' && isMultiTilePrimary(t));
+    if (idle) return `Your Oil Refinery at ${at(idle)} has no crude oil. Get oil to it first, and it will make fuel.`;
+  }
+  const build = withSwitch(m, buyer, kind, range, buildMaker(m, buyer, kind, range));
+  return `Nothing in your city makes ${GOODS[kind]} yet. ${build}`;
+}
+
+const FIX: Record<SupplyShortage['reason'], (m: SupplyMarket, b: Tile, k: CommodityKind, r: number) => string> = {
+  not_connected: joinFix,
+  supplier_full: fullFix,
+  too_far: farFix,
+  no_supplier: emptyFix,
+};
+
+/** How hard a good is to get: 0 build or switch on, 1 needs a deposit, 2 no deposit near, 3 needs a later age. */
+function effort(m: SupplyMarket, buyer: Tile, miss: SupplyMiss): number {
+  if (miss.reason === 'not_connected' || panelSwitch(m, buyer, miss.kind, miss.range)) return 0;
+  const maker = makerFor(m, miss.kind);
+  if (STRUCTURE_DEFS[maker.st].minEra > m.civ.era) return 3;
+  if (!maker.node) return 0;
+  return freeDeposit(m, buyer, maker.node) ? 1 : 2;
+}
+
+/**
+ * Groups the waiting buildings by the one thing each should do first (so a shop short of three goods counts once),
+ * worst first.
+ */
+export function listSupplyShortages(
+  m: SupplyMarket,
+  waiting: readonly WaitingBuilding[]
+): { shortages: SupplyShortage[]; waitingBuildingCount: number } {
+  const groups = new Map<string, { buyer: Tile; miss: SupplyMiss; count: number }>();
+  let waitingBuildingCount = 0;
+  for (const { buyer, misses } of waiting) {
+    let best: SupplyMiss | undefined;
+    let bestRank = Infinity;
+    for (const miss of misses) {
+      const reason = REASON_ORDER.indexOf(miss.reason) * 4;
+      if (reason >= bestRank) continue;
+      const rank = reason + effort(m, buyer, miss);
+      if (rank < bestRank) {
+        best = miss;
+        bestRank = rank;
+      }
+    }
+    if (!best) continue;
+    waitingBuildingCount++;
+    const key = `${best.reason}:${best.kind}`;
+    const group = groups.get(key);
+    if (!group) groups.set(key, { buyer, miss: best, count: 1 });
+    else {
+      group.count++;
+      if (earlier(buyer, group.buyer)) {
+        group.buyer = buyer;
+        group.miss = best;
+      }
+    }
+  }
+  const shortages = [...groups.values()]
+    .sort(
+      (a, b) =>
+        b.count - a.count ||
+        REASON_ORDER.indexOf(a.miss.reason) - REASON_ORDER.indexOf(b.miss.reason) ||
+        (a.miss.kind < b.miss.kind ? -1 : 1)
+    )
+    .slice(0, MAX_SHORTAGES)
+    .map(({ buyer, miss, count }) => ({
+      x: buyer.x,
+      y: buyer.y,
+      structure: buyer.structure,
+      commodity: miss.kind,
+      reason: miss.reason,
+      fix: FIX[miss.reason](m, buyer, miss.kind, miss.range),
+      count,
+    }));
+  return { shortages, waitingBuildingCount };
+}

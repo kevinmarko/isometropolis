@@ -7316,6 +7316,7 @@ export function* evaluateCitySystemsSteps(
       const scaled = Math.round(baseOut * pMult * (bonus.outputMult - 1));
       b2bGoodsBonus += Math.max(bonus.outputMult >= 1.15 ? 4 : 2, scaled);
     }
+    ecoEval.report.b2bGoodsBonus = b2bGoodsBonus; // the supply panel shows the number counted here
     const portImportGoodsBonus =
       acc.activePortHubs > 0 && canAffordPortImports(civ)
         ? Math.round(

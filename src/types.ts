@@ -2424,6 +2424,19 @@ export interface BusinessSupplyEdgeSummary {
   b2bSynergyActive: boolean;
 }
 
+/** One cause in the "Who is waiting for goods?" list: the buildings short of one good for one reason. */
+export interface SupplyShortage {
+  /** The building to jump to, one of `count`; the fix is written for it. */
+  x: number;
+  y: number;
+  structure: StructureType;
+  commodity: CommodityKind;
+  reason: 'not_connected' | 'too_far' | 'supplier_full' | 'no_supplier';
+  /** What the player can do about it, in plain words. */
+  fix: string;
+  count: number;
+}
+
 export interface BusinessEcosystemReport {
   civId: number;
   diversityScore: number;
@@ -2445,6 +2458,12 @@ export interface BusinessEcosystemReport {
   capacityShortfallCount?: number;
   /** Count of buyers left unlinked because no road, rail or water route joins them to a supplier near enough to serve them. */
   notConnectedCount?: number;
+  /** Buildings that receive none of the goods they look for, grouped by cause, worst first (at most 8 groups). */
+  shortages?: SupplyShortage[];
+  /** Buildings behind all the causes, including any past the 8 listed. */
+  waitingBuildingCount?: number;
+  /** Extra goods the trade links add to the city's output, as the city evaluation counted them. */
+  b2bGoodsBonus?: number;
   sectors: BusinessSectorStats;
   commodityFlows: BusinessSupplyEdgeSummary[];
   buildingNotes: Record<string, string>;

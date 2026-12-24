@@ -13,12 +13,14 @@ import type {
   SpatialSupplyChainReport,
   SupplyProblem,
   SupplyProblemCause,
+  SupplyShortage,
 } from '../types.ts';
 import {
   COMMODITY_META,
   hasDomesticCoalFeed,
   hasRefinedFuelSupply,
 } from '../sim/businessEcosystem.ts';
+import { STRUCTURE_DEFS } from '../sim/constants.ts';
 import {
   PORT_IMPORT_CHANNEL_META,
   SUPPLY_CHAINS,
@@ -77,6 +79,45 @@ function problemHtml(p: SupplyProblem): string {
     <div class="supply-fix-title">What to do</div>
     <ul class="supply-fixes">${fixes}</ul>
   </div>`;
+}
+
+const SHORTAGE_CHIP: Record<SupplyShortage['reason'], string> = {
+  not_connected: 'Not joined up',
+  supplier_full: 'Fully booked',
+  too_far: 'Too far away',
+  no_supplier: 'Nobody makes it',
+};
+
+function shortageHtml(s: SupplyShortage): string {
+  const meta = COMMODITY_META[s.commodity];
+  const building = STRUCTURE_DEFS[s.structure].label;
+  const title =
+    s.count === 1 ? `${building} is waiting for ${meta.label}` : `${s.count} buildings are waiting for ${meta.label}`;
+  const shown = s.count === 1 ? '' : `<div class="insp-k">What to do is for the ${esc(building)} shown on the map.</div>`;
+  return `<div class="supply-problem supply-warn" data-supply-shortage="${s.reason}">
+    <div class="supply-problem-head">
+      <span class="supply-chip">${SHORTAGE_CHIP[s.reason]}</span>
+      <strong>${meta.icon} ${esc(title)}</strong>
+      <button type="button" class="mini-btn" data-supply-jump="${s.x},${s.y}" title="Close this window and centre the map on the building">Show on map (${s.x},${s.y})</button>
+    </div>
+    ${shown}
+    <ul class="supply-fixes"><li>${esc(s.fix)}</li></ul>
+  </div>`;
+}
+
+/** The buildings that get none of the goods they look for, by cause, worst first. */
+function waitingHtml(eco: BusinessEcosystemReport): string {
+  const shortages = eco.shortages ?? [];
+  if (shortages.length === 0) return '';
+  const total = eco.waitingBuildingCount ?? 0;
+  const unlisted = total - shortages.reduce((sum, s) => sum + s.count, 0);
+  const more =
+    unlisted > 0
+      ? `<p class="city-subhint">${plural(unlisted, 'more building has', 'more buildings have')} other causes, listed as these are sorted out.</p>`
+      : '';
+  return `<div class="supply-fix-title">Who is waiting for goods? ${plural(total, 'building', 'buildings')}</div>
+    <div class="supply-problems">${shortages.map(shortageHtml).join('')}</div>
+    ${more}`;
 }
 
 function districtHtml(d: DistrictSupplyStatus): string {
@@ -166,14 +207,14 @@ function ecosystemHtml(eco: BusinessEcosystemReport, civ?: Civilization): string
           .join('')
       : '<p class="city-subhint">Build specialized processors (Food Plant, Brewery, Furniture Mill, Textile Plant, Electronics Plant, Steel Mill, Auto Plant, Pharma Lab, Semiconductor Fab) &amp; shops (Bistro, Grocer, Taproom, Boutique, Department Store) to activate commodity trade links.</p>';
   const resourceStrip = civ ? resourcePolicyHtml(civ, eco) : '';
-  const logisticsNote =
-    (eco.hubRelayedCount ?? 0) > 0 || (eco.outOfReachCount ?? 0) > 0 || (eco.capacityShortfallCount ?? 0) > 0 || (eco.notConnectedCount ?? 0) > 0
-      ? ` · Hub Relays <strong>${eco.hubRelayedCount ?? 0}</strong> · Out of Reach <strong>${eco.outOfReachCount ?? 0}</strong> · Cap Shortfall <strong>${eco.capacityShortfallCount ?? 0}</strong> · Not Connected <strong>${eco.notConnectedCount ?? 0}</strong>`
-      : '';
+  const relayed = eco.hubRelayedCount ?? 0;
+  const logisticsNote = relayed > 0 ? ` · Delivered through warehouses <strong>${relayed}</strong>` : '';
+  const goodsNote = eco.b2bGoodsBonus !== undefined ? ` (+${eco.b2bGoodsBonus} goods)` : '';
   return `<div class="slider-header" style="margin-top:10px;">
       <h4>🏪 Business Ecosystem &amp; Specialty Commodities</h4>
-      <span class="insp-k">Diversity <strong>${eco.diversityScore}/100</strong> · Variety <strong>×${eco.commodityVarietyMult.toFixed(2)}</strong> · B2B Linked <strong>${eco.b2bMatchedProcessors}/${eco.b2bProcessorCount}</strong> (+${eco.b2bMatchedProcessors * 4} goods) · Anchor Halos <strong>${eco.anchorStoreHalos}</strong> · Hospitality Footfall <strong>+${eco.hospitalityFootfallBonusPct}%</strong>${logisticsNote}</span>
+      <span class="insp-k">Diversity <strong>${eco.diversityScore}/100</strong> · Variety <strong>×${eco.commodityVarietyMult.toFixed(2)}</strong> · B2B Linked <strong>${eco.b2bMatchedProcessors}/${eco.b2bProcessorCount}</strong> ${goodsNote} · Anchor Halos <strong>${eco.anchorStoreHalos}</strong> · Hospitality Footfall <strong>+${eco.hospitalityFootfallBonusPct}%</strong>${logisticsNote}</span>
     </div>
+    ${waitingHtml(eco)}
     ${resourceStrip}
     <div class="supply-grid">${flowCells}</div>`;
 }

@@ -153,9 +153,13 @@ describe('commodity links follow the freight network', () => {
     shop.stockout = true;
     const r = evaluate(m).report;
     expect(r.notConnectedCount).toBe(2); // the mill's timber and the grocer's grain
-    expect(renderSupplyChain(evaluateSpatialSupplyChain({ tiles: m, districts: [] }, CIV), r)).toContain(
-      'Not Connected <strong>2</strong>'
-    );
+    expect(r.shortages!.map((s) => [s.structure, s.reason])).toEqual([
+      ['grocer', 'not_connected'], // grain
+      ['furniture_mill', 'not_connected'], // timber
+    ]);
+    const html = renderSupplyChain(evaluateSpatialSupplyChain({ tiles: m, districts: [] }, CIV), r);
+    expect(html).toContain('Who is waiting for goods? 2 buildings');
+    expect(html).toContain('Not joined up');
   });
 
   it('groups are read-only and stay right when another city is read in between', () => {
