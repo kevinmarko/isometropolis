@@ -10,6 +10,7 @@ import { GeoBatch } from '../render3d/geoKit.ts';
 import { terrainSurfaceHeightAt } from '../render3d/terrainField.ts';
 import {
   MAX_MOUNTAIN_STREAMS,
+  MIN_RESERVOIR_Y,
   MIN_SOURCE_ELEVATION,
   WATERFALL_CLIFF_CLEARANCE,
   buildWaterChunk,
@@ -24,7 +25,7 @@ import {
   type ReservoirTileFields,
 } from '../render3d/water3d.ts';
 import { MAP_SIZE, type Tile } from '../types.ts';
-import { countDegenerate } from './helpers/render3dProbe.ts';
+import { countDegenerate, findCoplanarOverlaps } from './helpers/render3dProbe.ts';
 
 function makeBlankTiles(defaultElev: 0 | 1 | 2 | 3 | 4 = 1, defaultTerrain: Tile['terrain'] = 'grass'): Tile[][] {
   const rows: Tile[][] = [];
@@ -282,6 +283,24 @@ describe('Phase 4 B2: Dynamic Mountain Streams, Waterfalls & Reservoir Surface H
       }
     }
     expect(foundMidFallVerts).toBeGreaterThan(0);
+
+    // Verify waterfall crest spill lip quad has upward (+Y) and outward (+dir) normal (visible under FrontSide culling)
+    const sPos = wfCtx.batches.solid.pos;
+    const sNor = wfCtx.batches.solid.nor;
+    let foundCrestLip = 0;
+    for (let t = 0; t < sPos.length; t += 9) {
+      const cx = (sPos[t] + sPos[t + 3] + sPos[t + 6]) / 3;
+      const cy = (sPos[t + 1] + sPos[t + 4] + sPos[t + 7]) / 3;
+      const cz = (sPos[t + 2] + sPos[t + 5] + sPos[t + 8]) / 3;
+      if (Math.hypot(cx - sampleWf.crest[0], cz - sampleWf.crest[2]) < 0.18 && Math.abs(cy - sampleWf.crest[1]) < 0.08) {
+        const nx = sNor[t], ny = sNor[t + 1], nz = sNor[t + 2];
+        const outDot = nx * fx + nz * fz;
+        if (ny > 0.5 && outDot >= -1e-4) {
+          foundCrestLip++;
+        }
+      }
+    }
+    expect(foundCrestLip).toBeGreaterThanOrEqual(2);
   });
 
   it('routes streams cleanly around buildings and roads and tracks dirty chunks on edit', () => {
@@ -397,7 +416,39 @@ describe('Phase 4 B2: Dynamic Mountain Streams, Waterfalls & Reservoir Surface H
     };
     mat.onBeforeCompile(stub as unknown as THREE.WebGLProgramParametersWithUniforms, {} as THREE.WebGLRenderer);
     expect(stub.vertexShader).toContain('uSeaRise * 0.075');
-    expect(stub.vertexShader).toContain('step(transformed.y, 0.05)');
+    expect(stub.vertexShader).toContain('step(transformed.y, 0.0)');
+    expect(MIN_RESERVOIR_Y).toBeGreaterThan(0.0);
+
+    // Zero coplanar overlaps on the 3x3 reservoir basin rims & foam, and all rim vertices stay flush within tile bounds
+    expect(findCoplanarOverlaps([resCtx.batches.solid])).toEqual([]);
+    const rPos = resCtx.batches.solid.pos;
+    for (let i = 0; i < rPos.length; i += 3) {
+      const rx = rPos[i], rz = rPos[i + 2];
+      const inBasin = rx >= 34 - 1e-6 && rx <= 37 + 1e-6 && rz >= 34 - 1e-6 && rz <= 37 + 1e-6;
+      const inSingle = rx >= 40 - 1e-6 && rx <= 41 + 1e-6 && rz >= 40 - 1e-6 && rz <= 41 + 1e-6;
+      expect(inBasin || inSingle, `rim vertex (${rx}, ${rz}) must stay within reservoir tile bounds`).toBe(true);
+    }
+    // Check no two upward-facing (+Y) triangles in the 3x3 basin overlap in XZ on the same Y plane (catches same-color corner overlaps too)
+    const upPlanes = new Map<number, Array<[number, number, number, number]>>();
+    const rNor = resCtx.batches.solid.nor;
+    for (let t = 0; t < rPos.length; t += 9) {
+      if (rNor[t + 1] <= 0.99) continue;
+      const yKey = Math.round(rPos[t + 1] * 1000);
+      const minX = Math.min(rPos[t], rPos[t + 3], rPos[t + 6]);
+      const maxX = Math.max(rPos[t], rPos[t + 3], rPos[t + 6]);
+      const minZ = Math.min(rPos[t + 2], rPos[t + 5], rPos[t + 8]);
+      const maxZ = Math.max(rPos[t + 2], rPos[t + 5], rPos[t + 8]);
+      // Only compare across distinct quads (grouped by 2 consecutive triangles)
+      if ((t / 9) % 2 === 1) continue;
+      const list = upPlanes.get(yKey) ?? [];
+      for (const [ox0, ox1, oz0, oz1] of list) {
+        const ovX = Math.min(maxX, ox1) - Math.max(minX, ox0);
+        const ovZ = Math.min(maxZ, oz1) - Math.max(minZ, oz0);
+        expect(ovX > 1e-4 && ovZ > 1e-4, `coplanar +Y quad overlap at yKey=${yKey}`).toBe(false);
+      }
+      list.push([minX, maxX, minZ, maxZ]);
+      upPlanes.set(yKey, list);
+    }
   });
 
   it('allows highland mountain streams to feed naturally into an impounded upland reservoir', () => {
@@ -430,6 +481,45 @@ describe('Phase 4 B2: Dynamic Mountain Streams, Waterfalls & Reservoir Surface H
     const streams = traceMountainStreams(tiles, mesh);
     expect(streams.length).toBeGreaterThanOrEqual(1);
     expect(streams.some((s) => isReservoirTile(tiles[s.mouth[1]][s.mouth[0]]))).toBe(true);
+
+    // Updating reservoirWaterY invalidates cached feeding streams immediately and reports dirty chunks
+    const cached1 = getMountainStreams(tiles, mesh, -1);
+    takeMountainStreamDirtyChunks();
+    const resStream = cached1.find((s) => isReservoirTile(tiles[s.mouth[1]][s.mouth[0]]))!;
+    expect(resStream).toBeDefined();
+    const oldMouthY = resStream.mouthY;
+    const newWaterY = oldMouthY + 0.18;
+    for (let y = 28; y <= 32; y++) {
+      for (let x = 32; x <= 40; x++) {
+        (tiles[y][x] as Tile & ReservoirTileFields).reservoirWaterY = newWaterY;
+      }
+    }
+    const cached2 = getMountainStreams(tiles, mesh, -1);
+    const updatedStream = cached2.find((s) => isReservoirTile(tiles[s.mouth[1]][s.mouth[0]]))!;
+    expect(updatedStream.mouthY).toBeCloseTo(newWaterY, 5);
+    expect(takeMountainStreamDirtyChunks().length).toBeGreaterThan(0);
+
+    // Switching to a new world clears any undrained dirty chunks from the previous world
+    const tilesA = buildAlpineRangeTiles();
+    const meshA = new TerrainMeshCache();
+    meshA.rebuildIfNeeded(tilesA, 1);
+    const sA = getMountainStreams(tilesA, meshA, -1);
+    takeMountainStreamDirtyChunks();
+    const [bx, by] = sA[0].tiles[Math.floor(sA[0].tiles.length / 2)];
+    tilesA[by][bx].structure = 'house';
+    meshA.rebuildIfNeeded(tilesA, 2);
+    getMountainStreams(tilesA, meshA, -1); // populates dirtyChunks without draining
+
+    const flatWorld = makeBlankTiles(1, 'grass');
+    const flatMesh = new TerrainMeshCache();
+    flatMesh.rebuildIfNeeded(flatWorld, 1);
+    expect(getMountainStreams(flatWorld, flatMesh, -1)).toEqual([]);
+    expect(takeMountainStreamDirtyChunks()).toEqual([]);
+
+    // Non-terrain edit on flat map reuses cached empty array without rescanning
+    flatWorld[20][20].structure = 'house';
+    flatMesh.rebuildIfNeeded(flatWorld, 2);
+    expect(getMountainStreams(flatWorld, flatMesh, -1)).toEqual([]);
   });
 
   it('is 100% deterministic across repeated traces and chunk builds', () => {

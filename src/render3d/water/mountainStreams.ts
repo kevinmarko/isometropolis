@@ -80,6 +80,8 @@ export interface MountainStream {
   src: [number, number];
   /** Destination water or reservoir mouth tile [tx, ty]. */
   mouth: [number, number];
+  /** World-space Y elevation of the mouth water surface at trace time (WATER_Y or reservoir surface Y). */
+  mouthY: number;
   /** Ordered land tiles traversed from source to shore: [tx, ty, elevation, avgVertexH]. */
   tiles: Array<[number, number, number, number]>;
   /** Smooth surface-following 3D centerline points [x, y, z], monotonically non-increasing in Y. */
@@ -95,6 +97,10 @@ interface MountainStreamCache {
   mesh: TerrainMeshCache;
   builtVersion: number;
   geoVersion: number;
+  /** True if the map contained at least one highland tile (elevation >= MIN_SOURCE_ELEVATION) at trace time. */
+  hasHighland: boolean;
+  /** Fast signature of reservoir tiles/levels for empty-cache invalidation when a reservoir is added. */
+  reservoirSig: number;
   streams: MountainStream[];
 }
 
@@ -520,6 +526,7 @@ function buildStreamRecord(
   return {
     src: path[0],
     mouth,
+    mouthY,
     tiles: path.map(([x, y]) => [x, y, tiles[y][x].elevation, tileAvgH(mesh, x, y)] as [number, number, number, number]),
     pts,
     steep,
@@ -527,7 +534,7 @@ function buildStreamRecord(
   };
 }
 
-/** Validates that a cached stream's tiles remain untouched natural land at their traced elevations/heights. */
+/** Validates that a cached stream's tiles and mouth water surface remain unchanged. */
 function mountainStreamStillValid(tiles: Tile[][], mesh: TerrainMeshCache, st: MountainStream): boolean {
   for (const [x, y, elev, h] of st.tiles) {
     const t = tiles[y]?.[x];
@@ -535,7 +542,37 @@ function mountainStreamStillValid(tiles: Tile[][], mesh: TerrainMeshCache, st: M
     if (t!.elevation !== elev) return false;
     if (Math.abs(tileAvgH(mesh, x, y) - h) > 1e-4) return false;
   }
-  return isStreamMouthTile(tiles[st.mouth[1]]?.[st.mouth[0]]);
+  const mTile = tiles[st.mouth[1]]?.[st.mouth[0]];
+  if (!isStreamMouthTile(mTile)) return false;
+  const curMouthY = isReservoirTile(mTile)
+    ? resolveReservoirSurfaceY(tiles, mesh, st.mouth[0], st.mouth[1])
+    : WATER_Y;
+  return Math.abs(curMouthY - st.mouthY) <= 1e-4;
+}
+
+/** Fast check for whether the map has any highland tile (`elevation >= MIN_SOURCE_ELEVATION`) + reservoir signature. */
+function scanHighlandAndReservoirSig(tiles: Tile[][]): { hasHighland: boolean; reservoirSig: number } {
+  const N = Math.min(MAP_SIZE, tiles.length);
+  let hasHighland = false;
+  let sig = 0x811c9dc5 | 0;
+  for (let y = 0; y < N; y++) {
+    const row = tiles[y];
+    if (!row) continue;
+    for (let x = 0; x < N; x++) {
+      const t = row[x];
+      if (!t) continue;
+      if (t.elevation >= MIN_SOURCE_ELEVATION) hasHighland = true;
+      if (isReservoirTile(t)) {
+        const fields = t as Tile & { reservoirDepth?: number; reservoirWaterY?: number };
+        const dQ = Math.round((fields.reservoirDepth ?? 0) * 1024) | 0;
+        const yQ = typeof fields.reservoirWaterY === 'number' && Number.isFinite(fields.reservoirWaterY)
+          ? Math.round(fields.reservoirWaterY * 1024) | 0
+          : -1;
+        sig = (Math.imul(sig ^ (y * N + x), 16777619) ^ dQ ^ Math.imul(yQ, 31)) | 0;
+      }
+    }
+  }
+  return { hasHighland, reservoirSig: sig };
 }
 
 /** Per-chunk hash of all stream segments & waterfalls owned by each chunk (for dirty-chunk diffing). */
@@ -566,8 +603,9 @@ function mountainStreamChunkHashes(streams: MountainStream[]): Map<number, numbe
 
 /**
  * Returns the cached mountain streams for `(tiles, mesh)`, lazily re-tracing when terrain geometry
- * changes or an edit invalidates an existing stream path. Any chunks whose stream share changed
- * (other than `buildingChunk`) are queued in `takeMountainStreamDirtyChunks()`.
+ * changes, reservoir mouth levels shift, or an edit invalidates an existing stream path.
+ * Any chunks whose stream share changed (other than `buildingChunk`) are queued in
+ * `takeMountainStreamDirtyChunks()`.
  */
 export function getMountainStreams(
   tiles: Tile[][],
@@ -577,26 +615,55 @@ export function getMountainStreams(
   const curBuilt = mesh.builtVersion;
   const curGeo = curBuilt >= 0 ? mesh.geoVersion : -1;
 
-  if (
-    streamCache &&
-    streamCache.tiles === tiles &&
-    streamCache.mesh === mesh &&
-    streamCache.builtVersion === curBuilt &&
-    streamCache.geoVersion === curGeo
-  ) {
-    return streamCache.streams;
+  const sameWorld = Boolean(streamCache && streamCache.tiles === tiles && streamCache.mesh === mesh);
+  if (!sameWorld && streamCache) {
+    // Prevent undrained dirty chunks from a previous world leaking into a new world.
+    dirtyChunks.clear();
   }
 
-  const sameWorld = streamCache && streamCache.tiles === tiles && streamCache.mesh === mesh;
+  const mouthsUnchanged = (streams: MountainStream[]): boolean => {
+    for (const st of streams) {
+      const mTile = tiles[st.mouth[1]]?.[st.mouth[0]];
+      if (!isStreamMouthTile(mTile)) return false;
+      const curMouthY = isReservoirTile(mTile)
+        ? resolveReservoirSurfaceY(tiles, mesh, st.mouth[0], st.mouth[1])
+        : WATER_Y;
+      if (Math.abs(curMouthY - st.mouthY) > 1e-4) return false;
+    }
+    return true;
+  };
+
+  if (
+    sameWorld &&
+    streamCache!.builtVersion === curBuilt &&
+    streamCache!.geoVersion === curGeo &&
+    (streamCache!.streams.length === 0 || mouthsUnchanged(streamCache!.streams))
+  ) {
+    return streamCache!.streams;
+  }
+
   const prev = sameWorld ? streamCache!.streams : null;
   const geoUnchanged = sameWorld && curBuilt >= 0 && streamCache!.geoVersion === curGeo;
-  const keepPrev =
-    prev !== null &&
-    geoUnchanged &&
-    prev.length > 0 &&
-    prev.every((st) => mountainStreamStillValid(tiles, mesh, st));
 
-  const streams = keepPrev ? prev : traceMountainStreams(tiles, mesh);
+  // Fast path: flat/coastal maps with 0 highland tiles and unchanged geometry cannot spawn mountain streams.
+  if (prev !== null && geoUnchanged && prev.length === 0 && !streamCache!.hasHighland) {
+    streamCache!.builtVersion = curBuilt;
+    return prev;
+  }
+
+  let keepPrev = false;
+  let scannedSig: { hasHighland: boolean; reservoirSig: number } | null = null;
+  if (prev !== null && geoUnchanged) {
+    if (prev.length > 0) {
+      keepPrev = prev.every((st) => mountainStreamStillValid(tiles, mesh, st));
+    } else {
+      // Highland map previously had 0 streams: only re-trace if reservoir state changed or structure edits occurred.
+      scannedSig = scanHighlandAndReservoirSig(tiles);
+      keepPrev = scannedSig.reservoirSig === streamCache!.reservoirSig && curBuilt === streamCache!.builtVersion;
+    }
+  }
+
+  const streams = keepPrev ? prev! : traceMountainStreams(tiles, mesh);
 
   if (prev && streams !== prev) {
     const before = mountainStreamChunkHashes(prev);
@@ -609,7 +676,20 @@ export function getMountainStreams(
     }
   }
 
-  streamCache = { tiles, mesh, builtVersion: curBuilt, geoVersion: curGeo, streams };
+  const meta =
+    keepPrev && sameWorld
+      ? { hasHighland: streamCache!.hasHighland, reservoirSig: streamCache!.reservoirSig }
+      : scannedSig ?? (streams.length > 0 ? { hasHighland: true, reservoirSig: 0 } : scanHighlandAndReservoirSig(tiles));
+
+  streamCache = {
+    tiles,
+    mesh,
+    builtVersion: curBuilt,
+    geoVersion: curGeo,
+    hasHighland: meta.hasHighland,
+    reservoirSig: meta.reservoirSig,
+    streams,
+  };
   return streams;
 }
 
@@ -730,16 +810,17 @@ function emitWaterfallDrop(
   }
 
   // 3. Crest spill lip folding cleanly from the incoming highland channel onto the waterfall top edge.
+  // Wound (front-left, front-right, back-right, back-left) so (b - a) x (c - a) points upward (+Y) and outward (+f).
   const lipBackX = cx0 - fx * 0.07;
   const lipBackZ = cz0 - fz * 0.07;
   const lipBackY = Math.max(cy0 + 0.018, rowY[0] + 0.004);
   const lipHW = rowHW[0] * 0.85;
   tris += safeQuad(
     solidCore,
-    [lipBackX - rx * lipHW, lipBackY, lipBackZ - rz * lipHW],
-    [lipBackX + rx * lipHW, lipBackY, lipBackZ + rz * lipHW],
-    pt(0, 0.92, 0.014),
     pt(0, -0.92, 0.014),
+    pt(0, 0.92, 0.014),
+    [lipBackX + rx * lipHW, lipBackY, lipBackZ + rz * lipHW],
+    [lipBackX - rx * lipHW, lipBackY, lipBackZ - rz * lipHW],
     C_FALL_FOAM
   );
 

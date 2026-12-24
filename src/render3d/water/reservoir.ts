@@ -30,13 +30,16 @@ export interface ReservoirTileFields {
 
 /** Tiny coplanar seam overlap between adjacent reservoir tiles sharing the same water level. */
 const RESERVOIR_SEAM_OVERLAP = 0.004;
-/** Minimum elevation above ocean WATER_Y for an upland reservoir surface. */
-const MIN_RESERVOIR_Y = WATER_Y + 0.02;
+/**
+ * Minimum elevation above ocean WATER_Y (-0.02) for an upland reservoir surface (= +0.03).
+ * Strictly above the `step(transformed.y, 0.0)` ocean guard in `water3d.ts` so no reservoir
+ * ever receives ocean sea-level rise or storm swell.
+ */
+export const MIN_RESERVOIR_Y = WATER_Y + 0.05;
 
 const C_RIM_STONE: RGB = rgb('#6c7a82');
 const C_RIM_TOP: RGB = rgb('#8ea3ad');
 const C_RIM_FOAM: RGB = rgb('#cfe8ee');
-const C_SKIRT: RGB = rgb('#4e6674');
 
 const CARDINALS: ReadonlyArray<readonly [number, number]> = [
   [0, -1], // N (-Z)
@@ -59,7 +62,7 @@ export function isReservoirTile(t: Tile | undefined | null): boolean {
   if (depth <= 0) return false;
   if (isWaterTile(t)) {
     const wy = (t as Tile & ReservoirTileFields).reservoirWaterY;
-    return typeof wy === 'number' && Number.isFinite(wy) && wy > WATER_Y + 0.05;
+    return typeof wy === 'number' && Number.isFinite(wy) && wy >= MIN_RESERVOIR_Y;
   }
   return true;
 }
@@ -207,14 +210,21 @@ export function emitReservoirChunk(
       w.useEmis = true;
 
       // Subtle wet-stone shoreline rim & foam lip along non-reservoir land edges (flush against dams).
-      for (let dir = 0; dir < 4; dir++) {
+      const needsRim = (dir: number): boolean => {
         const [dx, dy] = CARDINALS[dir];
         const nx = tx + dx;
         const ny = ty + dy;
         const nt = nx >= 0 && ny >= 0 && nx < MAP_SIZE && ny < MAP_SIZE ? tiles[ny]?.[nx] : undefined;
-        if (isReservoirTile(nt) || isWaterTile(nt) || isDamLikeStructure(nt)) continue;
-        emitReservoirRimEdge(solidNear, tx, ty, dir, surfY);
-      }
+        return !isReservoirTile(nt) && !isWaterTile(nt) && !isDamLikeStructure(nt);
+      };
+      const rimN = needsRim(0);
+      const rimE = needsRim(1);
+      const rimS = needsRim(2);
+      const rimW = needsRim(3);
+      if (rimN) emitReservoirRimEdge(solidNear, tx, ty, 0, surfY, rimN, rimE, rimS, rimW);
+      if (rimE) emitReservoirRimEdge(solidNear, tx, ty, 1, surfY, rimN, rimE, rimS, rimW);
+      if (rimS) emitReservoirRimEdge(solidNear, tx, ty, 2, surfY, rimN, rimE, rimS, rimW);
+      if (rimW) emitReservoirRimEdge(solidNear, tx, ty, 3, surfY, rimN, rimE, rimS, rimW);
     }
   }
 
@@ -223,78 +233,77 @@ export function emitReservoirChunk(
 
 /**
  * Emits a subtle wet-stone alpine shoreline rim + pale waterline foam lip along one outer edge of a reservoir tile.
+ * Kept strictly flush within `[tx, tx + 1] × [ty, ty + 1]`, with E/W rims & foam trimmed cleanly against N/S
+ * corners so 90° basin corners butt together with zero coplanar overlap.
  * `dir`: 0 = N (-Z), 1 = E (+X), 2 = S (+Z), 3 = W (-X).
  */
-function emitReservoirRimEdge(b: GeoBatch, tx: number, ty: number, dir: number, surfY: number): void {
-  const rimW = 0.068;
+function emitReservoirRimEdge(
+  b: GeoBatch,
+  tx: number,
+  ty: number,
+  dir: number,
+  surfY: number,
+  rimN: boolean,
+  rimE: boolean,
+  rimS: boolean,
+  rimW: boolean
+): void {
+  const rimWSize = 0.068;
   const rimTopY = surfY + 0.018;
   const rimBotY = surfY - 0.036;
   const foamW = 0.042;
+  const foamGap = 0.002;
   const foamY = surfY + 0.008;
 
-  // Box centered slightly straddling the shore edge so it ties reservoir water cleanly into the bank.
   if (dir === 0 || dir === 2) {
-    const zEdge = dir === 0 ? ty : ty + 1;
-    const inward = dir === 0 ? 1 : -1;
-    const zCtr = zEdge - inward * 0.01;
-    b.box(tx + 0.5, rimBotY, zCtr, 1.0, rimTopY - rimBotY, rimW, C_RIM_STONE, {
+    // N (-Z) and S (+Z) rims own the full tile width [tx, tx + 1] (including 90° basin corners).
+    const zCtr = dir === 0 ? ty + rimWSize * 0.5 : ty + 1 - rimWSize * 0.5;
+    b.box(tx + 0.5, rimBotY, zCtr, 1.0, rimTopY - rimBotY, rimWSize, C_RIM_STONE, {
       top: C_RIM_TOP,
       noBottom: true,
     });
-    // Subtle pale foam ribbon just inside the water edge
-    const zA = zEdge + inward * (rimW * 0.45);
-    const zB = zA + inward * foamW;
-    const zMin = Math.min(zA, zB);
-    const zMax = Math.max(zA, zB);
-    emitUpQuad(
-      b,
-      [tx + 0.02, foamY, zMin],
-      [tx + 0.98, foamY, zMin],
-      [tx + 0.98, foamY, zMax],
-      [tx + 0.02, foamY, zMax],
-      shade(C_RIM_FOAM, 0.96)
-    );
+    // Pale foam ribbon just inside the inner water edge of the rim, trimmed inside W/E rims.
+    const x0 = tx + (rimW ? rimWSize + foamGap : 0.01);
+    const x1 = tx + 1 - (rimE ? rimWSize + foamGap : 0.01);
+    if (x1 - x0 > 0.02) {
+      const zMin = dir === 0 ? ty + rimWSize + foamGap : ty + 1 - rimWSize - foamGap - foamW;
+      const zMax = zMin + foamW;
+      emitUpQuad(
+        b,
+        [x0, foamY, zMin],
+        [x1, foamY, zMin],
+        [x1, foamY, zMax],
+        [x0, foamY, zMax],
+        shade(C_RIM_FOAM, 0.96)
+      );
+    }
   } else {
-    const xEdge = dir === 3 ? tx : tx + 1;
-    const inward = dir === 3 ? 1 : -1;
-    const xCtr = xEdge - inward * 0.01;
-    b.box(xCtr, rimBotY, ty + 0.5, rimW, rimTopY - rimBotY, 1.0, shade(C_RIM_STONE, 0.95), {
-      top: C_RIM_TOP,
-      noBottom: true,
-    });
-    const xA = xEdge + inward * (rimW * 0.45);
-    const xB = xA + inward * foamW;
-    const xMin = Math.min(xA, xB);
-    const xMax = Math.max(xA, xB);
-    emitUpQuad(
-      b,
-      [xMin, foamY, ty + 0.02],
-      [xMax, foamY, ty + 0.02],
-      [xMax, foamY, ty + 0.98],
-      [xMin, foamY, ty + 0.98],
-      shade(C_RIM_FOAM, 0.96)
-    );
-  }
-
-  // Subtle dark underside rim backing on exposed drops so the waterline never looks paper-thin
-  if (dir === 2) {
-    const zOut = ty + 1 + 0.026;
-    b.quad(
-      [tx, rimBotY, zOut],
-      [tx + 1, rimBotY, zOut],
-      [tx + 1, surfY, zOut],
-      [tx, surfY, zOut],
-      C_SKIRT
-    );
-  } else if (dir === 1) {
-    const xOut = tx + 1 + 0.026;
-    b.quad(
-      [xOut, rimBotY, ty + 1],
-      [xOut, rimBotY, ty],
-      [xOut, surfY, ty],
-      [xOut, surfY, ty + 1],
-      C_SKIRT
-    );
+    // E (+X) and W (-X) rims stay strictly inside [tx, tx + 1] and trim cleanly against N/S rims at corners.
+    const xCtr = dir === 3 ? tx + rimWSize * 0.5 : tx + 1 - rimWSize * 0.5;
+    const z0 = ty + (rimN ? rimWSize : 0);
+    const z1 = ty + 1 - (rimS ? rimWSize : 0);
+    const zLen = z1 - z0;
+    if (zLen > 0.02) {
+      b.box(xCtr, rimBotY, (z0 + z1) * 0.5, rimWSize, rimTopY - rimBotY, zLen, shade(C_RIM_STONE, 0.95), {
+        top: C_RIM_TOP,
+        noBottom: true,
+      });
+    }
+    // Pale foam ribbon trimmed cleanly between N and S foam strips so corners never overlap at foamY.
+    const fz0 = ty + (rimN ? rimWSize + foamGap + foamW + foamGap : 0.01);
+    const fz1 = ty + 1 - (rimS ? rimWSize + foamGap + foamW + foamGap : 0.01);
+    if (fz1 - fz0 > 0.02) {
+      const xMin = dir === 3 ? tx + rimWSize + foamGap : tx + 1 - rimWSize - foamGap - foamW;
+      const xMax = xMin + foamW;
+      emitUpQuad(
+        b,
+        [xMin, foamY, fz0],
+        [xMax, foamY, fz0],
+        [xMax, foamY, fz1],
+        [xMin, foamY, fz1],
+        shade(C_RIM_FOAM, 0.96)
+      );
+    }
   }
 }
 
