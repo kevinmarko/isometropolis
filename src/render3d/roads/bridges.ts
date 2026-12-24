@@ -101,8 +101,8 @@ const C = {
   ledOff: rgb('#2a313a'),
   // [/feat-infra-lighting]
   // Rail
-  ballast: rgb('#524e48'),
-  tieWood: rgb('#5a381e'),
+  ballast: rgb('#6a665f'), // [ad11] was #524e48: a near-black bed on the rail bridges
+  tieWood: rgb('#6b4a2e'),
   railSteel: rgb('#dce2ea'),
   // Canal water under elevated drawbridge
   canalWater: rgb('#0e7490'),
@@ -526,6 +526,15 @@ function emitSteelTrussTile(ctx: ChunkBuildContext, tx: number, ty: number): voi
   emitSlopedCurb(gSolid, pts, 0.41, 0.055, -0.005, 0.055, C.concrete, C.concreteCap, cg?.tIn, cg?.tOut, Boolean(cg));
   emitSlopedCurb(gSolid, pts, -0.41, 0.055, -0.005, 0.055, C.concrete, C.concreteCap, cg?.tIn, cg?.tOut, Boolean(cg));
   emitDashedBridge(gGround, pts, 0.02, C.white, 0.002, 0, cg?.s0 ?? 0);
+  // [gfxRoads] Night identity: the long bridges beside it carry LED lines and this one stood dark. Same deck-edge line,
+  // plus a light line along the top of each arch rib (the rib is what the eye follows over the water at night).
+  const powered = tiles[ty]?.[tx]?.powered !== false;
+  const spanKey = bridgeSpanKey(info, tx, ty);
+  // Calm shows for a classic steel arch (slow cool pulse or warm marquee, never the rainbow chase): the rib is the
+  // largest lit shape on the water, so a rainbow chase read as a nightclub next to the other bridges.
+  const archMode = spanKey % 2 === 0 ? 1 : 2;
+  // (dropped 0.062 instead of 0.04: where the ribs run at deck level near the arch feet, their undersides share the 0.04 plane)
+  emitBridgeLedEdge(ctx, deckF, deckW, info.indexInSpan, powered, archMode === 1 ? 2 : 1, 0.062);
 
   // Arch covers central navigable channel (s in [0.18, 0.82] for long spans, or [0, 1] for short spans)
   const spanLen = Math.max(1, info.spanLen);
@@ -562,6 +571,12 @@ function emitSteelTrussTile(ctx: ChunkBuildContext, tx: number, ty: number): voi
     for (let i = 0; i < ribL.length - 1; i++) {
       emitStrut3D(gMetal, ribL[i], ribL[i + 1], 0.05, C.steelLight);
       emitStrut3D(gMetal, ribR[i], ribR[i + 1], 0.05, C.steelLight);
+      // light line only where the rib has left the deck, so it never runs along the approach
+      if (ribL[i][1] > deckF[i].y + 0.08 && ribL[i + 1][1] > deckF[i + 1].y + 0.08) {
+        const cell = info.indexInSpan * (deckF.length - 1) + i;
+        emitRibLedLine(ctx, ribL[i], ribL[i + 1], 0.05, powered, archMode, cell);
+        emitRibLedLine(ctx, ribR[i], ribR[i + 1], 0.05, powered, archMode, cell);
+      }
       emitStrut3D(gMetal, lowerChordL[i], lowerChordL[i + 1], 0.035, C.steelMid);
       emitStrut3D(gMetal, lowerChordR[i], lowerChordR[i + 1], 0.035, C.steelMid);
 
@@ -2086,7 +2101,7 @@ function bridgeSpanKey(info: BridgeSpanInfo, tx: number, ty: number): number {
  * them from the shared clock, so nothing here changes per frame). Unpowered: the same geometry as a dark housing in
  * the matte batch, so an unpowered bridge emits nothing. By day the shader shows the housing colour (glow x night).
  */
-function emitBridgeLedEdge(ctx: ChunkBuildContext, deckF: DeckFrame[], deckW: number, indexInSpan: number, powered: boolean, mode: number): void {
+function emitBridgeLedEdge(ctx: ChunkBuildContext, deckF: DeckFrame[], deckW: number, indexInSpan: number, powered: boolean, mode: number, dropY = 0.04): void {
   const n = deckF.length - 1;
   if (n < 1) return;
   const g = powered ? ctx.batches.emissive : ctx.batches.solid;
@@ -2097,11 +2112,28 @@ function emitBridgeLedEdge(ctx: ChunkBuildContext, deckF: DeckFrame[], deckW: nu
     const cell = Math.floor(indexInSpan * LED_CELLS_PER_TILE + (i * LED_CELLS_PER_TILE) / n);
     const e = powered ? ledTag(mode, cell) : 0;
     for (const side of [-1, 1]) {
-      const pa: V3 = [a.x + a.nx * side * off, a.y - 0.04, a.z + a.nz * side * off];
-      const pb: V3 = [b.x + b.nx * side * off, b.y - 0.04, b.z + b.nz * side * off];
+      const pa: V3 = [a.x + a.nx * side * off, a.y - dropY, a.z + a.nz * side * off];
+      const pb: V3 = [b.x + b.nx * side * off, b.y - dropY, b.z + b.nz * side * off];
       emitStrut3D(g, pa, pb, 0.011, powered ? C.ledLit : C.ledOff, e);
     }
   }
+}
+
+/**
+ * An LED line riding on top of one arch-rib segment a -> b (rib strut half-width `size`). Lifted along the rib's own "up"
+ * axis by `size * 1.1`, so the light's side faces never share a plane with the rib faces. Unpowered: the same line as
+ * dark housing.
+ */
+function emitRibLedLine(ctx: ChunkBuildContext, a: V3, b: V3, size: number, powered: boolean, mode: number, cell: number): void {
+  const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+  const ul = Math.hypot(ux, uy, uz) || 1;
+  const uh = Math.hypot(ux, uz) / ul || 1;
+  const lift = size * 1.1;
+  const up: V3 = [(-uy * ux) / ul / ul / uh, (ux * ux + uz * uz) / ul / ul / uh, (-uy * uz) / ul / ul / uh];
+  const la: V3 = [a[0] + up[0] * lift, a[1] + up[1] * lift, a[2] + up[2] * lift];
+  const lb: V3 = [b[0] + up[0] * lift, b[1] + up[1] * lift, b[2] + up[2] * lift];
+  if (powered) emitStrut3D(ctx.batches.emissive, la, lb, 0.012, C.ledLit, ledTag(mode, cell));
+  else emitStrut3D(ctx.batches.solid, la, lb, 0.012, C.ledOff);
 }
 
 /**
