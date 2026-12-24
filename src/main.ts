@@ -3,6 +3,8 @@ import { WhyPanelController } from './ui/whyPanel.ts';
 import { WHY_METRIC_IDS, WHY_METRIC_META, type WhyMetricId } from './sim/causality/index.ts';
 import { HistoryChartsDialog } from './ui/historyCharts.ts';
 import { openTreasurySinksDialog } from './ui/treasurySinksPanel.ts';
+import { openCityArcsDialog } from './ui/arcsPanel.ts';
+import { openJointProjectsDialog } from './ui/jointProjectsPanel.ts';
 import { createLineBuilderController } from './app/lineBuilderController.ts';
 import { createStampSessionsController } from './app/stampSessions.ts';
 import { createCameraAndInspectController } from './app/cameraAndInspect.ts';
@@ -4692,7 +4694,123 @@ for (const [elId, metric] of Object.entries(CHIP_WHY_MAP)) {
   }
 }
 
+const openCityArcs = (): void => {
+  openCityArcsDialog(state, state.cityArcs, {
+    onStartArc: (arcId) => {
+      const res = state.startCityArc(arcId);
+      if (res.ok) {
+        markUnsaved();
+        hud.updateMetrics(state, true);
+        refreshCityHallIfOpen();
+        hud.announce(res.message, true);
+        sound.playBlessing();
+      } else {
+        hud.announceFailure(res.message || 'Cannot start City Arc');
+        sound.playAlert();
+      }
+      return res;
+    },
+    onAbandonArc: () => {
+      const res = state.abandonCityArc();
+      if (res.ok) {
+        markUnsaved();
+        hud.updateMetrics(state, true);
+        refreshCityHallIfOpen();
+        hud.announce(res.message, true);
+        sound.playClick();
+      } else {
+        hud.announceFailure(res.message || 'No active City Arc');
+        sound.playAlert();
+      }
+      return res;
+    },
+  });
+};
+
+const openJointProjects = (): void => {
+  openJointProjectsDialog(state, {
+    onPropose: (partnerCivId, type) => {
+      const res = state.proposeJointProject(partnerCivId, type);
+      if (res.ok) {
+        markUnsaved();
+        hud.updateMetrics(state, true);
+        refreshCityHallIfOpen();
+        hud.announce('Joint international project proposed!', true);
+        sound.playBlessing();
+      } else {
+        hud.announceFailure(res.reason ?? 'Cannot propose joint project');
+        sound.playAlert();
+      }
+      return res;
+    },
+    onContribute: (projectId, goldAmount) => {
+      const res = state.contributeJointProject(projectId, goldAmount);
+      if (res.ok) {
+        markUnsaved();
+        hud.updateMetrics(state, true);
+        refreshCityHallIfOpen();
+        hud.announce('Joint project funded!', true);
+        sound.playBlessing();
+      } else {
+        hud.announceFailure(res.reason ?? 'Contribution failed');
+        sound.playAlert();
+      }
+      return res;
+    },
+    onSabotage: (projectId) => {
+      const res = state.sabotageJointProject(projectId);
+      if (res.ok) {
+        markUnsaved();
+        hud.updateMetrics(state, true);
+        refreshCityHallIfOpen();
+        hud.announce(`Joint infrastructure sabotaged (Integrity ${res.integrityAfter ?? 0}%)!`, true);
+        sound.playAlert();
+      } else {
+        hud.announceFailure(res.reason ?? 'Sabotage unavailable');
+        sound.playAlert();
+      }
+      return res;
+    },
+    onRepair: (projectId) => {
+      const res = state.repairJointProject(projectId);
+      if (res.ok) {
+        markUnsaved();
+        hud.updateMetrics(state, true);
+        refreshCityHallIfOpen();
+        hud.announce('Joint infrastructure repaired!', true);
+        sound.playBlessing();
+      } else {
+        hud.announceFailure(res.reason ?? 'Repair unavailable');
+        sound.playAlert();
+      }
+      return res;
+    },
+  });
+};
+
 appCommandRegistry.registerProvider(() => [
+  {
+    id: 'panel:city-arcs',
+    label: 'City Arcs & World Event Bids',
+    category: 'panel',
+    icon: '🏆',
+    subtitle: 'World Expo / Summer Games Bid, Waterfront Revival & Zero-Carbon Grid Pact',
+    keywords: ['arcs', 'bids', 'world expo', 'summer games', 'waterfront', 'zero carbon', 'storyline'],
+    badge: 'Arcs',
+    priority: 59,
+    run: () => openCityArcs(),
+  },
+  {
+    id: 'panel:joint-projects',
+    label: 'Joint International Infrastructure',
+    category: 'panel',
+    icon: '🌐',
+    subtitle: 'Co-funded Cross-Border HSR, International Crossings & Shared Tidal Barriers',
+    keywords: ['joint', 'international', 'hsr', 'bridge', 'tunnel', 'tidal', 'barrier', 'diplomacy', 'sabotage'],
+    badge: 'Diplomacy',
+    priority: 57,
+    run: () => openJointProjects(),
+  },
   {
     id: 'panel:city-history-charts',
     label: 'City History & Policy Impact Charts',
@@ -5357,6 +5475,8 @@ if (typeof window !== 'undefined' && (window.location.hostname === '127.0.0.1' |
       openWhyTile: (tx: number, ty: number) => whyPanel.openForTile(state, tx, ty),
       openHistoryCharts: () => historyChartsDialog.open(state.cityHistory),
       openTreasurySinks: () => openTreasurySinks(),
+      openCityArcs: () => openCityArcs(),
+      openJointProjects: () => openJointProjects(),
     },
     /** Freeze (seconds) or release (null) the visual animation clock so repeated captures match pixel for pixel. */
     freezeTime: (sec: number | null) => {

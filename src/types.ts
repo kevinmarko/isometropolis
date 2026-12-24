@@ -3641,6 +3641,8 @@ export interface WorldSnapshot {
   seaLevelCm?: number;
   /** (saved) Ring-buffered multi-decade city history & policy impact markers (sim/history.ts). */
   cityHistory?: import('./sim/history.ts').CityHistoryLog;
+  /** (saved) Multi-stage sandbox City Arcs / World Event Bids state (sim/arcs/cityArcs.ts). */
+  cityArcs?: import('./sim/arcs/index.ts').CityArcsStore;
 }
 
 export interface UndergroundClearMask {
@@ -3770,6 +3772,7 @@ export interface WorldContext {
   macroCycle?: MacroCycleState;
   newsFeed?: NewsHeadline[];
   cityHistory?: import('./sim/history.ts').CityHistoryLog;
+  cityArcs?: import('./sim/arcs/index.ts').CityArcsStore;
   odFlowIndex?: Map<string, SimulatedOdFlow[]>;
   /**
    * Phase 2 ("one traffic truth"): peak-hour vehicles per tile (index y * MAP_SIZE + x) that the traffic solver

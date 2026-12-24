@@ -15,6 +15,13 @@ import {
   sendForeignAid as sendForeignAidInWorld,
 } from './sinks/treasurySinks.ts';
 import {
+  abandonCityArc as abandonCityArcInWorld,
+  createDefaultCityArcsStore,
+  startCityArc as startCityArcInWorld,
+  type CityArcId,
+  type CityArcsStore,
+} from './arcs/index.ts';
+import {
   contributeJointProject as contributeJointProjectInWorld,
   proposeJointProject as proposeJointProjectInWorld,
   repairJointProject as repairJointProjectInWorld,
@@ -864,6 +871,7 @@ export class WorldState implements WorldContext {
   public draftPlan: DraftPlan = createEmptyDraftPlan();
   public newsFeed: NewsHeadline[] = [];
   public cityHistory: CityHistoryLog = createCityHistoryLog();
+  public cityArcs: CityArcsStore = createDefaultCityArcsStore();
   public jointProjects: JointProject[] = [];
   public odFlowIndex: Map<string, SimulatedOdFlow[]> = new Map();
   public commuteStatsByCiv: Map<number, CommuteStats> = new Map();
@@ -1119,6 +1127,14 @@ export class WorldState implements WorldContext {
 
   public recordInitialHistorySample(): void {
     recordHistorySample(this.cityHistory, this, { force: true });
+  }
+
+  public startCityArc(arcId: CityArcId) {
+    return startCityArcInWorld(this, this.cityArcs, arcId);
+  }
+
+  public abandonCityArc() {
+    return abandonCityArcInWorld(this, this.cityArcs);
   }
 
   public triggerStreetFestival(): boolean {
@@ -3933,6 +3949,9 @@ export class WorldState implements WorldContext {
     if (tool === 'civ_manor') return 'mayors_manor';
     if (tool === 'civ_mayors_statue') return 'mayors_statue';
     if (tool === 'civ_sovereign_monument') return 'sovereign_monument';
+    if (tool === 'civ_fishing_wharf') return 'fishing_wharf';
+    if (tool === 'civ_cannery') return 'cannery';
+    if (tool === 'civ_commemorative_plaza') return 'commemorative_plaza';
     if (tool === 'civ_grand_central') return 'grand_central';
     if (tool === 'civ_exchange') return 'stock_exchange';
     if (tool === 'civ_spaceport') return 'spaceport';
@@ -8425,6 +8444,7 @@ export class WorldState implements WorldContext {
           tool === 'civ_manor' ||
           tool === 'civ_mayors_statue' ||
           tool === 'civ_sovereign_monument' ||
+          tool === 'civ_commemorative_plaza' ||
           tool === 'civ_grand_central' ||
           tool === 'civ_exchange' ||
           tool === 'civ_spaceport'

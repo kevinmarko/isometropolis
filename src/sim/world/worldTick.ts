@@ -37,6 +37,7 @@ import { stepEventsTick, triggerCityCelebration } from '../events.ts';
 import { stepHappinessTick } from '../happiness.ts';
 import { stepFishAndGameTick } from '../foodSources.ts';
 import { recordHistoryMarker, recordHistorySample } from '../history.ts';
+import { stepCityArcsTick } from '../arcs/index.ts';
 import type { Civilization, FactionId } from '../../types.ts';
 
 function clamp(v: number, lo: number, hi: number): number {
@@ -249,6 +250,7 @@ export function* runWorldTickSteps(
   stepJointProjectsTick(world);
   // World tension is evaluated once per tick, in stepInvasionsTick; diplomacy shifts show next tick.
   evaluateScenarioProgress(world);
+  stepCityArcsTick(world, world.cityArcs);
   stepPeaceOffer(world);
   stepRivalNews(world);
   const tickEndCensus = world.rebuildTradeRoutes(true);

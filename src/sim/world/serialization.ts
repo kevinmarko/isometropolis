@@ -49,6 +49,7 @@ import {
 } from '../constants.ts';
 import { isBridgeStructure } from '../roadPlanner.ts';
 import { deserializeCityHistory, serializeCityHistory } from '../history.ts';
+import { deserializeCityArcs, serializeCityArcs } from '../arcs/index.ts';
 import {
   deserializeJointProjects,
   serializeJointProjects,
@@ -443,6 +444,7 @@ export function buildWorldSnapshot(world: WorldState, calendar: SlowCalendarPair
     seaLevelCm: world.seaLevelCm,
     cityHistory: serializeCityHistory(world.cityHistory),
     jointProjects: serializeJointProjects(world.jointProjects),
+    cityArcs: serializeCityArcs(world.cityArcs),
   } as WorldSnapshotWithJointProjects;
 }
 
@@ -1140,6 +1142,7 @@ export function applyWorldSnapshotBody(
       : 0;
   world.cityHistory = deserializeCityHistory(snap.cityHistory);
   world.jointProjects = deserializeJointProjects((snap as WorldSnapshotWithJointProjects).jointProjects);
+  world.cityArcs = deserializeCityArcs(snap.cityArcs);
   stepSeaLevelTick(world, false);
   world.citizenFeed = generateCitizenFeed(world);
   world.effects = [];
@@ -1287,6 +1290,7 @@ export function serializeWorld(world: WorldState, calendar: SlowCalendarPair): s
     seaLevelCm: world.seaLevelCm,
     cityHistory: serializeCityHistory(world.cityHistory),
     jointProjects: serializeJointProjects(world.jointProjects),
+    cityArcs: serializeCityArcs(world.cityArcs),
   });
 }
 
