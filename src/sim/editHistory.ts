@@ -62,6 +62,20 @@ const DERIVED_TRANSIT_LINE_KEYS: ReadonlySet<string> = new Set([
   'isTransferHub',
 ]);
 
+/** Aerial line values the city evaluation works out again every pass; no edit owns them. */
+const DERIVED_AERIAL_LINE_KEYS: ReadonlySet<string> = new Set([
+  'riders',
+  'dailyTourists',
+  'headwayMin',
+  'peakLoadPct',
+  'overcrowded',
+  'fareRevenue',
+  'operatingCost',
+  'windHold',
+  'destinationScore',
+  'destinationNames',
+]);
+
 /** Civ stockpiles an edit spends or refunds; undo hands back the difference, not the old total. */
 const CIV_STOCK_KEYS = ['gold', 'stone', 'wood', 'food'] as const;
 /** Civ fields an edit can modify (town hall seats, rally banner, muster stance, archaeology, pioneers, lore, avatar). */
@@ -377,6 +391,18 @@ function stripDerivedTransitLine(line: TransitLine): Record<string, unknown> {
     if (rec[k] !== undefined) out[k] = rec[k];
   }
   return out;
+}
+
+/** The aerial line fields that differ between two copies, leaving out what the evaluation works out. */
+function changedAerialLineKeys(a: AerialTransitLine, b: AerialTransitLine): string[] {
+  const from = a as unknown as Record<string, unknown>;
+  const to = b as unknown as Record<string, unknown>;
+  const keys = new Set([...Object.keys(from), ...Object.keys(to)]);
+  return [...keys].filter((k) => !DERIVED_AERIAL_LINE_KEYS.has(k) && !sameValue(from[k], to[k]));
+}
+
+function sameAerialLineStructural(a: AerialTransitLine, b: AerialTransitLine): boolean {
+  return changedAerialLineKeys(a, b).length === 0;
 }
 
 function sameTransitLineStructural(a: TransitLine, b: TransitLine): boolean {
@@ -695,7 +721,7 @@ export function diffSinceCapture(world: EditHistoryWorld, cap: EditCapture): Edi
   const transitLines = diffById(cap.transitLines, world.transitLines, sameTransitLineStructural);
   const aerialLines =
     cap.aerialLines !== undefined && world.aerialLines !== undefined
-      ? diffById(cap.aerialLines, world.aerialLines, sameValue)
+      ? diffById(cap.aerialLines, world.aerialLines, sameAerialLineStructural)
       : undefined;
 
   const unitsAdded: UnitAgent[] = [];
@@ -874,10 +900,16 @@ export function applyEditPatch(world: EditHistoryWorld, p: EditPatch, side: 'bef
     }
   }
 
+  // Cabins, names, colours and fares are changed in City Hall without an undo step, so a step only ever writes what it
+  // changed itself, and remembers a line it takes away as that line is now.
   if (p.aerialLines && world.aerialLines) {
     const drop = side === 'before' ? p.aerialLines.added : p.aerialLines.removed;
     const bring = side === 'before' ? p.aerialLines.removed : p.aerialLines.added;
     if (drop.length > 0) {
+      for (let i = 0; i < drop.length; i++) {
+        const live = world.aerialLines.find((l) => l.id === drop[i].id);
+        if (live) drop[i] = deepClone(live);
+      }
       const dropIds = new Set(drop.map((l) => l.id));
       world.aerialLines = world.aerialLines.filter((l) => !dropIds.has(l.id));
     }
@@ -888,9 +920,13 @@ export function applyEditPatch(world: EditHistoryWorld, p: EditPatch, side: 'bef
       }
     }
     for (const u of p.aerialLines.updated) {
-      const idx = world.aerialLines.findIndex((l) => l.id === u.id);
-      if (idx >= 0) {
-        world.aerialLines[idx] = deepClone(side === 'before' ? u.before : u.after);
+      const existing = world.aerialLines.find((l) => l.id === u.id);
+      if (!existing) continue;
+      const target = (side === 'before' ? u.before : u.after) as unknown as Record<string, unknown>;
+      const dst = existing as unknown as Record<string, unknown>;
+      for (const k of changedAerialLineKeys(u.before, u.after)) {
+        if (target[k] === undefined) delete dst[k];
+        else dst[k] = deepClone(target[k]);
       }
     }
   }

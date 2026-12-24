@@ -1,8 +1,8 @@
 /**
  * Test-only oracle: a verbatim copy of `evaluateSpatialSupplyChain` from src/sim/supplyChain.ts as merged in PR #22
  * (547780d), before the review F5/F16 performance work. Apart from the export name, the import paths, its own scratch
- * buffers and one deliberate behaviour change (rail joins stations only through their track mouths, see
- * railStopRefusesStep below), it is unchanged. spatialSupplyChainOracle.test.ts checks that the optimised function returns the same report
+ * buffers and two deliberate behaviour changes (rail joins stations only through their track mouths, see
+ * railStopRefusesStep below; and only connected warehouses and depots give the warehouse bonus), it is unchanged. spatialSupplyChainOracle.test.ts checks that the optimised function returns the same report
  * and leaves the same tile state (stockout, retailStock, landValue) as this one. Don't optimise or "fix" this file:
  * its job is to stay the reference.
  */
@@ -13,7 +13,6 @@ import {
   CommodityKind,
   DistrictSupplyStatus,
   MAP_SIZE,
-  SpatialSupplyChainReport,
   StructureType,
   Tile,
   WorldContext,
@@ -29,6 +28,7 @@ import { isRoadPassable } from '../../sim/maritime.ts';
 // The one deliberate deviation from the PR #22 reference: rail joins a station / depot / portal only through its
 // track mouths, as in the optimised function (stationRailSimSockets.test.ts).
 import { railStopRefusesStep } from '../../sim/railRouting.ts';
+import type { ConnectedSupplyReport } from '../../sim/supplyChain.ts';
 
 const MAX_TILES = MAP_SIZE * MAP_SIZE;
 const LAYER_COUNT = 4; // 0 = Surface Road/Street, 1 = Freight Rail, 2 = Canal/Maritime, 3 = Elevated Highway Deck
@@ -548,7 +548,7 @@ export function evaluateSpatialSupplyChainOracle(
   ctx: Pick<WorldContext, 'tiles' | 'districts'>,
   civ: Pick<Civilization, 'id' | 'era' | 'population'>,
   scanHints?: SupplyChainScanHints
-): SpatialSupplyChainReport {
+): ConnectedSupplyReport {
   const tiles = ctx.tiles;
   const h = tiles.length;
   const w = h > 0 ? tiles[0].length : 0;
@@ -561,6 +561,7 @@ export function evaluateSpatialSupplyChainOracle(
       extractorCount: 0,
       processorCount: 0,
       warehouseAndDepotCount: 0,
+      connectedHubCount: 0,
       rawToFactoryReachPct: 100,
       factoryToRetailReachPct: 100,
       stockoutBuildingCount: 0,
@@ -616,6 +617,7 @@ export function evaluateSpatialSupplyChainOracle(
       extractorCount: 0,
       processorCount: 0,
       warehouseAndDepotCount: 0,
+      connectedHubCount: 0,
       rawToFactoryReachPct: 100,
       factoryToRetailReachPct: 100,
       stockoutBuildingCount: 0,
@@ -861,10 +863,6 @@ export function evaluateSpatialSupplyChainOracle(
     const extractorCount = extractors.length;
     const processorCount = trueProcessors.length + bufferHubs.length;
     const warehouseAndDepotCount = bufferHubs.length;
-    const hasActiveCanalNetwork = canalTileCount > 0;
-    const activeLogisticsUnits =
-      warehouseAndDepotCount + activeSeaportHubCount + (hasActiveCanalNetwork ? 1 : 0);
-    const logisticsHubBonusPct = Math.min(18, activeLogisticsUnits * 6);
 
     const scratchRoads: number[] = [];
     const scratchRail: number[] = [];
@@ -1267,6 +1265,32 @@ export function evaluateSpatialSupplyChainOracle(
       }
     }
 
+    // Only connected warehouses and depots add the civ-wide bonus. With no producer or port at all there is nothing
+    // to be linked to, so there a hub counts when it is on a road, rail or canal.
+    let connectedHubCount = activeBufferHubs.length;
+    if (primaryProducers.length === 0) {
+      connectedHubCount = 0;
+      for (let i = 0; i < activeBufferHubs.length; i++) {
+        collectBuildingRoadAccessIndices(tiles, w, h, activeBufferHubs[i], civId, scratchRoads);
+        collectBuildingLayerAnchors(
+          tiles,
+          w,
+          h,
+          activeBufferHubs[i],
+          civId,
+          activeRail,
+          waterAnchor,
+          scratchRail,
+          scratchWater
+        );
+        if (scratchRoads.length + scratchRail.length + scratchWater.length > 0) connectedHubCount++;
+      }
+    }
+    const hasActiveCanalNetwork = canalTileCount > 0;
+    const activeLogisticsUnits =
+      connectedHubCount + activeSeaportHubCount + (hasActiveCanalNetwork ? 1 : 0);
+    const logisticsHubBonusPct = Math.min(18, activeLogisticsUnits * 6);
+
     const fullSupplySeeds: Tile[] = [...primaryProducers, ...activeBufferHubs];
     if (primaryProducers.length === 0 && activeBufferHubs.length > 0) {
       roadProducersStamp = runRoadOnlyDijkstra(activeBufferHubs);
@@ -1610,6 +1634,7 @@ export function evaluateSpatialSupplyChainOracle(
       extractorCount,
       processorCount,
       warehouseAndDepotCount,
+      connectedHubCount,
       rawToFactoryReachPct,
       factoryToRetailReachPct,
       stockoutBuildingCount,

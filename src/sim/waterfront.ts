@@ -24,6 +24,47 @@ import { getMultiTileSize, isMultiTilePrimary } from './constants.ts';
 import { isNavigableWater } from './maritime.ts';
 import { applySculptBrush, clampBrushRadius, clampBrushStrength } from './terraformBrushes.ts';
 
+/** How far inland the Paint Beach brush lays sand: the same three tiles as `beachBrush` in terraformBrushes.ts. */
+export const SHORE_SAND_REACH = 3;
+
+/** True when water lies within `SHORE_SAND_REACH` tiles of (x, y). */
+function nearWater(tiles: Tile[][], x: number, y: number): boolean {
+  for (let dy = -SHORE_SAND_REACH; dy <= SHORE_SAND_REACH; dy++) {
+    for (let dx = -SHORE_SAND_REACH; dx <= SHORE_SAND_REACH; dx++) {
+      if (Math.hypot(dx, dy) <= SHORE_SAND_REACH && tiles[y + dy]?.[x + dx]?.elevation === 0) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Sand that belongs to a shoreline (painted or natural), as opposed to sand lying inland: any stretch of connected sand
+ * that comes within `SHORE_SAND_REACH` tiles of water. Natural beaches are often much wider than that reach, so the
+ * whole stretch counts, not only the strip beside the water.
+ */
+export function isShoreSand(tiles: Tile[][], x: number, y: number): boolean {
+  if (tiles[y]?.[x]?.terrain !== 'sand') return false;
+  const seen = new Set<number>([y * MAP_SIZE + x]);
+  const queue: number[] = [y * MAP_SIZE + x];
+  // Breadth first, so a tile on a beach finds the water after looking at only its near neighbours.
+  for (let head = 0; head < queue.length; head++) {
+    const cx = queue[head] % MAP_SIZE;
+    const cy = Math.floor(queue[head] / MAP_SIZE);
+    if (nearWater(tiles, cx, cy)) return true;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = cx + dx;
+        const ny = cy + dy;
+        const key = ny * MAP_SIZE + nx;
+        if (seen.has(key) || tiles[ny]?.[nx]?.terrain !== 'sand') continue;
+        seen.add(key);
+        queue.push(key);
+      }
+    }
+  }
+  return false;
+}
+
 /** The pieces the waterfront is built from. */
 export const WATERFRONT_PIECES = ['shore_boardwalk', 'arcade_pier', 'marina_berth', 'yacht_club'] as const;
 export type WaterfrontPieceType = (typeof WATERFRONT_PIECES)[number];

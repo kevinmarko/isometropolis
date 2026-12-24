@@ -833,6 +833,8 @@ export interface AerialTransitLine {
   to: Coord;
   pylons: Coord[];
   cabins: number;
+  /** (saved) Most cabins ever paid for on this line, so putting removed cabins back is free. Absent = the current count. */
+  paidCabins?: number;
   /** (saved) Fare tier for aerial rides (default 'standard'). */
   fareTier?: 'free' | 'standard' | 'premium';
   /** (saved) Paid cabin/consist capacity tier 1..4 (default 1). */
@@ -2519,6 +2521,8 @@ export interface Civilization {
   wasteDisposalRatio?: number;
   /** Power (src/sim/utilities/power.ts): world tick of the last gas-fuel / nuclear-upkeep bill. Saved, so a reload never bills a tick twice. */
   powerBilledTick?: number;
+  /** Supply (src/sim/businessEcosystem.ts): world tick of the last reserve-stockpile feed bill. Saved, so a reload never burns stock twice. */
+  reserveFeedBilledTick?: number;
   /** Grid battery storage (src/sim/cleanTech/storage.ts): stored energy in MWh. Saved with the civ; undefined = 0. */
   gridStorageMwh?: number;
   /** (saved) `ctx.totalTicks` of the last storage step, and the stored MWh before it: evaluateCitySystems can run several times a tick, so a repeat in the same tick must redo the step from this base, never charge twice. */

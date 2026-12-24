@@ -8742,9 +8742,9 @@ export const DEITY_ASPECT_DEFS: Record<DeityAspectId, DeityAspectDef> = {
     favoredWonder: 'solar_colossus',
     summary: 'Accelerates Faith generation, Knowledge research, and rapid monument construction.',
     perks: [
-      'Tier I: +15% Faith & +12% Knowledge & +15% Build Speed',
-      'Tier II: +23% Faith & +18% Knowledge & -20% Solar Colossus cost',
-      'Tier III: +31% Faith & +24% Knowledge & radiant Festival surges',
+      'Tier I: +15% Faith, +12% Knowledge, +15% Build Speed & -20% Solar Colossus cost',
+      'Tier II: +23% Faith, +18% Knowledge & +20% Build Speed',
+      'Tier III: +31% Faith, +24% Knowledge & +25% Build Speed',
     ],
   },
   ocean_sovereign: {
@@ -8756,9 +8756,9 @@ export const DEITY_ASPECT_DEFS: Record<DeityAspectId, DeityAspectDef> = {
     favoredWonder: 'poseidon_harbor',
     summary: 'Supercharges Cargo Seaport exports, Ferry transit speed, and coastal civic vitality.',
     perks: [
-      'Tier I: +22% Seaport Export Gold & +25% Ferry Speed',
-      'Tier II: +32% Seaport Export Gold & -20% Poseidon Harbor cost',
-      'Tier III: +42% Seaport Export Gold & +45% Ferry Speed + +5 Health',
+      'Tier I: +22% Seaport Export Gold, +25% Ferry Speed, +3 Civic Health & -20% Poseidon Grand Harbor cost',
+      'Tier II: +32% Seaport Export Gold, +35% Ferry Speed & +4 Civic Health',
+      'Tier III: +42% Seaport Export Gold, +45% Ferry Speed & +5 Civic Health',
     ],
   },
   forge_titan: {
@@ -8770,9 +8770,9 @@ export const DEITY_ASPECT_DEFS: Record<DeityAspectId, DeityAspectDef> = {
     favoredWonder: 'titan_foundry',
     summary: 'Boosts industrial Goods production, fortification resilience, and martial prowess.',
     perks: [
-      'Tier I: +16% Goods Output & +15% Fort HP & +12% Combat Attack',
-      'Tier II: +24% Goods Output & +23% Fort HP & -20% Titan Foundry cost',
-      'Tier III: +32% Goods Output & +31% Fort HP & +24% Combat Attack',
+      'Tier I: +16% Goods Output, +15% Fort HP, +12% Combat Attack & -20% Titan Forge-Pantheon cost',
+      'Tier II: +24% Goods Output, +23% Fort HP & +18% Combat Attack',
+      'Tier III: +32% Goods Output, +31% Fort HP & +24% Combat Attack',
     ],
   },
   verdant_shepherd: {
@@ -8782,11 +8782,11 @@ export const DEITY_ASPECT_DEFS: Record<DeityAspectId, DeityAspectDef> = {
     icon: '🌿',
     color: '#34d399',
     favoredWonder: 'world_tree_sanctum',
-    summary: 'Multiplies farm harvests, scrubs industrial smog, and elevates population growth & Health.',
+    summary: 'Multiplies farm harvests, eases the harm smog does to health, and elevates population growth & Health.',
     perks: [
-      'Tier I: +18% Harvest & +25% Smog Scrub & +6 Civic Health',
-      'Tier II: +26% Harvest & +14% Pop Growth & -20% World-Tree cost',
-      'Tier III: +34% Harvest & +45% Smog Scrub & +10 Civic Health',
+      'Tier I: +18% Harvest, +14% Pop Growth, smog harms health 20% less, +6 Civic Health & -20% World-Tree Sanctum cost',
+      'Tier II: +26% Harvest, +20% Pop Growth, smog harms health 26% less & +8 Civic Health',
+      'Tier III: +34% Harvest, +26% Pop Growth, smog harms health 31% less & +10 Civic Health',
     ],
   },
 };

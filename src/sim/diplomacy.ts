@@ -6,6 +6,7 @@ import type {
   RegionalBidKind,
   RegionalCompetitionProfile,
   Tile,
+  TradeRoute,
   WorldContext,
 } from '../types.ts';
 import type { CitySystemsReport } from './citySystems.ts';
@@ -407,6 +408,48 @@ export function getBilateralTradeMultiplier(
   return Number(mult.toFixed(3));
 }
 
+/**
+ * The one Carbon Tariff rule, in percent of a route's gold. `imposerBonusPct` is what the city levying the tariff
+ * collects (only from a rival that emits more than it does); `targetCutPct` is what the tariffed city loses from its
+ * own share. A rival with no net emissions is not affected.
+ */
+export function carbonTariffEffect(
+  imposerNet: number,
+  targetNet: number
+): { imposerBonusPct: number; targetCutPct: number } {
+  if (!(targetNet > 0)) return { imposerBonusPct: 0, targetCutPct: 0 };
+  return {
+    imposerBonusPct: imposerNet < targetNet ? Math.min(25, targetNet * 3) : 0,
+    targetCutPct: Math.min(35, targetNet * 5),
+  };
+}
+
+/**
+ * Gold per tick `civId` earns from `route`, Carbon Tariffs included: the sender keeps the whole route, the receiver
+ * 65%. The world tick and the economy panel both use this.
+ */
+export function tradeRouteGoldFor(
+  ctx: Pick<WorldContext, 'getCiv' | 'seaLevelReport'>,
+  route: TradeRoute,
+  civId: number
+): number {
+  if (!route.active) return 0;
+  const sends = route.fromCivId === civId;
+  if (!sends && route.toCivId !== civId) return 0;
+  if (route.fromCivId === route.toCivId) return route.goldPerTick;
+  const otherId = sends ? route.toCivId : route.fromCivId;
+  const myNet = ctx.seaLevelReport?.byCiv?.[civId]?.netCarbonPerTick ?? 0;
+  const otherNet = ctx.seaLevelReport?.byCiv?.[otherId]?.netCarbonPerTick ?? 0;
+  let gold = sends ? route.goldPerTick : route.goldPerTick * 0.65;
+  if (ctx.getCiv(otherId)?.diplomacyStandings?.[civId]?.carbonTariffActive) {
+    gold *= 1 - carbonTariffEffect(otherNet, myNet).targetCutPct / 100;
+  }
+  if (ctx.getCiv(civId)?.diplomacyStandings?.[otherId]?.carbonTariffActive) {
+    gold += (route.goldPerTick * carbonTariffEffect(myNet, otherNet).imposerBonusPct) / 100;
+  }
+  return gold;
+}
+
 export const TOURISM_CAMPAIGN_GOLD_COST = 45;
 export const TOURISM_CAMPAIGN_FAITH_COST = 15;
 export const TOURISM_CAMPAIGN_TICKS = 8;
@@ -589,6 +632,9 @@ export function toggleCarbonTariffBetween(
   if (!actor.diplomacyStandings) actor.diplomacyStandings = {};
   const stAB = getStandingWith(actor, target.id);
   const nextActive = !Boolean(stAB.carbonTariffActive);
+  if (nextActive && (actor.relations[target.id] === 'war' || target.relations[actor.id] === 'war')) {
+    return { ok: false, active: false, message: `Cannot levy a Carbon Tariff on ${target.name} during war.` };
+  }
   actor.diplomacyStandings[target.id] = { ...stAB, carbonTariffActive: nextActive };
   const targetNet = ctx.seaLevelReport?.byCiv?.[target.id]?.netCarbonPerTick ?? 0;
   if (nextActive) {

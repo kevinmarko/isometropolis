@@ -56,6 +56,9 @@ export class CoasterDesignerModal {
   private readonly trackColorInput: HTMLInputElement | null;
   private readonly supportColorInput: HTMLInputElement | null;
   private readonly trainColorInput: HTMLInputElement | null;
+  /** The price (or the reason it is locked), beside Place Coaster. */
+  private priceEl: HTMLElement | null = null;
+  private placeTitle = '';
 
   private design: CustomCoasterDesign = { ...DEFAULT_CUSTOM_COASTER };
   private targetCoord: Coord | null = null;
@@ -85,7 +88,33 @@ export class CoasterDesignerModal {
     this.supportColorInput = document.getElementById('cd-support-color') as HTMLInputElement | null;
     this.trainColorInput = document.getElementById('cd-train-color') as HTMLInputElement | null;
 
+    if (this.placeBtn?.parentElement) {
+      this.priceEl = document.createElement('span');
+      this.priceEl.id = 'cd-price';
+      this.priceEl.className = 'insp-k';
+      this.placeBtn.parentElement.insertBefore(this.priceEl, this.placeBtn);
+      this.placeTitle = this.placeBtn.title;
+    }
+
     this.bindEvents();
+  }
+
+  /** Keeps the price line and the Place button in step with the city, which keeps earning while the dialog is open. */
+  private syncPrice(): void {
+    if (!this.priceEl || !this.placeBtn) return;
+    const q = this.host.getState().customCoasterQuote();
+    let text: string;
+    if (q.lockedReason) {
+      text = `🔒 ${q.lockedReason}`;
+    } else if (q.woodCost + q.stoneCost + q.goldCost === 0) {
+      text = 'Free to place';
+    } else {
+      text = `Costs ${q.woodCost}🪵 ${q.stoneCost}🪨 ${q.goldCost}🪙${q.affordable ? '' : ' · not enough in your stores yet'}`;
+    }
+    if (this.priceEl.textContent === text) return;
+    this.priceEl.textContent = text;
+    this.placeBtn.disabled = q.lockedReason !== null;
+    this.placeBtn.title = q.lockedReason ?? this.placeTitle;
   }
 
   public open(targetCoord?: Coord | null, initialDesign?: Partial<CustomCoasterDesign> | null): void {
@@ -302,6 +331,12 @@ export class CoasterDesignerModal {
 
     // Place new custom 4x4 coaster on map button
     this.placeBtn?.addEventListener('click', () => {
+      const locked = this.host.getState().customCoasterQuote().lockedReason;
+      if (locked) {
+        this.setStatus(locked);
+        this.host.playAlert();
+        return;
+      }
       const clean = normalizeCustomCoasterDesign(this.design);
       this.host.playClick();
       this.close();
@@ -332,6 +367,7 @@ export class CoasterDesignerModal {
 
   private syncControls(): void {
     if (!this.dialog) return;
+    this.syncPrice();
     const d = this.design;
     if (this.nameInput && document.activeElement !== this.nameInput) {
       this.nameInput.value = d.name;
@@ -407,6 +443,7 @@ export class CoasterDesignerModal {
         this.yaw += dt * 0.28;
       }
       this.renderPreview();
+      this.syncPrice();
       if (this.dialog?.open) {
         this.rafId = requestAnimationFrame(tick);
       } else {

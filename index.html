@@ -215,7 +215,7 @@
         <aside class="left-dock" aria-label="Tool categories and powers">
           <div id="build-toolbar" class="icon-rail-shell">
             <nav class="icon-rail" aria-label="Build categories">
-              <button type="button" id="rail-btn-search" class="rail-btn rail-search-btn" popovertarget="flyout-search" style="--rail-anchor:--ra-search" title="Quick Tool Finder — Search all 181 tools (Ctrl/⌘+K)">
+              <button type="button" id="rail-btn-search" class="rail-btn rail-search-btn" popovertarget="flyout-search" style="--rail-anchor:--ra-search" title="Quick Tool Finder — Search all tools (Ctrl/⌘+K)">
                 <span class="rail-ico" aria-hidden="true">🔎</span>
                 <span class="rail-lbl">Find</span>
               </button>
@@ -259,7 +259,7 @@
                 <span>🔎 Quick Tool Finder</span>
                 <button type="button" class="close-x" popovertarget="flyout-search" popovertargetaction="hide" aria-label="Close Quick Tool Finder">✕</button>
               </div>
-              <label for="tool-quick-search" class="visually-hidden">Search all 181 tools</label>
+              <label for="tool-quick-search" class="visually-hidden">Search all tools</label>
               <input
                 id="tool-quick-search"
                 type="search"
@@ -267,8 +267,12 @@
                 placeholder="Search bridge, subway, power, wonder…"
                 autocomplete="off"
                 spellcheck="false"
+                role="combobox"
+                aria-expanded="false"
+                aria-controls="tool-search-results"
+                aria-autocomplete="list"
               />
-              <div id="tool-search-results" class="tool-search-results" role="region" aria-label="Matching tools"></div>
+              <div id="tool-search-results" class="tool-search-results" role="listbox" aria-label="Matching tools" tabindex="-1"></div>
             </div>
 
             <!-- Flyout 1: Inspect, Squad & Demolish -->

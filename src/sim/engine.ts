@@ -194,9 +194,9 @@ import {
   canTriggerStreetFestival,
   computeStreetFestivalBonuses,
   evaluateDeityPerkTier,
-  getAspectMiracleBonus,
   getDeityModifiers,
   getMegaWonderUnlockStatus,
+  miracleFaithCost,
 } from './pantheon.ts';
 import { getToolMinEra } from './smartTools.ts';
 import {
@@ -453,6 +453,9 @@ import {
   stampElRailDeckTile,
   viaductBlocks,
 } from './elRailPlacement.ts';
+
+/** Gold for one aerial cabin above the most ever paid for on its line. */
+const AERIAL_CABIN_GOLD = 12;
 
 /** Infrastructure and key transport/extractor structures that drag-zoning leaves standing rather than paving over. */
 const ZONE_PROTECTED_INFRASTRUCTURE: ReadonlySet<StructureType> = new Set<StructureType>([
@@ -1529,6 +1532,32 @@ export class WorldState implements WorldContext {
 
   private computeDeityPerkTier(civ: Civilization): number {
     return evaluateDeityPerkTier(this, civ).tier;
+  }
+
+  /** One chronicle line and a pulse over the capital when the world tick lifts a civ's Patron to a new tier. */
+  private announcePatronTierUp(civ: Civilization, before: { aspect: DeityAspectId; tier: number } | undefined): void {
+    const tier = civ.deityPerkTier ?? 1;
+    // A Patron chosen (or changed) part-way through the tick was already announced by the consecration
+    if (!before || before.aspect !== civ.deityAspect || tier <= before.tier) return;
+    const def = DEITY_ASPECT_DEFS[before.aspect];
+    const numeral = tier >= 3 ? 'III' : 'II';
+    const perks = def.perks[Math.min(tier, 3) - 1].replace(/^Tier I+: /, '');
+    if (civ.capital) {
+      this.spawnEffect({
+        type: 'banner_pulse',
+        x: civ.capital.x + 0.5,
+        y: civ.capital.y + 0.5,
+        timer: 1.2,
+        maxTimer: 1.2,
+        color: def.color,
+        label: `${def.icon} Patron Tier ${numeral}!`,
+      });
+    }
+    this.addChronicle(
+      `${civ.name}'s Patron ${def.icon} ${def.name} rose to Tier ${numeral}: ${perks}.`,
+      'good',
+      civ.capital ?? undefined
+    );
   }
 
   private syncChosenPantheonState(): void {
@@ -3754,6 +3783,35 @@ export class WorldState implements WorldContext {
     return { ok: true, origin: { x: ox, y: oy }, design };
   }
 
+  /** The toolbar's age rule for coasters, which the Coaster Designer follows too. */
+  private coasterAgeRefusal(civ: Civilization): string | null {
+    const def = STRUCTURE_DEFS.roller_coaster;
+    if (this.infiniteMana || civ.era >= def.minEra) return null;
+    return `Reach ${ERA_DEFS[def.minEra].name} (or enable Inf. Mana) for ${def.label}.`;
+  }
+
+  /** What the Coaster Designer's Place button will charge the chosen city, and why it cannot be used yet. */
+  public customCoasterQuote(): {
+    woodCost: number;
+    stoneCost: number;
+    goldCost: number;
+    lockedReason: string | null;
+    affordable: boolean;
+  } {
+    const def = STRUCTURE_DEFS.roller_coaster;
+    const civ = this.getChosenCiv();
+    const woodCost = this.infiniteMana ? 0 : def.woodCost;
+    const stoneCost = this.infiniteMana ? 0 : def.stoneCost;
+    const goldCost = this.infiniteMana ? 0 : def.goldCost;
+    return {
+      woodCost,
+      stoneCost,
+      goldCost,
+      lockedReason: this.coasterAgeRefusal(civ),
+      affordable: civ.wood >= woodCost && civ.stone >= stoneCost && civ.gold >= goldCost,
+    };
+  }
+
   /** Validates whether a 4x4 Custom 3D Roller Coaster can be built at top-left `(ox, oy)` for `civId`. */
   public validateCustomCoasterPlacement(
     civId: number,
@@ -3777,6 +3835,8 @@ export class WorldState implements WorldContext {
     if (ox < 1 || oy < 1 || ox + dim >= MAP_SIZE - 1 || oy + dim >= MAP_SIZE - 1) {
       return { ok: false, reason: 'Stay inside the playable map border.', padElev: 1, woodCost, stoneCost, goldCost };
     }
+    const ageRefusal = this.coasterAgeRefusal(civ);
+    if (ageRefusal) return { ok: false, reason: ageRefusal, padElev: 1, woodCost, stoneCost, goldCost };
     if (!this.infiniteMana && (civ.wood < woodCost || civ.stone < stoneCost || civ.gold < goldCost)) {
       return {
         ok: false,
@@ -5014,6 +5074,7 @@ export class WorldState implements WorldContext {
       >
     >
   ): boolean {
+    this.finishWorldTick(); // never edit a world whose macro tick is half done
     const line = this.transitLines.find((l) => l.id === lineId);
     if (!line) return false;
     if (patch.name !== undefined) {
@@ -5066,6 +5127,7 @@ export class WorldState implements WorldContext {
   }
 
   public cycleTransitLineSchedule(lineId: string): TransitScheduleMode | null {
+    this.finishWorldTick();
     const line = this.transitLines.find((l) => l.id === lineId);
     if (!line) return null;
     const cur = line.schedule ?? 'all_day';
@@ -5078,6 +5140,7 @@ export class WorldState implements WorldContext {
   }
 
   public deleteTransitLine(lineId: string): boolean {
+    this.finishWorldTick();
     const before = this.transitLines.length;
     this.transitLines = this.transitLines.filter((l) => l.id !== lineId);
     if (this.transitLines.length === before) return false;
@@ -5092,10 +5155,17 @@ export class WorldState implements WorldContext {
     return true;
   }
 
+  /** Gold to run `cabins` cabins on this line: only cabins above the most ever paid for cost anything. */
+  public aerialCabinCost(line: Pick<AerialTransitLine, 'cabins' | 'paidCabins'>, cabins: number): number {
+    const paid = Math.max(line.paidCabins ?? line.cabins, line.cabins);
+    return this.infiniteMana ? 0 : Math.max(0, cabins - paid) * AERIAL_CABIN_GOLD;
+  }
+
   public updateAerialLine(
     lineId: string,
     patch: Partial<Pick<AerialTransitLine, 'name' | 'color' | 'cabins' | 'fareTier' | 'capacityLevel'>>
   ): boolean {
+    this.finishWorldTick();
     const line = this.aerialLines.find((l) => l.id === lineId);
     if (!line) return false;
     const spec = AERIAL_MODE_SPECS[line.kind] ?? AERIAL_MODE_SPECS.gondola;
@@ -5107,9 +5177,9 @@ export class WorldState implements WorldContext {
     }
     if (patch.cabins !== undefined && Number.isFinite(patch.cabins)) {
       const nextCabins = Math.max(spec.minCabins, Math.min(spec.maxCabins, Math.round(patch.cabins)));
-      if (nextCabins > line.cabins && !this.infiniteMana) {
-        const added = nextCabins - line.cabins;
-        const addCost = added * 12;
+      const addCost = this.aerialCabinCost(line, nextCabins);
+      if (addCost > 0) {
+        const added = addCost / AERIAL_CABIN_GOLD;
         const chosen = this.getChosenCiv();
         if (chosen.gold < addCost) {
           this.addChronicle(`Need ${addCost}🪙 to add ${added} aerial cabin${added > 1 ? 's' : ''}.`, 'warn', line.from);
@@ -5117,6 +5187,7 @@ export class WorldState implements WorldContext {
         }
         chosen.gold -= addCost;
       }
+      line.paidCabins = Math.max(line.paidCabins ?? line.cabins, line.cabins, nextCabins);
       line.cabins = nextCabins;
     }
     if (patch.capacityLevel !== undefined && Number.isFinite(patch.capacityLevel)) {
@@ -5163,13 +5234,43 @@ export class WorldState implements WorldContext {
     return { ok: true, level: nextLv, cost };
   }
 
-  public deleteAerialLine(lineId: string): boolean {
-    const before = this.aerialLines.length;
-    this.aerialLines = this.aerialLines.filter((l) => l.id !== lineId);
-    if (this.aerialLines.length === before) return false;
+  /**
+   * Takes a line down as one undo step. Its stations stay for a new line unless `removeStations` is set, which also
+   * demolishes the ones no other line uses.
+   */
+  public deleteAerialLine(lineId: string, opts: { removeStations?: boolean } = {}): boolean {
+    this.finishWorldTick(); // never record or edit a world whose macro tick is half done
+    const line = this.aerialLines.find((l) => l.id === lineId);
+    if (!line) return false;
+    const { result: demolished } = this.runAsOneEdit(`Remove ${line.name ?? 'aerial line'}`, () => {
+      this.aerialLines = this.aerialLines.filter((l) => l.id !== lineId);
+      return opts.removeStations ? this.demolishUnusedAerialStations(line) : 0;
+    });
     this.aerialLinesVersion++;
+    if (demolished > 0) recalculateTerritories(this);
     evaluateCitySystems(this, { reuseBorders: true });
+    if (demolished > 0) this.recalculatePopAndCap();
     return true;
+  }
+
+  /** Demolishes the end stations of a removed line that no remaining line stops at; returns how many went. */
+  private demolishUnusedAerialStations(line: AerialTransitLine): number {
+    const lotKey = (c: Coord): string => {
+      const lot = this.tiles[c.y]?.[c.x]?.multiTileOrigin ?? c;
+      return `${lot.x},${lot.y}`;
+    };
+    const inUse = new Set(this.aerialLines.flatMap((l) => [lotKey(l.from), lotKey(l.to)]));
+    let demolished = 0;
+    for (const end of [line.from, line.to]) {
+      const t = this.tiles[end.y]?.[end.x];
+      if (!t || t.ownerCivId !== line.ownerCivId || inUse.has(lotKey(end))) continue;
+      if (t.structure !== 'gondola_station' && t.structure !== 'funicular_station') continue;
+      this.destroyStructureAt(end.x, end.y);
+      this.markTileDirty(end.x, end.y);
+      stampPlayerCleared(this, end.x, end.y);
+      demolished++;
+    }
+    return demolished;
   }
 
   public planCorridor(req: Omit<CorridorDragRequest, 'roadStyle' | 'bridgeKind' | 'autoApproveTunnels'> & Partial<Pick<CorridorDragRequest, 'roadStyle' | 'bridgeKind' | 'autoApproveTunnels'>>): CorridorDragPlan {
@@ -5741,6 +5842,10 @@ export class WorldState implements WorldContext {
     this.pendingCitySystemsSync = false;
     this.totalTicks++;
     this.advanceCalendars();
+    // Patron tiers as the tick starts, so a rise during it can be announced once
+    const patronsBefore = new Map(
+      this.civs.flatMap((c) => (c.deityAspect ? [[c.id, { aspect: c.deityAspect, tier: c.deityPerkTier ?? 1 }] as const] : []))
+    );
 
     const chosenPre = this.getChosenCiv();
     const chosenDeityMods = getDeityModifiers(
@@ -5789,10 +5894,8 @@ export class WorldState implements WorldContext {
       if ((civ.concessionCleanAirLockTicks ?? 0) > 0) {
         civ.concessionCleanAirLockTicks = Math.max(0, (civ.concessionCleanAirLockTicks ?? 0) - 1);
       }
-      if (civ.deityAspect) {
-        const tier = this.computeDeityPerkTier(civ);
-        civ.deityPerkTier = Math.max(civ.deityPerkTier ?? 1, tier);
-      }
+      // The civ pass above already re-checked the tier; here it is only announced
+      this.announcePatronTierUp(civ, patronsBefore.get(civ.id));
       civ.deitySwitchCooldown = Math.max(0, (civ.deitySwitchCooldown ?? 0) - 1);
       if ((civ.festivalTimer ?? 0) > 0) {
         civ.health = clamp(civ.health + 1, 0, 100);
@@ -6794,7 +6897,11 @@ export class WorldState implements WorldContext {
       def.category === 'wrath' ||
       tool === 'rally_banner'
     ) {
-      let faith = def.faithCost;
+      // Miracles cost what the Patron discount makes them cost; terraforming is never discounted
+      let faith =
+        def.category === 'blessing' || def.category === 'wrath'
+          ? miracleFaithCost(this.getChosenCiv(), tool)
+          : def.faithCost;
       if (tool === 'summon_avatar') {
         const chosen = this.getChosenCiv();
         const activeAvatar = this.units.find(
@@ -7757,6 +7864,8 @@ export class WorldState implements WorldContext {
    * structure has no service radius (and is not a waste site), so ordinary buildings keep their plain label.
    */
   private lotScaleSuffix(st: StructureType, mw: number, mh: number): string {
+    // Deathcare serves the whole city by its plots and hearses, not an area, so there is no radius to promise
+    if (st === 'cemetery' || st === 'crematorium') return '';
     const chosen = this.getChosenCiv();
     const probe = {
       structure: st,
@@ -11155,8 +11264,7 @@ export class WorldState implements WorldContext {
     }
 
     if (def.category === 'blessing' || def.category === 'wrath') {
-      const aspectBonus = getAspectMiracleBonus(chosen.deityAspect, chosen.deityPerkTier ?? 1, tool);
-      let cost = Math.max(1, Math.round(def.faithCost * aspectBonus.faithCostMult));
+      let cost = miracleFaithCost(chosen, tool);
       if (tool === 'summon_avatar') {
         const existingAvatar = this.units.find((u) => u.civId === chosen.id && u.role === 'avatar' && u.hp > 0);
         if (existingAvatar) cost = 0;
@@ -13561,7 +13669,7 @@ export class WorldState implements WorldContext {
     this.aerialLines = Array.isArray(snap.aerialLines)
       ? snap.aerialLines
           .filter((al) => al && typeof al.id === 'string' && al.from && al.to)
-          .map((al) => {
+          .map(({ paidCabins, ...al }) => {
             const kind = (al.kind === 'cable_car' || al.kind === 'funicular' ? al.kind : 'gondola') as AerialLineKind;
             const spec = AERIAL_MODE_SPECS[kind] ?? AERIAL_MODE_SPECS.gondola;
             const cabins =
@@ -13583,6 +13691,10 @@ export class WorldState implements WorldContext {
               kind,
               color,
               cabins,
+              // Absent in older saves, which means "what the line has now"
+              ...(typeof paidCabins === 'number' && Number.isFinite(paidCabins)
+                ? { paidCabins: Math.max(cabins, Math.min(spec.maxCabins, Math.round(paidCabins))) }
+                : {}),
               fareTier,
               capacityLevel: capLv,
               from: { x: al.from.x, y: al.from.y },

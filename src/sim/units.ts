@@ -11,6 +11,7 @@ import {
   isCombatUnitRole,
   isMegaWonder,
   isMultiTile,
+  isMultiTilePrimary,
   isMunicipalVehicleRole,
   isViaductStation,
   eraWeight,
@@ -36,7 +37,7 @@ import { isNonHostileRelation } from './regional.ts';
 import { getSeasonalModifiers } from './seasons.ts';
 import { StructureCensus, getRealtimeStructureCensus } from './structureCensus.ts';
 import { noteElementsTile } from './elements.ts';
-import { hasDeathcareRoadAccess } from './deathcare.ts';
+import { cemeteryLotCapacity, hasDeathcareRoadAccess, isHearseHome } from './deathcare.ts';
 import { excavateRuinsTile } from './tourism.ts';
 import { isNightlifeVenue } from './nightlife.ts';
 import { isReservedDeposit } from './mineSites.ts';
@@ -4238,6 +4239,11 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
                 excavateRuinsTile(ctx, civ, site);
               }
               site.ownerCivId = civ.id;
+              // Tents do not stay on land that changes hands.
+              if (site.hasEncampment) {
+                site.hasEncampment = undefined;
+                ctx.markTileDirty?.(site.x, site.y);
+              }
               if ((site.structure === 'none' || site.structure === 'ruins') && !isElevatedDeckOverhead(site, ctx.tiles)) {
                 const shrineDef = STRUCTURE_DEFS.shrine;
                 site.ruinArtifactSeed = undefined;
@@ -4927,20 +4933,10 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
     }
 
     if (u.role === 'hearse') {
-      const isValidHearseHome = (t: Tile | undefined): boolean => {
-        if (!t || t.ownerCivId !== civ.id || t.buildProgress < 100) return false;
-        if (t.structure === 'cemetery') {
-          if (t.cemeteryConsecrated) return false;
-          const cap = 400 * Math.max(1, Math.min(4, Math.round(t.level || 1)));
-          return Boolean(t.cemeteryTransferring) || (t.cemeteryUsed ?? 0) < cap;
-        }
-        if (t.structure === 'crematorium') return Boolean(t.powered && t.watered);
-        return false;
-      };
       let homeTile = ctx.tiles[u.homeY]?.[u.homeX];
-      if (!isValidHearseHome(homeTile)) {
+      if (!isHearseHome(homeTile, civ.id)) {
         const replacement = throttledScan(u, SCAN_STRUCTURE, 40, () =>
-          findNearestTile(ctx.tiles, u.x, u.y, 40, (t) => isValidHearseHome(t))
+          findNearestTile(ctx.tiles, u.x, u.y, 40, (t) => isHearseHome(t, civ.id))
         );
         if (replacement) {
           u.homeX = replacement.x;
@@ -4964,7 +4960,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
               !homeTile.cemeteryConsecrated &&
               !homeTile.cemeteryTransferring
             ) {
-              const cap = 400 * Math.max(1, Math.min(4, Math.round(homeTile.level || 1)));
+              const cap = cemeteryLotCapacity(homeTile);
               const used = homeTile.cemeteryUsed ?? 0;
               const room = Math.max(0, cap - used);
               const accepted = Math.min(u.carryAmount, room);
@@ -5006,7 +5002,8 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
                     t.structure === 'cemetery' &&
                     Boolean(t.cemeteryTransferring) &&
                     !t.cemeteryConsecrated &&
-                    (t.cemeteryUsed ?? 0) > 0
+                    (t.cemeteryUsed ?? 0) > 0 &&
+                    isMultiTilePrimary(t)
                 )
               );
         // Use SCAN_STRUCTURE for opCrem so an unpowered/distant crematorium miss (r=28)
@@ -5126,7 +5123,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
         if (u.hearseTask === 'transfer' && u.hearseDestX !== undefined && u.hearseDestY !== undefined) {
           const srcCem = ctx.tiles[u.hearseDestY]?.[u.hearseDestX];
           if (srcCem && srcCem.structure === 'cemetery' && srcCem.cemeteryTransferring && (srcCem.cemeteryUsed ?? 0) > 0) {
-            const cap = 400 * Math.max(1, Math.min(4, Math.round(srcCem.level || 1)));
+            const cap = cemeteryLotCapacity(srcCem);
             const prevUsed = srcCem.cemeteryUsed ?? 0;
             const drained = Math.min(2, prevUsed);
             const nextUsed = Math.max(0, prevUsed - drained);

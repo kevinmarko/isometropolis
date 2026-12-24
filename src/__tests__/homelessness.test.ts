@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TerrainMeshCache } from '../render/terrainMesh.ts';
+import { recalculateTerritories, stepCivilizationsTick } from '../sim/civAi.ts';
 import { STRUCTURE_DEFS, TOOL_DEFS } from '../sim/constants.ts';
 import { encampmentDesirabilityPenalty } from '../sim/homelessness.ts';
 import { WorldState } from '../sim/engine.ts';
@@ -8,6 +9,8 @@ import {
   homelessnessHappinessPenalty,
   stepHomelessnessTick,
 } from '../sim/homelessness.ts';
+import { annexVassal, handleStructureDefeatedInCombat } from '../sim/warfare.ts';
+import type { Tile } from '../types.ts';
 import { build, countDegenerate, findCoplanarOverlaps, maxEmis, OX, OY, place, resetPatch, resetTile } from './helpers/render3dProbe.ts';
 
 describe('Housing Affordability & Homelessness', () => {
@@ -172,5 +175,135 @@ describe('Housing Affordability & Homelessness', () => {
     expect(burningPark.hasEncampment).toBeUndefined();
     expect(floodedPark.hasEncampment).toBeUndefined();
     expect(cleanPark.hasEncampment).toBe(true);
+  });
+});
+
+/** Clear a strip of ground for `civId`; returns a tile getter. */
+function strip(w: WorldState, civId: number): (x: number, y?: number) => Tile {
+  for (let y = 56; y <= 64; y++) {
+    for (let x = 50; x <= 85; x++) {
+      const t = w.tiles[y][x];
+      t.terrain = 'grass';
+      t.elevation = 1;
+      t.ownerCivId = civId;
+      t.structure = 'none';
+      t.zone = 'none';
+      t.multiTileOrigin = null;
+      t.multiTileSize = null;
+    }
+  }
+  return (x, y = 60) => w.tiles[y][x];
+}
+
+function parkCamp(t: Tile): Tile {
+  t.structure = 'park';
+  t.buildProgress = 100;
+  t.hasEncampment = true;
+  return t;
+}
+
+function lotCamp(t: Tile): Tile {
+  t.structure = 'none';
+  t.zone = 'residential';
+  t.hasEncampment = true;
+  return t;
+}
+
+function townHall(t: Tile): void {
+  t.structure = 'town_hall';
+  t.buildProgress = 100;
+  t.hp = 1;
+  t.maxHp = 400;
+}
+
+describe('tents do not stay on land that changes hands', () => {
+  function war() {
+    const w = new WorldState();
+    const attacker = w.getChosenCiv();
+    const defender = w.civs.find((c) => c.id !== attacker.id && c.isAlive)!;
+    const at = strip(w, defender.id);
+    townHall(at(60));
+    return { w, attacker, defender, at };
+  }
+
+  it('tents vanish from annexed land', () => {
+    const { w, attacker, defender, at } = war();
+    attacker.doctrine = 'balanced'; // the defender keeps its other hall, so only the neighbourhood is annexed
+    const park = parkCamp(at(63));
+    const lot = lotCamp(at(57));
+    const outside = parkCamp(at(78));
+
+    handleStructureDefeatedInCombat(w, 60, 60, attacker.id);
+
+    expect(park.ownerCivId).toBe(attacker.id);
+    expect(lot.ownerCivId).toBe(attacker.id);
+    expect(park.hasEncampment).toBeUndefined();
+    expect(lot.hasEncampment).toBeUndefined();
+    expect(outside.ownerCivId).toBe(defender.id);
+    expect(outside.hasEncampment).toBe(true);
+  });
+
+  it('tents vanish from a fallen realm after its last hall is taken', () => {
+    const { w, attacker, defender, at } = war();
+    attacker.doctrine = 'conquest';
+    for (const row of w.tiles) {
+      for (const t of row) {
+        if (t.ownerCivId === defender.id && t.structure === 'town_hall' && (t.x !== 60 || t.y !== 60)) t.structure = 'none';
+      }
+    }
+    const far = parkCamp(at(80));
+
+    handleStructureDefeatedInCombat(w, 60, 60, attacker.id);
+
+    expect(defender.isAlive).toBe(false);
+    expect(far.ownerCivId).not.toBe(defender.id);
+    expect(far.hasEncampment).toBeUndefined();
+  });
+
+  it('tents vanish from an annexed vassal', () => {
+    const { w, attacker, defender, at } = war();
+    defender.vassalOf = attacker.id;
+    const park = parkCamp(at(63));
+
+    expect(annexVassal(w, attacker.id, defender.id).ok).toBe(true);
+
+    expect(park.ownerCivId).toBe(attacker.id);
+    expect(park.hasEncampment).toBeUndefined();
+  });
+
+  it('tents vanish from land left unowned', () => {
+    const { w, defender, at } = war();
+    defender.isAlive = false;
+    const park = parkCamp(at(63));
+    const lot = lotCamp(at(57));
+    // Already unowned (a camp left behind in an older save).
+    const stray = lotCamp(at(70));
+    stray.zone = 'none';
+    stray.ownerCivId = null;
+
+    recalculateTerritories(w);
+
+    expect([park.ownerCivId, lot.ownerCivId]).toEqual([null, null]);
+    expect([park.hasEncampment, lot.hasEncampment, stray.hasEncampment]).toEqual([undefined, undefined, undefined]);
+  });
+
+  it('tents vanish when a realm with no hall gives up its land', () => {
+    const { w, defender, at } = war();
+    at(60).structure = 'none';
+    for (const row of w.tiles) {
+      for (const t of row) {
+        if (t.ownerCivId === defender.id && t.structure === 'town_hall') t.structure = 'none';
+      }
+    }
+    const park = parkCamp(at(63));
+    // Big and crowded enough that its own homelessness pass keeps the camp up to the moment it falls.
+    defender.population = 400;
+    defender.housingCap = 100;
+    defender.homelessCount = 300;
+
+    stepCivilizationsTick(w);
+
+    expect(park.ownerCivId).not.toBe(defender.id);
+    expect(park.hasEncampment).toBeUndefined();
   });
 });

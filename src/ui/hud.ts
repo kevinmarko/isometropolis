@@ -84,6 +84,7 @@ import {
   getMegaWonderUnlockStatus,
   isMegaWonder,
   type MegaWonderId,
+  miracleFaithCost,
 } from '../sim/pantheon.ts';
 import { getNightModifiers, getSeasonalModifiers } from '../sim/seasons.ts';
 import { formatGameDate } from '../sim/calendar.ts';
@@ -106,21 +107,20 @@ import {
   powerSourceCapacityMw,
 } from '../sim/utilities/power.ts';
 import { renderTrendsPanel, trendsKey } from './chronicleDashboard.ts';
-import { paintTimelapseCanvas, renderTimelapsePanelHtml, timelapseKey } from './timelapseView.ts';
+import { TimelapsePlayer } from './timelapsePlayer.ts';
 import { cemeteryLotCapacity, hasDeathcareRoadAccess } from '../sim/deathcare.ts';
-import { hasShelterUtilityAccess, shelterLotCapacity } from '../sim/homelessness.ts';
+import { hasShelterUtilityAccess, homelessnessRemedy, shelterLotCapacity } from '../sim/homelessness.ts';
 import { getDepartmentBudgetMult } from '../sim/constants.ts';
 import { citizenFeedKey, renderCitizenFeedHtml } from './citizenFeedView.ts';
 import { generateCitizenFeed } from '../sim/citizenFeed.ts';
 import { isCoastalLowlandTile, isTileProtectedFromSeaLevel } from '../sim/seaLevel.ts';
 import { isCrisisEnabled } from '../sim/crisisSettings.ts';
 import {
-  SMART_CATEGORIES,
   getSmartCategoryForTool,
   getToolMinEra,
   recommendSmartToolForTile,
-  searchTools,
 } from '../sim/smartTools.ts';
+import { ToolPalette, isPaletteBlockedByScreen } from './toolPalette.ts';
 import { getEffectiveMilitaryStance } from '../sim/units.ts';
 import { isCoalMineToolVisible, isOilToolVisible, isWorkingRefinery } from '../sim/mineSites.ts';
 import { coalChipView, coalInspectorText, coalStockKey, displayedGoldRate, goldLedgerHtml, goldRateTooltip } from './coalDisplay.ts';
@@ -509,10 +509,12 @@ export class HudView {
   private lastCitizenPulseCountText = '';
   private chronicleTab: 'log' | 'trends' | 'timelapse' = 'log';
   private lastTrendsKey = '';
-  private lastTimelapseKey = '';
-  private timelapsePlayTimer: number | null = null;
-  private timelapseSpeed: 1 | 2 | 4 = 1;
-  private timelapseFrameIdx = 0;
+  private timelapse = this.chronicleTimelapsePanel
+    ? new TimelapsePlayer(
+        this.chronicleTimelapsePanel,
+        () => this.chronicleTab === 'timelapse' && !this.chronicleTimelapsePanel?.hidden
+      )
+    : null;
   private lastEnvSyncKey = '';
   private lastDoctrineSyncKey = '';
   private lastDensitySyncKey = '';
@@ -535,12 +537,6 @@ export class HudView {
   private gridModeBtn = document.getElementById('btn-grid-mode') as HTMLButtonElement;
   private undoBtn = document.getElementById('btn-undo') as HTMLButtonElement;
   private redoBtn = document.getElementById('btn-redo') as HTMLButtonElement;
-  private toolSearchInput = document.getElementById('tool-quick-search') as HTMLInputElement | null;
-  private toolSearchResults = document.getElementById('tool-search-results') as HTMLElement | null;
-  private flyoutSearch = document.getElementById('flyout-search') as (HTMLElement & {
-    showPopover?: () => void;
-    hidePopover?: () => void;
-  }) | null;
   private currentSearchEra: EraId = 1;
   private toolBtnCache = new Map<ToolId, HTMLButtonElement | null>();
   private lastMetricsKey = '';
@@ -552,57 +548,23 @@ export class HudView {
   private lastStandingsHtml = '';
 
   constructor() {
-    this.toolSearchInput?.addEventListener?.('input', () => {
-      this.renderToolSearchResults(this.toolSearchInput?.value ?? '');
-    });
-    this.toolSearchInput?.addEventListener?.('keydown', (e: Event) => {
-      const ke = e as KeyboardEvent;
-      if (ke.key === 'Enter' && !ke.isComposing && ke.keyCode !== 229) {
-        ke.preventDefault?.();
-        const firstHit = this.toolSearchResults?.querySelector?.<HTMLButtonElement>(
-          'button[data-search-tool]:not([data-era-locked])'
-        );
-        const tid = firstHit?.dataset?.searchTool as ToolId | undefined;
-        if (tid) {
-          this.activateSmartToolChoice(tid);
-          this.flyoutSearch?.hidePopover?.();
-        }
-      }
-    });
-    this.toolSearchResults?.addEventListener?.('click', (e: Event) => {
-      const target = e.target as HTMLElement | null;
-      const btn =
-        (typeof target?.closest === 'function'
-          ? target.closest<HTMLButtonElement>('button[data-search-tool]')
-          : null) ?? (target?.dataset?.searchTool ? (target as HTMLButtonElement) : null);
-      const tid = btn?.dataset?.searchTool as ToolId | undefined;
-      if (!tid) return;
-      this.activateSmartToolChoice(tid);
-      this.flyoutSearch?.hidePopover?.();
-    });
-    this.flyoutSearch?.addEventListener?.('toggle', (e: Event) => {
-      const newState = (e as { newState?: string }).newState;
-      const isOpen = newState
-        ? newState === 'open'
-        : Boolean(this.flyoutSearch?.matches?.(':popover-open, .\\:popover-open'));
-      if (isOpen) {
-        this.renderToolSearchResults(this.toolSearchInput?.value ?? '');
-        if (typeof requestAnimationFrame === 'function') {
-          requestAnimationFrame(() => this.toolSearchInput?.focus?.());
-        } else {
-          this.toolSearchInput?.focus?.();
-        }
-      }
-    });
+    const paletteInput = document.getElementById('tool-quick-search') as HTMLInputElement | null;
+    const paletteResults = document.getElementById('tool-search-results');
+    const palettePopover = document.getElementById('flyout-search');
+    if (paletteInput && paletteResults && palettePopover) {
+      // Quick Tool Finder (Find button, Ctrl/⌘+K): it wires itself up.
+      new ToolPalette(palettePopover, paletteInput, paletteResults, {
+        era: () => this.currentSearchEra,
+        activate: (tool) => void this.activateSmartToolChoice(tool),
+        isBlocked: isPaletteBlockedByScreen,
+      });
+    }
     // Realm Chronicle tabs: Log | Trends | Timelapse (selection follows focus, arrow keys move between tabs).
     const tabs = Array.from(this.chroniclePopover?.querySelectorAll?.<HTMLButtonElement>('[data-chronicle-tab]') ?? []);
     const tabOrder: readonly ('log' | 'trends' | 'timelapse')[] = ['log', 'trends', 'timelapse'];
     const selectChronicleTab = (tab: 'log' | 'trends' | 'timelapse', focus = false): void => {
       this.chronicleTab = tab;
-      if (tab !== 'timelapse' && this.timelapsePlayTimer !== null) {
-        window.clearInterval(this.timelapsePlayTimer);
-        this.timelapsePlayTimer = null;
-      }
+      if (tab !== 'timelapse') this.timelapse?.stop();
       for (const b of tabs) {
         const on = b.dataset.chronicleTab === tab;
         b.setAttribute('aria-selected', on ? 'true' : 'false');
@@ -615,7 +577,6 @@ export class HudView {
       this.chroniclePopover?.classList?.toggle('show-trends', tab === 'trends');
       this.chroniclePopover?.classList?.toggle('show-timelapse', tab === 'timelapse');
       this.lastTrendsKey = ''; // redraw on the next HUD pass
-      this.lastTimelapseKey = '';
       if (tab === 'trends' && this.lastHudState && this.chronicleTrendsPanel) {
         const ledger = this.lastHudState.yearLedger ?? [];
         const events = this.lastHudState.yearEvents ?? [];
@@ -623,7 +584,7 @@ export class HudView {
         this.chronicleTrendsPanel.innerHTML = renderTrendsPanel(ledger, events);
       }
       if (tab === 'timelapse' && this.lastHudState) {
-        this.syncTimelapsePanel(this.lastHudState);
+        this.timelapse?.sync(this.lastHudState.timelapseFrames ?? []);
       }
     };
     for (const b of tabs) {
@@ -654,15 +615,7 @@ export class HudView {
       const isOpen = newState
         ? newState === 'open'
         : Boolean(this.chroniclePopover?.matches?.(':popover-open, .\\:popover-open'));
-      if (!isOpen && this.timelapsePlayTimer !== null) {
-        window.clearInterval(this.timelapsePlayTimer);
-        this.timelapsePlayTimer = null;
-        const playBtn = document.getElementById('btn-timelapse-play') as HTMLButtonElement | null;
-        if (playBtn) {
-          playBtn.textContent = '▶ Play';
-          playBtn.setAttribute('aria-pressed', 'false');
-        }
-      }
+      if (!isOpen) this.timelapse?.stop();
     });
     // The Living Inspector's lot-design buttons are handled here; Smart Fix buttons are read by `onSmartToolClick`,
     // registered on this same element below. The two never match one click: a lot-design button has no data-smart-tool.
@@ -683,21 +636,6 @@ export class HudView {
       const btn = typeof target?.closest === 'function' ? target.closest<HTMLButtonElement>('button[data-forward-action]') : null;
       forwardInspectorAction(btn?.dataset?.forwardAction, document, (m) => this.announce(m));
     });
-    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
-      window.addEventListener('keydown', (e: KeyboardEvent) => {
-        if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k') {
-          if (document.querySelector?.('dialog[open]:not([popover])')) return;
-          e.preventDefault();
-          try {
-            this.flyoutSearch?.showPopover?.();
-          } catch {
-            // Ignore if already open
-          }
-          this.renderToolSearchResults(this.toolSearchInput?.value ?? '');
-          this.toolSearchInput?.focus?.();
-        }
-      });
-    }
   }
 
   /** Set by main: the Living Inspector's Reroll / Pick / Original buttons for the lot whose origin is (x, y). */
@@ -733,31 +671,6 @@ export class HudView {
       return true;
     }
     return false;
-  }
-
-  public renderToolSearchResults(query: string, era: EraId = this.currentSearchEra): void {
-    if (!this.toolSearchResults) return;
-    const trimmed = query.trim();
-    if (!trimmed) {
-      this.toolSearchResults.innerHTML =
-        '<div class="tool-search-empty">Type a keyword (e.g. bridge, subway, hospital, wonder, dragon) to jump to any tool.</div>';
-      return;
-    }
-    const hits = searchTools(trimmed, era).slice(0, 12);
-    if (hits.length === 0) {
-      this.toolSearchResults.innerHTML = `<div class="tool-search-empty">No tools match "${esc(trimmed)}".</div>`;
-      return;
-    }
-    this.toolSearchResults.innerHTML = hits
-      .map((h) => {
-        const catDef = SMART_CATEGORIES[h.category];
-        const lockAttr = h.unlocked ? '' : ' data-era-locked="true"';
-        return `<button type="button" class="tool-search-hit" data-search-tool="${h.tool}"${lockAttr} title="${esc(TOOL_DEFS[h.tool].description)}">
-          <span><span aria-hidden="true">${h.icon}</span> ${esc(h.label)}</span>
-          <span class="tool-search-cat">${catDef.icon} ${esc(catDef.railLabel)}</span>
-        </button>`;
-      })
-      .join('');
   }
 
   private getBuildToolbarBtn(tid: ToolId): HTMLButtonElement | null {
@@ -806,11 +719,9 @@ export class HudView {
     }
   }
 
+  /** Another world was loaded: stop the replay and show its newest year. */
   public stopTimelapse(): void {
-    if (this.timelapsePlayTimer !== null) {
-      window.clearInterval(this.timelapsePlayTimer);
-      this.timelapsePlayTimer = null;
-    }
+    this.timelapse?.reset();
   }
 
   public flushProblemsPanel(): void {
@@ -2210,7 +2121,10 @@ export class HudView {
       if (!btn) continue;
       const def = TOOL_DEFS[mid];
       const bonus = getAspectMiracleBonus(activeAspect, chosen.deityPerkTier ?? 1, mid);
-      const effectiveCost = Math.max(1, Math.round(def.faithCost * bonus.faithCostMult));
+      const effectiveCost = miracleFaithCost(
+        { deityAspect: activeAspect, deityPerkTier: chosen.deityPerkTier ?? 1 },
+        mid
+      );
       btn.dataset.empowered = String(bonus.empowered);
       const costText =
         bonus.empowered && effectiveCost < def.faithCost
@@ -2586,9 +2500,7 @@ export class HudView {
         this.chronicleTrendsPanel.innerHTML = renderTrendsPanel(ledger, events);
       }
     }
-    if (this.chronicleTab === 'timelapse' && this.chronicleTimelapsePanel) {
-      this.syncTimelapsePanel(state);
-    }
+    if (this.chronicleTab === 'timelapse') this.timelapse?.sync(state.timelapseFrames ?? []);
   }
 
   private syncCitizenPulsePopover(state: WorldState): void {
@@ -2606,89 +2518,6 @@ export class HudView {
     if (key === this.lastCitizenPulseKey) return;
     this.lastCitizenPulseKey = key;
     this.citizenPulseBody.innerHTML = renderCitizenFeedHtml(posts, mr);
-  }
-
-  private syncTimelapsePanel(state: WorldState): void {
-    if (!this.chronicleTimelapsePanel) return;
-    const frames = state.timelapseFrames ?? [];
-    const key = timelapseKey(frames);
-    if (key === this.lastTimelapseKey) return;
-    this.lastTimelapseKey = key;
-    if (this.timelapsePlayTimer !== null) {
-      window.clearInterval(this.timelapsePlayTimer);
-      this.timelapsePlayTimer = null;
-    }
-    this.chronicleTimelapsePanel.innerHTML = renderTimelapsePanelHtml(frames, this.timelapseSpeed);
-    if (frames.length === 0) return;
-
-    this.timelapseFrameIdx = Math.max(0, frames.length - 1);
-    const canvasEl = document.getElementById('timelapse-canvas') as HTMLCanvasElement | null;
-    const readoutEl = document.getElementById('timelapse-readout');
-    const scrubberEl = document.getElementById('timelapse-scrubber') as HTMLInputElement | null;
-    const countEl = document.getElementById('timelapse-count');
-    const playBtn = document.getElementById('btn-timelapse-play') as HTMLButtonElement | null;
-    const speedBtn = document.getElementById('btn-timelapse-speed') as HTMLButtonElement | null;
-
-    const showFrame = (idx: number): void => {
-      const clamped = Math.max(0, Math.min(frames.length - 1, idx));
-      this.timelapseFrameIdx = clamped;
-      const frame = frames[clamped];
-      if (canvasEl) paintTimelapseCanvas(canvasEl, frame);
-      if (readoutEl) {
-        readoutEl.innerHTML = `<strong>Year ${frame.paceYear}</strong> · Pop ${frame.population.toLocaleString()} · ${frame.gold.toLocaleString()}🪙`;
-      }
-      if (scrubberEl) scrubberEl.value = String(clamped);
-      if (countEl) countEl.textContent = `${clamped + 1}/${frames.length}`;
-    };
-
-    const stopPlay = (): void => {
-      if (this.timelapsePlayTimer !== null) {
-        window.clearInterval(this.timelapsePlayTimer);
-        this.timelapsePlayTimer = null;
-      }
-      if (playBtn) {
-        playBtn.textContent = '▶ Play';
-        playBtn.setAttribute('aria-pressed', 'false');
-      }
-    };
-
-    const startPlay = (): void => {
-      stopPlay();
-      if (this.timelapseFrameIdx >= frames.length - 1) {
-        showFrame(0);
-      }
-      if (playBtn) {
-        playBtn.textContent = '⏸ Pause';
-        playBtn.setAttribute('aria-pressed', 'true');
-      }
-      const intervalMs = Math.round(700 / this.timelapseSpeed);
-      this.timelapsePlayTimer = window.setInterval(() => {
-        if (this.chronicleTab !== 'timelapse' || this.chronicleTimelapsePanel?.hidden) {
-          stopPlay();
-          return;
-        }
-        if (this.timelapseFrameIdx >= frames.length - 1) {
-          stopPlay();
-          return;
-        }
-        showFrame(this.timelapseFrameIdx + 1);
-      }, intervalMs);
-    };
-
-    showFrame(this.timelapseFrameIdx);
-    playBtn?.addEventListener('click', () => {
-      if (this.timelapsePlayTimer !== null) stopPlay();
-      else startPlay();
-    });
-    speedBtn?.addEventListener('click', () => {
-      this.timelapseSpeed = this.timelapseSpeed === 1 ? 2 : this.timelapseSpeed === 2 ? 4 : 1;
-      speedBtn.textContent = `${this.timelapseSpeed}×`;
-      if (this.timelapsePlayTimer !== null) startPlay();
-    });
-    scrubberEl?.addEventListener('input', () => {
-      stopPlay();
-      showFrame(Number(scrubberEl.value));
-    });
   }
 
   public updateInspector(tile: Tile | null, state: WorldState, routeQueryActive = false): void {
@@ -3865,12 +3694,14 @@ export class HudView {
         : primaryDeathcareTile.structure === 'crematorium'
           ? (() => {
               const roadOk = hasDeathcareRoadAccess(state.tiles, primaryDeathcareTile);
+              // No report yet means no figure to show, never a made-up one.
+              const perYear = ownerCiv?.deathcareReport?.crematoriumCapacityPerYear;
               return row(
                 '⚱️ Cremation',
                 !roadOk
                   ? 'Needs Road Access'
                   : primaryDeathcareTile.powered && primaryDeathcareTile.watered
-                    ? `${ownerCiv?.deathcareReport?.crematoriumCapacityPerYear ?? 48} / yr active (${activeLotHearseDesc})`
+                    ? `${perYear === undefined ? 'Active' : `${perYear} / yr active`} (${activeLotHearseDesc})`
                     : 'Needs Power & Water'
               );
             })()
@@ -3901,7 +3732,14 @@ export class HudView {
         : tile.hasEncampment
           ? row(
               '⛺ Encampment',
-              'Informal homeless camp — build a serviced Homeless Shelter nearby, add Loft Apartments, or enable Rent Stabilization.'
+              // Advice is only for the player's own city: another city's policies are not theirs to set
+              ownerCiv && ownerCiv.id === state.chosenCivId
+                ? `Informal homeless camp. ${
+                    ownerCiv.homelessnessReport
+                      ? homelessnessRemedy(state, ownerCiv, ownerCiv.homelessnessReport)
+                      : 'Zone more homes nearby.'
+                  }`
+                : 'Informal homeless camp.'
             )
           : '';
     const mayorStatueRow =

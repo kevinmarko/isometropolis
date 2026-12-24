@@ -30,8 +30,13 @@ export const LIBRARY_STORAGE_KEY = 'isometropolis.blueprints';
 export const LIBRARY_FORMAT = 'isometropolis-blueprints';
 export const LIBRARY_VERSION = 1;
 export const MAX_LIBRARY_SIZE = 60;
-/** Longest text the importer will read (a full 60-blueprint library is far below this). */
-export const MAX_IMPORT_CHARS = 2_000_000;
+/**
+ * Longest text the importer will read, set above what a full library of the largest blueprints exports, so that what
+ * Export writes can always be imported again. Our own saved list has no limit at all.
+ */
+export const MAX_IMPORT_CHARS = 50_000_000;
+/** How many damaged saved lists are kept aside before the library stops writing over the current one. */
+const MAX_SET_ASIDE = 5;
 
 /** `localStorage`, or null when the browser blocks it (reading the property itself can throw). */
 export function browserStorage(): StorageLike | null {
@@ -44,54 +49,72 @@ export function browserStorage(): StorageLike | null {
 
 export interface LibraryParse {
   blueprints: Blueprint[];
-  /** Entries that were dropped because they were damaged or from a newer game. */
+  /** Entries that could not be used: damaged, from a newer game, or past the library limit. */
   rejected: number;
+  /** Those same entries exactly as they were, so the library can write them back instead of deleting them. */
+  unreadable: unknown[];
+  /** The whole file was made by a newer version of the game, so nothing in it was read. */
+  newerVersion: boolean;
+  /** The whole file is not something this game can make sense of. */
+  damaged?: boolean;
   /** Plain-language reason when nothing usable was found. */
   error?: string;
 }
 
 /** Read a library file (or one bare blueprint) from untrusted text. */
-export function parseLibraryJson(text: string): LibraryParse {
-  if (text.length > MAX_IMPORT_CHARS) return { blueprints: [], rejected: 0, error: 'That file is too big to be a blueprint library.' };
+export function parseLibraryJson(text: string, maxChars: number = MAX_IMPORT_CHARS): LibraryParse {
+  const nothing = (error: string): LibraryParse => ({ blueprints: [], rejected: 0, unreadable: [], newerVersion: false, damaged: true, error });
+  if (text.length > maxChars) return nothing('That file is too big to be a blueprint library.');
   let data: unknown;
   try {
     data = JSON.parse(text);
   } catch {
-    return { blueprints: [], rejected: 0, error: 'That is not a blueprint file (it is not valid JSON).' };
+    return nothing('That is not a blueprint file (it is not valid JSON).');
   }
-  if (typeof data !== 'object' || data === null) return { blueprints: [], rejected: 0, error: 'That is not a blueprint file.' };
+  if (typeof data !== 'object' || data === null) return nothing('That is not a blueprint file.');
   const rec = data as Record<string, unknown>;
   let rawList: unknown[];
   if (rec.format === LIBRARY_FORMAT) {
     if (typeof rec.version === 'number' && rec.version > LIBRARY_VERSION) {
-      return { blueprints: [], rejected: 0, error: 'That file was made by a newer version of the game.' };
+      return { ...nothing('That file was made by a newer version of the game.'), newerVersion: true, damaged: false };
     }
-    if (!Array.isArray(rec.blueprints)) return { blueprints: [], rejected: 0, error: 'That blueprint file has no blueprints in it.' };
+    if (!Array.isArray(rec.blueprints)) return nothing('That blueprint file has no blueprints in it.');
     rawList = rec.blueprints;
   } else if ('cells' in rec) {
     rawList = [data];
   } else {
-    return { blueprints: [], rejected: 0, error: 'That is not a blueprint file.' };
+    return nothing('That is not a blueprint file.');
   }
   const out: Blueprint[] = [];
-  let rejected = 0;
+  const unreadable: unknown[] = [];
   let firstError: string | undefined;
-  for (const raw of rawList.slice(0, MAX_LIBRARY_SIZE)) {
+  for (const raw of rawList) {
     const r = parseBlueprint(raw);
-    if (r.ok && r.blueprint) out.push(r.blueprint);
+    if (r.ok && r.blueprint && out.length < MAX_LIBRARY_SIZE) out.push(r.blueprint);
     else {
-      rejected++;
+      unreadable.push(raw);
       firstError ??= r.error;
     }
   }
-  rejected += Math.max(0, rawList.length - MAX_LIBRARY_SIZE);
-  if (out.length === 0) return { blueprints: [], rejected, error: firstError ?? 'There are no blueprints in that file.' };
-  return { blueprints: out, rejected };
+  const result: LibraryParse = { blueprints: out, rejected: unreadable.length, unreadable, newerVersion: false };
+  if (out.length === 0) result.error = firstError ?? 'There are no blueprints in that file.';
+  return result;
 }
+
+const UNSAVED = 'Nothing you save here now will be kept after you close the game; use Export to keep it.';
+const LOCKED_NEWER = `Your saved blueprints were made by a newer version of the game, so they are left untouched. ${UNSAVED}`;
+const LOCKED_UNREAD = `This browser is not letting the game read your saved blueprints, so they are left untouched. ${UNSAVED}`;
+const LOCKED_DAMAGED = `Your saved blueprint list is damaged and could not be copied aside, so it is left untouched. ${UNSAVED}`;
+const SET_ASIDE_NOTE = 'Your saved blueprint list could not be read. A copy of it was set aside in this browser, and a new list starts here.';
 
 /** The player's saved blueprints. */
 export class BlueprintLibrary {
   private items: Blueprint[] = [];
+  /** Saved entries this game cannot show; written back with every save so they are never deleted. */
+  private unreadable: unknown[] = [];
+  private lockReason = '';
+  /** Something the player should know about the last load; empty when all was well. */
+  public loadNotice = '';
   /** Why the last save failed (storage blocked or full); empty when it worked. */
   public lastSaveError = '';
 
@@ -100,25 +123,72 @@ export class BlueprintLibrary {
     private readonly key: string = LIBRARY_STORAGE_KEY
   ) {}
 
-  /** Read the saved library. Damaged entries are dropped, never thrown on. Returns how many were dropped. */
+  /** Why nothing may be written over the saved library; empty when saving is allowed. */
+  public get readOnlyReason(): string {
+    return this.lockReason;
+  }
+
+  /** How many saved entries are being kept but cannot be shown. */
+  public get unreadableCount(): number {
+    return this.unreadable.length;
+  }
+
+  /** Read the saved library. Never throws. Returns how many entries could not be read (they are kept, not deleted). */
   public load(): number {
     this.items = [];
+    this.unreadable = [];
+    this.lockReason = '';
+    this.loadNotice = '';
     if (!this.storage) return 0;
     let text: string | null = null;
     try {
       text = this.storage.getItem(this.key);
     } catch {
+      this.lockReason = LOCKED_UNREAD;
       return 0;
     }
     if (!text) return 0;
-    const parsed = parseLibraryJson(text);
+    // No size limit here: this is what the game itself stored, and refusing it would lose it on the next save.
+    const parsed = parseLibraryJson(text, Infinity);
+    if (parsed.newerVersion) {
+      this.lockReason = LOCKED_NEWER;
+      return 0;
+    }
+    if (parsed.damaged) {
+      if (this.setAside(text)) this.loadNotice = SET_ASIDE_NOTE;
+      else this.lockReason = LOCKED_DAMAGED;
+      return 0;
+    }
     this.items = parsed.blueprints;
+    this.unreadable = parsed.unreadable;
     return parsed.rejected;
   }
 
-  /** Write the library. False (with `lastSaveError` set) when the browser refuses. */
+  /** Copy a saved list that cannot be read to a spare key, never over an older copy. True when it is safe there. */
+  private setAside(text: string): boolean {
+    if (!this.storage) return false;
+    try {
+      for (let n = 1; n <= MAX_SET_ASIDE; n++) {
+        const aside = n === 1 ? `${this.key}.unreadable` : `${this.key}.unreadable-${n}`;
+        const held = this.storage.getItem(aside);
+        if (held === text) return true;
+        if (held !== null) continue;
+        this.storage.setItem(aside, text);
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Write the library. False (with `lastSaveError` set) when it is read-only or the browser refuses. */
   public save(): boolean {
     this.lastSaveError = '';
+    if (this.lockReason) {
+      this.lastSaveError = this.lockReason;
+      return false;
+    }
     if (!this.storage) {
       this.lastSaveError = 'This browser is not letting the game save blueprints. Use Export to keep them.';
       return false;
@@ -146,8 +216,10 @@ export class BlueprintLibrary {
   }
 
   private uniqueId(base: string): string {
+    const taken = (id: string): boolean =>
+      this.items.some((b) => b.id === id) || this.unreadable.some((u) => (u as { id?: unknown } | null)?.id === id);
     let id = base;
-    for (let n = 2; this.items.some((b) => b.id === id); n++) id = `${base}-${n}`;
+    for (let n = 2; taken(id); n++) id = `${base}-${n}`;
     return id;
   }
 
@@ -179,13 +251,13 @@ export class BlueprintLibrary {
     return true;
   }
 
-  /** The whole library (or the listed ids) as versioned JSON text. */
+  /** The whole library (or the listed ids) as versioned JSON text. The whole library includes what cannot be shown. */
   public exportJson(ids?: readonly string[]): string {
     const chosen = ids ? this.items.filter((b) => ids.includes(b.id)) : this.items;
     return JSON.stringify({
       format: LIBRARY_FORMAT,
       version: LIBRARY_VERSION,
-      blueprints: chosen.map((b) => JSON.parse(blueprintToJson(b)) as unknown),
+      blueprints: [...chosen.map((b) => JSON.parse(blueprintToJson(b)) as unknown), ...(ids ? [] : this.unreadable)],
     });
   }
 
@@ -359,6 +431,21 @@ export class BlueprintPanel {
         </li>`;
       })
       .join('');
+    const kept = lib.unreadableCount;
+    const warningsHtml = [
+      lib.readOnlyReason,
+      lib.loadNotice,
+      kept
+        ? `${kept} saved blueprint${kept === 1 ? '' : 's'} cannot be shown (damaged, from a newer version, or past the limit of ${MAX_LIBRARY_SIZE}). ${kept === 1 ? 'It is' : 'They are'} kept as saved.`
+        : '',
+    ]
+      .filter(Boolean)
+      .map((w) => `<p class="ac-note bp-warning">${esc(w)}</p>`)
+      .join('');
+    const emptyText =
+      lib.readOnlyReason || kept
+        ? 'No blueprints to show. Capture an area to make one.'
+        : 'No blueprints yet. Capture an area to make one.';
     d.innerHTML = `<form method="dialog">
       <div class="ac-head"><h2 id="blueprint-title">Blueprints</h2><button type="button" data-bp-action="close" autofocus aria-label="Close blueprints">✕</button></div>
       <p class="ac-note">Copy a block of your own city, keep it, and stamp copies elsewhere. While stamping: Q and E turn it, X and Y flip it, M stamps it with its mirror image, click builds, Esc cancels. One Undo reverses a whole stamp.</p>
@@ -368,10 +455,11 @@ export class BlueprintPanel {
         <button type="button" class="mini-btn" data-bp-action="import">Import text</button>
         <input type="file" id="bp-file-input" accept="application/json,.json" hidden />
       </div>
+      ${warningsHtml}
       <p class="ac-note" id="bp-message" role="status">${esc(this.message)}</p>
       ${pendingHtml}
       <textarea id="bp-json-box" class="bp-json" rows="3" placeholder="Export puts your blueprints here as text. To import, paste a blueprint file here and press Import text, or pick a file." aria-label="Blueprint file text"></textarea>
-      <ul class="ac-grid" id="bp-list">${cards || '<li class="ac-empty">No blueprints yet. Capture an area to make one.</li>'}</ul>
+      <ul class="ac-grid" id="bp-list">${cards || `<li class="ac-empty">${emptyText}</li>`}</ul>
     </form>`;
     const file = d.querySelector<HTMLInputElement>('#bp-file-input');
     if (file) {
@@ -450,7 +538,10 @@ export class BlueprintPanel {
           break;
         }
         this.pending = null;
-        this.message = `Saved "${saved.name}".${lib.lastSaveError ? ` ${lib.lastSaveError}` : ''}`;
+        // A read-only library already explains itself above the list, so only a storage failure repeats its reason here.
+        this.message = lib.lastSaveError
+          ? `"${saved.name}" was not saved; it stays in this list until you close the game.${lib.readOnlyReason ? '' : ` ${lib.lastSaveError}`}`
+          : `Saved "${saved.name}".`;
         this.render();
         this.deps.announce(this.message);
         break;
@@ -492,7 +583,7 @@ export class BlueprintPanel {
         const next = inp?.value ?? '';
         this.editingBp = null;
         if (next.trim() && lib.rename(id, next)) {
-          this.message = 'Renamed.';
+          this.message = lib.lastSaveError ? `Renamed until you close the game. ${lib.lastSaveError}` : 'Renamed.';
         }
         this.render();
         break;
@@ -508,7 +599,7 @@ export class BlueprintPanel {
         this.editingBp = null;
         if (bp) {
           lib.remove(id);
-          this.message = 'Deleted.';
+          this.message = lib.lastSaveError ? `Deleted until you close the game. ${lib.lastSaveError}` : 'Deleted.';
         }
         this.render();
         break;
