@@ -22,13 +22,16 @@ import {
   executeConfidenceVoteWithConcession,
   getMayorMandateModifiers,
   MANDATE_PERK_DEFS,
+  normalizeElectionBreakdown,
   stepMayorElectionAtPaceYear,
 } from './mayor.ts';
 import {
+  cemeteryKeepReason,
+  clearCemeteryRecords,
   consecrateCemeteryOnTile,
   toggleCemeteryTransferOnTile,
 } from './deathcare.ts';
-import { SEA_LEVEL_MAX_CM, stepSeaLevelTick } from './seaLevel.ts';
+import { CLIMATE_PACE_VERSION, restoredSeaLevelCm, stepSeaLevelTick } from './seaLevel.ts';
 import { generateCitizenFeed } from './citizenFeed.ts';
 import type { AdaptiveReuseChoice, CanalStyle, MilestoneNotice, PlazaStyle } from '../types.ts';
 import {
@@ -38,6 +41,7 @@ import {
   countsTowardHousing,
   isCapacityService,
   isUpgradeableCampusBuilding,
+  isUpgradeableSocialFacility,
   isUpgradeableTransitBuilding,
   isUpgradeableWasteFacility,
   serviceCapacityOf,
@@ -337,8 +341,10 @@ import {
 } from './envoysAndCharters.ts';
 import { SCENARIO_DEFS, evaluateScenarioProgress, initScenarioOnWorld } from './scenarios.ts';
 import { evaluateOrdinanceDilemma } from './councilOrdinances.ts';
+import { isCouncilBusy } from './councilQueue.ts';
 import {
   applyTerraformTool,
+  terraformKeepReason,
   castDivinePower,
   computeAreaDisc,
   stepElementsTick,
@@ -368,6 +374,7 @@ import {
   applyEditPatch,
   captureForEdit,
   diffSinceCapture,
+  editPatchRefusal,
   isEmptyPatch,
   type EditCapture,
   type EditPatch,
@@ -402,7 +409,7 @@ import { type BudgetProjection, computeBudgetProjection, stepBudgetTick } from '
 import { issueMegaprojectBond } from './finance.ts';
 import type { MandatePerkId, MegaprojectBondProjectId, ResourceTradePolicy, ServiceFundingId } from '../types.ts';
 // [/feat-budget-emergency]
-import { applySpectacleRefunds, pendingSpectacleRefunds, tickSpectacleAfterglows } from './spectacles.ts';
+import { applySpectacleRefunds, normalizeSpectacleHostedTick, pendingSpectacleRefunds, tickSpectacleAfterglows } from './spectacles.ts';
 import { HOLIDAY_MIN_GAP_TICKS, resetEventsRuntime, stepEventsRealtime, stepEventsTick, triggerCityCelebration } from './events.ts';
 import { stepHappinessTick } from './happiness.ts';
 import { aiAcceptsPeaceOffer, cloneAiRivalryState, endAiWarsOnPlayer } from './aiRivalry.ts';
@@ -525,6 +532,8 @@ import {
   stampHsrDeckTile,
 } from './hsrPlacement.ts';
 import { canPaintBikeLane } from './microMobility.ts';
+import { canBuildOver } from './placementRules.ts';
+import { setPortImportEnabled, type PortImportChannel } from './exportContracts.ts';
 import {
   COAL_MINE_NEEDS_SEAM_MESSAGE,
   COAL_SEAM_PROTECTED_MESSAGE,
@@ -1758,6 +1767,13 @@ export class WorldState implements WorldContext {
     return { ok: true, message: msg };
   }
 
+  /** Ask a new council question, ahead of any pledge offer the player has left for later. */
+  private raiseCouncilQuestion(question: CivicDilemma): void {
+    const offer = this.pendingDilemmas.findIndex((d) => !isCouncilBusy(d));
+    this.pendingDilemmas.splice(offer < 0 ? this.pendingDilemmas.length : offer, 0, question);
+    this.activeDilemma = this.pendingDilemmas[0] ?? null;
+  }
+
   public resolveCivicDilemma(dilemmaId: string, choiceId: string): boolean {
     const idx = this.pendingDilemmas.findIndex((d) => d.id === dilemmaId);
     const dilemma =
@@ -1785,12 +1801,12 @@ export class WorldState implements WorldContext {
     if (dilemma.isCrisis) {
       applyCouncilCrisisResolution(this, chosen, dilemma, choice, 1);
     } else if (dilemma.kind === 'campaign_plank') {
-      applyCampaignPlankChoice(this, chosen, choice.id);
+      applyCampaignPlankChoice(this, chosen, choice.id, choice.pledgeTarget);
       if (choice.factionDeltas) {
         applyFactionDeltas(chosen, choice.factionDeltas, 1, dilemma.title);
       }
     } else if (dilemma.kind === 'mandate_perk') {
-      applyMandatePerkChoice(chosen, choice.id);
+      applyMandatePerkChoice(chosen, choice.id, this.paceYear);
       if (choice.factionDeltas) {
         applyFactionDeltas(chosen, choice.factionDeltas, 1, dilemma.title);
       }
@@ -1887,6 +1903,10 @@ export class WorldState implements WorldContext {
     this.chosenCivId = civId;
     this.syncChosenPantheonState();
     this.addChronicle(`You now guide ${c.name} (${ERA_DEFS[c.era].shortName}) as your Chosen Civilization.`, 'info', c.capital ?? undefined);
+    // "Who is waiting for goods?" is only written for the player's civ: write it now, so a paused game has it
+    if (c.businessEcosystem && !c.businessEcosystem.shortages) {
+      evaluateCitySystems(this, { reuseBorders: true, reuseSupplyChain: true });
+    }
     return true;
   }
 
@@ -2053,6 +2073,8 @@ export class WorldState implements WorldContext {
     if (turnedOff.includes('disasters')) standDownCivicHazards(this, ['blackout', 'flood', 'medical']);
     else if (turnedOff.includes('powerGrid')) standDownCivicHazards(this, ['blackout']);
     // [/feat-budget-emergency]
+    // The climate panel says whether the sea can flood anything, so it has to hear that disasters are back.
+    if (!wasOn('disasters') && isCrisisEnabled(this, 'disasters')) stepSeaLevelTick(this, false);
 
     const changed = CRISIS_KINDS.some((k) => wasOn(k) !== isCrisisEnabled(this, k));
     if (changed) {
@@ -2549,6 +2571,17 @@ export class WorldState implements WorldContext {
       'info',
       civ.capital ?? undefined
     );
+    // The supply panel's advice must be true at once, paused or not
+    evaluateCitySystems(this, { reuseBorders: true, reuseSupplyChain: true });
+    return true;
+  }
+
+  /** The supply panel's port import switch. Re-evaluates the city, so the panel's advice is true at once. */
+  public setPortImport(channel: PortImportChannel, enabled: boolean, civId = this.chosenCivId): boolean {
+    const civ = this.getCiv(civId);
+    if (!civ) return false;
+    setPortImportEnabled(civ, channel, enabled);
+    evaluateCitySystems(this, { reuseBorders: true, reuseSupplyChain: true });
     return true;
   }
 
@@ -2707,8 +2740,15 @@ export class WorldState implements WorldContext {
       }
       civ.gold -= revisionCost;
     }
-    civ.mayorMandatePerk = perkId;
-    civ.mayorMandatePerkLockedUntilYear = (Math.floor(Math.max(0, this.paceYear) / 4) + 1) * 4;
+    applyMandatePerkChoice(civ, perkId, this.paceYear);
+    // The perk is picked: the dialog's copy of the question closes, or it would be a second pick that skips the fee.
+    if (civ.id === this.chosenCivId && this.pendingDilemmas.some((d) => d.kind === 'mandate_perk')) {
+      for (const d of this.pendingDilemmas) {
+        if (d.kind === 'mandate_perk' && !this.resolvedDilemmaIds.includes(d.id)) this.resolvedDilemmaIds.push(d.id);
+      }
+      this.pendingDilemmas = this.pendingDilemmas.filter((d) => d.kind !== 'mandate_perk');
+      this.activeDilemma = this.pendingDilemmas[0] ?? null;
+    }
     evaluateMayorApproval(this, civ, [], false);
     evaluateCitySystems(this, { reuseBorders: true });
     this.addChronicle(
@@ -3455,8 +3495,7 @@ export class WorldState implements WorldContext {
         if (t.ownerCivId !== null && t.ownerCivId !== chosenId) return false;
         // Only the raised deck or Big Dig park cap comes down on this click, so the structure/road beneath stays
         if (isViaductOverhead(t, this.tiles) || isHsrDeck(t) || isHighwayOverpass(t) || (t.sunkenHighway && Boolean(t.parkCapStyle))) return true;
-        const prim = t.multiTileOrigin ? this.tiles[t.multiTileOrigin.y]?.[t.multiTileOrigin.x] : t;
-        if (prim?.structure === 'cemetery' && prim.cemeteryConsecrated) return false;
+        if (cemeteryKeepReason(this.tiles, t)) return false;
         if (t.structure === 'town_hall' && t.ownerCivId === chosenId) {
           // Counted fresh each time: a drag that clears one hall must not then clear the last.
           let ownHalls = 0;
@@ -4514,7 +4553,8 @@ export class WorldState implements WorldContext {
       !(
         isCapacityService(raw.structure) ||
         isUpgradeableWasteFacility(raw.structure) ||
-        isUpgradeableCampusBuilding(raw.structure)
+        isUpgradeableCampusBuilding(raw.structure) ||
+        isUpgradeableSocialFacility(raw.structure)
       )
     ) {
       return { ok: false, reason: 'Not a service building.' };
@@ -4524,12 +4564,18 @@ export class WorldState implements WorldContext {
     const t = this.tiles[oy]?.[ox] ?? raw;
     if (t.ownerCivId !== this.chosenCivId) return { ok: false, reason: 'Not your building.' };
     if (t.buildProgress < 100) return { ok: false, reason: 'Still under construction.' };
+    if (t.structure === 'cemetery' && t.cemeteryConsecrated) {
+      return { ok: false, reason: 'A Memorial Park takes no more burials.' };
+    }
     const level = serviceLevel(t);
     if (level >= SERVICE_MAX_LEVEL) return { ok: false, reason: 'Already at the top level.' };
     const sz = getMultiTileSize(t);
     const cost = serviceUpgradeCost(t.structure, level, sz.w, sz.h);
     const chosen = this.getChosenCiv();
     if (!this.infiniteMana && chosen.gold < cost) return { ok: false, reason: `Needs ${cost} gold.` };
+    const scope: number[] = [];
+    for (let dy = 0; dy < sz.h; dy++) for (let dx = 0; dx < sz.w; dx++) if (inBounds(ox + dx, oy + dy)) scope.push((oy + dy) * MAP_SIZE + ox + dx);
+    const cap = captureForEdit(this, scope);
     if (!this.infiniteMana) chosen.gold -= cost;
     const nextLv = (level + 1) as Tile['level'];
     for (let dy = 0; dy < sz.h; dy++) {
@@ -4541,6 +4587,7 @@ export class WorldState implements WorldContext {
         }
       }
     }
+    this.pushEditHistory(`Upgrade ${STRUCTURE_DEFS[t.structure].label}`, cap);
     evaluateCitySystems(this, { reuseBorders: true });
     return { ok: true, level: nextLv, cost };
   }
@@ -5431,9 +5478,16 @@ export class WorldState implements WorldContext {
     }
   }
 
-  /** Reverse the last edit only: what it built, removed or spent. Sim time and everything else keep running. */
-  public undo(): { restored: boolean; label?: string } {
+  /**
+   * Reverse the last edit only: what it built, removed or spent. Sim time and everything else keep running. A step that
+   * would now lose burials or copy a traded relic is refused with `reason` and stays where it is: an older step would
+   * write over whatever this one built, and a second press must not quietly take something else.
+   */
+  public undo(): { restored: boolean; label?: string; reason?: string } {
     this.finishWorldTick(); // never record or edit a world whose macro tick is half done
+    const top = this.undoStack[this.undoStack.length - 1];
+    const reason = top?.patch ? editPatchRefusal(this, top.patch, 'before') : null;
+    if (reason) return { restored: false, label: top.label, reason };
     const entry = this.undoStack.pop();
     if (!entry) return { restored: false };
     if (entry.patch) {
@@ -5448,8 +5502,11 @@ export class WorldState implements WorldContext {
     return { restored: true, label: entry.label };
   }
 
-  public redo(): { restored: boolean; label?: string } {
+  public redo(): { restored: boolean; label?: string; reason?: string } {
     this.finishWorldTick(); // never record or edit a world whose macro tick is half done
+    const top = this.redoStack[this.redoStack.length - 1];
+    const reason = top?.patch ? editPatchRefusal(this, top.patch, 'after') : null;
+    if (reason) return { restored: false, label: top.label, reason };
     const entry = this.redoStack.pop();
     if (!entry) return { restored: false };
     if (entry.patch) {
@@ -5974,7 +6031,7 @@ export class WorldState implements WorldContext {
     if (!this.pendingPetition && chosenNow.isAlive && this.totalTicks % 10 === 0) {
       this.pendingPetition = generateAdvisorPetition(this);
     }
-    if (!this.activeDilemma && chosenNow.isAlive) {
+    if (!isCouncilBusy(this.activeDilemma) && chosenNow.isAlive) {
       const nextDilemma = evaluateMilestoneDilemma(
         this,
         chosenNow,
@@ -5982,8 +6039,7 @@ export class WorldState implements WorldContext {
         this.resolvedDilemmaIds
       );
       if (nextDilemma) {
-        this.pendingDilemmas.push(nextDilemma);
-        this.activeDilemma = this.pendingDilemmas[0] ?? null;
+        this.raiseCouncilQuestion(nextDilemma);
         this.addChronicle(
           `📜 CIVIC DILEMMA: ${nextDilemma.title} awaits your decision!`,
           'info',
@@ -5992,7 +6048,7 @@ export class WorldState implements WorldContext {
       } else if (
         this.totalTicks >= 8 &&
         (chosenNow.crisisCooldown ?? 0) <= 0 &&
-        this.pendingDilemmas.length === 0
+        !this.pendingDilemmas.some(isCouncilBusy)
       ) {
         const crisis = evaluateReactiveCouncilCrisis(
           this,
@@ -6000,8 +6056,7 @@ export class WorldState implements WorldContext {
           systemsByCiv.get(chosenNow.id)
         );
         if (crisis) {
-          this.pendingDilemmas.push(crisis);
-          this.activeDilemma = this.pendingDilemmas[0] ?? null;
+          this.raiseCouncilQuestion(crisis);
           this.addChronicle(
             `🏛️ COUNCIL CRISIS: ${crisis.title} demands immediate action!`,
             crisis.severity === 'urgent' ? 'urgent' : 'warn',
@@ -6011,28 +6066,27 @@ export class WorldState implements WorldContext {
       }
     }
 
-    if (!this.activeDilemma && chosenNow.isAlive) {
+    if (!isCouncilBusy(this.activeDilemma) && chosenNow.isAlive) {
       const ordinanceQuestion = evaluateOrdinanceDilemma(this, chosenNow, systemsByCiv.get(chosenNow.id));
       if (ordinanceQuestion) {
-        this.pendingDilemmas.push(ordinanceQuestion);
-        this.activeDilemma = this.pendingDilemmas[0] ?? null;
+        this.raiseCouncilQuestion(ordinanceQuestion);
         this.addChronicle(
           `🏛️ MAYOR'S COUNCIL: ${ordinanceQuestion.title} awaits your vote!`,
           'info',
           chosenNow.capital ?? undefined
         );
-      } else {
-        const plankDilemma = evaluateElectionCampaignDilemma(this, chosenNow);
-        if (plankDilemma) {
-          this.pendingDilemmas.push(plankDilemma);
-          this.activeDilemma = this.pendingDilemmas[0] ?? null;
-          this.addChronicle(
-            `🗳️ ELECTION YEAR: ${plankDilemma.title} awaits your campaign pledge!`,
-            'info',
-            chosenNow.capital ?? undefined
-          );
-        }
       }
+    }
+    // An election pledge joins the queue even while another question waits (evaluate... offers one at a time).
+    const plankDilemma = evaluateElectionCampaignDilemma(this, chosenNow);
+    if (plankDilemma) {
+      this.pendingDilemmas.push(plankDilemma);
+      this.activeDilemma = this.pendingDilemmas[0] ?? null;
+      this.addChronicle(
+        `🗳️ ELECTION YEAR: ${plankDilemma.title} awaits your campaign pledge!`,
+        'info',
+        chosenNow.capital ?? undefined
+      );
     }
 
     yield 'seaAndFeed';
@@ -6138,7 +6192,7 @@ export class WorldState implements WorldContext {
     this.pushEditHistory('Preserve archaeological park', cap);
     return {
       ok: true,
-      message: '🏛️ Consecrated Historic Archaeological Park (+16 Land Value, +8 Tourism).',
+      message: `🏛️ Consecrated Historic Archaeological Park (+16 Land Value, +8 Tourism).${res.relicBuried ? ' The relic underneath stays buried for good.' : ''}`,
     };
   }
 
@@ -6909,10 +6963,17 @@ export class WorldState implements WorldContext {
         );
         if (activeAvatar) faith = 0;
       }
+      const price = faith > 0 && !this.infiniteMana ? `${faith} ⚡` : 'Free';
+      // Terraforming leaves kept cemeteries alone (elements.ts): count those tiles out and say so before the click.
+      const kept = coords
+        .map((c) => terraformKeepReason(this.tiles, tool, this.tiles[c.y]?.[c.x]))
+        .filter((r): r is string => r !== null);
+      const valid = coords.length - kept.length;
+      const nothingToDo = kept.length > 0 && valid === 0;
       return emptyDetails(
-        faith > 0 && !this.infiniteMana ? `${faith} ⚡` : 'Free',
-        this.infiniteMana ? 0 : faith,
-        coords.length
+        kept.length === 0 ? price : nothingToDo ? kept[0] : `${price} · ${kept[0]}`,
+        this.infiniteMana || nothingToDo ? 0 : faith,
+        valid
       );
     }
 
@@ -6977,7 +7038,7 @@ export class WorldState implements WorldContext {
                 : null;
       const label =
         clearable === 0
-          ? 'Nothing to clear'
+          ? (this.keptCemeteryReason(coords) ?? 'Nothing to clear')
           : !raised
             ? `${clearable} tiles · Free`
             : clearable === 1
@@ -7091,7 +7152,7 @@ export class WorldState implements WorldContext {
             ? `${zoneable} lot(s) · Tier ${roman} (Free)`
             : this.allUnderViaduct(coords)
               ? VIADUCT_BLOCK_REASON
-              : 'Blocked / Unchanged',
+              : (this.keptCemeteryReason(coords) ?? 'Blocked / Unchanged'),
       };
     }
 
@@ -7845,7 +7906,7 @@ export class WorldState implements WorldContext {
               ? AIRPORT_OVERLAP_REASON // [review-fix]
               : seaportBlocked
                 ? SEAPORT_OVERLAP_REASON
-                : this.depositRefusal(tool, coords) ?? waterfrontVeto ?? 'Blocked';
+                : this.depositRefusal(tool, coords) ?? waterfrontVeto ?? this.keptCemeteryReason(coords) ?? 'Blocked';
 
     return {
       totalFaith: this.infiniteMana ? 0 : def.faithCost,
@@ -7940,21 +8001,7 @@ export class WorldState implements WorldContext {
   }
 
   private canOverwriteCellWithDecree(cell: Tile, chosenId: number, st?: StructureType): boolean {
-    if (cell.ownerCivId !== null && cell.ownerCivId !== chosenId && cell.structure !== 'none') {
-      return false;
-    }
-    if (cell.historic) return false;
-    if (cell.structure === 'town_hall' || cell.structure === 'wonder' || isMegaWonder(cell.structure)) {
-      return false;
-    }
-    if (cell.sunkenHighway) return false;
-    if (cell.tunnelTube || cell.isTunnel) {
-      const compatible =
-        (st === 'road' && cell.tunnelTube?.kind === 'road') ||
-        (st === 'rail_track' && cell.tunnelTube?.kind === 'rail');
-      if (!compatible) return false;
-    }
-    return true;
+    return canBuildOver(this.tiles, cell, chosenId, st); // shared with the advice the supply panel gives
   }
 
   private clearCellForOverwrite(
@@ -7997,7 +8044,7 @@ export class WorldState implements WorldContext {
       this.destroyStructureAt(x, y, false, false);
     }
     t.hasEncampment = undefined;
-    t.cemeteryUsed = undefined;
+    clearCemeteryRecords(t);
     t.waterPipe = preservedPipe || undefined;
     t.subwayTunnel = preservedSubway || undefined;
     return { preservedPipe, preservedSubway, preservedSubwayStation, preservedElevatedDeck };
@@ -8282,6 +8329,16 @@ export class WorldState implements WorldContext {
       return isMultiTile2x2(st) && this.footprintUnderViaduct(t.x, t.y, 2, 2, st);
     }
     return viaductBlocks(t, st, this.tiles) || (isMultiTile2x2(st) && this.footprintUnderViaduct(t.x, t.y, 2, 2));
+  }
+
+  /** Why a cemetery of the player's under these tiles stays where it is (deathcare.ts), or null. */
+  private keptCemeteryReason(coords: Coord[]): string | null {
+    for (const c of coords) {
+      const t = this.tiles[c.y]?.[c.x];
+      const reason = t?.ownerCivId === this.chosenCivId ? cemeteryKeepReason(this.tiles, t) : null;
+      if (reason) return reason;
+    }
+    return null;
   }
 
   /** True when every tile is bare ground under a raised deck, where nothing can be zoned (see canZoneTile). */
@@ -10983,7 +11040,7 @@ export class WorldState implements WorldContext {
         }
         return outcome;
       }
-      return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: 'Nothing clearable selected.' };
+      return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: this.keptCemeteryReason(coords) ?? 'Nothing clearable selected.' };
     }
 
     if (tool === 'zone_dezone') {
@@ -11107,10 +11164,10 @@ export class WorldState implements WorldContext {
           t.structure = 'none';
           t.hp = 0;
           t.maxHp = 0;
-        } else if (t.structure === 'ruins') {
-          if (!t.excavated) excavateRuinsTile(this, chosen, t);
         } else if (
+          // Zoning paints a ruin lot and leaves the ruin standing: Fund Dig or Preserve stays the player's choice.
           t.structure !== 'none' &&
+          t.structure !== 'ruins' &&
           (!ZONE_REDEVELOPABLE_STRUCTURES.has(t.structure) ||
             (single && t.zone === 'none' && getStructureZoneCategory(t.structure) === 'none'))
         ) {
@@ -11252,15 +11309,16 @@ export class WorldState implements WorldContext {
       if (!this.infiniteMana && this.faith < def.faithCost) {
         return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: `Need ${def.faithCost} Faith for ${def.label}.` };
       }
-      const { changed } = applyTerraformTool(this, tool, coords);
+      const { changed, kept } = applyTerraformTool(this, tool, coords);
       if (changed > 0) {
         this.spendFaith(def.faithCost);
         this.markAllRenderDirty();
         recalculateTerritories(this);
         this.recalculatePopAndCap();
-        return { appliedCount: changed, faithSpent: this.infiniteMana ? 0 : def.faithCost, sound: 'place' };
+        if (kept) this.addChronicle(kept, 'warn');
+        return { appliedCount: changed, faithSpent: this.infiniteMana ? 0 : def.faithCost, sound: 'place', reason: kept };
       }
-      return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: 'Terrain is already at limit here.' };
+      return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: kept ?? 'Terrain is already at limit here.' };
     }
 
     if (def.category === 'blessing' || def.category === 'wrath') {
@@ -12940,6 +12998,7 @@ export class WorldState implements WorldContext {
             : undefined,
         mayorPromise: c.mayorPromise ? { ...c.mayorPromise } : null,
         mayorChallenger: c.mayorChallenger ? { ...c.mayorChallenger } : null,
+        lastElectionBreakdown: normalizeElectionBreakdown(c.lastElectionBreakdown),
         mayorMandatePerk:
           c.mayorMandatePerk && c.mayorMandatePerk in MANDATE_PERK_DEFS ? c.mayorMandatePerk : null,
         lastCampaignPlankPaceYear:
@@ -12970,6 +13029,7 @@ export class WorldState implements WorldContext {
         spectacleAfterglows: Array.isArray(c.spectacleAfterglows)
           ? c.spectacleAfterglows.map((ag) => ({ ...ag }))
           : undefined,
+        spectacleHostedTick: c.spectacleHostedTick ? { ...c.spectacleHostedTick } : undefined,
         hazardReport: cloneHazardReport(c.hazardReport),
         substationOutageTicks:
           typeof c.substationOutageTicks === 'number' ? c.substationOutageTicks : 0,
@@ -13098,6 +13158,7 @@ export class WorldState implements WorldContext {
       yearEvents: this.yearEvents.map((e) => ({ ...e })),
       timelapseFrames: this.timelapseFrames.map((f) => ({ ...f })),
       seaLevelCm: this.seaLevelCm,
+      climatePace: CLIMATE_PACE_VERSION,
     };
   }
 
@@ -13497,8 +13558,9 @@ export class WorldState implements WorldContext {
             : null,
         mayorChallenger:
           c.mayorChallenger && typeof c.mayorChallenger === 'object' && typeof c.mayorChallenger.name === 'string'
-            ? { ...c.mayorChallenger }
+            ? { ...c.mayorChallenger, cause: c.mayorChallenger.cause === 'promise' ? 'promise' : 'faction' }
             : null,
+        lastElectionBreakdown: normalizeElectionBreakdown(c.lastElectionBreakdown),
         mayorMandatePerk:
           c.mayorMandatePerk && c.mayorMandatePerk in MANDATE_PERK_DEFS ? c.mayorMandatePerk : null,
         lastCampaignPlankPaceYear:
@@ -13543,6 +13605,7 @@ export class WorldState implements WorldContext {
               .filter((ag) => ag && typeof ag.kind === 'string' && ag.remainingTicks > 0)
               .map((ag) => ({ ...ag }))
           : undefined,
+        spectacleHostedTick: normalizeSpectacleHostedTick(c.spectacleHostedTick),
         hazardReport: cloneHazardReport(c.hazardReport),
         substationOutageTicks:
           typeof c.substationOutageTicks === 'number' && Number.isFinite(c.substationOutageTicks)
@@ -13828,10 +13891,7 @@ export class WorldState implements WorldContext {
       .slice(-80)
       .map((e) => ({ ...e }));
     this.timelapseFrames = sanitizeTimelapseFrames(snap.timelapseFrames);
-    this.seaLevelCm =
-      typeof snap.seaLevelCm === 'number' && Number.isFinite(snap.seaLevelCm)
-        ? Math.max(0, Math.min(SEA_LEVEL_MAX_CM, snap.seaLevelCm))
-        : 0;
+    this.seaLevelCm = restoredSeaLevelCm(snap.seaLevelCm, snap.climatePace, snap.activeScenario?.id);
     stepSeaLevelTick(this, false);
     this.citizenFeed = generateCitizenFeed(this);
     this.effects = [];
@@ -14198,6 +14258,7 @@ export class WorldState implements WorldContext {
       yearEvents: this.yearEvents,
       timelapseFrames: this.timelapseFrames,
       seaLevelCm: this.seaLevelCm,
+      climatePace: CLIMATE_PACE_VERSION,
     });
   }
 

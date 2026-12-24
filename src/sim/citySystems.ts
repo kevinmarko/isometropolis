@@ -117,6 +117,7 @@ import { evaluateAerialTransitNetwork, stampAerialTransitGrids } from './aerialT
 import { computeAutoHsrLines } from './hsrPlacement.ts';
 import { computeAllCivMicroMobilitySavings, paintBikeShareDock } from './microMobility.ts';
 import { evaluateSpatialSupplyChain } from './supplyChain.ts';
+import { buildFreightComponents } from './freightComponents.ts';
 import { autoFleetSize, getDistrictStreetReliefMult } from './transitEconomics.ts';
 import { evaluateNeighborhoods, isDistrictRenewalActive } from './neighborhoods.ts';
 // [feat-district-identity]
@@ -7298,7 +7299,11 @@ export function* evaluateCitySystemsSteps(
             unownedRailTiles,
           });
     civ.supplyChainReport = spReport;
-    const ecoEval = evaluateBusinessEcosystem(tiles, civ, acc.civOwnedTiles);
+    // Built fresh even when the supply report is reused: the player may just have closed (or cut) a link
+    const freight = buildFreightComponents(tiles, civ, acc.civOwnedTiles, unownedRailTiles);
+    const ecoEval = evaluateBusinessEcosystem(tiles, civ, acc.civOwnedTiles, freight, {
+      listShortages: civ.id === ctx.chosenCivId,
+    });
     civ.businessEcosystem = ecoEval.report;
     // Reserved coal is taken on the live world tick only: building, zoning and loading all re-run this pass.
     if (opts?.advanceNeighborhoodTick) billReserveFeed(ctx, civ, ecoEval.report);
@@ -7313,6 +7318,7 @@ export function* evaluateCitySystemsSteps(
       const scaled = Math.round(baseOut * pMult * (bonus.outputMult - 1));
       b2bGoodsBonus += Math.max(bonus.outputMult >= 1.15 ? 4 : 2, scaled);
     }
+    ecoEval.report.b2bGoodsBonus = b2bGoodsBonus; // the supply panel shows the number counted here
     const portImportGoodsBonus =
       acc.activePortHubs > 0 && canAffordPortImports(civ)
         ? Math.round(

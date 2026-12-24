@@ -14,7 +14,7 @@ import { getDepartmentBudgetMult, getMultiTileSize, isMultiTilePrimary } from '.
 import { isRoadPassable } from './maritime.ts';
 
 export const DEATHCARE_MIN_POP = 60;
-export const CEMETERY_CAPACITY_PER_LOT = 400;
+export const CEMETERY_CAPACITY_PER_LOT = 1200;
 export const CEMETERY_ABSORB_PER_TICK = 3;
 export const CREMATORIUM_RATE_PER_TICK = 4;
 export const CREMATORIUM_TRANSFER_PER_TICK = 6;
@@ -27,6 +27,27 @@ function clamp(v: number, lo: number, hi: number): number {
 export function cemeteryLotCapacity(t: Pick<Tile, 'level'>): number {
   const lv = Math.max(1, Math.min(4, Math.round(t.level || 1)));
   return CEMETERY_CAPACITY_PER_LOT * lv;
+}
+
+/**
+ * Why this cemetery cannot be bulldozed or built over, or null when it can (or the tile is no cemetery). Burials stay
+ * until they are transferred to a crematorium, so clearing and rebuilding is not a free way to empty one; a
+ * consecrated memorial park is permanent. Both are recorded on the main tile only.
+ */
+export function cemeteryKeepReason(tiles: Tile[][], t: Tile | undefined): string | null {
+  if (t?.structure !== 'cemetery') return null;
+  const o = t.multiTileOrigin;
+  const main = (o ? tiles[o.y]?.[o.x] : undefined) ?? t;
+  if (main.cemeteryConsecrated) return 'A Memorial Park is permanent.';
+  if ((main.cemeteryUsed ?? 0) <= 0) return null;
+  return 'This cemetery holds burials. Transfer them to a Crematorium (Age III) first, or consecrate it as a Memorial Park.';
+}
+
+/** A cemetery's records go when it does, so the bare ground, or a new cemetery there, starts clean. */
+export function clearCemeteryRecords(t: Tile): void {
+  if (t.cemeteryUsed !== undefined) t.cemeteryUsed = undefined;
+  if (t.cemeteryTransferring !== undefined) t.cemeteryTransferring = undefined;
+  if (t.cemeteryConsecrated !== undefined) t.cemeteryConsecrated = undefined;
 }
 
 /** True if the facility is marked `roadConnected` or borders a passable road around its footprint. */

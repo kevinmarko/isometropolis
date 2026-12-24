@@ -8,7 +8,7 @@ banner and chronicle lines. This page covers what is specific to them.
 Code: `src/sim/spectacles.ts` (hosting rules, regatta course, drone landmark, summer regatta, parade floats),
 `src/sim/events.ts` (the `regatta` and `drone_show` event kinds, payouts, plaza-aware parade routes),
 `src/ui/eventsView.ts` (the "Host a spectacle" row), `src/render3d/dynamic/eventFx.ts` + `eventFxLogic.ts` +
-`boats.ts` (drawing). Tests: `src/__tests__/spectacles.test.ts` (sim, in `HEAVY_TESTS`, about 9 s) and
+`boats.ts` (drawing). Tests: `src/__tests__/spectacles.test.ts` (sim, in `HEAVY_TESTS`, about 90 s) and
 `src/__tests__/spectacleFx.test.ts` (renderer). Plan: `docs/plans/2026-12-19-living-waterfronts-nature-civic-life.md`.
 
 ## Hosting one
@@ -17,14 +17,26 @@ The row shows one button per kind, each enabled or greyed with the plain reason 
 the trigger makes, nothing spent). Clicking starts it at the capital; the result line is "<icon> <title> is on (N gold)." or
 the refusal.
 
-| Spectacle | Gold | Needs |
+| Spectacle | Base fee | Needs |
 |---|---|---|
 | Parade | 150 | a street of at least 12 connected tiles beside the Town Hall or a plaza (routes are 12 to 30 tiles) |
 | Regatta | 200 | open navigable water near a marina berth, dock or other harbor structure |
 | Harbor fireworks | 250 | a Town Hall or a Dock |
 | Drone show | 400 | a finished wonder, Opera House, Stadium, Sky Needle or Town Hall to fly over, **and it must be night** |
 
-(`SPECTACLE_COST`.) A spectacle can be hosted again after `SPECTACLE_COOLDOWN_TICKS = 12` ticks, counted per kind.
+(`SPECTACLE_COST`, plus Pride at 180.) A spectacle can be hosted again after `SPECTACLE_COOLDOWN_TICKS = 12` ticks,
+counted per kind and saved (`Civilization.spectacleHostedTick`).
+
+### The fee grows with the city
+
+Hosting never makes gold. `spectacleCost` charges the base fee, or `SPECTACLE_FEE_PER_TOURISM_GOLD = 1.1` times the extra
+tourism gold the show is expected to bring (during the show and in its afterglow), whichever is more. It is priced on a
+figure that does not change with the time of day (`TourismReport.showPricingGold`: nightlife at its full-night level), and
+the button charges the price it shows or refuses if it has gone up. The end-of-show takings are capped by
+`spectaclePayoutCap` so that they and the extra visitor gold stay within the fee. The paid fee is remembered on the event
+(`paidGold`) for the cap and for the refund after a reload, which is the fee less the visitor gold the show has added so
+far (`tourismAddedGold`), whatever phase it was in.
+The reason to host is the visitors, the mood and the approval. Afterglow approval is the best show's, not the sum.
 
 ### Refusals (no gold is ever spent on a refusal)
 
@@ -45,7 +57,7 @@ Checks run in this order, so the player is told what to build before being told 
 ### What it pays back
 
 Parades and harbor fireworks keep the ordinary event payout (see city-events.md). A player-hosted regatta or drone show pays a
-small bonus when it ends, well under what it cost (`spectacleBonus`): regatta `30 + attendance / 60`, drone show
+small bonus when it ends (never more than `spectaclePayoutCap` allows; `spectacleBonus`): regatta `30 + attendance / 60`, drone show
 `60 + attendance / 50`, where attendance is `population * 30` (200 to 6,000) for a regatta and `population * 45` (300 to
 9,000) for a drone show. Seasonal and automatic spectacles are `spectacleOnly`: they only write a chronicle line and pay
 nothing. They share the event list with the automatic events but have their own, larger cap: a spectacle is refused once

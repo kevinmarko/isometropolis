@@ -5,6 +5,7 @@ import {
   type Tile,
 } from '../types.ts';
 import { TOOL_DEFS, getEffectiveRoadStyle, isMegaWonder } from './constants.ts';
+import { cemeteryKeepReason } from './deathcare.ts';
 import { partnerOffsetFor } from './highwayBuild.ts';
 import { isNavigableWater } from './maritime.ts';
 import { stepToCardinalDir8 } from './roadPlanner.ts';
@@ -28,7 +29,7 @@ export interface SunkenHighwayPlan {
   reason?: string;
 }
 
-function isDryPortalSite(t: Tile | undefined, civId: number): { ok: boolean; reason?: string } {
+function isDryPortalSite(tiles: Tile[][], t: Tile | undefined, civId: number): { ok: boolean; reason?: string } {
   if (!t) return { ok: false, reason: 'Portal tile is off the map.' };
   if (t.terrain === 'lava' || t.elevation <= 0 || isNavigableWater(t)) {
     return { ok: false, reason: 'Tunnel portals must stand on dry land.' };
@@ -39,7 +40,10 @@ function isDryPortalSite(t: Tile | undefined, civId: number): { ok: boolean; rea
   if (t.tunnelTube || t.isTunnel) {
     return { ok: false, reason: 'Another tunnel mouth already occupies this tile.' };
   }
-  if (t.historic || t.structure === 'town_hall' || t.structure === 'wonder' || isMegaWonder(t.structure)) {
+  // A portal clears its tile, so it may not open on burials or a Memorial Park.
+  const kept = cemeteryKeepReason(tiles, t);
+  if (kept) return { ok: false, reason: kept };
+  if (t.historic ||t.structure === 'town_hall' || t.structure === 'wonder' || isMegaWonder(t.structure)) {
     return { ok: false, reason: 'Cannot place a tunnel mouth on a landmark.' };
   }
   if (t.elevatedDeck) {
@@ -89,9 +93,9 @@ export function planExplicitTunnelBore(
 
   const entryTile = tiles[start.y]?.[start.x];
   const exitTile = tiles[end.y]?.[end.x];
-  const entryCheck = isDryPortalSite(entryTile, civId);
+  const entryCheck = isDryPortalSite(tiles, entryTile, civId);
   if (!entryCheck.ok) return fail(entryCheck.reason!);
-  const exitCheck = isDryPortalSite(exitTile, civId);
+  const exitCheck = isDryPortalSite(tiles, exitTile, civId);
   if (!exitCheck.ok) return fail(exitCheck.reason!);
 
   const interior: Coord[] = [];
@@ -168,8 +172,9 @@ export function planSunkenHighwayDrag(
         ? stepToCardinalDir8(c.x - prev.x, c.y - prev.y)
         : 2;
     const tA = tiles[c.y]?.[c.x];
-    if (!canSunkenTileBePlaced(tA, civId)) {
-      blockedReason ??= `Blocked at (${c.x}, ${c.y}) — sunken highways require dry level land (elev 1–2).`;
+    const kept = cemeteryKeepReason(tiles, tA);
+    if (kept || !canSunkenTileBePlaced(tA, civId)) {
+      blockedReason ??= kept ?? `Blocked at (${c.x}, ${c.y}) — sunken highways require dry level land (elev 1–2).`;
       continue;
     }
     const keyA = `${c.x},${c.y}`;
@@ -181,7 +186,7 @@ export function planSunkenHighwayDrag(
     const px = c.x + pOff.x;
     const py = c.y + pOff.y;
     const tB = tiles[py]?.[px];
-    if (canSunkenTileBePlaced(tB, civId)) {
+    if (canSunkenTileBePlaced(tB, civId) && !cemeteryKeepReason(tiles, tB)) {
       const oppDir = ((roadDir + 4) % 8) as CardinalDir8;
       const keyB = `${px},${py}`;
       if (!planned.has(keyB)) {

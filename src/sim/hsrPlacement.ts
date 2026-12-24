@@ -9,6 +9,7 @@ import {
   type WorldContext,
 } from '../types.ts';
 import { TOOL_DEFS, isHsrDeck, isMegaWonder } from './constants.ts';
+import { cemeteryKeepReason } from './deathcare.ts';
 import { cloneElRailCurveGeom } from './elRailPlacement.ts';
 
 /** Rail stations & hubs that HSR viaduct drags can pass through / connect to directly. */
@@ -71,7 +72,7 @@ export function planHsrDrag(tiles: Tile[][], coords: readonly Coord[], civId: nu
       stops++;
       continue;
     }
-    const reason = hsrBlockReason(t, civId);
+    const reason = hsrBlockReason(t, civId) ?? (cemeteryKeepReason(tiles, t) ? 'a cemetery with burials' : null);
     if (reason) blocked ??= { x: c.x, y: c.y, reason };
     else build.push(i);
   }

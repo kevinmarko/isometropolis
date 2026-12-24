@@ -5,6 +5,41 @@ import { HOMELESSNESS_MIN_POP, stepHomelessnessTick } from '../sim/homelessness.
 import { evaluateNeighborhoods } from '../sim/neighborhoods.ts';
 
 describe('Wave 3 Pillar 3: District-Driven Homelessness, Spatial Shelters & Rent Stabilization', () => {
+  it('with no districts the first camp appears by the most expensive homes', () => {
+    const w = new WorldState();
+    const civ = w.getChosenCiv();
+    civ.population = HOMELESSNESS_MIN_POP + 420;
+    civ.housingCap = civ.population;
+    civ.taxRate = 14;
+    civ.homelessCount = 40;
+
+    const owned: typeof w.tiles[0] = [];
+    const lot = (x: number, y: number, structure: 'house' | 'park', landValue: number) => {
+      const t = w.tiles[y][x];
+      t.ownerCivId = civ.id;
+      t.structure = structure;
+      t.buildProgress = 100;
+      t.landValue = landValue;
+      t.districtId = null;
+      owned.push(t);
+      return t;
+    };
+    // Twelve cheap corners, each a park beside a cheap home, and one park beside the expensive homes.
+    const cheapParks = [];
+    for (let i = 0; i < 12; i++) {
+      lot(20 + i * 2, 20, 'house', 48);
+      cheapParks.push(lot(20 + i * 2, 21, 'park', 48));
+    }
+    for (let x = 60; x < 64; x++) lot(x, 60, 'house', 95);
+    const richPark = lot(60, 61, 'park', 95);
+
+    const report = stepHomelessnessTick(w, civ, owned, true);
+
+    expect(report.encampmentCount).toBe(1);
+    expect(richPark.hasEncampment).toBe(true);
+    expect(cheapParks.some((t) => t.hasEncampment)).toBe(false);
+  });
+
   it('localizes displacement to high-pressure / gentrifying districts rather than low-pressure wards', () => {
     const w = new WorldState();
     const civ = w.getChosenCiv();

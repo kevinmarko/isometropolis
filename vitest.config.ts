@@ -42,7 +42,8 @@ const TEST_TIMEOUT_MS = Number(process.env.TEST_TIMEOUT_MS) || 60_000;
 
 export const HEAVY_TESTS = [
   'src/__tests__/aerialLineEditing.test.ts', // ~17 s
-  'src/__tests__/spectacles.test.ts', // ~9 s: regatta, drone show and parade world runs
+  'src/__tests__/spectacles.test.ts', // ~90 s: show and parade world runs, plus two pace years compared to prove hosting earns nothing
+  'src/__tests__/spectacleReloadMoney.test.ts', // ~15 s: towns hosting a show, saved and loaded part way through
   'src/__tests__/warEconomyIntegration.test.ts', // ~15 s: war economy over 50 world ticks and a siege
   'src/__tests__/warConscription.test.ts', // ~8 s: two worlds compared tick by tick
   'src/__tests__/waterfrontBuildings3d.test.ts', // ~7 s: every waterfront piece through the 3D builders
@@ -96,6 +97,7 @@ export const HEAVY_TESTS = [
   'src/__tests__/roadBugs_uiAndAi.test.ts', // ~29 s
   'src/__tests__/e2e_wave4_tier2.test.ts', // ~28 s
   'src/__tests__/tourismArchaeology.test.ts', // ~17 s
+  'src/__tests__/ruinsAndRelics.test.ts', // ~12 s: whole worlds for ruin growth, relic swaps and an exhibition
   'src/__tests__/campusPhaseB.test.ts', // ~24 s: campus buildings at every level and lot size through the 3D builders
   'src/__tests__/e2e_wave4_tier1.test.ts', // ~22 s
   'src/__tests__/e2e_wave4_tier4.test.ts', // ~22 s
@@ -119,6 +121,7 @@ export const HEAVY_TESTS = [
   'src/__tests__/highwayRampAlign.test.ts', // ~10 s
   'src/__tests__/tunnelDemolish.test.ts', // ~9 s
   'src/__tests__/factionsCouncil.test.ts', // ~9 s
+  'src/__tests__/mayorCoalitionPolitics.test.ts', // ~11 s (estimated on a busy machine): pledges, mandate perks, challengers
   'src/__tests__/wave4UiIntegration.test.ts', // ~9 s
   'src/__tests__/transitSplineCache.test.ts', // ~9 s
   'src/__tests__/streamChunkInvalidation.test.ts', // ~8 s
@@ -146,6 +149,7 @@ export const HEAVY_TESTS = [
   'src/__tests__/fishing.test.ts', // ~13 s: three worlds, ~6000 boat realtime steps and a short world-tick run [feat-resource-deposits-fish-game]
   'src/__tests__/huntingHerd.test.ts', // ~30 s: ~23 s of it is two worlds stepped 100 world ticks (the rng twin), the rest small woodlands [feat-resource-deposits-fish-game]
   'src/__tests__/hunterUnit.test.ts', // ~22 s: four spawner runs over real world ticks, plus a 400-tick hunting rate run and small woodlands [feat-resource-deposits-fish-game]
+  'src/__tests__/seaLevelPace.test.ts', // ~10 s: a dozen and a half small worlds, saves and a scenario start
 ];
 
 const ALL_TESTS = ['src/**/*.test.ts'];

@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { computeCityAttractiveness, computeEconomyBreakdown } from '../sim/civAi.ts';
 import { STRUCTURE_DEFS } from '../sim/constants.ts';
-import { stepDeathcareTick } from '../sim/deathcare.ts';
+import { CEMETERY_CAPACITY_PER_LOT, stepDeathcareTick } from '../sim/deathcare.ts';
 import { WorldState } from '../sim/engine.ts';
 import { stepHomelessnessTick } from '../sim/homelessness.ts';
 import type { StructureType, Tile } from '../types.ts';
@@ -93,7 +93,7 @@ describe('advisor Fix for a facility that lacks a utility', () => {
     const city = cityWith('cemetery');
     city.civ.era = 1;
     city.civ.pendingDeceased = 40;
-    city.facility.cemeteryUsed = 400;
+    city.facility.cemeteryUsed = CEMETERY_CAPACITY_PER_LOT;
     expect(deathcareTip(city)?.toolId).toBe('civ_cemetery');
   });
 

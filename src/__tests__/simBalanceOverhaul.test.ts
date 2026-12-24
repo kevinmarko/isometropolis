@@ -862,6 +862,9 @@ describe('5. Ecosystem, closure, workforce & tourism wiring', () => {
     placeLot(world, civ.id, 10, 20, 'farm');
     placeLot(world, civ.id, 44, 20, 'road');
     const foodPlant = placeLot(world, civ.id, 45, 20, 'food_plant');
+    // A street joins them, with a side street to where the hub goes: goods only travel where freight can go
+    for (let x = 10; x <= 45; x++) placeLot(world, civ.id, x, 21, 'road');
+    for (let y = 22; y <= 24; y++) placeLot(world, civ.id, 20, y, 'road');
 
     const ecoNoHub = evaluateBusinessEcosystem(world.tiles, civ);
     expect(ecoNoHub.report.b2bMatchedProcessors).toBe(0);

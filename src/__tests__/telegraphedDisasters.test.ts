@@ -4,20 +4,22 @@ import {
   DISASTER_IMPACT_TICKS,
   DISASTER_RECOVERY_TICKS,
   DISASTER_WARNING_TICKS,
+  DISASTER_WARNING_TICKS_BY_KIND,
   getActiveDisasterModifiers,
   stepTelegraphedDisasterTick,
 } from '../sim/telegraphedDisasters.ts';
 
 describe('Telegraphed multi-stage disasters with player trade-offs', () => {
-  it('progresses warning (3t) -> impact (4t) -> recovery (2t) -> clear and honors player choice modifiers', () => {
+  it('progresses warning (12t for a hurricane) -> impact (4t) -> recovery (2t) -> clear and honors player choice modifiers', () => {
     const w = new WorldState('living_pantheon', 4101);
     const civ = w.getChosenCiv();
     civ.gold = 200;
 
-    const d = w.startTelegraphedDisaster('hurricane');
+    // the landfall is given: this town stands by a pond, and ponds draw no hurricanes (hurricaneLandfall.test.ts)
+    const d = w.startTelegraphedDisaster('hurricane', civ.capital!);
     expect(d).not.toBeNull();
     expect(w.activeDisaster?.stage).toBe('warning');
-    expect(w.activeDisaster?.ticksRemainingInStage).toBe(DISASTER_WARNING_TICKS);
+    expect(w.activeDisaster?.ticksRemainingInStage).toBe(DISASTER_WARNING_TICKS_BY_KIND.hurricane);
 
     // During warning: neutral modifiers until impact
     expect(getActiveDisasterModifiers(w, civ.id).active).toBe(false);
@@ -29,7 +31,7 @@ describe('Telegraphed multi-stage disasters with player trade-offs', () => {
     expect(civ.gold).toBe(goldBefore - 25);
 
     // Advance through warning ticks to impact
-    for (let i = 0; i < DISASTER_WARNING_TICKS; i++) {
+    for (let i = 0; i < DISASTER_WARNING_TICKS_BY_KIND.hurricane; i++) {
       w.totalTicks++;
       stepTelegraphedDisasterTick(w);
     }

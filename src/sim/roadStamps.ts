@@ -21,6 +21,7 @@ import {
   isMegaWonder,
 } from './constants.ts';
 import { evaluateCitySystems } from './citySystems.ts';
+import { cemeteryKeepReason } from './deathcare.ts';
 import { TRAM_E, TRAM_N, TRAM_S, TRAM_W } from '../render3d/roads/railGeom.ts';
 
 function inBounds(x: number, y: number): boolean {
@@ -194,7 +195,7 @@ export function previewRoadStamp(
   for (const c of effCoords) {
     const t = host.tiles[c.y]?.[c.x];
     const okElev = isTramCorridorDrag ? Boolean(t && t.elevation >= 1 && t.elevation < 3) : t?.elevation === targetElev;
-    if (okElev && canOverwriteForStamp(t, chosen.id)) {
+    if (okElev && canOverwriteForStamp(t, chosen.id) && !cemeteryKeepReason(host.tiles, t)) {
       validCoords.push(c);
     } else {
       blockedCoords.push(c);

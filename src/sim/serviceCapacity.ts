@@ -124,6 +124,20 @@ export function isUpgradeableCampusBuilding(st: StructureType): boolean {
   return CAMPUS_UPGRADEABLE_STRUCTURES.has(st);
 }
 
+/**
+ * Deathcare and shelter lots: not residents-capacity services, but what they hold or handle per level (burials in
+ * deathcare.ts, beds in homelessness.ts) scales with their level, so they share the paid Lv 1->4 upgrade path.
+ */
+export const SOCIAL_UPGRADEABLE_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
+  'cemetery',
+  'crematorium',
+  'homeless_shelter',
+]);
+
+export function isUpgradeableSocialFacility(st: StructureType): boolean {
+  return SOCIAL_UPGRADEABLE_STRUCTURES.has(st);
+}
+
 /** Land Value / Lore scale for a Lv 1..4 campus building (x1.0 at Lv 1, +20% per level). */
 export function campusLevelScale(level: number): number {
   return 1 + 0.2 * (Math.max(1, Math.min(SERVICE_MAX_LEVEL, Math.round(level || 1))) - 1);

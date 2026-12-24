@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { accumulateStructureCount, chooseAiBuild, createEmptyCounts } from '../sim/civAi.ts';
+import type { CitySystemsReport } from '../sim/citySystems.ts';
 import { WorldState } from '../sim/engine.ts';
 import { createDefaultDemographics } from '../sim/workforce.ts';
 import {
@@ -10,7 +12,7 @@ import {
   stepDeathcareTick,
 } from '../sim/deathcare.ts';
 import { stepUnitsRealtime } from '../sim/units.ts';
-import type { Tile, UnitAgent } from '../types.ts';
+import type { StructureType, Tile, UnitAgent } from '../types.ts';
 
 describe('Wave 3 Pillar 2: Real Deathcare Dispatch & Cemetery Lifecycle', () => {
   it('gates cemetery and crematorium operations on adjacent road access', () => {
@@ -424,5 +426,44 @@ describe('Yearly deathcare figures use the real pace year', () => {
     expect(short).toBeGreaterThan(0);
     // Both are rounded from the same per-tick rate, 8x apart.
     expect(Math.abs(long - short * 8)).toBeLessThanOrEqual(4);
+  });
+});
+
+describe('rival towns replace full cemeteries', () => {
+  const QUIET_SYS = { waterStageActive: false, wateredPct: 100, avgPollution: 0, poweredPct: 100 } as CitySystemsReport;
+
+  /** How many cemeteries an era-1 rival town of 300 wishes for while it has one 2x2 cemetery holding `used`. */
+  function cemeteriesWanted(used: number, building = 0): number {
+    const w = new WorldState();
+    for (const c of w.civs) c.autoBuild = false;
+    const civ = w.getChosenCiv();
+    civ.era = 1;
+    civ.population = 300;
+    civ.housingCap = 1000;
+    civ.wood = civ.stone = civ.gold = 50000;
+    const { cells } = placeBigCemetery(w, 20, 20);
+    cells[0].cemeteryUsed = used;
+    const stat = createEmptyCounts();
+    for (const t of cells) accumulateStructureCount(w, stat, t);
+    if (building) stat.unfinished.cemetery = building;
+    const pending: Partial<Record<StructureType, number>> = {};
+    // Walk the wishlist as if every pick were placed this tick.
+    for (let i = 0; i < 800; i++) {
+      const opts = { computer: true, pending, tick: 1, siteFor: (): Tile => w.tiles[50][50] };
+      const d = chooseAiBuild(w, civ, stat, QUIET_SYS, 120, opts);
+      if (!d) break;
+      pending[d] = (pending[d] ?? 0) + 1;
+    }
+    return pending.cemetery ?? 0;
+  }
+
+  it('AI town with a full cemetery wants another at era 1', () => {
+    expect(cemeteriesWanted(CEMETERY_CAPACITY_PER_LOT)).toBe(1);
+    // ...but not a second one while the replacement is still going up.
+    expect(cemeteriesWanted(CEMETERY_CAPACITY_PER_LOT, 1)).toBe(0);
+  });
+
+  it('does not want one while plots remain', () => {
+    expect(cemeteriesWanted(CEMETERY_CAPACITY_PER_LOT - 50)).toBe(0);
   });
 });
