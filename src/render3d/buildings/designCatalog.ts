@@ -9,6 +9,7 @@ import type { Coord, DistrictArchTheme, StructureType, Tile } from '../../types.
 import { tileStyleEra } from '../../render/styleEra.ts';
 import { effectiveDesignSeed, MAX_DESIGN_SEED } from '../../sim/designSeed.ts';
 import { getMultiTileSize, getStructureZoneCategory, isMultiTilePrimary } from '../../sim/constants.ts';
+import { isNightlifeVenue } from '../../sim/nightlife.ts';
 import { CIVIC_STYLE_TYPES, CIVIC_STYLE_VARIANTS } from './civicStyleCatalog.ts';
 import { COMMERCIAL_EXPANSION_VARIANTS } from './commercialExpansion.ts';
 import { COMMERCIAL_INDUSTRIAL_VARIANTS } from './commercialIndustrialVariants.ts';
@@ -18,7 +19,7 @@ import { RESIDENTIAL_EXPANSION_VARIANTS } from './residentialExpansion.ts';
 import { describeCivicWaterfrontBuilding, describeRciExpansionBuilding, describeRealWorldBuilding } from './registry.ts';
 import { WORLD_STYLE_BUILDERS, describeExplicitWorldStyleBuilding } from './worldStyles.ts';
 
-export type DesignGroup = 'Real-world landmarks' | 'Homes & housing' | 'Shops & offices' | 'Industry & works' | 'City styles' | 'Civic & transit';
+export type DesignGroup = 'Real-world landmarks' | 'Homes & housing' | 'Shops & offices' | 'Industry & works' | 'City styles' | 'Civic & transit' | 'Nightlife & lofts';
 
 export interface DesignEntry {
   /** The name the Inspector shows; the catalog is keyed by it. */
@@ -29,6 +30,9 @@ export interface DesignEntry {
   structures: readonly StructureType[];
   minEra: number;
 }
+
+/** Creative-quarter types that share the civic style pool but are not civic buildings. */
+const LOFT_TYPES: ReadonlySet<StructureType> = new Set<StructureType>(['loft_apartments', 'gallery_loft', 'craft_market']);
 
 let cached: DesignEntry[] | null = null;
 
@@ -63,7 +67,7 @@ export function buildDesignCatalog(): readonly DesignEntry[] {
     add({ label: w.label, detail: w.city, group: 'City styles', structures: [w.st], minEra: 1 });
   }
   for (const c of CIVIC_STYLE_VARIANTS) {
-    add({ label: c.label, detail: c.style, group: 'Civic & transit', structures: [c.structure], minEra: c.minEra });
+    add({ label: c.label, detail: c.style, group: isNightlifeVenue(c.structure) || LOFT_TYPES.has(c.structure) ? 'Nightlife & lofts' : 'Civic & transit', structures: [c.structure], minEra: c.minEra });
   }
   cached = [...out.values()];
   return cached;

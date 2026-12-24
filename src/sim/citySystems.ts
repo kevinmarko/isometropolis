@@ -345,7 +345,7 @@ export function accumulateFactionTileScan(scan: CivFactionTileScan, t: Tile): vo
   if (st === 'dock' || st === 'cargo_seaport') {
     if (t.blockaded) scan.blockadedPorts++;
     else scan.activePorts++;
-  } else if (st === 'park' || st === 'campsite') {
+  } else if (st === 'park' || st === 'campsite' || st === 'naturist_camp') {
     scan.parksAndBiodomes += 1;
   } else if (st === 'zoo' || st === 'beach_resort') {
     scan.parksAndBiodomes += 2;
@@ -1976,6 +1976,7 @@ const URBAN_ROAD_REQUIRED_STRUCTS: ReadonlySet<StructureType> = new Set([
   'neon_casino',
   'pool_hall',
   'card_room',
+  'gay_bar',
   'granary',
   'hospital',
   'neighborhood_clinic',
@@ -2421,6 +2422,7 @@ export function jobsProvidedBy(st: StructureType, level: number): number {
     case 'marina_berth':
       return 3 + level;
     case 'campsite':
+    case 'naturist_camp':
       return 2;
     case 'beach_resort':
     case 'zoo':
@@ -2450,6 +2452,8 @@ export function jobsProvidedBy(st: StructureType, level: number): number {
       return NIGHTLIFE_VENUE_DEFS.neon_casino.jobs + level;
     case 'pool_hall':
       return NIGHTLIFE_VENUE_DEFS.pool_hall.jobs + level;
+    case 'gay_bar':
+      return NIGHTLIFE_VENUE_DEFS.gay_bar.jobs + level;
     case 'card_room':
       return NIGHTLIFE_VENUE_DEFS.card_room.jobs + level;
     case 'bank':
@@ -2703,6 +2707,7 @@ function goodsDemandOf(st: StructureType, level: number): number {
     case 'neon_casino':
     case 'pool_hall':
     case 'card_room':
+    case 'gay_bar':
       return 5 + level;
     default:
       return 0;
@@ -2787,6 +2792,7 @@ function trafficWeightOf(st: StructureType, level: number): number {
     case 'theme_plaza':
       return 10 + level;
     case 'campsite':
+    case 'naturist_camp':
       return 4;
     case 'market':
     case 'bank':
@@ -2805,6 +2811,7 @@ function trafficWeightOf(st: StructureType, level: number): number {
     case 'neon_casino':
     case 'pool_hall':
     case 'card_room':
+    case 'gay_bar':
     case 'botanical_dome':
     case 'museum':
     case 'art_museum':
@@ -3574,6 +3581,7 @@ function emitStructureStamps(
       stampField(cx, cy, scaleStampRadius(4, rMult), lvBonusGrid, 20 * pMult);
       break;
     case 'campsite':
+    case 'naturist_camp':
       stampField(cx, cy, scaleStampRadius(4, rMult), pollGrid, -14 * pMult);
       stampField(cx, cy, scaleStampRadius(3, rMult), lvBonusGrid, 12 * pMult);
       if (owner) owner.beachWellbeing = (owner.beachWellbeing ?? 0) + 0.35;
@@ -3871,6 +3879,7 @@ function emitStructureStamps(
     case 'rooftop_bar':
     case 'karaoke_tower':
     case 'card_room':
+    case 'gay_bar':
       stampField(cx, cy, scaleStampRadius(3, rMult), lvBonusGrid, 8 * pMult);
       break;
     case 'nightclub':

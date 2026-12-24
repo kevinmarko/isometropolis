@@ -1861,6 +1861,18 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     territoryRadius: 3,
     summary: 'Hong Kong / Manila / Brooklyn billiard hall under green lamps (Age II+): cheap evening Gold, +12 Land Value, green neon at night. Cluster with other venues for a neon district.',
   },
+  gay_bar: {
+    type: 'gay_bar',
+    label: 'Gay Bar',
+    woodCost: 14,
+    stoneCost: 12,
+    goldCost: 14,
+    maxHp: 170,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 3,
+    summary: 'Friendly LGBTQ+ neighbourhood bar under a rainbow flag (Age II+): pubs, dance bars, a lesbian bar, piano bars, a bookshop café and drag cabarets. Evening Gold and +14 Land Value. A city with one opens every Summer with a Pride parade.',
+  },
   card_room: {
     type: 'card_room',
     label: 'Card Room & Mahjong Parlour',
@@ -2091,6 +2103,18 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     summary: 'Expansive industrial-park assembly factory (Age II+): stamps & assembles vehicles and machinery for massive Manufactured & Tech Goods.',
   },
   // ── Parks, Resorts, Zoo & Modular Theme Park Suite ──────────────────────
+  naturist_camp: {
+    type: 'naturist_camp',
+    label: 'Naturist Campground',
+    woodCost: 12,
+    stoneCost: 3,
+    goldCost: 6,
+    maxHp: 100,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 3,
+    summary: '1×1–4×4 clothing-optional campground for adults: tents and cabins behind tall hedges, a sauna, a sun lawn and towels on the line. Private and quiet; brings Nature Tourism and a relaxed mood.',
+  },
   campsite: {
     type: 'campsite',
     label: 'Pinewoods Campground',
@@ -2879,6 +2903,7 @@ export const TOURISM_LODGING_STRUCTURES: ReadonlySet<StructureType> = new Set<St
   'beach_resort',
   'neon_casino',
   'campsite',
+  'naturist_camp',
   'tavern',
 ]);
 
@@ -3339,6 +3364,7 @@ const SIZABLE_DECREE_TOOLS: ReadonlySet<ToolId> = new Set<ToolId>([
   'civ_pharma_lab',
   'civ_auto_plant',
   'civ_campsite',
+  'civ_naturist_camp',
 ]);
 
 export function isSizableDecreeTool(tool: ToolId): boolean {
@@ -4284,6 +4310,7 @@ export const ZONE_REDEVELOPABLE_STRUCTURES: ReadonlySet<StructureType> = new Set
   'jazz_club',
   'pool_hall',
   'card_room',
+  'gay_bar',
   'rooftop_bar',
   'karaoke_tower',
   'farm',
@@ -6797,6 +6824,21 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     shortcut: '',
     description: 'Hong Kong / Manila / Brooklyn billiard hall under green lamps (Age II+): cheap evening Gold, +12 Land Value, green neon at night. Cluster with other venues for a neon district.',
   },
+  civ_gay_bar: {
+    id: 'civ_gay_bar',
+    label: 'Decree: Gay Bar',
+    shortLabel: 'Gay Bar',
+    icon: '🏳️‍🌈',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 14,
+    stoneCost: 12,
+    goldCost: 14,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Age II+ LGBTQ+ neighbourhood bar: evening Gold, Land Value and a Pride parade every Summer.',
+  },
   civ_card_room: {
     id: 'civ_card_room',
     label: 'Decree: Card Room & Mahjong Parlour',
@@ -7084,6 +7126,21 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     description: 'Age II+ Heavy Assembly Plant: wide-span stamping & assembly hall turning ore & timber into Manufactured & Tech Goods.',
   },
   // ── Parks, Resorts, Zoo & Modular Theme Park Suite ──────────────────────
+  civ_naturist_camp: {
+    id: 'civ_naturist_camp',
+    label: 'Decree: Naturist Campground',
+    shortLabel: 'Naturist Camp',
+    icon: '🌞',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 12,
+    stoneCost: 3,
+    goldCost: 6,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Drag 1×1–4×4 clothing-optional campground for adults: tents, cabins, a sauna and a sun lawn behind tall hedges. Boosts Nature Tourism, Health and mood.',
+  },
   civ_campsite: {
     id: 'civ_campsite',
     label: 'Decree: Pinewoods Campground',

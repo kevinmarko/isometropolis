@@ -17,6 +17,7 @@ import {
   type Civilization,
   type Coord,
   type SpectacleAfterglow,
+  type SpectacleKindId,
   type SpectacleRefund,
   type StructureType,
   type Tile,
@@ -34,23 +35,26 @@ import {
   activeBigCount,
   buildParadeRoute,
   eventHash,
+  eventInfoOf,
   findHarborAnchorInfo,
   isParadePlazaTile,
   makeDroneShowEvent,
   makeHarborFireworks,
   makeParade,
+  makePrideParade,
   makeRegattaEvent,
   regattaVenueFor,
   roadBeside,
   runtimeOf,
   scanCivic,
+  scanGayBars,
 } from './events.ts';
 import { isNavigableWater, isRoadPassable } from './maritime.ts';
 import { getNightModifiers } from './seasons.ts';
 import { listBerthTiles } from './waterfront.ts';
 
 /** The spectacle kinds the player can trigger from a button. */
-export const TRIGGERABLE_SPECTACLES = ['parade', 'harbor_fireworks', 'regatta', 'drone_show'] as const;
+export const TRIGGERABLE_SPECTACLES = ['parade', 'pride_parade', 'harbor_fireworks', 'regatta', 'drone_show'] as const;
 export type SpectacleKind = (typeof TRIGGERABLE_SPECTACLES)[number];
 
 export type SpectacleResult = { ok: true; event: CityEvent } | { ok: false; reason: string };
@@ -58,6 +62,7 @@ export type SpectacleResult = { ok: true; event: CityEvent } | { ok: false; reas
 /** Gold the player pays to host each spectacle. */
 export const SPECTACLE_COST: Readonly<Record<SpectacleKind, number>> = {
   parade: 150,
+  pride_parade: 180,
   regatta: 200,
   harbor_fireworks: 250,
   drone_show: 400,
@@ -75,18 +80,29 @@ export interface SpectaclePayoffDef {
 
 export const SPECTACLE_PAYOFFS: Readonly<Record<SpectacleKind, SpectaclePayoffDef>> = {
   parade: { tourismBoostPct: 12, happinessBonus: 4, mayorApprovalBonus: 5, afterglowTicks: 64 },
+  pride_parade: { tourismBoostPct: 18, happinessBonus: 6, mayorApprovalBonus: 5, afterglowTicks: 72 },
   regatta: { tourismBoostPct: 22, happinessBonus: 4, mayorApprovalBonus: 4, afterglowTicks: 72 },
   harbor_fireworks: { tourismBoostPct: 20, happinessBonus: 6, mayorApprovalBonus: 5, afterglowTicks: 72 },
   drone_show: { tourismBoostPct: 32, happinessBonus: 7, mayorApprovalBonus: 8, afterglowTicks: 80 },
 };
 
+/**
+ * Which hostable spectacle an event is, or null for a game, concert or exhibition. A Pride parade is a `parade` event
+ * with `theme: 'pride'`, so traffic, crowds and policing treat it as any parade; its cost, cooldown, payoff, refund and
+ * name go by this id.
+ */
+export function spectacleIdOf(ev: Pick<CityEvent, 'kind' | 'theme'>): SpectacleKindId | null {
+  if (ev.kind === 'parade') return ev.theme === 'pride' ? 'pride_parade' : 'parade';
+  return ev.kind === 'regatta' || ev.kind === 'harbor_fireworks' || ev.kind === 'drone_show' ? ev.kind : null;
+}
+
 export function grantSpectacleAfterglow(
   _ctx: Pick<WorldContext, 'paceYear'>,
   civ: Civilization,
-  kind: CityEventKind,
+  kind: SpectacleKindId | null,
   spectacleOnly: boolean
 ): void {
-  if (kind !== 'parade' && kind !== 'regatta' && kind !== 'harbor_fireworks' && kind !== 'drone_show') return;
+  if (kind === null) return;
   const def = SPECTACLE_PAYOFFS[kind];
   const scale = spectacleOnly ? 0.4 : 1.0;
   // Store unmultiplied base approvalBonus so getActiveSpectacleEffects applies the 1.5x pre-election boost once.
@@ -139,16 +155,10 @@ export function getActiveSpectacleEffects(
   }
 
   for (const ev of ctx.events ?? []) {
-    if (
-      !ev ||
-      ev.civId !== civ.id ||
-      ev.phase === 'done' ||
-      ev.phase === 'announced' ||
-      (ev.kind !== 'parade' && ev.kind !== 'regatta' && ev.kind !== 'harbor_fireworks' && ev.kind !== 'drone_show')
-    ) {
-      continue;
-    }
-    const def = SPECTACLE_PAYOFFS[ev.kind];
+    if (!ev || ev.civId !== civ.id || ev.phase === 'done' || ev.phase === 'announced') continue;
+    const id = spectacleIdOf(ev);
+    if (id === null) continue;
+    const def = SPECTACLE_PAYOFFS[id];
     const scale = ev.spectacleOnly ? 0.35 : 0.65;
     tourismBoostPct += Math.round(def.tourismBoostPct * scale);
     liveHappinessBonus += Math.max(1, Math.round(def.happinessBonus * scale));
@@ -394,7 +404,7 @@ export function findDroneShowAnchor(
 
 type Plan = { ok: true; cost: number; launch: (civ: Civilization) => CityEvent } | { ok: false; reason: string };
 
-function isSpectacle(kind: CityEventKind): kind is SpectacleKind {
+function isSpectacle(kind: CityEventKind | SpectacleKindId): kind is SpectacleKind {
   return (TRIGGERABLE_SPECTACLES as ReadonlyArray<string>).includes(kind);
 }
 
@@ -425,7 +435,19 @@ function paradeStarts(ctx: WorldContext, civ: Civilization, hint: Coord): Tile[]
   return out;
 }
 
-function planSpectacle(ctx: WorldContext, civId: number, kind: CityEventKind, hintIn?: Coord): Plan {
+/** The streets beside the city's gay bars, nearest to `hint` first (at most three). */
+function prideStarts(ctx: WorldContext, civ: Civilization, hint: Coord): Tile[] {
+  const out: Tile[] = [];
+  const bars = scanGayBars(ctx, civ.id).sort((a, b) => Math.hypot(a.x - hint.x, a.y - hint.y) - Math.hypot(b.x - hint.x, b.y - hint.y));
+  for (const b of bars) {
+    const r = roadBeside(ctx.tiles, civ.id, b);
+    if (r && !out.some((o) => o.x === r.x && o.y === r.y)) out.push(ctx.tiles[r.y][r.x]);
+    if (out.length >= 3) break;
+  }
+  return out;
+}
+
+function planSpectacle(ctx: WorldContext, civId: number, kind: CityEventKind | SpectacleKindId, hintIn?: Coord): Plan {
   const civ = ctx.getCiv(civId);
   if (!civ || !civ.isAlive) return { ok: false, reason: 'There is no city to host it' };
   if (!isSpectacle(kind)) return { ok: false, reason: 'That is not a spectacle you can host' };
@@ -454,7 +476,9 @@ function planSpectacle(ctx: WorldContext, civId: number, kind: CityEventKind, hi
   } else {
     const seed = eventHash(ctx.totalTicks, hint.x, hint.y, 91);
     let found: { start: Tile; route: Coord[] } | null = null;
-    const starts = paradeStarts(ctx, civ, hint);
+    const pride = kind === 'pride_parade';
+    // Pride sets off from the gay bars when the city has one near enough to a street; any town can host it without.
+    const starts = pride ? [...prideStarts(ctx, civ, hint), ...paradeStarts(ctx, civ, hint)] : paradeStarts(ctx, civ, hint);
     // A street tree may be too short for one seed's route length: a few other lengths are tried from each start.
     for (let k = 0; k < starts.length && !found; k++) {
       for (let j = 0; j < 6 && !found; j++) {
@@ -466,7 +490,7 @@ function planSpectacle(ctx: WorldContext, civId: number, kind: CityEventKind, hi
       return { ok: false, reason: `Build a street of at least ${PARADE_MIN_ROUTE} connected tiles beside your Town Hall or a plaza first` };
     }
     const f = found;
-    launch = (c) => makeParade(ctx, c, f.start, f.route);
+    launch = (c) => (pride ? makePrideParade(ctx, c, f.start, f.route) : makeParade(ctx, c, f.start, f.route));
   }
 
   const events = ctx.events ?? [];
@@ -475,8 +499,10 @@ function planSpectacle(ctx: WorldContext, civId: number, kind: CityEventKind, hi
     const left = last + SPECTACLE_COOLDOWN_TICKS - ctx.totalTicks;
     if (left > 0) return { ok: false, reason: `Wait about ${left} more tick${left === 1 ? '' : 's'} before hosting another ${label}` };
   }
-  if (events.some((e) => e.kind === kind && e.civId === civId && e.phase !== 'done')) {
-    return { ok: false, reason: `A ${label} is already under way` };
+  // One parade at a time, whichever kind: two would close the same streets.
+  const busy = events.find((e) => e.civId === civId && e.phase !== 'done' && (e.kind === kind || (kind === 'pride_parade' && e.kind === 'parade')));
+  if (busy) {
+    return { ok: false, reason: `A ${eventInfoOf(busy).label} is already under way` };
   }
   if (activeBigCount(ctx) >= MAX_BIG_EVENTS + 2) {
     return { ok: false, reason: 'Too many big events are on right now. Try again when one has finished' };
@@ -492,7 +518,7 @@ function planSpectacle(ctx: WorldContext, civId: number, kind: CityEventKind, hi
 export function spectacleAvailability(
   ctx: WorldContext,
   civId: number,
-  kind: CityEventKind,
+  kind: CityEventKind | SpectacleKindId,
   x?: number,
   y?: number
 ): { ok: true; cost: number } | { ok: false; reason: string } {
@@ -509,7 +535,7 @@ const availabilityMemo = new WeakMap<WorldContext, { tick: number; byKey: Map<st
  * civ, kind, anchor tile and gold balance, then reused, so redrawing the panel does not search for a regatta course,
  * plaza and landmark on every frame. A new tick or a change in gold plans afresh.
  */
-export function cachedSpectacleAvailability(ctx: WorldContext, civId: number, kind: CityEventKind, x?: number, y?: number): Availability {
+export function cachedSpectacleAvailability(ctx: WorldContext, civId: number, kind: CityEventKind | SpectacleKindId, x?: number, y?: number): Availability {
   let memo = availabilityMemo.get(ctx);
   if (!memo || memo.tick !== ctx.totalTicks) {
     memo = { tick: ctx.totalTicks, byKey: new Map() };
@@ -530,7 +556,7 @@ export function cachedSpectacleAvailability(ctx: WorldContext, civId: number, ki
  * gold spent when it cannot run (no navigable water for a regatta, daytime or no landmark for a drone show, a
  * cooldown, not enough gold). On success the cost is paid and the event starts with `trigger: 'player'`.
  */
-export function triggerSpectacle(ctx: WorldContext, civId: number, kind: CityEventKind, x: number, y: number): SpectacleResult {
+export function triggerSpectacle(ctx: WorldContext, civId: number, kind: CityEventKind | SpectacleKindId, x: number, y: number): SpectacleResult {
   const plan = planSpectacle(ctx, civId, kind, { x, y });
   if (!plan.ok) return plan;
   const civ = ctx.getCiv(civId)!;
@@ -587,8 +613,9 @@ export function stepSpectacleSeasons(ctx: WorldContext, civ: Civilization): void
 export function pendingSpectacleRefunds(ctx: Pick<WorldContext, 'events'>): SpectacleRefund[] {
   const out: SpectacleRefund[] = [];
   for (const ev of ctx.events ?? []) {
-    if (ev.trigger !== 'player' || ev.phase === 'done' || !isSpectacle(ev.kind)) continue;
-    out.push({ civId: ev.civId, gold: SPECTACLE_COST[ev.kind], title: ev.title });
+    const id = spectacleIdOf(ev);
+    if (ev.trigger !== 'player' || ev.phase === 'done' || id === null) continue;
+    out.push({ civId: ev.civId, gold: SPECTACLE_COST[id], title: ev.title });
   }
   return out;
 }

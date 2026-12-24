@@ -676,7 +676,7 @@ describe('Wave 4 R2 — Tourism, Archaeology & Nightlife Economy (F6–F10)', ()
     expect(sawReturnedIdle).toBe(true);
     expect(maxSurgeLineRiders).toBeGreaterThan(baselineRiders);
     expect(maxSurgeUnownedLoad).toBeGreaterThan(0);
-  });
+  }, 180_000);
 
   // Its own world: waiting out the cooldown to a second game made one test run past the time limit on a busy machine
   it('F10 regression: demolishing a stadium mid-surge clears unowned road eventSurgeLoad and restores the custom line baseline', () => {

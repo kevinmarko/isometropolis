@@ -380,8 +380,8 @@ describe('High School & K-16 Education System', () => {
 });
 
 describe('Sanitation & Dump Trucks overhaul', () => {
-  it('registers 88 archetypes, grounded truck geometries, lights, beacons, and contact shadows', () => {
-    expect(ARCHETYPE_IDS).toHaveLength(88);
+  it('registers 90 archetypes, grounded truck geometries, lights, beacons, and contact shadows', () => {
+    expect(ARCHETYPE_IDS).toHaveLength(91);
     expect(ARCHETYPE_IDS).toContain('dump_truck');
     expect(ARCHETYPE_IDS).toContain('dump_truck_loaded');
     expect(ARCHETYPE_IDS).toContain('school_bus');

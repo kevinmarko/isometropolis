@@ -3,7 +3,8 @@
  * a gallery or a craft market. Covers the sim (src/sim/cleanTech/adaptiveReuse.ts), the `civ_adapt_reuse` player tool
  * and the three 3D looks (src/render3d/buildings/cleanTech/reuse.ts).
  */
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { setCivicVariantOverride } from '../render3d/buildings/civicKit.ts';
 import { TerrainMeshCache } from '../render/terrainMesh.ts';
 import { WorldState } from '../sim/engine.ts';
 import { evaluateCitySystems } from '../sim/citySystems.ts';
@@ -833,6 +834,10 @@ describe('adaptive reuse: 3D looks', () => {
     world.districts = [];
     mesh = new TerrainMeshCache();
   });
+  // Each of these types has six more looks (catalog/nightVenues2.ts, held to the shared light rules by catalog700.test.ts).
+  // Tests about the original three designs pin those.
+  const originalLooks = (): void => setCivicVariantOverride(0);
+  afterEach(() => setCivicVariantOverride(null));
 
   function setup(st: ReuseType, fw: number, fh: number, era: number, powered: boolean, front: 'south' | 'east' = 'south'): void {
     resetPatch(world);
@@ -903,6 +908,7 @@ describe('adaptive reuse: 3D looks', () => {
   });
 
   it('lights only use the window glow band (0.12 to 0.88), and every look glows when powered', () => {
+    originalLooks();
     const failures: string[] = [];
     for (const st of REUSE_TYPES as ReuseType[]) {
       for (const [fw, fh] of FOOTPRINTS) {
@@ -1005,6 +1011,7 @@ describe('adaptive reuse: 3D looks', () => {
   }
 
   it('reads as three different, lighter and warmer places from above, never as dark warehouses', () => {
+    originalLooks();
     for (const [fw, fh] of [[2, 2], [3, 3]] as Array<[number, number]>) {
       const look = Object.fromEntries(
         (REUSE_TYPES as ReuseType[]).map((st) => {

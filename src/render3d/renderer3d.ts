@@ -851,6 +851,7 @@ const COMMERCIAL_PLAZA_LAMP_STRUCTS = new Set<string>([
   'neon_casino',
   'pool_hall',
   'card_room',
+  'gay_bar',
 ]);
 
 const CIVIC_LANDMARK_LAMP_STRUCTS = new Set<string>([

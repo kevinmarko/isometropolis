@@ -334,7 +334,7 @@ describe('Intersection traffic signal poles in surfaceRoads.ts', () => {
 
 describe('StreetLife3D runtime lifecycle, seasonal vehicles, signals, and repair crews', () => {
   it('keeps ARCHETYPE_IDS === 83 untouched and keeps all InstancedMeshes hidden (0 draw calls) on empty grass world & cullR <= 0', () => {
-    expect(ARCHETYPE_IDS.length).toBe(88); // [feat-city-sim-wave1] +hearse, +dump_truck, +dump_truck_loaded, +school_bus
+    expect(ARCHETYPE_IDS.length).toBe(91); // +pride_float, +pride_float_trans, +pride_banner [feat-pride]
 
     const w = makeFlatWorld();
     const root = new THREE.Group();
