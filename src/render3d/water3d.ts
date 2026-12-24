@@ -12,9 +12,10 @@ import type { GeoBatch } from './geoKit.ts';
 import { getClimateWaterPalette } from './climatePalettes.ts';
 import { perfOn } from './perf/perfFlags.ts';
 import { CHUNK, SEA_RISE_MAX_Y, WATER_Y, isWaterTile } from './coords3d.ts';
-import { waterDepthAt } from './terrainField.ts';
+import { shoreSdfAt, waterDepthAt } from './terrainField.ts';
 import { getHourUniform, getNightUniform, getSideShadeUniform, getTimeUniform, getWeatherUniforms, patchFocusDim } from './materials3d.ts';
 import { buildReflectionSampler } from './water/shoreReflect.ts';
+import { shoreTrimmer } from './water/shoreLine.ts';
 
 /**
  * Far water LOD (renderer chunks only: the water batch carries `lodNear`/`lodFar`, see `GeoBatch.enableLod`).
@@ -75,6 +76,8 @@ export function buildWaterChunk(ctx: ChunkBuildContext): void {
     }
   };
   const list: WaterTile[] = [];
+  // Shallows are measured from the shoreline as drawn (corners of the tile staircase cut off), see water/shoreLine.ts
+  const trimmer = shoreTrimmer(tiles, mesh, x0, y0, x1, y1);
   for (let ty = y0; ty < y1; ty++) {
     for (let tx = x0; tx < x1; tx++) {
       const t = tiles[ty][tx];
@@ -86,11 +89,13 @@ export function buildWaterChunk(ctx: ChunkBuildContext): void {
       const hasRefl = refl ? refl(tx + 0.5, ty + 0.5, tint) : false;
       const SUB = dC > 6.6 ? (hasRefl ? 2 : 1) : dC > 3.9 ? 2 : 4;
       const step = 1 / SUB;
+      const trim = SUB === 4 ? trimmer(tx, ty) : null;
       const dep: number[] = [];
       let mn = Infinity;
       for (let j = 0; j <= SUB; j++) {
         for (let i = 0; i <= SUB; i++) {
-          const d = waterDepthAt(tiles, mesh, tx + i * step, ty + j * step);
+          const x = tx + i * step, z = ty + j * step;
+          const d = waterDepthAt(tiles, mesh, x, z) - (trim ? trim(x, z, shoreSdfAt(tiles, mesh, x, z)) : 0);
           dep.push(d);
           if (d < mn) mn = d;
         }
