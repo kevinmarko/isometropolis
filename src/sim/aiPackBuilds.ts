@@ -138,39 +138,39 @@ export const AI_PACK_CFG = {
   searchRadius: 16,
   /** Ticks before retrying a kind whose site search failed (e.g. inland civ looking for coast). */
   missCooldownTicks: 60,
-  /** Safe reserves kept in hand after paying for flagship Age II–III pack buildings. */
-  reserveGold: 240,
-  reserveGoldPerPop: 0.8,
-  reserveWood: 35,
-  reserveStone: 35,
-  /** Lighter reserves for affordable Age I civic & rural pack pieces. */
-  earlyReserveGold: 60,
-  earlyReserveGoldPerPop: 0.3,
-  earlyReserveWood: 18,
-  earlyReserveStone: 14,
-  /** Population gate per building (era gate comes from `STRUCTURE_DEFS[kind].minEra`). */
+  /** Safe reserves kept in hand after paying for flagship Age II–III pack buildings (mirrors AI_LEISURE_CFG). */
+  reserveGold: 300,
+  reserveGoldPerPop: 1.0,
+  reserveWood: 45,
+  reserveStone: 45,
+  /** Reserves for smaller Age I–II civic & rural pack pieces (never drains early town-founding stockpiles). */
+  earlyReserveGold: 220,
+  earlyReserveGoldPerPop: 0.8,
+  earlyReserveWood: 40,
+  earlyReserveStone: 40,
+  /** Population gate per building (era gate is at least Age II, matching `stepAiLeisureBuild`). */
   minPop: {
-    neighborhood_clinic: 16,
+    neighborhood_clinic: 42,
     medical_research_center: 120,
     emergency_ops_center: 65,
     fire_aviation_base: 125,
     police_hq: 85,
     ski_resort: 60,
-    thermal_spa: 34,
+    thermal_spa: 46,
     hilltop_observatory: 68,
     broadcast_tower: 55,
     embassy: 65,
     convention_center: 130,
-    vineyard: 20,
-    orchard: 18,
-    fishery_cannery: 22,
+    vineyard: 44,
+    orchard: 42,
+    fishery_cannery: 44,
     vertical_farm: 110,
     desalination_plant: 115,
     tidal_surge_barrier: 105,
     fusion_reactor: 155,
     cinema: 48,
     aquatics_center: 75,
-    public_bathhouse: 24,
+    public_bathhouse: 44,
     botanical_conservatory: 70,
   } satisfies Record<AiPackKind, number>,
   /** Base hard caps per civ (some scale slightly with population via `packCapFor`). */
@@ -656,7 +656,9 @@ export function stepAiPackBuild(
   civStructTiles: readonly Tile[],
   opts: AiPackOpts
 ): AiPackBuild | null {
-  if (civ.id === ctx.chosenCivId || !civ.isAlive || civ.autoBuild === false) return null;
+  if (civ.id === ctx.chosenCivId || !civ.isAlive || civ.autoBuild === false || civ.era < 2 || civ.population < 42) {
+    return null;
+  }
   if (!aiPackTurn(ctx, civ)) return null;
   const anchors: readonly Coord[] = civ.cities.length > 0 ? civ.cities : civ.capital ? [civ.capital] : [];
   if (anchors.length === 0) return null;
