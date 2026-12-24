@@ -14,6 +14,7 @@ import {
   previewPixels,
 } from '../sim/mapPresetInfo.ts';
 import {
+  MAX_SHARE_SEED,
   decodeMapSeedCode,
   encodeMapSeedCode,
   type MapSeedConfig,
@@ -57,6 +58,22 @@ export interface MapGeneratorDependencies {
 
 const STUDIO_PREVIEW_PX = 128;
 const THUMB_PX = 48;
+
+/**
+ * Resolves a Map Generator seed input string into a numeric seed.
+ * Non-negative integer strings in `0..MAX_SHARE_SEED` are preserved verbatim so imported share codes
+ * with large seeds (`>= 100000`) are never truncated; phrases or empty text fall back to `hashSeedString`.
+ */
+export function resolveStudioSeed(seedText: string): number {
+  const trimmed = seedText.trim();
+  if (/^\d+$/.test(trimmed)) {
+    const parsed = Number(trimmed);
+    if (Number.isSafeInteger(parsed) && parsed >= 0 && parsed <= MAX_SHARE_SEED) {
+      return parsed;
+    }
+  }
+  return hashSeedString(seedText);
+}
 
 export function defaultMapGenStudioValues(): MapGenStudioValues {
   return {
@@ -144,7 +161,7 @@ export class MapGeneratorModal {
   /** Builds the canonical `MapSeedConfig` for the current Studio controls. */
   public getCurrentSeedConfig(): MapSeedConfig {
     const setup = getNewWorldSetup();
-    const numericSeed = hashSeedString(this.seedText);
+    const numericSeed = resolveStudioSeed(this.seedText);
     const hasCustomShaping =
       this.values.waterPct !== 0 ||
       this.values.mountainsPct !== 0 ||
@@ -581,7 +598,7 @@ export class MapGeneratorModal {
       clearTimeout(this.stripThumbTimer);
       this.stripThumbTimer = null;
     }
-    const numericSeed = hashSeedString(this.seedText);
+    const numericSeed = resolveStudioSeed(this.seedText);
     const canvases = [...this.body.querySelectorAll<HTMLCanvasElement>('canvas[data-studio-thumb]')];
     let i = 0;
     const step = (): void => {
@@ -613,7 +630,7 @@ export class MapGeneratorModal {
     const titleEl = document.getElementById('map-gen-selected-title');
     const blurbEl = document.getElementById('map-gen-selected-blurb');
     const statsEl = document.getElementById('map-gen-stats-grid');
-    const numericSeed = hashSeedString(this.seedText);
+    const numericSeed = resolveStudioSeed(this.seedText);
     const genOpts = buildMapGenOptions(this.values, this.climate);
 
     if (titleEl) {
@@ -651,7 +668,7 @@ export class MapGeneratorModal {
   private launchGeneratedWorld(startInSculptMode = false): void {
     const info = MAP_PRESET_INFO[this.preset];
     const climateInfo = CLIMATE_INFO[this.climate];
-    const numericSeed = hashSeedString(this.seedText);
+    const numericSeed = resolveStudioSeed(this.seedText);
     const genOpts = buildMapGenOptions(this.values, this.climate);
     const seedConfig = this.getCurrentSeedConfig();
     const hasCustomShaping =

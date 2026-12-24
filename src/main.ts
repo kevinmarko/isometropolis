@@ -287,9 +287,26 @@ const saveStorage = createSaveStorageController({
 });
 
 const markUnsaved = (): void => saveStorage.setHasUnsavedChanges(true);
-const saveWorld = saveStorage.saveWorld;
-const flushBeforeWorldSwap = saveStorage.flushBeforeWorldSwap;
-const loadWorldFromSlot = saveStorage.loadWorldFromSlot;
+const saveWorld: typeof saveStorage.saveWorld = (silent, opts) => {
+  if (typeof sculptMode !== 'undefined' && sculptMode.isActive()) {
+    const prevInf = state.infiniteMana;
+    state.infiniteMana = sculptMode.getSavedInfiniteMana();
+    try {
+      return saveStorage.saveWorld(silent, opts);
+    } finally {
+      state.infiniteMana = prevInf;
+    }
+  }
+  return saveStorage.saveWorld(silent, opts);
+};
+const flushBeforeWorldSwap = (): void => {
+  if (typeof sculptMode !== 'undefined') sculptMode.forceAbortForWorldSwap();
+  saveStorage.flushBeforeWorldSwap();
+};
+const loadWorldFromSlot = (id: string): boolean => {
+  if (typeof sculptMode !== 'undefined') sculptMode.forceAbortForWorldSwap();
+  return saveStorage.loadWorldFromSlot(id);
+};
 const exportSlotToFile = saveStorage.exportSlotToFile;
 const importSlotFromFile = saveStorage.importSlotFromFile;
 const scheduleBackgroundAutosave = saveStorage.scheduleBackgroundAutosave;
@@ -1250,8 +1267,9 @@ function maybeOpenPendingDilemma(): void {
 
 /** The canvas cursor for the armed tool (a held Space shows the pan hand over any tool). */
 function toolCursor(): string {
-  if (spacePan.held || activeTool === 'pan') return 'grab';
+  if (spacePan.held) return 'grab';
   if (sculptMode.isActive()) return 'crosshair';
+  if (activeTool === 'pan') return 'grab';
   if (stamps.getActiveThemeParkStamp() || stamps.getActiveCustomCoasterStamp()) return 'crosshair';
   // [feat-blueprints]
   if (blueprintsActive()) return 'crosshair';
@@ -3370,7 +3388,7 @@ document.getElementById('btn-recenter')!.addEventListener('click', (e) => {
 // Right-click while a build drag (or box-select) is in progress cancels it instead of committing. Browsers report a
 // chorded right button as `contextmenu` (not a second pointerdown), so this is the reliable place to catch it.
 function cancelDragOnRightClick(): boolean {
-  if (!isPlacingDrag && !isBoxSelecting && curvePendingStart === null) return false;
+  if (!isPlacingDrag && !isBoxSelecting && curvePendingStart === null && !sculptMode.isStrokeDragging()) return false;
   cancelPointerGestures(false);
   hud.announce('Cancelled');
   return true;
@@ -3527,6 +3545,17 @@ canvas.addEventListener('pointerdown', (e) => {
     return;
   }
 
+  // Year 0 Pre-Game Sculpt Mode takes precedence over the armed toolbar tool (including Pan) on left-click,
+  // while Space-drag, right/middle-drag, and Photo Mode panning continue to work normally below.
+  if (e.button === 0 && onMap && sculptMode.isActive() && !photoMode && !spacePan.held) {
+    hoverTile = { x: picked.tx, y: picked.ty };
+    selectedTile = { x: picked.tx, y: picked.ty };
+    sculptMode.beginStroke({ x: picked.tx, y: picked.ty });
+    canvas.setPointerCapture(e.pointerId);
+    updatePreview();
+    return;
+  }
+
   // Photo Mode hides the banner and every ghost preview, so a left drag frames the shot instead of building blind
   // with whatever tool was armed before it.
   if (
@@ -3546,15 +3575,6 @@ canvas.addEventListener('pointerdown', (e) => {
     panLastY = e.clientY;
     canvas.style.cursor = 'grabbing';
     canvas.setPointerCapture(e.pointerId);
-    return;
-  }
-
-  if (e.button === 0 && onMap && sculptMode.isActive() && !photoMode && !spacePan.held) {
-    hoverTile = { x: picked.tx, y: picked.ty };
-    selectedTile = { x: picked.tx, y: picked.ty };
-    sculptMode.beginStroke({ x: picked.tx, y: picked.ty });
-    canvas.setPointerCapture(e.pointerId);
-    updatePreview();
     return;
   }
 
@@ -4290,7 +4310,7 @@ window.addEventListener('keydown', (e) => {
       photoMode,
       tourActive: tour.active,
       following: followCam.isActive,
-      dragging: isPlacingDrag || isBoxSelecting || curvePendingStart !== null,
+      dragging: isPlacingDrag || isBoxSelecting || curvePendingStart !== null || sculptMode.isStrokeDragging(),
       cardVisible: ux.cardVisible,
       activeTool,
       hasSelection: selectedTile !== null || selectedUnitIds.size > 0,
@@ -4382,7 +4402,7 @@ window.addEventListener('keydown', (e) => {
   }
   // Tool shortcuts before Route Query: on some layouts Shift+digit (the wrath miracles) types '/' (German Shift+7).
   const toolKey = shortcutKeyName(e);
-  if (toolKey) {
+  if (toolKey && !sculptMode.isActive()) {
     for (const def of Object.values(TOOL_DEFS)) {
       if (def.shortcut && def.shortcut === toolKey) {
         selectTool(def.id);
@@ -4409,7 +4429,7 @@ window.addEventListener('keydown', (e) => {
       return;
     }
   }
-  if (e.key === '[' || e.key === ']') {
+  if ((e.key === '[' || e.key === ']') && !sculptMode.isActive()) {
     const idx = ROAD_STYLE_ORDER.indexOf(state.activeRoadStyle);
     const step = e.key === ']' ? 1 : -1;
     const nextStyle = ROAD_STYLE_ORDER[(idx + step + ROAD_STYLE_ORDER.length) % ROAD_STYLE_ORDER.length];
@@ -5128,6 +5148,7 @@ function tick(now: number): void {
       didHudUpdate = true;
       pruneSelectedUnits();
       hud.updateMetrics(state);
+      syncSculptHudDateBadge();
       if (followCam.isActive) {
         const diary = followCam.describeCommuteDiary(state);
         hud.updateFollowCamCard(diary.title, diary.html);
@@ -5499,6 +5520,7 @@ document.addEventListener('visibilitychange', () => {
 
 window.addEventListener('pagehide', () => {
   settleWorldTick();
+  sculptMode.forceAbortForWorldSwap();
   if (saveStorage.getHasUnsavedChanges()) saveWorld(true);
 });
 

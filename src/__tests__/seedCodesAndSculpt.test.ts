@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { WORLD_CLIMATE_ORDER } from '../sim/climates.ts';
 import { WorldState } from '../sim/engine.ts';
 import { FISH_TILE_FULL, isFishShoal } from '../sim/fishing.ts';
+import { hashSeedString } from '../sim/mapGen.ts';
 import { MAP_PRESET_ORDER } from '../sim/mapPresetInfo.ts';
 import {
   MAX_SHARE_SEED,
@@ -12,6 +13,7 @@ import {
   extractMapSeedConfig,
   type MapSeedConfig,
 } from '../sim/seedCodes.ts';
+import { resolveStudioSeed } from '../ui/mapGeneratorModal.ts';
 import {
   SculptModeController,
   applySculptBrush,
@@ -102,7 +104,7 @@ describe('Map Seed Share Codes (src/sim/seedCodes.ts)', () => {
   });
 
   it('handles edge seeds (0, 1, 2026, 2^31 - 1) accurately', () => {
-    const edgeSeeds = [0, 1, 2026, 65535, MAX_SHARE_SEED];
+    const edgeSeeds = [0, 1, 2026, 65535, 123456789, MAX_SHARE_SEED];
     for (const seed of edgeSeeds) {
       const cfg: MapSeedConfig = {
         preset: 'archipelago_realms',
@@ -116,6 +118,31 @@ describe('Map Seed Share Codes (src/sim/seedCodes.ts)', () => {
       if (decoded.ok) {
         expect(decoded.config.seed).toBe(seed);
       }
+    }
+  });
+
+  it('resolveStudioSeed preserves exact numeric seeds >= 100000 and falls back to hashSeedString for phrases', () => {
+    expect(resolveStudioSeed('0')).toBe(0);
+    expect(resolveStudioSeed('2026')).toBe(2026);
+    expect(resolveStudioSeed('123456789')).toBe(123456789);
+    expect(resolveStudioSeed(`  ${MAX_SHARE_SEED}  `)).toBe(MAX_SHARE_SEED);
+    expect(resolveStudioSeed('Atlantis')).toBe(hashSeedString('Atlantis'));
+    expect(resolveStudioSeed('')).toBe(hashSeedString(''));
+
+    // Round-trip a large seed through decode -> seedText -> resolveStudioSeed -> re-encode
+    const largeCfg: MapSeedConfig = {
+      preset: 'atoll_lagoon',
+      seed: 123456789,
+      climate: 'tropical',
+      rivals: true,
+    };
+    const code = encodeMapSeedCode(largeCfg);
+    const decoded = decodeMapSeedCode(code);
+    expect(decoded.ok).toBe(true);
+    if (decoded.ok) {
+      const resolved = resolveStudioSeed(String(decoded.config.seed));
+      expect(resolved).toBe(123456789);
+      expect(encodeMapSeedCode({ ...decoded.config, seed: resolved })).toBe(code);
     }
   });
 
@@ -319,7 +346,7 @@ describe('Year 0 Pre-Game Sculpt Brushes (src/ui/sculptMode.ts)', () => {
     expect(grid.tiles[3][3].resourceNode).toBe('none');
   });
 
-  it('carves river channels and adds waterfalls on adjacent highland cliffs', () => {
+  it('carves river channels, adds waterfalls on adjacent highland cliffs, and clears orphaned waterfalls when filled back', () => {
     const grid = makeMiniGrid(7, (x, y) =>
       x === 4 && y === 3
         ? { terrain: 'hill' as TerrainType, elevation: 2 as ElevationLevel }
@@ -332,6 +359,20 @@ describe('Year 0 Pre-Game Sculpt Brushes (src/ui/sculptMode.ts)', () => {
     expect(grid.tiles[3][3].terrain).toBe('water');
     expect(grid.tiles[3][3].resourceNode).toBe('none');
     expect(grid.tiles[3][4].hasWaterfall).toBe(true);
+
+    // Filling the sole adjacent water tile back to land clears the orphaned waterfall flag
+    applySculptBrush(grid, 'flatten_plains', { x: 3, y: 3 }, 1);
+    expect(grid.tiles[3][3].elevation).toBe(1);
+    expect(grid.tiles[3][4].hasWaterfall).toBeUndefined();
+
+    // If two river tiles border the hill and only one is filled, the waterfall remains
+    applySculptBrush(grid, 'carve_river', { x: 3, y: 3 }, 1);
+    applySculptBrush(grid, 'carve_river', { x: 4, y: 2 }, 1);
+    expect(grid.tiles[3][4].hasWaterfall).toBe(true);
+    applySculptBrush(grid, 'raise_land', { x: 3, y: 3 }, 1);
+    expect(grid.tiles[3][4].hasWaterfall).toBe(true);
+    applySculptBrush(grid, 'raise_land', { x: 4, y: 2 }, 1);
+    expect(grid.tiles[3][4].hasWaterfall).toBeUndefined();
   });
 
   it('raises mountain ridges, flattens plains, and smooths terrain deterministically', () => {
@@ -524,5 +565,51 @@ describe('Year 0 Pre-Game Sculpt Brushes (src/ui/sculptMode.ts)', () => {
     expect(fakeWorld.infiniteMana).toBe(false);
     expect(syncMana).toHaveBeenLastCalledWith(false);
     expect(grid.allDirtyCount).toBe(1);
+  });
+
+  it('SculptModeController restores prevSimSpeed and infiniteMana on cancel (startYear1: false) and world-swap abort', () => {
+    const grid = makeMiniGrid(6);
+    const fakeWorld: SculptWorldLike = {
+      tiles: grid.tiles,
+      markTileDirty: (x, y) => grid.markTileDirty(x, y),
+      markAllRenderDirty: () => grid.markAllRenderDirty(),
+      infiniteMana: false,
+      mapPreset: 'living_pantheon',
+      worldSeed: 2026,
+      climate: 'temperate',
+      civs: [{ id: 1 }],
+    };
+    let speed: 0 | 1 | 2 | 4 = 4;
+    const syncMana = vi.fn();
+    const ctrl = new SculptModeController({
+      getState: () => fakeWorld,
+      getSimSpeed: () => speed,
+      setSimSpeed: (s) => {
+        speed = s;
+      },
+      syncInfiniteManaSwitch: syncMana,
+    });
+
+    // Cancel path (startYear1: false) restores prior speed (4) & infiniteMana (false)
+    ctrl.enter();
+    expect(speed).toBe(0);
+    expect(fakeWorld.infiniteMana).toBe(true);
+    const cancelled = ctrl.exit({ startYear1: false });
+    expect(cancelled.active).toBe(false);
+    expect(cancelled.simSpeed).toBe(4);
+    expect(speed).toBe(4);
+    expect(fakeWorld.infiniteMana).toBe(false);
+    expect(syncMana).toHaveBeenLastCalledWith(false);
+
+    // World-swap abort path restores outgoing world's infiniteMana & prior speed before flush
+    speed = 2;
+    ctrl.enter();
+    expect(speed).toBe(0);
+    expect(fakeWorld.infiniteMana).toBe(true);
+    ctrl.forceAbortForWorldSwap();
+    expect(ctrl.isActive()).toBe(false);
+    expect(speed).toBe(2);
+    expect(fakeWorld.infiniteMana).toBe(false);
+    expect(syncMana).toHaveBeenLastCalledWith(false);
   });
 });

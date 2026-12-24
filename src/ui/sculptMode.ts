@@ -231,6 +231,46 @@ function isDryLandTile(t: Tile): boolean {
   return t.elevation >= 1 && t.terrain !== 'water' && t.terrain !== 'deep_water' && t.terrain !== 'lava';
 }
 
+const CARDINAL_OFFSETS: readonly (readonly [number, number])[] = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+];
+
+/**
+ * Clears orphaned `hasWaterfall = true` flags on neighbors of tiles that were lifted from water
+ * back to land when those neighbors no longer border any cardinal water tile (`elevation === 0`).
+ */
+function clearOrphanedNeighborWaterfalls(world: SculptTargetWorld, filledWaterCoords: ReadonlyArray<Coord>): void {
+  const checked = new Set<number>();
+  const cols = world.tiles[0]?.length ?? 0;
+  for (const fc of filledWaterCoords) {
+    for (const [dx, dy] of CARDINAL_OFFSETS) {
+      const nx = fc.x + dx;
+      const ny = fc.y + dy;
+      const nt = world.tiles[ny]?.[nx];
+      if (!nt || !nt.hasWaterfall) continue;
+      const key = ny * cols + nx;
+      if (checked.has(key)) continue;
+      checked.add(key);
+
+      let stillBordersWater = false;
+      for (const [wdx, wdy] of CARDINAL_OFFSETS) {
+        const wt = world.tiles[ny + wdy]?.[nx + wdx];
+        if (wt && wt.elevation === 0) {
+          stillBordersWater = true;
+          break;
+        }
+      }
+      if (!stillBordersWater) {
+        nt.hasWaterfall = undefined;
+        world.markTileDirty?.(nx, ny, true);
+      }
+    }
+  }
+}
+
 /**
  * Applies a Year 0 Pre-Game Sculpt brush cleanly and deterministically with zero resource/Faith cost.
  * Safe for headless unit tests (no DOM access).
@@ -268,6 +308,7 @@ export function applySculptBrush(
   }
 
   const carvedRivers: Coord[] = [];
+  const filledWaterCoords: Coord[] = [];
 
   for (const c of footprint) {
     const t = world.tiles[c.y]?.[c.x];
@@ -278,6 +319,7 @@ export function applySculptBrush(
       continue;
     }
 
+    const prevElevation = t.elevation;
     let tileChanged = false;
 
     switch (brush) {
@@ -552,6 +594,9 @@ export function applySculptBrush(
     }
 
     if (tileChanged) {
+      if (prevElevation === 0 && t.elevation >= 1) {
+        filledWaterCoords.push(c);
+      }
       changedTiles++;
       touchedCoords.push({ x: c.x, y: c.y });
       world.markTileDirty?.(c.x, c.y, true);
@@ -561,12 +606,7 @@ export function applySculptBrush(
   // Add waterfall markers on adjacent highland cliffs beside newly carved river tiles.
   if (carvedRivers.length > 0) {
     for (const rc of carvedRivers) {
-      for (const [dx, dy] of [
-        [1, 0],
-        [-1, 0],
-        [0, 1],
-        [0, -1],
-      ]) {
+      for (const [dx, dy] of CARDINAL_OFFSETS) {
         const nx = rc.x + dx;
         const ny = rc.y + dy;
         const nt = world.tiles[ny]?.[nx];
@@ -576,6 +616,11 @@ export function applySculptBrush(
         }
       }
     }
+  }
+
+  // Clear orphaned waterfall flags when previously carved water tiles are raised/filled back to land.
+  if (filledWaterCoords.length > 0) {
+    clearOrphanedNeighborWaterfalls(world, filledWaterCoords);
   }
 
   return {
@@ -705,6 +750,7 @@ export class SculptModeController {
   private brush: SculptBrushId = 'raise_land';
   private brushSize = 2;
   private prevInfiniteMana = false;
+  private prevSimSpeed: 0 | 1 | 2 | 4 = 1;
   private snapshot: TerrainTileSnapshot[] | null = null;
   private seedConfig: MapSeedConfig | null = null;
   private copyFlashTimer: ReturnType<typeof setTimeout> | null = null;
@@ -722,6 +768,10 @@ export class SculptModeController {
 
   public isStrokeDragging(): boolean {
     return this.strokeDragging;
+  }
+
+  public getSavedInfiniteMana(): boolean {
+    return this.prevInfiniteMana;
   }
 
   public getBrush(): SculptBrushId {
@@ -768,6 +818,7 @@ export class SculptModeController {
 
     if (!this.active) {
       this.prevInfiniteMana = state.infiniteMana;
+      this.prevSimSpeed = this.deps.getSimSpeed();
       this.snapshot = captureTerrainSnapshot(state.tiles);
       this.active = true;
       state.infiniteMana = true;
@@ -814,6 +865,8 @@ export class SculptModeController {
 
     if (startYear1) {
       this.deps.setSimSpeed(1);
+    } else {
+      this.deps.setSimSpeed(this.prevSimSpeed);
     }
 
     this.deps.onModeChanged?.(false, startYear1);
@@ -829,12 +882,23 @@ export class SculptModeController {
     return { active: false, simSpeed: this.deps.getSimSpeed() };
   }
 
-  /** Called when the whole WorldState is swapped out (load save, showcase, new map). */
+  /**
+   * Called BEFORE flushing/swapping out the active WorldState (load save, showcase, new map, pagehide).
+   * Restores the outgoing world's original `infiniteMana` and simulation speed so temporary Year 0
+   * free-sculpt state never leaks into saved slots or subsequent worlds.
+   */
   public forceAbortForWorldSwap(): void {
+    const wasActive = this.active;
     this.endStroke();
     this.active = false;
     this.snapshot = null;
     this.seedConfig = null;
+    if (wasActive) {
+      const state = this.deps.getState();
+      state.infiniteMana = this.prevInfiniteMana;
+      this.deps.syncInfiniteManaSwitch(this.prevInfiniteMana);
+      this.deps.setSimSpeed(this.prevSimSpeed);
+    }
     if (typeof document !== 'undefined') {
       document.body.classList.remove('sculpt-mode-active');
     }
