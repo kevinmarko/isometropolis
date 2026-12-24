@@ -309,11 +309,17 @@ export interface TuftEnv {
   lavaChunk: boolean;
 }
 
+/** Sub-ULP tie-break step (< 2^-32 hash01 resolution, >= 2 ULPs in [0, 1)) for unique per-tile tuft priority keys. */
+const TUFT_PRIO_TIE_STEP = 2 ** -52;
+
 /**
- * Tufts for one chunk, in tile order, thinned evenly to the chunk cap (a plain cut in tile order would leave the
- * chunk's last rows bare). Pure: reads only the tiles wild trees already read, plus the season and the climate palette.
- * Open meadow only (grass, fertile, hill, and mountain below the rock line): never on water, sand, forest, lava or burnt
- * ground, built / zoned / deck / tunnel tiles, scenic streams, the lava shore or terrace risers; none at all in a snowy Winter.
+ * Tufts for one chunk, in tile order, thinned deterministically by per-tile coordinate-hash priority to the chunk cap.
+ * Because each candidate's priority depends only on its own `(tx, ty, localIdx)` (never on chunk length or neighbour
+ * tiles), clearing or building on a tile in a capped chunk preserves 100% of all previously-surviving tufts on
+ * unmodified tiles instead of reshuffling the whole chunk. Pure: reads only the tiles wild trees already read, plus
+ * the season and the climate palette. Open meadow only (grass, fertile, hill, and mountain below the rock line): never
+ * on water, sand, forest, lava or burnt ground, built / zoned / deck / tunnel tiles, scenic streams, the lava shore or
+ * terrace risers; none at all in a snowy Winter.
  */
 export function planGrassTufts(ctx: ChunkBuildContext, env?: TuftEnv): TuftPlan[] {
   const { tiles, mesh, x0, y0, x1, y1, season } = ctx;
@@ -324,6 +330,7 @@ export function planGrassTufts(ctx: ChunkBuildContext, env?: TuftEnv): TuftPlan[
   const lavaChunk = env?.lavaChunk ?? chunkHasLava(tiles, x0, y0, x1, y1, 2);
   const hayOn = perfOn('meadowTint'); // the ground's hay patches (terrain3d applyMeadowTint): tufts follow them
   const out: TuftPlan[] = [];
+  const prios: number[] = [];
   for (let ty = y0; ty < y1; ty++) {
     for (let tx = x0; tx < x1; tx++) {
       const t = tiles[ty][tx];
@@ -356,11 +363,74 @@ export function planGrassTufts(ctx: ChunkBuildContext, env?: TuftEnv): TuftPlan[
           rot: hash01(tx, ty, 441 + i) * Math.PI * 2,
           col: shade(base, 0.8 + 0.12 * hash01(tx, ty, 451 + i)),
         });
+        const tileSlot = (ty * MAP_SIZE + tx) * TUFT_MAX_PER_TILE + i;
+        prios.push(hash01(tx, ty, 461 + i) + tileSlot * TUFT_PRIO_TIE_STEP);
       }
     }
   }
   const sliceFrac = Math.max(1 / CHUNK, (y1 - y0) / CHUNK);
-  return thinEvenly(out, Math.max(1, Math.floor((TUFT_CHUNK_TRI_CAP / TUFT_TRIS) * sliceFrac)));
+  return thinByPriority(out, prios, Math.max(1, Math.floor((TUFT_CHUNK_TRI_CAP / TUFT_TRIS) * sliceFrac)));
+}
+
+/** In-place O(n) quickselect returning the k-th smallest value (0-indexed) of `arr`. */
+function nthSmallest(arr: Float64Array, k: number): number {
+  let lo = 0;
+  let hi = arr.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    // Median-of-three pivot avoids worst-case quadratic behavior on ordered inputs
+    if (arr[mid] < arr[lo]) {
+      const t = arr[lo]; arr[lo] = arr[mid]; arr[mid] = t;
+    }
+    if (arr[hi] < arr[lo]) {
+      const t = arr[lo]; arr[lo] = arr[hi]; arr[hi] = t;
+    }
+    if (arr[mid] < arr[hi]) {
+      const t = arr[mid]; arr[mid] = arr[hi]; arr[hi] = t;
+    }
+    const pivot = arr[hi];
+    let i = lo;
+    for (let j = lo; j < hi; j++) {
+      if (arr[j] < pivot) {
+        const t = arr[i]; arr[i] = arr[j]; arr[j] = t;
+        i++;
+      }
+    }
+    arr[hi] = arr[i];
+    arr[i] = pivot;
+    if (k === i) return arr[i];
+    if (k < i) hi = i - 1;
+    else lo = i + 1;
+  }
+  return arr[lo];
+}
+
+/**
+ * Keeps exactly `cap` of `items` (all when they fit) with the lowest `priorities`, preserving original order.
+ * Monotonic under deletion: removing items from `items` can only raise or keep equal the cutoff threshold, so every
+ * remaining item that previously survived is guaranteed to survive.
+ */
+export function thinByPriority<T>(items: readonly T[], priorities: readonly number[] | Float64Array, cap: number): T[] {
+  if (cap <= 0) return [];
+  if (items.length <= cap) return items.slice();
+  const scratch = Float64Array.from(priorities);
+  const threshold = nthSmallest(scratch, cap - 1);
+  let strictlyLess = 0;
+  for (let k = 0; k < items.length; k++) {
+    if (priorities[k] < threshold) strictlyLess++;
+  }
+  let equalQuota = cap - strictlyLess;
+  const kept: T[] = [];
+  for (let k = 0; k < items.length; k++) {
+    const p = priorities[k];
+    if (p < threshold) {
+      kept.push(items[k]);
+    } else if (p === threshold && equalQuota > 0) {
+      kept.push(items[k]);
+      equalQuota--;
+    }
+  }
+  return kept;
 }
 
 /** Keeps exactly `cap` of `items` (all when they fit), evenly spread through the list and in the same order. */

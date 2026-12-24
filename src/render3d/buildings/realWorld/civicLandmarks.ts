@@ -73,7 +73,7 @@ interface Ctx {
 }
 
 function ctx(lot: Lot, k: number): Ctx {
-  const boarded = lot.abandoned || lot.damaged;
+  const boarded = lot.abandoned || lot.damaged || lot.scorched;
   const f = lot.f;
   return {
     lot,
@@ -1152,7 +1152,7 @@ function buildCrownTowerHall(lot: Lot): void {
     f.dome(bat, tu, cy + 0.016, tv, taper * 0.68, copper, 8, 4, 1);
   });
   const sy = cy + 0.016 + taper * 0.66;
-  f.cyl(m, tu, sy - 0.006, tv, 0.016, 0.11 * ys, copperDk, 6, 0.004);
+  floodWash(lot, FLOOD_CROWN_E, (bat) => f.cyl(bat, tu, sy - 0.006, tv, 0.016, 0.11 * ys, copperDk, 6, 0.004), m);
   const crownY = sy + 0.11 * ys;
   floodWash(lot, FLOOD_CROWN_E, (bat) => {
     f.box(bat, tu, crownY - 0.006, tv, 0.062, 0.007, 0.007, gold);
