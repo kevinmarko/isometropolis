@@ -388,6 +388,11 @@ export type StructureType =
   // [feat-treasury-sinks] (appended; never reorder PACKED_STRUCTURES)
   | 'sovereign_monument'
   // [/feat-treasury-sinks]
+  // [feat-phase3-buildings] (appended; never reorder PACKED_STRUCTURES)
+  | 'fishing_wharf'
+  | 'cannery'
+  | 'commemorative_plaza'
+  // [/feat-phase3-buildings]
   ;
 
 export type ToolId =
@@ -655,8 +660,13 @@ export type ToolId =
   | 'civ_mayors_statue'
   // [/feat-city-sim-wave2]
   // [feat-treasury-sinks]
-  | 'civ_sovereign_monument';
+  | 'civ_sovereign_monument'
   // [/feat-treasury-sinks]
+  // [feat-phase3-buildings]
+  | 'civ_fishing_wharf'
+  | 'civ_cannery'
+  | 'civ_commemorative_plaza';
+  // [/feat-phase3-buildings]
 
 /** What an AI civ's industry still lacks, from `computeIndustrialNeeds` (how many more of each to build). */
 export interface IndustrialNeeds {

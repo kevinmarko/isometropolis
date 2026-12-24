@@ -208,6 +208,8 @@ export function targetConstructionHeight(
     case 'auto_plant':
     case 'electronics_plant':
     case 'food_plant':
+    case 'cannery':
+    case 'commemorative_plaza':
     case 'brewery':
     case 'furniture_mill':
     case 'textile_plant':

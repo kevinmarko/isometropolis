@@ -31,6 +31,7 @@ import { SOVEREIGN_MONUMENT_BUILDERS, type SovereignMonumentStructureType } from
 import { OIL_BUILDERS, type OilStructureType } from './oilBuildings.ts'; // [feat-resource-deposits-oil]
 import { COAL_BUILDERS, type CoalStructureType } from './coalBuildings.ts';
 import { HUNTING_BUILDERS, type HuntingStructureType } from './huntingBuildings.ts'; // [feat-resource-deposits-fish-game]
+import { PHASE3_BUILDERS, type Phase3StructureType } from './phase3Structures.ts'; // [feat-phase3-buildings]
 import { lotDistrict, VisualDistrict } from './districtStyle.ts';
 import {
   buildCorrugatedShed,
@@ -138,7 +139,8 @@ export type M2BuildingStructureType =
   | SovereignMonumentStructureType // [feat-treasury-sinks]
   | OilStructureType // [feat-resource-deposits-oil]
   | CoalStructureType
-  | HuntingStructureType; // [feat-resource-deposits-fish-game]
+  | HuntingStructureType // [feat-resource-deposits-fish-game]
+  | Phase3StructureType; // [feat-phase3-buildings]
 
 const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...MODULAR_BUILDERS,
@@ -164,6 +166,7 @@ const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...OIL_BUILDERS, // [feat-resource-deposits-oil]
   ...COAL_BUILDERS,
   ...HUNTING_BUILDERS, // [feat-resource-deposits-fish-game]
+  ...PHASE3_BUILDERS, // [feat-phase3-buildings]
 };
 
 /**
@@ -906,6 +909,10 @@ export const STRUCTURE_COVERAGE: Record<StructureType, StructureRenderLayer> = {
   arcade_pier: 'building',
   marina_berth: 'building',
   yacht_club: 'building',
+  // Phase 3 buildings (buildings/phase3Structures.ts)
+  fishing_wharf: 'building',
+  cannery: 'building',
+  commemorative_plaza: 'building',
 };
 
 export function assertStructureCoverage(): {

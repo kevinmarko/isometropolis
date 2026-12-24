@@ -99,12 +99,14 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
           'civ_office',
           'civ_farm',
           'civ_hunting_lodge', // [feat-resource-deposits-fish-game]
+          'civ_fishing_wharf', // [feat-phase3-buildings]
           'civ_industry',
           'civ_coal_mine',
           'civ_oil_derrick',
           'civ_refinery',
           'civ_workshop',
           'civ_food_plant',
+          'civ_cannery', // [feat-phase3-buildings]
           'civ_brewery',
           'civ_furniture_mill',
           'civ_textile_plant',
@@ -285,6 +287,7 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
           'civ_war_memorial',
           'civ_manor',
           'civ_mayors_statue',
+          'civ_commemorative_plaza', // [feat-phase3-buildings]
           'civ_sovereign_monument',
           'civ_grand_central',
           'civ_exchange',
@@ -484,6 +487,9 @@ const TOOL_STRUCTURE_MAP: Partial<Record<ToolId, StructureType>> = {
   civ_oil_derrick: 'oil_derrick',
   civ_refinery: 'refinery',
   civ_hunting_lodge: 'hunting_lodge', // [feat-resource-deposits-fish-game]
+  civ_fishing_wharf: 'fishing_wharf', // [feat-phase3-buildings]
+  civ_cannery: 'cannery', // [feat-phase3-buildings]
+  civ_commemorative_plaza: 'commemorative_plaza', // [feat-phase3-buildings]
   civ_workshop: 'workshop',
   civ_warehouse: 'warehouse',
   civ_factory: 'factory',
@@ -960,6 +966,9 @@ const TOOL_KEYWORDS: Partial<Record<ToolId, string>> = {
   civ_oil_derrick: 'oil field derrick pumping petroleum crude sell gold',
   civ_refinery: 'oil refinery refine petroleum double price sell gold',
   civ_hunting_lodge: 'hunt hunting deer game meat lodge cabin hunter herd venison', // [feat-resource-deposits-fish-game]
+  civ_fishing_wharf: 'fishing wharf dock pier boat fish seafood shoal coast harbor food timber', // [feat-phase3-buildings]
+  civ_cannery: 'cannery fish seafood food processing factory tins industrial brick smokestack waterfront', // [feat-phase3-buildings]
+  civ_commemorative_plaza: 'commemorative plaza world expo summer games landmark monument fountain globe ceremonial civic', // [feat-phase3-buildings]
   civ_transit_portal: 'subway rail ramp portal transition',
   civ_transit: 'bus streetcar tram depot garage',
   civ_bus_stop: 'bus shelter curbside transit stop',
