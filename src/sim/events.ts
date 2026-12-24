@@ -44,7 +44,16 @@ import { incidentCategory, isBuildingOnFire, startIncident } from './incidents.t
 import { isRoadPassable } from './maritime.ts';
 import { getNightModifiers } from './seasons.ts';
 import { getServiceStrength } from './serviceCapacity.ts';
-import { SPECTACLE_COST, ensureParadeFloats, grantSpectacleAfterglow, regattaWinnerIndex, spectacleIdOf, stepSpectacleSeasons } from './spectacles.ts';
+import {
+  SPECTACLE_COST,
+  SPECTACLE_PAYOUT_SHARE,
+  ensureParadeFloats,
+  grantSpectacleAfterglow,
+  regattaWinnerIndex,
+  spectacleIdOf,
+  spectaclePayoutCap,
+  stepSpectacleSeasons,
+} from './spectacles.ts';
 import { venueClassOf, type VenueClass } from './venueTypes.ts';
 import { isVacant } from './vacancy.ts';
 
@@ -317,6 +326,11 @@ export function liveTicksFor(kind: CityEventKind): number {
       : 52;
 }
 
+/** A parade stays live long enough to march its whole route. */
+export function paradeLiveTicks(routeTiles: number): number {
+  return Math.max(liveTicksFor('parade'), Math.ceil(routeTiles * 2.5) + 18);
+}
+
 /** Human-readable sub-beat label for multi-stage progress inside a multi-minute city event or spectacle. */
 export function eventStageBeatLabel(ev: Pick<CityEvent, 'kind' | 'phase' | 'phaseProgress'>): string {
   if (ev.phase !== 'live') return EVENT_PHASE_LABEL[ev.phase];
@@ -554,8 +568,6 @@ export interface EventsRuntime {
   celebrationIds?: Set<number>;
   /** Earliest tick a seasonal holiday may trigger. */
   nextHolidayTick: number;
-  /** Last tick a player started each spectacle kind (the per-kind cooldown, sim/spectacles.ts). */
-  lastSpectacle?: Partial<Record<SpectacleKindId, number>>;
   /** This Summer's Pride parade has set off (cleared when the season turns; not saved: a parade is not saved either). */
   prideDone?: boolean;
   /** Tick the last automatic Pride parade set off: on a calendar with very short Summers they keep the normal parade gap. */
@@ -573,7 +585,7 @@ export function resetEventsRuntime(ctx: object): void {
   RUNTIME.delete(ctx);
 }
 
-/** The transient schedule of a world (spectacle cooldowns and seasonal flags live here too). */
+/** The transient schedule of a world (seasonal flags live here too). */
 export function runtimeOf(ctx: WorldContext): EventsRuntime {
   let rt = RUNTIME.get(ctx);
   if (!rt) {
@@ -1104,7 +1116,9 @@ function finish(ctx: WorldContext, ev: CityEvent, cancelled: boolean): void {
     score = serviceScoreOf(access, protectionAt(ctx, ev.x, ev.y));
   }
   runtimeOf(ctx).celebrationIds?.delete(ev.id);
-  grantSpectacleAfterglow(ctx, civ, spectacleIdOf(ev), Boolean(ev.spectacleOnly));
+  const blockbuster = ev.kind === 'exhibition' && Boolean(ev.isBlockbuster);
+  grantSpectacleAfterglow(ctx, civ, blockbuster ? 'exhibition' : spectacleIdOf(ev), Boolean(ev.spectacleOnly));
+  const buzz = blockbuster ? ' The buzz will lift tourism and mood for a while.' : '';
   const icon = eventInfoOf(ev).icon;
   if (ev.spectacleOnly) {
     ctx.addChronicle(
@@ -1125,14 +1139,19 @@ function finish(ctx: WorldContext, ev: CityEvent, cancelled: boolean): void {
   const shops = shopsNear(ctx, ev.civId, spotAt.x, spotAt.y);
   let spent = eventShopSpending(ev.attendance, shops, reliefOn(ctx) ? 1 : score);
   // Spectacles can be hosted for a fee on a short cooldown. What they earn stays below that fee, so the reason to host
-  // one is the visitors and the mood, not a gold loop.
+  // one is the visitors and the mood, not a gold loop. A show the player paid for also leaves room in its fee for the
+  // extra visitor gold it brings (`spectaclePayoutCap`).
   const spectacle = spectacleIdOf(ev);
-  if (spectacle) {
-    const most = Math.floor(SPECTACLE_COST[spectacle] * 0.9);
-    spent = Math.max(0, Math.min(spent, most - baseGold));
-  }
-  const gold =
+  const most = !spectacle
+    ? Infinity
+    : ev.paidGold === undefined
+      ? Math.floor(SPECTACLE_COST[spectacle] * SPECTACLE_PAYOUT_SHARE)
+      : spectaclePayoutCap(ev.paidGold, ev.tourismEstimateGold ?? 0);
+  if (spectacle) spent = Math.max(0, Math.min(spent, most - baseGold));
+  const takings =
     (ev.kind === 'exhibition' && ev.isBlockbuster ? Math.round(baseGold * 1.9) : baseGold) + spent;
+  const gold = ev.paidGold === undefined ? takings : Math.min(takings, most);
+  spent = Math.min(spent, gold);
   civ.gold += gold;
   const shopNote =
     spent > 0
@@ -1142,13 +1161,13 @@ function finish(ctx: WorldContext, ev: CityEvent, cancelled: boolean): void {
         : ' There were no shops nearby for visitors to spend in: build some within 10 tiles.';
   if (worst && !reliefOn(ctx) && worst.severity >= 50) {
     ctx.addChronicle(
-      `${icon} ${ev.title} is over: +${gold} gold, but ${worst.title.charAt(0).toLowerCase()}${worst.title.slice(1)}.${shopNote}`,
+      `${icon} ${ev.title} is over: +${gold} gold, but ${worst.title.charAt(0).toLowerCase()}${worst.title.slice(1)}.${shopNote}${buzz}`,
       'warn',
       { x: ev.x, y: ev.y }
     );
   } else {
     ctx.addChronicle(
-      `${icon} ${ev.title} went off smoothly: ${fmtFans(ev.attendance)} attended, +${gold} gold.${shopNote}`,
+      `${icon} ${ev.title} went off smoothly: ${fmtFans(ev.attendance)} attended, +${gold} gold.${shopNote}${buzz}`,
       'good',
       { x: ev.x, y: ev.y }
     );
@@ -1240,7 +1259,7 @@ function advanceTransient(ctx: WorldContext, ev: CityEvent): void {
         ? ARRIVE_TICKS
         : next === 'live'
           ? ev.kind === 'parade'
-            ? Math.max(liveTicksFor('parade'), Math.ceil((ev.route?.length ?? 12) * 2.5) + 18)
+            ? paradeLiveTicks(ev.route?.length ?? 12)
             : liveTicksFor(ev.kind)
           : EGRESS_TICKS;
     ev.phaseTicksLeft = len;
@@ -1496,7 +1515,7 @@ const SEASONAL_HOLIDAYS: Record<string, { title: string; parade: boolean; firewo
   Winter: { title: 'Winter Solstice Harbor Fireworks', parade: false, fireworks: true },
 };
 
-const EXHIBITION_THEME_LABELS: Record<ArtifactTheme, string> = {
+export const EXHIBITION_THEME_LABELS: Record<ArtifactTheme, string> = {
   ancient_solar: 'Ancient Solar',
   sunken_maritime: 'Sunken Maritime',
   arcane_astral: 'Arcane Astral',

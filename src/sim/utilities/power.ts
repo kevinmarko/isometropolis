@@ -19,6 +19,7 @@ import {
   lotRadiusMult,
   OIL_PRICE_GOLD,
   oilPriceGold,
+  RESERVE_OIL_VALUE_MULT,
   withinFootprintRadius,
 } from '../constants.ts';
 import { isCrisisEnabled } from '../crisisSettings.ts';
@@ -244,7 +245,7 @@ export function gasPlantsFueled(ctx: WorldContext, civ: Civilization): number {
   const oil = burnableOilTons(ctx, civ);
   if (oil <= 0) return Math.max(0, Math.floor(civ.gold / fuel));
   const oilValuePerTon =
-    oilPriceGold(hasRefinedFuelSupply(civ)) * (civ.oilTradePolicy === 'reserve' ? 1.25 : 1.0);
+    oilPriceGold(hasRefinedFuelSupply(civ)) * (civ.oilTradePolicy === 'reserve' ? RESERVE_OIL_VALUE_MULT : 1.0);
   return Math.max(0, Math.floor((civ.gold + oil * oilValuePerTon) / fuel + 1e-12));
 }
 
@@ -381,7 +382,7 @@ export function tickPowerSources(
   // Oil pays first (a civ with none, a legacy save or a computer civ bills in gold exactly as before). Read once: it is
   // burned here, once per tick, because the powerBilledTick guard above returns before a second bill.
   const canBurnOil = gasFuel > 0 && burnableOilTons(ctx, civ) > 0;
-  const effOilGoldPerTon = oilGoldPerTon * (civ.oilTradePolicy === 'reserve' ? 1.25 : 1.0);
+  const effOilGoldPerTon = oilGoldPerTon * (civ.oilTradePolicy === 'reserve' ? RESERVE_OIL_VALUE_MULT : 1.0);
   // Bill gas fuel before nuclear upkeep so Pass-1 gasPlantsFueled() and post-bill ledger/Pass-2 agree deterministically.
   for (let i = 0; i < sources.length; i++) {
     const t = sources[i];
@@ -511,7 +512,8 @@ export function isAltPowerPlant(st: StructureType): boolean {
  * civAi.chooseAiBuild with its `pick` callback. It tries, best first: nuclear (rich, Age III, budget healthy),
  * solar (Age III, up to 3+), plasma_gasifier (Age III only when city waste pressure or clean-grid waste demand
  * warrants it), wind (Age II+, preferred when air is dirty or gold is thin), gas (Age II+, with a gold cushion),
- * then the legacy coal plant. It never stacks a second new plant while one is unfinished.
+ * then the legacy coal plant. It never stacks a second new plant while one is unfinished. With `climatePledge` (the
+ * city is in a Climate Accord) clean sources come first and coal or gas is only the last way to avoid a blackout.
  */
 export function pickAiPowerSource(
   pick: (t: StructureType, cond: boolean | (() => boolean)) => void,
@@ -522,7 +524,8 @@ export function pickAiPowerSource(
   pending: Partial<Record<StructureType, number>>,
   unfinished: Partial<Record<StructureType, number>>,
   cond: boolean,
-  noFossil = false
+  noFossil = false,
+  climatePledge = false
 ): void {
   if (!cond) return;
   const have: Partial<Record<StructureType, number>> = {};
@@ -560,7 +563,7 @@ export function pickAiPowerSource(
       order.push('plasma_gasifier');
     }
     const wind = (noFossil || era >= 2) && n('wind_turbine') < maxWind;
-    const gas = !noFossil && era >= 2 && gold >= 200 && !dirty;
+    const gas = !noFossil && !climatePledge && era >= 2 && gold >= 200 && !dirty;
     if (noFossil || dirty || gold < 120) {
       if (wind) order.push('wind_turbine');
       if (gas) order.push('gas_plant');
@@ -575,6 +578,13 @@ export function pickAiPowerSource(
       }
     }
   }
+  // A city that promised to cut its carbon puts up wind turbines where it would have added coal plants: they reach as far.
+  // It turns to gas or coal only when there is no room for one and the lights would go out.
+  if (climatePledge) {
+    if (era >= 2 && !skip?.has('wind_turbine')) return pick('wind_turbine', true);
+    if ((civ.utilityPeakReport?.powerLoadPct ?? 0) < 98) return;
+    pick('gas_plant', era >= 2 && gold >= 200);
+  }
   if (!noFossil) {
     pick('power_plant', true);
   }
@@ -588,7 +598,8 @@ export function aiPowerBuildWanted(
   skip?: ReadonlySet<StructureType>,
   pending: Partial<Record<StructureType, number>> = {},
   unfinished: Partial<Record<StructureType, number>> = {},
-  cond = true
+  cond = true,
+  climatePledge = false
 ): StructureType | null {
   let chosen: StructureType | null = null;
   pickAiPowerSource(
@@ -601,7 +612,9 @@ export function aiPowerBuildWanted(
     skip,
     pending,
     unfinished,
-    cond
+    cond,
+    false,
+    climatePledge
   );
   return chosen;
 }

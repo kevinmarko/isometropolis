@@ -376,7 +376,7 @@ describe('Wave 3.5 Polish: Gameplay & 3D Parity Regressions', () => {
     expect((civ.deathcareReport?.crematoriumCapacityPerYear ?? 0)).toBeGreaterThan(0);
   });
 
-  it('keeps Hurricane surgeMultiplier separate from floodDamageMult and protects 4-tile consecrated cemeteries', () => {
+  it('keeps a high sea out of the plan floodDamageMult and protects 4-tile consecrated cemeteries', () => {
     const w = new WorldState('living_pantheon', 3502);
     const civ = w.getChosenCiv();
     w.seaLevelCm = 120;
@@ -395,7 +395,6 @@ describe('Wave 3.5 Polish: Gameplay & 3D Parity Regressions', () => {
       startedTick: 1,
     };
     const mods = getActiveDisasterModifiers(w, civ.id);
-    expect(mods.surgeMultiplier).toBeGreaterThan(1);
     expect(mods.floodDamageMult).toBe(1.0);
 
     // 2x2 consecrated cemetery protects all 4 tiles from smite_clear

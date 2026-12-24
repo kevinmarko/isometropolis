@@ -195,7 +195,7 @@ function isGridCascadeFireStructure(st: StructureType): boolean {
  * True when `t` is a low-lying (`elevation === 1`) land tile within Chebyshev distance <= 2
  * of coastal or river water (`terrain === 'water' || terrain === 'deep_water'`).
  */
-function isVulnerableLowlandTile(tiles: Tile[][], t: Tile, reachBonus = 0, allowElev2AtEdge = false): boolean {
+export function isVulnerableLowlandTile(tiles: Tile[][], t: Tile, reachBonus = 0, allowElev2AtEdge = false): boolean {
   if (t.terrain === 'water' || t.terrain === 'deep_water' || t.terrain === 'lava') return false;
   if (t.elevation === 0 || t.elevation > (allowElev2AtEdge ? 2 : 1)) return false;
 
@@ -216,6 +216,26 @@ function isVulnerableLowlandTile(tiles: Tile[][], t: Tile, reachBonus = 0, allow
     }
   }
   return false;
+}
+
+/** The exposed shore (`isVulnerableLowlandTile`) in the square of `radius` around `center`, row by row. */
+export function findShorelineTiles(rows: Tile[][], center: Coord, radius: number): Tile[] {
+  const out: Tile[] = [];
+  for (let y = Math.max(0, center.y - radius); y <= Math.min(rows.length - 1, center.y + radius); y++) {
+    const row = rows[y];
+    for (let x = Math.max(0, center.x - radius); x <= Math.min(row.length - 1, center.x + radius); x++) {
+      if (isVulnerableLowlandTile(rows, row[x])) out.push(row[x]);
+    }
+  }
+  return out;
+}
+
+/** How far past a storm cell's radius a tile is still caught. */
+export const STORM_EDGE_SLACK = 0.75;
+
+/** Distance from tile (x, y) to a storm centre at (wx, wy), taking the nearer edge of the tile on each axis. */
+export function stormDistance(x: number, y: number, wx: number, wy: number): number {
+  return Math.hypot(Math.min(Math.abs(x - wx), Math.abs(x + 0.5 - wx)), Math.min(Math.abs(y - wy), Math.abs(y + 0.5 - wy)));
 }
 
 interface LocalFloodProtection {
@@ -472,15 +492,7 @@ export function stepNaturalStormsTick(ctx: WorldContext): void {
   if (towns.length === 0) return;
   const town = towns[Math.min(towns.length - 1, Math.floor(stormRoll(tick, 2) * towns.length))];
 
-  const rows = ctx.tiles;
-  const candidates: Tile[] = [];
-  const r = NATURAL_STORM_SEARCH_RADIUS;
-  for (let y = Math.max(0, town.c.y - r); y <= Math.min(rows.length - 1, town.c.y + r); y++) {
-    const row = rows[y];
-    for (let x = Math.max(0, town.c.x - r); x <= Math.min(row.length - 1, town.c.x + r); x++) {
-      if (isVulnerableLowlandTile(rows, row[x])) candidates.push(row[x]);
-    }
-  }
+  const candidates = findShorelineTiles(ctx.tiles, town.c, NATURAL_STORM_SEARCH_RADIUS);
   if (candidates.length === 0) return;
   const eye = candidates[Math.min(candidates.length - 1, Math.floor(stormRoll(tick, 3) * candidates.length))];
 
@@ -597,10 +609,8 @@ export function stepCascadingDisastersTick(
       const row = rows[y];
       if (!row) continue;
       for (let x = minX; x <= maxX; x++) {
-        const dx = Math.min(Math.abs(x - w.x), Math.abs(x + 0.5 - w.x));
-        const dy = Math.min(Math.abs(y - w.y), Math.abs(y + 0.5 - w.y));
-        const dist = Math.hypot(dx, dy);
-        if (dist > w.radius + 0.75) continue;
+        const dist = stormDistance(x, y, w.x, w.y);
+        if (dist > w.radius + STORM_EDGE_SLACK) continue;
 
         const t = row[x];
         if (!isVulnerableLowlandTile(rows, t, w.type === 'storm' ? surge.reachBonus : 0, w.type === 'storm' && allowElev2AtEdge)) continue;

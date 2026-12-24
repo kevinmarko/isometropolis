@@ -140,7 +140,8 @@ describe('Citizen Follow & Life Story inspector', () => {
     expect(pedStory.routeSummary).toContain('Walking');
 
     // Citizens react to active telegraphed disasters and refined fuel boosts
-    w.startTelegraphedDisaster('hurricane');
+    // (landfall given: this town stands by a pond, and ponds draw no hurricanes)
+    w.startTelegraphedDisaster('hurricane', cap);
     const warnStory = buildProceduralCitizenLifeStory(w, {
       kind: 'pedestrian',
       x: walkTile.x + 0.5,
@@ -217,7 +218,7 @@ describe('Citizen Follow & Life Story inspector', () => {
     expect(movedStory.homeCoord).toEqual(age1Story.homeCoord);
 
     // emergency_drainage during hurricane impact counts as mitigated praise
-    w.startTelegraphedDisaster('hurricane');
+    w.startTelegraphedDisaster('hurricane', cap);
     expect(w.chooseDisasterResponse('emergency_drainage').ok).toBe(true);
     w.activeDisaster!.stage = 'impact';
     const sheltered = buildProceduralCitizenLifeStory(w, {

@@ -19,6 +19,7 @@ import {
 } from '../sim/diplomacy.ts';
 import { executeEnvoyMission } from '../sim/envoysAndCharters.ts';
 import {
+  CLEAN_GRID_SEA_DROP_CM,
   REGIONAL_MEGAPROJECT_DEFS,
   REGIONAL_MEGAPROJECT_ORDER,
   launchRegionalMegaproject,
@@ -181,7 +182,7 @@ describe('Endgame Loops: World Fair, City Games, 3 Scenarios & Deepened Diplomac
     expect(chosen.hsrBorderLinks).toBe(2);
     expect(chosen.gold - goldBeforeGrid).toBe(120);
     expect(chosen.knowledge - loreBeforeGrid).toBe(45);
-    expect(w.seaLevelCm).toBe(7.5);
+    expect(w.seaLevelCm).toBe(10 - CLEAN_GRID_SEA_DROP_CM);
     expect(chosen.activeCharterBuffs?.some((b) => b.id === 'regional_megaproject' && b.healthBonus === 4)).toBe(true);
 
     expect(launchRegionalMegaproject(w, 'continental_games', chosen.id).ok).toBe(true);

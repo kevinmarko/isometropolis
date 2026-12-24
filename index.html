@@ -1318,9 +1318,14 @@
           </div>
           <div id="disaster-quick-card" class="disaster-quick-card" role="region" aria-label="Incoming disaster preparations" hidden></div>
           <div id="draft-plan-bar" class="photo-mode-bar draft-plan-bar" hidden>
+            <div id="draft-plan-drawer" class="draft-plan-drawer" hidden>
+              <ul id="draft-plan-items" aria-label="Staged pieces"></ul>
+            </div>
             <strong id="draft-plan-title">📝 Master Plan</strong>
             <span id="draft-plan-summary" class="draft-plan-summary">0 items</span>
+            <button type="button" id="btn-draft-items" class="mini-btn" disabled aria-expanded="false" aria-controls="draft-plan-drawer" title="See each staged piece, find it on the map or remove it">▸ List (0)</button>
             <button type="button" id="btn-draft-commit" class="mini-btn" disabled title="Build all staged ghost plans in one transaction (1 Undo reverses)">✓ Commit All</button>
+            <button type="button" id="btn-draft-save" class="mini-btn" disabled title="Keep this plan in your blueprint library, to place it anywhere. Nothing is built or paid.">💾 Save as blueprint</button>
             <button type="button" id="btn-draft-undo" class="mini-btn" disabled title="Remove last staged ghost item">↩ Undo</button>
             <button type="button" id="btn-draft-clear" class="mini-btn" disabled title="Discard all staged ghost items">🗑️ Clear</button>
             <button type="button" id="btn-draft-exit" class="mini-btn" title="Pause/resume Master Plan sketch mode (keeps staged ghosts until cleared or committed) (⇧P)">✕ Pause (⇧P)</button>
@@ -2380,10 +2385,27 @@
         <div class="cd-layout">
           <div class="cd-stage-col">
             <div class="cd-stage-wrap">
-              <canvas id="cd-preview-canvas" width="440" height="300" aria-label="Interactive rotatable 3D Roller Coaster preview — drag horizontally to orbit"></canvas>
+              <canvas id="cd-preview-canvas" width="440" height="300" tabindex="0" aria-label="3D preview of your coaster. Drag to turn and tilt it, or use the arrow keys. Space starts and stops the spin."></canvas>
               <button type="button" id="cd-daynight-btn" class="mini-btn cd-daynight-btn" aria-pressed="false" title="Toggle Day / Night preview lighting">☀️ Day View</button>
+              <div id="cd-ride-readout" class="cd-ride-readout" hidden>
+                <span><em id="cd-ride-mph">0</em> mph</span>
+                <span title="How hard the seat pushes. 1 G is sitting still."><em id="cd-ride-g">1.0</em> G</span>
+              </div>
+            </div>
+            <div class="cd-ride-bar">
+              <button type="button" id="cd-ride-btn" class="mini-btn" aria-pressed="false" title="Ride your coaster from the front seat">🎢 Ride Cam</button>
+              <button type="button" id="cd-ride-pause" class="mini-btn" hidden title="Pause or play the ride (Space)">⏸️ Pause</button>
+              <button type="button" id="cd-ride-restart" class="mini-btn" hidden title="Back to the station (R)">↺ Restart</button>
             </div>
             <div id="cd-telemetry" class="cd-telemetry" aria-label="Coaster engineering telemetry"></div>
+            <div class="cd-section cd-shelf-section">
+              <div class="cd-slider-head">
+                <span class="cd-lbl">Saved Coasters</span>
+                <button type="button" id="cd-save-btn" class="mini-btn" title="Keep this design in this browser, to use it in any city">💾 Save this coaster</button>
+              </div>
+              <p id="cd-shelf-note" class="cd-shelf-note">Nothing saved yet. Save a design to use it in any city.</p>
+              <ul id="cd-shelf" class="cd-shelf" aria-label="Saved coasters"></ul>
+            </div>
           </div>
 
           <div class="cd-controls-col">

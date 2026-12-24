@@ -758,26 +758,44 @@ export function excavateRuinsTile(
   return artifact;
 }
 
-const ARCHAEOLOGY_DIG_COST = 45;
-const ARCHAEOLOGY_DIG_KNOWLEDGE = 15;
-const ARCHAEOLOGY_PARK_COST = 30;
+export const ARCHAEOLOGY_DIG_COST = 45;
+export const ARCHAEOLOGY_DIG_KNOWLEDGE = 15;
+export const ARCHAEOLOGY_PARK_COST = 30;
 const RELIC_SWAP_MIN_TRUST = 35;
 const RELIC_SWAP_COOLDOWN_TICKS = 12;
+export const RELIC_SWAP_ENVOY_FEE = 25;
+/** How far from its own land (in steps) a civ's field team can work an unclaimed ruin. */
+const FIELD_TEAM_REACH = 6;
 
-function canCivActOnRuinsTile(ctx: WorldContext, civ: Civilization, tile: Tile): boolean {
-  if (tile.ownerCivId === civ.id) return true;
-  if (tile.ownerCivId !== null) return false;
-  const r = 6;
+/** Ancient ruins nobody has dug or preserved yet: the relic is still in the ground. Burned-out rubble is not one. */
+export function isUnexploredRuin(t: Pick<Tile, 'structure' | 'ruinKind' | 'excavated'>): boolean {
+  return t.structure === 'ruins' && !t.excavated && t.ruinKind !== 'collapsed' && t.ruinKind !== 'archaeological_park';
+}
+
+/** May `civId` dig or preserve the ruin at (x, y)? On its own land, or unclaimed and within a field team's reach. */
+export function canReachRuin(
+  tiles: ReadonlyArray<ReadonlyArray<Pick<Tile, 'ownerCivId'>>>,
+  civId: number,
+  x: number,
+  y: number
+): boolean {
+  const owner = tiles[y]?.[x]?.ownerCivId;
+  if (owner === civId) return true;
+  if (owner !== null) return false;
+  const r = FIELD_TEAM_REACH;
   for (let dy = -r; dy <= r; dy++) {
-    const ny = tile.y + dy;
-    const row = ctx.tiles[ny];
+    const row = tiles[y + dy];
     if (!row) continue;
     for (let dx = -r; dx <= r; dx++) {
       if (Math.abs(dx) + Math.abs(dy) > r) continue;
-      if (row[tile.x + dx]?.ownerCivId === civ.id) return true;
+      if (row[x + dx]?.ownerCivId === civId) return true;
     }
   }
   return false;
+}
+
+function canCivActOnRuinsTile(ctx: WorldContext, civ: Civilization, tile: Tile): boolean {
+  return canReachRuin(ctx.tiles, civ.id, tile.x, tile.y);
 }
 
 /**
@@ -868,7 +886,7 @@ export function preserveArchaeologicalParkOnTile(
   civ: Civilization,
   x: number,
   y: number
-): { ok: true; cost: number } | { ok: false; reason: string } {
+): { ok: true; cost: number; relicBuried: boolean } | { ok: false; reason: string } {
   if (!civ || !civ.isAlive) return { ok: false, reason: 'Civilization is inactive.' };
   const tile = ctx.tiles[y]?.[x];
   if (!tile || tile.structure !== 'ruins') {
@@ -889,30 +907,53 @@ export function preserveArchaeologicalParkOnTile(
   }
 
   civ.gold -= cost;
+  const relicBuried = isUnexploredRuin(tile);
   if (tile.ownerCivId === null) tile.ownerCivId = civ.id;
   tile.ruinKind = 'archaeological_park';
   tile.excavated = true;
   tile.historic = true;
   ctx.markTileDirty?.(tile.x, tile.y);
   ctx.addChronicle(
-    `🏛️ ${civ.name} preserved the ancient ruins at (${tile.x}, ${tile.y}) as a Historic Archaeological Park!`,
+    `🏛️ ${civ.name} preserved the ancient ruins at (${tile.x}, ${tile.y}) as a Historic Archaeological Park!${relicBuried ? ' The relic underneath stays buried for good.' : ''}`,
     'good',
     { x: tile.x, y: tile.y }
   );
-  return { ok: true, cost };
+  return { ok: true, cost, relicBuried };
 }
 
 /**
- * Bilateral Diplomatic Relic Swap: exchange an artifact with a non-hostile civ (Trust >= 35, 12-tick cooldown).
- * When specific artifact IDs are omitted, smart-picks a relic that helps complete a museum theme set.
+ * The ids of relics that are part of a working museum set: two or more of one theme shown in the same wing. An
+ * automatic swap pick never takes one of these.
  */
-export function swapRelicWithCiv(
+export function relicsInActiveSets(artifacts: readonly ArchaeologicalArtifact[]): Set<string> {
+  const wings = new Map<string, ArchaeologicalArtifact[]>();
+  for (const a of artifacts) {
+    if (!a.slottedAt) continue;
+    const key = `${a.slottedAt.x},${a.slottedAt.y},${a.theme}`;
+    const shown = wings.get(key);
+    if (shown) shown.push(a);
+    else wings.set(key, [a]);
+  }
+  const ids = new Set<string>();
+  for (const shown of wings.values()) if (shown.length >= 2) for (const a of shown) ids.add(a.id);
+  return ids;
+}
+
+type RelicSwapOutcome =
+  | { ok: true; given: ArchaeologicalArtifact; received: ArchaeologicalArtifact }
+  | { ok: false; reason: string };
+
+/**
+ * Which relics a swap with `targetCivId` would move, or why it cannot happen. Changes nothing. A relic the player
+ * names (`giveId` / `takeId`) is used as chosen; a missing one is picked to help a museum set and never out of one.
+ */
+export function previewRelicSwap(
   ctx: WorldContext,
   civId: number,
   targetCivId: number,
   giveId?: string,
   takeId?: string
-): { ok: true; given: ArchaeologicalArtifact; received: ArchaeologicalArtifact } | { ok: false; reason: string } {
+): RelicSwapOutcome {
   const civ = ctx.getCiv(civId);
   const target = ctx.getCiv(targetCivId);
   if (!civ || !civ.isAlive || !target || !target.isAlive || civ.id === target.id) {
@@ -933,64 +974,109 @@ export function swapRelicWithCiv(
     };
   }
 
-  const archA = ensureCivArchaeology(civ);
-  const archB = ensureCivArchaeology(target);
-  if (archA.artifacts.length === 0) {
+  const mine = civ.archaeology?.artifacts ?? [];
+  const theirs = target.archaeology?.artifacts ?? [];
+  if (mine.length === 0) {
     return { ok: false, reason: `${civ.name} holds no relics to offer in exchange.` };
   }
-  if (archB.artifacts.length === 0) {
+  if (theirs.length === 0) {
     return { ok: false, reason: `${target.name} holds no relics available for exchange.` };
   }
 
-  const countThemes = (arts: ArchaeologicalArtifact[]) => {
+  const chosenGive = giveId ? mine.find((a) => a.id === giveId) : undefined;
+  const chosenTake = takeId ? theirs.find((a) => a.id === takeId) : undefined;
+  if ((giveId && !chosenGive) || (takeId && !chosenTake)) {
+    return { ok: false, reason: 'That relic is no longer available. Choose again.' };
+  }
+
+  const countThemes = (arts: readonly ArchaeologicalArtifact[]) => {
     const m = new Map<ArtifactTheme, number>();
     for (const a of arts) m.set(a.theme, (m.get(a.theme) ?? 0) + 1);
     return m;
   };
-  const countsA = countThemes(archA.artifacts);
-  const countsB = countThemes(archB.artifacts);
+  const countsA = countThemes(mine);
+  const countsB = countThemes(theirs);
+  const myLocked = relicsInActiveSets(mine);
+  const theirLocked = relicsInActiveSets(theirs);
 
-  let received = takeId ? archB.artifacts.find((a) => a.id === takeId) : undefined;
-  if (!received) {
-    received =
-      archB.artifacts.find((a) => countsA.get(a.theme) === 1 || countsA.get(a.theme) === 2) ??
-      archB.artifacts.find((a) => (countsB.get(a.theme) ?? 0) < 2) ??
-      archB.artifacts[0];
-  }
-  let given = giveId ? archA.artifacts.find((a) => a.id === giveId) : undefined;
-  if (!given) {
-    given =
-      archA.artifacts.find((a) => !a.slottedAt && a.theme !== received!.theme && (countsA.get(a.theme) ?? 0) < 2 && countsB.get(a.theme) === 1) ??
-      archA.artifacts.find((a) => !a.slottedAt && a.theme !== received!.theme && (countsA.get(a.theme) ?? 0) < 2) ??
-      archA.artifacts.find((a) => !a.slottedAt && a.theme !== received!.theme) ??
-      archA.artifacts.find((a) => a.theme !== received!.theme && (countsA.get(a.theme) ?? 0) < 2) ??
-      archA.artifacts.find((a) => a.theme !== received!.theme);
+  const pickGive = (incoming: ArtifactTheme): ArchaeologicalArtifact | undefined => {
+    const spare = mine.filter((a) => !myLocked.has(a.id) && a.theme !== incoming);
+    return (
+      spare.find((a) => !a.slottedAt && (countsA.get(a.theme) ?? 0) < 2 && countsB.get(a.theme) === 1) ??
+      spare.find((a) => !a.slottedAt && (countsA.get(a.theme) ?? 0) < 2) ??
+      spare.find((a) => !a.slottedAt) ??
+      spare.find((a) => (countsA.get(a.theme) ?? 0) < 2) ??
+      spare[0]
+    );
+  };
+
+  // What we would ask for, best first: a theme we hold one or two of, then one they can spare, then anything.
+  const loose = theirs.filter((a) => !theirLocked.has(a.id) && a.theme !== chosenGive?.theme);
+  const wanted = chosenTake
+    ? [chosenTake]
+    : [
+        ...loose.filter((a) => countsA.get(a.theme) === 1 || countsA.get(a.theme) === 2),
+        ...loose.filter((a) => (countsB.get(a.theme) ?? 0) < 2),
+        ...loose,
+      ];
+  let given = chosenGive;
+  let received: ArchaeologicalArtifact | undefined;
+  for (const candidate of wanted) {
+    const offer = chosenGive ?? pickGive(candidate.theme);
+    if (!offer) continue;
+    given = offer;
+    received = candidate;
+    break;
   }
   if (!given || !received) {
-    return { ok: false, reason: 'No distinct-theme relic available to swap.' };
+    const reason =
+      !chosenGive && mine.every((a) => myLocked.has(a.id))
+        ? 'Every relic you hold is part of a museum set. Choose one yourself if you want to give it up.'
+        : !chosenTake && theirs.every((a) => theirLocked.has(a.id))
+          ? `${target.name} keeps every relic in a museum set. Choose one yourself to ask for it.`
+          : 'No relic of a different theme can be spared. Choose both relics yourself.';
+    return { ok: false, reason };
   }
-  const envoyFee = ctx.infiniteMana ? 0 : 25;
-  if (!giveId && (countsA.get(given.theme) ?? 0) >= 3 && given.slottedAt) {
-    return { ok: false, reason: 'All relics are currently locked inside completed 3-of-3 museum sets.' };
+  if (!ctx.infiniteMana && civ.gold < RELIC_SWAP_ENVOY_FEE) {
+    return { ok: false, reason: `Need ${RELIC_SWAP_ENVOY_FEE}🪙 to dispatch a museum relic envoy.` };
   }
-  if (civ.gold < envoyFee) {
-    return { ok: false, reason: `Need ${envoyFee}🪙 to dispatch a museum relic envoy.` };
-  }
-  civ.gold -= envoyFee;
+  return { ok: true, given, received };
+}
 
+/**
+ * Bilateral Diplomatic Relic Swap: exchange an artifact with a non-hostile civ (Trust >= 35, 12-tick cooldown).
+ * The relics are the ones `previewRelicSwap` names for the same arguments.
+ */
+export function swapRelicWithCiv(
+  ctx: WorldContext,
+  civId: number,
+  targetCivId: number,
+  giveId?: string,
+  takeId?: string
+): RelicSwapOutcome {
+  const preview = previewRelicSwap(ctx, civId, targetCivId, giveId, takeId);
+  if (!preview.ok) return preview;
+  const { given, received } = preview;
+  const civ = ctx.getCiv(civId)!;
+  const target = ctx.getCiv(targetCivId)!;
+  const stAB = getStandingWith(civ, target.id);
+  const stBA = getStandingWith(target, civ.id);
+  const archA = ensureCivArchaeology(civ);
+  const archB = ensureCivArchaeology(target);
   const idxA = archA.artifacts.indexOf(given);
   const idxB = archB.artifacts.indexOf(received);
   if (idxA < 0 || idxB < 0) return { ok: false, reason: 'Relic exchange failed.' };
+  if (!ctx.infiniteMana) civ.gold -= RELIC_SWAP_ENVOY_FEE;
 
   given.slottedAt = undefined;
   // Auto-slot received relic if the player has a museum wing of that theme with an open slot
   const openWing =
     archA.slots.find(
       (s) =>
-        s.slottedArtifactIds.filter((id) => id !== given!.id).length < s.capacity &&
-        s.slottedArtifactIds.some((id) => id !== given!.id && archA.artifacts.find((a) => a.id === id)?.theme === received!.theme)
+        s.slottedArtifactIds.filter((id) => id !== given.id).length < s.capacity &&
+        s.slottedArtifactIds.some((id) => id !== given.id && archA.artifacts.find((a) => a.id === id)?.theme === received.theme)
     ) ??
-    archA.slots.find((s) => s.slottedArtifactIds.filter((id) => id !== given!.id).length < s.capacity);
+    archA.slots.find((s) => s.slottedArtifactIds.filter((id) => id !== given.id).length < s.capacity);
   received.slottedAt = openWing
     ? { x: openWing.x, y: openWing.y, structure: openWing.structure }
     : undefined;
@@ -2934,6 +3020,13 @@ export function evaluateCivTourism(
   );
   const netTourismGold = Number((grossTourismGold - infrastructureUpkeepGold).toFixed(2));
   const totalTourismGold = grossTourismGold;
+  // The same takings without the time of day, for pricing a spectacle (sim/spectacles.ts): nightlife at its full-night
+  // level, and tour bus lines at what visitors alone would ride them for (their real fares follow the rush hours).
+  const nightlifeAtNight = rawNightlife * ordMult * crimeNightlifeDamping * tourBusNightlifeMult;
+  const tourFaresFromVisitors = activeTourBusLines * Math.round(visitorsTotal * 0.28) * 0.22;
+  const showPricingGold = Number(
+    (grossTourismGold + (nightlifeAtNight - nightlifeGold + tourFaresFromVisitors - tourBusLineFareSum) * mandateTourismMult).toFixed(2)
+  );
 
   // Populate transient per-tile tourism metrics (key = y * MAP_SIZE + x)
   const tileMetrics = new Map<number, TileTourismMetric>();
@@ -3145,6 +3238,7 @@ export function evaluateCivTourism(
     nightlifeVenueCount: neon.venues,
     neonDistricts: neon.districts,
     totalTourismGold,
+    showPricingGold,
     economy,
     isNightlifeActive,
     crimeNightlifeDamping,

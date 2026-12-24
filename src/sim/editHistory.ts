@@ -22,6 +22,7 @@ import {
   type VictoryRecord,
   type WeatherCell,
 } from '../types.ts';
+import { cemeteryKeepReason, cemeteryLotCapacity, clearCemeteryRecords } from './deathcare.ts';
 
 /** Tile fields the city evaluation derives from the rest; never part of an edit diff. */
 const DERIVED_TILE_KEYS: ReadonlySet<string> = new Set([
@@ -518,13 +519,9 @@ function applyArchaeologyPatch(
       }
     }
     for (const u of artDiff.updated) {
+      // A relic traded away since the edit is not the civ's to change: putting it back would make two of it.
       const idx = civ.archaeology.artifacts.findIndex((a) => a.id === u.id);
-      const target = deepClone(side === 'before' ? u.before : u.after);
-      if (idx >= 0) {
-        civ.archaeology.artifacts[idx] = target;
-      } else {
-        civ.archaeology.artifacts.push(target);
-      }
+      if (idx >= 0) civ.archaeology.artifacts[idx] = deepClone(side === 'before' ? u.before : u.after);
     }
   }
 
@@ -800,6 +797,51 @@ export function isEmptyPatch(p: EditPatch): boolean {
   );
 }
 
+/** Why writing these fields onto a cemetery as it stands now would lose its burials or its park, or null. */
+function cemeteryLossReason(tiles: Tile[][], t: Tile, vals: Record<string, unknown>): string | null {
+  const replaced =
+    ('structure' in vals && vals.structure !== 'cemetery') ||
+    ('multiTileOrigin' in vals && !sameValue(vals.multiTileOrigin, t.multiTileOrigin)) ||
+    ('cemeteryUsed' in vals && Number(vals.cemeteryUsed ?? 0) < (t.cemeteryUsed ?? 0));
+  if (replaced) {
+    const kept = cemeteryKeepReason(tiles, t);
+    // Consecrating would not free an Undo or Redo step, so only the move is worth suggesting here.
+    return kept?.startsWith('This cemetery') ? 'This cemetery holds burials. Move them to a Crematorium (Age III) first.' : kept;
+  }
+  if (typeof vals.level === 'number' && (t.cemeteryUsed ?? 0) > cemeteryLotCapacity({ level: vals.level as Tile['level'] })) {
+    return 'This cemetery holds more burials than the smaller one could take.';
+  }
+  return null;
+}
+
+/**
+ * Why Undo (`'before'`) or Redo (`'after'`) of this edit must not happen, or null when it is safe. The world has moved
+ * on since the edit was made: a cemetery may have filled up, and a relic may have been traded to another civ, which
+ * writing the old values would destroy or hand out twice.
+ */
+export function editPatchRefusal(world: EditHistoryWorld, p: EditPatch, side: 'before' | 'after'): string | null {
+  for (const ch of p.tiles) {
+    const t = world.tiles[ch.y]?.[ch.x];
+    if (t?.structure !== 'cemetery') continue;
+    const reason = cemeteryLossReason(world.tiles, t, side === 'before' ? ch.before : ch.after);
+    if (reason) return reason;
+  }
+  for (const s of p.civState) {
+    if (s.key !== 'archaeology') continue;
+    const was = (side === 'before' ? s.after : s.before) as CurationState | null | undefined;
+    const will = (side === 'before' ? s.before : s.after) as CurationState | null | undefined;
+    const diff = diffById<ArchaeologicalArtifact>(was?.artifacts ?? [], will?.artifacts ?? [], sameValue);
+    // Relics this step would take back or bring back. One that another civ holds now has been traded away.
+    for (const relic of [...(diff?.removed ?? []), ...(diff?.added ?? [])]) {
+      const holder = world.civs.find(
+        (c) => c.id !== s.civId && c.archaeology?.artifacts.some((a) => a.id === relic.id)
+      );
+      if (holder) return `${relic.name} has since been traded to ${holder.name}.`;
+    }
+  }
+  return null;
+}
+
 /**
  * Write one side of a patch into the world: `'before'` undoes the edit, `'after'` redoes it. Only what the edit
  * changed is written; Faith and stock move by the amount the edit spent, so income earned since is kept.
@@ -816,6 +858,8 @@ export function applyEditPatch(world: EditHistoryWorld, p: EditPatch, side: 'bef
       // An unset flag comes back as false, the shape a loaded tile has.
       t[k] = v === undefined && typeof other[k] === 'boolean' ? false : deepClone(v);
     }
+    // Records written after the edit (a transfer emptying the plots) are not in the patch: they go with the cemetery.
+    if ('structure' in vals && vals.structure !== 'cemetery') clearCemeteryRecords(t as unknown as Tile);
   }
   if (p.faithDelta !== 0) {
     world.faith = Math.max(0, Math.min(world.maxFaith, world.faith + sign * p.faithDelta));

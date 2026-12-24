@@ -20,10 +20,11 @@ export function esc(s: string): string {
 }
 
 /** Worst first. */
-const GROUPS: ReadonlyArray<{ key: keyof Pick<ProblemGroups, 'urgent' | 'soon' | 'grow' | 'rebuild'>; heading: string }> = [
+const GROUPS: ReadonlyArray<{ key: keyof Pick<ProblemGroups, 'urgent' | 'soon' | 'grow' | 'explore' | 'rebuild'>; heading: string }> = [
   { key: 'urgent', heading: 'Fix now' },
   { key: 'soon', heading: 'Soon' },
   { key: 'grow', heading: 'Ways to grow' },
+  { key: 'explore', heading: 'Unexplored ruins' },
   { key: 'rebuild', heading: 'Rebuild' },
 ];
 
@@ -63,7 +64,8 @@ function fixButtonHtml(e: ProblemEntry, spot: Coord | undefined, opts?: FixButto
   }
   if (e.selectAtFocus) {
     if (!spot) return '';
-    return tag(`${spotAttrs(e, spot)} data-advisor-select="1"`, `Jump to (${spot.x}, ${spot.y}) and select the building`);
+    const title = e.selectTitle ?? `Jump to (${spot.x}, ${spot.y}) and select the building`;
+    return tag(`${spotAttrs(e, spot)} data-advisor-select="1"`, title);
   }
   if (!e.toolId) return '';
   const toolLabel = TOOL_DEFS[e.toolId].label;
@@ -112,9 +114,11 @@ function rowHtml(e: ProblemEntry, openWhyIds: ReadonlySet<string>): string {
 export function renderProblemsHtml(g: ProblemGroups, openWhyIds: ReadonlySet<string>): string {
   let html = '';
   for (const { key, heading } of GROUPS) {
-    const entries = g[key];
+    const entries = g[key] ?? [];
     if (entries.length === 0) continue;
-    html += `<li class="problem-group-head" role="presentation">${heading}</li>`;
+    const total = key === 'explore' ? (g.exploreTotal ?? 0) : 0;
+    const count = total > entries.length ? ` (nearest ${entries.length} of ${total})` : '';
+    html += `<li class="problem-group-head" role="presentation">${heading}${count}</li>`;
     for (const e of entries) html += rowHtml(e, openWhyIds);
   }
   return html;

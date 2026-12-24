@@ -22,6 +22,7 @@ import {
   withinFootprintRadius,
 } from './constants.ts';
 import { isRoadPassable } from './maritime.ts';
+import { landValuePressurePct } from './emergentTraits.ts';
 
 export const HOMELESSNESS_MIN_POP = 80;
 export const SHELTER_CAPACITY_PER_LEVEL = 60;
@@ -265,7 +266,11 @@ export function stepHomelessnessTick(
     const h = resHomes[i];
     const dr = h.districtId !== null && h.districtId !== undefined ? distReportById.get(h.districtId) : undefined;
     const distPol = h.districtId !== null && h.districtId !== undefined ? districtById.get(h.districtId) : undefined;
-    let w = 1 + Math.max(0, (dr?.housingPressurePct ?? 30) - 30) * 0.025;
+    const pressure =
+      h.districtId === null || h.districtId === undefined
+        ? landValuePressurePct(h.landValue ?? 45)
+        : (dr?.housingPressurePct ?? 30);
+    let w = 1 + Math.max(0, pressure - 30) * 0.025;
     if (dr?.emergentTraits?.some((tr) => tr.id === 'tech_hub' || tr.id === 'resort_strip')) w += 0.6;
     if (distPol?.policies?.rentStabilization) w *= 0.5;
     homeWeights[i] = w;
@@ -338,7 +343,8 @@ export function stepHomelessnessTick(
 
   const districtDisplacementScore = (t: Tile): number => {
     if (t.districtId === null || t.districtId === undefined) {
-      return isInsideActiveShelter(t.x, t.y) ? -10 : 30;
+      // With no district to report pressure, the lot's own rents decide.
+      return landValuePressurePct(t.landValue ?? 45) - (isInsideActiveShelter(t.x, t.y) ? 40 : 0);
     }
     const dr = distReportById.get(t.districtId);
     const dist = districtById.get(t.districtId);

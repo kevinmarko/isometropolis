@@ -16,7 +16,13 @@ import { MUNICIPAL_UNIT_CAP, takeHealthDrain } from './emergencyResponse.ts'; //
 import { findWaterTaxiNetwork } from './canalsAndFlood.ts';
 import { SUPPLY_CHAINS } from './exportContracts.ts';
 import { getActiveDisasterModifiers } from './telegraphedDisasters.ts';
-import { deathcareHealthPenalty, hasDeathcareRoadAccess, isHearseHome } from './deathcare.ts';
+import {
+  cemeteryLotCapacity,
+  clearCemeteryRecords,
+  deathcareHealthPenalty,
+  hasDeathcareRoadAccess,
+  isHearseHome,
+} from './deathcare.ts';
 import { shelterMissingUtilities } from './homelessness.ts';
 import { tradeRouteGoldFor } from './diplomacy.ts';
 import { getMayorMandateModifiers } from './mayor.ts';
@@ -70,7 +76,7 @@ import {
   THEME_PARK_STRUCTURES,
   ZONE_REDEVELOPABLE_STRUCTURES,
 } from './constants.ts';
-import { nextCoalFeedTons } from './businessEcosystem.ts';
+import { coalLeftForSale, oilLeftForSale } from './businessEcosystem.ts';
 import {
   CitySystemsReport,
   cleanupRedundantRoadBlobs,
@@ -101,6 +107,7 @@ import { isAltPowerPlant, pickAiPowerSource } from './utilities/power.ts';
 import { computeActiveDealsEffects } from './deals.ts';
 import { triggerCityCelebration } from './events.ts';
 import { getCharterBuffModifiers, getFactionYieldModifiers } from './factions.ts';
+import { noteSpectacleTourismGold } from './spectacles.ts';
 import { getDistrictForTile } from './districts.ts';
 // [feat-district-identity]
 import { identityStructureGold, identityTierCap } from './districtIdentity.ts';
@@ -164,6 +171,7 @@ import {
   collectCuratableLandmarkTiles,
   excavateRuinsTile,
   isFerryLineOperational,
+  isUnexploredRuin,
   maybeDiscoverTunnelArtifact,
 } from './tourism.ts';
 import {
@@ -230,6 +238,9 @@ import {
 import { isProblemTile, worstProblemSpot, type ProblemKind } from './problemSpots.ts';
 import { noteElementsTile } from './elements.ts';
 import { computeConstructionRate, initialConstructionProgress } from './construction.ts';
+import { stepAiClimateWorks, wantsCleanPower } from './aiClimateWorks.ts';
+import { stepAiFreightRoads } from './aiFreightRoads.ts';
+import { hasClimatePledge } from './climatePledge.ts';
 import { hasStoneDeposit, isCoalSeam, isOilField, isReservedDeposit, isWorkingRefinery } from './mineSites.ts';
 import { FISH_MIN_CATCH, civFishesShoals, docksNearShoals, fishStock, isFishShoal, pickBoatDockWater, shoalsInReach } from './fishing.ts';
 import { countNonWildlifeUnits, HABITAT_PER_DEER, habitatCount, lodgeNeedingHunter, stepHerds } from './hunting.ts';
@@ -1530,6 +1541,14 @@ function isHabitBlockTileForCiv(t: Tile, civId: number): boolean {
 }
 
 /**
+ * The player's town never builds over or clears an unexplored ruin: Fund Dig or Preserve is theirs to choose. Rival
+ * towns have no such choice and dig one up when they build there.
+ */
+function ruinAwaitsPlayer(ctx: WorldContext, civ: Civilization, t: Tile): boolean {
+  return civ.id === ctx.chosenCivId && isUnexploredRuin(t);
+}
+
+/**
  * Painted Nightlife & Neon Quarters fill their commercial-zoned land with venues (clubs, pool halls, casinos...),
  * one per quarter every few ticks, clustered so the strip becomes a neon district. See nightlifeGrowth.ts.
  */
@@ -1586,6 +1605,8 @@ export function growNightlifeQuarters(ctx: WorldContext, civ: Civilization, zone
               c.districtId !== zt.districtId ||
               c.elevation !== zt.elevation ||
               (c.structure !== 'none' && c.structure !== 'ruins') ||
+              // Nothing here digs a ruin up, so a hotel never goes over an unexplored or preserved one.
+              (c.structure === 'ruins' && (isUnexploredRuin(c) || c.ruinKind === 'archaeological_park' || c.historic)) ||
               isMultiTile(c) ||
               isElevatedDeckOverhead(c, ctx.tiles) ||
               isReservedDeposit(c) ||
@@ -1935,6 +1956,7 @@ export function processZonesForCiv(
         orthoBldgs * 6;
 
       if (t.structure === 'none' || t.structure === 'ruins') {
+        if (ruinAwaitsPlayer(ctx, civ, t)) continue;
         // A stamp left on cleared land (fire, bulldozer) would board up whatever is built there next.
         if (t.vacantSince !== undefined) setVacancy(ctx, t, undefined);
         // Standalone zoned buildings require direct orthogonal road frontage; roadless interior tiles remain
@@ -2152,6 +2174,7 @@ export function processZonesForCiv(
               cell.zoneDensity !== t.zoneDensity ||
               cell.elevation !== t.elevation ||
               (cell.structure === 'ruins' && (cell.ruinKind === 'archaeological_park' || cell.historic)) ||
+              ruinAwaitsPlayer(ctx, civ, cell) || // the whole lot is refused, so no half building goes up around it
               (cell.structure !== 'none' && cell.structure !== 'ruins') ||
               isElevatedDeckOverhead(cell, ctx.tiles) ||
               isMultiTile(cell) ||
@@ -3186,6 +3209,7 @@ export function placeAiStructure(
       if (multi && cell.terrain === 'forest') cell.terrain = 'grass';
       cell.ownerCivId = civ.id;
       cell.structure = kind;
+      clearCemeteryRecords(cell);
       cell.structureEra = civ.era;
       cell.level = 1;
       cell.maxHp = hp;
@@ -3589,6 +3613,8 @@ export interface CivStructureCounts {
   granaries: number;
   hospitals: number;
   cemeteries: number;
+  /** Cemeteries that still take burials: not a memorial park and not full. */
+  openCemeteries: number;
   crematoria: number;
   homelessShelters: number;
   aqueducts: number;
@@ -3772,6 +3798,7 @@ export function createEmptyCounts(): CivStructureCounts {
     granaries: 0,
     hospitals: 0,
     cemeteries: 0,
+    openCemeteries: 0,
     crematoria: 0,
     homelessShelters: 0,
     aqueducts: 0,
@@ -4259,7 +4286,10 @@ export function accumulateStructureCount(ctx: WorldContext, c: CivStructureCount
     c.packFoodBonus += 2.5 * lvlMult;
     c.packTourismGoldBonus += 3.5;
   }
-  else if (t.structure === 'cemetery') c.cemeteries++;
+  else if (t.structure === 'cemetery') {
+    c.cemeteries++;
+    if (!t.cemeteryConsecrated && (t.cemeteryUsed ?? 0) < cemeteryLotCapacity(t)) c.openCemeteries++;
+  }
   else if (t.structure === 'crematorium') c.crematoria++;
   else if (t.structure === 'homeless_shelter') c.homelessShelters++;
   else if (t.structure === 'aqueduct') c.aqueducts++;
@@ -4875,7 +4905,7 @@ function computeRawYields(
   const tally = { ...stat.runningCosts };
   if (pays) addTransitRunningCost(tally, ctx, civ);
   const ramp = runningCostRamp(civ.cityBills, ctx.totalTicks);
-  const running = runningCostsNow(pays ? tally : emptyRunningCostTally(), ramp);
+  const running = runningCostsNow(pays ? tally : emptyRunningCostTally(), ramp, getMayorMandateModifiers(civ).upkeepMult);
   const income = baseNetGold > 0 ? baseNetGold * charterMods.goldMult : baseNetGold;
   const floored = Math.max(0.2, income);
   const gold = (pays ? floored + (income - floored) * ramp : floored) - running.total - peakingFuelCost - mobilizationCost;
@@ -5262,7 +5292,7 @@ export function computeEconomyBreakdown(
     coalSalesGoldPerTick: civMinesCoal(ctx, civ)
       ? round1(
           coalSaleForPolicy(
-            Math.max(0, (civ.coal ?? 0) - nextCoalFeedTons(civ)) + raw.coal,
+            coalLeftForSale(civ) + raw.coal,
             civ.coalTradePolicy ?? 'export'
           ).gold
         )
@@ -5273,7 +5303,7 @@ export function computeEconomyBreakdown(
     oilSalesGoldPerTick: civPumpsOil(ctx, civ)
       ? round1(
           oilSaleForPolicy(
-            Math.max(0, (civ.oil ?? 0) - (civ.gasOilBurnedTons ?? 0)) + raw.oil,
+            oilLeftForSale(civ, civ.gasOilBurnedTons ?? 0) + raw.oil,
             stat.refineries > 0,
             civ.oilTradePolicy ?? 'export'
           ).gold
@@ -6683,6 +6713,7 @@ export function chooseAiBuild(
       (sys.poweredPct < 82 || (cpu && (civ.utilityPeakReport?.powerLoadPct ?? 0) >= 98)) &&
       have('power_plant', stat.powerPlants) < Math.ceil((totalHousing + stat.factories + stat.emporiums + 4) / 14));
   const noFossil = !cpu && isNoFossilAutoBuildActive(ctx, civ, ctx.chosenCivId);
+  const pledged = cpu && hasClimatePledge(civ);
   // The player's auto-build sits at its housing cap on nearly every plan, so housing would always win; unpowered
   // housing cannot level up (the level-ups are where most housing comes from), so it powers the city first.
   // In no-fossil clean-tech scenarios, Auto-Build uses renewables and batteries instead of coal plants!
@@ -6720,7 +6751,14 @@ export function chooseAiBuild(
   // [/review-fix]
   pick(housingKind, nearCap && housingTurn);
   // Urgent Era 2+ computer AI grid rescue: prevent 60-tick zero-plant blackouts and relieve >=82% peaking load with substations
-  pick('power_plant', cpu && era >= 2 && pop >= 40 && own('power_plant', stat.powerPlants) < 1);
+  // A city in a climate accord may just have swapped its last coal plant for wind (aiClimateWorks.ts): with other
+  // generation on the way it wants no coal back, and with none at all it tries wind first.
+  const comingClean =
+    pledged &&
+    [pend, stat.unfinished].some((q) => (Object.keys(q) as StructureType[]).some((k) => isAltPowerPlant(k) && q[k]! > 0));
+  const gridRescue = cpu && era >= 2 && pop >= 40 && own('power_plant', stat.powerPlants) < 1 && !comingClean;
+  pick('wind_turbine', pledged && gridRescue);
+  pick('power_plant', gridRescue);
   pick(
     'substation',
     cpu &&
@@ -6786,10 +6824,11 @@ export function chooseAiBuild(
       (overloadedKinds.has('health') && have('hospital', stat.hospitals) < hospitalTarget + 3)) &&
       (pop >= 10 || stat.plaguedTiles > 0)
   );
+  // Only cemeteries that still take burials count, so a full one is replaced (and not twice while it is being built).
   pick(
     'cemetery',
     pop >= 120 &&
-      have('cemetery', stat.cemeteries) <
+      own('cemetery', stat.openCemeteries) <
         Math.max(1, Math.floor(pop / 800) + (civ.deathcareReport?.status !== 'healthy' ? 1 : 0))
   );
   pick(
@@ -6820,7 +6859,9 @@ export function chooseAiBuild(
     have('park', stat.parks) < parkTarget &&
       (sys.avgPollution >= 12 || totalHousing >= 5 || (seniorCareBoost && aiDemo!.parkAccessPct < 60))
   );
-  pickAiPowerSource(pick, civ, era, sys.avgPollution, skip, pend, stat.unfinished, powerShort, noFossil);
+  const queued = (k: StructureType): number => (pend[k] ?? 0) + (stat.unfinished[k] ?? 0);
+  const wantPower = powerShort || (pledged && wantsCleanPower(ctx, civ, queued));
+  pickAiPowerSource(pick, civ, era, sys.avgPollution, skip, pend, stat.unfinished, wantPower, noFossil, pledged);
   // Expansion: computer civs found more towns as they grow (the cap is a function of pop). Site scans are costly.
   pick('town_hall', tallTowns && era >= 2 && o.tick % AI_GROWTH_CFG.townHallTryEvery === 0);
   pick(
@@ -8533,6 +8574,10 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
             ) {
               if (dt.elevation > 0) {
                 dt.structure = 'ruins';
+                // Freshly fallen walls are rubble, not an ancient site with a relic under it.
+                dt.excavated = true;
+                dt.ruinKind = 'collapsed';
+                dt.ruinArtifactSeed = undefined;
                 dt.level = 1;
                 dt.hp = STRUCTURE_DEFS.ruins.maxHp;
                 dt.maxHp = STRUCTURE_DEFS.ruins.maxHp;
@@ -8751,6 +8796,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
       oilSaleGold = sale.gold;
     }
     civ.gold += yields.gold + coalSaleGold + oilSaleGold;
+    noteSpectacleTourismGold(ctx, civ, charterMods.goldMult); // what a reload must keep back of a show's fee
     if (paysRunningCosts(ctx, civ)) settleCityBills(ctx, civ, yields.running, yields.gold + coalSaleGold + oilSaleGold);
     else if (civ.cityBills) civ.cityBills.strain = 0; // Infinite Mana switched on: nothing is owed
     civ.knowledge += yields.lore;
@@ -9658,6 +9704,10 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
     }
 
     const isComputer = civ.id !== ctx.chosenCivId;
+    if (isComputer) {
+      stepAiFreightRoads(ctx, civ, civStructTiles);
+      stepAiClimateWorks(ctx, civ, civStructTiles);
+    }
     const planEvery = isComputer ? AI_GROWTH_CFG.planEveryTicks : AI_GROWTH_CFG.playerPlanEveryTicks;
     // Gradual multi-stage construction keeps each building active for ~4-14 ticks (vs 1-2 previously),
     // so scale the municipal pipeline allowance proportionally while keeping `aiMaxBlueprints(...)` as the base.

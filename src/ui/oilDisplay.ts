@@ -7,14 +7,16 @@
  * A city from before oil existed has no oil stock (`civ.oil === undefined`): it gets no chip, no oil line and no sale.
  * Power plants and vehicles never need oil; the chip says so.
  */
+import { nextOilFeedTons } from '../sim/businessEcosystem.ts';
 import type { EconomyBreakdown } from '../sim/civAi.ts';
 import { OIL_PRICE_GOLD, OIL_REFINED_PRICE_GOLD, OIL_SALE_FRACTION, oilSaleForPolicy } from '../sim/constants.ts';
+import { nextShipTons } from '../sim/exportContracts.ts';
 import { isOilToolVisible } from '../sim/mineSites.ts';
 import type { Civilization, Tile } from '../types.ts';
 import { fmtCompactStock } from './coalDisplay.ts';
 import { formatChipRate } from './rateText.ts';
 
-type OilCiv = Pick<Civilization, 'oil' | 'oilTradePolicy'>;
+type OilCiv = Pick<Civilization, 'oil' | 'oilTradePolicy' | 'businessEcosystem' | 'exportContracts'>;
 type OilEconomy = Pick<EconomyBreakdown, 'oilPerTick' | 'oilSalesGoldPerTick' | 'oilRefined' | 'oilBurnedPerTick'>;
 
 /** What the top-bar oil chip shows. */
@@ -31,34 +33,42 @@ export interface OilChipView {
   title: string;
 }
 
-/** The stock the sale works on this tick: what is held less what the gas plants burn first, plus what is pumped. */
-function oilOnSale(civ: OilCiv, econ: OilEconomy): number {
-  return Math.max(0, (civ.oil ?? 0) - econ.oilBurnedPerTick) + econ.oilPerTick;
+/**
+ * One macro tick of the oil stockpile, in the order the sim runs it: reserved oil runs the Refineries, the gas plants
+ * burn, the port loads any export order, the Oil Derricks add what they pump, then a share of what is held sells.
+ */
+function oilTickTons(
+  civ: OilCiv,
+  econ: OilEconomy
+): { feed: number; burned: number; shipped: number; pumped: number; sold: number } {
+  if (civ.oil === undefined) return { feed: 0, burned: 0, shipped: 0, pumped: 0, sold: 0 };
+  const feed = Math.min(civ.oil, nextOilFeedTons(civ));
+  const burned = Math.min(econ.oilBurnedPerTick, civ.oil - feed);
+  const pumped = econ.oilPerTick;
+  const left = Math.max(0, civ.oil - feed - burned);
+  const shipped = nextShipTons(civ, 'oil', left);
+  const sold = oilSaleForPolicy(left - shipped + pumped, econ.oilRefined, civ.oilTradePolicy ?? 'export').tons;
+  return { feed, burned, shipped, pumped, sold };
 }
 
 /**
- * Tons the oil stockpile grows (or shrinks) by in one macro tick: what the Oil Derricks pump, minus what the gas plants
- * burn, minus the share that then sells (the sale works on the stock after both, exactly as the income step does). 0 for a
- * city with no oil stock.
+ * Tons the oil stockpile grows (or shrinks) by in one macro tick: what is pumped, minus what the Refineries take, what
+ * the gas plants burn, what an export order ships and what sells. 0 for a city with no oil stock.
  */
 export function oilNetPerTick(civ: OilCiv, econ: OilEconomy): number {
-  if (civ.oil === undefined) return 0;
-  const burned = Math.min(econ.oilBurnedPerTick, civ.oil);
-  return econ.oilPerTick - burned - oilSaleForPolicy(oilOnSale(civ, econ), econ.oilRefined, civ.oilTradePolicy ?? 'export').tons;
+  const t = oilTickTons(civ, econ);
+  return t.pumped - t.feed - t.burned - t.shipped - t.sold;
 }
 
 /** The top-bar oil chip for this civ, from the economy breakdown the HUD already computed. */
 export function oilChipView(civ: OilCiv, econ: OilEconomy): OilChipView {
   const stock = civ.oil ?? 0;
-  const has = civ.oil !== undefined;
-  const pumped = has ? econ.oilPerTick : 0;
-  const burned = has ? Math.min(econ.oilBurnedPerTick, stock) : 0;
   const policy = civ.oilTradePolicy ?? 'export';
-  const soldTons = has ? oilSaleForPolicy(oilOnSale(civ, econ), econ.oilRefined, policy).tons : 0;
+  const { feed, burned, shipped, pumped, sold } = oilTickTons(civ, econ);
   const salePct = policy === 'reserve' ? 0 : policy === 'balanced' ? 15 : Math.round(OIL_SALE_FRACTION * 100);
   const policyText =
     policy === 'reserve'
-      ? 'Policy: Reserve (0% exported — held for gas plants & refineries).'
+      ? 'Policy: Reserve (0% exported — held for gas plants & refineries; with no derrick, 1 ton a tick runs your Refineries).'
       : policy === 'balanced'
         ? `Policy: Balanced (40t reserve floor; ${salePct}% of excess sells at ${OIL_PRICE_GOLD} gold a ton, ${OIL_REFINED_PRICE_GOLD} with a Refinery).`
         : `${salePct}% of stockpile sells at ${OIL_PRICE_GOLD} gold a ton (${OIL_REFINED_PRICE_GOLD} with a Refinery).`;
@@ -66,7 +76,7 @@ export function oilChipView(civ: OilCiv, econ: OilEconomy): OilChipView {
     `Oil: your Oil Derricks pump oil and ${policyText}`,
     econ.oilRefined ? 'Your Refinery is working.' : '',
     'Gas power plants burn oil before gold to lower their fuel bill. Power plants and vehicles never need oil.',
-    `This tick: ${pumped.toFixed(1)} tons pumped, ${burned.toFixed(1)} burned, ${soldTons.toFixed(1)} sold for +${econ.oilSalesGoldPerTick.toFixed(1)} gold.`,
+    `This tick: ${pumped.toFixed(1)} tons pumped, ${burned.toFixed(1)} burned, ${feed > 0 ? `${feed.toFixed(1)} to your Refineries, ` : ''}${shipped > 0 ? `${shipped.toFixed(1)} to export, ` : ''}${sold.toFixed(1)} sold for +${econ.oilSalesGoldPerTick.toFixed(1)} gold.`,
     pumped > 0 ? '' : 'Build an Oil Derrick on an oil field to pump some: the Resources map layer shows where the fields are (they show dark blue).',
   ]
     .filter((s) => s !== '')

@@ -169,11 +169,15 @@ export function runningCostRamp(bills: CityBills | undefined, totalTicks: number
   return Math.max(0, Math.min(1, (totalTicks - bills.startTick) / RUNNING_COST_RAMP_TICKS));
 }
 
-/** This tick's bill, after the phase-in. */
-export function runningCostsNow(tally: RunningCostTally, ramp: number): { buildings: number; roads: number; services: number; total: number } {
-  const buildings = tally.buildings * ramp;
-  const roads = tally.roads * ramp;
-  const services = tally.services * ramp + tally.servicesExtra;
+/** This tick's bill, after the phase-in. `upkeepMult` is what the mayor's mandate takes off it (sim/mayor.ts). */
+export function runningCostsNow(
+  tally: RunningCostTally,
+  ramp: number,
+  upkeepMult = 1
+): { buildings: number; roads: number; services: number; total: number } {
+  const buildings = tally.buildings * ramp * upkeepMult;
+  const roads = tally.roads * ramp * upkeepMult;
+  const services = (tally.services * ramp + tally.servicesExtra) * upkeepMult;
   return { buildings, roads, services, total: buildings + roads + services };
 }
 
