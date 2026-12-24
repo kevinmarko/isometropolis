@@ -17,6 +17,7 @@ import {
   type TelegraphedDisaster,
   type TelegraphedDisasterKind,
   type TelegraphedDisasterStage,
+  type StructureType,
   type Tile,
   type WorldContext,
 } from '../types.ts';
@@ -26,6 +27,7 @@ import { startIncident } from './incidents.ts';
 import { isRoadPassable } from './maritime.ts';
 import { removeSkybridgesAt } from './cleanTech/skybridge.ts';
 import { SEA_LEVEL_SURGE_CM, getSeaLevelSurgeProfile, isCoastalTileShielded } from './seaLevel.ts';
+import { SEA_MIN_TILES } from './mapPresetLayouts.ts';
 import { STORM_EDGE_SLACK, findShorelineTiles, isVulnerableLowlandTile, stormDistance } from './disasters.ts';
 import { hpVisualCrossed } from './war/damageBucket.ts';
 import { getCivStructureCounts } from './structureCensus.ts';
@@ -46,7 +48,10 @@ export const DISASTER_WARNING_TICKS_BY_KIND: Record<TelegraphedDisasterKind, num
 const SECONDS_PER_TICK = 1.35;
 /** A hurricane's storm cell before the high-sea bonus. */
 const HURRICANE_STORM_RADIUS = 5.5;
-/** How far from a town the landfall search looks for shore. A town with none this near gets no hurricanes. */
+/**
+ * How far from a town the landfall search looks for open shore. The civ's own coast counts at any distance, so only a
+ * civ with no sea shore of either kind gets no hurricanes.
+ */
 export const HURRICANE_SEARCH_RADIUS = 16;
 /** A shore spot scoring at least this share of the best one can also be where the storm comes ashore. */
 const HURRICANE_LANDFALL_BAND = 0.75;
@@ -459,45 +464,102 @@ function hurricaneStormRadius(seaLevelCm: number): number {
   return HURRICANE_STORM_RADIUS + getSeaLevelSurgeProfile(seaLevelCm).radiusBonus;
 }
 
-/** A building of `civId` that a storm surge can damage (the flood pass in disasters.ts spares quays and canals). */
+/** Each of these shields its own tile, so a surge never damages one (isCoastalTileShielded). */
+const FLOOD_DEFENCES: ReadonlySet<StructureType> = new Set([
+  'seawall',
+  'tidal_surge_barrier',
+  'flood_dam',
+  'quay',
+  'canal',
+  'canal_footbridge',
+]);
+
+/** A building or street of `civId` that a storm surge could damage if nothing shields it. */
 function isSurgeTarget(t: Tile, civId: number): boolean {
-  return (
-    t.ownerCivId === civId &&
-    t.structure !== 'none' &&
-    t.structure !== 'ruins' &&
-    t.structure !== 'quay' &&
-    t.structure !== 'canal'
-  );
+  return t.ownerCivId === civId && t.structure !== 'none' && t.structure !== 'ruins' && !FLOOD_DEFENCES.has(t.structure);
+}
+
+const isWater = (t: Tile | undefined): t is Tile => t?.terrain === 'water' || t?.terrain === 'deep_water';
+
+/**
+ * Says whether a shore tile looks onto the sea: some water within reach belongs to a body of `SEA_MIN_TILES` or more,
+ * the map's own line between a sea and a pond. Each body is only filled as far as that, and only once.
+ */
+function seaShoreTest(rows: Tile[][]): (shore: Tile) => boolean {
+  const known = new Map<Tile, boolean>();
+  const isSea = (start: Tile): boolean => {
+    const cached = known.get(start);
+    if (cached !== undefined) return cached;
+    const body = new Set([start]);
+    let sea = false;
+    // a Set also walks what is added while it is being walked, so it is the flood fill's queue
+    for (const t of body) {
+      for (const n of [rows[t.y]?.[t.x - 1], rows[t.y]?.[t.x + 1], rows[t.y - 1]?.[t.x], rows[t.y + 1]?.[t.x]]) {
+        if (!isWater(n)) continue;
+        if (known.get(n)) sea = true;
+        else body.add(n);
+      }
+      if (body.size >= SEA_MIN_TILES) sea = true;
+      if (sea) break;
+    }
+    for (const t of body) known.set(t, sea);
+    return sea;
+  };
+  return (shore) => {
+    for (let dy = -2; dy <= 2; dy++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const n = rows[shore.y + dy]?.[shore.x + dx];
+        if (isWater(n) && isSea(n)) return true;
+      }
+    }
+    return false;
+  };
 }
 
 /**
- * Where a hurricane would come ashore on `civId`'s coast: a low shore tile near one of its towns, favouring the
- * stretch with the most buildings (unshielded ones count most). Null when no town has a shore. Decided by the tick
- * and the saved map alone, so a reloaded game gets the same spot.
+ * Where a hurricane would come ashore on `civId`'s coast: a low sea shore tile near one of its towns or on its own
+ * land, favouring the stretch with the most buildings (unshielded ones count most). Null when there is no such shore.
+ * Decided by the tick and the saved map alone, so a reloaded game gets the same spot.
  */
 export function pickHurricaneLandfall(ctx: WorldContext, civId: number, tick: number): Coord | null {
   const civ = ctx.getCiv(civId);
   if (!civ || !civ.isAlive) return null;
   const rows = ctx.tiles;
   const towns = civ.cities.length > 0 ? civ.cities : civ.capital ? [civ.capital] : [];
+  const facesSea = seaShoreTest(rows);
   const shore = new Set<Tile>();
   for (const town of towns) {
     for (const t of findShorelineTiles(rows, town, HURRICANE_SEARCH_RADIUS)) {
-      if (t.ownerCivId === null || t.ownerCivId === civId) shore.add(t);
+      if ((t.ownerCivId === null || t.ownerCivId === civId) && facesSea(t)) shore.add(t);
+    }
+  }
+  for (const row of rows) {
+    for (const t of row) {
+      if (t.ownerCivId === civId && isVulnerableLowlandTile(rows, t) && facesSea(t)) shore.add(t);
     }
   }
   if (shore.size === 0) return null;
 
-  const built: { x: number; y: number; weight: number }[] = [];
-  for (const t of shore) {
-    if (!isSurgeTarget(t, civId)) continue;
-    built.push({ x: t.x, y: t.y, weight: isCoastalTileShielded(rows, t.x, t.y).protected ? 1 : 4 });
-  }
+  // Each building adds its weight to the spots whose storm would reach it. A whole coast can be hundreds of lots and
+  // thousands of spots, too many to compare pair by pair.
   const radius = hurricaneStormRadius(ctx.seaLevelCm ?? 0);
+  const reach = Math.floor(radius);
+  const disc: Coord[] = [];
+  for (let dy = -reach; dy <= reach; dy++) {
+    for (let dx = -reach; dx <= reach; dx++) if (Math.hypot(dx, dy) <= radius) disc.push({ x: dx, y: dy });
+  }
+  const scores = new Map<Tile, number>();
+  for (const b of shore) {
+    if (!isSurgeTarget(b, civId)) continue;
+    const weight = isCoastalTileShielded(rows, b.x, b.y).protected ? 1 : 4;
+    for (const o of disc) {
+      const t = rows[b.y + o.y]?.[b.x + o.x];
+      if (t && shore.has(t)) scores.set(t, (scores.get(t) ?? 0) + weight);
+    }
+  }
   let best = 0;
   const scored = [...shore].map((t) => {
-    let score = 0;
-    for (const b of built) if (Math.hypot(b.x - t.x, b.y - t.y) <= radius) score += b.weight;
+    const score = scores.get(t) ?? 0;
     best = Math.max(best, score);
     return { t, score };
   });
@@ -506,7 +568,7 @@ export function pickHurricaneLandfall(ctx: WorldContext, civId: number, tick: nu
   return { x: spot.x, y: spot.y };
 }
 
-/** The target civ's built lots in the path of this hurricane's surge, split by whether a flood defence covers them. */
+/** The target civ's buildings and streets in the path of this surge, by lot, split by whether a flood defence covers them. */
 export function hurricaneExposure(ctx: WorldContext, d: TelegraphedDisaster): { exposed: number; shielded: number } {
   const rows = ctx.tiles;
   const seaCm = ctx.seaLevelCm ?? 0;
@@ -531,8 +593,8 @@ export function hurricaneExposure(ctx: WorldContext, d: TelegraphedDisaster): { 
 
 /** The warning card's line for `hurricaneExposure`. */
 export function hurricaneExposureText({ exposed, shielded }: { exposed: number; shielded: number }): string {
-  if (exposed + shielded === 0) return 'None of your buildings are in its path.';
-  return `In its path: ${exposed} exposed · ${shielded} shielded built lots. Lots behind seawalls, quays and flood dams count as shielded.`;
+  if (exposed + shielded === 0) return 'None of your buildings or streets are in its path.';
+  return `In its path: ${exposed} exposed · ${shielded} shielded lots with buildings or streets. Lots behind seawalls, quays and flood dams count as shielded.`;
 }
 
 function pickSeasonDisasterKind(ctx: WorldContext, tick: number, civId: number): TelegraphedDisasterKind {

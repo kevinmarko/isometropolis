@@ -4,7 +4,8 @@
  * banner). Pure string builders, so they are testable without a DOM. Buttons carry:
  *   data-event-jump="x,y"   close the dialog and centre the camera on the venue
  *   data-spectacle="kind"   host that spectacle (parade, pride_parade, regatta, harbor_fireworks, drone_show); `data-spectacle-at="x,y"`
- *                           is the tile it is aimed at (the capital). The click handler calls `hostSpectacleFromButton`.
+ *                           is the tile it is aimed at (the capital) and `data-spectacle-cost` the price on the button.
+ *                           The click handler calls `hostSpectacleFromButton`.
  */
 import type { CityEvent, CityEventIssue, CivicSpectacleKind, EventSurgeVenue, WorldContext } from '../types.ts';
 import { EVENT_KIND_INFO, eventInfoOf, eventStageBeatLabel } from '../sim/events.ts';
@@ -98,7 +99,7 @@ function spectacleButtonHtml(kind: SpectacleKind, cost: number, availability: Re
   const reason = availability && !availability.ok ? availability.reason : '';
   const title = disabled ? reason : SPECTACLE_BLURB[kind];
   return `<div class="spectacle-option">
-      <button type="button" class="mini-btn" data-spectacle="${kind}"${at ? ` data-spectacle-at="${at}"` : ''}${disabled ? ' disabled' : ''} title="${esc(title)}">${info.icon} ${esc(info.label)} · ${cost} gold</button>
+      <button type="button" class="mini-btn" data-spectacle="${kind}" data-spectacle-cost="${cost}"${at ? ` data-spectacle-at="${at}"` : ''}${disabled ? ' disabled' : ''} title="${esc(title)}">${info.icon} ${esc(info.label)} · ${cost} gold</button>
       <div class="insp-k">${disabled ? `Not now: ${esc(reason)}` : esc(SPECTACLE_BLURB[kind])}</div>
     </div>`;
 }
@@ -143,7 +144,7 @@ export function spectacleRowHtml(ctx: WorldContext | undefined, civId: number): 
 export function hostSpectacleFromButton(
   ctx: WorldContext,
   civId: number,
-  data: { spectacle?: string; spectacleAt?: string }
+  data: { spectacle?: string; spectacleAt?: string; spectacleCost?: string }
 ): { ok: boolean; message: string } | null {
   const kind = data.spectacle as SpectacleKind | undefined;
   if (!kind || !(TRIGGERABLE_SPECTACLES as ReadonlyArray<string>).includes(kind)) return null;
@@ -151,7 +152,7 @@ export function hostSpectacleFromButton(
   const [ax, ay] = (data.spectacleAt ?? '').split(',').map(Number);
   const x = Number.isFinite(ax) ? ax : (civ?.capital?.x ?? 0);
   const y = Number.isFinite(ay) ? ay : (civ?.capital?.y ?? 0);
-  const res = triggerSpectacle(ctx, civId, kind, x, y);
+  const res = triggerSpectacle(ctx, civId, kind, x, y, data.spectacleCost ? Number(data.spectacleCost) : undefined);
   if (!res.ok) return { ok: false, message: res.reason };
   return { ok: true, message: `${EVENT_KIND_INFO[kind].icon} ${res.event.title} is on (${res.event.paidGold} gold).` };
 }

@@ -14,6 +14,7 @@ import {
 import { SCENARIO_PACE_YEAR_TICKS, formatTicksAsRealTime, ticksUntilPaceYear } from './calendar.ts';
 import { isMultiTilePrimary } from './constants.ts';
 import { clearWildRuins, findShoreAlongRow, seedCanalTown, seedFossilPortSite, seedTown } from './scenarioSeeds.ts';
+import { STORM_SURGE_SCENARIO_SEA_CM } from './seaLevel.ts';
 import { SEAPORT_STACK_FACTORS, SEAPORT_STACK_TAIL, collectSeaportComplexes, isSeaportStructure } from './seaport.ts';
 import { getCachedHappiness } from './happiness.ts';
 import { massTransitModeSharePct } from './trafficSolver.ts';
@@ -827,7 +828,7 @@ export const SCENARIO_DEFS: Record<ScenarioId, ScenarioDef> = {
     startingGoldBonus: 420,
     setup: (ctx, chosen) => {
       chosen.era = Math.max(chosen.era, 3) as typeof chosen.era;
-      ctx.seaLevelCm = 65;
+      ctx.seaLevelCm = STORM_SURGE_SCENARIO_SEA_CM;
       const at = homeSpot(chosen, 5, 0);
       clearWildRuins(ctx, at.x, at.y, 5);
       const seeded = seedTown(ctx, chosen.id, {

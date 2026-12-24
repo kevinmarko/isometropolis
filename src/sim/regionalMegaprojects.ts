@@ -28,8 +28,8 @@ export const MEGAPROJECT_CONTRIB_STONE_COST = 30;
 export const MEGAPROJECT_CONTRIB_LORE_COST = 35;
 export const MEGAPROJECT_JOINT_TRUST_REQ = 55;
 /**
- * How far a finished Clean Energy Grid draws the sea back: about two weeks of the fastest rise. It recurs, so a larger
- * drop would hold the sea flat by itself (sim/seaLevel.ts sets the pace).
+ * How far a finished Clean Energy Grid draws the sea back: 14 ticks (about 1.75 pace months) of the fastest rise. It
+ * recurs, so a larger drop would hold the sea flat by itself (sim/seaLevel.ts sets the pace).
  */
 export const CLEAN_GRID_SEA_DROP_CM = 0.5;
 

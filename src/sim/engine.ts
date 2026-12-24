@@ -27,6 +27,7 @@ import {
 } from './mayor.ts';
 import {
   cemeteryKeepReason,
+  clearCemeteryRecords,
   consecrateCemeteryOnTile,
   toggleCemeteryTransferOnTile,
 } from './deathcare.ts';
@@ -342,6 +343,7 @@ import { SCENARIO_DEFS, evaluateScenarioProgress, initScenarioOnWorld } from './
 import { evaluateOrdinanceDilemma } from './councilOrdinances.ts';
 import {
   applyTerraformTool,
+  terraformKeepReason,
   castDivinePower,
   computeAreaDisc,
   stepElementsTick,
@@ -371,6 +373,7 @@ import {
   applyEditPatch,
   captureForEdit,
   diffSinceCapture,
+  editPatchRefusal,
   isEmptyPatch,
   type EditCapture,
   type EditPatch,
@@ -528,6 +531,8 @@ import {
   stampHsrDeckTile,
 } from './hsrPlacement.ts';
 import { canPaintBikeLane } from './microMobility.ts';
+import { canBuildOver } from './placementRules.ts';
+import { setPortImportEnabled, type PortImportChannel } from './exportContracts.ts';
 import {
   COAL_MINE_NEEDS_SEAM_MESSAGE,
   COAL_SEAM_PROTECTED_MESSAGE,
@@ -1890,6 +1895,10 @@ export class WorldState implements WorldContext {
     this.chosenCivId = civId;
     this.syncChosenPantheonState();
     this.addChronicle(`You now guide ${c.name} (${ERA_DEFS[c.era].shortName}) as your Chosen Civilization.`, 'info', c.capital ?? undefined);
+    // "Who is waiting for goods?" is only written for the player's civ: write it now, so a paused game has it
+    if (c.businessEcosystem && !c.businessEcosystem.shortages) {
+      evaluateCitySystems(this, { reuseBorders: true, reuseSupplyChain: true });
+    }
     return true;
   }
 
@@ -2056,6 +2065,8 @@ export class WorldState implements WorldContext {
     if (turnedOff.includes('disasters')) standDownCivicHazards(this, ['blackout', 'flood', 'medical']);
     else if (turnedOff.includes('powerGrid')) standDownCivicHazards(this, ['blackout']);
     // [/feat-budget-emergency]
+    // The climate panel says whether the sea can flood anything, so it has to hear that disasters are back.
+    if (!wasOn('disasters') && isCrisisEnabled(this, 'disasters')) stepSeaLevelTick(this, false);
 
     const changed = CRISIS_KINDS.some((k) => wasOn(k) !== isCrisisEnabled(this, k));
     if (changed) {
@@ -2552,6 +2563,17 @@ export class WorldState implements WorldContext {
       'info',
       civ.capital ?? undefined
     );
+    // The supply panel's advice must be true at once, paused or not
+    evaluateCitySystems(this, { reuseBorders: true, reuseSupplyChain: true });
+    return true;
+  }
+
+  /** The supply panel's port import switch. Re-evaluates the city, so the panel's advice is true at once. */
+  public setPortImport(channel: PortImportChannel, enabled: boolean, civId = this.chosenCivId): boolean {
+    const civ = this.getCiv(civId);
+    if (!civ) return false;
+    setPortImportEnabled(civ, channel, enabled);
+    evaluateCitySystems(this, { reuseBorders: true, reuseSupplyChain: true });
     return true;
   }
 
@@ -4543,6 +4565,9 @@ export class WorldState implements WorldContext {
     const cost = serviceUpgradeCost(t.structure, level, sz.w, sz.h);
     const chosen = this.getChosenCiv();
     if (!this.infiniteMana && chosen.gold < cost) return { ok: false, reason: `Needs ${cost} gold.` };
+    const scope: number[] = [];
+    for (let dy = 0; dy < sz.h; dy++) for (let dx = 0; dx < sz.w; dx++) if (inBounds(ox + dx, oy + dy)) scope.push((oy + dy) * MAP_SIZE + ox + dx);
+    const cap = captureForEdit(this, scope);
     if (!this.infiniteMana) chosen.gold -= cost;
     const nextLv = (level + 1) as Tile['level'];
     for (let dy = 0; dy < sz.h; dy++) {
@@ -4554,6 +4579,7 @@ export class WorldState implements WorldContext {
         }
       }
     }
+    this.pushEditHistory(`Upgrade ${STRUCTURE_DEFS[t.structure].label}`, cap);
     evaluateCitySystems(this, { reuseBorders: true });
     return { ok: true, level: nextLv, cost };
   }
@@ -5444,12 +5470,17 @@ export class WorldState implements WorldContext {
     }
   }
 
-  /** Reverse the last edit only: what it built, removed or spent. Sim time and everything else keep running. */
-  public undo(): { restored: boolean; label?: string } {
+  /**
+   * Reverse the last edit only: what it built, removed or spent. Sim time and everything else keep running. A step that
+   * would now lose burials or copy a traded relic is refused with `reason` and dropped, so it blocks nothing older.
+   */
+  public undo(): { restored: boolean; label?: string; reason?: string } {
     this.finishWorldTick(); // never record or edit a world whose macro tick is half done
     const entry = this.undoStack.pop();
     if (!entry) return { restored: false };
     if (entry.patch) {
+      const reason = editPatchRefusal(this, entry.patch, 'before');
+      if (reason) return { restored: false, label: entry.label, reason };
       this.applyHistoryPatch(entry.patch, 'before');
       if (entry.draftBefore) this.draftPlan = cloneDraftPlan(entry.draftBefore);
       this.redoStack.push(entry);
@@ -5461,11 +5492,13 @@ export class WorldState implements WorldContext {
     return { restored: true, label: entry.label };
   }
 
-  public redo(): { restored: boolean; label?: string } {
+  public redo(): { restored: boolean; label?: string; reason?: string } {
     this.finishWorldTick(); // never record or edit a world whose macro tick is half done
     const entry = this.redoStack.pop();
     if (!entry) return { restored: false };
     if (entry.patch) {
+      const reason = editPatchRefusal(this, entry.patch, 'after');
+      if (reason) return { restored: false, label: entry.label, reason };
       this.applyHistoryPatch(entry.patch, 'after');
       if (entry.draftAfter) this.draftPlan = cloneDraftPlan(entry.draftAfter);
       this.undoStack.push(entry);
@@ -6922,10 +6955,17 @@ export class WorldState implements WorldContext {
         );
         if (activeAvatar) faith = 0;
       }
+      const price = faith > 0 && !this.infiniteMana ? `${faith} ⚡` : 'Free';
+      // Terraforming leaves kept cemeteries alone (elements.ts): count those tiles out and say so before the click.
+      const kept = coords
+        .map((c) => terraformKeepReason(this.tiles, tool, this.tiles[c.y]?.[c.x]))
+        .filter((r): r is string => r !== null);
+      const valid = coords.length - kept.length;
+      const nothingToDo = kept.length > 0 && valid === 0;
       return emptyDetails(
-        faith > 0 && !this.infiniteMana ? `${faith} ⚡` : 'Free',
-        this.infiniteMana ? 0 : faith,
-        coords.length
+        kept.length === 0 ? price : nothingToDo ? kept[0] : `${price} · ${kept[0]}`,
+        this.infiniteMana || nothingToDo ? 0 : faith,
+        valid
       );
     }
 
@@ -7953,22 +7993,7 @@ export class WorldState implements WorldContext {
   }
 
   private canOverwriteCellWithDecree(cell: Tile, chosenId: number, st?: StructureType): boolean {
-    if (cell.ownerCivId !== null && cell.ownerCivId !== chosenId && cell.structure !== 'none') {
-      return false;
-    }
-    if (cell.historic) return false;
-    if (cemeteryKeepReason(this.tiles, cell)) return false;
-    if (cell.structure === 'town_hall' || cell.structure === 'wonder' || isMegaWonder(cell.structure)) {
-      return false;
-    }
-    if (cell.sunkenHighway) return false;
-    if (cell.tunnelTube || cell.isTunnel) {
-      const compatible =
-        (st === 'road' && cell.tunnelTube?.kind === 'road') ||
-        (st === 'rail_track' && cell.tunnelTube?.kind === 'rail');
-      if (!compatible) return false;
-    }
-    return true;
+    return canBuildOver(this.tiles, cell, chosenId, st); // shared with the advice the supply panel gives
   }
 
   private clearCellForOverwrite(
@@ -8011,7 +8036,7 @@ export class WorldState implements WorldContext {
       this.destroyStructureAt(x, y, false, false);
     }
     t.hasEncampment = undefined;
-    t.cemeteryUsed = undefined;
+    clearCemeteryRecords(t);
     t.waterPipe = preservedPipe || undefined;
     t.subwayTunnel = preservedSubway || undefined;
     return { preservedPipe, preservedSubway, preservedSubwayStation, preservedElevatedDeck };
@@ -11276,15 +11301,16 @@ export class WorldState implements WorldContext {
       if (!this.infiniteMana && this.faith < def.faithCost) {
         return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: `Need ${def.faithCost} Faith for ${def.label}.` };
       }
-      const { changed } = applyTerraformTool(this, tool, coords);
+      const { changed, kept } = applyTerraformTool(this, tool, coords);
       if (changed > 0) {
         this.spendFaith(def.faithCost);
         this.markAllRenderDirty();
         recalculateTerritories(this);
         this.recalculatePopAndCap();
-        return { appliedCount: changed, faithSpent: this.infiniteMana ? 0 : def.faithCost, sound: 'place' };
+        if (kept) this.addChronicle(kept, 'warn');
+        return { appliedCount: changed, faithSpent: this.infiniteMana ? 0 : def.faithCost, sound: 'place', reason: kept };
       }
-      return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: 'Terrain is already at limit here.' };
+      return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: kept ?? 'Terrain is already at limit here.' };
     }
 
     if (def.category === 'blessing' || def.category === 'wrath') {
@@ -13857,7 +13883,7 @@ export class WorldState implements WorldContext {
       .slice(-80)
       .map((e) => ({ ...e }));
     this.timelapseFrames = sanitizeTimelapseFrames(snap.timelapseFrames);
-    this.seaLevelCm = restoredSeaLevelCm(snap.seaLevelCm, snap.climatePace);
+    this.seaLevelCm = restoredSeaLevelCm(snap.seaLevelCm, snap.climatePace, snap.activeScenario?.id);
     stepSeaLevelTick(this, false);
     this.citizenFeed = generateCitizenFeed(this);
     this.effects = [];

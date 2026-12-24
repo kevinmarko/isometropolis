@@ -3,12 +3,14 @@
  * much is in the path. The HUD test drives the real `HudView` over a stub `document`, as coalHud.test.ts does.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { stepCascadingDisastersTick } from '../sim/disasters.ts';
+import { isVulnerableLowlandTile, stepCascadingDisastersTick } from '../sim/disasters.ts';
 import { WorldState } from '../sim/engine.ts';
 import {
   DISASTER_WARNING_TICKS,
   DISASTER_WARNING_TICKS_BY_KIND,
+  HURRICANE_SEARCH_RADIUS,
   hurricaneExposure,
+  hurricaneExposureText,
   pickHurricaneLandfall,
   stepTelegraphedDisasterTick,
 } from '../sim/telegraphedDisasters.ts';
@@ -24,12 +26,17 @@ function waterWithin(w: WorldState, c: Coord, reach: number): boolean {
   return false;
 }
 
-/** The starter coast city: its town stands a few tiles from the sea. */
-const coastWorld = (): WorldState => new WorldState('living_pantheon', 4101);
+/** The starter city with the pond beside its town widened into a sea (a pond draws no hurricanes). */
+function coastWorld(): WorldState {
+  const w = new WorldState('living_pantheon', 4101);
+  const town = w.getChosenCiv().cities[0];
+  dig(w, town.x + 5, town.y - 6, 14, 14);
+  return w;
+}
 
-/** The same city with every body of water filled in. */
+/** The starter city with every body of water filled in. */
 function landlockedWorld(): WorldState {
-  const w = coastWorld();
+  const w = new WorldState('living_pantheon', 4101);
   for (const row of w.tiles) {
     for (const t of row) {
       if (!isWater(t)) continue;
@@ -177,6 +184,81 @@ describe('a hurricane at a natural landfall', () => {
     const after = hurricaneExposure(w, d);
     expect(after.exposed).toBeLessThan(before.exposed);
     expect(after.shielded).toBeGreaterThan(before.shielded);
+  });
+});
+
+/** Digs `width` × `height` of water with its top-left corner at (x0, y0), deep in the middle. */
+function dig(w: WorldState, x0: number, y0: number, width: number, height: number): void {
+  for (let y = y0; y < y0 + height; y++) {
+    for (let x = x0; x < x0 + width; x++) {
+      const t = w.tiles[y][x];
+      const rim = x === x0 || y === y0 || x === x0 + width - 1 || y === y0 + height - 1;
+      t.terrain = rim ? 'water' : 'deep_water';
+      t.elevation = 0;
+      t.structure = 'none';
+      t.ownerCivId = null;
+    }
+  }
+}
+
+describe('which shores a hurricane can reach', () => {
+  it("the civ's own coast counts, however far it is from a town hall", () => {
+    const w = landlockedWorld();
+    const civ = w.getChosenCiv();
+    const town = civ.cities[0];
+    // a sea on the far side of the map, and one house on its shore
+    const x0 = town.x < 128 ? 200 : 30;
+    const y0 = town.y < 128 ? 200 : 30;
+    dig(w, x0, y0, 20, 10);
+    expect(pickHurricaneLandfall(w, civ.id, 50)).toBeNull(); // nobody lives there yet
+
+    const lot = w.tiles[y0 - 1][x0 + 5];
+    lot.ownerCivId = civ.id;
+    lot.structure = 'house';
+    lot.buildProgress = 100;
+    expect(Math.max(Math.abs(lot.x - town.x), Math.abs(lot.y - town.y))).toBeGreaterThan(HURRICANE_SEARCH_RADIUS + 2);
+    for (let tick = 40; tick < 50; tick++) {
+      const c = pickHurricaneLandfall(w, civ.id, tick)!;
+      expect(c).not.toBeNull();
+      expect(Math.hypot(c.x - lot.x, c.y - lot.y)).toBeLessThanOrEqual(8);
+    }
+    const d = w.startTelegraphedDisaster('hurricane')!;
+    expect(hurricaneExposure(w, d)).toEqual({ exposed: 1, shielded: 0 });
+  });
+
+  it('a pond is not a coast, even a deep one, but a big enough water is', () => {
+    const w = landlockedWorld();
+    const civ = w.getChosenCiv();
+    const town = civ.cities[0];
+    dig(w, town.x + 3, town.y, 8, 8); // 64 tiles, deep in the middle
+    expect(pickHurricaneLandfall(w, civ.id, 50)).toBeNull();
+    expect(w.startTelegraphedDisaster('hurricane')).toBeNull();
+    dig(w, town.x + 3, town.y, 14, 12); // 168 tiles
+    expect(pickHurricaneLandfall(w, civ.id, 50)).not.toBeNull();
+  });
+
+  it('counts buildings and streets in its path, not the flood defences themselves', () => {
+    const w = coastWorld();
+    const d = w.startTelegraphedDisaster('hurricane')!;
+    const total = (): number => {
+      const e = hurricaneExposure(w, d);
+      return e.exposed + e.shielded;
+    };
+    const empty = w.tiles
+      .flat()
+      .filter((t) => t.structure === 'none' && Math.hypot(t.x - d.center.x, t.y - d.center.y) <= 4)
+      .filter((t) => isVulnerableLowlandTile(w.tiles, t));
+    expect(empty.length).toBeGreaterThanOrEqual(2);
+    const before = total();
+
+    for (const t of empty.slice(0, 2)) t.ownerCivId = w.chosenCivId;
+    empty[0].structure = 'seawall';
+    empty[0].buildProgress = 100;
+    expect(total()).toBe(before);
+    empty[1].structure = 'road';
+    empty[1].buildProgress = 100;
+    expect(total()).toBe(before + 1);
+    expect(hurricaneExposureText(hurricaneExposure(w, d))).toContain('buildings or streets');
   });
 });
 

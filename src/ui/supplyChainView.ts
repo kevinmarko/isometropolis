@@ -85,7 +85,7 @@ const SHORTAGE_CHIP: Record<SupplyShortage['reason'], string> = {
   not_connected: 'Not joined up',
   supplier_full: 'Fully booked',
   too_far: 'Too far away',
-  no_supplier: 'Nobody makes it',
+  no_supplier: 'No supplier yet', // the maker may exist: unfinished, closed, or the waiting building itself
 };
 
 function shortageHtml(s: SupplyShortage): string {

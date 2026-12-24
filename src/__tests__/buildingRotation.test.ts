@@ -728,6 +728,10 @@ describe('R4 — 90-Degree Building Rotation (F7–F9)', () => {
     const ruinsTile = world.tiles[40][44];
     ruinsTile.structure = 'ruins';
     ruinsTile.buildingRot = 2;
+    // Burned-out rubble, marked the way a destroyed building is. A bare 'ruins' tile is an ancient site with a relic
+    // under it, which the player's town leaves for the player to dig or preserve.
+    ruinsTile.excavated = true;
+    ruinsTile.ruinKind = 'collapsed';
     for (let dy = 0; dy < 2; dy++) {
       for (let dx = 0; dx < 5; dx++) {
         const cell = world.tiles[40 + dy][40 + dx];

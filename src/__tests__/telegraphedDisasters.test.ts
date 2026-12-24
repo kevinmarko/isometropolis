@@ -15,7 +15,8 @@ describe('Telegraphed multi-stage disasters with player trade-offs', () => {
     const civ = w.getChosenCiv();
     civ.gold = 200;
 
-    const d = w.startTelegraphedDisaster('hurricane');
+    // the landfall is given: this town stands by a pond, and ponds draw no hurricanes (hurricaneLandfall.test.ts)
+    const d = w.startTelegraphedDisaster('hurricane', civ.capital!);
     expect(d).not.toBeNull();
     expect(w.activeDisaster?.stage).toBe('warning');
     expect(w.activeDisaster?.ticksRemainingInStage).toBe(DISASTER_WARNING_TICKS_BY_KIND.hurricane);

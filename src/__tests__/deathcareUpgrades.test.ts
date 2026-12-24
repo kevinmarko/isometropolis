@@ -139,7 +139,7 @@ describe('a cemetery with burials stays put', () => {
     expect(w.previewToolDetails('smite_clear', click).label).toMatch(/holds burials/);
     const refused = w.applyToolToTiles('smite_clear', click);
     expect(refused.appliedCount).toBe(0);
-    expect(refused.reason).toMatch(/Transfer them to a Crematorium first, or consecrate/);
+    expect(refused.reason).toMatch(/Transfer them to a Crematorium \(Age III\) first, or consecrate/);
     expect(w.tiles[45][45].structure).toBe('cemetery');
 
     // Transferred: a crematorium takes the burials, then the empty lot can be cleared.

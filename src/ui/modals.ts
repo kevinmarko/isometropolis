@@ -13,8 +13,9 @@ import {
   MANDATE_PERK_ORDER,
   challengerStandDownHint,
   evaluateMayorApproval,
+  refreshCampaignPledgeOffer,
 } from '../sim/mayor.ts';
-import { mayorElectionCardHtml } from './electionNotices.ts';
+import { mayorElectionCardHtml, pledgeLineHtml } from './electionNotices.ts';
 import { climateCauseLines, getSeaLevelSurgeProfile, stepSeaLevelTick } from '../sim/seaLevel.ts';
 import { findRailRoute } from '../sim/railRouting.ts';
 import { isNavigableWater } from '../sim/maritime.ts';
@@ -205,7 +206,6 @@ import { evaluateSpatialSupplyChain } from '../sim/supplyChain.ts';
 import {
   acceptExportContract,
   cancelExportContract,
-  setPortImportEnabled,
   type PortImportChannel,
 } from '../sim/exportContracts.ts';
 import { renderSupplyChain } from './supplyChainView.ts';
@@ -1583,7 +1583,7 @@ export class ModalsController {
         const state = this.deps.getState();
         const chosen = state.getChosenCiv();
         const curOn = Boolean(chosen.portImports?.[channel]);
-        setPortImportEnabled(chosen, channel, !curOn);
+        state.setPortImport(channel, !curOn);
         this.renderCityHall();
         this.deps.onStateMutated(`Port Import ${channel} ${!curOn ? 'enabled' : 'disabled'}.`);
         return;
@@ -1819,6 +1819,13 @@ export class ModalsController {
         }
       });
 
+      // "Not now" on a pledge offer: close without answering (the close handler below reopens anything else).
+      this.dilemmaChoices?.addEventListener('click', (event) => {
+        if (!(event.target as HTMLElement).closest?.('[data-dilemma-later]')) return;
+        this.activeDilemmaId = null;
+        this.dilemmaDialog?.close('');
+      });
+
       this.dilemmaDialog.addEventListener('close', () => {
         if (!this.dilemmaDialog || this.dilemmaDialog.open) return;
         const choiceId = this.dilemmaDialog.returnValue ?? '';
@@ -2027,11 +2034,25 @@ export class ModalsController {
         </button>`;
       })
       .join('');
+    // A pledge can wait: the offer stays in the queue and the Mayor card button brings it back.
+    if (dilemma.kind === 'campaign_plank') {
+      this.dilemmaChoices.innerHTML +=
+        '<button type="button" class="dilemma-choice-btn" data-dilemma-later="1"><strong>Not now</strong><span>Decide later from the Mayor card in City Hall. The offer closes at the ballot.</span></button>';
+    }
   }
 
   public openDilemma(dilemma: CivicDilemma): void {
     if (!this.dilemmaDialog || !this.dilemmaTitle || !this.dilemmaDesc || !this.dilemmaChoices) return;
     if (this.dilemmaDialog.open || this.activeDilemmaId !== null || document.querySelector('dialog[open]')) return;
+    // A pledge offer may have waited unopened while the city changed: ask from where it stands now.
+    const current = refreshCampaignPledgeOffer(this.deps.getState(), dilemma);
+    if (!current) {
+      const msg = 'Your city already does everything those pledges asked, so there is nothing to promise right now.';
+      if (this.deps.onUiFeedback) this.deps.onUiFeedback(msg, 'click');
+      else this.deps.onStateMutated(msg, 'click');
+      return;
+    }
+    dilemma = current;
     this.activeDilemmaId = dilemma.id;
     this.renderDilemmaContent(dilemma);
     this.dilemmaDialog.returnValue = '';
@@ -3535,11 +3556,6 @@ export class ModalsController {
             </div>
           </div>`
         : '';
-    const formatStatusLabel = (s: string): string =>
-      s
-        .split('_')
-        .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : ''))
-        .join(' ');
     const concessionNotes: string[] = [];
     if (chosen.concessionTaxCap && chosen.concessionTaxCap.remainingTicks > 0) {
       concessionNotes.push(`🤝 Tax cap ≤${chosen.concessionTaxCap.maxRate}% (${chosen.concessionTaxCap.remainingTicks}t)`);
@@ -3551,26 +3567,10 @@ export class ModalsController {
       concessionNotes.length > 0
         ? `<div class="city-subhint" style="color:#fbbf24;">Active Coalition Concessions: ${concessionNotes.join(' · ')}</div>`
         : '';
-    const promiseOnTrack = mayor.activePromise
-      ? mayor.activePromise.metric.startsWith('max_')
-        ? (mayor.activePromise.currentValue ?? 0) <= mayor.activePromise.targetValue
-        : (mayor.activePromise.currentValue ?? 0) >= mayor.activePromise.targetValue
-      : false;
-    const trackedTicks = mayor.activePromise?.ticksTracked ?? 0;
-    const sustainedPct =
-      trackedTicks > 0
-        ? Math.round(((mayor.activePromise?.ticksCompliant ?? 0) / trackedTicks) * 100)
-        : null;
-    const sustainedTxt =
-      sustainedPct !== null ? ` · Sustained: <strong>${sustainedPct}%</strong> (need ≥60%)` : '';
-    const promiseHtml = mayor.activePromise
-      ? `<div class="city-subhint">📜 Term Promise (<strong style="color:${
-          mayor.activePromise.status === 'broken' ? '#f87171' : promiseOnTrack ? '#4ade80' : '#fbbf24'
-        }">${mayor.activePromise.status === 'active' ? (promiseOnTrack ? 'On Track' : 'At Risk') : esc(formatStatusLabel(mayor.activePromise.status))}</strong>): <strong>${esc(mayor.activePromise.label)}</strong> · Current: <strong>${mayor.activePromise.currentValue ?? '?'}</strong> / Target: ${mayor.activePromise.metric.startsWith('max_') ? '≤' : '≥'} ${mayor.activePromise.targetValue} (due Yr ${mayor.activePromise.targetPaceYear})${sustainedTxt}</div>`
-      : '';
+    const promiseHtml = mayor.activePromise ? pledgeLineHtml(state, mayor.activePromise) : '';
     const challengerHtml = mayor.challenger
       ? `<div class="city-subhint" style="color:#fca5a5;">⚔️ Opposition Challenger: <strong>${esc(mayor.challenger.name)}</strong> (${esc(mayor.challenger.title)}, ${FACTION_DEFS[mayor.challenger.factionId].icon} ${esc(mayor.challenger.grievance)}, -${mayor.challenger.strength}% vote)</div>
-        <div class="city-subhint">${esc(challengerStandDownHint(chosen))}</div>`
+        <div class="city-subhint">${esc(challengerStandDownHint(chosen, state))}</div>`
       : '';
 
     const stageLabel =

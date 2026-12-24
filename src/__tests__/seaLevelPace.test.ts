@@ -12,27 +12,40 @@ import {
 } from '../sim/seaLevel.ts';
 import type { StructureType } from '../types.ts';
 
-/** A world with nothing that emits or removes carbon, then `count` of each listed building for the player. */
-function worldWith(buildings: ReadonlyArray<[StructureType, number]>): WorldState {
+/** `count` of each listed building for `civId`, laid along row `y`. */
+function build(w: WorldState, civId: number, y: number, buildings: ReadonlyArray<[StructureType, number]>): void {
+  let x = 10;
+  for (const [structure, count] of buildings) {
+    for (let i = 0; i < count; i++, x += 2) {
+      const t = w.tiles[y][x];
+      t.ownerCivId = civId;
+      t.structure = structure;
+      t.level = 1;
+      t.buildProgress = 100;
+    }
+  }
+}
+
+/** A world with nothing that emits or removes carbon: the towns and their halls stand, rivals included. */
+function quietWorld(): WorldState {
   const w = new WorldState('living_pantheon', 5201);
   for (const row of w.tiles) {
     for (const t of row) {
+      if (t.structure === 'town_hall') continue;
       t.structure = 'none';
       t.multiTileOrigin = null;
       t.multiTileSize = null;
       if (t.terrain === 'forest') t.terrain = 'grass';
     }
   }
-  let x = 10;
-  for (const [structure, count] of buildings) {
-    for (let i = 0; i < count; i++, x += 2) {
-      const t = w.tiles[20][x];
-      t.ownerCivId = w.chosenCivId;
-      t.structure = structure;
-      t.level = 1;
-      t.buildProgress = 100;
-    }
-  }
+  return w;
+}
+
+/** A quiet world where the player is the only realm, with `count` of each listed building. */
+function worldWith(buildings: ReadonlyArray<[StructureType, number]>): WorldState {
+  const w = quietWorld();
+  for (const c of w.civs) if (c.id !== w.chosenCivId) c.isAlive = false;
+  build(w, w.chosenCivId, 20, buildings);
   return w;
 }
 
@@ -129,5 +142,105 @@ describe('The sea rises over decades, not minutes', () => {
       stepSeaLevelTick(loaded, true);
     }
     expect(loaded.seaLevelCm).toBe(w.seaLevelCm);
+  });
+});
+
+describe('Every realm counts for its own share of the sea', () => {
+  /** The player on five coal plants (9 carbon a tick) beside rivals on forty each (72). */
+  function dirtyRivals(): WorldState {
+    const w = quietWorld();
+    build(w, w.chosenCivId, 20, [['power_plant', 5]]);
+    const rivals = w.civs.filter((c) => c.isAlive && c.id !== w.chosenCivId);
+    expect(rivals.length).toBeGreaterThan(0);
+    rivals.forEach((c, i) => build(w, c.id, 30 + i * 2, [['power_plant', 40]]));
+    return w;
+  }
+
+  /** How far one tick moves a 40 cm sea. */
+  function oneTick(w: WorldState): number {
+    w.seaLevelCm = 40;
+    stepSeaLevelTick(w, true);
+    return w.seaLevelCm - 40;
+  }
+
+  it('cutting your own smoke slows the sea however dirty the rivals are', () => {
+    const w = dirtyRivals();
+    const realms = w.civs.filter((c) => c.isAlive && c.cities.length > 0).length;
+    const before = oneTick(w);
+    expect(before).toBeCloseTo((seaLevelDeltaPerTick(9) + (realms - 1) * SEA_RISE_MAX_CM_PER_TICK) / realms, 5);
+    for (const t of w.tiles[20]) if (t.structure === 'power_plant') t.structure = 'none';
+    const after = oneTick(w);
+    expect(before - after).toBeCloseTo(seaLevelDeltaPerTick(9) / realms, 5);
+  });
+
+  it('a realm with no town, or a fallen one, has no say in the average', () => {
+    const w = dirtyRivals();
+    const rival = w.civs.find((c) => c.isAlive && c.id !== w.chosenCivId)!;
+    for (const c of w.civs) if (c.id !== w.chosenCivId && c.id !== rival.id) c.isAlive = false;
+    rival.cities = [];
+    expect(oneTick(w)).toBeCloseTo(seaLevelDeltaPerTick(9), 5);
+  });
+
+  it('forecasts the years at the speed the sea really moves', () => {
+    const w = dirtyRivals();
+    const step = oneTick(w);
+    w.seaLevelCm = 40;
+    const rep = stepSeaLevelTick(w, false);
+    expect(rep.cmPerPaceYear).toBeCloseTo(step * w.paceYearTicks, 2);
+    expect(rep.yearsToNextStage).toBe(Math.ceil(20 / (step * w.paceYearTicks) - 1e-6));
+  });
+});
+
+describe('what the climate panel says about the sea', () => {
+  const panel = (w: WorldState, cm: number) => {
+    w.seaLevelCm = cm;
+    const rep = stepSeaLevelTick(w, false);
+    return { rep, lines: climateCauseLines(rep, w.chosenCivId).join(' ') };
+  };
+
+  it('says falling, not steady, while clean sinks draw the sea down, and nothing of the sort at 0 cm', () => {
+    const w = worldWith([['botanical_conservatory', 4]]);
+    for (const cm of [12, 45, 70, 110]) {
+      const { rep, lines } = panel(w, cm);
+      expect(rep.summary, `${cm} cm`).toContain('falling');
+      expect(rep.summary).not.toContain('steady');
+      expect(lines).toContain('going back down');
+    }
+    const dry = panel(w, 0);
+    expect(dry.rep.summary).toContain('steady');
+    expect(dry.rep.summary).not.toContain('falling');
+    expect(dry.lines).not.toContain('going back down');
+    expect(dry.rep.cmPerPaceYear).toBe(0);
+  });
+
+  it('forecasts no flooding while Disasters are switched off, and takes it back when they return', () => {
+    const w = worldWith([['power_plant', 20]]);
+    w.setCrisisSettings({ disasters: false });
+    for (const cm of [10, 45, 70, 110]) {
+      const { rep, lines } = panel(w, cm);
+      const text = `${rep.summary} ${lines}`;
+      expect(text, `${cm} cm`).toContain('will not flood anything');
+      expect(text).not.toMatch(/king tides flood|risk flooding|tide inundation|damage buildings|surge/i);
+      expect(rep.surgeMultiplier).toBe(1);
+    }
+    panel(w, 45);
+    w.setCrisisSettings({ disasters: true });
+    expect(w.seaLevelReport!.summary).not.toContain('will not flood');
+    expect(climateCauseLines(w.seaLevelReport!, w.chosenCivId).join(' ')).toContain('king tides flood');
+  });
+});
+
+describe('an old save of the storm-surge scenario', () => {
+  it('keeps up to the 65 cm it starts with, so the threat is still there', () => {
+    const w = new WorldState();
+    w.startScenario('storm_surge_survival');
+    expect(w.seaLevelCm).toBe(65);
+    const old = JSON.parse(w.serialize());
+    delete old.climatePace;
+    expect(WorldState.deserialize(JSON.stringify(old)).seaLevelCm).toBe(65);
+    old.seaLevelCm = 150;
+    expect(WorldState.deserialize(JSON.stringify(old)).seaLevelCm).toBe(65);
+    old.seaLevelCm = 41;
+    expect(WorldState.deserialize(JSON.stringify(old)).seaLevelCm).toBe(41);
   });
 });

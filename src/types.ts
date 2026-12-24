@@ -1843,6 +1843,8 @@ export interface TourismReport {
   /** Neon districts: clusters of 3+ venues that earn the cluster bonus. */
   neonDistricts?: number;
   totalTourismGold: number;
+  /** `totalTourismGold` without the time of day (nightlife at its full-night level): what a spectacle's fee is priced on. */
+  showPricingGold?: number;
   economy?: TourismEconomyBreakdown;
   isNightlifeActive: boolean;
   crimeNightlifeDamping: number;
@@ -2828,6 +2830,8 @@ export interface SeaLevelReport {
   cmPerPaceYear?: number;
   /** Pace years until the next warning line at today's rate; undefined when not rising or past the last line. */
   yearsToNextStage?: number;
+  /** Disasters are switched off: the sea moves but floods nothing. */
+  floodsOff?: boolean;
   byCiv?: Record<number, CivEmissionsSummary>;
   vulnerableCoastalTiles: number;
   shieldedCoastalTiles: number;
@@ -3365,6 +3369,8 @@ export interface CityEvent {
   paidGold?: number;
   /** Hosted spectacle only: the extra tourism gold the fee was priced on; its end-of-show takings leave room for it (not saved). */
   tourismEstimateGold?: number;
+  /** Hosted spectacle only: the visitor gold its crowds have brought in so far, kept back from a refund on load (not saved). */
+  tourismAddedGold?: number;
   // [feat-living-waterfronts]
   /** Regatta only: the water-tile waypoints the sailboats race through, in order (transient, not saved). */
   course?: Coord[];

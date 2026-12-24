@@ -16,7 +16,13 @@ import { MUNICIPAL_UNIT_CAP, takeHealthDrain } from './emergencyResponse.ts'; //
 import { findWaterTaxiNetwork } from './canalsAndFlood.ts';
 import { SUPPLY_CHAINS } from './exportContracts.ts';
 import { getActiveDisasterModifiers } from './telegraphedDisasters.ts';
-import { cemeteryLotCapacity, deathcareHealthPenalty, hasDeathcareRoadAccess, isHearseHome } from './deathcare.ts';
+import {
+  cemeteryLotCapacity,
+  clearCemeteryRecords,
+  deathcareHealthPenalty,
+  hasDeathcareRoadAccess,
+  isHearseHome,
+} from './deathcare.ts';
 import { shelterMissingUtilities } from './homelessness.ts';
 import { tradeRouteGoldFor } from './diplomacy.ts';
 import { getMayorMandateModifiers } from './mayor.ts';
@@ -101,6 +107,7 @@ import { isAltPowerPlant, pickAiPowerSource } from './utilities/power.ts';
 import { computeActiveDealsEffects } from './deals.ts';
 import { triggerCityCelebration } from './events.ts';
 import { getCharterBuffModifiers, getFactionYieldModifiers } from './factions.ts';
+import { noteSpectacleTourismGold } from './spectacles.ts';
 import { getDistrictForTile } from './districts.ts';
 // [feat-district-identity]
 import { identityStructureGold, identityTierCap } from './districtIdentity.ts';
@@ -3199,6 +3206,7 @@ export function placeAiStructure(
       if (multi && cell.terrain === 'forest') cell.terrain = 'grass';
       cell.ownerCivId = civ.id;
       cell.structure = kind;
+      clearCemeteryRecords(cell);
       cell.structureEra = civ.era;
       cell.level = 1;
       cell.maxHp = hp;
@@ -8775,6 +8783,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
       oilSaleGold = sale.gold;
     }
     civ.gold += yields.gold + coalSaleGold + oilSaleGold;
+    noteSpectacleTourismGold(ctx, civ, charterMods.goldMult); // what a reload must keep back of a show's fee
     if (paysRunningCosts(ctx, civ)) settleCityBills(ctx, civ, yields.running, yields.gold + coalSaleGold + oilSaleGold);
     else if (civ.cityBills) civ.cityBills.strain = 0; // Infinite Mana switched on: nothing is owed
     civ.knowledge += yields.lore;

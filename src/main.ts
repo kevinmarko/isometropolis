@@ -2149,9 +2149,19 @@ function setSpeed(speed: 0 | 1 | 2 | 4): void {
   sound.playClick();
 }
 
+/** An Undo or Redo step the world no longer allows: say why, and drop it from the buttons. */
+function refuseHistoryStep(message: string): void {
+  hud.syncHistoryButtons(state);
+  hud.announceFailure(message);
+  sound.playAlert();
+}
+
 function performUndo(): void {
   const res = state.undo();
-  if (!res.restored) return;
+  if (!res.restored) {
+    if (res.reason) refuseHistoryStep(`Can't undo ${res.label}. ${res.reason}`);
+    return;
+  }
   hasUnsavedChanges = true;
   pruneSelectedUnits();
   hud.syncBrushSizeSelection(state.getBrushSize());
@@ -2170,7 +2180,10 @@ function performUndo(): void {
 
 function performRedo(): void {
   const res = state.redo();
-  if (!res.restored) return;
+  if (!res.restored) {
+    if (res.reason) refuseHistoryStep(`Can't redo ${res.label}. ${res.reason}`);
+    return;
+  }
   hasUnsavedChanges = true;
   pruneSelectedUnits();
   hud.syncBrushSizeSelection(state.getBrushSize());

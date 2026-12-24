@@ -7301,7 +7301,9 @@ export function* evaluateCitySystemsSteps(
     civ.supplyChainReport = spReport;
     // Built fresh even when the supply report is reused: the player may just have closed (or cut) a link
     const freight = buildFreightComponents(tiles, civ, acc.civOwnedTiles, unownedRailTiles);
-    const ecoEval = evaluateBusinessEcosystem(tiles, civ, acc.civOwnedTiles, freight);
+    const ecoEval = evaluateBusinessEcosystem(tiles, civ, acc.civOwnedTiles, freight, {
+      listShortages: civ.id === ctx.chosenCivId,
+    });
     civ.businessEcosystem = ecoEval.report;
     // Reserved coal is taken on the live world tick only: building, zoning and loading all re-run this pass.
     if (opts?.advanceNeighborhoodTick) billReserveFeed(ctx, civ, ecoEval.report);

@@ -31,6 +31,7 @@ import {
   spectacleCost,
   getActiveSpectacleEffects,
   grantSpectacleAfterglow,
+  noteSpectacleTourismGold,
   pendingSpectacleRefunds,
   triggerSpectacle,
   TRIGGERABLE_SPECTACLES,
@@ -866,7 +867,7 @@ describe('the fee for hosting a spectacle', () => {
     expect(loaded.getChosenCiv().gold).toBe(100_000);
   });
 
-  it('a show saved part way refunds less than its fee, so reloading cannot pay for itself', () => {
+  it('a show saved part way keeps back only the visitor gold it has added, arriving crowds included', () => {
     const { world, civId } = makeTown();
     const civ = world.getChosenCiv();
     civ.tourism = takes(100);
@@ -874,18 +875,24 @@ describe('the fee for hosting a spectacle', () => {
     expect(triggerSpectacle(world, civId, 'parade', 50, 58).ok).toBe(true);
     const paid = 100_000 - civ.gold;
     const show = world.events.find((e) => e.paidGold !== undefined)!;
-    const expected = show.tourismEstimateGold!;
-    expect(expected).toBeGreaterThan(0);
     const refund = (): number => pendingSpectacleRefunds(world)[0].gold;
+    civ.tourism = { ...takes(100), visitorsTotal: 1000 };
+    const perTick = (100 * 8) / 108; // a hosted parade's live boost is 8%
 
-    show.phase = 'arriving';
+    noteSpectacleTourismGold(world, civ); // announced: no crowds yet
     expect(refund()).toBe(paid);
+    show.phase = 'arriving';
+    noteSpectacleTourismGold(world, civ);
+    expect(refund()).toBe(Math.floor(paid - perTick));
     show.phase = 'live';
     show.phaseProgress = 0.5;
-    expect(refund()).toBe(paid - Math.round(expected / 2));
+    noteSpectacleTourismGold(world, civ);
+    expect(refund()).toBe(Math.floor(paid - 2 * perTick));
+    // Leaving: nothing is taken for the afterglow, which a show lost on load never has.
     show.phase = 'egress';
-    expect(refund()).toBe(paid - expected);
-    expect(WorldState.deserialize(world.serialize()).getChosenCiv().gold).toBe(100_000 - expected);
+    expect(refund()).toBe(Math.floor(paid - 2 * perTick));
+    expect(refund()).toBeGreaterThan(paid - show.tourismEstimateGold!);
+    expect(WorldState.deserialize(world.serialize()).getChosenCiv().gold).toBe(civ.gold + Math.floor(paid - 2 * perTick));
   });
 
   it('the cooldown survives save and load', () => {

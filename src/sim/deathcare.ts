@@ -40,7 +40,14 @@ export function cemeteryKeepReason(tiles: Tile[][], t: Tile | undefined): string
   const main = (o ? tiles[o.y]?.[o.x] : undefined) ?? t;
   if (main.cemeteryConsecrated) return 'A Memorial Park is permanent.';
   if ((main.cemeteryUsed ?? 0) <= 0) return null;
-  return 'This cemetery holds burials. Transfer them to a Crematorium first, or consecrate it as a Memorial Park.';
+  return 'This cemetery holds burials. Transfer them to a Crematorium (Age III) first, or consecrate it as a Memorial Park.';
+}
+
+/** A cemetery's records go when it does, so the bare ground, or a new cemetery there, starts clean. */
+export function clearCemeteryRecords(t: Tile): void {
+  if (t.cemeteryUsed !== undefined) t.cemeteryUsed = undefined;
+  if (t.cemeteryTransferring !== undefined) t.cemeteryTransferring = undefined;
+  if (t.cemeteryConsecrated !== undefined) t.cemeteryConsecrated = undefined;
 }
 
 /** True if the facility is marked `roadConnected` or borders a passable road around its footprint. */

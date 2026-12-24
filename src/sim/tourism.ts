@@ -3020,6 +3020,13 @@ export function evaluateCivTourism(
   );
   const netTourismGold = Number((grossTourismGold - infrastructureUpkeepGold).toFixed(2));
   const totalTourismGold = grossTourismGold;
+  // The same takings without the time of day, for pricing a spectacle (sim/spectacles.ts): nightlife at its full-night
+  // level, and tour bus lines at what visitors alone would ride them for (their real fares follow the rush hours).
+  const nightlifeAtNight = rawNightlife * ordMult * crimeNightlifeDamping * tourBusNightlifeMult;
+  const tourFaresFromVisitors = activeTourBusLines * Math.round(visitorsTotal * 0.28) * 0.22;
+  const showPricingGold = Number(
+    (grossTourismGold + (nightlifeAtNight - nightlifeGold + tourFaresFromVisitors - tourBusLineFareSum) * mandateTourismMult).toFixed(2)
+  );
 
   // Populate transient per-tile tourism metrics (key = y * MAP_SIZE + x)
   const tileMetrics = new Map<number, TileTourismMetric>();
@@ -3231,6 +3238,7 @@ export function evaluateCivTourism(
     nightlifeVenueCount: neon.venues,
     neonDistricts: neon.districts,
     totalTourismGold,
+    showPricingGold,
     economy,
     isNightlifeActive,
     crimeNightlifeDamping,

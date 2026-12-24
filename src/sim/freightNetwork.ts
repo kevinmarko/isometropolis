@@ -314,8 +314,10 @@ const MAX_STEPS = 32;
 
 /**
  * Where one civ's freight can go: which tiles carry trucks, trains and barges, where a building can load onto them,
- * and every step from one to the next. The delivery search below and the connected groups in `freightComponents.ts`
- * both walk this, so the two halves of the supply panel cannot disagree about what is joined to what.
+ * and every step from one to the next. The delivery search (`supplyChain.ts`) and the connected groups
+ * (`freightComponents.ts`) both walk this, so they agree on which tiles and building entrances carry freight. They can
+ * still disagree about a pair of buildings: the groups ignore one-way direction on purpose (see the header of
+ * `freightComponents.ts`) and the delivery search does not, so goods counted as linked may have no route that way round.
  *
  * A node is `layer * totalTiles + tileIndex` (layers: see LAYER_COUNT).
  */

@@ -330,13 +330,13 @@ describe('challengers you can see off', () => {
     w.setTaxRate(civ.id, 9);
     applyCampaignPlankChoice(w, civ, 'fiscal_discipline', 7);
     civ.mayorPromise!.targetPaceYear = 4;
-    civ.mayorPromise!.ticksTracked = 4; // four ticks of 9% tax so far
+    civ.mayorPromise!.ticksTracked = 12; // a pace year of 9% tax so far (the grace after answering is over)
     tick();
     expect(civ.mayorChallenger).toMatchObject({ factionId: 'merchants', cause: 'promise' });
     expect(challengerStandDownHint(civ)).toContain('tax at or below 7%');
 
     w.setTaxRate(civ.id, 7);
-    tick(); // meets it now, but has held it for one tick in six
+    tick(); // meets it now, but has held it for one tick in fourteen
     expect(civ.mayorChallenger).not.toBeNull();
     for (let i = 0; i < 20; i++) tick();
     expect(civ.mayorChallenger).toBeNull();
@@ -351,7 +351,7 @@ describe('challengers you can see off', () => {
     w.paceYear = 5;
     tick();
     expect(civ.mayorChallenger).not.toBeNull();
-    expect(challengerStandDownHint(civ)).toContain('a year');
+    expect(challengerStandDownHint(civ)).toContain('stand down at the start of Year 6'); // approval is fine: only time left
     w.paceYear = 6;
     civ.factions!.merchants.approval = 50;
     tick();

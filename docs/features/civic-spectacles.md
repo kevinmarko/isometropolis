@@ -30,9 +30,12 @@ counted per kind and saved (`Civilization.spectacleHostedTick`).
 ### The fee grows with the city
 
 Hosting never makes gold. `spectacleCost` charges the base fee, or `SPECTACLE_FEE_PER_TOURISM_GOLD = 1.1` times the extra
-tourism gold the show is expected to bring (during the show and in its afterglow, at what visitors pay a tick now),
-whichever is more. The end-of-show takings are capped by `spectaclePayoutCap` so that they and the extra visitor gold stay
-within the fee. The paid fee is remembered on the event (`paidGold`) for the cap and for the refund after a reload.
+tourism gold the show is expected to bring (during the show and in its afterglow), whichever is more. It is priced on a
+figure that does not change with the time of day (`TourismReport.showPricingGold`: nightlife at its full-night level), and
+the button charges the price it shows or refuses if it has gone up. The end-of-show takings are capped by
+`spectaclePayoutCap` so that they and the extra visitor gold stay within the fee. The paid fee is remembered on the event
+(`paidGold`) for the cap and for the refund after a reload, which is the fee less the visitor gold the show has added so
+far (`tourismAddedGold`), whatever phase it was in.
 The reason to host is the visitors, the mood and the approval. Afterglow approval is the best show's, not the sum.
 
 ### Refusals (no gold is ever spent on a refusal)
