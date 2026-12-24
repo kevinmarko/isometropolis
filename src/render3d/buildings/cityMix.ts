@@ -211,6 +211,13 @@ export function catalogLook(q: LookQuery): CityLook | null {
   return slot === PLAIN ? null : pool.looks[slot];
 }
 
+/** True when any catalog has a design for this type at all, so its lots are worth asking about. */
+export function hasCatalogType(st: StructureType): boolean {
+  return [1, 2, 3, 4, 5].some((era) =>
+    [1, 4].some((area) => buildPool({ st, w: area === 4 ? 2 : 1, h: area === 4 ? 2 : 1, era, district: 'mixed', theme: 'auto_era' } as LookQuery).looks.length > 0)
+  );
+}
+
 /** True when the catalogs have any design for a lot like this one, whether or not this lot drew one. */
 export function hasCatalogLooks(q: LookQuery): boolean {
   return poolFor(q).looks.length > 0;

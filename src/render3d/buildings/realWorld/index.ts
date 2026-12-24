@@ -36,10 +36,6 @@ export const REAL_WORLD_DESIGNS: readonly RealWorldDesign[] = [
 const BY_TYPE = new Map<StructureType, RealWorldDesign[]>();
 for (const d of REAL_WORLD_DESIGNS) BY_TYPE.set(d.structure, [...(BY_TYPE.get(d.structure) ?? []), d]);
 
-export function hasRealWorldDesigns(st: StructureType): boolean {
-  return BY_TYPE.has(st);
-}
-
 /** The real-world looks that fit a lot (`cityMix.ts` draws one). */
 export function fittingRealWorld(st: StructureType, area: number, era: number, district: VisualDistrict, theme: DistrictArchTheme): RealWorldDesign[] {
   // a painted district theme is the player's choice, and the old town and working port keep their own character

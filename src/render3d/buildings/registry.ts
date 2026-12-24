@@ -89,7 +89,7 @@ import { pickShopVariant } from './shopVariants.ts';
 import { pickHomeVariant } from './homeVariants.ts';
 import { pickSc3kVariant } from './sc3kVariants.ts';
 import { describeExplicitWorldStyleBuilding, pickExplicitWorldStyleVariant } from './worldStyles.ts';
-import { catalogLook, hasCatalogLooks, type CityLook, type LookQuery } from './cityMix.ts';
+import { catalogLook, hasCatalogLooks, hasCatalogType, type CityLook, type LookQuery } from './cityMix.ts';
 import { COMMERCIAL_INDUSTRIAL_VARIANT_TYPES } from './commercialIndustrialVariants.ts';
 import { CIVIC_STYLE_TYPES } from './civicStyleCatalog.ts';
 import {
@@ -561,6 +561,8 @@ function variesByDistrict(st: M2BuildingStructureType): boolean {
 }
 
 function withDistrict(st: M2BuildingStructureType, base: LotBuilder): LotBuilder {
+  // a type with nothing to choose from keeps its own builder
+  if (!variesByDistrict(st) && !hasCatalogType(st)) return base;
   if (!variesByDistrict(st) || DISTRICT_FREE_TYPES.has(st)) {
     // 'mixed' is only a placeholder for the parameter: these types do not read it (see above)
     return (lot: Lot): void => (pickVariant(st, lot, 'mixed') ?? base)(lot);
