@@ -565,7 +565,7 @@ function stepEscapeUnpassableLand(
   return false;
 }
 
-const CALM_SIM_PACE = 0.58;
+const CALM_SIM_PACE = 0.34;
 const CALM_SIM_ROLES: ReadonlySet<UnitRole> = new Set<UnitRole>([
   'villager',
   'builder',
@@ -575,6 +575,8 @@ const CALM_SIM_ROLES: ReadonlySet<UnitRole> = new Set<UnitRole>([
   'bus',
   'tram',
   'tour_bus',
+  'train',
+  'freight_train',
   'sanitation_truck',
   'dump_truck',
   'school_bus',
@@ -582,7 +584,11 @@ const CALM_SIM_ROLES: ReadonlySet<UnitRole> = new Set<UnitRole>([
   'delivery_van',
   'water_taxi',
   'ferry',
+  'cargo_ship',
+  'cruise_ship',
+  'boat',
   'freight_truck',
+  'airship',
 ]);
 
 function moveUnit(
@@ -1502,7 +1508,11 @@ function stepCargoShipUnit(ctx: WorldContext, u: UnitAgent, civ: Civilization, d
     return;
   }
   const fuelMult = hasRefinedFuelSupply(civ) ? 1.1 : 1.0;
-  const speed = (2.5 + eraWeight(civ.era) * 0.35) * (civ.deityAspect === 'ocean_sovereign' ? 1.15 : 1.0) * fuelMult;
+  const speed =
+    (2.5 + eraWeight(civ.era) * 0.35) *
+    (civ.deityAspect === 'ocean_sovereign' ? 1.15 : 1.0) *
+    fuelMult *
+    CALM_SIM_PACE;
   const { w: pw, h: ph } = getMultiTileSize(homePort);
 
   const curX = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(u.x)));
@@ -1887,8 +1897,11 @@ function stepWaterTaxiUnit(ctx: WorldContext, u: UnitAgent, civ: Civilization, d
     return;
   }
 
-  const speed = (2.15 + eraWeight(civ.era) * 0.28) * getDeityModifiers(civ.deityAspect, civ.deityPerkTier ?? 1, (civ.festivalTimer ?? 0) > 0).ferrySpeedMult;
-  u.animPhase += dt * 5.5;
+  const speed =
+    (2.15 + eraWeight(civ.era) * 0.28) *
+    getDeityModifiers(civ.deityAspect, civ.deityPerkTier ?? 1, (civ.festivalTimer ?? 0) > 0).ferrySpeedMult *
+    CALM_SIM_PACE;
+  u.animPhase += dt * 3.5;
 
   if (!u.cachedPath || u.cachedPath.length < 2) {
     const net = findWaterTaxiNetwork(ctx.tiles, civ.id);
@@ -1960,8 +1973,8 @@ function stepFreightTruckUnit(ctx: WorldContext, u: UnitAgent, civ: Civilization
   }
 
   const fuelSupply = hasRefinedFuelSupply(civ);
-  const speed = (2.6 + eraWeight(civ.era) * 0.25) * (fuelSupply ? 1.1 : 1.0);
-  u.animPhase += dt * 4;
+  const speed = (2.6 + eraWeight(civ.era) * 0.25) * (fuelSupply ? 1.1 : 1.0) * CALM_SIM_PACE;
+  u.animPhase += dt * 2.5;
 
   if (!u.cachedPath || u.cachedPath.length < 1) {
     const path = findShortestGridPath(
@@ -2034,7 +2047,8 @@ function stepCruiseShipUnit(ctx: WorldContext, u: UnitAgent, civ: Civilization, 
     u.stateTimer = 1.0;
     return;
   }
-  const speed = (2.2 + eraWeight(civ.era) * 0.3) * (civ.deityAspect === 'ocean_sovereign' ? 1.15 : 1.0);
+  const speed =
+    (2.2 + eraWeight(civ.era) * 0.3) * (civ.deityAspect === 'ocean_sovereign' ? 1.15 : 1.0) * CALM_SIM_PACE;
   const { w: pw, h: ph } = getMultiTileSize(homePort);
 
   const curX = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(u.x)));
@@ -2672,7 +2686,13 @@ function collectAuraStructures(census: StructureCensus): AuraStructures {
     if (t.buildProgress < 100 || t.ownerCivId === null) continue;
     if (t.structure === 'forge') out.forgedCivs.add(t.ownerCivId);
     else if (t.structure === 'granary') add(out.granariesByCiv, t.ownerCivId, t);
-    else if (t.structure === 'hospital') add(out.hospitalsByCiv, t.ownerCivId, t);
+    else if (
+      t.structure === 'hospital' ||
+      t.structure === 'neighborhood_clinic' ||
+      t.structure === 'medical_research_center'
+    ) {
+      add(out.hospitalsByCiv, t.ownerCivId, t);
+    }
     else if (t.structure === 'barracks') add(out.barracksByCiv, t.ownerCivId, t);
     else if (t.structure === 'citadel') add(out.citadelsByCiv, t.ownerCivId, t);
     else if (t.structure === 'sea_fort') add(out.seaFortsByCiv, t.ownerCivId, t);
@@ -2708,7 +2728,7 @@ function findStrayFire(ctx: WorldContext, u: UnitAgent, civId: number, dt: numbe
 }
 
 /** Speed (tiles per second) of a fire engine or police car answering a call. */
-const EMERGENCY_RESPONSE_SPEED = 4.6;
+const EMERGENCY_RESPONSE_SPEED = 2.8;
 /** A responder this close to the building's footprint starts work even when it cannot reach the exact street tile. */
 const EMERGENCY_WORK_RANGE = 1.7;
 // [review-fix] street follower for responders (sim/responderPath.ts)
@@ -2859,7 +2879,7 @@ function patrolPoliceCar(ctx: WorldContext, u: UnitAgent, civ: Civilization, dt:
       u.state = 'idle';
       u.stateTimer = 2;
     }
-  } else if (moveUnit(ctx, u, dt, 2.2, 'land')) {
+  } else if (moveUnit(ctx, u, dt, 1.1, 'land')) {
     u.state = 'idle';
     u.stateTimer = 1 + ctx.rng() * 2;
   }
@@ -3341,7 +3361,7 @@ function stepSchoolBusUnit(ctx: WorldContext, civ: Civilization, u: UnitAgent, d
       u.stateTimer = 1.5;
     }
   } else {
-    driveOrRest(ctx, u, dt, 2.2);
+    driveOrRest(ctx, u, dt, 1.1);
   }
 }
 
@@ -4798,7 +4818,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
         u.ty = fireSpot.y + 0.5;
         u.state = 'work';
         const dFire = Math.hypot(u.tx - u.x, u.ty - u.y);
-        if (dFire <= 1.8 || moveUnit(ctx, u, dt, 6.1, 'land')) {
+        if (dFire <= 1.8 || moveUnit(ctx, u, dt, 3.0, 'land')) {
           for (let fy = -2; fy <= 2; fy++) {
             for (let fx = -2; fx <= 2; fx++) {
               const ft = ctx.tiles[fireSpot.y + fy]?.[fireSpot.x + fx];
@@ -4823,7 +4843,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
           12,
           (t) =>
             t.ownerCivId === civ.id &&
-            (t.structure === 'road' || t.structure === 'fire_station') &&
+            (t.structure === 'road' || t.structure === 'fire_station' || t.structure === 'fire_aviation_base') &&
             Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 1.5
         );
         if (patrolRoad) {
@@ -4833,7 +4853,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
           u.stateTimer = 3.5;
         }
       } else {
-        if (moveUnit(ctx, u, dt, 2.0, 'land')) {
+        if (moveUnit(ctx, u, dt, 1.05, 'land')) {
           u.state = 'idle';
         }
       }
@@ -4861,7 +4881,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
         u.ty = sickSpot.y + 0.5;
         u.state = 'work';
         const dSick = Math.hypot(u.tx - u.x, u.ty - u.y);
-        if (dSick <= 1.8 || moveUnit(ctx, u, dt, 5.1, 'land')) {
+        if (dSick <= 1.8 || moveUnit(ctx, u, dt, 2.8, 'land')) {
           for (let py = -2; py <= 2; py++) {
             for (let px = -2; px <= 2; px++) {
               const pt = ctx.tiles[sickSpot.y + py]?.[sickSpot.x + px];
@@ -4894,7 +4914,10 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
           12,
           (t) =>
             t.ownerCivId === civ.id &&
-            (t.structure === 'road' || t.structure === 'hospital') &&
+            (t.structure === 'road' ||
+              t.structure === 'hospital' ||
+              t.structure === 'neighborhood_clinic' ||
+              t.structure === 'medical_research_center') &&
             Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 1.5
         );
         if (patrolRoad) {
@@ -4903,7 +4926,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
           u.state = 'patrol';
           u.stateTimer = 3.5;
         }
-      } else if (moveUnit(ctx, u, dt, 2.2, 'land')) {
+      } else if (moveUnit(ctx, u, dt, 1.1, 'land')) {
         u.state = 'idle';
       }
       return true;

@@ -56,6 +56,8 @@ const CENSUS_STRUCTURES: readonly StructureType[] = [
   'warehouse',
   'granary',
   'hospital',
+  'neighborhood_clinic',
+  'medical_research_center',
   'train_station',
   'airdock',
   'ferry_terminal',
@@ -114,6 +116,9 @@ export interface StructureCensus {
   staleBlockaded: Tile[];
   /** Non-drawbridge tiles with a leftover `drawbridgeOpen` flag at walk time (cleared by the drawbridge pass). */
   staleOpenBridges: Tile[];
+  /** Primary completed structure counts per civ for `buildProgress >= 80` and `>= 100`. */
+  countsByCiv80: Map<number, Map<StructureType, number>>;
+  countsByCiv100: Map<number, Map<StructureType, number>>;
   /** True on the call that walked the map. */
   fresh: boolean;
 }
@@ -138,6 +143,8 @@ function walk(tiles: Tile[][]): Omit<CensusEntry, 'dirtyVersion' | 'totalTicks' 
   const holySites: Tile[] = [];
   const staleBlockaded: Tile[] = [];
   const staleOpenBridges: Tile[] = [];
+  const countsByCiv80 = new Map<number, Map<StructureType, number>>();
+  const countsByCiv100 = new Map<number, Map<StructureType, number>>();
   const h = Math.min(MAP_SIZE, tiles.length);
   for (let y = 0; y < h; y++) {
     const row = tiles[y];
@@ -157,6 +164,26 @@ function walk(tiles: Tile[][]): Omit<CensusEntry, 'dirtyVersion' | 'totalTicks' 
           } else if (kind & KIND_TRADE_SITE) tradeSites.push(t);
           else if (kind & KIND_HOLY_SITE) holySites.push(t);
         }
+        if (
+          t.ownerCivId !== null &&
+          t.buildProgress >= 80 &&
+          (!t.multiTileOrigin || (t.multiTileOrigin.x === x && t.multiTileOrigin.y === y))
+        ) {
+          let m80 = countsByCiv80.get(t.ownerCivId);
+          if (!m80) {
+            m80 = new Map<StructureType, number>();
+            countsByCiv80.set(t.ownerCivId, m80);
+          }
+          m80.set(st, (m80.get(st) ?? 0) + 1);
+          if (t.buildProgress >= 100) {
+            let m100 = countsByCiv100.get(t.ownerCivId);
+            if (!m100) {
+              m100 = new Map<StructureType, number>();
+              countsByCiv100.set(t.ownerCivId, m100);
+            }
+            m100.set(st, (m100.get(st) ?? 0) + 1);
+          }
+        }
       }
       if (
         t.blockaded &&
@@ -171,7 +198,17 @@ function walk(tiles: Tile[][]): Omit<CensusEntry, 'dirtyVersion' | 'totalTicks' 
       if (t.drawbridgeOpen && st !== 'drawbridge') staleOpenBridges.push(t);
     }
   }
-  return { candidates, drawbridges, tradeSites, holySites, staleBlockaded, staleOpenBridges, fresh: true };
+  return {
+    candidates,
+    drawbridges,
+    tradeSites,
+    holySites,
+    staleBlockaded,
+    staleOpenBridges,
+    countsByCiv80,
+    countsByCiv100,
+    fresh: true,
+  };
 }
 
 /**
@@ -219,6 +256,13 @@ export function getFreshStructureCensus(ctx: WorldContext, cache = false): Struc
     (ctx as { renderDirtyVersion?: number }).renderDirtyVersion;
   const next: CensusEntry = { ...walked, tiles: ctx.tiles, dirtyVersion, totalTicks: ctx.totalTicks, age: 0 };
   CENSUS.set(ctx, next);
+  CIV_COUNTS_CACHE.set(ctx, {
+    tiles: ctx.tiles,
+    dirtyVersion,
+    totalTicks: ctx.totalTicks,
+    countsByCiv80: walked.countsByCiv80,
+    countsByCiv100: walked.countsByCiv100,
+  });
   return next;
 }
 
@@ -238,4 +282,86 @@ export function peekRealtimeStructureCensus(ctx: WorldContext): StructureCensus 
 /** Drops the cached census for `ctx` (tests, or callers that rewrite tiles wholesale without markAllRenderDirty). */
 export function invalidateRealtimeStructureCensus(ctx: WorldContext): void {
   CENSUS.delete(ctx);
+  CIV_COUNTS_CACHE.delete(ctx);
+}
+
+interface CivCountsEntry {
+  tiles: Tile[][];
+  dirtyVersion: number | undefined;
+  totalTicks: number;
+  countsByCiv80: Map<number, Map<StructureType, number>>;
+  countsByCiv100: Map<number, Map<StructureType, number>>;
+}
+
+const CIV_COUNTS_CACHE = new WeakMap<object, CivCountsEntry>();
+const EMPTY_COUNTS: ReadonlyMap<StructureType, number> = new Map();
+
+function walkCivCounts(tiles: Tile[][]): {
+  countsByCiv80: Map<number, Map<StructureType, number>>;
+  countsByCiv100: Map<number, Map<StructureType, number>>;
+} {
+  const countsByCiv80 = new Map<number, Map<StructureType, number>>();
+  const countsByCiv100 = new Map<number, Map<StructureType, number>>();
+  const h = Math.min(MAP_SIZE, tiles.length);
+  for (let y = 0; y < h; y++) {
+    const row = tiles[y];
+    if (!row) continue;
+    const w = Math.min(MAP_SIZE, row.length);
+    for (let x = 0; x < w; x++) {
+      const t = row[x];
+      if (!t || t.structure === 'none' || t.ownerCivId === null || t.buildProgress < 80) continue;
+      if (t.multiTileOrigin && (t.multiTileOrigin.x !== x || t.multiTileOrigin.y !== y)) continue;
+      const st = t.structure;
+      let m80 = countsByCiv80.get(t.ownerCivId);
+      if (!m80) {
+        m80 = new Map<StructureType, number>();
+        countsByCiv80.set(t.ownerCivId, m80);
+      }
+      m80.set(st, (m80.get(st) ?? 0) + 1);
+      if (t.buildProgress >= 100) {
+        let m100 = countsByCiv100.get(t.ownerCivId);
+        if (!m100) {
+          m100 = new Map<StructureType, number>();
+          countsByCiv100.set(t.ownerCivId, m100);
+        }
+        m100.set(st, (m100.get(st) ?? 0) + 1);
+      }
+    }
+  }
+  return { countsByCiv80, countsByCiv100 };
+}
+
+/** O(1) per-civ primary completed structure counts (independent WeakMap cache; does not alter realtime CENSUS). */
+export function getCivStructureCounts(
+  ctx: Partial<Pick<WorldContext, 'tiles'>> | undefined,
+  civId: number,
+  minBuildProgress: 80 | 100 = 100
+): ReadonlyMap<StructureType, number> {
+  if (!ctx?.tiles) return EMPTY_COUNTS;
+  const wCtx = ctx as WorldContext;
+  const dirtyVersion =
+    (wCtx as { structureDirtyVersion?: number; renderDirtyVersion?: number }).structureDirtyVersion ??
+    (wCtx as { renderDirtyVersion?: number }).renderDirtyVersion;
+  const totalTicks = wCtx.totalTicks ?? 0;
+  let entry = CIV_COUNTS_CACHE.get(ctx);
+  if (!entry || entry.tiles !== ctx.tiles || entry.dirtyVersion !== dirtyVersion || entry.totalTicks !== totalTicks) {
+    entry = {
+      ...walkCivCounts(ctx.tiles),
+      tiles: ctx.tiles,
+      dirtyVersion,
+      totalTicks,
+    };
+    CIV_COUNTS_CACHE.set(ctx, entry);
+  }
+  const byCiv = minBuildProgress === 80 ? entry.countsByCiv80 : entry.countsByCiv100;
+  return byCiv.get(civId) ?? EMPTY_COUNTS;
+}
+
+export function countCivStructureCached(
+  ctx: Partial<Pick<WorldContext, 'tiles'>> | undefined,
+  civId: number,
+  st: StructureType,
+  minBuildProgress: 80 | 100 = 100
+): number {
+  return getCivStructureCounts(ctx, civId, minBuildProgress).get(st) ?? 0;
 }

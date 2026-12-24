@@ -41,6 +41,7 @@ const GAS_MW: Record<1 | 2 | 3, number> = { 1: 0, 2: 360, 3: 1000 };
 const WIND_MW: Record<1 | 2 | 3, number> = { 1: 25, 2: 60, 3: 100 };
 const SOLAR_MW = 900;
 const NUCLEAR_MW = 3200;
+const FUSION_MW = 4800;
 
 /** Wind: hills (elevation >= 2), Winter, Summer, and a small deterministic gust noise. */
 export const WIND_HILL_MULT = 1.35;
@@ -83,6 +84,8 @@ export const HELIO_GLARE_LAND_VALUE = -4;
 export const GAS_FUEL_GOLD: Record<1 | 2 | 3, number> = { 1: 0, 2: 0.6, 3: 1.2 };
 /** Gold upkeep per nuclear plant per tick. */
 export const NUCLEAR_UPKEEP_GOLD = 4.0;
+/** Gold upkeep per fusion reactor per tick (clean endgame energy). */
+export const FUSION_UPKEEP_GOLD = 5.0;
 /** Meltdown: only with the `disasters` crisis on; per plant per tick. */
 export const MELTDOWN_HP_FRAC = 0.4;
 export const MELTDOWN_BUDGET_MULT = 0.7;
@@ -283,6 +286,8 @@ export function powerSourceCapacityMw(ctx: WorldContext, civ: Civilization, t: T
       return ecoArcologyYield(ctx, t).powerMw;
     case 'nuclear_plant':
       return NUCLEAR_MW;
+    case 'fusion_reactor':
+      return FUSION_MW;
     case 'incinerator':
       return incineratorMw(ctx, civ, t);
     case 'plasma_gasifier':
@@ -298,6 +303,7 @@ export function powerSourceCapacityMw(ctx: WorldContext, civ: Civilization, t: T
 export function powerSourceFuelGold(_ctx: WorldContext, civ: Civilization, t: Tile): number {
   if (t.structure === 'gas_plant') return gasFuelGold(civ);
   if (t.structure === 'nuclear_plant') return NUCLEAR_UPKEEP_GOLD;
+  if (t.structure === 'fusion_reactor') return FUSION_UPKEEP_GOLD;
   return 0;
 }
 
@@ -396,7 +402,12 @@ export function tickPowerSources(
   }
   for (let i = 0; i < sources.length; i++) {
     const t = sources[i];
-    if (t.buildProgress < 80 || t.structure !== 'nuclear_plant') continue;
+    if (t.buildProgress < 80) continue;
+    if (t.structure === 'fusion_reactor') {
+      civ.gold = Math.max(0, civ.gold - FUSION_UPKEEP_GOLD);
+      continue;
+    }
+    if (t.structure !== 'nuclear_plant') continue;
     civ.gold = Math.max(0, civ.gold - NUCLEAR_UPKEEP_GOLD);
     if (disastersOn && melt === null) {
       const p = meltdownChance(civ, t);

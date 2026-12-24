@@ -409,6 +409,18 @@
                   <button type="button" data-tool="civ_farm" aria-pressed="false" title="Wheat Farm (F)">
                     <span class="t-ico" aria-hidden="true">🌾</span><span class="t-lbl">Farm</span>
                   </button>
+                  <button type="button" data-tool="civ_vineyard" aria-pressed="false" title="Vineyard &amp; Winery (Age I+) — Scenic hillside grapes, food &amp; Gold">
+                    <span class="t-ico" aria-hidden="true">🍇</span><span class="t-lbl">Vineyard</span>
+                  </button>
+                  <button type="button" data-tool="civ_orchard" aria-pressed="false" title="Orchard Grove (Age I+) — Fresh fruit harvest, carbon sink &amp; rural Land Value">
+                    <span class="t-ico" aria-hidden="true">🍎</span><span class="t-lbl">Orchard</span>
+                  </button>
+                  <button type="button" data-tool="civ_fishery_cannery" aria-pressed="false" title="Coastal Fishery &amp; Cannery (Age I+) — Harvests nearby fish shoals into food &amp; preserved seafood">
+                    <span class="t-ico" aria-hidden="true">🐟</span><span class="t-lbl">Fishery</span>
+                  </button>
+                  <button type="button" data-tool="civ_vertical_farm" aria-pressed="false" title="Vertical Hydroponic Farm (Age III+, 2×2) — High-yield zero-smog urban food tower">
+                    <span class="t-ico" aria-hidden="true">🌱</span><span class="t-lbl">Vert. Farm 2×2</span>
+                  </button>
                   <button type="button" data-tool="civ_hunting_lodge" aria-pressed="false" title="Hunting Lodge: sends a hunter after deer nearby and keeps a small herd around it. The more open woods and meadow around it, the more game.">
                     <span class="t-ico" aria-hidden="true">🦌</span><span class="t-lbl">Hunting Lodge</span>
                   </button>
@@ -646,7 +658,7 @@
                 </button>
               </div>
               <details class="smart-subpalette">
-                <summary>⚓ Depots, Canals &amp; Specialist Transit (18)</summary>
+                <summary>⚓ Depots, Canals &amp; Specialist Transit (19)</summary>
                 <div role="toolbar" focusgroup="toolbar wrap" aria-label="Depots, canals and specialist transit" aria-controls="city-canvas" class="tool-group">
                   <button type="button" data-tool="civ_parking" aria-pressed="false" title="Park-and-Ride Garage (Age II+)">
                     <span class="t-ico" aria-hidden="true">🅿️</span><span class="t-lbl">Park &amp; Ride</span>
@@ -677,6 +689,9 @@
                   </button>
                   <button type="button" data-tool="civ_seawall" aria-pressed="false" title="Coastal Seawall (draggable) — Protects low shores &amp; islands from storm surges">
                     <span class="t-ico" aria-hidden="true">🧱</span><span class="t-lbl">Seawall</span>
+                  </button>
+                  <button type="button" data-tool="civ_tidal_surge_barrier" aria-pressed="false" title="Tidal Surge Barrier (Age III+, r=10) — Heavy coastal gate blocking King Tides &amp; extreme storm surges">
+                    <span class="t-ico" aria-hidden="true">🚧</span><span class="t-lbl">Surge Barrier</span>
                   </button>
                   <button type="button" data-tool="civ_flood_dam" aria-pressed="false" title="Delta Flood Dam (Age II+, draggable) — Storm floodgate + clean hydro MW">
                     <span class="t-ico" aria-hidden="true">🌊</span><span class="t-lbl">Flood Dam</span>
@@ -753,12 +768,13 @@
                 <button type="button" data-tool="civ_landfill" aria-pressed="false" title="Landfill Zone — Click 1×1 or drag up to 6×6 (biodegrades naturally &amp; reclaimed by incinerators/plasma)"><span class="t-ico">🗑️</span><span class="t-lbl">Landfill Zone</span></button>
               </div>
               <details class="smart-subpalette">
-                <summary>⚡ Power Generation &amp; Grid (8)</summary>
+                <summary>⚡ Power Generation &amp; Grid (9)</summary>
                 <div role="toolbar" focusgroup="toolbar wrap" aria-label="Power generation and grid" aria-controls="city-canvas" class="tool-group">
                   <button type="button" data-tool="civ_gas_plant" aria-pressed="false" title="Gas-Fired Power Plant 2×1"><span class="t-ico">🔥</span><span class="t-lbl">Gas Plant 2×1</span></button>
                   <button type="button" data-tool="civ_wind_turbine" aria-pressed="false" title="Wind Turbine"><span class="t-ico">🌬️</span><span class="t-lbl">Wind</span></button>
                   <button type="button" data-tool="civ_solar_farm" aria-pressed="false" title="Solar Farm 2×2"><span class="t-ico">☀️</span><span class="t-lbl">Solar 2×2</span></button>
                   <button type="button" data-tool="civ_nuclear_plant" aria-pressed="false" title="Nuclear Power Plant 3×3"><span class="t-ico">☢️</span><span class="t-lbl">Nuclear 3×3</span></button>
+                  <button type="button" data-tool="civ_fusion_reactor" aria-pressed="false" title="Fusion Reactor 3×3 (Age III) — 4,800 MW clean zero-carbon endgame power"><span class="t-ico">⚛️</span><span class="t-lbl">Fusion 3×3</span></button>
                   <button type="button" data-tool="civ_offshore_wind" aria-pressed="false" title="Offshore Wind Farm 2×2 (Age III) — open water, needs a substation within 8 tiles of the shore"><span class="t-ico">🌊</span><span class="t-lbl">Offshore Wind 2×2</span></button>
                   <button type="button" data-tool="civ_heliostat_tower" aria-pressed="false" title="Heliostat Solar Tower 4×4 (Age III) — mirror field; best in arid climates; stores heat for the night"><span class="t-ico">🔆</span><span class="t-lbl">Heliostat 4×4</span></button>
                   <button type="button" data-tool="civ_battery_park" aria-pressed="false" title="Grid Battery Park 3×2 (Age III) — stores surplus power for winter and night peaks"><span class="t-ico">🔋</span><span class="t-lbl">Battery 3×2</span></button>
@@ -766,12 +782,13 @@
                 </div>
               </details>
               <details class="smart-subpalette">
-                <summary>💧 Water &amp; Sewage (6)</summary>
+                <summary>💧 Water &amp; Sewage (7)</summary>
                 <div role="toolbar" focusgroup="toolbar wrap" aria-label="Water and sewage" aria-controls="city-canvas" class="tool-group">
                   <button type="button" data-tool="civ_water_pump" aria-pressed="false" title="Water Pumping Station"><span class="t-ico">🚰</span><span class="t-lbl">Pump</span></button>
                   <button type="button" data-tool="civ_water_tower" aria-pressed="false" title="Water Tower"><span class="t-ico">🗼</span><span class="t-lbl">Tower</span></button>
                   <button type="button" data-tool="civ_water_well" aria-pressed="false" title="Water Well"><span class="t-ico">🪣</span><span class="t-lbl">Well</span></button>
                   <button type="button" data-tool="civ_water_treatment" aria-pressed="false" title="Water Treatment Plant 2×2"><span class="t-ico">🧪</span><span class="t-lbl">Treatment 2×2</span></button>
+                  <button type="button" data-tool="civ_desalination_plant" aria-pressed="false" title="Coastal Desalination Plant 2×2 (Age III) — 11,000 residents, immune to contamination"><span class="t-ico">💧</span><span class="t-lbl">Desalination 2×2</span></button>
                   <button type="button" data-tool="civ_sewage_outfall" aria-pressed="false" title="Sewage Outfall"><span class="t-ico">🕳️</span><span class="t-lbl">Outfall</span></button>
                   <button type="button" data-tool="civ_sewage_plant" aria-pressed="false" title="Sewage Treatment Plant 2×2"><span class="t-ico">🏭</span><span class="t-lbl">Sewage 2×2</span></button>
                 </div>
@@ -837,8 +854,13 @@
                 <button type="button" data-tool="civ_university" aria-pressed="false" title="Grand University"><span class="t-ico">🎓</span><span class="t-lbl">University</span></button>
               </div>
               <details class="smart-subpalette">
-                <summary>🏥 Deathcare &amp; Shelters (3)</summary>
-                <div role="toolbar" focusgroup="toolbar wrap" aria-label="Deathcare and homeless shelters" aria-controls="city-canvas" class="tool-group">
+                <summary>🏥 Healthcare, Emergency &amp; Shelters (8)</summary>
+                <div role="toolbar" focusgroup="toolbar wrap" aria-label="Healthcare, emergency services and shelters" aria-controls="city-canvas" class="tool-group">
+                  <button type="button" data-tool="civ_neighborhood_clinic" aria-pressed="false" title="1×1 Neighborhood Clinic (Age I+, r=7) — Affordable local care"><span class="t-ico">🩺</span><span class="t-lbl">Clinic</span></button>
+                  <button type="button" data-tool="civ_medical_research_center" aria-pressed="false" title="2×2 Medical Research Center (Age III+, r=15) — Flagship health + Lore"><span class="t-ico">🧬</span><span class="t-lbl">Med Research 2×2</span></button>
+                  <button type="button" data-tool="civ_emergency_ops_center" aria-pressed="false" title="2×2 Emergency Ops &amp; Shelter (Age II+) — Counters quakes, hurricanes &amp; storms"><span class="t-ico">🚨</span><span class="t-lbl">Emergency Ops 2×2</span></button>
+                  <button type="button" data-tool="civ_fire_aviation_base" aria-pressed="false" title="2×2 Fire Aviation Base (Age III+, r=20) — Wide-area aerial firefighting"><span class="t-ico">🚁</span><span class="t-lbl">Fire Aviation 2×2</span></button>
+                  <button type="button" data-tool="civ_police_hq" aria-pressed="false" title="2×2 Police HQ (Age II+, r=18) — Regional crime deterrence &amp; event security"><span class="t-ico">🛡️</span><span class="t-lbl">Police HQ 2×2</span></button>
                   <button type="button" data-tool="civ_cemetery" aria-pressed="false" title="2×2 Memorial Cemetery (Deathcare + Hearses)"><span class="t-ico">🪦</span><span class="t-lbl">Cemetery</span></button>
                   <button type="button" data-tool="civ_crematorium" aria-pressed="false" title="Age III+ Crematorium (Continuous Deathcare)"><span class="t-ico">⚱️</span><span class="t-lbl">Crematorium</span></button>
                   <button type="button" data-tool="civ_homeless_shelter" aria-pressed="false" title="Age II+ Homeless Shelter (60 beds/lv)"><span class="t-ico">🏚️</span><span class="t-lbl">Shelter</span></button>
@@ -859,8 +881,8 @@
                 </div>
               </details>
               <details class="smart-subpalette">
-                <summary>🏛️ Civic Halls, Milestones &amp; Wonders (18)</summary>
-                <div role="toolbar" focusgroup="toolbar wrap" aria-label="Civic halls, milestones and wonders" aria-controls="city-canvas" class="tool-group">
+                <summary>🏛️ Civic Halls, Media, Diplomacy &amp; Wonders (20)</summary>
+                <div role="toolbar" focusgroup="toolbar wrap" aria-label="Civic halls, media, diplomacy and wonders" aria-controls="city-canvas" class="tool-group">
                   <button type="button" data-tool="civ_academy" aria-pressed="false" title="Lore Academy"><span class="t-ico">📚</span><span class="t-lbl">Academy</span></button>
                   <button type="button" data-tool="civ_granary" aria-pressed="false" title="Granary"><span class="t-ico">🏺</span><span class="t-lbl">Granary</span></button>
                   <button type="button" data-tool="civ_outpost" aria-pressed="false" title="Found Outpost Town Hall"><span class="t-ico">🏕️</span><span class="t-lbl">Outpost</span></button>
@@ -868,6 +890,8 @@
                   <button type="button" data-tool="civ_arcane" aria-pressed="false" title="Arcane Sanctum"><span class="t-ico">🔮</span><span class="t-lbl">Sanctum</span></button>
                   <button type="button" data-tool="civ_courthouse" aria-pressed="false" title="Hall of Justice — Courthouse (Age II+)"><span class="t-ico">⚖️</span><span class="t-lbl">Courthouse</span></button>
                   <button type="button" data-tool="civ_post_office" aria-pressed="false" title="Royal Post Office (Age II+)"><span class="t-ico">📮</span><span class="t-lbl">Post Office</span></button>
+                  <button type="button" data-tool="civ_broadcast_tower" aria-pressed="false" title="Broadcast Radio &amp; TV Tower (Age II+) — Lifts Mayor approval, election reach &amp; early disaster alerts"><span class="t-ico">📡</span><span class="t-lbl">Broadcast</span></button>
+                  <button type="button" data-tool="civ_embassy" aria-pressed="false" title="2×2 Embassy &amp; Consulate (Age II+) — Boosts rival trade, Climate Accords, Envoy &amp; Relic Swaps"><span class="t-ico">🏛️</span><span class="t-lbl">Embassy 2×2</span></button>
                   <button type="button" data-tool="civ_war_memorial" aria-pressed="false" title="War Memorial (Age II+): homes nearby are happier, and people recover from war faster"><span class="t-ico">🎖️</span><span class="t-lbl">War Memorial</span></button>
                   <button type="button" data-tool="civ_manor" aria-pressed="false" title="Milestone: Mayor's Manor"><span class="t-ico">🎩</span><span class="t-lbl">Manor ★</span></button>
                   <button type="button" data-tool="civ_mayors_statue" aria-pressed="false" title="Reward: Mayor's Statue (75%+ Approval or 1 Election Won)"><span class="t-ico">🗽</span><span class="t-lbl">Statue ★</span></button>
@@ -1009,6 +1033,19 @@
                 </div>
               </details>
               <!-- [/feat-living-waterfronts] -->
+              <details class="smart-subpalette">
+                <summary>🏔️ Alpine, Mountain &amp; Community Venues (8)</summary>
+                <div role="toolbar" focusgroup="toolbar wrap" aria-label="Alpine, mountain, expo and community venues" aria-controls="city-canvas" class="tool-group">
+                  <button type="button" data-tool="civ_ski_resort" aria-pressed="false" title="2×2 Ski Resort &amp; Alpine Chalet (Age II+) — 2× Winter tourism, hillside &amp; Gondola synergy"><span class="t-ico">🎿</span><span class="t-lbl">Ski Resort 2×2</span></button>
+                  <button type="button" data-tool="civ_thermal_spa" aria-pressed="false" title="2×2 Thermal Hot Springs &amp; Spa (Age I+) — Wellness health + Winter mountain tourism"><span class="t-ico">♨️</span><span class="t-lbl">Thermal Spa 2×2</span></button>
+                  <button type="button" data-tool="civ_hilltop_observatory" aria-pressed="false" title="2×2 Hilltop Observatory &amp; Planetarium (Age II+) — Elevation-boosted Lore &amp; stargazing"><span class="t-ico">🔭</span><span class="t-lbl">Observatory 2×2</span></button>
+                  <button type="button" data-tool="civ_convention_center" aria-pressed="false" title="2×2 Convention &amp; Expo Center (Age III+) — Expo tourism + Business Park &amp; Hotel synergy"><span class="t-ico">🎪</span><span class="t-lbl">Convention 2×2</span></button>
+                  <button type="button" data-tool="civ_cinema" aria-pressed="false" title="Cinema Multiplex (Age II+) — Entertainment, happiness &amp; evening retail footfall"><span class="t-ico">🎬</span><span class="t-lbl">Cinema</span></button>
+                  <button type="button" data-tool="civ_aquatics_center" aria-pressed="false" title="2×2 Aquatics &amp; Rec Center (Age II+) — Health, happiness &amp; City Games readiness"><span class="t-ico">🏊</span><span class="t-lbl">Aquatics 2×2</span></button>
+                  <button type="button" data-tool="civ_public_bathhouse" aria-pressed="false" title="Public Bathhouse &amp; Spa (Age I+) — Evolves across all 3 Ages for health &amp; comfort"><span class="t-ico">🛁</span><span class="t-lbl">Bathhouse</span></button>
+                  <button type="button" data-tool="civ_botanical_conservatory" aria-pressed="false" title="2×2 Botanical Conservatory &amp; Farmers' Market Hall (Age II+) — Food comfort, carbon sink &amp; visitors"><span class="t-ico">🌺</span><span class="t-lbl">Conservatory 2×2</span></button>
+                </div>
+              </details>
               <details class="smart-subpalette">
                 <summary>🏛️ Sightseeing, Museums &amp; Venues (12)</summary>
                 <div role="toolbar" focusgroup="toolbar wrap" aria-label="Sightseeing landmarks, museums and venues" aria-controls="city-canvas" class="tool-group">

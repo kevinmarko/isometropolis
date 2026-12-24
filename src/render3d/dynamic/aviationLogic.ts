@@ -24,12 +24,12 @@ export const PLANE_PHASES: readonly PlanePhase[] = ['parked', 'taxi_out', 'takeo
 
 /** Seconds spent in each phase. */
 export const PLANE_PHASE_SEC: Readonly<Record<PlanePhase, number>> = {
-  parked: 9,
-  taxi_out: 7,
-  takeoff: 5,
-  circle: 16,
-  landing: 6,
-  taxi_in: 7,
+  parked: 14,
+  taxi_out: 12,
+  takeoff: 8,
+  circle: 28,
+  landing: 10,
+  taxi_in: 12,
 };
 
 export const PLANE_CYCLE_SEC = PLANE_PHASES.reduce((a, p) => a + PLANE_PHASE_SEC[p], 0);

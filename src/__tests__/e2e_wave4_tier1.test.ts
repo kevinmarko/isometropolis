@@ -10,6 +10,7 @@ import { CALENDAR_DEFAULTS } from '../sim/calendar.ts';
 import { evaluateCitySystems } from '../sim/citySystems.ts';
 import { computeRegionalCompetition } from '../sim/diplomacy.ts';
 import { WorldState } from '../sim/engine.ts';
+import { isTransientKind, resetEventsRuntime } from '../sim/events.ts';
 import { applyFlatTaxRate } from '../sim/macroFinance.ts';
 import { getNightModifiers } from '../sim/seasons.ts';
 import type { ArchaeologicalArtifact, Civilization, EraId, Tile, WorldSnapshot } from '../types.ts';
@@ -98,6 +99,10 @@ function resetWorldMetadata(world: WorldState): void {
   world.districts = [];
   world.weather = [];
   world.invasions = [];
+  world.events = [];
+  world.chronicle = [];
+  world.effects = [];
+  resetEventsRuntime(world);
   world.activeDilemma = null;
   world.pendingPetition = null;
   world.paceYear = 1;
@@ -164,6 +169,11 @@ function resetArenaSlice(world: WorldState): void {
     const row = world.tiles[y];
     for (let x = 10; x <= 140; x++) {
       resetTileFields(row[x]);
+    }
+  }
+  for (const row of world.tiles) {
+    for (const t of row) {
+      if (t.eventSurgeLoad !== undefined) t.eventSurgeLoad = undefined;
     }
   }
   resetWorldMetadata(world);
@@ -1527,7 +1537,7 @@ describe('Wave 4 E2E Tier 1: Category-Partition Happy Paths (52 tests)', () => {
       let sawEvent = false;
       let sawSurge = false;
       let surgeLoad = 0;
-      for (let i = 0; i < 30; i++) {
+      for (let i = 0; i < 135; i++) {
         await stepTicks(world, 1);
         const tm = assertTourismInvariants(civ);
         const v = tm.activeEventSurges.find((s) => s.structure === 'stadium');
@@ -1542,7 +1552,7 @@ describe('Wave 4 E2E Tier 1: Category-Partition Happy Paths (52 tests)', () => {
       expect(sawEvent || sawSurge).toBe(true);
       expect(sawSurge).toBe(true);
       expect(surgeLoad).toBeGreaterThan(0);
-    });
+    }, 45_000);
 
     it('T1-A9-02: opera_house enters post_event_surge with roadSurgeLoad > 0', async () => {
       const world = createCleanWorld();
@@ -1550,7 +1560,7 @@ describe('Wave 4 E2E Tier 1: Category-Partition Happy Paths (52 tests)', () => {
       seedCompletedLot(world, civ.id, 26, 23, 'opera_house', { era: 3 });
 
       let sawSurge = false;
-      for (let i = 0; i < 30; i++) {
+      for (let i = 0; i < 135; i++) {
         await stepTicks(world, 1);
         const tm = assertTourismInvariants(civ);
         const v = tm.activeEventSurges.find((s) => s.structure === 'opera_house');
@@ -1561,7 +1571,7 @@ describe('Wave 4 E2E Tier 1: Category-Partition Happy Paths (52 tests)', () => {
         }
       }
       expect(sawSurge).toBe(true);
-    });
+    }, 45_000);
 
     it('T1-A9-03: post_event_surge spikes road eventSurgeLoad, trafficLoad, and eventSurgeCongestionTiles', async () => {
       const world = createCleanWorld();
@@ -1573,7 +1583,7 @@ describe('Wave 4 E2E Tier 1: Category-Partition Happy Paths (52 tests)', () => {
       const idleCong = readTourism(civ)!.eventSurgeCongestionTiles;
 
       let surgeHit = false;
-      for (let i = 0; i < 30; i++) {
+      for (let i = 0; i < 135; i++) {
         await stepTicks(world, 1);
         const tm = assertTourismInvariants(civ);
         const v = tm.activeEventSurges.find((s) => s.structure === 'stadium');
@@ -1586,7 +1596,7 @@ describe('Wave 4 E2E Tier 1: Category-Partition Happy Paths (52 tests)', () => {
         }
       }
       expect(surgeHit).toBe(true);
-    });
+    }, 45_000);
 
     it('T1-A9-04: post_event_surge boosts transitRidershipBoost and TransitLine eventSurgeRiders', async () => {
       const world = createCleanWorld();
@@ -1605,7 +1615,7 @@ describe('Wave 4 E2E Tier 1: Category-Partition Happy Paths (52 tests)', () => {
       const idleRidership = civ.commuteStats?.transitRidership ?? 0;
 
       let surgeBoosted = false;
-      for (let i = 0; i < 20; i++) {
+      for (let i = 0; i < 135; i++) {
         await stepTicks(world, 1);
         const tm = assertTourismInvariants(civ);
         const v = tm.activeEventSurges.find((s) => s.structure === 'stadium');
@@ -1618,7 +1628,7 @@ describe('Wave 4 E2E Tier 1: Category-Partition Happy Paths (52 tests)', () => {
         }
       }
       expect(surgeBoosted).toBe(true);
-    });
+    }, 45_000);
 
     it('T1-A9-05: post_event_surge decays cleanly back to idle and clears road eventSurgeLoad', async () => {
       const world = createCleanWorld();
@@ -1626,7 +1636,7 @@ describe('Wave 4 E2E Tier 1: Category-Partition Happy Paths (52 tests)', () => {
       seedCompletedLot(world, civ.id, 26, 23, 'stadium', { era: 3 });
 
       let rem = 0;
-      for (let i = 0; i < 20; i++) {
+      for (let i = 0; i < 135; i++) {
         await stepTicks(world, 1);
         const v = readTourism(civ)?.activeEventSurges.find((s) => s.structure === 'stadium');
         if (v?.phase === 'post_event_surge') {
@@ -1638,6 +1648,7 @@ describe('Wave 4 E2E Tier 1: Category-Partition Happy Paths (52 tests)', () => {
 
       let decayed = false;
       for (let i = 0; i < rem + 4; i++) {
+        world.events = (world.events ?? []).filter((e) => !isTransientKind(e.kind));
         await stepTicks(world, 1);
         const tm = assertTourismInvariants(civ);
         const vAfter = tm.activeEventSurges.find((s) => s.structure === 'stadium');
@@ -1650,7 +1661,7 @@ describe('Wave 4 E2E Tier 1: Category-Partition Happy Paths (52 tests)', () => {
         }
       }
       expect(decayed).toBe(true);
-    });
+    }, 45_000);
   });
 
   // =========================================================================
@@ -1668,7 +1679,7 @@ describe('Wave 4 E2E Tier 1: Category-Partition Happy Paths (52 tests)', () => {
       const arts = seedAndExcavateRuinsBatch(world, civ.id, 70, 70, 4, 600);
       slotArtifactViaApi(world, civ.id, arts[0].id, 28, 23);
 
-      for (let i = 0; i < 24; i++) {
+      for (let i = 0; i < 135; i++) {
         await stepTicks(world, 1, { dayTime: 0.92 });
         if (readTourism(civ)?.activeEventSurges.some((s) => s.phase === 'post_event_surge')) break;
       }
@@ -1684,7 +1695,7 @@ describe('Wave 4 E2E Tier 1: Category-Partition Happy Paths (52 tests)', () => {
       expect(restored.tiles[70][70].ruinArtifactSeed).toBe(world.tiles[70][70].ruinArtifactSeed);
       expect(restored.tiles[70][70].excavated).toBe(true);
       expect(restored.tiles[25][30].eventSurgeLoad).toBe(world.tiles[25][30].eventSurgeLoad);
-    });
+    }, 45_000);
 
     it('T1-A10-02: serialize / decodePackedTiles round-trips Wave 4 state and stays bit-aligned for 2 ticks', async () => {
       const world = createCleanWorld();

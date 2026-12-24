@@ -231,7 +231,7 @@ import { isProblemTile, worstProblemSpot, type ProblemKind } from './problemSpot
 import { noteElementsTile } from './elements.ts';
 import { computeConstructionRate, initialConstructionProgress } from './construction.ts';
 import { hasStoneDeposit, isCoalSeam, isOilField, isReservedDeposit, isWorkingRefinery } from './mineSites.ts';
-import { civFishesShoals, docksNearShoals, isFishShoal, pickBoatDockWater, shoalsInReach } from './fishing.ts';
+import { FISH_MIN_CATCH, civFishesShoals, docksNearShoals, fishStock, isFishShoal, pickBoatDockWater, shoalsInReach } from './fishing.ts';
 import { countNonWildlifeUnits, HABITAT_PER_DEER, habitatCount, lodgeNeedingHunter, stepHerds } from './hunting.ts';
 import { makeRoomForSpecialist } from './foodSources.ts';
 import { isNoFossilAutoBuildActive } from './scenarios.ts';
@@ -3702,6 +3702,13 @@ export interface CivStructureCounts {
   cruiseTerminals: number;
   tourBusDepots: number;
   grandHotels: number;
+  // [feat-endgame-and-building-packs]
+  clinics: number;
+  medResearchCenters: number;
+  observatoryLoreBonus: number;
+  packFoodBonus: number;
+  packHealthBonus: number;
+  packTourismGoldBonus: number;
   /** What finished, open buildings and roads cost to run per tick at full cost (sim/runningCosts.ts). */
   runningCosts: RunningCostTally;
 }
@@ -3871,6 +3878,12 @@ export function createEmptyCounts(): CivStructureCounts {
     cruiseTerminals: 0,
     tourBusDepots: 0,
     grandHotels: 0,
+    clinics: 0,
+    medResearchCenters: 0,
+    observatoryLoreBonus: 0,
+    packFoodBonus: 0,
+    packHealthBonus: 0,
+    packTourismGoldBonus: 0,
   };
 }
 
@@ -4186,6 +4199,65 @@ export function accumulateStructureCount(ctx: WorldContext, c: CivStructureCount
     if (spec === 'mining') c.miningStoneBonus += 0.55 * yieldWt;
   } else if (t.structure === 'granary') c.granaries += yieldWt;
   else if (t.structure === 'hospital') c.hospitals++;
+  else if (t.structure === 'neighborhood_clinic') {
+    c.clinics++;
+    c.hospitals += 0.5;
+    c.packHealthBonus += 2;
+  } else if (t.structure === 'medical_research_center') {
+    c.medResearchCenters++;
+    c.hospitals += 2;
+    c.specialtyLoreBonus += 8.0 * lvlMult;
+    c.packHealthBonus += 6;
+  } else if (t.structure === 'thermal_spa') {
+    c.packHealthBonus += 3;
+    c.packTourismGoldBonus += 4.5 * (t.elevation >= 2 ? 1.25 : 1.0);
+  } else if (t.structure === 'ski_resort') {
+    c.packTourismGoldBonus += 6.5 * (t.elevation >= 2 ? 1.35 : 1.0);
+  } else if (t.structure === 'hilltop_observatory') {
+    const elevLore = t.elevation >= 3 ? 12 : t.elevation >= 2 ? 7 : 3;
+    c.observatoryLoreBonus += elevLore * lvlMult;
+    c.packTourismGoldBonus += 4.0 + Math.max(0, t.elevation - 1) * 2.5;
+  } else if (t.structure === 'convention_center') {
+    c.packTourismGoldBonus += 9.0 * lvlMult;
+  } else if (t.structure === 'vineyard') {
+    c.packFoodBonus += 2.6 * lvlMult;
+    c.specialtyComGoldBonus += 2.8 * lvlMult;
+  } else if (t.structure === 'orchard') {
+    c.packFoodBonus += 2.4 * lvlMult;
+  } else if (t.structure === 'fishery_cannery') {
+    let liveShoals = 0;
+    const minSY = Math.max(0, t.y - 10);
+    const maxSY = Math.min(ctx.tiles.length - 1, t.y + 10);
+    for (let sy = minSY; sy <= maxSY && liveShoals < 3; sy++) {
+      const srow = ctx.tiles[sy];
+      if (!srow) continue;
+      const minSX = Math.max(0, t.x - 10);
+      const maxSX = Math.min(srow.length - 1, t.x + 10);
+      for (let sx = minSX; sx <= maxSX; sx++) {
+        const sc = srow[sx];
+        if (sc && isFishShoal(sc) && fishStock(sc) >= FISH_MIN_CATCH) {
+          liveShoals++;
+          if (liveShoals >= 3) break;
+        }
+      }
+    }
+    const shoalMult = Math.min(2.0, 1 + liveShoals * 0.35);
+    c.packFoodBonus += 4.2 * lvlMult * shoalMult;
+    c.specialtyIndGoldBonus += 2.4 * lvlMult * shoalMult;
+  } else if (t.structure === 'vertical_farm') {
+    c.packFoodBonus += 9.5 * lvlMult;
+  } else if (t.structure === 'cinema') {
+    c.specialtyComGoldBonus += 3.0 * lvlMult;
+    c.packTourismGoldBonus += 1.5;
+  } else if (t.structure === 'aquatics_center') {
+    c.packHealthBonus += 3;
+    c.packTourismGoldBonus += 3.2;
+  } else if (t.structure === 'public_bathhouse') {
+    c.packHealthBonus += t.structureEra >= 3 ? 3 : 2;
+  } else if (t.structure === 'botanical_conservatory') {
+    c.packFoodBonus += 2.5 * lvlMult;
+    c.packTourismGoldBonus += 3.5;
+  }
   else if (t.structure === 'cemetery') c.cemeteries++;
   else if (t.structure === 'crematorium') c.crematoria++;
   else if (t.structure === 'homeless_shelter') c.homelessShelters++;
@@ -4258,7 +4330,9 @@ export function accumulateStructureCount(ctx: WorldContext, c: CivStructureCount
     c.trainStationYieldDelta += (lotAreaRatio('train_station', mw, mh) - 1) * 0.65;
   }
   else if (t.structure === 'fire_station') c.fireStations++;
+  else if (t.structure === 'fire_aviation_base') c.fireStations += 2;
   else if (t.structure === 'police_station') c.policeStations++;
+  else if (t.structure === 'police_hq') c.policeStations += 2;
   else if (t.structure === 'recycling_center') c.recyclingCenters++;
   else if (t.structure === 'stadium' || t.structure === 'arena') {
     c.stadiums++;
@@ -4578,6 +4652,7 @@ function computeRawYields(
     stat.warehouses * 1.2 +
     stat.compostLotCap * 2.2 +
     stat.specialtyFoodBonus +
+    stat.packFoodBonus +
     biodomeWt * 2.0 * domeMult +
     (stat.hasPoseidonHarbor ? 6 : 0) +
     (stat.hasWorldTree ? 14 : 0) +
@@ -4676,6 +4751,7 @@ function computeRawYields(
       bankTradeMult +
       stat.themeParkGoldBonus * tpAttendanceMult +
       stat.leisureGoldBonus +
+      stat.packTourismGoldBonus +
       stat.offices * 5.8 * macroOfficeMult * officeMult * traitOfficeMult +
       trainStationWt * 3.4 +
       grandCentralWt * 7.5 +
@@ -4838,6 +4914,7 @@ function computeRawYields(
       curationLoreBonus +
       stat.skyNeedles * 2.0 +
       stat.specialtyLoreBonus +
+      stat.observatoryLoreBonus +
       stat.businessParkLoreBonus * officeMult +
       stat.dataCenterLoreBonus * dataCenterMult +
       stat.pharmaLabLoreBonus * pharmaMult +
@@ -8284,7 +8361,17 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
               nt.plagueTimer === 0 &&
               UPGRADABLE_STRUCTURES.has(nt.structure) &&
               isResidentialServiceTarget(nt) &&
-              !hasNearbyTile(ctx.tiles, nt.x, nt.y, 5, (s) => s.structure === 'hospital' && s.buildProgress >= 100)
+              !hasNearbyTile(
+                ctx.tiles,
+                nt.x,
+                nt.y,
+                5,
+                (s) =>
+                  (s.structure === 'hospital' ||
+                    s.structure === 'neighborhood_clinic' ||
+                    s.structure === 'medical_research_center') &&
+                  s.buildProgress >= 100
+              )
             ) {
               const ntOwner = ctx.getCiv(nt.ownerCivId);
               const ntCounts = counts.get(nt.ownerCivId);
@@ -8532,6 +8619,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
       stat.manors * 5 +
       stat.stadiums * 4 +
       stat.biodomes * 5 +
+      stat.packHealthBonus +
       Math.min(8, stat.pharmaLabs * 2) +
       stat.megaWonders * 4 +
       (stat.hasWorldTree ? 10 : 0) +
@@ -8845,15 +8933,26 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
         !ctx.units.some((u) => u.civId === civ.id && u.role === 'train' && u.homeX === t.x && u.homeY === t.y),
       Math.min(4, stat.trainStations + stat.grandCentrals)
     );
-    spawnFleetVehicle('fire_engine', (t) => t.structure === 'fire_station', Math.min(2, stat.fireStations));
+    spawnFleetVehicle(
+      'fire_engine',
+      (t) => t.structure === 'fire_station' || t.structure === 'fire_aviation_base',
+      Math.min(3, stat.fireStations)
+    );
     // Incidents only exist for the player's civ, so AI police cars would patrol forever and eat the unit cap.
     if (civ.id === ctx.chosenCivId) {
-      spawnFleetVehicle('police_car', (t) => t.structure === 'police_station', Math.min(2, stat.policeStations));
+      spawnFleetVehicle(
+        'police_car',
+        (t) => t.structure === 'police_station' || t.structure === 'police_hq',
+        Math.min(3, stat.policeStations)
+      );
     }
     spawnFleetVehicle(
       'medic_cart',
-      (t) => t.structure === 'hospital',
-      stat.hospitals > 0 && (civ.population >= 18 || stat.plaguedTiles > 0) ? Math.min(2, stat.hospitals) : 0
+      (t) =>
+        t.structure === 'hospital' ||
+        t.structure === 'neighborhood_clinic' ||
+        t.structure === 'medical_research_center',
+      stat.hospitals > 0 && (civ.population >= 18 || stat.plaguedTiles > 0) ? Math.min(3, Math.ceil(stat.hospitals)) : 0
     );
     // The same rule units.ts applies to a hearse's home, plus a road to set out on. Spawning somewhere a hearse cannot
     // stay would despawn it at once.

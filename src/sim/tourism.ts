@@ -33,6 +33,7 @@ import {
 } from './nightlife.ts';
 // [feat-district-identity]
 import { applyIdentityTourism } from './districtIdentity.ts';
+import { countCivStructureCached } from './structureCensus.ts';
 // [/feat-district-identity]
 import {
   ArchaeologicalArtifact,
@@ -92,8 +93,15 @@ export function isSightseeingStructure(st: StructureType): boolean {
     st === 'arena' ||
     st === 'amphitheater' ||
     st === 'botanical_dome' ||
+    st === 'botanical_conservatory' ||
     st === 'cathedral' ||
     st === 'observation_tower' ||
+    st === 'hilltop_observatory' ||
+    st === 'ski_resort' ||
+    st === 'thermal_spa' ||
+    st === 'convention_center' ||
+    st === 'aquatics_center' ||
+    st === 'cinema' ||
     st === 'lighthouse' ||
     st === 'zoo' ||
     st === 'wonder' ||
@@ -996,18 +1004,20 @@ export function swapRelicWithCiv(
   if (!target.diplomacyStandings) target.diplomacyStandings = {};
   const nextTrustAB = Math.min(100, stAB.trust + 4);
   const nextTrustBA = Math.min(100, stBA.trust + 4);
+  const hasEmbassy = countCivStructureCached(ctx, civ.id, 'embassy', 100) > 0;
+  const effectiveCooldown = hasEmbassy ? Math.max(4, Math.round(RELIC_SWAP_COOLDOWN_TICKS * 0.65)) : RELIC_SWAP_COOLDOWN_TICKS;
   civ.diplomacyStandings[target.id] = {
     ...stAB,
     trust: nextTrustAB,
     tier: trustToStandingTier(nextTrustAB, civ.relations[target.id]),
-    relicSwapCooldown: RELIC_SWAP_COOLDOWN_TICKS,
+    relicSwapCooldown: effectiveCooldown,
     driverSummary: 'Cultural relic exchange (+4 Trust)',
   };
   target.diplomacyStandings[civ.id] = {
     ...stBA,
     trust: nextTrustBA,
     tier: trustToStandingTier(nextTrustBA, target.relations[civ.id]),
-    relicSwapCooldown: RELIC_SWAP_COOLDOWN_TICKS,
+    relicSwapCooldown: effectiveCooldown,
     driverSummary: 'Cultural relic exchange (+4 Trust)',
   };
 
@@ -1622,9 +1632,16 @@ function sightseeingCategoryFor(st: StructureType): SightseeingCategory | null {
       return 'performing_sports';
     case 'zoo':
     case 'botanical_dome':
+    case 'botanical_conservatory':
+    case 'ski_resort':
+    case 'thermal_spa':
       return 'nature_dome';
     case 'cathedral':
     case 'observation_tower':
+    case 'hilltop_observatory':
+    case 'convention_center':
+    case 'aquatics_center':
+    case 'cinema':
     case 'lighthouse':
     case 'wonder':
       return 'monuments_wonders';
@@ -1651,6 +1668,18 @@ function sightseeingWeightFor(st: StructureType): number {
     case 'botanical_dome':
     case 'observation_tower':
       return 2.0;
+    case 'ski_resort':
+      return 2.6;
+    case 'thermal_spa':
+    case 'hilltop_observatory':
+      return 2.1;
+    case 'convention_center':
+      return 2.8;
+    case 'botanical_conservatory':
+    case 'aquatics_center':
+      return 1.8;
+    case 'cinema':
+      return 1.2;
     case 'cathedral':
       return 1.9;
     case 'amphitheater':
@@ -1781,10 +1810,19 @@ export function evaluateCivTourism(
   const tourHubTiles: Tile[] = [];
   const retailTiles: Tile[] = [];
   const tourBusStopCoords: Coord[] = [];
+  const aerialStationTiles: Tile[] = [];
+  const bizOrHotelTiles: Tile[] = [];
 
   for (let i = 0; i < ownedTiles.length; i++) {
     const t = ownedTiles[i];
     if (t.ownerCivId !== civ.id) continue;
+    if (t.buildProgress >= 80 && isMultiTilePrimary(t)) {
+      if (t.structure === 'gondola_station' || t.structure === 'funicular_station') {
+        aerialStationTiles.push(t);
+      } else if (t.structure === 'business_park' || t.structure === 'grand_hotel') {
+        bizOrHotelTiles.push(t);
+      }
+    }
     if ((t.eventSurgeLoad ?? 0) >= 10 && isDriveableRoadTile(t)) {
       eventSurgeCongestionTiles++;
     }
@@ -1859,6 +1897,41 @@ export function evaluateCivTourism(
         break;
       case 'botanical_dome':
         landmarkAppeal += 16;
+        break;
+      case 'botanical_conservatory':
+        landmarkAppeal += 14;
+        parkAppeal = Math.min(24, parkAppeal + 4);
+        break;
+      case 'ski_resort': {
+        const alpineElevMult = t.elevation >= 2 ? 1.35 : 1.0;
+        const alpineWinterMult = ctx.season === 'Winter' ? 2.0 : 1.0;
+        landmarkAppeal += Math.round(18 * alpineElevMult * (ctx.season === 'Winter' ? 1.35 : 1.0));
+        lodgingEntries.push({
+          tile: t,
+          capacity: Math.round(32 * alpineElevMult * alpineWinterMult),
+          primaryLodging: true,
+        });
+        break;
+      }
+      case 'thermal_spa':
+        landmarkAppeal += Math.round(14 * (t.elevation >= 2 ? 1.25 : 1.0) * (ctx.season === 'Winter' ? 1.4 : 1.0));
+        break;
+      case 'hilltop_observatory':
+        landmarkAppeal += 12 + Math.max(0, t.elevation - 1) * 6;
+        break;
+      case 'convention_center':
+        landmarkAppeal += 22;
+        leisureVenuePower += 2.2;
+        break;
+      case 'vineyard':
+        landmarkAppeal += 5;
+        break;
+      case 'cinema':
+      case 'public_bathhouse':
+        landmarkAppeal += 6;
+        break;
+      case 'aquatics_center':
+        landmarkAppeal += 12;
         break;
       case 'lighthouse':
         landmarkAppeal += 8;
@@ -2583,7 +2656,24 @@ export function evaluateCivTourism(
     const e = sightseeingEntries[i];
     const tourBusServed =
       tourBusStopCoords.length > 0 && isTileNearAnyCoord(e.tile, tourBusStopCoords, 6);
-    const score = e.weight * (tourBusServed ? 1.25 : 1.0);
+    let synergyMult = 1.0;
+    if (e.tile.structure === 'ski_resort') {
+      if (e.tile.elevation >= 2) synergyMult *= 1.35;
+      if (ctx.season === 'Winter') synergyMult *= 2.0;
+      if (aerialStationTiles.length > 0 && isTileNearAnyTile(e.tile, aerialStationTiles, 6)) {
+        synergyMult *= 1.45;
+      }
+    } else if (e.tile.structure === 'thermal_spa') {
+      if (e.tile.elevation >= 2) synergyMult *= 1.25;
+      if (ctx.season === 'Winter') synergyMult *= 1.4;
+    } else if (e.tile.structure === 'hilltop_observatory') {
+      synergyMult *= 1 + Math.max(0, e.tile.elevation - 1) * 0.3;
+    } else if (e.tile.structure === 'convention_center') {
+      if (bizOrHotelTiles.length > 0 && isTileNearAnyTile(e.tile, bizOrHotelTiles, 8)) {
+        synergyMult *= 1.3;
+      }
+    }
+    const score = e.weight * synergyMult * (tourBusServed ? 1.25 : 1.0);
     sightseeingEffectivePower += score;
     sightseeingScored.push({ tile: e.tile, score, tourBusServed });
   }

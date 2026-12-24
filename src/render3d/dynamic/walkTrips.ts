@@ -644,7 +644,7 @@ export class WalkTripManager {
     // Sightseeing / leisure flows favor colorful casual walkers over suit commuters
     const arch: CivilianArch = R(1) < (sightseeing ? 0.12 : 0.4) ? 'commuter' : 'pedestrian';
     const spec = this.makePerson(arch, (s) => R(10 + s));
-    const speed = sightseeing ? 0.14 + R(2) * 0.08 : 0.17 + R(2) * 0.08;
+    const speed = sightseeing ? 0.08 + R(2) * 0.04 : 0.095 + R(2) * 0.045;
     const w: TripWalker = {
       route,
       dir: R(3) < 0.5 ? 0 : 1,
@@ -653,7 +653,7 @@ export class WalkTripManager {
       pause: 0,
       waiting: false,
       speed,
-      cadence: 5.2 * clamp(speed / 0.22, 0.8, 1.45),
+      cadence: 3.2 * clamp(speed / 0.11, 0.8, 1.45),
       phase: R(5),
       keep: R(6),
       scale: 1,

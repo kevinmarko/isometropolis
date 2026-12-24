@@ -113,8 +113,8 @@ export function bulletTrainSchedule(
   timeSec: number,
   phaseOffsetSec: number,
   totalPts: number,
-  speedTilesPerSec = 3.1,
-  dwellSec = 2.0
+  speedTilesPerSec = 1.5,
+  dwellSec = 2.6
 ): BulletScheduleSample {
   const legSec = Math.max(1.2, totalPts / Math.max(0.5, speedTilesPerSec));
   const halfCycle = legSec + dwellSec;

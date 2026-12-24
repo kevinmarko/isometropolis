@@ -54,6 +54,8 @@ import {
   REGIONAL_BID_BOOST_GOLD_COST,
   REGIONAL_BID_DEFS,
   SISTER_CITY_COMPACT_GOLD_COST,
+  TOURISM_CAMPAIGN_FAITH_COST,
+  TOURISM_CAMPAIGN_GOLD_COST,
   TRADE_PACT_TRUST_REQ,
   carbonTariffEffect,
   computeRegionalCompetition,
@@ -1506,6 +1508,34 @@ export class ModalsController {
           else if (this.deps.onUiFeedback) this.deps.onUiFeedback(res.message, 'alert');
           else this.deps.onStateMutated(res.message, 'click');
         }
+        return;
+      }
+
+      const civicLaunchBtn = target.closest<HTMLElement>('[data-civic-spectacle-launch]');
+      if (civicLaunchBtn?.dataset.civicSpectacleLaunch) {
+        const st = this.deps.getState();
+        const civ = st.getChosenCiv();
+        const kind = civicLaunchBtn.dataset.civicSpectacleLaunch as import('../types.ts').CivicSpectacleKind;
+        const res = st.launchCivicSpectacle(kind);
+        this.renderCityEventsSection(st, civ);
+        this.renderCityMayorClimateSection(st, civ);
+        if (res.ok) this.deps.onStateMutated(res.message, 'blessing');
+        else if (this.deps.onUiFeedback) this.deps.onUiFeedback(res.message, 'alert');
+        else this.deps.onStateMutated(res.message, 'click');
+        return;
+      }
+
+      const civicInvestBtn = target.closest<HTMLElement>('[data-civic-spectacle-invest]');
+      if (civicInvestBtn?.dataset.civicSpectacleInvest) {
+        const st = this.deps.getState();
+        const civ = st.getChosenCiv();
+        const mode = civicInvestBtn.dataset.civicSpectacleInvest as 'gold' | 'faith';
+        const res = st.investCivicSpectacle(mode);
+        this.renderCityEventsSection(st, civ);
+        this.renderCityMayorClimateSection(st, civ);
+        if (res.ok) this.deps.onStateMutated(res.message, 'blessing');
+        else if (this.deps.onUiFeedback) this.deps.onUiFeedback(res.message, 'alert');
+        else this.deps.onStateMutated(res.message, 'click');
         return;
       }
 
@@ -4117,7 +4147,10 @@ export class ModalsController {
           ? `<div class="insp-k" style="margin-top:4px;">
               Standing: <strong style="color:${standingColor}">${standing.trust}/100 (${esc(standing.tier.replace('_', ' ').toUpperCase())})</strong>
               · ${esc(standing.driverSummary)}
-              ${standing.embargoActive ? ' · <strong style="color:#f87171">🚫 Tariff Embargo (-45% trade)</strong>' : ''}
+              ${standing.embargoActive && !standing.playerEmbargoActive ? ' · <strong style="color:#f87171">🚫 Tariff Embargo (-45% trade)</strong>' : ''}
+              ${standing.playerEmbargoActive ? ' · <strong style="color:#ef4444">⛔ Player Trade Embargo (-65% trade)</strong>' : ''}
+              ${standing.tourismRivalryActive ? ' · <strong style="color:#f59e0b">✈️ Tourism Rivalry</strong>' : ''}
+              ${standing.tourismCampaignTicks && standing.tourismCampaignTicks > 0 ? ` · <strong style="color:#38bdf8">📣 Campaign (${standing.tourismCampaignTicks}t)</strong>` : ''}
               ${standing.sisterCityCompact ? ' · <strong style="color:#4ade80">📜 Sister-City Compact (+25% trade &amp; commuters)</strong>' : ''}
               ${standing.climateAccordActive ? ' · <strong style="color:#34d399">🌿 Climate Accord (-15% emissions, +8% trade)</strong>' : ''}
               ${standing.carbonTariffActive ? ' · <strong style="color:#fb923c">🏭 Carbon Tariff Active</strong>' : ''}
@@ -4259,7 +4292,9 @@ export class ModalsController {
                                 : `Swap museum relics with ${esc(civ.name)} (${theirArts.length} held · 25🪙 envoy · 35+ Trust · +4 Trust)`;
                     return `<button type="button" class="${accordActive ? 'primary-btn' : 'secondary-btn'}" data-climate-accord="${civ.id}" ${accordDis ? 'disabled' : ''} title="${esc(accordTitle)}">🌿 ${accordLbl}</button>
                       <button type="button" class="${standing?.carbonTariffActive ? 'danger-action-btn' : 'secondary-btn'}" data-carbon-tariff="${civ.id}" title="${esc(tariffTitle)}"${tariffBlocked ? ' disabled' : ''}>🏭 ${tariffOn ? 'Lift Tariff' : 'Carbon Tariff'} (${tariffWorth})</button>
-                      <button type="button" class="secondary-btn" data-relic-swap="${civ.id}" ${swapDis ? 'disabled' : ''} title="${swapTitle}">🏺 ${swapCd > 0 ? `Relic Swap (${swapCd}t)` : `Relic Swap (25🪙 · ${theirArts.length})`}</button>`;
+                      <button type="button" class="secondary-btn" data-relic-swap="${civ.id}" ${swapDis ? 'disabled' : ''} title="${swapTitle}">🏺 ${swapCd > 0 ? `Relic Swap (${swapCd}t)` : `Relic Swap (25🪙 · ${theirArts.length})`}</button>
+                      <button type="button" class="${standing?.playerEmbargoActive ? 'danger-action-btn' : 'secondary-btn'}" data-player-embargo="${civ.id}" title="Explicit bilateral Trade Embargo (-65% route value, suspends new Trade Pacts)">⛔ ${standing?.playerEmbargoActive ? 'Lift Embargo' : 'Trade Embargo'}</button>
+                      <button type="button" class="${(standing?.tourismCampaignTicks ?? 0) > 0 ? 'primary-btn' : 'secondary-btn'}" data-tourism-campaign="${civ.id}" ${(standing?.tourismCampaignTicks ?? 0) > 0 || rel === 'war' ? 'disabled' : ''} title="Launch an 8-tick promotional push to win tourists from ${esc(civ.name)} (${TOURISM_CAMPAIGN_GOLD_COST}🪙 + ${TOURISM_CAMPAIGN_FAITH_COST}⚡)">📣 ${(standing?.tourismCampaignTicks ?? 0) > 0 ? `Campaign (${standing?.tourismCampaignTicks}t)` : `Tourism Push (${TOURISM_CAMPAIGN_GOLD_COST}🪙+${TOURISM_CAMPAIGN_FAITH_COST}⚡)`}</button>`;
                   })()}
                 </div>
                 <div class="diplo-row" style="margin-top:4px;">
@@ -4564,7 +4599,11 @@ export class ModalsController {
                       ? 'Reward: +140🪙, +55📚, +25⚡, +8t Street Festival & +16% Expo Charter'
                       : kind === 'cross_border_hsr'
                         ? 'Reward: +85🪙, +30📚, +10♥ Trust, +12% Transit Charter & lasting Corridor Trade boost'
-                        : 'Milestones: Orbital (+45🪙/+25📚) · Lunar (+70🪙/+40📚) · Station (+130🪙/+65📚)';
+                        : kind === 'clean_energy_grid'
+                          ? 'Reward: +120🪙, +45📚, +12♥ Trust, +14% Green Grid Charter & carbon reduction boost'
+                          : kind === 'continental_games'
+                            ? 'Reward: +160🪙, +45📚, +25⚡, +10t Street Festival & +18% Tourism Magnet boost'
+                            : 'Milestones: Orbital (+45🪙/+25📚) · Lunar (+70🪙/+40📚) · Station (+130🪙/+65📚)';
                   return `<div class="regional-card">
                     <strong>${def.icon} ${esc(def.title)}</strong>
                     <div class="insp-k">${esc(def.summary)}</div>
@@ -4791,6 +4830,36 @@ export class ModalsController {
         const res = state.toggleCarbonTariff(otherId);
         if (res.ok) {
           this.deps.onStateMutated(res.message, 'click');
+        } else if (this.deps.onUiFeedback) {
+          this.deps.onUiFeedback(res.message, 'alert');
+        } else {
+          this.deps.onStateMutated(res.message, 'click');
+        }
+        this.renderPantheon();
+      });
+    });
+
+    this.pantheonBody.querySelectorAll<HTMLButtonElement>('[data-player-embargo]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const otherId = Number(btn.dataset.playerEmbargo);
+        const res = state.togglePlayerTradeEmbargo(otherId);
+        if (res.ok) {
+          this.deps.onStateMutated(res.message, 'click');
+        } else if (this.deps.onUiFeedback) {
+          this.deps.onUiFeedback(res.message, 'alert');
+        } else {
+          this.deps.onStateMutated(res.message, 'click');
+        }
+        this.renderPantheon();
+      });
+    });
+
+    this.pantheonBody.querySelectorAll<HTMLButtonElement>('[data-tourism-campaign]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const otherId = Number(btn.dataset.tourismCampaign);
+        const res = state.launchTourismRivalryCampaign(otherId);
+        if (res.ok) {
+          this.deps.onStateMutated(res.message, 'blessing');
         } else if (this.deps.onUiFeedback) {
           this.deps.onUiFeedback(res.message, 'alert');
         } else {

@@ -26,6 +26,7 @@ import { isRoadPassable } from './maritime.ts';
 import { removeSkybridgesAt } from './cleanTech/skybridge.ts';
 import { getSeaLevelSurgeProfile } from './seaLevel.ts';
 import { hpVisualCrossed } from './war/damageBucket.ts';
+import { getCivStructureCounts } from './structureCensus.ts';
 
 export const DISASTER_GRACE_TICKS = 36;
 export const DISASTER_COOLDOWN_TICKS = 32;
@@ -255,6 +256,19 @@ export interface ActiveDisasterModifiers {
   trafficLoadBonus: number;
 }
 
+/** Counts completed Emergency Ops & Shelter hubs, Fire Aviation Bases, and Broadcast Towers for a civ. */
+export function countDisasterPrepBuildings(
+  ctx: Partial<Pick<WorldContext, 'tiles'>>,
+  civId: number
+): { emergencyOps: number; fireAviation: number; broadcastTowers: number } {
+  const counts = getCivStructureCounts(ctx, civId, 100);
+  return {
+    emergencyOps: counts.get('emergency_ops_center') ?? 0,
+    fireAviation: counts.get('fire_aviation_base') ?? 0,
+    broadcastTowers: counts.get('broadcast_tower') ?? 0,
+  };
+}
+
 const NEUTRAL_MODS: ActiveDisasterModifiers = {
   active: false,
   floodDamageMult: 1,
@@ -273,13 +287,18 @@ const NEUTRAL_MODS: ActiveDisasterModifiers = {
  * or when `disasters` crisis toggle is off.
  */
 export function getActiveDisasterModifiers(
-  ctx: Pick<WorldContext, 'activeDisaster' | 'crisisSettings'> & Partial<Pick<WorldContext, 'seaLevelCm'>>,
+  ctx: Pick<WorldContext, 'activeDisaster' | 'crisisSettings'> &
+    Partial<Pick<WorldContext, 'seaLevelCm' | 'tiles'>>,
   civId: number
 ): ActiveDisasterModifiers {
   if (!isCrisisEnabled(ctx, 'disasters')) return NEUTRAL_MODS;
   const d = ctx.activeDisaster;
   if (!d || d.targetCivId !== civId) return NEUTRAL_MODS;
   if (d.stage === 'warning') return NEUTRAL_MODS;
+
+  const prep = countDisasterPrepBuildings(ctx, civId);
+  const opsDmgMult = prep.emergencyOps >= 2 ? 0.45 : prep.emergencyOps === 1 ? 0.65 : 1.0;
+  const broadcastDmgMult = prep.broadcastTowers > 0 ? 0.85 : 1.0;
 
   const isRecovery = d.stage === 'recovery';
   const out: ActiveDisasterModifiers = {
@@ -293,7 +312,7 @@ export function getActiveDisasterModifiers(
     const surge = getSeaLevelSurgeProfile(ctx.seaLevelCm ?? 0);
     out.surgeMultiplier = surge.surgeMult;
     if (isRecovery) {
-      out.floodDamageMult = 0.25;
+      out.floodDamageMult = 0.25 * opsDmgMult;
       out.coastalIncomeMult = 0.92;
       return out;
     }
@@ -316,6 +335,8 @@ export function getActiveDisasterModifiers(
         out.coastalIncomeMult = 0.9;
         break;
     }
+    out.floodDamageMult = Number((out.floodDamageMult * opsDmgMult * broadcastDmgMult).toFixed(3));
+    if (prep.emergencyOps > 0) out.blockSubstationCascade = true;
     return out;
   }
 
@@ -345,6 +366,10 @@ export function getActiveDisasterModifiers(
         out.waterDemandMult = 1.15;
         out.healthDelta = -2;
         break;
+    }
+    if (prep.emergencyOps > 0) {
+      out.healthDelta += 2;
+      out.powerDemandMult = Number((out.powerDemandMult * 0.9).toFixed(3));
     }
     return out;
   }
@@ -377,6 +402,11 @@ export function getActiveDisasterModifiers(
         out.healthDelta = -3;
         break;
     }
+    if (prep.emergencyOps > 0) {
+      out.healthDelta += 2;
+      out.blockSubstationCascade = true;
+      out.trafficLoadBonus = Math.max(2, Math.round(out.trafficLoadBonus * 0.7));
+    }
     return out;
   }
 
@@ -406,6 +436,10 @@ export function getActiveDisasterModifiers(
       out.healthDelta = -3;
       break;
   }
+  if (prep.emergencyOps > 0) {
+    out.healthDelta += 2;
+    out.blockSubstationCascade = true;
+  }
   return out;
 }
 
@@ -434,9 +468,13 @@ function applyEarthquakeImpactTick(ctx: WorldContext, d: TelegraphedDisaster): v
   const tiles = ctx.tiles;
   const tick = ctx.totalTicks ?? 0;
   const seismicCode = Boolean(civ.ordinances.seismic_code);
+  const prep = countDisasterPrepBuildings(ctx, civ.id);
+  const opsMult = prep.emergencyOps >= 2 ? 0.45 : prep.emergencyOps === 1 ? 0.65 : 1.0;
+  const broadcastMult = prep.broadcastTowers > 0 ? 0.85 : 1.0;
+  const fireAviationMult = prep.fireAviation > 0 ? 0.55 : 1.0;
   const braceMult = d.chosenResponse === 'emergency_brace' ? 0.6 : 1.0;
   const codeMult = seismicCode ? 0.5 : 1.0;
-  const dmgMult = braceMult * codeMult;
+  const dmgMult = braceMult * codeMult * opsMult * broadcastMult;
 
   const radius = 10;
   const y0 = Math.max(0, d.center.y - radius);
@@ -479,7 +517,8 @@ function applyEarthquakeImpactTick(ctx: WorldContext, d: TelegraphedDisaster): v
         t.hp = Math.max(0, t.hp - baseDmg);
       }
 
-      const collapseChance = (seismicCode ? 0.4 : 1.0) * (d.chosenResponse === 'emergency_brace' ? 0.6 : 1.0);
+      const collapseChance =
+        (seismicCode ? 0.4 : 1.0) * (d.chosenResponse === 'emergency_brace' ? 0.6 : 1.0) * opsMult;
       if (t.hp <= 0) {
         if (disasterHashRoll(tick + 7, x * 31 + y) < collapseChance) {
           const sz = getMultiTileSize(t);
@@ -529,7 +568,7 @@ function applyEarthquakeImpactTick(ctx: WorldContext, d: TelegraphedDisaster): v
         !t.fireCoverage &&
         d.chosenResponse !== 'drop_cover_evacuate' &&
         (st === 'factory' || st === 'workshop' || st === 'warehouse' || st === 'market' || st === 'power_plant') &&
-        disasterHashRoll(tick + 19, x * 13 + y) < 0.22 * codeMult
+        disasterHashRoll(tick + 19, x * 13 + y) < 0.22 * codeMult * fireAviationMult
       ) {
         startIncident(ctx, 'fire', t, 1);
         firesStarted++;
@@ -576,14 +615,16 @@ export function startTelegraphedDisaster(
   const tick = ctx.totalTicks ?? 0;
   const def = DISASTER_DEFS[kind];
   const surge = kind === 'hurricane' ? getSeaLevelSurgeProfile(ctx.seaLevelCm ?? 0) : null;
+  const prep = countDisasterPrepBuildings(ctx, civ.id);
+  const warnTicks = DISASTER_WARNING_TICKS + (prep.broadcastTowers > 0 ? 1 : 0);
   const created: TelegraphedDisaster = {
     id: `disaster-${kind}-${tick}`,
     kind,
     stage: 'warning',
     targetCivId: civ.id,
     center: { x: center.x, y: center.y },
-    ticksRemainingInStage: DISASTER_WARNING_TICKS,
-    warningTicksTotal: DISASTER_WARNING_TICKS,
+    ticksRemainingInStage: warnTicks,
+    warningTicksTotal: warnTicks,
     impactTicksTotal: DISASTER_IMPACT_TICKS,
     recoveryTicksTotal: DISASTER_RECOVERY_TICKS,
     chosenResponse: 'none',

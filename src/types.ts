@@ -385,6 +385,30 @@ export type StructureType =
   // [feat-city-sim-wave2] (appended; never reorder PACKED_STRUCTURES)
   | 'mayors_statue'
   // [/feat-city-sim-wave2]
+  // [feat-endgame-and-building-packs] (appended; never reorder PACKED_STRUCTURES)
+  | 'neighborhood_clinic'
+  | 'medical_research_center'
+  | 'emergency_ops_center'
+  | 'fire_aviation_base'
+  | 'police_hq'
+  | 'ski_resort'
+  | 'thermal_spa'
+  | 'hilltop_observatory'
+  | 'broadcast_tower'
+  | 'embassy'
+  | 'convention_center'
+  | 'vineyard'
+  | 'orchard'
+  | 'fishery_cannery'
+  | 'vertical_farm'
+  | 'desalination_plant'
+  | 'tidal_surge_barrier'
+  | 'fusion_reactor'
+  | 'cinema'
+  | 'aquatics_center'
+  | 'public_bathhouse'
+  | 'botanical_conservatory'
+  // [/feat-endgame-and-building-packs]
   ;
 
 export type ToolId =
@@ -649,8 +673,32 @@ export type ToolId =
   | 'civ_homeless_shelter'
   // [/feat-city-sim-wave1]
   // [feat-city-sim-wave2]
-  | 'civ_mayors_statue';
+  | 'civ_mayors_statue'
   // [/feat-city-sim-wave2]
+  // [feat-endgame-and-building-packs]
+  | 'civ_neighborhood_clinic'
+  | 'civ_medical_research_center'
+  | 'civ_emergency_ops_center'
+  | 'civ_fire_aviation_base'
+  | 'civ_police_hq'
+  | 'civ_ski_resort'
+  | 'civ_thermal_spa'
+  | 'civ_hilltop_observatory'
+  | 'civ_broadcast_tower'
+  | 'civ_embassy'
+  | 'civ_convention_center'
+  | 'civ_vineyard'
+  | 'civ_orchard'
+  | 'civ_fishery_cannery'
+  | 'civ_vertical_farm'
+  | 'civ_desalination_plant'
+  | 'civ_tidal_surge_barrier'
+  | 'civ_fusion_reactor'
+  | 'civ_cinema'
+  | 'civ_aquatics_center'
+  | 'civ_public_bathhouse'
+  | 'civ_botanical_conservatory';
+  // [/feat-endgame-and-building-packs]
 
 /** What an AI civ's industry still lacks, from `computeIndustrialNeeds` (how many more of each to build). */
 export interface IndustrialNeeds {
@@ -1289,6 +1337,12 @@ export interface BilateralStanding {
   relicSwapCooldown?: number;
   /** (saved) Ticks remaining before signing a new Climate Accord after cancelling one. */
   climateAccordCooldown?: number;
+  /** (saved) Player-declared bilateral Trade Embargo cutting trade and tourism exchange. */
+  playerEmbargoActive?: boolean;
+  /** (derived) True when a living rival is actively contesting your tourism share. */
+  tourismRivalryActive?: boolean;
+  /** (saved) Remaining ticks on a targeted Tourism Rivalry promotional campaign. */
+  tourismCampaignTicks?: number;
 }
 
 export interface RegionalCompetitionProfile {
@@ -2184,7 +2238,10 @@ export type ScenarioId =
   | 'canal_venice_zero_car'
   | 'delta_renewable_megaport'
   | 'seismic_faultline'
-  | 'affordability_crisis';
+  | 'affordability_crisis'
+  | 'alpine_ski_boom'
+  | 'zero_car_transit_city'
+  | 'storm_surge_survival';
 
 export interface ScenarioObjective {
   id: string;
@@ -2700,6 +2757,8 @@ export interface CivEmissionsSummary {
   zeroCarbonGenerators: number;
   sequestrationSites: number;
   climateAccordActive: boolean;
+  shieldedCoastalTiles?: number;
+  vulnerableCoastalTiles?: number;
 }
 
 export interface SeaLevelReport {
@@ -2860,8 +2919,43 @@ export interface TelegraphedDisaster {
   summary?: string;
 }
 
-export type RegionalMegaprojectKind = 'worlds_fair_expo' | 'cross_border_hsr' | 'space_race';
+export type RegionalMegaprojectKind =
+  | 'worlds_fair_expo'
+  | 'cross_border_hsr'
+  | 'space_race'
+  | 'clean_energy_grid'
+  | 'continental_games';
 export type RegionalMegaprojectMode = 'cooperative' | 'contested';
+
+export type CivicSpectacleKind = 'worlds_fair' | 'city_games';
+export type CivicSpectacleStage = 'bid_prep' | 'buildout' | 'main_event' | 'legacy';
+
+/** (saved) Multi-stage endgame civic spectacle (World's Fair or City Games). */
+export interface ActiveCivicSpectacle {
+  id: string;
+  kind: CivicSpectacleKind;
+  title: string;
+  stage: CivicSpectacleStage;
+  stageTicksLeft: number;
+  stageTicksTotal: number;
+  startedTick: number;
+  startedPaceYear: number;
+  readinessScore: number;
+  investCount: number;
+  visitorsGenerated: number;
+  issues: CityEventIssue[];
+}
+
+/** (saved) Archive record of a completed World's Fair or City Games spectacle. */
+export interface CompletedCivicSpectacleRecord {
+  id: string;
+  kind: CivicSpectacleKind;
+  title: string;
+  completedPaceYear: number;
+  tier: 'bronze' | 'silver' | 'gold';
+  readinessScore: number;
+  visitorsTotal: number;
+}
 
 /** (saved) Shared or contested international megaproject giving diplomacy concrete cooperative and competitive goals. */
 export interface RegionalMegaproject {
@@ -3591,6 +3685,10 @@ export interface WorldSnapshot {
   timelapseFrames?: TimelapseFrame[];
   /** (saved) Global sea level rise in cm (0..150, sim/seaLevel.ts). */
   seaLevelCm?: number;
+  /** (saved) Active multi-stage World's Fair or City Games civic spectacle, if any. */
+  activeCivicSpectacle?: ActiveCivicSpectacle | null;
+  /** (saved) Completed World's Fair & City Games archive records. */
+  completedCivicSpectacles?: CompletedCivicSpectacleRecord[];
 }
 
 export interface UndergroundClearMask {
@@ -3748,6 +3846,10 @@ export interface WorldContext {
   timelapseFrames?: TimelapseFrame[];
   /** (saved) Global sea level rise in cm (0..150, sim/seaLevel.ts). */
   seaLevelCm?: number;
+  /** (saved) Active multi-stage World's Fair or City Games civic spectacle, if any. */
+  activeCivicSpectacle?: ActiveCivicSpectacle | null;
+  /** (saved) Completed World's Fair & City Games archive records. */
+  completedCivicSpectacles?: CompletedCivicSpectacleRecord[];
   /** Derived coastal sea-level telemetry (not saved; rebuilt per tick). */
   seaLevelReport?: SeaLevelReport;
   /** Derived City Pulse social feed cache (not saved). */

@@ -39,7 +39,7 @@ import { nightLightLevel } from './vehicleLights.ts';
 /* Constants & Shared Palette                                                                 */
 /* ========================================================================================== */
 
-export const AIRPORT_FLIGHT_CYCLE_SEC = 42.0;
+export const AIRPORT_FLIGHT_CYCLE_SEC = 72.0;
 export const CRUISE_SHIP_RENDER_SCALE = 1.75;
 export const TOUR_BUS_RENDER_SCALE = 1.35;
 export const TOUR_BUS_DEFAULT_HEX = 0xc42636;
@@ -703,7 +703,8 @@ export function sampleAirportFlightPhase(
   isWidebody: boolean,
   out?: AirportFlightSample
 ): AirportFlightSample {
-  const t = ((timeSec % AIRPORT_FLIGHT_CYCLE_SEC) + AIRPORT_FLIGHT_CYCLE_SEC) % AIRPORT_FLIGHT_CYCLE_SEC;
+  const cycT = ((timeSec % AIRPORT_FLIGHT_CYCLE_SEC) + AIRPORT_FLIGHT_CYCLE_SEC) % AIRPORT_FLIGHT_CYCLE_SEC;
+  const t = cycT * (42.0 / AIRPORT_FLIGHT_CYCLE_SEC);
   const runV = layout.runwayV;
   const apronV = layout.apronV;
   const halfU = layout.runwayHalfU;

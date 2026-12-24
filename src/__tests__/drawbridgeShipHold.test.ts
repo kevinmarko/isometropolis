@@ -118,7 +118,7 @@ describe('ships wait for a drawbridge to rise', () => {
     it(`keeps its bow out of the bridge until the leaves are up, then sails through (game speed ${speed}x)`, () => {
       const { world, ship, span } = channelWorld();
       publish(span, 0);
-      const { worstUnraised, furthest } = sail(world, span, ship, speed, 8);
+      const { worstUnraised, furthest } = sail(world, span, ship, speed, 12);
       expect(worstUnraised).toBeGreaterThan(32.5);
       expect(worstUnraised).toBeLessThan(BOW_LIMIT);
       expect(furthest).toBeGreaterThan(BX + 2);
@@ -135,7 +135,7 @@ describe('ships wait for a drawbridge to rise', () => {
     const { world, ship } = channelWorld();
     let waited = 0;
     let last = ship.x;
-    for (let i = 0; i < 8 * 60; i++) {
+    for (let i = 0; i < 12 * 60; i++) {
       stepUnitsRealtime(world, DT);
       if (ship.x === last && ship.x > 34) waited++;
       last = ship.x;
@@ -150,7 +150,7 @@ describe('ships wait for a drawbridge to rise', () => {
     publish(span, 0); // never changes again
     for (let i = 0; i < 4 * 60; i++) stepUnitsRealtime(world, DT);
     expect(ship.x).toBeLessThan(BOW_LIMIT);
-    for (let i = 0; i < (BRIDGE_HOLD_MAX_SEC + 3) * 60; i++) stepUnitsRealtime(world, DT);
+    for (let i = 0; i < (BRIDGE_HOLD_MAX_SEC + 6) * 60; i++) stepUnitsRealtime(world, DT);
     expect(ship.x).toBeGreaterThan(BX + 2);
   });
 
@@ -160,7 +160,7 @@ describe('ships wait for a drawbridge to rise', () => {
     for (let i = 0; i < 4 * 60; i++) stepUnitsRealtime(world, DT);
     const heldAt = ship.x;
     for (const t of span) t.structure = 'none';
-    for (let i = 0; i < 60; i++) stepUnitsRealtime(world, DT);
+    for (let i = 0; i < 180; i++) stepUnitsRealtime(world, DT);
     expect(ship.x).toBeGreaterThan(heldAt + 2);
     expect(span.some((t) => t.drawbridgeOpen)).toBe(false);
   });

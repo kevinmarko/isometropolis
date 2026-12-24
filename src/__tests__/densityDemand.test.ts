@@ -305,7 +305,7 @@ describe('painted density is a ceiling; demand picks the tier', () => {
     expect(kinds.has('house') || kinds.has('townhouse') || kinds.has('villa')).toBe(true);
     const tiers = new Set(built.map((s) => getStructureDensityTier(s)));
     expect(tiers.size).toBeGreaterThanOrEqual(2);
-  });
+  }, 60_000);
 
   it('a tier-I zone never builds above I, even in a rich neighbourhood', () => {
     const { world, ox, oy } = strip(7002, 1, true);
@@ -365,7 +365,7 @@ describe('painted density is a ceiling; demand picks the tier', () => {
       prev = now;
     }
     expect(changes).toBeLessThanOrEqual(6);
-  });
+  }, 60_000);
 
   it('the same seed gives the same mix of buildings', () => {
     const a = strip(7008, 3, true);
@@ -373,7 +373,7 @@ describe('painted density is a ceiling; demand picks the tier', () => {
     runTicks(a.world, 20);
     runTicks(b.world, 20);
     expect(builtStructures(a.world, a.ox, a.oy)).toEqual(builtStructures(b.world, b.ox, b.oy));
-  });
+  }, 60_000);
 
   it('the city-wide tier mix counts finished buildings by tier and zone', () => {
     const { world } = strip(7009, 3, false);
