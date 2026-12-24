@@ -341,6 +341,7 @@ import {
 } from './envoysAndCharters.ts';
 import { SCENARIO_DEFS, evaluateScenarioProgress, initScenarioOnWorld } from './scenarios.ts';
 import { evaluateOrdinanceDilemma } from './councilOrdinances.ts';
+import { isCouncilBusy } from './councilQueue.ts';
 import {
   applyTerraformTool,
   terraformKeepReason,
@@ -1764,6 +1765,13 @@ export class WorldState implements WorldContext {
     this.addChronicle(msg, 'good', chosen.capital ?? undefined);
     this.newsFeed = generateCityHeadlines(this);
     return { ok: true, message: msg };
+  }
+
+  /** Ask a new council question, ahead of any pledge offer the player has left for later. */
+  private raiseCouncilQuestion(question: CivicDilemma): void {
+    const offer = this.pendingDilemmas.findIndex((d) => !isCouncilBusy(d));
+    this.pendingDilemmas.splice(offer < 0 ? this.pendingDilemmas.length : offer, 0, question);
+    this.activeDilemma = this.pendingDilemmas[0] ?? null;
   }
 
   public resolveCivicDilemma(dilemmaId: string, choiceId: string): boolean {
@@ -5472,15 +5480,17 @@ export class WorldState implements WorldContext {
 
   /**
    * Reverse the last edit only: what it built, removed or spent. Sim time and everything else keep running. A step that
-   * would now lose burials or copy a traded relic is refused with `reason` and dropped, so it blocks nothing older.
+   * would now lose burials or copy a traded relic is refused with `reason` and stays where it is: an older step would
+   * write over whatever this one built, and a second press must not quietly take something else.
    */
   public undo(): { restored: boolean; label?: string; reason?: string } {
     this.finishWorldTick(); // never record or edit a world whose macro tick is half done
+    const top = this.undoStack[this.undoStack.length - 1];
+    const reason = top?.patch ? editPatchRefusal(this, top.patch, 'before') : null;
+    if (reason) return { restored: false, label: top.label, reason };
     const entry = this.undoStack.pop();
     if (!entry) return { restored: false };
     if (entry.patch) {
-      const reason = editPatchRefusal(this, entry.patch, 'before');
-      if (reason) return { restored: false, label: entry.label, reason };
       this.applyHistoryPatch(entry.patch, 'before');
       if (entry.draftBefore) this.draftPlan = cloneDraftPlan(entry.draftBefore);
       this.redoStack.push(entry);
@@ -5494,11 +5504,12 @@ export class WorldState implements WorldContext {
 
   public redo(): { restored: boolean; label?: string; reason?: string } {
     this.finishWorldTick(); // never record or edit a world whose macro tick is half done
+    const top = this.redoStack[this.redoStack.length - 1];
+    const reason = top?.patch ? editPatchRefusal(this, top.patch, 'after') : null;
+    if (reason) return { restored: false, label: top.label, reason };
     const entry = this.redoStack.pop();
     if (!entry) return { restored: false };
     if (entry.patch) {
-      const reason = editPatchRefusal(this, entry.patch, 'after');
-      if (reason) return { restored: false, label: entry.label, reason };
       this.applyHistoryPatch(entry.patch, 'after');
       if (entry.draftAfter) this.draftPlan = cloneDraftPlan(entry.draftAfter);
       this.undoStack.push(entry);
@@ -6020,7 +6031,7 @@ export class WorldState implements WorldContext {
     if (!this.pendingPetition && chosenNow.isAlive && this.totalTicks % 10 === 0) {
       this.pendingPetition = generateAdvisorPetition(this);
     }
-    if (!this.activeDilemma && chosenNow.isAlive) {
+    if (!isCouncilBusy(this.activeDilemma) && chosenNow.isAlive) {
       const nextDilemma = evaluateMilestoneDilemma(
         this,
         chosenNow,
@@ -6028,8 +6039,7 @@ export class WorldState implements WorldContext {
         this.resolvedDilemmaIds
       );
       if (nextDilemma) {
-        this.pendingDilemmas.push(nextDilemma);
-        this.activeDilemma = this.pendingDilemmas[0] ?? null;
+        this.raiseCouncilQuestion(nextDilemma);
         this.addChronicle(
           `📜 CIVIC DILEMMA: ${nextDilemma.title} awaits your decision!`,
           'info',
@@ -6038,7 +6048,7 @@ export class WorldState implements WorldContext {
       } else if (
         this.totalTicks >= 8 &&
         (chosenNow.crisisCooldown ?? 0) <= 0 &&
-        this.pendingDilemmas.length === 0
+        !this.pendingDilemmas.some(isCouncilBusy)
       ) {
         const crisis = evaluateReactiveCouncilCrisis(
           this,
@@ -6046,8 +6056,7 @@ export class WorldState implements WorldContext {
           systemsByCiv.get(chosenNow.id)
         );
         if (crisis) {
-          this.pendingDilemmas.push(crisis);
-          this.activeDilemma = this.pendingDilemmas[0] ?? null;
+          this.raiseCouncilQuestion(crisis);
           this.addChronicle(
             `🏛️ COUNCIL CRISIS: ${crisis.title} demands immediate action!`,
             crisis.severity === 'urgent' ? 'urgent' : 'warn',
@@ -6057,11 +6066,10 @@ export class WorldState implements WorldContext {
       }
     }
 
-    if (!this.activeDilemma && chosenNow.isAlive) {
+    if (!isCouncilBusy(this.activeDilemma) && chosenNow.isAlive) {
       const ordinanceQuestion = evaluateOrdinanceDilemma(this, chosenNow, systemsByCiv.get(chosenNow.id));
       if (ordinanceQuestion) {
-        this.pendingDilemmas.push(ordinanceQuestion);
-        this.activeDilemma = this.pendingDilemmas[0] ?? null;
+        this.raiseCouncilQuestion(ordinanceQuestion);
         this.addChronicle(
           `🏛️ MAYOR'S COUNCIL: ${ordinanceQuestion.title} awaits your vote!`,
           'info',

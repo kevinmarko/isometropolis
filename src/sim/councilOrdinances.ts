@@ -12,6 +12,7 @@
  */
 import type { CitySystemsReport } from './citySystems.ts';
 import { ORDINANCE_DEFS } from './citySystems.ts';
+import { isCouncilBusy } from './councilQueue.ts';
 import type { CityOrdinanceId, CivicDilemma, Civilization, WorldContext } from '../types.ts';
 
 /** The ordinances the Council raises on its own. (The older five stay a City Hall switch only.) */
@@ -96,7 +97,7 @@ export function evaluateOrdinanceDilemma(
   civ: Civilization,
   sys: CitySystemsReport | undefined
 ): CivicDilemma | null {
-  if (!civ.isAlive || ctx.activeDilemma || ctx.totalTicks % 12 !== 0) return null;
+  if (!civ.isAlive || isCouncilBusy(ctx.activeDilemma) || ctx.totalTicks % 12 !== 0) return null;
   if (civ.population < ORDINANCE_MIN_POP) return null;
   // A scenario's opening year is for getting going, not for ballot questions.
   const sc = ctx.activeScenario;

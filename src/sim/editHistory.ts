@@ -803,7 +803,11 @@ function cemeteryLossReason(tiles: Tile[][], t: Tile, vals: Record<string, unkno
     ('structure' in vals && vals.structure !== 'cemetery') ||
     ('multiTileOrigin' in vals && !sameValue(vals.multiTileOrigin, t.multiTileOrigin)) ||
     ('cemeteryUsed' in vals && Number(vals.cemeteryUsed ?? 0) < (t.cemeteryUsed ?? 0));
-  if (replaced) return cemeteryKeepReason(tiles, t);
+  if (replaced) {
+    const kept = cemeteryKeepReason(tiles, t);
+    // Consecrating would not free an Undo or Redo step, so only the move is worth suggesting here.
+    return kept?.startsWith('This cemetery') ? 'This cemetery holds burials. Move them to a Crematorium (Age III) first.' : kept;
+  }
   if (typeof vals.level === 'number' && (t.cemeteryUsed ?? 0) > cemeteryLotCapacity({ level: vals.level as Tile['level'] })) {
     return 'This cemetery holds more burials than the smaller one could take.';
   }

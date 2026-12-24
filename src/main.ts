@@ -2149,7 +2149,7 @@ function setSpeed(speed: 0 | 1 | 2 | 4): void {
   sound.playClick();
 }
 
-/** An Undo or Redo step the world no longer allows: say why, and drop it from the buttons. */
+/** An Undo or Redo step the world does not allow right now: say why. The step stays on its button. */
 function refuseHistoryStep(message: string): void {
   hud.syncHistoryButtons(state);
   hud.announceFailure(message);

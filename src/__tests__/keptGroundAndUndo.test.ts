@@ -180,8 +180,30 @@ describe('Undo and Redo keep a cemetery that has burials', () => {
     expect(w.tiles[45][45].structure).toBe('cemetery');
     expect(main.cemeteryUsed).toBe(5);
     expect(civ.gold).toBe(gold);
-    // The refused step is gone, so it cannot block the steps before it.
-    expect(w.canUndo()).toBe(false);
+  });
+
+  it('keeps the refused step, so a second Undo cannot reach past it and take an older building', () => {
+    const w = arena();
+    w.infiniteMana = true;
+    place(w, 'house', 40, 40);
+    w.applyToolToTiles('civ_house', [{ x: 50, y: 50 }]);
+    const main = buildCemetery(w, 44, 44);
+    main.cemeteryUsed = 5;
+    expect(w.undo().restored).toBe(false);
+    const again = w.undo();
+    expect([again.restored, again.label]).toEqual([false, w.peekUndoLabel()]);
+    expect(w.tiles[50][50].structure).toBe('house');
+    expect(main.structure).toBe('cemetery');
+  });
+
+  it('undoes the step after all once the burials have been moved out', () => {
+    const w = arena();
+    const main = buildCemetery(w, 44, 44);
+    main.cemeteryUsed = 5;
+    expect(w.undo().restored).toBe(false);
+    main.cemeteryUsed = 0; // a Crematorium took them
+    expect(w.undo().restored).toBe(true);
+    expect(main.structure).toBe('none');
   });
 
   it('refuses to undo the placement of one since consecrated', () => {
@@ -197,13 +219,16 @@ describe('Undo and Redo keep a cemetery that has burials', () => {
     w.infiniteMana = true;
     place(w, 'house', 44, 44);
     w.applyToolToTiles('smite_clear', [{ x: 44, y: 44 }]);
-    const main = buildCemetery(w, 44, 44);
+    // Built on the cleared lot by the town itself, so no Undo step of its own stands in front of the demolition.
+    placeAiStructure(w, w.getChosenCiv(), w.tiles[44][44], 'cemetery', { link: false });
+    const main = w.tiles[44][44];
+    main.buildProgress = 100;
     main.cemeteryUsed = 5;
-    expect(w.undo().restored).toBe(false); // the placement
     const res = w.undo(); // the demolition, which would bring the house back
     expect(res.restored).toBe(false);
     expect(res.reason).toMatch(/holds burials/);
     expect(main.structure).toBe('cemetery');
+    expect(w.canUndo()).toBe(true);
   });
 
   it('refuses to redo a demolition once the restored cemetery has burials', () => {
@@ -216,6 +241,7 @@ describe('Undo and Redo keep a cemetery that has burials', () => {
     expect(res.restored).toBe(false);
     expect(res.reason).toMatch(/holds burials/);
     expect(cells[0].structure).toBe('cemetery');
+    expect(w.canRedo()).toBe(true);
   });
 
   it('undoing an empty one leaves no burial record on the ground', () => {

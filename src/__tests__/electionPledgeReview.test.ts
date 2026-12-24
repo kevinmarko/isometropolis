@@ -284,3 +284,18 @@ describe('answering a pledge', () => {
     expect(challengerStandDownHint(t.civ)).toContain('55% (now 50%)');
   });
 });
+
+describe('a pledge offer left for later', () => {
+  it('does not hold back the council, which asks its own question and then comes back to the offer', () => {
+    const t = town();
+    const parked = offer(t.w);
+    t.civ.era = 2;
+    t.w.resolvedDilemmaIds = [];
+    t.w.stepWorldTick();
+    expect(t.w.activeDilemma?.id).toBe('worlds_fair');
+    expect(t.w.pendingDilemmas.map((d) => d.id)).toEqual(['worlds_fair', parked.id]);
+
+    expect(t.w.resolveCivicDilemma('worlds_fair', 'trade_expo')).toBe(true);
+    expect(t.w.activeDilemma?.id).toBe(parked.id);
+  });
+});
