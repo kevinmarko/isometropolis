@@ -2063,8 +2063,13 @@ function emitPlantRoom(f: Frame, r: number[], y: number, o: RoofClutterOpts, see
   const ph = 0.052 + hash01(seed, 45, 6) * 0.02;
   const wall = o.wall ?? P.concrete[0];
   if (far) {
-    // zoomed out the plant room is a pixel or two: one raised patch, the same economy as the other roof items
-    f.flat(s, r[0], r[1], r[2], r[3], y + 0.012, shade(wall, 0.96));
+    // zoomed out the plant room is a pixel or two, so no louvres, lip or fan. Keep its mass and the tallest thing on it (the
+    // mast, or the tank on an older roof) as plain boxes: the near mast stands up to ~0.1 above the coping, and a far LOD
+    // that drops it makes the skyline sink when you zoom out (the skyline-crown tests allow at most 0.09).
+    f.box(s, cu, y, cv, pw, ph, pd, wall, { top: shade(wall, 0.96) });
+    const tank = !!o.tank && era <= 4;
+    const tw = tank ? 0.05 : 0.012;
+    f.box(s, tank ? cu : cu + pw * 0.22, y + ph + 0.004, tank ? cv : cv + pd * 0.12, tw, tank ? 0.1 : 0.074, tw, tank ? P.wood : P.steel);
     return;
   }
   const lip = 0.007;

@@ -150,4 +150,34 @@ describe('building fabric art pass', () => {
       expect(slivers(b.s.lodFar!), `setbacks=${setbacks}: none in the far LOD`).toBe(0);
     }
   });
+
+  it('plant room: the far LOD keeps the mast or tank, so the skyline does not sink when zoomed out', () => {
+    const mkLod = (): GeoBatch => {
+      const b = new GeoBatch();
+      b.lodNear = new GeoBatch();
+      b.lodFar = new GeoBatch();
+      return b;
+    };
+    // highest vertex of what is drawn at one zoom: the core batch plus that LOD's child
+    const topAt = (b: Bats, lod: 'lodNear' | 'lodFar'): number => {
+      let m = 0;
+      for (const bat of arr(b)) {
+        for (const g of [bat, bat[lod]!]) for (let i = 1; i < g.pos.length; i += 3) m = Math.max(m, g.pos[i]);
+      }
+      return m;
+    };
+    const base = { style: 'glass', use: 'office', lit: 0.75, boarded: false, wall: rgb('#c9c3b4') } as const;
+    let roofsWithMast = 0;
+    for (const [era, tank] of [[4, false], [3, true]] as const) {
+      for (let seed = 1; seed <= 24; seed++) {
+        const b = { s: mkLod(), e: mkLod(), g: mkLod(), m: mkLod() };
+        roofClutter(new Frame(b, 5.5, 5.5, 0, seed % 4), -0.45, -0.45, 0.45, 0.45, 0.3, seed, { ...base, era, tank, floors: 12 });
+        const near = topAt(b, 'lodNear'), far = topAt(b, 'lodFar');
+        // the skyline-crown tests (nycSubwayBridgesStyles) allow the far LOD to be at most 0.09 lower than the near one
+        expect(far, `era=${era} tank=${tank} seed=${seed}: far top ${far.toFixed(3)} vs near ${near.toFixed(3)}`).toBeGreaterThanOrEqual(near - 0.09);
+        if (near > 0.3 + 0.1) roofsWithMast++;
+      }
+    }
+    expect(roofsWithMast, 'some roofs stand a mast or tank clear of the coping').toBeGreaterThan(0);
+  });
 });
