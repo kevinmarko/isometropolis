@@ -6217,4 +6217,212 @@ dialog.cmd-palette-dialog::backdrop {
   margin: 0 1px;
 }
 
+/* Map Seed Share Codes inside Map Generator Studio */
+.map-gen-share-field,
+.map-gen-paste-field {
+  flex: 1 1 230px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.map-gen-share-field label,
+.map-gen-paste-field label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.map-gen-share-controls {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.map-gen-share-controls input {
+  min-block-size: 32px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  letter-spacing: 0.03em;
+}
+
+.map-gen-share-code-out {
+  color: #fde68a;
+  background: rgba(15, 23, 42, 0.9);
+  border-color: rgba(245, 196, 81, 0.4);
+  cursor: text;
+}
+
+.map-gen-share-feedback {
+  min-height: 15px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.map-gen-share-feedback[data-tone='ok'] {
+  color: #6ee7b7;
+}
+
+.map-gen-share-feedback[data-tone='error'] {
+  color: #fca5a5;
+}
+
+.map-gen-sculpt-btn {
+  min-block-size: 36px;
+  padding: 7px 14px;
+  font-size: 12.5px;
+  font-weight: 600;
+  border-color: rgba(56, 189, 248, 0.45);
+  color: #bae6fd;
+}
+
+.map-gen-sculpt-btn:hover {
+  border-color: rgba(56, 189, 248, 0.8);
+  background: rgba(14, 116, 144, 0.25);
+}
+
+/* Year 0 Pre-Game Sculpt Mode floating toolbar (#sculpt-mode-bar) */
+.sculpt-mode-bar {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 42;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(1040px, calc(100% - 24px));
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(245, 196, 81, 0.45);
+  background: linear-gradient(180deg, rgba(16, 23, 38, 0.95), rgba(11, 16, 28, 0.94));
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(10px);
+  color: var(--text-main);
+  pointer-events: auto;
+}
+
+.sculpt-mode-bar[hidden] {
+  display: none;
+}
+
+.sculpt-bar-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.sculpt-bar-title-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.sculpt-year0-badge {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(245, 196, 81, 0.2);
+  border: 1px solid rgba(245, 196, 81, 0.6);
+  color: #fde68a;
+}
+
+.sculpt-brush-hint {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.sculpt-bar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.sculpt-share-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  color: #fde68a;
+  border-color: rgba(245, 196, 81, 0.4);
+  background: rgba(15, 23, 42, 0.85);
+}
+
+.sculpt-share-pill code {
+  font-family: inherit;
+  font-size: inherit;
+}
+
+.sculpt-commit-btn {
+  min-block-size: 30px;
+  padding: 5px 14px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.sculpt-bar-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.sculpt-brush-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.sculpt-group-lbl {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  margin-right: 2px;
+}
+
+.sculpt-brush-btn[aria-pressed='true'] {
+  border-color: #f5c451;
+  background: rgba(245, 196, 81, 0.22);
+  color: #fef3c7;
+  box-shadow: 0 0 0 1px rgba(245, 196, 81, 0.35);
+}
+
+.sculpt-size-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  font-size: 11.5px;
+}
+
+.sculpt-size-control input[type='range'] {
+  width: 82px;
+  accent-color: #f5c451;
+  cursor: pointer;
+}
+
+.sculpt-size-control output {
+  min-width: 14px;
+  text-align: center;
+  font-weight: 700;
+  color: #fde68a;
+  font-variant-numeric: tabular-nums;
+}
+
+body.photo-mode #sculpt-mode-bar {
+  display: none;
+}
+
 
