@@ -10,7 +10,7 @@ import { RESIDENTIAL_EXPANSION_VARIANTS } from '../render3d/buildings/residentia
 import { COMMERCIAL_INDUSTRIAL_VARIANTS } from '../render3d/buildings/commercialIndustrialVariants.ts';
 import { CIVIC_STYLE_VARIANTS } from '../render3d/buildings/civicStyleCatalog.ts';
 import { WORLD_STYLE_BUILDERS, WORLD_STYLE_THEMES } from '../render3d/buildings/worldStyles.ts';
-import { LATE_HOME_CYCLE, lateHomeKind } from '../sim/civAi.ts';
+import { LATE_HOME_CYCLE, LATE_HOME_MIN_RESIDENTS, lateHomeKind } from '../sim/civAi.ts';
 import { drawAt } from './helpers/catalogDraw.ts';
 
 const ERAS = [1, 2, 3, 4, 5];
@@ -167,10 +167,15 @@ describe('the city mix', () => {
 });
 
 describe('late-age home building', () => {
-  it('builds all four kinds of home in turn, mostly apartments', () => {
-    const built = Array.from({ length: LATE_HOME_CYCLE.length }, (_, i) => lateHomeKind(i, 0));
+  it('builds all four kinds of home in turn in a big city, mostly apartments', () => {
+    const built = Array.from({ length: LATE_HOME_CYCLE.length }, (_, i) => lateHomeKind(i, 0, LATE_HOME_MIN_RESIDENTS));
     expect(new Set(built)).toEqual(new Set(HOMES));
     expect(built.filter((k) => k === 'apartment').length / built.length).toBeCloseTo(0.7, 5);
-    expect(lateHomeKind(0, 2)).toBe(LATE_HOME_CYCLE[2]);
+    expect(lateHomeKind(0, 2, LATE_HOME_MIN_RESIDENTS)).toBe(LATE_HOME_CYCLE[2]);
+  });
+
+  it('keeps to apartments until the city is big, so a young city still grows', () => {
+    const young = Array.from({ length: LATE_HOME_CYCLE.length }, (_, i) => lateHomeKind(i, 0, LATE_HOME_MIN_RESIDENTS - 1));
+    expect(new Set(young)).toEqual(new Set(['apartment']));
   });
 });

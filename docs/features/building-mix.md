@@ -45,26 +45,15 @@ Adding a design to any catalog needs no share or order change: it joins the pool
 
 ## Late-stage homes (`LATE_HOME_CYCLE`, `src/sim/civAi.ts`)
 
-Late-stage cities build homes in a fixed turn of ten: seven apartments, one townhouse, one villa, one cottage. This goes
-for computer-run cities and for the player's auto-build. It does not touch anything already built.
+Once a late-stage city has 4,000 people (`LATE_HOME_MIN_RESIDENTS`) it builds homes in a turn of ten: seven apartments,
+one townhouse, one villa, one cottage. Below that it builds apartments only. This goes for computer-run cities and for
+the player's auto-build. It does not touch anything already built. The player chose to add the smaller homes
+(2026-12-24).
 
-City size is limited by buildable land, so smaller homes mean smaller cities. Measured with four seeds at 750 ticks, the
-population of all civs ended 30%, 31% and 25% smaller in three and 7% bigger in one: about 20% smaller on average. The
-player chose this trade for the variety (2026-12-24).
-
-## In a grown city
-
-One test city (seed 2026) after 1,200 ticks, before and after this change:
-
-| | before | after |
-|---|---|---|
-| buildings | 2,702 | 2,732 |
-| different looks on screen | 430 | 822 |
-| most repeated apartment block | 120 lots | under 30 lots |
-| apartments | 1,733 | 1,208 |
-| neighbouring lots of the same type | 50% | 26% |
-| neighbouring lots that look identical | 2.5% | 1.2% |
-| population of the player's civ | 5,717 | 4,031 |
+Why the mix waits for a big city: city size is limited by buildable land, so smaller homes mean fewer people. With the
+mix starting at once, under the current economy rules, two growth tests in `aiGrowth.test.ts` failed: rivals had founded
+two towns instead of three after 200 ticks, and the player's city averaged 2,511 people against a floor of 2,877 after
+300 ticks. Starting at 4,000 people passes both unchanged.
 
 ## Effects on existing cities
 

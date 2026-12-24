@@ -6710,14 +6710,23 @@ const AI_HOME_KINDS: readonly StructureType[] = ['house', 'townhouse', 'villa', 
 /**
  * The homes a late-age city builds, in turn: mostly high-rises, with rowhouses, villas and cottages between them, so a
  * district does not fill with one kind of building and every home catalog keeps showing. Smaller homes hold fewer
- * people, so apartments keep 7 places in 10 (docs/features/building-mix.md has the measured effect on growth).
+ * people and city size is limited by land, so apartments keep 7 places in 10 and the mix only starts once a city is
+ * big (`LATE_HOME_MIN_RESIDENTS`): a young city still needs its high-rises to grow and to found new towns
+ * (docs/features/building-mix.md has the measured effect).
  */
 export const LATE_HOME_CYCLE: readonly StructureType[] = [
   'apartment', 'apartment', 'townhouse', 'apartment', 'apartment', 'villa', 'apartment', 'house', 'apartment', 'apartment',
 ];
 
-/** The next home of a late-age city that has `homes` of them (built or planned); `offset` sets civs out of step. */
-export function lateHomeKind(homes: number, offset: number): StructureType {
+/** Residents a late-age city needs before it mixes smaller homes in among its apartments. */
+export const LATE_HOME_MIN_RESIDENTS = 4000;
+
+/**
+ * The next home of a late-age city with `residents` people and `homes` homes (built or planned); `offset` sets civs out
+ * of step.
+ */
+export function lateHomeKind(homes: number, offset: number, residents: number): StructureType {
+  if (residents < LATE_HOME_MIN_RESIDENTS) return 'apartment';
   return LATE_HOME_CYCLE[(Math.floor(homes) + offset) % LATE_HOME_CYCLE.length];
 }
 
@@ -6770,7 +6779,8 @@ export function chooseAiBuild(
   // [/review-fix]
   const lateHome = lateHomeKind(
     stat.houses + stat.townhouses + stat.villas + stat.apartments + (pend.house ?? 0) + (pend.townhouse ?? 0) + (pend.villa ?? 0) + (pend.apartment ?? 0),
-    civ.id
+    civ.id,
+    pop
   );
   const housingKind: StructureType =
     isLateKingdoms(civ) && (cpu || civ.stone >= 22) ? lateHome : era >= 2 ? 'townhouse' : 'house';
