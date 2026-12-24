@@ -183,6 +183,17 @@ export function chordIsRunnable(mode: TransitMode, tiles: Tile[][], p: Coord, q:
   return true;
 }
 
+/**
+ * True when a metro line's path uses a portal, so its trains come up onto surface or elevated track. A plain tunnel
+ * that merely passes beneath a surface rail tile stays underground (no ghost cars riding the track above it).
+ */
+export function metroComesUp(line: Pick<TransitLine, 'path'>, tiles: Tile[][]): boolean {
+  const path = line.path;
+  if (!path) return false;
+  for (let i = 0; i < path.length; i++) if (tiles[path[i].y]?.[path[i].x]?.structure === 'transit_portal') return true;
+  return false;
+}
+
 export interface PlannedRoute {
   /** Contiguous tile path the vehicles run on. */
   pts: Coord[];

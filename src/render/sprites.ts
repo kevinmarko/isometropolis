@@ -74,7 +74,7 @@ import {
   unrotateTileIndex,
   viewStepToWorldDelta,
 } from './isoMath.ts';
-import { drawRouteQueryOverlay } from './routeQuery.ts';
+import { drawRouteQueryOverlay, type RouteQueryView } from './routeQuery.ts';
 import { getUtilityLayer, utilityLayerTint, utilityTintCss } from './utilityOverlay.ts';
 import { fmtResidents, forecastText, getServiceOverlayKind, serviceOverlayTint, tintToCss } from './serviceOverlay.ts';
 import { forecastServiceStation, getStationLoad, type StationLoad } from '../sim/serviceCapacity.ts';
@@ -110,8 +110,13 @@ export interface RenderInteractionState {
   activeTool: ToolId;
   overlay: OverlayMode;
   timeSec: number;
+  /** The clock X-Ray trains run on, which stops while the game is paused (default `timeSec`). */
+  vehicleTimeSec?: number;
   gridMode?: SurveyGridMode;
   routeQueryActive?: boolean;
+  routeQueryView?: RouteQueryView;
+  /** A hovered lot whose arcs stay up while the pointer is off the map (`RouteHover`). */
+  routeKeptLot?: Coord | null;
   selectedUnitIds?: ReadonlySet<number>;
   selectionScreenRect?: { x0: number; y0: number; x1: number; y1: number } | null;
   showProblemBadges?: boolean;
@@ -1383,7 +1388,7 @@ export function renderWorld(
       bounds,
       vw,
       vh,
-      interaction.timeSec,
+      interaction.vehicleTimeSec ?? interaction.timeSec,
       interaction.undergroundFilters ?? { water: true, subway: true, tunnels: true }
     );
     const zUg = cam.zoom;
@@ -1574,20 +1579,27 @@ export function renderWorld(
         const text = costParts.length > 0 ? `${interaction.previewLabel} · ${costParts.join(' ')}` : interaction.previewLabel;
         ctx.save();
         ctx.font = '600 11px system-ui, -apple-system, sans-serif';
-        const tw = ctx.measureText(text).width;
+        // The surface card's second warning line (a ruin's relic), for what is placed from down here
+        const warning = d?.warning ?? '';
+        const tw = Math.max(ctx.measureText(text).width, warning ? ctx.measureText(warning).width : 0);
+        const boxH = warning ? 36 : 20;
         const bx = clamp(sp.x - tw * 0.5 - 8, 8, Math.max(8, vw - tw - 24));
-        const by = clamp(sp.y + depthOffset - 26, 8, Math.max(8, vh - 30));
+        const by = clamp(sp.y + depthOffset - 6 - boxH, 8, Math.max(8, vh - 10 - boxH));
         ctx.fillStyle = toolUg === 'smite_clear' ? 'rgba(69, 10, 10, 0.90)' : 'rgba(15, 23, 42, 0.90)';
         ctx.strokeStyle = toolUg === 'smite_clear' ? '#f87171' : '#38bdf8';
         ctx.lineWidth = 1.1;
         ctx.beginPath();
-        ctx.roundRect(bx, by, tw + 16, 20, 6);
+        ctx.roundRect(bx, by, tw + 16, boxH, 6);
         ctx.fill();
         ctx.stroke();
         ctx.fillStyle = '#f8fafc';
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
         ctx.fillText(text, bx + 8, by + 10);
+        if (warning) {
+          ctx.fillStyle = '#fdba74';
+          ctx.fillText(warning, bx + 8, by + 26);
+        }
         ctx.restore();
       }
     }
@@ -2861,9 +2873,9 @@ export function renderWorld(
 
   // Route Query Overlay (Commute, Retail, Freight & Transit Arcs)
   if (!pmClean && interaction.routeQueryActive) {
-    const queryCoord = interaction.selectedTile ?? interaction.hoverTile;
+    const queryCoord = interaction.selectedTile ?? interaction.hoverTile ?? interaction.routeKeptLot;
     if (queryCoord) {
-      drawRouteQueryOverlay(ctx, state, cam, vw, vh, queryCoord, interaction.timeSec);
+      drawRouteQueryOverlay(ctx, state, cam, vw, vh, queryCoord, interaction.timeSec, interaction.routeQueryView);
     }
   }
 
@@ -2999,11 +3011,15 @@ export function renderWorld(
       ctx.font = '500 11px Inter, sans-serif';
       const drawLine2 = line2 ? fitText(line2) : '';
       const w2 = drawLine2 ? ctx.measureText(drawLine2).width : 0;
+      // A third line for a cost the price does not show, such as losing a ruin's relic
+      const drawWarn = interaction.activeTool !== 'command_units' && previewDetails?.warning ? fitText(previewDetails.warning) : '';
+      const w3 = drawWarn ? ctx.measureText(drawWarn).width : 0;
       const padX = 10;
-      const tw = Math.max(w1, w2) + padX * 2;
-      const boxH = drawLine2 ? 38 : 22;
+      const tw = Math.max(w1, w2, w3) + padX * 2;
+      const warnH = drawWarn ? 16 : 0;
+      const boxH = (drawLine2 ? 38 : 22) + warnH;
       const bx = clamp(hp.x - tw / 2, 8, vw - tw - 8);
-      const by = clamp(hp.y - (drawLine2 ? 44 : 28), 8, vh - boxH - 8);
+      const by = clamp(hp.y - (drawLine2 ? 44 : 28) - warnH, 8, vh - boxH - 8);
       ctx.fillStyle = isInvalidPlacement ? 'rgba(69, 10, 10, 0.92)' : 'rgba(9, 13, 22, 0.92)';
       ctx.strokeStyle = isInvalidPlacement ? '#ef4444' : '#fbbf24';
       ctx.lineWidth = 1.2;
@@ -3019,6 +3035,11 @@ export function renderWorld(
         ctx.font = '500 11px Inter, sans-serif';
         ctx.fillStyle = isInvalidPlacement ? '#fca5a5' : '#cbd5e1';
         ctx.fillText(drawLine2, bx + padX, by + 31);
+      }
+      if (drawWarn) {
+        ctx.font = '600 11px Inter, sans-serif';
+        ctx.fillStyle = '#fdba74';
+        ctx.fillText(drawWarn, bx + padX, by + boxH - 7);
       }
       ctx.restore();
     }

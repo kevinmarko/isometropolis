@@ -1062,6 +1062,8 @@ export interface Tile {
   designSeed?: number;
   /** (saved) The structure `designSeed` was set for. The seed is ignored once something else stands here. */
   designSeedSt?: StructureType;
+  /** Never saved: the look being tried on this lot by the design picker (0 = the original), see previewLotDesign. */
+  previewSeed?: number;
   /** Derived each citySystems pass (not saved): which ordinance marks to draw here, see sim/ordinanceLooks.ts. */
   ordLook?: number;
   educationAccess?: number;
@@ -1991,6 +1993,8 @@ export interface ToolPreviewDetails {
   jobsDelta: number;
   validTiles: number;
   label: string;
+  /** Something the click would cost the player that the price does not show; drawn under the cursor card. */
+  warning?: string;
 }
 
 export interface SeaportExportReport {
@@ -2567,6 +2571,8 @@ export interface Civilization {
   deityAspect?: DeityAspectId | null;
   deityPerkTier?: number;
   deitySwitchCooldown?: number;
+  /** World tick at which a miracle with a recharge can be cast again (saved). Absent means ready. */
+  miracleReadyTick?: Partial<Record<ToolId, number>>;
   festivalTimer?: number;
   festivalCooldown?: number;
   neighborContracts?: NeighborContract[];

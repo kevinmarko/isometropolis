@@ -1,7 +1,7 @@
 /**
  * ux-tooling: rotation tween maths (incl. picking mid-swing), 3D data-overlay colour ramps and layer behaviour,
  * click-picking of cars/people, the follow camera's ground correction and the tour's show-once logic.
- * Pure / light-weight only (no WorldState), so it runs in the `fast` project.
+ * Pure / light-weight only (one small WorldState, for the building card), so it runs in the `fast` project.
  */
 import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -46,6 +46,9 @@ import { UxHud, formatDayTime, type UxDeps } from '../ui/uxTooling.ts';
 import { centerCameraOnTile, screenToTileElevated } from '../render/isoMath.ts';
 import { TerrainMeshCache } from '../render/terrainMesh.ts';
 import { CameraState, MAP_SIZE, Tile } from '../types.ts';
+import { WorldState } from '../sim/engine.ts';
+import { cardActionTile, cardActionsFor, pressInspectorAction, shownUpgrade } from '../ui/inspectActions.ts';
+import { resetTile } from './helpers/render3dProbe.ts';
 
 const VW = 1280;
 const VH = 800;
@@ -1112,3 +1115,177 @@ describe('UxHud runtime controls land in the dock slots', () => {
   });
 });
 
+
+// --------------------------------------------------------------------------------------------- building card actions
+describe('ux-tooling: building card quick actions', () => {
+  interface CardButton {
+    action: string;
+    x: number;
+    y: number;
+    label: string;
+    html: string;
+  }
+
+  /** A UxHud on a stand-in document: enough to render the building card and press its buttons. */
+  function buildingCard(onCardAction: UxDeps['onCardAction']) {
+    const leaf = { style: {}, hidden: true, dataset: {}, setAttribute() {}, addEventListener() {}, appendChild() {}, querySelector: () => null, querySelectorAll: () => [], closest: () => null };
+    const fakeEl = () => ({
+      id: '',
+      className: '',
+      innerHTML: '',
+      textContent: '',
+      style: {},
+      hidden: true,
+      dataset: {},
+      listeners: [] as ((e: unknown) => void)[],
+      setAttribute() {},
+      addEventListener(type: string, fn: (e: unknown) => void) {
+        if (type === 'click') this.listeners.push(fn);
+      },
+      appendChild() {},
+      insertAdjacentElement() {},
+      contains: () => false,
+      querySelector: () => leaf,
+      querySelectorAll: () => [],
+      closest: () => null,
+      focus() {},
+    });
+    const doc = { createElement: fakeEl, getElementById: () => null, querySelector: () => null, querySelectorAll: () => [], head: { appendChild() {} }, body: { appendChild() {} } };
+    const none = () => {};
+    const ux = new UxHud(
+      { getDayTime: () => 0.5, setDayTime: none, setDaySpeed: none, onOverlays: none, onReplayTour: none, onTourNext: none, onTourBack: none, onTourSkip: none, onCardClose: none, onCardAction },
+      doc as unknown as Document
+    );
+    const el = (ux as unknown as { card: ReturnType<typeof fakeEl> }).card;
+    const buttons = (): CardButton[] =>
+      [...el.innerHTML.matchAll(/<button[^>]*data-ux-action="([^"]+)" data-x="(\d+)" data-y="(\d+)"[^>]*>([^<]*)<\/button>/g)].map((m) => ({ action: m[1], x: Number(m[2]), y: Number(m[3]), label: m[4], html: m[0] }));
+    const press = (b: CardButton): void => {
+      const target = { closest: (sel: string) => (sel === 'button[data-ux-action]' ? { dataset: { uxAction: b.action, x: String(b.x), y: String(b.y) } } : null) };
+      for (const fn of el.listeners) fn({ target });
+    };
+    return { ux, el, buttons, press };
+  }
+
+  /** A burning, half-wrecked house of the player's. */
+  function damagedHouse(): { w: WorldState; t: Tile } {
+    const w = new WorldState('living_pantheon', 4242, false, { rivals: false });
+    const t = w.tiles[20][20];
+    resetTile(t);
+    Object.assign(t, { structure: 'house', ownerCivId: w.chosenCivId, maxHp: 100, hp: 40, onFire: 3 });
+    return { w, t };
+  }
+
+  /** The Inspect tab's action strip as the Inspector itself writes it for this tile. */
+  function inspectorStrip(w: WorldState, t: Tile): string {
+    const inspectorEl = { innerHTML: '', textContent: '', querySelector: () => null };
+    const strip = { innerHTML: '' };
+    const hud = Object.assign(Object.create(HudView.prototype), { inspectorEl, inspectActionsEl: strip }) as HudView;
+    hud.updateInspector(t, w, false);
+    return strip.innerHTML;
+  }
+
+  const actionsFor = (w: WorldState, t: Tile, upgrade?: { action: string; label: string }) =>
+    cardActionsFor({ tile: t, era: w.getChosenCiv().era, playerCivId: w.chosenCivId, upgrade });
+
+  it('a damaged building offers the same fix as the Inspector', () => {
+    const { w, t } = damagedHouse();
+    const stripFix = /<button[^>]*inspect-action--fix[^>]*>([^<]*)<\/button>/.exec(inspectorStrip(w, t))!;
+    const stripTool = /data-smart-tool="([^"]+)"/.exec(stripFix[0])![1];
+    const actions = actionsFor(w, t);
+    const fix = actions.find((a) => a.kind === 'fix')!;
+    expect(stripTool).toBe('civ_fire');
+    expect(fix.attrs['data-smart-tool']).toBe(stripTool);
+    expect(fix.label).toBe(stripFix[1]);
+
+    const card = buildingCard(() => {});
+    card.ux.showBuildingCard({ tile: t, x: 20, y: 20, actions, canRouteQuery: true });
+    expect(card.buttons().map((b) => [b.action, b.label])).toEqual([
+      ['fix', fix.label],
+      ['demolish', 'Demolish'],
+      ['route-query', '🧭 Route Query'],
+    ]);
+    expect(card.buttons()[1].html).toContain('title="Pick the Clear tool to remove this building"');
+    expect(card.el.innerHTML).not.toContain('Follow');
+
+    // an upgrade the Inspector is showing comes across too, in plain words
+    const up = actionsFor(w, t, { action: 'upgrade-service', label: '⬆ Upgrade to Lv 2 · 40🪙' });
+    expect(up.map((a) => a.kind)).toEqual(['fix', 'upgrade', 'demolish']);
+    expect(up[1].label).toBe('Upgrade to Lv 2 · 40 gold');
+  });
+
+  it("a rival's building offers no upgrade or demolish", () => {
+    const { w, t } = damagedHouse();
+    t.ownerCivId = w.chosenCivId + 1;
+    const actions = actionsFor(w, t, { action: 'upgrade-service', label: '⬆ Upgrade' });
+    expect(actions).toEqual([]);
+    const card = buildingCard(() => {});
+    card.ux.showBuildingCard({ tile: t, x: 20, y: 20, actions, canRouteQuery: true });
+    expect(card.buttons().map((b) => b.action)).toEqual(['route-query']);
+  });
+
+  it("card actions go through the Inspector's handler", async () => {
+    const { w, t } = damagedHouse();
+    const pressed: unknown[] = [];
+    const card = buildingCard((action, x, y) => pressed.push([action, x, y]));
+    card.ux.showBuildingCard({ tile: t, x: 20, y: 20, actions: actionsFor(w, t), canRouteQuery: true, routeQueryOn: true });
+    for (const b of card.buttons()) card.press(b);
+    expect(pressed).toEqual([['fix', 20, 20], ['demolish', 20, 20], ['route-query', 20, 20]]);
+    expect(card.buttons().at(-1)!.html).toContain('aria-pressed="true"');
+
+    // each press lands on the Inspector's own button
+    const clicked: string[] = [];
+    const said: string[] = [];
+    const root = { querySelector: (sel: string) => ({ click: () => clicked.push(sel) }) };
+    for (const a of ['fix', 'upgrade', 'demolish', 'route-query'] as const) expect(pressInspectorAction(a, root, (m) => said.push(m))).toBe(true);
+    expect(clicked).toEqual([
+      '#inspect-actions .inspect-action--fix',
+      '#inspect-actions .inspect-action--upgrade',
+      '#inspect-actions .inspect-action--demolish',
+      '#tile-inspector [data-inspector-action="route-query"]',
+    ]);
+    expect(said).toEqual([]);
+    // a button that is gone or greyed out is explained, not silently ignored
+    expect(pressInspectorAction('upgrade', { querySelector: () => null }, (m) => said.push(m))).toBe(false);
+    expect(pressInspectorAction('upgrade', { querySelector: () => ({ disabled: true, click: () => clicked.push('no') }) }, (m) => said.push(m))).toBe(false);
+    expect(said).toHaveLength(2);
+    expect(clicked).not.toContain('no');
+    // the strip the Inspector writes really carries those class names
+    expect(inspectorStrip(w, t)).toContain('inspect-action--fix');
+    expect(inspectorStrip(w, t)).toContain('inspect-action--demolish');
+    // the upgrade offered is the one the Inspector is showing
+    const shown = { querySelector: () => ({ dataset: { inspectorAction: 'upgrade-service' }, textContent: '⬆ Upgrade to Lv 2' }) };
+    expect(shownUpgrade(shown)).toEqual({ action: 'upgrade-service', label: '⬆ Upgrade to Lv 2' });
+    expect(shownUpgrade({ querySelector: () => null })).toBeUndefined();
+
+    const fsMod = (await import('node:fs' as string)) as { readFileSync(filePath: string, encoding: string): string };
+    const main = fsMod.readFileSync(`${decodeURIComponent(new URL('../../', import.meta.url).pathname)}src/main.ts`, 'utf8');
+    // the Inspector is moved to the card's building, and redrawn, before its button is pressed
+    expect(main).toMatch(/onCardAction: \(action, x, y\) => \{[\s\S]{0,300}?selectedTile = cardActionTile\(state\.tiles, selectedTile, \{ x, y \}\);\s*refreshInspector\(\);\s*pressInspectorAction\(action, document/);
+  });
+
+  it("a card action acts on the card's building, even when the Inspector has another one selected", () => {
+    const { w } = damagedHouse(); // the card's building, at (20, 20)
+    const other = w.tiles[40][40];
+    resetTile(other);
+    Object.assign(other, { structure: 'house', ownerCivId: w.chosenCivId, maxHp: 100, hp: 40, onFire: 3 });
+    const card = { x: 20, y: 20 };
+    const aimed = (selected: { x: number; y: number } | null): string => {
+      const on = cardActionTile(w.tiles, selected, card);
+      return /data-tile-x="\d+" data-tile-y="\d+"/.exec(inspectorStrip(w, w.tiles[on.y][on.x]))![0];
+    };
+    expect(cardActionTile(w.tiles, { x: 40, y: 40 }, card)).toEqual(card);
+    expect(aimed({ x: 40, y: 40 })).toBe('data-tile-x="20" data-tile-y="20"');
+    expect(cardActionTile(w.tiles, null, card)).toEqual(card);
+    expect(cardActionTile(w.tiles, { x: -1, y: -1 }, card)).toEqual(card);
+
+    // another part of the card's own building stays selected, so the Inspector still describes the part clicked
+    for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+      const part = w.tiles[30 + dy][30 + dx];
+      resetTile(part);
+      Object.assign(part, { structure: 'opera_house', ownerCivId: w.chosenCivId, multiTileOrigin: { x: 30, y: 30 }, multiTileSize: { w: 2, h: 2 } });
+    }
+    expect(cardActionTile(w.tiles, { x: 31, y: 31 }, { x: 30, y: 30 })).toEqual({ x: 31, y: 31 });
+    // and the building next door is not mistaken for part of it
+    expect(cardActionTile(w.tiles, { x: 31, y: 31 }, card)).toEqual(card);
+  });
+});

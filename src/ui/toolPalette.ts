@@ -1,14 +1,16 @@
 /**
- * The Quick Tool Finder popover (Find button, Ctrl/⌘+K): search as you type, arrow keys to move, Enter or a click to arm.
+ * The Quick Tool Finder popover (Find button, Ctrl/⌘+K): search as you type, arrow keys to move, Enter or a click to
+ * arm a tool, or to open a map layer or window (paletteActions.ts). An empty box lists the recently used tools.
  *
  * The list is a listbox the search box points into with `aria-activedescendant`, so focus stays in the box. After any
  * choice nothing is left focused: main.ts gives the keys to a focused button, so WASD and the tool keys would go dead.
  */
 import { ERA_DEFS, TOOL_DEFS } from '../sim/constants.ts';
-import { SMART_CATEGORIES, getToolMinEra, searchTools, type ToolSearchHit } from '../sim/smartTools.ts';
+import { SMART_CATEGORIES, getSmartCategoryForTool, getToolMinEra, type ToolSearchHit } from '../sim/smartTools.ts';
 import type { EraId, ToolId } from '../types.ts';
+import { PALETTE_ACTIONS, runPaletteAction, searchPalette, type PaletteAction, type PaletteHit } from './paletteActions.ts';
+import { priceBadge, type ToolCost } from './toolCost.ts';
 
-const HIT_LIMIT = 12;
 /** A modal dialog (City Hall, a dilemma, ...). The underground bar and follow card are manual popovers, not these. */
 const MODAL_DIALOG = 'dialog[open]:not([popover])';
 /** Input types that take no typed text. */
@@ -55,6 +57,22 @@ export interface ToolPaletteDeps {
   era(): EraId;
   activate(t: ToolId): void;
   isBlocked(): boolean;
+  /** What one click with the tool costs now; null for free. */
+  cost?(t: ToolId): ToolCost | null;
+  /** Recently used tools, newest first. */
+  recent?(): ToolId[];
+}
+
+const ACTION_KINDS: Record<PaletteAction['kind'], string> = {
+  overlay: 'Map layer',
+  dialog: 'Window',
+  studio: 'Studio',
+  command: 'Action',
+};
+
+/** "Shift+6" as the badge "⇧6". */
+function keyBadge(key: string): string {
+  return key ? ` <kbd class="tool-search-key">${esc(key.replace('Shift+', '⇧'))}</kbd>` : '';
 }
 
 type Popover = HTMLElement & { showPopover?: () => void; hidePopover?: () => void };
@@ -64,7 +82,7 @@ export class ToolPalette {
   private readonly input: HTMLInputElement;
   private readonly results: HTMLElement;
   private readonly deps: ToolPaletteDeps;
-  private hits: ToolSearchHit[] = [];
+  private hits: PaletteHit[] = [];
   private active = -1;
 
   constructor(pop: HTMLElement, input: HTMLInputElement, results: HTMLElement, deps: ToolPaletteDeps) {
@@ -131,23 +149,40 @@ export class ToolPalette {
 
   private search(): void {
     const query = (this.input.value ?? '').trim();
-    this.hits = query ? searchTools(query, this.deps.era()).slice(0, HIT_LIMIT) : [];
+    this.hits = query ? searchPalette(query, this.deps.era()) : this.recentHits();
     this.active = movePaletteSelection(-1, 1, this.locked());
     this.draw();
   }
 
+  private recentHits(): PaletteHit[] {
+    const era = this.deps.era();
+    return (this.deps.recent?.() ?? []).map((id) => {
+      const def = TOOL_DEFS[id];
+      const tool: ToolSearchHit = {
+        tool: id,
+        label: def.shortLabel || def.label,
+        icon: def.icon,
+        category: getSmartCategoryForTool(id),
+        unlocked: era >= getToolMinEra(id),
+      };
+      return { type: 'tool', tool };
+    });
+  }
+
   private locked(): boolean[] {
-    return this.hits.map((h) => !h.unlocked);
+    return this.hits.map((h) => h.type === 'tool' && !h.tool.unlocked);
   }
 
   private draw(): void {
     const query = (this.input.value ?? '').trim();
+    const hint =
+      '<div class="tool-search-empty">Type a word to find any tool, map layer or window: bridge, subway, hospital, traffic, budget, photo.</div>';
     if (this.hits.length === 0) {
-      this.results.innerHTML = query
-        ? `<div class="tool-search-empty">No tools match "${esc(query)}".</div>`
-        : '<div class="tool-search-empty">Type a keyword (e.g. bridge, subway, hospital, wonder, dragon) to jump to any tool.</div>';
+      this.results.innerHTML = query ? `<div class="tool-search-empty">Nothing matches "${esc(query)}".</div>` : hint;
     } else {
-      this.results.innerHTML = this.hits.map((h, i) => this.rowHtml(h, i)).join('');
+      const rows = this.hits.map((h, i) => (h.type === 'tool' ? this.rowHtml(h.tool, i) : this.actionHtml(h.action, i)));
+      const heading = '<div class="tool-search-heading" role="presentation">Recent tools</div>';
+      this.results.innerHTML = query ? rows.join('') : heading + rows.join('') + hint;
       this.results.querySelector?.<HTMLElement>(`#tool-search-opt-${this.active}`)?.scrollIntoView?.({ block: 'nearest' });
     }
     if (this.active < 0) this.input.removeAttribute?.('aria-activedescendant');
@@ -160,9 +195,19 @@ export class ToolPalette {
     const note = h.unlocked
       ? `${cat.icon} ${esc(cat.railLabel)}`
       : `🔒 Needs ${esc(ERA_DEFS[getToolMinEra(h.tool)].name.split(':')[0])}`;
-    return `<button type="button" role="option" tabindex="-1" id="tool-search-opt-${i}" class="tool-search-hit" aria-selected="${i === this.active}" data-search-tool="${h.tool}"${lock} title="${esc(TOOL_DEFS[h.tool].description)}">
-          <span><span aria-hidden="true">${h.icon}</span> ${esc(h.label)}</span>
-          <span class="tool-search-cat">${note}</span>
+    const def = TOOL_DEFS[h.tool];
+    const cost = this.deps.cost?.(h.tool);
+    const price = cost ? `<span class="tool-search-cost">${priceBadge(h.tool, cost)}</span>` : '';
+    return `<button type="button" role="option" tabindex="-1" id="tool-search-opt-${i}" class="tool-search-hit" aria-selected="${i === this.active}" data-search-tool="${h.tool}"${lock} title="${esc(def.description)}">
+          <span><span aria-hidden="true">${h.icon}</span> ${esc(h.label)}${keyBadge(def.shortcut)}</span>
+          <span class="tool-search-meta">${price}<span class="tool-search-cat">${note}</span></span>
+        </button>`;
+  }
+
+  private actionHtml(a: PaletteAction, i: number): string {
+    return `<button type="button" role="option" tabindex="-1" id="tool-search-opt-${i}" class="tool-search-hit" aria-selected="${i === this.active}" data-search-action="${a.id}">
+          <span><span aria-hidden="true">${a.icon}</span> ${esc(a.label)}${keyBadge(a.hotkey ?? '')}</span>
+          <span class="tool-search-meta"><span class="tool-search-cat">${ACTION_KINDS[a.kind]}</span></span>
         </button>`;
   }
 
@@ -181,20 +226,27 @@ export class ToolPalette {
     } else if (e.key === 'Enter') {
       e.preventDefault?.();
       const hit = this.hits[this.active];
-      if (hit?.unlocked) this.choose(hit.tool);
+      if (hit?.type === 'action') this.run(hit.action);
+      else if (hit?.tool.unlocked) this.choose(hit.tool.tool);
     }
   }
 
   private rowAt(e: Event): HTMLButtonElement | null {
     const target = e.target as HTMLElement | null;
     return (
-      (typeof target?.closest === 'function' ? target.closest<HTMLButtonElement>('button[data-search-tool]') : null) ??
-      (target?.dataset?.searchTool ? (target as HTMLButtonElement) : null)
+      (typeof target?.closest === 'function'
+        ? target.closest<HTMLButtonElement>('button[data-search-tool], button[data-search-action]')
+        : null) ?? (target?.dataset?.searchTool || target?.dataset?.searchAction ? (target as HTMLButtonElement) : null)
     );
   }
 
   private onClick(e: Event): void {
     const btn = this.rowAt(e);
+    const action = PALETTE_ACTIONS.find((a) => a.id === btn?.dataset?.searchAction);
+    if (action) {
+      this.run(action);
+      return;
+    }
     const tool = btn?.dataset?.searchTool as ToolId | undefined;
     // A locked row stays where it is: it says which age it needs, and arming it could only fail on the map.
     if (!tool || btn?.dataset?.eraLocked === 'true') return;
@@ -207,8 +259,24 @@ export class ToolPalette {
       return;
     }
     this.deps.activate(tool);
+    this.forgetQuery();
     this.hide();
     this.dropFocus();
+  }
+
+  /** A pick is finished with: the next open starts on Recent Tools. Closing without one keeps the words. */
+  private forgetQuery(): void {
+    this.input.value = '';
+  }
+
+  /** Close first, so the window or view being opened gets the focus it asks for. */
+  private run(action: PaletteAction): void {
+    const blocked = this.deps.isBlocked();
+    this.hide();
+    if (blocked) return;
+    this.forgetQuery();
+    this.dropFocus();
+    runPaletteAction(action, document);
   }
 
   private hide(): void {

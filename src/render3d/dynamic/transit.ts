@@ -8,7 +8,7 @@ import { pendingHitHp, stillDying } from '../../sim/war/hitHold.ts';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
 import { hash01, isWaterTile } from '../coords3d.ts';
 import { bridgeTowerLayout, getBridgeSpanInfo, roadWidthSpec, surfaceRoadYAt } from '../roads/splines.ts';
-import { ArchetypeId, DynamicEmitter, LayerHint } from './types.ts';
+import { ArchetypeId, DynamicEmitter, LayerHint, LinePose } from './types.ts';
 import {
   HeightSample,
   SplinePath,
@@ -38,6 +38,7 @@ import {
   consistFor,
   isRailMode,
   makeServiceSample,
+  metroComesUp,
   planLineRoute,
   projectOntoPolyline,
   sampleServiceProfile,
@@ -533,6 +534,15 @@ interface CachedTransitSpline {
   wait: StopWaiting | null;
   /** Buses: lamp positions relative to the front car (an articulated bus has its tail lamps on the trailer). */
   lightSpec: VehicleLightSpec | null;
+  /**
+   * Ride: this frame's centre of each timetable vehicle (x, y, z, heading x, heading z), written before the distance
+   * cull, so the camera can be sent to one that is too far away to be drawn. `poseCount` of them are in use.
+   */
+  poses: Float64Array;
+  poseCount: number;
+  /** Ride: a sim unit that serves the line without carrying its id, and the frame it was last seen in. */
+  boundPose: Float64Array;
+  boundStamp: number;
 }
 
 /** A bus's lamps relative to its front car; an articulated bus's tail lamps sit at the back of the trailer. */
@@ -762,8 +772,13 @@ function railHintAt(x: number, z: number, under: ReadonlySet<number> | undefined
   return under?.has(idx) || own?.includes(idx) ? 'surface' : 'rail';
 }
 
+/** Sim units drawn as vehicles (here, or by the water-taxi and cruise layers on the same water). */
+export function isVehicleRole(role: UnitRole): boolean {
+  return role === 'water_taxi' || role === 'cruise_ship' || is3DRenderedUnitRole(role);
+}
+
 function getUnitLayerHint(u: UnitAgent, t: Tile | undefined): LayerHint {
-  if (u.role === 'ferry' || u.role === 'cargo_ship' || u.role === 'boat') return 'water';
+  if (u.role === 'ferry' || u.role === 'cargo_ship' || u.role === 'boat' || u.role === 'water_taxi' || u.role === 'cruise_ship') return 'water';
   if (u.role === 'airship') return 'air';
   if (u.role === 'train' || u.role === 'freight_train') return 'rail';
   if (u.role === 'tram') return 'surface';
@@ -796,18 +811,85 @@ export class TransitManager {
   public readonly busOccupancy = new CarOccupancy(256);
   private readonly trailPts = new Float32Array(TRAIL_SLOTS * 3);
   private readonly heightScratch: HeightSample = { y: 0, hidden: false };
+  private readonly aimScratch: HeightSample = { y: 0, hidden: false };
   private readonly unitLightState = { brakeHold: 0, signalPhase: 0 };
   private readonly lineUnitCounts = new Map<string, number>();
   private readonly lineTint = new Map<string, number>();
   /** Rail lines that run under a viaduct somewhere: line id to the tiles where they stay on the ground. */
   private readonly lineUnderDeck = new Map<string, Set<number>>();
   private readonly svc = makeServiceSample();
+  /** The built lines by id, and the one pose object `lineVehiclePose` hands out (no garbage while riding). */
+  private readonly splineByLine = new Map<string, CachedTransitSpline>();
+  private readonly poseOut: LinePose = { x: 0, y: 0, z: 0, hx: 1, hz: 0 };
   /** Bus hold states by line id (see CachedTransitSpline.holds). */
   private readonly busHolds = new Map<string, BusHold[]>();
   private readonly signalMask = new Uint8Array(MAP_SIZE * MAP_SIZE);
   private signalTilesRef: unknown = null;
   private signalDirtyVersion = -1;
   private waitingDrawn = 0;
+
+  /**
+   * Where vehicle `vehicleIdx` of a line was in the last frame, drawn or not; null when the line has no such vehicle
+   * in this layer (an underground metro, a ferry line past the drawn ones, a line run by sim units with its id).
+   * The same object is returned every time: read it before the next call.
+   */
+  public lineVehiclePose(lineId: string, vehicleIdx: number): LinePose | null {
+    if (this.lastStateRef === null) return null;
+    const ts = this.splineByLine.get(lineId);
+    if (!ts || vehicleIdx < 0) return null;
+    let from: Float64Array;
+    let o = 0;
+    if (vehicleIdx < ts.poseCount) {
+      from = ts.poses;
+      o = vehicleIdx * 5;
+    } else if (vehicleIdx === 0 && ts.boundStamp === this.frameStamp) {
+      from = ts.boundPose;
+    } else {
+      return null;
+    }
+    const p = this.poseOut;
+    p.x = from[o];
+    p.y = from[o + 1];
+    p.z = from[o + 2];
+    p.hx = from[o + 3];
+    p.hz = from[o + 4];
+    return p;
+  }
+
+  /** The layer a vehicle unit is drawn on: a train running under a viaduct stays on the ground. */
+  private unitLayer(u: UnitAgent, t: Tile | undefined): LayerHint {
+    const hint = getUnitLayerHint(u, t);
+    if (hint !== 'rail') return hint;
+    return u.lineId !== undefined ? railHintAt(u.x, u.y, this.lineUnderDeck.get(u.lineId)) : railHintAt(u.x, u.y, undefined, u.railUnder);
+  }
+
+  /** The height vehicle unit `u` is drawn at, whether it was in view last frame or not. */
+  public unitDrawnHeight(mesh: TerrainMeshCache, tiles: Tile[][], u: UnitAgent): number {
+    const t = tiles[clamp(Math.floor(u.y), 0, MAP_SIZE - 1)]?.[clamp(Math.floor(u.x), 0, MAP_SIZE - 1)];
+    const track = this.unitTracks.get(u.id);
+    const heading: readonly [number, number] = track ? [track.hx, track.hz] : [u.tx - u.x, u.ty - u.y];
+    return sampleWorldHeight(mesh, tiles, u.x, u.y, this.unitLayer(u, t), this.aimScratch, heading).y;
+  }
+
+  /** Records a timetable vehicle's centre from `sampleOut` (position, tangent) for `lineVehiclePose`. */
+  private recordPose(ts: CachedTransitSpline, v: number, dir: number, mesh: TerrainMeshCache, tiles: Tile[][]): void {
+    const o = v * 5;
+    if (o + 5 > ts.poses.length) return;
+    const at = this.sampleOut;
+    const hl = Math.hypot(at[3], at[5]) || 1;
+    ts.poses[o] = at[0];
+    ts.poses[o + 1] = at[1];
+    ts.poses[o + 2] = at[2];
+    ts.poses[o + 3] = (at[3] / hl) * dir;
+    ts.poses[o + 4] = (at[5] / hl) * dir;
+    ts.poseCount = v + 1;
+    // The spline runs on the deck even where the line stays on the ground below it
+    const under = this.lineUnderDeck.get(ts.line.id);
+    if (under) {
+      sampleWorldHeight(mesh, tiles, at[0], at[2], railHintAt(at[0], at[2], under), this.heightScratch);
+      if (!this.heightScratch.hidden) ts.poses[o + 1] = this.heightScratch.y;
+    }
+  }
 
   public invalidate(): void {
     this.lastStateRef = null;
@@ -820,6 +902,7 @@ export class TransitManager {
   public dispose(): void {
     this.unitTracks.clear();
     this.transitSplines.length = 0;
+    this.splineByLine.clear();
     this.lineUnitCounts.clear();
     this.busHolds.clear();
     this.signalTilesRef = null;
@@ -901,6 +984,7 @@ export class TransitManager {
     this.lastCrowding = new Uint8Array(lineCount);
     for (let i = 0; i < lineCount; i++) this.lastCrowding[i] = state.transitLines[i].overcrowded ? 1 : 0;
     this.transitSplines.length = 0;
+    this.splineByLine.clear();
     this.lineTint.clear();
     this.lineUnderDeck.clear();
 
@@ -921,14 +1005,10 @@ export class TransitManager {
       this.lineTint.set(line.id, tintHex);
       // Underground-only metro lines render in X-Ray; NYC-style hybrid metro lines that emerge through a
       // transit_portal onto surface rail or elevated viaducts ALSO render live 3D stainless-steel subway cars!
-      if (line.mode === 'metro') {
-        // Only a path that actually uses a portal emerges onto the surface; a plain tunnel that merely passes
-        // beneath a surface rail tile must stay underground-only (no ghost cars riding the track above it).
-        const hasSurfaceRailSection = Boolean(
-          line.path?.some((p) => tiles[p.y]?.[p.x]?.structure === 'transit_portal')
-        );
-        if (!hasSurfaceRailSection) continue;
-      }
+      if (line.mode === 'metro' && !metroComesUp(line, tiles)) continue;
+      // Bullet trains have their own cars (bulletTrains3d.ts). Built here they fell through to the default consist,
+      // which put a bus on the viaduct alongside the train
+      if (line.mode === 'hsr') continue;
       // Avoid flooding the bay with duplicate auto-generated dock-to-dock ferry lines
       if (line.mode === 'ferry' && !line.customEdited) {
         autoFerryCount++;
@@ -1018,7 +1098,12 @@ export class TransitManager {
         holds,
         wait: isBusLike || line.mode === 'tram' ? this.buildStopWaiting(line, spl, stops, profile.cycle, tiles) : null,
         lightSpec: isBusLike ? busLightSpec(cars, length) : null,
+        poses: new Float64Array(Math.max(1, line.fleetSize ?? 1) * 5),
+        poseCount: 0,
+        boundPose: new Float64Array(5),
+        boundStamp: -1,
       });
+      this.splineByLine.set(line.id, this.transitSplines[this.transitSplines.length - 1]);
     }
     // Shared timetables for lines on the same route (see CachedTransitSpline.routeKey)
     const groups = new Map<string, { total: number; phase: number }>();
@@ -1278,6 +1363,7 @@ export class TransitManager {
       const u = isDying ? dying[i - liveCount] : state.units[i];
       if (isDying && !stillDying(u, inAir!)) continue;
       if (!is3DRenderedUnitRole(u.role)) continue;
+      let boundTo: CachedTransitSpline | null = null;
 
       // Track line occupancy so TransitLine fleet doesn't duplicate live UnitAgents
       if (u.lineId !== undefined) {
@@ -1309,6 +1395,17 @@ export class TransitManager {
             distToSplineXZ(u.x, u.y, ts.spline) <= 3.0;
           if (destMatchesOther) {
             this.lineUnitCounts.set(line.id, (this.lineUnitCounts.get(line.id) ?? 0) + 1);
+            if (ts.boundStamp !== stamp) {
+              ts.boundStamp = stamp;
+              ts.boundPose[0] = u.x;
+              ts.boundPose[2] = u.y;
+              const toGo = Math.hypot(u.tx - u.x, u.ty - u.y);
+              if (toGo > 0.02) {
+                ts.boundPose[3] = (u.tx - u.x) / toGo;
+                ts.boundPose[4] = (u.ty - u.y) / toGo;
+              }
+              boundTo = ts;
+            }
             break;
           }
         }
@@ -1387,10 +1484,9 @@ export class TransitManager {
       const tileX = clamp(Math.floor(u.x), 0, MAP_SIZE - 1);
       const tileY = clamp(Math.floor(u.y), 0, MAP_SIZE - 1);
       const tile = tiles[tileY]?.[tileX];
-      let layerHint = getUnitLayerHint(u, tile);
+      const layerHint = this.unitLayer(u, tile);
       const underDeck = u.lineId !== undefined ? this.lineUnderDeck.get(u.lineId) : undefined;
       const ownUnder = u.lineId === undefined ? u.railUnder : undefined;
-      if (layerHint === 'rail') layerHint = railHintAt(u.x, u.y, underDeck, ownUnder);
 
       // Right-hand lane offset for road vehicles (not trams, trains, ships, airships)
       let laneOff = 0;
@@ -1424,6 +1520,7 @@ export class TransitManager {
 
       sampleWorldHeight(mesh, tiles, px, pz, layerHint, this.heightScratch, [track.hx, track.hz]);
       if (this.heightScratch.hidden) continue;
+      if (boundTo) boundTo.boundPose[1] = this.heightScratch.y;
 
       let py = this.heightScratch.y;
       const isAir = layerHint === 'air';
@@ -1569,6 +1666,7 @@ export class TransitManager {
       const desired = Math.max(1, line.fleetSize ?? 1);
       const alreadyBound = this.lineUnitCounts.get(line.id) ?? 0;
       const remaining = desired - alreadyBound;
+      ts.poseCount = 0;
       if (remaining <= 0) continue;
 
       const mode = line.mode;
@@ -1592,6 +1690,7 @@ export class TransitManager {
         if (this.svc.dwelling) this.markBoarding(ts, stamp);
 
         spl.sampleAt(sC, this.sampleOut);
+        this.recordPose(ts, v, dir, mesh, tiles);
         const ddx = this.sampleOut[0] - targetX;
         const ddz = this.sampleOut[2] - targetZ;
         if (ddx * ddx + ddz * ddz > cullR2) {

@@ -517,6 +517,111 @@ input[type='checkbox'][switch]:focus-visible {
   letter-spacing: 0.04em;
 }
 
+/* Right side of a palette row: the price over the category. */
+.tool-search-meta {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  text-align: end;
+}
+
+.tool-search-cost {
+  font-size: 10px;
+  font-weight: 700;
+  color: #fef08a;
+  white-space: nowrap;
+}
+
+.tool-search-key {
+  display: inline-block;
+  min-inline-size: 16px;
+  padding: 0 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: #0b1120;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.tool-search-heading {
+  padding: 2px 4px 0;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+/* The `?` keyboard shortcuts sheet */
+.shortcuts-dialog {
+  width: min(760px, 94vw);
+}
+
+.dialog-body.shortcuts-body {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  align-items: start;
+  gap: 14px;
+}
+
+.shortcut-group h3 {
+  margin: 0 0 6px;
+  font-size: 12px;
+  color: var(--gold);
+}
+
+.shortcut-group dl {
+  margin: 0;
+}
+
+.shortcut-note {
+  margin: 0 0 6px;
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.shortcut-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 0;
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 11.5px;
+}
+
+.shortcut-row dt {
+  flex: none;
+  max-inline-size: 55%;
+}
+
+.shortcut-row dd {
+  margin: 0;
+  text-align: end;
+}
+
+.shortcut-row kbd {
+  display: inline-block;
+  min-inline-size: 18px;
+  padding: 0 5px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--bg-elevated);
+  font-size: 11px;
+  text-align: center;
+}
+
+.shortcut-when {
+  display: block;
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
 .smart-subpalette {
   border-radius: 7px;
   background: rgba(15, 23, 42, 0.58);
@@ -674,6 +779,19 @@ input[type='checkbox'][switch]:focus-visible {
 .tool-group button[aria-disabled='true'] {
   opacity: 0.45;
   border-style: dashed;
+}
+
+/* A miracle that is recharging shows the ticks left on its button */
+.tool-group button[data-cooldown] {
+  border-style: dashed;
+}
+
+.tool-group button[data-cooldown]::after {
+  content: '⏳' attr(data-cooldown);
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--gold);
+  white-space: nowrap;
 }
 
 .tool-palette {
@@ -1951,6 +2069,102 @@ input[type='checkbox'][switch]:focus-visible {
   color: var(--text-main);
 }
 
+/* Route Query rows (ui/routeQueryPanel.ts), above the inspector text. */
+.route-query-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 6px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.rq-from,
+.rq-place,
+.rq-empty {
+  color: var(--text-muted);
+}
+
+.rq-note,
+.rq-empty {
+  margin: 0;
+}
+
+.rq-note {
+  color: var(--gold);
+}
+
+.rq-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.rq-chip[aria-pressed='true'] {
+  background: var(--accent-bg);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.rq-chip[aria-pressed='false'] {
+  opacity: 0.65;
+  text-decoration: line-through;
+}
+
+.rq-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rq-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.rq-go {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 3px 5px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-main);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rq-go:hover,
+.rq-go:focus-visible {
+  background: var(--bg-elevated);
+  border-color: var(--border-subtle);
+}
+
+.rq-dot {
+  flex: 0 0 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.rq-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.rq-inspect {
+  flex-shrink: 0;
+}
+
 /* Market desirability card: what pulls a lot up (green) or holds it back (red) */
 .insp-pos {
   color: var(--civ3);
@@ -2083,6 +2297,12 @@ input[type='checkbox'][switch]:focus-visible {
   font-size: 11px;
   font-weight: 700;
   color: #fef08a;
+}
+
+/* The Keys button shares the look, but the Chronicle popover must keep anchoring to the Log button. */
+#btn-shortcuts {
+  anchor-name: none;
+  flex: none;
 }
 
 .ticker-msg {
@@ -3263,6 +3483,14 @@ dialog[popover='manual'].underground-bar:is(:popover-open, .\:popover-open) {
   justify-content: flex-start;
 }
 
+/* seven tool buttons: at 7px gaps and padding the last one wraps and makes the bar taller on wide windows */
+.ug-tools-row {
+  column-gap: 6px;
+}
+.ug-tools-row .mini-btn {
+  padding-inline: 5px;
+}
+
 .ug-safe-pill {
   font-size: 11px;
   font-weight: 600;
@@ -3314,6 +3542,29 @@ dialog[popover='manual'].follow-cam-card:is(:popover-open, .\:popover-open) {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  overflow-y: auto;
+}
+
+.follow-cam-card .mini-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.follow-cam-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.follow-cam-row .mini-btn[aria-pressed='true'] {
+  background: var(--accent-bg);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.follow-cam-card .ride-note {
+  margin-top: 4px;
+  color: var(--gold);
 }
 
 .hud-top-left-stack {
@@ -4693,10 +4944,8 @@ dialog.theme-park-dialog {
   margin: 4px 0;
 }
 
-/* Lot design picker and Architecture Catalog dialogs (native <dialog>, see ui/lotDesignPicker.ts, architectureCatalog.ts) */
-.lot-design-dialog,
+/* Architecture Catalog dialog (native <dialog>, see ui/architectureCatalog.ts) */
 .arch-catalog-dialog {
-  width: min(640px, 94vw);
   max-height: 82dvh;
   padding: 0;
   border: 1px solid var(--border-strong);
@@ -4714,7 +4963,6 @@ dialog:modal {
   overscroll-behavior: contain;
 }
 
-.lot-design-dialog form,
 .arch-catalog-dialog form {
   display: flex;
   flex-direction: column;
@@ -4723,10 +4971,47 @@ dialog:modal {
   max-height: 80dvh;
 }
 
-.lot-design-dialog h2,
+/* Lot design picker (ui/lotDesignPicker.ts): a panel down one side of the map, so the lot stays in view */
+.lot-design-panel {
+  position: absolute;
+  z-index: 40;
+  top: 10px;
+  bottom: 10px;
+  right: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(290px, 60%);
+  padding: 12px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--bg-panel);
+  color: var(--text-main);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+}
+
+.lot-design-panel h2,
 .arch-catalog-dialog h2 {
   margin: 0;
   font-size: 16px;
+}
+
+.lot-design-panel .ld-list {
+  flex: 1 1 auto;
+}
+
+.lot-design-panel .ld-status:empty {
+  display: none;
+}
+
+.ld-list button[aria-pressed='true'] {
+  background: rgba(245, 196, 81, 0.2);
+  border-color: var(--gold, #ffd166);
+}
+
+.ld-foot button[data-ld='use']:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .ld-note,
@@ -4780,6 +5065,7 @@ dialog:modal {
 .ld-foot {
   display: flex;
   justify-content: flex-end;
+  gap: 8px;
 }
 
 .ac-head {
@@ -4852,6 +5138,27 @@ dialog:modal {
 
 .ac-card.seen {
   background: rgba(123, 224, 138, 0.07);
+}
+
+.ac-hint {
+  margin: 3px 0 0;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+/* sits at the foot of the card, whatever the length of the hint */
+.ac-arm {
+  align-self: flex-start;
+  margin-top: auto;
+  min-height: 24px;
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  color: var(--text-main);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
 }
 
 /* [feat-blueprints] */
