@@ -1,0 +1,804 @@
+/*
+ * HUD art pass (docs/art-direction/ad12_hud.md). Loaded after style.css and panel.css (one import line in main.ts), so it
+ * only restates values: no class, id, data attribute or existing CSS variable is renamed, and no markup changes.
+ *
+ * One system for the whole interface:
+ *   surfaces  navy ramp: deep < panel < elevated, one border pair (subtle / strong), gold is the only warm accent
+ *   spacing   4 / 8 / 12 / 16 px            (--hud-s1..s4)
+ *   radius    4 tags and kbd, 6 controls, 8 cards and floating bars, 12 panels, flyouts, menus and dialogs, 999 pills
+ *   type      10.5 captions, 11.5 secondary, 12.5 body and controls, 13.5 titles (nothing under 10.5, bar the top-bar chip
+ *             rates at 1500 px and under, which are 10)
+ *   controls  28 px tall in bars and cards (WCAG 2.2 target size is 24), 34 px for tool buttons in flyouts
+ *   hierarchy one gold filled or outlined action per card; every other button is a quiet outline
+ */
+
+/* ---- 0. tokens ------------------------------------------------------------------------------------------------- */
+:root {
+  /* The 14 old variables, re-tinted from charcoal to navy so panels, flyouts and dialogs share one family with the
+     navy cards that were already sitting on them. Text colours keep at least 7:1 on every surface below. */
+  --bg-deep: #0b111f;
+  --bg-panel: #131b2d;
+  --bg-elevated: #1c2740;
+  --border-subtle: #2b3858;
+  --border-strong: #44547c;
+  --text-muted: #a8b3c8;
+
+  --hud-s1: 4px;
+  --hud-s2: 8px;
+  --hud-s3: 12px;
+  --hud-s4: 16px;
+
+  --hud-r-sm: 4px;
+  --hud-r: 6px;
+  --hud-r-lg: 8px;
+  --hud-r-xl: 12px;
+
+  --hud-t-xs: 10.5px;
+  --hud-t-sm: 11.5px;
+  --hud-t-md: 12.5px;
+  --hud-t-lg: 13.5px;
+
+  --hud-ctl: 28px;
+  --hud-tool: 34px;
+
+  --hud-card: rgba(31, 44, 72, 0.5);
+  --hud-card-line: var(--border-subtle);
+  --hud-float: rgba(11, 17, 31, 0.96);
+  --hud-gold-line: rgba(229, 180, 84, 0.55);
+  --hud-gold-fill: rgba(200, 155, 60, 0.2);
+  --hud-gold-ink: #f6dc9b;
+  --hud-hover-line: rgba(229, 180, 84, 0.6);
+}
+
+/* Quiet hover on every outline button, for pointers only. Colour and border only, so reduced motion needs nothing. */
+@media (hover: hover) {
+  .mini-btn:not(:disabled):hover,
+  .nav-btn:not(:disabled):hover,
+  .rail-btn:hover,
+  .tool-group button:not([aria-disabled='true']):hover,
+  .flyout-action-btn:hover,
+  .ticker-log-btn:hover,
+  .ticker-ctrl-btn:hover,
+  .hud-toolbar button:not([aria-pressed='true']):not(:disabled):hover,
+  .overlay-grid button:not([aria-pressed='true']):hover,
+  .service-kind-picker button:not([aria-checked='true']):hover,
+  .dock-tabs [role='tab'][aria-selected='false']:hover,
+  .switch-pill:hover {
+    border-color: var(--hud-hover-line);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mini-btn,
+  .nav-btn,
+  .rail-btn,
+  .tool-group button,
+  .flyout-action-btn,
+  .ticker-log-btn,
+  .ticker-ctrl-btn,
+  .hud-toolbar button,
+  .overlay-grid button,
+  .dock-tabs [role='tab'] {
+    transition: border-color 0.12s ease, background-color 0.12s ease, color 0.12s ease;
+  }
+}
+
+/* ---- 1. top bar ------------------------------------------------------------------------------------------------ */
+#app > .top-bar {
+  background: var(--bg-panel);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.35);
+}
+
+/* Name, date and era are one family: 28 px tall, 6 px corners. Date is a quiet navy tag, era is the gold one. */
+#app > .top-bar .city-title-btn {
+  min-block-size: var(--hud-ctl);
+  max-width: 120px;
+  padding: 4px 8px;
+  border-radius: var(--hud-r);
+  font-size: var(--hud-t-lg);
+}
+
+#app > .top-bar .date-pill,
+#app > .top-bar .era-badge {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--hud-ctl);
+  padding: 0 8px;
+  border-radius: var(--hud-r);
+  font-size: var(--hud-t-sm);
+}
+
+#app > .top-bar .date-pill {
+  background: rgba(96, 165, 250, 0.12);
+  border-color: rgba(147, 197, 253, 0.4);
+  color: #dbeafe;
+}
+
+#app > .top-bar .era-badge {
+  color: #fde68a;
+}
+
+/* Speed: four equal squares, 28 px where there is room. */
+#app > .top-bar #speed-toolbar button {
+  min-inline-size: var(--hud-ctl);
+  min-block-size: var(--hud-ctl);
+  padding-inline: 6px;
+  border-radius: var(--hud-r);
+  font-size: var(--hud-t-md);
+}
+
+/* Undo, redo and the three menus: same 28 px, same radius. */
+#app > .top-bar .nav-btn,
+#app > .top-bar .history-btn {
+  min-block-size: var(--hud-ctl);
+  border-radius: var(--hud-r);
+  font-size: var(--hud-t-md);
+}
+
+#app > .top-bar .history-btn:disabled {
+  opacity: 0.55;
+}
+
+/* Resource chips: soft tiles with no visible outline (nine outlines in a row were the noise), a caption over the amount,
+   the rate in the caption's size. Only Faith keeps a gold hairline, because it is the one you spend on powers. */
+#app > .top-bar > .metrics-strip {
+  gap: 3px;
+}
+
+#app > .top-bar .metric-chip {
+  min-block-size: 36px;
+  padding: 2px 7px;
+  border-color: transparent;
+  border-radius: var(--hud-r);
+  background: rgba(148, 163, 184, 0.1);
+  align-content: center;
+}
+
+#app > .top-bar .metric-chip.faith-chip {
+  border-color: var(--hud-gold-line);
+  background: rgba(200, 155, 60, 0.1);
+}
+
+#app > .top-bar .metric-k {
+  font-size: var(--hud-t-xs);
+  letter-spacing: 0.02em;
+  color: #b4bfd3;
+}
+
+#app > .top-bar .metric-v {
+  font-size: var(--hud-t-md);
+  color: #ffffff;
+}
+
+#app > .top-bar .metric-rate {
+  font-size: var(--hud-t-xs);
+}
+
+#hud-coal-chip:hover,
+#hud-oil-chip:hover {
+  border-color: var(--hud-hover-line);
+}
+
+/* 1361-1500 px (the common laptop and 1440 case): the row is full, so type stays one step up from the old sizes but
+   padding, the speed squares and the Faith bar give the width back. Everything fits at 1440 without scrolling. */
+@media (max-width: 1500px) {
+  #app > .top-bar > .metrics-strip {
+    padding-inline: 4px;
+    gap: 2px;
+  }
+  #app > .top-bar .metric-chip {
+    padding: 2px 3px;
+  }
+  #app > .top-bar .metric-v {
+    font-size: 12px;
+  }
+  #app > .top-bar .metric-rate {
+    font-size: 10px;
+  }
+  #app > .top-bar .faith-mini-track {
+    width: 20px;
+  }
+  #app > .top-bar .city-title-btn {
+    max-width: 92px;
+    padding: 4px 7px;
+    font-size: var(--hud-t-md);
+  }
+  #app > .top-bar .date-pill,
+  #app > .top-bar .era-badge {
+    padding: 0 5px;
+  }
+  #app > .top-bar #speed-toolbar button {
+    min-inline-size: 26px;
+    padding-inline: 4px;
+  }
+  #app > .top-bar .history-btn {
+    padding-inline: 5px;
+    font-size: 12px;
+  }
+}
+
+/* The tightest bar (1360 px and under) keeps its old chip type and widths: the row is already overfull and the strip
+   scrolls. The Faith meter is dropped there (its 480/500 stays), which brings the Pop chip back into view at 1280. */
+@media (max-width: 1360px) {
+  #app > .top-bar .metric-chip {
+    min-block-size: 34px;
+    padding: 1px 3px;
+  }
+  #app > .top-bar .metric-k,
+  #app > .top-bar .metric-rate {
+    font-size: 9.5px;
+  }
+  #app > .top-bar .metric-v {
+    font-size: 11px;
+  }
+  #app > .top-bar .faith-mini-track {
+    display: none;
+  }
+  #app > .top-bar .city-title-btn {
+    max-width: 86px;
+    padding: 3px 5px;
+    font-size: var(--hud-t-sm);
+  }
+  #app > .top-bar .date-pill,
+  #app > .top-bar .era-badge {
+    padding: 0 4px;
+    font-size: 10px;
+  }
+  #app > .top-bar #speed-toolbar button {
+    min-inline-size: 22px;
+    padding-inline: 3px;
+    font-size: 10.5px;
+  }
+  #app > .top-bar .nav-btn,
+  #app > .top-bar .history-btn {
+    font-size: 11px;
+  }
+  #app > .top-bar .history-btn {
+    padding-inline: 4px;
+  }
+}
+
+/* The menus that hang off the bar. */
+#app > .top-bar [popover].top-menu {
+  padding: var(--hud-s2);
+  border-radius: var(--hud-r-xl);
+  background: var(--bg-panel);
+  border-color: var(--border-strong);
+}
+
+#app > .top-bar .top-menu > .nav-btn,
+#app > .top-bar .top-menu > .patron-chip,
+#app > .top-bar .top-menu > .switch-pill {
+  min-block-size: 32px;
+  border-radius: var(--hud-r);
+  font-size: var(--hud-t-md);
+}
+
+.patron-chip {
+  border-radius: var(--hud-r);
+  font-size: var(--hud-t-md);
+}
+
+.switch-pill {
+  font-size: var(--hud-t-md);
+}
+
+.civ-pill {
+  border-radius: var(--hud-r);
+  font-size: var(--hud-t-md);
+}
+
+#app > .top-bar .civ-switcher .civ-pill {
+  min-block-size: 30px;
+}
+
+/* ---- 2. left tool rail ----------------------------------------------------------------------------------------- */
+.left-dock {
+  padding: var(--hud-s2) var(--hud-s1);
+}
+
+.icon-rail {
+  gap: 6px;
+}
+
+.rail-btn {
+  min-block-size: 52px;
+  gap: 3px;
+  border-radius: var(--hud-r-lg);
+}
+
+.rail-btn .rail-ico {
+  font-size: 19px;
+}
+
+/* Labels were 9.5 px in 55 % grey: now 10.5 px in a light navy-grey (11:1 on the button). */
+.rail-btn .rail-lbl {
+  font-size: var(--hud-t-xs);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: #c5cfe2;
+}
+
+/* The open category: a gold bar down the left edge on top of the gold wash, so it never depends on the label colour. */
+.rail-btn[data-active-cat='true'] {
+  background: linear-gradient(180deg, rgba(200, 155, 60, 0.3), rgba(200, 155, 60, 0.12));
+  border-color: var(--gold);
+  box-shadow: inset 3px 0 0 var(--gold);
+}
+
+.rail-btn[data-active-cat='true'] .rail-lbl {
+  color: #fde7a6;
+}
+
+/* Find (a search, not a category) and Pantheon (powers, not builds) get a little air around them. */
+.rail-search-btn {
+  margin-bottom: var(--hud-s1);
+  border-color: rgba(158, 219, 240, 0.4);
+}
+
+#rail-btn-miracles {
+  margin-top: var(--hud-s1);
+}
+
+/* ---- 3. flyouts, quick finder, disclosures -------------------------------------------------------------------- */
+.rail-flyout,
+.tool-search-popover {
+  padding: var(--hud-s3);
+  border-radius: var(--hud-r-xl);
+  border-color: var(--hud-gold-line);
+}
+
+.rail-flyout:is(:popover-open, .\:popover-open),
+.tool-search-popover:is(:popover-open, .\:popover-open) {
+  gap: var(--hud-s2);
+}
+
+.flyout-head {
+  padding-bottom: var(--hud-s2);
+  font-size: var(--hud-t-lg);
+}
+
+.tool-group {
+  gap: 6px;
+}
+
+.tool-group button,
+.flyout-action-btn {
+  min-block-size: var(--hud-tool);
+  padding: 4px 8px;
+  border-radius: var(--hud-r);
+  font-size: var(--hud-t-md);
+}
+
+/* A locked tool must still be readable: it says what to unlock, so it is only half-dimmed. */
+.tool-group button[aria-disabled='true'] {
+  opacity: 0.62;
+}
+
+.smart-subpalette,
+.density-picker-card {
+  border-radius: var(--hud-r-lg);
+}
+
+.smart-subpalette > summary {
+  min-block-size: 30px;
+  font-size: var(--hud-t-sm);
+}
+
+.density-picker-lbl {
+  font-size: var(--hud-t-xs);
+  color: #c5cfe2;
+}
+
+.hud-toolbar button {
+  min-block-size: var(--hud-ctl);
+  border-radius: var(--hud-r);
+  font-size: var(--hud-t-md);
+}
+
+.tool-search-input {
+  min-block-size: 36px;
+  border-radius: var(--hud-r);
+  font-size: var(--hud-t-md);
+}
+
+.tool-search-hit {
+  min-block-size: 34px;
+  border-radius: var(--hud-r);
+  font-size: var(--hud-t-md);
+}
+
+.tool-search-cat,
+.tool-search-empty {
+  font-size: var(--hud-t-xs);
+}
+
+.close-x {
+  border-radius: var(--hud-r);
+}
+
+/* ---- 4. right dock --------------------------------------------------------------------------------------------- */
+.right-dock {
+  gap: var(--hud-s2);
+}
+
+.dock-health,
+.panel-card {
+  border-radius: var(--hud-r-lg);
+  background: var(--hud-card);
+  border-color: var(--hud-card-line);
+}
+
+.dock-health {
+  gap: var(--hud-s2);
+  padding: var(--hud-s2);
+}
+
+.dock-health-stats .growth-appeal-lbl {
+  color: #ffffff;
+}
+
+.era-prog-txt {
+  font-size: var(--hud-t-sm);
+}
+
+/* Residential / Commercial / Industrial: three even tiles. The caption under the bar was 9 px, now 10.5 px. */
+.rci-demand-bar {
+  gap: var(--hud-s2);
+}
+
+.rci-pill {
+  padding: 5px var(--hud-s2) 6px;
+  border-radius: var(--hud-r);
+  background: rgba(11, 17, 31, 0.55);
+}
+
+.rci-head {
+  font-size: var(--hud-t-sm);
+  margin-bottom: 3px;
+}
+
+.rci-sub {
+  font-size: var(--hud-t-xs);
+  margin-top: 3px;
+  color: #b4bfd3;
+}
+
+.rci-track {
+  height: 6px;
+  background: rgba(70, 86, 122, 0.55);
+}
+
+/* Tabs: taller (32 px), and the selected one reads as gold from across the room. */
+.right-dock .dock-tabs {
+  gap: var(--hud-s1);
+  padding: var(--hud-s1);
+  border-radius: var(--hud-r-lg);
+  background: var(--bg-deep);
+}
+
+.dock-tabs [role='tab'] {
+  min-block-size: 30px;
+  border-radius: var(--hud-r);
+  color: #b4bfd3;
+  font-size: var(--hud-t-lg);
+}
+
+.dock-tabs [role='tab'][aria-selected='true'] {
+  background: var(--hud-gold-fill);
+  color: var(--hud-gold-ink);
+  box-shadow: inset 0 -2px 0 var(--gold);
+}
+
+.dock-tab-badge {
+  font-size: var(--hud-t-xs);
+}
+
+/* Problems: no box around the whole list (the cards already have one), headings carry the severity colour. */
+#dock-pane-problems > .city-growth-advisor {
+  padding: 0;
+  gap: 0;
+  background: transparent;
+  border: 0;
+}
+
+#dock-pane-problems .growth-build-list {
+  gap: 6px;
+}
+
+.dock-pane {
+  gap: var(--hud-s2);
+}
+
+.problem-group-head {
+  margin-top: var(--hud-s2);
+  padding: 0 2px;
+  font-size: var(--hud-t-sm);
+  letter-spacing: 0.06em;
+  color: #b4bfd3;
+}
+
+.problem-group-head:has(+ .problem-row[data-severity='urgent']) {
+  color: var(--pn-urgent-text);
+}
+
+.problem-group-head:has(+ .problem-row[data-severity='soon']) {
+  color: var(--pn-soon-text);
+}
+
+.right-dock .problem-row {
+  gap: var(--hud-s2);
+  padding: 6px 6px 6px var(--hud-s2);
+  border-radius: var(--hud-r-lg);
+  background: var(--hud-card);
+  border-left-width: 4px;
+}
+
+.right-dock .problem-row[data-severity='urgent'] {
+  background: linear-gradient(90deg, rgba(239, 68, 68, 0.16), rgba(239, 68, 68, 0.05) 70%), var(--hud-card);
+}
+
+.right-dock .problem-row[data-severity='soon'] {
+  background: linear-gradient(90deg, rgba(245, 158, 11, 0.08), transparent 70%), var(--hud-card);
+}
+
+.problem-row .growth-rec-title {
+  font-size: 12px;
+  line-height: 1.3;
+  color: #ffffff;
+}
+
+.problem-cost {
+  font-size: var(--hud-t-sm);
+}
+
+.problem-why {
+  font-size: var(--hud-t-sm);
+  line-height: 1.4;
+  color: #b4bfd3;
+}
+
+/* "Why" is a 22 px tall target (it was 20) with a little sideways reach, and the answer under it is 11.5 px, not 10.5. */
+.problem-why > summary {
+  min-block-size: 22px;
+  line-height: 22px;
+  padding-inline: 4px;
+  margin-inline: -4px;
+}
+
+.problem-actions {
+  gap: 6px;
+  min-inline-size: 88px;
+}
+
+.problem-actions .mini-btn {
+  min-block-size: 26px;
+  padding: 2px 6px;
+  border-radius: var(--hud-r);
+  font-size: var(--hud-t-sm);
+}
+
+/* One primary action per card (gold outline, warm wash); Show is the quiet outline beside it. */
+.problem-actions .advisor-act-btn,
+#layers-fix-slot .advisor-act-btn,
+#inspect-actions .advisor-act-btn {
+  border-color: var(--hud-gold-line);
+  background: var(--hud-gold-fill);
+  color: #fff3d0;
+}
+
+.problem-actions .problem-show-btn {
+  border-color: var(--border-strong);
+  background: transparent;
+  color: #c5cfe2;
+}
+
+.advisor-act-btn {
+  min-block-size: var(--hud-ctl);
+}
+
+/* Layers and Inspect panes. */
+.overlay-grid button,
+.service-kind-picker button {
+  min-block-size: 28px;
+  border-radius: var(--hud-r);
+  font-size: var(--hud-t-sm);
+}
+
+.service-kind-picker button {
+  font-size: var(--hud-t-xs);
+}
+
+.overlay-group-title {
+  font-size: var(--hud-t-xs);
+  letter-spacing: 0.06em;
+}
+
+/* The chosen layer is the same warm gold as the chosen speed (it was gold with a sky-blue inner ring). */
+.overlay-grid button[aria-pressed='true'],
+.service-kind-picker button[aria-checked='true'] {
+  border-color: var(--gold);
+  background: var(--accent-bg);
+  color: #ffffff;
+  box-shadow: inset 0 0 0 1px rgba(253, 224, 71, 0.35);
+}
+
+.mini-btn {
+  min-block-size: var(--hud-ctl);
+  border-radius: var(--hud-r);
+  border-color: var(--border-strong);
+  font-size: var(--hud-t-sm);
+}
+
+#dock-pane-inspect .inspector-card,
+.inspector-card {
+  border-radius: var(--hud-r-lg);
+  background: var(--hud-card);
+  border-color: var(--hud-card-line);
+}
+
+.inspector-body {
+  font-size: var(--hud-t-md);
+}
+
+.hud-disclosure {
+  border-radius: var(--hud-r-lg);
+}
+
+/* The city details and advisor chips were 9.5 to 10.2 px; they now sit on the same 10.5 / 11.5 steps as everything else. */
+.growth-balance-strip,
+.growth-advisor-subhead,
+.insp-smart-tag {
+  font-size: var(--hud-t-xs);
+}
+
+.growth-rec-sub,
+.insp-smart-reason {
+  font-size: var(--hud-t-sm);
+}
+
+.hud-disclosure > summary {
+  min-block-size: 32px;
+  font-size: var(--hud-t-md);
+}
+
+.hud-disclosure > summary::before {
+  inline-size: 0.8em;
+  block-size: 0.8em;
+}
+
+/* ---- 5. ticker and key hints ----------------------------------------------------------------------------------- */
+.ticker-bar {
+  gap: var(--hud-s2);
+  padding: var(--hud-s1) var(--hud-s3);
+  border-top-color: var(--border-subtle);
+}
+
+/* The Gazette tag is the era badge's twin: gold on brown, 6 px corners. */
+.ticker-tag {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--hud-ctl);
+  padding: 0 var(--hud-s2);
+  border-radius: var(--hud-r);
+  font-size: var(--hud-t-xs);
+  color: #fde68a;
+}
+
+.ticker-log-btn,
+.ticker-ctrl-btn {
+  min-block-size: var(--hud-ctl);
+  border-radius: var(--hud-r);
+  border-color: var(--border-strong);
+}
+
+.ticker-log-btn {
+  padding: 2px 10px;
+  font-size: var(--hud-t-sm);
+  color: #fde68a;
+}
+
+.ticker-ctrl-btn {
+  min-inline-size: var(--hud-ctl);
+  font-size: var(--hud-t-md);
+}
+
+.ticker-item-btn,
+.ticker-msg {
+  font-size: var(--hud-t-md);
+}
+
+.controls-hint {
+  font-size: var(--hud-t-sm);
+  color: #b4bfd3;
+}
+
+/* ---- 6. over the map: hint bar, camera buttons, inspect card, tour -------------------------------------------- */
+.tool-hint-pill {
+  padding: 6px var(--hud-s3);
+  border-radius: var(--hud-r-lg);
+  background: var(--hud-float);
+  font-size: var(--hud-t-md);
+}
+
+.zoom-controls {
+  border-radius: var(--hud-r-lg);
+  background: var(--hud-float);
+}
+
+.zoom-controls button {
+  min-inline-size: 34px;
+  min-block-size: 32px;
+  border-color: var(--border-strong);
+}
+
+.zoom-controls button.compass-badge {
+  background: transparent;
+  font-size: var(--hud-t-xs);
+}
+
+body .ux-card {
+  border-radius: var(--hud-r-lg);
+  background: var(--hud-float);
+  border-color: var(--hud-gold-line);
+  font-size: var(--hud-t-md);
+}
+
+body .ux-card .ux-close {
+  inline-size: 24px;
+  block-size: 24px;
+  border-radius: var(--hud-r);
+}
+
+body .ux-tour {
+  border-radius: var(--hud-r-xl);
+  background: var(--hud-float);
+  border-color: var(--hud-gold-line);
+}
+
+body .ux-tour-step {
+  font-size: var(--hud-t-sm);
+}
+
+/* ---- 7. dialogs ------------------------------------------------------------------------------------------------ */
+dialog {
+  border-radius: var(--hud-r-xl);
+}
+
+.dialog-head {
+  padding: var(--hud-s3) var(--hud-s4);
+}
+
+.dialog-body {
+  padding: var(--hud-s3) var(--hud-s4);
+  gap: var(--hud-s3);
+}
+
+.dialog-foot {
+  padding: var(--hud-s3) var(--hud-s4);
+}
+
+.primary-btn,
+.secondary-btn,
+.danger-action-btn {
+  min-block-size: 32px;
+  border-radius: var(--hud-r);
+  font-size: var(--hud-t-md);
+}
+
+/* City Hall's tabs now match the dock's: selected is gold (it was sky blue, the only blue selection in the game). */
+.city-hall-tabs {
+  background: rgba(19, 27, 45, 0.96);
+}
+
+.city-hall-tab {
+  min-block-size: 30px;
+  border-radius: var(--hud-r);
+  font-size: var(--hud-t-md);
+}
+
+.city-hall-tab[aria-selected='true'] {
+  background: var(--hud-gold-fill);
+  border-color: var(--gold);
+  color: var(--hud-gold-ink);
+}
