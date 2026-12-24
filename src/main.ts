@@ -183,6 +183,12 @@ import { cameraLookTarget } from './render3d/isoCamera.ts';
 import { worldToScreen } from './render3d/dynamicPicker.ts';
 import { ModalsController, type ModalsDependencies } from './ui/modals.ts';
 import { MapGeneratorModal } from './ui/mapGeneratorModal.ts';
+import {
+  decodeMapSeedCode,
+  encodeMapSeedCode,
+  type MapSeedConfig,
+} from './sim/seedCodes.ts';
+import { SculptModeController, getSculptFootprint } from './ui/sculptMode.ts';
 import { isDockTab, mountDockTabs } from './ui/dockTabs.ts';
 import { OUTLINE_RING_RADIUS, outlineKeys, ringTileKeys } from './ui/problemsModel.ts';
 import {
@@ -781,6 +787,7 @@ function pruneSelectedUnits(): void {
  * (a kept squad or unit id could point at a different unit; a kept dismissal could hide the loaded world's raid).
  */
 function resetUiForNewWorld(): void {
+  sculptMode?.forceAbortForWorldSwap();
   pendingInteractiveCommit = false;
   stamps.clearActiveThemeParkStamp();
   stamps.clearActiveCustomCoasterStamp();
@@ -912,9 +919,70 @@ const modalsDeps: ModalsDependencies = {
 };
 
 const modals = new ModalsController(modalsDeps);
+const syncSculptHudDateBadge = (): void => {
+  const dateEl = document.getElementById('hud-date');
+  if (dateEl && sculptMode.isActive()) {
+    dateEl.textContent = 'Yr 0 · Pre-Game Sculpt';
+  }
+};
+const sculptMode = new SculptModeController({
+  getState: () => state,
+  getSimSpeed: () => simSpeed,
+  setSimSpeed: (speed) => {
+    simSpeed = speed;
+    hud.syncSpeedSelection(speed);
+  },
+  syncInfiniteManaSwitch: (infinite) => {
+    hud.manaSwitch.checked = infinite;
+  },
+  onEnterUiCleanup: () => {
+    if (photoMode) togglePhotoMode(false);
+    cancelPointerGestures(true);
+    closeBuildingInspect();
+    closeLineBuilder();
+    cancelBlueprintModes(true);
+    stamps.clearActiveThemeParkStamp();
+    stamps.clearActiveCustomCoasterStamp();
+  },
+  onTerrainMutated: () => {
+    markUnsaved();
+    pendingInteractiveCommit = true;
+    renderer3d?.markInteractiveCommit();
+    hud.updateMetrics(state, true);
+    syncSculptHudDateBadge();
+    refreshInspector();
+  },
+  onTerrainReset: () => {
+    markUnsaved();
+    renderer3d?.markInteractiveCommit();
+    hud.updateMetrics(state, true);
+    syncSculptHudDateBadge();
+    refreshInspector();
+  },
+  onModeChanged: () => {
+    hud.updateMetrics(state, true);
+    syncSculptHudDateBadge();
+    canvas.style.cursor = toolCursor();
+    updatePreview();
+  },
+  onAnnounce: (msg, important) => hud.announce(msg, important),
+  onSound: (kind) => {
+    if (kind === 'blessing') sound.playBlessing();
+    else if (kind === 'place') sound.playPlace(1);
+    else if (kind === 'alert') sound.playAlert();
+    else sound.playClick();
+  },
+});
 const mapGeneratorModal = new MapGeneratorModal({
   getState: () => state,
-  replaceState: modalsDeps.replaceState,
+  replaceState: (nextState, presetUsed, mapLabel, seedConfig) => {
+    modalsDeps.replaceState(nextState, presetUsed, mapLabel);
+    sculptMode.setSeedConfig(seedConfig ?? null);
+  },
+  launchInSculptMode: (nextState, presetUsed, mapLabel, seedConfig) => {
+    modalsDeps.replaceState(nextState, presetUsed, mapLabel);
+    sculptMode.enter({ seedConfig });
+  },
   onUiFeedback: modalsDeps.onUiFeedback,
 });
 
@@ -1183,6 +1251,7 @@ function maybeOpenPendingDilemma(): void {
 /** The canvas cursor for the armed tool (a held Space shows the pan hand over any tool). */
 function toolCursor(): string {
   if (spacePan.held || activeTool === 'pan') return 'grab';
+  if (sculptMode.isActive()) return 'crosshair';
   if (stamps.getActiveThemeParkStamp() || stamps.getActiveCustomCoasterStamp()) return 'crosshair';
   // [feat-blueprints]
   if (blueprintsActive()) return 'crosshair';
@@ -1321,6 +1390,11 @@ function secondsPerWorldTick(speed: typeof simSpeed): number {
 }
 
 function setSpeed(speed: 0 | 1 | 2 | 4): void {
+  if (sculptMode.isActive() && speed !== 0) {
+    hud.announce('Simulation stays paused in Year 0 Pre-Game Sculpt Mode — click Found City & Start Year 1 to begin.');
+    sound.playClick();
+    return;
+  }
   simSpeed = speed;
   hud.syncSpeedSelection(speed);
   sound.playClick();
@@ -1510,6 +1584,32 @@ function commitSkybridgeClick(e: PointerEvent): void {
 }
 
 function updatePreview(): void {
+  if (sculptMode.isActive()) {
+    currentCorridorPlan = null;
+    stamps.setBlueprintGhostInput(null);
+    if (!hoverTile) {
+      previewTiles = [];
+      previewCostFaith = 0;
+      previewLabel = '';
+      previewDetails = null;
+      return;
+    }
+    const brushDef = sculptMode.getBrushDef();
+    previewTiles = getSculptFootprint(hoverTile, sculptMode.getBrushSize());
+    previewCostFaith = 0;
+    previewLabel = `${brushDef.icon} ${brushDef.label} (Free · Year 0)`;
+    previewDetails = {
+      totalFaith: 0,
+      woodCost: 0,
+      stoneCost: 0,
+      goldCost: 0,
+      housingDelta: 0,
+      jobsDelta: 0,
+      validTiles: previewTiles.length,
+      label: previewLabel,
+    };
+    return;
+  }
   // [feat-blueprints]
   if (blueprintsActive()) {
     updateBlueprintPreview();
@@ -3294,7 +3394,7 @@ canvas.addEventListener(
     // the underground view does not redraw the 3D labels, so the last drawn ones must not stay clickable
     if (e.button !== 0 || photoMode || viewLayer !== 'surface' || !labels || spacePan.held) return;
     // [review-fix] U1: with Zones, Roads, a stamp or a blueprint capture armed the click belongs to that tool, not the label
-    if (activeTool !== 'inspect' || blueprintsActive() || stamps.getActiveThemeParkStamp() || stamps.getActiveCustomCoasterStamp() || lineBuilder.isActive()) return;
+    if (activeTool !== 'inspect' || sculptMode.isActive() || blueprintsActive() || stamps.getActiveThemeParkStamp() || stamps.getActiveCustomCoasterStamp() || lineBuilder.isActive()) return;
     const { sx, sy } = getCanvasCoords(e);
     const id = labels.pick(sx, sy);
     if (id === null) return;
@@ -3449,6 +3549,15 @@ canvas.addEventListener('pointerdown', (e) => {
     return;
   }
 
+  if (e.button === 0 && onMap && sculptMode.isActive() && !photoMode && !spacePan.held) {
+    hoverTile = { x: picked.tx, y: picked.ty };
+    selectedTile = { x: picked.tx, y: picked.ty };
+    sculptMode.beginStroke({ x: picked.tx, y: picked.ty });
+    canvas.setPointerCapture(e.pointerId);
+    updatePreview();
+    return;
+  }
+
   const isCorridorTool =
     activeTool === 'civ_road' ||
     activeTool === 'civ_rail' ||
@@ -3548,6 +3657,11 @@ canvas.addEventListener('pointermove', (e) => {
   const picked = pickTileAtScreen(sx, sy);
   if (inBounds(picked.tx, picked.ty)) {
     hoverTile = { x: picked.tx, y: picked.ty };
+    if (sculptMode.isActive() && sculptMode.isStrokeDragging()) {
+      sculptMode.continueStroke(hoverTile);
+      updatePreview();
+      return;
+    }
     if (isPlacingDrag) {
       dragStraightLock =
         (activeTool === 'civ_road' || activeTool === 'civ_rail' || activeTool === 'civ_highway' || activeTool === 'civ_el_rail' || activeTool === 'civ_hsr' || activeTool === 'civ_subway' || activeTool === 'civ_canal') &&
@@ -3564,6 +3678,12 @@ canvas.addEventListener('pointermove', (e) => {
 });
 
 function finishPointerInteraction(e: PointerEvent): void {
+  if (sculptMode.isStrokeDragging()) {
+    sculptMode.endStroke();
+    if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+    updatePreview();
+    return;
+  }
   // [feat-blueprints]
   const bpCapFinish = stamps.getBlueprintCapture();
   if (bpCapFinish?.dragging) {
@@ -3951,6 +4071,7 @@ window.addEventListener('pointerup', (e) => {
  * too (window blur: the matching pointerup may never arrive). A later pointerup then finds nothing to finish.
  */
 function cancelPointerGestures(includePan: boolean): void {
+  sculptMode.endStroke();
   pendingInteractiveCommit = false;
   isPlacingDrag = false;
   isBoxSelecting = false;
@@ -4790,6 +4911,34 @@ const openJointProjects = (): void => {
 
 appCommandRegistry.registerProvider(() => [
   {
+    id: 'action:sculpt-and-seed-code',
+    label: 'Map Seed Share Code & Pre-Game Sculpt Mode',
+    category: 'action',
+    icon: '🏔️',
+    subtitle: 'Enter Year 0 free terrain/deposit sculptor & copy or apply compact map share codes',
+    keywords: ['seed', 'share code', 'sculpt', 'year 0', 'terrain', 'brush', 'deposits', 'coal', 'oil', 'fish', 'map generator'],
+    badge: 'Year 0',
+    priority: 60,
+    run: () => {
+      if (sculptMode.isActive()) {
+        sculptMode.exit({ startYear1: true });
+      } else {
+        sculptMode.enter();
+      }
+    },
+  },
+  {
+    id: 'panel:map-generator-share-codes',
+    label: 'Open Map Generator Studio (Share Codes)',
+    category: 'panel',
+    icon: '🗺️',
+    subtitle: 'Generate maps, copy/paste ISO1 share codes, or launch into Year 0 Sculpt Mode',
+    keywords: ['map generator', 'share code', 'seed', 'preset', 'climate', 'sculpt', 'new world'],
+    badge: 'Maps',
+    priority: 58,
+    run: () => mapGeneratorModal.open(),
+  },
+  {
     id: 'panel:city-arcs',
     label: 'City Arcs & World Event Bids',
     category: 'panel',
@@ -5477,6 +5626,10 @@ if (typeof window !== 'undefined' && (window.location.hostname === '127.0.0.1' |
       openTreasurySinks: () => openTreasurySinks(),
       openCityArcs: () => openCityArcs(),
       openJointProjects: () => openJointProjects(),
+      enterSculptMode: (opts?: { seedConfig?: MapSeedConfig }) => sculptMode.enter(opts),
+      exitSculptMode: (startYear1 = true) => sculptMode.exit({ startYear1 }),
+      encodeSeedCode: (config: MapSeedConfig) => encodeMapSeedCode(config),
+      decodeSeedCode: (code: string) => decodeMapSeedCode(code),
     },
     /** Freeze (seconds) or release (null) the visual animation clock so repeated captures match pixel for pixel. */
     freezeTime: (sec: number | null) => {

@@ -13,15 +13,22 @@ import {
   computeMapStats,
   previewPixels,
 } from '../sim/mapPresetInfo.ts';
+import {
+  decodeMapSeedCode,
+  encodeMapSeedCode,
+  type MapSeedConfig,
+} from '../sim/seedCodes.ts';
 import type { MapGenOptions, MapPreset, WorldClimate } from '../types.ts';
 import { closeTopLayer } from './a11yFallbacks.ts';
 import {
   getNewWorldSetup,
   renderPlayModePickerHtml,
+  setNewWorldSetup,
   syncPlayModePickerDom,
   toWorldOptions,
   wirePlayModePicker,
 } from './newWorldSetup.ts';
+import { copyTextToClipboard } from './sculptMode.ts';
 
 export interface MapGenStudioValues {
   waterPct: number;
@@ -33,7 +40,18 @@ export interface MapGenStudioValues {
 
 export interface MapGeneratorDependencies {
   getState: () => WorldState;
-  replaceState: (nextState: WorldState, presetUsed?: MapPreset, mapLabel?: string) => void;
+  replaceState: (
+    nextState: WorldState,
+    presetUsed?: MapPreset,
+    mapLabel?: string,
+    seedConfig?: MapSeedConfig
+  ) => void;
+  launchInSculptMode?: (
+    nextState: WorldState,
+    presetUsed: MapPreset,
+    mapLabel: string,
+    seedConfig: MapSeedConfig
+  ) => void;
   onUiFeedback?: (announcement?: string, sound?: 'click' | 'alert') => void;
 }
 
@@ -92,6 +110,7 @@ export class MapGeneratorModal {
   private thumbCache = new Map<MapPreset, Uint8ClampedArray>();
   private previewTimer: ReturnType<typeof setTimeout> | null = null;
   private stripThumbTimer: ReturnType<typeof setTimeout> | null = null;
+  private copyFlashTimer: ReturnType<typeof setTimeout> | null = null;
   private stripThumbGen = 0;
   private initialized = false;
 
@@ -115,7 +134,30 @@ export class MapGeneratorModal {
         clearTimeout(this.previewTimer);
         this.previewTimer = null;
       }
+      if (this.copyFlashTimer !== null) {
+        clearTimeout(this.copyFlashTimer);
+        this.copyFlashTimer = null;
+      }
     });
+  }
+
+  /** Builds the canonical `MapSeedConfig` for the current Studio controls. */
+  public getCurrentSeedConfig(): MapSeedConfig {
+    const setup = getNewWorldSetup();
+    const numericSeed = hashSeedString(this.seedText);
+    const hasCustomShaping =
+      this.values.waterPct !== 0 ||
+      this.values.mountainsPct !== 0 ||
+      this.values.forestsPct !== 0 ||
+      this.values.rivers !== 0 ||
+      this.values.resourcesPct !== 0;
+    return {
+      preset: this.preset,
+      seed: numericSeed,
+      climate: this.climate,
+      rivals: setup.rivals,
+      ...(hasCustomShaping ? { ...this.values } : {}),
+    };
   }
 
   /** Programmatically open the Map Generator Studio (used from World / Save dialog). */
@@ -221,6 +263,21 @@ export class MapGeneratorModal {
               <button type="button" id="map-gen-roll-seed" class="mini-btn" title="Generate a new random seed">🎲 Roll</button>
             </div>
           </div>
+          <div class="map-gen-share-field">
+            <label for="map-gen-share-code">Share Code</label>
+            <div class="map-gen-share-controls">
+              <input id="map-gen-share-code" type="text" class="text-input map-gen-share-code-out" readonly aria-label="Current map share code" value="" />
+              <button type="button" id="map-gen-copy-share" class="mini-btn" title="Copy compact map share code to clipboard">📋 Copy Code</button>
+            </div>
+          </div>
+          <div class="map-gen-paste-field">
+            <label for="map-gen-paste-share">Paste / Apply Share Code</label>
+            <div class="map-gen-share-controls">
+              <input id="map-gen-paste-share" type="text" class="text-input" maxlength="48" placeholder="ISO1-ARCH-1K9P-TEMP-R1-7A" spellcheck="false" autocomplete="off" />
+              <button type="button" id="map-gen-apply-share" class="mini-btn" title="Decode share code and populate preset, seed, climate &amp; rivals">Apply</button>
+            </div>
+            <div id="map-gen-share-feedback" class="map-gen-share-feedback" role="status" aria-live="polite"></div>
+          </div>
         </div>
 
         <div class="map-gen-sliders-panel">
@@ -292,6 +349,7 @@ export class MapGeneratorModal {
     });
 
     wirePlayModePicker(this.body, 'studio', () => {
+      this.syncShareCodeDisplay();
       this.deps.onUiFeedback?.(undefined, 'click');
     });
 
@@ -299,6 +357,7 @@ export class MapGeneratorModal {
     seedInput?.addEventListener('input', () => {
       this.seedText = seedInput.value;
       this.thumbCache.clear();
+      this.syncShareCodeDisplay();
       this.schedulePreview(true);
     });
 
@@ -306,9 +365,69 @@ export class MapGeneratorModal {
       this.seedText = String(Math.floor(1000 + Math.random() * 98000));
       if (seedInput) seedInput.value = this.seedText;
       this.thumbCache.clear();
+      this.syncShareCodeDisplay();
       this.updateLivePreview();
       this.paintPresetStripThumbs();
       this.deps.onUiFeedback?.(undefined, 'click');
+    });
+
+    const copyBtn = document.getElementById('map-gen-copy-share') as HTMLButtonElement | null;
+    copyBtn?.addEventListener('click', () => {
+      const code = encodeMapSeedCode(this.getCurrentSeedConfig());
+      void copyTextToClipboard(code).then((ok) => {
+        if (copyBtn) {
+          copyBtn.textContent = ok ? '✓ Copied!' : '📋 Copy Code';
+          if (this.copyFlashTimer !== null) clearTimeout(this.copyFlashTimer);
+          this.copyFlashTimer = setTimeout(() => {
+            this.copyFlashTimer = null;
+            copyBtn.textContent = '📋 Copy Code';
+          }, 1800);
+        }
+        this.setShareFeedback(ok ? `Copied ${code} to clipboard.` : `Share code: ${code}`, 'ok');
+        this.deps.onUiFeedback?.(ok ? `Copied map share code ${code}` : undefined, 'click');
+      });
+    });
+
+    const pasteInput = document.getElementById('map-gen-paste-share') as HTMLInputElement | null;
+    const applyShareCode = (): void => {
+      if (!pasteInput) return;
+      const decoded = decodeMapSeedCode(pasteInput.value);
+      if (!decoded.ok) {
+        this.setShareFeedback(`⚠️ ${decoded.error}`, 'error');
+        this.deps.onUiFeedback?.(decoded.error, 'alert');
+        return;
+      }
+      const cfg = decoded.config;
+      this.preset = cfg.preset;
+      this.climate = cfg.climate;
+      this.climateUserPinned = true;
+      this.seedText = String(cfg.seed);
+      setNewWorldSetup({ rivals: cfg.rivals });
+      this.values = {
+        waterPct: cfg.waterPct ?? 0,
+        mountainsPct: cfg.mountainsPct ?? 0,
+        forestsPct: cfg.forestsPct ?? 0,
+        rivers: cfg.rivers ?? 0,
+        resourcesPct: cfg.resourcesPct ?? 0,
+      };
+      this.thumbCache.clear();
+      this.syncControlsFromState();
+      this.updateLivePreview();
+      this.paintPresetStripThumbs();
+      const info = MAP_PRESET_INFO[cfg.preset];
+      const cInfo = CLIMATE_INFO[cfg.climate];
+      this.setShareFeedback(
+        `✓ Applied ${info.label} · ${cInfo.label} · Seed #${cfg.seed} · ${cfg.rivals ? '3 Rivals' : 'Solo'}`,
+        'ok'
+      );
+      this.deps.onUiFeedback?.(`Applied map share code (${info.label})`, 'click');
+    };
+    document.getElementById('map-gen-apply-share')?.addEventListener('click', applyShareCode);
+    pasteInput?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        applyShareCode();
+      }
     });
 
     const wireSlider = (
@@ -324,6 +443,7 @@ export class MapGeneratorModal {
         const n = Number(el.value);
         assign(n);
         if (out) out.value = format(n);
+        this.syncShareCodeDisplay();
         this.schedulePreview(false);
       });
     };
@@ -370,8 +490,25 @@ export class MapGeneratorModal {
     });
 
     document.getElementById('map-gen-generate-btn')?.addEventListener('click', () => {
-      this.launchGeneratedWorld();
+      this.launchGeneratedWorld(false);
     });
+
+    document.getElementById('map-gen-sculpt-btn')?.addEventListener('click', () => {
+      this.launchGeneratedWorld(true);
+    });
+  }
+
+  private setShareFeedback(message: string, tone: 'ok' | 'error' | ''): void {
+    const el = document.getElementById('map-gen-share-feedback');
+    if (!el) return;
+    el.textContent = message;
+    el.dataset.tone = tone;
+  }
+
+  private syncShareCodeDisplay(): void {
+    const out = document.getElementById('map-gen-share-code') as HTMLInputElement | null;
+    if (!out) return;
+    out.value = encodeMapSeedCode(this.getCurrentSeedConfig());
   }
 
   private schedulePreview(repaintsThumbs: boolean): void {
@@ -434,6 +571,7 @@ export class MapGeneratorModal {
     setOut('map-gen-out-rivers', this.values.rivers === 0 ? 'Preset' : `+${this.values.rivers}`);
     setVal('map-gen-slider-resources', String(this.values.resourcesPct));
     setOut('map-gen-out-resources', formatPctDelta(this.values.resourcesPct));
+    this.syncShareCodeDisplay();
   }
 
   private paintPresetStripThumbs(): void {
@@ -481,6 +619,7 @@ export class MapGeneratorModal {
     if (titleEl) {
       titleEl.textContent = `${info.icon} ${info.label}  ·  ${climateInfo.icon} ${climateInfo.label}  ·  Seed #${numericSeed}`;
     }
+    this.syncShareCodeDisplay();
     if (blurbEl) {
       blurbEl.textContent = info.blurb;
     }
@@ -509,11 +648,12 @@ export class MapGeneratorModal {
     }
   }
 
-  private launchGeneratedWorld(): void {
+  private launchGeneratedWorld(startInSculptMode = false): void {
     const info = MAP_PRESET_INFO[this.preset];
     const climateInfo = CLIMATE_INFO[this.climate];
     const numericSeed = hashSeedString(this.seedText);
     const genOpts = buildMapGenOptions(this.values, this.climate);
+    const seedConfig = this.getCurrentSeedConfig();
     const hasCustomShaping =
       this.values.waterPct !== 0 ||
       this.values.mountainsPct !== 0 ||
@@ -534,7 +674,11 @@ export class MapGeneratorModal {
     next.setYearLengthTicks(keepYearLength);
 
     const customLabel = `${info.label} · ${climateInfo.label}${hasCustomShaping ? ' (Custom' : ' ('}#${numericSeed})`;
-    this.deps.replaceState(next, this.preset, customLabel);
+    if (startInSculptMode && this.deps.launchInSculptMode) {
+      this.deps.launchInSculptMode(next, this.preset, customLabel, seedConfig);
+    } else {
+      this.deps.replaceState(next, this.preset, customLabel, seedConfig);
+    }
     if (this.dialog) {
       void closeTopLayer(this.dialog);
     }
