@@ -107,8 +107,12 @@ export const P = {
   greenRoof: ['#6b9b47', '#5f9042', '#79a853', '#6a9450'].map(rgb),
   /** Old-town facades: ochre, sienna, cream and faded rose stucco (district identity). */
   oldTown: ['#e6c38f', '#d7a36d', '#efdab3', '#c98d5d', '#e2b98a', '#eed9bd', '#cf9a78', '#dcb47a'].map(rgb),
-  /** Old-town roof tiles: terracotta family only (no slate). */
-  oldTownRoof: ['#b8603f', '#a9553a', '#c46e48', '#9e4b34', '#b96a4a'].map(rgb),
+  /**
+   * Old-town roof tiles: terracotta family only (no slate). The first five are the original near-identical batch;
+   * the last three (sun-washed, deep-fired, pale clay) give a street of old roofs the patchy value range of real
+   * tile (luma about 90 to 150 instead of 115 to 122), so a row no longer reads as one orange stamp.
+   */
+  oldTownRoof: ['#b8603f', '#a9553a', '#c46e48', '#9e4b34', '#b96a4a', '#cf8052', '#92473a', '#c58a5e'].map(rgb),
   terracotta: rgb('#b9603f'),
   terracottaDark: rgb('#9e4f35'),
   slate: rgb('#4f5862'),
@@ -141,6 +145,15 @@ export const P = {
   containers: ['#b8442f', '#2f5f9c', '#d0822f', '#3d8a52', '#e0ddd5', '#2f8a8a', '#8c3a5a', '#c9b23a'].map(rgb),
   cars: ['#c43a31', '#e8e6e0', '#2f4a7a', '#3a3d42', '#c9a23a', '#6b7a8a', '#8a2f2f'].map(rgb),
 };
+
+/**
+ * Terracotta roof tile for a lot: one tone of the old-town family per lot, spread so neighbouring lots never share
+ * it (stratified lattice, like the wall and roof grade). Replaces the single `P.terracotta` on medieval / old-town
+ * designs, which put six identical orange roofs in one street.
+ */
+export function terracottaRoof(lot: { tx: number; ty: number }, salt = 1229): RGB {
+  return P.oldTownRoof[stratifiedIndex(lot.tx, lot.ty, P.oldTownRoof.length, salt)];
+}
 
 export function pick<T>(arr: T[], h: number): T {
   return arr[Math.min(arr.length - 1, Math.floor(h * arr.length))];
@@ -1137,6 +1150,8 @@ export interface BlockStyle {
   use?: 'residential' | 'commercial' | 'office' | 'industrial';
   /** Preserve exact legacy roof clutter (used for pinned brick_art_deco level-3 silhouettes). */
   legacyClutter?: boolean;
+  /** False keeps a block's wall as one box (no darker ground-storey course); pinned silhouettes and stacked tiers use it. */
+  baseCourse?: boolean;
   /** Override top cornice projection distance (defaults to 0.026 if wspan > 0.4 else 0.016). */
   corniceOut?: number;
 }
@@ -1182,6 +1197,12 @@ export function variedFlatRoof(f: Frame, roof: RGB, seed: number): RGB {
 
 const BASE_COURSE = rgb('#4a3a30');
 
+/** Ground-storey wall: light walls drop further (linear x0.72), dark ones less (x0.80), so no base is a black band. */
+export function baseStoreyCol(wall: RGB): RGB {
+  const t = Math.max(0, Math.min(1, (lum(wall) - 0.1) / 0.4));
+  return shade(wall, 0.8 - 0.08 * t);
+}
+
 /**
  * Masonry block with windows on all faces, base plinth, optional ground-floor shops,
  * string course, cornice and parapet. Returns roof height (local y).
@@ -1197,7 +1218,27 @@ export function windowedBlock(f: Frame, u0: number, v0: number, u1: number, v1: 
   cullBuriedClutter(f, u0, v0, u1, v1, y, y + H);
   const roofCol = variedFlatRoof(f, st.roof, seed);
   // darker tar edge, lighter gravel/membrane field inset within the coping (reads as a real roof, not a slab)
-  f.rbox(s, u0, v0, u1, v1, y, H, st.wall, { top: shade(roofCol, 0.8) });
+  if (st.bands !== false && st.baseCourse !== false && floors > 2 && !st.boarded && !st.legacyClutter && y < 0.03) {
+    // (only a block that stands on the lot: a tier set on a podium has no ground storey. Pinned brick_art_deco level-3
+    // silhouettes, legacyClutter, keep their single wall box: their vertex counts are a guard)
+    // base / shaft: the ground storey wall is a step deeper than the floors above, up to the underside of the string
+    // course (which hides the joint). The block stands on a base instead of just starting at the pavement, and a
+    // pale or dark wall keeps a value step between its lit and shaded planes at street level.
+    const yJoin = y + gH - 0.012;
+    // shade the GRADED wall and draw it ungraded: grading an already-darkened pale wall would drop it under the
+    // pale-neutral threshold and leave the base a different hue from the floors above it.
+    const baseCol = baseStoreyCol(cityWall(f, st.wall));
+    const wasPlain = f.plain;
+    f.plain = true;
+    // recessed 2.5 mm: a neighbouring block that shares this wall plane (wings, towers set in a podium) keeps winning
+    // the overlap, so a base of a different colour never flickers against it (the T5-01 coplanar rule).
+    const rc = 0.0025;
+    f.rbox(s, u0 + rc, v0 + rc, u1 - rc, v1 - rc, y, yJoin - y, baseCol, { top: baseCol });
+    f.plain = wasPlain;
+    f.rbox(s, u0, v0, u1, v1, yJoin, y + H - yJoin, st.wall, { top: shade(roofCol, 0.8) });
+  } else {
+    f.rbox(s, u0, v0, u1, v1, y, H, st.wall, { top: shade(roofCol, 0.8) });
+  }
   if (u1 - u0 > 0.16 && v1 - v0 > 0.16) f.flat(s, u0 + 0.026, v0 + 0.026, u1 - 0.026, v1 - 0.026, y + H + 0.0012, roofCol);
   // base course / plinth (0.002 on blind party walls so proud of wall without colliding with neighbour)
   const plinthH = st.shop ? 0.04 : 0.028;
@@ -1950,6 +1991,23 @@ function emitRoofClutter(f: Frame, u0: number, v0: number, u1: number, v1: numbe
     }
   }
 
+  // Plant room: a tall block (8+ floors) gets a real mechanical penthouse, the lift-motor and chiller room every
+  // such roof has, instead of a lid with a stair box. It takes the right-hand side of the roof (clear of the
+  // bulkhead and of the preset on the left), so it replaces the front-right mast slot and carries that mast itself.
+  if (floors >= 8 && !boarded && use !== 'industrial' && du >= 0.42 && dv >= 0.38 && hash01(seed, 44, 6) < 0.8) {
+    const pw = Math.min(0.2, du * 0.3), pd = Math.min(0.17, dv * 0.28);
+    const pu1 = a1 - 0.02, pu0 = pu1 - pw;
+    for (const pv0 of [bhz1 + 0.035, b1 - 0.03 - pd]) {
+      const pr = [pu0, pv0, pu1, pv0 + pd];
+      if (pv0 < b0 || pr[3] > b1 - 0.01) continue;
+      if (used.some((q) => q[0] < pr[2] + 0.014 && pr[0] < q[2] + 0.014 && q[1] < pr[3] + 0.014 && pr[1] < q[3] + 0.014)) continue;
+      occupy(pr[0], pr[1], pr[2], pr[3]);
+      emitRoofItemRecord(f, pr, y, () => emitPlantRoom(f, pr, y, o, seed, far, isLit, floors, era));
+      usesFrontRightCorner = true;
+      break;
+    }
+  }
+
   // Front-Right corner slot (+u, +v), strictly disjoint from Back-Right bulkhead and left-side presets
   if (!usesFrontRightCorner && du >= 0.30 && dv >= 0.28) {
     const cu = a1 - 0.055, cv = b1 - 0.06;
@@ -1970,6 +2028,62 @@ function emitRoofClutter(f: Frame, u0: number, v0: number, u1: number, v1: numbe
   }
 
   emitRoofFill(f, a0, b0, a1, b1, y, seed, use, era, o.style === 'glass', far, used);
+}
+
+/**
+ * Runs `emit` and registers what it wrote as one clutter item, so a block built later on this roof cuts just this
+ * item (the same record `emitRoofFill` keeps per fill item). `r` is the local footprint (u0, v0, u1, v1).
+ */
+function emitRoofItemRecord(f: Frame, r: number[], y: number, emit: () => void): void {
+  const bats = [f.b.s, f.b.e, f.b.g, f.b.m].map((b) => b.sink ?? b);
+  const starts = bats.map((b) => b.pos.length / 3);
+  emit();
+  const log = clutterLog.get(f);
+  if (!log) return;
+  const wa = f.p(r[0], y, r[1]), wb = f.p(r[2], y, r[3]);
+  const rec: ClutterRec = { bb: [Math.min(wa[0], wb[0]), Math.min(wa[2], wb[2]), Math.max(wa[0], wb[0]), Math.max(wa[2], wb[2]), wa[1]], ranges: [], item: true };
+  for (let k = 0; k < bats.length; k++) {
+    const end = bats[k].pos.length / 3;
+    if (end > starts[k]) rec.ranges.push({ b: bats[k], v0: starts[k], v1: end });
+  }
+  log.push(rec);
+}
+
+const PLANT_LOUVRE = rgb('#4c535b');
+
+/**
+ * Mechanical penthouse on a tall roof (see emitRoofClutter): a wall-coloured plant room with louvred panels on all four
+ * sides, a pale coping lip, a cooling fan, and either the old water tank (era <= 4, when the roof rolled one) or the
+ * aviation mast. Near LOD gets the detail; the far LOD gets one raised patch. Nothing is emissive but the beacon.
+ */
+function emitPlantRoom(f: Frame, r: number[], y: number, o: RoofClutterOpts, seed: number, far: boolean, isLit: boolean, floors: number, era: number): void {
+  const s = f.b.s;
+  const pw = r[2] - r[0], pd = r[3] - r[1];
+  const cu = (r[0] + r[2]) / 2, cv = (r[1] + r[3]) / 2;
+  const ph = 0.052 + hash01(seed, 45, 6) * 0.02;
+  const wall = o.wall ?? P.concrete[0];
+  if (far) {
+    // zoomed out the plant room is a pixel or two: one raised patch, the same economy as the other roof items
+    f.flat(s, r[0], r[1], r[2], r[3], y + 0.012, shade(wall, 0.96));
+    return;
+  }
+  const lip = 0.007;
+  f.box(s, cu, y, cv, pw, ph - lip, pd, wall, { top: P.flatRoof[1] });
+  f.rbox(s, r[0] - 0.004, r[1] - 0.004, r[2] + 0.004, r[3] + 0.004, y + ph - lip, lip, mix(shade(wall, 1.08), COPING_PALE, 0.5));
+  const y0 = y + 0.012, y1 = y + ph - lip - 0.01;
+  const lw = pw * 0.28, ld = pd * 0.28;
+  f.face(f.b.m, cu, r[3], 0, 1, -lw, lw, y0, y1, PLANT_LOUVRE, 0, 0.002);
+  f.face(f.b.m, cu, r[1], 0, -1, -lw, lw, y0, y1, PLANT_LOUVRE, 0, 0.002);
+  f.face(f.b.m, r[2], cv, 1, 0, -ld, ld, y0, y1, PLANT_LOUVRE, 0, 0.002);
+  f.face(f.b.m, r[0], cv, -1, 0, -ld, ld, y0, y1, PLANT_LOUVRE, 0, 0.002);
+  const top = y + ph + 0.004;
+  if (o.tank && era <= 4) {
+    waterTank(f, cu, cv, top, 0.62);
+  } else {
+    f.cyl(f.b.m, cu - pw * 0.2, top, cv, 0.022, 0.008, P.steelDark, 6, 0.022, shade(P.steel, 1.05));
+    f.cyl(f.b.m, cu + pw * 0.22, top, cv + pd * 0.12, 0.004, 0.07, P.steel, 4);
+    if (floors >= 8 && isLit) f.box(f.b.e, cu + pw * 0.22, top + 0.07, cv + pd * 0.12, 0.016, 0.016, 0.016, BEACON, { e: AVIATION_BEACON_EMIS });
+  }
 }
 
 export type RoofKitName = NonNullable<RoofClutterOpts['use']> | 'civic' | 'deck';
@@ -2753,10 +2867,14 @@ export function curtainTower(lot: Lot, u0: number, v0: number, u1: number, v1: n
         const cu = d === 1 ? a1 : d === 3 ? a0 : (a0 + a1) / 2;
         const cv = d === 0 ? b1 : d === 2 ? b0 : (b0 + b1) / 2;
         const bw = width / bays;
-        for (let i = 0; i <= bays; i++) {
-          const c = -width / 2 + i * bw;
-          f.face(s, cu, cv, nu, nv, c - 0.0035, c + 0.0035, cy + 0.03, cy + h - 0.013, GLASS_MULLION, 0, 0.0075);
-        }
+        // near-only: 7 mm lines every bay are sub-pixel when zoomed out and shimmer into diagonal moire against the
+        // far window bands; the far LOD keeps the bands alone
+        detail(f, () => {
+          for (let i = 0; i <= bays; i++) {
+            const c = -width / 2 + i * bw;
+            f.face(s, cu, cv, nu, nv, c - 0.0035, c + 0.0035, cy + 0.03, cy + h - 0.013, GLASS_MULLION, 0, 0.0075);
+          }
+        });
       }
     }
     // crown band
