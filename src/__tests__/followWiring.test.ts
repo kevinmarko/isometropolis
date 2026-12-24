@@ -14,6 +14,7 @@ import { HIGHWAY_DECK_H } from '../render3d/coords3d.ts';
 import { PedestrianManager } from '../render3d/dynamic/pedestrians.ts';
 import { DynamicLayer3D } from '../render3d/dynamic3d.ts';
 import { FreightVehicles3D } from '../render3d/dynamic/freightVehicles3d.ts';
+import { sampleWorldHeight } from '../render3d/dynamic/paths.ts';
 import { TransitManager } from '../render3d/dynamic/transit.ts';
 import type { ArchetypeId, DynamicEmitter } from '../render3d/dynamic/types.ts';
 import { cameraLookTarget } from '../render3d/isoCamera.ts';
@@ -388,5 +389,19 @@ describe('Jump buttons let go of the follow camera', () => {
 
   it('a flight lets go of it too', () => {
     expect(handler('function flyTo(')).toContain('releaseFollow(followCam, syncFollowCamUI);');
+  });
+});
+
+describe('a boat under a footbridge', () => {
+  it('stays at the height of the canal, not of the sea', () => {
+    const w = new WorldState();
+    for (const r of w.tiles) for (const t of r) resetTile(t);
+    const t = w.tiles[10][10];
+    t.elevation = 2;
+    t.structure = 'canal';
+    const mesh = getTerrainMeshCache();
+    const canalY = sampleWorldHeight(mesh, w.tiles, 10.5, 10.5, 'water').y;
+    t.structure = 'canal_footbridge';
+    expect(sampleWorldHeight(mesh, w.tiles, 10.5, 10.5, 'water').y).toBeCloseTo(canalY, 6);
   });
 });

@@ -1068,6 +1068,7 @@ const routeHover = new RouteHover();
 /** Route Query's rows live in the Inspect tab, so turning it on brings that tab forward. */
 function setRouteQuery(on: boolean): void {
   routeQueryActive = on;
+  if (!on) routeHover.clear();
   if (on) dockTabs?.select('inspect');
   refreshInspector();
 }
@@ -1415,7 +1416,10 @@ function cycleSurveyGrid(): void {
 }
 
 function refreshInspector(): void {
-  const focus = routeHover.focus(selectedTile, hoverTile, routeQueryActive);
+  const focus = routeHover.focus(selectedTile, hoverTile, routeQueryActive, (c) => {
+    const t = state.tiles[c.y]?.[c.x];
+    return Boolean(t && canInspectRoutesOnTile(t));
+  });
   hud.updateInspector(focus ? state.tiles[focus.y]?.[focus.x] ?? null : null, state, routeQueryActive);
   syncBuildingInspectCard();
 }
@@ -5057,7 +5061,7 @@ canvas.addEventListener('pointermove', (e) => {
   const picked = pickTileAtScreen(sx, sy);
   if (inBounds(picked.tx, picked.ty)) {
     hoverTile = { x: picked.tx, y: picked.ty };
-    routeHover.over(state.tiles[picked.ty][picked.tx], performance.now());
+    routeHover.over(state.tiles[picked.ty][picked.tx], performance.now(), { x: e.clientX, y: e.clientY });
     if (isPlacingDrag) {
       dragStraightLock =
         (activeTool === 'civ_road' || activeTool === 'civ_rail' || activeTool === 'civ_highway' || activeTool === 'civ_el_rail' || activeTool === 'civ_hsr' || activeTool === 'civ_subway' || activeTool === 'civ_canal') &&
@@ -5681,6 +5685,7 @@ window.addEventListener('keydown', (e) => {
         return;
       case 'clear-selection':
         selectedTile = null;
+        routeHover.clear();
         selectedUnitIds.clear();
         hud.setSelectedSquadCount(0, state);
         refreshInspector();

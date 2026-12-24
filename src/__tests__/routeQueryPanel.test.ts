@@ -667,13 +667,49 @@ describe('a lot that is only hovered keeps its rows while the pointer goes to th
     expect(hover.keptLot).toBeNull();
   });
 
+  it('does not count a lot the pointer crossed slowly without stopping', () => {
+    const { tile, lot, hover } = row();
+    hover.over(tile(0), 1000, { x: 100, y: 100 });
+    hover.over(tile(4), 2000, { x: 200, y: 100 });
+    // Still moving for longer than the rest time while over the office: a slow crossing, not a read.
+    for (let i = 1; i <= 8; i++) hover.over(tile(4), 2000 + i * 40, { x: 200 + i * 12, y: 100 });
+    hover.leave(true, 2360);
+    expect(hover.keptLot).toEqual(lot(0));
+  });
+
+  it('counts a lot the pointer stopped on, with the small shake of a hand', () => {
+    const { tile, lot, hover } = row();
+    hover.over(tile(0), 1000, { x: 100, y: 100 });
+    hover.over(tile(4), 2000, { x: 200, y: 100 });
+    hover.over(tile(4), 2000 + REST, { x: 202, y: 101 });
+    hover.over(tile(6), 2000 + REST + 30, { x: 260, y: 100 });
+    hover.leave(true, 2000 + REST + 60);
+    expect(hover.keptLot).toEqual(lot(4));
+  });
+
+  it('forgets a kept lot that no longer has routes, such as a demolished one', () => {
+    const { tile, hover } = row();
+    hover.over(tile(0), 1000);
+    hover.leave(true, 2000);
+    expect(hover.focus(null, null, true, () => false)).toBeNull();
+    expect(hover.keptLot).toBeNull();
+  });
+
+  it('is dropped by Escape and by turning Route Query off', () => {
+    const main = readFileSync(new URL('../main.ts', import.meta.url), 'utf8');
+    const escape = main.slice(main.indexOf("case 'clear-selection':"), main.indexOf("case 'none':", main.indexOf("case 'clear-selection':")));
+    expect(escape).toContain('routeHover.clear()');
+    const toggle = main.slice(main.indexOf('function setRouteQuery'), main.indexOf('\n}', main.indexOf('function setRouteQuery')));
+    expect(toggle).toContain('if (!on) routeHover.clear()');
+  });
+
   it('is wired to the map, the inspector and the arcs', () => {
     const main = readFileSync(new URL('../main.ts', import.meta.url), 'utf8');
     const block = (start: string) => main.slice(main.indexOf(start), main.indexOf('\n}', main.indexOf(start)));
     expect(block("canvas.addEventListener('pointermove'")).toContain('routeHover.over(');
     expect(block("canvas.addEventListener('pointermove'")).toContain('routeHover.leave(');
     expect(block("canvas.addEventListener('pointerleave'")).toContain('routeHover.leave(');
-    expect(block('function refreshInspector')).toContain('routeHover.focus(selectedTile, hoverTile, routeQueryActive)');
+    expect(block('function refreshInspector')).toContain('routeHover.focus(selectedTile, hoverTile, routeQueryActive,');
     expect(block('function resetUiForNewWorld')).toContain('routeHover.clear()');
     expect(main).toContain('routeKeptLot: isPhotoMode ? null : routeHover.keptLot');
     const sprites = readFileSync(new URL('../render/sprites.ts', import.meta.url), 'utf8');

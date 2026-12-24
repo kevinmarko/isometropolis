@@ -58,6 +58,8 @@ export function flyAlongRoute(
 
 /** How long the pointer stays on a lot for it to be the one being read, not one crossed on the way somewhere. */
 export const ROUTE_HOVER_REST_MS = 200;
+/** A hand holding the pointer still shakes by about this much (screen px). */
+const ROUTE_HOVER_STILL_PX = 4;
 
 /**
  * The Inspect tab follows the pointer, and the pointer has to leave the map to reach the rows of a lot that is only
@@ -66,7 +68,7 @@ export const ROUTE_HOVER_REST_MS = 200;
  */
 export class RouteHover {
   private kept: Coord | null = null;
-  private under: { lot: Coord; since: number } | null = null;
+  private under: { lot: Coord; since: number; at?: { x: number; y: number } } | null = null;
   private rested: Coord | null = null;
   private passed: Coord | null = null;
 
@@ -75,13 +77,22 @@ export class RouteHover {
     return this.kept;
   }
 
-  /** The pointer is on `tile`, at time `now` (ms). */
-  public over(tile: Tile, now: number): void {
+  /** The pointer is on `tile`, at time `now` (ms) and screen position `at`. */
+  public over(tile: Tile, now: number, at?: { x: number; y: number }): void {
     this.kept = null;
     const lot = canInspectRoutesOnTile(tile) ? (tile.multiTileOrigin ?? { x: tile.x, y: tile.y }) : null;
-    if (lot && this.under && lot.x === this.under.lot.x && lot.y === this.under.lot.y) return;
+    const under = this.under;
+    if (lot && under && lot.x === under.lot.x && lot.y === under.lot.y) {
+      // Still on the lot. Moving on restarts the rest: crossing it slowly is not reading it
+      if (at && under.at && Math.hypot(at.x - under.at.x, at.y - under.at.y) > ROUTE_HOVER_STILL_PX) {
+        this.settle(now);
+        under.since = now;
+        under.at = at;
+      }
+      return;
+    }
     this.settle(now);
-    this.under = lot ? { lot, since: now } : null;
+    this.under = lot ? { lot, since: now, at } : null;
     if (lot) this.passed = lot;
   }
 
@@ -93,11 +104,12 @@ export class RouteHover {
   }
 
   /** The lot the inspector shows: the selected one, else the hovered one, else the kept one. */
-  public focus(selected: Coord | null, hover: Coord | null, routesOn: boolean): Coord | null {
+  public focus(selected: Coord | null, hover: Coord | null, routesOn: boolean, hasRoutes?: (lot: Coord) => boolean): Coord | null {
+    if (this.kept && hasRoutes && !hasRoutes(this.kept)) this.clear(); // demolished while the pointer was away
     return selected ?? hover ?? (routesOn ? this.kept : null);
   }
 
-  /** A new world. */
+  /** A new world, Escape, or Route Query switched off. */
   public clear(): void {
     this.kept = this.rested = this.passed = null;
     this.under = null;
