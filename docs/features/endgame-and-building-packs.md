@@ -22,6 +22,13 @@ Merged in PR #216. Read this before adding a building, scenario or event so noth
 
 Counters and bonuses live in `CivStructureCounts` (`clinics`, `medResearchCenters`, `observatoryLoreBonus`, `packFoodBonus`, `packHealthBonus`, `packTourismGoldBonus`) in `civAi.ts`. Tourism weights and synergies (ski resort + gondola + Winter, convention center + business / hotels, observatory by elevation) are in `tourism.ts`.
 
+## Rival AI adoption (`src/sim/aiPackBuilds.ts`)
+
+- Computer rivals autonomously build all 22 pack structures via `stepAiPackBuild` (called right after `stepAiLeisureBuild` in `civAi.ts`).
+- Runs on a staggered per-civ cadence (`everyTicks: 12`), caps unfinished pack builds at 2, respects safe resource reserves (plus town charter savings), uses zero `ctx.rng()` draws (pure positional tie-breaking), and mirrors player placement rules (elevation 2 uplands for `ski_resort` / `hilltop_observatory`, water intake / shore edge for `fishery_cannery` / `desalination_plant` / `tidal_surge_barrier`, never overwrites zones, deposits, fish shoals, ruins, historic tiles, waterfalls or setpieces).
+- During war, rivals limit pack construction to emergency and coastal-defense structures (`neighborhood_clinic`, `emergency_ops_center`, `police_hq`, `fire_aviation_base`, `tidal_surge_barrier`).
+- Tests: `src/__tests__/aiPackBuilds.test.ts`.
+
 ## Rules learned while landing it
 
 - `cleanupRedundantRoadBlobs` never removes a road tile carrying a bus stop, subway station, manual stop or transit-line route.

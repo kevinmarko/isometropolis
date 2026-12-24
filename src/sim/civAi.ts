@@ -84,6 +84,7 @@ import {
   requiresRoadConnection,
 } from './citySystems.ts';
 import { stepAiRivalryForCiv } from './aiRivalry.ts';
+import { stepAiPackBuild } from './aiPackBuilds.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
 // [feat-living-waterfronts] computer civs build small nature reserves and seaside leisure fronts (see stepAiLeisureBuild)
 import {
@@ -9781,6 +9782,18 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
       stepAiLeisureBuild(ctx, civ, civStructTiles, {
         powerReady: !sys.powerStageActive || (stat.powerPlants >= 1 && sys.poweredPct >= 60),
         savingFor: leisureSavingFor,
+      });
+      // [feat-endgame-and-building-packs] Computer rivals autonomously adopt the 22 pack buildings (aiPackBuilds.ts)
+      const eating = sys.foodConsumedPerTick ?? 0;
+      stepAiPackBuild(ctx, civ, civStructTiles, {
+        powerReady: !sys.powerStageActive || (stat.powerPlants >= 1 && sys.poweredPct >= 60),
+        savingFor: leisureSavingFor,
+        powerTight:
+          Boolean(sys.powerStageActive) &&
+          (sys.poweredPct < 88 || (civ.utilityPeakReport?.powerLoadPct ?? 0) >= 82),
+        waterShort: Boolean(sys.waterStageActive) && sys.wateredPct < 88,
+        foodTight: eating > 0 && civ.food < eating * AI_GROWTH_CFG.foodRunwayTicks,
+        placeStructure: placeAiStructure,
       });
     }
     // [/feat-living-waterfronts]
