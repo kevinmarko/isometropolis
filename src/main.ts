@@ -233,6 +233,7 @@ import {
   type MiniParkCellKind,
 } from './sim/themeParkMinigame.ts';
 import './style.css';
+import './ui/hudArt.css';
 import { setElementsIndexEnabled } from './sim/elements.ts';
 import { TRUSTED_CENSUS_MAX_AGE_S, setRealtimeCensusMaxAge } from './sim/structureCensus.ts';
 
