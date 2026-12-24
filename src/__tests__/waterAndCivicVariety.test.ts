@@ -9,6 +9,7 @@
  *      - Zero coplanar overlaps (COPLANAR_STRICT), zero degenerate tris, strict lot bounds,
  *        dark-lot zero-emissive invariant, 2D spatial anti-clustering, and Living Inspector parity.
  */
+import { drawAt } from './helpers/catalogDraw.ts';
 import { describe, expect, it } from 'vitest';
 import type { StructureType, Tile } from '../types.ts';
 import { GeoBatch, rgb } from '../render3d/geoKit.ts';
@@ -16,7 +17,6 @@ import { Frame, Lot, hash01, localSides } from '../render3d/buildings/kit.ts';
 import {
   CIVIC_STYLE_VARIANTS,
   CIVIC_STYLE_TYPES,
-  selectCivicStyleEntry,
 } from '../render3d/buildings/civicStyleCatalog.ts';
 import {
   BOARDWALK_STYLES,
@@ -278,7 +278,8 @@ describe('Civic & Train Station Architectural Style Catalog (30 original styles,
       let inspectedCount = 0;
       for (let ty = 2; ty < 18; ty++) {
         for (let tx = 2; tx < 18; tx++) {
-          const picked = selectCivicStyleEntry(st, tx, ty, 5, 'auto_era', (salt) => hash01(tx, ty, salt), tiles, 1, 1, 0);
+          const look = drawAt(st, tx, ty, 5, { tiles });
+          const picked = look?.source === 'civic' ? CIVIC_STYLE_VARIANTS.find((e) => e.fn === look.fn) : undefined;
           if (picked) {
             seen.add(picked.id);
             const desc = describeCivicWaterfrontBuilding(st, tiles, tx, ty, 1, 1, 5, 'auto_era');

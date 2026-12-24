@@ -43,14 +43,14 @@ import { setCivicVariantOverride } from '../../src/render3d/buildings/civicKit.t
 import { buildGasPeaker, buildSolarFarm, buildWindFarm } from '../../src/render3d/buildings/powerVariants.ts';
 import { pickExtractionVariant } from '../../src/render3d/buildings/extractionVariants.ts';
 import { resourceVariant } from '../../src/render3d/buildings/resourceVariants.ts';
-import { COMMERCIAL_INDUSTRIAL_VARIANTS, pickCommercialIndustrialVariant } from '../../src/render3d/buildings/commercialIndustrialVariants.ts';
-import { RESIDENTIAL_EXPANSION_VARIANTS, pickResidentialExpansionVariant } from '../../src/render3d/buildings/residentialExpansion.ts';
-import { CIVIC_STYLE_VARIANTS, pickCivicStyleVariant } from '../../src/render3d/buildings/civicStyleCatalog.ts';
+import { COMMERCIAL_INDUSTRIAL_VARIANTS } from '../../src/render3d/buildings/commercialIndustrialVariants.ts';
+import { RESIDENTIAL_EXPANSION_VARIANTS } from '../../src/render3d/buildings/residentialExpansion.ts';
+import { CIVIC_STYLE_VARIANTS } from '../../src/render3d/buildings/civicStyleCatalog.ts';
 import { pickWorkshopVariant } from '../../src/render3d/buildings/workshopVariants.ts';
 import { HOME_VARIANTS, pickHomeVariant } from '../../src/render3d/buildings/homeVariants.ts';
 import { commerceOptions, pickShopVariant } from '../../src/render3d/buildings/shopVariants.ts';
 import { SC3K_VARIANTS, pickSc3kVariant } from '../../src/render3d/buildings/sc3kVariants.ts';
-import { WORLD_STYLE_BUILDERS, pickOrganicWorldStyleVariant } from '../../src/render3d/buildings/worldStyles.ts';
+import { WORLD_STYLE_BUILDERS } from '../../src/render3d/buildings/worldStyles.ts';
 import { REAL_WORLD_DESIGNS } from '../../src/render3d/buildings/realWorld/index.ts';
 import type { VisualDistrict } from '../../src/render3d/buildings/districtStyle.ts';
 import {
@@ -491,14 +491,10 @@ function pickerDesigns(claimed: Set<LotFn>, out: Design[]): void {
     ['district', districtVariant],
     ['extraction', pickExtractionVariant],
     ['resource', (st, lot, d) => (st === 'lumber_camp' || st === 'mine' || st === 'forge' ? resourceVariant(st, lot, d) : null)],
-    ['comInd', pickCommercialIndustrialVariant],
-    ['residential', pickResidentialExpansionVariant],
-    ['civic', (st, lot) => pickCivicStyleVariant(st, lot)],
     ['workshop', pickWorkshopVariant],
     ['home', pickHomeVariant],
     ['shop', pickShopVariant],
     ['sc3k', pickSc3kVariant],
-    ['world', pickOrganicWorldStyleVariant],
     ['shopOptions', (st, lot, d) => {
       const opts = commerceOptions(st, lot.era, d, lot.style);
       return opts.length ? opts[Math.floor(lot.r(0) * opts.length)][0] : null;
