@@ -5,6 +5,7 @@
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { TOOL_DEFS } from '../sim/constants.ts';
 import { searchTools } from '../sim/smartTools.ts';
+import { toolCost } from '../ui/toolCost.ts';
 import { ToolPalette, movePaletteSelection, shouldOpenPalette } from '../ui/toolPalette.ts';
 import type { EraId, ToolId } from '../types.ts';
 
@@ -81,6 +82,8 @@ interface Rig {
   railBtn: FakeEl;
   label: FakeEl;
   armed: ToolId[];
+  /** Tools the palette offers as recent, newest first. */
+  recent: ToolId[];
   isOpen: () => boolean;
   key: (e: Record<string, unknown>) => boolean;
   type: (q: string) => void;
@@ -137,6 +140,7 @@ function rig(era: EraId = 3): Rig {
   input.type = 'search';
   const results = new FakeEl();
   const armed: ToolId[] = [];
+  const recent: ToolId[] = [];
   const palette = new ToolPalette(
     pop as unknown as HTMLElement,
     input as unknown as HTMLInputElement,
@@ -145,6 +149,8 @@ function rig(era: EraId = 3): Rig {
       era: () => era,
       activate: (t) => armed.push(t),
       isBlocked: () => fakeDoc.dialogOpen || fakeDoc.bodyClasses.has('photo-mode'),
+      cost: (t) => toolCost(t, 'street'),
+      recent: () => recent,
     }
   );
   return {
@@ -154,6 +160,7 @@ function rig(era: EraId = 3): Rig {
     railBtn,
     label,
     armed,
+    recent,
     isOpen: () => open,
     key: (e) => {
       let prevented = false;
@@ -326,5 +333,81 @@ describe('the palette panel', () => {
     expect(html).not.toMatch(/all \d+ tools/);
     expect(html).toMatch(/id="tool-search-results"[^>]*role="listbox"/);
     expect(html).toMatch(/id="tool-quick-search"[\s\S]{0,300}?role="combobox"/);
+  });
+
+  it('a tool row shows its key and what one click costs', () => {
+    const r = rig();
+    r.palette.open();
+    r.type('house');
+    const row = r.results.innerHTML.split('</button>').find((b) => b.includes('data-search-tool="civ_house"'))!;
+    expect(row).toContain(`<kbd class="tool-search-key">${TOOL_DEFS.civ_house.shortcut}</kbd>`);
+    expect(row).toContain('<span class="tool-search-cost">10🪵 2🪨</span>');
+    r.type('road');
+    expect(r.results.innerHTML).toMatch(/tool-search-cost">[^<]*\/tile</);
+    r.type('highway ramp');
+    expect(r.results.innerHTML).toMatch(/tool-search-cost">[^<]*\/ramp</);
+    r.type('volcano');
+    expect(r.results.innerHTML).toContain('<kbd class="tool-search-key">⇧6</kbd>');
+  });
+
+  it('an empty box lists recent tools, and Enter arms the newest', () => {
+    const r = rig();
+    r.palette.open();
+    expect(r.results.innerHTML).not.toContain('Recent tools');
+    r.recent.push('civ_farm', 'civ_house');
+    r.palette.open();
+    expect(r.results.innerHTML).toContain('Recent tools');
+    expect(r.highlighted()).toBe('civ_farm');
+    r.press('ArrowDown');
+    r.press('Enter');
+    expect(r.armed).toEqual(['civ_house']);
+  });
+
+  it('a pick clears the box, so the next Ctrl+K shows Recent Tools; closing without a pick keeps the words', () => {
+    const r = rig();
+    r.recent.push('civ_farm');
+    r.palette.open();
+    r.type('road');
+    r.press('Enter');
+    r.palette.open();
+    expect(r.results.innerHTML).toContain('Recent tools');
+    expect(r.highlighted()).toBe('civ_farm');
+
+    r.type('bridge'); // looked, then closed the box with Escape
+    r.palette.open();
+    expect(r.results.innerHTML).not.toContain('Recent tools');
+
+    const photo = new FakeEl('BUTTON');
+    Object.assign(photo, { click: () => {} });
+    fakeDoc.byId.set('btn-photo-mode', photo);
+    r.type('photo mode');
+    r.press('Enter');
+    r.palette.open();
+    expect(r.results.innerHTML).toContain('Recent tools');
+  });
+
+  it('an action row clicks the button for it and arms nothing', () => {
+    const r = rig();
+    const photo = new FakeEl('BUTTON');
+    let clicks = 0;
+    Object.assign(photo, { click: () => clicks++ });
+    fakeDoc.byId.set('btn-photo-mode', photo);
+    r.railBtn.focus();
+    r.palette.open();
+    r.type('photo mode');
+    expect(r.results.innerHTML).toContain('data-search-action="photo"');
+    expect(r.results.innerHTML).toContain('<kbd class="tool-search-key">⇧C</kbd>');
+    r.press('Enter');
+    expect(clicks).toBe(1);
+    expect(r.armed).toEqual([]);
+    expect(r.isOpen()).toBe(false);
+    expect(fakeDoc.activeElement).toBe(fakeDoc.body);
+
+    r.palette.open();
+    r.type('photo mode');
+    const row = new FakeEl('BUTTON');
+    row.dataset.searchAction = 'photo';
+    r.results.dispatch('click', { target: row });
+    expect(clicks).toBe(2);
   });
 });

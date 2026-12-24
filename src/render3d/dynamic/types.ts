@@ -499,6 +499,15 @@ export const DIR8_VEC: Record<CardinalDir8, readonly [number, number]> = {
   7: [-0.70710678, -0.70710678],
 };
 
+/** Where one vehicle of a transit or aerial line is: world position and unit heading (Ride, render/lineRide.ts). */
+export interface LinePose {
+  x: number;
+  y: number;
+  z: number;
+  hx: number;
+  hz: number;
+}
+
 export interface DynamicEmitter {
   /** Submit a vehicle/vessel/airship/pedestrian instance for this frame. */
   emitVehicle(

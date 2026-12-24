@@ -25,6 +25,11 @@ import { isRoadPassable } from './maritime.ts';
 import { landValuePressurePct } from './emergentTraits.ts';
 
 export const HOMELESSNESS_MIN_POP = 80;
+/** Share of the population without a home at which homelessness counts as a crisis, whatever the city's size. */
+export const HOMELESSNESS_CRISIS_SHARE_PCT = 4;
+/** Mood points lost per 1% of the population sleeping rough, up to HOMELESSNESS_PENALTY_MAX. */
+export const HOMELESSNESS_PENALTY_PER_PCT = 1.5;
+export const HOMELESSNESS_PENALTY_MAX = 15;
 export const SHELTER_CAPACITY_PER_LEVEL = 60;
 export const MAX_ENCAMPMENTS_PER_CIV = 12;
 
@@ -446,7 +451,7 @@ export function stepHomelessnessTick(
   let summary = 'Housing is affordable and homelessness is minimal.';
   if (offline && shelterCapacity === 0 && homelessCount > 0) summary = offline;
   if (pop >= HOMELESSNESS_MIN_POP) {
-    if (homelessnessRatePct >= 4 || unshelteredCount >= 40) {
+    if (homelessnessRatePct >= HOMELESSNESS_CRISIS_SHARE_PCT) {
       status = 'crisis';
       summary = [
         `${homelessCount} residents lack affordable housing (${unshelteredCount} unsheltered${
@@ -457,7 +462,12 @@ export function stepHomelessnessTick(
       ]
         .filter(Boolean)
         .join(' ');
-    } else if (homelessnessRatePct >= 1.5 || rentBurdenPct >= 62 || inactiveShelterCount > 0) {
+    } else if (
+      homelessnessRatePct >= 1.5 ||
+      unshelteredCount >= 40 ||
+      rentBurdenPct >= 62 ||
+      inactiveShelterCount > 0
+    ) {
       status = 'tight';
       summary = [
         offline,
@@ -505,13 +515,17 @@ export function encampmentDesirabilityPenalty(tiles: Tile[][], tx: number, ty: n
   return 0;
 }
 
-/** Happiness penalty (0..15) on the Homes need from unsheltered homelessness. */
+/**
+ * Happiness penalty (0..15) on the Homes need from unsheltered homelessness. It follows the share of the population
+ * sleeping rough, so a village and a metropolis in the same state lose the same mood.
+ */
 export function homelessnessHappinessPenalty(civ: Pick<Civilization, 'population' | 'homelessCount' | 'homelessnessReport'>): number {
   if ((civ.population ?? 0) < HOMELESSNESS_MIN_POP) return 0;
   const report = civ.homelessnessReport;
   const unsheltered = report
     ? Math.max(0, report.homelessCount - report.shelteredCount)
     : Math.max(0, civ.homelessCount ?? 0);
-  if (unsheltered <= 5) return 0;
-  return Math.min(15, Math.round(unsheltered / 10));
+  if (unsheltered <= 2) return 0; // a couple of people is not a citywide mood
+  const sharePct = (unsheltered / civ.population) * 100;
+  return Math.min(HOMELESSNESS_PENALTY_MAX, Math.round(sharePct * HOMELESSNESS_PENALTY_PER_PCT));
 }

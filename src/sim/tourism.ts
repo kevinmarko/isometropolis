@@ -772,6 +772,30 @@ export function isUnexploredRuin(t: Pick<Tile, 'structure' | 'ruinKind' | 'excav
   return t.structure === 'ruins' && !t.excavated && t.ruinKind !== 'collapsed' && t.ruinKind !== 'archaeological_park';
 }
 
+/** Said before the click whenever a tool would take an unexplored ruin with it. */
+export const RUIN_LOSS_WARNING = '⚠️ Ancient ruin here: its relic will be lost';
+
+/**
+ * `civ` is bulldozing, building over or reshaping the ground of an unexplored ruin. For the player the relic is lost:
+ * only a funded dig brings one up. Computer civs keep what their builders turn up. This is the one place to change if
+ * clearing a ruin should hand the player its relic again.
+ */
+export function destroyUnexploredRuin(ctx: WorldContext, civ: Civilization, tile: Tile): void {
+  if (!isUnexploredRuin(tile)) return;
+  if (civ.id !== ctx.chosenCivId) {
+    excavateRuinsTile(ctx, civ, tile);
+    return;
+  }
+  tile.excavated = true;
+  tile.ruinArtifactSeed = undefined;
+  ctx.markTileDirty?.(tile.x, tile.y);
+  ctx.addChronicle(
+    `🏺 Ancient ruins at (${tile.x}, ${tile.y}) were cleared without a dig. Whatever was buried there is lost.`,
+    'warn',
+    { x: tile.x, y: tile.y }
+  );
+}
+
 /** May `civId` dig or preserve the ruin at (x, y)? On its own land, or unclaimed and within a field team's reach. */
 export function canReachRuin(
   tiles: ReadonlyArray<ReadonlyArray<Pick<Tile, 'ownerCivId'>>>,
@@ -1124,6 +1148,8 @@ export function maybeDiscoverTunnelArtifact(
   if (!civ || !civ.isAlive || tile.excavated) {
     return null;
   }
+  // The player's crews tunnelling under a standing ruin leave it for the player to dig or preserve.
+  if (civ.id === ctx.chosenCivId && isUnexploredRuin(tile)) return null;
   tile.excavated = true;
   const arch = ensureCivArchaeology(civ);
   const excavatedCount = (arch.tunnelTilesExcavated ?? 0) + 1;

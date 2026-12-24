@@ -11,6 +11,7 @@ import { evaluateCitySystems, getCachedCitySystems } from '../sim/citySystems.ts
 import { STRUCTURE_DEFS } from '../sim/constants.ts';
 import { WorldState } from '../sim/engine.ts';
 import { isTransientKind, resetEventsRuntime } from '../sim/events.ts';
+import { excavateRuinsTile } from '../sim/tourism.ts';
 import { MAP_SIZE, type Coord, type EraId, type Tile, type WorldSnapshot } from '../types.ts';
 import {
   assertDemographicsInvariants,
@@ -339,6 +340,7 @@ function seedUncoveredArtifactsForTest(
     }
   }
   if (coords.length > 0) {
+    for (const c of coords) excavateRuinsTile(world, civ, world.tiles[c.y][c.x]);
     placeTool(world, 'smite_clear', coords);
   }
   const arch = readArchaeology(civ);
@@ -935,6 +937,7 @@ describe('Wave 4 Opaque-Box E2E — Tier 3: Pairwise Combinatorial Integration',
     seedCompletedLot(world, 1, 55, roadY - 1, 'airdock', { era: 3 });
 
     world.tiles[ruinCoord.y][ruinCoord.x].ownerCivId = 1;
+    excavateRuinsTile(world, world.getCiv(1)!, world.tiles[ruinCoord.y][ruinCoord.x]);
     placeTool(world, 'smite_clear', [ruinCoord]);
     expect(world.tiles[ruinCoord.y][ruinCoord.x].excavated).toBe(true);
 

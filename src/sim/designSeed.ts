@@ -10,13 +10,18 @@ import type { Tile } from '../types.ts';
 /** Highest seed the Reroll button cycles to before wrapping back to the original design (0). */
 export const MAX_DESIGN_SEED = 255;
 
-/** The seed that applies to this tile now: 0 unless one was set for the structure standing on it. */
-export function effectiveDesignSeed(
-  t: Pick<Tile, 'structure' | 'designSeed' | 'designSeedSt'> | null | undefined
-): number {
+type SeedTile = Pick<Tile, 'structure' | 'designSeed' | 'designSeedSt'> & Pick<Partial<Tile>, 'previewSeed'>;
+
+/** The seed the player paid for: 0 unless one was set for the structure standing on the tile. */
+export function savedDesignSeed(t: SeedTile | null | undefined): number {
   if (!t) return 0;
   const s = t.designSeed ?? 0;
   return s > 0 && t.designSeedSt === t.structure ? s : 0;
+}
+
+/** The seed that is drawn now: the one being tried on, else the saved one. */
+export function effectiveDesignSeed(t: SeedTile | null | undefined): number {
+  return t?.previewSeed ?? savedDesignSeed(t);
 }
 
 export function isValidDesignSeed(n: unknown): n is number {
