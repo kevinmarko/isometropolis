@@ -343,6 +343,13 @@ import { SCENARIO_DEFS, evaluateScenarioProgress, initScenarioOnWorld } from './
 import { evaluateOrdinanceDilemma } from './councilOrdinances.ts';
 import { isCouncilBusy } from './councilQueue.ts';
 import {
+  answerClimateOffer,
+  climateAccordRefusal,
+  climateOfferBlock,
+  stepClimateDiplomacyTick,
+  withdrawStaleClimateOffers,
+} from './climateDiplomacy.ts';
+import {
   applyTerraformTool,
   terraformKeepReason,
   castDivinePower,
@@ -571,6 +578,8 @@ import {
   cloneDraftPlan,
   commitDraftPlan as executeDraftPlanCommit,
   createEmptyDraftPlan,
+  mergeDraftPlanAfterRedo,
+  mergeDraftPlanAfterUndo,
   sanitizeDraftPlan,
   type DraftCommitResult,
 } from './draftPlan.ts';
@@ -1787,6 +1796,14 @@ export class WorldState implements WorldContext {
     if (!choice) return false;
 
     const chosen = this.getChosenCiv();
+    // A rival's climate offer can be overtaken while it waits (war, an embargo): take it back and record no answer.
+    const overtaken = climateOfferBlock(this, dilemma, choice.id);
+    if (overtaken) {
+      if (idx >= 0) this.pendingDilemmas.splice(idx, 1);
+      this.activeDilemma = this.pendingDilemmas[0] ?? null;
+      this.addChronicle(`🌿 ${overtaken}`, 'warn', chosen.capital ?? undefined);
+      return false;
+    }
     const ordAlreadyOn = Boolean(choice.ordinanceId && chosen.ordinances?.[choice.ordinanceId]);
     // Costs are all-or-nothing: an unaffordable option is rejected with no state change (no partial funding).
     // If the player already enabled the ordinance in City Hall while the modal was open, don't double-charge.
@@ -1809,6 +1826,11 @@ export class WorldState implements WorldContext {
       applyMandatePerkChoice(chosen, choice.id, this.paceYear);
       if (choice.factionDeltas) {
         applyFactionDeltas(chosen, choice.factionDeltas, 1, dilemma.title);
+      }
+    } else if (dilemma.kind === 'climate_offer') {
+      if (answerClimateOffer(this, dilemma, choice.id)) {
+        stepSeaLevelTick(this, false);
+        this.rebuildTradeRoutes(false);
       }
     } else {
       if (choice.ordinanceId) {
@@ -2602,8 +2624,11 @@ export class WorldState implements WorldContext {
     targetCivId: number,
     actorCivId = this.chosenCivId
   ): { ok: boolean; active: boolean; message: string } {
+    const refusal = climateAccordRefusal(this, actorCivId, targetCivId);
+    if (refusal) return { ok: false, active: false, message: refusal };
     const res = toggleClimateAccordBetween(this, actorCivId, targetCivId);
     if (res.ok) {
+      withdrawStaleClimateOffers(this);
       stepSeaLevelTick(this, false);
       this.rebuildTradeRoutes(false);
       this.newsFeed = generateCityHeadlines(this);
@@ -5366,6 +5391,7 @@ export class WorldState implements WorldContext {
     body: () => T,
     keep: (result: T) => boolean = () => true
   ): { result: T; kept: boolean } {
+    this.finishWorldTick(); // a tick finished inside the edit would be recorded as part of it, and undone with it
     const cap = captureForEdit(this, undefined);
     const undoBefore = this.undoStack.slice();
     const redoBefore = this.redoStack.slice();
@@ -5492,7 +5518,9 @@ export class WorldState implements WorldContext {
     if (!entry) return { restored: false };
     if (entry.patch) {
       this.applyHistoryPatch(entry.patch, 'before');
-      if (entry.draftBefore) this.draftPlan = cloneDraftPlan(entry.draftBefore);
+      if (entry.draftBefore && entry.draftAfter) {
+        this.draftPlan = mergeDraftPlanAfterUndo(this.draftPlan, entry.draftBefore, entry.draftAfter);
+      }
       this.redoStack.push(entry);
     } else if (entry.snapshot) {
       this.redoStack.push({ label: entry.label, snapshot: this.toSnapshot() });
@@ -5511,7 +5539,9 @@ export class WorldState implements WorldContext {
     if (!entry) return { restored: false };
     if (entry.patch) {
       this.applyHistoryPatch(entry.patch, 'after');
-      if (entry.draftAfter) this.draftPlan = cloneDraftPlan(entry.draftAfter);
+      if (entry.draftBefore && entry.draftAfter) {
+        this.draftPlan = mergeDraftPlanAfterRedo(this.draftPlan, entry.draftBefore, entry.draftAfter);
+      }
       this.undoStack.push(entry);
     } else if (entry.snapshot) {
       this.undoStack.push({ label: entry.label, snapshot: this.toSnapshot() });
@@ -6092,6 +6122,7 @@ export class WorldState implements WorldContext {
     yield 'seaAndFeed';
 
     stepDiplomacyAndCompetitionTick(this, systemsByCiv);
+    stepClimateDiplomacyTick(this);
     stepCivicSpectacleTick(this, systemsByCiv.get(this.chosenCivId));
     // World tension is evaluated once per tick, in stepInvasionsTick; diplomacy shifts show next tick.
     evaluateScenarioProgress(this);
@@ -9518,7 +9549,7 @@ export class WorldState implements WorldContext {
   }
 
   /** An auto-built interchange may only take open land and roads, on top of the Interchange decree's site rules. */
-  private canAutoInterchangeAt(ox: number, oy: number, sz: number): boolean {
+  public canAutoInterchangeAt(ox: number, oy: number, sz: number): boolean {
     if (!this.canPlaceMultiTileAt(ox, oy, sz, sz, 'highway_interchange')) return false;
     for (let dy = 0; dy < sz; dy++) {
       for (let dx = 0; dx < sz; dx++) {
@@ -14617,6 +14648,7 @@ export class WorldState implements WorldContext {
               items: snap.draftPlan.items.map((it) => ({
                 ...it,
                 tiles: Array.isArray(it.tiles) ? it.tiles.filter((c) => inMap(c.x + offset, c.y + offset)).map(shiftCoord) : [],
+                ...(it.stamp ? { stamp: { ...it.stamp, origin: shiftCoord(it.stamp.origin) } } : {}),
                 ...(it.corridorPlan
                   ? {
                       corridorPlan: {

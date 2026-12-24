@@ -14,7 +14,7 @@ import {
   parseLibraryJson,
   type StorageLike,
 } from '../ui/blueprintPanel.ts';
-import { BLUEPRINT_VERSION, type Blueprint } from '../sim/blueprints.ts';
+import { BLUEPRINT_VERSION, parseBlueprint, type Blueprint } from '../sim/blueprints.ts';
 
 function fakeStorage(initial?: string): StorageLike & { data: Map<string, string> } {
   const data = new Map<string, string>();
@@ -50,6 +50,34 @@ function loaded(store: StorageLike): BlueprintLibrary {
   lib.load();
   return lib;
 }
+
+describe('an imported blueprint only names things this game has', () => {
+  // Every plain object answers `'constructor' in it`, so a name has to be one of the game's own.
+  const inherited = ['constructor', 'toString', 'hasOwnProperty', '__proto__'];
+  const cells: Record<string, (name: string) => object> = {
+    'road style': (name) => ({ road: { style: name, level: 1 } }),
+    bridge: (name) => ({ road: { style: 'street', level: 1, bridgeKind: name } }),
+    building: (name) => ({ building: { id: name, w: 1, h: 1 } }),
+    'park style': (name) => ({ building: { id: 'park', w: 1, h: 1, parkStyle: name } }),
+    'casino design': (name) => ({ building: { id: 'neon_casino', w: 3, h: 3, casinoTheme: name } }),
+  };
+
+  /** A name the game does have, for each, so a refusal is about the name and nothing else. */
+  const real: Record<string, string> = {
+    'road style': 'street',
+    bridge: 'drawbridge',
+    building: 'library',
+    'park style': 'classic',
+    'casino design': 'paris',
+  };
+  const parse = (what: string, name: string) =>
+    parseBlueprint({ ...sample('bp-odd'), width: 3, height: 3, cells: [{ dx: 0, dy: 0, ...cells[what](name) }] });
+
+  it.each(Object.keys(cells))('refuses an inherited word as a %s', (what) => {
+    expect(parse(what, real[what]).error).toBeUndefined();
+    for (const name of inherited) expect({ name, ok: parse(what, name).ok }).toEqual({ name, ok: false });
+  });
+});
 
 describe('blueprint library keeps what it cannot read', () => {
   it('a newer library is left untouched', () => {

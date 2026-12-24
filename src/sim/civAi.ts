@@ -76,7 +76,7 @@ import {
   THEME_PARK_STRUCTURES,
   ZONE_REDEVELOPABLE_STRUCTURES,
 } from './constants.ts';
-import { nextCoalFeedTons } from './businessEcosystem.ts';
+import { coalLeftForSale, oilLeftForSale } from './businessEcosystem.ts';
 import {
   CitySystemsReport,
   cleanupRedundantRoadBlobs,
@@ -238,6 +238,9 @@ import {
 import { isProblemTile, worstProblemSpot, type ProblemKind } from './problemSpots.ts';
 import { noteElementsTile } from './elements.ts';
 import { computeConstructionRate, initialConstructionProgress } from './construction.ts';
+import { stepAiClimateWorks, wantsCleanPower } from './aiClimateWorks.ts';
+import { stepAiFreightRoads } from './aiFreightRoads.ts';
+import { hasClimatePledge } from './climatePledge.ts';
 import { hasStoneDeposit, isCoalSeam, isOilField, isReservedDeposit, isWorkingRefinery } from './mineSites.ts';
 import { FISH_MIN_CATCH, civFishesShoals, docksNearShoals, fishStock, isFishShoal, pickBoatDockWater, shoalsInReach } from './fishing.ts';
 import { countNonWildlifeUnits, HABITAT_PER_DEER, habitatCount, lodgeNeedingHunter, stepHerds } from './hunting.ts';
@@ -5289,7 +5292,7 @@ export function computeEconomyBreakdown(
     coalSalesGoldPerTick: civMinesCoal(ctx, civ)
       ? round1(
           coalSaleForPolicy(
-            Math.max(0, (civ.coal ?? 0) - nextCoalFeedTons(civ)) + raw.coal,
+            coalLeftForSale(civ) + raw.coal,
             civ.coalTradePolicy ?? 'export'
           ).gold
         )
@@ -5300,7 +5303,7 @@ export function computeEconomyBreakdown(
     oilSalesGoldPerTick: civPumpsOil(ctx, civ)
       ? round1(
           oilSaleForPolicy(
-            Math.max(0, (civ.oil ?? 0) - (civ.gasOilBurnedTons ?? 0)) + raw.oil,
+            oilLeftForSale(civ, civ.gasOilBurnedTons ?? 0) + raw.oil,
             stat.refineries > 0,
             civ.oilTradePolicy ?? 'export'
           ).gold
@@ -6710,6 +6713,7 @@ export function chooseAiBuild(
       (sys.poweredPct < 82 || (cpu && (civ.utilityPeakReport?.powerLoadPct ?? 0) >= 98)) &&
       have('power_plant', stat.powerPlants) < Math.ceil((totalHousing + stat.factories + stat.emporiums + 4) / 14));
   const noFossil = !cpu && isNoFossilAutoBuildActive(ctx, civ, ctx.chosenCivId);
+  const pledged = cpu && hasClimatePledge(civ);
   // The player's auto-build sits at its housing cap on nearly every plan, so housing would always win; unpowered
   // housing cannot level up (the level-ups are where most housing comes from), so it powers the city first.
   // In no-fossil clean-tech scenarios, Auto-Build uses renewables and batteries instead of coal plants!
@@ -6747,7 +6751,14 @@ export function chooseAiBuild(
   // [/review-fix]
   pick(housingKind, nearCap && housingTurn);
   // Urgent Era 2+ computer AI grid rescue: prevent 60-tick zero-plant blackouts and relieve >=82% peaking load with substations
-  pick('power_plant', cpu && era >= 2 && pop >= 40 && own('power_plant', stat.powerPlants) < 1);
+  // A city in a climate accord may just have swapped its last coal plant for wind (aiClimateWorks.ts): with other
+  // generation on the way it wants no coal back, and with none at all it tries wind first.
+  const comingClean =
+    pledged &&
+    [pend, stat.unfinished].some((q) => (Object.keys(q) as StructureType[]).some((k) => isAltPowerPlant(k) && q[k]! > 0));
+  const gridRescue = cpu && era >= 2 && pop >= 40 && own('power_plant', stat.powerPlants) < 1 && !comingClean;
+  pick('wind_turbine', pledged && gridRescue);
+  pick('power_plant', gridRescue);
   pick(
     'substation',
     cpu &&
@@ -6848,7 +6859,9 @@ export function chooseAiBuild(
     have('park', stat.parks) < parkTarget &&
       (sys.avgPollution >= 12 || totalHousing >= 5 || (seniorCareBoost && aiDemo!.parkAccessPct < 60))
   );
-  pickAiPowerSource(pick, civ, era, sys.avgPollution, skip, pend, stat.unfinished, powerShort, noFossil);
+  const queued = (k: StructureType): number => (pend[k] ?? 0) + (stat.unfinished[k] ?? 0);
+  const wantPower = powerShort || (pledged && wantsCleanPower(ctx, civ, queued));
+  pickAiPowerSource(pick, civ, era, sys.avgPollution, skip, pend, stat.unfinished, wantPower, noFossil, pledged);
   // Expansion: computer civs found more towns as they grow (the cap is a function of pop). Site scans are costly.
   pick('town_hall', tallTowns && era >= 2 && o.tick % AI_GROWTH_CFG.townHallTryEvery === 0);
   pick(
@@ -9691,6 +9704,10 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
     }
 
     const isComputer = civ.id !== ctx.chosenCivId;
+    if (isComputer) {
+      stepAiFreightRoads(ctx, civ, civStructTiles);
+      stepAiClimateWorks(ctx, civ, civStructTiles);
+    }
     const planEvery = isComputer ? AI_GROWTH_CFG.planEveryTicks : AI_GROWTH_CFG.playerPlanEveryTicks;
     // Gradual multi-stage construction keeps each building active for ~4-14 ticks (vs 1-2 previously),
     // so scale the municipal pipeline allowance proportionally while keeping `aiMaxBlueprints(...)` as the base.

@@ -2008,6 +2008,7 @@ function stepFreightTruckUnit(ctx: WorldContext, u: UnitAgent, civ: Civilization
       const chain = u.cargoChain ?? 'food';
       const val = (u.cargoValue ?? 2.0) * (fuelSupply ? 1.15 : 1.0);
       if (u.state !== 'return') {
+        // A city delivery only earns. Export orders are filled by the port's own shipping (exportContracts.ts).
         recordFreightDeliveryProfit(civ, chain, val, 1);
         ctx.spawnEffect({
           type: 'spark',

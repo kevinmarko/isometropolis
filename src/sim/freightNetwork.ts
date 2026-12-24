@@ -160,7 +160,7 @@ function laneLeaves(t: Tile, d: number, deck: boolean): boolean {
   return DIR_X[d] !== -vec[0] || DIR_Y[d] !== -vec[1];
 }
 
-function isFreightRailTile(t: Tile | undefined, civId: number): boolean {
+export function isFreightRailTile(t: Tile | undefined, civId: number): boolean {
   if (!t || t.buildProgress < 80) return false;
   if (t.ownerCivId !== null && t.ownerCivId !== civId) return false;
   // Bare ground with nothing laid over it (the bulk of the map) is not rail: skip the structure compares.

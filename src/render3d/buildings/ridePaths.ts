@@ -1293,6 +1293,85 @@ function buildMiniParkCustomRawTrack(gridCode: string, sc: number, hSc: number):
   };
 }
 
+/** Miles per hour shown for one world unit of track per second. */
+export const COASTER_MPH_PER_UNIT = 21.5;
+
+export function coasterMph(speed: number): number {
+  return speed * COASTER_MPH_PER_UNIT;
+}
+
+/* Nominal train speeds, in world units per second on a full-size lot. */
+const STATION_SPEED = 0.84;
+const LIFT_SPEED = 0.74;
+const WOODEN_LIFT_SPEED = 0.64;
+const HOLD_SPEED = 0.26;
+const BRAKE_RUN_SPEED = 0.88;
+const BRAKE_RUN_POINTS = 5;
+const CREST_SPEED = 0.9;
+const TOP_SPEED = 4.35;
+/** Friction: how much of speed-squared is lost per unit of track coasted. */
+const COAST_DRAG = 0.2;
+/** Brakes and drive wheels work over a few points: outside a launch, speed changes no faster than this per point. */
+const MAX_SPEED_STEP = 0.55;
+
+/**
+ * Speed at each track point. The station, lifts, holding brake and final brakes set it outright and a launch ramps
+ * it up. Everywhere else the train coasts, trading height for speed from wherever it was last driven.
+ */
+function coasterSpeeds(raw: RawCoasterTrackData, sc: number, wooden: boolean, launcher: boolean): number[] {
+  const { pts, isStationPt, isLiftPt, isLaunchPt, isHoldPt } = raw;
+  const n = pts.length;
+  const height = (i: number): number => pts[i][1] / sc;
+  /** Speed-squared gained per unit of height lost. */
+  const pull = launcher ? 9.6 : 8.6;
+  const launchFirst = isLaunchPt.indexOf(true);
+  const launchLength = isLaunchPt.filter(Boolean).length;
+
+  // Lifted and launched trains roll gently out of the station to whatever drives them. A drawn circuit can meet a
+  // hill or a loop before that, and then the station has to fling the train at it.
+  const firstDrive = pts.findIndex((_, i) => isLiftPt[i] || isLaunchPt[i]);
+  const before = pts.slice(0, firstDrive < 0 ? n : firstDrive);
+  const climb = Math.max(...before.map((p) => p[1] / sc), height(0)) - height(0);
+  const flung = climb > 0.25;
+
+  /** Speed-squared plus `pull` times height: what a coasting train holds on to, less friction. */
+  let energy = pull * (height(0) + climb) + 4;
+  const speeds = pts.map((p, i) => {
+    let speed: number;
+    let coasting = false;
+    if (isStationPt[i]) {
+      speed = STATION_SPEED;
+    } else if (isLiftPt[i]) {
+      speed = wooden ? WOODEN_LIFT_SPEED : LIFT_SPEED;
+    } else if (isLaunchPt[i]) {
+      speed = lerp(STATION_SPEED, TOP_SPEED, (i - launchFirst + 1) / launchLength);
+    } else if (isHoldPt[i]) {
+      speed = HOLD_SPEED;
+    } else if (i >= n - BRAKE_RUN_POINTS) {
+      speed = BRAKE_RUN_SPEED;
+    } else if (i < firstDrive && !flung) {
+      speed = STATION_SPEED;
+    } else {
+      coasting = true;
+      speed = Math.min(TOP_SPEED, Math.sqrt(Math.max(CREST_SPEED * CREST_SPEED, energy - pull * height(i))));
+    }
+    if (coasting) energy -= (COAST_DRAG * v3Len(v3Sub(pts[(i + 1) % n], p))) / sc;
+    else if (isLiftPt[i] || isLaunchPt[i] || isHoldPt[i]) energy = speed * speed + pull * height(i);
+    return speed;
+  });
+
+  const eased = (i: number): boolean => !isLaunchPt[i] && !isLaunchPt[(i + 1) % n];
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = n - 1; i >= 0; i--) {
+      if (eased(i)) speeds[i] = Math.min(speeds[i], speeds[(i + 1) % n] + MAX_SPEED_STEP);
+    }
+    for (let i = 0; i < n; i++) {
+      if (eased(i)) speeds[(i + 1) % n] = Math.min(speeds[(i + 1) % n], speeds[i] + MAX_SPEED_STEP);
+    }
+  }
+  return speeds.map((v) => v * sc);
+}
+
 const cachedCoasterSpecs = new Map<string, CoasterTrackSpec>();
 
 /**
@@ -1327,33 +1406,18 @@ export function compileCustomCoasterSpec(
   let cumS = 0;
   const segTimes: number[] = [];
   let driveDur = 0;
-  const isLaunchCoaster = design.archetype === 'lsm_launch' || isLaunchPt.some(Boolean);
-  const isDiveCoaster = design.archetype === 'dive_drop' || isHoldPt.some(Boolean);
+  const speeds = coasterSpeeds(
+    raw,
+    sc,
+    design.archetype === 'wooden_cyclone',
+    design.archetype === 'lsm_launch' || isLaunchPt.some(Boolean)
+  );
 
   for (let i = 0; i < n; i++) {
     const p = pts[i];
     const pNext = pts[(i + 1) % n];
     const y = p[1];
-    let speed: number;
-    if (isStationPt[i]) {
-      speed = 0.84 * sc;
-    } else if (isLiftPt[i]) {
-      speed = (design.archetype === 'wooden_cyclone' ? 0.64 : 0.74) * sc;
-    } else if (isLaunchPt[i]) {
-      // Rapid electromagnetic acceleration ramp up to 4.3*sc!
-      speed = 3.45 * sc;
-    } else if (isHoldPt[i]) {
-      // Dramatic slow cliff-edge crawl before 90° plunge!
-      speed = 0.26 * sc;
-    } else if (i >= n - 5) {
-      speed = 0.88 * sc; // magnetic brake run
-    } else {
-      const dropDepth = Math.max(0, peakY - y);
-      const baseSpeed = isLaunchCoaster ? 1.55 : isDiveCoaster ? 1.12 : 0.98;
-      const gFactor = isLaunchCoaster ? 9.6 : 8.6;
-      const vSq = Math.pow(baseSpeed * sc, 2) + gFactor * sc * dropDepth;
-      speed = Math.max(0.92 * sc, Math.min(4.35 * sc, Math.sqrt(vSq)));
-    }
+    const speed = speeds[i];
     samples.push({
       pos: p,
       tangent: tangents[i],
@@ -1372,7 +1436,7 @@ export function compileCustomCoasterSpec(
     cumS += segLen;
     // Extra 1.4s cliff-edge hold pause on the final `isHoldPt` point of a Dive Coaster!
     const holdExtra = isHoldPt[i] && !isHoldPt[(i + 1) % n] ? 1.4 : 0;
-    const dt = segLen / speed + holdExtra;
+    const dt = (segLen * 2) / (speed + speeds[(i + 1) % n]) + holdExtra;
     segTimes.push(dt);
     driveDur += dt;
   }
@@ -1485,7 +1549,7 @@ export function computeCoasterTelemetry(
   const maxHeightFt = Math.round(spec.peakY * 112);
   let maxSpd = 0;
   for (const s of spec.samples) if (s.speed > maxSpd) maxSpd = s.speed;
-  const topSpeedMph = Math.round(maxSpd * 21.5 + (d.archetype === 'lsm_launch' ? 14 : 0));
+  const topSpeedMph = Math.round(coasterMph(maxSpd));
   const trackLengthFt = Math.round(spec.totalLength * 225);
   const sceneryBonus = (d.hasTunnel ? 0.55 : 0) + (d.hasSplashPool ? 0.45 : 0) + (d.hasHeadchopper ? 0.35 : 0);
   const archEx =

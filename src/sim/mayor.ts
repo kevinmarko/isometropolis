@@ -28,6 +28,7 @@ import type {
 } from '../types.ts';
 import { PACE_YEAR_TICKS, ticksUntilPaceYear } from './calendar.ts';
 import { isMultiTilePrimary } from './constants.ts';
+import { isCouncilBusy } from './councilQueue.ts';
 import { deathcareHappinessPenalty } from './deathcare.ts';
 import { FACTION_DEFS, FACTION_ORDER, applyFactionDeltas, upsertCharterBuff } from './factions.ts';
 import { getCachedHappiness } from './happiness.ts';
@@ -1127,10 +1128,10 @@ export function stepMayorElectionAtPaceYear(
       !ctx.pendingDilemmas.some((d) => d.id === `mandate_perk:${closingPaceYear}`)
     ) {
       const perkDilemma = buildMandatePerkDilemma(civ, closingPaceYear);
-      ctx.pendingDilemmas.push(perkDilemma);
-      if (!ctx.activeDilemma) {
-        (ctx as WorldContext).activeDilemma = ctx.pendingDilemmas[0] ?? null;
-      }
+      // Ahead of any offer the player has left for later, as a new council question is.
+      const offer = ctx.pendingDilemmas.findIndex((d) => !isCouncilBusy(d));
+      ctx.pendingDilemmas.splice(offer < 0 ? ctx.pendingDilemmas.length : offer, 0, perkDilemma);
+      (ctx as WorldContext).activeDilemma = ctx.pendingDilemmas[0] ?? null;
     }
     civ.mayorMandatePerkLockedUntilYear = 0;
   } else {

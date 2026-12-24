@@ -68,8 +68,7 @@ function adviceFor(m: Tile[][], buyer: Tile, kind: CommodityKind, civ = civOf())
     capacityLeft: new Map(),
     hubs: [],
     ports: [],
-    coalFeedTile: undefined,
-    coalFeeding: false,
+    stock: {},
     makes: getBusinessTileCommodities,
   };
   return listSupplyShortages(market, [{ buyer, misses: [{ kind, range: 24, reason: 'no_supplier' }] }]).shortages[0].fix;

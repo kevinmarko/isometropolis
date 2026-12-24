@@ -560,6 +560,12 @@ const AERIAL_DESTINATION_SCORES: Readonly<Record<string, { score: number; label:
   park: { score: 6, label: 'Scenic Park' },
 };
 
+/** The lines with a terminal on `coord`, in the order they were built. */
+export function aerialLinesAtStation(lines: readonly AerialTransitLine[], coord: Coord): AerialTransitLine[] {
+  const here = (c: Coord): boolean => c.x === coord.x && c.y === coord.y;
+  return lines.filter((l) => here(l.from) || here(l.to));
+}
+
 export function isAerialLineWindHeld(
   ctx: Pick<WorldContext, 'weather' | 'activeDisaster'>,
   line: AerialTransitLine
