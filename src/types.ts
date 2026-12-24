@@ -2172,6 +2172,24 @@ export interface CityBills {
   warnedTick?: number;
 }
 
+/** The player's city market (sim/cityMarket.ts). Only `startTick` and `buys` matter after a load; the rest is last tick's report. */
+export interface CityMarket {
+  /** `totalTicks` when the city first met the market rules; they phase in from here. */
+  startTick: number;
+  /** Buy wood, stone and food the city is short of. The player's switch. */
+  buys: boolean;
+  /** Gold people and visitors had to spend in shops, and what the shops could have sold. */
+  spending: number;
+  shopCapacity: number;
+  /** Share of workers with a job, 0..100. */
+  employedPct: number;
+  bought: { wood: number; stone: number; food: number };
+  foodSold: number;
+  foodSpoiled: number;
+  goldSpent: number;
+  goldEarned: number;
+}
+
 /** What war is costing one civ, refreshed each macro tick by `stepWarEconomyTick` (sim/war/warEconomyTick.ts). */
 export interface WarEconomyState {
   /** 0..100. Rises while at war (faster with losses), decays in peace. */
@@ -2655,6 +2673,8 @@ export interface Civilization {
   warEconomy?: WarEconomyState;
   /** Running costs of the player's city (saved). Undefined (old saves, rivals): not billed yet; the phase-in starts on the next tick. */
   cityBills?: CityBills;
+  /** The city market's clock, switch and last tick's figures (sim/cityMarket.ts). Player's city only. */
+  cityMarket?: CityMarket;
   // [feat-aviation]
   /**
    * Airport tier and runway-noise summary (sim/aviation.ts `refreshCivAviation`). Derived: rebuilt on every

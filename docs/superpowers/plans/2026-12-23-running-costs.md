@@ -34,6 +34,7 @@
 
 ## Phase 4: food and villagers
 
+- [x] Villagers' loads fade as the city grows, and surplus food is sold or spoils (`2026-12-24-economy-rebalance.md`).
 - [ ] Villagers all pick the site nearest the capital; send them to what the city is short of.
 
 ## Phase 5: one honest ledger
@@ -42,7 +43,7 @@
 
 ## Phase 6: income from people
 
-- [ ] Tie shop and factory income to the residents who shop and work there, so an empty shop street does not pay.
+- [x] (2026-12-24, `docs/features/city-market.md`) Tie shop and factory income to the residents who shop and work there, so an empty shop street does not pay.
 
 ## Phase 7: late game
 

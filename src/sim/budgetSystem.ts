@@ -218,6 +218,9 @@ export interface BudgetProjection {
   upkeepPerMonth: number;
   /** Bond installments per month. */
   bondsPerMonth: number;
+  /** Surplus food sold, and materials and food bought, by the city market (sim/cityMarket.ts). */
+  marketSalesPerMonth: number;
+  marketBuysPerMonth: number;
   /** All income minus every cost above. */
   netPerMonth: number;
   lines: BudgetServiceLine[];
@@ -260,6 +263,8 @@ export function computeBudgetProjection(
   const roadsPerMonth = m(bills?.roads ?? 0);
   // `income` is what the last tick earned with ordinances already taken out, so add those back to show them on their own.
   const otherIncomePerMonth = bills ? m(bills.income + perTick.upkeep - perTick.tax) : 0;
+  const marketSalesPerMonth = pays ? m(civ.cityMarket?.goldEarned ?? 0) : 0;
+  const marketBuysPerMonth = pays ? m(civ.cityMarket?.goldSpent ?? 0) : 0;
   const upkeepPerMonth = m(perTick.upkeep);
   const bondsPerMonth = m(perTick.bonds);
   return {
@@ -271,8 +276,10 @@ export function computeBudgetProjection(
     fundingPerMonth,
     upkeepPerMonth,
     bondsPerMonth,
+    marketSalesPerMonth,
+    marketBuysPerMonth,
     netPerMonth:
-      taxPerMonth + otherIncomePerMonth - buildingsPerMonth - roadsPerMonth - fundingPerMonth - upkeepPerMonth - bondsPerMonth,
+      taxPerMonth + otherIncomePerMonth + marketSalesPerMonth - marketBuysPerMonth - buildingsPerMonth - roadsPerMonth - fundingPerMonth - upkeepPerMonth - bondsPerMonth,
     lines,
     notes: fundingNotes(civ, counts),
   };
