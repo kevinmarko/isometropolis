@@ -11,8 +11,7 @@ kind of share as a set with two hundred. In a grown city one hand-made apartment
 while each of the catalog apartments stood on far less than 1, and many never appeared. Half of the city-style designs
 (the newer nine themes) only showed in a painted district.
 
-On top of that, once a city reached its late stage the builder put up nothing but apartments, so 60% of a grown city was
-one kind of building.
+A grown city is also about 60% apartments, so an unfair apartment draw was the sameness a player saw most.
 
 ## The rule now (`src/render3d/buildings/cityMix.ts`)
 
@@ -37,13 +36,12 @@ Because it is one lattice over one pool, lots of one size standing side by side 
 
 Adding a design to any catalog needs no share or order change: it joins the pool.
 
-## Late-stage homes (`LATE_HOME_CYCLE`, `src/sim/civAi.ts`)
+## Not changed: which homes a city builds
 
-Late-stage cities build homes in a fixed turn of ten: seven apartments, one townhouse, one villa, one cottage. This goes
-for computer-run cities and for the player's auto-build. It does not touch anything already built.
-
-Smaller homes hold fewer people, so late growth is somewhat slower. Measured with four seeds at 750 ticks (all civs'
-population added up): see the table in the pull request that added this file.
+A late-stage city's auto-builder still puts up apartments only, so late neighbourhoods get their variety from the
+apartment designs. Mixing townhouses, villas and cottages back in was tried (seven apartments in ten): because city size
+is limited by buildable land, four test cities ended about 20% smaller on average at 750 ticks (from 31% smaller to 7%
+bigger). That is a balance choice for the player, so it is not part of this change.
 
 ## Effects on existing cities
 

@@ -1,7 +1,4 @@
-/**
- * Every catalog design shows up in play, neighbours differ, and late-age cities keep building several kinds of home
- * (docs/features/building-mix.md).
- */
+/** Every catalog design shows up in play and neighbouring buildings differ (docs/features/building-mix.md). */
 import { describe, expect, it } from 'vitest';
 import type { DistrictArchTheme, StructureType } from '../types.ts';
 import { catalogPool, plainSlots, type LookQuery } from '../render3d/buildings/cityMix.ts';
@@ -10,7 +7,6 @@ import { RESIDENTIAL_EXPANSION_VARIANTS } from '../render3d/buildings/residentia
 import { COMMERCIAL_INDUSTRIAL_VARIANTS } from '../render3d/buildings/commercialIndustrialVariants.ts';
 import { CIVIC_STYLE_VARIANTS } from '../render3d/buildings/civicStyleCatalog.ts';
 import { WORLD_STYLE_BUILDERS, WORLD_STYLE_THEMES } from '../render3d/buildings/worldStyles.ts';
-import { LATE_HOME_CYCLE, lateHomeKind } from '../sim/civAi.ts';
 import { drawAt } from './helpers/catalogDraw.ts';
 
 const ERAS = [1, 2, 3, 4, 5];
@@ -108,14 +104,5 @@ describe('the city mix', () => {
     for (const theme of WORLD_STYLE_THEMES) {
       for (const st of HOMES) expect(catalogPool(poolQuery(st, 4, 1, theme)), `${theme} ${st}`).toEqual([]);
     }
-  });
-});
-
-describe('late-age home building', () => {
-  it('builds all four kinds of home in turn, mostly apartments', () => {
-    const built = Array.from({ length: LATE_HOME_CYCLE.length }, (_, i) => lateHomeKind(i, 0));
-    expect(new Set(built)).toEqual(new Set(HOMES));
-    expect(built.filter((k) => k === 'apartment').length / built.length).toBeCloseTo(0.7, 5);
-    expect(lateHomeKind(0, 2)).toBe(LATE_HOME_CYCLE[2]);
   });
 });
