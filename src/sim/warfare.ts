@@ -509,6 +509,7 @@ export function annexVassal(
       const t = ctx.tiles[y][x];
       if (t.ownerCivId === vassalId) {
         t.ownerCivId = suzerainId;
+        t.hasEncampment = undefined; // tents do not stay on land that changes hands
         if (
           isCuratableLandmark(t.structure) &&
           (!isMultiTile(t) || isMultiTilePrimary(t))
@@ -822,6 +823,7 @@ export function handleStructureDefeatedInCombat(
                 const mt = ctx.tiles[my][mx];
                 if (mt.ownerCivId === defender.id) {
                   mt.ownerCivId = attacker.id;
+                  mt.hasEncampment = undefined;
                   ctx.markTileDirty?.(mx, my);
                   if (
                     sx === 0 &&
@@ -848,6 +850,7 @@ export function handleStructureDefeatedInCombat(
           }
 
           nt.ownerCivId = attacker.id;
+          nt.hasEncampment = undefined;
           ctx.markTileDirty?.(nx, ny);
           if (isCuratableLandmark(nt.structure)) {
             unslotArtifactsAtAnchor(ctx, defender.id, nt.x, nt.y);
@@ -906,6 +909,7 @@ export function handleStructureDefeatedInCombat(
               defender.wonderBuilt = false;
             }
             ct.blockaded = false;
+            ct.hasEncampment = undefined;
             if (
               ct.structure === 'citadel' ||
               ct.structure === 'watchtower' ||

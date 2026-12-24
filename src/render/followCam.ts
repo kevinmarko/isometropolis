@@ -210,10 +210,14 @@ export class FollowCamController {
     return this.target;
   }
 
+  /**
+   * Step to another of the player's own units. A rival's is only followed by clicking it. Returns null, leaving the
+   * camera where it is, when nothing of yours is on the move.
+   */
   public cycleTarget(state: WorldContext, delta = 1): FollowTarget | null {
+    const candidates = state.units.filter((u) => u.hp > 0 && u.civId === state.chosenCivId);
+    if (candidates.length === 0) return null;
     this.procedural = null;
-    const candidates = state.units.filter((u) => u.hp > 0);
-    if (candidates.length === 0) return this.pickTarget(state);
     candidates.sort((a, b) => {
       const ai = PRIORITY_ROLES.indexOf(a.role);
       const bi = PRIORITY_ROLES.indexOf(b.role);

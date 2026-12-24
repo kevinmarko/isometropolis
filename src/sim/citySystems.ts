@@ -24,7 +24,7 @@ import {
   type ThemeParkEvaluation,
   type ThemeParkLotInfo,
 } from './themeParkSynergy.ts';
-import { evaluateBusinessEcosystem } from './businessEcosystem.ts';
+import { billReserveFeed, evaluateBusinessEcosystem } from './businessEcosystem.ts';
 import { evaluateCivEducation } from './education.ts';
 import { stepDeathcareTick } from './deathcare.ts';
 import { stepHomelessnessTick } from './homelessness.ts';
@@ -7177,6 +7177,8 @@ export function* evaluateCitySystemsSteps(
     civ.supplyChainReport = spReport;
     const ecoEval = evaluateBusinessEcosystem(tiles, civ, acc.civOwnedTiles);
     civ.businessEcosystem = ecoEval.report;
+    // Reserved coal is taken on the live world tick only: building, zoning and loading all re-run this pass.
+    if (opts?.advanceNeighborhoodTick) billReserveFeed(ctx, civ, ecoEval.report);
     let b2bGoodsBonus = 0;
     for (const [pt, bonus] of ecoEval.tileBonuses.entries()) {
       if (bonus.outputMult <= 1) continue;

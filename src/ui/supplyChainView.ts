@@ -27,6 +27,7 @@ import {
   defaultProfitLedger,
   type PortImportChannel,
 } from '../sim/exportContracts.ts';
+import type { ConnectedSupplyReport } from '../sim/supplyChain.ts';
 
 function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -96,6 +97,18 @@ function districtHtml(d: DistrictSupplyStatus): string {
   </div>`;
 }
 
+/** What the warehouse bonus counts, and what to do about the warehouses that do not count. */
+function warehouseHint(sp: SpatialSupplyChainReport): string {
+  const total = sp.warehouseAndDepotCount;
+  const joined = (sp as Partial<ConnectedSupplyReport>).connectedHubCount ?? total;
+  const stranded = total - joined;
+  if (stranded <= 0) return `${plural(total, 'warehouse or depot', 'warehouses and depots')}, ports and canals add stock buffers`;
+  const what = `${stranded} of ${total} ${total === 1 ? 'warehouse or depot' : 'warehouses or depots'}`;
+  return stranded === 1
+    ? `${what} is not connected and gives no bonus: join it by road or rail`
+    : `${what} are not connected and give no bonus: join them by road or rail`;
+}
+
 /** Plain-English strip: what each stage of the chain is and how well it is connected. */
 function pipelineHtml(sp: SpatialSupplyChainReport): string {
   const factories = Math.max(0, sp.processorCount - sp.warehouseAndDepotCount);
@@ -106,7 +119,7 @@ function pipelineHtml(sp: SpatialSupplyChainReport): string {
     ${cell('Factories', String(factories), 'turn them into products')}
     ${cell('Factories with raw goods', `${sp.rawToFactoryReachPct}%`, 'linked to a supplier by road, rail or canal')}
     ${cell('Shops with deliveries', `${sp.factoryToRetailReachPct}%`, 'can be reached by delivery trucks')}
-    ${cell('Warehouse bonus', `+${sp.logisticsHubBonusPct}%`, `${plural(sp.warehouseAndDepotCount, 'warehouse or depot', 'warehouses and depots')}, ports and canals add stock buffers`)}
+    ${cell('Warehouse bonus', `+${sp.logisticsHubBonusPct}%`, warehouseHint(sp))}
     ${cell('Jammed freight streets', String(sp.jammedFreightCorridors), 'slow trucks down')}
   </div>`;
 }

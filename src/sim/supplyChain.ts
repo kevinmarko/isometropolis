@@ -1265,7 +1265,7 @@ class SupplyChainScratch {
     ctx: Pick<WorldContext, 'tiles' | 'districts' | 'crisisSettings'>,
     civ: Pick<Civilization, 'id' | 'era' | 'population'>,
     scanHints: SupplyChainScanHints | undefined
-  ): SpatialSupplyChainReport {
+  ): ConnectedSupplyReport {
     const civId = civ.id;
     // Supply-chain crises switched off: nothing stocks out and the civ-wide multiplier never drops below 1.
     const supplyCrisesOn = isCrisisEnabled(ctx, 'supplyChain');
@@ -1397,10 +1397,6 @@ class SupplyChainScratch {
     const extractorCount = extractors.length;
     const processorCount = trueProcessors.length + bufferHubs.length;
     const warehouseAndDepotCount = bufferHubs.length;
-    const hasActiveCanalNetwork = this.canalTileCount > 0;
-    const activeLogisticsUnits =
-      warehouseAndDepotCount + this.activeSeaportHubCount + (hasActiveCanalNetwork ? 1 : 0);
-    const logisticsHubBonusPct = Math.min(18, activeLogisticsUnits * 6);
 
     // Stage 1 -> Stage 2 reachability (`rawToFactoryReachPct`). The raw-material search only feeds the processor
     // queries, so it runs only when there are both extractors and processors.
@@ -1462,6 +1458,22 @@ class SupplyChainScratch {
     } else if (blockadedPorts.length === 0) {
       for (let i = 0; i < bufferHubs.length; i++) activeBufferHubs.push(bufferHubs[i]);
     }
+
+    // Only connected warehouses and depots add the civ-wide bonus. With no producer or port at all there is nothing
+    // to be linked to (every hub stays "active" above), so there a hub counts when it is on a road, rail or canal.
+    let connectedHubCount = activeBufferHubs.length;
+    if (primaryProducers.length === 0) {
+      connectedHubCount = 0;
+      for (let i = 0; i < activeBufferHubs.length; i++) {
+        this.collectBuildingRoadAccessIndices(activeBufferHubs[i], this.scratchRoads);
+        this.collectBuildingLayerAnchors(activeBufferHubs[i], this.scratchRail, this.scratchWater);
+        if (this.scratchRoads.length + this.scratchRail.length + this.scratchWater.length > 0) connectedHubCount++;
+      }
+    }
+    const hasActiveCanalNetwork = this.canalTileCount > 0;
+    const activeLogisticsUnits =
+      connectedHubCount + this.activeSeaportHubCount + (hasActiveCanalNetwork ? 1 : 0);
+    const logisticsHubBonusPct = Math.min(18, activeLogisticsUnits * 6);
 
     const fullSupplySeeds = this.fullSupplySeeds;
     for (let i = 0; i < primaryProducers.length; i++) fullSupplySeeds.push(primaryProducers[i]);
@@ -1819,6 +1831,7 @@ class SupplyChainScratch {
       extractorCount,
       processorCount,
       warehouseAndDepotCount,
+      connectedHubCount,
       rawToFactoryReachPct,
       factoryToRetailReachPct,
       stockoutBuildingCount,
@@ -2002,6 +2015,9 @@ class SupplyChainScratch {
   }
 }
 
+/** The spatial report, plus how many warehouses and depots are linked well enough to add the civ-wide bonus. */
+export type ConnectedSupplyReport = SpatialSupplyChainReport & { connectedHubCount: number };
+
 const EMPTY_TILES: Tile[] = [];
 let sharedScratch: SupplyChainScratch | null = null;
 
@@ -2009,7 +2025,7 @@ export function evaluateSpatialSupplyChain(
   ctx: Pick<WorldContext, 'tiles' | 'districts' | 'crisisSettings'>,
   civ: Pick<Civilization, 'id' | 'era' | 'population'>,
   scanHints?: SupplyChainScanHints
-): SpatialSupplyChainReport {
+): ConnectedSupplyReport {
   const tiles = ctx.tiles;
   const h = tiles.length;
   const w = h > 0 ? tiles[0].length : 0;
@@ -2022,6 +2038,7 @@ export function evaluateSpatialSupplyChain(
       extractorCount: 0,
       processorCount: 0,
       warehouseAndDepotCount: 0,
+      connectedHubCount: 0,
       rawToFactoryReachPct: 100,
       factoryToRetailReachPct: 100,
       stockoutBuildingCount: 0,
@@ -2098,6 +2115,7 @@ export function evaluateSpatialSupplyChain(
       extractorCount: 0,
       processorCount: 0,
       warehouseAndDepotCount: 0,
+      connectedHubCount: 0,
       rawToFactoryReachPct: 100,
       factoryToRetailReachPct: 100,
       stockoutBuildingCount: 0,

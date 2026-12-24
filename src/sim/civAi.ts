@@ -16,7 +16,9 @@ import { MUNICIPAL_UNIT_CAP, takeHealthDrain } from './emergencyResponse.ts'; //
 import { findWaterTaxiNetwork } from './canalsAndFlood.ts';
 import { SUPPLY_CHAINS } from './exportContracts.ts';
 import { getActiveDisasterModifiers } from './telegraphedDisasters.ts';
-import { deathcareHealthPenalty, hasDeathcareRoadAccess } from './deathcare.ts';
+import { deathcareHealthPenalty, hasDeathcareRoadAccess, isHearseHome } from './deathcare.ts';
+import { shelterMissingUtilities } from './homelessness.ts';
+import { tradeRouteGoldFor } from './diplomacy.ts';
 import { getMayorMandateModifiers } from './mayor.ts';
 import { emergentTraitEffects } from './emergentTraits.ts';
 import { hpVisualCrossed } from './war/damageBucket.ts';
@@ -68,6 +70,7 @@ import {
   THEME_PARK_STRUCTURES,
   ZONE_REDEVELOPABLE_STRUCTURES,
 } from './constants.ts';
+import { nextCoalFeedTons } from './businessEcosystem.ts';
 import {
   CitySystemsReport,
   cleanupRedundantRoadBlobs,
@@ -210,6 +213,7 @@ import {
   ZoneCategory,
   ZoneDensity,
   type Coord,
+  type TradeRoute,
 } from '../types.ts';
 import { isElevatedDeckOverhead } from './elRailPlacement.ts';
 import { computeIndustrialNeeds, scanLocalIndustrySupport } from './industrialNeeds.ts';
@@ -2896,6 +2900,11 @@ export function recalculateTerritories(ctx: WorldContext): void {
     for (let x = 0; x < MAP_SIZE; x++) {
       const t = row[x];
       const tileOwnerId = t.ownerCivId;
+      // Nobody's pass would ever clear a camp on unowned land (older saves can hold some).
+      if (tileOwnerId === null && t.hasEncampment) {
+        t.hasEncampment = undefined;
+        ctx.markTileDirty?.(x, y);
+      }
       tileOwner[rowBase + x] =
         tileOwnerId === null
           ? -1
@@ -2960,6 +2969,7 @@ export function recalculateTerritories(ctx: WorldContext): void {
     const nextOwner = o === -1 ? null : o;
     if (t.ownerCivId !== nextOwner) {
       t.ownerCivId = nextOwner;
+      t.hasEncampment = undefined; // tents do not stay on land that changes hands
       if (nextOwner === null && t.zone !== 'none') {
         t.zone = 'none';
         t.zoneDensity = 1;
@@ -5153,19 +5163,7 @@ export function computeEconomyBreakdown(
   }
 
   let tradeGold = 0;
-  for (const r of ctx.tradeRoutes) {
-    if (!r.active) continue;
-    if (r.fromCivId === civ.id) tradeGold += r.goldPerTick;
-    else if (r.toCivId === civ.id && r.toCivId !== r.fromCivId) tradeGold += r.goldPerTick * 0.65;
-    if (r.fromCivId === civ.id || r.toCivId === civ.id) {
-      const otherId = r.fromCivId === civ.id ? r.toCivId : r.fromCivId;
-      const st = civ.diplomacyStandings?.[otherId];
-      const otherNet = ctx.seaLevelReport?.byCiv?.[otherId]?.netCarbonPerTick ?? 0;
-      if (st?.carbonTariffActive && otherNet > 0) {
-        tradeGold += r.goldPerTick * Math.min(0.2, otherNet * 0.03);
-      }
-    }
-  }
+  for (const r of ctx.tradeRoutes) tradeGold += tradeRouteGoldFor(ctx, r, civ.id);
 
   const sys = sysOpt ?? evaluateCitySystems(ctx).get(civ.id) ?? createEmptyReport(ctx, civ);
   const effectiveCiv = wonderPresent === civ.wonderBuilt ? civ : { ...civ, wonderBuilt: wonderPresent };
@@ -5183,7 +5181,12 @@ export function computeEconomyBreakdown(
     coalPerTick: round1(raw.coal),
     // The same sale the income step makes, worked out on the stock it will hold after digging; nothing is changed here.
     coalSalesGoldPerTick: civMinesCoal(ctx, civ)
-      ? round1(coalSaleForPolicy((civ.coal ?? 0) + raw.coal, civ.coalTradePolicy ?? 'export').gold)
+      ? round1(
+          coalSaleForPolicy(
+            Math.max(0, (civ.coal ?? 0) - nextCoalFeedTons(civ)) + raw.coal,
+            civ.coalTradePolicy ?? 'export'
+          ).gold
+        )
       : 0,
     oilPerTick: round1(raw.oil),
     // The same sale the income step makes, at the refined price while a finished Refinery stands, on what is left after the
@@ -5447,6 +5450,38 @@ function projectedGrowth(
       safeGrowthMult
   );
   return Number(Math.min(vacancy, rawDelta).toFixed(1));
+}
+
+const FACILITY_FIXES = [
+  { need: 'road', toolId: 'civ_road', buttonLabel: '🛤️ Link Road', noun: 'a Road' },
+  { need: 'power', toolId: 'civ_power', buttonLabel: '⚡ Add Power', noun: 'Power' },
+  { need: 'water', toolId: 'civ_aqueduct', buttonLabel: '🚰 Add Water', noun: 'Water' },
+] as const;
+
+/**
+ * The road, power or water tool that puts a cemetery, crematorium or shelter the city already has back to work, so the
+ * advisor does not offer another building that would sit idle the same way. Roads first: they also carry the others.
+ */
+function facilityUtilityFix(ctx: WorldContext, civ: Civilization, coords: readonly Coord[] | undefined) {
+  const lacking: { at: Coord; structure: StructureType; missing: readonly string[] }[] = [];
+  for (const at of coords ?? []) {
+    const t = ctx.tiles[at.y]?.[at.x];
+    if (!t) continue;
+    let missing: string[] = [];
+    if (t.structure === 'homeless_shelter') {
+      missing = shelterMissingUtilities(ctx.tiles, civ, t);
+    } else if (t.structure === 'cemetery' || t.structure === 'crematorium') {
+      if (!hasDeathcareRoadAccess(ctx.tiles, t)) missing.push('road');
+      if (t.structure === 'crematorium' && !t.powered) missing.push('power');
+      if (t.structure === 'crematorium' && !t.watered) missing.push('water');
+    }
+    if (missing.length > 0) lacking.push({ at, structure: t.structure, missing });
+  }
+  for (const fix of FACILITY_FIXES) {
+    const hit = lacking.find((f) => f.missing.includes(fix.need));
+    if (hit) return { ...fix, focus: { x: hit.at.x, y: hit.at.y }, structure: hit.structure };
+  }
+  return null;
 }
 
 export function computeCityAttractiveness(
@@ -6032,6 +6067,7 @@ export function computeCityAttractiveness(
   const deathRep = civ.deathcareReport;
   if (deathRep && deathRep.status !== 'healthy') {
     const useCrem = civ.era >= 3 && deathRep.cemeteryCapacity > 0 && deathRep.cemeteryUsed >= deathRep.cemeteryCapacity * 0.85;
+    const fix = facilityUtilityFix(ctx, civ, deathRep.unservicedFacilityCoords);
     recommendations.push({
       id: 'deathcare',
       priority: deathRep.status === 'crisis' ? 'critical' : 'high',
@@ -6039,23 +6075,35 @@ export function computeCityAttractiveness(
       headline:
         deathRep.pendingDeceased > 0
           ? `${deathRep.pendingDeceased} Uncollected Deceased`
-          : 'Cemeteries Nearly Full',
+          : fix
+            ? `${STRUCTURE_DEFS[fix.structure].label} Needs ${fix.noun}`
+            : 'Cemeteries Nearly Full',
       detail: deathRep.summary,
-      toolId: useCrem ? 'civ_crematorium' : 'civ_cemetery',
-      buttonLabel: useCrem ? '⚱️ Crematorium' : '🪦 Cemetery',
+      toolId: fix?.toolId ?? (useCrem ? 'civ_crematorium' : 'civ_cemetery'),
+      buttonLabel: fix?.buttonLabel ?? (useCrem ? '⚱️ Crematorium' : '🪦 Cemetery'),
+      ...(fix ? { focus: fix.focus } : {}),
     });
   }
 
   const homelessRep = civ.homelessnessReport;
   if (homelessRep && homelessRep.status !== 'stable') {
+    const fix = facilityUtilityFix(ctx, civ, homelessRep.unservicedShelterCoords);
+    // A shelter cannot be built before its age, so offer what can be done today (see homelessnessRemedy).
+    const fallback =
+      civ.era >= STRUCTURE_DEFS.homeless_shelter.minEra
+        ? { toolId: 'civ_homeless_shelter' as const, buttonLabel: '🏚️ Shelter' }
+        : ctx.districts.some((d) => d.civId === civ.id)
+          ? { toolId: 'zone_res' as const, buttonLabel: '🟩 Zone Res' }
+          : { toolId: 'paint_district' as const, buttonLabel: '🗺️ Paint District' };
     recommendations.push({
       id: 'homelessness',
       priority: homelessRep.status === 'crisis' ? 'critical' : 'high',
       icon: '🏚️',
       headline: `${homelessRep.homelessCount} Unhoused Residents (${homelessRep.homelessnessRatePct}%)`,
       detail: homelessRep.summary,
-      toolId: 'civ_homeless_shelter',
-      buttonLabel: '🏚️ Shelter',
+      toolId: fix?.toolId ?? fallback.toolId,
+      buttonLabel: fix?.buttonLabel ?? fallback.buttonLabel,
+      ...(fix ? { focus: fix.focus } : {}),
     });
   }
 
@@ -8359,30 +8407,13 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
     prevCapBeforeZones.set(civ.id, civ.housingCap);
   }
   const tradeGoldByCiv = new Map<number, number>();
+  const bankTradeGold = (route: TradeRoute, civId: number): void => {
+    tradeGoldByCiv.set(civId, (tradeGoldByCiv.get(civId) ?? 0) + tradeRouteGoldFor(ctx, route, civId));
+  };
   for (const r of ctx.tradeRoutes) {
     if (!r.active) continue;
-    let fromGain = r.goldPerTick;
-    let toGain = r.toCivId !== r.fromCivId ? r.goldPerTick * 0.65 : 0;
-    if (r.toCivId !== r.fromCivId) {
-      const fromCiv = ctx.getCiv(r.fromCivId);
-      const toCiv = ctx.getCiv(r.toCivId);
-      const netFrom = ctx.seaLevelReport?.byCiv?.[r.fromCivId]?.netCarbonPerTick ?? 0;
-      const netTo = ctx.seaLevelReport?.byCiv?.[r.toCivId]?.netCarbonPerTick ?? 0;
-      if (fromCiv?.diplomacyStandings?.[r.toCivId]?.carbonTariffActive && netTo > 0) {
-        if (netFrom < netTo) {
-          fromGain += r.goldPerTick * Math.min(0.25, netTo * 0.03);
-        }
-        toGain *= Math.max(0.65, 1 - Math.min(0.35, netTo * 0.05));
-      }
-      if (toCiv?.diplomacyStandings?.[r.fromCivId]?.carbonTariffActive && netFrom > 0) {
-        if (netTo < netFrom) {
-          toGain += r.goldPerTick * Math.min(0.25, netFrom * 0.03);
-        }
-        fromGain *= Math.max(0.65, 1 - Math.min(0.35, netFrom * 0.05));
-      }
-      tradeGoldByCiv.set(r.toCivId, (tradeGoldByCiv.get(r.toCivId) ?? 0) + toGain);
-    }
-    tradeGoldByCiv.set(r.fromCivId, (tradeGoldByCiv.get(r.fromCivId) ?? 0) + fromGain);
+    bankTradeGold(r, r.fromCivId);
+    if (r.toCivId !== r.fromCivId) bankTradeGold(r, r.toCivId);
   }
 
   syncMultiTileProgressAndLevels(ctx, multiTilePrimaryList);
@@ -8400,6 +8431,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
             const dt = dRow[dx];
             if (dt.ownerCivId !== civ.id) continue;
             dt.ownerCivId = null;
+            dt.hasEncampment = undefined;
             dt.zone = 'none';
             dt.zoneDensity = 1;
             if (
@@ -8823,22 +8855,13 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
       (t) => t.structure === 'hospital',
       stat.hospitals > 0 && (civ.population >= 18 || stat.plaguedTiles > 0) ? Math.min(2, stat.hospitals) : 0
     );
-    const activeDeathcareSites = civStructTiles.filter(
-      (t) =>
-        t.ownerCivId === civ.id &&
-        t.buildProgress >= 100 &&
-        isMultiTilePrimary(t) &&
-        hasDeathcareRoadAccess(ctx.tiles, t) &&
-        ((t.structure === 'cemetery' && !t.cemeteryConsecrated) ||
-          (t.structure === 'crematorium' && Boolean(t.powered && t.watered)))
-    ).length;
+    // The same rule units.ts applies to a hearse's home, plus a road to set out on. Spawning somewhere a hearse cannot
+    // stay would despawn it at once.
+    const hearseHome = (t: Tile): boolean => isHearseHome(t, civ.id) && hasDeathcareRoadAccess(ctx.tiles, t);
+    const activeDeathcareSites = civStructTiles.filter(hearseHome).length;
     spawnFleetVehicle(
       'hearse',
-      (t) =>
-        isMultiTilePrimary(t) &&
-        hasDeathcareRoadAccess(ctx.tiles, t) &&
-        ((t.structure === 'cemetery' && !t.cemeteryConsecrated) ||
-          (t.structure === 'crematorium' && Boolean(t.powered && t.watered))),
+      hearseHome,
       activeDeathcareSites > 0 && civ.population >= 60 ? Math.min(4, activeDeathcareSites) : 0
     );
     const compactorDepots = stat.recyclingCenters + stat.compostYards;

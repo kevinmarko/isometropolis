@@ -55,17 +55,20 @@ module that owns the feature. New UI behaviour goes into small new modules (`too
 2. **Save then load** gives the same city: same coal, same landfall, same freight links (S1, CL3, S3).
 3. **A very large city** does not get a visibly slower tick (S3, S4, R3).
 4. **Blocked, full or newer browser storage** deletes nothing and says so plainly (BP2, CST5, U3).
-5. **Shared files** (`engine.ts`, `civAi.ts`, `hud.ts`, `main.ts`, `modals.ts`): the lead applies one stream at a time
-   and type-checks after each.
+5. **Shared files** (`engine.ts`, `civAi.ts`, `hud.ts`, `main.ts`, `modals.ts`): each has exactly one owner per wave,
+   and the lead type-checks the whole tree once all agents are done.
 
 ## How the five agents work
 
 - **Models.** Four build agents run Sonnet at extra-high effort. Opus is used for the two hardest tasks only: **CST1**
   (3D frame transport through loops) in wave 1 and **S3** (freight connectivity across five movement layers) in wave 2.
   A Sonnet agent that gets stuck consults Opus as an advisor.
-- **Isolation.** Each agent works in its own git worktree with `node_modules` linked from the main checkout. Agents
-  write the failing test first, run only their own test files, and never commit, start dev servers or run the full suite.
-- **Integration.** The lead applies the five diffs one at a time, type-checks after each, then runs the gate below.
+- **One checkout, separate files.** The agents share one checkout, so each owns a disjoint set of files named in its
+  brief (the `CLAUDE.md` rule). Shared fields go into `src/types.ts` before the split. Where a task spills into another
+  agent's file, the brief says who writes that part. The table's "Agent" letter groups work by feature; the briefs
+  regroup it by file.
+- Agents write the failing test first, run only their own test files, and never commit, start dev servers or run the
+  full suite.
 
 ### Gate for every wave
 
@@ -149,7 +152,8 @@ Starts after PR #212 (Pride venues) is in `main`, because it edits many of the s
 
 ## Choices that change how the game feels
 
-The plan assumes the recommendation in each row. All are small constants or one branch, so they can be changed later.
+The build uses the recommendation in each row (the project coordinator's call on 2026-12-23; Kevin can change any
+of them). Keep each one a named constant or a single branch so it is easy to change.
 
 | Choice | Recommendation | Task |
 |---|---|---|

@@ -3,7 +3,8 @@
  * shows marked as seen and the rest shown as locked. Filterable by group and by seen / not seen. All computed when it
  * opens (render3d/buildings/designCatalog.ts); nothing is saved.
  */
-import { buildDesignCatalog, scanSeenDesignCoords, type DesignGroup } from '../render3d/buildings/designCatalog.ts';
+import { buildDesignCatalog, scanSeenDesignCoords, type DesignEntry, type DesignGroup } from '../render3d/buildings/designCatalog.ts';
+import { STRUCTURE_DEFS } from '../sim/constants.ts';
 import type { WorldState } from '../sim/engine.ts';
 import type { Coord, DistrictArchTheme } from '../types.ts';
 import { wireDialogFallback } from './a11yFallbacks.ts';
@@ -11,6 +12,17 @@ import { wireDialogFallback } from './a11yFallbacks.ts';
 const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 const GROUPS: readonly (DesignGroup | 'All')[] = ['All', 'Real-world landmarks', 'Homes & housing', 'Shops & offices', 'Industry & works', 'City styles', 'Civic & transit'];
+
+/** The first age that draws `styleEra` (render/styleEra.ts: Age I draws look 1, Age II looks 2-3, Age III looks 4-5). */
+export function ageForStyleEra(styleEra: number): 1 | 2 | 3 {
+  if (styleEra <= 1) return 1;
+  return styleEra <= 3 ? 2 : 3;
+}
+
+/** The first age a design can be seen: its look is drawn and at least one building that wears it can be built. */
+function firstAgeOf(entry: DesignEntry): number {
+  return Math.max(ageForStyleEra(entry.minEra), Math.min(...entry.structures.map((st) => STRUCTURE_DEFS[st].minEra)));
+}
 
 let dlg: HTMLDialogElement | null = null;
 let filterGroup: DesignGroup | 'All' = 'All';
@@ -88,7 +100,7 @@ function updateGrid(state: WorldState, hasJump: boolean): void {
     .map((e) => {
       const coords = seen.get(e.label);
       const has = Boolean(coords && coords.length > 0);
-      const meta = `<span>${esc(e.detail || e.group)}</span><em>${esc(e.group)} · Age ${Math.min(3, Math.max(1, Math.ceil(e.minEra / 2)))}+${has && coords!.length > 1 ? ` · ×${coords!.length}` : ''}${has && hasJump ? ' · 📍 View' : ''}</em>`;
+      const meta = `<span>${esc(e.detail || e.group)}</span><em>${esc(e.group)} · Age ${firstAgeOf(e)}+${has && coords!.length > 1 ? ` · ×${coords!.length}` : ''}${has && hasJump ? ' · 📍 View' : ''}</em>`;
       if (has && hasJump) {
         return `<li class="ac-card seen"><button type="button" class="ac-card-btn" data-ac-label="${esc(e.label)}" title="Click to fly camera to this building" style="display:flex;flex-direction:column;gap:inherit;width:100%;padding:0;background:none;border:0;color:inherit;text-align:inherit;font:inherit;cursor:pointer"><strong>${esc(e.label)}</strong>${meta}</button></li>`;
       }

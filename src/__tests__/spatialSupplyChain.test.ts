@@ -9,6 +9,7 @@ import {
   isJammedFreightArterial,
 } from '../sim/supplyChain.ts';
 import { HudView } from '../ui/hud.ts';
+import { renderSupplyChain } from '../ui/supplyChainView.ts';
 import { ModalsController } from '../ui/modals.ts';
 import { MAP_SIZE, StructureType } from '../types.ts';
 
@@ -491,5 +492,75 @@ describe('Spatial Supply Chains, District Stockouts & Multi-Modal Freight Bypass
     } finally {
       (globalThis as { document?: unknown }).document = prevDoc;
     }
+  });
+});
+
+describe('only connected warehouses give the warehouse bonus', () => {
+  /** Farm, factory and market on one street, and a second bare yard 130 tiles away with no street at all. */
+  const town = (withProducers = true) => {
+    const world = new WorldState('living_pantheon', 2026);
+    const civ = world.getChosenCiv();
+    civ.era = 2;
+    clearCivStructures(world, civ.id);
+    carveCleanTestBasin(world, civ.id, 60, 60, 82, 72);
+    carveCleanTestBasin(world, civ.id, 190, 190, 210, 202);
+    placeStructure(world, civ.id, 62, 65, 'town_hall');
+    for (let x = 63; x <= 76; x++) placeStructure(world, civ.id, x, 65, 'road');
+    if (withProducers) {
+      placeStructure(world, civ.id, 63, 64, 'farm');
+      placeStructure(world, civ.id, 65, 64, 'factory');
+    }
+    placeStructure(world, civ.id, 74, 64, 'market');
+    const stranded = (n: number) => {
+      for (let i = 0; i < n; i++) placeStructure(world, civ.id, 192 + i * 5, 195, 'warehouse');
+    };
+    const joined = () => placeStructure(world, civ.id, 70, 64, 'warehouse');
+    return { world, civ, stranded, joined };
+  };
+
+  it('warehouses with no road give 0%', () => {
+    const { world, civ, stranded } = town();
+    stranded(3);
+    const report = evaluateSpatialSupplyChain(world, civ);
+    expect(report.warehouseAndDepotCount).toBe(3);
+    expect(report.connectedHubCount).toBe(0);
+    expect(report.logisticsHubBonusPct).toBe(0);
+    // No bonus. (A stranded warehouse also counts as cut off from raw materials, which can pull this under 1.)
+    expect(report.spatialSupplyMult).toBeLessThanOrEqual(1);
+  });
+
+  it('one joined warehouse gives 6%, and stranded ones add nothing', () => {
+    const { world, civ, stranded, joined } = town();
+    joined();
+    expect(evaluateSpatialSupplyChain(world, civ).logisticsHubBonusPct).toBe(6);
+    stranded(2);
+    const report = evaluateSpatialSupplyChain(world, civ);
+    expect(report.warehouseAndDepotCount).toBe(3);
+    expect(report.connectedHubCount).toBe(1);
+    expect(report.logisticsHubBonusPct).toBe(6);
+  });
+
+  it('a city with no farm or factory yet counts only the warehouses that are on a street', () => {
+    const { world, civ, stranded, joined } = town(false);
+    stranded(2);
+    expect(evaluateSpatialSupplyChain(world, civ).logisticsHubBonusPct).toBe(0);
+    joined();
+    const report = evaluateSpatialSupplyChain(world, civ);
+    expect(report.connectedHubCount).toBe(1);
+    expect(report.logisticsHubBonusPct).toBe(6);
+  });
+
+  it('the panel says how many are not connected', () => {
+    const { world, civ, stranded, joined } = town();
+    joined();
+    let html = renderSupplyChain(evaluateSpatialSupplyChain(world, civ));
+    expect(html).not.toContain('not connected');
+    stranded(2);
+    html = renderSupplyChain(evaluateSpatialSupplyChain(world, civ));
+    expect(html).toContain('2 of 3 warehouses or depots are not connected and give no bonus: join them by road or rail');
+    const lone = town();
+    lone.stranded(1);
+    html = renderSupplyChain(evaluateSpatialSupplyChain(lone.world, lone.civ));
+    expect(html).toContain('1 of 1 warehouse or depot is not connected and gives no bonus: join it by road or rail');
   });
 });

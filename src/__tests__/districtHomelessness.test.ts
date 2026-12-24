@@ -164,3 +164,103 @@ describe('Wave 3 Pillar 3: District-Driven Homelessness, Spatial Shelters & Rent
     expect(loaded.districts.find((d) => d.id === 3)?.policies.rentStabilization).toBe(true);
   });
 });
+
+describe('Homelessness advice the player can follow', () => {
+  /** A crowded, expensive, highly taxed town with `unhoused` people and no districts. */
+  function town(era: 1 | 2, population = 500, unhoused = 60) {
+    const w = new WorldState();
+    w.districts = [];
+    const civ = w.getChosenCiv();
+    civ.era = era;
+    civ.population = population;
+    civ.housingCap = Math.round(population * 0.8);
+    civ.taxRate = 14;
+    civ.taxPolicy = undefined;
+    civ.homelessCount = unhoused;
+    const owned: typeof w.tiles[0] = [];
+    for (let x = 20; x < 26; x++) {
+      const h = w.tiles[20][x];
+      h.ownerCivId = civ.id;
+      h.structure = 'house';
+      h.buildProgress = 100;
+      h.landValue = 90;
+      h.districtId = null;
+      owned.push(h);
+    }
+    const summary = (): string => stepHomelessnessTick(w, civ, owned, false).summary;
+    return { w, civ, owned, summary };
+  }
+
+  function paintDistrict(t: ReturnType<typeof town>, policies: Partial<ReturnType<typeof createDefaultDistrictPolicies>> = {}) {
+    t.w.districts.push({
+      id: 1,
+      civId: t.civ.id,
+      name: 'Old Town',
+      color: '#10b981',
+      specialization: 'general',
+      policies: { ...createDefaultDistrictPolicies(), ...policies },
+    });
+    for (const h of t.owned) h.districtId = 1;
+  }
+
+  it('no districts: says to paint a district first', () => {
+    const text = town(2).summary();
+    expect(text).toMatch(/first paint a district/i);
+    expect(text.indexOf('paint a district')).toBeLessThan(text.indexOf('Rent Stabilization'));
+  });
+
+  it('with a district: says to turn on the policies not yet covering every home', () => {
+    const plain = town(2);
+    paintDistrict(plain);
+    expect(plain.summary()).toMatch(/turn on Rent Stabilization/i);
+    expect(plain.summary()).not.toMatch(/paint a district/i);
+
+    const stabilized = town(2);
+    paintDistrict(stabilized, { rentStabilization: true });
+    expect(stabilized.summary()).toMatch(/turn on Inclusionary Zoning/i);
+    expect(stabilized.summary()).not.toMatch(/Rent Stabilization/);
+  });
+
+  it('early-era town is not told to add lofts', () => {
+    const text = town(1).summary();
+    expect(text).not.toMatch(/loft|Adapt Old Building/i);
+    // Shelters cannot be built yet either; what is left can all be done today.
+    expect(text).not.toMatch(/Homeless Shelter/i);
+    expect(text).toMatch(/zone more homes/i);
+    expect(text).toMatch(/lower the residential tax/i);
+  });
+
+  it('from Age II it names how to get lofts and a shelter', () => {
+    const text = town(2).summary();
+    expect(text).toMatch(/lofts with Adapt Old Building/);
+    expect(text).toMatch(/build a Homeless Shelter/);
+  });
+
+  it('crisis with offline shelters says they lack road, water or power', () => {
+    const t = town(2);
+    const shelter = t.w.tiles[22][22];
+    shelter.ownerCivId = t.civ.id;
+    shelter.structure = 'homeless_shelter';
+    shelter.buildProgress = 100;
+    shelter.roadConnected = true;
+    shelter.watered = true;
+    shelter.powered = false;
+    t.owned.push(shelter);
+
+    const report = stepHomelessnessTick(t.w, t.civ, t.owned, false);
+    expect(report.status).toBe('crisis');
+    expect(report.summary).toMatch(/1 Homeless Shelter lacks power/);
+    expect(report.summary).not.toMatch(/build a(nother)? Homeless Shelter/i);
+
+    shelter.watered = false;
+    shelter.roadConnected = false;
+    expect(t.summary()).toMatch(/lacks road, water and power/);
+  });
+
+  it('a tight market also lists what is offline and what to do', () => {
+    const t = town(2, 1000, 20);
+    const report = stepHomelessnessTick(t.w, t.civ, t.owned, false);
+    expect(report.status).toBe('tight');
+    expect(report.summary).toMatch(/first paint a district/i);
+  });
+});

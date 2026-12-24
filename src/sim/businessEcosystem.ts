@@ -20,6 +20,7 @@ import type {
   CommodityKind,
   StructureType,
   Tile,
+  WorldContext,
 } from '../types.ts';
 import {
   DIVERSE_COMMERCIAL_STRUCTURES,
@@ -361,8 +362,14 @@ export interface TileBusinessBonus {
   note: string;
 }
 
+/** The ecosystem report, plus the reserved coal this city's industry takes from the stockpile on a world tick. */
+export type ReserveFeedReport = BusinessEcosystemReport & { coalFeedTons: number };
+
+/** Tons of reserved coal that feed industry each world tick while no Coal Mine supplies it. */
+export const RESERVE_COAL_FEED_TONS = 1;
+
 export interface BusinessEcosystemEvaluation {
-  report: BusinessEcosystemReport;
+  report: ReserveFeedReport;
   tileBonuses: Map<Tile, TileBusinessBonus>;
 }
 
@@ -415,6 +422,31 @@ function dockHasFishNearby(tiles: Tile[][], dock: Tile): boolean {
     }
   }
   return false;
+}
+
+/**
+ * Takes the reserved coal a report asks for out of the stockpile, at most once per world tick. The guard is saved with
+ * the civ, so a reload never burns the same tick twice.
+ */
+export function billReserveFeed(
+  ctx: Pick<WorldContext, 'totalTicks'>,
+  civ: Civilization,
+  report: BusinessEcosystemReport
+): void {
+  const tick = ctx.totalTicks ?? 0;
+  const tons = (report as Partial<ReserveFeedReport>).coalFeedTons ?? 0;
+  if (tick <= 0 || !(tons > 0) || civ.reserveFeedBilledTick === tick) return;
+  civ.coal = Math.max(0, Number(((civ.coal ?? 0) - tons).toFixed(2)));
+  civ.reserveFeedBilledTick = tick;
+}
+
+/** Tons of reserved coal the next world tick will take, for the top bar. 0 once exporting or with under a ton held. */
+export function nextCoalFeedTons(
+  civ: Pick<Civilization, 'coal' | 'coalTradePolicy' | 'businessEcosystem'>
+): number {
+  if (civ.coalTradePolicy !== 'reserve' && civ.coalTradePolicy !== 'balanced') return 0;
+  if ((civ.coal ?? 0) < 1) return 0;
+  return (civ.businessEcosystem as Partial<ReserveFeedReport> | undefined)?.coalFeedTons ?? 0;
 }
 
 /**
@@ -789,14 +821,13 @@ export function evaluateBusinessEcosystem(
     processorWeightTotal += pArea;
   }
 
-  if (usedStockpileCoalFeed) {
-    const hasCoalDemand =
-      (commodityBuyerCounts.get('coal_fuel') ?? 0) > 0 ||
-      civTiles.some((t) => isMultiTilePrimary(t) && t.buildProgress >= 80 && t.structure === 'power_plant');
-    if (hasCoalDemand) {
-      civ.coal = Math.max(0, Number(((civ.coal ?? 0) - 1.0).toFixed(2)));
-    }
-  }
+  // Reported, not taken: this function runs many times a tick. billReserveFeed takes it, once.
+  const coalFeedTons =
+    usedStockpileCoalFeed &&
+    ((commodityBuyerCounts.get('coal_fuel') ?? 0) > 0 ||
+      civTiles.some((t) => isMultiTilePrimary(t) && t.buildProgress >= 80 && t.structure === 'power_plant'))
+      ? RESERVE_COAL_FEED_TONS
+      : 0;
 
   // Evaluate Stage 3 commercial businesses: commodity matching + anchor halos + footfall
   let anchorHalosHit = 0;
@@ -1025,8 +1056,9 @@ export function evaluateBusinessEcosystem(
     processorWeightTotal > 0 ? processorMultWeightSum / processorWeightTotal : 1.0;
   const weightedProcessorMult = Number(Math.max(1.0, Math.min(1.45, rawWeightedProcessorMult)).toFixed(2));
 
-  const report: BusinessEcosystemReport = {
+  const report: ReserveFeedReport = {
     civId: civ.id,
+    coalFeedTons,
     diversityScore,
     distinctCommoditiesProduced: distinctProduced,
     commodityVarietyMult,

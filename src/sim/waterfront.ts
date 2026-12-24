@@ -24,6 +24,20 @@ import { getMultiTileSize, isMultiTilePrimary } from './constants.ts';
 import { isNavigableWater } from './maritime.ts';
 import { applySculptBrush, clampBrushRadius, clampBrushStrength } from './terraformBrushes.ts';
 
+/** How far inland the Paint Beach brush lays sand: the same three tiles as `beachBrush` in terraformBrushes.ts. */
+export const SHORE_SAND_REACH = 3;
+
+/** Sand that belongs to a shoreline (painted or natural), as opposed to sand lying inland. */
+export function isShoreSand(tiles: Tile[][], x: number, y: number): boolean {
+  if (tiles[y]?.[x]?.terrain !== 'sand') return false;
+  for (let dy = -SHORE_SAND_REACH; dy <= SHORE_SAND_REACH; dy++) {
+    for (let dx = -SHORE_SAND_REACH; dx <= SHORE_SAND_REACH; dx++) {
+      if (Math.hypot(dx, dy) <= SHORE_SAND_REACH && tiles[y + dy]?.[x + dx]?.elevation === 0) return true;
+    }
+  }
+  return false;
+}
+
 /** The pieces the waterfront is built from. */
 export const WATERFRONT_PIECES = ['shore_boardwalk', 'arcade_pier', 'marina_berth', 'yacht_club'] as const;
 export type WaterfrontPieceType = (typeof WATERFRONT_PIECES)[number];

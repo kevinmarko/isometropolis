@@ -31,12 +31,16 @@ import { compositeTiltShift, effectivePhotoViewYaw, formatPhotoSunTime } from '.
 import { evaluatePlacementSynergy } from './sim/placementSynergy.ts';
 import {
   addDraftItem,
+  DRAFT_CLEAR_CONFIRM_MS,
   evaluateDraftPlan,
   isDraftableTool,
+  isDraftClearArmed,
+  pressDraftClear,
   removeDraftAt,
   stageBlueprintIntoDraft,
   toDraftCorridorSpec,
   undoLastDraftItem,
+  type DraftClearArm,
 } from './sim/draftPlan.ts';
 import { CoasterDesignerModal } from './ui/coasterDesignerModal.ts';
 import { SoundEngine } from './audio.ts';
@@ -454,8 +458,23 @@ let blueprintCaptureKey = '';
 let draftPlanGhostInput: GhostInput | null = null;
 let draftPlanGhost3d: BlueprintGhost3D | null = null;
 let lastDraftAffordable = false;
+let draftClearArm: DraftClearArm | null = null;
+let draftClearTimer: number | null = null;
+
+/** Show whether the Master Plan's "Clear" button is waiting for its second press. */
+function setDraftClearArm(arm: DraftClearArm | null): void {
+  draftClearArm = arm;
+  if (draftClearTimer !== null) window.clearTimeout(draftClearTimer);
+  draftClearTimer = arm ? window.setTimeout(() => setDraftClearArm(null), DRAFT_CLEAR_CONFIRM_MS) : null;
+  const btn = document.getElementById('btn-draft-clear');
+  if (!btn) return;
+  btn.textContent = arm ? '⚠️ Clear all?' : '🗑️ Clear';
+  btn.title = arm ? 'Press again to discard every staged piece' : 'Discard all staged ghost items';
+}
 
 function syncDraftPlanUI(): void {
+  // The question was about the plan as it was: a changed plan has to be asked about again.
+  if (draftClearArm && !isDraftClearArmed(state.draftPlan, draftClearArm, performance.now())) setDraftClearArm(null);
   const evalRes = evaluateDraftPlan(state, state.draftPlan);
   const nowReady = evalRes.itemCount > 0 && evalRes.affordable;
   if (nowReady && !lastDraftAffordable && state.draftPlan.items.length > 0) {
@@ -492,6 +511,7 @@ function toggleDraftPlanMode(force?: boolean): void {
   if (next && blueprintsActive()) cancelBlueprintModes(true);
   if (next) closeAllPopovers();
   state.draftPlan.active = next;
+  setDraftClearArm(null);
   syncDraftPlanUI();
   hud.announce(
     next
@@ -3241,7 +3261,11 @@ document.getElementById('ug-filter-power')?.addEventListener('change', (e) => {
 document.getElementById('btn-follow-cam')?.addEventListener('click', () => toggleFollowCam());
 document.getElementById('flyout-btn-follow-cam')?.addEventListener('click', () => toggleFollowCam());
 document.getElementById('btn-follow-next')?.addEventListener('click', () => {
-  followCam.cycleTarget(state, 1);
+  if (!followCam.cycleTarget(state, 1)) {
+    hud.announce('Nothing of yours is on the move right now.');
+    sound.playAlert();
+    return;
+  }
   syncFollowCamUI();
   sound.playClick();
 });
@@ -3326,6 +3350,14 @@ document.getElementById('btn-draft-undo')?.addEventListener('click', () => {
 });
 document.getElementById('btn-draft-clear')?.addEventListener('click', () => {
   if (state.draftPlan.items.length === 0) return;
+  const press = pressDraftClear(state.draftPlan, draftClearArm, performance.now());
+  setDraftClearArm(press.arm);
+  if (!press.clear) {
+    const n = state.draftPlan.items.length;
+    hud.announce(`Press Clear again to discard ${n} staged piece${n === 1 ? '' : 's'}. This cannot be undone.`);
+    sound.playClick();
+    return;
+  }
   state.draftPlan.items = [];
   hasUnsavedChanges = true;
   syncDraftPlanUI();

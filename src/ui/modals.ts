@@ -28,6 +28,7 @@ import {
   BRIDGE_KIND_ORDER,
   ERA_DEFS,
   MILITARY_STANCE_DEFS,
+  STRUCTURE_DEFS,
   TOOL_DEFS,
   WAR_RELIC_DEFS,
   WAR_RELIC_ORDER,
@@ -54,6 +55,7 @@ import {
   REGIONAL_BID_DEFS,
   SISTER_CITY_COMPACT_GOLD_COST,
   TRADE_PACT_TRUST_REQ,
+  carbonTariffEffect,
   computeRegionalCompetition,
   getStandingWith,
 } from '../sim/diplomacy.ts';
@@ -182,6 +184,7 @@ import {
   getAspectMiracleBonus,
   getDeityModifiers,
   getMegaWonderUnlockStatus,
+  miracleFaithCost,
 } from '../sim/pantheon.ts';
 import { getNightModifiers, getSeasonalModifiers } from '../sim/seasons.ts';
 import {
@@ -482,6 +485,8 @@ export class ModalsController {
   private cityTab: 'overview' | 'economy' | 'transit' | 'civic' | 'council' = 'overview';
   private transitRenamingId: string | null = null;
   private aerialRenamingId: string | null = null;
+  /** The aerial line whose card is asking whether to keep or demolish its stations. */
+  private aerialDeletingId: string | null = null;
   private shelterLocateIdx = 0;
   private deathcareLocateIdx = 0;
 
@@ -753,10 +758,15 @@ export class ModalsController {
     this.cityDialog.addEventListener(
       'cancel',
       (ev) => {
-        if (this.transitRenamingId || this.aerialRenamingId) {
+        if (this.transitRenamingId || this.aerialRenamingId || this.aerialDeletingId) {
           ev.preventDefault();
           ev.stopImmediatePropagation();
-          if (this.transitRenamingId) {
+          if (this.aerialDeletingId) {
+            const lineId = this.aerialDeletingId;
+            this.aerialDeletingId = null;
+            this.renderCityHall();
+            this.focusAerialButton('delete', lineId);
+          } else if (this.transitRenamingId) {
             const lineId = this.transitRenamingId;
             this.transitRenamingId = null;
             this.renderCityHall();
@@ -935,9 +945,33 @@ export class ModalsController {
           return;
         }
         if (aOp === 'delete') {
-          if (state.deleteAerialLine(aLineId)) {
+          this.aerialRenamingId = null;
+          this.aerialDeletingId = aLineId;
+          this.renderCityHall();
+          this.focusAerialButton('delete-keep', aLineId);
+          return;
+        }
+        if (aOp === 'delete-cancel') {
+          this.aerialDeletingId = null;
+          this.renderCityHall();
+          this.focusAerialButton('delete', aLineId);
+          return;
+        }
+        if (aOp === 'delete-keep' || aOp === 'delete-all') {
+          const removeStations = aOp === 'delete-all';
+          const name = aLine.name ?? spec.label;
+          this.aerialDeletingId = null;
+          if (state.deleteAerialLine(aLineId, { removeStations })) {
+            const shared =
+              removeStations &&
+              [aLine.from, aLine.to].some((c) => state.tiles[c.y]?.[c.x]?.structure.endsWith('_station'));
+            const outcome = !removeStations
+              ? ' (stations kept)'
+              : shared
+                ? ' and kept a station another line uses'
+                : ' and its stations';
             this.renderCityHall();
-            this.deps.onStateMutated(`Removed aerial line.`, 'click');
+            this.deps.onStateMutated(`Removed ${name}${outcome}. Undo brings it back.`, 'click');
           }
           return;
         }
@@ -1987,9 +2021,15 @@ export class ModalsController {
     }
   }
 
+  private focusAerialButton(op: string, lineId: string): void {
+    const safeId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(lineId) : lineId.replace(/["\\]/g, '\\$&');
+    this.cityTransitBody?.querySelector<HTMLButtonElement>(`[data-aerial-op="${op}"][data-line-id="${safeId}"]`)?.focus();
+  }
+
   public openCityHall(): void {
     this.transitRenamingId = null;
     this.aerialRenamingId = null;
+    this.aerialDeletingId = null;
     this.renderCityHall();
     this.applyCityHallTabVisibility();
     if (!this.cityDialog.open) this.cityDialog.showModal();
@@ -2312,7 +2352,8 @@ export class ModalsController {
                     const cabinsCur = al.cabins ?? spec.minCabins;
                     const downDis = cabinsCur <= spec.minCabins;
                     const nextAddStep = Math.min(spec.maxCabins, cabinsCur + cabinStep) - cabinsCur;
-                    const addCost = nextAddStep * 12;
+                    const addCost = state.aerialCabinCost(al, cabinsCur + nextAddStep);
+                    const addPrice = addCost > 0 ? `${addCost}🪙` : state.infiniteMana ? 'free' : 'free, already paid for';
                     const upDis = cabinsCur >= spec.maxCabins || (!state.infiniteMana && chosen.gold < addCost);
                     const capDis = !state.infiniteMana && chosen.gold < capCost;
                     const capBtn =
@@ -2336,10 +2377,17 @@ export class ModalsController {
                         }
                         <button type="button" class="mini-btn" data-aerial-op="cabins-down" data-line-id="${esc(al.id)}" ${downDis ? 'disabled' : ''} title="Decrease cabins">− Cabins</button>
                         <span class="insp-k"><strong>${al.cabins}</strong>/${spec.maxCabins} (${capMultPct}%)</span>
-                        <button type="button" class="mini-btn" data-aerial-op="cabins-up" data-line-id="${esc(al.id)}" ${upDis ? 'disabled' : ''} title="Add cabin${nextAddStep > 1 ? 's' : ''} (+${nextAddStep} · ${addCost}🪙)">+ Cabins</button>
+                        <button type="button" class="mini-btn" data-aerial-op="cabins-up" data-line-id="${esc(al.id)}" ${upDis ? 'disabled' : ''} title="Add cabin${nextAddStep > 1 ? 's' : ''} (+${nextAddStep} · ${addPrice})">+ Cabins</button>
                         ${capBtn}
                         <button type="button" class="mini-btn" data-aerial-op="fare-cycle" data-line-id="${esc(al.id)}" title="Cycle fare tier">Fare: ${esc(fare.charAt(0).toUpperCase() + fare.slice(1))}</button>
-                        <button type="button" class="mini-btn" data-aerial-op="delete" data-line-id="${esc(al.id)}" title="Remove aerial line">✕</button>
+                        ${
+                          this.aerialDeletingId === al.id
+                            ? `<span class="insp-k">Remove this line? No money is refunded.</span>
+                               <button type="button" class="mini-btn" data-aerial-op="delete-keep" data-line-id="${esc(al.id)}" title="Take down the cable; both stations stay for a new line">Keep stations</button>
+                               <button type="button" class="mini-btn" data-aerial-op="delete-all" data-line-id="${esc(al.id)}" title="Also demolish the stations no other line uses">Remove stations too</button>
+                               <button type="button" class="mini-btn" data-aerial-op="delete-cancel" data-line-id="${esc(al.id)}">Cancel</button>`
+                            : `<button type="button" class="mini-btn" data-aerial-op="delete" data-line-id="${esc(al.id)}" title="Remove aerial line">✕</button>`
+                        }
                       </div>
                     </div>`;
                   })
@@ -2652,7 +2700,7 @@ export class ModalsController {
             </div>
             <div class="insp-k" style="margin-top:3px;">
               Housing Pressure: <strong style="color:${housingPressure >= 65 ? '#f87171' : housingPressure >= 40 ? '#fbbf24' : '#4ade80'}">${housingPressure}%</strong> · Commuter Demand: <strong>×${commuterDemand.toFixed(2)}</strong>
-              ${housingPressure >= 60 ? ' · Tip: enable Rent Stabilization / Inclusionary Zoning, build Loft Apartments, or add a Homeless Shelter nearby.' : ''}
+              ${housingPressure >= 60 ? ' · Tip: enable Rent Stabilization / Inclusionary Zoning here, turn a warehouse or workshop into lofts with Adapt Old Building (Age II+), or add a Homeless Shelter nearby.' : ''}
             </div>
             ${traitPillsHtml}
             ${cohortBoxHtml}
@@ -3557,7 +3605,7 @@ export class ModalsController {
     if (home?.inactiveShelterCount) homeExtras.push(`${home.inactiveShelterCount} unserviced shelters`);
     const unservicedCoord = home?.unservicedShelterCoords?.[0];
     const homeBtnHtml = `${
-      home && home.status !== 'stable'
+      home && home.status !== 'stable' && chosen.era >= STRUCTURE_DEFS.homeless_shelter.minEra && !home.inactiveShelterCount
         ? `<button type="button" class="mini-btn" data-suggest-tool="civ_homeless_shelter">🏚️ Build Homeless Shelter</button>`
         : ''
     }${
@@ -4166,13 +4214,27 @@ export class ModalsController {
                         : 'Climate Accord';
                     const actorNet = state.seaLevelReport?.byCiv?.[chosen.id]?.netCarbonPerTick ?? 0;
                     const targetNet = state.seaLevelReport?.byCiv?.[civ.id]?.netCarbonPerTick ?? 0;
-                    const tariffClean = targetNet <= actorNet;
-                    const estRebate = tariffClean ? 0 : Math.min(25, Math.round((targetNet - actorNet) * 2.5));
-                    const tariffTitle = standing?.carbonTariffActive
-                      ? `Lift Carbon Tariff (${tariffClean ? '0🪙 rebate: rival has lower/equal emissions' : `collecting ~${estRebate}% clean-trade rebate`})`
-                      : tariffClean
-                        ? `Levy Carbon Tariff (0🪙 rebate: ${esc(civ.name)} emits ≤ your net CO₂)`
-                        : `Levy Carbon Border Tariff (~+${estRebate}% clean-trade rebate on ${esc(civ.name)} polluter exports)`;
+                    // The same rule the world tick and the economy panel pay by
+                    const tariff = carbonTariffEffect(actorNet, targetNet);
+                    const gain = `${Number(tariff.imposerBonusPct.toFixed(1))}%`;
+                    const loss = `${Number(tariff.targetCutPct.toFixed(1))}%`;
+                    const tariffOn = Boolean(standing?.carbonTariffActive);
+                    const tariffBlocked = !tariffOn && (rel === 'war' || civ.relations[chosen.id] === 'war');
+                    const tariffWorth =
+                      tariff.imposerBonusPct > 0
+                        ? `you +${gain}, them -${loss}`
+                        : tariff.targetCutPct > 0
+                          ? `them -${loss}`
+                          : 'no effect';
+                    const tariffDetail =
+                      tariff.imposerBonusPct > 0
+                        ? `On trade routes you share, you earn an extra ${gain} of their gold and ${civ.name} loses ${loss} of its take.`
+                        : tariff.targetCutPct > 0
+                          ? `${civ.name} loses ${loss} of its take from your shared trade routes, but you collect nothing: it emits no more CO₂ than you.`
+                          : `No effect: ${civ.name} has no net CO₂ emissions.`;
+                    const tariffTitle = tariffBlocked
+                      ? 'Cannot start a Carbon Tariff during war'
+                      : `${tariffOn ? 'Lift Carbon Tariff' : 'Levy Carbon Tariff'}. ${tariffDetail}`;
                     const myArts = chosen.archaeology?.artifacts ?? [];
                     const theirArts = civ.archaeology?.artifacts ?? [];
                     const themeCounts = new Map<string, number>();
@@ -4196,7 +4258,7 @@ export class ModalsController {
                                 ? 'Need 35+ Trust for Cultural Relic Swap'
                                 : `Swap museum relics with ${esc(civ.name)} (${theirArts.length} held · 25🪙 envoy · 35+ Trust · +4 Trust)`;
                     return `<button type="button" class="${accordActive ? 'primary-btn' : 'secondary-btn'}" data-climate-accord="${civ.id}" ${accordDis ? 'disabled' : ''} title="${esc(accordTitle)}">🌿 ${accordLbl}</button>
-                      <button type="button" class="${standing?.carbonTariffActive ? 'danger-action-btn' : 'secondary-btn'}" data-carbon-tariff="${civ.id}" title="${esc(tariffTitle)}">🏭 ${standing?.carbonTariffActive ? `Lift Tariff${tariffClean ? ' (0🪙: clean rival)' : ` (+${estRebate}%)`}` : `Carbon Tariff${tariffClean ? ' (0🪙: clean)' : ''}`}</button>
+                      <button type="button" class="${standing?.carbonTariffActive ? 'danger-action-btn' : 'secondary-btn'}" data-carbon-tariff="${civ.id}" title="${esc(tariffTitle)}"${tariffBlocked ? ' disabled' : ''}>🏭 ${tariffOn ? 'Lift Tariff' : 'Carbon Tariff'} (${tariffWorth})</button>
                       <button type="button" class="secondary-btn" data-relic-swap="${civ.id}" ${swapDis ? 'disabled' : ''} title="${swapTitle}">🏺 ${swapCd > 0 ? `Relic Swap (${swapCd}t)` : `Relic Swap (25🪙 · ${theirArts.length})`}</button>`;
                   })()}
                 </div>
@@ -5118,13 +5180,12 @@ export class ModalsController {
           ] as const
         )
           .map((item) => {
-            const def = TOOL_DEFS[item.tool];
             const bonus = getAspectMiracleBonus(
               chosen.deityAspect ?? state.deityAspect ?? null,
               chosen.deityPerkTier ?? 1,
               item.tool
             );
-            const effCost = Math.max(1, Math.round(def.faithCost * bonus.faithCostMult));
+            const effCost = miracleFaithCost(chosen, item.tool);
             return `<button type="button" class="${item.cls}" data-quick-power="${item.tool}" ${
               bonus.empowered ? `title="${esc(bonus.summary)}" style="box-shadow:0 0 0 1px rgba(251,191,36,0.55);"` : ''
             }>${item.icon} ${bonus.empowered ? '✨ ' : ''}${esc(item.label(bonus))} (${effCost} ⚡)</button>`;

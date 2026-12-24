@@ -41,6 +41,7 @@ const MAX_WORKERS = Math.max(1, Math.min(4, availableParallelism()));
 const TEST_TIMEOUT_MS = Number(process.env.TEST_TIMEOUT_MS) || 60_000;
 
 export const HEAVY_TESTS = [
+  'src/__tests__/aerialLineEditing.test.ts', // ~17 s
   'src/__tests__/spectacles.test.ts', // ~9 s: regatta, drone show and parade world runs
   'src/__tests__/warEconomyIntegration.test.ts', // ~15 s: war economy over 50 world ticks and a siege
   'src/__tests__/warConscription.test.ts', // ~8 s: two worlds compared tick by tick

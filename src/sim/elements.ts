@@ -5,6 +5,7 @@ import { isElevatedDeckOverhead } from './elRailPlacement.ts';
 import { stepCascadingDisastersTick } from './disasters.ts';
 import { markUnitHazardKilled } from './warfare.ts';
 import { getAspectMiracleBonus } from './pantheon.ts';
+import { isShoreSand } from './waterfront.ts';
 import {
   Coord,
   ElevationLevel,
@@ -415,7 +416,12 @@ export function castDivinePower(
             t.pollution = Math.max(0, (t.pollution ?? 0) - 20);
           }
         }
-        if (aspectBonus.fertilityBonus > 0 && (chosenCiv?.deityPerkTier ?? 1) >= 2 && (t.terrain === 'scorched' || t.terrain === 'sand')) {
+        // Verdant rain greens scorched ground and inland sand; a beach stays a beach
+        if (
+          aspectBonus.fertilityBonus > 0 &&
+          (chosenCiv?.deityPerkTier ?? 1) >= 2 &&
+          (t.terrain === 'scorched' || (t.terrain === 'sand' && !isShoreSand(ctx.tiles, tx, ty)))
+        ) {
           t.terrain = 'grass';
           ctx.markTileDirty?.(tx, ty);
         }

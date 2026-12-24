@@ -23,7 +23,8 @@ import {
   type ZoneDensity,
 } from '../types.ts';
 import type { GhostState, GhostTile } from '../render3d/blueprintGhost3d.ts';
-import { getFixedMultiTileDims, TOOL_DEFS } from './constants.ts';
+import { BRIDGE_KIND_DEFS, getFixedMultiTileDims, PARK_STYLE_DEFS, ROAD_STYLE_DEFS, TOOL_DEFS } from './constants.ts';
+import { CASINO_THEME_DEFS } from './nightlife.ts';
 import { TOOL_FOR_STRUCTURE, type Blueprint, type StampCost } from './blueprints.ts';
 import { isRoadStampTool } from './roadStamps.ts';
 import type { WorldState } from './engine.ts';
@@ -181,6 +182,11 @@ export function isDraftableTool(tool: ToolId): boolean {
   return tool.startsWith('civ_');
 }
 
+/** True when `key` names an entry of `defs` (a style or design this version of the game has). */
+function known(defs: object, key: unknown): boolean {
+  return typeof key === 'string' && Object.prototype.hasOwnProperty.call(defs, key);
+}
+
 export function sanitizeDraftPlan(raw: unknown): DraftPlan {
   if (!raw || typeof raw !== 'object') return createEmptyDraftPlan();
   const r = raw as Partial<DraftPlan>;
@@ -209,13 +215,20 @@ export function sanitizeDraftPlan(raw: unknown): DraftPlan {
         }
       }
       if (tiles.length === 0) continue;
+      // A newer or hand-edited save can name a road style or bridge design this game does not have; pricing or building
+      // it would crash. Every piece carries whatever the toolbar was set to, so only drop the piece when it is built out
+      // of the unknown thing (a road in that style, a drawn bridge in that design). Otherwise just forget the setting.
+      const roadStyle = known(ROAD_STYLE_DEFS, it.roadStyle) ? (it.roadStyle as RoadStyle) : undefined;
+      if (tool === 'civ_road' && typeof it.roadStyle === 'string' && !roadStyle) continue;
+      const bridgeKind = known(BRIDGE_KIND_DEFS, it.bridgeKind) ? (it.bridgeKind as BridgeKind) : undefined;
+      if (typeof it.bridgeKind === 'string' && !bridgeKind && it.corridorPlan?.bridgeSpans?.length) continue;
       items.push({
         id: typeof it.id === 'string' && it.id ? it.id : `dp-${items.length}`,
         tool,
         tiles,
         label: typeof it.label === 'string' && it.label ? it.label : TOOL_DEFS[tool].label,
-        ...(typeof it.roadStyle === 'string' ? { roadStyle: it.roadStyle as RoadStyle } : {}),
-        ...(typeof it.bridgeKind === 'string' ? { bridgeKind: it.bridgeKind as BridgeKind } : {}),
+        ...(roadStyle ? { roadStyle } : {}),
+        ...(bridgeKind ? { bridgeKind } : {}),
         ...(it.zoneDensity === 1 || it.zoneDensity === 2 || it.zoneDensity === 3
           ? { zoneDensity: it.zoneDensity as ZoneDensity }
           : {}),
@@ -225,8 +238,10 @@ export function sanitizeDraftPlan(raw: unknown): DraftPlan {
         ...(it.buildingRot === 0 || it.buildingRot === 1 || it.buildingRot === 2 || it.buildingRot === 3
           ? { buildingRot: it.buildingRot }
           : {}),
-        ...(typeof it.parkStyle === 'string' ? { parkStyle: it.parkStyle as ParkStyle } : {}),
-        ...(typeof it.casinoTheme === 'string' ? { casinoTheme: it.casinoTheme as CasinoTheme } : {}),
+        ...(typeof it.parkStyle === 'string'
+          ? { parkStyle: known(PARK_STYLE_DEFS, it.parkStyle) ? (it.parkStyle as ParkStyle) : 'classic' }
+          : {}),
+        ...(known(CASINO_THEME_DEFS, it.casinoTheme) ? { casinoTheme: it.casinoTheme as CasinoTheme } : {}),
         ...(typeof it.brushSize === 'number' && Number.isInteger(it.brushSize)
           ? { brushSize: it.brushSize }
           : {}),
@@ -400,6 +415,46 @@ export function removeDraftAt(plan: DraftPlan, coord: Coord): number {
 
 export function undoLastDraftItem(plan: DraftPlan): DraftPlanItem | null {
   return plan.items.pop() ?? null;
+}
+
+/** How long the first press of "Clear" stays armed. */
+export const DRAFT_CLEAR_CONFIRM_MS = 4000;
+/** A second press sooner than this is a double-click, not an answer. */
+export const DRAFT_CLEAR_MIN_GAP_MS = 350;
+
+/** What the plan held when "Clear" was first pressed, so the second press only throws away what was asked about. */
+export interface DraftClearArm {
+  at: number;
+  items: readonly DraftPlanItem[];
+  count: number;
+  lastId: string | undefined;
+}
+
+export function isDraftClearArmed(plan: DraftPlan, arm: DraftClearArm | null, nowMs: number): boolean {
+  return (
+    arm !== null &&
+    nowMs - arm.at <= DRAFT_CLEAR_CONFIRM_MS &&
+    arm.items === plan.items &&
+    arm.count === plan.items.length &&
+    arm.lastId === plan.items[plan.items.length - 1]?.id
+  );
+}
+
+/**
+ * One press of "Clear", which cannot be undone: the first arms it, a second one while still armed says to clear.
+ * The plan itself is not touched here.
+ */
+export function pressDraftClear(
+  plan: DraftPlan,
+  arm: DraftClearArm | null,
+  nowMs: number
+): { clear: boolean; arm: DraftClearArm | null } {
+  if (plan.items.length === 0) return { clear: false, arm: null };
+  if (arm && isDraftClearArmed(plan, arm, nowMs)) {
+    return nowMs - arm.at < DRAFT_CLEAR_MIN_GAP_MS ? { clear: false, arm } : { clear: true, arm: null };
+  }
+  const items = plan.items;
+  return { clear: false, arm: { at: nowMs, items, count: items.length, lastId: items[items.length - 1]?.id } };
 }
 
 /** Stages a saved Blueprint into the unpaid Draft / Master-Plan without charging treasury yet. */
