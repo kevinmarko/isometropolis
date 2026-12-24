@@ -2256,7 +2256,7 @@ void main() {
   col *= 1.0 - (0.12 * winterGoldSoften) * uGold * (1.0 - 0.8 * uDusk) * (1.0 - smoothstep(0.0, 0.5, l));
   if (uDusk > 0.0) col += vec3(0.012, 0.018, 0.034) * uDusk * (1.0 - smoothstep(0.0, 0.45, l));
   // Dawn rose-gold freshness + directional atmospheric airlight scatter along the solar edge
-  col *= mix(vec3(1.0), vec3(1.04, 0.97, 0.96), uDawn * 0.65 * uAtmoGlow);
+  col *= mix(vec3(1.0), vec3(1.07, 0.975, 0.935), uDawn * 0.75 * uAtmoGlow); // [ad-light] was (1.04, 0.97, 0.96) * 0.65
   float atmoW = (uGold * 0.068 + uDawn * 0.042) * uAtmoGlow * (1.0 - uWetG * 0.8);
   if (atmoW > 0.0005) {
     vec2 sOff = vUv - 0.5;
@@ -2293,7 +2293,7 @@ void main() {
 };
 
 const C_SUN_DAY = new THREE.Color('#fff0d0');
-const C_SUN_DAWN = new THREE.Color('#ffcfb0');
+const C_SUN_DAWN = new THREE.Color('#ffc298'); // [ad-light] was #ffcfb0: a rosier, lower sun so dawn reads as sunrise, not a pale day
 const C_SUN_GOLD = new THREE.Color('#ffb070');
 const C_SUN_TWILIGHT = new THREE.Color('#d48ab8');
 const C_MOON = new THREE.Color('#8fb0ff');
@@ -2316,7 +2316,7 @@ const C_SKY_HOR_GOLD = new THREE.Color('#f6a96a');
 const C_SKY_TOP_TWILIGHT = new THREE.Color('#2b336b');
 const C_SKY_HOR_TWILIGHT = new THREE.Color('#c8789e');
 const C_SKY_TOP_NIGHT = new THREE.Color('#0b1430');
-const C_SKY_HOR_NIGHT = new THREE.Color('#1a2a58');
+const C_SKY_HOR_NIGHT = new THREE.Color('#2a4682'); // [ad-light] was #1a2a58: at the world's edge the dark sea no longer melts into the sky
 const C_FOG_DAY = new THREE.Color('#c3dff2');
 /** [gfxLight] wide-zoom day haze: a bluer, less white veil, so distance reads as colour rather than washout. */
 const C_FOG_DAY_WIDE = new THREE.Color('#a6c9ee');
@@ -2346,6 +2346,17 @@ const C_GRADE_HI_GOLD = new THREE.Color('#ffd8a6');
 const C_GRADE_HI_TWILIGHT = new THREE.Color('#f2b2cc');
 const C_GRADE_HI_NIGHT = new THREE.Color('#ffd9a0');
 const C_AMBIENT_NIGHT_HEX = '#2c4a80';
+/** [ad-light] Grade contrast at full night (cleanGrade on); by day it stays 0.12. */
+export const NIGHT_CONTRAST = 0.085;
+/**
+ * [ad-light] How strongly GTAO's occlusion is blended into the frame (was 1.0 all day). Contact shadows under eaves, at
+ * building feet and tree bases deepen by day; the blend returns to 1.0 as night falls so lit windows stay clean.
+ */
+export const AO_BLEND_DAY = 1.22;
+export function gtaoBlendFor(nightVis: number): number {
+  const n = Number.isFinite(nightVis) ? Math.min(1, Math.max(0, nightVis)) : 0;
+  return AO_BLEND_DAY + (1.0 - AO_BLEND_DAY) * n;
+}
 const C_SKY_WINTER_TOP = new THREE.Color('#7caad4');
 const C_SKY_WINTER_HOR = new THREE.Color('#cde0f0');
 const C_FOG_WINTER = new THREE.Color('#d2e2ee');
@@ -2654,7 +2665,8 @@ export function computeEnvironmentLightingInto(
     .lerp(C_GRADE_HI_TWILIGHT, twilightW)
     .lerp(C_GRADE_HI_NIGHT, nightVis);
   g.uSat = THREE.MathUtils.lerp(0.10, 0.05, nightVis);
-  g.uContrast = clean ? 0.12 : 0.08;
+  // [ad-light] Contrast eases off at night (0.12 -> 0.085): the pivot at 0.5 crushed every dim pixel (forest, meadow, sea) towards black.
+  g.uContrast = THREE.MathUtils.lerp(clean ? 0.12 : 0.08, clean ? NIGHT_CONTRAST : NIGHT_CONTRAST - 0.02, nightVis);
   g.uShadowAmt = THREE.MathUtils.lerp(0.09, 0.12, nightVis) + goldenW * 0.02;
   g.uHighAmt = THREE.MathUtils.lerp(0.04, 0.06, nightVis) + goldenW * 0.085 + dawnW * 0.05;
   g.uVignette = THREE.MathUtils.lerp(clean ? 0.09 : 0.16, clean ? 0.17 : 0.20, nightVis);
@@ -4614,6 +4626,8 @@ void main() {
       (u.uSunDir2D.value as THREE.Vector2).set(sx / sLen, sy / sLen);
       this.updateAaSharpen();
     }
+
+    if (this.gtao) this.gtao.blendIntensity = gtaoBlendFor(env.weights.nightVis);
 
     if (this.bloom) {
       this.bloom.enabled = env.bloom.enabled;

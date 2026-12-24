@@ -73,7 +73,7 @@ export function setMaterialsSurfaceGrain(on: boolean): void {
  */
 const moonUniform = { value: new THREE.Vector4(0, 1, 0, 0) };
 /** Linear colour of the extra moonlight a flat meadow receives, per unit albedo (cool, so the grade keeps it navy). */
-export const MOON_FILL: readonly [number, number, number] = [0.06, 0.099, 0.16];
+export const MOON_FILL: readonly [number, number, number] = [0.09, 0.1485, 0.24]; // [ad-light] was [0.06, 0.099, 0.16] (x1.5): the meadows rise further above the sea
 /** How strongly slopes facing / turned from the moon brighten / darken (cartographic hillshade). */
 export const MOON_SLOPE_GAIN = 2.6;
 /** Extra moonlight on high ground (fraction at `vWxPos.y` >= 3), so hills read against the lowlands. */
