@@ -187,6 +187,11 @@ function business(w: WorldState, x: number, y: number, structure: StructureType)
   return place(w, x, y, structure, civId);
 }
 
+/** A street from (x0, y0) to (x1, y1), straight along one axis. Goods only travel where freight can go. */
+function street(w: WorldState, x0: number, y0: number, x1: number, y1: number): void {
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) place(w, x, y, 'road', w.getChosenCiv().id);
+}
+
 describe('business supply', () => {
   it('a warehouse exactly at its reach from both ends relays a supplier too far to deliver direct', () => {
     const w = emptyWorld();
@@ -194,6 +199,7 @@ describe('business supply', () => {
     const mill = business(w, 50, 50, 'furniture_mill');
     business(w, 68, 50, 'warehouse');
     business(w, 86, 50, 'lumber_camp');
+    street(w, 50, 51, 86, 51);
 
     const r = evaluateBusinessEcosystem(w.tiles, w.getChosenCiv());
 
@@ -209,6 +215,10 @@ describe('business supply', () => {
     business(w, 58, 49, 'lumber_camp');
     const mills = [54, 55, 56, 57].map((x) => business(w, x, 49, 'furniture_mill'));
     mills.push(business(w, 34, 52, 'furniture_mill')); // only the spare supplier is in its range
+    street(w, 33, 50, 200, 50);
+    street(w, 33, 51, 33, 53);
+    street(w, 44, 41, 44, 49);
+    street(w, 200, 46, 200, 49);
 
     const r = evaluateBusinessEcosystem(w.tiles, w.getChosenCiv());
 

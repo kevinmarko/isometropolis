@@ -9,6 +9,7 @@
  * line joins them from the side; sim/elRailRamps.ts brings it down to them).
  */
 import { TOOL_DEFS, isMegaWonder } from './constants.ts';
+import { cemeteryKeepReason } from './deathcare.ts';
 import { isPlayerElRail } from './elRailRamps.ts';
 import type { CardinalDir8, Coord, CurveTileGeom, ElevatedDeckState, StructureType, Tile } from '../types.ts';
 
@@ -124,7 +125,7 @@ export function planElRailDrag(tiles: Tile[][], coords: readonly Coord[], civId:
       stops++;
       continue;
     }
-    const reason = elRailBlockReason(t, civId);
+    const reason = elRailBlockReason(t, civId) ?? (cemeteryKeepReason(tiles, t) ? 'a cemetery with burials' : null);
     if (reason) blocked ??= { x: c.x, y: c.y, reason };
     else build.push(i);
   }

@@ -27,6 +27,7 @@ import {
 } from './budget.ts';
 import { paceMonthTicks } from './calendar.ts';
 import { paysRunningCosts, runningCostRamp } from './runningCosts.ts';
+import { getMayorMandateModifiers } from './mayor.ts';
 import { isMultiTilePrimary } from './constants.ts';
 import { serviceKindOf } from './serviceCapacity.ts';
 import { MAX_TRANSIT_FLEET } from './transitEconomics.ts';
@@ -240,10 +241,11 @@ export function computeBudgetProjection(
   const pays = paysRunningCosts(ctx, civ);
   const ramp = pays ? runningCostRamp(civ.cityBills, ctx.totalTicks) : 0;
   // The part up to 100 % is phased in; the part above it is a choice and is charged in full.
+  const upkeepMult = getMayorMandateModifiers(civ).upkeepMult; // the tick's bill takes it off too
   const serviceCost = (id: ServiceFundingId): number => {
     const pct = fundingPct(civ, id);
     const normal = serviceLineCost(id, Math.min(100, pct), counts[id]);
-    return pays ? normal * ramp + (serviceLineCost(id, pct, counts[id]) - normal) : 0;
+    return pays ? (normal * ramp + (serviceLineCost(id, pct, counts[id]) - normal)) * upkeepMult : 0;
   };
   const lines = SERVICE_FUNDING_IDS.map((id) => ({
     id,

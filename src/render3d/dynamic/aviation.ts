@@ -49,7 +49,7 @@ export const AVIATION_LOD = { nearDist: 22 } as const;
 export const AVIATION_TIER_REFRESH_SEC = 2;
 
 /** Runway light dot diameter (world units): just above the beacon threshold so it keeps a minimum pixel size. */
-const RUNWAY_LIGHT_SIZE = 0.037;
+export const RUNWAY_LIGHT_SIZE = 0.04; // [ad11] was 0.037: runway lights are beacons, not car lamps (see LIGHT_LAMP_MAX_SIZE)
 
 const LIVERIES = [0x1d4ed8, 0xc42636, 0x0f766e, 0xd97706, 0x6d28d9, 0x0284c7] as const;
 

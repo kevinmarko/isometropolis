@@ -143,8 +143,15 @@ function smooth01(e0: number, e1: number, v: number): number {
 
 /** Meadow tint (3D polish pass, design section 3a): peak mix weights of the three tint layers at full field strength. */
 export const MEADOW_WARM_MAX = 0.36; // sun-bleached hay patches (toward `dryGrass`)
-export const MEADOW_LUSH_MAX = 0.21; // deep, damp grass (toward `forestFloor`)
+export const MEADOW_LUSH_MAX = 0.55; // deep, damp grass (toward a darker `forestFloor`); was 0.21, which no view ever showed
 export const MEADOW_CLUMP_MAX = 0.12; // ~9-tile seed-head patches (toward `dryGrass`)
+/** [ad11] Field ranges of the two patch kinds: hay needs a high field, damp needs a low one, a band between stays plain grass. */
+export const MEADOW_WARM_LO = 0.5;
+export const MEADOW_WARM_HI = 0.72;
+export const MEADOW_LUSH_LO = 0.5;
+export const MEADOW_LUSH_HI = 0.28;
+/** Damp-meadow target: the forest floor, a step darker, so a damp patch is a value change as well as a hue change. */
+const MEADOW_LUSH_SHADE = 0.8;
 
 /**
  * High ground: mountain tiles blend from alpine meadow into bare grey rock with height, and an altitude snow line caps
@@ -185,12 +192,12 @@ export function applyMeadowTint(c: RGB, vx: number, vy: number, pal: ClimateTerr
   const k = season === 'Winter' ? (snowy ? 0 : 0.5) : season === 'Autumn' ? 1.3 : 1;
   if (k === 0) return c;
   const field = meadowField(vx, vy);
-  const warm = smooth01(0.5, 0.72, field) * MEADOW_WARM_MAX * k;
-  const lush = smooth01(0.46, 0.26, field) * MEADOW_LUSH_MAX * k;
+  const warm = smooth01(MEADOW_WARM_LO, MEADOW_WARM_HI, field) * MEADOW_WARM_MAX * k;
+  const lush = smooth01(MEADOW_LUSH_LO, MEADOW_LUSH_HI, field) * MEADOW_LUSH_MAX * k;
   const clump = smooth01(0.62, 0.8, meadowClump(vx, vy)) * MEADOW_CLUMP_MAX * k;
   let out = c;
   if (warm > 0) out = mix(out, pal.dryGrass, warm);
-  if (lush > 0) out = mix(out, pal.forestFloor, lush);
+  if (lush > 0) out = mix(out, shade(pal.forestFloor, MEADOW_LUSH_SHADE), lush);
   if (clump > 0) out = mix(out, pal.dryGrass, clump);
   return out;
 }

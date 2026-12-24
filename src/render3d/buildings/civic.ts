@@ -10,6 +10,7 @@ import {
   hasAdjacentElevatedRoad,
   resolveStationElevationMode,
 } from '../../sim/stationAlignment.ts';
+import { cemeteryLotCapacity } from '../../sim/deathcare.ts';
 import {
   emitElevatedSkybridgeStubs,
   emitLotRailSegment,
@@ -6542,7 +6543,7 @@ function buildCemetery(lot: Lot): void {
     f.box(s, -0.16, plazaY, 0.27, 0.08, 0.036, 0.055, wc(P.concrete[2]));
   }
 
-  const maxCap = Math.max(120, (lot.t.level || 1) * 400);
+  const maxCap = cemeteryLotCapacity(lot.t);
   const used = lot.t.cemeteryUsed ?? 0;
   const fillTier = used <= 0 ? 0 : Math.min(3, Math.ceil((used / maxCap) * 3));
 

@@ -57,7 +57,7 @@ the waves: the building inspector is tested by label. That wave's looks go throu
 
 `gay_bar` and `naturist_camp` are appended to the end of `PACKED_STRUCTURES`; never move them. Older saves load
 unchanged. A save holding either building needs this version or later. Parades are not saved; a hosted one cut short by a
-reload is refunded at its own price. The "this Summer's Pride is done" mark is not saved, so a reload in Summer can
+reload is refunded at its own price, less the visitor gold it has already added. The "this Summer's Pride is done" mark is not saved, so a reload in Summer can
 bring a second free one.
 
 ## Review

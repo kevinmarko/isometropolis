@@ -8,11 +8,12 @@
 import { nextCoalFeedTons } from '../sim/businessEcosystem.ts';
 import type { EconomyBreakdown } from '../sim/civAi.ts';
 import { COAL_PRICE_GOLD, COAL_SALE_FRACTION, coalSaleForPolicy } from '../sim/constants.ts';
+import { nextShipTons } from '../sim/exportContracts.ts';
 import { isCoalMineToolVisible } from '../sim/mineSites.ts';
 import type { Civilization, Tile } from '../types.ts';
 import { formatChipRate } from './rateText.ts';
 
-type CoalCiv = Pick<Civilization, 'coal' | 'coalTradePolicy' | 'businessEcosystem'>;
+type CoalCiv = Pick<Civilization, 'coal' | 'coalTradePolicy' | 'businessEcosystem' | 'exportContracts'>;
 type CoalEconomy = Pick<EconomyBreakdown, 'coalPerTick' | 'coalSalesGoldPerTick'>;
 
 /** What the top-bar coal chip shows. */
@@ -30,20 +31,22 @@ export interface CoalChipView {
 }
 
 /**
- * One macro tick of the coal stockpile, in the order the sim runs it: reserved coal feeds industry, the Coal Mines add
- * their load, then a share of what is held sells.
+ * One macro tick of the coal stockpile, in the order the sim runs it: reserved coal feeds industry, the port loads any
+ * export order, the Coal Mines add their load, then a share of what is held sells.
  */
-function coalTickTons(civ: CoalCiv, dug: number): { feed: number; sold: number } {
+function coalTickTons(civ: CoalCiv, dug: number): { feed: number; shipped: number; sold: number } {
   const stock = civ.coal ?? 0;
   const feed = Math.min(stock, nextCoalFeedTons(civ));
-  return { feed, sold: coalSaleForPolicy(stock - feed + dug, civ.coalTradePolicy ?? 'export').tons };
+  const shipped = nextShipTons(civ, 'coal', stock - feed);
+  const sold = coalSaleForPolicy(stock - feed - shipped + dug, civ.coalTradePolicy ?? 'export').tons;
+  return { feed, shipped, sold };
 }
 
 /** Tons the coal stockpile grows (or shrinks) by in one macro tick. 0 for a city with no coal stock. */
 export function coalNetPerTick(civ: CoalCiv, econ: CoalEconomy): number {
   if (civ.coal === undefined) return 0;
-  const { feed, sold } = coalTickTons(civ, econ.coalPerTick);
-  return econ.coalPerTick - feed - sold;
+  const { feed, shipped, sold } = coalTickTons(civ, econ.coalPerTick);
+  return econ.coalPerTick - feed - shipped - sold;
 }
 
 /** The top-bar coal chip for this civ, from the economy breakdown the HUD already computed. */
@@ -60,7 +63,7 @@ export function coalChipView(civ: CoalCiv, econ: CoalEconomy): CoalChipView {
   const stock = civ.coal ?? 0;
   const dug = civ.coal === undefined ? 0 : econ.coalPerTick;
   const policy = civ.coalTradePolicy ?? 'export';
-  const tons = civ.coal === undefined ? { feed: 0, sold: 0 } : coalTickTons(civ, dug);
+  const tons = civ.coal === undefined ? { feed: 0, shipped: 0, sold: 0 } : coalTickTons(civ, dug);
   const salePct = policy === 'reserve' ? 0 : policy === 'balanced' ? 15 : Math.round(COAL_SALE_FRACTION * 100);
   const policyText =
     policy === 'reserve'
@@ -70,7 +73,7 @@ export function coalChipView(civ: CoalCiv, econ: CoalEconomy): CoalChipView {
         : `${salePct}% of stockpile sells each tick at ${COAL_PRICE_GOLD} gold a ton.`;
   const title = [
     `Coal: your Coal Mines dig coal and ${policyText} Power plants do not need coal, though active mines add +12% Coal Power output.`,
-    `This tick: ${dug.toFixed(1)} tons dug, ${tons.feed > 0 ? `${tons.feed.toFixed(1)} tons to industry, ` : ''}${tons.sold.toFixed(1)} tons sold for +${econ.coalSalesGoldPerTick.toFixed(1)} gold.`,
+    `This tick: ${dug.toFixed(1)} tons dug, ${tons.feed > 0 ? `${tons.feed.toFixed(1)} tons to industry, ` : ''}${tons.shipped > 0 ? `${tons.shipped.toFixed(1)} tons to export, ` : ''}${tons.sold.toFixed(1)} tons sold for +${econ.coalSalesGoldPerTick.toFixed(1)} gold.`,
     dug > 0 ? '' : 'Build a Coal Mine on a coal seam to dig some: the Resources map layer shows where the seams are.',
   ]
     .filter((s) => s !== '')

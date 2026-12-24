@@ -74,9 +74,10 @@ describe('zoned ruins without road frontage', () => {
     const civ = world.getChosenCiv();
     seedServicedBlock(world);
     // Row 41 sits between the streets at y=39 and y=43 (rows 40 and 42 front them), so it has no frontage.
-    const interior = put(world, 45, 41, 'ruins', { zone: 'residential', zoneDensity: 1 });
+    const burned = { zone: 'residential', zoneDensity: 1, excavated: true, ruinKind: 'collapsed' } as const;
+    const interior = put(world, 45, 41, 'ruins', burned);
     // Far from any road (more than 4 tiles): not connected to the block.
-    const remote = put(world, 70, 70, 'ruins', { zone: 'residential', zoneDensity: 1 });
+    const remote = put(world, 70, 70, 'ruins', burned);
     evaluateCitySystems(world);
     expect(hasDirectRoadFrontage(world, 45, 41)).toBe(false);
     expect(hasDirectRoadFrontage(world, 70, 70)).toBe(false);

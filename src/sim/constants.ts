@@ -247,6 +247,9 @@ export const OIL_REFINED_PRICE_GOLD = 0.6;
 /** An oil stockpile under this many tons is sold off whole, so the stock ends at exactly 0. */
 export const OIL_SALE_CLEARANCE_TONS = 0.05;
 
+/** Under the Reserve policy a ton of oil burned in a gas plant covers this many times its sale price in fuel. */
+export const RESERVE_OIL_VALUE_MULT = 1.25;
+
 /** Gold per ton of oil right now: the refined price while a finished Refinery stands, the crude price otherwise. */
 export function oilPriceGold(refined: boolean): number {
   return refined ? OIL_REFINED_PRICE_GOLD : OIL_PRICE_GOLD;
@@ -763,7 +766,7 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     housing: 0,
     minEra: 1,
     territoryRadius: 3,
-    summary: '2×2 landscaped burial grounds with chapel and hearses. Holds 400 burials per level and keeps deathcare healthy.',
+    summary: '2×2 landscaped burial grounds with chapel and hearses. Holds 1,200 burials per level. Once it has burials, it cannot be bulldozed until they are moved to a Crematorium.',
   },
   crematorium: {
     type: 'crematorium',

@@ -38,7 +38,7 @@ import { getSeasonalModifiers } from './seasons.ts';
 import { StructureCensus, getRealtimeStructureCensus } from './structureCensus.ts';
 import { noteElementsTile } from './elements.ts';
 import { cemeteryLotCapacity, hasDeathcareRoadAccess, isHearseHome } from './deathcare.ts';
-import { excavateRuinsTile } from './tourism.ts';
+import { excavateRuinsTile, isUnexploredRuin } from './tourism.ts';
 import { isNightlifeVenue } from './nightlife.ts';
 import { isReservedDeposit } from './mineSites.ts';
 import {
@@ -2008,6 +2008,7 @@ function stepFreightTruckUnit(ctx: WorldContext, u: UnitAgent, civ: Civilization
       const chain = u.cargoChain ?? 'food';
       const val = (u.cargoValue ?? 2.0) * (fuelSupply ? 1.15 : 1.0);
       if (u.state !== 'return') {
+        // A city delivery only earns. Export orders are filled by the port's own shipping (exportContracts.ts).
         recordFreightDeliveryProfit(civ, chain, val, 1);
         ctx.spawnEffect({
           type: 'spark',
@@ -4274,7 +4275,9 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
               site.structure !== 'ferry_terminal'
             ) {
               const prevCiv = ctx.getCiv(site.ownerCivId);
-              if (site.structure === 'ruins' && !site.excavated) {
+              // The player's missionaries take the land and leave an unexplored ruin for the player to choose about.
+              const keepRuin = civ.id === ctx.chosenCivId && isUnexploredRuin(site);
+              if (site.structure === 'ruins' && !site.excavated && !keepRuin) {
                 excavateRuinsTile(ctx, civ, site);
               }
               site.ownerCivId = civ.id;
@@ -4283,7 +4286,7 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
                 site.hasEncampment = undefined;
                 ctx.markTileDirty?.(site.x, site.y);
               }
-              if ((site.structure === 'none' || site.structure === 'ruins') && !isElevatedDeckOverhead(site, ctx.tiles)) {
+              if (!keepRuin && (site.structure === 'none' || site.structure === 'ruins') && !isElevatedDeckOverhead(site, ctx.tiles)) {
                 const shrineDef = STRUCTURE_DEFS.shrine;
                 site.ruinArtifactSeed = undefined;
                 site.structure = 'shrine';

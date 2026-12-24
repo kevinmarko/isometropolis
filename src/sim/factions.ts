@@ -11,6 +11,7 @@ import { createDefaultBudget } from './constants.ts';
 import { computeActiveDealsEffects } from './deals.ts';
 import { isRoadPassable } from './maritime.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
+import { isCouncilBusy } from './councilQueue.ts';
 import { applyFlatTaxRate, getTaxFactionDeltas } from './macroFinance.ts';
 import { massTransitModeSharePct } from './trafficSolver.ts';
 import {
@@ -1027,7 +1028,7 @@ export function evaluateReactiveCouncilCrisis(
   if (!isCrisisEnabled(ctx, 'disasters')) return null;
   if (ctx.totalTicks < 8) return null;
   if ((civ.crisisCooldown ?? 0) > 0) return null;
-  if (ctx.activeDilemma) return null;
+  if (isCouncilBusy(ctx.activeDilemma)) return null;
 
   const sys = sysOpt ?? evaluateCitySystems(ctx, { reuseBorders: true }).get(civ.id);
   const scan = getFactionTileScan(ctx, civ.id, sys);

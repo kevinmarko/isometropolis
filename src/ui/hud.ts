@@ -88,8 +88,9 @@ import {
 } from '../sim/pantheon.ts';
 import { getNightModifiers, getSeasonalModifiers } from '../sim/seasons.ts';
 import { formatGameDate } from '../sim/calendar.ts';
+import { aerialLinesAtStation } from '../sim/aerialTransit.ts';
 import { SCENARIO_DEFS, scenarioTimeLeftLabel } from '../sim/scenarios.ts';
-import { DISASTER_DEFS } from '../sim/telegraphedDisasters.ts';
+import { DISASTER_DEFS, hurricaneExposure, hurricaneExposureText } from '../sim/telegraphedDisasters.ts';
 import { getSeaLevelSurgeProfile } from '../sim/seaLevel.ts';
 import { REGIONAL_MEGAPROJECT_DEFS } from '../sim/regionalMegaprojects.ts';
 import type { DraftPlanEvaluation } from '../sim/draftPlan.ts';
@@ -140,6 +141,7 @@ import {
   getStationLoad,
   isCapacityService,
   isUpgradeableCampusBuilding,
+  isUpgradeableSocialFacility,
   campusLevelScale,
   tileHousingCapacity,
   isResidentialServiceTarget,
@@ -440,6 +442,7 @@ export class HudView {
   private draftCommitBtn = document.getElementById('btn-draft-commit') as HTMLButtonElement | null;
   private draftUndoBtn = document.getElementById('btn-draft-undo') as HTMLButtonElement | null;
   private draftClearBtn = document.getElementById('btn-draft-clear') as HTMLButtonElement | null;
+  private draftSaveBtn = document.getElementById('btn-draft-save') as HTMLButtonElement | null;
   private draftExitBtn = document.getElementById('btn-draft-exit') as HTMLButtonElement | null;
   private followCamTitle = document.getElementById('follow-cam-title');
   private followCamBody = document.getElementById('follow-cam-body');
@@ -1296,6 +1299,7 @@ export class HudView {
           </div>
           ${surgeNote ? `<div style="font-size:11px;color:#38bdf8;font-weight:600;">${esc(surgeNote.replace(/^ · /, ''))}</div>` : ''}
           <div style="font-size:11.5px;opacity:0.9;">${esc(dis.summary ?? def.warningHeadline)}</div>
+          ${dis.kind === 'hurricane' && dis.stage !== 'recovery' ? `<div style="font-size:11.5px;font-weight:600;">🏘️ ${esc(hurricaneExposureText(hurricaneExposure(state, dis)))}</div>` : ''}
           ${choicesHtml}
         `;
         if (nextHtml !== this.lastQuickCardHtml) {
@@ -1347,6 +1351,7 @@ export class HudView {
       cat.zones > 0 ? `🟩${cat.zones}` : '',
       cat.districts > 0 ? `🗺️${cat.districts}` : '',
       cat.buildings > 0 ? `🏛️${cat.buildings}` : '',
+      cat.blocks > 0 ? `📐${cat.blocks}` : '',
     ].filter(Boolean);
     const catStr = catBits.length > 0 ? ` (${catBits.join(' ')})` : '';
     const costBits = [
@@ -1356,15 +1361,19 @@ export class HudView {
       c.faith > 0 ? `${c.faith}⚡` : '',
     ].filter(Boolean);
     const costStr = costBits.length > 0 ? costBits.join(' ') : 'Free';
+    // "Ready" only means the funds are there, so say how much of the plan the ground will refuse.
+    const blocked = evalRes.items.reduce((n, item) => n + item.blockedTiles, 0);
+    const blockedStr = blocked > 0 ? ` · ⛔ ${blocked} tile${blocked === 1 ? '' : 's'} blocked` : '';
     const statusStr = evalRes.itemCount === 0
       ? 'Sketch roads, zones & buildings as ghosts (0🪙)'
       : evalRes.affordable
-        ? `✅ Ready · ${evalRes.itemCount}${catStr} · ${evalRes.tileCount}t · ${costStr}`
-        : `⚠️ ${evalRes.itemCount}${catStr} · ${evalRes.tileCount}t · ${costStr} · ${evalRes.shortfallText ?? 'Need more funds'}`;
+        ? `✅ Ready · ${evalRes.itemCount}${catStr} · ${evalRes.tileCount}t · ${costStr}${blockedStr}`
+        : `⚠️ ${evalRes.itemCount}${catStr} · ${evalRes.tileCount}t · ${costStr}${blockedStr} · ${evalRes.shortfallText ?? 'Need more funds'}`;
     if (this.draftPlanSummary) this.draftPlanSummary.textContent = statusStr;
     if (this.draftCommitBtn) this.draftCommitBtn.disabled = evalRes.itemCount === 0 || !evalRes.affordable;
     if (this.draftUndoBtn) this.draftUndoBtn.disabled = evalRes.itemCount === 0;
     if (this.draftClearBtn) this.draftClearBtn.disabled = evalRes.itemCount === 0;
+    if (this.draftSaveBtn) this.draftSaveBtn.disabled = evalRes.itemCount === 0;
   }
 
   public updateFollowCamCard(title: string, bodyHtml: string): void {
@@ -2229,6 +2238,7 @@ export class HudView {
     const groups = buildProblemGroups({
       recommendations: attract.recommendations,
       ruinLots: this.ruinCache.get(state.tiles, chosen.id, chosen.capital ?? { x: 0, y: 0 }, state.totalTicks),
+      ruins: this.ruinCache.explore(state.tiles, chosen.id, chosen.capital ?? { x: 0, y: 0 }, state.totalTicks),
       infiniteMana: state.infiniteMana,
       smartToolFor: (c) => recommendSmartToolForTile(state.tiles[c.y][c.x], this.currentSearchEra).tool,
     });
@@ -2828,8 +2838,17 @@ export class HudView {
     const svcLevel = serviceLevel(primaryTile);
     const isWasteUpgradeable = isUpgradeableWasteFacility(primaryTile.structure);
     const isCampusUpgradeable = isUpgradeableCampusBuilding(primaryTile.structure);
+    // A memorial park takes no more burials, so it has nothing to upgrade.
+    const isSocialUpgradeable =
+      isUpgradeableSocialFacility(primaryTile.structure) && !primaryTile.cemeteryConsecrated;
+    const socialUpgradeGain = (): string => {
+      const next = { level: (svcLevel + 1) as Tile['level'] };
+      if (primaryTile.structure === 'cemetery') return `room for ${cemeteryLotCapacity(next).toLocaleString()} burials`;
+      if (primaryTile.structure === 'crematorium') return `cremates ${next.level}x as many as at level 1`;
+      return `${shelterLotCapacity(next, getDepartmentBudgetMult(state.getChosenCiv(), 'educationHealth', 'health'))} beds`;
+    };
     const canUpgradeService =
-      (stationLoad !== undefined || isWasteUpgradeable || isCampusUpgradeable) &&
+      (stationLoad !== undefined || isWasteUpgradeable || isCampusUpgradeable || isSocialUpgradeable) &&
       primaryTile.ownerCivId === state.chosenCivId &&
       primaryTile.buildProgress >= 100 &&
       svcLevel < SERVICE_MAX_LEVEL;
@@ -2842,7 +2861,7 @@ export class HudView {
         ? `<span class="insp-k">Facility Level</span><span class="insp-v">Lv ${svcLevel} · ${Math.round(disposalCapacityPerTick(primaryTile)).toLocaleString()} t/tick</span>`
         : '';
     const upgradeServiceBtn = canUpgradeService
-      ? `<button type="button" class="mini-btn insp-primary-btn" data-inspector-action="upgrade-service" title="${isCampusUpgradeable ? `Upgrade to level ${svcLevel + 1}: ${primaryTile.structure === 'campus_dorm' ? 'more student housing, ' : ''}richer grounds and +20% Land Value` : isWasteUpgradeable ? `Upgrade to level ${svcLevel + 1}: processes ${(1 + 0.25 * svcLevel).toFixed(2)}x the base tons per tick` : `Upgrade to level ${svcLevel + 1}: serves ${svcLevel + 1}x the base residents and reaches ${1 + SERVICE_RADIUS_GROWTH_PER_LEVEL * svcLevel}x as far`}">⬆ Upgrade to Lv ${svcLevel + 1} · ${upgradeCost}🪙</button>`
+      ? `<button type="button" class="mini-btn insp-primary-btn" data-inspector-action="upgrade-service" title="${isSocialUpgradeable ? `Upgrade to level ${svcLevel + 1}: ${socialUpgradeGain()}` : isCampusUpgradeable ?`Upgrade to level ${svcLevel + 1}: ${primaryTile.structure === 'campus_dorm' ? 'more student housing, ' : ''}richer grounds and +20% Land Value` : isWasteUpgradeable ? `Upgrade to level ${svcLevel + 1}: processes ${(1 + 0.25 * svcLevel).toFixed(2)}x the base tons per tick` : `Upgrade to level ${svcLevel + 1}: serves ${svcLevel + 1}x the base residents and reaches ${1 + SERVICE_RADIUS_GROWTH_PER_LEVEL * svcLevel}x as far`}">⬆ Upgrade to Lv ${svcLevel + 1} · ${upgradeCost}🪙</button>`
       : '';
 
     const isSidewalkMetro =
@@ -2983,11 +3002,7 @@ export class HudView {
                           ? `🏛️ Grand Central Multi-Modal Hall — unifies HSR, Rail, El-Rail, Subway, Tram & Bus (${state.getCiv(tile.ownerCivId)?.hsrBorderLinks ?? 0} HSR border links)`
                           : tile.structure === 'gondola_station' || tile.structure === 'funicular_station'
                             ? (() => {
-                                const linked = (state.aerialLines ?? []).filter(
-                                  (al) =>
-                                    (al.from.x === tile.x && al.from.y === tile.y) ||
-                                    (al.to.x === tile.x && al.to.y === tile.y)
-                                );
+                                const linked = aerialLinesAtStation(state.aerialLines ?? [], tile);
                                 if (linked.length === 0) {
                                   const lineTool =
                                     tile.structure === 'funicular_station' ? 'Mountain Funicular' : 'Gondola Line';
@@ -3082,7 +3097,7 @@ export class HudView {
             : `<span class="insp-k">🏺 Archaeology</span><span class="insp-v">${
               tile.excavated
                 ? '⛏️ Excavated Ruins — preserve as an Archaeological Park or redevelop'
-                : '🏺 Unexcavated Ancient Ruins — fund a supervised dig (+15 Lore &amp; Relic) or preserve as a Park'
+                : '🏺 Unexcavated Ancient Ruins — fund a supervised dig (+15 Lore &amp; Relic), or preserve as a Park and the relic stays buried for good. Your town will not build here until you choose.'
             }</span>`
         : '';
     const nonRoadSurgeRow =
@@ -3396,6 +3411,17 @@ export class HudView {
       tile.ownerCivId === state.chosenCivId
         ? `<button type="button" class="mini-btn insp-primary-btn" data-inspector-action="new-tour-bus-line" title="Open Interactive Line Builder to draw a Sightseeing Tour Bus loop">🚍 New Tour Loop</button>`
         : '';
+    // City Hall lists only your own lines, so only they get a button. With several, each button names its line.
+    const stationLines =
+      tile.structure === 'gondola_station' || tile.structure === 'funicular_station'
+        ? aerialLinesAtStation(state.aerialLines ?? [], tile).filter((al) => al.ownerCivId === state.chosenCivId)
+        : [];
+    const manageAerialBtns = stationLines
+      .map(
+        (al) =>
+          `<button type="button" class="mini-btn insp-primary-btn" data-inspector-action="manage-aerial-line" data-line-id="${esc(al.id)}" title="Open City Hall at this line: cabins, fare, colour and removal">🚡 Manage ${stationLines.length > 1 ? esc(al.name || 'line') : 'line'}</button>`
+      )
+      .join('');
     const primaryDeathcareTile =
       tile.multiTileOrigin
         ? (state.tiles[tile.multiTileOrigin.y]?.[tile.multiTileOrigin.x] ?? tile)
@@ -3455,7 +3481,7 @@ export class HudView {
           !tile.excavated
             ? `<button type="button" class="mini-btn insp-primary-btn" data-inspector-action="ruins-dig" title="Fund an archaeological expedition (45🪙 -> Relic + 15 Lore)">⛏️ Fund Dig (45🪙)</button>`
             : ''
-        }<button type="button" class="mini-btn" data-inspector-action="ruins-preserve" title="Consecrate ruins into a protected Archaeological Park (30🪙 -> +16 LV, +8 Tourism)">🏛️ Preserve Park (30🪙)</button>`
+        }<button type="button" class="mini-btn" data-inspector-action="ruins-preserve" title="Consecrate ruins into a protected Archaeological Park (30🪙 -> +16 LV, +8 Tourism)${tile.excavated ? '' : '. The relic underneath stays buried for good'}">🏛️ Preserve Park (30🪙)</button>`
       : '';
     const actionsHtml =
       upgradeServiceBtn ||
@@ -3464,6 +3490,7 @@ export class HudView {
       curateActionBtn ||
       themeParkBtn ||
       tourBusLineBtn ||
+      manageAerialBtns ||
       cemeteryActionBtns ||
       ruinsActionBtns ||
       canQueryRoutes ||
@@ -3475,6 +3502,7 @@ export class HudView {
         ? `<div class="insp-actions" data-tile-x="${tile.x}" data-tile-y="${tile.y}">
             ${themeParkBtn}
             ${tourBusLineBtn}
+            ${manageAerialBtns}
             ${cemeteryActionBtns}
             ${ruinsActionBtns}
             ${upgradeServiceBtn}
