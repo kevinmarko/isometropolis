@@ -69,6 +69,8 @@ import {
   setMaterialsGlassSheen,
   setMaterialsLightning,
   setMaterialsSkyColor,
+  setMaterialsMoon,
+  setMaterialsHaze,
   setMaterialsSurfaceGrain,
   setMaterialsTime,
   setMaterialsWind,
@@ -2167,6 +2169,8 @@ const GradeShader = {
     uGold: { value: 0.0 },
     uDawn: { value: 0.0 },
     uAtmoGlow: { value: 1.0 },
+    uMoonlit: { value: 0.0 }, // [gfxLight] night: land keeps a slate-teal cast, the sea and voids a deep navy
+    uDusk: { value: 0.0 }, // [gfxLight] golden hour: open the shadows, keep the water blue
     uSunDir2D: { value: new THREE.Vector2(0.7, 0.7) },
     uAutumn: { value: 0.0 }, // weather-sky: seasonal grade (fx/weather3d.ts)
     uWinterG: { value: 0.0 },
@@ -2196,6 +2200,8 @@ uniform float uNight;
 uniform float uGold;
 uniform float uDawn;
 uniform float uAtmoGlow;
+uniform float uMoonlit;
+uniform float uDusk;
 uniform vec2 uSunDir2D;
 uniform float uAutumn;
 uniform float uWinterG;
@@ -2234,12 +2240,21 @@ void main() {
   float dim = (1.0 - smoothstep(0.08, 0.55, l)) * uNight;
   // Lamp-lit asphalt is dim, so warmth is judged by hue from a low luminance: street light stays amber.
   float warm = clamp((col.r - col.b) * 5.0, 0.0, 1.0) * smoothstep(0.08, 0.3, l);
-  col = mix(col, vec3(0.36, 0.64, 1.08) * (l * 1.02 + 0.008), dim * 0.8 * (1.0 - warm));
+  vec3 nightTone = vec3(0.36, 0.64, 1.08);
+  // [gfxLight] vegetation (green over blue) stays slate-teal, so coastline and forest edge read against the navy sea.
+  if (uMoonlit > 0.0) nightTone = mix(nightTone, vec3(0.38, 0.74, 0.95), uMoonlit * smoothstep(-0.015, 0.04, col.g - col.b));
+  col = mix(col, nightTone * (l * 1.02 + 0.008), dim * 0.8 * (1.0 - warm));
+  // [gfxLight] deep navy floor instead of black voids (blue only, so it never turns lavender).
+  if (uMoonlit > 0.0) col += vec3(0.0, 0.006, 0.022) * uMoonlit * (1.0 - smoothstep(0.0, 0.2, l));
   // Golden hour: warm amber wash weighted toward midtones/highlights; keep Winter snow shadows crisp ice-blue rather than peachy-tan.
   float goldMask = mix(0.28, 1.0, smoothstep(0.18, 0.78, l));
   float winterGoldSoften = 1.0 - 0.55 * uWinterG;
-  col *= mix(vec3(1.0), vec3(1.10, 0.92, mix(0.72, 0.90, uWinterG)), uGold * goldMask);
-  col *= 1.0 - (0.12 * winterGoldSoften) * uGold * (1.0 - smoothstep(0.0, 0.5, l));
+  vec3 goldTone = vec3(1.10, 0.92, mix(0.72, 0.90, uWinterG));
+  // [gfxLight] blue water keeps its own light under the amber wash, and shadows are not pushed down as far.
+  if (uDusk > 0.0) goldTone = mix(goldTone, vec3(1.03, 0.97, 0.9), uDusk * smoothstep(0.04, 0.25, col.b - col.r));
+  col *= mix(vec3(1.0), goldTone, uGold * goldMask);
+  col *= 1.0 - (0.12 * winterGoldSoften) * uGold * (1.0 - 0.8 * uDusk) * (1.0 - smoothstep(0.0, 0.5, l));
+  if (uDusk > 0.0) col += vec3(0.012, 0.018, 0.034) * uDusk * (1.0 - smoothstep(0.0, 0.45, l));
   // Dawn rose-gold freshness + directional atmospheric airlight scatter along the solar edge
   col *= mix(vec3(1.0), vec3(1.04, 0.97, 0.96), uDawn * 0.65 * uAtmoGlow);
   float atmoW = (uGold * 0.068 + uDawn * 0.042) * uAtmoGlow * (1.0 - uWetG * 0.8);
@@ -2303,6 +2318,14 @@ const C_SKY_HOR_TWILIGHT = new THREE.Color('#c8789e');
 const C_SKY_TOP_NIGHT = new THREE.Color('#0b1430');
 const C_SKY_HOR_NIGHT = new THREE.Color('#1a2a58');
 const C_FOG_DAY = new THREE.Color('#c3dff2');
+/** [gfxLight] wide-zoom day haze: a bluer, less white veil, so distance reads as colour rather than washout. */
+const C_FOG_DAY_WIDE = new THREE.Color('#a6c9ee');
+/** [gfxLight] The haze fades in between these zooms. A caller that gives no zoom gets one from a 780 px tall view. */
+const HAZE_REF_HALF_PX = 390;
+const HAZE_ZOOM_FULL = HAZE_REF_HALF_PX / (22 * PX_PER_UNIT);
+const HAZE_ZOOM_NONE = HAZE_REF_HALF_PX / (15 * PX_PER_UNIT);
+/** [gfxLight] cool skylight that fills the shadows against the amber golden-hour sun. */
+const C_HEMI_SKY_GOLD_FILL = new THREE.Color('#bcc6e8');
 const C_FOG_DAWN = new THREE.Color('#e2cbbd');
 const C_FOG_GOLD = new THREE.Color('#eab98e');
 const C_FOG_TWILIGHT = new THREE.Color('#6d557e');
@@ -2371,6 +2394,8 @@ export interface EnvironmentLightingState {
     uNight: number;
     uGold: number;
     uDawn: number;
+    uMoonlit: number;
+    uDusk: number;
   };
   bloom: {
     enabled: boolean;
@@ -2379,6 +2404,8 @@ export interface EnvironmentLightingState {
     radius: number;
   };
   lampPoolVisFade: number;
+  /** [gfxLight] 0..1 wide-zoom day haze weight. */
+  hazeWide: number;
 }
 
 /**
@@ -2423,6 +2450,8 @@ export interface EnvironmentLightingRaw {
     uNight: number;
     uGold: number;
     uDawn: number;
+    uMoonlit: number;
+    uDusk: number;
   };
   bloom: {
     enabled: boolean;
@@ -2431,6 +2460,8 @@ export interface EnvironmentLightingRaw {
     radius: number;
   };
   lampPoolVisFade: number;
+  /** [gfxLight] 0..1 wide-zoom day haze weight. */
+  hazeWide: number;
 }
 
 const C_AMBIENT_NIGHT = new THREE.Color(C_AMBIENT_NIGHT_HEX);
@@ -2472,9 +2503,12 @@ export function createEnvironmentLightingRaw(): EnvironmentLightingRaw {
       uNight: 0,
       uGold: 0,
       uDawn: 0,
+      uMoonlit: 0,
+      uDusk: 0,
     },
     bloom: { enabled: false, strength: 0, threshold: 1, radius: 0 },
     lampPoolVisFade: 0,
+    hazeWide: 0,
   };
 }
 
@@ -2491,7 +2525,8 @@ export function computeEnvironmentLightingInto(
   quality: Quality3D = 'high',
   rot = 0,
   halfH = 26,
-  viewYaw = 0
+  viewYaw = 0,
+  zoom = HAZE_REF_HALF_PX / (halfH * PX_PER_UNIT)
 ): EnvironmentLightingRaw {
   const safeDayTime = Number.isFinite(dayTime) ? dayTime : 0.35;
   const weights = computeDayPhaseWeights(safeDayTime);
@@ -2539,6 +2574,15 @@ export function computeEnvironmentLightingInto(
     .lerp(C_HEMI_GND_TWILIGHT, twilightW)
     .lerp(C_HEMI_GND_NIGHT, nightVis);
   out.hemiIntensity = THREE.MathUtils.lerp(0.46, quality === 'low' ? 0.44 : 0.38, nightVis) - goldenW * 0.05;
+  // [gfxLight] read at call time, like cleanGrade: the function stays pure per flag state.
+  const gfx = perfOn('gfxLight');
+  if (gfx) {
+    out.hemiSkyColor.lerp(C_HEMI_SKY_GOLD_FILL, goldenW * 0.65);
+    out.hemiIntensity += goldenW * 0.14;
+  }
+  // Wide zoom only (zoom about 0.77 down to 0.52), by day: gentle aerial perspective. Judged by zoom, not by view
+  // height, or a tall window would be hazy at ordinary zoom.
+  const hazeWide = gfx && quality !== 'low' ? (1 - THREE.MathUtils.smoothstep(zoom, HAZE_ZOOM_FULL, HAZE_ZOOM_NONE)) * (1 - nightVis) : 0;
 
   out.nightAmbientColor.copy(C_AMBIENT_NIGHT);
   out.nightAmbientIntensity = (quality === 'low' ? 0.34 : 0.28) * nightVis;
@@ -2559,6 +2603,7 @@ export function computeEnvironmentLightingInto(
     .lerp(C_SKY_HOR_NIGHT, nightVis);
   out.fogColor
     .copy(C_FOG_DAY)
+    .lerp(C_FOG_DAY_WIDE, hazeWide)
     .lerp(C_FOG_DAWN, dawnW)
     .lerp(C_FOG_GOLD, goldenW * 0.95)
     .lerp(C_FOG_TWILIGHT, twilightW)
@@ -2589,7 +2634,8 @@ export function computeEnvironmentLightingInto(
   // bloom. Off (or low quality) = the previous numbers exactly. Read at call time; the function stays pure per flag state.
   const clean = quality !== 'low' && perfOn('cleanGrade');
   out.fogNear = 400 - span * THREE.MathUtils.lerp(clean ? 0.12 : 0.35, 0.10, nightVis);
-  out.fogFar = 400 + span * THREE.MathUtils.lerp(clean ? 3.4 : 3.0, 5.0, nightVis);
+  const dayFar = THREE.MathUtils.lerp(clean ? 3.4 : 3.0, 2.7, hazeWide);
+  out.fogFar = 400 + span * THREE.MathUtils.lerp(dayFar, 5.0, nightVis);
 
   const g = out.grade;
   g.uShadowTint
@@ -2616,6 +2662,9 @@ export function computeEnvironmentLightingInto(
   g.uNight = nightVis;
   g.uGold = goldenW;
   g.uDawn = dawnW;
+  g.uMoonlit = gfx ? nightVis : 0;
+  g.uDusk = gfx ? goldenW : 0;
+  out.hazeWide = hazeWide;
 
   const bloomActive = quality !== 'low';
   const bloomStrength = bloomActive ? 0.55 * THREE.MathUtils.smoothstep(nf, 0.02, 0.95) : 0;
@@ -2677,9 +2726,12 @@ export function environmentLightingToState(raw: EnvironmentLightingRaw): Environ
       uNight: g.uNight,
       uGold: g.uGold,
       uDawn: g.uDawn,
+      uMoonlit: g.uMoonlit,
+      uDusk: g.uDusk,
     },
     bloom: { ...raw.bloom },
     lampPoolVisFade: raw.lampPoolVisFade,
+    hazeWide: raw.hazeWide,
   };
 }
 
@@ -2696,9 +2748,10 @@ export function computeEnvironmentLighting(
   quality: Quality3D = 'high',
   rot = 0,
   halfH = 26,
-  viewYaw = 0
+  viewYaw = 0,
+  zoom?: number
 ): EnvironmentLightingState {
-  return environmentLightingToState(computeEnvironmentLightingInto(_envScratch, dayTime, season, quality, rot, halfH, viewYaw));
+  return environmentLightingToState(computeEnvironmentLightingInto(_envScratch, dayTime, season, quality, rot, halfH, viewYaw, zoom));
 }
 function linToSrgb(x: number): number {
   return x <= 0.0031308 ? x * 12.92 : 1.055 * Math.pow(x, 1 / 2.4) - 0.055;
@@ -4495,9 +4548,10 @@ void main() {
     target: THREE.Vector3,
     rot: number,
     halfH: number,
-    viewYaw = 0
+    viewYaw: number,
+    zoom: number
   ): number {
-    const env = computeEnvironmentLightingInto((this.envRaw ??= createEnvironmentLightingRaw()), dayTime, season, this.quality, rot, halfH, viewYaw);
+    const env = computeEnvironmentLightingInto((this.envRaw ??= createEnvironmentLightingRaw()), dayTime, season, this.quality, rot, halfH, viewYaw, zoom);
     const nf = env.nightFactor;
     setMaterialsNightFactor(nf);
     setMaterialsDayTime(env.mod);
@@ -4527,6 +4581,8 @@ void main() {
     this.fog.near = env.fogNear;
     this.fog.far = env.fogFar;
     setMaterialsSkyColor(env.reflectColor);
+    setMaterialsMoon(env.sunDirection.x, env.sunDirection.y, env.sunDirection.z, env.grade.uMoonlit);
+    setMaterialsHaze(env.hazeWide);
 
     this.applyPostFxEnv(env);
 
@@ -4548,6 +4604,8 @@ void main() {
       u.uNight.value = env.grade.uNight;
       u.uGold.value = env.grade.uGold;
       u.uDawn.value = env.grade.uDawn;
+      u.uMoonlit.value = env.grade.uMoonlit;
+      u.uDusk.value = env.grade.uDusk;
       u.uAtmoGlow.value = perfOn('atmoGlow') ? 1 : 0;
       const cE = this.camera.matrixWorld.elements;
       const sx = this._sunFwd.x * cE[0] + this._sunFwd.y * cE[1] + this._sunFwd.z * cE[2];
@@ -4631,7 +4689,7 @@ void main() {
     const halfW = vw / 2 / (cam.zoom * PX_PER_UNIT);
     const halfH = vh / 2 / (cam.zoom * PX_PER_UNIT);
     const halfExtent = Math.max(halfW, halfH);
-    const nf = this.updateLighting(dayTime, season, visualTarget, rot, halfH, viewYaw);
+    const nf = this.updateLighting(dayTime, season, visualTarget, rot, halfH, viewYaw, cam.zoom);
     // weather-sky: rain/snow/fog particles, wet+snow+cloud-shadow uniforms, seasonal grade (fx/weather3d.ts).
     const weatherDpr = this.composer ? this.getTierComposerDpr() : this.renderer.getPixelRatio();
     const overcast = this.weather.update(

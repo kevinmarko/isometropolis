@@ -257,7 +257,14 @@ const waterUniforms = {
   uWaterSwell: { value: 0 },
   /** 0..1 normalized sea-level rise (`clamp(seaLevelCm / 150, 0, 1)`). */
   uSeaRise: { value: 0 },
+  /** 1 = open-water waves, mottling, glint and the dusk / moonlit sea (`__perfAB.gfxWater`); 0 = the flat surface. */
+  uWGfx: { value: perfOn('gfxWater') ? 1 : 0 },
 };
+
+/** Current state of the `gfxWater` shader switch (1 = on). */
+export function getWaterGfx(): number {
+  return waterUniforms.uWGfx.value;
+}
 
 export function setWaterWeather(rain: number, overcast: number, swell = 0): void {
   waterUniforms.uWaterRain.value = Number.isFinite(rain) ? Math.min(1, Math.max(0, rain)) : 0;
@@ -301,6 +308,8 @@ let lastWaterClimateKey = '';
 /** Shifts water bathymetry hues and coral-reef vibrancy to match the active world climate & map preset. */
 export function setWaterClimate(climate: WorldClimate = 'temperate', preset?: MapPreset, worldSeed = 2026): void {
   const calm = perfOn('waterSatCap') ? 1 : 0;
+  // read every frame, ahead of the unchanged-climate early return, so __perfAB.gfxWater flips live
+  waterUniforms.uWGfx.value = perfOn('gfxWater') ? 1 : 0;
   const seedKey = Number.isFinite(worldSeed) ? Math.abs(Math.floor(worldSeed)) % 10000 : 2026;
   const key = `${climate}|${preset ?? ''}|${seedKey}|${calm}`;
   if (key === lastWaterClimateKey) return;
@@ -360,6 +369,7 @@ export function getWaterMaterial(): THREE.MeshStandardMaterial {
     shader.uniforms.uWaterOvercast = waterUniforms.uWaterOvercast;
     shader.uniforms.uWaterSwell = waterUniforms.uWaterSwell;
     shader.uniforms.uSeaRise = waterUniforms.uSeaRise;
+    shader.uniforms.uWGfx = waterUniforms.uWGfx;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float aEmis;\nuniform float uTime;\nuniform float uSeaRise;\nuniform float uWaterSwell;\nvarying float vDepth;\nvarying vec3 vWPos;')
       .replace(
@@ -396,11 +406,32 @@ uniform float uWaterOvercast;
 uniform float uWaterSwell;
 uniform float uSeaRise;
 uniform vec3 uWaterSun;
+uniform float uWGfx;
 varying float vDepth;
 varying vec3 vWPos;
 float wHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float wNoise(vec2 p){ vec2 i=floor(p); vec2 f=fract(p); f=f*f*f*(f*(f*6.0-15.0)+10.0);
-  return mix(mix(wHash(i),wHash(i+vec2(1,0)),f.x), mix(wHash(i+vec2(0,1)),wHash(i+vec2(1,1)),f.x), f.y); }`
+  return mix(mix(wHash(i),wHash(i+vec2(1,0)),f.x), mix(wHash(i+vec2(0,1)),wHash(i+vec2(1,1)),f.x), f.y); }
+// wNoise with its analytic slope: x = value, yz = d/dp
+vec3 wNoiseD(vec2 p){ vec2 i=floor(p); vec2 f=fract(p); vec2 u=f*f*f*(f*(f*6.0-15.0)+10.0); vec2 du=30.0*f*f*(f*(f-2.0)+1.0);
+  float a=wHash(i), b=wHash(i+vec2(1,0)), c=wHash(i+vec2(0,1)), d=wHash(i+vec2(1,1));
+  float k=a-b-c+d;
+  return vec3(a+(b-a)*u.x+(c-a)*u.y+k*u.x*u.y, du*vec2(b-a+k*u.y, c-a+k*u.x)); }
+// One wave train travelling along the unit vector dir, its crests drawn out sideways. xy = world slope, z = slope along dir.
+vec3 wWave(vec2 p, vec2 dir, float fAlong, float fCrest, float drift){
+  vec2 side = vec2(-dir.y, dir.x);
+  vec3 n = wNoiseD(vec2(dot(p, side) * fCrest, dot(p, dir) * fAlong - drift));
+  return vec3(side * (n.y * fCrest / fAlong) + dir * n.z, n.z); }
+// A long swell and two crossing ripple trains. flip = (1,1) puts the crests across the view for camera turns 0 and 2,
+// (-1,1) for turns 1 and 3. xy = world slope, z = how far the face tips toward the sky.
+vec3 wSea(vec2 p, vec2 flip, float swellFade, float ripFade){
+  vec3 s = wWave(p, vec2(0.423, 0.906) * flip, 0.74, 0.27, uTime * 0.11);
+  vec3 a = vec3(0.0), b = vec3(0.0);
+  if (ripFade > 0.001) {
+    a = wWave(p, vec2(0.515, 0.857) * flip, 2.30, 1.15, uTime * 0.24);
+    b = wWave(p, vec2(0.934, 0.358) * flip, 3.10, 1.75, uTime * 0.28);
+  }
+  return vec3(s.xy * 0.7 * swellFade + (a.xy + b.xy * 0.6) * ripFade, s.z * 0.68 * swellFade + (a.z * 0.56 + b.z * 0.38) * ripFade); }`
       )
       .replace(
         'vec4 diffuseColor = vec4( diffuse, opacity );',
@@ -496,6 +527,39 @@ wc *= 0.980 + n1 * 0.040;
 // Long diagonal swell bands in open water
 float swell = wNoise(vWPos.xz * vec2(0.5, 0.18) + vec2(uTime * (0.05 + uWaterSwell * 0.16), uTime * (0.03 + uWaterSwell * 0.09)));
 wc *= mix(1.0, 0.93 + (0.11 + uWaterSwell * 0.16) * swell, smoothstep(1.6, 3.0, depW));
+// [gfxWater] Open-water surface: a long swell and two crossing ripple trains, plus slow depth mottling.
+// Each scale fades out before its waves get close to pixel size, so wide zoom never turns into grain or moire.
+float gwSig = 0.0;    // signed wave slope: positive = a face catching the sky
+float gwCrest = 0.0;  // 0..1 the brightest faces
+float gwMot = 0.0;    // -1..1 very large light and dark patches
+float gwRipFade = 0.0;
+vec2 gwSlope = vec2(0.0);
+if (uWGfx > 0.5) {
+  float gwOpen = smoothstep(0.45, 2.4, depW);
+  float gwPx = max(pxW, 1e-4);
+  gwRipFade = smoothstep(3.0, 7.0, 0.85 / gwPx);
+  float gwSwellFade = smoothstep(3.0, 7.0, 2.7 / gwPx);
+  vec2 gwP = vWPos.xz + vec2(nW - 0.5, 0.5 - nW) * 0.85;
+  // world-fixed waves would run up the screen after a quarter turn, so blend between the two sets as the view turns
+  float gwTurn = dot(camFwd, vec2(0.7071, 0.7071));
+  float gwEven = smoothstep(0.15, 0.85, gwTurn * gwTurn);
+  vec3 gwW = vec3(0.0);
+  if (gwEven > 0.001) gwW += wSea(gwP, vec2(1.0, 1.0), gwSwellFade, gwRipFade) * gwEven;
+  if (gwEven < 0.999) gwW += wSea(gwP, vec2(-1.0, 1.0), gwSwellFade, gwRipFade) * (1.0 - gwEven);
+  gwSlope = gwW.xy;
+  gwSig = gwW.z;
+  float gwRough = mix(0.30, 1.0, gwOpen) * (1.0 + uWaterSwell * 0.5 + uWaterRain * 0.2);
+  wc *= 1.0 + clamp(gwSig, -1.0, 1.1) * 0.21 * gwRough;
+  gwCrest = smoothstep(0.22, 1.15, gwSig) * gwOpen;
+  vec3 gwSky = mix(vec3(0.090, 0.330, 0.600), vec3(0.300, 0.200, 0.230), warmSun);
+  gwSky = mix(gwSky, vec3(0.200, 0.260, 0.330), uWaterOvercast * 0.8);
+  // the pale crests are kept soft, and softer still zoomed out, where many parallel ones read as scratches
+  wc = mix(wc, gwSky, gwCrest * 0.20 * gwRough * mix(0.45, 1.0, 1.0 - smoothstep(0.024, 0.05, gwPx)));
+  float gwM = wNoise(vWPos.xz * 0.115 + vec2(uTime * 0.006 + uMapSeed * 19.0, 3.1)) * 0.66
+    + wNoise(vWPos.xz * 0.31 + vec2(11.0, -uTime * 0.012)) * 0.34;
+  gwMot = clamp((gwM - 0.5) * 2.6, -1.0, 1.0);
+  wc *= 1.0 + vec3(0.14, 0.24, 0.15) * gwMot * gwOpen;
+}
 // Faint daytime building reflections: vertical screen-space smear of nearby facade colour
 float reflStrength = max(max(vColor.r, vColor.g), vColor.b);
 {
@@ -686,30 +750,60 @@ roughnessFactor = mix(mix(0.20, 0.18, uNight), 0.76, foamVis);`
     float waveGlint = smoothstep(0.58, 0.92, wNoise(vWPos.xz * 2.4 + vec2(tt * 0.2, -tt * 0.16)));
     weatherSparks += vec3(0.72, 0.86, 1.06) * (uLightning * (0.28 + 0.72 * waveGlint) * 0.28);
   }
+  // [gfxWater] sun / moon glint on the ripple crests, sky light on dusk water, a moonlit sea at night
+  vec3 gwEm = vec3(0.0);
+  if (uWGfx > 0.5) {
+    float gwDeep = smoothstep(0.5, 2.2, dn) * (1.0 - foamVis);
+    vec2 gwSun = length(uWaterSun.xy) > 1e-4 ? normalize(uWaterSun.xy) : vec2(-0.7071, -0.7071);
+    // the glint gathers in a broad patch toward the sun, the same size on screen at every zoom
+    float gwR = max(pxW, 1e-4) * 330.0;
+    vec2 gwD = vWPos.xz - (uCamTarget + gwSun * gwR * 0.55);
+    float glade = exp(-dot(gwD, gwD) / (gwR * gwR));
+    float cluster = smoothstep(0.40, 0.78, wNoise(vWPos.xz * 0.62 + vec2(tt * 0.05, -tt * 0.07)));
+    // thresholded crest faces are short dashes along the wave, never single-pixel speckle; gone at wide zoom
+    float glint = smoothstep(0.62, 1.20, gwSig) * cluster * gwRipFade * (0.30 + 0.70 * glade) * gwDeep;
+    float gwDay = 1.0 - uNight;
+    vec3 gwSunCol = mix(vec3(0.72, 0.90, 1.00), vec3(1.10, 0.66, 0.34), warmSun);
+    gwEm += gwDay * sunClear * gwSunCol * (glint * (0.15 - 0.03 * warmSun) + glade * gwDeep * (0.008 + 0.012 * gwCrest));
+    // dawn and dusk: the low warm sun lights blue water very little, so add the sky it reflects
+    gwEm += gwDay * warmSun * gwDeep * (vec3(0.020, 0.024, 0.048) * (1.0 + 0.45 * gwMot) + vec3(0.060, 0.030, 0.026) * gwCrest);
+    // night: a dim moonlit surface with the same waves, held back inside the harbour light reflections
+    float gwClear = 1.0 - clamp(reflStrength * 2.2, 0.0, 1.0) * 0.7;
+    // kept low: the night grade (gfxLight) also lifts the sea, and it has to stay darker than the moonlit land
+    gwEm += uNight * gwDeep * gwClear * (vec3(0.0015, 0.0048, 0.0132) * max(0.0, 1.0 + 0.55 * gwMot + 0.80 * clamp(gwSig, -1.0, 1.0))
+      + vec3(0.040, 0.075, 0.145) * glint * sunClear + vec3(0.003, 0.007, 0.016) * glade);
+  }
   totalEmissiveRadiance += (1.0 - uNight) * ((sp + crestGlint) * sunGlintCol * sunClear + foamScatter + reefGlowCol * reefGlowAmt * 0.16 + sunPathGlow)
     + uNight * (skylineShimmer + lamp * vec3(0.56, 0.30, 0.09) * 0.36 + moon * vec3(0.14, 0.22, 0.36) * sunClear + reefGlowCol * reefGlowAmt * 0.24)
     + auroraRefl
-    + weatherSparks;
+    + weatherSparks
+    + gwEm;
 }`
       )
       .replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
 {
-  float e = 0.08;
-  vec2 p1 = vWPos.xz * 2.1 + vec2(uTime * 0.22, uTime * 0.14);
-  vec2 p2 = vWPos.xz * 3.8 + vec2(-uTime * 0.26, uTime * 0.22);
-  float w2 = 0.26 * zoomFade;
-  float hC = wNoise(p1) * 0.74 + wNoise(p2) * w2;
-  float hX = wNoise(p1 + vec2(e * 2.1, 0.0)) * 0.74 + wNoise(p2 + vec2(e * 3.8, 0.0)) * w2;
-  float hZ = wNoise(p1 + vec2(0.0, e * 2.1)) * 0.74 + wNoise(p2 + vec2(0.0, e * 3.8)) * w2;
   float stormChop = 1.0 + uWaterRain * 0.65 + uWaterOvercast * 0.25 + uWaterSwell * 0.85;
   float damp = (1.0 - foamAmt * 0.65) * mix(1.0, 0.62, uNight) * stormChop;
   float sw1C = cos(dot(vWPos.xz, vec2(0.48, 0.26)) + uTime * 2.1);
   float sw2C = cos(dot(vWPos.xz, vec2(-0.22, 0.41)) + uTime * 1.65);
   float swD = uWaterSwell * 0.042 * smoothstep(0.4, 2.2, vDepth) * 0.65;
   vec2 swPert = vec2(sw1C * 0.48 - sw2C * 0.121, sw1C * 0.26 + sw2C * 0.2255) * swD;
-  vec3 pert = vec3((hC - hX) * 0.095 * damp + swPert.x, 0.0, (hC - hZ) * 0.095 * damp + swPert.y);
+  vec2 tilt;
+  if (uWGfx > 0.5) {
+    tilt = -gwSlope * 0.055;
+  } else {
+    float e = 0.08;
+    vec2 p1 = vWPos.xz * 2.1 + vec2(uTime * 0.22, uTime * 0.14);
+    vec2 p2 = vWPos.xz * 3.8 + vec2(-uTime * 0.26, uTime * 0.22);
+    float w2 = 0.26 * zoomFade;
+    float hC = wNoise(p1) * 0.74 + wNoise(p2) * w2;
+    float hX = wNoise(p1 + vec2(e * 2.1, 0.0)) * 0.74 + wNoise(p2 + vec2(e * 3.8, 0.0)) * w2;
+    float hZ = wNoise(p1 + vec2(0.0, e * 2.1)) * 0.74 + wNoise(p2 + vec2(0.0, e * 3.8)) * w2;
+    tilt = vec2((hC - hX) * 0.095, (hC - hZ) * 0.095);
+  }
+  vec3 pert = vec3(tilt.x * damp + swPert.x, 0.0, tilt.y * damp + swPert.y);
   normal = normalize(normal + (viewMatrix * vec4(pert, 0.0)).xyz);
 }`
       )
@@ -727,7 +821,7 @@ roughnessFactor = mix(mix(0.20, 0.18, uNight), 0.76, foamVis);`
       );
     patchFocusDim(shader);
   };
-  mat.customProgramCacheKey = () => 'iso-water-v9';
+  mat.customProgramCacheKey = () => 'iso-water-v10';
   waterMat = mat;
   return mat;
 }

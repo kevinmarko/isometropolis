@@ -13,6 +13,7 @@ import { MAP_SIZE, Tile } from '../types.ts';
 import type { TerrainMeshCache } from '../render/terrainMesh.ts';
 import { ELEV_UNIT, groundHeightAt, isWaterTile, tileCornerHeights } from './coords3d.ts';
 import { GAUSS_K0, GAUSS_SPAN, smoothWindowAt } from './smoothField.ts';
+import { perfOn } from './perf/perfFlags.ts';
 
 // ---------------------------------------------------------------------------
 // Noise
@@ -225,6 +226,9 @@ export function tileShoreSdf(tiles: Tile[][], mesh: TerrainMeshCache, tx: number
 
 export const TERRACE_SUB = 5;
 const RISER = 0.09;
+/** A riser climbs from level n to n + 1 while the smooth field (in levels) runs from n + RISER_LO to n + RISER_HI. */
+export const RISER_LO = 0.5 - RISER / 2;
+export const RISER_HI = 0.5 + RISER / 2;
 /** Natural relief above the first level is exaggerated so hills/mountains read as tall cliffed massifs. */
 const HILL_GAIN = 1.5;
 
@@ -420,6 +424,34 @@ export interface TileSurface {
   diag00_11: boolean;
   /** Height at sub-grid sample (i, j), i along X, j along Z, 0..sub. */
   sample(i: number, j: number): number;
+  /**
+   * Set on terraced tiles with `gfxCliffs` on: the unsampled surface height at tile-local (fx, fz). The mesh is cut
+   * along the riser lines, so this, not an interpolation of `sample`, is where the drawn ground is. Valid until the
+   * next naturalTileSurface call unless the surface was built with `keep`.
+   */
+  exactAt?(fx: number, fz: number): number;
+  /** Set only when asked for (`contour`), on terraced tiles with `gfxCliffs` on: see `TerraceContour`. */
+  contour?: TerraceContour;
+}
+
+/**
+ * The smooth field behind a terraced tile, so the mesh can cut its triangles along the riser lines instead of
+ * stepping over them on the sample grid. A riser is 0.09 levels wide, much narrower than the 0.2-tile sample
+ * spacing, so on a cliff that runs diagonally the grid turned alternate facets toward +X (away from the sun) and
+ * +Z (toward it): a chain of dark and pale diamonds.
+ */
+export interface TerraceContour {
+  /** The field whose n + 0.5 contours are the risers, in levels, at the (sub + 1)^2 samples (row by row). */
+  key: Float64Array;
+  /** The two fields behind `key` (its minimum): the smooth land field, and the beach cap's (equal to it off the shore). */
+  land: Float64Array;
+  shore: Float64Array;
+  /** Surface height at tile-local (fx, fz) where the two fields read `land` and `shore` levels. */
+  heightAt(fx: number, fz: number, land: number, shore: number): number;
+  /** Terracing weight at (fx, fz): 1 on open ground, falling to 0 toward a road, pad or wall that keeps it linear. */
+  weight(fx: number, fz: number): number;
+  /** Height between the tile's highest and lowest mesh corner: how steep the untouched, linear ground is. */
+  baseDrop: number;
 }
 
 const WIN_SCRATCH = new Float64Array(GAUSS_SPAN * GAUSS_SPAN);
@@ -428,7 +460,14 @@ const WIN_SCRATCH = new Float64Array(GAUSS_SPAN * GAUSS_SPAN);
  * Exact description of how a natural tile's ground is triangulated. Non-natural tiles return a
  * plain linear surface (sub = 1) that matches the legacy terrain triangles.
  */
-export function naturalTileSurface(mesh: TerrainMeshCache, tiles: Tile[][], tx: number, ty: number): TileSurface {
+export function naturalTileSurface(
+  mesh: TerrainMeshCache,
+  tiles: Tile[][],
+  tx: number,
+  ty: number,
+  contour = false,
+  keep = false
+): TileSurface {
   const [h00, h10, h11, h01] = tileCornerHeights(mesh, tiles, tx, ty);
   const diag = Math.abs(h00 - h11) <= Math.abs(h10 - h01);
   const t = tiles[ty]?.[tx];
@@ -459,7 +498,8 @@ export function naturalTileSurface(mesh: TerrainMeshCache, tiles: Tile[][], tx: 
   const R = (vx: number, vy: number): number =>
     mesh.vertexH[Math.max(0, Math.min(N, vy)) * S + Math.max(0, Math.min(N, vx))] * ELEV_UNIT;
   // Raw vertex heights of the window tx-2..tx+3 x ty-2..ty+3 (the reach of the old [1 2 1]^2 blur + Catmull-Rom).
-  const win = WIN_SCRATCH;
+  // `keep`: a window of its own, for a caller that holds on to the surface and calls exactAt later
+  const win = keep ? new Float64Array(GAUSS_SPAN * GAUSS_SPAN) : WIN_SCRATCH;
   let winFlat = true;
   const r0 = R(tx, ty);
   for (let j = 0; j < GAUSS_SPAN; j++) {
@@ -536,7 +576,52 @@ export function naturalTileSurface(mesh: TerrainMeshCache, tiles: Tile[][], tx: 
     const c = [q00, q10, q01, q11];
     return { sub: 1, diag00_11: cDiag, sample: (i, j) => c[i + j * 2] };
   }
-  return { sub, diag00_11: diag, sample: (i, j) => cache[j * (sub + 1) + i] };
+  const surface: TileSurface = { sub, diag00_11: diag, sample: (i, j) => cache[j * (sub + 1) + i] };
+  const cliffs = perfOn('gfxCliffs');
+  if (cliffs) surface.exactAt = blend;
+  if (contour && cliffs) {
+    // The fields blend() terraces, sampled now because `win` is a shared scratch buffer. Where the beach cap applies
+    // it is terraced too (the climb behind a strand), so the visible riser is a contour of the lower of the two.
+    const n = (sub + 1) * (sub + 1);
+    const key = new Float64Array(n), land = new Float64Array(n), shore = new Float64Array(n);
+    const elig = (fx: number, fz: number): number =>
+      e00 * (1 - fx) * (1 - fz) + e10 * fx * (1 - fz) + e11 * fx * fz + e01 * (1 - fx) * fz;
+    for (let j = 0; j <= sub; j++) {
+      for (let i = 0; i <= sub; i++) {
+        const fx = i / sub, fz = j / sub, k = j * (sub + 1) + i;
+        const l = liftRelief(hSmooth(fx, fz)) / ELEV_UNIT;
+        let c = l;
+        if (anyCap && sdfArr && elig(fx, fz) > 0.999) {
+          const sandy = s00 * (1 - fx) * (1 - fz) + s10 * fx * (1 - fz) + s11 * fx * fz + s01 * (1 - fx) * fz;
+          const prof = beachProfile(-sampleCentres(sdfArr, tx + fx, ty + fz), sandy);
+          if (prof < BEACH_NONE) c = prof / ELEV_UNIT;
+        }
+        land[k] = l;
+        shore[k] = c;
+        key[k] = Math.min(l, c);
+      }
+    }
+    const weight = (fx: number, fz: number): number =>
+      w00 * (1 - fx) * (1 - fz) + w10 * fx * (1 - fz) + w11 * fx * fz + w01 * (1 - fx) * fz;
+    surface.contour = {
+      key,
+      land,
+      shore,
+      weight,
+      baseDrop: Math.max(h00, h10, h11, h01) - Math.min(h00, h10, h11, h01),
+      heightAt: (fx, fz, l, c) => {
+        const h = hLin(fx, fz);
+        const w = weight(fx, fz);
+        const v = w <= 0 ? h : h + (terraceH(l * ELEV_UNIT) - h) * w;
+        if (!anyCap || !sdfArr || elig(fx, fz) <= 0.999) return v;
+        let cap = terraceH(c * ELEV_UNIT);
+        const soft = n00 * (1 - fx) * (1 - fz) + n10 * fx * (1 - fz) + n11 * fx * fz + n01 * (1 - fx) * fz;
+        if (soft > 0) cap += (softCap(-sampleCentres(sdfArr, tx + fx, ty + fz)) - cap) * soft;
+        return Math.min(v, cap);
+      },
+    };
+  }
+  return surface;
 }
 
 /**
@@ -546,8 +631,9 @@ export function naturalTileSurface(mesh: TerrainMeshCache, tiles: Tile[][], tx: 
  */
 export function tileHeightSampler(mesh: TerrainMeshCache, tiles: Tile[][], tx: number, ty: number): (u: number, w: number) => number {
   if (!isNaturalTile(mesh, tiles[ty]?.[tx])) return (u, w) => groundHeightAt(mesh, tiles, tx + u, ty + w);
-  const s = naturalTileSurface(mesh, tiles, tx, ty);
+  const s = naturalTileSurface(mesh, tiles, tx, ty, false, true);
   return (u, w) => {
+    if (s.exactAt) return s.exactAt(Math.max(0, Math.min(1, u)), Math.max(0, Math.min(1, w)));
     const fx = Math.max(0, Math.min(1, u)) * s.sub;
     const fz = Math.max(0, Math.min(1, w)) * s.sub;
     const i = Math.min(s.sub - 1, Math.floor(fx));
@@ -615,6 +701,7 @@ export function terrainSurfaceHeightAt(mesh: TerrainMeshCache, tiles: Tile[][], 
   const ty = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(z)));
   if (!isNaturalTile(mesh, tiles[ty]?.[tx])) return groundHeightAt(mesh, tiles, x, z);
   const s = naturalTileSurface(mesh, tiles, tx, ty);
+  if (s.exactAt) return s.exactAt(Math.max(0, Math.min(1, x - tx)), Math.max(0, Math.min(1, z - ty)));
   const fx = Math.max(0, Math.min(1, x - tx)) * s.sub;
   const fz = Math.max(0, Math.min(1, z - ty)) * s.sub;
   const i = Math.min(s.sub - 1, Math.floor(fx)), j = Math.min(s.sub - 1, Math.floor(fz));

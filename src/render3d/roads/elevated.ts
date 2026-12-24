@@ -38,6 +38,7 @@ import {
 } from './splines.ts';
 import { SIDEWALK_BASE, emitSlopedCurb } from './surfaceRoads.ts';
 import { elRailRampFraction } from '../../sim/elRailRamps.ts';
+import { perfOn } from '../perf/perfFlags.ts';
 import {
   ARM_STEPS,
   DIAG_STEPS,
@@ -50,6 +51,7 @@ import {
   elRailTileProfile,
   type ElRailTileProfile,
 } from './elRailProfile.ts';
+import { nearOnly } from './railGeom.ts';
 
 /** Highway deck surface colour; shared by tunnel approach roads so the tones match. */
 export const HIGHWAY_DECK_ASPHALT = rgb('#55524e');
@@ -70,6 +72,11 @@ const C = {
   white: rgb('#eef1f4'),
   yellow: rgb('#e2b23a'),
   pole: rgb('#94a3b8'),
+  // [gfxRoads] deck detail: pale coping over a shadowed girder, concrete hard shoulders, darker slow lane, joints
+  coping: rgb('#dcd6ca'),
+  girderFace: rgb('#857f75'),
+  shoulder: rgb('#8a847a'),
+  joint: rgb('#45423e'),
   coolLamp: rgb('#e0f2fe'),
   warmLamp: rgb('#fde68a'),
   // El-rail brick arcade viaduct (ref4)
@@ -306,6 +313,32 @@ export interface DeckStyle {
   taperEndBarrier?: number;
   /** Optional ending deck width at u = 1 for smooth merge tapers. */
   endWidth?: number;
+  /** [gfxRoads] Expansion joints as u positions along F (default: one at the start of a median deck). */
+  joints?: number[];
+}
+
+/** [gfxRoads] Hard-shoulder width inside the edge of a two-carriageway deck (barrier foot included). */
+export const HWY_SHOULDER_W = 0.19;
+/** [gfxRoads] Deck length covered by one expansion joint. */
+const JOINT_LEN = 0.022;
+/** [gfxRoads] Value of the darker slow lane relative to the deck asphalt. */
+const SLOW_LANE_SHADE = 0.84;
+
+/**
+ * [gfxRoads] Soft shade under the deck: darkens the vertices of `g` from index `from` by height, `k` at `yTop` for a
+ * column (`upwards`) or at `yBot` for a cap beam. Colour only.
+ */
+export function shadeUnderDeck(g: GeoBatch, from: number, yBot: number, yTop: number, k: number, upwards: boolean): void {
+  if (!perfOn('gfxRoads') || yTop - yBot <= 1e-4) return;
+  const pos = g.pos;
+  const col = g.col;
+  for (let i = from; i < g.vertexCount; i++) {
+    const u = Math.max(0, Math.min(1, (pos[i * 3 + 1] - yBot) / (yTop - yBot)));
+    const f = 1 - k * (upwards ? u : 1 - u);
+    col[i * 3] *= f;
+    col[i * 3 + 1] *= f;
+    col[i * 3 + 2] *= f;
+  }
 }
 
 const BARRIER_TW = 0.024;
@@ -333,6 +366,37 @@ function inIntervals(u: number, ivs: ReadonlyArray<[number, number]>): boolean {
     if (u >= lo - 1e-5 && u <= hi + 1e-5) return true;
   }
   return false;
+}
+
+/**
+ * [gfxRoads] Expansion joint: a dark seam across both carriageways and a short pilaster on each parapet, the rhythm
+ * that breaks a long deck into spans. Near-only (a hairline at wide zoom).
+ */
+function emitDeckJoint(
+  gSolid: GeoBatch,
+  gGround: GeoBatch,
+  f0: DeckFrame,
+  f1: DeckFrame,
+  at: { hw: number; barH: number; median: boolean; openR: boolean; openL: boolean }
+): void {
+  const { hw, barH, median } = at;
+  const outerR = at.openR ? hw : hw - 0.055;
+  const outerL = at.openL ? hw : hw - 0.055;
+  const inner = median ? 0.052 : 0;
+  nearOnly(gGround, () => {
+    for (const [a, b] of [[outerR, inner], [-inner, -outerL]] as const) {
+      gGround.quad(fp(f0, a, 0.0048), fp(f1, a, 0.0048), fp(f1, b, 0.0048), fp(f0, b, 0.0048), C.joint);
+    }
+  });
+  if (barH < 0.03) return;
+  const rotY = Math.atan2(-f0.nx, f0.nz);
+  nearOnly(gSolid, () => {
+    for (const side of [1, -1]) {
+      if (side > 0 ? at.openR : at.openL) continue;
+      const [x, y, z] = fp(f0, side * (hw - 0.006), 0);
+      gSolid.box(x, y - 0.045, z, 0.05, 0.061 + barH, 0.04, C.coping, { rotY, noBottom: true });
+    }
+  });
 }
 
 /**
@@ -404,6 +468,10 @@ export function emitHighwayDeck(gSolid: GeoBatch, gGround: GeoBatch, F: DeckFram
     return s.barrierH * Math.max(0.06, sc);
   };
 
+  const detailed = perfOn('gfxRoads');
+  // shoulders and a darker slow lane only where there is room for them (the 2-wide deck)
+  const laneTones = detailed && s.paint === 'hwy2' && s.width >= 1.5;
+  const slowLane = shade(s.asphalt, SLOW_LANE_SHADE);
   const m = FR.length;
   const segROpen: boolean[] = [];
   const segLOpen: boolean[] = [];
@@ -425,8 +493,17 @@ export function emitHighwayDeck(gSolid: GeoBatch, gGround: GeoBatch, F: DeckFram
 
     // Continuous box-girder soffit and side fascias
     gSolid.quad(fp(f0, -hw0, -D0), fp(f1, -hw1, -D1), fp(f1, hw1, -D1), fp(f0, hw0, -D0), C.soffit);
-    gSolid.quad(fp(f0, hw0, -D0), fp(f1, hw1, -D1), fp(f1, hw1, 0), fp(f0, hw0, 0), C.fascia);
-    gSolid.quad(fp(f0, -hw0, 0), fp(f1, -hw1, 0), fp(f1, -hw1, -D1), fp(f0, -hw0, -D0), C.fascia);
+    if (detailed) {
+      const c0 = -D0 * 0.38;
+      const c1 = -D1 * 0.38;
+      gSolid.quad(fp(f0, hw0, -D0), fp(f1, hw1, -D1), fp(f1, hw1, c1), fp(f0, hw0, c0), C.girderFace);
+      gSolid.quad(fp(f0, hw0, c0), fp(f1, hw1, c1), fp(f1, hw1, 0), fp(f0, hw0, 0), C.coping);
+      gSolid.quad(fp(f0, -hw0, c0), fp(f1, -hw1, c1), fp(f1, -hw1, -D1), fp(f0, -hw0, -D0), C.girderFace);
+      gSolid.quad(fp(f0, -hw0, 0), fp(f1, -hw1, 0), fp(f1, -hw1, c1), fp(f0, -hw0, c0), C.coping);
+    } else {
+      gSolid.quad(fp(f0, hw0, -D0), fp(f1, hw1, -D1), fp(f1, hw1, 0), fp(f0, hw0, 0), C.fascia);
+      gSolid.quad(fp(f0, -hw0, 0), fp(f1, -hw1, 0), fp(f1, -hw1, -D1), fp(f0, -hw0, -D0), C.fascia);
+    }
 
     // Asphalt extends flush to deck edge wherever barrier is open or tapered flat
     const rBar0 = !rO && (H0 > 1e-4 || H1 > 1e-4);
@@ -435,7 +512,23 @@ export function emitHighwayDeck(gSolid: GeoBatch, gGround: GeoBatch, F: DeckFram
     const rAsph1 = rBar0 ? hw1 - 0.055 : hw1;
     const lAsph0 = lBar0 ? -hw0 + 0.055 : -hw0;
     const lAsph1 = lBar0 ? -hw1 + 0.055 : -hw1;
-    gGround.quad(fp(f0, rAsph0, 0), fp(f1, rAsph1, 0), fp(f1, lAsph1, 0), fp(f0, lAsph0, 0), s.asphalt);
+    if (laneTones) {
+      // bands across the deck, +hw to -hw: shoulder | slow lane | fast lanes | slow lane | shoulder
+      const lane0 = hw0 * 0.5 + 0.02;
+      const lane1 = hw1 * 0.5 + 0.02;
+      const sh0 = hw0 - HWY_SHOULDER_W;
+      const sh1 = hw1 - HWY_SHOULDER_W;
+      const band = (a0: number, a1: number, b0: number, b1: number, col: RGB): void => {
+        gGround.quad(fp(f0, a0, 0), fp(f1, a1, 0), fp(f1, b1, 0), fp(f0, b0, 0), col);
+      };
+      band(rAsph0, rAsph1, sh0, sh1, rO ? slowLane : C.shoulder);
+      band(sh0, sh1, lane0, lane1, slowLane);
+      band(lane0, lane1, -lane0, -lane1, s.asphalt);
+      band(-lane0, -lane1, -sh0, -sh1, slowLane);
+      band(-sh0, -sh1, lAsph0, lAsph1, lO ? slowLane : C.shoulder);
+    } else {
+      gGround.quad(fp(f0, rAsph0, 0), fp(f1, rAsph1, 0), fp(f1, lAsph1, 0), fp(f0, lAsph0, 0), s.asphalt);
+    }
 
     if (rBar0) {
       gSolid.quad(fp(f0, hw0, 0), fp(f1, hw1, 0), fp(f1, hw1, H1), fp(f0, hw0, H0), C.barrier);
@@ -492,7 +585,7 @@ export function emitHighwayDeck(gSolid: GeoBatch, gGround: GeoBatch, F: DeckFram
     for (const sg of [-1, 1]) {
       emitPaintStrip(gGround, FR, sg > 0 ? 0.075 : -0.091, sg > 0 ? 0.091 : -0.075, C.yellow);
       emitPaintDashes(gGround, FR, sg * (hwBase * 0.5 + 0.02), 0.016, C.white, 0.1, 0.1, ph);
-      const eo = sg * (hwBase - 0.095);
+      const eo = sg * (hwBase - (laneTones ? HWY_SHOULDER_W : 0.095));
       const sideOpen = sg > 0 ? segROpen : segLOpen;
       for (let i = 0; i < m - 1; i++) {
         const pair = [FR[i], FR[i + 1]];
@@ -535,6 +628,18 @@ export function emitHighwayDeck(gSolid: GeoBatch, gGround: GeoBatch, F: DeckFram
           C.white
         );
       }
+    }
+  }
+
+  if (detailed && s.paint === 'hwy2' && totalLen > 0.3) {
+    for (const u of s.joints ?? [0]) {
+      emitDeckJoint(gSolid, gGround, frameAtU(u), frameAtU(u + JOINT_LEN / totalLen), {
+        hw: hwAt(u),
+        barH: hAt(u),
+        median: s.median,
+        openR: inIntervals(u, openR),
+        openL: inIntervals(u, openL),
+      });
     }
   }
 
@@ -751,7 +856,9 @@ function emitRoundPier(g: GeoBatch, x: number, groundY: number, z: number, topY:
   const y0 = groundY - 0.05;
   const h = topY - y0;
   if (h <= 0.04) return;
+  const from = g.vertexCount;
   g.cylinder(x, y0, z, radius, h, C.pier, 10, radius * 0.94);
+  shadeUnderDeck(g, from, y0, topY, 0.42, true);
   g.cylinder(x, y0, z, radius * 1.45, 0.07, C.footing, 8);
 }
 
@@ -780,7 +887,9 @@ function emitBent(
   }
   // Cap beam: local X along the deck direction (= normal rotated -90deg), local Z lateral
   const rotY = Math.atan2(-nx, nz);
+  const from = g.vertexCount;
   g.box(x, deckBot - capH, z, 0.17, capH, capLen, C.pierCap, { rotY });
+  shadeUnderDeck(g, from, deckBot - capH, deckBot, 0.26, false);
 }
 
 const HWY2: Omit<DeckStyle, 'capStart' | 'capEnd'> = {
@@ -853,7 +962,7 @@ export function emitElevatedHighwayTile(ctx: ChunkBuildContext, tx: number, ty: 
     const startTan: [number, number] = [-Math.sin(th0) * sgn, Math.cos(th0) * sgn];
     const endTan: [number, number] = [-Math.sin(th0 + dTh) * sgn, Math.cos(th0 + dTh) * sgn];
     const F = buildDeckFrames(pts, 0, 0.12, startTan, endTan);
-    emitHighwayDeck(gSolid, gGround, F, { ...HWY2, capStart: false, capEnd: false });
+    emitHighwayDeck(gSolid, gGround, F, { ...HWY2, capStart: false, capEnd: false, joints: [0, 0.5] });
     for (const fi of [4, 12]) {
       const f = F[fi];
       emitBent(ctx, f.x, f.z, f.nx, f.nz, f.y - HWY2.depth, [-0.48, 0.48], 1.62);
