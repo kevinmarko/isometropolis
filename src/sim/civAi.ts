@@ -6610,7 +6610,7 @@ export function chooseAiBuild(
       : AI_GROWTH_CFG.farmCap;
   pick('farm', have('farm', stat.farms) < Math.min(farmCap, 2 + Math.floor(pop / 24)));
   // Severely hungry rival civs with established farms fast-track coastal Fishing Wharves and woodland Hunting Lodges
-  const foodCrisis = hungry && stat.farms >= 4 && civ.food < 20;
+  const foodCrisis = cpu && hungry && stat.farms >= 4 && civ.food < 20;
   pick(
     FISHING_WHARF_STRUCTURE,
     () =>

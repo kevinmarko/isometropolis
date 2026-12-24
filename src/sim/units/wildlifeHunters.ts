@@ -136,7 +136,7 @@ export function stepWildlifeUnit(ctx: WorldContext, u: UnitAgent, dt: number): v
  * that closure stays under V8's optimizable bytecode size; the numbers and the pure choices are in hunting.ts.
  */
 export function stepHunter(ctx: WorldContext, u: UnitAgent, civ: Civilization, dt: number): boolean {
-  advanceHunterMemoryClock(ctx, dt);
+  advanceHunterMemoryClock(ctx, dt, u.id);
   const lodge = tileAt(ctx.tiles, u.homeX + 0.5, u.homeY + 0.5);
   if (
     !civ.isAlive ||

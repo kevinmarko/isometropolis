@@ -225,10 +225,15 @@ interface HunterBlockedEntry {
   expiresAtS: number;
 }
 
-interface HunterWorldMemory {
+interface HunterMemoryBucket {
   clockS: number;
+  entries: HunterBlockedEntry[];
+}
+
+interface HunterWorldMemory {
+  baseClockS: number;
   lastTicks: number;
-  byHunter: Map<number, HunterBlockedEntry[]>;
+  byHunter: Map<number, HunterMemoryBucket>;
 }
 
 const TICK_TO_SECONDS = 1.35;
@@ -238,7 +243,7 @@ function getHunterWorldMemory(ctx: WorldContext): HunterWorldMemory {
   let mem = hunterWorldMemories.get(ctx);
   if (!mem) {
     mem = {
-      clockS: Math.max(0, ctx.totalTicks) * TICK_TO_SECONDS,
+      baseClockS: Math.max(0, ctx.totalTicks) * TICK_TO_SECONDS,
       lastTicks: ctx.totalTicks,
       byHunter: new Map(),
     };
@@ -248,22 +253,41 @@ function getHunterWorldMemory(ctx: WorldContext): HunterWorldMemory {
   if (ctx.totalTicks < mem.lastTicks) {
     // World reset (e.g. reused test harness or rewind): drop stale entries cleanly.
     mem.byHunter.clear();
-    mem.clockS = Math.max(0, ctx.totalTicks) * TICK_TO_SECONDS;
+    mem.baseClockS = Math.max(0, ctx.totalTicks) * TICK_TO_SECONDS;
     mem.lastTicks = ctx.totalTicks;
   } else if (ctx.totalTicks > mem.lastTicks) {
-    mem.clockS = Math.max(mem.clockS, ctx.totalTicks * TICK_TO_SECONDS);
+    const tickClock = ctx.totalTicks * TICK_TO_SECONDS;
+    mem.baseClockS = Math.max(mem.baseClockS, tickClock);
+    for (const bucket of mem.byHunter.values()) {
+      if (bucket.clockS < tickClock) bucket.clockS = tickClock;
+    }
     mem.lastTicks = ctx.totalTicks;
   }
   return mem;
 }
 
-/** Advances the per-world deterministic hunter memory clock during realtime stepping. */
-export function advanceHunterMemoryClock(ctx: WorldContext, dt: number): number {
+/**
+ * Advances the deterministic hunter memory clock during realtime stepping.
+ * When `hunterId` is given (per-unit stepping in `stepHunter`), advances ONLY that hunter's clock by `dt` so N
+ * hunters stepping in the same frame never accelerate expiry by N×. When omitted (tests/global time advance),
+ * advances `baseClockS` and every tracked hunter bucket by `dt`.
+ */
+export function advanceHunterMemoryClock(ctx: WorldContext, dt: number, hunterId?: number): number {
   const mem = getHunterWorldMemory(ctx);
-  if (Number.isFinite(dt) && dt > 0) {
-    mem.clockS += dt;
+  if (!(Number.isFinite(dt) && dt > 0)) {
+    return hunterId !== undefined ? (mem.byHunter.get(hunterId)?.clockS ?? mem.baseClockS) : mem.baseClockS;
   }
-  return mem.clockS;
+  if (hunterId !== undefined) {
+    const bucket = mem.byHunter.get(hunterId);
+    if (!bucket) return mem.baseClockS;
+    bucket.clockS += dt;
+    return bucket.clockS;
+  }
+  mem.baseClockS += dt;
+  for (const bucket of mem.byHunter.values()) {
+    bucket.clockS += dt;
+  }
+  return mem.baseClockS;
 }
 
 function tileCoordKey(tileX?: number, tileY?: number): number | undefined {
@@ -300,28 +324,28 @@ export function markHunterTargetUnreachable(
 ): void {
   if (deerId === undefined && (tileX === undefined || tileY === undefined)) return;
   const mem = getHunterWorldMemory(ctx);
-  const nowS = mem.clockS;
-  const expiresAtS = nowS + Math.max(0, ttlS);
   const tKey = tileCoordKey(tileX, tileY);
-  let entries = mem.byHunter.get(hunterId);
-  if (!entries) {
+  let bucket = mem.byHunter.get(hunterId);
+  if (!bucket) {
     // Keep total tracked hunters bounded in long-running worlds.
     if (mem.byHunter.size >= 256) {
-      for (const [hid, list] of mem.byHunter.entries()) {
-        pruneEntries(list, nowS);
-        if (list.length === 0) mem.byHunter.delete(hid);
+      for (const [hid, b] of mem.byHunter.entries()) {
+        pruneEntries(b.entries, b.clockS);
+        if (b.entries.length === 0) mem.byHunter.delete(hid);
       }
       if (mem.byHunter.size >= 256) {
         const oldestKey = mem.byHunter.keys().next().value;
         if (oldestKey !== undefined) mem.byHunter.delete(oldestKey);
       }
     }
-    entries = [];
-    mem.byHunter.set(hunterId, entries);
+    bucket = { clockS: mem.baseClockS, entries: [] };
+    mem.byHunter.set(hunterId, bucket);
   } else {
-    pruneEntries(entries, nowS);
+    pruneEntries(bucket.entries, bucket.clockS);
   }
 
+  const expiresAtS = bucket.clockS + Math.max(0, ttlS);
+  const entries = bucket.entries;
   for (let i = 0; i < entries.length; i++) {
     const e = entries[i];
     if ((deerId !== undefined && e.deerId === deerId) || (tKey !== undefined && e.tileKey === tKey)) {
@@ -347,17 +371,16 @@ export function isHunterTargetRememberedUnreachable(
   tileY?: number
 ): boolean {
   const mem = getHunterWorldMemory(ctx);
-  const entries = mem.byHunter.get(hunterId);
-  if (!entries || entries.length === 0) return false;
-  const nowS = mem.clockS;
-  pruneEntries(entries, nowS);
-  if (entries.length === 0) {
+  const bucket = mem.byHunter.get(hunterId);
+  if (!bucket || bucket.entries.length === 0) return false;
+  pruneEntries(bucket.entries, bucket.clockS);
+  if (bucket.entries.length === 0) {
     mem.byHunter.delete(hunterId);
     return false;
   }
   const tKey = tileCoordKey(tileX, tileY);
-  for (let i = 0; i < entries.length; i++) {
-    const e = entries[i];
+  for (let i = 0; i < bucket.entries.length; i++) {
+    const e = bucket.entries[i];
     if (deerId !== undefined && e.deerId === deerId) return true;
     if (tKey !== undefined && e.tileKey === tKey) return true;
   }

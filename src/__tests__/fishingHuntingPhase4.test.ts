@@ -19,6 +19,8 @@ import {
   placeAiStructure,
 } from '../sim/civAi.ts';
 import { invalidateRealtimeStructureCensus } from '../sim/structureCensus.ts';
+import { foldFoodRates } from '../sim/foodSources.ts';
+import { foodNetWithSources } from '../ui/fishGameDisplay.ts';
 import {
   CANNERY_EXPORT_GOLD_PER_FOOD,
   CANNERY_FOOD_MULTIPLIER,
@@ -33,6 +35,7 @@ import {
   evaluateFishingChain,
   fishCatchFor,
   fishingHubBoatCapacity,
+  nearestShoalDistance,
   pickBoatDockWater,
   resetShoalRegistry,
   seasonalFishYieldMultiplier,
@@ -334,6 +337,63 @@ describe('Phase 4: Fishing Wharf -> Cannery production chain & businessEcosystem
     expect(bistroBonus!.outputMult).toBeGreaterThan(1.0);
     expect(bistroBonus!.note).toContain('Fish & Game');
   });
+
+  it('deduplicates a 2x2 cannery (canneryCount === 1), checks its 2x2 perimeter for roads, and never double-counts food in foodNetWithSources', () => {
+    const w = new WorldState('living_pantheon', SEED, false, { rivals: false });
+    const civ = w.getChosenCiv();
+    civ.era = 2;
+    w.season = 'Summer';
+    carveCoastalArena(w, civ.id);
+    const baselineSys = computeEconomyBreakdown(w, civ).systems;
+
+    stampShoal(w, [[80, 38]], 50);
+    stampBuilding(w, 80, SHORE_Y, FISHING_WHARF_STRUCTURE, civ.id, { roadConnected: true });
+
+    // Stamp a 2x2 cannery at (85, SHORE_Y)..(86, SHORE_Y + 1); place a road ONLY beside its bottom-right cell (87, SHORE_Y + 1).
+    const ox = 85;
+    const oy = SHORE_Y;
+    for (let dy = 0; dy < 2; dy++) {
+      for (let dx = 0; dx < 2; dx++) {
+        const cell = stampBuilding(w, ox + dx, oy + dy, CANNERY_STRUCTURE, civ.id, { roadConnected: false });
+        cell.multiTileOrigin = { x: ox, y: oy };
+        cell.multiTileSize = { w: 2, h: 2 };
+      }
+    }
+    w.tiles[oy + 1][ox + 2].structure = 'road'; // touches bottom-right non-primary cell only
+
+    const chain = evaluateFishingChain(w, civ);
+    expect(chain.canneryCount).toBe(1);
+    expect(chain.suppliedCanneries).toBe(1);
+    // Road on the 2x2 perimeter gives full 100% cannery efficiency (not 70% unroaded penalty).
+    expect(chain.preservedFoodBonusPerTick).toBeCloseTo(
+      chain.rawCatchPerTick * (CANNERY_FOOD_MULTIPLIER - 1),
+      1
+    );
+
+    // Civ-tick path (`creditResources: false`): wharf+cannery food is ALREADY inside computeRawYields/netFoodPerTick,
+    // so civ.fishLandedFood / civ.fishingRate stays 0 and foodNetWithSources never double-counts it!
+    civ.fishLandedFood = 0;
+    civ.fishingRate = 0;
+    civ.gameTakenFood = 0;
+    civ.huntingRate = 0;
+    stepFishingWharfAndCanneryTick(w, civ, { creditResources: false });
+    foldFoodRates(civ);
+    expect(civ.fishLandedFood).toBe(0);
+    expect(civ.fishingRate).toBe(0);
+
+    const econ = computeEconomyBreakdown(w, civ, baselineSys);
+    expect(econ.fishingPerTick).toBe(0);
+    expect(foodNetWithSources(econ)).toBe(econ.netFoodPerTick);
+
+    // Also verify resetShoalRegistry immediately invalidates cached nearestShoalDistance after a shoal moves.
+    expect(nearestShoalDistance(w, 80, 45)).toBe(7);
+    w.tiles[38][80].resourceNode = 'none';
+    w.tiles[38][80].resourceAmount = 0;
+    w.tiles[35][80].resourceNode = 'fish';
+    w.tiles[35][80].resourceAmount = 50;
+    resetShoalRegistry(w);
+    expect(nearestShoalDistance(w, 80, 45)).toBe(10);
+  });
 });
 
 describe('Phase 4: Deterministic Seasonal Fish Migrations', () => {
@@ -516,6 +576,44 @@ describe('Phase 4: Hunter unreachable-river memory prevents riverbank oscillatio
     expect(me.food).toBeGreaterThan(food0);
     expect(w.units.includes(sameBankDeer) && sameBankDeer.hp > 0).toBe(false);
     expect(w.units.includes(acrossDeer) && acrossDeer.hp > 0).toBe(true);
+  });
+
+  it('5 hunters stepping together use per-hunter clocks so blocked deer remain remembered at 44s without 5x expiry', () => {
+    const w = new WorldState('living_pantheon', SEED, false, { rivals: false });
+    const me = w.getChosenCiv();
+    clearBoxToLand(w, me.id);
+    for (let y = BOX.y0; y <= BOX.y1; y++) {
+      for (let x = BOX.x0; x <= BOX.x1; x++) {
+        w.tiles[y][x].terrain = 'forest';
+      }
+    }
+    w.units.length = 0;
+    clearHunterMemory(w);
+
+    const huntersList: UnitAgent[] = [];
+    for (let i = 0; i < 5; i++) {
+      const lodge = stampBuilding(w, 66 + i * 8, 40, 'hunting_lodge', me.id);
+      const h = spawnHunter(w, me, lodge);
+      h.stateTimer = 100; // keep idle so we isolate pure clock progression across all 5 hunters
+      huntersList.push(h);
+    }
+
+    const tracked = huntersList[0];
+    markHunterTargetUnreachable(w, tracked.id, 777, 90, 40, HUNTER_UNREACHABLE_MEMORY_S);
+    expect(isHunterTargetRememberedUnreachable(w, tracked.id, 777, 90, 40)).toBe(true);
+
+    // Step all 5 hunters together for 44.0s of sim time (440 frames at 0.1s).
+    // With a shared world clock incremented per hunter, 5 * 44s = 220s would have expired at 9s!
+    for (let step = 0; step < 440; step++) {
+      stepUnitsRealtime(w, DT);
+    }
+    expect(isHunterTargetRememberedUnreachable(w, tracked.id, 777, 90, 40)).toBe(true);
+
+    // After 2.0 more seconds (46.0s > HUNTER_UNREACHABLE_MEMORY_S = 45s), memory expires cleanly.
+    for (let step = 0; step < 20; step++) {
+      stepUnitsRealtime(w, DT);
+    }
+    expect(isHunterTargetRememberedUnreachable(w, tracked.id, 777, 90, 40)).toBe(false);
   });
 });
 

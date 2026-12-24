@@ -8,7 +8,7 @@
  * Nothing in the game needs fish: boats that find a shoal earn extra food on top of what they always paid.
  */
 import { MAP_SIZE, type Civilization, type Season, type StructureType, type Tile, type UnitAgent, type WorldContext } from '../types.ts';
-import { eraWeight } from './constants.ts';
+import { eraWeight, getMultiTileSize, isMultiTilePrimary } from './constants.ts';
 import { isNavigableWater, isRoadPassable } from './maritime.ts';
 import { peekRealtimeStructureCensus, type StructureCensus } from './structureCensus.ts';
 
@@ -194,6 +194,7 @@ interface FishCensusCache {
   reach: Map<number, number | null>;
 }
 const fishCaches = new WeakMap<StructureCensus, FishCensusCache>();
+const lastFishCacheByCtx = new WeakMap<WorldContext, FishCensusCache>();
 
 interface WharfFallbackCache {
   tiles: Tile[][];
@@ -245,6 +246,7 @@ function fishCache(ctx: WorldContext): FishCensusCache {
     c = { docks, reach: new Map() };
     fishCaches.set(census, c);
   }
+  lastFishCacheByCtx.set(ctx, c);
   return c;
 }
 
@@ -460,6 +462,7 @@ export const shoalRegrowthStats = { visited: 0, rebuilds: 0 };
 export function resetShoalRegistry(ctx: WorldContext): void {
   shoalRegistries.delete(ctx);
   wharfFallbackCaches.delete(ctx);
+  lastFishCacheByCtx.get(ctx)?.reach.clear();
 }
 
 function buildShoalRegistry(ctx: WorldContext): ShoalRegistry {
@@ -773,16 +776,27 @@ interface ActiveWharfPull {
 }
 
 function hasCanneryRoadAccess(tiles: Tile[][], t: Tile): boolean {
-  if (t.roadConnected) return true;
-  for (const [dx, dy] of [
-    [1, 0],
-    [-1, 0],
-    [0, 1],
-    [0, -1],
-  ] as const) {
-    const n = tiles[t.y + dy]?.[t.x + dx];
-    if (n && (isRoadPassable(n.structure) || n.structure === 'pedestrian_street' || n.structure === 'rail_track')) {
-      return true;
+  const ox = t.multiTileOrigin?.x ?? t.x;
+  const oy = t.multiTileOrigin?.y ?? t.y;
+  const { w: mw, h: mh } = getMultiTileSize(t);
+  for (let dy = 0; dy < mh; dy++) {
+    for (let dx = 0; dx < mw; dx++) {
+      const cx = ox + dx;
+      const cy = oy + dy;
+      const cell = tiles[cy]?.[cx];
+      if (!cell) continue;
+      if (cell.roadConnected) return true;
+      for (const [nxOfs, nyOfs] of [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ] as const) {
+        const n = tiles[cy + nyOfs]?.[cx + nxOfs];
+        if (n && (isRoadPassable(n.structure) || n.structure === 'pedestrian_street' || n.structure === 'rail_track')) {
+          return true;
+        }
+      }
     }
   }
   return false;
@@ -800,12 +814,14 @@ function collectFishingChainTiles(
   if (wharfTilesOpt && canneryTilesOpt) {
     for (let i = 0; i < wharfTilesOpt.length; i++) {
       const t = wharfTilesOpt[i];
+      if (!isMultiTilePrimary(t)) continue;
       if (isFishingWharf(t.structure) && t.ownerCivId === civ.id && t.buildProgress >= 100 && !t.blockaded) {
         wharves.push(t);
       }
     }
     for (let i = 0; i < canneryTilesOpt.length; i++) {
       const t = canneryTilesOpt[i];
+      if (!isMultiTilePrimary(t)) continue;
       if (isCannery(t.structure) && t.ownerCivId === civ.id && t.buildProgress >= 100) {
         canneries.push(t);
       }
@@ -814,6 +830,7 @@ function collectFishingChainTiles(
       const census = peekRealtimeStructureCensus(ctx);
       for (let i = 0; i < census.candidates.length; i++) {
         const t = census.candidates[i];
+        if (!isMultiTilePrimary(t)) continue;
         if (t.ownerCivId === civ.id && t.buildProgress >= 100 && !t.blockaded && isLandingHarbor(t.structure)) {
           landingHarbors.push(t);
         }
@@ -825,7 +842,7 @@ function collectFishingChainTiles(
     const row = ctx.tiles[y];
     for (let x = 0; x < MAP_SIZE; x++) {
       const t = row[x];
-      if (t.ownerCivId !== civ.id || t.buildProgress < 100) continue;
+      if (t.ownerCivId !== civ.id || t.buildProgress < 100 || !isMultiTilePrimary(t)) continue;
       if (isFishingWharf(t.structure) && !t.blockaded) {
         wharves.push(t);
         landingHarbors.push(t);
@@ -1014,11 +1031,11 @@ export function stepFishingWharfAndCanneryTick(
   }
 
   const totalFood = summary.rawCatchPerTick + summary.preservedFoodBonusPerTick;
-  if (totalFood > 0) {
-    civ.fishLandedFood = (civ.fishLandedFood ?? 0) + totalFood;
-  }
   if (opts?.creditResources !== false) {
-    if (totalFood > 0) civ.food += totalFood;
+    if (totalFood > 0) {
+      civ.food += totalFood;
+      civ.fishLandedFood = (civ.fishLandedFood ?? 0) + totalFood;
+    }
     if (summary.canneryExportGoldPerTick > 0) civ.gold += summary.canneryExportGoldPerTick;
   }
   return summary;
