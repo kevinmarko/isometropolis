@@ -14,6 +14,16 @@ import {
   commissionDistrictUpgrade as commissionDistrictUpgradeInWorld,
   sendForeignAid as sendForeignAidInWorld,
 } from './sinks/treasurySinks.ts';
+import {
+  contributeJointProject as contributeJointProjectInWorld,
+  proposeJointProject as proposeJointProjectInWorld,
+  repairJointProject as repairJointProjectInWorld,
+  sabotageJointProject as sabotageJointProjectInWorld,
+  syncJointProjectsForRelationChange,
+  type JointProject,
+  type JointProjectActionResult,
+  type JointProjectType,
+} from './diplomacy/jointProjects.ts';
 import type { DistrictCommissionId, ForeignAidTier } from '../types.ts';
 import {
   applyWorldSnapshotBody,
@@ -854,6 +864,7 @@ export class WorldState implements WorldContext {
   public draftPlan: DraftPlan = createEmptyDraftPlan();
   public newsFeed: NewsHeadline[] = [];
   public cityHistory: CityHistoryLog = createCityHistoryLog();
+  public jointProjects: JointProject[] = [];
   public odFlowIndex: Map<string, SimulatedOdFlow[]> = new Map();
   public commuteStatsByCiv: Map<number, CommuteStats> = new Map();
   /** Peak-hour vehicles per tile by trip purpose for the current phase (set by the traffic solver; not saved). */
@@ -1079,6 +1090,31 @@ export class WorldState implements WorldContext {
       });
     }
     return res;
+  }
+
+  public proposeJointProject(
+    partnerCivId: number,
+    type: JointProjectType
+  ): JointProjectActionResult {
+    return proposeJointProjectInWorld(this, partnerCivId, type);
+  }
+
+  public contributeJointProject(
+    projectId: string,
+    goldAmount?: number
+  ): JointProjectActionResult {
+    return contributeJointProjectInWorld(this, projectId, goldAmount);
+  }
+
+  public sabotageJointProject(
+    projectId: string,
+    actorCivId?: number
+  ): JointProjectActionResult {
+    return sabotageJointProjectInWorld(this, projectId, actorCivId);
+  }
+
+  public repairJointProject(projectId: string): JointProjectActionResult {
+    return repairJointProjectInWorld(this, projectId);
   }
 
   public recordInitialHistorySample(): void {
@@ -1928,6 +1964,7 @@ export class WorldState implements WorldContext {
       });
       this.transitLinesVersion++;
     }
+    syncJointProjectsForRelationChange(this, civA, civB);
     evaluateCitySystems(this, { reuseBorders: true });
     this.rebuildTradeRoutes();
     this.evaluateVictories(true);

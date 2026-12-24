@@ -49,6 +49,11 @@ import {
 } from '../constants.ts';
 import { isBridgeStructure } from '../roadPlanner.ts';
 import { deserializeCityHistory, serializeCityHistory } from '../history.ts';
+import {
+  deserializeJointProjects,
+  serializeJointProjects,
+  type JointProject,
+} from '../diplomacy/jointProjects.ts';
 import { cloneTreasurySinks, deserializeTreasurySinks } from '../sinks/treasurySinks.ts';
 import { scanBorderConnections } from '../regional.ts';
 import { WARFARE_PACING_DEFS, evaluateWorldTension } from '../worldTension.ts';
@@ -126,6 +131,10 @@ export interface RestoreSnapshotHooks {
   setEntityIdCounter: (nextId: number) => void;
   syncChosenPantheonState: () => void;
 }
+
+type WorldSnapshotWithJointProjects = WorldSnapshot & {
+  jointProjects?: JointProject[];
+};
 
 export function buildWorldSnapshot(world: WorldState, calendar: SlowCalendarPair): WorldSnapshot {
   world.finishWorldTick(); // never record or edit a world whose macro tick is half done
@@ -433,7 +442,8 @@ export function buildWorldSnapshot(world: WorldState, calendar: SlowCalendarPair
     timelapseFrames: world.timelapseFrames.map((f) => ({ ...f })),
     seaLevelCm: world.seaLevelCm,
     cityHistory: serializeCityHistory(world.cityHistory),
-  };
+    jointProjects: serializeJointProjects(world.jointProjects),
+  } as WorldSnapshotWithJointProjects;
 }
 
 export function applyWorldSnapshotBody(
@@ -1129,6 +1139,7 @@ export function applyWorldSnapshotBody(
       ? Math.max(0, Math.min(SEA_LEVEL_MAX_CM, snap.seaLevelCm))
       : 0;
   world.cityHistory = deserializeCityHistory(snap.cityHistory);
+  world.jointProjects = deserializeJointProjects((snap as WorldSnapshotWithJointProjects).jointProjects);
   stepSeaLevelTick(world, false);
   world.citizenFeed = generateCitizenFeed(world);
   world.effects = [];
@@ -1275,6 +1286,7 @@ export function serializeWorld(world: WorldState, calendar: SlowCalendarPair): s
     timelapseFrames: world.timelapseFrames,
     seaLevelCm: world.seaLevelCm,
     cityHistory: serializeCityHistory(world.cityHistory),
+    jointProjects: serializeJointProjects(world.jointProjects),
   });
 }
 
