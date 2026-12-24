@@ -2227,7 +2227,7 @@ const SIGNAL_SIZE = 0.018;
 // Night sizes: the day-sized dots are under a pixel at city zoom, so the lamps grow as they switch on.
 const BRAKE_NIGHT_SIZE = 0.038;
 const TAIL_NIGHT_SIZE = 0.034;
-const HEAD_NIGHT_SIZE = 0.042;
+const HEAD_NIGHT_SIZE = 0.038; // [ad11] was 0.042: stays in the car-lamp size band (see LIGHT_LAMP_MAX_SIZE)
 /** Headlight offset of the sedan, the length the ground pool is shaped around. */
 const SEDAN_NOSE = VEHICLE_LIGHTS.sedan!.front;
 

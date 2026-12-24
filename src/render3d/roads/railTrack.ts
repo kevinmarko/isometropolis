@@ -9,10 +9,11 @@ import { type DeckFrame, buildDeckFrames } from './elevated.ts';
 import { RAIL_GAUGE_HALF, RAIL_HEAD_Y, RAIL_TRACK_OFFSET, RAIL_WIRE_H, nearOnly } from './railGeom.ts';
 
 const C = {
-  ballast: rgb('#6b6964'),
-  ballastTop: rgb('#7d7a73'),
+  // [ad11] Same lift as the el-rail viaduct bed (elevated.ts): lighter gravel, weathered ties, less hatching
+  ballast: rgb('#7c7a73'),
+  ballastTop: rgb('#908c83'),
   railTop: rgb('#eef2f6'),
-  tieWood: rgb('#5a381e'),
+  tieWood: rgb('#6b4a2e'),
   railSteel: rgb('#dce2ea'),
 };
 

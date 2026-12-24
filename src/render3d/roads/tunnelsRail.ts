@@ -45,22 +45,25 @@ import {
 } from './railTrack.ts';
 
 const C = {
-  concrete: rgb('#b6bcc4'),
-  concreteDark: rgb('#8f96a0'),
-  concreteCap: rgb('#dbe1e8'),
+  // [ad11] Portal stone warmed from a cool blue-grey (it read as a foreign pale slab on the green hillside) to the same
+  // warm cream family as the highway parapets (#cfc8bb) and the arch ring (#bfb8a8).
+  concrete: rgb('#bdb6a8'),
+  concreteDark: rgb('#928b7f'),
+  concreteCap: rgb('#dcd6c9'),
   archRing: rgb('#bfb8a8'),
   boreVoid: rgb('#080c15'),
   asphalt: HIGHWAY_DECK_ASPHALT,
   white: rgb('#f1f5f9'),
   yellow: rgb('#facc15'),
-  barrier: rgb('#cbd5e1'),
-  barrierCap: rgb('#e2e8f0'),
+  barrier: rgb('#cfc8bb'), // [ad11] was #cbd5e1 / #e2e8f0: now the highway parapet pair (elevated.ts), so the approach reads as one road
+  barrierCap: rgb('#e4ded2'),
   warmLight: rgb('#fbbf24'),
   // Rail
-  ballast: rgb('#6b6964'),
-  ballastTop: rgb('#7d7a73'),
+  // [ad11] matches railTrack.ts / the viaduct bed: lighter gravel and weathered ties
+  ballast: rgb('#7c7a73'),
+  ballastTop: rgb('#908c83'),
   railTop: rgb('#eef2f6'),
-  tieWood: rgb('#5a381e'),
+  tieWood: rgb('#6b4a2e'),
   railSteel: rgb('#dce2ea'),
 };
 

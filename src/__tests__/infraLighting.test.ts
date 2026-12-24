@@ -33,6 +33,7 @@ import { LCD_EMIS_BASE } from '../render3d/lcdSphere.ts';
 import { SMOKE_EMIS_BASE } from '../render3d/smoke.ts';
 import {
   BUOY_LANE_MIN,
+  BUOY_MIN_SEPARATION,
   GANTRY_CLEARANCE,
   GANTRY_SPACING,
   PORT_STRUCTURES,
@@ -527,11 +528,13 @@ describe('harbour buoys', () => {
       expect(Math.sign(across(g)), 'green side').toBe(-redSign);
       expect(g.pattern).toBe(BUOY_PATTERN_GREEN);
     }
-    // pairs sit at the same distance out, marks go outwards from the port
+    // marks go outwards from the port, and the red and the green alternate along the channel: staggered, never abreast
+    // (abreast pairs on several parallel channels made a lattice of buoys)
     const outSign = side === 'E' || side === 'S' ? 1 : -1;
     for (let i = 0; i < reds.length; i++) {
-      expect(along(reds[i])).toBeCloseTo(along(greens[i]), 6);
       expect(along(reds[i]) * outSign).toBeGreaterThan(0);
+      expect(along(greens[i]) * outSign).toBeGreaterThan(0);
+      expect(Math.abs(along(reds[i]) - along(greens[i])), 'staggered, not abreast').toBeGreaterThanOrEqual(0.69);
     }
     const fair = sites.filter((s) => s.colour === 'fairway');
     expect(fair).toHaveLength(1);
@@ -581,6 +584,49 @@ describe('harbour buoys', () => {
       world.tiles[y][x].elevation = 1;
     }
     expect(sitesOf()).toEqual([]);
+  });
+
+  it('nearby ports share marks: no two buoys closer than BUOY_MIN_SEPARATION, and the first-ranked port is unchanged', () => {
+    paintHarbour('E');
+    const alone = sitesOf();
+    // a second dock two rows down: its channel runs beside the first one and would otherwise stack its own set
+    const b = world.tiles[PY + 2][PX];
+    b.structure = 'dock';
+    b.buildProgress = 100;
+    expect(JSON.stringify(sitesOf()), 'the port that ranks first keeps its marks').toBe(JSON.stringify(alone));
+    const second = harbourBuoySites(world.tiles, PX, PY + 2);
+    expect(second.length).toBeLessThan(alone.length + 1);
+    const all = [...sitesOf(), ...second];
+    for (let i = 0; i < all.length; i++) {
+      for (let j = i + 1; j < all.length; j++) {
+        expect(Math.hypot(all[i].x - all[j].x, all[i].z - all[j].z), `${all[i].colour} / ${all[j].colour}`).toBeGreaterThanOrEqual(BUOY_MIN_SEPARATION);
+      }
+    }
+  });
+
+  it('channels are jittered per port: two ports in the same water do not mark the same distance out', () => {
+    paintHarbour('E');
+    const out = (s: BuoySite[]): number[] => s.map((b) => b.x - (PX + 0.5)).sort((a, c) => a - c);
+    const a = out(harbourBuoySites(world.tiles, PX, PY));
+    // the same shore twelve rows away is the same water: only the port tile (the hash input) differs
+    const q = world.tiles[PY + 6][PX];
+    q.structure = 'dock';
+    q.buildProgress = 100;
+    const b = out(harbourBuoySites(world.tiles, PX, PY + 6));
+    expect(a.length).toBeGreaterThanOrEqual(3);
+    expect(b.length).toBeGreaterThanOrEqual(3);
+    expect(JSON.stringify(a)).not.toBe(JSON.stringify(b));
+  });
+
+  it('keeps clear of bridges: a deck on the next tile removes the buoy beside it', () => {
+    paintHarbour('E');
+    const red = sitesOf().find((s) => s.colour === 'red');
+    expect(red).toBeDefined();
+    const t = world.tiles[Math.floor(red!.z)][Math.floor(red!.x) + 1];
+    t.structure = 'bridge';
+    t.bridgeKind = 'steel_truss';
+    expect(sitesOf().some((s) => s.colour === 'red')).toBe(false);
+    for (const s of sitesOf()) expect(isBuoyWater(world.tiles, Math.floor(s.x), Math.floor(s.z))).toBe(true);
   });
 
   it('marks only finished ports, once per port, and only for harbour structures', () => {

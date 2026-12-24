@@ -86,9 +86,11 @@ const C = {
   archSoffit: rgb('#5a3424'),
   stoneLight: rgb('#d3c7ae'),
   stoneMid: rgb('#b3a68b'),
-  ballast: rgb('#6b6660'),
-  ballastTop: rgb('#7a756e'),
-  tieWood: rgb('#5c3a21'),
+  // [ad11] Viaduct deck value: the bed read as a dark brown band through the bright core (dark ties on dark gravel).
+  // Lighter warm gravel and weathered ties bring it up beside the pale parapets without losing the rails.
+  ballast: rgb('#7f7971'),
+  ballastTop: rgb('#948d83'),
+  tieWood: rgb('#6b4a2e'),
   railSteel: rgb('#cfd6de'),
   // Cloverleaf infield
   infieldGrass: rgb('#6cb048'),
