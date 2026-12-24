@@ -11,7 +11,7 @@ import { wireDialogFallback } from './a11yFallbacks.ts';
 
 const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
-const GROUPS: readonly (DesignGroup | 'All')[] = ['All', 'Real-world landmarks', 'Homes & housing', 'Shops & offices', 'Industry & works', 'City styles', 'Civic & transit'];
+const GROUPS: readonly (DesignGroup | 'All')[] = ['All', 'Real-world landmarks', 'Homes & housing', 'Shops & offices', 'Industry & works', 'City styles', 'Civic & transit', 'Nightlife & lofts'];
 
 /** The first age that draws `styleEra` (render/styleEra.ts: Age I draws look 1, Age II looks 2-3, Age III looks 4-5). */
 export function ageForStyleEra(styleEra: number): 1 | 2 | 3 {

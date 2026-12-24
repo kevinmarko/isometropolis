@@ -68,6 +68,7 @@ import {
   CROWD_LOOKS,
   EVENT_STYLE,
   FESTIVE,
+  PRIDE_RAINBOW,
   FIREWORK_RISE_SEC,
   FIREWORK_SLOTS,
   FIREWORK_SPARKS,
@@ -118,7 +119,7 @@ import {
 } from './eventFxLogic.ts';
 
 /** Particle shapes (the integer part of the `kind` channel; the fraction carries a per-particle seed). */
-export const EVENT_FX_KIND = { disc: 0, spark: 1, flatDisc: 2, flatRing: 3, beam: 4, confetti: 5, pennant: 6 } as const;
+export const EVENT_FX_KIND = { disc: 0, spark: 1, flatDisc: 2, flatRing: 3, beam: 4, confetti: 5, pennant: 6, handFlag: 7, transFlag: 8, squareFlag: 9 } as const;
 
 export const EVENT_FX_CFG = {
   /** Instance capacity of the two batches. */
@@ -157,8 +158,11 @@ void main() {
       // light beam: anchored at its base, grows upward on screen, the tip sways sideways
       float v = position.y * 0.5 + 0.5;
       mv.xy += vec2(position.x * aParam.x + v * aExtra.x * aParam.y, v * aParam.y);
+    } else if (kind > 6.5 && kind < 8.5) {
+      // a flag on a stick: stands on its foot, the cloth flies to the right of the stick
+      mv.xy += vec2((position.x + 1.0) * aParam.x, (position.y * 0.5 + 0.5) * aParam.y);
     } else if (kind > 5.5) {
-      // pennant: hangs from its top edge
+      // pennant or square bunting: hangs from its top edge
       mv.xy += vec2(position.x * aParam.x, (position.y * 0.5 - 0.5) * aParam.y);
     } else {
       mv.xy += position.xy * aParam.xy;
@@ -208,6 +212,27 @@ void main() {
     float edge = max(abs(uv.x), abs(uv.y) / flut);
     a = 1.0 - smoothstep(0.78, 1.0, edge);
     col *= 0.7 + 0.3 * flut;
+  } else if (kind > 8.5) {
+    // square bunting
+    a = 1.0 - smoothstep(0.84, 1.0, max(abs(uv.x), abs(uv.y)));
+    col *= 0.86 + 0.14 * sin(uTime * 3.2 + seed * 20.0 + uv.x * 2.0);
+  } else if (kind > 6.5) {
+    // hand flag: the stick on the left, the striped cloth over the upper part (aColor is the light on it)
+    float x = uv.x * 0.5 + 0.5;
+    float v = uv.y * 0.5 + 0.5;
+    float d = (0.96 - v + sin(uTime * 5.0 + seed * 20.0 - x * 4.0) * 0.035 * x) / 0.52;
+    vec3 stripe;
+    if (kind < 7.5) {
+      stripe = d < 0.1667 ? vec3(0.78, 0.03, 0.03) : d < 0.3333 ? vec3(0.9, 0.27, 0.02) : d < 0.5 ? vec3(0.95, 0.68, 0.04)
+        : d < 0.6667 ? vec3(0.03, 0.34, 0.08) : d < 0.8333 ? vec3(0.03, 0.13, 0.62) : vec3(0.22, 0.05, 0.4);
+    } else {
+      float k = abs(d - 0.5);
+      stripe = k < 0.1 ? vec3(0.95) : k < 0.3 ? vec3(0.92, 0.4, 0.5) : vec3(0.12, 0.6, 0.93);
+    }
+    float cloth = step(0.0, d) * step(d, 1.0);
+    float stick = step(x, 0.07);
+    a = max(cloth, stick);
+    col *= stick > 0.5 ? vec3(0.8, 0.76, 0.66) : stripe * (0.88 + 0.12 * sin(uTime * 5.0 + seed * 20.0 - x * 4.0));
   } else {
     // pennant: a triangle with its point down, fluttering
     float v = uv.y * 0.5 + 0.5;
@@ -370,6 +395,13 @@ const smooth = (a: number, b: number, x: number): number => {
 /** Marching-band coats (red, white, blue, gold) and the floats' tint. */
 const BAND_COATS = [0xc0392b, 0xf4f1ea, 0x2c5aa0, 0xe0b030] as const;
 const FLOAT_TINT = 0xfff3d6;
+/** [feat-pride] What people wear on a Pride parade: bright everyday clothes, no uniform. */
+const PRIDE_COATS = [0xe8503f, 0xf09a3a, 0xf4d64a, 0x3fae62, 0x3b78d0, 0x9458b8, 0xf4f1ea, 0xf08fb4, 0x5cc4dc] as const;
+/** People walking side by side at each place in a Pride parade (a marching band goes one behind the other). */
+const PRIDE_ABREAST = 3;
+const PRIDE_RANKS = 2;
+/** Where the bearers of the long flag walk: three down each side of it, `[across, along]` in tiles. */
+const BANNER_BEARERS: ReadonlyArray<readonly [number, number]> = [[-0.15, -0.22], [-0.15, 0], [-0.15, 0.22], [0.15, -0.22], [0.15, 0], [0.15, 0.22]];
 /** Marks lit on a regatta course, and the most drones a show flies (the sprite batch is sized for it; see `EVENT_FX_CFG`). */
 const MAX_BUOYS = 24;
 /** Dots on a regatta's racing line, lights on its start line and pennants on the gate bunting. */
@@ -623,6 +655,7 @@ export class EventFx {
       v.winner = ev.winner;
       v.isBlockbuster = ev.isBlockbuster;
       v.exhibitionTheme = ev.exhibitionTheme;
+      v.theme = ev.theme;
       if (ev.kind === 'parade') people += this.drawParade(state, mesh, v, info, timeSec, nightFactor, tx, tz, cullR, emitter);
       else if (ev.kind === 'regatta') this.drawRegatta(state, mesh, v, info, timeSec, nightFactor);
       else if (ev.kind === 'drone_show') {
@@ -838,6 +871,8 @@ export class EventFx {
     const tiles = state.tiles;
     const g = EVENT_STYLE.parade.glow;
     const fade = eventFade(ev);
+    const pride = ev.theme === 'pride';
+    const colours = pride ? PRIDE_RAINBOW : FESTIVE;
 
     // -- bunting goes up along both sides of the route when the parade is announced
     const bunting = info.bunting;
@@ -849,9 +884,12 @@ export class EventFx {
         const x = bunting[i];
         const z = bunting[i + 1];
         if ((x - tx) * (x - tx) + (z - tz) * (z - tz) > lim) continue;
-        const c = FESTIVE[bunting[i + 3] % FESTIVE.length];
+        const c = colours[bunting[i + 3] % colours.length];
         const y = terrainSurfaceHeightAt(mesh, tiles, x, z) + bunting[i + 2];
-        this.alpha.add(x, y, z, 0.034, 0.075, 0.95 * fade * up, EVENT_FX_KIND.pennant, (i / 4) * 0.037, c.r * dim, c.g * dim, c.b * dim);
+        if (pride) this.alpha.add(x, y, z, 0.036, 0.058, 0.95 * fade * up, EVENT_FX_KIND.squareFlag, (i / 4) * 0.037, c.r * dim, c.g * dim, c.b * dim);
+        else this.alpha.add(x, y, z, 0.034, 0.075, 0.95 * fade * up, EVENT_FX_KIND.pennant, (i / 4) * 0.037, c.r * dim, c.g * dim, c.b * dim);
+        // the poles that hold the string up (the layout sags between them; see buntingLayout)
+        if (Math.floor(i / 8) % 6 === 0) this.alpha.add(x, y + 0.02, z, 0.006, bunting[i + 2] + 0.02, 0.95 * fade * up, EVENT_FX_KIND.squareFlag, 0, 0.5 * dim, 0.48 * dim, 0.44 * dim);
       }
     }
 
@@ -909,16 +947,52 @@ export class EventFx {
         const y = terrainSurfaceHeightAt(mesh, tiles, pose.x, pose.z) + 0.014;
         // on a plaza the route turns on the spot: ease the heading, the position stays on the route line
         const head = paradeHeading(poly, item.dist, this.headingOut);
-        if (item.weight > 0.04 && !simFloats) emitter.emitVehicle('parade_float', pose.x, y, pose.z, head.hx, 0, head.hz, FLOAT_TINT, 1.35 * item.weight, 0);
+        if (item.weight > 0.04 && !simFloats) emitter.emitVehicle(pride ? (floatIdx % 2 ? 'pride_float_trans' : 'pride_float') : 'parade_float', pose.x, y, pose.z, head.hx, 0, head.hz, FLOAT_TINT, (pride ? 1 : 1.35) * item.weight, 0);
         // confetti thrown from the float, and a warm lamp on it at night
         for (let c = 0; c < CONFETTI_PER_FLOAT; c++) {
           const p = confettiPiece(ev.id, floatIdx, c, t, this.piece);
-          const col = FESTIVE[p.colour];
+          const col = colours[p.colour];
           this.alpha.add(pose.x + p.dx, y + 0.1 + p.dy, pose.z + p.dz, p.size, p.size, p.alpha * item.weight, EVENT_FX_KIND.confetti, c * 0.11, col.r * 0.5, col.g * 0.5, col.b * 0.5);
         }
         this.add.add(pose.x, y + 0.14, pose.z, 0.16, 0.16, (0.04 + 0.2 * nf) * item.weight, EVENT_FX_KIND.disc, 0, 1.7, 1.2, 0.5);
         floatIdx++;
         drawn++;
+      } else if (pride) {
+        // the head of the parade carries the long flag; behind it people walk and dance side by side with small ones
+        const lead = k === 0;
+        if (lead && item.weight > 0.04) {
+          const y = terrainSurfaceHeightAt(mesh, tiles, pose.x, pose.z) + 0.014;
+          const head = paradeHeading(poly, item.dist, this.headingOut);
+          emitter.emitVehicle('pride_banner', pose.x, y, pose.z, head.hx, 0, head.hz, 0xffffff, item.weight, 0);
+        }
+        const count = lead ? BANNER_BEARERS.length : PRIDE_ABREAST * PRIDE_RANKS;
+        for (let n = 0; n < count; n++) {
+          const who = k * PRIDE_ABREAST * PRIDE_RANKS + n;
+          let lat: number;
+          let back: number;
+          if (lead) [lat, back] = BANNER_BEARERS[n];
+          else {
+            lat = ((n % PRIDE_ABREAST) - (PRIDE_ABREAST - 1) / 2) * 0.13 + Math.sin(who * 2.1 + t * 1.3) * 0.02;
+            back = (Math.floor(n / PRIDE_ABREAST) - 0.5) * 0.2 + (fxHash(ev.id, who, 34) - 0.5) * 0.08;
+          }
+          const x = pose.x - pose.hz * lat - pose.hx * back;
+          const z = pose.z + pose.hx * lat - pose.hz * back;
+          const y = terrainSurfaceHeightAt(mesh, tiles, x, z) + 0.014 + (lead ? 0 : Math.abs(Math.sin(t * 4.5 + who)) * 0.008);
+          const sc = (0.98 + 0.14 * fxHash(ev.id, who, 33)) * item.weight;
+          if (sc <= 0.03) continue;
+          const coat = PRIDE_COATS[Math.floor(fxHash(ev.id, who, 35) * PRIDE_COATS.length) % PRIDE_COATS.length];
+          const skin = Math.floor(fxHash(ev.id, who, 31) * 8);
+          const hair = Math.floor(fxHash(ev.id, who, 32) * 8);
+          const look = CROWD_LOOKS[Math.floor(fxHash(ev.id, who, 36) * CROWD_LOOKS.length) % CROWD_LOOKS.length];
+          emitter.emitVehicle('pedestrian', x, y, z, pose.hx, 0, pose.hz, packPersonTint(coat, skin, hair, look), sc, Math.sin(t * 7 + who * 1.3));
+          drawn++;
+          if (lead) continue;
+          // about one in three waves a flag on a stick, held up beside the head so it never covers a face
+          if (fxHash(ev.id, who, 37) > 0.36) continue;
+          const light = 1.15 - 0.6 * nf;
+          const kind = fxHash(ev.id, who, 38) < 0.2 ? EVENT_FX_KIND.transFlag : EVENT_FX_KIND.handFlag;
+          this.alpha.add(x - pose.hz * 0.03, y + 0.075 * sc, z + pose.hx * 0.03, 0.036, 0.13, item.weight, kind, fxHash(ev.id, who, 39), light, light, light);
+        }
       } else {
         // marchers zig-zag a little across the road
         const lat = Math.sin(k * 2.1 + t * 0.7) * 0.12;

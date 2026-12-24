@@ -787,7 +787,7 @@ export function evaluateCivWorkforceAndDemographics(
         (t.sunkenHighway && Boolean(t.parkCapStyle))
       ) {
         parks.push(makeCareFootprint(t, 25));
-      } else if (t.structure === 'campsite') {
+      } else if (t.structure === 'campsite' || t.structure === 'naturist_camp') {
         parks.push(makeCareFootprint(t, 36));
       } else if (
         t.structure === 'botanical_dome' ||

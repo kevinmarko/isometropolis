@@ -37,7 +37,24 @@ function overlap(p: P2[], q: P2[]): number {
 // PR #3 review F5: 2e-5 catches the 12 mm x 40 mm pilaster / plinth overlaps that a 1e-3 threshold let through.
 // The AD5 archetypes and empty lots are held to it; older builders (houses, villas) still have sub-1e-3 overlaps.
 export const COPLANAR_STRICT = 2e-5, COPLANAR_LOOSE = 1e-3;
-export function coplanarHits(bats: GeoBatch[], minArea = COPLANAR_LOOSE): number {
+/**
+ * True when the smaller triangle really lies within 1 mm of the other's plane at one corner or crosses it. The plane
+ * distances `coplanarHits` compares are taken from the world origin, so two faces that lean slightly apart can match there
+ * while standing well clear of each other.
+ */
+function touching(a: { n: number[]; d: number; v: number[] }, b: { n: number[]; d: number; v: number[] }): boolean {
+  const area = (v: number[]): number =>
+    Math.hypot(
+      (v[4] - v[1]) * (v[8] - v[2]) - (v[5] - v[2]) * (v[7] - v[1]),
+      (v[5] - v[2]) * (v[6] - v[0]) - (v[3] - v[0]) * (v[8] - v[2]),
+      (v[3] - v[0]) * (v[7] - v[1]) - (v[4] - v[1]) * (v[6] - v[0])
+    );
+  const [small, big] = area(a.v) < area(b.v) ? [a, b] : [b, a];
+  const gaps = [0, 3, 6].map((k) => big.n[0] * small.v[k] + big.n[1] * small.v[k + 1] + big.n[2] * small.v[k + 2] - big.d);
+  return Math.min(...gaps) <= 1e-3 && Math.max(...gaps) >= -1e-3;
+}
+
+export function coplanarHits(bats: GeoBatch[], minArea = COPLANAR_LOOSE, touchingOnly = false): number {
   interface T { n: number[]; d: number; v: number[]; c: number[]; bb: number[] }
   const buckets = new Map<string, T[]>();
   for (const bat of bats) {
@@ -65,6 +82,7 @@ export function coplanarHits(bats: GeoBatch[], minArea = COPLANAR_LOOSE): number
         if (a.bb[1] < q.bb[0] - 1e-4 || q.bb[1] < a.bb[0] - 1e-4 || a.bb[3] < q.bb[2] - 1e-4 || q.bb[3] < a.bb[2] - 1e-4 || a.bb[5] < q.bb[4] - 1e-4 || q.bb[5] < a.bb[4] - 1e-4) continue;
         if (a.n[0] * q.n[0] + a.n[1] * q.n[1] + a.n[2] * q.n[2] <= 0.999 || Math.abs(a.d - q.d) >= 1e-3) continue;
         if (Math.hypot(a.c[0] - q.c[0], a.c[1] - q.c[1], a.c[2] - q.c[2]) <= 0.05) continue;
+        if (touchingOnly && !touching(a, q)) continue;
         if (overlap(pa, [pr(q.v, 0), pr(q.v, 3), pr(q.v, 6)]) > minArea) {
           hits++;
           if (CPDBG) {

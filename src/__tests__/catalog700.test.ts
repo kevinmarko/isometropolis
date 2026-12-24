@@ -3,7 +3,8 @@
  * 3 real-world catalogs). Every design is built on 1x1..3x3 lots, powered and dark, and must stay inside its lot, emit
  * nothing when dark, glow when powered, keep its crown in the far LOD, stay under 12k triangles, have no degenerate
  * triangles or coplanar z-fighting, and differ from every other design in its file. The zoning pickers must reach
- * every new design somewhere on a 64x64 map.
+ * every new design somewhere on a 64x64 map. The Pride & 400 buildings wave (9 files adding up to 400 designs, plus the
+ * gay bar looks) is held to the same rules, with its own count per file.
  *
  * One file at a time: CATALOG_ONLY=<key> npx vitest run src/__tests__/catalog700.test.ts (keys in GROUPS below).
  */
@@ -49,6 +50,16 @@ import { COM_OFFICES2_CATALOG } from '../render3d/buildings/catalog/comOffices2'
 import { INDUSTRY2_CATALOG } from '../render3d/buildings/catalog/industry2';
 import { CIVIC_SERVICES2_CATALOG } from '../render3d/buildings/catalog/civicServices2';
 import { CIVIC_CULTURE_TRANSIT2_CATALOG } from '../render3d/buildings/catalog/civicCultureTransit2';
+import { HOMES2_CATALOG } from '../render3d/buildings/catalog/homes2.ts';
+import { HOMES3_CATALOG } from '../render3d/buildings/catalog/homes3.ts';
+import { COM_VENUES2_CATALOG } from '../render3d/buildings/catalog/comVenues2.ts';
+import { COM_OFFICES3_CATALOG } from '../render3d/buildings/catalog/comOffices3.ts';
+import { IND_WORKS2_CATALOG } from '../render3d/buildings/catalog/indWorks2.ts';
+import { IND_DEPOTS2_CATALOG } from '../render3d/buildings/catalog/indDepots2.ts';
+import { CIVIC_LEARNING2_CATALOG } from '../render3d/buildings/catalog/civicLearning2.ts';
+import { CIVIC_TOWN2_CATALOG } from '../render3d/buildings/catalog/civicTown2.ts';
+import { NIGHT_VENUES2_CATALOG } from '../render3d/buildings/catalog/nightVenues2.ts';
+import { PRIDE_VENUES_CATALOG } from '../render3d/buildings/catalog/prideVenues.ts';
 import { GLOBAL_HOME_DESIGNS } from '../render3d/buildings/realWorld/globalHomes.ts';
 import { GLOBAL_COMMERCE_DESIGNS } from '../render3d/buildings/realWorld/globalCommerce.ts';
 import { GLOBAL_CIVIC_DESIGNS } from '../render3d/buildings/realWorld/globalCivic.ts';
@@ -62,6 +73,8 @@ interface Item {
   minEra: number;
   maxEra: number;
   sizes: number[];
+  /** Stands on a 2x1 lot (the nightclub's fixed footprint) instead of a square one. */
+  wide?: boolean;
   density?: 1 | 2 | 3;
   skyscraper?: boolean;
   theme?: DistrictArchTheme;
@@ -81,6 +94,11 @@ interface Group {
 
 const RCI_SIZES = [1, 2];
 const BIG_SIZES = [1, 2, 3];
+const ONE_TILE_VENUES = new Set<StructureType>(['jazz_club', 'izakaya_alley', 'rooftop_bar', 'karaoke_tower', 'pool_hall', 'card_room', 'gay_bar']);
+
+function counted(count: number, g: Group): Group {
+  return { ...g, count };
+}
 
 function themeGroup(key: string, theme: DistrictArchTheme, own: readonly { name: string }[]): Group {
   return {
@@ -107,11 +125,12 @@ function themeGroup(key: string, theme: DistrictArchTheme, own: readonly { name:
   };
 }
 
-function resGroup(key: string, own: readonly { id: string }[], st: StructureType): Group {
+function resGroup(key: string, own: readonly { id: string }[], sts: StructureType | StructureType[]): Group {
+  const allowed = Array.isArray(sts) ? sts : [sts];
   return {
     key,
     kind: 'residential',
-    allowed: [st],
+    allowed,
     items: () => {
       const ids = new Set(own.map((e) => e.id));
       return RESIDENTIAL_EXPANSION_VARIANTS.filter((e) => ids.has(e.id)).map((e) => ({
@@ -120,7 +139,7 @@ function resGroup(key: string, own: readonly { id: string }[], st: StructureType
         structures: e.structures,
         minEra: e.minEra,
         maxEra: e.maxEra ?? 5,
-        sizes: st === 'house' || st === 'townhouse' ? RCI_SIZES : BIG_SIZES,
+        sizes: e.structures.some((st) => st === 'house' || st === 'townhouse') ? RCI_SIZES : BIG_SIZES,
         fn: e.fn,
         hasStyle: !!e.style,
       }));
@@ -162,7 +181,7 @@ function civicGroup(key: string, own: readonly { id: string }[], allowed: Struct
         structures: [e.structure],
         minEra: e.minEra,
         maxEra: e.maxEra ?? 5,
-        sizes: BIG_SIZES,
+        ...(e.structure === 'nightclub' ? { sizes: [1], wide: true } : { sizes: ONE_TILE_VENUES.has(e.structure) ? RCI_SIZES : BIG_SIZES }),
         fn: e.fn,
         hasStyle: !!e.style,
       }));
@@ -243,6 +262,20 @@ export const GROUPS: Group[] = [
   realGroup('rwCivic', GLOBAL_CIVIC_DESIGNS, CIVIC_REAL),
 ];
 
+/** The Pride & 400 buildings wave: these nine files hold exactly 400 designs; the gay bar looks come on top. */
+export const WAVE_400: Group[] = [
+  counted(43, resGroup('homes2', HOMES2_CATALOG, ['house', 'townhouse'])),
+  counted(42, resGroup('homes3', HOMES3_CATALOG, ['villa', 'apartment'])),
+  counted(43, comGroup('comVenues2', COM_VENUES2_CATALOG, ['market', 'tavern', 'bistro', 'grocer', 'taproom', 'cocktail_bar'])),
+  counted(42, comGroup('comOffices3', COM_OFFICES3_CATALOG, ['emporium', 'boutique_arcade', 'department_store', 'showroom', 'bank', 'office_tower', 'business_park', 'data_center'])),
+  counted(40, comGroup('indWorks2', IND_WORKS2_CATALOG, ['factory', 'food_plant', 'brewery', 'textile_plant', 'auto_plant', 'pharma_lab'])),
+  counted(40, comGroup('indDepots2', IND_DEPOTS2_CATALOG, ['warehouse', 'logistics_hub', 'freight_depot', 'workshop', 'electronics_plant', 'furniture_mill', 'granary'])),
+  counted(43, civicGroup('civicLearning2', CIVIC_LEARNING2_CATALOG, ['school', 'high_school', 'academy', 'university', 'library'])),
+  counted(42, civicGroup('civicTown2', CIVIC_TOWN2_CATALOG, ['courthouse', 'post_office', 'fire_station', 'police_station', 'hospital', 'train_station'])),
+  counted(65, civicGroup('nightVenues2', NIGHT_VENUES2_CATALOG, ['jazz_club', 'izakaya_alley', 'rooftop_bar', 'karaoke_tower', 'pool_hall', 'card_room', 'nightclub', 'loft_apartments', 'gallery_loft', 'craft_market'])),
+];
+GROUPS.push(...WAVE_400, counted(7, civicGroup('prideVenues', PRIDE_VENUES_CATALOG, ['gay_bar'])));
+
 const ENV = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
 const ONLY = ENV.CATALOG_ONLY?.split(',').map((s: string) => s.trim()).filter(Boolean);
 const ACTIVE = ONLY?.length ? GROUPS.filter((g) => ONLY.includes(g.key)) : GROUPS;
@@ -280,15 +313,16 @@ interface BuildResult {
   overlaps: number;
   strict: number;
   overlapSample: string;
+  /** The batches as built, for checks that need the faces themselves. */
+  near: GeoBatch[];
 }
 
-function buildOnce(w: WorldState, mesh: TerrainMeshCache, item: Item, size: number, lit: boolean, era: number): BuildResult {
-  const tx = 40;
-  const ty = 40;
+function buildOnce(w: WorldState, mesh: TerrainMeshCache, item: Item, size: number, lit: boolean, era: number, [tx, ty]: readonly [number, number] = [40, 40], derelict = false): BuildResult {
+  const w2 = item.wide ? size * 2 : size;
   const st = item.structures[0];
   const b = { s: new GeoBatch(), e: new GeoBatch(), g: new GeoBatch(), m: new GeoBatch() };
   for (const bat of Object.values(b)) bat.enableLod();
-  const f = new Frame(b, tx + size * 0.5, ty + size * 0.5, 0, 0);
+  const f = new Frame(b, tx + w2 * 0.5, ty + size * 0.5, 0, 0);
   const tile = w.tiles[ty][tx];
   tile.structure = st;
   tile.level = item.skyscraper || size >= 2 ? 3 : 2;
@@ -300,9 +334,9 @@ function buildOnce(w: WorldState, mesh: TerrainMeshCache, item: Item, size: numb
     st,
     tx,
     ty,
-    w: size,
+    w: w2,
     h: size,
-    hu: size * 0.5,
+    hu: w2 * 0.5,
     hv: size * 0.5,
     y0: 0,
     f,
@@ -312,7 +346,7 @@ function buildOnce(w: WorldState, mesh: TerrainMeshCache, item: Item, size: numb
     style: 'glass',
     theme: item.theme ?? 'auto_era',
     lit: lit ? 0.72 : 0,
-    abandoned: false,
+    abandoned: derelict,
     damaged: false,
     scorched: false,
     waterSides: [false, false, false, false],
@@ -329,9 +363,9 @@ function buildOnce(w: WorldState, mesh: TerrainMeshCache, item: Item, size: numb
   item.fn(lot);
   const near = [b.s, b.e, b.g, b.m, b.s.lodNear!, b.e.lodNear!, b.g.lodNear!, b.m.lodNear!];
   const far = [b.s, b.e, b.g, b.m, b.s.lodFar!, b.e.lodFar!, b.g.lodFar!, b.m.lodFar!];
-  const res: BuildResult = { verts: 0, maxNearY: 0, maxFarY: 0, maxEmis: 0, colSum: 0, outOfLot: 0, nonFinite: 0, degen: 0, overlaps: 0, strict: 0, overlapSample: '' };
+  const res: BuildResult = { verts: 0, maxNearY: 0, maxFarY: 0, maxEmis: 0, colSum: 0, outOfLot: 0, nonFinite: 0, degen: 0, overlaps: 0, strict: 0, overlapSample: '', near };
   const minX = tx - 0.025;
-  const maxX = tx + size + 0.025;
+  const maxX = tx + w2 + 0.025;
   const minZ = ty - 0.025;
   const maxZ = ty + size + 0.025;
   for (const bat of near) {
@@ -368,11 +402,12 @@ function buildOnce(w: WorldState, mesh: TerrainMeshCache, item: Item, size: numb
 }
 
 for (const group of ACTIVE) {
+  const perFile = group.count ?? PER_FILE;
   describe(`700-design catalog: ${group.key}`, () => {
     const items = group.items();
 
-    it(`has ${group.count ?? PER_FILE} registered designs with unique ids, labels, allowed structures and eras`, () => {
-      expect(items.length, `${group.key} registered designs`).toBe(group.count ?? PER_FILE);
+    it(`has ${perFile} registered designs with unique ids, labels, allowed structures and eras`, () => {
+      expect(items.length, `${group.key} registered designs`).toBe(perFile);
       expect(new Set(items.map((i) => i.id)).size, 'unique ids').toBe(items.length);
       expect(new Set(items.map((i) => i.label)).size, 'unique labels').toBe(items.length);
       for (const i of items) {
@@ -485,7 +520,47 @@ for (const group of ACTIVE) {
   });
 }
 
+// The checks above build every design on one lot. Colours, wings and planting vary with the lot, and faces that share a plane
+// can fall either side of a rounding edge there, so the Pride & 400 buildings designs are built on other lots too.
+const OTHER_LOTS: ReadonlyArray<readonly [number, number, boolean]> = [[36, 44, false], [45, 32, false], [33, 35, false], [41, 38, true]];
+/** Overlapping leaves and petals are allowed: they are smaller than this. */
+const LEAF_AREA = 4e-4;
+const NEW_GROUPS = GROUPS.slice(-(WAVE_400.length + 1));
+for (const group of ONLY?.length ? NEW_GROUPS.filter((g) => ONLY.includes(g.key)) : NEW_GROUPS) {
+  it(`700-design catalog: ${group.key} stays inside its lot and flicker-free on other lots, also when derelict`, () => {
+    const w = makeWorld();
+    const mesh = new TerrainMeshCache();
+    mesh.rebuildIfNeeded(w.tiles, w.renderDirtyVersion);
+    const failures: string[] = [];
+    for (const item of group.items()) {
+      for (const size of item.sizes) {
+        for (const [x, y, derelict] of OTHER_LOTS) {
+          const r = buildOnce(w, mesh, item, size, true, Math.max(item.minEra, Math.min(item.maxEra, 5)), [x, y], derelict);
+          const tag = `${item.id} ${size}x${size} at ${x},${y}${derelict ? ' derelict' : ''}`;
+          if (r.nonFinite) failures.push(`${tag}: ${r.nonFinite} non-finite vertices`);
+          if (r.outOfLot) failures.push(`${tag}: ${r.outOfLot} vertices outside the lot or below ground`);
+          if (derelict && r.maxEmis > 0) failures.push(`${tag}: emissive ${r.maxEmis} on a derelict lot`);
+          // measured from the lot's own middle, so that the distance to the map's corner does not blur the planes
+          for (const bat of r.near) {
+            for (let i = 0; i < bat.pos.length; i += 3) {
+              bat.pos[i] -= x + size / 2;
+              bat.pos[i + 2] -= y + size / 2;
+            }
+          }
+          const hits = coplanarHits(r.near, LEAF_AREA, true);
+          if (hits) failures.push(`${tag}: ${hits} faces share a plane (CPDBG=1 for positions)`);
+        }
+      }
+    }
+    expect(failures).toEqual([]);
+  }, 600_000);
+}
+
 describe('700-design catalog: ids are unique across every pool', () => {
+  it('the Pride & 400 buildings wave adds exactly 400 building designs', () => {
+    expect(WAVE_400.reduce((n, g) => n + (g.count ?? 0), 0)).toBe(400);
+  });
+
   it('no id collides with an existing design', () => {
     const dup = (xs: string[]) => xs.filter((x, i) => xs.indexOf(x) !== i);
     expect(dup(WORLD_STYLE_BUILDERS.map((e) => e.name))).toEqual([]);

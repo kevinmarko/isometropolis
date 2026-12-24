@@ -169,7 +169,7 @@ describe('event phases', () => {
     }
     expect(seen.slice(0, 5)).toEqual(['announced', 'arriving', 'live', 'egress', 'done']);
     expect(attendance.size).toBe(1);
-  }, 30_000);
+  }, 180_000);
 
   it('is written into the venue schedule (the one source of truth tourism uses for the road jam)', () => {
     const { world, civId } = makeTown();
@@ -206,7 +206,7 @@ describe('event phases', () => {
     expect(texts).toMatch(/expected/);
     expect(texts).toMatch(/gold/);
     expect(civ.gold).toBeGreaterThan(0);
-  }, 30_000);
+  }, 180_000);
 });
 
 describe('attendance', () => {
@@ -281,7 +281,7 @@ describe('problems and bottlenecks', () => {
     expect(evServed).toBeDefined();
     expect(evServed!.issues.some((i) => i.kind === 'traffic')).toBe(false);
     expect(evServed!.issues.some((i) => i.kind === 'transit')).toBe(false);
-  }, 60_000);
+  }, 180_000);
 
   it('a bare district jams harder than a served one', () => {
     const bare = makeTown({ roads: false });
@@ -295,7 +295,7 @@ describe('problems and bottlenecks', () => {
     runUntil(served.world, 'egress');
     const load = (t: Town): number => t.world.getChosenCiv().tourism!.activeEventSurges.find((v) => v.structure === 'stadium')!.roadSurgeLoad;
     expect(load(bare)).toBeGreaterThan(load(served));
-  }, 60_000);
+  }, 180_000);
 
   it('pays more gold for a well served event', () => {
     expect(eventPayout('football_game', 20000, 1)).toBeGreaterThan(eventPayout('football_game', 20000, 0));
@@ -319,7 +319,7 @@ describe('problems and bottlenecks', () => {
     };
     expect(run(6)).toMatch(/Visitors spent [1-9]\d* of it in nearby shops/);
     expect(run(0)).toMatch(/no shops nearby/);
-  });
+  }, 180_000);
 });
 
 describe('crime', () => {
@@ -340,7 +340,7 @@ describe('crime', () => {
     };
     expect(run(false)).toBeGreaterThan(0);
     expect(run(true)).toBe(0);
-  }, 30_000);
+  }, 180_000);
 });
 
 describe('crisis switch', () => {

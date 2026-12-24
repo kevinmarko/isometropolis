@@ -354,9 +354,10 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
       // [/feat-aviation]
       {
         id: 'tourism-resorts-theme-parks',
-        summary: '🎢 Resorts, Zoos & Theme Parks (8)',
+        summary: '🎢 Resorts, Zoos & Theme Parks (9)',
         tools: [
           'civ_campsite',
+          'civ_naturist_camp',
           'civ_beach_resort',
           'civ_zoo',
           'civ_theme_park_gate',
@@ -412,7 +413,7 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
       },
       {
         id: 'tourism-nightlife-casinos',
-        summary: '🌃 Nightlife & Casinos (10)',
+        summary: '🌃 Nightlife & Casinos (11)',
         tools: [
           'civ_jazz_club',
           'civ_izakaya_alley',
@@ -423,6 +424,7 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
           'civ_night_market',
           'civ_pool_hall',
           'civ_card_room',
+          'civ_gay_bar',
           'civ_neon_casino',
         ],
       },
@@ -608,6 +610,7 @@ const TOOL_STRUCTURE_MAP: Partial<Record<ToolId, StructureType>> = {
   civ_neon_casino: 'neon_casino',
   civ_pool_hall: 'pool_hall',
   civ_card_room: 'card_room',
+  civ_gay_bar: 'gay_bar',
   civ_lighthouse: 'lighthouse',
   civ_cathedral: 'cathedral',
   civ_observation_tower: 'observation_tower',
@@ -648,6 +651,7 @@ const TOOL_STRUCTURE_MAP: Partial<Record<ToolId, StructureType>> = {
   civ_pharma_lab: 'pharma_lab',
   civ_auto_plant: 'auto_plant',
   civ_campsite: 'campsite',
+  civ_naturist_camp: 'naturist_camp',
   civ_beach_resort: 'beach_resort',
   civ_zoo: 'zoo',
   civ_theme_park_gate: 'theme_park_gate',
@@ -1065,6 +1069,7 @@ const TOOL_KEYWORDS: Partial<Record<ToolId, string>> = {
   civ_night_market: 'nightlife night market bazaar street food stalls taipei bangkok lanterns',
   civ_pool_hall: 'nightlife pool hall billiards snooker bar hong kong manila brooklyn tables',
   civ_card_room: 'nightlife gambling card room poker mahjong parlour macau reno cards stakes',
+  civ_gay_bar: 'nightlife gay bar pub lgbt lgbtq lgbtqia queer lesbian pride rainbow drag cabaret club tavern',
   civ_neon_casino: 'nightlife casino resort las vegas macau strip gambling neon marquee',
   civ_wind_turbine: 'wind turbine windmill renewable clean power electricity',
   civ_solar_farm: 'solar panel photovoltaic renewable clean power electricity',
@@ -1146,6 +1151,7 @@ const TOOL_KEYWORDS: Partial<Record<ToolId, string>> = {
   civ_pharma_lab: 'pharma biotech laboratory life sciences clean factory medical industrial',
   civ_auto_plant: 'auto car machinery assembly stamping factory plant manufacturing industrial',
   civ_campsite: 'campsite campground tents campfire pine forest rv nature park recreation',
+  civ_naturist_camp: 'naturist nudist naked nude clothing optional campground campsite tents cabins hedge sauna park recreation tourism',
   civ_beach_resort: 'beach resort seaside hotel pool cabanas pier coastal vacation tourism',
   civ_zoo: 'zoo safari wildlife animals savanna penguin aviary aquarium park tourism',
   civ_theme_park_gate: 'theme park kingdom castle entrance gate amusement attraction tourism',

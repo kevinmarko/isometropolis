@@ -215,6 +215,7 @@ const ANCHOR_STORE_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureTyp
 const MAGNET_ATTRACTION_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
   'park',
   'campsite',
+  'naturist_camp',
   'beach_resort',
   'zoo',
   'botanical_dome',

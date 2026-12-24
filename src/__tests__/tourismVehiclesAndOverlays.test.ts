@@ -164,7 +164,7 @@ function getAllInstancedMeshes(root: THREE.Object3D): THREE.InstancedMesh[] {
 
 describe('Tourism 3D vehicle geometries & core invariants', () => {
   it('preserves ARCHETYPE_IDS === 83 and getDynamicVehicleMaterial().customProgramCacheKey() === iso-dyn-veh-v3', () => {
-    expect(ARCHETYPE_IDS.length).toBe(88); // [feat-city-sim-wave1] +hearse, +dump_truck, +dump_truck_loaded, +school_bus
+    expect(ARCHETYPE_IDS.length).toBe(91); // +pride_float, +pride_float_trans, +pride_banner [feat-pride]
     expect(getDynamicVehicleMaterial().customProgramCacheKey()).toBe('iso-dyn-veh-v3');
     expect(SPLINE_TILE_FIELDS).toContain('hasTourBusStop');
   });

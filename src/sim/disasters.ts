@@ -167,6 +167,7 @@ const UPGRADABLE_CONTAGION_STRUCTURES: ReadonlySet<StructureType> = new Set<Stru
   'neon_casino',
   'pool_hall',
   'card_room',
+  'gay_bar',
   'bistro',
   'grocer',
   'taproom',

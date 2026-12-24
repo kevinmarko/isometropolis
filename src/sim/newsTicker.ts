@@ -4,7 +4,7 @@ import { DISASTER_DEFS } from './telegraphedDisasters.ts';
 // [feat-budget-emergency]
 import { civicHazardHeadlines } from './emergencyResponse.ts';
 // [/feat-budget-emergency]
-import { EVENT_KIND_INFO, EVENT_PHASE_LABEL } from './events.ts';
+import { eventInfoOf, EVENT_PHASE_LABEL } from './events.ts';
 import { NewsHeadline, SupplyProblemCause, WorldContext } from '../types.ts';
 import { CIVIC_SPECTACLE_DEFS } from './worldsFairGames.ts';
 import { scenarioTimeLeftLabel } from './scenarios.ts';
@@ -736,7 +736,7 @@ export function generateCityHeadlines(ctx: WorldContext): NewsHeadline[] {
     .sort((a, b) => eventPhaseOrder[a.phase] - eventPhaseOrder[b.phase]);
   for (let i = 0; i < Math.min(2, activeCityEvents.length); i++) {
     const ev = activeCityEvents[i];
-    const info = EVENT_KIND_INFO[ev.kind];
+    const info = eventInfoOf(ev);
     const worst = ev.issues[0];
     const more = i === 0 && activeCityEvents.length > 2 ? ` (+${activeCityEvents.length - 2} more)` : '';
     headlines.push({

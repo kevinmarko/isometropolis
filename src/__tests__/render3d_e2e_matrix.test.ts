@@ -178,6 +178,8 @@ const STRUCTURE_EXHAUSTIVE: Record<StructureType, true> = {
   neon_casino: true,
   pool_hall: true,
   card_room: true,
+  gay_bar: true,
+  naturist_camp: true,
   arena: true,
   art_museum: true,
   natural_history_museum: true,
@@ -819,9 +821,9 @@ beforeAll(() => {
 // ---------------------------------------------------------------------------
 
 describe('Tier 1 — StructureType × 186 Exhaustive 3D Partition & Multi-Tile Ownership', () => {
-  it('enforces exact 212 non-empty StructureType values and emits 0 non-terrain verts for "none"', () => {
-    expect(ALL_STRUCTURES).toHaveLength(213); // +22 [feat-endgame-and-building-packs]
-    expect(NON_NONE_STRUCTURES).toHaveLength(212);
+  it('enforces exact 214 non-empty StructureType values and emits 0 non-terrain verts for "none"', () => {
+    expect(ALL_STRUCTURES).toHaveLength(215); // +22 [feat-endgame-and-building-packs], +2 [feat-pride] (gay_bar, naturist_camp)
+    expect(NON_NONE_STRUCTURES).toHaveLength(214);
 
     const world = createIsolatedWorld();
     clearMap(world, 'sand', 1);

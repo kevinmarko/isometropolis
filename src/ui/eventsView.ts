@@ -3,11 +3,11 @@
  * dialog and the venue inspector line (live notices appear in the bottom Gazette ticker rather than a floating map
  * banner). Pure string builders, so they are testable without a DOM. Buttons carry:
  *   data-event-jump="x,y"   close the dialog and centre the camera on the venue
- *   data-spectacle="kind"   host that spectacle (parade, regatta, harbor_fireworks, drone_show); `data-spectacle-at="x,y"`
+ *   data-spectacle="kind"   host that spectacle (parade, pride_parade, regatta, harbor_fireworks, drone_show); `data-spectacle-at="x,y"`
  *                           is the tile it is aimed at (the capital). The click handler calls `hostSpectacleFromButton`.
  */
-import type { CityEvent, CityEventIssue, CityEventKind, CivicSpectacleKind, EventSurgeVenue, WorldContext } from '../types.ts';
-import { EVENT_KIND_INFO, eventStageBeatLabel } from '../sim/events.ts';
+import type { CityEvent, CityEventIssue, CivicSpectacleKind, EventSurgeVenue, WorldContext } from '../types.ts';
+import { EVENT_KIND_INFO, eventInfoOf, eventStageBeatLabel } from '../sim/events.ts';
 import { STRUCTURE_DEFS } from '../sim/constants.ts';
 import { SPECTACLE_COST, TRIGGERABLE_SPECTACLES, cachedSpectacleAvailability, triggerSpectacle, type SpectacleKind } from '../sim/spectacles.ts';
 import {
@@ -50,7 +50,7 @@ function issueHtml(i: CityEventIssue): string {
 }
 
 function eventCardHtml(ev: CityEvent): string {
-  const info = EVENT_KIND_INFO[ev.kind];
+  const info = eventInfoOf(ev);
   const venue = ev.kind === 'regatta' && ev.venue === 'none' ? 'Open water' : (STRUCTURE_DEFS[ev.venue]?.label ?? ev.venue.replace(/_/g, ' '));
   const pct = Math.round(ev.phaseProgress * 100);
   const crowdLine =
@@ -86,6 +86,7 @@ function nextHtml(v: EventSurgeVenue): string {
 
 const SPECTACLE_BLURB: Readonly<Record<SpectacleKind, string>> = {
   parade: 'Floats march down streets (+12% Tourism, +4 Mood, +5 Mayor Approval)',
+  pride_parade: 'The LGBTQ+ community and friends march with a giant rainbow flag and floats (+18% Tourism, +6 Mood, +5 Mayor Approval)',
   regatta: 'Sailboats race between berths (+22% Tourism, +4 Mood, +4 Mayor Approval)',
   harbor_fireworks: 'Fireworks burst over harbor (+20% Tourism, +6 Mood, +5 Mayor Approval)',
   drone_show: 'Drones light up a landmark after dark (+32% Tourism, +7 Mood, +8 Mayor Approval)',
@@ -104,8 +105,8 @@ function spectacleButtonHtml(kind: SpectacleKind, availability: ReturnType<typeo
 }
 
 /**
- * The "Host a spectacle" row: a parade, regatta, harbor fireworks or drone show for gold. With the world (`ctx`) each
- * button knows whether it can run and says why not in plain words; without it all four show their cost.
+ * The "Host a spectacle" row: a parade, Pride parade, regatta, harbor fireworks or drone show for gold. With the world (`ctx`) each
+ * button knows whether it can run and says why not in plain words; without it they all show their cost.
  */
 export function spectacleRowHtml(ctx: WorldContext | undefined, civId: number): string {
   const civ = ctx?.getCiv(civId);
@@ -141,7 +142,7 @@ export function hostSpectacleFromButton(
   civId: number,
   data: { spectacle?: string; spectacleAt?: string }
 ): { ok: boolean; message: string } | null {
-  const kind = data.spectacle as CityEventKind | undefined;
+  const kind = data.spectacle as SpectacleKind | undefined;
   if (!kind || !(TRIGGERABLE_SPECTACLES as ReadonlyArray<string>).includes(kind)) return null;
   const civ = ctx.getCiv(civId);
   const [ax, ay] = (data.spectacleAt ?? '').split(',').map(Number);
@@ -149,7 +150,7 @@ export function hostSpectacleFromButton(
   const y = Number.isFinite(ay) ? ay : (civ?.capital?.y ?? 0);
   const res = triggerSpectacle(ctx, civId, kind, x, y);
   if (!res.ok) return { ok: false, message: res.reason };
-  return { ok: true, message: `${EVENT_KIND_INFO[kind].icon} ${res.event.title} is on (${SPECTACLE_COST[kind as SpectacleKind]} gold).` };
+  return { ok: true, message: `${EVENT_KIND_INFO[kind].icon} ${res.event.title} is on (${SPECTACLE_COST[kind]} gold).` };
 }
 
 /**
@@ -246,7 +247,7 @@ export function renderEvents(
  */
 export function venueEventDetailHtml(ev: CityEvent | undefined, venue: EventSurgeVenue | undefined): string {
   if (ev && ev.phase !== 'done') {
-    const info = EVENT_KIND_INFO[ev.kind];
+    const info = eventInfoOf(ev);
     const issues = ev.issues
       .slice(0, 3)
       .map((i) => `<div class="insp-k event-insp-issue">⚠️ ${esc(i.title)}. ${esc(i.fix)}</div>`)

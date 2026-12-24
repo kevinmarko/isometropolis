@@ -515,6 +515,19 @@ export const DISTRICT_FREE_TYPES = new Set<M2BuildingStructureType>([
   'fire_station',
   'police_station',
   'train_station',
+  'academy',
+  'university',
+  'jazz_club',
+  'izakaya_alley',
+  'rooftop_bar',
+  'karaoke_tower',
+  'pool_hall',
+  'card_room',
+  'nightclub',
+  'gay_bar',
+  'loft_apartments',
+  'gallery_loft',
+  'craft_market',
 ]);
 
 function variesByDistrict(st: M2BuildingStructureType): boolean {
@@ -842,6 +855,7 @@ export const STRUCTURE_COVERAGE: Record<StructureType, StructureRenderLayer> = {
   neon_casino: 'building',
   pool_hall: 'building',
   card_room: 'building',
+  gay_bar: 'building',
   // Diverse commercial & specialty industrial businesses
   bistro: 'building',
   grocer: 'building',
@@ -863,6 +877,7 @@ export const STRUCTURE_COVERAGE: Record<StructureType, StructureRenderLayer> = {
   auto_plant: 'building',
   // Parks, resorts, zoo & modular theme park attractions
   campsite: 'building',
+  naturist_camp: 'building',
   beach_resort: 'building',
   zoo: 'building',
   theme_park_gate: 'building',

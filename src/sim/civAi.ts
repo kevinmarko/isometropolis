@@ -3508,6 +3508,7 @@ const UPGRADABLE_STRUCTURES: ReadonlySet<StructureType> = new Set([
   'jazz_club',
   'pool_hall',
   'card_room',
+  'gay_bar',
   'rooftop_bar',
   'karaoke_tower',
   'loft_apartments',
@@ -4279,7 +4280,7 @@ export function accumulateStructureCount(ctx: WorldContext, c: CivStructureCount
   else if (t.structure === 'park') {
     c.parks++;
     if (spec === 'tourism_leisure') c.tourismGoldBonus += 0.6 * (1 + (lotAreaRatio('park', mw, mh) - 1) * 0.65);
-  } else if (t.structure === 'campsite') {
+  } else if (t.structure === 'campsite' || t.structure === 'naturist_camp') {
     c.parks++;
     c.campsites++;
     c.leisureGoldBonus += 1.4 * yieldWt;
@@ -5111,6 +5112,7 @@ function evaluateTileUpgradeFactors(
           s.structure === 'shrine' ||
           s.structure === 'park' ||
           s.structure === 'campsite' ||
+          s.structure === 'naturist_camp' ||
           s.structure === 'beach_resort' ||
           s.structure === 'zoo' ||
           s.structure === 'theme_park_gate' ||

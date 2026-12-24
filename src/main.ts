@@ -26,7 +26,7 @@ import { stampStructure } from './sim/stampStructure.ts'; // [feat-living-waterf
 import { stampCleanTechDemo } from './sim/cleanTech/demo.ts';
 import { computeAirportTier } from './sim/aviation.ts';
 // [/feat-aviation]
-import type { AdaptiveReuseChoice, CityEventKind, CivicSpectacleKind, CustomCoasterDesign, DisasterResponseChoice, PlacementSynergy, Season, TelegraphedDisasterKind, ThemeParkMiniGameData, UnitAgent } from './types.ts';
+import type { AdaptiveReuseChoice, CityEventKind, CivicSpectacleKind, CustomCoasterDesign, DisasterResponseChoice, PlacementSynergy, Season, SpectacleKindId, TelegraphedDisasterKind, ThemeParkMiniGameData, UnitAgent } from './types.ts';
 import { compositeTiltShift, effectivePhotoViewYaw, formatPhotoSunTime } from './ui/photoPostcard.ts';
 import { evaluatePlacementSynergy } from './sim/placementSynergy.ts';
 import {
@@ -6481,7 +6481,7 @@ if (typeof window !== 'undefined' && (window.location.hostname === '127.0.0.1' |
     },
     // [feat-living-waterfronts]
     /** Starts a regatta, drone show, parade or harbor fireworks around (x, y); returns `{ ok, event | reason }` (sim/spectacles.ts). */
-    triggerSpectacle: (kind: CityEventKind, x: number, y: number) => {
+    triggerSpectacle: (kind: SpectacleKindId, x: number, y: number) => {
       settleWorldTick();
       return triggerSpectacle(state, state.chosenCivId, kind, x, y);
     },

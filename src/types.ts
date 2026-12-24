@@ -409,7 +409,9 @@ export type StructureType =
   | 'public_bathhouse'
   | 'botanical_conservatory'
   // [/feat-endgame-and-building-packs]
-  ;
+  // Pride & naturist wave (appended; see PACKED_STRUCTURES)
+  | 'gay_bar'
+  | 'naturist_camp';
 
 export type ToolId =
   | 'inspect'
@@ -564,6 +566,7 @@ export type ToolId =
   | 'civ_neon_casino'
   | 'civ_pool_hall'
   | 'civ_card_room'
+  | 'civ_gay_bar'
   | 'civ_arena'
   | 'civ_art_museum'
   | 'civ_natural_history_museum'
@@ -585,6 +588,7 @@ export type ToolId =
   | 'civ_pharma_lab'
   | 'civ_auto_plant'
   | 'civ_campsite'
+  | 'civ_naturist_camp'
   | 'civ_beach_resort'
   | 'civ_zoo'
   | 'civ_theme_park_gate'
@@ -2444,7 +2448,7 @@ export interface SpectacleRefund {
 
 export type ResourceTradePolicy = 'export' | 'balanced' | 'reserve';
 
-export type SpectacleKindId = 'parade' | 'harbor_fireworks' | 'regatta' | 'drone_show';
+export type SpectacleKindId = 'parade' | 'pride_parade' | 'harbor_fireworks' | 'regatta' | 'drone_show';
 
 export interface SpectacleAfterglow {
   kind: SpectacleKindId;
@@ -3308,6 +3312,11 @@ export interface CityEvent {
   // [feat-living-waterfronts]
   /** Regatta only: the water-tile waypoints the sailboats race through, in order (transient, not saved). */
   course?: Coord[];
+  /**
+   * Parade only: what the parade celebrates. A Pride parade is an ordinary parade to the traffic, crowd and safety
+   * rules; it has its own look, name, cost and payoff (transient, not saved).
+   */
+  theme?: 'pride';
   /** What started the event: the scheduler (`auto`), the player's button (`player`) or the seasonal calendar (`season`). */
   trigger?: 'auto' | 'player' | 'season';
   /** Regatta only: index of the winning boat, fixed when the regatta is created (the race is drawn to match). */

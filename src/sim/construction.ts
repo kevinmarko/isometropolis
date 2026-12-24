@@ -79,6 +79,7 @@ const INSTANT_STRUCTURES = new Set<StructureType>([
   'bike_share_dock',
   'park',
   'campsite',
+  'naturist_camp',
   'theme_plaza',
 ]);
 
@@ -139,6 +140,7 @@ const MEDIUM_STRUCTURES = new Set<StructureType>([
   'cabaret_theater',
   'night_market',
   'jazz_club',
+  'gay_bar',
   'showroom',
   'business_park',
   'data_center',

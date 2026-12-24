@@ -2011,6 +2011,7 @@ export class HudView {
       ['civ_neon_casino', 'neon_casino'],
       ['civ_pool_hall', 'pool_hall'],
       ['civ_card_room', 'card_room'],
+      ['civ_gay_bar', 'gay_bar'],
       ['civ_lighthouse', 'lighthouse'],
       ['civ_cathedral', 'cathedral'],
       ['civ_observation_tower', 'observation_tower'],
