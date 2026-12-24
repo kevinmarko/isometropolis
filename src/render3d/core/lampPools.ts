@@ -105,6 +105,7 @@ const CIVIC_LANDMARK_LAMP_STRUCTS = new Set<string>([
   'sovereign_monument',
   'commemorative_plaza',
   'fishing_wharf',
+  'hydro_dam',
   'transit_portal',
 ]);
 

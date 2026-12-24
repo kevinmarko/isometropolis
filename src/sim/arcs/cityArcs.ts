@@ -370,6 +370,7 @@ const CLEAN_POWER_STRUCTURES: ReadonlySet<StructureType> = new Set([
   'heliostat_tower',
   'nuclear_plant',
   'flood_dam',
+  'hydro_dam',
   'eco_arcology',
   'solar_colossus',
 ]);
@@ -388,6 +389,7 @@ const NOMINAL_POWER_MW: Readonly<Partial<Record<StructureType, number>>> = {
   heliostat_tower: 1400,
   nuclear_plant: 3200,
   flood_dam: 400,
+  hydro_dam: 950,
   eco_arcology: 250,
   solar_colossus: 1200,
   power_plant: 450,

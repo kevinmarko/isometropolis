@@ -88,6 +88,7 @@ import {
 } from '../regionalMegaprojects.ts';
 import { cloneDraftPlan, sanitizeDraftPlan } from '../draftPlan.ts';
 import { computeMaxFaith } from '../milestones.ts';
+import { recomputeAllHydroReservoirs } from '../hydro.ts';
 import type {
   AerialLineKind,
   BridgeKind,
@@ -1190,6 +1191,7 @@ export function applyWorldSnapshotBody(
   hooks.setEntityIdCounter(maxId);
 
   recalculateTerritories(world);
+  recomputeAllHydroReservoirs(world);
   if (!skipCityEval) {
     evaluateCitySystems(world);
   }

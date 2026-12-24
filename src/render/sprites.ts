@@ -1094,6 +1094,7 @@ export function resolvePreviewStructure(state: WorldState, tool: ToolId, t: Tile
   if (tool === 'civ_nuclear_plant') return 'nuclear_plant';
   if (tool === 'civ_offshore_wind') return 'offshore_wind';
   if (tool === 'civ_heliostat_tower') return 'heliostat_tower';
+  if (tool === 'civ_hydro_dam') return 'hydro_dam';
   if (tool === 'civ_battery_park') return 'battery_park';
   if (tool === 'civ_eco_arcology') return 'eco_arcology';
   if (tool === 'civ_water_well') return 'water_well';

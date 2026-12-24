@@ -193,6 +193,12 @@ export function tileSig(t: Tile): number {
   if (t.structure === 'homeless_shelter' || t.structure === 'crematorium') {
     h = (Math.imul(h, 31) + (t.watered === false ? 0 : 1)) | 0;
   }
+  // [feat-hydro-dam] Quantized upland reservoir depth bucket so impounding/draining redraws chunks cleanly.
+  const resDepthBucket =
+    typeof t.reservoirDepth === 'number' && t.reservoirDepth > 0
+      ? Math.min(255, Math.max(1, Math.round(t.reservoirDepth * 20)))
+      : 0;
+  h = (Math.imul(h, 31) + resDepthBucket) | 0;
   h = (Math.imul(h, 31) + ((t.bridgeGroupId ?? -1) | 0)) | 0;
   h = (Math.imul(h, 31) + ((t.ownerCivId ?? -1) | 0)) | 0;
   return h;

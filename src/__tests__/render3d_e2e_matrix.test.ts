@@ -262,6 +262,7 @@ const STRUCTURE_EXHAUSTIVE: Record<StructureType, true> = {
   fishing_wharf: true,
   cannery: true,
   commemorative_plaza: true,
+  hydro_dam: true,
 };
 
 const ALL_STRUCTURES = Object.keys(STRUCTURE_EXHAUSTIVE) as StructureType[];
@@ -801,9 +802,9 @@ beforeAll(() => {
 // ---------------------------------------------------------------------------
 
 describe('Tier 1 — StructureType × 186 Exhaustive 3D Partition & Multi-Tile Ownership', () => {
-  it('enforces exact 195 StructureType values and emits 0 non-terrain verts for "none"', () => {
-    expect(ALL_STRUCTURES).toHaveLength(195); // +3 [feat-phase3-buildings] (fishing_wharf, cannery, commemorative_plaza)
-    expect(NON_NONE_STRUCTURES).toHaveLength(194);
+  it('enforces exact 196 StructureType values and emits 0 non-terrain verts for "none"', () => {
+    expect(ALL_STRUCTURES).toHaveLength(196); // +1 [feat-hydro-dam] (hydro_dam)
+    expect(NON_NONE_STRUCTURES).toHaveLength(195);
 
     const world = createIsolatedWorld();
     clearMap(world, 'sand', 1);
