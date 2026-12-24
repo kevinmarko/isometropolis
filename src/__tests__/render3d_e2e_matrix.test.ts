@@ -260,6 +260,28 @@ const STRUCTURE_EXHAUSTIVE: Record<StructureType, true> = {
   crematorium: true,
   homeless_shelter: true,
   mayors_statue: true,
+  neighborhood_clinic: true,
+  medical_research_center: true,
+  emergency_ops_center: true,
+  fire_aviation_base: true,
+  police_hq: true,
+  ski_resort: true,
+  thermal_spa: true,
+  hilltop_observatory: true,
+  broadcast_tower: true,
+  embassy: true,
+  convention_center: true,
+  vineyard: true,
+  orchard: true,
+  fishery_cannery: true,
+  vertical_farm: true,
+  desalination_plant: true,
+  tidal_surge_barrier: true,
+  fusion_reactor: true,
+  cinema: true,
+  aquatics_center: true,
+  public_bathhouse: true,
+  botanical_conservatory: true,
 };
 
 const ALL_STRUCTURES = Object.keys(STRUCTURE_EXHAUSTIVE) as StructureType[];
@@ -799,9 +821,9 @@ beforeAll(() => {
 // ---------------------------------------------------------------------------
 
 describe('Tier 1 — StructureType × 186 Exhaustive 3D Partition & Multi-Tile Ownership', () => {
-  it('enforces exact 192 StructureType values and emits 0 non-terrain verts for "none"', () => {
-    expect(ALL_STRUCTURES).toHaveLength(193); // +2 [feat-pride] (gay_bar, naturist_camp), +1 [feat-city-sim-wave2] (mayors_statue), +1 (high_school)
-    expect(NON_NONE_STRUCTURES).toHaveLength(192);
+  it('enforces exact 214 non-empty StructureType values and emits 0 non-terrain verts for "none"', () => {
+    expect(ALL_STRUCTURES).toHaveLength(215); // +22 [feat-endgame-and-building-packs], +2 [feat-pride] (gay_bar, naturist_camp)
+    expect(NON_NONE_STRUCTURES).toHaveLength(214);
 
     const world = createIsolatedWorld();
     clearMap(world, 'sand', 1);

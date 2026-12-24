@@ -258,15 +258,21 @@ describe('the yearly Pride parade', () => {
 
   it('a calendar with very short Summers does not hold one every few minutes', () => {
     const w = town([{ x: 74, y: 57 }]);
-    let n = 0;
+    // Counted by event, because a parade can outlast several of these 12-tick years.
+    const seen = new Set<number>();
     for (let y = 0; y < 20; y++) {
       for (const s of ['Spring', 'Summer', 'Autumn', 'Winter'] as const) {
         w.season = s;
-        n += parades(w, 3).filter((k) => k === 'pride_parade').length > 0 && s === 'Summer' ? 1 : 0;
+        for (let i = 0; i < 3; i++) {
+          w.totalTicks++;
+          stepEventsTick(w);
+          for (const e of running(w)) if (spectacleIdOf(e) === 'pride_parade') seen.add(e.id);
+        }
       }
     }
-    expect(n).toBeGreaterThan(0);
-    expect(n).toBeLessThanOrEqual(8);
+    expect(seen.size).toBeGreaterThan(0);
+    // 240 ticks with at least 70 between two of them.
+    expect(seen.size).toBeLessThanOrEqual(4);
   });
 
   it('a city without a gay bar, or in another season, holds the plain parade', () => {

@@ -259,7 +259,7 @@ export class WaterTaxis3D {
       const yaw = Math.atan2(tr.hx, tr.hz);
       const isGondola = this.usesGondolaLook(state, u);
       if (isGondola && severeStorm) continue;
-      const rowPhase = timeSec * (tr.speed > 0.05 ? 3.8 : 1.1) + u.id * 1.7;
+      const rowPhase = timeSec * (tr.speed > 0.05 ? 2.2 : 0.8) + u.id * 1.7;
       const hullPitch = isGondola ? Math.sin(rowPhase) * (tr.speed > 0.05 ? 0.04 : 0.01) : 0;
       this._pos.set(u.x, waterY + bob, u.y);
       this._euler.set(hullPitch, yaw, 0, 'YXZ');

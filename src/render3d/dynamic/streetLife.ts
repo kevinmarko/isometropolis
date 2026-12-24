@@ -1520,8 +1520,8 @@ export class StreetLife3D {
           routeKey: route.key,
           s: clamp((0.15 + seed * 0.7) * route.spline.totalLen, 0.2, Math.max(0.2, route.spline.totalLen - 0.2)),
           dir,
-          speed: 0.42,
-          maxSpeed: 0.38 + seed * 0.12,
+          speed: 0.22,
+          maxSpeed: 0.20 + seed * 0.06,
           seed,
         });
       }
@@ -1542,8 +1542,8 @@ export class StreetLife3D {
           routeKey: route.key,
           s: clamp((0.2 + seed * 0.6) * route.spline.totalLen, 0.2, Math.max(0.2, route.spline.totalLen - 0.2)),
           dir,
-          speed: 0.32,
-          maxSpeed: 0.28 + seed * 0.10,
+          speed: 0.16,
+          maxSpeed: 0.15 + seed * 0.05,
           seed,
         });
       }

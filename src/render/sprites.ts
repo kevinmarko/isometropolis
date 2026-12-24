@@ -418,6 +418,16 @@ export function drawOverlayTint(
     if (t.plagueTimer > 0) fill = 'rgba(220, 38, 38, 0.72)';
     else if (
       t.structure === 'hospital' ||
+      t.structure === 'neighborhood_clinic' ||
+      t.structure === 'medical_research_center' ||
+      t.structure === 'emergency_ops_center' ||
+      t.structure === 'fire_aviation_base' ||
+      t.structure === 'police_hq' ||
+      t.structure === 'broadcast_tower' ||
+      t.structure === 'embassy' ||
+      t.structure === 'aquatics_center' ||
+      t.structure === 'public_bathhouse' ||
+      t.structure === 'botanical_conservatory' ||
       t.structure === 'granary' ||
       t.structure === 'cemetery' ||
       t.structure === 'crematorium' ||
@@ -991,6 +1001,28 @@ export function resolvePreviewStructure(state: WorldState, tool: ToolId, t: Tile
   if (tool === 'civ_aqueduct') return 'aqueduct';
   if (tool === 'civ_granary') return 'granary';
   if (tool === 'civ_hospital') return 'hospital';
+  if (tool === 'civ_neighborhood_clinic') return 'neighborhood_clinic';
+  if (tool === 'civ_medical_research_center') return 'medical_research_center';
+  if (tool === 'civ_emergency_ops_center') return 'emergency_ops_center';
+  if (tool === 'civ_fire_aviation_base') return 'fire_aviation_base';
+  if (tool === 'civ_police_hq') return 'police_hq';
+  if (tool === 'civ_ski_resort') return 'ski_resort';
+  if (tool === 'civ_thermal_spa') return 'thermal_spa';
+  if (tool === 'civ_hilltop_observatory') return 'hilltop_observatory';
+  if (tool === 'civ_broadcast_tower') return 'broadcast_tower';
+  if (tool === 'civ_embassy') return 'embassy';
+  if (tool === 'civ_convention_center') return 'convention_center';
+  if (tool === 'civ_vineyard') return 'vineyard';
+  if (tool === 'civ_orchard') return 'orchard';
+  if (tool === 'civ_fishery_cannery') return 'fishery_cannery';
+  if (tool === 'civ_vertical_farm') return 'vertical_farm';
+  if (tool === 'civ_desalination_plant') return 'desalination_plant';
+  if (tool === 'civ_tidal_surge_barrier') return 'tidal_surge_barrier';
+  if (tool === 'civ_fusion_reactor') return 'fusion_reactor';
+  if (tool === 'civ_cinema') return 'cinema';
+  if (tool === 'civ_aquatics_center') return 'aquatics_center';
+  if (tool === 'civ_public_bathhouse') return 'public_bathhouse';
+  if (tool === 'civ_botanical_conservatory') return 'botanical_conservatory';
   if (tool === 'civ_cemetery') return 'cemetery';
   if (tool === 'civ_crematorium') return 'crematorium';
   if (tool === 'civ_homeless_shelter') return 'homeless_shelter';

@@ -19,6 +19,7 @@ export const WATER_CFG = {
   wellPollutionLimit: 40,
   pumpResidents: 2500,
   treatmentResidents: 6000,
+  desalinationResidents: 11000,
   towerSeedRadius: 6,
   sourceSeedRadius: 4,
   /** Each tower adds this much to supply (pressure buffer), up to `towerBufferCapPct`. */
@@ -65,6 +66,8 @@ export function waterSourceResidents(ctx: WorldContext, _civ: Civilization | nul
     }
     case 'water_treatment':
       return WATER_CFG.treatmentResidents; // ignores contamination
+    case 'desalination_plant':
+      return WATER_CFG.desalinationResidents; // reverse-osmosis coastal supply, immune to river contam
     case 'water_tower':
       return 0; // pressure buffer only
     default:
@@ -79,7 +82,8 @@ export function isPumpContaminated(ctx: WorldContext, t: Tile): boolean {
 
 /** Radius (tiles) a water source spreads `watered` over in the seeding BFS. */
 export function waterSourceSeedRadius(st: Tile['structure']): number {
-  return st === 'water_tower' ? WATER_CFG.towerSeedRadius : WATER_CFG.sourceSeedRadius;
+  if (st === 'water_tower' || st === 'desalination_plant') return WATER_CFG.towerSeedRadius;
+  return WATER_CFG.sourceSeedRadius;
 }
 
 /** Pressure buffer (percent added to water supply) of `n` finished water towers. */

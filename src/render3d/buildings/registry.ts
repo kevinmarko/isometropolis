@@ -30,6 +30,9 @@ import { WAR_MEMORIAL_BUILDERS, type WarMemorialStructureType } from './warMemor
 import { OIL_BUILDERS, type OilStructureType } from './oilBuildings.ts'; // [feat-resource-deposits-oil]
 import { COAL_BUILDERS, type CoalStructureType } from './coalBuildings.ts';
 import { HUNTING_BUILDERS, type HuntingStructureType } from './huntingBuildings.ts'; // [feat-resource-deposits-fish-game]
+import { EMERGENCY_HEALTH_BUILDERS, type EmergencyHealthStructureType } from './emergencyHealthBuildings.ts';
+import { ALPINE_EXPO_BUILDERS, type AlpineExpoStructureType } from './alpineExpoBuildings.ts';
+import { AGRI_COASTAL_CULTURE_BUILDERS, type AgriCoastalCultureStructureType } from './agriCoastalCultureBuildings.ts';
 import { lotDistrict, VisualDistrict } from './districtStyle.ts';
 import {
   buildCorrugatedShed,
@@ -136,7 +139,10 @@ export type M2BuildingStructureType =
   | WarMemorialStructureType // [feat-war-economy]
   | OilStructureType // [feat-resource-deposits-oil]
   | CoalStructureType
-  | HuntingStructureType; // [feat-resource-deposits-fish-game]
+  | HuntingStructureType // [feat-resource-deposits-fish-game]
+  | EmergencyHealthStructureType
+  | AlpineExpoStructureType
+  | AgriCoastalCultureStructureType;
 
 const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...MODULAR_BUILDERS,
@@ -161,6 +167,9 @@ const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...OIL_BUILDERS, // [feat-resource-deposits-oil]
   ...COAL_BUILDERS,
   ...HUNTING_BUILDERS, // [feat-resource-deposits-fish-game]
+  ...EMERGENCY_HEALTH_BUILDERS,
+  ...ALPINE_EXPO_BUILDERS,
+  ...AGRI_COASTAL_CULTURE_BUILDERS,
 };
 
 /**
@@ -917,6 +926,31 @@ export const STRUCTURE_COVERAGE: Record<StructureType, StructureRenderLayer> = {
   arcade_pier: 'building',
   marina_berth: 'building',
   yacht_club: 'building',
+  // Healthcare & Emergency Services Pack
+  neighborhood_clinic: 'building',
+  medical_research_center: 'building',
+  emergency_ops_center: 'building',
+  fire_aviation_base: 'building',
+  police_hq: 'building',
+  // Alpine, Mountain & Winter + Civic Media, Diplomacy & Expo Packs
+  ski_resort: 'building',
+  thermal_spa: 'building',
+  hilltop_observatory: 'building',
+  broadcast_tower: 'building',
+  embassy: 'building',
+  convention_center: 'building',
+  // Countryside Agriculture, Age III Late-Game & Everyday Community Packs
+  vineyard: 'building',
+  orchard: 'building',
+  fishery_cannery: 'building',
+  vertical_farm: 'building',
+  desalination_plant: 'building',
+  tidal_surge_barrier: 'building',
+  fusion_reactor: 'building',
+  cinema: 'building',
+  aquatics_center: 'building',
+  public_bathhouse: 'building',
+  botanical_conservatory: 'building',
 };
 
 export function assertStructureCoverage(): {

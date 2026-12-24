@@ -49,16 +49,16 @@ import { venueClassOf, type VenueClass } from './venueTypes.ts';
 import { isVacant } from './vacancy.ts';
 
 /** Real seconds a finished event stays in `ctx.events` so the renderer can fade lights and crowds. */
-export const EVENT_DONE_LINGER_SEC = 4;
-/** Ticks of each phase (the live phase depends on the kind). */
-export const ANNOUNCE_TICKS = 2;
-export const ARRIVE_TICKS = 2;
-export const EGRESS_TICKS = 2;
+export const EVENT_DONE_LINGER_SEC = 8;
+/** Ticks of each phase (the live phase depends on the kind) — tuned for ~2.5-3.2 minute events at 1x speed (1.35s/tick). */
+export const ANNOUNCE_TICKS = 18;
+export const ARRIVE_TICKS = 22;
+export const EGRESS_TICKS = 18;
 /** Most big events (announced to egress) at once. */
 export const MAX_BIG_EVENTS = 2;
 /** Ticks between two events at one venue: this plus up to `COOLDOWN_SPREAD` more. */
-export const VENUE_COOLDOWN_TICKS = 18;
-const COOLDOWN_SPREAD = 14;
+export const VENUE_COOLDOWN_TICKS = 64;
+const COOLDOWN_SPREAD = 32;
 /** Parades need a route of this many connected road tiles, up to the max. */
 export const PARADE_MIN_ROUTE = 12;
 export const PARADE_MAX_ROUTE = 30;
@@ -245,16 +245,18 @@ export function assessVenueAccess(
       if (d <= 4) roadTiles += roadWeight(t);
       if (st === 'none') {
         if (d <= 5 && t.hasBusStop) busStops++;
+        if (d <= 7 && t.hasSubwayStation) stations++;
         continue;
       }
       if (d <= 5 && t.hasBusStop) busStops++;
+      if (d <= 7 && t.hasSubwayStation) stations++;
       if (t.buildProgress < 80) continue;
       if (st === 'road' || st === 'bridge') continue;
       if (!isMultiTilePrimary(t)) continue;
       if (st === 'parking_garage' && d <= 6) garages++;
       else if ((st === 'metro_station' || st === 'train_station') && d <= 7) stations++;
       else if (st === 'transit_depot' && d <= 7) depots++;
-      else if ((st === 'hospital' || st === 'clinic') && d <= ACCESS_RADIUS) hospitalNear = true;
+      else if ((st === 'hospital' || st === 'neighborhood_clinic' || st === 'medical_research_center') && d <= ACCESS_RADIUS) hospitalNear = true;
       else if (d <= 5 && getStructureZoneCategory(t.structure) === 'residential') homes++;
     }
   }
@@ -308,7 +310,34 @@ function protectionAt(ctx: WorldContext, x: number, y: number): VenueProtection 
 // ---------------------------------------------------------------------------------------------------------------------
 
 export function liveTicksFor(kind: CityEventKind): number {
-  return kind === 'exhibition' || kind === 'harbor_fireworks' || kind === 'regatta' || kind === 'drone_show' ? 5 : kind === 'parade' ? 6 : 3;
+  return kind === 'exhibition' || kind === 'harbor_fireworks' || kind === 'regatta' || kind === 'drone_show'
+    ? 68
+    : kind === 'parade'
+      ? 76
+      : 52;
+}
+
+/** Human-readable sub-beat label for multi-stage progress inside a multi-minute city event or spectacle. */
+export function eventStageBeatLabel(ev: Pick<CityEvent, 'kind' | 'phase' | 'phaseProgress'>): string {
+  if (ev.phase !== 'live') return EVENT_PHASE_LABEL[ev.phase];
+  const p = clamp(ev.phaseProgress ?? 0, 0, 0.999);
+  const seg = Math.floor(p * 3);
+  if (ev.kind === 'football_game' || ev.kind === 'soccer_match') {
+    return seg === 0 ? 'Live · Opening Half' : seg === 1 ? 'Live · Halftime Show' : 'Live · Championship Finish';
+  }
+  if (ev.kind === 'concert') {
+    return seg === 0 ? 'Live · Opening Act' : seg === 1 ? 'Live · Headliner Set' : 'Live · Grand Encore';
+  }
+  if (ev.kind === 'parade') {
+    return seg === 0 ? 'Live · Vanguard Procession' : seg === 1 ? 'Live · Brass & Civic Floats' : 'Live · Finale Cavalcade';
+  }
+  if (ev.kind === 'regatta') {
+    return seg === 0 ? 'Live · Starting Horn' : seg === 1 ? 'Live · Mid-Course Tack' : 'Live · Harbor Final Sprint';
+  }
+  if (ev.kind === 'drone_show' || ev.kind === 'harbor_fireworks') {
+    return seg === 0 ? 'Live · Opening Volley' : seg === 1 ? 'Live · Aerial Tableau' : 'Live · Sky-Filling Finale';
+  }
+  return seg === 0 ? 'Live · Vernissage Opening' : seg === 1 ? 'Live · Curator Showcase' : 'Live · Closing Gallery';
 }
 
 /** What kind of event a venue hosts this time (stadiums mostly play sports, arenas lean towards concerts). */
@@ -1211,11 +1240,9 @@ function advanceTransient(ctx: WorldContext, ev: CityEvent): void {
         ? ARRIVE_TICKS
         : next === 'live'
           ? ev.kind === 'parade'
-            ? Math.max(4, Math.ceil((ev.route?.length ?? 12) / 3) + 2)
+            ? Math.max(liveTicksFor('parade'), Math.ceil((ev.route?.length ?? 12) * 2.5) + 18)
             : liveTicksFor(ev.kind)
-          : ev.kind === 'parade' || ev.kind === 'exhibition' || isSpectacleKind(ev.kind)
-            ? 2
-            : EGRESS_TICKS;
+          : EGRESS_TICKS;
     ev.phaseTicksLeft = len;
     ev.phaseTicksTotal = len;
   }

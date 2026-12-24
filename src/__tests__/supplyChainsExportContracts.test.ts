@@ -160,7 +160,7 @@ describe('Supply Chains, Specialized Industry & Export Contracts', () => {
       stateTimer: 0,
     });
 
-    stepUnitsRealtime(w, 0.5);
+    stepUnitsRealtime(w, 2.0);
     expect(truck.hp).toBeGreaterThan(0);
     expect(civ.gold).toBeGreaterThan(startGold);
     expect(civ.supplyProfits!.steel_auto).toBeGreaterThan(0);
@@ -177,7 +177,7 @@ describe('Supply Chains, Specialized Industry & Export Contracts', () => {
     truck.homeX = 20;
     truck.homeY = 22;
     truck.cachedPath = undefined;
-    stepUnitsRealtime(w, 0.5);
+    stepUnitsRealtime(w, 2.0);
     expect(steelOffer.status).toBe('completed');
     expect(civ.supplyProfits!.exportEarnings).toBeGreaterThanOrEqual(steelOffer.rewardGold);
   });

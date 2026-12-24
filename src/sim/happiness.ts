@@ -176,6 +176,14 @@ const VENUE_KINDS: Readonly<Record<string, VenueKind>> = {
   taproom: { need: 'fun', capacity: 320, radius: 10, name: 'taproom' },
   cocktail_bar: { need: 'fun', capacity: 320, radius: 10, name: 'cocktail lounge' },
   bistro: { need: 'fun', capacity: 240, radius: 9, name: 'bistro' },
+  cinema: { need: 'fun', capacity: 520, radius: 12, name: 'cinema multiplex' },
+  aquatics_center: { need: 'fun', capacity: 1250, radius: 16, name: 'aquatics center' },
+  public_bathhouse: { need: 'fun', capacity: 480, radius: 11, name: 'public bathhouse' },
+  botanical_conservatory: { need: 'culture', capacity: 1100, radius: 15, name: 'botanical conservatory' },
+  ski_resort: { need: 'fun', capacity: 1600, radius: 18, name: 'alpine ski resort' },
+  thermal_spa: { need: 'fun', capacity: 900, radius: 14, name: 'thermal hot springs' },
+  hilltop_observatory: { need: 'culture', capacity: 1100, radius: 16, name: 'observatory & planetarium' },
+  convention_center: { need: 'culture', capacity: 1800, radius: 18, name: 'convention & expo center' },
 };
 
 function venueKindOf(structure: string): VenueKind | null {

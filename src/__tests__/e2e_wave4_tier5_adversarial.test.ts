@@ -448,7 +448,7 @@ describe('Wave 4 Tier 5 — White-Box Adversarial Hardening', () => {
     world.totalTicks = 3;
     evaluateCitySystems(world);
     // The stadium's game is announced first (sim/events.ts); the crowd arrives a couple of ticks later.
-    for (let i = 0; i < 12 && !(world.transitLines.find((l) => l.id === bus.id)?.eventSurgeRiders ?? 0); i++) {
+    for (let i = 0; i < 135 && !(world.transitLines.find((l) => l.id === bus.id)?.eventSurgeRiders ?? 0); i++) {
       world.totalTicks++;
       evaluateCitySystems(world);
     }

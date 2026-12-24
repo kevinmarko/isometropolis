@@ -760,8 +760,8 @@ describe('StreetLife3D runtime lifecycle, seasonal vehicles, signals, and repair
     for (let i = 0; i < 55; i++) {
       sl.update(w, 0.05, 0.15 * 8.4, 0, 45, 40, 30, emitter);
     }
-    expect(ewAgent!.speed).toBeGreaterThan(0.4);
-    expect(ewAgent!.s).toBeGreaterThan(sBeforeGreen + 0.8);
+    expect(ewAgent!.speed).toBeGreaterThan(0.18);
+    expect(ewAgent!.s).toBeGreaterThan(sBeforeGreen + 0.35);
 
     // Mild snowless winter: no __wx override, season='Winter', getSnowyWinter() === false -> sweepers & crews, 0 plows
     delete (globalThis as { __wx?: unknown }).__wx;

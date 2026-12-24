@@ -195,8 +195,8 @@ const SCHOLAR_PALETTE = [0x1d4ed8, 0x7a1f2b, 0x1f5131, 0x2b2b33, 0x5b2d7a];
 const PEOPLE_SCALE = 1.18;
 const CHILD_SCALE = 0.64;
 /** Pavement walking cadence (rad/s of the swing sine) at REF_SPEED; scaled with speed so feet don't skate. */
-const BASE_CADENCE = 5.2;
-const REF_SPEED = 0.22;
+const BASE_CADENCE = 3.2;
+const REF_SPEED = 0.11;
 /**
  * The renderer's cullR is the view half-diagonal plus a CHUNK × 1.5 shadow-caster margin (renderer3d.ts).
  * Ambient people need almost none of that margin (tiny shadows, harmless pop-in at the edge), so they
@@ -227,7 +227,7 @@ const THIN_BLEND_2 = 10;
 const SITTER_FULL_R = 14;
 const KEEP_BINS = 1024;
 /** Pace (tiles/s) at which a person drawn away from the sim position at a drawbridge walks back to it. */
-const BRIDGE_CATCH_UP = 2.5;
+const BRIDGE_CATCH_UP = 1.2;
 
 function smoothstep01(t: number): number {
   const c = t < 0 ? 0 : t > 1 ? 1 : t;
@@ -654,7 +654,7 @@ export class PedestrianManager {
       const arch = pickSidewalkArch(tx, ty, salt);
       let spec = makePerson(arch, R);
       if (arch === 'pedestrian' && R(9) < 0.07) spec = makeHandsBusy(R, LOOK_STROLLER);
-      const speed = 0.16 + R(10) * 0.08;
+      const speed = 0.085 + R(10) * 0.045;
       const phase = R(11);
       const base = { ...seg, speed, phase, isRoadSurface: true };
       candidates.push(walkerFrom(spec, 'sidewalk', { ...base, cadence: cadenceFor(speed, 1) }));
@@ -778,7 +778,7 @@ export class PedestrianManager {
           const pStyle = t.plazaStyle ?? 'cobble_plaza';
           for (let k = 0; k < 2; k++) {
             const off = k === 0 ? -0.09 : 0.09;
-            const speed = 0.14 + R(10 + k) * 0.08;
+            const speed = 0.08 + R(10 + k) * 0.045;
             candidates.push(
               walkerFrom(makePerson(k === 0 ? 'pedestrian' : 'commuter', (s) => R(20 + k * 10 + s)), 'plaza_line', {
                 ax: x + 0.18,
@@ -796,7 +796,7 @@ export class PedestrianManager {
           if (pStyle === 'night_market_street' || pStyle === 'cafe_promenade') {
             const extraEvening = pStyle === 'night_market_street' ? 3 : 2;
             for (let k = 0; k < extraEvening; k++) {
-              const speed = 0.12 + R(60 + k) * 0.07;
+              const speed = 0.07 + R(60 + k) * 0.04;
               queue.push(
                 walkerFrom(
                   makePerson('pedestrian', (s) => R(120 + k * 14 + s), pickFrom([LOOK_CASUAL, LOOK_HAT, LOOK_BAG], R(135 + k))),
@@ -825,7 +825,7 @@ export class PedestrianManager {
                 ax: pxCenter,
                 az: pzCenter,
                 radius: 0.045,
-                speed: 0.12,
+                speed: 0.07,
                 phase: R(185),
                 isRoadSurface: true,
                 cadence: 1.5,
@@ -878,7 +878,7 @@ export class PedestrianManager {
           this.addSightseeingTourists(tiles, t, x, y, visitorsTotal, R, candidates);
         } else if (st === 'quay' || st === 'ferry_terminal' || st === 'grand_central' || st === 'train_station') {
           const isQuay = st === 'quay' || st === 'ferry_terminal';
-          const speed = 0.14 + R(1) * 0.07;
+          const speed = 0.08 + R(1) * 0.04;
           let spec = makePerson(isQuay ? 'pedestrian' : 'commuter', R);
           if (isQuay && R(5) < 0.2) spec = makeHandsBusy(R, LOOK_DOG);
           candidates.push(
@@ -1406,7 +1406,7 @@ export class PedestrianManager {
     if (t.structure === 'theme_park_gate') {
       // Main Street crowd parading toward the Fairytale Castle gate
       for (let i = 0; i < 4; i++) {
-        const speed = 0.13 + R(300 + i) * 0.05;
+        const speed = 0.075 + R(300 + i) * 0.03;
         const uLine = (-0.16 + i * 0.11) * hu;
         out.push(
           walkerFrom(makePerson('pedestrian', (s) => R(310 + i * 19 + s), pickFrom([LOOK_CASUAL, LOOK_HAT, LOOK_BACKPACK], R(315 + i))), 'plaza_line', {
@@ -1429,7 +1429,7 @@ export class PedestrianManager {
       const sc = Math.min(hu, hv) / 1.5;
       // Spectators circling outer carousel ring (beyond cR = 0.62*sc) & visiting booths
       for (let i = 0; i < 2; i++) {
-        const speed = 0.12 + R(400 + i) * 0.05;
+        const speed = 0.07 + R(400 + i) * 0.03;
         out.push(
           walkerFrom(makePerson('pedestrian', (s) => R(410 + i * 17 + s)), 'park_orbit', {
             ax: cx,
@@ -1450,7 +1450,7 @@ export class PedestrianManager {
     if (t.structure === 'water_park') {
       const sc = Math.min(hu, hv) / 2.0;
       for (let i = 0; i < 3; i++) {
-        const speed = 0.12 + R(500 + i) * 0.04;
+        const speed = 0.07 + R(500 + i) * 0.025;
         const vLine = (1.56 + i * 0.12) * sc;
         out.push(
           walkerFrom(makePerson('pedestrian', (s) => R(510 + i * 17 + s), pickFrom([LOOK_CASUAL, LOOK_HAT], R(515 + i))), 'plaza_line', {
@@ -1472,7 +1472,7 @@ export class PedestrianManager {
     if (t.structure === 'zoo') {
       const sc = Math.min(hu, hv) / 2.0;
       for (let i = 0; i < 3; i++) {
-        const speed = 0.12 + R(600 + i) * 0.05;
+        const speed = 0.07 + R(600 + i) * 0.03;
         const vLine = (0.35 + i * 0.52) * sc;
         out.push(
           walkerFrom(makePerson('pedestrian', (s) => R(610 + i * 17 + s), pickFrom([LOOK_CASUAL, LOOK_HAT, LOOK_STROLLER], R(615 + i))), 'plaza_line', {
@@ -1493,7 +1493,7 @@ export class PedestrianManager {
     if (t.structure === 'beach_resort') {
       // Strollers along inland cedar boardwalk (-v) and sand shore (+v)
       for (let i = 0; i < 2; i++) {
-        const speed = 0.11 + R(700 + i) * 0.04;
+        const speed = 0.065 + R(700 + i) * 0.025;
         const pv = i === 0 ? -hv * 0.72 : hv * 0.54;
         const yOff = i === 0 ? 0.044 : 0.008;
         out.push(
@@ -1514,7 +1514,7 @@ export class PedestrianManager {
     }
 
     // Campsite fallback: perimeter hikers staying clear of the central campfire
-    const speed = 0.12 + R(800) * 0.05;
+    const speed = 0.07 + R(800) * 0.03;
     out.push(
       walkerFrom(makePerson('pedestrian', (s) => R(810 + s), LOOK_BACKPACK), 'park_orbit', {
         ax: cx,
