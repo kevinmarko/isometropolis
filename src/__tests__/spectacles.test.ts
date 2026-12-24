@@ -866,6 +866,28 @@ describe('the fee for hosting a spectacle', () => {
     expect(loaded.getChosenCiv().gold).toBe(100_000);
   });
 
+  it('a show saved part way refunds less than its fee, so reloading cannot pay for itself', () => {
+    const { world, civId } = makeTown();
+    const civ = world.getChosenCiv();
+    civ.tourism = takes(100);
+    civ.gold = 100_000;
+    expect(triggerSpectacle(world, civId, 'parade', 50, 58).ok).toBe(true);
+    const paid = 100_000 - civ.gold;
+    const show = world.events.find((e) => e.paidGold !== undefined)!;
+    const expected = show.tourismEstimateGold!;
+    expect(expected).toBeGreaterThan(0);
+    const refund = (): number => pendingSpectacleRefunds(world)[0].gold;
+
+    show.phase = 'arriving';
+    expect(refund()).toBe(paid);
+    show.phase = 'live';
+    show.phaseProgress = 0.5;
+    expect(refund()).toBe(paid - Math.round(expected / 2));
+    show.phase = 'egress';
+    expect(refund()).toBe(paid - expected);
+    expect(WorldState.deserialize(world.serialize()).getChosenCiv().gold).toBe(100_000 - expected);
+  });
+
   it('the cooldown survives save and load', () => {
     const { world, civId } = makeTown();
     world.totalTicks = 100;

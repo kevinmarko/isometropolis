@@ -8553,6 +8553,10 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
             ) {
               if (dt.elevation > 0) {
                 dt.structure = 'ruins';
+                // Freshly fallen walls are rubble, not an ancient site with a relic under it.
+                dt.excavated = true;
+                dt.ruinKind = 'collapsed';
+                dt.ruinArtifactSeed = undefined;
                 dt.level = 1;
                 dt.hp = STRUCTURE_DEFS.ruins.maxHp;
                 dt.maxHp = STRUCTURE_DEFS.ruins.maxHp;

@@ -678,15 +678,18 @@ export function normalizeSpectacleHostedTick(raw: unknown): Partial<Record<Spect
 }
 
 /**
- * The player-paid spectacles still under way, with what each cost: written into a save, because city events are not
- * saved and a show that is lost on load must give its gold back.
+ * The player-paid spectacles still under way, with what each gives back: written into a save, because city events are
+ * not saved and a show that is lost on load must return its gold. The visitor money it has already brought in comes off,
+ * or saving part way and reloading would earn that money for free.
  */
 export function pendingSpectacleRefunds(ctx: Pick<WorldContext, 'events'>): SpectacleRefund[] {
   const out: SpectacleRefund[] = [];
   for (const ev of ctx.events ?? []) {
     const id = spectacleIdOf(ev);
     if (ev.trigger !== 'player' || ev.phase === 'done' || id === null) continue;
-    out.push({ civId: ev.civId, gold: ev.paidGold ?? SPECTACLE_COST[id], title: ev.title });
+    const shown = ev.phase === 'egress' ? 1 : ev.phase === 'live' ? ev.phaseProgress : 0;
+    const earned = Math.round((ev.tourismEstimateGold ?? 0) * shown);
+    out.push({ civId: ev.civId, gold: Math.max(0, (ev.paidGold ?? SPECTACLE_COST[id]) - earned), title: ev.title });
   }
   return out;
 }
