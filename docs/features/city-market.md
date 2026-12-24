@@ -3,7 +3,7 @@
 ## What the player sees
 
 - **Jobs matter.** People without work pay less tax and spend less. City Hall > City Budget > "Work, shops and trade" shows how many have a job.
-- **Shops need customers.** All shops together cannot earn more than people and visitors have to spend. Ten empty markets earn little; a busy few earn up to a quarter more than usual.
+- **Shops need customers.** All shops together share what people and visitors have to spend (each keeps at least a fifth of its normal takings). Ten empty markets earn little; a busy few earn up to a quarter more than usual.
 - **Offices, banks and factories need clients and buyers.** Factories sell inside the city, and half as much again outside it when a road, rail or sea link exists.
 - **Businesses need workers.** One that cannot fill its jobs earns less.
 - **Gold buys what the city is short of.** The market tops up wood, stone and food from gold above a safety cushion. The checkbox in the same section switches buying off.
@@ -40,7 +40,10 @@ A real economy is a loop: work pays wages, wages pay taxes and shops, and the ci
 | Surplus food | sold at 0.05; 5 % of the rest spoils each tick |
 
 Food sells for an eighth of its buying price, so nothing can be bought and resold at a profit.
-Everything phases in over 96 ticks (one year) from `civ.cityMarket.startTick`. It has its own clock, so a save that already pays full running costs is eased in too.
+The income, villager and food store rules phase in over 96 ticks (one year); buying with gold works from the first tick. The phase-in counts from `civ.cityMarket.startTick`. That clock is its own, so a save that already pays full running costs is eased in too.
+
+Commuters: people from a neighbouring city who fill jobs here count as staff. Residents who work abroad count as employed for tax and spending.
+The food, wood and stone rates in the top bar include what the market bought, sold and let spoil last tick.
 
 **Player only.** Rivals keep the old income rules (see the plan).
 

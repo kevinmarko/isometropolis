@@ -77,7 +77,7 @@ export function createCityMarket(startTick: number): CityMarket {
   return { startTick, buys: true, spending: 0, shopCapacity: 0, employedPct: 100, bought: { wood: 0, stone: 0, food: 0 }, foodSold: 0, foodSpoiled: 0, goldSpent: 0, goldEarned: 0 };
 }
 
-/** Share of the workforce that has a job, 0..1. A city with nobody of working age counts as fully employed. */
+/** Share of the workforce that has a job, 0..1; count jobs abroad in `jobs`. Nobody of working age counts as full employment. */
 export function employedShare(jobs: number, workforce: number): number {
   return workforce <= 0 ? 1 : clamp(jobs / workforce, 0, 1);
 }
@@ -112,7 +112,8 @@ export function staffedShare(jobs: number, workers: number): number {
 /** Points the Commercial demand bar moves by: up while customers queue, down once shops outnumber them. */
 export function customerPull(m: CityMarket | undefined): number {
   if (!m || m.spending <= 0) return 0;
-  return Math.round(clamp((m.spending / Math.max(1, m.shopCapacity) - 1) * 30, -30, 10));
+  if (m.shopCapacity <= 0) return 10;
+  return Math.round(clamp((m.spending / m.shopCapacity - 1) * 30, -30, 10));
 }
 
 /** Markets the auto-builder should add up to: about 70 % of what customers would pay for (a market sells 2.6 a tick). */
@@ -161,12 +162,14 @@ export interface MarketInputs {
  */
 export function stepCityMarket(ctx: Pick<WorldContext, 'chosenCivId' | 'infiniteMana' | 'totalTicks'>, civ: Civilization, inp: MarketInputs): void {
   const m = civ.cityMarket;
-  if (!m || !usesCityMarket(ctx, civ)) return;
+  if (!m) return;
+  // Cleared first, so a city that switches Infinite Mana on does not keep showing its last purchases.
   m.bought = { wood: 0, stone: 0, food: 0 };
   m.foodSold = 0;
   m.foodSpoiled = 0;
   m.goldSpent = 0;
   m.goldEarned = 0;
+  if (!usesCityMarket(ctx, civ)) return;
   const ramp = marketRamp(ctx, civ);
 
   const over = civ.food - foodStoreCap(civ.population, inp.granaries, inp.warehouses);
@@ -204,6 +207,19 @@ export function normalizeCityMarket(raw: unknown): CityMarket | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
   const r = raw as Partial<Record<keyof CityMarket, unknown>>;
   if (typeof r.startTick !== 'number' || !Number.isFinite(r.startTick)) return undefined;
-  // The rest is last tick's report, refilled by the next tick.
-  return { ...createCityMarket(r.startTick), buys: r.buys !== false };
+  const num = (v: unknown, hi = 1e9): number => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, 0, hi) : 0);
+  const bought = (r.bought && typeof r.bought === 'object' ? r.bought : {}) as Record<string, unknown>;
+  // Last tick's report is kept, so a paused game shows the same budget after a load as before it.
+  return {
+    startTick: r.startTick,
+    buys: r.buys !== false,
+    spending: num(r.spending),
+    shopCapacity: num(r.shopCapacity),
+    employedPct: typeof r.employedPct === 'number' ? num(r.employedPct, 100) : 100,
+    bought: { wood: num(bought.wood), stone: num(bought.stone), food: num(bought.food) },
+    foodSold: num(r.foodSold),
+    foodSpoiled: num(r.foodSpoiled),
+    goldSpent: num(r.goldSpent),
+    goldEarned: num(r.goldEarned),
+  };
 }

@@ -116,13 +116,13 @@ export function goldRateTooltip(
   if (econ.coalSalesGoldPerTick > 0) parts.push(`+${econ.coalSalesGoldPerTick.toFixed(1)}/t from selling coal`);
   if ((econ.oilSalesGoldPerTick ?? 0) > 0) parts.push(`+${(econ.oilSalesGoldPerTick ?? 0).toFixed(1)}/t from selling oil`);
   const cost = econ.runningCostsPerTick ?? 0;
-  const costs = cost > 0 ? `Running costs of buildings, roads and services take ${cost.toFixed(1)}/t, already counted.` : '';
+  const costs = cost > 0 ? `Running costs of buildings, roads and services take ${cost.toFixed(1)}/t, already counted` : '';
   const market = econ.marketGoldPerTick ?? 0;
   const trade =
     market < 0
-      ? `The city is spending ${(-market).toFixed(1)}/t on materials and food it is short of (City Budget, Trade).`
+      ? `The city is spending ${(-market).toFixed(1)}/t on materials and food it is short of (City Budget, "Work, shops and trade")`
       : market > 0
-        ? `Selling surplus food brings in ${market.toFixed(1)}/t.`
+        ? `Selling surplus food brings in ${market.toFixed(1)}/t`
         : '';
   return [parts.length > 0 ? `Includes ${parts.join(' and ')}` : '', costs, trade].filter((s) => s !== '').join('. ');
 }

@@ -7545,7 +7545,7 @@ export function* evaluateCitySystemsSteps(
       : computeFlatTaxGoldPerTick(safePop, taxRate, retailMult); // [review-fix] same base and collection curve as the split schedule
     const tollMult = ordinances.congestion_pricing ? 1.05 : 1;
     // People without work earn, and so pay, less (cityMarket.ts; the player's city only, phased in)
-    const wageMult = 1 - marketRamp(ctx, civ) * (1 - wageFactor(acc.jobsAvailable, effectiveWorkers));
+    const wageMult = 1 - marketRamp(ctx, civ) * (1 - wageFactor(acc.jobsAvailable + (labor?.residentsWorkingAbroad ?? 0), workforce));
     const taxGoldPerTick = Number((rawTaxGold * wageMult * inclusionaryTaxMult * tollMult * mayorTaxMultiplier(civ)).toFixed(2));
 
     let ordinanceUpkeepPerTick = acc.freeTransitDistrictPops * 0.25;

@@ -23,10 +23,13 @@ import {
   wantedMarkets,
 } from '../sim/cityMarket.ts';
 import { computeEconomyBreakdown } from '../sim/civAi.ts';
+import { evaluateCitySystems } from '../sim/citySystems.ts';
 import { WorldState } from '../sim/engine.ts';
 import { MANDATE_PERK_DEFS } from '../sim/mayor.ts';
 import { RUNNING_COST_RAMP_TICKS } from '../sim/runningCosts.ts';
 import { stampStructure } from '../sim/stampStructure.ts';
+import { foodChipTitle, foodNetWithSources } from '../ui/fishGameDisplay.ts';
+import { displayedGoldRate, goldRateTooltip } from '../ui/coalDisplay.ts';
 import { budgetPanelHtml } from '../ui/budgetPanel.ts';
 import type { Civilization, StructureType, WorldContext } from '../types.ts';
 
@@ -105,6 +108,22 @@ describe('work, customers and buyers', () => {
     expect(more).toBeLessThan(first / 3);
   });
 
+  it('in the game: commuters from a neighbour count as staff, and residents working abroad as employed', () => {
+    const { w, civ } = emptyCity(100);
+    row(w, 'market', 5, 50);
+    w.stepWorldTick();
+    const sys = evaluateCitySystems(w).get(civ.id)!;
+    const income = (jobs: number, abroad: number, pool: number): number =>
+      computeEconomyBreakdown(w, civ, {
+        ...sys,
+        jobsAvailable: jobs,
+        crossCivLabor: { ...sys.crossCivLabor!, residentsWorkingAbroad: abroad, sharedLaborPool: pool },
+      }).goldPerTick;
+    const crowded = sys.workforce * 2;
+    expect(income(crowded, 0, crowded)).toBeGreaterThan(income(crowded, 0, sys.workforce));
+    expect(income(0, sys.workforce, sys.workforce)).toBeGreaterThan(income(0, 0, sys.workforce));
+  });
+
   it('in the game: homes alone no longer make a city rich', () => {
     const { w, civ } = emptyCity(300);
     const before = gross(w, civ);
@@ -120,6 +139,8 @@ describe('work, customers and buyers', () => {
     expect(customerPull(m)).toBe(0);
     expect(customerPull({ ...m, spending: 100, shopCapacity: 20 })).toBeGreaterThan(0);
     expect(customerPull({ ...m, spending: 20, shopCapacity: 100 })).toBeLessThan(0);
+    // A hamlet without a single shop has customers, not "more shops than customers"
+    expect(customerPull({ ...m, spending: 0.3, shopCapacity: 0 })).toBeGreaterThan(0);
     expect(wantedMarkets({ ...m, spending: 100, shopCapacity: 20 }, 3)).toBe(4);
     expect(wantedMarkets({ ...m, spending: 20, shopCapacity: 100 }, 3)).toBe(0);
   });
@@ -211,6 +232,59 @@ describe('who it applies to, and saving', () => {
     expect(normalizeCityMarket(undefined)).toBeUndefined();
     expect(normalizeCityMarket({ startTick: 'x' })).toBeUndefined();
     expect(normalizeCityMarket({ startTick: 5, bought: 'x', goldSpent: Number.NaN })).toEqual(createCityMarket(5));
+  });
+
+  it('shows the same budget and rates right after a load as before the save', () => {
+    const { w, civ } = emptyCity(300);
+    row(w, 'market', 40, 50);
+    civ.gold = 5000;
+    w.stepWorldTick();
+    w.stepWorldTick();
+    const back = WorldState.deserialize(w.serialize());
+    expect(back.getChosenCiv().cityMarket).toEqual(civ.cityMarket);
+    const trade = (x: WorldState): string => budgetPanelHtml(x).split('Work, shops and trade')[1].split('Service funding')[0];
+    expect(trade(back)).toBe(trade(w));
+  });
+
+  it('the food rate in the top bar follows what the stores really do', () => {
+    const { w, civ } = emptyCity(1000);
+    civ.gold = 5000;
+    const rateMatches = (food: number): number => {
+      civ.food = food;
+      w.stepWorldTick();
+      const before = civ.food;
+      const econ = computeEconomyBreakdown(w, civ);
+      w.stepWorldTick();
+      const real = civ.food - before;
+      const shown = foodNetWithSources(econ);
+      expect(Math.sign(shown)).toBe(Math.sign(real));
+      expect(Math.abs(shown - real)).toBeLessThan(Math.max(5, Math.abs(real) * 0.2));
+      return shown;
+    };
+    expect(rateMatches(20_000)).toBeLessThan(-500); // full stores
+    expect(foodChipTitle(computeEconomyBreakdown(w, civ), 0, 0)).toContain('Stores are full: sold');
+  });
+
+  it('forgets its last purchases once Infinite Mana is on', () => {
+    const { ctx, civ } = fakeCity();
+    stepCityMarket(ctx, civ, inputs);
+    expect(civ.cityMarket!.goldSpent).toBeGreaterThan(0);
+    stepCityMarket({ ...ctx, infiniteMana: true }, civ, inputs);
+    expect(civ.cityMarket!.goldSpent).toBe(0);
+  });
+
+  it('words the gold tooltip without doubled full stops', () => {
+    const econ = { goldPerTick: 10, coalSalesGoldPerTick: 0, runningCostsPerTick: 3, marketGoldPerTick: -4 };
+    expect(displayedGoldRate(econ)).toBe(6);
+    expect(goldRateTooltip(econ)).not.toContain('..');
+  });
+
+  it('says what a crowded shop street really earns, floor and phase-in included', () => {
+    const { w, civ } = emptyCity(60);
+    Object.assign(civ.cityMarket!, { spending: 4, shopCapacity: 100 });
+    expect(budgetPanelHtml(w)).toContain('about 20% of its normal takings');
+    civ.cityMarket!.startTick = w.totalTicks;
+    expect(budgetPanelHtml(w)).toContain('about 100% of its normal takings');
   });
 
   it('explains work, shops and buying in the City Budget', () => {

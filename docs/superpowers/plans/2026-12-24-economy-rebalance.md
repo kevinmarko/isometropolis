@@ -26,7 +26,7 @@
 
 ## Phase 4: late game
 
-- [ ] Late-age build prices. Gold still piles up in a careful city, more slowly than before.
+- [ ] Late-age build prices. Gold still piles up in a careful city, more slowly than before. Check goals that count gold too, such as "Deep Coffers" (hold 100,000).
 
 ## Review focus
 

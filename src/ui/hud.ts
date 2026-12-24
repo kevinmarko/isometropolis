@@ -1906,10 +1906,12 @@ export class HudView {
     this.foodRateLabel.title = foodChipTitle(econ, econ.fishingPerTick > 0 ? docksNearShoals(state, chosen) : 0, econ.huntingLodges);
     this.woodLabel.textContent = fmtStock(chosen.wood);
     this.woodLabel.title = Math.floor(chosen.wood).toLocaleString();
-    this.woodRateLabel.textContent = formatChipRate(econ.woodPerTick);
+    this.woodRateLabel.textContent = formatChipRate(econ.woodPerTick + econ.marketWoodPerTick);
+    this.woodRateLabel.title = econ.marketWoodPerTick > 0 ? `Includes +${econ.marketWoodPerTick.toFixed(1)}/t bought with gold` : '';
     this.stoneLabel.textContent = fmtStock(chosen.stone);
     this.stoneLabel.title = Math.floor(chosen.stone).toLocaleString();
-    this.stoneRateLabel.textContent = formatChipRate(econ.stonePerTick);
+    this.stoneRateLabel.textContent = formatChipRate(econ.stonePerTick + econ.marketStonePerTick);
+    this.stoneRateLabel.title = econ.marketStonePerTick > 0 ? `Includes +${econ.marketStonePerTick.toFixed(1)}/t bought with gold` : '';
     // The coal chip: a city from before coal existed has no stock, so no chip.
     const coalView = coalChipView(chosen, econ);
     this.coalChip.hidden = coalView.hidden;
@@ -2472,8 +2474,8 @@ export class HudView {
       <div class="ledger-title">${esc(chosen.name)} Live Yields (Per Tick)</div>
       <div class="ledger-rates">
         <span>Food <strong>${foodNet >= 0 ? '+' : ''}${foodNet.toFixed(1)}</strong></span>
-        <span>Wood <strong>+${econ.woodPerTick.toFixed(1)}</strong></span>
-        <span>Stone <strong>+${econ.stonePerTick.toFixed(1)}</strong></span>
+        <span>Wood <strong>+${(econ.woodPerTick + econ.marketWoodPerTick).toFixed(1)}</strong></span>
+        <span>Stone <strong>+${(econ.stonePerTick + econ.marketStonePerTick).toFixed(1)}</strong></span>
         ${goldLedgerHtml(econ)}
         <span>Tax <strong>+${econ.taxGoldPerTick.toFixed(1)}</strong></span>
         <span>Lore <strong>+${econ.lorePerTick.toFixed(1)}</strong></span>

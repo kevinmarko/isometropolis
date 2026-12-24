@@ -36,7 +36,7 @@ import {
   taxHousingTurnShare,
   taxSliderLine,
 } from '../sim/budget.ts';
-import { SHOP_MULT_MAX, usesCityMarket } from '../sim/cityMarket.ts';
+import { SHOP_MULT_MAX, marketRamp, shopIncomeMult, usesCityMarket } from '../sim/cityMarket.ts';
 import {
   MEGAPROJECT_BOND_PROJECTS,
   MEGAPROJECT_BOND_PROJECT_IDS,
@@ -319,6 +319,8 @@ function tradeHtml(state: WorldState, opts?: FoldOpts): string {
   const civ = state.getChosenCiv();
   const m = civ.cityMarket;
   if (!m || !usesCityMarket(state, civ)) return '';
+  const ramp = marketRamp(state, civ);
+  const paid = Math.round((1 - ramp * (1 - shopIncomeMult(m.spending, m.shopCapacity))) * 100);
   const crowd = m.shopCapacity <= 0 ? Infinity : m.spending / m.shopCapacity;
   const shops =
     m.shopCapacity <= 0
@@ -327,7 +329,7 @@ function tradeHtml(state: WorldState, opts?: FoldOpts): string {
         ? 'Shops are packed. There are customers for more of them.'
         : crowd >= 0.9
           ? 'There are about enough shops for the customers.'
-          : `There are more shops than customers, so each earns about ${Math.round(crowd * 100)}% of what it could. Bring in residents, jobs or visitors before adding more.`;
+          : `There are more shops than customers, so each earns about ${paid}% of its normal takings. Bring in residents, jobs or visitors before adding more.`;
   const work =
     m.employedPct >= 90
       ? `${m.employedPct}% of workers have a job, so people pay full taxes and spend freely.`
@@ -342,6 +344,7 @@ function tradeHtml(state: WorldState, opts?: FoldOpts): string {
   const spoiled =
     m.foodSpoiled >= 1 ? ` ${Math.round(m.foodSpoiled)} food a tick is spoiling because the stores are full: more granaries keep more.` : '';
   const body = `
+      ${ramp < 1 ? `<div class="insp-k">Jobs and customers count for more and more over the city's first year of these rules: ${Math.round(ramp * 100)}% so far.</div>` : ''}
       <div class="insp-k"><strong>Work:</strong> ${esc(work)}</div>
       <div class="insp-k"><strong>Shops:</strong> ${esc(shops)}</div>
       <label class="insp-k" style="display:flex;align-items:center;gap:8px;margin-top:6px;">

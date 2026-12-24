@@ -14,7 +14,8 @@ import { FISH_MIN_CATCH, FISH_TILE_FULL, fishStock, isFishShoal } from '../sim/f
 import type { Tile } from '../types.ts';
 
 /** What the Food chip needs from the economy: the net rate it always showed, and the two new ones. */
-type FoodRates = Pick<EconomyBreakdown, 'netFoodPerTick' | 'fishingPerTick' | 'huntingPerTick'>;
+type MarketFood = Partial<Pick<EconomyBreakdown, 'marketFoodBoughtPerTick' | 'marketFoodSoldPerTick' | 'marketFoodSpoiledPerTick'>>;
+type FoodRates = Pick<EconomyBreakdown, 'netFoodPerTick' | 'fishingPerTick' | 'huntingPerTick'> & MarketFood;
 type FoodTitleEconomy = FoodRates & Pick<EconomyBreakdown, 'foodPerTick' | 'foodConsumedPerTick'>;
 
 /** A landed rate the chip may add: a real number above 0, else nothing (a damaged or negative rate counts as 0). */
@@ -35,8 +36,20 @@ function whole(n: number): number {
 export function foodNetWithSources(econ: FoodRates): number {
   const fishing = landed(econ.fishingPerTick);
   const hunting = landed(econ.huntingPerTick);
-  if (fishing === 0 && hunting === 0) return econ.netFoodPerTick;
-  return Math.round((econ.netFoodPerTick + fishing + hunting) * 10) / 10 || 0;
+  const market = landed(econ.marketFoodBoughtPerTick) - landed(econ.marketFoodSoldPerTick) - landed(econ.marketFoodSpoiledPerTick);
+  if (fishing === 0 && hunting === 0 && market === 0) return econ.netFoodPerTick;
+  return Math.round((econ.netFoodPerTick + fishing + hunting + market) * 10) / 10 || 0;
+}
+
+/** Tooltip lines for what the city market did with food last tick (sim/cityMarket.ts). None when it did nothing. */
+export function foodMarketLines(econ: MarketFood): string[] {
+  const lines: string[] = [];
+  const bought = landed(econ.marketFoodBoughtPerTick);
+  const sold = landed(econ.marketFoodSoldPerTick);
+  const spoiled = landed(econ.marketFoodSpoiledPerTick);
+  if (bought > 0) lines.push(`Bought +${bought.toFixed(1)}/t`);
+  if (sold > 0 || spoiled > 0) lines.push(`Stores are full: sold -${sold.toFixed(1)}/t, spoiled -${spoiled.toFixed(1)}/t. Granaries keep more.`);
+  return lines;
 }
 
 /**
@@ -86,7 +99,7 @@ function foodNetNote(econ: Pick<EconomyBreakdown, 'fishingPerTick' | 'huntingPer
 export function foodChipTitle(econ: FoodTitleEconomy, docksNearShoals: number, lodges: number): string {
   const net = foodNetWithSources(econ);
   const first = `Net ${net >= 0 ? '+' : ''}${net.toFixed(1)}/t (Harvest +${econ.foodPerTick.toFixed(1)}/t · Eaten -${econ.foodConsumedPerTick.toFixed(1)}/t${foodNetNote(econ)})`;
-  return [first, ...foodSourceLines(econ, docksNearShoals, lodges)].join('\n');
+  return [first, ...foodSourceLines(econ, docksNearShoals, lodges), ...foodMarketLines(econ)].join('\n');
 }
 
 /**

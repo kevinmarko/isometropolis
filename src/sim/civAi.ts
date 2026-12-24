@@ -164,6 +164,7 @@ import { HOME_RENT_SHARE,
   staffedShare,
   stepCityMarket,
   wageFactor,
+  usesCityMarket,
   wantedMarkets,
 } from './cityMarket.ts';
 import { MAX_TRANSIT_FLEET, getNightOwlCommercialMultiplier } from './transitEconomics.ts';
@@ -4793,7 +4794,7 @@ function computeRawYields(
   const shopGold = stat.marketLevels * 2.6 + stat.taverns * 2.4 + stat.emporiums * 6.5 + stat.specialtyComGoldBonus;
   const venueGold = stat.nightlifeEarning * 0.9;
   const shopCapacity = shopGold + venueGold;
-  const wages = wageFactor(sys.jobsAvailable, sys.workforce);
+  const wages = wageFactor(sys.jobsAvailable + (sys.crossCivLabor?.residentsWorkingAbroad ?? 0), sys.workforce);
   const spending = shopSpending(
     civ.population,
     wages,
@@ -4810,7 +4811,7 @@ function computeRawYields(
   // Factories earn on goods that find a buyer, and nobody earns fully with empty desks.
   const sales =
     1 - market * (1 - factorySalesMult(sys.domesticGoodsProduced ?? sys.goodsProduced, sys.goodsDemanded, conns.length > 0));
-  const staffed = 1 - market * (1 - staffedShare(sys.jobsAvailable, sys.workforce));
+  const staffed = 1 - market * (1 - staffedShare(sys.jobsAvailable, sys.crossCivLabor?.sharedLaborPool ?? sys.workforce));
   const commercialGold =
     ((shopGold * customers +
       (stat.banks * 4.5 +
@@ -5252,6 +5253,12 @@ export interface EconomyBreakdown {
   runningCostsPerTick: number;
   /** What the city market sold less what it bought last tick (sim/cityMarket.ts). Not inside `goldPerTick`. */
   marketGoldPerTick: number;
+  /** What it delivered, sold and let spoil last tick. Not inside the food, wood and stone rates above. */
+  marketWoodPerTick: number;
+  marketStonePerTick: number;
+  marketFoodBoughtPerTick: number;
+  marketFoodSoldPerTick: number;
+  marketFoodSpoiledPerTick: number;
   taxGoldPerTick: number;
   ordinanceUpkeepPerTick: number;
   tradeGoldPerTick: number;
@@ -5325,6 +5332,7 @@ export function computeEconomyBreakdown(
   const raw = computeRawYields(ctx, effectiveCiv, stat, tradeGold, sys);
   const exchangeGoldMult = stat.stockExchanges > 0 ? 1.18 : 1.0;
   const round1 = (v: number): number => Math.round(v * 10) / 10;
+  const market = usesCityMarket(ctx, civ) ? civ.cityMarket : undefined;
   const landedRate = (v: number | undefined): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? round1(v) : 0);
 
   return {
@@ -5363,7 +5371,12 @@ export function computeEconomyBreakdown(
     huntingPerTick: civFishesShoals(ctx, civ) ? landedRate(civ.huntingRate) : 0,
     huntingLodges: civFishesShoals(ctx, civ) ? stat.huntingLodges : 0,
     goldPerTick: round1(raw.gold),
-    marketGoldPerTick: marketRamp(ctx, civ) > 0 ? round1((civ.cityMarket?.goldEarned ?? 0) - (civ.cityMarket?.goldSpent ?? 0)) : 0,
+    marketGoldPerTick: round1((market?.goldEarned ?? 0) - (market?.goldSpent ?? 0)),
+    marketWoodPerTick: round1(market?.bought.wood ?? 0),
+    marketStonePerTick: round1(market?.bought.stone ?? 0),
+    marketFoodBoughtPerTick: round1(market?.bought.food ?? 0),
+    marketFoodSoldPerTick: round1(market?.foodSold ?? 0),
+    marketFoodSpoiledPerTick: round1(market?.foodSpoiled ?? 0),
     runningCostsPerTick: round1(raw.running.total),
     taxGoldPerTick: round1(
       sys.taxGoldPerTick * exchangeGoldMult * getFactionYieldModifiers(effectiveCiv).comTaxGoldMult
@@ -6832,7 +6845,7 @@ export function chooseAiBuild(
     'lighthouse',
     () => cpu && own('lighthouse', stat.lighthouses) < 1 && stat.docks >= 1 && pop >= 12 && !!siteFor('lighthouse')
   );
-  pick('market', have('market', stat.markets) < Math.max(tgt('market'), cpu ? 0 : wantedMarkets(civ.cityMarket, stat.markets)));
+  pick('market', have('market', stat.markets) < Math.max(tgt('market'), !usesCityMarket(ctx, civ) ? 0 : wantedMarkets(civ.cityMarket, stat.markets)));
   pick('tavern', have('tavern', stat.taverns) < tgt('tavern') && pop >= 14);
   pick('warehouse', have('warehouse', stat.warehouses) < tgt('warehouse') && era >= 2);
   pick('bank', have('bank', stat.banks) < tgt('bank') && era >= 2 && pop >= 24);
@@ -8850,7 +8863,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
     if (civ.cityMarket) {
       civ.cityMarket.spending = yields.spending;
       civ.cityMarket.shopCapacity = yields.shopCapacity;
-      civ.cityMarket.employedPct = Math.round(employedShare(sys.jobsAvailable, sys.workforce) * 100);
+      civ.cityMarket.employedPct = Math.round(employedShare(sys.jobsAvailable + (sys.crossCivLabor?.residentsWorkingAbroad ?? 0), sys.workforce) * 100);
       stepCityMarket(ctx, civ, {
         granaries: stat.granaries,
         warehouses: stat.warehouses,
