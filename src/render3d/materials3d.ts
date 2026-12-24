@@ -67,6 +67,48 @@ export function setMaterialsSurfaceGrain(on: boolean): void {
   surfaceGrainUniform.value = on ? 1 : 0;
 }
 
+/**
+ * [gfxLight] Moonlight on open ground (terrain material only). xyz = unit world direction to the moon, w = strength 0..1.
+ * w = 0 (day, or the flag off) skips the code, so the terrain looks exactly as it did.
+ */
+const moonUniform = { value: new THREE.Vector4(0, 1, 0, 0) };
+/** Linear colour of the extra moonlight a flat meadow receives, per unit albedo (cool, so the grade keeps it navy). */
+export const MOON_FILL: readonly [number, number, number] = [0.06, 0.099, 0.16];
+/** How strongly slopes facing / turned from the moon brighten / darken (cartographic hillshade). */
+export const MOON_SLOPE_GAIN = 2.6;
+/** Extra moonlight on high ground (fraction at `vWxPos.y` >= 3), so hills read against the lowlands. */
+export const MOON_HEIGHT_LIFT = 0.3;
+/** Albedo luminance above which pale ground (sand, limestone risers) is compressed at night, and how much survives. */
+export const MOON_PALE_KNEE = 0.28;
+export const MOON_PALE_KEEP = 0.25;
+/** Fraction of all light taken off steep bare rock at night, so terrace risers are quiet lines, not pale stripes. */
+export const MOON_ROCK_CUT = 0.45;
+
+export function setMaterialsMoon(x: number, y: number, z: number, strength: number): void {
+  const len = Math.hypot(x, y, z) || 1;
+  moonUniform.value.set(x / len, y / len, z / len, Number.isFinite(strength) ? Math.min(1, Math.max(0, strength)) : 0);
+}
+
+export function getMoonUniform(): { value: THREE.Vector4 } {
+  return moonUniform;
+}
+
+/** CPU mirror of the terrain shader's moon term: relative moonlight on a surface (flat ground at y = 0 is 1). */
+export function moonShade(nx: number, ny: number, nz: number, mx: number, my: number, mz: number, height = 0): number {
+  const slope = nx * mx + ny * my + nz * mz - my;
+  const meadow = sstep(0.35, 0.8, ny);
+  return (
+    Math.min(1.8, Math.max(0.3, 1 + slope * MOON_SLOPE_GAIN)) *
+    (1 + MOON_HEIGHT_LIFT * Math.min(1, Math.max(0, height / 3))) *
+    (0.3 + 0.7 * meadow)
+  );
+}
+
+/** CPU mirror of the night compression of pale ground albedo (luminance in, luminance out) at full strength. */
+export function moonPaleLuminance(lum: number): number {
+  return lum <= MOON_PALE_KNEE ? lum : MOON_PALE_KNEE + (lum - MOON_PALE_KNEE) * MOON_PALE_KEEP;
+}
+
 /** Sets the global focus-dimming factor `[0..1]` across all world materials without rebuilding chunks. */
 export function setMaterialsDim(v: number): void {
   dimUniform.value = Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0;
@@ -105,6 +147,7 @@ const wxUniforms = {
   uWinter: { value: 0 }, // 0..1 snow cover on up-facing surfaces
   uWet: { value: 0 }, // 0..1 rain wetness (darker + sheen on roads, puddles on flat ground)
   uCloud: { value: 0 }, // 0..1 strength of drifting cloud shadows
+  uHazeWide: { value: 0 }, // [gfxLight] 0..1 wide-zoom day haze also reaches the hills (less height falloff)
   uOvercast: { value: 0 }, // 0..1 true cloud/storm overcast (suppresses clear-sky glints & canopy SSS)
   uLightning: { value: 0 }, // 0..1 transient storm lightning flash glints on wet asphalt/puddles
   uSurfaceGrain: surfaceGrainUniform, // 0..1 close-zoom procedural asphalt/masonry/terrain micro-grain
@@ -135,6 +178,11 @@ export function setMaterialsWeather(winter: number, wet: number, cloud: number, 
   wxUniforms.uOvercast.value = Number.isFinite(overcast) ? Math.min(1, Math.max(0, overcast)) : 0;
 }
 
+/** [gfxLight] 0..1: at wide zoom by day the height-modulated fog keeps hazing high ground (0 = as before). */
+export function setMaterialsHaze(v: number): void {
+  wxUniforms.uHazeWide.value = Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0;
+}
+
 /** Feeds transient storm lightning flash intensity `[0..1]` for wet-road & puddle specular glints. */
 export function setMaterialsLightning(v: number): void {
   wxUniforms.uLightning.value = Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0;
@@ -145,6 +193,7 @@ const WX_FRAG_DECL = `uniform float uWinter;
 uniform float uWet;
 uniform float uCloud;
 uniform float uOvercast;
+uniform float uHazeWide;
 uniform float uLightning;
 uniform float uSurfaceGrain;
 uniform float uWxNight;
@@ -252,7 +301,7 @@ const WX_HEIGHT_FOG = `#ifdef USE_FOG
   #else
     float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );
   #endif
-  fogFactor *= clamp(1.0 - vWxPos.y * 0.22, 0.48, 1.15);
+  fogFactor *= clamp(1.0 - vWxPos.y * 0.22, mix(0.48, 0.82, uHazeWide), 1.15);
   gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, clamp(fogFactor, 0.0, 1.0) );
 #endif`;
 
@@ -927,9 +976,32 @@ export function getTerrainMaterial(): THREE.MeshStandardMaterial {
     terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0.0, flatShading: false });
     terrainMat.onBeforeCompile = (shader) => {
       shader.uniforms.uNight = nightUniform;
+      shader.uniforms.uMoon = moonUniform;
       patchWeather(shader, buildWxSurface(true));
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform float uNight;')
+        .replace('#include <common>', '#include <common>\nuniform float uNight;\nuniform vec4 uMoon;')
+        .replace(
+          '#include <lights_fragment_end>',
+          [
+            '#include <lights_fragment_end>',
+            // [gfxLight] moonlit countryside: a cool fill on open ground, shaped by slope and height.
+            'if (uMoon.w > 0.001) {',
+            '  vec3 mN = inverseTransformDirection(normal, viewMatrix);',
+            '  float mSlope = dot(mN, uMoon.xyz) - uMoon.y;',
+            '  float mShade = clamp(1.0 + mSlope * ' + MOON_SLOPE_GAIN.toFixed(2) + ', 0.3, 1.8);',
+            '  mShade *= 1.0 + ' + MOON_HEIGHT_LIFT.toFixed(2) + ' * clamp(vWxPos.y / 3.0, 0.0, 1.0);',
+            '  mShade *= 0.3 + 0.7 * smoothstep(0.35, 0.8, mN.y);',
+            '  vec3 mAlb = diffuseColor.rgb;',
+            '  float mLum = dot(mAlb, vec3(0.2126, 0.7152, 0.0722));',
+            '  mAlb *= min(1.0, 0.34 / max(mLum, 1e-3));',
+            '  reflectedLight.indirectDiffuse += mAlb * vec3(' + MOON_FILL.map((v) => v.toFixed(4)).join(', ') + ') * (uMoon.w * mShade * (1.0 - 0.55 * uOvercast));',
+            // Rock is warm or neutral (red at or above green), grass is not: steep grass keeps its moonlight.
+            '  float mRock = (1.0 - smoothstep(0.72, 0.9, mN.y)) * smoothstep(0.7, 0.95, diffuseColor.r / max(diffuseColor.g, 1e-3));',
+            '  reflectedLight.directDiffuse *= 1.0 - ' + MOON_ROCK_CUT.toFixed(2) + ' * uMoon.w * mRock;',
+            '  reflectedLight.indirectDiffuse *= 1.0 - ' + MOON_ROCK_CUT.toFixed(2) + ' * uMoon.w * mRock;',
+            '}',
+          ].join('\n')
+        )
         .replace(
           '#include <color_fragment>',
           [
@@ -939,6 +1011,11 @@ export function getTerrainMaterial(): THREE.MeshStandardMaterial {
             '  float bright = smoothstep(0.18, 0.6, lum);',
             '  vec3 cool = vec3(lum) * vec3(0.62, 0.72, 0.95);',
             '  diffuseColor.rgb = mix(diffuseColor.rgb, cool, uNight * (0.35 + 0.45 * bright));',
+            '}',
+            // [gfxLight] pale risers and sand stood out as flat stripes: compress them towards the meadow.
+            'if (uMoon.w > 0.001) {',
+            '  float pl = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));',
+            '  if (pl > ' + MOON_PALE_KNEE.toFixed(2) + ') diffuseColor.rgb *= mix(1.0, (' + MOON_PALE_KNEE.toFixed(2) + ' + (pl - ' + MOON_PALE_KNEE.toFixed(2) + ') * ' + MOON_PALE_KEEP.toFixed(2) + ') / pl, uMoon.w);',
             '}',
           ].join('\n')
         );

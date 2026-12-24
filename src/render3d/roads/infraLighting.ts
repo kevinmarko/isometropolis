@@ -12,6 +12,7 @@
  * site reads lies inside the chunk signature window (1-tile halo, 9-tile water halo).
  */
 import { MAP_SIZE, type Tile } from '../../types.ts';
+import { perfOn } from '../perf/perfFlags.ts';
 import { getMultiTileSize, isMultiTilePrimary } from '../../sim/constants.ts';
 import type { ChunkBuildContext } from '../chunkTypes.ts';
 import { WATER_Y } from '../coords3d.ts';
@@ -357,8 +358,47 @@ export function harbourBuoySites(tiles: Tile[][], tx: number, ty: number): BuoyS
   return out;
 }
 
+/** [gfxWater] Radius of the float a buoy sits on (world units) and the edge of its smaller lamp lens. */
+export const BUOY_FLOAT_RADIUS = 0.11;
+export const BUOY_FLOAT_LAMP_SIZE = 0.064;
+const BUOY_FLOAT_HEIGHT = 0.064;
+
+/**
+ * [gfxWater] A buoy that floats: a broad dark float low in the water, a squat painted body (green: drum, red: cone,
+ * fairway: red and white bands) and a small lamp close on top. The old thin mast read as a lollipop.
+ */
+function emitFloatingBuoy(ctx: ChunkBuildContext, b: BuoySite): void {
+  const gS = ctx.batches.solid;
+  const gE = ctx.batches.emissive;
+  const y0 = WATER_Y - 0.02;
+  const body = b.colour === 'green' ? C.buoyGreen : C.buoyRed;
+  const lamp = b.colour === 'red' ? C.lampRed : b.colour === 'green' ? C.lampGreen : C.lampWhite;
+  const R = BUOY_FLOAT_RADIUS;
+  // float: dark boot-top with a painted deck, a few centimetres proud of the sea
+  // tall enough that a storm swell (0.042) does not wash over the deck
+  gS.cylinder(b.x, y0, b.z, R, BUOY_FLOAT_HEIGHT, shade(body, 0.42), 8, R * 0.9, shade(body, 0.8));
+  const deck = y0 + BUOY_FLOAT_HEIGHT;
+  let top = deck + 0.105;
+  if (b.colour === 'green') {
+    gS.cylinder(b.x, deck, b.z, R * 0.6, 0.105, body, 8, R * 0.56, shade(body, 1.2));
+  } else if (b.colour === 'red') {
+    top = deck + 0.135;
+    gS.cylinder(b.x, deck, b.z, R * 0.7, 0.135, body, 8, R * 0.2, shade(body, 1.2));
+  } else {
+    gS.cylinder(b.x, deck, b.z, R * 0.66, 0.05, body, 8, R * 0.54, body);
+    gS.cylinder(b.x, deck + 0.05, b.z, R * 0.54, 0.055, C.buoyWhite, 8, R * 0.36, C.buoyWhite);
+  }
+  gS.cylinder(b.x, top, b.z, 0.012, 0.028, C.buoyMast, 4);
+  const s = BUOY_FLOAT_LAMP_SIZE;
+  gE.box(b.x, top + 0.028, b.z, s, s, s, lamp, { e: buoyTag(b.pattern, b.phase), noBottom: true });
+}
+
 /** One buoy: hull in the matte batch, mast and a lamp tagged for the GPU blink in the emissive batch. */
 export function emitBuoyGeometry(ctx: ChunkBuildContext, b: BuoySite): void {
+  if (perfOn('gfxWater')) {
+    emitFloatingBuoy(ctx, b);
+    return;
+  }
   const gS = ctx.batches.solid;
   const gE = ctx.batches.emissive;
   const y0 = WATER_Y - 0.02;

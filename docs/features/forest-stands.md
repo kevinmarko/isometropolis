@@ -27,3 +27,5 @@ draw calls, materials or batches. Per-view triangles: `wide` −0.9%, forest nea
 - Seasons: vegetation ignores `ctx.season` (snow is shader-side). Autumn foliage on broadleaf stands (the `tint`
   field could pick which stands turn first) would be the next big seasonal win.
 - Grass far from the city is still one flat green: a matching low-frequency meadow tint on the ground batch.
+
+**Later (2026-12-23):** tree placement, sizes and crown shapes were reworked under `__perfAB.gfxForest`; see `graphics-five-areas.md`. The stand fields above still apply.

@@ -54,8 +54,9 @@ runs only by hand and is not a merge gate.
 - Rendering: keep the vertex-colour, merged-batch / instancing approach. Do not add per-object meshes per building,
   flame or person. Respect the LOD ranges (`detail()` / `farOnly()` in `kit.ts`) and the perf budget test.
 - Do not reintroduce music (removed on purpose).
-- A road keeps the type it was built as. Nothing (brush, corridor drag, quick fix, AI) may turn a street or avenue into
-  another type; widening only raises its `level` (`roadTypeStays.test.ts`).
+- A road changes type only when the player draws another type over it (brush or corridor drag replaces it in place).
+  Nothing may do that by itself: a quick fix only picks the tool, and computer-run civs only widen, by raising `level`.
+  A highway drawn across a street bridges over it; drawn along it, it replaces it (`roadTypeStays.test.ts`).
 - A new building type has a checklist: use the `add-building` skill (and `docs/guides/adding-a-building.md`).
 - Add player-visible text in plain language: say what is wrong and what to build, not the internal variable.
 - Commit messages say what the player sees change, not which functions moved.

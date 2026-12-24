@@ -8,7 +8,7 @@ import { getEffectiveRoadStyle } from '../../sim/constants.ts';
 import type { ChunkBuildContext } from '../chunkTypes.ts';
 import { groundHeightAt } from '../coords3d.ts';
 import { GeoBatch, RGB, V3, rgb, shade } from '../geoKit.ts';
-import { HIGHWAY_DECK_ASPHALT, buildDeckFrames, emitHighwayDeck, emitSlopedBoxSoffit, type DeckStyle } from './elevated.ts';
+import { HIGHWAY_DECK_ASPHALT, buildDeckFrames, emitHighwayDeck, emitSlopedBoxSoffit, shadeUnderDeck, type DeckStyle } from './elevated.ts';
 import { type Arm, overpassDeckPoints, overpassSpanAt, railOverpassSpanAt, railSpanLift } from './overpassGeometry.ts';
 import {
   RAIL_HEAD_Y,
@@ -101,11 +101,15 @@ function emitBent(
     const y0 = groundHeightAt(mesh, tiles, px, pz) - 0.05;
     const h = deckBot - capH + 0.01 - y0;
     if (h > 0.04) {
+      const from = g.vertexCount;
       g.cylinder(px, y0, pz, 0.06, h, PIER, 10, 0.06 * 0.94);
+      shadeUnderDeck(g, from, y0, y0 + h, 0.42, true);
       g.cylinder(px, y0, pz, 0.06 * 1.45, 0.07, FOOTING, 8);
     }
   }
+  const capFrom = g.vertexCount;
   g.box(x, deckBot - capH, z, 0.17, capH, 0.96, PIER_CAP, { rotY: Math.atan2(-nx, nz) });
+  shadeUnderDeck(g, capFrom, deckBot - capH, deckBot, 0.26, false);
 }
 
 /**

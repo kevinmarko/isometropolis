@@ -17,3 +17,5 @@ src/render3d/water3d.ts, src/render3d/water/shoreReflect.ts, src/__tests__/water
 - Reflection data is read at chunk build time, so a building placed in a neighbouring chunk only updates the tint when the water chunk rebuilds.
 - Reflections are colour tints only; they do not mirror building silhouettes. Only vertices within 4.2 tiles of shore are tinted.
 - Stats3D: triangles unchanged (about 506k to 506k at coast; wide 694k is the current shared-baseline number); no new draw calls.
+
+**Later (2026-12-23):** open water gained swell, ripples and dusk and night skies, and buoys float, under `__perfAB.gfxWater`; see `graphics-five-areas.md`.

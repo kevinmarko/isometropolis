@@ -24,11 +24,12 @@ export function makeSurfaceHeightSampler(mesh: TerrainMeshCache, tiles: Tile[][]
     const key = ty * MAP_SIZE + tx;
     let s = memo.get(key);
     if (s === undefined) {
-      s = isNaturalTile(mesh, tiles[ty]?.[tx]) ? naturalTileSurface(mesh, tiles, tx, ty) : null;
+      s = isNaturalTile(mesh, tiles[ty]?.[tx]) ? naturalTileSurface(mesh, tiles, tx, ty, false, true) : null;
       memo.set(key, s);
     }
     if (s === null) return groundHeightAt(mesh, tiles, x, z);
     // Same interpolation as terrainSurfaceHeightAt (terrainField.ts).
+    if (s.exactAt) return s.exactAt(Math.max(0, Math.min(1, x - tx)), Math.max(0, Math.min(1, z - ty)));
     const fx = Math.max(0, Math.min(1, x - tx)) * s.sub;
     const fz = Math.max(0, Math.min(1, z - ty)) * s.sub;
     const i = Math.min(s.sub - 1, Math.floor(fx)), j = Math.min(s.sub - 1, Math.floor(fz));
