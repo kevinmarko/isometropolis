@@ -22,6 +22,9 @@ import {
   sampleServiceProfile,
   transitLineColor,
 } from '../render3d/dynamic/transitService.ts';
+import { ELEV_UNIT, PX_PER_UNIT_Y } from '../render3d/coords3d.ts';
+import type { LinePose } from '../render3d/dynamic/types.ts';
+import { lineUsesTunnels } from './lineRide.ts';
 
 /** Vertical screen-pixel strata offsets (multiplied by `cam.zoom`) shared by Underground X-Ray renderer, previews, and picking. */
 export const POWER_DEPTH_Y = 16;
@@ -240,6 +243,76 @@ export function metroRunFor(line: TransitLine, tiles: Tile[][], version: number)
   };
   metroRunCache.set(path, run);
   return run;
+}
+
+/**
+ * Screen pixels (at zoom 1) an X-Ray train is drawn below the ground at a tile (negative: above it): down in the
+ * subway bore, halfway up at a portal, near the surface on open or elevated track.
+ */
+function xrayTrackOffsetPx(tiles: Tile[][], txF: number, tyF: number): number {
+  const t = tiles[clamp(Math.round(tyF), 0, MAP_SIZE - 1)]?.[clamp(Math.round(txF), 0, MAP_SIZE - 1)];
+  if (!t) return SUBWAY_DEPTH_Y;
+  if (t.structure === 'transit_portal') return SUBWAY_DEPTH_Y * 0.45;
+  if (
+    !t.subwayTunnel &&
+    !hasSubwayStation(t) &&
+    t.structure !== 'metro_station' &&
+    (t.structure === 'rail_track' ||
+      t.structure === 'rail_bridge' ||
+      t.structure === 'train_station' ||
+      t.elevatedDeck?.kind === 'el_rail')
+  ) {
+    return t.elevatedDeck?.kind === 'el_rail' ? -6 : 2;
+  }
+  return SUBWAY_DEPTH_Y;
+}
+
+const trainHead = { s: 0, dir: 1 };
+/** Fills `trainHead` with the front of train `v` of `fleet` (arc length, and which way it faces), and `ugSample`. */
+function sampleTrain(run: MetroRun, lineIdx: number, v: number, fleet: number, timeSec: number): void {
+  sampleServiceProfile(run.profile, timeSec + lineIdx * 3.1 + (v / fleet) * run.profile.cycle, ugSample);
+  // On a circle line every other train goes round the other way
+  const reverseLoop = run.loop && fleet >= 2 && v % 2 === 1;
+  trainHead.dir = reverseLoop ? -1 : ugSample.dir >= 0 ? 1 : -1;
+  trainHead.s = reverseLoop ? run.cum[run.cum.length - 1] - ugSample.s : ugSample.s;
+}
+
+const posePt = { x: 0, y: 0, elev: 1, dx: 1, dy: 0 };
+const poseOut: LinePose = { x: 0, y: 0, z: 0, hx: 1, hz: 0 };
+
+/**
+ * Ride: the front of train `trainIdx` on a line with tunnels at `timeSec`, or null when X-Ray draws no such train.
+ * `inXray` gives the height X-Ray draws it at, else the ground above it. The same object is returned every time.
+ */
+export function undergroundTrainPose(
+  state: Pick<WorldState, 'transitLines' | 'tiles' | 'transitLinesVersion'>,
+  lineId: string,
+  trainIdx: number,
+  timeSec: number,
+  inXray: boolean
+): LinePose | null {
+  let lineIdx = 0;
+  for (let i = 0; i < state.transitLines.length; i++) {
+    const line = state.transitLines[i];
+    if (!lineUsesTunnels(line, state.tiles)) continue;
+    if (line.id !== lineId) {
+      lineIdx++;
+      continue;
+    }
+    const run = metroRunFor(line, state.tiles, state.transitLinesVersion ?? 0);
+    const fleet = Math.max(1, line.fleetSize ?? 1);
+    if (!run || trainIdx < 0 || trainIdx >= fleet) return null;
+    sampleTrain(run, lineIdx, trainIdx, fleet, timeSec);
+    metroPointAt(run, trainHead.s, state.tiles, posePt);
+    const depthPx = inXray ? xrayTrackOffsetPx(state.tiles, posePt.x, posePt.y) : 0;
+    poseOut.x = posePt.x + 0.5;
+    poseOut.y = posePt.elev * ELEV_UNIT - depthPx / PX_PER_UNIT_Y;
+    poseOut.z = posePt.y + 0.5;
+    poseOut.hx = posePt.dx * trainHead.dir;
+    poseOut.hz = posePt.dy * trainHead.dir;
+    return poseOut;
+  }
+  return null;
 }
 
 /** Tile-space point and unit tangent at arc length `s` along a metro run. */
@@ -872,15 +945,7 @@ export function renderUndergroundView(
     const sharedTileLines = new Map<number, string[]>();
     for (let li = 0; li < state.transitLines.length; li++) {
       const line = state.transitLines[li];
-      const isPortalRail =
-        (line.mode === 'rail' || line.mode === 'el_rail') &&
-        Boolean(
-          line.path?.some((p) => {
-            const pt = state.tiles[p.y]?.[p.x];
-            return Boolean(pt && (pt.subwayTunnel || pt.structure === 'transit_portal'));
-          })
-        );
-      if (line.mode !== 'metro' && !isPortalRail) continue;
+      if (!lineUsesTunnels(line, state.tiles)) continue;
       const col = transitLineColor(line);
       const run = metroRunFor(line, state.tiles, linesVersion);
       const samplePts: ReadonlyArray<SubwaySamplePoint> = run
@@ -915,25 +980,7 @@ export function renderUndergroundView(
       return (idx - (arr.length - 1) / 2) * 2.8 * z;
     };
     /** Depth Y offset in X-Ray: underground subway sits at subwayY (-54*z), portals rise halfway, surface/el rail sits near surface crust. */
-    const depthOffsetAtCoord = (txF: number, tyF: number): number => {
-      const txk = Math.max(0, Math.min(MAP_SIZE - 1, Math.round(txF)));
-      const tyk = Math.max(0, Math.min(MAP_SIZE - 1, Math.round(tyF)));
-      const t = state.tiles[tyk]?.[txk];
-      if (!t) return subwayY;
-      if (t.structure === 'transit_portal') return subwayY * 0.45;
-      if (
-        !t.subwayTunnel &&
-        !hasSubwayStation(t) &&
-        t.structure !== 'metro_station' &&
-        (t.structure === 'rail_track' ||
-          t.structure === 'rail_bridge' ||
-          t.structure === 'train_station' ||
-          t.elevatedDeck?.kind === 'el_rail')
-      ) {
-        return t.elevatedDeck?.kind === 'el_rail' ? -6 * z : 2 * z;
-      }
-      return subwayY;
-    };
+    const depthOffsetAtCoord = (txF: number, tyF: number): number => xrayTrackOffsetPx(state.tiles, txF, tyF) * z;
 
     // Highlight NYC Rail <-> Subway Portal Ramps connecting the underground bore up to surface/elevated tracks
     for (let sum = bounds.minRx + bounds.minRy; sum <= bounds.maxRx + bounds.maxRy; sum++) {
@@ -1065,10 +1112,9 @@ export function renderUndergroundView(
         const carLen = Math.max(6.4, 12.2 * z);
         const carWid = Math.max(3.3, 6.0 * z);
         for (let v = 0; v < fleet; v++) {
-          sampleServiceProfile(run.profile, timeSec + lIdx * 3.1 + (v / fleet) * run.profile.cycle, ugSample);
-          const reverseLoop = run.loop && fleet >= 2 && v % 2 === 1;
-          const dirSign = reverseLoop ? -1 : ugSample.dir >= 0 ? 1 : -1;
-          const headS = reverseLoop ? total - ugSample.s : ugSample.s;
+          sampleTrain(run, lIdx, v, fleet, timeSec);
+          const dirSign = trainHead.dir;
+          const headS = trainHead.s;
           const carPts: Array<{ x: number; y: number; ang: number }> = [];
           for (let car = 0; car < carCount; car++) {
             let cs = headS - dirSign * car * carSpacing;

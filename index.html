@@ -264,7 +264,7 @@
                 id="tool-quick-search"
                 type="search"
                 class="tool-search-input"
-                placeholder="Search bridge, subway, power, wonder…"
+                placeholder="Search tools, traffic, budget, photo…"
                 autocomplete="off"
                 spellcheck="false"
                 role="combobox"
@@ -272,7 +272,7 @@
                 aria-controls="tool-search-results"
                 aria-autocomplete="list"
               />
-              <div id="tool-search-results" class="tool-search-results" role="listbox" aria-label="Matching tools" tabindex="-1"></div>
+              <div id="tool-search-results" class="tool-search-results" role="listbox" aria-label="Matches" tabindex="-1"></div>
             </div>
 
             <!-- Flyout 1: Inspect, Squad & Demolish -->
@@ -1588,6 +1588,8 @@
           <section id="dock-pane-inspect" class="dock-pane" role="tabpanel" aria-labelledby="dock-tab-inspect" tabindex="0" hidden>
             <div class="inspector-card">
               <div id="inspect-actions" class="inspect-actions"></div>
+              <!-- Route Query rows. Outside #tile-inspector, which is rewritten every tick (src/ui/routeQueryPanel.ts). -->
+              <div id="route-query-panel" class="route-query-panel" role="region" aria-label="Route Query" hidden></div>
               <div id="tile-inspector" class="inspector-body">
                 Hover or click any tile to inspect terrain elevation, realm owner, fertility, structures, and nearby citizens.
               </div>
@@ -1629,6 +1631,9 @@
         <button type="button" id="ticker-msg-btn" class="ticker-msg" hidden title="Jump camera to headline focus">
           Welcome, Patron Deity! Guide your Chosen Civilization across 5 Ages or reshape the earth.
         </button>
+        <button type="button" id="btn-shortcuts" class="ticker-log-btn" commandfor="shortcuts-dialog" command="show-modal" title="All keyboard shortcuts and mouse gestures (?)">
+          <span aria-hidden="true">⌨️</span> Keys (?)
+        </button>
         <span class="controls-hint">WASD pan · Q/E rot · \ X-Ray · ⇧F Follow · ⇧C Photo</span>
       </footer>
     </div>
@@ -1653,6 +1658,7 @@
         <button type="button" id="btn-ug-metro-station" class="mini-btn ug-tool-btn" aria-pressed="false" title="Place a Subway Station (with vertical shaft preview to align with tunnels below)">📍 Station</button>
         <button type="button" id="btn-ug-portal" class="mini-btn ug-tool-btn" aria-pressed="false" title="Place a NYC Subway ↔ Rail/Viaduct Portal so trains dive from surface or elevated railroad tracks straight into subway tunnels">⛩️ Rail↔Subway Portal</button>
         <button type="button" id="btn-ug-new-line" class="mini-btn ug-tool-btn" title="Create a custom color-coded or Circle Loop Metro Line">🗺️ New Line</button>
+        <button type="button" id="btn-ug-water-pipe" class="mini-btn ug-tool-btn" aria-pressed="false" title="Drag to lay water pipes under roads and buildings and bring water to blocks that have none. On empty land it also builds an aqueduct.">💧 Water Pipe</button>
         <button type="button" id="btn-ug-erase" class="mini-btn ug-tool-btn ug-erase-btn" aria-pressed="false" title="Erase ONLY checked underground layers (Subway Tunnels, Water Pipes, or Bores) without touching surface buildings">🗑️ Erase Tunnels</button>
       </div>
     </dialog>
@@ -1662,9 +1668,23 @@
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
         <strong id="follow-cam-title">🎥 Follow-Cam</strong>
         <div style="display:flex;gap:4px;">
-          <button type="button" id="btn-follow-next" class="mini-btn" title="Cycle active transit/service units">Next</button>
-          <button type="button" id="btn-follow-exit" class="mini-btn" title="Exit Follow-Cam (Shift+F)">✕</button>
+          <button type="button" id="btn-follow-prev" class="mini-btn" title="Follow the previous one">◀ Prev</button>
+          <button type="button" id="btn-follow-next" class="mini-btn" title="Follow the next one">Next ▶</button>
+          <button type="button" id="btn-follow-exit" class="mini-btn" title="Exit Follow-Cam (Shift+F)" aria-label="Exit Follow-Cam">✕</button>
         </div>
+      </div>
+      <div id="follow-cam-filters" class="follow-cam-row" role="group" aria-label="What Prev and Next visit">
+        <button type="button" class="mini-btn" data-follow-filter="all" aria-pressed="true" title="Everything on the move">All</button>
+        <button type="button" class="mini-btn" data-follow-filter="transit" aria-pressed="false" title="Buses, trams, trains and ferries">Transit</button>
+        <button type="button" class="mini-btn" data-follow-filter="freight" aria-pressed="false" title="Trucks, freight trains and cargo ships">Freight</button>
+        <button type="button" class="mini-btn" data-follow-filter="emergency" aria-pressed="false" title="Fire engines, police cars, ambulances and repair crews">Emergency</button>
+        <button type="button" class="mini-btn" data-follow-filter="people" aria-pressed="false" title="People on foot">People</button>
+      </div>
+      <div class="follow-cam-row">
+        <button type="button" id="btn-follow-zoom" class="mini-btn" aria-pressed="false" title="Zoom in close, and back out again">🔍 Street zoom</button>
+        <button type="button" id="btn-follow-photo" class="mini-btn" title="Photo Mode, still following. Press Esc to come back to this card.">📷 Photo</button>
+        <button type="button" id="btn-follow-xray" class="mini-btn" aria-pressed="false" title="Look underground, where the trains run" hidden>🚇 X-Ray</button>
+        <button type="button" id="btn-follow-cities" class="mini-btn" aria-pressed="false" title="Off: Prev and Next stay in your city. On: they visit other cities too.">🌐 All cities</button>
       </div>
       <div id="follow-cam-body" class="insp-k"></div>
     </dialog>
@@ -1772,6 +1792,17 @@
       </div>
       <div class="dialog-foot">
         <button type="button" commandfor="utilities-dialog" command="close" class="primary-btn">Done</button>
+      </div>
+    </dialog>
+
+    <dialog id="shortcuts-dialog" closedby="any" aria-labelledby="shortcuts-dialog-title" class="shortcuts-dialog">
+      <div class="dialog-head">
+        <h2 id="shortcuts-dialog-title">Keyboard Shortcuts</h2>
+        <button type="button" commandfor="shortcuts-dialog" command="close" class="close-x" autofocus aria-label="Close keyboard shortcuts">✕</button>
+      </div>
+      <div id="shortcuts-dialog-body" class="dialog-body shortcuts-body"></div>
+      <div class="dialog-foot">
+        <button type="button" commandfor="shortcuts-dialog" command="close" class="primary-btn">Done</button>
       </div>
     </dialog>
 

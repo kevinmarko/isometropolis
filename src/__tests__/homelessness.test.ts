@@ -5,6 +5,7 @@ import { STRUCTURE_DEFS, TOOL_DEFS } from '../sim/constants.ts';
 import { encampmentDesirabilityPenalty } from '../sim/homelessness.ts';
 import { WorldState } from '../sim/engine.ts';
 import {
+  HOMELESSNESS_CRISIS_SHARE_PCT,
   HOMELESSNESS_MIN_POP,
   homelessnessHappinessPenalty,
   stepHomelessnessTick,
@@ -305,5 +306,56 @@ describe('tents do not stay on land that changes hands', () => {
 
     expect(park.ownerCivId).not.toBe(defender.id);
     expect(park.hasEncampment).toBeUndefined();
+  });
+});
+
+describe('Homelessness is judged by share of the population', () => {
+  function cityWith(population: number, unhoused: number) {
+    const w = new WorldState();
+    w.districts = [];
+    const civ = w.getChosenCiv();
+    civ.population = population;
+    civ.housingCap = Math.round(population * 1.1); // homes are not short, so rent stays affordable
+    civ.taxRate = 8;
+    civ.taxPolicy = undefined;
+    civ.homelessCount = unhoused;
+    const home = w.tiles[20][20];
+    Object.assign(home, { ownerCivId: civ.id, structure: 'house', buildProgress: 100, landValue: 40, districtId: null });
+    stepHomelessnessTick(w, civ, [home], false);
+    return civ;
+  }
+
+  it('10,000 people with 60 unsheltered is tight, not crisis', () => {
+    expect(cityWith(10_000, 60).homelessnessReport?.status).toBe('tight');
+  });
+
+  it('turns to crisis at 4% of the population, in a small city and a large one', () => {
+    expect(HOMELESSNESS_CRISIS_SHARE_PCT).toBe(4);
+    for (const population of [500, 20_000]) {
+      expect(cityWith(population, population * 0.04).homelessnessReport?.status).toBe('crisis');
+      expect(cityWith(population, population * 0.03).homelessnessReport?.status).toBe('tight');
+    }
+  });
+
+  it('penalty is equal for equal shares in small and large cities', () => {
+    for (const share of [0.02, 0.05, 0.1]) {
+      const small = homelessnessHappinessPenalty(cityWith(400, 400 * share));
+      const large = homelessnessHappinessPenalty(cityWith(20_000, 20_000 * share));
+      expect(small).toBeGreaterThan(0);
+      expect(small).toBe(large);
+    }
+  });
+
+  it('penalty grows with the share and stops at the cap', () => {
+    const at = (share: number) => homelessnessHappinessPenalty(cityWith(5_000, 5_000 * share));
+    expect(at(0.02)).toBeLessThan(at(0.04));
+    expect(at(0.04)).toBeLessThan(at(0.08));
+    expect(at(0.12)).toBe(15);
+    expect(at(0.5)).toBe(15);
+  });
+
+  it('one or two people without a home cost nothing', () => {
+    expect(homelessnessHappinessPenalty(cityWith(HOMELESSNESS_MIN_POP, 2))).toBe(0);
+    expect(homelessnessHappinessPenalty(cityWith(10_000, 10))).toBe(0);
   });
 });

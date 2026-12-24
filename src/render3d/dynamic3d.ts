@@ -8,6 +8,9 @@ import { computeLightingRig } from '../render/lighting.ts';
 import { getTerrainMeshCache } from '../render/sprites.ts';
 import type { TerrainMeshCache } from '../render/terrainMesh.ts';
 import { WATER_Y, groundHeightAt } from './coords3d.ts';
+import { terrainSurfaceHeightAt } from './terrainField.ts';
+import type { HeightSample } from './dynamic/paths.ts';
+import type { Tile, UnitAgent } from '../types.ts';
 import { getWeatherUniforms } from './materials3d.ts';
 import { perfOn } from './perf/perfFlags.ts';
 import {
@@ -16,6 +19,7 @@ import {
   ARCHETYPE_TINTABLE,
   ArchetypeId,
   DynamicEmitter,
+  LinePose,
   POOL_CAPS,
 } from './dynamic/types.ts';
 import {
@@ -32,8 +36,8 @@ import { HeadlightPool } from './dynamic/headlightPools.ts';
 import { CONTACT_SHADOW_SPEC, ContactShadowPool, computeAirShadow } from './dynamic/contactShadows.ts';
 import { nightLightLevel } from './dynamic/vehicleLights.ts';
 import { TrafficManager } from './dynamic/traffic.ts';
-import { TransitManager } from './dynamic/transit.ts';
-import { PedestrianManager } from './dynamic/pedestrians.ts';
+import { TransitManager, isVehicleRole } from './dynamic/transit.ts';
+import { DRAGON_FLY_H, PedestrianManager, sampleUnitGroundY } from './dynamic/pedestrians.ts';
 import { BirdFlocks } from './dynamic/birds.ts';
 import { BoatFleet } from './dynamic/boats.ts';
 import { HotAirBalloons3D } from './dynamic/hotAirBalloons.ts';
@@ -49,7 +53,7 @@ import { LandmarksAnim3D } from './dynamic/landmarksAnim.ts';
 import { StreetLife3D } from './dynamic/streetLife.ts';
 import { TourismVehicles3D } from './dynamic/tourismVehicles.ts';
 import { WaterTaxis3D } from './dynamic/waterTaxis3d.ts';
-import { FreightVehicles3D } from './dynamic/freightVehicles3d.ts';
+import { FreightVehicles3D, sampleTruckHeight } from './dynamic/freightVehicles3d.ts';
 // [feat-aviation]
 import { AviationPlanes3D } from './dynamic/aviation.ts';
 // [/feat-aviation]
@@ -73,6 +77,7 @@ export class DynamicLayer3D {
   private readonly contactShadows: ContactShadowPool;
   private readonly traffic = new TrafficManager();
   private readonly transit = new TransitManager();
+  private readonly aimScratch: HeightSample = { y: 0, hidden: false };
   private readonly pedestrians = new PedestrianManager();
   private readonly birds: BirdFlocks;
   private readonly boats: BoatFleet;
@@ -282,6 +287,30 @@ export class DynamicLayer3D {
   public setOvercast(overcast: number, seaRiseY = 0): void {
     this.currentOvercast = Number.isFinite(overcast) ? overcast : 0;
     this.seaRiseY = Number.isFinite(seaRiseY) ? seaRiseY : 0;
+  }
+
+  /**
+   * Ride: where a line's vehicle was in the last frame, drawn or not; null when no layer draws one for it. Read it
+   * before the next call (the object is reused).
+   */
+  public lineVehiclePose(lineId: string, vehicleIdx: number): LinePose | null {
+    return (
+      this.bulletTrains.trainPose(lineId, vehicleIdx) ??
+      this.aerialCabins.cabinPose(lineId, vehicleIdx) ??
+      this.transit.lineVehiclePose(lineId, vehicleIdx)
+    );
+  }
+
+  /**
+   * The height sim unit `u` is drawn at, by the rule of whichever layer draws it, in view or not. The follow camera and
+   * click picking aim with it, so under a viaduct they stay with the vehicle and not on the deck above.
+   */
+  public unitDrawnHeight(tiles: Tile[][], u: UnitAgent): number {
+    const mesh = getTerrainMeshCache();
+    if (isVehicleRole(u.role)) return this.transit.unitDrawnHeight(mesh, tiles, u);
+    if (u.role === 'freight_truck') return sampleTruckHeight(mesh, tiles, u.x, u.y, this.aimScratch).y;
+    if (u.role === 'dragon') return terrainSurfaceHeightAt(mesh, tiles, u.x, u.y) + DRAGON_FLY_H; // without the bob
+    return sampleUnitGroundY(mesh, tiles, u, u.x, u.y, 0).y;
   }
 
   /** Legacy 5/6/7-arg call from current Renderer3D (`renderer3d.ts:3673`). */

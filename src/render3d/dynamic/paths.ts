@@ -56,6 +56,7 @@ export function sampleWorldHeight(
       t &&
       t.elevation > 0 &&
       (t.structure === 'canal' ||
+        t.structure === 'canal_footbridge' ||
         t.structure === 'drawbridge' ||
         (t.structure === 'rail_bridge' && Boolean(t.underCanal)))
     ) {

@@ -15,6 +15,7 @@ import {
 import { getCompassHeadingLabel } from '../render/isoMath.ts';
 import { formatChipRate, formatPopGrowth } from './rateText.ts';
 import { canInspectRoutesOnTile, computeRouteQueryLinks, renderRouteViewHtml } from '../render/routeQuery.ts';
+import type { RouteQueryPanel } from './routeQueryPanel.ts';
 import { getLatestCitySystemsReport, getRushHourPhase, jobsProvidedBy } from '../sim/citySystems.ts';
 import {
   BRIDGE_KIND_DEFS,
@@ -85,6 +86,8 @@ import {
   isMegaWonder,
   type MegaWonderId,
   miracleFaithCost,
+  miracleCooldownMessage,
+  miracleRechargeRemaining,
 } from '../sim/pantheon.ts';
 import { getNightModifiers, getSeasonalModifiers } from '../sim/seasons.ts';
 import { formatGameDate } from '../sim/calendar.ts';
@@ -122,6 +125,9 @@ import {
   recommendSmartToolForTile,
 } from '../sim/smartTools.ts';
 import { ToolPalette, isPaletteBlockedByScreen } from './toolPalette.ts';
+import { toolCostForState } from './toolCost.ts';
+import { browserStorage } from './blueprintPanel.ts';
+import { readRecentTools } from './recentTools.ts';
 import { getEffectiveMilitaryStance } from '../sim/units.ts';
 import { isCoalMineToolVisible, isOilToolVisible, isWorkingRefinery } from '../sim/mineSites.ts';
 import { coalChipView, coalInspectorText, coalStockKey, displayedGoldRate, goldLedgerHtml, goldRateTooltip } from './coalDisplay.ts';
@@ -159,7 +165,7 @@ import { venueEventDetailHtml } from './eventsView.ts';
 import { campusSynergyInspectorText } from '../sim/campusSynergy.ts';
 import { REUSE_SOURCES, reuseFee } from '../sim/cleanTech/adaptiveReuse.ts';
 import { themeParkSynergyInspectorText } from '../sim/themeParkSynergy.ts';
-import { getTourismInfrastructureUpkeep } from '../sim/tourism.ts';
+import { getTourismInfrastructureUpkeep, isUnexploredRuin } from '../sim/tourism.ts';
 // [feat-aviation]
 import { aviationInspectorHtml } from './aviationInspector.ts';
 import { seaportInspectorHtml } from './seaportInspector.ts';
@@ -423,6 +429,8 @@ export class HudView {
   private lastInspectActionsHtml = '';
   // [review-fix] floating Inspect card note + dock scroll bookkeeping
   private lastHudState: WorldState | null = null;
+  /** The running game, for the prices in the Ctrl+K palette. */
+  private paletteState: WorldState | null = null;
   private inspectCardEl: HTMLElement | null = null;
   private inspectCardObserver: MutationObserver | null = null;
   private tickerBtn = document.getElementById('ticker-msg-btn') as HTMLButtonElement;
@@ -560,6 +568,8 @@ export class HudView {
         era: () => this.currentSearchEra,
         activate: (tool) => void this.activateSmartToolChoice(tool),
         isBlocked: isPaletteBlockedByScreen,
+        cost: (tool) => (this.paletteState ? toolCostForState(tool, this.paletteState) : null),
+        recent: () => readRecentTools(browserStorage()),
       });
     }
     // Realm Chronicle tabs: Log | Trends | Timelapse (selection follows focus, arrow keys move between tabs).
@@ -646,6 +656,9 @@ export class HudView {
 
   /** Set by main: after a Smart Fix pill picks its tool, outline where the fix belongs and fly there. */
   public onSmartFix?: (x: number, y: number) => void;
+
+  /** Set by main: the Route Query rows, beside the inspector (src/ui/routeQueryPanel.ts). */
+  public routePanel: Pick<RouteQueryPanel, 'update'> | null = null;
 
   /** A click on any `button[data-smart-tool]`: arm its tool, then (when it names a tile) jump to and outline that tile. */
   private onSmartToolClick = (e: Event): void => {
@@ -1780,6 +1793,7 @@ export class HudView {
     this.syncThemeParkFlyoutButton(state);
     const chosen = state.getChosenCiv();
     this.currentSearchEra = state.infiniteMana ? MAX_ERA : chosen.era;
+    this.paletteState = state;
     const rush = getRushHourPhase(state.dayTime);
     let relicBits = 0;
     for (let i = 0; i < state.relics.length; i++) {
@@ -2142,6 +2156,14 @@ export class HudView {
       btn.title = bonus.empowered
         ? `${def.label} — ${costText} · ✨ ${bonus.summary}`
         : `${def.label} (${costText}) — ${def.description}`;
+      // A recharging miracle counts down on its button (style.css draws data-cooldown).
+      const recharging = state.infiniteMana ? 0 : miracleRechargeRemaining(state.civs, mid, state.totalTicks);
+      if (recharging > 0) {
+        btn.dataset.cooldown = String(recharging);
+        btn.title = `${miracleCooldownMessage(mid, recharging)} (${costText})`;
+      } else {
+        delete btn.dataset.cooldown;
+      }
     }
 
     if (chosen.era < MAX_ERA) {
@@ -2536,6 +2558,7 @@ export class HudView {
       this.inspectorEl.textContent =
         'Hover or click any tile to inspect elevation, territory owner, fertility, structures, and nearby agents.';
       this.writeInspectActions('');
+      this.routePanel?.update(null, []);
       return;
     }
 
@@ -3097,7 +3120,7 @@ export class HudView {
             : `<span class="insp-k">🏺 Archaeology</span><span class="insp-v">${
               tile.excavated
                 ? '⛏️ Excavated Ruins — preserve as an Archaeological Park or redevelop'
-                : '🏺 Unexcavated Ancient Ruins — fund a supervised dig (+15 Lore &amp; Relic), or preserve as a Park and the relic stays buried for good. Your town will not build here until you choose.'
+                : '🏺 Unexcavated Ancient Ruins — fund a supervised dig (+15 Lore &amp; Relic), or preserve as a Park and the relic stays buried for good. Bulldozing or building over them loses the relic. Your town will not build here until you choose.'
             }</span>`
         : '';
     const nonRoadSurgeRow =
@@ -3546,33 +3569,34 @@ export class HudView {
             }
           </div>`
         : '';
-    const routeQueryHtml =
+    // The route rows sit in their own panel: anything written here is replaced every tick, taking focus with it.
+    this.routePanel?.update(
       canQueryRoutes && routeQueryActive
-        ? `<div class="insp-upgrade">
-            <div class="insp-k"><strong>🧭 Active Flows (${routeLinks.length}):</strong> ${
-              routeLinks.length > 0
-                ? routeLinks.map((l) => `<span style="color:${l.color}">${esc(l.label)}</span>`).join(' · ')
-                : 'No connected destinations within 26 tiles yet'
-            }</div>
-          </div>
-          ${renderRouteViewHtml(state, tile)}`
-        : '';
+        ? { x: tile.multiTileOrigin?.x ?? tile.x, y: tile.multiTileOrigin?.y ?? tile.y }
+        : null,
+      routeLinks
+    );
+    const routeQueryHtml = canQueryRoutes && routeQueryActive ? renderRouteViewHtml(state, tile) : '';
 
     const chosen = state.getChosenCiv();
     const effectiveEra: EraId = state.infiniteMana ? MAX_ERA : chosen.era;
     const smartRec = recommendSmartToolForTile(tile, effectiveEra);
-    const smartFixHtml = `<div class="insp-smart-fix">
-        <div class="insp-smart-copy">
-          <span class="insp-smart-tag">✨ Smart Fix / Next Action</span>
-          <span class="insp-smart-reason">${esc(smartRec.reason)}</span>
-        </div>
-        <button
+    // An unexplored ruin has no tool to arm: its choices are the Fund Dig and Preserve Park buttons on this card.
+    const smartPillHtml = isUnexploredRuin(tile) && smartRec.tool === 'inspect'
+      ? ''
+      : `<button
           type="button"
           class="mini-btn smart-fix-pill"
           data-tile-x="${tile.x}" data-tile-y="${tile.y}"
           data-smart-tool="${smartRec.tool}"${smartRec.roadStyle ? ` data-smart-road-style="${smartRec.roadStyle}"` : ''}
           title="Select ${esc(TOOL_DEFS[smartRec.tool].label)} and show where it is needed"
-        >${esc(smartRec.label)}</button>
+        >${esc(smartRec.label)}</button>`;
+    const smartFixHtml = `<div class="insp-smart-fix">
+        <div class="insp-smart-copy">
+          <span class="insp-smart-tag">✨ Smart Fix / Next Action</span>
+          <span class="insp-smart-reason">${esc(smartRec.reason)}</span>
+        </div>
+        ${smartPillHtml}
       </div>`;
 
     // Summary first (what this building is doing), the rest folded under Details. Rows that would only read "—"

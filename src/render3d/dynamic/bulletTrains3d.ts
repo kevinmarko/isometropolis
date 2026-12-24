@@ -15,7 +15,7 @@ import { getDynamicDepthMaterial, getDynamicVehicleMaterial } from './materials.
 import { VehicleGeoBuilder } from './models.ts';
 import { buildStopList, buildServiceProfile, makeServiceSample, planLineRoute, sampleServiceProfile, TRANSIT_MODE_SPECS, type ServiceProfile } from './transitService.ts';
 import { nightLightLevel } from './vehicleLights.ts';
-import type { DynamicEmitter } from './types.ts';
+import type { DynamicEmitter, LinePose } from './types.ts';
 
 const CAPS = {
   nose: 40,
@@ -141,7 +141,13 @@ interface CachedHsrProfile {
   profile: ServiceProfile;
   minCenter: number;
   maxCenter: number;
+  /** Ride: each train's lead car (x, y, z, heading x, heading z) in frame `stamp`, drawn or not. */
+  poses: Float64Array;
+  trains: number;
+  stamp: number;
 }
+
+const MAX_TRAINS = 3;
 
 export class BulletTrains3D {
   public readonly group = new THREE.Group();
@@ -158,6 +164,8 @@ export class BulletTrains3D {
   private readonly _scale = new THREE.Vector3(1, 1, 1);
   private readonly _mat = new THREE.Matrix4();
   private readonly _trailPts = new Float32Array(6 * 3);
+  private frameStamp = 0;
+  private readonly poseOut: LinePose = { x: 0, y: 0, z: 0, hx: 1, hz: 0 };
 
   constructor(parent: THREE.Scene | THREE.Group) {
     this.group.name = 'bulletTrains3d';
@@ -169,6 +177,23 @@ export class BulletTrains3D {
 
   public invalidate(): void {
     this.profiles.clear();
+  }
+
+  /**
+   * Where the lead car of a line's train was in the last frame, drawn or not; null for anything but a bullet train
+   * line. The same object is returned every time: read it before the next call.
+   */
+  public trainPose(lineId: string, trainIdx: number): LinePose | null {
+    const c = this.profiles.get(lineId);
+    if (!c || c.stamp !== this.frameStamp || trainIdx < 0 || trainIdx >= c.trains) return null;
+    const o = trainIdx * 5;
+    const p = this.poseOut;
+    p.x = c.poses[o];
+    p.y = c.poses[o + 1];
+    p.z = c.poses[o + 2];
+    p.hx = c.poses[o + 3];
+    p.hz = c.poses[o + 4];
+    return p;
   }
 
   public update(
@@ -184,6 +209,7 @@ export class BulletTrains3D {
     this.nosePool.count = 0;
     this.tailPool.count = 0;
     this.coachPool.count = 0;
+    this.frameStamp++;
 
     const hsrLines = state.transitLines.filter((l) => l.mode === 'hsr');
     if (hsrLines.length === 0 || cullR <= 0) {
@@ -222,7 +248,7 @@ export class BulletTrains3D {
       const totalPts = pts.length - 1;
       if (totalPts <= 0) continue;
 
-      const trains = Math.max(1, Math.min(3, line.fleetSize ?? 1));
+      const trains = Math.max(1, Math.min(MAX_TRAINS, line.fleetSize ?? 1));
       const spanScale = totalPts >= 3.8 ? 1 : totalPts / 3.8;
       const minCenter = 1.88 * spanScale;
       const maxCenter = Math.max(minCenter, totalPts - minCenter);
@@ -235,10 +261,15 @@ export class BulletTrains3D {
           profile: buildServiceProfile(stops, TRANSIT_MODE_SPECS.hsr, false),
           minCenter,
           maxCenter,
+          poses: new Float64Array(MAX_TRAINS * 5),
+          trains: 0,
+          stamp: 0,
         };
         this.profiles.set(line.id, cached);
       }
-      const { profile } = cached;
+      const { profile, poses } = cached;
+      cached.trains = trains;
+      cached.stamp = this.frameStamp;
 
       for (let ti = 0; ti < trains; ti++) {
         sampleServiceProfile(profile, timeSec + (ti * profile.cycle) / trains + li * 3.1, this._svcSample);
@@ -251,6 +282,14 @@ export class BulletTrains3D {
         for (let ci = 0; ci < baseOffsets.length; ci++) {
           const distTiles = basePos + dir * baseOffsets[ci] * spanScale;
           const [wx, wz, dx, dz] = samplePosOnPts(pts, distTiles, dir);
+          if (ci === 0) {
+            const o = ti * 5;
+            poses[o] = wx;
+            poses[o + 1] = getRoadDeckHeightAt(meshCache, tiles, wx, wz, 'el_rail') + 0.008 + RAIL_HEAD_Y;
+            poses[o + 2] = wz;
+            poses[o + 3] = dx;
+            poses[o + 4] = dz;
+          }
 
           const dxC = wx - targetX;
           const dzC = wz - targetZ;

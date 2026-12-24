@@ -3,6 +3,7 @@ import { CONGESTED_TRAFFIC_LOAD, SEVERE_TRAFFIC_LOAD } from './trafficThresholds
 import { MEGA_WONDER_DEFS, type MegaWonderId } from './pantheon.ts';
 import type { EraId, RoadStyle, StructureType, Tile, ToolId } from '../types.ts';
 import { isViaductOverhead } from './elRailPlacement.ts';
+import { isUnexploredRuin } from './tourism.ts';
 
 export type SmartCategoryId = 'inspect' | 'zones' | 'roads' | 'transit' | 'utilities' | 'civic' | 'tourism' | 'miracles';
 
@@ -819,11 +820,12 @@ export function recommendSmartToolForTile(tile: Tile, era: EraId): SmartTileReco
 
   // 4. Ruins -> Excavate Ancient Ruins (when unexcavated) or Clear Ruins
   if (tile.structure === 'ruins') {
-    if (!tile.excavated) {
+    if (isUnexploredRuin(tile)) {
+      // Never the bulldozer: clearing an unexplored ruin loses its relic.
       return {
-        tool: 'smite_clear',
+        tool: 'inspect',
         label: '🏺 Excavate Ancient Ruins',
-        reason: 'Uncover an Ancient Relic for your Museum or Cathedral and clear the site.',
+        reason: 'Fund a dig to get the relic, or preserve the ruins as a park. Bulldozing or building over them loses the relic.',
       };
     }
     return {
