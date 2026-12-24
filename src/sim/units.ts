@@ -2799,6 +2799,7 @@ function stepEmergencyResponder(ctx: WorldContext, u: UnitAgent, dt: number): bo
       if (step) {
         clearStreetRoute(u);
         u.state = 'idle';
+        u.stateTimer = 2; // a short rest, not what is left of the call's response time (up to 70 s)
       }
       return true;
     }
@@ -2862,7 +2863,7 @@ function stepEmergencyResponder(ctx: WorldContext, u: UnitAgent, dt: number): bo
 
 /** Police cars cruise the streets around their precinct while there is nothing to answer. */
 function patrolPoliceCar(ctx: WorldContext, u: UnitAgent, civ: Civilization, dt: number): void {
-  if (u.state === 'idle' || u.stateTimer <= 0) {
+  if (u.stateTimer <= 0) {
     const road = findNearestTile(
       ctx.tiles,
       u.homeX + 0.5 + (ctx.rng() - 0.5) * 14,
@@ -2879,9 +2880,47 @@ function patrolPoliceCar(ctx: WorldContext, u: UnitAgent, civ: Civilization, dt:
       u.state = 'idle';
       u.stateTimer = 2;
     }
-  } else if (moveUnit(ctx, u, dt, 1.1, 'land')) {
+  } else if (u.state !== 'idle' && moveUnit(ctx, u, dt, 1.1, 'land')) {
     u.state = 'idle';
     u.stateTimer = 1 + ctx.rng() * 2;
+  }
+}
+
+const isFireBase = (st: StructureType): boolean => st === 'fire_station' || st === 'fire_aviation_base';
+const isAmbulanceBase = (st: StructureType): boolean =>
+  st === 'hospital' || st === 'neighborhood_clinic' || st === 'medical_research_center';
+
+/** Fire engines and ambulances drive between their station and the streets around it while there is no call. */
+function patrolAroundStation(
+  ctx: WorldContext,
+  u: UnitAgent,
+  civ: Civilization,
+  dt: number,
+  isStation: (st: StructureType) => boolean,
+  speed: number
+): void {
+  if (u.stateTimer > 0) {
+    driveOrRest(ctx, u, dt, speed);
+    return;
+  }
+  const spot = findNearestTile(
+    ctx.tiles,
+    u.homeX + 0.5,
+    u.homeY + 0.5,
+    12,
+    (t) =>
+      t.ownerCivId === civ.id &&
+      (t.structure === 'road' || isStation(t.structure)) &&
+      Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 1.5
+  );
+  if (spot) {
+    u.tx = spot.x + 0.5;
+    u.ty = spot.y + 0.5;
+    u.state = 'patrol';
+    u.stateTimer = 3.5;
+  } else {
+    u.state = 'idle';
+    u.stateTimer = 1.5; // nowhere to go: rest before looking again
   }
 }
 
@@ -4837,27 +4876,8 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
           });
           u.state = 'idle';
         }
-      } else if (u.state === 'idle' || u.stateTimer <= 0) {
-        const patrolRoad = findNearestTile(
-          ctx.tiles,
-          u.homeX + 0.5,
-          u.homeY + 0.5,
-          12,
-          (t) =>
-            t.ownerCivId === civ.id &&
-            (t.structure === 'road' || t.structure === 'fire_station' || t.structure === 'fire_aviation_base') &&
-            Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 1.5
-        );
-        if (patrolRoad) {
-          u.tx = patrolRoad.x + 0.5;
-          u.ty = patrolRoad.y + 0.5;
-          u.state = 'patrol';
-          u.stateTimer = 3.5;
-        }
       } else {
-        if (moveUnit(ctx, u, dt, 1.05, 'land')) {
-          u.state = 'idle';
-        }
+        patrolAroundStation(ctx, u, civ, dt, isFireBase, 1.05);
       }
       return true;
     }
@@ -4908,28 +4928,8 @@ export function stepUnitsRealtime(ctx: WorldContext, dt: number): void {
           });
           u.state = 'idle';
         }
-      } else if (u.state === 'idle' || u.stateTimer <= 0) {
-        const patrolRoad = findNearestTile(
-          ctx.tiles,
-          u.homeX + 0.5,
-          u.homeY + 0.5,
-          12,
-          (t) =>
-            t.ownerCivId === civ.id &&
-            (t.structure === 'road' ||
-              t.structure === 'hospital' ||
-              t.structure === 'neighborhood_clinic' ||
-              t.structure === 'medical_research_center') &&
-            Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 1.5
-        );
-        if (patrolRoad) {
-          u.tx = patrolRoad.x + 0.5;
-          u.ty = patrolRoad.y + 0.5;
-          u.state = 'patrol';
-          u.stateTimer = 3.5;
-        }
-      } else if (moveUnit(ctx, u, dt, 1.1, 'land')) {
-        u.state = 'idle';
+      } else {
+        patrolAroundStation(ctx, u, civ, dt, isAmbulanceBase, 1.1);
       }
       return true;
     }
