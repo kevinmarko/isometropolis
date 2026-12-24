@@ -33,6 +33,12 @@ import { isNightlifeVenue } from './nightlife.ts';
 import { isRoadPassable } from './maritime.ts';
 import { isVacant } from './vacancy.ts';
 import { canAffordPortImports, getEnabledPortImportCommodities } from './exportContracts.ts';
+import {
+  CANNERY_STRUCTURE,
+  FISHING_WHARF_REACH,
+  isCannery,
+  isFishingWharf,
+} from './fishing.ts';
 
 export interface CommodityMeta {
   kind: CommodityKind;
@@ -146,6 +152,7 @@ const SPECIALTY_COMMODITIES: readonly CommodityKind[] = [
 /** What raw commodity an upstream producer needs to earn a B2B processing bonus. */
 const UPSTREAM_INPUT_NEEDED: Partial<Record<StructureType, readonly CommodityKind[]>> = {
   refinery: ['crude_oil'],
+  [CANNERY_STRUCTURE]: ['fresh_seafood_game'],
   food_plant: ['grain_food', 'fresh_seafood_game'],
   brewery: ['grain_food'],
   textile_plant: ['grain_food'],
@@ -295,6 +302,12 @@ export function hasRefinedFuelSupply(
 export function getBusinessTileCommodities(
   t: Pick<Tile, 'structure' | 'resourceNode' | 'blockaded'> & { resourceAmount?: number }
 ): CommodityKind[] {
+  if (isFishingWharf(t.structure)) {
+    return t.blockaded ? [] : ['fresh_seafood_game'];
+  }
+  if (isCannery(t.structure)) {
+    return ['processed_food', 'fresh_seafood_game'];
+  }
   switch (t.structure) {
     case 'farm':
     case 'granary':
@@ -398,13 +411,13 @@ function tileHasDeliveryAccess(tiles: Tile[][], t: Tile): boolean {
   return false;
 }
 
-function dockHasFishNearby(tiles: Tile[][], dock: Tile): boolean {
+function dockHasFishNearby(tiles: Tile[][], dock: Tile, radius = 16): boolean {
   const h = tiles.length;
   const w = tiles[0]?.length ?? 0;
-  const minY = Math.max(0, dock.y - 16);
-  const maxY = Math.min(h - 1, dock.y + 16);
-  const minX = Math.max(0, dock.x - 16);
-  const maxX = Math.min(w - 1, dock.x + 16);
+  const minY = Math.max(0, dock.y - radius);
+  const maxY = Math.min(h - 1, dock.y + radius);
+  const minX = Math.max(0, dock.x - radius);
+  const maxX = Math.min(w - 1, dock.x + radius);
   for (let y = minY; y <= maxY; y++) {
     const row = tiles[y];
     for (let x = minX; x <= maxX; x++) {
@@ -465,6 +478,7 @@ export function evaluateBusinessEcosystem(
     if (st === 'cargo_quay') return 12;
     if (st === 'poseidon_harbor') return 22;
     const lv = Math.max(1, Math.min(4, Math.round(t.level || 1)));
+    if (isFishingWharf(st)) return 10 * lv;
     const { w: mw, h: mh } = getMultiTileSize(t);
     const ratio = lotAreaRatio(st, mw, mh);
     const fixedArea = mw * mh;
@@ -488,7 +502,12 @@ export function evaluateBusinessEcosystem(
     if (t.structure === 'none' || t.buildProgress < 80 || !isMultiTilePrimary(t)) continue;
     const st = t.structure;
     const requiresFullBuild =
-      st === 'coal_mine' || st === 'oil_derrick' || st === 'refinery' || st === 'hunting_lodge';
+      st === 'coal_mine' ||
+      st === 'oil_derrick' ||
+      st === 'refinery' ||
+      st === 'hunting_lodge' ||
+      isFishingWharf(st) ||
+      isCannery(st);
     if (requiresFullBuild && t.buildProgress < 100) continue;
     const vac = isVacant(t);
 
@@ -496,10 +515,25 @@ export function evaluateBusinessEcosystem(
       if ((st === 'cargo_seaport' || st === 'cargo_quay' || st === 'poseidon_harbor') && !t.blockaded) {
         activePorts.push(t);
       }
-      // Refineries only emit `refined_fuel` after matching an upstream `crude_oil` source in Stage 2.
-      const em = st === 'refinery' ? [] : getBusinessTileCommodities(t);
-      if (st === 'dock' && !t.blockaded && ((civ.fishingRate ?? 0) > 0 || dockHasFishNearby(tiles, t))) {
-        em.push('fresh_seafood_game');
+      // Refineries and canneries emit processed output only after matching upstream supply in Stage 2.
+      // Fishing wharves emit fresh_seafood_game only when unblocked and near shoals or landing fish.
+      let em: CommodityKind[];
+      if (st === 'refinery' || isCannery(st)) {
+        em = [];
+      } else if (isFishingWharf(st)) {
+        em =
+          !t.blockaded && ((civ.fishingRate ?? 0) > 0 || dockHasFishNearby(tiles, t, FISHING_WHARF_REACH))
+            ? ['fresh_seafood_game']
+            : [];
+      } else {
+        em = getBusinessTileCommodities(t);
+        if (
+          (st === 'dock' || st === 'poseidon_harbor' || st === 'cargo_seaport' || st === 'cargo_quay') &&
+          !t.blockaded &&
+          ((civ.fishingRate ?? 0) > 0 || dockHasFishNearby(tiles, t, 16))
+        ) {
+          em.push('fresh_seafood_game');
+        }
       }
       if (em.length > 0) {
         supplierRemaining.set(t, supplierDefaultCap(t));
@@ -541,7 +575,7 @@ export function evaluateBusinessEcosystem(
 
     if (st in UPSTREAM_INPUT_NEEDED) {
       if (!vac) processors.push(t);
-      if (SPECIALTY_INDUSTRIAL_STRUCTURES.has(st)) {
+      if (SPECIALTY_INDUSTRIAL_STRUCTURES.has(st) || isCannery(st)) {
         if (!vac) specialtyIndustryCount++;
         if (!vac) activeDistinctIndustrialTypes.add(st);
       } else if (!vac && (st === 'workshop' || st === 'forge' || st === 'factory' || st === 'refinery')) {
@@ -695,10 +729,10 @@ export function evaluateBusinessEcosystem(
     return 'out_of_reach';
   };
 
-  // Evaluate Stage 2 B2B upstream input matching (run refineries first so downstream freight/industry sees refined_fuel)
+  // Evaluate Stage 2 B2B upstream input matching (run refineries and canneries first so downstream industry/shops see their output)
   const orderedProcessors = [
-    ...processors.filter((p) => p.structure === 'refinery'),
-    ...processors.filter((p) => p.structure !== 'refinery'),
+    ...processors.filter((p) => p.structure === 'refinery' || isCannery(p.structure)),
+    ...processors.filter((p) => p.structure !== 'refinery' && !isCannery(p.structure)),
   ];
   const commodityBuyerCounts = new Map<CommodityKind, number>();
   const commodityLinkedBuyers = new Map<CommodityKind, number>();
@@ -737,12 +771,26 @@ export function evaluateBusinessEcosystem(
       }
       refArr.push(p);
     }
+    if (isCannery(p.structure) && matchedKinds.length > 0 && !isVacant(p)) {
+      const canneryCap = Math.round(supplierDefaultCap(p) * 1.4);
+      supplierRemaining.set(p, canneryCap);
+      for (const outKind of ['processed_food', 'fresh_seafood_game'] as const) {
+        commoditySupplierCounts.set(outKind, (commoditySupplierCounts.get(outKind) ?? 0) + 1);
+        let outArr = commoditySuppliersList.get(outKind);
+        if (!outArr) {
+          outArr = [];
+          commoditySuppliersList.set(outKind, outArr);
+        }
+        outArr.push(p);
+      }
+    }
     const produced = getBusinessTileCommodities(p).map((c) => COMMODITY_META[c].shortLabel);
     const waterBrewBonus = p.structure === 'brewery' && p.watered ? 0.08 : 0;
     let mult = 1.0 + waterBrewBonus;
     if (matchedKinds.length > 0) {
       b2bMatchedProcessors++;
       mult += 0.16 + Math.min(0.12, (matchedKinds.length - 1) * 0.06);
+      if (isCannery(p.structure)) mult += 0.06;
     }
     if (
       (p.structure === 'electronics_plant' ||

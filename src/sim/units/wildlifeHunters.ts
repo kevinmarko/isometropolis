@@ -1,6 +1,7 @@
 import { noteFoodLanded } from '../foodSources.ts';
 import {
   HUNTER_SPEED,
+  HUNTER_UNREACHABLE_MEMORY_S,
   HUNT_GET_AWAY_RANGE,
   HUNT_HOME_RANGE,
   HUNT_LOOK_EVERY_S,
@@ -8,11 +9,22 @@ import {
   HUNT_STRIKE_RANGE,
   HUNT_TRIP_LIMIT_S,
   HUNT_WORK_S,
+  advanceHunterMemoryClock,
+  clearHunterMemory,
   huntFoodFor,
+  isHunterTargetRememberedUnreachable,
+  markHunterTargetUnreachable,
   nearestDeer,
 } from '../hunting.ts';
 import { type Civilization, MAP_SIZE, type UnitAgent, type WorldContext } from '../../types.ts';
 import { isPassableLand, moveUnit, tileAt } from './shared.ts';
+
+export {
+  HUNTER_UNREACHABLE_MEMORY_S,
+  clearHunterMemory,
+  isHunterTargetRememberedUnreachable,
+  markHunterTargetUnreachable,
+};
 
 /**
  * [feat-resource-deposits-fish-game] True when a straight walk from (ax, ay) to (bx, by) stays on passable land all the
@@ -24,6 +36,21 @@ function landLineClear(ctx: WorldContext, ax: number, ay: number, bx: number, by
   for (let i = 1; i <= steps; i++) {
     const f = i / steps;
     if (!isPassableLand(tileAt(ctx.tiles, ax + (bx - ax) * f, ay + (by - ay) * f))) return false;
+  }
+  return true;
+}
+
+/**
+ * Checks whether `u` can walk directly to `deer`, consulting and updating deterministic unreachable-river memory so
+ * hunters skip previously blocked across-river deer immediately instead of oscillating on the riverbank.
+ */
+function canHunterReachDeer(ctx: WorldContext, u: UnitAgent, deer: UnitAgent): boolean {
+  const tx = Math.floor(deer.x);
+  const ty = Math.floor(deer.y);
+  if (isHunterTargetRememberedUnreachable(ctx, u.id, deer.id, tx, ty)) return false;
+  if (!landLineClear(ctx, u.x, u.y, deer.x, deer.y)) {
+    markHunterTargetUnreachable(ctx, u.id, deer.id, tx, ty, HUNTER_UNREACHABLE_MEMORY_S);
+    return false;
   }
   return true;
 }
@@ -62,8 +89,9 @@ function hunterDropsTrip(u: UnitAgent, hx: number, hy: number): void {
   u.state = 'return';
 }
 
-/** A hunter with no lodge to work from (pulled down, captured, or not the player's): it is one of the civ's villagers now. */
-function hunterRetires(u: UnitAgent, civ: Civilization): void {
+/** A hunter with no lodge to work from (pulled down, captured, or civ defeated): it is one of the civ's villagers now. */
+function hunterRetires(ctx: WorldContext, u: UnitAgent, civ: Civilization): void {
+  clearHunterMemory(ctx, u.id);
   u.role = 'villager';
   u.carryType = 'none';
   u.carryAmount = 0;
@@ -108,6 +136,7 @@ export function stepWildlifeUnit(ctx: WorldContext, u: UnitAgent, dt: number): v
  * that closure stays under V8's optimizable bytecode size; the numbers and the pure choices are in hunting.ts.
  */
 export function stepHunter(ctx: WorldContext, u: UnitAgent, civ: Civilization, dt: number): boolean {
+  advanceHunterMemoryClock(ctx, dt, u.id);
   const lodge = tileAt(ctx.tiles, u.homeX + 0.5, u.homeY + 0.5);
   if (
     !civ.isAlive ||
@@ -116,7 +145,7 @@ export function stepHunter(ctx: WorldContext, u: UnitAgent, civ: Civilization, d
     lodge.buildProgress < 100 ||
     lodge.ownerCivId !== civ.id
   ) {
-    hunterRetires(u, civ);
+    hunterRetires(ctx, u, civ);
     return true;
   }
   const hx = u.homeX + 0.5;
@@ -132,7 +161,7 @@ export function stepHunter(ctx: WorldContext, u: UnitAgent, civ: Civilization, d
       u.state = 'return';
       return true;
     }
-    const deer = nearestDeer(ctx, u.homeX, u.homeY, u.x, u.y, (d) => landLineClear(ctx, u.x, u.y, d.x, d.y));
+    const deer = nearestDeer(ctx, u.homeX, u.homeY, u.x, u.y, (d) => canHunterReachDeer(ctx, u, d));
     if (!deer) {
       u.stateTimer = HUNT_LOOK_EVERY_S;
       return true;
@@ -165,7 +194,7 @@ export function stepHunter(ctx: WorldContext, u: UnitAgent, civ: Civilization, d
     const reach = u.state === 'work' ? HUNT_GET_AWAY_RANGE : Infinity;
     if (!deer || Math.hypot(deer.x - u.x, deer.y - u.y) > reach) {
       // The deer is gone (killed, removed) or has got away: another deer in range, or home empty-handed.
-      const next = nearestDeer(ctx, u.homeX, u.homeY, u.x, u.y, (d) => landLineClear(ctx, u.x, u.y, d.x, d.y));
+      const next = nearestDeer(ctx, u.homeX, u.homeY, u.x, u.y, (d) => canHunterReachDeer(ctx, u, d));
       if (next) {
         u.huntTargetId = next.id;
         u.tx = next.x;
@@ -198,8 +227,18 @@ export function stepHunter(ctx: WorldContext, u: UnitAgent, civ: Civilization, d
       return true;
     }
     // `moveUnit` also answers true when it cannot go on (water, lava, a wall): the deer is out of reach.
+    // Remember this deer & target tile as unreachable and immediately switch to an alternate reachable deer on our bank.
     if (moveUnit(ctx, u, dt, HUNTER_SPEED, 'land') && Math.hypot(deer.x - u.x, deer.y - u.y) > HUNT_STRIKE_RANGE) {
-      hunterDropsTrip(u, hx, hy);
+      markHunterTargetUnreachable(ctx, u.id, deer.id, Math.floor(deer.x), Math.floor(deer.y), HUNTER_UNREACHABLE_MEMORY_S);
+      const alt = nearestDeer(ctx, u.homeX, u.homeY, u.x, u.y, (d) => canHunterReachDeer(ctx, u, d));
+      if (alt) {
+        u.huntTargetId = alt.id;
+        u.tx = alt.x;
+        u.ty = alt.y;
+        u.state = 'move';
+      } else {
+        hunterDropsTrip(u, hx, hy);
+      }
     }
     return true;
   }
