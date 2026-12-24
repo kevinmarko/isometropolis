@@ -2510,6 +2510,7 @@ export class KineticInfra3D {
           addFountain(fr, tx, ty, 0, fr.hv - 0.068, Math.min(0.05, fr.hv * 0.08), 0.013, 803);
         } else if (st === 'mayors_manor') {
           if (era <= 1) continue;
+          if (describeCatalogLook('mayors_manor', tiles, tx, ty, sz.w, sz.h, era, t.level, theme, effectiveDesignSeed(t))) continue;
           if (hash01(tx, ty, 402) < 0.5) continue; // buildTudorManor has no fountain
           if (era >= 5) {
             if (fr.hv >= 0.85) addFountain(fr, tx, ty, 0, fr.hv - 0.11, 0.052, 0.018, 804);
@@ -2537,9 +2538,11 @@ export class KineticInfra3D {
           addFountain(fr, tx, ty, (-fr.hu + 0.07 - 0.252) * 0.5, vm, 0.09, 0.023, 809);
           addFountain(fr, tx, ty, (0.252 + fr.hu - 0.07) * 0.5, vm, 0.09, 0.023, 810);
         } else if (st === 'botanical_dome') {
+          if (describeCatalogLook('botanical_dome', tiles, tx, ty, sz.w, sz.h, era, t.level, theme, effectiveDesignSeed(t))) continue;
           if (era >= 4 && hash01(tx, ty, 402) < 0.5) continue; // buildBiomeDomes has no fountain
           addFountain(fr, tx, ty, 0, fr.hv - 0.225, 0.062, 0.016, 811);
         } else if (st === 'art_museum') {
+          if (describeCatalogLook('art_museum', tiles, tx, ty, sz.w, sz.h, era, t.level, theme, effectiveDesignSeed(t))) continue;
           addFountain(fr, tx, ty, -0.7, 0.74, 0.1, 0.013, 812);
           addFountain(fr, tx, ty, 0.7, 0.74, 0.1, 0.013, 813);
         } else if (st === 'theme_park_gate') {

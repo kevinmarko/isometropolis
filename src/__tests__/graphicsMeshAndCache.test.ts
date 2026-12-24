@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
+import { setBaseDesignsOnly } from '../render3d/buildings/designSeed.ts';
 import { MAP_SIZE, CameraState } from '../types.ts';
 import type { StyleEra } from '../render/styleEra.ts';
 import { WorldState } from '../sim/engine.ts';
@@ -658,6 +659,9 @@ describe('Milestone M2.5 — 3D Building Mesh, Grounding, Variety & Waterfront S
   });
 
   it('apartment and office_tower generate distinct architectural silhouettes across deterministic coordinates', () => {
+    // these pin the plain towers; an Art Deco district otherwise shares level 3 with the theme's own towers
+    setBaseDesignsOnly(true);
+    onTestFinished(() => setBaseDesignsOnly(false));
     const tileY0 = ELEV_UNIT;
 
     // Office tower 4 archetypes in chunk (1,1) under brick_art_deco

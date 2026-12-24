@@ -55,7 +55,7 @@ import {
   buildParisianBlock,
   buildPodiumTower,
 } from './archetypes.ts';
-import { effectiveDesignSeed, latticeXY, seededR } from './designSeed.ts';
+import { effectiveDesignSeed, latticeXY, scatteredLattice, seededR } from './designSeed.ts';
 import { tileBaseY } from '../coords3d.ts';
 import { cornerSide, coreFactor, frontRot, hash01, resolveStyle, waterWorldSides } from './kit.ts';
 import {
@@ -89,7 +89,7 @@ import { pickShopVariant } from './shopVariants.ts';
 import { pickHomeVariant } from './homeVariants.ts';
 import { pickSc3kVariant } from './sc3kVariants.ts';
 import { describeExplicitWorldStyleBuilding, pickExplicitWorldStyleVariant } from './worldStyles.ts';
-import { catalogLook, type CityLook } from './cityMix.ts';
+import { catalogLook, hasCatalogLooks, type CityLook, type LookQuery } from './cityMix.ts';
 import { COMMERCIAL_INDUSTRIAL_VARIANT_TYPES } from './commercialIndustrialVariants.ts';
 import { CIVIC_STYLE_TYPES } from './civicStyleCatalog.ts';
 import {
@@ -301,7 +301,7 @@ export function districtVariant(st: M2BuildingStructureType, lot: Lot, d: Visual
       return d === 'oldtown' ? (l) => BASE_BUILDERS.house({ ...l, style: 'medieval', era: Math.max(2, l.era) }) : null;
     case 'warehouse':
       // AD5 round 5: dock warehouses on the old waterfront, tank farms in the modern port, balanced sheds/lofts inland
-      // Inland lots leave ~74% to pickCommercialIndustrialVariant (modern warehouse/logistics designs)
+      // Inland lots leave ~74% of these rolls to the base design (the catalog's warehouses are drawn before this)
       if (d === 'port' && lot.era === 3) {
         if (!thin(lot, customRng, v2, 0.65, 871)) return null;
         if (customRng) return v2 < 0.42 ? buildBondedWarehouse : buildCorrugatedShed;
@@ -320,7 +320,7 @@ export function districtVariant(st: M2BuildingStructureType, lot: Lot, d: Visual
       }
       if (d !== 'port' && lot.era === 3 && roll < 0.14) return buildLoftWarehouse;
       return null;
-    // AD5 round 5: industrial alternatives. Balanced so workshopVariants, sc3k & commercialIndustrialVariants all appear.
+    // AD5 round 5: industrial alternatives. Balanced so workshopVariants and sc3k both appear.
     case 'factory':
       if (lot.era === 2) return thin(lot, customRng, v2, 0.24, 809) ? buildTextileMill : null;
       if (lot.era === 3 && v2 < 0.44) {
@@ -461,8 +461,8 @@ function districtIdentity(st: M2BuildingStructureType, lot: Lot, d: VisualDistri
   return null;
 }
 
-function lotLook(st: M2BuildingStructureType, lot: Lot, d: VisualDistrict): CityLook | null {
-  return catalogLook({
+function lookQuery(st: M2BuildingStructureType, lot: Lot, d: VisualDistrict): LookQuery {
+  return {
     st,
     tx: lot.tx,
     ty: lot.ty,
@@ -475,7 +475,7 @@ function lotLook(st: M2BuildingStructureType, lot: Lot, d: VisualDistrict): City
     designSeed: effectiveDesignSeed(lot.t),
     tiles: lot.tiles,
     rot: (lot.f?.rot ?? 0) as BuildingRot,
-  });
+  };
 }
 
 /**
@@ -496,8 +496,15 @@ export function pickVariant(st: M2BuildingStructureType, lot: Lot, d: VisualDist
   // A freight depot with a track attached, or served from a viaduct, keeps its base design: only that one draws the
   // siding or spur that meets the rail.
   if (st === 'freight_depot' && lot.tiles && depotKeepsBaseDesign(lot.tiles, lot.tx, lot.ty, lot.w, lot.h, (lot.f?.rot ?? 0) as BuildingRot)) return null;
-  let v = districtIdentity(st, lot, d) ?? lotLook(st, lot, d)?.fn ?? districtVariant(st, lot, d);
-  for (let i = 0; v === null && i < AD5_R8_PICKERS.length; i++) v = AD5_R8_PICKERS[i](st, lot, d);
+  const own = districtIdentity(st, lot, d);
+  if (own) return own;
+  const query = lookQuery(st, lot, d);
+  const look = catalogLook(query);
+  if (look) return look.fn;
+  // A lot the catalog draw left over: the hand-made pickers choose on their own dice (the builder still gets the real lot).
+  const leftover = hasCatalogLooks(query) ? { ...lot, lat: scatteredLattice(lot.tx, lot.ty) } : lot;
+  let v = districtVariant(st, leftover, d);
+  for (let i = 0; v === null && i < AD5_R8_PICKERS.length; i++) v = AD5_R8_PICKERS[i](st, leftover, d);
   return v;
 }
 
@@ -635,8 +642,7 @@ export function describeRealWorldBuilding(
   theme: DistrictArchTheme,
   seed = 0
 ): { label: string; inspiredBy: string } | null {
-  // whether the draw lands on a real-world look does not depend on the level
-  const look = describeCatalogLook(st, tiles, tx, ty, w, h, era, 1, theme, seed);
+  const look = describeCatalogLook(st, tiles, tx, ty, w, h, era, tiles[ty]?.[tx]?.level ?? 1, theme, seed);
   return look?.source === 'real' ? { label: look.label, inspiredBy: look.detail } : null;
 }
 
@@ -702,7 +708,7 @@ export function describeCivicWaterfrontBuilding(
     return null;
   }
   if (!CIVIC_STYLE_TYPES.has(st)) return null;
-  const look = describeCatalogLook(st, tiles, tx, ty, w, h, era, 1, theme, designSeed);
+  const look = describeCatalogLook(st, tiles, tx, ty, w, h, era, tile?.level ?? 1, theme, designSeed);
   return look?.source === 'civic' ? { label: look.label, style: look.detail } : null;
 }
 

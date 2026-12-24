@@ -6,15 +6,16 @@
  * each catalog its own share in turn let small sets crowd out large ones: a grown city showed one hand-made apartment
  * block on hundreds of lots and most of the 400 apartment designs on none.
  *
- * The draw is a lattice over the lot position (`stratifiedIndex`), so lots of one size standing side by side never
- * repeat each other. It is pure on the lot's position, type, era, level, district, theme and design seed, so the
+ * The draw is a lattice over the lot position (`stratifiedIndex`), so lots of one size standing side by side almost
+ * never repeat each other. It is pure on the lot's position, type, era, level, district, theme and design seed, so the
  * renderer, the Living Inspector and the animated details always agree.
  */
 import type { DistrictArchTheme, StructureType, Tile } from '../../types.ts';
 import { resolveStationElevationMode } from '../../sim/stationAlignment.ts';
+import { isCivicVariantOverridden } from './civicKit.ts';
 import { fittingCivicStyles, CIVIC_BASE_SLOTS } from './civicStyleCatalog.ts';
 import { eligibleCommercialIndustrial } from './commercialIndustrialVariants.ts';
-import { seededXY } from './designSeed.ts';
+import { baseDesignsOnly, seededXY } from './designSeed.ts';
 import type { VisualDistrict } from './districtStyle.ts';
 import type { BuildingRot } from '../../sim/stationAlignment.ts';
 import type { LotBuilder } from './registry.ts';
@@ -81,13 +82,11 @@ export function plainSlots(st: StructureType): number {
 
 interface Pool {
   looks: CityLook[];
-  /** `world[i]` is the world-style entry behind `looks[i]`, for the two rules that can swap it (height and tower spacing). */
+  /** `world[i]` is the world-style entry behind `looks[i]`, for the two rules that limit where it stands. */
   world: Array<WorldStyleBuilderEntry | undefined>;
 }
 
 const POOLS = new Map<string, Pool>();
-
-const worldLook = (e: WorldStyleBuilderEntry): CityLook => ({ fn: e.fn, source: 'world', label: e.label, detail: e.city });
 
 function buildPool(q: LookQuery): Pool {
   const { st, era, district, theme } = q;
@@ -103,7 +102,7 @@ function buildPool(q: LookQuery): Pool {
   for (const e of eligibleCommercialIndustrial(st, era, district, theme)) add({ fn: e.fn, source: 'commercial', label: e.label ?? '', detail: e.style ?? '' });
   for (const e of eligibleResidential(st, era, district, theme)) add({ fn: e.fn, source: 'residential', label: e.label, detail: e.style });
   for (const e of fittingCivicStyles(st, era, theme)) add({ fn: e.fn, source: 'civic', label: e.label, detail: e.style });
-  for (const e of worldStylesFor(st, area, era, district, theme)) add(worldLook(e), e);
+  for (const e of worldStylesFor(st, area, era, district, theme)) add({ fn: e.fn, source: 'world', label: e.label, detail: e.city }, e);
   return { looks, world };
 }
 
@@ -123,39 +122,98 @@ function saltOf(st: string): number {
   return h >>> 0;
 }
 
+/** The "design" that means: no catalog look, keep the base or a hand-made district design. */
+const PLAIN = -1;
+
 /**
- * A world-style design drawn for a lot of the wrong height is swapped for one of the right height, so a mid-rise block
- * grows into one of the tall towers when it reaches level 3. A round or stepped tower also keeps to its sparse lots
- * (see `silhouetteSlotCell`), so three of them never stand shoulder to shoulder.
+ * Which pool entries may stand on this lot. A world city style comes as a mid-rise or a tower, and the lot takes the
+ * one that suits its height (level 3 or a 2x2 lot is tall). A round or stepped tower keeps to sparse single lots, one
+ * lattice for the whole map, so two never touch. A raised station must keep the base design that meets its viaduct.
  */
-function settleWorld(pool: Pool, entry: WorldStyleBuilderEntry, q: LookQuery, dx: number, dy: number): WorldStyleBuilderEntry {
+function allowedOn(pool: Pool, q: LookQuery, lx: number, ly: number): (i: number) => boolean {
   const area = q.w * q.h;
   const tall = q.level >= 3 || area >= 4;
-  const entries = pool.world.filter((e): e is WorldStyleBuilderEntry => e !== undefined);
-  const rightHeight = entries.filter((e) => (e.density >= 3) === tall);
-  const fits = rightHeight.length ? rightHeight : entries;
-  let chosen = fits.includes(entry) ? entry : fits[stratifiedIndex(dx, dy, fits.length, saltOf(q.st) + 17)];
-  if (chosen.silhouette !== undefined && (area > 1 || !isSilhouetteSlot(dx, dy, silhouetteSaltFor(chosen.theme)))) {
-    const plain = fits.filter((e) => e.silhouette === undefined);
-    if (plain.length) chosen = plain[stratifiedIndex(dx, dy, plain.length, saltOf(q.st) + 29)];
+  const hasHeight = pool.world.some((e) => e !== undefined && (e.density >= 3) === tall);
+  const sparse = area === 1 && isSilhouetteSlot(lx, ly, silhouetteSaltFor('auto_era'));
+  // read the real tile, not the lattice
+  const raisedStation =
+    q.st === 'train_station' && q.tiles !== undefined && resolveStationElevationMode(q.tiles, q.tx, q.ty, q.w, q.h, q.rot ?? 0) !== 'ground';
+  return (i) => {
+    if (raisedStation && pool.looks[i].source === 'civic') return false;
+    const e = pool.world[i];
+    if (!e) return true;
+    if (hasHeight && (e.density >= 3) !== tall) return false;
+    return e.silhouette === undefined || sparse;
+  };
+}
+
+const NEXT_DOOR: ReadonlyArray<readonly [number, number]> = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+
+/**
+ * The first draw for a lot, or a redraw when that one is not allowed here. The redraw is over everything that is allowed,
+ * so the designs a lot cannot take hand their share to all the others evenly (handing it only to other world styles
+ * put seven towers on half of all tall banks). It also steps past what the four neighbouring lots drew first, so a
+ * redrawn lot does not copy the one beside it.
+ */
+function drawSlot(pool: Pool, q: LookQuery, lx: number, ly: number, allowed: (i: number) => boolean): number {
+  const n = pool.looks.length;
+  const plain = plainSlots(q.st);
+  const salt = saltOf(q.st);
+  const first = stratifiedIndex(lx, ly, n + plain, salt);
+  if (first >= n) return PLAIN;
+  if (allowed(first)) return first;
+  const open: number[] = [];
+  for (let i = 0; i < n; i++) if (allowed(i)) open.push(i);
+  const count = open.length + plain;
+  const second = stratifiedIndex(lx, ly, count, salt + 17);
+  if (second >= open.length) return PLAIN;
+  // a neighbour shows its first draw, or (if that one is not allowed either) its redraw
+  const beside: number[] = [];
+  for (const [dx, dy] of NEXT_DOOR) {
+    const theirs = stratifiedIndex(lx + dx, ly + dy, n + plain, salt);
+    beside.push(theirs);
+    if (theirs < n && !allowed(theirs)) beside.push(open[stratifiedIndex(lx + dx, ly + dy, count, salt + 17)] ?? PLAIN);
   }
-  return chosen;
+  for (let step = 0; step < open.length; step++) {
+    const i = open[(second + step) % open.length];
+    if (!beside.includes(i)) return i;
+  }
+  return open[second];
+}
+
+function gcd(a: number, b: number): number {
+  return b ? gcd(b, a % b) : a;
+}
+
+/**
+ * Reroll / Pick walks every design the lot can take, plain included, so each seed in a row shows a different one. The
+ * stride jumps across the list instead of going through one catalog at a time.
+ */
+function reroll(pool: Pool, current: number, seed: number, allowed: (i: number) => boolean): number {
+  const options = [PLAIN];
+  for (let i = 0; i < pool.looks.length; i++) if (allowed(i)) options.push(i);
+  const n = options.length;
+  let stride = Math.max(1, Math.round(n * 0.618));
+  while (gcd(stride, n) !== 1) stride++;
+  return options[(Math.max(0, options.indexOf(current)) + seed * stride) % n];
 }
 
 /** The catalog design this lot is drawn with, or null when it keeps the base or a hand-made district design. */
 export function catalogLook(q: LookQuery): CityLook | null {
+  // a harness that pins a base design (or a civic variant of one) gets exactly that
+  if (baseDesignsOnly() || isCivicVariantOverridden()) return null;
   const pool = poolFor(q);
   if (!pool.looks.length) return null;
-  const [dx, dy] = seededXY(q.tx, q.ty, q.designSeed, q.w, q.h);
-  const slot = stratifiedIndex(dx, dy, pool.looks.length + plainSlots(q.st), saltOf(q.st));
-  if (slot >= pool.looks.length) return null;
-  const look = pool.looks[slot];
-  // A raised or dual-mode station must keep the base design that meets its viaduct (read the real tile, not the lattice).
-  if (look.source === 'civic' && q.st === 'train_station' && q.tiles && resolveStationElevationMode(q.tiles, q.tx, q.ty, q.w, q.h, q.rot ?? 0) !== 'ground') {
-    return null;
-  }
-  const entry = pool.world[slot];
-  return entry ? worldLook(settleWorld(pool, entry, q, dx, dy)) : look;
+  const [lx, ly] = seededXY(q.tx, q.ty, 0, q.w, q.h);
+  const allowed = allowedOn(pool, q, lx, ly);
+  let slot = drawSlot(pool, q, lx, ly, allowed);
+  if (q.designSeed) slot = reroll(pool, slot, q.designSeed, allowed);
+  return slot === PLAIN ? null : pool.looks[slot];
+}
+
+/** True when the catalogs have any design for a lot like this one, whether or not this lot drew one. */
+export function hasCatalogLooks(q: LookQuery): boolean {
+  return poolFor(q).looks.length > 0;
 }
 
 /** Every design the draw can put on a lot like this one (for tests and tools). */

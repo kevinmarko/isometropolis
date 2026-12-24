@@ -6639,7 +6639,21 @@ export function pickAiWaterBuild(
 const NEUTRAL_TAX_SCHED = { residentialTaxPct: 9, commercialTaxPct: 9, industrialTaxPct: 9 } as const;
 
 /** [review-fix] E3: the homes the auto-builder places (chooseAiBuild housingKind). */
-const AI_HOME_KINDS: readonly StructureType[] = ['house', 'townhouse', 'apartment'];
+const AI_HOME_KINDS: readonly StructureType[] = ['house', 'townhouse', 'villa', 'apartment'];
+
+/**
+ * The homes a late-age city builds, in turn: mostly high-rises, with rowhouses, villas and cottages between them, so a
+ * district does not fill with one kind of building and every home catalog keeps showing. Smaller homes hold fewer
+ * people, so apartments keep 7 places in 10 (docs/features/building-mix.md has the measured effect on growth).
+ */
+export const LATE_HOME_CYCLE: readonly StructureType[] = [
+  'apartment', 'apartment', 'townhouse', 'apartment', 'apartment', 'villa', 'apartment', 'house', 'apartment', 'apartment',
+];
+
+/** The next home of a late-age city that has `homes` of them (built or planned); `offset` sets civs out of step. */
+export function lateHomeKind(homes: number, offset: number): StructureType {
+  return LATE_HOME_CYCLE[(Math.floor(homes) + offset) % LATE_HOME_CYCLE.length];
+}
 
 export function chooseAiBuild(
   ctx: WorldContext,
@@ -6688,8 +6702,12 @@ export function chooseAiBuild(
   const taxTurn = !taxSched || taxHousingTurn(taxSched, Math.floor(o.tick / taxPlanEvery) + civ.id);
   const housingTurn = (!cpu || (o.tick + civ.id) % AI_GROWTH_CFG.housingSkipEvery !== 0) && taxTurn;
   // [/review-fix]
+  const lateHome = lateHomeKind(
+    stat.houses + stat.townhouses + stat.villas + stat.apartments + (pend.house ?? 0) + (pend.townhouse ?? 0) + (pend.villa ?? 0) + (pend.apartment ?? 0),
+    civ.id
+  );
   const housingKind: StructureType =
-    isLateKingdoms(civ) && (cpu || civ.stone >= 22) ? 'apartment' : era >= 2 ? 'townhouse' : 'house';
+    isLateKingdoms(civ) && (cpu || civ.stone >= 22) ? lateHome : era >= 2 ? 'townhouse' : 'house';
   const charterFee = cpu ? aiTownCharterFee(have('town_hall', stat.halls), pop) : Infinity;
   const tallTowns =
     cpu &&
@@ -7029,7 +7047,7 @@ export function chooseAiBuild(
   // [/review-fix]
   // Fallback housing: while housing is thin, or (computer civs) when nothing else is wanted and the cap is near
   pick(
-    isLateKingdoms(civ) ? 'apartment' : era >= 2 ? (stat.villas < 1 ? 'villa' : 'townhouse') : 'house',
+    isLateKingdoms(civ) ? lateHome : era >= 2 ? (stat.villas < 1 ? 'villa' : 'townhouse') : 'house',
     totalHousing < 6 + eraWeight(era) * 3 || (cpu && nearCap)
   );
   return res.d;

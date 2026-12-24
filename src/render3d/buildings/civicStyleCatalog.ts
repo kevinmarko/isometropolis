@@ -33,7 +33,7 @@ import { hasAdjacentElevatedRoad } from '../../sim/stationAlignment.ts';
 import { rgb, shade, type RGB } from '../geoKit.ts';
 import { archFace } from './heroKit.ts';
 import { emitElevatedSkybridgeStubs, emitLotRailSegment } from './industrial.ts';
-import { blueLamps, hoop, isCivicVariantOverridden, ringBand } from './civicKit.ts';
+import { blueLamps, hoop, ringBand } from './civicKit.ts';
 import {
   BEACON,
   FLOOR_H,
@@ -2867,7 +2867,6 @@ for (const entry of CIVIC_STYLE_VARIANTS) {
 
 /** The civic, transit and night-venue designs that fit a lot (`cityMix.ts` draws one). */
 export function fittingCivicStyles(st: StructureType, era: number, theme: DistrictArchTheme): CivicStyleEntry[] {
-  if (isCivicVariantOverridden()) return [];
   // No painted district theme has night venues of its own, so there they keep varying instead of all sharing one look.
   if (theme !== 'auto_era' && !isNightlifeVenue(st)) return [];
   return (BY_TYPE.get(st) ?? []).filter((e) => era >= e.minEra && era <= (e.maxEra ?? 5));

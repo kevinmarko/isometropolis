@@ -5,7 +5,7 @@
  * Pure deterministic builders using reserved salts 461–469. All emissive faces are strictly gated on
  * `lit > 0 && !boarded`, and all facade projections keep clean offsets so zero coplanar faces z-fight.
  */
-import { latticeXY, seededR, seededXY } from './designSeed.ts';
+import { baseDesignsOnly, latticeXY, seededR, seededXY } from './designSeed.ts';
 import type { DistrictArchTheme, StructureType } from '../../types.ts';
 import type { VisualDistrict } from './districtStyle.ts';
 import { RGB, rgb, shade } from '../geoKit.ts';
@@ -2310,7 +2310,7 @@ function selectEntryForTheme(
           overrideRoll !== undefined
             ? Math.min(names.length, Math.floor(Math.max(0, overrideRoll) * (names.length + 1)))
             : stratifiedIndex(tx, ty, names.length + 1, salt);
-        return slot < names.length ? ENTRY_BY_NAME[names[slot]] : null;
+        return slot < names.length && !baseDesignsOnly() ? ENTRY_BY_NAME[names[slot]] : null;
       }
       if (st === 'house') {
         return pickFromNames(['decoSunburstCottage', 'decoBrickTownhouse', 'decoChevronCourt', 'decoStreamlineApt'], r463);

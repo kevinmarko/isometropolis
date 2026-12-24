@@ -15,6 +15,7 @@ import type { StructureType, Tile } from '../types.ts';
 import { GeoBatch, rgb } from '../render3d/geoKit.ts';
 import { Frame, Lot, Style, frontRot, hash01, localSides } from '../render3d/buildings/kit.ts';
 import { BUILDING_BUILDERS, DISTRICT_FREE_TYPES, districtVariant } from '../render3d/buildings/registry.ts';
+import { sweepPicks } from './helpers/catalogDraw.ts';
 import { buildDairyFarm, buildGrainFarm, buildLonghouseFarm, buildOrchard, buildVineyard } from '../render3d/buildings/ruralVariants.ts';
 import { buildCoalStation, buildGasworks } from '../render3d/buildings/powerVariants.ts';
 import { buildBrickSubstation, buildGisHall, buildPumpingStation, buildTransmissionYard, isLoneAqueduct } from '../render3d/buildings/utilityVariants.ts';
@@ -452,28 +453,13 @@ describe('AD5 round 6: farm and utility variety', () => {
       { st: 'aqueduct', district: 'mixed', era: 3, expect: [['pumpingStation', buildPumpingStation]], pump: true },
       { st: 'aqueduct', district: 'mixed', era: 5, expect: [['pumpingStation', buildPumpingStation]], pump: true },
     ];
-    const tris = (r: Built): number => views(r, 'all').reduce((a, b) => a + b.pos.length / 9, 0);
-    const SEEDS = 80;
     for (const c of cases) {
-      const want = new Map<string, number>();
-      for (let seed = 0; seed < SEEDS; seed++) {
-        let tiles = streetTiles(false);
-        let tx = 4, ty = 5;
-        if (c.pump) {
-          tiles = mkTiles();
-          for (const row of tiles) for (const t of row) Object.assign(t, { elevation: 1 });
-          tx = 5; ty = 5;
-          tiles[ty][tx].structure = 'aqueduct';
-        }
-        const o = { st: c.st, seed, tx, ty, era: c.era, district: c.district, tiles };
-        const n = tris(build(BUILDING_BUILDERS[c.st as keyof typeof BUILDING_BUILDERS], o));
-        for (const [name, fn] of c.expect) if (tris(build(fn, o)) === n) want.set(name, (want.get(name) ?? 0) + 1);
-      }
-      for (const [name] of c.expect) expect(want.get(name) ?? 0, `${c.st}/${c.district}/era${c.era}: ${name} picked`).toBeGreaterThan(3);
-      const picked = [...want.values()].reduce((a, b) => a + b, 0);
-      expect(picked, `${c.st}/${c.district}/era${c.era}: base design kept too`).toBeLessThan(SEEDS);
+      const picks = sweepPicks(c.st, c.era, c.district, { loneAqueduct: c.pump });
+      for (const [name, fn] of c.expect) expect(picks.get(fn) ?? 0, `${c.st}/${c.district}/era${c.era}: ${name} picked`).toBeGreaterThan(3);
+      expect(picks.get(null) ?? 0, `${c.st}/${c.district}/era${c.era}: base design kept too`).toBeGreaterThan(0);
     }
     // a connected aqueduct run never becomes a pumping station
+    const tris = (r: Built): number => views(r, 'all').reduce((a, b) => a + b.pos.length / 9, 0);
     for (let seed = 0; seed < 30; seed++) {
       const tiles = mkTiles();
       for (const row of tiles) for (const t of row) Object.assign(t, { elevation: 1 });

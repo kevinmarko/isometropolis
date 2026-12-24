@@ -1,4 +1,7 @@
-/** Every catalog design shows up in play and neighbouring buildings differ (docs/features/building-mix.md). */
+/**
+ * Every catalog design shows up in play, neighbours differ, and late-age cities keep building several kinds of home
+ * (docs/features/building-mix.md).
+ */
 import { describe, expect, it } from 'vitest';
 import type { DistrictArchTheme, StructureType } from '../types.ts';
 import { catalogPool, plainSlots, type LookQuery } from '../render3d/buildings/cityMix.ts';
@@ -7,6 +10,7 @@ import { RESIDENTIAL_EXPANSION_VARIANTS } from '../render3d/buildings/residentia
 import { COMMERCIAL_INDUSTRIAL_VARIANTS } from '../render3d/buildings/commercialIndustrialVariants.ts';
 import { CIVIC_STYLE_VARIANTS } from '../render3d/buildings/civicStyleCatalog.ts';
 import { WORLD_STYLE_BUILDERS, WORLD_STYLE_THEMES } from '../render3d/buildings/worldStyles.ts';
+import { LATE_HOME_CYCLE, lateHomeKind } from '../sim/civAi.ts';
 import { drawAt } from './helpers/catalogDraw.ts';
 
 const ERAS = [1, 2, 3, 4, 5];
@@ -80,29 +84,93 @@ describe('the city mix', () => {
     }
   });
 
-  it('turns mid-rise city-style blocks into tall ones when they reach level 3', () => {
+  it('never leaves a mid-rise city-style block on a level-3 lot, and keeps the looks that suit both heights', () => {
     const tall = new Set<unknown>(WORLD_STYLE_BUILDERS.filter((e) => e.st === 'apartment' && e.density === 3).map((e) => e.fn));
     const mid = new Set<unknown>(WORLD_STYLE_BUILDERS.filter((e) => e.st === 'apartment' && e.density < 3).map((e) => e.fn));
-    let grew = 0;
+    let redrawn = 0;
+    let either = 0;
+    let changed = 0;
     for (let tx = 0; tx < 40; tx++) {
       for (let ty = 0; ty < 40; ty++) {
         const low = drawAt('apartment', tx, ty, 4, { level: 1 });
         const high = drawAt('apartment', tx, ty, 4, { level: 3 });
-        if (low?.source === 'world') {
-          expect(mid.has(low.fn), `level 1 (${tx},${ty})`).toBe(true);
-          expect(high && tall.has(high.fn), `level 3 (${tx},${ty})`).toBe(true);
-          grew++;
-        } else {
-          expect(high?.fn, `a design that does not grow stays the same (${tx},${ty})`).toBe(low?.fn);
+        expect(tall.has(low?.fn), `level 1 (${tx},${ty})`).toBe(false);
+        expect(mid.has(high?.fn), `level 3 (${tx},${ty})`).toBe(false);
+        if (mid.has(low?.fn) || tall.has(high?.fn)) redrawn++;
+        else {
+          either++;
+          if (high?.fn !== low?.fn) changed++;
         }
       }
     }
-    expect(grew).toBeGreaterThan(100);
+    // designs that suit both heights stay; the few exceptions drew a round tower on a lot that may not have one
+    expect(changed / either).toBeLessThan(0.08);
+    expect(redrawn).toBeGreaterThan(100);
+  });
+
+  it('shares tall lots out evenly, so a few towers do not take over', () => {
+    for (const st of ['bank', 'emporium', 'apartment'] as StructureType[]) {
+      const counts = new Map<unknown, number>();
+      let lots = 0;
+      for (let tx = 0; tx < 100; tx++) {
+        for (let ty = 0; ty < 100; ty++) {
+          const look = drawAt(st, tx, ty, 4, { level: 3 });
+          if (!look) continue;
+          lots++;
+          counts.set(look.fn, (counts.get(look.fn) ?? 0) + 1);
+        }
+      }
+      expect(Math.max(...counts.values()) / lots, st).toBeLessThan(2.5 / counts.size);
+    }
+  });
+
+  it('almost never stands two of a design side by side, at level 1 or level 3', () => {
+    for (const st of ['house', 'apartment', 'bank', 'emporium'] as StructureType[]) {
+      for (const level of [1, 3]) {
+        let same = 0;
+        let pairs = 0;
+        for (let tx = 0; tx < 60; tx++) {
+          for (let ty = 0; ty < 60; ty++) {
+            const a = drawAt(st, tx, ty, 4, { level });
+            if (!a) continue;
+            for (const b of [drawAt(st, tx + 1, ty, 4, { level }), drawAt(st, tx, ty + 1, 4, { level })]) {
+              pairs++;
+              if (b?.fn === a.fn) same++;
+            }
+          }
+        }
+        expect(same / pairs, `${st} level ${level}`).toBeLessThan(0.002);
+      }
+    }
+  });
+
+  it('gives a different design on every Reroll, on every lot that has any', () => {
+    for (const [st, era] of [['house', 1], ['bistro', 3], ['school', 1], ['office_tower', 5]] as [StructureType, number][]) {
+      for (let tx = 0; tx < 12; tx++) {
+        for (let ty = 0; ty < 12; ty++) {
+          let last = drawAt(st, tx, ty, era)?.fn;
+          for (let designSeed = 1; designSeed <= 8; designSeed++) {
+            const next = drawAt(st, tx, ty, era, { designSeed })?.fn;
+            expect(next, `${st} (${tx},${ty}) reroll ${designSeed}`).not.toBe(last);
+            last = next;
+          }
+        }
+      }
+    }
   });
 
   it('keeps painted districts to their theme: no home or real-world catalogs there', () => {
     for (const theme of WORLD_STYLE_THEMES) {
       for (const st of HOMES) expect(catalogPool(poolQuery(st, 4, 1, theme)), `${theme} ${st}`).toEqual([]);
     }
+  });
+});
+
+describe('late-age home building', () => {
+  it('builds all four kinds of home in turn, mostly apartments', () => {
+    const built = Array.from({ length: LATE_HOME_CYCLE.length }, (_, i) => lateHomeKind(i, 0));
+    expect(new Set(built)).toEqual(new Set(HOMES));
+    expect(built.filter((k) => k === 'apartment').length / built.length).toBeCloseTo(0.7, 5);
+    expect(lateHomeKind(0, 2)).toBe(LATE_HOME_CYCLE[2]);
   });
 });
