@@ -172,6 +172,32 @@ describe('saved coasters', () => {
     expect(open(s).list()).toHaveLength(1);
   });
 
+  it('says when a damaged list was set aside, and keeps a copy of each one', () => {
+    const s = new FakeStorage();
+    for (const [i, damaged] of ['{"first', '{"second', '{"third'].entries()) {
+      s.data.set(COASTER_LIBRARY_KEY, damaged);
+      const lib = open(s);
+      expect(lib.readOnlyReason, damaged).toBe('');
+      expect(lib.loadNotice, damaged).toMatch(/could not be read/);
+      expect(lib.add(design).ok, damaged).toBe(true);
+      expect(s.data.get(`${COASTER_LIBRARY_KEY}.unreadable${i ? `-${i + 1}` : ''}`)).toBe(damaged);
+    }
+    expect(open(s).loadNotice).toBe('');
+  });
+
+  it('leaves a damaged list alone once every spare copy is taken', () => {
+    const s = new FakeStorage();
+    for (let n = 1; n <= 5; n++) {
+      s.data.set(COASTER_LIBRARY_KEY, `{"damaged ${n}`);
+      expect(open(s).readOnlyReason, `${n}`).toBe('');
+    }
+    s.data.set(COASTER_LIBRARY_KEY, '{"one too many');
+    const lib = open(s);
+    expect(lib.readOnlyReason).toMatch(/could not be copied aside/);
+    expect(lib.add(design).ok).toBe(false);
+    expect(s.data.get(COASTER_LIBRARY_KEY)).toBe('{"one too many');
+  });
+
   it('unreadable entries survive a save', () => {
     const s = new FakeStorage();
     const junk = [null, 'hello', { id: 'later', design: { preset: 'a_layout_from_the_future' } }];

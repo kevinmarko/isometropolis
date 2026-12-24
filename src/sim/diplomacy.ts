@@ -10,7 +10,15 @@ import type {
   WorldContext,
 } from '../types.ts';
 import type { CitySystemsReport } from './citySystems.ts';
-import { brokePromiseLately, carryClimateFields, realmNetCarbon, sanitizeClimateFields } from './climatePledge.ts';
+import {
+  CLIMATE_ACCORD,
+  brokePromiseLately,
+  carryClimateFields,
+  leavingBreaksPromise,
+  pledgeStatus,
+  realmNetCarbon,
+  sanitizeClimateFields,
+} from './climatePledge.ts';
 import { upsertCharterBuff } from './factions.ts';
 import { applyFlatTaxRate } from './macroFinance.ts';
 import { eraWeight } from './constants.ts';
@@ -588,13 +596,17 @@ export function toggleClimateAccordBetween(
       message: `Need 42+ Trust with ${target.name} to sign a Climate Accord.`,
     };
   }
+  // Cancelling is no way round a warning: leaving while over your own limit breaks the promise.
+  const walkedOut = !nextActive && leavingBreaksPromise(pledgeStatus(ctx, actor, stAB));
+  const cooldown = walkedOut ? CLIMATE_ACCORD.brokenCooldownTicks : 12;
   // Each side's promise is measured from its own carbon on the day it signs (climatePledge.ts).
   const accordFields = (civ: Civilization): Partial<BilateralStanding> => ({
     climateAccordActive: nextActive,
     climateAccordSinceTick: nextActive ? (ctx.totalTicks ?? 0) : undefined,
     climateAccordBaseline: nextActive ? realmNetCarbon(ctx, civ.id) : undefined,
     climateAccordWarnedTick: undefined,
-    ...(nextActive ? {} : { climateAccordCooldown: 12 }),
+    ...(nextActive ? {} : { climateAccordCooldown: cooldown }),
+    ...(walkedOut && civ === actor ? { climateAccordBrokenTick: ctx.totalTicks ?? 0 } : {}),
   });
   actor.diplomacyStandings[target.id] = { ...stAB, ...accordFields(actor) };
   target.diplomacyStandings[actor.id] = { ...stBA, ...accordFields(target) };
@@ -606,17 +618,23 @@ export function toggleClimateAccordBetween(
       actor.capital ?? undefined
     );
   } else {
-    adjustBilateralTrust(actor, target, -5, 'Cancelled Climate Accord');
+    const trustLost = walkedOut ? CLIMATE_ACCORD.brokenTrust : -5;
+    adjustBilateralTrust(actor, target, trustLost, walkedOut ? '-Broken Climate Promise' : 'Cancelled Climate Accord');
     ctx.addChronicle(
-      `🌿 Climate Accord ended between ${actor.name} and ${target.name} (-5 Trust).`,
+      walkedOut
+        ? `🌿 Climate Accord ended: ${actor.name} walked out while over its promise to ${target.name}, which breaks it (${trustLost} Trust).`
+        : `🌿 Climate Accord ended between ${actor.name} and ${target.name} (-5 Trust).`,
       'warn',
       actor.capital ?? undefined
     );
   }
+  const ended = walkedOut
+    ? `Climate Accord ended with ${target.name}. You were over your limit, so this broke your promise: ${CLIMATE_ACCORD.brokenTrust} Trust.`
+    : `Climate Accord ended with ${target.name}.`;
   return {
     ok: true,
     active: nextActive,
-    message: nextActive ? `Climate Accord active with ${target.name}.` : `Climate Accord ended with ${target.name}.`,
+    message: nextActive ? `Climate Accord active with ${target.name}.` : ended,
   };
 }
 

@@ -39,17 +39,28 @@ class FakeEl {
     this.children.splice(this.children.indexOf(before), 0, el);
   }
   querySelectorAll(selector: string): FakeEl[] {
-    const key = /data-cd-(\w+)/.exec(selector)?.[1];
-    const name = key && `cd${key[0].toUpperCase()}${key.slice(1)}`;
-    return name ? this.children.filter((c) => name in c.dataset) : [];
+    const attr = /\[data-([a-z-]+)\]/.exec(selector)?.[1];
+    if (!attr) return [];
+    const name = camel(attr);
+    return this.descendants().filter((c) => name in c.dataset);
   }
-  querySelector(): null {
-    return null;
+  /** Only `[data-x="y"]` selectors, and like a browser it throws on one that a stray quote has broken. */
+  querySelector(selector: string): FakeEl | null {
+    const part = /\[data-([a-z-]+)="((?:[^"\\]|\\.)*)"\]/g;
+    const parts = [...selector.matchAll(part)];
+    if (parts.map((m) => m[0]).join('') !== selector) throw new SyntaxError(`'${selector}' is not a valid selector`);
+    return this.descendants().find((c) => parts.every((m) => c.dataset[camel(m[1])] === m[2])) ?? null;
+  }
+  private descendants(): FakeEl[] {
+    return this.children.flatMap((c) => [c, ...c.descendants()]);
   }
   setAttribute(name: string, value: string): void {
     this.attrs[name] = value;
   }
-  focus(): void {}
+  focus(): void {
+    focused = this;
+  }
+  setPointerCapture(): void {}
   getContext(): null {
     return null;
   }
@@ -61,6 +72,8 @@ class FakeEl {
   }
 }
 
+const camel = (attr: string): string => attr.replace(/-(\w)/g, (_, c: string) => c.toUpperCase());
+let focused: FakeEl | null = null;
 const byId = new Map<string, FakeEl>();
 const el = (id: string): FakeEl => byId.get(id)!;
 let frame: ((now: number) => void) | null = null;
@@ -99,11 +112,16 @@ function openDesigner(shelf = new Map<string, string>()) {
   return modal;
 }
 
+/** Time passes with nothing drawn. */
+const wait = (seconds: number): void => void (clock += seconds * 1000);
+
 beforeEach(() => {
   byId.clear();
+  focused = null;
   frame = null;
   calmPlease = false;
-  clock = performance.now();
+  clock = 1000;
+  vi.spyOn(performance, 'now').mockImplementation(() => clock);
   const ids = [
     'coaster-designer-dialog', 'cd-preview-canvas', 'cd-name-input', 'cd-status', 'cd-ride-btn', 'cd-ride-pause',
     'cd-ride-restart', 'cd-ride-readout', 'cd-ride-mph', 'cd-ride-g', 'cd-save-btn', 'cd-shelf', 'cd-shelf-note',
@@ -123,7 +141,10 @@ beforeEach(() => {
   vi.stubGlobal('cancelAnimationFrame', () => {});
 });
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 const mph = (): number => Number(el('cd-ride-mph').textContent);
 const rideIsUnderWay = (): boolean => mph() !== 18 || el('cd-ride-g').textContent !== '1.0';
@@ -202,8 +223,148 @@ describe('the designer keeps names and coasters', () => {
 
     button('🗑️').click();
     expect(el('cd-shelf').children).toHaveLength(1);
+    wait(0.5);
     button('Delete?').click();
     expect(el('cd-shelf').children).toHaveLength(0);
     expect(el('cd-shelf-note').textContent).toContain('Nothing saved yet');
+  });
+});
+
+/** The shelf as the browser would hold it, with one saved coaster under `id`. */
+const shelfWith = (id: string): Map<string, string> =>
+  new Map([
+    [
+      'isometropolis.coasters',
+      JSON.stringify({
+        format: 'isometropolis-coasters',
+        version: 1,
+        coasters: [{ id, name: 'Kept', savedAt: 1, design: { archetype: 'lsm_launch', preset: 'strata_tophat' } }],
+      }),
+    ],
+  ]);
+
+const rowButton = (label: string): FakeEl => el('cd-shelf').children[0].children.find((c) => c.textContent === label)!;
+
+/** Presses Enter on `target`; true when the browser was told not to turn it into a click. */
+function enterIsSwallowed(target: FakeEl, repeat: boolean): boolean {
+  let swallowed = false;
+  target.fire('keydown', { key: 'Enter', repeat, preventDefault: () => (swallowed = true) });
+  return swallowed;
+}
+
+describe('deleting a saved coaster takes two separate presses', () => {
+  it('ignores the second half of a double-click', () => {
+    openDesigner(shelfWith('a'));
+    rowButton('🗑️').click();
+    rowButton('Delete?').click();
+    expect(el('cd-shelf').children).toHaveLength(1);
+    wait(0.3);
+    rowButton('Delete?').click();
+    expect(el('cd-shelf').children).toHaveLength(1);
+    wait(0.1);
+    rowButton('Delete?').click();
+    expect(el('cd-shelf').children).toHaveLength(0);
+  });
+
+  it('ignores a held Enter, on the delete button and on the Save button focus moves to after it', () => {
+    openDesigner(shelfWith('a'));
+    expect(enterIsSwallowed(rowButton('🗑️'), false)).toBe(false);
+    expect(enterIsSwallowed(rowButton('🗑️'), true)).toBe(true);
+    rowButton('🗑️').click();
+    expect(enterIsSwallowed(rowButton('Delete?'), true)).toBe(true);
+    wait(0.5);
+    rowButton('Delete?').click();
+    expect(focused).toBe(el('cd-save-btn'));
+    expect(enterIsSwallowed(el('cd-save-btn'), false)).toBe(false);
+    expect(enterIsSwallowed(el('cd-save-btn'), true)).toBe(true);
+  });
+});
+
+describe('the shelf copes with what is stored', () => {
+  it('finds its buttons again for an id with quotes in it', () => {
+    openDesigner(shelfWith('a"b]\\c'));
+    rowButton('Load').click();
+    expect(focused).toBe(rowButton('Load'));
+    rowButton('Rename').click();
+    expect(focused).toBe(el('cd-shelf').children[0].children[0]);
+  });
+
+  it('says when a damaged list was set aside', () => {
+    openDesigner(new Map([['isometropolis.coasters', '{"format":"isometropolis-coast']]));
+    expect(el('cd-shelf-note').textContent).toContain('could not be read');
+    expect(el('cd-shelf-note').textContent).not.toContain('Nothing saved yet');
+    expect(el('cd-shelf-note').hidden).toBe(false);
+  });
+});
+
+describe('the ride takes the keys its buttons advertise', () => {
+  it('puts focus on the view when the ride starts', () => {
+    openDesigner();
+    expect(focused).not.toBe(el('cd-preview-canvas'));
+    el('cd-ride-btn').focus();
+    el('cd-ride-btn').click();
+    expect(focused).toBe(el('cd-preview-canvas'));
+    // The readout sits on the view and takes the pointer, so pressing it must not take the keys away.
+    let kept = false;
+    el('cd-ride-readout').fire('mousedown', { preventDefault: () => (kept = true) });
+    expect(kept).toBe(true);
+  });
+});
+
+describe('dragging the preview follows one finger', () => {
+  function drag() {
+    const modal = openDesigner();
+    const canvas = el('cd-preview-canvas');
+    const yaw = (): number => (modal as unknown as { view: { yaw: number } }).view.yaw;
+    const at = (type: string, pointerId: number, clientX = 100, button = 0): void =>
+      canvas.fire(type, { pointerId, button, clientX, clientY: 100 });
+    return { at, yaw };
+  }
+
+  it('ignores a second finger, and its lifting', () => {
+    const { at, yaw } = drag();
+    const start = yaw();
+    at('pointerdown', 1, 100);
+    at('pointermove', 1, 110);
+    const turned = yaw();
+    expect(turned).toBeGreaterThan(start);
+    at('pointerdown', 2, 300);
+    at('pointermove', 2, 290);
+    at('pointermove', 1, 110);
+    expect(yaw()).toBeCloseTo(turned, 9);
+    at('pointerup', 2, 290);
+    at('pointermove', 1, 120);
+    expect(yaw() - turned).toBeCloseTo(turned - start, 9);
+  });
+
+  it('turns only for the main button', () => {
+    const { at, yaw } = drag();
+    const start = yaw();
+    at('pointerdown', 1, 100, 2);
+    at('pointermove', 1, 200);
+    expect(yaw()).toBe(start);
+  });
+
+  it('ends when the capture is lost or the touch is cancelled', () => {
+    for (const end of ['lostpointercapture', 'pointercancel', 'pointerup']) {
+      const { at, yaw } = drag();
+      const start = yaw();
+      at('pointerdown', 1, 100);
+      at(end, 1);
+      at('pointermove', 1, 200);
+      expect(yaw(), end).toBe(start);
+      at('pointerdown', 7, 100);
+      at('pointermove', 7, 110);
+      expect(yaw(), `${end}, next drag`).toBeGreaterThan(start);
+    }
+  });
+});
+
+describe('the ride readout', () => {
+  it('lets the pointer reach the G figure, so its explanation can show', async () => {
+    const fs = (await import('node:fs' as string)) as { readFileSync(path: string, encoding: string): string };
+    const css = fs.readFileSync(new URL('../style.css', import.meta.url).pathname, 'utf8');
+    const rule = /\n\.cd-ride-readout span \{([^}]*)\}/.exec(css)?.[1] ?? '';
+    expect(rule).toMatch(/pointer-events:\s*auto/);
   });
 });

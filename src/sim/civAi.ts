@@ -6713,6 +6713,7 @@ export function chooseAiBuild(
       (sys.poweredPct < 82 || (cpu && (civ.utilityPeakReport?.powerLoadPct ?? 0) >= 98)) &&
       have('power_plant', stat.powerPlants) < Math.ceil((totalHousing + stat.factories + stat.emporiums + 4) / 14));
   const noFossil = !cpu && isNoFossilAutoBuildActive(ctx, civ, ctx.chosenCivId);
+  const pledged = cpu && hasClimatePledge(civ);
   // The player's auto-build sits at its housing cap on nearly every plan, so housing would always win; unpowered
   // housing cannot level up (the level-ups are where most housing comes from), so it powers the city first.
   // In no-fossil clean-tech scenarios, Auto-Build uses renewables and batteries instead of coal plants!
@@ -6750,7 +6751,14 @@ export function chooseAiBuild(
   // [/review-fix]
   pick(housingKind, nearCap && housingTurn);
   // Urgent Era 2+ computer AI grid rescue: prevent 60-tick zero-plant blackouts and relieve >=82% peaking load with substations
-  pick('power_plant', cpu && era >= 2 && pop >= 40 && own('power_plant', stat.powerPlants) < 1);
+  // A city in a climate accord may just have swapped its last coal plant for wind (aiClimateWorks.ts): with other
+  // generation on the way it wants no coal back, and with none at all it tries wind first.
+  const comingClean =
+    pledged &&
+    [pend, stat.unfinished].some((q) => (Object.keys(q) as StructureType[]).some((k) => isAltPowerPlant(k) && q[k]! > 0));
+  const gridRescue = cpu && era >= 2 && pop >= 40 && own('power_plant', stat.powerPlants) < 1 && !comingClean;
+  pick('wind_turbine', pledged && gridRescue);
+  pick('power_plant', gridRescue);
   pick(
     'substation',
     cpu &&
@@ -6851,7 +6859,6 @@ export function chooseAiBuild(
     have('park', stat.parks) < parkTarget &&
       (sys.avgPollution >= 12 || totalHousing >= 5 || (seniorCareBoost && aiDemo!.parkAccessPct < 60))
   );
-  const pledged = cpu && hasClimatePledge(civ);
   const queued = (k: StructureType): number => (pend[k] ?? 0) + (stat.unfinished[k] ?? 0);
   const wantPower = powerShort || (pledged && wantsCleanPower(ctx, civ, queued));
   pickAiPowerSource(pick, civ, era, sys.avgPollution, skip, pend, stat.unfinished, wantPower, noFossil, pledged);

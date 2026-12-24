@@ -156,6 +156,19 @@ describe('the computer player joins its factories to the road network', () => {
     expect(t.roads()).toBe(before);
   });
 
+  it('lays no street beside buildings that rail nobody owns already joins', () => {
+    const t = town();
+    t.street(20, 21, 30);
+    const farm = t.put(21, 19, 'farm');
+    const factory = t.put(21, 27, 'factory');
+    t.put(60, 60, 'train_station'); // the city runs trains of its own
+    for (let y = 19; y <= 27; y++) t.put(20, y, 'rail_track').ownerCivId = null;
+    expect(t.joined(factory, farm), 'goods already go by train').toBe(true);
+    const before = t.roads();
+    expect(t.settle()).toBe(0);
+    expect(t.roads()).toBe(before);
+  });
+
   it('never paves water, a coal seam, a neighbour, a building or ground the player has just cleared', () => {
     const t = town();
     t.street(20, 20, 30);

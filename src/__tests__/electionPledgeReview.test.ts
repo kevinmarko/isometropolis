@@ -123,6 +123,18 @@ function offer(w: WorldState): CivicDilemma {
   return d;
 }
 
+describe('the mandate perk after a win', () => {
+  it('is asked ahead of a climate offer that is only waiting', () => {
+    const t = town();
+    const climate: CivicDilemma = { id: 'climate_offer:2:0', kind: 'climate_offer', title: 'Offer', description: '', choices: [] };
+    t.w.pendingDilemmas = [climate];
+    t.w.activeDilemma = climate;
+    expect(stepMayorElectionAtPaceYear(t.w, 4).won).toBe(true);
+    expect(t.w.pendingDilemmas.map((d) => d.kind)).toEqual(['mandate_perk', 'climate_offer']);
+    expect(t.w.activeDilemma?.kind).toBe('mandate_perk');
+  });
+});
+
 describe('when a pledge is judged', () => {
   it('a transit, smog or happiness pledge met at the ballot is kept, however late it was met', () => {
     for (const [plankId, target] of MET_NOW) {

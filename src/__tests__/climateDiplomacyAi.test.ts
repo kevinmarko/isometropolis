@@ -1,9 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { BilateralStanding, Civilization, CivicDilemma, SeaLevelReport } from '../types.ts';
 import { stepAiClimateWorks, wantsCleanPower } from '../sim/aiClimateWorks.ts';
+import { chooseAiBuild, createEmptyCounts } from '../sim/civAi.ts';
+import type { CitySystemsReport } from '../sim/citySystems.ts';
 import {
   CLIMATE_DIPLOMACY,
   climateOfferFrom,
+  refreshClimateOffer,
   stepClimateDiplomacyTick,
   willAcceptClimateAccord,
 } from '../sim/climateDiplomacy.ts';
@@ -137,6 +140,81 @@ describe('offers', () => {
     expect(st(me, azurea).climateAccordActive).toBe(true);
     expect(st(me, azurea).climateAccordBaseline).toBe(6);
     expect(st(azurea, me).climateAccordBaseline).toBe(4);
+  });
+
+  it('an offer from the last rival is taken back once that rival is gone', () => {
+    const offer = waitForOffer();
+    azurea.isAlive = false;
+    sylvan.isAlive = false;
+    talk(1);
+    expect(w.pendingDilemmas.some((d) => d.id === offer.id)).toBe(false);
+    expect(w.activeDilemma?.id).not.toBe(offer.id);
+  });
+
+  /** The game is paused (no tick withdraws the offer), something changes, then the player presses Sign. */
+  const stale: Array<[string, () => void, RegExp]> = [
+    ['war', () => void (me.relations[azurea.id] = azurea.relations[me.id] = 'war'), /during war/],
+    ['trust has fallen', () => trust(me, azurea, 30), /42\+ Trust/],
+    ['a Trade Embargo', () => void w.togglePlayerTradeEmbargo(azurea.id), /trade between you is blocked/],
+    ['a sanction', () => void (st(me, azurea).sanctionActive = true), /trade between you is blocked/],
+    ['a cooldown', () => void (st(me, azurea).climateAccordCooldown = 30), /reopen in/],
+    ['the rival falling', () => void (azurea.isAlive = false), /nobody to sign with/],
+  ];
+  it.each(stale)('Sign after %s signs nothing and says why', (_name, change, why) => {
+    const offer = waitForOffer();
+    change();
+    const before = { trust: st(me, azurea).trust, embargo: st(me, azurea).playerEmbargoActive };
+    expect(w.resolveCivicDilemma(offer.id, 'accept_climate_offer')).toBe(false);
+    expect(st(me, azurea).climateAccordActive).toBeFalsy();
+    expect(w.pendingDilemmas.some((d) => d.id === offer.id)).toBe(false);
+    expect(w.activeDilemma?.id).not.toBe(offer.id);
+    expect(w.resolvedDilemmaIds).not.toContain(offer.id);
+    expect(news()).not.toContain('resolved "');
+    expect(news()).toMatch(why);
+    expect(st(me, azurea).trust, 'no signing bonus').toBe(before.trust);
+    expect(st(me, azurea).playerEmbargoActive, 'the embargo stays').toBe(before.embargo);
+  });
+
+  it('the accord button does not get past an embargo just because an offer is open', () => {
+    waitForOffer();
+    expect(w.togglePlayerTradeEmbargo(azurea.id).active).toBe(true);
+    const res = w.toggleClimateAccord(azurea.id);
+    expect(res.ok).toBe(false);
+    expect(res.message).toContain('trade between you is blocked');
+    expect(st(me, azurea).climateAccordActive).toBeFalsy();
+    expect(st(me, azurea).playerEmbargoActive).toBe(true);
+  });
+
+  it('an offer is rewritten from today\'s carbon when it is opened', () => {
+    const offer = waitForOffer();
+    expect(offer.description).toContain('your city +6.0');
+    expect(offer.description).toContain('cuts smoke on both sides by 15% at once');
+    setCarbon({ [me.id]: 20, [azurea.id]: 9 });
+    const fresh = refreshClimateOffer(w, offer);
+    expect(fresh.id, 'it lapses when it would have').toBe(offer.id);
+    expect(fresh.description).toContain(`${azurea.name} makes +9.0 a tick, your city +20.0`);
+    expect(fresh.choices[0].summary).toContain('get down to +14.0');
+    expect(w.pendingDilemmas.find((d) => d.id === offer.id)?.description).toBe(fresh.description);
+    expect(w.activeDilemma?.description).toBe(fresh.description);
+  });
+
+  it('the offer promises the 15% cut only to a side that does not have it yet', () => {
+    const offer = waitForOffer();
+    trust(me, sylvan, 80);
+    expect(toggleClimateAccordBetween(w, me.id, sylvan.id).ok).toBe(true);
+    let text = refreshClimateOffer(w, offer).description;
+    expect(text).not.toContain('both sides');
+    expect(text).toContain(`cuts ${azurea.name}'s smoke by 15% at once`);
+    expect(text).toContain('your city already has that cut');
+
+    st(azurea, sylvan).climateAccordActive = true;
+    text = refreshClimateOffer(w, offer).description;
+    expect(text).toContain('Both cities already have the 15% smoke cut');
+    expect(text).not.toContain('at once');
+
+    st(me, sylvan).climateAccordActive = false;
+    text = refreshClimateOffer(w, offer).description;
+    expect(text).toContain("cuts your city's smoke by 15% at once");
   });
 
   it('an open offer does not hold back the council', () => {
@@ -306,6 +384,67 @@ describe('promises', () => {
     expect(st(me, azurea).climateAccordBaseline).toBeTypeOf('number');
   });
 
+  describe('walking out on a promise you are not keeping', () => {
+    /** The player signed at 20 and still makes 25 after the first cut fell due. */
+    function overLimit(ticks: number): void {
+      sign({ [me.id]: 20, [azurea.id]: 20 });
+      setCarbon({ [me.id]: 25, [azurea.id]: 5 });
+      talk(ticks);
+    }
+
+    function cancelBreaks(): void {
+      const before = st(me, azurea).trust;
+      const res = w.toggleClimateAccord(azurea.id);
+      expect(res.ok).toBe(true);
+      expect(res.active).toBe(false);
+      expect(res.message).toContain('broke');
+      expect(before - st(me, azurea).trust).toBe(12);
+      expect(st(me, azurea).climateAccordBrokenTick).toBe(w.totalTicks);
+      expect(st(azurea, me).climateAccordBrokenTick).toBeUndefined();
+      expect(st(me, azurea).climateAccordCooldown).toBe(48);
+      // Twelve ticks on it is still too soon, and trust alone does not buy a way back.
+      for (let i = 0; i < 60; i++) {
+        w.totalTicks++;
+        stepDiplomacyAndCompetitionTick(w);
+      }
+      trust(me, azurea, 90);
+      expect(willAcceptClimateAccord(w, me, azurea).reason).toMatch(/did not keep/);
+    }
+
+    it('after the warning is a broken promise', () => {
+      overLimit(CLIMATE_ACCORD.spanTicks + 6);
+      expect(pledgeStatus(w, me, st(me, azurea))?.state).toBe('warned');
+      cancelBreaks();
+    });
+
+    it('when the warning is about to come is one too', () => {
+      overLimit(0);
+      w.totalTicks += CLIMATE_ACCORD.spanTicks;
+      expect(pledgeStatus(w, me, st(me, azurea))?.state).toBe('behind');
+      cancelBreaks();
+    });
+
+    it('while there is still time to cut is an ordinary cancel', () => {
+      overLimit(10);
+      expect(pledgeStatus(w, me, st(me, azurea))?.state).toBe('cutting');
+      const before = st(me, azurea).trust;
+      expect(w.toggleClimateAccord(azurea.id).active).toBe(false);
+      expect(before - st(me, azurea).trust).toBe(5);
+      expect(st(me, azurea).climateAccordBrokenTick).toBeUndefined();
+      expect(st(me, azurea).climateAccordCooldown).toBe(12);
+    });
+
+    it('when only the other side is over is no breach of yours', () => {
+      sign({ [me.id]: 20, [azurea.id]: 20 });
+      setCarbon({ [me.id]: 5, [azurea.id]: 25 });
+      talk(CLIMATE_ACCORD.spanTicks + 6);
+      expect(pledgeStatus(w, azurea, st(azurea, me))?.state).toBe('warned');
+      expect(w.toggleClimateAccord(azurea.id).active).toBe(false);
+      expect(st(me, azurea).climateAccordBrokenTick).toBeUndefined();
+      expect(st(azurea, me).climateAccordBrokenTick).toBeUndefined();
+    });
+  });
+
   it('cancelling clears the promise', () => {
     sign({ [me.id]: 20, [azurea.id]: 12 });
     expect(toggleClimateAccordBetween(w, me.id, azurea.id).active).toBe(false);
@@ -409,6 +548,41 @@ describe('a rival that signed really cuts', () => {
     expect(wantsCleanPower(w, azurea, (k) => (k === 'solar_farm' ? 1 : 0))).toBe(false);
     azurea.utilityLedger!.power.demandMw = 300;
     expect(wantsCleanPower(w, azurea, () => 0), 'it can shut one already').toBe(false);
+  });
+
+  it('puts up no turbine before turbines are invented', () => {
+    const sites = coalTown();
+    azurea.era = 1;
+    setCarbon({ [azurea.id]: 20 });
+    trust(me, azurea, 80);
+    toggleClimateAccordBetween(w, me.id, azurea.id);
+    work(100);
+    expect(sites.every((s) => w.tiles[s.y][s.x].structure === 'power_plant')).toBe(true);
+    expect(azurea.gold).toBe(5000);
+    azurea.utilityLedger!.power.sources = [{ structure: 'power_plant', count: 6, output: 6 * 521 }];
+    azurea.utilityLedger!.power.demandMw = 6 * 521;
+    expect(wantsCleanPower(w, azurea, () => 0), 'nor asks the builder for one').toBe(false);
+  });
+
+  it('the rescue for a city with no coal plant does not undo the swap to wind', () => {
+    Object.assign(azurea, { era: 3, gold: 5000, population: 2000, housingCap: 90000 });
+    const sys = { waterStageActive: false, wateredPct: 100, avgPollution: 0, poweredPct: 100 } as CitySystemsReport;
+    const wish = (unfinished: Record<string, number> = {}, skip = new Set<'wind_turbine'>(), pending = {}) => {
+      const stat = createEmptyCounts();
+      stat.farms = 100;
+      stat.unfinished = unfinished;
+      return chooseAiBuild(w, azurea, stat, sys, 0, { computer: true, tick: 1, skip, pending });
+    };
+    expect(wish({ wind_turbine: 1 }), 'without a promise the rescue stands').toBe('power_plant');
+
+    trust(me, azurea, 80);
+    toggleClimateAccordBetween(w, me.id, azurea.id);
+    expect(wish({ wind_turbine: 1 })).not.toBe('power_plant');
+    expect(wish({ solar_farm: 1 })).not.toBe('power_plant');
+    expect(wish({}, undefined, { wind_turbine: 1 })).not.toBe('power_plant');
+    // With no power at all it still gets some: wind first, coal only when there is no room for wind.
+    expect(wish()).toBe('wind_turbine');
+    expect(wish({}, new Set(['wind_turbine']))).toBe('power_plant');
   });
 
   it('builds no new coal or gas plant while clean power can do the job', () => {

@@ -18,7 +18,7 @@ function sketch(w: WorldState, tool: ToolId, tiles: Coord[], extra: Partial<Draf
 function sketchBlock(w: WorldState): void {
   sketch(w, 'civ_road', line(0, 7, 0), { roadStyle: 'tree_avenue' });
   sketch(w, 'civ_road', line(0, 7, 2).reverse(), { roadStyle: 'one_way' });
-  // Crosses both: the tiles already sketched keep their own road.
+  // Crosses both: drawn later, so it replaces the road on those two tiles.
   sketch(w, 'civ_road', [at(3, 0), at(3, 1), at(3, 2), at(3, 3)], { roadStyle: 'street' });
   sketch(w, 'zone_res', [...line(0, 2, 4), ...line(0, 2, 5)], { zoneDensity: 2 });
   sketch(w, 'civ_library', [at(5, 4)], { buildingRot: 1 });
@@ -46,7 +46,16 @@ describe('saving the Master Plan as a blueprint', () => {
     expect(applyStamp(stamped, bp, AT, stamped.getChosenCiv().id).ok).toBe(true);
     expect(planned.commitDraftPlan().ok).toBe(true);
     expect(region(stamped, AT)).toBe(region(planned, AT));
-    expect(stocks(stamped)).toEqual(stocks(planned));
+    // The sketch also pays for the two tiles the street then replaces; the saved block only builds what is left.
+    const replaced = arena();
+    for (const [style, dy] of [['tree_avenue', 0], ['one_way', 2]] as const) {
+      replaced.activeRoadStyle = style;
+      replaced.applyToolToTiles('civ_road', [at(0, dy)]);
+    }
+    const spent = (w: WorldState, key: 'wood' | 'stone' | 'gold'): number => stocks(arena())[key] - stocks(w)[key];
+    for (const key of ['wood', 'stone', 'gold'] as const) {
+      expect(spent(planned, key)).toBe(spent(stamped, key) + spent(replaced, key));
+    }
   });
 
   it('staged blueprints are merged in', () => {
@@ -102,6 +111,35 @@ describe('saving the Master Plan as a blueprint', () => {
     expect(res.ok).toBe(true);
     expect(res.skipped.map((s) => s.label)).toEqual(['Water Pipe']);
     expect(parseBlueprint(res.blueprint as Blueprint).ok).toBe(true);
+  });
+
+  it('a building drawn over a water pipe is kept; only the pipe under it is left out', () => {
+    const w = arena();
+    sketch(w, 'civ_aqueduct', line(0, 5, 0), { label: 'Water Pipe' });
+    sketch(w, 'civ_water_tower', [at(1, 0)], { label: 'Water Tower' });
+    sketch(w, 'civ_school', [at(3, 0)], { label: 'School' });
+    const res = draftPlanToBlueprint(w, w.draftPlan, 'Served');
+    const cells = (res.blueprint as Blueprint).cells;
+    expect(cells.flatMap((c) => c.building?.id ?? []).sort()).toEqual(['school', 'water_tower']);
+    // The rest of the pipe row is still there.
+    expect(cells.some((c) => c.pipe && c.dx === 0)).toBe(true);
+    expect(cells.filter((c) => c.building && c.pipe)).toEqual([]);
+    expect(res.skipped).toEqual([{ label: 'Water Pipe', reason: 'Water pipes under buildings are not kept.' }]);
+    expect(parseBlueprint(res.blueprint as Blueprint).ok).toBe(true);
+  });
+
+  it('where a sketched street and expressway cross, the expressway is saved and the lost overpass is mentioned', () => {
+    for (const expresswayFirst of [true, false]) {
+      const w = arena();
+      const down = [0, 1, 2, 3, 4].map((dy) => at(2, dy));
+      const street = (): void => sketch(w, 'civ_road', line(0, 4, 2), { roadStyle: 'street', label: 'Street' });
+      const expressway = (): void => sketch(w, 'civ_road', down, { roadStyle: 'highway', label: 'Expressway' });
+      for (const draw of expresswayFirst ? [expressway, street] : [street, expressway]) draw();
+      const res = draftPlanToBlueprint(w, w.draftPlan, 'Cross');
+      const cross = (res.blueprint as Blueprint).cells.find((c) => c.dx === 2 && c.dy === 2);
+      expect(cross?.road?.style).toBe('highway');
+      expect(res.skipped.map((s) => s.reason)).toEqual(['Overpasses are not kept in blueprints.']);
+    }
   });
 
   it('a plan wider than 64 tiles is refused plainly', () => {

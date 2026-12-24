@@ -501,7 +501,11 @@ function syncDraftPlanUI(): void {
   lastDraftAffordable = nowReady;
   hud.syncDraftPlanBar(state, evalRes);
   draftDrawer.sync(evalRes.items);
-  draftPlanGhostInput = evalRes.ghostTiles.length > 0 ? { tiles: evalRes.ghostTiles, outline: null } : null;
+  // The ghost is rebuilt whenever this object changes, so keep it while the tiles are the same ones.
+  if (evalRes.ghostTiles.length === 0) draftPlanGhostInput = null;
+  else if (draftPlanGhostInput?.tiles !== evalRes.ghostTiles) {
+    draftPlanGhostInput = { tiles: evalRes.ghostTiles, outline: null };
+  }
 }
 
 function closeAllPopovers(except?: HTMLElement | null): void {

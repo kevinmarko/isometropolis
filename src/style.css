@@ -4490,6 +4490,8 @@ dialog.theme-park-dialog {
   font-variant-numeric: tabular-nums;
 }
 .cd-ride-readout span {
+  /* The rest of the strip lets the pointer through; the figures take it, so the G explanation can show. */
+  pointer-events: auto;
   min-width: 74px;
   padding: 3px 8px;
   border-radius: 6px;

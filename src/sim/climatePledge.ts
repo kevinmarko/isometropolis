@@ -25,6 +25,9 @@ export const CLIMATE_ACCORD = {
   warningTicks: 48,
   /** Ticks a broken promise is held against the city that broke it. */
   brokenMemoryTicks: 96,
+  /** What a broken promise costs: trust, and ticks before either side may sign with the other again. */
+  brokenTrust: -12,
+  brokenCooldownTicks: 48,
 } as const;
 
 type Standing = BilateralStanding | undefined;
@@ -126,6 +129,24 @@ export function pledgeStatus(
   }
   const over = net > limit * (1 + CLIMATE_ACCORD.slackFrac) + CLIMATE_ACCORD.slackFlat;
   return { state: over ? 'behind' : 'kept', net, limit, ticksLeft: 0 };
+}
+
+/** Walking out of an accord now breaks the promise: the city is over its limit with the first cut already due. */
+export function leavingBreaksPromise(status: PledgeStatus | null): boolean {
+  return status?.state === 'behind' || status?.state === 'warned';
+}
+
+/** What signing does to each city's smoke today. The 15% cut comes once, however many accords a city is in. */
+export function accordSmokeWords(
+  me: Pick<Civilization, 'diplomacyStandings'>,
+  rival: Pick<Civilization, 'name' | 'diplomacyStandings'>
+): string {
+  const mine = hasClimatePledge(me);
+  const theirs = hasClimatePledge(rival);
+  if (mine && theirs) return 'Both cities already have the 15% smoke cut from another accord, so it adds no further cut';
+  if (mine) return `Signing cuts ${rival.name}'s smoke by 15% at once (your city already has that cut from another accord)`;
+  if (theirs) return `Signing cuts your city's smoke by 15% at once (${rival.name} already has that cut from another accord)`;
+  return 'Signing cuts smoke on both sides by 15% at once';
 }
 
 /** True while `civ` has promised anyone to cut its carbon. */

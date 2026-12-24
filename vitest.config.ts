@@ -60,6 +60,7 @@ export const HEAVY_TESTS = [
   'src/__tests__/roadStability.test.ts', // ~60 s: two long tick loops on the player's roads
   'src/__tests__/draftStageFidelity.test.ts', // ~30 s: builds and compares two worlds per case
   'src/__tests__/draftToBlueprint.test.ts', // ~12 s: sketch, save, stamp and compare worlds
+  'src/__tests__/draftPlanOverlap.test.ts', // ~70 s: commits every pair of overlapping pieces, with undo
   'src/__tests__/simulation_expansion.test.ts', // ~11 s
   'src/__tests__/territoryRecalcEquivalence.test.ts', // ~13 s: showcase city stepped twice (old / new territory recalc)
   'src/__tests__/expansionFeatures.test.ts', // ~10 s

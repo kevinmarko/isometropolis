@@ -28,7 +28,7 @@ import {
   isRoadPassable,
 } from './maritime.ts';
 import { findWaterTaxiNetwork, isWaterTaxiNavigable } from './canalsAndFlood.ts';
-import { isPortRoad, recordFreightDeliveryProfit } from './exportContracts.ts';
+import { isPortDelivery, recordFreightDeliveryProfit } from './exportContracts.ts';
 import { hasRefinedFuelSupply } from './businessEcosystem.ts';
 import { getDrawbridgeLiftPhase, unitsWaitingAtBridge } from '../render3d/dynamic/drawbridgeState.ts';
 import { getDeityModifiers } from './pantheon.ts';
@@ -2008,8 +2008,8 @@ function stepFreightTruckUnit(ctx: WorldContext, u: UnitAgent, civ: Civilization
       const chain = u.cargoChain ?? 'food';
       const val = (u.cargoValue ?? 2.0) * (fuelSupply ? 1.15 : 1.0);
       if (u.state !== 'return') {
-        // Only a truck that drove to the port counts toward an export order
-        recordFreightDeliveryProfit(civ, chain, val, 1, { export: isPortRoad(ctx.tiles, civ.id, destX!, destY!) });
+        // Only a truck whose delivery was to a port counts toward an export order; a shop near a quay is still a shop
+        recordFreightDeliveryProfit(civ, chain, val, 1, { export: isPortDelivery(ctx.tiles, civ.id, destX!, destY!) });
         ctx.spawnEffect({
           type: 'spark',
           x: u.x,

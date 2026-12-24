@@ -31,6 +31,7 @@ export const AI_CLIMATE_WORKS = {
  */
 export function wantsCleanPower(ctx: WorldContext, civ: Civilization, queued: (kind: StructureType) => number): boolean {
   if (!hasClimatePledge(civ) || realmNetCarbon(ctx, civ.id) <= AI_CLIMATE_WORKS.cleanNet) return false;
+  if (civ.era < STRUCTURE_DEFS.wind_turbine.minEra) return false; // nothing clean it could build yet
   if (queued('nuclear_plant') + queued('solar_farm') + queued('wind_turbine') > 0) return false;
   const power = civ.utilityLedger?.power;
   const coal = power?.sources.find((s) => s.structure === 'power_plant');
@@ -68,6 +69,7 @@ export function stepAiClimateWorks(ctx: WorldContext, civ: Civilization, ownTile
 
   const power = civ.utilityLedger?.power;
   const wind = STRUCTURE_DEFS.wind_turbine;
+  if (civ.era < wind.minEra) return 0;
   if (!power || !canSpare(power.supplyMw, power.demandMw, powerSourceCapacityMw(ctx, civ, plant))) return 0;
   if (civ.gold < wind.goldCost + AI_CLIMATE_WORKS.goldKept || civ.wood < wind.woodCost || civ.stone < wind.stoneCost) return 0;
   civ.gold -= wind.goldCost;

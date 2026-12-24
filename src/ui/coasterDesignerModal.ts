@@ -55,6 +55,15 @@ export interface CoasterDesignerHost {
 
 /** How often the speed and G readouts change, so the figures can be read. */
 const READOUT_SEC = 0.12;
+/** A second press on Delete sooner than this is a double-click, not a decision (as for clearing a draft plan). */
+const DELETE_CONFIRM_MIN_GAP_MS = 350;
+
+/** Holding Enter would press a button over and over; only the first press counts. */
+const ignoreHeldEnter = (button: HTMLElement): void => {
+  button.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.repeat) e.preventDefault();
+  });
+};
 
 const reducedMotion = (): boolean => {
   try {
@@ -102,12 +111,14 @@ export class CoasterDesignerModal {
   private previewNight = false;
   private view: OrbitView = { ...DEFAULT_ORBIT };
   private autoOrbit = true;
-  private dragging = false;
+  /** The pointer turning the preview, or null: a second finger is ignored until it lifts. */
+  private dragPointer: number | null = null;
   private lastDragX = 0;
   private lastDragY = 0;
   private readonly library: CoasterLibrary;
   /** The saved coaster whose Delete button has been pressed once, or whose name is being typed. */
   private armedDelete: string | null = null;
+  private armedAtMs = 0;
   private renaming: string | null = null;
   private riding = false;
   private ridePaused = false;
@@ -351,24 +362,25 @@ export class CoasterDesignerModal {
     // The preview: drag or arrow keys to turn and tilt; on the ride, Space pauses and R restarts.
     if (this.canvas) {
       this.canvas.addEventListener('pointerdown', (e) => {
-        if (this.riding) return;
-        this.dragging = true;
+        if (this.riding || e.button !== 0 || this.dragPointer !== null) return;
+        this.dragPointer = e.pointerId;
         this.autoOrbit = false;
         this.lastDragX = e.clientX;
         this.lastDragY = e.clientY;
         this.canvas?.setPointerCapture(e.pointerId);
       });
       this.canvas.addEventListener('pointermove', (e) => {
-        if (!this.dragging) return;
+        if (e.pointerId !== this.dragPointer) return;
         this.view = orbitByDrag(this.view, e.clientX - this.lastDragX, e.clientY - this.lastDragY);
         this.lastDragX = e.clientX;
         this.lastDragY = e.clientY;
       });
-      const stopDrag = () => {
-        this.dragging = false;
+      const stopDrag = (e: PointerEvent) => {
+        if (e.pointerId === this.dragPointer) this.dragPointer = null;
       };
       this.canvas.addEventListener('pointerup', stopDrag);
       this.canvas.addEventListener('pointercancel', stopDrag);
+      this.canvas.addEventListener('lostpointercapture', stopDrag);
       this.canvas.addEventListener('dblclick', () => {
         if (!this.riding) this.autoOrbit = !this.autoOrbit;
       });
@@ -403,6 +415,10 @@ export class CoasterDesignerModal {
       this.restartRide();
       this.host.playClick();
     });
+    // The readout takes the pointer for its tooltip; pressing it must leave the keys with the view.
+    this.readoutEl?.addEventListener('mousedown', (e) => e.preventDefault());
+    // Focus lands here after a delete, so a held Enter must not go on to save the current design again.
+    if (this.saveBtn) ignoreHeldEnter(this.saveBtn);
     this.saveBtn?.addEventListener('click', () => {
       const res = this.library.add(normalizeCustomCoasterDesign(this.design));
       this.armedDelete = null;
@@ -529,7 +545,7 @@ export class CoasterDesignerModal {
 
   private setRiding(on: boolean): void {
     this.riding = on;
-    this.dragging = false;
+    this.dragPointer = null;
     // With reduced motion asked for, the ride waits for Play.
     this.ridePaused = on && reducedMotion();
     this.rideS = 0;
@@ -550,6 +566,8 @@ export class CoasterDesignerModal {
     if (on) {
       this.setStatus(this.ridePaused ? 'You are in the front seat. Press Play to start the ride.' : 'You are in the front seat. Hold on!');
       this.updateReadout();
+      // Left on the Ride Cam button, Space would end the ride and R would do nothing.
+      this.canvas?.focus();
     }
   }
 
@@ -593,7 +611,10 @@ export class CoasterDesignerModal {
   private renderShelf(focus?: { id: string; action: string } | 'save'): void {
     const el = this.shelfEl;
     if (this.shelfNoteEl) {
-      const note = this.library.readOnlyReason || (this.library.list().length ? '' : 'Nothing saved yet. Save a design to use it in any city.');
+      const note =
+        this.library.readOnlyReason ||
+        this.library.loadNotice ||
+        (this.library.list().length ? '' : 'Nothing saved yet. Save a design to use it in any city.');
       this.shelfNoteEl.textContent = note;
       this.shelfNoteEl.hidden = !note;
     }
@@ -601,7 +622,10 @@ export class CoasterDesignerModal {
     el.replaceChildren(...[...this.library.list()].reverse().map((saved) => this.shelfRow(saved)));
     if (focus === 'save') this.saveBtn?.focus();
     else if (focus) {
-      el.querySelector<HTMLElement>(`[data-shelf-id="${focus.id}"][data-shelf-action="${focus.action}"]`)?.focus();
+      // Matched on the dataset, not by selector: a stored id can hold any character.
+      [...el.querySelectorAll<HTMLElement>('[data-shelf-action]')]
+        .find((b) => b.dataset.shelfId === focus.id && b.dataset.shelfAction === focus.action)
+        ?.focus();
     }
   }
 
@@ -617,6 +641,7 @@ export class CoasterDesignerModal {
       b.setAttribute('aria-label', `${title}: ${saved.name}`);
       b.dataset.shelfId = saved.id;
       b.dataset.shelfAction = action;
+      ignoreHeldEnter(b);
       b.addEventListener('click', onClick);
       return b;
     };
@@ -674,11 +699,13 @@ export class CoasterDesignerModal {
       button('delete', armed ? 'Delete?' : '🗑️', armed ? 'Press again to delete for good' : 'Delete', () => {
         if (this.armedDelete !== saved.id) {
           this.armedDelete = saved.id;
+          this.armedAtMs = performance.now();
           this.renderShelf({ id: saved.id, action: 'delete' });
           this.setStatus(`Press Delete again to remove "${saved.name}" from your shelf for good.`);
           this.host.playClick();
           return;
         }
+        if (performance.now() - this.armedAtMs < DELETE_CONFIRM_MIN_GAP_MS) return;
         this.armedDelete = null;
         const gone = this.library.remove(saved.id);
         this.renderShelf('save');
@@ -703,7 +730,7 @@ export class CoasterDesignerModal {
       this.simTimeSec += dt;
       if (this.riding) {
         this.stepRide(dt);
-      } else if (this.autoOrbit && !this.dragging) {
+      } else if (this.autoOrbit && this.dragPointer === null) {
         this.view = { ...this.view, yaw: this.view.yaw + dt * 0.28 };
       }
       this.renderPreview();

@@ -16,7 +16,7 @@ import {
   refreshCampaignPledgeOffer,
 } from '../sim/mayor.ts';
 import { mayorElectionCardHtml, pledgeLineHtml } from './electionNotices.ts';
-import { climateOfferFrom } from '../sim/climateDiplomacy.ts';
+import { climateOfferBlock, climateOfferFrom, refreshClimateOffer } from '../sim/climateDiplomacy.ts';
 import { accordButton, climateCardHtml } from './climateAccordView.ts';
 import { climateCauseLines, getSeaLevelSurgeProfile, stepSeaLevelTick } from '../sim/seaLevel.ts';
 import { findRailRoute } from '../sim/railRouting.ts';
@@ -1799,9 +1799,17 @@ export class ModalsController {
           event.preventDefault?.();
           return;
         }
+        const overtaken = this.climateSignBlock(state, dilemmaId, choiceId);
         if (state.resolveCivicDilemma(dilemmaId, choiceId)) {
           this.activeDilemmaId = null;
           this.deps.onStateMutated('Civic dilemma resolved!', 'blessing');
+          return;
+        }
+        // Sign on an offer that war or an embargo overtook: the attempt took it back, so close and say why.
+        if (overtaken) {
+          this.activeDilemmaId = null;
+          if (this.deps.onUiFeedback) this.deps.onUiFeedback(overtaken, 'alert');
+          else this.deps.onStateMutated(overtaken, 'click');
           return;
         }
         // A ballot can close an election question while its dialog is open: let it close and say why.
@@ -1846,9 +1854,16 @@ export class ModalsController {
         this.dilemmaDialog.returnValue = '';
         if (!dilemmaId) return;
         const state = this.deps.getState();
+        const overtaken = this.climateSignBlock(state, dilemmaId, choiceId);
         if (choiceId && state.resolveCivicDilemma(dilemmaId, choiceId)) {
           this.activeDilemmaId = null;
           this.deps.onStateMutated('Civic dilemma resolved!', 'blessing');
+          return;
+        }
+        if (overtaken) {
+          this.activeDilemmaId = null;
+          if (this.deps.onUiFeedback) this.deps.onUiFeedback(overtaken, 'alert');
+          else this.deps.onStateMutated(overtaken, 'click');
           return;
         }
         // Still waiting (not only the first in the queue: City Hall can open a pledge queued behind another question).
@@ -2057,11 +2072,17 @@ export class ModalsController {
     }
   }
 
+  /** Why this Sign can no longer sign a rival's offer, asked before the attempt takes the offer back. */
+  private climateSignBlock(state: WorldState, dilemmaId: string, choiceId: string): string | null {
+    const offer = state.pendingDilemmas.find((d) => d.id === dilemmaId);
+    return offer ? climateOfferBlock(state, offer, choiceId) : null;
+  }
+
   public openDilemma(dilemma: CivicDilemma): void {
     if (!this.dilemmaDialog || !this.dilemmaTitle || !this.dilemmaDesc || !this.dilemmaChoices) return;
     if (this.dilemmaDialog.open || this.activeDilemmaId !== null || document.querySelector('dialog[open]')) return;
-    // A pledge offer may have waited unopened while the city changed: ask from where it stands now.
-    const current = refreshCampaignPledgeOffer(this.deps.getState(), dilemma);
+    // A pledge or climate offer may have waited unopened while the city changed: ask from where it stands now.
+    const current = refreshCampaignPledgeOffer(this.deps.getState(), refreshClimateOffer(this.deps.getState(), dilemma));
     if (!current) {
       const msg = 'Your city already does everything those pledges asked, so there is nothing to promise right now.';
       if (this.deps.onUiFeedback) this.deps.onUiFeedback(msg, 'click');

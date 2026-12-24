@@ -111,3 +111,74 @@ describe('aerial cabin motion', () => {
     cabins.dispose();
   });
 });
+
+describe('changing the number of cars on a running line', () => {
+  const LENGTH = 12;
+
+  /** One line of `kind` along x, and its cars as the renderer places them after each frame. */
+  function running(kind: 'cable_car' | 'funicular') {
+    const state = new WorldState();
+    for (const x of [100, 100 + LENGTH]) {
+      state.tiles[100][x] = { ...state.tiles[100][x], terrain: 'grass', elevation: 1, structure: 'gondola_station', buildProgress: 100, powered: true };
+    }
+    const line: AerialTransitLine = { id: kind, ownerCivId: 1, kind, name: kind, from: { x: 100, y: 100 }, to: { x: 100 + LENGTH, y: 100 }, pylons: [], cabins: 2 };
+    state.aerialLines = [line];
+    const root = new THREE.Group();
+    const cabins = new AerialCabins3D(root);
+    let time = 0;
+    const frame = (dt: number): THREE.Vector3[] => {
+      time += dt;
+      cabins.update(state, time, 106, 100, 80);
+      const mesh = root.getObjectByName(`dynamic-aerial-${kind === 'cable_car' ? 'cable-car' : 'funicular'}`) as THREE.InstancedMesh;
+      const m = new THREE.Matrix4();
+      return Array.from({ length: mesh.count }, (_, i) => {
+        mesh.getMatrixAt(i, m);
+        return new THREE.Vector3().setFromMatrixPosition(m);
+      });
+    };
+    return { line, frame, cabins };
+  }
+
+  for (const kind of ['cable_car', 'funicular'] as const) {
+    it(`${kind}: the cars already there never jump`, () => {
+      const { line, frame, cabins } = running(kind);
+      // A few minutes in, so that anything worked out afresh from the running time would land far away
+      for (let i = 0; i < 1500; i++) frame(0.2);
+      let last = frame(0.05);
+      for (const count of [3, 2, 4, 3]) {
+        line.cabins = count;
+        let furthest = 0;
+        // Long enough to reach both stations several times over
+        for (let i = 0; i < 2400; i++) {
+          const now = frame(0.05);
+          expect(now).toHaveLength(count);
+          for (const car of [0, 1]) furthest = Math.max(furthest, now[car].distanceTo(last[car]));
+          last = now;
+        }
+        expect(furthest, `${count} cars`).toBeLessThan(0.1);
+      }
+      cabins.dispose();
+    });
+
+    it(`${kind}: the swing settles to what that many cars have room for`, () => {
+      const { line, frame, cabins } = running(kind);
+      /** Lowest and highest point, along the line, that the second car reaches in two minutes. */
+      const reach = (): [number, number] => {
+        const xs = Array.from({ length: 2400 }, () => frame(0.05)[1].x);
+        return [Math.min(...xs), Math.max(...xs)];
+      };
+      const [low2, high2] = reach();
+      line.cabins = 3;
+      for (let i = 0; i < 600; i++) frame(0.05);
+      const [low3, high3] = reach();
+      // The second pair needs room at one end, so the first pair stops shorter
+      expect(high2 - low2 - (high3 - low3)).toBeGreaterThan(0.15 * LENGTH);
+      line.cabins = 2;
+      for (let i = 0; i < 600; i++) frame(0.05);
+      const [low, high] = reach();
+      expect(low).toBeCloseTo(low2, 1);
+      expect(high).toBeCloseTo(high2, 1);
+      cabins.dispose();
+    });
+  }
+});

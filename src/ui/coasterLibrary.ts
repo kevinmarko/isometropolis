@@ -3,7 +3,7 @@
  * city. Not part of the world save. No DOM, so it is unit-tested; the Coaster Designer draws the list.
  *
  * Nothing saved is ever thrown away: entries this game cannot read are written back untouched, a list from a newer
- * game is left alone, and a damaged one is copied aside before a new one starts.
+ * game is left alone, and a damaged one is copied aside (and the shelf says so) before a new one starts.
  */
 import {
   CUSTOM_COASTER_ARCHETYPES,
@@ -17,6 +17,8 @@ export const COASTER_LIBRARY_KEY = 'isometropolis.coasters';
 export const COASTER_LIBRARY_FORMAT = 'isometropolis-coasters';
 export const COASTER_LIBRARY_VERSION = 1;
 export const MAX_SAVED_COASTERS = 30;
+/** How many damaged lists are kept aside before the shelf stops writing over the current one. */
+const MAX_SET_ASIDE = 5;
 
 export interface SavedCoaster {
   id: string;
@@ -29,6 +31,7 @@ const NO_STORAGE = 'This browser is not letting the game save coasters. Allow st
 const LOCKED_NEWER = 'Your saved coasters were made by a newer version of the game, so they are left untouched. Update the game to change them.';
 const LOCKED_UNREAD = 'This browser is not letting the game read your saved coasters. Allow storage for this site, then open the designer again.';
 const LOCKED_DAMAGED = 'Your saved coaster list is damaged and could not be copied aside, so it is left untouched and nothing new can be saved.';
+const SET_ASIDE_NOTE = 'Your saved coaster list could not be read. A copy of it was set aside in this browser, and a new list starts here.';
 const WRITE_FAILED = "Not saved: the browser's storage is full or blocked. Free up space or allow storage for this site, then try again.";
 const SHELF_FULL = `Your shelf is full (${MAX_SAVED_COASTERS} coasters). Delete one you no longer need, then save again.`;
 
@@ -75,6 +78,8 @@ export class CoasterLibrary {
   /** Stored entries this game cannot show; written back with every change so they are never lost. */
   private unreadable: unknown[] = [];
   private lockReason = '';
+  /** Something the player should know about the last load; empty when all was well. */
+  public loadNotice = '';
 
   constructor(
     private readonly storage: StorageLike | null,
@@ -91,6 +96,7 @@ export class CoasterLibrary {
     this.items = [];
     this.unreadable = [];
     this.lockReason = '';
+    this.loadNotice = '';
     if (!this.storage) return 0;
     let stored: string | null;
     try {
@@ -113,7 +119,8 @@ export class CoasterLibrary {
       return 0;
     }
     if (!ours || !Array.isArray(data!.coasters)) {
-      if (!this.setAside(stored)) this.lockReason = LOCKED_DAMAGED;
+      if (this.setAside(stored)) this.loadNotice = SET_ASIDE_NOTE;
+      else this.lockReason = LOCKED_DAMAGED;
       return 0;
     }
     const taken = new Set<string>();
@@ -186,11 +193,16 @@ export class CoasterLibrary {
   /** Copy a list that cannot be read to a spare key, never over another copy. True when it is safe there. */
   private setAside(stored: string): boolean {
     if (!this.storage) return false;
-    const aside = `${this.key}.unreadable`;
     try {
-      const held = this.storage.getItem(aside);
-      if (held === null) this.storage.setItem(aside, stored);
-      return held === null || held === stored;
+      for (let n = 1; n <= MAX_SET_ASIDE; n++) {
+        const aside = n === 1 ? `${this.key}.unreadable` : `${this.key}.unreadable-${n}`;
+        const held = this.storage.getItem(aside);
+        if (held === stored) return true;
+        if (held !== null) continue;
+        this.storage.setItem(aside, stored);
+        return true;
+      }
+      return false;
     } catch {
       return false;
     }

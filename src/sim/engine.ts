@@ -345,6 +345,7 @@ import { isCouncilBusy } from './councilQueue.ts';
 import {
   answerClimateOffer,
   climateAccordRefusal,
+  climateOfferBlock,
   stepClimateDiplomacyTick,
   withdrawStaleClimateOffers,
 } from './climateDiplomacy.ts';
@@ -1795,6 +1796,14 @@ export class WorldState implements WorldContext {
     if (!choice) return false;
 
     const chosen = this.getChosenCiv();
+    // A rival's climate offer can be overtaken while it waits (war, an embargo): take it back and record no answer.
+    const overtaken = climateOfferBlock(this, dilemma, choice.id);
+    if (overtaken) {
+      if (idx >= 0) this.pendingDilemmas.splice(idx, 1);
+      this.activeDilemma = this.pendingDilemmas[0] ?? null;
+      this.addChronicle(`🌿 ${overtaken}`, 'warn', chosen.capital ?? undefined);
+      return false;
+    }
     const ordAlreadyOn = Boolean(choice.ordinanceId && chosen.ordinances?.[choice.ordinanceId]);
     // Costs are all-or-nothing: an unaffordable option is rejected with no state change (no partial funding).
     // If the player already enabled the ordinance in City Hall while the modal was open, don't double-charge.
@@ -9540,7 +9549,7 @@ export class WorldState implements WorldContext {
   }
 
   /** An auto-built interchange may only take open land and roads, on top of the Interchange decree's site rules. */
-  private canAutoInterchangeAt(ox: number, oy: number, sz: number): boolean {
+  public canAutoInterchangeAt(ox: number, oy: number, sz: number): boolean {
     if (!this.canPlaceMultiTileAt(ox, oy, sz, sz, 'highway_interchange')) return false;
     for (let dy = 0; dy < sz; dy++) {
       for (let dx = 0; dx < sz; dx++) {

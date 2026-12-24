@@ -223,6 +223,36 @@ function portWorld(port = true): { w: WorldState; me: Civilization; put: (x: num
   return { w, me, put };
 }
 
+/** One truck makes the last step of its outward leg, to the road at (destX, HALL + 1). */
+function driveTruck(w: WorldState, me: Civilization, destX: number): void {
+  w.units.length = 0;
+  w.spawnUnit({
+    role: 'freight_truck',
+    civId: me.id,
+    x: destX - 0.2,
+    y: HALL + 1.5,
+    tx: destX + 0.5,
+    ty: HALL + 1.5,
+    state: 'move',
+    homeX: destX - 2,
+    homeY: HALL + 1,
+    railDestX: destX,
+    railDestY: HALL + 1,
+    cargoChain: 'steel_auto',
+    cargoValue: 5,
+    carryType: 'none',
+    carryAmount: 0,
+    hp: 120,
+    maxHp: 120,
+    attack: 0,
+    cooldown: 0,
+    era: me.era,
+    animPhase: 0,
+    stateTimer: 0,
+  });
+  stepUnitsRealtime(w, 2.0);
+}
+
 describe('in the running city', () => {
   it('the city knows whether it has a working port', () => {
     expect(hasExportPort(portWorld().me)).toBe(true);
@@ -237,38 +267,26 @@ describe('in the running city', () => {
     const { w, me, put } = portWorld();
     for (let x = HALL - 4; x <= HALL + 4; x++) put(x, HALL + 1, 'road');
     const c = running(me, 'steel_auto', w.totalTicks);
-    const drive = (destX: number): void => {
-      w.units.length = 0;
-      w.spawnUnit({
-        role: 'freight_truck',
-        civId: me.id,
-        x: destX - 0.2,
-        y: HALL + 1.5,
-        tx: destX + 0.5,
-        ty: HALL + 1.5,
-        state: 'move',
-        homeX: destX - 2,
-        homeY: HALL + 1,
-        railDestX: destX,
-        railDestY: HALL + 1,
-        cargoChain: 'steel_auto',
-        cargoValue: 5,
-        carryType: 'none',
-        carryAmount: 0,
-        hp: 120,
-        maxHp: 120,
-        attack: 0,
-        cooldown: 0,
-        era: me.era,
-        animPhase: 0,
-        stateTimer: 0,
-      });
-      stepUnitsRealtime(w, 2.0);
-    };
-    drive(HALL - 1);
+    driveTruck(w, me, HALL - 1);
     expect(c.deliveredUnits).toBe(0);
-    drive(HALL + 4);
+    driveTruck(w, me, HALL + 4);
     expect(c.deliveredUnits).toBe(1);
+  });
+
+  // The quay stands at (HALL + 4, HALL), the road runs along the row below it
+  it.each([
+    ['a showroom across the road from the quay', 'showroom' as const, HALL + 4, HALL + 4, HALL + 2],
+    ['a forge sharing a stop that only touches the quay at a corner', 'forge' as const, HALL + 3, HALL + 2, HALL + 2],
+    ['a factory beside the quay itself', 'factory' as const, HALL + 4, HALL + 5, HALL],
+  ])('a local delivery to %s earns its gold but fills nothing', (_name, shop, destX, shopX, shopY) => {
+    const { w, me, put } = portWorld();
+    for (let x = HALL - 4; x <= HALL + 4; x++) put(x, HALL + 1, 'road');
+    put(shopX, shopY, shop);
+    const c = running(me, 'steel_auto', w.totalTicks);
+    const gold = me.gold;
+    driveTruck(w, me, destX);
+    expect(me.gold).toBeGreaterThan(gold);
+    expect(c.deliveredUnits).toBe(0);
   });
 
   it('save and load keep the terms, and the penalty is still taken once', () => {

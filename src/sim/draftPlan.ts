@@ -43,11 +43,14 @@ import {
   blueprintToJson,
   cloneBlueprint,
   isCopyableStructure,
+  known,
   MAX_BLUEPRINT_SIDE,
   MAX_NAME_LENGTH,
   parseBlueprint,
   planStamp,
+  targetRoadLevel,
   TOOL_FOR_STRUCTURE,
+  unbuiltBlueprint,
   validateStamp,
   type Blueprint,
   type BlueprintBuilding,
@@ -58,7 +61,9 @@ import {
   type StampValidation,
   type ZoneKind,
 } from './blueprints.ts';
-import { stepToCardinalDir8 } from './roadPlanner.ts';
+import { forecastExpresswayJunctions } from './highwayJunctionPreview.ts';
+import { expresswayGoesOver, hasRail, PlannedGround, roadStyleAt, tileIndex } from './draftGround.ts';
+import { corridorTileCost, stepToCardinalDir8 } from './roadPlanner.ts';
 import { isRoadStampTool } from './roadStamps.ts';
 import type { WorldState } from './engine.ts';
 
@@ -218,11 +223,6 @@ export function isDraftableTool(tool: ToolId): boolean {
   return tool.startsWith('civ_');
 }
 
-/** True when `key` names an entry of `defs` (a style or design this version of the game has). */
-function known(defs: object, key: unknown): boolean {
-  return typeof key === 'string' && Object.prototype.hasOwnProperty.call(defs, key);
-}
-
 export function sanitizeDraftPlan(raw: unknown): DraftPlan {
   if (!raw || typeof raw !== 'object') return createEmptyDraftPlan();
   const r = raw as Partial<DraftPlan>;
@@ -240,7 +240,7 @@ export function sanitizeDraftPlan(raw: unknown): DraftPlan {
         }
         continue;
       }
-      if (typeof it.tool !== 'string' || !(it.tool in TOOL_DEFS)) continue;
+      if (typeof it.tool !== 'string' || !known(TOOL_DEFS, it.tool)) continue;
       const tool = it.tool as ToolId;
       if (!isDraftableTool(tool) || !Array.isArray(it.tiles)) continue;
       const tiles: Coord[] = [];
@@ -612,23 +612,44 @@ function draftItemKey(it: DraftPlanItem): string {
 }
 
 /**
+ * Blueprints a commit cut down to what it could not build (`commitDraftPlan` keeps their id): the key of the piece as
+ * it was, and what was left of it.
+ */
+function trimmedByCommit(before: DraftPlan, after: DraftPlan): Map<string, DraftPlanItem> {
+  const left = new Map(after.items.filter((it) => it.stamp).map((it) => [it.id, it]));
+  const trimmed = new Map<string, DraftPlanItem>();
+  for (const it of before.items) {
+    const rest = it.stamp ? left.get(it.id) : undefined;
+    if (rest && draftItemKey(rest) !== draftItemKey(it)) trimmed.set(draftItemKey(it), rest);
+  }
+  return trimmed;
+}
+
+/**
  * The plan after undoing a commit that took it from `before` to `after`. What the commit built comes back; anything
  * staged since stays; anything the player has removed since stays removed.
  */
 export function mergeDraftPlanAfterUndo(current: DraftPlan, before: DraftPlan, after: DraftPlan): DraftPlan {
   const keptByCommit = new Set(after.items.map(draftItemKey));
+  const trimmed = trimmedByCommit(before, after);
   const staged = new Map(current.items.map((it) => [draftItemKey(it), it]));
   const used = new Set<DraftPlanItem>();
+  /** The staged piece with that key, taken once. */
+  const take = (key: string): DraftPlanItem | undefined => {
+    const it = staged.get(key);
+    if (!it || used.has(it)) return undefined;
+    used.add(it);
+    return it;
+  };
   const items: DraftPlanItem[] = [];
   for (const it of cloneDraftPlan(before).items) {
     const key = draftItemKey(it);
-    const now = staged.get(key);
-    if (now && !used.has(now)) {
-      items.push(now);
-      used.add(now);
-    } else if (!keptByCommit.has(key)) {
-      items.push(it);
-    }
+    const rest = trimmed.get(key);
+    // What was left of a blueprint gives way to the whole of it again.
+    const left = rest ? take(draftItemKey(rest)) : undefined;
+    const now = take(key);
+    if (now) items.push(now);
+    else if (left || (!rest && !keptByCommit.has(key))) items.push(it);
   }
   for (const it of current.items) if (!used.has(it)) items.push(it);
   const ids = new Set<string>();
@@ -647,7 +668,13 @@ export function mergeDraftPlanAfterUndo(current: DraftPlan, before: DraftPlan, a
 export function mergeDraftPlanAfterRedo(current: DraftPlan, before: DraftPlan, after: DraftPlan): DraftPlan {
   const keptByCommit = new Set(after.items.map(draftItemKey));
   const built = new Set(before.items.map(draftItemKey).filter((key) => !keptByCommit.has(key)));
-  const items = current.items.filter((it) => !built.has(draftItemKey(it)));
+  const trimmed = trimmedByCommit(before, after);
+  const items = current.items.flatMap((it) => {
+    const key = draftItemKey(it);
+    const rest = trimmed.get(key);
+    if (rest) return [{ ...cloneDraftPlan({ active: false, items: [rest] }).items[0], id: it.id }];
+    return built.has(key) ? [] : [it];
+  });
   return { active: items.length > 0 ? current.active : after.active, items };
 }
 
@@ -656,6 +683,21 @@ export function mergeDraftPlanAfterRedo(current: DraftPlan, before: DraftPlan, a
 /** How long a staged blueprint's check is reused while the ground around it has not changed. */
 const BLOCK_RECHECK_TICKS = 40;
 
+/** What the plan needs from a check of a staged blueprint. The same object for as long as nothing in it changes. */
+interface BlockSummary {
+  serial: number;
+  okTiles: number;
+  blockedTiles: number;
+  noopTiles: number;
+  reason?: string;
+  cost: StampCost;
+  /** Tiles the blueprint lays its road on, or has it on already. */
+  roads: Set<number>;
+  ghost: Map<number, GhostTile>;
+  /** The heights and surfaces the ghost is draped over. */
+  surface: number;
+}
+
 interface BlockCheck {
   world: WorldState;
   /** The blueprint's tiles and the ones beside them. */
@@ -663,35 +705,66 @@ interface BlockCheck {
   ground: number;
   tick: number;
   validation: StampValidation;
-  /** What the plan needs from `validation`, worked out once per check instead of every tick. */
-  shares: Array<{ keys: string[]; road: boolean; cost: StampCost | null }>;
-  ghost: Map<string, GhostTile>;
+  summary: BlockSummary;
 }
 
-/** The parts of a check the plan adds up: who builds on which tile for how much, and what the ghost shows. */
-function summarizeCheck(v: StampValidation): Pick<BlockCheck, 'shares' | 'ghost'> {
-  const shares: BlockCheck['shares'] = [];
-  for (const chk of v.items) {
-    if (!chk.ok) continue;
-    const mark = chk.item.kind === 'pipe' ? 'p' : '';
-    shares.push({
-      keys: chk.item.tiles.map((c) => `${mark}${c.x},${c.y}`),
-      road: chk.item.kind === 'road',
-      cost: chk.noop ? null : chk.cost,
-    });
+/** A hash of what decides the heights a ghost is draped over. */
+function surfaceHash(world: WorldState, tiles: readonly number[]): number {
+  let h = 2166136261;
+  for (const k of tiles) {
+    const t = world.tiles[Math.floor(k / MAP_SIZE)][k % MAP_SIZE];
+    const s = t.structure;
+    const n = t.elevation + 16 * s.length + 1024 * s.charCodeAt(0) + (t.elevatedDeck ? 1 << 20 : 0);
+    h = Math.imul(h ^ n, 16777619);
   }
-  const ghost = new Map<string, GhostTile>();
+  return h >>> 0;
+}
+
+function sameSummary(a: BlockSummary, b: Omit<BlockSummary, 'serial'>): boolean {
+  if (a.okTiles !== b.okTiles || a.blockedTiles !== b.blockedTiles || a.noopTiles !== b.noopTiles) return false;
+  if (a.reason !== b.reason || a.surface !== b.surface) return false;
+  if (a.cost.wood !== b.cost.wood || a.cost.stone !== b.cost.stone) return false;
+  if (a.cost.gold !== b.cost.gold || a.cost.faith !== b.cost.faith) return false;
+  if (a.ghost.size !== b.ghost.size || a.roads.size !== b.roads.size) return false;
+  for (const [k, t] of b.ghost) if (a.ghost.get(k)?.state !== t.state) return false;
+  for (const k of b.roads) if (!a.roads.has(k)) return false;
+  return true;
+}
+
+let summariesMade = 0;
+
+/** What the plan adds up and draws from a check; `last` again when it says the same. */
+function summarizeCheck(v: StampValidation, surface: number, last: BlockSummary | undefined): BlockSummary {
+  const roads = new Set<number>();
+  for (const chk of v.items) {
+    if (chk.ok && chk.item.kind === 'road') for (const c of chk.item.tiles) roads.add(tileIndex(c));
+  }
+  const ghost = new Map<number, GhostTile>();
   for (const t of v.tiles) {
     if (t.x < 0 || t.y < 0 || t.x >= MAP_SIZE || t.y >= MAP_SIZE) continue;
-    const k = `${t.x},${t.y}`;
+    const k = tileIndex(t);
     // A road and the pipe under it share a tile: the road colours it, unless the pipe is the blocked one.
     if (ghost.has(k) && t.ok) continue;
     ghost.set(k, { x: t.x, y: t.y, state: !t.ok ? 'blocked' : t.noop ? 'noop' : ghostStateForKind(t.kind) });
   }
-  return { shares, ghost };
+  const reason = v.blockedReasons[0]?.reason;
+  const next = {
+    okTiles: v.okTiles,
+    blockedTiles: v.blockedTiles,
+    noopTiles: v.noopTiles,
+    ...(reason ? { reason } : {}),
+    cost: v.cost,
+    roads,
+    ghost,
+    surface,
+  };
+  return last && sameSummary(last, next) ? last : { ...next, serial: ++summariesMade };
 }
 
 const blockChecks = new WeakMap<NonNullable<DraftPlanItem['stamp']>, BlockCheck>();
+/** When in each `BLOCK_RECHECK_TICKS` a staged blueprint is looked at again: they take turns, not all on one tick. */
+const blockTurns = new WeakMap<NonNullable<DraftPlanItem['stamp']>, number>();
+let turnsGiven = 0;
 
 function watchedTiles(tiles: readonly Coord[]): Coord[] {
   const seen = new Set<number>();
@@ -708,52 +781,66 @@ function watchedTiles(tiles: readonly Coord[]): Coord[] {
   return out;
 }
 
-/** A hash of everything on and around a blueprint's tiles that decides what can be built there and what it costs. */
+/** A small number for each word a tile can hold, so hashing a tile does not walk its strings. */
+const wordCodes = new Map<string, number>();
+
+function wordCode(s: string | null | undefined): number {
+  if (!s) return 0;
+  let n = wordCodes.get(s);
+  if (n === undefined) wordCodes.set(s, (n = wordCodes.size + 1));
+  return n;
+}
+
+const mix = (h: number, n: number): number => Math.imul(h ^ n, 16777619);
+
+/**
+ * A hash of everything on and around a blueprint's tiles that decides what can be built there and what it costs.
+ * It runs for every staged blueprint on every tick, so it stays a plain loop.
+ */
 function groundHash(world: WorldState, watched: readonly Coord[]): number {
-  let h = 2166136261;
-  const add = (n: number): void => {
-    h = Math.imul(h ^ n, 16777619);
-  };
-  const word = (s: string | null | undefined): void => {
-    add(s ? s.length : 0);
-    if (s) for (let i = 0; i < s.length; i++) add(s.charCodeAt(i));
-  };
-  add(world.getChosenCiv().era);
-  add(world.infiniteMana ? 1 : 0);
-  add(world.chosenCivId);
-  for (const c of watched) {
-    const t = world.tiles[c.y][c.x];
-    word(t.terrain);
-    word(t.structure);
-    word(t.roadStyle);
-    word(t.zone);
-    word(t.resourceNode);
-    add(t.elevation);
-    add(t.level);
-    add(t.zoneDensity);
-    add(t.ownerCivId ?? -1);
-    add((t.waterPipe ? 1 : 0) | (t.historic ? 2 : 0) | (t.elevatedDeck ? 4 : 0));
-    add(t.cemeteryUsed ?? 0);
-    add(t.multiTileOrigin ? t.multiTileOrigin.y * MAP_SIZE + t.multiTileOrigin.x : -1);
+  const tiles = world.tiles;
+  const size = MAP_SIZE;
+  let h = mix(mix(mix(2166136261, world.getChosenCiv().era), world.infiniteMana ? 1 : 0), world.chosenCivId);
+  for (let i = 0; i < watched.length; i++) {
+    const c = watched[i];
+    const t = tiles[c.y][c.x];
+    h = mix(h, wordCode(t.terrain));
+    h = mix(h, wordCode(t.structure));
+    h = mix(h, wordCode(t.roadStyle));
+    h = mix(h, wordCode(t.zone));
+    h = mix(h, wordCode(t.resourceNode));
+    const flags = (t.waterPipe ? 1 : 0) | (t.historic ? 2 : 0) | (t.elevatedDeck ? 4 : 0);
+    h = mix(h, (t.elevation & 0xff) | (t.level << 8) | (t.zoneDensity << 12) | (flags << 16));
+    h = mix(h, t.ownerCivId ?? -1);
+    h = mix(h, t.cemeteryUsed ?? 0);
+    h = mix(h, t.multiTileOrigin ? t.multiTileOrigin.y * size + t.multiTileOrigin.x : -1);
   }
   return h >>> 0;
 }
 
 /**
- * `validateStamp` for a staged blueprint. A big block takes a while to check and the plan is priced every tick, so the
- * answer is reused until its ground changes (`fresh` asks again regardless, as Commit does).
+ * `validateStamp` for a staged blueprint, on `ground` (the world as the earlier pieces leave it). A big block takes a
+ * while to check and the plan is priced every tick, so the answer is reused until its ground changes, or its turn to
+ * be looked at again comes round (`fresh` asks again regardless, as Commit does).
  */
-function checkBlock(world: WorldState, item: DraftPlanItem, fresh: boolean): BlockCheck {
+function checkBlock(world: WorldState, ground: WorldState, item: DraftPlanItem, fresh: boolean): BlockCheck {
   const stamp = item.stamp!;
   const last = blockChecks.get(stamp);
-  const watched = last && last.world === world ? last.watched : watchedTiles(item.tiles);
-  const ground = groundHash(world, watched);
-  const age = last ? world.totalTicks - last.tick : 0;
-  if (!fresh && last && last.world === world && last.ground === ground && age >= 0 && age < BLOCK_RECHECK_TICKS) {
-    return last;
+  const prior = last?.world === world ? last : undefined;
+  const watched = prior?.watched ?? watchedTiles(item.tiles);
+  const hash = groundHash(ground, watched);
+  let turn = blockTurns.get(stamp);
+  if (turn === undefined) {
+    turn = (turnsGiven++ * 17) % BLOCK_RECHECK_TICKS;
+    blockTurns.set(stamp, turn);
   }
-  const validation = validateStamp(world, stamp.blueprint, stamp.origin, world.chosenCivId);
-  const check = { world, watched, ground, tick: world.totalTicks, validation, ...summarizeCheck(validation) };
+  const round = (tick: number): number => Math.floor((tick + turn) / BLOCK_RECHECK_TICKS);
+  if (!fresh && prior && prior.ground === hash && world.totalTicks >= prior.tick && round(world.totalTicks) === round(prior.tick)) {
+    return prior;
+  }
+  const validation = validateStamp(ground, stamp.blueprint, stamp.origin, ground.chosenCivId);
+  const summary = summarizeCheck(validation, surfaceHash(world, watched.map(tileIndex)), prior?.summary);
+  const check = { world, watched, ground: hash, tick: world.totalTicks, validation, summary };
   blockChecks.set(stamp, check);
   return check;
 }
@@ -857,217 +944,7 @@ const ROAD_STOP_TOOLS: ReadonlySet<ToolId> = new Set([
   'civ_bike_share',
 ]);
 
-/**
- * Evaluates all staged ghost items in `plan` without modifying the world. `fresh` checks every staged blueprint again
- * instead of reusing the last answer.
- */
-export function evaluateDraftPlan(
-  world: WorldState,
-  plan: DraftPlan,
-  opts: { fresh?: boolean } = {}
-): DraftPlanEvaluation {
-  const totalCost: StampCost = { wood: 0, stone: 0, gold: 0, faith: 0 };
-  const categoryCounts: Record<DraftCategory, number> = {
-    roads: 0,
-    transit: 0,
-    zones: 0,
-    districts: 0,
-    buildings: 0,
-    blocks: 0,
-  };
-  // Tiles an earlier staged blueprint already builds on ("p" marks a pipe, which shares a tile with other things).
-  const claimed = new Set<string>();
-  const tileMap = new Map<string, GhostTile>();
-  const uniqueTiles = new Set<string>();
-  const stagedRoadTiles = new Set<string>();
-  const stagedSunkenTiles = new Set<string>();
-  let validItemCount = 0;
-  const reports = new Map<DraftPlanItem, DraftPlanItemReport>();
-  const report = (item: DraftPlanItem, okTiles: number, blockedTiles: number, before: StampCost, reason?: string): void => {
-    reports.set(item, {
-      id: item.id,
-      label: item.label,
-      okTiles,
-      blockedTiles,
-      ...(reason ? { reason } : {}),
-      cost: {
-        wood: totalCost.wood - before.wood,
-        stone: totalCost.stone - before.stone,
-        gold: totalCost.gold - before.gold,
-        faith: totalCost.faith - before.faith,
-      },
-    });
-  };
-
-  // Evaluate in COMMIT_ORDER so roads register before dependent stops/caps.
-  const ordered = [...plan.items].sort((a, b) => COMMIT_ORDER[draftCategory(a)] - COMMIT_ORDER[draftCategory(b)]);
-
-  for (const item of ordered) {
-    const cat = draftCategory(item);
-    categoryCounts[cat]++;
-    const costBefore = { ...totalCost };
-
-    if (item.stamp) {
-      const { validation: v, shares, ghost } = checkBlock(world, item, opts.fresh ?? false);
-      for (const share of shares) {
-        if (share.road) for (const k of share.keys) stagedRoadTiles.add(k);
-        if (!share.cost || share.keys.some((k) => claimed.has(k))) continue;
-        totalCost.wood += share.cost.wood;
-        totalCost.stone += share.cost.stone;
-        totalCost.gold += share.cost.gold;
-        totalCost.faith += share.cost.faith;
-      }
-      for (const share of shares) for (const k of share.keys) claimed.add(k);
-      if (v.okTiles > 0 || (v.blockedTiles === 0 && v.noopTiles > 0)) validItemCount++;
-      for (const [k, tile] of ghost) {
-        uniqueTiles.add(k);
-        tileMap.set(k, tile);
-      }
-      const nothingLeft = v.okTiles === 0 && v.blockedTiles === 0;
-      report(item, v.okTiles, v.blockedTiles, costBefore, nothingLeft ? 'Already built.' : v.blockedReasons[0]?.reason);
-      continue;
-    }
-
-    let itemValid = false;
-    let okTiles = 0;
-    let blockedTiles = 0;
-    let reason: string | undefined;
-    if (item.corridorPlan) {
-      itemValid = item.corridorPlan.valid && item.corridorPlan.cost !== undefined;
-      if (itemValid && !world.infiniteMana) {
-        totalCost.wood += Math.max(0, item.corridorPlan.cost.wood);
-        totalCost.stone += Math.max(0, item.corridorPlan.cost.stone);
-        totalCost.gold += Math.max(0, item.corridorPlan.cost.gold);
-        totalCost.faith += Math.max(0, item.corridorPlan.cost.faith);
-      }
-      if (itemValid && (item.tool === 'civ_road' || item.tool === 'civ_highway')) {
-        for (const c of item.tiles) stagedRoadTiles.add(`${c.x},${c.y}`);
-      }
-      if (itemValid) okTiles = item.tiles.length;
-      else {
-        blockedTiles = item.tiles.length;
-        reason = 'This stretch cannot be built as drawn. Remove it and draw it again.';
-      }
-    } else {
-      let evalTiles = item.tiles;
-      if (item.tool === 'civ_road') {
-        evalTiles = item.tiles.filter((c) => !stagedRoadTiles.has(`${c.x},${c.y}`));
-      }
-      if (evalTiles.length > 0) {
-        const preview = withDraftItemOpts(world, item, () =>
-          world.previewToolDetails(item.tool, evalTiles, { ignoreAffordability: true })
-        );
-        if (preview.validTiles > 0) {
-          itemValid = true;
-          okTiles = preview.validTiles;
-          blockedTiles = Math.max(0, evalTiles.length - preview.validTiles);
-          if (blockedTiles > 0) reason = 'Some tiles here are already taken or cannot be built on.';
-          totalCost.wood += Math.max(0, preview.woodCost);
-          totalCost.stone += Math.max(0, preview.stoneCost);
-          totalCost.gold += Math.max(0, preview.goldCost);
-          totalCost.faith += Math.max(0, preview.totalFaith);
-          if (item.tool === 'civ_road' || item.tool === 'civ_highway') {
-            for (const c of evalTiles) stagedRoadTiles.add(`${c.x},${c.y}`);
-          } else if (item.tool === 'civ_sunken_highway') {
-            for (const c of evalTiles) stagedSunkenTiles.add(`${c.x},${c.y}`);
-          }
-        } else if (ROAD_STOP_TOOLS.has(item.tool)) {
-          const onStagedRoad = item.tiles.some((c) => stagedRoadTiles.has(`${c.x},${c.y}`));
-          if (onStagedRoad) {
-            itemValid = true;
-            okTiles = item.tiles.length;
-            if (!world.infiniteMana) {
-              const def = TOOL_DEFS[item.tool];
-              totalCost.wood += Math.max(0, def.woodCost);
-              totalCost.stone += Math.max(0, def.stoneCost);
-              totalCost.gold += Math.max(0, def.goldCost);
-              totalCost.faith += Math.max(0, def.faithCost);
-            }
-          }
-        } else if (item.tool === 'civ_park_cap') {
-          const hits = item.tiles.filter(
-            (c) => stagedSunkenTiles.has(`${c.x},${c.y}`) || stagedRoadTiles.has(`${c.x},${c.y}`)
-          );
-          if (hits.length > 0) {
-            itemValid = true;
-            okTiles = hits.length;
-            blockedTiles = item.tiles.length - hits.length;
-            if (!world.infiniteMana) {
-              const def = TOOL_DEFS.civ_park_cap;
-              totalCost.wood += Math.max(0, def.woodCost) * hits.length;
-              totalCost.stone += Math.max(0, def.stoneCost) * hits.length;
-              totalCost.gold += Math.max(0, def.goldCost) * hits.length;
-            }
-          }
-        }
-        if (!itemValid) {
-          blockedTiles = evalTiles.length;
-          // The preview's label says what is wrong ("Requires Age 2", "Need flat 2×2 site").
-          const why = preview.label;
-          reason = why && why !== 'Blocked' ? why : 'This cannot be built here.';
-        }
-      } else if (item.tool === 'civ_road') {
-        // Every tile overlaps another drafted road; no extra cost needed
-        itemValid = true;
-        reason = 'Another piece in the plan already lays road here.';
-      }
-    }
-
-    report(item, okTiles, blockedTiles, costBefore, reason);
-    if (itemValid) validItemCount++;
-    const gState: GhostState = itemValid ? ghostStateForCategory(cat) : 'blocked';
-    for (const c of item.tiles) {
-      const k = `${c.x},${c.y}`;
-      uniqueTiles.add(k);
-      tileMap.set(k, { x: c.x, y: c.y, state: gState });
-    }
-  }
-
-  const civ = world.getChosenCiv();
-  const shortfall: StampCost = world.infiniteMana
-    ? { wood: 0, stone: 0, gold: 0, faith: 0 }
-    : {
-        wood: Math.max(0, totalCost.wood - Math.floor(civ.wood)),
-        stone: Math.max(0, totalCost.stone - Math.floor(civ.stone)),
-        gold: Math.max(0, totalCost.gold - Math.floor(civ.gold)),
-        faith: Math.max(0, totalCost.faith - Math.floor(world.faith)),
-      };
-  const hasAnyValid = plan.items.length === 0 || validItemCount > 0;
-  const fundsOk =
-    world.infiniteMana ||
-    (shortfall.wood === 0 && shortfall.stone === 0 && shortfall.gold === 0 && shortfall.faith === 0);
-  const affordable = hasAnyValid && fundsOk;
-
-  const lacks: string[] = [];
-  if (shortfall.gold > 0) lacks.push(`${shortfall.gold} gold`);
-  if (shortfall.wood > 0) lacks.push(`${shortfall.wood} wood`);
-  if (shortfall.stone > 0) lacks.push(`${shortfall.stone} stone`);
-  if (shortfall.faith > 0) lacks.push(`${shortfall.faith} faith`);
-  const shortfallText = !hasAnyValid
-    ? 'No valid placement tiles — remove blocked ghosts'
-    : lacks.length > 0
-      ? `Need ${lacks.join(', ')} more to commit`
-      : undefined;
-
-  return {
-    items: plan.items.map((item) => reports.get(item)!),
-    itemCount: plan.items.length,
-    tileCount: uniqueTiles.size,
-    totalCost,
-    affordable,
-    shortfall,
-    ...(shortfallText ? { shortfallText } : {}),
-    categoryCounts,
-    ghostTiles: [...tileMap.values()],
-  };
-}
-
-export interface DraftCommitResult {
-  ok: boolean;
-  message: string;
-  appliedCount: number;
-  spent: StampCost;
-}
+// -- the pieces of a plan and what they share ---------------------------------------------------------------------
 
 /** Staged blueprints go down before drawn pieces, so what was drawn on top of one wins. */
 const COMMIT_ORDER: Record<DraftCategory, number> = {
@@ -1079,9 +956,459 @@ const COMMIT_ORDER: Record<DraftCategory, number> = {
   zones: 5,
 };
 
+/** The order Commit builds the pieces in: by kind, then as they were staged. */
+function commitOrder(items: readonly DraftPlanItem[]): DraftPlanItem[] {
+  return [...items].sort((a, b) => COMMIT_ORDER[draftCategory(a)] - COMMIT_ORDER[draftCategory(b)]);
+}
+
+interface Lot {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** The lots a drawn building piece takes (null when a dragged lot is not a full rectangle), and which way it faces. */
+function drawnLots(world: WorldState, item: DraftPlanItem, st: StructureType): { rot: 0 | 1 | 2 | 3; lots: Lot[] | null } {
+  const first = item.tiles[0];
+  const rot = withDraftItemOpts(world, item, () => world.getEffectiveDecreeRotation(st, first.x, first.y, 1, 1));
+  const fixed = getFixedMultiTileDims(st, rot);
+  if (fixed === null && !isMultiTile2x2(st) && !(isSizableDecreeTool(item.tool) && item.tiles.length >= 2)) {
+    return { rot, lots: item.tiles.map((c) => ({ x: c.x, y: c.y, w: 1, h: 1 })) };
+  }
+  if (item.tiles.length === 1) return { rot, lots: [{ x: first.x, y: first.y, w: fixed?.w ?? 2, h: fixed?.h ?? 2 }] };
+  const xs = item.tiles.map((c) => c.x);
+  const ys = item.tiles.map((c) => c.y);
+  const lot = { x: Math.min(...xs), y: Math.min(...ys), w: 0, h: 0 };
+  lot.w = Math.max(...xs) - lot.x + 1;
+  lot.h = Math.max(...ys) - lot.y + 1;
+  return { rot, lots: lot.w * lot.h === item.tiles.length ? [lot] : null };
+}
+
+function lotTiles(lot: Lot): Coord[] {
+  const out: Coord[] = [];
+  for (let y = lot.y; y < lot.y + lot.h; y++) {
+    for (let x = lot.x; x < lot.x + lot.w; x++) if (x < MAP_SIZE && y < MAP_SIZE) out.push({ x, y });
+  }
+  return out;
+}
+
+/** Every tile a piece would build on, the whole of a one-click building's lot included. */
+function footprint(world: WorldState, item: DraftPlanItem): number[] {
+  const set = new Set(item.tiles.map(tileIndex));
+  const st = item.stamp ? undefined : STRUCTURE_FOR_TOOL.get(item.tool);
+  if (st && isCopyableStructure(st)) {
+    for (const lot of drawnLots(world, item, st).lots ?? []) for (const c of lotTiles(lot)) set.add(tileIndex(c));
+  }
+  return [...set];
+}
+
+/** The tiles and everything within `by` of them: the four neighbours, or with `square` the whole square around. */
+function widened(tiles: readonly number[], by: number, square: boolean): number[] {
+  const set = new Set(tiles);
+  for (const k of tiles) {
+    const x0 = k % MAP_SIZE;
+    const y0 = Math.floor(k / MAP_SIZE);
+    for (let dy = -by; dy <= by; dy++) {
+      for (let dx = -by; dx <= by; dx++) {
+        const x = x0 + dx;
+        const y = y0 + dy;
+        if ((square || dx === 0 || dy === 0) && x >= 0 && y >= 0 && x < MAP_SIZE && y < MAP_SIZE) set.add(y * MAP_SIZE + x);
+      }
+    }
+  }
+  return [...set];
+}
+
+/** How far a drawn piece looks around itself: an expressway further, for the junction it may make. */
+function reachOf(world: WorldState, item: DraftPlanItem, own: number[]): number[] {
+  if (item.stamp) return own;
+  const expressway = item.tool === 'civ_road' && (item.roadStyle ?? world.activeRoadStyle) === 'highway';
+  return expressway ? widened(own, 3, true) : widened(own, 1, false);
+}
+
+/** Which pieces of a plan lie on which: worked out when the plan changes, not every tick. */
+interface Layout {
+  items: DraftPlanItem[];
+  /** For each piece, the tiles whose state decides what it does: its own, and the ones around a drawn piece. */
+  reach: number[][];
+  /** For each piece, its tiles that a later piece looks at, so what it leaves there matters. Null when none. */
+  shared: (Set<number> | null)[];
+}
+
+function layoutOf(world: WorldState, ordered: DraftPlanItem[]): Layout {
+  const own = ordered.map((item) => footprint(world, item));
+  const reach = ordered.map((item, i) => reachOf(world, item, own[i]));
+  const shared: (Set<number> | null)[] = ordered.map(() => null);
+  const later = new Set<number>();
+  for (let i = ordered.length - 1; i >= 0; i--) {
+    const hit = own[i].filter((k) => later.has(k));
+    if (hit.length > 0) shared[i] = new Set(hit);
+    for (const k of reach[i]) later.add(k);
+  }
+  return { items: ordered, reach, shared };
+}
+
+/** What was last worked out for a plan, to be used again while it holds. */
+interface PlanCache {
+  layout?: Layout;
+  ghostKey?: string;
+  ghost?: GhostTile[];
+}
+
+const planCaches = new WeakMap<DraftPlan, PlanCache>();
+
+// -- what a piece does to the ground ------------------------------------------------------------------------------
+
+/** The tiles of a drawn road Commit lays: not where an earlier piece already lays that very road. */
+function tilesToLay(on: WorldState, item: DraftPlanItem, planned: (k: number) => boolean): Coord[] {
+  const style = item.roadStyle ?? on.activeRoadStyle;
+  return item.tiles.filter((c) => !(planned(tileIndex(c)) && roadStyleAt(on.tiles[c.y]?.[c.x]) === style));
+}
+
+/** A dragged road or rail stretch whose every tile already holds what it lays. */
+function isLaid(on: WorldState, item: DraftPlanItem): boolean {
+  const style = item.roadStyle ?? on.activeRoadStyle;
+  if (item.tool === 'civ_road') return item.tiles.every((c) => roadStyleAt(on.tiles[c.y]?.[c.x]) === style);
+  if (item.tool === 'civ_rail') return item.tiles.every((c) => hasRail(on.tiles[c.y]?.[c.x]));
+  return false;
+}
+
+function previewPiece(on: WorldState, item: DraftPlanItem, tiles: Coord[]): ReturnType<WorldState['previewToolDetails']> {
+  return withDraftItemOpts(on, item, () => on.previewToolDetails(item.tool, tiles, { ignoreAffordability: true }));
+}
+
+/** Write what a staged blueprint builds on the tiles later pieces look at. */
+function leaveBlock(ground: PlannedGround, v: StampValidation, shared: Set<number>): void {
+  for (const chk of v.items) {
+    if (!chk.ok || chk.noop || !chk.item.tiles.some((c) => shared.has(tileIndex(c)))) continue;
+    const { item } = chk;
+    const at = item.tiles[0];
+    if (item.road) ground.road(at, item.road.style, targetRoadLevel(item.road));
+    else if (item.zone) ground.zone(at, item.zone.category, item.zone.density);
+    else if (item.building) ground.building(item.building.id, at, item.building.w, item.building.h);
+    else if (item.kind === 'rail') ground.rail(at);
+    else ground.pipe(at);
+  }
+}
+
+/** The same for a drawn piece, which lays on `tiles`. Zoning comes last and costs nothing, so it leaves no mark. */
+function leaveDrawn(
+  ground: PlannedGround,
+  on: WorldState,
+  item: DraftPlanItem,
+  tiles: Coord[],
+  shared: Set<number>
+): void {
+  const hit = tiles.filter((c) => shared.has(tileIndex(c)));
+  const builds = (c: Coord): boolean => Boolean(item.corridorPlan) || previewPiece(on, item, [c]).validTiles > 0;
+  if (item.tool === 'civ_road') {
+    const style = item.roadStyle ?? on.activeRoadStyle;
+    const stroke = item.corridorPlan ? [] : strokeDirs(item.tiles);
+    const dirs = new Map(item.corridorPlan?.dirs ?? item.tiles.map((c, i) => [`${c.x},${c.y}`, stroke[i]] as const));
+    for (const c of hit) {
+      // A dragged stretch keeps the same road where it finds it; a plain stroke widens it.
+      if (item.corridorPlan && roadStyleAt(on.tiles[c.y]?.[c.x]) === style) continue;
+      if (builds(c)) ground.road(c, style, undefined, dirs.get(`${c.x},${c.y}`));
+    }
+  } else if (item.tool === 'civ_rail') {
+    for (const c of hit) if (builds(c)) ground.rail(c);
+  } else if (item.tool === 'civ_aqueduct') {
+    for (const c of hit) if (builds(c)) ground.pipe(c);
+  } else {
+    const st = STRUCTURE_FOR_TOOL.get(item.tool);
+    if (!st || !isCopyableStructure(st)) return;
+    const lots = drawnLots(on, item, st).lots ?? [];
+    for (const lot of lots) {
+      if (!lotTiles(lot).some((c) => shared.has(tileIndex(c)))) continue;
+      const click = lots.length === 1 ? item.tiles : [{ x: lot.x, y: lot.y }];
+      if (previewPiece(on, item, click).validTiles > 0) ground.building(st, lot, lot.w, lot.h);
+    }
+  }
+}
+
+interface PiecePrice {
+  valid: boolean;
+  okTiles: number;
+  blockedTiles: number;
+  reason?: string;
+  cost: StampCost;
+  /** The tiles Commit hands the tool. */
+  tiles: Coord[];
+}
+
+const noCost = (): StampCost => ({ wood: 0, stone: 0, gold: 0, faith: 0 });
+
+/**
+ * A dragged stretch: the price worked out when it was drawn, less the tiles that hold that road or track by the time
+ * Commit gets to it, plus the bridge an expressway needs over a street an earlier piece lays.
+ */
+function priceCorridor(world: WorldState, on: WorldState, item: DraftPlanItem): PiecePrice {
+  const plan = item.corridorPlan!;
+  const all = item.tiles.length;
+  const cost = noCost();
+  if (!plan.valid || plan.cost === undefined) {
+    const reason = 'This stretch cannot be built as drawn. Remove it and draw it again.';
+    return { valid: false, okTiles: 0, blockedTiles: all, reason, cost, tiles: item.tiles };
+  }
+  let laid = 0;
+  if (!world.infiniteMana) {
+    cost.wood = Math.max(0, plan.cost.wood);
+    cost.stone = Math.max(0, plan.cost.stone);
+    cost.gold = Math.max(0, plan.cost.gold);
+    cost.faith = Math.max(0, plan.cost.faith);
+  }
+  const rail = item.tool === 'civ_rail';
+  if (rail || item.tool === 'civ_road') {
+    const style = item.roadStyle ?? world.activeRoadStyle;
+    const bridge = item.bridgeKind ?? world.activeBridgeKind;
+    item.tiles.forEach((c, i) => {
+      const t = on.tiles[c.y]?.[c.x];
+      if (!t) return;
+      if (rail ? hasRail(t) : roadStyleAt(t) === style) {
+        laid++;
+        if (world.infiniteMana) return;
+        const tile = corridorTileCost(t, item.tool, style, bridge);
+        cost.wood = Math.max(0, cost.wood - tile.wood);
+        cost.stone = Math.max(0, cost.stone - tile.stone);
+        cost.gold = Math.max(0, cost.gold - tile.gold);
+      } else if (!rail && style === 'highway' && !world.infiniteMana) {
+        if (!expresswayGoesOver(on.tiles, c, item.tiles[i - 1], item.tiles[i + 1])) return;
+        cost.stone += 3;
+        cost.gold += 2;
+      }
+    });
+    // Where the stretch crosses another expressway, Commit also builds (and charges for) the interchange.
+    if (!rail && style === 'highway' && !world.infiniteMana) {
+      const civ = world.getChosenCiv();
+      const junctions = forecastExpresswayJunctions(
+        {
+          tiles: on.tiles,
+          canBuildRoadAt: () => true, // a stretch that could not be laid was not a valid plan
+          canAutoInterchangeAt: (x, y, size) => on.canAutoInterchangeAt(x, y, size),
+          budget: { wood: civ.wood - cost.wood, stone: civ.stone - cost.stone, gold: civ.gold - cost.gold },
+        },
+        item.tiles
+      );
+      for (const j of junctions) {
+        cost.wood += j.cost.wood;
+        cost.stone += j.cost.stone;
+        cost.gold += j.cost.gold;
+      }
+    }
+  }
+  const reason =
+    laid < all ? undefined : on === world ? 'Already built.' : 'Another piece in the plan already lays this.';
+  return { valid: true, okTiles: all, blockedTiles: 0, ...(reason ? { reason } : {}), cost, tiles: item.tiles };
+}
+
+/** What one drawn piece would do on `on`. `road` and `sunken` say where an earlier piece lays one. */
+function priceDrawn(
+  world: WorldState,
+  on: WorldState,
+  item: DraftPlanItem,
+  road: (k: number) => boolean,
+  sunken: (k: number) => boolean
+): PiecePrice {
+  if (item.corridorPlan) return priceCorridor(world, on, item);
+  const tiles = item.tool === 'civ_road' ? tilesToLay(on, item, road) : item.tiles;
+  const cost = noCost();
+  if (tiles.length === 0) {
+    // Every tile overlaps another drafted road; no extra cost needed
+    return { valid: true, okTiles: 0, blockedTiles: 0, reason: 'Another piece in the plan already lays road here.', cost, tiles };
+  }
+  const flat = (each: number): void => {
+    if (world.infiniteMana) return;
+    const def = TOOL_DEFS[item.tool];
+    cost.wood = Math.max(0, def.woodCost) * each;
+    cost.stone = Math.max(0, def.stoneCost) * each;
+    cost.gold = Math.max(0, def.goldCost) * each;
+  };
+  const preview = previewPiece(on, item, tiles);
+  if (preview.validTiles > 0) {
+    const blockedTiles = Math.max(0, tiles.length - preview.validTiles);
+    cost.wood = Math.max(0, preview.woodCost);
+    cost.stone = Math.max(0, preview.stoneCost);
+    cost.gold = Math.max(0, preview.goldCost);
+    cost.faith = Math.max(0, preview.totalFaith);
+    const reason = blockedTiles > 0 ? 'Some tiles here are already taken or cannot be built on.' : undefined;
+    return { valid: true, okTiles: preview.validTiles, blockedTiles, ...(reason ? { reason } : {}), cost, tiles };
+  }
+  if (ROAD_STOP_TOOLS.has(item.tool)) {
+    if (item.tiles.some((c) => road(tileIndex(c)) || sunken(tileIndex(c)))) {
+      flat(1);
+      if (!world.infiniteMana) cost.faith = Math.max(0, TOOL_DEFS[item.tool].faithCost);
+      return { valid: true, okTiles: item.tiles.length, blockedTiles: 0, cost, tiles };
+    }
+  } else if (item.tool === 'civ_park_cap') {
+    // Only a planned sunken expressway: a street cannot take a cap.
+    const hits = item.tiles.filter((c) => sunken(tileIndex(c)));
+    if (hits.length > 0) {
+      flat(hits.length);
+      return { valid: true, okTiles: hits.length, blockedTiles: item.tiles.length - hits.length, cost, tiles };
+    }
+  }
+  // The preview's label says what is wrong ("Requires Age 2", "Need flat 2×2 site").
+  const why = preview.label;
+  const reason = why && why !== 'Blocked' ? why : 'This cannot be built here.';
+  return { valid: false, okTiles: 0, blockedTiles: tiles.length, reason, cost, tiles };
+}
+
+/** "Need 5 gold, 3 stone more", or undefined when nothing is short. */
+function lacking(shortfall: StampCost): string | undefined {
+  const lacks: string[] = [];
+  if (shortfall.gold > 0) lacks.push(`${shortfall.gold} gold`);
+  if (shortfall.wood > 0) lacks.push(`${shortfall.wood} wood`);
+  if (shortfall.stone > 0) lacks.push(`${shortfall.stone} stone`);
+  if (shortfall.faith > 0) lacks.push(`${shortfall.faith} faith`);
+  return lacks.length > 0 ? `Need ${lacks.join(', ')} more` : undefined;
+}
+
+/**
+ * Evaluates all staged ghost items in `plan` without modifying the world. A piece lying on an earlier one is priced
+ * on what that one leaves there, so the total is what Commit takes. `fresh` checks every staged blueprint again
+ * instead of reusing the last answer. `ghostTiles` is the same array for as long as the ghost looks the same.
+ */
+export function evaluateDraftPlan(
+  world: WorldState,
+  plan: DraftPlan,
+  opts: { fresh?: boolean } = {}
+): DraftPlanEvaluation {
+  const totalCost: StampCost = noCost();
+  const categoryCounts: Record<DraftCategory, number> = {
+    roads: 0,
+    transit: 0,
+    zones: 0,
+    districts: 0,
+    buildings: 0,
+    blocks: 0,
+  };
+  const ordered = commitOrder(plan.items);
+  let cache = planCaches.get(plan);
+  if (!cache) planCaches.set(plan, (cache = {}));
+  let layout = cache.layout;
+  if (!layout || layout.items.length !== ordered.length || ordered.some((it, i) => layout!.items[i] !== it)) {
+    layout = cache.layout = layoutOf(world, ordered);
+    cache.ghost = undefined; // other pieces: draw them anew
+  }
+  const ground = new PlannedGround(world);
+  // Where the pieces so far lay road, for the pieces that go on a road.
+  const blockRoads: Set<number>[] = [];
+  const drawnRoads = new Set<number>();
+  const sunkenRoads = new Set<number>();
+  const road = (k: number): boolean => drawnRoads.has(k) || blockRoads.some((set) => set.has(k));
+  // What each piece draws, in order, and a key that changes when the drawing would.
+  const layers: { key: string; draw: (out: Map<number, GhostTile>) => void }[] = [];
+  let validItemCount = 0;
+  const reports = new Map<DraftPlanItem, DraftPlanItemReport>();
+  const report = (item: DraftPlanItem, okTiles: number, blockedTiles: number, cost: StampCost, reason?: string): void => {
+    totalCost.wood += cost.wood;
+    totalCost.stone += cost.stone;
+    totalCost.gold += cost.gold;
+    totalCost.faith += cost.faith;
+    reports.set(item, {
+      id: item.id,
+      label: item.label,
+      okTiles,
+      blockedTiles,
+      ...(reason ? { reason } : {}),
+      cost: { ...cost },
+    });
+  };
+
+  ordered.forEach((item, i) => {
+    const cat = draftCategory(item);
+    categoryCounts[cat]++;
+    const on = ground.worldFor(layout.reach[i]);
+    const shared = layout.shared[i];
+
+    if (item.stamp) {
+      const { validation, summary: v } = checkBlock(world, on, item, opts.fresh ?? false);
+      blockRoads.push(v.roads);
+      if (shared) leaveBlock(ground, validation, shared);
+      if (v.okTiles > 0 || (v.blockedTiles === 0 && v.noopTiles > 0)) validItemCount++;
+      const built = on === world ? 'Already built.' : 'Another piece in the plan already builds this.';
+      report(item, v.okTiles, v.blockedTiles, v.cost, v.okTiles === 0 && v.blockedTiles === 0 ? built : v.reason);
+      layers.push({
+        key: `b${v.serial}`,
+        draw: (out) => {
+          // "Already there" never paints over what an earlier piece is shown to do.
+          for (const [k, tile] of v.ghost) if (tile.state !== 'noop' || !out.has(k)) out.set(k, tile);
+        },
+      });
+      return;
+    }
+
+    const price = priceDrawn(world, on, item, road, (k) => sunkenRoads.has(k));
+    report(item, price.okTiles, price.blockedTiles, price.cost, price.reason);
+    if (price.valid) {
+      validItemCount++;
+      if (item.tool === 'civ_road' || item.tool === 'civ_highway') {
+        for (const c of price.tiles) drawnRoads.add(tileIndex(c));
+      } else if (item.tool === 'civ_sunken_highway') {
+        for (const c of price.tiles) sunkenRoads.add(tileIndex(c));
+      }
+      if (shared) leaveDrawn(ground, on, item, price.tiles, shared);
+    }
+    const state: GhostState = price.valid ? ghostStateForCategory(cat) : 'blocked';
+    layers.push({
+      key: `${state}:${surfaceHash(world, layout.reach[i])}`,
+      draw: (out) => {
+        for (const c of item.tiles) out.set(tileIndex(c), { x: c.x, y: c.y, state });
+      },
+    });
+  });
+
+  const ghostKey = layers.map((layer) => layer.key).join('|');
+  if (!cache.ghost || cache.ghostKey !== ghostKey) {
+    const out = new Map<number, GhostTile>();
+    for (const layer of layers) layer.draw(out);
+    cache.ghost = [...out.values()];
+    cache.ghostKey = ghostKey;
+  }
+
+  const civ = world.getChosenCiv();
+  const shortfall: StampCost = world.infiniteMana
+    ? noCost()
+    : {
+        wood: Math.max(0, totalCost.wood - Math.floor(civ.wood)),
+        stone: Math.max(0, totalCost.stone - Math.floor(civ.stone)),
+        gold: Math.max(0, totalCost.gold - Math.floor(civ.gold)),
+        faith: Math.max(0, totalCost.faith - Math.floor(world.faith)),
+      };
+  const hasAnyValid = plan.items.length === 0 || validItemCount > 0;
+  const lack = lacking(shortfall);
+  const affordable = hasAnyValid && (world.infiniteMana || lack === undefined);
+  const shortfallText = !hasAnyValid
+    ? 'No valid placement tiles — remove blocked ghosts'
+    : lack
+      ? `${lack} to commit`
+      : undefined;
+
+  return {
+    items: plan.items.map((item) => reports.get(item)!),
+    itemCount: plan.items.length,
+    tileCount: cache.ghost.length,
+    totalCost,
+    affordable,
+    shortfall,
+    ...(shortfallText ? { shortfallText } : {}),
+    categoryCounts,
+    ghostTiles: cache.ghost,
+  };
+}
+
+export interface DraftCommitResult {
+  ok: boolean;
+  message: string;
+  appliedCount: number;
+  spent: StampCost;
+}
+
 /**
  * Commits all unpaid items in `plan` in one atomic `WorldState.runAsOneEdit` transaction.
  * Refuses cleanly without mutating the map if treasury/stocks cannot cover the plan.
+ * A staged blueprint that could only be built in part stays staged, cut down to what is missing.
  */
 export function commitDraftPlan(world: WorldState, plan: DraftPlan): DraftCommitResult {
   if (plan.items.length === 0) {
@@ -1089,7 +1416,7 @@ export function commitDraftPlan(world: WorldState, plan: DraftPlan): DraftCommit
       ok: false,
       message: 'No draft blueprints staged yet. Toggle Master Plan mode and sketch roads, zones, or buildings.',
       appliedCount: 0,
-      spent: { wood: 0, stone: 0, gold: 0, faith: 0 },
+      spent: noCost(),
     };
   }
 
@@ -1100,7 +1427,7 @@ export function commitDraftPlan(world: WorldState, plan: DraftPlan): DraftCommit
       ok: false,
       message: evalRes.shortfallText ?? 'Not enough resources to commit the Master Plan.',
       appliedCount: 0,
-      spent: { wood: 0, stone: 0, gold: 0, faith: 0 },
+      spent: noCost(),
     };
   }
 
@@ -1113,9 +1440,15 @@ export function commitDraftPlan(world: WorldState, plan: DraftPlan): DraftCommit
   };
   const draftBefore = cloneDraftPlan(plan);
 
-  const ordered = [...plan.items].sort((a, b) => COMMIT_ORDER[draftCategory(a)] - COMMIT_ORDER[draftCategory(b)]);
-  const failedItems: DraftPlanItem[] = [];
-  const committedRoadTiles = new Set<string>();
+  const ordered = commitOrder(plan.items);
+  /** What stays staged of each piece that was not built whole. */
+  const stays = new Map<DraftPlanItem, DraftPlanItem>();
+  /** Tiles an earlier piece has put its road on. */
+  const committedRoadTiles = new Set<number>();
+  const noteRoads = (tiles: readonly Coord[]): void => {
+    for (const c of tiles) if (roadStyleAt(world.tiles[c.y]?.[c.x]) !== null) committedRoadTiles.add(tileIndex(c));
+  };
+  const laysRoad = (item: DraftPlanItem): boolean => item.tool === 'civ_road' || item.tool === 'civ_highway';
 
   const { result, kept } = world.runAsOneEdit(
     `Master Plan (${plan.items.length} pieces)`,
@@ -1125,12 +1458,14 @@ export function commitDraftPlan(world: WorldState, plan: DraftPlan): DraftCommit
         if (item.stamp) {
           const { blueprint, origin } = item.stamp;
           applied += applyStamp(world, blueprint, origin, world.chosenCivId, { label: item.label }).placedTiles;
-          // Anything still missing keeps the whole piece staged: the next commit builds and charges only that.
           const left = validateStamp(world, blueprint, origin, world.chosenCivId);
-          if (left.items.some((c) => !c.ok || !c.noop)) failedItems.push(item);
-          for (const c of left.items) {
-            if (c.ok && c.item.kind === 'road') for (const t of c.item.tiles) committedRoadTiles.add(`${t.x},${t.y}`);
+          const rest = unbuiltBlueprint(blueprint, origin, left);
+          if (rest === blueprint) stays.set(item, item);
+          else if (rest) {
+            const tiles = stampMapTiles(rest, origin);
+            if (tiles.length > 0) stays.set(item, { ...item, tiles, stamp: { blueprint: rest, origin } });
           }
+          for (const c of left.items) if (c.ok && c.item.kind === 'road') noteRoads(c.item.tiles);
           continue;
         }
         if (item.corridorPlan) {
@@ -1142,29 +1477,22 @@ export function commitDraftPlan(world: WorldState, plan: DraftPlan): DraftCommit
               roadStyle: item.roadStyle,
             })
           );
-          if (res.appliedCount > 0) {
-            applied += res.appliedCount;
-            if (item.tool === 'civ_road' || item.tool === 'civ_highway') {
-              for (const c of item.tiles) committedRoadTiles.add(`${c.x},${c.y}`);
-            }
-          } else {
-            failedItems.push(item);
-          }
+          applied += res.appliedCount;
+          if (res.appliedCount <= 0 && !isLaid(world, item)) stays.set(item, item);
+          else if (laysRoad(item)) noteRoads(item.tiles);
           continue;
         }
         let applyTiles = item.tiles;
         if (item.tool === 'civ_road') {
-          applyTiles = item.tiles.filter((c) => !committedRoadTiles.has(`${c.x},${c.y}`));
-          if (applyTiles.length === 0) continue; // overlap already laid in this commit
+          applyTiles = tilesToLay(world, item, (k) => committedRoadTiles.has(k));
+          if (applyTiles.length === 0) continue; // that road is already laid there
         }
         const res = withDraftItemOpts(world, item, () => world.applyToolToTiles(item.tool, applyTiles));
         if (res.appliedCount > 0) {
           applied += res.appliedCount;
-          if (item.tool === 'civ_road' || item.tool === 'civ_highway') {
-            for (const c of applyTiles) committedRoadTiles.add(`${c.x},${c.y}`);
-          }
+          if (laysRoad(item)) noteRoads(applyTiles);
         } else {
-          failedItems.push(item);
+          stays.set(item, item);
         }
       }
       return applied;
@@ -1176,11 +1504,11 @@ export function commitDraftPlan(world: WorldState, plan: DraftPlan): DraftCommit
     return {
       ok: false,
       message:
-        failedItems.length === 0
+        stays.size === 0
           ? 'Everything in the Master Plan is already built. Use Clear to empty it.'
           : 'Nothing in the Master Plan could be placed on those tiles.',
       appliedCount: 0,
-      spent: { wood: 0, stone: 0, gold: 0, faith: 0 },
+      spent: noCost(),
     };
   }
 
@@ -1192,19 +1520,21 @@ export function commitDraftPlan(world: WorldState, plan: DraftPlan): DraftCommit
     faith: Math.max(0, before.faith - world.faith),
   };
 
-  if (failedItems.length > 0) {
-    plan.items = failedItems;
-  } else {
-    plan.items = [];
-    plan.active = false;
-  }
+  plan.items = plan.items.flatMap((item) => stays.get(item) ?? []);
+  if (plan.items.length === 0) plan.active = false;
   world.attachLastUndoDraftPlan(draftBefore, cloneDraftPlan(plan));
 
-  const partialSuffix =
-    plan.items.length > 0 ? ` (${plan.items.length} blocked item(s) kept staged)` : '';
+  let keptSuffix = '';
+  if (plan.items.length > 0) {
+    // Money and the ground are different problems: say which one is holding the rest back.
+    const short = lacking(evaluateDraftPlan(world, plan, { fresh: true }).shortfall);
+    keptSuffix = short
+      ? ` (${plan.items.length} item(s) kept staged. ${short} to build them)`
+      : ` (${plan.items.length} blocked item(s) kept staged)`;
+  }
   return {
     ok: true,
-    message: `Committed Master Plan (${result} tile updates)${partialSuffix}. One Undo reverses the entire plan.`,
+    message: `Committed Master Plan (${result} tile updates)${keptSuffix}. One Undo reverses the entire plan.`,
     appliedCount: result,
     spent,
   };
@@ -1232,12 +1562,17 @@ const ZONE_CATEGORY: Partial<Record<ToolId, ZoneKind>> = {
   zone_ind: 'industrial',
 };
 const OVERLAP_REASON = 'Part of it lies on top of another piece, so that part is left out.';
+const BURIED_PIPE_REASON = 'Water pipes under buildings are not kept.';
+const OVERPASS_REASON = 'Overpasses are not kept in blueprints.';
 
 /** The tiles and buildings of a blueprint being put together, keyed by map position. */
 class BlueprintDraft {
   readonly cells = new Map<string, { x: number; y: number } & Omit<BlueprintCell, 'dx' | 'dy' | 'building'>>();
   readonly buildings: { x: number; y: number; building: BlueprintBuilding }[] = [];
   private readonly built = new Map<string, string>();
+  /** Which piece drew each pipe, and the pieces whose pipes a building was then put on. */
+  private readonly piped = new Map<string, DraftPlanItem>();
+  readonly buriedPipes = new Set<DraftPlanItem>();
 
   private cell(x: number, y: number) {
     const k = `${x},${y}`;
@@ -1249,11 +1584,15 @@ class BlueprintDraft {
     return c;
   }
 
-  /** False when something already there keeps the tile. `replace`: a dragged corridor lays over the road it crosses. */
+  /** False when something already there keeps the tile. `replace`: a drawn road lays over another kind of road. */
   road(x: number, y: number, road: BlueprintRoad, replace = false): boolean {
     if (this.built.has(`${x},${y}`)) return false;
     const c = this.cell(x, y);
-    if (c.road && !replace) return c.road.style === road.style;
+    if (c.road?.style === road.style) {
+      if (road.level > c.road.level) c.road = { ...c.road, level: road.level };
+      return true;
+    }
+    if (c.road && !replace) return false;
     c.road = road;
     delete c.zone;
     return true;
@@ -1274,20 +1613,23 @@ class BlueprintDraft {
     if (keys.every((k) => this.built.get(k) === id)) return true; // the same building, drawn twice
     const taken = keys.some((k) => {
       const c = this.cells.get(k);
-      return this.built.has(k) || Boolean(c && (c.road || c.rail || c.pipe));
+      return this.built.has(k) || Boolean(c && (c.road || c.rail));
     });
     if (taken) return false;
     for (const k of keys) {
       this.built.set(k, id);
-      this.cells.delete(k); // only zoning can be left, and the building replaces it
+      const pipe = this.piped.get(k);
+      if (pipe) this.buriedPipes.add(pipe);
+      this.cells.delete(k); // only zoning and pipes can be left, and the building replaces them
     }
     this.buildings.push({ x, y, building });
     return true;
   }
 
   /** `keepZone`: a captured blueprint may hold zoning with a pipe under it; a pipe drawn on zoning clears it. */
-  pipe(x: number, y: number, keepZone: boolean): boolean {
+  pipe(x: number, y: number, keepZone: boolean, from: DraftPlanItem): boolean {
     if (this.built.has(`${x},${y}`)) return false;
+    this.piped.set(`${x},${y}`, from);
     const c = this.cell(x, y);
     c.pipe = true;
     if (!keepZone && !c.road && !c.rail) delete c.zone;
@@ -1321,10 +1663,27 @@ function draftRoad(world: WorldState, item: DraftPlanItem, draft: BlueprintDraft
   const corridor = item.corridorPlan;
   const bored = new Set((corridor?.tunnelBores ?? []).flatMap((b) => b.interior.map((c) => `${c.x},${c.y}`)));
   if (bored.size > 0) reasons.push('Tunnels are not kept in blueprints.');
-  // Like Commit: a plain stroke leaves the tiles already sketched alone, a dragged corridor lays over them.
+  // Like Commit: a plain stroke passes over the tiles that already have this road, and replaces another kind.
   const tiles = item.tiles.filter(
-    (c) => !bored.has(`${c.x},${c.y}`) && (corridor || !draft.cells.get(`${c.x},${c.y}`)?.road)
+    (c) => !bored.has(`${c.x},${c.y}`) && (corridor || draft.cells.get(`${c.x},${c.y}`)?.road?.style !== style)
   );
+  /** Is there a sketched road there, and is it an expressway? Undefined for no road. */
+  const expressway = (x: number, y: number): boolean | undefined => {
+    const there = draft.cells.get(`${x},${y}`)?.road?.style;
+    return there === undefined ? undefined : there === 'highway';
+  };
+  /** This road goes straight across a sketched one of the other kind (expressway or street): an overpass on Commit. */
+  const crosses = (i: number): boolean => {
+    const c = tiles[i];
+    const prev = tiles[i - 1];
+    const next = tiles[i + 1];
+    const other = style !== 'highway';
+    if (!prev || !next || expressway(c.x, c.y) !== other) return false;
+    const dx = c.x - prev.x;
+    const dy = c.y - prev.y;
+    if (next.x - c.x !== dx || next.y - c.y !== dy || Math.abs(dx) + Math.abs(dy) !== 1) return false;
+    return expressway(c.x + dy, c.y + dx) === other && expressway(c.x - dy, c.y - dx) === other;
+  };
   const dragDirs = new Map(corridor?.dirs ?? []);
   const dirs = strokeDirs(tiles);
   for (let i = 0; i < tiles.length; i++) {
@@ -1334,7 +1693,10 @@ function draftRoad(world: WorldState, item: DraftPlanItem, draft: BlueprintDraft
     const dir = dragDirs.get(`${c.x},${c.y}`) ?? dirs[i] ?? (water ? undefined : 2);
     if (dir !== undefined) road.dir = dir;
     if (water && item.bridgeKind) road.bridgeKind = item.bridgeKind;
-    if (!draft.road(c.x, c.y, road, Boolean(corridor))) reasons.push(OVERLAP_REASON);
+    const overpass = crosses(i);
+    if (overpass) reasons.push(OVERPASS_REASON);
+    // The expressway keeps the crossing, whichever of the two was drawn first.
+    if (!(overpass && style !== 'highway') && !draft.road(c.x, c.y, road, true)) reasons.push(OVERLAP_REASON);
   }
   return reasons;
 }
@@ -1343,26 +1705,8 @@ function draftRoad(world: WorldState, item: DraftPlanItem, draft: BlueprintDraft
 function draftBuilding(world: WorldState, item: DraftPlanItem, draft: BlueprintDraft): string[] {
   const st = STRUCTURE_FOR_TOOL.get(item.tool);
   if (!st || !isCopyableStructure(st)) return ['Blueprints cannot hold this.'];
-  const first = item.tiles[0];
-  const rot = withDraftItemOpts(world, item, () => world.getEffectiveDecreeRotation(st, first.x, first.y, 1, 1));
-  const fixed = getFixedMultiTileDims(st, rot);
-  const square = isMultiTile2x2(st);
-  const lots: { x: number; y: number; w: number; h: number }[] = [];
-  if (fixed !== null || square || (isSizableDecreeTool(item.tool) && item.tiles.length >= 2)) {
-    if (item.tiles.length === 1) {
-      lots.push({ x: first.x, y: first.y, w: fixed?.w ?? 2, h: fixed?.h ?? 2 });
-    } else {
-      const xs = item.tiles.map((c) => c.x);
-      const ys = item.tiles.map((c) => c.y);
-      const lot = { x: Math.min(...xs), y: Math.min(...ys), w: 0, h: 0 };
-      lot.w = Math.max(...xs) - lot.x + 1;
-      lot.h = Math.max(...ys) - lot.y + 1;
-      if (lot.w * lot.h !== item.tiles.length) return ['Its lot is not a full rectangle, so it cannot be built.'];
-      lots.push(lot);
-    }
-  } else {
-    for (const c of item.tiles) lots.push({ x: c.x, y: c.y, w: 1, h: 1 });
-  }
+  const { rot, lots } = drawnLots(world, item, st);
+  if (!lots) return ['Its lot is not a full rectangle, so it cannot be built.'];
 
   const reasons: string[] = [];
   for (const lot of lots) {
@@ -1398,8 +1742,8 @@ function draftDrawnItem(world: WorldState, item: DraftPlanItem, draft: Blueprint
   if (tool === 'civ_road') return draftRoad(world, item, draft);
   if (tool === 'civ_rail') return each((c) => draft.rail(c.x, c.y));
   if (tool === 'civ_aqueduct') {
-    const lost = each((c) => draft.pipe(c.x, c.y, false));
-    return lost.length > 0 ? ['Water pipes under buildings are not kept.'] : [];
+    const lost = each((c) => draft.pipe(c.x, c.y, false, item));
+    return lost.length > 0 ? [BURIED_PIPE_REASON] : [];
   }
   const category = ZONE_CATEGORY[tool];
   if (category) {
@@ -1428,8 +1772,7 @@ export function draftPlanToBlueprint(world: WorldState, plan: DraftPlan, name: s
   const draft = new BlueprintDraft();
   const left = new Map<DraftPlanItem, Set<string>>();
   let squareSteps = false;
-  const ordered = [...plan.items].sort((a, b) => COMMIT_ORDER[draftCategory(a)] - COMMIT_ORDER[draftCategory(b)]);
-  for (const item of ordered) {
+  for (const item of commitOrder(plan.items)) {
     let reasons: string[];
     if (item.stamp) {
       reasons = [];
@@ -1439,9 +1782,9 @@ export function draftPlanToBlueprint(world: WorldState, plan: DraftPlan, name: s
         if (part.road) kept = draft.road(x, y, { ...part.road });
         else if (part.kind === 'rail') kept = draft.rail(x, y);
         else if (part.building) kept = draft.building(x, y, { ...part.building });
-        else if (part.kind === 'pipe') kept = draft.pipe(x, y, true);
+        else if (part.kind === 'pipe') kept = draft.pipe(x, y, true, item);
         else if (part.zone) draft.zone(x, y, { ...part.zone }, false);
-        if (!kept) reasons.push(OVERLAP_REASON);
+        if (!kept) reasons.push(part.kind === 'pipe' ? BURIED_PIPE_REASON : OVERLAP_REASON);
       }
     } else {
       reasons = draftDrawnItem(world, item, draft);
@@ -1449,6 +1792,11 @@ export function draftPlanToBlueprint(world: WorldState, plan: DraftPlan, name: s
       if (c && (c.curve || (c.diagEdges?.length ?? 0) > 0)) squareSteps = true;
     }
     if (reasons.length > 0) left.set(item, new Set(reasons));
+  }
+
+  for (const item of draft.buriedPipes) {
+    const reasons = left.get(item) ?? new Set<string>();
+    left.set(item, reasons.add(BURIED_PIPE_REASON));
   }
 
   const skipped = plan.items.flatMap((item) => [...(left.get(item) ?? [])].map((reason) => ({ label: item.label, reason })));

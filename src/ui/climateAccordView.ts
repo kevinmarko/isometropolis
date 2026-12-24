@@ -1,6 +1,13 @@
 import { describeCalendarSpan } from '../sim/calendar.ts';
-import { climateAccordRefusal, climateOfferFrom } from '../sim/climateDiplomacy.ts';
-import { CLIMATE_ACCORD, type PledgeStatus, pledgeStatus, realmNetCarbon } from '../sim/climatePledge.ts';
+import { accordCooldownWords, climateAccordRefusal, climateOfferFrom } from '../sim/climateDiplomacy.ts';
+import {
+  CLIMATE_ACCORD,
+  type PledgeStatus,
+  accordSmokeWords,
+  leavingBreaksPromise,
+  pledgeStatus,
+  realmNetCarbon,
+} from '../sim/climatePledge.ts';
 import { carbonTariffEffect, getStandingWith } from '../sim/diplomacy.ts';
 import type { Civilization, WorldContext } from '../types.ts';
 
@@ -69,11 +76,16 @@ export function accordButton(
 ): { label: string; title: string; disabled: boolean } {
   const standing = getStandingWith(me, rival.id);
   if (standing.climateAccordActive) {
-    return { label: 'Climate Accord ✓', title: 'End the Climate Accord (-5 Trust)', disabled: false };
+    const title = leavingBreaksPromise(pledgeStatus(ctx, me, standing))
+      ? `End the Climate Accord. You are over your limit, so leaving now breaks your promise: ${CLIMATE_ACCORD.brokenTrust} Trust, ` +
+        `and ${rival.name} will not sign again for ${describeCalendarSpan(CLIMATE_ACCORD.brokenMemoryTicks, ctx.paceYearTicks)}.`
+      : 'End the Climate Accord (-5 Trust)';
+    return { label: 'Climate Accord ✓', title, disabled: false };
   }
   const cooldown = standing.climateAccordCooldown ?? 0;
   if (cooldown > 0) {
-    return { label: `Climate Accord (${cooldown}t)`, title: `Climate Accord cooldown (${cooldown}t left)`, disabled: true };
+    const title = accordCooldownWords(ctx, me, rival)!;
+    return { label: `Climate Accord (${cooldown}t)`, title, disabled: true };
   }
   const refusal = climateAccordRefusal(ctx, me.id, rival.id);
   if (refusal) return { label: 'Climate Accord', title: refusal, disabled: true };
@@ -82,7 +94,7 @@ export function accordButton(
     label: 'Climate Accord',
     title:
       `Sign a Climate Accord: both cities promise to cut their carbon by ${Math.round(CLIMATE_ACCORD.firstCut * 100)}% within ${span} ` +
-      `and by ${Math.round(CLIMATE_ACCORD.maxCut * 100)}% over time. -15% emissions at once, +8% trade.`,
+      `and by ${Math.round(CLIMATE_ACCORD.maxCut * 100)}% over time. ${accordSmokeWords(me, rival)}. Trade between you earns 8% more.`,
     disabled: false,
   };
 }

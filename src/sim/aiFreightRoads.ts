@@ -12,7 +12,7 @@ import { MAP_SIZE, type Civilization, type Coord, type Tile, type WorldContext }
 import { STRUCTURE_DEFS, getMultiTileSize, isMultiTilePrimary } from './constants.ts';
 import { isPlayerCleared, wouldCreateRoad2x2 } from './citySystems.ts';
 import { type FreightComponents, buildFreightComponents } from './freightComponents.ts';
-import { isStage1ExtractorOrPort, isStage2Processor, isStage3Commercial } from './freightNetwork.ts';
+import { isFreightRailTile, isStage1ExtractorOrPort, isStage2Processor, isStage3Commercial } from './freightNetwork.ts';
 import { isReservedDeposit } from './mineSites.ts';
 
 export const AI_FREIGHT_ROADS = {
@@ -89,6 +89,19 @@ function buildingsToJoin(freight: FreightComponents, civStructTiles: readonly Ti
     }
   }
   return wishes;
+}
+
+/**
+ * Finished rail nobody owns: trains use it like the city's own, so buildings it joins need no street. The census lists
+ * only owned tiles, so this reads the map, and only for a city that runs trains (no other city can use the rail).
+ */
+function ownerlessRail(tiles: Tile[][], civId: number, civStructTiles: readonly Tile[]): Tile[] | undefined {
+  if (!civStructTiles.some((t) => t.ownerCivId === civId && isFreightRailTile(t, civId))) return undefined;
+  const rail: Tile[] = [];
+  for (const row of tiles) {
+    for (const t of row) if (t.ownerCivId === null && isFreightRailTile(t, civId)) rail.push(t);
+  }
+  return rail;
 }
 
 /** Cost of paving `t`, or 0 when a street may not go there. */
@@ -219,10 +232,11 @@ export function stepAiFreightRoads(ctx: WorldContext, civ: Civilization, civStru
   const { everyTicks, linksPerPass, searchesPerPass } = AI_FREIGHT_ROADS;
   if ((ctx.totalTicks + civ.id) % everyTicks !== 0) return 0;
   const pass = Math.floor((ctx.totalTicks + civ.id) / everyTicks);
+  const rail = ownerlessRail(ctx.tiles, civ.id, civStructTiles);
   let laid = 0;
   for (let link = 0; link < linksPerPass; link++) {
     // Read again after a street is laid: it may have joined more than one building
-    const freight = buildFreightComponents(ctx.tiles, civ, civStructTiles);
+    const freight = buildFreightComponents(ctx.tiles, civ, civStructTiles, rail);
     const wishes = buildingsToJoin(freight, civStructTiles, civ.id);
     if (wishes.length === 0) return laid;
     let street: Coord[] | null = null;

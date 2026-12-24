@@ -267,6 +267,11 @@ export function isCopyableStructure(st: StructureType): boolean {
   return TOOL_FOR_STRUCTURE[st] !== undefined && NOT_COPIED[st] === undefined;
 }
 
+/** True when `key` names an entry of `defs` itself (a style or design this version of the game has). */
+export function known(defs: object, key: unknown): boolean {
+  return typeof key === 'string' && Object.prototype.hasOwnProperty.call(defs, key);
+}
+
 function cardinal8(v: unknown): CardinalDir8 | undefined {
   return typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 7 ? (v as CardinalDir8) : undefined;
 }
@@ -435,7 +440,7 @@ export function captureBlueprint(
         const road: BlueprintRoad = { style, level: lvl };
         const dir = cardinal8(t.roadDir);
         if (dir !== undefined) road.dir = dir;
-        if (st === 'bridge' && t.bridgeKind && t.bridgeKind in BRIDGE_KIND_DEFS) road.bridgeKind = t.bridgeKind;
+        if (st === 'bridge' && t.bridgeKind && known(BRIDGE_KIND_DEFS, t.bridgeKind)) road.bridgeKind = t.bridgeKind;
         const c = cellAt(dx, dy);
         c.road = road;
         copied.roads++;
@@ -491,8 +496,8 @@ export function captureBlueprint(
       const building: BlueprintBuilding = { id: st, w: size.w, h: size.h };
       const rot = quarter(t.buildingRot);
       if (rot !== undefined) building.rot = rot;
-      if (st === 'park' && t.parkStyle && t.parkStyle in PARK_STYLE_DEFS) building.parkStyle = t.parkStyle;
-      if (st === 'neon_casino' && t.casinoTheme && t.casinoTheme in CASINO_THEME_DEFS) building.casinoTheme = t.casinoTheme;
+      if (st === 'park' && t.parkStyle && known(PARK_STYLE_DEFS, t.parkStyle)) building.parkStyle = t.parkStyle;
+      if (st === 'neon_casino' && t.casinoTheme && known(CASINO_THEME_DEFS, t.casinoTheme)) building.casinoTheme = t.casinoTheme;
       cellAt(dx, dy).building = building;
       copied.buildings++;
     }
@@ -707,7 +712,7 @@ export function parseBlueprint(raw: unknown): ParseResult {
       const r = rc.road;
       if (!isObject(r)) return bad('A road in that blueprint is damaged.');
       const style = r.style;
-      if (typeof style !== 'string' || !(style in ROAD_STYLE_DEFS) || style === 'highway_elevated') {
+      if (typeof style !== 'string' || !known(ROAD_STYLE_DEFS, style) || style === 'highway_elevated') {
         return bad('That blueprint uses a road type this game does not have.');
       }
       const level = intIn(r.level, 1, 4);
@@ -719,7 +724,7 @@ export function parseBlueprint(raw: unknown): ParseResult {
         road.dir = d;
       }
       if (r.bridgeKind !== undefined) {
-        if (typeof r.bridgeKind !== 'string' || !(r.bridgeKind in BRIDGE_KIND_DEFS)) return bad('That blueprint uses a bridge this game does not have.');
+        if (typeof r.bridgeKind !== 'string' || !known(BRIDGE_KIND_DEFS, r.bridgeKind)) return bad('That blueprint uses a bridge this game does not have.');
         road.bridgeKind = r.bridgeKind as BridgeKind;
       }
       cell.road = road;
@@ -751,7 +756,7 @@ export function parseBlueprint(raw: unknown): ParseResult {
       const b = rc.building;
       if (!isObject(b) || typeof b.id !== 'string') return bad('A building in that blueprint is damaged.');
       const st = b.id as StructureType;
-      if (!isCopyableStructure(st) || !(st in STRUCTURE_DEFS)) return bad('That blueprint uses a building this game does not have.');
+      if (!known(STRUCTURE_DEFS, st) || !isCopyableStructure(st)) return bad('That blueprint uses a building this game does not have.');
       const bw = intIn(b.w, 1, MAX_BUILDING_SIDE);
       const bh = intIn(b.h, 1, MAX_BUILDING_SIDE);
       if (bw === null || bh === null) return bad('A building in that blueprint has a bad size.');
@@ -767,11 +772,11 @@ export function parseBlueprint(raw: unknown): ParseResult {
         building.rot = r;
       }
       if (b.parkStyle !== undefined) {
-        if (typeof b.parkStyle !== 'string' || !(b.parkStyle in PARK_STYLE_DEFS)) return bad('A park in that blueprint has an unknown style.');
+        if (typeof b.parkStyle !== 'string' || !known(PARK_STYLE_DEFS, b.parkStyle)) return bad('A park in that blueprint has an unknown style.');
         building.parkStyle = b.parkStyle as ParkStyle;
       }
       if (b.casinoTheme !== undefined) {
-        if (typeof b.casinoTheme !== 'string' || !(b.casinoTheme in CASINO_THEME_DEFS)) return bad('A casino in that blueprint has an unknown design.');
+        if (typeof b.casinoTheme !== 'string' || !known(CASINO_THEME_DEFS, b.casinoTheme)) return bad('A casino in that blueprint has an unknown design.');
         building.casinoTheme = b.casinoTheme as CasinoTheme;
       }
       cell.building = building;
@@ -1018,7 +1023,7 @@ function roadMaxLevel(style: RoadStyle): number {
 }
 
 /** The level a stamped road will end up at: its captured level, never above what the style can be widened to. */
-function targetRoadLevel(road: BlueprintRoad): number {
+export function targetRoadLevel(road: BlueprintRoad): number {
   return Math.max(ROAD_STYLE_DEFS[road.style].defaultLevel, Math.min(road.level, roadMaxLevel(road.style)));
 }
 
@@ -1495,4 +1500,28 @@ export function describeValidation(v: StampValidation): string {
     return bits.join(', ');
   }
   return v.reason ?? 'Cannot stamp here.';
+}
+
+/**
+ * What of `bp` a stamp at `origin` has still to build, going by `after`, a check made once the rest was built: the
+ * same size and offsets, with what now stands left out. `bp` itself when nothing of it stands, null when all of it does.
+ */
+export function unbuiltBlueprint(bp: Blueprint, origin: Coord, after: StampValidation): Blueprint | null {
+  const missing = after.items.filter((c) => !c.ok || !c.noop);
+  if (missing.length === after.items.length) return bp;
+  const cells = new Map<number, BlueprintCell>();
+  for (const { item } of missing) {
+    const dx = item.tiles[0].x - origin.x;
+    const dy = item.tiles[0].y - origin.y;
+    const k = dy * bp.width + dx;
+    const cell = cells.get(k) ?? { dx, dy };
+    cells.set(k, cell);
+    if (item.road) cell.road = { ...item.road };
+    else if (item.zone) cell.zone = { ...item.zone };
+    else if (item.building) cell.building = { ...item.building };
+    else if (item.kind === 'rail') cell.rail = true;
+    else cell.pipe = true;
+  }
+  if (cells.size === 0) return null;
+  return { ...cloneBlueprint(bp), cells: [...cells.values()].sort(byPosition) };
 }

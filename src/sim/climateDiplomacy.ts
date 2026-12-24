@@ -10,6 +10,7 @@ import { describeCalendarSpan } from './calendar.ts';
 import {
   CLIMATE_ACCORD,
   accordLimit,
+  accordSmokeWords,
   brokePromiseLately,
   pledgeStatus,
   realmNetCarbon,
@@ -48,8 +49,6 @@ export const CLIMATE_DIPLOMACY = {
   offerCooldownTicks: 192,
   /** Ticks an offer to the player stays open. */
   offerOpenTicks: 48,
-  brokenCooldownTicks: 48,
-  brokenTrust: -12,
   tariffAnswerCooldownTicks: 96,
 } as const;
 
@@ -81,6 +80,32 @@ function patchStanding(civ: Civilization, otherId: number, patch: Partial<Bilate
   (civ.diplomacyStandings ??= {})[otherId] = next;
 }
 
+/** What stands in the way of signing, however willing both sides are (the cooldown aside); null when nothing does. */
+function signingBlock(from: Civilization, to: Civilization): string | null {
+  if (!from.isAlive || !to.isAlive || from.id === to.id) return 'There is nobody to sign with.';
+  if (atWar(from, to)) return 'Cannot sign a Climate Accord during war.';
+  if (mutualTrust(from, to) < CLIMATE_DIPLOMACY.minTrust) {
+    return `Need ${CLIMATE_DIPLOMACY.minTrust}+ Trust with ${to.name} to sign a Climate Accord.`;
+  }
+  const blocked = [getStandingWith(from, to.id), getStandingWith(to, from.id)].some(
+    (st) => st.sanctionActive || st.embargoActive || st.playerEmbargoActive
+  );
+  return blocked ? `${to.name} will not sign while trade between you is blocked. Lift the embargo or sanctions first.` : null;
+}
+
+/** When talks reopen after an accord between the two ended; null when they are open. */
+export function accordCooldownWords(
+  ctx: Pick<WorldContext, 'paceYearTicks'>,
+  from: Civilization,
+  to: Civilization
+): string | null {
+  const left = Math.max(
+    getStandingWith(from, to.id).climateAccordCooldown ?? 0,
+    getStandingWith(to, from.id).climateAccordCooldown ?? 0
+  );
+  return left > 0 ? `Climate talks with ${to.name} reopen in ${describeCalendarSpan(left, ctx.paceYearTicks)}.` : null;
+}
+
 /** Would `to` sign a Climate Accord that `from` proposes? The reason is written for the player. */
 export function willAcceptClimateAccord(
   ctx: WorldContext,
@@ -90,24 +115,19 @@ export function willAcceptClimateAccord(
   const no = (reason: string): { accept: boolean; reason: string } => ({ accept: false, reason });
   const you = from.id === ctx.chosenCivId;
   const them = you ? 'you' : from.name;
-  if (!from.isAlive || !to.isAlive || from.id === to.id) return no('There is nobody to sign with.');
-  if (atWar(from, to)) return no('Cannot sign a Climate Accord during war.');
+  const block = signingBlock(from, to);
+  if (block) return no(block);
 
   const mine = getStandingWith(from, to.id);
-  const theirs = getStandingWith(to, from.id);
-  const trust = Math.min(mine.trust, theirs.trust);
-  if (trust < CLIMATE_DIPLOMACY.minTrust) {
-    return no(`Need ${CLIMATE_DIPLOMACY.minTrust}+ Trust with ${to.name} to sign a Climate Accord.`);
-  }
-  if (mine.sanctionActive || theirs.sanctionActive || mine.embargoActive || theirs.embargoActive) {
-    return no(`${to.name} will not sign while trade between you is blocked. Lift the embargo or sanctions first.`);
-  }
+  const trust = mutualTrust(from, to);
   const now = ctx.totalTicks ?? 0;
   if (brokePromiseLately(mine, now)) {
     const left = mine.climateAccordBrokenTick! + CLIMATE_ACCORD.brokenMemoryTicks - now;
     const wait = describeCalendarSpan(left, ctx.paceYearTicks);
     return no(`${you ? 'You' : from.name} did not keep the last climate promise to ${to.name}. Ask again in ${wait}.`);
   }
+  const reopens = accordCooldownWords(ctx, from, to);
+  if (reopens) return no(reopens);
 
   const sea = ctx.seaLevelCm ?? 0;
   const tariffed = Boolean(mine.carbonTariffActive);
@@ -145,8 +165,10 @@ export function climateAccordRefusal(ctx: WorldContext, actorId: number, targetI
   const from = ctx.getCiv(actorId);
   const to = ctx.getCiv(targetId);
   if (!from || !to || from.id === to.id || accordBetween(from, to)) return null;
-  // A rival that has asked is not going to refuse its own offer.
-  if (from.id === ctx.chosenCivId && climateOfferFrom(ctx, to.id) && !atWar(from, to)) return null;
+  // A rival that has asked is not going to refuse its own offer, but what bars any signature still does.
+  if (from.id === ctx.chosenCivId && climateOfferFrom(ctx, to.id)) {
+    return signingBlock(from, to) ?? accordCooldownWords(ctx, from, to);
+  }
   const answer = willAcceptClimateAccord(ctx, from, to);
   return answer.accept ? null : answer.reason;
 }
@@ -183,6 +205,27 @@ export function withdrawStaleClimateOffers(ctx: WorldContext): void {
   ctx.activeDilemma = queue[0] ?? null;
 }
 
+/**
+ * Why pressing Sign on this offer card can no longer sign anything (war, lost trust, blocked trade, a cooldown since
+ * it was made), in words for the player; null when it can, or when the choice is not Sign.
+ */
+export function climateOfferBlock(
+  ctx: Pick<WorldContext, 'chosenCivId' | 'getCiv' | 'paceYearTicks'>,
+  offer: CivicDilemma,
+  choiceId: string
+): string | null {
+  if (offer.kind !== 'climate_offer' || choiceId !== ACCEPT_OFFER) return null;
+  const me = ctx.getCiv(ctx.chosenCivId);
+  const rival = ctx.getCiv(offerParts(offer).rivalId);
+  const why =
+    !me || !rival
+      ? 'There is nobody to sign with.'
+      : accordBetween(me, rival)
+        ? `You already have a Climate Accord with ${rival.name}.`
+        : (signingBlock(me, rival) ?? accordCooldownWords(ctx, me, rival));
+  return why && `Nothing was signed, and ${rival?.name ?? 'the rival'}'s climate offer has been taken back. ${why}`;
+}
+
 /** Carries out the player's answer to an offer card. True when an accord was signed. */
 export function answerClimateOffer(ctx: WorldContext, offer: CivicDilemma, choiceId: string): boolean {
   if (choiceId !== ACCEPT_OFFER) return false;
@@ -211,7 +254,7 @@ function buildOffer(ctx: WorldContext, rival: Civilization, me: Civilization): C
     description:
       `Both cities promise to cut their carbon by ${pct}% within ${span}, and by ${mostPct}% over time. ` +
       `${rival.name} makes ${signed(rivalNet)} a tick, your city ${signed(myNet)}. ` +
-      `Signing cuts smoke on both sides by 15% at once and trade between you earns 8% more. ` +
+      `${accordSmokeWords(me, rival)}. Trade between you earns 8% more. ` +
       `A city that does not keep its word gets one warning, then the accord ends and trust falls.`,
     choices: [
       {
@@ -225,6 +268,21 @@ function buildOffer(ctx: WorldContext, rival: Civilization, me: Civilization): C
       { id: DECLINE_OFFER, label: 'Decline', summary: `No promise, no hard feelings. ${rival.name} may ask again later.` },
     ],
   };
+}
+
+/**
+ * Rewrites a waiting offer's words as the player opens it. It may have waited while both cities' carbon moved, and each
+ * promise is measured from the day of signing. The offer keeps its id, so it lapses when it would have.
+ */
+export function refreshClimateOffer(ctx: WorldContext, dilemma: CivicDilemma): CivicDilemma {
+  if (dilemma.kind !== 'climate_offer') return dilemma;
+  const queued = ctx.pendingDilemmas?.find((d) => d.id === dilemma.id);
+  const me = ctx.getCiv(ctx.chosenCivId);
+  const rival = queued && ctx.getCiv(offerParts(queued).rivalId);
+  if (!queued || !me || !rival) return dilemma;
+  const { description, choices } = buildOffer(ctx, rival, me);
+  Object.assign(queued, { description, choices });
+  return queued;
 }
 
 /** Does `from` want an accord with `to` enough to bring it up? */
@@ -332,11 +390,11 @@ function breakAccord(ctx: WorldContext, breakers: Civilization[], a: Civilizatio
       climateAccordSinceTick: undefined,
       climateAccordBaseline: undefined,
       climateAccordWarnedTick: undefined,
-      climateAccordCooldown: CLIMATE_DIPLOMACY.brokenCooldownTicks,
+      climateAccordCooldown: CLIMATE_ACCORD.brokenCooldownTicks,
       ...(breakers.includes(civ) ? { climateAccordBrokenTick: ctx.totalTicks } : {}),
     });
   }
-  adjustBilateralTrust(a, b, CLIMATE_DIPLOMACY.brokenTrust, '-Broken Climate Promise');
+  adjustBilateralTrust(a, b, CLIMATE_ACCORD.brokenTrust, '-Broken Climate Promise');
   const both = breakers.length > 1;
   const one = breakers[0];
   const other = one === a ? b : a;
@@ -375,9 +433,9 @@ function answerTariff(ctx: WorldContext, rival: Civilization, other: Civilizatio
 
 /** Once per world tick, after the diplomacy tick: one pair of realms talks about the climate. */
 export function stepClimateDiplomacyTick(ctx: WorldContext): void {
+  withdrawStaleClimateOffers(ctx); // first: the last rival falling leaves nobody to talk to, but its offer behind
   const realms = ctx.civs.filter((c) => c.isAlive && c.cities.length > 0);
   if (realms.length < 2) return;
-  withdrawStaleClimateOffers(ctx);
   const pairs = (realms.length * (realms.length - 1)) / 2;
   let k = ctx.totalTicks % pairs;
   let i = 0;
