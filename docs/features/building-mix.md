@@ -55,6 +55,31 @@ mix starting at once, under the current economy rules, two growth tests in `aiGr
 two towns instead of three after 200 ticks, and the player's city averaged 2,511 people against a floor of 2,877 after
 300 ticks. Starting at 4,000 people passes both unchanged.
 
+## In a grown city
+
+Seed 2026 after 1,200 ticks, the same simulation with and without this change (main at 5e78cf6 against this branch):
+
+| | before | after |
+|---|---|---|
+| buildings | 2,677 | 2,459 |
+| different looks on screen | 468 | 774 |
+| most repeated apartment block | 107 lots | under 23 lots |
+| apartments | 1,615 | 1,121 |
+| neighbouring lots of the same type | 44% | 28% |
+| neighbouring lots that look identical | 2.6% | 1.4% |
+
+Population of all civs at 750 ticks, four seeds:
+
+| seed | before | after | change |
+|---|---|---|---|
+| 2026 | 44,747 | 38,340 | -14% |
+| 7 | 51,527 | 42,288 | -18% |
+| 11 | 46,904 | 44,787 | -5% |
+| 23 | 43,172 | 40,612 | -6% |
+
+About 11% smaller on average. A single city (the player's own) swings much more than that in either direction from one
+seed to the next, so compare totals over several seeds.
+
 ## Effects on existing cities
 
 Looks are fixed by position, so a saved city shows a new mix of faces when it loads. A lot that had been rerolled keeps a
