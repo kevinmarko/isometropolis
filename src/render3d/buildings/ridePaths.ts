@@ -1287,8 +1287,8 @@ function buildMiniParkCustomRawTrack(gridCode: string, sc: number, hSc: number):
   return {
     ...track,
     inversions,
-    tunnelIdx: Math.floor(track.pts.length * 0.72),
-    headchopperIdx: Math.floor(track.pts.length * 0.38),
+    tunnelIdx: Math.max(0, Math.min(track.pts.length - 1, Math.floor(track.pts.length * 0.72))),
+    headchopperIdx: Math.max(0, Math.min(track.pts.length - 1, Math.floor(track.pts.length * 0.38))),
     splashCenter: [0, 0],
   };
 }

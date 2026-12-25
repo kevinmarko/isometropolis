@@ -2242,7 +2242,13 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
     const k0 = vertexColor(e0[0], e0[1]), k1 = vertexColor(e1[0], e1[1]);
     const colorAt = (x: number): RGB => mix(k0, k1, Math.abs(x - e0[0]) / c.la);
     emitWall(walls, e0, e1, 0, 0, WATER_Y - 0.12, WATER_Y - 0.12, out, 'bank', c.tx, c.ty, null, { batch: g, colorAt }, pal);
-    if (tiles[c.ty][c.tx - c.ax].terrain !== 'sand' && hash01(c.tx, c.ty, 64) < 0.5) emitRiprap(e0, e1, out, c.vx * 7, c.vy, false);
+    if (
+      tiles[c.ty]?.[c.tx - c.ax]?.terrain !== 'sand' &&
+      tiles[c.ty - c.by]?.[c.tx]?.terrain !== 'sand' &&
+      hash01(c.tx, c.ty, 64) < 0.5
+    ) {
+      emitRiprap(e0, e1, out, c.vx * 7, c.vy, false);
+    }
   }
 
   for (let ty = y0; ty < y1; ty++) {

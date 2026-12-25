@@ -286,7 +286,16 @@ export class AerialCabins3D {
 
       const tA = tiles[line.from.y]?.[line.from.x];
       const tB = tiles[line.to.y]?.[line.to.x];
-      if (!tA || !tB || tA.buildProgress < 80 || tB.buildProgress < 80 || tA.powered === false || tB.powered === false) continue;
+      if (
+        !tA ||
+        !tB ||
+        tA.buildProgress < 80 ||
+        tB.buildProgress < 80 ||
+        tA.powered === false ||
+        tB.powered === false ||
+        tA.missingUtility === 'power' ||
+        tB.missingUtility === 'power'
+      ) continue;
 
       if (line.kind === 'gondola') {
         const lap = (phase * tilesPerSecond(line.kind)) / (2 * Math.max(1, length));
@@ -360,7 +369,8 @@ export class AerialCabins3D {
           const idx = this.funicularPool.count++;
           this.funicularPool.mesh.setMatrixAt(idx, this._mat);
           this.funicularPool.mesh.setColorAt(idx, this._color);
-          emitter?.emitContactShadow?.(pt.x, pt.y - 0.018, pt.z, pt.tx, pt.ty, pt.tz, 0.20, 0.38, 0.42);
+          const gy = sampler(pt.x, pt.z);
+          emitter?.emitContactShadow?.(pt.x, gy + 0.012, pt.z, pt.tx, pt.ty, pt.tz, 0.20, 0.38, 0.42);
         }
       }
     }

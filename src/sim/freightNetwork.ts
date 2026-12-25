@@ -156,7 +156,8 @@ function laneLeaves(t: Tile, d: number, deck: boolean): boolean {
   if (d >= 4 && ((t.diagEdges ?? 0) & DIAG_BITS[d]) === 0) return false;
   const dir = deck ? getDeckOneWayDir(t) : t.roadStyle === 'one_way' ? t.roadDir : undefined;
   if (dir === undefined) return true;
-  const vec = ONEWAY_VECS[dir];
+  const vec = dir !== undefined ? ONEWAY_VECS[dir as CardinalDir8] : undefined;
+  if (!vec) return true;
   return DIR_X[d] !== -vec[0] || DIR_Y[d] !== -vec[1];
 }
 
@@ -462,6 +463,10 @@ export class FreightNetwork {
     } else if (isStage2LogisticsBuffer(st)) {
       this.bufferHubs.push(t);
       this.allOwnedIndustrials.push(t);
+      if (st === 'rail_transfer_yard' && !t.blockaded) {
+        this.maritimeEndpointCount++;
+        this.markBargeRing(t);
+      }
     } else if (isStage3Commercial(st)) {
       this.commercials.push(t);
     } else if (st === 'eco_arcology' && isEcoArcologyOnline(t)) {
@@ -624,8 +629,10 @@ export class FreightNetwork {
     let backY = 2;
     if (oneWayDir !== undefined) {
       const vec = ONEWAY_VECS[oneWayDir];
-      backX = -vec[0];
-      backY = -vec[1];
+      if (vec) {
+        backX = -vec[0];
+        backY = -vec[1];
+      }
     }
     for (let d = 0; d < dirLim; d++) {
       const linked = d < 4 || (ctDiag & DIAG_BITS[d]) !== 0;
@@ -781,8 +788,10 @@ export class FreightNetwork {
     let backY = 2;
     if (oneWayDir !== undefined) {
       const vec = ONEWAY_VECS[oneWayDir];
-      backX = -vec[0];
-      backY = -vec[1];
+      if (vec) {
+        backX = -vec[0];
+        backY = -vec[1];
+      }
     }
     for (let d = 0; d < dirLim; d++) {
       const linked = d < 4 || (ctDiag & DIAG_BITS[d]) !== 0;

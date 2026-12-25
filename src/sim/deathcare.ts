@@ -274,9 +274,15 @@ export function stepDeathcareTick(
         if (room <= 0) continue;
         const lv = Math.max(1, Math.min(4, Math.round(cem.level || 1)));
         const absorb = Math.min(pending, room, CEMETERY_ABSORB_PER_TICK * lv * budgetMult);
-        cem.cemeteryUsed = Math.min(cap, Math.round((used + absorb) * 100) / 100);
-        cemeteryUsed += absorb;
-        pending -= absorb;
+        if (absorb > 0) {
+          const prevTier = used <= 0 ? 0 : Math.min(3, Math.ceil((used / cap) * 3));
+          const nextUsed = Math.min(cap, Math.round((used + absorb) * 100) / 100);
+          const nextTier = nextUsed <= 0 ? 0 : Math.min(3, Math.ceil((nextUsed / cap) * 3));
+          cem.cemeteryUsed = nextUsed;
+          if (nextTier !== prevTier) ctx.markTileDirty?.(cem.x, cem.y);
+          cemeteryUsed += absorb;
+          pending -= absorb;
+        }
       }
 
       const maxPending = Math.max(25, Math.round(pop * 0.2));

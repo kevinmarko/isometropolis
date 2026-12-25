@@ -631,8 +631,15 @@ export function cachedSpectacleAvailability(ctx: WorldContext, civId: number, ki
     memo = { tick: ctx.totalTicks, byKey: new Map() };
     availabilityMemo.set(ctx, memo);
   }
-  const gold = ctx.getCiv(civId)?.gold ?? 0;
-  const key = `${civId}|${kind}|${x ?? ''},${y ?? ''}|${gold}`;
+  const civ = ctx.getCiv(civId);
+  const gold = civ?.gold ?? 0;
+  const pop = civ?.population ?? 0;
+  const cd = isSpectacle(kind) ? (civ?.spectacleHostedTick?.[kind] ?? -1) : -1;
+  const dirt = (ctx as { renderDirtyVersion?: number }).renderDirtyVersion ?? 0;
+  const dayKey = Math.floor((ctx.dayTime ?? 0) * 100);
+  const autoDay = ctx.autoCycleDay ? 1 : 0;
+  const evCount = ctx.events?.length ?? 0;
+  const key = `${civId}|${kind}|${x ?? ''},${y ?? ''}|${gold}|${pop}|${cd}|${dirt}|${dayKey}|${autoDay}|${evCount}`;
   let hit = memo.byKey.get(key);
   if (!hit) {
     hit = spectacleAvailability(ctx, civId, kind, x, y);

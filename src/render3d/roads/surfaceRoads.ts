@@ -1694,7 +1694,9 @@ function emitRoadOverlays(
         metal.cylinder(px, py, pz, 0.014, 0.22, C.catenaryMetal, 6);
         solid.box(px, py + 0.19, pz, 0.09, 0.018, 0.016, C.white, { rotY: crossRot + 0.65 });
         solid.box(px, py + 0.19, pz, 0.09, 0.018, 0.016, C.white, { rotY: crossRot - 0.65 });
-        emis.box(px + tdx * 0.02, py + 0.145, pz + tdz * 0.02, 0.024, 0.024, 0.024, C.redBeacon, { e: 1.0 });
+        if (t.powered !== false) {
+          emis.box(px + tdx * 0.02, py + 0.145, pz + tdz * 0.02, 0.024, 0.024, 0.024, C.redBeacon, { e: 3.85 });
+        }
       }
     } else {
       const roadNS = (orthoMask & 5) !== 0 && (orthoMask & 10) === 0;
@@ -1718,7 +1720,9 @@ function emitRoadOverlays(
         metal.cylinder(px, py, pz, 0.014, 0.22, C.catenaryMetal, 6);
         solid.box(px, py + 0.19, pz, 0.09, 0.018, 0.016, C.white, { rotY: rotY + 0.65 });
         solid.box(px, py + 0.19, pz, 0.09, 0.018, 0.016, C.white, { rotY: rotY - 0.65 });
-        emis.box(px + rx * 0.02, py + 0.145, pz + rz * 0.02, 0.024, 0.024, 0.024, C.redBeacon, { e: 1.0 });
+        if (t.powered !== false) {
+          emis.box(px + rx * 0.02, py + 0.145, pz + rz * 0.02, 0.024, 0.024, 0.024, C.redBeacon, { e: 3.85 });
+        }
       }
     }
   }

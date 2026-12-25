@@ -7,7 +7,7 @@
  *  - `cruise_pier` (2×1): modern wave-curved glazed passenger pier, boarding gangways, palm planters, warm lights
  */
 import { rgb, shade, type RGB } from '../geoKit.ts';
-import { P, detail, farOnly, localSides, orientedFrame, pad, railWorldSides, waterWorldSides, weatherCol, type Frame, type Lot } from './kit.ts';
+import { P, detail, farOnly, keepColours, localSides, orientedFrame, pad, railWorldSides, waterWorldSides, weatherCol, type Frame, type Lot } from './kit.ts';
 import { stratifiedPick } from './spatialVariety.ts';
 
 export type SeaportStructureType =
@@ -22,7 +22,7 @@ const APRON_DECK = rgb('#b4bac2');
 const CRANE_ORANGE = rgb('#e05b28');
 const CRANE_BLUE = rgb('#1d5ca8');
 const CRANE_YELLOW = rgb('#e8b228');
-const FENDER_BLACK = rgb('#24282e');
+const FENDER_BLACK = rgb('#3c424a');
 const RAIL_STEEL = rgb('#cbd5e1');
 const GLASS_WATERFRONT = rgb('#74a8c8');
 const PIER_WHITE = rgb('#e8ecf0');
@@ -73,10 +73,10 @@ export function buildCargoQuay(lot: Lot): void {
   const m = f.b.m;
   const e = f.b.e;
   const y = 0.008;
-  pad(f, -hu, -hv, hu, hv, wc(APRON), 0, y);
+  pad(f, -hu + 0.014, -hv + 0.014, hu - 0.014, hv - 0.014, wc(APRON), 0, y);
 
-  // Heavy concrete quay apron deck (+v faces water)
-  f.rbox(s, -hu + 0.03, -hv + 0.03, hu - 0.03, hv - 0.02, y, 0.04, wc(APRON_DECK), { top: wc(APRON) });
+  // Heavy concrete quay apron deck (+v faces water, inset clear of coping)
+  f.rbox(s, -hu + 0.03, -hv + 0.03, hu - 0.03, hv - 0.028, y, 0.04, wc(APRON_DECK), { top: wc(APRON) });
   // Crane rail tracks & yellow hazard edge stripe along quay front
   f.box(m, 0, y + 0.042, hv - 0.12, hu * 1.84, 0.008, 0.022, RAIL_STEEL);
   f.box(m, 0, y + 0.042, hv - 0.36, hu * 1.84, 0.008, 0.022, RAIL_STEEL);
@@ -86,7 +86,7 @@ export function buildCargoQuay(lot: Lot): void {
     // Rubber quay fenders + cast-iron mooring bollards along seaward edge
     for (let k = -2; k <= 2; k++) {
       const pu = k * (hu * 0.38);
-      f.box(s, pu, y - 0.01, hv - 0.01, 0.07, 0.06, 0.03, FENDER_BLACK);
+      f.box(s, pu, y - 0.01, hv - 0.022, 0.07, 0.06, 0.03, FENDER_BLACK);
       f.cyl(m, pu, y + 0.042, hv - 0.06, 0.018, 0.04, FENDER_BLACK, 6);
     }
     // Ready-to-load staging containers at rear
@@ -211,7 +211,7 @@ export function buildRailTransferYard(lot: Lot): void {
   // Dispatch office cabin at corner
   f.box(s, hu - 0.22, y + 0.024, hv - 0.18, 0.28, 0.12, 0.18, wc(PIER_WHITE), { top: wc(CRANE_BLUE) });
   if (active) {
-    f.box(e, hu - 0.22, y + 0.084, hv - 0.088, 0.18, 0.04, 0.008, WARM_LIGHT, { e: 0.2 });
+    f.box(e, hu - 0.22, y + 0.084, hv - 0.088, 0.18, 0.04, 0.008, WARM_LIGHT, { e: 2.45 });
     f.box(e, 0, y + 0.024 + legH + 0.105, (spanV0 + spanV1) * 0.5, 0.032, 0.024, 0.032, BEACON_RED, { e: 2.65 });
   }
 }
@@ -255,10 +255,10 @@ export function buildCruisePier(lot: Lot): void {
   const m = f.b.m;
   const e = f.b.e;
   const y = 0.008;
-  pad(f, -hu, -hv, hu, hv, wc(rgb('#d6d0c4')), 0, y);
+  pad(f, -hu + 0.014, -hv + 0.014, hu - 0.014, hv - 0.014, wc(rgb('#d6d0c4')), 0, y);
 
-  // Promenade pier deck + sea fenders
-  f.rbox(s, -hu + 0.03, -hv + 0.03, hu - 0.03, hv - 0.02, y, 0.036, wc(rgb('#e2ddd2')));
+  // Promenade pier deck + sea fenders (inset clear of coping)
+  f.rbox(s, -hu + 0.03, -hv + 0.03, hu - 0.03, hv - 0.028, y, 0.036, wc(rgb('#e2ddd2')));
   // Sleek glazed passenger concourse with wave roof
   f.box(s, 0, y + 0.036, -0.08, hu * 1.56, 0.13, 0.38, wc(PIER_WHITE), { top: wc(rgb('#cbd5e1')) });
   f.box(s, 0, y + 0.042, 0.112, hu * 1.44, 0.095, 0.012, wc(GLASS_WATERFRONT));
@@ -281,7 +281,7 @@ export function buildCruisePier(lot: Lot): void {
   });
 
   if (active) {
-    f.box(e, 0, y + 0.046, 0.118, hu * 1.38, 0.072, 0.008, WARM_LIGHT, { e: 0.21 });
+    f.box(e, 0, y + 0.046, 0.118, hu * 1.38, 0.072, 0.008, WARM_LIGHT, { e: 2.42 });
     for (const lu of [-hu * 0.72, hu * 0.72]) {
       f.cyl(m, lu, y + 0.036, hv - 0.1, 0.01, 0.14, P.steelDark, 6);
       f.box(e, lu, y + 0.176, hv - 0.1, 0.028, 0.028, 0.028, WARM_LIGHT, { e: 2.55 });
@@ -290,9 +290,9 @@ export function buildCruisePier(lot: Lot): void {
 }
 
 export const SEAPORT_BUILDERS: Record<SeaportStructureType, (lot: Lot) => void> = {
-  cargo_quay: buildCargoQuay,
-  gantry_crane: buildGantryCrane,
-  rail_transfer_yard: buildRailTransferYard,
-  container_yard: buildContainerYard,
-  cruise_pier: buildCruisePier,
+  cargo_quay: keepColours(buildCargoQuay),
+  gantry_crane: keepColours(buildGantryCrane),
+  rail_transfer_yard: keepColours(buildRailTransferYard),
+  container_yard: keepColours(buildContainerYard),
+  cruise_pier: keepColours(buildCruisePier),
 };

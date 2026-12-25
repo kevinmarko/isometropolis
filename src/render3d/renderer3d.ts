@@ -2156,7 +2156,7 @@ const GTAO_MAX_NIGHT = 2;
  * midtone saturation, gentle contrast, cool shadows / warm highlights split-tone, vignette. When the scene was
  * multisampled it first runs a light contrast-adaptive sharpen (postfx/sharpen.ts; uSharp 0 = skipped).
  */
-const GradeShader = {
+export const GradeShader = {
   uniforms: {
     tDiffuse: { value: null as THREE.Texture | null },
     uSat: { value: 0.1 },
@@ -2237,6 +2237,7 @@ void main() {
   float mid = 1.0 - abs(l * 2.0 - 1.0);
   col = mix(vec3(l), col, 1.0 + uSat * (0.35 + 0.65 * mid));
   col = (col - 0.5) * (1.0 + uContrast) + 0.5;
+  col = max(col, vec3(0.0));
   col += uLift * (1.0 - col) * (1.0 - smoothstep(0.0, 0.35, l));
   // Night (Purkinje-style): dim, unlit surfaces drift to blue-teal while lamps/windows keep their warmth.
   float dim = (1.0 - smoothstep(0.08, 0.55, l)) * uNight;

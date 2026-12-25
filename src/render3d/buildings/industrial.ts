@@ -40,6 +40,7 @@ import {
   gambrelRoof,
   hvac,
   isWaterTile,
+  keepColours,
   hash01,
   SIDE_N,
   lampPost,
@@ -3630,9 +3631,10 @@ export function buildQuay(lot: Lot): void {
         mooredBoat(f, bu, bv, alongU, Math.floor(r(22 + d) * 100), boarded);
       }
       if (!gangwayPlaced && !boarded && waterCount === 1 && r(7) < 0.34 && d === 0) {
-        waterfrontGangway(f, 0, hv - 0.014, hv + 0.10, deckY, -0.12, 0.09, wc(P.wood), P.steelDark);
-        f.rbox(f.b.s, -0.09, hv + 0.10, 0.09, hv + 0.24, -0.135, 0.016, wc(P.wood));
-        pierPilings(f, -0.09, hv + 0.10, 0.09, hv + 0.24, -0.12, true, { r: 0.014, step: 0.14, crossBrace: false });
+        const stageY = WATER_Y - f.y0 + 0.018;
+        waterfrontGangway(f, 0, hv - 0.014, hv + 0.10, deckY, stageY, 0.09, wc(P.wood), P.steelDark);
+        f.rbox(f.b.s, -0.09, hv + 0.10, 0.09, hv + 0.24, stageY - 0.016, 0.02, wc(P.wood));
+        pierPilings(f, -0.09, hv + 0.10, 0.09, hv + 0.24, stageY, true, { r: 0.014, step: 0.14, crossBrace: false, botY: Math.min(-0.22, WATER_Y - f.y0 - 0.16) });
         gangwayPlaced = true;
       }
     }
@@ -3825,7 +3827,7 @@ export const INDUSTRIAL_BUILDERS: Record<IndustrialStructureType, (lot: Lot) => 
   forge: buildForge,
   power_plant: buildPowerPlant,
   recycling_center: buildRecyclingCenter,
-  substation: buildSubstation,
+  substation: keepColours(buildSubstation),
   freight_depot: buildFreightDepot,
   parking_garage: buildParkingGarage,
   aqueduct: buildAqueduct,

@@ -400,7 +400,9 @@ export function stepHomelessnessTick(
       }
     }
     if (currentEncampments.length > desiredCamps) {
-      currentEncampments.sort((a, b) => districtDisplacementScore(a) - districtDisplacementScore(b));
+      const curScore = new Map<Tile, number>();
+      for (const ct of currentEncampments) curScore.set(ct, districtDisplacementScore(ct));
+      currentEncampments.sort((a, b) => curScore.get(a)! - curScore.get(b)!);
       while (currentEncampments.length > desiredCamps) {
         const ct = currentEncampments.shift()!;
         ct.hasEncampment = undefined;
@@ -410,8 +412,10 @@ export function stepHomelessnessTick(
 
     // Spawn encampments preferentially in gentrifying high-pressure wards outside shelter coverage.
     if (currentEncampments.length < desiredCamps && campCandidates.length > 0) {
+      const candScore = new Map<Tile, number>();
+      for (const cand of campCandidates) candScore.set(cand, districtDisplacementScore(cand));
       campCandidates.sort((a, b) => {
-        const diff = districtDisplacementScore(b) - districtDisplacementScore(a);
+        const diff = candScore.get(b)! - candScore.get(a)!;
         if (diff !== 0) return diff;
         const ha = ((a.x * 73856093) ^ (a.y * 19349663) ^ (ctx.totalTicks & 31)) >>> 0;
         const hb = ((b.x * 73856093) ^ (b.y * 19349663) ^ (ctx.totalTicks & 31)) >>> 0;

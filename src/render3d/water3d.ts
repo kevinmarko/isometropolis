@@ -623,10 +623,10 @@ float crestB = smoothstep(0.04, 0.10, wB) * (1.0 - smoothstep(0.10, 0.20, wB))
   + smoothstep(0.10, 0.18, wB) * (1.0 - smoothstep(0.18, 0.34, wB)) * laceBreak * 0.36;
 float surfEnv = smoothstep(0.18, 0.38, dep) * (1.0 - smoothstep(0.88, 1.38, dep));
 float crestBreak = smoothstep(0.24, 0.72, nCoast * 0.38 + n2 * 0.36 + nLace * 0.26);
-float surfCrests = (crestA * 0.74 + crestB * 0.48) * surfEnv * crestBreak * (1.0 + uWaterSwell * 0.45);
+float surfCrests = (crestA * 0.74 + crestB * 0.48) * surfEnv * crestBreak * (1.0 + uWaterSwell * 0.45) * (0.35 + 0.65 * zoomFade);
 float whitecapEnv = smoothstep(0.25, 0.85, max(uWaterRain, uWaterSwell)) * smoothstep(1.25, 2.8, dep);
 float whitecapNoise = wNoise(vWPos.xz * 2.1 + vec2(uTime * 0.42, -uTime * 0.34)) * 0.6 + wNoise(vWPos.xz * 5.2 + vec2(-uTime * 0.55, uTime * 0.45)) * 0.4;
-float stormWhitecaps = smoothstep(0.60 - uWaterSwell * 0.12, 0.78 - uWaterSwell * 0.08, whitecapNoise) * whitecapEnv * (0.68 + uWaterSwell * 0.25);
+float stormWhitecaps = smoothstep(0.60 - uWaterSwell * 0.12, 0.78 - uWaterSwell * 0.08, whitecapNoise) * whitecapEnv * (0.68 + uWaterSwell * 0.25) * (0.35 + 0.65 * zoomFade);
 float foamAmt = clamp(max(foamCore * 0.92, foamRim * (0.76 + 0.24 * laceBreak)) + wash * 0.72 + surfCrests + stormWhitecaps, 0.0, 0.96);
 // Warm sunlit ivory surf at golden hour; quiet moonlit slate-silver lace at night (never muddy grey or chalky white)
 vec3 cFoamDay = mix(cFoam, cFoam * vec3(1.06, 0.99, 0.91), warmSun * 0.85);
@@ -727,12 +727,12 @@ roughnessFactor = mix(mix(0.20, 0.18, uNight), 0.76, foamVis);`
       vec3(2.2)
     );
     float openMask = smoothstep(0.6, 2.2, dn) * (1.0 - foamVis * 0.75) * (1.0 - clamp(reflStrength * 1.4, 0.0, 0.85));
-    auroraRefl = cAur * (curtain * capBreak * aurVis * openMask * 0.11);
+    auroraRefl = cAur * (curtain * mix(0.45, capBreak, zoomFade) * aurVis * openMask * 0.11);
   }
   // Gentle shoreline ambient lamp dots & organic moonlit wave ripples (two 45°-offset octaves -> zero grid/L-shape artifacts)
   float shoreDev = 0.16 + 0.84 * clamp(reflStrength * 1.45, 0.0, 1.0);
   float lampN = wNoise(vec2(rx * 4.2, ry * 1.8) + vec2(tt * 0.22, 0.0)) * wNoise(vWPos.xz * 3.1 + vec2(-tt * 0.14, tt * 0.18));
-  float lamp = pow(max(lampN, 1e-5), 6.0) * (1.0 - smoothstep(0.5, 4.0, dn)) * shoreDev;
+  float lamp = pow(max(lampN, 1e-5), 6.0) * (1.0 - smoothstep(0.5, 4.0, dn)) * shoreDev * (0.35 + 0.65 * zoomFade);
   float moonN = wNoise(vec2(rx * 2.3, ry * 1.15) + vec2(-tt * 0.14, tt * 0.09)) * wNoise(vWPos.xz * 2.6 + vec2(tt * 0.08, -tt * 0.11));
   float moon = pow(max(moonN, 1e-5), 8.0) * zoomFade;
   float sunClear = 1.0 - uWaterOvercast * 0.85;
@@ -747,7 +747,7 @@ roughnessFactor = mix(mix(0.20, 0.18, uNight), 0.76, foamVis);`
     float glintBand = pow(clamp(waveSpark1 * 0.55 + waveSpark2 * 0.45, 0.0, 1.0), 7.5);
     float waterOpen = smoothstep(0.35, 1.6, dn) * (1.0 - foamVis * 0.85);
     vec3 ribbonCol = mix(vec3(1.0, 0.78, 0.62), vec3(1.08, 0.84, 0.46), clamp(goldW / max(goldW + dawnW, 1e-3), 0.0, 1.0));
-    sunPathGlow = ribbonCol * (corridor * (0.012 + 0.48 * glintBand * (0.45 + 0.55 * zoomFade)) * waterOpen * warmSun * sunClear);
+    sunPathGlow = ribbonCol * (corridor * (0.012 + 0.48 * glintBand * (0.15 + 0.85 * zoomFade)) * waterOpen * warmSun * sunClear);
   }
   vec3 weatherSparks = vec3(0.0);
   if (uWaterRain > 0.02 && zoomFade > 0.01) {

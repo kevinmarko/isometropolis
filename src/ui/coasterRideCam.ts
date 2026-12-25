@@ -292,7 +292,7 @@ export function drawRideView(ctx: CanvasRenderingContext2D, rail: RideRail, s: n
   }
 
   // Station roof and posts.
-  const roof = 0.5;
+  const roof = 0.42;
   const stationCorners: Array<[number, number]> = [[-1.3, 0.94], [-0.32, 0.94], [-0.32, 1.54], [-1.3, 1.54]];
   for (const [u, v] of stationCorners) item([u, roof / 2, v], () => worldLine([u, 0, v], [u, roof, v], 0.03, d.supportHex));
   item([-0.81, roof, 1.24], () => {
@@ -302,8 +302,9 @@ export function drawRideView(ctx: CanvasRenderingContext2D, rail: RideRail, s: n
     for (let u = -1.3; u <= -0.31; u += 0.245) worldLine([u, roof - 0.005, 0.94], [u, roof - 0.005, 1.54], 0.012, d.supportHex, 0.7);
   });
 
-  if (d.hasTunnel) {
-    const centre = rail.spec.samples[rail.spec.tunnelIdx].s;
+  const tunnelSam = rail.spec.samples[rail.spec.tunnelIdx];
+  if (d.hasTunnel && tunnelSam) {
+    const centre = tunnelSam.s;
     for (let offset = -0.42; offset <= 0.421; offset += 0.12) {
       const i = Math.round(wrap(centre + offset, rail.spec.totalLength) / rail.step) % n;
       // An arch over the track, open underneath.
@@ -320,8 +321,9 @@ export function drawRideView(ctx: CanvasRenderingContext2D, rail: RideRail, s: n
       });
     }
   }
-  if (d.hasHeadchopper) {
-    const i = Math.round(rail.spec.samples[rail.spec.headchopperIdx].s / rail.step) % n;
+  const hcSam = rail.spec.samples[rail.spec.headchopperIdx];
+  if (d.hasHeadchopper && hcSam) {
+    const i = Math.round(hcSam.s / rail.step) % n;
     const posts = ([-1, 1] as const).map((side) => add(add(rail.track[i], rail.right[i], side * 0.19), rail.up[i], 0.24));
     item(rail.track[i], () => {
       for (const p of posts) worldLine([p[0], 0, p[2]], p, 0.03, d.supportHex);

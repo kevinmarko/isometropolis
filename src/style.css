@@ -3449,10 +3449,10 @@ dialog[popover='manual'].underground-bar {
   top: auto;
   bottom: 52px;
   left: 64px;
-  right: var(--dock-w);
+  right: var(--dock-w, 320px);
   margin-inline: auto;
   margin-block: 0;
-  width: min(740px, calc(100vw - var(--dock-w) - 80px));
+  width: min(740px, calc(100vw - var(--dock-w, 320px) - 80px));
   max-height: none;
   padding: 8px 12px;
   border-radius: 10px;
@@ -3654,6 +3654,7 @@ body.photo-mode .scenario-objectives-pill {
 body.photo-mode #follow-cam-card,
 body.photo-mode #underground-bar,
 body.photo-mode #draft-plan-bar,
+body.photo-mode .line-builder-bar,
 body.photo-mode #disaster-quick-card,
 body.photo-mode .hud-top-left-stack,
 body.photo-mode .invasion-alert-bar,
@@ -4074,6 +4075,7 @@ body:has(#underground-bar:is(:popover-open, .\:popover-open)) .milestone-banner 
 }
 .lb-modes {
   display: flex;
+  flex-wrap: wrap;
   gap: 3px;
 }
 .lb-mode-btn[aria-pressed="true"] {
@@ -4287,6 +4289,9 @@ body:has(#underground-bar:is(:popover-open, .\:popover-open)) .milestone-banner 
   line-height: 1.25;
 }
 body.photo-mode .picker-float { display: none; }
+.viewport-wrap:has(.picker-float:not([hidden])) .tool-hint-pill {
+  max-width: calc(100% - 360px);
+}
 @media (max-width: 1400px) {
   .tool-hint-pill {
     max-width: calc(100% - 360px);
@@ -5841,8 +5846,13 @@ dialog.map-gen-dialog {
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
+  gap: 6px 8px;
+  padding: 6px 10px;
   width: max-content;
   max-width: calc(100% - 24px);
+}
+body:has(#underground-bar:is(:popover-open, .\:popover-open)) .draft-plan-bar {
+  bottom: 120px;
 }
 
 .draft-plan-bar[hidden] {
@@ -6230,12 +6240,17 @@ body.photo-filter-blueprint #city-canvas {
   z-index: 4;
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin: -12px -12px 12px;
+  gap: 6px 8px;
+  margin: -12px -12px 14px;
   padding: 8px 12px;
   background: rgba(15, 20, 30, 0.96);
   border-bottom: 1px solid var(--border-subtle);
   backdrop-filter: blur(10px);
+}
+@media (max-width: 960px) {
+  .city-dialog .city-meters-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .city-hall-tab {

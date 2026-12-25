@@ -49,7 +49,7 @@ export function openLotDesignPicker(getState: () => WorldState, x: number, y: nu
   const ox = t.multiTileOrigin ? t.multiTileOrigin.x : x;
   const oy = t.multiTileOrigin ? t.multiTileOrigin.y : y;
   const origin = state.tiles[oy]?.[ox];
-  if (!origin) return;
+  if (!origin || origin.ownerCivId !== state.chosenCivId || origin.buildProgress < 100) return;
   const structure = origin.structure;
   const sz = getMultiTileSize(origin);
   const civ = state.getCiv(origin.ownerCivId);
@@ -114,7 +114,10 @@ export function openLotDesignPicker(getState: () => WorldState, x: number, y: nu
     // The current design needs no preview: taking the preview off shows it.
     const res = state.previewLotDesign(ox, oy, seed === shownSaved ? null : seed);
     status.textContent = res.ok ? '' : res.reason ?? '';
-    if (!res.ok) return;
+    if (!res.ok) {
+      if (useBtn) useBtn.disabled = chosenSeed === null || chosenSeed === shownSaved;
+      return;
+    }
     chosenSeed = seed;
     for (const b of list.querySelectorAll<HTMLButtonElement>('button[data-seed]')) b.setAttribute('aria-pressed', String(b === row));
     if (useBtn) useBtn.disabled = seed === shownSaved;
@@ -129,8 +132,10 @@ export function openLotDesignPicker(getState: () => WorldState, x: number, y: nu
     if (watch !== null) clearInterval(watch);
     window.removeEventListener('keydown', onKey, true);
     state.previewLotDesign(ox, oy, null);
+    const activeInside = panel.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null;
     panel.remove();
     if (restoreFocus && opener?.isConnected) opener.focus();
+    else activeInside?.blur();
   };
 
   // Escape reaches the panel before the game's own Escape, unless a dialog or a menu is open on top of it.
@@ -169,7 +174,8 @@ export function openLotDesignPicker(getState: () => WorldState, x: number, y: nu
   window.addEventListener('keydown', onKey, true);
   watch = setInterval(() => {
     const lot = getState() === state ? state.tiles[oy]?.[ox] : undefined;
-    if (!lot || lot.structure !== structure || lot.ownerCivId !== state.chosenCivId || lot.buildProgress < 100) {
+    const sameOrigin = lot ? (lot.multiTileOrigin ? lot.multiTileOrigin.x === ox && lot.multiTileOrigin.y === oy : true) : false;
+    if (!lot || !sameOrigin || lot.structure !== structure || lot.ownerCivId !== state.chosenCivId || lot.buildProgress < 100) {
       close();
       onChange();
       return;

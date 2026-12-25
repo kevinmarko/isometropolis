@@ -727,7 +727,7 @@ export class CoasterDesignerModal {
     const tick = (now: number) => {
       const dt = Math.min(0.05, Math.max(0.001, (now - this.lastFrameMs) / 1000));
       this.lastFrameMs = now;
-      this.simTimeSec += dt;
+      if (this.riding || !reducedMotion()) this.simTimeSec += dt;
       if (this.riding) {
         this.stepRide(dt);
       } else if (this.autoOrbit && this.dragPointer === null) {
@@ -952,9 +952,9 @@ export class CoasterDesignerModal {
     }
 
     // Tunnel / Headchopper indicator arches
-    if (d.hasTunnel) {
-      const tp = pts[spec.tunnelIdx];
-      const pc = proj(tp[0], tp[1] + 0.14, tp[2]);
+    const tunnelPt = pts[spec.tunnelIdx];
+    if (d.hasTunnel && tunnelPt) {
+      const pc = proj(tunnelPt[0], tunnelPt[1] + 0.14, tunnelPt[2]);
       items.push({
         depth: pc.depth + 0.08,
         draw: () => {
@@ -966,9 +966,9 @@ export class CoasterDesignerModal {
         },
       });
     }
-    if (d.hasHeadchopper) {
-      const hp = pts[spec.headchopperIdx];
-      const pc = proj(hp[0], hp[1] + 0.12, hp[2]);
+    const hcPt = pts[spec.headchopperIdx];
+    if (d.hasHeadchopper && hcPt) {
+      const pc = proj(hcPt[0], hcPt[1] + 0.12, hcPt[2]);
       items.push({
         depth: pc.depth + 0.08,
         draw: () => {

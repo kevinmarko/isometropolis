@@ -59,6 +59,7 @@ export class DraftDrawer {
     const drawer = document.getElementById('draft-plan-drawer');
     const list = this.list();
     if (!toggle || !drawer || !list) return;
+    if (items.length === 0) this.open = false;
     const shown = this.open && items.length > 0;
     toggle.disabled = items.length === 0;
     toggle.textContent = `${shown ? '▾' : '▸'} List (${items.length})`;
