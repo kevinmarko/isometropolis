@@ -58,8 +58,7 @@ import { lotLocalToWorld, resolveRideLotFrame, type RideLotFrame } from '../buil
 import { P, SIDE_N, localSides, resolveStyle, waterWorldSides, type Frame, type Lot } from '../buildings/kit.ts';
 import { lotDistrict } from '../buildings/districtStyle.ts';
 import { stratifiedIndex } from '../buildings/spatialVariety.ts';
-import { selectRealWorldDesign } from '../buildings/realWorld/index.ts';
-import { pickVariant } from '../buildings/registry.ts';
+import { describeCatalogLook, pickVariant } from '../buildings/registry.ts';
 import { casinoVariantAt } from '../buildings/nightlife.ts';
 import { offshoreTurbineSites, type OffshoreSite } from '../buildings/cleanTech/plants.ts';
 import { effectiveDesignSeed, seededR } from '../buildings/designSeed.ts';
@@ -2477,11 +2476,9 @@ export class KineticInfra3D {
         if (!FOUNTAIN_STRUCTURES.has(st)) continue;
         const fr = resolveRideLotFrame(tiles, t, tx, ty);
         const sz = getMultiTileSize(t);
-        const area = sz.w * sz.h;
         const civ = state.getCiv(t.ownerCivId);
         const era = tileStyleEra(t.structureEra || civ?.era || 1, tx, ty);
         const theme: DistrictArchTheme = (t.districtId != null ? districtThemes.get(t.districtId) : undefined) ?? 'auto_era';
-        const rFn = (salt: number): number => hash01(tx, ty, salt);
 
         if (st === 'park') {
           const hasIceRink = hasWinterIceRink({ season: 'Winter', tx, ty, hu: fr.hu, hv: fr.hv, t });
@@ -2509,10 +2506,11 @@ export class KineticInfra3D {
           }
         } else if (st === 'town_hall') {
           if (era <= 1) continue;
-          if (selectRealWorldDesign('town_hall', rFn, area, era, 'mixed', theme, tx, ty)) continue;
+          if (describeCatalogLook('town_hall', tiles, tx, ty, sz.w, sz.h, era, t.level, theme, effectiveDesignSeed(t))) continue;
           addFountain(fr, tx, ty, 0, fr.hv - 0.068, Math.min(0.05, fr.hv * 0.08), 0.013, 803);
         } else if (st === 'mayors_manor') {
           if (era <= 1) continue;
+          if (describeCatalogLook('mayors_manor', tiles, tx, ty, sz.w, sz.h, era, t.level, theme, effectiveDesignSeed(t))) continue;
           if (hash01(tx, ty, 402) < 0.5) continue; // buildTudorManor has no fountain
           if (era >= 5) {
             if (fr.hv >= 0.85) addFountain(fr, tx, ty, 0, fr.hv - 0.11, 0.052, 0.018, 804);
@@ -2531,19 +2529,20 @@ export class KineticInfra3D {
           const cr = Math.min(0.26, Math.min(fr.hu, fr.hv) * 0.42);
           addFountain(fr, tx, ty, 0, 0, cr * 0.68, 0.017, 807);
         } else if (st === 'museum') {
-          if (selectRealWorldDesign('museum', rFn, area, era, 'mixed', theme, tx, ty)) continue;
+          if (describeCatalogLook('museum', tiles, tx, ty, sz.w, sz.h, era, t.level, theme, effectiveDesignSeed(t))) continue;
           addFountain(fr, tx, ty, 0, fr.hv - 0.15, 0.08, 0.013, 808);
         } else if (st === 'opera_house') {
-          const district = lotDistrict({ tiles, tx, ty, w: sz.w, h: sz.h, theme });
-          if (selectRealWorldDesign('opera_house', rFn, area, era, district, theme, tx, ty)) continue;
+          if (describeCatalogLook('opera_house', tiles, tx, ty, sz.w, sz.h, era, t.level, theme, effectiveDesignSeed(t))) continue;
           if (hash01(tx, ty, 402) < 0.5) continue; // buildBeauxArtsOpera has no fountain
           const vm = fr.hv - 0.195;
           addFountain(fr, tx, ty, (-fr.hu + 0.07 - 0.252) * 0.5, vm, 0.09, 0.023, 809);
           addFountain(fr, tx, ty, (0.252 + fr.hu - 0.07) * 0.5, vm, 0.09, 0.023, 810);
         } else if (st === 'botanical_dome') {
+          if (describeCatalogLook('botanical_dome', tiles, tx, ty, sz.w, sz.h, era, t.level, theme, effectiveDesignSeed(t))) continue;
           if (era >= 4 && hash01(tx, ty, 402) < 0.5) continue; // buildBiomeDomes has no fountain
           addFountain(fr, tx, ty, 0, fr.hv - 0.225, 0.062, 0.016, 811);
         } else if (st === 'art_museum') {
+          if (describeCatalogLook('art_museum', tiles, tx, ty, sz.w, sz.h, era, t.level, theme, effectiveDesignSeed(t))) continue;
           addFountain(fr, tx, ty, -0.7, 0.74, 0.1, 0.013, 812);
           addFountain(fr, tx, ty, 0.7, 0.74, 0.1, 0.013, 813);
         } else if (st === 'theme_park_gate') {

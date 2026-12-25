@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { WorldState } from '../sim/engine.ts';
 import { evaluateCitySystems } from '../sim/citySystems.ts';
 import { getMultiTileSize, isMultiTilePrimary } from '../sim/constants.ts';
@@ -6,7 +6,9 @@ import { TerrainMeshCache } from '../render/terrainMesh.ts';
 import { CHUNK } from '../render3d/coords3d.ts';
 import { buildBuildingsChunk } from '../render3d/buildings3d.ts';
 import { lotDistrict, type VisualDistrict } from '../render3d/buildings/districtStyle.ts';
-import { BUILDING_BUILDERS, districtVariant, pickVariant } from '../render3d/buildings/registry.ts';
+import { BUILDING_BUILDERS, districtVariant } from '../render3d/buildings/registry.ts';
+import { setBaseDesignsOnly } from '../render3d/buildings/designSeed.ts';
+import { sweepPicks } from './helpers/catalogDraw.ts';
 import { INDUSTRIAL_BUILDERS } from '../render3d/buildings/industrial.ts';
 import { MODULAR_BUILDERS } from '../render3d/buildings/modular.ts';
 import { buildLoftWarehouse, buildMixedUse, buildShopRow, buildStripMall } from '../render3d/buildings/archetypes.ts';
@@ -500,27 +502,26 @@ describe('SimCity 3000 zoning parcels & building variety', () => {
     expect(coplanarFailures, 'coplanar z-fighting across SC3K_VARIANTS').toEqual([]);
 
     // Verify picker reachability across eras 3-5 and oldtown exclusion
-    const seen = new Set<unknown>();
     const tiles = mkGrid(true);
+    const picked = new Map<string, Set<unknown>>();
     for (const entry of SC3K_VARIANTS) {
       for (const era of entry.eras) {
-        for (let seed = 0; seed < 80; seed++) {
-          const b = { s: new GeoBatch(), e: new GeoBatch(), g: new GeoBatch(), m: new GeoBatch() };
-          const lot: Lot = {
-            t: tiles[6][5], st: entry.st, tx: 5, ty: 6, w: 1, h: 1, y0: 0,
-            f: new Frame(b, 5.5, 6.5, 0, 0), hu: 0.5, hv: 0.5,
-            style: era >= 5 ? 'glass' : 'brick', theme: 'auto_era', level: 2, density: 2, era,
-            r: (salt) => hash01(5 + seed * 19, 6 + seed * 29, salt),
-            tiles, state: undefined as never, waterSides: none, waterWorld: none, railSides: none, railWorld: none,
-            lit: 0.7, abandoned: false, damaged: false, scorched: false, civCol: rgb('#3b82f6'), season: 'Summer',
-            district: 'mixed' as VisualDistrict,
-          };
-          expect(pickSc3kVariant(entry.st, lot, 'oldtown')).toBeNull();
-          const p = pickVariant(entry.st as keyof typeof BUILDING_BUILDERS, lot, 'mixed');
-          if (p) seen.add(p);
-        }
+        const b = { s: new GeoBatch(), e: new GeoBatch(), g: new GeoBatch(), m: new GeoBatch() };
+        const lot: Lot = {
+          t: tiles[6][5], st: entry.st, tx: 5, ty: 6, w: 1, h: 1, y0: 0,
+          f: new Frame(b, 5.5, 6.5, 0, 0), hu: 0.5, hv: 0.5,
+          style: era >= 5 ? 'glass' : 'brick', theme: 'auto_era', level: 2, density: 2, era,
+          r: (salt) => hash01(5, 6, salt),
+          tiles, state: undefined as never, waterSides: none, waterWorld: none, railSides: none, railWorld: none,
+          lit: 0.7, abandoned: false, damaged: false, scorched: false, civCol: rgb('#3b82f6'), season: 'Summer',
+          district: 'mixed' as VisualDistrict,
+        };
+        expect(pickSc3kVariant(entry.st, lot, 'oldtown')).toBeNull();
+        const key = `${entry.st}|${era}`;
+        if (!picked.has(key)) picked.set(key, new Set(sweepPicks(entry.st, era, 'mixed').keys()));
       }
-      expect(seen.has(entry.fn), `${entry.name} reachable through pickVariant`).toBe(true);
+      const reached = entry.eras.some((era) => picked.get(`${entry.st}|${era}`)!.has(entry.fn));
+      expect(reached, `${entry.name} reachable through pickVariant`).toBe(true);
     }
 
     // Verify Era 1-2 base market, tavern, and bank builders stay clean, in-bounds, and dark when unlit
@@ -733,6 +734,8 @@ describe('SimCity 3000 zoning parcels & building variety', () => {
           const tiles = mkGrid(corner);
           const rot = frontRot(tiles, tx, ty, w, h);
           for (let seed = 0; seed < 8; seed++) {
+            // the draw goes by where the lot stands, so walk this one lot through its designs as Reroll would
+            Object.assign(tiles[ty][tx], { structure: st, designSeed: seed + 1, designSeedSt: st });
             const lb = { s: mkLod(), e: mkLod(), g: mkLod(), m: mkLod() };
             const f = new Frame(lb, tx + w / 2, ty + h / 2, 0, rot);
             const lot: Lot = {
@@ -777,6 +780,9 @@ describe('SimCity 3000 zoning parcels & building variety', () => {
   }, ARCHETYPE_SWEEP_TIMEOUT_MS);
 
   it('M2 level-3 apartments/offices keep pinned brick_art_deco silhouettes invariant while non-pinned flat roofs receive active rooftop & frontage life', () => {
+    // the pins are on the plain tower; an Art Deco district otherwise shares level 3 with the theme's own towers
+    setBaseDesignsOnly(true);
+    onTestFinished(() => setBaseDesignsOnly(false));
     const mkGrid = (corner: boolean): Tile[][] => {
       const g: Tile[][] = [];
       for (let y = 0; y < 32; y++) {

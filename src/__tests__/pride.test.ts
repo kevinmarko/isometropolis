@@ -5,7 +5,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { TerrainMeshCache } from '../render/terrainMesh.ts';
-import { selectCivicStyleEntry } from '../render3d/buildings/civicStyleCatalog.ts';
+import { drawAt } from './helpers/catalogDraw.ts';
 import { FESTIVE, PRIDE_RAINBOW } from '../render3d/dynamic/eventFxLogic.ts';
 import { EventFx } from '../render3d/dynamic/eventFx.ts';
 import { createArchetypeGeometries } from '../render3d/dynamic/models.ts';
@@ -123,7 +123,7 @@ describe('gay bar and naturist campground: 3D', () => {
 describe('gay bars side by side', () => {
   it('neighbouring bars look different, in a plain district and in a painted one', () => {
     for (const theme of ['auto_era', 'brick_art_deco'] as const) {
-      const looks = Array.from({ length: 8 }, (_, i) => selectCivicStyleEntry('gay_bar', 40 + i, 40, 4, theme, () => 0.5)?.id ?? 'corner pub');
+      const looks = Array.from({ length: 8 }, (_, i) => drawAt('gay_bar', 40 + i, 40, 4, { theme })?.label ?? 'corner pub');
       expect(new Set(looks).size, theme).toBeGreaterThanOrEqual(5);
       for (let i = 1; i < looks.length; i++) expect(looks[i], `${theme} ${i}`).not.toBe(looks[i - 1]);
     }

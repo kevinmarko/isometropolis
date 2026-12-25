@@ -53,10 +53,12 @@ Most "make it look like the real X" requests add a **look**, not a type. The cas
 
 Homes, offices, commerce and civic types take looks modelled on real places from `src/render3d/buildings/realWorld/`. To add one, append a `RealWorldDesign` (`types.ts`: structure, era and footprint limits, builder) to the matching file there; `index.ts` routes it.
 
-- `REAL_WORLD_SHARE` (0.35) of eligible lots take one. Painted districts take none, and the old town and port skip them for district-styled types. That is deliberate: the player's district choice wins.
+- Every catalog design that fits a lot has one equal share of one draw (`src/render3d/buildings/cityMix.ts`, `docs/features/building-mix.md`). Painted districts take no real-world looks, and the old town and port skip them for district-styled types. That is deliberate: the player's district choice wins.
 - The pick must depend only on the tile's dice, footprint, era and district, so the renderer and the inspector agree.
 - A service building's real-world look keeps the yard markings of the base design (fire apron and keep-clear lines, police patrol bays, hospital emergency lane), or the later-era station looks bare.
 - Tests: `realWorldBuildings.test.ts` and `realWorldRouting.test.ts`.
+
+A catalog look (real-world, shops and works, homes, civic, city style) needs no share or pick order: every one that fits a lot joins one equal draw (`src/render3d/buildings/cityMix.ts`, `docs/features/building-mix.md`).
 
 ## 2c. World Architectural Styles & Multi-Density Skyscraper Catalog
 

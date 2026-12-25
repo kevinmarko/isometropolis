@@ -14,8 +14,6 @@
  *   - Fine props wrapped in `detail()`.
  */
 import type { StructureType } from '../../types.ts';
-import { effectiveDesignSeed } from '../../sim/designSeed.ts';
-import { seededXY } from './designSeed.ts';
 import type { VisualDistrict } from './districtStyle.ts';
 import { rgb, type RGB } from '../geoKit.ts';
 import {
@@ -48,7 +46,6 @@ import { lorry, propForklift, propPallet } from './industrial.ts';
 import { dayGlassTint, WARM_LIT } from './world/shared.ts';
 import { paint, panels, panes, roofBox, roofEdge, signBoard, stripes } from './civicKit.ts';
 import type { LotBuilder } from './registry.ts';
-import { stratifiedIndex } from './spatialVariety.ts';
 import { COMMERCIAL_EXPANSION_VARIANTS } from './commercialExpansion.ts';
 import { INDUSTRIAL_EXPANSION_VARIANTS } from './industrialExpansion.ts';
 import { COM_SHOPS_FOOD_CATALOG } from './catalog/comShopsFood.ts';
@@ -1631,81 +1628,15 @@ for (const entry of COMMERCIAL_INDUSTRIAL_VARIANTS) {
 
 export const COMMERCIAL_INDUSTRIAL_VARIANT_TYPES: ReadonlySet<StructureType> = new Set(BY_STRUCT.keys());
 
-/**
- * Picks a commercial/industrial park, company, factory, or warehouse variant using deterministic
- * 2D lattice anti-clustering (`stratifiedIndex`) with `null` included as a slot for the base builder.
- * Guarantees neighboring tiles of the same type show different architectural designs while keeping
- * the base builder evenly represented in the rotation.
- */
+/** Freight depots and granaries are industrial plots wherever they stand, so old town does not restyle them. */
 const DISTRICT_FREE_GUARD = new Set<StructureType>(['freight_depot', 'granary']);
-/** Shared legacy RCI/industrial types that also have AD5 workshop/shop/SC3K pickers downstream. */
-const SHARED_DOWNSTREAM_TYPES = new Set<StructureType>([
-  'factory',
-  'workshop',
-  'warehouse',
-  'granary',
-  'freight_depot',
-  'market',
-  'tavern',
-  'bank',
-  'emporium',
-  'office_tower',
-]);
 
-export function selectCommercialIndustrialVariantEntry(
-  st: StructureType,
-  tx: number,
-  ty: number,
-  era: number,
-  _level: number,
-  d: VisualDistrict,
-  theme: string,
-  r: (salt: number) => number
-): ComIndVariantEntry | null {
-  if (d === 'oldtown' && !DISTRICT_FREE_GUARD.has(st)) return null;
-  // Preserve pinned explicit-theme silhouette coordinates (e.g. brick_art_deco) while letting
-  // auto_era office_tower lots of all levels showcase our mid- and high-rise commercial designs.
-  if (st === 'office_tower' && theme !== 'auto_era') return null;
-  const all = BY_STRUCT.get(st);
-  if (!all || all.length === 0) return null;
-  const eligible = all.filter((e) => era >= e.minEra);
-  if (eligible.length === 0) return null;
-
-  const salt = 509 + st.length * 13 + st.charCodeAt(0) * 7 + st.charCodeAt(st.length - 1) * 3;
-  // For types that also have downstream AD5/SC3K/World-Style pickers in this era, leave ~58% of lots
-  // for them while stratifying the ~42% share across all eligible commercial/industrial park variants.
-  // (warehouse has no downstream picker in era >= 3, so it gets full base+variant lattice stratification!)
-  // granary and freight_depot have almost nothing downstream (one 45-50% roll for a single look), so reserving 58% of
-  // their lots for it left the plain base building on over half the lots and ~1 in 3 neighbours identical.
-  // They take the full base+variant lattice instead; the downstream pickers still run on the base slot.
-  const hasDownstream = SHARED_DOWNSTREAM_TYPES.has(st) && !(st === 'warehouse' && era >= 3) && !DISTRICT_FREE_GUARD.has(st);
-  if (hasDownstream) {
-    if (r(508) >= 0.42) return null;
-    return eligible[stratifiedIndex(tx, ty, eligible.length, salt)];
-  }
-
-  // Dedicated business/park types: include 1 slot for the base builder so base + all eligible variants
-  // alternate cleanly across the 2D lattice with zero adjacent repeats.
-  const totalSlots = eligible.length + 1;
-  const slot = stratifiedIndex(tx, ty, totalSlots, salt);
-  if (slot === 0) return null;
-  return eligible[slot - 1];
-}
-
-export function pickCommercialIndustrialVariant(
-  st: StructureType,
-  lot: Lot,
-  d: VisualDistrict
-): LotBuilder | null {
-  const [dx, dy] = seededXY(lot.tx, lot.ty, effectiveDesignSeed(lot.t), lot.w, lot.h);
-  return selectCommercialIndustrialVariantEntry(
-    st,
-    dx,
-    dy,
-    lot.era,
-    lot.level,
-    d,
-    lot.theme ?? 'auto_era',
-    lot.r
-  )?.fn ?? null;
+/**
+ * The commercial and industrial designs that fit a lot (`cityMix.ts` draws one). Old town keeps its own look, and a
+ * painted district keeps its theme's towers, so neither gets these (except the two plot types above).
+ */
+export function eligibleCommercialIndustrial(st: StructureType, era: number, d: VisualDistrict, theme: string): ComIndVariantEntry[] {
+  if (d === 'oldtown' && !DISTRICT_FREE_GUARD.has(st)) return [];
+  if (st === 'office_tower' && theme !== 'auto_era') return [];
+  return (BY_STRUCT.get(st) ?? []).filter((e) => era >= e.minEra);
 }

@@ -525,6 +525,8 @@ export interface Lot {
   era: number;
   /** Deterministic per-lot random. */
   r: (salt: number) => number;
+  /** Set only while a hand-made picker chooses for a lot the catalog draw left over (see `scatteredLattice`). */
+  lat?: readonly [number, number];
   tiles: Tile[][];
   state: ChunkWorldView;
   mesh?: TerrainMeshCache;

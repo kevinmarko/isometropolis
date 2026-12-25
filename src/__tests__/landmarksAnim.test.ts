@@ -5,7 +5,7 @@ import { WorldState } from '../sim/engine.ts';
 import type { StructureType, Tile } from '../types.ts';
 import { hash01, tileBaseY } from '../render3d/coords3d.ts';
 import { setCivicVariantOverride } from '../render3d/buildings/civicKit.ts';
-import { selectRealWorldDesign } from '../render3d/buildings/realWorld/index.ts';
+import { drawAt } from './helpers/catalogDraw.ts';
 import { resolveRideLotFrame } from '../render3d/buildings/ridePaths.ts';
 import { describeCivicWaterfrontBuilding } from '../render3d/buildings/registry.ts';
 import {
@@ -554,8 +554,7 @@ describe('LandmarksAnim3D — Spaceport, Living Zoo, Water Park FX, Radars & Win
     let baseAt: [number, number] | null = null;
     for (let y = 10; y < 60 && (!catalogAt || !baseAt); y++) {
       for (let x = 10; x < 60 && (!catalogAt || !baseAt); x++) {
-        const rw = selectRealWorldDesign('hospital', (s) => hash01(x, y, s), 1, 4, 'mixed', 'auto_era', x, y);
-        if (rw) continue;
+        if (drawAt('hospital', x, y, 4)?.source === 'real') continue;
         const catalog = describeCivicWaterfrontBuilding('hospital', w.tiles, x, y, 1, 1, 4, 'auto_era') !== null;
         if (catalog && !catalogAt) catalogAt = [x, y];
         if (!catalog && !baseAt) baseAt = [x, y];
@@ -576,14 +575,15 @@ describe('LandmarksAnim3D — Spaceport, Living Zoo, Water Park FX, Radars & Win
     expect(resolveHospitalRoofAnchor(20, 20, stubTile, 1, 1, 0.5, 0.5, 3, 'auto_era')).toBeNull();
     expect(resolveHospitalRoofAnchor(20, 20, stubTile, 1, 1, 0.5, 0.5, 2, 'auto_era')).toBeNull();
 
-    // Find a tile where selectRealWorldDesign('hospital', ...) returns sun_terrace_hospital -> must return null!
+    // Find a tile where the draw gives a catalog hospital -> must return null!
     let rwCoords: [number, number] | null = null;
     let normalCoords: [number, number] | null = null;
     for (let y = 10; y < 50 && (!rwCoords || !normalCoords); y++) {
       for (let x = 10; x < 50 && (!rwCoords || !normalCoords); x++) {
-        const rw = selectRealWorldDesign('hospital', (s) => hash01(x, y, s), 1, 4, 'mixed', 'auto_era', x, y);
-        if (rw && !rwCoords) rwCoords = [x, y];
-        if (!rw && !normalCoords) normalCoords = [x, y];
+        const look = drawAt('hospital', x, y, 4);
+        if (look?.source === 'real' && !rwCoords) rwCoords = [x, y];
+        // a 1x1 and a 2x2 lot at this tile must both keep the base design
+        if (!look && !drawAt('hospital', x, y, 4, { w: 2, h: 2 }) && !normalCoords) normalCoords = [x, y];
       }
     }
     expect(rwCoords).not.toBeNull();

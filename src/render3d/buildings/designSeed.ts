@@ -30,7 +30,30 @@ export function seededXY(tx: number, ty: number, seed: number, w = 1, h = 1): [n
   return seed ? [lx + seed * 13, ly + seed * 29] : [lx, ly];
 }
 
+/**
+ * Stand-in lattice coordinates, unrelated to where the lot is. The catalog draw leaves hand-made pickers a fixed subset of
+ * lattice positions, and a picker indexing by position again could never reach some of its designs from that subset.
+ */
+export function scatteredLattice(tx: number, ty: number): [number, number] {
+  return [Math.floor(hash01(tx, ty, 1601) * 65536), Math.floor(hash01(tx, ty, 1602) * 65536)];
+}
+
 /** Lattice coordinates of a lot (see `seededXY`), for pickers that use the real, unseeded tile. */
-export function latticeXY(lot: { tx: number; ty: number; w?: number; h?: number }): [number, number] {
+export function latticeXY(lot: { tx: number; ty: number; w?: number; h?: number; lat?: readonly [number, number] }): [number, number] {
+  if (lot.lat) return [lot.lat[0], lot.lat[1]];
   return seededXY(lot.tx, lot.ty, 0, lot.w, lot.h);
+}
+
+let baseOnly = false;
+
+/**
+ * Test harnesses only: draw every lot with its base design, the way `setCivicVariantOverride` pins a civic one. The
+ * suites that measure one base building's geometry need the lot not to draw a catalog or theme design instead.
+ */
+export function setBaseDesignsOnly(on: boolean): void {
+  baseOnly = on;
+}
+
+export function baseDesignsOnly(): boolean {
+  return baseOnly;
 }

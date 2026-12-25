@@ -5,7 +5,7 @@
  * Pure deterministic builders using reserved salts 461–469. All emissive faces are strictly gated on
  * `lit > 0 && !boarded`, and all facade projections keep clean offsets so zero coplanar faces z-fight.
  */
-import { latticeXY, seededR, seededXY } from './designSeed.ts';
+import { baseDesignsOnly, latticeXY, seededR, seededXY } from './designSeed.ts';
 import type { DistrictArchTheme, StructureType } from '../../types.ts';
 import type { VisualDistrict } from './districtStyle.ts';
 import { RGB, rgb, shade } from '../geoKit.ts';
@@ -1913,17 +1913,6 @@ const ENTRY_BY_NAME: Readonly<Record<string, WorldStyleBuilderEntry>> = Object.f
   WORLD_STYLE_BUILDERS.map((entry) => [entry.name, entry])
 );
 
-const ORGANIC_WORLD_THEMES: readonly DistrictArchTheme[] = [
-  'nyc_brownstone',
-  'parisian_haussmann',
-  'tokyo_modern',
-  'nordic_timber',
-  'classical_mediterranean',
-  'brick_art_deco',
-  'glass_metropolis',
-  'living_pantheon',
-];
-
 function selectEntryForTheme(
   theme: DistrictArchTheme,
   st: StructureType,
@@ -2311,8 +2300,18 @@ function selectEntryForTheme(
       return null;
 
     case 'brick_art_deco':
-      // Preserve pinned level-3 modular.ts silhouettes tested by graphicsMeshAndCache & sc3kZoningAndVariety
-      if (level === 3 && (st === 'office_tower' || st === 'apartment')) return null;
+      // A top-level tower is the plain Art Deco tower (modular.ts) or one of the theme's own, in equal shares
+      if (level === 3 && (st === 'office_tower' || st === 'apartment')) {
+        const names =
+          st === 'apartment'
+            ? ['decoRedBrickCitadel', 'decoStreamlineSlab', 'decoOctagonCrown', 'decoAmberLanternTower', 'decoEmeraldSpire', 'decoTwinPylonTower']
+            : ['decoGildedZiggurat', 'decoRadiatorSpire', 'decoSunburstBeacon', 'decoStreamlineSlab', 'decoOctagonCrown', 'decoRedBrickCitadel'];
+        const slot =
+          overrideRoll !== undefined
+            ? Math.min(names.length, Math.floor(Math.max(0, overrideRoll) * (names.length + 1)))
+            : stratifiedIndex(tx, ty, names.length + 1, salt);
+        return slot < names.length && !baseDesignsOnly() ? ENTRY_BY_NAME[names[slot]] : null;
+      }
       if (st === 'house') {
         return pickFromNames(['decoSunburstCottage', 'decoBrickTownhouse', 'decoChevronCourt', 'decoStreamlineApt'], r463);
       }
@@ -2598,7 +2597,7 @@ function pickGenericTheme(
   if (rest.length < 4) return pickFromNames(names);
   // The slots depend on the theme only, never on the structure type: an office, an apartment and a bank on neighbouring
   // lots all share one pattern, so a round apartment tower cannot stand next to a round office tower.
-  const themeSalt = 463 + theme.length * 31 + theme.charCodeAt(0) * 17;
+  const themeSalt = silhouetteSaltFor(theme);
   // Only 1x1 lots take the family. The slots are exact for lots of one size, but a lot cannot see its neighbour's size, so
   // a 1x1 slot beside a 2x2 or 3x3 slot could touch it (about 3 in 10 round towers in a packed mix of sizes). Multi-tile
   // lots rotate through the other designs instead, which also keeps the guarantee for every mix of lot sizes.
@@ -2622,30 +2621,21 @@ export function pickExplicitWorldStyleVariant(st: StructureType, lot: Lot): LotB
   return entry ? entry.fn : null;
 }
 
+/** The salt of a theme's sparse lattice of round or stepped towers, shared by every structure type. */
+export function silhouetteSaltFor(theme: DistrictArchTheme): number {
+  return 463 + theme.length * 31 + theme.charCodeAt(0) * 17;
+}
+
 /**
- * Organic city variety picker (runs at the end of AD5_R8_PICKERS for `auto_era` lots left on base design,
- * mixing ~72% of eligible Era 3+ RCI & downtown skyscraper lots across all 8 architectural styles using
- * spatially anti-clustered lattice indices so neighboring lots showcase the full 300+ building catalog).
- * Leaves `stock_exchange` untouched in `auto_era` to preserve DISTRICT_FREE_TYPES visual-district invariance.
+ * The city-style designs an unpainted lot can take (`cityMix.ts` draws one): all themes, from the late styles on,
+ * outside old town. Low-rise types on a big lot stay out, and so does the stock exchange, which looks the same in
+ * every district.
  */
-export function pickOrganicWorldStyleVariant(st: StructureType, lot: Lot, d: VisualDistrict): LotBuilder | null {
-  if (lot.theme !== 'auto_era') return null;
-  if (st === 'stock_exchange') return null;
-  if (lot.era < 3 || d === 'oldtown') return null;
-  const area = lot.w * lot.h;
+export function worldStylesFor(st: StructureType, area: number, era: number, d: VisualDistrict, theme: DistrictArchTheme): WorldStyleBuilderEntry[] {
+  if (theme !== 'auto_era' || st === 'stock_exchange' || era < 3 || d === 'oldtown') return [];
   const isHighRiseType = st === 'office_tower' || st === 'apartment' || st === 'emporium' || st === 'bank';
-  if (area > 4 && !isHighRiseType) return null;
-  const gate = lot.r(461);
-  // Detached houses keep a stronger share of real-world, SC3K & modular suburban homes on lawns
-  const organicShare = st === 'house' ? 0.42 : 0.72;
-  if (gate >= organicShare) return null;
-  const r463 = lot.r(463);
-  const customRng = Math.abs(r463 - hash01(lot.tx, lot.ty, 463)) > 1e-9;
-  const chosen = customRng
-    ? ORGANIC_WORLD_THEMES[Math.min(ORGANIC_WORLD_THEMES.length - 1, Math.floor(lot.r(462) * ORGANIC_WORLD_THEMES.length))]
-    : ORGANIC_WORLD_THEMES[stratifiedIndex(...latticeXY(lot), ORGANIC_WORLD_THEMES.length, 462 + st.length * 13)];
-  const entry = selectEntryForTheme(chosen, st, ...latticeXY(lot), lot.level, area, customRng ? r463 : undefined);
-  return entry ? entry.fn : null;
+  if (area > 4 && !isHighRiseType) return [];
+  return WORLD_STYLE_BUILDERS.filter((e) => e.st === st);
 }
 
 /**
