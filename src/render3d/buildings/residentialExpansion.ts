@@ -17,8 +17,6 @@
  *   - Reserved random salt band: 541–559.
  */
 import type { StructureType } from '../../types.ts';
-import { effectiveDesignSeed } from '../../sim/designSeed.ts';
-import { seededXY } from './designSeed.ts';
 import type { VisualDistrict } from './districtStyle.ts';
 import { rgb, shade, type RGB } from '../geoKit.ts';
 import {
@@ -55,7 +53,6 @@ import {
 import { dayGlassTint, WARM_LIT, emitStrut } from './world/shared.ts';
 import { archFace } from './heroKit.ts';
 import type { LotBuilder } from './registry.ts';
-import { stratifiedIndex } from './spatialVariety.ts';
 import { cropBed, flowerPatch, groundPath, groundRect, shrub, stepStones } from './homeVariants.ts';
 import { RESIDENTIAL_EXPANSION_2_VARIANTS } from './residentialExpansion2.ts';
 import { RES_HOUSES_CATALOG } from './catalog/resHouses.ts';
@@ -1732,45 +1729,10 @@ for (const entry of RESIDENTIAL_EXPANSION_VARIANTS) {
   }
 }
 
-export function selectResidentialExpansionEntry(
-  st: StructureType,
-  tx: number,
-  ty: number,
-  era: number,
-  d: VisualDistrict,
-  theme: string,
-  r: (salt: number) => number
-): ResidentialExpansionEntry | null {
-  if (theme !== 'auto_era' || d === 'oldtown') return null;
-  const all = BY_STRUCT.get(st);
-  if (!all || all.length === 0) return null;
-  const eligible = all.filter((e) => era >= e.minEra && era <= (e.maxEra ?? 5));
-  if (eligible.length === 0) return null;
-  // Calibrated share across all 3 ages so new games show vernacular expansion homes right away
-  // while leaving ~52%+ for tribal/heritage homeVariants, SC3K classics, World Styles & modular bases.
-  // Combine gate + variant selection in one stratified lattice (`totalSlots`) on real tile coords so
-  // every building in the 70-design catalog gets guaranteed uniform coverage with zero coin-flip dropout.
-  const share = era <= 1 ? 0.36 : era <= 2 ? 0.42 : 0.48;
-  const salt = 543 + st.length * 19 + st.charCodeAt(0) * 7;
-  const k = r(541);
-  if (Math.abs(k - hash01(tx, ty, 541)) > 1e-9) {
-    if (k >= share) return null;
-    return eligible[stratifiedIndex(tx, ty, eligible.length, salt)];
-  }
-  const totalSlots = Math.max(eligible.length, Math.round(eligible.length / share));
-  const slot = stratifiedIndex(tx, ty, totalSlots, salt);
-  return slot < eligible.length ? eligible[slot] : null;
-}
-
 /**
- * Picks a residential expansion variant using deterministic 2D lattice anti-clustering.
- * Runs in AD5_R8_PICKERS after `pickHomeVariant` and `pickSc3kVariant`, before `pickOrganicWorldStyleVariant`.
+ * The home designs that fit a lot (`cityMix.ts` draws one). Old town and painted districts keep their own look.
  */
-export function pickResidentialExpansionVariant(
-  st: StructureType,
-  lot: Lot,
-  d: VisualDistrict
-): LotBuilder | null {
-  const [dx, dy] = seededXY(lot.tx, lot.ty, effectiveDesignSeed(lot.t), lot.w, lot.h);
-  return selectResidentialExpansionEntry(st, dx, dy, lot.era, d, lot.theme ?? 'auto_era', lot.r)?.fn ?? null;
+export function eligibleResidential(st: StructureType, era: number, d: VisualDistrict, theme: string): ResidentialExpansionEntry[] {
+  if (theme !== 'auto_era' || d === 'oldtown') return [];
+  return (BY_STRUCT.get(st) ?? []).filter((e) => era >= e.minEra && era <= (e.maxEra ?? 5));
 }

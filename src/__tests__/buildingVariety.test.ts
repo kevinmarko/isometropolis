@@ -3,7 +3,8 @@
  * finite, non-degenerate geometry with no coplanar z-fighting, and nothing is emissive on dark lots.
  * Lots are built directly on a small hand-made tile grid so the test stays fast (no WorldState).
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
+import { setBaseDesignsOnly } from '../render3d/buildings/designSeed.ts';
 import type { RoadStyle, StructureType, Tile, ZoneCategory } from '../types.ts';
 import { GeoBatch, rgb } from '../render3d/geoKit.ts';
 import { Frame, Lot, Style, balconyRow, bayStack, frontRot, hash01, localSides, roofClutter, roofDeck, roofGarden, windowedBlock } from '../render3d/buildings/kit.ts';
@@ -67,6 +68,12 @@ function mkTiles(): Tile[][] {
 
 interface Built {
   b: { s: GeoBatch; e: GeoBatch; g: GeoBatch; m: GeoBatch };
+}
+
+/** The same block with this lot's Reroll set, so a fixed tile walks through the designs the lot can take. */
+function rerolled(tiles: Tile[][], tx: number, ty: number, st: StructureType, seed: number): Tile[][] {
+  Object.assign(tiles[ty][tx], { structure: st, designSeed: seed + 1, designSeedSt: st });
+  return tiles;
 }
 
 function build(
@@ -202,7 +209,7 @@ describe('AD5 building variety', () => {
       for (let seed = 0; seed < (st === 'house' ? 80 : 12); seed++) {
         const style = styles[seed % styles.length];
         const era = style === 'medieval' ? 2 : style === 'glass' ? 5 : style === 'classical' ? 3 : 4;
-        const r = build(BUILDING_BUILDERS[st as keyof typeof BUILDING_BUILDERS], { st, seed, style, era, tiles: streetTiles(seed % 2 === 1), level: 1 + (seed % 3) });
+        const r = build(BUILDING_BUILDERS[st as keyof typeof BUILDING_BUILDERS], { st, seed, style, era, tiles: rerolled(streetTiles(seed % 2 === 1), 5, 5, st, seed), level: 1 + (seed % 3) });
         check(`${st} style=${style} seed=${seed}`, r);
         const tris = (r.b.s.pos.length + r.b.e.pos.length + r.b.g.pos.length + r.b.m.pos.length) / 9;
         sigs.add(`${Math.round(tris / 25)}`);
@@ -327,7 +334,7 @@ describe('AD5 building variety', () => {
       for (let seed = 0; seed < (st === 'house' ? 60 : 24); seed++) {
         await yieldToEventLoop(); // one event-loop turn per seed: see support/eventLoop.ts
         const tx = 4, ty = 3;
-        const r = build(BUILDING_BUILDERS[st as keyof typeof BUILDING_BUILDERS], { st, seed, style, era, district, tx, ty, tiles: streetTiles(seed % 2 === 1), level: 1 + (seed % 3) });
+        const r = build(BUILDING_BUILDERS[st as keyof typeof BUILDING_BUILDERS], { st, seed, style, era, district, tx, ty, tiles: rerolled(streetTiles(seed % 2 === 1), tx, ty, st, seed), level: 1 + (seed % 3) });
         check(`${st} ${style} era=${era} seed=${seed}`, r);
         expectInBounds(`${st} ${style} era=${era} seed=${seed}`, [r.b.s, r.b.e, r.b.g, r.b.m], tx - 0.02, tx + 1.02, ty - 0.02, ty + 1.02, -Infinity);
         expect(maxEmis(build(BUILDING_BUILDERS[st as keyof typeof BUILDING_BUILDERS], { st, seed, style, era, district, tx, ty, tiles: streetTiles(true), lit: 0 })), `${st} seed=${seed} dark`).toBe(0);
@@ -825,10 +832,11 @@ describe('AD5 building variety', () => {
     expect(checkedTwinGlass).toBeGreaterThan(0);
 
     // (d) narrow steppedPergolaCrown (office_tower era=3 classical 1x1 seed=2) falls back to roofClutter
-    // The pick for a lot depends on its seed, and the catalogs hold 100+ other office looks, so the pergola builder is
-    // not on every seed. Look through the first 80 seeds for the ones that still reach the base builder, and require
-    // that every one of them keeps the crown clutter and stays free of shared faces.
+      // The catalogs hold 100+ other office looks, so ask for the base builder and require that every lot whose dice give
+    // the pergola keeps the crown clutter and stays free of shared faces.
     let pergolaSeeds = 0;
+    setBaseDesignsOnly(true);
+    onTestFinished(() => setBaseDesignsOnly(false));
     for (let seed = 0; seed < 80; seed++) {
       const narrowPerg = build(BUILDING_BUILDERS.office_tower, { st: 'office_tower', seed, style: 'classical', era: 3, tiles: streetTiles(false), level: 3, density: 3 });
       const bats = [narrowPerg.b.s, narrowPerg.b.e, narrowPerg.b.g, narrowPerg.b.m];

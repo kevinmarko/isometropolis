@@ -15,7 +15,7 @@ import { describe, expect, it } from 'vitest';
 import type { StructureType, Tile } from '../types.ts';
 import { GeoBatch, rgb } from '../render3d/geoKit.ts';
 import { Frame, Lot, Style, frontRot, hash01, localSides } from '../render3d/buildings/kit.ts';
-import { BUILDING_BUILDERS } from '../render3d/buildings/registry.ts';
+import { sweepPicks } from './helpers/catalogDraw.ts';
 import {
   buildBondedWarehouse,
   buildDaylightFactory,
@@ -344,8 +344,7 @@ describe('AD5 round 5: industrial and port variety', () => {
   }, 60_000);
 
   it('registry routes factory / warehouse / workshop / granary / quay lots to the new designs part of the time', () => {
-    // Fingerprint each design by its triangle count on a fixed lot, then count which fingerprints the registry
-    // produces over many seeds. Every new design must appear, and the base design must survive somewhere too.
+    // Sweep a block of lots through the registry. Every new design must land on some, and the base design on others.
     const cases: { st: StructureType; district: VisualDistrict; era: number; style: Style; expect: [string, Builder][]; water?: boolean }[] = [
       { st: 'factory', district: 'mixed', era: 3, style: 'brick', expect: [['textileMill', buildTextileMill], ['daylightFactory', buildDaylightFactory]] },
       { st: 'warehouse', district: 'mixed', era: 4, style: 'brick', expect: [['distributionCentre', buildDistributionCentre]] },
@@ -355,21 +354,10 @@ describe('AD5 round 5: industrial and port variety', () => {
       { st: 'granary', district: 'mixed', era: 3, style: 'brick', expect: [['maltings', buildMaltings]] },
       { st: 'quay', district: 'port', era: 4, style: 'brick', expect: [['workingQuay', buildWorkingQuay]], water: true },
     ];
-    const tris = (r: Built): number => views(r, 'all').reduce((a, b) => a + b.pos.length / 9, 0);
     for (const c of cases) {
-      const seen = new Map<number, number>();
-      const want = new Map<string, number>();
-      for (let seed = 0; seed < 60; seed++) {
-        const o = c.water
-          ? { st: c.st, seed, tx: 5, ty: 6, era: c.era, style: c.style, district: c.district, tiles: waterTiles(0), water: [true, false, false, false] }
-          : { st: c.st, seed, tx: 4, ty: 5, era: c.era, style: c.style, district: c.district, tiles: streetTiles(false) };
-        const n = tris(build(BUILDING_BUILDERS[c.st as keyof typeof BUILDING_BUILDERS], o));
-        seen.set(n, (seen.get(n) ?? 0) + 1);
-        for (const [name, fn] of c.expect) if (tris(build(fn, o)) === n) want.set(name, (want.get(name) ?? 0) + 1);
-      }
-      for (const [name] of c.expect) expect(want.get(name) ?? 0, `${c.st}/${c.district}/era${c.era}: ${name} picked`).toBeGreaterThan(3);
-      const picked = [...want.values()].reduce((a, b) => a + b, 0);
-      expect(picked, `${c.st}/${c.district}/era${c.era}: base design kept too`).toBeLessThan(60);
+      const picks = sweepPicks(c.st, c.era, c.district, { style: c.style, water: c.water });
+      for (const [name, fn] of c.expect) expect(picks.get(fn) ?? 0, `${c.st}/${c.district}/era${c.era}: ${name} picked`).toBeGreaterThan(3);
+      expect(picks.get(null) ?? 0, `${c.st}/${c.district}/era${c.era}: base design kept too`).toBeGreaterThan(0);
     }
   }, 120_000);
 });

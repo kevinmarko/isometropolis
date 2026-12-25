@@ -2,7 +2,7 @@
  * The 700-design catalog wave: 20 files of 35 designs each (6 district themes, 9 RCI catalogs, 2 civic catalogs and
  * 3 real-world catalogs). Every design is built on 1x1..3x3 lots, powered and dark, and must stay inside its lot, emit
  * nothing when dark, glow when powered, keep its crown in the far LOD, stay under 12k triangles, have no degenerate
- * triangles or coplanar z-fighting, and differ from every other design in its file. The zoning pickers must reach
+ * triangles or coplanar z-fighting, and differ from every other design in its file. The catalog draw must reach
  * every new design somewhere on a 64x64 map. The Pride & 400 buildings wave (9 files adding up to 400 designs, plus the
  * gay bar looks) is held to the same rules, with its own count per file.
  *
@@ -17,12 +17,13 @@ import type { DistrictArchTheme, StructureType } from '../types.ts';
 import { findCoplanarOverlaps } from './helpers/render3dProbe.ts';
 import { COPLANAR_STRICT, coplanarHits } from './helpers/coplanarProbe.ts';
 import { WORLD_STYLE_BUILDERS, describeExplicitWorldStyleBuilding } from '../render3d/buildings/worldStyles.ts';
-import { RESIDENTIAL_EXPANSION_VARIANTS, selectResidentialExpansionEntry } from '../render3d/buildings/residentialExpansion.ts';
-import { COMMERCIAL_INDUSTRIAL_VARIANTS, selectCommercialIndustrialVariantEntry } from '../render3d/buildings/commercialIndustrialVariants.ts';
-import { CIVIC_STYLE_VARIANTS, selectCivicStyleEntry } from '../render3d/buildings/civicStyleCatalog.ts';
-import { REAL_WORLD_DESIGNS, selectRealWorldDesign } from '../render3d/buildings/realWorld/index.ts';
+import { RESIDENTIAL_EXPANSION_VARIANTS } from '../render3d/buildings/residentialExpansion.ts';
+import { COMMERCIAL_INDUSTRIAL_VARIANTS } from '../render3d/buildings/commercialIndustrialVariants.ts';
+import { CIVIC_STYLE_VARIANTS } from '../render3d/buildings/civicStyleCatalog.ts';
+import { REAL_WORLD_DESIGNS } from '../render3d/buildings/realWorld/index.ts';
 import { BUILDING_BUILDERS } from '../render3d/buildings/registry.ts';
 import { hash01 } from '../render3d/buildings/kit.ts';
+import { drawAt } from './helpers/catalogDraw.ts';
 import { HONG_KONG_ENTRIES } from '../render3d/buildings/world/hongKongBuildings.ts';
 import { CHICAGO_ENTRIES } from '../render3d/buildings/world/chicagoBuildings.ts';
 import { GULF_ENTRIES } from '../render3d/buildings/world/gulfBuildings.ts';
@@ -460,13 +461,11 @@ for (const group of ACTIVE) {
           for (const st of i.structures) {
             for (let y = 0; y < 64 && !reached.has(i.id); y++) {
               for (let x = 0; x < 64 && !reached.has(i.id); x++) {
-                const r = (salt: number) => hash01(x, y, salt);
                 const era = Math.max(i.minEra, Math.min(i.maxEra, 5));
-                let id: string | undefined;
-                if (group.kind === 'residential') id = selectResidentialExpansionEntry(st, x, y, era, 'mixed', 'auto_era', r)?.id;
-                else if (group.kind === 'comind') id = selectCommercialIndustrialVariantEntry(st, x, y, era, 2, 'mixed', 'auto_era', r)?.name;
-                else if (group.kind === 'civic') id = selectCivicStyleEntry(st, x, y, era, 'auto_era', r)?.id;
-                else id = selectRealWorldDesign(st, r, i.sizes[i.sizes.length - 1] ** 2, era, 'mixed', 'auto_era', x, y)?.id;
+                // real-world looks have footprint limits, so probe them on their largest lot
+                const side = group.kind === 'realworld' ? i.sizes[i.sizes.length - 1] : 1;
+                const look = drawAt(st, x * side, y * side, era, { w: side, h: side });
+                const id = items.find((o) => o.fn === look?.fn)?.id;
                 if (id && want.has(id)) reached.add(id);
               }
             }

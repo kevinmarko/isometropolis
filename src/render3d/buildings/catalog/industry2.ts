@@ -998,7 +998,8 @@ function buildRoundhouseDepot(lot: Lot): void {
   const { f, hu, hv, k, boarded } = c;
   const s = f.b.s;
   ground(c, '#8d8679');
-  const R1 = hu * 0.9, R0 = R1 * 0.54, cv = -hv * 0.94 + R1;
+  // the short side sizes the fan: from the long one, a 2x1 depot put the turntable on the next lot
+  const R1 = Math.min(hu, hv) * 0.9, R0 = R1 * 0.54, cv = -hv * 0.94 + R1;
   const seg = 7, da = Math.PI / seg, h = 0.12 * k;
   annulus(c, 0, cv, R0, R1, Math.PI, Math.PI * 2, seg, Y0, Y0 + h, Y0 + h + 0.055, '#b4563e', '#66717d');
   for (let i = 0; i < seg; i++) {

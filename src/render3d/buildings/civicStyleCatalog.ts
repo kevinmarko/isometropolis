@@ -28,15 +28,12 @@
  *   - Unified 2D stratified lattice slot allocation across both base AD6 and catalog styles.
  *   - Reserved random salt band: 561–579.
  */
-import type { DistrictArchTheme, StructureType, Tile } from '../../types.ts';
-import { effectiveDesignSeed } from '../../sim/designSeed.ts';
-import { seededXY } from './designSeed.ts';
-import type { BuildingRot } from '../../sim/stationAlignment.ts';
-import { hasAdjacentElevatedRoad, resolveStationElevationMode } from '../../sim/stationAlignment.ts';
+import type { DistrictArchTheme, StructureType } from '../../types.ts';
+import { hasAdjacentElevatedRoad } from '../../sim/stationAlignment.ts';
 import { rgb, shade, type RGB } from '../geoKit.ts';
 import { archFace } from './heroKit.ts';
 import { emitElevatedSkybridgeStubs, emitLotRailSegment } from './industrial.ts';
-import { blueLamps, hoop, isCivicVariantOverridden, ringBand } from './civicKit.ts';
+import { blueLamps, hoop, ringBand } from './civicKit.ts';
 import {
   BEACON,
   FLOOR_H,
@@ -69,7 +66,6 @@ import {
 import { dayGlassTint, WARM_LIT, COOL_LIT } from './world/shared.ts';
 import type { LotBuilder } from './registry.ts';
 import { isNightlifeVenue } from '../../sim/nightlife.ts';
-import { stratifiedIndex } from './spatialVariety.ts';
 import { CIVIC_SERVICES_CATALOG } from './catalog/civicServices.ts';
 import { CIVIC_SERVICES2_CATALOG } from './catalog/civicServices2.ts';
 import { CIVIC_CULTURE_TRANSIT_CATALOG } from './catalog/civicCultureTransit.ts';
@@ -2859,8 +2855,8 @@ export const CIVIC_STYLE_TYPES = new Set<StructureType>([
   'craft_market',
 ]);
 
-/** Types with two or three base designs of their own in the lattice; every other type here has one. */
-const BASE_SLOTS: Partial<Record<StructureType, number>> = { fire_station: 3, school: 2, hospital: 2, police_station: 2 };
+/** Types with two or three base designs of their own; `cityMix.ts` gives them that many shares of the draw. */
+export const CIVIC_BASE_SLOTS: Partial<Record<StructureType, number>> = { fire_station: 3, school: 2, hospital: 2, police_station: 2 };
 
 const BY_TYPE = new Map<StructureType, CivicStyleEntry[]>();
 for (const entry of CIVIC_STYLE_VARIANTS) {
@@ -2869,64 +2865,11 @@ for (const entry of CIVIC_STYLE_VARIANTS) {
   else BY_TYPE.set(entry.structure, [entry]);
 }
 
-/**
- * Selects a civic/transit architectural style entry (or null to keep the base AD6 design).
- * Uses unified 2D stratified lattice slot allocation across BOTH the base AD6 variants and
- * the 5 new catalog styles so neighboring tiles never cluster onto identical silhouettes.
- * Pure on `(st, tx, ty, era, theme, tiles, w, h, rot)` so renderer & Living Inspector stay 100% in sync.
- */
-export function selectCivicStyleEntry(
-  st: StructureType,
-  tx: number,
-  ty: number,
-  era: number,
-  theme: DistrictArchTheme,
-  r: (salt: number) => number,
-  tiles?: Tile[][],
-  w = 1,
-  h = 1,
-  rot: BuildingRot = 0,
-  designSeed = 0
-): CivicStyleEntry | null {
-  void r;
-  if (isCivicVariantOverridden()) return null;
+/** The civic, transit and night-venue designs that fit a lot (`cityMix.ts` draws one). */
+export function fittingCivicStyles(st: StructureType, era: number, theme: DistrictArchTheme): CivicStyleEntry[] {
   // No painted district theme has night venues of its own, so there they keep varying instead of all sharing one look.
-  if (theme !== 'auto_era' && !isNightlifeVenue(st)) return null;
-  const all = BY_TYPE.get(st);
-  if (!all) return null;
-  // Elevated/dual-mode train stations always probe the real (tx, ty) tile so rerolling never breaks elevated rail alignment
-  if (st === 'train_station' && tiles && resolveStationElevationMode(tiles, tx, ty, w, h, rot) !== 'ground') {
-    return null;
-  }
-  const fits = all.filter((e) => era >= e.minEra && era <= (e.maxEra ?? 5));
-  if (!fits.length) return null;
-  // Unified 2D lattice slot allocation: base AD6 designs occupy slots [0 .. baseSlots - 1],
-  // and catalog styles occupy slots [baseSlots .. totalSlots - 1] in the same stratified lattice.
-  const baseSlots = BASE_SLOTS[st] ?? 1;
-  const totalSlots = fits.length + baseSlots;
-  const salt = 562 + st.length * 13 + st.charCodeAt(0) * 7;
-  const [dx, dy] = seededXY(tx, ty, designSeed, w, h);
-  const slot = stratifiedIndex(dx, dy, totalSlots, salt);
-  if (slot < baseSlots) return null;
-  return fits[slot - baseSlots];
-}
-
-/** Registry AD5_R8_PICKERS hook for civic & train station architectural variety. */
-export function pickCivicStyleVariant(st: StructureType, lot: Lot): LotBuilder | null {
-  const entry = selectCivicStyleEntry(
-    st,
-    lot.tx,
-    lot.ty,
-    lot.era,
-    lot.theme ?? 'auto_era',
-    lot.r,
-    lot.tiles,
-    lot.w,
-    lot.h,
-    (lot.f?.rot ?? 0) as BuildingRot,
-    effectiveDesignSeed(lot.t)
-  );
-  return entry ? entry.fn : null;
+  if (theme !== 'auto_era' && !isNightlifeVenue(st)) return [];
+  return (BY_TYPE.get(st) ?? []).filter((e) => era >= e.minEra && era <= (e.maxEra ?? 5));
 }
 
 export function civicStyleSeedSalt(tx: number, ty: number): number {

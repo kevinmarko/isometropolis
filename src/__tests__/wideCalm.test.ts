@@ -6,7 +6,8 @@
  *  - lane-marking dashes are 0.016-0.024 wide (~0.3 px) on a ~3 px pitch (sub-pixel flicker).
  * `wideCalm` damps each at its source (low-frequency grouping / area colour / near-only), with `wideCalm: false` = today.
  */
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
+import { setBaseDesignsOnly } from '../render3d/buildings/designSeed.ts';
 import { TerrainMeshCache } from '../render/terrainMesh.ts';
 import { CHUNK } from '../render3d/coords3d.ts';
 import { GeoBatch } from '../render3d/geoKit.ts';
@@ -141,6 +142,9 @@ describe('wideCalm on the showcase city', () => {
       }
     }
     expect(cx).toBeGreaterThanOrEqual(0);
+    // measured on the base buildings, whose windows go through the kit's far bands; many catalog designs add their own
+    setBaseDesignsOnly(true);
+    onTestFinished(() => setBaseDesignsOnly(false));
     const run = (ab: PerfAB | undefined) => build(cx, cy, (c) => buildBuildingsChunk(c), ab).batches;
     const off = run(OFF), on = run(undefined);
     for (const k of ['solid', 'emissive', 'glass', 'metal'] as const) {

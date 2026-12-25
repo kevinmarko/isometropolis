@@ -265,11 +265,14 @@ describe('hints the player can follow', () => {
    * only goes on some lots, so a test has to look for one.
    */
   function spotDrawing(w: WorldState, st: StructureType, label: string | null, age: number, size = 1): Coord {
-    for (let y = 24; y < 64; y += 3) {
-      for (let x = 24; x < 64; x += 3) {
-        if (w.tiles[y][x].structure !== 'none') continue;
-        const d = describeLotDesign(st, w.tiles, x, y, size, size, tileStyleEra(age, x, y), 1, 'auto_era', 0);
-        if ((d?.label ?? null) === label) return { x, y };
+    // every third tile first; then every tile, since a draw over a pool of three repeats every third tile
+    for (const step of [3, 1]) {
+      for (let y = 24; y < 64; y += step) {
+        for (let x = 24; x < 64; x += step) {
+          if (w.tiles[y][x].structure !== 'none') continue;
+          const d = describeLotDesign(st, w.tiles, x, y, size, size, tileStyleEra(age, x, y), 1, 'auto_era', 0);
+          if ((d?.label ?? null) === label) return { x, y };
+        }
       }
     }
     throw new Error(`no spot draws ${st} as ${label} in age ${age}`);

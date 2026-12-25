@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { WorldState } from '../sim/engine.ts';
 import { createShowcaseMetropolis } from '../sim/showcaseCity.ts';
 import { STRUCTURE_DEFS, getFixedMultiTileDims } from '../sim/constants.ts';
@@ -14,6 +14,7 @@ import { getRoadDeckHeightAt } from '../render3d/roads/splines.ts';
 import type { ChunkBuildContext } from '../render3d/chunkTypes.ts';
 import { resolveRideLotFrame, lotLocalToWorld } from '../render3d/buildings/ridePaths.ts';
 import { stratifiedIndex } from '../render3d/buildings/spatialVariety.ts';
+import { setBaseDesignsOnly } from '../render3d/buildings/designSeed.ts';
 import {
   KineticInfra3D,
   drawbridgeKinematics,
@@ -927,6 +928,9 @@ describe('KineticInfra3D published drawbridge lift phase', () => {
 
 describe('KineticInfra3D animated fountains', () => {
   it('animates fountains across parks, civic, landmarks & casinos, turns off unpowered/boarded & snowy winter', () => {
+    // the fountains belong to the base designs; a catalog look on the same lot has no basin to fill
+    setBaseDesignsOnly(true);
+    onTestFinished(() => setBaseDesignsOnly(false));
     const world = createEmptyWorld();
     const parkSq = placeStruct(world, 20, 20, 'park', { parkStyle: 'town_square' });
     // Classic park with variant === 0 fountain
@@ -979,6 +983,22 @@ describe('KineticInfra3D animated fountains', () => {
     expect(ripplePool.visible).toBe(false);
 
     kin.dispose();
+  });
+
+  it('puts no base fountain in front of a museum that draws a catalog look', () => {
+    const count = (): number => {
+      const world = createEmptyWorld();
+      placeStruct(world, 32, 20, 'art_museum');
+      const kin = new KineticInfra3D(new THREE.Group());
+      kin.update(world, 0.016, 1.0, 0.8, 32, 20, 60, makeMockEmitter().emitter);
+      const n = kin.getActiveCounts().fountains;
+      kin.dispose();
+      return n;
+    };
+    expect(count()).toBe(0); // this lot draws a catalog museum
+    setBaseDesignsOnly(true);
+    onTestFinished(() => setBaseDesignsOnly(false));
+    expect(count()).toBe(2); // the base museum on the same lot keeps both
   });
 
   it('skips central crown on 2x2 town_square statue fountain and raises ripples above water disk', () => {

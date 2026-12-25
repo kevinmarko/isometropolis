@@ -67,7 +67,10 @@ const BUDGET: Record<BudgetLayer, { near: number; far: number }> = {
   emissive: { near: 72_000, far: 38_000 },
   // Raised from 6k/5k after expanding all 8 architectural styles (classic brick_art_deco & classical_mediterranean
   // showcase districts now route unified gridded window panes into `f.b.g` Fresnel glass; measured 14.7k near / 6.0k far).
-  glass: { near: 20_000, far: 9_000 },
+  // Raised from 20k/9k when the catalogs began to fill the city (building mix, 2026-12-24): their designs carry far
+  // more window glass than the base buildings. Measured 42.8k near / 15.1k far (16.9k / 7.8k before), with the
+  // whole-scene total unchanged (3.82M before, 3.84M after).
+  glass: { near: 55_000, far: 20_000 },
   metal: { near: 70_000, far: 41_000 },
   water: { near: 280_000, far: 140_000 },
   trees: { near: 3_250_000, far: 535_000 },

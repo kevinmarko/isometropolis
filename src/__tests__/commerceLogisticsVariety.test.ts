@@ -13,7 +13,7 @@ import { describe, expect, it } from 'vitest';
 import type { StructureType, Tile } from '../types.ts';
 import { GeoBatch, rgb } from '../render3d/geoKit.ts';
 import { Frame, Lot, Style, frontRot, hash01, localSides } from '../render3d/buildings/kit.ts';
-import { BUILDING_BUILDERS, DISTRICT_FREE_TYPES, districtVariant } from '../render3d/buildings/registry.ts';
+import { BUILDING_BUILDERS, DISTRICT_FREE_TYPES, districtVariant, pickVariant, type M2BuildingStructureType } from '../render3d/buildings/registry.ts';
 import { buildBrickBourse, buildDriveUpBank, buildJewelBoxBank, buildPalazzoBank, buildTradingPavilion } from '../render3d/buildings/commerceVariants.ts';
 import { buildCrossDock, buildDecoGarage, buildDropOffCentre, buildGoodsShed, buildParkAndRide, buildScrapYard } from '../render3d/buildings/logisticsVariants.ts';
 import type { VisualDistrict } from '../render3d/buildings/districtStyle.ts';
@@ -468,9 +468,9 @@ describe('AD5 round 7: commerce and logistics variety', () => {
     expect(bankDiffers, 'bank picks depend on the district').toBeGreaterThan(10);
   });
 
-  it('registry routes round 7 lots to the new designs part of the time, and keeps the base design too', () => {
-    // Fingerprint each design by its triangle count on a fixed lot, then count which fingerprints the registry
-    // produces over many seeds. Every expected design must appear, and the base design must survive.
+  it('registry routes round 7 lots to the new designs on some lots, and keeps the base design too', () => {
+    // Each design has about the same odds as any one catalog design (cityMix.ts), so count over many lots: every
+    // expected design must appear somewhere, and so must the base design.
     const cases: { st: StructureType; district: VisualDistrict; era: number; expect: [string, Builder][]; w?: number }[] = [
       { st: 'bank', district: 'mixed', era: 2, expect: [['palazzoBank', buildPalazzoBank]] },
       { st: 'bank', district: 'mixed', era: 3, expect: [['palazzoBank', buildPalazzoBank], ['jewelBoxBank', buildJewelBoxBank]] },
@@ -487,18 +487,20 @@ describe('AD5 round 7: commerce and logistics variety', () => {
       { st: 'parking_garage', district: 'mixed', era: 4, expect: [['decoGarage', buildDecoGarage], ['parkAndRide', buildParkAndRide]] },
       { st: 'parking_garage', district: 'mixed', era: 5, expect: [['parkAndRide', buildParkAndRide]] },
     ];
-    const SEEDS = 80;
+    const wide: Tile[][] = Array.from({ length: 64 }, (_, y) => Array.from({ length: 64 }, (_, x) => ({ x, y, structure: 'none', zone: 'none', level: 1, multiTileOrigin: null }) as unknown as Tile));
     for (const c of cases) {
-      const want = new Map<string, number>();
-      for (let seed = 0; seed < SEEDS; seed++) {
-        const o = { st: c.st, seed, tx: 4, ty: 5, w: c.w ?? 1, h: 1, era: c.era, district: c.district, tiles: streetTiles(false) };
-        const n = tris(build(BUILDING_BUILDERS[c.st as keyof typeof BUILDING_BUILDERS], o));
-        for (const [name, fn] of c.expect) if (tris(build(fn, o)) === n) want.set(name, (want.get(name) ?? 0) + 1);
+      const count = new Map<string, number>();
+      for (let i = 0; i < 1600; i++) {
+        let lot: Lot | undefined;
+        build((l) => { lot = l; }, { st: c.st, seed: 0, tx: 2 + (i % 40) , ty: 2 + Math.floor(i / 40), w: c.w ?? 1, h: 1, era: c.era, district: c.district, tiles: wide });
+        const picked = pickVariant(c.st as M2BuildingStructureType, lot!, c.district);
+        const name = picked === null ? 'base' : (c.expect.find(([, fn]) => fn === picked)?.[0] ?? 'catalog');
+        count.set(name, (count.get(name) ?? 0) + 1);
       }
-      for (const [name] of c.expect) expect(want.get(name) ?? 0, `${c.st}/${c.district}/era${c.era}: ${name} picked`).toBeGreaterThan(3);
-      const picked = [...want.values()].reduce((a, b) => a + b, 0);
-      expect(picked, `${c.st}/${c.district}/era${c.era}: base design kept too`).toBeLessThan(SEEDS * 0.75);
+      for (const [name] of c.expect) expect(count.get(name) ?? 0, `${c.st}/${c.district}/era${c.era}: ${name} picked`).toBeGreaterThan(0);
+      expect(count.get('base') ?? 0, `${c.st}/${c.district}/era${c.era}: base design kept too`).toBeGreaterThan(0);
     }
+    const SEEDS = 80;
     // the guards: no jewel box in the financial district, no drive-up bank in the old town
     for (let seed = 0; seed < SEEDS; seed++) {
       for (const [district, era, fn, name] of [['financial', 4, buildJewelBoxBank, 'jewelBox'], ['oldtown', 5, buildDriveUpBank, 'driveUp']] as [VisualDistrict, number, Builder, string][]) {
