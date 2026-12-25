@@ -8,7 +8,8 @@
 import type { Coord, DistrictArchTheme, StructureType, Tile } from '../../types.ts';
 import { tileStyleEra } from '../../render/styleEra.ts';
 import { effectiveDesignSeed, MAX_DESIGN_SEED } from '../../sim/designSeed.ts';
-import { getMultiTileSize, getStructureZoneCategory, isMultiTilePrimary } from '../../sim/constants.ts';
+import { getMultiTileSize, getStructureZoneCategory, isMultiTilePrimary, STRUCTURE_DEFS } from '../../sim/constants.ts';
+import { isNightlifeVenue } from '../../sim/nightlife.ts';
 import { CIVIC_STYLE_TYPES, CIVIC_STYLE_VARIANTS } from './civicStyleCatalog.ts';
 import { COMMERCIAL_EXPANSION_VARIANTS } from './commercialExpansion.ts';
 import { COMMERCIAL_INDUSTRIAL_VARIANTS } from './commercialIndustrialVariants.ts';
@@ -18,7 +19,7 @@ import { RESIDENTIAL_EXPANSION_VARIANTS } from './residentialExpansion.ts';
 import { describeCivicWaterfrontBuilding, describeRciExpansionBuilding, describeRealWorldBuilding } from './registry.ts';
 import { WORLD_STYLE_BUILDERS, describeExplicitWorldStyleBuilding } from './worldStyles.ts';
 
-export type DesignGroup = 'Real-world landmarks' | 'Homes & housing' | 'Shops & offices' | 'Industry & works' | 'City styles' | 'Civic & transit';
+export type DesignGroup = 'Real-world landmarks' | 'Homes & housing' | 'Shops & offices' | 'Industry & works' | 'City styles' | 'Civic & transit' | 'Nightlife & lofts';
 
 export interface DesignEntry {
   /** The name the Inspector shows; the catalog is keyed by it. */
@@ -28,7 +29,33 @@ export interface DesignEntry {
   group: DesignGroup;
   structures: readonly StructureType[];
   minEra: number;
+  /** The last style era (1..5) that takes this look; newer buildings no longer do. */
+  maxEra?: number;
+  /** City styles only: drawn inside a district set to this style. */
+  theme?: DistrictArchTheme;
+  /** Smallest lot (w * h tiles) that takes this look. */
+  minArea?: number;
 }
+
+/** Buildings with one look of their own (the building packs): each card is named after the building. */
+const PACK_BUILDINGS: readonly { detail: string; group: DesignGroup; structures: readonly StructureType[] }[] = [
+  { detail: 'Healthcare & emergency', group: 'Civic & transit', structures: ['neighborhood_clinic', 'medical_research_center', 'emergency_ops_center', 'fire_aviation_base', 'police_hq'] },
+  { detail: 'Alpine & winter', group: 'Civic & transit', structures: ['ski_resort', 'thermal_spa', 'hilltop_observatory'] },
+  { detail: 'Media, diplomacy & expo', group: 'Civic & transit', structures: ['broadcast_tower', 'embassy', 'convention_center'] },
+  { detail: 'Countryside food', group: 'Industry & works', structures: ['vineyard', 'orchard', 'fishery_cannery', 'vertical_farm'] },
+  { detail: 'Coast & power', group: 'Industry & works', structures: ['desalination_plant', 'tidal_surge_barrier', 'fusion_reactor'] },
+  { detail: 'Everyday culture', group: 'Civic & transit', structures: ['cinema', 'aquatics_center', 'public_bathhouse', 'botanical_conservatory'] },
+  { detail: 'Camps & resorts', group: 'Civic & transit', structures: ['naturist_camp'] },
+];
+const ONE_LOOK: ReadonlySet<StructureType> = new Set(PACK_BUILDINGS.flatMap((p) => p.structures));
+
+/** City styles whose listed building never draws them: the lots that really do (by builder name). */
+const DRAWN_ON: Readonly<Record<string, readonly StructureType[]>> = {
+  medCycladicHouse: ['market', 'tavern'],
+};
+
+/** Creative-quarter types that share the civic style pool but are not civic buildings. */
+const LOFT_TYPES: ReadonlySet<StructureType> = new Set<StructureType>(['loft_apartments', 'gallery_loft', 'craft_market']);
 
 let cached: DesignEntry[] | null = null;
 
@@ -40,10 +67,10 @@ export function buildDesignCatalog(): readonly DesignEntry[] {
     if (e.label && !out.has(e.label)) out.set(e.label, e);
   };
   for (const d of REAL_WORLD_DESIGNS) {
-    add({ label: d.label, detail: `after ${d.inspiredBy}`, group: 'Real-world landmarks', structures: [d.structure], minEra: d.minEra });
+    add({ label: d.label, detail: `after ${d.inspiredBy}`, group: 'Real-world landmarks', structures: [d.structure], minEra: d.minEra, maxEra: d.maxEra, minArea: d.minArea });
   }
   for (const e of RESIDENTIAL_EXPANSION_VARIANTS) {
-    add({ label: e.label, detail: e.style, group: 'Homes & housing', structures: e.structures, minEra: e.minEra });
+    add({ label: e.label, detail: e.style, group: 'Homes & housing', structures: e.structures, minEra: e.minEra, maxEra: e.maxEra });
   }
   const comInd = (arr: readonly { name: string; label?: string; style?: string; structures: readonly StructureType[]; minEra: number }[], industrial: boolean | 'auto'): void => {
     for (const e of arr) {
@@ -60,13 +87,45 @@ export function buildDesignCatalog(): readonly DesignEntry[] {
   comInd(COMMERCIAL_EXPANSION_VARIANTS, false);
   comInd(INDUSTRIAL_EXPANSION_VARIANTS, true);
   for (const w of WORLD_STYLE_BUILDERS) {
-    add({ label: w.label, detail: w.city, group: 'City styles', structures: [w.st], minEra: 1 });
+    add({ label: w.label, detail: w.city, group: 'City styles', structures: DRAWN_ON[w.name] ?? [w.st], minEra: 1, theme: w.theme });
   }
   for (const c of CIVIC_STYLE_VARIANTS) {
-    add({ label: c.label, detail: c.style, group: 'Civic & transit', structures: [c.structure], minEra: c.minEra });
+    add({ label: c.label, detail: c.style, group: isNightlifeVenue(c.structure) || LOFT_TYPES.has(c.structure) ? 'Nightlife & lofts' : 'Civic & transit', structures: [c.structure], minEra: c.minEra, maxEra: c.maxEra });
+  }
+  for (const p of PACK_BUILDINGS) {
+    for (const st of p.structures) add({ label: STRUCTURE_DEFS[st].label, detail: p.detail, group: p.group, structures: [st], minEra: 1 });
   }
   cached = [...out.values()];
   return cached;
+}
+
+export type LotNeed = 'any' | 'big' | 'level3';
+const lotNeeds = new Map<string, LotNeed>();
+
+/**
+ * Whether a plain new building can take this look. Some city-style towers are only drawn on tall ones: a lot of 2x2 or
+ * more, or a building grown to level 3. Asked of the describer itself, once per design.
+ */
+export function lotNeededFor(entry: DesignEntry): LotNeed {
+  if ((entry.minArea ?? 1) >= 4) return 'big';
+  const theme = entry.theme;
+  if (!theme) return 'any';
+  let need = lotNeeds.get(entry.label);
+  if (!need) {
+    const drawn = (size: number): boolean => {
+      for (let y = 0; y < 30; y++) {
+        for (let x = 0; x < 30; x++) {
+          for (const st of entry.structures) {
+            if (describeExplicitWorldStyleBuilding(st, x, y, size, size, 1, theme, 0)?.label === entry.label) return true;
+          }
+        }
+      }
+      return false;
+    };
+    need = drawn(1) ? 'any' : drawn(2) ? 'big' : 'level3';
+    lotNeeds.set(entry.label, need);
+  }
+  return need;
 }
 
 export interface LotDesign {
@@ -179,10 +238,12 @@ export function scanSeenDesignCoords(
       const sz = getMultiTileSize(t);
       const era = tileStyleEra(t.structureEra || fallbackEra || 1, x, y);
       const d = describeLotDesign(t.structure, tiles, x, y, sz.w, sz.h, era, t.level, archThemeOf(t.districtId), effectiveDesignSeed(t));
-      if (d) {
-        const list = seen.get(d.label);
+      // the describers say nothing about a building with one look of its own: its card carries the building's name
+      const label = d?.label ?? (ONE_LOOK.has(t.structure) ? STRUCTURE_DEFS[t.structure].label : null);
+      if (label) {
+        const list = seen.get(label);
         if (list) list.push({ x, y });
-        else seen.set(d.label, [{ x, y }]);
+        else seen.set(label, [{ x, y }]);
       }
     }
   }

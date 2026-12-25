@@ -23,6 +23,7 @@ import {
   type VictoryRecord,
   type WeatherCell,
 } from '../types.ts';
+import { cemeteryKeepReason, cemeteryLotCapacity, clearCemeteryRecords } from './deathcare.ts';
 
 /** Tile fields the city evaluation derives from the rest; never part of an edit diff. */
 const DERIVED_TILE_KEYS: ReadonlySet<string> = new Set([
@@ -48,6 +49,8 @@ const DERIVED_TILE_KEYS: ReadonlySet<string> = new Set([
   'bottleneckDelaySec',
   'parkingOccupancyPct',
   'stockout',
+  // Not derived, but no edit owns it either: a design being tried on must never come back through undo or redo.
+  'previewSeed',
   // [feat-hydro-dam] Derived from placed hydro_dam structures via recomputeAllHydroReservoirs
   'reservoirDepth',
   'reservoirWaterY',
@@ -67,6 +70,20 @@ const DERIVED_TRANSIT_LINE_KEYS: ReadonlySet<string> = new Set([
   'isTransferHub',
 ]);
 
+/** Aerial line values the city evaluation works out again every pass; no edit owns them. */
+const DERIVED_AERIAL_LINE_KEYS: ReadonlySet<string> = new Set([
+  'riders',
+  'dailyTourists',
+  'headwayMin',
+  'peakLoadPct',
+  'overcrowded',
+  'fareRevenue',
+  'operatingCost',
+  'windHold',
+  'destinationScore',
+  'destinationNames',
+]);
+
 /** Civ stockpiles an edit spends or refunds; undo hands back the difference, not the old total. */
 const CIV_STOCK_KEYS = ['gold', 'stone', 'wood', 'food'] as const;
 /** Civ fields an edit can modify (town hall seats, rally banner, muster stance, archaeology, pioneers, lore, avatar). */
@@ -79,6 +96,7 @@ const CIV_STATE_KEYS = [
   'residents',
   'knowledge',
   'avatarUnitId',
+  'miracleReadyTick',
 ] as const;
 
 type CivStockKey = (typeof CIV_STOCK_KEYS)[number];
@@ -384,6 +402,18 @@ function stripDerivedTransitLine(line: TransitLine): Record<string, unknown> {
   return out;
 }
 
+/** The aerial line fields that differ between two copies, leaving out what the evaluation works out. */
+function changedAerialLineKeys(a: AerialTransitLine, b: AerialTransitLine): string[] {
+  const from = a as unknown as Record<string, unknown>;
+  const to = b as unknown as Record<string, unknown>;
+  const keys = new Set([...Object.keys(from), ...Object.keys(to)]);
+  return [...keys].filter((k) => !DERIVED_AERIAL_LINE_KEYS.has(k) && !sameValue(from[k], to[k]));
+}
+
+function sameAerialLineStructural(a: AerialTransitLine, b: AerialTransitLine): boolean {
+  return changedAerialLineKeys(a, b).length === 0;
+}
+
 function sameTransitLineStructural(a: TransitLine, b: TransitLine): boolean {
   return sameValue(stripDerivedTransitLine(a), stripDerivedTransitLine(b));
 }
@@ -497,13 +527,9 @@ function applyArchaeologyPatch(
       }
     }
     for (const u of artDiff.updated) {
+      // A relic traded away since the edit is not the civ's to change: putting it back would make two of it.
       const idx = civ.archaeology.artifacts.findIndex((a) => a.id === u.id);
-      const target = deepClone(side === 'before' ? u.before : u.after);
-      if (idx >= 0) {
-        civ.archaeology.artifacts[idx] = target;
-      } else {
-        civ.archaeology.artifacts.push(target);
-      }
+      if (idx >= 0) civ.archaeology.artifacts[idx] = deepClone(side === 'before' ? u.before : u.after);
     }
   }
 
@@ -700,7 +726,7 @@ export function diffSinceCapture(world: EditHistoryWorld, cap: EditCapture): Edi
   const transitLines = diffById(cap.transitLines, world.transitLines, sameTransitLineStructural);
   const aerialLines =
     cap.aerialLines !== undefined && world.aerialLines !== undefined
-      ? diffById(cap.aerialLines, world.aerialLines, sameValue)
+      ? diffById(cap.aerialLines, world.aerialLines, sameAerialLineStructural)
       : undefined;
 
   const unitsAdded: UnitAgent[] = [];
@@ -779,6 +805,51 @@ export function isEmptyPatch(p: EditPatch): boolean {
   );
 }
 
+/** Why writing these fields onto a cemetery as it stands now would lose its burials or its park, or null. */
+function cemeteryLossReason(tiles: Tile[][], t: Tile, vals: Record<string, unknown>): string | null {
+  const replaced =
+    ('structure' in vals && vals.structure !== 'cemetery') ||
+    ('multiTileOrigin' in vals && !sameValue(vals.multiTileOrigin, t.multiTileOrigin)) ||
+    ('cemeteryUsed' in vals && Number(vals.cemeteryUsed ?? 0) < (t.cemeteryUsed ?? 0));
+  if (replaced) {
+    const kept = cemeteryKeepReason(tiles, t);
+    // Consecrating would not free an Undo or Redo step, so only the move is worth suggesting here.
+    return kept?.startsWith('This cemetery') ? 'This cemetery holds burials. Move them to a Crematorium (Age III) first.' : kept;
+  }
+  if (typeof vals.level === 'number' && (t.cemeteryUsed ?? 0) > cemeteryLotCapacity({ level: vals.level as Tile['level'] })) {
+    return 'This cemetery holds more burials than the smaller one could take.';
+  }
+  return null;
+}
+
+/**
+ * Why Undo (`'before'`) or Redo (`'after'`) of this edit must not happen, or null when it is safe. The world has moved
+ * on since the edit was made: a cemetery may have filled up, and a relic may have been traded to another civ, which
+ * writing the old values would destroy or hand out twice.
+ */
+export function editPatchRefusal(world: EditHistoryWorld, p: EditPatch, side: 'before' | 'after'): string | null {
+  for (const ch of p.tiles) {
+    const t = world.tiles[ch.y]?.[ch.x];
+    if (t?.structure !== 'cemetery') continue;
+    const reason = cemeteryLossReason(world.tiles, t, side === 'before' ? ch.before : ch.after);
+    if (reason) return reason;
+  }
+  for (const s of p.civState) {
+    if (s.key !== 'archaeology') continue;
+    const was = (side === 'before' ? s.after : s.before) as CurationState | null | undefined;
+    const will = (side === 'before' ? s.before : s.after) as CurationState | null | undefined;
+    const diff = diffById<ArchaeologicalArtifact>(was?.artifacts ?? [], will?.artifacts ?? [], sameValue);
+    // Relics this step would take back or bring back. One that another civ holds now has been traded away.
+    for (const relic of [...(diff?.removed ?? []), ...(diff?.added ?? [])]) {
+      const holder = world.civs.find(
+        (c) => c.id !== s.civId && c.archaeology?.artifacts.some((a) => a.id === relic.id)
+      );
+      if (holder) return `${relic.name} has since been traded to ${holder.name}.`;
+    }
+  }
+  return null;
+}
+
 /**
  * Write one side of a patch into the world: `'before'` undoes the edit, `'after'` redoes it. Only what the edit
  * changed is written; Faith and stock move by the amount the edit spent, so income earned since is kept.
@@ -795,6 +866,8 @@ export function applyEditPatch(world: EditHistoryWorld, p: EditPatch, side: 'bef
       // An unset flag comes back as false, the shape a loaded tile has.
       t[k] = v === undefined && typeof other[k] === 'boolean' ? false : deepClone(v);
     }
+    // Records written after the edit (a transfer emptying the plots) are not in the patch: they go with the cemetery.
+    if ('structure' in vals && vals.structure !== 'cemetery') clearCemeteryRecords(t as unknown as Tile);
   }
   if (p.faithDelta !== 0) {
     const ceiling = Math.max(world.faith, world.maxFaith + FAITH_OVERFLOW_MAX);
@@ -826,7 +899,7 @@ export function applyEditPatch(world: EditHistoryWorld, p: EditPatch, side: 'bef
     }
     const v = deepClone(side === 'before' ? s.before : s.after);
     (civ as unknown as Record<string, unknown>)[s.key] =
-      v === null && (s.key === 'militaryStance' || s.key === 'cities') ? undefined : v;
+      v === null && (s.key === 'militaryStance' || s.key === 'cities' || s.key === 'miracleReadyTick') ? undefined : v;
     if (s.key === 'cities' && !Array.isArray(civ.cities)) civ.cities = [];
   }
 
@@ -880,10 +953,16 @@ export function applyEditPatch(world: EditHistoryWorld, p: EditPatch, side: 'bef
     }
   }
 
+  // Cabins, names, colours and fares are changed in City Hall without an undo step, so a step only ever writes what it
+  // changed itself, and remembers a line it takes away as that line is now.
   if (p.aerialLines && world.aerialLines) {
     const drop = side === 'before' ? p.aerialLines.added : p.aerialLines.removed;
     const bring = side === 'before' ? p.aerialLines.removed : p.aerialLines.added;
     if (drop.length > 0) {
+      for (let i = 0; i < drop.length; i++) {
+        const live = world.aerialLines.find((l) => l.id === drop[i].id);
+        if (live) drop[i] = deepClone(live);
+      }
       const dropIds = new Set(drop.map((l) => l.id));
       world.aerialLines = world.aerialLines.filter((l) => !dropIds.has(l.id));
     }
@@ -894,9 +973,13 @@ export function applyEditPatch(world: EditHistoryWorld, p: EditPatch, side: 'bef
       }
     }
     for (const u of p.aerialLines.updated) {
-      const idx = world.aerialLines.findIndex((l) => l.id === u.id);
-      if (idx >= 0) {
-        world.aerialLines[idx] = deepClone(side === 'before' ? u.before : u.after);
+      const existing = world.aerialLines.find((l) => l.id === u.id);
+      if (!existing) continue;
+      const target = (side === 'before' ? u.before : u.after) as unknown as Record<string, unknown>;
+      const dst = existing as unknown as Record<string, unknown>;
+      for (const k of changedAerialLineKeys(u.before, u.after)) {
+        if (target[k] === undefined) delete dst[k];
+        else dst[k] = deepClone(target[k]);
       }
     }
   }

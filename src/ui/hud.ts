@@ -15,6 +15,7 @@ import {
 import { getCompassHeadingLabel } from '../render/isoMath.ts';
 import { formatChipRate, formatPopGrowth } from './rateText.ts';
 import { canInspectRoutesOnTile, computeRouteQueryLinks, renderRouteViewHtml } from '../render/routeQuery.ts';
+import type { RouteQueryPanel } from './routeQueryPanel.ts';
 import { getLatestCitySystemsReport, getRushHourPhase, jobsProvidedBy } from '../sim/citySystems.ts';
 import {
   BRIDGE_KIND_DEFS,
@@ -84,11 +85,15 @@ import {
   getMegaWonderUnlockStatus,
   isMegaWonder,
   type MegaWonderId,
+  miracleFaithCost,
+  miracleCooldownMessage,
+  miracleRechargeRemaining,
 } from '../sim/pantheon.ts';
 import { getNightModifiers, getSeasonalModifiers } from '../sim/seasons.ts';
 import { formatGameDate } from '../sim/calendar.ts';
+import { aerialLinesAtStation } from '../sim/aerialTransit.ts';
 import { SCENARIO_DEFS, scenarioTimeLeftLabel } from '../sim/scenarios.ts';
-import { DISASTER_DEFS } from '../sim/telegraphedDisasters.ts';
+import { DISASTER_DEFS, hurricaneExposure, hurricaneExposureText } from '../sim/telegraphedDisasters.ts';
 import { getSeaLevelSurgeProfile } from '../sim/seaLevel.ts';
 import { REGIONAL_MEGAPROJECT_DEFS } from '../sim/regionalMegaprojects.ts';
 import type { DraftPlanEvaluation } from '../sim/draftPlan.ts';
@@ -106,26 +111,28 @@ import {
   powerSourceCapacityMw,
 } from '../sim/utilities/power.ts';
 import { renderTrendsPanel, trendsKey } from './chronicleDashboard.ts';
-import { paintTimelapseCanvas, renderTimelapsePanelHtml, timelapseKey } from './timelapseView.ts';
+import { TimelapsePlayer } from './timelapsePlayer.ts';
 import { cemeteryLotCapacity, hasDeathcareRoadAccess } from '../sim/deathcare.ts';
-import { hasShelterUtilityAccess, shelterLotCapacity } from '../sim/homelessness.ts';
+import { hasShelterUtilityAccess, homelessnessRemedy, shelterLotCapacity } from '../sim/homelessness.ts';
 import { getDepartmentBudgetMult } from '../sim/constants.ts';
 import { citizenFeedKey, renderCitizenFeedHtml } from './citizenFeedView.ts';
 import { generateCitizenFeed } from '../sim/citizenFeed.ts';
 import { isCoastalLowlandTile, isTileProtectedFromSeaLevel } from '../sim/seaLevel.ts';
 import { isCrisisEnabled } from '../sim/crisisSettings.ts';
 import {
-  SMART_CATEGORIES,
   getSmartCategoryForTool,
   getToolMinEra,
   recommendSmartToolForTile,
-  searchTools,
 } from '../sim/smartTools.ts';
+import { ToolPalette, isPaletteBlockedByScreen } from './toolPalette.ts';
+import { toolCostForState } from './toolCost.ts';
+import { browserStorage } from './blueprintPanel.ts';
+import { readRecentTools } from './recentTools.ts';
 import { getEffectiveMilitaryStance } from '../sim/units.ts';
 import { isCoalMineToolVisible, isOilToolVisible, isWorkingRefinery } from '../sim/mineSites.ts';
 import { coalChipView, coalInspectorText, coalStockKey, displayedGoldRate, goldLedgerHtml, goldRateTooltip } from './coalDisplay.ts';
 import { oilChipView, oilInspectorText, oilStockKey, refineryInspectorText } from './oilDisplay.ts';
-import { dockInspectorText, foodChipTitle, foodNetWithSources, lodgeInspectorText, shoalInspectorText } from './fishGameDisplay.ts';
+import { dockInspectorText, foodChipTitle, foodNetWithSources, foodStoresFull, lodgeInspectorText, shoalInspectorText } from './fishGameDisplay.ts';
 import { docksNearShoals, nearestFinishedDock, nearestShoalDistance } from '../sim/fishing.ts';
 import { HUNT_RANGE, deerNear, habitatCount, herdCap } from '../sim/hunting.ts';
 import { isStage3Commercial } from '../sim/supplyChain.ts';
@@ -140,6 +147,7 @@ import {
   getStationLoad,
   isCapacityService,
   isUpgradeableCampusBuilding,
+  isUpgradeableSocialFacility,
   campusLevelScale,
   tileHousingCapacity,
   isResidentialServiceTarget,
@@ -157,7 +165,7 @@ import { venueEventDetailHtml } from './eventsView.ts';
 import { campusSynergyInspectorText } from '../sim/campusSynergy.ts';
 import { REUSE_SOURCES, reuseFee } from '../sim/cleanTech/adaptiveReuse.ts';
 import { themeParkSynergyInspectorText } from '../sim/themeParkSynergy.ts';
-import { getTourismInfrastructureUpkeep } from '../sim/tourism.ts';
+import { getTourismInfrastructureUpkeep, isUnexploredRuin } from '../sim/tourism.ts';
 // [feat-aviation]
 import { aviationInspectorHtml } from './aviationInspector.ts';
 import { seaportInspectorHtml } from './seaportInspector.ts';
@@ -421,6 +429,8 @@ export class HudView {
   private lastInspectActionsHtml = '';
   // [review-fix] floating Inspect card note + dock scroll bookkeeping
   private lastHudState: WorldState | null = null;
+  /** The running game, for the prices in the Ctrl+K palette. */
+  private paletteState: WorldState | null = null;
   private inspectCardEl: HTMLElement | null = null;
   private inspectCardObserver: MutationObserver | null = null;
   private tickerBtn = document.getElementById('ticker-msg-btn') as HTMLButtonElement;
@@ -440,6 +450,7 @@ export class HudView {
   private draftCommitBtn = document.getElementById('btn-draft-commit') as HTMLButtonElement | null;
   private draftUndoBtn = document.getElementById('btn-draft-undo') as HTMLButtonElement | null;
   private draftClearBtn = document.getElementById('btn-draft-clear') as HTMLButtonElement | null;
+  private draftSaveBtn = document.getElementById('btn-draft-save') as HTMLButtonElement | null;
   private draftExitBtn = document.getElementById('btn-draft-exit') as HTMLButtonElement | null;
   private followCamTitle = document.getElementById('follow-cam-title');
   private followCamBody = document.getElementById('follow-cam-body');
@@ -509,10 +520,12 @@ export class HudView {
   private lastCitizenPulseCountText = '';
   private chronicleTab: 'log' | 'trends' | 'timelapse' = 'log';
   private lastTrendsKey = '';
-  private lastTimelapseKey = '';
-  private timelapsePlayTimer: number | null = null;
-  private timelapseSpeed: 1 | 2 | 4 = 1;
-  private timelapseFrameIdx = 0;
+  private timelapse = this.chronicleTimelapsePanel
+    ? new TimelapsePlayer(
+        this.chronicleTimelapsePanel,
+        () => this.chronicleTab === 'timelapse' && !this.chronicleTimelapsePanel?.hidden
+      )
+    : null;
   private lastEnvSyncKey = '';
   private lastDoctrineSyncKey = '';
   private lastDensitySyncKey = '';
@@ -535,12 +548,6 @@ export class HudView {
   private gridModeBtn = document.getElementById('btn-grid-mode') as HTMLButtonElement;
   private undoBtn = document.getElementById('btn-undo') as HTMLButtonElement;
   private redoBtn = document.getElementById('btn-redo') as HTMLButtonElement;
-  private toolSearchInput = document.getElementById('tool-quick-search') as HTMLInputElement | null;
-  private toolSearchResults = document.getElementById('tool-search-results') as HTMLElement | null;
-  private flyoutSearch = document.getElementById('flyout-search') as (HTMLElement & {
-    showPopover?: () => void;
-    hidePopover?: () => void;
-  }) | null;
   private currentSearchEra: EraId = 1;
   private toolBtnCache = new Map<ToolId, HTMLButtonElement | null>();
   private lastMetricsKey = '';
@@ -552,57 +559,25 @@ export class HudView {
   private lastStandingsHtml = '';
 
   constructor() {
-    this.toolSearchInput?.addEventListener?.('input', () => {
-      this.renderToolSearchResults(this.toolSearchInput?.value ?? '');
-    });
-    this.toolSearchInput?.addEventListener?.('keydown', (e: Event) => {
-      const ke = e as KeyboardEvent;
-      if (ke.key === 'Enter' && !ke.isComposing && ke.keyCode !== 229) {
-        ke.preventDefault?.();
-        const firstHit = this.toolSearchResults?.querySelector?.<HTMLButtonElement>(
-          'button[data-search-tool]:not([data-era-locked])'
-        );
-        const tid = firstHit?.dataset?.searchTool as ToolId | undefined;
-        if (tid) {
-          this.activateSmartToolChoice(tid);
-          this.flyoutSearch?.hidePopover?.();
-        }
-      }
-    });
-    this.toolSearchResults?.addEventListener?.('click', (e: Event) => {
-      const target = e.target as HTMLElement | null;
-      const btn =
-        (typeof target?.closest === 'function'
-          ? target.closest<HTMLButtonElement>('button[data-search-tool]')
-          : null) ?? (target?.dataset?.searchTool ? (target as HTMLButtonElement) : null);
-      const tid = btn?.dataset?.searchTool as ToolId | undefined;
-      if (!tid) return;
-      this.activateSmartToolChoice(tid);
-      this.flyoutSearch?.hidePopover?.();
-    });
-    this.flyoutSearch?.addEventListener?.('toggle', (e: Event) => {
-      const newState = (e as { newState?: string }).newState;
-      const isOpen = newState
-        ? newState === 'open'
-        : Boolean(this.flyoutSearch?.matches?.(':popover-open, .\\:popover-open'));
-      if (isOpen) {
-        this.renderToolSearchResults(this.toolSearchInput?.value ?? '');
-        if (typeof requestAnimationFrame === 'function') {
-          requestAnimationFrame(() => this.toolSearchInput?.focus?.());
-        } else {
-          this.toolSearchInput?.focus?.();
-        }
-      }
-    });
+    const paletteInput = document.getElementById('tool-quick-search') as HTMLInputElement | null;
+    const paletteResults = document.getElementById('tool-search-results');
+    const palettePopover = document.getElementById('flyout-search');
+    if (paletteInput && paletteResults && palettePopover) {
+      // Quick Tool Finder (Find button, Ctrl/⌘+K): it wires itself up.
+      new ToolPalette(palettePopover, paletteInput, paletteResults, {
+        era: () => this.currentSearchEra,
+        activate: (tool) => void this.activateSmartToolChoice(tool),
+        isBlocked: isPaletteBlockedByScreen,
+        cost: (tool) => (this.paletteState ? toolCostForState(tool, this.paletteState) : null),
+        recent: () => readRecentTools(browserStorage()),
+      });
+    }
     // Realm Chronicle tabs: Log | Trends | Timelapse (selection follows focus, arrow keys move between tabs).
     const tabs = Array.from(this.chroniclePopover?.querySelectorAll?.<HTMLButtonElement>('[data-chronicle-tab]') ?? []);
     const tabOrder: readonly ('log' | 'trends' | 'timelapse')[] = ['log', 'trends', 'timelapse'];
     const selectChronicleTab = (tab: 'log' | 'trends' | 'timelapse', focus = false): void => {
       this.chronicleTab = tab;
-      if (tab !== 'timelapse' && this.timelapsePlayTimer !== null) {
-        window.clearInterval(this.timelapsePlayTimer);
-        this.timelapsePlayTimer = null;
-      }
+      if (tab !== 'timelapse') this.timelapse?.stop();
       for (const b of tabs) {
         const on = b.dataset.chronicleTab === tab;
         b.setAttribute('aria-selected', on ? 'true' : 'false');
@@ -615,7 +590,6 @@ export class HudView {
       this.chroniclePopover?.classList?.toggle('show-trends', tab === 'trends');
       this.chroniclePopover?.classList?.toggle('show-timelapse', tab === 'timelapse');
       this.lastTrendsKey = ''; // redraw on the next HUD pass
-      this.lastTimelapseKey = '';
       if (tab === 'trends' && this.lastHudState && this.chronicleTrendsPanel) {
         const ledger = this.lastHudState.yearLedger ?? [];
         const events = this.lastHudState.yearEvents ?? [];
@@ -623,7 +597,7 @@ export class HudView {
         this.chronicleTrendsPanel.innerHTML = renderTrendsPanel(ledger, events);
       }
       if (tab === 'timelapse' && this.lastHudState) {
-        this.syncTimelapsePanel(this.lastHudState);
+        this.timelapse?.sync(this.lastHudState.timelapseFrames ?? []);
       }
     };
     for (const b of tabs) {
@@ -654,15 +628,7 @@ export class HudView {
       const isOpen = newState
         ? newState === 'open'
         : Boolean(this.chroniclePopover?.matches?.(':popover-open, .\\:popover-open'));
-      if (!isOpen && this.timelapsePlayTimer !== null) {
-        window.clearInterval(this.timelapsePlayTimer);
-        this.timelapsePlayTimer = null;
-        const playBtn = document.getElementById('btn-timelapse-play') as HTMLButtonElement | null;
-        if (playBtn) {
-          playBtn.textContent = '▶ Play';
-          playBtn.setAttribute('aria-pressed', 'false');
-        }
-      }
+      if (!isOpen) this.timelapse?.stop();
     });
     // The Living Inspector's lot-design buttons are handled here; Smart Fix buttons are read by `onSmartToolClick`,
     // registered on this same element below. The two never match one click: a lot-design button has no data-smart-tool.
@@ -683,21 +649,6 @@ export class HudView {
       const btn = typeof target?.closest === 'function' ? target.closest<HTMLButtonElement>('button[data-forward-action]') : null;
       forwardInspectorAction(btn?.dataset?.forwardAction, document, (m) => this.announce(m));
     });
-    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
-      window.addEventListener('keydown', (e: KeyboardEvent) => {
-        if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k') {
-          if (document.querySelector?.('dialog[open]:not([popover])')) return;
-          e.preventDefault();
-          try {
-            this.flyoutSearch?.showPopover?.();
-          } catch {
-            // Ignore if already open
-          }
-          this.renderToolSearchResults(this.toolSearchInput?.value ?? '');
-          this.toolSearchInput?.focus?.();
-        }
-      });
-    }
   }
 
   /** Set by main: the Living Inspector's Reroll / Pick / Original buttons for the lot whose origin is (x, y). */
@@ -705,6 +656,9 @@ export class HudView {
 
   /** Set by main: after a Smart Fix pill picks its tool, outline where the fix belongs and fly there. */
   public onSmartFix?: (x: number, y: number) => void;
+
+  /** Set by main: the Route Query rows, beside the inspector (src/ui/routeQueryPanel.ts). */
+  public routePanel: Pick<RouteQueryPanel, 'update'> | null = null;
 
   /** A click on any `button[data-smart-tool]`: arm its tool, then (when it names a tile) jump to and outline that tile. */
   private onSmartToolClick = (e: Event): void => {
@@ -733,31 +687,6 @@ export class HudView {
       return true;
     }
     return false;
-  }
-
-  public renderToolSearchResults(query: string, era: EraId = this.currentSearchEra): void {
-    if (!this.toolSearchResults) return;
-    const trimmed = query.trim();
-    if (!trimmed) {
-      this.toolSearchResults.innerHTML =
-        '<div class="tool-search-empty">Type a keyword (e.g. bridge, subway, hospital, wonder, dragon) to jump to any tool.</div>';
-      return;
-    }
-    const hits = searchTools(trimmed, era).slice(0, 12);
-    if (hits.length === 0) {
-      this.toolSearchResults.innerHTML = `<div class="tool-search-empty">No tools match "${esc(trimmed)}".</div>`;
-      return;
-    }
-    this.toolSearchResults.innerHTML = hits
-      .map((h) => {
-        const catDef = SMART_CATEGORIES[h.category];
-        const lockAttr = h.unlocked ? '' : ' data-era-locked="true"';
-        return `<button type="button" class="tool-search-hit" data-search-tool="${h.tool}"${lockAttr} title="${esc(TOOL_DEFS[h.tool].description)}">
-          <span><span aria-hidden="true">${h.icon}</span> ${esc(h.label)}</span>
-          <span class="tool-search-cat">${catDef.icon} ${esc(catDef.railLabel)}</span>
-        </button>`;
-      })
-      .join('');
   }
 
   private getBuildToolbarBtn(tid: ToolId): HTMLButtonElement | null {
@@ -806,11 +735,9 @@ export class HudView {
     }
   }
 
+  /** Another world was loaded: stop the replay and show its newest year. */
   public stopTimelapse(): void {
-    if (this.timelapsePlayTimer !== null) {
-      window.clearInterval(this.timelapsePlayTimer);
-      this.timelapsePlayTimer = null;
-    }
+    this.timelapse?.reset();
   }
 
   public flushProblemsPanel(): void {
@@ -1385,6 +1312,7 @@ export class HudView {
           </div>
           ${surgeNote ? `<div style="font-size:11px;color:#38bdf8;font-weight:600;">${esc(surgeNote.replace(/^ · /, ''))}</div>` : ''}
           <div style="font-size:11.5px;opacity:0.9;">${esc(dis.summary ?? def.warningHeadline)}</div>
+          ${dis.kind === 'hurricane' && dis.stage !== 'recovery' ? `<div style="font-size:11.5px;font-weight:600;">🏘️ ${esc(hurricaneExposureText(hurricaneExposure(state, dis)))}</div>` : ''}
           ${choicesHtml}
         `;
         if (nextHtml !== this.lastQuickCardHtml) {
@@ -1436,6 +1364,7 @@ export class HudView {
       cat.zones > 0 ? `🟩${cat.zones}` : '',
       cat.districts > 0 ? `🗺️${cat.districts}` : '',
       cat.buildings > 0 ? `🏛️${cat.buildings}` : '',
+      cat.blocks > 0 ? `📐${cat.blocks}` : '',
     ].filter(Boolean);
     const catStr = catBits.length > 0 ? ` (${catBits.join(' ')})` : '';
     const costBits = [
@@ -1445,15 +1374,19 @@ export class HudView {
       c.faith > 0 ? `${c.faith}⚡` : '',
     ].filter(Boolean);
     const costStr = costBits.length > 0 ? costBits.join(' ') : 'Free';
+    // "Ready" only means the funds are there, so say how much of the plan the ground will refuse.
+    const blocked = evalRes.items.reduce((n, item) => n + item.blockedTiles, 0);
+    const blockedStr = blocked > 0 ? ` · ⛔ ${blocked} tile${blocked === 1 ? '' : 's'} blocked` : '';
     const statusStr = evalRes.itemCount === 0
       ? 'Sketch roads, zones & buildings as ghosts (0🪙)'
       : evalRes.affordable
-        ? `✅ Ready · ${evalRes.itemCount}${catStr} · ${evalRes.tileCount}t · ${costStr}`
-        : `⚠️ ${evalRes.itemCount}${catStr} · ${evalRes.tileCount}t · ${costStr} · ${evalRes.shortfallText ?? 'Need more funds'}`;
+        ? `✅ Ready · ${evalRes.itemCount}${catStr} · ${evalRes.tileCount}t · ${costStr}${blockedStr}`
+        : `⚠️ ${evalRes.itemCount}${catStr} · ${evalRes.tileCount}t · ${costStr}${blockedStr} · ${evalRes.shortfallText ?? 'Need more funds'}`;
     if (this.draftPlanSummary) this.draftPlanSummary.textContent = statusStr;
     if (this.draftCommitBtn) this.draftCommitBtn.disabled = evalRes.itemCount === 0 || !evalRes.affordable;
     if (this.draftUndoBtn) this.draftUndoBtn.disabled = evalRes.itemCount === 0;
     if (this.draftClearBtn) this.draftClearBtn.disabled = evalRes.itemCount === 0;
+    if (this.draftSaveBtn) this.draftSaveBtn.disabled = evalRes.itemCount === 0;
   }
 
   public updateFollowCamCard(title: string, bodyHtml: string): void {
@@ -1860,6 +1793,7 @@ export class HudView {
     this.syncThemeParkFlyoutButton(state);
     const chosen = state.getChosenCiv();
     this.currentSearchEra = state.infiniteMana ? MAX_ERA : chosen.era;
+    this.paletteState = state;
     const rush = getRushHourPhase(state.dayTime);
     let relicBits = 0;
     for (let i = 0; i < state.relics.length; i++) {
@@ -2003,14 +1937,16 @@ export class HudView {
     // fishing is landing food, so the common case adds nothing.
     const foodNet = foodNetWithSources(econ);
     this.foodRateLabel.textContent = formatChipRate(foodNet);
-    this.foodRateLabel.dataset.deficit = String(foodNet < 0);
+    this.foodRateLabel.dataset.deficit = String(foodNet < 0 && !foodStoresFull(econ));
     this.foodRateLabel.title = foodChipTitle(econ, econ.fishingPerTick > 0 ? docksNearShoals(state, chosen) : 0, econ.huntingLodges);
     this.woodLabel.textContent = fmtStock(chosen.wood);
     this.woodLabel.title = Math.floor(chosen.wood).toLocaleString();
-    this.woodRateLabel.textContent = formatChipRate(econ.woodPerTick);
+    this.woodRateLabel.textContent = formatChipRate(econ.woodPerTick + econ.marketWoodPerTick);
+    this.woodRateLabel.title = econ.marketWoodPerTick > 0 ? `Includes +${econ.marketWoodPerTick.toFixed(1)}/t bought with gold` : '';
     this.stoneLabel.textContent = fmtStock(chosen.stone);
     this.stoneLabel.title = Math.floor(chosen.stone).toLocaleString();
-    this.stoneRateLabel.textContent = formatChipRate(econ.stonePerTick);
+    this.stoneRateLabel.textContent = formatChipRate(econ.stonePerTick + econ.marketStonePerTick);
+    this.stoneRateLabel.title = econ.marketStonePerTick > 0 ? `Includes +${econ.marketStonePerTick.toFixed(1)}/t bought with gold` : '';
     // The coal chip: a city from before coal existed has no stock, so no chip.
     const coalView = coalChipView(chosen, econ);
     this.coalChip.hidden = coalView.hidden;
@@ -2029,6 +1965,7 @@ export class HudView {
     this.goldLabel.title = Math.floor(chosen.gold).toLocaleString();
     // goldPerTick leaves the coal and oil sales out, so add them: a mining city's rate must match what it really gains.
     this.goldRateLabel.textContent = formatChipRate(displayedGoldRate(econ));
+    this.goldRateLabel.dataset.deficit = String(displayedGoldRate(econ) < 0);
     this.goldRateLabel.title = goldRateTooltip(econ);
     this.knowLabel.textContent = fmtStock(chosen.knowledge);
     this.knowLabel.title = Math.floor(chosen.knowledge).toLocaleString();
@@ -2120,6 +2057,7 @@ export class HudView {
       ['civ_neon_casino', 'neon_casino'],
       ['civ_pool_hall', 'pool_hall'],
       ['civ_card_room', 'card_room'],
+      ['civ_gay_bar', 'gay_bar'],
       ['civ_lighthouse', 'lighthouse'],
       ['civ_cathedral', 'cathedral'],
       ['civ_observation_tower', 'observation_tower'],
@@ -2133,6 +2071,28 @@ export class HudView {
       ['civ_student_union', 'student_union'],
       ['civ_lecture_hall', 'lecture_hall'],
       ['civ_campus_chapel', 'campus_chapel'],
+      ['civ_neighborhood_clinic', 'neighborhood_clinic'],
+      ['civ_medical_research_center', 'medical_research_center'],
+      ['civ_emergency_ops_center', 'emergency_ops_center'],
+      ['civ_fire_aviation_base', 'fire_aviation_base'],
+      ['civ_police_hq', 'police_hq'],
+      ['civ_ski_resort', 'ski_resort'],
+      ['civ_thermal_spa', 'thermal_spa'],
+      ['civ_hilltop_observatory', 'hilltop_observatory'],
+      ['civ_broadcast_tower', 'broadcast_tower'],
+      ['civ_embassy', 'embassy'],
+      ['civ_convention_center', 'convention_center'],
+      ['civ_vineyard', 'vineyard'],
+      ['civ_orchard', 'orchard'],
+      ['civ_fishery_cannery', 'fishery_cannery'],
+      ['civ_vertical_farm', 'vertical_farm'],
+      ['civ_desalination_plant', 'desalination_plant'],
+      ['civ_tidal_surge_barrier', 'tidal_surge_barrier'],
+      ['civ_fusion_reactor', 'fusion_reactor'],
+      ['civ_cinema', 'cinema'],
+      ['civ_aquatics_center', 'aquatics_center'],
+      ['civ_public_bathhouse', 'public_bathhouse'],
+      ['civ_botanical_conservatory', 'botanical_conservatory'],
     ];
     for (const [tid, st] of civicExpansionBtns) {
       const btn = this.getBuildToolbarBtn(tid);
@@ -2207,7 +2167,10 @@ export class HudView {
       if (!btn) continue;
       const def = TOOL_DEFS[mid];
       const bonus = getAspectMiracleBonus(activeAspect, chosen.deityPerkTier ?? 1, mid);
-      const effectiveCost = Math.max(1, Math.round(def.faithCost * bonus.faithCostMult));
+      const effectiveCost = miracleFaithCost(
+        { deityAspect: activeAspect, deityPerkTier: chosen.deityPerkTier ?? 1 },
+        mid
+      );
       btn.dataset.empowered = String(bonus.empowered);
       const costText =
         bonus.empowered && effectiveCost < def.faithCost
@@ -2216,6 +2179,14 @@ export class HudView {
       btn.title = bonus.empowered
         ? `${def.label} — ${costText} · ✨ ${bonus.summary}`
         : `${def.label} (${costText}) — ${def.description}`;
+      // A recharging miracle counts down on its button (style.css draws data-cooldown).
+      const recharging = state.infiniteMana ? 0 : miracleRechargeRemaining(state.civs, mid, state.totalTicks);
+      if (recharging > 0) {
+        btn.dataset.cooldown = String(recharging);
+        btn.title = `${miracleCooldownMessage(mid, recharging)} (${costText})`;
+      } else {
+        delete btn.dataset.cooldown;
+      }
     }
 
     if (chosen.era < MAX_ERA) {
@@ -2295,7 +2266,7 @@ export class HudView {
       attract.openJobs >= 0
         ? `💼 ${econ.systems.jobsAvailable} Jobs (+${attract.openJobs} Open)`
         : `💼 ${econ.systems.jobsAvailable} Jobs (${attract.unemployed} Need)`;
-    const foodChipTone = foodNet < 0.8 || chosen.food < 18 ? 'warn' : 'good';
+    const foodChipTone = (foodNet < 0.8 && !foodStoresFull(econ)) || chosen.food < 18 ? 'warn' : 'good';
     const foodChipText = `🌾 ${fmtRate(foodNet)} Food`;
 
     const nextGrowthStripHtml = `
@@ -2312,6 +2283,7 @@ export class HudView {
     const groups = buildProblemGroups({
       recommendations: attract.recommendations,
       ruinLots: this.ruinCache.get(state.tiles, chosen.id, chosen.capital ?? { x: 0, y: 0 }, state.totalTicks),
+      ruins: this.ruinCache.explore(state.tiles, chosen.id, chosen.capital ?? { x: 0, y: 0 }, state.totalTicks),
       infiniteMana: state.infiniteMana,
       smartToolFor: (c) => recommendSmartToolForTile(state.tiles[c.y][c.x], this.currentSearchEra).tool,
     });
@@ -2545,8 +2517,8 @@ export class HudView {
       <div class="ledger-title">${esc(chosen.name)} Live Yields (Per Tick)</div>
       <div class="ledger-rates">
         <span>Food <strong>${foodNet >= 0 ? '+' : ''}${foodNet.toFixed(1)}</strong></span>
-        <span>Wood <strong>+${econ.woodPerTick.toFixed(1)}</strong></span>
-        <span>Stone <strong>+${econ.stonePerTick.toFixed(1)}</strong></span>
+        <span>Wood <strong>+${(econ.woodPerTick + econ.marketWoodPerTick).toFixed(1)}</strong></span>
+        <span>Stone <strong>+${(econ.stonePerTick + econ.marketStonePerTick).toFixed(1)}</strong></span>
         ${goldLedgerHtml(econ)}
         <span>Tax <strong>+${econ.taxGoldPerTick.toFixed(1)}</strong></span>
         <span>Lore <strong>+${econ.lorePerTick.toFixed(1)}</strong></span>
@@ -2583,9 +2555,7 @@ export class HudView {
         this.chronicleTrendsPanel.innerHTML = renderTrendsPanel(ledger, events);
       }
     }
-    if (this.chronicleTab === 'timelapse' && this.chronicleTimelapsePanel) {
-      this.syncTimelapsePanel(state);
-    }
+    if (this.chronicleTab === 'timelapse') this.timelapse?.sync(state.timelapseFrames ?? []);
   }
 
   private syncCitizenPulsePopover(state: WorldState): void {
@@ -2605,95 +2575,13 @@ export class HudView {
     this.citizenPulseBody.innerHTML = renderCitizenFeedHtml(posts, mr);
   }
 
-  private syncTimelapsePanel(state: WorldState): void {
-    if (!this.chronicleTimelapsePanel) return;
-    const frames = state.timelapseFrames ?? [];
-    const key = timelapseKey(frames);
-    if (key === this.lastTimelapseKey) return;
-    this.lastTimelapseKey = key;
-    if (this.timelapsePlayTimer !== null) {
-      window.clearInterval(this.timelapsePlayTimer);
-      this.timelapsePlayTimer = null;
-    }
-    this.chronicleTimelapsePanel.innerHTML = renderTimelapsePanelHtml(frames, this.timelapseSpeed);
-    if (frames.length === 0) return;
-
-    this.timelapseFrameIdx = Math.max(0, frames.length - 1);
-    const canvasEl = document.getElementById('timelapse-canvas') as HTMLCanvasElement | null;
-    const readoutEl = document.getElementById('timelapse-readout');
-    const scrubberEl = document.getElementById('timelapse-scrubber') as HTMLInputElement | null;
-    const countEl = document.getElementById('timelapse-count');
-    const playBtn = document.getElementById('btn-timelapse-play') as HTMLButtonElement | null;
-    const speedBtn = document.getElementById('btn-timelapse-speed') as HTMLButtonElement | null;
-
-    const showFrame = (idx: number): void => {
-      const clamped = Math.max(0, Math.min(frames.length - 1, idx));
-      this.timelapseFrameIdx = clamped;
-      const frame = frames[clamped];
-      if (canvasEl) paintTimelapseCanvas(canvasEl, frame);
-      if (readoutEl) {
-        readoutEl.innerHTML = `<strong>Year ${frame.paceYear}</strong> · Pop ${frame.population.toLocaleString()} · ${frame.gold.toLocaleString()}🪙`;
-      }
-      if (scrubberEl) scrubberEl.value = String(clamped);
-      if (countEl) countEl.textContent = `${clamped + 1}/${frames.length}`;
-    };
-
-    const stopPlay = (): void => {
-      if (this.timelapsePlayTimer !== null) {
-        window.clearInterval(this.timelapsePlayTimer);
-        this.timelapsePlayTimer = null;
-      }
-      if (playBtn) {
-        playBtn.textContent = '▶ Play';
-        playBtn.setAttribute('aria-pressed', 'false');
-      }
-    };
-
-    const startPlay = (): void => {
-      stopPlay();
-      if (this.timelapseFrameIdx >= frames.length - 1) {
-        showFrame(0);
-      }
-      if (playBtn) {
-        playBtn.textContent = '⏸ Pause';
-        playBtn.setAttribute('aria-pressed', 'true');
-      }
-      const intervalMs = Math.round(700 / this.timelapseSpeed);
-      this.timelapsePlayTimer = window.setInterval(() => {
-        if (this.chronicleTab !== 'timelapse' || this.chronicleTimelapsePanel?.hidden) {
-          stopPlay();
-          return;
-        }
-        if (this.timelapseFrameIdx >= frames.length - 1) {
-          stopPlay();
-          return;
-        }
-        showFrame(this.timelapseFrameIdx + 1);
-      }, intervalMs);
-    };
-
-    showFrame(this.timelapseFrameIdx);
-    playBtn?.addEventListener('click', () => {
-      if (this.timelapsePlayTimer !== null) stopPlay();
-      else startPlay();
-    });
-    speedBtn?.addEventListener('click', () => {
-      this.timelapseSpeed = this.timelapseSpeed === 1 ? 2 : this.timelapseSpeed === 2 ? 4 : 1;
-      speedBtn.textContent = `${this.timelapseSpeed}×`;
-      if (this.timelapsePlayTimer !== null) startPlay();
-    });
-    scrubberEl?.addEventListener('input', () => {
-      stopPlay();
-      showFrame(Number(scrubberEl.value));
-    });
-  }
-
   public updateInspector(tile: Tile | null, state: WorldState, routeQueryActive = false): void {
     this.lastHudState = state; // [review-fix]
     if (!tile) {
       this.inspectorEl.textContent =
         'Hover or click any tile to inspect elevation, territory owner, fertility, structures, and nearby agents.';
       this.writeInspectActions('');
+      this.routePanel?.update(null, []);
       return;
     }
 
@@ -2996,8 +2884,17 @@ export class HudView {
     const svcLevel = serviceLevel(primaryTile);
     const isWasteUpgradeable = isUpgradeableWasteFacility(primaryTile.structure);
     const isCampusUpgradeable = isUpgradeableCampusBuilding(primaryTile.structure);
+    // A memorial park takes no more burials, so it has nothing to upgrade.
+    const isSocialUpgradeable =
+      isUpgradeableSocialFacility(primaryTile.structure) && !primaryTile.cemeteryConsecrated;
+    const socialUpgradeGain = (): string => {
+      const next = { level: (svcLevel + 1) as Tile['level'] };
+      if (primaryTile.structure === 'cemetery') return `room for ${cemeteryLotCapacity(next).toLocaleString()} burials`;
+      if (primaryTile.structure === 'crematorium') return `cremates ${next.level}x as many as at level 1`;
+      return `${shelterLotCapacity(next, getDepartmentBudgetMult(state.getChosenCiv(), 'educationHealth', 'health'))} beds`;
+    };
     const canUpgradeService =
-      (stationLoad !== undefined || isWasteUpgradeable || isCampusUpgradeable) &&
+      (stationLoad !== undefined || isWasteUpgradeable || isCampusUpgradeable || isSocialUpgradeable) &&
       primaryTile.ownerCivId === state.chosenCivId &&
       primaryTile.buildProgress >= 100 &&
       svcLevel < SERVICE_MAX_LEVEL;
@@ -3010,7 +2907,7 @@ export class HudView {
         ? `<span class="insp-k">Facility Level</span><span class="insp-v">Lv ${svcLevel} · ${Math.round(disposalCapacityPerTick(primaryTile)).toLocaleString()} t/tick</span>`
         : '';
     const upgradeServiceBtn = canUpgradeService
-      ? `<button type="button" class="mini-btn insp-primary-btn" data-inspector-action="upgrade-service" title="${isCampusUpgradeable ? `Upgrade to level ${svcLevel + 1}: ${primaryTile.structure === 'campus_dorm' ? 'more student housing, ' : ''}richer grounds and +20% Land Value` : isWasteUpgradeable ? `Upgrade to level ${svcLevel + 1}: processes ${(1 + 0.25 * svcLevel).toFixed(2)}x the base tons per tick` : `Upgrade to level ${svcLevel + 1}: serves ${svcLevel + 1}x the base residents and reaches ${1 + SERVICE_RADIUS_GROWTH_PER_LEVEL * svcLevel}x as far`}">⬆ Upgrade to Lv ${svcLevel + 1} · ${upgradeCost}🪙</button>`
+      ? `<button type="button" class="mini-btn insp-primary-btn" data-inspector-action="upgrade-service" title="${isSocialUpgradeable ? `Upgrade to level ${svcLevel + 1}: ${socialUpgradeGain()}` : isCampusUpgradeable ?`Upgrade to level ${svcLevel + 1}: ${primaryTile.structure === 'campus_dorm' ? 'more student housing, ' : ''}richer grounds and +20% Land Value` : isWasteUpgradeable ? `Upgrade to level ${svcLevel + 1}: processes ${(1 + 0.25 * svcLevel).toFixed(2)}x the base tons per tick` : `Upgrade to level ${svcLevel + 1}: serves ${svcLevel + 1}x the base residents and reaches ${1 + SERVICE_RADIUS_GROWTH_PER_LEVEL * svcLevel}x as far`}">⬆ Upgrade to Lv ${svcLevel + 1} · ${upgradeCost}🪙</button>`
       : '';
 
     const isSidewalkMetro =
@@ -3151,19 +3048,30 @@ export class HudView {
                           ? `🏛️ Grand Central Multi-Modal Hall — unifies HSR, Rail, El-Rail, Subway, Tram & Bus (${state.getCiv(tile.ownerCivId)?.hsrBorderLinks ?? 0} HSR border links)`
                           : tile.structure === 'gondola_station' || tile.structure === 'funicular_station'
                             ? (() => {
-                                const linked = (state.aerialLines ?? []).filter(
-                                  (al) =>
-                                    (al.from.x === tile.x && al.from.y === tile.y) ||
-                                    (al.to.x === tile.x && al.to.y === tile.y)
-                                );
+                                const linked = aerialLinesAtStation(state.aerialLines ?? [], tile);
                                 if (linked.length === 0) {
-                                  return `🚡 Aerial Terminal — valley/summit alpine transfer (${state.getCiv(tile.ownerCivId)?.aerialRiders ?? 0} daily aerial riders)`;
+                                  const lineTool =
+                                    tile.structure === 'funicular_station' ? 'Mountain Funicular' : 'Gondola Line';
+                                  return `🚡 Aerial Terminal — ⚠️ Not connected: no riders until you draw a ${lineTool} from here to a second terminal`;
                                 }
                                 const held = linked.some((al) => al.windHold);
+                                // A line runs only when both terminals are powered and at least 80% built
+                                const stopped = (al: (typeof linked)[number]): string => {
+                                  const why = [al.from, al.to].flatMap((end) => {
+                                    const t = state.tiles[end.y]?.[end.x];
+                                    const here = end.x === tile.x && end.y === tile.y;
+                                    const name = here ? 'this terminal' : `the terminal at (${end.x}, ${end.y})`;
+                                    if (!t) return [];
+                                    if (t.buildProgress < 80) return [`${name} is still being built`];
+                                    if (t.powered === false) return [`${name} has no power (connect it by road to a power plant)`];
+                                    return [];
+                                  });
+                                  return why.length ? ` · ⚠️ Not running: ${why.join(' and ')}` : '';
+                                };
                                 const summary = linked
                                   .map(
                                     (al) =>
-                                      `${esc(al.name || 'Aerial Line')} (${al.cabins} cabins · Cap Lv.${al.capacityLevel ?? 1} · Fare: ${esc(al.fareTier ?? 'standard')}${al.windHold ? ' · ⚠️ Wind Hold' : ''})`
+                                      `${esc(al.name || 'Aerial Line')} (${al.cabins} cabins · Cap Lv.${al.capacityLevel ?? 1} · Fare: ${esc(al.fareTier ?? 'standard')}${al.windHold ? ' · ⚠️ Wind Hold' : ''}${stopped(al)})`
                                   )
                                   .join(' | ');
                                 return `🚡 Aerial Terminal — ${summary}${held ? ' · ⚠️ High Winds Paused Service' : ''}`;
@@ -3235,7 +3143,7 @@ export class HudView {
             : `<span class="insp-k">🏺 Archaeology</span><span class="insp-v">${
               tile.excavated
                 ? '⛏️ Excavated Ruins — preserve as an Archaeological Park or redevelop'
-                : '🏺 Unexcavated Ancient Ruins — fund a supervised dig (+15 Lore &amp; Relic) or preserve as a Park'
+                : '🏺 Unexcavated Ancient Ruins — fund a supervised dig (+15 Lore &amp; Relic), or preserve as a Park and the relic stays buried for good. Bulldozing or building over them loses the relic. Your town will not build here until you choose.'
             }</span>`
         : '';
     const nonRoadSurgeRow =
@@ -3549,6 +3457,17 @@ export class HudView {
       tile.ownerCivId === state.chosenCivId
         ? `<button type="button" class="mini-btn insp-primary-btn" data-inspector-action="new-tour-bus-line" title="Open Interactive Line Builder to draw a Sightseeing Tour Bus loop">🚍 New Tour Loop</button>`
         : '';
+    // City Hall lists only your own lines, so only they get a button. With several, each button names its line.
+    const stationLines =
+      tile.structure === 'gondola_station' || tile.structure === 'funicular_station'
+        ? aerialLinesAtStation(state.aerialLines ?? [], tile).filter((al) => al.ownerCivId === state.chosenCivId)
+        : [];
+    const manageAerialBtns = stationLines
+      .map(
+        (al) =>
+          `<button type="button" class="mini-btn insp-primary-btn" data-inspector-action="manage-aerial-line" data-line-id="${esc(al.id)}" title="Open City Hall at this line: cabins, fare, colour and removal">🚡 Manage ${stationLines.length > 1 ? esc(al.name || 'line') : 'line'}</button>`
+      )
+      .join('');
     const primaryDeathcareTile =
       tile.multiTileOrigin
         ? (state.tiles[tile.multiTileOrigin.y]?.[tile.multiTileOrigin.x] ?? tile)
@@ -3608,7 +3527,7 @@ export class HudView {
           !tile.excavated
             ? `<button type="button" class="mini-btn insp-primary-btn" data-inspector-action="ruins-dig" title="Fund an archaeological expedition (45🪙 -> Relic + 15 Lore)">⛏️ Fund Dig (45🪙)</button>`
             : ''
-        }<button type="button" class="mini-btn" data-inspector-action="ruins-preserve" title="Consecrate ruins into a protected Archaeological Park (30🪙 -> +16 LV, +8 Tourism)">🏛️ Preserve Park (30🪙)</button>`
+        }<button type="button" class="mini-btn" data-inspector-action="ruins-preserve" title="Consecrate ruins into a protected Archaeological Park (30🪙 -> +16 LV, +8 Tourism)${tile.excavated ? '' : '. The relic underneath stays buried for good'}">🏛️ Preserve Park (30🪙)</button>`
       : '';
     const actionsHtml =
       upgradeServiceBtn ||
@@ -3617,6 +3536,7 @@ export class HudView {
       curateActionBtn ||
       themeParkBtn ||
       tourBusLineBtn ||
+      manageAerialBtns ||
       cemeteryActionBtns ||
       ruinsActionBtns ||
       canQueryRoutes ||
@@ -3628,6 +3548,7 @@ export class HudView {
         ? `<div class="insp-actions" data-tile-x="${tile.x}" data-tile-y="${tile.y}">
             ${themeParkBtn}
             ${tourBusLineBtn}
+            ${manageAerialBtns}
             ${cemeteryActionBtns}
             ${ruinsActionBtns}
             ${upgradeServiceBtn}
@@ -3671,33 +3592,34 @@ export class HudView {
             }
           </div>`
         : '';
-    const routeQueryHtml =
+    // The route rows sit in their own panel: anything written here is replaced every tick, taking focus with it.
+    this.routePanel?.update(
       canQueryRoutes && routeQueryActive
-        ? `<div class="insp-upgrade">
-            <div class="insp-k"><strong>🧭 Active Flows (${routeLinks.length}):</strong> ${
-              routeLinks.length > 0
-                ? routeLinks.map((l) => `<span style="color:${l.color}">${esc(l.label)}</span>`).join(' · ')
-                : 'No connected destinations within 26 tiles yet'
-            }</div>
-          </div>
-          ${renderRouteViewHtml(state, tile)}`
-        : '';
+        ? { x: tile.multiTileOrigin?.x ?? tile.x, y: tile.multiTileOrigin?.y ?? tile.y }
+        : null,
+      routeLinks
+    );
+    const routeQueryHtml = canQueryRoutes && routeQueryActive ? renderRouteViewHtml(state, tile) : '';
 
     const chosen = state.getChosenCiv();
     const effectiveEra: EraId = state.infiniteMana ? MAX_ERA : chosen.era;
     const smartRec = recommendSmartToolForTile(tile, effectiveEra);
-    const smartFixHtml = `<div class="insp-smart-fix">
-        <div class="insp-smart-copy">
-          <span class="insp-smart-tag">✨ Smart Fix / Next Action</span>
-          <span class="insp-smart-reason">${esc(smartRec.reason)}</span>
-        </div>
-        <button
+    // An unexplored ruin has no tool to arm: its choices are the Fund Dig and Preserve Park buttons on this card.
+    const smartPillHtml = isUnexploredRuin(tile) && smartRec.tool === 'inspect'
+      ? ''
+      : `<button
           type="button"
           class="mini-btn smart-fix-pill"
           data-tile-x="${tile.x}" data-tile-y="${tile.y}"
           data-smart-tool="${smartRec.tool}"${smartRec.roadStyle ? ` data-smart-road-style="${smartRec.roadStyle}"` : ''}
           title="Select ${esc(TOOL_DEFS[smartRec.tool].label)} and show where it is needed"
-        >${esc(smartRec.label)}</button>
+        >${esc(smartRec.label)}</button>`;
+    const smartFixHtml = `<div class="insp-smart-fix">
+        <div class="insp-smart-copy">
+          <span class="insp-smart-tag">✨ Smart Fix / Next Action</span>
+          <span class="insp-smart-reason">${esc(smartRec.reason)}</span>
+        </div>
+        ${smartPillHtml}
       </div>`;
 
     // Summary first (what this building is doing), the rest folded under Details. Rows that would only read "—"
@@ -3847,12 +3769,14 @@ export class HudView {
         : primaryDeathcareTile.structure === 'crematorium'
           ? (() => {
               const roadOk = hasDeathcareRoadAccess(state.tiles, primaryDeathcareTile);
+              // No report yet means no figure to show, never a made-up one.
+              const perYear = ownerCiv?.deathcareReport?.crematoriumCapacityPerYear;
               return row(
                 '⚱️ Cremation',
                 !roadOk
                   ? 'Needs Road Access'
                   : primaryDeathcareTile.powered && primaryDeathcareTile.watered
-                    ? `${ownerCiv?.deathcareReport?.crematoriumCapacityPerYear ?? 48} / yr active (${activeLotHearseDesc})`
+                    ? `${perYear === undefined ? 'Active' : `${perYear} / yr active`} (${activeLotHearseDesc})`
                     : 'Needs Power & Water'
               );
             })()
@@ -3883,7 +3807,14 @@ export class HudView {
         : tile.hasEncampment
           ? row(
               '⛺ Encampment',
-              'Informal homeless camp — build a serviced Homeless Shelter nearby, add Loft Apartments, or enable Rent Stabilization.'
+              // Advice is only for the player's own city: another city's policies are not theirs to set
+              ownerCiv && ownerCiv.id === state.chosenCivId
+                ? `Informal homeless camp. ${
+                    ownerCiv.homelessnessReport
+                      ? homelessnessRemedy(state, ownerCiv, ownerCiv.homelessnessReport)
+                      : 'Zone more homes nearby.'
+                  }`
+                : 'Informal homeless camp.'
             )
           : '';
     const mayorStatueRow =
@@ -3893,6 +3824,44 @@ export class HudView {
             `+16 Land Value r=5 · +5 Mayor Approval · Zero upkeep (${ownerCiv?.mayorReport?.approval ?? 65}% approval)`
           )
         : '';
+    const packSpecialRow = (() => {
+      switch (tile.structure) {
+        case 'ski_resort':
+          return row(
+            '🎿 Alpine Resort',
+            `Elev ${tile.elevation} (${tile.elevation >= 2 ? '+35% mountain' : 'valley'} · 2.0× Winter bonus · pairs with Gondola)`
+          );
+        case 'thermal_spa':
+          return row('♨️ Thermal Springs', `Elev ${tile.elevation} (+3 Health · +40% Winter tourism)`);
+        case 'hilltop_observatory':
+          return row(
+            '🔭 Observatory',
+            `Elev ${tile.elevation} (+${tile.elevation >= 3 ? 12 : tile.elevation >= 2 ? 7 : 3} Lore/t · stargazing tourism)`
+          );
+        case 'broadcast_tower':
+          return row('📡 Civic Broadcast', '+4 Mayor Approval · +6% election reach · early disaster alerts');
+        case 'embassy':
+          return row('🏛️ Diplomatic Mission', '+12% rival trade · +6 Trust · faster Envoy & Relic Swaps');
+        case 'convention_center':
+          return row("🎪 Expo Center", "Draws business travelers · Business Park & Hotel synergy · World's Fair boost");
+        case 'emergency_ops_center':
+          return row('🚨 Disaster Command', '-35% earthquake, hurricane, blizzard & heatwave damage');
+        case 'tidal_surge_barrier':
+          return row('🚧 Surge Barrier', '95% storm-surge & King Tide shield (r=10 coastal lowlands)');
+        case 'desalination_plant':
+          return row('💧 Desalination', '11,000 residents capacity · immune to water contamination');
+        case 'fusion_reactor':
+          return row('⚛️ Fusion Core', '4,800 MW clean zero-carbon endgame power · zero meltdown risk');
+        case 'fishery_cannery':
+          return row('🐟 Fishery & Cannery', 'Harvests nearby fish shoals into food, Gold & preserved seafood');
+        case 'vertical_farm':
+          return row('🌱 Hydroponic Tower', 'High-density urban food yield with zero smog');
+        case 'public_bathhouse':
+          return row('🛁 Wellness Bathhouse', `Age ${tile.structureEra} bathhouse (+Health, +Happiness & Land Value)`);
+        default:
+          return '';
+      }
+    })();
     const eduSummaryText = educationInspectorText(tile, ownerCiv, (x, y) => state.tiles[y]?.[x]);
     const eduInspectorRow = eduSummaryText ? row('🎓 Education', esc(eduSummaryText)) : '';
     const isWasteFacility =
@@ -3955,6 +3924,7 @@ export class HudView {
       deathcareInspectorRow,
       shelterInspectorRow,
       mayorStatueRow,
+      packSpecialRow,
       seaRow,
       worldArchRow,
       designActionsRow,

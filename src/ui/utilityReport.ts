@@ -185,14 +185,18 @@ function landfillsHtml(ledger: UtilityLedger | undefined): string {
     .map((l) => {
       const pct = Math.min(100, Math.round(n(l.fillPct)));
       const word = pct >= 90 ? 'Almost full' : pct >= 60 ? 'Filling' : 'Room left';
-      return `<tr><th scope="row">Landfill at ${fmt(n(l.x))}, ${fmt(n(l.y))}</th><td><progress class="sys-progress util-fill" max="100" value="${pct}" aria-label="Landfill at ${fmt(n(l.x))}, ${fmt(n(l.y))} is ${pct}% full"></progress></td><td>${pct}% · ${word}</td></tr>`;
+      // modals.ts closes the report and flies to the tile on the button
+      const jump = Number.isFinite(l.x) && Number.isFinite(l.y)
+        ? `<button type="button" class="mini-btn" data-landfill-x="${l.x}" data-landfill-y="${l.y}" aria-label="Jump to the landfill at ${fmt(l.x)}, ${fmt(l.y)}">Jump</button>`
+        : '';
+      return `<tr><th scope="row">Landfill at ${fmt(n(l.x))}, ${fmt(n(l.y))}</th><td><progress class="sys-progress util-fill" max="100" value="${pct}" aria-label="Landfill at ${fmt(n(l.x))}, ${fmt(n(l.y))} is ${pct}% full"></progress></td><td>${pct}% · ${word}</td><td>${jump}</td></tr>`;
     })
     .join('');
-  const body = rows || `<tr><td colspan="3" class="util-empty">No landfills.</td></tr>`;
+  const body = rows || `<tr><td colspan="4" class="util-empty">No landfills.</td></tr>`;
   return `<div class="util-table-wrap" role="region" tabindex="0" aria-labelledby="${capId}">
   <table class="util-table util-table-landfill">
     <caption id="${capId}">Landfills</caption>
-    <thead><tr><th scope="col">Site</th><th scope="col">Fill</th><th scope="col">Status</th></tr></thead>
+    <thead><tr><th scope="col">Site</th><th scope="col">Fill</th><th scope="col">Status</th><th scope="col">Find it</th></tr></thead>
     <tbody>${body}</tbody>
   </table>
 </div>`;

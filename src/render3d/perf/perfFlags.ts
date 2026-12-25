@@ -95,6 +95,17 @@ export interface PerfAB {
    *  Set `window.__perfAB = { chunkWorker: true }` to enable. First-frame visible chunks and urgent interactive
    *  edits stay synchronous on the main thread; automatically falls back to main thread when `Worker` is unavailable. */
   chunkWorker?: boolean;
+  // [graphics five-area pass, docs/superpowers/plans/2026-12-23-graphics-five-areas.md] One switch per area.
+  /** rebuild: calmer, layered hill and cliff rock faces and more varied open hillsides (terrain3d, terrainField). */
+  gfxCliffs?: boolean;
+  /** rebuild and per-frame: open-water surface detail and clearer channel buoys (water3d, infraLighting). */
+  gfxWater?: boolean;
+  /** rebuild: more natural forests: size and species variety, no planted-row look, soft forest edges (vegetation3d). */
+  gfxForest?: boolean;
+  /** rebuild: more natural country tracks and more detailed highway decks (render3d/roads). */
+  gfxRoads?: boolean;
+  /** per-frame: readable moonlit countryside at night and more depth at wide zoom (renderer3d lighting and grade). */
+  gfxLight?: boolean;
 }
 
 export function perfOn(key: keyof PerfAB): boolean {

@@ -19,6 +19,8 @@ import {
   upsertCharterBuff,
 } from '../factions.ts';
 import { applyCampaignPlankChoice, applyMandatePerkChoice } from '../mayor.ts';
+import { stepSeaLevelTick } from '../seaLevel.ts';
+import { answerClimateOffer, climateOfferBlock } from '../climateDiplomacy.ts';
 import { evaluateCitySystems } from '../citySystems.ts';
 import { generateCityHeadlines } from '../newsTicker.ts';
 import { countNonWildlifeUnits } from '../hunting.ts';
@@ -252,6 +254,14 @@ export function resolveCivicDilemmaInWorld(
   if (!choice) return false;
 
   const chosen = world.getChosenCiv();
+  // A rival's climate offer can be overtaken while it waits (war, an embargo): take it back and record no answer.
+  const overtaken = climateOfferBlock(world, dilemma, choice.id);
+  if (overtaken) {
+    if (idx >= 0) world.pendingDilemmas.splice(idx, 1);
+    world.activeDilemma = world.pendingDilemmas[0] ?? null;
+    world.addChronicle(`🌿 ${overtaken}`, 'warn', chosen.capital ?? undefined);
+    return false;
+  }
   const ordAlreadyOn = Boolean(choice.ordinanceId && chosen.ordinances?.[choice.ordinanceId]);
   // Costs are all-or-nothing: an unaffordable option is rejected with no state change (no partial funding).
   // If the player already enabled the ordinance in City Hall while the modal was open, don't double-charge.
@@ -266,14 +276,19 @@ export function resolveCivicDilemmaInWorld(
   if (dilemma.isCrisis) {
     applyCouncilCrisisResolution(world, chosen, dilemma, choice, 1);
   } else if (dilemma.kind === 'campaign_plank') {
-    applyCampaignPlankChoice(world, chosen, choice.id);
+    applyCampaignPlankChoice(world, chosen, choice.id, choice.pledgeTarget);
     if (choice.factionDeltas) {
       applyFactionDeltas(chosen, choice.factionDeltas, 1, dilemma.title);
     }
   } else if (dilemma.kind === 'mandate_perk') {
-    applyMandatePerkChoice(chosen, choice.id);
+    applyMandatePerkChoice(chosen, choice.id, world.paceYear);
     if (choice.factionDeltas) {
       applyFactionDeltas(chosen, choice.factionDeltas, 1, dilemma.title);
+    }
+  } else if (dilemma.kind === 'climate_offer') {
+    if (answerClimateOffer(world, dilemma, choice.id)) {
+      stepSeaLevelTick(world, false);
+      world.rebuildTradeRoutes(false);
     }
   } else {
     if (choice.ordinanceId) {

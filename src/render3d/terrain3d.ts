@@ -13,7 +13,8 @@ import type { ChunkBuildContext } from './chunkTypes.ts';
 import { CHUNK, CHUNKS_PER_SIDE, ELEV_UNIT, WATER_Y, hash01, isWaterTile, tileBaseY, tileCornerHeights } from './coords3d.ts';
 import { GeoBatch, RGB, hypot3, mix, rgb, shade, smoothPolyline, V3 } from './geoKit.ts';
 import { smokeTag } from './smoke.ts';
-import { beachRampCorners, fbm2, isNaturalTile, isThinBeachEdge, meadowClump, meadowField, naturalTileSurface, shoreSdfAt, terrainSurfaceHeightAt, tileShoreSdf, valueNoise2 } from './terrainField.ts';
+import { chamferEdges, collectShoreChamfers, shoreEdgeKey } from './water/shoreLine.ts';
+import { beachRampCorners, fbm2, isNaturalTile, isThinBeachEdge, meadowClump, meadowField, naturalTileSurface, shoreSdfAt, terrainSurfaceHeightAt, tileShoreSdf, valueNoise2, RISER_HI, RISER_LO, type TileSurface } from './terrainField.ts';
 import { perfOn } from './perf/perfFlags.ts';
 import { computeRoadTileTopology, getBridgeDeckHeightWithInfo, getBridgeSpanInfo } from './roads/splines.ts';
 import { emitTerraceGrid } from './perf/terrainLod.ts';
@@ -101,7 +102,7 @@ const URBAN_GROUND = new Set<string>([
   'quay', 'dock', 'substation', 'toll_booth', 'granary', 'barracks', 'amphitheater', 'mage_tower',
   'transit_portal', 'airdock', 'spaceport', 'botanical_dome', 'plasma_gasifier',
   // nightlife venues stand on urban paving, like the tavern they grow beside
-  'jazz_club', 'izakaya_alley', 'rooftop_bar', 'karaoke_tower', 'nightclub', 'cabaret_theater', 'night_market', 'neon_casino', 'pool_hall', 'card_room',
+  'jazz_club', 'izakaya_alley', 'rooftop_bar', 'karaoke_tower', 'nightclub', 'cabaret_theater', 'night_market', 'neon_casino', 'pool_hall', 'card_room', 'gay_bar',
   // diverse businesses & theme park attractions
   'bistro', 'grocer', 'taproom', 'cocktail_bar', 'boutique_arcade', 'department_store',
   'business_park', 'showroom', 'data_center',
@@ -113,6 +114,11 @@ const URBAN_GROUND = new Set<string>([
   'cruise_terminal', 'tour_bus_depot', 'grand_hotel',
   // [feat-phase3-buildings]
   'fishing_wharf', 'cannery', 'commemorative_plaza',
+  // Healthcare, Emergency, Civic Media, Expo, Late-Game & Community Packs
+  'neighborhood_clinic', 'medical_research_center', 'emergency_ops_center', 'fire_aviation_base', 'police_hq',
+  'broadcast_tower', 'embassy', 'convention_center',
+  'fishery_cannery', 'vertical_farm', 'desalination_plant', 'fusion_reactor',
+  'cinema', 'aquatics_center', 'public_bathhouse', 'botanical_conservatory',
 ]);
 
 /** Paved surface roads (excluding dirt tracks, green bikeways, and underground/portal tunnel tiles) sit on an urban stone substrate. */
@@ -140,8 +146,42 @@ function smooth01(e0: number, e1: number, v: number): number {
 
 /** Meadow tint (3D polish pass, design section 3a): peak mix weights of the three tint layers at full field strength. */
 export const MEADOW_WARM_MAX = 0.36; // sun-bleached hay patches (toward `dryGrass`)
-export const MEADOW_LUSH_MAX = 0.21; // deep, damp grass (toward `forestFloor`)
+export const MEADOW_LUSH_MAX = 0.55; // deep, damp grass (toward a darker `forestFloor`); was 0.21, which no view ever showed
 export const MEADOW_CLUMP_MAX = 0.12; // ~9-tile seed-head patches (toward `dryGrass`)
+/** [ad11] Field ranges of the two patch kinds: hay needs a high field, damp needs a low one, a band between stays plain grass. */
+export const MEADOW_WARM_LO = 0.5;
+export const MEADOW_WARM_HI = 0.72;
+export const MEADOW_LUSH_LO = 0.5;
+export const MEADOW_LUSH_HI = 0.28;
+/** Damp-meadow target: the forest floor, a step darker, so a damp patch is a value change as well as a hue change. */
+const MEADOW_LUSH_SHADE = 0.8;
+
+/**
+ * High ground: mountain tiles blend from alpine meadow into bare grey rock with height, and an altitude snow line caps
+ * the summits in every season (stronger and lower in a snowy Winter). Elevation 3 plateaus get a little scree and the
+ * odd snow patch, elevation 4 peaks are mostly rock under snow; ordinary hills (<= 2) are untouched.
+ * `hv` is the height in elevation levels, `mf` the share of mountain tiles around the point.
+ */
+export function applyAlpineRock(c: RGB, vx: number, vy: number, hv: number, mf: number, pal: ClimateTerrainPalette, season: Season, snowy: boolean): RGB {
+  if (hv <= 1.8) return c;
+  const nR = fbm2(vx * 0.21 + 5, vy * 0.21 + 17, 71);
+  const nS = valueNoise2(vx * 0.35 - 12, vy * 0.35 + 4, 72);
+  const alt = hv + (nR - 0.5) * 0.5;
+  const winterSnow = season === 'Winter' && snowy;
+  const rockT = smooth01(2.1, 3.7, alt);
+  const rockAmt = mf * (0.12 + 0.62 * rockT) * (winterSnow ? 0.55 : 1);
+  if (rockAmt > 0.001) {
+    const rockC = shade(mix(pal.alpineRockA, pal.alpineRockB, nR), 0.94 + nS * 0.12);
+    c = mix(c, rockC, rockAmt);
+  }
+  // Snow density rises with height and is broken up by noise, so peaks read as snow-capped rock, not a white sheet:
+  // roughly 3/4 covered at elevation 4, a few patches at 3 (a snowy Winter lowers the line and covers nearly all).
+  const nS2 = fbm2(vx * 0.33 + 40, vy * 0.33 - 13, 73);
+  const dens = (hv - 3.7) * 0.45 + (nS2 - 0.5) * 1.5 + (winterSnow ? 0.5 : season === 'Winter' ? 0.15 : 0);
+  const snowAmt = mf * smooth01(-0.12, 0.28, dens) * (season === 'Winter' ? 0.95 : 0.9);
+  if (snowAmt > 0.001) c = mix(c, mix(pal.snow, pal.snowShade, nS * 0.5), snowAmt);
+  return c;
+}
 
 /**
  * Low-frequency hue variation for open meadow vertices: hay patches (~36-tile features), damp deep-green patches and
@@ -155,13 +195,34 @@ export function applyMeadowTint(c: RGB, vx: number, vy: number, pal: ClimateTerr
   const k = season === 'Winter' ? (snowy ? 0 : 0.5) : season === 'Autumn' ? 1.3 : 1;
   if (k === 0) return c;
   const field = meadowField(vx, vy);
-  const warm = smooth01(0.5, 0.72, field) * MEADOW_WARM_MAX * k;
-  const lush = smooth01(0.46, 0.26, field) * MEADOW_LUSH_MAX * k;
+  const warm = smooth01(MEADOW_WARM_LO, MEADOW_WARM_HI, field) * MEADOW_WARM_MAX * k;
+  const lush = smooth01(MEADOW_LUSH_LO, MEADOW_LUSH_HI, field) * MEADOW_LUSH_MAX * k;
   const clump = smooth01(0.62, 0.8, meadowClump(vx, vy)) * MEADOW_CLUMP_MAX * k;
   let out = c;
   if (warm > 0) out = mix(out, pal.dryGrass, warm);
-  if (lush > 0) out = mix(out, pal.forestFloor, lush);
+  if (lush > 0) out = mix(out, shade(pal.forestFloor, MEADOW_LUSH_SHADE), lush);
   if (clump > 0) out = mix(out, pal.dryGrass, clump);
+  return out;
+}
+
+/** [gfxCliffs] Peak mix weights of the broad hillside patches (features of 15-20 tiles) and of the height tint. */
+export const HILL_HEATH_MAX = 0.7; // dark scrub and heath (toward `forestFloor`)
+export const HILL_SUN_MAX = 0.55; // sun-bleached grazing (toward `dryGrass`)
+export const HILL_HEIGHT_MAX = 0.3; // the higher terraces run drier and paler
+
+/**
+ * Big hillsides were one even light green. Broad dark heath and pale grazing patches, plus a drier tone the higher
+ * the ground, give them shape at a distance. `height` is the vertex height in elevation levels. Colour only.
+ */
+export function applyHillTint(c: RGB, vx: number, vy: number, height: number, pal: ClimateTerrainPalette, season: Season, snowy: boolean): RGB {
+  if (!perfOn('gfxCliffs') || (season === 'Winter' && snowy)) return c;
+  const heath = smooth01(0.47, 0.7, fbm2(vx * 0.045 + 13, vy * 0.045 - 5, 93)) * HILL_HEATH_MAX;
+  const sun = smooth01(0.47, 0.72, fbm2(vx * 0.038 - 8, vy * 0.038 + 27, 94)) * HILL_SUN_MAX * (1 - heath / HILL_HEATH_MAX);
+  const high = smooth01(1, 4, height) * HILL_HEIGHT_MAX;
+  let out = c;
+  if (heath > 0) out = mix(out, shade(pal.forestFloor, 0.78), heath);
+  if (sun > 0) out = mix(out, pal.dryGrass, sun);
+  if (high > 0) out = mix(out, mix(pal.dryGrass, pal.hill, 0.45), high);
   return out;
 }
 
@@ -207,7 +268,7 @@ function groundColor(
   if ((t.structure !== 'none' && URBAN_GROUND.has(t.structure)) || isPavedRoadGround(t)) return mix(C.paving, C.pavingDark, v * 0.5);
   if (t.structure === 'farm') return seasonGrass(mix(C.farm, pal.grassA, (t.x + t.y) % 2 === 0 ? 0.15 : 0.45), season, 0, snowy, pal);
   if (t.structure === 'beach_resort') return mix(pal.sand, pal.sandWet, v * 0.22);
-  if (t.structure === 'zoo' || t.structure === 'campsite') {
+  if (t.structure === 'zoo' || t.structure === 'campsite' || t.structure === 'naturist_camp') {
     return seasonGrass(mix(pal.grassC, pal.grassA, v * 0.4), season, 0, snowy, pal);
   }
   if (t.structure === 'park' || t.structure === 'campus_quad' || t.structure === 'campus_field') {
@@ -546,6 +607,288 @@ function farStrataQuad(g: GeoBatch, a: V3, b: V3, c: V3, d: V3, n: V3, sandy: bo
   return true;
 }
 
+// [gfxCliffs] ----------------------------------------------------------------------------------------------------
+// Terraced tiles are cut along the riser contours of the smooth field (terrainField `TerraceContour`), so a cliff is
+// one continuous band of rock with straight crest and toe lines whichever way it runs, and its faces turn with the
+// hill instead of alternating between the two grid directions.
+
+/**
+ * Sample lines the contour mesh is built on, near and far. Every tile uses the same ones, so shared edges agree, and
+ * the vertices kept are exact samples of the surface that picking and placement use.
+ */
+const CONTOUR_NEAR: readonly number[] = [0, 2, 3, 5];
+const CONTOUR_FAR: readonly number[] = [0, 2, 5];
+/** Soft contact shadow on the ground below a riser, and the sun-dried lip above it (field levels). */
+export const CLIFF_FOOT = 0.2;
+export const CLIFF_RIM = 0.17;
+
+/** Toned-down rock per climate: the pale limestone glared by day and read as pale blue stripes under moonlight. */
+const CLIFF_PALETTES = new WeakMap<ClimateTerrainPalette, ClimateTerrainPalette>();
+export function cliffPalette(pal: ClimateTerrainPalette): ClimateTerrainPalette {
+  let out = CLIFF_PALETTES.get(pal);
+  if (!out) {
+    // warm limestone and sandstone go a little warmer; a cool grey stone (nordic) is only darkened
+    const tone = (c: RGB): RGB => {
+      const warm = smooth01(0, 0.25, (c[0] - c[2]) / Math.max(c[0], 1e-3));
+      return [c[0] * (0.66 + 0.08 * warm), c[1] * 0.66, c[2] * (0.66 - 0.11 * warm)];
+    };
+    out = {
+      ...pal,
+      strata: [tone(pal.strata[0]), tone(pal.strata[1]), tone(pal.strata[2]), tone(pal.strata[3])],
+      rock: tone(pal.rock),
+      rockLight: tone(pal.rockLight),
+      rockDark: tone(pal.rockDark),
+    };
+    CLIFF_PALETTES.set(pal, out);
+  }
+  return out;
+}
+
+/**
+ * Colours of the turf overhanging a riser (`lip`) and of the sun-dried edge above it (`rim`). On green ground they
+ * are the turf and dry-grass tones; on anything else (rock, snow, sand) they are that ground's own colour, shaded
+ * and lifted, so peaks and bluffs do not grow green stripes.
+ */
+export function cliffEdgeColours(ground: RGB, turf: RGB, dry: RGB): { lip: RGB; rim: RGB } {
+  const green = smooth01(0.08, 0.35, (ground[1] - ground[0]) / Math.max(ground[1], 1e-3));
+  return { lip: mix(shade(ground, 0.66), turf, green), rim: mix(shade(ground, 1.12), dry, green) };
+}
+
+/** One horizontal layer of a riser: the part of each level between fractions f0 and f1. */
+interface CliffBand { f0: number; f1: number; col: RGB }
+
+/** Layers of a riser, toe to crest: shaded foot, two rock beds, then the turf (or sand) overhanging the top. */
+function cliffBands(pal: ClimateTerrainPalette, lip: RGB, sandy: boolean, far: boolean): CliffBand[] {
+  const bed = (c: RGB): RGB => (sandy ? mix(c, pal.sandWet, 0.45) : c);
+  const toe = shade(bed(pal.strata[3]), 0.72);
+  const low = bed(pal.strata[1]);
+  const high = shade(bed(pal.strata[0]), 0.94);
+  // Far zoom (two strata per band, as `farStrataBands`): a shaded lower half under a lit upper bed
+  if (far) return [{ f0: 0, f1: 0.5, col: mix(toe, low, 0.55) }, { f0: 0.5, f1: 1, col: mix(high, lip, 0.2) }];
+  return [{ f0: 0, f1: 0.2, col: toe }, { f0: 0.2, f1: 0.5, col: low }, { f0: 0.5, f1: 0.82, col: high }, { f0: 0.82, f1: 1, col: lip }];
+}
+
+/** A vertex of the contour mesh: tile-local position, the two smooth fields (and their minimum `k`), and height. */
+interface CliffPoint { u: number; v: number; k: number; l: number; c: number; y: number }
+
+const _cliffPool: CliffPoint[] = [];
+let _cliffUsed = 0;
+function cliffPoint(u: number, v: number, k: number, l: number, c: number, y: number): CliffPoint {
+  let p = _cliffPool[_cliffUsed];
+  if (!p) _cliffPool[_cliffUsed] = p = { u, v, k, l, c, y };
+  else { p.u = u; p.v = v; p.k = k; p.l = l; p.c = c; p.y = y; }
+  _cliffUsed++;
+  return p;
+}
+
+interface ContourTile {
+  g: GeoBatch;
+  tx: number;
+  ty: number;
+  surf: TileSurface;
+  /** Ground colours of the tile's corners (0,0), (1,0), (1,1), (0,1). */
+  c00: RGB; c10: RGB; c11: RGB; c01: RGB;
+  bands: CliffBand[];
+  rim: RGB;
+  sandy: boolean;
+  /** Terracing weight at the middle of the cell being drawn, so a rule that changes with it changes on a grid line. */
+  cellW: number;
+  /** Far zoom: only the toe and crest are cut, and the foot shadow and rim (a few pixels) are left out. */
+  far: boolean;
+}
+
+/**
+ * Rock or grass for a piece of the contour mesh. Open ground and beaches: steep is rock. Where the terracing fades
+ * out beside a road or pad, triangle steepness varies facet by facet (a sawtooth of rock and turf), so there the
+ * rule is the riser line itself, plus the whole linear side of a tile that is steep to begin with.
+ */
+function isCliffRock(t: ContourTile, poly: CliffPoint[], cu: number, cv: number, ny: number): boolean {
+  if (t.sandy) return ny < 0.84;
+  const contour = t.surf.contour!;
+  if (contour.weight(cu, cv) > 0.999) return ny < 0.84;
+  if (t.cellW <= 0.55) return ny < (contour.baseDrop > ELEV_UNIT * 1.25 ? 0.93 : 0.6);
+  let k = 0;
+  for (const p of poly) k += p.k / poly.length;
+  const f = k - Math.floor(k);
+  return f > RISER_LO && f < RISER_HI && ny < 0.84;
+}
+
+/** 0..1 position of field value `k` inside the foot shadow (1 at the toe) or, negated, inside the rim (1 at the crest). */
+function cliffEdge(k: number): number {
+  const f = k - Math.floor(k);
+  if (f > RISER_LO - CLIFF_FOOT && f <= RISER_LO + 1e-6) return (f - (RISER_LO - CLIFF_FOOT)) / CLIFF_FOOT;
+  if (f >= RISER_HI - 1e-6 && f < RISER_HI + CLIFF_RIM) return -(1 - (f - RISER_HI) / CLIFF_RIM);
+  return 0;
+}
+
+function treadColorInto(out: RGB, t: ContourTile, p: CliffPoint, jit: number): void {
+  colAtInto(out, t.c00, t.c10, t.c11, t.c01, p.u, p.v);
+  const e = t.far ? 0 : cliffEdge(p.k);
+  let m = jit;
+  if (e > 0) m *= 1 - 0.24 * e;
+  else if (e < 0) {
+    out[0] += (t.rim[0] - out[0]) * -e * 0.5;
+    out[1] += (t.rim[1] - out[1]) * -e * 0.5;
+    out[2] += (t.rim[2] - out[2]) * -e * 0.5;
+  }
+  out[0] = Math.min(1, out[0] * m); out[1] = Math.min(1, out[1] * m); out[2] = Math.min(1, out[2] * m);
+}
+
+/** Draws one planar piece of a terraced tile: layered rock when it is steep, grass when it is a tread. */
+function emitCliffPiece(t: ContourTile, poly: CliffPoint[]): void {
+  const n = poly.length;
+  if (n < 3) return;
+  // Newell normal (robust for the thin trapezoids a riser is cut into)
+  let nx = 0, ny = 0, nz = 0, cu = 0, cv = 0, minY = Infinity, maxY = -Infinity;
+  for (let i = 0; i < n; i++) {
+    const a = poly[i], b = poly[(i + 1) % n];
+    nx += (a.y - b.y) * (a.v + b.v);
+    ny += (a.v - b.v) * (a.u + b.u);
+    nz += (a.u - b.u) * (a.y + b.y);
+    cu += a.u / n;
+    cv += a.v / n;
+    if (a.y < minY) minY = a.y;
+    if (a.y > maxY) maxY = a.y;
+  }
+  const len = hypot3(nx, ny, nz);
+  if (len < 1e-7) return;
+  nx /= len; ny /= len; nz /= len;
+  const wx = t.tx + cu, wz = t.ty + cv;
+  const facet = hash01(t.tx * 8 + Math.floor(cu * 5), t.ty * 8 + Math.floor(cv * 5), 29);
+  if (maxY - minY > 1e-4 && isCliffRock(t, poly, cu, cv, ny)) {
+    // Lift the normal a little so a face turned away from the sun is shaded, not black, and keeps its layers
+    const bl = hypot3(nx, ny + 0.45, nz);
+    const nrm: V3 = [nx / bl, (ny + 0.45) / bl, nz / bl];
+    // Rock tone drifts over a few tiles along the escarpment, with a faint facet-to-facet grain
+    const tone = 0.86 + 0.3 * valueNoise2(wx * 0.23, wz * 0.23, 91) + (facet - 0.5) * 0.1;
+    const L0 = Math.floor(minY / ELEV_UNIT + 1e-3), L1 = Math.ceil(maxY / ELEV_UNIT - 1e-3) - 1;
+    for (let L = L0; L <= L1; L++) {
+      for (const band of t.bands) {
+        const y0 = (L + band.f0) * ELEV_UNIT, y1 = (L + band.f1) * ELEV_UNIT;
+        if (y1 <= minY + 1e-5 || y0 >= maxY - 1e-5) continue;
+        for (let i = 0; i < n; i++) { _cAx[i] = t.tx + poly[i].u; _cAy[i] = poly[i].y; _cAz[i] = t.ty + poly[i].v; }
+        const m = clipScratchPolyY(n, y0, y1);
+        if (m < 3) continue;
+        const col = shade(band.col, tone);
+        _cp0[0] = _cAx[0]; _cp0[1] = _cAy[0]; _cp0[2] = _cAz[0];
+        for (let i = 1; i < m - 1; i++) {
+          _cp1[0] = _cAx[i]; _cp1[1] = _cAy[i]; _cp1[2] = _cAz[i];
+          _cp2[0] = _cAx[i + 1]; _cp2[1] = _cAy[i + 1]; _cp2[2] = _cAz[i + 1];
+          pushTri(t.g, _cp0, _cp1, _cp2, nrm, col, col, col);
+        }
+      }
+    }
+    return;
+  }
+  // Treads and gentle shoulders: the tile's grass, darkened a touch with slope as elsewhere
+  // Where the field lingers near a riser line the ground is a broad, gently lumpy ramp: bending its normals toward
+  // up keeps the lumps from reading as a checkerboard of lit and unlit facets
+  const slope = ny < 0.93 ? 1 - ((0.93 - ny) / 0.09) * 0.06 : 1;
+  const jit = (1 + (facet - 0.5) * 0.03) * slope;
+  const sl = hypot3(nx, ny + 1.2, nz);
+  const nrm: V3 = [nx / sl, (ny + 1.2) / sl, nz / sl];
+  const a = poly[0];
+  _cp0[0] = t.tx + a.u; _cp0[1] = a.y; _cp0[2] = t.ty + a.v;
+  treadColorInto(_sca, t, a, jit);
+  for (let i = 1; i < n - 1; i++) {
+    const b = poly[i], c = poly[i + 1];
+    _cp1[0] = t.tx + b.u; _cp1[1] = b.y; _cp1[2] = t.ty + b.v;
+    _cp2[0] = t.tx + c.u; _cp2[1] = c.y; _cp2[2] = t.ty + c.v;
+    treadColorInto(_scb, t, b, jit);
+    treadColorInto(_scc, t, c, jit);
+    pushTri(t.g, _cp0, _cp1, _cp2, nrm, _sca, _scb, _scc);
+  }
+}
+
+/** Cuts a triangle of the contour mesh at every foot / toe / crest / rim line that crosses it and draws the pieces. */
+function emitCliffTriangle(t: ContourTile, a: CliffPoint, b: CliffPoint, c: CliffPoint): void {
+  const contour = t.surf.contour!;
+  const lo = Math.min(a.k, b.k, c.k), hi = Math.max(a.k, b.k, c.k);
+  let poly: CliffPoint[] = [a, b, c];
+  for (let L = Math.floor(lo) - 1; L <= Math.floor(hi); L++) {
+    for (let e = t.far ? 1 : 0; e < (t.far ? 3 : 4); e++) {
+      const cut = L + (e === 0 ? RISER_LO - CLIFF_FOOT : e === 1 ? RISER_LO : e === 2 ? RISER_HI : RISER_HI + CLIFF_RIM);
+      if (cut <= lo + 1e-6 || cut >= hi - 1e-6) continue;
+      const below: CliffPoint[] = [], above: CliffPoint[] = [];
+      for (let i = 0; i < poly.length; i++) {
+        const p = poly[i], q = poly[(i + 1) % poly.length];
+        if (p.k <= cut) below.push(p);
+        if (p.k >= cut) above.push(p);
+        if ((p.k < cut && q.k > cut) || (p.k > cut && q.k < cut)) {
+          const s = (cut - p.k) / (q.k - p.k);
+          const u = p.u + (q.u - p.u) * s, v = p.v + (q.v - p.v) * s;
+          const l = p.l + (q.l - p.l) * s, sh = p.c + (q.c - p.c) * s;
+          const m = cliffPoint(u, v, cut, l, sh, contour.heightAt(u, v, l, sh));
+          below.push(m);
+          above.push(m);
+        }
+      }
+      emitCliffPiece(t, below);
+      poly = above;
+    }
+  }
+  emitCliffPiece(t, poly);
+}
+
+/**
+ * The contour mesh of one terraced tile over the sample lines `lines` (both axes). Cells that no line crosses and
+ * that lie flat are merged into bigger rectangles.
+ */
+function emitContourTerrace(t: ContourTile, lines: readonly number[]): void {
+  const { surf } = t;
+  const contour = surf.contour!;
+  const sub = surf.sub, W = sub + 1;
+  const cells = lines.length - 1;
+  _cliffUsed = 0;
+  const at = (i: number, j: number): CliffPoint =>
+    cliffPoint(i / sub, j / sub, contour.key[j * W + i], contour.land[j * W + i], contour.shore[j * W + i], surf.sample(i, j));
+  const pts: CliffPoint[] = [];
+  for (let b = 0; b <= cells; b++) for (let a = 0; a <= cells; a++) pts.push(at(lines[a], lines[b]));
+  const P = (a: number, b: number): CliffPoint => pts[b * (cells + 1) + a];
+  // Flat, unshaded cells: nothing to cut and no edge tint, so neighbours at one height can share two triangles
+  const flat = (a: number, b: number): boolean => {
+    const q = [P(a, b), P(a + 1, b), P(a + 1, b + 1), P(a, b + 1)];
+    const y = q[0].y;
+    let lo = Infinity, hi = -Infinity;
+    for (const p of q) {
+      if (Math.abs(p.y - y) > 1e-5 || (!t.far && cliffEdge(p.k) !== 0)) return false;
+      lo = Math.min(lo, p.k);
+      hi = Math.max(hi, p.k);
+    }
+    return Math.floor(lo - RISER_HI - CLIFF_RIM) === Math.floor(hi - RISER_HI - CLIFF_RIM) && Math.floor(lo - RISER_LO + CLIFF_FOOT) === Math.floor(hi - RISER_LO + CLIFF_FOOT);
+  };
+  const done = new Uint8Array(cells * cells);
+  for (let b = 0; b < cells; b++) {
+    for (let a = 0; a < cells; a++) {
+      if (done[b * cells + a]) continue;
+      if (flat(a, b)) {
+        const y = P(a, b).y;
+        const joins = (i: number, j: number): boolean => !done[j * cells + i] && flat(i, j) && Math.abs(P(i, j).y - y) <= 1e-5;
+        let a1 = a + 1, b1 = b + 1;
+        while (a1 < cells && joins(a1, b)) a1++;
+        for (; b1 < cells; b1++) {
+          let row = true;
+          for (let i = a; i < a1; i++) if (!joins(i, b1)) { row = false; break; }
+          if (!row) break;
+        }
+        for (let j = b; j < b1; j++) for (let i = a; i < a1; i++) done[j * cells + i] = 1;
+        emitCliffPiece(t, [P(a, b), P(a, b1), P(a1, b1), P(a1, b)]);
+        continue;
+      }
+      const p00 = P(a, b), p10 = P(a + 1, b), p11 = P(a + 1, b + 1), p01 = P(a, b + 1);
+      t.cellW = contour.weight((p00.u + p11.u) / 2, (p00.v + p11.v) / 2);
+      if (surf.diag00_11) {
+        emitCliffTriangle(t, p00, p01, p11);
+        emitCliffTriangle(t, p00, p11, p10);
+      } else {
+        emitCliffTriangle(t, p00, p01, p10);
+        emitCliffTriangle(t, p10, p01, p11);
+      }
+    }
+  }
+}
+// [/gfxCliffs]
+
 /**
  * The waterline lip of a sand shore (the 'bank' wall between the flat beach and the water): it is drawn into the ground
  * batch with the beach's own edge colour and an up normal, so it shades as part of the sand. A flat `sandWet` vertical
@@ -556,6 +899,10 @@ interface BeachLip {
   /** Ground colour at a point on the tile edge. */
   colorAt(x: number, z: number): RGB;
 }
+
+/** The strip under the joint between a cut-off shore corner and the land: half width and depth below the ground. */
+export const SHORE_JOINT_W = 0.03;
+export const SHORE_JOINT_DROP = 0.006;
 
 /** Vertical wall between two ground edges (higher side a0/a1, lower side b0/b1). */
 function emitWall(
@@ -891,6 +1238,8 @@ function edgeEnds(mesh: TerrainMeshCache, tiles: Tile[][], x: number, y: number,
 interface Stream {
   /** Dense surface-following samples (y = analytic terrain height). */
   pts: V3[];
+  /** Ground height under each sample, without the crest clearance that pts carry (plunge pools sit on this). */
+  floor: number[];
   /** Per segment i (pts[i] -> pts[i+1]): true where the stream cascades down a terrace riser. */
   steep: boolean[];
   src: [number, number];
@@ -912,8 +1261,8 @@ function streamable(mesh: TerrainMeshCache, t: Tile | undefined): boolean {
  * Up to two scenic hill streams. Steepest descent over the tile height grid (raw `mesh.vertexH`, cheap) from a
  * hashed sample of high natural tiles; a path is kept only if it stays on untouched natural land and reaches
  * water. Ranked by total drop plus the number of terrace risers it crosses (each becomes a small cascade).
- * The kept paths are then resampled on the analytic surface (`terrainSurfaceHeightAt`), which is exactly what
- * the ground mesh draws and what `surfaceViewTileCorners` picks against: the streams are decoration only.
+ * The kept paths are then resampled on `terrainSurfaceHeightAt`, the height the ground mesh draws (tile corners,
+ * which `surfaceViewTileCorners` picks against, are the same either way): the streams are decoration only.
  */
 function traceStreams(tiles: Tile[][], mesh: TerrainMeshCache): Stream[] {
   const N = MAP_SIZE, S = mesh.stride;
@@ -981,6 +1330,24 @@ function traceStreams(tiles: Tile[][], mesh: TerrainMeshCache): Stream[] {
     for (let i = 0; i < smooth.length - 1; i++) total += Math.hypot(smooth[i + 1][0] - smooth[i][0], smooth[i + 1][2] - smooth[i][2]);
     const phase = hash01(path[0][0], path[0][1], 405) * Math.PI * 2;
     const pts: V3[] = [];
+    const floor: number[] = [];
+    // With contoured cliffs the drawn riser is sharper than the sampled surface, so the ribbon is held at the highest
+    // ground under its two edges and a short step either way, or crests would swallow it.
+    const cliffs = perfOn('gfxCliffs');
+    const groundAt = (x: number, z: number): number => Math.max(WATER_Y + 0.004, terrainSurfaceHeightAt(mesh, tiles, x, z));
+    const lay = (x: number, z: number, nx: number, nz: number): void => {
+      const y = groundAt(x, z);
+      floor.push(y);
+      if (!cliffs) { pts.push([x, y, z]); return; }
+      const top = Math.max(
+        y,
+        groundAt(x + nx * 0.065, z + nz * 0.065),
+        groundAt(x - nx * 0.065, z - nz * 0.065),
+        groundAt(x + nz * 0.025, z - nx * 0.025),
+        groundAt(x - nz * 0.025, z + nx * 0.025),
+      );
+      pts.push([x, top, z]);
+    };
     let dist = 0;
     for (let i = 0; i < smooth.length - 1; i++) {
       const a = smooth[i], b = smooth[i + 1];
@@ -992,18 +1359,18 @@ function traceStreams(tiles: Tile[][], mesh: TerrainMeshCache): Stream[] {
         const taper = Math.min(1, d / 0.6, Math.max(0, total - d) / 0.6);
         const off = Math.sin(d * 2.4 + phase) * 0.14 * taper;
         const x = a[0] + ((b[0] - a[0]) * k) / n + nx * off, z = a[2] + ((b[2] - a[2]) * k) / n + nz * off;
-        pts.push([x, Math.max(WATER_Y + 0.004, terrainSurfaceHeightAt(mesh, tiles, x, z)), z]);
+        lay(x, z, nx, nz);
       }
       dist += segLen;
     }
     const last = smooth[smooth.length - 1];
-    pts.push([last[0], Math.max(WATER_Y + 0.004, terrainSurfaceHeightAt(mesh, tiles, last[0], last[2])), last[2]]);
+    lay(last[0], last[2], 0, 0);
     const steep: boolean[] = [];
     for (let i = 0; i < pts.length - 1; i++) {
       const dh = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][2] - pts[i][2]) || 1e-6;
       steep.push((pts[i][1] - pts[i + 1][1]) / dh > 0.9);
     }
-    return { pts, steep, src: path[0], tiles: path.map(([x, y]) => [x, y, th(x, y)] as [number, number, number]), mouth };
+    return { pts, floor, steep, src: path[0], tiles: path.map(([x, y]) => [x, y, th(x, y)] as [number, number, number]), mouth };
   });
 }
 
@@ -1047,7 +1414,9 @@ function streamChunkHashes(streams: Stream[]): Map<number, number> {
       const idx = cy * CHUNKS_PER_SIDE + cx;
       const n = pts[i + 1] ?? p;
       let h = out.get(idx) ?? 17;
-      for (const v of [p[0], p[1], p[2], n[0], n[1], n[2], i === 0 ? 2 : steep[i] ? 1 : 0]) h = (Math.imul(h, 16777619) ^ q(v)) | 0;
+      // the plunge pool sits on `floor`, which can move while the sample heights (a five-point maximum) do not
+      const f = st.floor[i], fn = st.floor[i + 1] ?? f;
+      for (const v of [p[0], p[1], p[2], n[0], n[1], n[2], f, fn, i === 0 ? 2 : steep[i] ? 1 : 0]) h = (Math.imul(h, 16777619) ^ q(v)) | 0;
       out.set(idx, h);
     }
   }
@@ -1109,7 +1478,7 @@ function waterFeaturesFor(tiles: Tile[][], mesh: TerrainMeshCache, buildingChunk
  */
 function emitStreamPart(g: GeoBatch, gl: GeoBatch, nearG: GeoBatch, nearE: GeoBatch | undefined, st: Stream, mossCol: RGB, x0: number, y0: number, x1: number, y1: number): void {
   const inChunk = (p: V3): boolean => p[0] >= x0 && p[0] < x1 && p[2] >= y0 && p[2] < y1;
-  const { pts, steep } = st;
+  const { pts, steep, floor } = st;
   let i = 0;
   while (i < pts.length - 1) {
     if (!inChunk(pts[i])) { i++; continue; }
@@ -1125,7 +1494,8 @@ function emitStreamPart(g: GeoBatch, gl: GeoBatch, nearG: GeoBatch, nearE: GeoBa
       gl.ribbon(run, 0.175, C.fallAqua, 0.015);
       g.ribbon(run, 0.125, C.fallFoam, 0.022);
       const head = run[0];
-      const foot = run[run.length - 1];
+      const end = run[run.length - 1];
+      const foot: V3 = [end[0], floor[j], end[2]];
       const dx = foot[0] - head[0], dz = foot[2] - head[2];
       const len = Math.hypot(dx, dz) || 1;
       const px = -dz / len, pz = dx / len;
@@ -1327,7 +1697,9 @@ function emitWaterfall(g: GeoBatch, gl: GeoBatch, nearG: GeoBatch, nearE: GeoBat
 
 export function buildTerrainChunk(ctx: ChunkBuildContext): void {
   const { tiles, mesh, x0, y0, x1, y1, season } = ctx;
-  const pal = getClimateTerrainPalette(ctx.state?.climate);
+  const cliffs = perfOn('gfxCliffs');
+  const climatePal = getClimateTerrainPalette(ctx.state?.climate);
+  const pal = cliffs ? cliffPalette(climatePal) : climatePal;
   // Snowy vs mild winter (visual only). Stable between season changes, which already rebuild every chunk.
   const snowy = ctx.snowyWinter ?? (typeof ctx.state.getSnowyWinter !== 'function' || ctx.state.getSnowyWinter());
   const g = ctx.batches.ground;
@@ -1547,6 +1919,7 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
       }
       // Meadow hue patches on open grass only: not beaches, mountains or forest-dominated vertices
       if (beach === 0 && mountain === 0 && forest / cnt < 0.5) c = applyMeadowTint(c, vx, vy, pal, season, snowy);
+      if (beach === 0) c = applyHillTint(c, vx, vy, mesh.vertexH[key], pal, season, snowy);
     }
     // Concave creases slightly darker, convex ridges slightly lighter
     const hv = mesh.vertexH[key];
@@ -1559,28 +1932,7 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
     else if (lap < -0.03) c = shade(c, 1.04);
     c = shade(c, 1 + Math.min(0.04, hv * ELEV_UNIT * 0.03));
     c = seasonGrass(c, season, hv * ELEV_UNIT, snowy, pal);
-    // [review-fix] High ground: mountain tiles blend from alpine meadow into bare grey rock with height, and an altitude
-    // snow line caps the summits in every season (stronger and lower in a snowy Winter). Elevation 3 plateaus get a
-    // little scree and the odd snow patch, elevation 4 peaks are mostly rock under snow; ordinary hills (<= 2) are untouched.
-    if (mountain > 0 && cnt > 0 && hv > 1.8) {
-      const mf = mountain / cnt;
-      const nR = fbm2(vx * 0.21 + 5, vy * 0.21 + 17, 71);
-      const nS = valueNoise2(vx * 0.35 - 12, vy * 0.35 + 4, 72);
-      const alt = hv + (nR - 0.5) * 0.5;
-      const winterSnow = season === 'Winter' && snowy;
-      const rockT = smooth01(2.1, 3.7, alt);
-      const rockAmt = mf * (0.12 + 0.62 * rockT) * (winterSnow ? 0.55 : 1);
-      if (rockAmt > 0.001) {
-        const rockC = shade(mix(pal.alpineRockA, pal.alpineRockB, nR), 0.94 + nS * 0.12);
-        c = mix(c, rockC, rockAmt);
-      }
-      // Snow density rises with height and is broken up by noise, so peaks read as snow-capped rock, not a white sheet:
-      // roughly 3/4 covered at elevation 4, a few patches at 3 (a snowy Winter lowers the line and covers nearly all).
-      const nS2 = fbm2(vx * 0.33 + 40, vy * 0.33 - 13, 73);
-      const dens = (hv - 3.7) * 0.45 + (nS2 - 0.5) * 1.5 + (winterSnow ? 0.5 : season === 'Winter' ? 0.15 : 0);
-      const snowAmt = mf * smooth01(-0.12, 0.28, dens) * (season === 'Winter' ? 0.95 : 0.9);
-      if (snowAmt > 0.001) c = mix(c, mix(pal.snow, pal.snowShade, nS * 0.5), snowAmt);
-    }
+    if (mountain > 0 && cnt > 0) c = applyAlpineRock(c, vx, vy, hv, mountain / cnt, pal, season, snowy);
     // [review-fix] cooled basalt rim around lava lakes (the lava tiles themselves are drawn molten, see lavaHeatAt)
     if (lavaChunk) {
       const d = lavaRim(vx, vy);
@@ -1844,6 +2196,57 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
     }
   };
 
+  // Cut-off corners of the shore staircase: ground at the waterline over the inner corner of each step, with the same
+  // small lip down to the water as a beach (water/shoreLine.ts). The covered walls turn into
+  // ground colour and their pebbles move out to the new edge.
+  const coveredEdges = new Set<number>();
+  for (const c of collectShoreChamfers(tiles, mesh, x0 - 1, y0 - 1, x1 + 1, y1 + 1)) {
+    for (const k of chamferEdges(c)) coveredEdges.add(k);
+    if (c.tx < x0 || c.tx >= x1 || c.ty < y0 || c.ty >= y1) continue;
+    const corner: V3 = [c.vx, 0, c.vy];
+    const rim: V3[] = [];
+    for (let k = c.la; k > 0; k--) rim.push([c.vx + c.ax * k, 0, c.vy]);
+    for (let k = 1; k <= c.lb; k++) rim.push([c.vx, 0, c.vy + c.by * k]);
+    const up = c.ax * c.by > 0; // winding that faces up
+    // one arm is a single tile: fan from its end, so every vertex on the other arm is shared with the land beside it
+    const pivot = c.lb === 1 ? rim[rim.length - 1] : rim[0];
+    const arm = c.lb === 1 ? [...rim.slice(0, -1), corner] : [corner, ...rim.slice(1)];
+    for (let i = 0; i + 1 < arm.length; i++) {
+      const p = arm[i], q = arm[i + 1];
+      const cp = vertexColor(p[0], p[2]), cq = vertexColor(q[0], q[2]), cv = vertexColor(pivot[0], pivot[2]);
+      if (up) pushTri(g, pivot, p, q, UP, cv, cp, cq);
+      else pushTri(g, pivot, q, p, UP, cv, cq, cp);
+    }
+    // The land's edge has more vertices than this ground (terrace samples), so rasterising the two leaves sub-pixel
+    // gaps that let the foam underneath show as a white hairline. A narrow strip just below the joint closes them.
+    const jy = -SHORE_JOINT_DROP;
+    const strip = (len: number, dx: number, dz: number, sx: number, sz: number): void => {
+      for (let k = 0; k < len; k++) {
+        const x0s = c.vx + dx * k, z0s = c.vy + dz * k, x1s = x0s + dx, z1s = z0s + dz;
+        const c0 = vertexColor(x0s, z0s), c1 = vertexColor(x1s, z1s);
+        const w = SHORE_JOINT_W, tip = k === len - 1 ? w * 0.4 : w; // narrower at the pointed end, still wider than the view can see under (~0.009)
+        const l0: V3 = [x0s - sx * w, jy, z0s - sz * w], l1: V3 = [x1s - sx * w, jy, z1s - sz * w];
+        const s0: V3 = [x0s + sx * w, jy, z0s + sz * w], s1: V3 = [x1s + sx * tip, jy, z1s + sz * tip];
+        if (dz * sx - dx * sz > 0) {
+          pushTri(g, l0, l1, s1, UP, c0, c1, c1);
+          pushTri(g, l0, s1, s0, UP, c0, c1, c0);
+        } else {
+          pushTri(g, l0, s1, l1, UP, c0, c1, c1);
+          pushTri(g, l0, s0, s1, UP, c0, c0, c1);
+        }
+      }
+    };
+    strip(c.la, c.ax, 0, 0, c.by);
+    strip(c.lb, 0, c.by, c.ax, 0);
+    const e0: [number, number] = [c.vx + c.ax * c.la, c.vy], e1: [number, number] = [c.vx, c.vy + c.by * c.lb];
+    const len = Math.hypot(c.la, c.lb);
+    const out: [number, number] = [(c.ax * c.lb) / len, (c.by * c.la) / len];
+    const k0 = vertexColor(e0[0], e0[1]), k1 = vertexColor(e1[0], e1[1]);
+    const colorAt = (x: number): RGB => mix(k0, k1, Math.abs(x - e0[0]) / c.la);
+    emitWall(walls, e0, e1, 0, 0, WATER_Y - 0.12, WATER_Y - 0.12, out, 'bank', c.tx, c.ty, null, { batch: g, colorAt }, pal);
+    if (tiles[c.ty][c.tx - c.ax].terrain !== 'sand' && hash01(c.tx, c.ty, 64) < 0.5) emitRiprap(e0, e1, out, c.vx * 7, c.vy, false);
+  }
+
   for (let ty = y0; ty < y1; ty++) {
     for (let tx = x0; tx < x1; tx++) {
       const t = tiles[ty][tx];
@@ -1864,7 +2267,7 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
         if (grassy) {
           // Terraced (natural) or linear (roads/zones) surface. Beaches go through the natural surface too:
           // its shore-field cap gives flat strands + crisp bluffs (raw corner heights made sawtooth wedges).
-          const surf = naturalTileSurface(mesh, tiles, tx, ty);
+          const surf = naturalTileSurface(mesh, tiles, tx, ty, cliffs);
           const diag = surf.diag00_11;
           const sub = surf.sub;
           const sampleH = (i: number, j: number): number => surf.sample(i, j);
@@ -1901,6 +2304,28 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
             emit(t0[0], t0[1], t0[2], 0, qn, fg);
             emit(t1[0], t1[1], t1[2], 1, qn, fg);
           };
+          if (surf.contour) {
+            const turf = seasonGrass(mix(pal.forestFloor, pal.grassA, 0.25), season, 0, snowy, pal);
+            const dry = seasonGrass(mix(pal.grassC, pal.dryGrass, 0.6), season, 0, snowy, pal);
+            const ground = mix(mix(c00, c11, 0.5), mix(c10, c01, 0.5), 0.5);
+            const edge = cliffEdgeColours(ground, turf, dry);
+            const lip = sandy && t.terrain === 'sand' ? shade(mix(pal.sand, pal.sandWet, 0.5), 0.9) : edge.lip;
+            const rim = edge.rim;
+            const lod = Boolean(g.lodNear && g.lodFar && !g.sink);
+            const tile: ContourTile = { g, tx, ty, surf, c00, c10, c11, c01, bands: cliffBands(pal, lip, sandy, false), rim, sandy, cellW: 1, far: false };
+            try {
+              if (lod) g.sink = g.lodNear;
+              emitContourTerrace(tile, CONTOUR_NEAR);
+              if (lod) {
+                g.sink = g.lodFar;
+                tile.bands = cliffBands(pal, lip, sandy, farGroup > 1);
+                tile.far = true;
+                emitContourTerrace(tile, CONTOUR_FAR);
+              }
+            } finally {
+              if (lod) g.sink = null;
+            }
+          } else {
           // Flat plain tile on a LOD chunk: the tile's quad goes near-only and the far LOD draws it as part of a
           // chunk-wide merged rectangle instead (perf/farTerrainMerge.ts, emitted after the tile loop).
           const plainY = sampleH(0, 0);
@@ -1921,6 +2346,7 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
             });
           } finally {
             if (farPlain) g.sink = null;
+          }
           }
         } else {
           const useDiag00_11 = Math.abs(h00 - h11) <= Math.abs(h10 - h01);
@@ -2006,8 +2432,11 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
           side === 'E' ? (meHigher ? [1, 0] : [-1, 0]) : meHigher ? [0, 1] : [0, -1];
         const drop = Math.max(hiA - loA, hiB - loB) / ELEV_UNIT;
         const sandSeawallWing = loWater && !hiPad && hiTile.terrain === 'sand' && Math.max(hiA, hiB) > ELEV_UNIT * 0.35;
-        const kind: 'cliff' | 'seawall' | 'pad' | 'bank' =
-          loWater && (hiPad || sandSeawallWing)
+        // under a cut-off corner: ground on both sides, so the wall takes the ground colour (rock showed as a hairline)
+        const covered = coveredEdges.has(shoreEdgeKey(p0[0], p0[1], side === 'E'));
+        const kind: 'cliff' | 'seawall' | 'pad' | 'bank' = covered
+          ? 'bank'
+          : loWater && (hiPad || sandSeawallWing)
             ? 'seawall'
             : hiPad && drop < 1.6
               ? 'pad'
@@ -2151,16 +2580,25 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
       if (fbm2(tx * 0.09, ty * 0.09, 77) > 0.44) continue;
       const [h00, h10, h11, h01] = tileCornerHeights(mesh, tiles, tx, ty);
       const steep = (Math.max(h00, h10, h11, h01) - Math.min(h00, h10, h11, h01)) / ELEV_UNIT;
-      const p = (t.terrain === 'mountain' ? 0.35 : 0.16) + Math.min(0.35, steep * 0.3);
+      // With gfxCliffs, stones gather in boulder fields (bigger, several to a tile) instead of dusting every slope
+      const field = cliffs && valueNoise2(tx * 0.14, ty * 0.14, 95) > 0.66;
+      const p = cliffs
+        ? (field ? 0.5 : t.terrain === 'mountain' ? 0.1 : 0.012) + (field ? Math.min(0.2, steep * 0.2) : 0)
+        : (t.terrain === 'mountain' ? 0.35 : 0.16) + Math.min(0.35, steep * 0.3);
       if (hash01(tx, ty, 301) >= p) continue;
+      const big = field ? 1.45 : 1;
       const n = 2 + Math.floor(hash01(tx, ty, 302) * 3);
       const ocx = tx + 0.3 + hash01(tx, ty, 303) * 0.4;
       const ocz = ty + 0.3 + hash01(tx, ty, 304) * 0.4;
       for (let i = 0; i < n; i++) {
         const a = hash01(tx, ty, 305 + i) * Math.PI * 2;
-        const d = i === 0 ? 0 : 0.07 + hash01(tx, ty, 315 + i) * 0.09;
+        const d = (i === 0 ? 0 : 0.07 + hash01(tx, ty, 315 + i) * 0.09) * big;
         const x = ocx + Math.cos(a) * d, z = ocz + Math.sin(a) * d;
-        const r = i === 0 ? 0.08 + hash01(tx, ty, 325 + i) * 0.05 : 0.035 + hash01(tx, ty, 325 + i) * 0.04;
+        const r = (i === 0 ? 0.08 + hash01(tx, ty, 325 + i) * 0.05 : 0.035 + hash01(tx, ty, 325 + i) * 0.04) * big;
+        // A stone on a riser would hang in the air or sink: keep to level ground
+        const tilt = (dx: number, dz: number): number =>
+          Math.abs(terrainSurfaceHeightAt(mesh, tiles, x + dx, z + dz) - terrainSurfaceHeightAt(mesh, tiles, x - dx, z - dz));
+        if (cliffs && (tilt(0.1, 0.1) > 0.05 || tilt(0.1, -0.1) > 0.05)) continue;
         const col = [pal.boulderA, pal.boulderB, pal.boulderC][Math.floor(hash01(tx, ty, 335 + i) * 3)];
         const target = i === 0 ? walls : nearRocks;
         emitRock(target, x, terrainSurfaceHeightAt(mesh, tiles, x, z), z, r, r * (0.7 + hash01(tx, ty, 345 + i) * 0.4), col, tx * 31 + ty * 7 + i);

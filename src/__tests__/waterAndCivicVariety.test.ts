@@ -131,10 +131,10 @@ function batchMaxEmis(bats: readonly GeoBatch[]): number {
 }
 
 describe('Shoreline, water polish & cliff/waterfall terrain features', () => {
-  it('water shader uses v9 cache key, tracks camera direction, and reflection specs cover modern skyline, nightlife & coastal landmarks', () => {
+  it('water shader uses v11 cache key, tracks camera direction, and reflection specs cover modern skyline, nightlife & coastal landmarks', () => {
     const mat = getWaterMaterial();
     expect(mat.vertexColors).toBe(true);
-    expect(mat.customProgramCacheKey()).toBe('iso-water-v9');
+    expect(mat.customProgramCacheKey()).toBe('iso-water-v11');
     setWaterCameraDir(1, -1);
     setWaterCameraDir(1, 1);
     for (const st of ['neon_casino', 'grand_hotel', 'observation_tower', 'lighthouse', 'ferris_wheel', 'cruise_terminal', 'beach_resort', 'train_station'] as StructureType[]) {
@@ -194,7 +194,7 @@ describe('Shoreline, water polish & cliff/waterfall terrain features', () => {
     }
     expect(glassVerts).toBeGreaterThan(0);
     expect(mistVerts).toBeGreaterThan(0);
-  }, 30_000);
+  });
 });
 
 // The first 30 entries are the original six looks per type; the 700-design catalog appends more to the same pools.
@@ -214,27 +214,29 @@ describe('Civic & Train Station Architectural Style Catalog (30 original styles,
     const failures: string[] = [];
     for (const entry of CIVIC_STYLE_VARIANTS) {
       for (const size of [1, 2] as const) {
-        const res = buildLot(entry.fn, { st: entry.structure, w: size, h: size, era: Math.max(entry.minEra, 4), lit: 0.78 });
-        if (res.tris < 20) failures.push(`${entry.id} ${size}x${size}: too few tris (${res.tris})`);
+        // a nightclub is always placed 2 tiles by 1, so its small size is 2x1 (a 1x1 one cannot exist in the game)
+        const w = entry.structure === 'nightclub' ? 2 : size;
+        const res = buildLot(entry.fn, { st: entry.structure, w, h: size, era: Math.max(entry.minEra, 4), lit: 0.78 });
+        if (res.tris < 20) failures.push(`${entry.id} ${w}x${size}: too few tris (${res.tris})`);
         for (const bat of res.batches) {
-          if (countDegenerate(bat) > 0) failures.push(`${entry.id} ${size}x${size}: degenerate triangles`);
-          for (const v of bat.pos) if (!Number.isFinite(v)) { failures.push(`${entry.id} ${size}x${size}: non-finite vertex`); break; }
+          if (countDegenerate(bat) > 0) failures.push(`${entry.id} ${w}x${size}: degenerate triangles`);
+          for (const v of bat.pos) if (!Number.isFinite(v)) { failures.push(`${entry.id} ${w}x${size}: non-finite vertex`); break; }
           for (let i = 0; i < bat.pos.length; i += 3) {
             const x = bat.pos[i], z = bat.pos[i + 2];
-            if (x < res.tx - 0.04 || x > res.tx + size + 0.04 || z < res.ty - 0.04 || z > res.ty + size + 0.04) {
-              failures.push(`${entry.id} ${size}x${size}: outside lot (${x.toFixed(3)}, ${z.toFixed(3)})`);
+            if (x < res.tx - 0.04 || x > res.tx + w + 0.04 || z < res.ty - 0.04 || z > res.ty + size + 0.04) {
+              failures.push(`${entry.id} ${w}x${size}: outside lot (${x.toFixed(3)}, ${z.toFixed(3)})`);
               break;
             }
           }
         }
         const hits = findCoplanarOverlaps(res.batches);
         if (hits.length > 0) {
-          failures.push(`${entry.id} ${size}x${size}: coplanar overlap (${hits.length} hits: ${hits.slice(0, 3).map((h) => `n=${h.normal.map((x) => x.toFixed(1)).join(',')} d=${h.planeDist.toFixed(4)}`).join(' | ')})`);
+          failures.push(`${entry.id} ${w}x${size}: coplanar overlap (${hits.length} hits: ${hits.slice(0, 3).map((h) => `n=${h.normal.map((x) => x.toFixed(1)).join(',')} d=${h.planeDist.toFixed(4)}`).join(' | ')})`);
         }
         // Dark-lot zero-emissive invariant
-        const dark = buildLot(entry.fn, { st: entry.structure, w: size, h: size, era: Math.max(entry.minEra, 4), lit: 0 });
+        const dark = buildLot(entry.fn, { st: entry.structure, w, h: size, era: Math.max(entry.minEra, 4), lit: 0 });
         if (batchMaxEmis(dark.batches) !== 0) {
-          failures.push(`${entry.id} ${size}x${size}: emitted glow when lit=0 (${batchMaxEmis(dark.batches)})`);
+          failures.push(`${entry.id} ${w}x${size}: emitted glow when lit=0 (${batchMaxEmis(dark.batches)})`);
         }
       }
     }

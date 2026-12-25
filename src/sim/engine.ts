@@ -63,10 +63,12 @@ import {
   autoBuildThemeParkBlueprintInWorld,
   buildCustomCoasterAtInWorld,
   buildThemeParkBlueprintAtInWorld,
+  customCoasterQuoteInWorld,
   validateCustomCoasterPlacementInWorld,
   validateThemeParkBlueprintPlacementInWorld,
 } from './world/themeParkBuilder.ts';
 import {
+  aerialCabinCostInWorld,
   createTransitLineInWorld,
   cycleTransitLineScheduleInWorld,
   deleteAerialLineInWorld,
@@ -120,7 +122,7 @@ export {
   type MaxFaithBreakdown,
 };
 import { runWorldTickSteps } from './world/worldTick.ts';
-import { MAX_DESIGN_SEED } from './designSeed.ts';
+import { MAX_DESIGN_SEED, savedDesignSeed } from './designSeed.ts';
 import {
   inferFootbridgeCrossingRot,
   isCanalOrWaterEdge,
@@ -136,12 +138,15 @@ import {
 import { type RivalNewsState } from './rivalNews.ts';
 import { captureTimelapseFrame, pushTimelapseFrame } from './timelapse.ts';
 import {
+  applyMandatePerkChoice,
   evaluateMayorApproval,
   executeConfidenceVoteWithConcession,
   MANDATE_PERK_DEFS,
   stepMayorElectionAtPaceYear,
 } from './mayor.ts';
 import {
+  cemeteryKeepReason,
+  clearCemeteryRecords,
   consecrateCemeteryOnTile,
   toggleCemeteryTransferOnTile,
 } from './deathcare.ts';
@@ -161,9 +166,11 @@ import {
 } from './workforce.ts';
 import {
   autoCurateArtifactsInWorld,
-  excavateRuinsTile,
+  RUIN_LOSS_WARNING,
+  destroyUnexploredRuin,
   fundRuinsDigOnTile,
   isCuratableLandmark,
+  isUnexploredRuin,
   maybeDiscoverTunnelArtifact,
   preserveArchaeologicalParkOnTile,
   slotArtifactInWorld,
@@ -174,6 +181,7 @@ import {
 import { acceptPeaceOffer, refusePeaceOffer } from './peaceOffers.ts';
 // [feat-war-economy]
 import { invalidateChokepoints, invalidateChokepointTile } from './war/chokepoints.ts';
+import { createCityMarket } from './cityMarket.ts';
 // [/feat-war-economy]
 import { getAiCampaignInfo } from './aiRivalry.ts';
 import { generateOracleReports } from './advisors.ts';
@@ -258,8 +266,11 @@ import { removeSkybridgesAt, skybridgeLinks } from './cleanTech/skybridge.ts';
 import { convertToReuse, isReuseTarget, playerReuseCheck, reuseLotCoords } from './cleanTech/adaptiveReuse.ts';
 import {
   evaluateDeityPerkTier,
-  getAspectMiracleBonus,
   getMegaWonderUnlockStatus,
+  miracleFaithCost,
+  miracleCooldownMessage,
+  miracleCooldownTicks,
+  miracleRechargeRemaining,
 } from './pantheon.ts';
 import { getToolMinEra } from './smartTools.ts';
 import {
@@ -308,7 +319,13 @@ import {
   computeRegionalCompetition,
   toggleCarbonTariffBetween,
   toggleClimateAccordBetween,
+  togglePlayerTradeEmbargo,
+  launchTourismRivalryCampaign,
 } from './diplomacy.ts';
+import {
+  investCivicSpectacle,
+  launchCivicSpectacle,
+} from './worldsFairGames.ts';
 import {
   createInitialFactions,
 } from './factions.ts';
@@ -342,7 +359,12 @@ import {
 } from './envoysAndCharters.ts';
 import { SCENARIO_DEFS, evaluateScenarioProgress, initScenarioOnWorld } from './scenarios.ts';
 import {
+  climateAccordRefusal,
+  withdrawStaleClimateOffers,
+} from './climateDiplomacy.ts';
+import {
   applyTerraformTool,
+  terraformKeepReason,
   castDivinePower,
   computeAreaDisc,
   stepMiracleHighlightsRealtime,
@@ -370,6 +392,7 @@ import {
   applyEditPatch,
   captureForEdit,
   diffSinceCapture,
+  editPatchRefusal,
   isEmptyPatch,
   type EditCapture,
   type EditPatch,
@@ -510,6 +533,8 @@ import {
   planHsrDrag,
 } from './hsrPlacement.ts';
 import { canPaintBikeLane } from './microMobility.ts';
+import { canBuildOver } from './placementRules.ts';
+import { setPortImportEnabled, type PortImportChannel } from './exportContracts.ts';
 import {
   COAL_MINE_NEEDS_SEAM_MESSAGE,
   COAL_SEAM_PROTECTED_MESSAGE,
@@ -538,13 +563,18 @@ import {
   cloneDraftPlan,
   commitDraftPlan as executeDraftPlanCommit,
   createEmptyDraftPlan,
+  mergeDraftPlanAfterRedo,
+  mergeDraftPlanAfterUndo,
   type DraftCommitResult,
 } from './draftPlan.ts';
 import { resolveBuildingPlacementRot, usesAutoAlignmentRot } from './stationAlignment.ts';
 import {
   type CityIncident,
   type CityEvent,
+  ActiveCivicSpectacle,
   ActiveScenarioState,
+  CivicSpectacleKind,
+  CompletedCivicSpectacleRecord,
   CompletedMegaprojectRecord,
   DisasterResponseChoice,
   DraftPlan,
@@ -687,6 +717,17 @@ const NON_REDESIGNABLE_STRUCTURES = new Set<string>([
 
 export const LOT_DESIGN_COST = 5;
 
+/** Build tools that never remove what stands on a tile: paint on the ground, orders, or work below and above it. */
+const RUIN_KEEPING_TOOLS: ReadonlySet<ToolId> = new Set<ToolId>([
+  'inspect', 'pan', 'command_units', 'rally_banner', 'civ_muster', 'zone_res', 'zone_com', 'zone_ind', 'zone_dezone',
+  'paint_district', 'erase_district', 'paint_beach', 'civ_subway', 'civ_highway',
+]);
+
+/** Drag tools that only build where the drag starts and ends. */
+const RUIN_ENDPOINT_TOOLS: ReadonlySet<ToolId> = new Set<ToolId>([
+  'civ_gondola_line', 'civ_cable_car_line', 'civ_funicular_line', 'civ_road_tunnel', 'civ_rail_tunnel',
+]);
+
 /** [feat-living-waterfronts] The normal-toolbar Paint Beach tool (gold per tile, sim/waterfront.ts `paintBeach`). */
 function isBeachPaintTool(tool: ToolId): boolean {
   return tool === 'paint_beach';
@@ -729,6 +770,8 @@ export class WorldState implements WorldContext {
   public faith = 320;
   public maxFaith = 500;
   public infiniteMana = false;
+  /** The lot whose look is being tried on (never saved), see previewLotDesign. */
+  private lotPreview: { x: number; y: number; structure: StructureType } | null = null;
   public dayTime = 0.28; // Bright sunlit morning
   public autoCycleDay = true;
   public chosenCivId = 1;
@@ -875,6 +918,8 @@ export class WorldState implements WorldContext {
   public lastDisasterEndTick: number | undefined = undefined;
   public activeRegionalMegaproject: RegionalMegaproject | null = null;
   public completedRegionalMegaprojects: CompletedMegaprojectRecord[] = [];
+  public activeCivicSpectacle: ActiveCivicSpectacle | null = null;
+  public completedCivicSpectacles: CompletedCivicSpectacleRecord[] = [];
   public draftPlan: DraftPlan = createEmptyDraftPlan();
   public newsFeed: NewsHeadline[] = [];
   public cityHistory: CityHistoryLog = createCityHistoryLog();
@@ -1163,6 +1208,10 @@ export class WorldState implements WorldContext {
     this.syncChosenPantheonState();
     this.syncMaxFaith();
     this.addChronicle(`You now guide ${c.name} (${ERA_DEFS[c.era].shortName}) as your Chosen Civilization.`, 'info', c.capital ?? undefined);
+    // "Who is waiting for goods?" is only written for the player's civ: write it now, so a paused game has it
+    if (c.businessEcosystem && !c.businessEcosystem.shortages) {
+      evaluateCitySystems(this, { reuseBorders: true, reuseSupplyChain: true });
+    }
     return true;
   }
 
@@ -1329,6 +1378,8 @@ export class WorldState implements WorldContext {
     if (turnedOff.includes('disasters')) standDownCivicHazards(this, ['blackout', 'flood', 'medical']);
     else if (turnedOff.includes('powerGrid')) standDownCivicHazards(this, ['blackout']);
     // [/feat-budget-emergency]
+    // The climate panel says whether the sea can flood anything, so it has to hear that disasters are back.
+    if (!wasOn('disasters') && isCrisisEnabled(this, 'disasters')) stepSeaLevelTick(this, false);
 
     const changed = CRISIS_KINDS.some((k) => wasOn(k) !== isCrisisEnabled(this, k));
     if (changed) {
@@ -1520,26 +1571,42 @@ export class WorldState implements WorldContext {
    * the player has Infinite Mana; refused on a lot the Mayor does not own, one still under construction, roads,
    * and when the Mayor cannot pay. Saved with the tile, undoable.
    */
-  public setLotDesignSeed(x: number, y: number, seed?: number): { ok: boolean; seed: number; reason?: string } {
+  /** The finished building at (x, y) whose look the player may change, with the lot's origin tile. */
+  private redesignableLot(x: number, y: number): { ox: number; oy: number; origin: Tile } | { reason: string } {
     const t = this.tiles[y]?.[x];
     const chosen = this.getChosenCiv();
-    if (!t || t.ownerCivId !== chosen.id) return { ok: false, seed: 0, reason: 'That lot is not yours.' };
+    if (!t || t.ownerCivId !== chosen.id) return { reason: 'That lot is not yours.' };
     if (NON_REDESIGNABLE_STRUCTURES.has(t.structure) || t.buildProgress < 100) {
-      return { ok: false, seed: 0, reason: 'Only a finished building can change its look.' };
-    }
-    if (seed !== undefined && !Number.isFinite(seed)) {
-      return { ok: false, seed: 0, reason: 'Invalid architecture selection.' };
+      return { reason: 'Only a finished building can change its look.' };
     }
     const ox = t.multiTileOrigin ? t.multiTileOrigin.x : x;
     const oy = t.multiTileOrigin ? t.multiTileOrigin.y : y;
     const origin = this.tiles[oy]?.[ox];
-    if (!origin) return { ok: false, seed: 0, reason: 'That lot is not yours.' };
-    const cur = origin.designSeedSt === origin.structure ? (origin.designSeed ?? 0) : 0;
+    if (!origin) return { reason: 'That lot is not yours.' };
+    return { ox, oy, origin };
+  }
+
+  private markLotDirty(ox: number, oy: number, origin: Tile): void {
+    const { w: mw, h: mh } = getMultiTileSize(origin);
+    for (let dy = 0; dy < mh; dy++) for (let dx = 0; dx < mw; dx++) this.markTileDirty(ox + dx, oy + dy);
+  }
+
+  public setLotDesignSeed(x: number, y: number, seed?: number): { ok: boolean; seed: number; reason?: string } {
+    const lot = this.redesignableLot(x, y);
+    if ('reason' in lot) return { ok: false, seed: 0, reason: lot.reason };
+    if (seed !== undefined && !Number.isFinite(seed)) {
+      return { ok: false, seed: 0, reason: 'Invalid architecture selection.' };
+    }
+    const { ox, oy, origin } = lot;
+    const chosen = this.getChosenCiv();
+    const cur = savedDesignSeed(origin);
     const next = seed === undefined ? (cur >= MAX_DESIGN_SEED ? 0 : cur + 1) : Math.max(0, Math.min(MAX_DESIGN_SEED, Math.floor(seed)));
-    if (next === cur) return { ok: true, seed: cur };
-    if (!this.infiniteMana && chosen.gold < LOT_DESIGN_COST) {
+    if (next !== cur && !this.infiniteMana && chosen.gold < LOT_DESIGN_COST) {
       return { ok: false, seed: cur, reason: `Redesigning a building costs ${LOT_DESIGN_COST} gold.` };
     }
+    // Deciding on a look ends the trying-on of it.
+    if (this.lotPreview?.x === ox && this.lotPreview.y === oy) this.endLotPreview();
+    if (next === cur) return { ok: true, seed: cur };
     const { w: mw, h: mh } = getMultiTileSize(origin);
     const scope: number[] = [];
     for (let dy = 0; dy < mh; dy++) for (let dx = 0; dx < mw; dx++) if (inBounds(ox + dx, oy + dy)) scope.push((oy + dy) * MAP_SIZE + ox + dx);
@@ -1547,9 +1614,51 @@ export class WorldState implements WorldContext {
     if (!this.infiniteMana) chosen.gold -= LOT_DESIGN_COST;
     origin.designSeed = next > 0 ? next : undefined;
     origin.designSeedSt = next > 0 ? origin.structure : undefined;
-    for (let dy = 0; dy < mh; dy++) for (let dx = 0; dx < mw; dx++) this.markTileDirty(ox + dx, oy + dy);
+    this.markLotDirty(ox, oy, origin);
     this.pushEditHistory('Architecture', cap);
     return { ok: true, seed: next };
+  }
+
+  /**
+   * Draws the lot at (x, y) with another design without paying, saving or adding an undo step. `null` puts the saved
+   * look back. One lot is tried on at a time.
+   */
+  public previewLotDesign(x: number, y: number, seed: number | null): { ok: boolean; reason?: string } {
+    if (seed === null) {
+      this.endLotPreview();
+      return { ok: true };
+    }
+    const lot = this.redesignableLot(x, y);
+    if ('reason' in lot) return { ok: false, reason: lot.reason };
+    if (!Number.isFinite(seed)) return { ok: false, reason: 'Invalid architecture selection.' };
+    const { ox, oy, origin } = lot;
+    if (this.lotPreview && (this.lotPreview.x !== ox || this.lotPreview.y !== oy)) this.endLotPreview();
+    origin.previewSeed = Math.max(0, Math.min(MAX_DESIGN_SEED, Math.floor(seed)));
+    this.lotPreview = { x: ox, y: oy, structure: origin.structure };
+    this.markLotDirty(ox, oy, origin);
+    return { ok: true };
+  }
+
+  /** The lot being tried on, or null. A lot that was demolished or rebuilt since ends its own preview here. */
+  public activeLotPreview(): { x: number; y: number } | null {
+    const p = this.lotPreview;
+    if (!p) return null;
+    const t = this.tiles[p.y]?.[p.x];
+    if (!t || t.previewSeed === undefined || t.structure !== p.structure) {
+      this.endLotPreview();
+      return null;
+    }
+    return { x: p.x, y: p.y };
+  }
+
+  private endLotPreview(): void {
+    const p = this.lotPreview;
+    if (!p) return;
+    this.lotPreview = null;
+    const t = this.tiles[p.y]?.[p.x];
+    if (!t || t.previewSeed === undefined) return;
+    t.previewSeed = undefined;
+    this.markLotDirty(p.x, p.y, t);
   }
 
   public createDistrict(civId = this.chosenCivId, customName?: string): CityDistrict {
@@ -1724,6 +1833,15 @@ export class WorldState implements WorldContext {
     return v;
   }
 
+  /** Lets the city market buy the wood, stone and food the player's city is short of, or stops it (sim/cityMarket.ts). */
+  public setMarketBuying(on: boolean): boolean {
+    const civ = this.getChosenCiv();
+    if (!civ) return false;
+    civ.cityMarket ??= createCityMarket(this.totalTicks);
+    civ.cityMarket.buys = on;
+    return on;
+  }
+
   /** Issues a named Megaproject Bond for the chosen civ (credit floor and debt cap apply; sim/finance.ts). */
   public issueMegaprojectBond(project: MegaprojectBondProjectId): { ok: boolean; bond?: MunicipalBond; reason?: string } {
     const sys = evaluateCitySystems(this, { reuseBorders: true }).get(this.chosenCivId);
@@ -1825,6 +1943,17 @@ export class WorldState implements WorldContext {
       'info',
       civ.capital ?? undefined
     );
+    // The supply panel's advice must be true at once, paused or not
+    evaluateCitySystems(this, { reuseBorders: true, reuseSupplyChain: true });
+    return true;
+  }
+
+  /** The supply panel's port import switch. Re-evaluates the city, so the panel's advice is true at once. */
+  public setPortImport(channel: PortImportChannel, enabled: boolean, civId = this.chosenCivId): boolean {
+    const civ = this.getCiv(civId);
+    if (!civ) return false;
+    setPortImportEnabled(civ, channel, enabled);
+    evaluateCitySystems(this, { reuseBorders: true, reuseSupplyChain: true });
     return true;
   }
 
@@ -1845,8 +1974,11 @@ export class WorldState implements WorldContext {
     targetCivId: number,
     actorCivId = this.chosenCivId
   ): { ok: boolean; active: boolean; message: string } {
+    const refusal = climateAccordRefusal(this, actorCivId, targetCivId);
+    if (refusal) return { ok: false, active: false, message: refusal };
     const res = toggleClimateAccordBetween(this, actorCivId, targetCivId);
     if (res.ok) {
+      withdrawStaleClimateOffers(this);
       stepSeaLevelTick(this, false);
       this.rebuildTradeRoutes(false);
       this.newsFeed = generateCityHeadlines(this);
@@ -1861,6 +1993,49 @@ export class WorldState implements WorldContext {
     const res = toggleCarbonTariffBetween(this, actorCivId, targetCivId);
     if (res.ok) {
       this.rebuildTradeRoutes(false);
+      this.newsFeed = generateCityHeadlines(this);
+    }
+    return res;
+  }
+
+  public togglePlayerTradeEmbargo(
+    targetCivId: number,
+    actorCivId = this.chosenCivId
+  ): { ok: boolean; active: boolean; message: string } {
+    const res = togglePlayerTradeEmbargo(this, targetCivId, actorCivId);
+    if (res.ok) {
+      this.rebuildTradeRoutes(false);
+      this.newsFeed = generateCityHeadlines(this);
+    }
+    return { ok: res.ok, active: res.embargoActive, message: res.message };
+  }
+
+  public launchTourismRivalryCampaign(
+    targetCivId: number,
+    actorCivId = this.chosenCivId
+  ): { ok: boolean; message: string } {
+    const res = launchTourismRivalryCampaign(this, targetCivId, actorCivId);
+    if (res.ok) {
+      this.newsFeed = generateCityHeadlines(this);
+    }
+    return res;
+  }
+
+  public launchCivicSpectacle(
+    kind: CivicSpectacleKind
+  ): { ok: boolean; message: string } {
+    const res = launchCivicSpectacle(this, kind);
+    if (res.ok) {
+      this.newsFeed = generateCityHeadlines(this);
+    }
+    return res;
+  }
+
+  public investCivicSpectacle(
+    mode: 'gold' | 'faith'
+  ): { ok: boolean; message: string } {
+    const res = investCivicSpectacle(this, mode);
+    if (res.ok) {
       this.newsFeed = generateCityHeadlines(this);
     }
     return res;
@@ -1941,8 +2116,15 @@ export class WorldState implements WorldContext {
       }
       civ.gold -= revisionCost;
     }
-    civ.mayorMandatePerk = perkId;
-    civ.mayorMandatePerkLockedUntilYear = (Math.floor(Math.max(0, this.paceYear) / 4) + 1) * 4;
+    applyMandatePerkChoice(civ, perkId, this.paceYear);
+    // The perk is picked: the dialog's copy of the question closes, or it would be a second pick that skips the fee.
+    if (civ.id === this.chosenCivId && this.pendingDilemmas.some((d) => d.kind === 'mandate_perk')) {
+      for (const d of this.pendingDilemmas) {
+        if (d.kind === 'mandate_perk' && !this.resolvedDilemmaIds.includes(d.id)) this.resolvedDilemmaIds.push(d.id);
+      }
+      this.pendingDilemmas = this.pendingDilemmas.filter((d) => d.kind !== 'mandate_perk');
+      this.activeDilemma = this.pendingDilemmas[0] ?? null;
+    }
     evaluateMayorApproval(this, civ, [], false);
     evaluateCitySystems(this, { reuseBorders: true });
     this.addChronicle(
@@ -2259,8 +2441,7 @@ export class WorldState implements WorldContext {
         if (t.ownerCivId !== null && t.ownerCivId !== chosenId) return false;
         // Only the raised deck or Big Dig park cap comes down on this click, so the structure/road beneath stays
         if (isViaductOverhead(t, this.tiles) || isHsrDeck(t) || isHighwayOverpass(t) || (t.sunkenHighway && Boolean(t.parkCapStyle))) return true;
-        const prim = t.multiTileOrigin ? this.tiles[t.multiTileOrigin.y]?.[t.multiTileOrigin.x] : t;
-        if (prim?.structure === 'cemetery' && prim.cemeteryConsecrated) return false;
+        if (cemeteryKeepReason(this.tiles, t)) return false;
         if (t.structure === 'town_hall' && t.ownerCivId === chosenId) {
           // Counted fresh each time: a drag that clears one hall must not then clear the last.
           let ownHalls = 0;
@@ -2383,6 +2564,7 @@ export class WorldState implements WorldContext {
     t.customCoaster = undefined;
     t.designSeed = undefined;
     t.designSeedSt = undefined;
+    t.previewSeed = undefined;
     removeSkybridgesAt(this, x, y); // a demolished high-rise takes its skybridges with it (either endpoint)
     t.skybridgeTo = undefined;
     t.adaptedFrom = undefined;
@@ -2553,6 +2735,18 @@ export class WorldState implements WorldContext {
     return applyCustomCoasterDesignInWorld(this, tx, ty, rawDesign, (label, cap) => this.pushEditHistory(label, cap));
   }
 
+  /** What the Coaster Designer's Place button will charge the chosen city, and why it cannot be used yet. */
+  public customCoasterQuote(): {
+    woodCost: number;
+    stoneCost: number;
+    goldCost: number;
+    lockedReason: string | null;
+    affordable: boolean;
+  } {
+    return customCoasterQuoteInWorld(this);
+  }
+
+  /** Validates whether a 4x4 Custom 3D Roller Coaster can be built at top-left `(ox, oy)` for `civId`. */
   public validateCustomCoasterPlacement(
     civId: number,
     ox: number,
@@ -2689,7 +2883,7 @@ export class WorldState implements WorldContext {
     x: number,
     y: number
   ): { ok: true; level: number; cost: number } | { ok: false; reason: string } {
-    return upgradeServiceBuildingInWorld(this, x, y);
+    return upgradeServiceBuildingInWorld(this, x, y, (label, cap) => this.pushEditHistory(label, cap));
   }
 
   public upgradeTransitBuilding(
@@ -2778,6 +2972,11 @@ export class WorldState implements WorldContext {
     return deleteTransitLineInWorld(this, lineId);
   }
 
+  /** Gold to run `cabins` cabins on this line: only cabins above the most ever paid for cost anything. */
+  public aerialCabinCost(line: Pick<AerialTransitLine, 'cabins' | 'paidCabins'>, cabins: number): number {
+    return aerialCabinCostInWorld(this, line, cabins);
+  }
+
   public updateAerialLine(
     lineId: string,
     patch: Partial<Pick<AerialTransitLine, 'name' | 'color' | 'cabins' | 'fareTier' | 'capacityLevel'>>
@@ -2791,8 +2990,12 @@ export class WorldState implements WorldContext {
     return upgradeAerialLineCapacityInWorld(this, lineId);
   }
 
-  public deleteAerialLine(lineId: string): boolean {
-    return deleteAerialLineInWorld(this, lineId);
+  /**
+   * Takes a line down as one undo step. Its stations stay for a new line unless `removeStations` is set, which also
+   * demolishes the ones no other line uses.
+   */
+  public deleteAerialLine(lineId: string, opts: { removeStations?: boolean } = {}): boolean {
+    return deleteAerialLineInWorld(this, lineId, opts);
   }
 
   public planCorridor(req: Omit<CorridorDragRequest, 'roadStyle' | 'bridgeKind' | 'autoApproveTunnels'> & Partial<Pick<CorridorDragRequest, 'roadStyle' | 'bridgeKind' | 'autoApproveTunnels'>>): CorridorDragPlan {
@@ -2841,6 +3044,7 @@ export class WorldState implements WorldContext {
     body: () => T,
     keep: (result: T) => boolean = () => true
   ): { result: T; kept: boolean } {
+    this.finishWorldTick(); // a tick finished inside the edit would be recorded as part of it, and undone with it
     const cap = captureForEdit(this, undefined);
     const undoBefore = this.undoStack.slice();
     const redoBefore = this.redoStack.slice();
@@ -2954,14 +3158,23 @@ export class WorldState implements WorldContext {
     }
   }
 
-  /** Reverse the last edit only: what it built, removed or spent. Sim time and everything else keep running. */
-  public undo(): { restored: boolean; label?: string } {
+  /**
+   * Reverse the last edit only: what it built, removed or spent. Sim time and everything else keep running. A step that
+   * would now lose burials or copy a traded relic is refused with `reason` and stays where it is: an older step would
+   * write over whatever this one built, and a second press must not quietly take something else.
+   */
+  public undo(): { restored: boolean; label?: string; reason?: string } {
     this.finishWorldTick(); // never record or edit a world whose macro tick is half done
+    const top = this.undoStack[this.undoStack.length - 1];
+    const reason = top?.patch ? editPatchRefusal(this, top.patch, 'before') : null;
+    if (reason) return { restored: false, label: top.label, reason };
     const entry = this.undoStack.pop();
     if (!entry) return { restored: false };
     if (entry.patch) {
       this.applyHistoryPatch(entry.patch, 'before');
-      if (entry.draftBefore) this.draftPlan = cloneDraftPlan(entry.draftBefore);
+      if (entry.draftBefore && entry.draftAfter) {
+        this.draftPlan = mergeDraftPlanAfterUndo(this.draftPlan, entry.draftBefore, entry.draftAfter);
+      }
       this.redoStack.push(entry);
     } else if (entry.snapshot) {
       this.redoStack.push({ label: entry.label, snapshot: this.toSnapshot() });
@@ -2971,13 +3184,18 @@ export class WorldState implements WorldContext {
     return { restored: true, label: entry.label };
   }
 
-  public redo(): { restored: boolean; label?: string } {
+  public redo(): { restored: boolean; label?: string; reason?: string } {
     this.finishWorldTick(); // never record or edit a world whose macro tick is half done
+    const top = this.redoStack[this.redoStack.length - 1];
+    const reason = top?.patch ? editPatchRefusal(this, top.patch, 'after') : null;
+    if (reason) return { restored: false, label: top.label, reason };
     const entry = this.redoStack.pop();
     if (!entry) return { restored: false };
     if (entry.patch) {
       this.applyHistoryPatch(entry.patch, 'after');
-      if (entry.draftAfter) this.draftPlan = cloneDraftPlan(entry.draftAfter);
+      if (entry.draftBefore && entry.draftAfter) {
+        this.draftPlan = mergeDraftPlanAfterRedo(this.draftPlan, entry.draftBefore, entry.draftAfter);
+      }
       this.undoStack.push(entry);
     } else if (entry.snapshot) {
       this.undoStack.push({ label: entry.label, snapshot: this.toSnapshot() });
@@ -3251,9 +3469,10 @@ export class WorldState implements WorldContext {
    * @param visualDt wall-clock seconds this sim step represents (defaults to dt). Miracle highlight fades
    *   are UI feedback and use real time, so they last the same on screen at 1×, 2× and 4× speed.
    */
-  public stepRealtime(dt: number, visualDt = dt): void {
+  public stepRealtime(dt: number, visualDt = dt, unitDt = dt): void {
     if (dt <= 0) return;
     const visualScale = visualDt >= 0 ? visualDt / dt : 1;
+    const unitScale = unitDt >= 0 ? unitDt / dt : 1;
     let rem = dt;
     while (rem > 1e-6) {
       const step = Math.min(rem, 0.25);
@@ -3263,7 +3482,7 @@ export class WorldState implements WorldContext {
       }
       stepWeatherRealtime(this, step, step * visualScale);
       this.stepDeferredResults(step);
-      stepUnitsRealtime(this, step);
+      stepUnitsRealtime(this, step * unitScale);
       stepIncidentsRealtime(this, step);
       stepEventsRealtime(this, step);
     }
@@ -3438,7 +3657,7 @@ export class WorldState implements WorldContext {
     this.pushEditHistory('Preserve archaeological park', cap);
     return {
       ok: true,
-      message: '🏛️ Consecrated Historic Archaeological Park (+16 Land Value, +8 Tourism).',
+      message: `🏛️ Consecrated Historic Archaeological Park (+16 Land Value, +8 Tourism).${res.relicBuried ? ' The relic underneath stays buried for good.' : ''}`,
     };
   }
 
@@ -4035,6 +4254,7 @@ export class WorldState implements WorldContext {
     if (tool === 'civ_neon_casino') return 'neon_casino';
     if (tool === 'civ_pool_hall') return 'pool_hall';
     if (tool === 'civ_card_room') return 'card_room';
+    if (tool === 'civ_gay_bar') return 'gay_bar';
     if (tool === 'civ_bistro') return 'bistro';
     if (tool === 'civ_grocer') return 'grocer';
     if (tool === 'civ_taproom') return 'taproom';
@@ -4053,6 +4273,7 @@ export class WorldState implements WorldContext {
     if (tool === 'civ_pharma_lab') return 'pharma_lab';
     if (tool === 'civ_auto_plant') return 'auto_plant';
     if (tool === 'civ_campsite') return 'campsite';
+    if (tool === 'civ_naturist_camp') return 'naturist_camp';
     if (tool === 'civ_beach_resort') return 'beach_resort';
     if (tool === 'civ_zoo') return 'zoo';
     if (tool === 'civ_theme_park_gate') return 'theme_park_gate';
@@ -4133,6 +4354,28 @@ export class WorldState implements WorldContext {
     if (tool === 'civ_incinerator') return 'incinerator';
     if (tool === 'civ_compost') return 'compost_yard';
     if (tool === 'civ_plasma_waste') return 'plasma_gasifier';
+    if (tool === 'civ_neighborhood_clinic') return 'neighborhood_clinic';
+    if (tool === 'civ_medical_research_center') return 'medical_research_center';
+    if (tool === 'civ_emergency_ops_center') return 'emergency_ops_center';
+    if (tool === 'civ_fire_aviation_base') return 'fire_aviation_base';
+    if (tool === 'civ_police_hq') return 'police_hq';
+    if (tool === 'civ_ski_resort') return 'ski_resort';
+    if (tool === 'civ_thermal_spa') return 'thermal_spa';
+    if (tool === 'civ_hilltop_observatory') return 'hilltop_observatory';
+    if (tool === 'civ_broadcast_tower') return 'broadcast_tower';
+    if (tool === 'civ_embassy') return 'embassy';
+    if (tool === 'civ_convention_center') return 'convention_center';
+    if (tool === 'civ_vineyard') return 'vineyard';
+    if (tool === 'civ_orchard') return 'orchard';
+    if (tool === 'civ_fishery_cannery') return 'fishery_cannery';
+    if (tool === 'civ_vertical_farm') return 'vertical_farm';
+    if (tool === 'civ_desalination_plant') return 'desalination_plant';
+    if (tool === 'civ_tidal_surge_barrier') return 'tidal_surge_barrier';
+    if (tool === 'civ_fusion_reactor') return 'fusion_reactor';
+    if (tool === 'civ_cinema') return 'cinema';
+    if (tool === 'civ_aquatics_center') return 'aquatics_center';
+    if (tool === 'civ_public_bathhouse') return 'public_bathhouse';
+    if (tool === 'civ_botanical_conservatory') return 'botanical_conservatory';
     if (tool === 'civ_highway') return t.structure === 'none' ? 'road' : t.structure;
     if (tool === 'civ_el_rail') return t.structure === 'none' ? 'rail_track' : t.structure;
     if (tool === 'civ_bus_stop' || tool === 'civ_tram_stop' || tool === 'civ_tour_bus_stop') return t.structure;
@@ -4148,8 +4391,84 @@ export class WorldState implements WorldContext {
   }
 
   public previewToolDetails(tool: ToolId, coords: Coord[], opts?: ToolApplyOptions): ToolPreviewDetails {
+    const details = this.previewToolBase(tool, coords, opts);
+    if (details.validTiles > 0 && this.wouldClearUnexploredRuin(tool, coords, opts)) details.warning = RUIN_LOSS_WARNING;
+    return details;
+  }
+
+  /** Would this click or drag bulldoze, build over or reshape an unexplored ruin? Asked for the warning before it. */
+  private wouldClearUnexploredRuin(tool: ToolId, coords: Coord[], opts?: ToolApplyOptions): boolean {
     const def = TOOL_DEFS[tool];
-    const emptyDetails = (label = '', totalFaith = 0, validTiles = 0): ToolPreviewDetails => ({
+    if (coords.length === 0 || def.category === 'blessing' || def.category === 'wrath') return false;
+    if (RUIN_KEEPING_TOOLS.has(tool)) return false;
+    const chosenId = this.chosenCivId;
+    const ruinAt = (c: Coord): Tile | null => {
+      const t = this.tiles[c.y]?.[c.x];
+      return t && isUnexploredRuin(t) && (t.ownerCivId === null || t.ownerCivId === chosenId) ? t : null;
+    };
+    if (def.category === 'terraform') {
+      // Only ground that sinks to water or rises into a mountain takes the building with it (elements.ts).
+      const anchor = this.tiles[coords[0].y]?.[coords[0].x]?.elevation ?? 1;
+      return coords.some((c) => {
+        const t = ruinAt(c);
+        if (!t) return false;
+        if (tool === 'carve_river') return t.elevation > 0 || t.terrain !== 'water';
+        if (tool === 'lower_land') return t.elevation === 1;
+        if (tool === 'raise_land') return t.elevation >= 2 && t.elevation < 4;
+        return tool === 'level_terrain' && anchor === 0 && t.elevation !== 0 && t.terrain !== 'lava';
+      });
+    }
+    if (tool === 'smite_clear') {
+      if (opts?.undergroundOnly) return false;
+      const isClearable = this.makeSmiteClearPredicate(chosenId);
+      // A pipe or a raised deck comes off first and leaves the ruin standing.
+      return coords.some((c) => {
+        const t = ruinAt(c);
+        return t !== null && isClearable(t) && !t.waterPipe && !t.elevatedDeck;
+      });
+    }
+    return this.cellsBuiltOn(tool, coords, opts).some((c) => ruinAt(c) !== null);
+  }
+
+  /**
+   * The cells a build tool writes over, which can be more than the ones under the pointer: a large building covers
+   * its whole lot, a sunken expressway takes the lane beside it, and a ramp on a two-lane highway brings its twin.
+   */
+  private cellsBuiltOn(tool: ToolId, coords: Coord[], opts?: ToolApplyOptions): Coord[] {
+    if (isRoadStampTool(tool)) {
+      return previewRoadStamp(this, tool, coords, this.activeDecreeRotation, opts?.isDrag).validCoords;
+    }
+    // Both ask what applying asks, so the warning and the build cannot drift apart.
+    if (tool === 'civ_sunken_highway') {
+      return planSunkenHighwayDrag(this.tiles, this.chosenCivId, coords).tiles.map((p) => p.coord);
+    }
+    if (tool === 'civ_highway_ramp') return this.withTwinRamps(coords);
+    if (coords.length !== 1) {
+      // Aerial lines and tunnels only build at the two ends of the drag: they pass over or under everything between.
+      return RUIN_ENDPOINT_TOOLS.has(tool) ? [coords[0], coords[coords.length - 1]] : coords;
+    }
+    const { x, y } = coords[0];
+    let w = 1;
+    let h = 1;
+    if (tool === 'civ_grand_central_3x3' || tool === 'civ_interchange_t') w = h = 3;
+    else if (tool === 'civ_grand_central_4x4' || tool === 'civ_interchange_clover') w = h = 4;
+    else {
+      const t = this.tiles[y]?.[x];
+      const st = t ? this.resolveDecreeStructure(tool, t) : 'none';
+      if (st !== 'none') {
+        const dims = getFixedMultiTileDims(st, this.getEffectiveDecreeRotation(st, x, y, 1, 1));
+        if (dims) ({ w, h } = dims);
+        else if (isMultiTile2x2(st)) w = h = 2;
+      }
+    }
+    const cells: Coord[] = [];
+    for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) cells.push({ x: x + dx, y: y + dy });
+    return cells;
+  }
+
+  private previewToolBase(tool: ToolId, coords: Coord[], opts?: ToolApplyOptions): ToolPreviewDetails {
+    const def = TOOL_DEFS[tool];
+    const emptyDetails =(label = '', totalFaith = 0, validTiles = 0): ToolPreviewDetails => ({
       totalFaith,
       woodCost: 0,
       stoneCost: 0,
@@ -4178,7 +4497,11 @@ export class WorldState implements WorldContext {
       def.category === 'wrath' ||
       tool === 'rally_banner'
     ) {
-      let faith = def.faithCost;
+      // Miracles cost what the Patron discount makes them cost; terraforming is never discounted
+      let faith =
+        def.category === 'blessing' || def.category === 'wrath'
+          ? miracleFaithCost(this.getChosenCiv(), tool)
+          : def.faithCost;
       if (tool === 'summon_avatar') {
         const chosen = this.getChosenCiv();
         const activeAvatar = this.units.find(
@@ -4186,10 +4509,19 @@ export class WorldState implements WorldContext {
         );
         if (activeAvatar) faith = 0;
       }
+      const recharging = this.infiniteMana ? 0 : miracleRechargeRemaining(this.civs, tool, this.totalTicks);
+      if (recharging > 0) return emptyDetails(`⏳ ${miracleCooldownMessage(tool, recharging)}`, faith, 0);
+      const price = faith > 0 && !this.infiniteMana ? `${faith} ⚡` : 'Free';
+      // Terraforming leaves kept cemeteries alone (elements.ts): count those tiles out and say so before the click.
+      const kept = coords
+        .map((c) => terraformKeepReason(this.tiles, tool, this.tiles[c.y]?.[c.x]))
+        .filter((r): r is string => r !== null);
+      const valid = coords.length - kept.length;
+      const nothingToDo = kept.length > 0 && valid === 0;
       return emptyDetails(
-        faith > 0 && !this.infiniteMana ? `${faith} ⚡` : 'Free',
-        this.infiniteMana ? 0 : faith,
-        coords.length
+        kept.length === 0 ? price : nothingToDo ? kept[0] : `${price} · ${kept[0]}`,
+        this.infiniteMana || nothingToDo ? 0 : faith,
+        valid
       );
     }
 
@@ -4254,7 +4586,7 @@ export class WorldState implements WorldContext {
                 : null;
       const label =
         clearable === 0
-          ? 'Nothing to clear'
+          ? (this.keptCemeteryReason(coords) ?? 'Nothing to clear')
           : !raised
             ? `${clearable} tiles · Free`
             : clearable === 1
@@ -4368,7 +4700,7 @@ export class WorldState implements WorldContext {
             ? `${zoneable} lot(s) · Tier ${roman} (Free)`
             : this.allUnderViaduct(coords)
               ? VIADUCT_BLOCK_REASON
-              : 'Blocked / Unchanged',
+              : (this.keptCemeteryReason(coords) ?? 'Blocked / Unchanged'),
       };
     }
 
@@ -5126,7 +5458,7 @@ export class WorldState implements WorldContext {
               ? AIRPORT_OVERLAP_REASON // [review-fix]
               : seaportBlocked
                 ? SEAPORT_OVERLAP_REASON
-                : this.depositRefusal(tool, coords) ?? waterfrontVeto ?? 'Blocked';
+                : this.depositRefusal(tool, coords) ?? waterfrontVeto ?? this.keptCemeteryReason(coords) ?? 'Blocked';
 
     return {
       totalFaith: this.infiniteMana ? 0 : def.faithCost,
@@ -5145,6 +5477,8 @@ export class WorldState implements WorldContext {
    * structure has no service radius (and is not a waste site), so ordinary buildings keep their plain label.
    */
   private lotScaleSuffix(st: StructureType, mw: number, mh: number): string {
+    // Deathcare serves the whole city by its plots and hearses, not an area, so there is no radius to promise
+    if (st === 'cemetery' || st === 'crematorium') return '';
     const chosen = this.getChosenCiv();
     const probe = {
       structure: st,
@@ -5219,21 +5553,7 @@ export class WorldState implements WorldContext {
   }
 
   private canOverwriteCellWithDecree(cell: Tile, chosenId: number, st?: StructureType): boolean {
-    if (cell.ownerCivId !== null && cell.ownerCivId !== chosenId && cell.structure !== 'none') {
-      return false;
-    }
-    if (cell.historic) return false;
-    if (cell.structure === 'town_hall' || cell.structure === 'wonder' || isMegaWonder(cell.structure)) {
-      return false;
-    }
-    if (cell.sunkenHighway) return false;
-    if (cell.tunnelTube || cell.isTunnel) {
-      const compatible =
-        (st === 'road' && cell.tunnelTube?.kind === 'road') ||
-        (st === 'rail_track' && cell.tunnelTube?.kind === 'rail');
-      if (!compatible) return false;
-    }
-    return true;
+    return canBuildOver(this.tiles, cell, chosenId, st); // shared with the advice the supply panel gives
   }
 
   private clearCellForOverwrite(
@@ -5255,10 +5575,7 @@ export class WorldState implements WorldContext {
         preservedElevatedDeck: undefined,
       };
     }
-    if (t.structure === 'ruins' && !t.excavated) {
-      const excavator = actorCiv ?? this.getCiv(t.ownerCivId) ?? this.getChosenCiv();
-      if (excavator) excavateRuinsTile(this, excavator, t);
-    }
+    destroyUnexploredRuin(this, actorCiv ?? this.getChosenCiv(), t); // building over it loses the relic
     const preservedPipe = Boolean(t.waterPipe || t.structure === 'aqueduct');
     const preservedSubwayStation = Boolean(t.hasSubwayStation);
     const preservedSubway = Boolean(t.subwayTunnel || preservedSubwayStation);
@@ -5276,7 +5593,7 @@ export class WorldState implements WorldContext {
       this.destroyStructureAt(x, y, false, false);
     }
     t.hasEncampment = undefined;
-    t.cemeteryUsed = undefined;
+    clearCemeteryRecords(t);
     t.waterPipe = preservedPipe || undefined;
     t.subwayTunnel = preservedSubway || undefined;
     return { preservedPipe, preservedSubway, preservedSubwayStation, preservedElevatedDeck };
@@ -5441,13 +5758,16 @@ export class WorldState implements WorldContext {
     const overWater = st === 'arcade_pier' || st === 'marina_berth';
     // [clean-tech] an offshore wind farm stands on open water (elevation 0); canPlaceCleanTech checks the whole footprint
     // [feat-hydro-dam] an upland hydroelectric dam stands on dry upland valleys/slopes (elevation 1..3)
+    const highlandOk =
+      st === 'ski_resort' ||
+      st === 'thermal_spa' ||
+      st === 'hilltop_observatory' ||
+      st === 'hydro_dam';
     if (
       !base ||
       (st === 'offshore_wind'
         ? base.elevation !== 0
-        : st === 'hydro_dam'
-          ? base.elevation <= 0 || base.elevation >= 4
-          : base.elevation >= 3 || (base.elevation <= 0 && !overWater))
+        : base.elevation >= (highlandOk ? 4 : 3) || (base.elevation <= 0 && !overWater))
     ) {
       return false;
     }
@@ -5584,6 +5904,16 @@ export class WorldState implements WorldContext {
     return viaductBlocks(t, st, this.tiles) || (isMultiTile2x2(st) && this.footprintUnderViaduct(t.x, t.y, 2, 2));
   }
 
+  /** Why a cemetery of the player's under these tiles stays where it is (deathcare.ts), or null. */
+  private keptCemeteryReason(coords: Coord[]): string | null {
+    for (const c of coords) {
+      const t = this.tiles[c.y]?.[c.x];
+      const reason = t?.ownerCivId === this.chosenCivId ? cemeteryKeepReason(this.tiles, t) : null;
+      if (reason) return reason;
+    }
+    return null;
+  }
+
   /** True when every tile is bare ground under a raised deck, where nothing can be zoned (see canZoneTile). */
   private allUnderViaduct(coords: Coord[]): boolean {
     return (
@@ -5601,8 +5931,8 @@ export class WorldState implements WorldContext {
     if (st === 'oil_derrick' && !isOilField(t)) return false; // an Oil Derrick stands on an oil field and on nothing else
     if (this.viaductInTheWay(t, st)) return false;
     const chosen = this.getChosenCiv();
-    // Allow boring Mountain Tunnels for roads & rail tracks through elevation >= 3 ridges!
-    if (t.elevation >= 3 && st !== 'road' && st !== 'rail_track') return false;
+    // Allow boring Mountain Tunnels for roads & rail tracks through elevation >= 3 ridges, plus mountain broadcast towers
+    if (t.elevation >= 3 && st !== 'road' && st !== 'rail_track' && st !== 'broadcast_tower') return false;
     if (!this.infiniteMana && STRUCTURE_DEFS[st].minEra > chosen.era) return false;
     if (!getLandmarkUnlockStatus(this, chosen, st).unlocked) return false;
     if (this.isUniqueLandmarkAlreadyBuilt(chosen.id, st)) return false;
@@ -5735,7 +6065,26 @@ export class WorldState implements WorldContext {
       }
       return t.elevation >= 1 && t.elevation <= 2 && nearWaterOrWall;
     }
+    if (st === 'tidal_surge_barrier') {
+      if (t.structure === 'tidal_surge_barrier') return false;
+      const nearWaterOrBarrier = [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ].some(([dx, dy]) => {
+        const nt = inBounds(t.x + dx, t.y + dy) ? this.tiles[t.y + dy][t.x + dx] : undefined;
+        return isCanalOrWaterEdge(nt) || nt?.structure === 'seawall' || nt?.structure === 'tidal_surge_barrier';
+      });
+      if (t.elevation === 0 && t.terrain === 'water') {
+        return nearWaterOrBarrier;
+      }
+      return t.elevation >= 1 && t.elevation <= 2 && nearWaterOrBarrier;
+    }
     if (t.elevation === 0) return false;
+    if (st === 'fishery_cannery') {
+      return t.elevation >= 1 && t.elevation <= 2 && touchesIntakeWater(this.tiles, t.x, t.y, 1, 1);
+    }
     if (st === 'water_taxi_stop') {
       if (t.elevation < 1 || t.elevation > 2 || t.structure === 'water_taxi_stop') return false;
       return [
@@ -6512,7 +6861,8 @@ export class WorldState implements WorldContext {
     return gradeSeparateExpresswaysInWorld(this, this.getCorridorApplyHost(), drag);
   }
 
-  private canAutoInterchangeAt(ox: number, oy: number, sz: number): boolean {
+  /** An auto-built interchange may only take open land and roads, on top of the Interchange decree's site rules. */
+  public canAutoInterchangeAt(ox: number, oy: number, sz: number): boolean {
     return canAutoInterchangeAtInWorld(this, this.getCorridorApplyHost(), ox, oy, sz);
   }
 
@@ -6768,9 +7118,7 @@ export class WorldState implements WorldContext {
         if (t.structure !== 'none') {
           // One click removes the whole structure, including a subway station it carried.
           if (carriesPipe) t.waterPipe = false;
-          if (t.structure === 'ruins' && !t.excavated) {
-            excavateRuinsTile(this, this.getCiv(t.ownerCivId) ?? chosen, t);
-          }
+          destroyUnexploredRuin(this, chosen, t); // bulldozing it loses the relic
           const landfillFp = landfillFootprint(this.tiles, t);
           this.destroyStructureAt(c.x, c.y, false, true);
           if (landfillFp) landfillClears.push(landfillFp); // a full landfill becomes a park once the drag is done
@@ -6820,7 +7168,7 @@ export class WorldState implements WorldContext {
         }
         return outcome;
       }
-      return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: 'Nothing clearable selected.' };
+      return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: this.keptCemeteryReason(coords) ?? 'Nothing clearable selected.' };
     }
 
     if (tool === 'zone_dezone') {
@@ -6944,10 +7292,10 @@ export class WorldState implements WorldContext {
           t.structure = 'none';
           t.hp = 0;
           t.maxHp = 0;
-        } else if (t.structure === 'ruins') {
-          if (!t.excavated) excavateRuinsTile(this, chosen, t);
         } else if (
+          // Zoning paints a ruin lot and leaves the ruin standing: Fund Dig or Preserve stays the player's choice.
           t.structure !== 'none' &&
+          t.structure !== 'ruins' &&
           (!ZONE_REDEVELOPABLE_STRUCTURES.has(t.structure) ||
             (single && t.zone === 'none' && getStructureZoneCategory(t.structure) === 'none'))
         ) {
@@ -7089,21 +7437,25 @@ export class WorldState implements WorldContext {
       if (!this.infiniteMana && this.faith < def.faithCost) {
         return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: `Need ${def.faithCost} Faith for ${def.label}.` };
       }
-      const { changed } = applyTerraformTool(this, tool, coords);
+      const { changed, kept } = applyTerraformTool(this, tool, coords);
       if (changed > 0) {
         this.spendFaith(def.faithCost);
         recomputeAllHydroReservoirs(this);
         this.markAllRenderDirty();
         recalculateTerritories(this);
         this.recalculatePopAndCap();
-        return { appliedCount: changed, faithSpent: this.infiniteMana ? 0 : def.faithCost, sound: 'place' };
+        if (kept) this.addChronicle(kept, 'warn');
+        return { appliedCount: changed, faithSpent: this.infiniteMana ? 0 : def.faithCost, sound: 'place', reason: kept };
       }
-      return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: 'Terrain is already at limit here.' };
+      return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: kept ?? 'Terrain is already at limit here.' };
     }
 
     if (def.category === 'blessing' || def.category === 'wrath') {
-      const aspectBonus = getAspectMiracleBonus(chosen.deityAspect, chosen.deityPerkTier ?? 1, tool);
-      let cost = Math.max(1, Math.round(def.faithCost * aspectBonus.faithCostMult));
+      const recharging = this.infiniteMana ? 0 : miracleRechargeRemaining(this.civs, tool, this.totalTicks);
+      if (recharging > 0) {
+        return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: miracleCooldownMessage(tool, recharging) };
+      }
+      let cost = miracleFaithCost(chosen, tool);
       if (tool === 'summon_avatar') {
         const existingAvatar = this.units.find((u) => u.civId === chosen.id && u.role === 'avatar' && u.hp > 0);
         if (existingAvatar) cost = 0;
@@ -7114,6 +7466,8 @@ export class WorldState implements WorldContext {
       const res = castDivinePower(this, tool, center);
       if (res.triggered) {
         this.spendFaith(cost);
+        const wait = this.infiniteMana ? 0 : miracleCooldownTicks(tool);
+        if (wait > 0) chosen.miracleReadyTick = { ...chosen.miracleReadyTick, [tool]: this.totalTicks + wait };
         recalculateTerritories(this);
         this.recalculatePopAndCap();
         return {
@@ -7471,11 +7825,7 @@ export class WorldState implements WorldContext {
           if (t.ownerCivId === null && t.elevation > 0) {
             t.ownerCivId = chosen.id;
           }
-          if (t.structure === 'ruins' && !t.excavated) {
-            excavateRuinsTile(this, chosen, t);
-          } else {
-            maybeDiscoverTunnelArtifact(this, chosen, t, 'subway');
-          }
+          maybeDiscoverTunnelArtifact(this, chosen, t, 'subway');
           dug++;
         }
         if (dug > 0) {
@@ -7612,9 +7962,7 @@ export class WorldState implements WorldContext {
             t.ownerCivId = chosen.id;
           }
           if (t.elevation > 0 && (t.structure === 'none' || t.structure === 'ruins')) {
-            if (t.structure === 'ruins' && !t.excavated) {
-              excavateRuinsTile(this, chosen, t);
-            }
+            destroyUnexploredRuin(this, chosen, t);
             if (t.terrain === 'forest') {
               t.terrain = 'grass';
             }
@@ -8674,6 +9022,7 @@ export class WorldState implements WorldContext {
     // Edit diffs belong to the world they were recorded in.
     this.undoStack = [];
     this.redoStack = [];
+    this.lotPreview = null;
     // Fires, crimes, parades and the schedules behind them are transient: they never carry onto another map.
     // (Venue events are rebuilt from the saved tourism schedule on the next tick.)
     this.incidents = [];

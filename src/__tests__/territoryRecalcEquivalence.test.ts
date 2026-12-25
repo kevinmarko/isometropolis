@@ -60,14 +60,20 @@ function referenceRecalculateTerritories(ctx: WorldContext): void {
       // A Viaduct Station is a marker, not a building, but it claims land like a train station so it never drops out
       // of the rail network when it stands between stations (see isViaductStation).
       const halt = t.viaductHalt === true;
-      const hasBuilding = (t.structure !== 'none' && t.structure !== 'ruins') || halt;
+      // Ruins preserved as an archaeological park claim land like a small building
+      const isArchPark = t.structure === 'ruins' && t.ruinKind === 'archaeological_park';
+      const hasBuilding = (t.structure !== 'none' && (t.structure !== 'ruins' || isArchPark)) || halt;
       const hasZone = t.zone !== 'none';
       if ((!hasBuilding && !hasZone) || t.ownerCivId === null || deadCivIds.has(t.ownerCivId)) {
         continue;
       }
       const rad = hasBuilding
         ? Math.max(
-            t.structure !== 'none' && t.structure !== 'ruins' ? STRUCTURE_DEFS[t.structure].territoryRadius : 0,
+            isArchPark
+              ? 2
+              : t.structure !== 'none' && t.structure !== 'ruins'
+                ? STRUCTURE_DEFS[t.structure].territoryRadius
+                : 0,
             halt ? STRUCTURE_DEFS.train_station.territoryRadius : 0
           )
         : 2;
@@ -103,7 +109,9 @@ function referenceRecalculateTerritories(ctx: WorldContext): void {
     for (let x = 0; x < MAP_SIZE; x++) {
       const t = row[x];
       if (
-        ((t.structure !== 'none' && t.structure !== 'ruins') || t.zone !== 'none' || t.viaductHalt === true) &&
+        ((t.structure !== 'none' && (t.structure !== 'ruins' || t.ruinKind === 'archaeological_park')) ||
+          t.zone !== 'none' ||
+          t.viaductHalt === true) &&
         t.ownerCivId !== null &&
         !deadCivIds.has(t.ownerCivId)
       ) {
@@ -117,7 +125,8 @@ function referenceRecalculateTerritories(ctx: WorldContext): void {
           t.zone = 'none';
           t.zoneDensity = 1;
         }
-        if (t.structure === 'ruins' && !t.excavated && nextOwner !== null) {
+        // The player chooses what to do with their own ruins; only AI civs excavate automatically
+        if (t.structure === 'ruins' && !t.excavated && nextOwner !== null && nextOwner !== ctx.chosenCivId) {
           const claimCiv = ctx.getCiv(nextOwner);
           if (claimCiv) excavateRuinsTile(ctx, claimCiv, t);
         }
@@ -176,6 +185,7 @@ function scramble(world: WorldState, seed: number): void {
     } else if (r < 0.55) {
       t.structure = 'ruins';
       t.excavated = false;
+      t.ruinKind = rand() < 0.5 ? 'archaeological_park' : undefined;
       t.ownerCivId = rand() < 0.5 ? null : civIds[0];
     } else if (r < 0.6) {
       t.viaductHalt = true;

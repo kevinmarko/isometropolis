@@ -312,6 +312,10 @@ describe('Phase 4: Fishing Wharf -> Cannery production chain & businessEcosystem
     carveCoastalArena(w, civ.id);
 
     stampShoal(w, [[80, 38]], FISH_TILE_FULL);
+    for (let x = 79; x <= 86; x++) {
+      w.tiles[SHORE_Y + 1][x].structure = 'road';
+      w.tiles[SHORE_Y + 1][x].ownerCivId = civ.id;
+    }
     const wharf = stampBuilding(w, 80, SHORE_Y, FISHING_WHARF_STRUCTURE, civ.id, { roadConnected: true });
     const cannery = stampBuilding(w, 82, SHORE_Y, CANNERY_STRUCTURE, civ.id, { roadConnected: true });
     const bistro = stampBuilding(w, 84, SHORE_Y, 'bistro', civ.id, { roadConnected: true });

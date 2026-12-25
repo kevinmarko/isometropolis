@@ -41,6 +41,7 @@ import { WorldState } from '../sim/engine.ts';
 import type { ChunkBuildContext } from '../render3d/chunkTypes.ts';
 import { CHUNK } from '../render3d/coords3d.ts';
 import type { TransitLine } from '../types.ts';
+import { setCivicVariantOverride } from '../render3d/buildings/civicKit.ts';
 import { OX, OY, build as buildBuildingsProbe, resetTile } from './helpers/render3dProbe.ts';
 
 // ------------------------------------------------------------------ pure service model
@@ -296,8 +297,15 @@ describe('AD9 tramway and station platform', () => {
       for (let i = 0; i < b.glass.pos.length; i += 3) if (b.glass.pos[i + 2] > OY + 0.62) top = Math.max(top, b.glass.pos[i + 1]);
       return top - lo;
     };
-    const surface = glassTop(false);
-    const raised = glassTop(true);
+    // This measures the original station; which look a given spot shows changes whenever the style pool grows.
+    setCivicVariantOverride(0);
+    let surface = 0, raised = 0;
+    try {
+      surface = glassTop(false);
+      raised = glassTop(true);
+    } finally {
+      setCivicVariantOverride(null);
+    }
     expect(surface).toBeGreaterThan(0.05);
     expect(surface).toBeLessThan(0.3);
     expect(raised).toBeGreaterThan(0.58);

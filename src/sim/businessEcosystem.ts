@@ -18,8 +18,10 @@ import type {
   BusinessSupplyEdgeSummary,
   Civilization,
   CommodityKind,
+  ResourceTradePolicy,
   StructureType,
   Tile,
+  WorldContext,
 } from '../types.ts';
 import {
   DIVERSE_COMMERCIAL_STRUCTURES,
@@ -30,9 +32,10 @@ import {
   lotAreaRatio,
 } from './constants.ts';
 import { isNightlifeVenue } from './nightlife.ts';
-import { isRoadPassable } from './maritime.ts';
 import { isVacant } from './vacancy.ts';
-import { canAffordPortImports, getEnabledPortImportCommodities } from './exportContracts.ts';
+import { type FreightComponents, buildFreightComponents } from './freightComponents.ts';
+import { canAffordPortImports, getEnabledPortImportCommodities, nextShipTons } from './exportContracts.ts';
+import { HUB_REACH, listSupplyShortages, type HubNode, type WaitingBuilding } from './supplyShortages.ts';
 import {
   CANNERY_STRUCTURE,
   FISHING_WHARF_REACH,
@@ -221,6 +224,7 @@ const ANCHOR_STORE_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureTyp
 const MAGNET_ATTRACTION_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
   'park',
   'campsite',
+  'naturist_camp',
   'beach_resort',
   'zoo',
   'botanical_dome',
@@ -248,6 +252,13 @@ const MAGNET_ATTRACTION_STRUCTURES: ReadonlySet<StructureType> = new Set<Structu
   'coastal_aquarium',
   'arcade_pier',
   'yacht_club',
+  'ski_resort',
+  'thermal_spa',
+  'hilltop_observatory',
+  'convention_center',
+  'cinema',
+  'aquatics_center',
+  'botanical_conservatory',
   'solar_colossus',
   'titan_foundry',
   'poseidon_harbor',
@@ -310,8 +321,15 @@ export function getBusinessTileCommodities(
   }
   switch (t.structure) {
     case 'farm':
+    case 'orchard':
+    case 'vertical_farm':
+    case 'botanical_conservatory':
     case 'granary':
       return ['grain_food'];
+    case 'vineyard':
+      return ['grain_food', 'brewed_goods'];
+    case 'fishery_cannery':
+      return ['fresh_seafood_game', 'processed_food'];
     case 'lumber_camp':
       return ['raw_timber'];
     case 'mine':
@@ -374,41 +392,22 @@ export interface TileBusinessBonus {
   note: string;
 }
 
-export interface BusinessEcosystemEvaluation {
-  report: BusinessEcosystemReport;
-  tileBonuses: Map<Tile, TileBusinessBonus>;
-}
+/** The ecosystem report, plus the reserved coal and oil this city's industry takes from stock on a world tick. */
+export type ReserveFeedReport = BusinessEcosystemReport & { coalFeedTons: number; oilFeedTons: number };
 
-function tileHasDeliveryAccess(tiles: Tile[][], t: Tile): boolean {
-  const ox = t.multiTileOrigin?.x ?? t.x;
-  const oy = t.multiTileOrigin?.y ?? t.y;
-  const { w: mw, h: mh } = getMultiTileSize(t);
-  const h = tiles.length;
-  const w = tiles[0]?.length ?? 0;
-  for (let dy = 0; dy < mh; dy++) {
-    for (let dx = 0; dx < mw; dx++) {
-      const cx = ox + dx;
-      const cy = oy + dy;
-      const cell = tiles[cy]?.[cx];
-      if (!cell) continue;
-      if (cell.roadConnected) return true;
-      for (const [nxOfs, nyOfs] of [
-        [1, 0],
-        [-1, 0],
-        [0, 1],
-        [0, -1],
-      ] as const) {
-        const nx = cx + nxOfs;
-        const ny = cy + nyOfs;
-        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
-        const nt = tiles[ny][nx];
-        if (isRoadPassable(nt.structure) || nt.structure === 'pedestrian_street' || nt.structure === 'rail_track') {
-          return true;
-        }
-      }
-    }
-  }
-  return false;
+/** How far, in tiles, a supplier delivers to a factory or mill with no warehouse in between. */
+const PROCESSOR_RANGE = 24;
+
+/** Tons of reserved coal that feed industry each world tick while no Coal Mine supplies it. */
+export const RESERVE_COAL_FEED_TONS = 1;
+/** Tons of reserved oil that run the Refineries each world tick while no Oil Derrick or import brings crude. */
+export const RESERVE_OIL_FEED_TONS = 1;
+/** How many buildings a stockpile supplies when it comes in somewhere that supplies nothing of its own. */
+const STOCK_FEED_CAPACITY = 6;
+
+export interface BusinessEcosystemEvaluation {
+  report: ReserveFeedReport;
+  tileBonuses: Map<Tile, TileBusinessBonus>;
 }
 
 function dockHasFishNearby(tiles: Tile[][], dock: Tile, radius = 16): boolean {
@@ -431,14 +430,73 @@ function dockHasFishNearby(tiles: Tile[][], dock: Tile, radius = 16): boolean {
 }
 
 /**
+ * Takes the reserved coal a report asks for out of the stockpile, at most once per world tick. The guard is saved with
+ * the civ, so a reload never burns the same tick twice.
+ */
+export function billReserveFeed(
+  ctx: Pick<WorldContext, 'totalTicks'>,
+  civ: Civilization,
+  report: BusinessEcosystemReport
+): void {
+  const tick = ctx.totalTicks ?? 0;
+  const { coalFeedTons: coal = 0, oilFeedTons: oil = 0 } = report as Partial<ReserveFeedReport>;
+  if (tick <= 0 || !(coal > 0 || oil > 0) || civ.reserveFeedBilledTick === tick) return;
+  if (coal > 0) civ.coal = Math.max(0, Number(((civ.coal ?? 0) - coal).toFixed(2)));
+  if (oil > 0) civ.oil = Math.max(0, Number(((civ.oil ?? 0) - oil).toFixed(2)));
+  civ.reserveFeedBilledTick = tick;
+}
+
+/** True when a stockpile feeds industry: the policy holds some back and there is at least a ton. */
+function stockFeeds(policy: ResourceTradePolicy | undefined, stock: number | undefined): boolean {
+  return (policy === 'reserve' || policy === 'balanced') && (stock ?? 0) >= 1;
+}
+
+/** Tons of reserved coal the next world tick will take, for the top bar. 0 once exporting or with under a ton held. */
+export function nextCoalFeedTons(
+  civ: Pick<Civilization, 'coal' | 'coalTradePolicy' | 'businessEcosystem'>
+): number {
+  if (!stockFeeds(civ.coalTradePolicy, civ.coal)) return 0;
+  return (civ.businessEcosystem as Partial<ReserveFeedReport> | undefined)?.coalFeedTons ?? 0;
+}
+
+/** The same for reserved oil, which a Refinery takes. */
+export function nextOilFeedTons(
+  civ: Pick<Civilization, 'oil' | 'oilTradePolicy' | 'businessEcosystem'>
+): number {
+  if (!stockFeeds(civ.oilTradePolicy, civ.oil)) return 0;
+  return (civ.businessEcosystem as Partial<ReserveFeedReport> | undefined)?.oilFeedTons ?? 0;
+}
+
+/** Coal the next tick's sale has to work on before anything new is dug: industry and any export order go first. */
+export function coalLeftForSale(
+  civ: Parameters<typeof nextCoalFeedTons>[0] & Parameters<typeof nextShipTons>[0]
+): number {
+  const left = Math.max(0, (civ.coal ?? 0) - nextCoalFeedTons(civ));
+  return left - nextShipTons(civ, 'coal', left);
+}
+
+/** Oil the next tick's sale has to work on before anything new is pumped, the gas plants having burned `burned` tons. */
+export function oilLeftForSale(
+  civ: Parameters<typeof nextOilFeedTons>[0] & Parameters<typeof nextShipTons>[0],
+  burned: number
+): number {
+  const left = Math.max(0, (civ.oil ?? 0) - nextOilFeedTons(civ) - burned);
+  return left - nextShipTons(civ, 'oil', left);
+}
+
+/**
  * Evaluates B2B upstream input matching, B2C commodity variety, anchor-store halos, and park/office
  * footfall synergies for one civilization. Safe to call both from `citySystems.ts` and standalone tests.
+ * Goods only pass between buildings that `freight` says are joined (by default it reads the whole map).
  */
 export function evaluateBusinessEcosystem(
   tiles: Tile[][],
   civ: Pick<Civilization, 'id' | 'era' | 'supplyChainReport' | 'portImports' | 'fishingRate'> &
-    Partial<Pick<Civilization, 'gold' | 'coal' | 'coalTradePolicy' | 'capital'>>,
-  ownedTiles?: readonly Tile[]
+    Partial<Pick<Civilization, 'gold' | 'coal' | 'coalTradePolicy' | 'oil' | 'oilTradePolicy' | 'capital'>>,
+  ownedTiles?: readonly Tile[],
+  freight: FreightComponents = buildFreightComponents(tiles, civ),
+  /** `listShortages: false` leaves out "Who is waiting for goods?", which only the player's panel reads. */
+  { listShortages = true }: { listShortages?: boolean } = {}
 ): BusinessEcosystemEvaluation {
   const civTiles: Tile[] = [];
   if (ownedTiles) {
@@ -456,6 +514,15 @@ export function evaluateBusinessEcosystem(
     }
   }
 
+  // Ties between equally near buyers or suppliers go by map position, so the order handed in must not matter
+  const byPosition = (a: Tile, b: Tile): number => a.y - b.y || a.x - b.x;
+  for (let i = 1; i < civTiles.length; i++) {
+    if (byPosition(civTiles[i - 1], civTiles[i]) > 0) {
+      civTiles.sort(byPosition);
+      break;
+    }
+  }
+
   const tileBonuses = new Map<Tile, TileBusinessBonus>();
   const commoditySupplierCounts = new Map<CommodityKind, number>();
   const commoditySuppliersList = new Map<CommodityKind, Tile[]>();
@@ -465,11 +532,6 @@ export function evaluateBusinessEcosystem(
   const processors: Tile[] = [];
   const commercials: Tile[] = [];
   const activePorts: Tile[] = [];
-  interface HubNode {
-    tile: Tile;
-    reach: number;
-    remainingCap: number;
-  }
   const logisticsHubs: HubNode[] = [];
   const supplierRemaining = new Map<Tile, number>();
   const supplierDefaultCap = (t: Tile): number => {
@@ -553,10 +615,9 @@ export function evaluateBusinessEcosystem(
     if (
       !vac &&
       t.buildProgress >= 100 &&
-      (st === 'warehouse' || st === 'freight_depot' || st === 'rail_transfer_yard' || st === 'logistics_hub') &&
-      tileHasDeliveryAccess(tiles, t)
+      (st === 'warehouse' || st === 'freight_depot' || st === 'rail_transfer_yard' || st === 'logistics_hub')
     ) {
-      const reach = st === 'logistics_hub' ? 34 : st === 'rail_transfer_yard' ? 30 : st === 'freight_depot' ? 24 : 18;
+      const reach = HUB_REACH[st];
       const cap = st === 'logistics_hub' ? 24 : st === 'rail_transfer_yard' ? 18 : st === 'freight_depot' ? 14 : 8;
       logisticsHubs.push({ tile: t, reach, remainingCap: cap });
     }
@@ -631,29 +692,6 @@ export function evaluateBusinessEcosystem(
     }
   }
 
-  let usedStockpileCoalFeed = false;
-  if (
-    (commoditySupplierCounts.get('coal_fuel') ?? 0) === 0 &&
-    (civ.coalTradePolicy === 'reserve' || civ.coalTradePolicy === 'balanced') &&
-    (civ.coal ?? 0) >= 1
-  ) {
-    usedStockpileCoalFeed = true;
-    commoditySupplierCounts.set('coal_fuel', 1);
-    const feedTile =
-      logisticsHubs[0]?.tile ??
-      activePorts[0] ??
-      (civ.capital ? tiles[civ.capital.y]?.[civ.capital.x] : undefined);
-    if (feedTile) {
-      if (!supplierRemaining.has(feedTile)) supplierRemaining.set(feedTile, 6);
-      let coalArr = commoditySuppliersList.get('coal_fuel');
-      if (!coalArr) {
-        coalArr = [];
-        commoditySuppliersList.set('coal_fuel', coalArr);
-      }
-      coalArr.push(feedTile);
-    }
-  }
-
   let activeStockoutCount = 0;
   for (let i = 0; i < commercials.length; i++) {
     if (commercials[i].stockout) activeStockoutCount++;
@@ -662,106 +700,226 @@ export function evaluateBusinessEcosystem(
   let hubRelayedCount = 0;
   let outOfReachCount = 0;
   let capacityShortfallCount = 0;
+  let notConnectedCount = 0;
 
-  const matchSpatialSupply = (
-    consumer: Tile,
-    kind: CommodityKind,
-    directRange: number
-  ): 'direct' | 'hub' | 'out_of_reach' | 'no_capacity' | 'none' => {
-    const srcs = commoditySuppliersList.get(kind);
-    if (!srcs || srcs.length === 0) return 'none';
-    let bestDirect: Tile | null = null;
-    let bestDirectDist = Infinity;
-    let bestRelay: { src: Tile; hub: HubNode; score: number } | null = null;
-    let sawReachableFull = false;
-    let sawExternalSupplier = false;
+  /** One good one building looks for. */
+  interface Demand {
+    buyer: Tile;
+    kind: CommodityKind;
+    /** How far a supplier delivers with no warehouse in between. */
+    range: number;
+    linked: boolean;
+  }
+  /** A way to fill a demand: `cost` is the distance the goods travel. */
+  interface Offer {
+    cost: number;
+    src: Tile;
+    hub: HubNode | null;
+  }
 
-    for (let si = 0; si < srcs.length; si++) {
-      const s = srcs[si];
-      if (s === consumer) continue;
-      sawExternalSupplier = true;
-      const rem = supplierRemaining.get(s) ?? 0;
-      const dist = Math.abs(s.x - consumer.x) + Math.abs(s.y - consumer.y);
-      if (dist <= directRange) {
-        if (rem > 0) {
-          if (dist < bestDirectDist) {
-            bestDirectDist = dist;
-            bestDirect = s;
-          }
-        } else {
-          sawReachableFull = true;
-        }
-        continue;
+  const distanceBetween = (a: Tile, b: Tile): number => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+  const hasRoom = (src: Tile): boolean => (supplierRemaining.get(src) ?? 0) > 0;
+
+  // The warehouses whose reach takes in a buyer, worked out once per buyer
+  interface NearHub {
+    hub: HubNode;
+    distance: number;
+    joined: boolean;
+  }
+  const nearHubsByBuyer = new Map<Tile, NearHub[]>();
+  const nearHubs = (buyer: Tile): NearHub[] => {
+    let list = nearHubsByBuyer.get(buyer);
+    if (!list) {
+      list = [];
+      for (const hub of logisticsHubs) {
+        const distance = distanceBetween(hub.tile, buyer);
+        if (distance <= hub.reach) list.push({ hub, distance, joined: freight.connected(hub.tile, buyer) });
       }
-      for (let hi = 0; hi < logisticsHubs.length; hi++) {
-        const hub = logisticsHubs[hi];
-        const d1 = Math.abs(s.x - hub.tile.x) + Math.abs(s.y - hub.tile.y);
-        const d2 = Math.abs(hub.tile.x - consumer.x) + Math.abs(hub.tile.y - consumer.y);
-        if (d1 <= hub.reach && d2 <= hub.reach) {
-          if (rem > 0 && hub.remainingCap > 0) {
-            const score = d1 + d2;
-            if (!bestRelay || score < bestRelay.score) {
-              bestRelay = { src: s, hub, score };
-            }
-          } else {
-            sawReachableFull = true;
-          }
-        }
-      }
+      nearHubsByBuyer.set(buyer, list);
     }
-
-    if (bestDirect) {
-      supplierRemaining.set(bestDirect, (supplierRemaining.get(bestDirect) ?? 1) - 1);
-      return 'direct';
-    }
-    if (bestRelay) {
-      supplierRemaining.set(bestRelay.src, (supplierRemaining.get(bestRelay.src) ?? 1) - 1);
-      bestRelay.hub.remainingCap -= 1;
-      hubRelayedCount++;
-      return 'hub';
-    }
-    if (sawReachableFull) {
-      capacityShortfallCount++;
-      return 'no_capacity';
-    }
-    if (!sawExternalSupplier) return 'none';
-    outOfReachCount++;
-    return 'out_of_reach';
+    return list;
   };
 
-  // Evaluate Stage 2 B2B upstream input matching (run refineries and canneries first so downstream industry/shops see their output)
+  const directOffer = (d: Demand): Offer | null => {
+    const srcs = commoditySuppliersList.get(d.kind);
+    if (!srcs) return null;
+    let best: Tile | null = null;
+    let cost = d.range;
+    for (const src of srcs) {
+      if (src === d.buyer) continue;
+      const distance = distanceBetween(src, d.buyer);
+      if (distance > cost || (best && distance === cost && byPosition(src, best) >= 0)) continue;
+      if (!hasRoom(src) || !freight.connected(src, d.buyer)) continue;
+      best = src;
+      cost = distance;
+    }
+    return best ? { cost, src: best, hub: null } : null;
+  };
+
+  const relayOffer = (d: Demand): Offer | null => {
+    const srcs = commoditySuppliersList.get(d.kind);
+    if (!srcs) return null;
+    const near = nearHubs(d.buyer);
+    if (near.length === 0) return null;
+    let best: Offer | null = null;
+    for (const src of srcs) {
+      if (src === d.buyer || !hasRoom(src)) continue;
+      for (const { hub, distance, joined } of near) {
+        if (!joined || hub.remainingCap <= 0) continue;
+        const inward = distanceBetween(src, hub.tile);
+        if (inward > hub.reach) continue;
+        const cost = inward + distance;
+        if (best && (cost > best.cost || (cost === best.cost && byPosition(src, best.src) >= 0))) continue;
+        if (freight.connected(src, hub.tile)) best = { cost, src, hub };
+      }
+    }
+    return best;
+  };
+
+  // Where a reserved stockpile enters the city's trade: a warehouse, else a port, else the town hall, from which it can
+  // get to a building that uses it. When none can, the first of them there is, so the panel can still say where it is.
+  const findFeedTile = (kind: CommodityKind): Tile | undefined => {
+    const users = processors.filter((p) => UPSTREAM_INPUT_NEEDED[p.structure]?.includes(kind));
+    const reachesUser = (feed: Tile): boolean =>
+      users.some(
+        (buyer) =>
+          (distanceBetween(feed, buyer) <= PROCESSOR_RANGE && freight.connected(feed, buyer)) ||
+          nearHubs(buyer).some(
+            ({ hub, joined }) =>
+              joined && distanceBetween(feed, hub.tile) <= hub.reach && freight.connected(feed, hub.tile)
+          )
+      );
+    const capital = civ.capital ? tiles[civ.capital.y]?.[civ.capital.x] : undefined;
+    return (
+      logisticsHubs.find((hub) => reachesUser(hub.tile))?.tile ??
+      activePorts.find(reachesUser) ??
+      (capital && reachesUser(capital) ? capital : undefined) ??
+      logisticsHubs.find((hub) => freight.groupsOf(hub.tile).length > 0)?.tile ??
+      activePorts[0] ??
+      capital
+    );
+  };
+
+  // Tiles that supply only what comes in from stock
+  const stockOnlyTiles = new Set<Tile>();
+  /** Puts a stockpile on the market while nothing else in the city brings that good. True when it is feeding. */
+  const feedFromStock = (kind: CommodityKind, policy: ResourceTradePolicy | undefined, stock?: number): boolean => {
+    if ((commoditySupplierCounts.get(kind) ?? 0) > 0 || !stockFeeds(policy, stock)) return false;
+    commoditySupplierCounts.set(kind, 1);
+    const feedTile = findFeedTile(kind);
+    if (feedTile) {
+      // Coal and oil coming in at the same empty spot each bring room of their own
+      if (stockOnlyTiles.has(feedTile) || !supplierRemaining.has(feedTile)) {
+        supplierRemaining.set(feedTile, (supplierRemaining.get(feedTile) ?? 0) + STOCK_FEED_CAPACITY);
+        stockOnlyTiles.add(feedTile);
+      }
+      let arr = commoditySuppliersList.get(kind);
+      if (!arr) {
+        arr = [];
+        commoditySuppliersList.set(kind, arr);
+      }
+      arr.push(feedTile);
+    }
+    return true;
+  };
+  const feedingCoal = feedFromStock('coal_fuel', civ.coalTradePolicy, civ.coal);
+  const feedingOil = feedFromStock('crude_oil', civ.oilTradePolicy, civ.oil);
+
+  /**
+   * Hands out capacity shortest link first. At the same distance the demand listed first wins: buildings in map order,
+   * then each one's goods in its own order. Capacity only ever runs out, so a demand whose best offer has filled up
+   * simply asks again and waits its turn at the new, longer distance.
+   */
+  const serveNearest = (demands: readonly Demand[], offerFor: (d: Demand) => Offer | null): void => {
+    const byDistance: number[][] = [];
+    const offers: Offer[] = [];
+    const queue = (i: number, offer: Offer): void => {
+      offers[i] = offer;
+      (byDistance[offer.cost] ??= []).push(i);
+    };
+    for (let i = 0; i < demands.length; i++) {
+      if (demands[i].linked) continue;
+      const offer = offerFor(demands[i]);
+      if (offer) queue(i, offer);
+    }
+    for (let cost = 0; cost < byDistance.length; cost++) {
+      const turn = byDistance[cost];
+      if (!turn) continue;
+      turn.sort((a, b) => a - b);
+      for (const i of turn) {
+        let offer: Offer | null = offers[i];
+        if (!hasRoom(offer.src) || (offer.hub && offer.hub.remainingCap <= 0)) {
+          offer = offerFor(demands[i]);
+          if (!offer) continue;
+          if (offer.cost > cost) {
+            queue(i, offer);
+            continue;
+          }
+        }
+        supplierRemaining.set(offer.src, supplierRemaining.get(offer.src)! - 1);
+        if (offer.hub) {
+          offer.hub.remainingCap -= 1;
+          hubRelayedCount++;
+        }
+        demands[i].linked = true;
+      }
+    }
+  };
+  // Every direct delivery is made before any warehouse passes goods on
+  const serve = (demands: readonly Demand[]): void => {
+    serveNearest(demands, directOffer);
+    serveNearest(demands, relayOffer);
+  };
+
+  /** Why `d` went without. 'linkable': there was a way, and only the buyer's stockout keeps it empty. */
+  const missReason = (d: Demand): 'linkable' | 'none' | 'no_capacity' | 'not_connected' | 'out_of_reach' => {
+    const srcs = commoditySuppliersList.get(d.kind);
+    if (!srcs || srcs.length === 0) return 'none';
+    if (directOffer(d) || relayOffer(d)) return 'linkable';
+    // Nothing with room reaches it: is something that would reach it full, cut off, or simply too far?
+    let external = false;
+    let unjoined = false;
+    for (const src of srcs) {
+      if (src === d.buyer) continue;
+      external = true;
+      if (distanceBetween(src, d.buyer) <= d.range) {
+        if (freight.connected(src, d.buyer)) return 'no_capacity';
+        unjoined = true;
+      }
+      for (const { hub, joined } of nearHubs(d.buyer)) {
+        if (distanceBetween(src, hub.tile) > hub.reach) continue;
+        if (joined && freight.connected(src, hub.tile)) return 'no_capacity';
+        unjoined = true;
+      }
+    }
+    if (!external) return 'none';
+    return unjoined || freight.groupsOf(d.buyer).length === 0 ? 'not_connected' : 'out_of_reach';
+  };
+
+  const demandsOf = (buyer: Tile, wants: readonly CommodityKind[], range: number): Demand[] =>
+    wants.map((kind) => ({ buyer, kind, range, linked: false }));
+  const waiting: WaitingBuilding[] = [];
+  const SHORTAGE_REASON = {
+    none: 'no_supplier',
+    no_capacity: 'supplier_full',
+    not_connected: 'not_connected',
+    out_of_reach: 'too_far',
+  } as const;
+
+  // Evaluate Stage 2 B2B upstream input matching (run refineries and canneries first so downstream freight/industry/shops see their output)
   const orderedProcessors = [
     ...processors.filter((p) => p.structure === 'refinery' || isCannery(p.structure)),
     ...processors.filter((p) => p.structure !== 'refinery' && !isCannery(p.structure)),
   ];
-  const commodityBuyerCounts = new Map<CommodityKind, number>();
-  const commodityLinkedBuyers = new Map<CommodityKind, number>();
-  let b2bMatchedProcessors = 0;
-  let processorMultWeightSum = 0;
-  let processorWeightTotal = 0;
-  for (let i = 0; i < orderedProcessors.length; i++) {
+  const processorDemands = orderedProcessors.map((p) =>
+    demandsOf(p, UPSTREAM_INPUT_NEEDED[p.structure] ?? [], PROCESSOR_RANGE)
+  );
+  const stage1Count = processors.filter((p) => p.structure === 'refinery' || isCannery(p.structure)).length;
+  serve(processorDemands.slice(0, stage1Count).flat());
+  for (let i = 0; i < stage1Count; i++) {
     const p = orderedProcessors[i];
-    const needed = UPSTREAM_INPUT_NEEDED[p.structure] ?? [];
-    const connected = tileHasDeliveryAccess(tiles, p);
-    const matchedKinds: string[] = [];
-    let procOutOfReach = false;
-    let procNoCapacity = false;
-    for (const rawKind of needed) {
-      commodityBuyerCounts.set(rawKind, (commodityBuyerCounts.get(rawKind) ?? 0) + 1);
-      if (!connected) continue;
-      const mRes = matchSpatialSupply(p, rawKind, 24);
-      if (mRes === 'direct' || mRes === 'hub') {
-        matchedKinds.push(COMMODITY_META[rawKind].shortLabel);
-        if (!hasSupplyBlockage) {
-          commodityLinkedBuyers.set(rawKind, (commodityLinkedBuyers.get(rawKind) ?? 0) + 1);
-        }
-      } else if (mRes === 'out_of_reach') {
-        procOutOfReach = true;
-      } else if (mRes === 'no_capacity') {
-        procNoCapacity = true;
-      }
-    }
-    if (p.structure === 'refinery' && matchedKinds.length > 0 && !isVacant(p)) {
+    if (!processorDemands[i].some((d) => d.linked)) continue;
+    if (p.structure === 'refinery') {
       commoditySupplierCounts.set('refined_fuel', (commoditySupplierCounts.get('refined_fuel') ?? 0) + 1);
       supplierRemaining.set(p, supplierDefaultCap(p));
       let refArr = commoditySuppliersList.get('refined_fuel');
@@ -770,8 +928,7 @@ export function evaluateBusinessEcosystem(
         commoditySuppliersList.set('refined_fuel', refArr);
       }
       refArr.push(p);
-    }
-    if (isCannery(p.structure) && matchedKinds.length > 0 && !isVacant(p)) {
+    } else if (isCannery(p.structure)) {
       const canneryCap = Math.round(supplierDefaultCap(p) * 1.4);
       supplierRemaining.set(p, canneryCap);
       for (const outKind of ['processed_food', 'fresh_seafood_game'] as const) {
@@ -784,6 +941,46 @@ export function evaluateBusinessEcosystem(
         outArr.push(p);
       }
     }
+  }
+  serve(processorDemands.slice(stage1Count).flat());
+
+  const commodityBuyerCounts = new Map<CommodityKind, number>();
+  const commodityLinkedBuyers = new Map<CommodityKind, number>();
+  let b2bMatchedProcessors = 0;
+  let processorMultWeightSum = 0;
+  let processorWeightTotal = 0;
+  for (let i = 0; i < orderedProcessors.length; i++) {
+    const p = orderedProcessors[i];
+    const needed = UPSTREAM_INPUT_NEEDED[p.structure] ?? [];
+    const matchedKinds: string[] = [];
+    let procOutOfReach = false;
+    let procNoCapacity = false;
+    let procNotConnected = false;
+    const misses: WaitingBuilding['misses'] = [];
+    for (const d of processorDemands[i]) {
+      const rawKind = d.kind;
+      commodityBuyerCounts.set(rawKind, (commodityBuyerCounts.get(rawKind) ?? 0) + 1);
+      if (d.linked) {
+        matchedKinds.push(COMMODITY_META[rawKind].shortLabel);
+        if (!hasSupplyBlockage) {
+          commodityLinkedBuyers.set(rawKind, (commodityLinkedBuyers.get(rawKind) ?? 0) + 1);
+        }
+        continue;
+      }
+      const why = missReason(d);
+      if (why === 'out_of_reach') {
+        outOfReachCount++;
+        procOutOfReach = true;
+      } else if (why === 'no_capacity') {
+        capacityShortfallCount++;
+        procNoCapacity = true;
+      } else if (why === 'not_connected') {
+        notConnectedCount++;
+        procNotConnected = true;
+      }
+      if (why !== 'linkable') misses.push({ kind: rawKind, range: d.range, reason: SHORTAGE_REASON[why] });
+    }
+    if (matchedKinds.length === 0 && misses.length > 0) waiting.push({ buyer: p, misses });
     const produced = getBusinessTileCommodities(p).map((c) => COMMODITY_META[c].shortLabel);
     const waterBrewBonus = p.structure === 'brewery' && p.watered ? 0.08 : 0;
     let mult = 1.0 + waterBrewBonus;
@@ -806,13 +1003,15 @@ export function evaluateBusinessEcosystem(
     const note =
       matchedKinds.length > 0
         ? `B2B Linked: receives ${matchedKinds.join(' + ')} → makes ${produced.join(' & ')} (+${pct}% output)`
-        : !connected
-          ? `No street/rail delivery dock connected yet (makes ${produced.join(' & ')})`
+        : freight.groupsOf(p).length === 0
+          ? `No road, rail or canal reaches this building yet (makes ${produced.join(' & ')})`
           : procNoCapacity
             ? `Reachable suppliers/hubs are at full capacity — build another supplier or Logistics Hub`
-            : procOutOfReach
-              ? `Supplier too far (>24 tiles) — add a Warehouse or Logistics Hub within reach`
-              : `Needs upstream ${needed.map((k) => COMMODITY_META[k].shortLabel).join(' or ')} supplier for +16–28% B2B boost`;
+            : procNotConnected
+              ? `A supplier is close enough, but no road, rail or canal joins it to this building — close the gap or build a bridge`
+              : procOutOfReach
+                ? `Supplier too far (>24 tiles) — add a Warehouse or Logistics Hub within reach`
+                : `Needs upstream ${needed.map((k) => COMMODITY_META[k].shortLabel).join(' or ')} supplier for +16–28% B2B boost`;
     const bonusMult = Number(mult.toFixed(2));
     tileBonuses.set(p, { outputMult: bonusMult, note });
     const { w: pw, h: ph } = getMultiTileSize(p);
@@ -821,14 +1020,17 @@ export function evaluateBusinessEcosystem(
     processorWeightTotal += pArea;
   }
 
-  if (usedStockpileCoalFeed) {
-    const hasCoalDemand =
-      (commodityBuyerCounts.get('coal_fuel') ?? 0) > 0 ||
-      civTiles.some((t) => isMultiTilePrimary(t) && t.buildProgress >= 80 && t.structure === 'power_plant');
-    if (hasCoalDemand) {
-      civ.coal = Math.max(0, Number(((civ.coal ?? 0) - 1.0).toFixed(2)));
-    }
-  }
+  // Reported, not taken: this function runs many times a tick. billReserveFeed takes it, once.
+  // Coal that no building receives and no power plant burns stays in the stockpile, and so does oil no Refinery gets
+  const received = (kind: CommodityKind): boolean =>
+    processorDemands.some((demands) => demands.some((d) => d.kind === kind && d.linked));
+  const coalFeedTons =
+    feedingCoal &&
+    (received('coal_fuel') ||
+      civTiles.some((t) => isMultiTilePrimary(t) && t.buildProgress >= 80 && t.structure === 'power_plant'))
+      ? RESERVE_COAL_FEED_TONS
+      : 0;
+  const oilFeedTons = feedingOil && received('crude_oil') ? RESERVE_OIL_FEED_TONS : 0;
 
   // Evaluate Stage 3 commercial businesses: commodity matching + anchor halos + footfall
   let anchorHalosHit = 0;
@@ -850,30 +1052,47 @@ export function evaluateBusinessEcosystem(
     st === 'office_tower' ||
     isNightlifeVenue(st);
 
+  // A shop that is stocked out takes nothing: it is only asked what keeps it from a supplier
+  const shopDemands = commercials.map((c) => demandsOf(c, getCommercialSoughtCommodities(c.structure), 22));
+  const delivers = (c: Tile): boolean => !c.stockout && !hasSupplyBlockage;
+  serve(shopDemands.filter((_, i) => delivers(commercials[i])).flat());
+
   for (let i = 0; i < commercials.length; i++) {
     const c = commercials[i];
     const st = c.structure;
     const isAnchor = ANCHOR_STORE_STRUCTURES.has(st);
     const sought = getCommercialSoughtCommodities(st);
-    const connected = tileHasDeliveryAccess(tiles, c) && !c.stockout;
+    const delivering = delivers(c);
     const stockedLabels: string[] = [];
     let comOutOfReach = false;
     let comNoCapacity = false;
+    let comNotConnected = false;
+    const misses: WaitingBuilding['misses'] = [];
 
-    for (const want of sought) {
+    for (const d of shopDemands[i]) {
+      const want = d.kind;
       commodityBuyerCounts.set(want, (commodityBuyerCounts.get(want) ?? 0) + 1);
-      if (connected && !hasSupplyBlockage) {
-        const mRes = matchSpatialSupply(c, want, 22);
-        if (mRes === 'direct' || mRes === 'hub') {
-          commodityLinkedBuyers.set(want, (commodityLinkedBuyers.get(want) ?? 0) + 1);
-          stockedLabels.push(COMMODITY_META[want].shortLabel);
-        } else if (mRes === 'no_capacity') {
-          comNoCapacity = true;
-        } else if (mRes === 'out_of_reach') {
-          comOutOfReach = true;
-        }
+      if (d.linked) {
+        commodityLinkedBuyers.set(want, (commodityLinkedBuyers.get(want) ?? 0) + 1);
+        stockedLabels.push(COMMODITY_META[want].shortLabel);
+        continue;
       }
+      const why = missReason(d);
+      if (why === 'not_connected') {
+        notConnectedCount++;
+        comNotConnected = true;
+      } else if (!delivering) {
+        continue; // the delivery problem cards say what to do for a stocked-out shop
+      } else if (why === 'no_capacity') {
+        capacityShortfallCount++;
+        comNoCapacity = true;
+      } else if (why === 'out_of_reach') {
+        outOfReachCount++;
+        comOutOfReach = true;
+      }
+      if (why !== 'linkable') misses.push({ kind: want, range: d.range, reason: SHORTAGE_REASON[why] });
     }
+    if (stockedLabels.length === 0 && misses.length > 0) waiting.push({ buyer: c, misses });
 
     let mult = 1.0;
     const parts: string[] = [];
@@ -888,6 +1107,7 @@ export function evaluateBusinessEcosystem(
     } else if (sought.length > 0) {
       const wantLbl = sought.slice(0, 2).map((k) => COMMODITY_META[k].shortLabel).join(' / ');
       if (comNoCapacity) parts.push(`Seeking ${wantLbl} (suppliers at capacity)`);
+      else if (comNotConnected) parts.push(`Seeking ${wantLbl} (no road, rail or canal joins it to a supplier)`);
       else if (comOutOfReach) parts.push(`Seeking ${wantLbl} (>22t out of reach — add Warehouse/Hub)`);
       else parts.push(`Seeking ${wantLbl}`);
     }
@@ -1057,8 +1277,51 @@ export function evaluateBusinessEcosystem(
     processorWeightTotal > 0 ? processorMultWeightSum / processorWeightTotal : 1.0;
   const weightedProcessorMult = Number(Math.max(1.0, Math.min(1.45, rawWeightedProcessorMult)).toFixed(2));
 
-  const report: BusinessEcosystemReport = {
+  // What a building would supply were it finished, open and clear of any blockade
+  const makes = (t: Tile): readonly CommodityKind[] => {
+    const kinds = getBusinessTileCommodities({
+      structure: t.structure,
+      resourceNode: t.resourceNode,
+      resourceAmount: (t as { resourceAmount?: number }).resourceAmount,
+      blockaded: false,
+    });
+    if (t.structure === 'dock' && ((civ.fishingRate ?? 0) > 0 || dockHasFishNearby(tiles, t))) {
+      kinds.push('fresh_seafood_game');
+    }
+    if (t.structure === 'cargo_seaport' || t.structure === 'cargo_quay' || t.structure === 'poseidon_harbor') {
+      kinds.push(...getEnabledPortImportCommodities(civ));
+    }
+    return kinds;
+  };
+
+  const shortageList = listShortages
+    ? listSupplyShortages(
+        {
+          tiles,
+          civ,
+          civTiles,
+          freight,
+          suppliers: commoditySuppliersList,
+          capacityLeft: supplierRemaining,
+          hubs: logisticsHubs,
+          ports: activePorts,
+          stock:
+            waiting.length > 0
+              ? {
+                  coal_fuel: { tile: findFeedTile('coal_fuel'), feeding: feedingCoal },
+                  crude_oil: { tile: findFeedTile('crude_oil'), feeding: feedingOil },
+                }
+              : {},
+          makes,
+        },
+        waiting
+      )
+    : undefined;
+
+  const report: ReserveFeedReport = {
     civId: civ.id,
+    coalFeedTons,
+    oilFeedTons,
     diversityScore,
     distinctCommoditiesProduced: distinctProduced,
     commodityVarietyMult,
@@ -1072,6 +1335,9 @@ export function evaluateBusinessEcosystem(
     hubRelayedCount,
     outOfReachCount,
     capacityShortfallCount,
+    notConnectedCount,
+    shortages: shortageList?.shortages,
+    waitingBuildingCount: shortageList?.waitingBuildingCount,
     sectors: {
       hospitalityCount,
       retailCount,

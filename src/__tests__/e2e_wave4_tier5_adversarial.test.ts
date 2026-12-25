@@ -368,7 +368,7 @@ describe('Wave 4 Tier 5 — White-Box Adversarial Hardening', () => {
     }
   });
 
-  it('T5-06: civ_subway under unexcavated ruins does not swallow ruins relic, and waterPipe+ruins clears cleanly (Obs 7)', () => {
+  it('T5-06: civ_subway passes under unexcavated ruins, and bulldozing a piped ruin loses its relic (Obs 7)', () => {
     const world = createIsolatedWorld('living_pantheon', 5106, {
       rivals: false,
       treasury: { food: 500, wood: 500, stone: 500, gold: 1000 },
@@ -386,23 +386,26 @@ describe('Wave 4 Tier 5 — White-Box Adversarial Hardening', () => {
     ruinUnderSubway.excavated = undefined;
 
     placeTool(world, 'civ_subway', [{ x: 32, y: 28 }]);
-    expect(ruinUnderSubway.excavated).toBe(true);
-    expect(readArchaeology(civ)!.artifacts.some((a) => a.source === 'ruins')).toBe(true);
+    // The tube runs underneath: the site stays unexplored, waiting for a dig.
+    expect(ruinUnderSubway.subwayTunnel).toBe(true);
+    expect(ruinUnderSubway.structure).toBe('ruins');
+    expect(ruinUnderSubway.excavated).toBeFalsy();
+    expect(readArchaeology(civ)?.artifacts.some((a) => a.source === 'ruins') ?? false).toBe(false);
 
-    // waterPipe + ruins: 1st smite_clear strips waterPipe, 2nd excavates ruins & clears
+    // waterPipe + ruins: 1st smite_clear strips waterPipe, 2nd clears the ruin and its relic is lost
     const pipedRuin = world.tiles[28][34];
     pipedRuin.structure = 'ruins';
     pipedRuin.waterPipe = true;
     pipedRuin.ruinArtifactSeed = 77771;
     pipedRuin.excavated = undefined;
-    const preCount = readArchaeology(civ)!.artifacts.length;
+    const preCount = readArchaeology(civ)?.artifacts.length ?? 0;
 
     placeTool(world, 'smite_clear', [{ x: 34, y: 28 }]);
     expect(pipedRuin.waterPipe).toBe(false);
     expect(pipedRuin.structure).toBe('ruins');
     placeTool(world, 'smite_clear', [{ x: 34, y: 28 }]);
     expect(pipedRuin.structure).toBe('none');
-    expect(readArchaeology(civ)!.artifacts.length).toBe(preCount + 1);
+    expect(readArchaeology(civ)?.artifacts.length ?? 0).toBe(preCount);
   });
 
   it('T5-07: curation state sanitizes stale/rival/overflow slottedAt & event surge cleans up on custom lines and cross-civ ferries (Obs 7)', () => {
@@ -448,7 +451,7 @@ describe('Wave 4 Tier 5 — White-Box Adversarial Hardening', () => {
     world.totalTicks = 3;
     evaluateCitySystems(world);
     // The stadium's game is announced first (sim/events.ts); the crowd arrives a couple of ticks later.
-    for (let i = 0; i < 12 && !(world.transitLines.find((l) => l.id === bus.id)?.eventSurgeRiders ?? 0); i++) {
+    for (let i = 0; i < 135 && !(world.transitLines.find((l) => l.id === bus.id)?.eventSurgeRiders ?? 0); i++) {
       world.totalTicks++;
       evaluateCitySystems(world);
     }
@@ -578,7 +581,7 @@ describe('Wave 4 Tier 5 — White-Box Adversarial Hardening', () => {
     expect(Number.isFinite(emptyCohort!.avgCohortAgeYears)).toBe(true);
     expect(emptyCohort!.hospitalAccessPct).toBe(0);
 
-    // Mountain tunnel bore through unexcavated ruins tile uncovers ruins relic cleanly
+    // A mountain bore that replaces an unexplored ruin destroys its relic; the rock around it can still turn one up
     const mt = world.tiles[33][30];
     mt.elevation = 3;
     mt.terrain = 'mountain';
@@ -593,7 +596,7 @@ describe('Wave 4 Tier 5 — White-Box Adversarial Hardening', () => {
     );
     expect(boreRes).toBe(3);
     expect(mt.excavated).toBe(true);
-    expect(readArchaeology(civ)!.artifacts.some((a) => a.source === 'ruins')).toBe(true);
+    expect(readArchaeology(civ)!.artifacts.some((a) => a.source === 'ruins')).toBe(false);
     expect(readArchaeology(civ)!.artifacts.some((a) => a.source === 'tunnel')).toBe(true);
 
     // Every Tile field in Wave 4 exists on newly created map tiles (withCanonicalTileShape)

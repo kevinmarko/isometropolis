@@ -16,7 +16,15 @@ import { MUNICIPAL_UNIT_CAP, takeHealthDrain } from './emergencyResponse.ts'; //
 import { findWaterTaxiNetwork } from './canalsAndFlood.ts';
 import { SUPPLY_CHAINS } from './exportContracts.ts';
 import { getActiveDisasterModifiers } from './telegraphedDisasters.ts';
-import { deathcareHealthPenalty, hasDeathcareRoadAccess } from './deathcare.ts';
+import {
+  cemeteryLotCapacity,
+  clearCemeteryRecords,
+  deathcareHealthPenalty,
+  hasDeathcareRoadAccess,
+  isHearseHome,
+} from './deathcare.ts';
+import { shelterMissingUtilities } from './homelessness.ts';
+import { tradeRouteGoldFor } from './diplomacy.ts';
 import { getMayorMandateModifiers } from './mayor.ts';
 import { emergentTraitEffects } from './emergentTraits.ts';
 import { hpVisualCrossed } from './war/damageBucket.ts';
@@ -68,6 +76,7 @@ import {
   THEME_PARK_STRUCTURES,
   ZONE_REDEVELOPABLE_STRUCTURES,
 } from './constants.ts';
+import { coalLeftForSale, oilLeftForSale } from './businessEcosystem.ts';
 import {
   CitySystemsReport,
   cleanupRedundantRoadBlobs,
@@ -75,11 +84,13 @@ import {
   connectSiteToRoadNetwork,
   createDefaultOrdinances,
   evaluateCitySystems,
+  evaluateCitySystemsSteps,
   getRushHourPhase,
   linkDisconnectedRoadIslands,
   requiresRoadConnection,
 } from './citySystems.ts';
 import { stepAiRivalryForCiv } from './aiRivalry.ts';
+import { stepAiPackBuild } from './aiPackBuilds.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
 // [feat-living-waterfronts] computer civs build small nature reserves and seaside leisure fronts (see stepAiLeisureBuild)
 import {
@@ -97,6 +108,7 @@ import { isAltPowerPlant, pickAiPowerSource } from './utilities/power.ts';
 import { computeActiveDealsEffects } from './deals.ts';
 import { triggerCityCelebration } from './events.ts';
 import { getCharterBuffModifiers, getFactionYieldModifiers } from './factions.ts';
+import { noteSpectacleTourismGold } from './spectacles.ts';
 import { getDistrictForTile } from './districts.ts';
 // [feat-district-identity]
 import { identityStructureGold, identityTierCap } from './districtIdentity.ts';
@@ -105,6 +117,7 @@ import { NIGHTLIFE_GROWTH_EVERY, planNightlifeQuarterGrowth } from './nightlifeG
 import {
   NIGHTLIFE_VENUES,
   isNightlifeVenue,
+  NIGHTLIFE_VENUE_DEFS,
   isStructureNativeToZone,
   nightlifeZoneTiers,
   nightlifeZoneVenue,
@@ -130,6 +143,31 @@ import {
   scanBorderConnections,
 } from './regional.ts';
 import { getNightModifiers, getSeasonalModifiers } from './seasons.ts';
+import {
+  type RunningCostTally,
+  addTileRunningCost,
+  addTransitRunningCost,
+  emptyRunningCostTally,
+  ensureCityBills,
+  paysRunningCosts,
+  runningCostRamp,
+  runningCostsNow,
+  settleCityBills,
+} from './runningCosts.ts';
+import { isBuildingOnFire } from './incidents.ts';
+import { HOME_RENT_SHARE,
+  OFFICE_TRADE_PER_RESIDENT,
+  employedShare, customerPull, ensureCityMarket,
+  factorySalesMult,
+  marketRamp,
+  shopIncomeMult,
+  shopSpending,
+  staffedShare,
+  stepCityMarket,
+  wageFactor,
+  usesCityMarket,
+  wantedMarkets,
+} from './cityMarket.ts';
 import { MAX_TRANSIT_FLEET, getNightOwlCommercialMultiplier } from './transitEconomics.ts';
 import { canRedevelopTile } from './neighborhoods.ts';
 import { needsWaterIntake, touchesIntakeWater } from './utilities/common.ts';
@@ -147,6 +185,7 @@ import {
   collectCuratableLandmarkTiles,
   excavateRuinsTile,
   isFerryLineOperational,
+  isUnexploredRuin,
   maybeDiscoverTunnelArtifact,
 } from './tourism.ts';
 import {
@@ -196,6 +235,7 @@ import {
   ZoneCategory,
   ZoneDensity,
   type Coord,
+  type TradeRoute,
 } from '../types.ts';
 import { isElevatedDeckOverhead } from './elRailPlacement.ts';
 import { computeIndustrialNeeds, scanLocalIndustrySupport } from './industrialNeeds.ts';
@@ -212,16 +252,21 @@ import {
 import { isProblemTile, worstProblemSpot, type ProblemKind } from './problemSpots.ts';
 import { noteElementsTile } from './elements.ts';
 import { computeConstructionRate, initialConstructionProgress } from './construction.ts';
+import { stepAiClimateWorks, wantsCleanPower } from './aiClimateWorks.ts';
+import { stepAiFreightRoads } from './aiFreightRoads.ts';
+import { hasClimatePledge } from './climatePledge.ts';
 import { hasStoneDeposit, isCoalSeam, isOilField, isReservedDeposit, isWorkingRefinery } from './mineSites.ts';
 import {
   CANNERY_STRUCTURE,
   CANNERY_SUPPLY_RANGE,
+  FISH_MIN_CATCH,
   FISHING_WHARF_BOAT_CAP,
   FISHING_WHARF_REACH,
   FISHING_WHARF_STRUCTURE,
   FISH_MIGRATION_INTERVAL_TICKS,
   civFishesShoals,
   evaluateFishingChain,
+  fishStock,
   fishingHubBoatCapacity,
   isCannery,
   isFishShoal,
@@ -1426,9 +1471,10 @@ export function computeDetailedRciDemand(
   );
   const comRatio = clamp((targetComJobs - sys.comJobs) / Math.max(12, targetComJobs), -0.9, 1.1);
   const unempComPull = openJobs < 0 ? Math.min(20, Math.abs(openJobs) * 0.35) : 0;
+  const shopPull = Math.round(customerPull(civ.cityMarket) * marketRamp(ctx, civ)); // cityMarket.ts: 0 for rivals
   const supplyPull = sys.supplyChainPct >= 95 ? 8 : sys.supplyChainPct < 65 ? -8 : 0;
   const commercial = clamp(
-    Math.round(48 + comRatio * 44 + unempComPull + supplyPull + comTaxPull * 0.8 + nightBonus),
+    Math.round(48 + comRatio * 44 + unempComPull + supplyPull + shopPull + comTaxPull * 0.8 + nightBonus),
     5,
     98
   );
@@ -1437,21 +1483,25 @@ export function computeDetailedRciDemand(
   const comReason =
     sys.supplyChainPct < 65
       ? 'Goods Low'
-      : sys.comJobs < targetComJobs * 0.72
-        ? officesReady
-          ? 'Offices'
-          : 'Shops Low'
-        : openJobs <= -12
-          ? 'Jobs Low'
-          : comRatio < -0.25
-            ? 'Served'
-            : officesReady
-              ? 'Offices OK'
-              : 'Steady';
+      : shopPull <= -10
+        ? 'Few Buyers'
+        : sys.comJobs < targetComJobs * 0.72
+          ? officesReady
+            ? 'Offices'
+            : 'Shops Low'
+          : openJobs <= -12
+            ? 'Jobs Low'
+            : comRatio < -0.25
+              ? 'Served'
+              : officesReady
+                ? 'Offices OK'
+                : 'Steady';
   const comDetail =
     sys.supplyChainPct < 65
       ? `Shops only have ${sys.supplyChainPct}% goods supply — zone Industrial blocks or add Factories, Logistics Hubs, Freight Rail Depots, or Port Imports.`
-      : `Commercial provides ${sys.comJobs} / ~${targetComJobs} desired retail & office jobs.`;
+      : shopPull <= -10
+        ? 'There are more shops than customers, so each one earns less. Bring in residents, jobs or visitors before adding more.'
+        : `Commercial provides ${sys.comJobs} / ~${targetComJobs} desired retail & office jobs.`;
 
   // 3) Industrial Demand: normalized against Supply Chain deficit, unemployed workers & raw materials
   const goodsGapRatio = clamp(
@@ -1560,6 +1610,14 @@ function isHabitBlockTileForCiv(t: Tile, civId: number): boolean {
 }
 
 /**
+ * The player's town never builds over or clears an unexplored ruin: Fund Dig or Preserve is theirs to choose. Rival
+ * towns have no such choice and dig one up when they build there.
+ */
+function ruinAwaitsPlayer(ctx: WorldContext, civ: Civilization, t: Tile): boolean {
+  return civ.id === ctx.chosenCivId && isUnexploredRuin(t);
+}
+
+/**
  * Painted Nightlife & Neon Quarters fill their commercial-zoned land with venues (clubs, pool halls, casinos...),
  * one per quarter every few ticks, clustered so the strip becomes a neon district. See nightlifeGrowth.ts.
  */
@@ -1616,6 +1674,8 @@ export function growNightlifeQuarters(ctx: WorldContext, civ: Civilization, zone
               c.districtId !== zt.districtId ||
               c.elevation !== zt.elevation ||
               (c.structure !== 'none' && c.structure !== 'ruins') ||
+              // Nothing here digs a ruin up, so a hotel never goes over an unexplored or preserved one.
+              (c.structure === 'ruins' && (isUnexploredRuin(c) || c.ruinKind === 'archaeological_park' || c.historic)) ||
               isMultiTile(c) ||
               isElevatedDeckOverhead(c, ctx.tiles) ||
               isReservedDeposit(c) ||
@@ -1965,6 +2025,7 @@ export function processZonesForCiv(
         orthoBldgs * 6;
 
       if (t.structure === 'none' || t.structure === 'ruins') {
+        if (ruinAwaitsPlayer(ctx, civ, t)) continue;
         // A stamp left on cleared land (fire, bulldozer) would board up whatever is built there next.
         if (t.vacantSince !== undefined) setVacancy(ctx, t, undefined);
         // Standalone zoned buildings require direct orthogonal road frontage; roadless interior tiles remain
@@ -2182,6 +2243,7 @@ export function processZonesForCiv(
               cell.zoneDensity !== t.zoneDensity ||
               cell.elevation !== t.elevation ||
               (cell.structure === 'ruins' && (cell.ruinKind === 'archaeological_park' || cell.historic)) ||
+              ruinAwaitsPlayer(ctx, civ, cell) || // the whole lot is refused, so no half building goes up around it
               (cell.structure !== 'none' && cell.structure !== 'ruins') ||
               isElevatedDeckOverhead(cell, ctx.tiles) ||
               isMultiTile(cell) ||
@@ -2930,6 +2992,11 @@ export function recalculateTerritories(ctx: WorldContext): void {
     for (let x = 0; x < MAP_SIZE; x++) {
       const t = row[x];
       const tileOwnerId = t.ownerCivId;
+      // Nobody's pass would ever clear a camp on unowned land (older saves can hold some).
+      if (tileOwnerId === null && t.hasEncampment) {
+        t.hasEncampment = undefined;
+        ctx.markTileDirty?.(x, y);
+      }
       tileOwner[rowBase + x] =
         tileOwnerId === null
           ? -1
@@ -2994,6 +3061,7 @@ export function recalculateTerritories(ctx: WorldContext): void {
     const nextOwner = o === -1 ? null : o;
     if (t.ownerCivId !== nextOwner) {
       t.ownerCivId = nextOwner;
+      t.hasEncampment = undefined; // tents do not stay on land that changes hands
       if (nextOwner === null && t.zone !== 'none') {
         t.zone = 'none';
         t.zoneDensity = 1;
@@ -3210,6 +3278,7 @@ export function placeAiStructure(
       if (multi && cell.terrain === 'forest') cell.terrain = 'grass';
       cell.ownerCivId = civ.id;
       cell.structure = kind;
+      clearCemeteryRecords(cell);
       cell.structureEra = civ.era;
       cell.level = 1;
       cell.maxHp = hp;
@@ -3568,6 +3637,7 @@ const UPGRADABLE_STRUCTURES: ReadonlySet<StructureType> = new Set([
   'jazz_club',
   'pool_hall',
   'card_room',
+  'gay_bar',
   'rooftop_bar',
   'karaoke_tower',
   'loft_apartments',
@@ -3654,6 +3724,8 @@ export interface CivStructureCounts {
   granaries: number;
   hospitals: number;
   cemeteries: number;
+  /** Cemeteries that still take burials: not a memorial park and not full. */
+  openCemeteries: number;
   crematoria: number;
   homelessShelters: number;
   aqueducts: number;
@@ -3697,6 +3769,8 @@ export interface CivStructureCounts {
   natureMuseums: number;
   /** Powered or not, completed nightlife venues (jazz cellars, clubs, markets, casinos), area-weighted. */
   nightlifeVenues: number;
+  /** The same venues weighted by what each kind earns (NIGHTLIFE_VENUE_DEFS): a casino out-earns a pool hall. */
+  nightlifeEarning: number;
   lighthouses: number;
   cathedrals: number;
   skyNeedles: number;
@@ -3714,6 +3788,8 @@ export interface CivStructureCounts {
   municipalBlueprints: number;
   /** Buildings still under construction, by kind (one per footprint). The "one of each" wishes count these too. */
   unfinished: Partial<Record<StructureType, number>>;
+  /** Finished shops and workplaces on fire: left out of every other count, but still standing (build planner). */
+  burning: Partial<Record<StructureType, number>>;
   resLotCells: number;
   comLotCells: number;
   indLotCells: number;
@@ -3764,10 +3840,20 @@ export interface CivStructureCounts {
   cruiseTerminals: number;
   tourBusDepots: number;
   grandHotels: number;
+  // [feat-endgame-and-building-packs]
+  clinics: number;
+  medResearchCenters: number;
+  observatoryLoreBonus: number;
+  packFoodBonus: number;
+  packHealthBonus: number;
+  packTourismGoldBonus: number;
+  /** What finished, open buildings and roads cost to run per tick at full cost (sim/runningCosts.ts). */
+  runningCosts: RunningCostTally;
 }
 
 export function createEmptyCounts(): CivStructureCounts {
   return {
+    runningCosts: emptyRunningCostTally(),
     halls: 0,
     houses: 0,
     townhouses: 0,
@@ -3827,6 +3913,7 @@ export function createEmptyCounts(): CivStructureCounts {
     granaries: 0,
     hospitals: 0,
     cemeteries: 0,
+    openCemeteries: 0,
     crematoria: 0,
     homelessShelters: 0,
     aqueducts: 0,
@@ -3868,6 +3955,7 @@ export function createEmptyCounts(): CivStructureCounts {
     artMuseums: 0,
     natureMuseums: 0,
     nightlifeVenues: 0,
+    nightlifeEarning: 0,
     lighthouses: 0,
     cathedrals: 0,
     skyNeedles: 0,
@@ -3882,6 +3970,7 @@ export function createEmptyCounts(): CivStructureCounts {
     blueprints: 0,
     municipalBlueprints: 0,
     unfinished: {},
+    burning: {},
     resLotCells: 0,
     comLotCells: 0,
     indLotCells: 0,
@@ -3932,6 +4021,12 @@ export function createEmptyCounts(): CivStructureCounts {
     cruiseTerminals: 0,
     tourBusDepots: 0,
     grandHotels: 0,
+    clinics: 0,
+    medResearchCenters: 0,
+    observatoryLoreBonus: 0,
+    packFoodBonus: 0,
+    packHealthBonus: 0,
+    packTourismGoldBonus: 0,
   };
 }
 
@@ -3998,6 +4093,12 @@ export function servicePlazaGoldAt(tiles: Tile[][], x: number, y: number): numbe
   return Math.min(6, 1 / crowd + load / 60);
 }
 
+/** Kinds that stop earning while they burn: every shop, workplace and night venue. */
+function closesInFire(st: StructureType, zCat: ReturnType<typeof getStructureZoneCategory>): boolean {
+  if (zCat === 'commercial' || zCat === 'industrial') return true;
+  return st === 'grand_hotel' || st === 'stock_exchange' || st === 'titan_foundry' || isNightlifeVenue(st);
+}
+
 export function accumulateStructureCount(ctx: WorldContext, c: CivStructureCounts, t: Tile): void {
   if (isMultiTile(t) && !isMultiTilePrimary(t)) {
     return;
@@ -4013,6 +4114,13 @@ export function accumulateStructureCount(ctx: WorldContext, c: CivStructureCount
   else if (zCat === 'commercial') c.comLotCells += area;
   else if (zCat === 'industrial') c.indLotCells += area;
   if (isVacant(t)) return;
+  if (t.ownerCivId === ctx.chosenCivId) addTileRunningCost(c.runningCosts, ctx.getCiv(t.ownerCivId), t);
+  // A shop, venue or factory on fire earns nothing until the fire is out (it still costs money to keep). Homes are left
+  // out: they are counted for housing, and people do not lose their home while the fire engine is on its way.
+  if (closesInFire(t.structure, zCat) && isBuildingOnFire(ctx, t)) {
+    c.burning[t.structure] = (c.burning[t.structure] ?? 0) + 1;
+    return;
+  }
   const district = getDistrictForTile(ctx, t);
   const spec = district?.specialization ?? 'general';
   // [feat-district-identity] Gold a building earns by standing in an Arts / Financial / Waterfront / Night Market district
@@ -4244,7 +4352,69 @@ export function accumulateStructureCount(ctx: WorldContext, c: CivStructureCount
     if (spec === 'mining') c.miningStoneBonus += 0.55 * yieldWt;
   } else if (t.structure === 'granary') c.granaries += yieldWt;
   else if (t.structure === 'hospital') c.hospitals++;
-  else if (t.structure === 'cemetery') c.cemeteries++;
+  else if (t.structure === 'neighborhood_clinic') {
+    c.clinics++;
+    c.hospitals += 0.5;
+    c.packHealthBonus += 2;
+  } else if (t.structure === 'medical_research_center') {
+    c.medResearchCenters++;
+    c.hospitals += 2;
+    c.specialtyLoreBonus += 8.0 * lvlMult;
+    c.packHealthBonus += 6;
+  } else if (t.structure === 'thermal_spa') {
+    c.packHealthBonus += 3;
+    c.packTourismGoldBonus += 4.5 * (t.elevation >= 2 ? 1.25 : 1.0);
+  } else if (t.structure === 'ski_resort') {
+    c.packTourismGoldBonus += 6.5 * (t.elevation >= 2 ? 1.35 : 1.0);
+  } else if (t.structure === 'hilltop_observatory') {
+    const elevLore = t.elevation >= 3 ? 12 : t.elevation >= 2 ? 7 : 3;
+    c.observatoryLoreBonus += elevLore * lvlMult;
+    c.packTourismGoldBonus += 4.0 + Math.max(0, t.elevation - 1) * 2.5;
+  } else if (t.structure === 'convention_center') {
+    c.packTourismGoldBonus += 9.0 * lvlMult;
+  } else if (t.structure === 'vineyard') {
+    c.packFoodBonus += 2.6 * lvlMult;
+    c.specialtyComGoldBonus += 2.8 * lvlMult;
+  } else if (t.structure === 'orchard') {
+    c.packFoodBonus += 2.4 * lvlMult;
+  } else if (t.structure === 'fishery_cannery') {
+    let liveShoals = 0;
+    const minSY = Math.max(0, t.y - 10);
+    const maxSY = Math.min(ctx.tiles.length - 1, t.y + 10);
+    for (let sy = minSY; sy <= maxSY && liveShoals < 3; sy++) {
+      const srow = ctx.tiles[sy];
+      if (!srow) continue;
+      const minSX = Math.max(0, t.x - 10);
+      const maxSX = Math.min(srow.length - 1, t.x + 10);
+      for (let sx = minSX; sx <= maxSX; sx++) {
+        const sc = srow[sx];
+        if (sc && isFishShoal(sc) && fishStock(sc) >= FISH_MIN_CATCH) {
+          liveShoals++;
+          if (liveShoals >= 3) break;
+        }
+      }
+    }
+    const shoalMult = Math.min(2.0, 1 + liveShoals * 0.35);
+    c.packFoodBonus += 4.2 * lvlMult * shoalMult;
+    c.specialtyIndGoldBonus += 2.4 * lvlMult * shoalMult;
+  } else if (t.structure === 'vertical_farm') {
+    c.packFoodBonus += 9.5 * lvlMult;
+  } else if (t.structure === 'cinema') {
+    c.specialtyComGoldBonus += 3.0 * lvlMult;
+    c.packTourismGoldBonus += 1.5;
+  } else if (t.structure === 'aquatics_center') {
+    c.packHealthBonus += 3;
+    c.packTourismGoldBonus += 3.2;
+  } else if (t.structure === 'public_bathhouse') {
+    c.packHealthBonus += t.structureEra >= 3 ? 3 : 2;
+  } else if (t.structure === 'botanical_conservatory') {
+    c.packFoodBonus += 2.5 * lvlMult;
+    c.packTourismGoldBonus += 3.5;
+  }
+  else if (t.structure === 'cemetery') {
+    c.cemeteries++;
+    if (!t.cemeteryConsecrated && (t.cemeteryUsed ?? 0) < cemeteryLotCapacity(t)) c.openCemeteries++;
+  }
   else if (t.structure === 'crematorium') c.crematoria++;
   else if (t.structure === 'homeless_shelter') c.homelessShelters++;
   else if (t.structure === 'aqueduct') c.aqueducts++;
@@ -4265,7 +4435,7 @@ export function accumulateStructureCount(ctx: WorldContext, c: CivStructureCount
   else if (t.structure === 'park') {
     c.parks++;
     if (spec === 'tourism_leisure') c.tourismGoldBonus += 0.6 * (1 + (lotAreaRatio('park', mw, mh) - 1) * 0.65);
-  } else if (t.structure === 'campsite') {
+  } else if (t.structure === 'campsite' || t.structure === 'naturist_camp') {
     c.parks++;
     c.campsites++;
     c.leisureGoldBonus += 1.4 * yieldWt;
@@ -4316,7 +4486,9 @@ export function accumulateStructureCount(ctx: WorldContext, c: CivStructureCount
     c.trainStationYieldDelta += (lotAreaRatio('train_station', mw, mh) - 1) * 0.65;
   }
   else if (t.structure === 'fire_station') c.fireStations++;
+  else if (t.structure === 'fire_aviation_base') c.fireStations += 2;
   else if (t.structure === 'police_station') c.policeStations++;
+  else if (t.structure === 'police_hq') c.policeStations += 2;
   else if (t.structure === 'recycling_center') c.recyclingCenters++;
   else if (t.structure === 'stadium' || t.structure === 'arena') {
     c.stadiums++;
@@ -4388,6 +4560,7 @@ export function accumulateStructureCount(ctx: WorldContext, c: CivStructureCount
   } else if (isNightlifeVenue(t.structure)) {
     const nlWt = getFixedMultiTileDims(t.structure) !== null ? fixedWt(t.structure) : yieldWt;
     c.nightlifeVenues += nlWt;
+    c.nightlifeEarning += nlWt * NIGHTLIFE_VENUE_DEFS[t.structure].nightlifeGold;
     if (spec === 'tourism_leisure') c.tourismGoldBonus += 0.9 * nlWt;
   } else if (t.structure === 'lighthouse') c.lighthouses++;
   else if (t.structure === 'cathedral') c.cathedrals++;
@@ -4522,6 +4695,11 @@ function computeRawYields(
   /** Tons of oil the derricks add to the stockpile this tick. [feat-resource-deposits-oil] */
   oil: number;
   gold: number;
+  /** This tick's running costs, already taken out of `gold`. All 0 for a civ that does not pay them. */
+  running: ReturnType<typeof runningCostsNow>;
+  /** What the shops could sell, and what people and visitors have to spend. */
+  shopCapacity: number;
+  spending: number;
   tourismGrossGold: number;
   tourismUpkeepGold: number;
   tourismNetGold: number;
@@ -4639,6 +4817,7 @@ function computeRawYields(
     stat.compostLotCap * 2.2 +
     stat.specialtyFoodBonus +
     (fishChain ? fishChain.rawCatchPerTick + fishChain.preservedFoodBonusPerTick : 0) +
+    stat.packFoodBonus +
     biodomeWt * 2.0 * domeMult +
     (stat.hasPoseidonHarbor ? 6 : 0) +
     (stat.hasWorldTree ? 14 : 0) +
@@ -4723,21 +4902,43 @@ function computeRawYields(
   const traitOfficeMult = 1 + Math.min(0.12, maxTraitOfficeBonus);
   const traitPortMult = 1 + Math.min(0.14, maxTraitFreightBonus);
   const traitNightlifeMult = 1 + Math.min(0.12, maxTraitNightlifeBonus);
+  // Shops share what people and visitors spend (cityMarket.ts), so more shops than customers earn less each.
+  const market = marketRamp(ctx, civ);
+  const shopGold = stat.marketLevels * 2.6 + stat.taverns * 2.4 + stat.emporiums * 6.5 + stat.specialtyComGoldBonus;
+  const venueGold = stat.nightlifeEarning * 0.9;
+  const shopCapacity = shopGold + venueGold;
+  const wages = wageFactor(sys.jobsAvailable + (sys.crossCivLabor?.residentsWorkingAbroad ?? 0), sys.workforce);
+  const spending = shopSpending(
+    civ.population,
+    wages,
+    (tourEcon?.dayTripVisitors ?? 0) + (tourEcon?.overnightVisitors ?? 0)
+  );
+  const customers = 1 - market * (1 - shopIncomeMult(spending, shopCapacity));
+  // Offices, banks and data centres share the trade of the city's own people and firms the same way.
+  const officeGold =
+    stat.banks * 4.5 +
+    stat.offices * 5.8 * macroOfficeMult * officeMult * traitOfficeMult +
+    stat.businessParkGoldBonus * officeMult * traitOfficeMult +
+    stat.dataCenterGoldBonus * dataCenterMult * traitOfficeMult;
+  const clients = 1 - market * (1 - Math.min(1, shopIncomeMult(civ.population * OFFICE_TRADE_PER_RESIDENT * wages, officeGold)));
+  // Factories earn on goods that find a buyer, and nobody earns fully with empty desks.
+  const sales =
+    1 - market * (1 - factorySalesMult(sys.domesticGoodsProduced ?? sys.goodsProduced, sys.goodsDemanded, conns.length > 0));
+  const staffed = 1 - market * (1 - staffedShare(sys.jobsAvailable, sys.crossCivLabor?.sharedLaborPool ?? sys.workforce));
   const commercialGold =
-    ((stat.marketLevels * 2.6 +
-      stat.taverns * 2.4 +
-      stat.banks * 4.5 +
-      stat.emporiums * 6.5 +
-      stat.specialtyComGoldBonus +
-      stat.businessParkGoldBonus * officeMult * traitOfficeMult +
-      stat.dataCenterGoldBonus * dataCenterMult * traitOfficeMult +
+    ((shopGold * customers +
+      (stat.banks * 4.5 +
+        stat.businessParkGoldBonus * officeMult * traitOfficeMult +
+        stat.dataCenterGoldBonus * dataCenterMult * traitOfficeMult) *
+        clients +
       ecoBonusGold) *
       ecoShopMult *
       tpSpilloverMult *
       bankTradeMult +
       stat.themeParkGoldBonus * tpAttendanceMult +
       stat.leisureGoldBonus +
-      stat.offices * 5.8 * macroOfficeMult * officeMult * traitOfficeMult +
+      stat.packTourismGoldBonus +
+      stat.offices * 5.8 * macroOfficeMult * officeMult * traitOfficeMult * clients +
       trainStationWt * 3.4 +
       grandCentralWt * 7.5 +
       airportWt * 4.2 +
@@ -4750,11 +4951,12 @@ function computeRawYields(
       districtTourismBonus +
       postOfficeWt * 2.6 +
       stat.museums * 4.5 * heritageTourismMult +
-      stat.nightlifeVenues * 1.2 * traitNightlifeMult +
+      venueGold * customers * traitNightlifeMult +
       stat.skyNeedles * 5.0 +
       stat.servicePlazaGold +
       borderTourismGold * heritageTourismMult) *
     staffing *
+    staffed *
     retail *
     powerBoost *
     roadPenalty *
@@ -4764,9 +4966,7 @@ function computeRawYields(
     disasterMods.commercialIncomeMult;
   const industrialAndCivicGold =
     (0.6 +
-      stat.townhouses * 0.9 +
-      stat.villas * 1.8 +
-      stat.apartments * 2.2 +
+      (stat.townhouses * 0.9 + stat.villas * 1.8 + stat.apartments * 2.2) * (1 - market * (1 - HOME_RENT_SHARE)) +
       (stat.workshops * 1.2 +
         stat.warehouses * 2.8 +
         stat.factories * 4.8 +
@@ -4776,6 +4976,8 @@ function computeRawYields(
         stat.electronicsGoldBonus * electronicsMult) *
         indOutputMult *
         ecoProcessorMult *
+        sales *
+        staffed *
         disasterMods.industrialOutputMult +
       stat.docks * 2.2 * traitPortMult * disasterMods.coastalIncomeMult +
       (fishChain ? fishChain.canneryExportGoldPerTick * traitPortMult : 0) +
@@ -4853,11 +5055,17 @@ function computeRawYields(
     sys.ordinanceUpkeepPerTick -
     pensionCostGold +
     (civ.wonderBuilt ? 6 : 0);
-  // Peaking fuel and emergency mobilization are charged after the +0.2 income floor so they draw on the treasury.
-  const gold =
-    Math.max(0.2, baseNetGold > 0 ? baseNetGold * charterMods.goldMult : baseNetGold) -
-    peakingFuelCost -
-    mobilizationCost;
+  // Peaking fuel, emergency mobilization and running costs are charged after the income floor so they draw on the treasury.
+  // The floor is for civs without running costs; a city that pays its way can also lose money. It fades out with the
+  // phase-in, so an old save that leaned on it is not in the red the moment it loads.
+  const pays = paysRunningCosts(ctx, civ);
+  const tally = { ...stat.runningCosts };
+  if (pays) addTransitRunningCost(tally, ctx, civ);
+  const ramp = runningCostRamp(civ.cityBills, ctx.totalTicks);
+  const running = runningCostsNow(pays ? tally : emptyRunningCostTally(), ramp, getMayorMandateModifiers(civ).upkeepMult);
+  const income = baseNetGold > 0 ? baseNetGold * charterMods.goldMult : baseNetGold;
+  const floored = Math.max(0.2, income);
+  const gold = (pays ? floored + (income - floored) * ramp : floored) - running.total - peakingFuelCost - mobilizationCost;
   const eduBudgetMult = getDepartmentBudgetMult(civ, 'educationHealth', 'education'); // [review-fix]
   const lore =
     (1.6 +
@@ -4894,6 +5102,7 @@ function computeRawYields(
       curationLoreBonus +
       stat.skyNeedles * 2.0 +
       stat.specialtyLoreBonus +
+      stat.observatoryLoreBonus +
       stat.businessParkLoreBonus * officeMult +
       stat.dataCenterLoreBonus * dataCenterMult +
       stat.pharmaLabLoreBonus * pharmaMult +
@@ -4960,6 +5169,9 @@ function computeRawYields(
     coal,
     oil,
     gold,
+    running,
+    shopCapacity,
+    spending,
     tourismGrossGold,
     tourismUpkeepGold,
     tourismNetGold,
@@ -5089,6 +5301,7 @@ function evaluateTileUpgradeFactors(
           s.structure === 'shrine' ||
           s.structure === 'park' ||
           s.structure === 'campsite' ||
+          s.structure === 'naturist_camp' ||
           s.structure === 'beach_resort' ||
           s.structure === 'zoo' ||
           s.structure === 'theme_park_gate' ||
@@ -5148,7 +5361,18 @@ export interface EconomyBreakdown {
   huntingPerTick: number;
   /** The player's finished Hunting Lodges (0 for a rival), for the Food chip's tooltip. */
   huntingLodges: number;
+  /** Net gold a tick from the economy step, after `runningCostsPerTick`. */
   goldPerTick: number;
+  /** What buildings, roads and services cost to run this tick (0 for a civ that does not pay). */
+  runningCostsPerTick: number;
+  /** What the city market sold less what it bought last tick (sim/cityMarket.ts). Not inside `goldPerTick`. */
+  marketGoldPerTick: number;
+  /** What it delivered, sold and let spoil last tick. Not inside the food, wood and stone rates above. */
+  marketWoodPerTick: number;
+  marketStonePerTick: number;
+  marketFoodBoughtPerTick: number;
+  marketFoodSoldPerTick: number;
+  marketFoodSpoiledPerTick: number;
   taxGoldPerTick: number;
   ordinanceUpkeepPerTick: number;
   tradeGoldPerTick: number;
@@ -5215,25 +5439,14 @@ export function computeEconomyBreakdown(
   }
 
   let tradeGold = 0;
-  for (const r of ctx.tradeRoutes) {
-    if (!r.active) continue;
-    if (r.fromCivId === civ.id) tradeGold += r.goldPerTick;
-    else if (r.toCivId === civ.id && r.toCivId !== r.fromCivId) tradeGold += r.goldPerTick * 0.65;
-    if (r.fromCivId === civ.id || r.toCivId === civ.id) {
-      const otherId = r.fromCivId === civ.id ? r.toCivId : r.fromCivId;
-      const st = civ.diplomacyStandings?.[otherId];
-      const otherNet = ctx.seaLevelReport?.byCiv?.[otherId]?.netCarbonPerTick ?? 0;
-      if (st?.carbonTariffActive && otherNet > 0) {
-        tradeGold += r.goldPerTick * Math.min(0.2, otherNet * 0.03);
-      }
-    }
-  }
+  for (const r of ctx.tradeRoutes) tradeGold += tradeRouteGoldFor(ctx, r, civ.id);
 
   const sys = sysOpt ?? evaluateCitySystems(ctx).get(civ.id) ?? createEmptyReport(ctx, civ);
   const effectiveCiv = wonderPresent === civ.wonderBuilt ? civ : { ...civ, wonderBuilt: wonderPresent };
   const raw = computeRawYields(ctx, effectiveCiv, stat, tradeGold, sys);
   const exchangeGoldMult = stat.stockExchanges > 0 ? 1.18 : 1.0;
   const round1 = (v: number): number => Math.round(v * 10) / 10;
+  const market = usesCityMarket(ctx, civ) ? civ.cityMarket : undefined;
   const landedRate = (v: number | undefined): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? round1(v) : 0);
 
   return {
@@ -5245,7 +5458,12 @@ export function computeEconomyBreakdown(
     coalPerTick: round1(raw.coal),
     // The same sale the income step makes, worked out on the stock it will hold after digging; nothing is changed here.
     coalSalesGoldPerTick: civMinesCoal(ctx, civ)
-      ? round1(coalSaleForPolicy((civ.coal ?? 0) + raw.coal, civ.coalTradePolicy ?? 'export').gold)
+      ? round1(
+          coalSaleForPolicy(
+            coalLeftForSale(civ) + raw.coal,
+            civ.coalTradePolicy ?? 'export'
+          ).gold
+        )
       : 0,
     oilPerTick: round1(raw.oil),
     // The same sale the income step makes, at the refined price while a finished Refinery stands, on what is left after the
@@ -5253,7 +5471,7 @@ export function computeEconomyBreakdown(
     oilSalesGoldPerTick: civPumpsOil(ctx, civ)
       ? round1(
           oilSaleForPolicy(
-            Math.max(0, (civ.oil ?? 0) - (civ.gasOilBurnedTons ?? 0)) + raw.oil,
+            oilLeftForSale(civ, civ.gasOilBurnedTons ?? 0) + raw.oil,
             stat.refineries > 0,
             civ.oilTradePolicy ?? 'export'
           ).gold
@@ -5267,6 +5485,13 @@ export function computeEconomyBreakdown(
     huntingPerTick: civFishesShoals(ctx, civ) ? landedRate(civ.huntingRate) : 0,
     huntingLodges: civFishesShoals(ctx, civ) ? stat.huntingLodges : 0,
     goldPerTick: round1(raw.gold),
+    marketGoldPerTick: round1((market?.goldEarned ?? 0) - (market?.goldSpent ?? 0)),
+    marketWoodPerTick: round1(market?.bought.wood ?? 0),
+    marketStonePerTick: round1(market?.bought.stone ?? 0),
+    marketFoodBoughtPerTick: round1(market?.bought.food ?? 0),
+    marketFoodSoldPerTick: round1(market?.foodSold ?? 0),
+    marketFoodSpoiledPerTick: round1(market?.foodSpoiled ?? 0),
+    runningCostsPerTick: round1(raw.running.total),
     taxGoldPerTick: round1(
       sys.taxGoldPerTick * exchangeGoldMult * getFactionYieldModifiers(effectiveCiv).comTaxGoldMult
     ),
@@ -5508,6 +5733,38 @@ function projectedGrowth(
       safeGrowthMult
   );
   return Number(Math.min(vacancy, rawDelta).toFixed(1));
+}
+
+const FACILITY_FIXES = [
+  { need: 'road', toolId: 'civ_road', buttonLabel: '🛤️ Link Road', noun: 'a Road' },
+  { need: 'power', toolId: 'civ_power', buttonLabel: '⚡ Add Power', noun: 'Power' },
+  { need: 'water', toolId: 'civ_aqueduct', buttonLabel: '🚰 Add Water', noun: 'Water' },
+] as const;
+
+/**
+ * The road, power or water tool that puts a cemetery, crematorium or shelter the city already has back to work, so the
+ * advisor does not offer another building that would sit idle the same way. Roads first: they also carry the others.
+ */
+function facilityUtilityFix(ctx: WorldContext, civ: Civilization, coords: readonly Coord[] | undefined) {
+  const lacking: { at: Coord; structure: StructureType; missing: readonly string[] }[] = [];
+  for (const at of coords ?? []) {
+    const t = ctx.tiles[at.y]?.[at.x];
+    if (!t) continue;
+    let missing: string[] = [];
+    if (t.structure === 'homeless_shelter') {
+      missing = shelterMissingUtilities(ctx.tiles, civ, t);
+    } else if (t.structure === 'cemetery' || t.structure === 'crematorium') {
+      if (!hasDeathcareRoadAccess(ctx.tiles, t)) missing.push('road');
+      if (t.structure === 'crematorium' && !t.powered) missing.push('power');
+      if (t.structure === 'crematorium' && !t.watered) missing.push('water');
+    }
+    if (missing.length > 0) lacking.push({ at, structure: t.structure, missing });
+  }
+  for (const fix of FACILITY_FIXES) {
+    const hit = lacking.find((f) => f.missing.includes(fix.need));
+    if (hit) return { ...fix, focus: { x: hit.at.x, y: hit.at.y }, structure: hit.structure };
+  }
+  return null;
 }
 
 export function computeCityAttractiveness(
@@ -5779,13 +6036,19 @@ export function computeCityAttractiveness(
     return focus ? { focus, problem: kind } : {};
   };
 
-  if (civ.food < 18 || econ.netFoodPerTick < 0.8) {
+  // Overflowing stores are no shortage: the card comes back once the surplus has been sold or has spoiled.
+  const storesFull = econ.marketFoodSoldPerTick > 0 || econ.marketFoodSpoiledPerTick > 0;
+  const foodBought = econ.marketFoodBoughtPerTick;
+  if (civ.food < 18 || (econ.netFoodPerTick < 0.8 && !storesFull)) {
     recommendations.push({
       id: 'food',
       priority: 'critical',
       icon: '🌾',
-      headline: civ.food < 12 ? 'Food Reserves Critical!' : `Tight Food (${econ.netFoodPerTick >= 0 ? '+' : ''}${econ.netFoodPerTick.toFixed(1)}/t)`,
-      detail: 'Build Wheat Farms (and a Granary nearby) so incoming families have steady food.',
+      headline: civ.food < 12 ? 'Food Reserves Critical!' : `${foodBought > 0 ? 'Farms Fall Short' : 'Tight Food'} (${econ.netFoodPerTick >= 0 ? '+' : ''}${econ.netFoodPerTick.toFixed(1)}/t)`,
+      detail:
+        foodBought > 0
+          ? `The city is buying ${foodBought.toFixed(1)} food a tick with gold. Build Wheat Farms (and a Granary nearby) to stop paying for it.`
+          : 'Build Wheat Farms (and a Granary nearby) so incoming families have steady food.',
       toolId: 'civ_farm',
       buttonLabel: '🌾 Build Farm',
     });
@@ -6093,6 +6356,7 @@ export function computeCityAttractiveness(
   const deathRep = civ.deathcareReport;
   if (deathRep && deathRep.status !== 'healthy') {
     const useCrem = civ.era >= 3 && deathRep.cemeteryCapacity > 0 && deathRep.cemeteryUsed >= deathRep.cemeteryCapacity * 0.85;
+    const fix = facilityUtilityFix(ctx, civ, deathRep.unservicedFacilityCoords);
     recommendations.push({
       id: 'deathcare',
       priority: deathRep.status === 'crisis' ? 'critical' : 'high',
@@ -6100,23 +6364,35 @@ export function computeCityAttractiveness(
       headline:
         deathRep.pendingDeceased > 0
           ? `${deathRep.pendingDeceased} Uncollected Deceased`
-          : 'Cemeteries Nearly Full',
+          : fix
+            ? `${STRUCTURE_DEFS[fix.structure].label} Needs ${fix.noun}`
+            : 'Cemeteries Nearly Full',
       detail: deathRep.summary,
-      toolId: useCrem ? 'civ_crematorium' : 'civ_cemetery',
-      buttonLabel: useCrem ? '⚱️ Crematorium' : '🪦 Cemetery',
+      toolId: fix?.toolId ?? (useCrem ? 'civ_crematorium' : 'civ_cemetery'),
+      buttonLabel: fix?.buttonLabel ?? (useCrem ? '⚱️ Crematorium' : '🪦 Cemetery'),
+      ...(fix ? { focus: fix.focus } : {}),
     });
   }
 
   const homelessRep = civ.homelessnessReport;
   if (homelessRep && homelessRep.status !== 'stable') {
+    const fix = facilityUtilityFix(ctx, civ, homelessRep.unservicedShelterCoords);
+    // A shelter cannot be built before its age, so offer what can be done today (see homelessnessRemedy).
+    const fallback =
+      civ.era >= STRUCTURE_DEFS.homeless_shelter.minEra
+        ? { toolId: 'civ_homeless_shelter' as const, buttonLabel: '🏚️ Shelter' }
+        : ctx.districts.some((d) => d.civId === civ.id)
+          ? { toolId: 'zone_res' as const, buttonLabel: '🟩 Zone Res' }
+          : { toolId: 'paint_district' as const, buttonLabel: '🗺️ Paint District' };
     recommendations.push({
       id: 'homelessness',
       priority: homelessRep.status === 'crisis' ? 'critical' : 'high',
       icon: '🏚️',
       headline: `${homelessRep.homelessCount} Unhoused Residents (${homelessRep.homelessnessRatePct}%)`,
       detail: homelessRep.summary,
-      toolId: 'civ_homeless_shelter',
-      buttonLabel: '🏚️ Shelter',
+      toolId: fix?.toolId ?? fallback.toolId,
+      buttonLabel: fix?.buttonLabel ?? fallback.buttonLabel,
+      ...(fix ? { focus: fix.focus } : {}),
     });
   }
 
@@ -6565,7 +6841,7 @@ export function chooseAiBuild(
     if (t && serviceLevel(t) >= SERVICE_MAX_LEVEL) overloadedKinds.add(st.kind);
   }
   const cpu = o.computer;
-  const have = (t: StructureType, v: number): number => v + (pend[t] ?? 0);
+  const have = (t: StructureType, v: number): number => v + (pend[t] ?? 0) + (stat.burning[t] ?? 0);
   // "One of each" wishes also count copies still under construction, or a landmark is re-wished every tick until
   // the first one finishes (and a rich civ placing 2-3 builds a tick can stack copies in one plan)
   const own = (t: StructureType, v: number): number => have(t, v) + (stat.unfinished[t] ?? 0);
@@ -6633,6 +6909,7 @@ export function chooseAiBuild(
       (sys.poweredPct < 82 || (cpu && (civ.utilityPeakReport?.powerLoadPct ?? 0) >= 98)) &&
       have('power_plant', stat.powerPlants) < Math.ceil((totalHousing + stat.factories + stat.emporiums + 4) / 14));
   const noFossil = !cpu && isNoFossilAutoBuildActive(ctx, civ, ctx.chosenCivId);
+  const pledged = cpu && hasClimatePledge(civ);
   // The player's auto-build sits at its housing cap on nearly every plan, so housing would always win; unpowered
   // housing cannot level up (the level-ups are where most housing comes from), so it powers the city first.
   // In no-fossil clean-tech scenarios, Auto-Build uses renewables and batteries instead of coal plants!
@@ -6670,7 +6947,14 @@ export function chooseAiBuild(
   // [/review-fix]
   pick(housingKind, nearCap && housingTurn);
   // Urgent Era 2+ computer AI grid rescue: prevent 60-tick zero-plant blackouts and relieve >=82% peaking load with substations
-  pick('power_plant', cpu && era >= 2 && pop >= 40 && own('power_plant', stat.powerPlants) < 1);
+  // A city in a climate accord may just have swapped its last coal plant for wind (aiClimateWorks.ts): with other
+  // generation on the way it wants no coal back, and with none at all it tries wind first.
+  const comingClean =
+    pledged &&
+    [pend, stat.unfinished].some((q) => (Object.keys(q) as StructureType[]).some((k) => isAltPowerPlant(k) && q[k]! > 0));
+  const gridRescue = cpu && era >= 2 && pop >= 40 && own('power_plant', stat.powerPlants) < 1 && !comingClean;
+  pick('wind_turbine', pledged && gridRescue);
+  pick('power_plant', gridRescue);
   pick(
     'substation',
     cpu &&
@@ -6713,7 +6997,7 @@ export function chooseAiBuild(
     'lighthouse',
     () => cpu && own('lighthouse', stat.lighthouses) < 1 && stat.docks >= 1 && pop >= 12 && !!siteFor('lighthouse')
   );
-  pick('market', have('market', stat.markets) < tgt('market'));
+  pick('market', have('market', stat.markets) < Math.max(tgt('market'), !usesCityMarket(ctx, civ) ? 0 : wantedMarkets(civ.cityMarket, stat.markets)));
   pick('tavern', have('tavern', stat.taverns) < tgt('tavern') && pop >= 14);
   pick('warehouse', have('warehouse', stat.warehouses) < tgt('warehouse') && era >= 2);
   pick('bank', have('bank', stat.banks) < tgt('bank') && era >= 2 && pop >= 24);
@@ -6752,10 +7036,11 @@ export function chooseAiBuild(
       (overloadedKinds.has('health') && have('hospital', stat.hospitals) < hospitalTarget + 3)) &&
       (pop >= 10 || stat.plaguedTiles > 0)
   );
+  // Only cemeteries that still take burials count, so a full one is replaced (and not twice while it is being built).
   pick(
     'cemetery',
     pop >= 120 &&
-      have('cemetery', stat.cemeteries) <
+      own('cemetery', stat.openCemeteries) <
         Math.max(1, Math.floor(pop / 800) + (civ.deathcareReport?.status !== 'healthy' ? 1 : 0))
   );
   pick(
@@ -6786,7 +7071,9 @@ export function chooseAiBuild(
     have('park', stat.parks) < parkTarget &&
       (sys.avgPollution >= 12 || totalHousing >= 5 || (seniorCareBoost && aiDemo!.parkAccessPct < 60))
   );
-  pickAiPowerSource(pick, civ, era, sys.avgPollution, skip, pend, stat.unfinished, powerShort, noFossil);
+  const queued = (k: StructureType): number => (pend[k] ?? 0) + (stat.unfinished[k] ?? 0);
+  const wantPower = powerShort || (pledged && wantsCleanPower(ctx, civ, queued));
+  pickAiPowerSource(pick, civ, era, sys.avgPollution, skip, pend, stat.unfinished, wantPower, noFossil, pledged);
   // Expansion: computer civs found more towns as they grow (the cap is a function of pop). Site scans are costly.
   pick('town_hall', tallTowns && era >= 2 && o.tick % AI_GROWTH_CFG.townHallTryEvery === 0);
   pick(
@@ -6855,7 +7142,7 @@ export function chooseAiBuild(
   const aiNightlifeKinds = NIGHTLIFE_VENUES.filter((v) => STRUCTURE_DEFS[v].minEra <= era);
   const aiNightlifeHave =
     Math.round(stat.nightlifeVenues) +
-    NIGHTLIFE_VENUES.reduce((n, v) => n + (pend[v] ?? 0) + (stat.unfinished[v] ?? 0), 0);
+    NIGHTLIFE_VENUES.reduce((n, v) => n + (pend[v] ?? 0) + (stat.unfinished[v] ?? 0) + (stat.burning[v] ?? 0), 0);
   if (cpu && era >= 2 && pop >= 60 && aiNightlifeKinds.length > 0 && aiNightlifeHave < Math.min(8, Math.floor(pop / 90))) {
     pick(aiNightlifeKinds[(o.tick + civ.id) % aiNightlifeKinds.length], true);
   }
@@ -7958,8 +8245,8 @@ export function stepCivilizationsTick(ctx: WorldContext): {
 
 /**
  * The civilization step as resumable phases, so the live game can run one per frame (WorldState.stepWorldTickSlice).
- * Every `yield` sits between two whole-map passes, never inside `evaluateCitySystems` (it resets per-tile flags and
- * sets them again), so tiles are consistent whenever the generator is suspended. Draining it at once is exactly
+ * Every `yield` sits between two whole-map passes, where tiles are consistent (`evaluateCitySystemsSteps` explains
+ * which of its own passes may be split). Draining it at once is exactly
  * `stepCivilizationsTick`.
  */
 export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
@@ -8279,7 +8566,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
   settleWaste(ctx); // trash totals -> disposal ratio, landfill fill, incinerator upkeep (utilities/waste.ts)
   retireFullLandfills(ctx); // auto-build civs cap a full landfill as a park once a replacement runs
   yield 'tally';
-  const systemsByCiv = evaluateCitySystems(ctx, { advanceNeighborhoodTick: true });
+  const systemsByCiv = yield* evaluateCitySystemsSteps(ctx, { advanceNeighborhoodTick: true });
   yield 'cityBefore';
   const widenedRoadCivs = new Set<number>();
   const wideRoom = wideRoadRoom(loop2Candidates);
@@ -8332,7 +8619,17 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
               nt.plagueTimer === 0 &&
               UPGRADABLE_STRUCTURES.has(nt.structure) &&
               isResidentialServiceTarget(nt) &&
-              !hasNearbyTile(ctx.tiles, nt.x, nt.y, 5, (s) => s.structure === 'hospital' && s.buildProgress >= 100)
+              !hasNearbyTile(
+                ctx.tiles,
+                nt.x,
+                nt.y,
+                5,
+                (s) =>
+                  (s.structure === 'hospital' ||
+                    s.structure === 'neighborhood_clinic' ||
+                    s.structure === 'medical_research_center') &&
+                  s.buildProgress >= 100
+              )
             ) {
               const ntOwner = ctx.getCiv(nt.ownerCivId);
               const ntCounts = counts.get(nt.ownerCivId);
@@ -8455,30 +8752,13 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
     prevCapBeforeZones.set(civ.id, civ.housingCap);
   }
   const tradeGoldByCiv = new Map<number, number>();
+  const bankTradeGold = (route: TradeRoute, civId: number): void => {
+    tradeGoldByCiv.set(civId, (tradeGoldByCiv.get(civId) ?? 0) + tradeRouteGoldFor(ctx, route, civId));
+  };
   for (const r of ctx.tradeRoutes) {
     if (!r.active) continue;
-    let fromGain = r.goldPerTick;
-    let toGain = r.toCivId !== r.fromCivId ? r.goldPerTick * 0.65 : 0;
-    if (r.toCivId !== r.fromCivId) {
-      const fromCiv = ctx.getCiv(r.fromCivId);
-      const toCiv = ctx.getCiv(r.toCivId);
-      const netFrom = ctx.seaLevelReport?.byCiv?.[r.fromCivId]?.netCarbonPerTick ?? 0;
-      const netTo = ctx.seaLevelReport?.byCiv?.[r.toCivId]?.netCarbonPerTick ?? 0;
-      if (fromCiv?.diplomacyStandings?.[r.toCivId]?.carbonTariffActive && netTo > 0) {
-        if (netFrom < netTo) {
-          fromGain += r.goldPerTick * Math.min(0.25, netTo * 0.03);
-        }
-        toGain *= Math.max(0.65, 1 - Math.min(0.35, netTo * 0.05));
-      }
-      if (toCiv?.diplomacyStandings?.[r.fromCivId]?.carbonTariffActive && netFrom > 0) {
-        if (netTo < netFrom) {
-          toGain += r.goldPerTick * Math.min(0.25, netFrom * 0.03);
-        }
-        fromGain *= Math.max(0.65, 1 - Math.min(0.35, netFrom * 0.05));
-      }
-      tradeGoldByCiv.set(r.toCivId, (tradeGoldByCiv.get(r.toCivId) ?? 0) + toGain);
-    }
-    tradeGoldByCiv.set(r.fromCivId, (tradeGoldByCiv.get(r.fromCivId) ?? 0) + fromGain);
+    bankTradeGold(r, r.fromCivId);
+    if (r.toCivId !== r.fromCivId) bankTradeGold(r, r.toCivId);
   }
 
   syncMultiTileProgressAndLevels(ctx, multiTilePrimaryList);
@@ -8496,6 +8776,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
             const dt = dRow[dx];
             if (dt.ownerCivId !== civ.id) continue;
             dt.ownerCivId = null;
+            dt.hasEncampment = undefined;
             dt.zone = 'none';
             dt.zoneDensity = 1;
             if (
@@ -8508,6 +8789,10 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
             ) {
               if (dt.elevation > 0) {
                 dt.structure = 'ruins';
+                // Freshly fallen walls are rubble, not an ancient site with a relic under it.
+                dt.excavated = true;
+                dt.ruinKind = 'collapsed';
+                dt.ruinArtifactSeed = undefined;
                 dt.level = 1;
                 dt.hp = STRUCTURE_DEFS.ruins.maxHp;
                 dt.maxHp = STRUCTURE_DEFS.ruins.maxHp;
@@ -8596,6 +8881,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
       stat.manors * 5 +
       stat.stadiums * 4 +
       stat.biodomes * 5 +
+      stat.packHealthBonus +
       Math.min(8, stat.pharmaLabs * 2) +
       stat.megaWonders * 4 +
       (stat.hasWorldTree ? 10 : 0) +
@@ -8644,6 +8930,8 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
     );
 
     // Passive baseline economy scaled by structures, supply chains, power grid & tax policies
+    ensureCityBills(ctx, civ);
+    ensureCityMarket(ctx, civ);
     const yields = computeRawYields(ctx, civ, stat, tradeGoldByCiv.get(civ.id) ?? 0, sys);
     civ.food = Math.max(stat.farms > 0 ? 8 : 0, civ.food + yields.netFood);
     civ.wood += yields.wood;
@@ -8733,6 +9021,21 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
       });
     }
     civ.gold += yields.gold + coalSaleGold + oilSaleGold;
+    noteSpectacleTourismGold(ctx, civ, charterMods.goldMult); // what a reload must keep back of a show's fee
+    if (paysRunningCosts(ctx, civ)) settleCityBills(ctx, civ, yields.running, yields.gold + coalSaleGold + oilSaleGold);
+    else if (civ.cityBills) civ.cityBills.strain = 0; // Infinite Mana switched on: nothing is owed
+    if (civ.cityMarket) {
+      civ.cityMarket.spending = yields.spending;
+      civ.cityMarket.shopCapacity = yields.shopCapacity;
+      civ.cityMarket.employedPct = Math.round(employedShare(sys.jobsAvailable + (sys.crossCivLabor?.residentsWorkingAbroad ?? 0), sys.workforce) * 100);
+      stepCityMarket(ctx, civ, {
+        granaries: stat.granaries,
+        warehouses: stat.warehouses,
+        eaten: yields.foodConsumed,
+        linked: (ctx.borderConnections ?? []).some((c) => c.civId === civ.id),
+        billPerTick: yields.running.total,
+      });
+    }
     civ.knowledge += yields.lore;
 
     // Subtle faith trickle from chosen temples, theaters, sanctums & wonders
@@ -8915,32 +9218,34 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
         !ctx.units.some((u) => u.civId === civ.id && u.role === 'train' && u.homeX === t.x && u.homeY === t.y),
       Math.min(4, stat.trainStations + stat.grandCentrals)
     );
-    spawnFleetVehicle('fire_engine', (t) => t.structure === 'fire_station', Math.min(2, stat.fireStations));
+    spawnFleetVehicle(
+      'fire_engine',
+      (t) => t.structure === 'fire_station' || t.structure === 'fire_aviation_base',
+      Math.min(3, stat.fireStations)
+    );
     // Incidents only exist for the player's civ, so AI police cars would patrol forever and eat the unit cap.
     if (civ.id === ctx.chosenCivId) {
-      spawnFleetVehicle('police_car', (t) => t.structure === 'police_station', Math.min(2, stat.policeStations));
+      spawnFleetVehicle(
+        'police_car',
+        (t) => t.structure === 'police_station' || t.structure === 'police_hq',
+        Math.min(3, stat.policeStations)
+      );
     }
     spawnFleetVehicle(
       'medic_cart',
-      (t) => t.structure === 'hospital',
-      stat.hospitals > 0 && (civ.population >= 18 || stat.plaguedTiles > 0) ? Math.min(2, stat.hospitals) : 0
-    );
-    const activeDeathcareSites = civStructTiles.filter(
       (t) =>
-        t.ownerCivId === civ.id &&
-        t.buildProgress >= 100 &&
-        isMultiTilePrimary(t) &&
-        hasDeathcareRoadAccess(ctx.tiles, t) &&
-        ((t.structure === 'cemetery' && !t.cemeteryConsecrated) ||
-          (t.structure === 'crematorium' && Boolean(t.powered && t.watered)))
-    ).length;
+        t.structure === 'hospital' ||
+        t.structure === 'neighborhood_clinic' ||
+        t.structure === 'medical_research_center',
+      stat.hospitals > 0 && (civ.population >= 18 || stat.plaguedTiles > 0) ? Math.min(3, Math.ceil(stat.hospitals)) : 0
+    );
+    // The same rule units.ts applies to a hearse's home, plus a road to set out on. Spawning somewhere a hearse cannot
+    // stay would despawn it at once.
+    const hearseHome = (t: Tile): boolean => isHearseHome(t, civ.id) && hasDeathcareRoadAccess(ctx.tiles, t);
+    const activeDeathcareSites = civStructTiles.filter(hearseHome).length;
     spawnFleetVehicle(
       'hearse',
-      (t) =>
-        isMultiTilePrimary(t) &&
-        hasDeathcareRoadAccess(ctx.tiles, t) &&
-        ((t.structure === 'cemetery' && !t.cemeteryConsecrated) ||
-          (t.structure === 'crematorium' && Boolean(t.powered && t.watered))),
+      hearseHome,
       activeDeathcareSites > 0 && civ.population >= 60 ? Math.min(4, activeDeathcareSites) : 0
     );
     const compactorDepots = stat.recyclingCenters + stat.compostYards;
@@ -9637,6 +9942,10 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
     }
 
     const isComputer = civ.id !== ctx.chosenCivId;
+    if (isComputer) {
+      stepAiFreightRoads(ctx, civ, civStructTiles);
+      stepAiClimateWorks(ctx, civ, civStructTiles);
+    }
     const planEvery = isComputer ? AI_GROWTH_CFG.planEveryTicks : AI_GROWTH_CFG.playerPlanEveryTicks;
     // Gradual multi-stage construction keeps each building active for ~4-14 ticks (vs 1-2 previously),
     // so scale the municipal pipeline allowance proportionally while keeping `aiMaxBlueprints(...)` as the base.
@@ -9767,6 +10076,18 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
         powerReady: !sys.powerStageActive || (stat.powerPlants >= 1 && sys.poweredPct >= 60),
         savingFor: leisureSavingFor,
       });
+      // [feat-endgame-and-building-packs] Computer rivals autonomously adopt the 22 pack buildings (aiPackBuilds.ts)
+      const eating = sys.foodConsumedPerTick ?? 0;
+      stepAiPackBuild(ctx, civ, civStructTiles, {
+        powerReady: !sys.powerStageActive || (stat.powerPlants >= 1 && sys.poweredPct >= 60),
+        savingFor: leisureSavingFor,
+        powerTight:
+          Boolean(sys.powerStageActive) &&
+          (sys.poweredPct < 88 || (civ.utilityPeakReport?.powerLoadPct ?? 0) >= 82),
+        waterShort: Boolean(sys.waterStageActive) && sys.wateredPct < 88,
+        foodTight: eating > 0 && civ.food < eating * AI_GROWTH_CFG.foodRunwayTicks,
+        placeStructure: placeAiStructure,
+      });
     }
     // [/feat-living-waterfronts]
 
@@ -9834,7 +10155,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
     }
   }
   yield 'territory';
-  const postSystemsByCiv = evaluateCitySystems(ctx, { reuseBorders: true });
+  const postSystemsByCiv = yield* evaluateCitySystemsSteps(ctx, { reuseBorders: true });
   yield 'cityAfter';
 
   const postStatsByCiv = new Map<

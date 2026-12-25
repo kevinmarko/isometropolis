@@ -248,8 +248,10 @@ export function targetConstructionHeight(
     case 'campus_quad':
     case 'campus_field':
     case 'campsite':
+    case 'naturist_camp':
       return FLOOR_H * 1.3;
     case 'card_room':
+    case 'gay_bar':
     case 'jazz_club':
     case 'pool_hall':
     case 'izakaya_alley':

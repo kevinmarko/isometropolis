@@ -5,6 +5,7 @@ export interface FloodBarrierShield {
   protected: boolean;
   bySeawall: boolean;
   byFloodDam: boolean;
+  byTidalBarrier?: boolean;
   surgeReduction: number;
 }
 
@@ -63,32 +64,36 @@ export function evaluateFloodBarrierShield(tiles: Tile[][], x: number, y: number
   const h = tiles.length;
   let byFloodDam = false;
   let bySeawall = false;
+  let byTidalBarrier = false;
 
-  const minY8 = Math.max(0, y - 8);
-  const maxY8 = Math.min(h - 1, y + 8);
-  for (let ny = minY8; ny <= maxY8; ny++) {
+  const minY10 = Math.max(0, y - 10);
+  const maxY10 = Math.min(h - 1, y + 10);
+  for (let ny = minY10; ny <= maxY10; ny++) {
     const row = tiles[ny];
     if (!row) continue;
-    const minX8 = Math.max(0, x - 8);
-    const maxX8 = Math.min(row.length - 1, x + 8);
-    for (let nx = minX8; nx <= maxX8; nx++) {
+    const minX10 = Math.max(0, x - 10);
+    const maxX10 = Math.min(row.length - 1, x + 10);
+    for (let nx = minX10; nx <= maxX10; nx++) {
       const s = row[nx];
       if (!s || s.buildProgress < 100) continue;
-      if (s.structure === 'flood_dam') {
+      if (s.structure === 'tidal_surge_barrier') {
+        byTidalBarrier = true;
+      } else if (s.structure === 'flood_dam' && Math.abs(nx - x) <= 8 && Math.abs(ny - y) <= 8) {
         byFloodDam = true;
       } else if (s.structure === 'seawall' && Math.abs(nx - x) <= 4 && Math.abs(ny - y) <= 4) {
         bySeawall = true;
       }
-      if (byFloodDam && bySeawall) break;
+      if (byTidalBarrier && byFloodDam && bySeawall) break;
     }
-    if (byFloodDam && bySeawall) break;
+    if (byTidalBarrier && byFloodDam && bySeawall) break;
   }
 
   return {
-    protected: byFloodDam || bySeawall,
+    protected: byTidalBarrier || byFloodDam || bySeawall,
     bySeawall,
     byFloodDam,
-    surgeReduction: byFloodDam ? 0.9 : bySeawall ? 0.75 : 0,
+    byTidalBarrier,
+    surgeReduction: byTidalBarrier ? 0.95 : byFloodDam ? 0.9 : bySeawall ? 0.75 : 0,
   };
 }
 

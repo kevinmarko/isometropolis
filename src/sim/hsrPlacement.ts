@@ -9,6 +9,7 @@ import {
   type WorldContext,
 } from '../types.ts';
 import { TOOL_DEFS, isHsrDeck, isMegaWonder } from './constants.ts';
+import { cemeteryKeepReason } from './deathcare.ts';
 import { cloneElRailCurveGeom } from './elRailPlacement.ts';
 
 /** Rail stations & hubs that HSR viaduct drags can pass through / connect to directly. */
@@ -71,7 +72,7 @@ export function planHsrDrag(tiles: Tile[][], coords: readonly Coord[], civId: nu
       stops++;
       continue;
     }
-    const reason = hsrBlockReason(t, civId);
+    const reason = hsrBlockReason(t, civId) ?? (cemeteryKeepReason(tiles, t) ? 'a cemetery with burials' : null);
     if (reason) blocked ??= { x: c.x, y: c.y, reason };
     else build.push(i);
   }
@@ -167,7 +168,9 @@ function isHsrBorderOrRivalLink(tiles: Tile[][], t: Tile, civId: number): boolea
  */
 export function computeAutoHsrLines(
   ctx: WorldContext,
-  customLinesOverride?: readonly TransitLine[]
+  customLinesOverride?: readonly TransitLine[],
+  /** Every owned tile in row-major order, for a caller that already holds them (saves a walk over the whole map). */
+  ownedTiles?: readonly Tile[]
 ): { lines: TransitLine[]; borderHsrLinksByCiv: Map<number, number> } {
   const tiles = ctx.tiles;
   const h = tiles.length;
@@ -178,26 +181,24 @@ export function computeAutoHsrLines(
 
   // Collect stations & border/rival HSR anchors per civ
   const stationsByCiv = new Map<number, Tile[]>();
-  for (let y = 0; y < h; y++) {
-    const row = tiles[y];
-    for (let x = 0; x < w; x++) {
-      const t = row[x];
-      if (!t || t.ownerCivId === null) continue;
-      if (isHsrStationTile(t, t.ownerCivId)) {
-        // Multi-tile stations register once at their origin
-        if (t.multiTileOrigin && (t.multiTileOrigin.x !== t.x || t.multiTileOrigin.y !== t.y)) continue;
-        let list = stationsByCiv.get(t.ownerCivId);
-        if (!list) {
-          list = [];
-          stationsByCiv.set(t.ownerCivId, list);
-        }
-        list.push(t);
+  const collect = (t: Tile): void => {
+    if (!t || t.ownerCivId === null) return;
+    if (isHsrStationTile(t, t.ownerCivId)) {
+      // Multi-tile stations register once at their origin
+      if (t.multiTileOrigin && (t.multiTileOrigin.x !== t.x || t.multiTileOrigin.y !== t.y)) return;
+      let list = stationsByCiv.get(t.ownerCivId);
+      if (!list) {
+        list = [];
+        stationsByCiv.set(t.ownerCivId, list);
       }
-      if (isHsrBorderOrRivalLink(tiles, t, t.ownerCivId)) {
-        borderHsrLinksByCiv.set(t.ownerCivId, (borderHsrLinksByCiv.get(t.ownerCivId) ?? 0) + 1);
-      }
+      list.push(t);
     }
-  }
+    if (isHsrBorderOrRivalLink(tiles, t, t.ownerCivId)) {
+      borderHsrLinksByCiv.set(t.ownerCivId, (borderHsrLinksByCiv.get(t.ownerCivId) ?? 0) + 1);
+    }
+  };
+  if (ownedTiles) ownedTiles.forEach(collect);
+  else for (const row of tiles) row.forEach(collect);
 
   const desiredAutoLines: TransitLine[] = [];
   const seenPairs = new Set<string>();

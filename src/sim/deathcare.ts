@@ -14,7 +14,7 @@ import { getDepartmentBudgetMult, getMultiTileSize, isMultiTilePrimary } from '.
 import { isRoadPassable } from './maritime.ts';
 
 export const DEATHCARE_MIN_POP = 60;
-export const CEMETERY_CAPACITY_PER_LOT = 400;
+export const CEMETERY_CAPACITY_PER_LOT = 1200;
 export const CEMETERY_ABSORB_PER_TICK = 3;
 export const CREMATORIUM_RATE_PER_TICK = 4;
 export const CREMATORIUM_TRANSFER_PER_TICK = 6;
@@ -27,6 +27,27 @@ function clamp(v: number, lo: number, hi: number): number {
 export function cemeteryLotCapacity(t: Pick<Tile, 'level'>): number {
   const lv = Math.max(1, Math.min(4, Math.round(t.level || 1)));
   return CEMETERY_CAPACITY_PER_LOT * lv;
+}
+
+/**
+ * Why this cemetery cannot be bulldozed or built over, or null when it can (or the tile is no cemetery). Burials stay
+ * until they are transferred to a crematorium, so clearing and rebuilding is not a free way to empty one; a
+ * consecrated memorial park is permanent. Both are recorded on the main tile only.
+ */
+export function cemeteryKeepReason(tiles: Tile[][], t: Tile | undefined): string | null {
+  if (t?.structure !== 'cemetery') return null;
+  const o = t.multiTileOrigin;
+  const main = (o ? tiles[o.y]?.[o.x] : undefined) ?? t;
+  if (main.cemeteryConsecrated) return 'A Memorial Park is permanent.';
+  if ((main.cemeteryUsed ?? 0) <= 0) return null;
+  return 'This cemetery holds burials. Transfer them to a Crematorium (Age III) first, or consecrate it as a Memorial Park.';
+}
+
+/** A cemetery's records go when it does, so the bare ground, or a new cemetery there, starts clean. */
+export function clearCemeteryRecords(t: Tile): void {
+  if (t.cemeteryUsed !== undefined) t.cemeteryUsed = undefined;
+  if (t.cemeteryTransferring !== undefined) t.cemeteryTransferring = undefined;
+  if (t.cemeteryConsecrated !== undefined) t.cemeteryConsecrated = undefined;
 }
 
 /** True if the facility is marked `roadConnected` or borders a passable road around its footprint. */
@@ -51,6 +72,21 @@ export function hasDeathcareRoadAccess(tiles: Tile[][] | undefined, t: Tile): bo
 }
 
 /**
+ * The one rule for where a hearse can be based, shared by hearse spawning (civAi.ts) and re-homing (units.ts) so they
+ * cannot disagree: the civ's own finished building, on its main tile. A cemetery must not be a memorial park and needs
+ * free plots (or be emptying into a crematorium); a crematorium needs power and water. Spawning also asks for a road;
+ * it may only ever be stricter than this, or a hearse would be removed as soon as it appeared.
+ */
+export function isHearseHome(t: Tile | undefined, civId: number): boolean {
+  if (!t || t.ownerCivId !== civId || t.buildProgress < 100 || !isMultiTilePrimary(t)) return false;
+  if (t.structure === 'cemetery') {
+    if (t.cemeteryConsecrated) return false;
+    return Boolean(t.cemeteryTransferring) || (t.cemeteryUsed ?? 0) < cemeteryLotCapacity(t);
+  }
+  return t.structure === 'crematorium' && Boolean(t.powered && t.watered);
+}
+
+/**
  * Evaluates one civilization's deathcare state for the current world tick, updating `civ.pendingDeceased`,
  * `Tile.cemeteryUsed`, and `civ.deathcareReport`.
  *
@@ -59,7 +95,7 @@ export function hasDeathcareRoadAccess(tiles: Tile[][] | undefined, t: Tile): bo
  */
 export function stepDeathcareTick(
   ctx: Pick<WorldContext, 'units' | 'activeDisaster' | 'crisisSettings'> &
-    Partial<Pick<WorldContext, 'tiles' | 'markTileDirty'>>,
+    Partial<Pick<WorldContext, 'tiles' | 'markTileDirty' | 'paceYearTicks'>>,
   civ: Civilization,
   ownedTiles: readonly Tile[],
   advanceTick: boolean
@@ -85,6 +121,11 @@ export function stepDeathcareTick(
   for (let i = 0; i < ownedTiles.length; i++) {
     const t = ownedTiles[i];
     if (t.plagueTimer > 0) plaguedCount++;
+    // Plots are counted on the main tile only. Older saves can hold burials in a large cemetery's other cells.
+    if (t.structure === 'cemetery' && t.cemeteryUsed !== undefined && !isMultiTilePrimary(t)) {
+      t.cemeteryUsed = undefined;
+      ctx.markTileDirty?.(t.x, t.y);
+    }
     if (t.buildProgress < 100 || !isMultiTilePrimary(t)) continue;
     if (t.structure === 'cemetery') {
       if (t.cemeteryConsecrated) {
@@ -179,7 +220,9 @@ export function stepDeathcareTick(
     pop < DEATHCARE_MIN_POP
       ? 0
       : ((pop / 450) * (0.65 + elderlyShare * 2.4) + healthDrag + plagueDrag + disasterDrag) * agingCohortMult;
-  const deathsPerYear = Math.round(baseDeathsPerTick * 12);
+  // Yearly figures follow the pace (gameplay) year, the one the player sees: 96 ticks in production.
+  const ticksPerYear = ctx.paceYearTicks ?? 12;
+  const deathsPerYear = Math.round(baseDeathsPerTick * ticksPerYear);
 
   let pending = Math.max(0, Number(civ.pendingDeceased ?? 0));
 
@@ -302,7 +345,7 @@ export function stepDeathcareTick(
     pendingDeceased: roundedPending,
     cemeteryUsed: Math.round(cemeteryUsed),
     cemeteryCapacity,
-    crematoriumCapacityPerYear: Math.round(crematoriumRate * 12),
+    crematoriumCapacityPerYear: Math.round(crematoriumRate * ticksPerYear),
     coveragePct,
     activeHearses,
     disconnectedFacilities,

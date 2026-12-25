@@ -353,7 +353,7 @@ describe('1. Fixed multi-tile scaling (lotAreaRatio) & tpAttendanceMult isolatio
     { st: 'zoo', w: 4, h: 4, expectedGoodsDemand: 5, maxGoldDelta: 12 },
     { st: 'theme_park_gate', w: 3, h: 3, expectedGoodsDemand: 5, maxGoldDelta: 12 },
     { st: 'roller_coaster', w: 4, h: 4, expectedGoodsDemand: 0, maxGoldDelta: 14 },
-    { st: 'neon_casino', w: 3, h: 3, expectedGoodsDemand: 6, maxGoldDelta: 3 },
+    { st: 'neon_casino', w: 3, h: 3, expectedGoodsDemand: 6, maxGoldDelta: 12 }, // earns by kind (NIGHTLIFE_VENUE_DEFS), about 10; area scaling would give ~60
   ];
 
   it('lotAreaRatio and lotCapacityMult equal 1 for native fixed multi-tile footprints', () => {
@@ -862,6 +862,9 @@ describe('5. Ecosystem, closure, workforce & tourism wiring', () => {
     placeLot(world, civ.id, 10, 20, 'farm');
     placeLot(world, civ.id, 44, 20, 'road');
     const foodPlant = placeLot(world, civ.id, 45, 20, 'food_plant');
+    // A street joins them, with a side street to where the hub goes: goods only travel where freight can go
+    for (let x = 10; x <= 45; x++) placeLot(world, civ.id, x, 21, 'road');
+    for (let y = 22; y <= 24; y++) placeLot(world, civ.id, 20, y, 'road');
 
     const ecoNoHub = evaluateBusinessEcosystem(world.tiles, civ);
     expect(ecoNoHub.report.b2bMatchedProcessors).toBe(0);

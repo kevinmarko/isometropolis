@@ -10,11 +10,14 @@ import { stepCivilizationsTickSteps } from '../civAi.ts';
 import { tickSkybridges } from '../cleanTech/skybridge.ts';
 import { tickEcoArcologies } from '../cleanTech/ecoArcology.ts';
 import { tickAdaptiveReuse } from '../cleanTech/adaptiveReuse.ts';
+import { DEITY_ASPECT_DEFS } from '../constants.ts';
 import { getDeityModifiers } from '../pantheon.ts';
 import { evaluateMilestoneDilemma, evaluateNeighborContracts } from '../regional.ts';
 import { stepInvasionsTick, stepVassalTributeTick } from '../warfare.ts';
 import { generateAdvisorPetition } from '../deals.ts';
 import { stepDiplomacyAndCompetitionTick } from '../diplomacy.ts';
+import { stepClimateDiplomacyTick } from '../climateDiplomacy.ts';
+import { stepCivicSpectacleTick } from '../worldsFairGames.ts';
 import { stepJointProjectsTick } from '../diplomacy/jointProjects.ts';
 import {
   evaluateCivilizationFactions,
@@ -29,6 +32,7 @@ import { stepMacroEconomyTick, stepReserveFundTick } from '../macroFinance.ts';
 import { evaluateColonyChartersTick } from '../envoysAndCharters.ts';
 import { evaluateScenarioProgress } from '../scenarios.ts';
 import { evaluateOrdinanceDilemma } from '../councilOrdinances.ts';
+import { isCouncilBusy } from '../councilQueue.ts';
 import { stepElementsTick } from '../elements.ts';
 import { stepIncidentsTick } from '../incidents.ts';
 import { stepBudgetTick } from '../budgetSystem.ts';
@@ -39,10 +43,47 @@ import { stepFishAndGameTick } from '../foodSources.ts';
 import { stepHydroReservoirsTick } from '../hydro.ts';
 import { recordHistoryMarker, recordHistorySample } from '../history.ts';
 import { stepCityArcsTick } from '../arcs/index.ts';
-import type { Civilization, FactionId } from '../../types.ts';
+import type { CivicDilemma, Civilization, DeityAspectId, FactionId } from '../../types.ts';
 
 function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
+}
+
+/** One chronicle line and a pulse over the capital when the world tick lifts a civ's Patron to a new tier. */
+function announcePatronTierUp(
+  world: WorldState,
+  civ: Civilization,
+  before: { aspect: DeityAspectId; tier: number } | undefined
+): void {
+  const tier = civ.deityPerkTier ?? 1;
+  // A Patron chosen (or changed) part-way through the tick was already announced by the consecration
+  if (!before || before.aspect !== civ.deityAspect || tier <= before.tier) return;
+  const def = DEITY_ASPECT_DEFS[before.aspect];
+  const numeral = tier >= 3 ? 'III' : 'II';
+  const perks = def.perks[Math.min(tier, 3) - 1].replace(/^Tier I+: /, '');
+  if (civ.capital) {
+    world.spawnEffect({
+      type: 'banner_pulse',
+      x: civ.capital.x + 0.5,
+      y: civ.capital.y + 0.5,
+      timer: 1.2,
+      maxTimer: 1.2,
+      color: def.color,
+      label: `${def.icon} Patron Tier ${numeral}!`,
+    });
+  }
+  world.addChronicle(
+    `${civ.name}'s Patron ${def.icon} ${def.name} rose to Tier ${numeral}: ${perks}.`,
+    'good',
+    civ.capital ?? undefined
+  );
+}
+
+/** Ask a new council question, ahead of any pledge offer the player has left for later. */
+function raiseCouncilQuestion(world: WorldState, question: CivicDilemma): void {
+  const offer = world.pendingDilemmas.findIndex((d) => !isCouncilBusy(d));
+  world.pendingDilemmas.splice(offer < 0 ? world.pendingDilemmas.length : offer, 0, question);
+  world.activeDilemma = world.pendingDilemmas[0] ?? null;
 }
 
 export interface WorldTickHooks {
@@ -59,6 +100,10 @@ export function* runWorldTickSteps(
   world.totalTicks++;
   hooks.advanceCalendars();
   world.syncMaxFaith();
+  // Patron tiers as the tick starts, so a rise during it can be announced once
+  const patronsBefore = new Map(
+    world.civs.flatMap((c) => (c.deityAspect ? [[c.id, { aspect: c.deityAspect, tier: c.deityPerkTier ?? 1 }] as const] : []))
+  );
 
   const chosenPre = world.getChosenCiv();
   const chosenDeityMods = getDeityModifiers(
@@ -78,6 +123,7 @@ export function* runWorldTickSteps(
   stepElementsTick(world);
   stepFishAndGameTick(world); // [feat-resource-deposits-fish-game] shoals regrow; the fishing / hunting rates fold
   const { eraAdvanced, systemsByCiv } = yield* stepCivilizationsTickSteps(world);
+  yield 'civReports';
   stepHydroReservoirsTick(world);
   world.syncMaxFaith();
   stepIncidentsTick(world);
@@ -108,10 +154,8 @@ export function* runWorldTickSteps(
     if ((civ.concessionCleanAirLockTicks ?? 0) > 0) {
       civ.concessionCleanAirLockTicks = Math.max(0, (civ.concessionCleanAirLockTicks ?? 0) - 1);
     }
-    if (civ.deityAspect) {
-      const tier = hooks.computeDeityPerkTier(civ);
-      civ.deityPerkTier = Math.max(civ.deityPerkTier ?? 1, tier);
-    }
+    // The civ pass above already re-checked the tier; here it is only announced
+    announcePatronTierUp(world, civ, patronsBefore.get(civ.id));
     civ.deitySwitchCooldown = Math.max(0, (civ.deitySwitchCooldown ?? 0) - 1);
     if ((civ.festivalTimer ?? 0) > 0) {
       civ.health = clamp(civ.health + 1, 0, 100);
@@ -184,6 +228,8 @@ export function* runWorldTickSteps(
     );
   }
 
+  yield 'council';
+
   stepSeaLevelTick(world, true);
   world.citizenFeed = generateCitizenFeed(world);
 
@@ -191,7 +237,7 @@ export function* runWorldTickSteps(
   if (!world.pendingPetition && chosenNow.isAlive && world.totalTicks % 10 === 0) {
     world.pendingPetition = generateAdvisorPetition(world);
   }
-  if (!world.activeDilemma && chosenNow.isAlive) {
+  if (!isCouncilBusy(world.activeDilemma) && chosenNow.isAlive) {
     const nextDilemma = evaluateMilestoneDilemma(
       world,
       chosenNow,
@@ -199,8 +245,7 @@ export function* runWorldTickSteps(
       world.resolvedDilemmaIds
     );
     if (nextDilemma) {
-      world.pendingDilemmas.push(nextDilemma);
-      world.activeDilemma = world.pendingDilemmas[0] ?? null;
+      raiseCouncilQuestion(world, nextDilemma);
       world.addChronicle(
         `📜 CIVIC DILEMMA: ${nextDilemma.title} awaits your decision!`,
         'info',
@@ -209,12 +254,11 @@ export function* runWorldTickSteps(
     } else if (
       world.totalTicks >= 8 &&
       (chosenNow.crisisCooldown ?? 0) <= 0 &&
-      world.pendingDilemmas.length === 0
+      !world.pendingDilemmas.some(isCouncilBusy)
     ) {
       const crisis = evaluateReactiveCouncilCrisis(world, chosenNow, systemsByCiv.get(chosenNow.id));
       if (crisis) {
-        world.pendingDilemmas.push(crisis);
-        world.activeDilemma = world.pendingDilemmas[0] ?? null;
+        raiseCouncilQuestion(world, crisis);
         world.addChronicle(
           `🏛️ COUNCIL CRISIS: ${crisis.title} demands immediate action!`,
           crisis.severity === 'urgent' ? 'urgent' : 'warn',
@@ -224,31 +268,34 @@ export function* runWorldTickSteps(
     }
   }
 
-  if (!world.activeDilemma && chosenNow.isAlive) {
+  if (!isCouncilBusy(world.activeDilemma) && chosenNow.isAlive) {
     const ordinanceQuestion = evaluateOrdinanceDilemma(world, chosenNow, systemsByCiv.get(chosenNow.id));
     if (ordinanceQuestion) {
-      world.pendingDilemmas.push(ordinanceQuestion);
-      world.activeDilemma = world.pendingDilemmas[0] ?? null;
+      raiseCouncilQuestion(world, ordinanceQuestion);
       world.addChronicle(
         `🏛️ MAYOR'S COUNCIL: ${ordinanceQuestion.title} awaits your vote!`,
         'info',
         chosenNow.capital ?? undefined
       );
-    } else {
-      const plankDilemma = evaluateElectionCampaignDilemma(world, chosenNow);
-      if (plankDilemma) {
-        world.pendingDilemmas.push(plankDilemma);
-        world.activeDilemma = world.pendingDilemmas[0] ?? null;
-        world.addChronicle(
-          `🗳️ ELECTION YEAR: ${plankDilemma.title} awaits your campaign pledge!`,
-          'info',
-          chosenNow.capital ?? undefined
-        );
-      }
     }
   }
+  // An election pledge joins the queue even while another question waits (evaluate... offers one at a time).
+  const plankDilemma = evaluateElectionCampaignDilemma(world, chosenNow);
+  if (plankDilemma) {
+    world.pendingDilemmas.push(plankDilemma);
+    world.activeDilemma = world.pendingDilemmas[0] ?? null;
+    world.addChronicle(
+      `🗳️ ELECTION YEAR: ${plankDilemma.title} awaits your campaign pledge!`,
+      'info',
+      chosenNow.capital ?? undefined
+    );
+  }
+
+  yield 'seaAndFeed';
 
   stepDiplomacyAndCompetitionTick(world, systemsByCiv);
+  stepClimateDiplomacyTick(world);
+  stepCivicSpectacleTick(world, systemsByCiv.get(world.chosenCivId));
   stepJointProjectsTick(world);
   // World tension is evaluated once per tick, in stepInvasionsTick; diplomacy shifts show next tick.
   evaluateScenarioProgress(world);

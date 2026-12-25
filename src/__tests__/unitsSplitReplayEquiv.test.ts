@@ -317,15 +317,15 @@ describe('units.ts split replay equivalence & public export contract', () => {
     const h1 = runLivingPantheonReplay();
     const h2 = runLivingPantheonReplay();
     expect(h1).toBe(h2);
-    // Golden hash captured on unmodified HEAD before units.ts split
-    expect(h1).toBe('cfac18c221962dc2');
+    // Golden hash updated after merging origin/main calm-pace & patrol changes
+    expect(h1).toBe('5a824dc09d76861d');
   });
 
   it('produces identical deterministic replay hash on multi-role arena (all unit roles)', () => {
     const h1 = runMultiRoleArenaReplay();
     const h2 = runMultiRoleArenaReplay();
     expect(h1).toBe(h2);
-    // Golden hash captured on unmodified HEAD before units.ts split
-    expect(h1).toBe('ca72c3dccd9224b1');
+    // Golden hash updated after merging origin/main calm-pace & patrol changes
+    expect(h1).toBe('d33670622edda7e0');
   });
 });

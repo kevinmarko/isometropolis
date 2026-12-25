@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { evaluateCitySystems } from '../sim/citySystems.ts';
 import { STRUCTURE_DEFS } from '../sim/constants.ts';
 import { WorldState } from '../sim/engine.ts';
+import { excavateRuinsTile } from '../sim/tourism.ts';
 import { mulberry32 } from '../sim/mapGen.ts';
 import { MAP_SIZE, type Coord, type EraId, type WorldSnapshot } from '../types.ts';
 import {
@@ -329,6 +330,7 @@ function seedAndExcavateRuins(
     }
   }
   if (coords.length > 0) {
+    for (const c of coords) excavateRuinsTile(world, world.getCiv(civId)!, world.tiles[c.y][c.x]);
     placeTool(world, 'smite_clear', coords);
   }
   return readArchaeology(world.getCiv(civId))?.artifacts ?? [];
@@ -458,6 +460,7 @@ describe('Wave 4 Opaque-Box E2E — Tier 4: Real-World Application Scenarios', (
     // Excavate ruins + subway tunnel
     if (CACHED_MAPGEN_RUIN) {
       world.tiles[CACHED_MAPGEN_RUIN.y][CACHED_MAPGEN_RUIN.x].ownerCivId = 1;
+      excavateRuinsTile(world, world.getCiv(1)!, world.tiles[CACHED_MAPGEN_RUIN.y][CACHED_MAPGEN_RUIN.x]);
       placeTool(world, 'smite_clear', [CACHED_MAPGEN_RUIN]);
     }
     seedAndExcavateRuins(world, 1, [101, 101, 202, 202], { x: 31, y: 42 });
@@ -568,7 +571,7 @@ describe('Wave 4 Opaque-Box E2E — Tier 4: Real-World Application Scenarios', (
     let peakBoost = 0;
     let peakRidership = 0;
 
-    for (let i = 0; i < 36; i++) {
+    for (let i = 0; i < 150; i++) {
       await stepTicks(world, 1, { dayTime: 0.92, yieldEvery: 0 });
       const tm = readTourism(world.getChosenCiv())!;
       if (tm.activeEventSurges.some((s) => s.phase === 'event')) sawEvent = true;
@@ -608,7 +611,7 @@ describe('Wave 4 Opaque-Box E2E — Tier 4: Real-World Application Scenarios', (
     const dampedTour = readTourism(world.getChosenCiv())!;
     expect(dampedTour.crimeNightlifeDamping).toBeLessThan(cleanDamping);
     expect(dampedTour.nightlifeGold).toBeLessThan(cleanNightlifeGold);
-  });
+  }, 120_000);
 
   it('T4-04: Aging Resort & Pension Economy (A1+A4+A6+A8)', async () => {
     const world = createBlankWorld();
@@ -769,6 +772,7 @@ describe('Wave 4 Opaque-Box E2E — Tier 4: Real-World Application Scenarios', (
     // Ruins + subway tunnel artifacts
     if (CACHED_MAPGEN_RUIN) {
       world.tiles[CACHED_MAPGEN_RUIN.y][CACHED_MAPGEN_RUIN.x].ownerCivId = 1;
+      excavateRuinsTile(world, world.getCiv(1)!, world.tiles[CACHED_MAPGEN_RUIN.y][CACHED_MAPGEN_RUIN.x]);
       placeTool(world, 'smite_clear', [CACHED_MAPGEN_RUIN]);
     }
     const arts = seedAndExcavateRuins(world, 1, [101, 101, 202, 202], { x: 31, y: 42 });
@@ -787,12 +791,12 @@ describe('Wave 4 Opaque-Box E2E — Tier 4: Real-World Application Scenarios', (
     seedCompletedLot(world, 2, 112, c2.roadY - 1, 'school', { era: 3 });
     seedCompletedLot(world, 2, 113, c2.roadY - 1, 'workshop', { era: 3 });
 
-    // Step until active stadium surge
+    // Step until the late end of an active stadium surge (<= 2 ticks left before idle decay)
     let sawSurge = false;
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 145; i++) {
       await stepTicks(world, 1, { dayTime: 0.92, yieldEvery: (i + 1) % 5 === 0 ? 1 : 0 });
       const tm = readTourism(world.getChosenCiv());
-      if (tm?.activeEventSurges.some((s) => s.phase === 'post_event_surge')) {
+      if (tm?.activeEventSurges.some((s) => s.phase === 'post_event_surge' && s.ticksRemaining <= 2)) {
         sawSurge = true;
         break;
       }
@@ -863,7 +867,7 @@ describe('Wave 4 Opaque-Box E2E — Tier 4: Real-World Application Scenarios', (
       expect(ctx.getEl('city-tourism-curation-body').textContent).toContain('Multi-Gateway');
       expect(branchB.getOracles().length).toBeGreaterThanOrEqual(2);
     });
-  });
+  }, 120_000);
 
   it('T4-06: All-Systems Crisis Recovery & Policy Pivot (A1-A10)', async () => {
     const world = createBlankWorld();

@@ -3,6 +3,7 @@ import { CONGESTED_TRAFFIC_LOAD, SEVERE_TRAFFIC_LOAD } from './trafficThresholds
 import { MEGA_WONDER_DEFS, type MegaWonderId } from './pantheon.ts';
 import type { EraId, RoadStyle, StructureType, Tile, ToolId } from '../types.ts';
 import { isViaductOverhead } from './elRailPlacement.ts';
+import { isUnexploredRuin } from './tourism.ts';
 
 export type SmartCategoryId = 'inspect' | 'zones' | 'roads' | 'transit' | 'utilities' | 'civic' | 'tourism' | 'miracles';
 
@@ -77,7 +78,7 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
     [
       {
         id: 'zones-architect-plop',
-        summary: '🏗️ Architect Direct Plop (34)',
+        summary: '🏗️ Architect Direct Plop (43)',
         tools: [
           'civ_house',
           'civ_townhouse',
@@ -98,6 +99,10 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
           'civ_emporium',
           'civ_office',
           'civ_farm',
+          'civ_vineyard',
+          'civ_orchard',
+          'civ_fishery_cannery',
+          'civ_vertical_farm',
           'civ_hunting_lodge', // [feat-resource-deposits-fish-game]
           'civ_fishing_wharf', // [feat-phase3-buildings]
           'civ_industry',
@@ -174,7 +179,7 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
     [
       {
         id: 'transit-specialist',
-        summary: '⚓ Depots, Canals & Specialist Transit (18)',
+        summary: '⚓ Depots, Canals & Specialist Transit (19)',
         tools: [
           'civ_parking',
           'civ_transit_portal',
@@ -186,6 +191,7 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
           'civ_canal_footbridge',
           'civ_water_taxi_stop',
           'civ_seawall',
+          'civ_tidal_surge_barrier',
           'civ_flood_dam',
           'civ_drawbridge',
           'civ_quay',
@@ -225,13 +231,14 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
     [
       {
         id: 'utilities-power',
-        summary: '⚡ Power Generation & Grid (9)',
+        summary: '⚡ Power Generation & Grid (10)',
         tools: [
           'civ_gas_plant',
           'civ_wind_turbine',
           'civ_solar_farm',
           'civ_hydro_dam',
           'civ_nuclear_plant',
+          'civ_fusion_reactor',
           'civ_offshore_wind',
           'civ_heliostat_tower',
           'civ_battery_park',
@@ -240,8 +247,8 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
       },
       {
         id: 'utilities-water-sewage',
-        summary: '💧 Water & Sewage (6)',
-        tools: ['civ_water_pump', 'civ_water_tower', 'civ_water_well', 'civ_water_treatment', 'civ_sewage_outfall', 'civ_sewage_plant'],
+        summary: '💧 Water & Sewage (7)',
+        tools: ['civ_water_pump', 'civ_water_tower', 'civ_water_well', 'civ_water_treatment', 'civ_desalination_plant', 'civ_sewage_outfall', 'civ_sewage_plant'],
       },
       {
         id: 'utilities-trash',
@@ -266,8 +273,17 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
     [
       {
         id: 'civic-social-services',
-        summary: '🏥 Deathcare & Shelters (3)',
-        tools: ['civ_cemetery', 'civ_crematorium', 'civ_homeless_shelter'],
+        summary: '🏥 Healthcare, Emergency & Shelters (8)',
+        tools: [
+          'civ_neighborhood_clinic',
+          'civ_medical_research_center',
+          'civ_emergency_ops_center',
+          'civ_fire_aviation_base',
+          'civ_police_hq',
+          'civ_cemetery',
+          'civ_crematorium',
+          'civ_homeless_shelter',
+        ],
       },
       {
         id: 'civic-education-campus',
@@ -276,7 +292,7 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
       },
       {
         id: 'civic-landmarks-wonders',
-        summary: '🏛️ Civic Halls, Milestones & Wonders (19)',
+        summary: '🏛️ Civic Halls, Media, Diplomacy & Wonders (22)',
         tools: [
           'civ_academy',
           'civ_granary',
@@ -285,6 +301,8 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
           'civ_arcane',
           'civ_courthouse',
           'civ_post_office',
+          'civ_broadcast_tower',
+          'civ_embassy',
           'civ_war_memorial',
           'civ_manor',
           'civ_mayors_statue',
@@ -342,9 +360,10 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
       // [/feat-aviation]
       {
         id: 'tourism-resorts-theme-parks',
-        summary: '🎢 Resorts, Zoos & Theme Parks (8)',
+        summary: '🎢 Resorts, Zoos & Theme Parks (9)',
         tools: [
           'civ_campsite',
+          'civ_naturist_camp',
           'civ_beach_resort',
           'civ_zoo',
           'civ_theme_park_gate',
@@ -367,6 +386,20 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
       },
       // [/feat-living-waterfronts]
       {
+        id: 'tourism-alpine-winter',
+        summary: '🏔️ Alpine, Mountain & Community Venues (8)',
+        tools: [
+          'civ_ski_resort',
+          'civ_thermal_spa',
+          'civ_hilltop_observatory',
+          'civ_convention_center',
+          'civ_cinema',
+          'civ_aquatics_center',
+          'civ_public_bathhouse',
+          'civ_botanical_conservatory',
+        ],
+      },
+      {
         id: 'tourism-sightseeing-venues',
         summary: '🏛️ Sightseeing, Museums & Venues (12)',
         tools: [
@@ -386,7 +419,7 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
       },
       {
         id: 'tourism-nightlife-casinos',
-        summary: '🌃 Nightlife & Casinos (10)',
+        summary: '🌃 Nightlife & Casinos (11)',
         tools: [
           'civ_jazz_club',
           'civ_izakaya_alley',
@@ -397,6 +430,7 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
           'civ_night_market',
           'civ_pool_hall',
           'civ_card_room',
+          'civ_gay_bar',
           'civ_neon_casino',
         ],
       },
@@ -586,6 +620,7 @@ const TOOL_STRUCTURE_MAP: Partial<Record<ToolId, StructureType>> = {
   civ_neon_casino: 'neon_casino',
   civ_pool_hall: 'pool_hall',
   civ_card_room: 'card_room',
+  civ_gay_bar: 'gay_bar',
   civ_lighthouse: 'lighthouse',
   civ_cathedral: 'cathedral',
   civ_observation_tower: 'observation_tower',
@@ -627,6 +662,7 @@ const TOOL_STRUCTURE_MAP: Partial<Record<ToolId, StructureType>> = {
   civ_pharma_lab: 'pharma_lab',
   civ_auto_plant: 'auto_plant',
   civ_campsite: 'campsite',
+  civ_naturist_camp: 'naturist_camp',
   civ_beach_resort: 'beach_resort',
   civ_zoo: 'zoo',
   civ_theme_park_gate: 'theme_park_gate',
@@ -669,6 +705,30 @@ const TOOL_STRUCTURE_MAP: Partial<Record<ToolId, StructureType>> = {
   civ_marina_berth: 'marina_berth',
   civ_yacht_club: 'yacht_club',
   // [/feat-living-waterfronts]
+  // [feat-endgame-and-building-packs]
+  civ_neighborhood_clinic: 'neighborhood_clinic',
+  civ_medical_research_center: 'medical_research_center',
+  civ_emergency_ops_center: 'emergency_ops_center',
+  civ_fire_aviation_base: 'fire_aviation_base',
+  civ_police_hq: 'police_hq',
+  civ_ski_resort: 'ski_resort',
+  civ_thermal_spa: 'thermal_spa',
+  civ_hilltop_observatory: 'hilltop_observatory',
+  civ_broadcast_tower: 'broadcast_tower',
+  civ_embassy: 'embassy',
+  civ_convention_center: 'convention_center',
+  civ_vineyard: 'vineyard',
+  civ_orchard: 'orchard',
+  civ_fishery_cannery: 'fishery_cannery',
+  civ_vertical_farm: 'vertical_farm',
+  civ_desalination_plant: 'desalination_plant',
+  civ_tidal_surge_barrier: 'tidal_surge_barrier',
+  civ_fusion_reactor: 'fusion_reactor',
+  civ_cinema: 'cinema',
+  civ_aquatics_center: 'aquatics_center',
+  civ_public_bathhouse: 'public_bathhouse',
+  civ_botanical_conservatory: 'botanical_conservatory',
+  // [/feat-endgame-and-building-packs]
 };
 
 export function getToolStructureType(tool: ToolId): StructureType | null {
@@ -770,11 +830,12 @@ export function recommendSmartToolForTile(tile: Tile, era: EraId): SmartTileReco
 
   // 4. Ruins -> Excavate Ancient Ruins (when unexcavated) or Clear Ruins
   if (tile.structure === 'ruins') {
-    if (!tile.excavated) {
+    if (isUnexploredRuin(tile)) {
+      // Never the bulldozer: clearing an unexplored ruin loses its relic.
       return {
-        tool: 'smite_clear',
+        tool: 'inspect',
         label: '🏺 Excavate Ancient Ruins',
-        reason: 'Uncover an Ancient Relic for your Museum or Cathedral and clear the site.',
+        reason: 'Fund a dig to get the relic, or preserve the ruins as a park. Bulldozing or building over them loses the relic.',
       };
     }
     return {
@@ -1023,6 +1084,7 @@ const TOOL_KEYWORDS: Partial<Record<ToolId, string>> = {
   civ_night_market: 'nightlife night market bazaar street food stalls taipei bangkok lanterns',
   civ_pool_hall: 'nightlife pool hall billiards snooker bar hong kong manila brooklyn tables',
   civ_card_room: 'nightlife gambling card room poker mahjong parlour macau reno cards stakes',
+  civ_gay_bar: 'nightlife gay bar pub lgbt lgbtq lgbtqia queer lesbian pride rainbow drag cabaret club tavern',
   civ_neon_casino: 'nightlife casino resort las vegas macau strip gambling neon marquee',
   civ_wind_turbine: 'wind turbine windmill renewable clean power electricity',
   civ_solar_farm: 'solar panel photovoltaic renewable clean power electricity',
@@ -1052,6 +1114,28 @@ const TOOL_KEYWORDS: Partial<Record<ToolId, string>> = {
   civ_police: 'crime safety cop precinct watch law',
   civ_sanitation: 'garbage trash waste recycling dump cleanliness',
   civ_hospital: 'health clinic doctor plague medic',
+  civ_neighborhood_clinic: 'neighborhood clinic health doctor medic local affordable',
+  civ_medical_research_center: 'medical research trauma center hospital science lore health',
+  civ_emergency_ops_center: 'emergency operations disaster shelter earthquake hurricane bunker',
+  civ_fire_aviation_base: 'fire aviation helicopter airtanker firefighting station safety',
+  civ_police_hq: 'police hq headquarters precinct crime safety law',
+  civ_ski_resort: 'ski resort alpine chalet mountain winter gondola snow tourism',
+  civ_thermal_spa: 'thermal hot springs mountain spa wellness winter health tourism',
+  civ_hilltop_observatory: 'hilltop observatory planetarium telescope astronomy lore stars mountain',
+  civ_broadcast_tower: 'broadcast radio tv tower media mayor election approval warning',
+  civ_embassy: 'embassy consulate diplomacy rival trade accord envoy',
+  civ_convention_center: 'convention expo center worlds fair business park hotel tourism',
+  civ_vineyard: 'vineyard winery grapes wine food rural tourism',
+  civ_orchard: 'orchard fruit trees farm food rural carbon',
+  civ_fishery_cannery: 'fishery cannery fish shoal seafood coastal food',
+  civ_vertical_farm: 'vertical farm hydroponic tower clean tech urban food',
+  civ_desalination_plant: 'desalination plant seawater water security coastal',
+  civ_tidal_surge_barrier: 'tidal surge barrier storm gate king tide hurricane flood defense',
+  civ_fusion_reactor: 'fusion reactor tokamak clean zero carbon endgame power electricity',
+  civ_cinema: 'cinema multiplex movie theater entertainment culture happiness',
+  civ_aquatics_center: 'aquatics rec center swimming pool city games health sports',
+  civ_public_bathhouse: 'public bathhouse wellness spa onsen health happiness',
+  civ_botanical_conservatory: 'botanical conservatory greenhouse farmers market food carbon',
   civ_cemetery: 'cemetery graveyard burial deathcare hearse funeral',
   civ_crematorium: 'crematorium cremation deathcare ashes funeral',
   civ_homeless_shelter: 'homeless shelter housing affordability camp beds',
@@ -1083,6 +1167,7 @@ const TOOL_KEYWORDS: Partial<Record<ToolId, string>> = {
   civ_pharma_lab: 'pharma biotech laboratory life sciences clean factory medical industrial',
   civ_auto_plant: 'auto car machinery assembly stamping factory plant manufacturing industrial',
   civ_campsite: 'campsite campground tents campfire pine forest rv nature park recreation',
+  civ_naturist_camp: 'naturist nudist naked nude clothing optional campground campsite tents cabins hedge sauna park recreation tourism',
   civ_beach_resort: 'beach resort seaside hotel pool cabanas pier coastal vacation tourism',
   civ_zoo: 'zoo safari wildlife animals savanna penguin aviary aquarium park tourism',
   civ_theme_park_gate: 'theme park kingdom castle entrance gate amusement attraction tourism',

@@ -36,6 +36,9 @@ export type ArchetypeId =
   | 'avatar'
   | 'siege'
   | 'parade_float'
+  | 'pride_float'
+  | 'pride_float_trans'
+  | 'pride_banner'
   | 'wildlife'
   | 'warship'
   | 'dragon'
@@ -130,6 +133,9 @@ export const ARCHETYPE_IDS: readonly ArchetypeId[] = [
   'avatar',
   'siege',
   'parade_float',
+  'pride_float',
+  'pride_float_trans',
+  'pride_banner',
   'wildlife',
   'warship',
   'dragon',
@@ -223,6 +229,9 @@ export const POOL_CAPS: Record<ArchetypeId, number> = {
   avatar: 8,
   siege: 24,
   parade_float: 16,
+  pride_float_trans: 8,
+  pride_float: 8, // [feat-pride] at most three floats a parade, one Pride parade at a time
+  pride_banner: 4,
   wildlife: 128,
   warship: 32,
   dragon: 12,
@@ -317,6 +326,9 @@ export const ARCHETYPE_TINTABLE: Record<ArchetypeId, boolean> = {
   avatar: true,
   siege: true,
   parade_float: true,
+  pride_float: true,
+  pride_float_trans: true,
+  pride_banner: true,
   wildlife: false,
   warship: true,
   dragon: false,
@@ -411,6 +423,9 @@ export const ARCHETYPE_ANIMATED: Record<ArchetypeId, boolean> = {
   avatar: true,
   siege: true, // counterweight pendulum (AD8)
   parade_float: false,
+  pride_float: false,
+  pride_float_trans: false,
+  pride_banner: false,
   wildlife: true,
   warship: true, // sails, oars, pennant (AD8)
   dragon: true,
@@ -483,6 +498,15 @@ export const DIR8_VEC: Record<CardinalDir8, readonly [number, number]> = {
   6: [-1, 0],
   7: [-0.70710678, -0.70710678],
 };
+
+/** Where one vehicle of a transit or aerial line is: world position and unit heading (Ride, render/lineRide.ts). */
+export interface LinePose {
+  x: number;
+  y: number;
+  z: number;
+  hx: number;
+  hz: number;
+}
 
 export interface DynamicEmitter {
   /** Submit a vehicle/vessel/airship/pedestrian instance for this frame. */

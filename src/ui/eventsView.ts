@@ -3,13 +3,22 @@
  * dialog and the venue inspector line (live notices appear in the bottom Gazette ticker rather than a floating map
  * banner). Pure string builders, so they are testable without a DOM. Buttons carry:
  *   data-event-jump="x,y"   close the dialog and centre the camera on the venue
- *   data-spectacle="kind"   host that spectacle (parade, regatta, harbor_fireworks, drone_show); `data-spectacle-at="x,y"`
- *                           is the tile it is aimed at (the capital). The click handler calls `hostSpectacleFromButton`.
+ *   data-spectacle="kind"   host that spectacle (parade, pride_parade, regatta, harbor_fireworks, drone_show); `data-spectacle-at="x,y"`
+ *                           is the tile it is aimed at (the capital) and `data-spectacle-cost` the price on the button.
+ *                           The click handler calls `hostSpectacleFromButton`.
  */
-import type { CityEvent, CityEventIssue, CityEventKind, EventSurgeVenue, WorldContext } from '../types.ts';
-import { EVENT_KIND_INFO, EVENT_PHASE_LABEL } from '../sim/events.ts';
+import type { CityEvent, CityEventIssue, CivicSpectacleKind, EventSurgeVenue, WorldContext } from '../types.ts';
+import { EVENT_KIND_INFO, eventInfoOf, eventStageBeatLabel } from '../sim/events.ts';
 import { STRUCTURE_DEFS } from '../sim/constants.ts';
-import { SPECTACLE_COST, TRIGGERABLE_SPECTACLES, cachedSpectacleAvailability, triggerSpectacle, type SpectacleKind } from '../sim/spectacles.ts';
+import { SPECTACLE_COST, TRIGGERABLE_SPECTACLES, cachedSpectacleAvailability, spectacleCost, triggerSpectacle, type SpectacleKind } from '../sim/spectacles.ts';
+import {
+  CIVIC_SPECTACLE_DEFS,
+  CIVIC_SPECTACLE_ORDER,
+  CIVIC_SPECTACLE_STAGE_LABELS,
+  evaluateSpectacleReadiness,
+  getCivicSpectacleSubEventLabel,
+  spectacleTierForScore,
+} from '../sim/worldsFairGames.ts';
 
 function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -42,7 +51,7 @@ function issueHtml(i: CityEventIssue): string {
 }
 
 function eventCardHtml(ev: CityEvent): string {
-  const info = EVENT_KIND_INFO[ev.kind];
+  const info = eventInfoOf(ev);
   const venue = ev.kind === 'regatta' && ev.venue === 'none' ? 'Open water' : (STRUCTURE_DEFS[ev.venue]?.label ?? ev.venue.replace(/_/g, ' '));
   const pct = Math.round(ev.phaseProgress * 100);
   const crowdLine =
@@ -61,7 +70,7 @@ function eventCardHtml(ev: CityEvent): string {
     <div class="event-card-head">
       <strong>${info.icon} ${esc(ev.title)}</strong>
       ${ev.isBlockbuster ? '<span class="event-chip">✨ Blockbuster Set</span>' : ''}
-      <span class="event-chip">${esc(EVENT_PHASE_LABEL[ev.phase])}</span>
+      <span class="event-chip">${esc(eventStageBeatLabel(ev))}</span>
       <button type="button" class="mini-btn" data-event-jump="${ev.x},${ev.y}" title="Close this window and centre the map on the event">Show on map (${ev.x},${ev.y})</button>
     </div>
     <div class="insp-k">${esc(venue)} · ${crowdLine}</div>
@@ -78,26 +87,26 @@ function nextHtml(v: EventSurgeVenue): string {
 
 const SPECTACLE_BLURB: Readonly<Record<SpectacleKind, string>> = {
   parade: 'Floats march down streets (+12% Tourism, +4 Mood, +5 Mayor Approval)',
+  pride_parade: 'The LGBTQ+ community and friends march with a giant rainbow flag and floats (+18% Tourism, +6 Mood, +5 Mayor Approval)',
   regatta: 'Sailboats race between berths (+22% Tourism, +4 Mood, +4 Mayor Approval)',
   harbor_fireworks: 'Fireworks burst over harbor (+20% Tourism, +6 Mood, +5 Mayor Approval)',
   drone_show: 'Drones light up a landmark after dark (+32% Tourism, +7 Mood, +8 Mayor Approval)',
 };
 
-function spectacleButtonHtml(kind: SpectacleKind, availability: ReturnType<typeof cachedSpectacleAvailability> | null, at: string): string {
+function spectacleButtonHtml(kind: SpectacleKind, cost: number, availability: ReturnType<typeof cachedSpectacleAvailability> | null, at: string): string {
   const info = EVENT_KIND_INFO[kind];
-  const cost = SPECTACLE_COST[kind];
   const disabled = availability !== null && !availability.ok;
   const reason = availability && !availability.ok ? availability.reason : '';
   const title = disabled ? reason : SPECTACLE_BLURB[kind];
   return `<div class="spectacle-option">
-      <button type="button" class="mini-btn" data-spectacle="${kind}"${at ? ` data-spectacle-at="${at}"` : ''}${disabled ? ' disabled' : ''} title="${esc(title)}">${info.icon} ${esc(info.label)} · ${cost} gold</button>
+      <button type="button" class="mini-btn" data-spectacle="${kind}" data-spectacle-cost="${cost}"${at ? ` data-spectacle-at="${at}"` : ''}${disabled ? ' disabled' : ''} title="${esc(title)}">${info.icon} ${esc(info.label)} · ${cost} gold</button>
       <div class="insp-k">${disabled ? `Not now: ${esc(reason)}` : esc(SPECTACLE_BLURB[kind])}</div>
     </div>`;
 }
 
 /**
- * The "Host a spectacle" row: a parade, regatta, harbor fireworks or drone show for gold. With the world (`ctx`) each
- * button knows whether it can run and says why not in plain words; without it all four show their cost.
+ * The "Host a spectacle" row: a parade, Pride parade, regatta, harbor fireworks or drone show for gold. With the world (`ctx`) each
+ * button knows whether it can run and says why not in plain words; without it they all show their cost.
  */
 export function spectacleRowHtml(ctx: WorldContext | undefined, civId: number): string {
   const civ = ctx?.getCiv(civId);
@@ -105,7 +114,9 @@ export function spectacleRowHtml(ctx: WorldContext | undefined, civId: number): 
   const py = ctx ? Math.max(1, Math.floor(Number.isFinite(ctx.paceYear) ? ctx.paceYear : 1)) : 1;
   const yearsUntil = Math.max(0, Math.ceil(py / 4) * 4 - py);
   const preElection = Boolean(ctx && yearsUntil <= 1);
-  const buttons = TRIGGERABLE_SPECTACLES.map((k) => spectacleButtonHtml(k, ctx && civ ? cachedSpectacleAvailability(ctx, civId, k, civ.capital?.x, civ.capital?.y) : null, at)).join('');
+  const buttons = TRIGGERABLE_SPECTACLES.map((k) =>
+    spectacleButtonHtml(k, civ ? spectacleCost(civ, k) : SPECTACLE_COST[k], ctx && civ ? cachedSpectacleAvailability(ctx, civId, k, civ.capital?.x, civ.capital?.y) : null, at)
+  ).join('');
   const afterglows = civ?.spectacleAfterglows?.filter((ag) => ag && ag.remainingTicks > 0) ?? [];
   const afterglowHtml =
     afterglows.length > 0
@@ -113,12 +124,14 @@ export function spectacleRowHtml(ctx: WorldContext | undefined, civId: number): 
           .map((ag) => {
             const info = EVENT_KIND_INFO[ag.kind];
             const effMayor = preElection && ag.mayorApprovalBonus > 0 ? Math.min(18, Math.round(ag.mayorApprovalBonus * 1.5)) : ag.mayorApprovalBonus;
-            return `${info.icon} ${esc(info.label)} (${ag.remainingTicks}t · +${ag.tourismBoostPct}% Tour · +${ag.happinessBonus} Mood${effMayor > 0 ? ` · +${effMayor} Mayor${preElection ? ' (×1.5)' : ''}` : ''})`;
+            const label = ag.kind === 'exhibition' ? 'Blockbuster exhibition' : info.label;
+            return `${info.icon} ${esc(label)} (${ag.remainingTicks}t · +${ag.tourismBoostPct}% Tour · +${ag.happinessBonus} Mood${effMayor > 0 ? ` · +${effMayor} Mayor${preElection ? ' (×1.5)' : ''}` : ''})`;
           })
           .join(' · ')}</div>`
       : '';
   return `<div class="spectacle-row">
     <div class="slider-header"><h3>🎉 Host a spectacle</h3><span class="insp-k">boosts Tourism, Happiness &amp; Mayor Approval${preElection ? ' (×1.5 Election-Year Approval!)' : ''}</span></div>
+    <div class="insp-k">The fee rises as your city earns more from visitors, so hosting is for the crowds and goodwill, not for profit. Once shows are over, only the best one counts towards approval.</div>
     <div class="spectacle-options">${buttons}</div>
     ${afterglowHtml}
   </div>`;
@@ -131,23 +144,79 @@ export function spectacleRowHtml(ctx: WorldContext | undefined, civId: number): 
 export function hostSpectacleFromButton(
   ctx: WorldContext,
   civId: number,
-  data: { spectacle?: string; spectacleAt?: string }
+  data: { spectacle?: string; spectacleAt?: string; spectacleCost?: string }
 ): { ok: boolean; message: string } | null {
-  const kind = data.spectacle as CityEventKind | undefined;
+  const kind = data.spectacle as SpectacleKind | undefined;
   if (!kind || !(TRIGGERABLE_SPECTACLES as ReadonlyArray<string>).includes(kind)) return null;
   const civ = ctx.getCiv(civId);
   const [ax, ay] = (data.spectacleAt ?? '').split(',').map(Number);
   const x = Number.isFinite(ax) ? ax : (civ?.capital?.x ?? 0);
   const y = Number.isFinite(ay) ? ay : (civ?.capital?.y ?? 0);
-  const res = triggerSpectacle(ctx, civId, kind, x, y);
+  const res = triggerSpectacle(ctx, civId, kind, x, y, data.spectacleCost ? Number(data.spectacleCost) : undefined);
   if (!res.ok) return { ok: false, message: res.reason };
-  return { ok: true, message: `${EVENT_KIND_INFO[kind].icon} ${res.event.title} is on (${SPECTACLE_COST[kind as SpectacleKind]} gold).` };
+  return { ok: true, message: `${EVENT_KIND_INFO[kind].icon} ${res.event.title} is on (${res.event.paidGold} gold).` };
 }
 
 /**
  * The "Events" section of the City Hall dialog: current events with their problems and fixes, then what is coming, then
  * the "Host a spectacle" row. Pass the world as `ctx` so the row can tell which spectacles can run.
  */
+export function civicSpectacleSectionHtml(ctx: WorldContext | undefined, civId: number): string {
+  const civ = ctx?.getCiv(civId);
+  if (!ctx || !civ || civId !== ctx.chosenCivId) return '';
+  const active = ctx.activeCivicSpectacle ?? null;
+  const completedCount = (ctx.completedCivicSpectacles ?? []).length;
+  if (active) {
+    const def = CIVIC_SPECTACLE_DEFS[active.kind];
+    const tier = spectacleTierForScore(active.readinessScore);
+    const stageLbl = CIVIC_SPECTACLE_STAGE_LABELS[active.stage];
+    const beatLbl = getCivicSpectacleSubEventLabel(active);
+    const canStageInvest = active.stage === 'bid_prep' || active.stage === 'buildout';
+    const investAllowed = Boolean(ctx.infiniteMana) || (canStageInvest && active.investCount < 3);
+    const goldDisabled = !canStageInvest || (!ctx.infiniteMana && (active.investCount >= 3 || civ.gold < def.investGoldCost));
+    const faithDisabled = !canStageInvest || (!ctx.infiniteMana && (active.investCount >= 3 || ctx.faith < def.investFaithCost));
+    const estMin = ((active.stageTicksLeft * 1.35) / 60).toFixed(1);
+    const issuesHtml =
+      active.issues.length > 0
+        ? `<ul class="event-issues">${active.issues.map(issueHtml).join('')}</ul>`
+        : '<div class="insp-k event-ok">Venues, transit and emergency preparedness look strong!</div>';
+    return `<div class="spectacle-row" style="margin-top:10px;">
+      <div class="slider-header">
+        <h3>${def.icon} ${esc(def.title)} · ${esc(stageLbl)}${beatLbl ? ` (${esc(beatLbl)})` : ''}</h3>
+        <span class="insp-k">Readiness <strong>${active.readinessScore}/100</strong> (${tier.toUpperCase()}) · ${active.stageTicksLeft}t (~${estMin}m) left</span>
+      </div>
+      <div class="insp-k">${esc(def.summary)} · Preparation Surges: ${active.investCount}/3${!investAllowed && !canStageInvest ? ' · Prep closed during event' : ''}</div>
+      ${issuesHtml}
+      <div class="spectacle-options" style="margin-top:6px;">
+        <button type="button" class="secondary-btn" data-civic-spectacle-invest="gold" ${goldDisabled ? 'disabled' : ''}>🪙 Fund Pavilions (${def.investGoldCost}🪙 → +8 Readiness)</button>
+        <button type="button" class="secondary-btn" data-civic-spectacle-invest="faith" ${faithDisabled ? 'disabled' : ''}>⚡ Inspire Volunteers (${def.investFaithCost}⚡ → +8 Readiness)</button>
+      </div>
+    </div>`;
+  }
+  const launchButtons = CIVIC_SPECTACLE_ORDER.map((kind: CivicSpectacleKind) => {
+    const def = CIVIC_SPECTACLE_DEFS[kind];
+    const readiness = evaluateSpectacleReadiness(ctx, civ, kind, 0);
+    const eraOk = Boolean(ctx.infiniteMana) || civ.era >= def.minEra;
+    const popOk = Boolean(ctx.infiniteMana) || civ.population >= def.minPop;
+    const goldOk = Boolean(ctx.infiniteMana) || civ.gold >= def.launchGoldCost;
+    const disabled = Boolean(ctx.activeCivicSpectacle) || !eraOk || !popOk || !goldOk;
+    const reason = ctx.activeCivicSpectacle
+      ? 'Another global event is already underway'
+      : !eraOk
+        ? `Requires Age ${def.minEra}+`
+        : !popOk
+          ? `Requires ${def.minPop}+ Pop`
+          : !goldOk
+            ? `Needs ${def.launchGoldCost}🪙`
+            : `${def.summary} Current Readiness: ${readiness.score}/100`;
+    return `<button type="button" class="secondary-btn" data-civic-spectacle-launch="${kind}" ${disabled ? 'disabled' : ''} title="${esc(reason)}">${def.icon} Host ${esc(def.title)} (${def.launchGoldCost}🪙 · Readiness ${readiness.score}%)</button>`;
+  }).join('');
+  return `<div class="spectacle-row" style="margin-top:10px;">
+    <div class="slider-header"><h3>🌍 Global Multi-Stage Events</h3><span class="insp-k">4 stages · Hosted: ${completedCount}</span></div>
+    <div class="spectacle-options">${launchButtons}</div>
+  </div>`;
+}
+
 export function renderEvents(
   events: ReadonlyArray<CityEvent> | undefined,
   venues: ReadonlyArray<EventSurgeVenue> | undefined,
@@ -172,6 +241,7 @@ export function renderEvents(
     ${list.length > 0 ? `<div class="event-list">${list.map(eventCardHtml).join('')}</div>` : ''}
     ${upcoming.length > 0 ? `<ul class="event-upcoming">${upcoming.slice(0, 5).map(nextHtml).join('')}</ul>` : ''}
     ${spectacleRowHtml(ctx, civId)}
+    ${civicSpectacleSectionHtml(ctx, civId)}
     <p class="city-subhint">A crowd needs streets, a station or garages, police and a hospital. A well-served event pays gold; a badly served one jams the neighbourhood.</p>`;
 }
 
@@ -181,12 +251,12 @@ export function renderEvents(
  */
 export function venueEventDetailHtml(ev: CityEvent | undefined, venue: EventSurgeVenue | undefined): string {
   if (ev && ev.phase !== 'done') {
-    const info = EVENT_KIND_INFO[ev.kind];
+    const info = eventInfoOf(ev);
     const issues = ev.issues
       .slice(0, 3)
       .map((i) => `<div class="insp-k event-insp-issue">⚠️ ${esc(i.title)}. ${esc(i.fix)}</div>`)
       .join('');
-    return `<div class="insp-k"><strong>${info.icon} ${esc(ev.title)}</strong>${ev.isBlockbuster ? ' ✨ Blockbuster Set' : ''} · ${esc(EVENT_PHASE_LABEL[ev.phase])} · ${fmt(ev.attendance)} people</div>${
+    return `<div class="insp-k"><strong>${info.icon} ${esc(ev.title)}</strong>${ev.isBlockbuster ? ' ✨ Blockbuster Set' : ''} · ${esc(eventStageBeatLabel(ev))} · ${fmt(ev.attendance)} people</div>${
       issues || '<div class="insp-k event-ok">Running smoothly: roads, transit and police are coping.</div>'
     }`;
   }

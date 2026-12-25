@@ -3,14 +3,14 @@
  * Trees clump into groves via a low-frequency grove mask (dense cores, open meadows), sit on the
  * terraced natural surface, and avoid terrace risers.
  */
-import { MAP_SIZE, type Season } from '../types.ts';
+import { MAP_SIZE, type Season, type Tile } from '../types.ts';
 import type { ChunkBuildContext } from './chunkTypes.ts';
 import { getClimateTerrainPalette, getClimateVegetationPalette } from './climatePalettes.ts';
 import { CHUNK, CHUNKS_PER_SIDE, groundHeightAt, hash01, isWaterTile } from './coords3d.ts';
 import { GeoBatch, RGB, V3, mix, rgb, shade } from './geoKit.ts';
 import { perfOn } from './perf/perfFlags.ts';
 import { fbm2, meadowClump, meadowField } from './terrainField.ts';
-import { MEADOW_WARM_MAX, chunkHasLava, isNearLava, streamBedTest } from './terrain3d.ts';
+import { MEADOW_WARM_HI, MEADOW_WARM_LO, MEADOW_WARM_MAX, chunkHasLava, isNearLava, streamBedTest } from './terrain3d.ts';
 // [review-fix] underfunded parks yellow their planted trees
 import { getParkDrynessBucket } from '../sim/budget.ts';
 import { makeSurfaceHeightSampler, type SurfaceHeightFn } from './perf/surfaceMemo.ts';
@@ -216,21 +216,21 @@ function emitPyramid(g: GeoBatch, x: number, y0: number, z: number, r: number, h
  * Far-zoom LOD (trees are ~5 px wide there): one 4-sided pyramid, 4 triangles
  * (the pre-perf-round version was a 5-sided cone; see `__perfAB.farTrees`).
  */
-export function emitFarConifer(g: GeoBatch, x: number, y: number, z: number, s: number, col: RGB): void {
+export function emitFarConifer(g: GeoBatch, x: number, y: number, z: number, s: number, col: RGB, wide = 1, tall = 1): void {
   if (!perfOn('farTrees')) return emitFarConiferV1(g, x, y, z, s, col);
-  emitPyramid(g, x, y + 0.03 * s, z, 0.12 * s, 0.34 * s, shade(col, 0.92));
+  emitPyramid(g, x, y + 0.03 * s, z, 0.12 * s * wide, 0.34 * s * tall, shade(col, 0.92));
 }
 
 /**
  * Far-zoom LOD: a 4-sided bipyramid canopy whose lower point doubles as the trunk, 8 triangles
  * (the pre-perf-round version was a stub trunk + 2-ring dome, 18 triangles; see `__perfAB.farTrees`).
  */
-export function emitFarBroadleaf(g: GeoBatch, x: number, y: number, z: number, s: number, col: RGB): void {
+export function emitFarBroadleaf(g: GeoBatch, x: number, y: number, z: number, s: number, col: RGB, wide = 1, tall = 1): void {
   if (!perfOn('farTrees')) return emitFarBroadleafV1(g, x, y, z, s, col);
   // Low-pitched top (a steep one catches the full sun and reads as a bright yellow spike) over a deep underside.
-  const r = 0.155 * s;
-  const ye = y + 0.22 * s;
-  const top: V3 = [x, y + 0.31 * s, z];
+  const r = 0.155 * s * wide;
+  const ye = y + (0.1 + 0.12 * tall) * s;
+  const top: V3 = [x, y + (0.1 + 0.21 * tall) * s, z];
   const bot: V3 = [x, y + 0.03 * s, z];
   const under = shade(col, 0.82);
   for (let i = 0; i < 4; i++) {
@@ -278,6 +278,8 @@ const FAR_THIN_GROW = 1.1;
 /** [review-fix] Wilted canopy tones for dry parks (dryness step 1..4 mixes up to 0.55 of it into the leaf colour). */
 const DRY_LEAF = rgb('#a89c45');
 const DRY_PINE = rgb('#5d6b3a');
+/** [ad11] How far an olive stand (see `planStandTile`) pulls its broadleaf area colour toward olive. */
+export const OLIVE_STAND_MIX = 0.6;
 
 const PARK_QUADRANTS: ReadonlyArray<[number, number]> = [
   [-0.29, -0.29],
@@ -352,7 +354,7 @@ export function planGrassTufts(ctx: ChunkBuildContext, env?: TuftEnv): TuftPlan[
         const hz = surfH(x, z + 0.07), hz2 = surfH(x, z - 0.07);
         if (Math.max(Math.abs(hx - hx2), Math.abs(hz - hz2)) > 0.07) continue;
         // Darker than the ground so the tuft reads as texture, never as a light speckle
-        const warm = hayOn ? smooth(0.5, 0.72, meadowField(x, z)) * MEADOW_WARM_MAX : 0;
+        const warm = hayOn ? smooth(MEADOW_WARM_LO, MEADOW_WARM_HI, meadowField(x, z)) * MEADOW_WARM_MAX : 0;
         let base = mix(pal.grassA, pal.dryGrass, warm);
         if (season === 'Autumn') base = mix(base, pal.dryGrass, 0.45);
         else if (season === 'Winter') base = mix(base, WINTER_LEAF, 0.5); // (a snowy Winter returned above)
@@ -458,6 +460,407 @@ export function emitGrassTuft(g: GeoBatch, p: TuftPlan, sway = 0): void {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Natural forests (graphics five-area pass, `__perfAB.gfxForest`)
+//
+// The old layout jittered every tree inside the middle 76% of its tile, which left an empty lane along every tile
+// edge: the positions repeated on the tile grid and read as planted rows. Here a tile's trees use the whole tile
+// (a low-discrepancy sequence with a random per-tile offset, so the average density is flat across tile edges),
+// keeping a margin only toward roads, buildings, water and streams. Sizes, crown shapes, clumps and value vary by
+// low-frequency fields so the variety still reads from far away, and forest edges thin into young trees and shrubs.
+// ---------------------------------------------------------------------------
+
+/** Crown forms: three broadleaf, three conifer, palm and the low shrub of forest edges. */
+export type PlantForm = 'round' | 'spread' | 'tall' | 'pine' | 'spire' | 'parasol' | 'palm' | 'bush';
+
+/** One planned wild plant. `s` is the size factor, `col` the near colour, `colFar` the far-LOD colour. */
+export interface Plant {
+  x: number;
+  y: number;
+  z: number;
+  s: number;
+  form: PlantForm;
+  col: RGB;
+  colFar: RGB;
+  /** Drawn in the far LOD (dense stands drop the small ones; see `__perfAB.farThin`). */
+  far: boolean;
+  /** Far-LOD size factor: above 1 only where the tile's far set is thinned. */
+  farGrow: number;
+  /** Gets a contact patch on the ground. */
+  blob: boolean;
+  /** Per-plant random 0..1: crown yaw, lumpiness and palm lean. */
+  salt: number;
+}
+
+/** What the tile rules of `buildVegetationChunk` already decided for a tile. */
+export interface StandBase {
+  count: number;
+  pineBias: number;
+  core: boolean;
+  /** Tile grows palms (coast / oasis); `allPalm` = every tree of it. */
+  palm: boolean;
+}
+
+export interface StandEnv {
+  surfH: SurfaceHeightFn;
+  onStream: (x: number, z: number) => boolean;
+}
+
+/** Crown width and height per form, relative to a plain round tree. */
+export const PLANT_SHAPE: Record<PlantForm, { w: number; h: number }> = {
+  round: { w: 1, h: 1 },
+  spread: { w: 1.2, h: 0.84 },
+  tall: { w: 0.84, h: 1.3 },
+  pine: { w: 1, h: 1 },
+  spire: { w: 0.86, h: 1.32 },
+  parasol: { w: 1.18, h: 0.86 },
+  palm: { w: 1, h: 1 },
+  bush: { w: 1, h: 1 },
+};
+
+const R2_A = 0.7548776662466927;
+const R2_B = 0.5698402909980532;
+const frac = (v: number): number => v - Math.floor(v);
+
+/**
+ * Unit position (0..1 across the whole tile) of the `i`-th tree of a tile: the R2 sequence (well spread within the
+ * tile) from a random per-tile start, plus a little jitter, with the axes swapped on half the tiles.
+ */
+export function standSpot(tx: number, ty: number, i: number): [number, number] {
+  const u = frac(hash01(tx, ty, 901) + (i + 1) * R2_A + (hash01(tx, ty, 910 + i) - 0.5) * 0.22);
+  const v = frac(hash01(tx, ty, 902) + (i + 1) * R2_B + (hash01(tx, ty, 930 + i) - 0.5) * 0.22);
+  return hash01(tx, ty, 903) < 0.5 ? [u, v] : [v, u];
+}
+
+/** Tree size factor: young and old stands (~7-tile patches), a skewed per-tree spread, emergents and saplings. */
+export function standTreeSize(tx: number, ty: number, i: number): number {
+  const age = smooth(0.36, 0.64, fbm2(tx * 0.15 - 3, ty * 0.15 + 17, 517));
+  const u = hash01(tx, ty, 30 + i);
+  let s = 0.82 + 0.38 * age + 0.5 * u * u;
+  const roll = hash01(tx, ty, 50 + i);
+  if (roll < 0.09) s *= 1.38;
+  else if (roll > 0.8) s *= 0.64;
+  return Math.min(1.85, Math.max(0.52, s));
+}
+
+/** Trees on a tile after the clump field: ~4-tile thickets (one more) and thin spots or small glades (fewer). */
+export function clumpedCount(tx: number, ty: number, count: number): number {
+  if (count <= 1) return count;
+  const d = fbm2(tx * 0.27 + 9, ty * 0.27 - 4, 431);
+  if (d < 0.28) return Math.min(1, count);
+  if (d < 0.36) return count - 2;
+  if (d < 0.42) return count - 1;
+  if (d > 0.66) return count + 2;
+  return d > 0.53 ? count + 1 : count;
+}
+
+const STAND_SIDES: ReadonlyArray<readonly [number, number]> = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+
+/** Bare ground a canopy may hang over (nothing built, zoned, decked, wet or burning). */
+function openGround(t: Tile | undefined): t is Tile {
+  return !!t && !isWaterTile(t) && t.structure === 'none' && t.zone === 'none' && !t.elevatedDeck && !t.isTunnel && !t.tunnelTube;
+}
+
+/**
+ * The wild plants of one open tile: its trees (`base.count`, clumped), and next to a forest a few young trees and
+ * shrubs that soften the edge. Trees never leave their own tile, so roads, buildings and water stay clear and the
+ * chunk signature (1-tile halo: the only neighbours read here) covers every input.
+ */
+export function planStandTile(ctx: ChunkBuildContext, env: StandEnv, tx: number, ty: number, base: StandBase): Plant[] {
+  const { tiles, season } = ctx;
+  const t = tiles[ty][tx];
+  const forest = t.terrain === 'forest';
+  const fringeGround = (t.terrain === 'grass' || t.terrain === 'fertile' || t.terrain === 'hill' || (t.terrain === 'mountain' && t.elevation < 3));
+  const count = forest || t.terrain === 'hill' ? clumpedCount(tx, ty, base.count) : base.count;
+  // Most open tiles grow nothing: leave before the neighbour and stream checks
+  if (count <= 0 && !(fringeGround && STAND_SIDES.some(([dx, dy]) => tiles[ty + dy]?.[tx + dx]?.terrain === 'forest'))) return [];
+  // Which sides are blocked (keep canopies back), open meadow (the forest ends here) or forest (we are its fringe)
+  const blocked = [false, false, false, false];
+  const meadow = [false, false, false, false];
+  const woods = [false, false, false, false];
+  for (let k = 0; k < 4; k++) {
+    const nx = tx + STAND_SIDES[k][0], ny = ty + STAND_SIDES[k][1];
+    const n = tiles[ny]?.[nx];
+    if (!openGround(n) || env.onStream(nx + 0.5, ny + 0.5)) blocked[k] = true;
+    else if (n.terrain === 'forest') woods[k] = true;
+    else meadow[k] = true;
+  }
+  // Blocked corner neighbours: a tree close to that corner would hang its crown over the building or road there
+  const corners: Array<[number, number]> = [];
+  for (const dx of [0, 1]) {
+    for (const dz of [0, 1]) {
+      const nx = tx + dx * 2 - 1, ny = ty + dz * 2 - 1;
+      if (!openGround(tiles[ny]?.[nx]) || env.onStream(nx + 0.5, ny + 0.5)) corners.push([tx + dx, ty + dz]);
+    }
+  }
+  const fringe = fringeGround && (woods[0] || woods[1] || woods[2] || woods[3]);
+  if (count <= 0 && !fringe) return [];
+
+  const vPal = getClimateVegetationPalette(ctx.state?.climate);
+  const snowyWinter = season === 'Winter' && (ctx.snowyWinter ?? (typeof ctx.state?.getSnowyWinter !== 'function' || ctx.state.getSnowyWinter()));
+  const st = forestStand(tx, ty);
+  const hueN = fbm2(tx * 0.13 + 31, ty * 0.13 - 7, 91);
+  // Area-scale value patches (~5 tiles): they survive the far LOD, where per-tree differences would only speckle
+  // [ad11] plus a second, larger value field (~15-tile groves): dense old stands run a step darker, young open ones lighter,
+  // so a forest reads as a few masses of different weight and not as one even mid-green
+  const grove = 0.84 + 0.26 * smooth(0.3, 0.7, fbm2(tx * 0.065 + 60, ty * 0.065 - 11, 811));
+  const value = (0.82 + 0.26 * smooth(0.32, 0.68, fbm2(tx * 0.21 - 7, ty * 0.21 + 3, 733))) * grove;
+  // [ad11] olive stands (~20-tile patches): a drier, warmer broadleaf family beside the lime and the deep green
+  const olive = smooth(0.58, 0.7, fbm2(tx * 0.05 - 20, ty * 0.05 + 44, 877));
+  // Birch / poplar groves: a share of the broadleaf trees is tall, narrow and pale
+  const birch = smooth(0.55, 0.66, fbm2(tx * 0.12 + 44, ty * 0.12 - 31, 619));
+  const thin = !!ctx.batches.treeNear && !!ctx.batches.treeFar && count >= 4 && perfOn('farThin');
+  const calmFar = perfOn('wideCalm');
+
+  const out: Plant[] = [];
+  const put = (x: number, z: number, s: number, kind: 'tree' | 'bush', i: number): Plant | null => {
+    const clear = Math.min(0.3, 0.14 * s);
+    for (const [cx, cz] of corners) {
+      if (Math.abs(x - cx) < clear && Math.abs(z - cz) < clear) x = cx === tx ? cx + clear : cx - clear;
+    }
+    if (x >= MAP_SIZE || z >= MAP_SIZE) return null;
+    if (env.onStream(x, z)) return null;
+    // Keep plants off terrace risers / cliff faces
+    const y = env.surfH(x, z);
+    const hx = env.surfH(Math.min(MAP_SIZE - 0.001, x + 0.07), z), hx2 = env.surfH(Math.max(0, x - 0.07), z);
+    const hz = env.surfH(x, Math.min(MAP_SIZE - 0.001, z + 0.07)), hz2 = env.surfH(x, Math.max(0, z - 0.07));
+    if (Math.max(Math.abs(hx - hx2), Math.abs(hz - hz2)) > 0.07) return null;
+
+    const salt = hash01(tx, ty, 85 + i);
+    const palm = base.palm && kind === 'tree' && (t.terrain === 'sand' || hash01(tx, ty, 195 + i) < vPal.palmChance);
+    // Conifers clump within mixed stands instead of being sprinkled one by one
+    const pineRoll = 0.45 * hash01(tx, ty, 40 + i) + 0.55 * smooth(0.28, 0.72, fbm2(x * 0.75, z * 0.75, 555));
+    let form: PlantForm;
+    let col: RGB;
+    let area: RGB;
+    if (palm) {
+      form = 'palm';
+      col = area = vPal.palmFrond[(tx + ty + i) % vPal.palmFrond.length];
+    } else if (pineRoll < base.pineBias) {
+      const shapeRoll = hash01(tx, ty, 62 + i);
+      form = shapeRoll < 0.3 + st.conifer * 0.25 ? 'spire' : shapeRoll > 0.84 ? 'parasol' : 'pine';
+      col = hash01(tx, ty, 55 + i) < 0.2 + st.conifer * 0.3 ? vPal.pineDark : vPal.pine[(tx + ty * 2 + i) % vPal.pine.length];
+      if (st.conifer > 0) col = mix(col, vPal.pineStand, st.conifer * 0.6);
+      area = mix(vPal.pine[1 % vPal.pine.length], vPal.pineStand, st.conifer * 0.6);
+      if (snowyWinter) { col = mix(col, WINTER_PINE_FROST, 0.32); area = mix(area, WINTER_PINE_FROST, 0.32); }
+      col = shade(col, (1.14 - 0.1 * st.conifer) * value);
+      area = shade(area, (1.14 - 0.1 * st.conifer) * value);
+    } else {
+      const shapeRoll = hash01(tx, ty, 60 + i);
+      const tall = shapeRoll < birch * 0.75;
+      form = tall ? 'tall' : hash01(tx, ty, 61 + i) < 0.36 ? 'spread' : 'round';
+      const pick = Math.floor(hash01(tx, ty, 45 + i) * vPal.leaf.length);
+      col = vPal.leaf[pick];
+      col = base.core ? mix(col, vPal.leaf[3], 0.25) : mix(col, vPal.leaf[4], hueN * 0.35);
+      area = mix(vPal.standDeep, vPal.standYoung, tall ? Math.min(1, st.tint + 0.45) : st.tint);
+      if (season === 'Spring' && vPal.blossomWeight >= 0.4 && hash01(tx, ty, 65 + i) < 0.38) {
+        col = SAKURA[(tx + ty * 3 + i) % SAKURA.length];
+      } else if (season === 'Autumn' && vPal.autumnLeafWeight >= 0.35) {
+        area = mix(AUTUMN_DEEP, AUTUMN_GOLD, tall ? 0.9 : st.tint);
+        col = mix(AUTUMN_LEAF[pick % AUTUMN_LEAF.length], area, 0.58);
+      } else if (season === 'Winter') {
+        area = snowyWinter ? mix(WINTER_LEAF, WINTER_FROST, 0.5 + st.tint * 0.25) : mix(WINTER_LEAF, vPal.standDeep, 0.25);
+        col = area;
+      } else {
+        if (olive > 0) area = mix(area, mix(vPal.standDeep, DRY_LEAF, 0.6), olive * OLIVE_STAND_MIX);
+        col = mix(col, area, 0.65);
+      }
+      col = shade(col, value);
+      area = shade(area, value);
+    }
+    const jitter = 0.93 + 0.14 * hash01(tx, ty, 66 + i);
+    const p: Plant = {
+      x, y, z, s, salt,
+      form: kind === 'bush' ? 'bush' : form,
+      col: shade(col, jitter),
+      colFar: calmFar ? farTreeColour(shade(col, jitter), area) : shade(col, jitter),
+      far: true,
+      farGrow: thin ? FAR_THIN_GROW : 1,
+      blob: kind === 'tree',
+    };
+    out.push(p);
+    return p;
+  };
+
+  for (let i = 0; i < count; i++) {
+    const [u, v] = standSpot(tx, ty, i);
+    let s = standTreeSize(tx, ty, i);
+    if (count === 1 && !forest) s = Math.min(1.85, s * 1.12); // a lone field tree grows wide
+    // Margin toward blocked sides grows with the crown; open sides use the whole tile
+    const m = Math.min(0.3, 0.14 * s);
+    const lx = blocked[0] ? m : 0, hx = blocked[1] ? 1 - m : 1;
+    const lz = blocked[2] ? m : 0, hz = blocked[3] ? 1 - m : 1;
+    const x = tx + lx + u * (hx - lx);
+    const z = ty + lz + v * (hz - lz);
+    // Forest edge: trees get younger toward open meadow
+    if (forest) {
+      let d = 1;
+      if (meadow[0]) d = Math.min(d, x - tx);
+      if (meadow[1]) d = Math.min(d, tx + 1 - x);
+      if (meadow[2]) d = Math.min(d, z - ty);
+      if (meadow[3]) d = Math.min(d, ty + 1 - z);
+      s = Math.max(0.5, s * (0.62 + 0.38 * smooth(0, 0.6, d)));
+    }
+    const p = put(x, z, s, 'tree', i);
+    if (!p) continue;
+    p.far = !thin || s > 1.4 || (i % 3 !== 2 && s >= 0.68); // far-LOD thinning drops the small ones first
+    p.blob = count < 3 || (i & 1) === 0 || s > 1.4;
+  }
+
+  if (fringe) {
+    // Shrubs and saplings stepping out from the forest sides of this tile
+    let n = 0;
+    for (let k = 0; k < 4; k++) {
+      if (!woods[k] || n >= 3) continue;
+      const picks = hash01(tx, ty, 640 + k) < 0.45 ? 2 : 1;
+      for (let j = 0; j < picks && n < 3; j++, n++) {
+        const i = 16 + k * 2 + j;
+        const along = 0.06 + 0.88 * hash01(tx, ty, 650 + i);
+        const depth = hash01(tx, ty, 670 + i);
+        const out1 = 0.04 + 0.5 * depth * depth; // most hug the forest, a few stray further
+        const x = k === 0 ? tx + out1 : k === 1 ? tx + 1 - out1 : tx + along;
+        const z = k === 2 ? ty + out1 : k === 3 ? ty + 1 - out1 : ty + along;
+        const bush = hash01(tx, ty, 690 + i) < 0.55;
+        const s = bush ? 0.8 + 0.55 * hash01(tx, ty, 700 + i) : 0.5 + 0.34 * hash01(tx, ty, 700 + i);
+        const p = put(x, z, s, bush ? 'bush' : 'tree', i);
+        if (!p) continue;
+        p.far = bush ? s > 1.05 : false;
+        p.blob = false;
+        if (!bush) p.col = shade(p.col, 0.82);
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Triangles from a ring up to the next one (turned half a step, so the facets are even triangles rather than creased
+ * quads) or up to an apex, sway tagged.
+ */
+function emitRingBand(g: GeoBatch, lower: V3[], upper: V3[] | V3, col: RGB, sway0: number, sway1: number): void {
+  const n = lower.length;
+  const apex = typeof upper[0] === 'number' ? (upper as V3) : null;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    const a = lower[i], b = lower[j];
+    const ua = apex ?? (upper as V3[])[i];
+    if (sway1 > 0) g.triGrad(a, ua, b, col, sway0, sway1, sway0);
+    else g.tri(a, ua, b, col);
+    if (apex) continue;
+    const ub = (upper as V3[])[j];
+    if (sway1 > 0) g.triGrad(ua, ub, b, col, sway1, sway1, sway0);
+    else g.tri(ua, ub, b, col);
+  }
+}
+
+const CROWN_SEG = 5;
+
+/** Ring of `CROWN_SEG` points; `lump` pushes each point in or out so no two crowns have the same outline. */
+function crownRing(x: number, y: number, z: number, r: number, yaw: number, lump: number, salt: number): V3[] {
+  const out: V3[] = [];
+  for (let i = 0; i < CROWN_SEG; i++) {
+    const a = yaw + (i / CROWN_SEG) * Math.PI * 2;
+    const k = 1 + lump * (frac(salt * 37.7 + i * 0.6180339887) - 0.5);
+    out.push([x + Math.cos(a) * r * k, y, z + Math.sin(a) * r * k]);
+  }
+  return out;
+}
+
+/**
+ * Broadleaf tree of the natural forest: 3-sided trunk and a rounded, lumpy 5-sided crown (25 triangles, lit top and
+ * shaded skirt so it keeps its shape at night), plus a side clump on big round and spreading trees (8 triangles).
+ */
+function emitCrownTree(g: GeoBatch, p: Plant, sway: number): void {
+  const { x, y, z, s, col, salt } = p;
+  const shape = PLANT_SHAPE[p.form];
+  const r = 0.146 * s * shape.w;
+  const h = 0.235 * s * shape.h;
+  const base = y + (p.form === 'spread' ? 0.085 : 0.105) * s;
+  const yaw = salt * Math.PI * 2;
+  const half = Math.PI / CROWN_SEG;
+  g.cylinder(x, y, z, 0.03 * s, base - y + 0.05 * s, TRUNK, 3, 0, undefined, 0, 0.25 * sway);
+  const foot = crownRing(x, base, z, r * 0.6, yaw, 0.12, salt);
+  const waist = crownRing(x, base + h * 0.34, z, r, yaw + half, 0.22, salt + 0.21);
+  const oval = p.form === 'tall';
+  const shoulder = crownRing(x, base + h * 0.76, z, r * (oval ? 0.82 : 0.73), yaw + 2 * half, 0.26, salt + 0.57);
+  const apex: V3 = [x + Math.cos(yaw) * r * 0.12, base + h * (oval ? 1 : 1.08), z + Math.sin(yaw) * r * 0.12];
+  emitRingBand(g, foot, waist, shade(col, 0.78), 0.25 * sway, 0.62 * sway);
+  emitRingBand(g, waist, shoulder, col, 0.62 * sway, 0.86 * sway);
+  emitRingBand(g, shoulder, apex, shade(col, 1.09), 0.86 * sway, sway);
+  if (s < 1.08 || p.form === 'tall') return;
+  // side clump of leaves that breaks the round outline
+  const lx = x + Math.cos(yaw + 2.2) * r * 0.66, lz = z + Math.sin(yaw + 2.2) * r * 0.66;
+  const ly = base + h * (0.42 + 0.34 * frac(salt * 13.1));
+  const lr = r * 0.56;
+  const ring: V3[] = [0, 1, 2, 3].map((i): V3 => {
+    const a = yaw + (i / 4) * Math.PI * 2;
+    return [lx + Math.cos(a) * lr, ly, lz + Math.sin(a) * lr];
+  });
+  emitRingBand(g, ring, [lx, ly + lr * 0.95, lz], shade(col, 1.04), 0.7 * sway, 0.95 * sway);
+  const bottom: V3 = [lx, ly - lr * 0.7, lz];
+  for (let i = 0; i < 4; i++) {
+    const a = ring[(i + 1) % 4], b = ring[i];
+    if (sway > 0) g.triGrad(a, bottom, b, shade(col, 0.84), 0.7 * sway, 0.6 * sway, 0.7 * sway);
+    else g.tri(a, bottom, b, shade(col, 0.84));
+  }
+}
+
+/** Conifer of the natural forest: trunk plus two cone tiers (three on big spires), darker below, lit tip. */
+function emitTierConifer(g: GeoBatch, p: Plant, sway: number): void {
+  const { x, y, z, col, salt } = p;
+  const s = p.s * 1.1;
+  const shape = PLANT_SHAPE[p.form];
+  const w = shape.w, h = shape.h;
+  const yaw = salt * Math.PI * 2;
+  g.cylinder(x, y, z, 0.024 * s, 0.11 * s, TRUNK, 3, 0, undefined, 0, 0.22 * sway);
+  const tier = (y0: number, r: number, th: number, c: RGB, lo: number, hi: number, turn: number): void => {
+    const ring = crownRing(x, y + y0 * s, z, r * s * w, yaw + turn, 0.16, salt + turn);
+    emitRingBand(g, ring, [x, y + (y0 + th) * s, z], c, lo * sway, hi * sway);
+  };
+  const big = p.form === 'spire' && p.s > 1.15;
+  tier(0.055 * h, 0.158, 0.21 * h, shade(col, 0.82), 0.22, 0.6, 0);
+  tier(0.165 * h, 0.118, 0.2 * h, shade(col, 1.06), 0.55, big ? 0.82 : 1, 0.63);
+  if (big) tier(0.27 * h, 0.08, 0.17 * h, shade(col, 1.24), 0.8, 1, 1.26);
+}
+
+/** Forest-edge shrub: a low 5-sided clump, lit top fan over a shaded underside (10 triangles). */
+function emitBush(g: GeoBatch, p: Plant, sway: number): void {
+  const { x, y, z, s, salt } = p;
+  const col = shade(p.col, 0.72);
+  const ring = crownRing(x, y + 0.038 * s, z, 0.068 * s, salt * Math.PI * 2, 0.3, salt);
+  const top: V3 = [x, y + 0.11 * s, z];
+  emitRingBand(g, ring, top, col, 0.2 * sway, 0.45 * sway);
+  const under = shade(col, 0.76);
+  const foot: V3 = [x, y - 0.004, z];
+  for (let i = 0; i < ring.length; i++) g.tri(ring[(i + 1) % ring.length], foot, ring[i], under);
+}
+
+/** Near geometry, far geometry and contact patch of one planned plant. */
+export function emitPlant(gNear: GeoBatch, gFar: GeoBatch | null, gg: GeoBatch, p: Plant, sway: number): void {
+  const { x, y, z, s, form } = p;
+  const shape = PLANT_SHAPE[form];
+  const grow = p.far && gFar ? p.farGrow : 1;
+  if (form === 'bush') {
+    emitBush(gNear, p, sway);
+    if (gFar && p.far) emitPyramid(gFar, x, y, z, 0.082 * s, 0.1 * s, shade(p.colFar, 0.72));
+    return;
+  }
+  if (form === 'palm') {
+    emitPalmTree(gNear, x, y, z, s * 1.05, p.col, p.salt * Math.PI * 2, sway);
+    if (gFar && p.far) emitFarPalm(gFar, x, y, z, s * 1.05 * grow, p.colFar);
+  } else if (form === 'pine' || form === 'spire' || form === 'parasol') {
+    emitTierConifer(gNear, p, sway);
+    if (gFar && p.far) emitFarConifer(gFar, x, y, z, s * 1.1 * grow, p.colFar, shape.w, shape.h);
+  } else {
+    emitCrownTree(gNear, p, sway);
+    if (gFar && p.far) emitFarBroadleaf(gFar, x, y, z, s * grow, p.colFar, shape.w, shape.h);
+  }
+  if (p.blob) {
+    const br = (form === 'palm' ? 0.11 : 0.15) * s * shape.w;
+    emitTreeBlob(gg, x, y + 0.012, z, br, p.far, br * grow, p.salt);
+  }
+}
+
 export function buildVegetationChunk(ctx: ChunkBuildContext): void {
   const { tiles, mesh, x0, y0, x1, y1, season } = ctx;
   const vPal = getClimateVegetationPalette(ctx.state?.climate);
@@ -474,6 +877,8 @@ export function buildVegetationChunk(ctx: ChunkBuildContext): void {
   const onStream = streamBedTest(tiles, mesh, Math.floor(y0 / CHUNK) * CHUNKS_PER_SIDE + Math.floor(x0 / CHUNK));
   // [review-fix] lava shores stay tree-free (2 tiles): only chunks near a lava lake run the per-tile check
   const lavaChunk = chunkHasLava(tiles, x0, y0, x1, y1, 2);
+  const natural = perfOn('gfxForest');
+  const standEnv: StandEnv = { surfH, onStream };
   for (let ty = y0; ty < y1; ty++) {
     for (let tx = x0; tx < x1; tx++) {
       const t = tiles[ty][tx];
@@ -586,6 +991,12 @@ export function buildVegetationChunk(ctx: ChunkBuildContext): void {
         // Only near groves (rarely elsewhere): a conifer on every lip traces the contours as man-made bands
         const lipP = core || edge ? 0.7 : 0.1;
         if (cliffTop && count < 2 && t.terrain !== 'sand' && !(t.terrain === 'mountain' && t.elevation >= 3) && hash01(tx, ty, 5) < lipP) { count = core || edge ? 2 : 1; pineBias = 0.95; } // [review-fix] no lip conifers above the treeline
+      }
+      if (natural) {
+        for (const p of planStandTile(ctx, standEnv, tx, ty, { count, pineBias, core, palm: coastalOrOasisPalm })) {
+          emitPlant(gNear, gFar, gg, p, nearSway);
+        }
+        continue;
       }
       // Hue patches: yellow-green meadows, deeper greens in grove cores
       const hueN = fbm2(tx * 0.13 + 31, ty * 0.13 - 7, 91);

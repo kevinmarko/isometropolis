@@ -10,7 +10,7 @@ Plan: `docs/superpowers/plans/2026-12-20-war-economy-terrain-combat-battle-fx.md
 - **Impacts.** A stone, shell or cannonball landing kicks up a puff of dust and a ground ring. A spell ends in a purple flash. A melee hit throws three sparks. A shockwave (a sapper blast, a siege landing) draws a ring on the ground.
 - **Rifle smoke.** Only Age IV rail-rifle troops leave a pale puff of vapour at the muzzle. Earlier armies have no powder, so they have no smoke.
 - **Night glow.** After dark, muzzle flashes and landing shells light a pool of the ground around them. Muzzle flashes last a quarter second. A landing's glow pops up the moment the shot arrives and fades over 0.4 s, so the dust ring is still spreading after the light has gone. Pools that overlap share one brightness budget, so six shells on one spot are as bright as about one and a bit, not a floodlight.
-- **Kills land with the shot.** A unit killed by an arrow, shell or spell stays standing, with its bar at the health it had before the blow, until that shot touches down, and then it is gone. It no longer vanishes while the arrow is still in the air.
+- **Kills land with the shot.** A unit killed by an arrow, shell or spell stays standing, with its bar at the health it had before the blow, until that shot touches down, and then it is gone. It no longer vanishes while the arrow is still in the air. What the kill is worth (a boss's gold, faith, SLAYN! label, chronicle line and relic, a raider's gold) arrives on that same frame, not while the arrow is still flying.
 - **Battered buildings.** A building below two thirds health turns browner and darker, and below one third much more so. Repair brings the colour back. A building that is on fire still smokes, as before.
 - **Buildings change when the shell lands.** A building hit by a shell, stone or cannonball keeps looking as it did while the shot is in the air. It darkens, catches fire or falls to rubble as the shot touches down, not up to 0.4 s before it. During a long barrage the look is never more than half a second behind.
 
@@ -74,7 +74,7 @@ The same lead, worse: the sim removes a unit with no hit points left in the same
 The fix keeps the sim exactly as it was and adds a display-only list. `WorldState.dyingUnits` (optional `WorldContext.dyingUnits`, never saved, cleared on load) holds units the sim has already removed:
 
 - In the removal step of `stepUnitsRealtime`, a dead unit joins `dyingUnits` when `stillDying(u, pendingHitHp(effects))` is true: it has no hit points, and the shots still in the air at it would have taken some (`shownHp > 0`). Its `state` is set to `idle` so it does not walk in place while the shot arrives. Each step the list drops units whose shot has landed.
-- It is out of `ctx.units` at once, so nothing targets it, it counts for no population (`recalculatePopAndCap` runs as before), and its pay-out (gold, faith, relic drop, boss bounty) still comes when it dies, not when the shot lands. Combat, XP and balance did not change.
+- It is out of `ctx.units` at once, so nothing targets it, it counts for no population (`recalculatePopAndCap` runs as before), and its pay-out (gold, faith, relic drop, boss bounty) waits for the body to go (see "What a kill is worth waits for the body" below). Combat, XP and balance did not change.
 - A unit a sword blow finished is not dying: with 20 hp, a 10 point arrow in the air and then a 60 point blow, `shownHp` is still below 0, so it goes at once. The unit stays only while the shots in the air are what killed it.
 - The renderers draw `state.units` and then `state.dyingUnits`, asking the same `stillDying` each frame, so a stale entry never shows after touchdown: `render3d/dynamic/pedestrians.ts` for every unit it owns (soldiers, archers, cavalry, mages, siege, warships, monsters, civilians), `render3d/dynamic/transit.ts` for airships and other vehicles, and `render/sprites.ts` for the health bar (`shownHp`, so it shows the health from before the blow).
 
@@ -84,6 +84,22 @@ Things worth knowing before you change it:
 - The end of the hold is the same frame the shot's landing starts, so the body disappears as the dust, sparks or ring appear.
 - The 160-effect cap can drop a shot that is still in the air. Then `stillDying` is false and the unit goes early, which is the old behaviour, so it only degrades.
 - The `minimap`, `followCam` and the other `state.units` readers do not see a dying unit. That is deliberate: it is gone for every purpose except the picture of it falling.
+
+## What a kill is worth waits for the body
+
+The unit hold above kept the body on screen until the shot landed, but the bounty was still paid in the step the shot was fired. A mythic boss's gold, lore and faith, its SLAYN! label, its "was vanquished" chronicle line and its champion relic all arrived while the dragon was still standing and the arrow was still in the air. The same went for an invasion leader's reward and a raider's 8 gold and 4 faith.
+
+`payOutKill` (in `sim/units.ts`) now holds all of it for the body. The removal step asks `deathLandIn(u, effects)` (in `sim/war/hitHold.ts`) how long until `stillDying` turns false, and queues the pay-out with `WorldState.runLater(landIn, ...)`, the same deferred queue the capture and chronicle delays use. It counts down on the clock that counts the shots' own timers (inside `stepRealtime` while running, `stepVisualEffectsRealtime` while paused), so the pay-out arrives on the same step the body goes, never a step after.
+
+- **The body goes when the hit that takes the last hit point lands, not when the last shot does.** Two arrows fired together at a unit the nearer one kills see the body go with the nearer one, so the bounty comes then. `deathLandIn` walks the shots in order of arrival and stops when the shown hit points reach zero, exactly as `stillDying` does.
+- **The `1e-9` allowance is deliberate.** `pendingHitHp` counts a shot as landed when it is within `1e-9` of its touchdown. The wait carries the same allowance, because without it floating-point rounding makes the pay-out arrive one step after the body at some frame rates (a test fails if it is removed).
+- **A kill with no shot in the air pays at once.** A sword blow, a shot that already landed, and a context without `runLater` all give 0 seconds, so they behave exactly as before.
+- **A unit is collected once.** It leaves `ctx.units` in the same step, so a second shot cannot pay it twice. A boss that burned to death (lava, plague) has no shot in the air: its "perished in natural hazards" line is written at once and no spoils are paid.
+- **The avatar's slot is cleared at once.** That is bookkeeping nobody sees, and a new avatar must not wait for a shell.
+- **A save never loses it.** `serialize()` flushes the queue first, so a save during the fraction of a second a bounty waits still pays it, and the loaded world does not pay it again.
+- **Order.** The queue delivers in the order things were queued. Two kills in one step with different flight times (a shell and an arrow) are paid in that order, so the quicker one can wait up to 0.42 s behind the slower. It is never early.
+
+Not done: the killer's experience (and so its rank-up) is still granted when the blow is struck, so a veteran's star can appear a moment before its victim falls. The unit's population count is also still taken at once (`recalculatePopAndCap`), on purpose, so that nothing else in the sim sees a unit that is already dead. Test: `unitDeathPayoutTiming`.
 
 ## A building changes when the shell lands
 

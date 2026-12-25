@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
 import type { WorldState } from '../../sim/engine.ts';
-import { type SupplyChainId, type UnitAgent } from '../../types.ts';
+import { type SupplyChainId, type Tile, type UnitAgent } from '../../types.ts';
 import { ROAD_LIFT, tileBaseY } from '../coords3d.ts';
 import { rgb } from '../geoKit.ts';
 import { markUsedRange } from '../instanceUpload.ts';
@@ -135,6 +135,11 @@ interface Track {
   hz: number;
   speed: number;
   lastStamp: number;
+}
+
+/** Where a truck's wheels are: on the road surface, so under viaducts and overpasses, and on bridge decks. */
+export function sampleTruckHeight(mesh: TerrainMeshCache, tiles: Tile[][], x: number, z: number, out: HeightSample): HeightSample {
+  return sampleWorldHeight(mesh, tiles, x, z, 'surface', out, true);
 }
 
 export class FreightVehicles3D {
@@ -275,12 +280,12 @@ export class FreightVehicles3D {
       let pitch = 0;
       let slopeDy = 0;
       if (mesh) {
-        const hs = sampleWorldHeight(mesh, tiles, wx, wz, 'surface', this._heightSample, true);
+        const hs = sampleTruckHeight(mesh, tiles, wx, wz, this._heightSample);
         if (hs.hidden) continue;
         surfaceY = hs.y;
-        const hsF = sampleWorldHeight(mesh, tiles, wx + tr.hx * 0.14, wz + tr.hz * 0.14, 'surface', this._heightSample, true);
+        const hsF = sampleTruckHeight(mesh, tiles, wx + tr.hx * 0.14, wz + tr.hz * 0.14, this._heightSample);
         const yF = hsF.hidden ? surfaceY : hsF.y;
-        const hsB = sampleWorldHeight(mesh, tiles, wx - tr.hx * 0.14, wz - tr.hz * 0.14, 'surface', this._heightSample, true);
+        const hsB = sampleTruckHeight(mesh, tiles, wx - tr.hx * 0.14, wz - tr.hz * 0.14, this._heightSample);
         const yB = hsB.hidden ? surfaceY : hsB.y;
         slopeDy = (yF - yB) / 0.28;
         pitch = Math.max(-0.45, Math.min(0.45, -Math.atan2(yF - yB, 0.28)));

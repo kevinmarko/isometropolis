@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { getParkDrynessBucket } from '../../sim/budget.ts';
 import { getMultiTileSize, isMultiTilePrimary } from '../../sim/constants.ts';
+import { cemeteryLotCapacity } from '../../sim/deathcare.ts';
 import type { WorldState } from '../../sim/engine.ts';
 import { CityDistrict, MAP_SIZE, Tile } from '../../types.ts';
 import { damageBucket } from '../buildings/damageTint.ts';
@@ -186,7 +187,7 @@ export function tileSig(t: Tile): number {
   h = (Math.imul(h, 31) + strSigId(t.parkCapStyle ?? '')) | 0;
   h = (Math.imul(h, 31) + strSigId(t.ruinKind ?? '')) | 0;
   if (t.structure === 'cemetery') {
-    const cap = Math.max(120, (t.level || 1) * 400);
+    const cap = cemeteryLotCapacity(t);
     const fillBucket = (t.cemeteryUsed ?? 0) <= 0 ? 0 : Math.min(3, Math.ceil(((t.cemeteryUsed ?? 0) / cap) * 3));
     h = (Math.imul(h, 31) + fillBucket) | 0;
   }

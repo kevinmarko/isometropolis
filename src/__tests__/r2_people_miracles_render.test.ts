@@ -225,7 +225,7 @@ function assertValidBatch(batch: GeoBatch, label: string): void {
 
 describe('M3 R2 3D People, R5 Miracle Fade, R4 Scaling & R6 Terrain/Overlay', () => {
   it('R2: all 35 dynamic archetypes have finite geometry, grounded min.y, and articulated aLimb attributes', () => {
-    expect(ARCHETYPE_IDS.length).toBe(88); // [feat-city-sim-wave1] +hearse, +dump_truck, +dump_truck_loaded, +school_bus
+    expect(ARCHETYPE_IDS.length).toBe(91); // +pride_float, +pride_float_trans, +pride_banner [feat-pride]
     const geos = createArchetypeGeometries();
     const waterIds = new Set(['ferry', 'cargo_ship', 'boat', 'warship', 'aegis_cruiser', 'canoe', 'trireme', 'dreadnought', 'kraken', 'leviathan', 'abyssal_kraken', 'void_kraken']);
 
@@ -396,7 +396,7 @@ describe('M3 R2 3D People, R5 Miracle Fade, R4 Scaling & R6 Terrain/Overlay', ()
     }
 
     dyn.dispose();
-  }, 15000);
+  });
 
   it('R2 & R5 & R6: sprites.ts suppresses 2D units/zone-pads/blessedTimer/solar_blessing/effects in 3D & bounds subway X-ray', () => {
     const world = createIsolatedWorld();

@@ -4,8 +4,9 @@ import { DISASTER_DEFS } from './telegraphedDisasters.ts';
 // [feat-budget-emergency]
 import { civicHazardHeadlines } from './emergencyResponse.ts';
 // [/feat-budget-emergency]
-import { EVENT_KIND_INFO, EVENT_PHASE_LABEL } from './events.ts';
+import { eventInfoOf, EVENT_PHASE_LABEL } from './events.ts';
 import { NewsHeadline, SupplyProblemCause, WorldContext } from '../types.ts';
+import { CIVIC_SPECTACLE_DEFS } from './worldsFairGames.ts';
 import { scenarioTimeLeftLabel } from './scenarios.ts';
 import { massTransitModeSharePct } from './trafficSolver.ts';
 import { warHeadlines } from './war/warNews.ts';
@@ -250,7 +251,7 @@ export function generateCityHeadlines(ctx: WorldContext): NewsHeadline[] {
       if (!st) continue;
       const other = ctx.getCiv(st.otherCivId);
       if (!other || !other.isAlive) continue;
-      if (st.embargoActive && (chosen.relations[other.id] ?? 'neutral') !== 'war') {
+      if (st.embargoActive && !st.playerEmbargoActive && (chosen.relations[other.id] ?? 'neutral') !== 'war') {
         headlines.push({
           id: `embargo-${other.id}`,
           text: `🚫 Tariff Embargo: ${other.name} sanctions ${chosen.name} (Trust ${st.trust}/100${st.borderSmogSpillover > 0 ? ` · Smog ${st.borderSmogSpillover}` : ''})!`,
@@ -258,7 +259,41 @@ export function generateCityHeadlines(ctx: WorldContext): NewsHeadline[] {
           focusTile: other.capital ?? cap,
         });
       }
+      if (st.playerEmbargoActive && (chosen.relations[other.id] ?? 'neutral') !== 'war') {
+        headlines.push({
+          id: `player-embargo-${other.id}`,
+          text: `🚫 Trade Embargo Active: You suspended commercial treaties with ${other.name} (-65% bilateral trade)!`,
+          severity: 'info',
+          focusTile: other.capital ?? cap,
+        });
+      }
+      if (st.tourismCampaignTicks && st.tourismCampaignTicks > 0) {
+        headlines.push({
+          id: `tourism-campaign-${other.id}`,
+          text: `📣 Tourism Rivalry Push: Poaching visitors from ${other.name} (${st.tourismCampaignTicks}t remaining)!`,
+          severity: 'good',
+          actionKind: 'city_hall',
+        });
+      } else if (st.tourismRivalryActive) {
+        headlines.push({
+          id: `tourism-rivalry-${other.id}`,
+          text: `✈️ Tourism Rivalry: ${other.name} competes head-to-head with ${chosen.name} for regional visitors!`,
+          severity: 'info',
+          actionKind: 'city_hall',
+        });
+      }
     }
+  }
+
+  if (ctx.activeCivicSpectacle) {
+    const sp = ctx.activeCivicSpectacle;
+    const def = CIVIC_SPECTACLE_DEFS[sp.kind];
+    headlines.push({
+      id: `civic-spectacle-${sp.kind}-${sp.stage}`,
+      text: `${def.icon} ${def.title} (${sp.stage.replace('_', ' ').toUpperCase()}): Readiness ${sp.readinessScore}/100 (${sp.stageTicksLeft}t left in stage)!`,
+      severity: sp.issues.length > 0 ? 'warn' : 'good',
+      actionKind: 'city_hall',
+    });
   }
 
   if (chosen.regionalCompetition) {
@@ -701,7 +736,7 @@ export function generateCityHeadlines(ctx: WorldContext): NewsHeadline[] {
     .sort((a, b) => eventPhaseOrder[a.phase] - eventPhaseOrder[b.phase]);
   for (let i = 0; i < Math.min(2, activeCityEvents.length); i++) {
     const ev = activeCityEvents[i];
-    const info = EVENT_KIND_INFO[ev.kind];
+    const info = eventInfoOf(ev);
     const worst = ev.issues[0];
     const more = i === 0 && activeCityEvents.length > 2 ? ` (+${activeCityEvents.length - 2} more)` : '';
     headlines.push({
@@ -737,7 +772,7 @@ export function generateCityHeadlines(ctx: WorldContext): NewsHeadline[] {
   // Most severe first (stable within a severity) so warnings are not the ones the cap drops.
   // Active city events keep up to 2 reserved slots in the bottom ticker since there is no map pop-up banner.
   const rank = (sev: NewsHeadline['severity']): number =>
-    sev === 'urgent' ? 0 : sev === 'warn' ? 1 : sev === 'deal' ? 2 : 3;
+    sev === 'urgent' ? 0 : sev === 'warn' ? 1 : sev === 'deal' ? 2 : sev === 'good' ? 3 : 4;
   const sortByRank = (list: NewsHeadline[]): NewsHeadline[] =>
     list
       .map((h, i) => ({ h, i }))

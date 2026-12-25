@@ -30,8 +30,9 @@ import { aaSharpenAmount } from './postfx/sharpen.ts';
 import { EdgeAccentPass, edgeAccentAmount } from './postfx/edgeAccent.ts';
 import { MAX_COMPOSER_PIXELS, ResolutionGovernor, forcedResolution, pixelBudgetCap, sharpenAtResolution } from './postfx/adaptiveResolution.ts';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { CameraState, MAP_SIZE, Season, type WorldClimate } from '../types.ts';
+import { CameraState, MAP_SIZE, Season, Tile, type UnitAgent, type WorldClimate } from '../types.ts';
 import type { WorldState } from '../sim/engine.ts';
+import type { LinePose } from './dynamic/types.ts';
 import { getTerrainMeshCache } from '../render/sprites.ts';
 import { type TerrainMeshCache } from '../render/terrainMesh.ts';
 import { getCameraRotation } from '../render/isoMath.ts';
@@ -66,6 +67,8 @@ import {
   setMaterialsGlassSheen,
   setMaterialsLightning,
   setMaterialsSkyColor,
+  setMaterialsMoon,
+  setMaterialsHaze,
   setMaterialsSurfaceGrain,
   setMaterialsTime,
   setMaterialsWind,
@@ -171,16 +174,19 @@ import {
   type MiracleHighlightInstanceData,
 } from './core/surfacePicking.ts';
 import {
+  AO_BLEND_DAY,
   FLOOD_UP_AXIS,
   GTAO_MAX_NIGHT,
   GTAO_MIN_ZOOM,
   MAX_FLOOD_WATER_TILES,
+  NIGHT_CONTRAST,
   SKY_TEX_H,
   computeCloudShadowStrength,
   computeEnvironmentLighting,
   computeEnvironmentLightingInto,
   createEnvironmentLightingRaw,
   environmentLightingToState,
+  gtaoBlendFor,
   linToSrgb,
   type CloudShadowWeatherState,
   type EnvironmentLightingRaw,
@@ -209,6 +215,7 @@ export type {
 };
 
 export {
+  AO_BLEND_DAY,
   BLDG_LOD_ZOOM,
   LAMP_COOL,
   LAMP_OIL,
@@ -218,6 +225,7 @@ export {
   MAX_LAMP_POOLS,
   MAX_MIRACLE_RINGS,
   MAX_MIRACLE_TILES,
+  NIGHT_CONTRAST,
   SurfaceCornerCache,
   TERRAIN_LOD_ZOOM,
   TREE_LOD_ZOOM,
@@ -235,6 +243,7 @@ export {
   districtSigMap,
   elRailHaloTiles,
   environmentLightingToState,
+  gtaoBlendFor,
   isLotLit,
   makeBatches,
   overpassHaloTiles,
@@ -1513,6 +1522,16 @@ void main() {
     group.clear();
   }
 
+  /** The height a sim unit is drawn at, in view or not (DynamicLayer3D). */
+  public unitDrawnHeight(tiles: Tile[][], u: UnitAgent): number {
+    return this.dynamic.unitDrawnHeight(tiles, u);
+  }
+
+  /** Ride: where a transit or aerial line's vehicle was in the last frame, drawn or not (DynamicLayer3D). */
+  public lineVehiclePose(lineId: string, vehicleIdx: number): LinePose | null {
+    return this.dynamic.lineVehiclePose(lineId, vehicleIdx);
+  }
+
   public dispose(): void {
     // [review-fix] X: optional so a headless mock (Object.create(Renderer3D.prototype) in tests) that skips the constructor can still dispose
     this.canvas?.removeEventListener('webglcontextlost', this.onContextLost);
@@ -2259,9 +2278,10 @@ void main() {
     target: THREE.Vector3,
     rot: number,
     halfH: number,
-    viewYaw = 0
+    viewYaw: number,
+    zoom: number
   ): number {
-    const env = computeEnvironmentLightingInto((this.envRaw ??= createEnvironmentLightingRaw()), dayTime, season, this.quality, rot, halfH, viewYaw);
+    const env = computeEnvironmentLightingInto((this.envRaw ??= createEnvironmentLightingRaw()), dayTime, season, this.quality, rot, halfH, viewYaw, zoom);
     const nf = env.nightFactor;
     setMaterialsNightFactor(nf);
     setMaterialsDayTime(env.mod);
@@ -2291,6 +2311,8 @@ void main() {
     this.fog.near = env.fogNear;
     this.fog.far = env.fogFar;
     setMaterialsSkyColor(env.reflectColor);
+    setMaterialsMoon(env.sunDirection.x, env.sunDirection.y, env.sunDirection.z, env.grade.uMoonlit);
+    setMaterialsHaze(env.hazeWide);
 
     this.applyPostFxEnv(env);
 
@@ -2312,6 +2334,8 @@ void main() {
       u.uNight.value = env.grade.uNight;
       u.uGold.value = env.grade.uGold;
       u.uDawn.value = env.grade.uDawn;
+      u.uMoonlit.value = env.grade.uMoonlit;
+      u.uDusk.value = env.grade.uDusk;
       u.uAtmoGlow.value = perfOn('atmoGlow') ? 1 : 0;
       const cE = this.camera.matrixWorld.elements;
       const sx = this._sunFwd.x * cE[0] + this._sunFwd.y * cE[1] + this._sunFwd.z * cE[2];
@@ -2320,6 +2344,8 @@ void main() {
       (u.uSunDir2D.value as THREE.Vector2).set(sx / sLen, sy / sLen);
       this.updateAaSharpen();
     }
+
+    if (this.gtao) this.gtao.blendIntensity = gtaoBlendFor(env.weights.nightVis);
 
     if (this.bloom) {
       this.bloom.enabled = env.bloom.enabled;
@@ -2395,7 +2421,7 @@ void main() {
     const halfW = vw / 2 / (cam.zoom * PX_PER_UNIT);
     const halfH = vh / 2 / (cam.zoom * PX_PER_UNIT);
     const halfExtent = Math.max(halfW, halfH);
-    const nf = this.updateLighting(dayTime, season, visualTarget, rot, halfH, viewYaw);
+    const nf = this.updateLighting(dayTime, season, visualTarget, rot, halfH, viewYaw, cam.zoom);
     // weather-sky: rain/snow/fog particles, wet+snow+cloud-shadow uniforms, seasonal grade (fx/weather3d.ts).
     const weatherDpr = this.composer ? this.getTierComposerDpr() : this.renderer.getPixelRatio();
     const weatherMapVersion = (state.renderFullDirtyVersion ?? 0) * 1000003 + (state.structureDirtyVersion ?? 0);

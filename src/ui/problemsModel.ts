@@ -1,16 +1,24 @@
 /**
- * The Problems tab's data, with no DOM: what to fix now, what is coming, where to grow, and which burned lots still
- * need clearing. `problemsView.ts` turns this into HTML; `problemsPanel.ts` writes it.
+ * The Problems tab's data, with no DOM: what to fix now, what is coming, where to grow, which ruins are waiting to be
+ * explored, and which burned lots still need clearing. `problemsView.ts` turns this into HTML; `problemsPanel.ts`
+ * writes it.
  */
 import type { BuildRecommendation } from '../sim/civAi.ts';
 import { TOOL_DEFS, isCollapsedRuin } from '../sim/constants.ts';
 import type { ToolDef } from '../sim/constants.ts';
 import { problemTileKeys } from '../sim/problemSpots.ts';
 import type { ProblemKind } from '../sim/problemSpots.ts';
+import {
+  ARCHAEOLOGY_DIG_COST,
+  ARCHAEOLOGY_DIG_KNOWLEDGE,
+  ARCHAEOLOGY_PARK_COST,
+  canReachRuin,
+  isUnexploredRuin,
+} from '../sim/tourism.ts';
 import { MAP_SIZE } from '../types.ts';
 import type { Coord, Tile, ToolId } from '../types.ts';
 
-export type ProblemSeverity = 'urgent' | 'soon' | 'grow' | 'rebuild';
+export type ProblemSeverity = 'urgent' | 'soon' | 'grow' | 'explore' | 'rebuild';
 
 export interface ProblemEntry {
   id: string;
@@ -21,6 +29,8 @@ export interface ProblemEntry {
   costText: string;
   toolId?: ToolId;
   selectAtFocus?: boolean;
+  /** Hover text for a `selectAtFocus` button, when it opens something other than a building. */
+  selectTitle?: string;
   focus?: Coord;
   problem?: ProblemKind;
   /** Rebuild rows only; equals `focus`. The tile whose Smart Fix tool the row arms. */
@@ -34,12 +44,24 @@ export interface ProblemGroups {
   soon: ProblemEntry[];
   grow: ProblemEntry[];
   rebuild: ProblemEntry[];
-  /** Fix now plus Soon only: ways to grow and rebuild rows are not alarms. */
+  /** Unexplored ruins, nearest first; absent when there are none. */
+  explore?: ProblemEntry[];
+  /** How many unexplored ruins there are, including those past the listed few. */
+  exploreTotal?: number;
+  /** Fix now plus Soon only: ways to grow, ruins and rebuild rows are not alarms. */
   badgeCount: number;
   isEmpty: boolean;
 }
 
-export type RuinTile = Pick<Tile, 'x' | 'y' | 'structure' | 'ruinKind' | 'zone' | 'ownerCivId'>;
+export type RuinTile = Pick<Tile, 'x' | 'y' | 'structure' | 'ruinKind' | 'excavated' | 'zone' | 'ownerCivId'>;
+
+/** An unexplored ruin the player can dig or preserve; `onLand` is false for an unclaimed one just outside. */
+export interface ExplorableRuin extends Coord {
+  onLand: boolean;
+}
+
+/** The list names only this many ruins, nearest first, so it never crowds out the problems. */
+export const MAX_RUIN_ROWS = 5;
 
 /** The outline drawn around a row that has a map spot but no problem tiles of its own. */
 export const OUTLINE_RING_RADIUS = 6;
@@ -67,13 +89,13 @@ function byDistanceFrom(from: Coord): (a: Coord, b: Coord) => number {
   return (a, b) => distSq(a, from) - distSq(b, from) || a.y - b.y || a.x - b.x;
 }
 
-/**
- * The civ's burned lots: connected (4-neighbour) groups of collapsed ruins on land that is not zoned. Zoned rubble is
- * cleared and rebuilt by `civAi.ts` on its own (its rebuild loop skips `zone === 'none'`), so only unzoned rubble needs
- * the player. Lots are ordered by the distance of their nearest tile to `from`, and each lot's tiles nearest first.
- * One pass over the map: call it through `createRuinLotCache`, not on every refresh.
- */
-export function findRuinLots(tiles: ReadonlyArray<ReadonlyArray<RuinTile>>, civId: number, from: Coord): Coord[][] {
+interface RuinScan {
+  lots: Coord[][];
+  ruins: ExplorableRuin[];
+}
+
+/** Burned lots and unexplored ruins together: one pass over the map, so call it through `createRuinLotCache`. */
+function scanRuins(tiles: ReadonlyArray<ReadonlyArray<RuinTile>>, civId: number, from: Coord): RuinScan {
   const h = tiles.length;
   const w = tiles[0]?.length ?? 0;
   const qualifies = (x: number, y: number): boolean => {
@@ -82,6 +104,7 @@ export function findRuinLots(tiles: ReadonlyArray<ReadonlyArray<RuinTile>>, civI
   };
   const seen = new Uint8Array(w * h);
   const lots: Coord[][] = [];
+  const ruins: ExplorableRuin[] = [];
   const stack: number[] = [];
   const visit = (x: number, y: number): void => {
     const i = y * w + x;
@@ -92,6 +115,8 @@ export function findRuinLots(tiles: ReadonlyArray<ReadonlyArray<RuinTile>>, civI
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const start = y * w + x;
+      const t = tiles[y][x];
+      if (isUnexploredRuin(t) && canReachRuin(tiles, civId, x, y)) ruins.push({ x, y, onLand: t.ownerCivId === civId });
       if (seen[start] || !qualifies(x, y)) continue;
       const lot: Coord[] = [];
       seen[start] = 1;
@@ -112,7 +137,22 @@ export function findRuinLots(tiles: ReadonlyArray<ReadonlyArray<RuinTile>>, civI
   }
   const byLot = byDistanceFrom(from);
   lots.sort((a, b) => byLot(a[0], b[0]));
-  return lots;
+  ruins.sort(byLot);
+  return { lots, ruins };
+}
+
+/**
+ * The civ's burned lots: connected (4-neighbour) groups of collapsed ruins on land that is not zoned. Zoned rubble is
+ * cleared and rebuilt by `civAi.ts` on its own (its rebuild loop skips `zone === 'none'`), so only unzoned rubble needs
+ * the player. Lots are ordered by the distance of their nearest tile to `from`, and each lot's tiles nearest first.
+ */
+export function findRuinLots(tiles: ReadonlyArray<ReadonlyArray<RuinTile>>, civId: number, from: Coord): Coord[][] {
+  return scanRuins(tiles, civId, from).lots;
+}
+
+/** Unexplored ancient ruins `civId` can act on (its land, or a field team's reach), nearest to `from` first. */
+export function findExplorableRuins(tiles: ReadonlyArray<ReadonlyArray<RuinTile>>, civId: number, from: Coord): ExplorableRuin[] {
+  return scanRuins(tiles, civId, from).ruins;
 }
 
 /**
@@ -122,40 +162,49 @@ export function findRuinLots(tiles: ReadonlyArray<ReadonlyArray<RuinTile>>, civI
  */
 export function createRuinLotCache(refreshEveryTicks = 10): {
   get(tiles: ReadonlyArray<ReadonlyArray<RuinTile>>, civId: number, from: Coord, tick: number): Coord[][];
+  explore(tiles: ReadonlyArray<ReadonlyArray<RuinTile>>, civId: number, from: Coord, tick: number): ExplorableRuin[];
 } {
-  let lots: Coord[][] | null = null;
+  let scan: RuinScan | null = null;
   let cachedTiles: ReadonlyArray<ReadonlyArray<RuinTile>> | null = null;
   let cachedCiv = 0;
   let cachedTick = 0;
-  return {
-    get(tiles, civId, from, tick) {
-      const fresh =
-        lots !== null &&
-        cachedTiles === tiles &&
-        cachedCiv === civId &&
-        tick >= cachedTick &&
-        tick - cachedTick < refreshEveryTicks;
-      if (fresh && lots) {
-        // Re-check the cached tiles every call: a lot the player cleared must leave the list now, not at the next scan.
-        let changed = false;
-        const kept: Coord[][] = [];
-        for (const lot of lots) {
-          const live = lot.filter((c) => {
-            const t = tiles[c.y]?.[c.x];
-            return !!t && isCollapsedRuin(t) && t.zone === 'none' && t.ownerCivId === civId;
-          });
-          if (live.length !== lot.length) changed = true;
-          if (live.length > 0) kept.push(live);
-        }
-        if (changed) lots = kept;
-        return lots;
+  const current = (tiles: ReadonlyArray<ReadonlyArray<RuinTile>>, civId: number, from: Coord, tick: number): RuinScan => {
+    const fresh =
+      scan !== null &&
+      cachedTiles === tiles &&
+      cachedCiv === civId &&
+      tick >= cachedTick &&
+      tick - cachedTick < refreshEveryTicks;
+    if (fresh && scan) {
+      // Re-check the cached tiles every call: a lot the player cleared, or a ruin just dug or preserved, must leave
+      // the list now, not at the next scan.
+      let changed = false;
+      const kept: Coord[][] = [];
+      for (const lot of scan.lots) {
+        const live = lot.filter((c) => {
+          const t = tiles[c.y]?.[c.x];
+          return !!t && isCollapsedRuin(t) && t.zone === 'none' && t.ownerCivId === civId;
+        });
+        if (live.length !== lot.length) changed = true;
+        if (live.length > 0) kept.push(live);
       }
-      lots = findRuinLots(tiles, civId, from);
-      cachedTiles = tiles;
-      cachedCiv = civId;
-      cachedTick = tick;
-      return lots;
-    },
+      if (changed) scan.lots = kept;
+      const open = scan.ruins.filter((c) => {
+        const t = tiles[c.y]?.[c.x];
+        return !!t && isUnexploredRuin(t) && canReachRuin(tiles, civId, c.x, c.y);
+      });
+      if (open.length !== scan.ruins.length) scan.ruins = open;
+      return scan;
+    }
+    scan = scanRuins(tiles, civId, from);
+    cachedTiles = tiles;
+    cachedCiv = civId;
+    cachedTick = tick;
+    return scan;
+  };
+  return {
+    get: (tiles, civId, from, tick) => current(tiles, civId, from, tick).lots,
+    explore: (tiles, civId, from, tick) => current(tiles, civId, from, tick).ruins,
   };
 }
 
@@ -167,14 +216,15 @@ export function stripEmoji(s: string): string {
     .trim();
 }
 
-function severityOf(priority: BuildRecommendation['priority']): ProblemSeverity {
+function severityOf(priority: BuildRecommendation['priority']): 'urgent' | 'soon' | 'grow' {
   return priority === 'critical' ? 'urgent' : priority === 'high' ? 'soon' : 'grow';
 }
 
-/** Recommendations and ruin lots to the four groups. `smartToolFor` is the tool Smart Fix would arm on that tile. */
+/** Recommendations, unexplored ruins and ruin lots to their groups. `smartToolFor` is the tool Smart Fix would arm on that tile. */
 export function buildProblemGroups(i: {
   recommendations: readonly BuildRecommendation[];
   ruinLots: readonly Coord[][];
+  ruins?: readonly ExplorableRuin[];
   infiniteMana: boolean;
   smartToolFor: (c: Coord) => ToolId;
 }): ProblemGroups {
@@ -200,6 +250,22 @@ export function buildProblemGroups(i: {
     if (rec.underserved !== undefined) entry.underserved = rec.underserved;
     groups[severity].push(entry);
   }
+  if (i.ruins && i.ruins.length > 0) {
+    const digCost = i.infiniteMana ? '' : ` (${ARCHAEOLOGY_DIG_COST} gold)`;
+    const parkCost = i.infiniteMana ? '' : ` (${ARCHAEOLOGY_PARK_COST} gold)`;
+    groups.exploreTotal = i.ruins.length;
+    groups.explore = i.ruins.slice(0, MAX_RUIN_ROWS).map(({ x, y, onLand }): ProblemEntry => ({
+      id: `ruin-${x}-${y}`,
+      severity: 'explore',
+      title: onLand ? `Unexplored ruins at (${x}, ${y})` : `Unexplored ruins just outside your land at (${x}, ${y})`,
+      cause: `Your town will not build here until you choose. Fund a dig${digCost} for a relic and ${ARCHAEOLOGY_DIG_KNOWLEDGE} Lore, or preserve the ruins as a park${parkCost}, which leaves the relic buried for good. Bulldozing or building over them loses the relic.`,
+      fixLabel: 'Go and choose',
+      costText: '',
+      selectAtFocus: true,
+      selectTitle: `Jump to (${x}, ${y}) and choose: Fund Dig or Preserve Park`,
+      focus: { x, y },
+    }));
+  }
   for (const lot of i.ruinLots) {
     const nearest = lot[0];
     if (!nearest) continue;
@@ -217,7 +283,8 @@ export function buildProblemGroups(i: {
     });
   }
   groups.badgeCount = groups.urgent.length + groups.soon.length;
-  groups.isEmpty = groups.urgent.length + groups.soon.length + groups.grow.length + groups.rebuild.length === 0;
+  groups.isEmpty =
+    groups.urgent.length + groups.soon.length + groups.grow.length + groups.rebuild.length + (groups.explore?.length ?? 0) === 0;
   return groups;
 }
 

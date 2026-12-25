@@ -5,6 +5,7 @@
 import { MAP_SIZE, Season, StructureType, Tile, UnitAgent, UnitRole } from '../../types.ts';
 import type { WorldState } from '../../sim/engine.ts';
 import { isUnitGarrisoned } from '../../sim/units.ts';
+import { paradeFloatLineId } from '../../sim/spectacles.ts';
 import { pendingHitHp, stillDying } from '../../sim/war/hitHold.ts';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
 import { getMultiTileSize, isMultiTilePrimary } from '../../sim/constants.ts';
@@ -194,8 +195,8 @@ const SCHOLAR_PALETTE = [0x1d4ed8, 0x7a1f2b, 0x1f5131, 0x2b2b33, 0x5b2d7a];
 const PEOPLE_SCALE = 1.18;
 const CHILD_SCALE = 0.64;
 /** Pavement walking cadence (rad/s of the swing sine) at REF_SPEED; scaled with speed so feet don't skate. */
-const BASE_CADENCE = 5.2;
-const REF_SPEED = 0.22;
+const BASE_CADENCE = 3.2;
+const REF_SPEED = 0.11;
 /**
  * The renderer's cullR is the view half-diagonal plus a CHUNK × 1.5 shadow-caster margin (renderer3d.ts).
  * Ambient people need almost none of that margin (tiny shadows, harmless pop-in at the edge), so they
@@ -226,7 +227,7 @@ const THIN_BLEND_2 = 10;
 const SITTER_FULL_R = 14;
 const KEEP_BINS = 1024;
 /** Pace (tiles/s) at which a person drawn away from the sim position at a drawbridge walks back to it. */
-const BRIDGE_CATCH_UP = 2.5;
+const BRIDGE_CATCH_UP = 1.2;
 
 function smoothstep01(t: number): number {
   const c = t < 0 ? 0 : t > 1 ? 1 : t;
@@ -555,6 +556,101 @@ function rainOverride(): boolean | undefined {
   return typeof g.__peopleRain === 'boolean' ? g.__peopleRain : undefined;
 }
 
+/** How high above the ground a dragon flies (before its bob). */
+export const DRAGON_FLY_H = 0.95;
+
+/** Scratch result for sampleUnitGroundY (keeps update() allocation-free). */
+const groundScratch = { y: 0, skip: false };
+function groundResult(y: number, skip: boolean): { y: number; skip: boolean } {
+  groundScratch.y = y;
+  groundScratch.skip = skip;
+  return groundScratch;
+}
+
+/**
+ * The height a person or land unit (or a warship, or a dragon) is drawn at, standing at (px, pz); `skip` when it is
+ * not drawn there at all. The same object is returned every time. The follow camera aims with it too.
+ */
+export function sampleUnitGroundY(
+  mesh: TerrainMeshCache,
+  tiles: Tile[][],
+  u: UnitAgent,
+  px: number,
+  pz: number,
+  timeSec: number
+): { y: number; skip: boolean } {
+  const tx = clamp(Math.floor(px), 0, MAP_SIZE - 1);
+  const ty = clamp(Math.floor(pz), 0, MAP_SIZE - 1);
+  const tile = tiles[ty]?.[tx];
+
+  if (u.role === 'warship' || u.role === 'kraken') {
+    if (!tile || !isWaterTile(tile)) return groundResult(WATER_Y, true);
+    if (tile.structure !== 'none' && !isDrawbridgeBlocked(tile, tx, ty)) {
+      return groundResult(WATER_Y, true);
+    }
+    return groundResult(WATER_Y + Math.sin(timeSec * 2.1 + u.id * 1.1 + u.animPhase) * 0.006, false);
+  }
+
+  if (u.role === 'dragon') {
+    const base = terrainSurfaceHeightAt(mesh, tiles, px, pz);
+    return groundResult(base + DRAGON_FLY_H + Math.sin(timeSec * 3.5 + u.id) * 0.12, false);
+  }
+
+  if (tile) {
+    if ((tile.isTunnel || tile.tunnelTube) && !tile.tunnelTube?.isPortal) {
+      return groundResult(groundHeightAt(mesh, tiles, px, pz), true);
+    }
+  }
+
+  if (isUnitGarrisoned(tiles, u) && tile) {
+    const battlementH =
+      tile.structure === 'citadel'
+        ? 0.45
+        : tile.structure === 'watchtower'
+          ? 0.42
+          : tile.structure === 'sea_fort'
+            ? 0.36
+            : 0.28;
+    return groundResult(groundHeightAt(mesh, tiles, px, pz) + battlementH, false);
+  }
+
+  if (isNaturalTile(mesh, tile)) {
+    return groundResult(terrainSurfaceHeightAt(mesh, tiles, px, pz), false);
+  }
+
+  if (tile) {
+    const st = tile.structure;
+    if (st === 'pedestrian_street' || st === 'roundabout' || st === 'toll_booth') {
+      return groundResult(surfaceRoadYAt(mesh, tiles, px, pz), false);
+    }
+    if (st === 'bridge' || st === 'drawbridge') {
+      // On the deck, not on the water under it
+      return groundResult(getRoadDeckHeightAt(mesh, tiles, px, pz, 'bridge'), false);
+    }
+    if (st === 'road') {
+      const spec = roadWidthSpec(tile.roadStyle ?? 'cobble', tile.level);
+      const fx = px - tx;
+      const fz = pz - ty;
+      const onSidewalk = spec.hasSidewalk && Math.max(Math.abs(fx - 0.5), Math.abs(fz - 0.5)) > spec.kRoad;
+      return groundResult(surfaceRoadYAt(mesh, tiles, px, pz) + (onSidewalk ? spec.sidewalkH : 0), false);
+    }
+    if (st === 'park') {
+      const fx = px - tx;
+      const fz = pz - ty;
+      const onPlaza = Math.abs(fx - 0.5) < 0.19 || Math.abs(fz - 0.5) < 0.19;
+      return groundResult(groundHeightAt(mesh, tiles, px, pz) + (onPlaza ? 0.012 : 0.002), false);
+    }
+    if (st === 'quay' || st === 'dock' || st === 'ferry_terminal') {
+      return groundResult(groundHeightAt(mesh, tiles, px, pz) + 0.022, false);
+    }
+    if (st === 'grand_central' || st === 'train_station') {
+      return groundResult(groundHeightAt(mesh, tiles, px, pz) + 0.015, false);
+    }
+  }
+
+  return groundResult(groundHeightAt(mesh, tiles, px, pz), false);
+}
+
 export class PedestrianManager {
   private readonly tracks = new Map<number, PersonTrack>();
   private readonly ambient: AmbientWalker[] = [];
@@ -566,8 +662,6 @@ export class PedestrianManager {
   private lastAmbientRebuildSec = -Infinity;
   private frameStamp = 0;
   private walkClock = -1;
-  /** Scratch result for sampleUnitGroundY (keeps update() allocation-free). */
-  private readonly _groundY = { y: 0, skip: false };
   // Per-frame scratch for the ambient budget pass (positions of every walker, keep-hash histogram)
   private readonly _ax = new Float32Array(MAX_AMBIENT_WALKERS);
   private readonly _az = new Float32Array(MAX_AMBIENT_WALKERS);
@@ -653,7 +747,7 @@ export class PedestrianManager {
       const arch = pickSidewalkArch(tx, ty, salt);
       let spec = makePerson(arch, R);
       if (arch === 'pedestrian' && R(9) < 0.07) spec = makeHandsBusy(R, LOOK_STROLLER);
-      const speed = 0.16 + R(10) * 0.08;
+      const speed = 0.085 + R(10) * 0.045;
       const phase = R(11);
       const base = { ...seg, speed, phase, isRoadSurface: true };
       candidates.push(walkerFrom(spec, 'sidewalk', { ...base, cadence: cadenceFor(speed, 1) }));
@@ -777,7 +871,7 @@ export class PedestrianManager {
           const pStyle = t.plazaStyle ?? 'cobble_plaza';
           for (let k = 0; k < 2; k++) {
             const off = k === 0 ? -0.09 : 0.09;
-            const speed = 0.14 + R(10 + k) * 0.08;
+            const speed = 0.08 + R(10 + k) * 0.045;
             candidates.push(
               walkerFrom(makePerson(k === 0 ? 'pedestrian' : 'commuter', (s) => R(20 + k * 10 + s)), 'plaza_line', {
                 ax: x + 0.18,
@@ -795,7 +889,7 @@ export class PedestrianManager {
           if (pStyle === 'night_market_street' || pStyle === 'cafe_promenade') {
             const extraEvening = pStyle === 'night_market_street' ? 3 : 2;
             for (let k = 0; k < extraEvening; k++) {
-              const speed = 0.12 + R(60 + k) * 0.07;
+              const speed = 0.07 + R(60 + k) * 0.04;
               queue.push(
                 walkerFrom(
                   makePerson('pedestrian', (s) => R(120 + k * 14 + s), pickFrom([LOOK_CASUAL, LOOK_HAT, LOOK_BAG], R(135 + k))),
@@ -824,7 +918,7 @@ export class PedestrianManager {
                 ax: pxCenter,
                 az: pzCenter,
                 radius: 0.045,
-                speed: 0.12,
+                speed: 0.07,
                 phase: R(185),
                 isRoadSurface: true,
                 cadence: 1.5,
@@ -877,7 +971,7 @@ export class PedestrianManager {
           this.addSightseeingTourists(tiles, t, x, y, visitorsTotal, R, candidates);
         } else if (st === 'quay' || st === 'ferry_terminal' || st === 'grand_central' || st === 'train_station') {
           const isQuay = st === 'quay' || st === 'ferry_terminal';
-          const speed = 0.14 + R(1) * 0.07;
+          const speed = 0.08 + R(1) * 0.04;
           let spec = makePerson(isQuay ? 'pedestrian' : 'commuter', R);
           if (isQuay && R(5) < 0.2) spec = makeHandsBusy(R, LOOK_DOG);
           candidates.push(
@@ -1405,7 +1499,7 @@ export class PedestrianManager {
     if (t.structure === 'theme_park_gate') {
       // Main Street crowd parading toward the Fairytale Castle gate
       for (let i = 0; i < 4; i++) {
-        const speed = 0.13 + R(300 + i) * 0.05;
+        const speed = 0.075 + R(300 + i) * 0.03;
         const uLine = (-0.16 + i * 0.11) * hu;
         out.push(
           walkerFrom(makePerson('pedestrian', (s) => R(310 + i * 19 + s), pickFrom([LOOK_CASUAL, LOOK_HAT, LOOK_BACKPACK], R(315 + i))), 'plaza_line', {
@@ -1428,7 +1522,7 @@ export class PedestrianManager {
       const sc = Math.min(hu, hv) / 1.5;
       // Spectators circling outer carousel ring (beyond cR = 0.62*sc) & visiting booths
       for (let i = 0; i < 2; i++) {
-        const speed = 0.12 + R(400 + i) * 0.05;
+        const speed = 0.07 + R(400 + i) * 0.03;
         out.push(
           walkerFrom(makePerson('pedestrian', (s) => R(410 + i * 17 + s)), 'park_orbit', {
             ax: cx,
@@ -1449,7 +1543,7 @@ export class PedestrianManager {
     if (t.structure === 'water_park') {
       const sc = Math.min(hu, hv) / 2.0;
       for (let i = 0; i < 3; i++) {
-        const speed = 0.12 + R(500 + i) * 0.04;
+        const speed = 0.07 + R(500 + i) * 0.025;
         const vLine = (1.56 + i * 0.12) * sc;
         out.push(
           walkerFrom(makePerson('pedestrian', (s) => R(510 + i * 17 + s), pickFrom([LOOK_CASUAL, LOOK_HAT], R(515 + i))), 'plaza_line', {
@@ -1471,7 +1565,7 @@ export class PedestrianManager {
     if (t.structure === 'zoo') {
       const sc = Math.min(hu, hv) / 2.0;
       for (let i = 0; i < 3; i++) {
-        const speed = 0.12 + R(600 + i) * 0.05;
+        const speed = 0.07 + R(600 + i) * 0.03;
         const vLine = (0.35 + i * 0.52) * sc;
         out.push(
           walkerFrom(makePerson('pedestrian', (s) => R(610 + i * 17 + s), pickFrom([LOOK_CASUAL, LOOK_HAT, LOOK_STROLLER], R(615 + i))), 'plaza_line', {
@@ -1492,7 +1586,7 @@ export class PedestrianManager {
     if (t.structure === 'beach_resort') {
       // Strollers along inland cedar boardwalk (-v) and sand shore (+v)
       for (let i = 0; i < 2; i++) {
-        const speed = 0.11 + R(700 + i) * 0.04;
+        const speed = 0.065 + R(700 + i) * 0.025;
         const pv = i === 0 ? -hv * 0.72 : hv * 0.54;
         const yOff = i === 0 ? 0.044 : 0.008;
         out.push(
@@ -1513,7 +1607,7 @@ export class PedestrianManager {
     }
 
     // Campsite fallback: perimeter hikers staying clear of the central campfire
-    const speed = 0.12 + R(800) * 0.05;
+    const speed = 0.07 + R(800) * 0.03;
     out.push(
       walkerFrom(makePerson('pedestrian', (s) => R(810 + s), LOOK_BACKPACK), 'park_orbit', {
         ax: cx,
@@ -1642,13 +1736,6 @@ export class PedestrianManager {
     }
   }
 
-  private groundResult(y: number, skip: boolean): { y: number; skip: boolean } {
-    const r = this._groundY;
-    r.y = y;
-    r.skip = skip;
-    return r;
-  }
-
   /**
    * Sets where a person or land unit is drawn. The sim lets one already on a span walk on over it, and may step one
    * onto leaves that are still coming down. Neither is drawn on a lifted leaf: an opening span puts it on the fixed
@@ -1701,86 +1788,6 @@ export class PedestrianManager {
     }
     track.drawX = x;
     track.drawZ = z;
-  }
-
-  private sampleUnitGroundY(
-    mesh: TerrainMeshCache,
-    tiles: Tile[][],
-    u: UnitAgent,
-    px: number,
-    pz: number,
-    timeSec: number
-  ): { y: number; skip: boolean } {
-    const tx = clamp(Math.floor(px), 0, MAP_SIZE - 1);
-    const ty = clamp(Math.floor(pz), 0, MAP_SIZE - 1);
-    const tile = tiles[ty]?.[tx];
-
-    if (u.role === 'warship' || u.role === 'kraken') {
-      if (!tile || !isWaterTile(tile)) return this.groundResult(WATER_Y, true);
-      if (tile.structure !== 'none' && !isDrawbridgeBlocked(tile, tx, ty)) {
-        return this.groundResult(WATER_Y, true);
-      }
-      return this.groundResult(WATER_Y + Math.sin(timeSec * 2.1 + u.id * 1.1 + u.animPhase) * 0.006, false);
-    }
-
-    if (u.role === 'dragon') {
-      const base = terrainSurfaceHeightAt(mesh, tiles, px, pz);
-      return this.groundResult(base + 0.95 + Math.sin(timeSec * 3.5 + u.id) * 0.12, false);
-    }
-
-    if (tile) {
-      if ((tile.isTunnel || tile.tunnelTube) && !tile.tunnelTube?.isPortal) {
-        return this.groundResult(groundHeightAt(mesh, tiles, px, pz), true);
-      }
-    }
-
-    if (isUnitGarrisoned(tiles, u) && tile) {
-      const battlementH =
-        tile.structure === 'citadel'
-          ? 0.45
-          : tile.structure === 'watchtower'
-            ? 0.42
-            : tile.structure === 'sea_fort'
-              ? 0.36
-              : 0.28;
-      return this.groundResult(groundHeightAt(mesh, tiles, px, pz) + battlementH, false);
-    }
-
-    if (isNaturalTile(mesh, tile)) {
-      return this.groundResult(terrainSurfaceHeightAt(mesh, tiles, px, pz), false);
-    }
-
-    if (tile) {
-      const st = tile.structure;
-      if (st === 'pedestrian_street' || st === 'roundabout' || st === 'toll_booth') {
-        return this.groundResult(surfaceRoadYAt(mesh, tiles, px, pz), false);
-      }
-      if (st === 'bridge' || st === 'drawbridge') {
-        // On the deck, not on the water under it
-        return this.groundResult(getRoadDeckHeightAt(mesh, tiles, px, pz, 'bridge'), false);
-      }
-      if (st === 'road') {
-        const spec = roadWidthSpec(tile.roadStyle ?? 'cobble', tile.level);
-        const fx = px - tx;
-        const fz = pz - ty;
-        const onSidewalk = spec.hasSidewalk && Math.max(Math.abs(fx - 0.5), Math.abs(fz - 0.5)) > spec.kRoad;
-        return this.groundResult(surfaceRoadYAt(mesh, tiles, px, pz) + (onSidewalk ? spec.sidewalkH : 0), false);
-      }
-      if (st === 'park') {
-        const fx = px - tx;
-        const fz = pz - ty;
-        const onPlaza = Math.abs(fx - 0.5) < 0.19 || Math.abs(fz - 0.5) < 0.19;
-        return this.groundResult(groundHeightAt(mesh, tiles, px, pz) + (onPlaza ? 0.012 : 0.002), false);
-      }
-      if (st === 'quay' || st === 'dock' || st === 'ferry_terminal') {
-        return this.groundResult(groundHeightAt(mesh, tiles, px, pz) + 0.022, false);
-      }
-      if (st === 'grand_central' || st === 'train_station') {
-        return this.groundResult(groundHeightAt(mesh, tiles, px, pz) + 0.015, false);
-      }
-    }
-
-    return this.groundResult(groundHeightAt(mesh, tiles, px, pz), false);
   }
 
   private getUnitTint(state: WorldState, u: UnitAgent, raining: boolean): number {
@@ -1837,13 +1844,18 @@ export class PedestrianManager {
     //    until it touches down so nothing vanishes before the arrow reaches it.
     const dying = state.dyingUnits;
     const inAir = dying.length > 0 ? pendingHitHp(state.effects) : null;
+    // [feat-pride] the floats of a Pride parade carry the rainbow; two cities can each be holding one
+    const prideLines: string[] = [];
+    let prideFloats = 0;
+    for (const ev of state.events ?? []) if (ev.theme === 'pride') prideLines.push(paradeFloatLineId(ev.id));
     const liveCount = state.units.length;
     for (let i = 0; i < liveCount + dying.length; i++) {
       const isDying = i >= liveCount;
       const u = isDying ? dying[i - liveCount] : state.units[i];
       if (isDying ? !stillDying(u, inAir!) : u.hp <= 0) continue;
-      const arch = resolveUnitArch(u);
+      let arch = resolveUnitArch(u);
       if (!arch) continue;
+      if (arch === 'parade_float' && u.lineId && prideLines.includes(u.lineId)) arch = prideFloats++ % 2 ? 'pride_float_trans' : 'pride_float';
 
       const distToTarget = Math.hypot(u.tx - u.x, u.ty - u.y);
       let track = this.tracks.get(u.id);
@@ -1910,7 +1922,7 @@ export class PedestrianManager {
       const ddz = pz - targetZ;
       if (ddx * ddx + ddz * ddz > (CIVILIAN_UNIT_ARCH[u.role] ? viewR2 : cullR2)) continue;
 
-      const sampled = this.sampleUnitGroundY(mesh, tiles, u, px, pz, timeSec);
+      const sampled = sampleUnitGroundY(mesh, tiles, u, px, pz, timeSec);
       if (sampled.skip) continue;
 
       const isWinged = u.role === 'dragon' || u.role === 'avatar';

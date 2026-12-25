@@ -9,8 +9,9 @@ import {
 import { unitsWaitingAtBridge } from '../../render3d/dynamic/drawbridgeState.ts';
 import { builderProgressPerSecond } from '../construction.ts';
 import { noteElementsTile } from '../elements.ts';
-import { excavateRuinsTile } from '../tourism.ts';
+import { excavateRuinsTile, isUnexploredRuin } from '../tourism.ts';
 import { isReservedDeposit } from '../mineSites.ts';
+import { villagerLoadShare } from '../cityMarket.ts';
 import {
   type Civilization,
   MAP_SIZE,
@@ -397,7 +398,7 @@ export function stepCitizenRoles(
           if (site.blessedTimer > 0) amt = Math.round(amt * 1.6);
         }
         u.carryType = kind;
-        u.carryAmount = amt;
+        u.carryAmount = amt * villagerLoadShare(ctx, civ);
         const drop = findDropoff(ctx, civ, u.x, u.y);
         u.tx = drop.x;
         u.ty = drop.y;
@@ -526,11 +527,18 @@ export function stepCitizenRoles(
             site.structure !== 'ferry_terminal'
           ) {
             const prevCiv = ctx.getCiv(site.ownerCivId);
-            if (site.structure === 'ruins' && !site.excavated) {
+            // The player's missionaries take the land and leave an unexplored ruin for the player to choose about.
+            const keepRuin = civ.id === ctx.chosenCivId && isUnexploredRuin(site);
+            if (site.structure === 'ruins' && !site.excavated && !keepRuin) {
               excavateRuinsTile(ctx, civ, site);
             }
             site.ownerCivId = civ.id;
-            if ((site.structure === 'none' || site.structure === 'ruins') && !isElevatedDeckOverhead(site, ctx.tiles)) {
+            // Tents do not stay on land that changes hands.
+            if (site.hasEncampment) {
+              site.hasEncampment = undefined;
+              ctx.markTileDirty?.(site.x, site.y);
+            }
+            if (!keepRuin && (site.structure === 'none' || site.structure === 'ruins') && !isElevatedDeckOverhead(site, ctx.tiles)) {
               const shrineDef = STRUCTURE_DEFS.shrine;
               site.ruinArtifactSeed = undefined;
               site.structure = 'shrine';

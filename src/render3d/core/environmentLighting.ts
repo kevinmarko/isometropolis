@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { computeDayPhaseWeights, computeLightingRig, type DayPhaseWeights, type LightingPhase } from '../../render/lighting.ts';
 import type { Season } from '../../types.ts';
 import { visualTowardCameraDirInto } from '../cameraTween.ts';
+import { PX_PER_UNIT } from '../coords3d.ts';
 import { perfOn } from '../perf/perfFlags.ts';
 
 export type Quality3D = 'low' | 'medium' | 'high';
@@ -13,7 +14,7 @@ export const MAX_FLOOD_WATER_TILES = 2048;
 export const FLOOD_UP_AXIS = new THREE.Vector3(0, 1, 0);
 
 const C_SUN_DAY = new THREE.Color('#fff0d0');
-const C_SUN_DAWN = new THREE.Color('#ffcfb0');
+const C_SUN_DAWN = new THREE.Color('#ffc298'); // [ad-light] was #ffcfb0: a rosier, lower sun so dawn reads as sunrise, not a pale day
 const C_SUN_GOLD = new THREE.Color('#ffb070');
 const C_SUN_TWILIGHT = new THREE.Color('#d48ab8');
 const C_MOON = new THREE.Color('#8fb0ff');
@@ -36,8 +37,16 @@ const C_SKY_HOR_GOLD = new THREE.Color('#f6a96a');
 const C_SKY_TOP_TWILIGHT = new THREE.Color('#2b336b');
 const C_SKY_HOR_TWILIGHT = new THREE.Color('#c8789e');
 const C_SKY_TOP_NIGHT = new THREE.Color('#0b1430');
-const C_SKY_HOR_NIGHT = new THREE.Color('#1a2a58');
+const C_SKY_HOR_NIGHT = new THREE.Color('#2a4682'); // [ad-light] was #1a2a58: at the world's edge the dark sea no longer melts into the sky
 const C_FOG_DAY = new THREE.Color('#c3dff2');
+/** [gfxLight] wide-zoom day haze: a bluer, less white veil, so distance reads as colour rather than washout. */
+const C_FOG_DAY_WIDE = new THREE.Color('#a6c9ee');
+/** [gfxLight] The haze fades in between these zooms. A caller that gives no zoom gets one from a 780 px tall view. */
+const HAZE_REF_HALF_PX = 390;
+const HAZE_ZOOM_FULL = HAZE_REF_HALF_PX / (22 * PX_PER_UNIT);
+const HAZE_ZOOM_NONE = HAZE_REF_HALF_PX / (15 * PX_PER_UNIT);
+/** [gfxLight] cool skylight that fills the shadows against the amber golden-hour sun. */
+const C_HEMI_SKY_GOLD_FILL = new THREE.Color('#bcc6e8');
 const C_FOG_DAWN = new THREE.Color('#e2cbbd');
 const C_FOG_GOLD = new THREE.Color('#eab98e');
 const C_FOG_TWILIGHT = new THREE.Color('#6d557e');
@@ -58,6 +67,17 @@ const C_GRADE_HI_GOLD = new THREE.Color('#ffd8a6');
 const C_GRADE_HI_TWILIGHT = new THREE.Color('#f2b2cc');
 const C_GRADE_HI_NIGHT = new THREE.Color('#ffd9a0');
 const C_AMBIENT_NIGHT_HEX = '#2c4a80';
+/** [ad-light] Grade contrast at full night (cleanGrade on); by day it stays 0.12. */
+export const NIGHT_CONTRAST = 0.085;
+/**
+ * [ad-light] How strongly GTAO's occlusion is blended into the frame (was 1.0 all day). Contact shadows under eaves, at
+ * building feet and tree bases deepen by day; the blend returns to 1.0 as night falls so lit windows stay clean.
+ */
+export const AO_BLEND_DAY = 1.22;
+export function gtaoBlendFor(nightVis: number): number {
+  const n = Number.isFinite(nightVis) ? Math.min(1, Math.max(0, nightVis)) : 0;
+  return AO_BLEND_DAY + (1.0 - AO_BLEND_DAY) * n;
+}
 const C_SKY_WINTER_TOP = new THREE.Color('#7caad4');
 const C_SKY_WINTER_HOR = new THREE.Color('#cde0f0');
 const C_FOG_WINTER = new THREE.Color('#d2e2ee');
@@ -104,6 +124,8 @@ export interface EnvironmentLightingState {
     uNight: number;
     uGold: number;
     uDawn: number;
+    uMoonlit: number;
+    uDusk: number;
   };
   bloom: {
     enabled: boolean;
@@ -112,6 +134,8 @@ export interface EnvironmentLightingState {
     radius: number;
   };
   lampPoolVisFade: number;
+  /** [gfxLight] 0..1 wide-zoom day haze weight. */
+  hazeWide: number;
 }
 
 export interface EnvironmentLightingRaw {
@@ -150,6 +174,8 @@ export interface EnvironmentLightingRaw {
     uNight: number;
     uGold: number;
     uDawn: number;
+    uMoonlit: number;
+    uDusk: number;
   };
   bloom: {
     enabled: boolean;
@@ -158,6 +184,8 @@ export interface EnvironmentLightingRaw {
     radius: number;
   };
   lampPoolVisFade: number;
+  /** [gfxLight] 0..1 wide-zoom day haze weight. */
+  hazeWide: number;
 }
 
 export function createEnvironmentLightingRaw(): EnvironmentLightingRaw {
@@ -197,9 +225,12 @@ export function createEnvironmentLightingRaw(): EnvironmentLightingRaw {
       uNight: 0,
       uGold: 0,
       uDawn: 0,
+      uMoonlit: 0,
+      uDusk: 0,
     },
     bloom: { enabled: false, strength: 0, threshold: 1, radius: 0 },
     lampPoolVisFade: 0,
+    hazeWide: 0,
   };
 }
 
@@ -212,7 +243,8 @@ export function computeEnvironmentLightingInto(
   quality: Quality3D = 'high',
   rot = 0,
   halfH = 26,
-  viewYaw = 0
+  viewYaw = 0,
+  zoom = HAZE_REF_HALF_PX / (halfH * PX_PER_UNIT)
 ): EnvironmentLightingRaw {
   const safeDayTime = Number.isFinite(dayTime) ? dayTime : 0.35;
   const weights = computeDayPhaseWeights(safeDayTime);
@@ -257,6 +289,15 @@ export function computeEnvironmentLightingInto(
     .lerp(C_HEMI_GND_TWILIGHT, twilightW)
     .lerp(C_HEMI_GND_NIGHT, nightVis);
   out.hemiIntensity = THREE.MathUtils.lerp(0.46, quality === 'low' ? 0.44 : 0.38, nightVis) - goldenW * 0.05;
+  // [gfxLight] read at call time, like cleanGrade: the function stays pure per flag state.
+  const gfx = perfOn('gfxLight');
+  if (gfx) {
+    out.hemiSkyColor.lerp(C_HEMI_SKY_GOLD_FILL, goldenW * 0.65);
+    out.hemiIntensity += goldenW * 0.14;
+  }
+  // Wide zoom only (zoom about 0.77 down to 0.52), by day: gentle aerial perspective. Judged by zoom, not by view
+  // height, or a tall window would be hazy at ordinary zoom.
+  const hazeWide = gfx && quality !== 'low' ? (1 - THREE.MathUtils.smoothstep(zoom, HAZE_ZOOM_FULL, HAZE_ZOOM_NONE)) * (1 - nightVis) : 0;
 
   out.nightAmbientColor.copy(C_AMBIENT_NIGHT);
   out.nightAmbientIntensity = (quality === 'low' ? 0.34 : 0.28) * nightVis;
@@ -277,6 +318,7 @@ export function computeEnvironmentLightingInto(
     .lerp(C_SKY_HOR_NIGHT, nightVis);
   out.fogColor
     .copy(C_FOG_DAY)
+    .lerp(C_FOG_DAY_WIDE, hazeWide)
     .lerp(C_FOG_DAWN, dawnW)
     .lerp(C_FOG_GOLD, goldenW * 0.95)
     .lerp(C_FOG_TWILIGHT, twilightW)
@@ -305,7 +347,8 @@ export function computeEnvironmentLightingInto(
   const span = 1.732 * Math.max(halfH, 14);
   const clean = quality !== 'low' && perfOn('cleanGrade');
   out.fogNear = 400 - span * THREE.MathUtils.lerp(clean ? 0.12 : 0.35, 0.10, nightVis);
-  out.fogFar = 400 + span * THREE.MathUtils.lerp(clean ? 3.4 : 3.0, 5.0, nightVis);
+  const dayFar = THREE.MathUtils.lerp(clean ? 3.4 : 3.0, 2.7, hazeWide);
+  out.fogFar = 400 + span * THREE.MathUtils.lerp(dayFar, 5.0, nightVis);
 
   const g = out.grade;
   g.uShadowTint
@@ -324,7 +367,8 @@ export function computeEnvironmentLightingInto(
     .lerp(C_GRADE_HI_TWILIGHT, twilightW)
     .lerp(C_GRADE_HI_NIGHT, nightVis);
   g.uSat = THREE.MathUtils.lerp(0.10, 0.05, nightVis);
-  g.uContrast = clean ? 0.12 : 0.08;
+  // [ad-light] Contrast eases off at night (0.12 -> 0.085): the pivot at 0.5 crushed every dim pixel (forest, meadow, sea) towards black.
+  g.uContrast = THREE.MathUtils.lerp(clean ? 0.12 : 0.08, clean ? NIGHT_CONTRAST : NIGHT_CONTRAST - 0.02, nightVis);
   g.uShadowAmt = THREE.MathUtils.lerp(0.09, 0.12, nightVis) + goldenW * 0.02;
   g.uHighAmt = THREE.MathUtils.lerp(0.04, 0.06, nightVis) + goldenW * 0.085 + dawnW * 0.05;
   g.uVignette = THREE.MathUtils.lerp(clean ? 0.09 : 0.16, clean ? 0.17 : 0.20, nightVis);
@@ -332,6 +376,9 @@ export function computeEnvironmentLightingInto(
   g.uNight = nightVis;
   g.uGold = goldenW;
   g.uDawn = dawnW;
+  g.uMoonlit = gfx ? nightVis : 0;
+  g.uDusk = gfx ? goldenW : 0;
+  out.hazeWide = hazeWide;
 
   const bloomActive = quality !== 'low';
   const bloomStrength = bloomActive ? 0.55 * THREE.MathUtils.smoothstep(nf, 0.02, 0.95) : 0;
@@ -392,9 +439,12 @@ export function environmentLightingToState(raw: EnvironmentLightingRaw): Environ
       uNight: g.uNight,
       uGold: g.uGold,
       uDawn: g.uDawn,
+      uMoonlit: g.uMoonlit,
+      uDusk: g.uDusk,
     },
     bloom: { ...raw.bloom },
     lampPoolVisFade: raw.lampPoolVisFade,
+    hazeWide: raw.hazeWide,
   };
 }
 
@@ -406,9 +456,10 @@ export function computeEnvironmentLighting(
   quality: Quality3D = 'high',
   rot = 0,
   halfH = 26,
-  viewYaw = 0
+  viewYaw = 0,
+  zoom?: number
 ): EnvironmentLightingState {
-  return environmentLightingToState(computeEnvironmentLightingInto(_envScratch, dayTime, season, quality, rot, halfH, viewYaw));
+  return environmentLightingToState(computeEnvironmentLightingInto(_envScratch, dayTime, season, quality, rot, halfH, viewYaw, zoom));
 }
 
 export function linToSrgb(x: number): number {

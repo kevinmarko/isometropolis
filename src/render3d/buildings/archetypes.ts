@@ -23,7 +23,6 @@ import {
   beacon,
   container,
   detail,
-  farOnly,
   stripedAwning,
   hash01,
   jitteredCore,
@@ -39,6 +38,7 @@ import {
   roofClutter,
   rowYs,
   shade,
+  terracottaRoof,
   tintCol,
   waterTank,
   weatherCol,
@@ -1422,7 +1422,9 @@ export function buildMixedUse(lot: Lot): void {
   const seed = lot.tx * 127 + lot.ty * 3;
   const rk = r(1915);
   const roofKind = oldTown ? 'hip' : rk < 0.35 ? 'mansard' : rk < 0.65 ? 'hip' : 'deck';
-  const roofTile = wc(oldTown ? pick(P.oldTownRoof, r(1916)) : pick(P.roofTiles, r(1916)));
+  // old town: a street of shop-houses was one hip roof in one orange; now hip / clipped gable / gable and a tone each
+  const oldKind: 'hip' | 'clipped_gable' | 'gable' = r(1920) < 0.5 ? 'hip' : r(1920) < 0.78 ? 'clipped_gable' : 'gable';
+  const roofTile = wc(oldTown ? terracottaRoof(lot, 1916) : pick(P.roofTiles, r(1916)));
   const topY = windowedBlock(f, u0, v0, u1, v1, 0.008, floors, {
     wall, trim, roof: wc(P.flatRoof[0]), bayW: 0.12, lit, boarded,
     shop: true, shopUnits: !oldTown, awning: oldTown ? null : wc(pick(AWNINGS_X, r(1917))), awningSides: !oldTown && corner >= 0 ? [corner] : [],
@@ -1451,8 +1453,8 @@ export function buildMixedUse(lot: Lot): void {
       mansardDeckFill(f, u0 + 0.004, v0 + 0.004, u1 - 0.004, v1 - 0.004, deckY, seed + 77, lot.era, reserve);
     }
   } else if (roofKind === 'hip') {
-    pitchedRoof(f, u0, v0, u1, v1, topY, oldTown ? 0.1 : 0.12, roofTile, {
-      kind: 'hip', overhang: oldTown ? 0.03 : 0.02, trim, dormers: oldTown ? 0 : 2, lit, seed, chimney: { u: u0 + 0.08, v: v0 + 0.08, col: wc(P.bricks[0]) },
+    pitchedRoof(f, u0, v0, u1, v1, topY, oldTown ? 0.09 + r(1921) * 0.04 : 0.12, roofTile, {
+      kind: oldTown ? oldKind : 'hip', overhang: oldTown ? 0.03 : 0.02, trim, gableWall: wall, dormers: oldTown ? 0 : 2, lit, seed, chimney: { u: u0 + 0.08, v: v0 + 0.08, col: wc(P.bricks[0]) },
     });
   } else if (!boarded) {
     roofDeck(f, u0 + 0.03, v0 + 0.03, u1 - 0.03, v1 - 0.03, topY, seed, { lit, boarded });
@@ -1932,7 +1934,6 @@ export function buildFinOffice(lot: Lot): void {
         const tu = nv, tv = -nu;
         const pu = cu + nu * 0.0095 + tu * c, pv = cv + nv * 0.0095 + tv * c;
         detail(f, () => f.box(s, pu, y1, pv, nu !== 0 ? 0.018 : 0.008, H - gH - 0.004, nu !== 0 ? 0.008 : 0.018, fin, { top: shade(fin, 1.08) }));
-        farOnly(f, () => f.face(s, cu, cv, nu, nv, c - 0.004, c + 0.004, y1, top - 0.004, fin, 0, 0.0185));
       }
     }
   }

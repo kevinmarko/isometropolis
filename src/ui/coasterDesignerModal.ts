@@ -8,6 +8,8 @@
  * and track-integrated scenery envelopes — previewed in real time on an interactive
  * rotatable 3D-projected Canvas turntable with live animated twin trains and engineering
  * telemetry, then applied straight onto existing city coasters or stamped anywhere on the map.
+ * The same preview can be ridden from the front seat (coasterRideCam.ts), and designs can be kept
+ * on the Saved Coasters shelf (coasterLibrary.ts).
  */
 import type { WorldState } from '../sim/engine.ts';
 import type {
@@ -23,9 +25,22 @@ import {
   DEFAULT_CUSTOM_COASTER,
   compileCustomCoasterSpec,
   computeCoasterTelemetry,
+  customCoasterCacheKey,
   normalizeCustomCoasterDesign,
   type CoasterTrackSpec,
 } from '../render3d/buildings/ridePaths.ts';
+import { browserStorage } from './blueprintPanel.ts';
+import { CoasterLibrary, type SavedCoaster } from './coasterLibrary.ts';
+import {
+  DEFAULT_ORBIT,
+  nameAfterArchetypeSwitch,
+  orbitByDrag,
+  orbitByKey,
+  previewBackingSize,
+  PREVIEW_WIDTH,
+  type OrbitView,
+} from './coasterPreviewCamera.ts';
+import { advanceRide, buildRideRail, drawRideView, sampleRideRail, type RideRail } from './coasterRideCam.ts';
 
 export interface CoasterDesignerHost {
   getState: () => WorldState;
@@ -34,7 +49,29 @@ export interface CoasterDesignerHost {
   playClick: () => void;
   playSuccess: () => void;
   playAlert: () => void;
+  /** The Saved Coasters shelf; kept in this browser's storage unless the host brings its own. */
+  library?: CoasterLibrary;
 }
+
+/** How often the speed and G readouts change, so the figures can be read. */
+const READOUT_SEC = 0.12;
+/** A second press on Delete sooner than this is a double-click, not a decision (as for clearing a draft plan). */
+const DELETE_CONFIRM_MIN_GAP_MS = 350;
+
+/** Holding Enter would press a button over and over; only the first press counts. */
+const ignoreHeldEnter = (button: HTMLElement): void => {
+  button.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.repeat) e.preventDefault();
+  });
+};
+
+const reducedMotion = (): boolean => {
+  try {
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  } catch {
+    return false;
+  }
+};
 
 const TRACK_SWATCHES = ['#d9382e', '#1888c8', '#b85c2c', '#d9721e', '#1f9e6c', '#8838c8', '#e0428a', '#f2b82e'];
 const SUPPORT_SWATCHES = ['#e6dfd3', '#efe6d5', '#dce4ec', '#46586e', '#2d3748', '#8c6038'];
@@ -56,14 +93,39 @@ export class CoasterDesignerModal {
   private readonly trackColorInput: HTMLInputElement | null;
   private readonly supportColorInput: HTMLInputElement | null;
   private readonly trainColorInput: HTMLInputElement | null;
+  private readonly rideBtn: HTMLButtonElement | null;
+  private readonly pauseBtn: HTMLButtonElement | null;
+  private readonly restartBtn: HTMLButtonElement | null;
+  private readonly readoutEl: HTMLElement | null;
+  private readonly mphEl: HTMLElement | null;
+  private readonly gEl: HTMLElement | null;
+  private readonly saveBtn: HTMLButtonElement | null;
+  private readonly shelfEl: HTMLElement | null;
+  private readonly shelfNoteEl: HTMLElement | null;
+  /** The price (or the reason it is locked), beside Place Coaster. */
+  private priceEl: HTMLElement | null = null;
+  private placeTitle = '';
 
   private design: CustomCoasterDesign = { ...DEFAULT_CUSTOM_COASTER };
   private targetCoord: Coord | null = null;
   private previewNight = false;
-  private yaw = 0.62;
+  private view: OrbitView = { ...DEFAULT_ORBIT };
   private autoOrbit = true;
-  private dragging = false;
+  /** The pointer turning the preview, or null: a second finger is ignored until it lifts. */
+  private dragPointer: number | null = null;
   private lastDragX = 0;
+  private lastDragY = 0;
+  private readonly library: CoasterLibrary;
+  /** The saved coaster whose Delete button has been pressed once, or whose name is being typed. */
+  private armedDelete: string | null = null;
+  private armedAtMs = 0;
+  private renaming: string | null = null;
+  private riding = false;
+  private ridePaused = false;
+  private rideS = 0;
+  private rail: RideRail | null = null;
+  private railKey = '';
+  private readoutAge = 0;
   private rafId: number | null = null;
   private lastFrameMs = 0;
   private simTimeSec = 0;
@@ -84,8 +146,44 @@ export class CoasterDesignerModal {
     this.trackColorInput = document.getElementById('cd-track-color') as HTMLInputElement | null;
     this.supportColorInput = document.getElementById('cd-support-color') as HTMLInputElement | null;
     this.trainColorInput = document.getElementById('cd-train-color') as HTMLInputElement | null;
+    this.rideBtn = document.getElementById('cd-ride-btn') as HTMLButtonElement | null;
+    this.pauseBtn = document.getElementById('cd-ride-pause') as HTMLButtonElement | null;
+    this.restartBtn = document.getElementById('cd-ride-restart') as HTMLButtonElement | null;
+    this.readoutEl = document.getElementById('cd-ride-readout');
+    this.mphEl = document.getElementById('cd-ride-mph');
+    this.gEl = document.getElementById('cd-ride-g');
+    this.saveBtn = document.getElementById('cd-save-btn') as HTMLButtonElement | null;
+    this.shelfEl = document.getElementById('cd-shelf');
+    this.shelfNoteEl = document.getElementById('cd-shelf-note');
 
+    if (this.placeBtn?.parentElement) {
+      this.priceEl = document.createElement('span');
+      this.priceEl.id = 'cd-price';
+      this.priceEl.className = 'insp-k';
+      this.placeBtn.parentElement.insertBefore(this.priceEl, this.placeBtn);
+      this.placeTitle = this.placeBtn.title;
+    }
+
+    this.library = host.library ?? new CoasterLibrary(browserStorage());
     this.bindEvents();
+  }
+
+  /** Keeps the price line and the Place button in step with the city, which keeps earning while the dialog is open. */
+  private syncPrice(): void {
+    if (!this.priceEl || !this.placeBtn) return;
+    const q = this.host.getState().customCoasterQuote();
+    let text: string;
+    if (q.lockedReason) {
+      text = `🔒 ${q.lockedReason}`;
+    } else if (q.woodCost + q.stoneCost + q.goldCost === 0) {
+      text = 'Free to place';
+    } else {
+      text = `Costs ${q.woodCost}🪵 ${q.stoneCost}🪨 ${q.goldCost}🪙${q.affordable ? '' : ' · not enough in your stores yet'}`;
+    }
+    if (this.priceEl.textContent === text) return;
+    this.priceEl.textContent = text;
+    this.placeBtn.disabled = q.lockedReason !== null;
+    this.placeBtn.title = q.lockedReason ?? this.placeTitle;
   }
 
   public open(targetCoord?: Coord | null, initialDesign?: Partial<CustomCoasterDesign> | null): void {
@@ -110,6 +208,12 @@ export class CoasterDesignerModal {
     if (mini?.gridCode && !this.design.gridCode) {
       this.design.gridCode = mini.gridCode;
     }
+    this.autoOrbit = !reducedMotion();
+    this.setRiding(false);
+    this.library.load();
+    this.armedDelete = null;
+    this.renaming = null;
+    this.renderShelf();
 
     if (this.updateBtn) {
       this.updateBtn.hidden = !this.targetCoord;
@@ -117,7 +221,7 @@ export class CoasterDesignerModal {
     this.syncControls();
     this.setStatus(
       this.targetCoord
-        ? `Editing 3D Roller Coaster at (${this.targetCoord.x}, ${this.targetCoord.y}) — drag preview to orbit.`
+        ? `Editing 3D Roller Coaster at (${this.targetCoord.x}, ${this.targetCoord.y}). Drag the preview to turn and tilt it.`
         : 'Customize your 3D Roller Coaster archetype, layout & lighting, then click Place Coaster on Map!'
     );
 
@@ -151,14 +255,7 @@ export class CoasterDesignerModal {
           trainAccentHex: aDef.defaultTrainAccentHex,
           lightingMode: aDef.defaultLighting,
           hasTunnel: arch === 'dive_drop' ? true : this.design.hasTunnel,
-          name:
-            arch === 'wooden_cyclone'
-              ? 'Boardwalk Cyclone'
-              : arch === 'lsm_launch'
-                ? 'Strata Launch Spire'
-                : arch === 'dive_drop'
-                  ? 'Abyss Vertical Dive'
-                  : 'Cyclone Hyper',
+          name: nameAfterArchetypeSwitch(this.design.name, this.design.archetype, arch),
         });
         this.syncControls();
         this.setStatus(`Switched archetype to ${aDef.label} — ${aDef.subtitle}.`);
@@ -262,29 +359,74 @@ export class CoasterDesignerModal {
       this.host.playClick();
     });
 
-    // Interactive orbit drag on 3D preview canvas
+    // The preview: drag or arrow keys to turn and tilt; on the ride, Space pauses and R restarts.
     if (this.canvas) {
       this.canvas.addEventListener('pointerdown', (e) => {
-        this.dragging = true;
+        if (this.riding || e.button !== 0 || this.dragPointer !== null) return;
+        this.dragPointer = e.pointerId;
         this.autoOrbit = false;
         this.lastDragX = e.clientX;
+        this.lastDragY = e.clientY;
         this.canvas?.setPointerCapture(e.pointerId);
       });
       this.canvas.addEventListener('pointermove', (e) => {
-        if (!this.dragging) return;
-        const dx = e.clientX - this.lastDragX;
+        if (e.pointerId !== this.dragPointer) return;
+        this.view = orbitByDrag(this.view, e.clientX - this.lastDragX, e.clientY - this.lastDragY);
         this.lastDragX = e.clientX;
-        this.yaw += dx * 0.012;
+        this.lastDragY = e.clientY;
       });
-      const stopDrag = () => {
-        this.dragging = false;
+      const stopDrag = (e: PointerEvent) => {
+        if (e.pointerId === this.dragPointer) this.dragPointer = null;
       };
       this.canvas.addEventListener('pointerup', stopDrag);
       this.canvas.addEventListener('pointercancel', stopDrag);
+      this.canvas.addEventListener('lostpointercapture', stopDrag);
       this.canvas.addEventListener('dblclick', () => {
-        this.autoOrbit = !this.autoOrbit;
+        if (!this.riding) this.autoOrbit = !this.autoOrbit;
+      });
+      this.canvas.addEventListener('keydown', (e) => {
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        const space = e.key === ' ';
+        if (this.riding) {
+          if (space) this.setRidePaused(!this.ridePaused);
+          else if (e.key.toLowerCase() === 'r') this.restartRide();
+          else return;
+        } else {
+          const next = orbitByKey(this.view, e.key);
+          if (space) this.autoOrbit = !this.autoOrbit;
+          else if (next) {
+            this.view = next;
+            this.autoOrbit = false;
+          } else return;
+        }
+        e.preventDefault();
       });
     }
+
+    this.rideBtn?.addEventListener('click', () => {
+      this.setRiding(!this.riding);
+      this.host.playClick();
+    });
+    this.pauseBtn?.addEventListener('click', () => {
+      this.setRidePaused(!this.ridePaused);
+      this.host.playClick();
+    });
+    this.restartBtn?.addEventListener('click', () => {
+      this.restartRide();
+      this.host.playClick();
+    });
+    // The readout takes the pointer for its tooltip; pressing it must leave the keys with the view.
+    this.readoutEl?.addEventListener('mousedown', (e) => e.preventDefault());
+    // Focus lands here after a delete, so a held Enter must not go on to save the current design again.
+    if (this.saveBtn) ignoreHeldEnter(this.saveBtn);
+    this.saveBtn?.addEventListener('click', () => {
+      const res = this.library.add(normalizeCustomCoasterDesign(this.design));
+      this.armedDelete = null;
+      this.renderShelf();
+      this.setStatus(res.message);
+      if (res.ok) this.host.playSuccess();
+      else this.host.playAlert();
+    });
 
     // Update existing city coaster button
     this.updateBtn?.addEventListener('click', () => {
@@ -302,6 +444,12 @@ export class CoasterDesignerModal {
 
     // Place new custom 4x4 coaster on map button
     this.placeBtn?.addEventListener('click', () => {
+      const locked = this.host.getState().customCoasterQuote().lockedReason;
+      if (locked) {
+        this.setStatus(locked);
+        this.host.playAlert();
+        return;
+      }
       const clean = normalizeCustomCoasterDesign(this.design);
       this.host.playClick();
       this.close();
@@ -332,6 +480,7 @@ export class CoasterDesignerModal {
 
   private syncControls(): void {
     if (!this.dialog) return;
+    this.syncPrice();
     const d = this.design;
     if (this.nameInput && document.activeElement !== this.nameInput) {
       this.nameInput.value = d.name;
@@ -374,6 +523,8 @@ export class CoasterDesignerModal {
       this.dayNightBtn.textContent = this.previewNight ? '🌙 Night View' : '☀️ Day View';
     }
 
+    if (this.riding) this.updateReadout();
+
     // Live Engineering Telemetry
     const spec = compileCustomCoasterSpec(d, 1.0);
     const tel = computeCoasterTelemetry(spec, d);
@@ -392,6 +543,180 @@ export class CoasterDesignerModal {
     }
   }
 
+  private setRiding(on: boolean): void {
+    this.riding = on;
+    this.dragPointer = null;
+    // With reduced motion asked for, the ride waits for Play.
+    this.ridePaused = on && reducedMotion();
+    this.rideS = 0;
+    if (this.rideBtn) {
+      this.rideBtn.textContent = on ? '🔭 Overview' : '🎢 Ride Cam';
+      this.rideBtn.setAttribute('aria-pressed', String(on));
+    }
+    for (const el of [this.pauseBtn, this.restartBtn, this.readoutEl]) {
+      if (el) el.hidden = !on;
+    }
+    this.canvas?.setAttribute(
+      'aria-label',
+      on
+        ? 'Front seat view of your coaster. Space pauses and plays, R starts the lap again.'
+        : '3D preview of your coaster. Drag to turn and tilt it, or use the arrow keys. Space starts and stops the spin.'
+    );
+    this.setRidePaused(this.ridePaused);
+    if (on) {
+      this.setStatus(this.ridePaused ? 'You are in the front seat. Press Play to start the ride.' : 'You are in the front seat. Hold on!');
+      this.updateReadout();
+      // Left on the Ride Cam button, Space would end the ride and R would do nothing.
+      this.canvas?.focus();
+    }
+  }
+
+  private setRidePaused(paused: boolean): void {
+    this.ridePaused = paused;
+    if (this.pauseBtn) this.pauseBtn.textContent = paused ? '▶️ Play' : '⏸️ Pause';
+    if (this.riding) this.updateReadout();
+  }
+
+  private restartRide(): void {
+    this.rideS = 0;
+    this.updateReadout();
+  }
+
+  /** The track under the rider, rebuilt when the design's shape changes and keeping their place on the lap. */
+  private rideRail(): RideRail {
+    const key = customCoasterCacheKey(this.design, 1);
+    if (!this.rail || key !== this.railKey) {
+      const along = this.rail ? this.rideS / this.rail.spec.totalLength : 0;
+      this.rail = buildRideRail(compileCustomCoasterSpec(this.design, 1));
+      this.railKey = key;
+      this.rideS = along * this.rail.spec.totalLength;
+    }
+    return this.rail;
+  }
+
+  private updateReadout(): void {
+    this.readoutAge = 0;
+    const at = sampleRideRail(this.rideRail(), this.rideS);
+    if (this.mphEl) this.mphEl.textContent = String(Math.round(at.mph));
+    if (this.gEl) this.gEl.textContent = at.gForce.toFixed(1);
+  }
+
+  private stepRide(dt: number): void {
+    if (this.ridePaused) return;
+    this.rideS = advanceRide(this.rideRail(), this.rideS, dt);
+    this.readoutAge += dt;
+    if (this.readoutAge >= READOUT_SEC) this.updateReadout();
+  }
+
+  private renderShelf(focus?: { id: string; action: string } | 'save'): void {
+    const el = this.shelfEl;
+    if (this.shelfNoteEl) {
+      const note =
+        this.library.readOnlyReason ||
+        this.library.loadNotice ||
+        (this.library.list().length ? '' : 'Nothing saved yet. Save a design to use it in any city.');
+      this.shelfNoteEl.textContent = note;
+      this.shelfNoteEl.hidden = !note;
+    }
+    if (!el) return;
+    el.replaceChildren(...[...this.library.list()].reverse().map((saved) => this.shelfRow(saved)));
+    if (focus === 'save') this.saveBtn?.focus();
+    else if (focus) {
+      // Matched on the dataset, not by selector: a stored id can hold any character.
+      [...el.querySelectorAll<HTMLElement>('[data-shelf-action]')]
+        .find((b) => b.dataset.shelfId === focus.id && b.dataset.shelfAction === focus.action)
+        ?.focus();
+    }
+  }
+
+  private shelfRow(saved: SavedCoaster): HTMLElement {
+    const row = document.createElement('li');
+    row.className = 'cd-shelf-row';
+    const button = (action: string, label: string, title: string, onClick: () => void): HTMLButtonElement => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'mini-btn';
+      b.textContent = label;
+      b.title = title;
+      b.setAttribute('aria-label', `${title}: ${saved.name}`);
+      b.dataset.shelfId = saved.id;
+      b.dataset.shelfAction = action;
+      ignoreHeldEnter(b);
+      b.addEventListener('click', onClick);
+      return b;
+    };
+
+    if (this.renaming === saved.id) {
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.maxLength = 28;
+      input.value = saved.name;
+      input.setAttribute('aria-label', `New name for ${saved.name}`);
+      input.dataset.shelfId = saved.id;
+      input.dataset.shelfAction = 'name';
+      const finish = (keep: boolean) => {
+        if (keep && !this.library.rename(saved.id, input.value)) {
+          this.setStatus(this.library.readOnlyReason || 'Not renamed. Type a name first; if it has one, the browser would not store it.');
+          this.host.playAlert();
+          return;
+        }
+        this.renaming = null;
+        this.renderShelf({ id: saved.id, action: 'rename' });
+      };
+      input.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' && e.key !== 'Escape') return;
+        // Escape here gives up the new name; it must not close the whole designer.
+        e.preventDefault();
+        e.stopPropagation();
+        finish(e.key === 'Enter');
+      });
+      row.append(input, button('keep', 'Keep', 'Keep the new name', () => finish(true)));
+      return row;
+    }
+
+    const name = document.createElement('span');
+    name.className = 'cd-shelf-name';
+    name.textContent = saved.name;
+    name.title = `${CUSTOM_COASTER_ARCHETYPES[saved.design.archetype].label} · ${CUSTOM_COASTER_PRESETS[saved.design.preset].label}`;
+    const armed = this.armedDelete === saved.id;
+    row.append(
+      name,
+      button('load', 'Load', 'Load into the designer', () => {
+        this.design = { ...saved.design };
+        this.armedDelete = null;
+        this.rideS = 0;
+        this.syncControls();
+        this.renderShelf({ id: saved.id, action: 'load' });
+        this.setStatus(`Loaded "${saved.name}" from your shelf.`);
+        this.host.playClick();
+      }),
+      button('rename', 'Rename', 'Rename', () => {
+        this.renaming = saved.id;
+        this.armedDelete = null;
+        this.renderShelf({ id: saved.id, action: 'name' });
+        this.host.playClick();
+      }),
+      button('delete', armed ? 'Delete?' : '🗑️', armed ? 'Press again to delete for good' : 'Delete', () => {
+        if (this.armedDelete !== saved.id) {
+          this.armedDelete = saved.id;
+          this.armedAtMs = performance.now();
+          this.renderShelf({ id: saved.id, action: 'delete' });
+          this.setStatus(`Press Delete again to remove "${saved.name}" from your shelf for good.`);
+          this.host.playClick();
+          return;
+        }
+        if (performance.now() - this.armedAtMs < DELETE_CONFIRM_MIN_GAP_MS) return;
+        this.armedDelete = null;
+        const gone = this.library.remove(saved.id);
+        this.renderShelf('save');
+        this.setStatus(gone ? `Removed "${saved.name}" from your shelf.` : this.library.readOnlyReason || 'Not removed: the browser would not store the change.');
+        if (gone) this.host.playClick();
+        else this.host.playAlert();
+      })
+    );
+    return row;
+  }
+
   private setStatus(msg: string): void {
     if (this.statusEl) this.statusEl.textContent = msg;
   }
@@ -403,10 +728,13 @@ export class CoasterDesignerModal {
       const dt = Math.min(0.05, Math.max(0.001, (now - this.lastFrameMs) / 1000));
       this.lastFrameMs = now;
       this.simTimeSec += dt;
-      if (this.autoOrbit && !this.dragging) {
-        this.yaw += dt * 0.28;
+      if (this.riding) {
+        this.stepRide(dt);
+      } else if (this.autoOrbit && this.dragPointer === null) {
+        this.view = { ...this.view, yaw: this.view.yaw + dt * 0.28 };
       }
       this.renderPreview();
+      this.syncPrice();
       if (this.dialog?.open) {
         this.rafId = requestAnimationFrame(tick);
       } else {
@@ -427,11 +755,22 @@ export class CoasterDesignerModal {
     const ctx = this.ctx;
     const canvas = this.canvas;
     if (!ctx || !canvas) return;
-    const w = canvas.width;
-    const h = canvas.height;
+    // Draw at the screen's own density, so the preview is sharp on phones and high-resolution displays.
+    const size = previewBackingSize(canvas.clientWidth, canvas.clientHeight, window.devicePixelRatio);
+    if (canvas.width !== size.width || canvas.height !== size.height) {
+      canvas.width = size.width;
+      canvas.height = size.height;
+    }
+    ctx.setTransform(size.scale, 0, 0, size.scale, 0, 0);
+    const w = PREVIEW_WIDTH;
+    const h = size.height / size.scale;
     const d = this.design;
-    const spec: CoasterTrackSpec = compileCustomCoasterSpec(d, 1.0);
     const night = this.previewNight;
+    if (this.riding) {
+      drawRideView(ctx, this.rideRail(), this.rideS, { design: d, night, width: w, height: h });
+      return;
+    }
+    const spec: CoasterTrackSpec = compileCustomCoasterSpec(d, 1.0);
 
     // Sky backdrop gradient
     const sky = ctx.createLinearGradient(0, 0, 0, h);
@@ -448,14 +787,15 @@ export class CoasterDesignerModal {
     ctx.fillRect(0, 0, w, h);
 
     // Isometric perspective projection centered on the 4x4 coaster lot
-    const cy = Math.cos(this.yaw);
-    const sy = Math.sin(this.yaw);
-    const pitch = 0.56;
+    const cy = Math.cos(this.view.yaw);
+    const sy = Math.sin(this.view.yaw);
+    const { pitch } = this.view;
     const cp = Math.cos(pitch);
     const sp = Math.sin(pitch);
-    const scale = Math.min(w, h) * 0.255;
+    // Looking further down spreads the lot over more of the canvas, so the view draws back a little.
+    const scale = Math.min(w, h) * 0.255 * (1 - 0.3 * Math.max(0, pitch - DEFAULT_ORBIT.pitch));
     const ox = w * 0.5;
-    const oy = h * 0.69;
+    const oy = h * 0.52 + 0.75 * cp * scale;
 
     const proj = (u: number, y: number, v: number): { x: number; y: number; depth: number } => {
       const rx = u * cy - v * sy;
@@ -680,7 +1020,7 @@ export class CoasterDesignerModal {
     ctx.fillStyle = night ? 'rgba(241, 245, 249, 0.82)' : 'rgba(15, 23, 42, 0.72)';
     ctx.font = '600 11px system-ui, sans-serif';
     ctx.fillText(
-      `${d.name} · ${CUSTOM_COASTER_ARCHETYPES[d.archetype].label} · Drag to Orbit`,
+      `${d.name} · ${CUSTOM_COASTER_ARCHETYPES[d.archetype].label} · Drag or use arrow keys`,
       12,
       h - 10
     );

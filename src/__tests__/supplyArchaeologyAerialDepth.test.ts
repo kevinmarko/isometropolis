@@ -30,7 +30,15 @@ describe('Wave 3 Pillar 6: Spatial Supply Chains, Active Archaeology & Aerial Tr
     w.tiles[20][51].structure = 'road';
     w.tiles[20][51].buildProgress = 100;
 
-    const owned = [farm, w.tiles[20][11], mill, w.tiles[20][51]];
+    // One street past all of them: goods only travel where freight can go
+    const street = w.tiles[21].slice(10, 52);
+    for (const t of street) {
+      t.ownerCivId = civ.id;
+      t.structure = 'road';
+      t.buildProgress = 100;
+    }
+
+    const owned = [farm, w.tiles[20][11], mill, w.tiles[20][51], ...street];
     const noHub = evaluateBusinessEcosystem(w.tiles, civ, owned).report;
     expect(noHub.outOfReachCount).toBeGreaterThanOrEqual(1);
     expect(noHub.hubRelayedCount).toBe(0);

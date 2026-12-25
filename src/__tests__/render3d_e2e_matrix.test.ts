@@ -178,6 +178,8 @@ const STRUCTURE_EXHAUSTIVE: Record<StructureType, true> = {
   neon_casino: true,
   pool_hall: true,
   card_room: true,
+  gay_bar: true,
+  naturist_camp: true,
   arena: true,
   art_museum: true,
   natural_history_museum: true,
@@ -258,6 +260,28 @@ const STRUCTURE_EXHAUSTIVE: Record<StructureType, true> = {
   crematorium: true,
   homeless_shelter: true,
   mayors_statue: true,
+  neighborhood_clinic: true,
+  medical_research_center: true,
+  emergency_ops_center: true,
+  fire_aviation_base: true,
+  police_hq: true,
+  ski_resort: true,
+  thermal_spa: true,
+  hilltop_observatory: true,
+  broadcast_tower: true,
+  embassy: true,
+  convention_center: true,
+  vineyard: true,
+  orchard: true,
+  fishery_cannery: true,
+  vertical_farm: true,
+  desalination_plant: true,
+  tidal_surge_barrier: true,
+  fusion_reactor: true,
+  cinema: true,
+  aquatics_center: true,
+  public_bathhouse: true,
+  botanical_conservatory: true,
   sovereign_monument: true,
   fishing_wharf: true,
   cannery: true,
@@ -802,9 +826,9 @@ beforeAll(() => {
 // ---------------------------------------------------------------------------
 
 describe('Tier 1 — StructureType × 186 Exhaustive 3D Partition & Multi-Tile Ownership', () => {
-  it('enforces exact 196 StructureType values and emits 0 non-terrain verts for "none"', () => {
-    expect(ALL_STRUCTURES).toHaveLength(196); // +1 [feat-hydro-dam] (hydro_dam)
-    expect(NON_NONE_STRUCTURES).toHaveLength(195);
+  it('enforces exact 220 StructureType values and emits 0 non-terrain verts for "none"', () => {
+    expect(ALL_STRUCTURES).toHaveLength(220); // +24 [origin/main] +5 [roadmap]
+    expect(NON_NONE_STRUCTURES).toHaveLength(219);
 
     const world = createIsolatedWorld();
     clearMap(world, 'sand', 1);

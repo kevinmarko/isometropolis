@@ -107,7 +107,7 @@ const TEMPERATE_VEG: ClimateVegetationPalette = {
   pine: [rgb('#25623a'), rgb('#1f5434'), rgb('#2e7242')],
   pineDark: rgb('#1d4a2e'),
   standDeep: rgb('#24672f'),
-  standYoung: rgb('#9cc84a'),
+  standYoung: rgb('#90c045'),
   pineStand: rgb('#1b4a35'),
   palmFrond: [rgb('#4ea942'), rgb('#66bc4a')],
   coniferBias: 0,

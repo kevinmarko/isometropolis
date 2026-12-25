@@ -43,9 +43,11 @@ import {
   getWaterParkSpec,
   normalizeCustomCoasterDesign,
 } from './ridePaths.ts';
+import { buildNaturistCamp } from './catalog/prideVenues.ts';
 
 export type ParkAttractionStructureType =
   | 'campsite'
+  | 'naturist_camp'
   | 'beach_resort'
   | 'zoo'
   | 'theme_park_gate'
@@ -2354,6 +2356,7 @@ function buildThemePlaza(lot: Lot): void {
 
 export const PARK_ATTRACTION_BUILDERS: Record<ParkAttractionStructureType, (lot: Lot) => void> = {
   campsite: buildCampsite,
+  naturist_camp: buildNaturistCamp,
   beach_resort: buildBeachResort,
   zoo: buildZoo,
   theme_park_gate: buildThemeParkGate,

@@ -6,13 +6,24 @@ import type {
   RegionalBidKind,
   RegionalCompetitionProfile,
   Tile,
+  TradeRoute,
   WorldContext,
 } from '../types.ts';
 import type { CitySystemsReport } from './citySystems.ts';
+import {
+  CLIMATE_ACCORD,
+  brokePromiseLately,
+  carryClimateFields,
+  leavingBreaksPromise,
+  pledgeStatus,
+  realmNetCarbon,
+  sanitizeClimateFields,
+} from './climatePledge.ts';
 import { upsertCharterBuff } from './factions.ts';
 import { applyFlatTaxRate } from './macroFinance.ts';
 import { eraWeight } from './constants.ts';
 import { stepRegionalMegaprojectTick } from './regionalMegaprojects.ts';
+import { countCivStructureCached } from './structureCensus.ts';
 
 function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
@@ -106,7 +117,7 @@ export function cloneDiplomacyStandings(
   const out: Record<number, BilateralStanding> = {};
   for (const [k, v] of Object.entries(rec)) {
     if (!v) continue;
-    const cloned: BilateralStanding = { ...v };
+    const cloned: BilateralStanding = sanitizeClimateFields(v);
     if (typeof v.sanctionActive === 'boolean') {
       cloned.sanctionActive = v.sanctionActive;
     }
@@ -124,6 +135,15 @@ export function cloneDiplomacyStandings(
     }
     if (typeof v.climateAccordCooldown === 'number' && Number.isFinite(v.climateAccordCooldown)) {
       cloned.climateAccordCooldown = Math.max(0, Math.floor(v.climateAccordCooldown));
+    }
+    if (typeof v.playerEmbargoActive === 'boolean') {
+      cloned.playerEmbargoActive = v.playerEmbargoActive;
+    }
+    if (typeof v.tourismRivalryActive === 'boolean') {
+      cloned.tourismRivalryActive = v.tourismRivalryActive;
+    }
+    if (typeof v.tourismCampaignTicks === 'number' && Number.isFinite(v.tourismCampaignTicks)) {
+      cloned.tourismCampaignTicks = Math.max(0, Math.floor(v.tourismCampaignTicks));
     }
     out[Number(k)] = cloned;
   }
@@ -146,14 +166,19 @@ export function adjustBilateralTrust(
   const nextTrustAB = clamp(Math.round(curAB.trust + delta), 0, 100);
   const nextTrustBA = clamp(Math.round(curBA.trust + delta), 0, 100);
 
-  const embargoCleared = nextTrustAB >= 40 && delta > 0 ? false : curAB.embargoActive;
+  const embargoCleared = nextTrustAB >= 40 && delta > 0;
+  const clearEmbargoAB = embargoCleared ? false : curAB.embargoActive;
+  const clearPlayerEmbargoAB = embargoCleared ? false : curAB.playerEmbargoActive;
+  const clearEmbargoBA = nextTrustBA >= 40 && delta > 0 ? false : curBA.embargoActive;
+  const clearPlayerEmbargoBA = nextTrustBA >= 40 && delta > 0 ? false : curBA.playerEmbargoActive;
 
   const updatedAB: BilateralStanding = {
     ...curAB,
     trust: nextTrustAB,
     tier: trustToStandingTier(nextTrustAB, rel),
     trend: nextTrustAB - curAB.trust,
-    embargoActive: embargoCleared,
+    embargoActive: clearEmbargoAB,
+    playerEmbargoActive: clearPlayerEmbargoAB,
     driverSummary: reasonSummary ?? curAB.driverSummary,
   };
   const updatedBA: BilateralStanding = {
@@ -161,7 +186,8 @@ export function adjustBilateralTrust(
     trust: nextTrustBA,
     tier: trustToStandingTier(nextTrustBA, b.relations[a.id] ?? rel),
     trend: nextTrustBA - curBA.trust,
-    embargoActive: nextTrustBA >= 40 && delta > 0 ? false : curBA.embargoActive,
+    embargoActive: clearEmbargoBA,
+    playerEmbargoActive: clearPlayerEmbargoBA,
     driverSummary: reasonSummary ?? curBA.driverSummary,
   };
   a.diplomacyStandings[b.id] = updatedAB;
@@ -356,18 +382,25 @@ export function syncSanctionedTradeRoutes(ctx: Pick<WorldContext, 'tradeRoutes' 
 export function getBilateralTradeMultiplier(
   a: Civilization,
   b: Civilization,
-  ctx?: Pick<WorldContext, 'seaLevelReport'>
+  ctx?: Pick<WorldContext, 'seaLevelReport' | 'tiles'>
 ): number {
   const stAB = a.diplomacyStandings?.[b.id];
   const stBA = b.diplomacyStandings?.[a.id];
-  const embargo = Boolean(stAB?.embargoActive || stBA?.embargoActive);
+  const embargo = Boolean(stAB?.embargoActive || stBA?.embargoActive || stAB?.playerEmbargoActive || stBA?.playerEmbargoActive);
   const sanction = Boolean(stAB?.sanctionActive || stBA?.sanctionActive);
   const compact = Boolean(stAB?.sisterCityCompact || stBA?.sisterCityCompact);
   const accord = Boolean(stAB?.climateAccordActive || stBA?.climateAccordActive);
   const avgTrust = ((stAB?.trust ?? 55) + (stBA?.trust ?? 55)) * 0.5;
 
+  let embassyCount = 0;
+  if (ctx?.tiles) {
+    const aEmb = countCivStructureCached(ctx, a.id, 'embassy', 100) > 0;
+    const bEmb = countCivStructureCached(ctx, b.id, 'embassy', 100) > 0;
+    embassyCount = (aEmb ? 1 : 0) + (bEmb ? 1 : 0);
+  }
+
   let mult = 1.0;
-  if (embargo) mult *= 0.55;
+  if (embargo) mult *= stAB?.playerEmbargoActive || stBA?.playerEmbargoActive ? 0.35 : 0.55;
   if (sanction) {
     const leveraged = Boolean(
       (stAB?.sanctionActive && stAB.resourceLeverage) || (stBA?.sanctionActive && stBA.resourceLeverage)
@@ -375,15 +408,162 @@ export function getBilateralTradeMultiplier(
     mult *= leveraged ? 0.22 : SANCTION_TRADE_ROUTE_MULT;
   }
   if (compact) mult *= 1.25;
-  if (accord) mult *= 1.08;
+  if (accord) mult *= embassyCount > 0 ? 1.14 : 1.08;
+  if (embassyCount === 1) mult *= 1.12;
+  else if (embassyCount >= 2) mult *= 1.2;
   void ctx?.seaLevelReport;
   if (avgTrust >= 75) mult *= 1.1;
   else if (avgTrust < 32) mult *= 0.82;
   return Number(mult.toFixed(3));
 }
 
+/**
+ * The one Carbon Tariff rule, in percent of a route's gold. `imposerBonusPct` is what the city levying the tariff
+ * collects (only from a rival that emits more than it does); `targetCutPct` is what the tariffed city loses from its
+ * own share. A rival with no net emissions is not affected.
+ */
+export function carbonTariffEffect(
+  imposerNet: number,
+  targetNet: number
+): { imposerBonusPct: number; targetCutPct: number } {
+  if (!(targetNet > 0)) return { imposerBonusPct: 0, targetCutPct: 0 };
+  return {
+    imposerBonusPct: imposerNet < targetNet ? Math.min(25, targetNet * 3) : 0,
+    targetCutPct: Math.min(35, targetNet * 5),
+  };
+}
+
+/**
+ * Gold per tick `civId` earns from `route`, Carbon Tariffs included: the sender keeps the whole route, the receiver
+ * 65%. The world tick and the economy panel both use this.
+ */
+export function tradeRouteGoldFor(
+  ctx: Pick<WorldContext, 'getCiv' | 'seaLevelReport'>,
+  route: TradeRoute,
+  civId: number
+): number {
+  if (!route.active) return 0;
+  const sends = route.fromCivId === civId;
+  if (!sends && route.toCivId !== civId) return 0;
+  if (route.fromCivId === route.toCivId) return route.goldPerTick;
+  const otherId = sends ? route.toCivId : route.fromCivId;
+  const myNet = ctx.seaLevelReport?.byCiv?.[civId]?.netCarbonPerTick ?? 0;
+  const otherNet = ctx.seaLevelReport?.byCiv?.[otherId]?.netCarbonPerTick ?? 0;
+  let gold = sends ? route.goldPerTick : route.goldPerTick * 0.65;
+  if (ctx.getCiv(otherId)?.diplomacyStandings?.[civId]?.carbonTariffActive) {
+    gold *= 1 - carbonTariffEffect(otherNet, myNet).targetCutPct / 100;
+  }
+  if (ctx.getCiv(civId)?.diplomacyStandings?.[otherId]?.carbonTariffActive) {
+    gold += (route.goldPerTick * carbonTariffEffect(myNet, otherNet).imposerBonusPct) / 100;
+  }
+  return gold;
+}
+
+export const TOURISM_CAMPAIGN_GOLD_COST = 45;
+export const TOURISM_CAMPAIGN_FAITH_COST = 15;
+export const TOURISM_CAMPAIGN_TICKS = 8;
+
+export function togglePlayerTradeEmbargo(
+  ctx: Pick<WorldContext, 'getCiv' | 'addChronicle' | 'tradeRoutes'>,
+  targetCivId: number,
+  actorCivId: number
+): { ok: boolean; embargoActive: boolean; message: string } {
+  const actor = ctx.getCiv(actorCivId);
+  const target = ctx.getCiv(targetCivId);
+  if (!actor || !target || !actor.isAlive || !target.isAlive || actor.id === target.id) {
+    return { ok: false, embargoActive: false, message: 'Select a living foreign realm to toggle Trade Embargo.' };
+  }
+  if (actor.relations[target.id] === 'war' || target.relations[actor.id] === 'war') {
+    return { ok: false, embargoActive: true, message: `Trade with ${target.name} is already severed by open war.` };
+  }
+  if (!actor.diplomacyStandings) actor.diplomacyStandings = {};
+  if (!target.diplomacyStandings) target.diplomacyStandings = {};
+  const stAB = getStandingWith(actor, target.id);
+  const nextActive = !Boolean(stAB.playerEmbargoActive);
+  if (nextActive) {
+    adjustBilateralTrust(actor, target, -14, '-Declared Trade Embargo');
+    if (actor.relations[target.id] === 'trade') {
+      actor.relations[target.id] = 'neutral';
+      target.relations[actor.id] = 'neutral';
+    }
+  } else {
+    adjustBilateralTrust(actor, target, 6, '+Lifted Trade Embargo');
+  }
+  const upAB = getStandingWith(actor, target.id);
+  const upBA = getStandingWith(target, actor.id);
+  const otherPlayerEmbargo = Boolean(upBA.playerEmbargoActive);
+  const sharedEmbargo = nextActive || otherPlayerEmbargo;
+  actor.diplomacyStandings[target.id] = {
+    ...upAB,
+    playerEmbargoActive: nextActive,
+    embargoActive: sharedEmbargo,
+    driverSummary: nextActive ? '-Declared Trade Embargo' : 'Trade Embargo Lifted',
+  };
+  target.diplomacyStandings[actor.id] = {
+    ...upBA,
+    embargoActive: sharedEmbargo,
+    driverSummary: nextActive ? `-Embargoed by ${actor.name}` : otherPlayerEmbargo ? upBA.driverSummary : 'Trade Embargo Lifted',
+  };
+  ctx.addChronicle(
+    nextActive
+      ? `🚫 ${actor.name} declared a full Trade Embargo against ${target.name} (-65% bilateral trade, -14 Trust).`
+      : `🤝 ${actor.name} lifted its Trade Embargo against ${target.name} (+6 Trust).`,
+    nextActive ? 'warn' : 'good',
+    actor.capital ?? undefined
+  );
+  return {
+    ok: true,
+    embargoActive: nextActive,
+    message: nextActive ? `Trade Embargo active against ${target.name}.` : `Trade Embargo against ${target.name} lifted.`,
+  };
+}
+
+export function launchTourismRivalryCampaign(
+  ctx: Pick<WorldContext, 'getCiv' | 'addChronicle' | 'spendFaith' | 'infiniteMana' | 'tiles' | 'chosenCivId'>,
+  targetCivId: number,
+  actorCivId: number
+): { ok: boolean; message: string } {
+  const actor = ctx.getCiv(actorCivId);
+  const target = ctx.getCiv(targetCivId);
+  if (!actor || !target || !actor.isAlive || !target.isAlive || actor.id === target.id) {
+    return { ok: false, message: 'Select a living foreign realm to contest in tourism.' };
+  }
+  if (!actor.diplomacyStandings) actor.diplomacyStandings = {};
+  const st = getStandingWith(actor, target.id);
+  if ((st.tourismCampaignTicks ?? 0) > 0) {
+    return {
+      ok: false,
+      message: `Tourism rivalry campaign against ${target.name} is already active (${st.tourismCampaignTicks}t left).`,
+    };
+  }
+  if (!ctx.infiniteMana) {
+    if (actor.gold < TOURISM_CAMPAIGN_GOLD_COST) {
+      return { ok: false, message: `Need ${TOURISM_CAMPAIGN_GOLD_COST}🪙 Gold to fund a Tourism Rivalry Campaign.` };
+    }
+    if (actor.id === ctx.chosenCivId && !ctx.spendFaith(TOURISM_CAMPAIGN_FAITH_COST)) {
+      return { ok: false, message: `Need ${TOURISM_CAMPAIGN_FAITH_COST}⚡ Faith to launch a Tourism Rivalry Campaign.` };
+    }
+    actor.gold -= TOURISM_CAMPAIGN_GOLD_COST;
+  }
+  actor.diplomacyStandings[target.id] = {
+    ...st,
+    tourismRivalryActive: true,
+    tourismCampaignTicks: TOURISM_CAMPAIGN_TICKS,
+  };
+  adjustBilateralTrust(actor, target, -3, 'Tourism Rivalry Campaign');
+  ctx.addChronicle(
+    `🧳 ${actor.name} launched a ${TOURISM_CAMPAIGN_TICKS}-tick Tourism Rivalry Campaign targeting ${target.name}'s travelers!`,
+    'info',
+    actor.capital ?? undefined
+  );
+  return {
+    ok: true,
+    message: `Tourism Rivalry Campaign active against ${target.name} for ${TOURISM_CAMPAIGN_TICKS} ticks!`,
+  };
+}
+
 export function toggleClimateAccordBetween(
-  ctx: Pick<WorldContext, 'getCiv' | 'addChronicle'>,
+  ctx: Pick<WorldContext, 'getCiv' | 'addChronicle' | 'totalTicks' | 'seaLevelReport'>,
   actorCivId: number,
   targetCivId: number
 ): { ok: boolean; active: boolean; message: string } {
@@ -416,16 +596,20 @@ export function toggleClimateAccordBetween(
       message: `Need 42+ Trust with ${target.name} to sign a Climate Accord.`,
     };
   }
-  actor.diplomacyStandings[target.id] = {
-    ...stAB,
+  // Cancelling is no way round a warning: leaving while over your own limit breaks the promise.
+  const walkedOut = !nextActive && leavingBreaksPromise(pledgeStatus(ctx, actor, stAB));
+  const cooldown = walkedOut ? CLIMATE_ACCORD.brokenCooldownTicks : 12;
+  // Each side's promise is measured from its own carbon on the day it signs (climatePledge.ts).
+  const accordFields = (civ: Civilization): Partial<BilateralStanding> => ({
     climateAccordActive: nextActive,
-    ...(nextActive ? {} : { climateAccordCooldown: 12 }),
-  };
-  target.diplomacyStandings[actor.id] = {
-    ...stBA,
-    climateAccordActive: nextActive,
-    ...(nextActive ? {} : { climateAccordCooldown: 12 }),
-  };
+    climateAccordSinceTick: nextActive ? (ctx.totalTicks ?? 0) : undefined,
+    climateAccordBaseline: nextActive ? realmNetCarbon(ctx, civ.id) : undefined,
+    climateAccordWarnedTick: undefined,
+    ...(nextActive ? {} : { climateAccordCooldown: cooldown }),
+    ...(walkedOut && civ === actor ? { climateAccordBrokenTick: ctx.totalTicks ?? 0 } : {}),
+  });
+  actor.diplomacyStandings[target.id] = { ...stAB, ...accordFields(actor) };
+  target.diplomacyStandings[actor.id] = { ...stBA, ...accordFields(target) };
   if (nextActive) {
     adjustBilateralTrust(actor, target, 4, 'Signed Bilateral Climate Accord');
     ctx.addChronicle(
@@ -434,17 +618,23 @@ export function toggleClimateAccordBetween(
       actor.capital ?? undefined
     );
   } else {
-    adjustBilateralTrust(actor, target, -5, 'Cancelled Climate Accord');
+    const trustLost = walkedOut ? CLIMATE_ACCORD.brokenTrust : -5;
+    adjustBilateralTrust(actor, target, trustLost, walkedOut ? '-Broken Climate Promise' : 'Cancelled Climate Accord');
     ctx.addChronicle(
-      `🌿 Climate Accord ended between ${actor.name} and ${target.name} (-5 Trust).`,
+      walkedOut
+        ? `🌿 Climate Accord ended: ${actor.name} walked out while over its promise to ${target.name}, which breaks it (${trustLost} Trust).`
+        : `🌿 Climate Accord ended between ${actor.name} and ${target.name} (-5 Trust).`,
       'warn',
       actor.capital ?? undefined
     );
   }
+  const ended = walkedOut
+    ? `Climate Accord ended with ${target.name}. You were over your limit, so this broke your promise: ${CLIMATE_ACCORD.brokenTrust} Trust.`
+    : `Climate Accord ended with ${target.name}.`;
   return {
     ok: true,
     active: nextActive,
-    message: nextActive ? `Climate Accord active with ${target.name}.` : `Climate Accord ended with ${target.name}.`,
+    message: nextActive ? `Climate Accord active with ${target.name}.` : ended,
   };
 }
 
@@ -461,6 +651,9 @@ export function toggleCarbonTariffBetween(
   if (!actor.diplomacyStandings) actor.diplomacyStandings = {};
   const stAB = getStandingWith(actor, target.id);
   const nextActive = !Boolean(stAB.carbonTariffActive);
+  if (nextActive && (actor.relations[target.id] === 'war' || target.relations[actor.id] === 'war')) {
+    return { ok: false, active: false, message: `Cannot levy a Carbon Tariff on ${target.name} during war.` };
+  }
   actor.diplomacyStandings[target.id] = { ...stAB, carbonTariffActive: nextActive };
   const targetNet = ctx.seaLevelReport?.byCiv?.[target.id]?.netCarbonPerTick ?? 0;
   if (nextActive) {
@@ -557,7 +750,8 @@ export function computeRegionalCompetition(
       visitors > 0
         ? Math.min(14, visitors * 0.08) + Math.min(12, appeal * 0.06 + sets * 2.5)
         : Math.min(4, (appeal * 0.06 + sets * 2.5) * 0.2);
-    return Math.exp(((rawScores.get(c.id) ?? 40) + tourismWeightBonus) / 22);
+    const hasCampaign = Object.values(c.diplomacyStandings ?? {}).some((s) => (s?.tourismCampaignTicks ?? 0) > 0);
+    return Math.exp(((rawScores.get(c.id) ?? 40) + tourismWeightBonus + (hasCampaign ? 14 : 0)) / 22);
   });
   const weightSum = weights.reduce((s, w) => s + w, 0) || 1;
   const shareByCiv = new Map<number, number>();
@@ -836,6 +1030,10 @@ export function stepDiplomacyAndCompetitionTick(
           target -= 4;
           notes.push('-Heavy Emissions');
         }
+        if (brokePromiseLately(viewer.id === a.id ? prevBA : prevAB, ctx.totalTicks ?? 0)) {
+          target -= 12;
+          notes.unshift('-Broken Climate Promise');
+        }
         if (viewer.doctrine === 'peaceful' && subject.doctrine === 'peaceful') {
           target += 6;
           notes.push('+Shared Peace');
@@ -895,13 +1093,17 @@ export function stepDiplomacyAndCompetitionTick(
       const evalAofB = computeTargetTrust(a, b, smogBtoA, compact);
       const prestigeA = Math.min(12, Math.max(0, a.envoyPrestigeCount ?? 0) * 3);
       const prestigeB = Math.min(12, Math.max(0, b.envoyPrestigeCount ?? 0) * 3);
+      const aEmbassy = countCivStructureCached(ctx, a.id, 'embassy', 100) > 0;
+      const bEmbassy = countCivStructureCached(ctx, b.id, 'embassy', 100) > 0;
+      const embassyTrustA = rel !== 'war' && aEmbassy ? 6 : 0;
+      const embassyTrustB = rel !== 'war' && bEmbassy ? 6 : 0;
       const targetBofA = clamp(
-        evalBofA.target + (rel !== 'war' ? prestigeA : 0) - (sanctionActive ? 8 : 0),
+        evalBofA.target + (rel !== 'war' ? prestigeA : 0) + embassyTrustA - (sanctionActive ? 8 : 0),
         5,
         98
       );
       const targetAofB = clamp(
-        evalAofB.target + (rel !== 'war' ? prestigeB : 0) - (sanctionActive ? 8 : 0),
+        evalAofB.target + (rel !== 'war' ? prestigeB : 0) + embassyTrustB - (sanctionActive ? 8 : 0),
         5,
         98
       );
@@ -926,7 +1128,8 @@ export function stepDiplomacyAndCompetitionTick(
           : clamp(Math.round(prevBA.trust * 0.72 + targetAofB * 0.28), 0, 100);
 
       // Rival Tariff Embargo trigger: heavy border smog (>= 26) or collapsed trust (<= 24), evaluated symmetrically
-      let embargoActive = Boolean(prevAB.embargoActive || prevBA.embargoActive);
+      const playerEmbargo = Boolean(prevAB.playerEmbargoActive || prevBA.playerEmbargoActive);
+      let embargoActive = playerEmbargo || Boolean(prevAB.embargoActive || prevBA.embargoActive);
       if (rel !== 'war' && b.vassalOf !== a.id && a.vassalOf !== b.id) {
         const aTriggered = nextTrustAB <= 24 || smogAtoB >= 26;
         const bTriggered = nextTrustBA <= 24 || smogBtoA >= 26;
@@ -949,6 +1152,7 @@ export function stepDiplomacyAndCompetitionTick(
           }
         } else if (
           embargoActive &&
+          !playerEmbargo &&
           nextTrustAB >= 42 &&
           nextTrustBA >= 42 &&
           smogAtoB < 18 &&
@@ -969,6 +1173,9 @@ export function stepDiplomacyAndCompetitionTick(
         embargoActive = true;
       }
 
+      const nextTourCampAB = Math.max(0, (prevAB.tourismCampaignTicks ?? 0) - 1);
+      const nextTourCampBA = Math.max(0, (prevBA.tourismCampaignTicks ?? 0) - 1);
+
       a.diplomacyStandings[b.id] = {
         otherCivId: b.id,
         trust: nextTrustAB,
@@ -976,6 +1183,7 @@ export function stepDiplomacyAndCompetitionTick(
         trend: nextTrustAB - prevAB.trust,
         borderSmogSpillover: Math.max(0, smogAtoB),
         embargoActive,
+        ...(prevAB.playerEmbargoActive ? { playerEmbargoActive: true } : {}),
         sisterCityCompact: compact,
         sanctionActive: Boolean(prevAB.sanctionActive), // one-sided: set only on the imposer's standing
         climateAccordActive: climateAccord,
@@ -983,6 +1191,8 @@ export function stepDiplomacyAndCompetitionTick(
         envoyCooldown: nextCooldownAB,
         ...(nextRelicCdAB > 0 ? { relicSwapCooldown: nextRelicCdAB } : {}),
         ...(nextAccordCdAB > 0 ? { climateAccordCooldown: nextAccordCdAB } : {}),
+        ...carryClimateFields(prevAB, climateAccord),
+        ...(nextTourCampAB > 0 ? { tourismCampaignTicks: nextTourCampAB } : {}),
         driverSummary: summaryBofA,
         ...(resFriction > 0 ? { resourceFriction: resFriction } : {}),
         ...(levAoverB ? { resourceLeverage: levAoverB } : {}),
@@ -994,6 +1204,7 @@ export function stepDiplomacyAndCompetitionTick(
         trend: nextTrustBA - prevBA.trust,
         borderSmogSpillover: Math.max(0, smogBtoA),
         embargoActive,
+        ...(prevBA.playerEmbargoActive ? { playerEmbargoActive: true } : {}),
         sisterCityCompact: compact,
         sanctionActive: Boolean(prevBA.sanctionActive),
         climateAccordActive: climateAccord,
@@ -1001,6 +1212,8 @@ export function stepDiplomacyAndCompetitionTick(
         envoyCooldown: nextCooldownBA,
         ...(nextRelicCdBA > 0 ? { relicSwapCooldown: nextRelicCdBA } : {}),
         ...(nextAccordCdBA > 0 ? { climateAccordCooldown: nextAccordCdBA } : {}),
+        ...carryClimateFields(prevBA, climateAccord),
+        ...(nextTourCampBA > 0 ? { tourismCampaignTicks: nextTourCampBA } : {}),
         driverSummary: summaryAofB,
         ...(resFriction > 0 ? { resourceFriction: resFriction } : {}),
         ...(levBoverA ? { resourceLeverage: levBoverA } : {}),
@@ -1052,6 +1265,21 @@ export function stepDiplomacyAndCompetitionTick(
 
   // 2) Compute Regional Competitiveness, Tourism Share & Worker/Shopper Poaching
   const compMap = computeRegionalCompetition(ctx, systemsByCiv, spillover);
+  // Flag tourism rivalries where a living rival's tourism share is within 15% of ours or ahead
+  for (let i = 0; i < aliveCivs.length; i++) {
+    const a = aliveCivs[i];
+    const pA = compMap.get(a.id);
+    if (!pA || !a.diplomacyStandings) continue;
+    for (let j = 0; j < aliveCivs.length; j++) {
+      if (i === j) continue;
+      const b = aliveCivs[j];
+      const pB = compMap.get(b.id);
+      const st = a.diplomacyStandings[b.id];
+      if (!pB || !st) continue;
+      const closeOrAhead = pB.tourismSharePct >= pA.tourismSharePct - 15;
+      st.tourismRivalryActive = (a.relations[b.id] ?? 'neutral') !== 'war' && closeOrAhead;
+    }
+  }
 
   // Rival AI tax competition: AI realms trailing in regional rank may trim high tax rates to compete for commuters
   if (ctx.totalTicks % 6 === 0) {

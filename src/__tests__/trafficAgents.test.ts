@@ -25,6 +25,7 @@ interface TAgent {
   archetype: string;
   laneSlot: number;
   respawnIn: number;
+  turnCount?: number;
 }
 interface Internals {
   streams: TStream[];
@@ -487,7 +488,7 @@ describe('TrafficManager load-driven density, queues and OD respawn', () => {
     const len = inner(tm).streams[odIdx].spline.totalLen;
     const last = new Map(od.map((a) => [a, a.s]));
     let respawns = 0;
-    for (let i = 0; i < 900; i++) {
+    for (let i = 0; i < 2600; i++) {
       emitted.length = 0;
       tm.update(w, m, 0.1, i * 0.1, 0, 30, 60, 0, em);
       for (const a of od) {
@@ -535,6 +536,7 @@ describe('cars behind buses', () => {
     const { CarOccupancy } = await import('../render3d/dynamic/carOccupancy.ts');
     const w = arena();
     hRun(w, 60, 10, 100);
+    for (let x = 15; x <= 95; x++) w.tiles[60][x].trafficLoad = 55;
     const m = mesh(w);
     const tm = new TrafficManager();
     // Probe the lanes: eastbound and westbound emitted z
@@ -579,5 +581,48 @@ describe('cars behind buses', () => {
     }
     expect(overlaps).toBe(0);
     expect(maxQueuedEast).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe('surface corner turning at intersections', () => {
+  it('turns non-OD surface cars onto perpendicular crossing streets while keeping minGap >= 0.29', () => {
+    const w = arena();
+    hRun(w, 60, 20, 100);
+    vRun(w, 60, 20, 100);
+    for (let x = 20; x <= 100; x++) w.tiles[60][x].trafficLoad = 45;
+    for (let y = 20; y <= 100; y++) w.tiles[y][60].trafficLoad = 45;
+    const m = mesh(w);
+    const tm = new TrafficManager();
+
+    const minLinearGap = (): number => {
+      const { agents } = inner(tm);
+      const groups = new Map<number, number[]>();
+      for (const ag of agents) {
+        const key = (ag.streamIdx * 2 + (ag.dir > 0 ? 1 : 0)) * 2 + (ag.laneSlot & 1);
+        const list = groups.get(key);
+        if (list) list.push(ag.s);
+        else groups.set(key, [ag.s]);
+      }
+      let best = Infinity;
+      for (const list of groups.values()) {
+        if (list.length < 2) continue;
+        list.sort((p, q) => p - q);
+        for (let i = 1; i < list.length; i++) best = Math.min(best, list[i] - list[i - 1]);
+      }
+      return best;
+    };
+
+    let sawTurn = false;
+    let lowestGap = Infinity;
+    for (let i = 0; i < 420; i++) {
+      tm.update(w, m, 0.1, 0.1 * (i + 1), 0, 60, 60, 200, NOOP);
+      const { agents } = inner(tm);
+      if (agents.some((a) => (a.turnCount ?? 0) > 0)) sawTurn = true;
+      const g = minLinearGap();
+      if (g < Infinity && g < lowestGap) lowestGap = g;
+    }
+
+    expect(sawTurn).toBe(true);
+    expect(lowestGap).toBeGreaterThanOrEqual(0.29);
   });
 });

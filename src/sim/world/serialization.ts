@@ -6,8 +6,8 @@ import {
   type PackedSnapshotPayload,
 } from './packedTiles.ts';
 import { sanitizeTimelapseFrames } from '../timelapse.ts';
-import { MANDATE_PERK_DEFS } from '../mayor.ts';
-import { SEA_LEVEL_MAX_CM, stepSeaLevelTick } from '../seaLevel.ts';
+import { MANDATE_PERK_DEFS, normalizeElectionBreakdown } from '../mayor.ts';
+import { CLIMATE_PACE_VERSION, restoredSeaLevelCm, stepSeaLevelTick } from '../seaLevel.ts';
 import { generateCitizenFeed } from '../citizenFeed.ts';
 import {
   cloneDemographicsReport,
@@ -25,7 +25,14 @@ import {
   createDefaultCurationState,
   createDefaultTourismReport,
 } from '../tourism.ts';
+import { normalizeCityBills } from '../runningCosts.ts';
+import { normalizeCityMarket } from '../cityMarket.ts';
 import { normalizeWarEconomy } from '../war/warEconomyTick.ts';
+import {
+  cloneCivicSpectacle,
+  sanitizeCivicSpectacle,
+  sanitizeCompletedCivicSpectacles,
+} from '../worldsFairGames.ts';
 import { recalculateTerritories } from '../civAi.ts';
 import {
   cleanupRedundantRoadBlobs,
@@ -72,7 +79,7 @@ import { cloneColonyCharters } from '../envoysAndCharters.ts';
 import { createWorldMap } from '../mapGen.ts';
 import { withCanonicalTileShape } from '../tileShape.ts';
 import { cloneServiceFunding, normalizeServiceFunding } from '../budget.ts';
-import { applySpectacleRefunds, pendingSpectacleRefunds } from '../spectacles.ts';
+import { applySpectacleRefunds, normalizeSpectacleHostedTick, pendingSpectacleRefunds } from '../spectacles.ts';
 import { cloneAiRivalryState } from '../aiRivalry.ts';
 import { isCrisisEnabled, normalizeCrisisSettings } from '../crisisSettings.ts';
 import { YEAR_LEDGER_MAX } from '../calendar.ts';
@@ -178,6 +185,7 @@ export function buildWorldSnapshot(world: WorldState, calendar: SlowCalendarPair
         for (let x = 0; x < w; x++) {
           const t = srcRow[x];
           const c: Tile = { ...t };
+          c.previewSeed = undefined; // a design being tried on is never saved
           c.drawbridgeOpen = t.drawbridgeOpen ? true : undefined;
           c.multiTileOrigin = t.multiTileOrigin ? { x: t.multiTileOrigin.x, y: t.multiTileOrigin.y } : null;
           c.multiTileSize = t.multiTileSize ? { w: t.multiTileSize.w, h: t.multiTileSize.h } : null;
@@ -236,6 +244,8 @@ export function buildWorldSnapshot(world: WorldState, calendar: SlowCalendarPair
         : undefined,
       aiRivalry: cloneAiRivalryState(c.aiRivalry),
       warEconomy: c.warEconomy ? { ...c.warEconomy } : undefined, // [feat-war-economy]
+      cityBills: c.cityBills ? { ...c.cityBills } : undefined,
+      cityMarket: c.cityMarket ? { ...c.cityMarket, bought: { ...c.cityMarket.bought } } : undefined,
       commuteStats: c.commuteStats
         ? {
             ...c.commuteStats,
@@ -287,6 +297,7 @@ export function buildWorldSnapshot(world: WorldState, calendar: SlowCalendarPair
           : undefined,
       mayorPromise: c.mayorPromise ? { ...c.mayorPromise } : null,
       mayorChallenger: c.mayorChallenger ? { ...c.mayorChallenger } : null,
+      lastElectionBreakdown: normalizeElectionBreakdown(c.lastElectionBreakdown),
       mayorMandatePerk:
         c.mayorMandatePerk && c.mayorMandatePerk in MANDATE_PERK_DEFS ? c.mayorMandatePerk : null,
       lastCampaignPlankPaceYear:
@@ -317,6 +328,7 @@ export function buildWorldSnapshot(world: WorldState, calendar: SlowCalendarPair
       spectacleAfterglows: Array.isArray(c.spectacleAfterglows)
         ? c.spectacleAfterglows.map((ag) => ({ ...ag }))
         : undefined,
+      spectacleHostedTick: c.spectacleHostedTick ? { ...c.spectacleHostedTick } : undefined,
       hazardReport: cloneHazardReport(c.hazardReport),
       substationOutageTicks:
         typeof c.substationOutageTicks === 'number' ? c.substationOutageTicks : 0,
@@ -434,6 +446,8 @@ export function buildWorldSnapshot(world: WorldState, calendar: SlowCalendarPair
       ...r,
       participantCivIds: [...r.participantCivIds],
     })),
+    activeCivicSpectacle: cloneCivicSpectacle(world.activeCivicSpectacle),
+    completedCivicSpectacles: world.completedCivicSpectacles.map((r) => ({ ...r })),
     draftPlan: cloneDraftPlan(world.draftPlan),
     deityAspect: world.deityAspect,
     festivalTimer: world.festivalTimer,
@@ -443,6 +457,7 @@ export function buildWorldSnapshot(world: WorldState, calendar: SlowCalendarPair
     yearEvents: world.yearEvents.map((e) => ({ ...e })),
     timelapseFrames: world.timelapseFrames.map((f) => ({ ...f })),
     seaLevelCm: world.seaLevelCm,
+    climatePace: CLIMATE_PACE_VERSION,
     cityHistory: serializeCityHistory(world.cityHistory),
     jointProjects: serializeJointProjects(world.jointProjects),
     cityArcs: serializeCityArcs(world.cityArcs),
@@ -810,8 +825,9 @@ export function applyWorldSnapshotBody(
           : null,
       mayorChallenger:
         c.mayorChallenger && typeof c.mayorChallenger === 'object' && typeof c.mayorChallenger.name === 'string'
-          ? { ...c.mayorChallenger }
+          ? { ...c.mayorChallenger, cause: c.mayorChallenger.cause === 'promise' ? 'promise' : 'faction' }
           : null,
+      lastElectionBreakdown: normalizeElectionBreakdown(c.lastElectionBreakdown),
       mayorMandatePerk:
         c.mayorMandatePerk && c.mayorMandatePerk in MANDATE_PERK_DEFS ? c.mayorMandatePerk : null,
       lastCampaignPlankPaceYear:
@@ -856,6 +872,7 @@ export function applyWorldSnapshotBody(
             .filter((ag) => ag && typeof ag.kind === 'string' && ag.remainingTicks > 0)
             .map((ag) => ({ ...ag }))
         : undefined,
+      spectacleHostedTick: normalizeSpectacleHostedTick(c.spectacleHostedTick),
       hazardReport: cloneHazardReport(c.hazardReport),
       substationOutageTicks:
         typeof c.substationOutageTicks === 'number' && Number.isFinite(c.substationOutageTicks)
@@ -893,6 +910,8 @@ export function applyWorldSnapshotBody(
         : undefined,
       aiRivalry: cloneAiRivalryState(c.aiRivalry),
       warEconomy: normalizeWarEconomy(c.warEconomy), // [feat-war-economy] (saved)
+      cityBills: normalizeCityBills(c.cityBills), // (saved)
+      cityMarket: normalizeCityMarket(c.cityMarket),
       seaport: c.seaport && typeof c.seaport === 'object' ? { ...c.seaport } : undefined,
       portImports:
         c.portImports && typeof c.portImports === 'object'
@@ -984,7 +1003,7 @@ export function applyWorldSnapshotBody(
   world.aerialLines = Array.isArray(snap.aerialLines)
     ? snap.aerialLines
         .filter((al) => al && typeof al.id === 'string' && al.from && al.to)
-        .map((al) => {
+        .map(({ paidCabins, ...al }) => {
           const kind = (al.kind === 'cable_car' || al.kind === 'funicular' ? al.kind : 'gondola') as AerialLineKind;
           const spec = AERIAL_MODE_SPECS[kind] ?? AERIAL_MODE_SPECS.gondola;
           const cabins =
@@ -1006,6 +1025,10 @@ export function applyWorldSnapshotBody(
             kind,
             color,
             cabins,
+            // Absent in older saves, which means "what the line has now"
+            ...(typeof paidCabins === 'number' && Number.isFinite(paidCabins)
+              ? { paidCabins: Math.max(cabins, Math.min(spec.maxCabins, Math.round(paidCabins))) }
+              : {}),
             fareTier,
             capacityLevel: capLv,
             from: { x: al.from.x, y: al.from.y },
@@ -1126,6 +1149,8 @@ export function applyWorldSnapshotBody(
       : undefined;
   world.activeRegionalMegaproject = sanitizeRegionalMegaproject(snap.activeRegionalMegaproject);
   world.completedRegionalMegaprojects = sanitizeCompletedMegaprojects(snap.completedRegionalMegaprojects);
+  world.activeCivicSpectacle = sanitizeCivicSpectacle(snap.activeCivicSpectacle);
+  world.completedCivicSpectacles = sanitizeCompletedCivicSpectacles(snap.completedCivicSpectacles);
   world.draftPlan = sanitizeDraftPlan(snap.draftPlan);
   world.history = (snap.history ?? []).map((h) => ({ ...h }));
   world.yearLedger = (Array.isArray(snap.yearLedger) ? snap.yearLedger : [])
@@ -1137,10 +1162,7 @@ export function applyWorldSnapshotBody(
     .slice(-80)
     .map((e) => ({ ...e }));
   world.timelapseFrames = sanitizeTimelapseFrames(snap.timelapseFrames);
-  world.seaLevelCm =
-    typeof snap.seaLevelCm === 'number' && Number.isFinite(snap.seaLevelCm)
-      ? Math.max(0, Math.min(SEA_LEVEL_MAX_CM, snap.seaLevelCm))
-      : 0;
+  world.seaLevelCm = restoredSeaLevelCm(snap.seaLevelCm, snap.climatePace, snap.activeScenario?.id);
   world.cityHistory = deserializeCityHistory(snap.cityHistory);
   world.jointProjects = deserializeJointProjects((snap as WorldSnapshotWithJointProjects).jointProjects);
   world.cityArcs = deserializeCityArcs(snap.cityArcs);
@@ -1281,6 +1303,8 @@ export function serializeWorld(world: WorldState, calendar: SlowCalendarPair): s
     lastDisasterEndTick: world.lastDisasterEndTick,
     activeRegionalMegaproject: world.activeRegionalMegaproject,
     completedRegionalMegaprojects: world.completedRegionalMegaprojects,
+    activeCivicSpectacle: world.activeCivicSpectacle,
+    completedCivicSpectacles: world.completedCivicSpectacles,
     draftPlan: world.draftPlan,
     deityAspect: world.deityAspect,
     festivalTimer: world.festivalTimer,
@@ -1290,6 +1314,7 @@ export function serializeWorld(world: WorldState, calendar: SlowCalendarPair): s
     yearEvents: world.yearEvents,
     timelapseFrames: world.timelapseFrames,
     seaLevelCm: world.seaLevelCm,
+    climatePace: CLIMATE_PACE_VERSION,
     cityHistory: serializeCityHistory(world.cityHistory),
     jointProjects: serializeJointProjects(world.jointProjects),
     cityArcs: serializeCityArcs(world.cityArcs),
@@ -1464,6 +1489,7 @@ export function expandLegacySnapshot(snap: WorldSnapshot): { snap: WorldSnapshot
             items: snap.draftPlan.items.map((it) => ({
               ...it,
               tiles: Array.isArray(it.tiles) ? it.tiles.filter((c) => inMap(c.x + offset, c.y + offset)).map(shiftCoord) : [],
+              ...(it.stamp ? { stamp: { ...it.stamp, origin: shiftCoord(it.stamp.origin) } } : {}),
               ...(it.corridorPlan
                 ? {
                     corridorPlan: {

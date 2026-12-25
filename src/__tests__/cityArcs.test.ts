@@ -467,6 +467,7 @@ describe('Dynamic Multi-Stage City Arcs (Phase 3 B1)', () => {
             zeroCarbonGenerators: 2,
             sequestrationSites: 1,
             climateAccordActive: false,
+            topEmitters: [],
           },
         },
       };

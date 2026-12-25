@@ -385,6 +385,33 @@ export type StructureType =
   // [feat-city-sim-wave2] (appended; never reorder PACKED_STRUCTURES)
   | 'mayors_statue'
   // [/feat-city-sim-wave2]
+  // [feat-endgame-and-building-packs] (appended; never reorder PACKED_STRUCTURES)
+  | 'neighborhood_clinic'
+  | 'medical_research_center'
+  | 'emergency_ops_center'
+  | 'fire_aviation_base'
+  | 'police_hq'
+  | 'ski_resort'
+  | 'thermal_spa'
+  | 'hilltop_observatory'
+  | 'broadcast_tower'
+  | 'embassy'
+  | 'convention_center'
+  | 'vineyard'
+  | 'orchard'
+  | 'fishery_cannery'
+  | 'vertical_farm'
+  | 'desalination_plant'
+  | 'tidal_surge_barrier'
+  | 'fusion_reactor'
+  | 'cinema'
+  | 'aquatics_center'
+  | 'public_bathhouse'
+  | 'botanical_conservatory'
+  // [/feat-endgame-and-building-packs]
+  // Pride & naturist wave (appended; see PACKED_STRUCTURES)
+  | 'gay_bar'
+  | 'naturist_camp'
   // [feat-treasury-sinks] (appended; never reorder PACKED_STRUCTURES)
   | 'sovereign_monument'
   // [/feat-treasury-sinks]
@@ -551,6 +578,7 @@ export type ToolId =
   | 'civ_neon_casino'
   | 'civ_pool_hall'
   | 'civ_card_room'
+  | 'civ_gay_bar'
   | 'civ_arena'
   | 'civ_art_museum'
   | 'civ_natural_history_museum'
@@ -572,6 +600,7 @@ export type ToolId =
   | 'civ_pharma_lab'
   | 'civ_auto_plant'
   | 'civ_campsite'
+  | 'civ_naturist_camp'
   | 'civ_beach_resort'
   | 'civ_zoo'
   | 'civ_theme_park_gate'
@@ -662,6 +691,30 @@ export type ToolId =
   // [feat-city-sim-wave2]
   | 'civ_mayors_statue'
   // [/feat-city-sim-wave2]
+  // [feat-endgame-and-building-packs]
+  | 'civ_neighborhood_clinic'
+  | 'civ_medical_research_center'
+  | 'civ_emergency_ops_center'
+  | 'civ_fire_aviation_base'
+  | 'civ_police_hq'
+  | 'civ_ski_resort'
+  | 'civ_thermal_spa'
+  | 'civ_hilltop_observatory'
+  | 'civ_broadcast_tower'
+  | 'civ_embassy'
+  | 'civ_convention_center'
+  | 'civ_vineyard'
+  | 'civ_orchard'
+  | 'civ_fishery_cannery'
+  | 'civ_vertical_farm'
+  | 'civ_desalination_plant'
+  | 'civ_tidal_surge_barrier'
+  | 'civ_fusion_reactor'
+  | 'civ_cinema'
+  | 'civ_aquatics_center'
+  | 'civ_public_bathhouse'
+  | 'civ_botanical_conservatory'
+  // [/feat-endgame-and-building-packs]
   // [feat-treasury-sinks]
   | 'civ_sovereign_monument'
   // [/feat-treasury-sinks]
@@ -803,6 +856,8 @@ export interface AerialTransitLine {
   to: Coord;
   pylons: Coord[];
   cabins: number;
+  /** (saved) Most cabins ever paid for on this line, so putting removed cabins back is free. Absent = the current count. */
+  paidCabins?: number;
   /** (saved) Fare tier for aerial rides (default 'standard'). */
   fareTier?: 'free' | 'standard' | 'premium';
   /** (saved) Paid cabin/consist capacity tier 1..4 (default 1). */
@@ -1030,6 +1085,8 @@ export interface Tile {
   designSeed?: number;
   /** (saved) The structure `designSeed` was set for. The seed is ignored once something else stands here. */
   designSeedSt?: StructureType;
+  /** Never saved: the look being tried on this lot by the design picker (0 = the original), see previewLotDesign. */
+  previewSeed?: number;
   /** Derived each citySystems pass (not saved): which ordinance marks to draw here, see sim/ordinanceLooks.ts. */
   ordLook?: number;
   educationAccess?: number;
@@ -1239,9 +1296,11 @@ export interface CivicDilemmaChoice {
   factionDeltas?: Partial<Record<FactionId, number>>;
   /** Choosing this enacts the ordinance (Mayor's Council ordinance dilemmas, sim/councilOrdinances.ts). */
   ordinanceId?: CityOrdinanceId;
+  /** (saved) Campaign pledges: the target shown, and the one the mayor is held to (sim/mayor.ts). */
+  pledgeTarget?: number;
 }
 
-export type CampaignPlankId = 'green_accord' | 'transit_push' | 'fiscal_discipline' | 'civic_harmony';
+export type CampaignPlankId= 'green_accord' | 'transit_push' | 'fiscal_discipline' | 'civic_harmony';
 
 export type MandatePerkId = 'tax_dividend' | 'civic_efficiency' | 'transit_charter' | 'cultural_renaissance';
 
@@ -1269,6 +1328,21 @@ export interface MayorChallenger {
   grievance: string;
   strength: number;
   spawnedPaceYear: number;
+  /** (saved) Whether a pledge or an unhappy faction brought them out. Missing (old saves) means 'faction'. */
+  cause?: 'promise' | 'faction';
+}
+
+/** The parts of one ballot, in percentage points. They add up to `total`, the vote before it is held to 5..98. */
+export interface ElectionBreakdown {
+  paceYear: number;
+  approval: number;
+  incumbent: number;
+  promise: number;
+  spectacle: number;
+  broadcast: number;
+  /** Zero or negative. */
+  challenger: number;
+  total: number;
 }
 
 export interface CivicDilemma {
@@ -1281,6 +1355,7 @@ export interface CivicDilemma {
     | 'campaign_plank'
     | 'mandate_perk'
     | 'confidence_vote'
+    | 'climate_offer'
     | CouncilCrisisKind;
   title: string;
   description: string;
@@ -1315,6 +1390,23 @@ export interface BilateralStanding {
   relicSwapCooldown?: number;
   /** (saved) Ticks remaining before signing a new Climate Accord after cancelling one. */
   climateAccordCooldown?: number;
+  /** (saved) Tick this side signed the Climate Accord, and its own net carbon then: what its promise is measured from. */
+  climateAccordSinceTick?: number;
+  climateAccordBaseline?: number;
+  /** (saved) Tick this side was warned that it is over its promise. Gone once it is back under. */
+  climateAccordWarnedTick?: number;
+  /** (saved) Tick this side last lost an accord by not keeping its promise. */
+  climateAccordBrokenTick?: number;
+  /** (saved) Tick this computer-run side last offered the other an accord. */
+  climateOfferTick?: number;
+  /** (saved) Tick this computer-run side last decided how to answer the other's Carbon Tariff. */
+  carbonTariffAnswerTick?: number;
+  /** (saved) Player-declared bilateral Trade Embargo cutting trade and tourism exchange. */
+  playerEmbargoActive?: boolean;
+  /** (derived) True when a living rival is actively contesting your tourism share. */
+  tourismRivalryActive?: boolean;
+  /** (saved) Remaining ticks on a targeted Tourism Rivalry promotional campaign. */
+  tourismCampaignTicks?: number;
 }
 
 export interface RegionalCompetitionProfile {
@@ -1794,6 +1886,8 @@ export interface TourismReport {
   /** Neon districts: clusters of 3+ venues that earn the cluster bonus. */
   neonDistricts?: number;
   totalTourismGold: number;
+  /** `totalTourismGold` without the time of day (nightlife at its full-night level): what a spectacle's fee is priced on. */
+  showPricingGold?: number;
   economy?: TourismEconomyBreakdown;
   isNightlifeActive: boolean;
   crimeNightlifeDamping: number;
@@ -1928,6 +2022,8 @@ export interface ToolPreviewDetails {
   jobsDelta: number;
   validTiles: number;
   label: string;
+  /** Something the click would cost the player that the price does not show; drawn under the cursor card. */
+  warning?: string;
 }
 
 export interface SeaportExportReport {
@@ -2091,6 +2187,38 @@ export interface CorridorDragPlan {
   notice?: string;
 }
 
+/** The player's city's running costs (sim/runningCosts.ts). */
+export interface CityBills {
+  /** `totalTicks` when the city first met running costs; they phase in from here. */
+  startTick: number;
+  /** 0..100: how long bills have gone unpaid. Costs mood. */
+  strain: number;
+  /** Last tick, in gold: income before running costs, then what buildings and roads cost. For the budget panel. */
+  income: number;
+  buildings: number;
+  roads: number;
+  /** `totalTicks` of the last "run out of gold" warning. */
+  warnedTick?: number;
+}
+
+/** The player's city market (sim/cityMarket.ts). Only `startTick` and `buys` matter after a load; the rest is last tick's report. */
+export interface CityMarket {
+  /** `totalTicks` when the city first met the market rules; they phase in from here. */
+  startTick: number;
+  /** Buy wood, stone and food the city is short of. The player's switch. */
+  buys: boolean;
+  /** Gold people and visitors had to spend in shops, and what the shops could have sold. */
+  spending: number;
+  shopCapacity: number;
+  /** Share of workers with a job, 0..100. */
+  employedPct: number;
+  bought: { wood: number; stone: number; food: number };
+  foodSold: number;
+  foodSpoiled: number;
+  goldSpent: number;
+  goldEarned: number;
+}
+
 /** What war is costing one civ, refreshed each macro tick by `stepWarEconomyTick` (sim/war/warEconomyTick.ts). */
 export interface WarEconomyState {
   /** 0..100. Rises while at war (faster with losses), decays in peace. */
@@ -2196,7 +2324,10 @@ export type ScenarioId =
   | 'canal_venice_zero_car'
   | 'delta_renewable_megaport'
   | 'seismic_faultline'
-  | 'affordability_crisis';
+  | 'affordability_crisis'
+  | 'alpine_ski_boom'
+  | 'zero_car_transit_city'
+  | 'storm_surge_survival';
 
 export interface ScenarioObjective {
   id: string;
@@ -2358,6 +2489,19 @@ export interface BusinessSupplyEdgeSummary {
   b2bSynergyActive: boolean;
 }
 
+/** One cause in the "Who is waiting for goods?" list: the buildings short of one good for one reason. */
+export interface SupplyShortage {
+  /** The building to jump to, one of `count`; the fix is written for it. */
+  x: number;
+  y: number;
+  structure: StructureType;
+  commodity: CommodityKind;
+  reason: 'not_connected' | 'too_far' | 'supplier_full' | 'no_supplier';
+  /** What the player can do about it, in plain words. */
+  fix: string;
+  count: number;
+}
+
 export interface BusinessEcosystemReport {
   civId: number;
   diversityScore: number;
@@ -2377,6 +2521,16 @@ export interface BusinessEcosystemReport {
   outOfReachCount?: number;
   /** Count of buyers left unlinked because reachable suppliers or hubs hit capacity. */
   capacityShortfallCount?: number;
+  /** Count of buyers left unlinked because no road, rail or water route joins them to a supplier near enough to serve them. */
+  notConnectedCount?: number;
+  /** Buildings that receive none of the goods they look for, grouped by cause, worst first (at most 8 groups). */
+  shortages?: SupplyShortage[];
+  /** Buildings behind all the causes, including any past the 8 listed. */
+  waitingBuildingCount?: number;
+  /** Extra goods the trade links add to the city's output, as the city evaluation counted them. */
+  b2bGoodsBonus?: number;
+  /** What the export order board shows: whether a port is working, what each industry makes, and the tick it was read. */
+  exportDesk?: { portOpen: boolean; tick: number; output: Partial<Record<SupplyChainId, number>> };
   sectors: BusinessSectorStats;
   commodityFlows: BusinessSupplyEdgeSummary[];
   buildingNotes: Record<string, string>;
@@ -2399,10 +2553,11 @@ export interface SpectacleRefund {
 
 export type ResourceTradePolicy = 'export' | 'balanced' | 'reserve';
 
-export type SpectacleKindId = 'parade' | 'harbor_fireworks' | 'regatta' | 'drone_show';
+export type SpectacleKindId = 'parade' | 'pride_parade' | 'harbor_fireworks' | 'regatta' | 'drone_show';
 
 export interface SpectacleAfterglow {
-  kind: SpectacleKindId;
+  /** 'exhibition' is the buzz left by a blockbuster exhibition; the rest are the hosted spectacles. */
+  kind: SpectacleKindId | 'exhibition';
   remainingTicks: number;
   tourismBoostPct: number;
   happinessBonus: number;
@@ -2445,6 +2600,8 @@ export interface Civilization {
   deityAspect?: DeityAspectId | null;
   deityPerkTier?: number;
   deitySwitchCooldown?: number;
+  /** World tick at which a miracle with a recharge can be cast again (saved). Absent means ready. */
+  miracleReadyTick?: Partial<Record<ToolId, number>>;
   festivalTimer?: number;
   festivalCooldown?: number;
   neighborContracts?: NeighborContract[];
@@ -2472,6 +2629,8 @@ export interface Civilization {
   wasteDisposalRatio?: number;
   /** Power (src/sim/utilities/power.ts): world tick of the last gas-fuel / nuclear-upkeep bill. Saved, so a reload never bills a tick twice. */
   powerBilledTick?: number;
+  /** Supply (src/sim/businessEcosystem.ts): world tick of the last reserve-stockpile feed bill. Saved, so a reload never burns stock twice. */
+  reserveFeedBilledTick?: number;
   /** Grid battery storage (src/sim/cleanTech/storage.ts): stored energy in MWh. Saved with the civ; undefined = 0. */
   gridStorageMwh?: number;
   /** (saved) `ctx.totalTicks` of the last storage step, and the stored MWh before it: evaluateCitySystems can run several times a tick, so a repeat in the same tick must redo the step from this base, never charge twice. */
@@ -2541,6 +2700,10 @@ export interface Civilization {
   aiRivalry?: AiRivalryState;
   /** What war is costing this city (sim/war/warEconomyTick.ts). Saved; absent on old saves, which read as peace and full output. */
   warEconomy?: WarEconomyState;
+  /** Running costs of the player's city (saved). Undefined (old saves, rivals): not billed yet; the phase-in starts on the next tick. */
+  cityBills?: CityBills;
+  /** The city market's clock, switch and last tick's figures (sim/cityMarket.ts). Player's city only. */
+  cityMarket?: CityMarket;
   // [feat-aviation]
   /**
    * Airport tier and runway-noise summary (sim/aviation.ts `refreshCivAviation`). Derived: rebuilt on every
@@ -2566,6 +2729,11 @@ export interface Civilization {
    * second one the same year. Undefined: no regatta yet (or an older save), so one may run this Summer.
    */
   lastRegattaPaceYear?: number;
+  /**
+   * (saved) The tick this city last hosted each kind of spectacle, for the per-kind cooldown (sim/spectacles.ts).
+   * Undefined: never (or an older save), so every kind can be hosted.
+   */
+  spectacleHostedTick?: Partial<Record<SpectacleKindId, number>>;
   /** (saved) Configured seaport raw-material imports (sim/exportContracts.ts). */
   portImports?: PortImportConfig;
   /** (saved) Available, active, and completed regional/maritime export contracts (sim/exportContracts.ts). */
@@ -2619,6 +2787,8 @@ export interface Civilization {
   concessionCleanAirLockTicks?: number;
   /** (saved) Pace year until which the selected Mandate Perk is locked without paying a revision fee. */
   mayorMandatePerkLockedUntilYear?: number;
+  /** (saved) How the last ballot's vote was made up (sim/mayor.ts). Absent before the first ballot and in old saves. */
+  lastElectionBreakdown?: ElectionBreakdown;
   /** (saved) Active post-spectacle Tourism, Happiness, and Mayor Approval afterglows (sim/spectacles.ts). */
   spectacleAfterglows?: SpectacleAfterglow[];
   /** (saved) Player reserve vs. export policy for Coal stockpiles (sim/constants.ts). */
@@ -2760,6 +2930,10 @@ export interface CivEmissionsSummary {
   zeroCarbonGenerators: number;
   sequestrationSites: number;
   climateAccordActive: boolean;
+  shieldedCoastalTiles?: number;
+  vulnerableCoastalTiles?: number;
+  /** This civ's biggest carbon sources, largest first (at most 4). */
+  topEmitters: { structure: StructureType; count: number; carbon: number }[];
 }
 
 export interface SeaLevelReport {
@@ -2773,6 +2947,12 @@ export interface SeaLevelReport {
   sequestrationOffset?: number;
   surgeMultiplier?: number;
   surgeLabel?: string;
+  /** Centimetres the sea moves in one pace year at today's carbon (negative = falling). */
+  cmPerPaceYear?: number;
+  /** Pace years until the next warning line at today's rate; undefined when not rising or past the last line. */
+  yearsToNextStage?: number;
+  /** Disasters are switched off: the sea moves but floods nothing. */
+  floodsOff?: boolean;
   byCiv?: Record<number, CivEmissionsSummary>;
   vulnerableCoastalTiles: number;
   shieldedCoastalTiles: number;
@@ -2844,10 +3024,13 @@ export interface PortImportConfig {
   oil?: boolean;
 }
 
+/** An order fills from an industry's output, or ships from the coal or crude stockpile. */
+export type ExportContractKind = SupplyChainId | 'coal' | 'oil';
+
 export interface ExportContract {
   id: string;
   title: string;
-  chain: SupplyChainId;
+  chain: ExportContractKind;
   commodity: CommodityKind;
   targetUnits: number;
   deliveredUnits: number;
@@ -2855,6 +3038,8 @@ export interface ExportContract {
   tariffPerUnit: number;
   startedTick?: number;
   deadlineTick?: number;
+  /** (saved) Gold lost if the order is missed or cancelled. Absent means 0: orders from older saves cost nothing. */
+  penaltyGold?: number;
   status: 'available' | 'active' | 'completed' | 'expired';
 }
 
@@ -2920,8 +3105,43 @@ export interface TelegraphedDisaster {
   summary?: string;
 }
 
-export type RegionalMegaprojectKind = 'worlds_fair_expo' | 'cross_border_hsr' | 'space_race';
+export type RegionalMegaprojectKind =
+  | 'worlds_fair_expo'
+  | 'cross_border_hsr'
+  | 'space_race'
+  | 'clean_energy_grid'
+  | 'continental_games';
 export type RegionalMegaprojectMode = 'cooperative' | 'contested';
+
+export type CivicSpectacleKind = 'worlds_fair' | 'city_games';
+export type CivicSpectacleStage = 'bid_prep' | 'buildout' | 'main_event' | 'legacy';
+
+/** (saved) Multi-stage endgame civic spectacle (World's Fair or City Games). */
+export interface ActiveCivicSpectacle {
+  id: string;
+  kind: CivicSpectacleKind;
+  title: string;
+  stage: CivicSpectacleStage;
+  stageTicksLeft: number;
+  stageTicksTotal: number;
+  startedTick: number;
+  startedPaceYear: number;
+  readinessScore: number;
+  investCount: number;
+  visitorsGenerated: number;
+  issues: CityEventIssue[];
+}
+
+/** (saved) Archive record of a completed World's Fair or City Games spectacle. */
+export interface CompletedCivicSpectacleRecord {
+  id: string;
+  kind: CivicSpectacleKind;
+  title: string;
+  completedPaceYear: number;
+  tier: 'bronze' | 'silver' | 'gold';
+  readinessScore: number;
+  visitorsTotal: number;
+}
 
 /** (saved) Shared or contested international megaproject giving diplomacy concrete cooperative and competitive goals. */
 export interface RegionalMegaproject {
@@ -3005,6 +3225,12 @@ export interface DraftPlanItem {
   casinoTheme?: CasinoTheme;
   brushSize?: number;
   corridorPlan?: DraftCorridorSpec;
+  /**
+   * (saved) A whole blueprint staged as one piece, with its top-left corner on `origin` (which may be off the map by
+   * a little, like a Stamp). Such an item has tool 'inspect', so a build of the game without this field drops it
+   * instead of misreading it. `tiles` lists the map tiles it places on; on load they are worked out again.
+   */
+  stamp?: { blueprint: import('./sim/blueprints.ts').Blueprint; origin: Coord };
 }
 
 /** (saved) Unpaid ghost master-plan that players sketch and commit in one click once funds are ready. */
@@ -3271,9 +3497,20 @@ export interface CityEvent {
   doneSec?: number;
   /** Purely visual celebration (New Year's / milestone fireworks): skips gold payouts & happiness modifiers. */
   spectacleOnly?: boolean;
+  /** Hosted spectacle only: the gold the player paid to host it, used for its refund and payout cap (not saved). */
+  paidGold?: number;
+  /** Hosted spectacle only: the extra tourism gold the fee was priced on; its end-of-show takings leave room for it (not saved). */
+  tourismEstimateGold?: number;
+  /** Hosted spectacle only: the visitor gold its crowds have brought in so far, kept back from a refund on load (not saved). */
+  tourismAddedGold?: number;
   // [feat-living-waterfronts]
   /** Regatta only: the water-tile waypoints the sailboats race through, in order (transient, not saved). */
   course?: Coord[];
+  /**
+   * Parade only: what the parade celebrates. A Pride parade is an ordinary parade to the traffic, crowd and safety
+   * rules; it has its own look, name, cost and payoff (transient, not saved).
+   */
+  theme?: 'pride';
   /** What started the event: the scheduler (`auto`), the player's button (`player`) or the seasonal calendar (`season`). */
   trigger?: 'auto' | 'player' | 'season';
   /** Regatta only: index of the winning boat, fixed when the regatta is created (the race is drawn to match). */
@@ -3651,6 +3888,15 @@ export interface WorldSnapshot {
   timelapseFrames?: TimelapseFrame[];
   /** (saved) Global sea level rise in cm (0..150, sim/seaLevel.ts). */
   seaLevelCm?: number;
+  /**
+   * (saved) Marks a save written since the sea was slowed. Undefined means an older save, whose sea level is capped
+   * once on load (restoredSeaLevelCm, sim/seaLevel.ts).
+   */
+  climatePace?: 2;
+  /** (saved) Active multi-stage World's Fair or City Games civic spectacle, if any. */
+  activeCivicSpectacle?: ActiveCivicSpectacle | null;
+  /** (saved) Completed World's Fair & City Games archive records. */
+  completedCivicSpectacles?: CompletedCivicSpectacleRecord[];
   /** (saved) Ring-buffered multi-decade city history & policy impact markers (sim/history.ts). */
   cityHistory?: import('./sim/history.ts').CityHistoryLog;
   /** (saved) Multi-stage sandbox City Arcs / World Event Bids state (sim/arcs/cityArcs.ts). */
@@ -3814,6 +4060,10 @@ export interface WorldContext {
   timelapseFrames?: TimelapseFrame[];
   /** (saved) Global sea level rise in cm (0..150, sim/seaLevel.ts). */
   seaLevelCm?: number;
+  /** (saved) Active multi-stage World's Fair or City Games civic spectacle, if any. */
+  activeCivicSpectacle?: ActiveCivicSpectacle | null;
+  /** (saved) Completed World's Fair & City Games archive records. */
+  completedCivicSpectacles?: CompletedCivicSpectacleRecord[];
   /** Derived coastal sea-level telemetry (not saved; rebuilt per tick). */
   seaLevelReport?: SeaLevelReport;
   /** Derived City Pulse social feed cache (not saved). */

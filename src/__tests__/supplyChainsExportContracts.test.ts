@@ -16,6 +16,7 @@ import {
   ensureCivSupplyEconomy,
   refreshExportContracts,
   setPortImportEnabled,
+  stepExportContractsTick,
   SUPPLY_CHAIN_ORDER,
 } from '../sim/exportContracts.ts';
 import { stepUnitsRealtime } from '../sim/units.ts';
@@ -115,7 +116,7 @@ describe('Supply Chains, Specialized Industry & Export Contracts', () => {
     expect(cleanW.tiles[20][20].pollution).toBe(0);
   });
 
-  it('spawns and delivers freight_truck cargo to credit local profits and complete export contracts', () => {
+  it('freight_truck cargo credits local profits, and the port ships export contracts', () => {
     const w = makeIndustryWorld();
     const civ = w.getChosenCiv()!;
     const { exportContracts } = ensureCivSupplyEconomy(civ);
@@ -131,6 +132,11 @@ describe('Supply Chains, Specialized Industry & Export Contracts', () => {
     // Road corridor from (18, 22) -> (20, 22)
     for (let x = 18; x <= 20; x++) {
       w.tiles[22][x].structure = 'road';
+      w.tiles[22][x].buildProgress = 100;
+    }
+    // A quay at each end: even a truck stopping beside one is a city delivery
+    for (const x of [17, 21]) {
+      w.tiles[22][x].structure = 'cargo_quay';
       w.tiles[22][x].buildProgress = 100;
     }
 
@@ -160,30 +166,22 @@ describe('Supply Chains, Specialized Industry & Export Contracts', () => {
       stateTimer: 0,
     });
 
-    stepUnitsRealtime(w, 0.5);
+    stepUnitsRealtime(w, 2.0);
     expect(truck.hp).toBeGreaterThan(0);
     expect(civ.gold).toBeGreaterThan(startGold);
     expect(civ.supplyProfits!.steel_auto).toBeGreaterThan(0);
     expect(civ.supplyProfits!.totalDeliveredCount).toBeGreaterThanOrEqual(1);
-    expect(steelOffer.deliveredUnits).toBeGreaterThanOrEqual(1);
+    expect(steelOffer.deliveredUnits).toBe(0);
 
-    // Delivering remaining units completes the contract and awards rewardGold
+    // The port ships the last unit, which completes the contract and awards rewardGold
     steelOffer.deliveredUnits = steelOffer.targetUnits - 1;
-    truck.berthTimer = 0;
-    truck.state = 'move';
-    truck.x = 18.4;
-    truck.railDestX = 18;
-    truck.railDestY = 22;
-    truck.homeX = 20;
-    truck.homeY = 22;
-    truck.cachedPath = undefined;
-    stepUnitsRealtime(w, 0.5);
+    stepExportContractsTick(w, civ, true, { steel_auto: 8 });
     expect(steelOffer.status).toBe('completed');
     expect(civ.supplyProfits!.exportEarnings).toBeGreaterThanOrEqual(steelOffer.rewardGold);
   });
 
   it('builds finite 3D Steel Mill, Semiconductor Fab, FreightVehicles3D pools, and Export Contract HTML', () => {
-    expect(ARCHETYPE_IDS).toHaveLength(88); // [feat-city-sim-wave1] +hearse, +dump_truck, +dump_truck_loaded, +school_bus
+    expect(ARCHETYPE_IDS).toHaveLength(91); // +pride_float, +pride_float_trans, +pride_banner [feat-pride]
 
     for (const ch of SUPPLY_CHAIN_ORDER) {
       const geo = buildFreightTruckGeometry(ch);

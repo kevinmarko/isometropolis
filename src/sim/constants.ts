@@ -247,6 +247,9 @@ export const OIL_REFINED_PRICE_GOLD = 0.6;
 /** An oil stockpile under this many tons is sold off whole, so the stock ends at exactly 0. */
 export const OIL_SALE_CLEARANCE_TONS = 0.05;
 
+/** Under the Reserve policy a ton of oil burned in a gas plant covers this many times its sale price in fuel. */
+export const RESERVE_OIL_VALUE_MULT = 1.25;
+
 /** Gold per ton of oil right now: the refined price while a finished Refinery stands, the crude price otherwise. */
 export function oilPriceGold(refined: boolean): number {
   return refined ? OIL_REFINED_PRICE_GOLD : OIL_PRICE_GOLD;
@@ -763,7 +766,7 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     housing: 0,
     minEra: 1,
     territoryRadius: 3,
-    summary: '2×2 landscaped burial grounds with chapel and hearses. Holds 400 burials per level and keeps deathcare healthy.',
+    summary: '2×2 landscaped burial grounds with chapel and hearses. Holds 1,200 burials per level. Once it has burials, it cannot be bulldozed until they are moved to a Crematorium.',
   },
   crematorium: {
     type: 'crematorium',
@@ -1861,6 +1864,18 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     territoryRadius: 3,
     summary: 'Hong Kong / Manila / Brooklyn billiard hall under green lamps (Age II+): cheap evening Gold, +12 Land Value, green neon at night. Cluster with other venues for a neon district.',
   },
+  gay_bar: {
+    type: 'gay_bar',
+    label: 'Gay Bar',
+    woodCost: 14,
+    stoneCost: 12,
+    goldCost: 14,
+    maxHp: 170,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 3,
+    summary: 'Friendly LGBTQ+ neighbourhood bar under a rainbow flag (Age II+): pubs, dance bars, a lesbian bar, piano bars, a bookshop café and drag cabarets. Evening Gold and +14 Land Value. A city with one opens every Summer with a Pride parade.',
+  },
   card_room: {
     type: 'card_room',
     label: 'Card Room & Mahjong Parlour',
@@ -2091,6 +2106,18 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     summary: 'Expansive industrial-park assembly factory (Age II+): stamps & assembles vehicles and machinery for massive Manufactured & Tech Goods.',
   },
   // ── Parks, Resorts, Zoo & Modular Theme Park Suite ──────────────────────
+  naturist_camp: {
+    type: 'naturist_camp',
+    label: 'Naturist Campground',
+    woodCost: 12,
+    stoneCost: 3,
+    goldCost: 6,
+    maxHp: 100,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 3,
+    summary: '1×1–4×4 clothing-optional campground for adults: tents and cabins behind tall hedges, a sauna, a sun lawn and towels on the line. Private and quiet; brings Nature Tourism and a relaxed mood.',
+  },
   campsite: {
     type: 'campsite',
     label: 'Pinewoods Campground',
@@ -2591,6 +2618,272 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     summary: '2×1 clubhouse for the marina (Age III). Link it to Marina Berths to host more boats and regattas.',
   },
   // [/feat-living-waterfronts]
+  // [feat-endgame-and-building-packs]
+  neighborhood_clinic: {
+    type: 'neighborhood_clinic',
+    label: 'Neighborhood Clinic',
+    woodCost: 6,
+    stoneCost: 8,
+    goldCost: 6,
+    maxHp: 150,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 2,
+    summary: '1×1 affordable local clinic (Age I+, r=7): serves 450 base residents, dispatches medical aid, and curbs early outbreaks.',
+  },
+  medical_research_center: {
+    type: 'medical_research_center',
+    label: 'Medical Research Center',
+    woodCost: 20,
+    stoneCost: 34,
+    goldCost: 95,
+    maxHp: 420,
+    housing: 0,
+    minEra: 3,
+    territoryRadius: 6,
+    summary: '2×2 flagship trauma & research complex (Age III, r=15): serves 2,600 residents, generates Lore, and shields against plagues.',
+  },
+  emergency_ops_center: {
+    type: 'emergency_ops_center',
+    label: 'Emergency Ops & Shelter',
+    woodCost: 16,
+    stoneCost: 28,
+    goldCost: 70,
+    maxHp: 480,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 5,
+    summary: '2×2 reinforced disaster command & shelter (Age II+): cuts earthquake, hurricane, blizzard & heatwave damage and protects residents.',
+  },
+  fire_aviation_base: {
+    type: 'fire_aviation_base',
+    label: 'Fire Aviation Base',
+    woodCost: 18,
+    stoneCost: 30,
+    goldCost: 90,
+    maxHp: 380,
+    housing: 0,
+    minEra: 3,
+    territoryRadius: 6,
+    summary: '2×2 aerial firefighting base (Age III, r=20): serves 3,800 residents with rapid wide-area fire suppression.',
+  },
+  police_hq: {
+    type: 'police_hq',
+    label: 'Police HQ',
+    woodCost: 16,
+    stoneCost: 26,
+    goldCost: 68,
+    maxHp: 360,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 6,
+    summary: '2×2 regional command precinct (Age II+, r=18): serves 3,200 residents, deters crime citywide, and secures major events.',
+  },
+  ski_resort: {
+    type: 'ski_resort',
+    label: 'Ski Resort & Chalet',
+    woodCost: 24,
+    stoneCost: 20,
+    goldCost: 65,
+    maxHp: 280,
+    housing: 4,
+    minEra: 2,
+    territoryRadius: 5,
+    summary: '2×2 alpine chalet lodge (Age II+): thrives on hills & in Winter (2× Winter tourism) and synergizes strongly with Gondola Stations.',
+  },
+  thermal_spa: {
+    type: 'thermal_spa',
+    label: 'Thermal Hot Springs',
+    woodCost: 14,
+    stoneCost: 18,
+    goldCost: 42,
+    maxHp: 240,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 4,
+    summary: '2×2 geothermal mountain spa (Age I+): boosts citizen health, Winter tourism, and upland land value.',
+  },
+  hilltop_observatory: {
+    type: 'hilltop_observatory',
+    label: 'Hilltop Observatory',
+    woodCost: 14,
+    stoneCost: 24,
+    goldCost: 58,
+    maxHp: 260,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 5,
+    summary: '2×2 observatory & planetarium (Age II+): yields higher Lore, Education, and stargazing tourism at higher terrain elevations.',
+  },
+  broadcast_tower: {
+    type: 'broadcast_tower',
+    label: 'Broadcast Tower',
+    woodCost: 8,
+    stoneCost: 14,
+    goldCost: 34,
+    maxHp: 210,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 5,
+    summary: '1×1 radio & TV tower (Age II+): lifts Mayor approval, election campaign reach, and emergency disaster warning preparedness.',
+  },
+  embassy: {
+    type: 'embassy',
+    label: 'Embassy & Consulate',
+    woodCost: 14,
+    stoneCost: 24,
+    goldCost: 60,
+    maxHp: 300,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 5,
+    summary: '2×2 diplomatic mission (Age II+): boosts rival trade, trust, Climate Accords, faster Relic Swaps & Envoy missions, and megaproject pace.',
+  },
+  convention_center: {
+    type: 'convention_center',
+    label: 'Convention & Expo Center',
+    woodCost: 24,
+    stoneCost: 36,
+    goldCost: 110,
+    maxHp: 380,
+    housing: 0,
+    minEra: 3,
+    territoryRadius: 6,
+    summary: "2×2 exhibition hall (Age III): draws major business & expo tourism, boosts nearby Business Parks & Hotels, and elevates World's Fairs.",
+  },
+  vineyard: {
+    type: 'vineyard',
+    label: 'Vineyard & Winery',
+    woodCost: 10,
+    stoneCost: 4,
+    goldCost: 12,
+    maxHp: 110,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 2,
+    summary: '1×1 scenic hillside vineyard (Age I+): produces food, fine vintages, Gold, and countryside tourism appeal.',
+  },
+  orchard: {
+    type: 'orchard',
+    label: 'Orchard Grove',
+    woodCost: 8,
+    stoneCost: 2,
+    goldCost: 8,
+    maxHp: 100,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 2,
+    summary: '1×1 fruit orchard (Age I+): supplies fresh harvest, absorbs carbon, and raises nearby rural land value.',
+  },
+  fishery_cannery: {
+    type: 'fishery_cannery',
+    label: 'Fishery & Cannery',
+    woodCost: 12,
+    stoneCost: 8,
+    goldCost: 16,
+    maxHp: 150,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 2,
+    summary: '1×1 coastal cannery (Age I+): processes nearby fish shoals into abundant food, Gold, and preserved seafood.',
+  },
+  vertical_farm: {
+    type: 'vertical_farm',
+    label: 'Vertical Hydroponic Farm',
+    woodCost: 16,
+    stoneCost: 28,
+    goldCost: 85,
+    maxHp: 320,
+    housing: 0,
+    minEra: 3,
+    territoryRadius: 4,
+    summary: '2×2 clean-tech hydroponic tower (Age III): yields high urban food output with zero smog inside dense cities.',
+  },
+  desalination_plant: {
+    type: 'desalination_plant',
+    label: 'Desalination Plant',
+    woodCost: 16,
+    stoneCost: 34,
+    goldCost: 95,
+    maxHp: 340,
+    housing: 0,
+    minEra: 3,
+    territoryRadius: 4,
+    summary: '2×2 coastal desalination plant (Age III): turns seawater into clean drinking water for 11,000 residents, immune to river pollution.',
+  },
+  tidal_surge_barrier: {
+    type: 'tidal_surge_barrier',
+    label: 'Tidal Surge Barrier',
+    woodCost: 10,
+    stoneCost: 28,
+    goldCost: 55,
+    maxHp: 460,
+    housing: 0,
+    minEra: 3,
+    territoryRadius: 3,
+    summary: '1×1 heavy hydraulic storm gate (Age III, r=10): shields low coasts from King Tides and extreme Wave 3 hurricane storm surges.',
+  },
+  fusion_reactor: {
+    type: 'fusion_reactor',
+    label: 'Fusion Reactor',
+    woodCost: 30,
+    stoneCost: 85,
+    goldCost: 280,
+    maxHp: 520,
+    housing: 0,
+    minEra: 3,
+    territoryRadius: 6,
+    summary: '3×3 clean magnetic-confinement reactor (Age III): delivers 4,800 MW of zero-carbon, zero-smog, meltdown-free endgame power.',
+  },
+  cinema: {
+    type: 'cinema',
+    label: 'Cinema Multiplex',
+    woodCost: 10,
+    stoneCost: 12,
+    goldCost: 22,
+    maxHp: 180,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 3,
+    summary: '1×1 neighborhood cinema (Age II+): boosts citizen happiness, evening commercial footfall, and local land value.',
+  },
+  aquatics_center: {
+    type: 'aquatics_center',
+    label: 'Aquatics & Rec Center',
+    woodCost: 16,
+    stoneCost: 22,
+    goldCost: 52,
+    maxHp: 280,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 5,
+    summary: '2×2 natatorium & recreation complex (Age II+): raises health, happiness, land value, and City Games readiness.',
+  },
+  public_bathhouse: {
+    type: 'public_bathhouse',
+    label: 'Public Bathhouse & Spa',
+    woodCost: 8,
+    stoneCost: 12,
+    goldCost: 16,
+    maxHp: 170,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 3,
+    summary: '1×1 civic bathhouse (Age I+): evolves across all 3 Ages, lifting local health, happiness, and neighborhood comfort.',
+  },
+  botanical_conservatory: {
+    type: 'botanical_conservatory',
+    label: 'Conservatory & Market Hall',
+    woodCost: 16,
+    stoneCost: 20,
+    goldCost: 48,
+    maxHp: 260,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 5,
+    summary: '2×2 glasshouse & farmers hall (Age II+): absorbs carbon, boosts food comfort, draws visitors, and raises land value.',
+  },
+  // [/feat-endgame-and-building-packs]
   // [feat-treasury-sinks] Late-game 3x3 prestige landmark treasury sink
   sovereign_monument: {
     type: 'sovereign_monument',
@@ -2689,6 +2982,7 @@ export const TOURISM_LODGING_STRUCTURES: ReadonlySet<StructureType> = new Set<St
   'beach_resort',
   'neon_casino',
   'campsite',
+  'naturist_camp',
   'tavern',
 ]);
 
@@ -2868,6 +3162,27 @@ export function getFixedMultiTileDims(st: StructureType, rot?: 0 | 1 | 2 | 3): {
   else if (st === 'coastal_aquarium') dims = { w: 3, h: 2 };
   // [/feat-living-waterfronts]
   else if (st === 'cemetery') dims = { w: 2, h: 2 };
+  // [feat-endgame-and-building-packs]
+  else if (
+    st === 'medical_research_center' ||
+    st === 'emergency_ops_center' ||
+    st === 'fire_aviation_base' ||
+    st === 'police_hq' ||
+    st === 'ski_resort' ||
+    st === 'thermal_spa' ||
+    st === 'hilltop_observatory' ||
+    st === 'embassy' ||
+    st === 'convention_center' ||
+    st === 'vertical_farm' ||
+    st === 'desalination_plant' ||
+    st === 'aquatics_center' ||
+    st === 'botanical_conservatory'
+  ) {
+    dims = { w: 2, h: 2 };
+  } else if (st === 'fusion_reactor') {
+    dims = { w: 3, h: 3 };
+  }
+  // [/feat-endgame-and-building-packs]
   else if (st === 'sovereign_monument') dims = { w: 3, h: 3 };
   // [feat-phase3-buildings]
   else if (st === 'cannery' || st === 'commemorative_plaza') dims = { w: 2, h: 2 };
@@ -3043,6 +3358,12 @@ export function canMergeMultiTileBuilding(st: StructureType): boolean {
     st !== 'water_pump' &&
     st !== 'water_tower' &&
     st !== 'sewage_outfall' &&
+    st !== 'tidal_surge_barrier' &&
+    st !== 'broadcast_tower' &&
+    st !== 'fishery_cannery' &&
+    st !== 'neighborhood_clinic' &&
+    st !== 'public_bathhouse' &&
+    st !== 'cinema' &&
     st !== 'war_memorial' &&
     st !== 'lighthouse' &&
     st !== 'observation_tower' &&
@@ -3131,6 +3452,7 @@ const SIZABLE_DECREE_TOOLS: ReadonlySet<ToolId> = new Set<ToolId>([
   'civ_pharma_lab',
   'civ_auto_plant',
   'civ_campsite',
+  'civ_naturist_camp',
 ]);
 
 export function isSizableDecreeTool(tool: ToolId): boolean {
@@ -4078,6 +4400,7 @@ export const ZONE_REDEVELOPABLE_STRUCTURES: ReadonlySet<StructureType> = new Set
   'jazz_club',
   'pool_hall',
   'card_room',
+  'gay_bar',
   'rooftop_bar',
   'karaoke_tower',
   'farm',
@@ -6592,6 +6915,21 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     shortcut: '',
     description: 'Hong Kong / Manila / Brooklyn billiard hall under green lamps (Age II+): cheap evening Gold, +12 Land Value, green neon at night. Cluster with other venues for a neon district.',
   },
+  civ_gay_bar: {
+    id: 'civ_gay_bar',
+    label: 'Decree: Gay Bar',
+    shortLabel: 'Gay Bar',
+    icon: '🏳️‍🌈',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 14,
+    stoneCost: 12,
+    goldCost: 14,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Age II+ LGBTQ+ neighbourhood bar: evening Gold, Land Value and a Pride parade every Summer.',
+  },
   civ_card_room: {
     id: 'civ_card_room',
     label: 'Decree: Card Room & Mahjong Parlour',
@@ -6879,6 +7217,21 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     description: 'Age II+ Heavy Assembly Plant: wide-span stamping & assembly hall turning ore & timber into Manufactured & Tech Goods.',
   },
   // ── Parks, Resorts, Zoo & Modular Theme Park Suite ──────────────────────
+  civ_naturist_camp: {
+    id: 'civ_naturist_camp',
+    label: 'Decree: Naturist Campground',
+    shortLabel: 'Naturist Camp',
+    icon: '🌞',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 12,
+    stoneCost: 3,
+    goldCost: 6,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: 'Drag 1×1–4×4 clothing-optional campground for adults: tents, cabins, a sauna and a sun lawn behind tall hedges. Boosts Nature Tourism, Health and mood.',
+  },
   civ_campsite: {
     id: 'civ_campsite',
     label: 'Decree: Pinewoods Campground',
@@ -7865,6 +8218,338 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     description: 'Ease steep steps in the ground toward their neighbours without moving the shoreline. Buildings and roads are left alone.',
   },
   // [/feat-worldgen-terraform]
+  // [feat-endgame-and-building-packs]
+  civ_neighborhood_clinic: {
+    id: 'civ_neighborhood_clinic',
+    label: 'Neighborhood Clinic',
+    shortLabel: 'Clinic',
+    icon: '🩺',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 6,
+    stoneCost: 8,
+    goldCost: 6,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: '1×1 affordable local health clinic (Age I+, r=7) serving 450 residents and responding to early medical calls.',
+  },
+  civ_medical_research_center: {
+    id: 'civ_medical_research_center',
+    label: 'Medical Research Center',
+    shortLabel: 'Med Research',
+    icon: '🧬',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 20,
+    stoneCost: 34,
+    goldCost: 95,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: '2×2 flagship Age III medical trauma & research center serving 2,600 residents and generating Lore.',
+  },
+  civ_emergency_ops_center: {
+    id: 'civ_emergency_ops_center',
+    label: 'Emergency Ops & Shelter',
+    shortLabel: 'Emergency Ops',
+    icon: '🚨',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 16,
+    stoneCost: 28,
+    goldCost: 70,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: '2×2 Age II+ disaster command & shelter reducing earthquake, hurricane, blizzard, and heatwave damage.',
+  },
+  civ_fire_aviation_base: {
+    id: 'civ_fire_aviation_base',
+    label: 'Fire Aviation Base',
+    shortLabel: 'Fire Aviation',
+    icon: '🚁',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 18,
+    stoneCost: 30,
+    goldCost: 90,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: '2×2 Age III aerial firefighting base (r=20) serving 3,800 residents with rapid citywide fire suppression.',
+  },
+  civ_police_hq: {
+    id: 'civ_police_hq',
+    label: 'Police HQ',
+    shortLabel: 'Police HQ',
+    icon: '🛡️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 16,
+    stoneCost: 26,
+    goldCost: 68,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: '2×2 Age II+ Police Headquarters (r=18) serving 3,200 residents and safeguarding large civic events.',
+  },
+  civ_ski_resort: {
+    id: 'civ_ski_resort',
+    label: 'Ski Resort & Chalet',
+    shortLabel: 'Ski Resort',
+    icon: '🎿',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 24,
+    stoneCost: 20,
+    goldCost: 65,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: '2×2 Age II+ alpine chalet (2× Winter tourism): thrives on elevation and beside Gondola Stations.',
+  },
+  civ_thermal_spa: {
+    id: 'civ_thermal_spa',
+    label: 'Thermal Hot Springs',
+    shortLabel: 'Thermal Spa',
+    icon: '♨️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 14,
+    stoneCost: 18,
+    goldCost: 42,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: '2×2 geothermal mountain spa (Age I+): boosts health, Winter visitors, and hillside desirability.',
+  },
+  civ_hilltop_observatory: {
+    id: 'civ_hilltop_observatory',
+    label: 'Hilltop Observatory',
+    shortLabel: 'Observatory',
+    icon: '🔭',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 14,
+    stoneCost: 24,
+    goldCost: 58,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: '2×2 Age II+ Observatory & Planetarium: higher terrain elevation yields extra Lore, Education & stargazing tourism.',
+  },
+  civ_broadcast_tower: {
+    id: 'civ_broadcast_tower',
+    label: 'Broadcast Tower',
+    shortLabel: 'Broadcast',
+    icon: '📡',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 8,
+    stoneCost: 14,
+    goldCost: 34,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: '1×1 Age II+ Radio & TV Tower boosting Mayor approval, election campaign reach, and disaster warnings.',
+  },
+  civ_embassy: {
+    id: 'civ_embassy',
+    label: 'Embassy & Consulate',
+    shortLabel: 'Embassy',
+    icon: '🏛️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 14,
+    stoneCost: 24,
+    goldCost: 60,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: '2×2 Age II+ Embassy lifting rival trade, Climate Accords, faster Envoy/Relic Swaps, and Megaproject output.',
+  },
+  civ_convention_center: {
+    id: 'civ_convention_center',
+    label: 'Convention & Expo Center',
+    shortLabel: 'Convention Ctr',
+    icon: '🎪',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 24,
+    stoneCost: 36,
+    goldCost: 110,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: "2×2 Age III Expo Center driving business tourism, Business Park & Hotel synergy, and World's Fair readiness.",
+  },
+  civ_vineyard: {
+    id: 'civ_vineyard',
+    label: 'Vineyard & Winery',
+    shortLabel: 'Vineyard',
+    icon: '🍇',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 10,
+    stoneCost: 4,
+    goldCost: 12,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: '1×1 scenic Vineyard & Winery producing food, Gold, craft vintages, and rural tourism appeal.',
+  },
+  civ_orchard: {
+    id: 'civ_orchard',
+    label: 'Orchard Grove',
+    shortLabel: 'Orchard',
+    icon: '🍎',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 8,
+    stoneCost: 2,
+    goldCost: 8,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: '1×1 Orchard producing fresh fruit, absorbing carbon, and raising countryside land value.',
+  },
+  civ_fishery_cannery: {
+    id: 'civ_fishery_cannery',
+    label: 'Fishery & Cannery',
+    shortLabel: 'Fishery',
+    icon: '🐟',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 12,
+    stoneCost: 8,
+    goldCost: 16,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: '1×1 coastal Fishery & Cannery harvesting nearby fish shoals into food, Gold, and preserved seafood.',
+  },
+  civ_vertical_farm: {
+    id: 'civ_vertical_farm',
+    label: 'Vertical Hydroponic Farm',
+    shortLabel: 'Vertical Farm',
+    icon: '🌱',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 16,
+    stoneCost: 28,
+    goldCost: 85,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: '2×2 Age III high-yield urban hydroponic tower producing abundant food with zero smog.',
+  },
+  civ_desalination_plant: {
+    id: 'civ_desalination_plant',
+    label: 'Desalination Plant',
+    shortLabel: 'Desalination',
+    icon: '💧',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 16,
+    stoneCost: 34,
+    goldCost: 95,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: '2×2 Age III coastal Desalination Plant serving 11,000 residents with contamination-immune water.',
+  },
+  civ_tidal_surge_barrier: {
+    id: 'civ_tidal_surge_barrier',
+    label: 'Tidal Surge Barrier',
+    shortLabel: 'Surge Barrier',
+    icon: '🚧',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 10,
+    stoneCost: 28,
+    goldCost: 55,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: '1×1 Age III heavy coastal hydraulic gate (r=10) shielding lowlands against Wave 3 storm surges & king tides.',
+  },
+  civ_fusion_reactor: {
+    id: 'civ_fusion_reactor',
+    label: 'Fusion Reactor',
+    shortLabel: 'Fusion 3×3',
+    icon: '⚛️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 30,
+    stoneCost: 85,
+    goldCost: 280,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: '3×3 Age III Fusion Reactor delivering 4,800 MW of clean, zero-carbon, meltdown-free endgame power.',
+  },
+  civ_cinema: {
+    id: 'civ_cinema',
+    label: 'Cinema Multiplex',
+    shortLabel: 'Cinema',
+    icon: '🎬',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 10,
+    stoneCost: 12,
+    goldCost: 22,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: '1×1 Age II+ Cinema Multiplex lifting happiness, evening commerce, and neighborhood appeal.',
+  },
+  civ_aquatics_center: {
+    id: 'civ_aquatics_center',
+    label: 'Aquatics & Rec Center',
+    shortLabel: 'Aquatics Ctr',
+    icon: '🏊',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 16,
+    stoneCost: 22,
+    goldCost: 52,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: '2×2 Age II+ Aquatics & Recreation Center boosting health, happiness, and City Games readiness.',
+  },
+  civ_public_bathhouse: {
+    id: 'civ_public_bathhouse',
+    label: 'Public Bathhouse & Spa',
+    shortLabel: 'Bathhouse',
+    icon: '🛁',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 8,
+    stoneCost: 12,
+    goldCost: 16,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: '1×1 civic bathhouse evolving across all 3 Ages, raising local health, happiness, and land value.',
+  },
+  civ_botanical_conservatory: {
+    id: 'civ_botanical_conservatory',
+    label: 'Conservatory & Market Hall',
+    shortLabel: 'Conservatory',
+    icon: '🌺',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 16,
+    stoneCost: 20,
+    goldCost: 48,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description: '2×2 Age II+ Botanical Conservatory & Farmers Hall scrubbing carbon, lifting food comfort, and attracting visitors.',
+  },
+  // [/feat-endgame-and-building-packs]
   // [feat-treasury-sinks]
   civ_sovereign_monument: {
     id: 'civ_sovereign_monument',
@@ -8090,6 +8775,16 @@ export function getStructureServiceRadius(
   switch (st) {
     case 'hospital': // [review-fix] own slider
       return Math.max(6, Math.round(10 * getDepartmentBudgetMult(civ, 'educationHealth', 'health') * grow * rMult));
+    case 'neighborhood_clinic':
+      return Math.max(5, Math.round(7 * getDepartmentBudgetMult(civ, 'educationHealth', 'health') * grow * rMult));
+    case 'medical_research_center':
+      return Math.max(10, Math.round(15 * getDepartmentBudgetMult(civ, 'educationHealth', 'health') * grow * rMult));
+    case 'emergency_ops_center':
+      return Math.max(10, Math.round(16 * getDepartmentBudgetMult(civ, 'firePolice') * grow * rMult));
+    case 'fire_aviation_base':
+      return Math.max(12, Math.round(20 * getDepartmentBudgetMult(civ, 'firePolice', 'fire') * grow * rMult));
+    case 'police_hq':
+      return Math.max(11, Math.round(18 * getDepartmentBudgetMult(civ, 'firePolice', 'police') * grow * rMult));
     case 'cemetery':
       return Math.max(8, Math.round(12 * getDepartmentBudgetMult(civ, 'educationHealth', 'health') * grow * rMult));
     case 'crematorium':
@@ -8154,6 +8849,23 @@ export function getStructureServiceRadius(
       return Math.max(10, Math.round(10 * rMult));
     case 'botanical_dome':
       return Math.max(9, Math.round(9 * rMult));
+    case 'botanical_conservatory':
+      return Math.max(7, Math.round(7 * rMult));
+    case 'aquatics_center':
+      return Math.max(7, Math.round(7 * rMult));
+    case 'ski_resort':
+    case 'thermal_spa':
+    case 'hilltop_observatory':
+    case 'embassy':
+    case 'convention_center':
+      return Math.max(6, Math.round(6 * rMult));
+    case 'broadcast_tower':
+      return Math.max(12, Math.round(14 * rMult));
+    case 'tidal_surge_barrier':
+      return 10;
+    case 'cinema':
+    case 'public_bathhouse':
+      return Math.max(4, Math.round(4 * rMult));
     case 'metro_station':
     case 'train_station':
       return Math.max(6, Math.round(6 * transitDept * transitGrow * rMult));
@@ -8213,9 +8925,9 @@ export const DEITY_ASPECT_DEFS: Record<DeityAspectId, DeityAspectDef> = {
     favoredWonder: 'solar_colossus',
     summary: 'Accelerates Faith generation, Knowledge research, and rapid monument construction.',
     perks: [
-      'Tier I: +15% Faith & +12% Knowledge & +15% Build Speed',
-      'Tier II: +23% Faith & +18% Knowledge & -20% Solar Colossus cost',
-      'Tier III: +31% Faith & +24% Knowledge & radiant Festival surges',
+      'Tier I: +15% Faith, +12% Knowledge, +15% Build Speed & -20% Solar Colossus cost',
+      'Tier II: +23% Faith, +18% Knowledge & +20% Build Speed',
+      'Tier III: +31% Faith, +24% Knowledge & +25% Build Speed',
     ],
   },
   ocean_sovereign: {
@@ -8227,9 +8939,9 @@ export const DEITY_ASPECT_DEFS: Record<DeityAspectId, DeityAspectDef> = {
     favoredWonder: 'poseidon_harbor',
     summary: 'Supercharges Cargo Seaport exports, Ferry transit speed, and coastal civic vitality.',
     perks: [
-      'Tier I: +22% Seaport Export Gold & +25% Ferry Speed',
-      'Tier II: +32% Seaport Export Gold & -20% Poseidon Harbor cost',
-      'Tier III: +42% Seaport Export Gold & +45% Ferry Speed + +5 Health',
+      'Tier I: +22% Seaport Export Gold, +25% Ferry Speed, +3 Civic Health & -20% Poseidon Grand Harbor cost',
+      'Tier II: +32% Seaport Export Gold, +35% Ferry Speed & +4 Civic Health',
+      'Tier III: +42% Seaport Export Gold, +45% Ferry Speed & +5 Civic Health',
     ],
   },
   forge_titan: {
@@ -8241,9 +8953,9 @@ export const DEITY_ASPECT_DEFS: Record<DeityAspectId, DeityAspectDef> = {
     favoredWonder: 'titan_foundry',
     summary: 'Boosts industrial Goods production, fortification resilience, and martial prowess.',
     perks: [
-      'Tier I: +16% Goods Output & +15% Fort HP & +12% Combat Attack',
-      'Tier II: +24% Goods Output & +23% Fort HP & -20% Titan Foundry cost',
-      'Tier III: +32% Goods Output & +31% Fort HP & +24% Combat Attack',
+      'Tier I: +16% Goods Output, +15% Fort HP, +12% Combat Attack & -20% Titan Forge-Pantheon cost',
+      'Tier II: +24% Goods Output, +23% Fort HP & +18% Combat Attack',
+      'Tier III: +32% Goods Output, +31% Fort HP & +24% Combat Attack',
     ],
   },
   verdant_shepherd: {
@@ -8253,11 +8965,11 @@ export const DEITY_ASPECT_DEFS: Record<DeityAspectId, DeityAspectDef> = {
     icon: '🌿',
     color: '#34d399',
     favoredWonder: 'world_tree_sanctum',
-    summary: 'Multiplies farm harvests, scrubs industrial smog, and elevates population growth & Health.',
+    summary: 'Multiplies farm harvests, eases the harm smog does to health, and elevates population growth & Health.',
     perks: [
-      'Tier I: +18% Harvest & +25% Smog Scrub & +6 Civic Health',
-      'Tier II: +26% Harvest & +14% Pop Growth & -20% World-Tree cost',
-      'Tier III: +34% Harvest & +45% Smog Scrub & +10 Civic Health',
+      'Tier I: +18% Harvest, +14% Pop Growth, smog harms health 20% less, +6 Civic Health & -20% World-Tree Sanctum cost',
+      'Tier II: +26% Harvest, +20% Pop Growth, smog harms health 26% less & +8 Civic Health',
+      'Tier III: +34% Harvest, +26% Pop Growth, smog harms health 31% less & +10 Civic Health',
     ],
   },
 };

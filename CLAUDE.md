@@ -9,9 +9,9 @@ rendering or performance. This file is the short version plus the rules that bit
 ```bash
 npm run dev                     # vite on :5189 (the PLAYER's game; see "Dev servers")
 npx tsc --noEmit                # type-check (noUnusedLocals/Parameters are errors)
-npx vitest run <file>           # one test file; add --testTimeout=60000 for heavy ones
+npx vitest run <file>           # one test file (60 s per test; TEST_TIMEOUT_MS raises it)
 npm run test:fast               # skips HEAVY_TESTS (vitest.config.ts)
-npm test                        # full suite, ~2 min on 4 cores
+npm test                        # full suite, 30-40 min on a 4-core cloud container (2026-12-23)
 npm run build                   # tsc + vite build
 npm run check                   # build (tsc + vite) then the full suite: the pre-merge check
 ```
@@ -54,8 +54,9 @@ runs only by hand and is not a merge gate.
 - Rendering: keep the vertex-colour, merged-batch / instancing approach. Do not add per-object meshes per building,
   flame or person. Respect the LOD ranges (`detail()` / `farOnly()` in `kit.ts`) and the perf budget test.
 - Do not reintroduce music (removed on purpose).
-- A road keeps the type it was built as. Nothing (brush, corridor drag, quick fix, AI) may turn a street or avenue into
-  another type; widening only raises its `level` (`roadTypeStays.test.ts`).
+- A road changes type only when the player draws another type over it (brush or corridor drag replaces it in place).
+  Nothing may do that by itself: a quick fix only picks the tool, and computer-run civs only widen, by raising `level`.
+  A highway drawn across a street bridges over it; drawn along it, it replaces it (`roadTypeStays.test.ts`).
 - A new building type has a checklist: use the `add-building` skill (and `docs/guides/adding-a-building.md`).
 - Add player-visible text in plain language: say what is wrong and what to build, not the internal variable.
 - Commit messages say what the player sees change, not which functions moved.

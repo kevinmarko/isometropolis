@@ -53,7 +53,7 @@ import {
 } from '../sunkenAndTunnels.ts';
 import { canPaintBikeLane } from '../microMobility.ts';
 import { getToolMinEra } from '../smartTools.ts';
-import { excavateRuinsTile, maybeDiscoverTunnelArtifact } from '../tourism.ts';
+import { destroyUnexploredRuin, isUnexploredRuin, maybeDiscoverTunnelArtifact } from '../tourism.ts';
 import { evaluateCitySystems, propagateRoadConnectedIncremental } from '../citySystems.ts';
 import { recalculateTerritories } from '../civAi.ts';
 import { captureForEdit, type EditCapture } from '../editHistory.ts';
@@ -271,8 +271,8 @@ export function applyTunnelBoreInWorld(
     if (!t || t.terrain === 'lava') continue;
     const isPortal = i === 0 || i === n - 1;
     if (boreCiv) {
-      if (t.structure === 'ruins' && !t.excavated) {
-        excavateRuinsTile(world, boreCiv, t);
+      if (isUnexploredRuin(t)) {
+        destroyUnexploredRuin(world, boreCiv, t); // the road or track replaces the ruin
       } else {
         maybeDiscoverTunnelArtifact(world, boreCiv, t, 'mountain_tunnel');
       }
@@ -700,9 +700,6 @@ export function applyCorridorInnerInWorld(
       const c = plan.coords[i];
       const t = world.tiles[c.y][c.x];
       const k = `${c.x},${c.y}`;
-      if (t.structure === 'ruins' && !t.excavated) {
-        excavateRuinsTile(world, world.getCiv(t.ownerCivId) ?? chosen, t);
-      }
       stampSubwayTunnelTile(t, chosen.id, {
         curveGeom: plan.curveGeomByKey?.get(k),
         diagEdges: plan.diagEdgesByKey.get(k),
@@ -1626,6 +1623,7 @@ export function applyExplicitTunnelInWorld(
     t.resourceAmount = 0;
     if (t.ownerCivId === null && t.elevation > 0) t.ownerCivId = chosen.id;
     if (isPortal && (t.structure === 'none' || t.structure === 'ruins')) {
+      destroyUnexploredRuin(world, chosen, t);
       if (kind === 'rail') {
         t.structure = 'rail_track';
         t.roadStyle = undefined;
@@ -1783,6 +1781,7 @@ export function applyBikeLaneInWorld(
   }
   for (const { t, action } of targets) {
     if (action === 'new_greenway') {
+      destroyUnexploredRuin(world, chosen, t);
       if (t.terrain === 'forest') t.terrain = 'grass';
       t.ownerCivId = chosen.id;
       t.structure = 'road';

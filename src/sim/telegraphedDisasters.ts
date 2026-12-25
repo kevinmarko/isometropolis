@@ -2,7 +2,7 @@
  * Telegraphed multi-stage disasters with player trade-off decisions.
  *
  * Instead of sudden unannounced shocks, incoming Hurricanes, Heatwaves, and Blizzards
- * warn the player 3 ticks ahead (`warning` -> `impact` -> `recovery`) so they can make
+ * warn the player ahead (`DISASTER_WARNING_TICKS_BY_KIND`; `warning` -> `impact` -> `recovery`) so they can make
  * concrete trade-off decisions before impact (e.g., pre-deploying flood barriers and shutting
  * coastal plants vs keeping port revenue flowing).
  *
@@ -17,6 +17,8 @@ import {
   type TelegraphedDisaster,
   type TelegraphedDisasterKind,
   type TelegraphedDisasterStage,
+  type StructureType,
+  type Tile,
   type WorldContext,
 } from '../types.ts';
 import { getMultiTileSize, isMegaWonder, isMultiTilePrimary } from './constants.ts';
@@ -24,8 +26,11 @@ import { isCrisisEnabled } from './crisisSettings.ts';
 import { startIncident } from './incidents.ts';
 import { isRoadPassable } from './maritime.ts';
 import { removeSkybridgesAt } from './cleanTech/skybridge.ts';
-import { getSeaLevelSurgeProfile } from './seaLevel.ts';
+import { SEA_LEVEL_SURGE_CM, getSeaLevelSurgeProfile, isCoastalTileShielded } from './seaLevel.ts';
+import { SEA_MIN_TILES } from './mapPresetLayouts.ts';
+import { STORM_EDGE_SLACK, findShorelineTiles, isVulnerableLowlandTile, stormDistance } from './disasters.ts';
 import { hpVisualCrossed } from './war/damageBucket.ts';
+import { getCivStructureCounts } from './structureCensus.ts';
 
 export const DISASTER_GRACE_TICKS = 36;
 export const DISASTER_COOLDOWN_TICKS = 32;
@@ -33,7 +38,23 @@ export const DISASTER_CHANCE_PER_TICK = 1 / 55;
 export const DISASTER_WARNING_TICKS = 3;
 export const DISASTER_IMPACT_TICKS = 4;
 export const DISASTER_RECOVERY_TICKS = 2;
+/** Ticks of warning before impact. A hurricane gets about 16 seconds at normal speed, time to weigh the plans. */
+export const DISASTER_WARNING_TICKS_BY_KIND: Record<TelegraphedDisasterKind, number> = {
+  hurricane: 12,
+  heatwave: DISASTER_WARNING_TICKS,
+  blizzard: DISASTER_WARNING_TICKS,
+  earthquake: DISASTER_WARNING_TICKS,
+};
 const SECONDS_PER_TICK = 1.35;
+/** A hurricane's storm cell before the high-sea bonus. */
+const HURRICANE_STORM_RADIUS = 5.5;
+/**
+ * How far from a town the landfall search looks for open shore. The civ's own coast counts at any distance, so only a
+ * civ with no sea shore of either kind gets no hurricanes.
+ */
+export const HURRICANE_SEARCH_RADIUS = 16;
+/** A shore spot scoring at least this share of the best one can also be where the storm comes ashore. */
+const HURRICANE_LANDFALL_BAND = 0.75;
 
 export interface DisasterResponseOptionDef {
   id: DisasterResponseChoice;
@@ -229,7 +250,7 @@ export function sanitizeTelegraphedDisaster(raw: unknown): TelegraphedDisaster |
     targetCivId: typeof r.targetCivId === 'number' && Number.isFinite(r.targetCivId) ? r.targetCivId : 1,
     center: { x: Math.round(r.center.x), y: Math.round(r.center.y) },
     ticksRemainingInStage: Math.max(0, Math.round(Number(r.ticksRemainingInStage ?? 1))),
-    warningTicksTotal: Math.max(1, Math.round(Number(r.warningTicksTotal ?? DISASTER_WARNING_TICKS))),
+    warningTicksTotal: Math.max(1, Math.round(Number(r.warningTicksTotal ?? DISASTER_WARNING_TICKS_BY_KIND[r.kind]))),
     impactTicksTotal: Math.max(1, Math.round(Number(r.impactTicksTotal ?? DISASTER_IMPACT_TICKS))),
     recoveryTicksTotal: Math.max(1, Math.round(Number(r.recoveryTicksTotal ?? DISASTER_RECOVERY_TICKS))),
     chosenResponse: choice,
@@ -244,7 +265,6 @@ export interface ActiveDisasterModifiers {
   kind?: TelegraphedDisasterKind;
   stage?: TelegraphedDisasterStage;
   floodDamageMult: number;
-  surgeMultiplier?: number;
   blockSubstationCascade: boolean;
   coastalIncomeMult: number;
   industrialOutputMult: number;
@@ -253,6 +273,19 @@ export interface ActiveDisasterModifiers {
   waterDemandMult: number;
   healthDelta: number;
   trafficLoadBonus: number;
+}
+
+/** Counts completed Emergency Ops & Shelter hubs, Fire Aviation Bases, and Broadcast Towers for a civ. */
+export function countDisasterPrepBuildings(
+  ctx: Partial<Pick<WorldContext, 'tiles'>>,
+  civId: number
+): { emergencyOps: number; fireAviation: number; broadcastTowers: number } {
+  const counts = getCivStructureCounts(ctx, civId, 100);
+  return {
+    emergencyOps: counts.get('emergency_ops_center') ?? 0,
+    fireAviation: counts.get('fire_aviation_base') ?? 0,
+    broadcastTowers: counts.get('broadcast_tower') ?? 0,
+  };
 }
 
 const NEUTRAL_MODS: ActiveDisasterModifiers = {
@@ -273,13 +306,18 @@ const NEUTRAL_MODS: ActiveDisasterModifiers = {
  * or when `disasters` crisis toggle is off.
  */
 export function getActiveDisasterModifiers(
-  ctx: Pick<WorldContext, 'activeDisaster' | 'crisisSettings'> & Partial<Pick<WorldContext, 'seaLevelCm'>>,
+  ctx: Pick<WorldContext, 'activeDisaster' | 'crisisSettings'> &
+    Partial<Pick<WorldContext, 'seaLevelCm' | 'tiles'>>,
   civId: number
 ): ActiveDisasterModifiers {
   if (!isCrisisEnabled(ctx, 'disasters')) return NEUTRAL_MODS;
   const d = ctx.activeDisaster;
   if (!d || d.targetCivId !== civId) return NEUTRAL_MODS;
   if (d.stage === 'warning') return NEUTRAL_MODS;
+
+  const prep = countDisasterPrepBuildings(ctx, civId);
+  const opsDmgMult = prep.emergencyOps >= 2 ? 0.45 : prep.emergencyOps === 1 ? 0.65 : 1.0;
+  const broadcastDmgMult = prep.broadcastTowers > 0 ? 0.85 : 1.0;
 
   const isRecovery = d.stage === 'recovery';
   const out: ActiveDisasterModifiers = {
@@ -290,10 +328,8 @@ export function getActiveDisasterModifiers(
   };
 
   if (d.kind === 'hurricane') {
-    const surge = getSeaLevelSurgeProfile(ctx.seaLevelCm ?? 0);
-    out.surgeMultiplier = surge.surgeMult;
     if (isRecovery) {
-      out.floodDamageMult = 0.25;
+      out.floodDamageMult = 0.25 * opsDmgMult;
       out.coastalIncomeMult = 0.92;
       return out;
     }
@@ -316,6 +352,8 @@ export function getActiveDisasterModifiers(
         out.coastalIncomeMult = 0.9;
         break;
     }
+    out.floodDamageMult = Number((out.floodDamageMult * opsDmgMult * broadcastDmgMult).toFixed(3));
+    if (prep.emergencyOps > 0) out.blockSubstationCascade = true;
     return out;
   }
 
@@ -345,6 +383,10 @@ export function getActiveDisasterModifiers(
         out.waterDemandMult = 1.15;
         out.healthDelta = -2;
         break;
+    }
+    if (prep.emergencyOps > 0) {
+      out.healthDelta += 2;
+      out.powerDemandMult = Number((out.powerDemandMult * 0.9).toFixed(3));
     }
     return out;
   }
@@ -377,6 +419,11 @@ export function getActiveDisasterModifiers(
         out.healthDelta = -3;
         break;
     }
+    if (prep.emergencyOps > 0) {
+      out.healthDelta += 2;
+      out.blockSubstationCascade = true;
+      out.trafficLoadBonus = Math.max(2, Math.round(out.trafficLoadBonus * 0.7));
+    }
     return out;
   }
 
@@ -406,10 +453,151 @@ export function getActiveDisasterModifiers(
       out.healthDelta = -3;
       break;
   }
+  if (prep.emergencyOps > 0) {
+    out.healthDelta += 2;
+    out.blockSubstationCascade = true;
+  }
   return out;
 }
 
-function pickSeasonDisasterKind(ctx: WorldContext, tick: number): TelegraphedDisasterKind {
+function hurricaneStormRadius(seaLevelCm: number): number {
+  return HURRICANE_STORM_RADIUS + getSeaLevelSurgeProfile(seaLevelCm).radiusBonus;
+}
+
+/** Each of these shields its own tile, so a surge never damages one (isCoastalTileShielded). */
+const FLOOD_DEFENCES: ReadonlySet<StructureType> = new Set([
+  'seawall',
+  'tidal_surge_barrier',
+  'flood_dam',
+  'quay',
+  'canal',
+  'canal_footbridge',
+]);
+
+/** A building or street of `civId` that a storm surge could damage if nothing shields it. */
+function isSurgeTarget(t: Tile, civId: number): boolean {
+  return t.ownerCivId === civId && t.structure !== 'none' && t.structure !== 'ruins' && !FLOOD_DEFENCES.has(t.structure);
+}
+
+const isWater = (t: Tile | undefined): t is Tile => t?.terrain === 'water' || t?.terrain === 'deep_water';
+
+/**
+ * Says whether a shore tile looks onto the sea: some water within reach belongs to a body of `SEA_MIN_TILES` or more,
+ * the map's own line between a sea and a pond. Each body is only filled as far as that, and only once.
+ */
+function seaShoreTest(rows: Tile[][]): (shore: Tile) => boolean {
+  const known = new Map<Tile, boolean>();
+  const isSea = (start: Tile): boolean => {
+    const cached = known.get(start);
+    if (cached !== undefined) return cached;
+    const body = new Set([start]);
+    let sea = false;
+    // a Set also walks what is added while it is being walked, so it is the flood fill's queue
+    for (const t of body) {
+      for (const n of [rows[t.y]?.[t.x - 1], rows[t.y]?.[t.x + 1], rows[t.y - 1]?.[t.x], rows[t.y + 1]?.[t.x]]) {
+        if (!isWater(n)) continue;
+        if (known.get(n)) sea = true;
+        else body.add(n);
+      }
+      if (body.size >= SEA_MIN_TILES) sea = true;
+      if (sea) break;
+    }
+    for (const t of body) known.set(t, sea);
+    return sea;
+  };
+  return (shore) => {
+    for (let dy = -2; dy <= 2; dy++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const n = rows[shore.y + dy]?.[shore.x + dx];
+        if (isWater(n) && isSea(n)) return true;
+      }
+    }
+    return false;
+  };
+}
+
+/**
+ * Where a hurricane would come ashore on `civId`'s coast: a low sea shore tile near one of its towns or on its own
+ * land, favouring the stretch with the most buildings (unshielded ones count most). Null when there is no such shore.
+ * Decided by the tick and the saved map alone, so a reloaded game gets the same spot.
+ */
+export function pickHurricaneLandfall(ctx: WorldContext, civId: number, tick: number): Coord | null {
+  const civ = ctx.getCiv(civId);
+  if (!civ || !civ.isAlive) return null;
+  const rows = ctx.tiles;
+  const towns = civ.cities.length > 0 ? civ.cities : civ.capital ? [civ.capital] : [];
+  const facesSea = seaShoreTest(rows);
+  const shore = new Set<Tile>();
+  for (const town of towns) {
+    for (const t of findShorelineTiles(rows, town, HURRICANE_SEARCH_RADIUS)) {
+      if ((t.ownerCivId === null || t.ownerCivId === civId) && facesSea(t)) shore.add(t);
+    }
+  }
+  for (const row of rows) {
+    for (const t of row) {
+      if (t.ownerCivId === civId && isVulnerableLowlandTile(rows, t) && facesSea(t)) shore.add(t);
+    }
+  }
+  if (shore.size === 0) return null;
+
+  // Each building adds its weight to the spots whose storm would reach it. A whole coast can be hundreds of lots and
+  // thousands of spots, too many to compare pair by pair.
+  const radius = hurricaneStormRadius(ctx.seaLevelCm ?? 0);
+  const reach = Math.floor(radius);
+  const disc: Coord[] = [];
+  for (let dy = -reach; dy <= reach; dy++) {
+    for (let dx = -reach; dx <= reach; dx++) if (Math.hypot(dx, dy) <= radius) disc.push({ x: dx, y: dy });
+  }
+  const scores = new Map<Tile, number>();
+  for (const b of shore) {
+    if (!isSurgeTarget(b, civId)) continue;
+    const weight = isCoastalTileShielded(rows, b.x, b.y).protected ? 1 : 4;
+    for (const o of disc) {
+      const t = rows[b.y + o.y]?.[b.x + o.x];
+      if (t && shore.has(t)) scores.set(t, (scores.get(t) ?? 0) + weight);
+    }
+  }
+  let best = 0;
+  const scored = [...shore].map((t) => {
+    const score = scores.get(t) ?? 0;
+    best = Math.max(best, score);
+    return { t, score };
+  });
+  const band = scored.filter((s) => s.score >= best * HURRICANE_LANDFALL_BAND);
+  const spot = band[Math.min(band.length - 1, Math.floor(disasterHashRoll(tick, 1301) * band.length))].t;
+  return { x: spot.x, y: spot.y };
+}
+
+/** The target civ's buildings and streets in the path of this surge, by lot, split by whether a flood defence covers them. */
+export function hurricaneExposure(ctx: WorldContext, d: TelegraphedDisaster): { exposed: number; shielded: number } {
+  const rows = ctx.tiles;
+  const seaCm = ctx.seaLevelCm ?? 0;
+  const surge = getSeaLevelSurgeProfile(seaCm);
+  const edge = hurricaneStormRadius(seaCm) + STORM_EDGE_SLACK;
+  const wx = d.center.x + 0.5;
+  const wy = d.center.y + 0.5;
+  const span = Math.ceil(edge) + 1;
+  let exposed = 0;
+  let shielded = 0;
+  for (let y = Math.max(0, d.center.y - span); y <= Math.min(rows.length - 1, d.center.y + span); y++) {
+    for (let x = Math.max(0, d.center.x - span); x <= Math.min(rows[y].length - 1, d.center.x + span); x++) {
+      const t = rows[y][x];
+      if (!isSurgeTarget(t, d.targetCivId) || stormDistance(x, y, wx, wy) > edge) continue;
+      if (!isVulnerableLowlandTile(rows, t, surge.reachBonus, seaCm >= SEA_LEVEL_SURGE_CM)) continue;
+      if (isCoastalTileShielded(rows, x, y).protected) shielded++;
+      else exposed++;
+    }
+  }
+  return { exposed, shielded };
+}
+
+/** The warning card's line for `hurricaneExposure`. */
+export function hurricaneExposureText({ exposed, shielded }: { exposed: number; shielded: number }): string {
+  if (exposed + shielded === 0) return 'None of your buildings or streets are in its path.';
+  return `In its path: ${exposed} exposed · ${shielded} shielded lots with buildings or streets. Lots behind seawalls, quays and flood dams count as shielded.`;
+}
+
+function pickSeasonDisasterKind(ctx: WorldContext, tick: number, civId: number): TelegraphedDisasterKind {
   const season = ctx.season;
   const climate = ctx.climate ?? 'temperate';
   const r = disasterHashRoll(tick, 907);
@@ -417,13 +605,15 @@ function pickSeasonDisasterKind(ctx: WorldContext, tick: number): TelegraphedDis
     return 'earthquake';
   }
   if (r < 0.18) return 'earthquake';
+  // A hurricane needs a coast to come ashore on; an inland city gets the season's other weather instead.
+  const coastal = (): boolean => pickHurricaneLandfall(ctx, civId, tick) !== null;
   if (season === 'Winter' || climate === 'nordic') {
-    return r < 0.74 ? 'blizzard' : 'hurricane';
+    return r < 0.74 || !coastal() ? 'blizzard' : 'hurricane';
   }
   if (season === 'Summer' || climate === 'arid') {
-    return r < 0.7 ? 'heatwave' : 'hurricane';
+    return r < 0.7 || !coastal() ? 'heatwave' : 'hurricane';
   }
-  if (r < 0.54) return 'hurricane';
+  if (r < 0.54) return coastal() ? 'hurricane' : r < 0.36 ? 'heatwave' : 'blizzard';
   return r < 0.8 ? 'heatwave' : 'blizzard';
 }
 
@@ -434,9 +624,13 @@ function applyEarthquakeImpactTick(ctx: WorldContext, d: TelegraphedDisaster): v
   const tiles = ctx.tiles;
   const tick = ctx.totalTicks ?? 0;
   const seismicCode = Boolean(civ.ordinances.seismic_code);
+  const prep = countDisasterPrepBuildings(ctx, civ.id);
+  const opsMult = prep.emergencyOps >= 2 ? 0.45 : prep.emergencyOps === 1 ? 0.65 : 1.0;
+  const broadcastMult = prep.broadcastTowers > 0 ? 0.85 : 1.0;
+  const fireAviationMult = prep.fireAviation > 0 ? 0.55 : 1.0;
   const braceMult = d.chosenResponse === 'emergency_brace' ? 0.6 : 1.0;
   const codeMult = seismicCode ? 0.5 : 1.0;
-  const dmgMult = braceMult * codeMult;
+  const dmgMult = braceMult * codeMult * opsMult * broadcastMult;
 
   const radius = 10;
   const y0 = Math.max(0, d.center.y - radius);
@@ -479,7 +673,8 @@ function applyEarthquakeImpactTick(ctx: WorldContext, d: TelegraphedDisaster): v
         t.hp = Math.max(0, t.hp - baseDmg);
       }
 
-      const collapseChance = (seismicCode ? 0.4 : 1.0) * (d.chosenResponse === 'emergency_brace' ? 0.6 : 1.0);
+      const collapseChance =
+        (seismicCode ? 0.4 : 1.0) * (d.chosenResponse === 'emergency_brace' ? 0.6 : 1.0) * opsMult;
       if (t.hp <= 0) {
         if (disasterHashRoll(tick + 7, x * 31 + y) < collapseChance) {
           const sz = getMultiTileSize(t);
@@ -529,7 +724,7 @@ function applyEarthquakeImpactTick(ctx: WorldContext, d: TelegraphedDisaster): v
         !t.fireCoverage &&
         d.chosenResponse !== 'drop_cover_evacuate' &&
         (st === 'factory' || st === 'workshop' || st === 'warehouse' || st === 'market' || st === 'power_plant') &&
-        disasterHashRoll(tick + 19, x * 13 + y) < 0.22 * codeMult
+        disasterHashRoll(tick + 19, x * 13 + y) < 0.22 * codeMult * fireAviationMult
       ) {
         startIncident(ctx, 'fire', t, 1);
         firesStarted++;
@@ -545,7 +740,6 @@ function applyEarthquakeImpactTick(ctx: WorldContext, d: TelegraphedDisaster): v
 function spawnHurricaneStormCell(ctx: WorldContext, d: TelegraphedDisaster): void {
   const tick = ctx.totalTicks ?? 0;
   const duration = d.impactTicksTotal * SECONDS_PER_TICK;
-  const surge = getSeaLevelSurgeProfile(ctx.seaLevelCm ?? 0);
   ctx.weather.push({
     id: ctx.nextId(),
     type: 'storm',
@@ -553,7 +747,7 @@ function spawnHurricaneStormCell(ctx: WorldContext, d: TelegraphedDisaster): voi
     y: d.center.y + 0.5,
     vx: 0,
     vy: 0,
-    radius: 5.5 + surge.radiusBonus,
+    radius: hurricaneStormRadius(ctx.seaLevelCm ?? 0),
     duration,
     maxDuration: duration,
     expiresAtTick: tick + d.impactTicksTotal,
@@ -562,7 +756,8 @@ function spawnHurricaneStormCell(ctx: WorldContext, d: TelegraphedDisaster): voi
 
 /**
  * Starts a telegraphed disaster immediately in the `warning` stage (used by natural triggers,
- * tests, and `window.__isoDebug.startTelegraphedDisaster`).
+ * tests, and `window.__isoDebug.startTelegraphedDisaster`). A hurricane comes ashore at `pickHurricaneLandfall`
+ * unless a centre is given; with no shore to hit, none starts.
  */
 export function startTelegraphedDisaster(
   ctx: WorldContext,
@@ -572,18 +767,23 @@ export function startTelegraphedDisaster(
   if (!isCrisisEnabled(ctx, 'disasters')) return null;
   const civ = ctx.getCiv(ctx.chosenCivId) ?? ctx.civs.find((c) => c.isAlive);
   if (!civ || !civ.isAlive) return null;
-  const center = centerOpt ?? civ.capital ?? civ.cities[0] ?? { x: 128, y: 128 };
   const tick = ctx.totalTicks ?? 0;
+  const center =
+    centerOpt ??
+    (kind === 'hurricane' ? pickHurricaneLandfall(ctx, civ.id, tick) : (civ.capital ?? civ.cities[0] ?? { x: 128, y: 128 }));
+  if (!center) return null;
   const def = DISASTER_DEFS[kind];
   const surge = kind === 'hurricane' ? getSeaLevelSurgeProfile(ctx.seaLevelCm ?? 0) : null;
+  const prep = countDisasterPrepBuildings(ctx, civ.id);
+  const warnTicks = DISASTER_WARNING_TICKS_BY_KIND[kind] + (prep.broadcastTowers > 0 ? 1 : 0);
   const created: TelegraphedDisaster = {
     id: `disaster-${kind}-${tick}`,
     kind,
     stage: 'warning',
     targetCivId: civ.id,
     center: { x: center.x, y: center.y },
-    ticksRemainingInStage: DISASTER_WARNING_TICKS,
-    warningTicksTotal: DISASTER_WARNING_TICKS,
+    ticksRemainingInStage: warnTicks,
+    warningTicksTotal: warnTicks,
     impactTicksTotal: DISASTER_IMPACT_TICKS,
     recoveryTicksTotal: DISASTER_RECOVERY_TICKS,
     chosenResponse: 'none',
@@ -596,7 +796,7 @@ export function startTelegraphedDisaster(
   };
   ctx.activeDisaster = created;
   ctx.addChronicle(
-    `${def.icon} EARLY WARNING (${DISASTER_WARNING_TICKS} ticks): ${def.title} approaching ${civ.name}${
+    `${def.icon} EARLY WARNING (${warnTicks} ticks): ${def.title} approaching ${civ.name}${
       surge && surge.surgeMult > 1 ? ` [${surge.label}]` : ''
     }! Open Emergency Dispatch to choose a response.`,
     'warn',
@@ -768,6 +968,6 @@ export function stepTelegraphedDisasterTick(ctx: WorldContext): void {
   const chance = ctx.activeScenario?.id === 'seismic_faultline' && (chosen.earthquakesSurvived ?? 0) === 0 ? 0.14 : DISASTER_CHANCE_PER_TICK;
   if (disasterHashRoll(tick, 419) >= chance) return;
 
-  const kind = pickSeasonDisasterKind(ctx, tick);
+  const kind = pickSeasonDisasterKind(ctx, tick, chosen.id);
   startTelegraphedDisaster(ctx, kind);
 }

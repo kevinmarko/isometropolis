@@ -164,7 +164,7 @@ function getAllInstancedMeshes(root: THREE.Object3D): THREE.InstancedMesh[] {
 
 describe('Tourism 3D vehicle geometries & core invariants', () => {
   it('preserves ARCHETYPE_IDS === 83 and getDynamicVehicleMaterial().customProgramCacheKey() === iso-dyn-veh-v3', () => {
-    expect(ARCHETYPE_IDS.length).toBe(88); // [feat-city-sim-wave1] +hearse, +dump_truck, +dump_truck_loaded, +school_bus
+    expect(ARCHETYPE_IDS.length).toBe(91); // +pride_float, +pride_float_trans, +pride_banner [feat-pride]
     expect(getDynamicVehicleMaterial().customProgramCacheKey()).toBe('iso-dyn-veh-v3');
     expect(SPLINE_TILE_FIELDS).toContain('hasTourBusStop');
   });
@@ -459,7 +459,7 @@ describe('TourismVehicles3D idle invariant, airliner flight cycle & cruise ships
 
 describe('Tour Bus service, TransitManager, LandmarksAnim3D airports & sightseeing pedestrians', () => {
   it('configures tour_bus mode specs, single-deck consist, and routes through TransitManager into TourismVehicles3D', () => {
-    expect(TRANSIT_MODE_SPECS.tour_bus).toEqual({ cruise: 0.70, accel: 0.75, dwell: 2.4, terminusDwell: 3.5 });
+    expect(TRANSIT_MODE_SPECS.tour_bus).toEqual({ cruise: 0.36, accel: 0.38, dwell: 3.0, terminusDwell: 4.5 });
     expect(TRANSIT_MODE_PALETTE.tour_bus[0]).toBe('#c42636');
     expect(TRANSIT_MODE_ICON.tour_bus).toBe('🚍');
     // Even if overcrowded/articulated flag is true, tour_bus stays 1 single double-decker vehicle

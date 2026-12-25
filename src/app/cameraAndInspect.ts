@@ -1,6 +1,6 @@
 import { Object3D, Vector3 } from 'three';
 import type { SoundEngine } from '../audio.ts';
-import { FollowCamController } from '../render/followCam.ts';
+import { createFollowCam, cutToTile, releaseFollow } from '../render/followWiring.ts';
 import {
   centerCameraOnTile,
   clampZoom,
@@ -9,18 +9,16 @@ import {
   rotateCameraBy,
   tileToScreenElevated,
 } from '../render/isoMath.ts';
+import { canInspectRoutesOnTile } from '../render/routeQuery.ts';
 import { getTerrainMeshCache } from '../render/sprites.ts';
 import { tileStyleEra } from '../render/styleEra.ts';
 import { canLotRedesign, describeLotDesign } from '../render3d/buildings/designCatalog.ts';
 import { ROTATION_TWEEN_MS, RotationTween, shortestRotationSteps } from '../render3d/cameraTween.ts';
-import { WATER_Y } from '../render3d/coords3d.ts';
 import { pickDynamicAt, prettyKind, trackDynamic, worldToScreen } from '../render3d/dynamicPicker.ts';
 import { BuildingHighlight, footprintOf, isInspectableBuilding } from '../render3d/inspectHighlight.ts';
 import { cameraLookTarget } from '../render3d/isoCamera.ts';
 import type { Renderer3D } from '../render3d/renderer3d.ts';
-import { getRoadDeckHeightAt } from '../render3d/roads/splines.ts';
-import { terrainSurfaceHeightAt } from '../render3d/terrainField.ts';
-import { getMultiTileSize } from '../sim/constants.ts';
+import { MAX_ERA, getMultiTileSize } from '../sim/constants.ts';
 import { effectiveDesignSeed } from '../sim/designSeed.ts';
 import type { WorldState } from '../sim/engine.ts';
 import {
@@ -34,6 +32,7 @@ import {
   ViewLayerMode,
 } from '../types.ts';
 import type { HudView } from '../ui/hud.ts';
+import { cardActionsFor, shownUpgrade } from '../ui/inspectActions.ts';
 import type { UxHud } from '../ui/uxTooling.ts';
 
 const CLICKABLE_LIFE_ROLES: ReadonlySet<UnitAgent['role']> = new Set([
@@ -58,6 +57,10 @@ export interface CameraAndInspectDeps {
   getViewLayer: () => ViewLayerMode;
   getGridMode: () => SurveyGridMode;
   getPhotoMode: () => boolean;
+  getVehicleClock: () => number;
+  getSelectedTile: () => Coord | null;
+  getHoverTile: () => Coord | null;
+  getRouteQueryActive: () => boolean;
   getRenderer3d: () => Renderer3D | null;
   getHud: () => HudView;
   getUx: () => UxHud;
@@ -68,7 +71,16 @@ export interface CameraAndInspectDeps {
 
 export function createCameraAndInspectController(deps: CameraAndInspectDeps) {
   const rotTween = new RotationTween();
-  const followCam = new FollowCamController();
+  const {
+    followCam,
+    unitHeight: unitDrawHeight,
+    rideDelta,
+  } = createFollowCam({
+    state: deps.getState,
+    viewLayer: deps.getViewLayer,
+    renderer: deps.getRenderer3d,
+    vehicleClock: deps.getVehicleClock,
+  });
   let rotTweenMs = ROTATION_TWEEN_MS;
   let dynamicRootCache: Object3D | null = null;
   let inspectedBuilding: { x: number; y: number } | null = null;
@@ -92,12 +104,54 @@ export function createCameraAndInspectController(deps: CameraAndInspectDeps) {
     return root ? trackDynamic(root, kind, x, z) : null;
   });
 
+  /** The follow card's chips and switches, and what the photo bar's way out is called while following. */
+  function syncFollowCamControls(): void {
+    for (const chip of document.querySelectorAll<HTMLButtonElement>('#follow-cam-filters button[data-follow-filter]')) {
+      chip.setAttribute('aria-pressed', String(chip.dataset.followFilter === followCam.filter));
+    }
+    document.getElementById('btn-follow-cities')?.setAttribute('aria-pressed', String(followCam.allCities));
+    document.getElementById('btn-follow-zoom')?.setAttribute('aria-pressed', String(followCam.streetZoom));
+    const xrayBtn = document.getElementById('btn-follow-xray');
+    if (xrayBtn) {
+      const offer = followCam.xrayOffer(deps.getState(), deps.getViewLayer() === 'underground');
+      xrayBtn.hidden = offer === null;
+      xrayBtn.setAttribute('aria-pressed', String(offer === 'leave'));
+    }
+    const photoExit = document.getElementById('btn-photo-exit');
+    const photoExitLabel = followCam.isActive ? '✕ Back to Follow-Cam (Esc)' : '✕ Exit (⇧C)';
+    if (photoExit && photoExit.textContent !== photoExitLabel) photoExit.textContent = photoExitLabel;
+  }
+
+  /** City Hall's Ride: the camera follows a vehicle of this line. False, saying why, when nothing runs on it. */
+  function rideLine(lineId: string): boolean {
+    const state = deps.getState();
+    const hud = deps.getHud();
+    const sound = deps.getSound();
+    const underground = deps.getViewLayer() === 'underground';
+    followCam.preferDrawn = underground;
+    if (followCam.followLine(state, lineId) === 'none') {
+      const why = followCam.whyNoRide(state, lineId);
+      hud.announce(why, true);
+      hud.showToast(why, 5000);
+      sound.playAlert();
+      return false;
+    }
+    flight = null;
+    deps.closeAllPopovers();
+    closeBuildingInspect();
+    syncFollowCamUI();
+    hud.announce(`${followCam.describeCommuteDiary(state, underground).title.replace('🎥 ', '')}. Esc to stop.`, true);
+    sound.playClick();
+    return true;
+  }
+
   function syncFollowCamUI(): void {
     const btn = document.getElementById('btn-follow-cam');
     if (btn) btn.setAttribute('aria-pressed', String(followCam.isActive));
+    syncFollowCamControls();
     const card = document.getElementById('follow-cam-card') as (HTMLElement & { showPopover?: () => void; hidePopover?: () => void }) | null;
     if (followCam.isActive) {
-      const info = followCam.describeCommuteDiary(deps.getState());
+      const info = followCam.describeCommuteDiary(deps.getState(), deps.getViewLayer() === 'underground');
       deps.getHud().updateFollowCamCard(info.title, info.html);
       if (deps.getPhotoMode() || document.body.classList.contains('photo-mode')) {
         try {
@@ -107,9 +161,11 @@ export function createCameraAndInspectController(deps: CameraAndInspectDeps) {
         }
       } else {
         try {
+          // Opening the card must not take the keyboard; stepping through it from the keyboard keeps its place
+          const before = document.activeElement;
           card?.showPopover?.();
           const focused = document.activeElement as HTMLElement | null;
-          if (focused && card?.contains(focused)) focused.blur();
+          if (focused && focused !== before && card?.contains(focused)) focused.blur();
         } catch {
           // Ignore if already open
         }
@@ -166,11 +222,16 @@ export function createCameraAndInspectController(deps: CameraAndInspectDeps) {
     deps.getSound().playClick();
   }
 
+  /** A Jump button: cut to a tile, ending any flight or follow that would carry the view away from it again. */
+  function jumpCamera(x: number, y: number): void {
+    flight = null;
+    rotTween.cancel();
+    cutToTile(followCam, deps.getCam(), x, y, syncFollowCamUI);
+  }
+
   function flyTo(x: number, y: number, zoom: number, ms = 1400): void {
-    if (followCam.isActive) {
-      followCam.stop();
-      syncFollowCamUI();
-    }
+    // a flight and the follow camera would fight: the follow pulls the camera back once the flight ends
+    releaseFollow(followCam, syncFollowCamUI);
     const cam = deps.getCam();
     const scratch: CameraState = { x: cam.x, y: cam.y, zoom: cam.zoom, rotation: cam.rotation };
     centerCameraOnTile(scratch, x, y);
@@ -225,7 +286,32 @@ export function createCameraAndInspectController(deps: CameraAndInspectDeps) {
       architectureLabel: d?.label ?? null,
       canRedesign,
       pinned: seed > 0,
+      ...buildingCardActions(anchorTile, ax, ay),
     };
+  }
+
+  /** The card's quick actions are the Inspector's, for the tile it shows when that tile is part of this building. */
+  function buildingCardActions(anchorTile: Tile, ax: number, ay: number) {
+    const state = deps.getState();
+    const focus = deps.getSelectedTile() ?? deps.getHoverTile();
+    const shown = focus ? state.tiles[focus.y]?.[focus.x] : undefined;
+    const onLot = shown && (shown.multiTileOrigin?.x ?? shown.x) === ax && (shown.multiTileOrigin?.y ?? shown.y) === ay;
+    const chosen = state.getChosenCiv();
+    return {
+      actions: cardActionsFor({
+        tile: onLot ? shown : anchorTile,
+        era: state.infiniteMana ? MAX_ERA : chosen.era,
+        playerCivId: chosen.id,
+        upgrade: onLot ? shownUpgrade(document) : undefined,
+      }),
+      canRouteQuery: canInspectRoutesOnTile(anchorTile),
+      routeQueryOn: deps.getRouteQueryActive(),
+    };
+  }
+
+  /** Changes when anything the building card draws changes. */
+  function buildingCardSig(anchorTile: Tile, ax: number, ay: number): string {
+    return `${inspectedTileSig(anchorTile)}|${JSON.stringify(buildingCardActions(anchorTile, ax, ay))}`;
   }
 
   function closeBuildingInspect(): void {
@@ -253,7 +339,7 @@ export function createCameraAndInspectController(deps: CameraAndInspectDeps) {
     const fp = footprintOf(anchorTile, ax, ay);
     buildingHighlight.show(r.scene, fp);
     inspectedBuilding = { x: ax, y: ay };
-    inspectedBuildingSig = inspectedTileSig(anchorTile);
+    inspectedBuildingSig = buildingCardSig(anchorTile, ax, ay);
     deps.getUx().showBuildingCard(buildingCardPayload(anchorTile, ax, ay));
   }
 
@@ -277,7 +363,7 @@ export function createCameraAndInspectController(deps: CameraAndInspectDeps) {
       closeBuildingInspect();
       return;
     }
-    const nextSig = inspectedTileSig(anchorTile);
+    const nextSig = buildingCardSig(anchorTile, ax, ay);
     if (nextSig !== inspectedBuildingSig || ax !== inspectedBuilding.x || ay !== inspectedBuilding.y) {
       inspectedBuilding = { x: ax, y: ay };
       inspectedBuildingSig = nextSig;
@@ -292,34 +378,21 @@ export function createCameraAndInspectController(deps: CameraAndInspectDeps) {
     const renderer3d = deps.getRenderer3d();
     const cam = deps.getCam();
     const { w: viewportW, h: viewportH } = deps.getViewport();
-    const mesh3d = renderer3d ? getTerrainMeshCache() : null;
     let best: UnitAgent | null = null;
     let bestPx = 18;
     for (const u of state.units) {
       if (u.hp <= 0 || !CLICKABLE_LIFE_ROLES.has(u.role)) continue;
-      const tx = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(u.x)));
-      const ty = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(u.y)));
-      const tile = state.tiles[ty]?.[tx];
       let uScreenX: number;
       let uScreenY: number;
-      if (renderer3d && mesh3d) {
-        const unitY =
-          u.role === 'boat' || u.role === 'ferry' || u.role === 'water_taxi' || u.role === 'cargo_ship'
-            ? WATER_Y
-            : tile &&
-                (tile.structure === 'bridge' ||
-                  tile.structure === 'drawbridge' ||
-                  tile.structure === 'highway_ramp' ||
-                  tile.structure === 'highway_interchange' ||
-                  tile.elevatedDeck)
-              ? getRoadDeckHeightAt(mesh3d, state.tiles, u.x, u.y, 'auto') + 0.05
-              : terrainSurfaceHeightAt(mesh3d, state.tiles, u.x, u.y) + 0.1;
-        unitProjVec.set(u.x, unitY, u.y);
+      if (renderer3d) {
+        unitProjVec.set(u.x, unitDrawHeight(u), u.y);
         const sp = worldToScreen(renderer3d.camera, unitProjVec, viewportW, viewportH);
         uScreenX = sp.x;
         uScreenY = sp.y;
       } else {
-        const elev = tile?.elevation ?? 0;
+        const tx = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(u.x)));
+        const ty = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(u.y)));
+        const elev = state.tiles[ty]?.[tx]?.elevation ?? 0;
         const sp = tileToScreenElevated(u.x - 0.5, u.y - 0.5, elev, cam, viewportW, viewportH);
         uScreenX = sp.x;
         uScreenY = sp.y + (TILE_H * cam.zoom) / 2 - 4 * cam.zoom;
@@ -380,6 +453,8 @@ export function createCameraAndInspectController(deps: CameraAndInspectDeps) {
   return {
     rotTween,
     followCam,
+    unitDrawHeight,
+    rideDelta,
     dynamicRoot,
     getRotTweenMs: () => rotTweenMs,
     setRotTweenMs: (ms: number) => {
@@ -389,11 +464,14 @@ export function createCameraAndInspectController(deps: CameraAndInspectDeps) {
     clearFlight: () => {
       flight = null;
     },
+    jumpCamera,
     flyTo,
     stepFlight,
     rotateCamera,
     resetCameraNorth,
+    syncFollowCamControls,
     syncFollowCamUI,
+    rideLine,
     toggleFollowCam,
     openBuildingInspect,
     closeBuildingInspect,

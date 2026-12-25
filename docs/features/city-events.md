@@ -30,6 +30,7 @@ Hall section, venue inspector), tests in `src/__tests__/cityEvents.test.ts`.
 | `football_game`, `soccer_match` | stadium, arena | the stadium mostly plays sports |
 | `concert` | opera house, amphitheater, arena (and now and then the stadium) | |
 | `parade` | starts on a road beside a town hall / city hall / plaza / museum / cathedral | follows a route of 12-30 connected road tiles (`event.route`), closes them while it marches |
+| `parade` with `theme: 'pride'` | hosted from City Hall, or once at the start of each Summer in a city with a gay bar | as a parade, setting off beside a gay bar; rainbow bunting and floats (`pride-and-400-buildings.md`) |
 | `exhibition` | museum class venues (museum, art museum, natural history museum) | small crowd, no road surge |
 | `regatta` | a marina berth, dock or other harbor structure (the start of its water course) | 8 boats race a 4-6 mark course (`event.course`, winner `event.winner`); 5 ticks live. The player hosts one, or one runs free each Summer. No venue schedule, not saved. See [civic-spectacles.md](civic-spectacles.md) |
 | `drone_show` | a wonder, opera house, stadium, Sky Needle or town hall | night only, 240 drones in four formations over the landmark; 5 ticks live. No venue schedule, not saved. See [civic-spectacles.md](civic-spectacles.md) |

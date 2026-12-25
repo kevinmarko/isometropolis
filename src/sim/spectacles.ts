@@ -2,11 +2,15 @@
  * Civic spectacles the player can trigger or the seasons schedule: parades on plazas, harbor regattas and night
  * drone / fireworks shows. They extend the city-event system in `sim/events.ts` (same records in `ctx.events`, same
  * phases, same payout rules); this file holds what is specific to them: the regatta course, the drone show landmark,
- * the player's "host a spectacle" trigger with its cost / cooldown / plain-language refusals, the summer regatta, and
+ * the player's "host a spectacle" trigger with its fee / cooldown / plain-language refusals, the summer regatta, and
  * the parade floats that follow a parade's route.
  *
+ * Hosting is never a way to make gold: the fee grows with what the city earns from visitors (`spectacleCost`), so it
+ * is for the crowds, the mood and the approval.
+ *
  * Everything is deterministic (hashes of the tick, the tile and the event id, never `ctx.rng`) and transient: a
- * spectacle is not saved, like a parade (docs/features/city-events.md).
+ * spectacle is not saved, like a parade (docs/features/city-events.md). Only its cooldown is
+ * (`Civilization.spectacleHostedTick`).
  *
  * Note: `events.ts` and this file import each other, but only inside function bodies (nothing runs at import time).
  */
@@ -17,6 +21,7 @@ import {
   type Civilization,
   type Coord,
   type SpectacleAfterglow,
+  type SpectacleKindId,
   type SpectacleRefund,
   type StructureType,
   type Tile,
@@ -26,8 +31,8 @@ import {
 import { isMultiTilePrimary } from './constants.ts';
 import { countNonWildlifeUnits } from './hunting.ts';
 import {
-  ANNOUNCE_TICKS,
   ARRIVE_TICKS,
+  EGRESS_TICKS,
   EVENT_KIND_INFO,
   HARBOR_STRUCTURES,
   MAX_BIG_EVENTS,
@@ -36,31 +41,36 @@ import {
   activeBigCount,
   buildParadeRoute,
   eventHash,
+  eventInfoOf,
   findHarborAnchorInfo,
   isParadePlazaTile,
   liveTicksFor,
+  paradeLiveTicks,
   makeDroneShowEvent,
   makeHarborFireworks,
   makeParade,
+  makePrideParade,
   makeRegattaEvent,
   regattaVenueFor,
   roadBeside,
   runtimeOf,
   scanCivic,
+  scanGayBars,
 } from './events.ts';
 import { isNavigableWater, isRoadPassable } from './maritime.ts';
 import { getNightModifiers } from './seasons.ts';
 import { listBerthTiles } from './waterfront.ts';
 
 /** The spectacle kinds the player can trigger from a button. */
-export const TRIGGERABLE_SPECTACLES = ['parade', 'harbor_fireworks', 'regatta', 'drone_show'] as const;
+export const TRIGGERABLE_SPECTACLES = ['parade', 'pride_parade', 'harbor_fireworks', 'regatta', 'drone_show'] as const;
 export type SpectacleKind = (typeof TRIGGERABLE_SPECTACLES)[number];
 
 export type SpectacleResult = { ok: true; event: CityEvent } | { ok: false; reason: string };
 
-/** Gold the player pays to host each spectacle. */
+/** The base fee of each spectacle: what a small town pays. A city that earns more from visitors pays more (`spectacleCost`). */
 export const SPECTACLE_COST: Readonly<Record<SpectacleKind, number>> = {
   parade: 150,
+  pride_parade: 180,
   regatta: 200,
   harbor_fireworks: 250,
   drone_show: 400,
@@ -68,6 +78,14 @@ export const SPECTACLE_COST: Readonly<Record<SpectacleKind, number>> = {
 
 /** Ticks before the same kind can be hosted again. */
 export const SPECTACLE_COOLDOWN_TICKS = 12;
+
+/** The fee is at least this many times the extra tourism gold the show is expected to bring. */
+export const SPECTACLE_FEE_PER_TOURISM_GOLD = 1.1;
+/** Most of its fee a show can hand back when it ends (tickets and shop spending). */
+export const SPECTACLE_PAYOUT_SHARE = 0.9;
+/** Share of a spectacle's tourism boost in force while the show is on: a hosted one, and a free celebration. */
+const LIVE_BOOST_SHARE = 0.65;
+const FREE_LIVE_BOOST_SHARE = 0.35;
 
 export interface SpectaclePayoffDef {
   tourismBoostPct: number;
@@ -77,20 +95,102 @@ export interface SpectaclePayoffDef {
 }
 
 export const SPECTACLE_PAYOFFS: Readonly<Record<SpectacleKind, SpectaclePayoffDef>> = {
-  parade: { tourismBoostPct: 12, happinessBonus: 4, mayorApprovalBonus: 5, afterglowTicks: 12 },
-  regatta: { tourismBoostPct: 22, happinessBonus: 4, mayorApprovalBonus: 4, afterglowTicks: 14 },
-  harbor_fireworks: { tourismBoostPct: 20, happinessBonus: 6, mayorApprovalBonus: 5, afterglowTicks: 14 },
-  drone_show: { tourismBoostPct: 32, happinessBonus: 7, mayorApprovalBonus: 8, afterglowTicks: 16 },
+  parade: { tourismBoostPct: 12, happinessBonus: 4, mayorApprovalBonus: 5, afterglowTicks: 64 },
+  pride_parade: { tourismBoostPct: 18, happinessBonus: 6, mayorApprovalBonus: 5, afterglowTicks: 72 },
+  regatta: { tourismBoostPct: 22, happinessBonus: 4, mayorApprovalBonus: 4, afterglowTicks: 72 },
+  harbor_fireworks: { tourismBoostPct: 20, happinessBonus: 6, mayorApprovalBonus: 5, afterglowTicks: 72 },
+  drone_show: { tourismBoostPct: 32, happinessBonus: 7, mayorApprovalBonus: 8, afterglowTicks: 80 },
 };
+
+/** Ticks a hosted show's live tourism boost lasts: everything after the announcement (fireworks start live). */
+function showTicks(kind: SpectacleKind): number {
+  const parade = kind === 'parade' || kind === 'pride_parade';
+  const live = parade ? paradeLiveTicks(PARADE_MAX_ROUTE) : liveTicksFor(kind);
+  return (kind === 'harbor_fireworks' ? 0 : ARRIVE_TICKS) + live + EGRESS_TICKS;
+}
+
+/**
+ * The extra tourism gold a hosted show is expected to bring this city, during the show and in its afterglow, from what
+ * visitors pay a tick. It errs high (not all tourism takings grow with the crowd, and nightlife is counted at its
+ * full-night level), which keeps the fee ahead and the same whatever the time of day.
+ */
+export function spectacleTourismGold(civ: Pick<Civilization, 'tourism'>, kind: SpectacleKind): number {
+  const perTick = civ.tourism?.showPricingGold ?? civ.tourism?.totalTourismGold ?? 0;
+  if (!Number.isFinite(perTick) || perTick <= 0) return 0;
+  const def = SPECTACLE_PAYOFFS[kind];
+  const boostTicks = Math.round(def.tourismBoostPct * LIVE_BOOST_SHARE) * showTicks(kind) + def.tourismBoostPct * def.afterglowTicks;
+  return (perTick * boostTicks) / 100;
+}
+
+/** Gold it costs the city to host `kind` now: the base fee, or more in a city that earns a lot from visitors. */
+export function spectacleCost(civ: Pick<Civilization, 'tourism'>, kind: SpectacleKind): number {
+  return Math.max(SPECTACLE_COST[kind], Math.ceil(spectacleTourismGold(civ, kind) * SPECTACLE_FEE_PER_TOURISM_GOLD));
+}
+
+/**
+ * The most a hosted show may hand back when it ends: less than its fee, and what it brings in from visitors on top
+ * stays within the fee too.
+ */
+export function spectaclePayoutCap(paidGold: number, tourismGold: number): number {
+  return Math.max(0, Math.floor(Math.min(paidGold * SPECTACLE_PAYOUT_SHARE, paidGold - tourismGold)));
+}
+
+/**
+ * Call once a tick, after the city's gold is paid in: notes on each hosted show still running the visitor gold its
+ * crowds brought in this tick, which a refund on load keeps back. `goldMult` is what the treasury multiplies income by.
+ * The boost is taken as its share of the whole takings (a touch high where some of them ignore crowds) plus half a
+ * visitor per gateway, since each gateway counts whole people: it must not come out under what was really added.
+ */
+export function noteSpectacleTourismGold(
+  ctx: Pick<WorldContext, 'events' | 'paceYear'>,
+  civ: Pick<Civilization, 'id' | 'tourism' | 'spectacleAfterglows'>,
+  goldMult = 1
+): void {
+  const perTick = civ.tourism?.totalTourismGold ?? 0;
+  const visitors = civ.tourism?.visitorsTotal ?? 0;
+  if (!Number.isFinite(perTick) || perTick <= 0 || !(visitors > 0)) return; // no visitors: a crowd boost adds nothing
+  const events = ctx.events ?? [];
+  const hosted = events.filter(
+    (e) => e.civId === civ.id && e.trigger === 'player' && e.phase !== 'announced' && e.phase !== 'done' && spectacleIdOf(e) !== null
+  );
+  if (hosted.length === 0) return;
+  // What the hosted shows add on top of everything else, within the cap on the combined boost.
+  const total = getActiveSpectacleEffects(ctx, civ).tourismBoostPct;
+  const without = getActiveSpectacleEffects({ events: events.filter((e) => !hosted.includes(e)), paceYear: ctx.paceYear }, civ).tourismBoostPct;
+  if (total <= without) return;
+  const gateways = Object.values(civ.tourism?.arrivalsByGateway ?? {}).filter((n) => (n ?? 0) > 0).length;
+  const added = perTick * Math.max(1, goldMult) * ((total - without) / (100 + total) + (0.5 * gateways) / visitors);
+  const weight = (e: CityEvent): number => SPECTACLE_PAYOFFS[spectacleIdOf(e)!].tourismBoostPct;
+  const sum = hosted.reduce((n, e) => n + weight(e), 0);
+  for (const e of hosted) e.tourismAddedGold = (e.tourismAddedGold ?? 0) + (added * weight(e)) / sum;
+}
+
+/** What a blockbuster museum exhibition leaves behind. It is not hosted or paid for, so it sits below a parade's crowd. */
+export const BLOCKBUSTER_PAYOFF: Readonly<SpectaclePayoffDef> = {
+  tourismBoostPct: 15,
+  happinessBonus: 3,
+  mayorApprovalBonus: 3,
+  afterglowTicks: 64,
+};
+
+/**
+ * Which hostable spectacle an event is, or null for a game, concert or exhibition. A Pride parade is a `parade` event
+ * with `theme: 'pride'`, so traffic, crowds and policing treat it as any parade; its cost, cooldown, payoff, refund and
+ * name go by this id.
+ */
+export function spectacleIdOf(ev: Pick<CityEvent, 'kind' | 'theme'>): SpectacleKindId | null {
+  if (ev.kind === 'parade') return ev.theme === 'pride' ? 'pride_parade' : 'parade';
+  return ev.kind === 'regatta' || ev.kind === 'harbor_fireworks' || ev.kind === 'drone_show' ? ev.kind : null;
+}
 
 export function grantSpectacleAfterglow(
   _ctx: Pick<WorldContext, 'paceYear'>,
   civ: Civilization,
-  kind: CityEventKind,
+  kind: SpectacleKindId | 'exhibition' | null,
   spectacleOnly: boolean
 ): void {
-  if (kind !== 'parade' && kind !== 'regatta' && kind !== 'harbor_fireworks' && kind !== 'drone_show') return;
-  const def = SPECTACLE_PAYOFFS[kind];
+  if (kind === null) return;
+  const def = kind === 'exhibition' ? BLOCKBUSTER_PAYOFF : SPECTACLE_PAYOFFS[kind];
   const scale = spectacleOnly ? 0.4 : 1.0;
   // Store unmultiplied base approvalBonus so getActiveSpectacleEffects applies the 1.5x pre-election boost once.
   const approvalBonus = spectacleOnly ? 0 : def.mayorApprovalBonus;
@@ -138,21 +238,16 @@ export function getActiveSpectacleEffects(
     if (!ag || ag.remainingTicks <= 0) continue;
     tourismBoostPct += ag.tourismBoostPct;
     afterglowHappinessBonus += ag.happinessBonus;
-    mayorApprovalBonus += ag.mayorApprovalBonus;
+    // The talk is of the best show: afterglows do not stack their approval.
+    mayorApprovalBonus = Math.max(mayorApprovalBonus, ag.mayorApprovalBonus);
   }
 
   for (const ev of ctx.events ?? []) {
-    if (
-      !ev ||
-      ev.civId !== civ.id ||
-      ev.phase === 'done' ||
-      ev.phase === 'announced' ||
-      (ev.kind !== 'parade' && ev.kind !== 'regatta' && ev.kind !== 'harbor_fireworks' && ev.kind !== 'drone_show')
-    ) {
-      continue;
-    }
-    const def = SPECTACLE_PAYOFFS[ev.kind];
-    const scale = ev.spectacleOnly ? 0.35 : 0.65;
+    if (!ev || ev.civId !== civ.id || ev.phase === 'done' || ev.phase === 'announced') continue;
+    const id = spectacleIdOf(ev);
+    if (id === null) continue;
+    const def = SPECTACLE_PAYOFFS[id];
+    const scale = ev.spectacleOnly ? FREE_LIVE_BOOST_SHARE : LIVE_BOOST_SHARE;
     tourismBoostPct += Math.round(def.tourismBoostPct * scale);
     liveHappinessBonus += Math.max(1, Math.round(def.happinessBonus * scale));
     if (!ev.spectacleOnly) mayorApprovalBonus += Math.max(2, Math.round(def.mayorApprovalBonus * 0.6));
@@ -203,14 +298,13 @@ const DAY_PER_TICK = 1.35 * 0.014;
 const DRONE_SHOW_MIN_NIGHT = 0.35;
 
 /**
- * Will a drone show booked now still be in the dark from the moment the drones lift off (end of the announced phase)
- * until the live phase ends? `isNight` alone is not enough: a show booked just before dawn goes live in daylight, where
- * the renderer draws nothing. With the day clock stopped (`autoCycleDay` off) the current hour is all that counts.
+ * Will a drone show booked now launch into night skies? Because drone shows now run across multiple real-time minutes,
+ * check launch & liftoff night darkness (`dayTime` and `dayTime + 2 * perTick`) so night bookings succeed reliably
+ * while daylight bookings wait until dusk.
  */
 export function droneShowStaysDark(ctx: Pick<WorldContext, 'dayTime' | 'autoCycleDay'>): boolean {
-  const endTick = ANNOUNCE_TICKS + ARRIVE_TICKS + liveTicksFor('drone_show');
   const perTick = ctx.autoCycleDay === false ? 0 : DAY_PER_TICK;
-  for (let t = ANNOUNCE_TICKS; t <= endTick; t++) {
+  for (let t = 0; t <= 6; t++) {
     if (getNightModifiers(ctx.dayTime + t * perTick).nightFactor < DRONE_SHOW_MIN_NIGHT) return false;
   }
   return true;
@@ -396,9 +490,11 @@ export function findDroneShowAnchor(
 // Triggering
 // ---------------------------------------------------------------------------------------------------------------------
 
-type Plan = { ok: true; cost: number; launch: (civ: Civilization) => CityEvent } | { ok: false; reason: string };
+type Plan =
+  | { ok: true; cost: number; tourismGold: number; launch: (civ: Civilization) => CityEvent }
+  | { ok: false; reason: string };
 
-function isSpectacle(kind: CityEventKind): kind is SpectacleKind {
+function isSpectacle(kind: CityEventKind | SpectacleKindId): kind is SpectacleKind {
   return (TRIGGERABLE_SPECTACLES as ReadonlyArray<string>).includes(kind);
 }
 
@@ -429,12 +525,24 @@ function paradeStarts(ctx: WorldContext, civ: Civilization, hint: Coord): Tile[]
   return out;
 }
 
-function planSpectacle(ctx: WorldContext, civId: number, kind: CityEventKind, hintIn?: Coord): Plan {
+/** The streets beside the city's gay bars, nearest to `hint` first (at most three). */
+function prideStarts(ctx: WorldContext, civ: Civilization, hint: Coord): Tile[] {
+  const out: Tile[] = [];
+  const bars = scanGayBars(ctx, civ.id).sort((a, b) => Math.hypot(a.x - hint.x, a.y - hint.y) - Math.hypot(b.x - hint.x, b.y - hint.y));
+  for (const b of bars) {
+    const r = roadBeside(ctx.tiles, civ.id, b);
+    if (r && !out.some((o) => o.x === r.x && o.y === r.y)) out.push(ctx.tiles[r.y][r.x]);
+    if (out.length >= 3) break;
+  }
+  return out;
+}
+
+function planSpectacle(ctx: WorldContext, civId: number, kind: CityEventKind | SpectacleKindId, hintIn?: Coord): Plan {
   const civ = ctx.getCiv(civId);
   if (!civ || !civ.isAlive) return { ok: false, reason: 'There is no city to host it' };
   if (!isSpectacle(kind)) return { ok: false, reason: 'That is not a spectacle you can host' };
   const hint: Coord = hintIn ?? civ.capital ?? { x: Math.floor(MAP_SIZE / 2), y: Math.floor(MAP_SIZE / 2) };
-  const cost = SPECTACLE_COST[kind];
+  const cost = spectacleCost(civ, kind);
   const label = EVENT_KIND_INFO[kind].label;
   let launch: (c: Civilization) => CityEvent;
 
@@ -458,7 +566,9 @@ function planSpectacle(ctx: WorldContext, civId: number, kind: CityEventKind, hi
   } else {
     const seed = eventHash(ctx.totalTicks, hint.x, hint.y, 91);
     let found: { start: Tile; route: Coord[] } | null = null;
-    const starts = paradeStarts(ctx, civ, hint);
+    const pride = kind === 'pride_parade';
+    // Pride sets off from the gay bars when the city has one near enough to a street; any town can host it without.
+    const starts = pride ? [...prideStarts(ctx, civ, hint), ...paradeStarts(ctx, civ, hint)] : paradeStarts(ctx, civ, hint);
     // A street tree may be too short for one seed's route length: a few other lengths are tried from each start.
     for (let k = 0; k < starts.length && !found; k++) {
       for (let j = 0; j < 6 && !found; j++) {
@@ -470,23 +580,25 @@ function planSpectacle(ctx: WorldContext, civId: number, kind: CityEventKind, hi
       return { ok: false, reason: `Build a street of at least ${PARADE_MIN_ROUTE} connected tiles beside your Town Hall or a plaza first` };
     }
     const f = found;
-    launch = (c) => makeParade(ctx, c, f.start, f.route);
+    launch = (c) => (pride ? makePrideParade(ctx, c, f.start, f.route) : makeParade(ctx, c, f.start, f.route));
   }
 
   const events = ctx.events ?? [];
-  const last = runtimeOf(ctx).lastSpectacle?.[kind];
-  if (last !== undefined) {
+  const last = civ.spectacleHostedTick?.[kind];
+  if (last !== undefined && last <= ctx.totalTicks) {
     const left = last + SPECTACLE_COOLDOWN_TICKS - ctx.totalTicks;
     if (left > 0) return { ok: false, reason: `Wait about ${left} more tick${left === 1 ? '' : 's'} before hosting another ${label}` };
   }
-  if (events.some((e) => e.kind === kind && e.civId === civId && e.phase !== 'done')) {
-    return { ok: false, reason: `A ${label} is already under way` };
+  // One parade at a time, whichever kind: two would close the same streets.
+  const busy = events.find((e) => e.civId === civId && e.phase !== 'done' && (e.kind === kind || (kind === 'pride_parade' && e.kind === 'parade')));
+  if (busy) {
+    return { ok: false, reason: `A ${eventInfoOf(busy).label} is already under way` };
   }
   if (activeBigCount(ctx) >= MAX_BIG_EVENTS + 2) {
     return { ok: false, reason: 'Too many big events are on right now. Try again when one has finished' };
   }
   if (civ.gold < cost) return { ok: false, reason: `Not enough gold: a ${label} costs ${cost}` };
-  return { ok: true, cost, launch };
+  return { ok: true, cost, tourismGold: spectacleTourismGold(civ, kind), launch };
 }
 
 /**
@@ -496,7 +608,7 @@ function planSpectacle(ctx: WorldContext, civId: number, kind: CityEventKind, hi
 export function spectacleAvailability(
   ctx: WorldContext,
   civId: number,
-  kind: CityEventKind,
+  kind: CityEventKind | SpectacleKindId,
   x?: number,
   y?: number
 ): { ok: true; cost: number } | { ok: false; reason: string } {
@@ -513,7 +625,7 @@ const availabilityMemo = new WeakMap<WorldContext, { tick: number; byKey: Map<st
  * civ, kind, anchor tile and gold balance, then reused, so redrawing the panel does not search for a regatta course,
  * plaza and landmark on every frame. A new tick or a change in gold plans afresh.
  */
-export function cachedSpectacleAvailability(ctx: WorldContext, civId: number, kind: CityEventKind, x?: number, y?: number): Availability {
+export function cachedSpectacleAvailability(ctx: WorldContext, civId: number, kind: CityEventKind | SpectacleKindId, x?: number, y?: number): Availability {
   let memo = availabilityMemo.get(ctx);
   if (!memo || memo.tick !== ctx.totalTicks) {
     memo = { tick: ctx.totalTicks, byKey: new Map() };
@@ -532,17 +644,33 @@ export function cachedSpectacleAvailability(ctx: WorldContext, civId: number, ki
 /**
  * Start a spectacle for `civId` at tile `(x, y)` (a bay, a plaza, a landmark). Refuses with a plain reason and no
  * gold spent when it cannot run (no navigable water for a regatta, daytime or no landmark for a drone show, a
- * cooldown, not enough gold). On success the cost is paid and the event starts with `trigger: 'player'`.
+ * cooldown, not enough gold). On success the cost is paid and the event starts with `trigger: 'player'`. `quotedCost`
+ * is the price the player was shown: it is what they pay, and a price that has since gone up is refused.
  */
-export function triggerSpectacle(ctx: WorldContext, civId: number, kind: CityEventKind, x: number, y: number): SpectacleResult {
+export function triggerSpectacle(
+  ctx: WorldContext,
+  civId: number,
+  kind: CityEventKind | SpectacleKindId,
+  x: number,
+  y: number,
+  quotedCost?: number
+): SpectacleResult {
   const plan = planSpectacle(ctx, civId, kind, { x, y });
   if (!plan.ok) return plan;
   const civ = ctx.getCiv(civId)!;
+  // A price shown on a button is the price paid: a dearer one now is said first, not charged.
+  const cost = quotedCost !== undefined && Number.isFinite(quotedCost) ? quotedCost : plan.cost;
+  const label = EVENT_KIND_INFO[kind as SpectacleKind].label;
+  if (plan.cost > cost) {
+    return { ok: false, reason: `A ${label} now costs ${plan.cost} gold, not ${cost}. Press the button again to pay that` };
+  }
+  if (civ.gold < cost) return { ok: false, reason: `Not enough gold: a ${label} costs ${cost}` };
   const event = plan.launch(civ);
   event.trigger = 'player';
-  civ.gold -= plan.cost;
-  const rt = runtimeOf(ctx);
-  (rt.lastSpectacle ??= {})[kind as SpectacleKind] = ctx.totalTicks;
+  event.paidGold = cost;
+  event.tourismEstimateGold = plan.tourismGold;
+  civ.gold -= cost;
+  civ.spectacleHostedTick = { ...civ.spectacleHostedTick, [kind]: ctx.totalTicks };
   return { ok: true, event };
 }
 
@@ -584,15 +712,30 @@ export function stepSpectacleSeasons(ctx: WorldContext, civ: Civilization): void
 // Save / load
 // ---------------------------------------------------------------------------------------------------------------------
 
+/** A saved `spectacleHostedTick`, without anything unreadable; undefined when nothing is left. */
+export function normalizeSpectacleHostedTick(raw: unknown): Partial<Record<SpectacleKindId, number>> | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const out: Partial<Record<SpectacleKindId, number>> = {};
+  for (const kind of TRIGGERABLE_SPECTACLES) {
+    const tick = (raw as Partial<Record<SpectacleKind, unknown>>)[kind];
+    if (typeof tick === 'number' && Number.isFinite(tick) && tick >= 0) out[kind] = tick;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 /**
- * The player-paid spectacles still under way, with what each cost: written into a save, because city events are not
- * saved and a show that is lost on load must give its gold back.
+ * The player-paid spectacles still under way, with what each gives back: written into a save, because city events are
+ * not saved and a show that is lost on load must return its gold. The visitor money it has already brought in comes off
+ * (`noteSpectacleTourismGold`; no afterglow, since a show lost on load leaves none), or saving part way and reloading
+ * would earn that money for free.
  */
 export function pendingSpectacleRefunds(ctx: Pick<WorldContext, 'events'>): SpectacleRefund[] {
   const out: SpectacleRefund[] = [];
   for (const ev of ctx.events ?? []) {
-    if (ev.trigger !== 'player' || ev.phase === 'done' || !isSpectacle(ev.kind)) continue;
-    out.push({ civId: ev.civId, gold: SPECTACLE_COST[ev.kind], title: ev.title });
+    const id = spectacleIdOf(ev);
+    if (ev.trigger !== 'player' || ev.phase === 'done' || id === null) continue;
+    const gold = Math.max(0, Math.floor((ev.paidGold ?? SPECTACLE_COST[id]) - (ev.tourismAddedGold ?? 0)));
+    out.push({ civId: ev.civId, gold, title: ev.title });
   }
   return out;
 }
@@ -609,7 +752,7 @@ export function applySpectacleRefunds(ctx: WorldContext, refunds: readonly Spect
     if (!civ) continue;
     civ.gold += r.gold;
     const title = typeof r.title === 'string' && r.title ? r.title : 'A spectacle';
-    ctx.addChronicle(`${title} could not carry on after the save was loaded, so its ${r.gold} gold was refunded.`, 'info');
+    ctx.addChronicle(`${title} could not carry on after the save was loaded, so ${r.gold} gold of its fee was refunded.`, 'info');
   }
 }
 

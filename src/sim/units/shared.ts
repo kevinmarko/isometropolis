@@ -213,7 +213,7 @@ function stepEscapeUnpassableLand(
   return false;
 }
 
-export const CALM_SIM_PACE = 0.58;
+export const CALM_SIM_PACE = 0.34;
 export const CALM_SIM_ROLES: ReadonlySet<UnitRole> = new Set<UnitRole>([
   'villager',
   'builder',
@@ -223,6 +223,8 @@ export const CALM_SIM_ROLES: ReadonlySet<UnitRole> = new Set<UnitRole>([
   'bus',
   'tram',
   'tour_bus',
+  'train',
+  'freight_train',
   'sanitation_truck',
   'dump_truck',
   'school_bus',
@@ -230,7 +232,11 @@ export const CALM_SIM_ROLES: ReadonlySet<UnitRole> = new Set<UnitRole>([
   'delivery_van',
   'water_taxi',
   'ferry',
+  'cargo_ship',
+  'cruise_ship',
+  'boat',
   'freight_truck',
+  'airship',
 ]);
 
 export function moveUnit(
@@ -753,7 +759,13 @@ export function collectAuraStructures(census: StructureCensus): AuraStructures {
     if (t.buildProgress < 100 || t.ownerCivId === null) continue;
     if (t.structure === 'forge') out.forgedCivs.add(t.ownerCivId);
     else if (t.structure === 'granary') add(out.granariesByCiv, t.ownerCivId, t);
-    else if (t.structure === 'hospital') add(out.hospitalsByCiv, t.ownerCivId, t);
+    else if (
+      t.structure === 'hospital' ||
+      t.structure === 'neighborhood_clinic' ||
+      t.structure === 'medical_research_center'
+    ) {
+      add(out.hospitalsByCiv, t.ownerCivId, t);
+    }
     else if (t.structure === 'barracks') add(out.barracksByCiv, t.ownerCivId, t);
     else if (t.structure === 'citadel') add(out.citadelsByCiv, t.ownerCivId, t);
     else if (t.structure === 'sea_fort') add(out.seaFortsByCiv, t.ownerCivId, t);

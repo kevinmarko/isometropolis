@@ -13,6 +13,7 @@ import {
   ERA_DEFS,
   MEGA_WONDER_DEFS,
   MEGA_WONDER_ORDER,
+  TOOL_DEFS,
   isMegaWonder,
   isMultiTilePrimary,
   type DeityAspectDef,
@@ -86,14 +87,25 @@ const VERDANT_ECO_STRUCTS: ReadonlySet<StructureType> = new Set([
   'wildlife_enclosure',
 ]);
 
+const TIER3_FEAT_TITLES: Readonly<Record<DeityAspectId, string>> = {
+  sun_architect: 'Enlightened Metropolis (3+ Scholarly Landmarks & 350+ Lore)',
+  ocean_sovereign: 'Thalassocracy (2+ Maritime Hubs & 2+ Trade Routes or 120+ Tourism Gold)',
+  forge_titan: 'Arsenal of Industry (3+ Heavy Industry/Forts & 200+ Stockpile or Export Contract)',
+  verdant_shepherd: 'Living Sanctuary (6+ Parks/Eco Sites, Avg Smog ≤ 18 & Pop 80+)',
+};
+
 /**
  * Evaluates a civilization's Patron Deity Perk Tier (0..3).
  * Tier 2 unlocks at Era II+, population >= 35, or owning the Aspect's favored Mega-Wonder.
  * Tier 3 requires Tier 2 AND either the favored Mega-Wonder OR completing the Aspect's real Feat.
+ *
+ * Tier III never drops, so a civ already there is answered without walking the map (the world tick asks every tick).
+ * Pass `skipScanIfUnlocked: false` to measure the city anyway.
  */
 export function evaluateDeityPerkTier(
   ctx: Pick<WorldContext, 'tiles'> & Partial<Pick<WorldContext, 'tradeRoutes'>>,
-  civ: Civilization
+  civ: Civilization,
+  opts: { skipScanIfUnlocked?: boolean } = {}
 ): DeityPerkTierEvaluation {
   const aspect = civ.deityAspect;
   if (!aspect) {
@@ -103,6 +115,16 @@ export function evaluateDeityPerkTier(
       tier3FeatTitle: 'Consecrate an Aspect',
       tier3FeatProgress: 'None',
       tier3Unlocked: false,
+    };
+  }
+
+  if ((opts.skipScanIfUnlocked ?? true) && (civ.deityPerkTier ?? 0) >= 3) {
+    return {
+      tier: 3,
+      hasFavoredWonder: false,
+      tier3FeatTitle: TIER3_FEAT_TITLES[aspect],
+      tier3FeatProgress: 'Completed',
+      tier3Unlocked: true,
     };
   }
 
@@ -137,13 +159,12 @@ export function evaluateDeityPerkTier(
 
   const avgSmog = landOwned > 0 ? Math.round(pollSum / landOwned) : 0;
   let featMet = false;
-  let tier3FeatTitle = '';
+  const tier3FeatTitle = TIER3_FEAT_TITLES[aspect];
   let tier3FeatProgress = '';
 
   if (aspect === 'sun_architect') {
     const know = Math.floor(civ.knowledge ?? 0);
     featMet = sunStructs >= 3 && know >= 350;
-    tier3FeatTitle = 'Enlightened Metropolis (3+ Scholarly Landmarks & 350+ Lore)';
     tier3FeatProgress = `${sunStructs}/3 landmarks · ${know}/350 Lore`;
   } else if (aspect === 'ocean_sovereign') {
     const activeRoutes = (ctx.tradeRoutes ?? []).filter(
@@ -151,7 +172,6 @@ export function evaluateDeityPerkTier(
     ).length;
     const tourGold = Math.round(civ.tourism?.totalTourismGold ?? 0);
     featMet = oceanStructs >= 2 && (activeRoutes >= 2 || tourGold >= 120);
-    tier3FeatTitle = 'Thalassocracy (2+ Maritime Hubs & 2+ Trade Routes or 120+ Tourism Gold)';
     tier3FeatProgress = `${oceanStructs}/2 hubs · ${activeRoutes}/2 routes · ${tourGold}/120 Tourism`;
   } else if (aspect === 'forge_titan') {
     const materials = Math.floor((civ.stone ?? 0) + (civ.wood ?? 0));
@@ -160,12 +180,10 @@ export function evaluateDeityPerkTier(
       (c) => c.status === 'active' || c.status === 'completed'
     ).length;
     featMet = forgeStructs >= 3 && (materials >= 200 || activeContracts >= 1 || exportGold >= 40);
-    tier3FeatTitle = 'Arsenal of Industry (3+ Heavy Industry/Forts & 200+ Stockpile or Export Contract)';
     tier3FeatProgress = `${forgeStructs}/3 works · ${materials}/200 mats · ${activeContracts} contracts`;
   } else {
     const pop = Math.round(civ.population ?? 0);
     featMet = ecoStructs >= 6 && avgSmog <= 18 && pop >= 80;
-    tier3FeatTitle = 'Living Sanctuary (6+ Parks/Eco Sites, Avg Smog ≤ 18 & Pop 80+)';
     tier3FeatProgress = `${ecoStructs}/6 eco sites · smog ${avgSmog}/≤18 · pop ${pop}/80`;
   }
 
@@ -212,8 +230,60 @@ export const ASPECT_MIRACLE_NOTES: Readonly<Record<DeityAspectId, string>> = {
   forge_titan:
     'Empowers Divine Avatar (-20%⚡, +35% HP, +35–55% atk), Meteor Strike (+35% dmg, guaranteed ore), Volcano (rim gold/coal ore), & Sacred Ward (+15 build).',
   verdant_shepherd:
-    'Empowers Rain Cloud (+20/+35 fertility, blooms barren ground at T2+), Sacred Ward (+1.5 radius, +14s ward & +18 fertility), Spark Settlers (-20%⚡, +2 settlers), & Solar Inspiration (+25 fertility).',
+    'Empowers Rain Cloud (+20/+35 fertility, greens scorched ground & inland sand at T2+, beaches stay sand), Sacred Ward (+1.5 radius, +14s ward & +18 fertility), Spark Settlers (-20%⚡, +2 settlers), & Solar Inspiration (+25 fertility).',
 };
+
+/**
+ * The Faith one cast of `tool` costs this civ, after its Patron discount. The cast, the hover price, the toolbar and
+ * the miracles dialog all read this, so the price shown is the price charged.
+ */
+export function miracleFaithCost(
+  civ: Pick<Civilization, 'deityAspect' | 'deityPerkTier'>,
+  tool: ToolId
+): number {
+  const base = TOOL_DEFS[tool].faithCost;
+  if (base <= 0) return 0;
+  const bonus = getAspectMiracleBonus(civ.deityAspect, civ.deityPerkTier ?? 1, tool);
+  return Math.max(1, Math.round(base * bonus.faithCostMult));
+}
+
+/** World ticks Solar Inspiration needs before it can be cast again. No other miracle has a wait. */
+export const SOLAR_INSPIRATION_COOLDOWN_TICKS = 8;
+
+export function miracleCooldownTicks(tool: ToolId): number {
+  return tool === 'sun_inspire' ? SOLAR_INSPIRATION_COOLDOWN_TICKS : 0;
+}
+
+/**
+ * World ticks left before `civ` can cast `tool` again, 0 when it is ready. Never more than one full wait, so a damaged
+ * save cannot lock a miracle away. Infinite Mana is the caller's business: it skips the wait altogether.
+ */
+export function miracleCooldownRemaining(
+  civ: Pick<Civilization, 'miracleReadyTick'>,
+  tool: ToolId,
+  totalTicks: number
+): number {
+  const ready = civ.miracleReadyTick?.[tool];
+  if (typeof ready !== 'number' || !Number.isFinite(ready)) return 0;
+  return Math.max(0, Math.min(miracleCooldownTicks(tool), Math.ceil(ready - totalTicks)));
+}
+
+/**
+ * The wait the player sits out: the longest one any civ is still in. The wait is saved on the civ that cast, but the
+ * reward goes to whoever owns the tile, so counting only the guided civ would let "Guide civ" skip it.
+ */
+export function miracleRechargeRemaining(
+  civs: ReadonlyArray<Pick<Civilization, 'miracleReadyTick'>>,
+  tool: ToolId,
+  totalTicks: number
+): number {
+  return civs.reduce((longest, civ) => Math.max(longest, miracleCooldownRemaining(civ, tool, totalTicks)), 0);
+}
+
+export function miracleCooldownMessage(tool: ToolId, remaining: number): string {
+  const name = tool === 'sun_inspire' ? 'Solar Inspiration' : TOOL_DEFS[tool].label;
+  return `${name} is still recharging. Ready again in ${remaining} tick${remaining === 1 ? '' : 's'}.`;
+}
 
 export function getAspectMiracleBonus(
   aspect: DeityAspectId | null | undefined,
@@ -359,7 +429,7 @@ export function getAspectMiracleBonus(
         empowered: true,
         radiusBonus: 1.0,
         fertilityBonus,
-        summary: `Verdant Shepherd Empowerment: +${fertilityBonus} Fertility & reclaims barren/scorched earth at Tier 2+`,
+        summary: `Verdant Shepherd Empowerment: +${fertilityBonus} Fertility & greens scorched ground and inland sand at Tier 2+`,
       };
     }
     if (tool === 'heal_shield') {

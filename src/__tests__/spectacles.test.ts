@@ -2,9 +2,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { STRUCTURE_DEFS } from '../sim/constants.ts';
 import { WorldState } from '../sim/engine.ts';
 import {
+  ANNOUNCE_TICKS,
+  ARRIVE_TICKS,
+  EGRESS_TICKS,
   PARADE_MAX_ROUTE,
   PARADE_MIN_ROUTE,
   buildParadeRoute,
+  liveTicksFor,
   paradeRoadLoads,
   makeRegattaEvent,
   regattaVenueFor,
@@ -24,8 +28,18 @@ import {
   isNight,
   regattaWinnerIndex,
   spectacleAvailability,
+  spectacleCost,
+  getActiveSpectacleEffects,
+  grantSpectacleAfterglow,
+  noteSpectacleTourismGold,
+  pendingSpectacleRefunds,
   triggerSpectacle,
+  TRIGGERABLE_SPECTACLES,
 } from '../sim/spectacles.ts';
+import { mulberry32 } from '../sim/mapGen.ts';
+import { createDefaultTourismReport } from '../sim/tourism.ts';
+import { SHOWCASE_SIM_TIMEOUT_MS } from './support/timeouts.ts';
+import { yieldToEventLoop } from './support/eventLoop.ts';
 import { renderEvents } from '../ui/eventsView.ts';
 import { MAP_SIZE, type CityEvent, type Coord, type StructureType, type Tile } from '../types.ts';
 
@@ -354,7 +368,7 @@ describe('payouts', () => {
     const made = triggerCityCelebration(free.world, 'Founders Day', { fireworks: true, spectacleOnly: true });
     expect(made.length).toBe(1);
     const goldF = civF.gold;
-    stepEvents(free.world, 20);
+    stepEvents(free.world, liveTicksFor('harbor_fireworks') + EGRESS_TICKS + 4);
     expect(made[0].phase).toBe('done');
     expect(civF.gold).toBe(goldF);
 
@@ -369,7 +383,7 @@ describe('payouts', () => {
     if (!regatta.ok || !drone.ok) return;
     expect(regatta.event.spectacleOnly).not.toBe(true);
     const goldP = civ.gold;
-    stepEvents(paid.world, 24);
+    stepEvents(paid.world, ANNOUNCE_TICKS + ARRIVE_TICKS + liveTicksFor('regatta') + EGRESS_TICKS + 6);
     expect(regatta.event.phase).toBe('done');
     expect(drone.event.phase).toBe('done');
     const earned = civ.gold - goldP;
@@ -392,7 +406,7 @@ describe('triggering spectacles', () => {
     expect(world.events).toContain(res.event);
     expect(res.event.route!.length).toBeGreaterThanOrEqual(PARADE_MIN_ROUTE);
     // And the other costs match the published table.
-    expect(SPECTACLE_COST).toEqual({ parade: 150, regatta: 200, harbor_fireworks: 250, drone_show: 400 });
+    expect(SPECTACLE_COST).toEqual({ parade: 150, pride_parade: 180, regatta: 200, harbor_fireworks: 250, drone_show: 400 });
   });
 
   it('harbor fireworks and a regatta on a lake charge their own costs', () => {
@@ -524,7 +538,7 @@ describe('triggering spectacles', () => {
     expect(regattas[0].title).toBe('Summer Harbor Regatta');
     expect(regattas[0].venue).toBe('marina_berth');
     // when it finishes, the chronicle says it sailed: a daytime race does not "light up the sky"
-    stepEvents(world, 20);
+    stepEvents(world, ANNOUNCE_TICKS + ARRIVE_TICKS + liveTicksFor('regatta') + EGRESS_TICKS + 4);
     const lines = world.chronicle.map((c) => c.text).filter((t) => t.includes('Summer Harbor Regatta'));
     expect(lines.some((t) => t.includes('Summer Harbor Regatta sailed'))).toBe(true);
     expect(lines.some((t) => t.includes('lit up the sky'))).toBe(false);
@@ -693,7 +707,7 @@ describe('parade floats', () => {
     const route = res.event.route!;
     const floats = (): number => world.units.filter((u) => u.role === 'parade_float' && u.hp > 0).length;
     let guard = 0;
-    while (res.event.phase !== 'live' && guard++ < 40) world.stepWorldTick();
+    while (res.event.phase !== 'live' && guard++ < ANNOUNCE_TICKS + ARRIVE_TICKS + 6) world.stepWorldTick();
     expect(res.event.phase).toBe('live');
     for (let i = 0; i < 8; i++) world.stepRealtime(0.5);
     expect(floats()).toBeGreaterThan(0);
@@ -701,10 +715,11 @@ describe('parade floats', () => {
     const near = Math.min(...route.map((c: Coord) => Math.hypot(c.x + 0.5 - f.x, c.y + 0.5 - f.y)));
     expect(near).toBeLessThan(2.5);
     guard = 0;
-    while (res.event.phase !== 'done' && guard++ < 80) world.stepWorldTick();
+    const maxParadeTicks = Math.max(liveTicksFor('parade'), route.length * 3 + 24) + EGRESS_TICKS + 8;
+    while (res.event.phase !== 'done' && guard++ < maxParadeTicks) world.stepWorldTick();
     for (let i = 0; i < 6; i++) world.stepRealtime(0.5);
     expect(floats()).toBe(0);
-  });
+  }, 120_000);
 });
 
 describe('parade floats and street festivals', () => {
@@ -714,7 +729,7 @@ describe('parade floats and street festivals', () => {
     expect(res.ok).toBe(true);
     if (!res.ok) return;
     let guard = 0;
-    while (res.event.phase !== 'live' && guard++ < 40) world.stepWorldTick();
+    while (res.event.phase !== 'live' && guard++ < ANNOUNCE_TICKS + ARRIVE_TICKS + 6) world.stepWorldTick();
     for (let i = 0; i < 4; i++) world.stepRealtime(0.5);
     const eventFloats = (): number =>
       world.units.filter((u) => u.role === 'parade_float' && u.hp > 0 && u.lineId?.startsWith('parade:')).length;
@@ -735,7 +750,7 @@ describe('saving mid-parade', () => {
     const ev = startCityEvent(world, 'parade', world.tiles[58][50]);
     expect(ev).not.toBeNull();
     let guard = 0;
-    while (ev!.phase !== 'live' && guard++ < 40) world.stepWorldTick();
+    while (ev!.phase !== 'live' && guard++ < ANNOUNCE_TICKS + ARRIVE_TICKS + 6) world.stepWorldTick();
     world.stepWorldTick();
     const route = ev!.route!;
     expect(route.some((c) => (world.tiles[c.y][c.x].eventSurgeLoad ?? 0) > 0)).toBe(true);
@@ -793,4 +808,221 @@ describe('City Hall spectacle buttons', () => {
     world.totalTicks += 1;
     expect(cachedSpectacleAvailability(world, civ.id, 'parade', civ.capital!.x, civ.capital!.y)).not.toBe(broke);
   });
+});
+
+describe('the fee for hosting a spectacle', () => {
+  /** A tourism report taking `gold` a tick from visitors. */
+  function takes(gold: number) {
+    return { ...createDefaultTourismReport(), totalTourismGold: gold };
+  }
+
+  it('a small town still pays the base fee', () => {
+    const { world, civId } = makeTown();
+    const civ = world.getChosenCiv();
+    for (const kind of TRIGGERABLE_SPECTACLES) expect(spectacleCost(civ, kind), kind).toBe(SPECTACLE_COST[kind]);
+    civ.tourism = takes(2);
+    expect(spectacleCost(civ, 'parade')).toBe(SPECTACLE_COST.parade);
+    const gold = civ.gold;
+    expect(triggerSpectacle(world, civId, 'parade', 50, 58).ok).toBe(true);
+    expect(civ.gold).toBe(gold - SPECTACLE_COST.parade);
+  });
+
+  it('the fee grows with what the city earns from visitors, and is what the button charges', () => {
+    const { world, civId } = makeTown();
+    const civ = world.getChosenCiv();
+    civ.tourism = takes(100);
+    civ.gold = 100_000;
+    for (const kind of TRIGGERABLE_SPECTACLES) {
+      expect(spectacleCost(civ, kind), kind).toBeGreaterThan(SPECTACLE_COST[kind] * 3);
+      civ.tourism = takes(200);
+      const bigger = spectacleCost(civ, kind);
+      civ.tourism = takes(100);
+      expect(bigger, kind).toBeGreaterThan(spectacleCost(civ, kind) * 1.9);
+    }
+    const fee = spectacleCost(civ, 'parade');
+    const av = spectacleAvailability(world, civId, 'parade');
+    expect(av).toEqual({ ok: true, cost: fee });
+    expect(renderEvents(world.events, [], civId, world)).toContain(`${fee} gold`);
+    expect(triggerSpectacle(world, civId, 'parade', 50, 58).ok).toBe(true);
+    expect(civ.gold).toBe(100_000 - fee);
+    civ.gold = fee - 1;
+    world.totalTicks += 500;
+    world.events = [];
+    const refused = spectacleAvailability(world, civId, 'parade');
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) expect(refused.reason).toContain(String(fee));
+  });
+
+  it('a refund returns what was actually paid', () => {
+    const { world, civId } = makeTown();
+    const civ = world.getChosenCiv();
+    civ.tourism = takes(100);
+    civ.gold = 100_000;
+    const res = triggerSpectacle(world, civId, 'parade', 50, 58);
+    expect(res.ok).toBe(true);
+    const paid = 100_000 - civ.gold;
+    expect(paid).toBeGreaterThan(SPECTACLE_COST.parade);
+    expect(pendingSpectacleRefunds(world).map((r) => r.gold)).toEqual([paid]);
+    const loaded = WorldState.deserialize(world.serialize());
+    expect(loaded.getChosenCiv().gold).toBe(100_000);
+  });
+
+  it('a show saved part way keeps back only the visitor gold it has added, arriving crowds included', () => {
+    const { world, civId } = makeTown();
+    const civ = world.getChosenCiv();
+    civ.tourism = takes(100);
+    civ.gold = 100_000;
+    expect(triggerSpectacle(world, civId, 'parade', 50, 58).ok).toBe(true);
+    const paid = 100_000 - civ.gold;
+    const show = world.events.find((e) => e.paidGold !== undefined)!;
+    const refund = (): number => pendingSpectacleRefunds(world)[0].gold;
+    civ.tourism = { ...takes(100), visitorsTotal: 1000 };
+    const perTick = (100 * 8) / 108; // a hosted parade's live boost is 8%
+
+    noteSpectacleTourismGold(world, civ); // announced: no crowds yet
+    expect(refund()).toBe(paid);
+    show.phase = 'arriving';
+    noteSpectacleTourismGold(world, civ);
+    expect(refund()).toBe(Math.floor(paid - perTick));
+    show.phase = 'live';
+    show.phaseProgress = 0.5;
+    noteSpectacleTourismGold(world, civ);
+    expect(refund()).toBe(Math.floor(paid - 2 * perTick));
+    // Leaving: nothing is taken for the afterglow, which a show lost on load never has.
+    show.phase = 'egress';
+    expect(refund()).toBe(Math.floor(paid - 2 * perTick));
+    expect(refund()).toBeGreaterThan(paid - show.tourismEstimateGold!);
+    expect(WorldState.deserialize(world.serialize()).getChosenCiv().gold).toBe(civ.gold + Math.floor(paid - 2 * perTick));
+  });
+
+  it('the cooldown survives save and load', () => {
+    const { world, civId } = makeTown();
+    world.totalTicks = 100;
+    expect(triggerSpectacle(world, civId, 'parade', 50, 58).ok).toBe(true);
+    const refusedAfter = (w: WorldState): boolean => {
+      w.events = [];
+      const av = spectacleAvailability(w, civId, 'parade');
+      return !av.ok && /wait/i.test(av.reason);
+    };
+    const compact = WorldState.deserialize(world.serialize());
+    expect(compact.getChosenCiv().spectacleHostedTick).toEqual({ parade: 100 });
+    expect(refusedAfter(compact)).toBe(true);
+    // The snapshot path (undo) keeps it too, as its own copy.
+    const snap = world.toSnapshot();
+    const restored = new WorldState();
+    restored.restoreFromSnapshot(snap);
+    expect(restored.getChosenCiv().spectacleHostedTick).toEqual({ parade: 100 });
+    expect(snap.civs.find((c) => c.id === civId)!.spectacleHostedTick).not.toBe(world.getChosenCiv().spectacleHostedTick);
+    // After the cooldown the loaded city can host again.
+    compact.totalTicks += SPECTACLE_COOLDOWN_TICKS;
+    expect(spectacleAvailability(compact, civId, 'parade').ok).toBe(true);
+    // A save written before the cooldown was saved, or with junk in it, loads with nothing on cooldown.
+    const old = JSON.parse(world.serialize()) as { civs: Array<Record<string, unknown>> };
+    for (const c of old.civs) delete c.spectacleHostedTick;
+    const fromOld = WorldState.deserialize(JSON.stringify(old));
+    expect(fromOld.getChosenCiv().spectacleHostedTick).toBeUndefined();
+    expect(refusedAfter(fromOld)).toBe(false);
+    for (const c of old.civs) c.spectacleHostedTick = { parade: 'soon', nonsense: 5, regatta: -3 };
+    expect(WorldState.deserialize(JSON.stringify(old)).getChosenCiv().spectacleHostedTick).toBeUndefined();
+  });
+
+  it('four afterglows give no more approval than the best one', () => {
+    const { world } = makeTown();
+    const civ = world.getChosenCiv();
+    world.paceYear = 2; // two years from a ballot: no election boost
+    const kinds = ['parade', 'regatta', 'harbor_fireworks', 'drone_show'] as const;
+    const alone = kinds.map((kind) => {
+      civ.spectacleAfterglows = [];
+      grantSpectacleAfterglow(world, civ, kind, false);
+      return getActiveSpectacleEffects(world, civ).mayorApprovalBonus;
+    });
+    civ.spectacleAfterglows = [];
+    for (const kind of kinds) grantSpectacleAfterglow(world, civ, kind, false);
+    const together = getActiveSpectacleEffects(world, civ);
+    expect(together.mayorApprovalBonus).toBe(Math.max(...alone));
+    // the rest still adds up, and a ballot year still counts for half as much again
+    expect(together.tourismBoostPct).toBe(50);
+    expect(getActiveSpectacleEffects(world, civ, 1).mayorApprovalBonus).toBe(Math.round(Math.max(...alone) * 1.5));
+  });
+});
+
+describe('hosting does not print money', () => {
+  /** A visitor town: the lake town plus stations, sights, hotels and shops. Held at its population cap, no auto-building. */
+  function visitorTown(): Town {
+    const town = makeTown({ lake: true });
+    const { world, civId } = town;
+    const civ = world.getChosenCiv();
+    civ.autoBuild = false;
+    civ.gold = 50_000;
+    for (const x of [50, 53, 56]) setStruct(world, x, 59, 'train_station', civId);
+    for (let x = 66; x <= 74; x += 2) {
+      setStruct(world, x, 61, 'observation_tower', civId);
+      setStruct(world, x, 63, 'museum', civId);
+      setStruct(world, x, 65, 'grand_hotel', civId);
+    }
+    for (let x = 76; x <= 80; x++) setStruct(world, x, 57, 'market', civId);
+    for (let x = 47; x <= 56; x++) for (let y = 55; y <= 57; y++) setStruct(world, x, y, 'house', civId);
+    world.recalculatePopAndCap();
+    world.paceYearTicks = 96; // the game's own pace year
+    return town;
+  }
+
+  interface Run {
+    gained: number;
+    fees: number;
+    hosted: number;
+    visitorGold: number;
+    ticks: number;
+  }
+
+  /**
+   * One pace year of the visitor town. With `host`, every spectacle is booked whenever it can be, and the run goes on
+   * until the last show and afterglow is over; without it, the run lasts `ticks`. Chance is reseeded each tick so the
+   * two runs roll the same dice.
+   */
+  async function run(host: boolean, ticks?: number): Promise<Run> {
+    const { world, civId } = visitorTown();
+    const civ = world.getChosenCiv();
+    for (let i = 0; i < 5; i++) {
+      civ.residents = civ.housingCap;
+      (world as unknown as { randFn: () => number }).randFn = mulberry32(500 + i);
+      world.stepWorldTick();
+      await yieldToEventLoop();
+    }
+    const start = civ.gold;
+    const out: Run = { gained: 0, fees: 0, hosted: 0, visitorGold: 0, ticks: 0 };
+    const busy = (): boolean =>
+      (world.events ?? []).some((e) => e.trigger === 'player' && e.phase !== 'done') || (civ.spectacleAfterglows?.length ?? 0) > 0;
+    for (let i = 0; i < 600; i++) {
+      if (ticks === undefined ? i >= 96 && !busy() : i >= ticks) break;
+      if (host && i < 96) {
+        for (const kind of TRIGGERABLE_SPECTACLES) {
+          const before = civ.gold;
+          if (triggerSpectacle(world, civId, kind, civ.capital!.x, civ.capital!.y).ok) {
+            out.hosted++;
+            out.fees += before - civ.gold;
+          }
+        }
+      }
+      (world as unknown as { randFn: () => number }).randFn = mulberry32(1000 + i);
+      civ.residents = civ.housingCap;
+      world.stepWorldTick();
+      world.dayTime = (world.dayTime + 0.0189) % 1; // the day clock runs in real time, which a tick-only run has none of
+      out.visitorGold += civ.tourism?.totalTourismGold ?? 0;
+      out.ticks = i + 1;
+      await yieldToEventLoop();
+    }
+    out.gained = civ.gold - start;
+    return out;
+  }
+
+  it('hosting everything for a pace year never earns more than it costs', async () => {
+    const hosting = await run(true);
+    const quiet = await run(false, hosting.ticks);
+    expect(hosting.hosted).toBeGreaterThanOrEqual(4);
+    expect(hosting.fees).toBeGreaterThan(0);
+    // The shows really did draw visitors, and the city still ends up no richer for having hosted them.
+    expect(hosting.visitorGold).toBeGreaterThan(quiet.visitorGold);
+    expect(hosting.gained).toBeLessThanOrEqual(quiet.gained);
+  }, SHOWCASE_SIM_TIMEOUT_MS);
 });

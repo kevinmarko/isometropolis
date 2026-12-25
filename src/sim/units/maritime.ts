@@ -28,6 +28,7 @@ import {
   type WorldContext,
 } from '../../types.ts';
 import {
+  CALM_SIM_PACE,
   type DeityMods,
   areCivsNonHostile,
   canAwardTripPayout,
@@ -492,7 +493,11 @@ export function stepCargoShipUnit(ctx: WorldContext, u: UnitAgent, civ: Civiliza
     return;
   }
   const fuelMult = hasRefinedFuelSupply(civ) ? 1.1 : 1.0;
-  const speed = (2.5 + eraWeight(civ.era) * 0.35) * (civ.deityAspect === 'ocean_sovereign' ? 1.15 : 1.0) * fuelMult;
+  const speed =
+    (2.5 + eraWeight(civ.era) * 0.35) *
+    (civ.deityAspect === 'ocean_sovereign' ? 1.15 : 1.0) *
+    fuelMult *
+    CALM_SIM_PACE;
   const { w: pw, h: ph } = getMultiTileSize(homePort);
 
   const curX = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(u.x)));
@@ -824,8 +829,11 @@ export function stepWaterTaxiUnit(ctx: WorldContext, u: UnitAgent, civ: Civiliza
     return;
   }
 
-  const speed = (2.15 + eraWeight(civ.era) * 0.28) * getDeityModifiers(civ.deityAspect, civ.deityPerkTier ?? 1, (civ.festivalTimer ?? 0) > 0).ferrySpeedMult;
-  u.animPhase += dt * 5.5;
+  const speed =
+    (2.15 + eraWeight(civ.era) * 0.28) *
+    getDeityModifiers(civ.deityAspect, civ.deityPerkTier ?? 1, (civ.festivalTimer ?? 0) > 0).ferrySpeedMult *
+    CALM_SIM_PACE;
+  u.animPhase += dt * 3.5;
 
   if (!u.cachedPath || u.cachedPath.length < 2) {
     const net = findWaterTaxiNetwork(ctx.tiles, civ.id);
@@ -891,7 +899,8 @@ export function stepCruiseShipUnit(ctx: WorldContext, u: UnitAgent, civ: Civiliz
     u.stateTimer = 1.0;
     return;
   }
-  const speed = (2.2 + eraWeight(civ.era) * 0.3) * (civ.deityAspect === 'ocean_sovereign' ? 1.15 : 1.0);
+  const speed =
+    (2.2 + eraWeight(civ.era) * 0.3) * (civ.deityAspect === 'ocean_sovereign' ? 1.15 : 1.0) * CALM_SIM_PACE;
   const { w: pw, h: ph } = getMultiTileSize(homePort);
 
   const curX = Math.max(0, Math.min(MAP_SIZE - 1, Math.floor(u.x)));

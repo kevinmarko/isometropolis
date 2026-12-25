@@ -80,6 +80,7 @@ export const ACCESS_TUNING = {
 const AMENITY_W: Partial<Record<StructureType, number>> = {
   park: 1,
   campsite: 1.5,
+  naturist_camp: 1,
   beach_resort: 3,
   zoo: 3,
   theme_park_gate: 2.5,
@@ -88,8 +89,19 @@ const AMENITY_W: Partial<Record<StructureType, number>> = {
   water_park: 2.5,
   theme_plaza: 2,
   botanical_dome: 3,
+  botanical_conservatory: 3,
   world_tree_sanctum: 3,
   hospital: 1.5,
+  neighborhood_clinic: 1.0,
+  medical_research_center: 2.5,
+  thermal_spa: 2.0,
+  aquatics_center: 2.5,
+  public_bathhouse: 1.5,
+  cinema: 1.5,
+  hilltop_observatory: 1.5,
+  ski_resort: 2.0,
+  orchard: 1.0,
+  vineyard: 1.0,
 };
 
 /** Freight weight a tile adds within `freightRadius`. */
@@ -197,11 +209,13 @@ const VENUE_STRUCTURES: ReadonlySet<string> = new Set([
   'neon_casino',
   'pool_hall',
   'card_room',
+  'gay_bar',
   'cathedral',
   'university',
   'botanical_dome',
   'park',
   'campsite',
+  'naturist_camp',
   'beach_resort',
   'zoo',
   'theme_park_gate',
@@ -212,6 +226,14 @@ const VENUE_STRUCTURES: ReadonlySet<string> = new Set([
   'taproom',
   'cocktail_bar',
   'bistro',
+  'cinema',
+  'aquatics_center',
+  'public_bathhouse',
+  'botanical_conservatory',
+  'ski_resort',
+  'thermal_spa',
+  'hilltop_observatory',
+  'convention_center',
 ]);
 
 interface AccessGrids {

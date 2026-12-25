@@ -1,7 +1,6 @@
 import type { SoundEngine } from '../audio.ts';
-import { centerCameraOnTile, inBounds } from '../render/isoMath.ts';
+import { inBounds } from '../render/isoMath.ts';
 import type { GhostInput } from '../render3d/blueprintGhost3d.ts';
-import { cameraLookTarget } from '../render3d/isoCamera.ts';
 import type { Renderer3D } from '../render3d/renderer3d.ts';
 import {
   IDENTITY_TRANSFORM,
@@ -20,13 +19,24 @@ import {
   type TileRect,
 } from '../sim/blueprints.ts';
 import { STRUCTURE_DEFS } from '../sim/constants.ts';
-import { evaluateDraftPlan, stageBlueprintIntoDraft } from '../sim/draftPlan.ts';
+import {
+  DRAFT_CLEAR_CONFIRM_MS,
+  STAGED_TWIN_REFUSAL,
+  draftStageRefusal,
+  evaluateDraftPlan,
+  isDraftClearArmed,
+  pressDraftClear,
+  removeDraftItem,
+  stageBlueprintIntoDraft,
+  type DraftClearArm,
+} from '../sim/draftPlan.ts';
 import type { WorldState } from '../sim/engine.ts';
 import {
   compileMiniParkBlueprint,
   type CompiledParkBlueprint,
   type MiniParkCellKind,
 } from '../sim/themeParkMinigame.ts';
+import { RUIN_LOSS_WARNING, isUnexploredRuin } from '../sim/tourism.ts';
 import {
   CameraState,
   Coord,
@@ -38,16 +48,22 @@ import {
 } from '../types.ts';
 import { BlueprintLibrary, BlueprintPanel, browserStorage as blueprintStorage } from '../ui/blueprintPanel.ts';
 import { CoasterDesignerModal } from '../ui/coasterDesignerModal.ts';
+import { DraftDrawer } from '../ui/draftDrawer.ts';
 import type { HudView } from '../ui/hud.ts';
+import { keyLetter } from '../ui/shortcuts.ts';
 import { ThemeParkMinigameStudio } from '../ui/themeParkMinigameModal.ts';
 
 export interface BlueprintStampSession {
+  /** 'build' stamps on click; 'stage' adds the blueprint to the Master Plan, unpaid. */
+  mode: 'build' | 'stage';
   bp: Blueprint;
   shown: Blueprint;
   symmetry: BlueprintAxis | null;
   rev: number;
   validation: StampValidation | null;
   cacheKey: string;
+  /** Where the last piece went into the Master Plan: the cursor resting there means success, not a refusal. */
+  addedAt?: Coord;
 }
 
 export interface CustomCoasterStamp {
@@ -82,6 +98,8 @@ export interface StampSessionsDeps {
   setSelectedTile: (c: Coord | null) => void;
   markUnsaved: () => void;
   markInteractiveCommit: () => void;
+  flyTo: (x: number, y: number, zoom: number, ms?: number) => void;
+  jumpCamera: (x: number, y: number) => void;
   setPreviewFromBlueprint: (label: string, details: ToolPreviewDetails | null) => void;
 }
 
@@ -94,6 +112,8 @@ export function createStampSessionsController(deps: StampSessionsDeps) {
   let blueprintCaptureKey = '';
   let draftPlanGhostInput: GhostInput | null = null;
   let lastDraftAffordable = false;
+  let draftClearArm: DraftClearArm | null = null;
+  let draftClearTimer: number | null = null;
 
   const blueprintLibrary = new BlueprintLibrary(blueprintStorage());
   blueprintLibrary.load();
@@ -101,32 +121,75 @@ export function createStampSessionsController(deps: StampSessionsDeps) {
     library: blueprintLibrary,
     onStartCapture: () => armBlueprintCapture(),
     onStartStamp: (bp, symmetry) => armBlueprintStamp(bp, symmetry),
-    onStageToDraft: (bp) => {
-      if (blueprintsActive()) cancelBlueprintModes(true);
-      const state = deps.getState();
-      state.draftPlan.active = true;
-      const look = deps.getRenderer3d() ? cameraLookTarget(deps.getCam()) : null;
-      const rawX = Math.floor(look?.x ?? MAP_SIZE / 2) - Math.floor(bp.width / 2);
-      const rawY = Math.floor(look?.z ?? MAP_SIZE / 2) - Math.floor(bp.height / 2);
-      const maxX = Math.max(0, MAP_SIZE - bp.width);
-      const maxY = Math.max(0, MAP_SIZE - bp.height);
-      const origin = {
-        x: Math.max(0, Math.min(maxX, rawX)),
-        y: Math.max(0, Math.min(maxY, rawY)),
-      };
-      const staged = stageBlueprintIntoDraft(state.draftPlan, bp, origin);
-      deps.markUnsaved();
-      syncDraftPlanUI();
-      deps.getHud().announce(`Staged ${staged} ghost piece(s) from "${bp.name}" into Master Plan at (${origin.x}, ${origin.y}).`);
-      deps.getSound().playClick();
-    },
+    onStageToDraft: (bp, symmetry) => armBlueprintStamp(bp, symmetry, 'stage'),
     announce: (m) => deps.getHud().announce(m),
     playClick: () => deps.getSound().playClick(),
   });
 
+  /** The "List" in the Master Plan bar. */
+  const draftDrawer = new DraftDrawer({
+    onShow: (id) => {
+      const state = deps.getState();
+      const item = state.draftPlan.items.find((it) => it.id === id);
+      const tiles = item?.tiles.filter((c) => c.x >= 0 && c.y >= 0 && c.x < MAP_SIZE && c.y < MAP_SIZE) ?? [];
+      if (!item || tiles.length === 0) return;
+      const xs = tiles.map((c) => c.x);
+      const ys = tiles.map((c) => c.y);
+      const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+      const span = Math.max(x1 - x0, y1 - y0);
+      deps.flyTo(Math.round((x0 + x1) / 2), Math.round((y0 + y1) / 2), Math.min(2.2, Math.max(0.9, 18 / (span + 6))), 700);
+      deps.getHud().announce(`Showing "${item.label}" on the map.`);
+      deps.getSound().playClick();
+    },
+    onRemove: (id) => {
+      const state = deps.getState();
+      const gone = removeDraftItem(state.draftPlan, id);
+      if (!gone) return;
+      deps.markUnsaved();
+      syncDraftPlanUI();
+      if (activeBlueprintStamp) activeBlueprintStamp.cacheKey = ''; // the room left in the plan changed
+      deps.updatePreview();
+      deps.getHud().announce(`Removed "${gone.label}" from the plan.`);
+      deps.getSound().playClick();
+    },
+  });
+
+  /** Show whether the Master Plan's "Clear" button is waiting for its second press. */
+  function setDraftClearArm(arm: DraftClearArm | null): void {
+    draftClearArm = arm;
+    if (draftClearTimer !== null) window.clearTimeout(draftClearTimer);
+    draftClearTimer = arm ? window.setTimeout(() => setDraftClearArm(null), DRAFT_CLEAR_CONFIRM_MS) : null;
+    const btn = document.getElementById('btn-draft-clear');
+    if (!btn) return;
+    btn.textContent = arm ? '⚠️ Clear all?' : '🗑️ Clear';
+    btn.title = arm ? 'Press again to discard every staged piece' : 'Discard all staged ghost items';
+  }
+
+  function handleDraftClearClick(): void {
+    const state = deps.getState();
+    const hud = deps.getHud();
+    const sound = deps.getSound();
+    if (state.draftPlan.items.length === 0) return;
+    const press = pressDraftClear(state.draftPlan, draftClearArm, performance.now());
+    setDraftClearArm(press.arm);
+    if (!press.clear) {
+      const n = state.draftPlan.items.length;
+      hud.announce(`Press Clear again to discard ${n} staged piece${n === 1 ? '' : 's'}. This cannot be undone.`);
+      sound.playClick();
+      return;
+    }
+    state.draftPlan.items = [];
+    deps.markUnsaved();
+    syncDraftPlanUI();
+    hud.announce('Cleared all staged Master Plan ghosts.');
+    sound.playClick();
+  }
+
   function syncDraftPlanUI(): void {
     const state = deps.getState();
     const hud = deps.getHud();
+    // The question was about the plan as it was: a changed plan has to be asked about again.
+    if (draftClearArm && !isDraftClearArmed(state.draftPlan, draftClearArm, performance.now())) setDraftClearArm(null);
     const evalRes = evaluateDraftPlan(state, state.draftPlan);
     const nowReady = evalRes.itemCount > 0 && evalRes.affordable;
     if (nowReady && !lastDraftAffordable && state.draftPlan.items.length > 0) {
@@ -134,7 +197,12 @@ export function createStampSessionsController(deps: StampSessionsDeps) {
     }
     lastDraftAffordable = nowReady;
     hud.syncDraftPlanBar(state, evalRes);
-    draftPlanGhostInput = evalRes.ghostTiles.length > 0 ? { tiles: evalRes.ghostTiles, outline: null } : null;
+    draftDrawer.sync(evalRes.items);
+    // The ghost is rebuilt whenever this object changes, so keep it while the tiles are the same ones.
+    if (evalRes.ghostTiles.length === 0) draftPlanGhostInput = null;
+    else if (draftPlanGhostInput?.tiles !== evalRes.ghostTiles) {
+      draftPlanGhostInput = { tiles: evalRes.ghostTiles, outline: null };
+    }
   }
 
   function toggleDraftPlanMode(force?: boolean): void {
@@ -143,6 +211,7 @@ export function createStampSessionsController(deps: StampSessionsDeps) {
     if (next && blueprintsActive()) cancelBlueprintModes(true);
     if (next) deps.closeAllPopovers();
     state.draftPlan.active = next;
+    setDraftClearArm(null);
     syncDraftPlanUI();
     deps.getHud().announce(
       next
@@ -285,7 +354,7 @@ export function createStampSessionsController(deps: StampSessionsDeps) {
 
   function cancelBlueprintModes(silent: boolean): void {
     if (!blueprintsActive()) return;
-    const wasStamp = activeBlueprintStamp !== null;
+    const stampMode = activeBlueprintStamp?.mode ?? null;
     activeBlueprintStamp = null;
     blueprintCapture = null;
     blueprintGhostInput = null;
@@ -295,19 +364,25 @@ export function createStampSessionsController(deps: StampSessionsDeps) {
     deps.getCanvas().style.cursor = deps.toolCursor();
     deps.updatePreview();
     if (!silent) {
-      deps.getHud().announce(wasStamp ? 'Cancelled the blueprint stamp.' : 'Cancelled the blueprint capture.');
+      deps.getHud().announce(
+        stampMode === 'stage'
+          ? 'Finished placing blueprints in the Master Plan.'
+          : stampMode === 'build'
+            ? 'Cancelled the blueprint stamp.'
+            : 'Cancelled the blueprint capture.'
+      );
       deps.getSound().playClick();
     }
   }
 
-  function armBlueprintStamp(bp: Blueprint, symmetry: BlueprintAxis | null): void {
+  function armBlueprintStamp(bp: Blueprint, symmetry: BlueprintAxis | null, mode: BlueprintStampSession['mode'] = 'build'): void {
     if (deps.isDraggingOrBoxSelecting()) deps.cancelPointerGestures(false);
     deps.closeLineBuilder();
     activeThemeParkStamp = null;
     activeCustomCoasterStamp = null;
     blueprintCapture = null;
     blueprintGhostInput = null;
-    activeBlueprintStamp = { bp, shown: bp, symmetry, rev: 0, validation: null, cacheKey: '' };
+    activeBlueprintStamp = { mode, bp, shown: bp, symmetry, rev: 0, validation: null, cacheKey: '' };
     const canvas = deps.getCanvas();
     canvas.style.cursor = 'crosshair';
     const clearBtnFocus = () => {
@@ -318,7 +393,9 @@ export function createStampSessionsController(deps: StampSessionsDeps) {
     requestAnimationFrame(clearBtnFocus);
     deps.updatePreview();
     deps.getHud().announce(
-      `Armed blueprint "${bp.name}". Click to stamp it. Q and E turn it, X and Y flip it, M adds its mirror image, Esc cancels.`
+      mode === 'stage'
+        ? `Placing "${bp.name}" in the Master Plan. Click to add it; nothing is paid yet. Q and E turn it, X and Y flip it, M adds its mirror image, Esc finishes.`
+        : `Armed blueprint "${bp.name}". Click to stamp it. Q and E turn it, X and Y flip it, M adds its mirror image, Esc cancels.`
     );
     deps.getSound().playClick();
   }
@@ -343,10 +420,15 @@ export function createStampSessionsController(deps: StampSessionsDeps) {
     const descEl = document.getElementById('banner-tool-desc');
     if (nameEl) {
       nameEl.textContent = activeBlueprintStamp
-        ? `📐 Stamp: ${activeBlueprintStamp.bp.name}${activeBlueprintStamp.symmetry ? ' (mirrored pair)' : ''}`
+        ? `${activeBlueprintStamp.mode === 'stage' ? '📝 Plan' : '📐 Stamp'}: ${activeBlueprintStamp.bp.name}${activeBlueprintStamp.symmetry ? ' (mirrored pair)' : ''}`
         : '📐 Capture a blueprint';
     }
     if (descEl) descEl.textContent = text;
+  }
+
+  function isUnexploredRuinAt(x: number, y: number): boolean {
+    const t = deps.getState().tiles[y]?.[x];
+    return Boolean(t && isUnexploredRuin(t));
   }
 
   function updateBlueprintPreview(): void {
@@ -410,7 +492,14 @@ export function createStampSessionsController(deps: StampSessionsDeps) {
     }
     const v = s.validation!;
     const free = state.infiniteMana;
-    const label = v.canStamp ? `📐 ${describeValidation(v)}` : `⚠️ ${describeValidation(v)}`;
+    // Staging costs nothing yet, so money is no reason to refuse; only the plan's own limits are.
+    const staging = s.mode === 'stage';
+    const stageRefusal = staging ? draftStageRefusal(state.draftPlan, shape, origin) : null;
+    const toBuild = v.blockedTiles > 0 ? `${v.okTiles} tiles to build, ${v.blockedTiles} blocked` : `${v.okTiles} tiles to build`;
+    const justAdded = stageRefusal === STAGED_TWIN_REFUSAL && s.addedAt?.x === origin.x && s.addedAt?.y === origin.y;
+    const label = staging
+      ? justAdded ? '✅ Added to the Master Plan' : stageRefusal ? `⚠️ ${stageRefusal}` : `📝 ${toBuild}`
+      : v.canStamp ? `📐 ${describeValidation(v)}` : `⚠️ ${describeValidation(v)}`;
     deps.setPreviewFromBlueprint(label, {
       totalFaith: free ? 0 : v.cost.faith,
       woodCost: free ? 0 : v.cost.wood,
@@ -420,11 +509,21 @@ export function createStampSessionsController(deps: StampSessionsDeps) {
       jobsDelta: 0,
       validTiles: v.okTiles,
       label,
+      // A blueprint that builds over an unexplored ruin loses its relic, the same as any other build.
+      warning: v.tiles.some((t) => t.ok && !t.noop && isUnexploredRuinAt(t.x, t.y)) ? RUIN_LOSS_WARNING : undefined,
     });
     const costText = free ? 'Free (Inf. Mana)' : `${v.cost.gold} gold, ${v.cost.stone} stone, ${v.cost.wood} wood`;
     const topBlock = (v.blockedReasons[0]?.reason ?? '').split(/[.!]\s/)[0].replace(/[.!\s]+$/, '');
     const keys = 'Q/E turn · X/Y flip · M mirrored pair · Esc or right-click cancels';
-    if (v.canStamp) {
+    if (staging) {
+      syncBlueprintBanner(
+        justAdded
+          ? `Added to the Master Plan. Move the mouse to add another, or press Esc to finish · ${keys}`
+          : stageRefusal
+            ? `${stageRefusal} ${keys}`
+            : `Click to add it to the Master Plan (${toBuild}, ${costText} when you commit). Nothing is built or paid yet · ${keys}`
+      );
+    } else if (v.canStamp) {
       const why = v.blockedTiles > 0 && topBlock ? `, mostly: ${topBlock}` : '';
       syncBlueprintBanner(`${describeValidation(v)}${why} (${costText}). Click to stamp · ${keys}`);
     } else if (v.okTiles === 0 && v.noopTiles === 0) {
@@ -442,6 +541,24 @@ export function createStampSessionsController(deps: StampSessionsDeps) {
     const hud = deps.getHud();
     const shape = blueprintStampShape(s);
     const origin = originForCursor(shape, hoverTile);
+    if (s.mode === 'stage') {
+      // What goes into the plan is the shape on screen, already turned, flipped and mirrored.
+      const refusal = draftStageRefusal(state.draftPlan, shape, origin);
+      if (refusal) {
+        hud.announceFailure(refusal);
+        deps.getSound().playAlert();
+        return;
+      }
+      stageBlueprintIntoDraft(state.draftPlan, shape, origin);
+      s.addedAt = { x: origin.x, y: origin.y };
+      state.draftPlan.active = true;
+      deps.markUnsaved();
+      syncDraftPlanUI();
+      deps.updatePreview();
+      hud.announce(`Added "${s.bp.name}" to the Master Plan. Click to add another, or press Esc to finish.`);
+      deps.getSound().playClick();
+      return;
+    }
     const res = applyStamp(state, shape, origin, state.chosenCivId, { label: `Blueprint: ${s.bp.name}` });
     if (!res.ok) {
       hud.announceFailure(res.message);
@@ -499,7 +616,8 @@ export function createStampSessionsController(deps: StampSessionsDeps) {
     }
     const s = activeBlueprintStamp;
     if (!s || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return false;
-    const k = e.key.toUpperCase();
+    // Q/E by where they sit, so on AZERTY the turn keys stay next to each other and A is not a turn
+    const k = keyLetter(e);
     const hud = deps.getHud();
     if (k === 'Q' || k === 'E') {
       s.shown = rotateBlueprint(s.shown, k === 'E' ? 1 : -1);
@@ -511,10 +629,10 @@ export function createStampSessionsController(deps: StampSessionsDeps) {
       s.symmetry = s.symmetry === null ? 'x' : s.symmetry === 'x' ? 'y' : null;
       hud.announce(
         s.symmetry === null
-          ? 'Stamping the blueprint on its own.'
+          ? 'Placing the blueprint on its own.'
           : s.symmetry === 'x'
-            ? 'Stamping the blueprint with its mirror image on the right.'
-            : 'Stamping the blueprint with its mirror image below.'
+            ? 'Placing the blueprint with its mirror image on the right.'
+            : 'Placing the blueprint with its mirror image below.'
       );
     } else {
       return false;
@@ -583,7 +701,7 @@ export function createStampSessionsController(deps: StampSessionsDeps) {
       deps.markInteractiveCommit();
       const cam = deps.getCam();
       if (res.center) {
-        centerCameraOnTile(cam, res.center.x + 0.5, res.center.y + 0.5);
+        deps.jumpCamera(res.center.x + 0.5, res.center.y + 0.5);
         cam.zoom = Math.max(cam.zoom, 1.5);
       }
       if (res.focusTile) {
@@ -634,6 +752,8 @@ export function createStampSessionsController(deps: StampSessionsDeps) {
     },
     syncDraftPlanUI,
     toggleDraftPlanMode,
+    handleDraftClearClick,
+    setDraftClearArm,
     armCustomCoasterStamp,
     cancelCustomCoasterStamp,
     rotateCustomCoasterStamp,

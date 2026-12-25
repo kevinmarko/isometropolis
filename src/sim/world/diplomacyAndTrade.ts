@@ -131,9 +131,11 @@ export function executeDiplomacyActionInWorld(
     const nextSt = adjustBilateralTrust(chosen, target, 10, '+Sister-City Compact');
     nextSt.sisterCityCompact = true;
     nextSt.embargoActive = false;
+    nextSt.playerEmbargoActive = false;
     if (target.diplomacyStandings?.[chosen.id]) {
       target.diplomacyStandings[chosen.id].sisterCityCompact = true;
       target.diplomacyStandings[chosen.id].embargoActive = false;
+      target.diplomacyStandings[chosen.id].playerEmbargoActive = false;
     }
     if (cur === 'neutral') {
       world.setDiplomacy(chosen.id, target.id, 'trade');

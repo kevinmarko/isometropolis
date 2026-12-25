@@ -18,11 +18,18 @@ import {
   getStructureServiceRadius,
   getStructureZoneCategory,
   isMultiTilePrimary,
+  STRUCTURE_DEFS,
   withinFootprintRadius,
 } from './constants.ts';
 import { isRoadPassable } from './maritime.ts';
+import { landValuePressurePct } from './emergentTraits.ts';
 
 export const HOMELESSNESS_MIN_POP = 80;
+/** Share of the population without a home at which homelessness counts as a crisis, whatever the city's size. */
+export const HOMELESSNESS_CRISIS_SHARE_PCT = 4;
+/** Mood points lost per 1% of the population sleeping rough, up to HOMELESSNESS_PENALTY_MAX. */
+export const HOMELESSNESS_PENALTY_PER_PCT = 1.5;
+export const HOMELESSNESS_PENALTY_MAX = 15;
 export const SHELTER_CAPACITY_PER_LEVEL = 60;
 export const MAX_ENCAMPMENTS_PER_CIV = 12;
 
@@ -36,14 +43,22 @@ export function shelterLotCapacity(t: Pick<Tile, 'level'>, budgetMult = 1): numb
   return Math.round(SHELTER_CAPACITY_PER_LEVEL * lv * budgetMult);
 }
 
-/** True when a `homeless_shelter` has road access, water, and (at Era II+) power. */
-export function hasShelterUtilityAccess(
+export type ShelterUtility = 'road' | 'water' | 'power';
+
+/** What a `homeless_shelter` still needs before it can take anyone in: road, water, and (at Era II+) power. */
+export function shelterMissingUtilities(
   tiles: Tile[][] | undefined,
   civ: Pick<Civilization, 'era'>,
   t: Tile
-): boolean {
-  if (!t.watered) return false;
-  if ((civ.era ?? 1) >= 2 && !t.powered) return false;
+): ShelterUtility[] {
+  const missing: ShelterUtility[] = [];
+  if (!shelterHasRoad(tiles, t)) missing.push('road');
+  if (!t.watered) missing.push('water');
+  if ((civ.era ?? 1) >= 2 && !t.powered) missing.push('power');
+  return missing;
+}
+
+function shelterHasRoad(tiles: Tile[][] | undefined, t: Tile): boolean {
   if (t.roadConnected) return true;
   if (!tiles || tiles.length === 0) return false;
   const ox = t.multiTileOrigin ? t.multiTileOrigin.x : t.x;
@@ -58,6 +73,15 @@ export function hasShelterUtilityAccess(
     }
   }
   return false;
+}
+
+/** True when a `homeless_shelter` has road access, water, and (at Era II+) power. */
+export function hasShelterUtilityAccess(
+  tiles: Tile[][] | undefined,
+  civ: Pick<Civilization, 'era'>,
+  t: Tile
+): boolean {
+  return shelterMissingUtilities(tiles, civ, t).length === 0;
 }
 
 interface OperationalShelter {
@@ -81,6 +105,46 @@ function isValidEncampmentTile(t: Tile, civId: number): boolean {
     (t.floodTimer ?? 0) <= 0 &&
     ((t.structure === 'park' && t.buildProgress >= 100) || (t.structure === 'none' && t.zone === 'residential'))
   );
+}
+
+/**
+ * What the player can do about homelessness in this city today, as one sentence. Only lists steps that can really be
+ * carried out: policies need a painted district, and shelters and lofts need their age.
+ */
+export function homelessnessRemedy(
+  ctx: Pick<WorldContext, 'districts'>,
+  civ: Pick<Civilization, 'id' | 'era' | 'population' | 'housingCap' | 'taxRate' | 'taxPolicy'>,
+  report: Pick<HomelessnessReport, 'shelterCapacity' | 'inactiveShelterCount' | 'rentStabilizedCoveredPct'>
+): string {
+  const steps: string[] = [];
+  // An offline shelter is fixed by reconnecting it, not by building another.
+  if (civ.era >= STRUCTURE_DEFS.homeless_shelter.minEra && !report.inactiveShelterCount) {
+    steps.push(
+      report.shelterCapacity > 0
+        ? 'build another Homeless Shelter near the crowded homes'
+        : 'build a Homeless Shelter on a road with water and power'
+    );
+  }
+  // Ask the districts which policies are on: coverage of homes stays under 100 whenever a home lies outside a district.
+  const mine = ctx.districts.filter((d) => d.civId === civ.id);
+  if (mine.length === 0) {
+    steps.push('first paint a district over the costly homes, then turn on Rent Stabilization for it');
+  } else if (mine.some((d) => !d.policies?.rentStabilization)) {
+    steps.push('turn on Rent Stabilization for your districts in City Hall');
+  } else {
+    if (mine.some((d) => !d.policies?.inclusionaryZoning)) {
+      steps.push('turn on Inclusionary Zoning for your districts in City Hall');
+    }
+    if ((report.rentStabilizedCoveredPct ?? 0) < 100) steps.push('paint your districts over the homes still outside them');
+  }
+  const occupancy = civ.housingCap > 0 ? civ.population / civ.housingCap : civ.population > 0 ? 1.25 : 0;
+  if (occupancy > 0.85) steps.push('zone more homes');
+  if ((civ.taxPolicy?.residentialTaxPct ?? civ.taxRate) > 8) steps.push('lower the residential tax');
+  if (civ.era >= STRUCTURE_DEFS.loft_apartments.minEra) {
+    steps.push('turn a warehouse or workshop into lofts with Adapt Old Building');
+  }
+  if (steps.length === 0) steps.push('zone more homes');
+  return `What helps: ${steps.join('; ')}.`;
 }
 
 /**
@@ -127,6 +191,7 @@ export function stepHomelessnessTick(
   let shelterCapacity = 0;
   let inactiveShelterCount = 0;
   const unservicedShelterCoords: { x: number; y: number }[] = [];
+  const shelterLacks = new Set<ShelterUtility>();
   const shelters: OperationalShelter[] = [];
   const resHomes: Tile[] = [];
   const currentEncampments: Tile[] = [];
@@ -136,7 +201,8 @@ export function stepHomelessnessTick(
     const t = ownedTiles[i];
     if (t.hasEncampment) currentEncampments.push(t);
     if (t.buildProgress >= 100 && isMultiTilePrimary(t) && t.structure === 'homeless_shelter') {
-      if (hasShelterUtilityAccess(ctx.tiles, civ, t)) {
+      const lacking = shelterMissingUtilities(ctx.tiles, civ, t);
+      if (lacking.length === 0) {
         const cap = shelterLotCapacity(t, budgetMult);
         const { w, h } = getMultiTileSize(t);
         const ox = t.multiTileOrigin ? t.multiTileOrigin.x : t.x;
@@ -148,6 +214,7 @@ export function stepHomelessnessTick(
       } else {
         inactiveShelterCount++;
         unservicedShelterCoords.push({ x: t.x, y: t.y });
+        for (const need of lacking) shelterLacks.add(need);
       }
     }
     const isLoft = t.structure === 'loft_apartments';
@@ -204,7 +271,11 @@ export function stepHomelessnessTick(
     const h = resHomes[i];
     const dr = h.districtId !== null && h.districtId !== undefined ? distReportById.get(h.districtId) : undefined;
     const distPol = h.districtId !== null && h.districtId !== undefined ? districtById.get(h.districtId) : undefined;
-    let w = 1 + Math.max(0, (dr?.housingPressurePct ?? 30) - 30) * 0.025;
+    const pressure =
+      h.districtId === null || h.districtId === undefined
+        ? landValuePressurePct(h.landValue ?? 45)
+        : (dr?.housingPressurePct ?? 30);
+    let w = 1 + Math.max(0, pressure - 30) * 0.025;
     if (dr?.emergentTraits?.some((tr) => tr.id === 'tech_hub' || tr.id === 'resort_strip')) w += 0.6;
     if (distPol?.policies?.rentStabilization) w *= 0.5;
     homeWeights[i] = w;
@@ -277,7 +348,8 @@ export function stepHomelessnessTick(
 
   const districtDisplacementScore = (t: Tile): number => {
     if (t.districtId === null || t.districtId === undefined) {
-      return isInsideActiveShelter(t.x, t.y) ? -10 : 30;
+      // With no district to report pressure, the lot's own rents decide.
+      return landValuePressurePct(t.landValue ?? 45) - (isInsideActiveShelter(t.x, t.y) ? 40 : 0);
     }
     const dr = distReportById.get(t.districtId);
     const dist = districtById.get(t.districtId);
@@ -360,27 +432,50 @@ export function stepHomelessnessTick(
   const encampmentCount = currentEncampments.filter((t) => t.hasEncampment).length;
   const homelessnessRatePct = pop > 0 ? Math.round((homelessCount / pop) * 1000) / 10 : 0;
 
+  const remedy = homelessnessRemedy(ctx, civ, {
+    shelterCapacity,
+    inactiveShelterCount,
+    rentStabilizedCoveredPct,
+  });
+  let offline = '';
+  if (inactiveShelterCount > 0) {
+    const needs = (['road', 'water', 'power'] as const).filter((n) => shelterLacks.has(n));
+    const list = needs.length > 1 ? `${needs.slice(0, -1).join(', ')} and ${needs[needs.length - 1]}` : needs[0];
+    offline =
+      inactiveShelterCount === 1
+        ? `1 Homeless Shelter lacks ${list}, so it takes nobody in.`
+        : `${inactiveShelterCount} Homeless Shelters lack ${list}, so they take nobody in.`;
+  }
+
   let status: HomelessnessReport['status'] = 'stable';
   let summary = 'Housing is affordable and homelessness is minimal.';
-  if (inactiveShelterCount > 0 && shelterCapacity === 0 && homelessCount > 0) {
-    summary = `${inactiveShelterCount} Homeless Shelter${inactiveShelterCount === 1 ? ' lacks' : 's lack'} road, water, or power access.`;
-  }
+  if (offline && shelterCapacity === 0 && homelessCount > 0) summary = offline;
   if (pop >= HOMELESSNESS_MIN_POP) {
-    if (homelessnessRatePct >= 4 || unshelteredCount >= 40) {
+    if (homelessnessRatePct >= HOMELESSNESS_CRISIS_SHARE_PCT) {
       status = 'crisis';
-      summary = `${homelessCount} residents lack affordable housing (${unshelteredCount} unsheltered${
-        hotspotDistrictName ? `, concentrated in ${hotspotDistrictName}` : ''
-      }). Place powered & watered Homeless Shelters near high-pressure wards, add Loft Apartments, or enable Rent Stabilization.`;
-    } else if (homelessnessRatePct >= 1.5 || rentBurdenPct >= 62 || inactiveShelterCount > 0) {
+      summary = [
+        `${homelessCount} residents lack affordable housing (${unshelteredCount} unsheltered${
+          hotspotDistrictName ? `, most in ${hotspotDistrictName}` : ''
+        }).`,
+        offline,
+        remedy,
+      ]
+        .filter(Boolean)
+        .join(' ');
+    } else if (
+      homelessnessRatePct >= 1.5 ||
+      unshelteredCount >= 40 ||
+      rentBurdenPct >= 62 ||
+      inactiveShelterCount > 0
+    ) {
       status = 'tight';
-      summary =
-        inactiveShelterCount > 0
-          ? `${inactiveShelterCount} shelter${inactiveShelterCount === 1 ? ' needs' : 's need'} road/water/power. Rent burden is ${rentBurdenPct}%${
-              hotspotDistrictName ? ` (hotspot: ${hotspotDistrictName})` : ''
-            }.`
-          : `Rent burden is ${rentBurdenPct}%${
-              hotspotDistrictName ? ` (pressure hotspot: ${hotspotDistrictName})` : ''
-            } with ${homelessCount} unhoused residents. Add Loft Apartments or enable Rent Stabilization / Inclusionary Zoning.`;
+      summary = [
+        offline,
+        `Rent burden is ${rentBurdenPct}%${hotspotDistrictName ? ` (highest in ${hotspotDistrictName})` : ''} with ${homelessCount} unhoused residents.`,
+        remedy,
+      ]
+        .filter(Boolean)
+        .join(' ');
     }
   }
 
@@ -420,13 +515,17 @@ export function encampmentDesirabilityPenalty(tiles: Tile[][], tx: number, ty: n
   return 0;
 }
 
-/** Happiness penalty (0..15) on the Homes need from unsheltered homelessness. */
+/**
+ * Happiness penalty (0..15) on the Homes need from unsheltered homelessness. It follows the share of the population
+ * sleeping rough, so a village and a metropolis in the same state lose the same mood.
+ */
 export function homelessnessHappinessPenalty(civ: Pick<Civilization, 'population' | 'homelessCount' | 'homelessnessReport'>): number {
   if ((civ.population ?? 0) < HOMELESSNESS_MIN_POP) return 0;
   const report = civ.homelessnessReport;
   const unsheltered = report
     ? Math.max(0, report.homelessCount - report.shelteredCount)
     : Math.max(0, civ.homelessCount ?? 0);
-  if (unsheltered <= 5) return 0;
-  return Math.min(15, Math.round(unsheltered / 10));
+  if (unsheltered <= 2) return 0; // a couple of people is not a citywide mood
+  const sharePct = (unsheltered / civ.population) * 100;
+  return Math.min(HOMELESSNESS_PENALTY_MAX, Math.round(sharePct * HOMELESSNESS_PENALTY_PER_PCT));
 }

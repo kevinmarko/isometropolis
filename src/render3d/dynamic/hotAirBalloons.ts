@@ -160,11 +160,11 @@ export function computeBalloonFleetPlan(state: Pick<WorldState, 'tiles' | 'civs'
       baseY: c.baseY,
       radiusX: 2.8 + r0 * 3.4,
       radiusZ: 2.2 + r1 * 2.9,
-      omega: (0.045 + r0 * 0.032) * (idx % 2 === 0 ? 1 : -1),
+      omega: (0.022 + r0 * 0.016) * (idx % 2 === 0 ? 1 : -1),
       phase: r1 * Math.PI * 2,
       alt: BALLOON_CFG.altMin + r0 * (BALLOON_CFG.altMax - BALLOON_CFG.altMin),
       colorHex: BALLOON_PALETTE[(idx + Math.floor(r0 * BALLOON_PALETTE.length)) % BALLOON_PALETTE.length],
-      spinRate: (0.14 + r1 * 0.16) * (idx % 2 === 0 ? 1 : -1),
+      spinRate: (0.07 + r1 * 0.08) * (idx % 2 === 0 ? 1 : -1),
       burnerPeriod: 5.5 + r0 * 3.5,
       burnerPhase: r1,
     };
@@ -176,7 +176,7 @@ export function evaluateBalloonPose(b: BalloonAnchor, timeSec: number): BalloonP
   const ang = timeSec * b.omega + b.phase;
   const x = b.cx + Math.cos(ang) * b.radiusX;
   const z = b.cz + Math.sin(ang * 0.85 + 0.4) * b.radiusZ;
-  const thermal = Math.sin(timeSec * 0.42 + b.phase * 1.7) * 0.14;
+  const thermal = Math.sin(timeSec * 0.25 + b.phase * 1.7) * 0.14;
   const y = b.baseY + b.alt + thermal;
   const yaw = timeSec * b.spinRate + b.phase;
   const tiltX = Math.sin(ang * 1.3) * 0.045;

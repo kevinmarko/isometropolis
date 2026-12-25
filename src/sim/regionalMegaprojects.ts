@@ -20,12 +20,18 @@ import type { CitySystemsReport } from './citySystems.ts';
 import { eraWeight } from './constants.ts';
 import { adjustBilateralTrust, getStandingWith } from './diplomacy.ts';
 import { upsertCharterBuff } from './factions.ts';
+import { countCivStructureCached } from './structureCensus.ts';
 
 export const MEGAPROJECT_CONTRIB_GOLD_COST = 45;
 export const MEGAPROJECT_CONTRIB_WOOD_COST = 30;
 export const MEGAPROJECT_CONTRIB_STONE_COST = 30;
 export const MEGAPROJECT_CONTRIB_LORE_COST = 35;
 export const MEGAPROJECT_JOINT_TRUST_REQ = 55;
+/**
+ * How far a finished Clean Energy Grid draws the sea back: 14 ticks (about 1.75 pace months) of the fastest rise. It
+ * recurs, so a larger drop would hold the sea flat by itself (sim/seaLevel.ts sets the pace).
+ */
+export const CLEAN_GRID_SEA_DROP_CM = 0.5;
 
 export interface RegionalMegaprojectDef {
   kind: RegionalMegaprojectKind;
@@ -78,12 +84,36 @@ export const REGIONAL_MEGAPROJECT_DEFS: Record<RegionalMegaprojectKind, Regional
       { key: 'station', label: 'Orbital Station', threshold: 100, bonusGold: 130, bonusLore: 65 },
     ],
   },
+  clean_energy_grid: {
+    kind: 'clean_energy_grid',
+    mode: 'cooperative',
+    minEra: 3,
+    title: 'Continental Clean Energy Grid',
+    icon: '⚛️',
+    summary:
+      'A joint super-grid connecting Fusion Reactors, Offshore Wind, and Solar Towers across allied borders for steady clean power and lower global carbon.',
+    totalTicks: 16,
+    targetProgress: 100,
+  },
+  continental_games: {
+    kind: 'continental_games',
+    mode: 'contested',
+    minEra: 2,
+    title: 'Continental Winter & Summer Games',
+    icon: '🏅',
+    summary:
+      'Realms compete on Ski Resorts, Aquatics Centers, Stadiums, Convention Centers & Embassies — or form a Joint Host Pact to share tourism glory.',
+    totalTicks: 14,
+    targetProgress: 100,
+  },
 };
 
 export const REGIONAL_MEGAPROJECT_ORDER: readonly RegionalMegaprojectKind[] = [
   'worlds_fair_expo',
   'cross_border_hsr',
   'space_race',
+  'clean_energy_grid',
+  'continental_games',
 ];
 
 const VALID_KINDS = new Set<RegionalMegaprojectKind>(REGIONAL_MEGAPROJECT_ORDER);
@@ -259,26 +289,46 @@ export function effectiveCivScore(mp: RegionalMegaproject, civId: number): numbe
   return own + partnerBoost;
 }
 
+function countCivStructure(ctx: WorldContext, civId: number, st: string): number {
+  return countCivStructureCached(ctx, civId, st as never, 80);
+}
+
 function passiveProgressForCiv(
   ctx: WorldContext,
   civ: Civilization,
   kind: RegionalMegaprojectKind,
   sys?: CitySystemsReport
 ): number {
+  const embassyMult = countCivStructure(ctx, civ.id, 'embassy') > 0 ? 1.25 : 1.0;
   if (kind === 'worlds_fair_expo') {
     const visitors = sys?.tourism?.visitorsTotal ?? civ.tourism?.visitorsTotal ?? 0;
     const appeal = sys?.tourism?.culturalAppealScore ?? civ.tourism?.culturalAppealScore ?? 20;
-    return Number((2.2 + Math.min(4.5, visitors * 0.04) + Math.min(3.5, appeal * 0.04) + eraWeight(civ.era) * 0.6).toFixed(2));
+    const conv = countCivStructure(ctx, civ.id, 'convention_center');
+    return Number(((2.2 + Math.min(4.5, visitors * 0.04) + Math.min(3.5, appeal * 0.04) + conv * 1.4 + eraWeight(civ.era) * 0.6) * embassyMult).toFixed(2));
   }
   if (kind === 'cross_border_hsr') {
     const transit = sys?.transitPct ?? 0;
     const routes = ctx.tradeRoutes.filter((r) => r.active && (r.fromCivId === civ.id || r.toCivId === civ.id)).length;
     const hsrLinks = civ.hsrBorderLinks ?? 0;
-    return Number((1.8 + transit * 0.04 + routes * 0.8 + hsrLinks * 1.4).toFixed(2));
+    return Number(((1.8 + transit * 0.04 + routes * 0.8 + hsrLinks * 1.4) * embassyMult).toFixed(2));
+  }
+  if (kind === 'clean_energy_grid') {
+    const fusion = countCivStructure(ctx, civ.id, 'fusion_reactor');
+    const clean = (ctx.seaLevelReport?.byCiv?.[civ.id]?.zeroCarbonGenerators ?? 0) + fusion * 2;
+    return Number(((2.0 + Math.min(5.0, clean * 0.85) + eraWeight(civ.era) * 0.5) * embassyMult).toFixed(2));
+  }
+  if (kind === 'continental_games') {
+    const venues =
+      countCivStructure(ctx, civ.id, 'ski_resort') +
+      countCivStructure(ctx, civ.id, 'aquatics_center') +
+      countCivStructure(ctx, civ.id, 'stadium') +
+      countCivStructure(ctx, civ.id, 'arena');
+    const visitors = sys?.tourism?.visitorsTotal ?? civ.tourism?.visitorsTotal ?? 0;
+    return Number(((2.0 + Math.min(4.5, venues * 1.1) + Math.min(3.5, visitors * 0.03) + eraWeight(civ.era) * 0.5) * embassyMult).toFixed(2));
   }
   const edu = sys?.educationLevel ?? civ.educationLevel ?? 25;
   const tech = sys?.officeCount ?? 0;
-  return Number((1.6 + edu * 0.04 + Math.min(4.5, tech * 0.6) + Math.min(3, civ.knowledge * 0.015)).toFixed(2));
+  return Number(((1.6 + edu * 0.04 + Math.min(4.5, tech * 0.6) + Math.min(3, civ.knowledge * 0.015)) * embassyMult).toFixed(2));
 }
 
 function finalizeRegionalMegaproject(
@@ -296,21 +346,31 @@ function finalizeRegionalMegaproject(
 
   if (mp.mode === 'cooperative') {
     if (succeeded) {
+      const isCleanGrid = mp.kind === 'clean_energy_grid';
+      const goldAward = isCleanGrid ? 120 : 85;
+      const loreAward = isCleanGrid ? 45 : 30;
+      const trustAward = isCleanGrid ? 12 : 10;
       const contributors = participants.length > 0 ? participants : aliveCivs.map((c) => c.id);
       for (const cid of contributors) {
         const civ = ctx.getCiv(cid);
         if (!civ || !civ.isAlive) continue;
-        civ.gold += 85;
-        civ.knowledge += 30;
+        civ.gold += goldAward;
+        civ.knowledge += loreAward;
         civ.regionalTrophies = (civ.regionalTrophies ?? 0) + 1;
-        civ.hsrBorderLinks = (civ.hsrBorderLinks ?? 0) + 1;
+        if (mp.kind === 'cross_border_hsr') {
+          civ.hsrBorderLinks = (civ.hsrBorderLinks ?? 0) + 1;
+        }
         upsertCharterBuff(civ, {
           id: 'regional_megaproject',
           label: `${def.icon} ${def.title}`,
           remainingTicks: 20,
           goldMult: 1.14,
-          transitBoost: 12,
+          transitBoost: isCleanGrid ? 6 : 12,
+          ...(isCleanGrid ? { healthBonus: 4 } : {}),
         });
+      }
+      if (isCleanGrid && typeof ctx.seaLevelCm === 'number' && ctx.seaLevelCm > 0) {
+        ctx.seaLevelCm = Number(Math.max(0, ctx.seaLevelCm - CLEAN_GRID_SEA_DROP_CM).toFixed(6));
       }
       // Boost bilateral trust among co-funders
       for (let i = 0; i < contributors.length; i++) {
@@ -318,12 +378,14 @@ function finalizeRegionalMegaproject(
           const a = ctx.getCiv(contributors[i]);
           const b = ctx.getCiv(contributors[j]);
           if (a && b && (a.relations[b.id] ?? 'neutral') !== 'war') {
-            adjustBilateralTrust(a, b, 10, `Co-funded ${def.title}`);
+            adjustBilateralTrust(a, b, trustAward, `Co-funded ${def.title}`);
           }
         }
       }
       ctx.addChronicle(
-        `${def.icon} JOINT MEGAPROJECT COMPLETE: "${mp.title}" succeeded! Partners gained +85🪙, +30 Lore, +10 Trust, and +14% Corridor Trade!`,
+        isCleanGrid
+          ? `${def.icon} JOINT MEGAPROJECT COMPLETE: "${mp.title}" succeeded! Partners gained +${goldAward}🪙, +${loreAward} Lore, +${trustAward} Trust, and +14% Green Grid Charter (-sea carbon)!`
+          : `${def.icon} JOINT MEGAPROJECT COMPLETE: "${mp.title}" succeeded! Partners gained +${goldAward}🪙, +${loreAward} Lore, +${trustAward} Trust, and +14% Corridor Trade!`,
         'good',
         ctx.getCiv(ctx.chosenCivId)?.capital ?? undefined
       );
@@ -338,6 +400,10 @@ function finalizeRegionalMegaproject(
     recomputeLeader(ctx, mp);
     const winner = mp.leaderCivId !== null ? ctx.getCiv(mp.leaderCivId) : undefined;
     if (winner && winner.isAlive) {
+      const isGames = mp.kind === 'continental_games';
+      const primaryGold = isGames ? 160 : 140;
+      const primaryLore = isGames ? 45 : 55;
+      const primaryGoldMult = isGames ? 1.18 : 1.16;
       const winnerPact = mp.jointPactCivIds.includes(winner.id)
         ? mp.jointPactCivIds
         : [winner.id];
@@ -345,19 +411,19 @@ function finalizeRegionalMegaproject(
         const partner = ctx.getCiv(cid);
         if (!partner || !partner.isAlive) continue;
         const isPrimary = partner.id === winner.id;
-        partner.gold += isPrimary ? 140 : 80;
-        partner.knowledge += isPrimary ? 55 : 30;
+        partner.gold += isPrimary ? primaryGold : 80;
+        partner.knowledge += isPrimary ? primaryLore : 30;
         partner.regionalTrophies = (partner.regionalTrophies ?? 0) + 1;
         upsertCharterBuff(partner, {
           id: 'regional_megaproject',
           label: `${def.icon} ${def.title} Champion`,
           remainingTicks: 22,
-          goldMult: isPrimary ? 1.16 : 1.1,
-          transitBoost: 10,
+          goldMult: isPrimary ? primaryGoldMult : 1.1,
+          transitBoost: isGames ? 12 : 10,
           healthBonus: 3,
         });
-        if (mp.kind === 'worlds_fair_expo') {
-          partner.festivalTimer = Math.max(partner.festivalTimer ?? 0, 8);
+        if (mp.kind === 'worlds_fair_expo' || isGames) {
+          partner.festivalTimer = Math.max(partner.festivalTimer ?? 0, isGames ? 10 : 8);
         }
         if (partner.id === ctx.chosenCivId) ctx.addFaith(25);
       }
@@ -493,6 +559,8 @@ export function contributeToRegionalMegaproject(
     gain = 20;
   }
 
+  const embassyMult = countCivStructure(ctx, civ.id, 'embassy') > 0 ? 1.25 : 1.0;
+  gain = Number((gain * embassyMult).toFixed(1));
   mp.progressByCiv[civ.id] = Number(((mp.progressByCiv[civ.id] ?? 0) + gain).toFixed(1));
   mp.contributionsByCiv[civ.id] = (mp.contributionsByCiv[civ.id] ?? 0) + 1;
   recomputeLeader(ctx, mp);

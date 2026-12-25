@@ -1,12 +1,12 @@
 import { findShortestGridPath, isRailTile } from '../citySystems.ts';
 import { isElRailDeck } from '../elRailRamps.ts';
 import { RAIL_GROUND, type RailPath, findRailRoute, visitRailNetwork } from '../railRouting.ts';
-import { eraWeight, isViaductStation } from '../constants.ts';
+import { eraWeight, isMultiTilePrimary, isViaductStation } from '../constants.ts';
 import { landfillFillBucket } from '../utilities/waste.ts';
 import { isRoadPassable } from '../maritime.ts';
 import { recordFreightDeliveryProfit } from '../exportContracts.ts';
 import { hasRefinedFuelSupply } from '../businessEcosystem.ts';
-import { hasDeathcareRoadAccess } from '../deathcare.ts';
+import { cemeteryLotCapacity, hasDeathcareRoadAccess, isHearseHome } from '../deathcare.ts';
 import { isNightlifeVenue } from '../nightlife.ts';
 import { advanceResponse, distanceToFootprint, isHeld } from '../incidents.ts';
 import { stepParadeFloat } from '../spectacles.ts';
@@ -179,8 +179,8 @@ function stepFreightTruckUnit(ctx: WorldContext, u: UnitAgent, civ: Civilization
   }
 
   const fuelSupply = hasRefinedFuelSupply(civ);
-  const speed = (2.6 + eraWeight(civ.era) * 0.25) * (fuelSupply ? 1.1 : 1.0);
-  u.animPhase += dt * 4;
+  const speed = (2.6 + eraWeight(civ.era) * 0.25) * (fuelSupply ? 1.1 : 1.0) * CALM_SIM_PACE;
+  u.animPhase += dt * 2.5;
 
   if (!u.cachedPath || u.cachedPath.length < 1) {
     const path = findShortestGridPath(
@@ -214,6 +214,7 @@ function stepFreightTruckUnit(ctx: WorldContext, u: UnitAgent, civ: Civilization
       const chain = u.cargoChain ?? 'food';
       const val = (u.cargoValue ?? 2.0) * (fuelSupply ? 1.15 : 1.0);
       if (u.state !== 'return') {
+        // A city delivery only earns. Export orders are filled by the port's own shipping (exportContracts.ts).
         recordFreightDeliveryProfit(civ, chain, val, 1);
         ctx.spawnEffect({
           type: 'spark',
@@ -271,7 +272,7 @@ function findStrayFire(ctx: WorldContext, u: UnitAgent, civId: number, dt: numbe
 }
 
 /** Speed (tiles per second) of a fire engine or police car answering a call. */
-const EMERGENCY_RESPONSE_SPEED = 4.6;
+const EMERGENCY_RESPONSE_SPEED = 2.8;
 /** A responder this close to the building's footprint starts work even when it cannot reach the exact street tile. */
 const EMERGENCY_WORK_RANGE = 1.7;
 // [review-fix] street follower for responders (sim/responderPath.ts)
@@ -342,6 +343,7 @@ function stepEmergencyResponder(ctx: WorldContext, u: UnitAgent, dt: number): bo
       if (step) {
         clearStreetRoute(u);
         u.state = 'idle';
+        u.stateTimer = 2; // a short rest, not what is left of the call's response time (up to 70 s)
       }
       return true;
     }
@@ -405,7 +407,7 @@ function stepEmergencyResponder(ctx: WorldContext, u: UnitAgent, dt: number): bo
 
 /** Police cars cruise the streets around their precinct while there is nothing to answer. */
 function patrolPoliceCar(ctx: WorldContext, u: UnitAgent, civ: Civilization, dt: number): void {
-  if (u.state === 'idle' || u.stateTimer <= 0) {
+  if (u.stateTimer <= 0) {
     const road = findNearestTile(
       ctx.tiles,
       u.homeX + 0.5 + (ctx.rng() - 0.5) * 14,
@@ -422,13 +424,55 @@ function patrolPoliceCar(ctx: WorldContext, u: UnitAgent, civ: Civilization, dt:
       u.state = 'idle';
       u.stateTimer = 2;
     }
-  } else if (moveUnit(ctx, u, dt, 2.2, 'land')) {
+  } else if (u.state !== 'idle' && moveUnit(ctx, u, dt, 1.1, 'land')) {
     u.state = 'idle';
     u.stateTimer = 1 + ctx.rng() * 2;
   }
 }
 
-/** Reassigns a municipal vehicle's home depot if its current depot was destroyed, sold, or is unfinished. */
+const isFireBase = (st: StructureType): boolean => st === 'fire_station' || st === 'fire_aviation_base';
+const isAmbulanceBase = (st: StructureType): boolean =>
+  st === 'hospital' || st === 'neighborhood_clinic' || st === 'medical_research_center';
+
+/** Fire engines and ambulances drive between their station and the streets around it while there is no call. */
+function patrolAroundStation(
+  ctx: WorldContext,
+  u: UnitAgent,
+  civ: Civilization,
+  dt: number,
+  isStation: (st: StructureType) => boolean,
+  speed: number
+): void {
+  if (u.stateTimer > 0) {
+    driveOrRest(ctx, u, dt, speed);
+    return;
+  }
+  const spot = findNearestTile(
+    ctx.tiles,
+    u.homeX + 0.5,
+    u.homeY + 0.5,
+    12,
+    (t) =>
+      t.ownerCivId === civ.id &&
+      (t.structure === 'road' || isStation(t.structure)) &&
+      Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 1.5
+  );
+  if (spot) {
+    u.tx = spot.x + 0.5;
+    u.ty = spot.y + 0.5;
+    u.state = 'patrol';
+    u.stateTimer = 3.5;
+  } else {
+    u.state = 'idle';
+    u.stateTimer = 1.5; // nowhere to go: rest before looking again
+  }
+}
+
+/**
+ * The building a municipal vehicle works from. If its own was destroyed, sold or is unfinished, it moves to the nearest
+ * other one; with none in reach it leaves the map (hp 0, result undefined), so the wide search runs once, not every
+ * frame, and a truck without a depot earns nothing. The fleet spawner sends a new vehicle once there is a depot again.
+ */
 function ensureValidDepotHome(
   ctx: WorldContext,
   civ: Civilization,
@@ -451,7 +495,17 @@ function ensureValidDepotHome(
     u.homeY = replacement.y;
     return replacement.structure;
   }
-  return home?.structure;
+  u.hp = 0;
+  return undefined;
+}
+
+/** Between jobs: a resting (idle) vehicle stays put until its timer runs out; a moving one drives on, then rests. */
+function driveOrRest(ctx: WorldContext, u: UnitAgent, dt: number, speed: number): void {
+  if (u.state === 'idle') return;
+  if (moveUnit(ctx, u, dt, speed, 'land')) {
+    u.state = 'idle';
+    u.stateTimer = 1.2;
+  }
 }
 
 /** Collects local tile trash scaled by civilization waste disposal headroom. */
@@ -497,6 +551,7 @@ function stepSanitationTruckUnit(ctx: WorldContext, civ: Civilization, u: UnitAg
     st === 'incinerator' ||
     st === 'plasma_gasifier';
   const homeSt = ensureValidDepotHome(ctx, civ, u, isWasteDepot);
+  if (homeSt === undefined) return;
 
   if (u.carryType === 'stone') {
     u.tx = u.homeX + 0.5;
@@ -539,7 +594,7 @@ function stepSanitationTruckUnit(ctx: WorldContext, civ: Civilization, u: UnitAg
     return;
   }
 
-  if (u.state === 'idle' || u.stateTimer <= 0) {
+  if (u.stateTimer <= 0) {
     const target =
       findNearestTile(
         ctx.tiles,
@@ -592,9 +647,8 @@ function stepSanitationTruckUnit(ctx: WorldContext, civ: Civilization, u: UnitAg
         u.stateTimer = 1.5;
       }
     }
-  } else if (moveUnit(ctx, u, dt, 2.1, 'land')) {
-    u.state = 'idle';
-    u.stateTimer = 1.2;
+  } else {
+    driveOrRest(ctx, u, dt, 2.1);
   }
 }
 
@@ -613,6 +667,7 @@ function stepDumpTruckUnit(ctx: WorldContext, civ: Civilization, u: UnitAgent, d
   const isHeavyDepot = (st: StructureType | undefined): boolean =>
     st === 'landfill' || st === 'incinerator' || st === 'plasma_gasifier';
   const homeSt = ensureValidDepotHome(ctx, civ, u, isHeavyDepot);
+  if (homeSt === undefined) return;
   const dr = civ.wasteDisposalRatio ?? 1;
 
   // Hauling loaded waste from landfill/curbside: either delivering outbound to WTE plant (`work`) or returning home (`return`)
@@ -676,7 +731,7 @@ function stepDumpTruckUnit(ctx: WorldContext, civ: Civilization, u: UnitAgent, d
   }
 
   // Idle / timer ready -> pick next haul or landfill mining job
-  if (u.state === 'idle' || u.stateTimer <= 0) {
+  if (u.stateTimer <= 0) {
     if (homeSt === 'landfill') {
       const homeTile = ctx.tiles[u.homeY]?.[u.homeX];
       const homePrim = homeTile?.multiTileOrigin
@@ -767,16 +822,15 @@ function stepDumpTruckUnit(ctx: WorldContext, civ: Civilization, u: UnitAgent, d
     } else {
       u.stateTimer = 1.5;
     }
-  } else if (moveUnit(ctx, u, dt, 2.1, 'land')) {
-    u.state = 'idle';
-    u.stateTimer = 1.2;
+  } else {
+    driveOrRest(ctx, u, dt, 2.1);
   }
 }
 
 function stepSchoolBusUnit(ctx: WorldContext, civ: Civilization, u: UnitAgent, dt: number): void {
   const isSchoolDepot = (st: StructureType | undefined): boolean =>
     st === 'school' || st === 'high_school';
-  ensureValidDepotHome(ctx, civ, u, isSchoolDepot);
+  if (ensureValidDepotHome(ctx, civ, u, isSchoolDepot) === undefined) return;
 
   const dtDay = ctx.dayTime ?? 0.4;
   const isSchoolHours = dtDay >= 0.16 && dtDay <= 0.80;
@@ -802,7 +856,7 @@ function stepSchoolBusUnit(ctx: WorldContext, civ: Civilization, u: UnitAgent, d
     return;
   }
 
-  if (u.state === 'idle' || u.stateTimer <= 0) {
+  if (u.stateTimer <= 0) {
     const stop =
       findNearestTile(
         ctx.tiles,
@@ -842,9 +896,8 @@ function stepSchoolBusUnit(ctx: WorldContext, civ: Civilization, u: UnitAgent, d
     } else {
       u.stateTimer = 1.5;
     }
-  } else if (moveUnit(ctx, u, dt, 2.2, 'land')) {
-    u.state = 'idle';
-    u.stateTimer = 1.2;
+  } else {
+    driveOrRest(ctx, u, dt, 1.1);
   }
 }
 
@@ -1155,7 +1208,7 @@ function stepFireEngineUnit(ctx: WorldContext, u: UnitAgent, civ: Civilization, 
     u.ty = fireSpot.y + 0.5;
     u.state = 'work';
     const dFire = Math.hypot(u.tx - u.x, u.ty - u.y);
-    if (dFire <= 1.8 || moveUnit(ctx, u, dt, 6.1, 'land')) {
+    if (dFire <= 1.8 || moveUnit(ctx, u, dt, 3.0, 'land')) {
       for (let fy = -2; fy <= 2; fy++) {
         for (let fx = -2; fx <= 2; fx++) {
           const ft = ctx.tiles[fireSpot.y + fy]?.[fireSpot.x + fx];
@@ -1172,27 +1225,8 @@ function stepFireEngineUnit(ctx: WorldContext, u: UnitAgent, civ: Civilization, 
       });
       u.state = 'idle';
     }
-  } else if (u.state === 'idle' || u.stateTimer <= 0) {
-    const patrolRoad = findNearestTile(
-      ctx.tiles,
-      u.homeX + 0.5,
-      u.homeY + 0.5,
-      12,
-      (t) =>
-        t.ownerCivId === civ.id &&
-        (t.structure === 'road' || t.structure === 'fire_station') &&
-        Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 1.5
-    );
-    if (patrolRoad) {
-      u.tx = patrolRoad.x + 0.5;
-      u.ty = patrolRoad.y + 0.5;
-      u.state = 'patrol';
-      u.stateTimer = 3.5;
-    }
   } else {
-    if (moveUnit(ctx, u, dt, 2.0, 'land')) {
-      u.state = 'idle';
-    }
+    patrolAroundStation(ctx, u, civ, dt, isFireBase, 1.05);
   }
 }
 
@@ -1208,7 +1242,7 @@ function stepMedicCartUnit(ctx: WorldContext, u: UnitAgent, civ: Civilization, d
     u.ty = sickSpot.y + 0.5;
     u.state = 'work';
     const dSick = Math.hypot(u.tx - u.x, u.ty - u.y);
-    if (dSick <= 1.8 || moveUnit(ctx, u, dt, 5.1, 'land')) {
+    if (dSick <= 1.8 || moveUnit(ctx, u, dt, 2.8, 'land')) {
       for (let py = -2; py <= 2; py++) {
         for (let px = -2; px <= 2; px++) {
           const pt = ctx.tiles[sickSpot.y + py]?.[sickSpot.x + px];
@@ -1233,43 +1267,16 @@ function stepMedicCartUnit(ctx: WorldContext, u: UnitAgent, civ: Civilization, d
       });
       u.state = 'idle';
     }
-  } else if (u.state === 'idle' || u.stateTimer <= 0) {
-    const patrolRoad = findNearestTile(
-      ctx.tiles,
-      u.homeX + 0.5,
-      u.homeY + 0.5,
-      12,
-      (t) =>
-        t.ownerCivId === civ.id &&
-        (t.structure === 'road' || t.structure === 'hospital') &&
-        Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 1.5
-    );
-    if (patrolRoad) {
-      u.tx = patrolRoad.x + 0.5;
-      u.ty = patrolRoad.y + 0.5;
-      u.state = 'patrol';
-      u.stateTimer = 3.5;
-    }
-  } else if (moveUnit(ctx, u, dt, 2.2, 'land')) {
-    u.state = 'idle';
+  } else {
+    patrolAroundStation(ctx, u, civ, dt, isAmbulanceBase, 1.1);
   }
 }
 
 function stepHearseUnit(ctx: WorldContext, u: UnitAgent, civ: Civilization, dt: number): void {
-  const isValidHearseHome = (t: Tile | undefined): boolean => {
-    if (!t || t.ownerCivId !== civ.id || t.buildProgress < 100) return false;
-    if (t.structure === 'cemetery') {
-      if (t.cemeteryConsecrated) return false;
-      const cap = 400 * Math.max(1, Math.min(4, Math.round(t.level || 1)));
-      return Boolean(t.cemeteryTransferring) || (t.cemeteryUsed ?? 0) < cap;
-    }
-    if (t.structure === 'crematorium') return Boolean(t.powered && t.watered);
-    return false;
-  };
   let homeTile = ctx.tiles[u.homeY]?.[u.homeX];
-  if (!isValidHearseHome(homeTile)) {
+  if (!isHearseHome(homeTile, civ.id)) {
     const replacement = throttledScan(u, SCAN_STRUCTURE, 40, () =>
-      findNearestTile(ctx.tiles, u.x, u.y, 40, (t) => isValidHearseHome(t))
+      findNearestTile(ctx.tiles, u.x, u.y, 40, (t) => isHearseHome(t, civ.id))
     );
     if (replacement) {
       u.homeX = replacement.x;
@@ -1293,7 +1300,7 @@ function stepHearseUnit(ctx: WorldContext, u: UnitAgent, civ: Civilization, dt: 
           !homeTile.cemeteryConsecrated &&
           !homeTile.cemeteryTransferring
         ) {
-          const cap = 400 * Math.max(1, Math.min(4, Math.round(homeTile.level || 1)));
+          const cap = cemeteryLotCapacity(homeTile);
           const used = homeTile.cemeteryUsed ?? 0;
           const room = Math.max(0, cap - used);
           const accepted = Math.min(u.carryAmount, room);
@@ -1316,7 +1323,7 @@ function stepHearseUnit(ctx: WorldContext, u: UnitAgent, civ: Civilization, dt: 
       u.state = 'idle';
       u.stateTimer = 2.0;
     }
-  } else if (u.state === 'idle' || u.stateTimer <= 0) {
+  } else if (u.stateTimer <= 0) {
     // Priority 1: Transfer remains from a transferring cemetery to an operational crematorium
     const transferSrc =
       homeTile?.structure === 'cemetery' &&
@@ -1335,7 +1342,8 @@ function stepHearseUnit(ctx: WorldContext, u: UnitAgent, civ: Civilization, dt: 
                 t.structure === 'cemetery' &&
                 Boolean(t.cemeteryTransferring) &&
                 !t.cemeteryConsecrated &&
-                (t.cemeteryUsed ?? 0) > 0
+                (t.cemeteryUsed ?? 0) > 0 &&
+                isMultiTilePrimary(t)
             )
           );
     // Use SCAN_STRUCTURE for opCrem so an unpowered/distant crematorium miss (r=28)
@@ -1445,15 +1453,17 @@ function stepHearseUnit(ctx: WorldContext, u: UnitAgent, civ: Civilization, dt: 
             u.ty = target.y + 0.5;
             u.state = 'patrol';
             u.stateTimer = 4.5;
+          } else {
+            u.stateTimer = 1.5; // nowhere to go: rest before searching again
           }
         }
       }
     }
-  } else if (moveUnit(ctx, u, dt, u.hearseTask === 'plague' || u.hearseTask === 'transfer' ? 3.2 : 2.5, 'land')) {
+  } else if (u.state !== 'idle' && moveUnit(ctx, u, dt, u.hearseTask === 'plague' || u.hearseTask === 'transfer' ? 3.2 : 2.5, 'land')) {
     if (u.hearseTask === 'transfer' && u.hearseDestX !== undefined && u.hearseDestY !== undefined) {
       const srcCem = ctx.tiles[u.hearseDestY]?.[u.hearseDestX];
       if (srcCem && srcCem.structure === 'cemetery' && srcCem.cemeteryTransferring && (srcCem.cemeteryUsed ?? 0) > 0) {
-        const cap = 400 * Math.max(1, Math.min(4, Math.round(srcCem.level || 1)));
+        const cap = cemeteryLotCapacity(srcCem);
         const prevUsed = srcCem.cemeteryUsed ?? 0;
         const drained = Math.min(2, prevUsed);
         const nextUsed = Math.max(0, prevUsed - drained);

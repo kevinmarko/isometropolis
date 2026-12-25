@@ -33,6 +33,9 @@ import { COAL_BUILDERS, type CoalStructureType } from './coalBuildings.ts';
 import { HUNTING_BUILDERS, type HuntingStructureType } from './huntingBuildings.ts'; // [feat-resource-deposits-fish-game]
 import { PHASE3_BUILDERS, type Phase3StructureType } from './phase3Structures.ts'; // [feat-phase3-buildings]
 import { HYDRO_DAM_BUILDERS, type HydroDamStructureType } from './hydroDam.ts'; // [feat-hydro-dam]
+import { EMERGENCY_HEALTH_BUILDERS, type EmergencyHealthStructureType } from './emergencyHealthBuildings.ts';
+import { ALPINE_EXPO_BUILDERS, type AlpineExpoStructureType } from './alpineExpoBuildings.ts';
+import { AGRI_COASTAL_CULTURE_BUILDERS, type AgriCoastalCultureStructureType } from './agriCoastalCultureBuildings.ts';
 import { lotDistrict, VisualDistrict } from './districtStyle.ts';
 import {
   buildCorrugatedShed,
@@ -142,7 +145,10 @@ export type M2BuildingStructureType =
   | CoalStructureType
   | HuntingStructureType // [feat-resource-deposits-fish-game]
   | Phase3StructureType // [feat-phase3-buildings]
-  | HydroDamStructureType; // [feat-hydro-dam]
+  | HydroDamStructureType // [feat-hydro-dam]
+  | EmergencyHealthStructureType
+  | AlpineExpoStructureType
+  | AgriCoastalCultureStructureType;
 
 const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...MODULAR_BUILDERS,
@@ -170,6 +176,9 @@ const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...HUNTING_BUILDERS, // [feat-resource-deposits-fish-game]
   ...PHASE3_BUILDERS, // [feat-phase3-buildings]
   ...HYDRO_DAM_BUILDERS, // [feat-hydro-dam]
+  ...EMERGENCY_HEALTH_BUILDERS,
+  ...ALPINE_EXPO_BUILDERS,
+  ...AGRI_COASTAL_CULTURE_BUILDERS,
 };
 
 /**
@@ -515,6 +524,19 @@ export const DISTRICT_FREE_TYPES = new Set<M2BuildingStructureType>([
   'fire_station',
   'police_station',
   'train_station',
+  'academy',
+  'university',
+  'jazz_club',
+  'izakaya_alley',
+  'rooftop_bar',
+  'karaoke_tower',
+  'pool_hall',
+  'card_room',
+  'nightclub',
+  'gay_bar',
+  'loft_apartments',
+  'gallery_loft',
+  'craft_market',
 ]);
 
 function variesByDistrict(st: M2BuildingStructureType): boolean {
@@ -843,6 +865,7 @@ export const STRUCTURE_COVERAGE: Record<StructureType, StructureRenderLayer> = {
   neon_casino: 'building',
   pool_hall: 'building',
   card_room: 'building',
+  gay_bar: 'building',
   // Diverse commercial & specialty industrial businesses
   bistro: 'building',
   grocer: 'building',
@@ -864,6 +887,7 @@ export const STRUCTURE_COVERAGE: Record<StructureType, StructureRenderLayer> = {
   auto_plant: 'building',
   // Parks, resorts, zoo & modular theme park attractions
   campsite: 'building',
+  naturist_camp: 'building',
   beach_resort: 'building',
   zoo: 'building',
   theme_park_gate: 'building',
@@ -918,6 +942,31 @@ export const STRUCTURE_COVERAGE: Record<StructureType, StructureRenderLayer> = {
   commemorative_plaza: 'building',
   // Phase 4 upland impounding hydroelectric dam (buildings/hydroDam.ts)
   hydro_dam: 'building',
+  // Healthcare & Emergency Services Pack
+  neighborhood_clinic: 'building',
+  medical_research_center: 'building',
+  emergency_ops_center: 'building',
+  fire_aviation_base: 'building',
+  police_hq: 'building',
+  // Alpine, Mountain & Winter + Civic Media, Diplomacy & Expo Packs
+  ski_resort: 'building',
+  thermal_spa: 'building',
+  hilltop_observatory: 'building',
+  broadcast_tower: 'building',
+  embassy: 'building',
+  convention_center: 'building',
+  // Countryside Agriculture, Age III Late-Game & Everyday Community Packs
+  vineyard: 'building',
+  orchard: 'building',
+  fishery_cannery: 'building',
+  vertical_farm: 'building',
+  desalination_plant: 'building',
+  tidal_surge_barrier: 'building',
+  fusion_reactor: 'building',
+  cinema: 'building',
+  aquatics_center: 'building',
+  public_bathhouse: 'building',
+  botanical_conservatory: 'building',
 };
 
 export function assertStructureCoverage(): {

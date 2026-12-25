@@ -64,6 +64,7 @@ import {
   shade,
   SIDE_N,
   PASTEL_ROW,
+  terracottaRoof,
   tintCol,
   uShapeCourtyardBlock,
   weatherCol,
@@ -675,10 +676,13 @@ function glassCrownTower(
       const cu = d === 1 ? u1 : d === 3 ? u0 : (u0 + u1) / 2;
       const cv = d === 0 ? v1 : d === 2 ? v0 : (v0 + v1) / 2;
       const bw = width / bays;
-      for (let i = 0; i <= bays; i++) {
-        const c = -width / 2 + i * bw;
-        f.face(s, cu, cv, nu, nv, c - 0.0035, c + 0.0035, y + 0.03, y + h - 0.013, CROWN_GLASS_MULLION, 0, 0.0075);
-      }
+      // near-only, like the curtain tower's: sub-pixel lines at wide zoom read as moire stripes
+      detail(f, () => {
+        for (let i = 0; i <= bays; i++) {
+          const c = -width / 2 + i * bw;
+          f.face(s, cu, cv, nu, nv, c - 0.0035, c + 0.0035, y + 0.03, y + h - 0.013, CROWN_GLASS_MULLION, 0, 0.0075);
+        }
+      });
     }
   }
   f.rbox(s, u0 - 0.008, v0 - 0.008, u1 + 0.008, v1 + 0.008, y + h - 0.012, 0.016, P.concrete[2]);
@@ -820,7 +824,7 @@ function buildHouse(lot: Lot): void {
     addAvoid(aFrameHouse(lot, u0, v0, u1, v1));
   } else if (style === 'medieval' || era <= 2) {
     const wall = wc(pick(P.stucco, r(1)));
-    const roof = wc(era === 1 ? P.thatch : P.terracotta);
+    const roof = wc(era === 1 ? P.thatch : terracottaRoof(lot));
     const timber = wc(P.timber);
     const h = FLOOR_H * (level >= 2 ? 1.55 : 1.15);
     const bodyBase = 0.008;
@@ -1761,7 +1765,7 @@ function buildTownhouse(lot: Lot): void {
     const pal = oldTown ? P.oldTown : pastelRow ? PASTEL_ROW : style === 'brick' ? P.brownstone : style === 'glass' ? P.modern : style === 'classical' ? P.stucco : i % 2 === 0 ? P.stucco : P.bricks;
     const wall = wc(tintCol(lot, pick(pal, oldTown || pastelRow ? hb(205) : r(20 + i)), 200 + i * 2));
     const trim = wc(oldTown ? pick(P.limestone, r(30 + i)) : pastelRow ? P.white : style === 'medieval' ? P.timber : pick(P.limestone, r(30 + i)));
-    const roofCol = wc(oldTown ? pick(P.oldTownRoof, hb(206)) : style === 'medieval' ? P.terracotta : style === 'glass' ? pick(P.roofTones, r(60 + i)) : pick(P.roofTiles, r(60 + i)));
+    const roofCol = wc(oldTown ? pick(P.oldTownRoof, hb(206)) : style === 'medieval' ? pick(P.oldTownRoof, hb(208)) : style === 'glass' ? pick(P.roofTones, r(60 + i)) : pick(P.roofTiles, r(60 + i)));
     const fl = oldTown ? Math.max(2, Math.min(4, baseFloors - 1 + Math.floor(hb(207) * 3))) : baseFloors + (i % 2 === 0 && r(40 + i) > 0.6 ? 1 : 0);
     const blind: number[] = [];
     if (i > 0 || adjTown[3]) blind.push(3);
@@ -2288,7 +2292,7 @@ function buildApartment(lot: Lot): void {
     // Articulated perimeter courtyard insula (non-overlapping 4 wings + terracotta pitched roofs)
     const wall = wc(pick(P.bricks, r(2)));
     const trim = wc(P.limestone[1]);
-    const roof = wc(P.terracotta);
+    const roof = wc(terracottaRoof(lot));
     const fl = Math.min(5, floors);
     const du = u1 - u0, dv = v1 - v0;
     const wD = Math.min(du, dv) * 0.32;
@@ -2996,7 +3000,7 @@ function buildMarket(lot: Lot): void {
       f.box(s, pu, pTop, pv, 0.028, h - 0.036, 0.028, trim);
     }
     const cTop = cornice(f, u0, v0, u1, v1, 0.011 + h, trim, 0.018, 0.022);
-    const roofCol = wc(P.terracotta);
+    const roofCol = wc(terracottaRoof(lot));
     const mr = r(5);
     if (mr < 0.35) {
       // Hipped roof + central cupola lantern
@@ -3456,7 +3460,7 @@ function buildBank(lot: Lot): void {
     } else {
       // Warm dressed limestone guildhall with stone buttresses, terracotta/slate pitched roof, stepped gable, or hipped bellcote
       const wall = wc(P.limestone[1]);
-      const roofTile = wc(lot.era === 2 ? P.terracotta : SLATE);
+      const roofTile = wc(lot.era === 2 ? terracottaRoof(lot) : SLATE);
       const fl = 2 + Math.min(1, level);
       const topY = windowedBlock(f, u0, v0, u1, v1, 0.012, fl, {
         wall,
@@ -3664,7 +3668,7 @@ function buildEmporium(lot: Lot): void {
   const skU = (cu1 - cu0) * 0.62, skV = (cv1 - cv0) * 0.54;
   const cxMid = (cu0 + cu1) / 2, czMid = (cv0 + cv1) / 2;
   if (medievalEmp) {
-    pitchedRoof(f, cu0, cv0, cu1, cv1, topY, Math.min(0.14, (cv1 - cv0) * 0.26), wc(lot.era <= 1 ? P.thatch : P.terracotta), {
+    pitchedRoof(f, cu0, cv0, cu1, cv1, topY, Math.min(0.14, (cv1 - cv0) * 0.26), wc(lot.era <= 1 ? P.thatch : terracottaRoof(lot)), {
       kind: eRoof < 0.5 ? 'hip' : 'gable',
       overhang: 0.018,
       gableWall: wall,
@@ -4137,7 +4141,7 @@ function buildOfficeTower(lot: Lot): void {
       // Archetype 4: Asymmetric Offset Tower + Podium Roof Terrace (or Classic Setback)
       const pFl = Math.max(2, Math.ceil(totalFl * 0.3));
       const y1 = windowedBlock(f, u0, v0, u1, v1, 0.008, pFl, {
-        wall, trim, roof, shop: true, awning: awCol, piers: true, office: true, lit, boarded, clutter: false,
+        wall, trim, roof, shop: true, awning: awCol, piers: true, office: true, lit, boarded, clutter: false, baseCourse: !preservePinnedDeco,
       }, seed);
       const ins = Math.min(0.12, (u1 - u0) * 0.13);
       const offV1 = Math.max(v0 + 0.28, v1 - (v1 - v0) * 0.28);

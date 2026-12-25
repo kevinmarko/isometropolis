@@ -62,9 +62,11 @@ export type ServiceKind = 'police' | 'fire' | 'education' | 'health';
  */
 export const SERVICE_BASE_CAPACITY: Partial<Record<StructureType, number>> = {
   police_station: 1200,
+  police_hq: 3200,
   courthouse: 1200,
   citadel: 1200,
   fire_station: 1500,
+  fire_aviation_base: 3800,
   school: 900,
   high_school: 1800,
   library: 1100,
@@ -73,6 +75,8 @@ export const SERVICE_BASE_CAPACITY: Partial<Record<StructureType, number>> = {
   academy: 1800,
   university: 3500,
   hospital: 1000,
+  neighborhood_clinic: 450,
+  medical_research_center: 2600,
 };
 
 export const SERVICE_MAX_LEVEL = 4;
@@ -118,6 +122,20 @@ export const CAMPUS_UPGRADEABLE_STRUCTURES: ReadonlySet<StructureType> = new Set
 
 export function isUpgradeableCampusBuilding(st: StructureType): boolean {
   return CAMPUS_UPGRADEABLE_STRUCTURES.has(st);
+}
+
+/**
+ * Deathcare and shelter lots: not residents-capacity services, but what they hold or handle per level (burials in
+ * deathcare.ts, beds in homelessness.ts) scales with their level, so they share the paid Lv 1->4 upgrade path.
+ */
+export const SOCIAL_UPGRADEABLE_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
+  'cemetery',
+  'crematorium',
+  'homeless_shelter',
+]);
+
+export function isUpgradeableSocialFacility(st: StructureType): boolean {
+  return SOCIAL_UPGRADEABLE_STRUCTURES.has(st);
 }
 
 /** Land Value / Lore scale for a Lv 1..4 campus building (x1.0 at Lv 1, +20% per level). */
@@ -869,10 +887,12 @@ export function buildServiceStations(
 export function serviceKindOf(st: StructureType): ServiceKind | null {
   switch (st) {
     case 'police_station':
+    case 'police_hq':
     case 'courthouse':
     case 'citadel':
       return 'police';
     case 'fire_station':
+    case 'fire_aviation_base':
       return 'fire';
     case 'school':
     case 'high_school':
@@ -883,6 +903,8 @@ export function serviceKindOf(st: StructureType): ServiceKind | null {
     case 'university':
       return 'education';
     case 'hospital':
+    case 'neighborhood_clinic':
+    case 'medical_research_center':
       return 'health';
     default:
       return null;

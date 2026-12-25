@@ -1521,6 +1521,8 @@ function toolForHappinessNeed(needId: HappinessNeed['id']): ToolId {
       return 'civ_culture';
     case 'peace':
       return 'civ_war_memorial';
+    case 'bills':
+      return 'civ_bank';
   }
 }
 
@@ -1542,6 +1544,8 @@ function overlayForHappinessNeed(needId: HappinessNeed['id']): OverlayMode {
       return 'land_value';
     case 'peace':
       return 'realms';
+    case 'bills':
+      return 'trade';
   }
 }
 

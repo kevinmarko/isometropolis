@@ -405,9 +405,9 @@ describe('Phase 4 B2: Dynamic Mountain Streams, Waterfalls & Reservoir Surface H
     expect(otherCtx.batches.water.pos.length).toBe(0);
     expect(otherCtx.batches.solid.pos.length).toBe(0);
 
-    // Water shader preserves iso-water-v9 cache key and guards ocean sea-level rise off elevated reservoirs
+    // Water shader preserves iso-water-v11 cache key (gfxWater + reservoir guard) and guards ocean sea-level rise off elevated reservoirs
     const mat = getWaterMaterial();
-    expect(mat.customProgramCacheKey()).toBe('iso-water-v9');
+    expect(mat.customProgramCacheKey()).toBe('iso-water-v11');
     const stub = {
       uniforms: {} as Record<string, { value: unknown }>,
       vertexShader: '#include <common>\nvoid main() {\n#include <begin_vertex>\n}',

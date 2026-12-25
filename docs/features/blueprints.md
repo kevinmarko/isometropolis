@@ -25,6 +25,23 @@ Code: `src/sim/blueprints.ts` (capture, transforms, saved format, validation, st
   whole stamp builds nothing and says what is short.
 - One Undo (the ordinary one) reverses the whole stamp and refunds it.
 - Outside stamp mode and capture mode nothing about the existing tools changes.
+- The Master Plan bar's **Clear** button asks once more ("Clear all?") before it throws the plan away, because that
+  cannot be undone. A double-click does not count as the answer, and the question lapses after 4 seconds
+  (`DRAFT_CLEAR_CONFIRM_MS`, `draftPlan.ts`) or if the plan changes.
+
+## The saved list is never thrown away
+The list lives in the browser, so a bad load followed by any save used to replace it with nothing. It now follows three
+rules (`BlueprintLibrary`, `blueprintPanel.ts`):
+
+| What was found | What happens |
+|---|---|
+| Some entries are damaged, from a newer game, or past the 60 limit | They are not shown, the dialog says how many, and they are written back unchanged with every save |
+| The whole text is not a blueprint list | It is copied to `isometropolis.blueprints.unreadable` (`-2` to `-5` for later ones, never over an older copy) and a new list starts. If no copy can be made, the list is read-only |
+| The list was made by a newer game, or the browser refuses to read it | The library is read-only: nothing is written over it, and the dialog says to use Export to keep new work |
+
+The size limit applies to imports only. It used to apply to the stored list too, so a library of large blueprints loaded
+as empty and was then wiped. The import limit was also raised from 2,000,000 characters to 50,000,000, because a library
+of large blueprints exported more than it could import.
 
 ## What is copied
 Roads (style, widening level, direction for one-way / highway, bridge design for bridge decks), rail, buried pipes,
@@ -43,8 +60,8 @@ tunnels, elevated roads and rail, tiles owned by another city, buildings that st
 | Longest name | `MAX_NAME_LENGTH` = 48 characters |
 | Saved format version | `BLUEPRINT_VERSION` = 1 (newer files are refused with a plain message) |
 | Library size | `MAX_LIBRARY_SIZE` = 60 blueprints (`blueprintPanel.ts`) |
-| Largest import | `MAX_IMPORT_CHARS` = 2,000,000 characters |
-| Storage key | `isometropolis.blueprints` (browser `localStorage`) |
+| Largest import | `MAX_IMPORT_CHARS` = 50,000,000 characters (the stored list has no limit) |
+| Storage key | `isometropolis.blueprints`, plus `isometropolis.blueprints.unreadable` (and `-2` to `-5`) for lists set aside (browser `localStorage`) |
 | Cost | Exactly what the ordinary tools charge for each piece (wood, stone, gold, faith); the preview adds the same previews up |
 
 Rules checked per tile before building (`validateStamp`): on the map, not water or lava, owned by the player's city (other
@@ -92,7 +109,10 @@ mode and for postcard export. `renderer3d.ts` was not changed.
   checked against the engine's private `resolveDecreeStructure`.
 - `src/__tests__/blueprintGhost3d.test.ts` (6 tests): empty input, tile and index counts, colour per state, heights from the
   sampler, outline of the whole rectangle, duplicate tiles.
-- Neither file is in `HEAVY_TESTS` (about 3 s together). Regression files run alongside: `calendarClockGuard`, `editUndo`,
+- `src/__tests__/blueprintLibrarySafety.test.ts` (16 tests): the three rules above, and export then import of a large library.
+- `src/__tests__/draftPlanLoadSafety.test.ts` (8 tests): a saved Master Plan naming a road style or bridge design this
+  game does not have still loads and can be priced, and Clear asks twice.
+- Neither of the first two files is in `HEAVY_TESTS` (about 3 s together). Regression files run alongside: `calendarClockGuard`, `editUndo`,
   `roadTypeStays`.
 - Timing seen in the test arena: stamping 176 road tiles, 81 zone tiles and 9 buildings took about 310 ms
   (one `applyToolToTiles` per building, each runs the city systems refresh). Not measured on a real, full city.

@@ -109,7 +109,7 @@ export class ProblemsPanel {
 
   render(g: ProblemGroups, mapSize: number): void {
     const { badge, empty } = this.els;
-    const rows = [...g.urgent, ...g.soon, ...g.grow, ...g.rebuild];
+    const rows = [...g.urgent, ...g.soon, ...g.grow, ...(g.explore ?? []), ...g.rebuild];
     const live = new Set(rows.map((r) => r.id));
     for (const id of [...this.openWhy]) if (!live.has(id)) this.openWhy.delete(id);
     if (this.els.list) this.list.write(renderProblemsHtml(g, this.openWhy));

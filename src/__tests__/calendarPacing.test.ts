@@ -298,7 +298,7 @@ describe('calendar pacing on a world (production defaults)', () => {
     expect(s.calendarTick).toBe(calendarTickForMonthStart(4, DEFAULT_YEAR_LENGTH_TICKS));
     expect([s.paceYear, s.paceMonth, s.paceMonthTick]).toEqual([42, 4, 0]);
     expect(formatGameDate(s.paceYear, s.season)).toBe('Year 42 · ☀️ Summer');
-  }, 30_000);
+  });
 });
 
 describe('gameplay gates follow the pace (gameplay) year', () => {
@@ -529,7 +529,7 @@ describe('the 96-tick pace year (sub-month counter, saves, scenarios, one date)'
     const recent = w.history.filter((h) => (h.tick ?? 0) > 0);
     expect(recent.map((h) => h.tick)).toEqual(Array.from({ length: 8 }, (_, i) => 12 * (i + 1)));
     expect(recent.map((h) => h.year)).toEqual(recent.map((h) => 1 + Math.floor(h.tick! / 96)));
-  }, 60_000);
+  }, 180_000); // 33-52 s in full runs on 4 cores, 61 s once on a loaded machine
 
   it('the counter round-trips through both save formats; old saves resume at the start of their pace month', () => {
     const w = freshWorld();

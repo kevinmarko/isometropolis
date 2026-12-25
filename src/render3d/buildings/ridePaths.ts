@@ -483,11 +483,46 @@ export function buildCycloneControlPoints(sc = 1): {
   return { pts, banks, isLiftPt, isLoopPt };
 }
 
+/** Above this |tangent.y| the track is too steep for "level cross-ties" to mean anything (about 74 degrees). */
+const STEEP_TANGENT_Y = 0.96;
+
+/** Turns `v` about the unit vector `axis` by `angle` (right-handed). */
+function rotateAbout(v: V3, axis: V3, cosA: number, sinA: number): V3 {
+  const kDotV = v3Dot(axis, v);
+  const kCrossV = v3Cross(axis, v);
+  return [
+    v[0] * cosA + kCrossV[0] * sinA + axis[0] * kDotV * (1 - cosA),
+    v[1] * cosA + kCrossV[1] * sinA + axis[1] * kDotV * (1 - cosA),
+    v[2] * cosA + kCrossV[2] * sinA + axis[2] * kDotV * (1 - cosA),
+  ];
+}
+
+/** Carries the cross-tie direction from one track point to the next without adding any roll. */
+function transportRight(right: V3, tFrom: V3, tTo: V3): V3 {
+  const axis = v3Cross(tFrom, tTo);
+  const axisLen = v3Len(axis);
+  if (axisLen < 1e-6) return right;
+  const cosA = Math.max(-1, Math.min(1, v3Dot(tFrom, tTo)));
+  const turned = rotateAbout(right, v3Scale(axis, 1 / axisLen), cosA, Math.sqrt(Math.max(0, 1 - cosA * cosA)));
+  return v3Norm(v3Sub(turned, v3Scale(tTo, v3Dot(turned, tTo))));
+}
+
+/** Signed roll about `t` that takes cross-tie `from` onto cross-tie `to` (both perpendicular to `t`). */
+function rollBetween(from: V3, to: V3, t: V3): number {
+  return Math.atan2(v3Dot(v3Cross(from, to), t), v3Dot(from, to));
+}
+
+function rollRight(right: V3, t: V3, angle: number): V3 {
+  return rotateAbout(right, t, Math.cos(angle), Math.sin(angle));
+}
+
 /**
- * Computes twist-free frames for `pts`:
- * - When `isLoopPt` is passed (e.g. Cyclone vertical loop), non-loop track keeps horizontal cross-ties
- *   (`up.y > 0` everywhere outside loops, zero Berry-phase roll bleeding into stations/hills), while
- *   contiguous vertical-loop segments parallel-transport cleanly through all 360° inversions.
+ * Computes track frames for `pts`:
+ * - With `isLoopPt` (every custom coaster, including layouts without a loop), track keeps level cross-ties
+ *   (`up.y > 0`), vertical loops turn about their axle, and near-vertical stretches, where "level" is undefined,
+ *   roll evenly from the frame below to the frame above.
+ * - Without `isLoopPt`, the first frame is carried along the path; on a closed path the mismatch left after one
+ *   lap is spread evenly so the end meets the start.
  */
 export function computeBishopFrames(
   pts: readonly V3[],
@@ -505,79 +540,53 @@ export function computeBishopFrames(
   }
 
   const rights: V3[] = new Array(nPts);
-  const ups: V3[] = new Array(nPts);
-
-  if (isLoopPt && isLoopPt.some(Boolean)) {
-    // 1. Flat horizontal cross-ties outside vertical loops (`up.y > 0` everywhere outside loops)
-    // 2. Inside vertical loops, project the loop axle perpendicular to `tangent` so the
-    //    spine never corkscrew-twists and cars invert straight upside-down (`up.y < -0.95`) at apex!
+  const isSteep = (i: number): boolean => !isLoopPt?.[i] && Math.abs(tangents[i][1]) >= STEEP_TANGENT_Y;
+  let firstFixed = -1;
+  if (isLoopPt) {
+    // Inside vertical loops the loop axle is projected perpendicular to `tangent`, so the spine never
+    // corkscrews and cars invert straight upside-down (`up.y < -0.95`) at the apex.
     const defaultAxle: V3 = [-1, 0, 0];
     for (let i = 0; i < nPts; i++) {
+      if (isSteep(i)) continue;
       const t = tangents[i];
-      if (isLoopPt[i]) {
-        const axle = loopAxles?.[i] ?? defaultAxle;
-        const projAx = v3Sub(axle, v3Scale(t, v3Dot(axle, t)));
-        rights[i] = v3Norm(projAx);
-        ups[i] = v3Norm(v3Cross(rights[i], t));
-      } else {
-        const worldUp: V3 = Math.abs(t[1]) < 0.96 ? [0, 1, 0] : [1, 0, 0];
-        rights[i] = v3Norm(v3Cross(t, worldUp));
-        ups[i] = v3Norm(v3Cross(rights[i], t));
-      }
-    }
-  } else {
-    {
-      const t0 = tangents[0];
-      const worldUp: V3 = Math.abs(t0[1]) < 0.92 ? [0, 1, 0] : [1, 0, 0];
-      rights[0] = v3Norm(v3Cross(t0, worldUp));
-      ups[0] = v3Norm(v3Cross(rights[0], t0));
-    }
-
-    for (let i = 1; i < nPts; i++) {
-      const tPrev = tangents[i - 1];
-      const tCurr = tangents[i];
-      const axis = v3Cross(tPrev, tCurr);
-      const axisLen = v3Len(axis);
-      if (axisLen < 1e-6) {
-        rights[i] = rights[i - 1];
-        ups[i] = ups[i - 1];
-      } else {
-        const k = v3Scale(axis, 1 / axisLen);
-        const cosA = Math.max(-1, Math.min(1, v3Dot(tPrev, tCurr)));
-        const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
-        const rPrev = rights[i - 1];
-        const kDotR = v3Dot(k, rPrev);
-        const kCrossR = v3Cross(k, rPrev);
-        const rRot: V3 = [
-          rPrev[0] * cosA + kCrossR[0] * sinA + k[0] * kDotR * (1 - cosA),
-          rPrev[1] * cosA + kCrossR[1] * sinA + k[1] * kDotR * (1 - cosA),
-          rPrev[2] * cosA + kCrossR[2] * sinA + k[2] * kDotR * (1 - cosA),
-        ];
-        const proj = v3Dot(rRot, tCurr);
-        rights[i] = v3Norm(v3Sub(rRot, v3Scale(tCurr, proj)));
-        ups[i] = v3Norm(v3Cross(rights[i], tCurr));
-      }
-    }
-
-    if (closedPath) {
-      const rEnd = rights[nPts - 1];
-      const t0 = tangents[0];
-      const proj = v3Dot(rEnd, t0);
-      const rEndFlat = v3Norm(v3Sub(rEnd, v3Scale(t0, proj)));
-      const cosH = Math.max(-1, Math.min(1, v3Dot(rEndFlat, rights[0])));
-      const sinH = v3Dot(v3Cross(rEndFlat, rights[0]), t0);
-      const holonomy = Math.atan2(sinH, cosH);
-      if (Math.abs(holonomy) > 1e-4) {
-        for (let i = 1; i < nPts; i++) {
-          const a = (i / nPts) * holonomy;
-          const ca = Math.cos(a), sa = Math.sin(a);
-          const r0 = rights[i], u0 = ups[i];
-          rights[i] = [r0[0] * ca + u0[0] * sa, r0[1] * ca + u0[1] * sa, r0[2] * ca + u0[2] * sa];
-          ups[i] = [-r0[0] * sa + u0[0] * ca, -r0[1] * sa + u0[1] * ca, -r0[2] * sa + u0[2] * ca];
-        }
-      }
+      const axle = loopAxles?.[i] ?? defaultAxle;
+      rights[i] = isLoopPt[i] ? v3Norm(v3Sub(axle, v3Scale(t, v3Dot(axle, t)))) : v3Norm(v3Cross(t, [0, 1, 0]));
+      if (firstFixed < 0) firstFixed = i;
     }
   }
+
+  if (firstFixed >= 0) {
+    // Fill each steep run by carrying the frame up from below, then sharing out what is left to roll.
+    const at = (k: number): number => ((k % nPts) + nPts) % nPts;
+    const end = closedPath ? firstFixed + nPts : nPts;
+    for (let k = firstFixed + 1; k < end; k++) {
+      if (!isSteep(at(k))) continue;
+      const start = k;
+      while (k < end && isSteep(at(k))) {
+        rights[at(k)] = transportRight(rights[at(k - 1)], tangents[at(k - 1)], tangents[at(k)]);
+        k++;
+      }
+      if (k >= end && !closedPath) break;
+      const carried = transportRight(rights[at(k - 1)], tangents[at(k - 1)], tangents[at(k)]);
+      const roll = rollBetween(carried, rights[at(k)], tangents[at(k)]);
+      for (let j = start; j < k; j++) {
+        rights[at(j)] = rollRight(rights[at(j)], tangents[at(j)], (roll * (j - start + 1)) / (k - start + 1));
+      }
+    }
+    if (!closedPath) {
+      for (let i = firstFixed - 1; i >= 0; i--) rights[i] = transportRight(rights[i + 1], tangents[i + 1], tangents[i]);
+    }
+  } else {
+    const t0 = tangents[0];
+    rights[0] = v3Norm(v3Cross(t0, Math.abs(t0[1]) < 0.92 ? [0, 1, 0] : [1, 0, 0]));
+    for (let i = 1; i < nPts; i++) rights[i] = transportRight(rights[i - 1], tangents[i - 1], tangents[i]);
+    if (closedPath) {
+      const roll = rollBetween(transportRight(rights[nPts - 1], tangents[nPts - 1], t0), rights[0], t0);
+      for (let i = 1; i < nPts; i++) rights[i] = rollRight(rights[i], tangents[i], (i / nPts) * roll);
+    }
+  }
+
+  const ups: V3[] = rights.map((r, i) => v3Norm(v3Cross(r, tangents[i])));
 
   if (banks) {
     for (let i = 0; i < nPts; i++) {
@@ -631,6 +640,89 @@ interface RawCoasterTrackData {
   splashCenter: [number, number];
 }
 
+/**
+ * Smooth curve (continuous slope and curvature) through `knots`, leaving along `startDir` and arriving along
+ * `endDir`. Returns `count` points spaced evenly by length, strictly between the first and last knot.
+ */
+function sweepThrough(knots: readonly V3[], startDir: V3, endDir: V3, count: number): V3[] {
+  const m = knots.length;
+  const h: number[] = [];
+  for (let i = 0; i < m - 1; i++) h.push(Math.max(1e-4, v3Len(v3Sub(knots[i + 1], knots[i]))));
+
+  // Clamped cubic spline: solve for the slope at each inner knot, one axis at a time.
+  const slopes: V3[] = knots.map(() => [0, 0, 0] as V3);
+  slopes[0] = startDir;
+  slopes[m - 1] = endDir;
+  for (let axis = 0; axis < 3; axis++) {
+    const c: number[] = [0];
+    const d: number[] = [startDir[axis]];
+    for (let i = 1; i < m - 1; i++) {
+      const lower = h[i];
+      const upper = h[i - 1];
+      const rhs =
+        3 * ((h[i] * (knots[i][axis] - knots[i - 1][axis])) / h[i - 1] + (h[i - 1] * (knots[i + 1][axis] - knots[i][axis])) / h[i]);
+      const pivot = 2 * (h[i - 1] + h[i]) - lower * c[i - 1];
+      c.push(upper / pivot);
+      d.push((rhs - lower * d[i - 1]) / pivot);
+    }
+    for (let i = m - 2; i >= 1; i--) slopes[i][axis] = d[i] - c[i] * slopes[i + 1][axis];
+  }
+
+  const FINE = 32;
+  const fine: V3[] = [];
+  const dist: number[] = [];
+  for (let i = 0; i < m - 1; i++) {
+    for (let k = i === 0 ? 0 : 1; k <= FINE; k++) {
+      const t = k / FINE;
+      const t2 = t * t;
+      const t3 = t2 * t;
+      const p = [0, 1, 2].map(
+        (axis) =>
+          (2 * t3 - 3 * t2 + 1) * knots[i][axis] +
+          (t3 - 2 * t2 + t) * h[i] * slopes[i][axis] +
+          (3 * t2 - 2 * t3) * knots[i + 1][axis] +
+          (t3 - t2) * h[i] * slopes[i + 1][axis]
+      ) as V3;
+      dist.push(fine.length === 0 ? 0 : dist[dist.length - 1] + v3Len(v3Sub(p, fine[fine.length - 1])));
+      fine.push(p);
+    }
+  }
+  const total = dist[dist.length - 1];
+  const out: V3[] = [];
+  let j = 0;
+  for (let k = 1; k <= count; k++) {
+    const want = (total * k) / (count + 1);
+    while (j < dist.length - 2 && dist[j + 1] < want) j++;
+    const a = (want - dist[j]) / Math.max(1e-9, dist[j + 1] - dist[j]);
+    out.push([lerp(fine[j][0], fine[j + 1][0], a), lerp(fine[j][1], fine[j + 1][1], a), lerp(fine[j][2], fine[j + 1][2], a)]);
+  }
+  return out;
+}
+
+/** Smoothing rounds for the hand-drawn presets, and for mini-park circuits whose right-angle corners need more. */
+const PRESET_EASE_ROUNDS = 12;
+const MINI_PARK_EASE_ROUNDS = 160;
+
+/**
+ * Eases tight bends in place: each round nudges every `movable` point toward the curve through its two neighbours
+ * on each side, which spreads a sharp turn over more track. Fixed points (stations, lifts, loops) stay put.
+ */
+function easeBends(pts: V3[], movable: readonly boolean[], rounds: number, minY: number): void {
+  const n = pts.length;
+  for (let r = 0; r < rounds; r++) {
+    const before = pts.slice();
+    const at = (i: number): V3 => before[((i % n) + n) % n];
+    for (let i = 0; i < n; i++) {
+      if (!movable[i]) continue;
+      const p = [0, 1, 2].map(
+        (k) => at(i)[k] - (at(i - 2)[k] - 4 * at(i - 1)[k] + 6 * at(i)[k] - 4 * at(i + 1)[k] + at(i + 2)[k]) / 16
+      ) as V3;
+      p[1] = Math.max(minY, p[1]);
+      pts[i] = p;
+    }
+  }
+}
+
 function clampTrackPt(u: number, y: number, v: number, sc: number): V3 {
   const lim = 1.66 * sc;
   return [
@@ -649,6 +741,7 @@ function makeRawTrackCollector(sc: number, hSc: number) {
   const isHoldPt: boolean[] = [];
   const isStationPt: boolean[] = [];
   const loopAxles: Array<V3 | null> = [];
+  const soft: boolean[] = [];
   const push = (
     u: number,
     yBase: number,
@@ -662,6 +755,8 @@ function makeRawTrackCollector(sc: number, hSc: number) {
       station?: boolean;
       axle?: V3 | null;
       scaleHeight?: boolean;
+      /** The point may shift to ease a tight bend, and its bank is worked out from the turn. */
+      soft?: boolean;
     } = {}
   ) => {
     const scaleH = opts.scaleHeight !== false;
@@ -674,12 +769,70 @@ function makeRawTrackCollector(sc: number, hSc: number) {
     isHoldPt.push(!!opts.hold);
     isStationPt.push(!!opts.station);
     loopAxles.push(opts.axle ?? null);
+    soft.push(!!opts.soft);
   };
-  return { pts, banks, isLiftPt, isLoopPt, isLaunchPt, isHoldPt, isStationPt, loopAxles, push };
+
+  const sweeps: Array<{ start: number; count: number; via: V3[] }> = [];
+  /**
+   * Reserves `count` points for a curve that joins whatever is pushed before it to whatever is pushed after it,
+   * passing near `via`. It leaves and arrives in line with its neighbours and leans into its turns.
+   */
+  const sweep = (count: number, via: ReadonlyArray<readonly [number, number, number]>, hold?: readonly [number, number]) => {
+    sweeps.push({ start: pts.length, count, via: via.map(([u, y, v]) => clampTrackPt(u, 0.22 + (y - 0.22) * hSc, v, sc)) });
+    for (let i = 0; i < count; i++) push(0, 0.22, 0, { soft: true, hold: !!hold && i >= hold[0] && i <= hold[1] });
+  };
+
+  /** Fills in the reserved sweeps once their neighbours exist, then eases and banks every soft point. */
+  const finish = (easeRounds = PRESET_EASE_ROUNDS) => {
+    const n = pts.length;
+    const at = (i: number): V3 => pts[((i % n) + n) % n];
+    // Direction of travel at `i`, looking only at finished points on the `side` away from the sweep.
+    const heading = (i: number, side: 1 | -1): V3 =>
+      v3Norm([0, 1, 2].map((k) => side * (-3 * at(i)[k] + 4 * at(i + side)[k] - at(i + 2 * side)[k])) as V3);
+    for (const { start, count, via } of sweeps) {
+      const curve = sweepThrough([at(start - 1), ...via, at(start + count)], heading(start - 1, -1), heading(start + count, 1), count);
+      for (let i = 0; i < count; i++) pts[start + i] = curve[i];
+    }
+    easeBends(pts, soft, easeRounds, 0.22 * sc);
+
+    const lean = pts.map((_, i) => {
+      if (!soft[i]) return 0;
+      const a = v3Norm(v3Sub(at(i), at(i - 1)));
+      const b = v3Norm(v3Sub(at(i + 1), at(i)));
+      const turnPerLength = (v3Cross(a, b)[1] * sc * 2) / Math.max(1e-6, v3Len(v3Sub(at(i + 1), at(i - 1))));
+      return 0.6 * Math.tanh(turnPerLength * 0.25);
+    });
+    for (let i = 0; i < n; i++) {
+      if (!soft[i]) continue;
+      const w = (k: number): number => lean[(i + k + n) % n];
+      banks[i] = (w(-2) + 2 * w(-1) + 3 * w(0) + 2 * w(1) + w(2)) / 9;
+    }
+  };
+  /** Index of the non-loop track point closest to a design position, for placing scenery on the track. */
+  const nearest = (u: number, y: number, v: number): number => {
+    const target: V3 = [u * sc, (0.22 + (y - 0.22) * hSc) * sc, v * sc];
+    let best = 0;
+    for (let i = 1; i < pts.length; i++) {
+      if (!isLoopPt[i] && v3Len(v3Sub(pts[i], target)) < v3Len(v3Sub(pts[best], target))) best = i;
+    }
+    return best;
+  };
+  return {
+    track: { pts, banks, isLiftPt, isLoopPt, isLaunchPt, isHoldPt, isStationPt, loopAxles },
+    push,
+    sweep,
+    finish,
+    nearest,
+  };
 }
 
 function buildPresetRawTrack(design: CustomCoasterDesign, sc: number): RawCoasterTrackData {
-  const hSc = design.heightScale;
+  // The launch tower reaches the lot's height limit at 118%, so its upper slider range (100% to 135%) is squeezed into
+  // 100% to 118%: every step still changes the shape, and the top is never flattened.
+  const hSc =
+    design.preset === 'strata_tophat' && design.heightScale > 1
+      ? 1 + (design.heightScale - 1) * (0.18 / 0.35)
+      : design.heightScale;
 
   // Mini-Park 8x8 Studio Custom Track Compiler
   if (design.preset === 'mini_park_custom' && design.gridCode) {
@@ -687,8 +840,7 @@ function buildPresetRawTrack(design: CustomCoasterDesign, sc: number): RawCoaste
     if (compiled) return compiled;
   }
 
-  const col = makeRawTrackCollector(sc, hSc);
-  const { push } = col;
+  const { track, push, sweep, finish, nearest } = makeRawTrackCollector(sc, hSc);
 
   // Every preset shares the exact front drive-through Station straight (-0.44 -> -1.36, v=1.24, y=0.22)
   for (let i = 0; i < 6; i++) {
@@ -706,20 +858,14 @@ function buildPresetRawTrack(design: CustomCoasterDesign, sc: number): RawCoaste
       });
     }
     // 2. Towering Hyper Chain Lift (y: 0.30 -> 1.72)
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < 13; i++) {
       const t = i / 14;
       push(-1.64, lerp(0.30, 1.72, smooth(t)), lerp(0.80, -1.42, t), { lift: true });
     }
     // 3. Crest Turn across north back
-    for (let i = 0; i < 8; i++) {
-      const t = i / 8;
-      const a = t * Math.PI;
-      push(lerp(-1.64, -0.54, t), 1.72 - Math.sin(a * 0.5) * 0.08, -1.42 - Math.sin(a) * 0.20, {
-        bank: 0.38 * Math.sin(a),
-      });
-    }
+    sweep(9, [[-1.45, 1.71, -1.48], [-1.08, 1.69, -1.62], [-0.70, 1.63, -1.48]]);
     // 4. Screaming First Drop into Loop 1
-    for (let i = 0; i < 9; i++) {
+    for (let i = 2; i < 9; i++) {
       const t = i / 9;
       push(lerp(-0.54, -0.34, smooth(t)), lerp(1.64, 0.26, smooth(t)), lerp(-1.42, -0.22, t));
     }
@@ -733,45 +879,46 @@ function buildPresetRawTrack(design: CustomCoasterDesign, sc: number): RawCoaste
         axle: [-1, 0, 0],
       });
     }
-    // 6. Interlocking connector S-sweep into Loop 2
-    for (let i = 0; i < 6; i++) {
-      const t = i / 6;
-      push(lerp(-0.02, 0.36, smooth(t)), 0.26 + Math.sin(t * Math.PI) * 0.14, lerp(-0.22, -0.14, t), {
-        bank: 0.22 * Math.sin(t * Math.PI),
-      });
-    }
-    // 7. Loop 2 (360° clothoid, u: 0.36 -> 0.66)
+    // 6. Interlocking connector: a quick sidestep along the ground into Loop 2, which stands ahead and to the right
+    push(-0.02, 0.26, -0.22);
+    sweep(3, [[0.10, 0.27, 0.05]]);
+    // 7. Loop 2 (360° clothoid, u: 0.22 -> 0.52)
     const loopR2 = 0.38;
     for (let i = 0; i < 18; i++) {
       const t = i / 18;
       const ang = -Math.PI * 0.5 + t * Math.PI * 2;
-      push(lerp(0.36, 0.66, t), 0.26 + loopR2 + Math.sin(ang) * loopR2, -0.14 + Math.cos(ang) * loopR2 * 0.86, {
+      push(lerp(0.22, 0.52, t), 0.26 + loopR2 + Math.sin(ang) * loopR2, 0.30 + Math.cos(ang) * loopR2 * 0.86, {
         loop: true,
         axle: [-1, 0, 0],
       });
     }
-    // 8. High-speed East Overbanked Turnaround
-    for (let i = 0; i < 12; i++) {
-      const t = i / 12;
-      const a = t * Math.PI;
-      push(lerp(0.66, 1.56, Math.sin(a * 0.5)), 0.26 + Math.sin(a) * 0.68, lerp(-0.14, -1.04, t) + Math.sin(a) * 0.62, {
-        bank: 0.66 * Math.sin(a),
-      });
-    }
-    // 9. Double Bunny-Hop Airtime Return & Brake Run
-    for (let i = 0; i < 14; i++) {
-      const t = i / 14;
-      const sT = smooth(t);
-      const u = lerp(1.56, -0.44, sT);
-      const v = lerp(-1.04, 1.24, Math.pow(t, 0.78)) + Math.sin(t * Math.PI) * 0.36;
-      const y = 0.24 + Math.abs(Math.sin(t * Math.PI * 2)) * 0.34 * (1 - t * 0.65);
-      push(u, Math.max(0.22, y), v, { bank: 0.42 * Math.sin(t * Math.PI) });
-    }
+    // 8. High-speed East Overbanked Turnaround, 9. low U-turn, Bunny-Hop Airtime Return & Brake Run
+    push(0.52, 0.26, 0.30);
+    sweep(44, [
+      [0.53, 0.29, 0.44],
+      [0.57, 0.56, 0.72],
+      [0.68, 0.84, 0.88],
+      [0.94, 0.94, 0.88],
+      [1.13, 0.76, 0.54],
+      [1.10, 0.40, -0.06],
+      [0.98, 0.27, -0.70],
+      [1.06, 0.26, -1.16],
+      [1.33, 0.30, -1.36],
+      [1.57, 0.38, -1.12],
+      [1.61, 0.56, -0.64],
+      [1.61, 0.60, -0.20],
+      [1.60, 0.38, 0.30],
+      [1.44, 0.52, 0.82],
+      [0.98, 0.42, 1.15],
+      [0.45, 0.34, 1.24],
+      [-0.02, 0.25, 1.24],
+    ]);
+    finish();
     return {
-      ...col,
+      ...track,
       inversions: 2,
-      tunnelIdx: col.pts.length - 10,
-      headchopperIdx: 6 + 6 + 14 + 8 + 9 + 18 + 3,
+      tunnelIdx: nearest(0.98, 0.27, -0.80),
+      headchopperIdx: nearest(0.80, 0.40, 1.19),
       splashCenter: [0.16, 0.08],
     };
   }
@@ -786,62 +933,42 @@ function buildPresetRawTrack(design: CustomCoasterDesign, sc: number): RawCoaste
       });
     }
     // Classic clackety timber Lift Hill along west flank
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < 13; i++) {
       const t = i / 14;
       push(-1.64, lerp(0.30, 1.48, smooth(t)), lerp(0.82, -1.44, t), { lift: true });
     }
-    // Steep plunging north fan turn into Drop 1
-    for (let i = 0; i < 10; i++) {
-      const t = i / 10;
-      const a = t * Math.PI;
-      push(lerp(-1.64, 0.16, t), lerp(1.48, 0.32, Math.pow(t, 1.45)), -1.44 - Math.sin(a) * 0.18, {
-        bank: 0.45 * Math.sin(a),
-      });
-    }
-    // Giant Airtime Camelback 1 (soaring high diagonally over the Figure-8 crossover!)
-    for (let i = 0; i < 14; i++) {
-      const t = i / 14;
-      push(lerp(0.16, 1.54, t), 0.34 + Math.sin(t * Math.PI) * 1.08, lerp(-1.44, 0.08, t), {
-        bank: 0.25 * Math.sin(t * Math.PI),
-      });
-    }
-    // Wide Banked East Fan Turnaround (180°)
-    for (let i = 0; i < 12; i++) {
-      const t = i / 12;
-      const a = t * Math.PI;
-      push(1.54 - (1 - Math.cos(a)) * 0.42, 0.34 + Math.sin(a) * 0.44, 0.08 + Math.sin(a) * 0.62, {
-        bank: 0.58 * Math.sin(a),
-      });
-    }
-    // Airtime Camelback 2 & Figure-8 Crossover diving CLEANLY underneath Camelback 1!
-    for (let i = 0; i < 14; i++) {
-      const t = i / 14;
-      push(lerp(0.70, -0.78, t), 0.28 + Math.sin(t * Math.PI) * 0.36, lerp(0.08, -0.58, t) - Math.sin(t * Math.PI) * 0.26, {
-        bank: -0.35 * Math.sin(t * Math.PI),
-      });
-    }
-    // Sweeping Inner Fan Turn + Triple Bunny Hops back to Station
-    for (let i = 0; i < 14; i++) {
-      const t = i / 14;
-      const a = t * Math.PI;
-      const u = lerp(-0.78, 0.92, smooth(t));
-      const v = lerp(-0.58, 0.84, t) + Math.sin(a) * 0.24;
-      const y = 0.26 + Math.sin(a) * 0.46;
-      push(u, y, v, { bank: 0.42 * Math.sin(a) });
-    }
-    // Final Banked Return to Station straight
-    for (let i = 0; i < 10; i++) {
-      const t = i / 10;
-      const sT = smooth(t);
-      push(lerp(0.92, -0.44, sT), lerp(0.28, 0.22, sT), lerp(0.84, 1.24, sT) + Math.sin(t * Math.PI) * 0.16, {
-        bank: 0.32 * Math.sin(t * Math.PI),
-      });
-    }
+    // Steep plunging north fan turn into Drop 1, Giant Airtime Camelback 1 climbing diagonally to the east side,
+    // Wide Banked East Fan Turnaround, Airtime Camelback 2 back across the infield, then an inner fan turn home
+    sweep(74, [
+      [-1.45, 1.46, -1.50],
+      [-1.02, 1.28, -1.62],
+      [-0.45, 0.78, -1.60],
+      [0.06, 0.37, -1.46],
+      [0.46, 0.78, -1.14],
+      [0.86, 1.42, -0.72],
+      [1.26, 0.86, -0.28],
+      [1.50, 0.36, 0.16],
+      [1.46, 0.62, 0.60],
+      [1.12, 0.78, 0.84],
+      [0.80, 0.60, 0.60],
+      [0.62, 0.34, 0.14],
+      [0.28, 0.54, -0.26],
+      [-0.14, 0.64, -0.54],
+      [-0.56, 0.44, -0.62],
+      [-0.88, 0.30, -0.36],
+      [-0.84, 0.44, 0.04],
+      [-0.48, 0.70, 0.28],
+      [-0.02, 0.60, 0.36],
+      [0.32, 0.38, 0.62],
+      [0.32, 0.32, 1.02],
+      [0.00, 0.25, 1.23],
+    ]);
+    finish();
     return {
-      ...col,
+      ...track,
       inversions: 0,
-      tunnelIdx: 6 + 6 + 14 + 10 + 14 + 12 + 4,
-      headchopperIdx: 6 + 6 + 14 + 10 + 7,
+      tunnelIdx: nearest(0.64, 0.34, 0.18),
+      headchopperIdx: nearest(0.06, 0.37, -1.46),
       splashCenter: [0.04, 0.18],
     };
   }
@@ -857,51 +984,40 @@ function buildPresetRawTrack(design: CustomCoasterDesign, sc: number): RawCoaste
         scaleHeight: false,
       });
     }
-    // 2. High-G LSM Magnetic Launch Straight (v: 0.88 -> -0.64 along u = -1.60, y = 0.24)
-    for (let i = 0; i < 12; i++) {
+    // 2. High-G LSM Magnetic Launch Straight (v: 0.88 -> -0.26 along u = -1.60, y = 0.24)
+    for (let i = 0; i < 10; i++) {
       const t = i / 12;
       push(-1.60, 0.24, lerp(0.88, -0.64, t), { launch: true, scaleHeight: false });
     }
-    // 3. Vertical 90° Spiral Ascent up the Soaring Top-Hat Spire (-1.60, -0.64 -> -0.72, -1.32, apex y = 2.04!)
-    for (let i = 0; i < 18; i++) {
-      const t = i / 18;
-      const a = t * Math.PI;
-      const u = lerp(-1.60, -0.42, smooth(t));
-      const v = lerp(-0.64, -1.46, t) - Math.sin(a) * 0.14;
-      const y = 0.24 + Math.sin(a * 0.5) * 1.78;
-      push(u, y, v, { bank: 0.45 * Math.sin(a) });
-    }
-    // 4. Twisted Top-Hat Crown & Vertical Plunge down into Heart of Park (-0.42 -> +0.44)
-    for (let i = 0; i < 16; i++) {
-      const t = i / 16;
-      const a = t * Math.PI;
-      const u = lerp(-0.42, 0.56, smooth(t));
-      const v = lerp(-1.46, -0.22, Math.pow(t, 0.88));
-      const y = 0.26 + Math.cos(a * 0.5) * 1.76;
-      push(u, y, v, { bank: -0.58 * Math.sin(a) });
-    }
-    // 5. High-Speed Airtime Speed Hill & Overbanked East Carousel Helix
-    for (let i = 0; i < 14; i++) {
-      const t = i / 14;
-      const a = t * Math.PI;
-      push(lerp(0.56, 1.58, Math.sin(a * 0.5)), 0.26 + Math.sin(a) * 0.72, lerp(-0.22, 0.42, t), {
-        bank: 0.72 * Math.sin(a),
-      });
-    }
-    // 6. Low-Altitude S-Curve Lagoon Skim & Magnetic Brake Run back to Station
-    for (let i = 0; i < 16; i++) {
-      const t = i / 16;
-      const sT = smooth(t);
-      const u = lerp(1.58, -0.44, sT);
-      const v = lerp(0.42, 1.24, sT) - Math.sin(t * Math.PI * 2) * 0.28 * (1 - t);
-      const y = 0.22 + Math.sin(t * Math.PI) * 0.34 * (1 - t * 0.55);
-      push(u, Math.max(0.22, y), v, { bank: -0.44 * Math.sin(t * Math.PI * 2) * (1 - t) });
-    }
+    // 3. Pull-up into the Vertical Ascent, twisted Top-Hat Crown (apex y = 2.04!) & plunge into the Heart of the Park
+    // 4. High-Speed Airtime Speed Hill, East Carousel turn, Low-Altitude S-Curve & Magnetic Brake Run
+    sweep(62, [
+      [-1.60, 0.40, -0.58],
+      [-1.59, 0.86, -0.84],
+      [-1.54, 1.44, -0.96],
+      [-1.36, 1.88, -1.12],
+      [-1.02, 2.04, -1.26],
+      [-0.68, 1.84, -1.28],
+      [-0.44, 1.34, -1.14],
+      [-0.24, 0.74, -0.92],
+      [0.04, 0.34, -0.62],
+      [0.42, 0.40, -0.34],
+      [0.78, 0.78, -0.16],
+      [1.12, 0.96, -0.02],
+      [1.42, 0.68, 0.18],
+      [1.56, 0.36, 0.56],
+      [1.36, 0.34, 0.96],
+      [0.98, 0.46, 1.04],
+      [0.60, 0.44, 0.94],
+      [0.24, 0.34, 1.08],
+      [-0.10, 0.25, 1.23],
+    ]);
+    finish();
     return {
-      ...col,
+      ...track,
       inversions: 0,
-      tunnelIdx: 6 + 6 + 12 + 18 + 16 + 14 + 5,
-      headchopperIdx: 6 + 6 + 12 + 18 + 16 + 4,
+      tunnelIdx: nearest(0.53, 0.43, 0.96),
+      headchopperIdx: nearest(0.18, 0.32, -0.51),
       splashCenter: [0.35, 0.14],
     };
   }
@@ -916,25 +1032,20 @@ function buildPresetRawTrack(design: CustomCoasterDesign, sc: number): RawCoaste
       });
     }
     // 1. Wide Dive Chain Lift (y: 0.30 -> 1.76)
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < 13; i++) {
       const t = i / 14;
       push(-1.64, lerp(0.30, 1.76, smooth(t)), lerp(0.82, -1.40, t), { lift: true });
     }
-    // 2. Cliffside Panorama Turn & 90° Holding Brake Ledge (`isHold = true`!)
-    for (let i = 0; i < 8; i++) {
-      const t = i / 8;
-      const a = t * Math.PI;
-      push(lerp(-1.64, -0.34, t), 1.76 - (i >= 6 ? (i - 5) * 0.04 : 0), -1.40 - Math.sin(a) * 0.16, {
-        bank: 0.22 * Math.sin(a),
-        hold: i >= 5,
-      });
-    }
-    // 3. Near-Vertical 90° Abyss Dive Straight into Underground Tunnel (`v: -1.40 -> -0.34, y: 1.66 -> 0.24`)
-    for (let i = 0; i < 10; i++) {
-      const t = i / 10;
-      const diveT = Math.pow(t, 0.65);
-      push(lerp(-0.34, -0.14, t), lerp(1.66, 0.24, Math.sin(diveT * Math.PI * 0.5)), lerp(-1.40, -0.24, Math.pow(t, 1.35)));
-    }
+    // 2. Cliffside Panorama Turn & Holding Brake Ledge (`isHold = true`!), 3. Near-Vertical Abyss Dive into the Tunnel
+    sweep(18, [
+      [-1.45, 1.76, -1.48],
+      [-1.06, 1.76, -1.62],
+      [-0.62, 1.75, -1.56],
+      [-0.36, 1.68, -1.30],
+      [-0.29, 1.30, -1.06],
+      [-0.24, 0.80, -0.90],
+      [-0.18, 0.38, -0.62],
+    ], [5, 7]);
     // 4. Giant Dive Immelmann / 360° Vertical Loop
     const loopR = 0.48;
     for (let i = 0; i < 20; i++) {
@@ -945,28 +1056,25 @@ function buildPresetRawTrack(design: CustomCoasterDesign, sc: number): RawCoaste
         axle: [-1, 0, 0],
       });
     }
-    // 5. Splash-Down Lagoon Scoop (`y = 0.24` skimming water!) + Elevated Return Helix
-    for (let i = 0; i < 12; i++) {
-      const t = i / 12;
-      const u = lerp(0.22, 1.56, smooth(t));
-      const v = lerp(-0.24, 0.46, t) - Math.sin(t * Math.PI) * 0.18;
-      const y = 0.24 + Math.pow(Math.sin(t * Math.PI), 2) * 0.52;
-      push(u, y, v, { bank: 0.46 * Math.sin(t * Math.PI) });
-    }
-    // 6. Banked Final Return & Brake Run
-    for (let i = 0; i < 14; i++) {
-      const t = i / 14;
-      const sT = smooth(t);
-      const u = lerp(1.56, -0.44, sT);
-      const v = lerp(0.46, 1.24, sT) + Math.sin(t * Math.PI) * 0.22;
-      const y = 0.22 + Math.sin(t * Math.PI) * 0.30 * (1 - t * 0.7);
-      push(u, Math.max(0.22, y), v, { bank: 0.40 * Math.sin(t * Math.PI) });
-    }
+    // 5. Splash-Down Lagoon Scoop (skimming the water!) + Elevated Return Helix, Banked Final Return & Brake Run
+    push(0.22, 0.24, -0.24);
+    sweep(24, [
+      [0.28, 0.24, 0.02],
+      [0.56, 0.36, 0.40],
+      [0.98, 0.72, 0.46],
+      [1.36, 0.62, 0.56],
+      [1.48, 0.44, 0.88],
+      [1.18, 0.40, 1.17],
+      [0.70, 0.46, 1.22],
+      [0.28, 0.34, 1.24],
+      [-0.08, 0.24, 1.24],
+    ]);
+    finish();
     return {
-      ...col,
+      ...track,
       inversions: 1,
-      tunnelIdx: 6 + 6 + 14 + 8 + 7, // Right at the bottom of the 90° dive plunge!
-      headchopperIdx: 6 + 6 + 14 + 8 + 10 + 20 + 4,
+      tunnelIdx: nearest(-0.18, 0.36, -0.58),
+      headchopperIdx: nearest(0.61, 0.43, 0.42),
       splashCenter: [0.58, 0.14],
     };
   }
@@ -982,18 +1090,12 @@ function buildPresetRawTrack(design: CustomCoasterDesign, sc: number): RawCoaste
       { bank: -0.25 * Math.sin(t * Math.PI) }
     );
   }
-  for (let i = 0; i < 14; i++) {
+  for (let i = 0; i < 13; i++) {
     const t = i / 14;
     push(-1.64, lerp(0.28, 1.62, smooth(t)), lerp(0.80, -1.42, t), { lift: true });
   }
-  for (let i = 0; i < 8; i++) {
-    const t = i / 8;
-    const a = t * Math.PI;
-    push(lerp(-1.64, -0.32, t), 1.62 - Math.sin(a * 0.5) * 0.08, -1.42 - Math.sin(a) * 0.22, {
-      bank: 0.35 * Math.sin(a),
-    });
-  }
-  for (let i = 0; i < 10; i++) {
+  sweep(9, [[-1.42, 1.61, -1.49], [-0.98, 1.59, -1.63], [-0.54, 1.54, -1.48]]);
+  for (let i = 2; i < 10; i++) {
     const t = i / 10;
     push(lerp(-0.32, -0.06, smooth(t)), lerp(1.54, 0.26, smooth(t)), lerp(-1.42, -0.18, t));
   }
@@ -1009,26 +1111,32 @@ function buildPresetRawTrack(design: CustomCoasterDesign, sc: number): RawCoaste
       { loop: true, axle: [-1, 0, 0] }
     );
   }
-  for (let i = 0; i < 12; i++) {
-    const t = i / 12;
-    const u = lerp(0.26, 1.58, smooth(t));
-    const v = -0.18 + Math.sin(t * Math.PI) * 0.85 - t * 0.62;
-    const y = 0.26 + Math.sin(t * Math.PI) * 0.74;
-    push(u, y, v, { bank: 0.52 * Math.sin(t * Math.PI) });
-  }
-  for (let i = 0; i < 14; i++) {
-    const t = i / 14;
-    const sT = smooth(t);
-    const u = lerp(1.58, -0.44, sT);
-    const v = lerp(-0.80, 1.24, Math.pow(t, 0.78)) + Math.sin(t * Math.PI) * 0.34;
-    const y = 0.26 + Math.sin(t * Math.PI) * 0.42 * (1 - t * 0.65);
-    push(u, Math.max(0.22, y), v, { bank: 0.48 * Math.sin(t * Math.PI) });
-  }
+  // Banked Airtime Camelback, low U-turn along the back of the park, then the banked east-side return & brake run
+  push(0.26, 0.26, -0.18);
+  sweep(45, [
+    [0.34, 0.54, 0.28],
+    [0.50, 0.90, 0.60],
+    [0.80, 1.00, 0.72],
+    [1.06, 0.82, 0.48],
+    [1.06, 0.44, -0.10],
+    [0.98, 0.27, -0.72],
+    [1.06, 0.26, -1.18],
+    [1.33, 0.30, -1.38],
+    [1.57, 0.38, -1.14],
+    [1.61, 0.52, -0.70],
+    [1.60, 0.64, -0.22],
+    [1.58, 0.56, 0.32],
+    [1.38, 0.50, 0.84],
+    [0.94, 0.42, 1.14],
+    [0.44, 0.34, 1.24],
+    [-0.02, 0.25, 1.24],
+  ]);
+  finish();
   return {
-    ...col,
+    ...track,
     inversions: 1,
-    tunnelIdx: col.pts.length - 18,
-    headchopperIdx: 6 + 6 + 14 + 8 + 8,
+    tunnelIdx: nearest(0.98, 0.27, -0.80),
+    headchopperIdx: nearest(-0.09, 0.39, -0.43),
     splashCenter: [0.07, 0.01],
   };
 }
@@ -1080,7 +1188,7 @@ function buildMiniParkCustomRawTrack(gridCode: string, sc: number, hSc: number):
     } else if (nd.kind === 'coaster_lift') {
       nodeY.push(1.56);
     } else if (nd.kind === 'coaster_loop') {
-      nodeY.push(0.28);
+      nodeY.push(0.26);
     } else {
       // Smooth wave height depending on distance from lift/station
       const prevK = nodes[(i - 1 + m) % m].kind;
@@ -1090,10 +1198,29 @@ function buildMiniParkCustomRawTrack(gridCode: string, sc: number, hSc: number):
     }
   }
 
-  const col = makeRawTrackCollector(sc, hSc);
-  const { push } = col;
+  // Limit the climb between neighbouring tiles: a lift drawn right beside a loop or station would be a wall.
+  const maxRise = (1.6 * mapScale) / Math.max(1, hSc);
+  for (let pass = 0; pass < 2; pass++) {
+    for (let k = 0; k < m; k++) nodeY[(k + 1) % m] = Math.min(nodeY[(k + 1) % m], nodeY[k] + maxRise);
+    for (let k = m - 1; k >= 0; k--) nodeY[k] = Math.min(nodeY[k], nodeY[(k + 1) % m] + maxRise);
+  }
+
+  const { track, push, finish } = makeRawTrackCollector(sc, hSc);
   let inversions = 0;
   const subPerSeg = Math.max(4, Math.min(7, Math.round(72 / m)));
+
+  // Direction of travel through each node, and how far its loop's entry and exit are offset to either side.
+  const LOOP_OFFSET = 0.12;
+  const nodeDir = nodes.map((_, i): [number, number] => {
+    const dU = nodeU[(i + 1) % m] - nodeU[(i - 1 + m) % m];
+    const dV = nodeV[(i + 1) % m] - nodeV[(i - 1 + m) % m];
+    const dLen = Math.hypot(dU, dV) || 1;
+    return [dU / dLen, dV / dLen];
+  });
+  // Track runs level through the station and into a loop, so neither starts with a step in height.
+  const nodeSlope = nodes.map((nd, i) =>
+    nd.kind === 'coaster_station' || nd.kind === 'coaster_loop' ? 0 : (nodeY[(i + 1) % m] - nodeY[(i - 1 + m) % m]) * 0.5
+  );
 
   for (let i = 0; i < m; i++) {
     const i0 = (i - 1 + m) % m;
@@ -1102,18 +1229,14 @@ function buildMiniParkCustomRawTrack(gridCode: string, sc: number, hSc: number):
     const i3 = (i + 2) % m;
     const k1 = nodes[i1].kind;
     const k2 = nodes[i2].kind;
+    const [fU, fV] = nodeDir[i1];
+    // Right-hand side axis = cross(forward, worldUp) = (-fV, 0, fU)
+    const rU = -fV;
+    const rV = fU;
 
     // If this node is a 360° vertical loop, inject a true clothoid vertical loop aligned to local tangent!
     if (k1 === 'coaster_loop') {
       inversions++;
-      const dU = nodeU[i2] - nodeU[i0];
-      const dV = nodeV[i2] - nodeV[i0];
-      const dLen = Math.hypot(dU, dV) || 1;
-      const fU = dU / dLen;
-      const fV = dV / dLen;
-      // Right-hand side axis = cross(forward, worldUp) = (-fV, 0, fU)
-      const rU = -fV;
-      const rV = fU;
       const axle: V3 = [rU, 0, rV];
       const loopR = 0.36;
       const loopSteps = 16;
@@ -1121,7 +1244,7 @@ function buildMiniParkCustomRawTrack(gridCode: string, sc: number, hSc: number):
         const t = s / loopSteps;
         const ang = -Math.PI * 0.5 + t * Math.PI * 2;
         const along = Math.cos(ang) * loopR * 0.84;
-        const lat = lerp(-0.12, 0.12, t);
+        const lat = lerp(-LOOP_OFFSET, LOOP_OFFSET, t);
         push(
           nodeU[i1] + fU * along + rU * lat,
           0.26 + loopR + Math.sin(ang) * loopR,
@@ -1131,35 +1254,122 @@ function buildMiniParkCustomRawTrack(gridCode: string, sc: number, hSc: number):
       }
     }
 
-    // Compute approximate turn banking from 2D curvature
-    const v1x = nodeU[i1] - nodeU[i0], v1z = nodeV[i1] - nodeV[i0];
-    const v2x = nodeU[i2] - nodeU[i1], v2z = nodeV[i2] - nodeV[i1];
-    const cross2d = v1x * v2z - v1z * v2x;
-    const turnBank = k1 === 'coaster_station' || k1 === 'coaster_lift' ? 0 : Math.max(-0.48, Math.min(0.48, cross2d * 0.6));
-
     for (let s = 0; s < subPerSeg; s++) {
       const t = s / subPerSeg;
-      const u = catmullRom(nodeU[i0], nodeU[i1], nodeU[i2], nodeU[i3], t);
-      const v = catmullRom(nodeV[i0], nodeV[i1], nodeV[i2], nodeV[i3], t);
-      const y = Math.max(0.22, catmullRom(nodeY[i0], nodeY[i1], nodeY[i2], nodeY[i3], t));
+      let u = catmullRom(nodeU[i0], nodeU[i1], nodeU[i2], nodeU[i3], t);
+      let v = catmullRom(nodeV[i0], nodeV[i1], nodeV[i2], nodeV[i3], t);
+      // Leave a loop from its exit side and drift across to the entry side of the next one.
+      const latOut = k1 === 'coaster_loop' ? LOOP_OFFSET * (1 - smooth(t)) : 0;
+      const latIn = k2 === 'coaster_loop' ? -LOOP_OFFSET * smooth(t) : 0;
+      u += rU * latOut - nodeDir[i2][1] * latIn;
+      v += rV * latOut + nodeDir[i2][0] * latIn;
+
       const isSt = k1 === 'coaster_station' && t < 0.7;
+      // Stay level while leaving a station or loop, and arrive level at a station.
+      const flatEnd = k1 === 'coaster_station' ? 0.4 : k1 === 'coaster_loop' ? 0.2 : 0;
+      const climbLen = 1 - flatEnd - (k2 === 'coaster_station' ? 0.2 : 0);
+      const tY = Math.max(0, Math.min(1, (t - flatEnd) / climbLen));
+      const tY2 = tY * tY;
+      const tY3 = tY2 * tY;
+      const y =
+        lerp(nodeY[i1], nodeY[i2], smooth(tY)) + (tY3 - 2 * tY2 + tY) * nodeSlope[i1] * climbLen + (tY3 - tY2) * nodeSlope[i2] * climbLen;
       const isLf = k2 === 'coaster_lift' || (k1 === 'coaster_lift' && t < 0.35);
-      push(u, isSt ? 0.22 : y, v, {
-        bank: turnBank * Math.sin(t * Math.PI),
+      push(u, Math.max(0.22, y), v, {
         lift: isLf,
         station: isSt,
-        scaleHeight: !isSt,
+        // The level station and the bottom of a loop stay put; the rest may ease.
+        soft: k1 === 'coaster_station' ? t > flatEnd : k1 !== 'coaster_loop' || s > 0,
       });
     }
   }
+  finish(MINI_PARK_EASE_ROUNDS);
 
   return {
-    ...col,
+    ...track,
     inversions,
-    tunnelIdx: Math.floor(col.pts.length * 0.72),
-    headchopperIdx: Math.floor(col.pts.length * 0.38),
+    tunnelIdx: Math.floor(track.pts.length * 0.72),
+    headchopperIdx: Math.floor(track.pts.length * 0.38),
     splashCenter: [0, 0],
   };
+}
+
+/** Miles per hour shown for one world unit of track per second. */
+export const COASTER_MPH_PER_UNIT = 21.5;
+
+export function coasterMph(speed: number): number {
+  return speed * COASTER_MPH_PER_UNIT;
+}
+
+/* Nominal train speeds, in world units per second on a full-size lot. */
+const STATION_SPEED = 0.84;
+const LIFT_SPEED = 0.74;
+const WOODEN_LIFT_SPEED = 0.64;
+const HOLD_SPEED = 0.26;
+const BRAKE_RUN_SPEED = 0.88;
+const BRAKE_RUN_POINTS = 5;
+const CREST_SPEED = 0.9;
+const TOP_SPEED = 4.35;
+/** Friction: how much of speed-squared is lost per unit of track coasted. */
+const COAST_DRAG = 0.2;
+/** Brakes and drive wheels work over a few points: outside a launch, speed changes no faster than this per point. */
+const MAX_SPEED_STEP = 0.55;
+
+/**
+ * Speed at each track point. The station, lifts, holding brake and final brakes set it outright and a launch ramps
+ * it up. Everywhere else the train coasts, trading height for speed from wherever it was last driven.
+ */
+function coasterSpeeds(raw: RawCoasterTrackData, sc: number, wooden: boolean, launcher: boolean): number[] {
+  const { pts, isStationPt, isLiftPt, isLaunchPt, isHoldPt } = raw;
+  const n = pts.length;
+  const height = (i: number): number => pts[i][1] / sc;
+  /** Speed-squared gained per unit of height lost. */
+  const pull = launcher ? 9.6 : 8.6;
+  const launchFirst = isLaunchPt.indexOf(true);
+  const launchLength = isLaunchPt.filter(Boolean).length;
+
+  // Lifted and launched trains roll gently out of the station to whatever drives them. A drawn circuit can meet a
+  // hill or a loop before that, and then the station has to fling the train at it.
+  const firstDrive = pts.findIndex((_, i) => isLiftPt[i] || isLaunchPt[i]);
+  const before = pts.slice(0, firstDrive < 0 ? n : firstDrive);
+  const climb = Math.max(...before.map((p) => p[1] / sc), height(0)) - height(0);
+  const flung = climb > 0.25;
+
+  /** Speed-squared plus `pull` times height: what a coasting train holds on to, less friction. */
+  let energy = pull * (height(0) + climb) + 4;
+  const speeds = pts.map((p, i) => {
+    let speed: number;
+    let coasting = false;
+    if (isStationPt[i]) {
+      speed = STATION_SPEED;
+    } else if (isLiftPt[i]) {
+      speed = wooden ? WOODEN_LIFT_SPEED : LIFT_SPEED;
+    } else if (isLaunchPt[i]) {
+      speed = lerp(STATION_SPEED, TOP_SPEED, (i - launchFirst + 1) / launchLength);
+    } else if (isHoldPt[i]) {
+      speed = HOLD_SPEED;
+    } else if (i >= n - BRAKE_RUN_POINTS) {
+      speed = BRAKE_RUN_SPEED;
+    } else if (i < firstDrive && !flung) {
+      speed = STATION_SPEED;
+    } else {
+      coasting = true;
+      speed = Math.min(TOP_SPEED, Math.sqrt(Math.max(CREST_SPEED * CREST_SPEED, energy - pull * height(i))));
+    }
+    if (coasting) energy -= (COAST_DRAG * v3Len(v3Sub(pts[(i + 1) % n], p))) / sc;
+    else if (isLiftPt[i] || isLaunchPt[i] || isHoldPt[i]) energy = speed * speed + pull * height(i);
+    return speed;
+  });
+
+  const eased = (i: number): boolean => !isLaunchPt[i] && !isLaunchPt[(i + 1) % n];
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = n - 1; i >= 0; i--) {
+      if (eased(i)) speeds[i] = Math.min(speeds[i], speeds[(i + 1) % n] + MAX_SPEED_STEP);
+    }
+    for (let i = 0; i < n; i++) {
+      if (eased(i)) speeds[(i + 1) % n] = Math.min(speeds[(i + 1) % n], speeds[i] + MAX_SPEED_STEP);
+    }
+  }
+  return speeds.map((v) => v * sc);
 }
 
 const cachedCoasterSpecs = new Map<string, CoasterTrackSpec>();
@@ -1196,33 +1406,18 @@ export function compileCustomCoasterSpec(
   let cumS = 0;
   const segTimes: number[] = [];
   let driveDur = 0;
-  const isLaunchCoaster = design.archetype === 'lsm_launch' || isLaunchPt.some(Boolean);
-  const isDiveCoaster = design.archetype === 'dive_drop' || isHoldPt.some(Boolean);
+  const speeds = coasterSpeeds(
+    raw,
+    sc,
+    design.archetype === 'wooden_cyclone',
+    design.archetype === 'lsm_launch' || isLaunchPt.some(Boolean)
+  );
 
   for (let i = 0; i < n; i++) {
     const p = pts[i];
     const pNext = pts[(i + 1) % n];
     const y = p[1];
-    let speed: number;
-    if (isStationPt[i]) {
-      speed = 0.84 * sc;
-    } else if (isLiftPt[i]) {
-      speed = (design.archetype === 'wooden_cyclone' ? 0.64 : 0.74) * sc;
-    } else if (isLaunchPt[i]) {
-      // Rapid electromagnetic acceleration ramp up to 4.3*sc!
-      speed = 3.45 * sc;
-    } else if (isHoldPt[i]) {
-      // Dramatic slow cliff-edge crawl before 90° plunge!
-      speed = 0.26 * sc;
-    } else if (i >= n - 5) {
-      speed = 0.88 * sc; // magnetic brake run
-    } else {
-      const dropDepth = Math.max(0, peakY - y);
-      const baseSpeed = isLaunchCoaster ? 1.55 : isDiveCoaster ? 1.12 : 0.98;
-      const gFactor = isLaunchCoaster ? 9.6 : 8.6;
-      const vSq = Math.pow(baseSpeed * sc, 2) + gFactor * sc * dropDepth;
-      speed = Math.max(0.92 * sc, Math.min(4.35 * sc, Math.sqrt(vSq)));
-    }
+    const speed = speeds[i];
     samples.push({
       pos: p,
       tangent: tangents[i],
@@ -1241,7 +1436,7 @@ export function compileCustomCoasterSpec(
     cumS += segLen;
     // Extra 1.4s cliff-edge hold pause on the final `isHoldPt` point of a Dive Coaster!
     const holdExtra = isHoldPt[i] && !isHoldPt[(i + 1) % n] ? 1.4 : 0;
-    const dt = segLen / speed + holdExtra;
+    const dt = (segLen * 2) / (speed + speeds[(i + 1) % n]) + holdExtra;
     segTimes.push(dt);
     driveDur += dt;
   }
@@ -1354,7 +1549,7 @@ export function computeCoasterTelemetry(
   const maxHeightFt = Math.round(spec.peakY * 112);
   let maxSpd = 0;
   for (const s of spec.samples) if (s.speed > maxSpd) maxSpd = s.speed;
-  const topSpeedMph = Math.round(maxSpd * 21.5 + (d.archetype === 'lsm_launch' ? 14 : 0));
+  const topSpeedMph = Math.round(coasterMph(maxSpd));
   const trackLengthFt = Math.round(spec.totalLength * 225);
   const sceneryBonus = (d.hasTunnel ? 0.55 : 0) + (d.hasSplashPool ? 0.45 : 0) + (d.hasHeadchopper ? 0.35 : 0);
   const archEx =

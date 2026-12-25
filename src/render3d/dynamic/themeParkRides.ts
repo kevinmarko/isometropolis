@@ -980,7 +980,7 @@ export class ThemeParkRides3D {
   ): void {
     const { frame: fr, sc, operating, phase, occupancy } = ride;
     const spec = getFerrisWheelSpec(1);
-    const wheelAngle = operating ? timeSec * 0.24 * speedMult + phase : phase;
+    const wheelAngle = operating ? timeSec * 0.16 * speedMult + phase : phase;
     const ca = Math.cos(wheelAngle);
     const sa = Math.sin(wheelAngle);
 
@@ -1207,7 +1207,7 @@ export class ThemeParkRides3D {
   ): void {
     const { frame: fr, sc, operating, phase } = ride;
     const spec = getCarouselSpec(1);
-    const rotAng = operating ? timeSec * 0.58 * speedMult + phase : phase;
+    const rotAng = operating ? timeSec * 0.36 * speedMult + phase : phase;
     const ca = Math.cos(rotAng);
     const sa = Math.sin(rotAng);
     const [cx, cy, cz] = lotLocalToWorld(fr, 0, 0, 0);
@@ -1333,7 +1333,7 @@ export class ThemeParkRides3D {
     const riverTubes = 8;
     for (let i = 0; i < riverTubes; i++) {
       const p01 = operating
-        ? (timeSec * 0.036 * speedMult + i / riverTubes + phase / (Math.PI * 2)) % 1
+        ? (timeSec * 0.022 * speedMult + i / riverTubes + phase / (Math.PI * 2)) % 1
         : (i / riverTubes + 0.08) % 1;
       const sam = wpSpec.sampleRiver(p01);
       const bob = operating ? Math.sin(timeSec * 2.4 + i * 1.1) * 0.005 : 0;
@@ -1374,7 +1374,7 @@ export class ThemeParkRides3D {
     //    plus splash-down bursts at the exits of ALL 4 slides!
     if (operating) {
       for (const slIdx of [1, 3]) {
-        const frac = ((timeSec * 0.28 * speedMult + slIdx * 0.37 + phase * 0.15) % 1.35);
+        const frac = ((timeSec * 0.18 * speedMult + slIdx * 0.37 + phase * 0.15) % 1.35);
         if (frac <= 1.0) {
           const sl = wpSpec.sampleSlide(slIdx, frac);
           const [wx, wy, wz] = lotLocalToWorld(fr, sl.pos[0] * sc, (sl.pos[1] + 0.012) * sc, sl.pos[2] * sc);

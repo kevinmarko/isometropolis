@@ -4,14 +4,17 @@
  *  - Sign gantries over straight highway runs (surface expressways and the 2-wide elevated viaduct): two posts, a beam,
  *    green sign panels and lamp heads. Lamps and sign faces glow at night through the steady infra band (e 2.5+);
  *    an unpowered tile gets the same gantry dark.
- *  - Channel buoys at every port (dock, cargo seaport, ferry terminal, cruise terminal): a red / green pair every three
- *    tiles along the straight approach channel and a fairway buoy at its outer end. Red sits on the right when heading
+ *  - Channel buoys at every port (dock, cargo seaport, ferry terminal, cruise terminal): one red and one green mark
+ *    staggered along the straight approach channel (never abreast, spacing and width jittered per port) and a fairway
+ *    buoy near its outer end. Ports whose channels run side by side share marks instead of stacking a second set (no
+ *    two buoys closer than BUOY_MIN_SEPARATION), and nothing floats against a bridge. Red sits on the right when heading
  *    in from the sea (IALA region B, "red right returning"). The lights blink on the GPU (`infraLights.ts`).
  *
  * Placement is a pure function of the tile grid (no rng), so a chunk always rebuilds the same marks, and everything a
  * site reads lies inside the chunk signature window (1-tile halo, 9-tile water halo).
  */
 import { MAP_SIZE, type Tile } from '../../types.ts';
+import { perfOn } from '../perf/perfFlags.ts';
 import { getMultiTileSize, isMultiTilePrimary } from '../../sim/constants.ts';
 import type { ChunkBuildContext } from '../chunkTypes.ts';
 import { WATER_Y } from '../coords3d.ts';
@@ -251,13 +254,27 @@ export const PORT_STRUCTURES: ReadonlySet<string> = new Set(['dock', 'cargo_seap
 export const BUOY_LANE_REACH = 8;
 /** A lane needs at least this many open tiles to be marked. */
 export const BUOY_LANE_MIN = 5;
-/** First mark pair sits this many tiles out from the port edge; then every BUOY_MARK_SPACING tiles. */
-export const BUOY_FIRST_MARK = 3;
-export const BUOY_MARK_SPACING = 3;
+/**
+ * The first lateral mark sits at least this many lane tiles out from the port rim; its exact spot (and where the second
+ * mark falls) is jittered per port so channels that run side by side never line up into a grid.
+ */
+export const BUOY_FIRST_MARK = 2.4;
+/** The red and the green mark of a lane alternate along the channel this many lane tiles apart (never abreast). */
+export const BUOY_STAGGER_MIN = 1.2;
+export const BUOY_STAGGER_MAX = 2.0;
 /** Edge of the cube-shaped buoy lamp lens (world units; was 0.03). */
 export const BUOY_LAMP_SIZE = 0.075;
-/** Distance of each buoy from the lane centre line (tiles). */
+/** Distance of each lateral mark from the lane centre line (tiles): this plus up to BUOY_HALF_WIDTH_JITTER, per buoy. */
 export const BUOY_HALF_WIDTH = 1.0;
+export const BUOY_HALF_WIDTH_JITTER = 0.4;
+/** No two buoys closer than this (tiles), including buoys that belong to different ports (the lower-ranked port yields). */
+export const BUOY_MIN_SEPARATION = 2.2;
+/**
+ * A port yields its marks to nearby ports that rank before it (row, then column of the primary tile) within this many
+ * tiles. The renderer re-dirties every port chunk within BUOY_LANE_REACH + 4 of a changed water, bridge or port tile
+ * (`renderer3d.ts`), so this radius must not exceed that.
+ */
+export const BUOY_RIVAL_RADIUS = BUOY_LANE_REACH + 4;
 
 export type BuoyColour = 'red' | 'green' | 'fairway';
 
@@ -279,7 +296,10 @@ export function isLaneWater(tiles: Tile[][], x: number, y: number): boolean {
   return Boolean(t && t.elevation === 0 && (t.terrain === 'water' || t.terrain === 'deep_water') && t.structure === 'none' && !t.underCanal);
 }
 
-/** Open water a buoy may float in: lane water whose four neighbours are open sea-level water too (never at the shore). */
+/**
+ * Open water a buoy may float in: lane water whose four neighbours are open sea-level water too (never at the shore),
+ * and with nothing built on any of the eight tiles around it (a buoy beside a bridge deck or pier reads as clutter).
+ */
 export function isBuoyWater(tiles: Tile[][], x: number, y: number): boolean {
   if (!isLaneWater(tiles, x, y)) return false;
   const t = tiles[y]?.[x];
@@ -287,6 +307,12 @@ export function isBuoyWater(tiles: Tile[][], x: number, y: number): boolean {
   for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
     const n = tiles[y + dy]?.[x + dx];
     if (!n || n.elevation !== 0 || (n.terrain !== 'water' && n.terrain !== 'deep_water')) return false;
+  }
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const n = tiles[y + dy]?.[x + dx];
+      if (!n || n.structure !== 'none') return false;
+    }
   }
   return true;
 }
@@ -310,12 +336,13 @@ function hashPhase(x: number, y: number, k: number): number {
   return (h >>> 0) & 255;
 }
 
-/**
- * The marked approach channel of the port whose primary tile is (tx, ty): the straight run of open water, out from the
- * port's rim, that reaches furthest (ties go to N, E, S, W, then the diagonals). Returns the buoys, empty
- * when no lane of BUOY_LANE_MIN open tiles exists.
- */
-export function harbourBuoySites(tiles: Tile[][], tx: number, ty: number): BuoySite[] {
+/** Deterministic 0..1 value for (port, salt): the same port always jitters its channel the same way. */
+function hash01(x: number, y: number, salt: number): number {
+  return hashPhase(x, y, 200 + salt) / 255;
+}
+
+/** The marks of one port's own approach channel, before they yield to neighbouring ports. */
+function laneBuoySites(tiles: Tile[][], tx: number, ty: number): BuoySite[] {
   const t = tiles[ty]?.[tx];
   if (!t || !PORT_STRUCTURES.has(t.structure) || t.buildProgress < 100 || !isMultiTilePrimary(t)) return [];
   const { w, h } = getMultiTileSize(t);
@@ -338,27 +365,115 @@ export function harbourBuoySites(tiles: Tile[][], tx: number, ty: number): BuoyS
   // (dz, -dx). Red marks go there ("red right returning"), green on the other side.
   const rx = dy / len;
   const rz = -dx / len;
-  const out: BuoySite[] = [];
   const centre = (k: number): [number, number] => [best!.sx + 0.5 + dx * k, best!.sy + 0.5 + dy * k];
-  for (let k = BUOY_FIRST_MARK; k < best.n; k += BUOY_MARK_SPACING) {
-    const [cx, cz] = centre(k);
-    const red: [number, number] = [cx + rx * BUOY_HALF_WIDTH, cz + rz * BUOY_HALF_WIDTH];
-    const green: [number, number] = [cx - rx * BUOY_HALF_WIDTH, cz - rz * BUOY_HALF_WIDTH];
-    if (isBuoyWater(tiles, Math.floor(red[0]), Math.floor(red[1]))) {
-      out.push({ x: red[0], z: red[1], colour: 'red', pattern: BUOY_PATTERN_RED, phase: hashPhase(tx, ty, k * 2), portX: tx, portY: ty });
-    }
-    if (isBuoyWater(tiles, Math.floor(green[0]), Math.floor(green[1]))) {
-      out.push({ x: green[0], z: green[1], colour: 'green', pattern: BUOY_PATTERN_GREEN, phase: hashPhase(tx, ty, k * 2 + 1), portX: tx, portY: ty });
+
+  // Fairway buoy on the centre line, a little short of the outer end. The red and the green mark alternate between it
+  // and the port, staggered by a jittered gap; which of the two comes first, how far out, and how wide the channel is
+  // all come from the port's own hash, so neighbouring channels do not repeat one another.
+  const fairK = best.n - 1 - 0.4 * hash01(tx, ty, 2);
+  const gap = Math.min(BUOY_STAGGER_MIN + (BUOY_STAGGER_MAX - BUOY_STAGGER_MIN) * hash01(tx, ty, 3), Math.max(0.7, (fairK - BUOY_FIRST_MARK) * 0.6));
+  const kLast = Math.max(BUOY_FIRST_MARK, fairK - gap - 0.7);
+  const k1 = BUOY_FIRST_MARK + (kLast - BUOY_FIRST_MARK) * hash01(tx, ty, 4);
+  const k2 = k1 + gap;
+  const redFirst = hash01(tx, ty, 5) < 0.5;
+  const redK = redFirst ? k1 : k2;
+  const greenK = redFirst ? k2 : k1;
+  const redW = BUOY_HALF_WIDTH + BUOY_HALF_WIDTH_JITTER * hash01(tx, ty, 6);
+  const greenW = BUOY_HALF_WIDTH + BUOY_HALF_WIDTH_JITTER * hash01(tx, ty, 7);
+
+  const out: BuoySite[] = [];
+  const [rcx, rcz] = centre(redK);
+  const [gcx, gcz] = centre(greenK);
+  const red: [number, number] = [rcx + rx * redW, rcz + rz * redW];
+  const green: [number, number] = [gcx - rx * greenW, gcz - rz * greenW];
+  if (isBuoyWater(tiles, Math.floor(red[0]), Math.floor(red[1]))) {
+    out.push({ x: red[0], z: red[1], colour: 'red', pattern: BUOY_PATTERN_RED, phase: hashPhase(tx, ty, 1), portX: tx, portY: ty });
+  }
+  if (isBuoyWater(tiles, Math.floor(green[0]), Math.floor(green[1]))) {
+    out.push({ x: green[0], z: green[1], colour: 'green', pattern: BUOY_PATTERN_GREEN, phase: hashPhase(tx, ty, 2), portX: tx, portY: ty });
+  }
+  // the fairway buoy needs open water like the rest: a lane that ends against a shore or a bridge steps it back
+  for (let step = 0; step < 3; step++) {
+    const k = fairK - step;
+    if (k < BUOY_FIRST_MARK + 0.5) break;
+    const [fx, fz] = centre(k);
+    if (!isBuoyWater(tiles, Math.floor(fx), Math.floor(fz))) continue;
+    out.push({ x: fx, z: fz, colour: 'fairway', pattern: BUOY_PATTERN_FAIRWAY, phase: hashPhase(tx, ty, 99), portX: tx, portY: ty });
+    break;
+  }
+  return out;
+}
+
+function nearAny(kept: ReadonlyArray<BuoySite>, s: BuoySite): boolean {
+  for (const k of kept) if (Math.hypot(k.x - s.x, k.z - s.z) < BUOY_MIN_SEPARATION) return true;
+  return false;
+}
+
+/**
+ * The marked approach channel of the port whose primary tile is (tx, ty): the straight run of open water, out from the
+ * port's rim, that reaches furthest (ties go to N, E, S, W, then the diagonals). Returns the buoys, empty
+ * when no lane of BUOY_LANE_MIN open tiles exists. Marks that would sit within BUOY_MIN_SEPARATION of a mark of an
+ * earlier-ranked port nearby are dropped, so a bay full of docks gets one believable set of marks, not a lattice.
+ */
+export function harbourBuoySites(tiles: Tile[][], tx: number, ty: number): BuoySite[] {
+  const own = laneBuoySites(tiles, tx, ty);
+  if (own.length === 0) return own;
+  // earlier-ranked ports in reach (row, then column), each yielding to those before it, in rank order
+  const kept: BuoySite[] = [];
+  const R = BUOY_RIVAL_RADIUS;
+  for (let y = Math.max(0, ty - R); y <= ty; y++) {
+    const row = tiles[y];
+    if (!row) continue;
+    const xEnd = y === ty ? tx - 1 : Math.min(MAP_SIZE - 1, tx + R);
+    for (let x = Math.max(0, tx - R); x <= xEnd; x++) {
+      if (!PORT_STRUCTURES.has(row[x]?.structure ?? '')) continue;
+      for (const s of laneBuoySites(tiles, x, y)) if (!nearAny(kept, s)) kept.push(s);
     }
   }
-  // fairway buoy on the centre line at the outer end of the channel
-  const [fx, fz] = centre(best.n - 1);
-  out.push({ x: fx, z: fz, colour: 'fairway', pattern: BUOY_PATTERN_FAIRWAY, phase: hashPhase(tx, ty, 99), portX: tx, portY: ty });
-  return out;
+  return kept.length === 0 ? own : own.filter((s) => !nearAny(kept, s));
+}
+
+/** [gfxWater] Radius of the float a buoy sits on (world units) and the edge of its smaller lamp lens. */
+export const BUOY_FLOAT_RADIUS = 0.11;
+export const BUOY_FLOAT_LAMP_SIZE = 0.064;
+const BUOY_FLOAT_HEIGHT = 0.064;
+
+/**
+ * [gfxWater] A buoy that floats: a broad dark float low in the water, a squat painted body (green: drum, red: cone,
+ * fairway: red and white bands) and a small lamp close on top. The old thin mast read as a lollipop.
+ */
+function emitFloatingBuoy(ctx: ChunkBuildContext, b: BuoySite): void {
+  const gS = ctx.batches.solid;
+  const gE = ctx.batches.emissive;
+  const y0 = WATER_Y - 0.02;
+  const body = b.colour === 'green' ? C.buoyGreen : C.buoyRed;
+  const lamp = b.colour === 'red' ? C.lampRed : b.colour === 'green' ? C.lampGreen : C.lampWhite;
+  const R = BUOY_FLOAT_RADIUS;
+  // float: dark boot-top with a painted deck, a few centimetres proud of the sea
+  // tall enough that a storm swell (0.042) does not wash over the deck
+  gS.cylinder(b.x, y0, b.z, R, BUOY_FLOAT_HEIGHT, shade(body, 0.42), 8, R * 0.9, shade(body, 0.8));
+  const deck = y0 + BUOY_FLOAT_HEIGHT;
+  let top = deck + 0.105;
+  if (b.colour === 'green') {
+    gS.cylinder(b.x, deck, b.z, R * 0.6, 0.105, body, 8, R * 0.56, shade(body, 1.2));
+  } else if (b.colour === 'red') {
+    top = deck + 0.135;
+    gS.cylinder(b.x, deck, b.z, R * 0.7, 0.135, body, 8, R * 0.2, shade(body, 1.2));
+  } else {
+    gS.cylinder(b.x, deck, b.z, R * 0.66, 0.05, body, 8, R * 0.54, body);
+    gS.cylinder(b.x, deck + 0.05, b.z, R * 0.54, 0.055, C.buoyWhite, 8, R * 0.36, C.buoyWhite);
+  }
+  gS.cylinder(b.x, top, b.z, 0.012, 0.028, C.buoyMast, 4);
+  const s = BUOY_FLOAT_LAMP_SIZE;
+  gE.box(b.x, top + 0.028, b.z, s, s, s, lamp, { e: buoyTag(b.pattern, b.phase), noBottom: true });
 }
 
 /** One buoy: hull in the matte batch, mast and a lamp tagged for the GPU blink in the emissive batch. */
 export function emitBuoyGeometry(ctx: ChunkBuildContext, b: BuoySite): void {
+  if (perfOn('gfxWater')) {
+    emitFloatingBuoy(ctx, b);
+    return;
+  }
   const gS = ctx.batches.solid;
   const gE = ctx.batches.emissive;
   const y0 = WATER_Y - 0.02;

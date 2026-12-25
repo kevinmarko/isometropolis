@@ -1932,6 +1932,8 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
   const garageCoords: Tile[] = [];
   const freightDepots: Tile[] = [];
   const freightSinks: Tile[] = [];
+  // Bike share docks of every civ, noted by processSolverTile so each civ's coverage need not walk the map for them
+  const bikeDocks: Tile[] = [];
 
   // Aggregate TAZ worker departures & job attractors
   interface TazNode {
@@ -2045,6 +2047,7 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
   // Fingerprint of the drivable network (what a cached idle route depends on to stay legal)
   let roadHash = 0x1b873593;
   const processSolverTile = (t: Tile): void => {
+    if (t.structure === 'bike_share_dock') bikeDocks.push(t);
     if (
       t.structure === 'metro_station' ||
       hasSubwayStation(t) ||
@@ -2493,7 +2496,7 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
     }
     const nL = pLines.length;
     const transfers = buildTransferTable(pLines, tiles);
-    const bikeShareCov = computeBikeShareCoverage(tiles, civ.id);
+    const bikeShareCov = computeBikeShareCoverage(tiles, civ.id, bikeDocks);
     const bikesAvailable = civ.era >= BIKE_MIN_ERA;
 
     // Per trip purpose (TRIP_PURPOSES order; 0 = work, the commute every headline figure still describes)
@@ -3884,6 +3887,17 @@ export function stampRoadWithin4(tiles: Tile[][], driveableTilesOpt?: Tile[]): v
         qx[tail] = cx;
         qy[tail] = ny;
         tail++;
+      }
+    }
+  }
+
+  // The caller's list says where the roads are: every tile the search did not reach has none within 4.
+  if (driveableTilesOpt) {
+    for (let y = 0; y < MAP_SIZE; y++) {
+      const row = tiles[y];
+      const rowBase = y * MAP_SIZE;
+      for (let x = 0; x < MAP_SIZE; x++) {
+        if (SOLVER_STAMP_BUF[rowBase + x] !== stamp && row[x].roadWithin4 !== false) row[x].roadWithin4 = false;
       }
     }
   }

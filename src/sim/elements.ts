@@ -1,10 +1,13 @@
 import { ERA_DEFS, STRUCTURE_DEFS, getMultiTileSize, isMegaWonder } from './constants.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
 import { clearFishNode } from './fishing.ts';
+import { cemeteryKeepReason } from './deathcare.ts';
 import { isElevatedDeckOverhead } from './elRailPlacement.ts';
 import { stepCascadingDisastersTick } from './disasters.ts';
 import { markUnitHazardKilled } from './warfare.ts';
 import { getAspectMiracleBonus } from './pantheon.ts';
+import { isShoreSand } from './waterfront.ts';
+import { destroyUnexploredRuin } from './tourism.ts';
 import {
   Coord,
   ElevationLevel,
@@ -83,13 +86,27 @@ function coolLavaTile(ctx: WorldContext, tile: Tile, makeOreChance = 0.45): void
   });
 }
 
+/** The powers that move the ground under a building. Disasters and wrath powers are not among them. */
+const GROUND_SHAPING_TOOLS: ReadonlySet<ToolId> = new Set<ToolId>(['level_terrain', 'carve_river', 'raise_land', 'lower_land']);
+
+/**
+ * Why this terraform power leaves this tile alone, or null when it may change it: a cemetery with burials and a
+ * Memorial Park keep their ground. The preview and the click both ask.
+ */
+export function terraformKeepReason(tiles: Tile[][], tool: ToolId, t: Tile | undefined): string | null {
+  if (!GROUND_SHAPING_TOOLS.has(tool)) return null;
+  const kept = cemeteryKeepReason(tiles, t);
+  return kept ? `The ground under a cemetery stays as it is. ${kept}` : null;
+}
+
 export function applyTerraformTool(
   ctx: WorldContext,
   tool: ToolId,
   coords: Coord[]
-): { changed: number; kind: 'raise' | 'lower' | 'nature' | 'ore' } {
+): { changed: number; kind: 'raise' | 'lower' | 'nature' | 'ore'; kept?: string } {
   requestElementsResync(ctx);
   let changed = 0;
+  let keptReason: string | undefined;
   let kind: 'raise' | 'lower' | 'nature' | 'ore' = 'nature';
 
   const anchorElev = coords.length > 0 && inBounds(coords[0].x, coords[0].y)
@@ -98,6 +115,12 @@ export function applyTerraformTool(
   const carvedRiverCoords: Coord[] = [];
   const miracleTouched: Coord[] = [];
   const smoothElevSnap = new Map<number, ElevationLevel>();
+  /** The ground goes from under whatever stands here; an unexplored ruin's relic goes with it. */
+  const wreck = (x: number, y: number, leaveRuins: boolean): void => {
+    const chosen = ctx.getCiv(ctx.chosenCivId);
+    if (chosen) destroyUnexploredRuin(ctx, chosen, ctx.tiles[y][x]);
+    ctx.destroyStructureAt(x, y, leaveRuins);
+  };
   if (tool === 'smooth_slope') {
     for (const c of coords) {
       if (!inBounds(c.x, c.y)) continue;
@@ -115,6 +138,11 @@ export function applyTerraformTool(
   for (const c of coords) {
     if (!inBounds(c.x, c.y)) continue;
     const t = ctx.tiles[c.y][c.x];
+    const kept = terraformKeepReason(ctx.tiles, tool, t);
+    if (kept) {
+      keptReason ??= kept;
+      continue;
+    }
 
     if (tool === 'level_terrain') {
       kind = anchorElev > t.elevation ? 'raise' : anchorElev < t.elevation ? 'lower' : 'nature';
@@ -123,7 +151,7 @@ export function applyTerraformTool(
         if (anchorElev === 0) {
           t.terrain = 'water';
           t.moisture = 100;
-          if (t.structure !== 'none' && t.structure !== 'bridge') ctx.destroyStructureAt(c.x, c.y, false);
+          if (t.structure !== 'none' && t.structure !== 'bridge') wreck(c.x, c.y, false);
         } else {
           if (anchorElev === 1 && (t.terrain === 'water' || t.terrain === 'deep_water' || t.terrain === 'mountain')) {
             t.terrain = 'grass';
@@ -189,7 +217,7 @@ export function applyTerraformTool(
         t.resourceAmount = 0;
         t.hasWaterfall = undefined;
         if (t.structure !== 'none' && t.structure !== 'bridge') {
-          ctx.destroyStructureAt(c.x, c.y, false);
+          wreck(c.x, c.y, false);
         }
         carvedRiverCoords.push({ x: c.x, y: c.y });
         changed++;
@@ -217,7 +245,7 @@ export function applyTerraformTool(
           t.terrain = 'mountain';
           t.resourceNode = ctx.rng() < 0.35 ? 'gold_ore' : 'stone';
           t.resourceAmount = 150;
-          if (t.structure !== 'none') ctx.destroyStructureAt(c.x, c.y, true);
+          if (t.structure !== 'none') wreck(c.x, c.y, true);
         }
         changed++;
       } else if (t.terrain === 'water' || t.terrain === 'deep_water') {
@@ -239,7 +267,7 @@ export function applyTerraformTool(
           t.resourceNode = 'none';
           t.resourceAmount = 0;
           if (t.structure !== 'none' && t.structure !== 'bridge') {
-            ctx.destroyStructureAt(c.x, c.y, false);
+            wreck(c.x, c.y, false);
           }
           ctx.spawnEffect({ type: 'steam', x: c.x + 0.5, y: c.y + 0.5, timer: 0.8, maxTimer: 0.8 });
         } else if (t.elevation === 2) {
@@ -359,7 +387,7 @@ export function applyTerraformTool(
     }
   }
 
-  return { changed, kind };
+  return { changed, kind, kept: keptReason };
 }
 
 export function castDivinePower(
@@ -415,7 +443,12 @@ export function castDivinePower(
             t.pollution = Math.max(0, (t.pollution ?? 0) - 20);
           }
         }
-        if (aspectBonus.fertilityBonus > 0 && (chosenCiv?.deityPerkTier ?? 1) >= 2 && (t.terrain === 'scorched' || t.terrain === 'sand')) {
+        // Verdant rain greens scorched ground and inland sand; a beach stays a beach
+        if (
+          aspectBonus.fertilityBonus > 0 &&
+          (chosenCiv?.deityPerkTier ?? 1) >= 2 &&
+          (t.terrain === 'scorched' || (t.terrain === 'sand' && !isShoreSand(ctx.tiles, tx, ty)))
+        ) {
           t.terrain = 'grass';
           ctx.markTileDirty?.(tx, ty);
         }

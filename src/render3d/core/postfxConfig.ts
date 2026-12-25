@@ -24,6 +24,8 @@ export const GradeShader = {
     uGold: { value: 0.0 },
     uDawn: { value: 0.0 },
     uAtmoGlow: { value: 1.0 },
+    uMoonlit: { value: 0.0 }, // [gfxLight] night: land keeps a slate-teal cast, the sea and voids a deep navy
+    uDusk: { value: 0.0 }, // [gfxLight] golden hour: open the shadows, keep the water blue
     uSunDir2D: { value: new THREE.Vector2(0.7, 0.7) },
     uAutumn: { value: 0.0 },
     uWinterG: { value: 0.0 },
@@ -53,6 +55,8 @@ uniform float uNight;
 uniform float uGold;
 uniform float uDawn;
 uniform float uAtmoGlow;
+uniform float uMoonlit;
+uniform float uDusk;
 uniform vec2 uSunDir2D;
 uniform float uAutumn;
 uniform float uWinterG;
@@ -89,12 +93,21 @@ void main() {
   col += uLift * (1.0 - col) * (1.0 - smoothstep(0.0, 0.35, l));
   float dim = (1.0 - smoothstep(0.08, 0.55, l)) * uNight;
   float warm = clamp((col.r - col.b) * 5.0, 0.0, 1.0) * smoothstep(0.08, 0.3, l);
-  col = mix(col, vec3(0.36, 0.64, 1.08) * (l * 1.02 + 0.008), dim * 0.8 * (1.0 - warm));
+  vec3 nightTone = vec3(0.36, 0.64, 1.08);
+  // [gfxLight] vegetation (green over blue) stays slate-teal, so coastline and forest edge read against the navy sea.
+  if (uMoonlit > 0.0) nightTone = mix(nightTone, vec3(0.38, 0.74, 0.95), uMoonlit * smoothstep(-0.015, 0.04, col.g - col.b));
+  col = mix(col, nightTone * (l * 1.02 + 0.008), dim * 0.8 * (1.0 - warm));
+  // [gfxLight] deep navy floor instead of black voids (blue only, so it never turns lavender).
+  if (uMoonlit > 0.0) col += vec3(0.0, 0.006, 0.022) * uMoonlit * (1.0 - smoothstep(0.0, 0.2, l));
   float goldMask = mix(0.28, 1.0, smoothstep(0.18, 0.78, l));
   float winterGoldSoften = 1.0 - 0.55 * uWinterG;
-  col *= mix(vec3(1.0), vec3(1.10, 0.92, mix(0.72, 0.90, uWinterG)), uGold * goldMask);
-  col *= 1.0 - (0.12 * winterGoldSoften) * uGold * (1.0 - smoothstep(0.0, 0.5, l));
-  col *= mix(vec3(1.0), vec3(1.04, 0.97, 0.96), uDawn * 0.65 * uAtmoGlow);
+  vec3 goldTone = vec3(1.10, 0.92, mix(0.72, 0.90, uWinterG));
+  // [gfxLight] blue water keeps its own light under the amber wash, and shadows are not pushed down as far.
+  if (uDusk > 0.0) goldTone = mix(goldTone, vec3(1.03, 0.97, 0.9), uDusk * smoothstep(0.04, 0.25, col.b - col.r));
+  col *= mix(vec3(1.0), goldTone, uGold * goldMask);
+  col *= 1.0 - (0.12 * winterGoldSoften) * uGold * (1.0 - 0.8 * uDusk) * (1.0 - smoothstep(0.0, 0.5, l));
+  if (uDusk > 0.0) col += vec3(0.012, 0.018, 0.034) * uDusk * (1.0 - smoothstep(0.0, 0.45, l));
+  col *= mix(vec3(1.0), vec3(1.07, 0.975, 0.935), uDawn * 0.75 * uAtmoGlow); // [ad-light] was (1.04, 0.97, 0.96) * 0.65
   float atmoW = (uGold * 0.068 + uDawn * 0.042) * uAtmoGlow * (1.0 - uWetG * 0.8);
   if (atmoW > 0.0005) {
     vec2 sOff = vUv - 0.5;

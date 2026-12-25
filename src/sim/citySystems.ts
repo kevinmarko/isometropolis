@@ -24,10 +24,11 @@ import {
   type ThemeParkEvaluation,
   type ThemeParkLotInfo,
 } from './themeParkSynergy.ts';
-import { evaluateBusinessEcosystem } from './businessEcosystem.ts';
+import { billReserveFeed, evaluateBusinessEcosystem } from './businessEcosystem.ts';
 import { evaluateCivEducation } from './education.ts';
 import { stepDeathcareTick } from './deathcare.ts';
 import { stepHomelessnessTick } from './homelessness.ts';
+import { marketRamp, wageFactor } from './cityMarket.ts';
 import { evaluateMayorApproval, getMayorMandateModifiers, mayorTaxMultiplier } from './mayor.ts';
 import {
   canAffordPortImports,
@@ -115,8 +116,9 @@ import { landfillNuisanceScale, wasteCollectionRadius } from './utilities/waste.
 import { runMultiModalTrafficSolver, stampRoadWithin4 } from './trafficSolver.ts';
 import { evaluateAerialTransitNetwork, stampAerialTransitGrids } from './aerialTransit.ts';
 import { computeAutoHsrLines } from './hsrPlacement.ts';
-import { computeAllCivMicroMobilitySavings, computeBikeShareCoverage } from './microMobility.ts';
+import { computeAllCivMicroMobilitySavings, paintBikeShareDock } from './microMobility.ts';
 import { evaluateSpatialSupplyChain } from './supplyChain.ts';
+import { buildFreightComponents } from './freightComponents.ts';
 import { autoFleetSize, getDistrictStreetReliefMult } from './transitEconomics.ts';
 import { evaluateNeighborhoods, isDistrictRenewalActive } from './neighborhoods.ts';
 // [feat-district-identity]
@@ -345,7 +347,7 @@ export function accumulateFactionTileScan(scan: CivFactionTileScan, t: Tile): vo
   if (st === 'dock' || st === 'cargo_seaport') {
     if (t.blockaded) scan.blockadedPorts++;
     else scan.activePorts++;
-  } else if (st === 'park' || st === 'campsite') {
+  } else if (st === 'park' || st === 'campsite' || st === 'naturist_camp') {
     scan.parksAndBiodomes += 1;
   } else if (st === 'zoo' || st === 'beach_resort') {
     scan.parksAndBiodomes += 2;
@@ -694,11 +696,18 @@ const EVAL_WSEED_X_BUF = new Int16Array(TOTAL_TILES * 2);
 const EVAL_WSEED_Y_BUF = new Int16Array(TOTAL_TILES * 2);
 const EVAL_WSEED_CIV_BUF = new Int16Array(TOTAL_TILES * 2);
 const EVAL_WSEED_RAD_BUF = new Uint8Array(TOTAL_TILES * 2);
-let evalBuffersInUse = false;
+/**
+ * The world whose evaluation holds the shared EVAL_* buffers. A sliced evaluation keeps them while it is suspended, so
+ * any other evaluation meanwhile allocates its own. Weak, so a world dropped mid-tick does not hold them for good.
+ */
+let evalBuffersOwner: WeakRef<WorldContext> | null = null;
 /** Per-tile `renderUtilityCode` from before an evaluateCitySystems pass, to mark the tiles whose look it changed. */
 const EVAL_RENDER_CODE_BUF = new Int32Array(TOTAL_TILES);
 /** Flag in a captured code: the tile's shortage is rewritten after Pass 3, so it is compared at the end instead. */
 const RENDER_CODE_LATE = 128;
+/** The shortage part of a render code, and its value for 'job'. */
+const RENDER_CODE_SHORTAGE = 28;
+const RENDER_CODE_JOB = 16;
 
 /**
  * The derived utility fields evaluateCitySystems recomputes from scratch that the renderers draw and that are not
@@ -728,7 +737,7 @@ function renderCodeOf(
       code += 12;
       break;
     case 'job':
-      code += 16;
+      code += RENDER_CODE_JOB;
       break;
     default:
       break;
@@ -1851,6 +1860,14 @@ export function cleanupRedundantRoadBlobs(ctx: WorldContext, maxConversions = 12
   let converted = 0;
   const tiles = ctx.tiles;
 
+  const protectedTransit = new Set<number>();
+  for (const line of ctx.transitLines ?? []) {
+    protectedTransit.add(line.from.y * MAP_SIZE + line.from.x);
+    protectedTransit.add(line.to.y * MAP_SIZE + line.to.x);
+    if (line.stops) for (const s of line.stops) protectedTransit.add(s.y * MAP_SIZE + s.x);
+    if (line.path) for (const p of line.path) protectedTransit.add(p.y * MAP_SIZE + p.x);
+  }
+
   for (let pass = 0; pass < 4 && converted < maxConversions; pass++) {
     let changedInPass = false;
     const candidates: { x: number; y: number; score: number }[] = [];
@@ -1880,6 +1897,7 @@ export function cleanupRedundantRoadBlobs(ctx: WorldContext, maxConversions = 12
         if (!paved[y * MAP_SIZE + x]) continue;
         const t = tiles[y][x];
         if (t.structure !== 'road' || t.elevation <= 0) continue;
+        if (t.hasBusStop || t.hasSubwayStation || t.manualStopKind || protectedTransit.has(y * MAP_SIZE + x)) continue;
         // Part of any 2x2 all-paved block?
         if (!inPavedQuad(x, y)) continue;
 
@@ -1960,8 +1978,12 @@ const URBAN_ROAD_REQUIRED_STRUCTS: ReadonlySet<StructureType> = new Set([
   'neon_casino',
   'pool_hall',
   'card_room',
+  'gay_bar',
   'granary',
   'hospital',
+  'neighborhood_clinic',
+  'medical_research_center',
+  'emergency_ops_center',
   'cemetery',
   'crematorium',
   'homeless_shelter',
@@ -1980,7 +2002,9 @@ const URBAN_ROAD_REQUIRED_STRUCTS: ReadonlySet<StructureType> = new Set([
   'metro_station',
   'train_station',
   'fire_station',
+  'fire_aviation_base',
   'police_station',
+  'police_hq',
   'recycling_center',
   'school',
   'high_school',
@@ -1989,6 +2013,20 @@ const URBAN_ROAD_REQUIRED_STRUCTS: ReadonlySet<StructureType> = new Set([
   'arena',
   'opera_house',
   'botanical_dome',
+  'botanical_conservatory',
+  'aquatics_center',
+  'cinema',
+  'public_bathhouse',
+  'ski_resort',
+  'thermal_spa',
+  'hilltop_observatory',
+  'broadcast_tower',
+  'embassy',
+  'convention_center',
+  'vertical_farm',
+  'fishery_cannery',
+  'desalination_plant',
+  'fusion_reactor',
   'mayors_manor',
   'grand_central',
   'grand_central_hall',
@@ -2232,6 +2270,7 @@ const NON_JOB_STRUCTS: ReadonlySet<StructureType> = new Set([
   'offshore_wind',
   'heliostat_tower',
   'battery_park',
+  'tidal_surge_barrier',
   'rail_track',
   'rail_bridge',
 ]);
@@ -2385,6 +2424,7 @@ export function jobsProvidedBy(st: StructureType, level: number): number {
     case 'marina_berth':
       return 3 + level;
     case 'campsite':
+    case 'naturist_camp':
       return 2;
     case 'beach_resort':
     case 'zoo':
@@ -2414,6 +2454,8 @@ export function jobsProvidedBy(st: StructureType, level: number): number {
       return NIGHTLIFE_VENUE_DEFS.neon_casino.jobs + level;
     case 'pool_hall':
       return NIGHTLIFE_VENUE_DEFS.pool_hall.jobs + level;
+    case 'gay_bar':
+      return NIGHTLIFE_VENUE_DEFS.gay_bar.jobs + level;
     case 'card_room':
       return NIGHTLIFE_VENUE_DEFS.card_room.jobs + level;
     case 'bank':
@@ -2474,6 +2516,32 @@ export function jobsProvidedBy(st: StructureType, level: number): number {
     case 'fire_station':
     case 'police_station':
     case 'recycling_center':
+      return 4;
+    case 'fire_aviation_base':
+    case 'police_hq':
+    case 'emergency_ops_center':
+    case 'medical_research_center':
+    case 'convention_center':
+    case 'embassy':
+      return 8;
+    case 'neighborhood_clinic':
+    case 'broadcast_tower':
+      return 3;
+    case 'ski_resort':
+    case 'thermal_spa':
+    case 'hilltop_observatory':
+    case 'aquatics_center':
+    case 'botanical_conservatory':
+    case 'vertical_farm':
+    case 'desalination_plant':
+      return 6;
+    case 'fusion_reactor':
+      return 12;
+    case 'vineyard':
+    case 'orchard':
+    case 'fishery_cannery':
+    case 'cinema':
+    case 'public_bathhouse':
       return 4;
     case 'compost_yard':
       return 3;
@@ -2576,7 +2644,13 @@ function goodsOutputOf(st: StructureType, level: number): number {
     case 'recycling_center':
       return 5;
     case 'farm':
+    case 'orchard':
+    case 'vineyard':
       return 2.5 + level * 0.5;
+    case 'fishery_cannery':
+      return 4.0 + level * 0.8;
+    case 'vertical_farm':
+      return 10.0 + level * 2.0;
     default:
       return 0;
   }
@@ -2635,6 +2709,7 @@ function goodsDemandOf(st: StructureType, level: number): number {
     case 'neon_casino':
     case 'pool_hall':
     case 'card_room':
+    case 'gay_bar':
       return 5 + level;
     default:
       return 0;
@@ -2719,6 +2794,7 @@ function trafficWeightOf(st: StructureType, level: number): number {
     case 'theme_plaza':
       return 10 + level;
     case 'campsite':
+    case 'naturist_camp':
       return 4;
     case 'market':
     case 'bank':
@@ -2737,6 +2813,7 @@ function trafficWeightOf(st: StructureType, level: number): number {
     case 'neon_casino':
     case 'pool_hall':
     case 'card_room':
+    case 'gay_bar':
     case 'botanical_dome':
     case 'museum':
     case 'art_museum':
@@ -3506,6 +3583,7 @@ function emitStructureStamps(
       stampField(cx, cy, scaleStampRadius(4, rMult), lvBonusGrid, 20 * pMult);
       break;
     case 'campsite':
+    case 'naturist_camp':
       stampField(cx, cy, scaleStampRadius(4, rMult), pollGrid, -14 * pMult);
       stampField(cx, cy, scaleStampRadius(3, rMult), lvBonusGrid, 12 * pMult);
       if (owner) owner.beachWellbeing = (owner.beachWellbeing ?? 0) + 0.35;
@@ -3803,6 +3881,7 @@ function emitStructureStamps(
     case 'rooftop_bar':
     case 'karaoke_tower':
     case 'card_room':
+    case 'gay_bar':
       stampField(cx, cy, scaleStampRadius(3, rMult), lvBonusGrid, 8 * pMult);
       break;
     case 'nightclub':
@@ -3843,6 +3922,57 @@ function emitStructureStamps(
       break;
     case 'hospital':
       stampField(cx, cy, scaleStampRadius(4, svcRadMult), lvBonusGrid, 18 * svcPeakMult);
+      break;
+    case 'neighborhood_clinic':
+      stampField(cx, cy, scaleStampRadius(3, svcRadMult), lvBonusGrid, 10 * svcPeakMult);
+      break;
+    case 'medical_research_center':
+      stampField(cx, cy, scaleStampRadius(6, svcRadMult), lvBonusGrid, 26 * svcPeakMult);
+      stampField(cx, cy, scaleStampRadius(10, svcRadMult), eduGrid, 32 * svcPeakMult);
+      break;
+    case 'fire_aviation_base':
+    case 'police_hq':
+    case 'emergency_ops_center':
+      stampField(cx, cy, scaleStampRadius(5, svcRadMult), lvBonusGrid, 16 * svcPeakMult);
+      break;
+    case 'ski_resort':
+      stampField(cx, cy, scaleStampRadius(5, rMult), lvBonusGrid, 20 * pMult);
+      break;
+    case 'thermal_spa':
+      stampField(cx, cy, scaleStampRadius(4, rMult), lvBonusGrid, 16 * pMult);
+      break;
+    case 'hilltop_observatory':
+      stampField(cx, cy, scaleStampRadius(5, rMult), lvBonusGrid, 20 * pMult);
+      stampField(cx, cy, scaleStampRadius(9, rMult), eduGrid, (22 + Math.max(0, t.elevation - 1) * 10) * pMult);
+      break;
+    case 'broadcast_tower':
+      stampField(cx, cy, scaleStampRadius(4, rMult), lvBonusGrid, 8 * pMult);
+      break;
+    case 'embassy':
+      stampField(cx, cy, scaleStampRadius(5, rMult), lvBonusGrid, 24 * pMult);
+      break;
+    case 'convention_center':
+      stampField(cx, cy, scaleStampRadius(6, rMult), lvBonusGrid, 24 * pMult);
+      break;
+    case 'vineyard':
+      stampField(cx, cy, scaleStampRadius(3, rMult), lvBonusGrid, 8 * pMult);
+      break;
+    case 'orchard':
+      stampField(cx, cy, scaleStampRadius(3, rMult), lvBonusGrid, 6 * pMult);
+      stampField(cx, cy, scaleStampRadius(3, rMult), pollGrid, -6 * pMult);
+      break;
+    case 'cinema':
+      stampField(cx, cy, scaleStampRadius(3, rMult), lvBonusGrid, 7 * pMult);
+      break;
+    case 'aquatics_center':
+      stampField(cx, cy, scaleStampRadius(5, rMult), lvBonusGrid, 16 * pMult);
+      break;
+    case 'public_bathhouse':
+      stampField(cx, cy, scaleStampRadius(3, rMult), lvBonusGrid, (t.structureEra >= 3 ? 12 : t.structureEra === 2 ? 9 : 6) * pMult);
+      break;
+    case 'botanical_conservatory':
+      stampField(cx, cy, scaleStampRadius(5, rMult), lvBonusGrid, 16 * pMult);
+      stampField(cx, cy, scaleStampRadius(5, rMult), pollGrid, -24 * pMult);
       break;
     case 'cemetery':
       if (t.cemeteryConsecrated) {
@@ -3961,6 +4091,13 @@ function syncCellBuildProgress(ctx: WorldContext, cell: Tile, maxBp: number): vo
   }
 }
 
+export interface CitySystemsOptions {
+  reuseBorders?: boolean;
+  reuseSupplyChain?: boolean;
+  advanceNeighborhoodTick?: boolean;
+  skipWearAndStock?: boolean;
+}
+
 /**
  * Evaluates spatial fields (road connectivity, Aqueduct water mains, Power Works conduction,
  * industrial pollution, Civic Parks, Land Value, traffic, shortages) and aggregates per-civ metrics.
@@ -3973,17 +4110,25 @@ function syncCellBuildProgress(ctx: WorldContext, cell: Tile, maxBp: number): vo
  * variables, so the results are identical. Keep new whole-map passes in a closure too;
  * `src/__tests__/jitBytecodeBudget.test.ts` fails if any of these functions goes over the limit again.
  */
-export function evaluateCitySystems(
+export function evaluateCitySystems(ctx: WorldContext, opts?: CitySystemsOptions): Map<number, CitySystemsReport> {
+  const steps = evaluateCitySystemsSteps(ctx, opts);
+  let r = steps.next();
+  while (!r.done) r = steps.next();
+  return r.value;
+}
+
+/**
+ * `evaluateCitySystems` in three parts, so the live tick can run them in three frames. The passes up to
+ * `trafficAndFieldsPass` reset most per-tile flags and set them again, so there must be no `yield` among them (power,
+ * coverage, transit and schooling would read as missing). By the first `yield` every tile field is whole again except
+ * the 'job' shortage, which the last part decides: `holdJobIcons` shows the old answer meanwhile.
+ */
+export function* evaluateCitySystemsSteps(
   ctx: WorldContext,
-  opts?: {
-    reuseBorders?: boolean;
-    reuseSupplyChain?: boolean;
-    advanceNeighborhoodTick?: boolean;
-    skipWearAndStock?: boolean;
-  }
-): Map<number, CitySystemsReport> {
-  const reuseBufs = !evalBuffersInUse;
-  evalBuffersInUse = true;
+  opts?: CitySystemsOptions
+): Generator<string, Map<number, CitySystemsReport>, void> {
+  const reuseBufs = evalBuffersOwner === null || evalBuffersOwner.deref() === undefined;
+  if (reuseBufs) evalBuffersOwner = new WeakRef(ctx);
   try {
   const tiles = ctx.tiles;
   lastEvaluatedTiles = tiles;
@@ -3997,7 +4142,8 @@ export function evaluateCitySystems(
   // when the rail / deck topology changed).
   syncElRailRamps(ctx as ElRailRampSyncSource);
   let borderHsrLinksByCiv = new Map<number, number>();
-  const bikeShareMask = computeBikeShareCoverage(tiles);
+  // Filled by seedEmittersPass from each dock's power state before that pass resets it
+  const bikeShareMask = new Uint8Array(TOTAL_TILES);
   const parkCapCountByCiv = new Map<number, number>();
   const civById = new Map<number, Civilization>();
   const dealsByCiv = new Map<number, ReturnType<typeof computeActiveDealsEffects>>();
@@ -4181,6 +4327,9 @@ export function evaluateCitySystems(
       const hadBusStop = t.hasBusStop;
       const hadTourBusStop = t.hasTourBusStop;
       prevRenderCode[idx] = renderCodeOf(wasPowered, wasMissing, hadBusStop, hadTourBusStop);
+      if (st === 'bike_share_dock' && wasPowered !== false && !(t.buildProgress < 80)) {
+        paintBikeShareDock(bikeShareMask, x, y);
+      }
       if (t.roadConnected !== false) t.roadConnected = false;
       if (t.trafficLoad !== 0) t.trafficLoad = 0;
       if (wasPowered !== false) t.powered = false;
@@ -4208,7 +4357,6 @@ export function evaluateCitySystems(
       const wantTourBusStop = stopKind === 'tour_bus';
       if (Boolean(hadTourBusStop) !== wantTourBusStop) t.hasTourBusStop = wantTourBusStop;
       if (t.transferHub !== false) t.transferHub = false;
-      if (t.roadWithin4 !== false) t.roadWithin4 = false;
       // isRoadPassable(t), inlined so the deck / tube are read once (the rail check below needs them too)
       const deck = t.elevatedDeck;
       const tube = t.tunnelTube;
@@ -4503,15 +4651,15 @@ export function evaluateCitySystems(
           const arr = substationsByCiv.get(oid) ?? [];
           arr.push(t);
           substationsByCiv.set(oid, arr);
-        } else if (st === 'fire_station') {
+        } else if (st === 'fire_station' || st === 'fire_aviation_base') {
           const arr = fireStationsByCiv.get(oid) ?? [];
           arr.push(t);
           fireStationsByCiv.set(oid, arr);
-        } else if (st === 'police_station' || st === 'citadel' || st === 'courthouse') {
+        } else if (st === 'police_station' || st === 'police_hq' || st === 'citadel' || st === 'courthouse') {
           const arr = policeStationsByCiv.get(oid) ?? [];
           arr.push(t);
           policeStationsByCiv.set(oid, arr);
-        } else if (st === 'hospital') {
+        } else if (st === 'hospital' || st === 'neighborhood_clinic' || st === 'medical_research_center') {
           const arr = hospitalsByCiv.get(oid) ?? [];
           arr.push(t);
           hospitalsByCiv.set(oid, arr);
@@ -6091,7 +6239,7 @@ export function evaluateCitySystems(
   }
 
   // Sync automatic Shinkansen/TGV bullet-rail corridors onto transitLines before coverage & transfer hub passes
-  const hsrSync = computeAutoHsrLines(ctx, preservedCustomLines);
+  const hsrSync = computeAutoHsrLines(ctx, preservedCustomLines, ownedTiles);
   borderHsrLinksByCiv = hsrSync.borderHsrLinksByCiv;
   for (const hl of hsrSync.lines) {
     const prevHsr = prevLinesById.get(hl.id);
@@ -6605,8 +6753,30 @@ export function evaluateCitySystems(
       }
     }
   }
+  };
+  trafficAndFieldsPass();
+
+  // The job pass near the end is the only writer of 'job', and a tile whose final look equals its look before this
+  // evaluation is never marked dirty. A renderer that redraws such a tile while we are suspended must therefore see
+  // 'job' too, or it would keep the wrong look afterwards.
+  const jobIconTiles: Tile[] = [];
+  forEachLateShortageTile(multiTilePrimaries, jobCheckTiles, (x, y) => {
+    const t = tiles[y][x];
+    if (t.missingUtility === 'none' && (prevRenderCode[y * MAP_SIZE + x] & RENDER_CODE_SHORTAGE) === RENDER_CODE_JOB) {
+      jobIconTiles.push(t);
+    }
+  });
+  const holdJobIcons = (hold: boolean): void => {
+    const from = hold ? 'none' : 'job';
+    const to = hold ? 'job' : 'none';
+    for (const t of jobIconTiles) if (t.missingUtility === from) t.missingUtility = to;
+  };
+  holdJobIcons(true);
+  yield 'cityFields';
+  holdJobIcons(false);
 
   // Stamp 4-tile road proximity field & run 2-iteration BPR/MSA multi-modal OD traffic solver
+  const trafficSolverPass = (): void => {
   stampRoadWithin4(tiles, driveableTiles);
   runMultiModalTrafficSolver(ctx, solverScanTiles);
   for (let oi = 0; oi < ownedTiles.length; oi++) {
@@ -6617,7 +6787,10 @@ export function evaluateCitySystems(
     }
   }
   };
-  trafficAndFieldsPass();
+  trafficSolverPass();
+  holdJobIcons(true);
+  yield 'cityTraffic';
+  holdJobIcons(false);
 
   // Pass 4: Aggregate per-civ reports
   // A closure so it is optimized on its own (V8 bytecode size limit; see the doc comment above)
@@ -6899,7 +7072,9 @@ export function evaluateCitySystems(
           const chainWt = Math.max(1, Math.round(footprintMult));
           if (stc === 'food_plant' || stc === 'brewery') acc.chainFood += 10 * chainWt;
           else if (stc === 'hunting_lodge') acc.chainFood += 5 * chainWt;
-          else if (stc === 'farm' || stc === 'granary') acc.chainFood += 4 * chainWt;
+          else if (stc === 'farm' || stc === 'granary' || stc === 'orchard' || stc === 'vineyard') acc.chainFood += 4 * chainWt;
+          else if (stc === 'fishery_cannery') acc.chainFood += 8 * chainWt;
+          else if (stc === 'vertical_farm') acc.chainFood += 14 * chainWt;
           else if (stc === 'eco_arcology') acc.chainFood += ecoArcologyYield(ctx, t).foodUnits;
           else if (stc === 'furniture_mill' || stc === 'lumber_camp') acc.chainTimber += 8 * chainWt;
           else if (stc === 'steel_mill' || stc === 'auto_plant') acc.chainSteelAuto += 10 * chainWt;
@@ -6933,7 +7108,7 @@ export function evaluateCitySystems(
   const borderConnections: BorderEdgeConnection[] =
     opts?.reuseBorders && Array.isArray(ctx.borderConnections)
       ? ctx.borderConnections
-      : scanBorderConnections(tiles);
+      : scanBorderConnections(tiles, ownedTiles);
   ctx.borderConnections = borderConnections;
 
   const civInputs: CivLaborInput[] = [];
@@ -7066,7 +7241,7 @@ export function evaluateCitySystems(
     }
   }
 
-  const microSummaryByCiv = computeAllCivMicroMobilitySavings(tiles);
+  const microSummaryByCiv = computeAllCivMicroMobilitySavings(ownedTiles);
   for (const civ of ctx.civs) {
     if (!civ.isAlive) continue;
     const acc = accumMap.get(civ.id)!;
@@ -7125,8 +7300,14 @@ export function evaluateCitySystems(
             unownedRailTiles,
           });
     civ.supplyChainReport = spReport;
-    const ecoEval = evaluateBusinessEcosystem(tiles, civ, acc.civOwnedTiles);
+    // Built fresh even when the supply report is reused: the player may just have closed (or cut) a link
+    const freight = buildFreightComponents(tiles, civ, acc.civOwnedTiles, unownedRailTiles);
+    const ecoEval = evaluateBusinessEcosystem(tiles, civ, acc.civOwnedTiles, freight, {
+      listShortages: civ.id === ctx.chosenCivId,
+    });
     civ.businessEcosystem = ecoEval.report;
+    // Reserved coal is taken on the live world tick only: building, zoning and loading all re-run this pass.
+    if (opts?.advanceNeighborhoodTick) billReserveFeed(ctx, civ, ecoEval.report);
     let b2bGoodsBonus = 0;
     for (const [pt, bonus] of ecoEval.tileBonuses.entries()) {
       if (bonus.outputMult <= 1) continue;
@@ -7138,6 +7319,7 @@ export function evaluateCitySystems(
       const scaled = Math.round(baseOut * pMult * (bonus.outputMult - 1));
       b2bGoodsBonus += Math.max(bonus.outputMult >= 1.15 ? 4 : 2, scaled);
     }
+    ecoEval.report.b2bGoodsBonus = b2bGoodsBonus; // the supply panel shows the number counted here
     const portImportGoodsBonus =
       acc.activePortHubs > 0 && canAffordPortImports(civ)
         ? Math.round(
@@ -7219,7 +7401,7 @@ export function evaluateCitySystems(
     );
     // Grid batteries (src/sim/cleanTech/storage.ts): idempotent within one tick; MW released from storage rescues the
     // peak before brownouts are judged.
-    const storageMw = stepGridStorage(ctx, civ, basePowerCapacity, powerDemand).servedMw;
+    const storageMw = stepGridStorage(ctx, civ, basePowerCapacity, powerDemand, solverScanTiles).servedMw;
     const peakReport = evaluateUtilityPeakCrises(ctx, civ, {
       basePowerCapacity: basePowerCapacity + storageMw,
       powerDemand,
@@ -7270,17 +7452,16 @@ export function evaluateCitySystems(
       seaportsByCiv.get(civ.id) ?? []
     );
     ensureCivSupplyEconomy(civ);
-    refreshExportContracts(civ, ctx.totalTicks);
-    if (opts?.advanceNeighborhoodTick) {
-      const chainOutput = {
-        food: acc.chainFood,
-        timber: acc.chainTimber,
-        steel_auto: acc.chainSteelAuto,
-        clean_tech: acc.chainCleanTech,
-      };
-      const hasPort = seaportExport.activeSeaports > 0 || (civ.seaport?.cargoQuays ?? 0) > 0;
-      stepExportContractsTick(ctx, civ, hasPort, chainOutput);
-    }
+    refreshExportContracts(civ, ctx.totalTicks, (m) => ctx.addChronicle(m, 'urgent', civ.capital ?? undefined));
+    const chainOutput = {
+      food: acc.chainFood,
+      timber: acc.chainTimber,
+      steel_auto: acc.chainSteelAuto,
+      clean_tech: acc.chainCleanTech,
+    };
+    const hasPort = seaportExport.activeSeaports > 0 || (civ.seaport?.cargoQuays ?? 0) > 0;
+    ecoEval.report.exportDesk = { portOpen: hasPort, tick: ctx.totalTicks, output: chainOutput };
+    if (opts?.advanceNeighborhoodTick) stepExportContractsTick(ctx, civ, hasPort, chainOutput);
     const ferryLinesCount = transitLines.filter(
       (l) =>
         isFerryLineOperational(tiles, l, civById) &&
@@ -7302,8 +7483,10 @@ export function evaluateCitySystems(
       (u) => u.hp > 0 && u.civId === civ.id && u.role === 'cruise_ship'
     ).length;
     // [feat-living-waterfronts] derived reserve / waterfront summaries, fresh before tourism and happiness read them
-    refreshCivNatureReserve(ctx, civ);
-    refreshCivWaterfront(ctx, civ);
+    // solverScanTiles holds every built tile, row-major. A meltdown (runUtilityHooks) is the one thing here that
+    // changes a structure, and it only turns a reactor into ruins.
+    refreshCivNatureReserve(ctx, civ, solverScanTiles);
+    refreshCivWaterfront(ctx, civ, solverScanTiles);
     const tourismReport = evaluateCivTourism(ctx, civ, {
       ownedTiles: acc.civOwnedTiles,
       borderConnections,
@@ -7361,7 +7544,9 @@ export function evaluateCitySystems(
         }).totalTaxGold
       : computeFlatTaxGoldPerTick(safePop, taxRate, retailMult); // [review-fix] same base and collection curve as the split schedule
     const tollMult = ordinances.congestion_pricing ? 1.05 : 1;
-    const taxGoldPerTick = Number((rawTaxGold * inclusionaryTaxMult * tollMult * mayorTaxMultiplier(civ)).toFixed(2));
+    // People without work earn, and so pay, less (cityMarket.ts; the player's city only, phased in)
+    const wageMult = 1 - marketRamp(ctx, civ) * (1 - wageFactor(acc.jobsAvailable + (labor?.residentsWorkingAbroad ?? 0), workforce));
+    const taxGoldPerTick = Number((rawTaxGold * wageMult * inclusionaryTaxMult * tollMult * mayorTaxMultiplier(civ)).toFixed(2));
 
     let ordinanceUpkeepPerTick = acc.freeTransitDistrictPops * 0.25;
     let activeOrdCount = 0;
@@ -7555,7 +7740,7 @@ export function evaluateCitySystems(
   stampOrdinanceLooks(ctx);
   return reports;
   } finally {
-    evalBuffersInUse = false;
+    if (reuseBufs) evalBuffersOwner = null;
   }
 }
 

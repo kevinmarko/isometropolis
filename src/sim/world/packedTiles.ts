@@ -321,6 +321,32 @@ const PACKED_STRUCTURES: readonly StructureType[] = [
   'mayors_statue',
   // [feat-high-school-education] (appended; never reorder)
   'high_school',
+  // [feat-endgame-and-building-packs] (appended; never reorder)
+  'neighborhood_clinic',
+  'medical_research_center',
+  'emergency_ops_center',
+  'fire_aviation_base',
+  'police_hq',
+  'ski_resort',
+  'thermal_spa',
+  'hilltop_observatory',
+  'broadcast_tower',
+  'embassy',
+  'convention_center',
+  'vineyard',
+  'orchard',
+  'fishery_cannery',
+  'vertical_farm',
+  'desalination_plant',
+  'tidal_surge_barrier',
+  'fusion_reactor',
+  'cinema',
+  'aquatics_center',
+  'public_bathhouse',
+  'botanical_conservatory',
+  // [feat-pride] (appended; never reorder)
+  'gay_bar',
+  'naturist_camp',
   // [feat-treasury-sinks] (appended; never reorder)
   'sovereign_monument',
   // [feat-phase3-buildings] (appended; never reorder)

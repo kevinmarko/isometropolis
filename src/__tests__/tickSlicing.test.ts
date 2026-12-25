@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { evaluateCitySystems } from '../sim/citySystems.ts';
 import { WorldState } from '../sim/engine.ts';
 import { createShowcaseMetropolis } from '../sim/showcaseCity.ts';
 
@@ -54,9 +55,24 @@ function slicedTick(w: WorldState, between?: (phase: string) => void): string[] 
 
 /** Leaves `w` with a tick half done (after the first whole-map city pass). */
 function halfTick(w: WorldState): void {
-  w.stepWorldTickSlice();
-  w.stepWorldTickSlice();
+  runTo(w, 'cityBefore');
   expect(w.worldTickInProgress).toBe(true);
+}
+
+/** Runs phases up to and including `phase`. */
+function runTo(w: WorldState, phase: string): void {
+  for (let i = 0; i < 50; i++) if (w.stepWorldTickSlice().phase === phase) return;
+  throw new Error(`the tick has no phase '${phase}'`);
+}
+
+/** Tile fields the city evaluation resets and sets again, and that something draws or reads every frame. */
+const REBUILT_FIELDS = [
+  'powered', 'watered', 'missingUtility', 'roadConnected', 'roadWithin4', 'transitCoverage', 'educationAccess',
+  'transferHub', 'hasBusStop', 'hasTourBusStop', 'fireCoverage', 'safetyCoverage', 'sanitationCoverage', 'landValue',
+] as const;
+
+function rebuiltFields(w: WorldState): unknown[][] {
+  return REBUILT_FIELDS.map((f) => w.tiles.flatMap((row) => row.map((t) => t[f])));
 }
 
 /** The first empty, buildable tile next to a road of the chosen civ. */
@@ -109,6 +125,70 @@ describe('sliced macro tick', () => {
     expect(phases[phases.length - 1]).toBe('end');
   });
 
+  it('cuts each city pass in three and the end of the tick in four', () => {
+    const phases = slicedTick(world());
+    const city = (last: string): string[] => phases.slice(phases.indexOf(last) - 2, phases.indexOf(last) + 1);
+    expect(city('cityBefore')).toEqual(['cityFields', 'cityTraffic', 'cityBefore']);
+    expect(city('cityAfter')).toEqual(['cityFields', 'cityTraffic', 'cityAfter']);
+    expect(phases.slice(-4)).toEqual(['civReports', 'council', 'seaAndFeed', 'end']);
+  });
+
+  it('shows every tile either as it was or as it will be while a city pass is half done', () => {
+    const w = createShowcaseMetropolis();
+    // Until some home has the 'no jobs' icon, which is decided in the last part of the pass.
+    const jobless = (): boolean => w.tiles.some((row) => row.some((t) => t.missingUtility === 'job'));
+    for (let i = 0; i < 12 && !(i > 1 && jobless()); i++) w.stepWorldTick();
+    expect(jobless()).toBe(true);
+    for (const [start, end] of [['tally', 'cityBefore'], ['territory', 'cityAfter']]) {
+      runTo(w, start);
+      const before = rebuiltFields(w);
+      runTo(w, 'cityFields');
+      const mid1 = rebuiltFields(w);
+      runTo(w, 'cityTraffic');
+      const mid2 = rebuiltFields(w);
+      runTo(w, end);
+      const after = rebuiltFields(w);
+      REBUILT_FIELDS.forEach((field, f) => {
+        for (const mid of [mid1, mid2]) {
+          // land value settles in steps of a few points; everything else is a yes / no or a level that must not dip
+          const near = (a: unknown, b: unknown): boolean => a === b || (field === 'landValue' && Math.abs(Number(a) - Number(b)) <= 20);
+          const odd = mid[f].filter((v, i) => !near(v, before[f][i]) && !near(v, after[f][i])).length;
+          expect(odd, `${field} is half-reset during ${end}`).toBe(0);
+        }
+      });
+    }
+    w.finishWorldTick();
+  }, 60_000);
+
+  it('survives buildings burning down and land changing hands between any two phases', () => {
+    const w = world();
+    for (let tick = 0; tick < 3; tick++) {
+      let n = tick;
+      slicedTick(w, () => {
+        w.stepRealtime(0.1);
+        for (const row of w.tiles) {
+          for (const t of row) {
+            if (t.ownerCivId === null || t.structure === 'none' || ++n % 97 !== 0) continue;
+            if (n % 2 === 0) t.structure = 'none';
+            else t.ownerCivId = null;
+          }
+        }
+      });
+    }
+    expect(w.worldTickInProgress).toBe(false);
+  });
+
+  it('is not disturbed by another evaluation while a city pass is half done', () => {
+    const a = world();
+    const b = world();
+    const other = new WorldState('living_pantheon', 99);
+    a.stepWorldTick();
+    slicedTick(b, (phase) => {
+      if (phase === 'cityFields' || phase === 'cityTraffic') evaluateCitySystems(other);
+    });
+    expect(fingerprint(b)).toBe(fingerprint(a));
+  });
+
   it('never shows buildings losing power or water between phases', () => {
     const w = createShowcaseMetropolis();
     w.stepWorldTick();
@@ -131,7 +211,7 @@ describe('sliced macro tick', () => {
       expect(p).toBeGreaterThan(p0 * 0.95);
       expect(wa).toBeGreaterThan(w0 * 0.95);
     });
-  }, 30_000);
+  });
 
   it('completes a half-done tick before saving', () => {
     const a = world();
@@ -174,7 +254,7 @@ describe('sliced macro tick', () => {
     expect(b.redo()).toEqual(a.redo());
     expect(b.worldTickInProgress).toBe(false);
     expect(fingerprint(b)).toBe(fingerprint(a));
-  }, 30_000);
+  });
 
   it('completes a half-done tick before loading a snapshot or starting a scenario', () => {
     const w = world();
@@ -185,7 +265,7 @@ describe('sliced macro tick', () => {
     halfTick(w);
     w.startScenario('gridlock_bay');
     expect(w.worldTickInProgress).toBe(false);
-  }, 30_000);
+  });
 
   it('completes a half-done tick before stepWorldTick runs the next one', () => {
     const a = world();

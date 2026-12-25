@@ -7,7 +7,8 @@
  */
 import * as THREE from 'three';
 import type { WorldState } from '../../sim/engine.ts';
-import { sampleAerialCatenary } from '../../sim/aerialTransit.ts';
+import { AERIAL_MODE_SPECS, sampleAerialCatenary } from '../../sim/aerialTransit.ts';
+import type { AerialLineKind } from '../../types.ts';
 import { getTerrainMeshCache } from '../../render/sprites.ts';
 import { WATER_Y, computeSeaLevelLift, groundHeightAt } from '../coords3d.ts';
 import { rgb } from '../geoKit.ts';
@@ -15,7 +16,7 @@ import { markUsedRange } from '../instanceUpload.ts';
 import { computeAirShadow } from './contactShadows.ts';
 import { getDynamicDepthMaterial, getDynamicVehicleMaterial } from './materials.ts';
 import { VehicleGeoBuilder } from './models.ts';
-import type { DynamicEmitter } from './types.ts';
+import type { DynamicEmitter, LinePose } from './types.ts';
 
 const CAPS = {
   gondola: 96,
@@ -23,11 +24,93 @@ const CAPS = {
   funicular: 32,
 } as const;
 
+/**
+ * Map speed by kind, in tiles per second, the same on a short line and a long one. It follows the minutes per tile the
+ * headway uses, so a cable car is quicker than a gondola and a funicular slower.
+ */
+const tilesPerSecond = (kind: AerialLineKind): number => 0.16 / AERIAL_MODE_SPECS[kind].minutesPerTile;
+
+/** How far a second pair of cars trails the first, as a share of the line. */
+const TRAIL_GAP = { cable_car: 0.22, funicular: 0.2 } as const;
+
+type ShuttleKind = keyof typeof TRAIL_GAP;
+
+/** Where the swing of a cable car or funicular line is. */
+interface ShuttleRun {
+  /** 0 at one end of the swing, π at the other. Added up frame by frame, so nothing about the line makes it jump. */
+  angle: number;
+  /** Share of the line the leading cars swing over. */
+  travel: number;
+}
+
+/** A second pair takes up room at the far end, so both pairs travel a shorter stretch without bunching. */
+const shuttleTravel = (kind: ShuttleKind, cabinCount: number): number => 0.88 - TRAIL_GAP[kind] * (Math.ceil(cabinCount / 2) - 1);
+
+/** A swing that has been running for `phase` seconds. */
+function shuttleAt(kind: ShuttleKind, phase: number, cabinCount: number, lengthTiles: number): ShuttleRun {
+  const travel = shuttleTravel(kind, cabinCount);
+  return { travel, angle: (Math.PI * tilesPerSecond(kind) * phase) / (travel * Math.max(1, lengthTiles)) };
+}
+
+/**
+ * Moves a swing on by `dt` seconds. When cars are added or taken off, the swing shortens or lengthens at the cars' own
+ * speed, so the ones already there glide to their new stretch.
+ */
+function advanceShuttle(kind: ShuttleKind, run: ShuttleRun, dt: number, cabinCount: number, lengthTiles: number): void {
+  const length = Math.max(1, lengthTiles);
+  const speed = tilesPerSecond(kind);
+  const ease = (speed * dt) / length;
+  run.travel += Math.max(-ease, Math.min(ease, shuttleTravel(kind, cabinCount) - run.travel));
+  run.angle += (Math.PI * speed * dt) / (run.travel * length);
+}
+
+/** Share of its track a car of a swing has covered. */
+function shuttleAlong(kind: ShuttleKind, run: ShuttleRun, cabinIndex: number): number {
+  const along = 0.06 + run.travel * (0.5 - 0.5 * Math.cos(run.angle)) + TRAIL_GAP[kind] * Math.floor(cabinIndex / 2);
+  // The limit only bites just after a car is added, before the swing has shortened to make room for it
+  return Math.min(0.94, along);
+}
+
+/** Where one car of a swing is, as in `aerialCabinProgress`. */
+function shuttleCar(kind: ShuttleKind, run: ShuttleRun, cabinIndex: number): { t: number; heading: 1 | -1 } {
+  const at = shuttleAlong(kind, run, cabinIndex);
+  const out = Math.sin(run.angle) >= 0 ? 1 : -1;
+  return cabinIndex % 2 === 1 ? { t: at, heading: out } : { t: 1 - at, heading: out === 1 ? -1 : 1 };
+}
+
+/**
+ * Where cabin `cabinIndex` of `cabinCount` is after `phase` seconds of running: `t` from 0 at `from` to 1 at `to`,
+ * and `heading` 1 on the way to `to`, -1 on the way back.
+ *
+ * Gondolas circle one endless loop, out on one cable and back on the other. Cable cars and funiculars shuttle: even
+ * cabins on one track, odd cabins on the other, always mirrored, easing into the stations.
+ */
+export function aerialCabinProgress(
+  kind: AerialLineKind,
+  phase: number,
+  cabinIndex: number,
+  cabinCount: number,
+  lengthTiles: number
+): { t: number; heading: 1 | -1 } {
+  const count = Math.max(1, cabinCount);
+  if (kind === 'gondola') {
+    const lap = cabinIndex / count + (phase * tilesPerSecond(kind)) / (2 * Math.max(1, lengthTiles));
+    const p = lap - Math.floor(lap);
+    return p < 0.5 ? { t: p * 2, heading: 1 } : { t: 2 - p * 2, heading: -1 };
+  }
+  return shuttleCar(kind, shuttleAt(kind, phase, count, lengthTiles), cabinIndex);
+}
+
 const CABIN_TINT = rgb('#f8fafc');
 const CABIN_GOLD = rgb('#eab308');
 const CABIN_SILVER = rgb('#e2e8f0');
 const CABIN_GLASS = rgb('#7dd3fc');
 const HANGER_STEEL = rgb('#334155');
+
+/** Ride: the first cabin of a line in frame `stamp`, on the line's centre (the two cables are a little either side). */
+interface CabinPose extends LinePose {
+  stamp: number;
+}
 
 interface CabinPool {
   geo: THREE.BufferGeometry;
@@ -101,7 +184,10 @@ export class AerialCabins3D {
   private readonly _mat = new THREE.Matrix4();
   private readonly _color = new THREE.Color();
   private readonly linePhase = new Map<string, number>();
+  private readonly shuttles = new Map<string, ShuttleRun>();
   private readonly liveIds = new Set<string>();
+  private readonly poses = new Map<string, CabinPose>();
+  private frameStamp = 0;
   private samplerTiles: WorldState['tiles'] | null = null;
   private samplerMesh = getTerrainMeshCache();
   private readonly sampleGround = (wx: number, wz: number): number =>
@@ -119,7 +205,34 @@ export class AerialCabins3D {
 
   public invalidate(): void {
     this.linePhase.clear();
+    this.shuttles.clear();
+    this.poses.clear();
     this.lastSec = -1;
+  }
+
+  /**
+   * Where the first cabin of an aerial line was in the last frame, drawn or not; null for a line that is not running
+   * and for any other cabin. The object is the line's own and changes every frame.
+   */
+  public cabinPose(lineId: string, cabinIdx: number): LinePose | null {
+    const p = cabinIdx === 0 ? this.poses.get(lineId) : undefined;
+    return p && p.stamp === this.frameStamp ? p : null;
+  }
+
+  /** Records the first cabin, `t` of the way from `from` to `to`. Its height is only known while it is drawn. */
+  private recordPose(line: WorldState['aerialLines'][number], key: string, t: number, heading: number): void {
+    const dx = line.to.x - line.from.x;
+    const dz = line.to.y - line.from.y;
+    const x = line.from.x + 0.5 + dx * t;
+    const z = line.from.y + 0.5 + dz * t;
+    let p = this.poses.get(key);
+    if (!p) this.poses.set(key, (p = { x, y: this.sampleGround(x, z), z, hx: 1, hz: 0, stamp: 0 }));
+    const len = Math.hypot(dx, dz) || 1;
+    p.x = x;
+    p.z = z;
+    p.hx = (dx / len) * heading;
+    p.hz = (dz / len) * heading;
+    p.stamp = this.frameStamp;
   }
 
   public update(state: WorldState, timeSec: number, targetX: number, targetZ: number, cullR: number, emitter?: DynamicEmitter): void {
@@ -127,6 +240,7 @@ export class AerialCabins3D {
     this.gondolaPool.count = 0;
     this.cableCarPool.count = 0;
     this.funicularPool.count = 0;
+    this.frameStamp++;
 
     const lines = state.aerialLines;
     if (!lines || lines.length === 0 || cullR <= 0) {
@@ -154,15 +268,34 @@ export class AerialCabins3D {
       liveIds.add(lineKey);
       let phase = this.linePhase.get(lineKey);
       if (phase === undefined) {
-        phase = li * 0.37;
+        // Lines start out of step with each other.
+        phase = li * 7.3;
       } else if (!line.windHold) {
         phase += dtSec;
       }
       this.linePhase.set(lineKey, phase);
 
+      const length = Math.hypot(line.to.x - line.from.x, line.to.y - line.from.y);
+      // Cable cars and funiculars run 2 to 4 cars, and keep their swing from frame to frame
+      const shuttleCars = Math.max(2, Math.min(4, Math.round(line.cabins || 2)));
+      let shuttle = this.shuttles.get(lineKey);
+      if (line.kind !== 'gondola') {
+        if (!shuttle) this.shuttles.set(lineKey, (shuttle = shuttleAt(line.kind, phase, shuttleCars, length)));
+        else advanceShuttle(line.kind, shuttle, line.windHold ? 0 : dtSec, shuttleCars, length);
+      }
+
       const tA = tiles[line.from.y]?.[line.from.x];
       const tB = tiles[line.to.y]?.[line.to.x];
       if (!tA || !tB || tA.buildProgress < 80 || tB.buildProgress < 80 || tA.powered === false || tB.powered === false) continue;
+
+      if (line.kind === 'gondola') {
+        const lap = (phase * tilesPerSecond(line.kind)) / (2 * Math.max(1, length));
+        const p = lap - Math.floor(lap);
+        this.recordPose(line, lineKey, p < 0.5 ? p * 2 : 2 - p * 2, p < 0.5 ? 1 : -1);
+      } else {
+        this.recordPose(line, lineKey, 1 - shuttleAlong(line.kind, shuttle!, 0), Math.sin(shuttle!.angle) >= 0 ? -1 : 1);
+      }
+      const pose = this.poses.get(lineKey)!;
 
       const midX = (line.from.x + line.to.x) * 0.5 - targetX;
       const midZ = (line.from.y + line.to.y) * 0.5 - targetZ;
@@ -173,82 +306,71 @@ export class AerialCabins3D {
       const windSway = line.windHold ? Math.sin(timeSec * 3.8 + li * 1.7) * 0.09 : 0;
 
       if (line.kind === 'gondola') {
-        const perSide = Math.max(1, Math.min(8, Math.round((line.cabins || 4) / 2)));
-        const cycle = (phase * 0.052 + li * 0.17) % 1;
-        for (const side of [-1, 1] as const) {
-          for (let ci = 0; ci < perSide; ci++) {
-            if (this.gondolaPool.count >= this.gondolaPool.cap) break;
-            const rawU = (ci / perSide + (side > 0 ? cycle : 1 - cycle)) % 1;
-            const pt = sampleAerialCatenary(tiles, line, rawU, side * 0.14, sampler);
-            const yaw = Math.atan2(pt.tx, pt.tz);
-            this._pos.set(pt.x, pt.y, pt.z);
-            // Suspended gondolas stay level by gravity except under gusty wind holds
-            this._euler.set(0, yaw, windSway, 'YXZ');
-            this._quat.setFromEuler(this._euler);
-            this._mat.compose(this._pos, this._quat, this._scale);
-            const idx = this.gondolaPool.count++;
-            this.gondolaPool.mesh.setMatrixAt(idx, this._mat);
-            this.gondolaPool.mesh.setColorAt(idx, this._color);
-            const gy = Math.max(waterSurfaceY, sampler(pt.x, pt.z));
-            const sh = computeAirShadow(pt.y - gy, 0.16, 0.20, 0.28);
-            emitter?.emitContactShadow?.(pt.x, gy + 0.012, pt.z, pt.tx, 0, pt.tz, sh.w, sh.l, sh.alpha);
-          }
+        const cars = 2 * Math.max(1, Math.min(8, Math.round((line.cabins || 4) / 2)));
+        for (let ci = 0; ci < cars; ci++) {
+          if (this.gondolaPool.count >= this.gondolaPool.cap) break;
+          const { t, heading } = aerialCabinProgress(line.kind, phase, ci, cars, length);
+          const pt = sampleAerialCatenary(tiles, line, t, heading * 0.14, sampler);
+          if (ci === 0) pose.y = pt.y;
+          const yaw = Math.atan2(pt.tx, pt.tz);
+          this._pos.set(pt.x, pt.y, pt.z);
+          // Suspended gondolas stay level by gravity except under gusty wind holds
+          this._euler.set(0, yaw, windSway, 'YXZ');
+          this._quat.setFromEuler(this._euler);
+          this._mat.compose(this._pos, this._quat, this._scale);
+          const idx = this.gondolaPool.count++;
+          this.gondolaPool.mesh.setMatrixAt(idx, this._mat);
+          this.gondolaPool.mesh.setColorAt(idx, this._color);
+          const gy = Math.max(waterSurfaceY, sampler(pt.x, pt.z));
+          const sh = computeAirShadow(pt.y - gy, 0.16, 0.20, 0.28);
+          emitter?.emitContactShadow?.(pt.x, gy + 0.012, pt.z, pt.tx, 0, pt.tz, sh.w, sh.l, sh.alpha);
         }
       } else if (line.kind === 'cable_car') {
-        const totalCars = Math.max(2, Math.min(4, Math.round(line.cabins || 2)));
-        const ping = 0.5 - 0.44 * Math.cos(phase * 0.22 + li * 1.1);
-        let placed = 0;
-        for (let pass = 0; pass < 2 && placed < totalCars; pass++) {
-          const offset = pass === 0 ? 0 : 0.22;
-          for (const side of [-1, 1] as const) {
-            if (placed >= totalCars || this.cableCarPool.count >= this.cableCarPool.cap) break;
-            const rawS = side > 0 ? ping + offset : 1 - ping - offset;
-            const s = Math.max(0.04, Math.min(0.96, rawS));
-            const pt = sampleAerialCatenary(tiles, line, s, side * 0.18, sampler);
-            const yaw = Math.atan2(pt.tx, pt.tz);
-            this._pos.set(pt.x, pt.y, pt.z);
-            this._euler.set(0, yaw, windSway, 'YXZ');
-            this._quat.setFromEuler(this._euler);
-            this._mat.compose(this._pos, this._quat, this._scale);
-            const idx = this.cableCarPool.count++;
-            this.cableCarPool.mesh.setMatrixAt(idx, this._mat);
-            this.cableCarPool.mesh.setColorAt(idx, this._color);
-            placed++;
-            const gy = Math.max(waterSurfaceY, sampler(pt.x, pt.z));
-            const sh = computeAirShadow(pt.y - gy, 0.22, 0.34, 0.30);
-            emitter?.emitContactShadow?.(pt.x, gy + 0.012, pt.z, pt.tx, 0, pt.tz, sh.w, sh.l, sh.alpha);
-          }
+        for (let ci = 0; ci < shuttleCars; ci++) {
+          if (this.cableCarPool.count >= this.cableCarPool.cap) break;
+          const { t } = shuttleCar(line.kind, shuttle!, ci);
+          const pt = sampleAerialCatenary(tiles, line, t, ci % 2 === 0 ? -0.18 : 0.18, sampler);
+          if (ci === 0) pose.y = pt.y;
+          const yaw = Math.atan2(pt.tx, pt.tz);
+          this._pos.set(pt.x, pt.y, pt.z);
+          this._euler.set(0, yaw, windSway, 'YXZ');
+          this._quat.setFromEuler(this._euler);
+          this._mat.compose(this._pos, this._quat, this._scale);
+          const idx = this.cableCarPool.count++;
+          this.cableCarPool.mesh.setMatrixAt(idx, this._mat);
+          this.cableCarPool.mesh.setColorAt(idx, this._color);
+          const gy = Math.max(waterSurfaceY, sampler(pt.x, pt.z));
+          const sh = computeAirShadow(pt.y - gy, 0.22, 0.34, 0.30);
+          emitter?.emitContactShadow?.(pt.x, gy + 0.012, pt.z, pt.tx, 0, pt.tz, sh.w, sh.l, sh.alpha);
         }
       } else {
         // Funicular: counterbalanced rack cars pitching with hillside rail slope
-        const totalCars = Math.max(2, Math.min(4, Math.round(line.cabins || 2)));
-        const ping = 0.5 - 0.44 * Math.cos(phase * 0.26 + li * 0.9);
-        let placed = 0;
-        for (let pass = 0; pass < 2 && placed < totalCars; pass++) {
-          const offset = pass === 0 ? 0 : 0.2;
-          for (const side of [-1, 1] as const) {
-            if (placed >= totalCars || this.funicularPool.count >= this.funicularPool.cap) break;
-            const rawS = side > 0 ? ping + offset : 1 - ping - offset;
-            const s = Math.max(0.04, Math.min(0.96, rawS));
-            const pt = sampleAerialCatenary(tiles, line, s, side, sampler);
-            const yaw = Math.atan2(pt.tx, pt.tz);
-            const horiz = Math.hypot(pt.tx, pt.tz) || 1;
-            const pitch = -Math.atan2(pt.ty, horiz);
-            this._pos.set(pt.x, pt.y - 0.004, pt.z);
-            this._euler.set(pitch, yaw, 0, 'YXZ');
-            this._quat.setFromEuler(this._euler);
-            this._mat.compose(this._pos, this._quat, this._scale);
-            const idx = this.funicularPool.count++;
-            this.funicularPool.mesh.setMatrixAt(idx, this._mat);
-            this.funicularPool.mesh.setColorAt(idx, this._color);
-            placed++;
-            emitter?.emitContactShadow?.(pt.x, pt.y - 0.018, pt.z, pt.tx, pt.ty, pt.tz, 0.20, 0.38, 0.42);
-          }
+        for (let ci = 0; ci < shuttleCars; ci++) {
+          if (this.funicularPool.count >= this.funicularPool.cap) break;
+          const { t } = shuttleCar(line.kind, shuttle!, ci);
+          const pt = sampleAerialCatenary(tiles, line, t, ci % 2 === 0 ? -1 : 1, sampler);
+          if (ci === 0) pose.y = pt.y;
+          const yaw = Math.atan2(pt.tx, pt.tz);
+          const horiz = Math.hypot(pt.tx, pt.tz) || 1;
+          const pitch = -Math.atan2(pt.ty, horiz);
+          this._pos.set(pt.x, pt.y - 0.004, pt.z);
+          this._euler.set(pitch, yaw, 0, 'YXZ');
+          this._quat.setFromEuler(this._euler);
+          this._mat.compose(this._pos, this._quat, this._scale);
+          const idx = this.funicularPool.count++;
+          this.funicularPool.mesh.setMatrixAt(idx, this._mat);
+          this.funicularPool.mesh.setColorAt(idx, this._color);
+          emitter?.emitContactShadow?.(pt.x, pt.y - 0.018, pt.z, pt.tx, pt.ty, pt.tz, 0.20, 0.38, 0.42);
         }
       }
     }
     if (this.linePhase.size > liveIds.size + 8) {
-      for (const key of this.linePhase.keys()) if (!liveIds.has(key)) this.linePhase.delete(key);
+      for (const key of this.linePhase.keys()) {
+        if (liveIds.has(key)) continue;
+        this.linePhase.delete(key);
+        this.shuttles.delete(key);
+        this.poses.delete(key);
+      }
     }
 
     for (const p of this.allPools) {
@@ -265,6 +387,8 @@ export class AerialCabins3D {
     if (this.disposed) return;
     this.disposed = true;
     this.linePhase.clear();
+    this.shuttles.clear();
+    this.poses.clear();
     this.liveIds.clear();
     this.samplerTiles = null;
     for (const p of this.allPools) {

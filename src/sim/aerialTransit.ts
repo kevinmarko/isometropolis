@@ -17,6 +17,7 @@ import {
   isMegaWonder,
   isMultiTilePrimary,
 } from './constants.ts';
+import { cemeteryKeepReason } from './deathcare.ts';
 import { isNavigableWater } from './maritime.ts';
 import { getTransitCapacityLevelMult } from './transitEconomics.ts';
 
@@ -260,6 +261,8 @@ export function validateAerialLineDrag(
   if (!checkA.ok) return fail(checkA.reason!);
   const checkB = canEndpointHostStation(tB, civId, stationSt);
   if (!checkB.ok) return fail(checkB.reason!);
+  const kept = cemeteryKeepReason(tiles, tA) ?? cemeteryKeepReason(tiles, tB);
+  if (kept) return fail(kept);
 
   if (kind === 'funicular' && tA && tB && Math.abs(tA.elevation - tB.elevation) < 1) {
     return fail('Mountain Funicular needs an elevation climb of at least 1 level between valley and summit.');
@@ -557,21 +560,25 @@ const AERIAL_DESTINATION_SCORES: Readonly<Record<string, { score: number; label:
   park: { score: 6, label: 'Scenic Park' },
 };
 
+/** The lines with a terminal on `coord`, in the order they were built. */
+export function aerialLinesAtStation(lines: readonly AerialTransitLine[], coord: Coord): AerialTransitLine[] {
+  const here = (c: Coord): boolean => c.x === coord.x && c.y === coord.y;
+  return lines.filter((l) => here(l.from) || here(l.to));
+}
+
 export function isAerialLineWindHeld(
   ctx: Pick<WorldContext, 'weather' | 'activeDisaster'>,
   line: AerialTransitLine
 ): boolean {
   const spec = AERIAL_MODE_SPECS[line.kind] ?? AERIAL_MODE_SPECS.gondola;
   const capLevel = Math.max(1, Math.min(4, Math.round(line.capacityLevel ?? 1)));
-  const midX = (line.from.x + line.to.x) * 0.5;
-  const midY = (line.from.y + line.to.y) * 0.5;
+  const dx = line.to.x - line.from.x;
+  const dy = line.to.y - line.from.y;
+  const lenSq = dx * dx + dy * dy;
+  // Measured to the nearest point of the cable, so weather anywhere along a long span holds the cars.
   const hitsArea = (cx: number, cy: number, radius: number): boolean => {
-    const r = radius + 1.5;
-    return (
-      Math.hypot(line.from.x - cx, line.from.y - cy) <= r ||
-      Math.hypot(midX - cx, midY - cy) <= r ||
-      Math.hypot(line.to.x - cx, line.to.y - cy) <= r
-    );
+    const u = lenSq > 0 ? Math.max(0, Math.min(1, ((cx - line.from.x) * dx + (cy - line.from.y) * dy) / lenSq)) : 0;
+    return Math.hypot(line.from.x + dx * u - cx, line.from.y + dy * u - cy) <= radius + 1.5;
   };
   for (const wc of ctx.weather ?? []) {
     if (wc.type === 'tornado' && hitsArea(wc.x, wc.y, wc.radius ?? 4)) {
@@ -697,9 +704,11 @@ export function evaluateAerialTransitNetwork(
     const fareTier = line.fareTier ?? 'standard';
     const capLevel = Math.max(1, Math.min(4, Math.round(line.capacityLevel ?? 1))) as 1 | 2 | 3 | 4;
 
+    const wasHeld = line.windHold === true;
     const active = tA.buildProgress >= 80 && tB.buildProgress >= 80 && tA.powered !== false && tB.powered !== false;
     if (!active) {
-      line.windHold = false;
+      // A held line stays held while the wind lasts, so a power cut mid-storm is not logged as a second stop.
+      line.windHold = wasHeld && isAerialLineWindHeld(ctx, line);
       line.riders = 0;
       line.dailyTourists = 0;
       line.fareRevenue = 0;
@@ -716,6 +725,16 @@ export function evaluateAerialTransitNetwork(
 
     const windHold = isAerialLineWindHeld(ctx, line);
     line.windHold = windHold;
+    if (windHold !== wasHeld && line.ownerCivId === ctx.chosenCivId) {
+      const name = line.name || AERIAL_MODE_SPECS[line.kind].label;
+      ctx.addChronicle(
+        windHold
+          ? `🌬️ High winds have stopped ${name}. It reopens when the storm moves off the cable.`
+          : `🚡 Winds have eased: ${name} is running again.`,
+        windHold ? 'warn' : 'good',
+        { ...line.from }
+      );
+    }
     if (windHold) {
       line.riders = 0;
       line.dailyTourists = 0;

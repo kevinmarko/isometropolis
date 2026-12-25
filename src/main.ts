@@ -21,7 +21,7 @@ import type { ServiceFundingId } from './types.ts';
 // [/feat-budget-emergency]
 import { isSculptTool } from './sim/terraformBrushes.ts';
 // [/feat-worldgen-terraform]
-import { openLotDesignPicker } from './ui/lotDesignPicker.ts';
+import { closeLotDesignPicker, openLotDesignPicker } from './ui/lotDesignPicker.ts';
 import { startIncident } from './sim/incidents.ts';
 import { startCityEvent } from './sim/events.ts';
 // [feat-aviation]
@@ -31,13 +31,14 @@ import { stampStructure } from './sim/stampStructure.ts'; // [feat-living-waterf
 import { stampCleanTechDemo } from './sim/cleanTech/demo.ts';
 import { computeAirportTier } from './sim/aviation.ts';
 // [/feat-aviation]
-import type { AdaptiveReuseChoice, CityEventKind, CustomCoasterDesign, DisasterResponseChoice, PlacementSynergy, Season, TelegraphedDisasterKind } from './types.ts';
+import type { AdaptiveReuseChoice, CityEventKind, CivicSpectacleKind, CustomCoasterDesign, DisasterResponseChoice, PlacementSynergy, Season, SpectacleKindId, TelegraphedDisasterKind } from './types.ts';
 import { compositeTiltShift, effectivePhotoViewYaw, formatPhotoSunTime } from './ui/photoPostcard.ts';
 import { evaluatePlacementSynergy } from './sim/placementSynergy.ts';
 import {
   addDraftItem,
   isDraftableTool,
   removeDraftAt,
+  draftPlanToBlueprint,
   toDraftCorridorSpec,
   undoLastDraftItem,
 } from './sim/draftPlan.ts';
@@ -54,7 +55,11 @@ import {
   setCloseZoomAllowed,
 } from './render/isoMath.ts';
 import { renderMinimap, setLandValueSubMode as setMinimapLandValueSubMode } from './render/minimap.ts';
-import { clearRouteQueryCache } from './render/routeQuery.ts';
+import { type FollowFilter, emptyRosterMessage } from './render/followCam.ts';
+import { advanceVehicleClock } from './render/followWiring.ts';
+import { canInspectRoutesOnTile, clearRouteQueryCache, type RouteQueryView } from './render/routeQuery.ts';
+import { cardActionTile, pressInspectorAction } from './ui/inspectActions.ts';
+import { RouteHover, RouteQueryPanel, flyAlongRoute, routePlaceName } from './ui/routeQueryPanel.ts';
 import {
   getTerrainMeshCache,
   renderWorld,
@@ -78,7 +83,6 @@ import {
   ERA_DEFS,
   MILITARY_STANCE_DEFS,
   MUSTER_ROLE_DEFS,
-  OVERLAY_DEFS,
   ROAD_STYLE_DEFS,
   PARK_STYLE_DEFS,
   PLAZA_STYLE_DEFS,
@@ -93,7 +97,6 @@ import {
 import { isRoadStampTool, previewRoadStamp } from './sim/roadStamps.ts';
 import { bridgeKindProblem } from './sim/roadPlanner.ts';
 import { createShowcaseMetropolis } from './sim/showcaseCity.ts';
-import { isUnitGarrisoned } from './sim/units.ts';
 import { ZOOM_INTERACTIVE_MS, nextMacroAccum, shouldDeferMacroTick } from './sim/tickDeferral.ts';
 import { Renderer3D, surfaceViewTileCorners, type Quality3D } from './render3d/renderer3d.ts';
 import { getMegaWonderUnlockStatus, type MegaWonderId } from './sim/pantheon.ts';
@@ -132,7 +135,10 @@ import { bindTopMenuPlacement } from './ui/menuPlacement.ts';
 import { HudView, canRotateTool } from './ui/hud.ts';
 import { UxHud } from './ui/uxTooling.ts';
 import { TourController, TOUR_STEPS, hasSeenTour, tourDayOverrideFor, type TourStep } from './ui/tour.ts';
-import { DEFAULT_TOOL, escapeAction, keyRepeatAllowed, toolAfterButtonClick, shortcutKeyName } from './ui/toolSelection.ts';
+import { DEFAULT_TOOL, escapeAction, keyRepeatAllowed, toolAfterButtonClick } from './ui/toolSelection.ts';
+import { pushRecentTool } from './ui/recentTools.ts';
+import { mapKeyAction } from './ui/shortcuts.ts';
+import { mountShortcutsSheet } from './ui/shortcutsSheet.ts';
 import { SpacePanGesture } from './ui/spacePan.ts';
 import {
   SERVICE_KIND_LABEL,
@@ -169,14 +175,13 @@ import { reuseLotCoords } from './sim/cleanTech/adaptiveReuse.ts';
 // [/feat-blueprints]
 // [feat-district-identity]
 import { openDistrictRename } from './ui/districtRenameBox.ts';
+import { createElectionNotices } from './ui/electionNotices.ts';
 import { districtSpecBlocker } from './sim/districtIdentity.ts';
 // [/feat-district-identity]
 import { CurvePreview3D } from './render3d/curvePreview3d.ts';
 import { findNetworkGaps } from './sim/networkDiagnostics.ts';
 import { TransitLineOverlay3D } from './render3d/transitOverlay3d.ts';
 import { pickGroundAtScreen, shortestRotationSteps, tweenedCamera, type GroundOffset } from './render3d/cameraTween.ts';
-import { WATER_Y, groundHeightAt } from './render3d/coords3d.ts';
-import { getRoadDeckHeightAt } from './render3d/roads/splines.ts';
 import { maxSurfaceHeight, surfaceHeightSampler, terrainSurfaceHeightAt } from './render3d/terrainField.ts';
 import { OrthographicCamera, Vector3 } from 'three';
 import { cameraLookTarget } from './render3d/isoCamera.ts';
@@ -247,6 +252,7 @@ setCloseZoomAllowed(true);
 
 const sound = new SoundEngine();
 const hud = new HudView();
+const openShortcutsSheet = mountShortcutsSheet(document);
 let blueprintGhost3d: BlueprintGhost3D | null = null;
 let draftPlanGhost3d: BlueprintGhost3D | null = null;
 
@@ -335,6 +341,8 @@ const stamps = createStampSessionsController({
   markInteractiveCommit: () => {
     pendingInteractiveCommit = true;
   },
+  flyTo: (x, y, zoom, ms) => flyTo(x, y, zoom, ms),
+  jumpCamera: (x, y) => jumpCamera(x, y),
   setPreviewFromBlueprint: (label, details) => {
     previewTiles = [];
     previewCostFaith = 0;
@@ -345,6 +353,7 @@ const stamps = createStampSessionsController({
   },
 });
 
+const blueprintLibrary = stamps.blueprintLibrary;
 const blueprintPanel = stamps.blueprintPanel;
 const coasterDesigner = stamps.coasterDesigner;
 const themeParkStudio = stamps.themeParkStudio;
@@ -368,6 +377,10 @@ const camCtrl = createCameraAndInspectController({
   getViewLayer: () => viewLayer,
   getGridMode: () => gridMode,
   getPhotoMode: () => photoMode,
+  getVehicleClock: () => vehicleClock(),
+  getSelectedTile: () => selectedTile,
+  getHoverTile: () => hoverTile,
+  getRouteQueryActive: () => routeQueryActive,
   getRenderer3d: () => renderer3d,
   getHud: () => hud,
   getUx: () => ux,
@@ -378,11 +391,16 @@ const camCtrl = createCameraAndInspectController({
 
 const rotTween = camCtrl.rotTween;
 const followCam = camCtrl.followCam;
+const unitDrawHeight = camCtrl.unitDrawHeight;
+const rideDelta = camCtrl.rideDelta;
+const jumpCamera = camCtrl.jumpCamera;
 const flyTo = camCtrl.flyTo;
 const stepFlight = camCtrl.stepFlight;
 const rotateCamera = camCtrl.rotateCamera;
 const resetCameraNorth = camCtrl.resetCameraNorth;
+const syncFollowCamControls = camCtrl.syncFollowCamControls;
 const syncFollowCamUI = camCtrl.syncFollowCamUI;
+const rideLine = camCtrl.rideLine;
 const toggleFollowCam = camCtrl.toggleFollowCam;
 const openBuildingInspect = camCtrl.openBuildingInspect;
 const closeBuildingInspect = camCtrl.closeBuildingInspect;
@@ -408,10 +426,21 @@ const getLineBuilderOverlayState = lineBuilder.getOverlayState;
 
 let state = saveStorage.loadInitialWorld();
 const startedFreshShowcase = saveStorage.startedFreshShowcase();
+// Elections speak up with one toast each (a pledge waiting, a ballot result); City Hall has the button. No dialogs.
+const electionNotices = createElectionNotices(state);
+function announceElectionNews(): void {
+  const msg = electionNotices.next(state);
+  if (!msg) return;
+  hud.showToast(msg, 8000);
+  hud.announce(msg);
+}
 let activeTool: ToolId = 'inspect';
 let overlay: OverlayMode = 'none';
 let simSpeed: 0 | 1 | 2 | 4 = 1;
+let visualTimeSec = 0;
 
+/** Tick phases to run in one frame once the next tick is already due (a tick has about a dozen). */
+const OVERDUE_PHASES_PER_FRAME = 4;
 // The macro tick runs in phases, one per frame (engine.stepWorldTickSlice), so no single frame carries all of it.
 // Anything the player does must see a whole tick: these listeners are registered first, in the capture phase, so a
 // half-done tick completes before any button, shortcut or dialog handler reads or edits the world.
@@ -498,6 +527,18 @@ let viewportH = 600;
 let hoverTile: Coord | null = null;
 let selectedTile: Coord | null = null;
 let routeQueryActive = false;
+/** Keeps a hovered lot's Route Query rows up while the pointer goes to them. */
+const routeHover = new RouteHover();
+/** Route Query's rows live in the Inspect tab, so turning it on brings that tab forward. */
+function setRouteQuery(on: boolean): void {
+  routeQueryActive = on;
+  if (!on) routeHover.clear();
+  if (on) dockTabs?.select('inspect');
+  refreshInspector();
+}
+/** Which route arcs to draw: the hovered or focused row of the Route Query panel, and its kind chips. */
+let routeQueryView: RouteQueryView = {};
+let routeQueryPanel: RouteQueryPanel | null = null;
 let gridMode: SurveyGridMode = 'off';
 let dragFlipBend = false;
 let dragBlockGrid = false;
@@ -572,6 +613,8 @@ function syncPhotoModeControls(): void {
   }
 }
 let photoDayTimeOverride: number | null = null;
+/** The clock the drawn vehicles run on: it stops while the game is paused and in Photo Mode. */
+const vehicleClock = (): number => frozenTimeSec ?? visualTimeSec;
 
 // ---- ux-tooling state: smooth rotation, day speed, 3D overlays, click inspection, tour
 const viewOffsetScratch: GroundOffset = { x: 0, z: 0 };
@@ -660,6 +703,8 @@ function syncUndergroundBarUI(): void {
   if (curveBtn) curveBtn.setAttribute('aria-pressed', String(dragCurveMode && activeTool === 'civ_subway'));
   const stnBtn = document.getElementById('btn-ug-metro-station');
   if (stnBtn) stnBtn.setAttribute('aria-pressed', String(activeTool === 'civ_metro'));
+  const pipeBtn = document.getElementById('btn-ug-water-pipe');
+  if (pipeBtn) pipeBtn.setAttribute('aria-pressed', String(activeTool === 'civ_aqueduct'));
   const portalBtn = document.getElementById('btn-ug-portal');
   if (portalBtn) portalBtn.setAttribute('aria-pressed', String(activeTool === 'civ_transit_portal'));
   const eraseBtn = document.getElementById('btn-ug-erase');
@@ -760,7 +805,10 @@ function cycleSurveyGrid(): void {
 }
 
 function refreshInspector(): void {
-  const focus = selectedTile ?? hoverTile;
+  const focus = routeHover.focus(selectedTile, hoverTile, routeQueryActive, (c) => {
+    const t = state.tiles[c.y]?.[c.x];
+    return Boolean(t && canInspectRoutesOnTile(t));
+  });
   hud.updateInspector(focus ? state.tiles[focus.y]?.[focus.x] ?? null : null, state, routeQueryActive);
   syncBuildingInspectCard();
 }
@@ -814,6 +862,7 @@ function resetUiForNewWorld(): void {
   syncDraftPlanUI();
   cancelPointerGestures(true);
   hoverTile = null;
+  routeHover.clear();
   selectedTile = null;
   previewTiles = [];
   previewCostFaith = 0;
@@ -826,7 +875,9 @@ function resetUiForNewWorld(): void {
   clearRouteQueryCache();
   closeLineBuilder();
   closeBuildingInspect();
+  closeLotDesignPicker(false); // its lot coordinates belong to the old world
   modals.resetTransientModals();
+  electionNotices.reset(state);
   rotTween.cancel();
   camCtrl.clearFlight();
   followCam.stop();
@@ -871,7 +922,7 @@ const modalsDeps: ModalsDependencies = {
   },
   openMapGenerator: () => mapGeneratorModal.open(),
   focusTile: (coord) => {
-    centerCameraOnTile(cam, coord.x, coord.y);
+    jumpCamera(coord.x, coord.y);
     selectedTile = coord;
     refreshInspector();
   },
@@ -881,6 +932,7 @@ const modalsDeps: ModalsDependencies = {
   onOpenLineBuilder: (opts) => {
     openLineBuilder(opts);
   },
+  onRideLine: (lineId) => rideLine(lineId),
   onStateMutated: (msg, sfx) => {
     markUnsaved();
     pruneSelectedUnits();
@@ -1024,6 +1076,7 @@ function toggleUndergroundMode(force?: ViewLayerMode): void {
     if (curvePreview3d) curvePreview3d.group.visible = false;
   }
   closeBuildingInspect();
+  routeQueryPanel?.setUnderground(viewLayer === 'underground');
   const btn = document.getElementById('btn-underground-toggle');
   if (btn) btn.setAttribute('aria-pressed', String(viewLayer === 'underground'));
   const ugBar = document.getElementById('underground-bar') as (HTMLElement & { showPopover?: () => void; hidePopover?: () => void }) | null;
@@ -1048,6 +1101,7 @@ function toggleUndergroundMode(force?: ViewLayerMode): void {
   );
   sound.playClick();
   updatePreview();
+  if (followCam.isActive) syncFollowCamUI();
 }
 
 // [review-fix] U1: closing a top-bar dialog (Blueprints, City Hall, World, ...) hands focus back to the button that opened
@@ -1080,6 +1134,7 @@ function togglePhotoMode(force?: boolean): void {
     // An open top menu, floating popover, or command palette would otherwise sit over the clean shot and come back afterwards.
     closeAllPopovers();
     commandPaletteRef?.close();
+    closeLotDesignPicker(false); // the shot must not show the panel, or a design nobody has paid for
   }
   const bar = document.getElementById('photo-mode-bar');
   if (bar) bar.hidden = !photoMode;
@@ -1180,7 +1235,7 @@ function exportPhotoPostcard(): void {
     if (curvePreview3d) curvePreview3d.group.visible = false;
     renderer3d.districtLabelsHidden = true; // [feat-district-identity] postcards never carry the district names
     renderer3d.render(state, cam, viewportW, viewportH, {
-      timeSec: frozenTimeSec ?? performance.now() / 1000,
+      timeSec: vehicleClock(), // as on screen, so the vehicle being followed is where the player framed it
       dayTimeOverride: photoDayTimeOverride,
       seasonOverride: photoMode ? photoSeasonOverride : null,
       focusDimTarget: 0,
@@ -1213,6 +1268,7 @@ function exportPhotoPostcard(): void {
     activeTool,
     overlay: 'none',
     timeSec: frozenTimeSec ?? performance.now() / 1000,
+    vehicleTimeSec: vehicleClock(),
     routeQueryActive: false,
     selectedUnitIds: undefined,
     selectionScreenRect: null,
@@ -1330,6 +1386,7 @@ function selectTool(tool: ToolId): void {
   syncUndergroundBarUI();
   updatePreview();
   sound.playClick();
+  pushRecentTool(browserStorage(), tool);
 }
 
 type LandValueSubMode = 'landValue' | 'pollution';
@@ -1418,9 +1475,19 @@ function setSpeed(speed: 0 | 1 | 2 | 4): void {
   sound.playClick();
 }
 
+/** An Undo or Redo step the world does not allow right now: say why. The step stays on its button. */
+function refuseHistoryStep(message: string): void {
+  hud.syncHistoryButtons(state);
+  hud.announceFailure(message);
+  sound.playAlert();
+}
+
 function performUndo(): void {
   const res = state.undo();
-  if (!res.restored) return;
+  if (!res.restored) {
+    if (res.reason) refuseHistoryStep(`Can't undo ${res.label}. ${res.reason}`);
+    return;
+  }
   markUnsaved();
   pruneSelectedUnits();
   hud.syncBrushSizeSelection(state.getBrushSize());
@@ -1439,7 +1506,10 @@ function performUndo(): void {
 
 function performRedo(): void {
   const res = state.redo();
-  if (!res.restored) return;
+  if (!res.restored) {
+    if (res.reason) refuseHistoryStep(`Can't redo ${res.label}. ${res.reason}`);
+    return;
+  }
   markUnsaved();
   pruneSelectedUnits();
   hud.syncBrushSizeSelection(state.getBrushSize());
@@ -2100,6 +2170,12 @@ document.getElementById('btn-ug-metro-station')?.addEventListener('click', (e) =
   selectTool('civ_metro');
   (e.currentTarget as HTMLElement | null)?.blur();
 });
+document.getElementById('btn-ug-water-pipe')?.addEventListener('click', (e) => {
+  // pipes laid while the Water layer is hidden (Subway Only) would be invisible: show it again
+  undergroundFilters.water = true;
+  selectTool('civ_aqueduct');
+  (e.currentTarget as HTMLElement | null)?.blur();
+});
 document.getElementById('btn-ug-portal')?.addEventListener('click', (e) => {
   selectTool('civ_transit_portal');
   hud.announce('Rail ↔ Subway Portal — click on or beside surface rail / elevated viaduct to dive underground into subway tunnels (NYC style).');
@@ -2146,10 +2222,51 @@ document.getElementById('ug-filter-power')?.addEventListener('change', (e) => {
 
 document.getElementById('btn-follow-cam')?.addEventListener('click', () => toggleFollowCam());
 document.getElementById('flyout-btn-follow-cam')?.addEventListener('click', () => toggleFollowCam());
-document.getElementById('btn-follow-next')?.addEventListener('click', () => {
-  followCam.cycleTarget(state, 1);
+function stepFollowCam(delta: 1 | -1): void {
+  if (!followCam.cycleTarget(state, delta)) {
+    hud.announceFailure(emptyRosterMessage(followCam.filter, followCam.allCities));
+    sound.playAlert();
+    return;
+  }
   syncFollowCamUI();
   sound.playClick();
+}
+document.getElementById('btn-follow-prev')?.addEventListener('click', () => stepFollowCam(-1));
+document.getElementById('btn-follow-next')?.addEventListener('click', () => stepFollowCam(1));
+document.getElementById('follow-cam-filters')?.addEventListener('click', (e) => {
+  const chip = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-follow-filter]');
+  if (!chip) return;
+  const filter = chip.dataset.followFilter as FollowFilter;
+  if (followCam.selectFilter(state, filter) === 'empty') {
+    hud.announceFailure(emptyRosterMessage(filter, followCam.allCities));
+    sound.playAlert();
+    return;
+  }
+  syncFollowCamUI();
+  sound.playClick();
+});
+document.getElementById('btn-follow-cities')?.addEventListener('click', () => {
+  followCam.allCities = !followCam.allCities;
+  syncFollowCamControls();
+  hud.announce(followCam.allCities ? 'Prev and Next now visit every city.' : 'Prev and Next now stay in your city.');
+  sound.playClick();
+});
+document.getElementById('btn-follow-zoom')?.addEventListener('click', () => {
+  camCtrl.clearFlight();
+  const close = followCam.toggleStreetZoom(cam, prefersReducedMotion());
+  syncFollowCamControls();
+  hud.announce(close ? 'Zoomed in to the street, still following.' : 'Zoomed back out, still following.');
+  sound.playClick();
+});
+document.getElementById('btn-follow-xray')?.addEventListener('click', () => toggleUndergroundMode());
+document.getElementById('btn-follow-photo')?.addEventListener('click', () => {
+  togglePhotoMode(true);
+  hud.showToast('Photo Mode, still following. Press Esc to go back to Follow-Cam.', 5000);
+  hud.announce('Photo Mode, still following. Press Escape to go back to Follow-Cam.');
+});
+// After a mouse click the card's buttons give the keyboard back to the map; a keyboard press keeps its place on the card
+document.getElementById('follow-cam-card')?.addEventListener('click', (e) => {
+  if (e.detail > 0) (e.target as HTMLElement).closest<HTMLButtonElement>('button')?.blur();
 });
 document.getElementById('btn-follow-exit')?.addEventListener('click', () => {
   followCam.stop();
@@ -2231,12 +2348,7 @@ document.getElementById('btn-draft-undo')?.addEventListener('click', () => {
   sound.playClick();
 });
 document.getElementById('btn-draft-clear')?.addEventListener('click', () => {
-  if (state.draftPlan.items.length === 0) return;
-  state.draftPlan.items = [];
-  markUnsaved();
-  syncDraftPlanUI();
-  hud.announce('Cleared all staged Master Plan ghosts.');
-  sound.playClick();
+  stamps.handleDraftClearClick();
 });
 document.getElementById('btn-draft-commit')?.addEventListener('click', () => {
   const res = state.commitDraftPlan();
@@ -2254,6 +2366,30 @@ document.getElementById('btn-draft-commit')?.addEventListener('click', () => {
     sound.playAlert();
   }
   hud.announce(res.message);
+});
+// Keeping the plan as a blueprint costs nothing: the name is asked for in the Blueprints panel.
+document.getElementById('btn-draft-save')?.addEventListener('click', () => {
+  const res = draftPlanToBlueprint(state, state.draftPlan, `Plan ${blueprintLibrary.size + 1}`);
+  if (!res.ok || !res.blueprint) {
+    hud.announceFailure(res.message);
+    sound.playAlert();
+    return;
+  }
+  const { cells } = res.blueprint;
+  blueprintPanel.showCapture({
+    ok: true,
+    blueprint: res.blueprint,
+    copied: {
+      roads: cells.filter((c) => c.road).length,
+      rails: cells.filter((c) => c.rail).length,
+      pipes: cells.filter((c) => c.pipe).length,
+      zones: cells.filter((c) => c.zone).length,
+      buildings: cells.filter((c) => c.building).length,
+    },
+    skipped: res.skipped.map((s) => ({ reason: s.reason, count: 1 })),
+    summary: res.message,
+  });
+  sound.playClick();
 });
 
 document.getElementById('btn-photo-mode')?.addEventListener('click', () => togglePhotoMode());
@@ -2666,7 +2802,7 @@ document.getElementById('btn-invasion-jump')!.addEventListener('click', () => {
   const ix = Number(bar.dataset.invX);
   const iy = Number(bar.dataset.invY);
   if (Number.isFinite(ix) && Number.isFinite(iy)) {
-    centerCameraOnTile(cam, ix, iy);
+    jumpCamera(ix, iy);
     selectedTile = { x: ix, y: iy };
     refreshInspector();
     sound.playClick();
@@ -2720,7 +2856,7 @@ document.getElementById('civ-selector')!.addEventListener('click', (e) => {
     hud.syncRoadStyleSelection(state.activeRoadStyle, state);
     hud.syncToolSelection(activeTool, state);
     const cap = state.getChosenCiv().capital;
-    if (cap) centerCameraOnTile(cam, cap.x, cap.y);
+    if (cap) jumpCamera(cap.x, cap.y);
     markUnsaved();
     hud.updateMetrics(state, true);
     sound.playClick();
@@ -2950,7 +3086,7 @@ hud.autoGridSwitch.addEventListener('change', () => {
 document.getElementById('btn-focus-capital')!.addEventListener('click', () => {
   const cap = state.getChosenCiv().capital;
   if (cap) {
-    centerCameraOnTile(cam, cap.x, cap.y);
+    jumpCamera(cap.x, cap.y);
     selectedTile = cap;
     refreshInspector();
     sound.playClick();
@@ -2992,9 +3128,13 @@ document.getElementById('tile-inspector')!.addEventListener('click', (e) => {
     sound.playClick();
     return;
   }
+  if (action === 'manage-aerial-line') {
+    if (btn.dataset.lineId) modals.openAerialLine(btn.dataset.lineId);
+    sound.playClick();
+    return;
+  }
   if (action === 'route-query') {
-    routeQueryActive = !routeQueryActive;
-    refreshInspector();
+    setRouteQuery(!routeQueryActive);
     hud.announce(routeQueryActive ? 'Route Query overlay enabled' : 'Route Query overlay hidden');
     sound.playClick();
     return;
@@ -3267,7 +3407,7 @@ document.getElementById('chronicle-history-list')!.addEventListener('click', (e)
   const x = Number(btn.dataset.chronicleX);
   const y = Number(btn.dataset.chronicleY);
   if (!Number.isFinite(x) || !Number.isFinite(y)) return;
-  centerCameraOnTile(cam, x, y);
+  jumpCamera(x, y);
   selectedTile = { x, y };
   refreshInspector();
   const pop = document.getElementById('chronicle-popover');
@@ -3282,7 +3422,7 @@ document.getElementById('citizen-pulse-body')?.addEventListener('click', (e) => 
   const x = Number(btn.dataset.focusX);
   const y = Number(btn.dataset.focusY);
   if (!Number.isFinite(x) || !Number.isFinite(y)) return;
-  centerCameraOnTile(cam, x, y);
+  jumpCamera(x, y);
   selectedTile = { x, y };
   refreshInspector();
   const pop = document.getElementById('citizen-pulse-popover');
@@ -3312,14 +3452,13 @@ document.getElementById('ticker-track')?.addEventListener('click', (e) => {
   if (fx && fy) {
     const x = Number(fx);
     const y = Number(fy);
-    centerCameraOnTile(cam, x, y);
+    jumpCamera(x, y);
     selectedTile = { x, y };
     refreshInspector();
   }
   const act = btn.dataset.actionKind;
   if (act === 'route_query') {
-    routeQueryActive = true;
-    refreshInspector();
+    setRouteQuery(true);
   } else if (act === 'city_hall') {
     modals.openCityHall();
   } else if (act === 'petition') {
@@ -3337,7 +3476,7 @@ document.getElementById('ticker-msg-btn')!.addEventListener('click', (e) => {
   if (fx && fy) {
     const x = Number(fx);
     const y = Number(fy);
-    centerCameraOnTile(cam, x, y);
+    jumpCamera(x, y);
     selectedTile = { x, y };
     refreshInspector();
   }
@@ -3379,7 +3518,7 @@ document.getElementById('btn-recenter')!.addEventListener('click', (e) => {
   camCtrl.clearFlight();
   rotTween.cancel();
   const cap = state.getChosenCiv().capital ?? { x: MAP_SIZE / 2, y: MAP_SIZE / 2 };
-  centerCameraOnTile(cam, cap.x, cap.y);
+  jumpCamera(cap.x, cap.y);
   cam.zoom = 1.38;
   blurIfPointerClick(e);
 });
@@ -3682,6 +3821,7 @@ canvas.addEventListener('pointermove', (e) => {
       updatePreview();
       return;
     }
+    routeHover.over(state.tiles[picked.ty][picked.tx], performance.now(), { x: e.clientX, y: e.clientY });
     if (isPlacingDrag) {
       dragStraightLock =
         (activeTool === 'civ_road' || activeTool === 'civ_rail' || activeTool === 'civ_highway' || activeTool === 'civ_el_rail' || activeTool === 'civ_hsr' || activeTool === 'civ_subway' || activeTool === 'civ_canal') &&
@@ -3692,8 +3832,11 @@ canvas.addEventListener('pointermove', (e) => {
     }
     updatePreview();
   } else {
+    const wasOnMap = hoverTile !== null;
     hoverTile = null;
     if (!isPlacingDrag) previewTiles = [];
+    routeHover.leave(routeQueryActive && !selectedTile, performance.now());
+    if (wasOnMap && routeQueryActive) refreshInspector();
   }
 });
 
@@ -3762,37 +3905,7 @@ function finishPointerInteraction(e: PointerEvent): void {
         let uScreenX: number;
         let uScreenY: number;
         if (renderer3d && mesh3d) {
-          let unitY: number;
-          if (u.role === 'warship') {
-            unitY = WATER_Y;
-          } else if (u.role === 'airship') {
-            unitY = groundHeightAt(mesh3d, state.tiles, u.x, u.y) + 1.45;
-          } else if (u.role === 'dragon') {
-            unitY = terrainSurfaceHeightAt(mesh3d, state.tiles, u.x, u.y) + 0.95;
-          } else if (
-            tile &&
-            (tile.structure === 'bridge' ||
-              tile.structure === 'drawbridge' ||
-              tile.structure === 'highway_ramp' ||
-              tile.structure === 'highway_interchange' ||
-              tile.elevatedDeck)
-          ) {
-            unitY = getRoadDeckHeightAt(mesh3d, state.tiles, u.x, u.y, 'auto') + 0.05;
-          } else {
-            const baseY = terrainSurfaceHeightAt(mesh3d, state.tiles, u.x, u.y);
-            const garLift =
-              tile && isUnitGarrisoned(state.tiles, u)
-                ? tile.structure === 'citadel'
-                  ? 0.45
-                  : tile.structure === 'watchtower'
-                    ? 0.42
-                    : tile.structure === 'sea_fort'
-                      ? 0.36
-                      : 0.28
-                : 0;
-            unitY = baseY + garLift + 0.05;
-          }
-          unitProjVec.set(u.x, unitY, u.y);
+          unitProjVec.set(u.x, unitDrawHeight(u), u.y);
           const sp = worldToScreen(renderer3d.camera, unitProjVec, viewportW, viewportH);
           uScreenX = sp.x;
           uScreenY = sp.y;
@@ -4113,6 +4226,7 @@ function cancelPointerGestures(includePan: boolean): void {
 canvas.addEventListener('pointerleave', () => {
   if (!isPlacingDrag && !isPanning && !isBoxSelecting) {
     hoverTile = null;
+    routeHover.leave(routeQueryActive && !selectedTile, performance.now());
     updatePreview();
     refreshInspector();
   }
@@ -4339,6 +4453,7 @@ window.addEventListener('keydown', (e) => {
         return;
       case 'clear-selection':
         selectedTile = null;
+        routeHover.clear();
         selectedUnitIds.clear();
         hud.setSelectedSquadCount(0, state);
         refreshInspector();
@@ -4386,48 +4501,36 @@ window.addEventListener('keydown', (e) => {
 
   keysPressed.add(e.code);
 
-  if (keyUpper === 'Q') {
-    if (e.repeat) return;
-    rotateCamera(-1);
+  // Camera keys (by position), survey grid, tools, `/`, `?` and overlays: the rules are in ui/shortcuts.ts
+  const action = mapKeyAction(e);
+  if (action?.kind === 'camera') {
+    if (action.turn !== 0 && !e.repeat) rotateCamera(action.turn);
     return;
   }
-  if (keyUpper === 'E') {
-    if (e.repeat) return;
-    rotateCamera(1);
-    return;
-  }
-  if (keyUpper === 'G') {
+  if (action?.kind === 'grid') {
     cycleSurveyGrid();
     return;
   }
-  // Tool shortcuts before Route Query: on some layouts Shift+digit (the wrath miracles) types '/' (German Shift+7).
-  const toolKey = shortcutKeyName(e);
-  if (toolKey && !sculptMode.isActive()) {
-    for (const def of Object.values(TOOL_DEFS)) {
-      if (def.shortcut && def.shortcut === toolKey) {
-        selectTool(def.id);
-        return;
-      }
-    }
-  }
-  if (e.key === '/' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !photoMode) {
-    e.preventDefault();
-    commandPalette.open();
+  if (action?.kind === 'tool') {
+    if (!e.repeat && !sculptMode.isActive()) selectTool(action.tool);
     return;
   }
-  if (e.key === '?') {
+  if (action?.kind === 'route') {
     e.preventDefault();
-    routeQueryActive = !routeQueryActive;
-    refreshInspector();
-    hud.announce(routeQueryActive ? 'Route Query overlay enabled' : 'Route Query overlay hidden');
-    sound.playClick();
+    if (!photoMode) {
+      commandPalette.open();
+    }
     return;
   }
-  for (const ov of OVERLAY_DEFS) {
-    if (ov.shortcut === e.key) {
-      selectOverlay(ov.id);
-      return;
-    }
+  if (action?.kind === 'sheet') {
+    e.preventDefault();
+    closeAllPopovers();
+    openShortcutsSheet();
+    return;
+  }
+  if (action?.kind === 'overlay') {
+    selectOverlay(action.overlay);
+    return;
   }
   if ((e.key === '[' || e.key === ']') && !sculptMode.isActive()) {
     const idx = ROAD_STYLE_ORDER.indexOf(state.activeRoadStyle);
@@ -4536,7 +4639,7 @@ const ux = new UxHud({
     return diagnoseTraffic(state, civ.id, civ.commuteStats ?? state.commuteStatsByCiv.get(civ.id));
   },
   onFocusTile: (x, y) => {
-    centerCameraOnTile(cam, x, y);
+    jumpCamera(x, y);
     selectedTile = { x, y };
     refreshInspector();
   },
@@ -4553,6 +4656,12 @@ const ux = new UxHud({
     if (isDockTab(tab)) dockTabs?.select(tab, { persist: false });
   },
   onLotDesign: (action, x, y) => hud.onLotDesign?.(action, x, y),
+  onCardAction: (action, x, y) => {
+    // press the Inspector's own button, so the card and the Inspector do exactly the same thing
+    selectedTile = cardActionTile(state.tiles, selectedTile, { x, y });
+    refreshInspector();
+    pressInspectorAction(action, document, (m) => hud.announce(m));
+  },
 });
 
 hud.onLotDesign = (action, x, y) => {
@@ -4564,7 +4673,7 @@ hud.onLotDesign = (action, x, y) => {
     syncBuildingInspectCard();
   };
   if (action === 'pick') {
-    openLotDesignPicker(state, x, y, refresh);
+    openLotDesignPicker(() => state, x, y, refresh);
     return;
   }
   const res = state.setLotDesignSeed(x, y, action === 'reset' ? 0 : undefined);
@@ -4580,12 +4689,49 @@ document.getElementById('btn-blueprints')?.addEventListener('click', () => {
 document.getElementById('btn-arch-catalog')?.addEventListener('click', () => {
   closeAllPopovers();
   openArchitectureCatalog(state, (x, y) => {
-    centerCameraOnTile(cam, x, y);
+    jumpCamera(x, y);
     selectedTile = { x, y };
     openBuildingInspect(x, y);
     refreshInspector();
+  }, (tool) => {
+    if (!hud.activateSmartToolChoice(tool)) selectTool(tool);
   });
 });
+
+const routePanelEl = document.getElementById('route-query-panel');
+if (routePanelEl) {
+  routeQueryPanel = new RouteQueryPanel(routePanelEl, {
+    onHover: (focusKey) => {
+      routeQueryView = { ...routeQueryView, focusKey };
+    },
+    onFilter: (categories) => {
+      routeQueryView = { ...routeQueryView, categories };
+      sound.playClick();
+    },
+    onFly: (to, origin) => {
+      flyAlongRoute(to, origin, {
+        selected: () => selectedTile,
+        select: (c) => {
+          selectedTile = { ...c };
+          refreshInspector();
+        },
+        flyTo: (c) => flyTo(c.x, c.y, cam.zoom, 700),
+      });
+      hud.announce(`Showing the other end: ${routePlaceName(state.tiles, to)} (${to.x}, ${to.y}).`);
+      sound.playClick();
+    },
+    onInspect: ({ x, y }) => {
+      flyTo(x, y, cam.zoom, 700);
+      selectedTile = { x, y };
+      openBuildingInspect(x, y);
+      refreshInspector();
+      hud.announce(`Inspecting ${routePlaceName(state.tiles, { x, y })} (${x}, ${y}).`);
+      sound.playClick();
+    },
+    placeName: (c) => routePlaceName(state.tiles, c),
+  });
+  hud.routePanel = routeQueryPanel;
+}
 
 hud.onSmartFix = (x, y) => {
   const tile = state.tiles[y]?.[x];
@@ -5093,11 +5239,20 @@ function tick(now: number): void {
     syncFollowCamUI();
   }
   if (manualPanning) camCtrl.clearFlight();
+  // Time that has passed for the drawn vehicles since the last frame: none while paused
+  const rideDt = rideDelta();
   if (camCtrl.hasFlight()) stepFlight(performance.now());
   else if (!manualPanning && followCam.isActive) {
-    followCam.updateCamera(cam, state, dt);
+    const wasStreetZoom = followCam.streetZoom;
+    followCam.preferDrawn = viewLayer === 'underground';
+    followCam.updateCamera(cam, state, dt, rideDt);
+    if (followCam.streetZoom !== wasStreetZoom) syncFollowCamControls(); // zoomed by hand
   }
-  if (camCtrl.isWasFollowing() && !followCam.isActive) syncFollowCamUI(); // tracked car/pedestrian despawned
+  if (camCtrl.isWasFollowing() && !followCam.isActive) {
+    syncFollowCamUI(); // tracked car/pedestrian despawned, or the line was removed
+    const why = followCam.takeEndNotice();
+    if (why) hud.announceFailure(why);
+  }
   camCtrl.setWasFollowing(followCam.isActive);
 
   const isPhotoMode = photoMode || document.body.classList.contains('photo-mode');
@@ -5113,7 +5268,9 @@ function tick(now: number): void {
   let didHudUpdate = false;
   if (simSpeed > 0) {
     const simDt = dt * (simSpeed === 1 ? 1.0 : simSpeed === 2 ? 2.0 : 3.6);
-    state.stepRealtime(simDt, dt);
+    const unitDt = dt * (simSpeed === 1 ? 1.0 : simSpeed === 2 ? 1.25 : 1.5);
+    visualTimeSec = advanceVehicleClock(visualTimeSec, dt, simSpeed, isPhotoMode);
+    state.stepRealtime(simDt, dt, unitDt);
     if (daySpeed !== 1 && state.autoCycleDay) {
       state.dayTime = (((state.dayTime + simDt * 0.014 * (daySpeed - 1)) % 1) + 1) % 1; // engine already advanced 1x
     }
@@ -5136,21 +5293,23 @@ function tick(now: number): void {
       state.stepWorldTickSlice();
     } else if (state.worldTickInProgress) {
       didMacroTick = true;
-      // Next phase of the tick under way. Two when the following tick is already due (very low frame rates), so
-      // the city keeps its pace.
-      const { done } = state.stepWorldTickSlice();
-      if (!done && macroAccum >= tickDuration) state.stepWorldTickSlice();
+      // Next phase of the tick under way. Several when the following tick is already due (low frame rates at a fast
+      // speed), so the city keeps its pace.
+      let phasesLeft = macroAccum >= tickDuration ? OVERDUE_PHASES_PER_FRAME : 1;
+      while (phasesLeft-- > 0 && !state.stepWorldTickSlice().done);
     }
 
     hudAccum += dt;
-    if (!didMacroTick && !pendingInteractiveCommit && !hasUrgent3D && !isPlacingDrag && !isPhotoMode && hudAccum >= 0.5 && (minimapFrame + 1) % 6 !== 0) {
+    // The HUD normally waits for a frame without tick work, but not for long: at a fast speed and a low frame rate
+    // nearly every frame has some.
+    if ((!didMacroTick || hudAccum >= 1) && !pendingInteractiveCommit && !hasUrgent3D && !isPlacingDrag && !isPhotoMode && hudAccum >= 0.5 && (minimapFrame + 1) % 6 !== 0) {
       hudAccum = 0;
       didHudUpdate = true;
       pruneSelectedUnits();
       hud.updateMetrics(state);
       syncSculptHudDateBadge();
       if (followCam.isActive) {
-        const diary = followCam.describeCommuteDiary(state);
+        const diary = followCam.describeCommuteDiary(state, viewLayer === 'underground');
         hud.updateFollowCamCard(diary.title, diary.html);
       }
       if (selectedTile) {
@@ -5163,6 +5322,7 @@ function tick(now: number): void {
     if (state.worldTickInProgress) state.finishWorldTick();
   }
   followUpWorldTick();
+  announceElectionNews();
 
   maybeOpenPendingDilemma();
 
@@ -5314,7 +5474,7 @@ function tick(now: number): void {
     const focusDimTarget = isPhotoMode ? 0 : overlayFocusActive ? 0.72 : smartFixMark3d?.active ? 0.58 : 0;
     r3.districtLabelsHidden = isPhotoMode; // [feat-district-identity]
     r3.render(state, cam, viewportW, viewportH, {
-      timeSec: frozenTimeSec ?? now / 1000,
+      timeSec: frozenTimeSec ?? visualTimeSec,
       dayTimeOverride: photoDayTimeOverride ?? tourDayOverride,
       seasonOverride: isPhotoMode ? photoSeasonOverride : null,
       deferChunkSync: (didMacroTick || swinging) && !pendingInteractiveCommit && !hasUrgent3D,
@@ -5372,7 +5532,10 @@ function tick(now: number): void {
     activeTool,
     overlay: isPhotoMode ? 'none' : overlay,
     timeSec: frozenTimeSec ?? now / 1000,
+    vehicleTimeSec: vehicleClock(),
     routeQueryActive: isPhotoMode ? false : routeQueryActive,
+    routeKeptLot: isPhotoMode ? null : routeHover.keptLot,
+    routeQueryView,
     selectedUnitIds: isPhotoMode ? undefined : selectedUnitIds,
     selectionScreenRect: isPhotoMode ? null : selectionScreenRect,
     gridMode: isPhotoMode ? 'off' : gridMode,
@@ -5557,9 +5720,13 @@ if (typeof window !== 'undefined' && (window.location.hostname === '127.0.0.1' |
       const o = t?.multiTileOrigin ? state.tiles[t.multiTileOrigin.y]?.[t.multiTileOrigin.x] : t;
       return o ? startCityEvent(state, kind, o) : null;
     },
+    startCivicSpectacle: (kind: CivicSpectacleKind) => {
+      settleWorldTick();
+      return state.launchCivicSpectacle(kind);
+    },
     // [feat-living-waterfronts]
     /** Starts a regatta, drone show, parade or harbor fireworks around (x, y); returns `{ ok, event | reason }` (sim/spectacles.ts). */
-    triggerSpectacle: (kind: CityEventKind, x: number, y: number) => {
+    triggerSpectacle: (kind: SpectacleKindId, x: number, y: number) => {
       settleWorldTick();
       return triggerSpectacle(state, state.chosenCivId, kind, x, y);
     },
@@ -5584,7 +5751,7 @@ if (typeof window !== 'undefined' && (window.location.hostname === '127.0.0.1' |
       return stampCleanTechDemo(state, x, y);
     },
     focusTile: (x: number, y: number, zoom?: number) => {
-      centerCameraOnTile(cam, x, y);
+      jumpCamera(x, y);
       if (typeof zoom === 'number' && Number.isFinite(zoom)) {
         cam.zoom = clampZoom(zoom);
       }

@@ -18,6 +18,7 @@ import { evaluateCitySystems } from '../citySystems.ts';
 import { recalculateTerritories } from '../civAi.ts';
 import { captureForEdit, type EditCapture } from '../editHistory.ts';
 import type {
+  Civilization,
   Coord,
   CustomCoasterDesign,
   ElevationLevel,
@@ -88,6 +89,35 @@ export function applyCustomCoasterDesignInWorld(
   return { ok: true, origin: { x: ox, y: oy }, design };
 }
 
+/** The toolbar's age rule for coasters, which the Coaster Designer follows too. */
+function coasterAgeRefusal(world: WorldState, civ: Civilization): string | null {
+  const def = STRUCTURE_DEFS.roller_coaster;
+  if (world.infiniteMana || civ.era >= def.minEra) return null;
+  return `Reach ${ERA_DEFS[def.minEra].name} (or enable Inf. Mana) for ${def.label}.`;
+}
+
+/** What the Coaster Designer's Place button will charge the chosen city, and why it cannot be used yet. */
+export function customCoasterQuoteInWorld(world: WorldState): {
+  woodCost: number;
+  stoneCost: number;
+  goldCost: number;
+  lockedReason: string | null;
+  affordable: boolean;
+} {
+  const def = STRUCTURE_DEFS.roller_coaster;
+  const civ = world.getChosenCiv();
+  const woodCost = world.infiniteMana ? 0 : def.woodCost;
+  const stoneCost = world.infiniteMana ? 0 : def.stoneCost;
+  const goldCost = world.infiniteMana ? 0 : def.goldCost;
+  return {
+    woodCost,
+    stoneCost,
+    goldCost,
+    lockedReason: coasterAgeRefusal(world, civ),
+    affordable: civ.wood >= woodCost && civ.stone >= stoneCost && civ.gold >= goldCost,
+  };
+}
+
 export function validateCustomCoasterPlacementInWorld(
   world: WorldState,
   civId: number,
@@ -111,6 +141,8 @@ export function validateCustomCoasterPlacementInWorld(
   if (ox < 1 || oy < 1 || ox + dim >= MAP_SIZE - 1 || oy + dim >= MAP_SIZE - 1) {
     return { ok: false, reason: 'Stay inside the playable map border.', padElev: 1, woodCost, stoneCost, goldCost };
   }
+  const ageRefusal = coasterAgeRefusal(world, civ);
+  if (ageRefusal) return { ok: false, reason: ageRefusal, padElev: 1, woodCost, stoneCost, goldCost };
   if (!world.infiniteMana && (civ.wood < woodCost || civ.stone < stoneCost || civ.gold < goldCost)) {
     return {
       ok: false,

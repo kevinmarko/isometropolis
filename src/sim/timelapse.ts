@@ -75,6 +75,7 @@ function classifyTile(t: Tile): TimelapseCellCode {
     if (
       st === 'park' ||
       st === 'campsite' ||
+      st === 'naturist_camp' ||
       st === 'reserve_lodge' ||
       st === 'nature_boardwalk' ||
       st === 'wildlife_enclosure' ||

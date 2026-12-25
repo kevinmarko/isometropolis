@@ -29,19 +29,27 @@ import viteConfig from './vite.config.ts';
 const MAX_WORKERS = Math.max(1, Math.min(4, availableParallelism()));
 
 /**
- * Default per-test timeout. 15 s is tuned for a 4-core dev machine; tests that are slow by design pass their own
- * (see src/__tests__/support/timeouts.ts). Set TEST_TIMEOUT_MS to scale it for a slower machine: CI's full-suite job
- * and fast-tests jobs both use 45 s because GitHub's 2-vCPU runner runs each test ~2.2x slower (e.g. e2e_expansion
- * T4-10: ~10 s locally, ~23 s there; with 15 s the fast job lost a different few tests to timeouts on each run).
- * The timeout is a hard per-test ceiling, not just a hang detector: vitest also fails a synchronous
- * test that overruns it, after the test finishes (the runner checks `now() - startTime >= timeout`). That is why a
- * 15 s default flaked on slow machines. The perf budgets are still checked by their own tests. Kept here rather than
- * as a --testTimeout flag in package.json because a repeated CLI flag could not override it (see MAX_WORKERS).
+ * Default per-test timeout: a hang detector with room to spare, not a performance budget. It was 15 s until 2026-12-23,
+ * when sim ticks had slowed enough that dozens of ordinary tests sat near it, and a test's time swings 1.4x between
+ * full runs on 4 cores (2.4x worst). Only tests that need LONGER than this pass their own limit
+ * (src/__tests__/support/timeouts.ts). Speed budgets are checked by their own tests.
+ * Set TEST_TIMEOUT_MS to raise it on a slower machine: CI uses 135 s because GitHub's 2-vCPU runner runs each test
+ * ~2.2x slower. It is a hard ceiling: vitest also fails a synchronous test that overruns it, after the test finishes.
+ * Kept here rather than as a --testTimeout flag in package.json because a repeated CLI flag could not override it
+ * (see MAX_WORKERS).
  */
-const TEST_TIMEOUT_MS = Number(process.env.TEST_TIMEOUT_MS) || 15_000;
+const TEST_TIMEOUT_MS = Number(process.env.TEST_TIMEOUT_MS) || 60_000;
 
 export const HEAVY_TESTS = [
-  'src/__tests__/spectacles.test.ts', // ~9 s: regatta, drone show and parade world runs
+  'src/__tests__/aerialLineEditing.test.ts', // ~17 s
+  'src/__tests__/toolCost.test.ts', // ~30 s: every build tool placed, then dragged, against its price badge
+  'src/__tests__/ruinLoss.test.ts', // ~50 s: every tool tried on the same unexplored ruin, single clicks and drags
+  'src/__tests__/ruinSweep.test.ts', // ~70 s: a ruin on every tile each tool writes, to prove the preview warned
+  'src/__tests__/designReroll.test.ts', // ~38 s: lot designs, each case on a fresh world
+  'src/__tests__/miracleCooldown.test.ts', // ~13 s: the Solar Inspiration wait, on fresh worlds
+  'src/__tests__/rideLine.test.ts', // ~8 s: riding every kind of line, frame by frame
+  'src/__tests__/spectacles.test.ts', // ~90 s: show and parade world runs, plus two pace years compared to prove hosting earns nothing
+  'src/__tests__/spectacleReloadMoney.test.ts', // ~15 s: towns hosting a show, saved and loaded part way through
   'src/__tests__/warEconomyIntegration.test.ts', // ~15 s: war economy over 50 world ticks and a siege
   'src/__tests__/warConscription.test.ts', // ~8 s: two worlds compared tick by tick
   'src/__tests__/waterfrontBuildings3d.test.ts', // ~7 s: every waterfront piece through the 3D builders
@@ -56,6 +64,9 @@ export const HEAVY_TESTS = [
   'src/__tests__/vacancyTurnover.test.ts', // ~60 s: multi-year seeded vacancy runs
   'src/__tests__/industrialNeedsZoning.test.ts', // ~11 s: seeded zoning runs
   'src/__tests__/roadStability.test.ts', // ~60 s: two long tick loops on the player's roads
+  'src/__tests__/draftStageFidelity.test.ts', // ~30 s: builds and compares two worlds per case
+  'src/__tests__/draftToBlueprint.test.ts', // ~12 s: sketch, save, stamp and compare worlds
+  'src/__tests__/draftPlanOverlap.test.ts', // ~70 s: commits every pair of overlapping pieces, with undo
   'src/__tests__/simulation_expansion.test.ts', // ~11 s
   'src/__tests__/territoryRecalcEquivalence.test.ts', // ~13 s: showcase city stepped twice (old / new territory recalc)
   'src/__tests__/expansionFeatures.test.ts', // ~11 s (after scenario sweep split out)
@@ -97,6 +108,8 @@ export const HEAVY_TESTS = [
   'src/__tests__/roadBugs_uiAndAi.test.ts', // ~29 s
   'src/__tests__/e2e_wave4_tier2.test.ts', // ~28 s
   'src/__tests__/tourismArchaeology.test.ts', // ~17 s
+  'src/__tests__/ruinsAndRelics.test.ts', // ~12 s: whole worlds for ruin growth, relic swaps and an exhibition
+  'src/__tests__/campusPhaseB.test.ts', // ~24 s: campus buildings at every level and lot size through the 3D builders
   'src/__tests__/e2e_wave4_tier1.test.ts', // ~22 s
   'src/__tests__/e2e_wave4_tier4.test.ts', // ~22 s
   'src/__tests__/pr8Review.test.ts', // ~17 s
@@ -119,6 +132,7 @@ export const HEAVY_TESTS = [
   'src/__tests__/highwayRampAlign.test.ts', // ~10 s
   'src/__tests__/tunnelDemolish.test.ts', // ~9 s
   'src/__tests__/factionsCouncil.test.ts', // ~9 s
+  'src/__tests__/mayorCoalitionPolitics.test.ts', // ~11 s (estimated on a busy machine): pledges, mandate perks, challengers
   'src/__tests__/wave4UiIntegration.test.ts', // ~9 s
   'src/__tests__/transitSplineCache.test.ts', // ~9 s
   'src/__tests__/streamChunkInvalidation.test.ts', // ~8 s
@@ -146,6 +160,10 @@ export const HEAVY_TESTS = [
   'src/__tests__/fishing.test.ts', // ~13 s: three worlds, ~6000 boat realtime steps and a short world-tick run [feat-resource-deposits-fish-game]
   'src/__tests__/huntingHerd.test.ts', // ~30 s: ~23 s of it is two worlds stepped 100 world ticks (the rng twin), the rest small woodlands [feat-resource-deposits-fish-game]
   'src/__tests__/hunterUnit.test.ts', // ~22 s: four spawner runs over real world ticks, plus a 400-tick hunting rate run and small woodlands [feat-resource-deposits-fish-game]
+  'src/__tests__/seaLevelPace.test.ts', // ~10 s: a dozen and a half small worlds, saves and a scenario start
+  'src/__tests__/oilReserveFeed.test.ts', // ~8 s on a busy container: small worlds stepped whole world ticks, plus saves
+  'src/__tests__/exportContractsPort.test.ts', // ~8 s on a busy container: small port worlds stepped whole world ticks, plus saves
+  'src/__tests__/climateDiplomacyAi.test.ts', // ~7-11 s: 21 tests, each on a fresh world
 ];
 
 const ALL_TESTS = ['src/**/*.test.ts'];

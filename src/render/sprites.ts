@@ -74,7 +74,7 @@ import {
   unrotateTileIndex,
   viewStepToWorldDelta,
 } from './isoMath.ts';
-import { drawRouteQueryOverlay } from './routeQuery.ts';
+import { drawRouteQueryOverlay, type RouteQueryView } from './routeQuery.ts';
 import { getUtilityLayer, utilityLayerTint, utilityTintCss } from './utilityOverlay.ts';
 import { fmtResidents, forecastText, getServiceOverlayKind, serviceOverlayTint, tintToCss } from './serviceOverlay.ts';
 import { forecastServiceStation, getStationLoad, type StationLoad } from '../sim/serviceCapacity.ts';
@@ -110,8 +110,13 @@ export interface RenderInteractionState {
   activeTool: ToolId;
   overlay: OverlayMode;
   timeSec: number;
+  /** The clock X-Ray trains run on, which stops while the game is paused (default `timeSec`). */
+  vehicleTimeSec?: number;
   gridMode?: SurveyGridMode;
   routeQueryActive?: boolean;
+  routeQueryView?: RouteQueryView;
+  /** A hovered lot whose arcs stay up while the pointer is off the map (`RouteHover`). */
+  routeKeptLot?: Coord | null;
   selectedUnitIds?: ReadonlySet<number>;
   selectionScreenRect?: { x0: number; y0: number; x1: number; y1: number } | null;
   showProblemBadges?: boolean;
@@ -418,6 +423,16 @@ export function drawOverlayTint(
     if (t.plagueTimer > 0) fill = 'rgba(220, 38, 38, 0.72)';
     else if (
       t.structure === 'hospital' ||
+      t.structure === 'neighborhood_clinic' ||
+      t.structure === 'medical_research_center' ||
+      t.structure === 'emergency_ops_center' ||
+      t.structure === 'fire_aviation_base' ||
+      t.structure === 'police_hq' ||
+      t.structure === 'broadcast_tower' ||
+      t.structure === 'embassy' ||
+      t.structure === 'aquatics_center' ||
+      t.structure === 'public_bathhouse' ||
+      t.structure === 'botanical_conservatory' ||
       t.structure === 'granary' ||
       t.structure === 'cemetery' ||
       t.structure === 'crematorium' ||
@@ -991,6 +1006,28 @@ export function resolvePreviewStructure(state: WorldState, tool: ToolId, t: Tile
   if (tool === 'civ_aqueduct') return 'aqueduct';
   if (tool === 'civ_granary') return 'granary';
   if (tool === 'civ_hospital') return 'hospital';
+  if (tool === 'civ_neighborhood_clinic') return 'neighborhood_clinic';
+  if (tool === 'civ_medical_research_center') return 'medical_research_center';
+  if (tool === 'civ_emergency_ops_center') return 'emergency_ops_center';
+  if (tool === 'civ_fire_aviation_base') return 'fire_aviation_base';
+  if (tool === 'civ_police_hq') return 'police_hq';
+  if (tool === 'civ_ski_resort') return 'ski_resort';
+  if (tool === 'civ_thermal_spa') return 'thermal_spa';
+  if (tool === 'civ_hilltop_observatory') return 'hilltop_observatory';
+  if (tool === 'civ_broadcast_tower') return 'broadcast_tower';
+  if (tool === 'civ_embassy') return 'embassy';
+  if (tool === 'civ_convention_center') return 'convention_center';
+  if (tool === 'civ_vineyard') return 'vineyard';
+  if (tool === 'civ_orchard') return 'orchard';
+  if (tool === 'civ_fishery_cannery') return 'fishery_cannery';
+  if (tool === 'civ_vertical_farm') return 'vertical_farm';
+  if (tool === 'civ_desalination_plant') return 'desalination_plant';
+  if (tool === 'civ_tidal_surge_barrier') return 'tidal_surge_barrier';
+  if (tool === 'civ_fusion_reactor') return 'fusion_reactor';
+  if (tool === 'civ_cinema') return 'cinema';
+  if (tool === 'civ_aquatics_center') return 'aquatics_center';
+  if (tool === 'civ_public_bathhouse') return 'public_bathhouse';
+  if (tool === 'civ_botanical_conservatory') return 'botanical_conservatory';
   if (tool === 'civ_cemetery') return 'cemetery';
   if (tool === 'civ_crematorium') return 'crematorium';
   if (tool === 'civ_homeless_shelter') return 'homeless_shelter';
@@ -1084,6 +1121,7 @@ export function resolvePreviewStructure(state: WorldState, tool: ToolId, t: Tile
   if (tool === 'civ_neon_casino') return 'neon_casino';
   if (tool === 'civ_pool_hall') return 'pool_hall';
   if (tool === 'civ_card_room') return 'card_room';
+  if (tool === 'civ_gay_bar') return 'gay_bar';
   if (tool === 'civ_lighthouse') return 'lighthouse';
   if (tool === 'civ_cathedral') return 'cathedral';
   if (tool === 'civ_observation_tower') return 'observation_tower';
@@ -1125,6 +1163,7 @@ export function resolvePreviewStructure(state: WorldState, tool: ToolId, t: Tile
   if (tool === 'civ_pharma_lab') return 'pharma_lab';
   if (tool === 'civ_auto_plant') return 'auto_plant';
   if (tool === 'civ_campsite') return 'campsite';
+  if (tool === 'civ_naturist_camp') return 'naturist_camp';
   if (tool === 'civ_beach_resort') return 'beach_resort';
   if (tool === 'civ_zoo') return 'zoo';
   if (tool === 'civ_theme_park_gate') return 'theme_park_gate';
@@ -1354,7 +1393,7 @@ export function renderWorld(
       bounds,
       vw,
       vh,
-      interaction.timeSec,
+      interaction.vehicleTimeSec ?? interaction.timeSec,
       interaction.undergroundFilters ?? { water: true, subway: true, tunnels: true }
     );
     const zUg = cam.zoom;
@@ -1545,20 +1584,27 @@ export function renderWorld(
         const text = costParts.length > 0 ? `${interaction.previewLabel} · ${costParts.join(' ')}` : interaction.previewLabel;
         ctx.save();
         ctx.font = '600 11px system-ui, -apple-system, sans-serif';
-        const tw = ctx.measureText(text).width;
+        // The surface card's second warning line (a ruin's relic), for what is placed from down here
+        const warning = d?.warning ?? '';
+        const tw = Math.max(ctx.measureText(text).width, warning ? ctx.measureText(warning).width : 0);
+        const boxH = warning ? 36 : 20;
         const bx = clamp(sp.x - tw * 0.5 - 8, 8, Math.max(8, vw - tw - 24));
-        const by = clamp(sp.y + depthOffset - 26, 8, Math.max(8, vh - 30));
+        const by = clamp(sp.y + depthOffset - 6 - boxH, 8, Math.max(8, vh - 10 - boxH));
         ctx.fillStyle = toolUg === 'smite_clear' ? 'rgba(69, 10, 10, 0.90)' : 'rgba(15, 23, 42, 0.90)';
         ctx.strokeStyle = toolUg === 'smite_clear' ? '#f87171' : '#38bdf8';
         ctx.lineWidth = 1.1;
         ctx.beginPath();
-        ctx.roundRect(bx, by, tw + 16, 20, 6);
+        ctx.roundRect(bx, by, tw + 16, boxH, 6);
         ctx.fill();
         ctx.stroke();
         ctx.fillStyle = '#f8fafc';
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
         ctx.fillText(text, bx + 8, by + 10);
+        if (warning) {
+          ctx.fillStyle = '#fdba74';
+          ctx.fillText(warning, bx + 8, by + 26);
+        }
         ctx.restore();
       }
     }
@@ -2832,9 +2878,9 @@ export function renderWorld(
 
   // Route Query Overlay (Commute, Retail, Freight & Transit Arcs)
   if (!pmClean && interaction.routeQueryActive) {
-    const queryCoord = interaction.selectedTile ?? interaction.hoverTile;
+    const queryCoord = interaction.selectedTile ?? interaction.hoverTile ?? interaction.routeKeptLot;
     if (queryCoord) {
-      drawRouteQueryOverlay(ctx, state, cam, vw, vh, queryCoord, interaction.timeSec);
+      drawRouteQueryOverlay(ctx, state, cam, vw, vh, queryCoord, interaction.timeSec, interaction.routeQueryView);
     }
   }
 
@@ -2970,11 +3016,15 @@ export function renderWorld(
       ctx.font = '500 11px Inter, sans-serif';
       const drawLine2 = line2 ? fitText(line2) : '';
       const w2 = drawLine2 ? ctx.measureText(drawLine2).width : 0;
+      // A third line for a cost the price does not show, such as losing a ruin's relic
+      const drawWarn = interaction.activeTool !== 'command_units' && previewDetails?.warning ? fitText(previewDetails.warning) : '';
+      const w3 = drawWarn ? ctx.measureText(drawWarn).width : 0;
       const padX = 10;
-      const tw = Math.max(w1, w2) + padX * 2;
-      const boxH = drawLine2 ? 38 : 22;
+      const tw = Math.max(w1, w2, w3) + padX * 2;
+      const warnH = drawWarn ? 16 : 0;
+      const boxH = (drawLine2 ? 38 : 22) + warnH;
       const bx = clamp(hp.x - tw / 2, 8, vw - tw - 8);
-      const by = clamp(hp.y - (drawLine2 ? 44 : 28), 8, vh - boxH - 8);
+      const by = clamp(hp.y - (drawLine2 ? 44 : 28) - warnH, 8, vh - boxH - 8);
       ctx.fillStyle = isInvalidPlacement ? 'rgba(69, 10, 10, 0.92)' : 'rgba(9, 13, 22, 0.92)';
       ctx.strokeStyle = isInvalidPlacement ? '#ef4444' : '#fbbf24';
       ctx.lineWidth = 1.2;
@@ -2990,6 +3040,11 @@ export function renderWorld(
         ctx.font = '500 11px Inter, sans-serif';
         ctx.fillStyle = isInvalidPlacement ? '#fca5a5' : '#cbd5e1';
         ctx.fillText(drawLine2, bx + padX, by + 31);
+      }
+      if (drawWarn) {
+        ctx.font = '600 11px Inter, sans-serif';
+        ctx.fillStyle = '#fdba74';
+        ctx.fillText(drawWarn, bx + padX, by + boxH - 7);
       }
       ctx.restore();
     }

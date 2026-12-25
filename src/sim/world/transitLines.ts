@@ -5,6 +5,7 @@ import {
   corridorUpgradeCost,
   isCapacityService,
   isUpgradeableCampusBuilding,
+  isUpgradeableSocialFacility,
   isUpgradeableTransitBuilding,
   isUpgradeableWasteFacility,
   roadUpgradeCost,
@@ -14,7 +15,9 @@ import {
   type TransitCorridorKind,
 } from '../serviceCapacity.ts';
 import { MAX_UPGRADE_LEVEL, STRUCTURE_DEFS, getMultiTileSize } from '../constants.ts';
-import { evaluateCitySystems, findShortestGridPath } from '../citySystems.ts';
+import { evaluateCitySystems, findShortestGridPath, stampPlayerCleared } from '../citySystems.ts';
+import { recalculateTerritories } from '../civAi.ts';
+import { captureForEdit, type EditCapture } from '../editHistory.ts';
 import {
   MAX_TRANSIT_CAPACITY_LEVEL,
   MAX_TRANSIT_FLEET,
@@ -34,10 +37,23 @@ import type {
 } from '../../types.ts';
 import { MAP_SIZE } from '../../types.ts';
 
+/** Gold for one aerial cabin above the most ever paid for on its line. */
+export const AERIAL_CABIN_GOLD = 12;
+
+export function aerialCabinCostInWorld(
+  world: WorldState,
+  line: Pick<AerialTransitLine, 'cabins' | 'paidCabins'>,
+  cabins: number
+): number {
+  const paid = Math.max(line.paidCabins ?? line.cabins, line.cabins);
+  return world.infiniteMana ? 0 : Math.max(0, cabins - paid) * AERIAL_CABIN_GOLD;
+}
+
 export function upgradeServiceBuildingInWorld(
   world: WorldState,
   x: number,
-  y: number
+  y: number,
+  pushEditHistory?: (label: string, cap: EditCapture) => void
 ): { ok: true; level: number; cost: number } | { ok: false; reason: string } {
   world.finishWorldTick(); // never record or edit a world whose macro tick is half done
   const raw = world.tiles[y]?.[x];
@@ -46,7 +62,8 @@ export function upgradeServiceBuildingInWorld(
     !(
       isCapacityService(raw.structure) ||
       isUpgradeableWasteFacility(raw.structure) ||
-      isUpgradeableCampusBuilding(raw.structure)
+      isUpgradeableCampusBuilding(raw.structure) ||
+      isUpgradeableSocialFacility(raw.structure)
     )
   ) {
     return { ok: false, reason: 'Not a service building.' };
@@ -56,12 +73,24 @@ export function upgradeServiceBuildingInWorld(
   const t = world.tiles[oy]?.[ox] ?? raw;
   if (t.ownerCivId !== world.chosenCivId) return { ok: false, reason: 'Not your building.' };
   if (t.buildProgress < 100) return { ok: false, reason: 'Still under construction.' };
+  if (t.structure === 'cemetery' && t.cemeteryConsecrated) {
+    return { ok: false, reason: 'A Memorial Park takes no more burials.' };
+  }
   const level = serviceLevel(t);
   if (level >= SERVICE_MAX_LEVEL) return { ok: false, reason: 'Already at the top level.' };
   const sz = getMultiTileSize(t);
   const cost = serviceUpgradeCost(t.structure, level, sz.w, sz.h);
   const chosen = world.getChosenCiv();
   if (!world.infiniteMana && chosen.gold < cost) return { ok: false, reason: `Needs ${cost} gold.` };
+  const scope: number[] = [];
+  for (let dy = 0; dy < sz.h; dy++) {
+    for (let dx = 0; dx < sz.w; dx++) {
+      const cx = ox + dx;
+      const cy = oy + dy;
+      if (cx >= 0 && cy >= 0 && cx < MAP_SIZE && cy < MAP_SIZE) scope.push(cy * MAP_SIZE + cx);
+    }
+  }
+  const cap = captureForEdit(world, scope);
   if (!world.infiniteMana) chosen.gold -= cost;
   const nextLv = (level + 1) as Tile['level'];
   for (let dy = 0; dy < sz.h; dy++) {
@@ -73,6 +102,7 @@ export function upgradeServiceBuildingInWorld(
       }
     }
   }
+  pushEditHistory?.(`Upgrade ${STRUCTURE_DEFS[t.structure].label}`, cap);
   evaluateCitySystems(world, { reuseBorders: true });
   return { ok: true, level: nextLv, cost };
 }
@@ -592,6 +622,7 @@ export function updateTransitLineInWorld(
     >
   >
 ): boolean {
+  world.finishWorldTick(); // never edit a world whose macro tick is half done
   const line = world.transitLines.find((l) => l.id === lineId);
   if (!line) return false;
   if (patch.name !== undefined) {
@@ -647,6 +678,7 @@ export function cycleTransitLineScheduleInWorld(
   world: WorldState,
   lineId: string
 ): TransitScheduleMode | null {
+  world.finishWorldTick();
   const line = world.transitLines.find((l) => l.id === lineId);
   if (!line) return null;
   const cur = line.schedule ?? 'all_day';
@@ -659,6 +691,7 @@ export function cycleTransitLineScheduleInWorld(
 }
 
 export function deleteTransitLineInWorld(world: WorldState, lineId: string): boolean {
+  world.finishWorldTick();
   const before = world.transitLines.length;
   world.transitLines = world.transitLines.filter((l) => l.id !== lineId);
   if (world.transitLines.length === before) return false;
@@ -678,6 +711,7 @@ export function updateAerialLineInWorld(
   lineId: string,
   patch: Partial<Pick<AerialTransitLine, 'name' | 'color' | 'cabins' | 'fareTier' | 'capacityLevel'>>
 ): boolean {
+  world.finishWorldTick();
   const line = world.aerialLines.find((l) => l.id === lineId);
   if (!line) return false;
   const spec = AERIAL_MODE_SPECS[line.kind] ?? AERIAL_MODE_SPECS.gondola;
@@ -689,9 +723,9 @@ export function updateAerialLineInWorld(
   }
   if (patch.cabins !== undefined && Number.isFinite(patch.cabins)) {
     const nextCabins = Math.max(spec.minCabins, Math.min(spec.maxCabins, Math.round(patch.cabins)));
-    if (nextCabins > line.cabins && !world.infiniteMana) {
-      const added = nextCabins - line.cabins;
-      const addCost = added * 12;
+    const addCost = aerialCabinCostInWorld(world, line, nextCabins);
+    if (addCost > 0) {
+      const added = addCost / AERIAL_CABIN_GOLD;
       const chosen = world.getChosenCiv();
       if (chosen.gold < addCost) {
         world.addChronicle(`Need ${addCost}🪙 to add ${added} aerial cabin${added > 1 ? 's' : ''}.`, 'warn', line.from);
@@ -699,6 +733,7 @@ export function updateAerialLineInWorld(
       }
       chosen.gold -= addCost;
     }
+    line.paidCabins = Math.max(line.paidCabins ?? line.cabins, line.cabins, nextCabins);
     line.cabins = nextCabins;
   }
   if (patch.capacityLevel !== undefined && Number.isFinite(patch.capacityLevel)) {
@@ -749,11 +784,41 @@ export function upgradeAerialLineCapacityInWorld(
   return { ok: true, level: nextLv, cost };
 }
 
-export function deleteAerialLineInWorld(world: WorldState, lineId: string): boolean {
-  const before = world.aerialLines.length;
-  world.aerialLines = world.aerialLines.filter((l) => l.id !== lineId);
-  if (world.aerialLines.length === before) return false;
+/** Demolishes the end stations of a removed line that no remaining line stops at; returns how many went. */
+function demolishUnusedAerialStations(world: WorldState, line: AerialTransitLine): number {
+  const lotKey = (c: Coord): string => {
+    const lot = world.tiles[c.y]?.[c.x]?.multiTileOrigin ?? c;
+    return `${lot.x},${lot.y}`;
+  };
+  const inUse = new Set(world.aerialLines.flatMap((l) => [lotKey(l.from), lotKey(l.to)]));
+  let demolished = 0;
+  for (const end of [line.from, line.to]) {
+    const t = world.tiles[end.y]?.[end.x];
+    if (!t || t.ownerCivId !== line.ownerCivId || inUse.has(lotKey(end))) continue;
+    if (t.structure !== 'gondola_station' && t.structure !== 'funicular_station') continue;
+    world.destroyStructureAt(end.x, end.y);
+    world.markTileDirty(end.x, end.y);
+    stampPlayerCleared(world, end.x, end.y);
+    demolished++;
+  }
+  return demolished;
+}
+
+export function deleteAerialLineInWorld(
+  world: WorldState,
+  lineId: string,
+  opts: { removeStations?: boolean } = {}
+): boolean {
+  world.finishWorldTick(); // never record or edit a world whose macro tick is half done
+  const line = world.aerialLines.find((l) => l.id === lineId);
+  if (!line) return false;
+  const { result: demolished } = world.runAsOneEdit(`Remove ${line.name ?? 'aerial line'}`, () => {
+    world.aerialLines = world.aerialLines.filter((l) => l.id !== lineId);
+    return opts.removeStations ? demolishUnusedAerialStations(world, line) : 0;
+  });
   world.aerialLinesVersion++;
+  if (demolished > 0) recalculateTerritories(world);
   evaluateCitySystems(world, { reuseBorders: true });
+  if (demolished > 0) world.recalculatePopAndCap();
   return true;
 }
