@@ -314,6 +314,146 @@ function moodFromFeedback(fb: FeedbackPick): { emoji: string; label: string } {
 }
 
 /**
+ * Pure helper mapping normalized simulation `dayTime` (`0..1`) and optional unit role
+ * to a role-aware "Day in the Life" schedule phase badge.
+ */
+export function computeCitizenDayPhase(dayTime: number, role?: string): string {
+  const wrapped = ((Number.isFinite(dayTime) ? dayTime : 0.28) % 1 + 1) % 1;
+  const isFreight = role === 'freight_truck' || role === 'cargo_ship' || role === 'freight_train';
+
+  if (wrapped >= 0.10 && wrapped < 0.24) {
+    if (role === 'hunter') return '🌅 Dawn Track';
+    if (role === 'boat') return '🌅 Early Cast';
+    if (isFreight) return '🌅 Morning Dispatch';
+    return '🌅 Morning Commute';
+  }
+  if (wrapped >= 0.24 && wrapped < 0.58) {
+    if (role === 'hunter') return '🏹 Field Hunt';
+    if (role === 'boat') return '⛵ Open-Water Haul';
+    if (isFreight) return '📦 Midday Freight';
+    return '💼 Midday Shift';
+  }
+  if (wrapped >= 0.58 && wrapped < 0.68) {
+    if (role === 'hunter') return '🏹 Dusk Stalk';
+    if (role === 'boat') return '⛵ Return Tide';
+    if (isFreight) return '📦 Afternoon Drop-Off';
+    return '🛍️ Afternoon Errands';
+  }
+  if (wrapped >= 0.68 && wrapped < 0.84) {
+    if (role === 'hunter') return '🌇 Lodge Return';
+    if (role === 'boat') return '🌇 Harbor Landing';
+    if (isFreight) return '🌇 Evening Freight Run';
+    return '🌇 Evening Rush Home';
+  }
+  if (role === 'hunter') return '🌙 Campfire Rest';
+  if (role === 'boat') return '🌙 Moored at Dock';
+  if (isFreight) return '🌙 Overnight Hauling';
+  return '🌙 Night Shift & Leisure';
+}
+
+/**
+ * Pure helper estimating trip duration in minutes from Manhattan distance, current-tile
+ * congestion/delays, walking/speed modifiers, and transit priority coverage.
+ * Always returns an integer clamped strictly to `[3, 95]`.
+ */
+export function estimateCommuteMinutes(
+  homeCoord: Coord | null,
+  workCoord: Coord | null,
+  curTile: Tile | undefined,
+  opts?: { onTransitLine?: boolean; isWalker?: boolean; speed?: number }
+): number {
+  const rawDist =
+    homeCoord && workCoord
+      ? Math.abs(homeCoord.x - workCoord.x) + Math.abs(homeCoord.y - workCoord.y)
+      : 8;
+  const dist = rawDist > 0 ? rawDist : 8;
+  let minutes = dist * 1.6 + 4;
+  if (opts?.isWalker) {
+    minutes *= 1.18;
+  } else if (opts?.speed !== undefined && Number.isFinite(opts.speed) && opts.speed > 0) {
+    minutes *= Math.max(0.85, Math.min(1.15, 3.2 / opts.speed));
+  }
+  const trafficLoad = curTile?.trafficLoad ?? 0;
+  const delaySec = curTile?.bottleneckDelaySec ?? 0;
+  minutes += Math.max(0, trafficLoad - 40) * 0.25 + delaySec * 0.45;
+  const transitCov = curTile?.transitCoverage ?? 0;
+  if (opts?.onTransitLine || transitCov >= 55) {
+    minutes *= 0.72;
+  }
+  return Math.max(3, Math.min(95, Math.round(minutes)));
+}
+
+/**
+ * Pure helper scanning `curTile` and a square neighborhood of `radius` tiles (clamped to `MAP_SIZE`)
+ * for the worst congested road, bridge, or roundabout corridor.
+ */
+export function detectCommuteBottleneck(
+  state: WorldContext,
+  curTile: Tile | undefined,
+  radius = 4
+): { coord: Coord; label: string } | null {
+  if (!curTile) return null;
+  const r = Math.max(0, Math.floor(radius));
+  const isCorridor = (t: Tile): boolean =>
+    t.structure === 'road' || t.structure === 'bridge' || t.structure === 'roundabout';
+  const isCongested = (t: Tile): boolean =>
+    (t.trafficLoad ?? 0) >= 65 || (t.bottleneckDelaySec ?? 0) >= 12;
+  const scoreOf = (t: Tile): number =>
+    (t.trafficLoad ?? 0) + (t.bottleneckDelaySec ?? 0) * 2;
+
+  let best: Tile | null = null;
+  let bestScore = -Infinity;
+
+  if (isCorridor(curTile) && isCongested(curTile)) {
+    best = curTile;
+    bestScore = scoreOf(curTile);
+  }
+
+  const minY = Math.max(0, curTile.y - r);
+  const maxY = Math.min(MAP_SIZE - 1, curTile.y + r);
+  const minX = Math.max(0, curTile.x - r);
+  const maxX = Math.min(MAP_SIZE - 1, curTile.x + r);
+  for (let y = minY; y <= maxY; y++) {
+    const row = state.tiles[y];
+    if (!row) continue;
+    for (let x = minX; x <= maxX; x++) {
+      const t = row[x];
+      if (!t || !isCorridor(t) || !isCongested(t)) continue;
+      const sc = scoreOf(t);
+      if (sc > bestScore) {
+        best = t;
+        bestScore = sc;
+      }
+    }
+  }
+
+  if (!best) return null;
+  const stLabel =
+    best.structure === 'bridge'
+      ? 'Bridge'
+      : best.structure === 'roundabout'
+        ? 'Roundabout'
+        : 'Road';
+  return {
+    coord: { x: best.x, y: best.y },
+    label: `Congested ${stLabel} (${Math.round(best.trafficLoad ?? 0)}% load)`,
+  };
+}
+
+function transitBadgeForUnit(u: UnitAgent, hasLine: boolean): string {
+  if (u.role === 'hunter') return '🏹 Hunting';
+  if (u.role === 'boat') return '⛵ Fishing Boat';
+  if (u.role === 'train' || u.role === 'freight_train') return '🚆 Rail';
+  if (u.role === 'freight_truck') return '🚚 Freight';
+  if (u.role === 'cargo_ship') return '🚢 Cargo Ship';
+  if (u.role === 'ferry' || u.role === 'water_taxi') return '⛴️ Ferry';
+  if (u.role === 'bus' || u.role === 'tram') return hasLine ? '🚌 Transit Line' : '🚌 Bus';
+  if (hasLine) return '🚌 Transit Line';
+  if (u.role === 'villager') return '🚶 On Foot';
+  return '🚗 Driving';
+}
+
+/**
  * Builds a complete Citizen Follow & Life Story for any tracked simulation unit
  * (commuter villager, hunter, fishing boat, freight truck, transit vehicle, cargo ship).
  */
@@ -353,6 +493,8 @@ export function buildUnitLifeStory(state: WorldContext, u: UnitAgent): CitizenLi
 
   const name = citizenNameFor(u.id * 97 + (u.civId ?? 0) * 13);
   const distToTarget = Math.hypot(u.tx - u.x, u.ty - u.y);
+  const bottleneck = detectCommuteBottleneck(state, curTile);
+  const dayPhaseLabel = computeCitizenDayPhase(state.dayTime, u.role);
 
   if (u.role === 'hunter') {
     const lodgeTile = homeRaw?.structure === 'hunting_lodge' ? homeRaw : curTile;
@@ -395,6 +537,11 @@ export function buildUnitLifeStory(state: WorldContext, u: UnitAgent): CitizenLi
       topFeedbackTitle: fb.title,
       topFeedbackDetail: fb.detail,
       actionTip: fb.tip,
+      dayPhaseLabel,
+      commuteEstimateMin: estimateCommuteMinutes(home.coord, work.coord, curTile, { isWalker: true }),
+      transitModeBadge: transitBadgeForUnit(u, false),
+      bottleneckCoord: bottleneck?.coord ?? null,
+      bottleneckLabel: bottleneck?.label,
     };
   }
 
@@ -455,6 +602,11 @@ export function buildUnitLifeStory(state: WorldContext, u: UnitAgent): CitizenLi
       topFeedbackTitle: fb.title,
       topFeedbackDetail: fb.detail,
       actionTip: fb.tip,
+      dayPhaseLabel,
+      commuteEstimateMin: estimateCommuteMinutes(home.coord, work.coord, curTile),
+      transitModeBadge: transitBadgeForUnit(u, false),
+      bottleneckCoord: bottleneck?.coord ?? null,
+      bottleneckLabel: bottleneck?.label,
     };
   }
 
@@ -471,6 +623,14 @@ export function buildUnitLifeStory(state: WorldContext, u: UnitAgent): CitizenLi
   const home = describePlace(state, resHome, { x: clampCoord(u.homeX), y: clampCoord(u.homeY) }, 'Home');
   const work = describePlace(state, workTile, { x: clampCoord(u.tx), y: clampCoord(u.ty) }, 'Workplace');
   const line = u.lineId ? state.transitLines.find((l) => l.id === u.lineId) : undefined;
+  const isWalker = u.role === 'villager';
+  const onTransitLine =
+    Boolean(line) ||
+    u.role === 'train' ||
+    u.role === 'bus' ||
+    u.role === 'tram' ||
+    u.role === 'ferry' ||
+    u.role === 'water_taxi';
   const rolePretty = u.role.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
   const roleIcon =
     u.role === 'freight_truck'
@@ -521,6 +681,11 @@ export function buildUnitLifeStory(state: WorldContext, u: UnitAgent): CitizenLi
     topFeedbackTitle: fb.title,
     topFeedbackDetail: fb.detail,
     actionTip: fb.tip,
+    dayPhaseLabel,
+    commuteEstimateMin: estimateCommuteMinutes(home.coord, work.coord, curTile, { onTransitLine, isWalker }),
+    transitModeBadge: transitBadgeForUnit(u, Boolean(line)),
+    bottleneckCoord: bottleneck?.coord ?? null,
+    bottleneckLabel: bottleneck?.label,
   };
 }
 
@@ -552,6 +717,7 @@ export function buildProceduralCitizenLifeStory(
   const fb = evaluateLocalFeedback(state, civId, curTile, homeTile ?? undefined, workTile ?? undefined);
   const mood = moodFromFeedback(fb);
   const isWalker = proc.kind.includes('pedestrian') || proc.kind.includes('walker') || proc.kind.includes('cyclist');
+  const bottleneck = detectCommuteBottleneck(state, curTile);
 
   return {
     name,
@@ -572,5 +738,13 @@ export function buildProceduralCitizenLifeStory(
     topFeedbackTitle: fb.title,
     topFeedbackDetail: fb.detail,
     actionTip: fb.tip,
+    dayPhaseLabel: computeCitizenDayPhase(state.dayTime, proc.kind),
+    commuteEstimateMin: estimateCommuteMinutes(home.coord, work.coord, curTile, {
+      isWalker,
+      speed: proc.speed,
+    }),
+    transitModeBadge: isWalker ? '🚶 On Foot' : '🚗 Driving',
+    bottleneckCoord: bottleneck?.coord ?? null,
+    bottleneckLabel: bottleneck?.label,
   };
 }

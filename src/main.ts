@@ -32,7 +32,16 @@ import { stampCleanTechDemo } from './sim/cleanTech/demo.ts';
 import { computeAirportTier } from './sim/aviation.ts';
 // [/feat-aviation]
 import type { AdaptiveReuseChoice, CityEventKind, CivicSpectacleKind, CustomCoasterDesign, DisasterResponseChoice, PlacementSynergy, Season, SpectacleKindId, TelegraphedDisasterKind } from './types.ts';
-import { compositeTiltShift, effectivePhotoViewYaw, formatPhotoSunTime } from './ui/photoPostcard.ts';
+import {
+  POSTCARD_FOOTER_PX,
+  compositeTiltShift,
+  drawPostcardFrame,
+  effectivePhotoViewYaw,
+  formatPhotoSunTime,
+  formatPostcardFooter,
+  type PostcardMetadata,
+} from './ui/photoPostcard.ts';
+import { getCachedHappiness } from './sim/happiness.ts';
 import { evaluatePlacementSynergy } from './sim/placementSynergy.ts';
 import {
   addDraftItem,
@@ -191,6 +200,7 @@ import { MapGeneratorModal } from './ui/mapGeneratorModal.ts';
 import {
   decodeMapSeedCode,
   encodeMapSeedCode,
+  extractMapSeedConfig,
   type MapSeedConfig,
 } from './sim/seedCodes.ts';
 import { SculptModeController, getSculptFootprint } from './ui/sculptMode.ts';
@@ -564,6 +574,7 @@ let photoTiltShift = false;
 let photoOrbitActive = false;
 let photoOrbitAngle = 0;
 let photoBarHidden = false;
+let photoPostcardStamp = true;
 let photoSeasonOverride: Season | null = null;
 type PhotoFilterPreset = 'none' | 'golden' | 'noir' | 'vintage' | 'blueprint';
 let photoFilter: PhotoFilterPreset = 'none';
@@ -595,6 +606,8 @@ function syncPhotoModeControls(): void {
   }
   const hideBtn = document.getElementById('btn-photo-hide-bar');
   if (hideBtn) hideBtn.setAttribute('aria-pressed', String(photoMode && photoBarHidden));
+  const stampBtn = document.getElementById('btn-photo-stamp');
+  if (stampBtn) stampBtn.setAttribute('aria-pressed', String(photoPostcardStamp));
   const bar = document.getElementById('photo-mode-bar');
   if (bar) bar.classList.toggle('controls-hidden', photoMode && photoBarHidden);
   const seasonSel = document.getElementById('photo-season-select') as HTMLSelectElement | null;
@@ -1198,17 +1211,13 @@ function exportPhotoPostcard(): void {
   const outCanvas = document.createElement('canvas');
   const dpr = Math.max(1, canvas.width / Math.max(1, viewportW));
   const pad = Math.round(24 * dpr);
-  const footer = Math.round(44 * dpr);
+  const footer = Math.round(POSTCARD_FOOTER_PX * dpr);
   outCanvas.width = canvas.width + pad * 2;
-  outCanvas.height = canvas.height + pad + footer;
+  outCanvas.height = canvas.height + pad * 2 + footer;
   const octx = outCanvas.getContext('2d');
   if (!octx) return;
   octx.fillStyle = '#15171a';
   octx.fillRect(0, 0, outCanvas.width, outCanvas.height);
-  octx.strokeStyle = '#c89b3c';
-  octx.lineWidth = Math.round(4 * dpr);
-  const inset = Math.round(8 * dpr);
-  octx.strokeRect(inset, inset, outCanvas.width - inset * 2, outCanvas.height - inset * 2);
   const sceneCanvas = document.createElement('canvas');
   sceneCanvas.width = canvas.width;
   sceneCanvas.height = canvas.height;
@@ -1296,20 +1305,24 @@ function exportPhotoPostcard(): void {
     compositeTiltShift(octx, sceneCanvas, pad, pad, canvas.width, canvas.height, dpr);
   }
   const chosen = state.getChosenCiv();
-  octx.fillStyle = '#e5b454';
-  octx.font = `700 ${Math.round(18 * dpr)}px Inter, system-ui, sans-serif`;
-  octx.textAlign = 'left';
-  octx.fillText(
-    `${state.worldName} · Year ${state.paceYear} · ${chosen.name} (Pop ${chosen.population})`,
-    pad,
-    outCanvas.height - Math.round(16 * dpr)
-  );
+  const meta: PostcardMetadata = {
+    worldName: state.worldName,
+    civName: chosen.name,
+    year: state.paceYear,
+    season: photoMode && photoSeasonOverride ? photoSeasonOverride : state.season,
+    era: chosen.era,
+    population: chosen.population,
+    happinessPct: getCachedHappiness(state, chosen.id)?.score,
+    seedCode: encodeMapSeedCode(extractMapSeedConfig(state)),
+  };
+  drawPostcardFrame(octx, outCanvas.width, outCanvas.height, pad, dpr, meta, photoPostcardStamp);
+  const postcardInfo = formatPostcardFooter(meta);
   outCanvas.toBlob((blob) => {
     if (!blob) return;
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `isometropolis-yr${state.paceYear}.png`;
+    a.download = postcardInfo.filename;
     a.click();
     URL.revokeObjectURL(url);
     hud.announce('Saved Isometric Postcard PNG');
@@ -2466,6 +2479,11 @@ for (const chipId of ['hud-coal-chip', 'hud-oil-chip']) {
   };
   chip?.addEventListener('click', openSupply);
 }
+document.getElementById('btn-photo-stamp')?.addEventListener('click', () => {
+  photoPostcardStamp = !photoPostcardStamp;
+  syncPhotoModeControls();
+  sound.playClick();
+});
 document.getElementById('btn-photo-export')?.addEventListener('click', exportPhotoPostcard);
 document.getElementById('photo-mode-bar')?.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-photo-time]');
@@ -5592,6 +5610,7 @@ function tick(now: number): void {
     const center = screenToTileElevated(viewportW / 2, viewportH / 2, state.tiles, cam, viewportW, viewportH, getTerrainMeshCache());
     let waterSamples = 0;
     let urbanSamples = 0;
+    let parkSamples = 0;
     let totalSamples = 0;
     let hasHarbor = false;
     for (let dy = -6; dy <= 6; dy += 3) {
@@ -5601,6 +5620,14 @@ function tick(now: number): void {
         totalSamples++;
         if (stTile.elevation === 0) waterSamples++;
         else if (stTile.structure !== 'none') urbanSamples++;
+        if (
+          stTile.structure === 'park' ||
+          stTile.structure === 'nature_boardwalk' ||
+          stTile.structure === 'commemorative_plaza' ||
+          stTile.terrain === 'forest'
+        ) {
+          parkSamples++;
+        }
         const st = stTile.structure;
         if (
           st === 'dock' ||
@@ -5641,19 +5668,29 @@ function tick(now: number): void {
       );
     const lightning = peakLightningAudio;
     peakLightningAudio = 0;
+    const audioDayTime = ((photoDayTimeOverride ?? tourDayOverride ?? state.dayTime) % 1 + 1) % 1;
+    const rushHourIntensity =
+      (audioDayTime >= 0.18 && audioDayTime <= 0.3) || (audioDayTime >= 0.66 && audioDayTime <= 0.8)
+        ? 1.0
+        : audioDayTime > 0.3 && audioDayTime < 0.66
+          ? 0.35
+          : 0.05;
     sound.updateAmbience(cam.zoom, waterSamples / denom, urbanSamples / denom, {
       rain: wxAudio?.rain ?? 0,
       snow: wxAudio?.snow ?? 0,
       wind: wxAudio?.wind ?? 0.24,
       lightning,
-      dayTime: photoDayTimeOverride ?? tourDayOverride ?? state.dayTime,
+      dayTime: audioDayTime,
       nightFactor: wxAudio?.nightFactor ?? 0,
-      season: isPhotoMode && photoSeasonOverride ? photoSeasonOverride : state.season,
+      season: photoMode && photoSeasonOverride ? photoSeasonOverride : state.season,
       earthquake,
       activeFireworks,
       activeEmergency,
       hasHarbor,
       paused: audioPaused,
+      rushHourIntensity,
+      nearParkRatio: parkSamples / denom,
+      isStreetZoom: followCam.streetZoom,
     });
   }
 

@@ -15,8 +15,9 @@
  *   `hydro_dam` tiles via `recomputeAllHydroReservoirs(world)` on load and tick sync, keeping
  *   packed save bytes unchanged and 100% compatible with legacy saves.
  */
-import type { Tile } from '../types.ts';
+import type { Season, Tile } from '../types.ts';
 import { ELEV_UNIT } from '../render3d/coords3d.ts';
+import { hydroSeasonFactor } from './seasons.ts';
 
 /** Hard cap on tiles impounded by a single hydroelectric dam (prevents map-wide flooding). */
 export const MAX_RESERVOIR_TILES = 24;
@@ -469,7 +470,8 @@ export function canPlaceHydroDamAt(
 export function computeHydroDamPowerMW(
   tiles: ReadonlyArray<ReadonlyArray<Tile>>,
   damX: number,
-  damY: number
+  damY: number,
+  season?: Season
 ): number {
   const t = tiles[damY]?.[damX];
   if (!t || t.structure !== 'hydro_dam') return 0;
@@ -490,7 +492,7 @@ export function computeHydroDamPowerMW(
     totalVolume * HYDRO_DAM_VOLUME_MW_PER_TILE * (0.75 + 0.45 * headFactor) +
     (tileCount > 0 ? headFactor * HYDRO_DAM_HEAD_MW_PER_UNIT : 0);
 
-  return Number(Math.min(HYDRO_DAM_MAX_MW, Math.max(0, rawMw)).toFixed(2));
+  return Number(Math.min(HYDRO_DAM_MAX_MW, Math.max(0, rawMw * hydroSeasonFactor(season))).toFixed(2));
 }
 
 function isPrimaryActiveHydroDam(t: Tile | undefined): boolean {
