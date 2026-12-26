@@ -3601,9 +3601,10 @@ dialog[popover='manual'].follow-cam-card:is(:popover-open, .\:popover-open) {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 6px;
+  gap: 5px;
+  width: max-content;
   max-width: calc(100vw - 24px);
-  padding: 8px 12px;
+  padding: 7px 10px;
   border-radius: 10px;
   background: rgba(15, 20, 30, 0.96);
   border: 1px solid var(--border-accent);
@@ -3615,7 +3616,7 @@ dialog[popover='manual'].follow-cam-card:is(:popover-open, .\:popover-open) {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 5px;
   flex-wrap: wrap;
 }
 
@@ -6036,22 +6037,111 @@ body:has(#underground-bar:is(:popover-open, .\:popover-open)) .draft-plan-bar {
   inset: 0;
   pointer-events: none;
   z-index: 4;
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(var(--ts-blur, 4px));
+  -webkit-backdrop-filter: blur(var(--ts-blur, 4px));
   mask-image: linear-gradient(
     to bottom,
     rgba(0, 0, 0, 1) 0%,
-    rgba(0, 0, 0, 0) 30%,
-    rgba(0, 0, 0, 0) 70%,
+    rgba(0, 0, 0, 0) var(--ts-top, 30%),
+    rgba(0, 0, 0, 0) var(--ts-bot, 70%),
     rgba(0, 0, 0, 1) 100%
   );
   -webkit-mask-image: linear-gradient(
     to bottom,
     rgba(0, 0, 0, 1) 0%,
-    rgba(0, 0, 0, 0) 30%,
-    rgba(0, 0, 0, 0) 70%,
+    rgba(0, 0, 0, 0) var(--ts-top, 30%),
+    rgba(0, 0, 0, 0) var(--ts-bot, 70%),
     rgba(0, 0, 0, 1) 100%
   );
+}
+
+.photo-flyover-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.photo-flyover-label {
+  font-size: 11px;
+  color: #fde68a;
+  padding: 0 4px;
+  white-space: nowrap;
+}
+
+.photo-ts-row {
+  border-top: 1px solid rgba(148, 163, 184, 0.22);
+  padding-top: 4px;
+}
+
+.coaster-ride-cockpit {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 22vh;
+  max-height: 210px;
+  pointer-events: none;
+  z-index: 12;
+  opacity: 0.9;
+}
+
+body.photo-mode .coaster-ride-cockpit,
+body.photo-mode .coaster-ride-hud {
+  display: none !important;
+}
+
+.coaster-ride-hud {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 28;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: rgba(11, 18, 34, 0.88);
+  border: 1px solid rgba(229, 180, 84, 0.5);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  color: #f8fafc;
+}
+
+.coaster-ride-hud .cr-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.coaster-ride-hud .cr-stats {
+  color: #cbd5e1;
+  font-variant-numeric: tabular-nums;
+}
+
+.coaster-ride-hud .cr-loop-badge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(239, 68, 68, 0.28);
+  border: 1px solid #f87171;
+  color: #fecaca;
+}
+
+.coaster-ride-hud .cr-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px;
+}
+
+body.coaster-ride-active .zoom-controls,
+body.coaster-ride-active #minimap-card {
+  opacity: 0.25;
+  pointer-events: none;
 }
 
 .photo-mode-bar.controls-hidden {

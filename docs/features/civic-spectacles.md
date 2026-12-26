@@ -192,4 +192,5 @@ free regatta. `d.startCityEvent(kind, x, y)` still starts the older kinds.
   through a mark (`regattaMarks.test.ts`). A residual of about 0.05 tile per sampled step passes a buoy along the bow, under
   half a frame of travel; replacing the sampling in `smoothHeading` with a chord would remove it.
 - Checked by eye in a night capture (zoom 1.2 to 1.8): the show reads as round lights in clear shapes, and faces the camera at
-  rotations 0, 1 and 3. Roof clearance on a very tall skyline is covered by tests (steering, lift cap, no drone inside a tower at four camera rotations) but not yet seen by eye.
+  rotations 0, 1 and 3.
+- **Visual QA (2026-12-26, Chrome Metal on `:5190`, `feat/player-tools-camera-ux`):** Triggered a live nighttime `drone_show` (`phase: 'live'`) beside the tallest Age III downtown skyline cluster and inspected all **4 camera rotations (`0, 1, 2, 3`)** at `zoom = 1.35`, `dayTime = 0.95`. Confirmed the twin-ring formation stays oriented to the camera and clears every tall tower roof cleanly with zero drones clipped inside buildings at any rotation.

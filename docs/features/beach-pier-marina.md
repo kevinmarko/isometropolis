@@ -195,5 +195,4 @@ The AI does not paint beaches yet.
 - The sea end follows the water, not the player's rotation.
 - A pier at the edge of the power grid may show "connect power" by design.
 - `buildProgress < 80` is a magic number duplicated in the waterfront code.
-- Not yet looked at in the game by eye: the berth gangway slope (about 40 degrees) and the boardwalk's own sand pad on
-  non-sand terrain deserve a `playtest` pass.
+- **Visual QA (2026-12-26, Chrome Metal on `:5190`, `feat/player-tools-camera-ux`):** Inspected in Summer day & night with a perpendicular `marina_berth` (`1x2` spanning sand elev 1 + water elev 0), `arcade_pier`, `yacht_club`, and `shore_boardwalk` placed on both sand and grass. Confirmed the ~40° stepped timber gangway and side rails align cleanly from the `MARINA` arch deck down to the floating pontoon, pier/berth pilings reach the seabed, and the boardwalk's own sand pad sits cleanly on grass with Summer props and zero z-fighting.

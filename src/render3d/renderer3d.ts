@@ -40,6 +40,7 @@ import { CHUNK, CHUNKS_PER_SIDE, PX_PER_UNIT, ROAD_LIFT, WATER_Y, groundHeightAt
 import { computeFloodTileLayout } from './floodWater.ts';
 import { StreetGlowLayer } from './streetGlow.ts';
 import { syncIsoCamera } from './isoCamera.ts';
+import type { PerspectiveCameraPose } from './coasterCityRide.ts';
 import { applyViewYaw, visualTowardCameraDirInto } from './cameraTween.ts';
 import { applyGeoLod } from './geoKit.ts';
 import { markUsedRange } from './instanceUpload.ts';
@@ -274,6 +275,8 @@ export interface Render3DOptions {
   /** Target [0..1] background dim factor while 3D data overlays or Smart Fix focus marks are active. */
   focusDimTarget?: number;
   paused?: boolean;
+  /** Live first-person / chase perspective camera (e.g., riding a placed roller coaster in the city). */
+  perspectiveCam?: PerspectiveCameraPose | null;
 }
 
 export const BUILDERS: ChunkBuilder[] = [buildTerrainChunk, buildWaterChunk, buildRoadsChunk, buildBuildingsChunk, buildVegetationChunk];
@@ -326,6 +329,8 @@ export class Renderer3D {
   public readonly renderer: THREE.WebGLRenderer;
   public readonly scene = new THREE.Scene();
   public readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 1000);
+  public readonly rideCamera = new THREE.PerspectiveCamera(68, 16 / 9, 0.04, 260);
+  private scenePass: MsaaRenderPass | RenderPass | null = null;
   // [feat-district-identity] floating district names: one batched quad mesh (+1 draw call), hidden in Photo Mode
   public readonly districtLabels = new DistrictLabels3D(this.scene);
   public readonly aerialLines = new AerialLines3D(this.scene);
@@ -1254,7 +1259,9 @@ void main() {
       ? new EffectComposer(this.renderer, makeDepthTarget(sceneW, sceneH))
       : new EffectComposer(this.renderer);
     if (!msaaPass) isolateComposerDepthTargets(composer);
-    composer.addPass(msaaPass ?? new RenderPass(this.scene, this.camera));
+    const scenePass = msaaPass ?? new RenderPass(this.scene, this.camera);
+    this.scenePass = scenePass;
+    composer.addPass(scenePass);
     const halfW = Math.max(1, Math.floor(this.vw * 0.5));
     const halfH = Math.max(1, Math.floor(this.vh * 0.5));
     const gtaoSz = gtaoSizeFor(this.vw, this.vh, this.getTierComposerDpr(), perfOn('gtaoCrisp'));
@@ -2370,16 +2377,38 @@ void main() {
     const dayTime = Number.isFinite(rawDayTime) ? ((rawDayTime % 1) + 1) % 1 : 0.35;
     setMaterialsTime(opts.timeSec);
 
-    const target = syncIsoCamera(this.camera, cam, vw, vh);
-    const rawYaw = opts.viewYaw ?? 0;
-    const viewYaw = Number.isFinite(rawYaw) ? rawYaw : 0;
-    const rawOx = opts.viewOffset?.x ?? 0;
-    const rawOz = opts.viewOffset?.z ?? 0;
-    const ox = Number.isFinite(rawOx) ? rawOx : 0;
-    const oz = Number.isFinite(rawOz) ? rawOz : 0;
-    if (viewYaw || ox || oz) applyViewYaw(this.camera, target, viewYaw, opts.viewOffset); // smooth 90 degree rotation tween (ux-tooling)
-    const visualTarget = this._visualTarget.set(target.x + ox, target.y, target.z + oz);
-    this._projScreenMatrix.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
+    const perspective = opts.perspectiveCam ?? null;
+    const isPerspective = perspective !== null;
+    let activeCam: THREE.Camera = this.camera;
+    let target: THREE.Vector3;
+    let viewYaw = 0;
+    let ox = 0;
+    let oz = 0;
+    if (perspective) {
+      this.rideCamera.aspect = Math.max(0.2, vw / Math.max(1, vh));
+      this.rideCamera.fov = perspective.fovDeg;
+      this.rideCamera.near = perspective.near;
+      this.rideCamera.far = perspective.far;
+      this.rideCamera.position.set(perspective.pos[0], perspective.pos[1], perspective.pos[2]);
+      this.rideCamera.up.set(perspective.up[0], perspective.up[1], perspective.up[2]);
+      this.rideCamera.lookAt(perspective.lookAt[0], perspective.lookAt[1], perspective.lookAt[2]);
+      this.rideCamera.updateProjectionMatrix();
+      this.rideCamera.updateMatrixWorld();
+      activeCam = this.rideCamera;
+      target = this._visualTarget.set(perspective.pos[0], 0, perspective.pos[2]);
+    } else {
+      target = syncIsoCamera(this.camera, cam, vw, vh);
+      const rawYaw = opts.viewYaw ?? 0;
+      viewYaw = Number.isFinite(rawYaw) ? rawYaw : 0;
+      const rawOx = opts.viewOffset?.x ?? 0;
+      const rawOz = opts.viewOffset?.z ?? 0;
+      ox = Number.isFinite(rawOx) ? rawOx : 0;
+      oz = Number.isFinite(rawOz) ? rawOz : 0;
+      if (viewYaw || ox || oz) applyViewYaw(this.camera, target, viewYaw, opts.viewOffset); // smooth 90 degree rotation tween (ux-tooling)
+    }
+    if (this.scenePass) this.scenePass.camera = activeCam;
+    const visualTarget = isPerspective ? target : this._visualTarget.set(target.x + ox, target.y, target.z + oz);
+    this._projScreenMatrix.multiplyMatrices(activeCam.projectionMatrix, activeCam.matrixWorldInverse);
     this._frustum.setFromProjectionMatrix(this._projScreenMatrix);
     // [feat-district-identity] labels read the final camera (after the swing yaw), so they never trail a pan or zoom
     this.districtLabels.setPixelRatio(this.renderer.getPixelRatio()); // [crisp-text] atlas follows the device pixel ratio
@@ -2394,7 +2423,7 @@ void main() {
       vw,
       vh,
       timeSec: opts.timeSec,
-      photoMode: this.districtLabelsHidden || this.districtLabelsLegacyShown, // [review-fix] L1
+      photoMode: isPerspective || this.districtLabelsHidden || this.districtLabelsLegacyShown, // [review-fix] L1
       swinging: Boolean(viewYaw || ox || oz),
       incidents: state.incidents, // [review-fix] L1
     });
@@ -2420,10 +2449,14 @@ void main() {
     }
     this.lastDimAt = t0;
     setMaterialsDim(this.currentDim);
-    const halfW = vw / 2 / (cam.zoom * PX_PER_UNIT);
-    const halfH = vh / 2 / (cam.zoom * PX_PER_UNIT);
+    const halfW = isPerspective ? 22 : vw / 2 / (cam.zoom * PX_PER_UNIT);
+    const halfH = isPerspective ? 22 : vh / 2 / (cam.zoom * PX_PER_UNIT);
     const halfExtent = Math.max(halfW, halfH);
-    const nf = this.updateLighting(dayTime, season, visualTarget, rot, halfH, viewYaw, cam.zoom);
+    const nf = this.updateLighting(dayTime, season, visualTarget, rot, halfH, viewYaw, isPerspective ? 2.4 : cam.zoom);
+    if (isPerspective) {
+      this.fog.near = Math.max(this.fog.near, 28);
+      this.fog.far = Math.max(this.fog.far, 180);
+    }
     // weather-sky: rain/snow/fog particles, wet+snow+cloud-shadow uniforms, seasonal grade (fx/weather3d.ts).
     const weatherDpr = this.composer ? this.getTierComposerDpr() : this.renderer.getPixelRatio();
     const weatherMapVersion = (state.renderFullDirtyVersion ?? 0) * 1000003 + (state.structureDirtyVersion ?? 0);
@@ -2522,11 +2555,11 @@ void main() {
       this.lastLighting.hemiIntensity = this.hemi.intensity;
     }
 
-    const farTrees = cam.zoom < TREE_LOD_ZOOM;
+    const farTrees = !isPerspective && cam.zoom < TREE_LOD_ZOOM;
     // `window.__bldgLod = false` forces full building detail at every zoom (debug A/B for perf captures).
-    const farBldg = cam.zoom < BLDG_LOD_ZOOM && (globalThis as { __bldgLod?: boolean }).__bldgLod !== false;
-    const farTerrain = cam.zoom < TERRAIN_LOD_ZOOM && perfOn('terrainLod');
-    const cullR = Math.hypot(halfW, 2 * halfH) + CHUNK * 1.5;
+    const farBldg = !isPerspective && cam.zoom < BLDG_LOD_ZOOM && (globalThis as { __bldgLod?: boolean }).__bldgLod !== false;
+    const farTerrain = !isPerspective && cam.zoom < TERRAIN_LOD_ZOOM && perfOn('terrainLod');
+    const cullR = isPerspective ? Math.max(Math.hypot(halfW, 2 * halfH) + CHUNK * 1.5, 96) : Math.hypot(halfW, 2 * halfH) + CHUNK * 1.5;
     // Chunk culling, pass 1: chunks inside the camera frustum (exact box test; the old test padded every chunk
     // by 3 tiles as a rough shadow-caster margin, see `__perfAB.tightCull`) and the height range they span.
     const tight = perfOn('tightCull');
@@ -2584,7 +2617,7 @@ void main() {
       }
     }
     // Night drone shows draw in a vertical plane facing the camera: hand them the camera's right vector (world x, z)
-    setDroneViewRight(this.camera.matrixWorld.elements[0], this.camera.matrixWorld.elements[2]);
+    setDroneViewRight(activeCam.matrixWorld.elements[0], activeCam.matrixWorld.elements[2]);
     this.dynamic.update(
       state,
       opts.timeSec,
@@ -2704,16 +2737,17 @@ void main() {
     this.cullStats.dynShadow = dynLive ? 1 : 0;
 
     if (this.gtao) {
-      // AO is barely visible zoomed far out or at night; skip the whole pass there (see docs/perf/gtao.md).
-      const auto = cam.zoom >= GTAO_MIN_ZOOM && nf < GTAO_MAX_NIGHT;
-      this.gtao.enabled = this.gtaoForce === 'on' ? true : this.gtaoForce === 'off' ? false : auto;
+      // AO is barely visible zoomed far out, at night, or in perspective coaster ride; skip the pass there.
+      const auto = !isPerspective && cam.zoom >= GTAO_MIN_ZOOM && nf < GTAO_MAX_NIGHT;
+      this.gtao.enabled = isPerspective ? false : this.gtaoForce === 'on' ? true : this.gtaoForce === 'off' ? false : auto;
     }
-    this.updateEdgeAccent(cam.zoom, this.lastLighting?.weights.nightVis ?? 0);
+    this.updateEdgeAccent(isPerspective ? 0 : cam.zoom, this.lastLighting?.weights.nightVis ?? 0);
+    if (isPerspective && this.edgeAccent) this.edgeAccent.enabled = false;
     const reducedMotion =
       typeof window !== 'undefined' &&
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (this.weather.quakeShake > 0.01 && !this.resolutionHold && opts.paused !== true && !reducedMotion) {
+    if (this.weather.quakeShake > 0.01 && !isPerspective && !this.resolutionHold && opts.paused !== true && !reducedMotion) {
       const qt = opts.timeSec;
       const burst = 0.25 + 0.75 * Math.pow(0.5 + 0.5 * Math.sin(qt * 2.1) * Math.cos(qt * 0.85), 2.0);
       const qAmp = (0.055 / Math.sqrt(Math.max(0.45, cam.zoom))) * this.weather.quakeShake * burst;
@@ -2725,19 +2759,19 @@ void main() {
       this.camera.position.z += m[2] * sx + m[6] * sy;
       this.camera.updateMatrixWorld();
     }
-    this.drawFrame(t0);
+    this.drawFrame(t0, activeCam);
   }
 
   /**
    * Draws the post-processing chain (the plain scene on low) and stamps `lastFrameMs`. For the first frames of a
    * high-tier MSAA composer (`msaaGuard`) it also runs the health check below, after the frame time is taken.
    */
-  private drawFrame(t0: number): void {
+  private drawFrame(t0: number, activeCam: THREE.Camera = this.camera): void {
     const guarded = this.msaaGuard != null;
     if (guarded) this.discardStaleGlErrors();
     this.renderer.info.reset();
     if (this.composer) this.composer.render();
-    else this.renderer.render(this.scene, this.camera);
+    else this.renderer.render(this.scene, activeCam);
     this.lastFrameMs = performance.now() - t0;
     // The composer just drew into the default framebuffer in this very task, so reading it back is still valid. When
     // the check rebuilt the composer, the frame it judged may be black: draw it again with the new one before the

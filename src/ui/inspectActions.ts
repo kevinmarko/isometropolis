@@ -122,9 +122,19 @@ export function shownUpgrade(root: QueryRoot): { action: string; label: string }
 export const CARD_ACTION_GONE_MESSAGE = 'That is not available right now. Click the building again to see what you can do.';
 
 /** Press the Inspector's own button for a building card action, so the two always do the same thing. */
-export function pressInspectorAction(action: InspectActionKind | 'route-query', root: QueryRoot, announce: (message: string) => void): boolean {
+export function pressInspectorAction(
+  action: InspectActionKind | 'route-query' | 'ride-coaster' | 'watch-pin',
+  root: QueryRoot,
+  announce: (message: string) => void
+): boolean {
   const selector =
-    action === 'route-query' ? '#tile-inspector [data-inspector-action="route-query"]' : `#inspect-actions .inspect-action--${action}`;
+    action === 'route-query'
+      ? '#tile-inspector [data-inspector-action="route-query"]'
+      : action === 'ride-coaster'
+        ? '#tile-inspector [data-inspector-action="ride-coaster"]'
+        : action === 'watch-pin'
+          ? '#tile-inspector [data-inspector-action="watch-pin"]'
+          : `#inspect-actions .inspect-action--${action}`;
   const btn = root.querySelector(selector) as { disabled?: boolean; click(): void } | null;
   if (!btn || btn.disabled) {
     announce(CARD_ACTION_GONE_MESSAGE);

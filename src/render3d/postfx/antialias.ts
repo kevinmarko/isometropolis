@@ -78,7 +78,7 @@ export function composerAaMode(quality: Quality3D, maxSamples: number, force?: u
 export class MsaaRenderPass extends Pass {
   readonly target: THREE.WebGLRenderTarget;
   private readonly scene: THREE.Scene;
-  private readonly camera: THREE.Camera;
+  public camera: THREE.Camera;
   private readonly copyMaterial: THREE.ShaderMaterial;
   private readonly fsQuad: FullScreenQuad;
   private readonly skipCopyWhen: (() => boolean) | undefined;

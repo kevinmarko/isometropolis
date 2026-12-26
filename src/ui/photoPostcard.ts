@@ -3,6 +3,7 @@
  * and City Postcard footer formatting / frame drawing.
  */
 import type { EraId, Season } from '../types.ts';
+import { DEFAULT_TILT_SHIFT_OPTS, tiltShiftGradientStops } from '../render3d/cinematicCamera.ts';
 
 export const POSTCARD_FOOTER_PX = 48;
 
@@ -123,7 +124,8 @@ export function compositeTiltShift(
   dy: number,
   width: number,
   height: number,
-  dpr = 1
+  dpr = 1,
+  opts?: { focusPct?: number; bandPct?: number; blurPx?: number }
 ): void {
   if (width <= 0 || height <= 0) return;
   const blurCanvas = document.createElement('canvas');
@@ -132,7 +134,12 @@ export function compositeTiltShift(
   const bctx = blurCanvas.getContext('2d');
   if (!bctx) return;
 
-  const blurPx = Math.max(2, Math.round(4 * Math.max(1, dpr)));
+  const baseBlur = opts?.blurPx ?? DEFAULT_TILT_SHIFT_OPTS.blurPx;
+  const blurPx = Math.max(2, Math.round(baseBlur * Math.max(1, dpr)));
+  const stops = tiltShiftGradientStops(
+    opts?.focusPct ?? DEFAULT_TILT_SHIFT_OPTS.focusPct,
+    opts?.bandPct ?? DEFAULT_TILT_SHIFT_OPTS.bandPct
+  );
   const pad = blurPx * 2;
   const paddedCanvas = document.createElement('canvas');
   paddedCanvas.width = width + pad * 2;
@@ -184,8 +191,8 @@ export function compositeTiltShift(
   bctx.globalCompositeOperation = 'destination-in';
   const mask = bctx.createLinearGradient(0, 0, 0, height);
   mask.addColorStop(0, 'rgba(0, 0, 0, 1)');
-  mask.addColorStop(0.3, 'rgba(0, 0, 0, 0)');
-  mask.addColorStop(0.7, 'rgba(0, 0, 0, 0)');
+  mask.addColorStop(stops.topClear, 'rgba(0, 0, 0, 0)');
+  mask.addColorStop(stops.botClear, 'rgba(0, 0, 0, 0)');
   mask.addColorStop(1, 'rgba(0, 0, 0, 1)');
   bctx.fillStyle = mask;
   bctx.fillRect(0, 0, width, height);

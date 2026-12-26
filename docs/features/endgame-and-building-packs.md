@@ -38,4 +38,4 @@ Counters and bonuses live in `CivStructureCounts` (`clinics`, `medResearchCenter
 
 ## Not done
 
-- No browser playtest of the merged `main` has been run since the other agents' changes landed (running costs, Pride venues, climate and election work).
+- **Visual QA (2026-12-26, Chrome Metal on `:5190`, `feat/player-tools-camera-ux`):** Stamped and visually inspected a representative cluster (`ski_resort`, `hilltop_observatory`, `broadcast_tower`, `convention_center`, `vertical_farm`, `fusion_reactor`, `botanical_conservatory`, `aquatics_center`, `desalination_plant`, `tidal_surge_barrier`) in day (`0.40`) and night (`0.94`). All pieces grounded cleanly with expected emissive night accents, zero floating geometry, and zero console errors. A full interactive playtest of multi-stage World's Fair progression and rival AI pacing remains optional follow-up.
