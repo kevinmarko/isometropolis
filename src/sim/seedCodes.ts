@@ -5,10 +5,11 @@
  *   ISO1-<PRESET>-<BASE36_SEED>-<CLIMATE>-<FLAGS>-<CHK>
  *
  * Examples:
- *   ISO1-ARCH-1K9P-TEMP-R1-7A        (default terrain sliders)
+ *   ISO1-ARCH-1K9P-TEMP-R1-7A        (default terrain sliders & play mode)
  *   ISO1-ATOL-1KA-TROP-R0TCAA2C-4M   (custom water/mountain/forest/river/resource sliders)
+ *   ISO1-ARCH-1K9P-TEMP-R1M32-XX     (peaceful + sandbox + Age II start)
  */
-import type { MapPreset, WorldClimate } from '../types.ts';
+import type { EraId, MapPreset, WorldClimate } from '../types.ts';
 
 export const SHARE_CODE_VERSION = 'ISO1' as const;
 export const MAX_SHARE_SEED = 0x7fffffff; // 2^31 - 1 (2,147,483,647)
@@ -31,6 +32,9 @@ export interface MapSeedConfig extends Partial<MapSeedSliders> {
   seed: number;
   climate: WorldClimate;
   rivals: boolean;
+  peaceful?: boolean;
+  sandbox?: boolean;
+  startingAge?: EraId;
 }
 
 export type DecodeMapSeedResult =
@@ -139,6 +143,10 @@ export function encodeMapSeedCode(config: MapSeedConfig): string {
   const hasCustomSliders =
     waterPct !== 0 || mountainsPct !== 0 || forestsPct !== 0 || rivers !== 0 || resourcesPct !== 0;
 
+  const peaceful = Boolean(config.peaceful);
+  const sandbox = Boolean(config.sandbox);
+  const startingAge = (config.startingAge === 2 || config.startingAge === 3 ? config.startingAge : 1) as EraId;
+
   let flagsStr = config.rivals ? 'R1' : 'R0';
   if (hasCustomSliders) {
     flagsStr +=
@@ -148,6 +156,10 @@ export function encodeMapSeedCode(config: MapSeedConfig): string {
       encodePctChar(forestsPct) +
       String(rivers) +
       encodePctChar(resourcesPct);
+  }
+  if (peaceful || sandbox || startingAge !== 1) {
+    const modeDigit = (peaceful ? 1 : 0) | (sandbox ? 2 : 0);
+    flagsStr += `M${modeDigit}${startingAge}`;
   }
 
   const payload = `${SHARE_CODE_VERSION}-${presetCode}-${seedStr}-${climateCode}-${flagsStr}`;
@@ -216,7 +228,7 @@ export function decodeMapSeedCode(rawCode: string): DecodeMapSeedResult {
     };
   }
 
-  if (!/^R[01](T[0-9A-K]{3}[0-4][0-9A-K])?$/.test(flagsStr)) {
+  if (!/^R[01](T[0-9A-K]{3}[0-4][0-9A-K])?(M[0-3][1-3])?$/.test(flagsStr)) {
     return {
       ok: false,
       error: `Invalid flags segment "${flagsStr}".`,
@@ -247,7 +259,7 @@ export function decodeMapSeedCode(rawCode: string): DecodeMapSeedResult {
     rivals,
   };
 
-  if (flagsStr.length === 8 && flagsStr[2] === 'T') {
+  if (flagsStr.length >= 8 && flagsStr[2] === 'T') {
     const waterPct = decodePctChar(flagsStr[3]);
     const mountainsPct = decodePctChar(flagsStr[4]);
     const forestsPct = decodePctChar(flagsStr[5]);
@@ -271,7 +283,25 @@ export function decodeMapSeedCode(rawCode: string): DecodeMapSeedResult {
     config.resourcesPct = resourcesPct;
   }
 
+  const mMatch = /M([0-3])([1-3])$/.exec(flagsStr);
+  if (mMatch) {
+    const modeDigit = Number(mMatch[1]);
+    config.peaceful = Boolean(modeDigit & 1);
+    config.sandbox = Boolean(modeDigit & 2);
+    config.startingAge = Number(mMatch[2]) as EraId;
+  }
+
   return { ok: true, config };
+}
+
+/** Formats a compact scenario badge summarizing rivals, play modifiers, and non-default starting age. */
+export function formatScenarioCodeBadge(config: MapSeedConfig): string {
+  const parts: string[] = [config.rivals ? '3 Rivals' : 'Solo'];
+  if (config.peaceful) parts.push('Peaceful');
+  if (config.sandbox) parts.push('Sandbox');
+  if (config.startingAge === 2) parts.push('Age II');
+  else if (config.startingAge === 3) parts.push('Age III');
+  return parts.join(' · ');
 }
 
 /** Extracts a `MapSeedConfig` from a live `WorldState` plus optional Map Generator Studio sliders. */
@@ -281,6 +311,9 @@ export function extractMapSeedConfig(
     worldSeed: number;
     climate: WorldClimate;
     civs: ReadonlyArray<unknown>;
+    peaceful?: boolean;
+    infiniteMana?: boolean;
+    startingAge?: EraId;
   },
   sliders?: Partial<MapSeedSliders>
 ): MapSeedConfig {
@@ -290,6 +323,11 @@ export function extractMapSeedConfig(
     climate: state.climate,
     rivals: state.civs.length > 1,
   };
+  if (state.peaceful === true) cfg.peaceful = true;
+  if (state.infiniteMana === true) cfg.sandbox = true;
+  if (state.startingAge === 2 || state.startingAge === 3) {
+    cfg.startingAge = state.startingAge;
+  }
   if (sliders) {
     const w = normalizePctSlider(sliders.waterPct);
     const m = normalizePctSlider(sliders.mountainsPct);

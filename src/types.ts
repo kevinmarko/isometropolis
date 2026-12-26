@@ -3196,6 +3196,11 @@ export interface CitizenLifeStory {
   topFeedbackTitle: string;
   topFeedbackDetail: string;
   actionTip?: string;
+  dayPhaseLabel?: string;
+  commuteEstimateMin?: number;
+  transitModeBadge?: string;
+  bottleneckCoord?: Coord | null;
+  bottleneckLabel?: string;
 }
 
 /** Plain-JSON serializable corridor drag plan stored on a {@link DraftPlanItem}. */

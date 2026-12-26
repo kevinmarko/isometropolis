@@ -78,6 +78,9 @@ const LABELS: Allowed[] = [
   },
   { file: 'ui/modals.ts', count: 1, line: 'Yr ${state.victory.year}', why: 'victory record label (stores the pace year)' },
   { file: 'ui/modals.ts', count: 1, line: 'Year ${slot.year}', why: 'saved-game row label (slot.year stores the pace year)' },
+  { file: 'ui/photoPostcard.ts', count: 1, line: 'Year ${meta.year} (${meta.season})', why: 'postcard footer label (meta.year carries state.paceYear)' },
+  { file: 'ui/photoPostcard.ts', count: 1, line: 'yr${meta.year}.png', why: 'postcard filename label (meta.year carries state.paceYear)' },
+  { file: 'ui/photoPostcard.ts', count: 1, line: '${meta.worldName} · Year ${meta.year}', why: 'postcard watermark label (meta.year carries state.paceYear)' },
 ];
 
 const LINE_PATTERNS: RegExp[] = [
