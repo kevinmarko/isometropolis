@@ -29,7 +29,7 @@ import {
   normalizeCustomCoasterDesign,
   type CoasterTrackSpec,
 } from '../render3d/buildings/ridePaths.ts';
-import { browserStorage } from './blueprintPanel.ts';
+import { browserStorage } from './blueprintStorage.ts';
 import { CoasterLibrary, type SavedCoaster } from './coasterLibrary.ts';
 import {
   DEFAULT_ORBIT,

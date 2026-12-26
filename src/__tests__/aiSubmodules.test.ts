@@ -33,6 +33,21 @@ import {
   isArchetypeValidForZoneTier,
   pickArchetypeForZone,
 } from '../sim/ai/zoneDemand.ts';
+import {
+  type CivStructureCounts,
+  type EconomyBreakdown,
+  accumulateStructureCount,
+  civMinesCoal,
+  civPumpsOil,
+  computeEconomyBreakdown,
+  createEmptyCounts,
+  servicePlazaGoldAt,
+} from '../sim/ai/civEconomy.ts';
+import {
+  findBuildSiteForCiv,
+  placeAiStructure,
+  siteSharedScore,
+} from '../sim/ai/siteScoring.ts';
 import { eraWeight } from '../sim/constants.ts';
 import type { Civilization, Tile, WorldContext } from '../types.ts';
 
@@ -93,6 +108,23 @@ describe('civAi extracted submodules re-exports', () => {
     const checkType: civAi.DetailedRciDemand | null = null;
     const subCheckType: DetailedRciDemand | null = checkType;
     expect(subCheckType).toBeNull();
+  });
+
+  it('re-exports referentially identical civEconomy and siteScoring symbols', () => {
+    expect(civAi.createEmptyCounts).toBe(createEmptyCounts);
+    expect(civAi.servicePlazaGoldAt).toBe(servicePlazaGoldAt);
+    expect(civAi.accumulateStructureCount).toBe(accumulateStructureCount);
+    expect(civAi.civMinesCoal).toBe(civMinesCoal);
+    expect(civAi.civPumpsOil).toBe(civPumpsOil);
+    expect(civAi.computeEconomyBreakdown).toBe(computeEconomyBreakdown);
+    expect(civAi.placeAiStructure).toBe(placeAiStructure);
+    expect(civAi.siteSharedScore).toBe(siteSharedScore);
+    expect(civAi.findBuildSiteForCiv).toBe(findBuildSiteForCiv);
+
+    const c: CivStructureCounts | null = null;
+    const e: EconomyBreakdown | null = null;
+    expect(c).toBeNull();
+    expect(e).toBeNull();
   });
 });
 

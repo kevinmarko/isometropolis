@@ -127,7 +127,7 @@ import {
 } from '../sim/smartTools.ts';
 import { ToolPalette, isPaletteBlockedByScreen } from './toolPalette.ts';
 import { toolCostForState } from './toolCost.ts';
-import { browserStorage } from './blueprintPanel.ts';
+import { browserStorage } from './blueprintStorage.ts';
 import { readRecentTools } from './recentTools.ts';
 import { getEffectiveMilitaryStance } from '../sim/units.ts';
 import { isCoalMineToolVisible, isOilToolVisible, isWorkingRefinery } from '../sim/mineSites.ts';
@@ -3965,6 +3965,18 @@ export class HudView {
       coalSeamText ? row('Resources', esc(coalSeamText)) : '',
       oilFieldText ? row('Resources', esc(oilFieldText)) : '',
       shoalText ? row('Resources', esc(shoalText)) : '',
+      coalSeamText ||
+      oilFieldText ||
+      shoalText ||
+      tile.structure === 'coal_mine' ||
+      tile.structure === 'oil_derrick' ||
+      tile.structure === 'refinery' ||
+      tile.structure === 'hunting_lodge'
+        ? row(
+            'Deposits Ledger',
+            `<button type="button" class="mini-btn" data-inspector-action="open-deposits-ledger" title="Open the Resources & Deposits Ledger in City Hall">View all deposits →</button>`
+          )
+        : '',
       fishingText ? row('Fishing', esc(fishingText)) : '',
       huntingText ? row('Hunting', esc(huntingText)) : '',
       tile.structure === 'refinery' ? row('Refinery', esc(refineryInspectorText(isWorkingRefinery(tile)))) : '',

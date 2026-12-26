@@ -40,6 +40,7 @@ import {
 import { WorldState } from '../sim/engine.ts';
 import { planCorridorDrag, stepToCardinalDir8 } from '../sim/roadPlanner.ts';
 import { SHOWCASE_OFFSET, createShowcaseMetropolis } from '../sim/showcaseCity.ts';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 import {
   LEGACY_MAX_MAP_SIZE,
   MAP_SIZE,
@@ -79,15 +80,7 @@ function createIsolatedWorld(
   seed = 2026,
   disableAutoBuild = true
 ): WorldState {
-  const key = `${preset}:${seed}`;
-  let snap = SNAP_CACHE.get(key);
-  if (!snap) {
-    const base = new WorldState(preset, seed);
-    snap = base.toSnapshot();
-    SNAP_CACHE.set(key, snap);
-  }
-  const w = new WorldState(preset, seed, true);
-  w.restoreFromSnapshot(snap, true);
+  const w = cachedWorldFromKey(`e2e-update:${preset}:${seed}`, () => new WorldState(preset, seed));
   if (disableAutoBuild) {
     for (const c of w.civs) c.autoBuild = false;
   }
@@ -1619,14 +1612,14 @@ describe('Tier 1 — Feature Coverage', () => {
 
   describe('F6 (R4) — Save Compaction & Legacy 192→256 Migration', () => {
     it('T1-F6-01: WorldState.serialize() for a MAP_SIZE×MAP_SIZE showcase world fits comfortably below 2.5 MB UTF-8', () => {
-      const showcase = createShowcaseMetropolis();
+      const showcase = cachedWorldFromKey('e2e-update:showcase', () => createShowcaseMetropolis());
       const json = showcase.serialize();
       const bytes = new TextEncoder().encode(json).byteLength;
       expect(bytes).toBeLessThan(2.5 * 1024 * 1024);
     });
 
     it('T1-F6-02: MAP_SIZE×MAP_SIZE serialize() -> deserialize() round-trip preserves dimensions, structures, civs, units, and transitLines', () => {
-      const showcase = createShowcaseMetropolis();
+      const showcase = cachedWorldFromKey('e2e-update:showcase', () => createShowcaseMetropolis());
       const cap = showcase.getChosenCiv().capital!;
       const json = showcase.serialize();
       const restored = WorldState.deserialize(json);
@@ -1934,7 +1927,7 @@ describe('Tier 1 — Feature Coverage', () => {
     });
 
     it('T1-F8-02: createShowcaseMetropolis() capital is centered past old 52 clamp (at MAP_SIZE×MAP_SIZE)', () => {
-      const showcase = createShowcaseMetropolis();
+      const showcase = cachedWorldFromKey('e2e-update:showcase', () => createShowcaseMetropolis());
       const cap = showcase.getChosenCiv().capital;
       expect(cap).not.toBeNull();
       expect(cap!.x).toBeGreaterThan(100);
@@ -1961,7 +1954,7 @@ describe('Tier 1 — Feature Coverage', () => {
     });
 
     it('T1-F8-04: renderWorld across all 4 rotations on MAP_SIZE×MAP_SIZE has zero NaNs and balanced save/restore', () => {
-      const showcase = createShowcaseMetropolis();
+      const showcase = cachedWorldFromKey('e2e-update:showcase', () => createShowcaseMetropolis());
       const cap = showcase.getChosenCiv().capital!;
       const mock = createStrictMockCanvas2D();
       for (const rotation of [0, 1, 2, 3] as const) {
@@ -2478,7 +2471,7 @@ describe('Tier 2 — Boundary & Corner Cases', () => {
 
   describe('F6 (R4) Save Compaction & Migration Boundaries', () => {
     it('T2-F6-01: heavily built MAP_SIZE×MAP_SIZE world still serializes well below 5 MB localStorage quota (< 3.5 MB)', () => {
-      const world = createShowcaseMetropolis();
+      const world = cachedWorldFromKey('e2e-update:showcase', () => createShowcaseMetropolis());
       for (let y = 10; y < 70; y += 2) {
         for (let x = 10; x < 70; x += 2) {
           world.tiles[y][x].structure = x % 4 === 0 ? 'road' : 'house';
@@ -2649,7 +2642,7 @@ describe('Tier 2 — Boundary & Corner Cases', () => {
     });
 
     it('T2-F8-05: DynamicLayer3D at daytime (dayTime=0.38, nightFactor=0) emits zero night light trails', () => {
-      const showcase = createShowcaseMetropolis();
+      const showcase = cachedWorldFromKey('e2e-update:showcase', () => createShowcaseMetropolis());
       const cap = showcase.getChosenCiv().capital!;
       const scene = new THREE.Scene();
       const dyn = new DynamicLayer3D(scene);
@@ -2859,7 +2852,7 @@ describe('Tier 3 — Cross-Feature Combinations', () => {
 describe('Tier 4 — Real-World Application Scenarios', () => {
   it('T4-01: Showcase Metropolis full-stack MAP_SIZE×MAP_SIZE daytime build (every chunk + 3D people + zero 2D bleed)', () => {
     expect(SHOWCASE_OFFSET).toBe(Math.floor((MAP_SIZE - 128) / 2));
-    const showcase = createShowcaseMetropolis();
+    const showcase = cachedWorldFromKey('e2e-update:showcase', () => createShowcaseMetropolis());
     const cap = showcase.getChosenCiv().capital!;
     expect(cap.x).toBeGreaterThan(100);
     expect(cap.y).toBeGreaterThan(100);

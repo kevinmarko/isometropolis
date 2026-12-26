@@ -110,13 +110,44 @@ const CHURN_FIELDS: ReadonlySet<string> = new Set([
   'roadConnected',
 ]);
 
+/** Tunnel interior road tile whose surface height follows the natural terrain flags of its 3x3 neighbourhood. */
+function isTunnelInteriorRoad(t: Tile | undefined): boolean {
+  return Boolean(t && (t.isTunnel || t.tunnelTube) && !t.tunnelTube?.isPortal && !t.elevatedDeck && t.zone === 'none');
+}
+
+/** Matches terrainField.ts `isNaturalTile` (minus the pad array, which TerrainMeshCache.blockStamp already covers). */
+function isNaturalFlagsTile(t: Tile | undefined): number {
+  if (!t) return 0;
+  if (t.elevation === 0 && (t.terrain === 'water' || t.terrain === 'deep_water')) return 0;
+  const sandBit = t.terrain === 'sand' ? 2 : 0;
+  if (t.terrain === 'lava' || t.terrain === 'scorched') return sandBit;
+  if (isTunnelInteriorRoad(t)) return 1 | sandBit;
+  if (t.structure !== 'none' || t.zone !== 'none' || t.elevatedDeck || t.isTunnel || t.tunnelTube) return sandBit;
+  return 1 | sandBit;
+}
+
+/** Packs the 2-bit (natural | sand) flags of the 3x3 neighbourhood around `(x, y)` (18 bits). */
+function neighborNaturalKey(tiles: ReadonlyArray<ReadonlyArray<Tile>>, x: number, y: number): number {
+  let key = 0;
+  for (let dy = -1; dy <= 1; dy++) {
+    const row = tiles[y + dy];
+    for (let dx = -1; dx <= 1; dx++) {
+      key = (key << 2) | isNaturalFlagsTile(row?.[x + dx]);
+    }
+  }
+  return key;
+}
+
 /** Every field of the tile except the churners, as one string (nested objects as JSON). Equal strings = same geometry inputs. */
-function geometryFingerprint(t: Tile): string {
+function geometryFingerprint(t: Tile, tiles?: ReadonlyArray<ReadonlyArray<Tile>>): string {
   let s = '';
   for (const k in t) {
     if (CHURN_FIELDS.has(k)) continue;
     const v = (t as unknown as Record<string, unknown>)[k];
     s += k + (typeof v === 'object' && v !== null ? JSON.stringify(v) : ':' + String(v)) + ';';
+  }
+  if (tiles && isTunnelInteriorRoad(t)) {
+    s += 'nat:' + neighborNaturalKey(tiles, t.x, t.y) + ';';
   }
   return s;
 }
@@ -216,7 +247,7 @@ export class OverlayTileIndex {
           mask[i] = m;
           changed = true;
         }
-        if ((m & net) !== 0) this.prints.set(i, geometryFingerprint(row[x]));
+        if ((m & net) !== 0) this.prints.set(i, geometryFingerprint(row[x], tiles));
       }
     }
     if (changed) this.listsDirty = true;
@@ -272,13 +303,28 @@ export class OverlayTileIndex {
       // Keep the fingerprints current even once this batch is known to bump.
       let print = false;
       if ((nw & net) !== 0) {
-        const fp = geometryFingerprint(t!);
+        const fp = geometryFingerprint(t!, tiles);
         if (this.prints.get(p) !== fp) {
           this.prints.set(p, fp);
           print = true;
         }
       } else if ((old & net) !== 0) {
         this.prints.delete(p);
+      }
+      // Natural-flag flips (e.g. grass <-> park or zone) change tunnel-interior road terrain without changing isPad/elevation.
+      for (let ny = Math.max(0, y - 1); ny <= Math.min(N - 1, y + 1); ny++) {
+        for (let nx = Math.max(0, x - 1); nx <= Math.min(N - 1, x + 1); nx++) {
+          if (nx === x && ny === y) continue;
+          const np = ny * N + nx;
+          if ((mask[np] & net) === 0) continue;
+          const nt = tiles[ny]?.[nx];
+          if (!isTunnelInteriorRoad(nt)) continue;
+          const nfp = geometryFingerprint(nt!, tiles);
+          if (this.prints.get(np) !== nfp) {
+            this.prints.set(np, nfp);
+            print = true;
+          }
+        }
       }
       if (bump) continue;
       if (print || ((old ^ nw) & net) !== 0 || this.near(x, y)) bump = true;

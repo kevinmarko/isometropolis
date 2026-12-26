@@ -17,7 +17,7 @@ gold instead. Design: `docs/superpowers/specs/2026-12-20-resource-deposits-desig
   coal seam under it and refuses anywhere else with "A Coal Mine needs a coal seam: open the Resources map layer to find
   one." It costs 12 wood and 4 stone, from Age I, and no coal. Dragging across a patch builds a mine on every seam in it.
   The mine **keeps its seam under it** (the Coal Mine is the one building that does not clear the deposit), and
-  demolishing it leaves the rest of the seam. It reuses the ordinary mine look; there is no separate model yet.
+  demolishing it leaves the rest of the seam. It renders as a dedicated colliery (`src/render3d/buildings/coalBuildings.ts`).
 - **It digs the seam down.** Each finished Coal Mine digs 2.4 tons of coal a tick and takes the same 2.4 tons out of its
   seam (`COAL_MINE_YIELD_PER_TICK`, `COAL_MINE_DRAIN_PER_TICK`), flat with no staffing or power factor. When the seam is
   dry the node is removed and the mine stands idle. A seam erased from under a standing mine (terraform, road, another
@@ -71,9 +71,13 @@ gold instead. Design: `docs/superpowers/specs/2026-12-20-resource-deposits-desig
   digs or sells.
 
 ## Rendering
-- No new meshes or effects. The Coal Mine uses the mine's 3D builder (`buildMine`). The only drawing change is the coal
-  colour on the 2D Resources map layer (`drawOverlayTint`, `src/render/sprites.ts`) and the minimap (`getMinimapColor`,
-  `src/render/minimap.ts`). The 3D renderer (`src/render3d/`) holds no deposit code.
+- The Coal Mine has a dedicated colliery builder (`buildCoalMine` in `src/render3d/buildings/coalBuildings.ts`, routed
+  through `COAL_BUILDERS` in `src/render3d/buildings/registry.ts`):
+  - **Ages I–II:** timber A-frame pithead, winding shed, stone boiler stack, timber screening tipple with angled chute over narrow-gauge coal tubs, and terraced dark spoil heap.
+  - **Ages III–IV:** riveted oxide-red/dark-steel backlegged colliery headframe with twin winding sheaves, brick winding engine house, tall tapered stack, corrugated-steel screening tipple house on steel bents with loading chute, and terraced dark spoil heap.
+  - **Age V:** concrete & steel Koepe shaft tower, enclosed conveyor gantry, coal washery/tipple bunker, and terraced dark spoil heap.
+  - Coal/shale palette is lifted above the dark-material floor (`#383d46` / `#494d55` / `#555961`) so lit and shaded facets separate cleanly on GPU; steady yard lamp (`e = 2.75`, never neon) and chimney smoke draw only when powered and intact.
+- Coal also paints charcoal on the 2D Resources map layer (`drawOverlayTint`, `src/render/sprites.ts`) and the minimap (`getMinimapColor`, `src/render/minimap.ts`).
 
 ## Tests
 - `coalGeneration.test.ts` (heavy): where seams generate, richness scaling, and the capital guarantee on all ten presets,
@@ -458,6 +462,5 @@ found in late-game cities).
   `fishing_wharf` / `cannery` parity, and `HERD_UNIT_LIMIT` (600) thriving under 400 non-wildlife units.
 - `huntingLodge.test.ts`, `huntingHerd.test.ts`, `hunterUnit.test.ts`, `fishing.test.ts` all updated/verified green.
 
-## Open items (none started)
-- A coal-specific 3D model for the Coal Mine (colliery).
+## Open items
 - Coal and oil are not in the supply-chain or business-ecosystem commodity layers, and no structure has a coal or oil cost.

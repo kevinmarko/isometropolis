@@ -20,6 +20,7 @@ import {
 } from '../sim/constants.ts';
 import { invalidateDesirabilityCache } from '../sim/desirability.ts';
 import { WorldState } from '../sim/engine.ts';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 import {
   COAL_MINE_NEEDS_SEAM_MESSAGE,
   COAL_SEAM_PROTECTED_MESSAGE,
@@ -43,7 +44,7 @@ const FIELD_TONS = 200;
 
 /** A flat, empty, owned arena for the player, with a finished town hall in the middle so the income step runs. */
 function arena(): { w: WorldState; me: Civilization } {
-  const w = new WorldState('living_pantheon', SEED, false, { rivals: false });
+  const w = cachedWorldFromKey('oil-derrick:living_pantheon:2026:norivals', () => new WorldState('living_pantheon', SEED, false, { rivals: false }));
   w.infiniteMana = true;
   for (const c of w.civs) c.autoBuild = false;
   const me = w.getChosenCiv();
@@ -635,7 +636,7 @@ describe('saving an Oil Derrick', () => {
   it('the snapshot path used by undo keeps the derrick and its field', () => {
     const { w } = arena();
     derrickOnField(w, 40, 40, 77);
-    const copy = new WorldState('living_pantheon', SEED, false, { rivals: false });
+    const copy = cachedWorldFromKey('oil-derrick:living_pantheon:2026:norivals', () => new WorldState('living_pantheon', SEED, false, { rivals: false }));
     copy.restoreFromSnapshot(JSON.parse(JSON.stringify(w.toSnapshot())));
     expect(copy.tiles[40][40].structure).toBe('oil_derrick');
     expect(copy.tiles[40][40].resourceNode).toBe('oil');

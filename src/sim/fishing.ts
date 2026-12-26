@@ -11,6 +11,7 @@ import { MAP_SIZE, type Civilization, type Season, type StructureType, type Tile
 import { eraWeight, getMultiTileSize, isMultiTilePrimary } from './constants.ts';
 import { isNavigableWater, isRoadPassable } from './maritime.ts';
 import { peekRealtimeStructureCensus, type StructureCensus } from './structureCensus.ts';
+import { fishingSeasonFactor } from './seasons.ts';
 
 /**
  * Narrow typed constants for Phase 4 structures (`fishing_wharf`, `cannery`) so this module compiles cleanly before
@@ -529,23 +530,19 @@ export function seasonalFishYieldMultiplier(season: Season, x: number, y: number
   const lat = Math.max(0, Math.min(1, y / Math.max(1, MAP_SIZE - 1)));
   // 4x4 regional coherence so adjacent bay shoals share a run rather than noisy tile jitter.
   const cellNoise = (fishHash2D(x >> 2, y >> 2, (worldSeed | 0) + seasonSalt(season)) - 0.5) * 0.16;
-  let base: number;
+  const base = fishingSeasonFactor(season);
   let latShift: number;
   switch (season) {
     case 'Spring':
-      base = 1.24;
       latShift = (0.5 - lat) * 0.18; // northern/temperate coastal spawning surge
       break;
     case 'Summer':
-      base = 1.3;
       latShift = (0.5 - Math.abs(lat - 0.45)) * 0.14; // broad warm-water abundance
       break;
     case 'Autumn':
-      base = 1.04;
       latShift = (lat - 0.45) * 0.16; // southward migration run
       break;
     case 'Winter':
-      base = 0.74;
       latShift = (lat - 0.5) * 0.22; // cold retreat; southern/warmer waters hold stronger
       break;
   }

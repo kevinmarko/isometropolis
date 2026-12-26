@@ -11,7 +11,7 @@ import {
   normalizeCustomCoasterDesign,
 } from '../render3d/buildings/ridePaths.ts';
 import type { CustomCoasterDesign } from '../types.ts';
-import type { StorageLike } from './blueprintPanel.ts';
+import type { StorageLike } from './blueprintStorage.ts';
 
 export const COASTER_LIBRARY_KEY = 'isometropolis.coasters';
 export const COASTER_LIBRARY_FORMAT = 'isometropolis-coasters';

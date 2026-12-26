@@ -348,16 +348,26 @@ const LODGE_ANY_SPELLING = /hunting[_ ]?lodge/i;
 const MAY_NAME_THE_LODGE: Readonly<Record<string, string>> = {
   'src/sim/constants.ts': 'defines it: the structure and tool definitions, and its zone category',
   'src/sim/engine.ts': "the player's placement (decree, drag, preview, deposit refusal, lot paths) and its slot in the save format",
+  'src/sim/world/toolPreview.ts': 'decree preview, drag tiles, deposit refusal and lot paths delegated from WorldState',
+  'src/sim/world/placementValidation.ts': 'decree and multi-tile placement checks delegated from WorldState',
   'src/sim/citySystems.ts': 'counts the jobs it gives',
   'src/sim/smartTools.ts': "the player's toolbar: its category, age gate and search words",
   'src/sim/blueprints.ts': 'refuses to copy it into a blueprint',
   'src/sim/civAi.ts': 'counts finished lodges and lets living civs build hunting lodges in woodland sites',
+  'src/sim/ai/civEconomy.ts': 'counts finished lodges for civ economy breakdowns',
+  'src/sim/ai/siteScoring.ts': 'evaluates woodland site suitability for rival hunting lodges',
   'src/sim/hunting.ts': 'manages wildlife herds around finished hunting lodges for living civs',
   'src/sim/units.ts': 'steps hunters from finished lodges to nearby wildlife and back',
   'src/sim/foodSources.ts': 'folds hunting and fishing rates and makes room for boats/hunters on living civs',
 };
 /** Of those, only these may spell out the decree tool id: a tool is something the player presses. */
-const MAY_NAME_THE_LODGE_TOOL: readonly string[] = ['src/sim/constants.ts', 'src/sim/constants/tools.ts', 'src/sim/engine.ts', 'src/sim/smartTools.ts'];
+const MAY_NAME_THE_LODGE_TOOL: readonly string[] = [
+  'src/sim/constants.ts',
+  'src/sim/constants/tools.ts',
+  'src/sim/engine.ts',
+  'src/sim/world/toolPreview.ts',
+  'src/sim/smartTools.ts',
+];
 
 /**
  * What an AI civ builds is chosen in civAi.ts by these functions and tables.
@@ -431,6 +441,8 @@ describe('who builds a lodge', () => {
       sim.get('src/sim/civAi.ts') ?? '',
       sim.get('src/sim/ai/aiGrowthConfig.ts') ?? '',
       sim.get('src/sim/ai/zoneDemand.ts') ?? '',
+      sim.get('src/sim/ai/siteScoring.ts') ?? '',
+      sim.get('src/sim/ai/civEconomy.ts') ?? '',
     ].join('\n');
     const { missing, naming } = scanPickCode(civAi, AI_PICK_CODE);
     expect(missing).toEqual([]);

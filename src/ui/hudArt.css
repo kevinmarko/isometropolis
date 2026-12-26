@@ -1055,6 +1055,18 @@ dialog {
   font-size: 12px;
 }
 
+.transit-balance-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.transit-balance-counts {
+  color: var(--text-muted);
+  font-size: 11.5px;
+}
+
 .transit-fleet-badge {
   display: inline-flex;
   align-items: center;
@@ -1077,5 +1089,165 @@ dialog {
   border-color: rgba(74, 222, 128, 0.55);
   background: rgba(74, 222, 128, 0.12);
   color: #bbf7d0;
+}
+
+/* Wave 9: Resources & Deposits Ledger (navy-and-gold palette) */
+.resource-ledger-season {
+  margin-bottom: 8px;
+}
+
+.resource-ledger-alert {
+  margin: 0 0 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--hud-gold-line);
+  border-left: 3px solid var(--gold);
+  border-radius: var(--hud-r);
+  background: var(--hud-gold-fill);
+  color: var(--hud-gold-ink);
+  font-size: 12px;
+}
+
+.resource-ledger-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(21rem, 1fr));
+  gap: 10px;
+}
+
+.resource-ledger-card {
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--hud-r-lg);
+  background: var(--hud-card);
+}
+
+.resource-ledger-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.resource-ledger-title {
+  color: var(--hud-gold-ink);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.resource-ledger-meta {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.resource-ledger-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.resource-ledger-stats > span {
+  padding: 2px 7px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--hud-r-sm);
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.resource-ledger-sites {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.resource-ledger-site-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--hud-r);
+  background: var(--bg-panel);
+}
+
+.resource-ledger-site-row[data-status='exhausted'] {
+  border-color: var(--hud-gold-line);
+  background: var(--hud-gold-fill);
+}
+
+.resource-ledger-site-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.resource-ledger-site-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  color: #f3f4f6;
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.resource-ledger-site-row > .resource-jump-btn {
+  flex-shrink: 0;
+}
+
+.resource-ledger-site-detail {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.resource-ledger-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.resource-ledger-badge.is-exhausted {
+  border-color: rgba(248, 113, 113, 0.55);
+  background: rgba(248, 113, 113, 0.14);
+  color: #fecaca;
+}
+
+.resource-ledger-badge.is-warn {
+  border-color: rgba(251, 191, 36, 0.55);
+  background: rgba(251, 191, 36, 0.14);
+  color: #fde68a;
+}
+
+.resource-ledger-badge.is-active {
+  border-color: rgba(74, 222, 128, 0.5);
+  background: rgba(74, 222, 128, 0.12);
+  color: #bbf7d0;
+}
+
+.resource-ledger-badge.is-unclaimed {
+  border-color: var(--hud-gold-line);
+  background: var(--hud-gold-fill);
+  color: var(--hud-gold-ink);
+}
+
+.resource-ledger-badge.is-muted {
+  color: var(--text-muted);
+}
+
+.resource-jump-btn {
+  flex: 0 0 auto;
+  border-color: var(--hud-gold-line);
+  color: var(--hud-gold-ink);
 }
 

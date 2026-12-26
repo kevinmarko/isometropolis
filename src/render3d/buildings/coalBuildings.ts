@@ -34,8 +34,10 @@ const LAMP_LENS = rgb('#fcd98a');
 const WIN_LIT = rgb('#ffd890');
 const WIN_DAY = rgb('#2b333d');
 const COAL_PAD = rgb('#4a4846');
-const COAL_PILE = rgb('#23262c');
-const COAL_SLACK = rgb('#323438');
+const COAL_PILE = rgb('#383d46');
+const COAL_SLACK = rgb('#494d55');
+const SPOIL_SHALE = rgb('#555961');
+const TIPPLE_CLAD = rgb('#5b5e63');
 const HEADFRAME_OXIDE = rgb('#8c382c');
 const SMOKE_TINT = rgb('#b9b6b0');
 const Y0 = 0.008;
@@ -105,6 +107,8 @@ function drawCoalMine(lot: Lot): void {
   const conc = wc(P.concrete[2]);
   const coal = wc(COAL_PILE);
   const slack = wc(COAL_SLACK);
+  const spoilShale = wc(SPOIL_SHALE);
+  const tippleClad = wc(TIPPLE_CLAD);
 
   // Shaft & headframe position (right-centre, clear of track & engine shed)
   const hx = hu * 0.34;
@@ -161,6 +165,36 @@ function drawCoalMine(lot: Lot): void {
     f.cyl(s, cu, Y0, cv, 0.038, ch, stone, 8, 0.026);
     f.cyl(m, cu, Y0 + ch, cv, 0.029, 0.012, steelDk, 8);
     if (on) smokePuffs(f, cu, Y0 + ch + 0.014, cv, 0.026, 3, SMOKE_TINT, 6, 3);
+
+    // Timber coal tipple & screening trestle with loading chute over the narrow-gauge track
+    const tipU0 = -0.02;
+    const tipU1 = 0.1;
+    const tipV0 = 0.035;
+    const tipV1 = 0.155;
+    const tipBaseY = Y0 + 0.095;
+    const tipH = 0.09;
+    f.rbox(s, tipU0, tipV0, tipU1, tipV1, tipBaseY, tipH, shade(timber, 1.08));
+    pitchedRoof(f, tipU0, tipV0, tipU1, tipV1, tipBaseY + tipH, 0.04, wc(P.terracottaDark), {
+      kind: 'gable',
+      ridgeU: false,
+      overhang: 0.01,
+      trim: timber,
+      gableWall: shade(timber, 1.04),
+    });
+    detail(f, () => {
+      for (const bu of [tipU0 + 0.012, tipU1 - 0.012]) {
+        for (const bv of [tipV0 + 0.012, tipV1 - 0.012]) {
+          f.box(s, bu, Y0, bv, 0.014, tipBaseY - Y0, 0.014, timber);
+        }
+      }
+      strut(f, s, [tipU0 + 0.012, Y0 + 0.008, tipV1 - 0.012], [tipU1 - 0.012, tipBaseY - 0.006, tipV1 - 0.012], 0.005, timber);
+      strut(f, s, [tipU1 - 0.012, Y0 + 0.008, tipV0 + 0.012], [tipU0 + 0.012, tipBaseY - 0.006, tipV0 + 0.012], 0.005, timber);
+      strut(f, s, [tipU1 - 0.004, tipBaseY + 0.035, 0.095], [hx - 0.01, Y0 + 0.068, 0.095], 0.015, woodLt);
+      strut(f, s, [hx - 0.045, Y0 + 0.11, hz + 0.045], [tipU1 - 0.01, tipBaseY + 0.065, tipV0 + 0.025], 0.012, timber);
+    });
+    farOnly(f, () => {
+      f.rbox(s, tipU0 + 0.008, tipV0 + 0.008, tipU1 - 0.008, tipV1 - 0.008, Y0, tipBaseY - Y0, timber);
+    });
   } else if (era <= 4) {
     // ---- Age III-IV: Riveted oxide-red / dark-steel colliery headframe + brick engine house + tall stack ----
     const frameCol = wc(r(235) < 0.55 ? HEADFRAME_OXIDE : steelDk);
@@ -245,6 +279,42 @@ function drawCoalMine(lot: Lot): void {
     f.cyl(s, cu, Y0, cv, 0.04, ch, brick, 8, 0.027);
     f.cyl(m, cu, Y0 + ch, cv, 0.031, 0.014, steelDk, 8);
     if (on) smokePuffs(f, cu, Y0 + ch + 0.016, cv, 0.032, 3, SMOKE_TINT, 6, 3);
+
+    // Corrugated-steel screening tipple house on steel bents with angled chute onto the coal tubs
+    const tipU0 = -0.03;
+    const tipU1 = 0.105;
+    const tipV0 = 0.04;
+    const tipV1 = 0.19;
+    const tipBaseY = Y0 + 0.095;
+    const tipH = 0.14;
+    f.rbox(s, tipU0, tipV0, tipU1, tipV1, tipBaseY, tipH - 0.014, tippleClad);
+    f.rbox(m, tipU0 - 0.004, tipV0 - 0.004, tipU1 + 0.004, tipV1 + 0.004, tipBaseY + tipH - 0.014, 0.014, frameCol);
+    f.face(on ? e : s, (tipU0 + tipU1) * 0.5, tipV1, 0, 1, -0.026, 0.026, tipBaseY + 0.045, tipBaseY + 0.095, on ? WIN_LIT : WIN_DAY, on ? 0.55 : 0, 0.003);
+    pitchedRoof(f, tipU0, tipV0, tipU1, tipV1, tipBaseY + tipH, 0.046, slateDk, {
+      kind: 'gable',
+      ridgeU: false,
+      overhang: 0.01,
+      trim: frameCol,
+      gableWall: tippleClad,
+    });
+    detail(f, () => {
+      for (const bu of [tipU0 + 0.012, tipU1 - 0.012]) {
+        for (const bv of [tipV0 + 0.012, tipV1 - 0.012]) {
+          f.box(m, bu, Y0, bv, 0.014, tipBaseY - Y0, 0.014, steelDk);
+        }
+      }
+      strut(f, m, [tipU0 + 0.012, Y0 + 0.008, tipV1 - 0.012], [tipU1 - 0.012, tipBaseY - 0.008, tipV1 - 0.012], 0.0045, steelDk);
+      strut(f, m, [tipU1 - 0.012, Y0 + 0.008, tipV1 - 0.012], [tipU0 + 0.012, tipBaseY - 0.008, tipV1 - 0.012], 0.0045, steelDk);
+      // Tapered bottom hopper under the screening house
+      f.cyl(m, 0.038, Y0 + 0.052, 0.115, 0.018, 0.043, steelDk, 6, 0.036);
+      // Angled coal chute feeding onto narrow-gauge tubs & enclosed shaft-to-tipple conveyor bridge
+      strut(f, m, [tipU1 - 0.004, tipBaseY + 0.05, 0.115], [hx - 0.01, Y0 + 0.072, 0.115], 0.016, steel);
+      f.box(m, hx - 0.012, Y0 + 0.068, 0.115, 0.014, 0.018, 0.042, frameCol);
+      strut(f, m, [hx - 0.045, Y0 + 0.118, hz + 0.045], [tipU1 - 0.008, tipBaseY + 0.098, tipV0 + 0.025], 0.016, tippleClad);
+    });
+    farOnly(f, () => {
+      f.rbox(m, tipU0 + 0.008, tipV0 + 0.008, tipU1 - 0.008, tipV1 - 0.008, Y0, tipBaseY - Y0, steelDk);
+    });
   } else {
     // ---- Age V: Concrete & steel Koepe shaft tower + enclosed conveyor gantry + coal tipple bunker ----
     const tw = 0.085;
@@ -279,15 +349,20 @@ function drawCoalMine(lot: Lot): void {
     if (on) smokePuffs(f, cu, Y0 + 0.345, cv, 0.024, 3, SMOKE_TINT, 6, 3);
   }
 
-  // ---- Glossy anthracite coal stockpile cones (signature silhouette) ----
+  // ---- Terraced dark coal & shale spoil heap (gob pile) ----
   const pileU = u1 - 0.14;
   const pileV = v0 + 0.14;
-  f.cyl(s, pileU, Y0, pileV, 0.12, 0.125, coal, 10, 0.012);
+  f.cyl(s, pileU, Y0, pileV, 0.12, 0.135, coal, 10, 0.024);
   detail(f, () => {
-    f.cyl(s, pileU - 0.13, Y0, pileV + 0.03, 0.072, 0.075, slack, 8, 0.01);
-    // Low timber coal-bunker retaining planks anchoring the back and outer corner of the stockpile
+    f.cyl(s, pileU + 0.014, Y0 + 0.095, pileV - 0.014, 0.068, 0.062, spoilShale, 8, 0.012);
+    f.cyl(s, pileU - 0.125, Y0, pileV + 0.032, 0.078, 0.088, slack, 8, 0.014);
+    f.cyl(s, pileU + 0.01, Y0, pileV + 0.11, 0.048, 0.048, spoilShale, 7, 0.012);
+    // Low timber coal-bunker retaining planks anchoring the back and outer corner of the spoil heap
     f.rbox(s, pileU - 0.125, pileV - 0.137, pileU + 0.121, pileV - 0.123, Y0, 0.028, timber);
     f.rbox(s, pileU + 0.123, pileV - 0.137, pileU + 0.137, pileV + 0.105, Y0, 0.028, timber);
+  });
+  farOnly(f, () => {
+    f.cyl(s, pileU - 0.115, Y0, pileV + 0.03, 0.068, 0.072, slack, 6, 0.014);
   });
 
   // ---- Narrow-gauge coal-tub track from shaft toward street ----

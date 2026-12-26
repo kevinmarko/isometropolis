@@ -32,15 +32,8 @@ import { stampCleanTechDemo } from './sim/cleanTech/demo.ts';
 import { computeAirportTier } from './sim/aviation.ts';
 // [/feat-aviation]
 import type { AdaptiveReuseChoice, CityEventKind, CivicSpectacleKind, CustomCoasterDesign, DisasterResponseChoice, PlacementSynergy, Season, SpectacleKindId, TelegraphedDisasterKind } from './types.ts';
-import {
-  POSTCARD_FOOTER_PX,
-  compositeTiltShift,
-  drawPostcardFrame,
-  effectivePhotoViewYaw,
-  formatPhotoSunTime,
-  formatPostcardFooter,
-  type PostcardMetadata,
-} from './ui/photoPostcard.ts';
+import { effectivePhotoViewYaw, formatPhotoSunTime } from './ui/photoModeClock.ts';
+import type { PostcardMetadata } from './ui/photoPostcard.ts';
 import { getCachedHappiness } from './sim/happiness.ts';
 import { evaluatePlacementSynergy } from './sim/placementSynergy.ts';
 import {
@@ -196,7 +189,7 @@ import { OrthographicCamera, Vector3 } from 'three';
 import { cameraLookTarget } from './render3d/isoCamera.ts';
 import { worldToScreen } from './render3d/dynamicPicker.ts';
 import { ModalsController, type ModalsDependencies } from './ui/modals.ts';
-import { MapGeneratorModal } from './ui/mapGeneratorModal.ts';
+import type { MapGeneratorModal } from './ui/mapGeneratorModal.ts';
 import {
   decodeMapSeedCode,
   encodeMapSeedCode,
@@ -1059,18 +1052,52 @@ const sculptMode = new SculptModeController({
     else sound.playClick();
   },
 });
-const mapGeneratorModal = new MapGeneratorModal({
-  getState: () => state,
-  replaceState: (nextState, presetUsed, mapLabel, seedConfig) => {
-    modalsDeps.replaceState(nextState, presetUsed, mapLabel);
-    sculptMode.setSeedConfig(seedConfig ?? null);
+let mapGeneratorModalInst: MapGeneratorModal | null = null;
+let mapGeneratorModalLoading: Promise<MapGeneratorModal> | null = null;
+function loadMapGeneratorModal(): Promise<MapGeneratorModal> {
+  if (mapGeneratorModalInst) return Promise.resolve(mapGeneratorModalInst);
+  if (!mapGeneratorModalLoading) {
+    mapGeneratorModalLoading = import('./ui/mapGeneratorModal.ts')
+      .then(({ MapGeneratorModal: Ctor }) => {
+        mapGeneratorModalInst = new Ctor({
+          getState: () => state,
+          replaceState: (nextState, presetUsed, mapLabel, seedConfig) => {
+            modalsDeps.replaceState(nextState, presetUsed, mapLabel);
+            sculptMode.setSeedConfig(seedConfig ?? null);
+          },
+          launchInSculptMode: (nextState, presetUsed, mapLabel, seedConfig) => {
+            modalsDeps.replaceState(nextState, presetUsed, mapLabel);
+            sculptMode.enter({ seedConfig });
+          },
+          onUiFeedback: modalsDeps.onUiFeedback,
+        });
+        return mapGeneratorModalInst;
+      })
+      .catch((err) => {
+        mapGeneratorModalLoading = null;
+        throw err;
+      });
+  }
+  return mapGeneratorModalLoading;
+}
+const mapGeneratorModal = {
+  open: () => {
+    void loadMapGeneratorModal()
+      .then((m) => m.open())
+      .catch((err) => {
+        console.error('[mapGeneratorModal] failed to load', err);
+        hud.announce('Map Generator failed to load. Please retry.');
+      });
   },
-  launchInSculptMode: (nextState, presetUsed, mapLabel, seedConfig) => {
-    modalsDeps.replaceState(nextState, presetUsed, mapLabel);
-    sculptMode.enter({ seedConfig });
+  openWithSeedCode: (code: string) => {
+    void loadMapGeneratorModal()
+      .then((m) => m.openWithSeedCode(code))
+      .catch((err) => {
+        console.error('[mapGeneratorModal] failed to load', err);
+        hud.announce('Map Generator failed to load. Please retry.');
+      });
   },
-  onUiFeedback: modalsDeps.onUiFeedback,
-});
+};
 
 /** True while the underground view was opened by the subway-curve auto-switch (so only that switch closes it again). */
 let undergroundAutoForSubwayCurve = false;
@@ -1209,7 +1236,21 @@ function togglePhotoMode(force?: boolean): void {
   sound.playClick();
 }
 
-function exportPhotoPostcard(): void {
+let exportingPostcard = false;
+async function exportPhotoPostcard(): Promise<void> {
+  if (exportingPostcard) return;
+  exportingPostcard = true;
+  let mod: typeof import('./ui/photoPostcard.ts');
+  try {
+    mod = await import('./ui/photoPostcard.ts');
+  } catch (err) {
+    exportingPostcard = false;
+    console.error('[photoPostcard] failed to load', err);
+    hud.announce('Postcard exporter failed to load. Please retry.');
+    return;
+  }
+  try {
+    const { POSTCARD_FOOTER_PX, compositeTiltShift, drawPostcardFrame, formatPostcardFooter } = mod;
   const outCanvas = document.createElement('canvas');
   const dpr = Math.max(1, canvas.width / Math.max(1, viewportW));
   const pad = Math.round(24 * dpr);
@@ -1319,17 +1360,26 @@ function exportPhotoPostcard(): void {
   };
   drawPostcardFrame(octx, outCanvas.width, outCanvas.height, pad, dpr, meta, photoPostcardStamp);
   const postcardInfo = formatPostcardFooter(meta);
-  outCanvas.toBlob((blob) => {
-    if (!blob) return;
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = postcardInfo.filename;
-    a.click();
-    URL.revokeObjectURL(url);
-    hud.announce('Saved Isometric Postcard PNG');
-    sound.playBlessing();
-  }, 'image/png');
+  await new Promise<void>((resolve) => {
+    outCanvas.toBlob((blob) => {
+      try {
+        if (!blob) return;
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = postcardInfo.filename;
+        a.click();
+        URL.revokeObjectURL(url);
+        hud.announce('Saved Isometric Postcard PNG');
+        sound.playBlessing();
+      } finally {
+        resolve();
+      }
+    }, 'image/png');
+  });
+  } finally {
+    exportingPostcard = false;
+  }
 }
 
 let debugNoDilemmas = false;
@@ -3153,6 +3203,12 @@ document.getElementById('tile-inspector')!.addEventListener('click', (e) => {
   }
   if (action === 'new-tour-bus-line') {
     openLineBuilder({ mode: 'tour_bus', editLineId: null });
+    sound.playClick();
+    return;
+  }
+  if (action === 'open-deposits-ledger') {
+    modals.openCityHall();
+    modals.selectCityHallTab('economy', 'city-resources-ledger-section');
     sound.playClick();
     return;
   }

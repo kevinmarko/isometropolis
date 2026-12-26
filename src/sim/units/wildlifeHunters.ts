@@ -212,7 +212,7 @@ export function stepHunter(ctx: WorldContext, u: UnitAgent, civ: Civilization, d
       if (u.stateTimer > 0) return true;
       deer.hp = 0; // dead: the sweep at the end of the frame takes it off the list like any other death
       u.carryType = 'food';
-      u.carryAmount = huntFoodFor(civ.era);
+      u.carryAmount = huntFoodFor(civ.era, ctx.season);
       u.huntTargetId = undefined;
       u.tx = hx;
       u.ty = hy;

@@ -383,3 +383,53 @@ describe('terrain edits far from every road are skipped', () => {
     expectBothMatchReference('far terrain edit undone');
   });
 });
+
+describe('tunnel-interior natural-flag neighbour changes', () => {
+  it('rebuilds when a neighbour natural flag flips without an isPad/elevation change, and catches unmarked flips on backstop', () => {
+    const ix = ovT.index;
+    const tunnels = Array.from(ix.roads)
+      .map(tileAt)
+      .filter((t) => (t.isTunnel || t.tunnelTube) && !t.tunnelTube?.isPortal && !t.elevatedDeck && t.zone === 'none');
+    let chosenRoad: Tile | null = null;
+    let chosenNbr: Tile | null = null;
+    for (const road of tunnels) {
+      for (const n of ring(ix, road.x, road.y, 1)) {
+        if (n.structure === 'none' && n.zone === 'none' && n.terrain === 'grass') {
+          chosenRoad = road;
+          chosenNbr = n;
+          break;
+        }
+      }
+      if (chosenRoad) break;
+    }
+    if (!chosenRoad || !chosenNbr) return; // safety if map has no bare grass tunnel neighbour
+    frame();
+    const r0 = ovT.stats.rebuilds;
+    const prevStruct = chosenNbr.structure;
+    const prevZone = chosenNbr.zone;
+
+    // grass -> park flips natural flag from 1 to 0 without changing elevation
+    chosenNbr.structure = 'park';
+    markTile(chosenNbr);
+    frame();
+    expect(ovT.stats.rebuilds).toBeGreaterThan(r0);
+    expectBothMatchReference('tunnel neighbour grass->park');
+
+    chosenNbr.structure = prevStruct;
+    markTile(chosenNbr);
+    frame();
+    expectBothMatchReference('tunnel neighbour park->grass');
+
+    // Unmarked flip: zone='residential' without markTileDirty must be caught by OVERLAY_BACKSTOP_SEC
+    const r1 = ovT.stats.rebuilds;
+    chosenNbr.zone = 'residential';
+    frame(9.0);
+    expect(ovT.stats.rebuilds).toBeGreaterThan(r1);
+    expectBothMatchReference('tunnel neighbour unmarked zone flip on backstop');
+
+    chosenNbr.zone = prevZone;
+    markTile(chosenNbr);
+    frame();
+    expectBothMatchReference('tunnel neighbour restored');
+  });
+});
