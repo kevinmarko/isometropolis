@@ -398,7 +398,7 @@ describe('setupComposer anti-aliasing', () => {
 
   it.each([0, 1, 2, 3])('high on a GPU with MAX_SAMPLES %s falls back to SMAA, keeping GTAO and its depth target', (max) => {
     const p = built('high', max);
-    expect(kinds(p)).toEqual(['scene', 'gtao', 'bloom', 'output', 'smaa', 'grade']);
+    expect(kinds(p)).toEqual(['scene', 'gtao', 'edge', 'bloom', 'output', 'smaa', 'grade']);
     expect(p.getStats().aa).toEqual({ mode: 'smaa', samples: 0, maxSamples: max });
     // GTAO's own depth comes from the composer targets exactly as before
     expect(p.composer!.renderTarget1.depthTexture).toBeInstanceOf(THREE.DepthTexture);
@@ -420,7 +420,7 @@ describe('setupComposer anti-aliasing', () => {
   it('medium uses SMAA whatever the GPU can multisample', () => {
     for (const max of [0, 4, 8]) {
       const p = built('medium', max);
-      expect(kinds(p)).toEqual(['scene', 'bloom', 'output', 'smaa', 'grade']);
+      expect(kinds(p)).toEqual(['scene', 'edge', 'bloom', 'output', 'smaa', 'grade']);
       expect(p.gtao).toBeNull();
       expect(p.getStats().aa).toEqual({ mode: 'smaa', samples: 0, maxSamples: max });
     }
@@ -437,43 +437,43 @@ describe('setupComposer anti-aliasing', () => {
 
     force('off');
     let p = built('high', 8);
-    expect(kinds(p)).toEqual(['scene', 'gtao', 'bloom', 'output', 'grade']);
+    expect(kinds(p)).toEqual(['scene', 'gtao', 'edge', 'bloom', 'output', 'grade']);
     expect(p.getStats().aa.mode).toBe('off');
     expect(p.composer!.renderTarget1.depthTexture).toBeInstanceOf(THREE.DepthTexture); // today's high path, unchanged
     p = built('medium', 8);
-    expect(kinds(p)).toEqual(['scene', 'bloom', 'output', 'grade']);
+    expect(kinds(p)).toEqual(['scene', 'edge', 'bloom', 'output', 'grade']);
 
     force('smaa');
     p = built('high', 8);
-    expect(kinds(p)).toEqual(['scene', 'gtao', 'bloom', 'output', 'smaa', 'grade']);
+    expect(kinds(p)).toEqual(['scene', 'gtao', 'edge', 'bloom', 'output', 'smaa', 'grade']);
 
     force('msaa');
     p = built('high', 0);
     expect(p.getStats().aa.mode).toBe('smaa'); // no multisampling available: the override cannot make it so
     p = built('medium', 8);
-    expect(kinds(p)).toEqual(['msaa', 'bloom', 'output', 'grade']);
+    expect(kinds(p)).toEqual(['msaa', 'edge', 'bloom', 'output', 'grade']);
     expect(p.getStats().aa.samples).toBe(4);
   });
 
   it('with the composerAa A/B flag off the composer is the old one, byte for byte', () => {
     (globalThis as { __perfAB?: unknown }).__perfAB = { composerAa: false };
-    expect(kinds(built('high', 8))).toEqual(['scene', 'gtao', 'bloom', 'output', 'grade']);
-    expect(kinds(built('medium', 8))).toEqual(['scene', 'bloom', 'output', 'grade']);
+    expect(kinds(built('high', 8))).toEqual(['scene', 'gtao', 'edge', 'bloom', 'output', 'grade']);
+    expect(kinds(built('medium', 8))).toEqual(['scene', 'edge', 'bloom', 'output', 'grade']);
     expect(built('high', 8).getStats().aa.mode).toBe('off');
     expect(built('low', 8).getStats().aa.mode).toBe('canvas'); // the canvas' MSAA is a context setting, not this flag
     // and the override does not revive it
     (globalThis as { __isoAaForce?: unknown }).__isoAaForce = 'msaa';
-    expect(kinds(built('high', 8))).toEqual(['scene', 'gtao', 'bloom', 'output', 'grade']);
+    expect(kinds(built('high', 8))).toEqual(['scene', 'gtao', 'edge', 'bloom', 'output', 'grade']);
   });
 
   it('a stand-in without GPU capabilities still builds, and a missing SMAA lookup loader means no AA, not a crash', () => {
     vi.stubGlobal('Image', undefined); // SMAAPass: `new Image()` throws
     try {
       const p = built('medium', undefined);
-      expect(kinds(p)).toEqual(['scene', 'bloom', 'output', 'grade']);
+      expect(kinds(p)).toEqual(['scene', 'edge', 'bloom', 'output', 'grade']);
       expect(p.getStats().aa).toEqual({ mode: 'off', samples: 0, maxSamples: 0 });
       const h = built('high', undefined);
-      expect(kinds(h)).toEqual(['scene', 'gtao', 'bloom', 'output', 'grade']);
+      expect(kinds(h)).toEqual(['scene', 'gtao', 'edge', 'bloom', 'output', 'grade']);
       expect(h.getStats().aa.mode).toBe('off');
     } finally {
       vi.stubGlobal('Image', FakeImage);
@@ -505,7 +505,7 @@ describe('setupComposer anti-aliasing', () => {
     p.quality = 'medium';
     p.setupComposer();
     expect(freed).toEqual(expect.arrayContaining(['target', 'depth']));
-    expect(kinds(p)).toEqual(['scene', 'bloom', 'output', 'smaa', 'grade']);
+    expect(kinds(p)).toEqual(['scene', 'edge', 'bloom', 'output', 'smaa', 'grade']);
   });
 });
 
@@ -959,7 +959,7 @@ describe('Renderer3D first-frames MSAA guard', () => {
   describe('a driver that rejects the multisampled path', () => {
     const expectFellBack = (p: Probe, reason: RegExp) => {
       expect(p.msaaDisabled).toBe(true);
-      expect(kinds(p)).toEqual(['scene', 'gtao', 'bloom', 'output', 'smaa', 'grade']); // same chain, SMAA instead of MSAA
+      expect(kinds(p)).toEqual(['scene', 'gtao', 'edge', 'bloom', 'output', 'smaa', 'grade']); // same chain, SMAA instead of MSAA
       const aa = p.getStats().aa;
       expect(aa.mode).toBe('smaa');
       expect(aa.samples).toBe(0);

@@ -13,6 +13,7 @@ import { computeEconomyBreakdown } from '../sim/civAi.ts';
 import { STRUCTURE_DEFS } from '../sim/constants.ts';
 import { touchesElRail } from '../sim/elRailRamps.ts';
 import { WorldState } from '../sim/engine.ts';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 import { findCargoShipTargets, isNavigableWater } from '../sim/maritime.ts';
 import {
   DEITY_SWITCH_COOLDOWN_TICKS,
@@ -292,7 +293,7 @@ class FakeDomElement {
 
 describe('Tier 5 Adversarial Bug-Exposing Checks [BUG-FIX]', () => {
   it('[BUG-FIX F1] EVAL_WRAD_Q_*_BUF must not truncate water radiation on dense >16k-push shoreline+pipe stress maps', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('tier5:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     clearArena(world, 1, 1);
 
     for (let y = 0; y < 120; y++) {
@@ -319,7 +320,7 @@ describe('Tier 5 Adversarial Bug-Exposing Checks [BUG-FIX]', () => {
   });
 
   it('[BUG-FIX F2] Ferry retires cleanly instead of hijacking sibling line when its canal is severed while destination stands', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('tier5:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     clearArena(world, 1, null);
     for (const c of world.civs) if (c.id !== 1) c.isAlive = false;
     const civ1 = world.civs[0];
@@ -351,7 +352,7 @@ describe('Tier 5 Adversarial Bug-Exposing Checks [BUG-FIX]', () => {
   });
 
   it('[BUG-FIX F3] Blocks duplicate 1x1 civ_wonder under construction and aligns previewToolDetails with wonderBuilt', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('tier5:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     world.infiniteMana = false;
     const civ = world.getChosenCiv();
     civ.era = 2;
@@ -372,7 +373,7 @@ describe('Tier 5 Adversarial Bug-Exposing Checks [BUG-FIX]', () => {
   });
 
   it('[BUG-FIX F4] Road/rail bridge crossings preserve shared corridors and civ_rail does not clobber canals or drawbridges', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('tier5:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     world.infiniteMana = true;
     world.getChosenCiv().era = 2;
     clearArena(world, 1, 1);
@@ -405,7 +406,7 @@ describe('Tier 5 Adversarial Bug-Exposing Checks [BUG-FIX]', () => {
   });
 
   it('[BUG-FIX F5] Declaring war mid-voyage halts cargo_ship foreign trade payout and findCargoShipTargets respects 156-step BFS cap', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('tier5:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     world.infiniteMana = true;
     clearArena(world, 0, null);
     const civ1 = world.civs[0];
@@ -489,7 +490,7 @@ describe('Tier 5 Adversarial Bug-Exposing Checks [BUG-FIX]', () => {
   });
 
   it('[BUG-FIX F6] 4x4 building touching a disconnected orphan road stub must NOT be marked roadConnected', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('tier5:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     world.infiniteMana = true;
     clearArena(world, 1, 1);
     const civ1 = world.civs[0];
@@ -515,7 +516,7 @@ describe('Tier 5 Adversarial Bug-Exposing Checks [BUG-FIX]', () => {
 
 describe('Tier 5 Adversarial Edge-Path Hardening — Simulation', () => {
   it('H1: peace restoration (war -> neutral) restores cross-civ ferries, labor & routeQuery', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('tier5:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     world.infiniteMana = true;
     clearArena(world, 1, null);
     const civ1 = world.civs[0];
@@ -554,7 +555,7 @@ describe('Tier 5 Adversarial Edge-Path Hardening — Simulation', () => {
   });
 
   it('H2: 3-civ cross-civ labor distributes surplus to non-hostile host without double-counting and blocks war civ', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('tier5:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     clearArena(world, 1, null);
     const [civ1, civ2, civ3] = world.civs;
     civ1.relations = { [civ2.id]: 'trade', [civ3.id]: 'war' };
@@ -576,7 +577,7 @@ describe('Tier 5 Adversarial Edge-Path Hardening — Simulation', () => {
   });
 
   it('H3: multi-tile Mega-Wonder overwrite + undo/redo preserves pipes, tunnels, affinity discount & resources', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('tier5:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     world.infiniteMana = false;
     const civ = world.getChosenCiv();
     civ.era = 2;
@@ -610,7 +611,7 @@ describe('Tier 5 Adversarial Edge-Path Hardening — Simulation', () => {
   });
 
   it('H4: selectDeityAspect cooldown, insufficient faith guard & infiniteMana bypass', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('tier5:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     world.infiniteMana = false;
     const civ = world.getChosenCiv();
     for (const c of world.civs) if (c.id !== civ.id) c.isAlive = false;
@@ -636,7 +637,7 @@ describe('Tier 5 Adversarial Edge-Path Hardening — Simulation', () => {
   });
 
   it('H5: 4x4 World-Tree Sanctum rival capture preserves 16 cells while neutral boss hit leaves ruins', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('tier5:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     world.infiniteMana = true;
     clearArena(world, 1, 1);
     const civ1 = world.civs[0];
@@ -662,7 +663,7 @@ describe('Tier 5 Adversarial Edge-Path Hardening — Simulation', () => {
   });
 
   it('H6: coastal Mega-Wonder (poseidon_harbor) & 2x2 cargo_seaport reject inland/elevation-2/border-clipped sites', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('tier5:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     world.infiniteMana = true;
     const civ = world.getChosenCiv();
     civ.era = 3;
@@ -680,7 +681,7 @@ describe('Tier 5 Adversarial Edge-Path Hardening — Simulation', () => {
   });
 
   it('H7: resolveCivicDilemma handles lavish_parade at gold=0 (T2-F14-05 clamping contract) and rejects duplicate', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('tier5:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     clearArena(world, 1, 1);
     for (const c of world.civs) if (c.id !== 1) c.isAlive = false;
     world.units = [];
@@ -709,7 +710,7 @@ describe('Tier 5 Adversarial Edge-Path Hardening — Simulation', () => {
   });
 
   it('H8: routeQuery inspects drawbridge, canal, cargo_seaport sea lanes & border links safely', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('tier5:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     world.infiniteMana = true;
     clearArena(world, 1, 1);
     const civ = world.getChosenCiv();
@@ -728,7 +729,7 @@ describe('Tier 5 Adversarial Edge-Path Hardening — Simulation', () => {
   });
 
   it('H9: computeEconomyBreakdown aligns with stepWorldTick under Winter+Night+Aspect+Festival+Border', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('tier5:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     clearArena(world, 1, null);
     const civ = world.civs[0];
     world.civs[1].isAlive = false;
@@ -771,7 +772,7 @@ describe('Tier 5 Adversarial Edge-Path Hardening — Simulation', () => {
 
 describe('Tier 5 Adversarial Hardening — Render, Audio, UI/Modals & Static Contracts', () => {
   it('renderWorld preserves save/restore balance, globalAlpha=1, and finite non-negative Canvas2D coords across rotations, seasons, ghosts, emissives, and zero/negative viewports', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('tier5:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     const chosen = world.getChosenCiv();
     chosen.era = 3;
     world.infiniteMana = true;
@@ -914,7 +915,7 @@ describe('Tier 5 Adversarial Hardening — Render, Audio, UI/Modals & Static Con
   });
 
   it('renderMinimap handles all 12 overlays, maritime/mega-wonder colors, unit blips, invasion beacon, and null context', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('tier5:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     const chosen = world.getChosenCiv();
     world.tiles[20][20].structure = 'cargo_seaport';
     world.tiles[20][21].structure = 'ferry_terminal';
@@ -1060,7 +1061,7 @@ describe('Tier 5 Adversarial Hardening — Render, Audio, UI/Modals & Static Con
     };
 
     try {
-      const world = new WorldState('living_pantheon', 2026);
+      const world = cachedWorldFromKey('tier5:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
       world.infiniteMana = true;
       const hud = new HudView();
 

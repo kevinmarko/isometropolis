@@ -40,6 +40,7 @@ import {
   isWaterPipeEra,
 } from '../sim/constants.ts';
 import { WorldState } from '../sim/engine.ts';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 import { isUnitGarrisoned } from '../sim/units.ts';
 import { CameraRotation, CameraState, Coord, MAP_SIZE, RoadStyle, StructureType, TILE_H, TILE_W } from '../types.ts';
 
@@ -68,7 +69,7 @@ function findEmptyLandNear(state: WorldState, origin: Coord, civId: number): Coo
 
 describe('IsoPantheon Living God Game & Civ Simulation', () => {
   it('initializes a 192x192 Living Pantheon world with 3 rival civilizations and living agents', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     expect(world.tiles.length).toBe(MAP_SIZE);
     expect(world.tiles[0].length).toBe(MAP_SIZE);
     expect(world.civs.length).toBe(3);
@@ -89,7 +90,7 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
   });
 
   it('supports 2.5D terraforming brushes and respects Infinite Mana mode', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     const target = { x: 26, y: 26 };
     world.tiles[target.y][target.x].elevation = 0;
     world.tiles[target.y][target.x].terrain = 'water';
@@ -123,7 +124,7 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
   });
 
   it('erupts volcanoes with lava and cools lava into basalt when cast with Rain Cloud', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     world.infiniteMana = true;
     const epicenter = { x: 24, y: 24 };
 
@@ -143,7 +144,7 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
   });
 
   it('lets the player switch Chosen Civ, place city blueprints & rally banner, and have builders construct them', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     expect(world.setChosenCiv(2)).toBe(true); // Azurea
     const azurea = world.getChosenCiv();
     azurea.wood = 200;
@@ -176,7 +177,7 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
   });
 
   it('advances a civilization through Ages I -> II -> III -> IV and unlocks Grand Wonders', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     const solaris = world.getCiv(1)!;
     solaris.wood = 300;
     solaris.stone = 300;
@@ -207,7 +208,7 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
   });
 
   it('summons Divine Avatar, redirects for free, heals allies, and defeats Elder Fire Drake', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     const solaris = world.getChosenCiv();
     const cap = solaris.capital!;
 
@@ -264,7 +265,7 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
   });
 
   it('round-trips full world snapshot via serialize and deserialize', () => {
-    const original = new WorldState('living_pantheon', 777);
+    const original = cachedWorldFromKey('sim:living_pantheon:777', () => new WorldState('living_pantheon', 777));
     original.worldName = 'Olympus Prime';
     original.setChosenCiv(3);
     original.infiniteMana = true;
@@ -282,7 +283,7 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
   });
 
   it('accurately picks elevated 2.5D tiles with screenToTileElevated', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     const cam: CameraState = { x: 0, y: 0, zoom: 1.0 };
     world.tiles[25][25].elevation = 4;
     centerCameraOnTile(cam, 25, 25);
@@ -293,7 +294,7 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
   });
 
   it('populates Living Pantheon starter cities with new buildings and specialist/military units', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     const allTiles = world.tiles.flat();
 
     expect(allTiles.some((t) => t.structure === 'academy')).toBe(true);
@@ -517,7 +518,7 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
   });
 
   it('summons Abyssal Sea Kraken boss, triggers Warmaster Oracle alert, and awards bounty when slain', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
     const startGold = solaris.gold;
@@ -552,7 +553,7 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
   });
 
   it('evolves house density Lv.1 -> Lv.2 -> Lv.3 with road/aqueduct/granary/hospital and cures plague', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
     const cap = solaris.capital!;
@@ -596,7 +597,7 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
   });
 
   it('auto-converts wall/road intersections to City Gates, blocks enemies/bosses, and mitigates damage on garrisons', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
     const cap = solaris.capital!;
@@ -695,7 +696,7 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
   });
 
   it('founds multi-city outposts (>= 8 tiles away), sparks distant colonies, and generates Trade Route income', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
     const cap = solaris.capital!;
@@ -750,7 +751,7 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
   });
 
   it('executes active diplomacy (Gift, Alliance, Tribute) and Missionary border tile conversion persists', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     const solaris = world.getChosenCiv();
     const azuria = world.civs[1];
     const verdant = world.civs[2];
@@ -814,7 +815,7 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
   });
 
   it('unlocks Age III Metropolis, Sky Harbor + flying Airships, triggers Wonder Victory & serializes v3 cleanly', async () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
 
@@ -872,7 +873,7 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
   });
 
   it('paints RCI zone layers, preserves roads, layers densities 1->2->3, and clears with dezone', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     const solaris = world.getChosenCiv();
     const cap = solaris.capital!;
     solaris.gold = 300;
@@ -945,7 +946,7 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
   });
 
   it('develops zoned RCI districts organically and promotes housing/commerce/industry with density', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
     solaris.autoBuild = false;
@@ -1018,7 +1019,7 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
   });
 
   it('supports direct decrees for all 9 new buildings, high population growth, and v4 save round-trip', async () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
     solaris.autoBuild = false;
@@ -1079,7 +1080,7 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
     expect(TILE_W).toBe(48);
     expect(TILE_H).toBe(24);
 
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
     solaris.autoBuild = false;
@@ -1176,7 +1177,7 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
   });
 
   it('computes accurate per-tick economy yields and district building counts', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     const solaris = world.getChosenCiv();
     const econ = computeEconomyBreakdown(world, solaris);
 
@@ -1195,7 +1196,7 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
   });
 
   it('diagnoses road, water, supply, and civic aura upgrade readiness across levels 1 to 3', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     const solaris = world.getChosenCiv();
 
     // Pick a clean grass parcel far from starter infrastructure
@@ -1262,7 +1263,7 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
   });
 
   it('prevents and cleans up 2x2 road blobs while preserving road connectivity', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     const solaris = world.getChosenCiv();
 
     // Clear a 7x7 patch anchored to a Town Hall
@@ -1319,7 +1320,7 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
   });
 
   it('connectSiteToRoadNetwork links distant plots cleanly without forming 2x2 blobs', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     const solaris = world.getChosenCiv();
 
     const ox = 16;
@@ -1361,7 +1362,7 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
   });
 
   it('widens existing roads from Lv.1 Street to Lv.2 Avenue and Lv.3 Boulevard via civ_road', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     const solaris = world.getChosenCiv();
     solaris.era = 2;
     solaris.stone = 60;
@@ -1390,7 +1391,7 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
   });
 
   it('conducts power along connected roads from Power Works to distant buildings', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     const solaris = world.getChosenCiv();
     solaris.wood = 80;
     solaris.stone = 80;
@@ -1429,7 +1430,7 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
   });
 
   it('models industrial smog vs Civic Park scrubbing and Land Value response', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     const solaris = world.getChosenCiv();
     solaris.wood = 60;
     solaris.stone = 60;
@@ -1467,7 +1468,7 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
   });
 
   it('persists taxRate, ordinances, and cleans legacy 2x2 road slabs on deserialize', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     const solaris = world.getChosenCiv();
 
     world.setTaxRate(solaris.id, 13);
@@ -1510,7 +1511,7 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
   });
 
   it('requires road access within 2 tiles for zoned RCI development', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
     solaris.autoBuild = false;
@@ -1544,7 +1545,7 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
   });
 
   it('flags disconnected buildings as missingUtility="road" with reduced housingCap until connected', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
     solaris.autoBuild = false;
@@ -1595,7 +1596,7 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
   });
 
   it('enforces progressive Aqueduct Water (Age II+) and Power Works (Age III+ & Lv.3) conduction along roads', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
     solaris.autoBuild = false;
@@ -1673,7 +1674,7 @@ describe('IsoPantheon Living God Game & Civ Simulation', () => {
 
 describe('6-Phase Cities: Skylines Realism Expansion', () => {
   it('Phase 1: Transit Depots and Metro Stations project transit coverage, link metro lines, cut traffic, and dispatch buses', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
     solaris.autoBuild = false;
@@ -1743,7 +1744,7 @@ describe('6-Phase Cities: Skylines Realism Expansion', () => {
   });
 
   it('Phase 2: Fire Engines, Medic Carts, and Sanitation Trucks dispatch along streets to douse fires, cure plague, and recycle waste', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
     solaris.autoBuild = false;
@@ -1811,7 +1812,7 @@ describe('6-Phase Cities: Skylines Realism Expansion', () => {
   });
 
   it('Phase 3: Schools and Universities raise educationLevel and promote educated Age III+ zones into zero-pollution Office Towers', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
     solaris.autoBuild = false;
@@ -1879,7 +1880,7 @@ describe('6-Phase Cities: Skylines Realism Expansion', () => {
   });
 
   it('Phase 4: Named Districts apply High-Rise Ban policies, Tech Office specializations, and round-trip across save/load', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
     solaris.autoBuild = false;
@@ -1950,7 +1951,7 @@ describe('6-Phase Cities: Skylines Realism Expansion', () => {
     expect(getRushHourPhase(0.7).id).toBe('evening_rush');
     expect(getRushHourPhase(0.92).id).toBe('quiet_night');
 
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     world.infiniteMana = true;
     world.autoCycleDay = false;
     const solaris = world.getChosenCiv();
@@ -2002,7 +2003,7 @@ describe('6-Phase Cities: Skylines Realism Expansion', () => {
   });
 
   it('Phase 6: Waterfront Quays, utility-conducting Pedestrian Plazas, and 2x2 Monuments place and demolish atomically', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
     solaris.autoBuild = false;
@@ -2101,7 +2102,7 @@ describe('Road Styles', () => {
   }
 
   it('enforces Era gates and places all 6 road & bridge styles with per-style resources', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     world.infiniteMana = false;
     const solaris = world.getChosenCiv();
     solaris.autoBuild = false;
@@ -2153,7 +2154,7 @@ describe('Road Styles', () => {
   });
 
   it('converts roads, bridges, and plazas in place while preserving same-style Lv.1 to Lv.4 widening', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
     solaris.autoBuild = false;
@@ -2204,7 +2205,7 @@ describe('Road Styles', () => {
   });
 
   it('applies distinct Land Value, smog, traffic, transit, unit speed, and snapshot round-trip per road style', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
     solaris.autoBuild = false;
@@ -2354,7 +2355,7 @@ describe('Small Street, Surface Rail Trains, Subways & Undo/Redo', () => {
   }
 
   it('defaults to Small 2-Lane Road (street), widens Lv.1 to Lv.3, and converts cleanly', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     world.infiniteMana = false;
     const solaris = world.getChosenCiv();
     solaris.autoBuild = false;
@@ -2400,7 +2401,7 @@ describe('Small Street, Surface Rail Trains, Subways & Undo/Redo', () => {
   });
 
   it('builds surface Rail Tracks, Bridges & Train Stations with rail-bound Trains, and underground Subway Tunnels', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
     solaris.autoBuild = false;
@@ -2477,7 +2478,7 @@ describe('Small Street, Surface Rail Trains, Subways & Undo/Redo', () => {
   });
 
   it('supports multi-step Undo and Redo across roads, tunnels, and demolition including resources', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     world.infiniteMana = false;
     const solaris = world.getChosenCiv();
     solaris.autoBuild = false;
@@ -2549,7 +2550,7 @@ describe('Small Street, Surface Rail Trains, Subways & Undo/Redo', () => {
   });
 
   it('places Sidewalk Subway Stations on every kind of road, preserves road styles, links tunnels, and clears station before road', async () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
     solaris.autoBuild = false;
@@ -2622,7 +2623,7 @@ describe('Small Street, Surface Rail Trains, Subways & Undo/Redo', () => {
 
 describe('Multi-Tile 1x1, Long (2x1 / 1x3), 2x2 & 3x3 Buildings', () => {
   it('supports dragged 1x1, 2x1, 1x3, 2x2, and 3x3 footprints, utility sharing, atomic clear, Undo/Redo, and snapshots', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
     solaris.autoBuild = false;
@@ -2738,7 +2739,7 @@ describe('Multi-Tile 1x1, Long (2x1 / 1x3), 2x2 & 3x3 Buildings', () => {
   });
 
   it('merges contiguous serviced RCI zones into multi-tile complexes during civAi growth', async () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
     solaris.autoBuild = true;
@@ -2814,7 +2815,7 @@ describe('Multi-Tile 1x1, Long (2x1 / 1x3), 2x2 & 3x3 Buildings', () => {
 
 describe('Aqueducts Over Roads, Age IV+ Water Pipes & Full-Block Road Connectivity', () => {
   it('allows dragging Aqueducts across roads/plazas/bridges/rail and roads across Aqueducts, with Undo/Redo & Save/Load', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
     solaris.autoBuild = false;
@@ -2896,7 +2897,7 @@ describe('Aqueducts Over Roads, Age IV+ Water Pipes & Full-Block Road Connectivi
   });
 
   it('evolves aqueducts into Age IV+ Water Pipes & supports zoning over buried pipes, plus full road & whole-block connectivity', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
     solaris.autoBuild = false;
@@ -2989,7 +2990,7 @@ describe('Aqueducts Over Roads, Age IV+ Water Pipes & Full-Block Road Connectivi
 
 describe('192x192 Larger Maps, Street Architecture, Route Query, Landmarks & Ferries', () => {
   it('seamlessly expands legacy 84x84 saved snapshots into 192x192 centered worlds', () => {
-    const base = new WorldState('living_pantheon', 2026);
+    const base = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     const snap = base.toSnapshot();
     const oldSize = 84;
     const cropOffset = Math.floor((MAP_SIZE - oldSize) / 2); // 22
@@ -3066,7 +3067,7 @@ describe('192x192 Larger Maps, Street Architecture, Route Query, Landmarks & Fer
   });
 
   it('seamlessly expands legacy 128x128 saved snapshots into 256x256 centered worlds', () => {
-    const base = new WorldState('living_pantheon', 2026);
+    const base = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     const snap = base.toSnapshot();
     const oldSize = 128;
     const cropOffset = Math.floor((MAP_SIZE - oldSize) / 2); // 32
@@ -3113,7 +3114,7 @@ describe('192x192 Larger Maps, Street Architecture, Route Query, Landmarks & Fer
   });
 
   it('traces commuter/freight/transit Route Query links', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     const solaris = world.getChosenCiv();
     const cap = solaris.capital!;
 
@@ -3127,7 +3128,7 @@ describe('192x192 Larger Maps, Street Architecture, Route Query, Landmarks & Fer
   });
 
   it('supports Historic Preservation Lock, Milestone Reward Landmarks, Budget Sliders & History Charts', async () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     let solaris = world.getChosenCiv();
     solaris.autoBuild = false;
     solaris.wood = 900;
@@ -3217,7 +3218,7 @@ describe('192x192 Larger Maps, Street Architecture, Route Query, Landmarks & Fer
   });
 
   it('pairs coastal Harbor Docks across water into Commuter Ferry transit lines', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('sim:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     const solaris = world.getChosenCiv();
 
     // Carve an 8-tile water channel at y = 20, x = 51..58 with coastal Harbor Docks at x = 50 and x = 59
@@ -3951,7 +3952,7 @@ describe('5-Phase Military & Tactical Warfare Expansion', () => {
 
 describe('Transportation Overhaul, 4x4 Mega-Buildings, 90° Rotation & Direct Overwrite', () => {
   it('connects all 16 sections of a 4x4 mega-building when touching a road on only ONE perimeter side', () => {
-    const world = new WorldState('living_pantheon', 777);
+    const world = cachedWorldFromKey('sim:living_pantheon:777', () => new WorldState('living_pantheon', 777));
     world.infiniteMana = true;
     const solaris = world.getChosenCiv();
     solaris.autoBuild = false;
