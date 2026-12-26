@@ -25,6 +25,7 @@ import {
 import { generateCityHeadlines } from '../sim/newsTicker.ts';
 import { renderEvents } from '../ui/eventsView.ts';
 import { MAP_SIZE, type CityEvent, type CityEventPhase, type StructureType, type Tile } from '../types.ts';
+import { cachedWorldFactory } from './helpers/fastWorldClone.ts';
 
 function setStruct(world: WorldState, ox: number, oy: number, st: StructureType, civId: number): Tile {
   const fixed = getFixedMultiTileDims(st);
@@ -60,8 +61,7 @@ interface Town {
   stadium: Tile;
 }
 
-/** A solo city on bare grass: a power plant, a street grid and a stadium at (60, 56). `roads` = how many streets. */
-function makeTown(opts: { roads?: boolean; population?: number } = {}): Town {
+const cloneBaseTown = cachedWorldFactory(() => {
   const world = new WorldState('living_pantheon', 4242);
   for (const c of world.civs) if (c.id !== world.chosenCivId) c.isAlive = false;
   for (let y = 0; y < MAP_SIZE; y++) {
@@ -85,6 +85,21 @@ function makeTown(opts: { roads?: boolean; population?: number } = {}): Town {
   world.units = [];
   world.transitLines = [];
   world.districts = [];
+  const civ = world.getChosenCiv();
+  civ.isAlive = true;
+  civ.era = 3;
+  civ.gold = 2000;
+  civ.food = civ.wood = civ.stone = 1000;
+  civ.residents = 180;
+  civ.capital = { x: 66, y: 59 };
+  civ.cities = [{ x: 66, y: 59 }];
+  civ.tourism = undefined;
+  return world;
+});
+
+/** A solo city on bare grass: a power plant, a street grid and a stadium at (60, 56). `roads` = how many streets. */
+function makeTown(opts: { roads?: boolean; population?: number } = {}): Town {
+  const world = cloneBaseTown();
   const civ = world.getChosenCiv();
   civ.isAlive = true;
   civ.era = 3;

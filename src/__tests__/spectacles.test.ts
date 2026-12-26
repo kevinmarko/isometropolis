@@ -42,6 +42,7 @@ import { SHOWCASE_SIM_TIMEOUT_MS } from './support/timeouts.ts';
 import { yieldToEventLoop } from './support/eventLoop.ts';
 import { renderEvents } from '../ui/eventsView.ts';
 import { MAP_SIZE, type CityEvent, type Coord, type StructureType, type Tile } from '../types.ts';
+import { cachedWorldFactory } from './helpers/fastWorldClone.ts';
 
 // A3 fills listBerthTiles concurrently; these tests drive it through a mock so they do not depend on that work.
 const berthMock = vi.hoisted(() => ({ berths: [] as Array<{ x: number; y: number }>, calls: 0 }));
@@ -92,8 +93,7 @@ interface Town {
   civId: number;
 }
 
-/** A solo city on bare grass with a street grid and a town hall. `lake` adds open water east of the town and a dock. */
-function makeTown(opts: { lake?: boolean; landmark?: boolean } = {}): Town {
+const cloneBaseTown = cachedWorldFactory(() => {
   const world = new WorldState('living_pantheon', 4242);
   for (const c of world.civs) if (c.id !== world.chosenCivId) c.isAlive = false;
   for (let y = 0; y < MAP_SIZE; y++) {
@@ -115,6 +115,22 @@ function makeTown(opts: { lake?: boolean; landmark?: boolean } = {}): Town {
   world.units = [];
   world.transitLines = [];
   world.districts = [];
+  const civ = world.getChosenCiv();
+  civ.isAlive = true;
+  civ.era = 3;
+  civ.gold = 2000;
+  civ.food = civ.wood = civ.stone = 1000;
+  civ.residents = 180;
+  civ.capital = { x: 66, y: 59 };
+  civ.cities = [{ x: 66, y: 59 }];
+  civ.tourism = undefined;
+  world.dayTime = 0.4; // midday unless a test says otherwise
+  return world;
+});
+
+/** A solo city on bare grass with a street grid and a town hall. `lake` adds open water east of the town and a dock. */
+function makeTown(opts: { lake?: boolean; landmark?: boolean } = {}): Town {
+  const world = cloneBaseTown();
   const civ = world.getChosenCiv();
   civ.isAlive = true;
   civ.era = 3;

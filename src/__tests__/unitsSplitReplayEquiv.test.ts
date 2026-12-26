@@ -325,7 +325,7 @@ describe('units.ts split replay equivalence & public export contract', () => {
     const h1 = runMultiRoleArenaReplay();
     const h2 = runMultiRoleArenaReplay();
     expect(h1).toBe(h2);
-    // Golden hash updated after merging origin/main calm-pace & patrol changes
-    expect(h1).toBe('d33670622edda7e0');
+    // Golden hash updated for Wave 3 idle/backoff rest timers on unrouted ferry and festival parade_float
+    expect(h1).toBe('2133b81739b56315');
   });
 });

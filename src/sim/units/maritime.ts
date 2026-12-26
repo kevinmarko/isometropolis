@@ -326,6 +326,7 @@ export function stepFerryUnit(
       u.y += (dy / d) * step;
     }
   } else {
+    if (u.state === 'idle' && u.stateTimer > 0) return;
     if (u.state === 'idle' || u.stateTimer <= 0) {
       const waterSpot = findNearestTile(
         ctx.tiles,
@@ -339,9 +340,13 @@ export function stepFerryUnit(
         u.ty = waterSpot.y + 0.5;
         u.state = 'move';
         u.stateTimer = 3.5;
+      } else {
+        u.state = 'idle';
+        u.stateTimer = 2.0;
       }
     } else if (moveUnit(ctx, u, dt, speed, 'water')) {
       u.state = 'idle';
+      u.stateTimer = 1.5;
     }
   }
 }

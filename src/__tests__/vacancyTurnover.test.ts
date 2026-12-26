@@ -53,11 +53,12 @@ import {
 import type { CivTierMix } from '../sim/densityDemand.ts';
 import type { IndustrialNeeds, StructureType, Tile, ZoneCategory, ZoneDensity } from '../types.ts';
 import { yieldToEventLoop } from './support/eventLoop.ts';
+import { cachedWorldFactory, cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Fixtures
 
-function flatWorld(seed: number): WorldState {
+function buildFlatWorld(seed: number): WorldState {
   const world = new WorldState('living_pantheon', seed);
   world.infiniteMana = true;
   const civ = world.getChosenCiv();
@@ -81,6 +82,32 @@ function flatWorld(seed: number): WorldState {
     }
   }
   return world;
+}
+
+function restoreFlatState(world: WorldState, seed: number): WorldState {
+  world.worldSeed = seed;
+  world.infiniteMana = true;
+  const civ = world.getChosenCiv();
+  civ.autoBuild = false;
+  civ.era = 3;
+  for (let y = 20; y < 90; y++) {
+    for (let x = 20; x < 100; x++) {
+      world.tiles[y][x].ownerCivId = civ.id;
+    }
+  }
+  return world;
+}
+
+const cloneUnitFlatWorld = cachedWorldFactory(() => buildFlatWorld(4001));
+
+function flatWorld(seed: number): WorldState {
+  // Pure-rule and hand-built-list tests (4001..4099) only touch the flattened [20..100)x[20..90) patch;
+  // seeded multi-year runs (>= 4100) keep their own exact map seed cached by key.
+  const world =
+    seed >= 4001 && seed < 4100
+      ? cloneUnitFlatWorld()
+      : cachedWorldFromKey(`flat:${seed}`, () => buildFlatWorld(seed));
+  return restoreFlatState(world, seed);
 }
 
 function put(world: WorldState, x: number, y: number, st: StructureType, extra: Partial<Tile> = {}): Tile {
@@ -107,8 +134,8 @@ type Grid = string[];
  * almost no customers; 50 workshops and factories sit beside homes but with no freight access. Every building is old
  * (built before the one-year grace) except two tagged groups: four Historic shops and four shops built "this year".
  */
-function shopWorld(seed: number): WorldState {
-  const world = flatWorld(seed);
+function buildShopWorld(seed: number): WorldState {
+  const world = buildFlatWorld(seed);
   world.crisisSettings = { ...createDefaultCrisisSettings(), enabled: false };
   const civ = world.getChosenCiv();
   civ.population = 800;
@@ -138,6 +165,18 @@ function shopWorld(seed: number): WorldState {
   for (let dx = 0; dx < 4; dx++) world.tiles[SHOP_Y][SHOP_X + dx].historic = true;
   for (let dx = 4; dx < 8; dx++) world.tiles[SHOP_Y][SHOP_X + dx].builtYear = 1;
   evaluateCitySystems(world);
+  invalidateDesirabilityCache();
+  return world;
+}
+
+function shopWorld(seed: number): WorldState {
+  const world = cachedWorldFromKey(`shop:${seed}`, () => buildShopWorld(seed));
+  restoreFlatState(world, seed);
+  world.crisisSettings = { ...createDefaultCrisisSettings(), enabled: false };
+  const civ = world.getChosenCiv();
+  civ.population = 800;
+  civ.residents = 800;
+  civ.food = civ.wood = civ.stone = civ.gold = civ.knowledge = 50_000;
   invalidateDesirabilityCache();
   return world;
 }

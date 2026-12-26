@@ -13,6 +13,21 @@ import {
 import type { WorldState } from '../sim/engine.ts';
 import type { Coord, DraftPlanItem, RoadStyle, ToolId } from '../types.ts';
 import { arena, region, row, stocks } from './support/blueprintArena.ts';
+import { cachedWorldFactory } from './helpers/fastWorldClone.ts';
+
+const cloneArenaBase = cachedWorldFactory(arena);
+
+function cloneArena(): WorldState {
+  const w = cloneArenaBase();
+  const civ = w.getChosenCiv();
+  // restoreFromSnapshot recalculates territories; re-stamp the test patch owned by the player.
+  for (let y = 30; y < 100; y++) {
+    for (let x = 30; x < 100; x++) {
+      w.tiles[y][x].ownerCivId = civ.id;
+    }
+  }
+  return w;
+}
 
 const AT: Coord = { x: 40, y: 40 };
 const W = 4;
@@ -66,7 +81,7 @@ function cleanArena(): WorldState {
     for (let y = AT.y - 4; y < AT.y + 5; y++) for (let x = AT.x - 4; x < AT.x + W + 4; x++) fn(x, y);
   };
   if (!shared) {
-    const w = arena();
+    const w = cloneArena();
     shared = { w, tiles: structuredClone(w.tiles) };
   }
   const { w, tiles } = shared;
@@ -108,7 +123,7 @@ function quoteAndTake(w: WorldState, spare = 500) {
 
 describe('the plan bar quotes what Commit takes when staged pieces overlap', () => {
   it('exactly the quoted money is enough to commit everything', () => {
-    const w = arena();
+    const w = cloneArena();
     stageBlueprintIntoDraft(w.draftPlan, BLOCKS.street(), AT);
     stageBlueprintIntoDraft(w.draftPlan, BLOCKS.wideStreet(), AT);
     const { res, quoted, taken } = quoteAndTake(w, 0);
@@ -118,7 +133,7 @@ describe('the plan bar quotes what Commit takes when staged pieces overlap', () 
   });
 
   it('a tree avenue staged over a residential zone is priced', () => {
-    const w = arena();
+    const w = cloneArena();
     stageBlueprintIntoDraft(w.draftPlan, ZONE(), AT);
     stageBlueprintIntoDraft(w.draftPlan, BLOCKS.avenue(), AT);
     const { res, quoted, taken } = quoteAndTake(w);
@@ -128,7 +143,7 @@ describe('the plan bar quotes what Commit takes when staged pieces overlap', () 
   });
 
   it('a level 4 street over a 2-lane street charges the widening', () => {
-    const w = arena();
+    const w = cloneArena();
     stageBlueprintIntoDraft(w.draftPlan, BLOCKS.street(), AT);
     stageBlueprintIntoDraft(w.draftPlan, BLOCKS.wideStreet(), AT);
     const { res, quoted, taken } = quoteAndTake(w);
@@ -140,7 +155,7 @@ describe('the plan bar quotes what Commit takes when staged pieces overlap', () 
   });
 
   it('says money is short, not that something is blocked', () => {
-    const w = arena();
+    const w = cloneArena();
     stageBlueprintIntoDraft(w.draftPlan, ZONE(), AT);
     stageBlueprintIntoDraft(w.draftPlan, BLOCKS.avenue(), AT);
     const civ = w.getChosenCiv();
@@ -195,7 +210,7 @@ describe('the plan bar quotes what Commit takes when staged pieces overlap', () 
 
 describe('a road drawn over another road replaces it', () => {
   it.each(['dirt', 'avenue'])('%s drawn over a staged street is built and priced', (key) => {
-    const w = arena();
+    const w = cloneArena();
     stageBlueprintIntoDraft(w.draftPlan, BLOCKS.street(), AT);
     draw(w, key);
     const { res, quoted, taken } = quoteAndTake(w);
@@ -206,10 +221,10 @@ describe('a road drawn over another road replaces it', () => {
   });
 
   it('the same street drawn over a staged street is neither widened nor charged twice', () => {
-    const alone = arena();
+    const alone = cloneArena();
     stageBlueprintIntoDraft(alone.draftPlan, BLOCKS.street(), AT);
     const price = evaluateDraftPlan(alone, alone.draftPlan).totalCost;
-    const w = arena();
+    const w = cloneArena();
     stageBlueprintIntoDraft(w.draftPlan, BLOCKS.street(), AT);
     draw(w, 'street');
     expect(evaluateDraftPlan(w, w.draftPlan).totalCost).toEqual(price);
@@ -220,7 +235,7 @@ describe('a road drawn over another road replaces it', () => {
   });
 
   it('a later drawn road of another style replaces an earlier drawn one', () => {
-    const w = arena();
+    const w = cloneArena();
     draw(w, 'street');
     draw(w, 'dirt', [{ x: AT.x + 1, y: AT.y - 1 }, { x: AT.x + 1, y: AT.y }, { x: AT.x + 1, y: AT.y + 1 }]);
     const { res, quoted, taken } = quoteAndTake(w);
@@ -231,7 +246,7 @@ describe('a road drawn over another road replaces it', () => {
   });
 
   it('when the blueprint road could not be laid, the drawn road still is', () => {
-    const w = arena();
+    const w = cloneArena();
     stageBlueprintIntoDraft(w.draftPlan, BLOCKS.street(), AT);
     draw(w, 'street');
     // The blueprint's own road placement fails once (the engine refuses it); the drawn piece must not count on it.
@@ -241,7 +256,7 @@ describe('a road drawn over another road replaces it', () => {
   });
 
   it('a dragged stretch over the same staged road is not charged, and does not stay behind as blocked', () => {
-    const w = arena();
+    const w = cloneArena();
     stageBlueprintIntoDraft(w.draftPlan, BLOCKS.street(), AT);
     w.activeRoadStyle = 'street';
     const plan = w.planCorridor({ tool: 'civ_road', start: line()[0], end: line()[W - 1] });
@@ -277,7 +292,7 @@ describe('the quote covers what Commit adds for crossing pieces', () => {
   const off = (dx: number, dy: number): Coord => ({ x: AT.x + dx, y: AT.y + dy });
 
   it('the interchange where two dragged expressways cross is in the quote', () => {
-    const w = arena();
+    const w = cloneArena();
     drag(w, off(0, -8), off(0, 8));
     drag(w, off(-8, 0), off(8, 0));
     const { quoted, taken } = quoteAndTake(w);
@@ -286,7 +301,7 @@ describe('the quote covers what Commit adds for crossing pieces', () => {
   });
 
   it('a bus stop on a planned sunken expressway is in the quote', () => {
-    const w = arena();
+    const w = cloneArena();
     addDraftItem(w.draftPlan, { tool: 'civ_sunken_highway', tiles: line(), label: 'Sunken' });
     addDraftItem(w.draftPlan, { tool: 'civ_bus_stop', tiles: [off(1, 0)], label: 'Stop' });
     const { quoted, taken } = quoteAndTake(w);
@@ -294,7 +309,7 @@ describe('the quote covers what Commit adds for crossing pieces', () => {
   });
 
   it('a highway stretch across a rail bridge is not quoted an overpass on the water', () => {
-    const w = arena();
+    const w = cloneArena();
     const water = off(1, 0);
     Object.assign(w.tiles[water.y][water.x], { terrain: 'water', elevation: 0, structure: 'rail_bridge' });
     drag(w, off(-4, 0), off(6, 0));
@@ -303,7 +318,7 @@ describe('the quote covers what Commit adds for crossing pieces', () => {
   });
 
   it('a road stop on a planned Age I dirt road is shown as blocked, not priced', () => {
-    const w = arena();
+    const w = cloneArena();
     w.getChosenCiv().era = 1;
     draw(w, 'dirt');
     addDraftItem(w.draftPlan, { tool: 'civ_tram_stop', tiles: [AT], label: 'Stop' });
@@ -313,7 +328,7 @@ describe('the quote covers what Commit adds for crossing pieces', () => {
   });
 
   it('rail laid across a staged rail piece by hand is seen without a fresh check', () => {
-    const w = arena();
+    const w = cloneArena();
     const t = w.tiles[AT.y][AT.x];
     Object.assign(t, { structure: 'road', roadStyle: 'street' });
     stageBlueprintIntoDraft(w.draftPlan, BLOCKS.rail(), AT);
@@ -323,7 +338,7 @@ describe('the quote covers what Commit adds for crossing pieces', () => {
   });
 
   it('a park cap drawn on a street is shown as blocked, not charged for', () => {
-    const w = arena();
+    const w = cloneArena();
     draw(w, 'street');
     addDraftItem(w.draftPlan, { tool: 'civ_park_cap', tiles: [AT], label: 'Cap' });
     const evaluation = evaluateDraftPlan(w, w.draftPlan);
@@ -336,7 +351,7 @@ describe('the quote covers what Commit adds for crossing pieces', () => {
 describe('a partly built blueprint keeps only what is still missing', () => {
   /** A street with one tile that cannot take a road yet. */
   function partly(): WorldState {
-    const w = arena();
+    const w = cloneArena();
     stageBlueprintIntoDraft(w.draftPlan, BLOCKS.street(), AT);
     w.tiles[AT.y][AT.x].terrain = 'lava';
     return w;
@@ -374,7 +389,7 @@ describe('a partly built blueprint keeps only what is still missing', () => {
   });
 
   it('two commits undo one at a time', () => {
-    const w = arena();
+    const w = cloneArena();
     stageBlueprintIntoDraft(w.draftPlan, BLOCKS.street(), AT);
     w.tiles[AT.y][AT.x].terrain = 'lava';
     w.tiles[AT.y][AT.x + 1].terrain = 'lava';
