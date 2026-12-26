@@ -713,9 +713,11 @@ function surfaceHash(world: WorldState, tiles: readonly number[]): number {
   let h = 2166136261;
   for (const k of tiles) {
     const t = world.tiles[Math.floor(k / MAP_SIZE)][k % MAP_SIZE];
-    const s = t.structure;
-    const n = t.elevation + 16 * s.length + 1024 * s.charCodeAt(0) + (t.elevatedDeck ? 1 << 20 : 0);
-    h = Math.imul(h ^ n, 16777619);
+    h = mix(h, t.elevation & 0xff);
+    h = mix(h, wordCode(t.structure));
+    h = mix(h, wordCode(t.bridgeKind));
+    h = mix(h, wordCode(t.parkStyle));
+    h = mix(h, (t.elevatedDeck ? 1 : 0) | (t.sunkenHighway ? 2 : 0));
   }
   return h >>> 0;
 }
@@ -809,7 +811,21 @@ function groundHash(world: WorldState, watched: readonly Coord[]): number {
     h = mix(h, wordCode(t.roadStyle));
     h = mix(h, wordCode(t.zone));
     h = mix(h, wordCode(t.resourceNode));
-    const flags = (t.waterPipe ? 1 : 0) | (t.historic ? 2 : 0) | (t.elevatedDeck ? 4 : 0) | (t.hasRailCrossing ? 8 : 0);
+    h = mix(h, wordCode(t.bridgeKind));
+    h = mix(h, wordCode(t.parkStyle));
+    h = mix(h, wordCode(t.casinoTheme));
+    h = mix(h, wordCode(t.parkCapStyle));
+    const flags =
+      (t.waterPipe ? 1 : 0) |
+      (t.historic ? 2 : 0) |
+      (t.elevatedDeck ? 4 : 0) |
+      (t.hasRailCrossing ? 8 : 0) |
+      (t.tunnelTube ? 16 : 0) |
+      (t.underCanal ? 32 : 0) |
+      (t.sunkenHighway ? 64 : 0) |
+      (t.hasBikeLane ? 128 : 0) |
+      (t.onFire > 0 ? 256 : 0) |
+      ((t.floodTimer ?? 0) > 0 ? 512 : 0);
     h = mix(h, (t.elevation & 0xff) | (t.level << 8) | (t.zoneDensity << 12) | (flags << 16));
     h = mix(h, t.ownerCivId ?? -1);
     h = mix(h, t.cemeteryUsed ?? 0);

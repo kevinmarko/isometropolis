@@ -201,6 +201,8 @@ import {
   computeTierRendererDpr,
 } from './core/postfxConfig.ts';
 
+export { GradeShader } from './core/postfxConfig.ts';
+
 export type {
   CloudShadowWeatherState,
   DistrictSigMap,

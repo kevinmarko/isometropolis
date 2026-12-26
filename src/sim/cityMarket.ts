@@ -172,9 +172,11 @@ export function stepCityMarket(ctx: Pick<WorldContext, 'chosenCivId' | 'infinite
   if (!usesCityMarket(ctx, civ)) return;
   const ramp = marketRamp(ctx, civ);
 
-  const over = civ.food - foodStoreCap(civ.population, inp.granaries, inp.warehouses);
+  const pop = Math.max(0, Number.isFinite(civ.population) ? civ.population : 0);
+  const storeCap = foodStoreCap(pop, inp.granaries, inp.warehouses);
+  const over = civ.food - storeCap;
   if (over > 0) {
-    m.foodSold = Math.min(over, 10 + civ.population * 0.02) * ramp;
+    m.foodSold = Math.min(over, 10 + pop * 0.02) * ramp;
     m.goldEarned = m.foodSold * FOOD_SELL_PRICE;
     m.foodSpoiled = (over - m.foodSold) * FOOD_SPOIL_SHARE * ramp;
     civ.food -= m.foodSold + m.foodSpoiled;
@@ -194,8 +196,8 @@ export function stepCityMarket(ctx: Pick<WorldContext, 'chosenCivId' | 'infinite
     m.bought[kind] = qty;
     m.goldSpent += qty * cost;
   };
-  // Ten ticks of meals in store, bought at most twice as fast as they are eaten.
-  buy('food', inp.eaten * 10, inp.eaten * 2);
+  // Ten ticks of meals in store (never past granary/warehouse storage cap), bought at most twice as fast as eaten.
+  buy('food', Math.min(inp.eaten * 10, storeCap), inp.eaten * 2);
   const target = materialTarget(civ.population);
   const most = materialsPerTick(civ.population);
   buy('wood', target, most);

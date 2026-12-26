@@ -1034,8 +1034,10 @@ export class ModalsController {
       }
 
       if (op === 'open-builder') {
-        closeTopLayer(this.cityDialog);
-        this.deps.onOpenLineBuilder?.({ mode: (btn.dataset.lineMode as TransitMode | undefined) ?? 'metro', editLineId: null });
+        const mode = (btn.dataset.lineMode as TransitMode | undefined) ?? 'metro';
+        void closeTopLayer(this.cityDialog).then(() => {
+          this.deps.onOpenLineBuilder?.({ mode, editLineId: null });
+        });
         return;
       }
 
@@ -5994,7 +5996,7 @@ export class ModalsController {
           }
           case 'cancel':
             this.savesEditing = null;
-            refocus(`[data-save-act]${slotBtn}`);
+            refocus(`[data-save-act="rename"]${slotBtn}`);
             return;
         }
       });

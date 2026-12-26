@@ -803,7 +803,10 @@ export function decodePackedTiles(raw: PackedSnapshotPayload): Tile[][] {
         if (ex.shw) t.sunkenHighway = true;
         if (typeof ex.pcs === 'string' && ex.pcs in PARK_CAP_STYLE_DEFS) t.parkCapStyle = ex.pcs as ParkCapStyle;
         if (ex.bkl) t.hasBikeLane = true;
-        if (ex.cu !== undefined) t.cemeteryUsed = Number(ex.cu) || 0;
+        if (ex.cu !== undefined) {
+          const cuVal = Number(ex.cu);
+          t.cemeteryUsed = Number.isFinite(cuVal) && cuVal >= 0 ? cuVal : 0;
+        }
         if (ex.ctr) t.cemeteryTransferring = true;
         if (ex.ccn) t.cemeteryConsecrated = true;
         if (ex.hmp) t.hasEncampment = true;

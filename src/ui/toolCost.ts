@@ -90,6 +90,8 @@ const PER_TILE: ReadonlySet<ToolId> = new Set<ToolId>([
 /** Badges that need more than the figure and "/tile": the words put before it and after it. */
 const BADGE_WORDS: Partial<Record<ToolId, readonly [before: string, after: string]>> = {
   // At a lane end one click builds the twin ramp too
+  civ_highway: ['', '/tile (×2 lanes)'],
+  civ_sunken_highway: ['', '/tile (×2 lanes)'],
   civ_highway_ramp: ['', '/ramp'],
   civ_avenue_tram_corridor: ['', '/6 tiles'],
   // Over a surface expressway the trench is dug, and charged, as well

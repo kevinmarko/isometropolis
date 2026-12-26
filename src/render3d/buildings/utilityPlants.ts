@@ -247,7 +247,7 @@ const DIRS: [number, number][] = [[0, 1], [1, 0], [0, -1], [-1, 0]];
 
 /* Fine site props. Callers wrap them in detail(), so none of them shows in the far view; none of them glows. */
 const SAFETY_YELLOW = rgb('#d8ac2e');
-const TYRE = rgb('#23262b');
+const TYRE = rgb('#3c414a');
 
 /** Guard rail along u: one top bar on flat posts. */
 function handrail(f: Frame, u0: number, u1: number, v: number, y: number, col: RGB, h = 0.022): void {
@@ -421,7 +421,7 @@ function buildWindTurbine(lot: Lot): void {
   f.box(s, -0.008, top - 0.004, 0, 0.125, 0.036, 0.036, white, { top: shade(white, 1.02) });
   const hubY = top - 0.004 + 0.018;
   f.hcylU(s, 0.052, 0.072, 0, hubY, 0.016, shade(white, 0.96), 10, true);
-  if (lit > 0) f.box(c.e, -0.05, top + 0.032, 0, 0.018, 0.015, 0.018, BEACON, { e: 1 });
+  if (lit > 0) f.box(c.e, -0.05, top + 0.032, 0, 0.018, 0.015, 0.018, BEACON, { e: 3.85 });
   glowBox(c, 0.16, y0 + 0.066, -0.12, 0.02);
   detail(f, () => {
     // Tower door, anemometer on the nacelle, warning plate on the transformer and the technician's van
@@ -1449,7 +1449,7 @@ function buildCompostYard(lot: Lot): void {
   const lu = su1 + 0.036, lv = sv1 + 0.016;
   detail(f, () => f.box(s, lu, y0, lv, 0.012, shedH + 0.016, 0.012, wc(P.timber)));
   if (lit > 0) {
-    f.box(f.b.e, lu, y0 + shedH + 0.016, lv, 0.024, 0.022, 0.024, LAMP, { e: 1 });
+    f.box(f.b.e, lu, y0 + shedH + 0.016, lv, 0.024, 0.022, 0.024, LAMP, { e: 2.75 });
   } else {
     f.box(s, lu, y0 + shedH + 0.016, lv, 0.02, 0.018, 0.02, wc(P.steelDark));
   }
@@ -1503,7 +1503,7 @@ function buildCompostYard(lot: Lot): void {
     const cu = hu - 0.085, cv = hv - 0.085;
     detail(f, () => f.box(s, cu, y0, cv, 0.012, 0.11, 0.012, wc(P.timber)));
     if (lit > 0) {
-      f.box(f.b.e, cu, y0 + 0.11, cv, 0.024, 0.02, 0.024, LAMP, { e: 1 });
+      f.box(f.b.e, cu, y0 + 0.11, cv, 0.024, 0.02, 0.024, LAMP, { e: 2.75 });
     } else {
       f.box(s, cu, y0 + 0.11, cv, 0.018, 0.016, 0.018, wc(P.steelDark));
     }
@@ -1783,19 +1783,19 @@ function buildIncinerator(lot: Lot): void {
 }
 
 export const UTILITY_PLANT_BUILDERS: Record<UtilityPlantStructureType, (lot: Lot) => void> = {
-  gas_plant: buildGasPlant,
-  wind_turbine: buildWindTurbine,
-  solar_farm: buildSolarFarm,
-  nuclear_plant: buildNuclearPlant,
+  gas_plant: keepColours(buildGasPlant),
+  wind_turbine: keepColours(buildWindTurbine),
+  solar_farm: keepColours(buildSolarFarm),
+  nuclear_plant: keepColours(buildNuclearPlant),
   water_well: buildWaterWell,
-  water_pump: buildWaterPump,
-  water_tower: buildWaterTower,
-  water_treatment: buildWaterTreatment,
-  sewage_outfall: buildSewageOutfall,
-  sewage_plant: buildSewagePlant,
+  water_pump: keepColours(buildWaterPump),
+  water_tower: keepColours(buildWaterTower),
+  water_treatment: keepColours(buildWaterTreatment),
+  sewage_outfall: keepColours(buildSewageOutfall),
+  sewage_plant: keepColours(buildSewagePlant),
   // authored earth palette: the city grade would turn the grey tip surface into a terracotta "roof" (AD11)
   landfill: keepColours(buildLandfill),
-  incinerator: buildIncinerator,
-  compost_yard: buildCompostYard,
-  plasma_gasifier: buildPlasmaGasifier,
+  incinerator: keepColours(buildIncinerator),
+  compost_yard: keepColours(buildCompostYard),
+  plasma_gasifier: keepColours(buildPlasmaGasifier),
 };

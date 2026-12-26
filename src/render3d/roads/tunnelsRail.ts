@@ -472,11 +472,14 @@ export function emitTunnelPortalTile(ctx: ChunkBuildContext, tx: number, ty: num
         gMetal.box(fan[0], fan[1], fan[2], isOutNS ? 0.095 : 0.075, 0.048, isOutNS ? 0.075 : 0.095, C.railSteel);
       }
     }
-    // Warm lamp row (cool cyan LED strip on underwater bores) inside the bore (glows at night)
+    // Warm lamp row (cool cyan LED strip on underwater bores) inside the bore (glows at night when powered)
     const lampCol = tube.boreKind === 'underwater' ? rgb('#67e8f9') : C.warmLight;
-    for (const lo of [-0.17, 0, 0.17]) {
-      const lc = P(bc + lo, vf + 0.004, springY + Math.sqrt(Math.max(0, boreR * boreR - lo * lo)) * 0.8);
-      gEmis.box(lc[0], lc[1], lc[2], isOutNS ? 0.05 : 0.012, 0.022, isOutNS ? 0.012 : 0.05, lampCol, { e: 2.8 });
+    const lampE = tube.boreKind === 'underwater' ? 3.65 : 2.8;
+    if (t.powered !== false) {
+      for (const lo of [-0.17, 0, 0.17]) {
+        const lc = P(bc + lo, vf + 0.004, springY + Math.sqrt(Math.max(0, boreR * boreR - lo * lo)) * 0.8);
+        gEmis.box(lc[0], lc[1], lc[2], isOutNS ? 0.05 : 0.012, 0.022, isOutNS ? 0.012 : 0.05, lampCol, { e: lampE });
+      }
     }
   }
 

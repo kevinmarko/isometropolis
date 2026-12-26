@@ -105,8 +105,8 @@ function ownerlessRail(tiles: Tile[][], civId: number, civStructTiles: readonly 
 }
 
 /** Cost of paving `t`, or 0 when a street may not go there. */
-function pavingCost(ctx: WorldContext, civId: number, t: Tile): number {
-  if (t.structure !== 'none' || t.elevation <= 0 || t.elevation >= 3 || t.terrain === 'lava') return 0;
+function pavingCost(ctx: WorldContext, civId: number, t: Tile | undefined): number {
+  if (!t || !Number.isFinite(t.elevation) || t.structure !== 'none' || t.elevation <= 0 || t.elevation >= 3 || t.terrain === 'lava') return 0;
   if (t.ownerCivId !== null && t.ownerCivId !== civId) return 0;
   if (t.elevatedDeck || t.tunnelTube || isReservedDeposit(t) || isPlayerCleared(ctx, t.x, t.y)) return 0;
   if (wouldCreateRoad2x2(ctx.tiles, t.x, t.y)) return 0;
@@ -245,6 +245,7 @@ export function stepAiFreightRoads(ctx: WorldContext, civ: Civilization, civStru
       const wish = wishes[(pass * searchesPerPass + i) % wishes.length];
       const found = findStreet(ctx, civ.id, freight, wish);
       if (!found || found.length === 0) continue;
+      if (found.some((t) => pavingCost(ctx, civ.id, t) <= 0)) continue;
       for (const t of found) pave(ctx, civ, t);
       laid += found.length;
       street = found;

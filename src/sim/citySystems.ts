@@ -7427,8 +7427,8 @@ export function* evaluateCitySystemsSteps(
     const powerCapacity = peakReport.effectivePowerCap;
     const powerLoadPct = peakReport.powerLoadPct;
 
-    if (acc.hasModularPortPiece) {
-      refreshCivSeaport(civ, tiles, acc.civOwnedTiles);
+    if (acc.hasModularPortPiece || civ.seaport) {
+      refreshCivSeaport(civ, tiles, acc.hasModularPortPiece ? acc.civOwnedTiles : []);
     }
     const neighborContracts = evaluateNeighborContracts(borderConnections, civ, {
       goodsProduced: domesticGoodsProduced,

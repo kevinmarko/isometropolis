@@ -443,6 +443,9 @@ export class HudView {
   private disasterQuickDismissedId: string | null = null;
   private disasterQuickPinnedOpen = false;
   private lastQuickCardHtml = '';
+  private lastDraftPlanKey = '';
+  private lastDistrictBrushKey = '';
+  private lastInspectorHtml = '';
   private draftPlanBtn = document.getElementById('btn-draft-plan') as HTMLButtonElement | null;
   private draftPlanBar = document.getElementById('draft-plan-bar');
   private draftPlanTitle = document.getElementById('draft-plan-title');
@@ -1275,7 +1278,8 @@ export class HudView {
         ? ` · 🌊 ${getSeaLevelSurgeProfile(state.seaLevelCm ?? 0).label}`
         : '';
     this.disasterPill.hidden = false;
-    this.disasterPill.textContent = `${def.icon} ${def.title} · ${stageTxt}${surgeNote}${promptTxt}`;
+    const pillTxt = `${def.icon} ${def.title} · ${stageTxt}${surgeNote}${promptTxt}`;
+    if (this.disasterPill.textContent !== pillTxt) this.disasterPill.textContent = pillTxt;
 
     if (this.disasterQuickCard) {
       const shouldShow =
@@ -1337,7 +1341,8 @@ export class HudView {
         ? Math.min(mp.targetProgress, Math.round(Object.values(mp.progressByCiv).reduce((s, v) => s + v, 0)))
         : myProg;
     this.megaprojectPill.hidden = false;
-    this.megaprojectPill.textContent = `${def.icon} ${mp.title} · ${total}/${mp.targetProgress} (${mp.remainingTicks}t)`;
+    const mpTxt = `${def.icon} ${mp.title} · ${total}/${mp.targetProgress} (${mp.remainingTicks}t)`;
+    if (this.megaprojectPill.textContent !== mpTxt) this.megaprojectPill.textContent = mpTxt;
   }
 
   public syncDraftPlanBar(state: WorldState, evalRes: DraftPlanEvaluation): void {
@@ -1346,15 +1351,11 @@ export class HudView {
     }
     if (!this.draftPlanBar) return;
     const visible = state.draftPlan.active || evalRes.itemCount > 0;
-    this.draftPlanBar.hidden = !visible;
+    if (this.draftPlanBar.hidden !== !visible) this.draftPlanBar.hidden = !visible;
     if (!visible) return;
 
-    if (this.draftPlanTitle) {
-      this.draftPlanTitle.textContent = state.draftPlan.active ? '📝 Master Plan' : '📝 Master Plan (Paused)';
-    }
-    if (this.draftExitBtn) {
-      this.draftExitBtn.textContent = state.draftPlan.active ? '✕ Pause (⇧P)' : '✏️ Resume (⇧P)';
-    }
+    const nextTitle = state.draftPlan.active ? '📝 Master Plan' : '📝 Master Plan (Paused)';
+    const nextExit = state.draftPlan.active ? '✕ Pause (⇧P)' : '✏️ Resume (⇧P)';
 
     const c = evalRes.totalCost;
     const cat = evalRes.categoryCounts;
@@ -1382,6 +1383,11 @@ export class HudView {
       : evalRes.affordable
         ? `✅ Ready · ${evalRes.itemCount}${catStr} · ${evalRes.tileCount}t · ${costStr}${blockedStr}`
         : `⚠️ ${evalRes.itemCount}${catStr} · ${evalRes.tileCount}t · ${costStr}${blockedStr} · ${evalRes.shortfallText ?? 'Need more funds'}`;
+    const draftKey = `${nextTitle}|${nextExit}|${statusStr}|${evalRes.itemCount}|${evalRes.affordable ? 1 : 0}`;
+    if (draftKey === this.lastDraftPlanKey) return;
+    this.lastDraftPlanKey = draftKey;
+    if (this.draftPlanTitle && this.draftPlanTitle.textContent !== nextTitle) this.draftPlanTitle.textContent = nextTitle;
+    if (this.draftExitBtn && this.draftExitBtn.textContent !== nextExit) this.draftExitBtn.textContent = nextExit;
     if (this.draftPlanSummary) this.draftPlanSummary.textContent = statusStr;
     if (this.draftCommitBtn) this.draftCommitBtn.disabled = evalRes.itemCount === 0 || !evalRes.affordable;
     if (this.draftUndoBtn) this.draftUndoBtn.disabled = evalRes.itemCount === 0;
@@ -1538,6 +1544,9 @@ export class HudView {
     const sums = computeDistrictSummaries(state, state.chosenCivId);
     const active = sums.find((s) => s.district.id === state.activeDistrictId) ?? sums[0];
     const editing = document.activeElement === nameIn;
+    const brushKey = `${active?.district.id ?? 0}|${active?.district.name ?? ''}|${active?.district.specialization ?? ''}|${active?.district.archTheme ?? ''}|${editing ? 1 : 0}|${sums.map((s) => `${s.district.id}:${s.tileCount}`).join(',')}`;
+    if (brushKey === this.lastDistrictBrushKey) return;
+    this.lastDistrictBrushKey = brushKey;
     sel.disabled = nameIn.disabled = specSel.disabled = themeSel.disabled = !active;
     if (!active) {
       sel.innerHTML = '<option value="0">First stroke creates a district</option>';
@@ -1886,37 +1895,52 @@ export class HudView {
     this.lastMetricsKey = metricsKey;
 
     const eraDef = ERA_DEFS[chosen.era];
+    const setText = (el: HTMLElement, v: string): void => {
+      if (el.textContent !== v) el.textContent = v;
+    };
+    const setTitle = (el: HTMLElement, v: string): void => {
+      if (el.title !== v) el.title = v;
+    };
 
-    this.cityNameLabel.textContent = state.worldName;
-    this.dateLabel.textContent = formatGameDate(state.paceYear, state.season);
-    this.rushPhaseBadge.textContent = `${rush.icon} ${rush.label}`;
-    this.eraBadge.textContent = eraDef.shortName;
+    setText(this.cityNameLabel, state.worldName);
+    setText(this.dateLabel, formatGameDate(state.paceYear, state.season));
+    setText(this.rushPhaseBadge, `${rush.icon} ${rush.label}`);
+    setText(this.eraBadge, eraDef.shortName);
 
     const faithFloor = Math.floor(state.faith);
     const maxFaithFloor = Math.max(1, Math.floor(state.maxFaith));
     const faithOverflow = Math.max(0, faithFloor - maxFaithFloor);
     if (state.infiniteMana) {
-      this.faithLabel.textContent = '∞ ⚡';
-      this.faithLabel.title = 'Infinite Divine Faith enabled';
-      this.faithBar.style.width = '100%';
-      if (this.faithBar.dataset) delete this.faithBar.dataset.overflow;
-      this.faithBar.style.background = '';
-      this.faithBar.style.boxShadow = '';
+      setText(this.faithLabel, '∞ ⚡');
+      setTitle(this.faithLabel, 'Infinite Divine Faith enabled');
+      if (this.faithBar.style.width !== '100%') this.faithBar.style.width = '100%';
+      if (this.faithBar.dataset && 'overflow' in this.faithBar.dataset) delete this.faithBar.dataset.overflow;
+      if (this.faithBar.style.background !== '') this.faithBar.style.background = '';
+      if (this.faithBar.style.boxShadow !== '') this.faithBar.style.boxShadow = '';
     } else if (faithOverflow > 0) {
-      this.faithLabel.textContent = `${faithFloor}/${maxFaithFloor} (+${faithOverflow})`;
-      this.faithLabel.title = `Divine Faith: ${faithFloor}/${maxFaithFloor} (+${faithOverflow} overcharged overflow — preserved until spent; passive regen resumes below ${maxFaithFloor})`;
-      this.faithBar.style.width = '100%';
-      if (this.faithBar.dataset) this.faithBar.dataset.overflow = 'true';
-      this.faithBar.style.background = 'linear-gradient(90deg, #a855f7 0%, #f59e0b 65%, #fde047 100%)';
-      this.faithBar.style.boxShadow = '0 0 8px rgba(250, 204, 21, 0.75)';
+      setText(this.faithLabel, `${faithFloor}/${maxFaithFloor} (+${faithOverflow})`);
+      setTitle(
+        this.faithLabel,
+        `Divine Faith: ${faithFloor}/${maxFaithFloor} (+${faithOverflow} overcharged overflow — preserved until spent; passive regen resumes below ${maxFaithFloor})`
+      );
+      if (this.faithBar.style.width !== '100%') this.faithBar.style.width = '100%';
+      if (this.faithBar.dataset && this.faithBar.dataset.overflow !== 'true') this.faithBar.dataset.overflow = 'true';
+      const overflowBg = 'linear-gradient(90deg, #a855f7 0%, #f59e0b 65%, #fde047 100%)';
+      const overflowShadow = '0 0 8px rgba(250, 204, 21, 0.75)';
+      if (this.faithBar.style.background !== overflowBg) this.faithBar.style.background = overflowBg;
+      if (this.faithBar.style.boxShadow !== overflowShadow) this.faithBar.style.boxShadow = overflowShadow;
     } else {
-      this.faithLabel.textContent = `${faithFloor}/${maxFaithFloor}`;
-      this.faithLabel.title = `Divine Faith: ${faithFloor}/${maxFaithFloor} (cap scales up to 1,500 via Ages, Milestones & Sacred Landmarks)`;
+      setText(this.faithLabel, `${faithFloor}/${maxFaithFloor}`);
+      setTitle(
+        this.faithLabel,
+        `Divine Faith: ${faithFloor}/${maxFaithFloor} (cap scales up to 1,500 via Ages, Milestones & Sacred Landmarks)`
+      );
       const faithPct = Math.min(100, (state.faith / maxFaithFloor) * 100);
-      this.faithBar.style.width = `${faithPct.toFixed(0)}%`;
-      if (this.faithBar.dataset) delete this.faithBar.dataset.overflow;
-      this.faithBar.style.background = '';
-      this.faithBar.style.boxShadow = '';
+      const faithWidth = `${faithPct.toFixed(0)}%`;
+      if (this.faithBar.style.width !== faithWidth) this.faithBar.style.width = faithWidth;
+      if (this.faithBar.dataset && 'overflow' in this.faithBar.dataset) delete this.faithBar.dataset.overflow;
+      if (this.faithBar.style.background !== '') this.faithBar.style.background = '';
+      if (this.faithBar.style.boxShadow !== '') this.faithBar.style.boxShadow = '';
     }
 
     const econ = computeEconomyBreakdown(state, chosen, getLatestCitySystemsReport(state, chosen.id));
@@ -1930,55 +1954,55 @@ export class HudView {
       return n.toLocaleString();
     };
 
-    this.foodLabel.textContent = fmtStock(chosen.food);
-    this.foodLabel.title = Math.floor(chosen.food).toLocaleString();
+    setText(this.foodLabel, fmtStock(chosen.food));
+    setTitle(this.foodLabel, Math.floor(chosen.food).toLocaleString());
     // [feat-resource-deposits-fish-game] The Food chip counts what boats and hunters land on top of the buildings' net rate. With
     // nothing landed (a fresh load, or no shoal or lodge) it reads exactly as before. The dock count is worked out only when
     // fishing is landing food, so the common case adds nothing.
     const foodNet = foodNetWithSources(econ);
-    this.foodRateLabel.textContent = formatChipRate(foodNet);
+    setText(this.foodRateLabel, formatChipRate(foodNet));
     this.foodRateLabel.dataset.deficit = String(foodNet < 0 && !foodStoresFull(econ));
-    this.foodRateLabel.title = foodChipTitle(econ, econ.fishingPerTick > 0 ? docksNearShoals(state, chosen) : 0, econ.huntingLodges);
-    this.woodLabel.textContent = fmtStock(chosen.wood);
-    this.woodLabel.title = Math.floor(chosen.wood).toLocaleString();
-    this.woodRateLabel.textContent = formatChipRate(econ.woodPerTick + econ.marketWoodPerTick);
-    this.woodRateLabel.title = econ.marketWoodPerTick > 0 ? `Includes +${econ.marketWoodPerTick.toFixed(1)}/t bought with gold` : '';
-    this.stoneLabel.textContent = fmtStock(chosen.stone);
-    this.stoneLabel.title = Math.floor(chosen.stone).toLocaleString();
-    this.stoneRateLabel.textContent = formatChipRate(econ.stonePerTick + econ.marketStonePerTick);
-    this.stoneRateLabel.title = econ.marketStonePerTick > 0 ? `Includes +${econ.marketStonePerTick.toFixed(1)}/t bought with gold` : '';
+    setTitle(this.foodRateLabel, foodChipTitle(econ, econ.fishingPerTick > 0 ? docksNearShoals(state, chosen) : 0, econ.huntingLodges));
+    setText(this.woodLabel, fmtStock(chosen.wood));
+    setTitle(this.woodLabel, Math.floor(chosen.wood).toLocaleString());
+    setText(this.woodRateLabel, formatChipRate(econ.woodPerTick + econ.marketWoodPerTick));
+    setTitle(this.woodRateLabel, econ.marketWoodPerTick > 0 ? `Includes +${econ.marketWoodPerTick.toFixed(1)}/t bought with gold` : '');
+    setText(this.stoneLabel, fmtStock(chosen.stone));
+    setTitle(this.stoneLabel, Math.floor(chosen.stone).toLocaleString());
+    setText(this.stoneRateLabel, formatChipRate(econ.stonePerTick + econ.marketStonePerTick));
+    setTitle(this.stoneRateLabel, econ.marketStonePerTick > 0 ? `Includes +${econ.marketStonePerTick.toFixed(1)}/t bought with gold` : '');
     // The coal chip: a city from before coal existed has no stock, so no chip.
     const coalView = coalChipView(chosen, econ);
-    this.coalChip.hidden = coalView.hidden;
-    this.coalChip.title = coalView.title;
-    this.coalLabel.textContent = coalView.value;
-    this.coalRateLabel.textContent = formatChipRate(coalView.netPerTick);
+    if (this.coalChip.hidden !== coalView.hidden) this.coalChip.hidden = coalView.hidden;
+    setTitle(this.coalChip, coalView.title);
+    setText(this.coalLabel, coalView.value);
+    setText(this.coalRateLabel, formatChipRate(coalView.netPerTick));
     this.coalRateLabel.dataset.deficit = String(coalView.deficit);
     // The oil chip, the same way: no oil stock, no chip.
     const oilView = oilChipView(chosen, econ);
-    this.oilChip.hidden = oilView.hidden;
-    this.oilChip.title = oilView.title;
-    this.oilLabel.textContent = oilView.value;
-    this.oilRateLabel.textContent = formatChipRate(oilView.netPerTick);
+    if (this.oilChip.hidden !== oilView.hidden) this.oilChip.hidden = oilView.hidden;
+    setTitle(this.oilChip, oilView.title);
+    setText(this.oilLabel, oilView.value);
+    setText(this.oilRateLabel, formatChipRate(oilView.netPerTick));
     this.oilRateLabel.dataset.deficit = String(oilView.deficit);
-    this.goldLabel.textContent = fmtStock(chosen.gold);
-    this.goldLabel.title = Math.floor(chosen.gold).toLocaleString();
+    setText(this.goldLabel, fmtStock(chosen.gold));
+    setTitle(this.goldLabel, Math.floor(chosen.gold).toLocaleString());
     // goldPerTick leaves the coal and oil sales out, so add them: a mining city's rate must match what it really gains.
-    this.goldRateLabel.textContent = formatChipRate(displayedGoldRate(econ));
+    setText(this.goldRateLabel, formatChipRate(displayedGoldRate(econ)));
     this.goldRateLabel.dataset.deficit = String(displayedGoldRate(econ) < 0);
-    this.goldRateLabel.title = goldRateTooltip(econ);
-    this.knowLabel.textContent = fmtStock(chosen.knowledge);
-    this.knowLabel.title = Math.floor(chosen.knowledge).toLocaleString();
-    this.knowRateLabel.textContent = formatChipRate(econ.lorePerTick);
+    setTitle(this.goldRateLabel, goldRateTooltip(econ));
+    setText(this.knowLabel, fmtStock(chosen.knowledge));
+    setTitle(this.knowLabel, Math.floor(chosen.knowledge).toLocaleString());
+    setText(this.knowRateLabel, formatChipRate(econ.lorePerTick));
     const liveDelta =
       chosen.lastPopGrowth !== undefined && chosen.lastPopGrowth !== 0
         ? chosen.lastPopGrowth
         : attract.projectedGrowthPerTick;
     const growthTxt = attract.vacancy <= 0 ? ' (Full)' : formatPopGrowth(liveDelta);
-    this.popLabel.textContent = `${chosen.population}/${chosen.housingCap}${growthTxt}`;
+    setText(this.popLabel, `${chosen.population}/${chosen.housingCap}${growthTxt}`);
 
-    this.manaSwitch.checked = state.infiniteMana;
-    this.cycleSwitch.checked = state.autoCycleDay;
+    if (this.manaSwitch.checked !== state.infiniteMana) this.manaSwitch.checked = state.infiniteMana;
+    if (this.cycleSwitch.checked !== state.autoCycleDay) this.cycleSwitch.checked = state.autoCycleDay;
     this.syncCivSelection(state);
     this.syncDensitySelection(state.activeZoneDensity);
     this.syncRoadStyleSelection(state.activeRoadStyle, state);
@@ -2578,9 +2602,12 @@ export class HudView {
   public updateInspector(tile: Tile | null, state: WorldState, routeQueryActive = false): void {
     this.lastHudState = state; // [review-fix]
     if (!tile) {
-      this.inspectorEl.textContent =
-        'Hover or click any tile to inspect elevation, territory owner, fertility, structures, and nearby agents.';
-      this.writeInspectActions('');
+      if (this.lastInspectorHtml !== '') {
+        this.lastInspectorHtml = '';
+        this.inspectorEl.textContent =
+          'Hover or click any tile to inspect elevation, territory owner, fertility, structures, and nearby agents.';
+        this.writeInspectActions('');
+      }
       this.routePanel?.update(null, []);
       return;
     }
@@ -4006,25 +4033,28 @@ export class HudView {
         <div class="insp-grid">${detailRows}</div>
       </details>
     `;
-    this.inspectorEl.innerHTML = inspectorHtml;
-    // The first upgrade button the inspector just drew becomes the strip's Upgrade.
-    const upgrade = findUpgradeButton(inspectorHtml);
-    if (this.inspectorEl.dataset) {
-      this.inspectorEl.dataset.mirroredUpgrade = upgrade ? upgrade.action : '';
+    if (inspectorHtml !== this.lastInspectorHtml) {
+      this.lastInspectorHtml = inspectorHtml;
+      this.inspectorEl.innerHTML = inspectorHtml;
+      // The first upgrade button the inspector just drew becomes the strip's Upgrade.
+      const upgrade = findUpgradeButton(inspectorHtml);
+      if (this.inspectorEl.dataset) {
+        this.inspectorEl.dataset.mirroredUpgrade = upgrade ? upgrade.action : '';
+      }
+      this.writeInspectActions(
+        renderInspectActionsHtml(
+          inspectActionsFor({
+            tile: { x: tile.x, y: tile.y },
+            smartTool: smartRec.tool,
+            smartLabel: smartRec.label,
+            smartRoadStyle: smartRec.roadStyle,
+            hasStructure: tile.structure !== 'none',
+            upgradeAction: upgrade?.action,
+            upgradeLabel: upgrade?.label,
+          })
+        )
+      );
     }
-    this.writeInspectActions(
-      renderInspectActionsHtml(
-        inspectActionsFor({
-          tile: { x: tile.x, y: tile.y },
-          smartTool: smartRec.tool,
-          smartLabel: smartRec.label,
-          smartRoadStyle: smartRec.roadStyle,
-          hasStructure: tile.structure !== 'none',
-          upgradeAction: upgrade?.action,
-          upgradeLabel: upgrade?.label,
-        })
-      )
-    );
     this.lastHudState = state;
     this.syncInspectCardNote();
   }

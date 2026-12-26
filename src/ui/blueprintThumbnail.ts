@@ -75,12 +75,12 @@ function mergeRects(grid: (string | null)[], width: number, height: number): Rec
 function coarseRects(bp: Blueprint, step: number): Rect[] {
   const width = Math.ceil(bp.width / step);
   const height = Math.ceil(bp.height / step);
-  const grid = new Array<string | null>(width * height).fill(null);
+  const counts = Array.from({ length: width * height }, () => new Map<string, number>());
   const paint = (x: number, y: number, fill: string): void => {
     if (x < 0 || y < 0 || x >= bp.width || y >= bp.height) return;
     const k = Math.floor(y / step) * width + Math.floor(x / step);
-    const held = grid[k];
-    if (!held || RANK.indexOf(fill) > RANK.indexOf(held)) grid[k] = fill;
+    const map = counts[k];
+    map.set(fill, (map.get(fill) ?? 0) + 1);
   };
   for (const c of bp.cells) {
     if (c.building) {
@@ -91,6 +91,20 @@ function coarseRects(bp: Blueprint, step: number): Rect[] {
       if (fill) paint(c.dx, c.dy, fill);
     }
   }
+  const grid = counts.map((map): string | null => {
+    let bestFill: string | null = null;
+    let bestVotes = 0;
+    let bestRank = -1;
+    for (const [fill, votes] of map) {
+      const rank = RANK.indexOf(fill);
+      if (votes > bestVotes || (votes === bestVotes && rank > bestRank)) {
+        bestFill = fill;
+        bestVotes = votes;
+        bestRank = rank;
+      }
+    }
+    return bestFill;
+  });
   return mergeRects(grid, width, height).map((r) => ({
     fill: r.fill,
     x: r.x * step,
@@ -105,17 +119,23 @@ function fineRects(bp: Blueprint): Rect[] {
   const buildings: Rect[] = [];
   for (const c of bp.cells) {
     if (c.building) {
-      buildings.push({
-        x: c.dx + BUILDING_GAP,
-        y: c.dy + BUILDING_GAP,
-        w: c.building.w - BUILDING_GAP * 2,
-        h: c.building.h - BUILDING_GAP * 2,
-        fill: buildingFill(c.building),
-      });
+      const x0 = Math.max(0, c.dx + BUILDING_GAP);
+      const y0 = Math.max(0, c.dy + BUILDING_GAP);
+      const x1 = Math.min(bp.width, c.dx + c.building.w - BUILDING_GAP);
+      const y1 = Math.min(bp.height, c.dy + c.building.h - BUILDING_GAP);
+      if (x1 > x0 && y1 > y0) {
+        buildings.push({
+          x: x0,
+          y: y0,
+          w: x1 - x0,
+          h: y1 - y0,
+          fill: buildingFill(c.building),
+        });
+      }
       continue;
     }
     const fill = groundFill(c);
-    if (fill && c.dx < bp.width && c.dy < bp.height) grid[c.dy * bp.width + c.dx] = fill;
+    if (fill && c.dx >= 0 && c.dy >= 0 && c.dx < bp.width && c.dy < bp.height) grid[c.dy * bp.width + c.dx] = fill;
   }
   return [...mergeRects(grid, bp.width, bp.height), ...buildings];
 }
@@ -143,8 +163,12 @@ export function blueprintThumbnailSvg(bp: Blueprint): string {
   return svg;
 }
 
+const searched = new WeakMap<Blueprint, { name: string; count: number; text: string }>();
+
 /** The words a blueprint can be found by: its name, then everything in it as the game names it. */
 function searchText(bp: Blueprint): string {
+  const hit = searched.get(bp);
+  if (hit && hit.name === bp.name && hit.count === bp.cells.length) return hit.text;
   const words = new Set<string>([bp.name]);
   const zoneWords: Record<ZoneKind, string> = {
     residential: 'residential zone homes houses',
@@ -169,7 +193,9 @@ function searchText(bp: Blueprint): string {
       if (b.casinoTheme) words.add(CASINO_THEME_DEFS[b.casinoTheme]?.label ?? b.casinoTheme);
     }
   }
-  return [...words].join('\n').toLowerCase();
+  const text = [...words].join('\n').toLowerCase();
+  searched.set(bp, { name: bp.name, count: bp.cells.length, text });
+  return text;
 }
 
 /** The blueprints whose name or contents contain every word of `query`. An empty query keeps them all. */

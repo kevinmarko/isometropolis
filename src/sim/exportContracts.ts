@@ -280,6 +280,7 @@ export function refreshExportContracts(
   const { exportContracts } = ensureCivSupplyEconomy(civ);
   // Expire overdue active contracts and prune old completed/expired entries
   const kept: ExportContract[] = [];
+  const completed: ExportContract[] = [];
   const activeOrAvailChains = new Set<ExportContractKind>();
 
   for (let i = 0; i < exportContracts.length; i++) {
@@ -301,11 +302,11 @@ export function refreshExportContracts(
       kept.push(c);
       activeOrAvailChains.add(c.chain);
     } else if (c.status === 'completed') {
-      // Retain most recent completed record briefly until replaced or kept for ledger clarity
-      if (kept.filter((x) => x.status === 'completed').length < 2) {
-        kept.push(c);
-      }
+      completed.push(c);
     }
+  }
+  if (completed.length > 0) {
+    kept.push(...completed.slice(-2));
   }
 
   const epoch = Math.floor(Math.max(0, totalTicks) / 24);
@@ -381,24 +382,29 @@ export function recordFreightDeliveryProfit(
 ): { completedContract?: ExportContract } {
   const { exportContracts, supplyProfits } = ensureCivSupplyEconomy(civ);
   const safeGold = Math.max(0, Number.isFinite(goldValue) ? goldValue : 0);
-  const safeUnits = Math.max(1, Math.round(units));
+  const safeUnits = Number.isFinite(units) ? Math.max(1, Math.round(units)) : 1;
 
   civ.gold += safeGold;
-  supplyProfits[chain] = Number((supplyProfits[chain] + safeGold).toFixed(2));
-  supplyProfits.totalDeliveredCount += safeUnits;
+  const prevChainProfit = Number.isFinite(supplyProfits[chain]) ? supplyProfits[chain] : 0;
+  supplyProfits[chain] = Number((prevChainProfit + safeGold).toFixed(2));
+  const prevDelivered = Number.isFinite(supplyProfits.totalDeliveredCount) ? supplyProfits.totalDeliveredCount : 0;
+  supplyProfits.totalDeliveredCount = prevDelivered + safeUnits;
 
   let completedContract: ExportContract | undefined;
   for (let i = 0; opts.export && i < exportContracts.length; i++) {
     const c = exportContracts[i];
     if (c.status === 'active' && c.chain === chain) {
-      c.deliveredUnits = Math.min(c.targetUnits, c.deliveredUnits + safeUnits);
+      c.deliveredUnits = Math.min(c.targetUnits, (Number.isFinite(c.deliveredUnits) ? c.deliveredUnits : 0) + safeUnits);
       const unitExportFee = Math.max(0.2, safeGold * 0.35);
-      supplyProfits.exportEarnings = Number((supplyProfits.exportEarnings + unitExportFee).toFixed(2));
+      const prevExport = Number.isFinite(supplyProfits.exportEarnings) ? supplyProfits.exportEarnings : 0;
+      supplyProfits.exportEarnings = Number((prevExport + unitExportFee).toFixed(2));
       civ.gold += unitExportFee;
       if (c.deliveredUnits >= c.targetUnits) {
         c.status = 'completed';
-        civ.gold += c.rewardGold;
-        supplyProfits.exportEarnings = Number((supplyProfits.exportEarnings + c.rewardGold).toFixed(2));
+        const reward = Number.isFinite(c.rewardGold) ? Math.max(0, c.rewardGold) : 0;
+        civ.gold += reward;
+        const afterFee = Number.isFinite(supplyProfits.exportEarnings) ? supplyProfits.exportEarnings : 0;
+        supplyProfits.exportEarnings = Number((afterFee + reward).toFixed(2));
         completedContract = c;
       }
       break;

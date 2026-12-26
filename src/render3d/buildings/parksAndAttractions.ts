@@ -13,6 +13,7 @@ import { rgb, shade, type RGB, type V3 } from '../geoKit.ts';
 import {
   FLOOR_H,
   Frame,
+  WATER_Y,
   balconyRow,
   bench,
   detail,
@@ -288,7 +289,7 @@ function buildCampsite(lot: Lot): void {
     const pv = isU ? 0 : dir * (hv + 0.26);
     const sw = isU ? 0.52 : 0.18, sd = isU ? 0.18 : 0.52;
     f.box(s, pu, 0.022, pv, sw, 0.02, sd, wc(rgb('#946e48')));
-    timberPiling(f, pu + (isU ? dir * 0.2 : 0), pv + (isU ? 0 : dir * 0.2), -0.05, 0.022, 0.016);
+    timberPiling(f, pu + (isU ? dir * 0.2 : 0), pv + (isU ? 0 : dir * 0.2), 0.022, Math.min(-0.18, WATER_Y - f.y0 - 0.14), 0.016);
     if (activeLit > 0) {
       f.box(f.b.e, pu + (isU ? dir * 0.2 : 0), 0.044, pv + (isU ? 0 : dir * 0.2), 0.022, 0.036, 0.022, rgb('#ffe08c'), { e: 2.85 });
     }
@@ -531,8 +532,9 @@ function buildBeachResort(lot: Lot): void {
     f.box(s, 0, 0.024, pcV, pierW, 0.022, pierLen, cedar, { top: shade(cedar, 1.04) });
     for (const frac of [0.20, 0.52, 0.85]) {
       const pv = hv + pierLen * frac;
-      timberPiling(f, -pierW * 0.4, pv, -0.06, 0.024, 0.018);
-      timberPiling(f, pierW * 0.4, pv, -0.06, 0.024, 0.018);
+      const pileBot = Math.min(-0.18, WATER_Y - f.y0 - 0.14);
+      timberPiling(f, -pierW * 0.4, pv, 0.024, pileBot, 0.018);
+      timberPiling(f, pierW * 0.4, pv, 0.024, pileBot, 0.018);
       if (activeLit > 0 && frac !== 0.52) {
         f.box(f.b.e, pierW * 0.42, 0.048, pv, 0.022, 0.038, 0.022, rgb('#ffe08c'), { e: 2.85 });
       }
@@ -1494,7 +1496,7 @@ function buildRollerCoaster(lot: Lot): void {
   const pk = pts[spec.peakIdx];
   f.cyl(f.b.m, pk[0], pk[1] + 0.02 * sc, pk[2], 0.01 * sc, 0.13 * sc, steelCol, 5);
   if (activeLit > 0) {
-    f.box(f.b.e, pk[0], pk[1] + 0.14 * sc, pk[2], 0.038 * sc, 0.038 * sc, 0.038 * sc, rgb('#ff3838'), { e: 1.0 });
+    f.box(f.b.e, pk[0], pk[1] + 0.14 * sc, pk[2], 0.038 * sc, 0.038 * sc, 0.038 * sc, rgb('#ff3838'), { e: 3.85 });
   }
 
   // ---- TRACK-INTEGRATED SCENERY ENVELOPES: TUNNEL & HEADCHOPPER PORTAL ARCH ----

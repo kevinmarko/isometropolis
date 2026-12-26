@@ -146,8 +146,9 @@ export function createCameraAndInspectController(deps: CameraAndInspectDeps) {
   }
 
   function syncFollowCamUI(): void {
-    const btn = document.getElementById('btn-follow-cam');
-    if (btn) btn.setAttribute('aria-pressed', String(followCam.isActive));
+    const pressed = String(followCam.isActive);
+    document.getElementById('btn-follow-cam')?.setAttribute('aria-pressed', pressed);
+    document.getElementById('flyout-btn-follow-cam')?.setAttribute('aria-pressed', pressed);
     syncFollowCamControls();
     const card = document.getElementById('follow-cam-card') as (HTMLElement & { showPopover?: () => void; hidePopover?: () => void }) | null;
     if (followCam.isActive) {
@@ -180,6 +181,7 @@ export function createCameraAndInspectController(deps: CameraAndInspectDeps) {
   }
 
   function toggleFollowCam(nearCoord?: Coord): void {
+    flight = null;
     const hud = deps.getHud();
     const sound = deps.getSound();
     if (followCam.isActive && !nearCoord) {

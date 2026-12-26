@@ -523,7 +523,7 @@ export class FollowCamController {
   public updateCamera(cam: CameraState, state: WorldContext, dt: number, rideDt = dt): boolean {
     if (this.paused) return false;
     if (this.procedural) {
-      if (!this.stepProcedural(dt)) return false;
+      if (!this.stepProcedural(rideDt)) return false;
       const p = this.procedural;
       this.lookAt(cam, p.x, Math.max(0, p.y), p.z, 9, dt);
       this.stepZoom(cam, dt);
@@ -645,6 +645,7 @@ export class FollowCamController {
     const fleet = line.fleetSize ?? 1;
     const notes: string[] = [];
     const tunnels = lineUsesTunnels(line, state.tiles);
+    const hasMountainBore = line.path?.some((c) => Boolean(state.tiles[c.y]?.[c.x]?.tunnelTube)) ?? false;
     if (this.rideSource === 'none') {
       notes.push('Nothing is running on this line right now, so the camera is waiting here.');
     } else if (underground) {
@@ -653,6 +654,8 @@ export class FollowCamController {
       notes.push("This line runs underground, so its trains can't be seen from up here. Press X-Ray to ride along in the tunnel.");
     } else if (tunnels) {
       notes.push('Part of this line runs in a tunnel. Press X-Ray to see its trains down there.');
+    } else if (hasMountainBore) {
+      notes.push('Trains passing through a mountain bore travel inside the hill between portals.');
     } else if (this.rideSource === 'path') {
       notes.push("The map doesn't draw a vehicle for this line, so the camera moves along its route instead.");
     }

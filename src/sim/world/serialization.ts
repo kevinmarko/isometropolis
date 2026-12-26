@@ -820,8 +820,27 @@ export function applyWorldSnapshotBody(
           ? Math.max(0, Math.min(100, Math.round(c.lastElectionVotePct)))
           : undefined,
       mayorPromise:
-        c.mayorPromise && typeof c.mayorPromise === 'object' && typeof c.mayorPromise.plankId === 'string'
-          ? { ...c.mayorPromise }
+        c.mayorPromise &&
+        typeof c.mayorPromise === 'object' &&
+        typeof c.mayorPromise.plankId === 'string' &&
+        Number.isFinite(c.mayorPromise.pledgedPaceYear) &&
+        Number.isFinite(c.mayorPromise.targetPaceYear) &&
+        Number.isFinite(c.mayorPromise.targetValue)
+          ? {
+              ...c.mayorPromise,
+              currentValue:
+                c.mayorPromise.currentValue !== undefined && Number.isFinite(c.mayorPromise.currentValue)
+                  ? c.mayorPromise.currentValue
+                  : undefined,
+              ticksTracked:
+                c.mayorPromise.ticksTracked !== undefined && Number.isFinite(c.mayorPromise.ticksTracked)
+                  ? Math.max(0, Math.floor(c.mayorPromise.ticksTracked))
+                  : undefined,
+              ticksCompliant:
+                c.mayorPromise.ticksCompliant !== undefined && Number.isFinite(c.mayorPromise.ticksCompliant)
+                  ? Math.max(0, Math.floor(c.mayorPromise.ticksCompliant))
+                  : undefined,
+            }
           : null,
       mayorChallenger:
         c.mayorChallenger && typeof c.mayorChallenger === 'object' && typeof c.mayorChallenger.name === 'string'
@@ -869,8 +888,21 @@ export function applyWorldSnapshotBody(
           : 0,
       spectacleAfterglows: Array.isArray(c.spectacleAfterglows)
         ? c.spectacleAfterglows
-            .filter((ag) => ag && typeof ag.kind === 'string' && ag.remainingTicks > 0)
-            .map((ag) => ({ ...ag }))
+            .filter(
+              (ag) =>
+                ag &&
+                typeof ag.kind === 'string' &&
+                typeof ag.remainingTicks === 'number' &&
+                Number.isFinite(ag.remainingTicks) &&
+                ag.remainingTicks > 0
+            )
+            .map((ag) => ({
+              ...ag,
+              remainingTicks: Math.max(1, Math.floor(ag.remainingTicks)),
+              tourismBoostPct: Number.isFinite(ag.tourismBoostPct) ? Math.max(0, ag.tourismBoostPct) : 0,
+              happinessBonus: Number.isFinite(ag.happinessBonus) ? Math.max(0, ag.happinessBonus) : 0,
+              mayorApprovalBonus: Number.isFinite(ag.mayorApprovalBonus) ? Math.max(0, ag.mayorApprovalBonus) : 0,
+            }))
         : undefined,
       spectacleHostedTick: normalizeSpectacleHostedTick(c.spectacleHostedTick),
       hazardReport: cloneHazardReport(c.hazardReport),
@@ -918,19 +950,35 @@ export function applyWorldSnapshotBody(
           ? { ...c.portImports, enabled: Boolean(c.portImports.enabled) }
           : undefined,
       exportContracts: Array.isArray(c.exportContracts)
-        ? c.exportContracts.filter((ec) => ec && typeof ec.id === 'string').map((ec) => ({ ...ec }))
+        ? c.exportContracts
+            .filter((ec) => ec && typeof ec.id === 'string')
+            .map((ec) => ({
+              ...ec,
+              targetUnits: Number.isFinite(ec.targetUnits) ? Math.max(1, Math.round(ec.targetUnits)) : 1,
+              deliveredUnits: Number.isFinite(ec.deliveredUnits) ? Math.max(0, ec.deliveredUnits) : 0,
+              rewardGold: Number.isFinite(ec.rewardGold) ? Math.max(0, ec.rewardGold) : 0,
+              tariffPerUnit: Number.isFinite(ec.tariffPerUnit) ? Math.max(0, ec.tariffPerUnit) : 0,
+              penaltyGold:
+                ec.penaltyGold !== undefined && Number.isFinite(ec.penaltyGold)
+                  ? Math.max(0, ec.penaltyGold)
+                  : ec.penaltyGold === undefined
+                    ? undefined
+                    : 0,
+              startedTick: ec.startedTick !== undefined && Number.isFinite(ec.startedTick) ? ec.startedTick : undefined,
+              deadlineTick: ec.deadlineTick !== undefined && Number.isFinite(ec.deadlineTick) ? ec.deadlineTick : undefined,
+            }))
         : undefined,
       supplyProfits:
         c.supplyProfits && typeof c.supplyProfits === 'object'
           ? {
-              food: Number.isFinite(c.supplyProfits.food) ? c.supplyProfits.food : 0,
-              timber: Number.isFinite(c.supplyProfits.timber) ? c.supplyProfits.timber : 0,
-              steel_auto: Number.isFinite(c.supplyProfits.steel_auto) ? c.supplyProfits.steel_auto : 0,
-              clean_tech: Number.isFinite(c.supplyProfits.clean_tech) ? c.supplyProfits.clean_tech : 0,
-              importSpend: Number.isFinite(c.supplyProfits.importSpend) ? c.supplyProfits.importSpend : 0,
-              exportEarnings: Number.isFinite(c.supplyProfits.exportEarnings) ? c.supplyProfits.exportEarnings : 0,
+              food: Number.isFinite(c.supplyProfits.food) ? Math.max(0, c.supplyProfits.food) : 0,
+              timber: Number.isFinite(c.supplyProfits.timber) ? Math.max(0, c.supplyProfits.timber) : 0,
+              steel_auto: Number.isFinite(c.supplyProfits.steel_auto) ? Math.max(0, c.supplyProfits.steel_auto) : 0,
+              clean_tech: Number.isFinite(c.supplyProfits.clean_tech) ? Math.max(0, c.supplyProfits.clean_tech) : 0,
+              importSpend: Number.isFinite(c.supplyProfits.importSpend) ? Math.max(0, c.supplyProfits.importSpend) : 0,
+              exportEarnings: Number.isFinite(c.supplyProfits.exportEarnings) ? Math.max(0, c.supplyProfits.exportEarnings) : 0,
               totalDeliveredCount: Number.isFinite(c.supplyProfits.totalDeliveredCount)
-                ? c.supplyProfits.totalDeliveredCount
+                ? Math.max(0, c.supplyProfits.totalDeliveredCount)
                 : 0,
             }
           : undefined,
