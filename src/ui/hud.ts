@@ -393,8 +393,8 @@ export class HudView {
   private knowRateLabel = document.getElementById('hud-know-rate')!;
   private popLabel = document.getElementById('hud-pop')!;
   /** The chip's two parts: the count, and the growth (or "Full") that the narrow top bar drops first. */
-  private popCount = document.createTextNode('');
-  private popGrowth = Object.assign(document.createElement('span'), { className: 'pop-growth' });
+  private popCount = document.getElementById('hud-pop-count')!;
+  private popGrowth = document.getElementById('hud-pop-growth')!;
 
   private chosenCardTitle = document.getElementById('chosen-card-title')!;
   private eraProgressLabel = document.getElementById('era-progress-label')!;
@@ -566,8 +566,6 @@ export class HudView {
   private lastStandingsHtml = '';
 
   constructor() {
-    this.popLabel.textContent = '';
-    this.popLabel.append(this.popCount, this.popGrowth);
     const metricsStrip = document.querySelector<HTMLElement>('#app > .top-bar > .metrics-strip');
     if (metricsStrip) installMetricsOverflowArrows(metricsStrip);
     const paletteInput = document.getElementById('tool-quick-search') as HTMLInputElement | null;
@@ -2013,7 +2011,7 @@ export class HudView {
         : attract.projectedGrowthPerTick;
     const growthTxt = attract.vacancy <= 0 ? ' (Full)' : formatPopGrowth(liveDelta);
     const popText = `${formatPopCount(chosen.population)}/${formatPopCount(chosen.housingCap)}`;
-    if (this.popCount.data !== popText) this.popCount.data = popText;
+    setText(this.popCount, popText);
     setText(this.popGrowth, growthTxt);
     this.popGrowth.dataset.kind = attract.vacancy <= 0 ? 'full' : 'rate';
     setTitle(

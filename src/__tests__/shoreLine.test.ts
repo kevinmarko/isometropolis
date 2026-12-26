@@ -264,7 +264,8 @@ describe('shoreline corners', () => {
     shape((x, y) => y < 40 - Math.floor((x - 30) / 3));
     const baseSig = computeChunkSignature(world.tiles, 2, 2);
     for (let out = 1; out <= CHAMFER_REACH; out++) {
-      const t = world.tiles[39][32 - out];
+      const x = 32 - out;
+      const t = world.tiles[40 - Math.floor((x - 30) / 3) - 1][x]; // the last row of land before the water
       try {
         t.zone = 'commercial';
         expect(computeChunkSignature(world.tiles, 2, 2), `zone ${out} tiles out`).not.toBe(baseSig);
@@ -279,13 +280,18 @@ describe('shoreline corners', () => {
     expect(computeChunkSignature(world.tiles, 2, 2)).toBe(baseSig);
   });
 
-  it('does not rebuild a chunk for land edits beyond the reach of any cut', () => {
+  it('does not rebuild a chunk for land edits beyond the reach of any cut, nor for inland edits', () => {
     shape((x, y) => y < 40 - Math.floor((x - 30) / 3));
     const baseSig = computeChunkSignature(world.tiles, 2, 2);
-    const t = world.tiles[39][32 - CHAMFER_REACH - 4];
+    const t = world.tiles[40 - Math.floor((32 - CHAMFER_REACH - 4 - 30) / 3) - 1][32 - CHAMFER_REACH - 4];
     try {
       t.zone = 'commercial';
       expect(computeChunkSignature(world.tiles, 2, 2)).toBe(baseSig);
+      t.zone = 'none';
+      const inland = world.tiles[30][30]; // well away from the water, but inside the border ring
+      inland.structure = 'road';
+      expect(computeChunkSignature(world.tiles, 2, 2)).toBe(baseSig);
+      inland.structure = 'none';
     } finally {
       t.zone = 'none';
     }
