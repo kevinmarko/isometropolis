@@ -267,9 +267,9 @@ const RULES: readonly Rule[] = [
   {
     id: 'deep_coffers',
     title: 'Deep Coffers',
-    goal: 'Hold 100,000 Gold in the treasury.',
+    goal: 'Hold 50,000 Gold in the treasury.',
     reward: { lore: 1000, faith: 100 },
-    measure: (_ctx, civ) => ({ have: civ.gold, need: 100_000 }),
+    measure: (_ctx, civ) => ({ have: civ.gold, need: 50_000 }),
   },
   {
     id: 'big_city',

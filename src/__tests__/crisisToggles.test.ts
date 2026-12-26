@@ -42,6 +42,9 @@ import {
   WorldContext,
 } from '../types.ts';
 import { ModalsController } from '../ui/modals.ts';
+import { cachedWorldFactory } from './helpers/fastWorldClone.ts';
+
+const cloneShowcaseMetropolis = cachedWorldFactory(() => createShowcaseMetropolis());
 
 // ---------------------------------------------------------------------------------------------------------------
 // Fixtures
@@ -569,7 +572,7 @@ describe('Crisis settings: save & load', () => {
 
 describe('Crisis settings on the showcase metropolis', () => {
   it('master off over 120 ticks: no brownouts, drag, low pressure, stockouts, raids, AI wars on the player or plague', async () => {
-    const w = createShowcaseMetropolis();
+    const w = cloneShowcaseMetropolis();
     const player = w.chosenCivId;
     // Stress it: frequent raids, and strip the grid & water buffers so Summer/Winter nights would brown out.
     w.setWarfarePacingMode('mythic_trials');
@@ -644,7 +647,7 @@ describe('Crisis settings on the showcase metropolis', () => {
 
   it('default settings behave exactly like settings omitted (60-tick world hash)', async () => {
     const run = async (omit: boolean): Promise<string> => {
-      const w = createShowcaseMetropolis();
+      const w = cloneShowcaseMetropolis();
       if (omit) (w as unknown as { crisisSettings?: CrisisSettings }).crisisSettings = undefined;
       for (let i = 0; i < 60; i++) {
         w.stepWorldTick();

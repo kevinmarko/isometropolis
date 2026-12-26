@@ -204,14 +204,28 @@ describe('a city that cannot pay', () => {
 });
 
 describe('who pays, and what the player is shown', () => {
-  it('bills the player only', () => {
+  it('bills all living civs, skips dead civs and Infinite Mana, and silences rival broke warnings', () => {
     const w = new WorldState();
     w.infiniteMana = false;
-    const rival = w.civs.find((c) => c.id !== w.chosenCivId)!;
+    const rival = w.civs.find((c) => c.id !== w.chosenCivId && c.isAlive)!;
     expect(paysRunningCosts(w, w.getChosenCiv())).toBe(true);
-    expect(paysRunningCosts(w, rival)).toBe(false);
+    expect(paysRunningCosts(w, rival)).toBe(true);
+    expect(paysRunningCosts(w, { ...rival, isAlive: false })).toBe(false);
+    expect(paysRunningCosts({ chosenCivId: w.chosenCivId, infiniteMana: true }, rival)).toBe(false);
     w.stepWorldTick();
-    expect(rival.cityBills).toBeUndefined();
+    expect(rival.cityBills).toBeDefined();
+
+    const said: string[] = [];
+    const brokeRival = { id: rival.id, name: rival.name, gold: -40, reserveFundGold: 0, cityBills: bills() } as unknown as Civilization;
+    settleCityBills(
+      { addChronicle: (m: string) => void said.push(m), totalTicks: 0, chosenCivId: w.chosenCivId },
+      brokeRival,
+      { buildings: 40, roads: 0, total: 40 },
+      -40
+    );
+    expect(said).toHaveLength(0);
+    expect(brokeRival.gold).toBe(0);
+    expect(brokeRival.cityBills!.strain).toBeGreaterThan(0);
   });
 
   it('no longer pays the city for switching its services off', () => {

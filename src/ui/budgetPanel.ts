@@ -182,6 +182,7 @@ function summaryHtml(state: WorldState): string {
     if (gold !== 0) rows.push(`<div class="budget-line${cls}"><span>${label}</span><strong>${signed(gold)} gold</strong></div>`);
   };
   line('Shops, offices, factories and other income', proj.otherIncomePerMonth);
+  line('Boats, buses and trucks', proj.unitTripsPerMonth);
   line('Surplus food sold', proj.marketSalesPerMonth);
   line('Running buildings', -proj.buildingsPerMonth);
   line('Keeping up roads', -proj.roadsPerMonth);
@@ -191,6 +192,7 @@ function summaryHtml(state: WorldState): string {
     -proj.fundingPerMonth,
     under ? ' budget-line--warn' : ''
   );
+  line('Power & waste plants', -proj.utilityFuelPerMonth);
   if (proj.upkeepPerMonth !== 0) {
     rows.push(
       `<div class="budget-line"><span>Ordinances &amp; departments</span><strong>${signed(-proj.upkeepPerMonth)} gold</strong></div>`
@@ -209,7 +211,7 @@ function summaryHtml(state: WorldState): string {
       <strong>City budget (month)</strong>
       <span class="insp-k">Income and costs over one game month (the top bar's per-tick figures times ${proj.ticksPerMonth}).</span>
       <div class="budget-lines">${rows.join('')}</div>
-      <div class="insp-k budget-footnote">${state.infiniteMana ? 'Infinite Mana is on, so running costs are not charged and shop and trade income is not listed.' : 'Running costs start small and reach their full amount over the first year.'} Not counted here: gold that boats, buses and trucks bring in, and the bills of gas, nuclear and waste-burning plants.</div>
+      <div class="insp-k budget-footnote">${state.infiniteMana ? 'Infinite Mana is on, so running costs are not charged and shop and trade income is not listed.' : 'Running costs start small and reach their full amount over the first year.'} Boats, buses, trucks, and the fuel or upkeep of gas, nuclear and waste-burning plants are included above.</div>
       ${
         proj.notes.length > 0
           ? `<ul class="budget-notes">${proj.notes.map((n) => `<li class="insp-k">${esc(n)}</li>`).join('')}</ul>`

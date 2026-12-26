@@ -17,6 +17,7 @@ import { MAP_SIZE, type Tile } from '../types.ts';
 import { createShowcaseMetropolis } from '../sim/showcaseCity.ts';
 import { getTerrainMeshCache } from '../render/sprites.ts';
 import { CHUNK, CHUNKS_PER_SIDE, isWaterTile } from '../render3d/coords3d.ts';
+import { chunkWorkerOn } from '../render3d/perf/perfFlags.ts';
 import { BUILDERS, Renderer3D, makeBatches, releaseBatches } from '../render3d/renderer3d.ts';
 import type { ChunkBuildContext } from '../render3d/chunkTypes.ts';
 import {
@@ -879,5 +880,31 @@ describe('Chunk Web Worker codec, purity, and pool', () => {
     expect(pool.takeStreamDirtyChunks()).toEqual([]);
 
     pool.dispose();
+  });
+
+  it('chunkWorkerOn() defaults to true, opts out on false, and ChunkWorkerPool safely degrades when Worker is undefined', () => {
+    const g = globalThis as { __perfAB?: { chunkWorker?: boolean } };
+    const prev = g.__perfAB;
+    try {
+      delete g.__perfAB;
+      expect(chunkWorkerOn()).toBe(true);
+
+      g.__perfAB = {};
+      expect(chunkWorkerOn()).toBe(true);
+
+      g.__perfAB = { chunkWorker: false };
+      expect(chunkWorkerOn()).toBe(false);
+    } finally {
+      if (prev === undefined) delete g.__perfAB;
+      else g.__perfAB = prev;
+    }
+
+    expect(typeof Worker).toBe('undefined');
+    const pools: ChunkWorkerPool[] = [];
+    expect(() => {
+      pools.push(new ChunkWorkerPool());
+    }).not.toThrow();
+    expect(pools[0].isAvailable()).toBe(false);
+    pools[0].dispose();
   });
 });
