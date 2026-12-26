@@ -100,6 +100,7 @@ export class MilestoneBanner {
     if (!el) return;
     if (!card) {
       el.hidden = true;
+      if (typeof el.removeAttribute === 'function') el.removeAttribute('data-faith-overflow');
       this.hovered = false;
       return;
     }
@@ -108,6 +109,11 @@ export class MilestoneBanner {
     const body = card.lines.join('\n');
     if (heading && heading.textContent !== card.heading) heading.textContent = card.heading;
     if (lines && lines.textContent !== body) lines.textContent = body;
+    if (card.faithOverflow) {
+      if (typeof el.setAttribute === 'function') el.setAttribute('data-faith-overflow', 'true');
+    } else if (typeof el.removeAttribute === 'function') {
+      el.removeAttribute('data-faith-overflow');
+    }
     el.hidden = false;
   }
 }

@@ -43,7 +43,7 @@ Seed 99, before and after, population within 2 % at every row (re-measured after
 
 Seeds 7 and 2026 land at 40 to 49 % from tick 96 on. The lowest gold a new city reached was 61, the same as at the start.
 
-**Gold still piles up in a careful auto-built city**, about a third slower. Its size is limited by food, wood and stone, not gold, so costs alone do not make gold scarce (plan phases 4, 6 and 7).
+**Gold still piles up in a careful auto-built city**, about a third slower. Its size is limited by food, wood and stone, not gold, so costs alone do not make gold scarce. Since 2026-12-24 income follows jobs and customers too (`docs/features/city-market.md`), so the table above shows the game before that change.
 
 A city that overspends does feel it: with 4 % tax, services at 150 % and 65 extra service buildings, 200 gold was gone within 12 ticks and strain reached 60 of 100 by tick 60. Taxes at 12 % and services at 50 % cleared the strain within 30 ticks.
 

@@ -15,6 +15,7 @@ import {
 import { getCompassHeadingLabel } from '../render/isoMath.ts';
 import { formatChipRate, formatPopGrowth } from './rateText.ts';
 import { canInspectRoutesOnTile, computeRouteQueryLinks, renderRouteViewHtml } from '../render/routeQuery.ts';
+import type { RouteQueryPanel } from './routeQueryPanel.ts';
 import { getLatestCitySystemsReport, getRushHourPhase, jobsProvidedBy } from '../sim/citySystems.ts';
 import {
   BRIDGE_KIND_DEFS,
@@ -85,6 +86,8 @@ import {
   isMegaWonder,
   type MegaWonderId,
   miracleFaithCost,
+  miracleCooldownMessage,
+  miracleRechargeRemaining,
 } from '../sim/pantheon.ts';
 import { getNightModifiers, getSeasonalModifiers } from '../sim/seasons.ts';
 import { formatGameDate } from '../sim/calendar.ts';
@@ -122,11 +125,14 @@ import {
   recommendSmartToolForTile,
 } from '../sim/smartTools.ts';
 import { ToolPalette, isPaletteBlockedByScreen } from './toolPalette.ts';
+import { toolCostForState } from './toolCost.ts';
+import { browserStorage } from './blueprintPanel.ts';
+import { readRecentTools } from './recentTools.ts';
 import { getEffectiveMilitaryStance } from '../sim/units.ts';
 import { isCoalMineToolVisible, isOilToolVisible, isWorkingRefinery } from '../sim/mineSites.ts';
 import { coalChipView, coalInspectorText, coalStockKey, displayedGoldRate, goldLedgerHtml, goldRateTooltip } from './coalDisplay.ts';
 import { oilChipView, oilInspectorText, oilStockKey, refineryInspectorText } from './oilDisplay.ts';
-import { dockInspectorText, foodChipTitle, foodNetWithSources, lodgeInspectorText, shoalInspectorText } from './fishGameDisplay.ts';
+import { dockInspectorText, foodChipTitle, foodNetWithSources, foodStoresFull, lodgeInspectorText, shoalInspectorText } from './fishGameDisplay.ts';
 import { docksNearShoals, nearestFinishedDock, nearestShoalDistance } from '../sim/fishing.ts';
 import { HUNT_RANGE, deerNear, habitatCount, herdCap } from '../sim/hunting.ts';
 import { isStage3Commercial } from '../sim/supplyChain.ts';
@@ -159,7 +165,7 @@ import { venueEventDetailHtml } from './eventsView.ts';
 import { campusSynergyInspectorText } from '../sim/campusSynergy.ts';
 import { REUSE_SOURCES, reuseFee } from '../sim/cleanTech/adaptiveReuse.ts';
 import { themeParkSynergyInspectorText } from '../sim/themeParkSynergy.ts';
-import { getTourismInfrastructureUpkeep } from '../sim/tourism.ts';
+import { getTourismInfrastructureUpkeep, isUnexploredRuin } from '../sim/tourism.ts';
 // [feat-aviation]
 import { aviationInspectorHtml } from './aviationInspector.ts';
 import { seaportInspectorHtml } from './seaportInspector.ts';
@@ -423,6 +429,8 @@ export class HudView {
   private lastInspectActionsHtml = '';
   // [review-fix] floating Inspect card note + dock scroll bookkeeping
   private lastHudState: WorldState | null = null;
+  /** The running game, for the prices in the Ctrl+K palette. */
+  private paletteState: WorldState | null = null;
   private inspectCardEl: HTMLElement | null = null;
   private inspectCardObserver: MutationObserver | null = null;
   private tickerBtn = document.getElementById('ticker-msg-btn') as HTMLButtonElement;
@@ -560,6 +568,8 @@ export class HudView {
         era: () => this.currentSearchEra,
         activate: (tool) => void this.activateSmartToolChoice(tool),
         isBlocked: isPaletteBlockedByScreen,
+        cost: (tool) => (this.paletteState ? toolCostForState(tool, this.paletteState) : null),
+        recent: () => readRecentTools(browserStorage()),
       });
     }
     // Realm Chronicle tabs: Log | Trends | Timelapse (selection follows focus, arrow keys move between tabs).
@@ -646,6 +656,9 @@ export class HudView {
 
   /** Set by main: after a Smart Fix pill picks its tool, outline where the fix belongs and fly there. */
   public onSmartFix?: (x: number, y: number) => void;
+
+  /** Set by main: the Route Query rows, beside the inspector (src/ui/routeQueryPanel.ts). */
+  public routePanel: Pick<RouteQueryPanel, 'update'> | null = null;
 
   /** A click on any `button[data-smart-tool]`: arm its tool, then (when it names a tile) jump to and outline that tile. */
   private onSmartToolClick = (e: Event): void => {
@@ -1780,6 +1793,7 @@ export class HudView {
     this.syncThemeParkFlyoutButton(state);
     const chosen = state.getChosenCiv();
     this.currentSearchEra = state.infiniteMana ? MAX_ERA : chosen.era;
+    this.paletteState = state;
     const rush = getRushHourPhase(state.dayTime);
     let relicBits = 0;
     for (let i = 0; i < state.relics.length; i++) {
@@ -1851,7 +1865,7 @@ export class HudView {
       .join(',')}`;
     const metricsKey =
       `${state.totalTicks}:${state.renderDirtyVersion}:${chosen.id}:${chosen.era}:${chosen.population}:${chosen.housingCap}:` +
-      `${Math.floor(chosen.food)}:${Math.floor(chosen.wood)}:${Math.floor(chosen.stone)}:${Math.floor(chosen.gold)}:${Math.floor(chosen.knowledge)}:${Math.floor(state.faith)}:${coalStockKey(chosen)}:${oilStockKey(chosen)}:` +
+      `${Math.floor(chosen.food)}:${Math.floor(chosen.wood)}:${Math.floor(chosen.stone)}:${Math.floor(chosen.gold)}:${Math.floor(chosen.knowledge)}:${Math.floor(state.faith)}:${Math.floor(state.maxFaith)}:${coalStockKey(chosen)}:${oilStockKey(chosen)}:` +
       `${state.infiniteMana ? 1 : 0}:${state.autoCycleDay ? 1 : 0}:${state.activeZoneDensity}:${state.activeRoadStyle}:` +
       `${chosen.deityAspect ?? ''}:${chosen.deityPerkTier ?? 0}:${chosen.festivalTimer ?? 0}:${rush.id}:${state.season}:${state.worldName}:${state.victory?.type ?? ''}:` +
       `${chosen.doctrine}:${chosen.militaryStance ?? ''}:${relicBits}:${state.invasions.length}:${activeInvId}:${activeInvUnits}:` +
@@ -1878,11 +1892,32 @@ export class HudView {
     this.rushPhaseBadge.textContent = `${rush.icon} ${rush.label}`;
     this.eraBadge.textContent = eraDef.shortName;
 
-    this.faithLabel.textContent = state.infiniteMana
-      ? '∞ ⚡'
-      : `${Math.floor(state.faith)}/${state.maxFaith}`;
-    const faithPct = state.infiniteMana ? 100 : Math.min(100, (state.faith / state.maxFaith) * 100);
-    this.faithBar.style.width = `${faithPct.toFixed(0)}%`;
+    const faithFloor = Math.floor(state.faith);
+    const maxFaithFloor = Math.max(1, Math.floor(state.maxFaith));
+    const faithOverflow = Math.max(0, faithFloor - maxFaithFloor);
+    if (state.infiniteMana) {
+      this.faithLabel.textContent = '∞ ⚡';
+      this.faithLabel.title = 'Infinite Divine Faith enabled';
+      this.faithBar.style.width = '100%';
+      if (this.faithBar.dataset) delete this.faithBar.dataset.overflow;
+      this.faithBar.style.background = '';
+      this.faithBar.style.boxShadow = '';
+    } else if (faithOverflow > 0) {
+      this.faithLabel.textContent = `${faithFloor}/${maxFaithFloor} (+${faithOverflow})`;
+      this.faithLabel.title = `Divine Faith: ${faithFloor}/${maxFaithFloor} (+${faithOverflow} overcharged overflow — preserved until spent; passive regen resumes below ${maxFaithFloor})`;
+      this.faithBar.style.width = '100%';
+      if (this.faithBar.dataset) this.faithBar.dataset.overflow = 'true';
+      this.faithBar.style.background = 'linear-gradient(90deg, #a855f7 0%, #f59e0b 65%, #fde047 100%)';
+      this.faithBar.style.boxShadow = '0 0 8px rgba(250, 204, 21, 0.75)';
+    } else {
+      this.faithLabel.textContent = `${faithFloor}/${maxFaithFloor}`;
+      this.faithLabel.title = `Divine Faith: ${faithFloor}/${maxFaithFloor} (cap scales up to 1,500 via Ages, Milestones & Sacred Landmarks)`;
+      const faithPct = Math.min(100, (state.faith / maxFaithFloor) * 100);
+      this.faithBar.style.width = `${faithPct.toFixed(0)}%`;
+      if (this.faithBar.dataset) delete this.faithBar.dataset.overflow;
+      this.faithBar.style.background = '';
+      this.faithBar.style.boxShadow = '';
+    }
 
     const econ = computeEconomyBreakdown(state, chosen, getLatestCitySystemsReport(state, chosen.id));
     const attract = computeCityAttractiveness(state, chosen, econ, undefined, undefined, { serviceGaps: true });
@@ -1902,14 +1937,16 @@ export class HudView {
     // fishing is landing food, so the common case adds nothing.
     const foodNet = foodNetWithSources(econ);
     this.foodRateLabel.textContent = formatChipRate(foodNet);
-    this.foodRateLabel.dataset.deficit = String(foodNet < 0);
+    this.foodRateLabel.dataset.deficit = String(foodNet < 0 && !foodStoresFull(econ));
     this.foodRateLabel.title = foodChipTitle(econ, econ.fishingPerTick > 0 ? docksNearShoals(state, chosen) : 0, econ.huntingLodges);
     this.woodLabel.textContent = fmtStock(chosen.wood);
     this.woodLabel.title = Math.floor(chosen.wood).toLocaleString();
-    this.woodRateLabel.textContent = formatChipRate(econ.woodPerTick);
+    this.woodRateLabel.textContent = formatChipRate(econ.woodPerTick + econ.marketWoodPerTick);
+    this.woodRateLabel.title = econ.marketWoodPerTick > 0 ? `Includes +${econ.marketWoodPerTick.toFixed(1)}/t bought with gold` : '';
     this.stoneLabel.textContent = fmtStock(chosen.stone);
     this.stoneLabel.title = Math.floor(chosen.stone).toLocaleString();
-    this.stoneRateLabel.textContent = formatChipRate(econ.stonePerTick);
+    this.stoneRateLabel.textContent = formatChipRate(econ.stonePerTick + econ.marketStonePerTick);
+    this.stoneRateLabel.title = econ.marketStonePerTick > 0 ? `Includes +${econ.marketStonePerTick.toFixed(1)}/t bought with gold` : '';
     // The coal chip: a city from before coal existed has no stock, so no chip.
     const coalView = coalChipView(chosen, econ);
     this.coalChip.hidden = coalView.hidden;
@@ -2142,6 +2179,14 @@ export class HudView {
       btn.title = bonus.empowered
         ? `${def.label} — ${costText} · ✨ ${bonus.summary}`
         : `${def.label} (${costText}) — ${def.description}`;
+      // A recharging miracle counts down on its button (style.css draws data-cooldown).
+      const recharging = state.infiniteMana ? 0 : miracleRechargeRemaining(state.civs, mid, state.totalTicks);
+      if (recharging > 0) {
+        btn.dataset.cooldown = String(recharging);
+        btn.title = `${miracleCooldownMessage(mid, recharging)} (${costText})`;
+      } else {
+        delete btn.dataset.cooldown;
+      }
     }
 
     if (chosen.era < MAX_ERA) {
@@ -2221,7 +2266,7 @@ export class HudView {
       attract.openJobs >= 0
         ? `💼 ${econ.systems.jobsAvailable} Jobs (+${attract.openJobs} Open)`
         : `💼 ${econ.systems.jobsAvailable} Jobs (${attract.unemployed} Need)`;
-    const foodChipTone = foodNet < 0.8 || chosen.food < 18 ? 'warn' : 'good';
+    const foodChipTone = (foodNet < 0.8 && !foodStoresFull(econ)) || chosen.food < 18 ? 'warn' : 'good';
     const foodChipText = `🌾 ${fmtRate(foodNet)} Food`;
 
     const nextGrowthStripHtml = `
@@ -2472,8 +2517,8 @@ export class HudView {
       <div class="ledger-title">${esc(chosen.name)} Live Yields (Per Tick)</div>
       <div class="ledger-rates">
         <span>Food <strong>${foodNet >= 0 ? '+' : ''}${foodNet.toFixed(1)}</strong></span>
-        <span>Wood <strong>+${econ.woodPerTick.toFixed(1)}</strong></span>
-        <span>Stone <strong>+${econ.stonePerTick.toFixed(1)}</strong></span>
+        <span>Wood <strong>+${(econ.woodPerTick + econ.marketWoodPerTick).toFixed(1)}</strong></span>
+        <span>Stone <strong>+${(econ.stonePerTick + econ.marketStonePerTick).toFixed(1)}</strong></span>
         ${goldLedgerHtml(econ)}
         <span>Tax <strong>+${econ.taxGoldPerTick.toFixed(1)}</strong></span>
         <span>Lore <strong>+${econ.lorePerTick.toFixed(1)}</strong></span>
@@ -2536,6 +2581,7 @@ export class HudView {
       this.inspectorEl.textContent =
         'Hover or click any tile to inspect elevation, territory owner, fertility, structures, and nearby agents.';
       this.writeInspectActions('');
+      this.routePanel?.update(null, []);
       return;
     }
 
@@ -3097,7 +3143,7 @@ export class HudView {
             : `<span class="insp-k">🏺 Archaeology</span><span class="insp-v">${
               tile.excavated
                 ? '⛏️ Excavated Ruins — preserve as an Archaeological Park or redevelop'
-                : '🏺 Unexcavated Ancient Ruins — fund a supervised dig (+15 Lore &amp; Relic), or preserve as a Park and the relic stays buried for good. Your town will not build here until you choose.'
+                : '🏺 Unexcavated Ancient Ruins — fund a supervised dig (+15 Lore &amp; Relic), or preserve as a Park and the relic stays buried for good. Bulldozing or building over them loses the relic. Your town will not build here until you choose.'
             }</span>`
         : '';
     const nonRoadSurgeRow =
@@ -3546,33 +3592,34 @@ export class HudView {
             }
           </div>`
         : '';
-    const routeQueryHtml =
+    // The route rows sit in their own panel: anything written here is replaced every tick, taking focus with it.
+    this.routePanel?.update(
       canQueryRoutes && routeQueryActive
-        ? `<div class="insp-upgrade">
-            <div class="insp-k"><strong>🧭 Active Flows (${routeLinks.length}):</strong> ${
-              routeLinks.length > 0
-                ? routeLinks.map((l) => `<span style="color:${l.color}">${esc(l.label)}</span>`).join(' · ')
-                : 'No connected destinations within 26 tiles yet'
-            }</div>
-          </div>
-          ${renderRouteViewHtml(state, tile)}`
-        : '';
+        ? { x: tile.multiTileOrigin?.x ?? tile.x, y: tile.multiTileOrigin?.y ?? tile.y }
+        : null,
+      routeLinks
+    );
+    const routeQueryHtml = canQueryRoutes && routeQueryActive ? renderRouteViewHtml(state, tile) : '';
 
     const chosen = state.getChosenCiv();
     const effectiveEra: EraId = state.infiniteMana ? MAX_ERA : chosen.era;
     const smartRec = recommendSmartToolForTile(tile, effectiveEra);
-    const smartFixHtml = `<div class="insp-smart-fix">
-        <div class="insp-smart-copy">
-          <span class="insp-smart-tag">✨ Smart Fix / Next Action</span>
-          <span class="insp-smart-reason">${esc(smartRec.reason)}</span>
-        </div>
-        <button
+    // An unexplored ruin has no tool to arm: its choices are the Fund Dig and Preserve Park buttons on this card.
+    const smartPillHtml = isUnexploredRuin(tile) && smartRec.tool === 'inspect'
+      ? ''
+      : `<button
           type="button"
           class="mini-btn smart-fix-pill"
           data-tile-x="${tile.x}" data-tile-y="${tile.y}"
           data-smart-tool="${smartRec.tool}"${smartRec.roadStyle ? ` data-smart-road-style="${smartRec.roadStyle}"` : ''}
           title="Select ${esc(TOOL_DEFS[smartRec.tool].label)} and show where it is needed"
-        >${esc(smartRec.label)}</button>
+        >${esc(smartRec.label)}</button>`;
+    const smartFixHtml = `<div class="insp-smart-fix">
+        <div class="insp-smart-copy">
+          <span class="insp-smart-tag">✨ Smart Fix / Next Action</span>
+          <span class="insp-smart-reason">${esc(smartRec.reason)}</span>
+        </div>
+        ${smartPillHtml}
       </div>`;
 
     // Summary first (what this building is doing), the rest folded under Details. Rows that would only read "—"

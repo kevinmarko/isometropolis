@@ -11,6 +11,7 @@ import { evaluateCitySystems } from '../sim/citySystems.ts';
 import { computeRegionalCompetition } from '../sim/diplomacy.ts';
 import { WorldState } from '../sim/engine.ts';
 import { isTransientKind, resetEventsRuntime } from '../sim/events.ts';
+import { excavateRuinsTile } from '../sim/tourism.ts';
 import { applyFlatTaxRate } from '../sim/macroFinance.ts';
 import { getNightModifiers } from '../sim/seasons.ts';
 import type { ArchaeologicalArtifact, Civilization, EraId, Tile, WorldSnapshot } from '../types.ts';
@@ -367,6 +368,8 @@ function seedAndExcavateRuinsBatch(
       tile.excavated = false;
       coords.push({ x, y });
     }
+    // Only a dig brings a relic up; clearing the site afterwards leaves it with the museum.
+    for (const c of coords) excavateRuinsTile(world, world.getCiv(civId)!, world.tiles[c.y][c.x]);
     world.applyToolToTiles('smite_clear', coords);
   } finally {
     world.setChosenCiv(prevChoice);
@@ -979,7 +982,7 @@ describe('Wave 4 E2E Tier 1: Category-Partition Happy Paths (52 tests)', () => {
       expect(r1).toEqual(r2);
     });
 
-    it('T1-A5-02: clearing/claiming onto ruins uncovers an artifact and marks excavated', async () => {
+    it('T1-A5-02: funding a dig on ruins uncovers an artifact and marks excavated', async () => {
       const world = createIsolatedWorld('living_pantheon', 2026, { rivals: false });
       const civ = world.getChosenCiv();
 
@@ -997,8 +1000,8 @@ describe('Wave 4 E2E Tier 1: Category-Partition Happy Paths (52 tests)', () => {
       ruinsTile!.ownerCivId = civ.id;
       const beforeCount = readArchaeology(civ)?.artifacts.length ?? 0;
 
-      const outcome = world.applyToolToTiles('smite_clear', [{ x: ruinsTile!.x, y: ruinsTile!.y }]);
-      expect(outcome.appliedCount).toBeGreaterThan(0);
+      civ.gold = Math.max(civ.gold, 100);
+      expect(world.fundRuinsDig(ruinsTile!.x, ruinsTile!.y).ok).toBe(true);
       await stepTicks(world, 1);
 
       const arch = requireWave4R2(civ).archaeology;

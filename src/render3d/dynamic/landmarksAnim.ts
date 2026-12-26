@@ -33,9 +33,8 @@ import { getNightUniform, getTimeUniform, getWindUniform, patchSideShade } from 
 import { markUsedRange } from '../instanceUpload.ts';
 import { MARGIN } from '../buildings/kit.ts';
 import { civicVariant } from '../buildings/civicKit.ts';
-import { effectiveDesignSeed, seededR, seededXY } from '../buildings/designSeed.ts';
-import { describeCivicWaterfrontBuilding } from '../buildings/registry.ts';
-import { selectRealWorldDesign } from '../buildings/realWorld/index.ts';
+import { effectiveDesignSeed } from '../buildings/designSeed.ts';
+import { catalogLook } from '../buildings/cityMix.ts';
 import {
   getWaterParkSpec,
   isRideOperating,
@@ -342,14 +341,9 @@ export function resolveHospitalRoofAnchor(
 ): HospitalRoofAnchor | null {
   if (era < 4) return null;
 
-  // Match `registry.ts` `realWorldVariant`: the same lot-unit lattice coordinates and the same dice as the renderer.
-  const [dx, dy] = seededXY(tx, ty, designSeed, w, h);
-  const rw = selectRealWorldDesign('hospital', seededR(tx, ty, designSeed), w * h, era, 'mixed', theme, dx, dy);
-  if (rw !== null) return null;
-  // A catalog civic look (the 15 hospital designs in `civicStyleCatalog.ts`) has its own roof, so the three base
-  // layouts below do not describe it and the windsock and beacon would float in mid-air. This is the same call the
-  // Living Inspector makes, so the two always agree.
-  if (tiles && describeCivicWaterfrontBuilding('hospital', tiles, tx, ty, w, h, era, theme, designSeed) !== null) return null;
+  // A catalog look (a real-world hospital or one of the civic designs) has its own roof, so the three base layouts
+  // below do not describe it and the windsock and beacon would float in mid-air. This is the draw the renderer makes.
+  if (catalogLook({ st: 'hospital', tx, ty, w, h, era, level: tile.level ?? 1, district: 'mixed', theme, designSeed, tiles })) return null;
 
   const du = 2 * hu - 0.04;
   const dv = 2 * hv - 0.04;

@@ -3,8 +3,11 @@
  * (render/utilityOverlay.ts), the inspector row and the static markup in index.html. There is no DOM in the test
  * environment, so the panel's string renderer and tab logic are tested directly and the HTML is read from the file.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Tile, UtilityLedger } from '../types.ts';
+import { ModalsController } from '../ui/modals.ts';
+import { subwayCurveViewAction } from '../ui/subwayCurveView.ts';
+import { TOOL_DEFS } from '../sim/constants.ts';
 import {
   UTILITY_TABS,
   coverageOf,
@@ -258,5 +261,156 @@ describe('minimap and inspector', () => {
     expect(utilityInspectorInfo(pump, at)?.value).toContain('70% contaminated');
     expect(utilityInspectorInfo(pump, () => undefined)?.value).toContain('0% contaminated');
     expect(utilityInspectorInfo(tile({ structure: 'house' }), () => undefined)).toBeNull();
+  });
+});
+
+const readRepoFile = async (path: string): Promise<string> => {
+  const fsMod = (await import('node:fs' as string)) as { readFileSync(filePath: string, encoding: string): string };
+  return fsMod.readFileSync(`${decodeURIComponent(new URL('../../', import.meta.url).pathname)}${path}`, 'utf8');
+};
+
+/** Just enough of an element for ModalsController to wire itself up without a DOM. */
+class FakeEl {
+  innerHTML = '';
+  textContent = '';
+  value = '';
+  checked = false;
+  disabled = false;
+  hidden = false;
+  open = false;
+  dataset: Record<string, string> = {};
+  style = { setProperty: () => {} };
+  classList = { contains: () => false, toggle: () => {}, add: () => {}, remove: () => {} };
+  attrs = new Set<string>();
+  listeners: Record<string, ((e: unknown) => void)[]> = {};
+  addEventListener(type: string, fn: (e: unknown) => void): void {
+    (this.listeners[type] ??= []).push(fn);
+  }
+  setAttribute(name: string): void {
+    this.attrs.add(name);
+  }
+  hasAttribute(name: string): boolean {
+    return this.attrs.has(name);
+  }
+  getAttribute(): null {
+    return null;
+  }
+  removeAttribute(name: string): void {
+    this.attrs.delete(name);
+  }
+  getAnimations(): never[] {
+    return [];
+  }
+  appendChild<T>(child: T): T {
+    return child;
+  }
+  insertBefore<T>(child: T): T {
+    return child;
+  }
+  querySelector(): null {
+    return null;
+  }
+  querySelectorAll(): never[] {
+    return [];
+  }
+  closest(): null {
+    return null;
+  }
+  showModal(): void {
+    this.open = true;
+  }
+  close(): void {
+    this.open = false;
+  }
+}
+
+describe('landfill rows: Jump', () => {
+  it('each landfill row has a Jump button with its tile', () => {
+    const trash = renderUtilityPanelHtml('trash', LEDGER);
+    const table = trash.match(/<table class="util-table util-table-landfill">[\s\S]*?<\/table>/)?.[0] ?? '';
+    const bodyRows = table.match(/<tbody>[\s\S]*<\/tbody>/)?.[0].match(/<tr>[\s\S]*?<\/tr>/g) ?? [];
+    expect(bodyRows).toHaveLength(2);
+    for (const [i, l] of LEDGER.waste.landfills.entries()) {
+      const btn = bodyRows[i].match(/<button[^>]*>Jump<\/button>/)?.[0] ?? '';
+      expect(btn).toContain('type="button"');
+      expect(btn).toContain(`data-landfill-x="${l.x}"`);
+      expect(btn).toContain(`data-landfill-y="${l.y}"`);
+      expect(btn).toContain(`aria-label="Jump to the landfill at ${l.x}, ${l.y}"`);
+      expect(bodyRows[i].match(/<t[hd][\s>]/g)).toHaveLength(4);
+    }
+    expect((table.match(/<th scope="col"/g) ?? []).length).toBe(4);
+    // a row with no usable tile offers nothing to press
+    const odd = { waste: { landfills: [{ x: 3 }] } } as unknown as UtilityLedger;
+    expect(renderUtilityPanelHtml('trash', odd)).not.toContain('data-landfill-x');
+    expect(renderUtilityPanelHtml('trash', undefined)).toContain('colspan="4"');
+  });
+
+  it('Jump closes the report and flies there', async () => {
+    class FakeDialog extends FakeEl {}
+    const els = new Map<string, FakeEl>();
+    const report = new FakeDialog();
+    els.set('utilities-dialog', report);
+    const get = (id: string) => els.get(id) ?? els.set(id, new FakeEl()).get(id)!;
+    vi.stubGlobal('HTMLDialogElement', FakeDialog);
+    vi.stubGlobal('window', {});
+    vi.stubGlobal('document', {
+      getElementById: get,
+      createElement: () => new FakeEl(),
+      querySelector: () => null,
+      querySelectorAll: () => [],
+    });
+    try {
+      const flown: { x: number; y: number; reportOpen: boolean }[] = [];
+      new ModalsController({
+        getState: () => ({ getChosenCiv: () => ({ utilityLedger: LEDGER }) }) as never,
+        replaceState: () => {},
+        focusTile: (c) => flown.push({ ...c, reportOpen: report.open }),
+        onStateMutated: () => {},
+        saveToLocalStorage: () => true,
+        loadFromLocalStorage: () => true,
+      });
+      report.showModal();
+      // press the button the report actually renders
+      const html = renderUtilityPanelHtml('trash', LEDGER);
+      const dataset = {
+        landfillX: /data-landfill-x="(\d+)"/.exec(html)![1],
+        landfillY: /data-landfill-y="(\d+)"/.exec(html)![1],
+      };
+      const target = { closest: (sel: string) => (sel.includes('data-landfill-x') ? { dataset } : null) };
+      for (const fn of report.listeners.click ?? []) fn({ target });
+      await new Promise((r) => setTimeout(r, 0));
+      expect(report.open).toBe(false);
+      expect(flown).toEqual([{ x: 10, y: 12, reportOpen: false }]);
+      // a click elsewhere in the report does nothing
+      report.showModal();
+      for (const fn of report.listeners.click ?? []) fn({ target: new FakeEl() });
+      await new Promise((r) => setTimeout(r, 0));
+      expect(report.open).toBe(true);
+      expect(flown).toHaveLength(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe('X-Ray bar: Water Pipe', () => {
+  it('the X-Ray bar offers Water Pipe and marks it when armed', async () => {
+    const html = await readRepoFile('index.html');
+    const bar = html.match(/<dialog id="underground-bar"[\s\S]*?<\/dialog>/)?.[0] ?? '';
+    const btn = bar.match(/<button[^>]*id="btn-ug-water-pipe"[^>]*>[^<]*<\/button>/)?.[0] ?? '';
+    expect(btn).toContain('type="button"');
+    expect(btn).toContain('aria-pressed="false"');
+    expect(btn).toContain('ug-tool-btn');
+    expect(btn).toContain('Water Pipe</button>');
+    expect(TOOL_DEFS.civ_aqueduct).toBeDefined();
+
+    const main = await readRepoFile('src/main.ts');
+    const sync = main.match(/function syncUndergroundBarUI\(\)[\s\S]*?\n}/)?.[0] ?? '';
+    expect(sync).toMatch(/btn-ug-water-pipe[\s\S]*?aria-pressed', String\(activeTool === 'civ_aqueduct'\)/);
+    expect(main).toMatch(/getElementById\('btn-ug-water-pipe'\)\?\.addEventListener\('click'[\s\S]{0,400}?selectTool\('civ_aqueduct'\)/);
+
+    // arming it must not drop the player out of an X-Ray view that opened itself for the subway tool
+    expect(subwayCurveViewAction('civ_aqueduct', false, 'underground', true)).toBeNull();
+    expect(subwayCurveViewAction('civ_aqueduct', false, 'surface', false)).toBeNull();
   });
 });

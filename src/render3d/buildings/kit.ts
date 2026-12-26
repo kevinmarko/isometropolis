@@ -11,7 +11,7 @@ import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
 import { GeoBatch, RGB, V3, rgb, shade, mix } from '../geoKit.ts';
 import { FLOOR_H, ELEV_UNIT, WATER_Y, hash01, isWaterTile } from '../coords3d.ts';
 import { emitBroadleafTree, emitConifer, emitFarBroadleaf, emitFarConifer, seasonalLeafCol } from '../vegetation3d.ts';
-import type { WorldState } from '../../sim/engine.ts';
+import type { ChunkWorldView } from '../chunkTypes.ts';
 import type { VisualDistrict } from './districtStyle.ts';
 import { smokeTag } from '../smoke.ts';
 import { AVIATION_BEACON_EMIS } from '../materials3d.ts';
@@ -525,8 +525,10 @@ export interface Lot {
   era: number;
   /** Deterministic per-lot random. */
   r: (salt: number) => number;
+  /** Set only while a hand-made picker chooses for a lot the catalog draw left over (see `scatteredLattice`). */
+  lat?: readonly [number, number];
   tiles: Tile[][];
-  state: WorldState;
+  state: ChunkWorldView;
   mesh?: TerrainMeshCache;
   /** Local directions (0=+v front, 1=+u right, 2=-v back, 3=-u left) that face water. */
   waterSides: boolean[];

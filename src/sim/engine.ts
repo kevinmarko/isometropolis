@@ -1,4 +1,128 @@
-import { MAX_DESIGN_SEED, isValidDesignSeed } from './designSeed.ts';
+import {
+  PACKED_TILE_BYTES,
+  PACKED_RESOURCE_BYTE,
+  PACKED_RESOURCE_SHIFT,
+  cloneCurveTileGeom,
+} from './world/packedTiles.ts';
+import {
+  createCityHistoryLog,
+  recordHistoryMarker,
+  recordHistorySample,
+  type CityHistoryLog,
+} from './history.ts';
+import {
+  commissionDistrictUpgrade as commissionDistrictUpgradeInWorld,
+  sendForeignAid as sendForeignAidInWorld,
+} from './sinks/treasurySinks.ts';
+import {
+  abandonCityArc as abandonCityArcInWorld,
+  createDefaultCityArcsStore,
+  startCityArc as startCityArcInWorld,
+  type CityArcId,
+  type CityArcsStore,
+} from './arcs/index.ts';
+import {
+  contributeJointProject as contributeJointProjectInWorld,
+  proposeJointProject as proposeJointProjectInWorld,
+  repairJointProject as repairJointProjectInWorld,
+  sabotageJointProject as sabotageJointProjectInWorld,
+  syncJointProjectsForRelationChange,
+  type JointProject,
+  type JointProjectActionResult,
+  type JointProjectType,
+} from './diplomacy/jointProjects.ts';
+import type { DistrictCommissionId, ForeignAidTier } from '../types.ts';
+import {
+  applyWorldSnapshotBody,
+  buildWorldSnapshot,
+  deserializeWorld,
+  serializeWorld,
+} from './world/serialization.ts';
+import {
+  applyHydroImpoundment,
+  canPlaceHydroDamAt,
+  drainHydroReservoir,
+  recomputeAllHydroReservoirs,
+  resolveHydroDamRot,
+} from './hydro.ts';
+export { PACKED_TILE_BYTES, PACKED_RESOURCE_BYTE, PACKED_RESOURCE_SHIFT };
+import {
+  lobbyFactionInWorld,
+  resolveCivicDilemmaInWorld,
+  selectDeityAspectInWorld,
+  triggerStreetFestivalInWorld,
+} from './world/civicActions.ts';
+import {
+  evaluateVictoriesInWorld,
+  executeDiplomacyActionInWorld,
+  rebuildTradeRoutesInWorld,
+} from './world/diplomacyAndTrade.ts';
+import {
+  applyCustomCoasterDesignInWorld,
+  applyThemeParkMiniGameDesignInWorld,
+  autoBuildThemeParkBlueprintInWorld,
+  buildCustomCoasterAtInWorld,
+  buildThemeParkBlueprintAtInWorld,
+  customCoasterQuoteInWorld,
+  validateCustomCoasterPlacementInWorld,
+  validateThemeParkBlueprintPlacementInWorld,
+} from './world/themeParkBuilder.ts';
+import {
+  aerialCabinCostInWorld,
+  createTransitLineInWorld,
+  cycleTransitLineScheduleInWorld,
+  deleteAerialLineInWorld,
+  deleteTransitLineInWorld,
+  previewTransitLineRouteInWorld,
+  setTollFeeInWorld,
+  updateAerialLineInWorld,
+  updateTransitLineInWorld,
+  upgradeAerialLineCapacityInWorld,
+  upgradeCorridorCapacityInWorld,
+  upgradeCorridorSegmentInWorld,
+  upgradeServiceBuildingInWorld,
+  upgradeTransitBuildingInWorld,
+  upgradeTransitLineCapacityInWorld,
+} from './world/transitLines.ts';
+import {
+  applyAerialLineInWorld,
+  applyBikeLaneInWorld,
+  applyBridgeChoiceInWorld,
+  applyCorridorInnerInWorld,
+  applyCorridorPlanInWorld,
+  applyElRailInWorld,
+  applyExplicitTunnelInWorld,
+  applyHsrInWorld,
+  applyParkCapInWorld,
+  applySunkenHighwayInWorld,
+  applyTunnelBoreInWorld,
+  canAutoInterchangeAtInWorld,
+  corridorMakesOverpass,
+  gradeSeparateExpresswaysInWorld,
+  noteJunctionsOutcome,
+  type CorridorApplyHost,
+} from './world/corridorApply.ts';
+import {
+  FAITH_CAP_BASE,
+  FAITH_CAP_MAX,
+  FAITH_OVERFLOW_MAX,
+  computeMaxFaith,
+  computeMaxFaithBreakdown,
+  grantFaithWithOverflowOnContext,
+  type FaithGrantResult,
+  type MaxFaithBreakdown,
+} from './milestones.ts';
+export {
+  FAITH_CAP_BASE,
+  FAITH_CAP_MAX,
+  FAITH_OVERFLOW_MAX,
+  computeMaxFaith,
+  computeMaxFaithBreakdown,
+  type FaithGrantResult,
+  type MaxFaithBreakdown,
+};
+import { runWorldTickSteps } from './world/worldTick.ts';
+import { MAX_DESIGN_SEED, savedDesignSeed } from './designSeed.ts';
 import {
   inferFootbridgeCrossingRot,
   isCanalOrWaterEdge,
@@ -11,18 +135,13 @@ import {
   wasteCollectionRadius,
   type LandfillFootprint,
 } from './utilities/waste.ts';
-import { stepRivalNews, type RivalNewsState } from './rivalNews.ts';
-import { MILESTONES, stepMilestonesTick } from './milestones.ts';
-import { captureTimelapseFrame, pushTimelapseFrame, sanitizeTimelapseFrames } from './timelapse.ts';
+import { type RivalNewsState } from './rivalNews.ts';
+import { captureTimelapseFrame, pushTimelapseFrame } from './timelapse.ts';
 import {
-  applyCampaignPlankChoice,
   applyMandatePerkChoice,
-  evaluateElectionCampaignDilemma,
   evaluateMayorApproval,
   executeConfidenceVoteWithConcession,
-  getMayorMandateModifiers,
   MANDATE_PERK_DEFS,
-  normalizeElectionBreakdown,
   stepMayorElectionAtPaceYear,
 } from './mayor.ts';
 import {
@@ -31,46 +150,27 @@ import {
   consecrateCemeteryOnTile,
   toggleCemeteryTransferOnTile,
 } from './deathcare.ts';
-import { CLIMATE_PACE_VERSION, restoredSeaLevelCm, stepSeaLevelTick } from './seaLevel.ts';
+import { stepSeaLevelTick } from './seaLevel.ts';
 import { generateCitizenFeed } from './citizenFeed.ts';
 import type { AdaptiveReuseChoice, CanalStyle, MilestoneNotice, PlazaStyle } from '../types.ts';
 import {
-  SERVICE_MAX_LEVEL,
   type TransitCorridorKind,
-  corridorUpgradeCost,
   countsTowardHousing,
   isCapacityService,
-  isUpgradeableCampusBuilding,
-  isUpgradeableSocialFacility,
-  isUpgradeableTransitBuilding,
-  isUpgradeableWasteFacility,
   serviceCapacityOf,
-  roadUpgradeCost,
-  CORRIDOR_SEGMENT_MAX_TILES,
-  serviceLevel,
-  serviceUpgradeCost,
   tileHousingCapacity,
-  transitBuildingUpgradeCost,
 } from './serviceCapacity.ts';
 import {
-  cloneDemographicsReport,
-  cloneMigrationReport,
-  cloneWorkforceTiers,
-  createDefaultDemographics,
-  createDefaultMigration,
-  createDefaultWorkforce,
   getCivActiveWorkforce,
   syncCivCohortsToPopulation,
 } from './workforce.ts';
 import {
   autoCurateArtifactsInWorld,
-  cloneCurationState,
-  cloneTourismReport,
-  createDefaultCurationState,
-  createDefaultTourismReport,
-  excavateRuinsTile,
+  RUIN_LOSS_WARNING,
+  destroyUnexploredRuin,
   fundRuinsDigOnTile,
   isCuratableLandmark,
+  isUnexploredRuin,
   maybeDiscoverTunnelArtifact,
   preserveArchaeologicalParkOnTile,
   slotArtifactInWorld,
@@ -78,11 +178,10 @@ import {
   unslotArtifactInWorld,
   unslotArtifactsAtAnchor,
 } from './tourism.ts';
-import { acceptPeaceOffer, refusePeaceOffer, stepPeaceOffer } from './peaceOffers.ts';
+import { acceptPeaceOffer, refusePeaceOffer } from './peaceOffers.ts';
 // [feat-war-economy]
 import { invalidateChokepoints, invalidateChokepointTile } from './war/chokepoints.ts';
-import { normalizeCityBills } from './runningCosts.ts';
-import { normalizeWarEconomy, stepWarEconomyTick } from './war/warEconomyTick.ts';
+import { createCityMarket } from './cityMarket.ts';
 // [/feat-war-economy]
 import { getAiCampaignInfo } from './aiRivalry.ts';
 import { generateOracleReports } from './advisors.ts';
@@ -91,42 +190,29 @@ import {
   computeCityAttractiveness,
   computeEconomyBreakdown,
   recalculateTerritories,
-  stepCivilizationsTickSteps,
 } from './civAi.ts';
 import { initialConstructionProgress } from './construction.ts';
 import {
-  compileMiniParkBlueprint,
-  decodeMiniParkGrid,
   type CompiledParkBlueprint,
 } from './themeParkMinigame.ts';
-import { normalizeCustomCoasterDesign } from '../render3d/buildings/ridePaths.ts';
 import {
   CitySystemsReport,
   ORDINANCE_DEFS,
-  cleanupRedundantRoadBlobs,
   connectSiteToRoadNetwork,
   createDefaultOrdinances,
   evaluateCitySystems,
-  findShortestGridPath,
   getLatestCitySystemsReport,
   jobsProvidedBy,
-  linkDisconnectedRoadIslands,
   propagateRoadConnectedIncremental,
   stampPlayerCleared,
   isTramStopTile,
   requiresRoadConnection,
   wouldCreateRoad2x2,
-  resetRoadLoadSmoothing,
 } from './citySystems.ts';
 import {
   BRIDGE_KIND_DEFS,
-  DEITY_ASPECT_DEFS,
-  DEPARTMENT_BUDGET_DEFS,
   ERA_DEFS,
-  clampEra,
-  ERA_SCHEMA_REVISION,
   LANDFILL_MAX_LOT_DIM,
-  migrateLegacyEra,
   MAX_ERA,
   MAX_UPGRADE_LEVEL,
   MEGA_WONDER_DEFS,
@@ -134,12 +220,9 @@ import {
   MUSTER_ROLE_DEFS,
   ROAD_STYLE_DEFS,
   PARK_CAP_STYLE_DEFS,
-  PARK_STYLE_DEFS,
-  PLAZA_STYLE_DEFS,
   STRUCTURE_DEFS,
   THEME_PARK_STRUCTURES,
   TOOL_DEFS,
-  WAR_RELIC_ORDER,
   canMergeMultiTileBuilding,
   createDefaultBudget,
   createInitialWarRelics,
@@ -155,7 +238,6 @@ import {
   ZONE_REDEVELOPABLE_STRUCTURES,
   isCombatUnitRole,
   isMegaWonder,
-  isMultiTile,
   isMultiTile2x1Base,
   isMultiTile2x2,
   isMultiTilePrimary,
@@ -164,7 +246,6 @@ import {
   isSizableDecreeTool,
   isSizableLandfillTool,
   isWaterPipeEra,
-  isGroundExpressway,
   isHighwayTile,
   isHsrDeck,
   eraWeight,
@@ -172,12 +253,7 @@ import {
 } from './constants.ts';
 import {
   bridgeKindProblem,
-  corridorTileCost,
-  isBridgeStructure,
-  isOpenWaterTile,
   planCorridorDrag,
-  planSubwayDrag,
-  stampSubwayTunnelTile,
   stepToCardinalDir8,
   inferBridgeAxisDir,
   tunnelPortalOutDir,
@@ -186,60 +262,40 @@ import {
 import { isNavigableWater } from './maritime.ts';
 import { needsWaterIntake, touchesIntakeWater } from './utilities/common.ts';
 import { canPlaceCleanTech } from './cleanTech/rules.ts';
-import { removeSkybridgesAt, skybridgeLinks, tickSkybridges } from './cleanTech/skybridge.ts';
-import { tickEcoArcologies } from './cleanTech/ecoArcology.ts';
-import { convertToReuse, isReuseTarget, playerReuseCheck, reuseLotCoords, tickAdaptiveReuse } from './cleanTech/adaptiveReuse.ts';
+import { removeSkybridgesAt, skybridgeLinks } from './cleanTech/skybridge.ts';
+import { convertToReuse, isReuseTarget, playerReuseCheck, reuseLotCoords } from './cleanTech/adaptiveReuse.ts';
 import {
-  DEITY_SWITCH_COOLDOWN_TICKS,
-  DEITY_SWITCH_FAITH_COST,
-  STREET_FESTIVAL_COOLDOWN_TICKS,
-  STREET_FESTIVAL_DURATION_TICKS,
-  STREET_FESTIVAL_FAITH_COST,
-  canTriggerStreetFestival,
-  computeStreetFestivalBonuses,
   evaluateDeityPerkTier,
-  getDeityModifiers,
   getMegaWonderUnlockStatus,
   miracleFaithCost,
+  miracleCooldownMessage,
+  miracleCooldownTicks,
+  miracleRechargeRemaining,
 } from './pantheon.ts';
 import { getToolMinEra } from './smartTools.ts';
-import {
-  evaluateMilestoneDilemma,
-  evaluateNeighborContracts,
-  scanBorderConnections,
-} from './regional.ts';
 import {
   canStampElevatedDeckTile,
   elRailInHighwayPath,
   isHighwayOverpass,
   chooseRampConnectDir,
   partnerOffsetFor,
-  reaimRampsBeside,
-  stampElevatedHighwayPair,
-  stampInterchange,
   twinRampSite,
 } from './highwayBuild.ts';
-import { findExpresswayJunctions, junctionOrigins, stemLocalSide } from './highwayJunctions.ts';
 import { forecastExpresswayJunctions, junctionLabelSuffix } from './highwayJunctionPreview.ts';
 import {
   TacticalOrderSummary,
-  annexVassal,
   clearSquadTacticalOrder,
-  evaluateNavalBlockades,
   findCombatUnitNearPoint,
   findCombatUnitsInTileRect,
   getActiveInvasion,
   getActiveRelicModifiers,
   issueSquadTacticalOrder,
-  stepInvasionsTick,
-  stepVassalTributeTick,
-  subjugateVassal,
   toggleWarRelicEquipped,
   triggerInvasionEvent,
   triggerTrialInvasion,
   type TrialInvasionResult,
 } from './warfare.ts';
-import { getFreshStructureCensus, type StructureCensus } from './structureCensus.ts';
+import { type StructureCensus } from './structureCensus.ts';
 import {
   WARFARE_PACING_DEFS,
   WARFARE_PACING_ORDER,
@@ -257,96 +313,53 @@ import {
 // [feat-district-identity]
 import { cleanDistrictName, districtSpecBlocker } from './districtIdentity.ts';
 // [/feat-district-identity]
-import { acceptBusinessDeal, cancelBusinessDeal, generateAdvisorPetition } from './deals.ts';
+import { acceptBusinessDeal, cancelBusinessDeal } from './deals.ts';
 import {
-  ALLIANCE_TRUST_REQ,
-  COMPACT_TRUST_REQ,
-  CULTURAL_ENVOY_FAITH_COST,
-  SISTER_CITY_COMPACT_GOLD_COST,
-  adjustBilateralTrust,
   boostActiveRegionalBid,
-  cloneDiplomacyStandings,
   computeRegionalCompetition,
-  getBilateralTradeMultiplier,
-  getStandingWith,
-  isSanctionActiveBetween,
-  SANCTION_TRADE_ROUTE_MULT,
-  stepDiplomacyAndCompetitionTick,
   toggleCarbonTariffBetween,
   toggleClimateAccordBetween,
   togglePlayerTradeEmbargo,
   launchTourismRivalryCampaign,
 } from './diplomacy.ts';
 import {
-  cloneCivicSpectacle,
   investCivicSpectacle,
   launchCivicSpectacle,
-  sanitizeCivicSpectacle,
-  sanitizeCompletedCivicSpectacles,
-  stepCivicSpectacleTick,
 } from './worldsFairGames.ts';
 import {
-  FACTION_DEFS,
-  applyCouncilCrisisResolution,
-  isDilemmaChoiceAffordable,
-  applyFactionDeltas,
-  cloneFactionsRecord,
-  LOBBY_COOLDOWN_TICKS,
   createInitialFactions,
-  createLobbyCharterBuff,
-  evaluateCivilizationFactions,
-  evaluateReactiveCouncilCrisis,
-  getCharterBuffModifiers,
-  getFactionYieldModifiers,
-  tickActiveCharterBuffs,
-  upsertCharterBuff,
 } from './factions.ts';
 import { generateCityHeadlines } from './newsTicker.ts';
 import {
-  computeCreditRating,
   getTotalBondDebt,
   issueBond,
   payoffBond,
   refinanceBond,
-  tickBondsForCiv,
 } from './finance.ts';
 import {
   applyFlatTaxRate,
-  cloneMacroCycle,
   createInitialMacroCycle,
   depositReserveFund,
   normalizeTaxPolicy,
-  stepMacroEconomyTick,
-  stepReserveFundTick,
   syncEffectiveTaxRate,
   withdrawReserveFund,
 } from './macroFinance.ts';
 import {
-  cloneNeighborhoodReport,
   triggerDistrictRenewalGrant,
 } from './neighborhoods.ts';
 import {
   EMERGENCY_MODE_DEFS,
-  cloneHazardReport,
   isValidEmergencyResponseMode,
-  normalizeContagionCounter,
 } from './disasters.ts';
 import {
-  cloneColonyCharters,
-  evaluateColonyChartersTick,
   executeEnvoyMission,
   listManageableColonies,
   setColonyCharter,
   toggleTradeSanction,
 } from './envoysAndCharters.ts';
 import { SCENARIO_DEFS, evaluateScenarioProgress, initScenarioOnWorld } from './scenarios.ts';
-import { evaluateOrdinanceDilemma } from './councilOrdinances.ts';
-import { isCouncilBusy } from './councilQueue.ts';
 import {
-  answerClimateOffer,
   climateAccordRefusal,
-  climateOfferBlock,
-  stepClimateDiplomacyTick,
   withdrawStaleClimateOffers,
 } from './climateDiplomacy.ts';
 import {
@@ -354,7 +367,6 @@ import {
   terraformKeepReason,
   castDivinePower,
   computeAreaDisc,
-  stepElementsTick,
   stepMiracleHighlightsRealtime,
   stepWeatherRealtime,
 } from './elements.ts';
@@ -376,7 +388,6 @@ import {
   strokeCentres,
 } from './terraformBrushes.ts';
 // [/feat-worldgen-terraform]
-import { withCanonicalTileShape } from './tileShape.ts';
 import {
   applyEditPatch,
   captureForEdit,
@@ -396,7 +407,7 @@ interface HistoryEntry {
   draftAfter?: DraftPlan;
 }
 import { noteUnitSpawned, stepUnitsRealtime } from './units.ts';
-import { resetIncidentRuntime, stepIncidentsRealtime, stepIncidentsTick } from './incidents.ts';
+import { resetIncidentRuntime, stepIncidentsRealtime } from './incidents.ts';
 import { AIRPORT_OVERLAP_REASON, airportPieceOverlap } from './aviation.ts'; // [review-fix]
 import { SEAPORT_OVERLAP_REASON, seaportPieceOverlap } from './seaport.ts';
 // [feat-living-waterfronts]
@@ -411,15 +422,13 @@ import {
 } from './roadStamps.ts';
 // [feat-budget-emergency]
 import { standDownCivicHazards } from './incidents.ts';
-import { cloneServiceFunding, createDefaultServiceFunding, normalizeFundingPct, normalizeServiceFunding } from './budget.ts';
-import { type BudgetProjection, computeBudgetProjection, stepBudgetTick } from './budgetSystem.ts';
+import { createDefaultServiceFunding, normalizeFundingPct } from './budget.ts';
+import { type BudgetProjection, computeBudgetProjection } from './budgetSystem.ts';
 import { issueMegaprojectBond } from './finance.ts';
 import type { MandatePerkId, MegaprojectBondProjectId, ResourceTradePolicy, ServiceFundingId } from '../types.ts';
 // [/feat-budget-emergency]
-import { applySpectacleRefunds, normalizeSpectacleHostedTick, pendingSpectacleRefunds, tickSpectacleAfterglows } from './spectacles.ts';
-import { HOLIDAY_MIN_GAP_TICKS, resetEventsRuntime, stepEventsRealtime, stepEventsTick, triggerCityCelebration } from './events.ts';
-import { stepHappinessTick } from './happiness.ts';
-import { aiAcceptsPeaceOffer, cloneAiRivalryState, endAiWarsOnPlayer } from './aiRivalry.ts';
+import { HOLIDAY_MIN_GAP_TICKS, resetEventsRuntime, stepEventsRealtime, triggerCityCelebration } from './events.ts';
+import { aiAcceptsPeaceOffer, endAiWarsOnPlayer } from './aiRivalry.ts';
 import { CRISIS_KINDS, createDefaultCrisisSettings, isCrisisEnabled, normalizeCrisisSettings } from './crisisSettings.ts';
 import {
   CALENDAR_DEFAULTS,
@@ -442,34 +451,23 @@ import {
 import { isSnowyWinter, winterYearAt } from './seasons.ts';
 import {
   CONGESTION_TIER_DEFS,
-  MAX_TRANSIT_CAPACITY_LEVEL,
-  MAX_TRANSIT_FLEET,
-  TRANSIT_SCHEDULE_ORDER,
-  transitLineUpgradeCost,
 } from './transitEconomics.ts';
 import { GRID_PRIORITY_DEFS, isValidGridPriorityMode } from './gridCrises.ts';
 import {
-  isElRailRaisedEnd,
   isElRailRamp,
   isPlayerElRail,
   syncElRailRamps,
   touchesElRail,
   type ElRailRampSyncSource,
 } from './elRailRamps.ts';
-import { type RailLevel, findRailRoute, isBranchUnderElRail } from './railRouting.ts';
 import {
   EL_RAIL_INLINE_STOPS,
-  PASSES_OVER as EL_RAIL_PASSES_OVER,
   VIADUCT_BLOCK_REASON,
   isElevatedDeckOverhead,
   isViaductOverhead,
   planElRailDrag,
-  stampElRailDeckTile,
   viaductBlocks,
 } from './elRailPlacement.ts';
-
-/** Gold for one aerial cabin above the most ever paid for on its line. */
-const AERIAL_CABIN_GOLD = 12;
 
 /** Infrastructure and key transport/extractor structures that drag-zoning leaves standing rather than paving over. */
 const ZONE_PROTECTED_INFRASTRUCTURE: ReadonlySet<StructureType> = new Set<StructureType>([
@@ -523,9 +521,6 @@ const ZONE_PROTECTED_INFRASTRUCTURE: ReadonlySet<StructureType> = new Set<Struct
   'oil_derrick',
 ]);
 import {
-  AERIAL_COLORS,
-  AERIAL_MODE_SPECS,
-  stampAerialStationTile,
   traceAerialChord,
   validateAerialLineDrag,
 } from './aerialTransit.ts';
@@ -536,7 +531,6 @@ import {
 } from './sunkenAndTunnels.ts';
 import {
   planHsrDrag,
-  stampHsrDeckTile,
 } from './hsrPlacement.ts';
 import { canPaintBikeLane } from './microMobility.ts';
 import { canBuildOver } from './placementRules.ts';
@@ -555,23 +549,14 @@ import {
   isOilField,
   isReservedDeposit,
 } from './mineSites.ts';
-import { FISH_TILE_FULL } from './fishing.ts';
-import { countNonWildlifeUnits } from './hunting.ts';
-import { stepFishAndGameTick } from './foodSources.ts';
-import { hasRefinedFuelSupply } from './businessEcosystem.ts';
 import {
   chooseDisasterResponse as chooseTelegraphedDisasterResponse,
-  cloneTelegraphedDisaster,
-  sanitizeTelegraphedDisaster,
   startTelegraphedDisaster as triggerTelegraphedDisaster,
 } from './telegraphedDisasters.ts';
 import {
-  cloneRegionalMegaproject,
   contributeToRegionalMegaproject as fundRegionalMegaproject,
   launchRegionalMegaproject as startRegionalMegaproject,
   pruneInvalidJointPacts,
-  sanitizeCompletedMegaprojects,
-  sanitizeRegionalMegaproject,
   toggleJointMegaprojectPact as switchJointMegaprojectPact,
 } from './regionalMegaprojects.ts';
 import {
@@ -580,11 +565,9 @@ import {
   createEmptyDraftPlan,
   mergeDraftPlanAfterRedo,
   mergeDraftPlanAfterUndo,
-  sanitizeDraftPlan,
   type DraftCommitResult,
 } from './draftPlan.ts';
 import { resolveBuildingPlacementRot, usesAutoAlignmentRot } from './stationAlignment.ts';
-import { CASINO_THEMES } from './nightlife.ts';
 import {
   type CityIncident,
   type CityEvent,
@@ -629,7 +612,6 @@ import {
   DistrictArchTheme,
   DistrictPolicies,
   DistrictSpecialization,
-  ElevationLevel,
   EraId,
   FactionId,
   GridPriorityMode,
@@ -639,7 +621,6 @@ import {
   InvasionEvent,
   InvasionKind,
   MAP_SIZE,
-  LEGACY_MAX_MAP_SIZE,
   MapGenOptions,
   MapPreset,
   MilitaryStance,
@@ -650,7 +631,6 @@ import {
   NewsHeadline,
   OracleReport,
   RelationState,
-  ResourceNode,
   RoadAutoZoneChoice,
   ParkCapStyle,
   ParkStyle,
@@ -661,7 +641,6 @@ import {
   Season,
   SimulatedOdFlow,
   StructureType,
-  TerrainType,
   CustomCoasterDesign,
   ThemeParkMiniGameData,
   Tile,
@@ -674,7 +653,6 @@ import {
   TransitScheduleMode,
   UnitAgent,
   UnitRole,
-  UtilityShortage,
   VictoryProgress,
   VictoryRecord,
   ToolApplyOptions,
@@ -694,373 +672,8 @@ import {
   getRailCurveGeom,
 } from '../types.ts';
 
-/**
- * [feat-resource-deposits-fish-game] The fish-and-game civ fields are transient (sim/foodSources.ts). serialize (the save
- * file), toSnapshot (undo) and restoreFromSnapshot (every load) all copy civs with a spread, which would carry them, so
- * all three overwrite them with undefined: JSON.stringify then leaves them out of the save, and a load restarts them.
- */
-const TRANSIENT_FISH_AND_GAME_FIELDS = {
-  fishLandedFood: undefined,
-  fishingRate: undefined,
-  gameTakenFood: undefined,
-  huntingRate: undefined,
-  roomMadeTick: undefined,
-  tourismTileMetrics: undefined,
-} as const;
-
-function cloneCurveTileGeom(g: CurveTileGeom): CurveTileGeom {
-  const num = (v: unknown, fb: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : fb);
-  const pair = (p: unknown, fx: number, fz: number): [number, number] =>
-    Array.isArray(p) && p.length >= 2 ? [num(p[0], fx), num(p[1], fz)] : [fx, fz];
-  return {
-    inPt: pair(g.inPt, 0, 0.5),
-    ctrlPt: pair(g.ctrlPt, 0.5, 0.5),
-    outPt: pair(g.outPt, 1, 0.5),
-    tIn: pair(g.tIn, 1, 0),
-    tOut: pair(g.tOut, 1, 0),
-    tangent: pair(g.tangent, 1, 0),
-    curvature: num(g.curvature, 0),
-    t0: num(g.t0, 0),
-    t1: num(g.t1, 1),
-    ...(g.s0 !== undefined ? { s0: num(g.s0, 0) } : {}),
-    ...(g.seq !== undefined ? { seq: Math.round(num(g.seq, 0)) } : {}),
-  };
-}
-
-const PACKED_TERRAINS: readonly TerrainType[] = [
-  'deep_water',
-  'water',
-  'sand',
-  'grass',
-  'fertile',
-  'forest',
-  'hill',
-  'mountain',
-  'lava',
-  'scorched',
-];
-
-const PACKED_RESOURCES: readonly ResourceNode[] = [
-  'none',
-  'berries',
-  'timber',
-  'stone',
-  'gold_ore',
-  'coal',
-  'oil', // [feat-resource-deposits-oil] (appended; never reorder)
-  'fish', // [feat-resource-deposits-fish-game] (appended; never reorder)
-];
-
-/** Bytes per tile in the compact save (`packedTiles`). */
-export const PACKED_TILE_BYTES = 11;
-/** Byte of a packed tile that holds the look variant (low nibble) and the deposit slot of `PACKED_RESOURCES` (high nibble). */
-export const PACKED_RESOURCE_BYTE = 4;
-/** Shift that brings the deposit slot down from the high nibble of `PACKED_RESOURCE_BYTE`. */
-export const PACKED_RESOURCE_SHIFT = 4;
-
-const PACKED_ZONES: readonly ZoneCategory[] = [
-  'none',
-  'residential',
-  'commercial',
-  'industrial',
-];
-
-const PACKED_ROAD_STYLES: readonly RoadStyle[] = [
-  'street',
-  'dirt',
-  'cobble',
-  'one_way',
-  'tree_avenue',
-  'bike_green',
-  'bus_tram',
-  'avenue_4lane',
-  'highway',
-  'highway_elevated',
-];
-
-const PACKED_MISSING_UTILS: readonly UtilityShortage[] = [
-  'none',
-  'road',
-  'water',
-  'power',
-  'job',
-];
-
-const PACKED_STRUCTURES: readonly StructureType[] = [
-  'none',
-  'road',
-  'bridge',
-  'town_hall',
-  'house',
-  'townhouse',
-  'villa',
-  'apartment',
-  'farm',
-  'lumber_camp',
-  'mine',
-  'workshop',
-  'warehouse',
-  'factory',
-  'shrine',
-  'market',
-  'tavern',
-  'bank',
-  'emporium',
-  'dock',
-  'barracks',
-  'watchtower',
-  'citadel',
-  'sea_fort',
-  'wonder',
-  'ruins',
-  'wall',
-  'gate',
-  'aqueduct',
-  'granary',
-  'hospital',
-  'academy',
-  'forge',
-  'amphitheater',
-  'mage_tower',
-  'airdock',
-  'park',
-  'power_plant',
-  'transit_depot',
-  'metro_station',
-  'fire_station',
-  'police_station',
-  'recycling_center',
-  'school',
-  'university',
-  'office_tower',
-  'quay',
-  'pedestrian_street',
-  'stadium',
-  'opera_house',
-  'botanical_dome',
-  'rail_track',
-  'rail_bridge',
-  'train_station',
-  'mayors_manor',
-  'grand_central',
-  'stock_exchange',
-  'spaceport',
-  'ferry_terminal',
-  'cargo_seaport',
-  'canal',
-  'drawbridge',
-  'solar_colossus',
-  'poseidon_harbor',
-  'titan_foundry',
-  'world_tree_sanctum',
-  'parking_garage',
-  'freight_depot',
-  'transit_portal',
-  'roundabout',
-  'toll_booth',
-  'highway_ramp',
-  'highway_interchange',
-  'substation',
-  // Appended (never reorder: indices are the packed save format)
-  'courthouse',
-  'post_office',
-  'museum',
-  'lighthouse',
-  'cathedral',
-  'observation_tower',
-  'service_plaza',  // Utilities overhaul (appended; never reorder)
-  'gas_plant',
-  'wind_turbine',
-  'solar_farm',
-  'nuclear_plant',
-  'water_well',
-  'water_pump',
-  'water_tower',
-  'water_treatment',
-  'sewage_outfall',
-  'sewage_plant',
-  'landfill',
-  'incinerator',
-  'compost_yard',
-  'plasma_gasifier',
-  'library',
-  'campus_dorm',
-  'science_hall',
-  'campus_quad',
-  'campus_field',
-  // Nightlife districts (appended; never reorder)
-  'jazz_club',
-  'izakaya_alley',
-  'rooftop_bar',
-  'karaoke_tower',
-  'nightclub',
-  'cabaret_theater',
-  'night_market',
-  'neon_casino',
-  'pool_hall',
-  'card_room',
-  // Venue buildings (appended; never reorder)
-  'arena',
-  'art_museum',
-  'natural_history_museum',
-  // College campus expansion (appended; never reorder)
-  'student_union',
-  'lecture_hall',
-  'campus_chapel',
-  // Diverse businesses (appended; never reorder)
-  'bistro',
-  'grocer',
-  'taproom',
-  'cocktail_bar',
-  'boutique_arcade',
-  'department_store',
-  'food_plant',
-  'brewery',
-  'furniture_mill',
-  'textile_plant',
-  'electronics_plant',
-  // Parks, resorts, zoo & modular theme park structures (appended; never reorder)
-  'campsite',
-  'beach_resort',
-  'zoo',
-  'theme_park_gate',
-  'roller_coaster',
-  'ferris_wheel',
-  'water_park',
-  'theme_plaza',
-  // Commercial & industrial park companies, factories & fulfillment hubs (appended; never reorder)
-  'business_park',
-  'showroom',
-  'data_center',
-  'logistics_hub',
-  'pharma_lab',
-  'auto_plant',
-  // Tourism transport, gateways & hospitality (appended; never reorder)
-  'regional_airport',
-  'international_airport',
-  'cruise_terminal',
-  'tour_bus_depot',
-  'grand_hotel',
-  // [feat-aviation] modular airport pieces (appended; never reorder)
-  'airfield',
-  'control_tower',
-  'air_terminal',
-  'hangar',
-  'jet_bridge',
-  // [/feat-aviation]
-  // [feat-city-gameplay-infra] (appended; never reorder)
-  'canal_footbridge',
-  'water_taxi_stop',
-  'seawall',
-  'flood_dam',
-  'cargo_quay',
-  'gantry_crane',
-  'rail_transfer_yard',
-  'container_yard',
-  'cruise_pier',
-  'steel_mill',
-  'semiconductor_fab',
-  'gondola_station',
-  'funicular_station',
-  'grand_central_hall',
-  'bike_share_dock',
-  // [clean-tech-megaprojects] (appended; never reorder)
-  'offshore_wind',
-  'heliostat_tower',
-  'battery_park',
-  'eco_arcology',
-  'loft_apartments',
-  'gallery_loft',
-  'craft_market',
-  // [feat-living-waterfronts] (appended; never reorder)
-  'reserve_lodge',
-  'nature_boardwalk',
-  'wildlife_enclosure',
-  'coastal_aquarium',
-  'shore_boardwalk',
-  'arcade_pier',
-  'marina_berth',
-  'yacht_club',
-  // [feat-war-economy] (appended; never reorder)
-  'war_memorial',
-  // [feat-resource-deposits] (appended; never reorder)
-  'coal_mine',
-  // [feat-resource-deposits-oil] (appended; never reorder)
-  'oil_derrick',
-  'refinery',
-  // [feat-resource-deposits-fish-game] (appended; never reorder)
-  'hunting_lodge',
-  // [feat-city-sim-wave1] (appended; never reorder)
-  'cemetery',
-  'crematorium',
-  'homeless_shelter',
-  // [feat-city-sim-wave2] (appended; never reorder)
-  'mayors_statue',
-  // [feat-high-school-education] (appended; never reorder)
-  'high_school',
-  // [feat-endgame-and-building-packs] (appended; never reorder)
-  'neighborhood_clinic',
-  'medical_research_center',
-  'emergency_ops_center',
-  'fire_aviation_base',
-  'police_hq',
-  'ski_resort',
-  'thermal_spa',
-  'hilltop_observatory',
-  'broadcast_tower',
-  'embassy',
-  'convention_center',
-  'vineyard',
-  'orchard',
-  'fishery_cannery',
-  'vertical_farm',
-  'desalination_plant',
-  'tidal_surge_barrier',
-  'fusion_reactor',
-  'cinema',
-  'aquatics_center',
-  'public_bathhouse',
-  'botanical_conservatory',
-  // [feat-pride] (appended; never reorder)
-  'gay_bar',
-  'naturist_camp',
-];
-
-const PACKED_TERRAIN_IDX = new Map<string, number>(PACKED_TERRAINS.map((v, i) => [v, i]));
-const PACKED_RESOURCE_IDX = new Map<string, number>(PACKED_RESOURCES.map((v, i) => [v, i]));
-const PACKED_ZONE_IDX = new Map<string, number>(PACKED_ZONES.map((v, i) => [v, i]));
 /** Live visual effects kept at once; the oldest is dropped first. Big battles spawn arrow volleys, so this is 160. */
 const MAX_VISUAL_EFFECTS = 160;
-const PACKED_ROAD_STYLE_IDX = new Map<string, number>(PACKED_ROAD_STYLES.map((v, i) => [v, i]));
-const PACKED_MISSING_UTIL_IDX = new Map<string, number>(PACKED_MISSING_UTILS.map((v, i) => [v, i]));
-const PACKED_STRUCTURE_IDX = new Map<string, number>(PACKED_STRUCTURES.map((v, i) => [v, i]));
-
-function encodeBytesBase64(bytes: Uint8Array): string {
-  const CHUNK_SIZE = 0x8000;
-  const parts: string[] = [];
-  for (let i = 0; i < bytes.length; i += CHUNK_SIZE) {
-    const sub = bytes.subarray(i, Math.min(i + CHUNK_SIZE, bytes.length));
-    parts.push(String.fromCharCode.apply(null, sub as unknown as number[]));
-  }
-  return btoa(parts.join(''));
-}
-
-function decodeBase64Bytes(b64: string): Uint8Array {
-  const bin = atob(b64);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) {
-    out[i] = bin.charCodeAt(i);
-  }
-  return out;
-}
-
-interface PackedSnapshotPayload extends Omit<WorldSnapshot, 'tiles'> {
-  tileEncoding?: string;
-  mapSize?: number;
-  packedTiles?: string;
-  tileExtras?: Array<[number, Record<string, unknown>]>;
-  tiles?: Tile[][];
-}
 
 export type DirtyTileKind = 'road' | 'rail' | 'full' | 'progress';
 
@@ -1079,12 +692,6 @@ export interface ToolApplyOutcome {
   reason?: string;
 }
 
-const LEGACY_CLASSIC_DILEMMA_GOLD_COST: Record<string, number | undefined> = {
-  host_grand_pavilion: 35,
-  lavish_parade: 20,
-  charter_fleet: 25,
-};
-
 /** Options for a new world (see the WorldState constructor). */
 export interface WorldOptions {
   /** false: no computer civilizations (solo city building). Default true. */
@@ -1101,71 +708,6 @@ export interface WorldOptions {
   mapGen?: MapGenOptions;
 }
 
-/**
- * True when laying a ground expressway (`highway`) on tile `t` should carry it over an existing rail line or
- * perpendicular street on a grade-separated overpass, rather than repainting the street at grade in place.
- */
-function corridorMakesOverpass(
-  tiles: Tile[][],
-  t: Tile,
-  roadStyle: RoadStyle,
-  prev?: Coord,
-  next?: Coord
-): boolean {
-  if (roadStyle !== 'highway' || t.elevation >= 3 || t.tunnelTube) return false;
-  if (t.structure === 'rail_track' || t.structure === 'rail_bridge' || Boolean(t.hasRailCrossing)) return true;
-  if (t.structure !== 'road' || getEffectiveRoadStyle(t) === 'highway') return false;
-
-  const isSurfaceStreet = (x: number, y: number): boolean => {
-    const n = tiles[y]?.[x];
-    return Boolean(
-      n &&
-        (n.structure === 'road' || n.structure === 'bridge' || n.structure === 'drawbridge') &&
-        getEffectiveRoadStyle(n) !== 'highway'
-    );
-  };
-  const isHwy = (x: number, y: number): boolean => {
-    const n = tiles[y]?.[x];
-    return Boolean(
-      n &&
-        (n.structure === 'road' || n.structure === 'bridge') &&
-        getEffectiveRoadStyle(n) === 'highway'
-    );
-  };
-
-  if (!prev && !next) {
-    // Single-tile click: overpass only when a highway already meets one axis and a street crosses the other.
-    const hwyNS = isHwy(t.x, t.y - 1) || isHwy(t.x, t.y + 1);
-    const hwyEW = isHwy(t.x - 1, t.y) || isHwy(t.x + 1, t.y);
-    const stNS = isSurfaceStreet(t.x, t.y - 1) && isSurfaceStreet(t.x, t.y + 1);
-    const stEW = isSurfaceStreet(t.x - 1, t.y) && isSurfaceStreet(t.x + 1, t.y);
-    return (hwyNS && !hwyEW && stEW) || (hwyEW && !hwyNS && stNS);
-  }
-
-  if (prev && next) {
-    const dx1 = Math.sign(t.x - prev.x);
-    const dy1 = Math.sign(t.y - prev.y);
-    const dx2 = Math.sign(next.x - t.x);
-    const dy2 = Math.sign(next.y - t.y);
-    if (dx1 * dx2 + dy1 * dy2 === 0) return false;
-  }
-
-  const dx = next ? Math.sign(next.x - t.x) : Math.sign(t.x - prev!.x);
-  const dy = next ? Math.sign(next.y - t.y) : Math.sign(t.y - prev!.y);
-  if (dx === 0 && dy === 0) return false;
-  if (dx !== 0 && dy !== 0) {
-    return (
-      isSurfaceStreet(t.x, t.y - 1) ||
-      isSurfaceStreet(t.x, t.y + 1) ||
-      isSurfaceStreet(t.x - 1, t.y) ||
-      isSurfaceStreet(t.x + 1, t.y)
-    );
-  }
-  const px = dy;
-  const py = dx;
-  return isSurfaceStreet(t.x + px, t.y + py) && isSurfaceStreet(t.x - px, t.y - py);
-}
-
 /** Gold a lot's Reroll / Pick Architecture costs (free with Infinite Mana). */
 const NON_REDESIGNABLE_STRUCTURES = new Set<string>([
   'none', 'road', 'bridge', 'rail_track', 'rail_bridge', 'canal', 'drawbridge', 'pedestrian_street',
@@ -1174,6 +716,17 @@ const NON_REDESIGNABLE_STRUCTURES = new Set<string>([
 ]);
 
 export const LOT_DESIGN_COST = 5;
+
+/** Build tools that never remove what stands on a tile: paint on the ground, orders, or work below and above it. */
+const RUIN_KEEPING_TOOLS: ReadonlySet<ToolId> = new Set<ToolId>([
+  'inspect', 'pan', 'command_units', 'rally_banner', 'civ_muster', 'zone_res', 'zone_com', 'zone_ind', 'zone_dezone',
+  'paint_district', 'erase_district', 'paint_beach', 'civ_subway', 'civ_highway',
+]);
+
+/** Drag tools that only build where the drag starts and ends. */
+const RUIN_ENDPOINT_TOOLS: ReadonlySet<ToolId> = new Set<ToolId>([
+  'civ_gondola_line', 'civ_cable_car_line', 'civ_funicular_line', 'civ_road_tunnel', 'civ_rail_tunnel',
+]);
 
 /** [feat-living-waterfronts] The normal-toolbar Paint Beach tool (gold per tile, sim/waterfront.ts `paintBeach`). */
 function isBeachPaintTool(tool: ToolId): boolean {
@@ -1217,6 +770,8 @@ export class WorldState implements WorldContext {
   public faith = 320;
   public maxFaith = 500;
   public infiniteMana = false;
+  /** The lot whose look is being tried on (never saved), see previewLotDesign. */
+  private lotPreview: { x: number; y: number; structure: StructureType } | null = null;
   public dayTime = 0.28; // Bright sunlit morning
   public autoCycleDay = true;
   public chosenCivId = 1;
@@ -1367,6 +922,9 @@ export class WorldState implements WorldContext {
   public completedCivicSpectacles: CompletedCivicSpectacleRecord[] = [];
   public draftPlan: DraftPlan = createEmptyDraftPlan();
   public newsFeed: NewsHeadline[] = [];
+  public cityHistory: CityHistoryLog = createCityHistoryLog();
+  public cityArcs: CityArcsStore = createDefaultCityArcsStore();
+  public jointProjects: JointProject[] = [];
   public odFlowIndex: Map<string, SimulatedOdFlow[]> = new Map();
   public commuteStatsByCiv: Map<number, CommuteStats> = new Map();
   /** Peak-hour vehicles per tile by trip purpose for the current phase (set by the traffic solver; not saved). */
@@ -1485,6 +1043,7 @@ export class WorldState implements WorldContext {
     recalculateTerritories(this);
     const initSystems = evaluateCitySystems(this);
     this.recalculatePopAndCap();
+    this.syncMaxFaith();
     this.rebuildTradeRoutes();
     computeRegionalCompetition(this, initSystems);
     for (const c of this.civs) {
@@ -1552,32 +1111,6 @@ export class WorldState implements WorldContext {
     return evaluateDeityPerkTier(this, civ).tier;
   }
 
-  /** One chronicle line and a pulse over the capital when the world tick lifts a civ's Patron to a new tier. */
-  private announcePatronTierUp(civ: Civilization, before: { aspect: DeityAspectId; tier: number } | undefined): void {
-    const tier = civ.deityPerkTier ?? 1;
-    // A Patron chosen (or changed) part-way through the tick was already announced by the consecration
-    if (!before || before.aspect !== civ.deityAspect || tier <= before.tier) return;
-    const def = DEITY_ASPECT_DEFS[before.aspect];
-    const numeral = tier >= 3 ? 'III' : 'II';
-    const perks = def.perks[Math.min(tier, 3) - 1].replace(/^Tier I+: /, '');
-    if (civ.capital) {
-      this.spawnEffect({
-        type: 'banner_pulse',
-        x: civ.capital.x + 0.5,
-        y: civ.capital.y + 0.5,
-        timer: 1.2,
-        maxTimer: 1.2,
-        color: def.color,
-        label: `${def.icon} Patron Tier ${numeral}!`,
-      });
-    }
-    this.addChronicle(
-      `${civ.name}'s Patron ${def.icon} ${def.name} rose to Tier ${numeral}: ${perks}.`,
-      'good',
-      civ.capital ?? undefined
-    );
-  }
-
   private syncChosenPantheonState(): void {
     const chosen = this.getChosenCiv();
     this.deityAspect = chosen?.deityAspect ?? null;
@@ -1587,336 +1120,85 @@ export class WorldState implements WorldContext {
   }
 
   public selectDeityAspect(aspect: DeityAspectId): boolean {
-    const def = DEITY_ASPECT_DEFS[aspect];
-    if (!def) return false;
-    const chosen = this.getChosenCiv();
-    if (!chosen || !chosen.isAlive) return false;
-    if (chosen.deityAspect === aspect) return false;
+    return selectDeityAspectInWorld(this, aspect, {
+      computeDeityPerkTier: (civ) => this.computeDeityPerkTier(civ),
+      syncChosenPantheonState: () => this.syncChosenPantheonState(),
+    });
+  }
 
-    if (chosen.deityAspect != null) {
-      if (!this.infiniteMana && (chosen.deitySwitchCooldown ?? 0) > 0) {
-        this.addChronicle(
-          `Deity Aspect re-consecration on cooldown (${chosen.deitySwitchCooldown} ticks remaining).`,
-          'warn'
-        );
-        return false;
-      }
-      if (!this.spendFaith(DEITY_SWITCH_FAITH_COST)) {
-        this.addChronicle(
-          `Need ${DEITY_SWITCH_FAITH_COST} Faith to re-consecrate Pantheon Aspect to ${def.name}.`,
-          'warn'
-        );
-        return false;
-      }
-      chosen.deitySwitchCooldown = this.infiniteMana ? 0 : DEITY_SWITCH_COOLDOWN_TICKS;
-    }
-
-    chosen.deityAspect = aspect;
-    chosen.deityPerkTier = 1;
-    chosen.deityPerkTier = Math.max(1, this.computeDeityPerkTier(chosen));
-    this.syncChosenPantheonState();
-    if (chosen.capital) {
-      this.spawnEffect({
-        type: 'banner_pulse',
-        x: chosen.capital.x + 0.5,
-        y: chosen.capital.y + 0.5,
-        timer: 1.2,
-        maxTimer: 1.2,
-        color: def.color,
-        label: `${def.icon} ${def.name}!`,
+  public sendForeignAid(targetCivId: number, tier: ForeignAidTier) {
+    const res = sendForeignAidInWorld(this, targetCivId, tier);
+    if (res.ok) {
+      recordHistoryMarker(this.cityHistory, {
+        tick: this.totalTicks,
+        paceYear: this.paceYear,
+        label: `Foreign Aid (${tier})`,
+        category: 'policy',
       });
     }
-    this.addChronicle(
-      `${chosen.name} consecrated Patron Deity Aspect: ${def.icon} ${def.name} (Tier ${chosen.deityPerkTier})!`,
-      'good',
-      chosen.capital ?? undefined
-    );
-    return true;
+    return res;
+  }
+
+  public commissionDistrictUpgrade(districtId: number, commissionId: DistrictCommissionId) {
+    const res = commissionDistrictUpgradeInWorld(this, districtId, commissionId);
+    if (res.ok) {
+      recordHistoryMarker(this.cityHistory, {
+        tick: this.totalTicks,
+        paceYear: this.paceYear,
+        label: 'District Commission',
+        category: 'project',
+      });
+    }
+    return res;
+  }
+
+  public proposeJointProject(
+    partnerCivId: number,
+    type: JointProjectType
+  ): JointProjectActionResult {
+    return proposeJointProjectInWorld(this, partnerCivId, type);
+  }
+
+  public contributeJointProject(
+    projectId: string,
+    goldAmount?: number
+  ): JointProjectActionResult {
+    return contributeJointProjectInWorld(this, projectId, goldAmount);
+  }
+
+  public sabotageJointProject(
+    projectId: string,
+    actorCivId?: number
+  ): JointProjectActionResult {
+    return sabotageJointProjectInWorld(this, projectId, actorCivId);
+  }
+
+  public repairJointProject(projectId: string): JointProjectActionResult {
+    return repairJointProjectInWorld(this, projectId);
+  }
+
+  public recordInitialHistorySample(): void {
+    recordHistorySample(this.cityHistory, this, { force: true });
+  }
+
+  public startCityArc(arcId: CityArcId) {
+    return startCityArcInWorld(this, this.cityArcs, arcId);
+  }
+
+  public abandonCityArc() {
+    return abandonCityArcInWorld(this, this.cityArcs);
   }
 
   public triggerStreetFestival(): boolean {
-    const chosen = this.getChosenCiv();
-    if (!chosen || !chosen.isAlive) return false;
-    const check = canTriggerStreetFestival(this, chosen);
-    if (!check.ok) {
-      this.addChronicle(check.reason, 'warn');
-      return false;
-    }
-    if (!this.spendFaith(STREET_FESTIVAL_FAITH_COST)) {
-      return false;
-    }
-    chosen.festivalTimer = STREET_FESTIVAL_DURATION_TICKS;
-    chosen.festivalCooldown = STREET_FESTIVAL_COOLDOWN_TICKS;
-    this.syncChosenPantheonState();
-
-    const bonuses = computeStreetFestivalBonuses(chosen.deityAspect, chosen.population);
-    const roadCandidates: Tile[] = [];
-    for (let y = 0; y < MAP_SIZE; y++) {
-      for (let x = 0; x < MAP_SIZE; x++) {
-        const t = this.tiles[y][x];
-        if (
-          t.ownerCivId === chosen.id &&
-          t.buildProgress >= 100 &&
-          (t.structure === 'road' ||
-            t.structure === 'drawbridge' ||
-            t.structure === 'pedestrian_street' ||
-            t.structure === 'town_hall')
-        ) {
-          roadCandidates.push(t);
-        }
-      }
-    }
-    // Floats of a hosted parade (lineId 'parade:<id>', see spectacles.ts) belong to that event, not to the street festival.
-    const existingFloats = this.units.filter(
-      (u) => u.hp > 0 && u.civId === chosen.id && u.role === 'parade_float' && !u.lineId?.startsWith('parade:')
-    ).length;
-    const toSpawn = Math.max(0, bonuses.paradeFloatCount - existingFloats);
-    for (let i = 0; i < toSpawn && countNonWildlifeUnits(this) < 260; i++) {
-      const spot =
-        roadCandidates[Math.floor((i * roadCandidates.length) / Math.max(1, toSpawn))] ??
-        (chosen.capital ? this.tiles[chosen.capital.y]?.[chosen.capital.x] : undefined);
-      if (!spot) break;
-      this.spawnUnit({
-        role: 'parade_float',
-        civId: chosen.id,
-        x: spot.x + 0.5,
-        y: spot.y + 0.5,
-        tx: spot.x + 0.5,
-        ty: spot.y + 0.5,
-        state: 'idle',
-        homeX: spot.x,
-        homeY: spot.y,
-        carryType: 'none',
-        carryAmount: 0,
-        hp: 95,
-        maxHp: 95,
-        attack: 0,
-        cooldown: 0,
-        era: chosen.era,
-        animPhase: this.rng() * 6,
-        stateTimer: 0.1,
-      });
-    }
-    if (chosen.capital) {
-      this.spawnEffect({
-        type: 'fireworks',
-        x: chosen.capital.x + 0.5,
-        y: chosen.capital.y + 0.5,
-        timer: 2.2,
-        maxTimer: 2.2,
-        color: '#fde047',
-        label: 'FESTIVAL!',
-      });
-    }
-    this.addChronicle(
-      `${chosen.name} launched a Grand Street Festival & Parade (${bonuses.paradeFloatCount} floats)!`,
-      'good',
-      chosen.capital ?? undefined
-    );
-    return true;
+    return triggerStreetFestivalInWorld(this, () => this.syncChosenPantheonState());
   }
 
   public lobbyFaction(factionId: FactionId): { ok: boolean; message: string } {
-    const def = FACTION_DEFS[factionId];
-    if (!def) {
-      return { ok: false, message: 'Unknown civic faction.' };
-    }
-    const chosen = this.getChosenCiv();
-    if (!chosen || !chosen.isAlive) {
-      return { ok: false, message: 'No living Chosen Civilization to convene Council.' };
-    }
-
-    const cd = chosen.lobbyCooldowns?.[factionId] ?? 0;
-    if (cd > 0) {
-      return {
-        ok: false,
-        message: `${def.icon} ${def.name} will not take another audience for ${cd} more tick${cd === 1 ? '' : 's'}.`,
-      };
-    }
-
-    if (def.lobbyCostGold > 0) {
-      if (!this.infiniteMana && chosen.gold < def.lobbyCostGold) {
-        return {
-          ok: false,
-          message: `${chosen.name} needs ${def.lobbyCostGold}🪙 Gold to lobby ${def.name}.`,
-        };
-      }
-      if (!this.infiniteMana) {
-        chosen.gold = Math.max(0, chosen.gold - def.lobbyCostGold);
-      }
-    } else if (def.lobbyCostFaith > 0) {
-      if (!this.spendFaith(def.lobbyCostFaith)) {
-        return {
-          ok: false,
-          message: `Need ${def.lobbyCostFaith}⚡ Faith to appease ${def.name}.`,
-        };
-      }
-    }
-
-    chosen.lobbyCooldowns = { ...(chosen.lobbyCooldowns ?? {}), [factionId]: LOBBY_COOLDOWN_TICKS };
-    applyFactionDeltas(chosen, { [factionId]: 15 }, 1, 'Council lobbying');
-    const buff = createLobbyCharterBuff(factionId);
-    upsertCharterBuff(chosen, buff);
-
-    if (chosen.capital) {
-      this.spawnEffect({
-        type: 'spark',
-        x: chosen.capital.x + 0.5,
-        y: chosen.capital.y + 0.5,
-        timer: 0.9,
-        maxTimer: 0.9,
-        color: def.color,
-        label: `${def.icon} +15`,
-      });
-    }
-    const standing = chosen.factions![factionId];
-    const msg = `Lobbied ${def.icon} ${def.name}: approval now ${standing.approval}/100 (${buff.label}, ${buff.remainingTicks}t).`;
-    this.addChronicle(msg, 'good', chosen.capital ?? undefined);
-    this.newsFeed = generateCityHeadlines(this);
-    return { ok: true, message: msg };
-  }
-
-  /** Ask a new council question, ahead of any pledge offer the player has left for later. */
-  private raiseCouncilQuestion(question: CivicDilemma): void {
-    const offer = this.pendingDilemmas.findIndex((d) => !isCouncilBusy(d));
-    this.pendingDilemmas.splice(offer < 0 ? this.pendingDilemmas.length : offer, 0, question);
-    this.activeDilemma = this.pendingDilemmas[0] ?? null;
+    return lobbyFactionInWorld(this, factionId);
   }
 
   public resolveCivicDilemma(dilemmaId: string, choiceId: string): boolean {
-    const idx = this.pendingDilemmas.findIndex((d) => d.id === dilemmaId);
-    const dilemma =
-      idx >= 0
-        ? this.pendingDilemmas[idx]
-        : this.activeDilemma && this.activeDilemma.id === dilemmaId
-          ? this.activeDilemma
-          : null;
-    if (!dilemma) return false;
-    const choice = dilemma.choices.find((c) => c.id === choiceId);
-    if (!choice) return false;
-
-    const chosen = this.getChosenCiv();
-    // A rival's climate offer can be overtaken while it waits (war, an embargo): take it back and record no answer.
-    const overtaken = climateOfferBlock(this, dilemma, choice.id);
-    if (overtaken) {
-      if (idx >= 0) this.pendingDilemmas.splice(idx, 1);
-      this.activeDilemma = this.pendingDilemmas[0] ?? null;
-      this.addChronicle(`🌿 ${overtaken}`, 'warn', chosen.capital ?? undefined);
-      return false;
-    }
-    const ordAlreadyOn = Boolean(choice.ordinanceId && chosen.ordinances?.[choice.ordinanceId]);
-    // Costs are all-or-nothing: an unaffordable option is rejected with no state change (no partial funding).
-    // If the player already enabled the ordinance in City Hall while the modal was open, don't double-charge.
-    if (!ordAlreadyOn && !isDilemmaChoiceAffordable(choice, chosen.gold, this.faith, this.infiniteMana)) return false;
-    const gCost = ordAlreadyOn ? 0 : (choice.goldCost ?? 0);
-    const fCost = ordAlreadyOn ? 0 : (choice.faithCost ?? 0);
-    if (!this.infiniteMana) {
-      if (gCost > 0) chosen.gold = Math.max(0, chosen.gold - gCost);
-      if (fCost > 0) this.faith = Math.max(0, this.faith - fCost);
-    }
-
-    if (dilemma.isCrisis) {
-      applyCouncilCrisisResolution(this, chosen, dilemma, choice, 1);
-    } else if (dilemma.kind === 'campaign_plank') {
-      applyCampaignPlankChoice(this, chosen, choice.id, choice.pledgeTarget);
-      if (choice.factionDeltas) {
-        applyFactionDeltas(chosen, choice.factionDeltas, 1, dilemma.title);
-      }
-    } else if (dilemma.kind === 'mandate_perk') {
-      applyMandatePerkChoice(chosen, choice.id, this.paceYear);
-      if (choice.factionDeltas) {
-        applyFactionDeltas(chosen, choice.factionDeltas, 1, dilemma.title);
-      }
-    } else if (dilemma.kind === 'climate_offer') {
-      if (answerClimateOffer(this, dilemma, choice.id)) {
-        stepSeaLevelTick(this, false);
-        this.rebuildTradeRoutes(false);
-      }
-    } else {
-      if (choice.ordinanceId) {
-        // Mayor's Council ordinance question: voting it in switches the ordinance on (skip redundant eval; we evaluate below).
-        if (!ordAlreadyOn) this.toggleOrdinance(chosen.id, choice.ordinanceId, true);
-      } else if (choice.id === 'host_grand_pavilion') {
-        chosen.knowledge += 45;
-        this.addFaith(25);
-        chosen.residents += 4;
-        if (!this.resolvedDilemmaIds.includes('worlds_fair:hosted')) {
-          this.resolvedDilemmaIds.push('worlds_fair:hosted');
-        }
-      } else if (choice.id === 'trade_expo') {
-        chosen.gold += 60;
-        chosen.tariffExportMult = Math.max(chosen.tariffExportMult ?? 1, 1.25);
-      } else if (choice.id === 'civic_scholarship') {
-        chosen.knowledge += 30;
-        chosen.educationLevel = clamp((chosen.educationLevel ?? 25) + 8, 10, 100);
-      } else if (choice.id === 'lavish_parade') {
-        this.addFaith(30);
-        chosen.health = clamp(chosen.health + 8, 0, 100);
-        chosen.festivalTimer = Math.max(chosen.festivalTimer ?? 0, STREET_FESTIVAL_DURATION_TICKS);
-        chosen.festivalCooldown = Math.max(chosen.festivalCooldown ?? 0, STREET_FESTIVAL_COOLDOWN_TICKS);
-        this.syncChosenPantheonState();
-        if (
-          chosen.capital &&
-          !this.units.some(
-            (u) => u.hp > 0 && u.civId === chosen.id && u.role === 'parade_float' && !u.lineId?.startsWith('parade:')
-          )
-        ) {
-          this.spawnUnit({
-            role: 'parade_float',
-            civId: chosen.id,
-            x: chosen.capital.x + 0.5,
-            y: chosen.capital.y + 0.5,
-            tx: chosen.capital.x + 0.5,
-            ty: chosen.capital.y + 0.5,
-            state: 'idle',
-            homeX: chosen.capital.x,
-            homeY: chosen.capital.y,
-            carryType: 'none',
-            carryAmount: 0,
-            hp: 95,
-            maxHp: 95,
-            attack: 0,
-            cooldown: 0,
-            era: chosen.era,
-            animPhase: this.rng() * 6,
-            stateTimer: 0.1,
-          });
-        }
-      } else if (choice.id === 'guild_bazaar') {
-        chosen.gold += 35;
-        chosen.food += 18;
-      } else if (choice.id === 'charter_fleet') {
-        chosen.stone += 40;
-        chosen.wood += 40;
-        chosen.seaportCharterMult = Math.max(chosen.seaportCharterMult ?? 1, 1.2);
-      } else if (choice.id === 'free_port_tariff') {
-        chosen.gold += 45;
-        chosen.knowledge += 15;
-      }
-      if (choice.factionDeltas) {
-        applyFactionDeltas(chosen, choice.factionDeltas, 1, dilemma.title);
-      }
-    }
-
-    if (!this.resolvedDilemmaIds.includes(dilemma.id)) {
-      this.resolvedDilemmaIds.push(dilemma.id);
-    }
-    if (idx >= 0) {
-      this.pendingDilemmas.splice(idx, 1);
-    }
-    this.activeDilemma = this.pendingDilemmas[0] ?? null;
-    evaluateCitySystems(this);
-    this.recalculatePopAndCap();
-    if (!choice.ordinanceId) {
-      this.noteYearEvent('council', `${dilemma.title}: ${choice.label}`);
-    }
-    this.addChronicle(
-      `${chosen.name} resolved "${dilemma.title}": ${choice.label} (${choice.summary})`,
-      'good',
-      chosen.capital ?? undefined
-    );
-    this.newsFeed = generateCityHeadlines(this);
-    return true;
+    return resolveCivicDilemmaInWorld(this, dilemmaId, choiceId, () => this.syncChosenPantheonState());
   }
 
   public setChosenCiv(civId: number): boolean {
@@ -1924,6 +1206,7 @@ export class WorldState implements WorldContext {
     if (!c) return false;
     this.chosenCivId = civId;
     this.syncChosenPantheonState();
+    this.syncMaxFaith();
     this.addChronicle(`You now guide ${c.name} (${ERA_DEFS[c.era].shortName}) as your Chosen Civilization.`, 'info', c.capital ?? undefined);
     // "Who is waiting for goods?" is only written for the player's civ: write it now, so a paused game has it
     if (c.businessEcosystem && !c.businessEcosystem.shortages) {
@@ -2288,26 +1571,42 @@ export class WorldState implements WorldContext {
    * the player has Infinite Mana; refused on a lot the Mayor does not own, one still under construction, roads,
    * and when the Mayor cannot pay. Saved with the tile, undoable.
    */
-  public setLotDesignSeed(x: number, y: number, seed?: number): { ok: boolean; seed: number; reason?: string } {
+  /** The finished building at (x, y) whose look the player may change, with the lot's origin tile. */
+  private redesignableLot(x: number, y: number): { ox: number; oy: number; origin: Tile } | { reason: string } {
     const t = this.tiles[y]?.[x];
     const chosen = this.getChosenCiv();
-    if (!t || t.ownerCivId !== chosen.id) return { ok: false, seed: 0, reason: 'That lot is not yours.' };
+    if (!t || t.ownerCivId !== chosen.id) return { reason: 'That lot is not yours.' };
     if (NON_REDESIGNABLE_STRUCTURES.has(t.structure) || t.buildProgress < 100) {
-      return { ok: false, seed: 0, reason: 'Only a finished building can change its look.' };
-    }
-    if (seed !== undefined && !Number.isFinite(seed)) {
-      return { ok: false, seed: 0, reason: 'Invalid architecture selection.' };
+      return { reason: 'Only a finished building can change its look.' };
     }
     const ox = t.multiTileOrigin ? t.multiTileOrigin.x : x;
     const oy = t.multiTileOrigin ? t.multiTileOrigin.y : y;
     const origin = this.tiles[oy]?.[ox];
-    if (!origin) return { ok: false, seed: 0, reason: 'That lot is not yours.' };
-    const cur = origin.designSeedSt === origin.structure ? (origin.designSeed ?? 0) : 0;
+    if (!origin) return { reason: 'That lot is not yours.' };
+    return { ox, oy, origin };
+  }
+
+  private markLotDirty(ox: number, oy: number, origin: Tile): void {
+    const { w: mw, h: mh } = getMultiTileSize(origin);
+    for (let dy = 0; dy < mh; dy++) for (let dx = 0; dx < mw; dx++) this.markTileDirty(ox + dx, oy + dy);
+  }
+
+  public setLotDesignSeed(x: number, y: number, seed?: number): { ok: boolean; seed: number; reason?: string } {
+    const lot = this.redesignableLot(x, y);
+    if ('reason' in lot) return { ok: false, seed: 0, reason: lot.reason };
+    if (seed !== undefined && !Number.isFinite(seed)) {
+      return { ok: false, seed: 0, reason: 'Invalid architecture selection.' };
+    }
+    const { ox, oy, origin } = lot;
+    const chosen = this.getChosenCiv();
+    const cur = savedDesignSeed(origin);
     const next = seed === undefined ? (cur >= MAX_DESIGN_SEED ? 0 : cur + 1) : Math.max(0, Math.min(MAX_DESIGN_SEED, Math.floor(seed)));
-    if (next === cur) return { ok: true, seed: cur };
-    if (!this.infiniteMana && chosen.gold < LOT_DESIGN_COST) {
+    if (next !== cur && !this.infiniteMana && chosen.gold < LOT_DESIGN_COST) {
       return { ok: false, seed: cur, reason: `Redesigning a building costs ${LOT_DESIGN_COST} gold.` };
     }
+    // Deciding on a look ends the trying-on of it.
+    if (this.lotPreview?.x === ox && this.lotPreview.y === oy) this.endLotPreview();
+    if (next === cur) return { ok: true, seed: cur };
     const { w: mw, h: mh } = getMultiTileSize(origin);
     const scope: number[] = [];
     for (let dy = 0; dy < mh; dy++) for (let dx = 0; dx < mw; dx++) if (inBounds(ox + dx, oy + dy)) scope.push((oy + dy) * MAP_SIZE + ox + dx);
@@ -2315,9 +1614,51 @@ export class WorldState implements WorldContext {
     if (!this.infiniteMana) chosen.gold -= LOT_DESIGN_COST;
     origin.designSeed = next > 0 ? next : undefined;
     origin.designSeedSt = next > 0 ? origin.structure : undefined;
-    for (let dy = 0; dy < mh; dy++) for (let dx = 0; dx < mw; dx++) this.markTileDirty(ox + dx, oy + dy);
+    this.markLotDirty(ox, oy, origin);
     this.pushEditHistory('Architecture', cap);
     return { ok: true, seed: next };
+  }
+
+  /**
+   * Draws the lot at (x, y) with another design without paying, saving or adding an undo step. `null` puts the saved
+   * look back. One lot is tried on at a time.
+   */
+  public previewLotDesign(x: number, y: number, seed: number | null): { ok: boolean; reason?: string } {
+    if (seed === null) {
+      this.endLotPreview();
+      return { ok: true };
+    }
+    const lot = this.redesignableLot(x, y);
+    if ('reason' in lot) return { ok: false, reason: lot.reason };
+    if (!Number.isFinite(seed)) return { ok: false, reason: 'Invalid architecture selection.' };
+    const { ox, oy, origin } = lot;
+    if (this.lotPreview && (this.lotPreview.x !== ox || this.lotPreview.y !== oy)) this.endLotPreview();
+    origin.previewSeed = Math.max(0, Math.min(MAX_DESIGN_SEED, Math.floor(seed)));
+    this.lotPreview = { x: ox, y: oy, structure: origin.structure };
+    this.markLotDirty(ox, oy, origin);
+    return { ok: true };
+  }
+
+  /** The lot being tried on, or null. A lot that was demolished or rebuilt since ends its own preview here. */
+  public activeLotPreview(): { x: number; y: number } | null {
+    const p = this.lotPreview;
+    if (!p) return null;
+    const t = this.tiles[p.y]?.[p.x];
+    if (!t || t.previewSeed === undefined || t.structure !== p.structure) {
+      this.endLotPreview();
+      return null;
+    }
+    return { x: p.x, y: p.y };
+  }
+
+  private endLotPreview(): void {
+    const p = this.lotPreview;
+    if (!p) return;
+    this.lotPreview = null;
+    const t = this.tiles[p.y]?.[p.x];
+    if (!t || t.previewSeed === undefined) return;
+    t.previewSeed = undefined;
+    this.markLotDirty(p.x, p.y, t);
   }
 
   public createDistrict(civId = this.chosenCivId, customName?: string): CityDistrict {
@@ -2490,6 +1831,15 @@ export class WorldState implements WorldContext {
     civ.serviceFunding[id] = v;
     evaluateCitySystems(this, { reuseBorders: true, reuseSupplyChain: true });
     return v;
+  }
+
+  /** Lets the city market buy the wood, stone and food the player's city is short of, or stops it (sim/cityMarket.ts). */
+  public setMarketBuying(on: boolean): boolean {
+    const civ = this.getChosenCiv();
+    if (!civ) return false;
+    civ.cityMarket ??= createCityMarket(this.totalTicks);
+    civ.cityMarket.buys = on;
+    return on;
   }
 
   /** Issues a named Megaproject Bond for the chosen civ (credit floor and debt cap apply; sim/finance.ts). */
@@ -2720,6 +2070,7 @@ export class WorldState implements WorldContext {
     recalculateTerritories(this);
     evaluateCitySystems(this);
     this.recalculatePopAndCap();
+    this.syncMaxFaith();
     this.rebuildTradeRoutes();
     evaluateScenarioProgress(this);
     this.timelapseFrames = [captureTimelapseFrame(this)];
@@ -2818,6 +2169,7 @@ export class WorldState implements WorldContext {
       });
       this.transitLinesVersion++;
     }
+    syncJointProjectsForRelationChange(this, civA, civB);
     evaluateCitySystems(this, { reuseBorders: true });
     this.rebuildTradeRoutes();
     this.evaluateVictories(true);
@@ -2860,457 +2212,15 @@ export class WorldState implements WorldContext {
     targetCivId: number,
     action: 'alliance' | 'gift' | 'tribute' | 'vassalize' | 'annex_vassal' | 'envoy' | 'compact'
   ): { ok: boolean; message: string } {
-    const chosen = this.getChosenCiv();
-    const target = this.getCiv(targetCivId);
-    if (!target || !target.isAlive || target.id === chosen.id) {
-      return { ok: false, message: 'Select a living rival realm first.' };
-    }
-
-    if (action === 'annex_vassal') {
-      if (target.vassalOf !== chosen.id) {
-        return { ok: false, message: 'Target realm is not your vassal.' };
-      }
-      if (!this.spendFaith(40)) {
-        return { ok: false, message: 'Need 40⚡ Faith to peacefully annex a vassal realm.' };
-      }
-      const res = annexVassal(this, chosen.id, target.id);
-      if (res.ok) {
-        evaluateCitySystems(this);
-        this.rebuildTradeRoutes();
-        this.evaluateVictories(true);
-      }
-      return res;
-    }
-
-    if (action === 'vassalize') {
-      if (target.vassalOf === chosen.id) {
-        return { ok: false, message: `${target.name} is already your Tribute-Paying Vassal.` };
-      }
-      const weakened =
-        this.infiniteMana ||
-        (chosen.relations[target.id] === 'war' &&
-          (target.cities.length <= 1 && (target.population <= chosen.population * 0.85 || target.health < 65)));
-      if (!weakened) {
-        return {
-          ok: false,
-          message: `Weaken ${target.name} in war (down to 1 city & lower strength) or besiege their Capitol to demand Vassalage.`,
-        };
-      }
-      const res = subjugateVassal(this, chosen.id, target.id);
-      if (res.ok) {
-        this.rebuildTradeRoutes();
-        this.evaluateVictories(true);
-      }
-      return res;
-    }
-
-    const cur = chosen.relations[target.id] ?? 'neutral';
-    const standing = getStandingWith(chosen, target.id);
-
-    if (action === 'envoy') {
-      if (!this.infiniteMana && !this.spendFaith(CULTURAL_ENVOY_FAITH_COST)) {
-        return {
-          ok: false,
-          message: `Need ${CULTURAL_ENVOY_FAITH_COST}⚡ Faith to dispatch a Cultural & Eco Envoy.`,
-        };
-      }
-      const nextSt = adjustBilateralTrust(chosen, target, 16, '+Cultural & Eco Envoy');
-      if (cur === 'war') {
-        if (aiAcceptsPeaceOffer(this, target, chosen, 0)) this.setDiplomacy(chosen.id, target.id, 'neutral');
-      } else {
-        this.rebuildTradeRoutes();
-      }
-      this.addChronicle(
-        `🕊️ Cultural Envoy warmed relations with ${target.name} (Trust ${nextSt.trust}/100${!nextSt.embargoActive && standing.embargoActive ? ' · Embargo Lifted!' : ''}).`,
-        'good',
-        target.capital ?? undefined
-      );
-      return {
-        ok: true,
-        message: `Cultural Envoy raised Trust with ${target.name} to ${nextSt.trust}/100!`,
-      };
-    }
-
-    if (action === 'compact') {
-      if (cur === 'war') {
-        return { ok: false, message: `End war with ${target.name} before signing a Sister-City Compact.` };
-      }
-      if (!this.infiniteMana && standing.trust < COMPACT_TRUST_REQ) {
-        return {
-          ok: false,
-          message: `Need ${COMPACT_TRUST_REQ}+ Trust with ${target.name} (currently ${standing.trust}/100) for a Sister-City Compact.`,
-        };
-      }
-      if (standing.sisterCityCompact) {
-        return { ok: false, message: `Sister-City Compact already active with ${target.name}.` };
-      }
-      if (!this.infiniteMana && chosen.gold < SISTER_CITY_COMPACT_GOLD_COST) {
-        return {
-          ok: false,
-          message: `Need ${SISTER_CITY_COMPACT_GOLD_COST}🪙 Gold to endow a Sister-City & Transit Compact.`,
-        };
-      }
-      if (!this.infiniteMana) chosen.gold -= SISTER_CITY_COMPACT_GOLD_COST;
-      const nextSt = adjustBilateralTrust(chosen, target, 10, '+Sister-City Compact');
-      nextSt.sisterCityCompact = true;
-      nextSt.embargoActive = false;
-      nextSt.playerEmbargoActive = false;
-      if (target.diplomacyStandings?.[chosen.id]) {
-        target.diplomacyStandings[chosen.id].sisterCityCompact = true;
-        target.diplomacyStandings[chosen.id].embargoActive = false;
-        target.diplomacyStandings[chosen.id].playerEmbargoActive = false;
-      }
-      if (cur === 'neutral') {
-        this.setDiplomacy(chosen.id, target.id, 'trade');
-      } else {
-        evaluateCitySystems(this, { reuseBorders: true });
-        this.rebuildTradeRoutes();
-      }
-      this.addChronicle(
-        `📜 Sister-City & Transit Compact signed between ${chosen.name} & ${target.name} (+25% bilateral trade & commuter tax)!`,
-        'good',
-        target.capital ?? undefined
-      );
-      return {
-        ok: true,
-        message: `Signed Sister-City Compact with ${target.name} (+25% bilateral trade & commuters)!`,
-      };
-    }
-
-    if (action === 'gift') {
-      if (!this.infiniteMana && chosen.gold < 30) {
-        return { ok: false, message: `${chosen.name} needs 30🪙 Gold to send a diplomatic gift.` };
-      }
-      if (!this.infiniteMana) chosen.gold -= 30;
-      target.gold += 30;
-      const nextSt = adjustBilateralTrust(chosen, target, 18, '+Diplomatic Gift');
-      const warRefused = cur === 'war' && !aiAcceptsPeaceOffer(this, target, chosen, 30);
-      const nextRel: RelationState =
-        cur === 'war'
-          ? warRefused
-            ? 'war'
-            : 'neutral'
-          : cur === 'neutral'
-            ? 'trade'
-            : nextSt.trust >= ALLIANCE_TRUST_REQ
-              ? 'alliance'
-              : 'trade';
-      this.setDiplomacy(chosen.id, target.id, nextRel);
-      return {
-        ok: true,
-        message: `${chosen.name} sent 30🪙 to ${target.name}${warRefused ? ', who refuse peace while winning' : ''} (${nextRel.toUpperCase()} · Trust ${nextSt.trust}/100).`,
-      };
-    }
-
-    if (action === 'alliance') {
-      if (cur === 'war' && !this.infiniteMana) {
-        return { ok: false, message: `Make peace with ${target.name} via Neutral or Gift before forging an Alliance.` };
-      }
-      if (!this.infiniteMana && standing.trust < ALLIANCE_TRUST_REQ) {
-        return {
-          ok: false,
-          message: `Need ${ALLIANCE_TRUST_REQ}+ Trust with ${target.name} (have ${standing.trust}/100) — send a Gift, Envoy, or Trade first.`,
-        };
-      }
-      if (!this.infiniteMana && !this.spendFaith(25)) {
-        return { ok: false, message: 'Need 25⚡ Faith to bless a Sacred Alliance.' };
-      }
-      adjustBilateralTrust(chosen, target, 12, '+Sacred Alliance');
-      this.setDiplomacy(chosen.id, target.id, 'alliance');
-      return { ok: true, message: `${chosen.name} & ${target.name} sealed a Sacred Alliance!` };
-    }
-
-    // Demand Tribute
-    if (cur === 'war') {
-      return {
-        ok: false,
-        message: `${target.name} rejects tribute demands while at war!`,
-      };
-    }
-    const cd = chosen.tributeCooldowns?.[target.id] ?? 0;
-    if (!this.infiniteMana && cd > 0) {
-      return {
-        ok: false,
-        message: `${target.name} refused further tribute (${cd} tick cooldown).`,
-      };
-    }
-    const paid = Math.min(25, Math.floor(target.gold * 0.45));
-    if (paid < 1) {
-      return {
-        ok: false,
-        message: `${target.name}'s treasury is depleted (${Math.floor(target.gold)}🪙) — no tribute available.`,
-      };
-    }
-    target.gold = Math.max(0, target.gold - paid);
-    chosen.gold += paid;
-    chosen.tributeCooldowns = { ...(chosen.tributeCooldowns ?? {}), [target.id]: 6 };
-    adjustBilateralTrust(chosen, target, -18, '-Demanded Tribute');
-    if (cur === 'alliance') {
-      this.setDiplomacy(chosen.id, target.id, 'trade');
-    } else if (cur === 'trade') {
-      this.setDiplomacy(chosen.id, target.id, 'neutral');
-    } else if (cur === 'neutral' && target.doctrine === 'conquest') {
-      this.setDiplomacy(chosen.id, target.id, 'war');
-    } else {
-      this.addChronicle(`${target.name} paid ${paid}🪙 tribute to ${chosen.name}.`, 'warn');
-    }
-    this.rebuildTradeRoutes();
-    return { ok: true, message: `${target.name} yielded ${paid}🪙 tribute.` };
+    return executeDiplomacyActionInWorld(this, targetCivId, action);
   }
 
-  /**
-   * `cacheCensus` (end of stepWorldTick only): leave the structure census walked here for the next realtime step to
-   * reuse (structureCensus.getFreshStructureCensus).
-   *
-   * Returns the census it walked. That walk also lists the airports, market buildings and holy sites, so this
-   * method needs no tile walk of its own, and a caller that goes on to `evaluateVictories` can pass the census on
-   * instead of walking the map a third time. The census is exact for the tiles as they are on return: the blockade
-   * pass only writes `blockaded`, never a structure, owner or build progress.
-   */
   public rebuildTradeRoutes(cacheCensus = false): StructureCensus {
-    const census = getFreshStructureCensus(this, cacheCensus);
-    const { fullyBlockadedCivs } = evaluateNavalBlockades(this, census);
-    const chosenSeaMult = getActiveRelicModifiers(this, this.chosenCivId).seaTradeMult;
-    const hasAirdock = new Set<number>();
-    const hasIntlAirport = new Set<number>();
-    const hasDock = new Set<number>();
-    const hasMarket = new Set<number>();
-    const cityLists = new Map<number, Coord[]>();
-
-    for (const c of this.civs) cityLists.set(c.id, []);
-
-    // Town halls, air docks, docks and cargo seaports are census candidates; airports and market buildings are the
-    // census's trade sites. Both lists are row-major, so each civ's town halls keep the order the map walk gave them.
-    const noteTradeTile = (t: Tile): void => {
-      if (t.ownerCivId === null || t.buildProgress < 100) return;
-      if (t.structure === 'town_hall') cityLists.get(t.ownerCivId)?.push({ x: t.x, y: t.y });
-      else if (
-        t.structure === 'airdock' ||
-        t.structure === 'regional_airport' ||
-        t.structure === 'international_airport'
-      ) {
-        hasAirdock.add(t.ownerCivId);
-        if (t.structure === 'international_airport') hasIntlAirport.add(t.ownerCivId);
-      }
-      else if (t.structure === 'dock' || (t.structure === 'cargo_seaport' && isMultiTilePrimary(t))) {
-        hasDock.add(t.ownerCivId);
-      }
-      else if (t.structure === 'market' || t.structure === 'bank' || t.structure === 'emporium') {
-        hasMarket.add(t.ownerCivId);
-      }
-    };
-    for (const t of census.candidates) noteTradeTile(t);
-    for (const t of census.tradeSites) noteTradeTile(t);
-
-    const routes: TradeRoute[] = [];
-    for (const c of this.civs) {
-      if (!c.isAlive) continue;
-      const halls = cityLists.get(c.id) ?? [];
-      if (!c.capital && halls[0]) {
-        c.capital = { ...halls[0] };
-      }
-      const capInHalls = Boolean(
-        c.capital && halls.some((h) => h.x === c.capital!.x && h.y === c.capital!.y)
-      );
-      if (capInHalls && c.capital) {
-        const otherHalls = halls
-          .filter((h) => h.x !== c.capital!.x || h.y !== c.capital!.y)
-          .map((h) => ({ ...h }));
-        c.cities = [{ ...c.capital }, ...otherHalls];
-      } else {
-        c.cities = halls.map((h) => ({ ...h }));
-      }
-      for (let i = 1; i < c.cities.length; i++) {
-        const mode = hasAirdock.has(c.id) ? 'air' : 'land';
-        const intlAirMult = mode === 'air' && hasIntlAirport.has(c.id) ? 1.35 : 1.0;
-        const fuelAirMult = mode === 'air' && hasRefinedFuelSupply(c) ? 1.12 : 1.0;
-        routes.push({
-          id: `dom-${c.id}-${i}`,
-          fromCivId: c.id,
-          toCivId: c.id,
-          fromCity: { ...c.cities[0] },
-          toCity: { ...c.cities[i] },
-          mode,
-          goldPerTick: Number(
-            (mode === 'air' ? (4 + eraWeight(c.era) * 0.7) * intlAirMult * fuelAirMult : 2.5 + eraWeight(c.era) * 0.5).toFixed(1)
-          ),
-          active: true,
-        });
-      }
-    }
-
-    for (let i = 0; i < this.civs.length; i++) {
-      for (let j = i + 1; j < this.civs.length; j++) {
-        const a = this.civs[i];
-        const b = this.civs[j];
-        if (!a.isAlive || !b.isAlive || !a.capital || !b.capital) continue;
-        const rel = a.relations[b.id];
-        if (rel !== 'trade' && rel !== 'alliance') continue;
-        const bothAir = hasAirdock.has(a.id) && hasAirdock.has(b.id);
-        const bothSea = hasDock.has(a.id) && hasDock.has(b.id);
-        const anyMarketOrPort =
-          bothAir ||
-          bothSea ||
-          hasMarket.has(a.id) ||
-          hasMarket.has(b.id) ||
-          hasDock.has(a.id) ||
-          hasDock.has(b.id);
-        if (!anyMarketOrPort) continue;
-        const mode = bothAir ? 'air' : bothSea ? 'sea' : 'land';
-        const intlAirMult = mode === 'air' && (hasIntlAirport.has(a.id) || hasIntlAirport.has(b.id)) ? 1.35 : 1.0;
-        const fuelAirMult =
-          mode === 'air' && (hasRefinedFuelSupply(a) || hasRefinedFuelSupply(b)) ? 1.12 : 1.0;
-        const hasResource = (civ: Civilization, kind: 'coal_fuel' | 'crude_oil' | 'refined_fuel' | 'fresh_seafood_game'): boolean =>
-          Boolean(civ.businessEcosystem?.commodityFlows.some((f) => f.commodity === kind && f.supplierCount > 0));
-        const complementaryResource = (['coal_fuel', 'crude_oil', 'refined_fuel', 'fresh_seafood_game'] as const).some(
-          (k) => hasResource(a, k) !== hasResource(b, k)
-        );
-        const resourceTradeMult = complementaryResource ? 1.15 : 1.0;
-        const base =
-          mode === 'air'
-            ? (6 + (eraWeight(a.era) + eraWeight(b.era)) * 0.8) * intlAirMult * fuelAirMult
-            : mode === 'sea'
-              ? 4.5 + (eraWeight(a.era) + eraWeight(b.era)) * 0.6
-              : 3.5 + (eraWeight(a.era) + eraWeight(b.era)) * 0.5;
-        const allianceMult = rel === 'alliance' ? 1.25 : 1.0;
-        const hsrBonus = 1 + Math.min(0.25, ((a.hsrBorderLinks ?? 0) + (b.hsrBorderLinks ?? 0)) * 0.05);
-        const diploTradeMult = getBilateralTradeMultiplier(a, b, this) * resourceTradeMult * hsrBonus;
-        const sanctionBaked = isSanctionActiveBetween(a, b);
-        const relicMult =
-          mode === 'sea' && (a.id === this.chosenCivId || b.id === this.chosenCivId)
-            ? chosenSeaMult
-            : 1.0;
-        const seaBlocked =
-          mode === 'sea' && (fullyBlockadedCivs.has(a.id) || fullyBlockadedCivs.has(b.id));
-        routes.push({
-          id: `ext-${a.id}-${b.id}`,
-          fromCivId: a.id,
-          toCivId: b.id,
-          fromCity: { ...a.capital },
-          toCity: { ...b.capital },
-          mode,
-          goldPerTick: Number((base * allianceMult * relicMult * diploTradeMult).toFixed(1)),
-          active: !seaBlocked,
-          ...(sanctionBaked
-            ? {
-                unsanctionedGoldPerTick: Number(
-                  ((base * allianceMult * relicMult * diploTradeMult) / SANCTION_TRADE_ROUTE_MULT).toFixed(1)
-                ),
-              }
-            : {}),
-        });
-      }
-    }
-
-    this.tradeRoutes = routes;
-    return census;
+    return rebuildTradeRoutesInWorld(this, cacheCensus);
   }
 
-  /**
-   * `census`: one walked just now over these same tiles (what `rebuildTradeRoutes` returns), when the caller has one,
-   * so the holy sites come from its list instead of another full-map walk. Leave it out and the map is walked here.
-   */
   public evaluateVictories(recordIfWon = false, census?: StructureCensus): VictoryProgress[] {
-    const chosen = this.getChosenCiv();
-    let holySites = 0;
-    const isChosenHolySite = (t: Tile): boolean =>
-      t.ownerCivId === chosen.id &&
-      t.buildProgress >= 100 &&
-      (!isMultiTile(t) || isMultiTilePrimary(t)) &&
-      (t.structure === 'shrine' ||
-        t.structure === 'amphitheater' ||
-        t.structure === 'mage_tower' ||
-        t.structure === 'wonder');
-    if (census) {
-      for (const t of census.holySites) if (isChosenHolySite(t)) holySites++;
-    } else {
-      for (let y = 0; y < MAP_SIZE; y++) {
-        for (let x = 0; x < MAP_SIZE; x++) {
-          if (isChosenHolySite(this.tiles[y][x])) holySites++;
-        }
-      }
-    }
-
-    const otherCivs = this.civs.filter((c) => c.id !== chosen.id);
-    const aliveOthers = otherCivs.filter((c) => c.isAlive);
-    const subjugatedOrDefeatedCount = otherCivs.filter(
-      (c) => !c.isAlive || c.vassalOf === chosen.id
-    ).length;
-    const alliedCount = aliveOthers.filter((c) => chosen.relations[c.id] === 'alliance').length;
-    const diploTarget = aliveOthers.length > 0 ? aliveOthers.length : 2;
-
-    const wonderScore = (chosen.wonderBuilt ? 1 : 0) + (chosen.era >= 3 ? 1 : 0);
-    const slottedRelics = chosen.archaeology
-      ? chosen.archaeology.artifacts.filter((a) => Boolean(a.slottedAt)).length
-      : 0;
-    const curatedCultureBonus =
-      (chosen.archaeology?.activeSetCount ?? 0) * 40 + slottedRelics * 12;
-    const cultureScore = Math.floor(chosen.knowledge + holySites * 45 + curatedCultureBonus);
-
-    const tracks: VictoryProgress[] = [
-      {
-        type: 'wonder',
-        label: 'Pantheon Wonder (Age III)',
-        current: wonderScore,
-        target: 2,
-        pct: Math.min(100, Math.round((wonderScore / 2) * 100)),
-        achieved: chosen.isAlive && chosen.wonderBuilt && chosen.era >= 3,
-      },
-      {
-        type: 'faith_culture',
-        label: 'Sacred Enlightenment',
-        current: cultureScore,
-        target: 900,
-        pct: Math.min(100, Math.round((cultureScore / 900) * 100)),
-        achieved: chosen.isAlive && cultureScore >= 900,
-      },
-      {
-        type: 'diplomatic',
-        label: 'Grand Alliance',
-        current: alliedCount,
-        target: diploTarget,
-        pct: Math.min(100, Math.round((alliedCount / diploTarget) * 100)),
-        achieved: chosen.isAlive && aliveOthers.length > 0 && alliedCount >= diploTarget,
-      },
-      {
-        type: 'conquest',
-        label: 'Supreme Dominion',
-        current: subjugatedOrDefeatedCount,
-        target: Math.max(1, otherCivs.length),
-        pct: Math.min(100, Math.round((subjugatedOrDefeatedCount / Math.max(1, otherCivs.length)) * 100)),
-        achieved: chosen.isAlive && otherCivs.length > 0 && subjugatedOrDefeatedCount >= otherCivs.length,
-      },
-    ];
-
-    if (recordIfWon && !this.victory) {
-      const won = tracks.find((tr) => tr.achieved);
-      if (won) {
-        this.victory = {
-          type: won.type,
-          winnerCivId: chosen.id,
-          winnerName: chosen.name,
-          year: this.paceYear,
-        };
-        this.addChronicle(
-          `GLORIOUS VICTORY: ${chosen.name} fulfilled "${won.label}" in Year ${this.paceYear}! Endless sandbox continues.`,
-          'good',
-          chosen.capital ?? undefined
-        );
-        if (chosen.capital) {
-          this.spawnEffect({
-            type: 'banner_pulse',
-            x: chosen.capital.x + 0.5,
-            y: chosen.capital.y + 0.5,
-            timer: 1.5,
-            maxTimer: 1.5,
-            color: '#fde047',
-            label: 'VICTORY!',
-          });
-        }
-      }
-    }
-
-    return tracks;
+    return evaluateVictoriesInWorld(this, recordIfWon, census);
   }
 
   public addChronicle(
@@ -3384,9 +2294,20 @@ export class WorldState implements WorldContext {
     while (q.length > 0) q.shift()!.run();
   }
 
+  public syncMaxFaith(): number {
+    this.maxFaith = computeMaxFaith(this);
+    return this.maxFaith;
+  }
+
   public addFaith(amount: number): void {
-    if (amount <= 0) return;
+    if (!Number.isFinite(amount) || amount <= 0) return;
+    // Passive regeneration stops at maxFaith and never clobbers soft-overflow Faith above maxFaith.
+    if (this.faith >= this.maxFaith) return;
     this.faith = Math.min(this.maxFaith, this.faith + amount);
+  }
+
+  public grantFaithWithOverflow(amount: number, _reason?: string): FaithGrantResult {
+    return grantFaithWithOverflowOnContext(this, amount);
   }
 
   public spendFaith(amount: number): boolean {
@@ -3570,13 +2491,15 @@ export class WorldState implements WorldContext {
     x: number,
     y: number,
     leaveRuins = false,
-    preserveCanalOpt: boolean | { preserveCanal?: boolean } = false
+    preserveCanalOpt: boolean | { preserveCanal?: boolean; skipHydroDrain?: boolean } = false
   ): void {
     if (!inBounds(x, y)) return;
     const t = this.tiles[y][x];
     if (t.structure === 'none') return;
     const preserveCanal =
       typeof preserveCanalOpt === 'boolean' ? preserveCanalOpt : Boolean(preserveCanalOpt?.preserveCanal);
+    const skipHydroDrain =
+      typeof preserveCanalOpt === 'object' && preserveCanalOpt !== null && Boolean(preserveCanalOpt.skipHydroDrain);
     if (isCuratableLandmark(t.structure) && t.ownerCivId !== null) {
       const anchorX = t.multiTileOrigin?.x ?? x;
       const anchorY = t.multiTileOrigin?.y ?? y;
@@ -3585,18 +2508,26 @@ export class WorldState implements WorldContext {
     if (t.multiTileOrigin) {
       const { x: ox, y: oy } = t.multiTileOrigin;
       const { w: mw, h: mh } = getMultiTileSize(t);
+      const wasHydroDam = t.structure === 'hydro_dam';
       for (let dy = 0; dy < mh; dy++) {
         for (let dx = 0; dx < mw; dx++) {
           const cell = this.tiles[oy + dy]?.[ox + dx];
           if (cell) {
             cell.multiTileOrigin = null;
             cell.multiTileSize = null;
-            this.destroyStructureAt(ox + dx, oy + dy, leaveRuins, preserveCanal);
+            this.destroyStructureAt(ox + dx, oy + dy, leaveRuins, {
+              preserveCanal,
+              skipHydroDrain: wasHydroDam || skipHydroDrain,
+            });
           }
         }
       }
+      if (wasHydroDam && !skipHydroDrain) {
+        drainHydroReservoir(this, ox, oy);
+      }
       return;
     }
+    const wasSingleHydroDam = t.structure === 'hydro_dam' && !skipHydroDrain;
     if (t.structure === 'wonder' && t.ownerCivId !== null) {
       const c = this.getCiv(t.ownerCivId);
       if (c) c.wonderBuilt = false;
@@ -3633,6 +2564,7 @@ export class WorldState implements WorldContext {
     t.customCoaster = undefined;
     t.designSeed = undefined;
     t.designSeedSt = undefined;
+    t.previewSeed = undefined;
     removeSkybridgesAt(this, x, y); // a demolished high-rise takes its skybridges with it (either endpoint)
     t.skybridgeTo = undefined;
     t.adaptedFrom = undefined;
@@ -3749,6 +2681,9 @@ export class WorldState implements WorldContext {
       t.ruinArtifactSeed = undefined;
       t.underCanal = undefined;
     }
+    if (wasSingleHydroDam) {
+      drainHydroReservoir(this, x, y);
+    }
     this.markTileDirty(x, y);
   }
 
@@ -3788,70 +2723,16 @@ export class WorldState implements WorldContext {
     this.activeCasinoTheme = theme;
   }
 
-  /** Saves a custom Mini-Park Studio design on `civId` and immediately refreshes theme park synergy & 3D rides. */
   public applyThemeParkMiniGameDesign(civId: number, design: ThemeParkMiniGameData): boolean {
-    this.finishWorldTick(); // never record or edit a world whose macro tick is half done
-    const civ = this.getCiv(civId);
-    if (!civ) return false;
-    civ.themeParkMiniGame = {
-      ...design,
-      ...(design.customCoaster ? { customCoaster: normalizeCustomCoasterDesign(design.customCoaster) } : {}),
-    };
-    evaluateCitySystems(this, { reuseBorders: true });
-    this.recalculatePopAndCap();
-    return true;
+    return applyThemeParkMiniGameDesignInWorld(this, civId, design);
   }
 
-  /**
-   * Applies a custom 3D Roller Coaster design directly onto an existing `roller_coaster` lot
-   * (atomic Undo/Redo, full multi-tile chunk invalidation, and live dynamic train refresh).
-   */
   public applyCustomCoasterDesign(
     tx: number,
     ty: number,
     rawDesign: Partial<CustomCoasterDesign>
   ): { ok: boolean; reason?: string; origin?: Coord; design?: CustomCoasterDesign } {
-    this.finishWorldTick(); // never record or edit a world whose macro tick is half done
-    if (tx < 0 || ty < 0 || tx >= MAP_SIZE || ty >= MAP_SIZE) {
-      return { ok: false, reason: 'Tile out of bounds.' };
-    }
-    const hit = this.tiles[ty][tx];
-    if (hit.structure !== 'roller_coaster') {
-      return { ok: false, reason: 'Select a Roller Coaster lot to customize its 3D track.' };
-    }
-    const ox = hit.multiTileOrigin?.x ?? tx;
-    const oy = hit.multiTileOrigin?.y ?? ty;
-    const primary = this.tiles[oy]?.[ox];
-    if (!primary || primary.structure !== 'roller_coaster') {
-      return { ok: false, reason: 'Could not locate primary Roller Coaster lot.' };
-    }
-    const sz = primary.multiTileSize ?? { w: 1, h: 1 };
-    const design = normalizeCustomCoasterDesign(rawDesign);
-
-    const beforeCap = captureForEdit(this, undefined);
-    for (let dy = 0; dy < sz.h; dy++) {
-      for (let dx = 0; dx < sz.w; dx++) {
-        const cell = this.tiles[oy + dy]?.[ox + dx];
-        if (!cell) continue;
-        cell.customCoaster = dx === 0 && dy === 0 ? { ...design } : undefined;
-        this.markTileDirty(ox + dx, oy + dy, true);
-      }
-    }
-    const civ = this.getCiv(primary.ownerCivId);
-    if (civ?.themeParkMiniGame) {
-      civ.themeParkMiniGame = { ...civ.themeParkMiniGame, customCoaster: { ...design } };
-    }
-    this.renderDirtyVersion++;
-    this.pushEditHistory(`Customize Coaster (${design.name})`, beforeCap);
-    evaluateCitySystems(this, { reuseBorders: true });
-    return { ok: true, origin: { x: ox, y: oy }, design };
-  }
-
-  /** The toolbar's age rule for coasters, which the Coaster Designer follows too. */
-  private coasterAgeRefusal(civ: Civilization): string | null {
-    const def = STRUCTURE_DEFS.roller_coaster;
-    if (this.infiniteMana || civ.era >= def.minEra) return null;
-    return `Reach ${ERA_DEFS[def.minEra].name} (or enable Inf. Mana) for ${def.label}.`;
+    return applyCustomCoasterDesignInWorld(this, tx, ty, rawDesign, (label, cap) => this.pushEditHistory(label, cap));
   }
 
   /** What the Coaster Designer's Place button will charge the chosen city, and why it cannot be used yet. */
@@ -3862,18 +2743,7 @@ export class WorldState implements WorldContext {
     lockedReason: string | null;
     affordable: boolean;
   } {
-    const def = STRUCTURE_DEFS.roller_coaster;
-    const civ = this.getChosenCiv();
-    const woodCost = this.infiniteMana ? 0 : def.woodCost;
-    const stoneCost = this.infiniteMana ? 0 : def.stoneCost;
-    const goldCost = this.infiniteMana ? 0 : def.goldCost;
-    return {
-      woodCost,
-      stoneCost,
-      goldCost,
-      lockedReason: this.coasterAgeRefusal(civ),
-      affordable: civ.wood >= woodCost && civ.stone >= stoneCost && civ.gold >= goldCost,
-    };
+    return customCoasterQuoteInWorld(this);
   }
 
   /** Validates whether a 4x4 Custom 3D Roller Coaster can be built at top-left `(ox, oy)` for `civId`. */
@@ -3889,54 +2759,9 @@ export class WorldState implements WorldContext {
     stoneCost: number;
     goldCost: number;
   } {
-    const def = STRUCTURE_DEFS.roller_coaster;
-    const woodCost = def.woodCost;
-    const stoneCost = def.stoneCost;
-    const goldCost = def.goldCost;
-    const civ = this.getCiv(civId);
-    if (!civ) return { ok: false, reason: 'No active civilization.', padElev: 1, woodCost, stoneCost, goldCost };
-    const dim = 4;
-    if (ox < 1 || oy < 1 || ox + dim >= MAP_SIZE - 1 || oy + dim >= MAP_SIZE - 1) {
-      return { ok: false, reason: 'Stay inside the playable map border.', padElev: 1, woodCost, stoneCost, goldCost };
-    }
-    const ageRefusal = this.coasterAgeRefusal(civ);
-    if (ageRefusal) return { ok: false, reason: ageRefusal, padElev: 1, woodCost, stoneCost, goldCost };
-    if (!this.infiniteMana && (civ.wood < woodCost || civ.stone < stoneCost || civ.gold < goldCost)) {
-      return {
-        ok: false,
-        reason: `Need ${woodCost}🪵 ${stoneCost}🪨 ${goldCost}🪙 to construct.`,
-        padElev: 1,
-        woodCost,
-        stoneCost,
-        goldCost,
-      };
-    }
-    let minE = 9, maxE = -1, sumE = 0;
-    for (let dy = 0; dy < dim; dy++) {
-      for (let dx = 0; dx < dim; dx++) {
-        const cell = this.tiles[oy + dy][ox + dx];
-        if (cell.elevation === 0 || cell.terrain === 'water' || cell.terrain === 'mountain' || cell.terrain === 'lava') {
-          return { ok: false, reason: 'Coaster footprint needs clear dry land (no water or peaks).', padElev: 1, woodCost, stoneCost, goldCost };
-        }
-        if (cell.structure !== 'none') {
-          return { ok: false, reason: 'Clear existing structures inside the 4×4 footprint first.', padElev: 1, woodCost, stoneCost, goldCost };
-        }
-        if (cell.elevation < minE) minE = cell.elevation;
-        if (cell.elevation > maxE) maxE = cell.elevation;
-        sumE += cell.elevation;
-      }
-    }
-    if (maxE - minE > 1) {
-      return { ok: false, reason: 'Terrain is too steep — pick flatter land.', padElev: 1, woodCost, stoneCost, goldCost };
-    }
-    const padElev = Math.max(1, Math.min(4, Math.round(sumE / (dim * dim))));
-    return { ok: true, padElev, woodCost, stoneCost, goldCost };
+    return validateCustomCoasterPlacementInWorld(this, civId, ox, oy);
   }
 
-  /**
-   * Stamps a newly designed 4x4 Custom 3D Roller Coaster onto `(ox, oy)` with cardinal rotation `rot`
-   * (atomic Undo/Redo, instant build completion, and live city synergy evaluation).
-   */
   public buildCustomCoasterAt(
     civId: number,
     rawDesign: Partial<CustomCoasterDesign>,
@@ -3944,68 +2769,9 @@ export class WorldState implements WorldContext {
     oy: number,
     rot: 0 | 1 | 2 | 3 = 0
   ): { ok: boolean; reason?: string; origin?: Coord; design?: CustomCoasterDesign } {
-    this.finishWorldTick(); // never record or edit a world whose macro tick is half done
-    const check = this.validateCustomCoasterPlacement(civId, ox, oy);
-    if (!check.ok) return { ok: false, reason: check.reason };
-    const civ = this.getCiv(civId)!;
-    const design = normalizeCustomCoasterDesign(rawDesign);
-    const stDef = STRUCTURE_DEFS.roller_coaster;
-    const dim = 4;
-    const maxHp = Math.round(stDef.maxHp * (1 + (eraWeight(civ.era) - 1) * 0.35) * (1 + (dim * dim - 1) * 0.35));
-
-    const beforeCap = captureForEdit(this, undefined);
-    if (!this.infiniteMana) {
-      civ.wood = Math.max(0, civ.wood - check.woodCost);
-      civ.stone = Math.max(0, civ.stone - check.stoneCost);
-      civ.gold = Math.max(0, civ.gold - check.goldCost);
-    }
-
-    const originCoord: Coord = { x: ox, y: oy };
-    const sizeObj = { w: dim, h: dim };
-    for (let dy = 0; dy < dim; dy++) {
-      for (let dx = 0; dx < dim; dx++) {
-        const tx = ox + dx;
-        const ty = oy + dy;
-        const cell = this.tiles[ty][tx];
-        if (cell.terrain === 'forest') cell.terrain = 'grass';
-        cell.elevation = check.padElev as ElevationLevel;
-        cell.ownerCivId = civ.id;
-        cell.structure = 'roller_coaster';
-        cell.breached = false;
-        cell.blockaded = false;
-        cell.zone = getStructureZoneCategory('roller_coaster');
-        cell.zoneDensity = getStructureDensityTier('roller_coaster');
-        cell.structureEra = Math.max(civ.era, stDef.minEra) as EraId;
-        cell.level = 1;
-        cell.maxHp = maxHp;
-        cell.hp = maxHp;
-        cell.buildProgress = 100;
-        cell.parkStyle = undefined;
-        cell.casinoTheme = undefined;
-        cell.customCoaster = dx === 0 && dy === 0 ? { ...design } : undefined;
-        cell.resourceNode = 'none';
-        cell.resourceAmount = 0;
-        cell.buildingRot = rot;
-        cell.multiTileOrigin = { ...originCoord };
-        cell.multiTileSize = { ...sizeObj };
-        this.markTileDirty(tx, ty, true);
-      }
-    }
-
-    if (civ.themeParkMiniGame) {
-      civ.themeParkMiniGame = { ...civ.themeParkMiniGame, customCoaster: { ...design } };
-    }
-    this.renderDirtyVersion++;
-    this.pushEditHistory(`Custom Coaster (${design.name})`, beforeCap);
-    evaluateCitySystems(this, { reuseBorders: true });
-    this.recalculatePopAndCap();
-    return { ok: true, origin: originCoord, design };
+    return buildCustomCoasterAtInWorld(this, civId, rawDesign, ox, oy, rot, (label, cap) => this.pushEditHistory(label, cap));
   }
 
-  /**
-   * Validates whether a compiled Mini-Park Blueprint can be built at top-left map coordinate `(ox, oy)`
-   * with clockwise rotation `rot` (`0..3`) for `civId`.
-   */
   public validateThemeParkBlueprintPlacement(
     civId: number,
     design: ThemeParkMiniGameData,
@@ -4021,118 +2787,9 @@ export class WorldState implements WorldContext {
     ownedCount: number;
     flat: boolean;
   } {
-    const plan = precompiledPlan ?? compileMiniParkBlueprint(decodeMiniParkGrid(design.gridCode), rot);
-    const civ = this.getCiv(civId);
-    if (!civ || !civ.isAlive) {
-      return { ok: false, reason: 'No active civilization found.', plan, padElev: 1, ownedCount: 0, flat: false };
-    }
-    if (plan.pieces.length === 0) {
-      return { ok: false, reason: 'Design at least one attraction in Mini-Park Studio first.', plan, padElev: 1, ownedCount: 0, flat: false };
-    }
-    if (!this.infiniteMana && civ.era < plan.minEra) {
-      return {
-        ok: false,
-        reason: `Requires ${ERA_DEFS[plan.minEra].name} for rides in this blueprint (or enable Inf. Mana).`,
-        plan,
-        padElev: 1,
-        ownedCount: 0,
-        flat: false,
-      };
-    }
-    if (!this.infiniteMana && (civ.wood < plan.woodCost || civ.stone < plan.stoneCost || civ.gold < plan.goldCost)) {
-      return {
-        ok: false,
-        reason: `Need ${plan.woodCost}🪵 ${plan.stoneCost}🪨 ${plan.goldCost}🪙 to build this Theme Park.`,
-        plan,
-        padElev: 1,
-        ownedCount: 0,
-        flat: false,
-      };
-    }
-
-    if (ox < 1 || oy < 1 || ox + plan.width > MAP_SIZE - 1 || oy + plan.height > MAP_SIZE - 1) {
-      return { ok: false, reason: 'Theme Park footprint extends past map edge.', plan, padElev: 1, ownedCount: 0, flat: false };
-    }
-
-    let minElev = 99;
-    let maxElev = -99;
-    const elevCounts = new Map<number, number>();
-    let ownedCount = 0;
-
-    for (const p of plan.pieces) {
-      for (let dy = 0; dy < p.h; dy++) {
-        for (let dx = 0; dx < p.w; dx++) {
-          const tx = ox + p.dx + dx;
-          const ty = oy + p.dy + dy;
-          const t = this.tiles[ty]?.[tx];
-          if (!t) {
-            return { ok: false, reason: 'Out of map bounds.', plan, padElev: 1, ownedCount: 0, flat: false };
-          }
-          if (
-            t.elevation < 1 ||
-            t.terrain === 'water' ||
-            t.terrain === 'deep_water' ||
-            t.terrain === 'mountain' ||
-            t.terrain === 'lava'
-          ) {
-            return { ok: false, reason: 'Requires buildable dry land (avoid water & mountains).', plan, padElev: 1, ownedCount: 0, flat: false };
-          }
-          if (t.ownerCivId !== null && t.ownerCivId !== civId) {
-            return { ok: false, reason: 'Cannot build inside a rival realm.', plan, padElev: 1, ownedCount: 0, flat: false };
-          }
-          if (t.structure !== 'none' || t.elevatedDeck || t.subwayTunnel || t.historic) {
-            return { ok: false, reason: 'Choose open land clear of existing buildings, roads & tunnels.', plan, padElev: 1, ownedCount: 0, flat: false };
-          }
-          if (t.ownerCivId === civId) ownedCount++;
-          if (t.elevation < minElev) minElev = t.elevation;
-          if (t.elevation > maxElev) maxElev = t.elevation;
-          elevCounts.set(t.elevation, (elevCounts.get(t.elevation) ?? 0) + 1);
-        }
-      }
-    }
-
-    if (maxElev - minElev > 1) {
-      return { ok: false, reason: 'Terrain is too steep — choose flatter ground.', plan, padElev: minElev, ownedCount, flat: false };
-    }
-
-    // Ensure site is inside or right next to the player's realm (within 6 tiles of owned territory)
-    let nearRealm = ownedCount > 0;
-    if (!nearRealm) {
-      const rx0 = Math.max(0, ox - 6);
-      const ry0 = Math.max(0, oy - 6);
-      const rx1 = Math.min(MAP_SIZE - 1, ox + plan.width + 5);
-      const ry1 = Math.min(MAP_SIZE - 1, oy + plan.height + 5);
-      outer: for (let y = ry0; y <= ry1; y++) {
-        const row = this.tiles[y];
-        for (let x = rx0; x <= rx1; x++) {
-          if (row[x].ownerCivId === civId) {
-            nearRealm = true;
-            break outer;
-          }
-        }
-      }
-    }
-    if (!nearRealm) {
-      return { ok: false, reason: 'Place your Theme Park inside or near your realm borders.', plan, padElev: minElev, ownedCount, flat: maxElev === minElev };
-    }
-
-    let padElev = minElev;
-    let bestCount = -1;
-    for (const [el, cnt] of elevCounts.entries()) {
-      if (cnt > bestCount) {
-        bestCount = cnt;
-        padElev = el;
-      }
-    }
-
-    return { ok: true, plan, padElev, ownedCount, flat: maxElev === minElev };
+    return validateThemeParkBlueprintPlacementInWorld(this, civId, design, ox, oy, rot, precompiledPlan);
   }
 
-  /**
-   * Builds the full real 3D Theme Park layout designed in Mini-Park Studio onto the map at `(ox, oy)`,
-   * saves the Studio palette/dispatch tuning, optionally links the Gate to the nearest street within 6 tiles,
-   * and records one atomic Undo/Redo history entry.
-   */
   public buildThemeParkBlueprintAt(
     civId: number,
     design: ThemeParkMiniGameData,
@@ -4149,209 +2806,11 @@ export class WorldState implements WorldContext {
     focusTile: Coord | null;
     plan: CompiledParkBlueprint;
   } {
-    this.finishWorldTick(); // never record or edit a world whose macro tick is half done
-    const check = this.validateThemeParkBlueprintPlacement(civId, design, ox, oy, rot);
-    if (!check.ok) {
-      return {
-        ok: false,
-        reason: check.reason,
-        placedCount: 0,
-        roadConnectedTiles: 0,
-        center: null,
-        focusTile: null,
-        plan: check.plan,
-      };
-    }
-
-    const civ = this.getCiv(civId)!;
-    const plan = check.plan;
-    const beforeCap = captureForEdit(this, undefined);
-
-    if (!this.infiniteMana) {
-      civ.wood = Math.max(0, civ.wood - plan.woodCost);
-      civ.stone = Math.max(0, civ.stone - plan.stoneCost);
-      civ.gold = Math.max(0, civ.gold - plan.goldCost);
-    }
-
-    civ.themeParkMiniGame = { ...design };
-
-    let focusTile: Coord | null = null;
-    for (const piece of plan.pieces) {
-      const st = piece.structure;
-      const stDef = STRUCTURE_DEFS[st];
-      const px = ox + piece.dx;
-      const py = oy + piece.dy;
-      const isMulti = piece.w > 1 || piece.h > 1;
-      const originCoord: Coord = { x: px, y: py };
-      const sizeObj = { w: piece.w, h: piece.h };
-      const maxHp = Math.round(
-        stDef.maxHp * (1 + (eraWeight(civ.era) - 1) * 0.35) * (1 + (piece.w * piece.h - 1) * 0.35)
-      );
-
-      if (!focusTile && (st === 'roller_coaster' || st === 'theme_park_gate' || st === 'ferris_wheel')) {
-        focusTile = { x: px, y: py };
-      } else if (st === 'roller_coaster') {
-        focusTile = { x: px, y: py };
-      }
-
-      for (let dy = 0; dy < piece.h; dy++) {
-        for (let dx = 0; dx < piece.w; dx++) {
-          const tx = px + dx;
-          const ty = py + dy;
-          const cell = this.tiles[ty][tx];
-          if (cell.terrain === 'forest') cell.terrain = 'grass';
-          cell.elevation = Math.max(1, Math.min(4, check.padElev)) as ElevationLevel;
-          cell.ownerCivId = civ.id;
-          cell.structure = st;
-          cell.breached = false;
-          cell.blockaded = false;
-          cell.zone = getStructureZoneCategory(st);
-          cell.zoneDensity = getStructureDensityTier(st);
-          cell.structureEra = Math.max(civ.era, stDef.minEra) as EraId;
-          cell.level = 1;
-          cell.maxHp = maxHp;
-          cell.hp = maxHp;
-          cell.buildProgress = 100;
-          cell.parkStyle = st === 'park' ? piece.parkStyle : undefined;
-          cell.casinoTheme = undefined;
-          cell.customCoaster =
-            st === 'roller_coaster' && dx === 0 && dy === 0
-              ? design.customCoaster
-                ? normalizeCustomCoasterDesign(design.customCoaster)
-                : design.coasterClosed && design.gridCode
-                  ? normalizeCustomCoasterDesign({
-                      name: 'Mini-Park Signature Coaster',
-                      archetype: 'steel_looper',
-                      preset: 'mini_park_custom',
-                      gridCode: design.gridCode,
-                    })
-                  : undefined
-              : undefined;
-          cell.resourceNode = 'none';
-          cell.resourceAmount = 0;
-          cell.buildingRot = piece.rot;
-          cell.multiTileOrigin = isMulti ? { ...originCoord } : null;
-          cell.multiTileSize = isMulti ? { ...sizeObj } : null;
-          this.markTileDirty(tx, ty, true);
-        }
-      }
-    }
-
-    // Optional bounded BFS street spur connecting Gate entrance apron to the nearest city road (<= 6 tiles)
-    let roadConnectedTiles = 0;
-    if (opts?.connectRoad !== false) {
-      const startX = ox + plan.entranceLocal.dx;
-      const startY = oy + plan.entranceLocal.dy;
-      const maxSteps = 6;
-      const visited = new Map<number, number>();
-      const parent = new Map<number, number>();
-      const q: Array<{ x: number; y: number; d: number }> = [{ x: startX, y: startY, d: 0 }];
-      visited.set(startY * MAP_SIZE + startX, 0);
-      let hitKey = -1;
-      let head = 0;
-      const dirs: ReadonlyArray<readonly [number, number]> = [
-        [0, -1],
-        [1, 0],
-        [0, 1],
-        [-1, 0],
-      ];
-      while (head < q.length && hitKey < 0) {
-        const cur = q[head++];
-        if (cur.d >= maxSteps) continue;
-        const curKey = cur.y * MAP_SIZE + cur.x;
-        for (const [dx, dy] of dirs) {
-          const nx = cur.x + dx;
-          const ny = cur.y + dy;
-          if (nx < 1 || ny < 1 || nx >= MAP_SIZE - 1 || ny >= MAP_SIZE - 1) continue;
-          const nKey = ny * MAP_SIZE + nx;
-          if (visited.has(nKey)) continue;
-          const nt = this.tiles[ny][nx];
-          const isExistingRoad =
-            (nt.structure === 'road' || nt.structure === 'bridge' || nt.structure === 'pedestrian_street') &&
-            (nt.x < ox || nt.x >= ox + plan.width || nt.y < oy || nt.y >= oy + plan.height);
-          if (isExistingRoad) {
-            parent.set(nKey, curKey);
-            hitKey = nKey;
-            break;
-          }
-          if (
-            nt.structure === 'none' &&
-            nt.elevation >= 1 &&
-            Math.abs(nt.elevation - check.padElev) <= 1 &&
-            nt.terrain !== 'water' &&
-            nt.terrain !== 'deep_water' &&
-            nt.terrain !== 'mountain' &&
-            nt.terrain !== 'lava' &&
-            (nt.ownerCivId === null || nt.ownerCivId === civId) &&
-            !nt.elevatedDeck &&
-            !nt.historic
-          ) {
-            visited.set(nKey, cur.d + 1);
-            parent.set(nKey, curKey);
-            q.push({ x: nx, y: ny, d: cur.d + 1 });
-          }
-        }
-      }
-      if (hitKey >= 0) {
-        const roadDef = STRUCTURE_DEFS.road;
-        let cur = parent.get(hitKey) ?? -1;
-        const startKey = startY * MAP_SIZE + startX;
-        while (cur >= 0 && cur !== startKey) {
-          const rx = cur % MAP_SIZE;
-          const ry = (cur / MAP_SIZE) | 0;
-          const cell = this.tiles[ry][rx];
-          if (cell && cell.structure === 'none') {
-            if (cell.terrain === 'forest') cell.terrain = 'grass';
-            cell.ownerCivId = civ.id;
-            cell.structure = 'road';
-            cell.roadStyle = 'street';
-            cell.level = 1;
-            cell.maxHp = roadDef.maxHp;
-            cell.hp = roadDef.maxHp;
-            cell.buildProgress = 100;
-            cell.zone = 'none';
-            cell.resourceNode = 'none';
-            cell.resourceAmount = 0;
-            this.markTileDirty(rx, ry, true);
-            roadConnectedTiles++;
-          }
-          cur = parent.get(cur) ?? -1;
-        }
-      }
-    }
-
-    recalculateTerritories(this);
-    evaluateCitySystems(this);
-    this.recalculatePopAndCap();
-
-    const center: Coord = {
-      x: Math.floor(ox + plan.width * 0.5),
-      y: Math.floor(oy + plan.height * 0.5),
-    };
-    this.spawnEffect({
-      type: 'fireworks',
-      x: ox + plan.width * 0.5,
-      y: oy + plan.height * 0.5,
-      timer: 2.8,
-      maxTimer: 2.8,
-      color: '#fde047',
-    });
-    this.pushEditHistory('Mini-Park Blueprint', beforeCap);
-
-    return {
-      ok: true,
-      placedCount: plan.pieces.length,
-      roadConnectedTiles,
-      center,
-      focusTile: focusTile ?? center,
-      plan,
-    };
+    return buildThemeParkBlueprintAtInWorld(this, civId, design, ox, oy, rot, opts, (label, cap) =>
+      this.pushEditHistory(label, cap)
+    );
   }
 
-  /**
-   * Automatically finds the highest-scoring open, flat, roadside plot in or near `civId`'s realm
-   * and stamps out the full real 3D Theme Park blueprint there.
-   */
   public autoBuildThemeParkBlueprint(
     civId: number,
     design: ThemeParkMiniGameData
@@ -4364,154 +2823,7 @@ export class WorldState implements WorldContext {
     focusTile: Coord | null;
     plan: CompiledParkBlueprint;
   } {
-    const grid = decodeMiniParkGrid(design.gridCode);
-    const plans: CompiledParkBlueprint[] = [
-      compileMiniParkBlueprint(grid, 0),
-      compileMiniParkBlueprint(grid, 1),
-      compileMiniParkBlueprint(grid, 2),
-      compileMiniParkBlueprint(grid, 3),
-    ];
-    const civ = this.getCiv(civId);
-    if (!civ || !civ.isAlive) {
-      return { ok: false, reason: 'No active civilization found.', placedCount: 0, roadConnectedTiles: 0, center: null, focusTile: null, plan: plans[0] };
-    }
-    if (!this.infiniteMana && civ.era < plans[0].minEra) {
-      return {
-        ok: false,
-        reason: `Requires ${ERA_DEFS[plans[0].minEra].name} for rides in this blueprint (or enable Inf. Mana).`,
-        placedCount: 0,
-        roadConnectedTiles: 0,
-        center: null,
-        focusTile: null,
-        plan: plans[0],
-      };
-    }
-    if (!this.infiniteMana && (civ.wood < plans[0].woodCost || civ.stone < plans[0].stoneCost || civ.gold < plans[0].goldCost)) {
-      return {
-        ok: false,
-        reason: `Need ${plans[0].woodCost}🪵 ${plans[0].stoneCost}🪨 ${plans[0].goldCost}🪙 to auto-build this Theme Park.`,
-        placedCount: 0,
-        roadConnectedTiles: 0,
-        center: null,
-        focusTile: null,
-        plan: plans[0],
-      };
-    }
-
-    // Gather realm bounding box, existing road points & existing Theme Park anchors
-    let minX = MAP_SIZE - 1;
-    let minY = MAP_SIZE - 1;
-    let maxX = 0;
-    let maxY = 0;
-    const roadPts: Array<{ x: number; y: number }> = [];
-    const parkPts: Array<{ x: number; y: number }> = [];
-
-    for (let y = 1; y < MAP_SIZE - 1; y++) {
-      const row = this.tiles[y];
-      for (let x = 1; x < MAP_SIZE - 1; x++) {
-        const t = row[x];
-        if (t.ownerCivId !== civId) continue;
-        if (x < minX) minX = x;
-        if (x > maxX) maxX = x;
-        if (y < minY) minY = y;
-        if (y > maxY) maxY = y;
-        if (t.structure === 'road' || t.structure === 'pedestrian_street') {
-          if ((x + y) % 2 === 0) roadPts.push({ x, y });
-        } else if (THEME_PARK_STRUCTURES.has(t.structure) && isMultiTilePrimary(t)) {
-          parkPts.push({ x, y });
-        }
-      }
-    }
-
-    if (maxX < minX) {
-      return { ok: false, reason: 'No owned territory found for Auto-Build.', placedCount: 0, roadConnectedTiles: 0, center: null, focusTile: null, plan: plans[0] };
-    }
-
-    const sx0 = Math.max(2, minX - 6);
-    const sy0 = Math.max(2, minY - 6);
-    const sx1 = Math.min(MAP_SIZE - 3, maxX + 6);
-    const sy1 = Math.min(MAP_SIZE - 3, maxY + 6);
-    const capX = civ.capital?.x ?? Math.floor((minX + maxX) * 0.5);
-    const capY = civ.capital?.y ?? Math.floor((minY + maxY) * 0.5);
-
-    let best: { ox: number; oy: number; rot: 0 | 1 | 2 | 3; score: number } | null = null;
-
-    const evalCandidate = (ox: number, oy: number, rot: 0 | 1 | 2 | 3): void => {
-      const plan = plans[rot];
-      const v = this.validateThemeParkBlueprintPlacement(civId, design, ox, oy, rot, plan);
-      if (!v.ok) return;
-
-      const ex = ox + plan.entranceLocal.dx;
-      const ey = oy + plan.entranceLocal.dy;
-      let nearestRoad = 999;
-      for (let i = 0; i < roadPts.length; i++) {
-        const d = Math.abs(roadPts[i].x - ex) + Math.abs(roadPts[i].y - ey);
-        if (d < nearestRoad) nearestRoad = d;
-      }
-
-      let nearestPark = 999;
-      const cx = ox + plan.width * 0.5;
-      const cy = oy + plan.height * 0.5;
-      for (let i = 0; i < parkPts.length; i++) {
-        const d = Math.hypot(parkPts[i].x - cx, parkPts[i].y - cy);
-        if (d < nearestPark) nearestPark = d;
-      }
-
-      const capDist = Math.hypot(cx - capX, cy - capY);
-      let score = v.ownedCount * 1.4 + (v.flat ? 28 : 0);
-      if (nearestRoad <= 6) score += 130 - nearestRoad * 14;
-      else if (nearestRoad <= 12) score += 50 - nearestRoad * 3;
-      if (nearestPark <= 18) score += 45 - nearestPark * 1.5;
-      score -= Math.abs(capDist - 18) * 0.8;
-
-      if (!best || score > best.score) {
-        best = { ox, oy, rot, score };
-      }
-    };
-
-    // Fast coarse scan (stride 2) across realm + frontier
-    for (let oy = sy0; oy <= sy1; oy += 2) {
-      for (let ox = sx0; ox <= sx1; ox += 2) {
-        for (let r = 0; r < 4; r++) {
-          evalCandidate(ox, oy, r as 0 | 1 | 2 | 3);
-        }
-      }
-    }
-
-    // Refine around best coarse candidate (stride 1), or full stride-1 fallback if none found
-    if (best) {
-      const b = best as { ox: number; oy: number; rot: 0 | 1 | 2 | 3; score: number };
-      for (let oy = Math.max(1, b.oy - 2); oy <= Math.min(MAP_SIZE - 2, b.oy + 2); oy++) {
-        for (let ox = Math.max(1, b.ox - 2); ox <= Math.min(MAP_SIZE - 2, b.ox + 2); ox++) {
-          for (let r = 0; r < 4; r++) {
-            evalCandidate(ox, oy, r as 0 | 1 | 2 | 3);
-          }
-        }
-      }
-    } else {
-      for (let oy = sy0; oy <= sy1; oy++) {
-        for (let ox = sx0; ox <= sx1; ox++) {
-          for (let r = 0; r < 4; r++) {
-            evalCandidate(ox, oy, r as 0 | 1 | 2 | 3);
-          }
-        }
-      }
-    }
-
-    if (!best) {
-      return {
-        ok: false,
-        reason: `No open ${plans[0].width}×${plans[0].height} flat plot found automatically — use 🏗️ Place on Map to pick a spot manually.`,
-        placedCount: 0,
-        roadConnectedTiles: 0,
-        center: null,
-        focusTile: null,
-        plan: plans[0],
-      };
-    }
-
-    const pick = best as { ox: number; oy: number; rot: 0 | 1 | 2 | 3; score: number };
-    return this.buildThemeParkBlueprintAt(civId, design, pick.ox, pick.oy, pick.rot, { connectRoad: true });
+    return autoBuildThemeParkBlueprintInWorld(this, civId, design, (label, cap) => this.pushEditHistory(label, cap));
   }
 
   public setBridgeKind(kind: BridgeKind): void {
@@ -4571,194 +2883,24 @@ export class WorldState implements WorldContext {
     x: number,
     y: number
   ): { ok: true; level: number; cost: number } | { ok: false; reason: string } {
-    this.finishWorldTick(); // never record or edit a world whose macro tick is half done
-    const raw = this.tiles[y]?.[x];
-    if (
-      !raw ||
-      !(
-        isCapacityService(raw.structure) ||
-        isUpgradeableWasteFacility(raw.structure) ||
-        isUpgradeableCampusBuilding(raw.structure) ||
-        isUpgradeableSocialFacility(raw.structure)
-      )
-    ) {
-      return { ok: false, reason: 'Not a service building.' };
-    }
-    const ox = raw.multiTileOrigin?.x ?? raw.x;
-    const oy = raw.multiTileOrigin?.y ?? raw.y;
-    const t = this.tiles[oy]?.[ox] ?? raw;
-    if (t.ownerCivId !== this.chosenCivId) return { ok: false, reason: 'Not your building.' };
-    if (t.buildProgress < 100) return { ok: false, reason: 'Still under construction.' };
-    if (t.structure === 'cemetery' && t.cemeteryConsecrated) {
-      return { ok: false, reason: 'A Memorial Park takes no more burials.' };
-    }
-    const level = serviceLevel(t);
-    if (level >= SERVICE_MAX_LEVEL) return { ok: false, reason: 'Already at the top level.' };
-    const sz = getMultiTileSize(t);
-    const cost = serviceUpgradeCost(t.structure, level, sz.w, sz.h);
-    const chosen = this.getChosenCiv();
-    if (!this.infiniteMana && chosen.gold < cost) return { ok: false, reason: `Needs ${cost} gold.` };
-    const scope: number[] = [];
-    for (let dy = 0; dy < sz.h; dy++) for (let dx = 0; dx < sz.w; dx++) if (inBounds(ox + dx, oy + dy)) scope.push((oy + dy) * MAP_SIZE + ox + dx);
-    const cap = captureForEdit(this, scope);
-    if (!this.infiniteMana) chosen.gold -= cost;
-    const nextLv = (level + 1) as Tile['level'];
-    for (let dy = 0; dy < sz.h; dy++) {
-      for (let dx = 0; dx < sz.w; dx++) {
-        const cell = this.tiles[oy + dy]?.[ox + dx];
-        if (cell && cell.structure === t.structure) {
-          cell.level = nextLv;
-          this.markTileDirty(ox + dx, oy + dy);
-        }
-      }
-    }
-    this.pushEditHistory(`Upgrade ${STRUCTURE_DEFS[t.structure].label}`, cap);
-    evaluateCitySystems(this, { reuseBorders: true });
-    return { ok: true, level: nextLv, cost };
+    return upgradeServiceBuildingInWorld(this, x, y, (label, cap) => this.pushEditHistory(label, cap));
   }
 
-  /**
-   * Paid Upgrade (Lv 1 -> Lv 4) for transit stations, terminals, depots, ferry piers & park-and-ride garages
-   * (including sidewalk subway entrances stamped onto streets/plazas).
-   */
   public upgradeTransitBuilding(
     x: number,
     y: number
   ): { ok: true; level: number; cost: number } | { ok: false; reason: string } {
-    this.finishWorldTick(); // never record or edit a world whose macro tick is half done
-    const raw = this.tiles[y]?.[x];
-    if (!raw) return { ok: false, reason: 'Not a transit building.' };
-    const isSidewalkMetro =
-      raw.hasSubwayStation && (raw.structure === 'road' || raw.structure === 'pedestrian_street');
-    if (!isSidewalkMetro && !isUpgradeableTransitBuilding(raw.structure)) {
-      return { ok: false, reason: 'Not an upgradeable transit building.' };
-    }
-    const ox = raw.multiTileOrigin?.x ?? raw.x;
-    const oy = raw.multiTileOrigin?.y ?? raw.y;
-    const t = this.tiles[oy]?.[ox] ?? raw;
-    if (t.ownerCivId !== this.chosenCivId) return { ok: false, reason: 'Not your building.' };
-    if (!isSidewalkMetro && t.buildProgress < 100) return { ok: false, reason: 'Still under construction.' };
-    const stForCost: StructureType = isSidewalkMetro ? 'metro_station' : t.structure;
-    const curLv = isSidewalkMetro
-      ? Math.max(1, Math.min(SERVICE_MAX_LEVEL, Math.round(t.subwayLevel || 1)))
-      : serviceLevel(t);
-    if (curLv >= SERVICE_MAX_LEVEL) return { ok: false, reason: 'Already at Level 4.' };
-    const sz = isSidewalkMetro ? { w: 1, h: 1 } : getMultiTileSize(t);
-    const cost = transitBuildingUpgradeCost(stForCost, curLv, sz.w, sz.h);
-    const chosen = this.getChosenCiv();
-    if (!this.infiniteMana && chosen.gold < cost) return { ok: false, reason: `Needs ${cost} gold.` };
-    if (!this.infiniteMana) chosen.gold -= cost;
-    const nextLv = (curLv + 1) as 1 | 2 | 3 | 4;
-    if (isSidewalkMetro) {
-      t.subwayLevel = nextLv;
-      this.markTileDirty(t.x, t.y);
-    } else {
-      for (let dy = 0; dy < sz.h; dy++) {
-        for (let dx = 0; dx < sz.w; dx++) {
-          const cell = this.tiles[oy + dy]?.[ox + dx];
-          if (cell && cell.structure === t.structure) {
-            cell.level = nextLv;
-            this.markTileDirty(ox + dx, oy + dy);
-          }
-        }
-      }
-    }
-    evaluateCitySystems(this, { reuseBorders: true });
-    return { ok: true, level: nextLv, cost };
+    return upgradeTransitBuildingInWorld(this, x, y);
   }
 
-  /**
-   * Paid Capacity Upgrade (Lv 1 -> Lv 4) for roads / bus & tram lanes, surface rail tracks, elevated rail viaducts,
-   * and underground subway bores.
-   */
   public upgradeCorridorCapacity(
     x: number,
     y: number,
     preferredKind?: 'road' | TransitCorridorKind
   ): { ok: true; level: number; cost: number; kind: 'road' | TransitCorridorKind } | { ok: false; reason: string } {
-    this.finishWorldTick(); // never record or edit a world whose macro tick is half done
-    const t = this.tiles[y]?.[x];
-    if (!t) return { ok: false, reason: 'Invalid tile.' };
-    if (t.ownerCivId !== null && t.ownerCivId !== this.chosenCivId) {
-      return { ok: false, reason: 'Not your infrastructure.' };
-    }
-    const chosen = this.getChosenCiv();
-    const canEl = t.elevatedDeck?.kind === 'el_rail';
-    const canRail = t.structure === 'rail_track' || t.structure === 'rail_bridge';
-    const canRoad = t.structure === 'road' || t.structure === 'bridge';
-    const canSubway = Boolean(t.subwayTunnel);
-
-    const kind: 'road' | TransitCorridorKind | null =
-      preferredKind === 'el_rail' && canEl
-        ? 'el_rail'
-        : preferredKind === 'rail_track' && canRail
-          ? 'rail_track'
-          : preferredKind === 'subway' && canSubway
-            ? 'subway'
-            : preferredKind === 'road' && canRoad
-              ? 'road'
-              : canEl
-                ? 'el_rail'
-                : canRail
-                  ? 'rail_track'
-                  : canRoad
-                    ? 'road'
-                    : canSubway
-                      ? 'subway'
-                      : null;
-    if (!kind) return { ok: false, reason: 'Not an upgradeable road or transit corridor.' };
-
-    if (kind === 'road') {
-      const curLv = Math.max(1, Math.min(MAX_UPGRADE_LEVEL, Math.round(t.level || 1)));
-      if (curLv >= MAX_UPGRADE_LEVEL) return { ok: false, reason: 'Already at Level 4.' };
-      const nextLv = (curLv + 1) as 2 | 3 | 4;
-      const { gold: goldCost, stone: stoneCost } = roadUpgradeCost(curLv);
-      if (!this.infiniteMana && (chosen.stone < stoneCost || chosen.gold < goldCost)) {
-        return { ok: false, reason: `Needs ${stoneCost}🪨 ${goldCost}🪙.` };
-      }
-      if (!this.infiniteMana) {
-        chosen.stone -= stoneCost;
-        chosen.gold -= goldCost;
-      }
-      t.ownerCivId = chosen.id;
-      t.level = nextLv;
-      t.maxHp = STRUCTURE_DEFS[t.structure].maxHp * nextLv;
-      t.hp = t.maxHp;
-      this.markTileDirty(x, y);
-      evaluateCitySystems(this, { reuseBorders: true });
-      return { ok: true, level: nextLv, cost: goldCost, kind };
-    }
-
-    const curLv =
-      kind === 'el_rail'
-        ? Math.max(1, Math.min(MAX_UPGRADE_LEVEL, Math.round(t.elevatedDeck?.level || 1)))
-        : kind === 'subway'
-          ? Math.max(1, Math.min(MAX_UPGRADE_LEVEL, Math.round(t.subwayLevel || 1)))
-          : Math.max(1, Math.min(MAX_UPGRADE_LEVEL, Math.round(t.level || 1)));
-    if (curLv >= MAX_UPGRADE_LEVEL) return { ok: false, reason: 'Already at Level 4.' };
-    const cost = corridorUpgradeCost(kind, curLv);
-    if (!this.infiniteMana && chosen.gold < cost) return { ok: false, reason: `Needs ${cost} gold.` };
-    if (!this.infiniteMana) chosen.gold -= cost;
-    const nextLv = (curLv + 1) as 1 | 2 | 3 | 4;
-    if (kind === 'el_rail' && t.elevatedDeck) {
-      t.elevatedDeck = { ...t.elevatedDeck, level: nextLv };
-    } else if (kind === 'subway') {
-      t.subwayLevel = nextLv;
-    } else {
-      t.level = nextLv;
-      t.maxHp = STRUCTURE_DEFS[t.structure].maxHp * nextLv;
-      t.hp = t.maxHp;
-    }
-    this.markTileDirty(x, y);
-    evaluateCitySystems(this, { reuseBorders: true });
-    return { ok: true, level: nextLv, cost, kind };
+    return upgradeCorridorCapacityInWorld(this, x, y, preferredKind);
   }
 
-  /**
-   * Segment-wide corridor upgrade: floods 4-connected tiles carrying the same rail_track / el_rail / subway corridor
-   * (owned by the chosen civ, or unowned) and raises each one below Lv 4 by one level. Costs the per-tile
-   * `corridorUpgradeCost` for every upgraded tile, charged together (nothing is charged if the total is unaffordable).
-   */
   public upgradeCorridorSegment(
     x: number,
     y: number,
@@ -4766,230 +2908,19 @@ export class WorldState implements WorldContext {
   ):
     | { ok: true; tiles: number; cost: number; kind: TransitCorridorKind }
     | { ok: false; reason: string } {
-    this.finishWorldTick(); // never record or edit a world whose macro tick is half done
-    const start = this.tiles[y]?.[x];
-    if (!start) return { ok: false, reason: 'Invalid tile.' };
-    const levelOf = (t: Tile): number | null => {
-      if (t.ownerCivId !== null && t.ownerCivId !== this.chosenCivId) return null;
-      if (kind === 'el_rail') {
-        return t.elevatedDeck?.kind === 'el_rail'
-          ? Math.max(1, Math.min(MAX_UPGRADE_LEVEL, Math.round(t.elevatedDeck.level || 1)))
-          : null;
-      }
-      if (kind === 'subway') {
-        return t.subwayTunnel ? Math.max(1, Math.min(MAX_UPGRADE_LEVEL, Math.round(t.subwayLevel || 1))) : null;
-      }
-      return t.structure === 'rail_track' || t.structure === 'rail_bridge'
-        ? Math.max(1, Math.min(MAX_UPGRADE_LEVEL, Math.round(t.level || 1)))
-        : null;
-    };
-    if (levelOf(start) === null) return { ok: false, reason: 'Not a matching transit corridor.' };
-    const seen = new Set<number>();
-    const queue: Tile[] = [start];
-    const segment: Tile[] = [];
-    seen.add(start.y * MAP_SIZE + start.x);
-    while (queue.length > 0 && segment.length < CORRIDOR_SEGMENT_MAX_TILES) {
-      const cur = queue.pop()!;
-      segment.push(cur);
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-        const nx = cur.x + dx;
-        const ny = cur.y + dy;
-        const nt = this.tiles[ny]?.[nx];
-        if (!nt) continue;
-        const key = ny * MAP_SIZE + nx;
-        if (seen.has(key) || levelOf(nt) === null) continue;
-        seen.add(key);
-        queue.push(nt);
-      }
-    }
-    let cost = 0;
-    const upgradable: Tile[] = [];
-    for (const t of segment) {
-      const lv = levelOf(t)!;
-      if (lv >= MAX_UPGRADE_LEVEL) continue;
-      cost += corridorUpgradeCost(kind, lv);
-      upgradable.push(t);
-    }
-    if (upgradable.length === 0) return { ok: false, reason: 'Whole segment is already at Level 4.' };
-    const chosen = this.getChosenCiv();
-    if (!this.infiniteMana && chosen.gold < cost) return { ok: false, reason: `Needs ${cost} gold.` };
-    if (!this.infiniteMana) chosen.gold -= cost;
-    for (const t of upgradable) {
-      const nextLv = (levelOf(t)! + 1) as 1 | 2 | 3 | 4;
-      if (kind === 'el_rail' && t.elevatedDeck) t.elevatedDeck = { ...t.elevatedDeck, level: nextLv };
-      else if (kind === 'subway') t.subwayLevel = nextLv;
-      else {
-        t.level = nextLv;
-        t.maxHp = STRUCTURE_DEFS[t.structure].maxHp * nextLv;
-        t.hp = t.maxHp;
-      }
-      this.markTileDirty(t.x, t.y);
-    }
-    evaluateCitySystems(this, { reuseBorders: true });
-    return { ok: true, tiles: upgradable.length, cost, kind };
+    return upgradeCorridorSegmentInWorld(this, x, y, kind);
   }
 
-  /** Paid capacity upgrade (Lv 1 -> Lv 4) for a TransitLine (higher vehicle capacity & express throughput). */
   public upgradeTransitLineCapacity(
     lineId: string
   ): { ok: true; level: number; cost: number } | { ok: false; reason: string } {
-    this.finishWorldTick(); // never record or edit a world whose macro tick is half done
-    const line = this.transitLines.find((l) => l.id === lineId);
-    if (!line) return { ok: false, reason: 'Transit line not found.' };
-    if (line.civId !== this.chosenCivId) return { ok: false, reason: 'Not your transit line.' };
-    const curLv = Math.max(1, Math.min(MAX_TRANSIT_CAPACITY_LEVEL, Math.round(line.capacityLevel || 1)));
-    if (curLv >= MAX_TRANSIT_CAPACITY_LEVEL) return { ok: false, reason: 'Already at Level 4.' };
-    const cost = transitLineUpgradeCost(line.mode, curLv);
-    const chosen = this.getChosenCiv();
-    if (!this.infiniteMana && chosen.gold < cost) return { ok: false, reason: `Needs ${cost} gold.` };
-    if (!this.infiniteMana) chosen.gold -= cost;
-    line.capacityLevel = (curLv + 1) as 1 | 2 | 3 | 4;
-    line.customEdited = true;
-    this.transitLinesVersion++;
-    evaluateCitySystems(this, { reuseBorders: true });
-    return { ok: true, level: line.capacityLevel, cost };
+    return upgradeTransitLineCapacityInWorld(this, lineId);
   }
 
   public setTollFee(x: number, y: number, fee: 1 | 2 | 4): boolean {
-    const t = this.tiles[y]?.[x];
-    if (!t || t.structure !== 'toll_booth') return false;
-    t.tollFee = fee;
-    this.markTileDirty(x, y);
-    evaluateCitySystems(this, { reuseBorders: true });
-    return true;
+    return setTollFeeInWorld(this, x, y, fee);
   }
 
-  /** Shortest connected path through the anchors (from, ...stops, to[, from if loop]) over the mode's own network. */
-  private routeTransitPathDetailed(
-    mode: TransitMode,
-    anchors: readonly Coord[],
-    loop = false
-  ): { path: Coord[]; legPaths: Coord[][]; failedLeg: number } {
-    const fullPath: Coord[] = [];
-    const legPaths: Coord[][] = [];
-    let failedLeg = -1;
-    if (anchors.length < 2) return { path: fullPath, legPaths, failedLeg };
-    const seq: Coord[] = loop ? [...anchors, anchors[0]] : [...anchors];
-    // The level the train arrives on at an intermediate stop; the next leg leaves on the same one.
-    let railLevel: RailLevel | undefined;
-    for (let i = 0; i < seq.length - 1; i++) {
-      const a = seq[i];
-      const b = seq[i + 1];
-      const passable = (px: number, py: number): boolean => {
-        if ((px === a.x && py === a.y) || (px === b.x && py === b.y)) return true;
-        const pt = this.tiles[py]?.[px];
-        if (!pt) return false;
-        if (mode === 'ferry') {
-          return (
-            pt.terrain !== 'lava' &&
-            (pt.elevation === 0 ||
-              pt.structure === 'canal' ||
-              pt.structure === 'drawbridge' ||
-              (pt.structure === 'rail_bridge' && Boolean(pt.underCanal)))
-          );
-        }
-        if (mode === 'rail' || mode === 'el_rail' || mode === 'freight_rail') {
-          return Boolean(
-            pt.structure === 'rail_track' ||
-              pt.structure === 'rail_bridge' ||
-              pt.structure === 'train_station' ||
-              pt.structure === 'grand_central' ||
-              pt.structure === 'freight_depot' ||
-              pt.structure === 'cargo_seaport' ||
-              pt.structure === 'transit_portal' ||
-              pt.elevatedDeck?.kind === 'el_rail' ||
-              pt.tunnelTube?.kind === 'rail' ||
-              Boolean(pt.hasRailCrossing)
-          );
-        }
-        if (mode === 'metro') {
-          return Boolean(
-            pt.subwayTunnel ||
-              pt.hasSubwayStation ||
-              pt.structure === 'metro_station' ||
-              pt.structure === 'transit_portal' ||
-              pt.structure === 'grand_central' ||
-              pt.tunnelTube?.kind === 'rail'
-          );
-        }
-        return Boolean(
-          pt.structure === 'road' ||
-            pt.structure === 'bridge' ||
-            pt.structure === 'drawbridge' ||
-            pt.structure === 'roundabout' ||
-            pt.structure === 'toll_booth' ||
-            pt.structure === 'transit_depot' ||
-            pt.structure === 'tour_bus_depot' ||
-            pt.structure === 'pedestrian_street' ||
-            pt.structure === 'town_hall' ||
-            pt.structure === 'highway_ramp' ||
-            pt.structure === 'highway_interchange' ||
-            pt.elevatedDeck?.kind === 'highway' ||
-            pt.tunnelTube?.kind === 'road'
-        );
-      };
-      let seg: Coord[] | null;
-      const isPortalHybridPassable = (px: number, py: number): boolean => {
-        if ((px === a.x && py === a.y) || (px === b.x && py === b.y)) return true;
-        const pt = this.tiles[py]?.[px];
-        if (!pt) return false;
-        return Boolean(
-          pt.subwayTunnel ||
-            pt.hasSubwayStation ||
-            pt.structure === 'metro_station' ||
-            pt.structure === 'transit_portal' ||
-            pt.structure === 'rail_track' ||
-            pt.structure === 'rail_bridge' ||
-            pt.structure === 'train_station' ||
-            pt.structure === 'grand_central' ||
-            pt.elevatedDeck?.kind === 'el_rail' ||
-            pt.tunnelTube?.kind === 'rail' ||
-            Boolean(pt.hasRailCrossing)
-        );
-      };
-      if (mode === 'rail' || mode === 'el_rail' || mode === 'freight_rail') {
-        const route = findRailRoute(this.tiles, a, b, { maxSteps: 420, passable, startLevel: railLevel });
-        seg = route?.path ?? null;
-        railLevel = route?.levels[route.levels.length - 1];
-        // NYC-style rail-to-subway through-running: allow passenger rail / el-rail lines to dive into subway tunnels via a transit_portal
-        if (!seg && (mode === 'rail' || mode === 'el_rail')) {
-          const portalPath = findShortestGridPath(a, b, isPortalHybridPassable, 420, this.tiles, { mode: 'subway' });
-          if (portalPath && portalPath.some((p) => this.tiles[p.y]?.[p.x]?.structure === 'transit_portal')) {
-            seg = portalPath;
-          }
-        }
-      } else if (mode === 'metro') {
-        seg = findShortestGridPath(a, b, passable, 420, this.tiles, { mode: 'subway' });
-        // NYC-style subway-to-rail/viaduct through-running: emerge via a transit_portal onto surface or elevated rail!
-        if (!seg) {
-          const portalPath = findShortestGridPath(a, b, isPortalHybridPassable, 420, this.tiles, { mode: 'subway' });
-          if (portalPath && portalPath.some((p) => this.tiles[p.y]?.[p.x]?.structure === 'transit_portal')) {
-            seg = portalPath;
-          }
-        }
-      } else {
-        seg = findShortestGridPath(a, b, passable, 420, this.tiles);
-      }
-      if (seg && seg.length >= 2) {
-        legPaths.push(seg);
-        for (let k = fullPath.length > 0 ? 1 : 0; k < seg.length; k++) {
-          fullPath.push(seg[k]);
-        }
-      } else {
-        legPaths.push([]);
-        if (failedLeg === -1) failedLeg = i;
-      }
-    }
-    return { path: fullPath, legPaths, failedLeg };
-  }
-
-  private routeTransitPath(mode: TransitMode, anchors: Coord[], loop = false): Coord[] {
-    return this.routeTransitPathDetailed(mode, anchors, loop).path;
-  }
-
-  /**
-   * Live route preview & connectivity validator for the interactive Metro & Rail Line Builder.
-   */
   public previewTransitLineRoute(
     mode: TransitMode,
     orderedStops: readonly Coord[],
@@ -5002,46 +2933,7 @@ export class WorldState implements WorldContext {
     totalTiles: number;
     reason?: string;
   } {
-    if (orderedStops.length < 2) {
-      return {
-        valid: false,
-        path: [],
-        legPaths: [],
-        failedLeg: -1,
-        totalTiles: 0,
-        reason: 'Click at least 2 stations on the map to build a line.',
-      };
-    }
-    const effectiveLoop = loop && orderedStops.length >= 2;
-    const { path, legPaths, failedLeg } = this.routeTransitPathDetailed(mode, orderedStops, effectiveLoop);
-    if (failedLeg >= 0) {
-      const isClosingLeg = effectiveLoop && failedLeg === orderedStops.length - 1;
-      const fromLbl = `Stop ${failedLeg + 1}`;
-      const toLbl = isClosingLeg ? 'Stop 1 (Loop)' : `Stop ${failedLeg + 2}`;
-      const infra =
-        mode === 'metro'
-          ? 'subway tunnel'
-          : mode === 'rail' || mode === 'el_rail' || mode === 'freight_rail'
-            ? 'rail track / viaduct'
-            : mode === 'ferry'
-              ? 'navigable waterway'
-              : 'road';
-      return {
-        valid: false,
-        path,
-        legPaths,
-        failedLeg,
-        totalTiles: path.length,
-        reason: `No connected ${infra} between ${fromLbl} and ${toLbl}.`,
-      };
-    }
-    return {
-      valid: path.length >= 2,
-      path,
-      legPaths,
-      failedLeg: -1,
-      totalTiles: path.length,
-    };
+    return previewTransitLineRouteInWorld(this, mode, orderedStops, loop);
   }
 
   public createTransitLine(opts: {
@@ -5057,84 +2949,7 @@ export class WorldState implements WorldContext {
     fareTier?: 'free' | 'standard' | 'premium';
     schedule?: TransitScheduleMode;
   }): TransitLine | null {
-    const civId = opts.civId ?? this.chosenCivId;
-    const fromTile = this.tiles[opts.from.y]?.[opts.from.x];
-    const toTile = this.tiles[opts.to.y]?.[opts.to.x];
-    if (!fromTile || !toTile) return null;
-
-    const modePalettes: Record<TransitMode, readonly string[]> = {
-      metro: ['#e11d48', '#2563eb', '#16a34a', '#f59e0b', '#9333ea', '#0891b2', '#ea580c', '#ec4899'],
-      rail: ['#f59e0b', '#2563eb', '#16a34a', '#a83a2f', '#7c5cc4', '#0891b2'],
-      el_rail: ['#a78bfa', '#0891b2', '#ea580c', '#16a34a', '#e11d48'],
-      hsr: ['#0284c7', '#e11d48', '#059669', '#d97706'],
-      gondola: ['#ea580c', '#0284c7', '#16a34a', '#dc2626'],
-      tram: ['#34d399', '#e6b333', '#b8382f'],
-      bus: ['#fb7185', '#1d6fb8', '#d9480f', '#15803d'],
-      tour_bus: ['#c42636', '#d97706', '#be185d', '#b45309'],
-      freight_rail: ['#ea580c', '#3b5b7a', '#4d7c0f'],
-      ferry: ['#38bdf8', '#0ea5e9'],
-      water_taxi: ['#06b6d4', '#0284c7'],
-    };
-    const existingOfMode = this.transitLines.filter((l) => l.civId === civId && l.mode === opts.mode);
-    const usedColors = new Set(existingOfMode.map((l) => (l.color ?? '').toLowerCase()));
-    const modePal = modePalettes[opts.mode] ?? modePalettes.metro;
-    const autoColor = modePal.find((c) => !usedColors.has(c.toLowerCase())) ?? modePal[existingOfMode.length % modePal.length];
-    const prefix =
-      opts.mode === 'metro'
-        ? 'M'
-        : opts.mode === 'rail'
-          ? 'R'
-          : opts.mode === 'el_rail'
-            ? 'E'
-            : opts.mode === 'hsr'
-              ? 'HSR'
-              : opts.mode === 'gondola'
-                ? 'G'
-                : opts.mode === 'tram'
-                  ? 'T'
-                  : opts.mode === 'ferry'
-                    ? 'F'
-                    : opts.mode === 'water_taxi'
-                      ? 'WT'
-                      : opts.mode === 'freight_rail'
-                        ? 'FR'
-                        : opts.mode === 'tour_bus'
-                          ? 'TB'
-                          : 'B';
-
-    const stops = (opts.stops ?? []).map((s) => ({ x: s.x, y: s.y }));
-    const anchors: Coord[] = [{ x: opts.from.x, y: opts.from.y }, ...stops, { x: opts.to.x, y: opts.to.y }];
-    const isLoop = opts.loop !== undefined ? Boolean(opts.loop) : opts.mode === 'tour_bus' && anchors.length >= 3;
-    const fullPath = this.routeTransitPath(opts.mode, anchors, isLoop);
-
-    const lineId = `custom-${opts.mode}-${civId}-${this.nextId()}`;
-    const dist = Math.hypot(opts.to.x - opts.from.x, opts.to.y - opts.from.y);
-    const fleetSize = Math.max(1, Math.min(MAX_TRANSIT_FLEET, Math.round(opts.fleetSize ?? 1)));
-    const newLine: TransitLine = {
-      id: lineId,
-      civId,
-      name:
-        opts.name?.trim() ||
-        `${prefix}${existingOfMode.length + 1} ${opts.mode === 'tour_bus' ? (isLoop ? 'Tour Loop' : 'Tour Line') : isLoop ? 'Circle' : 'Line'}`,
-      color: opts.color || autoColor,
-      from: { x: opts.from.x, y: opts.from.y },
-      to: { x: opts.to.x, y: opts.to.y },
-      mode: opts.mode,
-      serviceKind: opts.mode === 'freight_rail' ? 'freight' : 'passenger',
-      schedule: opts.schedule ?? 'all_day',
-      fleetSize,
-      fleetUserSet: opts.fleetSize !== undefined,
-      fareTier: opts.fareTier ?? (opts.mode === 'tour_bus' ? 'premium' : 'standard'),
-      customEdited: true,
-      loop: isLoop || undefined,
-      riders: Math.max(12, Math.round((fullPath.length || dist) * 1.8 + stops.length * 6)),
-      path: fullPath.length >= 2 ? fullPath : anchors,
-      stops,
-    };
-    this.transitLines.push(newLine);
-    this.transitLinesVersion++;
-    evaluateCitySystems(this, { reuseBorders: true });
-    return this.transitLines.find((l) => l.id === lineId) ?? newLine;
+    return createTransitLineInWorld(this, opts);
   }
 
   public updateTransitLine(
@@ -5146,164 +2961,33 @@ export class WorldState implements WorldContext {
       >
     >
   ): boolean {
-    this.finishWorldTick(); // never edit a world whose macro tick is half done
-    const line = this.transitLines.find((l) => l.id === lineId);
-    if (!line) return false;
-    if (patch.name !== undefined) {
-      line.name = patch.name.trim() || line.name;
-    }
-    if (patch.color !== undefined) {
-      line.color = patch.color;
-    }
-    if (patch.fleetSize !== undefined) {
-      line.fleetSize = Math.max(1, Math.min(MAX_TRANSIT_FLEET, Math.round(patch.fleetSize)));
-      line.fleetUserSet = true;
-    }
-    if (patch.capacityLevel !== undefined) {
-      line.capacityLevel = Math.max(1, Math.min(MAX_TRANSIT_CAPACITY_LEVEL, Math.round(patch.capacityLevel))) as 1 | 2 | 3 | 4;
-    }
-    if (patch.fareTier !== undefined) {
-      line.fareTier = patch.fareTier;
-    }
-    if (patch.schedule !== undefined) {
-      line.schedule = patch.schedule;
-    }
-    let routeChanged = false;
-    if (patch.from !== undefined) {
-      line.from = { x: patch.from.x, y: patch.from.y };
-      routeChanged = true;
-    }
-    if (patch.to !== undefined) {
-      line.to = { x: patch.to.x, y: patch.to.y };
-      routeChanged = true;
-    }
-    if (patch.stops !== undefined) {
-      line.stops = patch.stops.map((s) => ({ x: s.x, y: s.y }));
-      routeChanged = true;
-    }
-    if (patch.loop !== undefined) {
-      line.loop = patch.loop ? true : undefined;
-      routeChanged = true;
-    }
-    if (routeChanged) {
-      // Re-route through the new stops, then mark the line edited: a customEdited line is authoritative over the
-      // auto-generated line with the same id, so these stops/path survive every network rebuild.
-      const anchors: Coord[] = [{ ...line.from }, ...(line.stops ?? []), { ...line.to }];
-      const rerouted = this.routeTransitPath(line.mode, anchors, Boolean(line.loop));
-      if (rerouted.length >= 2) line.path = rerouted;
-      line.customEdited = true;
-    }
-    this.transitLinesVersion++;
-    evaluateCitySystems(this, { reuseBorders: true });
-    return true;
+    return updateTransitLineInWorld(this, lineId, patch);
   }
 
   public cycleTransitLineSchedule(lineId: string): TransitScheduleMode | null {
-    this.finishWorldTick();
-    const line = this.transitLines.find((l) => l.id === lineId);
-    if (!line) return null;
-    const cur = line.schedule ?? 'all_day';
-    const curIdx = TRANSIT_SCHEDULE_ORDER.indexOf(cur);
-    const next = TRANSIT_SCHEDULE_ORDER[(curIdx + 1) % TRANSIT_SCHEDULE_ORDER.length];
-    line.schedule = next;
-    this.transitLinesVersion++;
-    evaluateCitySystems(this, { reuseBorders: true });
-    return next;
+    return cycleTransitLineScheduleInWorld(this, lineId);
   }
 
   public deleteTransitLine(lineId: string): boolean {
-    this.finishWorldTick();
-    const before = this.transitLines.length;
-    this.transitLines = this.transitLines.filter((l) => l.id !== lineId);
-    if (this.transitLines.length === before) return false;
-    this.transitLinesVersion++;
-    for (const u of this.units) {
-      if (u.lineId === lineId) {
-        u.lineId = undefined;
-        u.routeWaypointIdx = undefined;
-      }
-    }
-    evaluateCitySystems(this, { reuseBorders: true });
-    return true;
+    return deleteTransitLineInWorld(this, lineId);
   }
 
   /** Gold to run `cabins` cabins on this line: only cabins above the most ever paid for cost anything. */
   public aerialCabinCost(line: Pick<AerialTransitLine, 'cabins' | 'paidCabins'>, cabins: number): number {
-    const paid = Math.max(line.paidCabins ?? line.cabins, line.cabins);
-    return this.infiniteMana ? 0 : Math.max(0, cabins - paid) * AERIAL_CABIN_GOLD;
+    return aerialCabinCostInWorld(this, line, cabins);
   }
 
   public updateAerialLine(
     lineId: string,
     patch: Partial<Pick<AerialTransitLine, 'name' | 'color' | 'cabins' | 'fareTier' | 'capacityLevel'>>
   ): boolean {
-    this.finishWorldTick();
-    const line = this.aerialLines.find((l) => l.id === lineId);
-    if (!line) return false;
-    const spec = AERIAL_MODE_SPECS[line.kind] ?? AERIAL_MODE_SPECS.gondola;
-    if (patch.name !== undefined && patch.name.trim()) {
-      line.name = patch.name.trim().slice(0, 32);
-    }
-    if (patch.color !== undefined && /^#[0-9a-fA-F]{6}$/.test(patch.color)) {
-      line.color = patch.color;
-    }
-    if (patch.cabins !== undefined && Number.isFinite(patch.cabins)) {
-      const nextCabins = Math.max(spec.minCabins, Math.min(spec.maxCabins, Math.round(patch.cabins)));
-      const addCost = this.aerialCabinCost(line, nextCabins);
-      if (addCost > 0) {
-        const added = addCost / AERIAL_CABIN_GOLD;
-        const chosen = this.getChosenCiv();
-        if (chosen.gold < addCost) {
-          this.addChronicle(`Need ${addCost}🪙 to add ${added} aerial cabin${added > 1 ? 's' : ''}.`, 'warn', line.from);
-          return false;
-        }
-        chosen.gold -= addCost;
-      }
-      line.paidCabins = Math.max(line.paidCabins ?? line.cabins, line.cabins, nextCabins);
-      line.cabins = nextCabins;
-    }
-    if (patch.capacityLevel !== undefined && Number.isFinite(patch.capacityLevel)) {
-      line.capacityLevel = Math.max(1, Math.min(MAX_TRANSIT_CAPACITY_LEVEL, Math.round(patch.capacityLevel))) as
-        | 1
-        | 2
-        | 3
-        | 4;
-    }
-    if (patch.fareTier === 'free' || patch.fareTier === 'standard' || patch.fareTier === 'premium') {
-      line.fareTier = patch.fareTier;
-    }
-    this.aerialLinesVersion++;
-    evaluateCitySystems(this, { reuseBorders: true });
-    return true;
+    return updateAerialLineInWorld(this, lineId, patch);
   }
 
   public upgradeAerialLineCapacity(lineId: string):
     | { ok: true; level: 1 | 2 | 3 | 4; cost: number }
     | { ok: false; reason: string } {
-    this.finishWorldTick();
-    const line = this.aerialLines.find((l) => l.id === lineId);
-    if (!line) return { ok: false, reason: 'Aerial line not found.' };
-    if (line.ownerCivId !== this.chosenCivId) return { ok: false, reason: 'Can only upgrade your own aerial line.' };
-    const curLv = Math.max(1, Math.min(MAX_TRANSIT_CAPACITY_LEVEL, Math.round(line.capacityLevel || 1)));
-    if (curLv >= MAX_TRANSIT_CAPACITY_LEVEL) {
-      return { ok: false, reason: `${line.name ?? line.id} is already at maximum capacity (Lv.${MAX_TRANSIT_CAPACITY_LEVEL}).` };
-    }
-    const chosen = this.getChosenCiv();
-    const cost = this.infiniteMana ? 0 : transitLineUpgradeCost('gondola', curLv);
-    if (cost > 0 && chosen.gold < cost) {
-      return { ok: false, reason: `${chosen.name} needs ${cost}🪙 to upgrade ${line.name ?? line.id} capacity.` };
-    }
-    if (cost > 0) chosen.gold -= cost;
-    const nextLv = (curLv + 1) as 1 | 2 | 3 | 4;
-    line.capacityLevel = nextLv;
-    this.aerialLinesVersion++;
-    evaluateCitySystems(this, { reuseBorders: true });
-    this.addChronicle(
-      `🚡 Upgraded ${line.name ?? line.id} cabin haul capacity to Lv.${nextLv}${cost > 0 ? ` (-${cost}🪙)` : ''}.`,
-      'good',
-      line.from
-    );
-    return { ok: true, level: nextLv, cost };
+    return upgradeAerialLineCapacityInWorld(this, lineId);
   }
 
   /**
@@ -5311,38 +2995,7 @@ export class WorldState implements WorldContext {
    * demolishes the ones no other line uses.
    */
   public deleteAerialLine(lineId: string, opts: { removeStations?: boolean } = {}): boolean {
-    this.finishWorldTick(); // never record or edit a world whose macro tick is half done
-    const line = this.aerialLines.find((l) => l.id === lineId);
-    if (!line) return false;
-    const { result: demolished } = this.runAsOneEdit(`Remove ${line.name ?? 'aerial line'}`, () => {
-      this.aerialLines = this.aerialLines.filter((l) => l.id !== lineId);
-      return opts.removeStations ? this.demolishUnusedAerialStations(line) : 0;
-    });
-    this.aerialLinesVersion++;
-    if (demolished > 0) recalculateTerritories(this);
-    evaluateCitySystems(this, { reuseBorders: true });
-    if (demolished > 0) this.recalculatePopAndCap();
-    return true;
-  }
-
-  /** Demolishes the end stations of a removed line that no remaining line stops at; returns how many went. */
-  private demolishUnusedAerialStations(line: AerialTransitLine): number {
-    const lotKey = (c: Coord): string => {
-      const lot = this.tiles[c.y]?.[c.x]?.multiTileOrigin ?? c;
-      return `${lot.x},${lot.y}`;
-    };
-    const inUse = new Set(this.aerialLines.flatMap((l) => [lotKey(l.from), lotKey(l.to)]));
-    let demolished = 0;
-    for (const end of [line.from, line.to]) {
-      const t = this.tiles[end.y]?.[end.x];
-      if (!t || t.ownerCivId !== line.ownerCivId || inUse.has(lotKey(end))) continue;
-      if (t.structure !== 'gondola_station' && t.structure !== 'funicular_station') continue;
-      this.destroyStructureAt(end.x, end.y);
-      this.markTileDirty(end.x, end.y);
-      stampPlayerCleared(this, end.x, end.y);
-      demolished++;
-    }
-    return demolished;
+    return deleteAerialLineInWorld(this, lineId, opts);
   }
 
   public planCorridor(req: Omit<CorridorDragRequest, 'roadStyle' | 'bridgeKind' | 'autoApproveTunnels'> & Partial<Pick<CorridorDragRequest, 'roadStyle' | 'bridgeKind' | 'autoApproveTunnels'>>): CorridorDragPlan {
@@ -5444,6 +3097,7 @@ export class WorldState implements WorldContext {
       this.activeDistrictId = null;
     }
     recalculateTerritories(this);
+    recomputeAllHydroReservoirs(this);
     evaluateCitySystems(this);
     this.recalculatePopAndCap();
     const TRADE_STRUCTS = new Set<string>([
@@ -5926,232 +3580,11 @@ export class WorldState implements WorldContext {
   }
 
   private *worldTickSteps(): Generator<string, { eraAdvanced: boolean }, void> {
-    this.pendingCitySystemsSync = false;
-    this.totalTicks++;
-    this.advanceCalendars();
-    // Patron tiers as the tick starts, so a rise during it can be announced once
-    const patronsBefore = new Map(
-      this.civs.flatMap((c) => (c.deityAspect ? [[c.id, { aspect: c.deityAspect, tier: c.deityPerkTier ?? 1 }] as const] : []))
-    );
-
-    const chosenPre = this.getChosenCiv();
-    const chosenDeityMods = getDeityModifiers(
-      chosenPre.deityAspect,
-      chosenPre.deityPerkTier ?? 1,
-      (chosenPre.festivalTimer ?? 0) > 0
-    );
-    const chosenCouncilFaithMult =
-      getFactionYieldModifiers(chosenPre).faithMult *
-      getCharterBuffModifiers(chosenPre).faithMult *
-      getMayorMandateModifiers(chosenPre).faithMult;
-    if (!this.infiniteMana) {
-      this.addFaith(2.5 * chosenDeityMods.faithRateMult * chosenCouncilFaithMult);
-    }
-
-    this.macroCycle = stepMacroEconomyTick(this);
-    stepElementsTick(this);
-    stepFishAndGameTick(this); // [feat-resource-deposits-fish-game] shoals regrow; the fishing / hunting rates fold
-    const { eraAdvanced, systemsByCiv } = yield* stepCivilizationsTickSteps(this);
-    yield 'civReports';
-    stepIncidentsTick(this);
-    // [clean-tech-megaprojects] cheap per-tick upkeep; each scans only its own structures
-    tickSkybridges(this);
-    tickEcoArcologies(this);
-    tickAdaptiveReuse(this);
-    // [feat-budget-emergency]
-    stepBudgetTick(this);
-    // [/feat-budget-emergency]
-    stepEventsTick(this);
-    // [feat-war-economy] before happiness, so this tick's mood sees this tick's weariness
-    stepWarEconomyTick(this);
-    stepHappinessTick(this);
-    stepVassalTributeTick(this);
-    stepInvasionsTick(this, true);
-
-    for (const civ of this.civs) {
-      if (!civ.isAlive) continue;
-      tickSpectacleAfterglows(civ);
-      if ((civ.confidenceVoteCooldown ?? 0) > 0) {
-        civ.confidenceVoteCooldown = Math.max(0, (civ.confidenceVoteCooldown ?? 0) - 1);
-      }
-      if (civ.concessionTaxCap && civ.concessionTaxCap.remainingTicks > 0) {
-        const rem = civ.concessionTaxCap.remainingTicks - 1;
-        civ.concessionTaxCap = rem > 0 ? { ...civ.concessionTaxCap, remainingTicks: rem } : null;
-      }
-      if ((civ.concessionCleanAirLockTicks ?? 0) > 0) {
-        civ.concessionCleanAirLockTicks = Math.max(0, (civ.concessionCleanAirLockTicks ?? 0) - 1);
-      }
-      // The civ pass above already re-checked the tier; here it is only announced
-      this.announcePatronTierUp(civ, patronsBefore.get(civ.id));
-      civ.deitySwitchCooldown = Math.max(0, (civ.deitySwitchCooldown ?? 0) - 1);
-      if ((civ.festivalTimer ?? 0) > 0) {
-        civ.health = clamp(civ.health + 1, 0, 100);
-        civ.festivalTimer = Math.max(0, (civ.festivalTimer ?? 0) - 1);
-        if (civ.festivalTimer === 0) {
-          // the festival ends its own floats, and any float whose parade is already over; the floats of a parade that is
-          // still under way ('parade:<id>') end with that parade
-          for (const u of this.units) {
-            if (u.civId !== civ.id || u.role !== 'parade_float') continue;
-            const hosted = u.lineId?.startsWith('parade:') ?? false;
-            if (!hosted || !this.events.some((e) => e.kind === 'parade' && e.phase !== 'done' && 'parade:' + e.id === u.lineId)) {
-              u.hp = 0;
-            }
-          }
-          this.units = this.units.filter((u) => !(u.civId === civ.id && u.role === 'parade_float' && u.hp <= 0));
-        } else if (civ.festivalTimer % 3 === 0 && civ.capital) {
-          this.spawnEffect({
-            type: 'fireworks',
-            x: civ.capital.x + 0.5,
-            y: civ.capital.y + 0.5,
-            timer: 1.4,
-            maxTimer: 1.4,
-            color: '#fde047',
-          });
-        }
-      } else {
-        civ.festivalCooldown = Math.max(0, (civ.festivalCooldown ?? 0) - 1);
-      }
-    }
-    this.syncChosenPantheonState();
-
-    for (const civ of this.civs) {
-      if (!civ.isAlive) continue;
-      if (civ.tributeCooldowns) {
-        for (const k of Object.keys(civ.tributeCooldowns)) {
-          const numK = Number(k);
-          const nextCd = Math.max(0, (civ.tributeCooldowns[numK] ?? 0) - 1);
-          if (nextCd > 0) civ.tributeCooldowns[numK] = nextCd;
-          else delete civ.tributeCooldowns[numK];
-        }
-      }
-      const sys = systemsByCiv.get(civ.id);
-      stepReserveFundTick(civ);
-      evaluateColonyChartersTick(this, civ);
-      tickBondsForCiv(civ, sys);
-      civ.creditRating = computeCreditRating(civ, sys);
-      tickActiveCharterBuffs(civ);
-      civ.crisisCooldown = Math.max(0, (civ.crisisCooldown ?? 0) - 1);
-      if (civ.lobbyCooldowns) {
-        for (const fid of Object.keys(civ.lobbyCooldowns) as FactionId[]) {
-          const left = (civ.lobbyCooldowns[fid] ?? 0) - 1;
-          if (left > 0) civ.lobbyCooldowns[fid] = left;
-          else delete civ.lobbyCooldowns[fid];
-        }
-      }
-      civ.factions = evaluateCivilizationFactions(this, civ, sys);
-      civ.neighborContracts = evaluateNeighborContracts(
-        this.borderConnections,
-        civ,
-        sys
-          ? {
-              goodsProduced: sys.goodsProduced,
-              goodsDemanded: sys.goodsDemanded,
-              poweredPct: sys.poweredPct,
-            }
-          : undefined
-            );
-    }
-
-    yield 'council';
-
-    stepSeaLevelTick(this, true);
-    this.citizenFeed = generateCitizenFeed(this);
-
-    const chosenNow = this.getChosenCiv();
-    if (!this.pendingPetition && chosenNow.isAlive && this.totalTicks % 10 === 0) {
-      this.pendingPetition = generateAdvisorPetition(this);
-    }
-    if (!isCouncilBusy(this.activeDilemma) && chosenNow.isAlive) {
-      const nextDilemma = evaluateMilestoneDilemma(
-        this,
-        chosenNow,
-        this.borderConnections,
-        this.resolvedDilemmaIds
-      );
-      if (nextDilemma) {
-        this.raiseCouncilQuestion(nextDilemma);
-        this.addChronicle(
-          `📜 CIVIC DILEMMA: ${nextDilemma.title} awaits your decision!`,
-          'info',
-          chosenNow.capital ?? undefined
-        );
-      } else if (
-        this.totalTicks >= 8 &&
-        (chosenNow.crisisCooldown ?? 0) <= 0 &&
-        !this.pendingDilemmas.some(isCouncilBusy)
-      ) {
-        const crisis = evaluateReactiveCouncilCrisis(
-          this,
-          chosenNow,
-          systemsByCiv.get(chosenNow.id)
-        );
-        if (crisis) {
-          this.raiseCouncilQuestion(crisis);
-          this.addChronicle(
-            `🏛️ COUNCIL CRISIS: ${crisis.title} demands immediate action!`,
-            crisis.severity === 'urgent' ? 'urgent' : 'warn',
-            chosenNow.capital ?? undefined
-          );
-        }
-      }
-    }
-
-    if (!isCouncilBusy(this.activeDilemma) && chosenNow.isAlive) {
-      const ordinanceQuestion = evaluateOrdinanceDilemma(this, chosenNow, systemsByCiv.get(chosenNow.id));
-      if (ordinanceQuestion) {
-        this.raiseCouncilQuestion(ordinanceQuestion);
-        this.addChronicle(
-          `🏛️ MAYOR'S COUNCIL: ${ordinanceQuestion.title} awaits your vote!`,
-          'info',
-          chosenNow.capital ?? undefined
-        );
-      }
-    }
-    // An election pledge joins the queue even while another question waits (evaluate... offers one at a time).
-    const plankDilemma = evaluateElectionCampaignDilemma(this, chosenNow);
-    if (plankDilemma) {
-      this.pendingDilemmas.push(plankDilemma);
-      this.activeDilemma = this.pendingDilemmas[0] ?? null;
-      this.addChronicle(
-        `🗳️ ELECTION YEAR: ${plankDilemma.title} awaits your campaign pledge!`,
-        'info',
-        chosenNow.capital ?? undefined
-      );
-    }
-
-    yield 'seaAndFeed';
-
-    stepDiplomacyAndCompetitionTick(this, systemsByCiv);
-    stepClimateDiplomacyTick(this);
-    stepCivicSpectacleTick(this, systemsByCiv.get(this.chosenCivId));
-    // World tension is evaluated once per tick, in stepInvasionsTick; diplomacy shifts show next tick.
-    evaluateScenarioProgress(this);
-    stepPeaceOffer(this);
-    stepRivalNews(this);
-    const tickEndCensus = this.rebuildTradeRoutes(true);
-    this.evaluateVictories(true, tickEndCensus);
-    this.newsFeed = generateCityHeadlines(this);
-    const playerCiv = this.getChosenCiv();
-    if (playerCiv.isAlive) {
-      const notice = stepMilestonesTick(this, playerCiv);
-      if (notice) {
-        this.milestoneNotices.push(notice);
-        if (
-          !notice.backfill &&
-          notice.ids.length > 0 &&
-          !this.events.some((e) => e.kind === 'harbor_fireworks' && e.phase !== 'done')
-        ) {
-          const title = MILESTONES.find((m) => m.id === notice.ids[0])?.title ?? 'City Milestone';
-          triggerCityCelebration(this, `${title} Milestone`, {
-            parade: false,
-            fireworks: true,
-            spectacleOnly: true,
-          });
-        }
-      }
-    }
-
-    return { eraAdvanced };
+    return yield* runWorldTickSteps(this, {
+      advanceCalendars: () => this.advanceCalendars(),
+      computeDeityPerkTier: (civ) => this.computeDeityPerkTier(civ),
+      syncChosenPantheonState: () => this.syncChosenPantheonState(),
+    });
   }
 
   public grantEpiphany(civId = this.chosenCivId): boolean {
@@ -6164,6 +3597,7 @@ export class WorldState implements WorldContext {
     civ.population = Math.max(civ.population, req.popReq);
     const advanced = checkAndAdvanceEra(this, civ);
     this.recalculatePopAndCap();
+    this.syncMaxFaith();
     this.rebuildTradeRoutes();
     this.evaluateVictories(true);
     return advanced;
@@ -6754,6 +4188,10 @@ export class WorldState implements WorldContext {
     if (tool === 'civ_biodome') return 'botanical_dome';
     if (tool === 'civ_manor') return 'mayors_manor';
     if (tool === 'civ_mayors_statue') return 'mayors_statue';
+    if (tool === 'civ_sovereign_monument') return 'sovereign_monument';
+    if (tool === 'civ_fishing_wharf') return 'fishing_wharf';
+    if (tool === 'civ_cannery') return 'cannery';
+    if (tool === 'civ_commemorative_plaza') return 'commemorative_plaza';
     if (tool === 'civ_grand_central') return 'grand_central';
     if (tool === 'civ_exchange') return 'stock_exchange';
     if (tool === 'civ_spaceport') return 'spaceport';
@@ -6903,6 +4341,7 @@ export class WorldState implements WorldContext {
     if (tool === 'civ_nuclear_plant') return 'nuclear_plant';
     if (tool === 'civ_offshore_wind') return 'offshore_wind';
     if (tool === 'civ_heliostat_tower') return 'heliostat_tower';
+    if (tool === 'civ_hydro_dam') return 'hydro_dam';
     if (tool === 'civ_battery_park') return 'battery_park';
     if (tool === 'civ_eco_arcology') return 'eco_arcology';
     if (tool === 'civ_water_well') return 'water_well';
@@ -6952,8 +4391,84 @@ export class WorldState implements WorldContext {
   }
 
   public previewToolDetails(tool: ToolId, coords: Coord[], opts?: ToolApplyOptions): ToolPreviewDetails {
+    const details = this.previewToolBase(tool, coords, opts);
+    if (details.validTiles > 0 && this.wouldClearUnexploredRuin(tool, coords, opts)) details.warning = RUIN_LOSS_WARNING;
+    return details;
+  }
+
+  /** Would this click or drag bulldoze, build over or reshape an unexplored ruin? Asked for the warning before it. */
+  private wouldClearUnexploredRuin(tool: ToolId, coords: Coord[], opts?: ToolApplyOptions): boolean {
     const def = TOOL_DEFS[tool];
-    const emptyDetails = (label = '', totalFaith = 0, validTiles = 0): ToolPreviewDetails => ({
+    if (coords.length === 0 || def.category === 'blessing' || def.category === 'wrath') return false;
+    if (RUIN_KEEPING_TOOLS.has(tool)) return false;
+    const chosenId = this.chosenCivId;
+    const ruinAt = (c: Coord): Tile | null => {
+      const t = this.tiles[c.y]?.[c.x];
+      return t && isUnexploredRuin(t) && (t.ownerCivId === null || t.ownerCivId === chosenId) ? t : null;
+    };
+    if (def.category === 'terraform') {
+      // Only ground that sinks to water or rises into a mountain takes the building with it (elements.ts).
+      const anchor = this.tiles[coords[0].y]?.[coords[0].x]?.elevation ?? 1;
+      return coords.some((c) => {
+        const t = ruinAt(c);
+        if (!t) return false;
+        if (tool === 'carve_river') return t.elevation > 0 || t.terrain !== 'water';
+        if (tool === 'lower_land') return t.elevation === 1;
+        if (tool === 'raise_land') return t.elevation >= 2 && t.elevation < 4;
+        return tool === 'level_terrain' && anchor === 0 && t.elevation !== 0 && t.terrain !== 'lava';
+      });
+    }
+    if (tool === 'smite_clear') {
+      if (opts?.undergroundOnly) return false;
+      const isClearable = this.makeSmiteClearPredicate(chosenId);
+      // A pipe or a raised deck comes off first and leaves the ruin standing.
+      return coords.some((c) => {
+        const t = ruinAt(c);
+        return t !== null && isClearable(t) && !t.waterPipe && !t.elevatedDeck;
+      });
+    }
+    return this.cellsBuiltOn(tool, coords, opts).some((c) => ruinAt(c) !== null);
+  }
+
+  /**
+   * The cells a build tool writes over, which can be more than the ones under the pointer: a large building covers
+   * its whole lot, a sunken expressway takes the lane beside it, and a ramp on a two-lane highway brings its twin.
+   */
+  private cellsBuiltOn(tool: ToolId, coords: Coord[], opts?: ToolApplyOptions): Coord[] {
+    if (isRoadStampTool(tool)) {
+      return previewRoadStamp(this, tool, coords, this.activeDecreeRotation, opts?.isDrag).validCoords;
+    }
+    // Both ask what applying asks, so the warning and the build cannot drift apart.
+    if (tool === 'civ_sunken_highway') {
+      return planSunkenHighwayDrag(this.tiles, this.chosenCivId, coords).tiles.map((p) => p.coord);
+    }
+    if (tool === 'civ_highway_ramp') return this.withTwinRamps(coords);
+    if (coords.length !== 1) {
+      // Aerial lines and tunnels only build at the two ends of the drag: they pass over or under everything between.
+      return RUIN_ENDPOINT_TOOLS.has(tool) ? [coords[0], coords[coords.length - 1]] : coords;
+    }
+    const { x, y } = coords[0];
+    let w = 1;
+    let h = 1;
+    if (tool === 'civ_grand_central_3x3' || tool === 'civ_interchange_t') w = h = 3;
+    else if (tool === 'civ_grand_central_4x4' || tool === 'civ_interchange_clover') w = h = 4;
+    else {
+      const t = this.tiles[y]?.[x];
+      const st = t ? this.resolveDecreeStructure(tool, t) : 'none';
+      if (st !== 'none') {
+        const dims = getFixedMultiTileDims(st, this.getEffectiveDecreeRotation(st, x, y, 1, 1));
+        if (dims) ({ w, h } = dims);
+        else if (isMultiTile2x2(st)) w = h = 2;
+      }
+    }
+    const cells: Coord[] = [];
+    for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) cells.push({ x: x + dx, y: y + dy });
+    return cells;
+  }
+
+  private previewToolBase(tool: ToolId, coords: Coord[], opts?: ToolApplyOptions): ToolPreviewDetails {
+    const def = TOOL_DEFS[tool];
+    const emptyDetails =(label = '', totalFaith = 0, validTiles = 0): ToolPreviewDetails => ({
       totalFaith,
       woodCost: 0,
       stoneCost: 0,
@@ -6994,6 +4509,8 @@ export class WorldState implements WorldContext {
         );
         if (activeAvatar) faith = 0;
       }
+      const recharging = this.infiniteMana ? 0 : miracleRechargeRemaining(this.civs, tool, this.totalTicks);
+      if (recharging > 0) return emptyDetails(`⏳ ${miracleCooldownMessage(tool, recharging)}`, faith, 0);
       const price = faith > 0 && !this.infiniteMana ? `${faith} ⚡` : 'Free';
       // Terraforming leaves kept cemeteries alone (elements.ts): count those tiles out and say so before the click.
       const kept = coords
@@ -7671,6 +5188,10 @@ export class WorldState implements WorldContext {
         if (!viaduct) {
           const cleanTechCheck = canPlaceCleanTech(this, st, ox, oy);
           if (!cleanTechCheck.ok) reasonLabel = cleanTechCheck.reason;
+          if (st === 'hydro_dam') {
+            const hydroCheck = canPlaceHydroDamAt(this.tiles, ox, oy, dispW, dispH, sampleEffRot);
+            if (!hydroCheck.ok && hydroCheck.reason) reasonLabel = hydroCheck.reason;
+          }
         }
         // [review-fix] say why a piece cannot go on an existing airfield / terminal
         if (!viaduct) {
@@ -8054,10 +5575,7 @@ export class WorldState implements WorldContext {
         preservedElevatedDeck: undefined,
       };
     }
-    if (t.structure === 'ruins' && !t.excavated) {
-      const excavator = actorCiv ?? this.getCiv(t.ownerCivId) ?? this.getChosenCiv();
-      if (excavator) excavateRuinsTile(this, excavator, t);
-    }
+    destroyUnexploredRuin(this, actorCiv ?? this.getChosenCiv(), t); // building over it loses the relic
     const preservedPipe = Boolean(t.waterPipe || t.structure === 'aqueduct');
     const preservedSubwayStation = Boolean(t.hasSubwayStation);
     const preservedSubway = Boolean(t.subwayTunnel || preservedSubwayStation);
@@ -8171,6 +5689,17 @@ export class WorldState implements WorldContext {
           // shallow open water (own replaceable structures allowed by canOverwriteCellWithDecree) or flat shore land
           const shallow = cell.elevation === 0 && cell.terrain === 'water';
           if (!shallow && cell.elevation !== 1) return false;
+        } else if (st === 'hydro_dam') {
+          // [feat-hydro-dam] upland valley/slope dam: elevation 1..3, dry land, max 1 elevation step across footprint
+          if (
+            cell.elevation <= 0 ||
+            cell.elevation >= 4 ||
+            Math.abs(cell.elevation - base.elevation) > 1 ||
+            cell.terrain === 'water' ||
+            cell.terrain === 'deep_water'
+          ) {
+            return false;
+          }
         } else if (relaxed) {
           // up to one step of slope, dry land only, nothing built (trees and resource nodes are fine)
           if (cell.elevation <= 0 || Math.abs(cell.elevation - base.elevation) > 1) return false;
@@ -8228,8 +5757,21 @@ export class WorldState implements WorldContext {
     // [feat-living-waterfronts] arcade piers and marina berths may stand partly over shallow water
     const overWater = st === 'arcade_pier' || st === 'marina_berth';
     // [clean-tech] an offshore wind farm stands on open water (elevation 0); canPlaceCleanTech checks the whole footprint
-    const highlandOk = st === 'ski_resort' || st === 'thermal_spa' || st === 'hilltop_observatory';
-    if (!base || (st === 'offshore_wind' ? base.elevation !== 0 : base.elevation >= (highlandOk ? 4 : 3) || (base.elevation <= 0 && !overWater))) return false;
+    // [feat-hydro-dam] an upland hydroelectric dam stands on dry upland valleys/slopes (elevation 1..3)
+    const highlandOk =
+      st === 'ski_resort' ||
+      st === 'thermal_spa' ||
+      st === 'hilltop_observatory' ||
+      st === 'hydro_dam';
+    if (
+      !base ||
+      (st === 'offshore_wind'
+        ? base.elevation !== 0
+        : base.elevation >= (highlandOk ? 4 : 3) || (base.elevation <= 0 && !overWater))
+    ) {
+      return false;
+    }
+    if (st === 'hydro_dam' && !canPlaceHydroDamAt(this.tiles, ox, oy, mw, mh, rot).ok) return false;
     if (
       (st === 'cargo_seaport' ||
         st === 'cruise_terminal' ||
@@ -9274,6 +6816,22 @@ export class WorldState implements WorldContext {
     }
   }
 
+  private getCorridorApplyHost(): CorridorApplyHost {
+    return {
+      clearCellForOverwrite: (x, y, actorCiv) => this.clearCellForOverwrite(x, y, actorCiv),
+      canPlaceMultiTileAt: (ox, oy, mw, mh, st) => this.canPlaceMultiTileAt(ox, oy, mw, mh, st),
+      canPlaceDecreeAt: (t, st) => this.canPlaceDecreeAt(t, st),
+      resolveDecreeStructure: (tool, t) => this.resolveDecreeStructure(tool, t),
+      resolveDefaultBridgeKind: (roadStyle, era, deepWater, preferred) =>
+        this.resolveDefaultBridgeKind(roadStyle, era, deepWater, preferred),
+      passesUnderExpressway: (t, roadStyle, prev, next) => this.passesUnderExpressway(t, roadStyle, prev, next),
+      canSkipTerritoryRecalc: (coords, chosenId, rTerr, lostLargerTerrRadius) =>
+        this.canSkipTerritoryRecalc(coords, chosenId, rTerr, lostLargerTerrRadius),
+      collectEditScopeCoords: (tool, coords, plan) => this.collectEditScopeCoords(tool, coords, plan),
+      pushEditHistory: (label, cap) => this.pushEditHistory(label, cap),
+    };
+  }
+
   public applyTunnelBore(
     bore: { entry: Coord; exit: Coord; interior: Coord[]; axis: 'NS' | 'EW' },
     kind: 'road' | 'rail',
@@ -9281,147 +6839,7 @@ export class WorldState implements WorldContext {
     civId: number,
     plan?: { coords?: Coord[]; dirByKey: Map<string, CardinalDir8>; diagEdgesByKey: Map<string, number>; curveGeomByKey?: Map<string, CurveTileGeom> }
   ): number {
-    this.finishWorldTick(); // never record or edit a world whose macro tick is half done
-    const groupId = this.nextId();
-    const allPts = [bore.entry, ...bore.interior, bore.exit];
-    // Each mouth faces away from the tube, toward its own approach (entry and exit are opposite ends, whichever way
-    // the drag ran). The renderer and traffic hiding read this, so it must be right here, not guessed later.
-    const n = allPts.length;
-    let entryPrev: Coord | undefined;
-    let exitNext: Coord | undefined;
-    if (plan?.coords && plan.coords.length >= 2) {
-      const coords = plan.coords;
-      const eIdx = coords.findIndex(
-        (pt, idx) =>
-          pt.x === bore.entry.x &&
-          pt.y === bore.entry.y &&
-          ((idx + 1 < coords.length && coords[idx + 1].x === allPts[1].x && coords[idx + 1].y === allPts[1].y) ||
-            (idx > 0 && coords[idx - 1].x === allPts[1].x && coords[idx - 1].y === allPts[1].y))
-      );
-      if (eIdx !== -1) {
-        const towardInnerNext = eIdx + 1 < coords.length && coords[eIdx + 1].x === allPts[1].x && coords[eIdx + 1].y === allPts[1].y;
-        entryPrev = towardInnerNext ? (eIdx > 0 ? coords[eIdx - 1] : undefined) : (eIdx + 1 < coords.length ? coords[eIdx + 1] : undefined);
-      }
-      const xIdx = coords.findIndex(
-        (pt, idx) =>
-          pt.x === bore.exit.x &&
-          pt.y === bore.exit.y &&
-          ((idx > 0 && coords[idx - 1].x === allPts[n - 2].x && coords[idx - 1].y === allPts[n - 2].y) ||
-            (idx + 1 < coords.length && coords[idx + 1].x === allPts[n - 2].x && coords[idx + 1].y === allPts[n - 2].y))
-      );
-      if (xIdx !== -1) {
-        const fromInnerPrev = xIdx > 0 && coords[xIdx - 1].x === allPts[n - 2].x && coords[xIdx - 1].y === allPts[n - 2].y;
-        exitNext = fromInnerPrev ? (xIdx + 1 < coords.length ? coords[xIdx + 1] : undefined) : (xIdx > 0 ? coords[xIdx - 1] : undefined);
-      }
-    }
-    const portalOutTan = (portal: Coord, neighbor: Coord | undefined): [number, number] | undefined => {
-      if (!neighbor) return undefined;
-      const cg = plan?.curveGeomByKey?.get(`${portal.x},${portal.y}`);
-      if (!cg) return undefined;
-      const sx = 0.5 + (neighbor.x - portal.x);
-      const sy = 0.5 + (neighbor.y - portal.y);
-      const dIn = Math.hypot(cg.inPt[0] - sx, cg.inPt[1] - sy);
-      const dOut = Math.hypot(cg.outPt[0] - sx, cg.outPt[1] - sy);
-      return dIn <= dOut ? [-cg.tIn[0], -cg.tIn[1]] : [cg.tOut[0], cg.tOut[1]];
-    };
-    const entryOut = tunnelPortalOutDir(this.tiles, bore.entry, allPts[1], bore.axis, entryPrev, portalOutTan(bore.entry, entryPrev));
-    const exitOut = tunnelPortalOutDir(this.tiles, bore.exit, allPts[n - 2], bore.axis, exitNext, portalOutTan(bore.exit, exitNext));
-    const boreCiv = this.getCiv(civId);
-    let laid = 0;
-    for (let i = 0; i < n; i++) {
-      const c = allPts[i];
-      const t = this.tiles[c.y]?.[c.x];
-      if (!t || t.terrain === 'lava') continue;
-      const isPortal = i === 0 || i === n - 1;
-      if (boreCiv) {
-        if (t.structure === 'ruins' && !t.excavated) {
-          excavateRuinsTile(this, boreCiv, t);
-        } else {
-          maybeDiscoverTunnelArtifact(this, boreCiv, t, 'mountain_tunnel');
-        }
-      }
-      // Per-tile heading and axis from the neighbours on the path: a bore that bends (an L-shaped drag) turns inside
-      // the rock, so one axis for the whole bore would point half of it the wrong way.
-      const before = allPts[Math.max(0, i - 1)];
-      const after = allPts[Math.min(n - 1, i + 1)];
-      const travelDir = plan?.dirByKey.get(`${c.x},${c.y}`) ?? stepToCardinalDir8(after.x - before.x, after.y - before.y);
-      const portalDir = isPortal ? (i === 0 ? entryOut : exitOut) : undefined;
-      const axis: 'NS' | 'EW' =
-        portalDir !== undefined
-          ? portalDir === 0 || portalDir === 4
-            ? 'NS'
-            : 'EW'
-          : Math.abs(after.y - before.y) >= Math.abs(after.x - before.x)
-            ? 'NS'
-            : 'EW';
-      t.ownerCivId = civId;
-      t.tunnelTube = {
-        groupId,
-        kind,
-        axis,
-        roadStyle: kind === 'road' ? roadStyle : undefined,
-        roadDir: travelDir,
-        ownerCivId: civId,
-        isPortal,
-        portalDir,
-      };
-      t.isTunnel = true;
-      // A 45-degree drag links tiles only through diagEdges; the per-tile pass skips bore tiles, so lay them here
-      const diagBits = plan?.diagEdgesByKey.get(`${c.x},${c.y}`) ?? 0;
-      if (diagBits) t.diagEdges = (t.diagEdges ?? 0) | diagBits;
-      const boreCurveGeom = plan?.curveGeomByKey?.get(`${c.x},${c.y}`);
-      if (kind === 'rail' && (t.structure === 'road' || t.structure === 'bridge')) {
-        t.hasRailCrossing = true;
-        t.railCurveGeom = boreCurveGeom ? cloneCurveTileGeom(boreCurveGeom) : undefined;
-      } else if (kind === 'road' && t.structure === 'rail_track') {
-        const prevRailCurveGeom = getRailCurveGeom(t);
-        const styleDef = ROAD_STYLE_DEFS[roadStyle];
-        t.structure = 'road';
-        t.roadStyle = roadStyle;
-        t.level = styleDef.defaultLevel;
-        t.maxHp = STRUCTURE_DEFS.road.maxHp * styleDef.defaultLevel;
-        t.hp = t.maxHp;
-        t.roadDir = travelDir;
-        t.roadCondition = t.roadCondition ?? 100;
-        t.buildProgress = 100;
-        t.hasRailCrossing = true;
-        t.railCurveGeom = prevRailCurveGeom ? cloneCurveTileGeom(prevRailCurveGeom) : undefined;
-        t.curveGeom = boreCurveGeom ? cloneCurveTileGeom(boreCurveGeom) : undefined;
-      } else {
-        if (boreCurveGeom) t.curveGeom = cloneCurveTileGeom(boreCurveGeom);
-        // The corridor's per-tile pass skips bore tiles, so a fresh bore tile gets a complete road or track here: the
-        // same level, hp and heading as the surface road it continues (a bare structure had level 0 and 0 hp).
-        if (t.structure === 'none' || t.structure === 'ruins') {
-          if (t.terrain === 'forest') t.terrain = 'grass';
-          t.zone = 'none';
-          t.zoneDensity = 1;
-          t.hasEncampment = undefined;
-          t.resourceNode = 'none';
-          t.resourceAmount = 0;
-          if (kind === 'rail') {
-            t.structure = 'rail_track';
-            t.roadStyle = undefined;
-            t.level = 1;
-            t.maxHp = STRUCTURE_DEFS.rail_track.maxHp;
-          } else {
-            const styleDef = ROAD_STYLE_DEFS[roadStyle];
-            t.structure = 'road';
-            t.roadStyle = roadStyle;
-            t.level = styleDef.defaultLevel;
-            t.maxHp = STRUCTURE_DEFS.road.maxHp * styleDef.defaultLevel;
-          }
-          t.hp = t.maxHp;
-          t.roadDir = travelDir;
-          t.roadCondition = t.roadCondition ?? 100;
-          t.buildProgress = 100;
-        } else if (kind === 'road' && t.structure === 'road') {
-          t.roadStyle = roadStyle;
-        }
-      }
-      this.markTileDirty(t.x, t.y);
-      laid++;
-    }
-    return laid;
+    return applyTunnelBoreInWorld(this, bore, kind, roadStyle, civId, plan);
   }
 
   public applyBridgeChoice(
@@ -9432,179 +6850,27 @@ export class WorldState implements WorldContext {
     plan?: { diagEdgesByKey?: Map<string, number>; curveGeomByKey?: Map<string, CurveTileGeom> },
     canalKeys?: Set<string>
   ): number {
-    this.finishWorldTick(); // never record or edit a world whose macro tick is half done
-    const bDef = BRIDGE_KIND_DEFS[bridgeKind];
-    const groupId = this.nextId();
-    let built = 0;
-    for (let i = 0; i < span.coords.length; i++) {
-      const c = span.coords[i];
-      const t = this.tiles[c.y]?.[c.x];
-      if (!t || (!isRail && t.elevation !== 0) || t.elevation > 2) continue;
-      const next = span.coords[i + 1];
-      const prev = span.coords[i - 1];
-      const dir = next
-        ? stepToCardinalDir8(next.x - c.x, next.y - c.y)
-        : prev
-          ? stepToCardinalDir8(c.x - prev.x, c.y - prev.y)
-          : inferBridgeAxisDir(this.tiles, c.x, c.y);
-      const isCanalRestore = isRail && Boolean(canalKeys?.has(`${c.x},${c.y}`));
-      t.ownerCivId = civId;
-      t.structure = isRail ? 'rail_bridge' : bridgeKind === 'drawbridge' ? 'drawbridge' : 'bridge';
-      t.drawbridgeOpen = t.structure === 'drawbridge' ? false : undefined;
-      t.underCanal = isCanalRestore ? true : undefined;
-      t.zone = 'none';
-      t.zoneDensity = 1;
-      t.bridgeKind = bridgeKind;
-      t.bridgeGroupId = groupId;
-      t.roadStyle = isRail ? undefined : this.activeRoadStyle;
-      t.roadDir = dir;
-      const diagBits = plan?.diagEdgesByKey?.get(`${c.x},${c.y}`) ?? 0;
-      if (diagBits) t.diagEdges = (t.diagEdges ?? 0) | diagBits;
-      const spanCurveGeom = plan?.curveGeomByKey?.get(`${c.x},${c.y}`);
-      if (spanCurveGeom) t.curveGeom = cloneCurveTileGeom(spanCurveGeom);
-      t.roadCondition = 100;
-      t.maxHp = Math.round((isRail ? STRUCTURE_DEFS.rail_bridge.maxHp : STRUCTURE_DEFS.bridge.maxHp) * bDef.capMult);
-      t.hp = t.maxHp;
-      t.buildProgress = 100;
-      const dirtyKind: DirtyTileKind =
-        isCanalRestore || bridgeKind === 'drawbridge' ? 'full' : isRail ? 'rail' : 'road';
-      this.markTileDirty(t.x, t.y, true, dirtyKind);
-      built++;
-    }
-    return built;
+    return applyBridgeChoiceInWorld(this, span, bridgeKind, civId, isRail, plan, canalKeys);
   }
 
   private noteJunctions(outcome: ToolApplyOutcome, notice: string | undefined): void {
-    if (notice) outcome.reason = outcome.reason ? `${outcome.reason} ${notice}` : notice;
+    noteJunctionsOutcome(outcome, notice);
   }
 
-  /**
-   * Expressways never meet at grade. After a highway-style road drag, every crossing (X) or side join (T) it made
-   * with another ground expressway becomes an interchange centred on the junction: the 4x4 cloverleaf for an X (the
-   * dragged road flies over), the 3x3 T for a T (the through road flies over, the joining road loops up to it). The
-   * site may only hold open land or roads, and costs what the Interchange decree costs (on top of the drag). When
-   * it does not fit or cannot be paid for, the flyover road still passes over the other one as an unconnected
-   * overpass, and the returned notice says so.
-   */
   private gradeSeparateExpressways(drag: Coord[]): string | undefined {
-    const junctions = findExpresswayJunctions(this.tiles, drag);
-    if (junctions.length === 0) return undefined;
-    const chosen = this.getChosenCiv();
-    const stDef = STRUCTURE_DEFS.highway_interchange;
-    const notices: string[] = [];
-    for (const j of junctions) {
-      // An earlier junction of this drag may already have taken this one into its footprint
-      if (!isGroundExpressway(this.tiles[j.y][j.x])) continue;
-      const sz = j.kind === 'X' ? 4 : 3;
-      const mult = sz === 4 ? 1.5 : 1.0;
-      const cost = {
-        wood: Math.round(stDef.woodCost * mult),
-        stone: Math.round(stDef.stoneCost * mult),
-        gold: Math.round(stDef.goldCost * mult),
-      };
-      const afford =
-        this.infiniteMana || (chosen.wood >= cost.wood && chosen.stone >= cost.stone && chosen.gold >= cost.gold);
-      const origin = junctionOrigins(j).find((o) => this.canAutoInterchangeAt(o.x, o.y, sz));
-      if (!origin || !afford) {
-        const t = this.tiles[j.y][j.x];
-        t.hasOverpass = true;
-        t.roadDir = j.upper === 'NS' ? 4 : 2;
-        this.markTileDirty(j.x, j.y);
-        const why = !origin ? `no clear ${sz}×${sz} site` : `${chosen.name} cannot afford it (${cost.wood}🪵 ${cost.stone}🪨 ${cost.gold}🪙)`;
-        notices.push(`Expressway junction at (${j.x}, ${j.y}): ${why} for an interchange, so it passes over as an overpass with no connection.`);
-        continue;
-      }
-      if (!this.infiniteMana) {
-        chosen.wood -= cost.wood;
-        chosen.stone -= cost.stone;
-        chosen.gold -= cost.gold;
-      }
-      for (let dy = 0; dy < sz; dy++) {
-        for (let dx = 0; dx < sz; dx++) this.clearCellForOverwrite(origin.x + dx, origin.y + dy);
-      }
-      stampInterchange(
-        this.tiles,
-        {
-          ox: origin.x,
-          oy: origin.y,
-          axis: j.upper,
-          score: 0,
-          size: sz,
-          atGrade: j.kind === 'T' ? { x: j.x, y: j.y, stem: stemLocalSide(j) } : { x: j.x, y: j.y },
-        },
-        chosen.id,
-        chosen.era,
-        (x, y) => this.markTileDirty(x, y)
-      );
-      this.addChronicle(
-        `${chosen.name} opened a ${j.kind === 'X' ? 'cloverleaf' : 'T'} interchange where two expressways meet.`,
-        'good',
-        { x: j.x, y: j.y }
-      );
-    }
-    recalculateTerritories(this);
-    evaluateCitySystems(this);
-    this.recalculatePopAndCap();
-    return notices.length > 0 ? notices.join(' ') : undefined;
+    return gradeSeparateExpresswaysInWorld(this, this.getCorridorApplyHost(), drag);
   }
 
   /** An auto-built interchange may only take open land and roads, on top of the Interchange decree's site rules. */
   public canAutoInterchangeAt(ox: number, oy: number, sz: number): boolean {
-    if (!this.canPlaceMultiTileAt(ox, oy, sz, sz, 'highway_interchange')) return false;
-    for (let dy = 0; dy < sz; dy++) {
-      for (let dx = 0; dx < sz; dx++) {
-        const c = this.tiles[oy + dy][ox + dx];
-        if (c.elevatedDeck || c.tunnelTube || c.isTunnel || c.multiTileOrigin) return false;
-        if (c.structure !== 'none' && c.structure !== 'road') return false;
-      }
-    }
-    return true;
+    return canAutoInterchangeAtInWorld(this, this.getCorridorApplyHost(), ox, oy, sz);
   }
 
   public applyCorridorPlan(
     plan: CorridorDragPlan,
     opts?: { bridgeKind?: BridgeKind; approveTunnel?: boolean; tool?: ToolId; roadStyle?: RoadStyle }
   ): ToolApplyOutcome {
-    this.finishWorldTick(); // never record or edit a world whose macro tick is half done
-    if (!plan.valid || plan.coords.length === 0) {
-      return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: plan.invalidReason ?? 'Invalid corridor plan.' };
-    }
-    const effectiveTool = opts?.tool ?? 'civ_road';
-    const prevStyle = this.activeRoadStyle;
-    const prevBridge = this.activeBridgeKind;
-    if (opts?.roadStyle !== undefined) this.activeRoadStyle = opts.roadStyle;
-    if (opts?.bridgeKind !== undefined) this.activeBridgeKind = opts.bridgeKind;
-    let scopeCoords: number[] | undefined;
-    try {
-      scopeCoords = this.collectEditScopeCoords(effectiveTool, plan.coords, plan);
-    } finally {
-      this.activeRoadStyle = prevStyle;
-      this.activeBridgeKind = prevBridge;
-    }
-    const beforeCap = captureForEdit(this, scopeCoords);
-    const chosen = this.getChosenCiv();
-    const outcome = this.applyCorridorInner(
-      plan,
-      chosen,
-      Boolean(opts?.approveTunnel),
-      opts?.bridgeKind ?? this.activeBridgeKind,
-      opts?.tool,
-      opts?.roadStyle
-    );
-    const groundHwy =
-      plan.mode !== 'highway_2wide' &&
-      (opts?.tool === undefined || opts.tool === 'civ_road') &&
-      (opts?.roadStyle ?? this.activeRoadStyle) === 'highway';
-    if (outcome.appliedCount > 0 && groundHwy) {
-      this.noteJunctions(outcome, this.gradeSeparateExpressways(plan.coords));
-    }
-    if (outcome.appliedCount > 0) {
-      this.pushEditHistory(plan.mode === 'highway_2wide' ? 'El-Highway' : 'Corridor', beforeCap);
-    }
-    if (plan.notice) {
-      outcome.reason = outcome.reason ? `${outcome.reason} ${plan.notice}` : plan.notice;
-    }
-    return outcome;
+    return applyCorridorPlanInWorld(this, this.getCorridorApplyHost(), plan, opts);
   }
 
   private applyCorridorInner(
@@ -9615,1219 +6881,52 @@ export class WorldState implements WorldContext {
     toolOverride?: ToolId,
     roadStyleOverride?: RoadStyle
   ): ToolApplyOutcome {
-    const roadStyle = roadStyleOverride ?? this.activeRoadStyle;
-    const isHwy2 = plan.mode === 'highway_2wide' || toolOverride === 'civ_highway';
-    const isRail = toolOverride === 'civ_rail';
-
-    if (toolOverride === 'civ_hsr') {
-      return this.applyHsr(plan.coords, chosen, plan);
-    }
-
-    if (toolOverride === 'civ_el_rail') {
-      const fail = (reason: string): ToolApplyOutcome => ({ appliedCount: 0, faithSpent: 0, sound: 'click', reason });
-      const minEra = getToolMinEra('civ_el_rail');
-      if (!this.infiniteMana && chosen.era < minEra) {
-        return fail(`Elevated Rail requires ${ERA_DEFS[minEra].name} or later.`);
-      }
-      const elPlan = planElRailDrag(this.tiles, plan.coords, chosen.id);
-      if (elPlan.blocked) {
-        const { x, y, reason } = elPlan.blocked;
-        return fail(`No Elevated Rail built: ${reason} at (${x}, ${y}).`);
-      }
-      if (elPlan.build.length === 0 && elPlan.existing.length === 0) {
-        return fail(
-          elPlan.stops > 0
-            ? 'Nothing to build: drag Elevated Rail beyond the station.'
-            : 'Elevated Rail is already built here.'
-        );
-      }
-      if (elPlan.build.length > 0 && !this.infiniteMana) {
-        const { wood, stone, gold } = elPlan.cost;
-        if (chosen.wood < wood || chosen.stone < stone || chosen.gold < gold) {
-          const n = elPlan.build.length;
-          return fail(
-            `${chosen.name} needs ${wood}🪵 ${stone}🪨 ${gold}🪙 for ${n} tile${n === 1 ? '' : 's'} of Elevated Rail.`
-          );
-        }
-        chosen.wood -= wood;
-        chosen.stone -= stone;
-        chosen.gold -= gold;
-      }
-      let elRailCleared = false;
-      for (const i of elPlan.build) {
-        const c = plan.coords[i];
-        const t = this.tiles[c.y][c.x];
-        if (t.structure !== 'none' && !EL_RAIL_PASSES_OVER.has(t.structure)) {
-          const { preservedPipe, preservedSubway } = this.clearCellForOverwrite(t.x, t.y, chosen);
-          t.waterPipe = preservedPipe || undefined;
-          t.subwayTunnel = preservedSubway || undefined;
-          elRailCleared = true;
-        }
-        const k = `${c.x},${c.y}`;
-        const next = plan.coords[i + 1];
-        const prev = plan.coords[i - 1];
-        const fallbackDir = next
-          ? stepToCardinalDir8(next.x - c.x, next.y - c.y)
-          : prev
-            ? stepToCardinalDir8(c.x - prev.x, c.y - prev.y)
-            : 2;
-        stampElRailDeckTile(t, chosen.id, {
-          roadDir: plan.dirByKey.get(k) ?? fallbackDir,
-          curveGeom: plan.curveGeomByKey?.get(k),
-          diagEdges: plan.diagEdgesByKey.get(k),
-        });
-        this.markTileDirty(t.x, t.y);
-      }
-      let updatedExisting = 0;
-      for (const i of elPlan.existing) {
-        const c = plan.coords[i];
-        const t = this.tiles[c.y][c.x];
-        const k = `${c.x},${c.y}`;
-        const cg = plan.curveGeomByKey?.get(k);
-        const de = plan.diagEdgesByKey.get(k);
-        if (cg || de) {
-          stampElRailDeckTile(t, chosen.id, {
-            roadDir: plan.dirByKey.get(k),
-            curveGeom: cg,
-            diagEdges: de,
-            preserveExistingCurveGeom: true,
-          });
-          this.markTileDirty(t.x, t.y);
-          updatedExisting++;
-        }
-      }
-      const totalChanged = elPlan.build.length + updatedExisting;
-      if (totalChanged === 0) {
-        return fail('Elevated Rail is already built here.');
-      }
-      recalculateTerritories(this);
-      evaluateCitySystems(this);
-      if (elRailCleared) this.recalculatePopAndCap();
-      const outcome: ToolApplyOutcome = { appliedCount: totalChanged, faithSpent: 0, sound: 'place' };
-      const notes: string[] = [];
-      const raised = [plan.coords[0], plan.coords[plan.coords.length - 1]].find((c) =>
-        isElRailRaisedEnd(this.tiles, c.x, c.y)
-      );
-      if (raised) {
-        notes.push(
-          `The end at (${raised.x}, ${raised.y}) stays raised: to bring it down, run it on to open ground (3+ tiles) or straight onto Rail Track.`
-        );
-      }
-      const cut = elPlan.build.map((i) => plan.coords[i]).find((c) => isBranchUnderElRail(this.tiles, c.x, c.y));
-      if (cut) {
-        notes.push(
-          `The branch line at (${cut.x}, ${cut.y}) now meets only the track under the viaduct: to let its trains up, build a station on the branch right beside the viaduct.`
-        );
-      }
-      if (notes.length > 0) outcome.reason = ['Elevated Rail built.', ...notes].join(' ');
-      return outcome;
-    }
-
-    if (toolOverride === 'civ_subway') {
-      const fail = (reason: string): ToolApplyOutcome => ({ appliedCount: 0, faithSpent: 0, sound: 'click', reason });
-      const minEra = getToolMinEra('civ_subway');
-      if (!this.infiniteMana && chosen.era < minEra) {
-        return fail(`Subway Line requires ${ERA_DEFS[minEra].name} or later.`);
-      }
-      const subPlan = planSubwayDrag(this.tiles, plan.coords, chosen.id);
-      if (subPlan.blocked) {
-        const { x, y, reason } = subPlan.blocked;
-        return fail(`No Subway Tunnel built: ${reason} at (${x}, ${y}).`);
-      }
-      if (subPlan.build.length > 0 && !this.infiniteMana) {
-        const { wood, stone, gold } = subPlan.cost;
-        if (chosen.wood < wood || chosen.stone < stone || chosen.gold < gold) {
-          const n = subPlan.build.length;
-          return fail(
-            `${chosen.name} needs ${wood}🪵 ${stone}🪨 ${gold}🪙 for ${n} tile${n === 1 ? '' : 's'} of Subway Tunnel.`
-          );
-        }
-        chosen.wood -= wood;
-        chosen.stone -= stone;
-        chosen.gold -= gold;
-      }
-      let changed = 0;
-      for (const i of subPlan.build) {
-        const c = plan.coords[i];
-        const t = this.tiles[c.y][c.x];
-        const k = `${c.x},${c.y}`;
-        if (t.structure === 'ruins' && !t.excavated) {
-          excavateRuinsTile(this, this.getCiv(t.ownerCivId) ?? chosen, t);
-        }
-        stampSubwayTunnelTile(t, chosen.id, {
-          curveGeom: plan.curveGeomByKey?.get(k),
-          diagEdges: plan.diagEdgesByKey.get(k),
-          preserveExistingCurveGeom: false,
-        });
-        maybeDiscoverTunnelArtifact(this, chosen, t, 'subway');
-        this.markTileDirty(t.x, t.y);
-        changed++;
-      }
-      for (const i of subPlan.existing) {
-        const c = plan.coords[i];
-        const t = this.tiles[c.y][c.x];
-        const k = `${c.x},${c.y}`;
-        const cg = plan.curveGeomByKey?.get(k);
-        const de = plan.diagEdgesByKey.get(k);
-        if (cg || de) {
-          stampSubwayTunnelTile(t, chosen.id, {
-            curveGeom: cg,
-            diagEdges: de,
-            preserveExistingCurveGeom: true,
-          });
-          this.markTileDirty(t.x, t.y);
-          changed++;
-        }
-      }
-      if (changed === 0) {
-        return fail('Subway Tunnel is already built here.');
-      }
-      evaluateCitySystems(this);
-      return { appliedCount: changed, faithSpent: 0, sound: 'place' };
-    }
-
-    if (isHwy2) {
-      const hwyMinEra = getToolMinEra('civ_highway');
-      if (!this.infiniteMana && chosen.era < hwyMinEra) {
-        return {
-          appliedCount: 0,
-          faithSpent: 0,
-          sound: 'click',
-          reason: `Elevated Highway requires ${ERA_DEFS[hwyMinEra].name} (or enable Inf. Mana).`,
-        };
-      }
-
-      const rail = elRailInHighwayPath(this.tiles, plan.coords, (c) => plan.dirByKey.get(`${c.x},${c.y}`) ?? 2);
-      if (rail) {
-        return {
-          appliedCount: 0,
-          faithSpent: 0,
-          sound: 'click',
-          reason: `No Elevated Highway built: Elevated Rail in the way at (${rail.x}, ${rail.y}). Demolish it or go around.`,
-        };
-      }
-
-      const approvedBores: CorridorDragPlan['tunnelBores'] = [];
-      const boreKeySet = new Set<string>();
-      if (plan.tunnelBores.length > 0 && (approveTunnel || this.autoApproveTunnels)) {
-        for (const bore of plan.tunnelBores) {
-          const interiorBlocked = bore.interior.some((c) => {
-            const t = this.tiles[c.y]?.[c.x];
-            return Boolean(
-              t && (t.structure === 'rail_track' || t.structure === 'rail_bridge' || t.hasRailCrossing)
-            );
-          });
-          if (interiorBlocked) continue;
-          const pts = [bore.entry, ...bore.interior, bore.exit];
-          const ok = pts.every((c) => {
-            const t = this.tiles[c.y]?.[c.x];
-            return Boolean(t && t.elevation > 0 && (t.structure === 'road' || this.canPlaceDecreeAt(t, 'road')));
-          });
-          if (!ok) continue;
-          approvedBores.push(bore);
-          for (const pt of pts) boreKeySet.add(`${pt.x},${pt.y}`);
-        }
-      }
-
-      let buildableSections = 0;
-      for (const c of plan.coords) {
-        const k = `${c.x},${c.y}`;
-        if (boreKeySet.has(k)) {
-          buildableSections++;
-          continue;
-        }
-        const dir = plan.dirByKey.get(k) ?? 2;
-        const pOff = partnerOffsetFor(dir);
-        const tA = this.tiles[c.y]?.[c.x];
-        const tB = this.tiles[c.y + pOff.y]?.[c.x + pOff.x];
-        if (canStampElevatedDeckTile(tA, chosen.id) || canStampElevatedDeckTile(tB, chosen.id)) {
-          buildableSections++;
-        }
-      }
-
-      if (buildableSections === 0) {
-        return {
-          appliedCount: 0,
-          faithSpent: 0,
-          sound: 'click',
-          reason: 'Elevated Highway blocked (rival territory, protected landmark, deep water, or mountain).',
-        };
-      }
-
-      if (!this.infiniteMana) {
-        const needW = buildableSections * 4;
-        const needS = buildableSections * 10;
-        const needG = buildableSections * 10;
-        if (chosen.wood < needW || chosen.stone < needS || chosen.gold < needG) {
-          return {
-            appliedCount: 0,
-            faithSpent: 0,
-            sound: 'click',
-            reason: `${chosen.name} needs ${needW}🪵 ${needS}🪨 ${needG}🪙 for corridor.`,
-          };
-        }
-      }
-
-      let laid = 0;
-      let builtSections = 0;
-      for (const bore of approvedBores) {
-        const boreLaid = this.applyTunnelBore(bore, 'road', 'highway', chosen.id, plan);
-        if (boreLaid > 0) {
-          laid += boreLaid;
-          builtSections += bore.interior.length + 2;
-        }
-        const pOff: Coord = bore.axis === 'NS' ? { x: 1, y: 0 } : { x: 0, y: 1 };
-        const partnerBore = {
-          entry: { x: bore.entry.x + pOff.x, y: bore.entry.y + pOff.y },
-          exit: { x: bore.exit.x + pOff.x, y: bore.exit.y + pOff.y },
-          interior: bore.interior.map((pt) => ({ x: pt.x + pOff.x, y: pt.y + pOff.y })),
-          axis: bore.axis,
-        };
-        const partnerInteriorBlocked = partnerBore.interior.some((c) => {
-          const t = this.tiles[c.y]?.[c.x];
-          return Boolean(
-            t && (t.structure === 'rail_track' || t.structure === 'rail_bridge' || t.hasRailCrossing)
-          );
-        });
-        const partnerPts = [partnerBore.entry, ...partnerBore.interior, partnerBore.exit];
-        const partnerOk =
-          !partnerInteriorBlocked &&
-          partnerPts.every((c) => {
-            const t = this.tiles[c.y]?.[c.x];
-            return Boolean(t && t.elevation > 0 && (t.structure === 'road' || this.canPlaceDecreeAt(t, 'road')));
-          });
-        if (partnerOk) {
-          laid += this.applyTunnelBore(partnerBore, 'road', 'highway', chosen.id);
-        }
-      }
-
-      // Shared with the AI bypass planner (highwayBuild.ts) so both build identical decks
-      for (const c of plan.coords) {
-        const k = `${c.x},${c.y}`;
-        if (boreKeySet.has(k)) continue;
-        const dir = plan.dirByKey.get(k) ?? 2;
-        const secLaid = stampElevatedHighwayPair(this.tiles, c.x, c.y, dir, chosen.id, (x, y) => this.markTileDirty(x, y));
-        if (secLaid > 0) {
-          laid += secLaid;
-          builtSections++;
-        }
-      }
-
-      if (laid === 0) {
-        return {
-          appliedCount: 0,
-          faithSpent: 0,
-          sound: 'click',
-          reason: 'Elevated Highway blocked (rival territory, protected landmark, deep water, or mountain).',
-        };
-      }
-
-      if (!this.infiniteMana && builtSections > 0) {
-        chosen.wood = Math.max(0, chosen.wood - builtSections * 4);
-        chosen.stone = Math.max(0, chosen.stone - builtSections * 10);
-        chosen.gold = Math.max(0, chosen.gold - builtSections * 10);
-      }
-
-      // A ramp built before the deck reached it now climbs onto it
-      const laneTiles: Coord[] = [];
-      for (const c of plan.coords) {
-        const p = partnerOffsetFor(plan.dirByKey.get(`${c.x},${c.y}`) ?? 2);
-        laneTiles.push(c, { x: c.x + p.x, y: c.y + p.y });
-      }
-      reaimRampsBeside(this.tiles, laneTiles, (x, y) => this.markTileDirty(x, y));
-      recalculateTerritories(this);
-      evaluateCitySystems(this);
-      return { appliedCount: laid, faithSpent: 0, sound: 'place' };
-    }
-
-    // The placement checks (canPlaceDecreeAt, bridge era gate) read the active road style, so run them with the
-    // style this corridor is laying.
-    const prevStyle = this.activeRoadStyle;
-    this.activeRoadStyle = roadStyle;
-    try {
-      return this.applyCorridorTiles(plan, chosen, approveTunnel, bridgeKind, isRail, roadStyle);
-    } finally {
-      this.activeRoadStyle = prevStyle;
-    }
+    return applyCorridorInnerInWorld(
+      this,
+      this.getCorridorApplyHost(),
+      plan,
+      chosen,
+      approveTunnel,
+      bridgeKind,
+      toolOverride,
+      roadStyleOverride
+    );
   }
 
-  /**
-   * Road / rail corridor (diagonal, water-crossing and tunnel drags). Uses the same placement rules as a plain drag
-   * (canPlaceDecreeAt / canOverwriteCellWithDecree / clearCellForOverwrite): it never overwrites foreign or
-   * protected buildings, keeps existing roads, bridges and widened levels, validates the bridge kind for every
-   * span, and charges only for the tiles it builds.
-   */
-  private applyCorridorTiles(
-    plan: CorridorDragPlan,
-    chosen: Civilization,
-    approveTunnel: boolean,
-    bridgeKind: BridgeKind,
-    isRail: boolean,
-    roadStyle: RoadStyle
-  ): ToolApplyOutcome {
-    const tool: ToolId = isRail ? 'civ_rail' : 'civ_road';
-    const styleDef = ROAD_STYLE_DEFS[roadStyle];
-    const fail = (reason: string): ToolApplyOutcome => ({ appliedCount: 0, faithSpent: 0, sound: 'click', reason });
-
-    if (!this.infiniteMana) {
-      if (isRail && STRUCTURE_DEFS.rail_track.minEra > chosen.era) {
-        return fail(`Rail Track requires ${ERA_DEFS[STRUCTURE_DEFS.rail_track.minEra].name}.`);
-      }
-      if (!isRail && styleDef.minEra > chosen.era) {
-        return fail(`${styleDef.label} requires ${ERA_DEFS[styleDef.minEra].name}.`);
-      }
-    }
-    for (const span of plan.bridgeSpans) {
-      const problem = bridgeKindProblem(bridgeKind, span, { era: chosen.era, infiniteMana: this.infiniteMana, isRail });
-      if (problem) return fail(`No ${isRail ? 'rail' : 'road'} built: ${problem}`);
-    }
-
-    type Action = 'road' | 'rail' | 'crossing' | 'road_over_rail_bridge' | 'restyle_bridge' | 'keep';
-    const actions = new Map<string, Action>();
-    const makeOverpassKeys = new Set<string>();
-    let wood = 0;
-    let stone = 0;
-    let gold = 0;
-    const addCost = (c: { wood: number; stone: number; gold: number }) => {
-      wood += c.wood;
-      stone += c.stone;
-      gold += c.gold;
-    };
-    const addDefCost = (d: { woodCost: number; stoneCost: number; goldCost: number }) =>
-      addCost({ wood: d.woodCost, stone: d.stoneCost, gold: d.goldCost });
-    let blocked = 0;
-    const underpasses: Tile[] = [];
-
-    // Bridge spans: every deck tile must pass the same check as a plain bridge drag, or the span is left out.
-    const deckSt: StructureType = isRail ? 'rail_bridge' : bridgeKind === 'drawbridge' ? 'drawbridge' : 'bridge';
-    const spansToBuild: CorridorDragPlan['bridgeSpans'] = [];
-    const spanKeys = new Set<string>();
-    for (const span of plan.bridgeSpans) {
-      for (const c of span.coords) spanKeys.add(`${c.x},${c.y}`);
-      const ok = span.coords.every((c) => {
-        const t = this.tiles[c.y]?.[c.x];
-        if (!t) return false;
-        const spanEligible =
-          isOpenWaterTile(t) ||
-          (isRail &&
-            t.elevation >= 1 &&
-            t.elevation <= 2 &&
-            t.terrain !== 'lava' &&
-            (t.structure === 'canal' || t.structure === 'none' || t.structure === 'ruins'));
-        return spanEligible && this.canPlaceDecreeAt(t, deckSt);
-      });
-      if (!ok) {
-        blocked += span.coords.length;
-        continue;
-      }
-      spansToBuild.push(span);
-      for (const c of span.coords) addCost(corridorTileCost(this.tiles[c.y][c.x], tool, roadStyle, bridgeKind, true));
-    }
-
-    // Tunnel bores: only when approved and every tile is buildable; otherwise the tiles fall through to the
-    // per-tile pass below (mountain tiles become plain tunnel roads, as on the plain path).
-    const boresToBuild: CorridorDragPlan['tunnelBores'] = [];
-    const boreKeys = new Set<string>();
-    if (plan.tunnelBores.length > 0 && (approveTunnel || this.autoApproveTunnels)) {
-      const boreSt: StructureType = isRail ? 'rail_track' : 'road';
-      for (const bore of plan.tunnelBores) {
-        const interiorBlocked = bore.interior.some((c) => {
-          const t = this.tiles[c.y]?.[c.x];
-          if (!t) return false;
-          return isRail
-            ? t.structure === 'road' || t.structure === 'bridge' || Boolean(t.hasRailCrossing)
-            : t.structure === 'rail_track' || t.structure === 'rail_bridge' || Boolean(t.hasRailCrossing);
-        });
-        if (interiorBlocked) continue;
-        const pts = [bore.entry, ...bore.interior, bore.exit];
-        const ok = pts.every((c) => {
-          const t = this.tiles[c.y]?.[c.x];
-          return Boolean(t && t.elevation > 0 && (t.structure === boreSt || this.canPlaceDecreeAt(t, boreSt)));
-        });
-        if (!ok) continue;
-        boresToBuild.push(bore);
-        for (const c of pts) {
-          boreKeys.add(`${c.x},${c.y}`);
-          const t = this.tiles[c.y][c.x];
-          if (t.structure === 'none' || t.structure === 'ruins') addCost(corridorTileCost(t, tool, roadStyle, bridgeKind));
-        }
-      }
-    }
-
-    for (let i = 0; i < plan.coords.length; i++) {
-      const c = plan.coords[i];
-      const k = `${c.x},${c.y}`;
-      if (spanKeys.has(k) || boreKeys.has(k)) continue;
-      const t = this.tiles[c.y]?.[c.x];
-      if (!t) continue;
-      if (t.elevation === 0) {
-        // Water that is not a planned span: keep same-style decks or restyle existing bridges in place
-        if (isRail) {
-          if (t.structure === 'rail_bridge' || (t.structure === 'bridge' && t.hasRailCrossing)) actions.set(k, 'keep');
-          else if (t.structure === 'bridge' && this.canPlaceDecreeAt(t, 'rail_bridge')) {
-            actions.set(k, 'crossing');
-            addDefCost(STRUCTURE_DEFS.rail_bridge);
-          } else if (!isOpenWaterTile(t) || isBridgeStructure(t.structure)) blocked++;
-        } else if (t.structure === 'bridge' || t.structure === 'drawbridge') {
-          if (t.structure === 'bridge' && getEffectiveRoadStyle(t) !== roadStyle && this.canPlaceDecreeAt(t, 'bridge')) {
-            actions.set(k, 'restyle_bridge');
-            addCost(corridorTileCost(t, tool, roadStyle, t.bridgeKind ?? bridgeKind));
-          } else {
-            actions.set(k, 'keep');
-          }
-        } else if (t.structure === 'rail_bridge' && this.canPlaceDecreeAt(t, 'bridge')) {
-          actions.set(k, 'road_over_rail_bridge');
-          addCost(corridorTileCost(t, tool, roadStyle, t.bridgeKind ?? bridgeKind));
-        } else if (!isOpenWaterTile(t) || isBridgeStructure(t.structure)) {
-          blocked++;
-        }
-        continue;
-      }
-      if (isRail) {
-        if (t.structure === 'rail_track' || (t.structure === 'road' && t.hasRailCrossing)) {
-          actions.set(k, 'keep');
-        } else if (t.structure === 'road' && this.canPlaceDecreeAt(t, 'rail_track')) {
-          actions.set(k, 'crossing');
-          addDefCost(STRUCTURE_DEFS.rail_track);
-        } else if (this.canPlaceDecreeAt(t, 'rail_track')) {
-          actions.set(k, 'rail');
-          addCost(corridorTileCost(t, tool, roadStyle, bridgeKind));
-        } else blocked++;
-        continue;
-      }
-      if (this.passesUnderExpressway(t, roadStyle, plan.coords[i - 1], plan.coords[i + 1])) {
-        if (!t.hasOverpass) {
-          underpasses.push(t);
-          addCost(corridorTileCost(t, tool, roadStyle, bridgeKind));
-        }
-        actions.set(k, 'keep');
-      } else if (t.structure === 'road' && getEffectiveRoadStyle(t) === roadStyle) {
-        actions.set(k, 'keep');
-      } else if (this.resolveDecreeStructure('civ_road', t) === 'road' && this.canPlaceDecreeAt(t, 'road')) {
-        actions.set(k, 'road');
-        addCost(corridorTileCost(t, tool, roadStyle, bridgeKind));
-        // An expressway crossing a perpendicular street or rail line is an overpass, priced as on a plain drag
-        if (corridorMakesOverpass(this.tiles, t, roadStyle, plan.coords[i - 1], plan.coords[i + 1])) {
-          makeOverpassKeys.add(k);
-          addCost({ wood: 0, stone: 3, gold: 2 });
-        }
-      } else blocked++;
-    }
-
-    let buildCount = boreKeys.size;
-    for (const sp of spansToBuild) buildCount += sp.coords.length;
-    for (const a of actions.values()) if (a !== 'keep') buildCount++;
-    if (buildCount === 0 && underpasses.length === 0) {
-      return fail(
-        blocked > 0
-          ? `Nothing built: ${blocked} tile${blocked === 1 ? ' is' : 's are'} blocked (other civs' land, protected buildings or impassable ground).`
-          : 'Nothing new to build along this drag.'
-      );
-    }
-    if (!this.infiniteMana) {
-      if (chosen.wood < wood || chosen.stone < stone || chosen.gold < gold) {
-        return fail(`${chosen.name} needs ${wood}🪵 ${stone}🪨 ${gold}🪙 for corridor.`);
-      }
-      chosen.wood -= wood;
-      chosen.stone -= stone;
-      chosen.gold -= gold;
-    }
-
-    let applied = 0;
-    let overwroteBuildingOrPad = false;
-    let lostLargerTerrRadius = false;
-    const touchedCoords: Coord[] = [];
-    for (const t of underpasses) {
-      t.hasOverpass = true;
-      this.markTileDirty(t.x, t.y, true, 'road');
-      touchedCoords.push({ x: t.x, y: t.y });
-      applied++;
-    }
-    const newlyPlacedAnchorKeys = new Set<number>();
-    const notePreTile = (pre: Tile | undefined, newRad = 1): void => {
-      if (!pre) return;
-      const st = pre.structure;
-      if (
-        st !== 'none' &&
-        st !== 'ruins' &&
-        st !== 'road' &&
-        st !== 'rail_track' &&
-        st !== 'bridge' &&
-        st !== 'rail_bridge'
-      ) {
-        overwroteBuildingOrPad = true;
-      }
-      const oldRad =
-        st !== 'none' && st !== 'ruins'
-          ? STRUCTURE_DEFS[st].territoryRadius
-          : pre.zone !== 'none'
-            ? 2
-            : 0;
-      if (oldRad > newRad) lostLargerTerrRadius = true;
-    };
-
-    for (const span of spansToBuild) {
-      const canalKeys = new Set<string>();
-      const spanRad = bridgeKind === 'drawbridge' ? 2 : 1;
-      for (const c of span.coords) {
-        const pre = this.tiles[c.y]?.[c.x];
-        notePreTile(pre, spanRad);
-        if (pre && (pre.structure === 'canal' || Boolean(pre.underCanal)) && pre.elevation >= 1) {
-          canalKeys.add(`${c.x},${c.y}`);
-        }
-        if (pre && (pre.structure === 'none' || pre.structure === 'ruins')) {
-          newlyPlacedAnchorKeys.add(c.y * MAP_SIZE + c.x);
-        }
-        touchedCoords.push({ x: c.x, y: c.y });
-        const { preservedElevatedDeck } = this.clearCellForOverwrite(c.x, c.y);
-        if (preservedElevatedDeck) {
-          const stTile = this.tiles[c.y]?.[c.x];
-          if (stTile && !stTile.elevatedDeck) stTile.elevatedDeck = preservedElevatedDeck;
-        }
-      }
-      applied += this.applyBridgeChoice(span, bridgeKind, chosen.id, isRail, plan, canalKeys);
-    }
-    for (const bore of boresToBuild) {
-      for (const pt of [bore.entry, ...bore.interior, bore.exit]) {
-        const pre = this.tiles[pt.y]?.[pt.x];
-        notePreTile(pre, 1);
-        if (pre && (pre.structure === 'none' || pre.structure === 'ruins')) {
-          newlyPlacedAnchorKeys.add(pt.y * MAP_SIZE + pt.x);
-        }
-        touchedCoords.push({ x: pt.x, y: pt.y });
-      }
-      applied += this.applyTunnelBore(bore, isRail ? 'rail' : 'road', roadStyle, chosen.id, plan);
-    }
-
-    for (const c of plan.coords) {
-      const k = `${c.x},${c.y}`;
-      const action = actions.get(k);
-      if (!action) continue;
-      const t = this.tiles[c.y][c.x];
-      const diagBits = plan.diagEdgesByKey.get(k) ?? 0;
-      const dir = plan.dirByKey.get(k) ?? 2;
-      const curveGeom = plan.curveGeomByKey?.get(k);
-      if (action === 'keep') {
-        if (diagBits && ((t.elevation > 0 && (t.structure === 'road' || t.structure === 'rail_track')) || t.structure === 'rail_bridge')) {
-          t.diagEdges = (t.diagEdges ?? 0) | diagBits;
-          this.markTileDirty(t.x, t.y, true, isRail ? 'rail' : 'road');
-          touchedCoords.push({ x: t.x, y: t.y });
-        }
-        continue;
-      }
-      const prevSt = t.structure;
-      const prevTerrain = t.terrain;
-      const prevElev = t.elevation;
-      const prevWater = prevTerrain === 'water' || prevTerrain === 'deep_water';
-      notePreTile(t, 1);
-      if (prevSt === 'none' || prevSt === 'ruins') {
-        newlyPlacedAnchorKeys.add(t.y * MAP_SIZE + t.x);
-      }
-      touchedCoords.push({ x: t.x, y: t.y });
-
-      t.ownerCivId = chosen.id;
-      if (action === 'crossing') {
-        t.hasRailCrossing = true;
-        if (t.structure === 'road') {
-          t.hasOverpass = true;
-          if (getEffectiveRoadStyle(t) !== 'highway') {
-            t.bridgeKind = BRIDGE_KIND_DEFS[bridgeKind]?.allowRail ? bridgeKind : 'steel_truss';
-          }
-        }
-        if (diagBits) t.diagEdges = (t.diagEdges ?? 0) | diagBits;
-        if (curveGeom) t.railCurveGeom = cloneCurveTileGeom(curveGeom);
-      } else if (action === 'road_over_rail_bridge') {
-        const prevRailCg = getRailCurveGeom(t);
-        t.structure = 'bridge';
-        t.hasRailCrossing = true;
-        t.roadStyle = roadStyle;
-        t.bridgeKind =
-          (t.bridgeKind && BRIDGE_KIND_DEFS[t.bridgeKind]?.allowRoad ? t.bridgeKind : undefined) ??
-          this.resolveDefaultBridgeKind(roadStyle, chosen.era, t.terrain === 'deep_water', bridgeKind);
-        t.bridgeGroupId = t.bridgeGroupId ?? this.nextId();
-        t.roadDir = dir;
-        if (diagBits) t.diagEdges = (t.diagEdges ?? 0) | diagBits;
-        t.railCurveGeom = prevRailCg ? cloneCurveTileGeom(prevRailCg) : undefined;
-        t.curveGeom = curveGeom ? cloneCurveTileGeom(curveGeom) : undefined;
-        t.roadCondition = 100;
-      } else if (action === 'restyle_bridge') {
-        t.roadStyle = roadStyle;
-        t.roadCondition = 100;
-        t.level = Math.max(styleDef.defaultLevel, t.level) as 1 | 2 | 3 | 4;
-        t.maxHp = STRUCTURE_DEFS.bridge.maxHp * t.level;
-        t.hp = t.maxHp;
-        if (diagBits) t.diagEdges = (t.diagEdges ?? 0) | diagBits;
-      } else {
-        const prevLevel = t.structure === 'road' ? t.level : 0;
-        const keptTube =
-          (action === 'road' && t.tunnelTube?.kind === 'road') ||
-          (action === 'rail' && t.tunnelTube?.kind === 'rail')
-            ? t.tunnelTube
-            : undefined;
-        const wasRail = t.structure === 'rail_track' || t.structure === 'rail_bridge' || Boolean(t.hasRailCrossing);
-        const prevRailCurveGeom = wasRail ? getRailCurveGeom(t) : undefined;
-        const prevCurveGeom = t.structure === 'road' && t.curveGeom ? cloneCurveTileGeom(t.curveGeom) : undefined;
-        const prevDiagEdges = t.structure === 'road' || wasRail ? t.diagEdges : undefined;
-        const makeOverpass = action === 'road' && !keptTube && makeOverpassKeys.has(k);
-        const { preservedPipe, preservedSubwayStation, preservedElevatedDeck } = this.clearCellForOverwrite(t.x, t.y);
-        if (t.terrain === 'forest') t.terrain = 'grass';
-        // Mountain tiles outside an approved bore are surface mountain roads. Only a bore (two portals, tunnelTube)
-        // is a tunnel: a lone isTunnel tile has no mouth and the renderer draws nothing for it.
-        const isMountain = t.elevation >= 3;
-        const isRailDeckAbove =
-          preservedElevatedDeck?.kind === 'el_rail' || preservedElevatedDeck?.kind === 'hsr';
-        // A viaduct climbs over hills of any height, so it also survives a mountain road relaid beneath it
-        if (
-          preservedElevatedDeck &&
-          !t.elevatedDeck &&
-          (!isMountain || isRailDeckAbove) &&
-          (isRailDeckAbove || !keptTube)
-        ) {
-          t.elevatedDeck = preservedElevatedDeck;
-        }
-        t.waterPipe = preservedPipe || undefined;
-        t.zone = 'none';
-        t.zoneDensity = 1;
-        t.structureEra = chosen.era;
-        t.roadDir = dir;
-        t.diagEdges = ((prevDiagEdges ?? 0) | diagBits) || undefined;
-        t.curveGeom = curveGeom ? cloneCurveTileGeom(curveGeom) : prevCurveGeom;
-        t.resourceNode = 'none';
-        t.resourceAmount = 0;
-        t.buildProgress = 100;
-        t.tunnelTube = keptTube
-          ? { ...keptTube, ...(action === 'road' ? { roadStyle } : {}) }
-          : undefined;
-        t.isTunnel = keptTube ? true : undefined;
-        if (action === 'rail') {
-          t.structure = 'rail_track';
-          t.level = 1;
-          t.maxHp = STRUCTURE_DEFS.rail_track.maxHp;
-        } else {
-          t.structure = 'road';
-          t.roadStyle = roadStyle;
-          t.roadCondition = 100;
-          t.hasRailCrossing = wasRail || undefined;
-          t.railCurveGeom = prevRailCurveGeom ? cloneCurveTileGeom(prevRailCurveGeom) : undefined;
-          t.hasOverpass = makeOverpass || undefined;
-          if (!keptTube) {
-            t.hasSubwayStation = preservedSubwayStation;
-            if (preservedSubwayStation) t.subwayTunnel = true;
-          }
-          t.level = Math.max(styleDef.defaultLevel, prevLevel) as 1 | 2 | 3 | 4;
-          t.maxHp = STRUCTURE_DEFS.road.maxHp * t.level;
-        }
-        t.hp = t.maxHp;
-        if (isMountain) {
-          maybeDiscoverTunnelArtifact(this, chosen, t, 'mountain_tunnel');
-        }
-      }
-      const isWaterNow = t.terrain === 'water' || t.terrain === 'deep_water';
-      const roadOrRailPrev =
-        prevTerrain !== 'forest' &&
-        (prevSt === 'none' ||
-          prevSt === 'road' ||
-          prevSt === 'rail_track' ||
-          prevSt === 'bridge' ||
-          prevSt === 'rail_bridge') &&
-        t.elevation === prevElev &&
-        isWaterNow === prevWater;
-      const dirtyKind: DirtyTileKind =
-        roadOrRailPrev && boresToBuild.length === 0 ? (isRail ? 'rail' : 'road') : 'full';
-      this.markTileDirty(t.x, t.y, true, dirtyKind);
-      applied++;
-    }
-
-    if (applied > 0) {
-      const rTerr = bridgeKind === 'drawbridge' && spansToBuild.length > 0 ? 2 : 1;
-      if (roadStyle !== 'highway' && !overwroteBuildingOrPad) {
-        if (!this.canSkipTerritoryRecalc(touchedCoords, chosen.id, rTerr, lostLargerTerrRadius)) {
-          recalculateTerritories(this);
-        }
-        syncElRailRamps(this as ElRailRampSyncSource);
-        propagateRoadConnectedIncremental(this, touchedCoords, newlyPlacedAnchorKeys);
-        this.pendingCitySystemsSync = true;
-      } else {
-        recalculateTerritories(this);
-        evaluateCitySystems(this);
-        this.recalculatePopAndCap();
-        this.pendingCitySystemsSync = false;
-      }
-    }
-    const outcome: ToolApplyOutcome = { appliedCount: applied, faithSpent: 0, sound: applied > 0 ? 'place' : 'click' };
-    if (blocked > 0) {
-      outcome.reason = `Skipped ${blocked} tile${blocked === 1 ? '' : 's'} (other civs' land, protected buildings or impassable ground).`;
-    }
-    return outcome;
-  }
-
-  /** The Elevated Rail decree: one viaduct line along the drag, all or nothing (sim/elRailPlacement.ts). */
   private applyElRail(coords: Coord[], chosen: Civilization): ToolApplyOutcome {
-    const fail = (reason: string): ToolApplyOutcome => ({ appliedCount: 0, faithSpent: 0, sound: 'click', reason });
-    const minEra = getToolMinEra('civ_el_rail');
-    if (!this.infiniteMana && chosen.era < minEra) {
-      return fail(`Elevated Rail requires ${ERA_DEFS[minEra].name} or later.`);
-    }
-    const plan = planElRailDrag(this.tiles, coords, chosen.id);
-    if (plan.blocked) {
-      const { x, y, reason } = plan.blocked;
-      return fail(`No Elevated Rail built: ${reason} at (${x}, ${y}).`);
-    }
-    if (plan.build.length === 0) {
-      return fail(plan.stops > 0 ? 'Nothing to build: drag Elevated Rail beyond the station.' : 'Elevated Rail is already built here.');
-    }
-    if (!this.infiniteMana) {
-      const { wood, stone, gold } = plan.cost;
-      if (chosen.wood < wood || chosen.stone < stone || chosen.gold < gold) {
-        const n = plan.build.length;
-        return fail(`${chosen.name} needs ${wood}🪵 ${stone}🪨 ${gold}🪙 for ${n} tile${n === 1 ? '' : 's'} of Elevated Rail.`);
-      }
-      chosen.wood -= wood;
-      chosen.stone -= stone;
-      chosen.gold -= gold;
-    }
-    let clearedBuilding = false;
-    for (const i of plan.build) {
-      const c = coords[i];
-      const t = this.tiles[c.y][c.x];
-      if (t.structure !== 'none' && !EL_RAIL_PASSES_OVER.has(t.structure)) {
-        const { preservedPipe, preservedSubway } = this.clearCellForOverwrite(t.x, t.y, chosen);
-        t.waterPipe = preservedPipe || undefined;
-        t.subwayTunnel = preservedSubway || undefined;
-        clearedBuilding = true;
-      }
-      const next = coords[i + 1];
-      const prev = coords[i - 1];
-      const dir = next
-        ? stepToCardinalDir8(next.x - c.x, next.y - c.y)
-        : prev
-          ? stepToCardinalDir8(c.x - prev.x, c.y - prev.y)
-          : 2;
-      t.elevatedDeck = { kind: 'el_rail', roadDir: dir };
-      if (t.structure === 'none') {
-        // Nothing may grow up through the viaduct: the lot underneath loses its zoning and any trees.
-        t.zone = 'none';
-        t.zoneDensity = 1;
-        if (t.terrain === 'forest') {
-          t.terrain = 'grass';
-          t.resourceNode = 'none';
-          t.resourceAmount = 0;
-        }
-      }
-      if (t.ownerCivId === null && t.elevation > 0) t.ownerCivId = chosen.id;
-      this.markTileDirty(t.x, t.y);
-    }
-    recalculateTerritories(this);
-    evaluateCitySystems(this);
-    if (clearedBuilding) this.recalculatePopAndCap();
-    const outcome: ToolApplyOutcome = { appliedCount: plan.build.length, faithSpent: 0, sound: 'place' };
-    const notes: string[] = [];
-    const raised = [coords[0], coords[coords.length - 1]].find((c) => isElRailRaisedEnd(this.tiles, c.x, c.y));
-    if (raised) {
-      notes.push(
-        `The end at (${raised.x}, ${raised.y}) stays raised: to bring it down, run it on to open ground (3+ tiles) or straight onto Rail Track.`
-      );
-    }
-    const cut = plan.build.map((i) => coords[i]).find((c) => isBranchUnderElRail(this.tiles, c.x, c.y));
-    if (cut) {
-      notes.push(
-        `The branch line at (${cut.x}, ${cut.y}) now meets only the track under the viaduct: to let its trains up, build a station on the branch right beside the viaduct.`
-      );
-    }
-    if (notes.length > 0) outcome.reason = ['Elevated Rail built.', ...notes].join(' ');
-    return outcome;
+    return applyElRailInWorld(this, this.getCorridorApplyHost(), coords, chosen);
   }
 
-  /** High-Speed Bullet Rail (Shinkansen / TGV) elevated box-girder viaduct drag. */
   private applyHsr(coords: Coord[], chosen: Civilization, corridorPlan?: CorridorDragPlan): ToolApplyOutcome {
-    const fail = (reason: string): ToolApplyOutcome => ({ appliedCount: 0, faithSpent: 0, sound: 'click', reason });
-    const minEra = getToolMinEra('civ_hsr');
-    if (!this.infiniteMana && chosen.era < minEra) {
-      return fail(`Bullet Rail requires ${ERA_DEFS[minEra].name} or later.`);
-    }
-    const plan = planHsrDrag(this.tiles, coords, chosen.id);
-    if (plan.blocked) {
-      return fail(`No Bullet Rail built: ${plan.blocked.reason} at (${plan.blocked.x}, ${plan.blocked.y}).`);
-    }
-    if (plan.build.length === 0 && plan.existing.length === 0) {
-      return fail(plan.stops > 0 ? 'Drag Bullet Rail beyond the station.' : 'Bullet Rail viaduct is already built here.');
-    }
-    if (plan.build.length > 0 && !this.infiniteMana) {
-      const { wood, stone, gold } = plan.cost;
-      if (chosen.wood < wood || chosen.stone < stone || chosen.gold < gold) {
-        return fail(`${chosen.name} needs ${wood}🪵 ${stone}🪨 ${gold}🪙 for ${plan.build.length} Bullet Rail spans.`);
-      }
-      chosen.wood -= wood;
-      chosen.stone -= stone;
-      chosen.gold -= gold;
-    }
-    let hsrCleared = false;
-    for (const i of plan.build) {
-      const c = coords[i];
-      const t = this.tiles[c.y][c.x];
-      if (t.structure !== 'none' && !EL_RAIL_PASSES_OVER.has(t.structure)) {
-        const { preservedPipe, preservedSubway } = this.clearCellForOverwrite(t.x, t.y, chosen);
-        t.waterPipe = preservedPipe || undefined;
-        t.subwayTunnel = preservedSubway || undefined;
-        hsrCleared = true;
-      }
-      const k = `${c.x},${c.y}`;
-      const next = coords[i + 1];
-      const prev = coords[i - 1];
-      const fallbackDir = next
-        ? stepToCardinalDir8(next.x - c.x, next.y - c.y)
-        : prev
-          ? stepToCardinalDir8(c.x - prev.x, c.y - prev.y)
-          : 2;
-      stampHsrDeckTile(t, chosen.id, {
-        roadDir: corridorPlan?.dirByKey.get(k) ?? fallbackDir,
-        curveGeom: corridorPlan?.curveGeomByKey?.get(k),
-        diagEdges: corridorPlan?.diagEdgesByKey.get(k),
-      });
-      this.markTileDirty(t.x, t.y);
-    }
-    let updatedExisting = 0;
-    for (const i of plan.existing) {
-      const c = coords[i];
-      const t = this.tiles[c.y][c.x];
-      const k = `${c.x},${c.y}`;
-      const cg = corridorPlan?.curveGeomByKey?.get(k);
-      const de = corridorPlan?.diagEdgesByKey.get(k);
-      if (cg || de) {
-        stampHsrDeckTile(t, chosen.id, {
-          roadDir: corridorPlan?.dirByKey.get(k),
-          curveGeom: cg,
-          diagEdges: de,
-          preserveExistingCurveGeom: true,
-        });
-        this.markTileDirty(t.x, t.y);
-        updatedExisting++;
-      }
-    }
-    const changed = plan.build.length + updatedExisting;
-    if (changed === 0) return fail('Bullet Rail viaduct is already built here.');
-    recalculateTerritories(this);
-    evaluateCitySystems(this);
-    if (hsrCleared) this.recalculatePopAndCap();
-    return { appliedCount: changed, faithSpent: 0, sound: 'place' };
+    return applyHsrInWorld(this, this.getCorridorApplyHost(), coords, chosen, corridorPlan);
   }
 
-  /** Strings an aerial gondola, cable car, or mountain funicular line (auto-placing valley/summit stations if absent). */
   private applyAerialLine(
     tool: 'civ_gondola_line' | 'civ_cable_car_line' | 'civ_funicular_line',
     coords: Coord[],
     chosen: Civilization
   ): ToolApplyOutcome {
-    const fail = (reason: string): ToolApplyOutcome => ({ appliedCount: 0, faithSpent: 0, sound: 'click', reason });
-    const minEra = getToolMinEra(tool);
-    if (!this.infiniteMana && chosen.era < minEra) {
-      return fail(`Requires ${ERA_DEFS[minEra].name} or later.`);
-    }
-    if (coords.length < 2) return fail('Drag from valley to summit to string an aerial line.');
-    const kind: AerialLineKind =
-      tool === 'civ_cable_car_line' ? 'cable_car' : tool === 'civ_funicular_line' ? 'funicular' : 'gondola';
-    const start = coords[0];
-    const end = coords[coords.length - 1];
-    const plan = validateAerialLineDrag(this.tiles, chosen.id, kind, start, end, this.aerialLines);
-    if (!plan.valid) return fail(plan.reason ?? 'Invalid aerial line.');
-
-    if (!this.infiniteMana) {
-      const { wood, stone, gold } = plan.cost;
-      if (chosen.wood < wood || chosen.stone < stone || chosen.gold < gold) {
-        return fail(`${chosen.name} needs ${wood}🪵 ${stone}🪨 ${gold}🪙 for this aerial line.`);
-      }
-      chosen.wood -= wood;
-      chosen.stone -= stone;
-      chosen.gold -= gold;
-    }
-
-    const stationSt = kind === 'funicular' ? 'funicular_station' : 'gondola_station';
-    const axisRot: 0 | 1 = Math.abs(plan.to.x - plan.from.x) >= Math.abs(plan.to.y - plan.from.y) ? 1 : 0;
-    const builtYear = Number.isFinite(this.paceYear) ? this.paceYear : 1;
-    const tA = this.tiles[plan.from.y][plan.from.x];
-    const tB = this.tiles[plan.to.y][plan.to.x];
-    let clearedEndpoint = false;
-    if (plan.placeStartStation) {
-      if (tA.structure !== 'none') {
-        const { preservedPipe, preservedSubway } = this.clearCellForOverwrite(plan.from.x, plan.from.y, chosen);
-        tA.waterPipe = preservedPipe || undefined;
-        tA.subwayTunnel = preservedSubway || undefined;
-        clearedEndpoint = true;
-      }
-      stampAerialStationTile(tA, chosen.id, chosen.era, stationSt, 100, builtYear);
-      tA.buildingRot = axisRot;
-    }
-    if (plan.placeEndStation) {
-      if (tB.structure !== 'none') {
-        const { preservedPipe, preservedSubway } = this.clearCellForOverwrite(plan.to.x, plan.to.y, chosen);
-        tB.waterPipe = preservedPipe || undefined;
-        tB.subwayTunnel = preservedSubway || undefined;
-        clearedEndpoint = true;
-      }
-      stampAerialStationTile(tB, chosen.id, chosen.era, stationSt, 100, builtYear);
-      tB.buildingRot = axisRot;
-    }
-    this.markTileDirty(plan.from.x, plan.from.y);
-    this.markTileDirty(plan.to.x, plan.to.y);
-
-    const pal = AERIAL_COLORS[kind];
-    const idx = this.aerialLines.filter((l) => l.ownerCivId === chosen.id && l.kind === kind).length;
-    const prefix = kind === 'funicular' ? 'Funicular' : kind === 'cable_car' ? 'Alpine Cable Car' : 'Gondola';
-    this.aerialLines.push({
-      id: `aerial-${kind}-${chosen.id}-${this.nextId()}`,
-      ownerCivId: chosen.id,
-      kind,
-      name: `${prefix} ${idx + 1}`,
-      color: pal[idx % pal.length],
-      from: { ...plan.from },
-      to: { ...plan.to },
-      pylons: plan.pylons.map((p) => ({ ...p })),
-      cabins: kind === 'gondola' ? Math.min(10, Math.max(4, Math.round(plan.spanTiles * 0.45))) : 2,
-      fareTier: 'standard',
-      capacityLevel: 1,
-    });
-    this.aerialLinesVersion++;
-    recalculateTerritories(this);
-    evaluateCitySystems(this);
-    if (clearedEndpoint) this.recalculatePopAndCap();
-    this.addChronicle(
-      `${chosen.name} opened ${prefix} ${idx + 1} (${plan.spanTiles} tiles).`,
-      'good',
-      plan.from
-    );
-    return { appliedCount: plan.spanTiles, faithSpent: 0, sound: 'place' };
+    return applyAerialLineInWorld(this, this.getCorridorApplyHost(), tool, coords, chosen);
   }
 
-  /** Bores an explicit straight road or rail tunnel through hills or under rivers/canals/blocks. */
   private applyExplicitTunnel(
     tool: 'civ_road_tunnel' | 'civ_rail_tunnel',
     coords: Coord[],
     chosen: Civilization
   ): ToolApplyOutcome {
-    const fail = (reason: string): ToolApplyOutcome => ({ appliedCount: 0, faithSpent: 0, sound: 'click', reason });
-    const minEra = getToolMinEra(tool);
-    if (!this.infiniteMana && chosen.era < minEra) {
-      return fail(`Requires ${ERA_DEFS[minEra].name} or later.`);
-    }
-    if (coords.length < 3) return fail('Drag at least 3 tiles to bore a tunnel.');
-    const kind = tool === 'civ_rail_tunnel' ? 'rail' : 'road';
-    const plan = planExplicitTunnelBore(this.tiles, chosen.id, kind, coords[0], coords[coords.length - 1]);
-    if (!plan.valid) return fail(plan.reason ?? 'Cannot bore tunnel here.');
-
-    if (!this.infiniteMana) {
-      const { wood, stone, gold } = plan.cost;
-      if (chosen.wood < wood || chosen.stone < stone || chosen.gold < gold) {
-        return fail(`${chosen.name} needs ${wood}🪵 ${stone}🪨 ${gold}🪙 to bore this tunnel.`);
-      }
-      chosen.wood -= wood;
-      chosen.stone -= stone;
-      chosen.gold -= gold;
-    }
-
-    const groupId = this.nextId();
-    const allPts = [plan.entry, ...plan.interior, plan.exit];
-    const dir = stepToCardinalDir8(plan.exit.x - plan.entry.x, plan.exit.y - plan.entry.y);
-    const entryPortalDir = (((dir + 4) % 8) as 0 | 2 | 4 | 6);
-    const exitPortalDir = (dir as 0 | 2 | 4 | 6);
-
-    let clearedPortal = false;
-    for (let i = 0; i < allPts.length; i++) {
-      const c = allPts[i];
-      const t = this.tiles[c.y][c.x];
-      const isPortal = i === 0 || i === allPts.length - 1;
-      const portalDir = i === 0 ? entryPortalDir : i === allPts.length - 1 ? exitPortalDir : undefined;
-      const matchesPortalKind = kind === 'rail' ? t.structure === 'rail_track' : t.structure === 'road';
-      if (isPortal && !matchesPortalKind && t.structure !== 'none' && t.structure !== 'ruins') {
-        const { preservedPipe, preservedSubway } = this.clearCellForOverwrite(t.x, t.y, chosen);
-        t.waterPipe = preservedPipe || undefined;
-        t.subwayTunnel = preservedSubway || undefined;
-        clearedPortal = true;
-      }
-      t.tunnelTube = {
-        groupId,
-        kind,
-        axis: plan.axis,
-        boreKind: plan.boreKind,
-        roadStyle: kind === 'road' ? 'street' : undefined,
-        roadDir: dir,
-        ownerCivId: chosen.id,
-        isPortal,
-        portalDir,
-      };
-      t.isTunnel = true;
-      if (t.terrain === 'forest') t.terrain = 'grass';
-      t.zone = 'none';
-      t.zoneDensity = 1;
-      t.hasEncampment = undefined;
-      t.resourceNode = 'none';
-      t.resourceAmount = 0;
-      if (t.ownerCivId === null && t.elevation > 0) t.ownerCivId = chosen.id;
-      if (isPortal && (t.structure === 'none' || t.structure === 'ruins')) {
-        if (kind === 'rail') {
-          t.structure = 'rail_track';
-          t.roadStyle = undefined;
-          t.level = 1;
-          t.maxHp = STRUCTURE_DEFS.rail_track.maxHp;
-        } else {
-          t.structure = 'road';
-          t.roadStyle = 'street';
-          t.level = 2;
-          t.maxHp = STRUCTURE_DEFS.road.maxHp * 2;
-          t.roadDir = dir;
-        }
-        t.hp = t.maxHp;
-        t.buildProgress = 100;
-      }
-      this.markTileDirty(t.x, t.y);
-    }
-
-    recalculateTerritories(this);
-    evaluateCitySystems(this);
-    if (clearedPortal) this.recalculatePopAndCap();
-    return { appliedCount: allPts.length, faithSpent: 0, sound: 'place' };
+    return applyExplicitTunnelInWorld(this, this.getCorridorApplyHost(), tool, coords, chosen);
   }
 
-  /** Builds a 2-wide twin sunken expressway trench ready for Big Dig park caps. */
   private applySunkenHighway(coords: Coord[], chosen: Civilization): ToolApplyOutcome {
-    const fail = (reason: string): ToolApplyOutcome => ({ appliedCount: 0, faithSpent: 0, sound: 'click', reason });
-    const minEra = getToolMinEra('civ_sunken_highway');
-    if (!this.infiniteMana && chosen.era < minEra) {
-      return fail(`Sunken Expressway requires ${ERA_DEFS[minEra].name} or later.`);
-    }
-    const plan = planSunkenHighwayDrag(this.tiles, chosen.id, coords);
-    if (!plan.valid) return fail(plan.reason ?? 'Cannot build sunken expressway here.');
-    if (!this.infiniteMana) {
-      const { wood, stone, gold } = plan.cost;
-      if (chosen.wood < wood || chosen.stone < stone || chosen.gold < gold) {
-        return fail(`${chosen.name} needs ${wood}🪵 ${stone}🪨 ${gold}🪙 for Sunken Expressway.`);
-      }
-      chosen.wood -= wood;
-      chosen.stone -= stone;
-      chosen.gold -= gold;
-    }
-    const builtYear = Number.isFinite(this.paceYear) ? this.paceYear : 1;
-    let built = 0;
-    let clearedSunken = false;
-    for (const item of plan.tiles) {
-      const t = this.tiles[item.coord.y][item.coord.x];
-      if (t.structure !== 'none') {
-        const { preservedPipe, preservedSubway } = this.clearCellForOverwrite(t.x, t.y, chosen);
-        t.waterPipe = preservedPipe || undefined;
-        t.subwayTunnel = preservedSubway || undefined;
-        clearedSunken = true;
-      }
-      if (t.terrain === 'forest') t.terrain = 'grass';
-      t.ownerCivId = chosen.id;
-      t.structure = 'road';
-      t.roadStyle = 'highway';
-      t.sunkenHighway = true;
-      t.roadDir = item.roadDir;
-      t.level = 3;
-      t.maxHp = STRUCTURE_DEFS.road.maxHp * 3;
-      t.hp = t.maxHp;
-      t.buildProgress = 100;
-      t.builtYear = builtYear;
-      t.roadCondition = 100;
-      t.zone = 'none';
-      t.zoneDensity = 1;
-      this.markTileDirty(t.x, t.y);
-      built++;
-    }
-    recalculateTerritories(this);
-    evaluateCitySystems(this);
-    if (clearedSunken) this.recalculatePopAndCap();
-    return { appliedCount: built, faithSpent: 0, sound: 'place' };
+    return applySunkenHighwayInWorld(this, this.getCorridorApplyHost(), coords, chosen);
   }
 
-  /** Applies a Big Dig Park Cap lid onto sunken highways (or auto-depresses + caps surface highways). */
   private applyParkCap(coords: Coord[], chosen: Civilization): ToolApplyOutcome {
-    const fail = (reason: string): ToolApplyOutcome => ({ appliedCount: 0, faithSpent: 0, sound: 'click', reason });
-    const minEra = getToolMinEra('civ_park_cap');
-    if (!this.infiniteMana && chosen.era < minEra) {
-      return fail(`Big Dig Park Cap requires ${ERA_DEFS[minEra].name} or later.`);
-    }
-    const targets: Array<{ t: Tile; needsExcavate: boolean }> = [];
-    for (const c of coords) {
-      const t = this.tiles[c.y]?.[c.x];
-      if (!t) continue;
-      const check = canApplyParkCap(t, chosen.id, this.activeParkCapStyle);
-      if (check.ok) targets.push({ t, needsExcavate: check.needsExcavate });
-    }
-    if (targets.length === 0) {
-      return fail('Snap Park Caps onto sunken or surface expressway highway tiles.');
-    }
-    const capDef = TOOL_DEFS.civ_park_cap;
-    const sunkenDef = TOOL_DEFS.civ_sunken_highway;
-    const excCount = targets.filter((x) => x.needsExcavate).length;
-    const wNeed = targets.length * capDef.woodCost + excCount * sunkenDef.woodCost;
-    const sNeed = targets.length * capDef.stoneCost + excCount * sunkenDef.stoneCost;
-    const gNeed = targets.length * capDef.goldCost + excCount * sunkenDef.goldCost;
-    if (!this.infiniteMana && (chosen.wood < wNeed || chosen.stone < sNeed || chosen.gold < gNeed)) {
-      return fail(`${chosen.name} needs ${wNeed}🪵 ${sNeed}🪨 ${gNeed}🪙 for Big Dig Park Cap.`);
-    }
-    if (!this.infiniteMana) {
-      chosen.wood -= wNeed;
-      chosen.stone -= sNeed;
-      chosen.gold -= gNeed;
-    }
-    for (const { t, needsExcavate } of targets) {
-      if (needsExcavate) t.sunkenHighway = true;
-      t.parkCapStyle = this.activeParkCapStyle;
-      this.markTileDirty(t.x, t.y);
-    }
-    evaluateCitySystems(this);
-    return { appliedCount: targets.length, faithSpent: 0, sound: 'place' };
+    return applyParkCapInWorld(this, coords, chosen);
   }
 
-  /** Paints protected green bike lanes onto existing streets, bridges, canals, or quays without mutating roadStyle. */
   private applyBikeLane(coords: Coord[], chosen: Civilization): ToolApplyOutcome {
-    const fail = (reason: string): ToolApplyOutcome => ({ appliedCount: 0, faithSpent: 0, sound: 'click', reason });
-    const minEra = getToolMinEra('civ_bike_lane');
-    if (!this.infiniteMana && chosen.era < minEra) {
-      return fail(`Protected Bike Lanes require ${ERA_DEFS[minEra].name} or later.`);
-    }
-    const targets: Array<{ t: Tile; action: 'paint' | 'new_greenway' }> = [];
-    for (const c of coords) {
-      const t = this.tiles[c.y]?.[c.x];
-      if (!t) continue;
-      const res = canPaintBikeLane(t, chosen.id);
-      if (res.action === 'paint' || res.action === 'new_greenway') {
-        targets.push({ t, action: res.action });
-      }
-    }
-    if (targets.length === 0) {
-      return fail('Drag over existing streets, bridges, canals, quays, or open ground to paint Bike Lanes.');
-    }
-    const def = TOOL_DEFS.civ_bike_lane;
-    const wNeed = targets.length * def.woodCost;
-    const gNeed = targets.length * def.goldCost;
-    if (!this.infiniteMana && (chosen.wood < wNeed || chosen.gold < gNeed)) {
-      return fail(`${chosen.name} needs ${wNeed}🪵 ${gNeed}🪙 for ${targets.length} Bike Lane tiles.`);
-    }
-    if (!this.infiniteMana) {
-      chosen.wood -= wNeed;
-      chosen.gold -= gNeed;
-    }
-    for (const { t, action } of targets) {
-      if (action === 'new_greenway') {
-        if (t.terrain === 'forest') t.terrain = 'grass';
-        t.ownerCivId = chosen.id;
-        t.structure = 'road';
-        t.roadStyle = 'bike_green';
-        t.level = 1;
-        t.maxHp = STRUCTURE_DEFS.road.maxHp;
-        t.hp = t.maxHp;
-        t.buildProgress = 100;
-        t.roadCondition = 100;
-        t.zone = 'none';
-        t.zoneDensity = 1;
-      }
-      t.hasBikeLane = true;
-      this.markTileDirty(t.x, t.y);
-    }
-    recalculateTerritories(this);
-    evaluateCitySystems(this);
-    return { appliedCount: targets.length, faithSpent: 0, sound: 'place' };
+    return applyBikeLaneInWorld(this, coords, chosen);
   }
 
   private applyToolInner(tool: ToolId, coords: Coord[], opts?: ToolApplyOptions): ToolApplyOutcome {
@@ -11019,9 +7118,7 @@ export class WorldState implements WorldContext {
         if (t.structure !== 'none') {
           // One click removes the whole structure, including a subway station it carried.
           if (carriesPipe) t.waterPipe = false;
-          if (t.structure === 'ruins' && !t.excavated) {
-            excavateRuinsTile(this, this.getCiv(t.ownerCivId) ?? chosen, t);
-          }
+          destroyUnexploredRuin(this, chosen, t); // bulldozing it loses the relic
           const landfillFp = landfillFootprint(this.tiles, t);
           this.destroyStructureAt(c.x, c.y, false, true);
           if (landfillFp) landfillClears.push(landfillFp); // a full landfill becomes a park once the drag is done
@@ -11343,6 +7440,7 @@ export class WorldState implements WorldContext {
       const { changed, kept } = applyTerraformTool(this, tool, coords);
       if (changed > 0) {
         this.spendFaith(def.faithCost);
+        recomputeAllHydroReservoirs(this);
         this.markAllRenderDirty();
         recalculateTerritories(this);
         this.recalculatePopAndCap();
@@ -11353,6 +7451,10 @@ export class WorldState implements WorldContext {
     }
 
     if (def.category === 'blessing' || def.category === 'wrath') {
+      const recharging = this.infiniteMana ? 0 : miracleRechargeRemaining(this.civs, tool, this.totalTicks);
+      if (recharging > 0) {
+        return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: miracleCooldownMessage(tool, recharging) };
+      }
       let cost = miracleFaithCost(chosen, tool);
       if (tool === 'summon_avatar') {
         const existingAvatar = this.units.find((u) => u.civId === chosen.id && u.role === 'avatar' && u.hp > 0);
@@ -11364,6 +7466,8 @@ export class WorldState implements WorldContext {
       const res = castDivinePower(this, tool, center);
       if (res.triggered) {
         this.spendFaith(cost);
+        const wait = this.infiniteMana ? 0 : miracleCooldownTicks(tool);
+        if (wait > 0) chosen.miracleReadyTick = { ...chosen.miracleReadyTick, [tool]: this.totalTicks + wait };
         recalculateTerritories(this);
         this.recalculatePopAndCap();
         return {
@@ -11721,11 +7825,7 @@ export class WorldState implements WorldContext {
           if (t.ownerCivId === null && t.elevation > 0) {
             t.ownerCivId = chosen.id;
           }
-          if (t.structure === 'ruins' && !t.excavated) {
-            excavateRuinsTile(this, chosen, t);
-          } else {
-            maybeDiscoverTunnelArtifact(this, chosen, t, 'subway');
-          }
+          maybeDiscoverTunnelArtifact(this, chosen, t, 'subway');
           dug++;
         }
         if (dug > 0) {
@@ -11862,9 +7962,7 @@ export class WorldState implements WorldContext {
             t.ownerCivId = chosen.id;
           }
           if (t.elevation > 0 && (t.structure === 'none' || t.structure === 'ruins')) {
-            if (t.structure === 'ruins' && !t.excavated) {
-              excavateRuinsTile(this, chosen, t);
-            }
+            destroyUnexploredRuin(this, chosen, t);
             if (t.terrain === 'forest') {
               t.terrain = 'grass';
             }
@@ -12011,6 +8109,7 @@ export class WorldState implements WorldContext {
             (isMegaWonder(st) && Boolean(MEGA_WONDER_DEFS[st].coastal));
           const siteVeto = this.placementVeto(st, ox, oy, mw, mh); // [feat-living-waterfronts] computed once
           const cleanTechCheck = canPlaceCleanTech(this, st, ox, oy); // [clean-tech] plain reason (open water, grid link, dry ground)
+          const hydroCheck = st === 'hydro_dam' ? canPlaceHydroDamAt(this.tiles, ox, oy, dispW, dispH, firstEffRot) : null;
           return {
             appliedCount: 0,
             faithSpent: 0,
@@ -12019,8 +8118,10 @@ export class WorldState implements WorldContext {
               ? `${VIADUCT_BLOCK_REASON} at (${ox}, ${oy}).`
               : siteVeto // [feat-living-waterfronts]
                 ? `${siteVeto} (${ox}, ${oy}).`
-                : !cleanTechCheck.ok
-                  ? cleanTechCheck.reason
+                : hydroCheck && !hydroCheck.ok && hydroCheck.reason
+                  ? `${hydroCheck.reason} (${ox}, ${oy}).`
+                  : !cleanTechCheck.ok
+                    ? cleanTechCheck.reason
                   : needsCoast
                 ? `${stDef.label} requires a coastal ${dispW}×${dispH} site bordering navigable water (${ox}, ${oy}).`
                 : this.canRelaxFootprint(st, ox, oy)
@@ -12085,11 +8186,13 @@ export class WorldState implements WorldContext {
             ? undefined
             : this.activeDecreeRotationManual
               ? this.activeDecreeRotation
-              : isNonSquareFixed
-                ? firstEffRot
-                : usesAutoAlignmentRot(st)
-                  ? undefined
-                  : resolveBuildingPlacementRot(this.tiles, st, ox, oy, mw, mh, null);
+              : st === 'hydro_dam'
+                ? resolveHydroDamRot(this.tiles, ox, oy, mw, mh)
+                : isNonSquareFixed
+                  ? firstEffRot
+                  : usesAutoAlignmentRot(st)
+                    ? undefined
+                    : resolveBuildingPlacementRot(this.tiles, st, ox, oy, mw, mh, null);
         // [feat-living-waterfronts] a relaxed dome / tower keeps the trees and resources it stands among
         const keepTerrain = this.placedByRelaxedFootprint(ox, oy, mw, mh, st);
         for (let dy = 0; dy < mh; dy++) {
@@ -12104,9 +8207,11 @@ export class WorldState implements WorldContext {
             }
           }
         }
+        let overwroteReservoir = false;
         for (let dy = 0; dy < mh; dy++) {
           for (let dx = 0; dx < mw; dx++) {
             const cell = this.tiles[oy + dy][ox + dx];
+            if (cell.reservoirDamKey !== undefined) overwroteReservoir = true;
             if (cell.terrain === 'forest' && st !== 'lumber_camp' && !keepTerrain) cell.terrain = 'grass';
             cell.ownerCivId = chosen.id;
             cell.structure = st;
@@ -12147,8 +8252,16 @@ export class WorldState implements WorldContext {
             cell.buildingRot = multiPlacedRot;
             cell.multiTileOrigin = { ...originCoord };
             cell.multiTileSize = { ...sizeObj };
+            cell.reservoirDepth = undefined;
+            cell.reservoirWaterY = undefined;
+            cell.reservoirDamKey = undefined;
             this.markTileDirty(ox + dx, oy + dy);
           }
+        }
+        if (st === 'hydro_dam') {
+          applyHydroImpoundment(this, ox, oy);
+        } else if (overwroteReservoir) {
+          recomputeAllHydroReservoirs(this);
         }
         if (st === 'wonder') chosen.wonderBuilt = true;
         if (faithNeed > 0) this.spendFaith(faithNeed);
@@ -12213,6 +8326,7 @@ export class WorldState implements WorldContext {
       let activeBridgeGroupId: number | null = null;
       const newlyPlacedRoads: Coord[] = [];
       let overwroteBuildingOrPad = false;
+      let overwroteReservoirTile = false;
       let lostLargerTerrRadius = false;
       const touchedCoords: Coord[] = [];
       const newlyPlacedAnchorKeys = new Set<number>();
@@ -12432,6 +8546,12 @@ export class WorldState implements WorldContext {
           const prevBridgeGroupId = t.bridgeGroupId;
           notePreDecree(t, 1);
           const { preservedPipe, preservedSubwayStation, preservedElevatedDeck } = this.clearCellForOverwrite(t.x, t.y);
+          if (t.reservoirDamKey !== undefined) {
+            overwroteReservoirTile = true;
+            t.reservoirDepth = undefined;
+            t.reservoirWaterY = undefined;
+            t.reservoirDamKey = undefined;
+          }
           if (t.terrain === 'forest') {
             t.terrain = 'grass';
           }
@@ -12569,6 +8689,12 @@ export class WorldState implements WorldContext {
         const wasCanal = (t.structure === 'canal' || Boolean(t.underCanal)) && t.elevation >= 1;
         notePreDecree(t, st === 'drawbridge' ? 2 : 1);
         const { preservedPipe, preservedSubwayStation, preservedElevatedDeck } = this.clearCellForOverwrite(t.x, t.y);
+        if (t.reservoirDamKey !== undefined) {
+          overwroteReservoirTile = true;
+          t.reservoirDepth = undefined;
+          t.reservoirWaterY = undefined;
+          t.reservoirDamKey = undefined;
+        }
         if (t.terrain === 'forest' && st !== 'lumber_camp') {
           t.terrain = 'grass';
         }
@@ -12742,6 +8868,8 @@ export class WorldState implements WorldContext {
           tool === 'civ_wonder' ||
           tool === 'civ_manor' ||
           tool === 'civ_mayors_statue' ||
+          tool === 'civ_sovereign_monument' ||
+          tool === 'civ_commemorative_plaza' ||
           tool === 'civ_grand_central' ||
           tool === 'civ_exchange' ||
           tool === 'civ_spaceport'
@@ -12755,6 +8883,9 @@ export class WorldState implements WorldContext {
             color: '#fde047',
             label: def.shortLabel,
           });
+        }
+        if (overwroteReservoirTile) {
+          recomputeAllHydroReservoirs(this);
         }
         const isFastTool =
           (tool === 'civ_road' && this.activeRoadStyle !== 'highway') || tool === 'civ_rail';
@@ -12880,326 +9011,18 @@ export class WorldState implements WorldContext {
   }
 
   public toSnapshot(): WorldSnapshot {
-    this.finishWorldTick(); // never record or edit a world whose macro tick is half done
-    return {
-      version: 6,
-      schemaRevision: ERA_SCHEMA_REVISION,
-      worldName: this.worldName,
-      climate: this.climate,
-      mapPreset: this.mapPreset,
+    return buildWorldSnapshot(this, {
       year: this.year,
       month: this.month,
-      totalTicks: this.totalTicks,
-      yearLengthTicks: this.yearLengthTicks,
-      calendarTick: this.calendarTick,
-      worldSeed: this.worldSeed,
-      paceYear: this.paceYear,
-      paceMonth: this.paceMonth,
-      paceMonthTick: this.paceMonthTick,
-      faith: this.faith,
-      maxFaith: this.maxFaith,
-      infiniteMana: this.infiniteMana,
-      dayTime: this.dayTime,
-      autoCycleDay: this.autoCycleDay,
-      chosenCivId: this.chosenCivId,
-      activeZoneDensity: this.activeZoneDensity,
-      activeRoadStyle: this.activeRoadStyle,
-      activeMusterRole: this.activeMusterRole,
-      autoZoneGridRoads: this.autoZoneGridRoads,
-      roadAutoZone: this.roadAutoZone,
-      activeBridgeKind: this.activeBridgeKind,
-      autoApproveTunnels: this.autoApproveTunnels,
-      tiles: (() => {
-        const srcRows = this.tiles;
-        const h = srcRows.length;
-        const outRows: Tile[][] = new Array(h);
-        for (let y = 0; y < h; y++) {
-          const srcRow = srcRows[y];
-          const w = srcRow.length;
-          const outRow: Tile[] = new Array(w);
-          for (let x = 0; x < w; x++) {
-            const t = srcRow[x];
-            const c: Tile = { ...t };
-            c.drawbridgeOpen = t.drawbridgeOpen ? true : undefined;
-            c.multiTileOrigin = t.multiTileOrigin ? { x: t.multiTileOrigin.x, y: t.multiTileOrigin.y } : null;
-            c.multiTileSize = t.multiTileSize ? { w: t.multiTileSize.w, h: t.multiTileSize.h } : null;
-            if (t.elevatedDeck) {
-              c.elevatedDeck = {
-                ...t.elevatedDeck,
-                partnerOffset: t.elevatedDeck.partnerOffset
-                  ? { x: t.elevatedDeck.partnerOffset.x, y: t.elevatedDeck.partnerOffset.y }
-                  : undefined,
-                atGrade: t.elevatedDeck.atGrade ? { ...t.elevatedDeck.atGrade } : undefined,
-                curveGeom: t.elevatedDeck.curveGeom ? cloneCurveTileGeom(t.elevatedDeck.curveGeom) : undefined,
-              };
-            } else {
-              c.elevatedDeck = undefined;
-            }
-            c.tunnelTube = t.tunnelTube ? { ...t.tunnelTube } : undefined;
-            c.skybridgeTo = t.skybridgeTo ? { x: t.skybridgeTo.x, y: t.skybridgeTo.y } : undefined;
-            c.customCoaster = t.customCoaster ? { ...t.customCoaster } : undefined;
-            c.dirFlow = t.dirFlow ? [t.dirFlow[0], t.dirFlow[1], t.dirFlow[2], t.dirFlow[3]] : undefined;
-            c.curveGeom = t.curveGeom ? cloneCurveTileGeom(t.curveGeom) : undefined;
-            c.railCurveGeom = t.railCurveGeom ? cloneCurveTileGeom(t.railCurveGeom) : undefined;
-            c.subwayCurveGeom = t.subwayCurveGeom ? cloneCurveTileGeom(t.subwayCurveGeom) : undefined;
-            outRow[x] = c;
-          }
-          outRows[y] = outRow;
-        }
-        return outRows;
-      })(),
-      civs: this.civs.map((c) => ({
-        ...c,
-        ...TRANSIENT_FISH_AND_GAME_FIELDS, // [feat-resource-deposits-fish-game] never saved
-        capital: c.capital ? { ...c.capital } : null,
-        cities: (c.cities ?? []).map((ct) => ({ ...ct })),
-        rallyPoint: c.rallyPoint ? { ...c.rallyPoint } : null,
-        ordinances: { ...c.ordinances },
-        milestones: c.milestones ? { ...c.milestones } : undefined,
-        budget: { ...createDefaultBudget(), ...(c.budget ?? {}) },
-        relations: { ...c.relations },
-        deityAspect: c.deityAspect ?? null,
-        deityPerkTier: c.deityPerkTier ?? 0,
-        deitySwitchCooldown: c.deitySwitchCooldown ?? 0,
-        festivalTimer: c.festivalTimer ?? 0,
-        festivalCooldown: c.festivalCooldown ?? 0,
-        neighborContracts: c.neighborContracts
-          ? c.neighborContracts.map((nc) => ({ ...nc }))
-          : undefined,
-        crossCivLabor: c.crossCivLabor ? { ...c.crossCivLabor } : undefined,
-        activeDeals: c.activeDeals ? c.activeDeals.map((d) => ({ ...d })) : undefined,
-        bonds: c.bonds ? c.bonds.map((b) => ({ ...b })) : undefined,
-        factions: c.factions ? cloneFactionsRecord(c.factions) : undefined,
-        crisisCooldown: typeof c.crisisCooldown === 'number' ? c.crisisCooldown : 0,
-        lobbyCooldowns: c.lobbyCooldowns ? { ...c.lobbyCooldowns } : undefined,
-        activeCharterBuffs: c.activeCharterBuffs
-          ? c.activeCharterBuffs.map((b) => ({ ...b }))
-          : undefined,
-        aiRivalry: cloneAiRivalryState(c.aiRivalry),
-        warEconomy: c.warEconomy ? { ...c.warEconomy } : undefined, // [feat-war-economy]
-        cityBills: c.cityBills ? { ...c.cityBills } : undefined,
-        commuteStats: c.commuteStats
-          ? {
-              ...c.commuteStats,
-              modeSplitPct: { ...c.commuteStats.modeSplitPct },
-              topBottlenecks: c.commuteStats.topBottlenecks.map((b) => ({ ...b })),
-            }
-          : undefined,
-        rushHourSurgeTolls: Boolean(c.rushHourSurgeTolls),
-        diplomacyStandings: cloneDiplomacyStandings(c.diplomacyStandings),
-        regionalCompetition: c.regionalCompetition ? { ...c.regionalCompetition } : undefined,
-        regionalTrophies: c.regionalTrophies ?? 0,
-        gridPriorityMode: isValidGridPriorityMode(c.gridPriorityMode)
-          ? c.gridPriorityMode
-          : 'balanced',
-        utilityPeakReport: c.utilityPeakReport ? { ...c.utilityPeakReport } : undefined,
-        neighborhoodReport: cloneNeighborhoodReport(c.neighborhoodReport),
-        emergencyMode: isValidEmergencyResponseMode(c.emergencyMode) ? c.emergencyMode : 'standby',
-        pendingDeceased:
-          typeof c.pendingDeceased === 'number' && Number.isFinite(c.pendingDeceased)
-            ? Math.max(0, c.pendingDeceased)
-            : 0,
-        homelessCount:
-          typeof c.homelessCount === 'number' && Number.isFinite(c.homelessCount)
-            ? Math.max(0, Math.round(c.homelessCount))
-            : 0,
-        earthquakesSurvived:
-          typeof c.earthquakesSurvived === 'number' && Number.isFinite(c.earthquakesSurvived)
-            ? Math.max(0, Math.floor(c.earthquakesSurvived))
-            : 0,
-        mayorApproval:
-          typeof c.mayorApproval === 'number' && Number.isFinite(c.mayorApproval)
-            ? Math.max(0, Math.min(100, Math.round(c.mayorApproval)))
-            : 65,
-        electionsWon:
-          typeof c.electionsWon === 'number' && Number.isFinite(c.electionsWon)
-            ? Math.max(0, Math.floor(c.electionsWon))
-            : 0,
-        lastElectionPaceYear:
-          typeof c.lastElectionPaceYear === 'number' && Number.isFinite(c.lastElectionPaceYear)
-            ? Math.max(0, Math.floor(c.lastElectionPaceYear))
-            : 0,
-        mayorTermStatus:
-          c.mayorTermStatus === 'mandate' || c.mayorTermStatus === 'probation'
-            ? c.mayorTermStatus
-            : 'serving',
-        lastElectionVotePct:
-          typeof c.lastElectionVotePct === 'number' && Number.isFinite(c.lastElectionVotePct)
-            ? Math.max(0, Math.min(100, Math.round(c.lastElectionVotePct)))
-            : undefined,
-        mayorPromise: c.mayorPromise ? { ...c.mayorPromise } : null,
-        mayorChallenger: c.mayorChallenger ? { ...c.mayorChallenger } : null,
-        lastElectionBreakdown: normalizeElectionBreakdown(c.lastElectionBreakdown),
-        mayorMandatePerk:
-          c.mayorMandatePerk && c.mayorMandatePerk in MANDATE_PERK_DEFS ? c.mayorMandatePerk : null,
-        lastCampaignPlankPaceYear:
-          typeof c.lastCampaignPlankPaceYear === 'number' && Number.isFinite(c.lastCampaignPlankPaceYear)
-            ? Math.max(0, Math.floor(c.lastCampaignPlankPaceYear))
-            : 0,
-        promisesKept:
-          typeof c.promisesKept === 'number' && Number.isFinite(c.promisesKept)
-            ? Math.max(0, Math.floor(c.promisesKept))
-            : 0,
-        promisesBroken:
-          typeof c.promisesBroken === 'number' && Number.isFinite(c.promisesBroken)
-            ? Math.max(0, Math.floor(c.promisesBroken))
-            : 0,
-        confidenceVoteCooldown:
-          typeof c.confidenceVoteCooldown === 'number' && Number.isFinite(c.confidenceVoteCooldown)
-            ? Math.max(0, Math.floor(c.confidenceVoteCooldown))
-            : 0,
-        concessionTaxCap: c.concessionTaxCap ? { ...c.concessionTaxCap } : undefined,
-        concessionCleanAirLockTicks:
-          typeof c.concessionCleanAirLockTicks === 'number' && Number.isFinite(c.concessionCleanAirLockTicks)
-            ? Math.max(0, Math.floor(c.concessionCleanAirLockTicks))
-            : 0,
-        mayorMandatePerkLockedUntilYear:
-          typeof c.mayorMandatePerkLockedUntilYear === 'number' && Number.isFinite(c.mayorMandatePerkLockedUntilYear)
-            ? Math.max(0, Math.floor(c.mayorMandatePerkLockedUntilYear))
-            : 0,
-        spectacleAfterglows: Array.isArray(c.spectacleAfterglows)
-          ? c.spectacleAfterglows.map((ag) => ({ ...ag }))
-          : undefined,
-        spectacleHostedTick: c.spectacleHostedTick ? { ...c.spectacleHostedTick } : undefined,
-        hazardReport: cloneHazardReport(c.hazardReport),
-        substationOutageTicks:
-          typeof c.substationOutageTicks === 'number' ? c.substationOutageTicks : 0,
-        contagionOutbreakSpreads: c.contagionOutbreakSpreads ?? 0,
-        contagionCooldownTicks: c.contagionCooldownTicks ?? 0,
-        taxPolicy: c.taxPolicy ? { ...c.taxPolicy } : undefined,
-        // [feat-budget-emergency]
-        serviceFunding: cloneServiceFunding(c.serviceFunding),
-        // [/feat-budget-emergency]
-        seaport: c.seaport ? { ...c.seaport } : undefined,
-        portImports: c.portImports ? { ...c.portImports } : undefined,
-        exportContracts: Array.isArray(c.exportContracts)
-          ? c.exportContracts.map((ec) => ({ ...ec }))
-          : undefined,
-        supplyProfits: c.supplyProfits ? { ...c.supplyProfits } : undefined,
-        coalTradePolicy: c.coalTradePolicy,
-        oilTradePolicy: c.oilTradePolicy,
-        reserveFundGold: typeof c.reserveFundGold === 'number' ? c.reserveFundGold : 0,
-        envoyPrestigeCount: typeof c.envoyPrestigeCount === 'number' ? c.envoyPrestigeCount : 0,
-        colonyCharters: cloneColonyCharters(c.colonyCharters),
-        workforce: cloneWorkforceTiers(c.workforce),
-        demographics: cloneDemographicsReport(c.demographics),
-        migration: cloneMigrationReport(c.migration),
-        archaeology: cloneCurationState(c.archaeology),
-        tourism: cloneTourismReport(c.tourism),
-        themeParkMiniGame: c.themeParkMiniGame
-          ? {
-              ...c.themeParkMiniGame,
-              ...(c.themeParkMiniGame.customCoaster ? { customCoaster: { ...c.themeParkMiniGame.customCoaster } } : {}),
-            }
-          : undefined,
-      })),
-      units: this.units.map((u) => ({ ...u })),
-      weather: this.weather.map((w) => ({ ...w })),
-      tradeRoutes: this.tradeRoutes.map((r) => ({
-        ...r,
-        fromCity: { ...r.fromCity },
-        toCity: { ...r.toCity },
-      })),
-      districts: this.districts.map((d) => ({
-        ...d,
-        archTheme: d.archTheme ?? 'auto_era',
-        congestionTier: d.congestionTier ?? 'off',
-        policies: { ...d.policies },
-      })),
-      transitLines: this.transitLines.map((tl) => ({
-        ...tl,
-        schedule: tl.schedule ?? 'all_day',
-        headwayMin: tl.headwayMin,
-        overcrowded: Boolean(tl.overcrowded),
-        stationTransferBonus: tl.stationTransferBonus ?? 0,
-        from: { ...tl.from },
-        to: { ...tl.to },
-        path: tl.path ? tl.path.map((p) => ({ ...p })) : undefined,
-        stops: tl.stops ? tl.stops.map((s) => ({ ...s })) : undefined,
-      })),
-      aerialLines: this.aerialLines.map((al) => ({
-        ...al,
-        from: { ...al.from },
-        to: { ...al.to },
-        pylons: Array.isArray(al.pylons) ? al.pylons.map((p) => ({ ...p })) : [],
-      })),
-      activeDistrictId: this.activeDistrictId,
-      relics: this.relics.map((r) => ({ ...r })),
-      invasions: this.invasions.map((inv) => ({ ...inv })),
-      warfarePacingMode: this.warfarePacingMode,
-      crisisSettings: { ...this.crisisSettings },
-      worldTension: this.worldTension ? { ...this.worldTension } : undefined,
-      pendingScoutAlert: this.pendingScoutAlert ? { ...this.pendingScoutAlert } : null,
-      lastScoutResolvedTick: this.lastScoutResolvedTick,
-      lastInvasionEndTick: this.lastInvasionEndTick,
-      macroCycle: cloneMacroCycle(this.macroCycle),
-      victory: this.victory ? { ...this.victory } : null,
-      borderConnections: this.borderConnections.map((bc) => ({ ...bc })),
-      activeDilemma: this.activeDilemma
-        ? {
-            ...this.activeDilemma,
-            choices: this.activeDilemma.choices.map((ch) => ({
-              ...ch,
-              factionDeltas: ch.factionDeltas ? { ...ch.factionDeltas } : undefined,
-            })),
-          }
-        : null,
-      pendingDilemmas: this.pendingDilemmas.map((d) => ({
-        ...d,
-        choices: d.choices.map((ch) => ({
-          ...ch,
-          factionDeltas: ch.factionDeltas ? { ...ch.factionDeltas } : undefined,
-        })),
-      })),
-      resolvedDilemmaIds: [...this.resolvedDilemmaIds],
-      rivalNews: this.rivalNews ? JSON.parse(JSON.stringify(this.rivalNews)) : undefined,
-      serviceCapacityRules: 1,
-      serviceCapacityPhaseInStartTick: this.serviceCapacityPhaseInStartTick,
-      pendingPetition: this.pendingPetition ? { ...this.pendingPetition } : null,
-      pendingPeaceOffer: this.pendingPeaceOffer ? { ...this.pendingPeaceOffer } : null,
-      activeScenario: this.activeScenario
-        ? {
-            ...this.activeScenario,
-            objectives: this.activeScenario.objectives.map((o) => ({ ...o })),
-            ...(this.activeScenario.baseline ? { baseline: { ...this.activeScenario.baseline } } : {}),
-          }
-        : null,
-      activeRegionalBid: this.activeRegionalBid
-        ? {
-            ...this.activeRegionalBid,
-            scoresByCiv: { ...this.activeRegionalBid.scoresByCiv },
-            boostedByCiv: { ...this.activeRegionalBid.boostedByCiv },
-          }
-        : null,
-      activeDisaster: cloneTelegraphedDisaster(this.activeDisaster),
-      lastDisasterEndTick: this.lastDisasterEndTick,
-      activeRegionalMegaproject: cloneRegionalMegaproject(this.activeRegionalMegaproject),
-      completedRegionalMegaprojects: this.completedRegionalMegaprojects.map((r) => ({
-        ...r,
-        participantCivIds: [...r.participantCivIds],
-      })),
-      activeCivicSpectacle: cloneCivicSpectacle(this.activeCivicSpectacle),
-      completedCivicSpectacles: this.completedCivicSpectacles.map((r) => ({ ...r })),
-      draftPlan: cloneDraftPlan(this.draftPlan),
-      deityAspect: this.deityAspect,
-      festivalTimer: this.festivalTimer,
-      festivalCooldown: this.festivalCooldown,
-      history: this.history.map((h) => ({ ...h })),
-      yearLedger: this.yearLedger.map((r) => ({ ...r })),
-      yearEvents: this.yearEvents.map((e) => ({ ...e })),
-      timelapseFrames: this.timelapseFrames.map((f) => ({ ...f })),
-      seaLevelCm: this.seaLevelCm,
-      climatePace: CLIMATE_PACE_VERSION,
-    };
+    });
   }
 
   public restoreFromSnapshot(snap: WorldSnapshot, skipCityEval = false): void {
     this.finishWorldTick(); // never record or edit a world whose macro tick is half done
-    // Saves before schemaRevision 8 stored five ages (I–V); fold them onto today's three.
-    const eraOf = (snap.schemaRevision ?? 0) < ERA_SCHEMA_REVISION ? migrateLegacyEra : clampEra;
     // Edit diffs belong to the world they were recorded in.
     this.undoStack = [];
     this.redoStack = [];
+    this.lotPreview = null;
     // Fires, crimes, parades and the schedules behind them are transient: they never carry onto another map.
     // (Venue events are rebuilt from the saved tourism schedule on the next tick.)
     this.incidents = [];
@@ -13242,1570 +9065,31 @@ export class WorldState implements WorldContext {
     // a scenario world, which always runs on the Classic year.
     if (snap.activeScenario) this.setYearLengthTicks(SCENARIO_YEAR_LENGTH_TICKS);
     else if (CALENDAR_DEFAULTS.playerYearLengthTicks !== null) this.setYearLengthTicks(CALENDAR_DEFAULTS.playerYearLengthTicks);
-    this.faith = snap.faith ?? 200;
-    this.maxFaith = snap.maxFaith ?? 500;
-    this.infiniteMana = Boolean(snap.infiniteMana);
-    this.dayTime = snap.dayTime ?? 0.28;
-    this.autoCycleDay = snap.autoCycleDay ?? true;
-    this.chosenCivId = snap.chosenCivId ?? 1;
-    this.activeZoneDensity = snap.activeZoneDensity ?? 1;
-    this.activeRoadStyle = snap.activeRoadStyle ?? 'cobble';
-    this.activeMusterRole = snap.activeMusterRole ?? 'auto';
-    this.activeBridgeKind = snap.activeBridgeKind ?? 'stone_arch';
-    this.autoApproveTunnels = Boolean(snap.autoApproveTunnels);
-    this.autoZoneGridRoads = Boolean(snap.autoZoneGridRoads);
-    this.roadAutoZone = snap.roadAutoZone ?? 'none';
-    this.activeDistrictId = snap.activeDistrictId ?? null;
-    // A restored map must not inherit the previous map's solver volumes or smoothed road load.
-    this.roadVolumeVeh = undefined;
-    this.roadVolumeByPurpose = undefined;
-    this.roadVcRatio = undefined;
-    resetRoadLoadSmoothing(this);
-    this.tiles = snap.tiles.map((row) =>
-      row.map((t) => {
-        const structure = t.structure ?? 'none';
-        const inferredBridgeKind: BridgeKind | undefined =
-          t.bridgeKind ??
-          (structure === 'bridge'
-            ? t.roadStyle === 'highway' || t.roadStyle === 'highway_elevated'
-              ? 'suspension'
-              : t.roadStyle === 'bus_tram' || t.roadStyle === 'avenue_4lane'
-                ? 'steel_truss'
-                : t.roadStyle === 'dirt'
-                  ? 'wooden_trestle'
-                  : 'stone_arch'
-            : structure === 'drawbridge'
-              ? 'drawbridge'
-              : undefined);
-        // [feat-resource-deposits-fish-game] A fish node is only real on shallow water at sea level: a stray one (on land,
-        // deep water or raised ground) loads as no deposit. On a real shoal a stock that is not a number from 0 to full
-        // (NaN, negative, over-full) loads as a full shoal; a stored 0 stays 0, because a fished-out shoal refills.
-        let resourceNode = t.resourceNode ?? 'none';
-        let resourceAmount = t.resourceAmount ?? 0;
-        if (resourceNode === 'fish') {
-          const stock: unknown = t.resourceAmount; // raw: null (what JSON makes of a NaN) is not a stock
-          if (t.terrain !== 'water' || t.elevation !== 0) {
-            resourceNode = 'none';
-            resourceAmount = 0;
-          } else if (stock !== undefined && !(typeof stock === 'number' && stock >= 0 && stock <= FISH_TILE_FULL)) {
-            resourceAmount = FISH_TILE_FULL;
-          }
-        }
-        return withCanonicalTileShape({
-          ...t,
-          structure,
-          resourceNode,
-          resourceAmount,
-          ownerCivId: t.ownerCivId ?? null,
-          zone:
-            t.zone === 'residential' || t.zone === 'commercial' || t.zone === 'industrial' || t.zone === 'none'
-              ? t.zone
-              : getStructureZoneCategory(structure),
-          zoneDensity: t.zoneDensity ?? getStructureDensityTier(structure),
-          structureEra: eraOf(t.structureEra ?? 1),
-          level: t.level ?? 1,
-          hp: t.hp ?? 0,
-          maxHp: t.maxHp ?? 0,
-          buildProgress: t.buildProgress ?? 100,
-          blessedTimer: t.blessedTimer ?? 0,
-          plagueTimer: t.plagueTimer ?? 0,
-          onFire: t.onFire ?? 0,
-          lavaAge: t.lavaAge ?? 0,
-          roadConnected: Boolean(t.roadConnected),
-          trafficLoad: t.trafficLoad ?? 0,
-          landValue: t.landValue ?? (t.terrain === 'water' || t.terrain === 'deep_water' ? 45 : 38),
-          pollution: t.pollution ?? 0,
-          powered: Boolean(t.powered),
-          watered: Boolean(t.watered),
-          missingUtility: t.missingUtility ?? 'none',
-          transitCoverage: t.transitCoverage ?? 0,
-          fireCoverage: Boolean(t.fireCoverage),
-          safetyCoverage: Boolean(t.safetyCoverage),
-          sanitationCoverage: Boolean(t.sanitationCoverage),
-          educationAccess: t.educationAccess ?? 0,
-          hasBusStop: Boolean(t.hasBusStop),
-          hasTourBusStop: Boolean(t.hasTourBusStop),
-          transferHub: Boolean(t.transferHub),
-          roadWithin4: Boolean(t.roadWithin4),
-          hasWaterfall: Boolean(t.hasWaterfall),
-          districtId: t.districtId ?? null,
-          waterPipe: Boolean(t.waterPipe || structure === 'aqueduct'),
-          subwayTunnel: Boolean(t.subwayTunnel),
-          hasSubwayStation: Boolean(t.hasSubwayStation),
-          hasRailCrossing: Boolean(t.hasRailCrossing),
-          hasOverpass: Boolean(t.hasOverpass),
-          isTunnel: Boolean(t.isTunnel),
-          historic: Boolean(t.historic),
-          breached: Boolean(t.breached),
-          blockaded: Boolean(t.blockaded),
-          drawbridgeOpen: Boolean(t.drawbridgeOpen),
-          diagEdges: typeof t.diagEdges === 'number' ? t.diagEdges : 0,
-          curveGeom: t.curveGeom ? cloneCurveTileGeom(t.curveGeom) : undefined,
-          railCurveGeom: t.railCurveGeom ? cloneCurveTileGeom(t.railCurveGeom) : undefined,
-          bridgeKind: inferredBridgeKind,
-          roadCondition: typeof t.roadCondition === 'number' ? t.roadCondition : 100,
-          noiseLevel: typeof t.noiseLevel === 'number' ? t.noiseLevel : 0,
-          elevatedDeck: t.elevatedDeck
-            ? {
-                ...t.elevatedDeck,
-                partnerOffset: t.elevatedDeck.partnerOffset ? { ...t.elevatedDeck.partnerOffset } : undefined,
-                atGrade: t.elevatedDeck.atGrade ? { ...t.elevatedDeck.atGrade } : undefined,
-                curveGeom: t.elevatedDeck.curveGeom ? cloneCurveTileGeom(t.elevatedDeck.curveGeom) : undefined,
-              }
-            : undefined,
-          tunnelTube: t.tunnelTube ? { ...t.tunnelTube } : undefined,
-          skybridgeTo: t.skybridgeTo ? { x: t.skybridgeTo.x, y: t.skybridgeTo.y } : undefined,
-          customCoaster: t.customCoaster ? { ...t.customCoaster } : undefined,
-          subwayCurveGeom: t.subwayCurveGeom ? cloneCurveTileGeom(t.subwayCurveGeom) : undefined,
-          multiTileOrigin: t.multiTileOrigin ? { ...t.multiTileOrigin } : null,
-          multiTileSize: t.multiTileSize ? { ...t.multiTileSize } : null,
-          buildingRot:
-            t.buildingRot === 0 || t.buildingRot === 1 || t.buildingRot === 2 || t.buildingRot === 3
-              ? t.buildingRot
-              : undefined,
-          plazaStyle: t.plazaStyle && t.plazaStyle in PLAZA_STYLE_DEFS ? t.plazaStyle : undefined,
-          canalStyle:
-            t.canalStyle === 'venetian' || t.canalStyle === 'dutch' || t.canalStyle === 'modern'
-              ? t.canalStyle
-              : undefined,
-          sunkenHighway: t.sunkenHighway ? true : undefined,
-          parkCapStyle: t.parkCapStyle && t.parkCapStyle in PARK_CAP_STYLE_DEFS ? t.parkCapStyle : undefined,
-          hasBikeLane: t.hasBikeLane ? true : undefined,
-          ruinArtifactSeed:
-            typeof t.ruinArtifactSeed === 'number' && Number.isFinite(t.ruinArtifactSeed)
-              ? t.ruinArtifactSeed
-              : undefined,
-          excavated: t.excavated ? true : undefined,
-          ruinKind:
-            t.structure === 'ruins' && (t.ruinKind === 'collapsed' || t.ruinKind === 'archaeological_park')
-              ? t.ruinKind
-              : undefined,
-          cemeteryUsed: typeof t.cemeteryUsed === 'number' && Number.isFinite(t.cemeteryUsed) ? t.cemeteryUsed : undefined,
-          cemeteryTransferring: t.cemeteryTransferring ? true : undefined,
-          cemeteryConsecrated: t.cemeteryConsecrated ? true : undefined,
-          hasEncampment: t.hasEncampment ? true : undefined,
-          underCanal: t.underCanal ? true : undefined,
-          breachedGate: t.breachedGate ? true : undefined,
-          eventSurgeLoad:
-            typeof t.eventSurgeLoad === 'number' && Number.isFinite(t.eventSurgeLoad) && t.eventSurgeLoad > 0
-              ? t.eventSurgeLoad
-              : undefined,
-        });
-      })
-    );
-    // Migrate legacy mountain tunnel tiles (isTunnel without tunnelTube)
-    for (let ty = 0; ty < this.tiles.length; ty++) {
-      for (let tx = 0; tx < this.tiles[ty].length; tx++) {
-        const t = this.tiles[ty][tx];
-        if (t.isTunnel && !t.tunnelTube) {
-          const ns =
-            Boolean(this.tiles[ty - 1]?.[tx]?.isTunnel || this.tiles[ty - 1]?.[tx]?.structure === 'road') ||
-            Boolean(this.tiles[ty + 1]?.[tx]?.isTunnel || this.tiles[ty + 1]?.[tx]?.structure === 'road');
-          t.tunnelTube = {
-            groupId: ty * MAP_SIZE + tx + 1,
-            kind: t.structure.startsWith('rail') ? 'rail' : 'road',
-            axis: ns ? 'NS' : 'EW',
-            roadStyle: t.roadStyle,
-            roadDir: t.roadDir,
-            ownerCivId: t.ownerCivId ?? this.chosenCivId,
-            isPortal: true,
-          };
-        }
-      }
-    }
-    const SAFE_CIV_PALETTE = ['#3b82f6', '#ef4444', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899'];
-    this.civs = snap.civs.map((c, cIdx) => {
-      const aspect = c.deityAspect ?? (c.id === this.chosenCivId ? (snap.deityAspect ?? null) : null);
-      const safeColor =
-        typeof c.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(c.color)
-          ? c.color
-          : SAFE_CIV_PALETTE[cIdx % SAFE_CIV_PALETTE.length];
-      const festTimer =
-        typeof c.festivalTimer === 'number' && Number.isFinite(c.festivalTimer)
-          ? Math.max(0, Math.floor(c.festivalTimer))
-          : c.id === this.chosenCivId && typeof snap.festivalTimer === 'number'
-            ? Math.max(0, Math.floor(snap.festivalTimer))
-            : 0;
-      const festCd =
-        typeof c.festivalCooldown === 'number' && Number.isFinite(c.festivalCooldown)
-          ? Math.max(0, Math.floor(c.festivalCooldown))
-          : c.id === this.chosenCivId && typeof snap.festivalCooldown === 'number'
-            ? Math.max(0, Math.floor(snap.festivalCooldown))
-            : 0;
-      return {
-        ...c,
-        color: safeColor,
-        ...TRANSIENT_FISH_AND_GAME_FIELDS, // [feat-resource-deposits-fish-game] a load starts the rates from 0
-        era: eraOf(c.era),
-        autoBuild: c.autoBuild ?? true,
-        vassalOf: c.vassalOf ?? null,
-        capital: c.capital ? { ...c.capital } : null,
-        cities: Array.isArray(c.cities) ? c.cities.map((ct) => ({ ...ct })) : c.capital ? [{ ...c.capital }] : [],
-        rallyPoint: c.rallyPoint ? { ...c.rallyPoint } : null,
-        lastRegattaPaceYear:
-          typeof c.lastRegattaPaceYear === 'number' && Number.isFinite(c.lastRegattaPaceYear) ? c.lastRegattaPaceYear : undefined,
-        educationLevel: typeof c.educationLevel === 'number' ? c.educationLevel : 25,
-        health: typeof c.health === 'number' ? c.health : 80,
-        residents: typeof c.residents === 'number' ? c.residents : c.population,
-        lastPopGrowth: c.lastPopGrowth ?? 0,
-        // Grid storage (clean-tech): old saves have none; a bad value never becomes free or negative energy.
-        gridStorageMwh:
-          typeof c.gridStorageMwh === 'number' && Number.isFinite(c.gridStorageMwh)
-            ? Math.max(0, c.gridStorageMwh)
-            : undefined,
-        // Coal stockpile: absent stays absent (a legacy city has no coal stock), but a bad stored value reads as an empty
-        // stockpile, never as a legacy city.
-        coal:
-          c.coal === undefined
-            ? undefined
-            : typeof c.coal === 'number' && Number.isFinite(c.coal)
-              ? Math.max(0, c.coal)
-              : 0,
-        // Oil stockpile: same rule as coal (absent stays absent; a bad stored value is an empty stockpile).
-        oil:
-          c.oil === undefined
-            ? undefined
-            : typeof c.oil === 'number' && Number.isFinite(c.oil)
-              ? Math.max(0, c.oil)
-              : 0,
-        // Oil the gas plants burned at the last bill: absent stays absent; a bad stored value reads as none burned, never
-        // as NaN on the oil chip.
-        gasOilBurnedTons:
-          c.gasOilBurnedTons === undefined
-            ? undefined
-            : typeof c.gasOilBurnedTons === 'number' && Number.isFinite(c.gasOilBurnedTons)
-              ? Math.max(0, c.gasOilBurnedTons)
-              : 0,
-        taxRate: typeof c.taxRate === 'number' ? Math.max(4, Math.min(16, Math.round(c.taxRate))) : 9,
-        milestones:
-          c.milestones && typeof c.milestones === 'object'
-            ? Object.fromEntries(Object.entries(c.milestones).filter(([, y]) => Number.isFinite(y)))
-            : undefined,
-        ordinances: {
-          ...createDefaultOrdinances(),
-          ...(c.ordinances ?? {}),
-        },
-        budget: (() => {
-          const defB = createDefaultBudget();
-          for (const bd of DEPARTMENT_BUDGET_DEFS) {
-            const rawVal = c.budget?.[bd.id];
-            if (typeof rawVal === 'number' && Number.isFinite(rawVal)) {
-              defB[bd.id] = Math.max(50, Math.min(150, Math.round(rawVal)));
-            }
-          }
-          return defB;
-        })(),
-        relations: { ...(c.relations ?? {}) },
-        deityAspect: aspect,
-        deityPerkTier:
-          typeof c.deityPerkTier === 'number' && Number.isFinite(c.deityPerkTier)
-            ? Math.max(0, Math.min(3, Math.floor(c.deityPerkTier)))
-            : aspect
-              ? 1
-              : 0,
-        deitySwitchCooldown:
-          typeof c.deitySwitchCooldown === 'number' && Number.isFinite(c.deitySwitchCooldown)
-            ? Math.max(0, Math.floor(c.deitySwitchCooldown))
-            : 0,
-        festivalTimer: festTimer,
-        festivalCooldown: festCd,
-        neighborContracts: Array.isArray(c.neighborContracts)
-          ? c.neighborContracts.map((nc) => ({ ...nc }))
-          : undefined,
-        crossCivLabor: c.crossCivLabor ? { ...c.crossCivLabor } : undefined,
-        activeDeals: Array.isArray(c.activeDeals) ? c.activeDeals.map((d) => ({ ...d })) : undefined,
-        bonds: Array.isArray(c.bonds) ? c.bonds.map((b) => ({ ...b })) : undefined,
-        tributeCooldowns: c.tributeCooldowns ? { ...c.tributeCooldowns } : undefined,
-        factions: c.factions ? cloneFactionsRecord(c.factions) : createInitialFactions(),
-        crisisCooldown:
-          typeof c.crisisCooldown === 'number' && Number.isFinite(c.crisisCooldown)
-            ? Math.max(0, Math.floor(c.crisisCooldown))
-            : 0,
-        lobbyCooldowns:
-          c.lobbyCooldowns && typeof c.lobbyCooldowns === 'object' ? { ...c.lobbyCooldowns } : undefined,
-        activeCharterBuffs: Array.isArray(c.activeCharterBuffs)
-          ? c.activeCharterBuffs
-              .filter((b) => b && typeof b.remainingTicks === 'number' && b.remainingTicks > 0)
-              .map((b) => ({ ...b }))
-          : undefined,
-        // Saves from before the 'bike' / 'water_taxi' commute mode load with 0
-        commuteStats: c.commuteStats
-          ? {
-              ...c.commuteStats,
-              modeSplitPct: {
-                ...c.commuteStats.modeSplitPct,
-                bike: c.commuteStats.modeSplitPct?.bike ?? 0,
-                water_taxi: c.commuteStats.modeSplitPct?.water_taxi ?? 0,
-                hsr: c.commuteStats.modeSplitPct?.hsr ?? 0,
-                gondola: c.commuteStats.modeSplitPct?.gondola ?? 0,
-              },
-            }
-          : undefined,
-        rushHourSurgeTolls: Boolean(c.rushHourSurgeTolls),
-        diplomacyStandings: cloneDiplomacyStandings(c.diplomacyStandings),
-        regionalCompetition: c.regionalCompetition ? { ...c.regionalCompetition } : undefined,
-        regionalTrophies: typeof c.regionalTrophies === 'number' ? c.regionalTrophies : 0,
-        gridPriorityMode: isValidGridPriorityMode(c.gridPriorityMode)
-          ? c.gridPriorityMode
-          : 'balanced',
-        utilityPeakReport: c.utilityPeakReport ? { ...c.utilityPeakReport } : undefined,
-        neighborhoodReport: cloneNeighborhoodReport(c.neighborhoodReport),
-        emergencyMode: isValidEmergencyResponseMode(c.emergencyMode) ? c.emergencyMode : 'standby',
-        pendingDeceased:
-          typeof c.pendingDeceased === 'number' && Number.isFinite(c.pendingDeceased)
-            ? Math.max(0, c.pendingDeceased)
-            : 0,
-        homelessCount:
-          typeof c.homelessCount === 'number' && Number.isFinite(c.homelessCount)
-            ? Math.max(0, Math.round(c.homelessCount))
-            : 0,
-        earthquakesSurvived:
-          typeof c.earthquakesSurvived === 'number' && Number.isFinite(c.earthquakesSurvived)
-            ? Math.max(0, Math.floor(c.earthquakesSurvived))
-            : 0,
-        mayorApproval:
-          typeof c.mayorApproval === 'number' && Number.isFinite(c.mayorApproval)
-            ? Math.max(0, Math.min(100, Math.round(c.mayorApproval)))
-            : 65,
-        electionsWon:
-          typeof c.electionsWon === 'number' && Number.isFinite(c.electionsWon)
-            ? Math.max(0, Math.floor(c.electionsWon))
-            : 0,
-        lastElectionPaceYear:
-          typeof c.lastElectionPaceYear === 'number' && Number.isFinite(c.lastElectionPaceYear)
-            ? Math.max(0, Math.floor(c.lastElectionPaceYear))
-            : 0,
-        mayorTermStatus:
-          c.mayorTermStatus === 'mandate' || c.mayorTermStatus === 'probation'
-            ? c.mayorTermStatus
-            : 'serving',
-        lastElectionVotePct:
-          typeof c.lastElectionVotePct === 'number' && Number.isFinite(c.lastElectionVotePct)
-            ? Math.max(0, Math.min(100, Math.round(c.lastElectionVotePct)))
-            : undefined,
-        mayorPromise:
-          c.mayorPromise && typeof c.mayorPromise === 'object' && typeof c.mayorPromise.plankId === 'string'
-            ? { ...c.mayorPromise }
-            : null,
-        mayorChallenger:
-          c.mayorChallenger && typeof c.mayorChallenger === 'object' && typeof c.mayorChallenger.name === 'string'
-            ? { ...c.mayorChallenger, cause: c.mayorChallenger.cause === 'promise' ? 'promise' : 'faction' }
-            : null,
-        lastElectionBreakdown: normalizeElectionBreakdown(c.lastElectionBreakdown),
-        mayorMandatePerk:
-          c.mayorMandatePerk && c.mayorMandatePerk in MANDATE_PERK_DEFS ? c.mayorMandatePerk : null,
-        lastCampaignPlankPaceYear:
-          typeof c.lastCampaignPlankPaceYear === 'number' && Number.isFinite(c.lastCampaignPlankPaceYear)
-            ? Math.max(0, Math.floor(c.lastCampaignPlankPaceYear))
-            : 0,
-        promisesKept:
-          typeof c.promisesKept === 'number' && Number.isFinite(c.promisesKept)
-            ? Math.max(0, Math.floor(c.promisesKept))
-            : 0,
-        promisesBroken:
-          typeof c.promisesBroken === 'number' && Number.isFinite(c.promisesBroken)
-            ? Math.max(0, Math.floor(c.promisesBroken))
-            : 0,
-        confidenceVoteCooldown:
-          typeof c.confidenceVoteCooldown === 'number' && Number.isFinite(c.confidenceVoteCooldown)
-            ? Math.max(0, Math.floor(c.confidenceVoteCooldown))
-            : 0,
-        concessionTaxCap:
-          c.concessionTaxCap &&
-          typeof c.concessionTaxCap === 'object' &&
-          typeof c.concessionTaxCap.remainingTicks === 'number' &&
-          Number.isFinite(c.concessionTaxCap.remainingTicks) &&
-          c.concessionTaxCap.remainingTicks > 0 &&
-          typeof c.concessionTaxCap.maxRate === 'number' &&
-          Number.isFinite(c.concessionTaxCap.maxRate)
-            ? {
-                maxRate: Math.max(4, Math.min(16, Math.round(c.concessionTaxCap.maxRate))),
-                remainingTicks: Math.max(1, Math.min(24, Math.floor(c.concessionTaxCap.remainingTicks))),
-              }
-            : undefined,
-        concessionCleanAirLockTicks:
-          typeof c.concessionCleanAirLockTicks === 'number' && Number.isFinite(c.concessionCleanAirLockTicks)
-            ? Math.max(0, Math.floor(c.concessionCleanAirLockTicks))
-            : 0,
-        mayorMandatePerkLockedUntilYear:
-          typeof c.mayorMandatePerkLockedUntilYear === 'number' && Number.isFinite(c.mayorMandatePerkLockedUntilYear)
-            ? Math.max(0, Math.floor(c.mayorMandatePerkLockedUntilYear))
-            : 0,
-        spectacleAfterglows: Array.isArray(c.spectacleAfterglows)
-          ? c.spectacleAfterglows
-              .filter((ag) => ag && typeof ag.kind === 'string' && ag.remainingTicks > 0)
-              .map((ag) => ({ ...ag }))
-          : undefined,
-        spectacleHostedTick: normalizeSpectacleHostedTick(c.spectacleHostedTick),
-        hazardReport: cloneHazardReport(c.hazardReport),
-        substationOutageTicks:
-          typeof c.substationOutageTicks === 'number' && Number.isFinite(c.substationOutageTicks)
-            ? Math.max(0, Math.floor(c.substationOutageTicks))
-            : 0,
-        contagionOutbreakSpreads: normalizeContagionCounter(c.contagionOutbreakSpreads),
-        contagionCooldownTicks: normalizeContagionCounter(c.contagionCooldownTicks),
-        taxPolicy: c.taxPolicy ? normalizeTaxPolicy(c.taxPolicy, c.taxRate ?? 9) : undefined,
-        // [feat-budget-emergency]
-        serviceFunding: normalizeServiceFunding(c.serviceFunding),
-        // [/feat-budget-emergency]
-        reserveFundGold:
-          typeof c.reserveFundGold === 'number' && Number.isFinite(c.reserveFundGold)
-            ? Math.max(0, Number(c.reserveFundGold.toFixed(2)))
-            : 0,
-        envoyPrestigeCount:
-          typeof c.envoyPrestigeCount === 'number' && Number.isFinite(c.envoyPrestigeCount)
-            ? Math.max(0, Math.floor(c.envoyPrestigeCount))
-            : 0,
-        colonyCharters: cloneColonyCharters(c.colonyCharters),
-        workforce: c.workforce
-          ? cloneWorkforceTiers(c.workforce)
-          : createDefaultWorkforce(typeof c.population === 'number' ? c.population : 0),
-        demographics: c.demographics
-          ? cloneDemographicsReport(c.demographics)
-          : createDefaultDemographics(typeof c.population === 'number' ? c.population : 0, c.era ?? 1),
-        migration: c.migration ? cloneMigrationReport(c.migration) : createDefaultMigration(),
-        archaeology: c.archaeology ? cloneCurationState(c.archaeology) : createDefaultCurationState(),
-        tourism: c.tourism ? cloneTourismReport(c.tourism) : createDefaultTourismReport(),
-        themeParkMiniGame: c.themeParkMiniGame
-          ? {
-              ...c.themeParkMiniGame,
-              ...(c.themeParkMiniGame.customCoaster ? { customCoaster: { ...c.themeParkMiniGame.customCoaster } } : {}),
-            }
-          : undefined,
-        aiRivalry: cloneAiRivalryState(c.aiRivalry),
-        warEconomy: normalizeWarEconomy(c.warEconomy), // [feat-war-economy] (saved)
-        cityBills: normalizeCityBills(c.cityBills), // (saved)
-        seaport: c.seaport && typeof c.seaport === 'object' ? { ...c.seaport } : undefined,
-        portImports: c.portImports && typeof c.portImports === 'object' ? { ...c.portImports, enabled: Boolean(c.portImports.enabled) } : undefined,
-        exportContracts: Array.isArray(c.exportContracts)
-          ? c.exportContracts.filter((ec) => ec && typeof ec.id === 'string').map((ec) => ({ ...ec }))
-          : undefined,
-        supplyProfits:
-          c.supplyProfits && typeof c.supplyProfits === 'object'
-            ? {
-                food: Number.isFinite(c.supplyProfits.food) ? c.supplyProfits.food : 0,
-                timber: Number.isFinite(c.supplyProfits.timber) ? c.supplyProfits.timber : 0,
-                steel_auto: Number.isFinite(c.supplyProfits.steel_auto) ? c.supplyProfits.steel_auto : 0,
-                clean_tech: Number.isFinite(c.supplyProfits.clean_tech) ? c.supplyProfits.clean_tech : 0,
-                importSpend: Number.isFinite(c.supplyProfits.importSpend) ? c.supplyProfits.importSpend : 0,
-                exportEarnings: Number.isFinite(c.supplyProfits.exportEarnings) ? c.supplyProfits.exportEarnings : 0,
-                totalDeliveredCount: Number.isFinite(c.supplyProfits.totalDeliveredCount)
-                  ? c.supplyProfits.totalDeliveredCount
-                  : 0,
-              }
-            : undefined,
-        coalTradePolicy:
-          c.coalTradePolicy === 'reserve' || c.coalTradePolicy === 'balanced' || c.coalTradePolicy === 'export'
-            ? c.coalTradePolicy
-            : undefined,
-        oilTradePolicy:
-          c.oilTradePolicy === 'reserve' || c.oilTradePolicy === 'balanced' || c.oilTradePolicy === 'export'
-            ? c.oilTradePolicy
-            : undefined,
-      };
+
+    applyWorldSnapshotBody(this, snap, skipCityEval, {
+      setEntityIdCounter: (nextId) => {
+        this.entityIdCounter = nextId;
+      },
+      syncChosenPantheonState: () => {
+        this.syncChosenPantheonState();
+      },
     });
-    for (const civ of this.civs) {
-      syncCivCohortsToPopulation(civ);
-    }
-    this.districts = Array.isArray(snap.districts)
-      ? snap.districts.map((d) => ({
-          ...d,
-          archTheme: (d.archTheme ?? 'auto_era') as DistrictArchTheme,
-          congestionTier: (d.congestionTier ?? 'off') as CongestionPricingTier,
-          policies: { ...createDefaultDistrictPolicies(), ...(d.policies ?? {}) },
-        }))
-      : [];
-    this.transitLines = Array.isArray(snap.transitLines)
-      ? snap.transitLines.map((tl, idx) => ({
-          ...tl,
-          name: tl.name ?? `${tl.mode.toUpperCase()} Line ${idx + 1}`,
-          color:
-            tl.color ??
-            (tl.mode === 'rail'
-              ? '#f59e0b'
-              : tl.mode === 'ferry'
-                ? '#38bdf8'
-                : tl.mode === 'tour_bus'
-                  ? '#c42636'
-                  : tl.mode === 'bus'
-                    ? '#fb7185'
-                    : '#22d3ee'),
-          fleetSize:
-            typeof tl.fleetSize === 'number' && Number.isFinite(tl.fleetSize) && tl.fleetSize >= 1
-              ? Math.min(MAX_TRANSIT_FLEET, Math.round(tl.fleetSize))
-              : 1,
-          capacityLevel:
-            typeof tl.capacityLevel === 'number' && Number.isFinite(tl.capacityLevel)
-              ? ((Math.max(1, Math.min(MAX_TRANSIT_CAPACITY_LEVEL, Math.round(tl.capacityLevel))) as 1 | 2 | 3 | 4))
-              : undefined,
-          // Old saves have no flag: any fleet above the old default of 1 was chosen by the player.
-          fleetUserSet:
-            typeof tl.fleetUserSet === 'boolean' ? tl.fleetUserSet : typeof tl.fleetSize === 'number' && tl.fleetSize > 1,
-          fareTier: tl.fareTier ?? 'standard',
-          schedule: (tl.schedule ?? 'all_day') as TransitScheduleMode,
-          headwayMin: typeof tl.headwayMin === 'number' ? tl.headwayMin : undefined,
-          overcrowded: Boolean(tl.overcrowded),
-          stationTransferBonus:
-            typeof tl.stationTransferBonus === 'number' ? tl.stationTransferBonus : 0,
-          serviceKind: tl.serviceKind ?? (tl.mode === 'freight_rail' ? 'freight' : 'passenger'),
-          customEdited: Boolean(tl.customEdited),
-          loop: tl.loop ? true : undefined,
-          eventSurgeRiders:
-            typeof tl.eventSurgeRiders === 'number' && Number.isFinite(tl.eventSurgeRiders) && tl.eventSurgeRiders > 0
-              ? tl.eventSurgeRiders
-              : undefined,
-          from: { ...tl.from },
-          to: { ...tl.to },
-          path: tl.path ? tl.path.map((p) => ({ ...p })) : undefined,
-          stops: tl.stops ? tl.stops.map((s) => ({ ...s })) : undefined,
-        }))
-      : [];
-    this.aerialLines = Array.isArray(snap.aerialLines)
-      ? snap.aerialLines
-          .filter((al) => al && typeof al.id === 'string' && al.from && al.to)
-          .map(({ paidCabins, ...al }) => {
-            const kind = (al.kind === 'cable_car' || al.kind === 'funicular' ? al.kind : 'gondola') as AerialLineKind;
-            const spec = AERIAL_MODE_SPECS[kind] ?? AERIAL_MODE_SPECS.gondola;
-            const cabins =
-              typeof al.cabins === 'number' && Number.isFinite(al.cabins)
-                ? Math.max(spec.minCabins, Math.min(spec.maxCabins, Math.round(al.cabins)))
-                : spec.minCabins;
-            const capLv =
-              typeof al.capacityLevel === 'number' && Number.isFinite(al.capacityLevel)
-                ? (Math.max(1, Math.min(4, Math.round(al.capacityLevel))) as 1 | 2 | 3 | 4)
-                : 1;
-            const fareTier: 'free' | 'standard' | 'premium' =
-              al.fareTier === 'free' || al.fareTier === 'premium' || al.fareTier === 'standard'
-                ? al.fareTier
-                : 'standard';
-            const pal = AERIAL_COLORS[kind] ?? AERIAL_COLORS.gondola;
-            const color = typeof al.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(al.color) ? al.color : pal[0];
-            return {
-              ...al,
-              kind,
-              color,
-              cabins,
-              // Absent in older saves, which means "what the line has now"
-              ...(typeof paidCabins === 'number' && Number.isFinite(paidCabins)
-                ? { paidCabins: Math.max(cabins, Math.min(spec.maxCabins, Math.round(paidCabins))) }
-                : {}),
-              fareTier,
-              capacityLevel: capLv,
-              from: { x: al.from.x, y: al.from.y },
-              to: { x: al.to.x, y: al.to.y },
-              pylons: Array.isArray(al.pylons) ? al.pylons.map((p) => ({ x: p.x, y: p.y })) : [],
-            };
-          })
-      : [];
-    this.aerialLinesVersion++;
-    this.units = (snap.units ?? []).map((u) => ({ ...u, era: eraOf(u.era) }));
-    // Older saves carry AI police cars that would patrol forever; only the player's city dispatches them now.
-    this.units = this.units.filter((u) => !(u.role === 'police_car' && u.civId !== this.chosenCivId));
-    this.weather = (snap.weather ?? []).map((w) => ({ ...w }));
-    const baseRelics = createInitialWarRelics();
-    if (Array.isArray(snap.relics)) {
-      const savedMap = new Map(snap.relics.map((r) => [r.id, r]));
-      let equippedCount = 0;
-      this.relics = WAR_RELIC_ORDER.map((id) => {
-        const saved = savedMap.get(id);
-        const unlocked = Boolean(saved?.unlocked);
-        let equipped = unlocked && Boolean(saved?.equipped);
-        if (equipped) {
-          if (equippedCount >= 3) equipped = false;
-          else equippedCount++;
-        }
-        return {
-          id,
-          unlocked,
-          equipped,
-          foundYear: saved?.foundYear,
-        };
-      });
-    } else {
-      this.relics = baseRelics;
-    }
-    this.invasions = Array.isArray(snap.invasions) ? snap.invasions.map((inv) => ({ ...inv })) : [];
-    this.victory = snap.victory ? { ...snap.victory } : null;
-    const validSide = (s: unknown): s is 'N' | 'S' | 'E' | 'W' => s === 'N' || s === 'S' || s === 'E' || s === 'W';
-    const validBorderKind = (k: unknown): k is 'highway' | 'rail' | 'sea' | 'hsr' =>
-      k === 'highway' || k === 'rail' || k === 'sea' || k === 'hsr';
-    this.borderConnections = Array.isArray(snap.borderConnections)
-      ? snap.borderConnections
-          .filter((bc) => bc && validSide(bc.side) && validBorderKind(bc.kind))
-          .map((bc) => ({
-            ...bc,
-            id: typeof bc.id === 'string' ? bc.id : `${bc.civId}:${bc.side}:${bc.kind}`,
-            x: typeof bc.x === 'number' && Number.isFinite(bc.x) ? bc.x : 0,
-            y: typeof bc.y === 'number' && Number.isFinite(bc.y) ? bc.y : 0,
-          }))
-      : scanBorderConnections(this.tiles);
-    this.activeDilemma = snap.activeDilemma
-      ? {
-          ...snap.activeDilemma,
-          choices: snap.activeDilemma.choices.map((ch) => ({
-            ...ch,
-            // Older saves stored classic dilemma costs only in the summary text.
-            goldCost: ch.goldCost ?? LEGACY_CLASSIC_DILEMMA_GOLD_COST[ch.id],
-            factionDeltas: ch.factionDeltas ? { ...ch.factionDeltas } : undefined,
-          })),
-        }
-      : null;
-    if (Array.isArray(snap.pendingDilemmas) && snap.pendingDilemmas.length > 0) {
-      this.pendingDilemmas = snap.pendingDilemmas.map((d) => ({
-        ...d,
-        choices: d.choices.map((ch) => ({
-          ...ch,
-          goldCost: ch.goldCost ?? LEGACY_CLASSIC_DILEMMA_GOLD_COST[ch.id],
-          factionDeltas: ch.factionDeltas ? { ...ch.factionDeltas } : undefined,
-        })),
-      }));
-      this.activeDilemma = this.pendingDilemmas[0] ?? null;
-    } else {
-      this.pendingDilemmas = this.activeDilemma ? [this.activeDilemma] : [];
-    }
-    this.resolvedDilemmaIds = Array.isArray(snap.resolvedDilemmaIds)
-      ? [...snap.resolvedDilemmaIds]
-      : [];
-    this.rivalNews = snap.rivalNews ? JSON.parse(JSON.stringify(snap.rivalNews)) : undefined;
-    if (this.rivalNews?.eraSeen) {
-      for (const id of Object.keys(this.rivalNews.eraSeen)) {
-        this.rivalNews.eraSeen[Number(id)] = eraOf(this.rivalNews.eraSeen[Number(id)]);
-      }
-    }
-    // A save without the marker predates service capacity: phase the rules in from now (serviceRulesBlend).
-    this.serviceCapacityPhaseInStartTick =
-      snap.serviceCapacityRules === undefined ? this.totalTicks : snap.serviceCapacityPhaseInStartTick;
-    this.pendingPetition = snap.pendingPetition ? { ...snap.pendingPetition } : null;
-    this.pendingPeaceOffer = snap.pendingPeaceOffer ? { ...snap.pendingPeaceOffer } : null;
-    this.warfarePacingMode =
-      snap.warfarePacingMode && WARFARE_PACING_DEFS[snap.warfarePacingMode]
-        ? snap.warfarePacingMode
-        : 'dynamic_tension';
-    // Saves from before crisis settings have no field: everything stays on.
-    this.crisisSettings = normalizeCrisisSettings(snap.crisisSettings);
-    this.pendingScoutAlert = snap.pendingScoutAlert ? { ...snap.pendingScoutAlert } : null;
-    this.lastScoutResolvedTick = snap.lastScoutResolvedTick;
-    this.lastInvasionEndTick = snap.lastInvasionEndTick;
-    this.macroCycle = cloneMacroCycle(snap.macroCycle) ?? createInitialMacroCycle();
-    this.worldTension = snap.worldTension ? { ...snap.worldTension } : undefined;
-    this.activeScenario = snap.activeScenario
-      ? {
-          ...snap.activeScenario,
-          objectives: snap.activeScenario.objectives.map((o) => ({ ...o })),
-          ...(snap.activeScenario.baseline ? { baseline: { ...snap.activeScenario.baseline } } : {}),
-        }
-      : null;
-    this.activeRegionalBid = snap.activeRegionalBid
-      ? {
-          ...snap.activeRegionalBid,
-          scoresByCiv: { ...snap.activeRegionalBid.scoresByCiv },
-          boostedByCiv: { ...snap.activeRegionalBid.boostedByCiv },
-        }
-      : null;
-    this.activeDisaster = isCrisisEnabled(this, 'disasters') ? sanitizeTelegraphedDisaster(snap.activeDisaster) : null;
-    this.lastDisasterEndTick =
-      typeof snap.lastDisasterEndTick === 'number' && Number.isFinite(snap.lastDisasterEndTick)
-        ? Math.max(0, Math.round(snap.lastDisasterEndTick))
-        : undefined;
-    this.activeRegionalMegaproject = sanitizeRegionalMegaproject(snap.activeRegionalMegaproject);
-    this.completedRegionalMegaprojects = sanitizeCompletedMegaprojects(snap.completedRegionalMegaprojects);
-    this.activeCivicSpectacle = sanitizeCivicSpectacle(snap.activeCivicSpectacle);
-    this.completedCivicSpectacles = sanitizeCompletedCivicSpectacles(snap.completedCivicSpectacles);
-    this.draftPlan = sanitizeDraftPlan(snap.draftPlan);
-    this.history = (snap.history ?? []).map((h) => ({ ...h }));
-    this.yearLedger = (Array.isArray(snap.yearLedger) ? snap.yearLedger : [])
-      .filter((r) => r && Number.isFinite(r.paceYear) && Number.isFinite(r.pop))
-      .slice(-YEAR_LEDGER_MAX)
-      .map((r) => ({ ...r }));
-    this.yearEvents = (Array.isArray(snap.yearEvents) ? snap.yearEvents : [])
-      .filter((e) => e && Number.isFinite(e.paceYear) && typeof e.text === 'string')
-      .slice(-80)
-      .map((e) => ({ ...e }));
-    this.timelapseFrames = sanitizeTimelapseFrames(snap.timelapseFrames);
-    this.seaLevelCm = restoredSeaLevelCm(snap.seaLevelCm, snap.climatePace, snap.activeScenario?.id);
-    stepSeaLevelTick(this, false);
-    this.citizenFeed = generateCitizenFeed(this);
-    this.effects = [];
-    this.dyingUnits = [];
-    this.miracleHighlights = [];
-    this.milestoneNotices = [];
-    this.markAllRenderDirty();
-
-    let maxId = 100;
-    for (const u of this.units) if (Number.isFinite(u.id)) maxId = Math.max(maxId, u.id + 1);
-    for (const w of this.weather) if (Number.isFinite(w.id)) maxId = Math.max(maxId, w.id + 1);
-    for (const d of this.districts) if (Number.isFinite(d.id)) maxId = Math.max(maxId, d.id + 1);
-    for (const inv of this.invasions) if (Number.isFinite(inv.id)) maxId = Math.max(maxId, inv.id + 1);
-    if (this.pendingPeaceOffer && Number.isFinite(this.pendingPeaceOffer.id)) {
-      maxId = Math.max(maxId, this.pendingPeaceOffer.id + 1);
-    }
-    for (const tl of this.transitLines) {
-      const m = /(\d+)$/.exec(tl.id);
-      if (m) maxId = Math.max(maxId, Number(m[1]) + 1);
-    }
-    for (const al of this.aerialLines) {
-      const m = /(\d+)$/.exec(al.id);
-      if (m) maxId = Math.max(maxId, Number(m[1]) + 1);
-    }
-    for (const civ of this.civs) {
-      if (Array.isArray(civ.bonds)) {
-        for (const b of civ.bonds) {
-          const m = /(\d+)$/.exec(b.id);
-          if (m) maxId = Math.max(maxId, Number(m[1]) + 1);
-        }
-      }
-    }
-    for (let y = 0; y < this.tiles.length; y++) {
-      const row = this.tiles[y];
-      for (let x = 0; x < row.length; x++) {
-        const t = row[x];
-        if (typeof t.bridgeGroupId === 'number' && Number.isFinite(t.bridgeGroupId)) {
-          maxId = Math.max(maxId, t.bridgeGroupId + 1);
-        }
-        if (t.tunnelTube && typeof t.tunnelTube.groupId === 'number' && Number.isFinite(t.tunnelTube.groupId)) {
-          maxId = Math.max(maxId, t.tunnelTube.groupId + 1);
-        }
-      }
-    }
-    this.entityIdCounter = maxId;
-
-    recalculateTerritories(this);
-    if (!skipCityEval) {
-      evaluateCitySystems(this);
-    }
-    this.recalculatePopAndCap();
-    this.rebuildTradeRoutes();
-    this.syncChosenPantheonState();
-    if (!this.worldTension) {
-      this.worldTension = evaluateWorldTension(this);
-    }
   }
 
   public serialize(): string {
-    this.finishWorldTick(); // never record or edit a world whose macro tick is half done
-    this.flushDeferredResults(); // a capture's faith still waiting for its shell is paid, not lost
-    const mapSize = this.tiles.length;
-    const totalTiles = mapSize * mapSize;
-    const bytes = new Uint8Array(totalTiles * PACKED_TILE_BYTES);
-    const tileExtras: Array<[number, Record<string, unknown>]> = [];
-
-    for (let y = 0; y < mapSize; y++) {
-      const row = this.tiles[y];
-      for (let x = 0; x < mapSize; x++) {
-        const t = row[x];
-        const tileIdx = y * mapSize + x;
-        const base = tileIdx * PACKED_TILE_BYTES;
-        let extra: Record<string, unknown> | null = null;
-        const setExtra = (k: string, v: unknown) => {
-          if (!extra) extra = {};
-          extra[k] = v;
-        };
-
-        const tIdx = PACKED_TERRAIN_IDX.get(t.terrain);
-        const elevValid = Number.isInteger(t.elevation) && t.elevation >= 0 && t.elevation <= 4;
-        if (tIdx === undefined) setExtra('tn', t.terrain);
-        if (!elevValid) setExtra('el', t.elevation);
-        bytes[base] = ((tIdx ?? 0) & 0x0f) | (((elevValid ? t.elevation : 0) & 0x07) << 4);
-
-        if (Number.isInteger(t.moisture) && t.moisture >= 0 && t.moisture <= 254) {
-          bytes[base + 1] = t.moisture;
-        } else {
-          bytes[base + 1] = 255;
-          setExtra('mo', t.moisture);
-        }
-
-        if (Number.isInteger(t.fertility) && t.fertility >= 0 && t.fertility <= 254) {
-          bytes[base + 2] = t.fertility;
-        } else {
-          bytes[base + 2] = 255;
-          setExtra('fe', t.fertility);
-        }
-
-        if (t.landValue === undefined) {
-          bytes[base + 3] = 255;
-        } else if (Number.isInteger(t.landValue) && t.landValue >= 0 && t.landValue <= 253) {
-          bytes[base + 3] = t.landValue;
-        } else {
-          bytes[base + 3] = 254;
-          setExtra('lv', t.landValue);
-        }
-
-        const varValid = Number.isInteger(t.variant) && t.variant >= 0 && t.variant <= 15;
-        if (!varValid) setExtra('va', t.variant);
-        const rIdx = PACKED_RESOURCE_IDX.get(t.resourceNode);
-        if (rIdx === undefined) setExtra('rn', t.resourceNode);
-        bytes[base + PACKED_RESOURCE_BYTE] = ((varValid ? t.variant : 0) & 0x0f) | (((rIdx ?? 15) & 0x0f) << PACKED_RESOURCE_SHIFT);
-
-        if (t.ownerCivId === null) {
-          bytes[base + 5] = 0;
-        } else if (Number.isInteger(t.ownerCivId) && t.ownerCivId >= 1 && t.ownerCivId <= 254) {
-          bytes[base + 5] = t.ownerCivId;
-        } else {
-          bytes[base + 5] = 255;
-          setExtra('oc', t.ownerCivId);
-        }
-
-        const sIdx = PACKED_STRUCTURE_IDX.get(t.structure);
-        if (sIdx !== undefined && sIdx <= 254) {
-          bytes[base + 6] = sIdx;
-        } else {
-          bytes[base + 6] = 255;
-          setExtra('su', t.structure);
-        }
-
-        const zIdx = PACKED_ZONE_IDX.get(t.zone);
-        if (zIdx === undefined) setExtra('zo', t.zone);
-        const zdValid = Number.isInteger(t.zoneDensity) && t.zoneDensity >= 1 && t.zoneDensity <= 3;
-        if (!zdValid) setExtra('zd', t.zoneDensity);
-        const seValid = Number.isInteger(t.structureEra) && t.structureEra >= 1 && t.structureEra <= 8;
-        if (!seValid) setExtra('se', t.structureEra);
-        bytes[base + 7] =
-          ((zIdx ?? 0) & 0x03) |
-          ((((zdValid ? t.zoneDensity - 1 : 0) & 0x03) << 2)) |
-          ((((seValid ? t.structureEra - 1 : 0) & 0x07) << 4));
-
-        const lvlValid = Number.isInteger(t.level) && t.level >= 1 && t.level <= 4;
-        if (!lvlValid) setExtra('lv2', t.level);
-        let rsCode = 0;
-        if (t.roadStyle !== undefined) {
-          const rsIdx = PACKED_ROAD_STYLE_IDX.get(t.roadStyle);
-          if (rsIdx !== undefined) {
-            rsCode = rsIdx + 1;
-          } else {
-            rsCode = 15;
-            setExtra('rsy', t.roadStyle);
-          }
-        }
-        bytes[base + 8] = (((lvlValid ? t.level - 1 : 0) & 0x03)) | ((rsCode & 0x0f) << 2);
-
-        const muUndef = t.missingUtility === undefined ? 1 : 0;
-        let muCode = 0;
-        if (t.missingUtility !== undefined) {
-          const muIdx = PACKED_MISSING_UTIL_IDX.get(t.missingUtility);
-          if (muIdx !== undefined) {
-            muCode = muIdx;
-          } else {
-            muCode = 7;
-            setExtra('mu', t.missingUtility);
-          }
-        }
-        const bp100 = t.buildProgress === 100 ? 1 : 0;
-        if (!bp100) setExtra('bp', t.buildProgress);
-        const rcUndef = t.roadCondition === undefined ? 1 : 0;
-        const rc100 = t.roadCondition === 100 ? 1 : 0;
-        if (!rcUndef && !rc100) setExtra('rc', t.roadCondition);
-        bytes[base + 10] =
-          (muCode & 0x07) |
-          (bp100 << 3) |
-          (rcUndef << 4) |
-          (rc100 << 5) |
-          (muUndef << 6);
-
-        if (t.resourceAmount !== 0) setExtra('ra', t.resourceAmount);
-        if (t.hp !== 0) setExtra('hp', t.hp);
-        if (t.maxHp !== 0) setExtra('mh', t.maxHp);
-        if (t.blessedTimer !== 0) setExtra('bt', t.blessedTimer);
-        if (t.plagueTimer !== 0) setExtra('pt', t.plagueTimer);
-        if (t.onFire !== 0) setExtra('of', t.onFire);
-        if (t.lavaAge !== 0) setExtra('la', t.lavaAge);
-        if (t.subwayTunnel) setExtra('st', 1);
-        if (t.hasSubwayStation) setExtra('ss', 1);
-        if (t.viaductHalt) setExtra('vh', 1);
-        if (t.waterPipe) setExtra('wp', 1);
-        if (t.hasRailCrossing) setExtra('rcx', 1);
-        if (t.hasOverpass) setExtra('ov', 1);
-        if (t.isTunnel) setExtra('it', 1);
-        if (t.hasBusStop) setExtra('bs', 1);
-        if (t.hasTourBusStop) setExtra('tbs', 1);
-        if (t.transferHub) setExtra('th', 1);
-        if (t.trafficLoad) setExtra('tl', t.trafficLoad);
-        if (t.pollution) setExtra('pl', t.pollution);
-        if (t.transitCoverage) setExtra('tc', t.transitCoverage);
-        if (t.wasteLoad !== undefined) setExtra('wl', t.wasteLoad);
-        if (t.landfillFill !== undefined) setExtra('lff', t.landfillFill);
-        if (t.waterContam !== undefined) setExtra('wct', t.waterContam);
-        if (t.falloutUntil !== undefined) setExtra('fou', t.falloutUntil);
-        if (t.vacantSince !== undefined) setExtra('vs', t.vacantSince);
-        if (t.skybridgeTo !== undefined) setExtra('sb', [t.skybridgeTo.x, t.skybridgeTo.y]);
-        if (t.adaptedFrom !== undefined) setExtra('ar', t.adaptedFrom);
-        if (t.crimeRisk !== undefined) setExtra('cr', t.crimeRisk);
-        if (t.parkStyle !== undefined) setExtra('pks', t.parkStyle);
-        if (t.plazaStyle !== undefined) setExtra('pls', t.plazaStyle);
-        if (t.canalStyle !== undefined) setExtra('cst', t.canalStyle);
-        if (t.casinoTheme !== undefined) setExtra('cas', t.casinoTheme);
-        if (t.customCoaster !== undefined) setExtra('cc', t.customCoaster);
-        if (t.educationAccess) setExtra('ea', t.educationAccess);
-        if (t.districtId != null) setExtra('di', t.districtId);
-        if (t.retailStock !== undefined) setExtra('rs', t.retailStock);
-        if (t.historic) setExtra('hi', 1);
-        if (t.designSeed !== undefined && t.designSeedSt !== undefined) {
-          setExtra('dsd', t.designSeed);
-          setExtra('dst', t.designSeedSt);
-        }
-        if (t.breached) setExtra('br', 1);
-        if (t.blockaded) setExtra('bl', 1);
-        if (t.stockout !== undefined) setExtra('so', t.stockout ? 1 : 0);
-        if (t.multiTileOrigin) setExtra('mto', t.multiTileOrigin);
-        if (t.multiTileSize) setExtra('mts', t.multiTileSize);
-        if (t.buildingRot !== undefined) setExtra('brt', t.buildingRot);
-        if (t.drawbridgeOpen) setExtra('do', 1);
-        if (t.roadDir !== undefined) setExtra('rd', t.roadDir);
-        if (t.diagEdges) setExtra('de', t.diagEdges);
-        if (t.curveGeom !== undefined) setExtra('cg', t.curveGeom);
-        if (t.railCurveGeom !== undefined) setExtra('rcg', t.railCurveGeom);
-        if (t.subwayCurveGeom !== undefined) setExtra('scg', t.subwayCurveGeom);
-        if (t.subwayDiagEdges) setExtra('sde', t.subwayDiagEdges);
-        if (t.subwayLevel !== undefined && t.subwayLevel > 1) setExtra('slv', t.subwayLevel);
-        if (t.subwayStationRot !== undefined) setExtra('ssr', t.subwayStationRot);
-        if (t.bridgeKind !== undefined) setExtra('bk', t.bridgeKind);
-        if (t.bridgeGroupId !== undefined) setExtra('bg', t.bridgeGroupId);
-        if (t.elevatedDeck !== undefined) setExtra('ed', t.elevatedDeck);
-        if (t.tunnelTube !== undefined) setExtra('tt', t.tunnelTube);
-        if (t.manualStopKind !== undefined) setExtra('ms', t.manualStopKind);
-        if (t.tollFee !== undefined) setExtra('tf', t.tollFee);
-        if (t.tollRevenue !== undefined) setExtra('tr', t.tollRevenue);
-        if (t.noiseLevel) setExtra('nl', t.noiseLevel);
-        if (t.parkingOccupancyPct !== undefined) setExtra('po', t.parkingOccupancyPct);
-        if (t.bottleneckDelaySec !== undefined) setExtra('bd', t.bottleneckDelaySec);
-        if (t.dirFlow !== undefined) setExtra('df', t.dirFlow);
-        if (t.hasWaterfall) setExtra('wf', 1);
-        if (t.builtYear !== undefined) setExtra('by', t.builtYear);
-        if (t.blightLevel) setExtra('blt', t.blightLevel);
-        if (t.floodTimer) setExtra('flt', t.floodTimer);
-        if (t.ruinArtifactSeed !== undefined) setExtra('ras', t.ruinArtifactSeed);
-        if (t.excavated) setExtra('exv', 1);
-        if (t.structure === 'ruins' && t.ruinKind === 'archaeological_park') {
-          setExtra('rk', 2);
-        } else if (t.structure === 'ruins' && t.ruinKind === 'collapsed') {
-          setExtra('rk', 1);
-        }
-        if (t.underCanal) setExtra('uc', 1);
-        if (t.breachedGate) setExtra('bg2', 1);
-        if (t.eventSurgeLoad) setExtra('esl', t.eventSurgeLoad);
-        if (t.sunkenHighway) setExtra('shw', 1);
-        if (t.parkCapStyle !== undefined) setExtra('pcs', t.parkCapStyle);
-        if (t.hasBikeLane) setExtra('bkl', 1);
-        if (t.cemeteryUsed !== undefined) setExtra('cu', t.cemeteryUsed);
-        if (t.cemeteryTransferring) setExtra('ctr', 1);
-        if (t.cemeteryConsecrated) setExtra('ccn', 1);
-        if (t.hasEncampment) setExtra('hmp', 1);
-
-        const hasExtra = extra !== null ? 1 : 0;
-        if (hasExtra) {
-          tileExtras.push([tileIdx, extra!]);
-        }
-
-        bytes[base + 9] =
-          (t.watered ? 1 : 0) |
-          (t.roadConnected ? 2 : 0) |
-          (t.powered ? 4 : 0) |
-          (t.fireCoverage ? 8 : 0) |
-          (t.safetyCoverage ? 16 : 0) |
-          (t.sanitationCoverage ? 32 : 0) |
-          (t.roadWithin4 ? 64 : 0) |
-          (hasExtra << 7);
-      }
-    }
-
-    return JSON.stringify({
-      version: 6,
-      schemaRevision: ERA_SCHEMA_REVISION,
-      tileEncoding: 'packed_b64_v1',
-      mapSize,
-      packedTiles: encodeBytesBase64(bytes),
-      tileExtras,
-      worldName: this.worldName,
-      climate: this.climate,
-      mapPreset: this.mapPreset,
+    return serializeWorld(this, {
       year: this.year,
       month: this.month,
-      totalTicks: this.totalTicks,
-      yearLengthTicks: this.yearLengthTicks,
-      calendarTick: this.calendarTick,
-      worldSeed: this.worldSeed,
-      paceYear: this.paceYear,
-      paceMonth: this.paceMonth,
-      paceMonthTick: this.paceMonthTick,
-      faith: this.faith,
-      maxFaith: this.maxFaith,
-      infiniteMana: this.infiniteMana,
-      dayTime: this.dayTime,
-      autoCycleDay: this.autoCycleDay,
-      chosenCivId: this.chosenCivId,
-      activeZoneDensity: this.activeZoneDensity,
-      activeRoadStyle: this.activeRoadStyle,
-      activeMusterRole: this.activeMusterRole,
-      autoZoneGridRoads: this.autoZoneGridRoads,
-      roadAutoZone: this.roadAutoZone,
-      activeBridgeKind: this.activeBridgeKind,
-      autoApproveTunnels: this.autoApproveTunnels,
-      // [feat-resource-deposits-fish-game] a shallow copy per civ, so the live civ keeps its transient rates
-      civs: this.civs.map((c) => ({ ...c, ...TRANSIENT_FISH_AND_GAME_FIELDS })),
-      units: this.units,
-      weather: this.weather,
-      tradeRoutes: this.tradeRoutes,
-      districts: this.districts,
-      transitLines: this.transitLines,
-      aerialLines: this.aerialLines,
-      activeDistrictId: this.activeDistrictId,
-      relics: this.relics,
-      invasions: this.invasions,
-      warfarePacingMode: this.warfarePacingMode,
-      crisisSettings: { ...this.crisisSettings },
-      worldTension: this.worldTension,
-      pendingScoutAlert: this.pendingScoutAlert,
-      lastScoutResolvedTick: this.lastScoutResolvedTick,
-      lastInvasionEndTick: this.lastInvasionEndTick,
-      macroCycle: cloneMacroCycle(this.macroCycle),
-      victory: this.victory,
-      borderConnections: this.borderConnections,
-      activeDilemma: this.activeDilemma,
-      pendingDilemmas: this.pendingDilemmas,
-      resolvedDilemmaIds: this.resolvedDilemmaIds,
-      // Rival-news bookkeeping (what was already announced). Plain JSON; older saves lack it and start fresh.
-      rivalNews: this.rivalNews,
-      // Paid spectacles still under way: events are not saved, so `deserialize` gives their gold back. Only the browser
-      // save carries this, not `toSnapshot`: undo/redo restore snapshots too and must not pay a refund each time.
-      spectacleRefunds: pendingSpectacleRefunds(this),
-      // Service capacity: saves carrying the marker are on the capacity rules (or mid phase-in, from that tick).
-      serviceCapacityRules: 1,
-      serviceCapacityPhaseInStartTick: this.serviceCapacityPhaseInStartTick,
-      pendingPetition: this.pendingPetition,
-      pendingPeaceOffer: this.pendingPeaceOffer,
-      activeScenario: this.activeScenario,
-      activeRegionalBid: this.activeRegionalBid,
-      activeDisaster: this.activeDisaster,
-      lastDisasterEndTick: this.lastDisasterEndTick,
-      activeRegionalMegaproject: this.activeRegionalMegaproject,
-      completedRegionalMegaprojects: this.completedRegionalMegaprojects,
-      activeCivicSpectacle: this.activeCivicSpectacle,
-      completedCivicSpectacles: this.completedCivicSpectacles,
-      draftPlan: this.draftPlan,
-      deityAspect: this.deityAspect,
-      festivalTimer: this.festivalTimer,
-      festivalCooldown: this.festivalCooldown,
-      history: this.history,
-      yearLedger: this.yearLedger,
-      yearEvents: this.yearEvents,
-      timelapseFrames: this.timelapseFrames,
-      seaLevelCm: this.seaLevelCm,
-      climatePace: CLIMATE_PACE_VERSION,
     });
-  }
-
-  private static decodePackedTiles(raw: PackedSnapshotPayload): Tile[][] {
-    const mapSize = raw.mapSize;
-    if (typeof mapSize !== 'number' || !Number.isInteger(mapSize) || mapSize < 32 || mapSize > LEGACY_MAX_MAP_SIZE) {
-      throw new Error('Invalid IsoPantheon world snapshot');
-    }
-    const bytes = decodeBase64Bytes(raw.packedTiles ?? '');
-    if (bytes.length !== mapSize * mapSize * PACKED_TILE_BYTES) {
-      throw new Error('Invalid IsoPantheon packed tile buffer');
-    }
-    const extraMap = new Map<number, Record<string, unknown>>();
-    if (Array.isArray(raw.tileExtras)) {
-      for (const pair of raw.tileExtras) {
-        if (Array.isArray(pair) && pair.length >= 2 && typeof pair[0] === 'number' && pair[1]) {
-          extraMap.set(pair[0], pair[1]);
-        }
-      }
-    }
-
-    const tiles: Tile[][] = new Array(mapSize);
-    for (let y = 0; y < mapSize; y++) {
-      const row: Tile[] = new Array(mapSize);
-      for (let x = 0; x < mapSize; x++) {
-        const tileIdx = y * mapSize + x;
-        const base = tileIdx * PACKED_TILE_BYTES;
-        const b0 = bytes[base];
-        const b1 = bytes[base + 1];
-        const b2 = bytes[base + 2];
-        const b3 = bytes[base + 3];
-        const b4 = bytes[base + PACKED_RESOURCE_BYTE];
-        const b5 = bytes[base + 5];
-        const b6 = bytes[base + 6];
-        const b7 = bytes[base + 7];
-        const b8 = bytes[base + 8];
-        const b9 = bytes[base + 9];
-        const b10 = bytes[base + 10];
-        const ex = (b9 & 128) !== 0 ? extraMap.get(tileIdx) : undefined;
-
-        const rsCode = (b8 >> 2) & 0x0f;
-        const muCode = b10 & 0x07;
-        const muUndef = (b10 & 64) !== 0;
-
-        const t: Tile = {
-          x,
-          y,
-          terrain: (ex?.tn as TerrainType) ?? PACKED_TERRAINS[b0 & 0x0f] ?? 'grass',
-          elevation: (ex?.el as ElevationLevel) ?? (((b0 >> 4) & 0x07) as ElevationLevel),
-          moisture: b1 === 255 ? ((ex?.mo as number) ?? 0) : b1,
-          fertility: b2 === 255 ? ((ex?.fe as number) ?? 0) : b2,
-          resourceNode: (ex?.rn as ResourceNode) ?? PACKED_RESOURCES[(b4 >> PACKED_RESOURCE_SHIFT) & 0x0f] ?? 'none',
-          // A stored stock that is present but unreadable (JSON turns a NaN into null) stays visible here, so the
-          // restore can tell it from a stock of 0 (an absent key) when it cleans a fish shoal.
-          resourceAmount: ex?.ra === undefined ? 0 : (ex.ra as number),
-          ownerCivId: b5 === 0 ? null : b5 === 255 ? ((ex?.oc as number | null) ?? null) : b5,
-          zone: (ex?.zo as ZoneCategory) ?? PACKED_ZONES[b7 & 0x03] ?? 'none',
-          zoneDensity: (ex?.zd as 1 | 2 | 3) ?? ((((b7 >> 2) & 0x03) + 1) as 1 | 2 | 3),
-          structure: (ex?.su as StructureType) ?? (b6 === 255 ? 'none' : (PACKED_STRUCTURES[b6] ?? 'none')),
-          structureEra: (ex?.se as EraId) ?? ((((b7 >> 4) & 0x07) + 1) as EraId),
-          level: (ex?.lv2 as 1 | 2 | 3 | 4) ?? (((b8 & 0x03) + 1) as 1 | 2 | 3 | 4),
-          hp: (ex?.hp as number) ?? 0,
-          maxHp: (ex?.mh as number) ?? 0,
-          buildProgress: (b10 & 8) !== 0 ? 100 : ((ex?.bp as number) ?? 0),
-          blessedTimer: (ex?.bt as number) ?? 0,
-          plagueTimer: (ex?.pt as number) ?? 0,
-          onFire: (ex?.of as number) ?? 0,
-          lavaAge: (ex?.la as number) ?? 0,
-          variant: ex && 'va' in ex ? (ex.va as number) : b4 & 0x0f,
-          watered: (b9 & 1) !== 0,
-          roadConnected: (b9 & 2) !== 0,
-          powered: (b9 & 4) !== 0,
-          fireCoverage: (b9 & 8) !== 0,
-          safetyCoverage: (b9 & 16) !== 0,
-          sanitationCoverage: (b9 & 32) !== 0,
-          roadWithin4: (b9 & 64) !== 0,
-        };
-
-        if (b3 !== 255) {
-          t.landValue = b3 === 254 ? (ex?.lv as number | undefined) : b3;
-        }
-        if (rsCode !== 0) {
-          t.roadStyle = rsCode === 15 ? (ex?.rsy as RoadStyle | undefined) : PACKED_ROAD_STYLES[rsCode - 1];
-        }
-        if (!muUndef) {
-          t.missingUtility = muCode === 7 ? (ex?.mu as UtilityShortage | undefined) : PACKED_MISSING_UTILS[muCode];
-        }
-        if ((b10 & 32) !== 0) {
-          t.roadCondition = 100;
-        } else if ((b10 & 16) === 0 && ex && 'rc' in ex) {
-          t.roadCondition = ex.rc as number;
-        }
-
-        if (ex) {
-          if (ex.st) t.subwayTunnel = true;
-          if (ex.ss) t.hasSubwayStation = true;
-          if (ex.vh) t.viaductHalt = true;
-          if (ex.wp) t.waterPipe = true;
-          if (ex.rcx) t.hasRailCrossing = true;
-          if (ex.ov) t.hasOverpass = true;
-          if (ex.it) t.isTunnel = true;
-          if (ex.bs) t.hasBusStop = true;
-          if (ex.tbs) t.hasTourBusStop = true;
-          if (ex.th) t.transferHub = true;
-          if (ex.tl !== undefined) t.trafficLoad = ex.tl as number;
-          if (ex.pl !== undefined) t.pollution = ex.pl as number;
-          if (ex.tc !== undefined) t.transitCoverage = ex.tc as number;
-          if (ex.wl !== undefined) t.wasteLoad = ex.wl as number;
-          if (ex.lff !== undefined) t.landfillFill = ex.lff as number;
-          if (ex.wct !== undefined) t.waterContam = ex.wct as number;
-          if (ex.fou !== undefined) t.falloutUntil = ex.fou as number;
-          if (ex.vs !== undefined) t.vacantSince = ex.vs as number;
-          if (Array.isArray(ex.sb) && typeof ex.sb[0] === 'number' && typeof ex.sb[1] === 'number') {
-            t.skybridgeTo = { x: ex.sb[0], y: ex.sb[1] };
-          }
-          if (typeof ex.ar === 'string' && ex.ar in STRUCTURE_DEFS) t.adaptedFrom = ex.ar as StructureType;
-          if (ex.cr !== undefined) t.crimeRisk = ex.cr as number;
-          if (typeof ex.pks === 'string' && ex.pks in PARK_STYLE_DEFS) t.parkStyle = ex.pks as ParkStyle;
-          if (typeof ex.pls === 'string' && ex.pls in PLAZA_STYLE_DEFS) t.plazaStyle = ex.pls as PlazaStyle;
-          if (ex.cst === 'venetian' || ex.cst === 'dutch' || ex.cst === 'modern') t.canalStyle = ex.cst as CanalStyle;
-          // the Mirage design was replaced by Resorts World (the Mirage closed in 2024): old saves keep their slot
-          const savedCas = ex.cas === 'volcano' ? 'resorts_world' : ex.cas;
-          if (typeof savedCas === 'string' && (CASINO_THEMES as readonly string[]).includes(savedCas)) t.casinoTheme = savedCas as CasinoTheme;
-          if (ex.cc && typeof ex.cc === 'object') {
-            t.customCoaster = normalizeCustomCoasterDesign(ex.cc as Partial<CustomCoasterDesign>);
-          }
-          if (ex.ea !== undefined) t.educationAccess = ex.ea as number;
-          if (ex.di !== undefined) t.districtId = ex.di as number;
-          if (ex.rs !== undefined) t.retailStock = ex.rs as number;
-          if (ex.hi) t.historic = true;
-          if (isValidDesignSeed(ex.dsd) && typeof ex.dst === 'string' && ex.dst in STRUCTURE_DEFS) {
-            t.designSeed = ex.dsd;
-            t.designSeedSt = ex.dst as StructureType;
-          }
-          if (ex.br) t.breached = true;
-          if (ex.bl) t.blockaded = true;
-          if (ex.so !== undefined) t.stockout = Boolean(ex.so);
-          if (ex.mto) t.multiTileOrigin = ex.mto as Coord;
-          if (ex.mts) t.multiTileSize = ex.mts as { w: number; h: number };
-          if (ex.brt === 0 || ex.brt === 1 || ex.brt === 2 || ex.brt === 3) t.buildingRot = ex.brt;
-          if (ex.do) t.drawbridgeOpen = true;
-          if (ex.rd !== undefined) t.roadDir = ex.rd as CardinalDir8;
-          if (ex.de !== undefined) t.diagEdges = ex.de as number;
-          if (ex.cg && typeof ex.cg === 'object') t.curveGeom = cloneCurveTileGeom(ex.cg as CurveTileGeom);
-          if (ex.rcg && typeof ex.rcg === 'object') t.railCurveGeom = cloneCurveTileGeom(ex.rcg as CurveTileGeom);
-          if (ex.scg && typeof ex.scg === 'object') t.subwayCurveGeom = cloneCurveTileGeom(ex.scg as CurveTileGeom);
-          if (ex.sde !== undefined) t.subwayDiagEdges = ex.sde as number;
-          if (ex.slv === 1 || ex.slv === 2 || ex.slv === 3 || ex.slv === 4) t.subwayLevel = ex.slv;
-          if (ex.ssr === 0 || ex.ssr === 1 || ex.ssr === 2 || ex.ssr === 3) t.subwayStationRot = ex.ssr;
-          if (ex.bk !== undefined) t.bridgeKind = ex.bk as BridgeKind;
-          if (ex.bg !== undefined) t.bridgeGroupId = ex.bg as number;
-          if (ex.ed !== undefined) t.elevatedDeck = ex.ed as Tile['elevatedDeck'];
-          if (ex.tt !== undefined) t.tunnelTube = ex.tt as Tile['tunnelTube'];
-          if (ex.ms !== undefined) t.manualStopKind = ex.ms as 'bus' | 'tram' | 'tour_bus';
-          if (ex.tf !== undefined) t.tollFee = ex.tf as 1 | 2 | 4;
-          if (ex.tr !== undefined) t.tollRevenue = ex.tr as number;
-          if (ex.nl !== undefined) t.noiseLevel = ex.nl as number;
-          if (ex.po !== undefined) t.parkingOccupancyPct = ex.po as number;
-          if (ex.bd !== undefined) t.bottleneckDelaySec = ex.bd as number;
-          if (ex.df !== undefined) t.dirFlow = ex.df as [number, number, number, number];
-          if (ex.wf) t.hasWaterfall = true;
-          if (ex.by !== undefined) t.builtYear = ex.by as number;
-          if (ex.blt !== undefined) t.blightLevel = ex.blt as number;
-          if (ex.flt !== undefined) t.floodTimer = ex.flt as number;
-          if (ex.ras !== undefined) t.ruinArtifactSeed = ex.ras as number;
-          if (ex.exv) t.excavated = true;
-          if (ex.rk === 2) {
-            t.ruinKind = 'archaeological_park';
-          } else if (ex.rk) {
-            t.ruinKind = 'collapsed';
-          }
-          if (ex.uc) t.underCanal = true;
-          if (ex.bg2) t.breachedGate = true;
-          if (ex.esl !== undefined) t.eventSurgeLoad = ex.esl as number;
-          if (ex.shw) t.sunkenHighway = true;
-          if (typeof ex.pcs === 'string' && ex.pcs in PARK_CAP_STYLE_DEFS) t.parkCapStyle = ex.pcs as ParkCapStyle;
-          if (ex.bkl) t.hasBikeLane = true;
-          if (ex.cu !== undefined) t.cemeteryUsed = Number(ex.cu) || 0;
-          if (ex.ctr) t.cemeteryTransferring = true;
-          if (ex.ccn) t.cemeteryConsecrated = true;
-          if (ex.hmp) t.hasEncampment = true;
-        }
-
-        row[x] = t;
-      }
-      tiles[y] = row;
-    }
-    return tiles;
-  }
-
-  private static expandLegacySnapshot(snap: WorldSnapshot): { snap: WorldSnapshot; expandedFrom: number | null } {
-    const oldSize = snap.tiles.length;
-    if (oldSize === MAP_SIZE) {
-      return { snap, expandedFrom: null };
-    }
-    if (oldSize < 32 || oldSize > LEGACY_MAX_MAP_SIZE || !Array.isArray(snap.tiles[0]) || snap.tiles[0].length !== oldSize) {
-      throw new Error('Invalid IsoPantheon world snapshot');
-    }
-
-    // Negative when the save is larger than the current map (e.g. 288² saves on the 256² map):
-    // the save is centre-cropped, dropping the outer wilderness ring.
-    const offset = Math.floor((MAP_SIZE - oldSize) / 2);
-    const inMap = (x: number, y: number) => x >= 0 && y >= 0 && x < MAP_SIZE && y < MAP_SIZE;
-    let derivedSeed = 2026;
-    for (let i = 0; i < (snap.worldName ?? '').length; i++) {
-      derivedSeed = (derivedSeed * 31 + snap.worldName.charCodeAt(i)) | 0;
-    }
-    const backdrop = createWorldMap('archipelago_realms', Math.abs(derivedSeed) || 2026).tiles;
-
-    // Smooth coastal seam ring (1-2 tiles around embedded region) when legacy outer edge was water
-    for (let y = Math.max(0, offset - 2); y < Math.min(MAP_SIZE, offset + oldSize + 2); y++) {
-      for (let x = Math.max(0, offset - 2); x < Math.min(MAP_SIZE, offset + oldSize + 2); x++) {
-        if (x >= offset && x < offset + oldSize && y >= offset && y < offset + oldSize) continue;
-        const nearOx = Math.max(0, Math.min(oldSize - 1, x - offset));
-        const nearOy = Math.max(0, Math.min(oldSize - 1, y - offset));
-        const edgeTile = snap.tiles[nearOy]?.[nearOx];
-        if (edgeTile && edgeTile.elevation === 0 && backdrop[y][x].elevation >= 2) {
-          backdrop[y][x].elevation = 1;
-          backdrop[y][x].terrain = 'sand';
-          backdrop[y][x].resourceNode = 'none';
-          backdrop[y][x].resourceAmount = 0;
-        }
-      }
-    }
-
-    for (let oy = 0; oy < oldSize; oy++) {
-      for (let ox = 0; ox < oldSize; ox++) {
-        const src = snap.tiles[oy][ox];
-        const nx = ox + offset;
-        const ny = oy + offset;
-        if (!inMap(nx, ny)) continue;
-        const mo = src.multiTileOrigin
-          ? { x: src.multiTileOrigin.x + offset, y: src.multiTileOrigin.y + offset }
-          : null;
-        backdrop[ny][nx] = {
-          ...src,
-          x: nx,
-          y: ny,
-          multiTileOrigin: mo && inMap(mo.x, mo.y) ? mo : null,
-        };
-      }
-    }
-
-    const shiftOptInMap = <T extends Coord>(pt: T | undefined): T | undefined => {
-      if (!pt) return undefined;
-      const nx = pt.x + offset;
-      const ny = pt.y + offset;
-      return inMap(nx, ny) ? { ...pt, x: nx, y: ny } : undefined;
-    };
-
-    for (let ny = 0; ny < MAP_SIZE; ny++) {
-      for (let nx = 0; nx < MAP_SIZE; nx++) {
-        const bt = backdrop[ny][nx];
-        if (bt.skybridgeTo) {
-          const sx = bt.skybridgeTo.x + offset;
-          const sy = bt.skybridgeTo.y + offset;
-          bt.skybridgeTo = inMap(sx, sy) ? { x: sx, y: sy } : undefined;
-        }
-      }
-    }
-
-    const shiftCoord = (c: Coord): Coord => ({
-      x: Math.max(0, Math.min(MAP_SIZE - 1, c.x + offset)),
-      y: Math.max(0, Math.min(MAP_SIZE - 1, c.y + offset)),
-    });
-
-    const migrated: WorldSnapshot = {
-      ...snap,
-      borderConnections: [],
-      tiles: backdrop,
-      civs: (snap.civs ?? []).map((c) => ({
-        ...c,
-        capital: c.capital ? shiftCoord(c.capital) : null,
-        cities: Array.isArray(c.cities) ? c.cities.map(shiftCoord) : c.capital ? [shiftCoord(c.capital)] : [],
-        rallyPoint: c.rallyPoint ? shiftCoord(c.rallyPoint) : null,
-        archaeology: c.archaeology
-          ? {
-              ...c.archaeology,
-              artifacts: Array.isArray(c.archaeology.artifacts)
-                ? c.archaeology.artifacts.map((a) => ({
-                    ...a,
-                    originTile: shiftOptInMap(a.originTile),
-                    slottedAt: shiftOptInMap(a.slottedAt),
-                  }))
-                : [],
-              slots: Array.isArray(c.archaeology.slots)
-                ? c.archaeology.slots
-                    .filter((s) => inMap(s.x + offset, s.y + offset))
-                    .map((s) => ({ ...s, x: s.x + offset, y: s.y + offset }))
-                : [],
-            }
-          : undefined,
-        tourism: c.tourism
-          ? {
-              ...c.tourism,
-              activeEventSurges: Array.isArray(c.tourism.activeEventSurges)
-                ? c.tourism.activeEventSurges
-                    .filter((v) => inMap(v.x + offset, v.y + offset))
-                    .map((v) => ({ ...v, x: v.x + offset, y: v.y + offset }))
-                : [],
-            }
-          : undefined,
-      })),
-      units: (snap.units ?? []).filter((u) => inMap(u.x + offset, u.y + offset)).map((u) => ({
-        ...u,
-        x: u.x + offset,
-        y: u.y + offset,
-        tx: u.tx + offset,
-        ty: u.ty + offset,
-        homeX: u.homeX + offset,
-        homeY: u.homeY + offset,
-        orderX: typeof u.orderX === 'number' ? u.orderX + offset : undefined,
-        orderY: typeof u.orderY === 'number' ? u.orderY + offset : undefined,
-      })),
-      weather: (snap.weather ?? []).filter((w) => inMap(w.x + offset, w.y + offset)).map((w) => ({
-        ...w,
-        x: w.x + offset,
-        y: w.y + offset,
-      })),
-      invasions: Array.isArray(snap.invasions)
-        ? snap.invasions.map((inv) => ({
-            ...inv,
-            spawnX: Math.max(0, Math.min(MAP_SIZE - 1, inv.spawnX + offset)),
-            spawnY: Math.max(0, Math.min(MAP_SIZE - 1, inv.spawnY + offset)),
-          }))
-        : [],
-      transitLines: Array.isArray(snap.transitLines)
-        ? snap.transitLines.map((tl) => ({
-            ...tl,
-            from: shiftCoord(tl.from),
-            to: shiftCoord(tl.to),
-            path: tl.path ? tl.path.map(shiftCoord) : undefined,
-            stops: tl.stops ? tl.stops.map(shiftCoord) : undefined,
-          }))
-        : [],
-      aerialLines: Array.isArray(snap.aerialLines)
-        ? snap.aerialLines.map((al) => ({
-            ...al,
-            from: shiftCoord(al.from),
-            to: shiftCoord(al.to),
-            pylons: Array.isArray(al.pylons) ? al.pylons.map(shiftCoord) : [],
-          }))
-        : [],
-      ...(snap.activeDisaster
-        ? {
-            activeDisaster: {
-              ...snap.activeDisaster,
-              center: shiftCoord(snap.activeDisaster.center),
-            },
-          }
-        : {}),
-      ...(snap.draftPlan && Array.isArray(snap.draftPlan.items)
-        ? {
-            draftPlan: {
-              ...snap.draftPlan,
-              items: snap.draftPlan.items.map((it) => ({
-                ...it,
-                tiles: Array.isArray(it.tiles) ? it.tiles.filter((c) => inMap(c.x + offset, c.y + offset)).map(shiftCoord) : [],
-                ...(it.stamp ? { stamp: { ...it.stamp, origin: shiftCoord(it.stamp.origin) } } : {}),
-                ...(it.corridorPlan
-                  ? {
-                      corridorPlan: {
-                        ...it.corridorPlan,
-                        coords: (it.corridorPlan.coords ?? []).map(shiftCoord),
-                        bridgeSpans: (it.corridorPlan.bridgeSpans ?? []).map((b) => ({
-                          ...b,
-                          coords: (b.coords ?? []).map(shiftCoord),
-                        })),
-                        tunnelBores: (it.corridorPlan.tunnelBores ?? []).map((tb) => ({
-                          ...tb,
-                          entry: shiftCoord(tb.entry),
-                          exit: shiftCoord(tb.exit),
-                          interior: (tb.interior ?? []).map(shiftCoord),
-                        })),
-                        slopeTiles: (it.corridorPlan.slopeTiles ?? []).map(shiftCoord),
-                        ...(it.corridorPlan.snapTarget ? { snapTarget: shiftCoord(it.corridorPlan.snapTarget) } : {}),
-                        ...(it.corridorPlan.curve
-                          ? {
-                              curve: {
-                                start: shiftCoord(it.corridorPlan.curve.start),
-                                control: shiftCoord(it.corridorPlan.curve.control),
-                                end: shiftCoord(it.corridorPlan.curve.end),
-                              },
-                            }
-                          : {}),
-                      },
-                    }
-                  : {}),
-              })),
-            },
-          }
-        : {}),
-    };
-    return { snap: migrated, expandedFrom: oldSize };
   }
 
   public static deserialize(json: string): WorldState {
-    const parsed = JSON.parse(json) as PackedSnapshotPayload;
-    if (!parsed) {
-      throw new Error('Invalid IsoPantheon world snapshot');
-    }
-    let rawSnap: WorldSnapshot;
-    if (Array.isArray(parsed.tiles)) {
-      rawSnap = parsed as WorldSnapshot;
-    } else if (parsed.tileEncoding === 'packed_b64_v1' && typeof parsed.packedTiles === 'string') {
-      const tiles = WorldState.decodePackedTiles(parsed);
-      rawSnap = {
-        ...(parsed as Omit<PackedSnapshotPayload, 'tiles'>),
-        tiles,
-      } as WorldSnapshot;
-    } else {
-      throw new Error('Invalid IsoPantheon world snapshot');
-    }
-    const { snap, expandedFrom } = WorldState.expandLegacySnapshot(rawSnap);
-    const needsWave4Hydration =
-      Array.isArray(snap.civs) &&
-      snap.civs.some(
-        (c) => c.isAlive && (!c.workforce || !c.demographics || !c.migration || !c.tourism)
-      );
-    const totalTiles = MAP_SIZE * MAP_SIZE;
-    const savedRoadCondition = new Float32Array(totalTiles);
-    const savedRetailStock = !needsWave4Hydration ? new Float32Array(totalTiles) : null;
-    for (let y = 0; y < snap.tiles.length; y++) {
-      const row = snap.tiles[y];
-      const base = y * MAP_SIZE;
-      for (let x = 0; x < row.length; x++) {
-        const t = row[x];
-        savedRoadCondition[base + x] = typeof t.roadCondition === 'number' ? t.roadCondition : Number.NaN;
-        if (savedRetailStock) {
-          savedRetailStock[base + x] = typeof t.retailStock === 'number' ? t.retailStock : Number.NaN;
-        }
+    return deserializeWorld(
+      json,
+      (preset, seed) => new WorldState(preset, seed, true),
+      (world) => {
+        world.deferredResults = [];
       }
-    }
-    const world = new WorldState('archipelago_realms', 1, true);
-    world.restoreFromSnapshot(snap, true);
-    const savedCivState = !needsWave4Hydration
-      ? world.civs.map((c) => ({
-          id: c.id,
-          educationLevel: c.educationLevel,
-          workforce: cloneWorkforceTiers(c.workforce),
-          demographics: cloneDemographicsReport(c.demographics),
-          migration: cloneMigrationReport(c.migration),
-          tourism: cloneTourismReport(c.tourism),
-          archaeology: cloneCurationState(c.archaeology),
-        }))
-      : null;
-    cleanupRedundantRoadBlobs(world, 250);
-    let evalReports = evaluateCitySystems(world);
-    let linked = 0;
-    for (const civ of world.civs) {
-      if (!civ.isAlive || civ.autoBuild === false) continue;
-      const rem = 40 - linked;
-      if (rem <= 0) break;
-      linked += linkDisconnectedRoadIslands(world, civ.id, rem);
-    }
-    if (linked > 0) {
-      evalReports = evaluateCitySystems(world, { reuseBorders: true });
-    }
-    world.recalculatePopAndCap();
-    if (savedCivState) {
-      for (const saved of savedCivState) {
-        const civ = world.getCiv(saved.id);
-        if (!civ) continue;
-        civ.educationLevel = saved.educationLevel;
-        civ.workforce = saved.workforce;
-        civ.demographics = saved.demographics;
-        civ.migration = saved.migration;
-        civ.tourism = saved.tourism;
-        civ.archaeology = saved.archaeology;
-        syncCivCohortsToPopulation(civ);
-        const rep = evalReports.get(civ.id);
-        if (rep) {
-          rep.educationLevel = civ.educationLevel;
-          rep.workforceTiers = civ.workforce;
-          rep.workforce = getCivActiveWorkforce(civ);
-          rep.demographics = civ.demographics;
-          rep.migration = civ.migration;
-          rep.tourism = civ.tourism;
-          rep.archaeology = civ.archaeology;
-        }
-      }
-    }
-    for (let y = 0; y < world.tiles.length; y++) {
-      const row = world.tiles[y];
-      const snapRow = snap.tiles[y];
-      const base = y * MAP_SIZE;
-      for (let x = 0; x < row.length; x++) {
-        if (savedRetailStock) {
-          const rs = savedRetailStock[base + x];
-          row[x].retailStock = Number.isNaN(rs) ? undefined : rs;
-        }
-        const rc = savedRoadCondition[base + x];
-        if (!Number.isNaN(rc)) {
-          row[x].roadCondition = rc;
-        } else if (snapRow?.[x]?.structure === row[x].structure) {
-          row[x].roadCondition =
-            row[x].structure === 'road' || isBridgeStructure(row[x].structure) ? 100 : undefined;
-        }
-      }
-    }
-    world.rebuildTradeRoutes();
-    world.citizenFeed = generateCitizenFeed(world);
-    world.chronicle = [];
-    world.deferredResults = [];
-    if (expandedFrom !== null) {
-      world.addChronicle(
-        expandedFrom > MAP_SIZE
-          ? `Fitted "${world.worldName}" from ${expandedFrom}×${expandedFrom} onto the ${MAP_SIZE}×${MAP_SIZE} map.`
-          : `Expanded "${world.worldName}" from ${expandedFrom}×${expandedFrom} onto a vast ${MAP_SIZE}×${MAP_SIZE} frontier!`,
-        'good'
-      );
-    } else {
-      world.addChronicle(`Restored "${world.worldName}" (Year ${world.paceYear}).`, 'good');
-    }
-    // Last, so the refund lines follow the "Restored" line instead of being cleared with the old chronicle.
-    applySpectacleRefunds(world, snap.spectacleRefunds);
-    return world;
+    );
   }
 }

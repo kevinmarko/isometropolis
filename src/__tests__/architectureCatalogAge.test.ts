@@ -20,7 +20,7 @@ function looksByAge(): Map<number, Set<number>> {
   return out;
 }
 
-/** The catalog exactly as it is drawn, read back as label -> "Age N+" number. */
+/** The catalog exactly as it is drawn, read back as label -> the age in "Age II+", as a number. */
 function renderedAges(): Map<string, number> {
   const parts: Record<string, { innerHTML: string; value: string }> = {
     '#ac-grid': { innerHTML: '', value: '' },
@@ -48,8 +48,8 @@ function renderedAges(): Map<string, number> {
   const ages = new Map<string, number>();
   for (const card of parts['#ac-grid'].innerHTML.split('</li>')) {
     const label = /<strong>(?:🔒 )?(.*?)<\/strong>/.exec(card)?.[1];
-    const age = /<em>[^<]* · Age (\d)\+/.exec(card)?.[1];
-    if (label && age) ages.set(unescape(label), Number(age));
+    const age = /<em>[^<]* · Age (I{1,3})\+/.exec(card)?.[1];
+    if (label && age) ages.set(unescape(label), age.length);
   }
   return ages;
 }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { drawAt } from './helpers/catalogDraw.ts';
 import { WorldState } from '../sim/engine.ts';
 import { getStructureDensityTier, getStructureZoneCategory } from '../sim/constants.ts';
 import { isStage2LogisticsBuffer, isStage2TrueProcessor, isStage3Commercial } from '../sim/supplyChain.ts';
@@ -10,7 +11,6 @@ import { BUILDING_BUILDERS, pickVariant } from '../render3d/buildings/registry.t
 import { BUSINESS_BUILDERS } from '../render3d/buildings/businesses.ts';
 import {
   COMMERCIAL_INDUSTRIAL_VARIANTS,
-  pickCommercialIndustrialVariant,
 } from '../render3d/buildings/commercialIndustrialVariants.ts';
 import { WORLD_STYLE_BUILDERS, pickExplicitWorldStyleVariant, describeExplicitWorldStyleBuilding } from '../render3d/buildings/worldStyles.ts';
 import { REAL_WORLD_DESIGNS } from '../render3d/buildings/realWorld/index.ts';
@@ -222,27 +222,14 @@ describe('Commercial & Industrial Parks, New Companies/Factories/Warehouses & Sp
       COMMERCIAL_INDUSTRIAL_VARIANTS.length;
     expect(coreCatalog).toBeGreaterThan(500);
 
-    // Every single commercial/industrial variant is reachable through pickCommercialIndustrialVariant
+    // Every single commercial/industrial variant is reachable through the catalog draw.
     // The pools grew past 100 looks per structure (700-design catalog), so scan a window wide enough for each to appear.
-    const tiles = mkGrid(96);
     for (const entry of COMMERCIAL_INDUSTRIAL_VARIANTS) {
       const st = entry.structures[0];
       let seen = false;
       for (let ty = 0; ty < 96 && !seen; ty++) {
         for (let tx = 0; tx < 96 && !seen; tx++) {
-          const lot = {
-            t: tiles[ty][tx],
-            st,
-            tx,
-            ty,
-            w: 1,
-            h: 1,
-            era: Math.max(4, entry.minEra),
-            level: 2,
-            theme: 'auto_era' as DistrictArchTheme,
-            r: (s: number) => hash01(tx, ty, s),
-          } as unknown as Lot;
-          if (pickCommercialIndustrialVariant(st, lot, 'mixed') === entry.fn) seen = true;
+          if (drawAt(st, tx, ty, Math.max(4, entry.minEra))?.fn === entry.fn) seen = true;
         }
       }
       expect(seen, `${entry.name} reachable`).toBe(true);

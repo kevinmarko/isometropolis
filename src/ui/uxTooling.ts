@@ -16,6 +16,7 @@ import type { DataOverlayFlags, UxOverlayId } from '../render3d/overlays3d.ts';
 import { transitLegendColor } from '../render3d/transitOverlay3d.ts';
 import type { TourStep } from './tour.ts';
 import { syncTourMenus, type TourMenuLike } from './tourMenus.ts';
+import { DEMOLISH_TITLE, type InspectAction, type InspectActionKind } from './inspectActions.ts';
 
 export const DAY_SPEED_KEY = 'isometropolis_day_speed_v1';
 export const DAY_SPEEDS = [0.25, 0.5, 1, 2, 4, 8] as const;
@@ -35,6 +36,9 @@ export const UX_CSS = `
 .ux-card .ux-close{position:absolute;top:4px;right:6px;background:none;border:0;color:var(--text-muted);cursor:pointer;font-size:14px}
 .ux-card dl{display:grid;grid-template-columns:auto 1fr;gap:1px 8px;margin:0}
 .ux-card dt{color:var(--text-muted)}.ux-card dd{margin:0;text-align:right}
+.ux-card .ux-actions{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+.ux-card .ux-actions button{flex:1 1 auto;padding:3px 6px;font-size:11px}
+.ux-card .ux-actions button[aria-pressed=true]{border-color:var(--accent)}
 .ux-tour{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);z-index:40;width:min(420px,calc(100% - 24px));padding:12px 14px;border-radius:12px;background:rgba(11,18,34,.96);border:1px solid var(--border-accent);box-shadow:0 12px 36px rgba(0,0,0,.55);color:var(--text-main);font-size:13px;line-height:1.45}
 .ux-tour h3{margin:0 0 4px;font-size:15px;color:var(--gold)}
 .ux-tour p{margin:0 0 10px}
@@ -82,6 +86,8 @@ export interface UxDeps {
   /** The tour is about to highlight this element: bring forward whatever tab or pane hides it. */
   onRevealAnchor?(el: Element): void;
   onLotDesign?(action: 'reroll' | 'pick' | 'reset', x: number, y: number): void;
+  /** A quick action on the building card, for the building whose corner is (x, y). */
+  onCardAction?(action: InspectActionKind | 'route-query', x: number, y: number): void;
 }
 
 export interface BuildingCardInfo {
@@ -91,6 +97,10 @@ export interface BuildingCardInfo {
   architectureLabel?: string | null;
   canRedesign?: boolean;
   pinned?: boolean;
+  /** The Inspector's Fix / Upgrade / Demolish for this building (`cardActionsFor`). */
+  actions?: InspectAction[];
+  canRouteQuery?: boolean;
+  routeQueryOn?: boolean;
 }
 
 const esc = (s: unknown): string =>
@@ -300,6 +310,13 @@ export class UxHud {
         this.deps.onCardClose();
         return;
       }
+      const action = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-ux-action]');
+      if (action) {
+        const ax = Number(action.dataset.x);
+        const ay = Number(action.dataset.y);
+        if (Number.isFinite(ax) && Number.isFinite(ay)) this.deps.onCardAction?.(action.dataset.uxAction as InspectActionKind | 'route-query', ax, ay);
+        return;
+      }
       const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-ux-design]');
       if (btn && this.deps.onLotDesign) {
         const act = btn.dataset.uxDesign as 'reroll' | 'pick' | 'reset';
@@ -400,10 +417,19 @@ export class UxHud {
           ${info.pinned ? `<button type="button" class="secondary-btn" style="padding:3px 6px;font-size:11px" data-ux-design="reset" data-x="${info.x}" data-y="${info.y}" title="Restore original look">↺</button>` : ''}
         </div>`
       : '';
+    const actionButton = (action: string, label: string, extra = ''): string =>
+      `<button type="button" class="secondary-btn" data-ux-action="${action}" data-x="${info.x}" data-y="${info.y}"${extra}>${esc(label)}</button>`;
+    const actions = (info.actions ?? []).map((a) => actionButton(a.kind, a.label, a.kind === 'demolish' ? ` title="${esc(DEMOLISH_TITLE)}"` : ''));
+    if (info.canRouteQuery) {
+      actions.push(
+        actionButton('route-query', '🧭 Route Query', ` aria-pressed="${Boolean(info.routeQueryOn)}" title="Show where this building's trips go (/)"`)
+      );
+    }
+    const actionBar = actions.length ? `<div class="ux-actions" role="group" aria-label="Quick actions">${actions.join('')}</div>` : '';
     this.card.innerHTML = `<button type="button" class="ux-close" aria-label="Close building card">✕</button>
       <h3>${esc(def?.label ?? info.tile.structure)}</h3>
       <div style="color:var(--text-muted);margin-bottom:4px">Lot (${info.x}, ${info.y})</div>
-      <dl>${rows}</dl>${designBar}`;
+      <dl>${rows}</dl>${actionBar}${designBar}`;
     this.card.hidden = false;
   }
 

@@ -247,6 +247,44 @@ export function miracleFaithCost(
   return Math.max(1, Math.round(base * bonus.faithCostMult));
 }
 
+/** World ticks Solar Inspiration needs before it can be cast again. No other miracle has a wait. */
+export const SOLAR_INSPIRATION_COOLDOWN_TICKS = 8;
+
+export function miracleCooldownTicks(tool: ToolId): number {
+  return tool === 'sun_inspire' ? SOLAR_INSPIRATION_COOLDOWN_TICKS : 0;
+}
+
+/**
+ * World ticks left before `civ` can cast `tool` again, 0 when it is ready. Never more than one full wait, so a damaged
+ * save cannot lock a miracle away. Infinite Mana is the caller's business: it skips the wait altogether.
+ */
+export function miracleCooldownRemaining(
+  civ: Pick<Civilization, 'miracleReadyTick'>,
+  tool: ToolId,
+  totalTicks: number
+): number {
+  const ready = civ.miracleReadyTick?.[tool];
+  if (typeof ready !== 'number' || !Number.isFinite(ready)) return 0;
+  return Math.max(0, Math.min(miracleCooldownTicks(tool), Math.ceil(ready - totalTicks)));
+}
+
+/**
+ * The wait the player sits out: the longest one any civ is still in. The wait is saved on the civ that cast, but the
+ * reward goes to whoever owns the tile, so counting only the guided civ would let "Guide civ" skip it.
+ */
+export function miracleRechargeRemaining(
+  civs: ReadonlyArray<Pick<Civilization, 'miracleReadyTick'>>,
+  tool: ToolId,
+  totalTicks: number
+): number {
+  return civs.reduce((longest, civ) => Math.max(longest, miracleCooldownRemaining(civ, tool, totalTicks)), 0);
+}
+
+export function miracleCooldownMessage(tool: ToolId, remaining: number): string {
+  const name = tool === 'sun_inspire' ? 'Solar Inspiration' : TOOL_DEFS[tool].label;
+  return `${name} is still recharging. Ready again in ${remaining} tick${remaining === 1 ? '' : 's'}.`;
+}
+
 export function getAspectMiracleBonus(
   aspect: DeityAspectId | null | undefined,
   perkTier: number,

@@ -10,9 +10,11 @@ import { keyRepeatAllowed } from '../ui/toolSelection.ts';
 
 const REPO_ROOT = decodeURIComponent(new URL('../../', import.meta.url).pathname);
 let mainSrc = '';
+let saveStorageSrc = '';
 beforeAll(async () => {
   const fsMod = (await import('node:fs' as string)) as { readFileSync(filePath: string, encoding: string): string };
   mainSrc = fsMod.readFileSync(`${REPO_ROOT}src/main.ts`, 'utf8');
+  saveStorageSrc = fsMod.readFileSync(`${REPO_ROOT}src/app/saveStorage.ts`, 'utf8');
 });
 
 /** The body of `function name(...) { ... }` (up to the next top-level closing brace). */
@@ -87,18 +89,18 @@ describe('input state: loading a world', () => {
     ]) {
       expect(reset, line).toContain(line);
     }
-    const swaps: [string, string][] = [
-      ['replaceState: (nextState, presetUsed, mapLabel) => {', 'state = nextState;'],
-      ['function loadWorldFromSlot(id: string): boolean {', 'state = WorldState.deserialize(raw);'],
-      ['loadShowcase: () => {', 'state = next;'],
+    const swaps: [string, string, string, string][] = [
+      [mainSrc, 'replaceState: (nextState, presetUsed, mapLabel) => {', 'state = nextState;', 'resetUiForNewWorld();'],
+      [saveStorageSrc, 'function loadWorldFromSlot(id: string): boolean {', 'deps.setState(next);', 'deps.resetUiForNewWorld();'],
+      [mainSrc, 'loadShowcase: () => {', 'state = next;', 'resetUiForNewWorld();'],
     ];
-    for (const [entry, assign] of swaps) {
-      const at = mainSrc.indexOf(entry);
+    for (const [src, entry, assign, resetCall] of swaps) {
+      const at = src.indexOf(entry);
       expect(at, entry).toBeGreaterThan(0);
-      const assignAt = mainSrc.indexOf(assign, at);
+      const assignAt = src.indexOf(assign, at);
       expect(assignAt, assign).toBeGreaterThan(at);
-      const next = mainSrc.slice(assignAt + assign.length).trimStart();
-      expect(next.startsWith('resetUiForNewWorld();'), entry).toBe(true);
+      const next = src.slice(assignAt + assign.length).trimStart();
+      expect(next.startsWith(resetCall), entry).toBe(true);
     }
   });
 });

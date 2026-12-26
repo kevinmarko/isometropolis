@@ -556,6 +556,101 @@ function rainOverride(): boolean | undefined {
   return typeof g.__peopleRain === 'boolean' ? g.__peopleRain : undefined;
 }
 
+/** How high above the ground a dragon flies (before its bob). */
+export const DRAGON_FLY_H = 0.95;
+
+/** Scratch result for sampleUnitGroundY (keeps update() allocation-free). */
+const groundScratch = { y: 0, skip: false };
+function groundResult(y: number, skip: boolean): { y: number; skip: boolean } {
+  groundScratch.y = y;
+  groundScratch.skip = skip;
+  return groundScratch;
+}
+
+/**
+ * The height a person or land unit (or a warship, or a dragon) is drawn at, standing at (px, pz); `skip` when it is
+ * not drawn there at all. The same object is returned every time. The follow camera aims with it too.
+ */
+export function sampleUnitGroundY(
+  mesh: TerrainMeshCache,
+  tiles: Tile[][],
+  u: UnitAgent,
+  px: number,
+  pz: number,
+  timeSec: number
+): { y: number; skip: boolean } {
+  const tx = clamp(Math.floor(px), 0, MAP_SIZE - 1);
+  const ty = clamp(Math.floor(pz), 0, MAP_SIZE - 1);
+  const tile = tiles[ty]?.[tx];
+
+  if (u.role === 'warship' || u.role === 'kraken') {
+    if (!tile || !isWaterTile(tile)) return groundResult(WATER_Y, true);
+    if (tile.structure !== 'none' && !isDrawbridgeBlocked(tile, tx, ty)) {
+      return groundResult(WATER_Y, true);
+    }
+    return groundResult(WATER_Y + Math.sin(timeSec * 2.1 + u.id * 1.1 + u.animPhase) * 0.006, false);
+  }
+
+  if (u.role === 'dragon') {
+    const base = terrainSurfaceHeightAt(mesh, tiles, px, pz);
+    return groundResult(base + DRAGON_FLY_H + Math.sin(timeSec * 3.5 + u.id) * 0.12, false);
+  }
+
+  if (tile) {
+    if ((tile.isTunnel || tile.tunnelTube) && !tile.tunnelTube?.isPortal) {
+      return groundResult(groundHeightAt(mesh, tiles, px, pz), true);
+    }
+  }
+
+  if (isUnitGarrisoned(tiles, u) && tile) {
+    const battlementH =
+      tile.structure === 'citadel'
+        ? 0.45
+        : tile.structure === 'watchtower'
+          ? 0.42
+          : tile.structure === 'sea_fort'
+            ? 0.36
+            : 0.28;
+    return groundResult(groundHeightAt(mesh, tiles, px, pz) + battlementH, false);
+  }
+
+  if (isNaturalTile(mesh, tile)) {
+    return groundResult(terrainSurfaceHeightAt(mesh, tiles, px, pz), false);
+  }
+
+  if (tile) {
+    const st = tile.structure;
+    if (st === 'pedestrian_street' || st === 'roundabout' || st === 'toll_booth') {
+      return groundResult(surfaceRoadYAt(mesh, tiles, px, pz), false);
+    }
+    if (st === 'bridge' || st === 'drawbridge') {
+      // On the deck, not on the water under it
+      return groundResult(getRoadDeckHeightAt(mesh, tiles, px, pz, 'bridge'), false);
+    }
+    if (st === 'road') {
+      const spec = roadWidthSpec(tile.roadStyle ?? 'cobble', tile.level);
+      const fx = px - tx;
+      const fz = pz - ty;
+      const onSidewalk = spec.hasSidewalk && Math.max(Math.abs(fx - 0.5), Math.abs(fz - 0.5)) > spec.kRoad;
+      return groundResult(surfaceRoadYAt(mesh, tiles, px, pz) + (onSidewalk ? spec.sidewalkH : 0), false);
+    }
+    if (st === 'park') {
+      const fx = px - tx;
+      const fz = pz - ty;
+      const onPlaza = Math.abs(fx - 0.5) < 0.19 || Math.abs(fz - 0.5) < 0.19;
+      return groundResult(groundHeightAt(mesh, tiles, px, pz) + (onPlaza ? 0.012 : 0.002), false);
+    }
+    if (st === 'quay' || st === 'dock' || st === 'ferry_terminal') {
+      return groundResult(groundHeightAt(mesh, tiles, px, pz) + 0.022, false);
+    }
+    if (st === 'grand_central' || st === 'train_station') {
+      return groundResult(groundHeightAt(mesh, tiles, px, pz) + 0.015, false);
+    }
+  }
+
+  return groundResult(groundHeightAt(mesh, tiles, px, pz), false);
+}
+
 export class PedestrianManager {
   private readonly tracks = new Map<number, PersonTrack>();
   private readonly ambient: AmbientWalker[] = [];
@@ -567,8 +662,6 @@ export class PedestrianManager {
   private lastAmbientRebuildSec = -Infinity;
   private frameStamp = 0;
   private walkClock = -1;
-  /** Scratch result for sampleUnitGroundY (keeps update() allocation-free). */
-  private readonly _groundY = { y: 0, skip: false };
   // Per-frame scratch for the ambient budget pass (positions of every walker, keep-hash histogram)
   private readonly _ax = new Float32Array(MAX_AMBIENT_WALKERS);
   private readonly _az = new Float32Array(MAX_AMBIENT_WALKERS);
@@ -1643,13 +1736,6 @@ export class PedestrianManager {
     }
   }
 
-  private groundResult(y: number, skip: boolean): { y: number; skip: boolean } {
-    const r = this._groundY;
-    r.y = y;
-    r.skip = skip;
-    return r;
-  }
-
   /**
    * Sets where a person or land unit is drawn. The sim lets one already on a span walk on over it, and may step one
    * onto leaves that are still coming down. Neither is drawn on a lifted leaf: an opening span puts it on the fixed
@@ -1702,86 +1788,6 @@ export class PedestrianManager {
     }
     track.drawX = x;
     track.drawZ = z;
-  }
-
-  private sampleUnitGroundY(
-    mesh: TerrainMeshCache,
-    tiles: Tile[][],
-    u: UnitAgent,
-    px: number,
-    pz: number,
-    timeSec: number
-  ): { y: number; skip: boolean } {
-    const tx = clamp(Math.floor(px), 0, MAP_SIZE - 1);
-    const ty = clamp(Math.floor(pz), 0, MAP_SIZE - 1);
-    const tile = tiles[ty]?.[tx];
-
-    if (u.role === 'warship' || u.role === 'kraken') {
-      if (!tile || !isWaterTile(tile)) return this.groundResult(WATER_Y, true);
-      if (tile.structure !== 'none' && !isDrawbridgeBlocked(tile, tx, ty)) {
-        return this.groundResult(WATER_Y, true);
-      }
-      return this.groundResult(WATER_Y + Math.sin(timeSec * 2.1 + u.id * 1.1 + u.animPhase) * 0.006, false);
-    }
-
-    if (u.role === 'dragon') {
-      const base = terrainSurfaceHeightAt(mesh, tiles, px, pz);
-      return this.groundResult(base + 0.95 + Math.sin(timeSec * 3.5 + u.id) * 0.12, false);
-    }
-
-    if (tile) {
-      if ((tile.isTunnel || tile.tunnelTube) && !tile.tunnelTube?.isPortal) {
-        return this.groundResult(groundHeightAt(mesh, tiles, px, pz), true);
-      }
-    }
-
-    if (isUnitGarrisoned(tiles, u) && tile) {
-      const battlementH =
-        tile.structure === 'citadel'
-          ? 0.45
-          : tile.structure === 'watchtower'
-            ? 0.42
-            : tile.structure === 'sea_fort'
-              ? 0.36
-              : 0.28;
-      return this.groundResult(groundHeightAt(mesh, tiles, px, pz) + battlementH, false);
-    }
-
-    if (isNaturalTile(mesh, tile)) {
-      return this.groundResult(terrainSurfaceHeightAt(mesh, tiles, px, pz), false);
-    }
-
-    if (tile) {
-      const st = tile.structure;
-      if (st === 'pedestrian_street' || st === 'roundabout' || st === 'toll_booth') {
-        return this.groundResult(surfaceRoadYAt(mesh, tiles, px, pz), false);
-      }
-      if (st === 'bridge' || st === 'drawbridge') {
-        // On the deck, not on the water under it
-        return this.groundResult(getRoadDeckHeightAt(mesh, tiles, px, pz, 'bridge'), false);
-      }
-      if (st === 'road') {
-        const spec = roadWidthSpec(tile.roadStyle ?? 'cobble', tile.level);
-        const fx = px - tx;
-        const fz = pz - ty;
-        const onSidewalk = spec.hasSidewalk && Math.max(Math.abs(fx - 0.5), Math.abs(fz - 0.5)) > spec.kRoad;
-        return this.groundResult(surfaceRoadYAt(mesh, tiles, px, pz) + (onSidewalk ? spec.sidewalkH : 0), false);
-      }
-      if (st === 'park') {
-        const fx = px - tx;
-        const fz = pz - ty;
-        const onPlaza = Math.abs(fx - 0.5) < 0.19 || Math.abs(fz - 0.5) < 0.19;
-        return this.groundResult(groundHeightAt(mesh, tiles, px, pz) + (onPlaza ? 0.012 : 0.002), false);
-      }
-      if (st === 'quay' || st === 'dock' || st === 'ferry_terminal') {
-        return this.groundResult(groundHeightAt(mesh, tiles, px, pz) + 0.022, false);
-      }
-      if (st === 'grand_central' || st === 'train_station') {
-        return this.groundResult(groundHeightAt(mesh, tiles, px, pz) + 0.015, false);
-      }
-    }
-
-    return this.groundResult(groundHeightAt(mesh, tiles, px, pz), false);
   }
 
   private getUnitTint(state: WorldState, u: UnitAgent, raining: boolean): number {
@@ -1916,7 +1922,7 @@ export class PedestrianManager {
       const ddz = pz - targetZ;
       if (ddx * ddx + ddz * ddz > (CIVILIAN_UNIT_ARCH[u.role] ? viewR2 : cullR2)) continue;
 
-      const sampled = this.sampleUnitGroundY(mesh, tiles, u, px, pz, timeSec);
+      const sampled = sampleUnitGroundY(mesh, tiles, u, px, pz, timeSec);
       if (sampled.skip) continue;
 
       const isWinged = u.role === 'dragon' || u.role === 'avatar';

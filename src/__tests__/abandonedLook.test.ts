@@ -8,7 +8,9 @@ import buildings3dSrc from '../render3d/buildings3d.ts?raw';
 // @ts-ignore vite ?raw imports
 import civicExpansionSrc from '../render3d/buildings/civicExpansion.ts?raw';
 // @ts-ignore vite ?raw imports
-import renderer3dSrc from '../render3d/renderer3d.ts?raw';
+import lampPoolsSrc from '../render3d/core/lampPools.ts?raw';
+// @ts-ignore vite ?raw imports
+import chunkSignaturesSrc from '../render3d/core/chunkSignatures.ts?raw';
 // @ts-ignore vite ?raw imports
 import pedestriansSrc from '../render3d/dynamic/pedestrians.ts?raw';
 
@@ -27,7 +29,7 @@ function shop(): Tile {
 const SOURCES: Record<string, string> = {
   'buildings3d.ts': buildings3dSrc as string,
   'civicExpansion.ts': civicExpansionSrc as string,
-  'renderer3d.ts': renderer3dSrc as string,
+  'lampPools.ts': lampPoolsSrc as string,
   'pedestrians.ts': pedestriansSrc as string,
 };
 
@@ -91,7 +93,7 @@ describe('boarded-up look for vacant buildings', () => {
       expect(src, file).not.toMatch(/missingUtility !== 'job'/);
     }
     // raw blightLevel drifts every tick and must never feed tileSig (comments may name it)
-    const sigBody = (renderer3dSrc as string).slice((renderer3dSrc as string).indexOf('export function tileSig'));
+    const sigBody = (chunkSignaturesSrc as string).slice((chunkSignaturesSrc as string).indexOf('export function tileSig'));
     const sigFn = sigBody.slice(0, sigBody.indexOf('\n}\n'));
     expect(sigFn.replace(/\/\/.*$/gm, '')).not.toMatch(/blightLevel/);
   });

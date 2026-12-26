@@ -27,7 +27,8 @@ simulation changes: jobs, demand, cost and coverage are exactly what they were.
 
 ## Anti-clustering (no same building next to itself)
 
-The pick for a lot is `stratifiedIndex(x, y, poolSize, salt)` in `spatialVariety.ts`, a lattice where no two of the 8
+Since 2026-12-24 all catalog designs share one draw (`cityMix.ts`, see `building-mix.md`); the notes below on separate
+catalog pickers describe the first version. The pick for a lot is `stratifiedIndex(x, y, poolSize, salt)` in `spatialVariety.ts`, a lattice where no two of the 8
 neighbours share an index once a pool has 4 or more entries. Three things broke that in practice, all fixed here:
 
 1. **Multi-tile lots.** The lattice only guarantees spacing when neighbours are 1 tile apart. A 2x2 lot's neighbour

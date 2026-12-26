@@ -91,6 +91,10 @@ export interface PerfAB {
   surfaceGrain?: boolean;
   /** per-frame: directional dawn/golden-hour sun scatter and subtle night horizon city glow. */
   atmoGlow?: boolean;
+  /** opt-in (default OFF): offload non-urgent chunk geometry builds to a Web Worker pool (`src/render3d/worker/`).
+   *  Set `window.__perfAB = { chunkWorker: true }` to enable. First-frame visible chunks and urgent interactive
+   *  edits stay synchronous on the main thread; automatically falls back to main thread when `Worker` is unavailable. */
+  chunkWorker?: boolean;
   // [graphics five-area pass, docs/superpowers/plans/2026-12-23-graphics-five-areas.md] One switch per area.
   /** rebuild: calmer, layered hill and cliff rock faces and more varied open hillsides (terrain3d, terrainField). */
   gfxCliffs?: boolean;
@@ -107,4 +111,10 @@ export interface PerfAB {
 export function perfOn(key: keyof PerfAB): boolean {
   const ab = (globalThis as { __perfAB?: PerfAB }).__perfAB;
   return !ab || ab[key] !== false;
+}
+
+/** True only when `window.__perfAB.chunkWorker === true` (opt-in flag, default off). */
+export function chunkWorkerOn(): boolean {
+  const ab = (globalThis as { __perfAB?: PerfAB }).__perfAB;
+  return ab?.chunkWorker === true;
 }

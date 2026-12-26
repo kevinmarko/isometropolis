@@ -77,6 +77,7 @@ function scanCivTileAchSummary(ctx: WorldContext, civ: Civilization): CivTileAch
           st === 'offshore_wind' ||
           st === 'heliostat_tower' ||
           st === 'flood_dam' ||
+          st === 'hydro_dam' ||
           st === 'eco_arcology'
         ) {
           renewMw += mw;

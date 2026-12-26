@@ -7,6 +7,7 @@ import { stepCascadingDisastersTick } from './disasters.ts';
 import { markUnitHazardKilled } from './warfare.ts';
 import { getAspectMiracleBonus } from './pantheon.ts';
 import { isShoreSand } from './waterfront.ts';
+import { destroyUnexploredRuin } from './tourism.ts';
 import {
   Coord,
   ElevationLevel,
@@ -114,6 +115,12 @@ export function applyTerraformTool(
   const carvedRiverCoords: Coord[] = [];
   const miracleTouched: Coord[] = [];
   const smoothElevSnap = new Map<number, ElevationLevel>();
+  /** The ground goes from under whatever stands here; an unexplored ruin's relic goes with it. */
+  const wreck = (x: number, y: number, leaveRuins: boolean): void => {
+    const chosen = ctx.getCiv(ctx.chosenCivId);
+    if (chosen) destroyUnexploredRuin(ctx, chosen, ctx.tiles[y][x]);
+    ctx.destroyStructureAt(x, y, leaveRuins);
+  };
   if (tool === 'smooth_slope') {
     for (const c of coords) {
       if (!inBounds(c.x, c.y)) continue;
@@ -144,7 +151,7 @@ export function applyTerraformTool(
         if (anchorElev === 0) {
           t.terrain = 'water';
           t.moisture = 100;
-          if (t.structure !== 'none' && t.structure !== 'bridge') ctx.destroyStructureAt(c.x, c.y, false);
+          if (t.structure !== 'none' && t.structure !== 'bridge') wreck(c.x, c.y, false);
         } else {
           if (anchorElev === 1 && (t.terrain === 'water' || t.terrain === 'deep_water' || t.terrain === 'mountain')) {
             t.terrain = 'grass';
@@ -210,7 +217,7 @@ export function applyTerraformTool(
         t.resourceAmount = 0;
         t.hasWaterfall = undefined;
         if (t.structure !== 'none' && t.structure !== 'bridge') {
-          ctx.destroyStructureAt(c.x, c.y, false);
+          wreck(c.x, c.y, false);
         }
         carvedRiverCoords.push({ x: c.x, y: c.y });
         changed++;
@@ -238,7 +245,7 @@ export function applyTerraformTool(
           t.terrain = 'mountain';
           t.resourceNode = ctx.rng() < 0.35 ? 'gold_ore' : 'stone';
           t.resourceAmount = 150;
-          if (t.structure !== 'none') ctx.destroyStructureAt(c.x, c.y, true);
+          if (t.structure !== 'none') wreck(c.x, c.y, true);
         }
         changed++;
       } else if (t.terrain === 'water' || t.terrain === 'deep_water') {
@@ -260,7 +267,7 @@ export function applyTerraformTool(
           t.resourceNode = 'none';
           t.resourceAmount = 0;
           if (t.structure !== 'none' && t.structure !== 'bridge') {
-            ctx.destroyStructureAt(c.x, c.y, false);
+            wreck(c.x, c.y, false);
           }
           ctx.spawnEffect({ type: 'steam', x: c.x + 0.5, y: c.y + 0.5, timer: 0.8, maxTimer: 0.8 });
         } else if (t.elevation === 2) {
