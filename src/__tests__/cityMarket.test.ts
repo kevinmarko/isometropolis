@@ -147,13 +147,14 @@ describe('work, customers and buyers', () => {
 });
 
 describe('villagers', () => {
-  it('feed a hamlet and hardly show in a city; rivals are untouched', () => {
+  it('feed a hamlet and hardly show in a city, for rivals too; Infinite Mana and dead civs are untouched', () => {
     const { ctx, civ } = fakeCity({ population: 0 });
     expect(villagerLoadShare(ctx, civ)).toBe(1);
     civ.population = 3000;
     expect(villagerLoadShare(ctx, civ)).toBeLessThan(0.05);
-    expect(villagerLoadShare({ ...ctx, chosenCivId: 2 }, civ)).toBe(1);
+    expect(villagerLoadShare({ ...ctx, chosenCivId: 2 }, civ)).toBeLessThan(0.05);
     expect(villagerLoadShare({ ...ctx, infiniteMana: true }, civ)).toBe(1);
+    expect(villagerLoadShare(ctx, { ...civ, isAlive: false })).toBe(1);
   });
 });
 
@@ -210,16 +211,18 @@ describe('the market', () => {
 });
 
 describe('who it applies to, and saving', () => {
-  it('phases in for the player only', () => {
+  it('phases in for all living civs, and stops for Infinite Mana or dead civs', () => {
     const { ctx, civ } = fakeCity();
     expect(marketRamp({ ...ctx, totalTicks: 0 }, civ)).toBe(0);
     expect(marketRamp({ ...ctx, totalTicks: RUNNING_COST_RAMP_TICKS / 2 }, civ)).toBeCloseTo(0.5);
     expect(marketRamp(ctx, civ)).toBe(1);
-    expect(marketRamp({ ...ctx, chosenCivId: 2 }, civ)).toBe(0);
+    expect(marketRamp({ ...ctx, chosenCivId: 2 }, civ)).toBe(1);
+    expect(marketRamp({ ...ctx, infiniteMana: true }, civ)).toBe(0);
+    expect(marketRamp(ctx, { ...civ, isAlive: false })).toBe(0);
     const w = new WorldState('living_pantheon', 7, false);
     w.infiniteMana = false;
     w.stepWorldTick();
-    for (const c of w.civs) expect(Boolean(c.cityMarket), c.name).toBe(c.id === w.chosenCivId);
+    for (const c of w.civs) expect(Boolean(c.cityMarket), c.name).toBe(c.isAlive);
   });
 
   it('keeps the clock and the switch through a save, and repairs a damaged one', () => {

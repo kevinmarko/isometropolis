@@ -18,15 +18,15 @@
 
 ## Phase 2: rivals
 
-- [ ] Rivals pay running costs and follow the market. Measure `aiGrowth` and `simBalanceOverhaul` before and after.
+- [x] Rivals pay running costs and follow the market. Measure `aiGrowth` and `simBalanceOverhaul` before and after.
 
 ## Phase 3: one honest ledger
 
-- [ ] Show in the budget panel what boats, buses and trucks bring in (about 37 gold a tick in a city of 3,900), and power plant fuel.
+- [x] Show in the budget panel what boats, buses and trucks bring in (about 37 gold a tick in a city of 3,900), and power plant fuel.
 
 ## Phase 4: late game
 
-- [ ] Late-age build prices. Gold still piles up in a careful city, more slowly than before. Check goals that count gold too, such as "Deep Coffers" (hold 100,000).
+- [x] Late-age build prices. Gold still piles up in a careful city, more slowly than before. Check goals that count gold too, such as "Deep Coffers" (hold 100,000).
 
 ## Review focus
 

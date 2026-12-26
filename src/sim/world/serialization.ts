@@ -122,6 +122,8 @@ export const TRANSIENT_FISH_AND_GAME_FIELDS = {
   huntingRate: undefined,
   roomMadeTick: undefined,
   tourismTileMetrics: undefined,
+  unitGoldAccum: undefined,
+  unitGoldPerTick: undefined,
 } as const;
 
 const LEGACY_CLASSIC_DILEMMA_GOLD_COST: Record<string, number | undefined> = {

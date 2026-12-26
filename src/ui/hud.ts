@@ -1990,7 +1990,12 @@ export class HudView {
     // goldPerTick leaves the coal and oil sales out, so add them: a mining city's rate must match what it really gains.
     setText(this.goldRateLabel, formatChipRate(displayedGoldRate(econ)));
     this.goldRateLabel.dataset.deficit = String(displayedGoldRate(econ) < 0);
-    setTitle(this.goldRateLabel, goldRateTooltip(econ));
+    const unitTrips = !state.infiniteMana ? (chosen.unitGoldPerTick ?? 0) : 0;
+    const utilityFuel = !state.infiniteMana ? (chosen.utilityLedger?.power.fuelGoldPerTick ?? 0) : 0;
+    const goldExtraParts: string[] = [];
+    if (unitTrips > 0) goldExtraParts.push(`Boats, buses and trucks: +${unitTrips.toFixed(1)}/t (City Budget)`);
+    if (utilityFuel > 0) goldExtraParts.push(`Power & waste plants: -${utilityFuel.toFixed(1)}/t (City Budget)`);
+    setTitle(this.goldRateLabel, [goldRateTooltip(econ), ...goldExtraParts].filter(Boolean).join('. '));
     setText(this.knowLabel, fmtStock(chosen.knowledge));
     setTitle(this.knowLabel, Math.floor(chosen.knowledge).toLocaleString());
     setText(this.knowRateLabel, formatChipRate(econ.lorePerTick));

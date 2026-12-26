@@ -98,6 +98,13 @@ export function isMythicBoss(role: UnitAgent['role']): boolean {
   return role === 'dragon' || role === 'behemoth' || role === 'kraken';
 }
 
+/** Adds recurring boat, bus, or truck trip/fare/cargo gold to `civ.gold` and the current tick's ledger accumulator. */
+export function creditUnitGold(civ: Civilization, amount: number): void {
+  if (!(amount > 0)) return;
+  civ.gold += amount;
+  civ.unitGoldAccum = (civ.unitGoldAccum ?? 0) + amount;
+}
+
 export function isHostilePair(ctx: WorldContext, civA: number | null, civB: number | null): boolean {
   if (civA === null || civB === null || civA === civB) return false;
   const a = ctx.getCiv(civA);

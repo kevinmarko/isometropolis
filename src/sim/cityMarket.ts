@@ -1,5 +1,5 @@
 /**
- * The city market: where the player's gold comes from, and what it can buy.
+ * The city market: where a city's gold comes from, and what it can buy.
  * Feature doc: docs/features/city-market.md. Plan: docs/superpowers/plans/2026-12-24-economy-rebalance.md.
  *
  * Why: a test city of 3,800 people with a single market earned 245 gold a tick, because every apartment paid gold just
@@ -16,7 +16,7 @@
  *  - Villagers: what they carry helps a village and hardly shows in a big city (`villagerLoadShare`).
  *  - Trade: `stepCityMarket` buys wood, stone and food the city is short of, and sells food its stores cannot hold.
  *
- * Who: the player's city only, and not with Infinite Mana, like running costs. It phases in over the same length of
+ * Who: all living cities (player and AI rivals), and not with Infinite Mana, like running costs. It phases in over the same length of
  * time, on its own clock, so a save that already pays full running costs is eased into this too.
  */
 import type { CityMarket, Civilization, WorldContext } from '../types.ts';
@@ -62,7 +62,7 @@ export function usesCityMarket(ctx: Pick<WorldContext, 'chosenCivId' | 'infinite
   return paysRunningCosts(ctx, civ);
 }
 
-/** 0..1: how much of the market rules apply now. 0 for a rival, with Infinite Mana, and before the first tick. */
+/** 0..1: how much of the market rules apply now. 0 for a dead civ, with Infinite Mana, and before the first tick. */
 export function marketRamp(ctx: Pick<WorldContext, 'chosenCivId' | 'infiniteMana' | 'totalTicks'>, civ: Civilization): number {
   if (!civ.cityMarket || !usesCityMarket(ctx, civ)) return 0;
   return clamp((ctx.totalTicks - civ.cityMarket.startTick) / RUNNING_COST_RAMP_TICKS, 0, 1);

@@ -209,11 +209,15 @@ export interface BudgetProjection {
   taxPerMonth: number;
   /** Everything else the city earns: shops, homes, trade, tourism (0 until the first billed tick). */
   otherIncomePerMonth: number;
+  /** Gold earned by boats, ferries, buses, trains, vans, traders and trucks per month. */
+  unitTripsPerMonth: number;
   /** Running costs of buildings and of roads. */
   buildingsPerMonth: number;
   roadsPerMonth: number;
   /** What the six services cost at their funding. */
   fundingPerMonth: number;
+  /** Fuel and upkeep of gas, nuclear, fusion and waste-burning plants per month. */
+  utilityFuelPerMonth: number;
   /** Ordinances and department budgets per month. */
   upkeepPerMonth: number;
   /** Bond installments per month. */
@@ -263,6 +267,8 @@ export function computeBudgetProjection(
   const roadsPerMonth = m(bills?.roads ?? 0);
   // `income` is what the last tick earned with ordinances already taken out, so add those back to show them on their own.
   const otherIncomePerMonth = bills ? m(bills.income + perTick.upkeep - perTick.tax) : 0;
+  const unitTripsPerMonth = pays ? m(civ.unitGoldPerTick ?? 0) : 0;
+  const utilityFuelPerMonth = pays ? m(civ.utilityLedger?.power.fuelGoldPerTick ?? 0) : 0;
   const marketSalesPerMonth = pays ? m(civ.cityMarket?.goldEarned ?? 0) : 0;
   const marketBuysPerMonth = pays ? m(civ.cityMarket?.goldSpent ?? 0) : 0;
   const upkeepPerMonth = m(perTick.upkeep);
@@ -271,15 +277,27 @@ export function computeBudgetProjection(
     ticksPerMonth,
     taxPerMonth,
     otherIncomePerMonth,
+    unitTripsPerMonth,
     buildingsPerMonth,
     roadsPerMonth,
     fundingPerMonth,
+    utilityFuelPerMonth,
     upkeepPerMonth,
     bondsPerMonth,
     marketSalesPerMonth,
     marketBuysPerMonth,
     netPerMonth:
-      taxPerMonth + otherIncomePerMonth + marketSalesPerMonth - marketBuysPerMonth - buildingsPerMonth - roadsPerMonth - fundingPerMonth - upkeepPerMonth - bondsPerMonth,
+      taxPerMonth +
+      otherIncomePerMonth +
+      unitTripsPerMonth +
+      marketSalesPerMonth -
+      marketBuysPerMonth -
+      buildingsPerMonth -
+      roadsPerMonth -
+      fundingPerMonth -
+      utilityFuelPerMonth -
+      upkeepPerMonth -
+      bondsPerMonth,
     lines,
     notes: fundingNotes(civ, counts),
   };

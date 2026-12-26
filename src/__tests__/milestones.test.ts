@@ -118,7 +118,7 @@ describe('each goal flips at its threshold', () => {
       (c) => Object.assign(c.report, { jobsAvailable: 1000, workforce: 1000 }) && (c.civ.population = 1000),
     ],
     ['grand_wonder', (c) => (c.civ.wonderBuilt = false), (c) => (c.civ.wonderBuilt = true)],
-    ['deep_coffers', (c) => (c.civ.gold = 99_999), (c) => (c.civ.gold = 100_000)],
+    ['deep_coffers', (c) => (c.civ.gold = 49_999), (c) => (c.civ.gold = 50_000)],
     ['big_city', (c) => (c.civ.population = 4999), (c) => (c.civ.population = 5000)],
     ['great_metropolis', (c) => (c.civ.population = 9999), (c) => (c.civ.population = 10_000)],
   ];
