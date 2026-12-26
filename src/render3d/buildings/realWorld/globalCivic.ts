@@ -1483,8 +1483,10 @@ function buildHotelDeVille(lot: Lot): void {
     const a = k < 0 ? u0 - 0.01 : u1 - pw + 0.01, b = k < 0 ? u0 + pw - 0.01 : u1 + 0.01;
     const pt = block(c, a, v0, b, v1 + 0.04, deck, 4, stone, trim, slate, { floorH: fh * 0.92, wFrac: 0.42 });
     mansard(f, a, v0, b, v1 + 0.04, pt, 0.1, wc(slate), c.lit, c.seed + 3);
-    f.cyl(s, (a + b) / 2 + (k < 0 ? 0.0 : 0.0), pt + 0.1, v1 + 0.0, 0.03, 0.08, wc(trim), 6);
-    cone(c, (a + b) / 2, pt + 0.18, v1 + 0.0, 0.036, 0.05, wc(slate), 6);
+    floodWash(lot, FLOOD_CROWN_E, (bat) => {
+      f.cyl(bat, (a + b) / 2, pt + 0.1, v1, 0.03, 0.08, wc(trim), 6);
+      cone(c, (a + b) / 2, pt + 0.18, v1, 0.036, 0.05, wc(slate), 6, bat);
+    });
   }
   const cw = 0.2;
   let ct = deck;
@@ -1548,12 +1550,12 @@ function buildViennaRathaus(lot: Lot): void {
     f.rbox(bat, -tw * 0.7, v1 - 0.12, tw * 0.7, v1 - 0.03, tt, 0.14 * ys, wc(trim), { top: wc(slate) });
     cone(c, 0, tt + 0.14 * ys, v1 - 0.075, tw * 0.8, 0.34 * ys, wc(slate), 4, bat);
   });
-  f.box(c.m, 0, tt + 0.14 * ys + 0.34 * ys, v1 - 0.075, 0.012, 0.045, 0.012, wc(P.gold));
+  floodWash(lot, FLOOD_CROWN_E, (bat) => f.box(bat, 0, tt + 0.14 * ys + 0.34 * ys, v1 - 0.075, 0.012, 0.045, 0.012, wc(P.gold)), c.m);
   for (const k of [-1, 1]) {
     for (const [du, h] of [[0.2, 0.2], [0.34, 0.14]] as const) {
       const u = k * du * Math.min(1.4, hu / 0.5);
       floodWash(lot, FLOOD_WASH_E, (bat) => f.rbox(bat, u - 0.035, v1 - 0.1, u + 0.035, v1 - 0.03, ct - 0.01, h * ys + 0.01, wc(stone), { top: wc(trim) }));
-      cone(c, u, ct + h * ys, v1 - 0.065, 0.045, 0.12 * ys, wc(slate), 4);
+      floodWash(lot, FLOOD_CROWN_E, (bat) => cone(c, u, ct + h * ys, v1 - 0.065, 0.045, 0.12 * ys, wc(slate), 4, bat));
     }
   }
   for (const k of [-1, 1]) {
@@ -1636,11 +1638,13 @@ function buildSiena(lot: Lot): void {
   const th = 0.78 * ys;
   floodWash(lot, FLOOD_CROWN_E, (bat) => f.rbox(bat, tu - 0.045, tv - 0.045, tu + 0.045, tv + 0.045, deck, th, wc(brick), { top: wc(stone) }));
   for (let k = 0; k < 6; k++) pane(c, tu, tv + 0.045, 0, 1, -0.008, 0.008, deck + 0.1 + k * 0.1 * ys, deck + 0.15 + k * 0.1 * ys, 350 + k, 0.004);
-  f.rbox(s, tu - 0.062, tv - 0.062, tu + 0.062, tv + 0.062, deck + th - 0.07, 0.07, wc(stone));
-  floodWash(lot, FLOOD_CROWN_E, (bat) => f.rbox(bat, tu - 0.05, tv - 0.05, tu + 0.05, tv + 0.05, deck + th, 0.07, wc(brick), { top: wc(rgb('#8a8070')) }));
+  floodWash(lot, FLOOD_CROWN_E, (bat) => {
+    f.rbox(bat, tu - 0.062, tv - 0.062, tu + 0.062, tv + 0.062, deck + th - 0.07, 0.07, wc(stone));
+    f.rbox(bat, tu - 0.05, tv - 0.05, tu + 0.05, tv + 0.05, deck + th, 0.07, wc(brick), { top: wc(rgb('#8a8070')) });
+  });
   crenels(c, tu - 0.062, tv - 0.062, tu + 0.062, tv + 0.062, deck + th, wc(stone), 0.012);
   for (const k of [-0.3, 0.3]) archFace(f, s, tu, tv + 0.05, 0, 1, k * 0.1, 0.012, deck + th + 0.005, deck + th + 0.06, wc(rgb('#493e38')), 0, 0.004, 4);
-  cone(c, tu, deck + th + 0.07, tv, 0.03, 0.08, wc(rgb('#7e8286')), 6);
+  floodWash(lot, FLOOD_CROWN_E, (bat) => cone(c, tu, deck + th + 0.07, tv, 0.03, 0.08, wc(rgb('#7e8286')), 6, bat));
   lamps(c, deck, [[-hu + 0.06, hv - 0.04], [hu - 0.06, hv - 0.04]]);
 }
 

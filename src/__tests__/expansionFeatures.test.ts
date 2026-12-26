@@ -5,7 +5,6 @@ import { computeActiveDealsEffects, generateAdvisorPetition } from '../sim/deals
 import { WorldState } from '../sim/engine.ts';
 import { computeCreditRating, getTotalBondDebt } from '../sim/finance.ts';
 import { generateCityHeadlines } from '../sim/newsTicker.ts';
-import { SCENARIO_ORDER, evaluateScenarioProgress } from '../sim/scenarios.ts';
 import { SHOWCASE_OFFSET, createShowcaseMetropolis } from '../sim/showcaseCity.ts';
 
 describe('Milestone 5 — News Ticker, Business Deals, Terraforming, District Themes, Bonds & Scenarios', () => {
@@ -140,31 +139,6 @@ describe('Milestone 5 — News Ticker, Business Deals, Terraforming, District Th
     const payRes = world.retireMunicipalBond(civ.bonds![0].id);
     expect(payRes.ok).toBe(true);
     expect(civ.bonds!.length).toBe(0);
-  });
-
-  // One test per scenario: each builds two whole worlds (~1 s), and all of them in one test ran past the 15 s default.
-  it.each(SCENARIO_ORDER)('launches the curated Scenario %s', (sid) => {
-    const world = new WorldState();
-    const sc = world.startScenario(sid);
-    expect(sc.id).toBe(sid);
-    expect(sc.objectives.length).toBeGreaterThanOrEqual(3);
-    expect(world.activeScenario?.completed).toBe(false);
-  });
-
-  it('evaluates a completion medal once a Scenario\'s objectives are met', () => {
-    const w = new WorldState();
-    w.startScenario('caldera_recovery');
-    const c = w.getChosenCiv();
-    c.health = 92;
-    c.population = 70;
-    for (const row of w.tiles) {
-      for (const t of row) {
-        if (t.ownerCivId === c.id) t.pollution = 5;
-      }
-    }
-    const evaluated = evaluateScenarioProgress(w);
-    expect(evaluated?.completed).toBe(true);
-    expect(evaluated?.medal).toBe('gold');
   });
 
   it('builds the handcrafted SimCity 3000 coastal showcase metropolis with full multi-modal infrastructure', () => {

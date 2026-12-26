@@ -221,7 +221,10 @@ describe('the follow height is where the vehicle is drawn', () => {
   });
 
   it('click picking and box selection aim with the same height as the follow camera', () => {
-    const main = readFileSync(new URL('../main.ts', import.meta.url), 'utf8');
+    const main =
+      readFileSync(new URL('../main.ts', import.meta.url), 'utf8') +
+      '\n' +
+      readFileSync(new URL('../app/cameraAndInspect.ts', import.meta.url), 'utf8');
     expect(main).toContain('unitProjVec.set(u.x, unitDrawHeight(u), u.y)');
     expect(main.match(/unitProjVec\.set\(/g)).toHaveLength(2);
     expect(main.match(/unitProjVec\.set\(u\.x, unitDrawHeight\(u\), u\.y\)/g)).toHaveLength(2);
@@ -326,7 +329,10 @@ describe('Ride: the wiring', () => {
   });
 
   it('main.ts uses this wiring', () => {
-    const main = readFileSync(new URL('../main.ts', import.meta.url), 'utf8');
+    const main =
+      readFileSync(new URL('../main.ts', import.meta.url), 'utf8') +
+      '\n' +
+      readFileSync(new URL('../app/cameraAndInspect.ts', import.meta.url), 'utf8');
     expect(main).toContain('createFollowCam({');
     expect(main).not.toContain('new FollowCamController');
     expect(main).toContain('const rideDt = rideDelta();');
@@ -357,7 +363,12 @@ describe('Jump buttons let go of the follow camera', () => {
     expect(told).toBe(1);
   });
 
-  const main = readFileSync(new URL('../main.ts', import.meta.url), 'utf8');
+  const main =
+    readFileSync(new URL('../main.ts', import.meta.url), 'utf8') +
+    '\n' +
+    readFileSync(new URL('../app/cameraAndInspect.ts', import.meta.url), 'utf8') +
+    '\n' +
+    readFileSync(new URL('../app/stampSessions.ts', import.meta.url), 'utf8');
   /** The text of the handler that starts on the line holding `anchor`, up to the brace that closes it. */
   const handler = (anchor: string): string => {
     const at = main.indexOf(anchor);

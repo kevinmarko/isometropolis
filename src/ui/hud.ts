@@ -1874,7 +1874,7 @@ export class HudView {
       .join(',')}`;
     const metricsKey =
       `${state.totalTicks}:${state.renderDirtyVersion}:${chosen.id}:${chosen.era}:${chosen.population}:${chosen.housingCap}:` +
-      `${Math.floor(chosen.food)}:${Math.floor(chosen.wood)}:${Math.floor(chosen.stone)}:${Math.floor(chosen.gold)}:${Math.floor(chosen.knowledge)}:${Math.floor(state.faith)}:${coalStockKey(chosen)}:${oilStockKey(chosen)}:` +
+      `${Math.floor(chosen.food)}:${Math.floor(chosen.wood)}:${Math.floor(chosen.stone)}:${Math.floor(chosen.gold)}:${Math.floor(chosen.knowledge)}:${Math.floor(state.faith)}:${Math.floor(state.maxFaith)}:${coalStockKey(chosen)}:${oilStockKey(chosen)}:` +
       `${state.infiniteMana ? 1 : 0}:${state.autoCycleDay ? 1 : 0}:${state.activeZoneDensity}:${state.activeRoadStyle}:` +
       `${chosen.deityAspect ?? ''}:${chosen.deityPerkTier ?? 0}:${chosen.festivalTimer ?? 0}:${rush.id}:${state.season}:${state.worldName}:${state.victory?.type ?? ''}:` +
       `${chosen.doctrine}:${chosen.militaryStance ?? ''}:${relicBits}:${state.invasions.length}:${activeInvId}:${activeInvUnits}:` +
@@ -1907,13 +1907,41 @@ export class HudView {
     setText(this.rushPhaseBadge, `${rush.icon} ${rush.label}`);
     setText(this.eraBadge, eraDef.shortName);
 
-    setText(
-      this.faithLabel,
-      state.infiniteMana ? '∞ ⚡' : `${Math.floor(state.faith)}/${state.maxFaith}`
-    );
-    const faithPct = state.infiniteMana ? 100 : Math.min(100, (state.faith / state.maxFaith) * 100);
-    const faithWidth = `${faithPct.toFixed(0)}%`;
-    if (this.faithBar.style.width !== faithWidth) this.faithBar.style.width = faithWidth;
+    const faithFloor = Math.floor(state.faith);
+    const maxFaithFloor = Math.max(1, Math.floor(state.maxFaith));
+    const faithOverflow = Math.max(0, faithFloor - maxFaithFloor);
+    if (state.infiniteMana) {
+      setText(this.faithLabel, '∞ ⚡');
+      setTitle(this.faithLabel, 'Infinite Divine Faith enabled');
+      if (this.faithBar.style.width !== '100%') this.faithBar.style.width = '100%';
+      if (this.faithBar.dataset && 'overflow' in this.faithBar.dataset) delete this.faithBar.dataset.overflow;
+      if (this.faithBar.style.background !== '') this.faithBar.style.background = '';
+      if (this.faithBar.style.boxShadow !== '') this.faithBar.style.boxShadow = '';
+    } else if (faithOverflow > 0) {
+      setText(this.faithLabel, `${faithFloor}/${maxFaithFloor} (+${faithOverflow})`);
+      setTitle(
+        this.faithLabel,
+        `Divine Faith: ${faithFloor}/${maxFaithFloor} (+${faithOverflow} overcharged overflow — preserved until spent; passive regen resumes below ${maxFaithFloor})`
+      );
+      if (this.faithBar.style.width !== '100%') this.faithBar.style.width = '100%';
+      if (this.faithBar.dataset && this.faithBar.dataset.overflow !== 'true') this.faithBar.dataset.overflow = 'true';
+      const overflowBg = 'linear-gradient(90deg, #a855f7 0%, #f59e0b 65%, #fde047 100%)';
+      const overflowShadow = '0 0 8px rgba(250, 204, 21, 0.75)';
+      if (this.faithBar.style.background !== overflowBg) this.faithBar.style.background = overflowBg;
+      if (this.faithBar.style.boxShadow !== overflowShadow) this.faithBar.style.boxShadow = overflowShadow;
+    } else {
+      setText(this.faithLabel, `${faithFloor}/${maxFaithFloor}`);
+      setTitle(
+        this.faithLabel,
+        `Divine Faith: ${faithFloor}/${maxFaithFloor} (cap scales up to 1,500 via Ages, Milestones & Sacred Landmarks)`
+      );
+      const faithPct = Math.min(100, (state.faith / maxFaithFloor) * 100);
+      const faithWidth = `${faithPct.toFixed(0)}%`;
+      if (this.faithBar.style.width !== faithWidth) this.faithBar.style.width = faithWidth;
+      if (this.faithBar.dataset && 'overflow' in this.faithBar.dataset) delete this.faithBar.dataset.overflow;
+      if (this.faithBar.style.background !== '') this.faithBar.style.background = '';
+      if (this.faithBar.style.boxShadow !== '') this.faithBar.style.boxShadow = '';
+    }
 
     const econ = computeEconomyBreakdown(state, chosen, getLatestCitySystemsReport(state, chosen.id));
     const attract = computeCityAttractiveness(state, chosen, econ, undefined, undefined, { serviceGaps: true });

@@ -11,6 +11,8 @@ import { mountShortcutsSheet, renderShortcutsHtml } from '../ui/shortcutsSheet.t
 import indexHtml from '../../index.html?raw';
 // @ts-ignore vite ?raw import
 import mainSrc from '../main.ts?raw';
+// @ts-ignore vite ?raw import
+import stampSessionsSrc from '../app/stampSessions.ts?raw';
 
 const press = (key: string, code: string, mods: Partial<ShortcutKeyEvent> = {}): ShortcutKeyEvent => ({
   key,
@@ -207,7 +209,7 @@ describe('keys', () => {
   });
 
   it('the game’s key handler uses these rules, for blueprint stamps too', () => {
-    const src = mainSrc as string;
+    const src = `${mainSrc as string}\n${stampSessionsSrc as string}`;
     expect(src).toContain('mapKeyAction(e)');
     expect(src).toMatch(/function handleBlueprintKey[\s\S]{0,600}keyLetter\(e\)/);
   });

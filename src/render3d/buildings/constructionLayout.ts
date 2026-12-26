@@ -159,6 +159,7 @@ export function targetConstructionHeight(
     case 'poseidon_harbor':
     case 'titan_foundry':
     case 'world_tree_sanctum':
+    case 'sovereign_monument':
     case 'spaceport':
     case 'grand_central':
       return FLOOR_H * (8 + (area >= 9 ? 2 : 0));
@@ -180,6 +181,7 @@ export function targetConstructionHeight(
     case 'cargo_seaport':
     case 'power_plant':
     case 'gas_plant':
+    case 'hydro_dam':
     case 'town_hall':
     case 'mayors_manor':
     case 'hospital':
@@ -207,6 +209,8 @@ export function targetConstructionHeight(
     case 'auto_plant':
     case 'electronics_plant':
     case 'food_plant':
+    case 'cannery':
+    case 'commemorative_plaza':
     case 'brewery':
     case 'furniture_mill':
     case 'textile_plant':

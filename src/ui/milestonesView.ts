@@ -2,7 +2,12 @@
  * City milestones, the words and the timing only (no DOM, so it is testable): the City Hall list and the queue behind
  * the "milestone reached" banner. The DOM side of the banner is milestoneBanner.ts.
  */
-import type { MilestoneDef, MilestoneProgress } from '../sim/milestones.ts';
+import {
+  FAITH_MILESTONE_BONUS_PER_EARNED,
+  getMilestoneNoticeFaithInfo,
+  type MilestoneDef,
+  type MilestoneProgress,
+} from '../sim/milestones.ts';
 import type { MilestoneNotice } from '../types.ts';
 
 function esc(s: string): string {
@@ -23,6 +28,7 @@ export function formatReward(reward: MilestoneDef['reward']): string {
 export interface MilestoneCard {
   heading: string;
   lines: string[];
+  faithOverflow?: boolean;
 }
 
 /** How long a banner stays when nobody is pointing at it. */
@@ -37,6 +43,8 @@ const NAMED_PER_CARD = 3;
 export class MilestoneBannerQueue {
   private earned: string[] = [];
   private backfilled = 0;
+  private pendingOverflowFaith = 0;
+  private pendingNewMaxFaith = 0;
   private card: MilestoneCard | null = null;
   private shownMs = 0;
   private readonly defs: readonly MilestoneDef[];
@@ -47,8 +55,16 @@ export class MilestoneBannerQueue {
 
   public push(notices: readonly MilestoneNotice[]): void {
     for (const n of notices) {
-      if (n.backfill) this.backfilled += n.ids.length;
-      else this.earned.push(...n.ids.filter((id) => this.defs.some((d) => d.id === id)));
+      if (n.backfill) {
+        this.backfilled += n.ids.length;
+      } else {
+        this.earned.push(...n.ids.filter((id) => this.defs.some((d) => d.id === id)));
+        const faithInfo = getMilestoneNoticeFaithInfo(n);
+        if (faithInfo && faithInfo.overflowGranted > 0) {
+          this.pendingOverflowFaith += Math.round(faithInfo.overflowGranted);
+          this.pendingNewMaxFaith = Math.max(this.pendingNewMaxFaith, Math.round(faithInfo.newMaxFaith));
+        }
+      }
     }
   }
 
@@ -80,6 +96,8 @@ export class MilestoneBannerQueue {
     this.card = null;
     this.earned = [];
     this.backfilled = 0;
+    this.pendingOverflowFaith = 0;
+    this.pendingNewMaxFaith = 0;
   }
 
   private takeNext(): MilestoneCard | null {
@@ -92,10 +110,19 @@ export class MilestoneBannerQueue {
       };
     }
     const defs = this.earned.splice(0).map((id) => this.defs.find((d) => d.id === id)!);
+    const overflowFaith = this.pendingOverflowFaith;
+    const newMaxFaith = this.pendingNewMaxFaith;
+    this.pendingOverflowFaith = 0;
+    this.pendingNewMaxFaith = 0;
     if (defs.length === 0) return null;
     if (defs.length === 1) {
       const reward = formatReward(defs[0].reward);
-      return { heading: `Milestone reached: ${defs[0].title}`, lines: reward ? [`Reward: ${reward}`] : [] };
+      const lines = reward ? [`Reward: ${reward}`] : [];
+      if (overflowFaith > 0) {
+        lines.push(`Preserved +${num(overflowFaith)} overflow Faith (cap ${num(newMaxFaith)})`);
+        return { heading: `Milestone reached: ${defs[0].title}`, lines, faithOverflow: true };
+      }
+      return { heading: `Milestone reached: ${defs[0].title}`, lines };
     }
     const lines = defs.slice(0, NAMED_PER_CARD).map((d) => {
       const reward = formatReward(d.reward);
@@ -103,6 +130,10 @@ export class MilestoneBannerQueue {
     });
     const rest = defs.length - lines.length;
     if (rest > 0) lines.push(`and ${rest} more in City Hall`);
+    if (overflowFaith > 0) {
+      lines.push(`Preserved +${num(overflowFaith)} overflow Faith (cap ${num(newMaxFaith)})`);
+      return { heading: `${defs.length} milestones reached`, lines, faithOverflow: true };
+    }
     return { heading: `${defs.length} milestones reached`, lines };
   }
 }
@@ -141,10 +172,12 @@ export function renderMilestonesSection(progress: readonly MilestoneProgress[], 
         `<li class="milestone-chip" data-milestone-earned="${esc(p.def.id)}">✓ ${esc(p.def.title)} <span class="milestone-year">Year ${Math.floor(p.earnedYear!)}</span></li>`
     )
     .join('');
+  const faithCapBonus = earned.length * FAITH_MILESTONE_BONUS_PER_EARNED;
   return `<div class="slider-header">
       <h3>City Milestones</h3>
       <span class="tax-output">${earned.length} of ${progress.length} earned</span>
     </div>
+    <p class="city-subhint">Each earned milestone raises your Faith cap by +${FAITH_MILESTONE_BONUS_PER_EARNED} (+${num(faithCapBonus)} earned so far); Faith rewards overflow cleanly above cap.</p>
     ${chips ? `<ul class="milestone-earned" role="list" aria-label="Earned milestones">${chips}</ul>` : ''}
     ${next.length > 0 ? grid(next) : '<p class="city-subhint">Every milestone is earned.</p>'}
     ${

@@ -1051,6 +1051,10 @@ export function resolvePreviewStructure(state: WorldState, tool: ToolId, t: Tile
   if (tool === 'civ_biodome') return 'botanical_dome';
   if (tool === 'civ_manor') return 'mayors_manor';
   if (tool === 'civ_mayors_statue') return 'mayors_statue';
+  if (tool === 'civ_sovereign_monument') return 'sovereign_monument';
+  if (tool === 'civ_fishing_wharf') return 'fishing_wharf';
+  if (tool === 'civ_cannery') return 'cannery';
+  if (tool === 'civ_commemorative_plaza') return 'commemorative_plaza';
   if (tool === 'civ_grand_central') return 'grand_central';
   if (tool === 'civ_grand_central_3x3' || tool === 'civ_grand_central_4x4') return 'grand_central_hall';
   if (tool === 'civ_gondola_station') return 'gondola_station';
@@ -1128,6 +1132,7 @@ export function resolvePreviewStructure(state: WorldState, tool: ToolId, t: Tile
   if (tool === 'civ_nuclear_plant') return 'nuclear_plant';
   if (tool === 'civ_offshore_wind') return 'offshore_wind';
   if (tool === 'civ_heliostat_tower') return 'heliostat_tower';
+  if (tool === 'civ_hydro_dam') return 'hydro_dam';
   if (tool === 'civ_battery_park') return 'battery_park';
   if (tool === 'civ_eco_arcology') return 'eco_arcology';
   if (tool === 'civ_water_well') return 'water_well';

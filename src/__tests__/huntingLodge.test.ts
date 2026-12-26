@@ -13,6 +13,8 @@ import hudSrc from '../ui/hud.ts?raw';
 // @ts-ignore vite ?raw imports
 import indexHtml from '../../index.html?raw';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { yieldToEventLoop } from './support/eventLoop.ts';
+import { MULTI_TICK_SIM_TIMEOUT_MS } from './support/timeouts.ts';
 import { resolvePreviewStructure } from '../render/sprites.ts';
 import { accumulateStructureCount, createEmptyCounts, stepCivilizationsTick } from '../sim/civAi.ts';
 import { jobsProvidedBy } from '../sim/citySystems.ts';
@@ -339,10 +341,9 @@ const LODGE_TOOL_ID = /civ_hunting_lodge/;
 const LODGE_ANY_SPELLING = /hunting[_ ]?lodge/i;
 
 /**
- * Where a lodge may be named in the sim, and why. The computer civs never build one, so the question for every file is
- * whether it could make one *happen* for them. A file that picks or weights what an AI civ builds (a weighted list, a
- * wishlist, a target table, a site scorer) must never be here. A file that only defines the lodge, counts it, refuses to
- * place it or draws on it may be. Judged one by one against today's mentions:
+ * Where a lodge may be named in the sim, and why. Since Phase 4, computer rival civs also build and operate Hunting
+ * Lodges (parity with the player), while the player's decree tool id `civ_hunting_lodge` remains strictly in toolbar /
+ * engine placement files.
  */
 const MAY_NAME_THE_LODGE: Readonly<Record<string, string>> = {
   'src/sim/constants.ts': 'defines it: the structure and tool definitions, and its zone category',
@@ -465,7 +466,7 @@ describe('who builds a lodge', () => {
     expect(scanPickCode(civAi, names)).toEqual({ missing: ['noSuchThing'], naming: ['AI_TARGETS', 'weightedPick'] });
   });
 
-  it('computer civs can build rival hunting lodges alongside other buildings', () => {
+  it('computer civs can build rival hunting lodges alongside other buildings', async () => {
     const w = new WorldState('living_pantheon', SEED, false, { rivals: true });
     const rivals = w.civs.filter((c) => c.id !== w.chosenCivId);
     expect(rivals.length).toBeGreaterThan(0);
@@ -485,10 +486,13 @@ describe('who builds a lodge', () => {
       return { rivalBuildings };
     };
     const before = scan();
-    for (let i = 0; i < RIVAL_TICKS; i++) stepCivilizationsTick(w);
+    for (let i = 0; i < RIVAL_TICKS; i++) {
+      stepCivilizationsTick(w);
+      await yieldToEventLoop(); // keep worker RPC alive through 60-tick rival run (support/eventLoop.ts)
+    }
     const after = scan();
     expect(after.rivalBuildings).toBeGreaterThan(before.rivalBuildings);
-  }, 120000);
+  }, MULTI_TICK_SIM_TIMEOUT_MS);
 });
 
 describe('saves and the toolbar', () => {

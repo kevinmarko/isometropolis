@@ -411,7 +411,19 @@ export type StructureType =
   // [/feat-endgame-and-building-packs]
   // Pride & naturist wave (appended; see PACKED_STRUCTURES)
   | 'gay_bar'
-  | 'naturist_camp';
+  | 'naturist_camp'
+  // [feat-treasury-sinks] (appended; never reorder PACKED_STRUCTURES)
+  | 'sovereign_monument'
+  // [/feat-treasury-sinks]
+  // [feat-phase3-buildings] (appended; never reorder PACKED_STRUCTURES)
+  | 'fishing_wharf'
+  | 'cannery'
+  | 'commemorative_plaza'
+  // [/feat-phase3-buildings]
+  // [feat-hydro-dam] (appended; never reorder PACKED_STRUCTURES)
+  | 'hydro_dam'
+  // [/feat-hydro-dam]
+  ;
 
 export type ToolId =
   | 'inspect'
@@ -701,8 +713,19 @@ export type ToolId =
   | 'civ_cinema'
   | 'civ_aquatics_center'
   | 'civ_public_bathhouse'
-  | 'civ_botanical_conservatory';
+  | 'civ_botanical_conservatory'
   // [/feat-endgame-and-building-packs]
+  // [feat-treasury-sinks]
+  | 'civ_sovereign_monument'
+  // [/feat-treasury-sinks]
+  // [feat-phase3-buildings]
+  | 'civ_fishing_wharf'
+  | 'civ_cannery'
+  | 'civ_commemorative_plaza'
+  // [/feat-phase3-buildings]
+  // [feat-hydro-dam]
+  | 'civ_hydro_dam';
+  // [/feat-hydro-dam]
 
 /** What an AI civ's industry still lacks, from `computeIndustrialNeeds` (how many more of each to build). */
 export interface IndustrialNeeds {
@@ -1137,6 +1160,12 @@ export interface Tile {
   cemeteryConsecrated?: boolean;
   /** (saved, key 'hmp') True when an informal homeless encampment occupies a park or vacant lot. */
   hasEncampment?: boolean;
+  /** (derived, not packed) Impounded hydroelectric reservoir depth above terrain elevation (> 0). */
+  reservoirDepth?: number;
+  /** (derived, not packed) World-space Y height of the impounded reservoir surface. */
+  reservoirWaterY?: number;
+  /** (derived, not packed) Owning primary `hydro_dam` coordinate key (`"${damX},${damY}"`). */
+  reservoirDamKey?: string;
 }
 
 export type CivDoctrine = 'peaceful' | 'balanced' | 'conquest';
@@ -2766,8 +2795,60 @@ export interface Civilization {
   coalTradePolicy?: ResourceTradePolicy;
   /** (saved) Player reserve vs. export policy for Oil stockpiles (sim/constants.ts). */
   oilTradePolicy?: ResourceTradePolicy;
+  /** (saved) Late-game treasury sink history, foreign aid cooldowns & district commissions (sim/sinks/treasurySinks.ts). */
+  treasurySinks?: TreasurySinkState;
   /** Derived Mayor & Elections report (not saved; rebuilt per evaluateCitySystems pass). */
   mayorReport?: MayorReport;
+}
+
+/** Foreign aid grant tier for late-game treasury sinks (sim/sinks/treasurySinks.ts). */
+export type ForeignAidTier = 'relief' | 'reconstruction' | 'marshall_plan';
+
+/** Serializable audit entry for a dispatched Foreign Aid grant. */
+export interface ForeignAidRecord {
+  targetCivId: number;
+  tier: ForeignAidTier;
+  goldSpent: number;
+  sentAtTick: number;
+  cooldownUntilTick: number;
+  relationBefore: RelationState;
+  relationAfter: RelationState;
+}
+
+/** High-cost bespoke district commission identifiers (sim/sinks/treasurySinks.ts). */
+export type DistrictCommissionId =
+  | 'grand_boulevard_beautification'
+  | 'civic_cultural_endowment'
+  | 'smart_grid_modernization'
+  | 'heritage_facade_restoration';
+
+/** Serializable record of an active or permanent bespoke district commission. */
+export interface DistrictCommissionRecord {
+  districtId: number;
+  commissionId: DistrictCommissionId;
+  goldSpent: number;
+  commissionedAtTick: number;
+  /** `totalTicks` when a timed commission expires, or `null` when permanent. */
+  expiresAtTick: number | null;
+  permanent: boolean;
+}
+
+/** Serializable per-civilization late-game treasury sink state (backward-compatible; optional on old saves). */
+export interface TreasurySinkState {
+  /** Target civId -> `totalTicks` until next foreign aid grant to that civ is allowed. */
+  foreignAidCooldowns: Record<number, number>;
+  /** Recent foreign aid transfers (newest last, capped). */
+  foreignAidHistory: ForeignAidRecord[];
+  /** Cumulative gold spent on foreign aid grants. */
+  totalAidGoldSent: number;
+  /** Soft diplomatic prestige earned from foreign aid (0..30). */
+  aidPrestigeBonus: number;
+  /** Soft international trade bonus % earned from foreign aid (0..25). */
+  aidTradeBonusPct: number;
+  /** Active or completed bespoke district commissions. */
+  districtCommissions: DistrictCommissionRecord[];
+  /** Cumulative gold spent on bespoke district commissions. */
+  totalCommissionGoldSpent: number;
 }
 
 /** Derived deathcare summary (sim/deathcare.ts); not saved. */
@@ -3816,6 +3897,10 @@ export interface WorldSnapshot {
   activeCivicSpectacle?: ActiveCivicSpectacle | null;
   /** (saved) Completed World's Fair & City Games archive records. */
   completedCivicSpectacles?: CompletedCivicSpectacleRecord[];
+  /** (saved) Ring-buffered multi-decade city history & policy impact markers (sim/history.ts). */
+  cityHistory?: import('./sim/history.ts').CityHistoryLog;
+  /** (saved) Multi-stage sandbox City Arcs / World Event Bids state (sim/arcs/cityArcs.ts). */
+  cityArcs?: import('./sim/arcs/index.ts').CityArcsStore;
 }
 
 export interface UndergroundClearMask {
@@ -3944,6 +4029,8 @@ export interface WorldContext {
   crisisSettings?: CrisisSettings;
   macroCycle?: MacroCycleState;
   newsFeed?: NewsHeadline[];
+  cityHistory?: import('./sim/history.ts').CityHistoryLog;
+  cityArcs?: import('./sim/arcs/index.ts').CityArcsStore;
   odFlowIndex?: Map<string, SimulatedOdFlow[]>;
   /**
    * Phase 2 ("one traffic truth"): peak-hour vehicles per tile (index y * MAP_SIZE + x) that the traffic solver

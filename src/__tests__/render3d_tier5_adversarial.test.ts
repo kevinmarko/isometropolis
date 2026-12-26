@@ -1163,10 +1163,6 @@ describe('Tier 5 Adversarial — Engine, Terrain Slivers, Tile Reset, Overlays &
     t.hp = 100;
     t.roadCondition = 75; // >= 60
     expect(tileSig(t)).toBe(base);
-    t.missingUtility = 'water'; // buildings without water render unlit, so the chunk has to rebuild
-    expect(tileSig(t)).not.toBe(base);
-    t.missingUtility = 'none';
-    expect(tileSig(t)).toBe(base);
     t.tollFee = 4; // unused in 3D renderer
     expect(tileSig(t)).toBe(base);
 
@@ -1182,6 +1178,8 @@ describe('Tier 5 Adversarial — Engine, Terrain Slivers, Tile Reset, Overlays &
     t.missingUtility = 'power';
     expect(tileSig(t)).not.toBe(base);
     t.missingUtility = 'job';
+    expect(tileSig(t)).not.toBe(base);
+    t.missingUtility = 'water'; // buildings3d.ts dims unwatered lots, so tileSig tracks water shortage
     expect(tileSig(t)).not.toBe(base);
     t.missingUtility = 'none';
     t.districtId = 2;
@@ -1650,7 +1648,9 @@ describe('Tier 5 Adversarial — Engine, Terrain Slivers, Tile Reset, Overlays &
     };
     const repoRoot = new URL('../../', import.meta.url).pathname;
     const mainSrc = fsMod.readFileSync(`${repoRoot}src/main.ts`, 'utf8');
-    expect(mainSrc).toContain('isometropolis_autosave_v9');
+    const saveStorageSrc = fsMod.readFileSync(`${repoRoot}src/app/saveStorage.ts`, 'utf8');
+    expect(mainSrc).toContain("from './app/saveStorage.ts'");
+    expect(saveStorageSrc).toContain('isometropolis_autosave_v9');
   });
 
   // 22. HUD Paused / Between-Tick Mutation Freshness (metricsKey + force = true)

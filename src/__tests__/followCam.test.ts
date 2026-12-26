@@ -344,7 +344,10 @@ describe('follow-cam Street zoom', () => {
 
 describe('follow card controls', () => {
   const html = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
-  const mainSrc = readFileSync(new URL('../main.ts', import.meta.url), 'utf8');
+  const mainSrc =
+    readFileSync(new URL('../main.ts', import.meta.url), 'utf8') +
+    '\n' +
+    readFileSync(new URL('../app/cameraAndInspect.ts', import.meta.url), 'utf8');
   const card = html.slice(html.indexOf('id="follow-cam-card"'), html.indexOf('</dialog>', html.indexOf('id="follow-cam-card"')));
 
   it('has Prev, Next, every filter, All cities, Street zoom and Photo', () => {

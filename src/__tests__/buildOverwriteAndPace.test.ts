@@ -79,10 +79,13 @@ describe('calmer vehicle and pedestrian pace', () => {
       era: 3,
     });
 
-    const hearseHome = w.tiles[39][26];
-    hearseHome.structure = 'cemetery';
-    hearseHome.ownerCivId = civ.id;
-    hearseHome.buildProgress = 100;
+    // Place a live cemetery beside the road so the hearse has a valid home facility (not despawned as an orphan)
+    const cemTile = w.tiles[39][26];
+    cemTile.structure = 'cemetery';
+    cemTile.ownerCivId = civ.id;
+    cemTile.buildProgress = 100;
+    cemTile.level = 1;
+    cemTile.cemeteryUsed = 0;
 
     const hearse = w.spawnUnit({
       civId: civ.id,

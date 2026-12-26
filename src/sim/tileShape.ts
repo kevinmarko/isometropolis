@@ -140,6 +140,9 @@ export function withCanonicalTileShape(t: Tile): Tile {
     cemeteryTransferring: t.cemeteryTransferring,
     cemeteryConsecrated: t.cemeteryConsecrated,
     hasEncampment: t.hasEncampment,
+    reservoirDepth: t.reservoirDepth,
+    reservoirWaterY: t.reservoirWaterY,
+    reservoirDamKey: t.reservoirDamKey,
   } satisfies Record<keyof Tile, unknown>; // compile error if a new Tile field is missing from this list
   // Keep any field the list above does not know (e.g. from an old save), after the shared ones. The Set answers for
   // the listed fields, which is nearly every key of every tile: probing the big object itself is several times slower,

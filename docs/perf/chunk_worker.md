@@ -1,6 +1,45 @@
 # Design note: building chunks in a Web Worker
 
-Status: **design only, not implemented** (perf-internals, 2026-11-25). This note covers what crosses the worker boundary, what has to change first, and a migration plan that can land in small, testable steps.
+Status: **Implemented behind opt-in flag `window.__perfAB.chunkWorker = true` (default `false`)** (Phase 1 B3, 2026-12-23; original design 2026-11-25). This note covers what crosses the worker boundary, the implemented architecture, codec verification, benchmark numbers, and the remaining steps before flipping the default.
+
+## Implementation summary (2026-12-23)
+
+### 1. Narrow builder contract (`src/render3d/chunkTypes.ts`, `src/render3d/buildings/kit.ts`)
+- `ChunkBuildContext.state` and `Lot.state` are narrowed from `WorldState` to `ChunkWorldView`:
+  `{ tiles, districts, getCiv(id), climate?, mapPreset?, getSnowyWinter? }` (with minimal `ChunkDistrictView` and `ChunkCivView`, including `themeParkMiniGame?.customCoaster` read by `parksAndAttractions.ts`).
+- `WorldState` satisfies `ChunkWorldView` natively, so the main-thread path is unchanged and `tsc --noEmit` enforces that chunk builders cannot read arbitrary sim state.
+
+### 2. Zero-copy transferable codec (`src/render3d/worker/protocol.ts`, `src/render3d/worker/codec.ts`)
+- Covers all 10 chunk batches emitted by `makeBatches()`: `ground`, `solid`, `emissive`, `glass`, `metal`, `beam`, `flag`, `water`, `treeNear`, `treeFar`.
+- `encodeGeoBatch` / `encodeChunkBatches` pack `[lodNear | core | lodFar]` `Float32Array`s (`pos`, `nor`, `col`, optional `emis`, optional `winCell` via `fillWindowCells`), `lodRange`, and `bbox` using the exact same fused Float64->Float32 loop as `GeoBatch.toGeometry(forceEmis, winCells)`, and collect every unique backing `ArrayBuffer` into the `postMessage` transfer list.
+- `decodeBatchToGeometry` / `decodeChunkBatches` wrap the transferred `Float32Array`s directly into `THREE.BufferAttribute`s with zero copy and recompute the exact `boundingBox` and `boundingSphere`.
+
+### 3. Worker engine, Vite entry, and Pool (`src/render3d/worker/`)
+- `chunkWorkerEngine.ts` (`ChunkWorkerEngine`): pure worker-safe engine (no `window`/`document`/WebGL) holding a mirrored `Tile[][]`, its own `TerrainMeshCache`, and world metadata (`districts`, `civs`, `climate`, `mapPreset`, `parkDryness` via `setParkDrynessBucket`).
+  - Handles `init` (full snapshot + `TerrainMeshCache` rebuild), `tiles` (incremental tile deltas using `TerrainMeshCache`'s `'dirty-tiles'` fast path), `meta` (lightweight metadata-only updates without re-cloning 65k tiles), and `build` (forwards `__perfAB` & `__bldgLod`, runs `WORKER_BUILDERS`, encodes & transfers `ChunkResult`, forwards any `streamDirtyChunks` from `takeStreamDirtyChunks()`).
+- `chunkWorker.ts`: Vite module worker entry (`new Worker(new URL('./chunkWorker.ts', import.meta.url), { type: 'module' })`), bundled cleanly as `dist/assets/chunkWorker-*.js`.
+- `chunkWorkerPool.ts` (`ChunkWorkerPool`): manages `min(3, max(1, hardwareConcurrency - 1))` workers, falls back cleanly (`isAvailable() === false`) when `Worker` is undefined (Node/Vitest) or construction fails, broadcasts snapshots/deltas/meta, tracks per-chunk in-flight jobs, drops stale `sig` / invalidated results, recovers on worker errors, and terminates all workers on `dispose()`.
+
+### 4. Renderer hook (`src/render3d/renderer3d.ts`, `src/render3d/perf/perfFlags.ts`)
+- Wired behind opt-in `chunkWorkerOn()` (`window.__perfAB = { chunkWorker: true }`). Default remains `false` so existing tests, headless captures, and live play stay on the proven main-thread slicer until real-GPU browser A/B captures validate snapshot hitch vs background throughput.
+- First-frame visible chunks and urgent interactive edits (`urgentChunks`) stay synchronous on the main thread so frame 1 is never empty and interactive edits remain zero-latency; non-urgent/off-screen chunks dispatch to the worker pool and are wrapped into meshes within the per-frame budget.
+- `Renderer3D.dispose()` calls `chunkWorkerPool.dispose()`, terminating all workers cleanly.
+
+### 5. Verification & benchmark numbers (2026-12-23)
+- **Main-thread output hash (`PASSES=2 node_modules/vite-node/vite-node.mjs tools/perf/chunkBuildBench.ts`)**:
+  - Before narrowing `ChunkWorldView`: `hash 3a305bf9`, `15,916,743` verts
+  - After narrowing + worker hook: `hash 3a305bf9`, `15,916,743` verts (**IDENTICAL**)
+  - Quiet warm pass (pass 1): terrain 795 ms | water 100 ms | roads 34 ms | buildings 82 ms | vegetation 591 ms | `toGeometry` 342 ms | total 1,945 ms | worst chunk 54 ms (#119) | `meshCache` 33 ms.
+- **Codec & purity tests (`src/__tests__/chunkWorkerCodec.test.ts`, 6 tests passing in ~3 s)**:
+  - Verified `typeof window === 'undefined'` and `typeof document === 'undefined'` in worker-like Node context.
+  - Verified bit-for-bit identical `position`, `normal`, `color`, `aEmis`, `aWinCell`, `lodRange`, `drawRange`, `boundingBox`, and `boundingSphere` (plus zero-copy `BufferAttribute` wrapping and distinct transferable buffers) across showcase **bay**, **downtown**, **forest**, and **bridge** chunks.
+  - Verified incremental `tiles` delta triggers `TerrainMeshCache.lastScan === 'dirty-tiles'` and matches a fresh main-thread build bit-for-bit (including forwarded `__perfAB`).
+  - Verified `ChunkWorkerPool` Node fallback, multi-worker broadcast, stale result dropping, error recovery, and `dispose()` worker termination.
+- **Vite production build (`npx tsc --noEmit && npm run build`)**: 0 TS errors; worker bundled as `dist/assets/chunkWorker-*.js`.
+
+---
+
+## Original design note & motivation
 
 ## Why
 

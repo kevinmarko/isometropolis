@@ -10,6 +10,7 @@
     "test": "vitest run",
     "perf:bench": "node tools/perfbench.mjs",
     "test:fast": "vitest run --project fast",
+    "test:visual": "node tools/visual-regress.mjs --serve",
     "check": "npm run build && npm test"
   },
   "dependencies": {
