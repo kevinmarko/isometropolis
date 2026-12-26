@@ -9,6 +9,7 @@
  * Fields the city systems recompute every evaluation (coverage, traffic, land value, ...) are left out of the diff;
  * the caller re-runs the evaluation after applying a side.
  */
+import { FAITH_OVERFLOW_MAX } from './milestones.ts';
 import {
   MAP_SIZE,
   type AerialTransitLine,
@@ -50,6 +51,10 @@ const DERIVED_TILE_KEYS: ReadonlySet<string> = new Set([
   'stockout',
   // Not derived, but no edit owns it either: a design being tried on must never come back through undo or redo.
   'previewSeed',
+  // [feat-hydro-dam] Derived from placed hydro_dam structures via recomputeAllHydroReservoirs
+  'reservoirDepth',
+  'reservoirWaterY',
+  'reservoirDamKey',
 ]);
 
 /** TransitLine fields recomputed every evaluateCitySystems pass; excluded from structural line diffs. */
@@ -865,7 +870,8 @@ export function applyEditPatch(world: EditHistoryWorld, p: EditPatch, side: 'bef
     if ('structure' in vals && vals.structure !== 'cemetery') clearCemeteryRecords(t as unknown as Tile);
   }
   if (p.faithDelta !== 0) {
-    world.faith = Math.max(0, Math.min(world.maxFaith, world.faith + sign * p.faithDelta));
+    const ceiling = Math.max(world.faith, world.maxFaith + FAITH_OVERFLOW_MAX);
+    world.faith = Math.max(0, Math.min(ceiling, world.faith + sign * p.faithDelta));
   }
   for (const s of p.civStock) {
     const civ = world.civs.find((c) => c.id === s.civId);

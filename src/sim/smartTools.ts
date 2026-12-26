@@ -78,7 +78,7 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
     [
       {
         id: 'zones-architect-plop',
-        summary: '🏗️ Architect Direct Plop (41)',
+        summary: '🏗️ Architect Direct Plop (43)',
         tools: [
           'civ_house',
           'civ_townhouse',
@@ -104,12 +104,14 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
           'civ_fishery_cannery',
           'civ_vertical_farm',
           'civ_hunting_lodge', // [feat-resource-deposits-fish-game]
+          'civ_fishing_wharf', // [feat-phase3-buildings]
           'civ_industry',
           'civ_coal_mine',
           'civ_oil_derrick',
           'civ_refinery',
           'civ_workshop',
           'civ_food_plant',
+          'civ_cannery', // [feat-phase3-buildings]
           'civ_brewery',
           'civ_furniture_mill',
           'civ_textile_plant',
@@ -229,11 +231,12 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
     [
       {
         id: 'utilities-power',
-        summary: '⚡ Power Generation & Grid (9)',
+        summary: '⚡ Power Generation & Grid (10)',
         tools: [
           'civ_gas_plant',
           'civ_wind_turbine',
           'civ_solar_farm',
+          'civ_hydro_dam',
           'civ_nuclear_plant',
           'civ_fusion_reactor',
           'civ_offshore_wind',
@@ -289,7 +292,7 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
       },
       {
         id: 'civic-landmarks-wonders',
-        summary: '🏛️ Civic Halls, Media, Diplomacy & Wonders (20)',
+        summary: '🏛️ Civic Halls, Media, Diplomacy & Wonders (22)',
         tools: [
           'civ_academy',
           'civ_granary',
@@ -303,6 +306,8 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
           'civ_war_memorial',
           'civ_manor',
           'civ_mayors_statue',
+          'civ_commemorative_plaza', // [feat-phase3-buildings]
+          'civ_sovereign_monument',
           'civ_grand_central',
           'civ_exchange',
           'civ_spaceport',
@@ -517,6 +522,9 @@ const TOOL_STRUCTURE_MAP: Partial<Record<ToolId, StructureType>> = {
   civ_oil_derrick: 'oil_derrick',
   civ_refinery: 'refinery',
   civ_hunting_lodge: 'hunting_lodge', // [feat-resource-deposits-fish-game]
+  civ_fishing_wharf: 'fishing_wharf', // [feat-phase3-buildings]
+  civ_cannery: 'cannery', // [feat-phase3-buildings]
+  civ_commemorative_plaza: 'commemorative_plaza', // [feat-phase3-buildings]
   civ_workshop: 'workshop',
   civ_warehouse: 'warehouse',
   civ_factory: 'factory',
@@ -597,6 +605,7 @@ const TOOL_STRUCTURE_MAP: Partial<Record<ToolId, StructureType>> = {
   civ_courthouse: 'courthouse',
   civ_post_office: 'post_office',
   civ_war_memorial: 'war_memorial',
+  civ_sovereign_monument: 'sovereign_monument',
   civ_museum: 'museum',
   civ_arena: 'arena',
   civ_art_museum: 'art_museum',
@@ -622,6 +631,7 @@ const TOOL_STRUCTURE_MAP: Partial<Record<ToolId, StructureType>> = {
   civ_nuclear_plant: 'nuclear_plant',
   civ_offshore_wind: 'offshore_wind',
   civ_heliostat_tower: 'heliostat_tower',
+  civ_hydro_dam: 'hydro_dam', // [feat-hydro-dam]
   civ_battery_park: 'battery_park',
   civ_eco_arcology: 'eco_arcology',
   civ_water_well: 'water_well',
@@ -1019,6 +1029,9 @@ const TOOL_KEYWORDS: Partial<Record<ToolId, string>> = {
   civ_oil_derrick: 'oil field derrick pumping petroleum crude sell gold',
   civ_refinery: 'oil refinery refine petroleum double price sell gold',
   civ_hunting_lodge: 'hunt hunting deer game meat lodge cabin hunter herd venison', // [feat-resource-deposits-fish-game]
+  civ_fishing_wharf: 'fishing wharf dock pier boat fish seafood shoal coast harbor food timber', // [feat-phase3-buildings]
+  civ_cannery: 'cannery fish seafood food processing factory tins industrial brick smokestack waterfront', // [feat-phase3-buildings]
+  civ_commemorative_plaza: 'commemorative plaza world expo summer games landmark monument fountain globe ceremonial civic', // [feat-phase3-buildings]
   civ_transit_portal: 'subway rail ramp portal transition',
   civ_transit: 'bus streetcar tram depot garage',
   civ_bus_stop: 'bus shelter curbside transit stop',
@@ -1078,6 +1091,7 @@ const TOOL_KEYWORDS: Partial<Record<ToolId, string>> = {
   civ_nuclear_plant: 'nuclear reactor atomic power plant electricity',
   civ_offshore_wind: 'offshore wind turbine sea ocean renewable clean power electricity',
   civ_heliostat_tower: 'heliostat solar tower mirrors concentrated molten salt renewable clean power',
+  civ_hydro_dam: 'hydroelectric dam reservoir valley upland turbine spillway clean renewable zero carbon power', // [feat-hydro-dam]
   civ_battery_park: 'battery storage grid night winter surge peak power',
   civ_eco_arcology: 'eco arcology tower hydroponic farm vertical green housing',
   civ_skybridge: 'skybridge sky bridge walkway glass link towers pedestrian',
@@ -1174,6 +1188,7 @@ const TOOL_KEYWORDS: Partial<Record<ToolId, string>> = {
   civ_hangar: 'aircraft hangar maintenance airport aviation plane',
   civ_jet_bridge: 'jet bridge boarding gate airbridge airport aviation international',
   civ_mayors_statue: 'mayor statue reward approval election monument landmark civic',
+  civ_sovereign_monument: 'sovereign monument treasury sink landmark prestige obelisk spire marble',
   // [/feat-aviation]
   civ_university: 'college campus research education high-tech',
   civ_wonder: 'ziggurat monument marvel prestige',

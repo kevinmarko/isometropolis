@@ -115,6 +115,16 @@
             <button type="button" id="btn-redo" class="nav-btn history-btn" disabled title="Redo action (Ctrl/⌘+Shift+Z)">↪ Redo</button>
           </div>
 
+          <button
+            type="button"
+            id="btn-command-palette"
+            class="nav-btn cmd-palette-trigger"
+            aria-label="Quick Search (Command Palette)"
+            title="Command Palette / Quick Search (⌘K, Ctrl+K, or /)"
+          >
+            <span class="cmd-trigger-ico" aria-hidden="true">🔍</span><kbd class="cmd-trigger-kbd">⌘K</kbd>
+          </button>
+
           <!-- City, World and View menus: every control that used to fill the bar's lower rows, grouped. Each button keeps its id and dialog binding. -->
           <nav class="modal-nav top-menus" aria-label="Menus">
             <button type="button" id="btn-menu-city" class="nav-btn top-menu-btn" popovertarget="menu-city" title="Your civilization, patron, City Hall, utilities, pantheon and ages">City <svg class="ui-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></button>
@@ -350,7 +360,7 @@
                 </button>
               </div>
               <details class="smart-subpalette">
-                <summary>🏗️ Architect Direct Plop (34)</summary>
+                <summary>🏗️ Architect Direct Plop (43)</summary>
                 <div role="toolbar" focusgroup="toolbar wrap" aria-label="Architect direct plop structures" aria-controls="city-canvas" class="tool-group">
                   <button type="button" data-tool="civ_house" aria-pressed="false" title="Cottage Dwelling (Z)">
                     <span class="t-ico" aria-hidden="true">🏘️</span><span class="t-lbl">House</span>
@@ -424,6 +434,9 @@
                   <button type="button" data-tool="civ_hunting_lodge" aria-pressed="false" title="Hunting Lodge: sends a hunter after deer nearby and keeps a small herd around it. The more open woods and meadow around it, the more game.">
                     <span class="t-ico" aria-hidden="true">🦌</span><span class="t-lbl">Hunting Lodge</span>
                   </button>
+                  <button type="button" data-tool="civ_fishing_wharf" aria-pressed="false" title="Fishing Wharf (1×1 Age I+ coastal timber wharf &amp; boathouse)">
+                    <span class="t-ico" aria-hidden="true">🎣</span><span class="t-lbl">Wharf</span>
+                  </button>
                   <button type="button" data-tool="civ_industry" aria-pressed="false" title="Lumber Mill or Ore Mine">
                     <span class="t-ico" aria-hidden="true">⛏️</span><span class="t-lbl">Mill/Mine</span>
                   </button>
@@ -441,6 +454,9 @@
                   </button>
                   <button type="button" data-tool="civ_food_plant" aria-pressed="false" title="Bakery &amp; Food Processing Plant">
                     <span class="t-ico" aria-hidden="true">🥖</span><span class="t-lbl">Food Plant</span>
+                  </button>
+                  <button type="button" data-tool="civ_cannery" aria-pressed="false" title="Waterfront Cannery (2×2 Age II+ fish &amp; food processing hall)">
+                    <span class="t-ico" aria-hidden="true">🥫</span><span class="t-lbl">Cannery</span>
                   </button>
                   <button type="button" data-tool="civ_brewery" aria-pressed="false" title="Craft Brewery &amp; Maltings">
                     <span class="t-ico" aria-hidden="true">🛢️</span><span class="t-lbl">Brewery</span>
@@ -768,11 +784,12 @@
                 <button type="button" data-tool="civ_landfill" aria-pressed="false" title="Landfill Zone — Click 1×1 or drag up to 6×6 (biodegrades naturally &amp; reclaimed by incinerators/plasma)"><span class="t-ico">🗑️</span><span class="t-lbl">Landfill Zone</span></button>
               </div>
               <details class="smart-subpalette">
-                <summary>⚡ Power Generation &amp; Grid (9)</summary>
+                <summary>⚡ Power Generation &amp; Grid (10)</summary>
                 <div role="toolbar" focusgroup="toolbar wrap" aria-label="Power generation and grid" aria-controls="city-canvas" class="tool-group">
                   <button type="button" data-tool="civ_gas_plant" aria-pressed="false" title="Gas-Fired Power Plant 2×1"><span class="t-ico">🔥</span><span class="t-lbl">Gas Plant 2×1</span></button>
                   <button type="button" data-tool="civ_wind_turbine" aria-pressed="false" title="Wind Turbine"><span class="t-ico">🌬️</span><span class="t-lbl">Wind</span></button>
                   <button type="button" data-tool="civ_solar_farm" aria-pressed="false" title="Solar Farm 2×2"><span class="t-ico">☀️</span><span class="t-lbl">Solar 2×2</span></button>
+                  <button type="button" data-tool="civ_hydro_dam" aria-pressed="false" title="Upland Hydroelectric Dam 2×2 (Age II+) — impounds upland valley reservoir; generates strong zero-carbon MW scaled by head &amp; volume"><span class="t-ico">🏞️</span><span class="t-lbl">Hydro Dam 2×2</span></button>
                   <button type="button" data-tool="civ_nuclear_plant" aria-pressed="false" title="Nuclear Power Plant 3×3"><span class="t-ico">☢️</span><span class="t-lbl">Nuclear 3×3</span></button>
                   <button type="button" data-tool="civ_fusion_reactor" aria-pressed="false" title="Fusion Reactor 3×3 (Age III) — 4,800 MW clean zero-carbon endgame power"><span class="t-ico">⚛️</span><span class="t-lbl">Fusion 3×3</span></button>
                   <button type="button" data-tool="civ_offshore_wind" aria-pressed="false" title="Offshore Wind Farm 2×2 (Age III) — open water, needs a substation within 8 tiles of the shore"><span class="t-ico">🌊</span><span class="t-lbl">Offshore Wind 2×2</span></button>
@@ -881,7 +898,7 @@
                 </div>
               </details>
               <details class="smart-subpalette">
-                <summary>🏛️ Civic Halls, Media, Diplomacy &amp; Wonders (20)</summary>
+                <summary>🏛️ Civic Halls, Media, Diplomacy &amp; Wonders (22)</summary>
                 <div role="toolbar" focusgroup="toolbar wrap" aria-label="Civic halls, media, diplomacy and wonders" aria-controls="city-canvas" class="tool-group">
                   <button type="button" data-tool="civ_academy" aria-pressed="false" title="Lore Academy"><span class="t-ico">📚</span><span class="t-lbl">Academy</span></button>
                   <button type="button" data-tool="civ_granary" aria-pressed="false" title="Granary"><span class="t-ico">🏺</span><span class="t-lbl">Granary</span></button>
@@ -895,6 +912,8 @@
                   <button type="button" data-tool="civ_war_memorial" aria-pressed="false" title="War Memorial (Age II+): homes nearby are happier, and people recover from war faster"><span class="t-ico">🎖️</span><span class="t-lbl">War Memorial</span></button>
                   <button type="button" data-tool="civ_manor" aria-pressed="false" title="Milestone: Mayor's Manor"><span class="t-ico">🎩</span><span class="t-lbl">Manor ★</span></button>
                   <button type="button" data-tool="civ_mayors_statue" aria-pressed="false" title="Reward: Mayor's Statue (75%+ Approval or 1 Election Won)"><span class="t-ico">🗽</span><span class="t-lbl">Statue ★</span></button>
+                  <button type="button" data-tool="civ_sovereign_monument" aria-pressed="false" title="Sovereign Monument (3×3 late-game prestige monument)"><span class="t-ico">🏛️</span><span class="t-lbl">Sovereign 3×3</span></button>
+                  <button type="button" data-tool="civ_commemorative_plaza" aria-pressed="false" title="Commemorative Plaza (2×2 Age II+ World Expo / Summer Games landmark)"><span class="t-ico">🌐</span><span class="t-lbl">Expo Plaza</span></button>
                   <button type="button" data-tool="civ_grand_central" aria-pressed="false" title="Milestone: Grand Central Terminal"><span class="t-ico">🕰️</span><span class="t-lbl">Central ★</span></button>
                   <button type="button" data-tool="civ_exchange" aria-pressed="false" title="Milestone: Stock Exchange"><span class="t-ico">📈</span><span class="t-lbl">Exchange ★</span></button>
                   <button type="button" data-tool="civ_spaceport" aria-pressed="false" title="Milestone: Astral Spaceport"><span class="t-ico">🚀</span><span class="t-lbl">Spaceport ★</span></button>
@@ -1329,6 +1348,48 @@
             <button type="button" id="btn-draft-undo" class="mini-btn" disabled title="Remove last staged ghost item">↩ Undo</button>
             <button type="button" id="btn-draft-clear" class="mini-btn" disabled title="Discard all staged ghost items">🗑️ Clear</button>
             <button type="button" id="btn-draft-exit" class="mini-btn" title="Pause/resume Master Plan sketch mode (keeps staged ghosts until cleared or committed) (⇧P)">✕ Pause (⇧P)</button>
+          </div>
+          <div id="sculpt-mode-bar" class="sculpt-mode-bar" role="region" aria-label="Year 0 Pre-Game Sculpt Mode" hidden>
+            <div class="sculpt-bar-head">
+              <div class="sculpt-bar-title-group">
+                <span class="sculpt-year0-badge">YEAR 0 · FREE SCULPT</span>
+                <strong>🏔️ Pre-Game Terrain &amp; Resource Sculptor</strong>
+                <span id="sculpt-brush-hint" class="sculpt-brush-hint">Lift sea tiles into sandy coastline or raise land elevation by one step.</span>
+              </div>
+              <div class="sculpt-bar-actions">
+                <button type="button" id="sculpt-share-code-btn" class="mini-btn sculpt-share-pill" title="Copy current map share code">
+                  <span aria-hidden="true">📋</span>
+                  <code id="sculpt-share-code-text">ISO1-PANT-1KA-TEMP-R1-00</code>
+                </button>
+                <button type="button" id="btn-sculpt-reset" class="mini-btn" title="Restore terrain and resource deposits to the freshly generated map">↺ Reset Terrain</button>
+                <button type="button" id="btn-sculpt-commit" class="primary-btn sculpt-commit-btn" title="Exit Pre-Game Sculpt Mode and start Year 1 gameplay">🏛️ Found City &amp; Start Year 1</button>
+              </div>
+            </div>
+            <div class="sculpt-bar-controls">
+              <div class="sculpt-brush-group" role="group" aria-label="Terrain sculpt brushes">
+                <span class="sculpt-group-lbl">Terrain</span>
+                <button type="button" class="mini-btn sculpt-brush-btn" data-sculpt-brush="raise_land" aria-pressed="true" title="Raise Land / Coastline">🏝️ Raise Land</button>
+                <button type="button" class="mini-btn sculpt-brush-btn" data-sculpt-brush="lower_water" aria-pressed="false" title="Lower to Water / Sea">🌊 Lower Sea</button>
+                <button type="button" class="mini-btn sculpt-brush-btn" data-sculpt-brush="carve_river" aria-pressed="false" title="Carve River Channel">🏞️ Carve River</button>
+                <button type="button" class="mini-btn sculpt-brush-btn" data-sculpt-brush="raise_mountain" aria-pressed="false" title="Raise Mountain Ridge">⛰️ Mountain</button>
+                <button type="button" class="mini-btn sculpt-brush-btn" data-sculpt-brush="flatten_plains" aria-pressed="false" title="Flatten Plains">🌾 Flatten</button>
+                <button type="button" class="mini-btn sculpt-brush-btn" data-sculpt-brush="smooth_terrain" aria-pressed="false" title="Smooth Terrain">〰️ Smooth</button>
+              </div>
+              <div class="sculpt-brush-group" role="group" aria-label="Resource deposit brushes">
+                <span class="sculpt-group-lbl">Deposits</span>
+                <button type="button" class="mini-btn sculpt-brush-btn" data-sculpt-brush="paint_forest" aria-pressed="false" title="Paint Forest / Woodland (land-only)">🌲 Forest</button>
+                <button type="button" class="mini-btn sculpt-brush-btn" data-sculpt-brush="paint_stone" aria-pressed="false" title="Paint Stone Deposit (land-only)">🪨 Stone</button>
+                <button type="button" class="mini-btn sculpt-brush-btn" data-sculpt-brush="paint_coal" aria-pressed="false" title="Paint Coal Seam (land-only)">⚫ Coal</button>
+                <button type="button" class="mini-btn sculpt-brush-btn" data-sculpt-brush="paint_oil" aria-pressed="false" title="Paint Oil Field (land-only)">🛢️ Oil</button>
+                <button type="button" class="mini-btn sculpt-brush-btn" data-sculpt-brush="paint_fish" aria-pressed="false" title="Paint Fish Shoal (water-only)">🐟 Fish</button>
+                <button type="button" class="mini-btn sculpt-brush-btn" data-sculpt-brush="erase_deposit" aria-pressed="false" title="Erase Deposit or Woodland">🧹 Erase</button>
+              </div>
+              <label class="sculpt-size-control" for="sculpt-brush-size" title="Adjust sculpt brush diameter (1 to 5)">
+                <span class="sculpt-group-lbl">Brush</span>
+                <input id="sculpt-brush-size" type="range" min="1" max="5" step="1" value="2" aria-label="Sculpt brush size" />
+                <output id="sculpt-brush-size-out" for="sculpt-brush-size">2</output>
+              </label>
+            </div>
           </div>
           <div id="photo-mode-bar" class="photo-mode-bar" hidden>
             <div class="photo-bar-row" role="group" aria-label="Scene and camera controls">
@@ -1858,6 +1919,7 @@
       <div id="map-gen-dialog-body" class="dialog-body map-gen-body"></div>
       <div class="dialog-foot map-gen-foot">
         <button type="button" commandfor="map-gen-dialog" command="close" class="secondary-btn">Cancel</button>
+        <button type="button" id="map-gen-sculpt-btn" class="secondary-btn map-gen-sculpt-btn" title="Launch this map paused in Year 0 with free terrain and deposit sculpt brushes">🏔️ Sculpt Terrain First (Year 0)</button>
         <button type="button" id="map-gen-generate-btn" class="primary-btn map-gen-launch-btn">🗺️ Generate &amp; Play Map</button>
       </div>
     </dialog>
@@ -2521,6 +2583,37 @@
           <button type="button" id="cd-update-btn" class="primary-btn" hidden title="Apply this custom 3D track &amp; palette directly to the selected city Roller Coaster">✨ Update 3D Coaster</button>
           <button type="button" id="cd-place-btn" class="primary-btn" title="Close Designer and stamp this 4×4 custom 3D Roller Coaster anywhere on the map (R rotates)">🏗️ Place Coaster on Map</button>
         </div>
+      </div>
+    </dialog>
+
+    <dialog id="command-palette-dialog" closedby="any" aria-labelledby="cmd-palette-heading" class="cmd-palette-dialog">
+      <h2 id="cmd-palette-heading" class="visually-hidden">Command Palette and Quick Search</h2>
+      <div class="cmd-palette-search">
+        <span class="cmd-palette-search-ico" aria-hidden="true">🔍</span>
+        <label for="command-palette-input" class="visually-hidden">Search tools, overlays, districts, landmarks, problems, panels, and actions</label>
+        <input
+          id="command-palette-input"
+          type="search"
+          class="cmd-palette-input"
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded="true"
+          aria-controls="command-palette-list"
+          aria-activedescendant=""
+          placeholder="Search tools, overlays, districts, landmarks, problems, actions…"
+          autocomplete="off"
+          spellcheck="false"
+          autofocus
+        />
+        <button type="button" id="cmd-palette-close" class="close-x" aria-label="Close Command Palette">✕</button>
+      </div>
+      <div id="command-palette-filters" class="cmd-palette-filters" role="group" aria-label="Filter commands by category"></div>
+      <ul id="command-palette-list" class="cmd-palette-list" role="listbox" aria-label="Matching commands"></ul>
+      <div class="cmd-palette-foot">
+        <span id="command-palette-status" class="cmd-palette-status" role="status" aria-live="polite"></span>
+        <span class="cmd-palette-hints" aria-hidden="true">
+          <kbd>↑</kbd><kbd>↓</kbd> Navigate · <kbd>↵</kbd> Run · <kbd>Esc</kbd> Close
+        </span>
       </div>
     </dialog>
 

@@ -15,7 +15,30 @@ import { CHUNK, SEA_RISE_MAX_Y, WATER_Y, isWaterTile } from './coords3d.ts';
 import { shoreSdfAt, waterDepthAt } from './terrainField.ts';
 import { getHourUniform, getNightUniform, getSideShadeUniform, getTimeUniform, getWeatherUniforms, patchFocusDim } from './materials3d.ts';
 import { buildReflectionSampler } from './water/shoreReflect.ts';
+import { emitMountainStreamsChunk } from './water/mountainStreams.ts';
+import { emitReservoirChunk } from './water/reservoir.ts';
 import { shoreTrimmer } from './water/shoreLine.ts';
+
+export {
+  MAX_MOUNTAIN_STREAMS,
+  MIN_SOURCE_ELEVATION,
+  MIN_SOURCE_SPACING,
+  WATERFALL_CLIFF_CLEARANCE,
+  getMountainStreams,
+  isStreamableHighlandTile,
+  resetMountainStreamCache,
+  takeMountainStreamDirtyChunks,
+  traceMountainStreams,
+  type MountainStream,
+  type WaterfallDrop,
+} from './water/mountainStreams.ts';
+export {
+  MIN_RESERVOIR_Y,
+  getReservoirDepth,
+  isReservoirTile,
+  resolveReservoirSurfaceY,
+  type ReservoirTileFields,
+} from './water/reservoir.ts';
 
 /**
  * Far water LOD (renderer chunks only: the water batch carries `lodNear`/`lodFar`, see `GeoBatch.enableLod`).
@@ -138,6 +161,9 @@ export function buildWaterChunk(ctx: ChunkBuildContext): void {
       far.useEmis = true;
     }
   }
+  // Elevated impounded reservoirs (`reservoirDepth > 0`, Phase 4 B3 hydro_dam hook) + dynamic mountain streams & waterfalls.
+  emitReservoirChunk(ctx, refl);
+  emitMountainStreamsChunk(ctx);
 }
 
 interface MergedWater {
@@ -379,7 +405,7 @@ export function getWaterMaterial(): THREE.MeshStandardMaterial {
       .replace('#include <common>', '#include <common>\nattribute float aEmis;\nuniform float uTime;\nuniform float uSeaRise;\nuniform float uWaterSwell;\nvarying float vDepth;\nvarying vec3 vWPos;')
       .replace(
         '#include <begin_vertex>',
-        '#include <begin_vertex>\ntransformed.y += uSeaRise * 0.075;\nvec3 wPosTmp = (modelMatrix * vec4(transformed, 1.0)).xyz;\nfloat swEnv = uWaterSwell * 0.042 * smoothstep(0.4, 2.2, aEmis);\ntransformed.y += (sin(dot(wPosTmp.xz, vec2(0.48, 0.26)) + uTime * 2.1) + 0.55 * sin(dot(wPosTmp.xz, vec2(-0.22, 0.41)) + uTime * 1.65)) * 0.65 * swEnv;\nvDepth = aEmis;\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;'
+        '#include <begin_vertex>\nfloat isOcean = step(transformed.y, 0.0);\ntransformed.y += uSeaRise * 0.075 * isOcean;\nvec3 wPosTmp = (modelMatrix * vec4(transformed, 1.0)).xyz;\nfloat swEnv = uWaterSwell * 0.042 * smoothstep(0.4, 2.2, aEmis) * isOcean;\ntransformed.y += (sin(dot(wPosTmp.xz, vec2(0.48, 0.26)) + uTime * 2.1) + 0.55 * sin(dot(wPosTmp.xz, vec2(-0.22, 0.41)) + uTime * 1.65)) * 0.65 * swEnv;\nvDepth = aEmis;\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;'
       );
     shader.fragmentShader = shader.fragmentShader
       // vertex colour is the reflection tint here, not a multiplier on the water colour

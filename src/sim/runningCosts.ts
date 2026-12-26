@@ -46,6 +46,8 @@ const NO_RUNNING_COST: ReadonlySet<StructureType> = new Set<StructureType>([
   'wall',
   'gate',
   'mayors_statue', // a civic reward, promised as free to keep
+  'sovereign_monument', // permanent late-game sovereign monument paid upfront
+  'commemorative_plaza', // permanent City Arc civic reward
   // fuel, reactor and waste bills: sim/utilities/power.ts and waste.ts
   'gas_plant',
   'nuclear_plant',

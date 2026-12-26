@@ -256,13 +256,63 @@ import { stepAiClimateWorks, wantsCleanPower } from './aiClimateWorks.ts';
 import { stepAiFreightRoads } from './aiFreightRoads.ts';
 import { hasClimatePledge } from './climatePledge.ts';
 import { hasStoneDeposit, isCoalSeam, isOilField, isReservedDeposit, isWorkingRefinery } from './mineSites.ts';
-import { FISH_MIN_CATCH, civFishesShoals, docksNearShoals, fishStock, isFishShoal, pickBoatDockWater, shoalsInReach } from './fishing.ts';
+import {
+  CANNERY_STRUCTURE,
+  CANNERY_SUPPLY_RANGE,
+  FISH_MIN_CATCH,
+  FISHING_WHARF_BOAT_CAP,
+  FISHING_WHARF_REACH,
+  FISHING_WHARF_STRUCTURE,
+  FISH_MIGRATION_INTERVAL_TICKS,
+  civFishesShoals,
+  evaluateFishingChain,
+  fishStock,
+  fishingHubBoatCapacity,
+  isCannery,
+  isFishShoal,
+  isFishingHub,
+  isFishingWharf,
+  pickBoatDockWater,
+  shoalsInReach,
+  stepFishingWharfAndCanneryTick,
+  stepSeasonalFishMigration,
+} from './fishing.ts';
 import { countNonWildlifeUnits, HABITAT_PER_DEER, habitatCount, lodgeNeedingHunter, stepHerds } from './hunting.ts';
 import { makeRoomForSpecialist } from './foodSources.ts';
 import { isNoFossilAutoBuildActive } from './scenarios.ts';
 // [feat-aviation]
 import { airportTechDemandMult, airportTier } from './aviation.ts';
 // [/feat-aviation]
+
+/**
+ * Fallback structure stats for Phase 4 buildings (`fishing_wharf`, `cannery`) while B4 registers them in
+ * `STRUCTURE_DEFS` in `src/sim/constants.ts`. Automatically yields to `STRUCTURE_DEFS[kind]` once present.
+ */
+const PHASE4_STRUCTURE_FALLBACKS: Record<
+  string,
+  { woodCost: number; stoneCost: number; goldCost: number; maxHp: number; minEra: number; territoryRadius: number }
+> = {
+  fishing_wharf: { woodCost: 18, stoneCost: 8, goldCost: 12, maxHp: 160, minEra: 1, territoryRadius: 3 },
+  cannery: { woodCost: 22, stoneCost: 16, goldCost: 30, maxHp: 180, minEra: 2, territoryRadius: 3 },
+};
+
+function getStructureDefSafe(kind: StructureType): {
+  woodCost: number;
+  stoneCost: number;
+  goldCost: number;
+  maxHp: number;
+  minEra: number;
+  territoryRadius: number;
+} {
+  return STRUCTURE_DEFS[kind] ?? PHASE4_STRUCTURE_FALLBACKS[kind] ?? {
+    woodCost: 16,
+    stoneCost: 8,
+    goldCost: 10,
+    maxHp: 140,
+    minEra: 1,
+    territoryRadius: 3,
+  };
+}
 
 function inBounds(x: number, y: number): boolean {
   return x >= 0 && y >= 0 && x < MAP_SIZE && y < MAP_SIZE;
@@ -2964,7 +3014,7 @@ export function recalculateTerritories(ctx: WorldContext): void {
       }
       const rad = hasBuilding
         ? Math.max(
-            isArchPark ? 2 : t.structure !== 'none' && t.structure !== 'ruins' ? STRUCTURE_DEFS[t.structure].territoryRadius : 0,
+            isArchPark ? 2 : t.structure !== 'none' && t.structure !== 'ruins' ? getStructureDefSafe(t.structure).territoryRadius : 0,
             halt ? STRUCTURE_DEFS.train_station.territoryRadius : 0
           )
         : 2;
@@ -3108,7 +3158,7 @@ export function checkAndAdvanceEra(ctx: WorldContext, civ: Civilization): boolea
         const { w: mw, h: mh } = getMultiTileSize(t);
         const areaMult = 1 + (mw * mh - 1) * 0.35;
         const nextMaxHp = Math.round(
-          STRUCTURE_DEFS[t.structure].maxHp * (1 + (nextEra - 1) * 0.35 + (t.level - 1) * 0.25) * areaMult
+          getStructureDefSafe(t.structure).maxHp * (1 + (nextEra - 1) * 0.35 + (t.level - 1) * 0.25) * areaMult
         );
         for (let dy = 0; dy < mh; dy++) {
           for (let dx = 0; dx < mw; dx++) {
@@ -3211,7 +3261,7 @@ export function placeAiStructure(
   kind: StructureType,
   opts?: { rot?: 0 | 1 | 2 | 3; link?: boolean }
 ): void {
-  const def = STRUCTURE_DEFS[kind];
+  const def = getStructureDefSafe(kind);
   const placedRot: (0 | 1 | 2 | 3) | undefined =
     opts?.rot ??
     (kind === 'cruise_terminal'
@@ -3336,7 +3386,35 @@ function siteSharedScore(
     (y + 1 < MAP_SIZE && tiles[y + 1][x].elevation === 0) ||
     (y > 0 && tiles[y - 1][x].elevation === 0);
 
-  if (kind === 'dock' && !nearWater) return -Infinity;
+  if ((kind === 'dock' || isFishingWharf(kind)) && !nearWater) return -Infinity;
+  if (isFishingWharf(kind)) {
+    if (t.elevation !== 1) return -Infinity;
+    let hasShoalWater = false;
+    for (const [dx, dy] of [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ] as const) {
+      const wn = tiles[y + dy]?.[x + dx];
+      if (wn && isNavigableWater(wn) && shoalsInReach(ctx, wn.x, wn.y, FISHING_WHARF_REACH)) {
+        hasShoalWater = true;
+        break;
+      }
+    }
+    if (!hasShoalWater) return -Infinity;
+  }
+  if (isCannery(kind)) {
+    if (t.elevation !== 1 && t.elevation !== 2) return -Infinity;
+    const nearHub = hasNearbyTile(
+      ctx.tiles,
+      x,
+      y,
+      CANNERY_SUPPLY_RANGE,
+      (n) => n.ownerCivId === civ.id && n.buildProgress >= 100 && (isFishingWharf(n.structure) || n.structure === 'dock')
+    );
+    if (!nearHub) return -Infinity;
+  }
   if (kind === 'beach_resort' && !nearWater && t.terrain !== 'sand') return -Infinity;
   if (kind === 'cruise_terminal') {
     if (t.elevation !== 1) return -Infinity;
@@ -3373,7 +3451,7 @@ function siteSharedScore(
     if (hab < HABITAT_PER_DEER * 2) return -Infinity;
   }
   const orthoBldgs = countOrthogonalBuildings(ctx, x, y);
-  if (orthoBldgs >= 3 && kind !== 'town_hall' && kind !== 'dock' && kind !== 'lighthouse') return -Infinity;
+  if (orthoBldgs >= 3 && kind !== 'town_hall' && kind !== 'dock' && !isFishingWharf(kind) && kind !== 'lighthouse') return -Infinity;
   // Prefer keeping urban AI builds within 3 tiles of streets/anchors when streets exist
   if (nearStreets && !hasRoadNearby3Memo(ctx, x, y, stamp)) return -Infinity;
 
@@ -3383,6 +3461,14 @@ function siteSharedScore(
   if (kind === 'lumber_camp' && t.terrain === 'forest') score += 12;
   if (kind === 'coal_mine' || kind === 'oil_derrick') score += 18;
   if (kind === 'hunting_lodge') score += Math.min(20, Math.round(habitatCount(ctx, x, y) * 0.15));
+  if (isFishingWharf(kind)) score += 24;
+  if (isCannery(kind)) {
+    if (hasNearbyTile(ctx.tiles, x, y, 10, (n) => n.ownerCivId === civ.id && isFishingWharf(n.structure))) {
+      score += 20;
+    } else if (hasNearbyTile(ctx.tiles, x, y, 12, (n) => n.ownerCivId === civ.id && n.structure === 'dock')) {
+      score += 12;
+    }
+  }
   if (kind === 'wind_turbine' && t.elevation >= 2) score += 12;
   if (kind === 'refinery' && hasNearbyTile(ctx.tiles, x, y, 6, (n) => n.structure === 'oil_derrick' || isOilField(n))) {
     score += 15;
@@ -3594,6 +3680,12 @@ export interface CivStructureCounts {
    * and checks each lodge again before it acts. [feat-resource-deposits-fish-game]
    */
   huntingLodgeTiles: Tile[];
+  /** Finished dedicated Fishing Wharves (Phase 4). */
+  fishingWharves: number;
+  fishingWharfTiles: Tile[];
+  /** Finished Seafood Canneries (Phase 4). */
+  canneries: number;
+  canneryTiles: Tile[];
   workshops: number;
   warehouses: number;
   factories: number;
@@ -3779,6 +3871,10 @@ export function createEmptyCounts(): CivStructureCounts {
     batteryParks: 0,
     huntingLodges: 0,
     huntingLodgeTiles: [],
+    fishingWharves: 0,
+    fishingWharfTiles: [],
+    canneries: 0,
+    canneryTiles: [],
     workshops: 0,
     warehouses: 0,
     factories: 0,
@@ -4072,6 +4168,16 @@ export function accumulateStructureCount(ctx: WorldContext, c: CivStructureCount
     if (t.buildProgress >= 100) {
       c.huntingLodges++;
       c.huntingLodgeTiles.push(t);
+    }
+  } else if (isFishingWharf(t.structure)) {
+    if (t.buildProgress >= 100) {
+      c.fishingWharves++;
+      c.fishingWharfTiles.push(t);
+    }
+  } else if (isCannery(t.structure)) {
+    if (t.buildProgress >= 100) {
+      c.canneries++;
+      c.canneryTiles.push(t);
     }
   } else if (t.structure === 'workshop') {
     c.workshops += yieldWt;
@@ -4698,6 +4804,11 @@ function computeRawYields(
   const lectureHallWt = stat.lectureHalls + stat.lectureHallYieldDelta;
   const campusLoreMult = civ.campusSynergy?.loreMult ?? 1.0;
 
+  const fishChain =
+    stat.fishingWharves > 0 || stat.canneries > 0
+      ? evaluateFishingChain(ctx, civ, stat.fishingWharfTiles, stat.canneryTiles)
+      : null;
+
   const food =
     1.5 +
     harvestBase +
@@ -4705,6 +4816,7 @@ function computeRawYields(
     stat.warehouses * 1.2 +
     stat.compostLotCap * 2.2 +
     stat.specialtyFoodBonus +
+    (fishChain ? fishChain.rawCatchPerTick + fishChain.preservedFoodBonusPerTick : 0) +
     stat.packFoodBonus +
     biodomeWt * 2.0 * domeMult +
     (stat.hasPoseidonHarbor ? 6 : 0) +
@@ -4868,6 +4980,7 @@ function computeRawYields(
         staffed *
         disasterMods.industrialOutputMult +
       stat.docks * 2.2 * traitPortMult * disasterMods.coastalIncomeMult +
+      (fishChain ? fishChain.canneryExportGoldPerTick * traitPortMult : 0) +
       theaterWt * 2.4 +
       stat.universities * 1.5 +
       stadiumWt * 5.5 +
@@ -6800,6 +6913,22 @@ export function chooseAiBuild(
       ? Math.min(AI_GROWTH_CFG.maxHungryFarms, AI_GROWTH_CFG.farmCap + Math.floor(pop / AI_GROWTH_CFG.popPerHungryFarm))
       : AI_GROWTH_CFG.farmCap;
   pick('farm', have('farm', stat.farms) < Math.min(farmCap, 2 + Math.floor(pop / 24)));
+  // Severely hungry rival civs with established farms fast-track coastal Fishing Wharves and woodland Hunting Lodges
+  const foodCrisis = cpu && hungry && stat.farms >= 4 && civ.food < 20;
+  pick(
+    FISHING_WHARF_STRUCTURE,
+    () =>
+      foodCrisis &&
+      own(FISHING_WHARF_STRUCTURE, stat.fishingWharves) < Math.min(2, Math.max(1, stat.halls)) &&
+      !!siteFor(FISHING_WHARF_STRUCTURE)
+  );
+  pick(
+    'hunting_lodge',
+    () =>
+      foodCrisis &&
+      own('hunting_lodge', stat.huntingLodges) < Math.min(2, Math.max(1, stat.halls)) &&
+      !!siteFor('hunting_lodge')
+  );
   // Power: none yet for a sizeable town, or (Age II+) too few buildings powered while the plant count is below one
   // per ~14 housing/industry buildings (so it never adds plants the city does not need)
   const powerShort =
@@ -6869,11 +6998,27 @@ export function chooseAiBuild(
   pick('academy', have('academy', stat.academies) < 1 + Math.floor(eraWeight(era) / 2) + (cpu ? Math.floor(pop / 700) : 0));
   pick('dock', () => own('dock', stat.docks) < 1 && !!siteFor('dock'));
   pick('mine', () => have('mine', stat.mines) < tgt('mine') && !!siteFor('mine'));
-  // AI rivals compete for strategic Coal Seams, Oil Fields, Refineries, and Hunting Lodges
+  // AI rivals compete for strategic Coal Seams, Oil Fields, Refineries, Hunting Lodges, Fishing Wharves & Canneries
   pick('coal_mine', () => cpu && civ.coal !== undefined && own('coal_mine', stat.coalMines) < 2 && !!siteFor('coal_mine'));
   pick('oil_derrick', () => cpu && civ.oil !== undefined && era >= 2 && own('oil_derrick', stat.oilDerricks) < 2 && !!siteFor('oil_derrick'));
   pick('refinery', () => cpu && civ.oil !== undefined && era >= 3 && stat.oilDerricks >= 1 && own('refinery', stat.refineries) < 1 && !!siteFor('refinery'));
   pick('hunting_lodge', () => cpu && own('hunting_lodge', stat.huntingLodges) < Math.min(2, Math.max(1, stat.halls)) && !!siteFor('hunting_lodge'));
+  pick(
+    FISHING_WHARF_STRUCTURE,
+    () =>
+      cpu &&
+      own(FISHING_WHARF_STRUCTURE, stat.fishingWharves) < Math.min(2, Math.max(1, stat.halls)) &&
+      !!siteFor(FISHING_WHARF_STRUCTURE)
+  );
+  pick(
+    CANNERY_STRUCTURE,
+    () =>
+      cpu &&
+      era >= 2 &&
+      (stat.fishingWharves >= 1 || stat.docks >= 1) &&
+      own(CANNERY_STRUCTURE, stat.canneries) < Math.min(2, Math.max(1, stat.fishingWharves)) &&
+      !!siteFor(CANNERY_STRUCTURE)
+  );
   // The five landmarks are computer-only: the player's auto-build keeps its old wishlist (its few tries per plan
   // would otherwise be spent on landmarks it cannot site, and never reach barracks, a second town or the wonder)
   pick(
@@ -8145,6 +8290,9 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
   if (ctx.totalTicks % 6 === 0) {
     cleanupRedundantRoadBlobs(ctx, 16);
   }
+  if (ctx.totalTicks > 0 && ctx.totalTicks % FISH_MIGRATION_INTERVAL_TICKS === 0) {
+    stepSeasonalFishMigration(ctx);
+  }
 
   // Tally buildings & passive income per civ
   const counts = new Map<number, CivStructureCounts>();
@@ -8601,7 +8749,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
       const { w: mw, h: mh } = getMultiTileSize(t);
       const areaMult = 1 + (mw * mh - 1) * 0.35;
       const mult = (1 + (eraWeight(t.structureEra) - 1) * 0.35 + (nextLevel - 1) * 0.25) * areaMult;
-      const nextMaxHp = Math.round(STRUCTURE_DEFS[t.structure].maxHp * mult);
+      const nextMaxHp = Math.round(getStructureDefSafe(t.structure).maxHp * mult);
       const ox = t.multiTileOrigin ? t.multiTileOrigin.x : t.x;
       const oy = t.multiTileOrigin ? t.multiTileOrigin.y : t.y;
       for (let dy = 0; dy < mh; dy++) {
@@ -8890,6 +9038,15 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
       const sale = oilSaleForPolicy(civ.oil ?? 0, stat.refineries > 0, civ.oilTradePolicy ?? 'export'); // one finished refinery is enough; a second adds nothing
       civ.oil = (civ.oil ?? 0) - sale.tons;
       oilSaleGold = sale.gold;
+    }
+    // Dedicated Fishing Wharf -> Cannery production chain: drain shoals and record landed seafood rate.
+    // Food & export gold were already included in `yields` above so creditResources is false here.
+    if (stat.fishingWharves > 0 || stat.canneries > 0) {
+      stepFishingWharfAndCanneryTick(ctx, civ, {
+        wharfTiles: stat.fishingWharfTiles,
+        canneryTiles: stat.canneryTiles,
+        creditResources: false,
+      });
     }
     civ.gold += yields.gold + coalSaleGold + oilSaleGold;
     noteSpectacleTourismGold(ctx, civ, charterMods.goldMult); // what a reload must keep back of a show's fee
@@ -9618,9 +9775,10 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
     // shoal needs: when the player's roster is exactly at its cap and this pass could spawn, one idle villager is
     // retired and the boat spawns in its place right now, so the civ never goes over its cap. Rivals never get here.
     let makeRoomFor: UnitRole | null = null;
+    const totalFishingHubs = stat.docks + stat.fishingWharves;
     if (
       civFishesShoals(ctx, civ) &&
-      stat.docks > 0 &&
+      totalFishingHubs > 0 &&
       civ.capital &&
       civ.food >= 22 &&
       civOwnedUnitCount < AI_GROWTH_CFG.civUnitCap &&
@@ -9628,7 +9786,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
     ) {
       let boats = 0;
       for (const u of civUnits) if (u.role === 'boat') boats++;
-      if (boats < docksNearShoals(ctx, civ) && makeRoomForSpecialist(ctx, civ)) {
+      if (boats < fishingHubBoatCapacity(ctx, civ) && makeRoomForSpecialist(ctx, civ)) {
         civUnits = ctx.units.filter((u) => u.civId === civ.id && u.role !== 'avatar' && !isVehicleUnitRole(u.role));
         civOwnedUnitCount--;
         makeRoomFor = 'boat';
@@ -9684,7 +9842,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
         role = 'scholar';
       } else if (stat.airports > 0 && rc('airship') < stat.airports) {
         role = 'airship';
-      } else if (rc('boat') < stat.docks && ctx.rng() < 0.7) {
+      } else if (rc('boat') < stat.docks + stat.fishingWharves * FISHING_WHARF_BOAT_CAP && ctx.rng() < 0.7) {
         role = 'boat';
       } else if (rc('hunter') + huntersAdded < stat.huntingLodges) {
         role = 'hunter';
@@ -9880,7 +10038,13 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
           crowded,
         });
         if (!desired) break;
+        // Skip structures not yet registered in STRUCTURE_DEFS (e.g. parallel B4 worktree before merge) so
+        // downstream passes like serviceCapacity.ts never dereference an undefined StructureDef.
         const def = STRUCTURE_DEFS[desired];
+        if (!def) {
+          skip.add(desired);
+          continue;
+        }
         // A town past the free cap also costs a charter (computer civs only; see aiTownCharterFee)
         const charter =
           isComputer && desired === 'town_hall' ? aiTownCharterFee(stat.halls + (pending.town_hall ?? 0), civ.population) : 0;
@@ -10191,7 +10355,7 @@ export function findBuildSiteNearDockWater(ctx: WorldContext, civ: Civilization,
       const t = ctx.tiles[y][x];
       if (
         t.ownerCivId === civ.id &&
-        (t.structure === 'dock' ||
+        (isFishingHub(t.structure) ||
           t.structure === 'sea_fort' ||
           t.structure === 'ferry_terminal' ||
           t.structure === 'cargo_seaport' ||

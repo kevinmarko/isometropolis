@@ -27,9 +27,12 @@ import { GRAND_CENTRAL_HALL_BUILDERS, type GrandCentralHallStructureType } from 
 import { NATURE_RESERVE_BUILDERS, reserveDomeVariant, type NatureReserveStructureType } from './natureReserveBuildings.ts';
 import { WATERFRONT_BUILDERS, type WaterfrontStructureType } from './waterfrontBuildings.ts';
 import { WAR_MEMORIAL_BUILDERS, type WarMemorialStructureType } from './warMemorialBuilding.ts';
+import { SOVEREIGN_MONUMENT_BUILDERS, type SovereignMonumentStructureType } from './sovereignMonument.ts'; // [feat-treasury-sinks]
 import { OIL_BUILDERS, type OilStructureType } from './oilBuildings.ts'; // [feat-resource-deposits-oil]
 import { COAL_BUILDERS, type CoalStructureType } from './coalBuildings.ts';
 import { HUNTING_BUILDERS, type HuntingStructureType } from './huntingBuildings.ts'; // [feat-resource-deposits-fish-game]
+import { PHASE3_BUILDERS, type Phase3StructureType } from './phase3Structures.ts'; // [feat-phase3-buildings]
+import { HYDRO_DAM_BUILDERS, type HydroDamStructureType } from './hydroDam.ts'; // [feat-hydro-dam]
 import { EMERGENCY_HEALTH_BUILDERS, type EmergencyHealthStructureType } from './emergencyHealthBuildings.ts';
 import { ALPINE_EXPO_BUILDERS, type AlpineExpoStructureType } from './alpineExpoBuildings.ts';
 import { AGRI_COASTAL_CULTURE_BUILDERS, type AgriCoastalCultureStructureType } from './agriCoastalCultureBuildings.ts';
@@ -125,9 +128,12 @@ export type M2BuildingStructureType =
   | NatureReserveStructureType // [feat-living-waterfronts]
   | WaterfrontStructureType // [feat-living-waterfronts]
   | WarMemorialStructureType // [feat-war-economy]
+  | SovereignMonumentStructureType // [feat-treasury-sinks]
   | OilStructureType // [feat-resource-deposits-oil]
   | CoalStructureType
   | HuntingStructureType // [feat-resource-deposits-fish-game]
+  | Phase3StructureType // [feat-phase3-buildings]
+  | HydroDamStructureType // [feat-hydro-dam]
   | EmergencyHealthStructureType
   | AlpineExpoStructureType
   | AgriCoastalCultureStructureType;
@@ -152,9 +158,12 @@ const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...NATURE_RESERVE_BUILDERS, // [feat-living-waterfronts]
   ...WATERFRONT_BUILDERS, // [feat-living-waterfronts]
   ...WAR_MEMORIAL_BUILDERS, // [feat-war-economy]
+  ...SOVEREIGN_MONUMENT_BUILDERS, // [feat-treasury-sinks]
   ...OIL_BUILDERS, // [feat-resource-deposits-oil]
   ...COAL_BUILDERS,
   ...HUNTING_BUILDERS, // [feat-resource-deposits-fish-game]
+  ...PHASE3_BUILDERS, // [feat-phase3-buildings]
+  ...HYDRO_DAM_BUILDERS, // [feat-hydro-dam]
   ...EMERGENCY_HEALTH_BUILDERS,
   ...ALPINE_EXPO_BUILDERS,
   ...AGRI_COASTAL_CULTURE_BUILDERS,
@@ -813,6 +822,7 @@ export const STRUCTURE_COVERAGE: Record<StructureType, StructureRenderLayer> = {
   courthouse: 'building',
   post_office: 'building',
   war_memorial: 'building', // [feat-war-economy]
+  sovereign_monument: 'building', // [feat-treasury-sinks]
   oil_derrick: 'building', // [feat-resource-deposits-oil] its own look (oilBuildings.ts)
   refinery: 'building', // [feat-resource-deposits-oil] its own look (oilBuildings.ts)
   hunting_lodge: 'building', // [feat-resource-deposits-fish-game] its own look (huntingBuildings.ts)
@@ -932,6 +942,12 @@ export const STRUCTURE_COVERAGE: Record<StructureType, StructureRenderLayer> = {
   arcade_pier: 'building',
   marina_berth: 'building',
   yacht_club: 'building',
+  // Phase 3 buildings (buildings/phase3Structures.ts)
+  fishing_wharf: 'building',
+  cannery: 'building',
+  commemorative_plaza: 'building',
+  // Phase 4 upland impounding hydroelectric dam (buildings/hydroDam.ts)
+  hydro_dam: 'building',
   // Healthcare & Emergency Services Pack
   neighborhood_clinic: 'building',
   medical_research_center: 'building',

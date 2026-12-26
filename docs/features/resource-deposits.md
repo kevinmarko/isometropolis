@@ -409,9 +409,55 @@ Found while playing:
 - Whether the minimap and layer repaint the instant a shoal's stock crosses `FISH_MIN_CATCH` (the dim shade) is not
   verified; it only affects when the dimmer teal appears.
 
+## Phase 4: Fishing Wharf -> Cannery chain, seasonal migrations, hunter memory & rival AI parity
+
+Why: Phase 3 left four deliberate follow-ups open — a dedicated coastal fishing/processing production chain, seasonal fish
+migrations, hunter memory for blocked rivers, and rival AI fishing & hunting parity (plus fixing the 240-unit herd freeze
+found in late-game cities).
+
+### What shipped
+- **Dedicated Fishing Wharf (`fishing_wharf`) → Cannery (`cannery`) production chain (`src/sim/fishing.ts`, `src/sim/businessEcosystem.ts`, `src/sim/civAi.ts`).**
+  - `fishing_wharf` acts as a specialized coastal fishing hub: supports `FISHING_WHARF_BOAT_CAP` = 2 boats (vs 1 for a generic
+    Harbor Dock), reaches shoals up to `FISHING_WHARF_REACH` = 20 tiles (vs 16), multiplies boat catch by
+    `FISHING_WHARF_CATCH_MULT` = 1.5, and pulls a direct raw catch haul (`FISHING_WHARF_BASE_RAW_CATCH` = 2.4 base, scaled by
+    era and seasonal yield multiplier) from reachable shoals each macro tick while preserving the `'fish'` node for regrowth.
+  - `cannery` is an industrial food-processing plant; when within `CANNERY_SUPPLY_RANGE` = 24 Manhattan tiles of an active
+    `fishing_wharf` (or active fishing `dock` / `poseidon_harbor` / `cargo_seaport` / `cargo_quay`), it processes landed catch
+    into preserved seafood (`CANNERY_FOOD_MULTIPLIER` = 1.6x food yield, 100% with road/adjacent access or 70% unroaded) and
+    earns export gold (`CANNERY_EXPORT_GOLD_PER_FOOD` = 0.55 gold per raw catch processed).
+  - In `src/sim/businessEcosystem.ts`, `fishing_wharf` emits `fresh_seafood_game` (capacity `10 × level`), `cannery` links
+    B2B to upstream `fresh_seafood_game` (+22% B2B output boost) and emits `processed_food` + `fresh_seafood_game` to stock
+    downstream grocers, bistros, markets, taverns and taprooms. Generic `dock` behavior stays 100% backward-compatible.
+- **Deterministic Seasonal Fish Migrations (`src/sim/fishing.ts`, `src/sim/civAi.ts`).**
+  - `seasonalFishYieldMultiplier(season, x, y, worldSeed)` uses a pure sin-free integer hash (zero `Math.random()`, zero
+    `ctx.rng()`) over 4×4 coastal cells and map latitude: Spring surges northern/temperate coastal spawning runs, Summer peaks
+    broad warm-water yields, Autumn shifts runs southward, and Winter retreats into deeper/warmer southern waters.
+  - `stepSeasonalFishMigration(ctx)` runs every `FISH_MIGRATION_INTERVAL_TICKS` = 12 ticks in `stepCivilizationsTick`, gently
+    redistributing 1–2 stock between adjacent shoals toward seasonally favored waters and drifting up to 6 edge shoal tiles
+    per step into adjacent empty shallow-water tiles along the seasonal gradient while strictly conserving total map fish stock
+    and shoal count (`conservedStockDelta === 0`).
+- **Hunter Memory for Unreachable Rivers / Water (`src/sim/hunting.ts`, `src/sim/units/wildlifeHunters.ts`).**
+  - Deterministic per-world, per-hunter bounded memory (`WeakMap<WorldContext, ...>`, capped at `HUNTER_MEMORY_MAX_ENTRIES` = 16
+    per hunter, expiry `HUNTER_UNREACHABLE_MEMORY_S` = 45 s of sim time) with test helpers `markHunterTargetUnreachable`,
+    `isHunterTargetRememberedUnreachable`, and `clearHunterMemory`.
+  - Whenever `landLineClear` fails across water or `moveUnit` stalls at a riverbank mid-trip, the hunter remembers that deer ID
+    and tile as unreachable for 45 s and immediately switches to an alternate reachable deer on its own landmass instead of
+    oscillating at the water's edge.
+- **Rival AI Fishing & Hunting Parity + Late-Game `HERD_UNIT_LIMIT` (`src/sim/civAi.ts`, `src/sim/hunting.ts`).**
+  - Rival AI civs now build and operate `hunting_lodge` (near forests/wild habitat), `fishing_wharf` (beside shoal-bearing
+    coastline, prioritized when hungry), and `cannery` (Era II+ near their fishing wharves/docks), spawn rival hunters and
+    fishing boats, and maintain deer herds around finished rival lodges.
+  - `HERD_UNIT_LIMIT` is decoupled from the 260-unit ambient vehicle cap (`AMBIENT_NON_WILDLIFE_CAP` = 260, `countNonWildlifeUnits`)
+    with `HERD_UNIT_LIMIT` = 600 and `WILDLIFE_CEILING` = 160, keeping deer herds healthy even in busy late-game cities with
+    350–450+ non-wildlife units.
+
+### Tests (Phase 4)
+- `fishingHuntingPhase4.test.ts` (fast, deterministic): covers `fishing_wharf` → `cannery` supply chain & `businessEcosystem`
+  `fresh_seafood_game` / `processed_food` linkage, `seasonalFishYieldMultiplier` & `stepSeasonalFishMigration` conservation and
+  determinism across all 4 seasons, hunter unreachable-river memory & mid-trip riverbank pivot, rival AI `hunting_lodge` /
+  `fishing_wharf` / `cannery` parity, and `HERD_UNIT_LIMIT` (600) thriving under 400 non-wildlife units.
+- `huntingLodge.test.ts`, `huntingHerd.test.ts`, `hunterUnit.test.ts`, `fishing.test.ts` all updated/verified green.
+
 ## Open items (none started)
-- A Fishing Wharf (a building that fishes on its own) was left out on purpose: fishing goes through the Harbor Dock and its
-  boats. Add one only if the player asks.
-- Rivals fishing or hunting, seasons for game or fish, and a hunter that remembers a deer it could not reach.
 - A coal-specific 3D model for the Coal Mine (colliery).
 - Coal and oil are not in the supply-chain or business-ecosystem commodity layers, and no structure has a coal or oil cost.

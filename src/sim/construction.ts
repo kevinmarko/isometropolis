@@ -125,6 +125,7 @@ const LARGE_STRUCTURES = new Set<StructureType>([
   'poseidon_harbor',
   'titan_foundry',
   'world_tree_sanctum',
+  'sovereign_monument',
 ]);
 
 /** Structures that are inherently mid-rise, civic, commercial-mid, or industrial buildings. */
@@ -148,6 +149,7 @@ const MEDIUM_STRUCTURES = new Set<StructureType>([
   'pharma_lab',
   'auto_plant',
   'food_plant',
+  'cannery',
   'brewery',
   'furniture_mill',
   'textile_plant',
@@ -173,6 +175,7 @@ const MEDIUM_STRUCTURES = new Set<StructureType>([
   'parking_garage',
   'barracks',
   'amphitheater',
+  'commemorative_plaza',
   'dock',
   'ferry_terminal',
   'airdock',
@@ -213,6 +216,7 @@ const POWER_PRODUCER_STRUCTURES = new Set<StructureType>([
   'solar_farm',
   'offshore_wind',
   'heliostat_tower',
+  'hydro_dam',
   'battery_park',
   'nuclear_plant',
   'plasma_gasifier',

@@ -2,7 +2,14 @@
  * Custom materials for dynamic 3D vehicles, V-shaped water wakes, and curved night light trails.
  */
 import * as THREE from 'three';
-import { getNightUniform, getSideShadeUniform, getTimeUniform, getWeatherUniforms, patchFocusDim } from '../materials3d.ts';
+import {
+  buildCloudShadowGlsl,
+  getNightUniform,
+  getSideShadeUniform,
+  getTimeUniform,
+  getWeatherUniforms,
+  patchFocusDim,
+} from '../materials3d.ts';
 import { peopleGlslHeader } from './peopleLook.ts';
 
 let vehicleMat: THREE.MeshStandardMaterial | null = null;
@@ -164,12 +171,7 @@ float dynN(vec2 p){ vec2 i=floor(p); vec2 f=fract(p); f=f*f*(3.0-2.0*f);
       )
       .replace(
         '#include <color_fragment>',
-        `#include <color_fragment>
-if (uCloud > 0.001) {
-  vec2 dynCp = vDynWPos.xz * 0.032 + vec2(uTime * 0.021, uTime * 0.009);
-  float dynCn = dynN(dynCp) * 0.62 + dynN(dynCp * 2.3 + 7.1) * 0.38;
-  diffuseColor.rgb *= 1.0 - uCloud * 0.3 * smoothstep(0.46, 0.68, dynCn);
-}`
+        `#include <color_fragment>\n${buildCloudShadowGlsl('vDynWPos', 'uCloud', 'uTime', 'dynN', 0.30)}`
       )
       .replace(
         '#include <normal_fragment_maps>',

@@ -29,3 +29,20 @@ export const SHOWCASE_SIM_TIMEOUT_MS = 300_000;
  * overran the 45 s CI default. 120 s keeps headroom while still catching a hang.
  */
 export const ARCHETYPE_SWEEP_TIMEOUT_MS = 120_000;
+
+/**
+ * Tests that call `applyToolToTiles` dozens of times on a full-size world (tourismArchaeology F6 regression: 31 calls).
+ * Every call snapshots the whole map for undo history and diffs it afterwards (`captureForEdit` ~45 ms plus
+ * `diffSinceCapture` ~340 ms), so each call costs ~0.35 s even for a single tile: ~9-10 s alone, over the 15 s default
+ * on 4 busy workers, and ~2.2x that on GitHub's 2-vCPU runner (~22 s). 45 s keeps headroom while staying well under
+ * vitest's 60 s worker RPC limit and still catching a hang.
+ */
+export const BULK_TOOL_EDIT_TIMEOUT_MS = 45_000;
+
+/**
+ * Tests that step one or two full-map worlds for 20-60 macro ticks (e.g. zoned-strip density demand comparisons in
+ * densityDemand.test.ts, rival AI build runs in huntingLodge.test.ts). Under 4-worker parallel contention a single
+ * 25-60 tick test takes ~10-25 s locally (~22-55 s on GitHub's 2-vCPU runner), tripping the 15 s default timeout.
+ * Pair with `yieldToEventLoop()` inside tick loops so vitest's 60 s worker RPC timeout cannot fire mid-test.
+ */
+export const MULTI_TICK_SIM_TIMEOUT_MS = 120_000;
