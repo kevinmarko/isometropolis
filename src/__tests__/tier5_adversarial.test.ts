@@ -1153,7 +1153,7 @@ function makeM7CleanArena(
   y0 = 0,
   y1 = 64
 ): WorldState {
-  const w = new WorldState('living_pantheon', 2026);
+  const w = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
   w.infiniteMana = true;
   for (const c of w.civs) c.autoBuild = false;
   const civ = w.getChosenCiv();

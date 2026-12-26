@@ -213,7 +213,10 @@ void main() {
     cu.uIntensity.value = this.blendIntensity;
 
     const edge = this.edgeAccentSource?.();
-    if (edge && edge.enabled && edge.amount > 1e-3 && depth !== writeBuffer.depthTexture) {
+    const sharedWriteDepth =
+      writeBuffer.depthTexture !== null &&
+      (depth === writeBuffer.depthTexture || depth.source === writeBuffer.depthTexture.source);
+    if (edge && edge.enabled && edge.amount > 1e-3 && !sharedWriteDepth) {
       cu.tDepth.value = depth;
       cu.uEdgeAmount.value = edge.amount;
       cu.uEdgeSpan.value = edge.span;
@@ -235,7 +238,7 @@ void main() {
   }
 }
 
-/** Half-float colour target with a depth texture; the composer clones it (depth included) for ping-pong. */
+/** Half-float colour target with a depth texture; pair with isolateComposerDepthTargets after EffectComposer clones it. */
 export function makeDepthTarget(w: number, h: number): THREE.WebGLRenderTarget {
   const depthTexture = new THREE.DepthTexture(w, h);
   depthTexture.type = THREE.UnsignedIntType;
@@ -243,6 +246,26 @@ export function makeDepthTarget(w: number, h: number): THREE.WebGLRenderTarget {
   const rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, depthTexture });
   rt.texture.name = 'EffectComposer.rt1';
   return rt;
+}
+
+/**
+ * Three.js r170 `RenderTarget.copy()` gives the cloned color texture a fresh `Source`, but shares the `depthTexture`
+ * `Source` between `renderTarget1` and `renderTarget2`. Replace `renderTarget2.depthTexture` when it aliases `rt1`'s
+ * object or GPU `Source` so reading `readBuffer.depthTexture` while writing `writeBuffer` never forms a feedback loop.
+ */
+export function isolateComposerDepthTargets(composer: {
+  renderTarget1: THREE.WebGLRenderTarget;
+  renderTarget2: THREE.WebGLRenderTarget;
+}): void {
+  const dt1 = composer.renderTarget1.depthTexture;
+  const dt2 = composer.renderTarget2.depthTexture;
+  if (!dt1 || !dt2) return;
+  if (dt1 !== dt2 && dt1.source !== dt2.source) return;
+  const isolated = new THREE.DepthTexture(composer.renderTarget2.width, composer.renderTarget2.height);
+  isolated.type = dt1.type;
+  isolated.format = dt1.format;
+  composer.renderTarget2.depthTexture = isolated;
+  if (dt2 !== dt1) dt2.dispose();
 }
 
 /** Above this composer pixel ratio GTAO drops back to half of the composer's size (its cost grows with the square). */

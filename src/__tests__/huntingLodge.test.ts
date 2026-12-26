@@ -356,8 +356,8 @@ const MAY_NAME_THE_LODGE: Readonly<Record<string, string>> = {
   'src/sim/units.ts': 'steps hunters from finished lodges to nearby wildlife and back',
   'src/sim/foodSources.ts': 'folds hunting and fishing rates and makes room for boats/hunters on living civs',
 };
-/** Of those, only these three may spell out the decree tool id: a tool is something the player presses. */
-const MAY_NAME_THE_LODGE_TOOL: readonly string[] = ['src/sim/constants.ts', 'src/sim/engine.ts', 'src/sim/smartTools.ts'];
+/** Of those, only these may spell out the decree tool id: a tool is something the player presses. */
+const MAY_NAME_THE_LODGE_TOOL: readonly string[] = ['src/sim/constants.ts', 'src/sim/constants/tools.ts', 'src/sim/engine.ts', 'src/sim/smartTools.ts'];
 
 /**
  * What an AI civ builds is chosen in civAi.ts by these functions and tables.
@@ -427,7 +427,11 @@ describe('who builds a lodge', () => {
   });
 
   it('AI pick lists include hunting_lodge in chooseAiBuild & siteSharedScore while keeping all AI pick declarations intact', () => {
-    const civAi = [sim.get('src/sim/civAi.ts') ?? '', sim.get('src/sim/ai/aiGrowthConfig.ts') ?? ''].join('\n');
+    const civAi = [
+      sim.get('src/sim/civAi.ts') ?? '',
+      sim.get('src/sim/ai/aiGrowthConfig.ts') ?? '',
+      sim.get('src/sim/ai/zoneDemand.ts') ?? '',
+    ].join('\n');
     const { missing, naming } = scanPickCode(civAi, AI_PICK_CODE);
     expect(missing).toEqual([]);
     expect(naming).toEqual(expect.arrayContaining(['chooseAiBuild', 'siteSharedScore']));
