@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { WorldState } from '../sim/engine.ts';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 import type { Civilization, Tile, UnitAgent, UnitRole, VisualEffect } from '../types.ts';
 import { pendingBuildingHits, tileKey } from '../sim/war/hitHold.ts';
 import { flightEnd, flightSecOf, hasStarted } from '../sim/war/shotTiming.ts';
@@ -55,7 +56,7 @@ function spawn(w: WorldState, civ: Civilization, role: UnitRole, x: number, y: n
 
 /** `role` at (110, 110) ordered to attack a one-hit-point enemy wall (or gate) at (x, 110): the first blow breaches it. */
 function wallSiege(role: UnitRole, structure: 'wall' | 'gate', x: number) {
-  const w = new WorldState('living_pantheon', 777);
+  const w = cachedWorldFromKey('breach:living_pantheon:777', () => new WorldState('living_pantheon', 777));
   const a = w.getChosenCiv();
   const b = w.civs.find((c) => c.isAlive && c.id !== a.id)!;
   arena(w, 110, 110);
@@ -209,7 +210,7 @@ describe('WorldState.addChronicleLater', () => {
   const lines = (w: WorldState) => w.chronicle.map((c) => c.text);
 
   it('writes after the delay, and not before', () => {
-    const w = new WorldState('living_pantheon', 5);
+    const w = cachedWorldFromKey('breach:living_pantheon:5', () => new WorldState('living_pantheon', 5));
     w.addChronicleLater(0.4, 'late line', 'warn', { x: 3, y: 4 });
     expect(lines(w)).not.toContain('late line');
     w.stepDeferredResults(0.39);
@@ -220,14 +221,14 @@ describe('WorldState.addChronicleLater', () => {
   });
 
   it('a delay of 0 or less writes at once', () => {
-    const w = new WorldState('living_pantheon', 5);
+    const w = cachedWorldFromKey('breach:living_pantheon:5', () => new WorldState('living_pantheon', 5));
     w.addChronicleLater(0, 'now', 'info');
     w.addChronicleLater(-1, 'also now', 'info');
     expect(lines(w)).toEqual(expect.arrayContaining(['now', 'also now']));
   });
 
   it('lines come out in the order they were queued, even if a later one is due first', () => {
-    const w = new WorldState('living_pantheon', 5);
+    const w = cachedWorldFromKey('breach:living_pantheon:5', () => new WorldState('living_pantheon', 5));
     w.addChronicleLater(0.5, 'first', 'info');
     w.addChronicleLater(0.1, 'second', 'info');
     w.stepDeferredResults(0.2); // second is due, first is not: second waits so the news stays in order
@@ -238,7 +239,7 @@ describe('WorldState.addChronicleLater', () => {
   });
 
   it('counts down while the sim is paused too (the visual-effects clock), so a paused city never sits on a line', () => {
-    const w = new WorldState('living_pantheon', 5);
+    const w = cachedWorldFromKey('breach:living_pantheon:5', () => new WorldState('living_pantheon', 5));
     w.addChronicleLater(0.3, 'paused line', 'info');
     w.stepVisualEffectsRealtime(0.2);
     expect(lines(w)).not.toContain('paused line');
@@ -249,7 +250,7 @@ describe('WorldState.addChronicleLater', () => {
 
 describe('a city or wonder taken by a shell reads when the shell lands', () => {
   function capture() {
-    const w = new WorldState('living_pantheon', 777);
+    const w = cachedWorldFromKey('breach:living_pantheon:777', () => new WorldState('living_pantheon', 777));
     const a = w.getChosenCiv();
     const b = w.civs.find((c) => c.isAlive && c.id !== a.id)!;
     arena(w, 110, 110);
@@ -308,7 +309,7 @@ describe('a city or wonder taken by a shell reads when the shell lands', () => {
 
 describe('WorldState.addFaithLater', () => {
   it('pays after the delay, and not before', () => {
-    const w = new WorldState('living_pantheon', 5);
+    const w = cachedWorldFromKey('breach:living_pantheon:5', () => new WorldState('living_pantheon', 5));
     w.faith = 100;
     w.addFaithLater(0.4, 25);
     expect(w.faith).toBe(100);
@@ -319,14 +320,14 @@ describe('WorldState.addFaithLater', () => {
   });
 
   it('a delay of 0 or less pays at once, and the faith cap still applies', () => {
-    const w = new WorldState('living_pantheon', 5);
+    const w = cachedWorldFromKey('breach:living_pantheon:5', () => new WorldState('living_pantheon', 5));
     w.faith = w.maxFaith - 10;
     w.addFaithLater(0, 25);
     expect(w.faith).toBe(w.maxFaith);
   });
 
   it('counts down while the sim is paused too', () => {
-    const w = new WorldState('living_pantheon', 5);
+    const w = cachedWorldFromKey('breach:living_pantheon:5', () => new WorldState('living_pantheon', 5));
     w.faith = 100;
     w.addFaithLater(0.3, 20);
     w.stepVisualEffectsRealtime(0.2);
@@ -336,7 +337,7 @@ describe('WorldState.addFaithLater', () => {
   });
 
   it('a save while the award is waiting pays it first, so saving never loses faith or a line', () => {
-    const w = new WorldState('living_pantheon', 5);
+    const w = cachedWorldFromKey('breach:living_pantheon:5', () => new WorldState('living_pantheon', 5));
     w.faith = 100;
     w.addFaithLater(0.4, 25);
     w.addChronicleLater(0.4, 'a waiting line', 'info');
@@ -350,7 +351,7 @@ describe('WorldState.addFaithLater', () => {
   });
 
   it('results are delivered once each: a flush does not pay a result that was already due', () => {
-    const w = new WorldState('living_pantheon', 5);
+    const w = cachedWorldFromKey('breach:living_pantheon:5', () => new WorldState('living_pantheon', 5));
     w.faith = 100;
     w.addFaithLater(0.2, 10);
     w.stepDeferredResults(0.3);
@@ -361,7 +362,7 @@ describe('WorldState.addFaithLater', () => {
 
 describe('the faith for a capture waits for the shell, with the label and the line', () => {
   function takeCity() {
-    const w = new WorldState('living_pantheon', 777);
+    const w = cachedWorldFromKey('breach:living_pantheon:777', () => new WorldState('living_pantheon', 777));
     const a = w.getChosenCiv();
     const b = w.civs.find((c) => c.isAlive && c.id !== a.id)!;
     arena(w, 110, 110);
@@ -420,7 +421,7 @@ describe('the faith for a capture waits for the shell, with the label and the li
   });
 
   it('a forced vassalage pays its +20 faith, and its VASSAL! label, when the shell lands', async () => {
-    const w = new WorldState('living_pantheon', 777);
+    const w = cachedWorldFromKey('breach:living_pantheon:777', () => new WorldState('living_pantheon', 777));
     const a = w.getChosenCiv();
     const b = w.civs.find((c) => c.isAlive && c.id !== a.id)!;
     w.faith = 100;
@@ -441,7 +442,7 @@ describe('the faith for a capture waits for the shell, with the label and the li
 
 describe('a city changes hands when the shell lands', () => {
   function cityWithNeighbours() {
-    const w = new WorldState('living_pantheon', 777);
+    const w = cachedWorldFromKey('breach:living_pantheon:777', () => new WorldState('living_pantheon', 777));
     const a = w.getChosenCiv();
     const b = w.civs.find((c) => c.isAlive && c.id !== a.id)!;
     arena(w, 110, 110);
@@ -556,7 +557,7 @@ describe('a city changes hands when the shell lands', () => {
   });
 
   it('a siege shell fired at an enemy hall takes it on the frame the shell touches down, not when it is fired', () => {
-    const w = new WorldState('living_pantheon', 777);
+    const w = cachedWorldFromKey('breach:living_pantheon:777', () => new WorldState('living_pantheon', 777));
     const a = w.getChosenCiv();
     const b = w.civs.find((c) => c.isAlive && c.id !== a.id)!;
     arena(w, 110, 110);
