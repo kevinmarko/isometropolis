@@ -30,11 +30,12 @@ straight coast the correction is zero.
 
 ## Known limits
 
-- A chord stops at a chunk border (every 16 tiles), so a chunk's ground depends only on tiles its rebuild signature
-  covers. A long step that crosses a border gets a shorter chord and can leave a small square inlet; one is visible at
-  `zig` near tile (159, 153).
-- The foam shade within about 1.6 tiles of a chunk border can stay as it was after something is built on the shore just
-  across the border, until that chunk next rebuilds.
+- A chord can cross a chunk border (up to `CHAMFER_MAX` = 3 tiles), so a long step no longer leaves a square inlet at
+  `zig` near tile (159, 153) or a pale wedge in `wide` (checked before and after at both, plus two more bays). What decides
+  a chunk's ground is therefore every tile within `CHAMFER_REACH` (5) of it: `chunkSignatures.ts` hashes that ring, including
+  whether each tile is still natural ground (zone, road, deck, tunnel, lava), so building on the land beside a step rebuilds
+  the neighbour whose cut it removes. Before this the ring was 3 tiles and ignored land, so zoning land 2 tiles outside a
+  chunk left a stale cut (`shoreLine.test.ts` fails on the old code).
 - The covered triangles are still water to the game: the player cannot build there, and a boat could cross one.
 - Very jagged coasts read as straight facets, in keeping with the low-poly look, not as curves.
 

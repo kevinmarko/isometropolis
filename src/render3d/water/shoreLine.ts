@@ -29,6 +29,13 @@ export interface ShoreChamfer {
 
 /** Longest step (tiles) one chord spans: a coast that drops one tile every three still reads as one line. */
 export const CHAMFER_MAX = 3;
+/**
+ * How far past a chunk's border a tile can still decide what that chunk draws. A corner CHAMFER_MAX tiles out can have
+ * its chord end on the border and shade 1 to 2 tiles into the chunk (FADE1), and the land beside that corner lies one
+ * tile further out. chunkSignatures.ts hashes this many tiles around every chunk, so building on that land rebuilds
+ * the neighbour whose shoreline it changes.
+ */
+export const CHAMFER_REACH = CHAMFER_MAX + 2;
 /** The shallow depth follows the drawn line fully up to FADE0 tiles from it and is the plain field again from FADE1. */
 const FADE0 = 0.5;
 const FADE1 = 1.6;
@@ -40,7 +47,7 @@ function openWater(t: Tile | undefined): boolean {
 
 /**
  * Tiles the shore runs straight from the corner of water tile (tx, ty), stepping (dx, dy), with land on the (lx, ly) side.
- * Arms cross 16-tile chunk borders (up to `CHAMFER_MAX`); `chunkSignatures.ts` covers `CHAMFER_MAX + 1` tiles around each chunk.
+ * Arms cross 16-tile chunk borders (up to `CHAMFER_MAX`); `chunkSignatures.ts` hashes `CHAMFER_REACH` tiles around each chunk.
  */
 function armLength(tiles: Tile[][], mesh: TerrainMeshCache, tx: number, ty: number, dx: number, dy: number, lx: number, ly: number): number {
   let n = 0;

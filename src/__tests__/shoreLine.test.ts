@@ -9,7 +9,7 @@ import { CHUNK, WATER_Y } from '../render3d/coords3d.ts';
 import { shoreSdfAt, terrainSurfaceHeightAt, waterDepthAt } from '../render3d/terrainField.ts';
 import { SHORE_JOINT_DROP, buildTerrainChunk } from '../render3d/terrain3d.ts';
 import { computeChunkSignature } from '../render3d/core/chunkSignatures.ts';
-import { CHAMFER_MAX, collectShoreChamfers, shoreTrimmer } from '../render3d/water/shoreLine.ts';
+import { CHAMFER_MAX, CHAMFER_REACH, collectShoreChamfers, shoreTrimmer } from '../render3d/water/shoreLine.ts';
 import { buildWaterChunk } from '../render3d/water3d.ts';
 import { WorldState } from '../sim/engine.ts';
 import { MAP_SIZE } from '../types.ts';
@@ -255,6 +255,39 @@ describe('shoreline corners', () => {
       t.structure = 'none';
       t.zone = 'none';
       delete t.elevatedDeck;
+    }
+  });
+
+  it('invalidates the neighbouring chunk signature when the LAND beside a shore step is built on, up to CHAMFER_REACH tiles out', () => {
+    // A cut that crosses a chunk border is decided by the tile of land beside its corner, which can lie CHAMFER_MAX + 2
+    // tiles from the border it shades across. Ground that stops being natural (a zone, a road, a pier) removes the cut.
+    shape((x, y) => y < 40 - Math.floor((x - 30) / 3));
+    const baseSig = computeChunkSignature(world.tiles, 2, 2);
+    for (let out = 1; out <= CHAMFER_REACH; out++) {
+      const t = world.tiles[39][32 - out];
+      try {
+        t.zone = 'commercial';
+        expect(computeChunkSignature(world.tiles, 2, 2), `zone ${out} tiles out`).not.toBe(baseSig);
+        t.zone = 'none';
+        t.structure = 'road';
+        expect(computeChunkSignature(world.tiles, 2, 2), `road ${out} tiles out`).not.toBe(baseSig);
+      } finally {
+        t.zone = 'none';
+        t.structure = 'none';
+      }
+    }
+    expect(computeChunkSignature(world.tiles, 2, 2)).toBe(baseSig);
+  });
+
+  it('does not rebuild a chunk for land edits beyond the reach of any cut', () => {
+    shape((x, y) => y < 40 - Math.floor((x - 30) / 3));
+    const baseSig = computeChunkSignature(world.tiles, 2, 2);
+    const t = world.tiles[39][32 - CHAMFER_REACH - 4];
+    try {
+      t.zone = 'commercial';
+      expect(computeChunkSignature(world.tiles, 2, 2)).toBe(baseSig);
+    } finally {
+      t.zone = 'none';
     }
   });
 });
