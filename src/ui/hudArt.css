@@ -846,3 +846,78 @@ dialog {
   border-color: var(--gold);
   color: var(--hud-gold-ink);
 }
+
+/* ================================================================================================================
+   Follow-ups to the first pass: the resource strip when it overflows, and the last sky-blue emphasis colours.
+   ================================================================================================================ */
+
+/* When the strip scrolls (a narrow window), two small arrows say which side has more chips (topBarOverflow.ts). */
+#app > .top-bar {
+  position: relative;
+}
+#app > .top-bar > .metrics-arrow {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 2;
+  inline-size: 18px;
+  block-size: var(--hud-ctl);
+  padding: 0;
+  border: 1px solid var(--hud-gold-line);
+  border-radius: var(--hud-r);
+  background: linear-gradient(var(--hud-gold-fill), var(--hud-gold-fill)), var(--bg-deep);
+  color: var(--hud-gold-ink);
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+#app > .top-bar > .metrics-arrow[hidden] {
+  display: none;
+}
+#app > .top-bar > .metrics-arrow:hover {
+  border-color: var(--hud-hover-line);
+  background: linear-gradient(var(--accent-bg), var(--accent-bg)), var(--bg-deep);
+}
+#app > .top-bar > .metrics-arrow:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 1px;
+}
+
+/* 1400 px and under: the population chip keeps its count and drops the growth ("(+182/t)"), which its tooltip still
+   gives. "(Full)" stays, because a city with no free homes is the thing the player must notice. */
+@media (max-width: 1400px) {
+  #hud-pop .pop-growth:not([data-kind='full']) {
+    display: none;
+  }
+}
+
+/* Selection and emphasis are gold; sky blue stays for data (zone colours, severity, progress, dates). These were still
+   blue in the shared stylesheet, so they are restated here with the same selectors. */
+.play-mode-age-btn[aria-pressed='true'] {
+  border-color: var(--gold);
+  background: var(--hud-gold-fill);
+  color: var(--hud-gold-ink);
+}
+.map-gen-sculpt-btn {
+  border-color: var(--hud-gold-line);
+  color: var(--hud-gold-ink);
+}
+.map-gen-sculpt-btn:hover {
+  border-color: var(--hud-hover-line);
+  background: var(--hud-gold-fill);
+}
+#city-supply-chain-section .supply-info-card {
+  border-color: var(--hud-gold-line);
+}
+#city-supply-chain-section .supply-info {
+  color: var(--hud-gold-ink);
+}
+#city-events-section .event-chip {
+  background: var(--hud-gold-fill);
+  color: var(--hud-gold-ink);
+}
+.brand-slider {
+  --fill-color: var(--gold);
+}
