@@ -344,3 +344,46 @@ export function extractMapSeedConfig(
   }
   return cfg;
 }
+
+function safeDecodeParam(s: string): string {
+  try {
+    return decodeURIComponent(s.replace(/\+/g, ' '));
+  } catch {
+    return s;
+  }
+}
+
+function extractSeedParam(raw: string): string | null {
+  if (!raw) return null;
+  const cleaned = raw.replace(/^[#?]/, '');
+  if (!cleaned) return null;
+  for (const part of cleaned.split('&')) {
+    if (!part) continue;
+    const eq = part.indexOf('=');
+    if (eq < 0) continue;
+    const key = safeDecodeParam(part.slice(0, eq));
+    if (key.trim().toLowerCase() === 'seed') {
+      const val = safeDecodeParam(part.slice(eq + 1));
+      return val.trim() || null;
+    }
+  }
+  return null;
+}
+
+/**
+ * Extracts a `seed` share code parameter from `window.location.hash` (preferred) or `search`.
+ * Safely handles URL encoding and malformed `%` sequences without throwing.
+ */
+export function parseSeedCodeFromLocation(hash: string, search = ''): string | null {
+  return extractSeedParam(hash) || extractSeedParam(search) || null;
+}
+
+/**
+ * Builds a direct shareable URL for a `MapSeedConfig` using `#seed=<ENCODED_CODE>`,
+ * replacing any existing hash fragment while preserving the path and query string.
+ */
+export function buildShareableSeedUrl(baseHref: string, config: MapSeedConfig): string {
+  const code = encodeMapSeedCode(config);
+  const base = (baseHref || '').split('#')[0] || '';
+  return `${base}#seed=${encodeURIComponent(code)}`;
+}

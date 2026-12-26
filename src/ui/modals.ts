@@ -263,6 +263,13 @@ import { closeTopLayer } from './a11yFallbacks.ts';
 import { UtilityReportView } from './utilityReport.ts';
 import { countLineStops, formatAvgCommute } from '../sim/trafficThresholds.ts';
 import { renderCivWarEconomyCard } from './warEconomyPanel.ts';
+import {
+  applyTransitFleetBalancePlan,
+  computeTransitFleetBalancePlan,
+  formatLineFleetBadgeHtml,
+  renderTransitBalanceBannerHtml,
+} from '../sim/transitAutoBalance.ts';
+import { buildAnnualGazetteReport, renderAnnualGazetteCardHtml } from '../sim/annualGazette.ts';
 
 /** planLineRoute result per line object, valid while the line keeps the same path array (lines are rebuilt as new objects). */
 const lineRoutedCache = new WeakMap<TransitLine, { path: TransitLine['path']; routed: boolean }>();
@@ -407,6 +414,8 @@ export interface ModalsDependencies {
   getSecondsPerTick?: () => number | null;
   /** Opens the full Map Generator Studio modal with custom seeds & terrain sliders. */
   openMapGenerator?: () => void;
+  /** Saves a framed City Postcard PNG of the current viewport. */
+  onExportPostcard?: () => void;
 }
 
 
@@ -655,6 +664,17 @@ export class ModalsController {
         if (!Number.isFinite(x) || !Number.isFinite(y)) return;
         void closeTopLayer(dlg).then(() => this.deps.focusTile({ x, y }));
       });
+    }
+
+    if (typeof document.getElementById === 'function') {
+      const gazetteSec = document.getElementById('city-annual-gazette-section');
+      if (gazetteSec && typeof gazetteSec.addEventListener === 'function') {
+        gazetteSec.addEventListener('click', (e) => {
+          const btn = (e.target as HTMLElement | null)?.closest?.<HTMLButtonElement>('[data-gazette-action="save-postcard"]');
+          if (!btn) return;
+          void closeTopLayer(this.cityDialog).then(() => this.deps.onExportPostcard?.());
+        });
+      }
     }
 
     this.cityRecommendationsList.addEventListener('click', (e) => {
@@ -1033,6 +1053,19 @@ export class ModalsController {
           `Rush-Hour Surge Tolls ${active ? 'enabled (1.75× peak)' : 'disabled'}.`,
           'click'
         );
+        return;
+      }
+
+      if (op === 'auto-balance-fleet') {
+        const civLines = state.transitLines.filter((l) => l.civId === chosen.id);
+        const plan = computeTransitFleetBalancePlan(civLines);
+        const result = applyTransitFleetBalancePlan(state, plan);
+        this.renderCityHall();
+        const summary =
+          result.applied > 0
+            ? `Balanced ${result.applied} transit line${result.applied === 1 ? '' : 's'} (+${result.addedVehicles} / -${result.trimmedVehicles} veh).`
+            : 'Transit fleet is already balanced.';
+        this.deps.onStateMutated(summary, 'click');
         return;
       }
 
@@ -2377,6 +2410,9 @@ export class ModalsController {
         }
       }
       const civAerial = (state.aerialLines ?? []).filter((a) => a.ownerCivId === chosen.id);
+      const fleetPlan = computeTransitFleetBalancePlan(civLines);
+      const fleetActionById = new Map(fleetPlan.actions.map((a) => [a.lineId, a]));
+      const fleetBannerHtml = civLines.length > 0 ? renderTransitBalanceBannerHtml(fleetPlan) : '';
       const linesHtml =
         civLines.length > 0
           ? `<div class="regional-grid" style="max-height:420px;overflow-y:auto;">${civLines
@@ -2451,7 +2487,7 @@ export class ModalsController {
                 return `<div class="regional-card">
                   <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
                     <strong><span class="civ-dot" style="background:${lineCol}"></span>${modeIcon} ${esc(label)}${l.loop ? ' 🔄' : ''}</strong>
-                    <span class="insp-k">${esc(routeInfo)} · Every ${headway}m · ${l.riders} riders${(l.eventSurgeRiders ?? 0) > 0 ? ` · 🏟️+${l.eventSurgeRiders} surge` : ''} · ${l.peakLoadPct ?? 0}% load${capLv > 1 ? ` · Cap Lv.${capLv} (${capMultPct}%)` : ''}${hasHubBonus ? ' · 🅿️+Hub' : ''}${l.overcrowded ? ' · ⚠️ Crowded' : ''}${lineEconHtml}${transferHtml}</span>
+                    <span class="insp-k">${esc(routeInfo)} · Every ${headway}m · ${l.riders} riders${(l.eventSurgeRiders ?? 0) > 0 ? ` · 🏟️+${l.eventSurgeRiders} surge` : ''} · ${l.peakLoadPct ?? 0}% load${capLv > 1 ? ` · Cap Lv.${capLv} (${capMultPct}%)` : ''}${hasHubBonus ? ' · 🅿️+Hub' : ''}${l.overcrowded ? ' · ⚠️ Crowded' : ''}${lineEconHtml}${transferHtml} ${formatLineFleetBadgeHtml(fleetActionById.get(l.id))}</span>
                   </div>
                   <div style="display:flex;gap:6px;align-items:center;margin-top:6px;flex-wrap:wrap;">
                     <button type="button" class="mini-btn" data-transit-op="ride" data-line-id="${esc(l.id)}" ${
@@ -2568,7 +2604,7 @@ export class ModalsController {
               </div>
             </div>`
           : '';
-      this.cityTransitBody.innerHTML = `${splitHtml}${linesHtml}${aerialHtml}`;
+      this.cityTransitBody.innerHTML = `${splitHtml}${fleetBannerHtml}${linesHtml}${aerialHtml}`;
     }
 
     // [feat-budget-emergency]
@@ -2663,6 +2699,7 @@ export class ModalsController {
       `;
     }
 
+    this.renderCityAnnualGazetteSection(state, chosen);
     this.renderCityMilestonesSection(state, chosen);
     this.renderCityMayorClimateSection(state, chosen);
     this.renderCitySocialServicesSection(chosen);
@@ -3586,6 +3623,14 @@ export class ModalsController {
         </div>`;
       }).join('')}
     </div>`;
+  }
+
+  /** Annual Isometropolis Gazette city recap card at the top of City Hall Overview. */
+  private renderCityAnnualGazetteSection(state: WorldState, chosen = state.getChosenCiv()): void {
+    const section = document.getElementById('city-annual-gazette-section');
+    if (!section) return;
+    section.innerHTML = renderAnnualGazetteCardHtml(buildAnnualGazetteReport(state, chosen));
+    section.hidden = false;
   }
 
   /** City milestones: what has been earned, and how close the open ones are. */

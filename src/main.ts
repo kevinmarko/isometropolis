@@ -201,6 +201,7 @@ import {
   decodeMapSeedCode,
   encodeMapSeedCode,
   extractMapSeedConfig,
+  parseSeedCodeFromLocation,
   type MapSeedConfig,
 } from './sim/seedCodes.ts';
 import { SculptModeController, getSculptFootprint } from './ui/sculptMode.ts';
@@ -936,6 +937,7 @@ const modalsDeps: ModalsDependencies = {
     maybeOpenPendingDilemma();
   },
   openMapGenerator: () => mapGeneratorModal.open(),
+  onExportPostcard: () => exportPhotoPostcard(),
   focusTile: (coord) => {
     jumpCamera(coord.x, coord.y);
     selectedTile = coord;
@@ -5904,3 +5906,8 @@ if (typeof window !== 'undefined' && (window.location.hostname === '127.0.0.1' |
 }
 
 startRenderLoop();
+
+if (typeof window !== 'undefined') {
+  const urlSeed = parseSeedCodeFromLocation(window.location.hash, window.location.search);
+  if (urlSeed) mapGeneratorModal.openWithSeedCode(urlSeed);
+}

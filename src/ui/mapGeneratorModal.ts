@@ -15,6 +15,7 @@ import {
 } from '../sim/mapPresetInfo.ts';
 import {
   MAX_SHARE_SEED,
+  buildShareableSeedUrl,
   decodeMapSeedCode,
   encodeMapSeedCode,
   formatScenarioCodeBadge,
@@ -129,6 +130,7 @@ export class MapGeneratorModal {
   private previewTimer: ReturnType<typeof setTimeout> | null = null;
   private stripThumbTimer: ReturnType<typeof setTimeout> | null = null;
   private copyFlashTimer: ReturnType<typeof setTimeout> | null = null;
+  private copyLinkFlashTimer: ReturnType<typeof setTimeout> | null = null;
   private stripThumbGen = 0;
   private initialized = false;
 
@@ -155,6 +157,10 @@ export class MapGeneratorModal {
       if (this.copyFlashTimer !== null) {
         clearTimeout(this.copyFlashTimer);
         this.copyFlashTimer = null;
+      }
+      if (this.copyLinkFlashTimer !== null) {
+        clearTimeout(this.copyLinkFlashTimer);
+        this.copyLinkFlashTimer = null;
       }
     });
   }
@@ -195,6 +201,23 @@ export class MapGeneratorModal {
       this.dialog.showModal();
     }
     this.deps.onUiFeedback?.(undefined, 'click');
+  }
+
+  /** Decodes a share code and opens the Map Generator Studio pre-populated with it. */
+  public openWithSeedCode(rawCode: string): boolean {
+    const decoded = decodeMapSeedCode(rawCode);
+    if (!decoded.ok || !this.dialog) return false;
+    if (!this.initialized) {
+      this.mountLayout();
+      this.initialized = true;
+    }
+    this.applyDecodedSeedConfig(decoded.config);
+    if (!this.dialog.open) {
+      this.dialog.showModal();
+    }
+    const info = MAP_PRESET_INFO[decoded.config.preset];
+    this.deps.onUiFeedback?.(`Loaded map share code (${info.label})`, 'click');
+    return true;
   }
 
   private prepareOpen(): void {
@@ -289,6 +312,7 @@ export class MapGeneratorModal {
             <div class="map-gen-share-controls">
               <input id="map-gen-share-code" type="text" class="text-input map-gen-share-code-out" readonly aria-label="Current map share code" value="" />
               <button type="button" id="map-gen-copy-share" class="mini-btn" title="Copy compact map share code to clipboard">📋 Copy Code</button>
+              <button type="button" id="map-gen-copy-link" class="mini-btn" title="Copy direct shareable URL for this map &amp; scenario">🔗 Copy Link</button>
             </div>
           </div>
           <div class="map-gen-paste-field">
@@ -409,6 +433,26 @@ export class MapGeneratorModal {
       });
     });
 
+    const copyLinkBtn = document.getElementById('map-gen-copy-link') as HTMLButtonElement | null;
+    copyLinkBtn?.addEventListener('click', () => {
+      const url = buildShareableSeedUrl(
+        typeof window !== 'undefined' ? window.location.href : '',
+        this.getCurrentSeedConfig()
+      );
+      void copyTextToClipboard(url).then((ok) => {
+        if (copyLinkBtn) {
+          copyLinkBtn.textContent = ok ? '✓ Link Copied!' : '🔗 Copy Link';
+          if (this.copyLinkFlashTimer !== null) clearTimeout(this.copyLinkFlashTimer);
+          this.copyLinkFlashTimer = setTimeout(() => {
+            this.copyLinkFlashTimer = null;
+            copyLinkBtn.textContent = '🔗 Copy Link';
+          }, 1800);
+        }
+        this.setShareFeedback(ok ? 'Copied shareable map link to clipboard.' : `Share link: ${url}`, 'ok');
+        this.deps.onUiFeedback?.(ok ? 'Copied shareable map link' : undefined, 'click');
+      });
+    });
+
     const pasteInput = document.getElementById('map-gen-paste-share') as HTMLInputElement | null;
     const applyShareCode = (): void => {
       if (!pasteInput) return;
@@ -418,34 +462,8 @@ export class MapGeneratorModal {
         this.deps.onUiFeedback?.(decoded.error, 'alert');
         return;
       }
-      const cfg = decoded.config;
-      this.preset = cfg.preset;
-      this.climate = cfg.climate;
-      this.climateUserPinned = true;
-      this.seedText = String(cfg.seed);
-      setNewWorldSetup({
-        rivals: cfg.rivals,
-        peaceful: Boolean(cfg.peaceful),
-        sandbox: Boolean(cfg.sandbox),
-        startingAge: cfg.startingAge ?? 1,
-      });
-      this.values = {
-        waterPct: cfg.waterPct ?? 0,
-        mountainsPct: cfg.mountainsPct ?? 0,
-        forestsPct: cfg.forestsPct ?? 0,
-        rivers: cfg.rivers ?? 0,
-        resourcesPct: cfg.resourcesPct ?? 0,
-      };
-      this.thumbCache.clear();
-      this.syncControlsFromState();
-      this.updateLivePreview();
-      this.paintPresetStripThumbs();
-      const info = MAP_PRESET_INFO[cfg.preset];
-      const cInfo = CLIMATE_INFO[cfg.climate];
-      this.setShareFeedback(
-        `✓ Applied ${info.label} · ${cInfo.label} · Seed #${cfg.seed} · ${formatScenarioCodeBadge(cfg)}`,
-        'ok'
-      );
+      this.applyDecodedSeedConfig(decoded.config);
+      const info = MAP_PRESET_INFO[decoded.config.preset];
       this.deps.onUiFeedback?.(`Applied map share code (${info.label})`, 'click');
     };
     document.getElementById('map-gen-apply-share')?.addEventListener('click', applyShareCode);
@@ -522,6 +540,36 @@ export class MapGeneratorModal {
     document.getElementById('map-gen-sculpt-btn')?.addEventListener('click', () => {
       this.launchGeneratedWorld(true);
     });
+  }
+
+  private applyDecodedSeedConfig(cfg: MapSeedConfig): void {
+    this.preset = cfg.preset;
+    this.climate = cfg.climate;
+    this.climateUserPinned = true;
+    this.seedText = String(cfg.seed);
+    setNewWorldSetup({
+      rivals: cfg.rivals,
+      peaceful: Boolean(cfg.peaceful),
+      sandbox: Boolean(cfg.sandbox),
+      startingAge: cfg.startingAge ?? 1,
+    });
+    this.values = {
+      waterPct: cfg.waterPct ?? 0,
+      mountainsPct: cfg.mountainsPct ?? 0,
+      forestsPct: cfg.forestsPct ?? 0,
+      rivers: cfg.rivers ?? 0,
+      resourcesPct: cfg.resourcesPct ?? 0,
+    };
+    this.thumbCache.clear();
+    this.syncControlsFromState();
+    this.updateLivePreview();
+    this.paintPresetStripThumbs();
+    const info = MAP_PRESET_INFO[cfg.preset];
+    const cInfo = CLIMATE_INFO[cfg.climate];
+    this.setShareFeedback(
+      `✓ Applied ${info.label} · ${cInfo.label} · Seed #${cfg.seed} · ${formatScenarioCodeBadge(cfg)}`,
+      'ok'
+    );
   }
 
   private setShareFeedback(message: string, tone: 'ok' | 'error' | ''): void {
