@@ -123,3 +123,40 @@ describe('HUD art pass: whyPanel.ts tokens', () => {
     expect(whyPanelTs).not.toContain('#9edbf0');
   });
 });
+
+describe('HUD art pass: Wave 4 utility note and citizen story styles', () => {
+  it('styles all 6 Wave 4 classes in hudArt.css using gold-palette variables and zero sky-blue hex codes', () => {
+    const wave4Selectors = [
+      '.util-season-note',
+      '.story-schedule-row',
+      '.story-chip',
+      '.story-arrow',
+      '.story-bottleneck',
+      '.story-bottleneck-btn',
+      '.story-bottleneck-btn:hover',
+      '.story-bottleneck-btn:focus-visible',
+    ];
+    const skyBlueHexRe = /#(?:38bdf8|60a5fa|0ea5e9)\b/i;
+
+    for (const sel of wave4Selectors) {
+      const body = ruleBody(hudArtCss, sel);
+      expect(body, `${sel} omits sky-blue hex codes`).not.toMatch(skyBlueHexRe);
+    }
+
+    const utilNote = ruleBody(hudArtCss, '.util-season-note');
+    expect(utilNote).toMatch(/var\(--hud-gold-line\)/);
+    expect(utilNote).toMatch(/var\(--gold\)/);
+    expect(utilNote).toMatch(/var\(--hud-gold-fill\)/);
+    expect(utilNote).toMatch(/var\(--hud-gold-ink\)/);
+    expect(utilNote).toMatch(/var\(--hud-r\)/);
+
+    const storyChip = ruleBody(hudArtCss, '.story-chip');
+    expect(storyChip).toMatch(/var\(--hud-gold-line\)/);
+    expect(storyChip).toMatch(/var\(--hud-gold-fill\)/);
+    expect(storyChip).toMatch(/var\(--hud-gold-ink\)/);
+
+    expect(ruleBody(hudArtCss, '.story-arrow')).toMatch(/var\(--gold\)/);
+    expect(ruleBody(hudArtCss, '.story-bottleneck-btn:focus-visible')).toMatch(/var\(--gold\)/);
+  });
+});
+

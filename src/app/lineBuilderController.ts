@@ -1,4 +1,7 @@
-import type { SoundEngine } from '../audio.ts';
+import type { BuildSfxMaterial, SoundEngine } from '../audio.ts';
+
+const lineSfxMat = (mode: string): BuildSfxMaterial =>
+  mode === 'bus' || mode === 'tour_bus' || mode === 'ferry' || mode === 'water_taxi' ? 'road' : 'metal';
 import type { LineBuilderOverlayState } from '../render/sprites.ts';
 import { TRANSIT_LINE_COLOR_SWATCHES, transitLineColor } from '../render3d/dynamic/transitService.ts';
 import { isViaductStation } from '../sim/constants.ts';
@@ -375,7 +378,7 @@ export function createLineBuilderController(deps: LineBuilderDeps) {
       s.loop = !s.loop;
       refreshPreview();
       hud.announce(s.loop ? `Closed ${s.name} into a 🔄 Circle Loop!` : `Switched ${s.name} to End-to-End.`, true);
-      sound.playPlace(1);
+      sound.playPlace(1, lineSfxMat(s.mode));
       return true;
     }
     if (existingIdx >= 0) {
@@ -387,7 +390,7 @@ export function createLineBuilderController(deps: LineBuilderDeps) {
     }
     s.stops.push({ x: hit.x, y: hit.y });
     refreshPreview();
-    sound.playPlace(1);
+    sound.playPlace(1, lineSfxMat(s.mode));
     return true;
   }
 
@@ -481,7 +484,7 @@ export function createLineBuilderController(deps: LineBuilderDeps) {
         hud.announce(`Created ${s.name} (${s.stops.length} stops${s.loop ? ', Circle Loop' : ''})!`, true);
       }
       deps.markUnsaved();
-      deps.getSound().playPlace(1);
+      deps.getSound().playPlace(1, lineSfxMat(s.mode));
       close();
       hud.updateMetrics(state, true);
       deps.refreshInspector();

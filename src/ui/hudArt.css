@@ -921,3 +921,69 @@ dialog {
 .brand-slider {
   --fill-color: var(--gold);
 }
+
+/* ================================================================================================================
+   Wave 4 polish: seasonal utility note and citizen story schedule/bottleneck styling in navy and gold.
+   ================================================================================================================ */
+
+.util-season-note {
+  margin: 8px 0 0;
+  padding: 6px 10px;
+  border: 1px solid var(--hud-gold-line);
+  border-left: 3px solid var(--gold);
+  border-radius: var(--hud-r);
+  background: var(--hud-gold-fill);
+  color: var(--hud-gold-ink);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.story-schedule-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 4px 0 6px;
+}
+
+.story-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border: 1px solid var(--hud-gold-line);
+  border-radius: 999px;
+  background: var(--hud-gold-fill);
+  color: var(--hud-gold-ink);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.story-arrow {
+  color: var(--gold);
+  font-weight: 700;
+  align-self: center;
+  padding: 0 2px;
+}
+
+.story-bottleneck {
+  margin: 4px 0 6px;
+}
+
+.story-bottleneck-btn {
+  border-color: rgba(251, 191, 36, 0.55);
+  background: rgba(251, 191, 36, 0.14);
+  color: #fde68a;
+}
+
+.story-bottleneck-btn:hover {
+  border-color: rgba(251, 191, 36, 0.8);
+  background: rgba(251, 191, 36, 0.24);
+  color: #fef3c7;
+}
+
+.story-bottleneck-btn:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 1px;
+}
+

@@ -3,7 +3,7 @@ import { FullScreenQuad, Pass } from 'three/examples/jsm/postprocessing/Pass.js'
 import { SAFE_HDR_GLSL } from './antialias.ts';
 
 /**
- * Depth edge accent (high quality, MSAA composer only): a faint darkening of the one-pixel band where a surface is much
+ * Depth edge accent (high and medium quality): a faint darkening of the one-pixel band where a surface is much
  * nearer than the pixel next to it, so a roof reads cleanly against the street far below it. Not an outline: at most
  * EDGE_ACCENT_MAX_DARK (12%) at strength 1, only on the near side of the step (the background is never touched, so no
  * halo), faded out at wide zoom and at night.
@@ -27,10 +27,11 @@ import { SAFE_HDR_GLSL } from './antialias.ts';
  * own (a thin one under them can show through, like any other scene colour).
  *
  * Depth source: on the MSAA path the scene is drawn into MsaaRenderPass.target, whose depth three resolves after the
- * render (the same texture GTAO reads). The composer's own ping-pong targets carry no scene depth there. On the SMAA
- * fallback of `high` the scene depth lives in one of the ping-pong targets, which after GTAO's swap is this pass'
- * writeBuffer: sampling it would be a framebuffer feedback loop, so the pass is not built on that path (and the render
- * guard below refuses any depth attached to the target it writes).
+ * render (the same texture GTAO reads). On non-MSAA paths (`high` SMAA fallback and `medium` SMAA), `depthSource` is
+ * omitted and the pass falls back to `readBuffer.depthTexture` (the composer's ping-pong targets from `makeDepthTarget`
+ * each carry their own cloned `DepthTexture`). On `high`, SharedDepthGTAOPass folds edge accent into its composite
+ * pass when GTAO runs; the render guard below always refuses any depth attached to `writeBuffer` to prevent a
+ * framebuffer feedback loop.
  */
 
 /** Darkening at strength 1, full edge, full zoom, daylight. */
@@ -179,19 +180,20 @@ export interface EdgeAccentCompositeParams {
 }
 
 /**
- * The full-screen pass. `depthSource` supplies the scene depth each frame (MsaaRenderPass.target.depthTexture). With
+ * The full-screen pass. `depthSource` optionally supplies the scene depth each frame (e.g.
+ * MsaaRenderPass.target.depthTexture); when omitted it falls back to `readBuffer.depthTexture` for SMAA parity. With
  * no depth, or a depth attached to the target it would write (a feedback loop), it leaves the frame alone and does
  * not swap, like SharedDepthGTAOPass.
  */
 export class EdgeAccentPass extends Pass {
   readonly material: THREE.ShaderMaterial;
   private readonly fsQuad: FullScreenQuad;
-  private readonly depthSource: () => THREE.DepthTexture | null;
+  private readonly depthSource: (() => THREE.DepthTexture | null) | undefined;
   private readonly colorSource: (() => THREE.Texture | null) | undefined;
   private consumedByGtao = false;
   private readonly compositeParams: EdgeAccentCompositeParams;
 
-  constructor(depthSource: () => THREE.DepthTexture | null, colorSource?: () => THREE.Texture | null) {
+  constructor(depthSource?: () => THREE.DepthTexture | null, colorSource?: () => THREE.Texture | null) {
     super();
     this.depthSource = depthSource;
     this.colorSource = colorSource;
@@ -246,13 +248,14 @@ export class EdgeAccentPass extends Pass {
       this.needsSwap = false;
       return;
     }
-    const depth = this.depthSource();
+    const depth = this.depthSource ? this.depthSource() : readBuffer.depthTexture;
     if (!depth || depth === writeBuffer.depthTexture) {
       this.needsSwap = false;
       return;
     }
     this.needsSwap = true;
-    this.material.uniforms.tDiffuse.value = this.colorSource?.() ?? readBuffer.texture;
+    const color = this.colorSource ? this.colorSource() : readBuffer.texture;
+    this.material.uniforms.tDiffuse.value = color;
     this.material.uniforms.tDepth.value = depth;
     renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
     if (this.clear) renderer.clear();
