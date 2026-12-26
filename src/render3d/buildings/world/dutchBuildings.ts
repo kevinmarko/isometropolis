@@ -522,7 +522,7 @@ function crownGlow(f: Frame, bot: Ring, tip: Ring, y0: number, y1: number, on: b
     const off = (p: V3): V3 => [p[0] + (nx / nl) * 0.0085, p[1] + (ny / nl) * 0.0085, p[2] + (nz / nl) * 0.0085];
     const at = (s: number, w: number): V3 => off([mx + sx * s + (ex / el) * w, y0 + sy * s, mz + sz * s + (ez / el) * w]);
     const hw0 = el * 0.12;
-    oquad(f, f.b.g, at(0.08, -hw0), at(0.08, hw0), at(0.66, hw0 * 0.25), at(0.66, -hw0 * 0.25), [nx, ny, nz], dayGlassTint(GLASS, COOL_LIT, true, 0.5), e);
+    oquad(f, f.b.g, at(0.08, -hw0), at(0.08, hw0), at(0.66, hw0 * 0.25), at(0.66, -hw0 * 0.25), [nx, ny, nz], dayGlassTint(GLASS, COOL_LIT, true, 0.15), e);
   }
 }
 

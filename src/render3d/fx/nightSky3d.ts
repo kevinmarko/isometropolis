@@ -9,6 +9,7 @@
  * Zero-draw fast path (`mesh.visible = false`) during clear daytime.
  */
 import * as THREE from 'three';
+import { getDimUniform } from '../materials3d.ts';
 
 export interface SkyVisibility {
   stars: number;
@@ -54,6 +55,7 @@ uniform float uFlash;
 uniform float uAspect;
 uniform float uCamYaw;
 uniform float uCamPitch;
+uniform float uDim;
 varying vec2 vUv;
 
 float nsHash(vec2 p) {
@@ -112,9 +114,9 @@ void main() {
 
   if (uAurora > 0.005) {
     float az = uCamYaw + (vUv.x - 0.5) * 2.0 * uAspect;
-    float yBase = 0.36 + 0.09 * sin(az * 1.15 + uTime * 0.09) + 0.04 * cos(az * 2.4 - uTime * 0.13);
+    float yBase = 0.36 + 0.09 * sin(az + uTime * 0.09) + 0.04 * cos(az * 2.0 - uTime * 0.13);
     float env = smoothstep(yBase - 0.02, yBase + 0.045, vUv.y) * exp(-max(0.0, vUv.y - yBase) * 4.2);
-    float fold = pow(max(0.0, 0.54 + 0.46 * sin(az * 3.1 + sin(az * 1.6 - uTime * 0.14) * 1.3 + vUv.y * 2.2)), 2.0);
+    float fold = pow(max(0.0, 0.54 + 0.46 * sin(az * 3.0 + sin(az * 2.0 - uTime * 0.14) * 1.3 + vUv.y * 2.2)), 2.0);
     float rays = 0.62 + 0.38 * sin(az * 24.0 + nsNoise(vec2(sin(az) * 4.5, uTime * 0.14)) * 4.0);
     float tAlt = clamp((vUv.y - yBase) / 0.36, 0.0, 1.0);
     vec3 cEm = vec3(0.10, 0.92, 0.52);
@@ -130,6 +132,7 @@ void main() {
     col += vec3(0.62, 0.78, 1.0) * (uFlash * cloudBand * sheet * 0.75);
   }
 
+  col *= 1.0 - 0.55 * clamp(uDim, 0.0, 1.0);
   float lum = max(col.r, max(col.g, col.b));
   if (lum < 0.004) discard;
   gl_FragColor = vec4(col, 1.0);
@@ -150,6 +153,7 @@ export class NightSky3D {
         uAspect: { value: 1.77 },
         uCamYaw: { value: 0 },
         uCamPitch: { value: 0.6 },
+        uDim: getDimUniform(),
       },
       vertexShader: VERT,
       fragmentShader: FRAG,

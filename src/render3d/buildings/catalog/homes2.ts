@@ -1286,7 +1286,7 @@ const buildGreenhouseHome = keepColours((lot: Lot): void => {
   }
   p.box(-0.26, 0.09, 0.12, 0.15, 0.022, 0.02, '#8a6442', '#6fae4a');
   // glazed shell: roof and right gable top glazed, the lower front left open to show the cottage; at night the glass glows from the planting lights
-  const on = p.lit > 0, tints = ['#b4d6dc', '#a5ccd6', '#c3e0e2'].map((k) => dayGlassTint(p.c(k), WARM_LIT, on, 0.3));
+  const on = p.lit > 0, tints = ['#b4d6dc', '#a5ccd6', '#c3e0e2'].map((k) => dayGlassTint(p.c(k), WARM_LIT, on, 0.15));
   let gi = 0;
   const g = (A: P3, B: P3, C: P3, D: P3, e = 0): void => p.f.quad(p.f.b.g, p.p(...A), p.p(...B), p.p(...C), p.p(...D), tints[gi++ % 3], on ? e : 0);
   const n = p.by(7, 9), Y = 0.022 + eave;
@@ -2225,7 +2225,7 @@ const buildStudioRow = keepColours((lot: Lot): void => {
     p.sheet(a, v0, b, v1, 0, up ? [lo, hi, hi, lo] : [hi, lo, lo, hi], shade(rgb(c), 0.86), c, 0.004, 1, 0.014);
     // long north-light strips on the slope, lit from the studio below
     const sk0 = (t: number, v: number, up2: number): P3 => [a + w * t, (up ? lo + (hi - lo) * t : hi - (hi - lo) * t) + 0.014 + up2, v];
-    const bays = p.by(3, 4, 5), on = p.lit > 0, gl = dayGlassTint(p.c('#9cc4d2'), WARM_LIT, on, 0.2);
+    const bays = p.by(3, 4, 5), on = p.lit > 0, gl = dayGlassTint(p.c('#9cc4d2'), WARM_LIT, on, 0.15);
     for (const [t0, t1] of [[0.14, 0.42], [0.56, 0.84]]) {
       p.quad(sk0(t0 - 0.03, v1 - 0.03, 0.004), sk0(t1 + 0.03, v1 - 0.03, 0.004), sk0(t1 + 0.03, v0 + 0.03, 0.004), sk0(t0 - 0.03, v0 + 0.03, 0.004), '#f0ebdf');
       for (let q = 0; q < bays; q++) {

@@ -860,6 +860,7 @@ function resetUiForNewWorld(): void {
   // [feat-blueprints]
   cancelBlueprintModes(true);
   // [/feat-blueprints]
+  stamps.setDraftClearArm(null);
   syncDraftPlanUI();
   cancelPointerGestures(true);
   hoverTile = null;
@@ -1141,6 +1142,7 @@ function togglePhotoMode(force?: boolean): void {
   if (bar) bar.hidden = !photoMode;
   const btn = document.getElementById('btn-photo-mode');
   if (btn) btn.setAttribute('aria-pressed', String(photoMode));
+  document.getElementById('flyout-btn-photo-mode')?.setAttribute('aria-pressed', String(photoMode));
   const ugBar = document.getElementById('underground-bar') as (HTMLElement & { showPopover?: () => void; hidePopover?: () => void }) | null;
   if (photoMode) {
     const bh = camCtrl.getBuildingHighlight();
@@ -1353,6 +1355,7 @@ function selectTool(tool: ToolId): void {
   // [feat-blueprints]
   cancelBlueprintModes(true);
   // [/feat-blueprints]
+  stamps.setDraftClearArm(null);
   syncDraftPlanUI();
   if (smartFixMark && tool !== smartFixMark.tool) smartFixMark = null;
   // [review-fix] U1: the floating building card covered the map once a build tool was armed
@@ -2280,6 +2283,8 @@ document.getElementById('follow-cam-body')?.addEventListener('click', (e) => {
   const parts = btn.dataset.storyJump.split(',').map(Number);
   if (parts.length !== 2 || !Number.isFinite(parts[0]) || !Number.isFinite(parts[1])) return;
   const [jx, jy] = parts;
+  rotTween.cancel();
+  camCtrl.clearFlight();
   followCam.stop();
   syncFollowCamUI();
   centerCameraOnTile(cam, jx, jy);
@@ -2418,7 +2423,8 @@ document.getElementById('photo-sun-label')?.addEventListener('click', (e) => {
   syncPhotoModeControls();
   sound.playClick();
 });
-document.getElementById('btn-photo-hide-bar')?.addEventListener('click', () => {
+document.getElementById('btn-photo-hide-bar')?.addEventListener('click', (e) => {
+  (e.currentTarget as HTMLButtonElement | null)?.blur();
   photoBarHidden = !photoBarHidden;
   syncPhotoModeControls();
   hud.announce(photoBarHidden ? 'Photo controls hidden — press H to restore' : 'Photo controls shown');
@@ -2464,6 +2470,7 @@ document.getElementById('btn-photo-export')?.addEventListener('click', exportPho
 document.getElementById('photo-mode-bar')?.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-photo-time]');
   if (!btn?.dataset.photoTime) return;
+  btn.blur();
   photoDayTimeOverride = Number(btn.dataset.photoTime);
   syncPhotoModeControls();
   sound.playClick();
@@ -4347,6 +4354,7 @@ window.addEventListener('keydown', (e) => {
       activeTool === 'civ_rail' ||
       activeTool === 'civ_highway' ||
       activeTool === 'civ_el_rail' ||
+      activeTool === 'civ_hsr' ||
       activeTool === 'civ_subway' ||
       activeTool === 'civ_canal');
   if (!focusOnControl && isCorridorDragActive && (e.key === 'Tab' || e.key.toUpperCase() === 'R')) {
@@ -5210,7 +5218,10 @@ function tick(now: number): void {
         !activeEl.closest('[popover="auto"]') &&
         !activeEl.closest('[role="toolbar"]') &&
         activeEl.tagName !== 'SUMMARY' &&
-        activeEl.tagName !== 'INPUT'));
+        activeEl.tagName !== 'INPUT' &&
+        activeEl.tagName !== 'TEXTAREA' &&
+        activeEl.tagName !== 'SELECT' &&
+        !activeEl.isContentEditable));
 
   let manualPanning = isPanning;
   if (allowCameraKeys) {
@@ -5407,17 +5418,19 @@ function tick(now: number): void {
       if (overlay === 'defense' || defenseOverlay3d) {
         if (!defenseOverlay3d) defenseOverlay3d = new DefenseOverlay3D(r3.scene);
         defenseOverlay3d.setVisible(overlay === 'defense');
-        defenseOverlay3d.set(
-          state.tiles,
-          getTerrainMeshCache(),
-          state.chosenCivId,
-          state.renderDirtyVersion,
-          (x, y) => chokepointScore(state, x, y),
-          lookAt.x,
-          lookAt.z,
-          now / 1000
-        );
-        defenseOverlay3d.update(frozenTimeSec ?? now / 1000);
+        if (overlay === 'defense') {
+          defenseOverlay3d.set(
+            state.tiles,
+            getTerrainMeshCache(),
+            state.chosenCivId,
+            state.renderDirtyVersion,
+            (x, y) => chokepointScore(state, x, y),
+            lookAt.x,
+            lookAt.z,
+            now / 1000
+          );
+          defenseOverlay3d.update(frozenTimeSec ?? now / 1000);
+        }
       }
       // [feat-blueprints] stamp ghost / capture selection, draped and depth-tested like the Smart Fix mark
       const bpGhost = stamps.getBlueprintGhostInput();

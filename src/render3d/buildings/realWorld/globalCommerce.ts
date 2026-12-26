@@ -154,7 +154,7 @@ function glowLine(c: Ctx, u0: number, v0: number, u1: number, v1: number, y: num
 
 /** Glass colour of a lit hall: warm interior showing through when powered, plain day glass otherwise. */
 function hallGlass(c: Ctx, day: RGB): RGB {
-  return c.on ? dayGlassTint(day, WARM_LIT, true, 0.2) : day;
+  return c.on ? dayGlassTint(day, WARM_LIT, true, 0.15) : day;
 }
 
 /** Set the emissive level of every vertex a drawing call added to `bat` since `start` (its emis length before). */

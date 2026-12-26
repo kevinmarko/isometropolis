@@ -17,6 +17,7 @@ import {
   FLOOR_H,
   Frame,
   P,
+  WATER_Y,
   bench,
   clockFace,
   detail,
@@ -874,14 +875,15 @@ function boardwalkPier(
   const pierLen = 0.44;
   const pierW = stoneJetty ? 0.22 : 0.2;
   const pV = hv + pierLen * 0.5;
+  const botY = Math.min(-0.2, WATER_Y - f.y0 - 0.14);
   f.box(f.b.s, 0, 0.022, pV, pierW, 0.022, pierLen, deckCol, { top: topCol });
   if (stoneJetty) {
     // Dressed stone seawall jetty foundation & stone parapet coping bollards
-    f.box(f.b.s, 0, -0.2, pV, pierW - 0.018, 0.222, pierLen - 0.018, postCol);
+    f.box(f.b.s, 0, botY, pV, pierW - 0.018, 0.022 - botY, pierLen - 0.018, postCol);
   } else {
     for (const sA of [-1, 1]) {
       for (const frac of [0.24, 0.54, 0.84]) {
-        f.box(f.b.s, sA * (pierW * 0.42), -0.2, hv + pierLen * frac, 0.024, 0.222, 0.024, postCol);
+        f.box(f.b.s, sA * (pierW * 0.42), botY, hv + pierLen * frac, 0.024, 0.022 - botY, 0.024, postCol);
       }
     }
   }

@@ -90,6 +90,7 @@ void main() {
   float mid = 1.0 - abs(l * 2.0 - 1.0);
   col = mix(vec3(l), col, 1.0 + uSat * (0.35 + 0.65 * mid));
   col = (col - 0.5) * (1.0 + uContrast) + 0.5;
+  col = max(col, vec3(0.0));
   col += uLift * (1.0 - col) * (1.0 - smoothstep(0.0, 0.35, l));
   float dim = (1.0 - smoothstep(0.08, 0.55, l)) * uNight;
   float warm = clamp((col.r - col.b) * 5.0, 0.0, 1.0) * smoothstep(0.08, 0.3, l);

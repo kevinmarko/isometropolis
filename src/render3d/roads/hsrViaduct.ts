@@ -197,7 +197,7 @@ export function emitHsrViaductTile(ctx: ChunkBuildContext, tx: number, ty: numbe
       for (const side of [-1, 1]) {
         const lx = midF.x + midF.nx * side * (HW_DECK + 0.005);
         const lz = midF.z + midF.nz * side * (HW_DECK + 0.005);
-        gEmis.box(lx, midF.y + 0.036, lz, 0.042, 0.012, 0.042, HSR.ledBlue, { rotY: midRotY, e: 2.55 });
+        gEmis.box(lx, midF.y + 0.036, lz, 0.042, 0.012, 0.042, HSR.ledBlue, { rotY: midRotY, e: 3.55 });
       }
     });
   }

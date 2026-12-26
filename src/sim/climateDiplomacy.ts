@@ -196,6 +196,8 @@ export function withdrawStaleClimateOffers(ctx: WorldContext): void {
     const live =
       me?.isAlive &&
       rival?.isAlive &&
+      Number.isFinite(madeAt) &&
+      ctx.totalTicks >= madeAt &&
       !atWar(me, rival) &&
       !accordBetween(me, rival) &&
       mutualTrust(me, rival) >= CLIMATE_DIPLOMACY.minTrust &&
@@ -229,7 +231,12 @@ export function climateOfferBlock(
 /** Carries out the player's answer to an offer card. True when an accord was signed. */
 export function answerClimateOffer(ctx: WorldContext, offer: CivicDilemma, choiceId: string): boolean {
   if (choiceId !== ACCEPT_OFFER) return false;
-  return toggleClimateAccordOnce(ctx, ctx.chosenCivId, offerParts(offer).rivalId);
+  const { rivalId, madeAt } = offerParts(offer);
+  if (!Number.isFinite(rivalId) || !Number.isFinite(madeAt) || ctx.totalTicks - madeAt >= CLIMATE_DIPLOMACY.offerOpenTicks) {
+    return false;
+  }
+  if (climateOfferBlock(ctx, offer, choiceId)) return false;
+  return toggleClimateAccordOnce(ctx, ctx.chosenCivId, rivalId);
 }
 
 /** Signs, and never cancels an accord that is already there. */

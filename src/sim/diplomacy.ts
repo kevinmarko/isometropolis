@@ -572,7 +572,7 @@ export function toggleClimateAccordBetween(
   if (!actor || !target || !actor.isAlive || !target.isAlive || actor.id === target.id) {
     return { ok: false, active: false, message: 'No active diplomatic partner.' };
   }
-  if (actor.relations[target.id] === 'war') {
+  if (actor.relations[target.id] === 'war' || target.relations[actor.id] === 'war') {
     return { ok: false, active: false, message: 'Cannot sign a Climate Accord during war.' };
   }
   if (!actor.diplomacyStandings) actor.diplomacyStandings = {};

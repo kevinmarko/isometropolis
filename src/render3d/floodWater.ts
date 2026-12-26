@@ -19,8 +19,12 @@ export interface FloodTileLayout {
   corners: [number, number, number, number];
 }
 
+function isSeaOrCanalZero(t: Tile | undefined | null): boolean {
+  return Boolean(t && (isWaterTile(t) || (t.structure === 'canal' && t.elevation === 0)));
+}
+
 export function isFloodConnectedTile(t: Tile | undefined | null): boolean {
-  return Boolean(t && ((t.floodTimer ?? 0) > 0 || isWaterTile(t)));
+  return Boolean(t && ((t.floodTimer ?? 0) > 0 || isSeaOrCanalZero(t)));
 }
 
 const SAMPLE_EPS = 0.05;
@@ -42,10 +46,10 @@ export function computeFloodTileLayout(
   const n = isFloodConnectedTile(tn) ? 1 : 0;
   const s = isFloodConnectedTile(ts) ? 1 : 0;
 
-  const ww = tw && isWaterTile(tw) ? 1 : 0;
-  const we = te && isWaterTile(te) ? 1 : 0;
-  const wn = tn && isWaterTile(tn) ? 1 : 0;
-  const ws = ts && isWaterTile(ts) ? 1 : 0;
+  const ww = isSeaOrCanalZero(tw) ? 1 : 0;
+  const we = isSeaOrCanalZero(te) ? 1 : 0;
+  const wn = isSeaOrCanalZero(tn) ? 1 : 0;
+  const ws = isSeaOrCanalZero(ts) ? 1 : 0;
 
   const nw = isFloodConnectedTile(tiles[ty - 1]?.[tx - 1]) ? 1 : 0;
   const ne = isFloodConnectedTile(tiles[ty - 1]?.[tx + 1]) ? 1 : 0;

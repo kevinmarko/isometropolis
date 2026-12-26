@@ -328,7 +328,7 @@ export function isCoastalTileShielded(
     if (!row) continue;
     for (let nx = Math.max(0, x - 4); nx <= Math.min(row.length - 1, x + 4); nx++) {
       const s = row[nx];
-      if (s.elevation >= 2 && s.terrain === 'forest') {
+      if (s && s.elevation >= 2 && s.terrain === 'forest' && s.structure === 'none') {
         watershedForests++;
         if (watershedForests >= 2) return { protected: true, byQuayOrCanal: false };
       }
@@ -404,11 +404,32 @@ export function stepSeaLevelTick(ctx: WorldContext, advanceTick = true): SeaLeve
     });
   }
 
-  const floodDams: Coord[] = [];
-  const tidalBarriers: Coord[] = [];
-  const seawalls: Coord[] = [];
-  const harborBreakwaters: Coord[] = [];
-  const localBarriers: Coord[] = [];
+  const barrierGrid = new Uint8Array(w * h);
+  const forestCoverGrid = new Uint8Array(w * h);
+  const stampGrid = (grid: Uint8Array, cx: number, cy: number, radius: number): void => {
+    const x0 = Math.max(0, cx - radius);
+    const x1 = Math.min(w - 1, cx + radius);
+    const y0 = Math.max(0, cy - radius);
+    const y1 = Math.min(h - 1, cy + radius);
+    for (let yy = y0; yy <= y1; yy++) {
+      const rowOff = yy * w;
+      for (let xx = x0; xx <= x1; xx++) {
+        grid[rowOff + xx] = 1;
+      }
+    }
+  };
+  const incGrid = (grid: Uint8Array, cx: number, cy: number, radius: number): void => {
+    const x0 = Math.max(0, cx - radius);
+    const x1 = Math.min(w - 1, cx + radius);
+    const y0 = Math.max(0, cy - radius);
+    const y1 = Math.min(h - 1, cy + radius);
+    for (let yy = y0; yy <= y1; yy++) {
+      const rowOff = yy * w;
+      for (let xx = x0; xx <= x1; xx++) {
+        if (grid[rowOff + xx] < 2) grid[rowOff + xx]++;
+      }
+    }
+  };
   const ownedCoastal: Tile[] = [];
   const water = waterMask(tiles, w); // the loop below changes no tile's terrain
 
@@ -420,12 +441,15 @@ export function stepSeaLevelTick(ctx: WorldContext, advanceTick = true): SeaLeve
       if (!t) continue;
 
       if (t.structure === 'quay' || t.structure === 'canal' || t.structure === 'canal_footbridge') {
-        localBarriers.push({ x, y });
+        stampGrid(barrierGrid, x, y, 2);
       } else if (t.buildProgress >= 100) {
-        if (t.structure === 'tidal_surge_barrier') tidalBarriers.push({ x, y });
-        else if (t.structure === 'flood_dam') floodDams.push({ x, y });
-        else if (t.structure === 'poseidon_harbor') harborBreakwaters.push({ x, y });
-        else if (t.structure === 'seawall') seawalls.push({ x, y });
+        if (t.structure === 'tidal_surge_barrier') stampGrid(barrierGrid, x, y, 10);
+        else if (t.structure === 'flood_dam') stampGrid(barrierGrid, x, y, 8);
+        else if (t.structure === 'poseidon_harbor') stampGrid(barrierGrid, x, y, 6);
+        else if (t.structure === 'seawall') stampGrid(barrierGrid, x, y, 4);
+      }
+      if (t.structure === 'none' && t.terrain === 'forest' && t.elevation >= 2) {
+        incGrid(forestCoverGrid, x, y, 4);
       }
 
       if (t.ownerCivId !== null) {
@@ -473,36 +497,16 @@ export function stepSeaLevelTick(ctx: WorldContext, advanceTick = true): SeaLeve
   }
 
   const isProtectedFast = (t: Tile): boolean => {
-    if (
+    const idx = t.y * w + t.x;
+    if (barrierGrid[idx] !== 0 || forestCoverGrid[idx] >= 2) return true;
+    return (
       t.structure === 'seawall' ||
       t.structure === 'tidal_surge_barrier' ||
       t.structure === 'flood_dam' ||
       t.structure === 'quay' ||
-      t.structure === 'canal'
-    ) {
-      return true;
-    }
-    for (let i = 0; i < tidalBarriers.length; i++) {
-      const b = tidalBarriers[i];
-      if (Math.abs(b.x - t.x) <= 10 && Math.abs(b.y - t.y) <= 10) return true;
-    }
-    for (let i = 0; i < floodDams.length; i++) {
-      const b = floodDams[i];
-      if (Math.abs(b.x - t.x) <= 8 && Math.abs(b.y - t.y) <= 8) return true;
-    }
-    for (let i = 0; i < harborBreakwaters.length; i++) {
-      const b = harborBreakwaters[i];
-      if (Math.abs(b.x - t.x) <= 6 && Math.abs(b.y - t.y) <= 6) return true;
-    }
-    for (let i = 0; i < seawalls.length; i++) {
-      const b = seawalls[i];
-      if (Math.abs(b.x - t.x) <= 4 && Math.abs(b.y - t.y) <= 4) return true;
-    }
-    for (let i = 0; i < localBarriers.length; i++) {
-      const b = localBarriers[i];
-      if (Math.abs(b.x - t.x) <= 2 && Math.abs(b.y - t.y) <= 2) return true;
-    }
-    return false;
+      t.structure === 'canal' ||
+      t.structure === 'canal_footbridge'
+    );
   };
 
   let vulnerableCoastalTiles = 0;
@@ -511,30 +515,10 @@ export function stepSeaLevelTick(ctx: WorldContext, advanceTick = true): SeaLeve
   let prevChosenFlooded = 0;
   const unprotectedCoastal: Tile[] = [];
 
-  const hasWatershedForestCover = (tx: number, ty: number): boolean => {
-    let forestCount = 0;
-    const minY4 = Math.max(0, ty - 4);
-    const maxY4 = Math.min(h - 1, ty + 4);
-    for (let ny = minY4; ny <= maxY4; ny++) {
-      const r = tiles[ny];
-      if (!r) continue;
-      const minX4 = Math.max(0, tx - 4);
-      const maxX4 = Math.min(w - 1, tx + 4);
-      for (let nx = minX4; nx <= maxX4; nx++) {
-        const s = r[nx];
-        if (s && s.terrain === 'forest' && s.elevation >= 1 && s.structure === 'none') {
-          forestCount++;
-          if (forestCount >= 2) return true;
-        }
-      }
-    }
-    return false;
-  };
-
   for (let i = 0; i < ownedCoastal.length; i++) {
     const t = ownedCoastal[i];
     const cAcc = t.ownerCivId !== null ? accByCiv.get(t.ownerCivId) : undefined;
-    if (isProtectedFast(t) || hasWatershedForestCover(t.x, t.y)) {
+    if (isProtectedFast(t)) {
       shieldedCoastalTiles++;
       if (cAcc) cAcc.shieldedCoastalTiles++;
     } else {
@@ -677,10 +661,12 @@ export function stepSeaLevelTick(ctx: WorldContext, advanceTick = true): SeaLeve
     summary = `Advisory (+${seaLevelCm.toFixed(1)} cm · Hurricane Surge ×${surge.surgeMult.toFixed(2)}): ${trend}`;
   }
 
-  const cmPerPaceYear = Number((moving * ctx.paceYearTicks).toFixed(3));
+  const paceTicks = Number.isFinite(ctx.paceYearTicks) && ctx.paceYearTicks > 0 ? ctx.paceYearTicks : 96;
+  const paceRate = moving * paceTicks;
+  const cmPerPaceYear = Number(paceRate.toFixed(3));
   const nextStage = SEA_STAGES_AHEAD.find((s) => s.cm > seaLevelCm);
   const yearsToNextStage =
-    nextStage && moving > 0 ? Math.max(1, Math.ceil((nextStage.cm - seaLevelCm) / (moving * ctx.paceYearTicks))) : undefined;
+    nextStage && paceRate > 0 ? Math.max(1, Math.ceil((nextStage.cm - seaLevelCm) / paceRate)) : undefined;
 
   const report: SeaLevelReport = {
     seaLevelCm,

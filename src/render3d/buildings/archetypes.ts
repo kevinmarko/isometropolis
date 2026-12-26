@@ -637,13 +637,13 @@ export function harbourCrane(lot: Lot, d: number, y: number, reach = 0.75): void
     tie(n0 + 0.03);
     // Trolley, hoist cables, spreader & container are animated by KineticInfra3D.
   });
-  if (lot.lit > 0) f.box(f.b.e, au, by + 0.24, av, 0.018, 0.018, 0.018, rgb('#ff5a3c'), { e: 1 });
+  if (lot.lit > 0) f.box(f.b.e, au, by + 0.24, av, 0.018, 0.018, 0.018, rgb('#ff5a3c'), { e: 3.85 });
 }
 
 /* ------------------------------------------------------------------------------------------ */
 /* Marina pontoons                                                                             */
 /* ------------------------------------------------------------------------------------------ */
-const PONTOON = rgb('#b9a88a');
+const PONTOON = rgb('#7c5838');
 const PONTOON_FLOAT = rgb('#4a5058');
 const HULLS: RGB[] = [rgb('#f4f2ec'), rgb('#eef0f2'), rgb('#1f3550'), rgb('#f4f2ec'), rgb('#a83a32'), rgb('#e8e2d0')];
 const STRIPES: RGB[] = [rgb('#1f3550'), rgb('#2f6fae'), rgb('#b8382f'), rgb('#2f7d7d')];
@@ -686,28 +686,51 @@ export function marinaPontoons(lot: Lot, d: number, reach = 0.62): void {
   const half = d === 0 || d === 2 ? lot.hv : lot.hu;
   const along = d === 0 || d === 2 ? lot.hu : lot.hv;
   const py = WATER_Y - f.y0 + 0.018; // pontoon deck just above the water
+  const quayDeckY = 0.025;
   // rect helper in (n, t) space -> local rbox
   const rect = (n0: number, n1: number, t0: number, t1: number, y: number, h: number, col: RGB, top?: RGB): void => {
     const a = [n0 * nu + t0 * tu, n0 * nv + t0 * tv], b = [n1 * nu + t1 * tu, n1 * nv + t1 * tv];
     f.rbox(s, Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1]), y, h, col, top ? { top } : {});
   };
-  const walkN0 = half + 0.3, walkN1 = walkN0 + 0.05;
+  const ptNT = (n: number, y: number, t: number): [number, number, number] => [n * nu + t * tu, y, n * nv + t * tv];
+  const walkN0 = half + 0.28, walkN1 = walkN0 + 0.08;
   const tMax = along - 0.06;
-  // access gangway from the quay edge down to the walkway
-  rect(half + 0.02, walkN0, -0.022, 0.022, py, 0.008, shade(PONTOON, 0.9), PONTOON);
-  // main floating walkway (dark float + timber deck)
-  rect(walkN0, walkN1, -tMax, tMax, py - 0.012, 0.012, PONTOON_FLOAT);
-  rect(walkN0, walkN1, -tMax, tMax, py, 0.006, shade(PONTOON, 0.92), PONTOON);
+  const boarded = lot.abandoned || lot.damaged || lot.scorched;
+  // Sloped access gangway from the quay coping down onto the floating walkway
+  {
+    const g0 = half - 0.01, g1 = walkN0 + 0.01, gw = 0.032;
+    const pA0 = ptNT(g0, quayDeckY, -gw), pA1 = ptNT(g0, quayDeckY, gw);
+    const pB0 = ptNT(g1, py + 0.014, -gw), pB1 = ptNT(g1, py + 0.014, gw);
+    f.quad(s, pA0, pA1, pB1, pB0, PONTOON);
+    const sCol = shade(PONTOON, 0.85);
+    const pA0b = ptNT(g0, quayDeckY - 0.012, -gw), pA1b = ptNT(g0, quayDeckY - 0.012, gw);
+    const pB0b = ptNT(g1, py + 0.002, -gw), pB1b = ptNT(g1, py + 0.002, gw);
+    f.quad(s, pA0b, pA0, pB0, pB0b, sCol);
+    f.quad(s, pA1, pA1b, pB1b, pB1, sCol);
+    detail(f, () => {
+      for (const sd of [-gw, gw]) {
+        const rA = ptNT(g0, quayDeckY + 0.028, sd), rB = ptNT(g1, py + 0.042, sd);
+        f.quad(f.b.m, rA, ptNT(g0, quayDeckY + 0.035, sd), ptNT(g1, py + 0.049, sd), rB, P.steelDark);
+      }
+    });
+  }
+  // main floating walkway (dark float + chunky weathered cedar deck)
+  rect(walkN0, walkN1, -tMax, tMax, py - 0.014, 0.014, PONTOON_FLOAT);
+  rect(walkN0, walkN1, -tMax, tMax, py, 0.014, shade(PONTOON, 0.90), PONTOON);
   const fingers = Math.max(2, Math.round((2 * tMax) / 0.3));
   const fEnd = half + reach;
   for (let i = 0; i <= fingers; i++) {
     const t = -tMax + (i / fingers) * 2 * tMax;
-    const tc = Math.max(-tMax + 0.012, Math.min(tMax - 0.012, t));
-    rect(walkN1, fEnd, tc - 0.012, tc + 0.012, py, 0.006, shade(PONTOON, 0.92), PONTOON);
+    const tc = Math.max(-tMax + 0.024, Math.min(tMax - 0.024, t));
+    rect(walkN1, fEnd, tc - 0.024, tc + 0.024, py - 0.014, 0.014, PONTOON_FLOAT);
+    rect(walkN1, fEnd, tc - 0.024, tc + 0.024, py, 0.014, shade(PONTOON, 0.90), PONTOON);
+    const pu = fEnd * nu + tc * tu, pv = fEnd * nv + tc * tv;
+    if (lot.lit > 0 && !boarded && i % 2 === 0) {
+      f.box(f.b.e, pu, py + 0.028, pv, 0.018, 0.02, 0.018, rgb('#ffe3a1'), { e: 2.75 });
+    }
     detail(f, () => {
-      // pile at the finger tip
-      const pu = fEnd * nu + tc * tu, pv = fEnd * nv + tc * tv;
-      f.cyl(f.b.m, pu, py - 0.05, pv, 0.007, 0.09, P.steelDark, 5);
+      // guide pile at the finger tip reaching down into the basin
+      f.cyl(f.b.m, pu, py - 0.14, pv, 0.011, 0.21, P.steelDark, 5);
     });
   }
   // boats between fingers (deterministic gaps leave a few empty berths)
