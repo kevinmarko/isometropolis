@@ -702,6 +702,32 @@ export function clearRouteQueryCache(): void {
   cachedRouteLinks = [];
 }
 
+export const ROUTE_CATEGORIES: readonly RouteQueryCategory[] = ['commute', 'retail', 'freight', 'transit', 'civic'];
+
+/**
+ * Names a route across refreshes. The numbers in a label (trips, minutes, riders) move from tick to tick, so only the
+ * words before the first of them count.
+ */
+export function routeLinkKey(l: RouteQueryLink): string {
+  return `${l.category}:${l.to.x},${l.to.y}:${l.label.split(/\d/)[0]}`;
+}
+
+/** The routes whose kind is switched on. */
+export function filterRouteLinks(
+  links: readonly RouteQueryLink[],
+  cats: ReadonlySet<RouteQueryCategory>
+): RouteQueryLink[] {
+  return links.filter((l) => cats.has(l.category));
+}
+
+/** What the Route Query panel asks the overlay to show. */
+export interface RouteQueryView {
+  /** Draw this route alone (a row is hovered or focused). */
+  focusKey?: string | null;
+  /** Kinds switched on with the chips; all of them when absent. */
+  categories?: ReadonlySet<RouteQueryCategory>;
+}
+
 export function drawRouteQueryOverlay(
   ctx: CanvasRenderingContext2D,
   state: WorldContext & { renderDirtyVersion?: number; transitLinesVersion?: number },
@@ -709,7 +735,8 @@ export function drawRouteQueryOverlay(
   vw: number,
   vh: number,
   originCoord: Coord,
-  timeSec: number
+  timeSec: number,
+  view?: RouteQueryView
 ): void {
   const originTile = state.tiles[originCoord.y]?.[originCoord.x];
   if (!originTile || !canInspectRoutesOnTile(originTile)) return;
@@ -759,8 +786,11 @@ export function drawRouteQueryOverlay(
     ctx.fillText(warnTxt, px + 6, py + 12.5);
   }
 
-  for (let i = 0; i < links.length; i++) {
-    const link = links[i];
+  const switchedOn = view?.categories ? filterRouteLinks(links, view.categories) : links;
+  // A key that matches nothing (the list moved on since the row was hovered) leaves every arc up.
+  const focused = view?.focusKey ? switchedOn.filter((l) => routeLinkKey(l) === view.focusKey) : [];
+  for (const link of focused.length > 0 ? focused : switchedOn) {
+    const i = links.indexOf(link); // each arc keeps its own bead timing whatever is hidden
     const dstTile = state.tiles[link.to.y]?.[link.to.x];
     if (!dstTile) continue;
     const pDst = tileToScreenElevated(link.to.x, link.to.y, dstTile.elevation, cam, vw, vh);

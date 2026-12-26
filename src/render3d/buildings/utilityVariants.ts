@@ -28,6 +28,7 @@ import {
   detail,
   fence,
   hvac,
+  keepColours,
   pad,
   pick,
   pitchedRoof,
@@ -124,7 +125,7 @@ const DOOR_GREEN = rgb('#2f4a3a');
  * string course and cornice, a stone name panel over louvred double doors, a low hipped slate roof, and a railed
  * transformer yard to one side.
  */
-export function buildBrickSubstation(lot: Lot): void {
+export const buildBrickSubstation = keepColours(function buildBrickSubstation(lot: Lot): void {
   const { f, s, m, lit, wc, seed } = ctx(lot, 41);
   const { hu, hv, r } = lot;
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#a89c84')), 0, Y0);
@@ -190,7 +191,7 @@ export function buildBrickSubstation(lot: Lot): void {
     }
     detail(f, () => f.rbox(m, u1 + 0.004, -0.008, yu0 + 0.02, 0.008, Y0 + 0.004, 0.006, P.steelDark));
   }
-}
+});
 
 /* ------------------------------------------------------------------------------------------ */
 /* Transmission switching yard (era 4–5)                                                       */
@@ -245,7 +246,7 @@ function pylon(f: Frame, u: number, v: number, y: number, H: number, lit: number
  * plinths under a steel gantry, two big transformers split by a concrete blast wall, a small control block and a
  * palisade fence round the gravel.
  */
-export function buildTransmissionYard(lot: Lot): void {
+export const buildTransmissionYard = keepColours(function buildTransmissionYard(lot: Lot): void {
   const { f, s, m, lit, wc, seed } = ctx(lot, 43);
   const { hu, hv, r } = lot;
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.concrete[2]), 0, Y0);
@@ -308,7 +309,7 @@ export function buildTransmissionYard(lot: Lot): void {
     for (const gu of [bu0 - 0.04, bu1 + 0.04]) f.cyl(m, gu, gy + 0.014, bv, 0.003, 0.06, P.steel, 4, 0.001);
     f.face(s, cu0, (cv0 + cv1) * 0.5, -1, 0, -0.016, 0.016, g, g + FLOOR_H * 0.66, wc(P.door), 0, 0.003);
   });
-}
+});
 
 /* ------------------------------------------------------------------------------------------ */
 /* GIS hall (era 5)                                                                            */
@@ -320,7 +321,7 @@ const CLAD: RGB[] = ['#c9cdcf', '#b9c2bd', '#d3d0c8', '#aeb8bc'].map(rgb);
  * parapet and a lit control end, transformers in three-sided concrete blast-wall bays behind, a palisade fence and a
  * planted verge on the street side.
  */
-export function buildGisHall(lot: Lot): void {
+export const buildGisHall = keepColours(function buildGisHall(lot: Lot): void {
   const { f, s, m, lit, wc, seed } = ctx(lot, 47);
   const { hu, hv, r } = lot;
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.asphalt), 0, Y0);
@@ -383,7 +384,7 @@ export function buildGisHall(lot: Lot): void {
   // a couple of street trees in the verge
   f.tree(-hu + 0.12, hv - 0.06, 0.28, r(823), false, Y0);
   if (hu > 0.6) f.tree(hu - 0.12, hv - 0.06, 0.28, r(824), false, Y0);
-}
+});
 
 /* ------------------------------------------------------------------------------------------ */
 /* Waterworks pumping station (lone aqueduct, era 3+)                                          */
@@ -410,7 +411,7 @@ export function isLoneAqueduct(lot: Lot): boolean {
  * bands under a hipped slate roof, an Italianate standpipe tower with a belvedere, a settling basin in front. Era 4+:
  * a rendered pump house with a flat roof, blue pipework into the ground, a surge tank and a grassed covered reservoir.
  */
-export function buildPumpingStation(lot: Lot): void {
+export const buildPumpingStation = keepColours(function buildPumpingStation(lot: Lot): void {
   const { f, s, m, boarded, lit, wc, seed } = ctx(lot, 53);
   const { hu, hv, r, era, mesh, tiles, tx, ty, y0 } = lot;
   const corners = mesh ? tileCornerHeights(mesh, tiles, tx, ty) : [y0, y0, y0, y0];
@@ -521,4 +522,4 @@ export function buildPumpingStation(lot: Lot): void {
       });
     }
   }
-}
+});

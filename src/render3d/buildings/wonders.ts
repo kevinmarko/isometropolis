@@ -44,6 +44,7 @@ import {
   archFace,
   sawtooth,
 } from './heroKit.ts';
+import { AVIATION_BEACON_EMIS } from '../materials3d.ts';
 import { FLOOD_CROWN_E, FLOOD_WASH_E, floodWash, floodlights } from './landmarks.ts';
 
 export type WonderStructureType =
@@ -125,9 +126,9 @@ function emitPortico(
 }
 
 function buildWonder(lot: Lot): void {
-  const { f, hu, hv, era, lit, abandoned, damaged, r } = lot;
+  const { f, hu, hv, era, lit, abandoned, damaged, scorched, r } = lot;
   const s = f.b.s, m = f.b.m, g = f.b.g, e = f.b.e;
-  const boarded = abandoned || damaged;
+  const boarded = abandoned || damaged || scorched;
   const active = lit > 0 && !boarded;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
 
@@ -138,9 +139,9 @@ function buildWonder(lot: Lot): void {
     h: 0.016,
     planters: hu >= 0.9 && hv >= 0.9,
     lamps: !boarded && hu >= 0.9 && hv >= 0.9,
-    lit: lit > 0,
+    lit: active,
   });
-  floodlights(lot, f, hu, hv, baseY, 4);
+  if (!boarded) floodlights(lot, f, hu, hv, baseY, 4);
 
   const gold = wc(P.gold);
   const limeHi = wc(LIME_HI);
@@ -267,7 +268,7 @@ function buildWonder(lot: Lot): void {
 
     plinth(f, u0, v0, u1, v1, baseY, 0.028, limeLo, 0.006);
     const wallY = baseY + 0.028;
-    f.rbox(s, u0, v0, u1, v1, wallY, cellaH, marble, { top: wc(P.flatRoof[0]) });
+    floodWash(lot, FLOOD_WASH_E, (bat) => f.rbox(bat, u0, v0, u1, v1, wallY, cellaH, marble, { top: wc(P.flatRoof[0]) }));
     const roofY = cornice(f, u0, v0, u1, v1, wallY + cellaH, limeHi, 0.018, 0.024);
     parapet(f, u0, v0, u1, v1, roofY, 0.022, 0.018, limeHi);
 
@@ -322,7 +323,7 @@ function buildWonder(lot: Lot): void {
       f.box(s, su, roofY + 0.18, tv, tw + 0.014, 0.018, tw + 0.014, limeHi);
       archFace(f, active ? e : s, su, tv + tw / 2, 0, 1, 0, tw * 0.26, roofY + 0.04, roofY + 0.15, active ? rgb('#4f5c68') : P.winDay, active ? 2.76 : 0, 0.004);
       f.cyl(s, su, roofY + 0.198, tv, tw * 0.44, 0.036, marble, 8);
-      f.dome(s, su, roofY + 0.234, tv, tw * 0.46, copper, 8, 3, 1.15);
+      floodWash(lot, FLOOD_CROWN_E, (bat) => f.dome(bat, su, roofY + 0.234, tv, tw * 0.46, copper, 8, 3, 1.15));
       f.cyl(m, su, roofY + 0.234 + tw * 0.52, tv, 0.005, 0.036, gold, 5, 0);
     }
   } else {
@@ -333,7 +334,7 @@ function buildWonder(lot: Lot): void {
     const p1V0 = -hv + Math.max(0.08, hv * 0.1);
     const p1V1 = -p1V0;
     const pod1Top = chamferedPodium(f, p1U0, p1V0, p1U1, p1V1, baseY, 0.13, minH * 0.22, limeHi, limeLo, wc(P.flatRoof[0]), {
-      lit,
+      lit: active ? lit : 0,
       boarded,
       floors: 1,
       seed: lot.tx * 17 + lot.ty,
@@ -343,7 +344,7 @@ function buildWonder(lot: Lot): void {
     const p2V0 = p1V0 + ins2, p2V1 = p1V1 - ins2;
     const pod2Chamfer = Math.max(0.02, Math.min(minH * 0.18, (p2U1 - p2U0) * 0.26, (p2V1 - p2V0) * 0.26));
     const pod2Top = chamferedPodium(f, p2U0, p2V0, p2U1, p2V1, pod1Top, 0.11, pod2Chamfer, wc(P.modern[0]), limeHi, wc(P.flatRoof[1]), {
-      lit,
+      lit: active ? lit : 0,
       boarded,
       floors: 1,
       seed: lot.tx * 29 + lot.ty,
@@ -399,7 +400,7 @@ function buildWonder(lot: Lot): void {
     }
     for (const frac of [0.3, 0.62, 0.92]) {
       const rr = baseR + (topR - baseR) * frac + 0.008;
-      f.cyl(s, 0, shaftY + spireH * frac, 0, rr, 0.018, limeHi, 8);
+      floodWash(lot, FLOOD_WASH_E, (bat) => f.cyl(bat, 0, shaftY + spireH * frac, 0, rr, 0.018, limeHi, 8));
       if (active && frac < 0.9) {
         f.cyl(e, 0, shaftY + spireH * frac + 0.018, 0, rr - 0.004, 0.008, LANTERN_WARM, 8, rr - 0.004, undefined, 2.72);
       }
@@ -421,15 +422,15 @@ function buildWonder(lot: Lot): void {
 
     const crownR = topR * 0.92;
     const crownTop = decoCrown(f, -crownR, -crownR, crownR, crownR, shaftY + spireH, wc(P.modern[0]), limeHi, active ? lit : 0, lot.tx * 13 + lot.ty, false);
-    f.cyl(m, 0, crownTop, 0, 0.012, 0.18, gold, 6, 0.003);
-    if (active) f.box(e, 0, crownTop + 0.18, 0, 0.02, 0.02, 0.02, BEACON, { e: 1 });
+    floodWash(lot, FLOOD_CROWN_E, (bat) => f.cyl(bat, 0, crownTop, 0, 0.012, 0.18, gold, 6, 0.003), m);
+    if (active) f.box(e, 0, crownTop + 0.18, 0, 0.02, 0.02, 0.02, BEACON, { e: AVIATION_BEACON_EMIS });
   }
 }
 
 function buildSolarColossus(lot: Lot): void {
-  const { f, hu, hv, lit, abandoned, damaged, r } = lot;
+  const { f, hu, hv, lit, abandoned, damaged, scorched, r } = lot;
   const s = f.b.s, m = f.b.m, g = f.b.g, e = f.b.e;
-  const boarded = abandoned || damaged;
+  const boarded = abandoned || damaged || scorched;
   const active = lit > 0 && !boarded;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
 
@@ -444,7 +445,7 @@ function buildSolarColossus(lot: Lot): void {
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, limeHi, 0, 0.036);
   f.rbox(s, -hu + 0.14, -hv + 0.14, hu - 0.14, hv - 0.14, 0.036, 0.036, marble2);
   const deckY = 0.072;
-  floodlights(lot, f, hu, hv, 0.036, 4);
+  if (!boarded) floodlights(lot, f, hu, hv, 0.036, 4);
 
   // 2. Stone-rimmed reflecting pool (subtle pure-hue turquoise night glow 3.22) + central bridge walkway + cypresses + lamps
   const poolV0 = 0.24, poolV1 = hv - 0.22;
@@ -564,8 +565,8 @@ function buildPoseidonHarbor(lot: Lot): void {
   const rot = lot.userRotated ? lot.f.rot : (waterIdx >= 0 ? waterIdx : lot.f.rot);
   const { f, hu, hv, waterSides } = orientedFrame(lot, rot);
   const s = f.b.s, m = f.b.m, g = f.b.g, e = f.b.e;
-  const { lit, abandoned, damaged, civCol } = lot;
-  const boarded = abandoned || damaged;
+  const { lit, abandoned, damaged, scorched, civCol } = lot;
+  const boarded = abandoned || damaged || scorched;
   const active = lit > 0 && !boarded;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
 
@@ -574,7 +575,7 @@ function buildPoseidonHarbor(lot: Lot): void {
   const aqua = wc(TEAL);
   const gold = wc(P.gold);
   const pileBot = -ELEV_UNIT - 0.16;
-  floodlights(lot, f, Math.max(0.1, (hu - 0.21) / 0.72), hv, 0.09, 2);
+  if (!boarded) floodlights(lot, f, Math.max(0.1, (hu - 0.21) / 0.72), hv, 0.09, 2);
 
   // 1. U-shaped marble & verdigris breakwater moles strictly inside [-hu+0.02..hu-0.02, -hv+0.02..hv-0.02]
   f.rbox(s, -hu + 0.402, -hv + 0.02, hu - 0.402, -hv + 0.40, 0, 0.09, marble);
@@ -589,7 +590,7 @@ function buildPoseidonHarbor(lot: Lot): void {
   seawallCoping(f, 0, -hu + 0.42, -hv + 0.34, hu - 0.42, -hv + 0.40, 0.09, limeHi, {
     bollards: true,
     lamps: !boarded,
-    lit: lit > 0,
+    lit: active,
     blockaded: lot.t.blockaded,
   });
   seawallCoping(f, 1, -hu + 0.34, -hv + 0.42, -hu + 0.40, hv - 0.06, 0.09, limeHi, { bollards: true, railings: true });
@@ -652,7 +653,7 @@ function buildPoseidonHarbor(lot: Lot): void {
     const lanternCol = active ? (lot.t.blockaded ? P.red : LANTERN_WARM) : P.winDay;
     const lanternE = active ? (lot.t.blockaded ? 3.75 : 2.92) : 0;
     f.box(active ? e : s, lu, 0.582, lv, 0.096, 0.076, 0.096, lanternCol, active ? { e: lanternE } : {});
-    f.dome(s, lu, 0.662, lv, 0.11, aqua, 10, 4, 1.15);
+    floodWash(lot, FLOOD_CROWN_E, (bat) => f.dome(bat, lu, 0.662, lv, 0.11, aqua, 10, 4, 1.15));
     floodWash(lot, FLOOD_CROWN_E, (bat) => f.cyl(bat, lu, 0.662 + 0.125, lv, 0.006, 0.05, gold, 6, 0), m);
   }
 
@@ -671,7 +672,10 @@ function buildPoseidonHarbor(lot: Lot): void {
   for (const pv of [-0.88, -0.66]) f.box(s, 0, 0, pv, 0.24, 0.09, 0.06, limeHi);
   for (const pu of [-0.13, 0.13]) f.rbox(s, pu - 0.01, -hv + 0.4, pu + 0.01, iz - 0.4, 0.115, 0.018, limeHi);
 
-  const rTop = domeOnDrum(f, 0, iz, 0.15, 0.28, 0.18, marble, aqua, true, boarded ? 0 : lit);
+  let rTop = 0.15;
+  floodWash(lot, FLOOD_CROWN_E, () => {
+    rTop = domeOnDrum(f, 0, iz, 0.15, 0.28, 0.18, marble, aqua, true, boarded ? 0 : lit);
+  });
   floodWash(lot, FLOOD_CROWN_E, (bat) => {
     f.cyl(bat, 0, rTop - 0.01, iz, 0.012, 0.28, gold, 8, 0.008);
     f.box(bat, 0, rTop + 0.18, iz, 0.15, 0.018, 0.018, gold);
@@ -688,9 +692,9 @@ function buildPoseidonHarbor(lot: Lot): void {
 }
 
 function buildTitanFoundry(lot: Lot): void {
-  const { f, hu, hv, lit, abandoned, damaged } = lot;
+  const { f, hu, hv, lit, abandoned, damaged, scorched } = lot;
   const s = f.b.s, m = f.b.m, e = f.b.e;
-  const boarded = abandoned || damaged;
+  const boarded = abandoned || damaged || scorched;
   const active = lit > 0 && !boarded;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
 
@@ -700,7 +704,7 @@ function buildTitanFoundry(lot: Lot): void {
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, basalt, 0, 0.036);
   parapet(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, 0.036, 0.022, 0.032, conc);
   f.rbox(s, -hu + 0.06, hv - 0.11, hu - 0.06, hv - 0.06, 0.036, 0.004, wc(shade(P.yellow, 0.82)));
-  floodlights(lot, f, hu, hv, 0.036, 4);
+  if (!boarded) floodlights(lot, f, hu, hv, 0.036, 4);
 
   // Industrial rail siding & timber sleepers (split clear of central casting trough)
   for (let i = -5; i <= 5; i++) {
@@ -724,7 +728,9 @@ function buildTitanFoundry(lot: Lot): void {
   const hallU0 = -hu + 0.34, hallU1 = hu - 0.34, hallV0 = -hv + 0.24, hallV1 = 0.34;
   plinth(f, hallU0, hallV0, hallU1, hallV1, 0.036, 0.036, conc, 0.006);
   floodWash(lot, FLOOD_WASH_E, (bat) => f.rbox(bat, hallU0, hallV0, hallU1, hallV1, 0.072, 0.368, wc(BRICK), { top: wc(rgb('#5d6b80')) }));
-  cornice(f, hallU0, hallV0, hallU1, hallV1, 0.44, conc, 0.014, 0.018);
+  floodWash(lot, FLOOD_WASH_E, () => {
+    cornice(f, hallU0, hallV0, hallU1, hallV1, 0.44, conc, 0.014, 0.018);
+  });
 
   const baySpan = (hallU1 - hallU0) / 3;
   for (let i = 0; i <= 3; i++) {
@@ -751,12 +757,12 @@ function buildTitanFoundry(lot: Lot): void {
 
   // 4. 4 Riveted blast-furnace smokestacks + hot-blast bustle pipes linking stacks into the forge hall
   for (const [su, sv] of [[-hu + 0.18, -hv + 0.26], [hu - 0.18, -hv + 0.26], [-hu + 0.18, 0.24], [hu - 0.18, 0.24]]) {
-    f.cyl(s, su, 0.036, sv, 0.115, 0.12, wc(BRICK), 8);
+    floodWash(lot, FLOOD_WASH_E, (bat) => f.cyl(bat, su, 0.036, sv, 0.115, 0.12, wc(BRICK), 8));
     f.cyl(m, su, 0.156, sv, 0.092, 0.74, wc(P.steelDark), 10, 0.062);
     for (const ry of [0.34, 0.56, 0.76]) {
       f.cyl(m, su, ry, sv, 0.092 - (ry - 0.156) * 0.036, 0.016, P.steel, 10);
     }
-    f.cyl(m, su, 0.896, sv, 0.062, 0.04, P.steelDark, 10, 0.078);
+    floodWash(lot, FLOOD_CROWN_E, (bat) => f.cyl(bat, su, 0.896, sv, 0.062, 0.04, P.steelDark, 10, 0.078), m);
     if (active) {
       f.cyl(e, su, 0.936, sv, 0.046, 0.008, EMBER_WARM, 8, 0.046, undefined, 3.68);
     }
@@ -785,9 +791,9 @@ function buildTitanFoundry(lot: Lot): void {
 }
 
 function buildWorldTreeSanctum(lot: Lot): void {
-  const { f, hu, hv, r, lit, abandoned, damaged } = lot;
+  const { f, hu, hv, r, lit, abandoned, damaged, scorched } = lot;
   const s = f.b.s, m = f.b.m, g = f.b.g, e = f.b.e;
-  const boarded = abandoned || damaged;
+  const boarded = abandoned || damaged || scorched;
   const active = lit > 0 && !boarded;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
 
@@ -800,7 +806,7 @@ function buildWorldTreeSanctum(lot: Lot): void {
   parapet(f, -hu + 0.015, -hv + 0.015, hu - 0.015, hv - 0.015, 0.008, 0.016, 0.024, stoneLo);
   parapet(f, -1.84, -1.84, 1.84, 1.84, 0.008, 0.022, 0.028, stone);
   f.flat(g, -1.812, -1.812, 1.812, 1.812, 0.016, P.water, active ? 3.22 : 0);
-  floodlights(lot, f, hu, hv, 0.025, 4);
+  if (!boarded) floodlights(lot, f, hu, hv, 0.025, 4);
 
   // Inner sanctuary terrace & raised lawn
   f.rbox(s, -1.62, -1.62, 1.62, 1.62, 0.008, 0.064, stone);
@@ -839,7 +845,7 @@ function buildWorldTreeSanctum(lot: Lot): void {
   // 2. 4 Corner geodesic conservatory shrines strictly inside terrace (±1.24, zero overhang; steady 2.74/2.82 & 3.24 glass)
   const glassCol = boarded ? rgb('#232a33') : GLASS_CONSERVATORY;
   for (const [cu, cv] of [[-1.24, -1.24], [1.24, -1.24], [-1.24, 1.24], [1.24, 1.24]]) {
-    f.cyl(s, cu, 0.08, cv, 0.21, 0.065, stone, 10);
+    floodWash(lot, FLOOD_WASH_E, (bat) => f.cyl(bat, cu, 0.08, cv, 0.21, 0.065, stone, 10));
     for (const [nu, nv] of [[0, 1], [1, 0], [0, -1], [-1, 0]]) {
       archFace(f, active ? e : s, cu + nu * 0.198, cv + nv * 0.198, nu, nv, 0, 0.04, 0.086, 0.136, active ? rgb('#4f5c68') : P.winDay, active ? 2.74 : 0, 0.004);
     }
@@ -885,7 +891,7 @@ function buildWorldTreeSanctum(lot: Lot): void {
   }
 
   // 4. Sculpted marble root-ring dais + gilded balustrade, 6 root buttresses, silver-ash trunk, proud alcoves & multi-lobe natural canopy
-  f.cyl(s, 0, 0.08, 0, 0.52, 0.044, marble, 16);
+  floodWash(lot, FLOOD_WASH_E, (bat) => f.cyl(bat, 0, 0.08, 0, 0.52, 0.044, marble, 16));
   const daisY = 0.124;
   const goldCol = wc(P.gold);
   detail(f, () => {
@@ -903,7 +909,7 @@ function buildWorldTreeSanctum(lot: Lot): void {
   }
   // 4 proud stone sanctum alcoves outside r = 0.26 (steady warm 2.82)
   for (const [nu, nv] of [[0, 1], [1, 0], [0, -1], [-1, 0]]) {
-    f.box(s, nu * 0.265, daisY, nv * 0.265, 0.075, 0.24, 0.075, stone);
+    floodWash(lot, FLOOD_WASH_E, (bat) => f.box(bat, nu * 0.265, daisY, nv * 0.265, 0.075, 0.24, 0.075, stone));
     archFace(f, active ? e : s, nu * 0.303, nv * 0.303, nu, nv, 0, 0.022, daisY + 0.04, daisY + 0.2, active ? LANTERN_WARM : P.winDay, active ? 2.82 : 0, 0.004);
   }
 
@@ -915,7 +921,7 @@ function buildWorldTreeSanctum(lot: Lot): void {
     [-0.2, 1.06, -0.44],
   ];
   for (const [bu, by, bv] of boughs) {
-    emitTube(f, s, [0, 0.86, 0], [bu, by, bv], 0.08, 0.045, shade(silver, 0.92), 6);
+    floodWash(lot, FLOOD_CROWN_E, (bat) => emitTube(f, bat, [0, 0.86, 0], [bu, by, bv], 0.08, 0.045, shade(silver, 0.92), 6));
     detail(f, () => {
       emitTube(f, s, [bu * 0.55, 0.95, bv * 0.55], [bu * 0.88 - bv * 0.28, by + 0.16, bv * 0.88 + bu * 0.28], 0.036, 0.02, shade(silver, 0.9), 5);
     });

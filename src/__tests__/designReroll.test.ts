@@ -200,3 +200,118 @@ describe('setLotDesignSeed', () => {
     expect(effectiveDesignSeed(lot.t)).toBe(0);
   });
 });
+
+describe('trying a design on the real lot before paying', () => {
+  function city(): { w: WorldState; lot: Lot } {
+    const w2 = createShowcaseMetropolis();
+    const lot = rerollableLots(w2, 1)[0];
+    w2.getChosenCiv().gold = 100;
+    return { w: w2, lot };
+  }
+
+  it('redraws the lot, costs nothing and adds no undo step', () => {
+    const { w: world, lot } = city();
+    const civ = world.getChosenCiv();
+    const couldUndo = world.canUndo();
+    const before = tileSig(lot.t);
+    const dirty = world.renderDirtyVersion;
+    expect(world.previewLotDesign(lot.x, lot.y, 7).ok).toBe(true);
+    expect(effectiveDesignSeed(lot.t)).toBe(7);
+    expect(tileSig(lot.t)).not.toBe(before);
+    expect(world.renderDirtyVersion).toBeGreaterThan(dirty);
+    expect(civ.gold).toBe(100);
+    expect(lot.t.designSeed).toBeUndefined();
+    expect(world.canUndo()).toBe(couldUndo);
+  });
+
+  it('can show the original design on a lot that has another one saved', () => {
+    const { w: world, lot } = city();
+    world.setLotDesignSeed(lot.x, lot.y, 9);
+    world.previewLotDesign(lot.x, lot.y, 0);
+    expect(effectiveDesignSeed(lot.t)).toBe(0);
+    expect(lot.t.designSeed).toBe(9);
+  });
+
+  it('closing restores the old design', () => {
+    const { w: world, lot } = city();
+    world.setLotDesignSeed(lot.x, lot.y, 3);
+    world.previewLotDesign(lot.x, lot.y, 7);
+    const dirty = world.renderDirtyVersion;
+    world.previewLotDesign(lot.x, lot.y, null);
+    expect(effectiveDesignSeed(lot.t)).toBe(3);
+    expect(world.renderDirtyVersion).toBeGreaterThan(dirty);
+    expect(world.activeLotPreview()).toBeNull();
+  });
+
+  it('is not in the save', () => {
+    const { w: world, lot } = city();
+    world.previewLotDesign(lot.x, lot.y, 7);
+    for (const back of [WorldState.deserialize(world.serialize()), WorldState.deserialize(JSON.stringify(world.toSnapshot()))]) {
+      const t = back.tiles[lot.y][lot.x];
+      expect(effectiveDesignSeed(t)).toBe(0);
+      expect(t.previewSeed).toBeUndefined();
+    }
+    expect(JSON.stringify(world.toSnapshot())).not.toContain('previewSeed');
+    expect(world.serialize()).not.toContain('previewSeed');
+    expect(effectiveDesignSeed(lot.t)).toBe(7); // saving does not end it
+  });
+
+  it('confirming charges once and the preview is gone', () => {
+    const { w: world, lot } = city();
+    const civ = world.getChosenCiv();
+    world.previewLotDesign(lot.x, lot.y, 7);
+    world.previewLotDesign(lot.x, lot.y, 11);
+    expect(world.setLotDesignSeed(lot.x, lot.y, 11)).toMatchObject({ ok: true, seed: 11 });
+    expect(civ.gold).toBe(100 - LOT_DESIGN_COST);
+    expect(lot.t.previewSeed).toBeUndefined();
+    expect(lot.t.designSeed).toBe(11);
+    expect(world.undo().restored).toBe(true);
+    expect(effectiveDesignSeed(lot.t)).toBe(0); // undo returns to the saved look, not to the preview
+    expect(civ.gold).toBe(100);
+  });
+
+  it('keeps the preview when the purchase is refused', () => {
+    const { w: world, lot } = city();
+    world.getChosenCiv().gold = LOT_DESIGN_COST - 1;
+    world.previewLotDesign(lot.x, lot.y, 7);
+    expect(world.setLotDesignSeed(lot.x, lot.y, 7).ok).toBe(false);
+    expect(effectiveDesignSeed(lot.t)).toBe(7);
+  });
+
+  it('only one lot is tried on at a time', () => {
+    const w2 = createShowcaseMetropolis();
+    const [a, b] = rerollableLots(w2, 2);
+    w2.previewLotDesign(a.x, a.y, 7);
+    w2.previewLotDesign(b.x, b.y, 7);
+    expect(a.t.previewSeed).toBeUndefined();
+    expect(w2.activeLotPreview()).toEqual({ x: b.x, y: b.y });
+  });
+
+  it('demolishing the lot ends the preview, and undoing the demolition does not bring it back', () => {
+    const { w: world, lot } = city();
+    lot.t.waterPipe = false; // or the first click would only take the pipe
+    world.previewLotDesign(lot.x, lot.y, 7);
+    expect(world.applyToolToTiles('smite_clear', [{ x: lot.x, y: lot.y }]).appliedCount).toBeGreaterThan(0);
+    expect(['none', 'ruins']).toContain(lot.t.structure);
+    expect(lot.t.previewSeed).toBeUndefined();
+    expect(world.activeLotPreview()).toBeNull();
+    expect(world.undo().restored).toBe(true);
+    expect(world.tiles[lot.y][lot.x].structure).not.toBe('none');
+    expect(world.tiles[lot.y][lot.x].previewSeed).toBeUndefined();
+  });
+
+  it('ends when another kind of building takes the lot', () => {
+    const { w: world, lot } = city();
+    world.previewLotDesign(lot.x, lot.y, 7);
+    lot.t.structure = lot.t.structure === 'house' ? 'apartment' : 'house';
+    expect(world.activeLotPreview()).toBeNull();
+    expect(lot.t.previewSeed).toBeUndefined();
+  });
+
+  it('refuses a lot that cannot be redesigned', () => {
+    const { w: world, lot } = city();
+    lot.t.ownerCivId = null;
+    expect(world.previewLotDesign(lot.x, lot.y, 7).ok).toBe(false);
+    expect(lot.t.previewSeed).toBeUndefined();
+  });
+});

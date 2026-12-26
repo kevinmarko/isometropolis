@@ -6,10 +6,50 @@
  * tile it "owns" in that rectangle into the provided batches. Multi-tile structures must be
  * emitted only by the chunk containing their primary (origin) tile.
  */
-import type { Season, Tile } from '../types.ts';
-import type { WorldState } from '../sim/engine.ts';
+import type {
+  CustomCoasterDesign,
+  DistrictArchTheme,
+  DistrictSpecialization,
+  EraId,
+  MapPreset,
+  Season,
+  Tile,
+  WorldClimate,
+} from '../types.ts';
 import type { TerrainMeshCache } from '../render/terrainMesh.ts';
 import type { GeoBatch } from './geoKit.ts';
+
+/** Minimal read-only district fields read by chunk builders (`buildings3d`). */
+export interface ChunkDistrictView {
+  readonly id: number;
+  readonly archTheme?: DistrictArchTheme;
+  readonly specialization: DistrictSpecialization;
+}
+
+/** Minimal read-only civilization fields read by chunk builders (`buildings3d`, `parksAndAttractions`). */
+export interface ChunkCivView {
+  readonly id: number;
+  readonly color: string;
+  readonly era: EraId;
+  readonly themeParkMiniGame?: {
+    readonly customCoaster?: CustomCoasterDesign;
+  };
+}
+
+/**
+ * Narrow read-only world view passed to chunk builders (`ChunkBuildContext.state`).
+ *
+ * `WorldState` naturally satisfies this interface on the main thread; the Web Worker
+ * chunk builder builds a lightweight mirror implementing the exact same contract.
+ */
+export interface ChunkWorldView {
+  readonly tiles: Tile[][];
+  readonly districts: ReadonlyArray<ChunkDistrictView>;
+  getCiv(id: number | null): ChunkCivView | undefined;
+  readonly climate?: WorldClimate;
+  readonly mapPreset?: MapPreset;
+  getSnowyWinter?: () => boolean;
+}
 
 export interface ChunkBatches {
   /** Matte vertex-coloured, casts + receives shadows. */
@@ -38,7 +78,7 @@ export interface ChunkBatches {
 }
 
 export interface ChunkBuildContext {
-  state: WorldState;
+  state: ChunkWorldView;
   tiles: Tile[][];
   mesh: TerrainMeshCache;
   x0: number;

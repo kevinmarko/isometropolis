@@ -1,8 +1,10 @@
 /**
  * The action strip on top of the Inspect tab: Fix, Upgrade and Demolish for the selected tile. Pure: it builds the
- * buttons and their HTML; `HudView` writes it and reads the clicks (`smartToolClick.ts`).
+ * buttons and their HTML; `HudView` writes it and reads the clicks (`smartToolClick.ts`). The 3D building card offers
+ * the same actions (`cardActionsFor`) and presses the Inspector's own buttons for them (`pressInspectorAction`).
  */
-import type { RoadStyle, ToolId } from '../types.ts';
+import type { Coord, EraId, RoadStyle, Tile, ToolId } from '../types.ts';
+import { recommendSmartToolForTile } from '../sim/smartTools.ts';
 import { stripEmoji } from './problemsModel.ts';
 import { esc } from './problemsView.ts';
 
@@ -26,7 +28,7 @@ export interface InspectActionsInput {
   hasStructure?: boolean;
 }
 
-const DEMOLISH_TITLE = 'Pick the Clear tool to remove this building';
+export const DEMOLISH_TITLE = 'Pick the Clear tool to remove this building';
 
 /** The inspector's upgrade button text as plain words: coin and stone icons become units, other emoji go. */
 export function upgradeLabelText(raw: string): string {
@@ -68,4 +70,66 @@ export function renderInspectActionsHtml(a: readonly InspectAction[]): string {
     })
     .join('');
   return `<div role="group" aria-label="Actions for this tile">${buttons}</div>`;
+}
+
+export interface CardActionsInput {
+  /** The tile the Inspector describes for this building: the clicked part of its lot, or its corner. */
+  tile: Tile;
+  era: EraId;
+  playerCivId: number;
+  /** The upgrade button the Inspector is showing for this building, if any (`shownUpgrade`). */
+  upgrade?: { action: string; label: string };
+}
+
+/** The building card's quick actions: what the Inspector's strip offers. A rival's building gets none. */
+export function cardActionsFor(i: CardActionsInput): InspectAction[] {
+  if (i.tile.ownerCivId !== null && i.tile.ownerCivId !== i.playerCivId) return [];
+  const rec = recommendSmartToolForTile(i.tile, i.era);
+  return inspectActionsFor({
+    tile: { x: i.tile.x, y: i.tile.y },
+    smartTool: rec.tool,
+    smartLabel: rec.label,
+    smartRoadStyle: rec.roadStyle,
+    hasStructure: i.tile.structure !== 'none',
+    upgradeAction: i.upgrade?.action,
+    upgradeLabel: i.upgrade?.label,
+  });
+}
+
+/**
+ * The tile the Inspector must be on before a card action presses its buttons: the selected one when it is part of the
+ * card's building, otherwise that building's corner (`card`), so the action cannot land on another building.
+ */
+export function cardActionTile(tiles: Tile[][], selected: Coord | null, card: Coord): Coord {
+  const t = selected ? tiles[selected.y]?.[selected.x] : undefined;
+  const onCard = t !== undefined && (t.multiTileOrigin?.x ?? t.x) === card.x && (t.multiTileOrigin?.y ?? t.y) === card.y;
+  return onCard ? selected! : card;
+}
+
+interface QueryRoot {
+  querySelector(selector: string): unknown;
+}
+
+/** The upgrade button the Inspector is showing right now. */
+export function shownUpgrade(root: QueryRoot): { action: string; label: string } | undefined {
+  const btn = root.querySelector('#tile-inspector [data-inspector-action^="upgrade-"]') as
+    | { dataset?: { inspectorAction?: string }; textContent?: string | null }
+    | null;
+  const action = btn?.dataset?.inspectorAction;
+  return action ? { action, label: btn?.textContent ?? '' } : undefined;
+}
+
+export const CARD_ACTION_GONE_MESSAGE = 'That is not available right now. Click the building again to see what you can do.';
+
+/** Press the Inspector's own button for a building card action, so the two always do the same thing. */
+export function pressInspectorAction(action: InspectActionKind | 'route-query', root: QueryRoot, announce: (message: string) => void): boolean {
+  const selector =
+    action === 'route-query' ? '#tile-inspector [data-inspector-action="route-query"]' : `#inspect-actions .inspect-action--${action}`;
+  const btn = root.querySelector(selector) as { disabled?: boolean; click(): void } | null;
+  if (!btn || btn.disabled) {
+    announce(CARD_ACTION_GONE_MESSAGE);
+    return false;
+  }
+  btn.click();
+  return true;
 }

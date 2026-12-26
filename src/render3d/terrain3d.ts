@@ -97,7 +97,7 @@ const URBAN_GROUND = new Set<string>([
   'house', 'townhouse', 'villa', 'apartment', 'market', 'tavern', 'bank', 'emporium', 'office_tower',
   'town_hall', 'mayors_manor', 'mayors_statue', 'grand_central', 'grand_central_hall', 'gondola_station', 'funicular_station', 'bike_share_dock', 'stock_exchange', 'hospital', 'cemetery', 'crematorium', 'homeless_shelter', 'school', 'high_school', 'university',
   'academy', 'library', 'campus_dorm', 'science_hall', 'student_union', 'lecture_hall', 'campus_chapel', 'fire_station', 'police_station', 'metro_station', 'train_station', 'transit_depot',
-  'parking_garage', 'opera_house', 'stadium', 'arena', 'art_museum', 'natural_history_museum', 'pedestrian_street', 'roundabout', 'shrine', 'war_memorial', 'workshop', 'warehouse',
+  'parking_garage', 'opera_house', 'stadium', 'arena', 'art_museum', 'natural_history_museum', 'pedestrian_street', 'roundabout', 'shrine', 'war_memorial', 'sovereign_monument', 'workshop', 'warehouse',
   'factory', 'forge', 'power_plant', 'recycling_center', 'freight_depot', 'cargo_seaport', 'ferry_terminal',
   'quay', 'dock', 'substation', 'toll_booth', 'granary', 'barracks', 'amphitheater', 'mage_tower',
   'transit_portal', 'airdock', 'spaceport', 'botanical_dome', 'plasma_gasifier',
@@ -112,6 +112,8 @@ const URBAN_GROUND = new Set<string>([
   // tourism gateways & hospitality
   // [review-fix] regional_airport / international_airport removed: their lot stands on the natural grass (the painted turf pad was a lighter patch)
   'cruise_terminal', 'tour_bus_depot', 'grand_hotel',
+  // [feat-phase3-buildings]
+  'fishing_wharf', 'cannery', 'commemorative_plaza',
   // Healthcare, Emergency, Civic Media, Expo, Late-Game & Community Packs
   'neighborhood_clinic', 'medical_research_center', 'emergency_ops_center', 'fire_aviation_base', 'police_hq',
   'broadcast_tower', 'embassy', 'convention_center',
@@ -2242,7 +2244,13 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
     const k0 = vertexColor(e0[0], e0[1]), k1 = vertexColor(e1[0], e1[1]);
     const colorAt = (x: number): RGB => mix(k0, k1, Math.abs(x - e0[0]) / c.la);
     emitWall(walls, e0, e1, 0, 0, WATER_Y - 0.12, WATER_Y - 0.12, out, 'bank', c.tx, c.ty, null, { batch: g, colorAt }, pal);
-    if (tiles[c.ty][c.tx - c.ax].terrain !== 'sand' && hash01(c.tx, c.ty, 64) < 0.5) emitRiprap(e0, e1, out, c.vx * 7, c.vy, false);
+    if (
+      tiles[c.ty]?.[c.tx - c.ax]?.terrain !== 'sand' &&
+      tiles[c.ty - c.by]?.[c.tx]?.terrain !== 'sand' &&
+      hash01(c.tx, c.ty, 64) < 0.5
+    ) {
+      emitRiprap(e0, e1, out, c.vx * 7, c.vy, false);
+    }
   }
 
   for (let ty = y0; ty < y1; ty++) {

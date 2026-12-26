@@ -250,17 +250,21 @@ describe('rewards', () => {
     expect(c.civ.gold).toBe(10 + def.reward.gold!);
   });
 
-  it('pays Gold, Lore and Faith, with Faith held at its cap', () => {
+  it('pays Gold, Lore and Faith, raising maxFaith and preserving excess Faith via soft overflow', () => {
     const c = city();
     c.civ.wonderBuilt = true;
     c.civ.knowledge = 7;
-    c.world.faith = c.world.maxFaith - 1;
+    const prevCap = c.world.maxFaith;
+    const startFaith = prevCap - 1;
+    c.world.faith = startFaith;
     const def = MILESTONES.find((m) => m.id === 'grand_wonder')!;
     expect(def.reward.lore).toBeGreaterThan(0);
     expect(def.reward.faith).toBeGreaterThan(1);
     expect(step(c)).toEqual(['grand_wonder']);
     expect(c.civ.knowledge).toBe(7 + def.reward.lore!);
-    expect(c.world.faith).toBe(c.world.maxFaith);
+    expect(c.world.maxFaith).toBeGreaterThan(prevCap);
+    expect(c.world.faith).toBe(startFaith + def.reward.faith!);
+    expect(c.world.faith).toBeGreaterThan(c.world.maxFaith);
   });
 
   it('reading progress changes nothing', () => {

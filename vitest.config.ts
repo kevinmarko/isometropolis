@@ -42,6 +42,12 @@ const TEST_TIMEOUT_MS = Number(process.env.TEST_TIMEOUT_MS) || 60_000;
 
 export const HEAVY_TESTS = [
   'src/__tests__/aerialLineEditing.test.ts', // ~17 s
+  'src/__tests__/toolCost.test.ts', // ~30 s: every build tool placed, then dragged, against its price badge
+  'src/__tests__/ruinLoss.test.ts', // ~50 s: every tool tried on the same unexplored ruin, single clicks and drags
+  'src/__tests__/ruinSweep.test.ts', // ~70 s: a ruin on every tile each tool writes, to prove the preview warned
+  'src/__tests__/designReroll.test.ts', // ~38 s: lot designs, each case on a fresh world
+  'src/__tests__/miracleCooldown.test.ts', // ~13 s: the Solar Inspiration wait, on fresh worlds
+  'src/__tests__/rideLine.test.ts', // ~8 s: riding every kind of line, frame by frame
   'src/__tests__/spectacles.test.ts', // ~90 s: show and parade world runs, plus two pace years compared to prove hosting earns nothing
   'src/__tests__/spectacleReloadMoney.test.ts', // ~15 s: towns hosting a show, saved and loaded part way through
   'src/__tests__/warEconomyIntegration.test.ts', // ~15 s: war economy over 50 world ticks and a siege
@@ -63,11 +69,13 @@ export const HEAVY_TESTS = [
   'src/__tests__/draftPlanOverlap.test.ts', // ~70 s: commits every pair of overlapping pieces, with undo
   'src/__tests__/simulation_expansion.test.ts', // ~11 s
   'src/__tests__/territoryRecalcEquivalence.test.ts', // ~13 s: showcase city stepped twice (old / new territory recalc)
-  'src/__tests__/expansionFeatures.test.ts', // ~10 s
+  'src/__tests__/expansionFeatures.test.ts', // ~11 s (after scenario sweep split out)
+  'src/__tests__/scenarioLaunchSweep.showcase.test.ts', // ~15 s: launches all 13 curated scenarios with event-loop yields
+  'src/__tests__/faithMilestones.test.ts', // ~24 s: dynamic maxFaith, soft overflow, and 10k-resident Age III growth verification
   'src/__tests__/perfBudget.test.ts', // ~10 s: meshes the whole showcase map
   'src/__tests__/utilPowerAiSim.test.ts', // ~15 s: long computer-civ sim (utilities overhaul, workstream A)
   'src/__tests__/aiGrowth.test.ts', // ~40 s: 150-tick whole-world AI sim (the town-count check waits 50 more ticks)
-  'src/__tests__/densityDemand.test.ts', // ~28 s: eight 25-30 tick zoned-strip sims
+  'src/__tests__/densityDemand.test.ts', // ~28 s: eight 20-60 tick zoned-strip sims (MULTI_TICK_SIM_TIMEOUT_MS + event-loop yields)
   'src/__tests__/utilWaste.test.ts', // ~35 s: ~100 stepCivilizationsTick calls on whole worlds
   'src/__tests__/tier5_adversarial.test.ts', // ~9 s
   'src/__tests__/e2e_update_suite.test.ts', // ~54 s: update-suite E2E (render, camera, miracles, whole-map chunks)

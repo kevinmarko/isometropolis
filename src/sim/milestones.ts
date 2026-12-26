@@ -5,10 +5,140 @@
  * the transit line list), so checking them each world tick costs next to nothing. The one exception is fire and police
  * cover, which walks the map and is checked every few ticks.
  */
-import type { Civilization, MilestoneNotice, WorldContext } from '../types.ts';
+import type { Civilization, MilestoneNotice, StructureType, WorldContext } from '../types.ts';
 import { getLatestCitySystemsReport, type CitySystemsReport } from './citySystems.ts';
+import { isMegaWonder, isMultiTilePrimary } from './constants.ts';
 import { getCachedHappiness } from './happiness.ts';
 import { getServiceCoverage } from './serviceCapacity.ts';
+
+export const FAITH_CAP_BASE = 500;
+export const FAITH_CAP_MAX = 1500;
+export const FAITH_OVERFLOW_MAX = 500;
+export const FAITH_ERA_BONUS_PER_STEP = 250;
+export const FAITH_ERA_BONUS_MAX = 500;
+export const FAITH_MILESTONE_BONUS_PER_EARNED = 25;
+export const FAITH_MILESTONE_BONUS_MAX = 350;
+export const FAITH_LANDMARK_BONUS_MAX = 150;
+
+export interface MaxFaithBreakdown {
+  base: number;
+  eraBonus: number;
+  milestoneBonus: number;
+  landmarkBonus: number;
+  total: number;
+}
+
+export interface FaithGrantResult {
+  addedToPool: number;
+  overflowGranted: number;
+  totalGranted: number;
+}
+
+export interface MilestoneFaithSummary {
+  addedToPool: number;
+  overflowGranted: number;
+  totalGranted: number;
+  maxFaithDelta: number;
+  newMaxFaith: number;
+}
+
+const SACRED_LANDMARK_FAITH_CAP_BONUS: Partial<Record<StructureType, number>> = {
+  shrine: 15,
+  campus_chapel: 20,
+  war_memorial: 15,
+  mayors_manor: 15,
+  cathedral: 35,
+  wonder: 50,
+};
+const MEGA_WONDER_FAITH_CAP_BONUS = 50;
+
+/** Side-channel metadata for UI banners without adding enumerable properties to MilestoneNotice. */
+const NOTICE_FAITH_INFO = new WeakMap<MilestoneNotice, MilestoneFaithSummary>();
+
+export function getMilestoneNoticeFaithInfo(notice: MilestoneNotice): MilestoneFaithSummary | undefined {
+  return NOTICE_FAITH_INFO.get(notice);
+}
+
+/**
+ * Deterministic Faith cap breakdown for the player's chosen civilization:
+ *   - Base: 500
+ *   - Era bonus: +250 per Age beyond Age I (Age I: +0, Age II: +250, Age III: +500; capped at +500)
+ *   - Milestone bonus: +25 per earned city milestone (up to +350 across 14 milestones)
+ *   - Sacred & civic landmarks: completed shrines (+15), campus chapels (+20), war memorials (+15),
+ *     mayor's manors (+15), cathedrals (+35), Grand Wonder (+50), Mega-Wonders (+50), capped at +150
+ * Total clamps cleanly to [500, 1500].
+ */
+export function computeMaxFaithBreakdown(ctx: WorldContext): MaxFaithBreakdown {
+  const chosen = ctx.civs.find((c) => c.id === ctx.chosenCivId);
+  if (!chosen || !chosen.isAlive) {
+    return { base: FAITH_CAP_BASE, eraBonus: 0, milestoneBonus: 0, landmarkBonus: 0, total: FAITH_CAP_BASE };
+  }
+
+  const eraSteps = Math.max(0, Math.floor(chosen.era) - 1);
+  const eraBonus = Math.min(FAITH_ERA_BONUS_MAX, eraSteps * FAITH_ERA_BONUS_PER_STEP);
+
+  let earnedCount = 0;
+  if (chosen.milestones) {
+    for (const year of Object.values(chosen.milestones)) {
+      if (Number.isFinite(year)) earnedCount++;
+    }
+  }
+  const milestoneBonus = Math.min(FAITH_MILESTONE_BONUS_MAX, earnedCount * FAITH_MILESTONE_BONUS_PER_EARNED);
+
+  let rawLandmark = 0;
+  const tiles = ctx.tiles;
+  if (Array.isArray(tiles)) {
+    outer: for (let y = 0; y < tiles.length; y++) {
+      const row = tiles[y];
+      if (!row) continue;
+      for (let x = 0; x < row.length; x++) {
+        const t = row[x];
+        if (!t || t.ownerCivId !== chosen.id || t.structure === 'none' || t.buildProgress < 80) continue;
+        if (!isMultiTilePrimary(t)) continue;
+        const bonus = isMegaWonder(t.structure)
+          ? MEGA_WONDER_FAITH_CAP_BONUS
+          : (SACRED_LANDMARK_FAITH_CAP_BONUS[t.structure] ?? 0);
+        if (bonus <= 0) continue;
+        rawLandmark += bonus;
+        if (rawLandmark >= FAITH_LANDMARK_BONUS_MAX) {
+          rawLandmark = FAITH_LANDMARK_BONUS_MAX;
+          break outer;
+        }
+      }
+    }
+  }
+  const landmarkBonus = Math.min(FAITH_LANDMARK_BONUS_MAX, rawLandmark);
+  const total = Math.max(
+    FAITH_CAP_BASE,
+    Math.min(FAITH_CAP_MAX, FAITH_CAP_BASE + eraBonus + milestoneBonus + landmarkBonus)
+  );
+  return { base: FAITH_CAP_BASE, eraBonus, milestoneBonus, landmarkBonus, total };
+}
+
+export function computeMaxFaith(ctx: WorldContext): number {
+  return computeMaxFaithBreakdown(ctx).total;
+}
+
+/**
+ * Grants Faith into the regular pool up to `maxFaith`, then preserves any excess in a soft-overflow
+ * reservoir up to `maxFaith + FAITH_OVERFLOW_MAX` (+500). Never truncates existing overflow.
+ */
+export function grantFaithWithOverflowOnContext(ctx: WorldContext, amount: number): FaithGrantResult {
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return { addedToPool: 0, overflowGranted: 0, totalGranted: 0 };
+  }
+  const cap = Math.max(0, Number.isFinite(ctx.maxFaith) ? ctx.maxFaith : FAITH_CAP_BASE);
+  const hardCeiling = cap + FAITH_OVERFLOW_MAX;
+  const current = Math.max(0, Number.isFinite(ctx.faith) ? ctx.faith : 0);
+  const roomInPool = Math.max(0, cap - current);
+  const addedToPool = Math.min(amount, roomInPool);
+  const remaining = amount - addedToPool;
+  const roomInOverflow = Math.max(0, hardCeiling - Math.max(current, cap));
+  const overflowGranted = Math.min(remaining, roomInOverflow);
+  const totalGranted = addedToPool + overflowGranted;
+  ctx.faith = current + totalGranted;
+  return { addedToPool, overflowGranted, totalGranted };
+}
 
 export interface MilestoneDef {
   id: string;
@@ -145,14 +275,14 @@ const RULES: readonly Rule[] = [
     id: 'big_city',
     title: 'Big City',
     goal: 'Grow to 5,000 residents. Zone densely and keep services ahead of your growth.',
-    reward: { gold: 2000 },
+    reward: { gold: 2000, faith: 100 },
     measure: (_ctx, civ) => ({ have: civ.population, need: 5000 }),
   },
   {
     id: 'great_metropolis',
     title: 'Ten Thousand Strong',
-    goal: 'Grow to 10,000 residents. Claim more land and build upward.',
-    reward: { gold: 5000, faith: 150 },
+    goal: 'Grow to 10,000 residents. Build high-density apartments or Eco-Arcologies backed by farms and utilities.',
+    reward: { gold: 5000, faith: 250, lore: 500 },
     measure: (_ctx, civ) => ({ have: civ.population, need: 10_000 }),
   },
 ];
@@ -191,11 +321,27 @@ export function getMilestoneProgress(ctx: WorldContext, civ: Civilization): Mile
   });
 }
 
-function payReward(ctx: WorldContext, civ: Civilization, reward: MilestoneDef['reward']): void {
+interface FaithOverflowHost {
+  grantFaithWithOverflow?: (amount: number, reason?: string) => FaithGrantResult;
+}
+
+function payReward(
+  ctx: WorldContext,
+  civ: Civilization,
+  reward: MilestoneDef['reward'],
+  reason: string
+): FaithGrantResult {
   civ.gold += reward.gold ?? 0;
   civ.knowledge += reward.lore ?? 0;
-  // Faith is one pool, the player's. addFaith keeps it within its cap.
-  if (reward.faith && civ.id === ctx.chosenCivId) ctx.addFaith(reward.faith);
+  // Faith is one pool, the player's. Caller has already synced ctx.maxFaith; preserve excess via soft overflow.
+  if (reward.faith && civ.id === ctx.chosenCivId) {
+    const host = ctx as FaithOverflowHost;
+    if (typeof host.grantFaithWithOverflow === 'function') {
+      return host.grantFaithWithOverflow(reward.faith, reason);
+    }
+    return grantFaithWithOverflowOnContext(ctx, reward.faith);
+  }
+  return { addedToPool: 0, overflowGranted: 0, totalGranted: 0 };
 }
 
 /** Records newly met goals on the civ and pays their rewards. Returns what to announce, or null. */
@@ -206,6 +352,10 @@ export function stepMilestonesTick(ctx: WorldContext, civ: Civilization): Milest
   const costlyDue = backfill || ctx.totalTicks % COSTLY_CHECK_EVERY_TICKS === 0;
   const sys = getLatestCitySystemsReport(ctx, civ.id);
   const ids: string[] = [];
+  const prevMaxFaith = ctx.maxFaith;
+  let addedToPool = 0;
+  let overflowGranted = 0;
+  let totalGranted = 0;
 
   for (const rule of RULES) {
     if (earned[rule.id] !== undefined) continue;
@@ -214,8 +364,32 @@ export function stepMilestonesTick(ctx: WorldContext, civ: Civilization): Milest
     if (have < need) continue;
     earned[rule.id] = ctx.paceYear;
     ids.push(rule.id);
-    if (!backfill) payReward(ctx, civ, rule.reward);
+    if (!backfill) {
+      if (civ.id === ctx.chosenCivId) ctx.maxFaith = computeMaxFaith(ctx);
+      const grant = payReward(ctx, civ, rule.reward, `Milestone: ${rule.title}`);
+      addedToPool += grant.addedToPool;
+      overflowGranted += grant.overflowGranted;
+      totalGranted += grant.totalGranted;
+    }
   }
 
-  return ids.length > 0 ? { civId: civ.id, ids, backfill } : null;
+  if (ids.length === 0) return null;
+
+  if (civ.id === ctx.chosenCivId) {
+    ctx.maxFaith = computeMaxFaith(ctx);
+  }
+  const notice: MilestoneNotice = { civId: civ.id, ids, backfill };
+  if (!backfill && civ.id === ctx.chosenCivId) {
+    const maxFaithDelta = Math.max(0, ctx.maxFaith - prevMaxFaith);
+    if (totalGranted > 0 || maxFaithDelta > 0) {
+      NOTICE_FAITH_INFO.set(notice, {
+        addedToPool,
+        overflowGranted,
+        totalGranted,
+        maxFaithDelta,
+        newMaxFaith: ctx.maxFaith,
+      });
+    }
+  }
+  return notice;
 }

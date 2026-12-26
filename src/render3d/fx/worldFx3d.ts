@@ -56,7 +56,7 @@ function parseHex(s: string | undefined, dr: number, dg: number, db: number, out
     if (hexCache.size < 128) hexCache.set(s, v);
   }
   if (v < 0) return out.setRGB(dr, dg, db);
-  return out.setRGB(((v >> 16) & 255) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255);
+  return out.setHex(v, THREE.SRGBColorSpace);
 }
 
 const FUNNEL_VERT = /* glsl */ `

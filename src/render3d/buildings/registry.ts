@@ -27,9 +27,12 @@ import { GRAND_CENTRAL_HALL_BUILDERS, type GrandCentralHallStructureType } from 
 import { NATURE_RESERVE_BUILDERS, reserveDomeVariant, type NatureReserveStructureType } from './natureReserveBuildings.ts';
 import { WATERFRONT_BUILDERS, type WaterfrontStructureType } from './waterfrontBuildings.ts';
 import { WAR_MEMORIAL_BUILDERS, type WarMemorialStructureType } from './warMemorialBuilding.ts';
+import { SOVEREIGN_MONUMENT_BUILDERS, type SovereignMonumentStructureType } from './sovereignMonument.ts'; // [feat-treasury-sinks]
 import { OIL_BUILDERS, type OilStructureType } from './oilBuildings.ts'; // [feat-resource-deposits-oil]
 import { COAL_BUILDERS, type CoalStructureType } from './coalBuildings.ts';
 import { HUNTING_BUILDERS, type HuntingStructureType } from './huntingBuildings.ts'; // [feat-resource-deposits-fish-game]
+import { PHASE3_BUILDERS, type Phase3StructureType } from './phase3Structures.ts'; // [feat-phase3-buildings]
+import { HYDRO_DAM_BUILDERS, type HydroDamStructureType } from './hydroDam.ts'; // [feat-hydro-dam]
 import { EMERGENCY_HEALTH_BUILDERS, type EmergencyHealthStructureType } from './emergencyHealthBuildings.ts';
 import { ALPINE_EXPO_BUILDERS, type AlpineExpoStructureType } from './alpineExpoBuildings.ts';
 import { AGRI_COASTAL_CULTURE_BUILDERS, type AgriCoastalCultureStructureType } from './agriCoastalCultureBuildings.ts';
@@ -55,7 +58,7 @@ import {
   buildParisianBlock,
   buildPodiumTower,
 } from './archetypes.ts';
-import { effectiveDesignSeed, latticeXY, seededR, seededXY } from './designSeed.ts';
+import { effectiveDesignSeed, latticeXY, scatteredLattice, seededR } from './designSeed.ts';
 import { tileBaseY } from '../coords3d.ts';
 import { cornerSide, coreFactor, frontRot, hash01, resolveStyle, waterWorldSides } from './kit.ts';
 import {
@@ -88,22 +91,10 @@ import { pickWorkshopVariant } from './workshopVariants.ts';
 import { pickShopVariant } from './shopVariants.ts';
 import { pickHomeVariant } from './homeVariants.ts';
 import { pickSc3kVariant } from './sc3kVariants.ts';
-import { describeExplicitWorldStyleBuilding, pickExplicitWorldStyleVariant, pickOrganicWorldStyleVariant } from './worldStyles.ts';
-import { hasRealWorldDesigns, selectRealWorldDesign } from './realWorld/index.ts';
-import {
-  COMMERCIAL_INDUSTRIAL_VARIANT_TYPES,
-  pickCommercialIndustrialVariant,
-  selectCommercialIndustrialVariantEntry,
-} from './commercialIndustrialVariants.ts';
-import {
-  pickResidentialExpansionVariant,
-  selectResidentialExpansionEntry,
-} from './residentialExpansion.ts';
-import {
-  CIVIC_STYLE_TYPES,
-  pickCivicStyleVariant,
-  selectCivicStyleEntry,
-} from './civicStyleCatalog.ts';
+import { describeExplicitWorldStyleBuilding, pickExplicitWorldStyleVariant } from './worldStyles.ts';
+import { catalogLook, hasCatalogLooks, hasCatalogType, type CityLook, type LookQuery } from './cityMix.ts';
+import { COMMERCIAL_INDUSTRIAL_VARIANT_TYPES } from './commercialIndustrialVariants.ts';
+import { CIVIC_STYLE_TYPES } from './civicStyleCatalog.ts';
 import {
   describeBoardwalkStyle,
   describeFerryTerminalStyle,
@@ -137,9 +128,12 @@ export type M2BuildingStructureType =
   | NatureReserveStructureType // [feat-living-waterfronts]
   | WaterfrontStructureType // [feat-living-waterfronts]
   | WarMemorialStructureType // [feat-war-economy]
+  | SovereignMonumentStructureType // [feat-treasury-sinks]
   | OilStructureType // [feat-resource-deposits-oil]
   | CoalStructureType
   | HuntingStructureType // [feat-resource-deposits-fish-game]
+  | Phase3StructureType // [feat-phase3-buildings]
+  | HydroDamStructureType // [feat-hydro-dam]
   | EmergencyHealthStructureType
   | AlpineExpoStructureType
   | AgriCoastalCultureStructureType;
@@ -164,9 +158,12 @@ const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...NATURE_RESERVE_BUILDERS, // [feat-living-waterfronts]
   ...WATERFRONT_BUILDERS, // [feat-living-waterfronts]
   ...WAR_MEMORIAL_BUILDERS, // [feat-war-economy]
+  ...SOVEREIGN_MONUMENT_BUILDERS, // [feat-treasury-sinks]
   ...OIL_BUILDERS, // [feat-resource-deposits-oil]
   ...COAL_BUILDERS,
   ...HUNTING_BUILDERS, // [feat-resource-deposits-fish-game]
+  ...PHASE3_BUILDERS, // [feat-phase3-buildings]
+  ...HYDRO_DAM_BUILDERS, // [feat-hydro-dam]
   ...EMERGENCY_HEALTH_BUILDERS,
   ...ALPINE_EXPO_BUILDERS,
   ...AGRI_COASTAL_CULTURE_BUILDERS,
@@ -313,7 +310,7 @@ export function districtVariant(st: M2BuildingStructureType, lot: Lot, d: Visual
       return d === 'oldtown' ? (l) => BASE_BUILDERS.house({ ...l, style: 'medieval', era: Math.max(2, l.era) }) : null;
     case 'warehouse':
       // AD5 round 5: dock warehouses on the old waterfront, tank farms in the modern port, balanced sheds/lofts inland
-      // Inland lots leave ~74% to pickCommercialIndustrialVariant (modern warehouse/logistics designs)
+      // Inland lots leave ~74% of these rolls to the base design (the catalog's warehouses are drawn before this)
       if (d === 'port' && lot.era === 3) {
         if (!thin(lot, customRng, v2, 0.65, 871)) return null;
         if (customRng) return v2 < 0.42 ? buildBondedWarehouse : buildCorrugatedShed;
@@ -332,7 +329,7 @@ export function districtVariant(st: M2BuildingStructureType, lot: Lot, d: Visual
       }
       if (d !== 'port' && lot.era === 3 && roll < 0.14) return buildLoftWarehouse;
       return null;
-    // AD5 round 5: industrial alternatives. Balanced so workshopVariants, sc3k & commercialIndustrialVariants all appear.
+    // AD5 round 5: industrial alternatives. Balanced so workshopVariants and sc3k both appear.
     case 'factory':
       if (lot.era === 2) return thin(lot, customRng, v2, 0.24, 809) ? buildTextileMill : null;
       if (lot.era === 3 && v2 < 0.44) {
@@ -449,24 +446,45 @@ const AD5_INDUSTRY_TYPES = new Set<M2BuildingStructureType>(['factory', 'worksho
 const AD5_RURAL_UTILITY_TYPES = new Set<M2BuildingStructureType>(['farm', 'substation', 'aqueduct', 'power_plant']);
 
 /**
- * AD5 round 8: zone-building variety pickers, one per file (each owns its own lot.r salt range so its rolls stay
- * independent of districtVariant's). They only see lots that districtVariant leaves on the base design.
+ * AD5 round 8: hand-made variety pickers, one per file (each owns its own lot.r salt range so its rolls stay
+ * independent of districtVariant's). They only see lots that the catalog draw (`cityMix.ts`) and districtVariant
+ * leave on the base design.
  */
 const AD5_R8_PICKERS: ReadonlyArray<(st: StructureType, lot: Lot, d: VisualDistrict) => LotBuilder | null> = [
   pickExtractionVariant, // lumber_camp, mine, forge (salts 411-419); never reads the district
-  pickCommercialIndustrialVariant, // Commercial & industrial parks, companies, factories & warehouses (501-539)
-  pickResidentialExpansionVariant, // 30 expanded residential architectural designs (541-559)
-  pickCivicStyleVariant, // 25 civic & train station architectural styles (561-579)
   pickWorkshopVariant, // workshop, factory, early warehouse (421-429)
   pickHomeVariant, // house, villa, early townhouse / apartment (431-439)
   pickShopVariant, // market, bank, tavern, early emporium (441-449)
   pickSc3kVariant, // SimCity 3000 mid/late-era collectible archetypes (451-459)
-  pickOrganicWorldStyleVariant, // NYC, Parisian, Tokyo, Nordic, Med, Deco, Glass & Solarpunk styles (461-469)
 ];
 
-function realWorldVariant(st: M2BuildingStructureType, lot: Lot, d: VisualDistrict): LotBuilder | null {
-  const [dx, dy] = seededXY(lot.tx, lot.ty, effectiveDesignSeed(lot.t), lot.w, lot.h);
-  return selectRealWorldDesign(st, lot.r, lot.w * lot.h, lot.era, d, lot.theme ?? 'auto_era', dx, dy)?.build ?? null;
+/**
+ * The district's own look, which comes before the catalog draw so that a district stays recognisable: old town
+ * restyles its buildings, the financial district keeps its glass and stone office towers, and the waterfront keeps
+ * its dock sheds and loft conversions.
+ */
+function districtIdentity(st: M2BuildingStructureType, lot: Lot, d: VisualDistrict): LotBuilder | null {
+  const waterfront = d === 'port' || d === 'portFringe';
+  if (d === 'oldtown' || (d === 'financial' && st === 'office_tower') || (waterfront && st === 'warehouse')) return districtVariant(st, lot, d);
+  if (waterfront && (st === 'apartment' || st === 'townhouse') && districtVariant(st, lot, d) === buildLoftWarehouse) return buildLoftWarehouse;
+  return null;
+}
+
+function lookQuery(st: M2BuildingStructureType, lot: Lot, d: VisualDistrict): LookQuery {
+  return {
+    st,
+    tx: lot.tx,
+    ty: lot.ty,
+    w: lot.w,
+    h: lot.h,
+    era: lot.era,
+    level: lot.level,
+    district: d,
+    theme: lot.theme ?? 'auto_era',
+    designSeed: effectiveDesignSeed(lot.t),
+    tiles: lot.tiles,
+    rot: (lot.f?.rot ?? 0) as BuildingRot,
+  };
 }
 
 /**
@@ -477,15 +495,25 @@ function depotKeepsBaseDesign(tiles: Tile[][], tx: number, ty: number, w: number
   return collectLotRailSockets(tiles, tx, ty, w, h).length > 0 || resolveStationElevationMode(tiles, tx, ty, w, h, rot) !== 'ground';
 }
 
-/** Explicit world style theme first (if painted on the district), then real-world looks, then districtVariant, then round-8 pickers. */
+/**
+ * Painted district theme first, then the district's own look, then one draw over every catalog design that fits
+ * (`cityMix.ts`), and last the hand-made variants. Null means the base design.
+ */
 export function pickVariant(st: M2BuildingStructureType, lot: Lot, d: VisualDistrict): LotBuilder | null {
   const explicit = pickExplicitWorldStyleVariant(st, lot);
   if (explicit) return explicit;
   // A freight depot with a track attached, or served from a viaduct, keeps its base design: only that one draws the
   // siding or spur that meets the rail.
   if (st === 'freight_depot' && lot.tiles && depotKeepsBaseDesign(lot.tiles, lot.tx, lot.ty, lot.w, lot.h, (lot.f?.rot ?? 0) as BuildingRot)) return null;
-  let v = realWorldVariant(st, lot, d) ?? districtVariant(st, lot, d);
-  for (let i = 0; v === null && i < AD5_R8_PICKERS.length; i++) v = AD5_R8_PICKERS[i](st, lot, d);
+  const own = districtIdentity(st, lot, d);
+  if (own) return own;
+  const query = lookQuery(st, lot, d);
+  const look = catalogLook(query);
+  if (look) return look.fn;
+  // A lot the catalog draw left over: the hand-made pickers choose on their own dice (the builder still gets the real lot).
+  const leftover = hasCatalogLooks(query) ? { ...lot, lat: scatteredLattice(lot.tx, lot.ty) } : lot;
+  let v = districtVariant(st, leftover, d);
+  for (let i = 0; v === null && i < AD5_R8_PICKERS.length; i++) v = AD5_R8_PICKERS[i](st, leftover, d);
   return v;
 }
 
@@ -542,12 +570,10 @@ function variesByDistrict(st: M2BuildingStructureType): boolean {
 }
 
 function withDistrict(st: M2BuildingStructureType, base: LotBuilder): LotBuilder {
-  if (!variesByDistrict(st)) {
-    if (!hasRealWorldDesigns(st)) return base;
-    return (lot: Lot): void => (realWorldVariant(st, lot, 'mixed') ?? base)(lot);
-  }
-  if (DISTRICT_FREE_TYPES.has(st)) {
-    // 'mixed' is only a placeholder for the parameter: the types in this set do not read it (see above)
+  // a type with nothing to choose from keeps its own builder
+  if (!variesByDistrict(st) && !hasCatalogType(st)) return base;
+  if (!variesByDistrict(st) || DISTRICT_FREE_TYPES.has(st)) {
+    // 'mixed' is only a placeholder for the parameter: these types do not read it (see above)
     return (lot: Lot): void => (pickVariant(st, lot, 'mixed') ?? base)(lot);
   }
   return (lot: Lot): void => {
@@ -567,32 +593,11 @@ export function readsNeighbourhood(st: StructureType): boolean {
   return variesByDistrict(t);
 }
 
-/** What the inspector shows for a lot drawn with a real-world look. Mirrors the renderer's pick. */
-export function describeRealWorldBuilding(
-  st: StructureType,
-  tiles: Tile[][],
-  tx: number,
-  ty: number,
-  w: number,
-  h: number,
-  era: number,
-  theme: DistrictArchTheme,
-  seed = 0
-): { label: string; inspiredBy: string } | null {
-  if (!hasRealWorldDesigns(st)) return null;
-  const t = st as M2BuildingStructureType;
-  const district = variesByDistrict(t) && !DISTRICT_FREE_TYPES.has(t) ? lotDistrict({ tiles, tx, ty, w, h, theme }) : 'mixed';
-  const [dx, dy] = seededXY(tx, ty, seed, w, h);
-  const d = selectRealWorldDesign(st, seededR(tx, ty, seed), w * h, era, district, theme, dx, dy);
-  return d ? { label: d.label, inspiredBy: d.inspiredBy } : null;
-}
-
 /**
- * What the Living Inspector shows for a lot drawn with one of the 90 expanded RCI architectural designs
- * (30 residential + 30 commercial + 30 industrial). Mirrors `pickVariant` exactly: skips explicit themes,
- * real-world landmarks, and lots claimed upstream by `districtVariant`, guaranteeing 100% parity.
+ * The catalog design a placed lot is drawn with, or null when it keeps a base, hand-made, district or painted-theme
+ * design. The inspector and the animated details ask here, so they always agree with the renderer (`pickVariant`).
  */
-export function describeRciExpansionBuilding(
+export function describeCatalogLook(
   st: StructureType,
   tiles: Tile[][],
   tx: number,
@@ -603,7 +608,7 @@ export function describeRciExpansionBuilding(
   level: number,
   theme: DistrictArchTheme,
   seed = 0
-): { label: string; style: string } | null {
+): CityLook | null {
   if (describeExplicitWorldStyleBuilding(st, tx, ty, w, h, level, theme, seed)) return null;
   const tile = tiles[ty]?.[tx];
   const rot = (
@@ -617,9 +622,6 @@ export function describeRciExpansionBuilding(
   if (st === 'freight_depot' && depotKeepsBaseDesign(tiles, tx, ty, w, h, rot)) return null;
   const t = st as M2BuildingStructureType;
   const district = variesByDistrict(t) && !DISTRICT_FREE_TYPES.has(t) ? lotDistrict({ tiles, tx, ty, w, h, theme }) : 'mixed';
-  const r = seededR(tx, ty, seed);
-  const [dx, dy] = seededXY(tx, ty, seed, w, h);
-  if (hasRealWorldDesigns(st) && selectRealWorldDesign(st, r, w * h, era, district, theme, dx, dy)) return null;
   const probeLot = {
     t: tile,
     st,
@@ -633,18 +635,43 @@ export function describeRciExpansionBuilding(
     style: resolveStyle(theme, era),
     tiles,
     f: { rot },
-    r,
+    r: seededR(tx, ty, seed),
   } as unknown as Lot;
-  if (districtVariant(t, probeLot, district)) return null;
-  const comInd = selectCommercialIndustrialVariantEntry(st, dx, dy, era, level, district, theme, r);
-  if (comInd?.label && comInd.style) {
-    return { label: comInd.label, style: comInd.style };
-  }
-  const res = selectResidentialExpansionEntry(st, dx, dy, era, district, theme, r);
-  if (res) {
-    return { label: res.label, style: res.style };
-  }
-  return null;
+  if (districtIdentity(t, probeLot, district)) return null;
+  return catalogLook({ st, tx, ty, w, h, era, level, district, theme, designSeed: seed, tiles, rot });
+}
+
+/** What the inspector shows for a lot drawn with a real-world look. */
+export function describeRealWorldBuilding(
+  st: StructureType,
+  tiles: Tile[][],
+  tx: number,
+  ty: number,
+  w: number,
+  h: number,
+  era: number,
+  theme: DistrictArchTheme,
+  seed = 0
+): { label: string; inspiredBy: string } | null {
+  const look = describeCatalogLook(st, tiles, tx, ty, w, h, era, tiles[ty]?.[tx]?.level ?? 1, theme, seed);
+  return look?.source === 'real' ? { label: look.label, inspiredBy: look.detail } : null;
+}
+
+/** What the inspector shows for a shop, works, home or city-style design from the catalogs. */
+export function describeRciExpansionBuilding(
+  st: StructureType,
+  tiles: Tile[][],
+  tx: number,
+  ty: number,
+  w: number,
+  h: number,
+  era: number,
+  level: number,
+  theme: DistrictArchTheme,
+  seed = 0
+): { label: string; style: string } | null {
+  const look = describeCatalogLook(st, tiles, tx, ty, w, h, era, level, theme, seed);
+  return look?.label && look.source !== 'real' && look.source !== 'civic' ? { label: look.label, style: look.detail } : null;
 }
 
 /**
@@ -692,20 +719,8 @@ export function describeCivicWaterfrontBuilding(
     return null;
   }
   if (!CIVIC_STYLE_TYPES.has(st)) return null;
-  const t = st as M2BuildingStructureType;
-  const district = variesByDistrict(t) && !DISTRICT_FREE_TYPES.has(t) ? lotDistrict({ tiles, tx, ty, w, h, theme }) : 'mixed';
-  const [dx, dy] = seededXY(tx, ty, designSeed, w, h);
-  const r = seededR(tx, ty, designSeed);
-  if (hasRealWorldDesigns(st) && selectRealWorldDesign(st, r, w * h, era, district, theme, dx, dy)) return null;
-  const rot: BuildingRot = (
-    tile?.buildingRot !== undefined
-      ? tile.buildingRot
-      : usesAutoAlignmentRot(st)
-        ? resolveBuildingPlacementRot(tiles, st, tx, ty, w, h, null)
-        : frontRot(tiles, tx, ty, w, h)
-  ) as BuildingRot;
-  const civic = selectCivicStyleEntry(st, tx, ty, era, theme, r, tiles, w, h, rot, designSeed);
-  return civic ? { label: civic.label, style: civic.style } : null;
+  const look = describeCatalogLook(st, tiles, tx, ty, w, h, era, tile?.level ?? 1, theme, designSeed);
+  return look?.source === 'civic' ? { label: look.label, style: look.detail } : null;
 }
 
 export const BUILDING_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = Object.fromEntries(
@@ -807,6 +822,7 @@ export const STRUCTURE_COVERAGE: Record<StructureType, StructureRenderLayer> = {
   courthouse: 'building',
   post_office: 'building',
   war_memorial: 'building', // [feat-war-economy]
+  sovereign_monument: 'building', // [feat-treasury-sinks]
   oil_derrick: 'building', // [feat-resource-deposits-oil] its own look (oilBuildings.ts)
   refinery: 'building', // [feat-resource-deposits-oil] its own look (oilBuildings.ts)
   hunting_lodge: 'building', // [feat-resource-deposits-fish-game] its own look (huntingBuildings.ts)
@@ -926,6 +942,12 @@ export const STRUCTURE_COVERAGE: Record<StructureType, StructureRenderLayer> = {
   arcade_pier: 'building',
   marina_berth: 'building',
   yacht_club: 'building',
+  // Phase 3 buildings (buildings/phase3Structures.ts)
+  fishing_wharf: 'building',
+  cannery: 'building',
+  commemorative_plaza: 'building',
+  // Phase 4 upland impounding hydroelectric dam (buildings/hydroDam.ts)
+  hydro_dam: 'building',
   // Healthcare & Emergency Services Pack
   neighborhood_clinic: 'building',
   medical_research_center: 'building',

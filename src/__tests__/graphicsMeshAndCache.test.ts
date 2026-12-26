@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
+import { setBaseDesignsOnly } from '../render3d/buildings/designSeed.ts';
 import { MAP_SIZE, CameraState } from '../types.ts';
 import type { StyleEra } from '../render/styleEra.ts';
 import { WorldState } from '../sim/engine.ts';
@@ -451,15 +452,15 @@ describe('Milestone M2.5 — 3D Building Mesh, Grounding, Variety & Waterfront S
   it('assertStructureCoverage partitions all 95 StructureTypes and materials3d exposes valid PBR singletons', () => {
     const counts = assertStructureCoverage();
     expect(counts).toEqual({
-      total: 215, // +22 [feat-endgame-and-building-packs], +2 [feat-pride] (gay_bar, naturist_camp)
-      building: 201,
+      total: 220, // +22 [feat-endgame-and-building-packs], +2 [feat-pride], +5 [roadmap]
+      building: 206,
       park: 1,
       transport: 12,
       empty: 1,
     });
 
     const builderKeys = Object.keys(BUILDING_BUILDERS);
-    expect(builderKeys.length).toBe(201);
+    expect(builderKeys.length).toBe(206);
     for (const [st, layer] of Object.entries(STRUCTURE_COVERAGE)) {
       if (layer === 'building') {
         expect(typeof BUILDING_BUILDERS[st as keyof typeof BUILDING_BUILDERS]).toBe('function');
@@ -658,6 +659,9 @@ describe('Milestone M2.5 — 3D Building Mesh, Grounding, Variety & Waterfront S
   });
 
   it('apartment and office_tower generate distinct architectural silhouettes across deterministic coordinates', () => {
+    // these pin the plain towers; an Art Deco district otherwise shares level 3 with the theme's own towers
+    setBaseDesignsOnly(true);
+    onTestFinished(() => setBaseDesignsOnly(false));
     const tileY0 = ELEV_UNIT;
 
     // Office tower 4 archetypes in chunk (1,1) under brick_art_deco

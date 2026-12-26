@@ -192,6 +192,7 @@ import {
   getDeityModifiers,
   getMegaWonderUnlockStatus,
   miracleFaithCost,
+  miracleRechargeRemaining,
 } from '../sim/pantheon.ts';
 import { getNightModifiers, getSeasonalModifiers } from '../sim/seasons.ts';
 import {
@@ -394,6 +395,8 @@ export interface ModalsDependencies {
   focusTile: (coord: Coord) => void;
   selectTool?: (tool: ToolId) => void;
   onOpenLineBuilder?: (opts: { mode?: TransitMode; editLineId?: string | null }) => void;
+  /** Rides a transit or aerial line with the follow camera. False when nothing runs on it (the player is told why). */
+  onRideLine?: (lineId: string) => boolean;
   onStateMutated: (announcement?: string, sound?: 'click' | 'place' | 'blessing' | 'thunder' | 'era' | 'roar') => void;
   onUiFeedback?: (announcement?: string, sound?: 'click' | 'alert') => void;
   saveToLocalStorage: () => void;
@@ -639,6 +642,15 @@ export class ModalsController {
       dlg.addEventListener('close', () => {
         if (this.utilityReportTimer !== null) clearInterval(this.utilityReportTimer);
         this.utilityReportTimer = null;
+      });
+      // the Jump button on a landfill row (Trash tab)
+      dlg.addEventListener('click', (e) => {
+        const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-landfill-x][data-landfill-y]');
+        if (!btn) return;
+        const x = Number(btn.dataset.landfillX);
+        const y = Number(btn.dataset.landfillY);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+        void closeTopLayer(dlg).then(() => this.deps.focusTile({ x, y }));
       });
     }
 
@@ -892,6 +904,10 @@ export class ModalsController {
         const aLine = aLineId ? (state.aerialLines ?? []).find((l) => l.id === aLineId) : undefined;
         if (!aLineId || !aLine) return;
         const spec = AERIAL_MODE_SPECS[aLine.kind] ?? AERIAL_MODE_SPECS.gondola;
+        if (aOp === 'ride') {
+          this.rideLine(aLineId, aerialBtn);
+          return;
+        }
         if (aOp === 'cabins-up' || aOp === 'cabins-down') {
           const cur = aLine.cabins ?? spec.minCabins;
           const next =
@@ -1018,8 +1034,10 @@ export class ModalsController {
       }
 
       if (op === 'open-builder') {
-        closeTopLayer(this.cityDialog);
-        this.deps.onOpenLineBuilder?.({ mode: (btn.dataset.lineMode as TransitMode | undefined) ?? 'metro', editLineId: null });
+        const mode = (btn.dataset.lineMode as TransitMode | undefined) ?? 'metro';
+        void closeTopLayer(this.cityDialog).then(() => {
+          this.deps.onOpenLineBuilder?.({ mode, editLineId: null });
+        });
         return;
       }
 
@@ -1217,6 +1235,10 @@ export class ModalsController {
       const line = state.transitLines.find((l) => l.id === lineId);
       if (!line) return;
 
+      if (op === 'ride') {
+        this.rideLine(line.id, btn);
+        return;
+      }
       if (op === 'edit-on-map') {
         closeTopLayer(this.cityDialog);
         this.deps.onOpenLineBuilder?.({ mode: line.mode, editLineId: line.id });
@@ -2135,6 +2157,16 @@ export class ModalsController {
     }
   }
 
+  /** Ride: closes City Hall to show the ride, or says on the button itself that there is nothing to ride. */
+  private rideLine(lineId: string, btn: HTMLButtonElement): void {
+    if (this.deps.onRideLine?.(lineId)) {
+      closeTopLayer(this.cityDialog);
+      return;
+    }
+    btn.disabled = true;
+    btn.textContent = 'Nothing to ride yet';
+  }
+
   private focusAerialButton(op: string, lineId: string): void {
     const safeId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(lineId) : lineId.replace(/["\\]/g, '\\$&');
     this.cityTransitBody?.querySelector<HTMLButtonElement>(`[data-aerial-op="${op}"][data-line-id="${safeId}"]`)?.focus();
@@ -2419,6 +2451,11 @@ export class ModalsController {
                     <span class="insp-k">${esc(routeInfo)} · Every ${headway}m · ${l.riders} riders${(l.eventSurgeRiders ?? 0) > 0 ? ` · 🏟️+${l.eventSurgeRiders} surge` : ''} · ${l.peakLoadPct ?? 0}% load${capLv > 1 ? ` · Cap Lv.${capLv} (${capMultPct}%)` : ''}${hasHubBonus ? ' · 🅿️+Hub' : ''}${l.overcrowded ? ' · ⚠️ Crowded' : ''}${lineEconHtml}${transferHtml}</span>
                   </div>
                   <div style="display:flex;gap:6px;align-items:center;margin-top:6px;flex-wrap:wrap;">
+                    <button type="button" class="mini-btn" data-transit-op="ride" data-line-id="${esc(l.id)}" ${
+                      routed || l.mode === 'ferry'
+                        ? 'title="Follow a vehicle on this line with the camera"'
+                        : 'disabled title="Nothing runs on this line yet: it has no connected track or road"'
+                    }>🎥 Ride</button>
                     <button type="button" class="mini-btn" data-transit-op="edit-on-map" data-line-id="${esc(l.id)}" title="Edit this line's stops, color &amp; loop directly on the map">🗺️ Edit Route</button>
                     <button type="button" class="mini-btn" data-transit-op="color-cycle" data-line-id="${esc(l.id)}" title="Cycle line color">🎨 Color</button>
                     ${
@@ -2493,6 +2530,13 @@ export class ModalsController {
                       </div>
                       <div style="display:flex;gap:6px;align-items:center;margin-top:6px;flex-wrap:wrap;">
                         <button type="button" class="mini-btn" data-focus-x="${al.from.x}" data-focus-y="${al.from.y}" title="Center camera on aerial terminal">📍</button>
+                        <button type="button" class="mini-btn" data-aerial-op="ride" data-line-id="${esc(al.id)}" ${
+                          isBuilding
+                            ? 'disabled title="You can ride this line once both stations are finished"'
+                            : isUnpowered
+                              ? 'disabled title="The line has no power: connect both stations to electricity to ride it"'
+                              : 'title="Follow a cabin on this line with the camera"'
+                        }>🎥 Ride</button>
                         <button type="button" class="mini-btn" data-aerial-op="color-cycle" data-line-id="${esc(al.id)}" title="Cycle cable color">🎨 Color</button>
                         ${
                           this.aerialRenamingId === al.id
@@ -3561,7 +3605,7 @@ export class ModalsController {
     const sea = state.seaLevelReport ?? stepSeaLevelTick(state, false);
     section.hidden = false;
 
-    const perkShort = mayor.mandatePerk ? MANDATE_PERK_DEFS[mayor.mandatePerk].shortLabel : '+6% tax';
+    const perkShort = mayor.mandatePerk ? MANDATE_PERK_DEFS[mayor.mandatePerk].shortLabel : '+10% tax';
     const termLabel =
       mayor.termStatus === 'mandate'
         ? `Mandate (${perkShort})`
@@ -5367,9 +5411,11 @@ export class ModalsController {
               item.tool
             );
             const effCost = miracleFaithCost(chosen, item.tool);
+            const recharging = state.infiniteMana ? 0 : miracleRechargeRemaining(state.civs, item.tool, state.totalTicks);
+            const price = recharging > 0 ? `⏳ ready in ${recharging} tick${recharging === 1 ? '' : 's'}` : `${effCost} ⚡`;
             return `<button type="button" class="${item.cls}" data-quick-power="${item.tool}" ${
               bonus.empowered ? `title="${esc(bonus.summary)}" style="box-shadow:0 0 0 1px rgba(251,191,36,0.55);"` : ''
-            }>${item.icon} ${bonus.empowered ? '✨ ' : ''}${esc(item.label(bonus))} (${effCost} ⚡)</button>`;
+            }>${item.icon} ${bonus.empowered ? '✨ ' : ''}${esc(item.label(bonus))} (${price})</button>`;
           })
           .join('')}
       </div>
@@ -5950,7 +5996,7 @@ export class ModalsController {
           }
           case 'cancel':
             this.savesEditing = null;
-            refocus(`[data-save-act]${slotBtn}`);
+            refocus(`[data-save-act="rename"]${slotBtn}`);
             return;
         }
       });

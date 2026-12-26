@@ -173,10 +173,10 @@ function growHerd(ctx: WorldContext, lodge: Tile): void {
 }
 
 /**
- * Once per macro tick, for the player's civ only: each finished lodge of `civ` that is due (on its own beat, and on a
- * beat its country gives it) adds a deer if its herd is under its cap. `lodges` is the civ's finished lodge tiles from
- * the census, so nothing here scans the map. A lodge that is half built, has since been pulled down or has changed
- * hands (a captured lodge) keeps no herd, and neither does any rival's. The step itself draws no random number (a deer it
+ * Once per macro tick, for any living civ (player and rival AI parity): each finished lodge of `civ` that is due
+ * (on its own beat, and on a beat its country gives it) adds a deer if its herd is under its cap. `lodges` is the
+ * civ's finished lodge tiles from the census, so nothing here scans the map. A lodge that is half built, has since been
+ * pulled down or has changed hands keeps no herd for the old owner. The step itself draws no random number (a deer it
  * adds wanders with `ctx.rng()` from then on, as every ambient deer does), and a world with no lodge never gets here.
  */
 export function stepHerds(ctx: WorldContext, civ: Civilization, lodges: ReadonlyArray<Tile>): void {
@@ -211,6 +211,192 @@ export const HUNT_STRIKE_RANGE = 0.9;
 export const HUNT_GET_AWAY_RANGE = 2.5;
 /** A hunter this close (tiles) to its lodge's centre is home. */
 export const HUNT_HOME_RANGE = 0.5;
+/**
+ * Cooldown window (seconds of sim time) during which a hunter remembers an unreachable deer or blocked riverbank
+ * tile so it pivots to a reachable deer on its own bank instead of oscillating at the water's edge.
+ */
+export const HUNTER_UNREACHABLE_MEMORY_S = 45;
+/** Maximum remembered unreachable targets per hunter so memory stays strictly bounded. */
+export const HUNTER_MEMORY_MAX_ENTRIES = 16;
+
+interface HunterBlockedEntry {
+  deerId?: number;
+  tileKey?: number;
+  expiresAtS: number;
+}
+
+interface HunterMemoryBucket {
+  clockS: number;
+  entries: HunterBlockedEntry[];
+}
+
+interface HunterWorldMemory {
+  baseClockS: number;
+  lastTicks: number;
+  byHunter: Map<number, HunterMemoryBucket>;
+}
+
+const TICK_TO_SECONDS = 1.35;
+const hunterWorldMemories = new WeakMap<WorldContext, HunterWorldMemory>();
+
+function getHunterWorldMemory(ctx: WorldContext): HunterWorldMemory {
+  let mem = hunterWorldMemories.get(ctx);
+  if (!mem) {
+    mem = {
+      baseClockS: Math.max(0, ctx.totalTicks) * TICK_TO_SECONDS,
+      lastTicks: ctx.totalTicks,
+      byHunter: new Map(),
+    };
+    hunterWorldMemories.set(ctx, mem);
+    return mem;
+  }
+  if (ctx.totalTicks < mem.lastTicks) {
+    // World reset (e.g. reused test harness or rewind): drop stale entries cleanly.
+    mem.byHunter.clear();
+    mem.baseClockS = Math.max(0, ctx.totalTicks) * TICK_TO_SECONDS;
+    mem.lastTicks = ctx.totalTicks;
+  } else if (ctx.totalTicks > mem.lastTicks) {
+    const tickClock = ctx.totalTicks * TICK_TO_SECONDS;
+    mem.baseClockS = Math.max(mem.baseClockS, tickClock);
+    for (const bucket of mem.byHunter.values()) {
+      if (bucket.clockS < tickClock) bucket.clockS = tickClock;
+    }
+    mem.lastTicks = ctx.totalTicks;
+  }
+  return mem;
+}
+
+/**
+ * Advances the deterministic hunter memory clock during realtime stepping.
+ * When `hunterId` is given (per-unit stepping in `stepHunter`), advances ONLY that hunter's clock by `dt` so N
+ * hunters stepping in the same frame never accelerate expiry by N×. When omitted (tests/global time advance),
+ * advances `baseClockS` and every tracked hunter bucket by `dt`.
+ */
+export function advanceHunterMemoryClock(ctx: WorldContext, dt: number, hunterId?: number): number {
+  const mem = getHunterWorldMemory(ctx);
+  if (!(Number.isFinite(dt) && dt > 0)) {
+    return hunterId !== undefined ? (mem.byHunter.get(hunterId)?.clockS ?? mem.baseClockS) : mem.baseClockS;
+  }
+  if (hunterId !== undefined) {
+    const bucket = mem.byHunter.get(hunterId);
+    if (!bucket) return mem.baseClockS;
+    bucket.clockS += dt;
+    return bucket.clockS;
+  }
+  mem.baseClockS += dt;
+  for (const bucket of mem.byHunter.values()) {
+    bucket.clockS += dt;
+  }
+  return mem.baseClockS;
+}
+
+function tileCoordKey(tileX?: number, tileY?: number): number | undefined {
+  if (tileX === undefined || tileY === undefined || !Number.isFinite(tileX) || !Number.isFinite(tileY)) {
+    return undefined;
+  }
+  const ix = Math.floor(tileX);
+  const iy = Math.floor(tileY);
+  if (ix < 0 || iy < 0 || ix >= MAP_SIZE || iy >= MAP_SIZE) return undefined;
+  return iy * MAP_SIZE + ix;
+}
+
+function pruneEntries(entries: HunterBlockedEntry[], nowS: number): void {
+  let write = 0;
+  for (let i = 0; i < entries.length; i++) {
+    if (entries[i].expiresAtS > nowS) {
+      entries[write++] = entries[i];
+    }
+  }
+  entries.length = write;
+}
+
+/**
+ * Remembers that `hunterId` could not reach `deerId` and/or riverbank target tile `(tileX, tileY)` for `ttlS`
+ * seconds of deterministic sim time. Bounded per hunter and per world.
+ */
+export function markHunterTargetUnreachable(
+  ctx: WorldContext,
+  hunterId: number,
+  deerId?: number,
+  tileX?: number,
+  tileY?: number,
+  ttlS: number = HUNTER_UNREACHABLE_MEMORY_S
+): void {
+  if (deerId === undefined && (tileX === undefined || tileY === undefined)) return;
+  const mem = getHunterWorldMemory(ctx);
+  const tKey = tileCoordKey(tileX, tileY);
+  let bucket = mem.byHunter.get(hunterId);
+  if (!bucket) {
+    // Keep total tracked hunters bounded in long-running worlds.
+    if (mem.byHunter.size >= 256) {
+      for (const [hid, b] of mem.byHunter.entries()) {
+        pruneEntries(b.entries, b.clockS);
+        if (b.entries.length === 0) mem.byHunter.delete(hid);
+      }
+      if (mem.byHunter.size >= 256) {
+        const oldestKey = mem.byHunter.keys().next().value;
+        if (oldestKey !== undefined) mem.byHunter.delete(oldestKey);
+      }
+    }
+    bucket = { clockS: mem.baseClockS, entries: [] };
+    mem.byHunter.set(hunterId, bucket);
+  } else {
+    pruneEntries(bucket.entries, bucket.clockS);
+  }
+
+  const expiresAtS = bucket.clockS + Math.max(0, ttlS);
+  const entries = bucket.entries;
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i];
+    if ((deerId !== undefined && e.deerId === deerId) || (tKey !== undefined && e.tileKey === tKey)) {
+      e.deerId = deerId ?? e.deerId;
+      e.tileKey = tKey ?? e.tileKey;
+      e.expiresAtS = Math.max(e.expiresAtS, expiresAtS);
+      return;
+    }
+  }
+
+  if (entries.length >= HUNTER_MEMORY_MAX_ENTRIES) {
+    entries.shift();
+  }
+  entries.push({ deerId, tileKey: tKey, expiresAtS });
+}
+
+/** True when `hunterId` currently remembers `deerId` or `(tileX, tileY)` as unreachable (not yet expired). */
+export function isHunterTargetRememberedUnreachable(
+  ctx: WorldContext,
+  hunterId: number,
+  deerId?: number,
+  tileX?: number,
+  tileY?: number
+): boolean {
+  const mem = getHunterWorldMemory(ctx);
+  const bucket = mem.byHunter.get(hunterId);
+  if (!bucket || bucket.entries.length === 0) return false;
+  pruneEntries(bucket.entries, bucket.clockS);
+  if (bucket.entries.length === 0) {
+    mem.byHunter.delete(hunterId);
+    return false;
+  }
+  const tKey = tileCoordKey(tileX, tileY);
+  for (let i = 0; i < bucket.entries.length; i++) {
+    const e = bucket.entries[i];
+    if (deerId !== undefined && e.deerId === deerId) return true;
+    if (tKey !== undefined && e.tileKey === tKey) return true;
+  }
+  return false;
+}
+
+/** Clears remembered unreachable targets for one hunter (or all hunters in `ctx` when `hunterId` is omitted). */
+export function clearHunterMemory(ctx: WorldContext, hunterId?: number): void {
+  const mem = hunterWorldMemories.get(ctx);
+  if (!mem) return;
+  if (hunterId === undefined) {
+    mem.byHunter.clear();
+  } else {
+    mem.byHunter.delete(hunterId);
+  }
+}
 
 /** Food a hunter brings home for one deer: 11 / 17 / 20 in Ages I / II / III. */
 export function huntFoodFor(era: number): number {

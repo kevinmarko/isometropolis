@@ -2884,8 +2884,84 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     summary: '2×2 glasshouse & farmers hall (Age II+): absorbs carbon, boosts food comfort, draws visitors, and raises land value.',
   },
   // [/feat-endgame-and-building-packs]
+  // [feat-treasury-sinks] Late-game 3x3 prestige landmark treasury sink
+  sovereign_monument: {
+    type: 'sovereign_monument',
+    label: 'Sovereign Monument',
+    woodCost: 180,
+    stoneCost: 360,
+    goldCost: 12000,
+    maxHp: 1400,
+    housing: 0,
+    minEra: 3,
+    territoryRadius: 14,
+    summary:
+      '3×3 Age III Late-Game Prestige Landmark: tiered marble colonnade & gilded spire projecting +34 Land Value (r=14), +18% Tourism Appeal, +8 Civic Prestige & +6 Mayor Approval.',
+  },
+  // [/feat-treasury-sinks]
+  // [feat-phase3-buildings] Coastal seafood chain & World Expo permanent commemorative landmark
+  fishing_wharf: {
+    type: 'fishing_wharf',
+    label: 'Fishing Wharf',
+    woodCost: 16,
+    stoneCost: 6,
+    goldCost: 8,
+    maxHp: 140,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 3,
+    summary:
+      '1×1 Age I+ coastal timber wharf & boathouse: harvests fresh seafood (+Food) and supports the coastal fishing fleet near fish shoals.',
+  },
+  cannery: {
+    type: 'cannery',
+    label: 'Waterfront Cannery',
+    woodCost: 24,
+    stoneCost: 30,
+    goldCost: 36,
+    maxHp: 260,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 4,
+    summary:
+      '2×2 Age II+ industrial food-processing hall: preserves fish & farm harvests into tinned Food & trade Gold, amplifying nearby Fishing Wharves.',
+  },
+  commemorative_plaza: {
+    type: 'commemorative_plaza',
+    label: 'Commemorative Plaza',
+    woodCost: 20,
+    stoneCost: 48,
+    goldCost: 60,
+    maxHp: 380,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 8,
+    summary:
+      '2×2 Age II+ World Expo & Summer Games permanent civic landmark: travertine ceremonial plaza, bronze globe monument & fountain (+24 Land Value r=8, Tourism & Civic Pride).',
+  },
+  // [/feat-phase3-buildings]
+  // [feat-hydro-dam]
+  hydro_dam: {
+    type: 'hydro_dam',
+    label: 'Hydroelectric Dam',
+    woodCost: 18,
+    stoneCost: 70,
+    goldCost: 160,
+    maxHp: 380,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 4,
+    summary:
+      '2×2 upland concrete arch-gravity hydroelectric dam (Age II+): impounds an upstream valley reservoir (up to 24 tiles) and generates strong zero-carbon baseload MW scaled by hydraulic head & reservoir volume.',
+  },
+  // [/feat-hydro-dam]
 
 };
+
+export const SOVEREIGN_MONUMENT_GOLD_COST = 12000;
+export const SOVEREIGN_MONUMENT_WOOD_COST = 180;
+export const SOVEREIGN_MONUMENT_STONE_COST = 360;
+export const SOVEREIGN_MONUMENT_RADIUS = 14;
 
 export const TOURISM_GATEWAY_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
   'regional_airport',
@@ -2939,6 +3015,7 @@ export const DIVERSE_COMMERCIAL_STRUCTURES: ReadonlySet<StructureType> = new Set
 
 export const SPECIALTY_INDUSTRIAL_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
   'food_plant',
+  'cannery',
   'brewery',
   'furniture_mill',
   'textile_plant',
@@ -3106,6 +3183,13 @@ export function getFixedMultiTileDims(st: StructureType, rot?: 0 | 1 | 2 | 3): {
     dims = { w: 3, h: 3 };
   }
   // [/feat-endgame-and-building-packs]
+  else if (st === 'sovereign_monument') dims = { w: 3, h: 3 };
+  // [feat-phase3-buildings]
+  else if (st === 'cannery' || st === 'commemorative_plaza') dims = { w: 2, h: 2 };
+  // [/feat-phase3-buildings]
+  // [feat-hydro-dam]
+  else if (st === 'hydro_dam') dims = { w: 2, h: 2 };
+  // [/feat-hydro-dam]
   else if (isMegaWonder(st)) {
     const def = MEGA_WONDER_DEFS[st];
     dims = { w: def.width, h: def.height };
@@ -3233,6 +3317,7 @@ export function canMergeMultiTileBuilding(st: StructureType): boolean {
     st !== 'gate' &&
     st !== 'aqueduct' &&
     st !== 'dock' &&
+    st !== 'fishing_wharf' &&
     st !== 'sea_fort' &&
     st !== 'ruins' &&
     st !== 'canal' &&
@@ -4264,6 +4349,8 @@ export function getStructureZoneCategory(st: StructureType): ZoneCategory {
     st === 'oil_derrick' ||
     st === 'refinery' ||
     st === 'hunting_lodge' || // [feat-resource-deposits-fish-game] a resource camp, like the Lumber Mill
+    st === 'fishing_wharf' || // [feat-phase3-buildings] coastal seafood extractor
+    st === 'cannery' || // [feat-phase3-buildings] industrial seafood & food processor
     st === 'forge' ||
     st === 'workshop' ||
     st === 'warehouse' ||
@@ -4376,6 +4463,7 @@ export function getStructureDensityTier(st: StructureType): ZoneDensity {
     st === 'logistics_hub' ||
     st === 'forge' ||
     st === 'food_plant' ||
+    st === 'cannery' ||
     st === 'brewery' ||
     st === 'furniture_mill' ||
     st === 'textile_plant'
@@ -8462,6 +8550,92 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     description: '2×2 Age II+ Botanical Conservatory & Farmers Hall scrubbing carbon, lifting food comfort, and attracting visitors.',
   },
   // [/feat-endgame-and-building-packs]
+  // [feat-treasury-sinks]
+  civ_sovereign_monument: {
+    id: 'civ_sovereign_monument',
+    label: 'Decree: Sovereign Monument',
+    shortLabel: 'Monument',
+    icon: '🏛️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 180,
+    stoneCost: 360,
+    goldCost: 12000,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description:
+      '3×3 Age III Sovereign Monument (12,000🪙, 360 Stone, 180 Wood): tiered marble sanctuary & gilded spire projecting city-wide prestige, tourism, and +34 Land Value (r=14).',
+  },
+  // [/feat-treasury-sinks]
+  // [feat-phase3-buildings]
+  civ_fishing_wharf: {
+    id: 'civ_fishing_wharf',
+    label: 'Build Fishing Wharf',
+    shortLabel: 'Wharf',
+    icon: '🎣',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 16,
+    stoneCost: 6,
+    goldCost: 8,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description:
+      '1×1 Age I+ coastal timber fishing wharf & boathouse: produces steady Food and supports the coastal fishing fleet.',
+  },
+  civ_cannery: {
+    id: 'civ_cannery',
+    label: 'Build Waterfront Cannery',
+    shortLabel: 'Cannery',
+    icon: '🥫',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 24,
+    stoneCost: 30,
+    goldCost: 36,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description:
+      '2×2 Age II+ brick & sawtooth-roof cannery: preserves fish and harvests into Food & trade Gold, amplifying nearby Fishing Wharves.',
+  },
+  civ_commemorative_plaza: {
+    id: 'civ_commemorative_plaza',
+    label: 'Decree: Commemorative Plaza',
+    shortLabel: 'Expo Plaza',
+    icon: '🌐',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 20,
+    stoneCost: 48,
+    goldCost: 60,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description:
+      '2×2 Age II+ permanent World Expo / Summer Games ceremonial plaza with bronze globe monument, fountain & banner pylons (+24 Land Value r=8).',
+  },
+  // [/feat-phase3-buildings]
+  // [feat-hydro-dam]
+  civ_hydro_dam: {
+    id: 'civ_hydro_dam',
+    label: 'Decree: Hydroelectric Dam',
+    shortLabel: 'Hydro Dam',
+    icon: '🏞️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 18,
+    stoneCost: 70,
+    goldCost: 160,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description:
+      '2×2 upland concrete arch-gravity hydroelectric dam (Age II+): impounds an upstream valley reservoir and generates high-output zero-carbon MW scaled by head and reservoir volume.',
+  },
+  // [/feat-hydro-dam]
 };
 
 export interface DepartmentBudgetDef {
@@ -8662,6 +8836,12 @@ export function getStructureServiceRadius(
       return Math.max(7, Math.round(7 * rMult));
     case 'mayors_statue':
       return Math.max(5, Math.round(5 * rMult));
+    case 'sovereign_monument':
+      return Math.max(12, Math.round(SOVEREIGN_MONUMENT_RADIUS * rMult));
+    case 'commemorative_plaza':
+      return Math.max(7, Math.round(8 * rMult));
+    case 'hydro_dam':
+      return Math.max(6, Math.round(7 * rMult));
     case 'stadium':
     case 'arena':
       return Math.max(8, Math.round(8 * rMult));

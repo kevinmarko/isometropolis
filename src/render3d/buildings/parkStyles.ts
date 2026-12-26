@@ -13,7 +13,7 @@ import { mix, rgb, shade, type RGB, type V3 } from '../geoKit.ts';
 // [review-fix] park dryness (sim/budget.ts steps 1..4) also wilts the planted lawn props of the styled parks
 import { getParkDrynessBucket } from '../../sim/budget.ts';
 import { emitConifer, seasonalLeafCol } from '../vegetation3d.ts';
-import { Frame, P, bench, detail, emitUrbanTree, fountain, lampPost, pad, parapet, weatherCol, type Lot } from './kit.ts';
+import { Frame, P, WATER_Y, bench, detail, emitUrbanTree, fountain, lampPost, pad, parapet, weatherCol, type Lot } from './kit.ts';
 import { hasWinterIceRink } from './seasonProps.ts';
 import { yardBed, yardPaint, yardShrub } from './industrial.ts';
 import { emitFestoon, emitSweptProfile } from './rideKit.ts';
@@ -902,12 +902,13 @@ export function buildBeachBoardwalk(lot: Lot): void {
     const pU = 0;
     const pV = hv + pierLen * 0.5;
     // Timber deck & pilings reaching down into the coastal water
+    const botY = Math.min(-0.2, WATER_Y - f.y0 - 0.14);
     f.box(f.b.s, pU, 0.022, pV, pierW, 0.022, pierLen, deckCol, { top: deckDark });
     for (const sA of [-1, 1]) {
       for (const frac of [0.28, 0.82]) {
         const pu = sA * (pierW * 0.42);
         const pv = hv + pierLen * frac;
-        f.box(f.b.s, pu, -0.2, pv, 0.024, 0.222, 0.024, postCol);
+        f.box(f.b.s, pu, botY, pv, 0.024, 0.022 - botY, 0.024, postCol);
       }
     }
     if (!boarded) {

@@ -193,6 +193,7 @@ export const RENEWABLE_SOURCE_TYPES: ReadonlySet<StructureType> = new Set<Struct
   'offshore_wind',
   'heliostat_tower',
   'flood_dam',
+  'hydro_dam',
   'eco_arcology',
   'fusion_reactor',
 ]);

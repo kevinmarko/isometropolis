@@ -258,7 +258,7 @@ export function buildProblemGroups(i: {
       id: `ruin-${x}-${y}`,
       severity: 'explore',
       title: onLand ? `Unexplored ruins at (${x}, ${y})` : `Unexplored ruins just outside your land at (${x}, ${y})`,
-      cause: `Your town will not build here until you choose. Fund a dig${digCost} for a relic and ${ARCHAEOLOGY_DIG_KNOWLEDGE} Lore, or preserve the ruins as a park${parkCost}, which leaves the relic buried for good.`,
+      cause: `Your town will not build here until you choose. Fund a dig${digCost} for a relic and ${ARCHAEOLOGY_DIG_KNOWLEDGE} Lore, or preserve the ruins as a park${parkCost}, which leaves the relic buried for good. Bulldozing or building over them loses the relic.`,
       fixLabel: 'Go and choose',
       costText: '',
       selectAtFocus: true,

@@ -155,6 +155,19 @@ import {
   settleCityBills,
 } from './runningCosts.ts';
 import { isBuildingOnFire } from './incidents.ts';
+import { HOME_RENT_SHARE,
+  OFFICE_TRADE_PER_RESIDENT,
+  employedShare, customerPull, ensureCityMarket,
+  factorySalesMult,
+  marketRamp,
+  shopIncomeMult,
+  shopSpending,
+  staffedShare,
+  stepCityMarket,
+  wageFactor,
+  usesCityMarket,
+  wantedMarkets,
+} from './cityMarket.ts';
 import { MAX_TRANSIT_FLEET, getNightOwlCommercialMultiplier } from './transitEconomics.ts';
 import { canRedevelopTile } from './neighborhoods.ts';
 import { needsWaterIntake, touchesIntakeWater } from './utilities/common.ts';
@@ -243,13 +256,63 @@ import { stepAiClimateWorks, wantsCleanPower } from './aiClimateWorks.ts';
 import { stepAiFreightRoads } from './aiFreightRoads.ts';
 import { hasClimatePledge } from './climatePledge.ts';
 import { hasStoneDeposit, isCoalSeam, isOilField, isReservedDeposit, isWorkingRefinery } from './mineSites.ts';
-import { FISH_MIN_CATCH, civFishesShoals, docksNearShoals, fishStock, isFishShoal, pickBoatDockWater, shoalsInReach } from './fishing.ts';
+import {
+  CANNERY_STRUCTURE,
+  CANNERY_SUPPLY_RANGE,
+  FISH_MIN_CATCH,
+  FISHING_WHARF_BOAT_CAP,
+  FISHING_WHARF_REACH,
+  FISHING_WHARF_STRUCTURE,
+  FISH_MIGRATION_INTERVAL_TICKS,
+  civFishesShoals,
+  evaluateFishingChain,
+  fishStock,
+  fishingHubBoatCapacity,
+  isCannery,
+  isFishShoal,
+  isFishingHub,
+  isFishingWharf,
+  pickBoatDockWater,
+  shoalsInReach,
+  stepFishingWharfAndCanneryTick,
+  stepSeasonalFishMigration,
+} from './fishing.ts';
 import { countNonWildlifeUnits, HABITAT_PER_DEER, habitatCount, lodgeNeedingHunter, stepHerds } from './hunting.ts';
 import { makeRoomForSpecialist } from './foodSources.ts';
 import { isNoFossilAutoBuildActive } from './scenarios.ts';
 // [feat-aviation]
 import { airportTechDemandMult, airportTier } from './aviation.ts';
 // [/feat-aviation]
+
+/**
+ * Fallback structure stats for Phase 4 buildings (`fishing_wharf`, `cannery`) while B4 registers them in
+ * `STRUCTURE_DEFS` in `src/sim/constants.ts`. Automatically yields to `STRUCTURE_DEFS[kind]` once present.
+ */
+const PHASE4_STRUCTURE_FALLBACKS: Record<
+  string,
+  { woodCost: number; stoneCost: number; goldCost: number; maxHp: number; minEra: number; territoryRadius: number }
+> = {
+  fishing_wharf: { woodCost: 18, stoneCost: 8, goldCost: 12, maxHp: 160, minEra: 1, territoryRadius: 3 },
+  cannery: { woodCost: 22, stoneCost: 16, goldCost: 30, maxHp: 180, minEra: 2, territoryRadius: 3 },
+};
+
+function getStructureDefSafe(kind: StructureType): {
+  woodCost: number;
+  stoneCost: number;
+  goldCost: number;
+  maxHp: number;
+  minEra: number;
+  territoryRadius: number;
+} {
+  return STRUCTURE_DEFS[kind] ?? PHASE4_STRUCTURE_FALLBACKS[kind] ?? {
+    woodCost: 16,
+    stoneCost: 8,
+    goldCost: 10,
+    maxHp: 140,
+    minEra: 1,
+    territoryRadius: 3,
+  };
+}
 
 function inBounds(x: number, y: number): boolean {
   return x >= 0 && y >= 0 && x < MAP_SIZE && y < MAP_SIZE;
@@ -1408,9 +1471,10 @@ export function computeDetailedRciDemand(
   );
   const comRatio = clamp((targetComJobs - sys.comJobs) / Math.max(12, targetComJobs), -0.9, 1.1);
   const unempComPull = openJobs < 0 ? Math.min(20, Math.abs(openJobs) * 0.35) : 0;
+  const shopPull = Math.round(customerPull(civ.cityMarket) * marketRamp(ctx, civ)); // cityMarket.ts: 0 for rivals
   const supplyPull = sys.supplyChainPct >= 95 ? 8 : sys.supplyChainPct < 65 ? -8 : 0;
   const commercial = clamp(
-    Math.round(48 + comRatio * 44 + unempComPull + supplyPull + comTaxPull * 0.8 + nightBonus),
+    Math.round(48 + comRatio * 44 + unempComPull + supplyPull + shopPull + comTaxPull * 0.8 + nightBonus),
     5,
     98
   );
@@ -1419,21 +1483,25 @@ export function computeDetailedRciDemand(
   const comReason =
     sys.supplyChainPct < 65
       ? 'Goods Low'
-      : sys.comJobs < targetComJobs * 0.72
-        ? officesReady
-          ? 'Offices'
-          : 'Shops Low'
-        : openJobs <= -12
-          ? 'Jobs Low'
-          : comRatio < -0.25
-            ? 'Served'
-            : officesReady
-              ? 'Offices OK'
-              : 'Steady';
+      : shopPull <= -10
+        ? 'Few Buyers'
+        : sys.comJobs < targetComJobs * 0.72
+          ? officesReady
+            ? 'Offices'
+            : 'Shops Low'
+          : openJobs <= -12
+            ? 'Jobs Low'
+            : comRatio < -0.25
+              ? 'Served'
+              : officesReady
+                ? 'Offices OK'
+                : 'Steady';
   const comDetail =
     sys.supplyChainPct < 65
       ? `Shops only have ${sys.supplyChainPct}% goods supply — zone Industrial blocks or add Factories, Logistics Hubs, Freight Rail Depots, or Port Imports.`
-      : `Commercial provides ${sys.comJobs} / ~${targetComJobs} desired retail & office jobs.`;
+      : shopPull <= -10
+        ? 'There are more shops than customers, so each one earns less. Bring in residents, jobs or visitors before adding more.'
+        : `Commercial provides ${sys.comJobs} / ~${targetComJobs} desired retail & office jobs.`;
 
   // 3) Industrial Demand: normalized against Supply Chain deficit, unemployed workers & raw materials
   const goodsGapRatio = clamp(
@@ -2946,7 +3014,7 @@ export function recalculateTerritories(ctx: WorldContext): void {
       }
       const rad = hasBuilding
         ? Math.max(
-            isArchPark ? 2 : t.structure !== 'none' && t.structure !== 'ruins' ? STRUCTURE_DEFS[t.structure].territoryRadius : 0,
+            isArchPark ? 2 : t.structure !== 'none' && t.structure !== 'ruins' ? getStructureDefSafe(t.structure).territoryRadius : 0,
             halt ? STRUCTURE_DEFS.train_station.territoryRadius : 0
           )
         : 2;
@@ -3090,7 +3158,7 @@ export function checkAndAdvanceEra(ctx: WorldContext, civ: Civilization): boolea
         const { w: mw, h: mh } = getMultiTileSize(t);
         const areaMult = 1 + (mw * mh - 1) * 0.35;
         const nextMaxHp = Math.round(
-          STRUCTURE_DEFS[t.structure].maxHp * (1 + (nextEra - 1) * 0.35 + (t.level - 1) * 0.25) * areaMult
+          getStructureDefSafe(t.structure).maxHp * (1 + (nextEra - 1) * 0.35 + (t.level - 1) * 0.25) * areaMult
         );
         for (let dy = 0; dy < mh; dy++) {
           for (let dx = 0; dx < mw; dx++) {
@@ -3193,7 +3261,7 @@ export function placeAiStructure(
   kind: StructureType,
   opts?: { rot?: 0 | 1 | 2 | 3; link?: boolean }
 ): void {
-  const def = STRUCTURE_DEFS[kind];
+  const def = getStructureDefSafe(kind);
   const placedRot: (0 | 1 | 2 | 3) | undefined =
     opts?.rot ??
     (kind === 'cruise_terminal'
@@ -3318,7 +3386,35 @@ function siteSharedScore(
     (y + 1 < MAP_SIZE && tiles[y + 1][x].elevation === 0) ||
     (y > 0 && tiles[y - 1][x].elevation === 0);
 
-  if (kind === 'dock' && !nearWater) return -Infinity;
+  if ((kind === 'dock' || isFishingWharf(kind)) && !nearWater) return -Infinity;
+  if (isFishingWharf(kind)) {
+    if (t.elevation !== 1) return -Infinity;
+    let hasShoalWater = false;
+    for (const [dx, dy] of [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ] as const) {
+      const wn = tiles[y + dy]?.[x + dx];
+      if (wn && isNavigableWater(wn) && shoalsInReach(ctx, wn.x, wn.y, FISHING_WHARF_REACH)) {
+        hasShoalWater = true;
+        break;
+      }
+    }
+    if (!hasShoalWater) return -Infinity;
+  }
+  if (isCannery(kind)) {
+    if (t.elevation !== 1 && t.elevation !== 2) return -Infinity;
+    const nearHub = hasNearbyTile(
+      ctx.tiles,
+      x,
+      y,
+      CANNERY_SUPPLY_RANGE,
+      (n) => n.ownerCivId === civ.id && n.buildProgress >= 100 && (isFishingWharf(n.structure) || n.structure === 'dock')
+    );
+    if (!nearHub) return -Infinity;
+  }
   if (kind === 'beach_resort' && !nearWater && t.terrain !== 'sand') return -Infinity;
   if (kind === 'cruise_terminal') {
     if (t.elevation !== 1) return -Infinity;
@@ -3355,7 +3451,7 @@ function siteSharedScore(
     if (hab < HABITAT_PER_DEER * 2) return -Infinity;
   }
   const orthoBldgs = countOrthogonalBuildings(ctx, x, y);
-  if (orthoBldgs >= 3 && kind !== 'town_hall' && kind !== 'dock' && kind !== 'lighthouse') return -Infinity;
+  if (orthoBldgs >= 3 && kind !== 'town_hall' && kind !== 'dock' && !isFishingWharf(kind) && kind !== 'lighthouse') return -Infinity;
   // Prefer keeping urban AI builds within 3 tiles of streets/anchors when streets exist
   if (nearStreets && !hasRoadNearby3Memo(ctx, x, y, stamp)) return -Infinity;
 
@@ -3365,6 +3461,14 @@ function siteSharedScore(
   if (kind === 'lumber_camp' && t.terrain === 'forest') score += 12;
   if (kind === 'coal_mine' || kind === 'oil_derrick') score += 18;
   if (kind === 'hunting_lodge') score += Math.min(20, Math.round(habitatCount(ctx, x, y) * 0.15));
+  if (isFishingWharf(kind)) score += 24;
+  if (isCannery(kind)) {
+    if (hasNearbyTile(ctx.tiles, x, y, 10, (n) => n.ownerCivId === civ.id && isFishingWharf(n.structure))) {
+      score += 20;
+    } else if (hasNearbyTile(ctx.tiles, x, y, 12, (n) => n.ownerCivId === civ.id && n.structure === 'dock')) {
+      score += 12;
+    }
+  }
   if (kind === 'wind_turbine' && t.elevation >= 2) score += 12;
   if (kind === 'refinery' && hasNearbyTile(ctx.tiles, x, y, 6, (n) => n.structure === 'oil_derrick' || isOilField(n))) {
     score += 15;
@@ -3576,6 +3680,12 @@ export interface CivStructureCounts {
    * and checks each lodge again before it acts. [feat-resource-deposits-fish-game]
    */
   huntingLodgeTiles: Tile[];
+  /** Finished dedicated Fishing Wharves (Phase 4). */
+  fishingWharves: number;
+  fishingWharfTiles: Tile[];
+  /** Finished Seafood Canneries (Phase 4). */
+  canneries: number;
+  canneryTiles: Tile[];
   workshops: number;
   warehouses: number;
   factories: number;
@@ -3761,6 +3871,10 @@ export function createEmptyCounts(): CivStructureCounts {
     batteryParks: 0,
     huntingLodges: 0,
     huntingLodgeTiles: [],
+    fishingWharves: 0,
+    fishingWharfTiles: [],
+    canneries: 0,
+    canneryTiles: [],
     workshops: 0,
     warehouses: 0,
     factories: 0,
@@ -4054,6 +4168,16 @@ export function accumulateStructureCount(ctx: WorldContext, c: CivStructureCount
     if (t.buildProgress >= 100) {
       c.huntingLodges++;
       c.huntingLodgeTiles.push(t);
+    }
+  } else if (isFishingWharf(t.structure)) {
+    if (t.buildProgress >= 100) {
+      c.fishingWharves++;
+      c.fishingWharfTiles.push(t);
+    }
+  } else if (isCannery(t.structure)) {
+    if (t.buildProgress >= 100) {
+      c.canneries++;
+      c.canneryTiles.push(t);
     }
   } else if (t.structure === 'workshop') {
     c.workshops += yieldWt;
@@ -4573,6 +4697,9 @@ function computeRawYields(
   gold: number;
   /** This tick's running costs, already taken out of `gold`. All 0 for a civ that does not pay them. */
   running: ReturnType<typeof runningCostsNow>;
+  /** What the shops could sell, and what people and visitors have to spend. */
+  shopCapacity: number;
+  spending: number;
   tourismGrossGold: number;
   tourismUpkeepGold: number;
   tourismNetGold: number;
@@ -4677,6 +4804,11 @@ function computeRawYields(
   const lectureHallWt = stat.lectureHalls + stat.lectureHallYieldDelta;
   const campusLoreMult = civ.campusSynergy?.loreMult ?? 1.0;
 
+  const fishChain =
+    stat.fishingWharves > 0 || stat.canneries > 0
+      ? evaluateFishingChain(ctx, civ, stat.fishingWharfTiles, stat.canneryTiles)
+      : null;
+
   const food =
     1.5 +
     harvestBase +
@@ -4684,6 +4816,7 @@ function computeRawYields(
     stat.warehouses * 1.2 +
     stat.compostLotCap * 2.2 +
     stat.specialtyFoodBonus +
+    (fishChain ? fishChain.rawCatchPerTick + fishChain.preservedFoodBonusPerTick : 0) +
     stat.packFoodBonus +
     biodomeWt * 2.0 * domeMult +
     (stat.hasPoseidonHarbor ? 6 : 0) +
@@ -4769,14 +4902,35 @@ function computeRawYields(
   const traitOfficeMult = 1 + Math.min(0.12, maxTraitOfficeBonus);
   const traitPortMult = 1 + Math.min(0.14, maxTraitFreightBonus);
   const traitNightlifeMult = 1 + Math.min(0.12, maxTraitNightlifeBonus);
+  // Shops share what people and visitors spend (cityMarket.ts), so more shops than customers earn less each.
+  const market = marketRamp(ctx, civ);
+  const shopGold = stat.marketLevels * 2.6 + stat.taverns * 2.4 + stat.emporiums * 6.5 + stat.specialtyComGoldBonus;
+  const venueGold = stat.nightlifeEarning * 0.9;
+  const shopCapacity = shopGold + venueGold;
+  const wages = wageFactor(sys.jobsAvailable + (sys.crossCivLabor?.residentsWorkingAbroad ?? 0), sys.workforce);
+  const spending = shopSpending(
+    civ.population,
+    wages,
+    (tourEcon?.dayTripVisitors ?? 0) + (tourEcon?.overnightVisitors ?? 0)
+  );
+  const customers = 1 - market * (1 - shopIncomeMult(spending, shopCapacity));
+  // Offices, banks and data centres share the trade of the city's own people and firms the same way.
+  const officeGold =
+    stat.banks * 4.5 +
+    stat.offices * 5.8 * macroOfficeMult * officeMult * traitOfficeMult +
+    stat.businessParkGoldBonus * officeMult * traitOfficeMult +
+    stat.dataCenterGoldBonus * dataCenterMult * traitOfficeMult;
+  const clients = 1 - market * (1 - Math.min(1, shopIncomeMult(civ.population * OFFICE_TRADE_PER_RESIDENT * wages, officeGold)));
+  // Factories earn on goods that find a buyer, and nobody earns fully with empty desks.
+  const sales =
+    1 - market * (1 - factorySalesMult(sys.domesticGoodsProduced ?? sys.goodsProduced, sys.goodsDemanded, conns.length > 0));
+  const staffed = 1 - market * (1 - staffedShare(sys.jobsAvailable, sys.crossCivLabor?.sharedLaborPool ?? sys.workforce));
   const commercialGold =
-    ((stat.marketLevels * 2.6 +
-      stat.taverns * 2.4 +
-      stat.banks * 4.5 +
-      stat.emporiums * 6.5 +
-      stat.specialtyComGoldBonus +
-      stat.businessParkGoldBonus * officeMult * traitOfficeMult +
-      stat.dataCenterGoldBonus * dataCenterMult * traitOfficeMult +
+    ((shopGold * customers +
+      (stat.banks * 4.5 +
+        stat.businessParkGoldBonus * officeMult * traitOfficeMult +
+        stat.dataCenterGoldBonus * dataCenterMult * traitOfficeMult) *
+        clients +
       ecoBonusGold) *
       ecoShopMult *
       tpSpilloverMult *
@@ -4784,7 +4938,7 @@ function computeRawYields(
       stat.themeParkGoldBonus * tpAttendanceMult +
       stat.leisureGoldBonus +
       stat.packTourismGoldBonus +
-      stat.offices * 5.8 * macroOfficeMult * officeMult * traitOfficeMult +
+      stat.offices * 5.8 * macroOfficeMult * officeMult * traitOfficeMult * clients +
       trainStationWt * 3.4 +
       grandCentralWt * 7.5 +
       airportWt * 4.2 +
@@ -4797,11 +4951,12 @@ function computeRawYields(
       districtTourismBonus +
       postOfficeWt * 2.6 +
       stat.museums * 4.5 * heritageTourismMult +
-      stat.nightlifeEarning * 0.9 * traitNightlifeMult +
+      venueGold * customers * traitNightlifeMult +
       stat.skyNeedles * 5.0 +
       stat.servicePlazaGold +
       borderTourismGold * heritageTourismMult) *
     staffing *
+    staffed *
     retail *
     powerBoost *
     roadPenalty *
@@ -4811,9 +4966,7 @@ function computeRawYields(
     disasterMods.commercialIncomeMult;
   const industrialAndCivicGold =
     (0.6 +
-      stat.townhouses * 0.9 +
-      stat.villas * 1.8 +
-      stat.apartments * 2.2 +
+      (stat.townhouses * 0.9 + stat.villas * 1.8 + stat.apartments * 2.2) * (1 - market * (1 - HOME_RENT_SHARE)) +
       (stat.workshops * 1.2 +
         stat.warehouses * 2.8 +
         stat.factories * 4.8 +
@@ -4823,8 +4976,11 @@ function computeRawYields(
         stat.electronicsGoldBonus * electronicsMult) *
         indOutputMult *
         ecoProcessorMult *
+        sales *
+        staffed *
         disasterMods.industrialOutputMult +
       stat.docks * 2.2 * traitPortMult * disasterMods.coastalIncomeMult +
+      (fishChain ? fishChain.canneryExportGoldPerTick * traitPortMult : 0) +
       theaterWt * 2.4 +
       stat.universities * 1.5 +
       stadiumWt * 5.5 +
@@ -5014,6 +5170,8 @@ function computeRawYields(
     oil,
     gold,
     running,
+    shopCapacity,
+    spending,
     tourismGrossGold,
     tourismUpkeepGold,
     tourismNetGold,
@@ -5207,6 +5365,14 @@ export interface EconomyBreakdown {
   goldPerTick: number;
   /** What buildings, roads and services cost to run this tick (0 for a civ that does not pay). */
   runningCostsPerTick: number;
+  /** What the city market sold less what it bought last tick (sim/cityMarket.ts). Not inside `goldPerTick`. */
+  marketGoldPerTick: number;
+  /** What it delivered, sold and let spoil last tick. Not inside the food, wood and stone rates above. */
+  marketWoodPerTick: number;
+  marketStonePerTick: number;
+  marketFoodBoughtPerTick: number;
+  marketFoodSoldPerTick: number;
+  marketFoodSpoiledPerTick: number;
   taxGoldPerTick: number;
   ordinanceUpkeepPerTick: number;
   tradeGoldPerTick: number;
@@ -5280,6 +5446,7 @@ export function computeEconomyBreakdown(
   const raw = computeRawYields(ctx, effectiveCiv, stat, tradeGold, sys);
   const exchangeGoldMult = stat.stockExchanges > 0 ? 1.18 : 1.0;
   const round1 = (v: number): number => Math.round(v * 10) / 10;
+  const market = usesCityMarket(ctx, civ) ? civ.cityMarket : undefined;
   const landedRate = (v: number | undefined): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? round1(v) : 0);
 
   return {
@@ -5318,6 +5485,12 @@ export function computeEconomyBreakdown(
     huntingPerTick: civFishesShoals(ctx, civ) ? landedRate(civ.huntingRate) : 0,
     huntingLodges: civFishesShoals(ctx, civ) ? stat.huntingLodges : 0,
     goldPerTick: round1(raw.gold),
+    marketGoldPerTick: round1((market?.goldEarned ?? 0) - (market?.goldSpent ?? 0)),
+    marketWoodPerTick: round1(market?.bought.wood ?? 0),
+    marketStonePerTick: round1(market?.bought.stone ?? 0),
+    marketFoodBoughtPerTick: round1(market?.bought.food ?? 0),
+    marketFoodSoldPerTick: round1(market?.foodSold ?? 0),
+    marketFoodSpoiledPerTick: round1(market?.foodSpoiled ?? 0),
     runningCostsPerTick: round1(raw.running.total),
     taxGoldPerTick: round1(
       sys.taxGoldPerTick * exchangeGoldMult * getFactionYieldModifiers(effectiveCiv).comTaxGoldMult
@@ -5863,13 +6036,19 @@ export function computeCityAttractiveness(
     return focus ? { focus, problem: kind } : {};
   };
 
-  if (civ.food < 18 || econ.netFoodPerTick < 0.8) {
+  // Overflowing stores are no shortage: the card comes back once the surplus has been sold or has spoiled.
+  const storesFull = econ.marketFoodSoldPerTick > 0 || econ.marketFoodSpoiledPerTick > 0;
+  const foodBought = econ.marketFoodBoughtPerTick;
+  if (civ.food < 18 || (econ.netFoodPerTick < 0.8 && !storesFull)) {
     recommendations.push({
       id: 'food',
       priority: 'critical',
       icon: '🌾',
-      headline: civ.food < 12 ? 'Food Reserves Critical!' : `Tight Food (${econ.netFoodPerTick >= 0 ? '+' : ''}${econ.netFoodPerTick.toFixed(1)}/t)`,
-      detail: 'Build Wheat Farms (and a Granary nearby) so incoming families have steady food.',
+      headline: civ.food < 12 ? 'Food Reserves Critical!' : `${foodBought > 0 ? 'Farms Fall Short' : 'Tight Food'} (${econ.netFoodPerTick >= 0 ? '+' : ''}${econ.netFoodPerTick.toFixed(1)}/t)`,
+      detail:
+        foodBought > 0
+          ? `The city is buying ${foodBought.toFixed(1)} food a tick with gold. Build Wheat Farms (and a Granary nearby) to stop paying for it.`
+          : 'Build Wheat Farms (and a Granary nearby) so incoming families have steady food.',
       toolId: 'civ_farm',
       buttonLabel: '🌾 Build Farm',
     });
@@ -6639,7 +6818,30 @@ export function pickAiWaterBuild(
 const NEUTRAL_TAX_SCHED = { residentialTaxPct: 9, commercialTaxPct: 9, industrialTaxPct: 9 } as const;
 
 /** [review-fix] E3: the homes the auto-builder places (chooseAiBuild housingKind). */
-const AI_HOME_KINDS: readonly StructureType[] = ['house', 'townhouse', 'apartment'];
+const AI_HOME_KINDS: readonly StructureType[] = ['house', 'townhouse', 'villa', 'apartment'];
+
+/**
+ * The homes a late-age city builds, in turn: mostly high-rises, with rowhouses, villas and cottages between them, so a
+ * district does not fill with one kind of building and every home catalog keeps showing. Smaller homes hold fewer
+ * people and city size is limited by land, so apartments keep 7 places in 10 and the mix only starts once a city is
+ * big (`LATE_HOME_MIN_RESIDENTS`): a young city still needs its high-rises to grow and to found new towns
+ * (docs/features/building-mix.md has the measured effect).
+ */
+export const LATE_HOME_CYCLE: readonly StructureType[] = [
+  'apartment', 'apartment', 'townhouse', 'apartment', 'apartment', 'villa', 'apartment', 'house', 'apartment', 'apartment',
+];
+
+/** Residents a late-age city needs before it mixes smaller homes in among its apartments. */
+export const LATE_HOME_MIN_RESIDENTS = 4000;
+
+/**
+ * The next home of a late-age city with `residents` people and `homes` homes (built or planned); `offset` sets civs out
+ * of step.
+ */
+export function lateHomeKind(homes: number, offset: number, residents: number): StructureType {
+  if (residents < LATE_HOME_MIN_RESIDENTS) return 'apartment';
+  return LATE_HOME_CYCLE[(Math.floor(homes) + offset) % LATE_HOME_CYCLE.length];
+}
 
 export function chooseAiBuild(
   ctx: WorldContext,
@@ -6688,8 +6890,13 @@ export function chooseAiBuild(
   const taxTurn = !taxSched || taxHousingTurn(taxSched, Math.floor(o.tick / taxPlanEvery) + civ.id);
   const housingTurn = (!cpu || (o.tick + civ.id) % AI_GROWTH_CFG.housingSkipEvery !== 0) && taxTurn;
   // [/review-fix]
+  const lateHome = lateHomeKind(
+    stat.houses + stat.townhouses + stat.villas + stat.apartments + (pend.house ?? 0) + (pend.townhouse ?? 0) + (pend.villa ?? 0) + (pend.apartment ?? 0),
+    civ.id,
+    pop
+  );
   const housingKind: StructureType =
-    isLateKingdoms(civ) && (cpu || civ.stone >= 22) ? 'apartment' : era >= 2 ? 'townhouse' : 'house';
+    isLateKingdoms(civ) && (cpu || civ.stone >= 22) ? lateHome : era >= 2 ? 'townhouse' : 'house';
   const charterFee = cpu ? aiTownCharterFee(have('town_hall', stat.halls), pop) : Infinity;
   const tallTowns =
     cpu &&
@@ -6706,6 +6913,22 @@ export function chooseAiBuild(
       ? Math.min(AI_GROWTH_CFG.maxHungryFarms, AI_GROWTH_CFG.farmCap + Math.floor(pop / AI_GROWTH_CFG.popPerHungryFarm))
       : AI_GROWTH_CFG.farmCap;
   pick('farm', have('farm', stat.farms) < Math.min(farmCap, 2 + Math.floor(pop / 24)));
+  // Severely hungry rival civs with established farms fast-track coastal Fishing Wharves and woodland Hunting Lodges
+  const foodCrisis = cpu && hungry && stat.farms >= 4 && civ.food < 20;
+  pick(
+    FISHING_WHARF_STRUCTURE,
+    () =>
+      foodCrisis &&
+      own(FISHING_WHARF_STRUCTURE, stat.fishingWharves) < Math.min(2, Math.max(1, stat.halls)) &&
+      !!siteFor(FISHING_WHARF_STRUCTURE)
+  );
+  pick(
+    'hunting_lodge',
+    () =>
+      foodCrisis &&
+      own('hunting_lodge', stat.huntingLodges) < Math.min(2, Math.max(1, stat.halls)) &&
+      !!siteFor('hunting_lodge')
+  );
   // Power: none yet for a sizeable town, or (Age II+) too few buildings powered while the plant count is below one
   // per ~14 housing/industry buildings (so it never adds plants the city does not need)
   const powerShort =
@@ -6775,18 +6998,34 @@ export function chooseAiBuild(
   pick('academy', have('academy', stat.academies) < 1 + Math.floor(eraWeight(era) / 2) + (cpu ? Math.floor(pop / 700) : 0));
   pick('dock', () => own('dock', stat.docks) < 1 && !!siteFor('dock'));
   pick('mine', () => have('mine', stat.mines) < tgt('mine') && !!siteFor('mine'));
-  // AI rivals compete for strategic Coal Seams, Oil Fields, Refineries, and Hunting Lodges
+  // AI rivals compete for strategic Coal Seams, Oil Fields, Refineries, Hunting Lodges, Fishing Wharves & Canneries
   pick('coal_mine', () => cpu && civ.coal !== undefined && own('coal_mine', stat.coalMines) < 2 && !!siteFor('coal_mine'));
   pick('oil_derrick', () => cpu && civ.oil !== undefined && era >= 2 && own('oil_derrick', stat.oilDerricks) < 2 && !!siteFor('oil_derrick'));
   pick('refinery', () => cpu && civ.oil !== undefined && era >= 3 && stat.oilDerricks >= 1 && own('refinery', stat.refineries) < 1 && !!siteFor('refinery'));
   pick('hunting_lodge', () => cpu && own('hunting_lodge', stat.huntingLodges) < Math.min(2, Math.max(1, stat.halls)) && !!siteFor('hunting_lodge'));
+  pick(
+    FISHING_WHARF_STRUCTURE,
+    () =>
+      cpu &&
+      own(FISHING_WHARF_STRUCTURE, stat.fishingWharves) < Math.min(2, Math.max(1, stat.halls)) &&
+      !!siteFor(FISHING_WHARF_STRUCTURE)
+  );
+  pick(
+    CANNERY_STRUCTURE,
+    () =>
+      cpu &&
+      era >= 2 &&
+      (stat.fishingWharves >= 1 || stat.docks >= 1) &&
+      own(CANNERY_STRUCTURE, stat.canneries) < Math.min(2, Math.max(1, stat.fishingWharves)) &&
+      !!siteFor(CANNERY_STRUCTURE)
+  );
   // The five landmarks are computer-only: the player's auto-build keeps its old wishlist (its few tries per plan
   // would otherwise be spent on landmarks it cannot site, and never reach barracks, a second town or the wonder)
   pick(
     'lighthouse',
     () => cpu && own('lighthouse', stat.lighthouses) < 1 && stat.docks >= 1 && pop >= 12 && !!siteFor('lighthouse')
   );
-  pick('market', have('market', stat.markets) < tgt('market'));
+  pick('market', have('market', stat.markets) < Math.max(tgt('market'), !usesCityMarket(ctx, civ) ? 0 : wantedMarkets(civ.cityMarket, stat.markets)));
   pick('tavern', have('tavern', stat.taverns) < tgt('tavern') && pop >= 14);
   pick('warehouse', have('warehouse', stat.warehouses) < tgt('warehouse') && era >= 2);
   pick('bank', have('bank', stat.banks) < tgt('bank') && era >= 2 && pop >= 24);
@@ -7029,7 +7268,7 @@ export function chooseAiBuild(
   // [/review-fix]
   // Fallback housing: while housing is thin, or (computer civs) when nothing else is wanted and the cap is near
   pick(
-    isLateKingdoms(civ) ? 'apartment' : era >= 2 ? (stat.villas < 1 ? 'villa' : 'townhouse') : 'house',
+    isLateKingdoms(civ) ? lateHome : era >= 2 ? (stat.villas < 1 ? 'villa' : 'townhouse') : 'house',
     totalHousing < 6 + eraWeight(era) * 3 || (cpu && nearCap)
   );
   return res.d;
@@ -8051,6 +8290,9 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
   if (ctx.totalTicks % 6 === 0) {
     cleanupRedundantRoadBlobs(ctx, 16);
   }
+  if (ctx.totalTicks > 0 && ctx.totalTicks % FISH_MIGRATION_INTERVAL_TICKS === 0) {
+    stepSeasonalFishMigration(ctx);
+  }
 
   // Tally buildings & passive income per civ
   const counts = new Map<number, CivStructureCounts>();
@@ -8507,7 +8749,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
       const { w: mw, h: mh } = getMultiTileSize(t);
       const areaMult = 1 + (mw * mh - 1) * 0.35;
       const mult = (1 + (eraWeight(t.structureEra) - 1) * 0.35 + (nextLevel - 1) * 0.25) * areaMult;
-      const nextMaxHp = Math.round(STRUCTURE_DEFS[t.structure].maxHp * mult);
+      const nextMaxHp = Math.round(getStructureDefSafe(t.structure).maxHp * mult);
       const ox = t.multiTileOrigin ? t.multiTileOrigin.x : t.x;
       const oy = t.multiTileOrigin ? t.multiTileOrigin.y : t.y;
       for (let dy = 0; dy < mh; dy++) {
@@ -8717,6 +8959,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
 
     // Passive baseline economy scaled by structures, supply chains, power grid & tax policies
     ensureCityBills(ctx, civ);
+    ensureCityMarket(ctx, civ);
     const yields = computeRawYields(ctx, civ, stat, tradeGoldByCiv.get(civ.id) ?? 0, sys);
     civ.food = Math.max(stat.farms > 0 ? 8 : 0, civ.food + yields.netFood);
     civ.wood += yields.wood;
@@ -8796,10 +9039,31 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
       civ.oil = (civ.oil ?? 0) - sale.tons;
       oilSaleGold = sale.gold;
     }
+    // Dedicated Fishing Wharf -> Cannery production chain: drain shoals and record landed seafood rate.
+    // Food & export gold were already included in `yields` above so creditResources is false here.
+    if (stat.fishingWharves > 0 || stat.canneries > 0) {
+      stepFishingWharfAndCanneryTick(ctx, civ, {
+        wharfTiles: stat.fishingWharfTiles,
+        canneryTiles: stat.canneryTiles,
+        creditResources: false,
+      });
+    }
     civ.gold += yields.gold + coalSaleGold + oilSaleGold;
     noteSpectacleTourismGold(ctx, civ, charterMods.goldMult); // what a reload must keep back of a show's fee
     if (paysRunningCosts(ctx, civ)) settleCityBills(ctx, civ, yields.running, yields.gold + coalSaleGold + oilSaleGold);
     else if (civ.cityBills) civ.cityBills.strain = 0; // Infinite Mana switched on: nothing is owed
+    if (civ.cityMarket) {
+      civ.cityMarket.spending = yields.spending;
+      civ.cityMarket.shopCapacity = yields.shopCapacity;
+      civ.cityMarket.employedPct = Math.round(employedShare(sys.jobsAvailable + (sys.crossCivLabor?.residentsWorkingAbroad ?? 0), sys.workforce) * 100);
+      stepCityMarket(ctx, civ, {
+        granaries: stat.granaries,
+        warehouses: stat.warehouses,
+        eaten: yields.foodConsumed,
+        linked: (ctx.borderConnections ?? []).some((c) => c.civId === civ.id),
+        billPerTick: yields.running.total,
+      });
+    }
     civ.knowledge += yields.lore;
 
     // Subtle faith trickle from chosen temples, theaters, sanctums & wonders
@@ -9511,9 +9775,10 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
     // shoal needs: when the player's roster is exactly at its cap and this pass could spawn, one idle villager is
     // retired and the boat spawns in its place right now, so the civ never goes over its cap. Rivals never get here.
     let makeRoomFor: UnitRole | null = null;
+    const totalFishingHubs = stat.docks + stat.fishingWharves;
     if (
       civFishesShoals(ctx, civ) &&
-      stat.docks > 0 &&
+      totalFishingHubs > 0 &&
       civ.capital &&
       civ.food >= 22 &&
       civOwnedUnitCount < AI_GROWTH_CFG.civUnitCap &&
@@ -9521,7 +9786,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
     ) {
       let boats = 0;
       for (const u of civUnits) if (u.role === 'boat') boats++;
-      if (boats < docksNearShoals(ctx, civ) && makeRoomForSpecialist(ctx, civ)) {
+      if (boats < fishingHubBoatCapacity(ctx, civ) && makeRoomForSpecialist(ctx, civ)) {
         civUnits = ctx.units.filter((u) => u.civId === civ.id && u.role !== 'avatar' && !isVehicleUnitRole(u.role));
         civOwnedUnitCount--;
         makeRoomFor = 'boat';
@@ -9577,7 +9842,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
         role = 'scholar';
       } else if (stat.airports > 0 && rc('airship') < stat.airports) {
         role = 'airship';
-      } else if (rc('boat') < stat.docks && ctx.rng() < 0.7) {
+      } else if (rc('boat') < stat.docks + stat.fishingWharves * FISHING_WHARF_BOAT_CAP && ctx.rng() < 0.7) {
         role = 'boat';
       } else if (rc('hunter') + huntersAdded < stat.huntingLodges) {
         role = 'hunter';
@@ -9773,7 +10038,13 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
           crowded,
         });
         if (!desired) break;
+        // Skip structures not yet registered in STRUCTURE_DEFS (e.g. parallel B4 worktree before merge) so
+        // downstream passes like serviceCapacity.ts never dereference an undefined StructureDef.
         const def = STRUCTURE_DEFS[desired];
+        if (!def) {
+          skip.add(desired);
+          continue;
+        }
         // A town past the free cap also costs a charter (computer civs only; see aiTownCharterFee)
         const charter =
           isComputer && desired === 'town_hall' ? aiTownCharterFee(stat.halls + (pending.town_hall ?? 0), civ.population) : 0;
@@ -10084,7 +10355,7 @@ export function findBuildSiteNearDockWater(ctx: WorldContext, civ: Civilization,
       const t = ctx.tiles[y][x];
       if (
         t.ownerCivId === civ.id &&
-        (t.structure === 'dock' ||
+        (isFishingHub(t.structure) ||
           t.structure === 'sea_fort' ||
           t.structure === 'ferry_terminal' ||
           t.structure === 'cargo_seaport' ||

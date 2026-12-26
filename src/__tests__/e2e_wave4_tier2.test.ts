@@ -11,6 +11,7 @@ import { evaluateCitySystems } from '../sim/citySystems.ts';
 import { computeRegionalCompetition } from '../sim/diplomacy.ts';
 import { WorldState } from '../sim/engine.ts';
 import { isTransientKind, resetEventsRuntime } from '../sim/events.ts';
+import { excavateRuinsTile } from '../sim/tourism.ts';
 import { applyFlatTaxRate } from '../sim/macroFinance.ts';
 import { withCanonicalTileShape } from '../sim/tileShape.ts';
 import { MAP_SIZE, type ArchaeologicalArtifact, type Civilization, type EraId, type Tile, type WorldSnapshot } from '../types.ts';
@@ -758,6 +759,7 @@ describe('Wave 4 E2E Tier 2: Boundary Value & Negative/Corner Cases (52 tests)',
       t.ruinArtifactSeed = 123;
       t.excavated = false;
 
+      expect(excavateRuinsTile(world, civ, t)).not.toBeNull();
       world.applyToolToTiles('smite_clear', [{ x: 70, y: 70 }]);
       const afterFirst = readArchaeology(civ)!.artifacts.length;
       expect(afterFirst).toBe(1);
@@ -765,6 +767,7 @@ describe('Wave 4 E2E Tier 2: Boundary Value & Negative/Corner Cases (52 tests)',
 
       // Re-place ruins on already-excavated tile
       t.structure = 'ruins';
+      expect(excavateRuinsTile(world, civ, t)).toBeNull();
       world.applyToolToTiles('smite_clear', [{ x: 70, y: 70 }]);
       expect(readArchaeology(civ)!.artifacts.length).toBe(afterFirst);
 

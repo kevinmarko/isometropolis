@@ -59,7 +59,7 @@ const ARCADE_WALL = rgb('#e1675a');
 const ARCADE_BASE = rgb('#7d3a36');
 const ARCADE_TRIM = rgb('#f5ecd9');
 const ARCADE_ROOF = rgb('#2d7f86');
-const SIGN_BOARD = rgb('#1f2a44');
+const SIGN_BOARD = rgb('#364158');
 const DOOR = rgb('#3b2c24');
 const NEON_PINK = rgb('#ff4fa8');
 const NEON_CYAN = rgb('#4fe0ff');
@@ -299,9 +299,9 @@ function ferrisWheel(f: Frame, uc: number, vc: number, y: number, R: number, on:
     if (on) {
       for (let k = 0; k < N; k += 2) {
         const p = pt(k);
-        f.box(f.b.e, p[0], p[1] - 0.009, vc, 0.018, 0.018, 0.04, k % 4 === 0 ? NEON_PINK : NEON_CYAN, { e: 1 });
+        f.box(f.b.e, p[0], p[1] - 0.009, vc, 0.018, 0.018, 0.04, k % 4 === 0 ? NEON_PINK : NEON_CYAN, { e: 2.65 });
       }
-      f.box(f.b.e, uc, hub - 0.015, vc - 0.065, 0.03, 0.03, 0.004, NEON_PINK, { e: 1 });
+      f.box(f.b.e, uc, hub - 0.015, vc - 0.065, 0.03, 0.03, 0.004, NEON_PINK, { e: 2.65 });
     }
   });
   farOnly(f, () => f.box(m, uc, hub - R, vc, R * 2, R * 2, 0.034, FERRIS_FAR_COL));
@@ -422,7 +422,7 @@ export function buildArcadePier(lot: Lot): void {
 
   // Seaward lamp
   f.box(m, 0.93, Z, 0, 0.012, 0.18, 0.012, P.steelDark);
-  if (!boarded) f.box(on ? e : s, 0.93, Z + 0.18, 0, 0.032, 0.03, 0.032, on ? LAMP_WARM : rgb('#8c8776'), on ? { e: 1 } : {});
+  if (!boarded) f.box(on ? e : s, 0.93, Z + 0.18, 0, 0.032, 0.03, 0.032, on ? LAMP_WARM : rgb('#8c8776'), on ? { e: 2.75 } : {});
   f.box(m, 0.93, Z + 0.21, 0, 0.04, 0.008, 0.04, P.steelDark);
   for (const [u, v] of [[-0.75, 0.32], [-0.75, -0.32], [0.38, 0.32], [0.38, -0.32]]) lampPost(f, u, v, Z, 0.13, on);
   if (!boarded) {
@@ -497,7 +497,7 @@ export function buildMarinaBerth(lot: Lot): void {
   }
 
   // Berth office and chandlery on the landing
-  const topY = windowedBlock(f, -0.27, -0.9, -0.02, -0.6, Z, 1, { wall: wc(rgb('#d8cdb4')), trim: wc(P.white), roof: wc(CIV.clubRoof), lit: lot.lit, boarded, parapet: false, bayW: 0.1 }, seed);
+  const topY = windowedBlock(f, -0.27, -0.9, -0.02, -0.6, Z, 1, { wall: wc(rgb('#d8cdb4')), trim: wc(P.white), roof: wc(CIV.clubRoof), lit: lot.lit, boarded, parapet: false, clutter: false, bayW: 0.1 }, seed);
   pitchedRoof(f, -0.27, -0.9, -0.02, -0.6, topY, 0.07, wc(CIV.clubRoof), { kind: 'gable', ridgeU: true, overhang: 0.014, trim: wc(P.white), gableWall: wc(rgb('#d8cdb4')) });
   detail(f, () => {
     // rack of kayaks, a lifebuoy and an ice chest
@@ -570,7 +570,7 @@ export function buildMarinaBerth(lot: Lot): void {
   if (!boarded) harbourArch(f, 0.04, Z, on, wc);
   // Channel marker at the spine end
   f.box(m, 0, pontTop, 0.955, 0.01, 0.07, 0.01, P.steelDark);
-  if (!boarded) f.box(on ? e : s, 0, pontTop + 0.07, 0.955, 0.022, 0.018, 0.022, on ? RED_LIGHT : rgb('#7d4b47'), on ? { e: 1 } : {});
+  if (!boarded) f.box(on ? e : s, 0, pontTop + 0.07, 0.955, 0.022, 0.018, 0.022, on ? RED_LIGHT : rgb('#7d4b47'), on ? { e: 3.85 } : {});
 }
 
 /** A berth with no water under its seaward cell: dinghies on cradles on a gravel yard. */
@@ -609,7 +609,7 @@ export function buildYachtClub(lot: Lot): void {
   pad(f, -hu + 0.03, -hv + 0.03, hu - 0.03, 0.0, wc(P.paving), 0, 0.008);
   const wall = wc(CIV.clapboard), roof = wc(CIV.clubRoof);
   const u0 = -hu + 0.1, u1 = hu - 0.68, v0 = -hv + 0.08, v1 = -0.04;
-  const top = windowedBlock(f, u0, v0, u1, v1, 0.008, 2, { wall, trim: wc(P.white), roof, bayW: 0.12, lit: lot.lit, boarded, parapet: false, bands: true }, seed);
+  const top = windowedBlock(f, u0, v0, u1, v1, 0.008, 2, { wall, trim: wc(P.white), roof, bayW: 0.12, lit: lot.lit, boarded, parapet: false, clutter: false, bands: true }, seed);
   pitchedRoof(f, u0, v0, u1, v1, top, 0.1, roof, { kind: 'gable', overhang: 0.02, trim: wc(P.white), gableWall: wall, dormers: 1, lit: boarded ? 0 : lot.lit, seed });
   // Cupola on the ridge: verdigris cap, glazed sides, a brass vane and a steady lantern at night
   {
@@ -674,7 +674,7 @@ export function buildYachtClub(lot: Lot): void {
     for (const [i, col] of [P.red, P.yellow, rgb('#2f6fb3'), P.white].entries()) f.box(s, mu - 0.065 + i * 0.043, 0.3, mv, 0.03, 0.036, 0.004, wc(col));
     f.cyl(m, mu, 0.038, mv, 0.012, 0.012, P.steelDark, 6);
   });
-  f.box(on ? e : s, mu, 0.5, mv, 0.02, 0.02, 0.02, on ? LAMP_WARM : rgb('#8c8776'), on ? { e: 1 } : {});
+  f.box(on ? e : s, mu, 0.5, mv, 0.02, 0.02, 0.02, on ? LAMP_WARM : rgb('#8c8776'), on ? { e: 2.75 } : {});
   if (!boarded) flagPole(f, u0 + 0.04, tv1 - 0.04, 0.022, 0.26, lot.civCol);
 
   // Dinghy park and slipway beside the club

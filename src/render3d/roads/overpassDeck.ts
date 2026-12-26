@@ -8,6 +8,7 @@ import { getEffectiveRoadStyle } from '../../sim/constants.ts';
 import type { ChunkBuildContext } from '../chunkTypes.ts';
 import { groundHeightAt } from '../coords3d.ts';
 import { GeoBatch, RGB, V3, rgb, shade } from '../geoKit.ts';
+import { AVIATION_BEACON_EMIS } from '../materials3d.ts';
 import { HIGHWAY_DECK_ASPHALT, buildDeckFrames, emitHighwayDeck, emitSlopedBoxSoffit, shadeUnderDeck, type DeckStyle } from './elevated.ts';
 import { type Arm, overpassDeckPoints, overpassSpanAt, railOverpassSpanAt, railSpanLift } from './overpassGeometry.ts';
 import {
@@ -351,8 +352,8 @@ export function emitRailOverpassSpan(ctx: ChunkBuildContext, tx: number, ty: num
       const bPt: V3 = [p1[0] + nx * side * halfW, p1[1] + 0.06, p1[2] + nz * side * halfW];
       emitStrut3D(gMetal, aPt, topPt, 0.015, RAIL_OV_C.ggCable);
       emitStrut3D(gMetal, topPt, bPt, 0.015, RAIL_OV_C.ggCable);
-      if (!hasOverheadElRail) {
-        gEmis.box(txP, mid[1] + towerH + 0.02, tzP, 0.032, 0.032, 0.032, RAIL_OV_C.beaconRed, { e: 1.0 });
+      if (!hasOverheadElRail && t.powered !== false) {
+        gEmis.box(txP, mid[1] + towerH + 0.02, tzP, 0.032, 0.032, 0.032, RAIL_OV_C.beaconRed, { e: AVIATION_BEACON_EMIS });
       }
     }
     if (!hasOverheadElRail) {
