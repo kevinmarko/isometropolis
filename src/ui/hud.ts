@@ -13,7 +13,8 @@ import {
   isProtectedSkyscraper,
 } from '../sim/civAi.ts';
 import { getCompassHeadingLabel } from '../render/isoMath.ts';
-import { formatChipRate, formatPopGrowth } from './rateText.ts';
+import { formatChipRate, formatPopCount, formatPopGrowth } from './rateText.ts';
+import { installMetricsOverflowArrows } from './topBarOverflow.ts';
 import { canInspectRoutesOnTile, computeRouteQueryLinks, renderRouteViewHtml } from '../render/routeQuery.ts';
 import type { RouteQueryPanel } from './routeQueryPanel.ts';
 import { getLatestCitySystemsReport, getRushHourPhase, jobsProvidedBy } from '../sim/citySystems.ts';
@@ -391,6 +392,9 @@ export class HudView {
   private knowLabel = document.getElementById('hud-know')!;
   private knowRateLabel = document.getElementById('hud-know-rate')!;
   private popLabel = document.getElementById('hud-pop')!;
+  /** The chip's two parts: the count, and the growth (or "Full") that the narrow top bar drops first. */
+  private popCount = document.getElementById('hud-pop-count')!;
+  private popGrowth = document.getElementById('hud-pop-growth')!;
 
   private chosenCardTitle = document.getElementById('chosen-card-title')!;
   private eraProgressLabel = document.getElementById('era-progress-label')!;
@@ -562,6 +566,8 @@ export class HudView {
   private lastStandingsHtml = '';
 
   constructor() {
+    const metricsStrip = document.querySelector<HTMLElement>('#app > .top-bar > .metrics-strip');
+    if (metricsStrip) installMetricsOverflowArrows(metricsStrip);
     const paletteInput = document.getElementById('tool-quick-search') as HTMLInputElement | null;
     const paletteResults = document.getElementById('tool-search-results');
     const palettePopover = document.getElementById('flyout-search');
@@ -2004,7 +2010,16 @@ export class HudView {
         ? chosen.lastPopGrowth
         : attract.projectedGrowthPerTick;
     const growthTxt = attract.vacancy <= 0 ? ' (Full)' : formatPopGrowth(liveDelta);
-    setText(this.popLabel, `${chosen.population}/${chosen.housingCap}${growthTxt}`);
+    const popText = `${formatPopCount(chosen.population)}/${formatPopCount(chosen.housingCap)}`;
+    setText(this.popCount, popText);
+    setText(this.popGrowth, growthTxt);
+    this.popGrowth.dataset.kind = attract.vacancy <= 0 ? 'full' : 'rate';
+    setTitle(
+      this.popLabel,
+      `Population ${chosen.population.toLocaleString()} of ${chosen.housingCap.toLocaleString()} homes${growthTxt.trim() ? ` ${growthTxt.trim()}` : ''}${
+        attract.vacancy <= 0 ? ': every home is taken, so nobody new can move in. Build housing.' : ''
+      }`,
+    );
 
     if (this.manaSwitch.checked !== state.infiniteMana) this.manaSwitch.checked = state.infiniteMana;
     if (this.cycleSwitch.checked !== state.autoCycleDay) this.cycleSwitch.checked = state.autoCycleDay;

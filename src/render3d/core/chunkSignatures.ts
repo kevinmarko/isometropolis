@@ -17,7 +17,7 @@ import { EL_RAIL_PROFILE_RADIUS } from '../roads/elRailProfile.ts';
 import { BUOY_LANE_REACH, PORT_STRUCTURES } from '../roads/infraLighting.ts';
 import { OVERPASS_INFLUENCE_RADIUS } from '../roads/overpassGeometry.ts';
 import { SHORE_HALO, beachRampCorners, isThinBeachEdge, waterBitsHash } from '../terrainField.ts';
-import { CHAMFER_MAX } from '../water/shoreLine.ts';
+import { CHAMFER_REACH } from '../water/shoreLine.ts';
 import { REFLECT_RADIUS, tileReflectSpec } from '../water/shoreReflect.ts';
 
 const STR_SIG_MAP = new Map<string, number>();
@@ -305,6 +305,16 @@ export function setHeldChunkSigs(sigs: ReadonlyMap<number, number> | null): void
   heldChunkSigs = sigs;
 }
 
+/** True for a water tile and for land within one tile of water: the only tiles a shore cut can depend on. */
+export function touchesWater(tiles: Tile[][], x: number, y: number): boolean {
+  for (let dy = -1; dy <= 1; dy++) {
+    const row = tiles[y + dy];
+    if (!row) continue;
+    for (let dx = -1; dx <= 1; dx++) if (isWaterTile(row[x + dx])) return true;
+  }
+  return false;
+}
+
 export function computeChunkSignature(tiles: Tile[][], cx: number, cy: number, districtSigs?: DistrictSigMap): number {
   if (heldChunkSigs !== null && heldChunkSigs.size > 0) {
     const frozen = heldChunkSigs.get(cy * CHUNKS_PER_SIDE + cx);
@@ -381,7 +391,7 @@ export function computeChunkSignature(tiles: Tile[][], cx: number, cy: number, d
       }
     }
   }
-  const border = CHAMFER_MAX;
+  const border = CHAMFER_REACH;
   const tx0 = Math.max(0, x0 - border);
   const tx1 = Math.min(MAP_SIZE, (cx + 1) * CHUNK + border);
   const ty0 = Math.max(0, y0 - border);
@@ -400,7 +410,15 @@ export function computeChunkSignature(tiles: Tile[][], cx: number, cy: number, d
       const effElev = (oTile ? oTile.elevation : rt.elevation) & 0xf;
       const wBit = isWaterTile(rt) ? 1 : 0;
       const openW = wBit && rt.structure === 'none' && rt.zone === 'none' && !rt.elevatedDeck ? 1 : 0;
-      const v = (openW << 6) | (effElev << 2) | (isPad << 1) | wBit;
+      // Whether the shore cuts treat this ground as natural (isNaturalTile): a zone, road, deck or tunnel on the land beside a
+      // step removes the cut, so that has to change the neighbour's signature too. Only ground touching water can be part
+      // of a cut, so a road or zone inland (the common edit, on a fast path of its own) leaves the signature alone.
+      const built =
+        (rt.structure !== 'none' || rt.zone !== 'none' || rt.elevatedDeck || rt.isTunnel || rt.tunnelTube || rt.terrain === 'lava' || rt.terrain === 'scorched') &&
+        touchesWater(tiles, xx, yy)
+          ? 1
+          : 0;
+      const v = (built << 7) | (openW << 6) | (effElev << 2) | (isPad << 1) | wBit;
       h = (Math.imul(h, 16777619) ^ ((yy * MAP_SIZE + xx) * 31 + v)) | 0;
     }
   }
@@ -914,6 +932,8 @@ export function collectChunksToEnqueueOnDirty(
         }
       }
     }
+    // An edit on or beside the shore can add or remove a cut up to CHAMFER_REACH tiles away; inland edits keep their radius.
+    if (r < CHAMFER_REACH && touchesWater(state.tiles, tx, ty)) r = CHAMFER_REACH;
     const cx0 = Math.max(0, Math.floor((tx - r) / CHUNK));
     const cx1 = Math.min(CHUNKS_PER_SIDE - 1, Math.floor((tx + r) / CHUNK));
     const cy0 = Math.max(0, Math.floor((ty - r) / CHUNK));

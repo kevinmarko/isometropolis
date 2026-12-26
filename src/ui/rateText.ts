@@ -18,3 +18,14 @@ export function formatPopGrowth(delta: number): string {
   const text = Math.abs(delta) >= 100 || Number.isInteger(delta) ? String(Math.round(delta)) : delta.toFixed(1);
   return ` (${delta > 0 ? '+' : ''}${text}/t)`;
 }
+
+/**
+ * One side of the population chip ("12880", "123k", "1.4M"). A city of a hundred thousand would otherwise push the
+ * chip out of its row; the tooltip on the chip keeps the exact figures.
+ */
+export function formatPopCount(n: number): string {
+  const v = Math.max(0, Math.round(Number.isFinite(n) ? n : 0));
+  if (v < 100_000) return String(v);
+  if (v < 999_500) return `${Math.round(v / 1000)}k`;
+  return `${(v / 1_000_000).toFixed(1)}M`;
+}

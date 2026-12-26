@@ -67,20 +67,20 @@ The identity (dark navy, gold accents, friendly rounded cards) was right and sta
 - The 3D renderer, the minimap, all sim code, all markup, ids, classes and data attributes.
 - Layout and stacking: the top bar stays a fixed 48 px nowrap row with a scrolling chip strip, the dock and rail keep their positions and widths, the dock keeps its tab order.
 - The ticker's scroll animation, event banners and the blueprint panel (another session is editing `blueprintPanel.ts`).
-- The City Hall inner cards (milestone cards, the Population Magnet bars): they use hard-coded blue accents in `style.css`; they sit fine in the new navy and recolouring them means editing a shared file.
+- The City Hall inner cards (supply and event cards) and the age, sculpt and brand-slider controls are now gold (see "Follow-ups" in `hudArt.css`). Kept blue on purpose because they are data: zone and R/C/I colours, the mild-severity edge, progress bars, civ colour, dates and the floating underground and draft bars.
 - Native `title` tooltips: the browser draws them and a capture cannot show them.
 - Contrast of text: already 5.3:1 or better everywhere, so it was not chased. Minimum measured is unchanged.
 
 ## Risks
 
 - **Specificity and order.** The top-bar rules mirror `#app > .top-bar …` (1,2,0) and the two media blocks in `panel.css`; if a later edit moves `hudArt.css` before `panel.css` in the bundle, the top bar will lose. `UX_CSS` (`.ux-card`, `.ux-tour`) is injected at run time, so those two use `body .ux-card` / `body .ux-tour` to win.
-- **Top bar width.** The chips fit from 1920 down to 1440 px with 4 to 8 px to spare; below that the strip scrolls (3 px at 1400, 37 at 1366, 8 at 1280). The Pop chip grows with the city ("880/3044" becomes "12,880/30,440"), so a grown city can still scroll the strip at the narrow end. A new resource chip or top-bar button means re-measuring the 1730, 1640 and 1360 px steps (`topBarLayout.test.ts` covers the existing layout assumptions).
+- **Top bar width.** The chips fit from 1920 down to 1440 px with 4 to 8 px to spare. Below 1400 px the Pop chip drops its growth figure ("(+182/t)", still in the tooltip; "(Full)" stays) and counts from 100,000 read "123k", so a five-digit city ("12880/30440") still fits at 1366 and 1280. Below that the strip scrolls and two gold arrows float over its ends (`topBarOverflow.ts`): the right one appears while chips are out of view and a click brings them in, then the left one takes over (measured at 1024 and 1100 px: Pop fully visible after one click). A new resource chip or top-bar button means re-measuring the 1730, 1640 and 1360 px steps (`topBarLayout.test.ts`, `topBarOverflow.test.ts`).
 - **`:has()`** is used to tint the Fix now / Soon group headings from the row that follows them. Browsers without `:has()` keep the plain heading (no layout loss).
 
 ## Found but not mine
 
-- `src/ui/panel.css:535-545`: the resource chip strip scrolls when the bar is too narrow (at 1024 px the Gold, Lore and Pop chips are off screen) and the only hint is a 10 px edge fade. A small "more" arrow or a priority order for chips would help; that is behaviour.
-- `src/style.css:455, 974, 1138, 1238`: hard-coded sky-blue accents (`#38bdf8`, `rgba(56,189,248,…)`) that no longer match the gold-only rule in dialogs and some cards.
+- Chips at 1024 px: done (arrows, above). A priority order for chips (Pop first) was not tried; it changes the order players know.
+- Inline sky-blue in `modals.ts`, `historyCharts.ts` and a few panels marks data (trade pacts, mass transit, land value); left as is.
 
 ## Tests
 
