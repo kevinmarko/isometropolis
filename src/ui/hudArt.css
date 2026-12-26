@@ -240,6 +240,26 @@
   }
 }
 
+/* Narrow widths: show a subtle thin gold scrollbar and wider edge fade so horizontal scrolling is unmistakable. */
+@media (max-width: 1400px) {
+  #app > .top-bar > .metrics-strip {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(229, 180, 84, 0.45) transparent;
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 18px, #000 calc(100% - 18px), transparent);
+    mask-image: linear-gradient(to right, transparent, #000 18px, #000 calc(100% - 18px), transparent);
+  }
+
+  #app > .top-bar > .metrics-strip::-webkit-scrollbar {
+    display: block;
+    height: 3px;
+  }
+
+  #app > .top-bar > .metrics-strip::-webkit-scrollbar-thumb {
+    background: rgba(229, 180, 84, 0.45);
+    border-radius: 999px;
+  }
+}
+
 /* The tightest bar (1360 px and under) keeps its old chip type and widths: the row is already overfull and the strip
    scrolls. The Faith meter is dropped there (its 480/500 stays), which brings the Pop chip back into view at 1280. */
 @media (max-width: 1360px) {
@@ -356,7 +376,7 @@
 /* Find (a search, not a category) and Pantheon (powers, not builds) get a little air around them. */
 .rail-search-btn {
   margin-bottom: var(--hud-s1);
-  border-color: rgba(158, 219, 240, 0.4);
+  border-color: var(--hud-gold-line, rgba(229, 180, 84, 0.55));
 }
 
 #rail-btn-miracles {
@@ -587,6 +607,7 @@
   line-height: 22px;
   padding-inline: 4px;
   margin-inline: -4px;
+  color: var(--hud-gold-ink, #f6dc9b);
 }
 
 .problem-actions {

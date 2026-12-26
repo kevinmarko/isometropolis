@@ -1707,17 +1707,17 @@ export const RESIDENTIAL_EXPANSION_VARIANTS: readonly ResidentialExpansionEntry[
   // +40 Expansion Wave 2 (reaching 70 Residential)
   ...RESIDENTIAL_EXPANSION_2_VARIANTS,
   // 700-design catalog wave: 35 each of houses, townhouses, villas and apartments
-  ...RES_HOUSES_CATALOG,
-  ...RES_TOWNHOUSES_CATALOG,
-  ...RES_VILLAS_CATALOG,
-  ...RES_APARTMENTS_CATALOG,
+  ...mottled(RES_HOUSES_CATALOG),
+  ...mottled(RES_TOWNHOUSES_CATALOG),
+  ...mottled(RES_VILLAS_CATALOG),
+  ...mottled(RES_APARTMENTS_CATALOG),
   ...mottled(RES_HOUSES2_CATALOG),
   ...mottled(RES_TOWNHOUSES2_CATALOG),
   ...mottled(RES_VILLAS2_CATALOG),
   ...mottled(RES_APARTMENTS2_CATALOG),
   // Pride & 400 buildings wave (docs/features/pride-and-400-buildings.md)
-  ...HOMES2_CATALOG,
-  ...HOMES3_CATALOG,
+  ...mottled(HOMES2_CATALOG),
+  ...mottled(HOMES3_CATALOG),
 ];
 
 const BY_STRUCT = new Map<StructureType, ResidentialExpansionEntry[]>();

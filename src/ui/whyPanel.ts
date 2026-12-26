@@ -150,9 +150,9 @@ export function renderCausalChainHtml(chain: CausalChain): string {
 export const WHY_PANEL_CSS = `
 dialog.why-dialog {
   padding: 0;
-  border: 1px solid var(--border-accent, #c89b3c);
+  border: 1px solid var(--hud-gold-line, rgba(229, 180, 84, 0.55));
   border-radius: 12px;
-  background: var(--bg-panel, #1e2025);
+  background: var(--bg-panel, #131b2d);
   color: var(--text-main, #f4f4f5);
   width: min(560px, calc(100vw - 28px));
   max-height: min(82dvh, 680px);
@@ -185,7 +185,7 @@ dialog.why-dialog::backdrop {
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  border-bottom: 1px solid var(--border-subtle, #3a3d45);
+  border-bottom: 1px solid var(--border-subtle, #2b3858);
   padding-bottom: 10px;
 }
 .why-title-wrap {
@@ -198,7 +198,7 @@ dialog.why-dialog::backdrop {
   font-size: 11px;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--gold, #e5b454);
+  color: var(--hud-gold-ink, #f6dc9b);
   font-weight: 600;
 }
 .why-title-row {
@@ -218,8 +218,8 @@ dialog.why-dialog::backdrop {
   width: 30px;
   height: 30px;
   border-radius: 8px;
-  border: 1px solid var(--border-subtle, #3a3d45);
-  background: var(--bg-elevated, #282b31);
+  border: 1px solid var(--border-subtle, #2b3858);
+  background: var(--bg-elevated, #1c2740);
   color: var(--text-main, #f4f4f5);
   font-size: 18px;
   line-height: 1;
@@ -229,7 +229,7 @@ dialog.why-dialog::backdrop {
   cursor: pointer;
 }
 .why-close:hover {
-  border-color: var(--border-accent, #c89b3c);
+  border-color: var(--hud-gold-line, rgba(229, 180, 84, 0.55));
 }
 .why-status,
 .why-badge {
@@ -264,7 +264,7 @@ dialog.why-dialog::backdrop {
   margin: 0;
   font-size: 13px;
   line-height: 1.45;
-  color: var(--text-muted, #9ca3af);
+  color: var(--text-muted, #a8b3c8);
 }
 .why-chain {
   list-style: none;
@@ -278,14 +278,14 @@ dialog.why-dialog::backdrop {
   text-align: center;
   font-size: 14px;
   line-height: 1;
-  color: var(--gold, #e5b454);
+  color: var(--hud-gold-ink, #f6dc9b);
   user-select: none;
 }
 .why-step {
   padding: 10px 12px;
   border-radius: 10px;
-  border: 1px solid var(--border-subtle, #3a3d45);
-  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border-subtle, #2b3858);
+  background: var(--hud-card, rgba(31, 44, 72, 0.5));
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -318,14 +318,15 @@ dialog.why-dialog::backdrop {
   font-variant-numeric: tabular-nums;
   padding: 1px 7px;
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--border-subtle, #2b3858);
+  background: var(--bg-elevated, #1c2740);
   color: var(--text-main, #f4f4f5);
 }
 .why-step-detail {
   margin: 0;
   font-size: 12px;
   line-height: 1.45;
-  color: var(--text-muted, #9ca3af);
+  color: var(--text-muted, #a8b3c8);
 }
 .why-step-actions {
   display: flex;
@@ -336,26 +337,26 @@ dialog.why-dialog::backdrop {
 .why-btn {
   padding: 4px 10px;
   border-radius: 6px;
-  border: 1px solid var(--border-strong, #555963);
-  background: var(--bg-elevated, #282b31);
+  border: 1px solid var(--border-strong, #44547c);
+  background: var(--bg-elevated, #1c2740);
   color: var(--text-main, #f4f4f5);
   font-size: 11px;
   font-weight: 600;
   cursor: pointer;
 }
 .why-btn:hover {
-  border-color: var(--border-accent, #c89b3c);
+  border-color: var(--hud-gold-line, rgba(229, 180, 84, 0.55));
 }
 .why-btn--fix {
-  background: var(--accent-bg, #8c641d);
-  border-color: var(--border-accent, #c89b3c);
-  color: #ffffff;
+  background: var(--hud-gold-fill, rgba(200, 155, 60, 0.2));
+  border-color: var(--hud-gold-line, rgba(229, 180, 84, 0.55));
+  color: var(--hud-gold-ink, #f6dc9b);
 }
 .why-btn--fix:hover {
   filter: brightness(1.12);
 }
 .why-btn--overlay {
-  color: var(--accent-soft, #9edbf0);
+  color: var(--hud-gold-ink, #f6dc9b);
 }
 `;
 

@@ -11,7 +11,7 @@
  */
 import { MAP_SIZE, type Tile } from '../../types.ts';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
-import { CHUNK, isWaterTile } from '../coords3d.ts';
+import { isWaterTile } from '../coords3d.ts';
 import { isNaturalTile } from '../terrainField.ts';
 
 export interface ShoreChamfer {
@@ -40,17 +40,16 @@ function openWater(t: Tile | undefined): boolean {
 
 /**
  * Tiles the shore runs straight from the corner of water tile (tx, ty), stepping (dx, dy), with land on the (lx, ly) side.
- * Stops at the edge of the corner's chunk, so a chunk's ground depends only on tiles its rebuild signature covers.
+ * Arms cross 16-tile chunk borders (up to `CHAMFER_MAX`); `chunkSignatures.ts` covers `CHAMFER_MAX + 1` tiles around each chunk.
  */
 function armLength(tiles: Tile[][], mesh: TerrainMeshCache, tx: number, ty: number, dx: number, dy: number, lx: number, ly: number): number {
-  const cx = Math.floor(tx / CHUNK), cy = Math.floor(ty / CHUNK);
   let n = 0;
   for (; n <= CHAMFER_MAX; n++) {
     const x = tx + dx * n, y = ty + dy * n;
     const t = tiles[y]?.[x];
     // the next inner corner: the two chamfers share the straight between them
     if (t && !isWaterTile(t)) return Math.floor(n / 2);
-    if (Math.floor(x / CHUNK) !== cx || Math.floor(y / CHUNK) !== cy || !openWater(t)) return n;
+    if (!openWater(t)) return n;
     if (!isNaturalTile(mesh, tiles[y + ly]?.[x + lx])) return n;
   }
   return n;

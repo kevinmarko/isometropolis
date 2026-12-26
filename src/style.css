@@ -451,8 +451,8 @@ input[type='checkbox'][switch]:focus-visible {
 }
 
 .rail-search-btn {
-  border-color: rgba(158, 219, 240, 0.45);
-  background: linear-gradient(180deg, rgba(56, 189, 248, 0.14), var(--bg-elevated));
+  border-color: var(--hud-gold-line, rgba(229, 180, 84, 0.55));
+  background: linear-gradient(180deg, var(--hud-gold-fill, rgba(200, 155, 60, 0.2)), var(--bg-elevated));
 }
 
 .tool-search-input {
@@ -1253,7 +1253,7 @@ input[type='checkbox'][switch]:focus-visible {
   padding: 4px 6px;
   border-radius: 6px;
   background: rgba(20, 30, 50, 0.85);
-  border-left: 3px solid #38bdf8;
+  border-left: 3px solid var(--hud-gold-line, rgba(229, 180, 84, 0.55));
 }
 
 .growth-rec-item[data-priority='critical'] {
@@ -1262,7 +1262,7 @@ input[type='checkbox'][switch]:focus-visible {
 }
 
 .growth-rec-item[data-priority='high'] {
-  border-left-color: #38bdf8;
+  border-left-color: var(--hud-gold-line, rgba(229, 180, 84, 0.55));
 }
 
 .growth-rec-item[data-priority='opportunity'] {
@@ -3503,9 +3503,9 @@ dialog[popover='manual'].underground-bar:is(:popover-open, .\:popover-open) {
 }
 
 .ug-tool-btn[aria-pressed='true'] {
-  background: rgba(14, 165, 233, 0.28);
-  border-color: #38bdf8;
-  color: #e0f2fe;
+  background: var(--hud-gold-fill, rgba(200, 155, 60, 0.2));
+  border-color: var(--hud-gold-line, rgba(229, 180, 84, 0.55));
+  color: var(--hud-gold-ink, #f6dc9b);
 }
 
 .ug-erase-btn {
@@ -4057,7 +4057,7 @@ body:has(#underground-bar:is(:popover-open, .\:popover-open)) .milestone-banner 
   padding: 8px 12px;
   border-radius: 10px;
   background: rgba(11, 18, 30, 0.94);
-  border: 1px solid rgba(56, 189, 248, 0.45);
+  border: 1px solid var(--hud-gold-line, rgba(229, 180, 84, 0.55));
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
   backdrop-filter: blur(8px);
   pointer-events: auto;
@@ -4079,9 +4079,9 @@ body:has(#underground-bar:is(:popover-open, .\:popover-open)) .milestone-banner 
   gap: 3px;
 }
 .lb-mode-btn[aria-pressed="true"] {
-  background: rgba(56, 189, 248, 0.28);
-  border-color: #38bdf8;
-  color: #f8fafc;
+  background: var(--hud-gold-fill, rgba(200, 155, 60, 0.2));
+  border-color: var(--hud-gold-line, rgba(229, 180, 84, 0.55));
+  color: var(--hud-gold-ink, #f6dc9b);
 }
 .lb-name-input {
   width: 155px;
@@ -4107,7 +4107,7 @@ body:has(#underground-bar:is(:popover-open, .\:popover-open)) .milestone-banner 
 }
 .lb-swatch[aria-pressed="true"] {
   border-color: #f8fafc;
-  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.75);
+  box-shadow: 0 0 0 2px var(--hud-gold-line, rgba(229, 180, 84, 0.55));
   transform: scale(1.12);
 }
 .lb-save-btn:not(:disabled) {
@@ -5965,15 +5965,17 @@ body:has(#underground-bar:is(:popover-open, .\:popover-open)) .draft-plan-bar {
 
 .megaproject-pill {
   pointer-events: auto;
-  border-color: rgba(56, 189, 248, 0.7);
-  background: rgba(12, 27, 46, 0.9);
-  color: #bae6fd;
+  border-color: var(--hud-gold-line, rgba(229, 180, 84, 0.55));
+  background: var(--bg-panel, #131b2d);
+  color: var(--hud-gold-ink, #f6dc9b);
   cursor: pointer;
 }
 
 .megaproject-pill:hover {
-  border-color: #38bdf8;
-  background: rgba(14, 52, 86, 0.94);
+  border-color: var(--gold, #e5b454);
+  background:
+    linear-gradient(var(--hud-gold-fill, rgba(200, 155, 60, 0.2)), var(--hud-gold-fill, rgba(200, 155, 60, 0.2))),
+    var(--bg-panel, #131b2d);
 }
 
 .mp-bar-row {
@@ -6265,9 +6267,9 @@ body.photo-filter-blueprint #city-canvas {
 }
 
 .city-hall-tab[aria-selected='true'] {
-  background: rgba(56, 189, 248, 0.2);
-  border-color: #38bdf8;
-  color: #f8fafc;
+  background: var(--hud-gold-fill, rgba(200, 155, 60, 0.2));
+  border-color: var(--hud-gold-line, rgba(229, 180, 84, 0.55));
+  color: var(--hud-gold-ink, #f6dc9b);
 }
 
 .city-tab-hidden {
@@ -6291,8 +6293,8 @@ body.photo-filter-blueprint #city-canvas {
   font-weight: 700;
   padding: 2px 7px;
   border-radius: 999px;
-  background: rgba(56, 189, 248, 0.16);
-  color: #7dd3fc;
+  background: var(--hud-gold-fill, rgba(200, 155, 60, 0.2));
+  color: var(--hud-gold-ink, #f6dc9b);
 }
 
 .pulse-term-badge.status-mandate {
@@ -6329,7 +6331,7 @@ body.photo-filter-blueprint #city-canvas {
 }
 
 .pulse-post-card:hover {
-  border-color: #38bdf8;
+  border-color: var(--hud-gold-line, rgba(229, 180, 84, 0.55));
   background: rgba(30, 41, 59, 0.78);
 }
 
@@ -6353,7 +6355,7 @@ body.photo-filter-blueprint #city-canvas {
 }
 
 .pulse-tag {
-  color: #38bdf8;
+  color: var(--hud-gold-ink, #f6dc9b);
   font-weight: 600;
 }
 
@@ -6371,7 +6373,7 @@ body.photo-filter-blueprint #city-canvas {
   align-self: flex-start;
   font-size: 10.5px;
   font-weight: 600;
-  color: #7dd3fc;
+  color: var(--hud-gold-ink, #f6dc9b);
 }
 
 .timelapse-stage {

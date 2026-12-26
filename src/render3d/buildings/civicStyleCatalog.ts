@@ -1266,6 +1266,84 @@ function buildHospitalBrickInfirmary(lot: Lot): void {
 // FIRE STATIONS (5 architectural styles)
 // ============================================================================
 
+/**
+ * Raised coping cap strips sitting cleanly atop a parapet wall (inset from outer & inner parapet skins
+ * and split at corners so no two faces are ever coplanar or overlapping).
+ */
+function parapetCopingStrips(
+  c: CCtx,
+  u0: number,
+  v0: number,
+  u1: number,
+  v1: number,
+  baseY: number,
+  parapetTh: number,
+  h: number,
+  col: RGB
+): void {
+  const { f, s } = c;
+  const inset = 0.002;
+  const capW = parapetTh - inset * 2;
+  if (capW <= 0.004 || u1 - u0 <= parapetTh * 3 || v1 - v0 <= parapetTh * 3) return;
+  const cu = (u0 + u1) * 0.5;
+  const cv = (v0 + v1) * 0.5;
+  const nsLen = u1 - u0 - inset * 2;
+  f.box(s, cu, baseY, v0 + parapetTh * 0.5, nsLen, h, capW, col);
+  f.box(s, cu, baseY, v1 - parapetTh * 0.5, nsLen, h, capW, col);
+  const ewLen = v1 - v0 - parapetTh * 2 - 0.002;
+  if (ewLen > 0.01) {
+    f.box(s, u0 + parapetTh * 0.5, baseY, cv, capW, h, ewLen, col);
+    f.box(s, u1 - parapetTh * 0.5, baseY, cv, capW, h, ewLen, col);
+  }
+}
+
+/** Non-emissive matte rooftop skylight / hose-drying monitor seated on a concrete curb. */
+function roofMonitorHatch(
+  c: CCtx,
+  u: number,
+  v: number,
+  baseY: number,
+  su: number,
+  sv: number,
+  h: number,
+  curbCol: RGB,
+  frameCol: RGB,
+  glassCol: RGB
+): void {
+  const { f, s, m } = c;
+  const curbH = 0.008;
+  f.box(s, u, baseY, v, su, curbH, sv, curbCol);
+  const bodyU = Math.max(0.02, su - 0.014);
+  const bodyV = Math.max(0.02, sv - 0.014);
+  f.box(m, u, baseY + curbH, v, bodyU, h, bodyV, frameCol);
+  f.box(s, u, baseY + curbH + h, v, Math.max(0.012, bodyU - 0.01), 0.005, Math.max(0.012, bodyV - 0.01), glassCol);
+  detail(f, () => {
+    const ribs = Math.max(2, Math.round(bodyU / 0.055));
+    for (let i = 1; i < ribs; i++) {
+      const ru = u - bodyU * 0.5 + (bodyU * i) / ribs;
+      f.box(m, ru, baseY + curbH + h + 0.005, v, 0.004, 0.004, Math.max(0.016, bodyV - 0.006), frameCol);
+    }
+  });
+}
+
+/** Roof HVAC unit seated cleanly on a concrete curb (non-emissive matte metal/concrete). */
+function roofHvacCurbed(c: CCtx, u: number, v: number, baseY: number, su: number, sv: number, h: number, curbCol: RGB): void {
+  const curbH = 0.007;
+  c.f.box(c.s, u, baseY, v, su + 0.014, curbH, sv + 0.014, curbCol);
+  hvac(c.f, u, v, baseY + curbH, su, sv, h);
+}
+
+/** Slim non-emissive rooftop radio antenna mast with dual crossbars (near-only detail). */
+function roofRadioMast(c: CCtx, u: number, v: number, baseY: number, h = 0.085, col: RGB = P.steel): void {
+  detail(c.f, () => {
+    const { f, m, s } = c;
+    f.box(s, u, baseY, v, 0.022, 0.008, 0.022, c.wc(DARK_IRON));
+    f.cyl(m, u, baseY + 0.008, v, 0.0035, h, col, 5, 0.0015);
+    f.box(m, u, baseY + 0.008 + h * 0.62, v, 0.028, 0.003, 0.003, col);
+    f.box(m, u, baseY + 0.008 + h * 0.8, v, 0.018, 0.003, 0.003, col);
+  });
+}
+
 /** 11. Romanesque Brick Engine House: rust brick, arched stone engine portals, crenelated hose tower & brass crest. */
 function buildFireRomanesque(lot: Lot): void {
   const c = mkC(lot, 149);
@@ -1324,6 +1402,22 @@ function buildFireRomanesque(lot: Lot): void {
   ]) {
     f.box(s, mu, tTop + 0.018, mv, 0.024, 0.024, 0.024, stone);
   }
+  // Sandstone parapet coping rails strictly between the 4 corner merlons + hose-drying hatch & radio mast
+  const railU = u1 - tU0 - 0.056;
+  const railV = tV1 - v0 - 0.056;
+  if (railU > 0.02) {
+    f.box(s, tCU, tTop + 0.018, v0 + 0.012, railU, 0.01, 0.012, stone);
+    f.box(s, tCU, tTop + 0.018, tV1 - 0.012, railU, 0.01, 0.012, stone);
+  }
+  if (railV > 0.02) {
+    f.box(s, tU0 + 0.012, tTop + 0.018, tCV, 0.012, 0.01, railV, stone);
+    f.box(s, u1 - 0.012, tTop + 0.018, tCV, 0.012, 0.01, railV, stone);
+  }
+  roofMonitorHatch(c, tCU, v0 + 0.095, tTop + 0.018, 0.078, 0.078, 0.018, stone, wc(DARK_IRON), wc(SLATE_LIFT));
+  if (tV1 - v0 > 0.85) {
+    roofHvacCurbed(c, tCU, v0 + (tV1 - v0) * 0.3, tTop + 0.018, 0.056, 0.052, 0.022, wc(P.concrete[1]));
+  }
+  roofRadioMast(c, tCU, tV1 - 0.085, tTop + 0.018, 0.078);
   if (on) beacon(f, tCU, tCV, tTop + 0.02, 0.048);
   else f.cyl(m, tCU, tTop + 0.02, tCV, 0.005, 0.048, P.steelDark, 5);
 
@@ -1359,6 +1453,7 @@ function buildFireArtDeco(lot: Lot): void {
     entrance: false,
   }, seed);
   recessedRoofMembrane(c, u0, v0, u1, v1, topY, 0.018, 0.018, terra, rgb('#b5654c'));
+  parapetCopingStrips(c, u0, v0, u1, v1, topY + 0.018, 0.018, 0.007, bronze);
   // Bold crimson Art Deco frieze band wrapping upper fire hall (clears windowedBlock top cornice)
   ringBand(f, u0, v0, u1, v1, topY - 0.038, 0.018, 0.014, red);
   // Stepped central hose & watch pylon rising cleanly above recessed membrane
@@ -1377,6 +1472,21 @@ function buildFireArtDeco(lot: Lot): void {
   f.rbox(s, -pW * 0.34, v0 + 0.04, pW * 0.34, v0 + Math.min(0.18, (v1 - v0) * 0.44), pTop + 0.004, 0.055, red);
   if (on) beacon(f, 0, v0 + 0.09, pTop + 0.059, 0.045);
   else f.cyl(m, 0, pTop + 0.059, v0 + 0.09, 0.005, 0.045, P.steelDark, 5);
+  // Articulated flat-roof details: centered monitor hatch, rear-left access penthouse, curbed HVAC & radio mast
+  const hallSpanU = u1 - u0;
+  const hallSpanV = v1 - v0;
+  roofMonitorHatch(c, 0, (pV1 + v1) * 0.5, topY + 0.006, Math.min(0.22, hallSpanU * 0.28), 0.11, 0.022, wc(P.concrete[1]), bronze, wc(SLATE_LIFT));
+  roofPenthouse(c, u0 + hallSpanU * 0.22, v0 + hallSpanV * 0.22, topY + 0.006, 0.1, 0.088, 0.044, terra, bronze);
+  if (hallSpanU > 0.5) {
+    const midV = (v0 + v1) * 0.5;
+    roofHvacCurbed(c, u0 + 0.09, midV, topY + 0.006, 0.05, 0.042, 0.026, wc(P.concrete[1]));
+    roofHvacCurbed(c, u1 - 0.09, midV, topY + 0.006, 0.05, 0.042, 0.026, wc(P.concrete[1]));
+  }
+  if (hallSpanU > 1.2) {
+    roofHvacCurbed(c, u0 + hallSpanU * 0.24, v1 - hallSpanV * 0.22, topY + 0.006, 0.068, 0.056, 0.03, wc(P.concrete[1]));
+    roofHvacCurbed(c, u1 - hallSpanU * 0.24, v1 - hallSpanV * 0.22, topY + 0.006, 0.068, 0.056, 0.03, wc(P.concrete[1]));
+  }
+  roofRadioMast(c, u1 - 0.14, v0 + 0.14, topY + 0.006, 0.09);
 
   const bays = [u0 + (u1 - u0) * 0.28, u0 + (u1 - u0) * 0.72];
   const bayHW = Math.min(0.11, (u1 - u0) * 0.18);
@@ -1385,15 +1495,11 @@ function buildFireArtDeco(lot: Lot): void {
     f.rbox(s, gu - bayHW, v1 + 0.012, gu + bayHW, v1 + 0.017, 0.008, 0.14, red);
   }
   detail(f, () => {
-    // Fluted bronze Art Deco piers & center brass medallion + rooftop HVAC exhaust
+    // Fluted bronze Art Deco piers & center brass medallion
     for (const pu of [u0 + 0.016, 0, u1 - 0.016]) {
       f.box(s, pu, 0.165, v1 + 0.006, 0.014, topY - 0.21, 0.01, bronze);
     }
     f.box(m, 0, 0.172, v1 + 0.014, 0.028, 0.028, 0.008, P.gold);
-    if (u1 - u0 > 0.5) {
-      hvac(f, u0 + 0.09, (v0 + v1) * 0.5, topY + 0.006, 0.05, 0.042, 0.026);
-      hvac(f, u1 - 0.09, (v0 + v1) * 0.5, topY + 0.006, 0.05, 0.042, 0.026);
-    }
   });
   fireStationYard(c, bays, bayHW, v1);
   if (!boarded) {
@@ -1429,6 +1535,7 @@ function buildFireMidCentury(lot: Lot): void {
     office: true,
   }, seed);
   recessedRoofMembrane(c, u0, v0, hallU1, v1, hTop, 0.016, 0.016, white, rgb('#9c7a66'));
+  parapetCopingStrips(c, u0, v0, hallU1, v1, hTop + 0.016, 0.016, 0.007, red);
   // Wide cantilevered white fascia eyebrow above apparatus bays
   f.rbox(s, u0 - 0.008, v1 + 0.002, hallU1 + 0.008, v1 + 0.058, 0.158, 0.022, white, { top: red });
   const bays = [u0 + (hallU1 - u0) * 0.28, u0 + (hallU1 - u0) * 0.72];
@@ -1436,6 +1543,17 @@ function buildFireMidCentury(lot: Lot): void {
   for (const gu of bays) {
     f.rbox(s, gu - bayHW - 0.008, v1 + 0.002, gu + bayHW + 0.008, v1 + 0.011, 0.008, 0.15, steel);
     f.rbox(s, gu - bayHW, v1 + 0.011, gu + bayHW, v1 + 0.016, 0.008, 0.142, red);
+  }
+  // Articulated flat hall roof: curbed HVAC, access penthouse & hose-drying skylight monitor
+  const hallSpanU = hallU1 - u0;
+  const hallSpanV = v1 - v0;
+  const hallMidU = (u0 + hallU1) * 0.5;
+  const hallMidV = (v0 + v1) * 0.5;
+  roofHvacCurbed(c, hallMidU, hallMidV, hTop + 0.006, 0.068, 0.052, 0.03, wc(P.concrete[1]));
+  roofPenthouse(c, u0 + hallSpanU * 0.27, v0 + hallSpanV * 0.24, hTop + 0.006, 0.11, 0.092, 0.044, white, red);
+  roofMonitorHatch(c, hallMidU, v1 - hallSpanV * 0.24, hTop + 0.006, Math.min(0.24, hallSpanU * 0.42), 0.105, 0.02, wc(P.concrete[1]), steel, wc(SLATE_LIFT));
+  if (hallSpanU > 0.9) {
+    roofHvacCurbed(c, hallU1 - hallSpanU * 0.25, v0 + hallSpanV * 0.24, hTop + 0.006, 0.068, 0.052, 0.028, wc(P.concrete[1]));
   }
   // Glazed 2-story watch office on +u with aluminum horizontal mullions
   const wU0 = hallU1 + 0.008;
@@ -1445,10 +1563,19 @@ function buildFireMidCentury(lot: Lot): void {
   f.rbox(s, wU0 - 0.004, v0 - 0.004, u1 + 0.004, v1 + 0.004, hTop, 0.018, white);
   detail(f, () => {
     ringBand(f, wU0 + 0.002, v0 + 0.002, u1 - 0.002, v1 - 0.002, 0.068 + FLOOR_H * 0.72, 0.012, 0.004, P.steel);
-    hvac(f, (u0 + hallU1) * 0.5, (v0 + v1) * 0.5, hTop + 0.006, 0.068, 0.052, 0.03);
   });
   // Slim steel-framed hose tower rising behind watch room with catwalk bands
   const twU = (wU0 + u1) * 0.5, twV = v0 + 0.08;
+  // Articulated watch-room flat roof clear of the rear steel hose tower
+  const wMemV0 = v0 + 0.175;
+  if (v1 - 0.018 > wMemV0 + 0.08 && u1 - wU0 > 0.1) {
+    f.flat(s, wU0 + 0.018, wMemV0, u1 - 0.018, v1 - 0.018, hTop + 0.021, wc(MEMBRANE_DARK));
+    f.box(s, wU0 + 0.008, hTop + 0.018, (v0 + 0.008 + v1 - 0.016) * 0.5, 0.01, 0.009, v1 - v0 - 0.024, steel);
+    f.box(s, u1 - 0.008, hTop + 0.018, (v0 + 0.008 + v1 - 0.016) * 0.5, 0.01, 0.009, v1 - v0 - 0.024, steel);
+    f.box(s, twU, hTop + 0.018, v1 - 0.008, u1 - wU0 - 0.032, 0.009, 0.01, steel);
+    roofMonitorHatch(c, twU, (wMemV0 + v1 - 0.018) * 0.5, hTop + 0.021, 0.068, 0.068, 0.016, wc(P.concrete[1]), steel, wc(SLATE_LIFT));
+    roofRadioMast(c, twU, v1 - 0.075, hTop + 0.021, 0.08);
+  }
   f.box(s, twU, hTop + 0.018, twV, 0.11, 0.24, 0.11, red);
   detail(f, () => {
     f.box(m, twU, hTop + 0.11, twV, 0.122, 0.008, 0.122, P.steel);
@@ -1556,6 +1683,7 @@ function buildFireContemporary(lot: Lot): void {
     office: true,
   }, seed);
   recessedRoofMembrane(c, u0, v0, hallU1, v1, topY, 0.018, 0.016, cedar, rgb('#6f8f56'));
+  parapetCopingStrips(c, u0, v0, hallU1, v1, topY + 0.018, 0.016, 0.007, iron);
   // Bold red cantilevered steel rain canopy over glazed sectional apparatus doors
   f.rbox(s, u0 - 0.006, v1 + 0.002, hallU1 + 0.006, v1 + 0.062, 0.154, 0.018, red);
   const bays = [u0 + (hallU1 - u0) * 0.28, u0 + (hallU1 - u0) * 0.72];
@@ -1571,7 +1699,7 @@ function buildFireContemporary(lot: Lot): void {
       }
     });
   }
-  // Articulated 5th-facade rooftop photovoltaic solar panels with silver frames & HVAC
+  // Articulated 5th-facade rooftop photovoltaic solar panels with silver frames & non-emissive plant/hatch
   detail(f, () => {
     for (let i = 0; i < 2; i++) {
       const su = u0 + 0.1 + i * (hallU1 - u0 - 0.2);
@@ -1579,6 +1707,14 @@ function buildFireContemporary(lot: Lot): void {
       f.box(g, su, topY + 0.014, (v0 + v1) * 0.5, 0.12, 0.006, 0.14, wc(SOLAR_BLUE));
     }
   });
+  const hallSpanU = hallU1 - u0;
+  const hallSpanV = v1 - v0;
+  const hallMidU = (u0 + hallU1) * 0.5;
+  const hallMidV = (v0 + v1) * 0.5;
+  roofPenthouse(c, hallMidU, v1 - hallSpanV * 0.21, topY + 0.006, 0.13, 0.095, 0.044, zinc, iron);
+  roofHvacCurbed(c, hallMidU, v0 + hallSpanV * 0.21, topY + 0.006, 0.068, 0.056, 0.028, wc(P.concrete[1]));
+  roofMonitorHatch(c, hallMidU, hallMidV, topY + 0.006, Math.max(0.08, Math.min(0.16, hallSpanU - 0.5)), 0.1, 0.018, wc(P.concrete[1]), iron, wc(SLATE_LIFT));
+  roofRadioMast(c, hallU1 - 0.075, v0 + 0.075, topY + 0.006, 0.088);
   // Sleek metal & red-striped drill tower with exterior training landings
   const tU0 = hallU1 + 0.01, tV1 = v0 + (v1 - v0) * 0.74;
   const tH = FLOOR_H * 3.8;
@@ -1589,6 +1725,8 @@ function buildFireContemporary(lot: Lot): void {
       f.rbox(m, tU0 - 0.006, tV1, u1 + 0.006, tV1 + 0.016, 0.008 + tH * frac, 0.007, P.steel);
     }
   });
+  parapetCopingStrips(c, tU0 + 0.002, v0 + 0.002, u1 - 0.002, tV1 - 0.002, 0.008 + tH, 0.012, 0.007, iron);
+  roofMonitorHatch(c, (tU0 + u1) * 0.5, v0 + 0.075, 0.008 + tH, 0.062, 0.062, 0.016, wc(P.concrete[1]), iron, wc(SLATE_LIFT));
   if (on) beacon(f, (tU0 + u1) * 0.5, (v0 + tV1) * 0.5, 0.008 + tH, 0.045);
   else f.cyl(m, (tU0 + u1) * 0.5, 0.008 + tH, (v0 + tV1) * 0.5, 0.004, 0.045, iron, 4);
 
@@ -2817,15 +2955,15 @@ export const CIVIC_STYLE_VARIANTS: readonly CivicStyleEntry[] = [
   { id: 'train_contemporary_hub', label: 'Contemporary Glass-Canopy Hub', style: 'Contemporary Transit', fn: buildTrainContemporaryHub, structure: 'train_station', minEra: 4 },
   { id: 'train_midcentury_folded', label: 'Mid-Century Folded-Plate Terminal', style: 'Mid-Century Modern', fn: buildTrainMidCenturyFolded, structure: 'train_station', minEra: 3 },
   // 700-design catalog wave: civic services and culture/transit catalogs of 35
-  ...CIVIC_SERVICES_CATALOG,
-  ...CIVIC_CULTURE_TRANSIT_CATALOG,
+  ...mottled(CIVIC_SERVICES_CATALOG),
+  ...mottled(CIVIC_CULTURE_TRANSIT_CATALOG),
   ...mottled(CIVIC_SERVICES2_CATALOG),
   ...mottled(CIVIC_CULTURE_TRANSIT2_CATALOG),
   // Pride & 400 buildings wave (docs/features/pride-and-400-buildings.md)
-  ...CIVIC_LEARNING2_CATALOG,
-  ...CIVIC_TOWN2_CATALOG,
-  ...NIGHT_VENUES2_CATALOG,
-  ...PRIDE_VENUES_CATALOG,
+  ...mottled(CIVIC_LEARNING2_CATALOG),
+  ...mottled(CIVIC_TOWN2_CATALOG),
+  ...mottled(NIGHT_VENUES2_CATALOG),
+  ...mottled(PRIDE_VENUES_CATALOG),
 ];
 
 export const CIVIC_STYLE_TYPES = new Set<StructureType>([

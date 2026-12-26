@@ -285,7 +285,7 @@
 .problem-why > summary {
   display: inline-block;
   cursor: pointer;
-  color: var(--pn-info-text);
+  color: var(--hud-gold-ink, #f6dc9b);
   font-weight: 600;
   min-block-size: 20px;
 }
@@ -546,6 +546,25 @@
 
 #app > .top-bar > .metrics-strip::-webkit-scrollbar {
   display: none;
+}
+
+@media (max-width: 1400px) {
+  #app > .top-bar > .metrics-strip {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(229, 180, 84, 0.45) transparent;
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 18px, #000 calc(100% - 18px), transparent);
+    mask-image: linear-gradient(to right, transparent, #000 18px, #000 calc(100% - 18px), transparent);
+  }
+
+  #app > .top-bar > .metrics-strip::-webkit-scrollbar {
+    display: block;
+    height: 3px;
+  }
+
+  #app > .top-bar > .metrics-strip::-webkit-scrollbar-thumb {
+    background: rgba(229, 180, 84, 0.45);
+    border-radius: 999px;
+  }
 }
 
 #app > .top-bar .metrics-strip > .metric-chip {

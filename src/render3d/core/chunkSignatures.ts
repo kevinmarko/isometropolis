@@ -17,6 +17,7 @@ import { EL_RAIL_PROFILE_RADIUS } from '../roads/elRailProfile.ts';
 import { BUOY_LANE_REACH, PORT_STRUCTURES } from '../roads/infraLighting.ts';
 import { OVERPASS_INFLUENCE_RADIUS } from '../roads/overpassGeometry.ts';
 import { SHORE_HALO, beachRampCorners, isThinBeachEdge, waterBitsHash } from '../terrainField.ts';
+import { CHAMFER_MAX } from '../water/shoreLine.ts';
 import { REFLECT_RADIUS, tileReflectSpec } from '../water/shoreReflect.ts';
 
 const STR_SIG_MAP = new Map<string, number>();
@@ -380,10 +381,11 @@ export function computeChunkSignature(tiles: Tile[][], cx: number, cy: number, d
       }
     }
   }
-  const tx0 = Math.max(0, x0 - 3);
-  const tx1 = Math.min(MAP_SIZE, (cx + 1) * CHUNK + 3);
-  const ty0 = Math.max(0, y0 - 3);
-  const ty1 = Math.min(MAP_SIZE, (cy + 1) * CHUNK + 3);
+  const border = CHAMFER_MAX;
+  const tx0 = Math.max(0, x0 - border);
+  const tx1 = Math.min(MAP_SIZE, (cx + 1) * CHUNK + border);
+  const ty0 = Math.max(0, y0 - border);
+  const ty1 = Math.min(MAP_SIZE, (cy + 1) * CHUNK + border);
   for (let yy = ty0; yy < ty1; yy++) {
     const row = tiles[yy];
     const inY = yy >= ys && yy < ye;
@@ -397,7 +399,8 @@ export function computeChunkSignature(tiles: Tile[][], cx: number, cy: number, d
       const oTile = isPad && rt.multiTileOrigin ? tiles[rt.multiTileOrigin.y]?.[rt.multiTileOrigin.x] : undefined;
       const effElev = (oTile ? oTile.elevation : rt.elevation) & 0xf;
       const wBit = isWaterTile(rt) ? 1 : 0;
-      const v = (effElev << 2) | (isPad << 1) | wBit;
+      const openW = wBit && rt.structure === 'none' && rt.zone === 'none' && !rt.elevatedDeck ? 1 : 0;
+      const v = (openW << 6) | (effElev << 2) | (isPad << 1) | wBit;
       h = (Math.imul(h, 16777619) ^ ((yy * MAP_SIZE + xx) * 31 + v)) | 0;
     }
   }
