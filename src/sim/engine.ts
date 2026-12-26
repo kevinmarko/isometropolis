@@ -962,6 +962,12 @@ export class WorldState implements WorldContext {
    * belongs to begins. Never saved: `serialize` flushes it first, so a save cannot lose an award.
    */
   private deferredResults: Array<{ delay: number; run: () => void }> = [];
+  /**
+   * A second lane for results that must neither wait for the ones queued before them nor hold back the ones queued after
+   * (a shooter's XP: it arrives when its own shot lands, and a slow shell's must not delay an arrow's kill bounty).
+   * Same clock, same flush on save, same reset on load as `deferredResults`.
+   */
+  private deferredIndependent: Array<{ delay: number; run: () => void }> = [];
   private randFn: () => number;
   /** The seed the world was created with. Feeds the visual-only snowy/mild winter pick (sim/seasons.ts). */
   public worldSeed = 2026;
@@ -2262,12 +2268,12 @@ export class WorldState implements WorldContext {
    * should only apply once the shot lands (a city taken by a shell). `delaySec` of 0 or less runs it at once. A save runs
    * whatever is still waiting first (`flushDeferredResults`), so nothing is ever lost.
    */
-  public runLater(delaySec: number, run: () => void): void {
+  public runLater(delaySec: number, run: () => void, opts?: { independent?: boolean }): void {
     if (!(delaySec > 0)) {
       run();
       return;
     }
-    this.deferredResults.push({ delay: delaySec, run });
+    (opts?.independent ? this.deferredIndependent : this.deferredResults).push({ delay: delaySec, run });
   }
 
   /** Like `addFaith`, paid `delaySec` seconds from now (a capture's reward arrives when the shell lands). 0 or less pays at once. */
@@ -2282,16 +2288,29 @@ export class WorldState implements WorldContext {
   /** Counts the waiting results down by `dt` seconds and delivers the ones that are due, oldest first. */
   public stepDeferredResults(dt: number): void {
     const q = this.deferredResults;
-    if (q.length === 0) return;
+    const free = this.deferredIndependent;
+    if (q.length === 0 && free.length === 0) return;
     for (const e of q) e.delay -= dt;
     // Due results go out in the order they were queued, even if a later one has a shorter wait left.
     while (q.length > 0 && q[0].delay <= 0) q.shift()!.run();
+    // Independent results go out the step they are due, whatever is queued around them (oldest first).
+    if (free.length > 0) {
+      for (const e of free) e.delay -= dt;
+      const due = free.filter((e) => e.delay <= 0);
+      if (due.length > 0) {
+        this.deferredIndependent = free.filter((e) => e.delay > 0);
+        for (const e of due) e.run();
+      }
+    }
   }
 
   /** Delivers every waiting result now. A save does this first, so the faith a capture has earned is never lost. */
   public flushDeferredResults(): void {
     const q = this.deferredResults;
     while (q.length > 0) q.shift()!.run();
+    const free = this.deferredIndependent;
+    this.deferredIndependent = [];
+    for (const e of free) e.run();
   }
 
   public syncMaxFaith(): number {
@@ -9089,6 +9108,7 @@ export class WorldState implements WorldContext {
       (preset, seed) => new WorldState(preset, seed, true),
       (world) => {
         world.deferredResults = [];
+        world.deferredIndependent = [];
       }
     );
   }

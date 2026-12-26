@@ -4097,8 +4097,12 @@ export interface WorldContext {
     focusTile?: Coord
   ): void;
   addFaith(amount: number): void;
-  /** Runs `run` `delaySec` seconds from now (a result the sim should apply when the shot that earned it lands). */
-  runLater?(delaySec: number, run: () => void): void;
+  /**
+   * Runs `run` `delaySec` seconds from now (a result the sim should apply when the shot that earned it lands). Results
+   * arrive in the order they were queued; `independent` ones (a shooter's XP) do not wait for, and do not hold back, the
+   * others: they arrive the step their own shot lands.
+   */
+  runLater?(delaySec: number, run: () => void, opts?: { independent?: boolean }): void;
   /** Like `addFaith`, paid `delaySec` seconds from now (a capture's reward arrives when the shell lands). */
   addFaithLater?(delaySec: number, amount: number): void;
   spendFaith(amount: number): boolean;
