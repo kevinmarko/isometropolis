@@ -133,7 +133,7 @@ describe('quality tiers and post-processing', () => {
   it('low builds no composer, bloom, AO or shadows; medium adds bloom; high adds AO', () => {
     const t = makeTiers();
     t.setQuality('high');
-    expect(t.composer!.passes).toHaveLength(5);
+    expect(t.composer!.passes).toHaveLength(6); // scene, gtao, edge, bloom, output, grade
     expect(t.gtao).not.toBeNull();
     expectRoundBloom(t);
 
@@ -145,7 +145,7 @@ describe('quality tiers and post-processing', () => {
     expect(t.renderer.shadowMap.enabled).toBe(false);
 
     t.setQuality('medium');
-    expect(t.composer!.passes).toHaveLength(4);
+    expect(t.composer!.passes).toHaveLength(5); // scene, edge, bloom, output, grade
     expect(t.gtao).toBeNull();
     expect(t.renderer.shadowMap.enabled).toBe(true);
     expectRoundBloom(t);

@@ -130,6 +130,11 @@ function rec() {
   const log: string[] = [];
   let target: THREE.WebGLRenderTarget | null = null;
   const r = {
+    autoClear: true,
+    getClearColor: (c: THREE.Color) => c,
+    getClearAlpha: () => 1,
+    setClearColor: () => undefined,
+    setClearAlpha: () => undefined,
     setRenderTarget: (t: THREE.WebGLRenderTarget | null) => {
       target = t;
       log.push('target');
@@ -170,6 +175,39 @@ describe('EdgeAccentPass.render', () => {
       expect(pass.needsSwap).toBe(false);
       pass.dispose();
     }
+  });
+
+  it('with no depthSource, reads readBuffer.depthTexture and swaps when read and write depths differ', () => {
+    const pass = new EdgeAccentPass();
+    const read = depthTarget();
+    const write = depthTarget();
+    expect(read.depthTexture).not.toBe(write.depthTexture);
+    const g = rec();
+    pass.render(g.r, write, read);
+    expect(g.log).toEqual(['target', 'quad']);
+    expect(g.target()).toBe(write);
+    expect(pass.needsSwap).toBe(true);
+    expect(pass.material.uniforms.tDepth.value).toBe(read.depthTexture);
+    expect(pass.material.uniforms.tDiffuse.value).toBe(read.texture);
+    pass.dispose();
+  });
+
+  it('refuses to render when readBuffer and writeBuffer share a depthTexture or when an explicit () => null depthSource is supplied', () => {
+    const read = depthTarget();
+    const sameDepthWrite = new THREE.WebGLRenderTarget(8, 8, { depthTexture: read.depthTexture });
+    const noSourcePass = new EdgeAccentPass();
+    const g1 = rec();
+    noSourcePass.render(g1.r, sameDepthWrite, read);
+    expect(g1.log).toEqual([]);
+    expect(noSourcePass.needsSwap).toBe(false);
+    noSourcePass.dispose();
+
+    const nullSourcePass = new EdgeAccentPass(() => null);
+    const g2 = rec();
+    nullSourcePass.render(g2.r, depthTarget(), read);
+    expect(g2.log).toEqual([]);
+    expect(nullSourcePass.needsSwap).toBe(false);
+    nullSourcePass.dispose();
   });
 
   it('is disabled until update() gives it a strength, and update() sets span and texel', () => {
@@ -243,25 +281,61 @@ describe('setupComposer: edge accent pass', () => {
     expect(p.edgeAccent!.material.uniforms.tDepth.value).toBe(msaa.target.depthTexture);
   });
 
-  it('not built on medium, low, or the SMAA fallback of high (no feedback-free scene depth there)', () => {
-    const cases: Array<[Quality3D, number]> = [['medium', 8], ['low', 8], ['high', 2]];
-    for (const [q, max] of cases) {
+  it('high SMAA fallback and medium SMAA: built with ping-pong depth targets and reads readBuffer.depthTexture', () => {
+    const cases: Array<[Quality3D, number, boolean]> = [['medium', 8, false], ['high', 2, true]];
+    for (const [q, max, expectGtao] of cases) {
       const p = standIn(q, max);
       p.setupComposer();
-      expect(p.edgeAccent).toBeNull();
-      expect((p.composer?.passes ?? []).some((x) => x instanceof EdgeAccentPass)).toBe(false);
+      const comp = p.composer!;
+      const passes = comp.passes;
+      const i = passes.findIndex((x) => x instanceof EdgeAccentPass);
+      expect(i).toBeGreaterThan(0);
+      expect(p.edgeAccent).toBe(passes[i]);
+      expect(passes[i + 1]).toBeInstanceOf(UnrealBloomPass);
+      if (expectGtao) expect(passes[i - 1]).toBeInstanceOf(SharedDepthGTAOPass);
+      expect(comp.renderTarget1.depthTexture).toBeInstanceOf(THREE.DepthTexture);
+      expect(comp.renderTarget2.depthTexture).toBeInstanceOf(THREE.DepthTexture);
+      expect(comp.renderTarget1.depthTexture).not.toBe(comp.renderTarget2.depthTexture);
+      const g = rec();
+      p.edgeAccent!.render(g.r, comp.writeBuffer, comp.readBuffer);
+      expect(p.edgeAccent!.needsSwap).toBe(true);
+      expect(p.edgeAccent!.material.uniforms.tDepth.value).toBe(comp.readBuffer.depthTexture);
+      expect(p.edgeAccent!.material.uniforms.tDiffuse.value).toBe(comp.readBuffer.texture);
     }
     (globalThis as { __isoAaForce?: unknown }).__isoAaForce = 'smaa';
     const p = standIn('high', 8);
     p.setupComposer();
-    expect(p.edgeAccent).toBeNull();
+    expect(p.edgeAccent).toBeInstanceOf(EdgeAccentPass);
+    expect(p.composer!.renderTarget1.depthTexture).not.toBe(p.composer!.renderTarget2.depthTexture);
+    const gtao = p.composer!.passes.find((x) => x instanceof SharedDepthGTAOPass) as SharedDepthGTAOPass;
+    p.updateEdgeAccent(1.5, 0);
+    const g = rec();
+    gtao.render(g.r, p.composer!.writeBuffer, p.composer!.readBuffer, 0, false);
+    expect(gtao.compositeMaterial.uniforms.uEdgeAmount.value).toBeCloseTo(EDGE_ACCENT_STRENGTH * EDGE_ACCENT_MAX_DARK, 9);
+    expect(gtao.compositeMaterial.uniforms.tDepth.value).toBe(p.composer!.readBuffer.depthTexture);
+    const edgeIdx = g.log.length;
+    p.edgeAccent!.render(g.r, p.composer!.readBuffer, p.composer!.writeBuffer);
+    expect(p.edgeAccent!.needsSwap).toBe(false);
+    expect(g.log.length).toBe(edgeIdx);
   });
 
-  it('a rebuild drops the old pass (switching to medium clears it)', () => {
+  it('not built on low', () => {
+    const p = standIn('low', 8);
+    p.setupComposer();
+    expect(p.edgeAccent).toBeNull();
+    expect(p.composer).toBeNull();
+  });
+
+  it('a rebuild replaces the pass on medium and drops it on low', () => {
     const p = standIn('high', 4);
     p.setupComposer();
-    expect(p.edgeAccent).not.toBeNull();
+    const first = p.edgeAccent;
+    expect(first).not.toBeNull();
     (p as unknown as { quality: Quality3D }).quality = 'medium';
+    p.setupComposer();
+    expect(p.edgeAccent).toBeInstanceOf(EdgeAccentPass);
+    expect(p.edgeAccent).not.toBe(first);
+    (p as unknown as { quality: Quality3D }).quality = 'low';
     p.setupComposer();
     expect(p.edgeAccent).toBeNull();
   });

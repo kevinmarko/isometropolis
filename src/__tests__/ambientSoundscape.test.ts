@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { SoundEngine, computeWorldAmbienceTargets, type WorldAudioContext } from '../audio.ts';
+import { SoundEngine, computeWorldAmbienceTargets, toolBuildMaterial, type WorldAudioContext } from '../audio.ts';
 
 function baseWorld(overrides: Partial<WorldAudioContext> = {}): WorldAudioContext {
   return {
@@ -322,5 +322,69 @@ describe('Zoom-Reactive Ambient Soundscape & Procedural SFX', () => {
     for (const k of keys) {
       expect(k).not.toMatch(/music|bgm|soundtrack|melody/i);
     }
+  });
+
+  it('maps tool ids to tactile build SFX materials with conflict-free priority ordering', () => {
+    expect(toolBuildMaterial('civ_park')).toBe('park');
+    expect(toolBuildMaterial('civ_theme_park_gate')).toBe('park');
+    expect(toolBuildMaterial('civ_forest')).toBe('park');
+    expect(toolBuildMaterial('civ_botanical_garden')).toBe('park');
+    expect(toolBuildMaterial('civ_plaza')).toBe('park');
+    expect(toolBuildMaterial('civ_nature_boardwalk')).toBe('park');
+
+    expect(toolBuildMaterial('civ_road')).toBe('road');
+    expect(toolBuildMaterial('civ_highway')).toBe('road');
+    expect(toolBuildMaterial('civ_bridge')).toBe('road');
+    expect(toolBuildMaterial('civ_canal')).toBe('road');
+    expect(toolBuildMaterial('civ_ferry_terminal')).toBe('road');
+    expect(toolBuildMaterial('civ_water_taxi_pier')).toBe('road');
+    expect(toolBuildMaterial('civ_roundabout')).toBe('road');
+
+    expect(toolBuildMaterial('civ_rail')).toBe('metal');
+    expect(toolBuildMaterial('civ_metro')).toBe('metal');
+    expect(toolBuildMaterial('civ_hsr')).toBe('metal');
+    expect(toolBuildMaterial('civ_power_plant')).toBe('metal');
+    expect(toolBuildMaterial('civ_factory')).toBe('metal');
+    expect(toolBuildMaterial('civ_airport')).toBe('metal');
+    expect(toolBuildMaterial('civ_seaport')).toBe('metal');
+    expect(toolBuildMaterial('civ_roller_coaster')).toBe('metal');
+
+    expect(toolBuildMaterial('civ_temple')).toBe('stone');
+    expect(toolBuildMaterial('civ_wonder')).toBe('stone');
+    expect(toolBuildMaterial('civ_museum')).toBe('stone');
+    expect(toolBuildMaterial('civ_hospital')).toBe('stone');
+    expect(toolBuildMaterial('civ_school')).toBe('stone');
+    expect(toolBuildMaterial('civ_stadium')).toBe('stone');
+    expect(toolBuildMaterial('civ_castle')).toBe('stone');
+    expect(toolBuildMaterial('civ_dam')).toBe('stone');
+    expect(toolBuildMaterial('civ_aqueduct')).toBe('stone');
+    expect(toolBuildMaterial('civ_cemetery')).toBe('stone');
+
+    expect(toolBuildMaterial('civ_res')).toBe('wood');
+    expect(toolBuildMaterial('civ_com')).toBe('wood');
+    expect(toolBuildMaterial('civ_farm')).toBe('wood');
+    expect(toolBuildMaterial('civ_dock')).toBe('wood');
+    expect(toolBuildMaterial('civ_marina')).toBe('wood');
+    expect(toolBuildMaterial('civ_market')).toBe('wood');
+    expect(toolBuildMaterial('civ_hotel')).toBe('wood');
+    expect(toolBuildMaterial('civ_zoo')).toBe('wood');
+
+    // Priority ordering & casing edge cases
+    expect(toolBuildMaterial('civ_solar_farm')).toBe('metal');
+    expect(toolBuildMaterial('civ_wind_farm')).toBe('metal');
+    expect(toolBuildMaterial('civ_parking')).toBe('road');
+    expect(toolBuildMaterial('civ_parking_garage')).toBe('road');
+    expect(toolBuildMaterial('CIV_SOLAR_FARM')).toBe('metal');
+    expect(toolBuildMaterial('Civ_Park')).toBe('park');
+    expect(toolBuildMaterial('CIV_ROAD')).toBe('road');
+
+    // Default and empty / nullish fallbacks
+    expect(toolBuildMaterial('inspect')).toBe('default');
+    expect(toolBuildMaterial('pan')).toBe('default');
+    expect(toolBuildMaterial('smite_clear')).toBe('default');
+    expect(toolBuildMaterial('')).toBe('default');
+    expect(toolBuildMaterial(null)).toBe('default');
+    expect(toolBuildMaterial(undefined)).toBe('default');
+    expect(toolBuildMaterial()).toBe('default');
   });
 });

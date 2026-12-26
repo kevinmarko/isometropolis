@@ -359,7 +359,7 @@ export class Renderer3D {
   public gtaoForce: 'on' | 'off' | undefined;
   private bloom: UnrealBloomPass | null = null;
   private grade: ShaderPass | null = null;
-  /** Depth edge accent (postfx/edgeAccent.ts): high + MSAA only. */
+  /** Depth edge accent (postfx/edgeAccent.ts): high + medium. */
   private edgeAccent: EdgeAccentPass | null = null;
   /** Anti-aliasing the composer was last built with (postfx/antialias.ts); read back through getStats().aa. */
   private aaMode: AaMode = 'off';
@@ -1250,15 +1250,14 @@ void main() {
             () => Boolean(this.gtao?.enabled || this.edgeAccent?.enabled),
           )
         : null;
-    const composer =
-      useGtao && !msaaPass
-        ? new EffectComposer(this.renderer, makeDepthTarget(sceneW, sceneH))
-        : new EffectComposer(this.renderer);
+    const composer = !msaaPass
+      ? new EffectComposer(this.renderer, makeDepthTarget(sceneW, sceneH))
+      : new EffectComposer(this.renderer);
     composer.addPass(msaaPass ?? new RenderPass(this.scene, this.camera));
     const halfW = Math.max(1, Math.floor(this.vw * 0.5));
     const halfH = Math.max(1, Math.floor(this.vh * 0.5));
     const gtaoSz = gtaoSizeFor(this.vw, this.vh, this.getTierComposerDpr(), perfOn('gtaoCrisp'));
-    if (this.quality === 'high') {
+    if (useGtao) {
       try {
         const gtao = new SharedDepthGTAOPass(
           this.scene,
@@ -1267,7 +1266,7 @@ void main() {
           gtaoSz.h,
           msaaPass ? () => msaaPass.target.depthTexture : undefined,
           msaaPass ? () => msaaPass.target.texture : undefined,
-          msaaPass ? () => this.edgeAccent?.getCompositeParams() ?? null : undefined,
+          () => this.edgeAccent?.getCompositeParams() ?? null,
         );
         gtao.output = GTAOPass.OUTPUT.Default;
         gtao.blendIntensity = 1.0;
@@ -1278,16 +1277,14 @@ void main() {
         this.gtao = null;
       }
     }
-    // Depth edge accent after GTAO, before bloom; folded into SharedDepthGTAOPass's composite pass when GTAO is
-    // enabled, or runs standalone reading the MSAA target directly when GTAO is disabled.
-    if (this.quality === 'high' && msaaPass) {
-      composer.addPass(
-        (this.edgeAccent = new EdgeAccentPass(
-          () => msaaPass.target.depthTexture,
-          () => msaaPass.target.texture,
-        )),
-      );
-    }
+    // Depth edge accent after GTAO (on high) or RenderPass (on medium), before bloom; folded into
+    // SharedDepthGTAOPass's composite pass when GTAO is enabled, or runs standalone reading the MSAA target
+    // (or readBuffer.depthTexture on non-MSAA paths).
+    composer.addPass(
+      (this.edgeAccent = msaaPass
+        ? new EdgeAccentPass(() => msaaPass.target.depthTexture, () => msaaPass.target.texture)
+        : new EdgeAccentPass()),
+    );
     const bloom = new UnrealBloomPass(new THREE.Vector2(halfW, halfH), 0.35, 0.55, 0.92);
     // [review-fix] Round, soft halos: the stock blur kernels are near-boxes (see bloomBlurCoefficients), which drew a
     // hard square around every tiny bright light at night.
@@ -1563,12 +1560,14 @@ void main() {
       this.gtao = null;
       this.bloom = null;
       this.grade = null;
+      this.edgeAccent = null;
     } else {
       this.gtao?.dispose();
       this.bloom?.dispose();
       this.gtao = null;
       this.bloom = null;
       this.grade = null;
+      this.edgeAccent = null;
     }
     this.skyTex.dispose();
     for (const c of this.chunks) {

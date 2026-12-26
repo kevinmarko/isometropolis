@@ -1,5 +1,7 @@
 export type AudioSeason = 'Spring' | 'Summer' | 'Autumn' | 'Winter';
 
+export type BuildSfxMaterial = 'default' | 'road' | 'wood' | 'stone' | 'metal' | 'park';
+
 export interface WorldAudioContext {
   rain: number;        // 0..1
   snow: number;        // 0..1
@@ -161,6 +163,22 @@ export function computeWorldAmbienceTargets(
     breezeLeavesActive,
     cuesZoomOk,
   };
+}
+
+/**
+ * Maps a build tool id to its tactile placement SFX material deterministically.
+ * Rule order resolves overlaps (e.g. `parking` -> `road` before `park`, `solar_farm` -> `metal` before `farm`).
+ */
+export function toolBuildMaterial(toolId?: string | null): BuildSfxMaterial {
+  if (!toolId) return 'default';
+  const id = toolId.toLowerCase();
+  if (/parking/.test(id)) return 'road';
+  if (/park|forest|garden|nature|plaza|camp|beach|tree|grove/.test(id)) return 'park';
+  if (/road|highway|bridge|roundabout|tunnel|canal|pedestrian|toll|ferry|quay|seawall|water_taxi/.test(id)) return 'road';
+  if (/rail|metro|tram|hsr|power|wind|solar|nuclear|fusion|factory|refinery|steel|auto|oil|coal|seaport|airport|heliostat|incinerator|plasma|substation|battery|depot|station|coaster|gondola|funicular|cable/.test(id)) return 'metal';
+  if (/wall|fort|castle|temple|wonder|monument|cathedral|museum|university|school|hospital|hall|theater|opera|stadium|library|arena|courthouse|police|fire|colossus|sanctum|pantheon|lighthouse|dam|aqueduct|pump|tower|sewage|cemetery/.test(id)) return 'stone';
+  if (/res|house|home|farm|lodge|dock|marina|market|com|shop|wharf|mill|cabin|bar|hotel|resort|zoo|bakery/.test(id)) return 'wood';
+  return 'default';
 }
 
 function disconnectSafe(node: AudioNode | null | undefined): void {
@@ -555,7 +573,7 @@ export class SoundEngine {
 
   public playPlace(
     count = 1,
-    material: 'default' | 'road' | 'wood' | 'stone' | 'metal' | 'park' = 'default'
+    material: BuildSfxMaterial = 'default'
   ): void {
     const ctx = this.ensureContext();
     if (!ctx || this._sfxMuted) return;

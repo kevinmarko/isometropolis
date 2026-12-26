@@ -51,7 +51,7 @@ import {
   toDraftCorridorSpec,
   undoLastDraftItem,
 } from './sim/draftPlan.ts';
-import { SoundEngine } from './audio.ts';
+import { SoundEngine, toolBuildMaterial } from './audio.ts';
 import { CASINO_THEME_DEFS } from './sim/nightlife.ts';
 import {
   centerCameraOnTile,
@@ -1681,7 +1681,7 @@ function commitSkybridgeClick(e: PointerEvent): void {
   markUnsaved();
   pendingInteractiveCommit = true;
   renderer3d?.markInteractiveCommit();
-  sound.playPlace(1);
+  sound.playPlace(1, 'metal');
   hud.updateMetrics(state, true);
   refreshInspector();
   hud.announce(`Skybridge built: ${check.span} tiles${state.infiniteMana ? '' : `, ${check.cost} gold`}.`);
@@ -4021,11 +4021,11 @@ function finishPointerInteraction(e: PointerEvent): void {
         markUnsaved();
         pendingInteractiveCommit = true;
         renderer3d?.markInteractiveCommit();
-        if (res.sound === 'bulldoze') sound.playBulldoze();
+        if (res.sound === 'bulldoze') sound.playBulldoze(res.appliedCount >= 4);
         else if (res.sound === 'blessing') sound.playBlessing();
         else if (res.sound === 'thunder') sound.playThunder();
         else if (res.sound === 'roar') sound.playRoar();
-        else sound.playPlace(res.appliedCount);
+        else sound.playPlace(res.appliedCount, toolBuildMaterial(activeTool));
 
         if (state.pendingCitySystemsSync) {
           hud.syncHistoryButtons(state);
