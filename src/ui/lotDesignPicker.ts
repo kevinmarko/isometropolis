@@ -132,7 +132,7 @@ export function openLotDesignPicker(getState: () => WorldState, x: number, y: nu
     if (watch !== null) clearInterval(watch);
     window.removeEventListener('keydown', onKey, true);
     state.previewLotDesign(ox, oy, null);
-    const activeInside = panel.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null;
+    const activeInside = typeof panel.contains === 'function' && panel.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null;
     panel.remove();
     if (restoreFocus && opener?.isConnected) opener.focus();
     else activeInside?.blur();

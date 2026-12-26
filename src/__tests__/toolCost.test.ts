@@ -147,6 +147,7 @@ const NEEDS_MORE: ReadonlySet<ToolId> = new Set<ToolId>([
   'civ_service_plaza',
   'civ_offshore_wind',
   'civ_arcade_pier',
+  'civ_hydro_dam',
   'zone_dezone',
   'erase_district',
   'paint_beach',
@@ -208,6 +209,44 @@ describe('toolCost', () => {
       expect(applied, tool).toBeGreaterThan(0);
       expect(spent, tool).toEqual(priced(w, tool));
     }
+  });
+
+  it('badge matches what placing charges for civ_hydro_dam on an upland valley', () => {
+    const w = flatWorld();
+    for (let y = 23; y <= 34; y++) {
+      for (let x = 126; x <= 135; x++) {
+        w.tiles[y][x].elevation = 3;
+        w.tiles[y][x].terrain = 'mountain';
+      }
+    }
+    for (let y = 25; y <= 29; y++) {
+      for (let x = 129; x <= 132; x++) {
+        w.tiles[y][x].elevation = 2;
+        w.tiles[y][x].terrain = 'grass';
+      }
+    }
+    for (let y = 30; y <= 31; y++) {
+      for (let x = 130; x <= 131; x++) {
+        w.tiles[y][x].elevation = 2;
+        w.tiles[y][x].terrain = 'grass';
+      }
+    }
+    for (let y = 32; y <= 34; y++) {
+      for (let x = 129; x <= 132; x++) {
+        w.tiles[y][x].elevation = 1;
+        w.tiles[y][x].terrain = 'grass';
+      }
+    }
+    w.activeDecreeRotation = 0;
+    w.activeDecreeRotationManual = true;
+    const { spent, applied } = place(w, 'civ_hydro_dam', [
+      { x: 130, y: 30 },
+      { x: 131, y: 30 },
+      { x: 130, y: 31 },
+      { x: 131, y: 31 },
+    ]);
+    expect(applied, 'civ_hydro_dam').toBeGreaterThan(0);
+    expect(spent, 'civ_hydro_dam').toEqual(priced(w, 'civ_hydro_dam'));
   });
 
   it('badge is the charged price where TOOL_DEFS says something else', () => {

@@ -172,7 +172,7 @@ describe('utilities report tabs', () => {
     expect(dlg).toContain('aria-labelledby="utilities-dialog-title"');
     expect(dlg).toContain('role="tablist"');
     for (const t of UTILITY_TABS) {
-      expect(dlg).toMatch(new RegExp(`role="tab" id="util-tab-${t}" aria-selected="${t === 'power'}" tabindex="${t === 'power' ? 0 : -1}"`));
+      expect(dlg).toMatch(new RegExp(`role="tab" id="util-tab-${t}" aria-controls="util-panel-${t}" aria-selected="${t === 'power'}" tabindex="${t === 'power' ? 0 : -1}"`));
       const panel = dlg.match(new RegExp(`<div role="tabpanel" id="util-panel-${t}"[^>]*>`))?.[0] ?? '';
       expect(panel, t).toContain(`aria-labelledby="util-tab-${t}"`);
       expect(panel.includes('hidden'), t).toBe(t !== 'power');

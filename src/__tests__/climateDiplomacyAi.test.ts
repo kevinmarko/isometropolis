@@ -13,6 +13,7 @@ import {
 import { CLIMATE_ACCORD, accordLimit, climateAllowance, pledgeStatus } from '../sim/climatePledge.ts';
 import { getStandingWith, stepDiplomacyAndCompetitionTick, toggleClimateAccordBetween } from '../sim/diplomacy.ts';
 import { WorldState } from '../sim/engine.ts';
+import { raiseCouncilQuestion } from '../sim/world/worldTick.ts';
 import { aiPowerBuildWanted } from '../sim/utilities/power.ts';
 
 /** A world with the player and two rivals at peace. Carbon is set by hand: these tests never run the sea step. */
@@ -220,7 +221,7 @@ describe('offers', () => {
   it('an open offer does not hold back the council', () => {
     waitForOffer();
     const crisis = { id: 'x', kind: 'ordinance', title: 'Q', description: '', choices: [] } as CivicDilemma;
-    (w as unknown as { raiseCouncilQuestion(q: CivicDilemma): void }).raiseCouncilQuestion(crisis);
+    raiseCouncilQuestion(w, crisis);
     expect(w.activeDilemma?.id).toBe('x');
   });
 

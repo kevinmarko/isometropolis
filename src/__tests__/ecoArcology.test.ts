@@ -313,17 +313,9 @@ describe('eco-arcology: city totals count it once', () => {
       const civ = w.getChosenCiv();
       layRoad(w, 40, 36, true);
       stampArcology(w, 40, 36, { progress });
-      civ.seaport = {
-        tier: 1,
-        complexCount: 1,
-        cargoQuays: 1,
-        gantryCranes: 0,
-        railTransferYards: 0,
-        containerYards: 0,
-        cruisePiers: 0,
-        exportCapacityBonus: 0,
-        cruiseArrivalWeight: 0,
-      };
+      w.tiles[42][35].terrain = 'water';
+      w.tiles[42][35].elevation = 0;
+      setBuilt(w, 35, 43, 'cargo_quay');
       civ.exportContracts = [
         {
           id: 'test-food',
