@@ -35,6 +35,7 @@ import { formatGridStatusLabel, formatWaterStatusLabel } from '../gridCrises.ts'
 import { computeHappiness, getCachedHappiness, type HappinessNeed, type HappinessReport } from '../happiness.ts';
 import { isRoadPassable } from '../maritime.ts';
 import { findDeadEnds, findDisconnectedBuildings } from '../networkDiagnostics.ts';
+import { formatSeasonalUtilityNote, getSeasonalModifiers, hydroSeasonFactor } from '../seasons.ts';
 import { PILED_TRASH_LOAD, isProblemTile, worstProblemSpot } from '../problemSpots.ts';
 import { locateSmartFixTarget } from '../smartFixTarget.ts';
 import { recommendSmartToolForTile } from '../smartTools.ts';
@@ -823,6 +824,41 @@ function diagnosePower(state: WorldState, civ: Civilization, sys: CitySystemsRep
     });
   }
 
+  // Seasonal demand & renewable generation factor
+  const seasonMods = getSeasonalModifiers(state.season);
+  const hydroMult = hydroSeasonFactor(state.season);
+  if (
+    (supplyMw < demandMw || unpoweredCount > 0 || (peak !== undefined && peak.gridStatus !== 'nominal')) &&
+    (seasonMods.powerDemandMult > 1.0 || hydroMult !== 1.0)
+  ) {
+    const demandPctShift = Math.round((seasonMods.powerDemandMult - 1) * 100);
+    const hydroPctShift = Math.round((hydroMult - 1) * 100);
+    const headline =
+      state.season === 'Winter'
+        ? 'Winter freeze strains the power grid'
+        : state.season === 'Summer'
+          ? 'Summer heat strains the power grid'
+          : state.season === 'Autumn'
+            ? 'Autumn demand lifts power load'
+            : 'Spring snowmelt boosts hydro output';
+    const detail =
+      state.season === 'Winter'
+        ? `Winter brings +${demandPctShift}% heating demand while Solar drops -35%, Wind climbs +20%, and Hydro shifts ${hydroPctShift}%.`
+        : state.season === 'Summer'
+          ? `Summer brings +${demandPctShift}% cooling demand while Wind and Hydro both drop ${Math.abs(hydroPctShift)}%.`
+          : state.season === 'Autumn'
+            ? `Autumn adds +${demandPctShift}% power demand with nominal renewable output.`
+            : `Spring snowmelt boosts hydro dams +${hydroPctShift}% with normal grid demand.`;
+    steps.push({
+      id: 'power-seasonal-factor',
+      severity: supplyMw < demandMw ? 'warn' : 'ok',
+      headline,
+      detail,
+      metricDelta: demandPctShift > 0 ? `+${demandPctShift}% demand` : `${hydroPctShift >= 0 ? '+' : ''}${hydroPctShift}% hydro`,
+      overlay: 'utilities',
+    });
+  }
+
   // Healthy state
   if (steps.length === 0) {
     const topSources = (ledger?.sources ?? [])
@@ -852,6 +888,13 @@ function diagnosePower(state: WorldState, civ: Civilization, sys: CitySystemsRep
       headline: 'Top power producers',
       detail: sourceText,
       focusCoord: scan.powerPlants[0] ? { x: scan.powerPlants[0].x, y: scan.powerPlants[0].y } : undefined,
+      overlay: 'utilities',
+    });
+    steps.push({
+      id: 'power-seasonal-context',
+      severity: 'ok',
+      headline: `${state.season} seasonal grid modifier`,
+      detail: formatSeasonalUtilityNote(state.season, 'power'),
       overlay: 'utilities',
     });
   }

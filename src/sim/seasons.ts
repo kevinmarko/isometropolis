@@ -66,6 +66,42 @@ export function getSeasonalModifiers(season: Season): SeasonModifiers {
   return { ...(SEASONAL_MODIFIERS[season] ?? SEASONAL_MODIFIERS.Spring) };
 }
 
+/** Seasonal output multiplier for hydroelectric dams (`hydro_dam` and `flood_dam`). */
+export const HYDRO_SEASON_MULT: Readonly<Record<Season, number>> = {
+  Spring: 1.22,
+  Summer: 0.85,
+  Autumn: 1.0,
+  Winter: 0.9,
+};
+
+/** Returns the seasonal hydroelectric output multiplier (1.0 when `season` is omitted). */
+export function hydroSeasonFactor(season?: Season): number {
+  return season ? (HYDRO_SEASON_MULT[season] ?? 1) : 1;
+}
+
+const SEASONAL_UTILITY_NOTES: Readonly<Record<Season, Readonly<Record<'power' | 'water', string>>>> = {
+  Spring: {
+    power: '🌸 Spring snowmelt: Hydro dams +22% output · Normal grid demand',
+    water: '🌸 Spring runoff: -5% water demand',
+  },
+  Summer: {
+    power: '☀️ Summer heat: +12% power demand · Wind & Hydro -15% output',
+    water: '☀️ Summer peak: +22% water demand (irrigation & cooling)',
+  },
+  Autumn: {
+    power: '🍂 Autumn transition: +8% power demand · Nominal renewable output',
+    water: '🍂 Autumn: Normal water demand',
+  },
+  Winter: {
+    power: '❄️ Winter freeze: +32% power demand · Wind +20% · Solar -35% · Hydro -10%',
+    water: '❄️ Winter: -5% water demand',
+  },
+};
+
+export function formatSeasonalUtilityNote(season: Season, tab: 'power' | 'water'): string {
+  return (SEASONAL_UTILITY_NOTES[season] ?? SEASONAL_UTILITY_NOTES.Spring)[tab];
+}
+
 export interface SeasonalTourismModifiers {
   beachAndWaterParkMult: number;
   cruiseMult: number;

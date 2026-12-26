@@ -17,6 +17,7 @@ import {
   MAX_SHARE_SEED,
   decodeMapSeedCode,
   encodeMapSeedCode,
+  formatScenarioCodeBadge,
   type MapSeedConfig,
 } from '../sim/seedCodes.ts';
 import type { MapGenOptions, MapPreset, WorldClimate } from '../types.ts';
@@ -173,6 +174,9 @@ export class MapGeneratorModal {
       seed: numericSeed,
       climate: this.climate,
       rivals: setup.rivals,
+      ...(setup.peaceful ? { peaceful: true } : {}),
+      ...(setup.sandbox ? { sandbox: true } : {}),
+      ...(setup.startingAge !== 1 ? { startingAge: setup.startingAge } : {}),
       ...(hasCustomShaping ? { ...this.values } : {}),
     };
   }
@@ -419,7 +423,12 @@ export class MapGeneratorModal {
       this.climate = cfg.climate;
       this.climateUserPinned = true;
       this.seedText = String(cfg.seed);
-      setNewWorldSetup({ rivals: cfg.rivals });
+      setNewWorldSetup({
+        rivals: cfg.rivals,
+        peaceful: Boolean(cfg.peaceful),
+        sandbox: Boolean(cfg.sandbox),
+        startingAge: cfg.startingAge ?? 1,
+      });
       this.values = {
         waterPct: cfg.waterPct ?? 0,
         mountainsPct: cfg.mountainsPct ?? 0,
@@ -434,7 +443,7 @@ export class MapGeneratorModal {
       const info = MAP_PRESET_INFO[cfg.preset];
       const cInfo = CLIMATE_INFO[cfg.climate];
       this.setShareFeedback(
-        `✓ Applied ${info.label} · ${cInfo.label} · Seed #${cfg.seed} · ${cfg.rivals ? '3 Rivals' : 'Solo'}`,
+        `✓ Applied ${info.label} · ${cInfo.label} · Seed #${cfg.seed} · ${formatScenarioCodeBadge(cfg)}`,
         'ok'
       );
       this.deps.onUiFeedback?.(`Applied map share code (${info.label})`, 'click');

@@ -632,7 +632,10 @@ export class ModalsController {
     if (this.utilitiesDialog && typeof this.utilitiesDialog.querySelector === 'function' && typeof this.utilitiesDialog.addEventListener === 'function') {
       const dlg = this.utilitiesDialog;
       this.utilityReport = new UtilityReportView(dlg);
-      const refresh = (): void => this.utilityReport?.update(this.deps.getState().getChosenCiv().utilityLedger);
+      const refresh = (): void => {
+        const st = this.deps.getState();
+        this.utilityReport?.update(st.getChosenCiv().utilityLedger, st.season);
+      };
       dlg.addEventListener('command', (event) => {
         if ((event as { command?: string }).command !== 'show-modal') return;
         refresh();

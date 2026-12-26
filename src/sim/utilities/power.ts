@@ -24,7 +24,7 @@ import {
 } from '../constants.ts';
 import { isCrisisEnabled } from '../crisisSettings.ts';
 import { powerPlantCapacityMw } from '../gridCrises.ts';
-import { getNightModifiers } from '../seasons.ts';
+import { getNightModifiers, hydroSeasonFactor } from '../seasons.ts';
 import { isPowerSourceType } from './common.ts';
 import { computeFloodDamHydroMw } from '../canalsAndFlood.ts';
 import { computeHydroDamPowerMW } from '../hydro.ts';
@@ -295,9 +295,9 @@ export function powerSourceCapacityMw(ctx: WorldContext, civ: Civilization, t: T
     case 'plasma_gasifier':
       return plasmaGasifierMw(t);
     case 'flood_dam':
-      return computeFloodDamHydroMw(ctx.tiles, t);
+      return Number((computeFloodDamHydroMw(ctx.tiles, t) * hydroSeasonFactor(ctx.season)).toFixed(2));
     case 'hydro_dam':
-      return computeHydroDamPowerMW(ctx.tiles, t.x, t.y);
+      return computeHydroDamPowerMW(ctx.tiles, t.x, t.y, ctx.season);
     default:
       return 0;
   }

@@ -14,8 +14,9 @@
  * (real table headers, a focusable named scroll region, a stacked card layout in a container query) and progress
  * (native <progress> with an accessible name; the status is also written in words, never colour alone).
  */
-import type { StructureType, Tile, UtilityLedger, UtilitySourceLine } from '../types.ts';
+import type { Season, StructureType, Tile, UtilityLedger, UtilitySourceLine } from '../types.ts';
 import { STRUCTURE_DEFS } from '../sim/constants.ts';
+import { formatSeasonalUtilityNote } from '../sim/seasons.ts';
 import { disposalCapacityPerTick } from '../sim/utilities/waste.ts';
 
 export type UtilityTab = 'power' | 'water' | 'sewage' | 'trash';
@@ -203,10 +204,14 @@ function landfillsHtml(ledger: UtilityLedger | undefined): string {
 }
 
 /** The inner HTML of one tab's panel. `ledger` may be undefined (no tick has run yet). */
-export function renderUtilityPanelHtml(tab: UtilityTab, ledger: UtilityLedger | undefined): string {
+export function renderUtilityPanelHtml(tab: UtilityTab, ledger: UtilityLedger | undefined, season?: Season): string {
   const note = ledger ? '' : `<p class="util-note" role="status">No utility figures yet. They appear after the first tick.</p>`;
+  const seasonNote =
+    season && (tab === 'power' || tab === 'water')
+      ? `<p class="util-season-note">${esc(formatSeasonalUtilityNote(season, tab))}</p>`
+      : '';
   const tail = tab === 'trash' ? landfillsHtml(ledger) : '';
-  return `${note}${summaryHtml(tab, ledger)}${sourcesTableHtml(tab, sourcesOf(ledger, tab))}${tail}`;
+  return `${note}${summaryHtml(tab, ledger)}${seasonNote}${sourcesTableHtml(tab, sourcesOf(ledger, tab))}${tail}`;
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -305,11 +310,11 @@ export class UtilityReportView {
     }
   }
 
-  update(ledger: UtilityLedger | undefined): void {
+  update(ledger: UtilityLedger | undefined, season?: Season): void {
     for (const t of UTILITY_TABS) {
       const panel = this.panels.get(t);
       // a refresh must not pull a focused table out from under a keyboard user
-      if (panel && !panel.contains(document.activeElement)) panel.innerHTML = renderUtilityPanelHtml(t, ledger);
+      if (panel && !panel.contains(document.activeElement)) panel.innerHTML = renderUtilityPanelHtml(t, ledger, season);
     }
   }
 }

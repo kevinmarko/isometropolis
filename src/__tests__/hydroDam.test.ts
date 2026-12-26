@@ -289,9 +289,9 @@ describe('Upland Impounding Hydroelectric Dam (hydro_dam)', () => {
     expect(mwLargeLow).toBeGreaterThan(mwSmallLow);
     expect(mwLargeHigh).toBeGreaterThan(mwLargeLow);
 
-    // power.ts routes hydro_dam through computeHydroDamPowerMW
+    // power.ts routes hydro_dam through computeHydroDamPowerMW (with seasonal hydro multiplier)
     const gridMw = powerSourceCapacityMw(wLargeHigh, civ, wLargeHigh.tiles[30][30]);
-    expect(gridMw).toBe(mwLargeHigh);
+    expect(gridMw).toBe(computeHydroDamPowerMW(wLargeHigh.tiles, 30, 30, wLargeHigh.season));
 
     // Unfinished dam (< 80 buildProgress) produces 0 MW
     wLargeHigh.tiles[30][30].buildProgress = 50;

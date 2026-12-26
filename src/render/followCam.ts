@@ -579,15 +579,29 @@ export class FollowCamController {
     const workBtn = story.workCoord
       ? `<button type="button" class="mini-btn" data-story-jump="${story.workCoord.x},${story.workCoord.y}" title="Jump to Workplace/Target">💼 ${esc(story.workLabel)}${workSuffix}</button>`
       : `<span>💼 <strong>${esc(story.workLabel)}</strong></span>`;
+    const scheduleChips: string[] = [];
+    if (story.dayPhaseLabel) scheduleChips.push(`<span class="story-chip">${esc(story.dayPhaseLabel)}</span>`);
+    if (story.transitModeBadge) scheduleChips.push(`<span class="story-chip">${esc(story.transitModeBadge)}</span>`);
+    if (story.commuteEstimateMin !== undefined) {
+      scheduleChips.push(`<span class="story-chip">⏱️ ~${esc(String(story.commuteEstimateMin))} min trip</span>`);
+    }
+    const scheduleHtml =
+      scheduleChips.length > 0 ? `<div class="story-schedule-row">${scheduleChips.join(' ')}</div>` : '';
+    const bottleneckHtml =
+      story.bottleneckCoord && story.bottleneckLabel
+        ? `<div class="story-bottleneck"><button type="button" class="mini-btn story-bottleneck-btn" data-story-jump="${story.bottleneckCoord.x},${story.bottleneckCoord.y}" title="Jump to congested bottleneck">🚦 ${esc(story.bottleneckLabel)}</button></div>`
+        : '';
     return `
       <div class="story-header">
         <strong>${esc(story.roleIcon)} ${esc(story.name)}</strong>
         <span class="story-role">${esc(story.roleLabel)} · ${esc(story.realmName)}</span>
         <span class="story-mood">${esc(story.moodEmoji)} ${esc(story.moodLabel)}</span>
       </div>
-      <div class="story-places">${homeBtn} ${workBtn}</div>
+      ${scheduleHtml}
+      <div class="story-places">${homeBtn} <span class="story-arrow" aria-hidden="true">→</span> ${workBtn}</div>
       <div>${esc(story.routeSummary)}</div>
       <div>${esc(story.activityLine)}</div>
+      ${bottleneckHtml}
       ${extraHtml}
       <div class="story-feedback" style="border-left:3px solid ${toneColor};padding-left:6px;margin-top:4px;">
         <div><strong>${story.topFeedbackKind === 'complaint' ? '🗯️ Top Complaint' : story.topFeedbackKind === 'praise' ? '💚 Civic Praise' : '📝 Field Note'}: ${esc(story.topFeedbackTitle)}</strong></div>

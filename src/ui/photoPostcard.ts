@@ -1,6 +1,113 @@
 /**
- * Pure Photo Mode helpers for sun-scrubber formatting, Orbit yaw retention, and Tilt-Shift PNG compositing.
+ * Pure Photo Mode helpers for sun-scrubber formatting, Orbit yaw retention, Tilt-Shift PNG compositing,
+ * and City Postcard footer formatting / frame drawing.
  */
+import type { EraId, Season } from '../types.ts';
+
+export const POSTCARD_FOOTER_PX = 48;
+
+export interface PostcardMetadata {
+  worldName: string;
+  civName: string;
+  year: number;
+  season: Season;
+  era: EraId;
+  population: number;
+  happinessPct?: number;
+  seedCode: string;
+}
+
+const ERA_LABELS: Readonly<Record<EraId, string>> = {
+  1: 'Age I · Dawn',
+  2: 'Age II · Kingdoms',
+  3: 'Age III · Metropolis',
+};
+
+export function formatPostcardFooter(meta: PostcardMetadata): {
+  headline: string;
+  statsLine: string;
+  seedLine: string;
+  filename: string;
+} {
+  const eraLabel = ERA_LABELS[meta.era];
+  const headline = `${meta.worldName} · ${meta.civName}`;
+  const popStr = Math.round(meta.population).toLocaleString('en-US');
+  let statsLine = `Year ${meta.year} (${meta.season}) · ${eraLabel} · Pop ${popStr}`;
+  if (typeof meta.happinessPct === 'number' && Number.isFinite(meta.happinessPct)) {
+    statsLine += ` · ${Math.round(meta.happinessPct)}% Happy`;
+  }
+  const seedLine = `SEED ${meta.seedCode}`;
+  const slug =
+    meta.worldName
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 32) || 'city';
+  const filename = `isometropolis-${slug}-yr${meta.year}.png`;
+  return { headline, statsLine, seedLine, filename };
+}
+
+export function drawPostcardFrame(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  pad: number,
+  dpr: number,
+  meta: PostcardMetadata,
+  showStatsBanner = true
+): void {
+  const s = Math.max(1, dpr);
+  const footerH = Math.round(POSTCARD_FOOTER_PX * s);
+  const imgH = Math.max(0, height - pad * 2 - footerH);
+
+  ctx.save();
+  ctx.strokeStyle = '#d4a84b';
+  ctx.lineWidth = Math.max(1, s);
+  ctx.strokeRect(pad - 0.5, pad - 0.5, width - pad * 2 + 1, imgH + 1);
+
+  if (showStatsBanner) {
+    const footer = formatPostcardFooter(meta);
+    const gap = Math.round(4 * s);
+    const plateX = pad;
+    const plateY = pad + imgH + gap;
+    const plateW = Math.max(0, width - pad * 2);
+    const plateH = Math.max(0, footerH - gap);
+
+    ctx.fillStyle = '#0e1624';
+    ctx.fillRect(plateX, plateY, plateW, plateH);
+
+    ctx.strokeStyle = '#d4a84b';
+    ctx.lineWidth = Math.max(1, s);
+    ctx.beginPath();
+    ctx.moveTo(plateX, plateY + 0.5);
+    ctx.lineTo(plateX + plateW, plateY + 0.5);
+    ctx.stroke();
+
+    const insetX = Math.round(12 * s);
+    ctx.textBaseline = 'middle';
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#e5b454';
+    ctx.font = `700 ${15 * s}px Georgia, serif`;
+    ctx.fillText(footer.headline, plateX + insetX, plateY + Math.round(plateH * 0.36));
+
+    ctx.fillStyle = '#e9e3d5';
+    ctx.font = `${11.5 * s}px system-ui, -apple-system, sans-serif`;
+    ctx.fillText(footer.statsLine, plateX + insetX, plateY + Math.round(plateH * 0.72));
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#e5c97e';
+    ctx.font = `${11 * s}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+    ctx.fillText(footer.seedLine, plateX + plateW - insetX, plateY + Math.round(plateH * 0.54));
+  } else {
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#e5b454';
+    ctx.font = `600 ${13 * s}px Georgia, serif`;
+    ctx.fillText(`${meta.worldName} · Year ${meta.year}`, pad, pad + imgH + Math.round(footerH * 0.54));
+  }
+  ctx.restore();
+}
 
 export function formatPhotoSunTime(dayTime: number | null): string {
   if (dayTime === null || !Number.isFinite(dayTime)) return 'Live';

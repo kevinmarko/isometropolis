@@ -14,17 +14,24 @@ export interface WorldAudioContext {
   hasHarbor: boolean;
   paused?: boolean;
   dt?: number;         // seconds since last call
+  rushHourIntensity?: number; // 0..1
+  nearParkRatio?: number;     // 0..1
+  isStreetZoom?: boolean;
 }
 
 export interface WorldAmbienceTargets {
   surfGain: number;
   cityGain: number;
+  cityFilterHz: number;
+  streetHumGain: number;
   rainGain: number;
   windGain: number;
   windFreq: number;
   quakeGain: number;
   birdsActive: boolean;
   cricketsActive: boolean;
+  gullsActive: boolean;
+  breezeLeavesActive: boolean;
   cuesZoomOk: boolean;
 }
 
@@ -58,15 +65,29 @@ export function computeWorldAmbienceTargets(
     return {
       surfGain,
       cityGain,
+      cityFilterHz: Math.round(170 + zoomFactor * 150),
+      streetHumGain: 0,
       rainGain: 0,
       windGain: 0,
       windFreq: 320,
       quakeGain: 0,
       birdsActive: false,
       cricketsActive: false,
+      gullsActive: false,
+      breezeLeavesActive: false,
       cuesZoomOk: zoom >= 0.85,
     };
   }
+
+  let closeZoomFactor = zoom < 1.1 && !world.isStreetZoom ? 0 : clamp01((zoom - 1.1) / 2.9);
+  if (world.isStreetZoom) {
+    closeZoomFactor = Math.max(closeZoomFactor, 0.7);
+  }
+  const cityFilterHz = Math.round(170 + zoomFactor * 150 + closeZoomFactor * 130);
+  const rushBoost = 1 + 0.35 * clamp01(world.rushHourIntensity ?? 0);
+  const streetHumGain = world.paused
+    ? 0
+    : Number(Math.min(0.016, Math.max(0, urbanRatio) * closeZoomFactor * 0.014 * rushBoost).toFixed(5));
 
   const rain = clamp01(world.rain);
   const snow = clamp01(world.snow);
@@ -82,12 +103,16 @@ export function computeWorldAmbienceTargets(
     return {
       surfGain: surfGain * 0.35,
       cityGain: cityGain * 0.35,
+      cityFilterHz,
+      streetHumGain: 0,
       rainGain: rainGain * 0.35,
       windGain: windGain * 0.35,
       windFreq,
       quakeGain: 0,
       birdsActive: false,
       cricketsActive: false,
+      gullsActive: false,
+      breezeLeavesActive: false,
       cuesZoomOk: false,
     };
   }
@@ -106,17 +131,34 @@ export function computeWorldAmbienceTargets(
     world.nightFactor > 0.45 &&
     rain < 0.25 &&
     zoom >= 0.65;
+  const gullsActive = Boolean(
+    waterRatio >= 0.14 &&
+    zoom >= 0.85 &&
+    clamp01(world.nightFactor) < 0.45 &&
+    rain < 0.35 &&
+    snow < 0.3
+  );
+  const breezeLeavesActive = Boolean(
+    (world.nearParkRatio ?? 0) >= 0.18 &&
+    wind >= 0.15 &&
+    rain < 0.35 &&
+    zoom >= 0.9
+  );
   const cuesZoomOk = zoom >= 0.85;
 
   return {
     surfGain,
     cityGain,
+    cityFilterHz,
+    streetHumGain,
     rainGain,
     windGain,
     windFreq,
     quakeGain,
     birdsActive,
     cricketsActive,
+    gullsActive,
+    breezeLeavesActive,
     cuesZoomOk,
   };
 }
@@ -142,7 +184,9 @@ export class SoundEngine {
 
   private ambNoise: AudioBufferSourceNode | null = null;
   private surfGain: GainNode | null = null;
+  private cityFilter: BiquadFilterNode | null = null;
   private cityGain: GainNode | null = null;
+  private streetHumGain: GainNode | null = null;
   private rainHp: BiquadFilterNode | null = null;
   private rainGain: GainNode | null = null;
   private windFilter: BiquadFilterNode | null = null;
@@ -155,6 +199,8 @@ export class SoundEngine {
   private cricketPhase = 0;
   private nextBirdAt = 0;
   private nextCricketAt = 0;
+  private nextGullAt = 0;
+  private nextLeafRustleAt = 0;
   private nextSirenAt = 0;
   private nextFireworkAt = 0;
   private nextHornAt = 0;
@@ -290,6 +336,13 @@ export class SoundEngine {
     const cityGain = ctx.createGain();
     cityGain.gain.value = 0;
 
+    const streetHumFilter = ctx.createBiquadFilter();
+    streetHumFilter.type = 'bandpass';
+    streetHumFilter.frequency.value = 580;
+    streetHumFilter.Q.value = 0.9;
+    const streetHumGain = ctx.createGain();
+    streetHumGain.gain.value = 0;
+
     const rainHp = ctx.createBiquadFilter();
     rainHp.type = 'highpass';
     rainHp.frequency.value = 1550;
@@ -333,6 +386,10 @@ export class SoundEngine {
     cityFilter.connect(cityGain);
     cityGain.connect(out);
 
+    rainSrc.connect(streetHumFilter);
+    streetHumFilter.connect(streetHumGain);
+    streetHumGain.connect(out);
+
     rainSrc.connect(rainHp);
     rainHp.connect(rainBp);
     rainBp.connect(rainGain);
@@ -356,7 +413,9 @@ export class SoundEngine {
     quakeOsc2.start();
     this.ambNoise = src;
     this.surfGain = surfGain;
+    this.cityFilter = cityFilter;
     this.cityGain = cityGain;
+    this.streetHumGain = streetHumGain;
     this.rainHp = rainHp;
     this.rainGain = rainGain;
     this.windFilter = windFilter;
@@ -372,6 +431,7 @@ export class SoundEngine {
     if (this._muted || this._sfxMuted || this._pageHidden) {
       this.surfGain.gain.setTargetAtTime(0, now, 0.08);
       this.cityGain.gain.setTargetAtTime(0, now, 0.08);
+      this.streetHumGain?.gain.setTargetAtTime(0, now, 0.08);
       this.rainGain?.gain.setTargetAtTime(0, now, 0.08);
       this.windGain?.gain.setTargetAtTime(0, now, 0.08);
       this.quakeGain?.gain.setTargetAtTime(0, now, 0.08);
@@ -380,6 +440,8 @@ export class SoundEngine {
     const targets = computeWorldAmbienceTargets(zoom, waterRatio, urbanRatio, world);
     this.surfGain.gain.setTargetAtTime(targets.surfGain, now, 0.2);
     this.cityGain.gain.setTargetAtTime(targets.cityGain, now, 0.2);
+    this.cityFilter?.frequency.setTargetAtTime(targets.cityFilterHz, now, 0.2);
+    this.streetHumGain?.gain.setTargetAtTime(targets.streetHumGain, now, 0.2);
     this.rainGain?.gain.setTargetAtTime(targets.rainGain, now, 0.22);
     if (this.rainHp && world) {
       const rainAmt = clamp01(world.rain);
@@ -414,6 +476,14 @@ export class SoundEngine {
     if (targets.cricketsActive && now >= this.nextCricketAt) {
       this.nextCricketAt = now + 5.5 + Math.random() * 5.5;
       this.playCricketChirp();
+    }
+    if (targets.gullsActive && now >= this.nextGullAt) {
+      this.nextGullAt = now + 10 + Math.random() * 8;
+      this.playSeagullCall();
+    }
+    if (targets.breezeLeavesActive && now >= this.nextLeafRustleAt) {
+      this.nextLeafRustleAt = now + 6 + Math.random() * 5;
+      this.playLeafRustle(clamp01(world.wind));
     }
     if (targets.cuesZoomOk) {
       if (world.activeEmergency && urbanRatio > 0.12 && now >= this.nextSirenAt) {
@@ -483,18 +553,70 @@ export class SoundEngine {
     osc.stop(now + 0.05);
   }
 
-  public playPlace(count = 1): void {
+  public playPlace(
+    count = 1,
+    material: 'default' | 'road' | 'wood' | 'stone' | 'metal' | 'park' = 'default'
+  ): void {
     const ctx = this.ensureContext();
     if (!ctx || this._sfxMuted) return;
     const now = ctx.currentTime;
     const baseFreq = Math.min(860, 360 + count * 14);
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(baseFreq, now);
-    osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.35, now + 0.085);
-    gain.gain.setValueAtTime(0.085, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+    let endTime = now + 0.095;
+
+    if (material === 'park') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(baseFreq * 0.86, now);
+      osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.86 * 1.22, now + 0.1);
+      gain.gain.setValueAtTime(0.06, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+      endTime = now + 0.115;
+    } else if (material === 'wood') {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(baseFreq * 0.78, now);
+      osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.78 * 1.25, now + 0.085);
+      gain.gain.setValueAtTime(0.075, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+    } else if (material === 'road') {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(baseFreq * 0.72, now);
+      osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.72 * 0.88, now + 0.075);
+      gain.gain.setValueAtTime(0.06, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+      endTime = now + 0.085;
+    } else if (material === 'stone' || material === 'metal') {
+      const isMetal = material === 'metal';
+      const bodyFreq = baseFreq * (isMetal ? 1.04 : 0.84);
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(bodyFreq, now);
+      osc.frequency.exponentialRampToValueAtTime(bodyFreq * 1.2, now + 0.08);
+      gain.gain.setValueAtTime(0.075, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+
+      const overtone = ctx.createOscillator();
+      const oGain = ctx.createGain();
+      overtone.type = 'sine';
+      overtone.frequency.setValueAtTime(baseFreq * (isMetal ? 2.6 : 1.9), now);
+      overtone.frequency.exponentialRampToValueAtTime(baseFreq * (isMetal ? 2.4 : 1.65), now + 0.055);
+      oGain.gain.setValueAtTime(isMetal ? 0.032 : 0.022, now);
+      oGain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+      overtone.connect(oGain);
+      oGain.connect(this.getSfxDest(ctx));
+      overtone.onended = () => {
+        disconnectSafe(overtone);
+        disconnectSafe(oGain);
+      };
+      overtone.start(now);
+      overtone.stop(now + 0.065);
+    } else {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(baseFreq, now);
+      osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.35, now + 0.085);
+      gain.gain.setValueAtTime(0.085, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+    }
+
     osc.connect(gain);
     gain.connect(this.getSfxDest(ctx));
     osc.onended = () => {
@@ -502,10 +624,10 @@ export class SoundEngine {
       disconnectSafe(gain);
     };
     osc.start(now);
-    osc.stop(now + 0.095);
+    osc.stop(endTime);
   }
 
-  public playBulldoze(): void {
+  public playBulldoze(heavy = false): void {
     const ctx = this.ensureContext();
     if (!ctx || this._sfxMuted) return;
     const now = ctx.currentTime;
@@ -519,7 +641,7 @@ export class SoundEngine {
     src.buffer = buffer;
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(300, now);
+    filter.frequency.setValueAtTime(heavy ? 220 : 300, now);
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.14, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
@@ -532,6 +654,24 @@ export class SoundEngine {
       disconnectSafe(gain);
     };
     src.start(now);
+
+    if (heavy) {
+      const thump = ctx.createOscillator();
+      const tGain = ctx.createGain();
+      thump.type = 'sine';
+      thump.frequency.setValueAtTime(95, now);
+      thump.frequency.exponentialRampToValueAtTime(38, now + 0.17);
+      tGain.gain.setValueAtTime(0.14, now);
+      tGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+      thump.connect(tGain);
+      tGain.connect(this.getSfxDest(ctx));
+      thump.onended = () => {
+        disconnectSafe(thump);
+        disconnectSafe(tGain);
+      };
+      thump.start(now);
+      thump.stop(now + 0.19);
+    }
   }
 
   public playBlessing(): void {
@@ -966,5 +1106,82 @@ export class SoundEngine {
       osc.start(now);
       osc.stop(now + 1.28);
     }
+  }
+
+  public playSeagullCall(): void {
+    const ctx = this.ensureContext();
+    if (!ctx || this._sfxMuted) return;
+    const now = ctx.currentTime;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = 1700;
+    filter.Q.value = 1.8;
+    filter.connect(this.getSfxDest(ctx));
+
+    const chirps = [
+      { offset: 0, dur: 0.28, f0: 1950, f1: 1420, peak: 0.009 },
+      { offset: 0.34, dur: 0.24, f0: 1860, f1: 1380, peak: 0.0072 },
+    ];
+    for (let i = 0; i < chirps.length; i++) {
+      const c = chirps[i];
+      const t = now + c.offset;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(c.f0, t);
+      osc.frequency.exponentialRampToValueAtTime(c.f1, t + c.dur);
+      gain.gain.setValueAtTime(0.0004, t);
+      gain.gain.linearRampToValueAtTime(c.peak, t + 0.045);
+      gain.gain.exponentialRampToValueAtTime(0.0004, t + c.dur);
+      osc.connect(gain);
+      gain.connect(filter);
+      const isLast = i === chirps.length - 1;
+      osc.onended = () => {
+        disconnectSafe(osc);
+        disconnectSafe(gain);
+        if (isLast) disconnectSafe(filter);
+      };
+      osc.start(t);
+      osc.stop(t + c.dur + 0.02);
+    }
+  }
+
+  public playLeafRustle(intensity = 0.5): void {
+    const ctx = this.ensureContext();
+    if (!ctx || this._sfxMuted) return;
+    const now = ctx.currentTime;
+    const dur = 0.45;
+    const len = Math.max(1, Math.floor(ctx.sampleRate * dur));
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < len; i++) {
+      const u = i / len;
+      const env = Math.sin(u * Math.PI);
+      const white = Math.random() * 2 - 1;
+      last = 0.45 * last + 0.55 * white;
+      data[i] = last * env;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = 1400;
+    filter.Q.value = 1.1;
+    const peak = 0.008 * clamp01(0.4 + clamp01(intensity) * 0.6);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0004, now);
+    gain.gain.linearRampToValueAtTime(peak, now + dur * 0.4);
+    gain.gain.exponentialRampToValueAtTime(0.0004, now + dur);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.getSfxDest(ctx));
+    src.onended = () => {
+      disconnectSafe(src);
+      disconnectSafe(filter);
+      disconnectSafe(gain);
+    };
+    src.start(now);
+    src.stop(now + dur + 0.02);
   }
 }
