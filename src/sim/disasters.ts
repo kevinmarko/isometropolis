@@ -3,6 +3,7 @@ import { getDepartmentBudgetMult, isMultiTile, isMultiTilePrimary } from './cons
 import { isCrisisEnabled } from './crisisSettings.ts';
 import { getActiveDisasterModifiers, stepTelegraphedDisasterTick } from './telegraphedDisasters.ts';
 import { getSeaLevelSurgeProfile, isCoastalTileShielded } from './seaLevel.ts';
+import { activeReliefSitesForCiv, recordDisasterLoss } from './disasterRecovery.ts';
 import type {
   Civilization,
   Coord,
@@ -356,6 +357,7 @@ export function evaluateHazardResilience(
       }
     }
   };
+  hospitalCount += activeReliefSitesForCiv(ctx, civ.id, 'field_hospital').length;
 
   if (opts?.civOwnedTiles !== undefined) {
     const owned = opts.civOwnedTiles;
@@ -656,6 +658,11 @@ export function stepCascadingDisastersTick(
           const dmg = Math.max(1, Math.round(6 * (dMods?.floodDamageMult ?? 1) * stormSurgeMult));
           t.hp -= dmg;
           if (t.hp <= 0) {
+            recordDisasterLoss(
+              ctx,
+              t,
+              ctx.activeDisaster?.kind === 'hurricane' ? 'hurricane' : w.type === 'tornado' ? 'tornado' : 'flood'
+            );
             ctx.destroyStructureAt(x, y, true);
             structureDestroyed = true;
           }

@@ -63,6 +63,15 @@ import {
   type JointProject,
 } from '../diplomacy/jointProjects.ts';
 import { cloneTreasurySinks, deserializeTreasurySinks } from '../sinks/treasurySinks.ts';
+import {
+  cloneDisasterLosses,
+  cloneReliefDeployments,
+  sanitizeDisasterLosses,
+  sanitizeReliefDeployments,
+  shiftDisasterLosses,
+  shiftReliefDeployments,
+} from '../disasterRecovery.ts';
+import { serializeActiveParades, shiftSavedParades } from '../events.ts';
 import { scanBorderConnections } from '../regional.ts';
 import { WARFARE_PACING_DEFS, evaluateWorldTension } from '../worldTension.ts';
 import { createDefaultDistrictPolicies } from '../districts.ts';
@@ -443,6 +452,9 @@ export function buildWorldSnapshot(world: WorldState, calendar: SlowCalendarPair
       : null,
     activeDisaster: cloneTelegraphedDisaster(world.activeDisaster),
     lastDisasterEndTick: world.lastDisasterEndTick,
+    disasterLosses: cloneDisasterLosses(world.disasterLosses),
+    reliefDeployments: cloneReliefDeployments(world.reliefDeployments),
+    savedParades: serializeActiveParades(world.events),
     activeRegionalMegaproject: cloneRegionalMegaproject(world.activeRegionalMegaproject),
     completedRegionalMegaprojects: world.completedRegionalMegaprojects.map((r) => ({
       ...r,
@@ -752,7 +764,14 @@ export function applyWorldSnapshotBody(
         : undefined,
       crossCivLabor: c.crossCivLabor ? { ...c.crossCivLabor } : undefined,
       activeDeals: Array.isArray(c.activeDeals) ? c.activeDeals.map((d) => ({ ...d })) : undefined,
-      bonds: Array.isArray(c.bonds) ? c.bonds.map((b) => ({ ...b })) : undefined,
+      bonds: Array.isArray(c.bonds)
+        ? c.bonds.map((b) => ({
+            ...b,
+            ...(typeof b.graceTicks === 'number' && Number.isFinite(b.graceTicks)
+              ? { graceTicks: Math.max(0, Math.round(b.graceTicks)) }
+              : {}),
+          }))
+        : undefined,
       tributeCooldowns: c.tributeCooldowns ? { ...c.tributeCooldowns } : undefined,
       factions: c.factions ? cloneFactionsRecord(c.factions) : createInitialFactions(),
       crisisCooldown:
@@ -1197,6 +1216,8 @@ export function applyWorldSnapshotBody(
     typeof snap.lastDisasterEndTick === 'number' && Number.isFinite(snap.lastDisasterEndTick)
       ? Math.max(0, Math.round(snap.lastDisasterEndTick))
       : undefined;
+  world.disasterLosses = sanitizeDisasterLosses(snap.disasterLosses, MAP_SIZE);
+  world.reliefDeployments = sanitizeReliefDeployments(snap.reliefDeployments, MAP_SIZE);
   world.activeRegionalMegaproject = sanitizeRegionalMegaproject(snap.activeRegionalMegaproject);
   world.completedRegionalMegaprojects = sanitizeCompletedMegaprojects(snap.completedRegionalMegaprojects);
   world.activeCivicSpectacle = sanitizeCivicSpectacle(snap.activeCivicSpectacle);
@@ -1229,6 +1250,7 @@ export function applyWorldSnapshotBody(
   for (const w of world.weather) if (Number.isFinite(w.id)) maxId = Math.max(maxId, w.id + 1);
   for (const d of world.districts) if (Number.isFinite(d.id)) maxId = Math.max(maxId, d.id + 1);
   for (const inv of world.invasions) if (Number.isFinite(inv.id)) maxId = Math.max(maxId, inv.id + 1);
+  for (const rel of world.reliefDeployments) if (Number.isFinite(rel.id)) maxId = Math.max(maxId, rel.id + 1);
   if (world.pendingPeaceOffer && Number.isFinite(world.pendingPeaceOffer.id)) {
     maxId = Math.max(maxId, world.pendingPeaceOffer.id + 1);
   }
@@ -1315,7 +1337,13 @@ export function serializeWorld(world: WorldState, calendar: SlowCalendarPair): s
     activeBridgeKind: world.activeBridgeKind,
     autoApproveTunnels: world.autoApproveTunnels,
     // [feat-resource-deposits-fish-game] a shallow copy per civ, so the live civ keeps its transient rates
-    civs: world.civs.map((c) => ({ ...c, ...TRANSIENT_FISH_AND_GAME_FIELDS })),
+    civs: world.civs.map((c) => ({
+      ...c,
+      ...TRANSIENT_FISH_AND_GAME_FIELDS,
+      fuelAutoImportGoldPerTick: undefined,
+      fuelAutoImportedCoalTons: undefined,
+      fuelAutoImportedOilTons: undefined,
+    })),
     units: world.units,
     weather: world.weather,
     tradeRoutes: world.tradeRoutes,
@@ -1351,6 +1379,9 @@ export function serializeWorld(world: WorldState, calendar: SlowCalendarPair): s
     activeRegionalBid: world.activeRegionalBid,
     activeDisaster: world.activeDisaster,
     lastDisasterEndTick: world.lastDisasterEndTick,
+    disasterLosses: cloneDisasterLosses(world.disasterLosses),
+    reliefDeployments: cloneReliefDeployments(world.reliefDeployments),
+    savedParades: serializeActiveParades(world.events),
     activeRegionalMegaproject: world.activeRegionalMegaproject,
     completedRegionalMegaprojects: world.completedRegionalMegaprojects,
     activeCivicSpectacle: world.activeCivicSpectacle,
@@ -1531,6 +1562,15 @@ export function expandLegacySnapshot(snap: WorldSnapshot): { snap: WorldSnapshot
             center: shiftCoord(snap.activeDisaster.center),
           },
         }
+      : {}),
+    ...(Array.isArray(snap.disasterLosses)
+      ? { disasterLosses: shiftDisasterLosses(snap.disasterLosses, offset, MAP_SIZE) }
+      : {}),
+    ...(Array.isArray(snap.reliefDeployments)
+      ? { reliefDeployments: shiftReliefDeployments(snap.reliefDeployments, offset, MAP_SIZE) }
+      : {}),
+    ...(Array.isArray(snap.savedParades)
+      ? { savedParades: shiftSavedParades(snap.savedParades, offset, MAP_SIZE) }
       : {}),
     ...(snap.draftPlan && Array.isArray(snap.draftPlan.items)
       ? {

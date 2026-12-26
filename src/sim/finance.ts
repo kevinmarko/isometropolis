@@ -8,6 +8,8 @@ import {
   // [/feat-budget-emergency]
 } from '../types.ts';
 import { CitySystemsReport } from './citySystems.ts';
+import { getRestorableDisasterLosses } from './disasterRecovery.ts';
+import { isCollapsedRuin } from './constants.ts';
 
 export interface BondTierDef {
   tier: MunicipalBond['tier'];
@@ -54,7 +56,36 @@ export const BOND_TIERS: Record<MunicipalBond['tier'], BondTierDef> = {
     paymentPerTick: 18.5,
   },
   // [/feat-budget-emergency]
+  disaster_relief: {
+    tier: 'disaster_relief',
+    label: 'Emergency Relief Bond',
+    principal: 600,
+    totalTicks: 80,
+    interestRatePct: 2,
+    paymentPerTick: 7.65,
+  },
 };
+
+export const DISASTER_RELIEF_GRACE_TICKS = 12;
+
+export function canIssueDisasterReliefBond(ctx: WorldContext, civ: Civilization): boolean {
+  if ((civ.bonds ?? []).some((b) => b.tier === 'disaster_relief')) return false;
+  if (ctx.activeDisaster && ctx.activeDisaster.targetCivId === civ.id) return true;
+  if (ctx.lastDisasterEndTick !== undefined && ctx.lastDisasterEndTick !== null && ctx.totalTicks - ctx.lastDisasterEndTick <= 45) {
+    return true;
+  }
+  if (getRestorableDisasterLosses(ctx, civ.id).length > 0) return true;
+  const rows = ctx.tiles;
+  for (let y = 0; y < rows.length; y++) {
+    const row = rows[y];
+    if (!row) continue;
+    for (let x = 0; x < row.length; x++) {
+      const t = row[x];
+      if (t && t.ownerCivId === civ.id && isCollapsedRuin(t)) return true;
+    }
+  }
+  return false;
+}
 
 /**
  * Credit rating from the city's means and its debt. [review-fix] Debt is judged against what the city can carry, not
@@ -142,6 +173,37 @@ export function issueBond(
     return { ok: false, reason: 'No active civilization found.' };
   }
   if (!civ.bonds) civ.bonds = [];
+  if (tier === 'disaster_relief') {
+    if (!canIssueDisasterReliefBond(ctx, civ)) {
+      return { ok: false, reason: 'Emergency Relief Bonds are only available during or after a disaster (max 1 active).' };
+    }
+    if (civ.bonds.length >= 4) {
+      return { ok: false, reason: 'Maximum of 4 active bonds (including 1 Emergency Relief Bond) reached.' };
+    }
+    const effRate = def.interestRatePct;
+    const totalRepay = def.principal * (1 + effRate / 100);
+    const paymentPerTick = Number((totalRepay / def.totalTicks).toFixed(2));
+    const bond: MunicipalBond = {
+      id: `bond-${tier}-${ctx.paceYear}-${ctx.nextId()}`,
+      tier,
+      label: def.label,
+      principal: def.principal,
+      remainingTicks: def.totalTicks,
+      totalTicks: def.totalTicks,
+      paymentPerTick,
+      interestRatePct: effRate,
+      graceTicks: DISASTER_RELIEF_GRACE_TICKS,
+    };
+    civ.bonds.push(bond);
+    civ.gold += def.principal;
+    civ.creditRating = computeCreditRating(civ, sys);
+    ctx.addChronicle(
+      `Issued ${def.label} (+${def.principal}🪙 at ${effRate}% · ${DISASTER_RELIEF_GRACE_TICKS}t grace · -${paymentPerTick}🪙/t for ${def.totalTicks}t).`,
+      'good',
+      civ.capital ?? undefined
+    );
+    return { ok: true, bond };
+  }
   if (civ.bonds.length >= 3) {
     return { ok: false, reason: 'Maximum of 3 active Municipal Bonds reached.' };
   }
@@ -369,6 +431,11 @@ export function tickBondsForCiv(civ: Civilization, sys?: CitySystemsReport): num
   let hadMissedPayment = false;
   const remaining: MunicipalBond[] = [];
   for (const bond of civ.bonds) {
+    if ((bond.graceTicks ?? 0) > 0) {
+      bond.graceTicks = Math.max(0, (bond.graceTicks ?? 0) - 1);
+      remaining.push(bond);
+      continue;
+    }
     const scheduled = bond.remainingTicks > 0;
     let fullyPaid = true;
     if (scheduled) {

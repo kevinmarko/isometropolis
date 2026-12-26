@@ -212,7 +212,7 @@ function makeTestWorld(gridSize = 12) {
 }
 
 describe('Neighborhood Evolution: Heritage Quarters, Gentrification & Urban Blight', () => {
-  it('defines all 7 district policies in DISTRICT_POLICY_DEFS and createDefaultDistrictPolicies', () => {
+  it('defines all 11 district policies in DISTRICT_POLICY_DEFS and createDefaultDistrictPolicies', () => {
     const defaults = createDefaultDistrictPolicies();
     expect(defaults).toEqual({
       highRiseBan: false,
@@ -222,6 +222,10 @@ describe('Neighborhood Evolution: Heritage Quarters, Gentrification & Urban Blig
       historicPreservation: false,
       inclusionaryZoning: false,
       rentStabilization: false,
+      pedestrianCore: false,
+      historicHeightCap: false,
+      cleanAirZone: false,
+      nightlifeZone: false,
     });
 
     const keys = [
@@ -232,6 +236,10 @@ describe('Neighborhood Evolution: Heritage Quarters, Gentrification & Urban Blig
       'historicPreservation',
       'inclusionaryZoning',
       'rentStabilization',
+      'pedestrianCore',
+      'historicHeightCap',
+      'cleanAirZone',
+      'nightlifeZone',
     ] as const;
     for (const k of keys) {
       expect(DISTRICT_POLICY_DEFS[k]).toBeDefined();

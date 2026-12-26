@@ -88,6 +88,7 @@ export const HEAVY_TESTS = [
   'src/__tests__/sc3kZoningAndVariety.test.ts', // ~20 s: meshes all 16 SC3K archetypes and checks z-fighting
   'src/__tests__/spatialSupplyChainOracle.test.ts', // ~40 s: showcase + organic sims checked call-by-call vs an oracle
   'src/__tests__/cityEvents.test.ts', // ~13 s: a dozen small towns ticked through whole games, concerts and parades
+  'src/__tests__/paradeSaveAndRivalEvents.test.ts', // ~12 s: mid-parade save/load determinism and rival festival lifecycle
   'src/__tests__/crisisToggles.test.ts', // ~40 s: 120-tick + 2x 60-tick showcase runs with crisis switches
   'src/__tests__/tickSlicing.test.ts', // ~15 s: sliced vs synchronous macro tick, showcase city stepped twice
   'src/__tests__/neighbourhoodSig.test.ts', // ~9 s: 300+ far-ring edits, each rebuilding a showcase chunk's buildings

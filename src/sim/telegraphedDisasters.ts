@@ -23,6 +23,7 @@ import {
 } from '../types.ts';
 import { getMultiTileSize, isMegaWonder, isMultiTilePrimary } from './constants.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
+import { recordDisasterLoss } from './disasterRecovery.ts';
 import { startIncident } from './incidents.ts';
 import { isRoadPassable } from './maritime.ts';
 import { removeSkybridgesAt } from './cleanTech/skybridge.ts';
@@ -677,6 +678,7 @@ function applyEarthquakeImpactTick(ctx: WorldContext, d: TelegraphedDisaster): v
         (seismicCode ? 0.4 : 1.0) * (d.chosenResponse === 'emergency_brace' ? 0.6 : 1.0) * opsMult;
       if (t.hp <= 0) {
         if (disasterHashRoll(tick + 7, x * 31 + y) < collapseChance) {
+          recordDisasterLoss(ctx, t, 'earthquake');
           const sz = getMultiTileSize(t);
           for (let dy = 0; dy < sz.h; dy++) {
             for (let dx = 0; dx < sz.w; dx++) {

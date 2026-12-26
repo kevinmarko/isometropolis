@@ -59,11 +59,17 @@ import {
 } from '../sim/factions.ts';
 import {
   BOND_TIERS,
+  canIssueDisasterReliefBond,
   canRefinanceBond,
   computeCreditRating,
   getEffectiveBondInterestPct,
   getTotalBondDebt,
 } from '../sim/finance.ts';
+import {
+  RELIEF_CONFIG,
+  activeReliefSitesForCiv,
+  getRestorableDisasterLosses,
+} from '../sim/disasterRecovery.ts';
 import {
   MACRO_CYCLE_DEFS,
   RESERVE_FUND_INTEREST_RATE,
@@ -946,6 +952,17 @@ export class ModalsController {
         return;
       }
 
+      if (op === 'toggle-seasonal-autobalance') {
+        const nextVal = !chosen.autoBalanceTransitSeasonal;
+        state.setAutoBalanceTransitSeasonal(nextVal, chosen.id);
+        this.renderCityHall();
+        this.deps.onStateMutated(
+          `Automatic seasonal transit rebalancing ${nextVal ? 'enabled' : 'disabled'}.`,
+          'click'
+        );
+        return;
+      }
+
       if (op === 'auto-balance-fleet') {
         const civLines = state.transitLines.filter((l) => l.civId === chosen.id);
         const plan = computeTransitFleetBalancePlan(civLines);
@@ -1517,6 +1534,17 @@ export class ModalsController {
         return;
       }
 
+      const autoImportBtn = target.closest<HTMLButtonElement>('button[data-auto-import-fuel]');
+      if (autoImportBtn?.dataset.autoImportFuel !== undefined) {
+        const enable = autoImportBtn.dataset.autoImportFuel === '1';
+        const state = this.deps.getState();
+        if (state.setAutoImportFuel(enable)) {
+          this.renderCityHall();
+          this.deps.onStateMutated(`Dry-seam fuel auto-import ${enable ? 'enabled' : 'paused'}.`);
+        }
+        return;
+      }
+
       const resPolicyBtn = target.closest<HTMLButtonElement>('button[data-resource-policy]');
       if (resPolicyBtn?.dataset.resourcePolicy) {
         const [resKind, pol] = resPolicyBtn.dataset.resourcePolicy.split(':') as ['coal' | 'oil', import('../types.ts').ResourceTradePolicy];
@@ -1548,6 +1576,44 @@ export class ModalsController {
         if (acceptExportContract(chosen, id, state.totalTicks, hasExportPort(chosen))) {
           this.renderCityHall();
           this.deps.onStateMutated('Accepted new Export Contract.');
+        }
+        return;
+      }
+
+      const reliefStandDownBtn = target.closest<HTMLButtonElement>('button[data-relief-standdown]');
+      if (reliefStandDownBtn?.dataset.reliefStanddown) {
+        const state = this.deps.getState();
+        const id = Number(reliefStandDownBtn.dataset.reliefStanddown);
+        if (state.standDownTemporaryRelief(id)) {
+          this.renderCityHall();
+          this.deps.onStateMutated('Temporary relief site stood down.');
+        }
+        return;
+      }
+
+      const recoveryBtn = target.closest<HTMLButtonElement>('button[data-recovery-action]');
+      if (recoveryBtn?.dataset.recoveryAction) {
+        const action = recoveryBtn.dataset.recoveryAction;
+        const state = this.deps.getState();
+        if (action === 'stage-rebuild') {
+          const res = state.stageDisasterRebuild();
+          if (res.center) this.deps.focusTile(res.center);
+          this.renderCityHall();
+          this.deps.onStateMutated(
+            res.stagedCount > 0
+              ? `Staged ${res.stagedCount} destroyed tile(s) into Master Plan ghosts.`
+              : 'No destroyed tiles waiting for rebuild.'
+          );
+        } else if (action === 'relief-bond') {
+          const res = state.issueMunicipalBond('disaster_relief');
+          this.renderCityHall();
+          this.deps.onStateMutated(res.ok ? 'Issued Emergency Relief Bond (+600🪙 · 2% · 12t grace).' : res.reason);
+        } else if (action === 'deploy-shelter' || action === 'deploy-field-hospital') {
+          const kind = action === 'deploy-shelter' ? 'temp_shelter' : 'field_hospital';
+          const res = state.deployTemporaryRelief(kind);
+          if (res.ok && res.deployment) this.deps.focusTile({ x: res.deployment.x, y: res.deployment.y });
+          this.renderCityHall();
+          this.deps.onStateMutated(res.ok ? `Deployed ${RELIEF_CONFIG[kind].label}.` : res.reason);
         }
         return;
       }
@@ -2205,7 +2271,12 @@ export class ModalsController {
       const nextMacroDef = MACRO_CYCLE_DEFS[macro.nextForecast];
       const taxPol = normalizeTaxPolicy(chosen.taxPolicy, chosen.taxRate ?? 9);
       const reserveBal = Math.round(chosen.reserveFundGold ?? 0);
-      const issueBtns = (['civic', 'infrastructure', 'megaproject'] as const)
+      const reliefBondBtn = canIssueDisasterReliefBond(state, chosen)
+        ? `<button type="button" class="secondary-btn bond-btn" data-bond-issue="disaster_relief"><span class="bond-btn-main">🆘 +600🪙 Emergency Relief Bond (2% · 12t grace · Junk-exempt)</span></button>`
+        : '';
+      const issueBtns =
+        reliefBondBtn +
+        (['civic', 'infrastructure', 'megaproject'] as const)
         .map((tier) => {
           const def = BOND_TIERS[tier];
           const effRate = getEffectiveBondInterestPct(state, chosen, tier, sys);
@@ -2231,7 +2302,7 @@ export class ModalsController {
                       <button type="button" class="mini-btn" data-bond-payoff="${esc(b.id)}">Pay Off</button>
                     </div>
                   </div>
-                  <div class="insp-k">Principal ${b.principal}🪙 · -${b.paymentPerTick}🪙/t · ${b.remainingTicks}/${b.totalTicks}t remaining (${b.interestRatePct}%)</div>
+                  <div class="insp-k">Principal ${b.principal}🪙 · -${b.paymentPerTick}🪙/t · ${b.remainingTicks}/${b.totalTicks}t remaining (${b.interestRatePct}%)${(b.graceTicks ?? 0) > 0 ? ` · <strong>${b.graceTicks}t grace</strong>` : ''}</div>
                   ${
                     (b.arrears ?? 0) > 0
                       ? `<div class="insp-k" style="color:#fca5a5;font-weight:700;">⚠️ Arrears ${Math.round(b.arrears ?? 0)}🪙 overdue · ${b.missedPayments ?? 0} missed payment${(b.missedPayments ?? 0) === 1 ? '' : 's'} (5% late penalty)</div>`
@@ -2512,6 +2583,18 @@ export class ModalsController {
                 <input type="checkbox" data-district-policy-w3="rentStabilization" ${rsChecked} />
                 <span>🛡️ Rent Stabilization (-26 Pressure, +22 Affordability, −6% Tax)</span>
               </label>
+            </div>
+            <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:6px;padding-top:6px;border-top:1px solid var(--border-subtle);">
+              ${(['pedestrianCore', 'historicHeightCap', 'cleanAirZone', 'nightlifeZone'] as const)
+                .map((pk) => {
+                  const def = DISTRICT_POLICY_DEFS[pk];
+                  const chk = activeDist.policies?.[pk] ? 'checked' : '';
+                  return `<label class="insp-k" style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;" title="${esc(def.summary)}">
+                    <input type="checkbox" data-district-policy-w3="${pk}" ${chk} />
+                    <span>${esc(def.label)}</span>
+                  </label>`;
+                })
+                .join('')}
             </div>
           </div>
         `;
@@ -2801,6 +2884,31 @@ export class ModalsController {
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">${emBtns}</div>
         </div>
+        ${(() => {
+          const restorable = getRestorableDisasterLosses(state, chosen.id);
+          const reliefs = activeReliefSitesForCiv(state, chosen.id);
+          const canReliefBond = canIssueDisasterReliefBond(state, chosen);
+          if (restorable.length === 0 && reliefs.length === 0 && !canReliefBond) return '';
+          const reliefRows = reliefs
+            .map(
+              (r) =>
+                `<div class="insp-k" style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-top:3px;"><span>${r.kind === 'field_hospital' ? '🏥 Field Hospital' : '⛺ Temporary Shelter'} (${r.x},${r.y}) · ${r.ticksRemaining}t left</span><button type="button" class="mini-btn" data-relief-standdown="${r.id}">Stand Down</button></div>`
+            )
+            .join('');
+          return `<div class="regional-card" style="margin-top:8px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <strong>🛠️ Post-Disaster Recovery</strong>
+              <span class="insp-k">${restorable.length} damaged tile${restorable.length === 1 ? '' : 's'} · ${reliefs.length} active relief site${reliefs.length === 1 ? '' : 's'}</span>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
+              ${restorable.length > 0 ? `<button type="button" class="primary-btn" data-recovery-action="stage-rebuild">🏗️ Rebuild Damaged Area (${restorable.length})</button>` : ''}
+              ${canReliefBond ? `<button type="button" class="mini-btn" data-recovery-action="relief-bond">💸 Relief Bond (+600🪙 · 2%)</button>` : ''}
+              <button type="button" class="mini-btn" data-recovery-action="deploy-shelter">⛺ Temp Shelter (${RELIEF_CONFIG.temp_shelter.deployCostGold}🪙)</button>
+              <button type="button" class="mini-btn" data-recovery-action="deploy-field-hospital">🏥 Field Hospital (${RELIEF_CONFIG.field_hospital.deployCostGold}🪙)</button>
+            </div>
+            ${reliefRows}
+          </div>`;
+        })()}
         ${(() => {
           const dis = state.activeDisaster;
           if (!dis || dis.targetCivId !== chosen.id) {

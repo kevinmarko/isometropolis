@@ -828,7 +828,9 @@ export function canRedevelopTile(
       const d = districts[i];
       if (d.id === tile.districtId) {
         if (
-          (d.policies.historicPreservation === true || d.specialization === 'historic_waterfront' /* [feat-district-identity] */) &&
+          (d.policies.historicPreservation === true ||
+            d.policies.historicHeightCap === true ||
+            d.specialization === 'historic_waterfront' /* [feat-district-identity] */) &&
           tile.structure !== 'none' &&
           tile.structure !== 'ruins'
         ) {

@@ -127,10 +127,16 @@ describe('saving and loading during a hosted show', () => {
       const stay = await run(null, phase, 6, played);
       const added = host.visitorGold - stay.visitorGold;
       expect(added).toBeGreaterThan(1); // the show really did bring visitors
-      expect(host.gold).toBeLessThanOrEqual(stay.gold);
-      // The fee comes back less the added visitor gold (rounded up, a touch high where some takings ignore crowds).
-      expect(host.fee - host.refund).toBeGreaterThanOrEqual(added);
-      expect(host.fee - host.refund).toBeLessThanOrEqual(added * 1.5 + 2);
+      if (kind === 'parade') {
+        // Active parades now persist across save/load, so they carry on with zero duplicate refund.
+        expect(host.refund).toBe(0);
+        expect(host.gold).toBeLessThanOrEqual(stay.gold);
+      } else {
+        // Non-parade transient shows refund the fee less the added visitor gold.
+        expect(host.gold).toBeLessThanOrEqual(stay.gold);
+        expect(host.fee - host.refund).toBeGreaterThanOrEqual(added);
+        expect(host.fee - host.refund).toBeLessThanOrEqual(added * 1.5 + 2);
+      }
     });
   }
 });

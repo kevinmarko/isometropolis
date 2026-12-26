@@ -4,6 +4,7 @@ import { clearFishNode } from './fishing.ts';
 import { cemeteryKeepReason } from './deathcare.ts';
 import { isElevatedDeckOverhead } from './elRailPlacement.ts';
 import { stepCascadingDisastersTick } from './disasters.ts';
+import { recordDisasterLoss } from './disasterRecovery.ts';
 import { markUnitHazardKilled } from './warfare.ts';
 import { getAspectMiracleBonus } from './pantheon.ts';
 import { isShoreSand } from './waterfront.ts';
@@ -1172,7 +1173,10 @@ export function stepWeatherRealtime(ctx: WorldContext, dt: number, highlightDt =
         const t = ctx.tiles[ty][tx];
         if (t.structure !== 'none' && t.structure !== 'ruins' && t.blessedTimer <= 0) {
           t.hp -= 45;
-          if (t.hp <= 0) ctx.destroyStructureAt(tx, ty, true);
+          if (t.hp <= 0) {
+            recordDisasterLoss(ctx, t, 'tornado');
+            ctx.destroyStructureAt(tx, ty, true);
+          }
         } else if (t.terrain === 'forest') {
           t.terrain = 'grass';
           t.resourceNode = 'none';
@@ -1279,6 +1283,7 @@ function stepElementsTile(ctx: WorldContext, t: Tile, x: number, y: number, acc:
           const px = primary.x;
           const py = primary.y;
           const sz = getMultiTileSize(primary);
+          recordDisasterLoss(ctx, primary, 'fire');
           ctx.destroyStructureAt(px, py, true);
           // Clear active fire on collapse so roaring flames immediately hand off to the collapse burst + smoldering ember bed,
           // and scorch the footprint so freshly burned buildings appear as charred rubble rather than ancient mossy ruins.

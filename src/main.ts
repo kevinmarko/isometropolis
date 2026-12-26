@@ -2373,6 +2373,44 @@ document.getElementById('disaster-alert-pill')?.addEventListener('click', () => 
 });
 document.getElementById('disaster-quick-card')?.addEventListener('click', (e) => {
   const target = e.target as HTMLElement;
+  const recoveryBtn = target.closest<HTMLButtonElement>('button[data-recovery-action]');
+  if (recoveryBtn?.dataset.recoveryAction) {
+    const action = recoveryBtn.dataset.recoveryAction;
+    if (action === 'stage-rebuild') {
+      const res = state.stageDisasterRebuild();
+      syncDraftPlanUI();
+      if (res.center) {
+        followCam.stop();
+        syncFollowCamUI();
+        rotTween.cancel();
+        camCtrl.clearFlight();
+        centerCameraOnTile(cam, res.center.x, res.center.y);
+      }
+      hud.announce(
+        res.stagedCount > 0
+          ? `Staged ${res.stagedCount} destroyed tile(s) into Master Plan ghosts.`
+          : 'No destroyed tiles waiting for rebuild.'
+      );
+      if (res.stagedCount > 0) markUnsaved();
+    } else if (action === 'relief-bond') {
+      const res = state.issueMunicipalBond('disaster_relief');
+      if (res.ok) markUnsaved();
+      hud.announce(res.ok ? 'Issued Emergency Relief Bond (+600🪙 · 2% · 12t grace).' : res.reason ?? 'Unavailable.');
+    } else if (action === 'deploy-shelter' || action === 'deploy-field-hospital') {
+      const kind = action === 'deploy-shelter' ? 'temp_shelter' : 'field_hospital';
+      const res = state.deployTemporaryRelief(kind);
+      if (res.ok && res.deployment) {
+        markUnsaved();
+        centerCameraOnTile(cam, res.deployment.x, res.deployment.y);
+      }
+      hud.announce(res.ok ? `Deployed ${kind === 'temp_shelter' ? 'Temporary Shelter' : 'Field Hospital'}.` : res.reason ?? 'Unavailable.');
+    }
+    hud.updateMetrics(state, true);
+    hud.updateDisasterPill(state);
+    refreshCityHallIfOpen();
+    sound.playClick();
+    return;
+  }
   const choiceBtn = target.closest<HTMLButtonElement>('button[data-disaster-quick-choice]');
   if (choiceBtn?.dataset.disasterQuickChoice) {
     const choice = choiceBtn.dataset.disasterQuickChoice as DisasterResponseChoice;

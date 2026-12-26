@@ -1241,6 +1241,10 @@ function priceDrawn(
     cost.gold = Math.max(0, def.goldCost) * each;
   };
   const preview = previewPiece(on, item, tiles);
+  const collapsedOnTiles = tiles.some((c) => {
+    const t = on.tiles[c.y]?.[c.x];
+    return Boolean(t && t.structure === 'ruins' && t.ruinKind === 'collapsed');
+  });
   if (preview.validTiles > 0) {
     const blockedTiles = Math.max(0, tiles.length - preview.validTiles);
     cost.wood = Math.max(0, preview.woodCost);
@@ -1249,6 +1253,17 @@ function priceDrawn(
     cost.faith = Math.max(0, preview.totalFaith);
     const reason = blockedTiles > 0 ? 'Some tiles here are already taken or cannot be built on.' : undefined;
     return { valid: true, okTiles: preview.validTiles, blockedTiles, ...(reason ? { reason } : {}), cost, tiles };
+  }
+  if (collapsedOnTiles && item.label.startsWith('Rebuild ')) {
+    // Post-disaster rebuild ghost over collapsed rubble: commitDraftPlan clears the rubble atomically before rebuilding.
+    const def = TOOL_DEFS[item.tool];
+    if (def && !world.infiniteMana) {
+      cost.wood = Math.max(0, def.woodCost) * tiles.length;
+      cost.stone = Math.max(0, def.stoneCost) * tiles.length;
+      cost.gold = Math.max(0, def.goldCost) * tiles.length;
+      cost.faith = Math.max(0, def.faithCost) * tiles.length;
+    }
+    return { valid: true, okTiles: tiles.length, blockedTiles: 0, cost, tiles };
   }
   if (ROAD_STOP_TOOLS.has(item.tool)) {
     // A planned road is already on the ground the preview looked at, so only a planned sunken expressway is left.
@@ -1503,6 +1518,18 @@ export function commitDraftPlan(world: WorldState, plan: DraftPlan): DraftCommit
         if (item.tool === 'civ_road') {
           applyTiles = tilesToLay(world, item, (k) => committedRoadTiles.has(k));
           if (applyTiles.length === 0) continue; // that road is already laid there
+        }
+        if (item.label.startsWith('Rebuild ')) {
+          for (const c of applyTiles) {
+            const rt = world.tiles[c.y]?.[c.x];
+            if (rt && rt.structure === 'ruins' && rt.ruinKind === 'collapsed') {
+              rt.structure = 'none';
+              rt.ruinKind = undefined;
+              rt.hp = 0;
+              rt.maxHp = 0;
+              world.markTileDirty?.(c.x, c.y);
+            }
+          }
         }
         const res = withDraftItemOpts(world, item, () => world.applyToolToTiles(item.tool, applyTiles));
         if (res.appliedCount > 0) {

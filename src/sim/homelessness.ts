@@ -22,6 +22,7 @@ import {
   withinFootprintRadius,
 } from './constants.ts';
 import { isRoadPassable } from './maritime.ts';
+import { RELIEF_CONFIG, activeReliefSitesForCiv } from './disasterRecovery.ts';
 import { landValuePressurePct } from './emergentTraits.ts';
 
 export const HOMELESSNESS_MIN_POP = 80;
@@ -152,7 +153,8 @@ export function homelessnessRemedy(
  * Only mutates `civ.homelessCount` and `Tile.hasEncampment` when `advanceTick` is true.
  */
 export function stepHomelessnessTick(
-  ctx: Pick<WorldContext, 'districts' | 'totalTicks' | 'markTileDirty'> & Partial<Pick<WorldContext, 'tiles'>>,
+  ctx: Pick<WorldContext, 'districts' | 'totalTicks' | 'markTileDirty'> &
+    Partial<Pick<WorldContext, 'tiles' | 'reliefDeployments'>>,
   civ: Civilization,
   ownedTiles: readonly Tile[],
   advanceTick: boolean
@@ -235,6 +237,17 @@ export function stepHomelessnessTick(
     if (isValidEncampmentTile(t, civ.id)) {
       campCandidates.push(t);
     }
+  }
+
+  // Active Temporary Shelter deployments supply 120 emergency beds each around their site.
+  const tempShelters = activeReliefSitesForCiv(ctx, civ.id, 'temp_shelter');
+  for (const rel of tempShelters) {
+    const rt = ctx.tiles?.[rel.y]?.[rel.x];
+    if (!rt) continue;
+    const cap = RELIEF_CONFIG.temp_shelter.beds;
+    const rad = RELIEF_CONFIG.temp_shelter.radius;
+    shelterCapacity += cap;
+    shelters.push({ tile: rt, ox: rel.x, oy: rel.y, w: 1, h: 1, radius: rad, capacity: cap, remaining: cap });
   }
 
   const avgResLv = resCount > 0 ? resLvSum / resCount : 45;

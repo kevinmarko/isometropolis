@@ -789,7 +789,8 @@ export function highestSupportedTier(
   const identityCap = identityTierCap(district?.specialization);
   if (identityCap !== null && target > identityCap) target = identityCap as ZoneDensity;
   // [/feat-district-identity]
-  const maxAllowed = district?.policies.highRiseBan ? (Math.min(target, 2) as ZoneDensity) : target;
+  const capFromBan = district?.policies.highRiseBan ? (Math.min(target, 2) as ZoneDensity) : target;
+  const maxAllowed = district?.policies.historicHeightCap ? (Math.min(capFromBan, 1) as ZoneDensity) : capFromBan;
   for (let d = maxAllowed; d >= 1; d--) {
     if (canSupportDensityTier(ctx, civ, x, y, d as ZoneDensity, blockShare)) {
       return d as ZoneDensity;
@@ -6008,7 +6009,9 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
             st === 'craft_market' ||
             st === 'showroom' ||
             st === 'department_store' ||
-            st === 'data_center'
+            st === 'data_center' ||
+            st === 'power_plant' ||
+            st === 'gas_plant'
           ) {
             const road = adjRoadOf(pt);
             if (road) {
@@ -6019,7 +6022,9 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
                       st === 'auto_plant' ||
                       st === 'forge' ||
                       st === 'titan_foundry' ||
-                      st === 'showroom'
+                      st === 'showroom' ||
+                      st === 'power_plant' ||
+                      st === 'gas_plant'
                     ? 'steel_auto'
                     : st === 'semiconductor_fab' ||
                         st === 'electronics_plant' ||

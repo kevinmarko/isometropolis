@@ -170,6 +170,8 @@ const UPSTREAM_INPUT_NEEDED: Partial<Record<StructureType, readonly CommodityKin
   semiconductor_fab: ['tech_goods', 'raw_ore'],
   titan_foundry: ['raw_ore', 'steel_alloys', 'coal_fuel'],
   logistics_hub: ['manufactured_goods', 'processed_food', 'refined_fuel'],
+  power_plant: ['coal_fuel'],
+  gas_plant: ['refined_fuel', 'crude_oil'],
 };
 
 /** What commodities a commercial business buys/stocks to maximize retail margins. */
@@ -404,6 +406,43 @@ export const RESERVE_COAL_FEED_TONS = 1;
 export const RESERVE_OIL_FEED_TONS = 1;
 /** How many buildings a stockpile supplies when it comes in somewhere that supplies nothing of its own. */
 const STOCK_FEED_CAPACITY = 6;
+/** Automatic dry-seam coal import cost per ton when seams run dry. */
+export const COAL_AUTO_IMPORT_PRICE = 0.55;
+/** Automatic dry-seam oil import cost per ton when fields run dry. */
+export const OIL_AUTO_IMPORT_PRICE = 0.7;
+/** Extra surcharge multiplier when auto-importing solely over an unlinked border gateway (no active seaport). */
+export const FUEL_AUTO_IMPORT_UNLINKED_MULT = 1.5;
+/** Minimum treasury cushion before automatic dry-seam fuel imports spend gold. */
+export const FUEL_AUTO_IMPORT_CUSHION_GOLD = 150;
+const MAX_AUTO_IMPORT_FUEL_TONS = 6;
+const HEAVY_INDUSTRY_FUEL_CONSUMERS: ReadonlySet<StructureType> = new Set<StructureType>([
+  'forge',
+  'steel_mill',
+  'factory',
+  'auto_plant',
+  'titan_foundry',
+]);
+
+export function billFuelAutoImports(
+  ctx: Pick<WorldContext, 'totalTicks'>,
+  civ: Civilization,
+  report: BusinessEcosystemReport
+): void {
+  const tick = ctx.totalTicks ?? 0;
+  const cost = report.fuelAutoImportGoldPerTick ?? 0;
+  const coalTons = report.coalAutoImportTons ?? 0;
+  const oilTons = report.oilAutoImportTons ?? 0;
+  civ.fuelAutoImportGoldPerTick = cost;
+  civ.fuelAutoImportedCoalTons = coalTons;
+  civ.fuelAutoImportedOilTons = oilTons;
+  if (tick <= 0 || cost <= 0 || civ.fuelAutoImportBilledTick === tick) return;
+  if (civ.gold < FUEL_AUTO_IMPORT_CUSHION_GOLD) return;
+  const spend = Math.min(cost, Math.max(0, civ.gold - FUEL_AUTO_IMPORT_CUSHION_GOLD));
+  if (spend > 0) {
+    civ.gold = Number((civ.gold - spend).toFixed(2));
+  }
+  civ.fuelAutoImportBilledTick = tick;
+}
 
 export interface BusinessEcosystemEvaluation {
   report: ReserveFeedReport;
@@ -492,11 +531,24 @@ export function oilLeftForSale(
 export function evaluateBusinessEcosystem(
   tiles: Tile[][],
   civ: Pick<Civilization, 'id' | 'era' | 'supplyChainReport' | 'portImports' | 'fishingRate'> &
-    Partial<Pick<Civilization, 'gold' | 'coal' | 'coalTradePolicy' | 'oil' | 'oilTradePolicy' | 'capital'>>,
+    Partial<
+      Pick<
+        Civilization,
+        'gold' | 'coal' | 'coalTradePolicy' | 'oil' | 'oilTradePolicy' | 'capital' | 'autoImportFuel'
+      >
+    >,
   ownedTiles?: readonly Tile[],
   freight: FreightComponents = buildFreightComponents(tiles, civ),
   /** `listShortages: false` leaves out "Who is waiting for goods?", which only the player's panel reads. */
-  { listShortages = true, depositCandidates }: { listShortages?: boolean; depositCandidates?: readonly Tile[] } = {}
+  {
+    listShortages = true,
+    depositCandidates,
+    hasBorderFreightGateway = false,
+  }: {
+    listShortages?: boolean;
+    depositCandidates?: readonly Tile[];
+    hasBorderFreightGateway?: boolean;
+  } = {}
 ): BusinessEcosystemEvaluation {
   const civTiles: Tile[] = [];
   if (ownedTiles) {
@@ -530,9 +582,14 @@ export function evaluateBusinessEcosystem(
   const activeDistinctIndustrialTypes = new Set<StructureType>();
 
   const processors: Tile[] = [];
+  const fuelPlants: Tile[] = [];
   const commercials: Tile[] = [];
   const activePorts: Tile[] = [];
   const logisticsHubs: HubNode[] = [];
+  let exhaustedCoalMines = 0;
+  let liveCoalMines = 0;
+  let exhaustedOilDerricks = 0;
+  let liveOilDerricks = 0;
   const supplierRemaining = new Map<Tile, number>();
   const supplierDefaultCap = (t: Tile): number => {
     const st = t.structure;
@@ -563,6 +620,13 @@ export function evaluateBusinessEcosystem(
     const t = civTiles[i];
     if (t.structure === 'none' || t.buildProgress < 80 || !isMultiTilePrimary(t)) continue;
     const st = t.structure;
+    if (st === 'coal_mine' && t.buildProgress >= 100) {
+      if (t.resourceNode === 'coal' && (t.resourceAmount ?? 1) > 0) liveCoalMines++;
+      else exhaustedCoalMines++;
+    } else if (st === 'oil_derrick' && t.buildProgress >= 100) {
+      if (t.resourceNode === 'oil' && (t.resourceAmount ?? 1) > 0) liveOilDerricks++;
+      else exhaustedOilDerricks++;
+    }
     const requiresFullBuild =
       st === 'coal_mine' ||
       st === 'oil_derrick' ||
@@ -631,6 +695,11 @@ export function evaluateBusinessEcosystem(
       st === 'eco_arcology' ||
       st === 'pedestrian_street'
     ) {
+      continue;
+    }
+
+    if (st === 'power_plant' || st === 'gas_plant') {
+      if (!vac) fuelPlants.push(t);
       continue;
     }
 
@@ -825,6 +894,72 @@ export function evaluateBusinessEcosystem(
   const feedingCoal = feedFromStock('coal_fuel', civ.coalTradePolicy, civ.coal);
   const feedingOil = feedFromStock('crude_oil', civ.oilTradePolicy, civ.oil);
 
+  // Automatic dry-seam fuel import over freight gateways when local mines/derricks are exhausted (or explicitly forced).
+  let autoImportCoalActive = false;
+  let autoImportOilActive = false;
+  const gatewayTile =
+    activePorts[0] ??
+    logisticsHubs.find((hub) => freight.groupsOf(hub.tile).length > 0)?.tile ??
+    (civ.capital ? tiles[civ.capital.y]?.[civ.capital.x] : undefined);
+  const hasFreightGateway = activePorts.length > 0 || hasBorderFreightGateway;
+  const autoImportAllowed =
+    civ.autoImportFuel !== false &&
+    hasFreightGateway &&
+    (civ.gold ?? 0) >= FUEL_AUTO_IMPORT_CUSHION_GOLD &&
+    Boolean(gatewayTile);
+  const manualCoalImport = Boolean(civ.portImports?.coal);
+  const manualOilImport = Boolean(civ.portImports?.oil);
+  const hasCoalConsumer =
+    fuelPlants.some((t) => t.structure === 'power_plant') ||
+    processors.some((t) => Boolean(UPSTREAM_INPUT_NEEDED[t.structure]?.includes('coal_fuel')));
+  const hasOilConsumer =
+    fuelPlants.some((t) => t.structure === 'gas_plant') ||
+    processors.some(
+      (t) =>
+        Boolean(UPSTREAM_INPUT_NEEDED[t.structure]?.includes('crude_oil')) ||
+        Boolean(UPSTREAM_INPUT_NEEDED[t.structure]?.includes('refined_fuel'))
+    );
+  const injectAutoFuel = (kind: CommodityKind, tile: Tile): void => {
+    const cap = Math.max(1, activePorts.length || 1) * STOCK_FEED_CAPACITY;
+    if (stockOnlyTiles.has(tile) || !supplierRemaining.has(tile)) {
+      supplierRemaining.set(tile, (supplierRemaining.get(tile) ?? 0) + cap);
+      stockOnlyTiles.add(tile);
+    }
+    let arr = commoditySuppliersList.get(kind);
+    if (!arr) {
+      arr = [];
+      commoditySuppliersList.set(kind, arr);
+    }
+    if (!arr.includes(tile)) arr.push(tile);
+    commoditySupplierCounts.set(kind, (commoditySupplierCounts.get(kind) ?? 0) + 1);
+  };
+  if (
+    autoImportAllowed &&
+    gatewayTile &&
+    civ.coal !== undefined &&
+    liveCoalMines === 0 &&
+    !manualCoalImport &&
+    !feedingCoal &&
+    (exhaustedCoalMines > 0 || civ.autoImportFuel === true) &&
+    hasCoalConsumer
+  ) {
+    injectAutoFuel('coal_fuel', gatewayTile);
+    autoImportCoalActive = true;
+  }
+  if (
+    autoImportAllowed &&
+    gatewayTile &&
+    civ.oil !== undefined &&
+    liveOilDerricks === 0 &&
+    !manualOilImport &&
+    !feedingOil &&
+    (exhaustedOilDerricks > 0 || civ.autoImportFuel === true) &&
+    hasOilConsumer
+  ) {
+    injectAutoFuel('crude_oil', gatewayTile);
+    autoImportOilActive = true;
+  }
+
   /**
    * Hands out capacity shortest link first. At the same distance the demand listed first wins: buildings in map order,
    * then each one's goods in its own order. Capacity only ever runs out, so a demand whose best offer has filled up
@@ -944,9 +1079,37 @@ export function evaluateBusinessEcosystem(
   }
   serve(processorDemands.slice(stage1Count).flat());
 
+  // Route fuel over real freight to power_plant and gas_plant without affecting legacy processor counts.
+  const fuelPlantDemands = fuelPlants.map((fp) => demandsOf(fp, UPSTREAM_INPUT_NEEDED[fp.structure] ?? [], PROCESSOR_RANGE));
+  serve(fuelPlantDemands.flat());
+  let powerPlantsFueledByFreight = 0;
+  let gasPlantsFueledByFreight = 0;
+  for (let i = 0; i < fuelPlants.length; i++) {
+    const fp = fuelPlants[i];
+    const linked = fuelPlantDemands[i].some((d) => d.linked);
+    if (fp.structure === 'power_plant') {
+      if (linked) powerPlantsFueledByFreight++;
+      tileBonuses.set(fp, {
+        outputMult: linked ? 1.06 : 1.0,
+        note: linked
+          ? 'Freight-linked coal supply (+6% MW bonus)'
+          : 'No freight coal link (plant still runs at base output)',
+      });
+    } else if (fp.structure === 'gas_plant') {
+      if (linked) gasPlantsFueledByFreight++;
+      tileBonuses.set(fp, {
+        outputMult: linked ? 1.08 : 1.0,
+        note: linked
+          ? 'Freight-linked oil/refined fuel supply (+8% MW bonus)'
+          : 'No freight fuel link (runs on base fuel budget)',
+      });
+    }
+  }
+
   const commodityBuyerCounts = new Map<CommodityKind, number>();
   const commodityLinkedBuyers = new Map<CommodityKind, number>();
   let b2bMatchedProcessors = 0;
+  let heavyIndustryFueledByFreight = 0;
   let processorMultWeightSum = 0;
   let processorWeightTotal = 0;
   for (let i = 0; i < orderedProcessors.length; i++) {
@@ -986,6 +1149,14 @@ export function evaluateBusinessEcosystem(
     let mult = 1.0 + waterBrewBonus;
     if (matchedKinds.length > 0) {
       b2bMatchedProcessors++;
+      if (
+        HEAVY_INDUSTRY_FUEL_CONSUMERS.has(p.structure) &&
+        processorDemands[i].some(
+          (d) => d.linked && (d.kind === 'coal_fuel' || d.kind === 'refined_fuel' || d.kind === 'crude_oil')
+        )
+      ) {
+        heavyIndustryFueledByFreight++;
+      }
       mult += 0.16 + Math.min(0.12, (matchedKinds.length - 1) * 0.06);
       if (isCannery(p.structure)) mult += 0.06;
     }
@@ -1319,10 +1490,48 @@ export function evaluateBusinessEcosystem(
       )
     : undefined;
 
+  const unlinkedMult = activePorts.length === 0 ? FUEL_AUTO_IMPORT_UNLINKED_MULT : 1.0;
+  const linkedCoalConsumers =
+    powerPlantsFueledByFreight +
+    processorDemands.filter((ds) => ds.some((d) => d.kind === 'coal_fuel' && d.linked)).length;
+  const linkedOilConsumers =
+    gasPlantsFueledByFreight +
+    processorDemands.filter((ds) =>
+      ds.some((d) => (d.kind === 'crude_oil' || d.kind === 'refined_fuel') && d.linked)
+    ).length;
+  const coalAutoImportTons = autoImportCoalActive
+    ? Math.min(MAX_AUTO_IMPORT_FUEL_TONS, Math.max(0, linkedCoalConsumers))
+    : 0;
+  const oilAutoImportTons = autoImportOilActive
+    ? Math.min(MAX_AUTO_IMPORT_FUEL_TONS, Math.max(0, linkedOilConsumers))
+    : 0;
+  const fuelAutoImportGoldPerTick = Number(
+    (
+      (coalAutoImportTons * COAL_AUTO_IMPORT_PRICE + oilAutoImportTons * OIL_AUTO_IMPORT_PRICE) *
+      unlinkedMult
+    ).toFixed(2)
+  );
+
+  // Record fuel-plant freight links in commodityFlows for UI visibility without changing processor counts.
+  for (let i = 0; i < fuelPlantDemands.length; i++) {
+    for (const d of fuelPlantDemands[i]) {
+      commodityBuyerCounts.set(d.kind, (commodityBuyerCounts.get(d.kind) ?? 0) + 1);
+      if (d.linked && !hasSupplyBlockage) {
+        commodityLinkedBuyers.set(d.kind, (commodityLinkedBuyers.get(d.kind) ?? 0) + 1);
+      }
+    }
+  }
+
   const report: ReserveFeedReport = {
     civId: civ.id,
     coalFeedTons,
     oilFeedTons,
+    powerPlantsFueledByFreight,
+    gasPlantsFueledByFreight,
+    heavyIndustryFueledByFreight,
+    coalAutoImportTons,
+    oilAutoImportTons,
+    fuelAutoImportGoldPerTick,
     diversityScore,
     distinctCommoditiesProduced: distinctProduced,
     commodityVarietyMult,

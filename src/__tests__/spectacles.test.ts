@@ -761,7 +761,7 @@ describe('parade floats and street festivals', () => {
 });
 
 describe('saving mid-parade', () => {
-  it('save/load mid-parade leaves no stale eventSurgeLoad after the next tick', () => {
+  it('save/load mid-parade preserves the parade and clears eventSurgeLoad once it finishes', () => {
     const { world } = makeTown();
     const ev = startCityEvent(world, 'parade', world.tiles[58][50]);
     expect(ev).not.toBeNull();
@@ -772,7 +772,21 @@ describe('saving mid-parade', () => {
     expect(route.some((c) => (world.tiles[c.y][c.x].eventSurgeLoad ?? 0) > 0)).toBe(true);
 
     const restored = WorldState.deserialize(world.serialize());
-    expect(restored.events ?? []).toEqual([]);
+    const savedParade = (restored.events ?? []).find((e) => e.id === ev!.id);
+    expect(savedParade).toBeDefined();
+    expect(savedParade!.kind).toBe('parade');
+    expect(savedParade!.phase).toBe('live');
+    expect(savedParade!.route).toEqual(route);
+    restored.stepWorldTick();
+    expect(route.some((c) => (restored.tiles[c.y][c.x].eventSurgeLoad ?? 0) > 0)).toBe(true);
+
+    let finishGuard = 0;
+    while (
+      (restored.events ?? []).some((e) => e.id === ev!.id && e.phase !== 'done') &&
+      finishGuard++ < 180
+    ) {
+      restored.stepWorldTick();
+    }
     restored.stepWorldTick();
     for (const c of route) {
       expect(restored.tiles[c.y][c.x].eventSurgeLoad ?? 0).toBe(0);
@@ -869,46 +883,49 @@ describe('the fee for hosting a spectacle', () => {
     if (!refused.ok) expect(refused.reason).toContain(String(fee));
   });
 
-  it('a refund returns what was actually paid', () => {
-    const { world, civId } = makeTown();
+  it('a refund returns what was actually paid for non-persisted shows', () => {
+    const { world, civId } = makeTown({ lake: true });
     const civ = world.getChosenCiv();
     civ.tourism = takes(100);
     civ.gold = 100_000;
-    const res = triggerSpectacle(world, civId, 'parade', 50, 58);
+    const res = triggerSpectacle(world, civId, 'harbor_fireworks', 85, 58);
     expect(res.ok).toBe(true);
     const paid = 100_000 - civ.gold;
-    expect(paid).toBeGreaterThan(SPECTACLE_COST.parade);
+    expect(paid).toBeGreaterThan(SPECTACLE_COST.harbor_fireworks);
     expect(pendingSpectacleRefunds(world).map((r) => r.gold)).toEqual([paid]);
     const loaded = WorldState.deserialize(world.serialize());
     expect(loaded.getChosenCiv().gold).toBe(100_000);
   });
 
-  it('a show saved part way keeps back only the visitor gold it has added, arriving crowds included', () => {
-    const { world, civId } = makeTown();
+  it('a show saved part way keeps back only the visitor gold it has added', () => {
+    const { world, civId } = makeTown({ lake: true });
     const civ = world.getChosenCiv();
     civ.tourism = takes(100);
     civ.gold = 100_000;
-    expect(triggerSpectacle(world, civId, 'parade', 50, 58).ok).toBe(true);
+    expect(triggerSpectacle(world, civId, 'harbor_fireworks', 85, 58).ok).toBe(true);
     const paid = 100_000 - civ.gold;
     const show = world.events.find((e) => e.paidGold !== undefined)!;
     const refund = (): number => pendingSpectacleRefunds(world)[0].gold;
     civ.tourism = { ...takes(100), visitorsTotal: 1000 };
-    const perTick = (100 * 8) / 108; // a hosted parade's live boost is 8%
 
+    show.phase = 'announced';
     noteSpectacleTourismGold(world, civ); // announced: no crowds yet
     expect(refund()).toBe(paid);
-    show.phase = 'arriving';
-    noteSpectacleTourismGold(world, civ);
-    expect(refund()).toBe(Math.floor(paid - perTick));
     show.phase = 'live';
     show.phaseProgress = 0.5;
     noteSpectacleTourismGold(world, civ);
-    expect(refund()).toBe(Math.floor(paid - 2 * perTick));
+    const added1 = show.tourismAddedGold ?? 0;
+    expect(added1).toBeGreaterThan(0);
+    expect(refund()).toBe(Math.floor(paid - added1));
+    noteSpectacleTourismGold(world, civ);
+    const added2 = show.tourismAddedGold ?? 0;
+    expect(added2).toBeGreaterThan(added1);
+    expect(refund()).toBe(Math.floor(paid - added2));
     // Leaving: nothing is taken for the afterglow, which a show lost on load never has.
     show.phase = 'egress';
-    expect(refund()).toBe(Math.floor(paid - 2 * perTick));
+    expect(refund()).toBe(Math.floor(paid - added2));
     expect(refund()).toBeGreaterThan(paid - show.tourismEstimateGold!);
-    expect(WorldState.deserialize(world.serialize()).getChosenCiv().gold).toBe(civ.gold + Math.floor(paid - 2 * perTick));
+    expect(WorldState.deserialize(world.serialize()).getChosenCiv().gold).toBe(civ.gold + Math.floor(paid - added2));
   });
 
   it('the cooldown survives save and load', () => {

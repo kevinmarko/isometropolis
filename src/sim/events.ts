@@ -576,6 +576,155 @@ export interface EventsRuntime {
   nextBerthCheckTick?: number;
   /** The tile grid whose stale surge loads were swept already (a loaded or restored game has a new grid). */
   sweptGrid?: Tile[][];
+  /** Earliest tick each rival civ may launch a visible festival parade or venue concert. */
+  nextRivalEventTick?: Map<number, number>;
+}
+
+export const RIVAL_FESTIVAL_MIN_POP = 45;
+export const MAX_RIVAL_EVENTS = 2;
+const RIVAL_PARADE_MIN_ROUTE = 10;
+const RIVAL_PARADE_MAX_ROUTE = 20;
+const RIVAL_EVENT_GAP_TICKS = 96;
+
+const VALID_SAVED_PARADE_PHASES: ReadonlySet<CityEventPhase> = new Set<CityEventPhase>([
+  'announced',
+  'arriving',
+  'live',
+  'egress',
+]);
+
+/** Deep-clones active (non-done) parades so they survive save/load and snapshot restore. */
+export function serializeActiveParades(events?: ReadonlyArray<CityEvent>): CityEvent[] {
+  if (!events || events.length === 0) return [];
+  const out: CityEvent[] = [];
+  for (const ev of events) {
+    if (ev.kind !== 'parade' || ev.phase === 'done') continue;
+    out.push({
+      ...ev,
+      ...(ev.route ? { route: ev.route.map((c) => ({ x: c.x, y: c.y })) } : {}),
+      issues: (ev.issues ?? []).map((iss) => ({ ...iss })),
+    });
+  }
+  return out;
+}
+
+/** Validates persisted parade records from JSON or snapshots; skips malformed/out-of-bounds entries. */
+export function sanitizeSavedParades(raw: unknown, mapSize = MAP_SIZE): CityEvent[] {
+  if (!Array.isArray(raw)) return [];
+  const out: CityEvent[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const ev = item as Partial<CityEvent>;
+    if (
+      ev.kind !== 'parade' ||
+      !VALID_SAVED_PARADE_PHASES.has(ev.phase as CityEventPhase) ||
+      typeof ev.id !== 'number' ||
+      !Number.isFinite(ev.id) ||
+      typeof ev.civId !== 'number' ||
+      typeof ev.x !== 'number' ||
+      !Number.isInteger(ev.x) ||
+      ev.x < 0 ||
+      ev.x >= mapSize ||
+      typeof ev.y !== 'number' ||
+      !Number.isInteger(ev.y) ||
+      ev.y < 0 ||
+      ev.y >= mapSize
+    ) {
+      continue;
+    }
+    const route = Array.isArray(ev.route)
+      ? ev.route
+          .filter(
+            (c): c is Coord =>
+              Boolean(c) &&
+              typeof c.x === 'number' &&
+              Number.isInteger(c.x) &&
+              c.x >= 0 &&
+              c.x < mapSize &&
+              typeof c.y === 'number' &&
+              Number.isInteger(c.y) &&
+              c.y >= 0 &&
+              c.y < mapSize
+          )
+          .map((c) => ({ x: c.x, y: c.y }))
+      : undefined;
+    const phaseTicksLeft =
+      typeof ev.phaseTicksLeft === 'number' && Number.isFinite(ev.phaseTicksLeft)
+        ? Math.max(1, Math.round(ev.phaseTicksLeft))
+        : 10;
+    const phaseTicksTotal =
+      typeof ev.phaseTicksTotal === 'number' && Number.isFinite(ev.phaseTicksTotal) && ev.phaseTicksTotal > 0
+        ? Math.round(ev.phaseTicksTotal)
+        : Math.max(phaseTicksLeft, ANNOUNCE_TICKS);
+    out.push({
+      id: ev.id,
+      kind: 'parade',
+      civId: ev.civId,
+      x: ev.x,
+      y: ev.y,
+      w: typeof ev.w === 'number' && ev.w > 0 ? Math.round(ev.w) : 1,
+      h: typeof ev.h === 'number' && ev.h > 0 ? Math.round(ev.h) : 1,
+      venue: ev.venue ?? 'road',
+      title: typeof ev.title === 'string' && ev.title.length > 0 ? ev.title : 'City Parade',
+      startedAtTick: typeof ev.startedAtTick === 'number' && Number.isFinite(ev.startedAtTick) ? ev.startedAtTick : 0,
+      phase: ev.phase as CityEventPhase,
+      phaseTicksLeft,
+      phaseTicksTotal,
+      phaseProgress:
+        typeof ev.phaseProgress === 'number' && Number.isFinite(ev.phaseProgress)
+          ? clamp(ev.phaseProgress, 0, 1)
+          : clamp((phaseTicksTotal - phaseTicksLeft) / phaseTicksTotal, 0, 1),
+      fill: typeof ev.fill === 'number' && Number.isFinite(ev.fill) ? clamp(ev.fill, 0, 1) : 0.6,
+      attendance: typeof ev.attendance === 'number' && Number.isFinite(ev.attendance) ? Math.max(0, Math.round(ev.attendance)) : 1200,
+      ...(route && route.length > 0 ? { route } : {}),
+      issues: Array.isArray(ev.issues)
+        ? ev.issues
+            .filter((iss) => iss && typeof iss.title === 'string' && typeof iss.fix === 'string')
+            .map((iss) => ({
+              kind: iss.kind,
+              severity: Number.isFinite(iss.severity) ? iss.severity : 20,
+              title: iss.title,
+              fix: iss.fix,
+            }))
+        : [],
+      ...(typeof ev.spectacleOnly === 'boolean' ? { spectacleOnly: ev.spectacleOnly } : {}),
+      ...(typeof ev.paidGold === 'number' && Number.isFinite(ev.paidGold) ? { paidGold: ev.paidGold } : {}),
+      ...(typeof ev.tourismEstimateGold === 'number' && Number.isFinite(ev.tourismEstimateGold)
+        ? { tourismEstimateGold: ev.tourismEstimateGold }
+        : {}),
+      ...(typeof ev.tourismAddedGold === 'number' && Number.isFinite(ev.tourismAddedGold)
+        ? { tourismAddedGold: ev.tourismAddedGold }
+        : {}),
+      ...(ev.theme === 'pride' ? { theme: 'pride' } : {}),
+      ...(ev.trigger === 'auto' || ev.trigger === 'player' || ev.trigger === 'season' ? { trigger: ev.trigger } : {}),
+    });
+  }
+  return out;
+}
+
+export function shiftSavedParades(
+  parades: ReadonlyArray<CityEvent> | undefined,
+  offset: number,
+  mapSize = MAP_SIZE
+): CityEvent[] | undefined {
+  if (!parades || parades.length === 0 || offset === 0) return parades ? serializeActiveParades(parades) : undefined;
+  const out: CityEvent[] = [];
+  for (const ev of parades) {
+    const nx = ev.x + offset;
+    const ny = ev.y + offset;
+    if (nx < 0 || nx >= mapSize || ny < 0 || ny >= mapSize) continue;
+    const route = ev.route
+      ?.map((c) => ({ x: c.x + offset, y: c.y + offset }))
+      .filter((c) => c.x >= 0 && c.x < mapSize && c.y >= 0 && c.y < mapSize);
+    out.push({
+      ...ev,
+      x: nx,
+      y: ny,
+      ...(route && route.length > 0 ? { route } : {}),
+      issues: (ev.issues ?? []).map((iss) => ({ ...iss })),
+    });
+  }
+  return out;
 }
 
 const RUNTIME = new WeakMap<object, EventsRuntime>();
@@ -1101,6 +1250,9 @@ function finish(ctx: WorldContext, ev: CityEvent, cancelled: boolean): void {
   const worst = ev.issues[0];
   ev.issues = [];
   runtimeOf(ctx).lastCrime.delete(ev.id);
+  if (ev.civId !== ctx.chosenCivId) {
+    return;
+  }
   if (cancelled || !civ) {
     ctx.addChronicle(`${eventInfoOf(ev).icon} ${ev.title} was called off.`, 'info', { x: ev.x, y: ev.y });
     return;
@@ -1267,6 +1419,11 @@ function advanceTransient(ctx: WorldContext, ev: CityEvent): void {
   }
   const len = ev.phaseTicksTotal ?? ANNOUNCE_TICKS;
   ev.phaseProgress = clamp((len - ev.phaseTicksLeft) / len, 0, 1);
+  if (ev.civId !== ctx.chosenCivId) {
+    // Rival festivals stay visible on the 3D map and road surge grid, with no player chronicle spam, crime spawns, or float units.
+    ev.issues = [];
+    return;
+  }
   if (ev.kind === 'parade') {
     ensureParadeFloats(ctx, ev);
     ev.issues = reliefOn(ctx) ? [] : paradeIssues(ctx, ev);
@@ -1618,10 +1775,10 @@ export function stepEventsTick(ctx: WorldContext): void {
     finish(ctx, ev, ev.phase !== 'egress');
   }
 
-  // 2) Parades, exhibitions and harbor fireworks.
+  // 2) Parades, exhibitions, harbor fireworks, and visible rival festivals.
   for (const ev of events.slice()) {
     if (ev.phase === 'done') continue;
-    if (isTransientKind(ev.kind)) {
+    if (ev.civId !== ctx.chosenCivId || isTransientKind(ev.kind)) {
       const venueGone = ev.kind === 'exhibition' && ctx.tiles[ev.y]?.[ev.x]?.structure !== ev.venue;
       if (venueGone) finish(ctx, ev, true);
       else advanceTransient(ctx, ev);
@@ -1688,6 +1845,98 @@ export function stepEventsTick(ctx: WorldContext): void {
       } else rt.nextExhibitionTick = ctx.totalTicks + 8;
     }
   }
+
+  // 4) Visible rival city festivals & parades (zero unit-cap cost, zero crime spawns, deterministic hash).
+  stepRivalEventsTick(ctx, rt);
+}
+
+function stepRivalEventsTick(ctx: WorldContext, rt: EventsRuntime): void {
+  const events = (ctx.events ??= []);
+  const nextMap = (rt.nextRivalEventTick ??= new Map<number, number>());
+  let activeRival = events.filter((e) => e.civId !== ctx.chosenCivId && e.phase !== 'done').length;
+  if (activeRival >= MAX_RIVAL_EVENTS) return;
+  for (const rival of ctx.civs) {
+    if (!rival.isAlive || rival.id === ctx.chosenCivId) continue;
+    if (rival.population < RIVAL_FESTIVAL_MIN_POP) continue;
+    if (events.some((e) => e.civId === rival.id && e.phase !== 'done')) continue;
+    const wSeed = (ctx as { worldSeed?: number }).worldSeed ?? 1;
+    let due = nextMap.get(rival.id);
+    if (due === undefined) {
+      due = ctx.totalTicks + 16 + (eventHash(wSeed, rival.id, ctx.totalTicks, 41) % 36);
+      nextMap.set(rival.id, due);
+    }
+    if (ctx.totalTicks < due) continue;
+    const seed = eventHash(wSeed, rival.id, ctx.totalTicks, 73);
+    const { anchors } = scanCivic(ctx, rival.id);
+    let spawned = false;
+    if (anchors.length > 0) {
+      const anchor = anchors[seed % anchors.length];
+      const road = roadBeside(ctx.tiles, rival.id, anchor);
+      const route = road
+        ? buildParadeRoute(ctx.tiles, rival.id, { x: road.x, y: road.y }, RIVAL_PARADE_MIN_ROUTE, RIVAL_PARADE_MAX_ROUTE, seed)
+        : null;
+      if (road && route) {
+        events.push({
+          id: eventId(ctx.totalTicks, road.x, road.y),
+          kind: 'parade',
+          civId: rival.id,
+          x: road.x,
+          y: road.y,
+          w: 1,
+          h: 1,
+          venue: anchor.structure,
+          title: `${rival.name} ${ctx.season} Festival Parade`,
+          startedAtTick: ctx.totalTicks,
+          phase: 'arriving',
+          phaseTicksLeft: ARRIVE_TICKS,
+          phaseTicksTotal: ARRIVE_TICKS,
+          phaseProgress: 0,
+          fill: clamp(0.45 + (seed % 40) / 100, 0.45, 0.85),
+          attendance: Math.min(6000, Math.max(400, Math.round(rival.population * 28))),
+          route,
+          issues: [],
+          trigger: 'auto',
+          spectacleOnly: true,
+        });
+        spawned = true;
+      }
+    }
+    if (!spawned && rival.capital) {
+      const ct = ctx.tiles[rival.capital.y]?.[rival.capital.x];
+      if (ct && ct.ownerCivId === rival.id) {
+        events.push({
+          id: eventId(ctx.totalTicks, ct.x, ct.y),
+          kind: 'concert',
+          civId: rival.id,
+          x: ct.x,
+          y: ct.y,
+          w: 1,
+          h: 1,
+          venue: ct.structure,
+          title: `${rival.name} ${ctx.season} Civic Festival`,
+          startedAtTick: ctx.totalTicks,
+          phase: 'arriving',
+          phaseTicksLeft: ARRIVE_TICKS,
+          phaseTicksTotal: ARRIVE_TICKS,
+          phaseProgress: 0,
+          fill: 0.6,
+          attendance: Math.min(4000, Math.max(300, Math.round(rival.population * 20))),
+          issues: [],
+          trigger: 'auto',
+          spectacleOnly: true,
+        });
+        spawned = true;
+      }
+    }
+    nextMap.set(
+      rival.id,
+      ctx.totalTicks + (spawned ? RIVAL_EVENT_GAP_TICKS + (seed % 40) : 24)
+    );
+    if (spawned) {
+      activeRival++;
+      if (activeRival >= MAX_RIVAL_EVENTS) return;
+    }
+  }
 }
 
 /** Per frame: counts down finished events and drops them once the renderer has faded them out. */
@@ -1712,14 +1961,21 @@ export function stepEventsRealtime(ctx: WorldContext, dt: number): void {
  * venue of the chosen civ (the event is written into its saved schedule); `parade` needs a road tile (the route
  * starts there); `exhibition` needs a museum. Returns the event record, or null when it cannot start there.
  */
-export function startCityEvent(ctx: WorldContext, kind: CityEventKind, t: Tile): CityEvent | null {
-  const civ = ctx.getCiv(ctx.chosenCivId);
+export function startCityEvent(ctx: WorldContext, kind: CityEventKind, t: Tile, civId = ctx.chosenCivId): CityEvent | null {
+  const civ = ctx.getCiv(civId);
   if (!civ) return null;
   const events = (ctx.events ??= []);
   if (kind === 'parade') {
     const route = buildParadeRoute(ctx.tiles, civ.id, { x: t.x, y: t.y }, PARADE_MIN_ROUTE, PARADE_MAX_ROUTE, eventHash(ctx.totalTicks, t.x, t.y, 2));
     if (!route) return null;
-    return makeParade(ctx, civ, t, route);
+    const ev = makeParade(ctx, civ, t, route);
+    if (civ.id !== ctx.chosenCivId) {
+      ev.title = `${civ.name} ${ctx.season} Festival Parade`;
+      ev.issues = [];
+      ev.trigger = 'auto';
+      ev.spectacleOnly = true;
+    }
+    return ev;
   }
   if (kind === 'exhibition') {
     if (!isMuseumVenue(t.structure)) return null;
