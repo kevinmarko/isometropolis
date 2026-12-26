@@ -1471,7 +1471,7 @@ export function computeDetailedRciDemand(
   );
   const comRatio = clamp((targetComJobs - sys.comJobs) / Math.max(12, targetComJobs), -0.9, 1.1);
   const unempComPull = openJobs < 0 ? Math.min(20, Math.abs(openJobs) * 0.35) : 0;
-  const shopPull = Math.round(customerPull(civ.cityMarket) * marketRamp(ctx, civ)); // cityMarket.ts: 0 for rivals
+  const shopPull = Math.round(customerPull(civ.cityMarket) * marketRamp(ctx, civ)); // cityMarket.ts: 0 for dead civs or Infinite Mana
   const supplyPull = sys.supplyChainPct >= 95 ? 8 : sys.supplyChainPct < 65 ? -8 : 0;
   const commercial = clamp(
     Math.round(48 + comRatio * 44 + unempComPull + supplyPull + shopPull + comTaxPull * 0.8 + nightBonus),
@@ -4114,7 +4114,8 @@ export function accumulateStructureCount(ctx: WorldContext, c: CivStructureCount
   else if (zCat === 'commercial') c.comLotCells += area;
   else if (zCat === 'industrial') c.indLotCells += area;
   if (isVacant(t)) return;
-  if (t.ownerCivId === ctx.chosenCivId) addTileRunningCost(c.runningCosts, ctx.getCiv(t.ownerCivId), t);
+  const ownerCiv = t.ownerCivId !== null ? ctx.getCiv(t.ownerCivId) : undefined;
+  if (ownerCiv && paysRunningCosts(ctx, ownerCiv)) addTileRunningCost(c.runningCosts, ownerCiv, t);
   // A shop, venue or factory on fire earns nothing until the fire is out (it still costs money to keep). Homes are left
   // out: they are counted for housing, and people do not lose their home while the fire engine is on its way.
   if (closesInFire(t.structure, zCat) && isBuildingOnFire(ctx, t)) {
@@ -9050,6 +9051,13 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
     }
     civ.gold += yields.gold + coalSaleGold + oilSaleGold;
     noteSpectacleTourismGold(ctx, civ, charterMods.goldMult); // what a reload must keep back of a show's fee
+    // Roll over transient unit trip gold accumulated since the last macro tick into a smoothed per-tick rate.
+    const tickUnitGold = civ.unitGoldAccum ?? 0;
+    civ.unitGoldAccum = 0;
+    civ.unitGoldPerTick =
+      civ.unitGoldPerTick === undefined
+        ? tickUnitGold
+        : Number((civ.unitGoldPerTick * 0.5 + tickUnitGold * 0.5).toFixed(2));
     if (paysRunningCosts(ctx, civ)) settleCityBills(ctx, civ, yields.running, yields.gold + coalSaleGold + oilSaleGold);
     else if (civ.cityBills) civ.cityBills.strain = 0; // Infinite Mana switched on: nothing is owed
     if (civ.cityMarket) {

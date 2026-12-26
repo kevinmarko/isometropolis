@@ -287,8 +287,9 @@ describe('service funding', () => {
     expect(getParkDrynessBucket(civ.id)).toBe(0);
   });
 
-  // The player pays services with the other running costs (runningCosts.test.ts); this charge is for rivals.
-  it('charges a rival for funding above 100%, and never pays out for funding below it', () => {
+  // Since Economy Phase 2, alive rivals also pay services with their running costs (sim/runningCosts.ts), so
+  // stepBudgetTick charges 0 directly (avoiding double-billing) and never pays out for funding below 100%.
+  it('delegates rival service charges to runningCosts (never double-charges or pays out below 100%)', () => {
     const w = new WorldState();
     const civ = w.civs.find((c) => c.id !== w.chosenCivId)!;
     place(w, civ.id, 40, 40, 'hospital');
@@ -298,8 +299,7 @@ describe('service funding', () => {
     expect(civ.gold).toBe(500);
     civ.serviceFunding = { ...createDefaultServiceFunding(), health: 150 };
     stepBudgetTick(w);
-    expect(civ.gold).toBeLessThan(500);
-    civ.gold = 500;
+    expect(civ.gold).toBe(500);
     civ.serviceFunding = { ...createDefaultServiceFunding(), health: 0 };
     stepBudgetTick(w);
     expect(civ.gold).toBe(500);

@@ -32,6 +32,7 @@ import {
   SCAN_STRUCTURE,
   areCivsNonHostile,
   canAwardTripPayout,
+  creditUnitGold,
   findNearestTile,
   initTripOrigin,
   isPassableLand,
@@ -116,7 +117,7 @@ function stepUnitAlongTransitLine(
         idx = Math.max(0, maxIdx - 1);
         dir = -1;
       }
-      civ.gold += stopGold;
+      creditUnitGold(civ, stopGold);
       ctx.spawnEffect({
         type: 'spark',
         x: u.x,
@@ -133,7 +134,7 @@ function stepUnitAlongTransitLine(
         idx = Math.min(maxIdx, 1);
         dir = 1;
       }
-      civ.gold += stopGold;
+      creditUnitGold(civ, stopGold);
       ctx.spawnEffect({
         type: 'spark',
         x: u.x,
@@ -143,7 +144,7 @@ function stepUnitAlongTransitLine(
         color: sparkColor,
       });
     } else if (isStop) {
-      civ.gold += u.role === 'tour_bus' ? stopGold : stopGold * 0.35;
+      creditUnitGold(civ, u.role === 'tour_bus' ? stopGold : stopGold * 0.35);
       if (u.role === 'tour_bus') {
         ctx.spawnEffect({
           type: 'spark',
@@ -562,11 +563,11 @@ function stepSanitationTruckUnit(ctx: WorldContext, civ: Civilization, u: UnitAg
         civ.wood += 0.8;
       } else if (homeSt === 'plasma_gasifier') {
         civ.stone += 1.8;
-        civ.gold += 1.0;
+        creditUnitGold(civ, 1.0);
       } else if (homeSt === 'incinerator') {
-        civ.gold += 0.9;
+        creditUnitGold(civ, 0.9);
       } else if (homeSt === 'landfill') {
-        civ.gold += 0.3;
+        creditUnitGold(civ, 0.3);
       } else {
         civ.wood += 1.5;
         civ.stone += 1.0;
@@ -655,11 +656,11 @@ function stepSanitationTruckUnit(ctx: WorldContext, civ: Civilization, u: UnitAg
 function awardDumpDelivery(civ: Civilization, plantStructure: StructureType | undefined): void {
   if (plantStructure === 'plasma_gasifier') {
     civ.stone += 1.2;
-    civ.gold += 0.9;
+    creditUnitGold(civ, 0.9);
   } else if (plantStructure === 'incinerator') {
-    civ.gold += 0.8;
+    creditUnitGold(civ, 0.8);
   } else {
-    civ.gold += 0.25;
+    creditUnitGold(civ, 0.25);
   }
 }
 
@@ -972,7 +973,7 @@ function stepTransitRoadVehicle(ctx: WorldContext, u: UnitAgent, civ: Civilizati
       }
     }
   } else if (moveUnit(ctx, u, dt, u.role === 'tram' ? 3.0 : u.role === 'tour_bus' ? 2.4 : 2.6, 'land')) {
-    civ.gold += u.role === 'tour_bus' ? 0.55 : 0.35;
+    creditUnitGold(civ, u.role === 'tour_bus' ? 0.55 : 0.35);
     if (u.state === 'move') {
       ctx.spawnEffect({
         type: 'spark',
@@ -1126,7 +1127,7 @@ function stepTrainUnit(ctx: WorldContext, u: UnitAgent, civ: Civilization, dt: n
       const nx = Math.floor(u.x);
       const ny = Math.floor(u.y);
       if (nx === u.railDestX && ny === u.railDestY) {
-        civ.gold += 0.9;
+        creditUnitGold(civ, 0.9);
         ctx.spawnEffect({
           type: 'spark',
           x: u.x,
@@ -1186,7 +1187,7 @@ function stepParadeFloatUnit(ctx: WorldContext, u: UnitAgent, civ: Civilization,
       u.stateTimer = 4.0;
     }
   } else if (moveUnit(ctx, u, dt, 2.3, 'land')) {
-    civ.gold += 0.25;
+    creditUnitGold(civ, 0.25);
     ctx.spawnEffect({
       type: 'faith_mote',
       x: u.x,
@@ -1537,7 +1538,7 @@ function stepDeliveryVanUnit(ctx: WorldContext, u: UnitAgent, civ: Civilization,
       u.ty = shop.y + 0.5;
       if (Math.hypot(u.tx - u.x, u.ty - u.y) <= 1.8 || moveUnit(ctx, u, dt, 2.75, 'land')) {
         shop.retailStock = 100;
-        civ.gold += 1.2;
+        creditUnitGold(civ, 1.2);
         u.carryType = 'none';
         u.state = 'idle';
         ctx.spawnEffect({
@@ -1712,7 +1713,7 @@ function stepTraderUnit(ctx: WorldContext, u: UnitAgent, civ: Civilization, dt: 
           arrivedTile &&
           arrivedTile.ownerCivId !== null &&
           (arrivedTile.ownerCivId !== civ.id || Math.hypot(u.x - u.homeX, u.y - u.homeY) > 7);
-        civ.gold += isPartnerOrOutpost ? 12 : 8;
+        creditUnitGold(civ, isPartnerOrOutpost ? 12 : 8);
         civ.knowledge += 1.6;
       }
       u.railDestX = undefined;

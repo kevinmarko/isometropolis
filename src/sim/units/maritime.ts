@@ -32,6 +32,7 @@ import {
   type DeityMods,
   areCivsNonHostile,
   canAwardTripPayout,
+  creditUnitGold,
   findNearestTile,
   inBounds,
   initTripOrigin,
@@ -149,7 +150,7 @@ function stepFishingBoat(
   }
   if (u.state === 'return' && canAwardTripPayout(u)) {
     civ.food += 6 + eraWeight(civ.era) * 2;
-    civ.gold += 7 + eraWeight(civ.era) * 3;
+    creditUnitGold(civ, 7 + eraWeight(civ.era) * 3);
     civ.knowledge += 1.5;
     if (u.carryType === 'food' && u.carryAmount > 0) {
       // The catch, on top of the flat pay.
@@ -207,7 +208,7 @@ export function stepBoatUnit(ctx: WorldContext, u: UnitAgent, civ: Civilization,
     } else {
       if (u.state === 'return' && canAwardTripPayout(u)) {
         civ.food += 6 + eraWeight(civ.era) * 2;
-        civ.gold += 7 + eraWeight(civ.era) * 3;
+        creditUnitGold(civ, 7 + eraWeight(civ.era) * 3);
         civ.knowledge += 1.5;
       }
       u.state = 'idle';
@@ -293,7 +294,7 @@ export function stepFerryUnit(
         if (idx >= waterPath.length) {
           idx = waterPath.length - 1;
           u.state = 'return';
-          civ.gold += 0.6;
+          creditUnitGold(civ, 0.6);
           ctx.spawnEffect({
             type: 'spark',
             x: u.x,
@@ -308,7 +309,7 @@ export function stepFerryUnit(
         if (idx < 0) {
           idx = 0;
           u.state = 'move';
-          civ.gold += 0.6;
+          creditUnitGold(civ, 0.6);
           ctx.spawnEffect({
             type: 'spark',
             x: u.x,
@@ -589,7 +590,7 @@ export function stepCargoShipUnit(ctx: WorldContext, u: UnitAgent, civ: Civiliza
       u.carryAmount <= 0 || areCivsNonHostile(ctx, civ.id, Math.round(u.carryAmount));
     if (partnerOk) {
       const cargoBonus = hasRefinedFuelSupply(civ) ? 1.15 : 1.0;
-      civ.gold += (3 + eraWeight(civ.era)) * cargoBonus;
+      creditUnitGold(civ, (3 + eraWeight(civ.era)) * cargoBonus);
       civ.knowledge += 0.8;
       ctx.spawnEffect({
         type: 'spark',
@@ -879,7 +880,7 @@ export function stepWaterTaxiUnit(ctx: WorldContext, u: UnitAgent, civ: Civiliza
       u.routeDir = dir === 1 ? -1 : 1;
       u.cachedPathIdx = dir === 1 ? path.length - 1 : 0;
       u.berthTimer = 1.6;
-      civ.gold += 0.45;
+      creditUnitGold(civ, 0.45);
     } else {
       u.cachedPathIdx = idx;
     }
@@ -996,7 +997,7 @@ export function stepCruiseShipUnit(ctx: WorldContext, u: UnitAgent, civ: Civiliz
     const partnerOk =
       u.carryAmount <= 0 || areCivsNonHostile(ctx, civ.id, Math.round(u.carryAmount));
     if (partnerOk) {
-      civ.gold += 6 + eraWeight(civ.era) * 2;
+      creditUnitGold(civ, 6 + eraWeight(civ.era) * 2);
       ctx.spawnEffect({
         type: 'spark',
         x: u.x,

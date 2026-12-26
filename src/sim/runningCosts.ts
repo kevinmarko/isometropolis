@@ -1,11 +1,11 @@
 /**
- * Running costs: what the player's city pays every macro tick to keep its buildings, roads and services going.
+ * Running costs: what each living city pays every macro tick to keep its buildings, roads and services going.
  * Plan: docs/superpowers/plans/2026-12-23-running-costs.md. Feature doc: docs/features/running-costs.md.
  *
  * Why: income grows with the city, but the only costs were one-off building prices, so gold piled up and taxes, loans
  * and service funding stopped mattering. A cost that grows with the city keeps gold worth managing.
  *
- * Who pays: the player's city only, and not with Infinite Mana. Rivals are tuned around their own gold sinks.
+ * Who pays: all living cities (player and AI rivals), and not with Infinite Mana.
  *
  * Phase-in: costs climb from nothing to full over `RUNNING_COST_RAMP_TICKS`, counted from the first tick a city meets
  * the rule. A new city gets time to earn, and an old save is not hit with a full bill the moment it loads.
@@ -162,7 +162,7 @@ export function addTransitRunningCost(into: RunningCostTally, ctx: Pick<WorldCon
 }
 
 export function paysRunningCosts(ctx: Pick<WorldContext, 'chosenCivId' | 'infiniteMana'>, civ: Civilization): boolean {
-  return civ.id === ctx.chosenCivId && civ.isAlive && !ctx.infiniteMana;
+  return civ.isAlive && !ctx.infiniteMana;
 }
 
 /** 0..1: how much of the full cost applies now. 0 before the first bill. */
@@ -194,7 +194,7 @@ export function ensureCityBills(ctx: Pick<WorldContext, 'chosenCivId' | 'infinit
  * moves the strain. Warns when the city first cannot pay, then at most once per `BROKE_WARNING_GAP_TICKS`.
  */
 export function settleCityBills(
-  ctx: Pick<WorldContext, 'addChronicle' | 'totalTicks'>,
+  ctx: Pick<WorldContext, 'addChronicle' | 'totalTicks'> & { chosenCivId?: number },
   civ: Civilization,
   bill: { buildings: number; roads: number; total: number },
   netGold: number
@@ -213,7 +213,10 @@ export function settleCityBills(
   }
   if (civ.gold < -0.005) {
     const unpaidShare = Math.min(1, -civ.gold / Math.max(1, bill.total));
-    if (bills.warnedTick === undefined || ctx.totalTicks - bills.warnedTick >= BROKE_WARNING_GAP_TICKS) {
+    if (
+      (ctx.chosenCivId === undefined || civ.id === ctx.chosenCivId) &&
+      (bills.warnedTick === undefined || ctx.totalTicks - bills.warnedTick >= BROKE_WARNING_GAP_TICKS)
+    ) {
       bills.warnedTick = ctx.totalTicks;
       ctx.addChronicle(
         `${civ.name} has run out of gold and cannot pay its bills. Raise taxes, cut service funding, switch off ordinances or add shops before people lose patience.`,

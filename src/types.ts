@@ -2702,8 +2702,12 @@ export interface Civilization {
   warEconomy?: WarEconomyState;
   /** Running costs of the player's city (saved). Undefined (old saves, rivals): not billed yet; the phase-in starts on the next tick. */
   cityBills?: CityBills;
-  /** The city market's clock, switch and last tick's figures (sim/cityMarket.ts). Player's city only. */
+  /** The city market's clock, switch and last tick's figures (sim/cityMarket.ts). */
   cityMarket?: CityMarket;
+  /** Transient accumulator of boat/bus/truck trip gold earned during the current macro tick (not saved). */
+  unitGoldAccum?: number;
+  /** Transient smoothed gold/tick earned by boats, buses and trucks for the budget ledger (not saved). */
+  unitGoldPerTick?: number;
   // [feat-aviation]
   /**
    * Airport tier and runway-noise summary (sim/aviation.ts `refreshCivAviation`). Derived: rebuilt on every
