@@ -4,6 +4,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { WorldState } from '../sim/engine.ts';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 import {
   applyStamp,
   captureBlueprint,
@@ -27,7 +28,7 @@ const AX1 = 70;
 
 /** A flat, empty, player-owned patch with money to spend, the same every time it is built. */
 function arena(): WorldState {
-  const w = new WorldState('living_pantheon', 2026);
+  const w = cachedWorldFromKey('draftStageFidelity:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
   w.infiniteMana = false;
   for (const c of w.civs) c.autoBuild = false;
   const civ = w.getChosenCiv();

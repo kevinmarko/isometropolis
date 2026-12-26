@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { ROAD_STYLE_DEFS, STRUCTURE_DEFS, TOOL_DEFS, isSizableDecreeTool } from '../sim/constants.ts';
 import { SKYBRIDGE_COST_PER_TILE } from '../sim/cleanTech/skybridge.ts';
 import { WorldState } from '../sim/engine.ts';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 import { formatToolCost, isPricedPerTile, priceBadge, toolCost, toolCostForState } from '../ui/toolCost.ts';
 import type { Coord, Tile, ToolId } from '../types.ts';
 
@@ -13,7 +14,7 @@ const STOCK = 100_000;
 
 /** A world that is all flat, dry, owned grass, with a full treasury. One is shared per test: each tool gets its own spot. */
 function flatWorld(): WorldState {
-  const w = new WorldState('living_pantheon', 4242);
+  const w = cachedWorldFromKey('toolCost:living_pantheon:4242', () => new WorldState('living_pantheon', 4242));
   w.autoZoneGridRoads = false;
   for (const c of w.civs) c.autoBuild = false;
   const civ = w.getChosenCiv();

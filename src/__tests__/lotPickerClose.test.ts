@@ -7,6 +7,8 @@ import { WorldState } from '../sim/engine.ts';
 import { closeLotDesignPicker, openLotDesignPicker } from '../ui/lotDesignPicker.ts';
 // @ts-ignore vite ?raw imports (no vite/client types in this tsconfig)
 import mainSrc from '../main.ts?raw';
+// @ts-ignore vite ?raw imports (no vite/client types in this tsconfig)
+import photoModeSrc from '../app/photoModeController.ts?raw';
 
 /** Just enough of an element for the picker to build its panel without a page. */
 function fakeElement() {
@@ -92,8 +94,13 @@ describe('what closes the design picker', () => {
   });
 
   it('starting Photo Mode', () => {
-    const src = body('togglePhotoMode');
-    const from = src.indexOf('if (photoMode) {');
-    expect(src.slice(from, src.indexOf('\n  }', from))).toContain('closeLotDesignPicker(false);');
+    const start = (photoModeSrc as string).indexOf('const toggle = (');
+    expect(start).toBeGreaterThan(-1);
+    const toggleSrc = photoModeSrc.slice(start, photoModeSrc.indexOf('\n  };', start));
+    const from = toggleSrc.indexOf('if (photoMode) {');
+    expect(toggleSrc.slice(from, toggleSrc.indexOf('\n    }', from))).toContain('deps.closeTransientUi();');
+    const closeStart = (mainSrc as string).indexOf('closeTransientUi: () => {');
+    expect(closeStart).toBeGreaterThan(-1);
+    expect(mainSrc.slice(closeStart, mainSrc.indexOf('\n  },', closeStart))).toContain('closeLotDesignPicker(false);');
   });
 });

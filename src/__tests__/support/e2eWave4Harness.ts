@@ -16,6 +16,7 @@ import {
   isMultiTile2x2,
 } from '../../sim/constants.ts';
 import { WorldState, type ToolApplyOutcome } from '../../sim/engine.ts';
+import { cachedWorldFromKey } from '../helpers/fastWorldClone.ts';
 import type {
   Civilization,
   Coord,
@@ -27,7 +28,6 @@ import type {
   TerrainType,
   Tile,
   ToolId,
-  WorldSnapshot,
 } from '../../types.ts';
 import { HudView } from '../../ui/hud.ts';
 import { ModalsController, type ModalsDependencies } from '../../ui/modals.ts';
@@ -415,8 +415,6 @@ export function autoCurateArtifactsViaApi(world: WorldState, civId: number): num
 // Fast Deterministic World & Arena Builders
 // ---------------------------------------------------------------------------
 
-const SNAP_CACHE = new Map<string, WorldSnapshot>();
-
 export interface IsolatedWorldOptions {
   rivals?: boolean;
   autoBuild?: boolean;
@@ -436,15 +434,10 @@ export function createIsolatedWorld(
   opts: IsolatedWorldOptions = {}
 ): WorldState {
   const rivals = opts.rivals !== false;
-  const key = `${preset}:${seed}:${rivals ? 'rivals' : 'solo'}`;
-  let snap = SNAP_CACHE.get(key);
-  if (!snap) {
-    const base = new WorldState(preset, seed, false, { rivals });
-    snap = base.toSnapshot();
-    SNAP_CACHE.set(key, snap);
-  }
-  const world = new WorldState(preset, seed, true, { rivals });
-  world.restoreFromSnapshot(snap, true);
+  const world = cachedWorldFromKey(
+    `e2eW4:${preset}:${seed}:${rivals ? 'rivals' : 'solo'}`,
+    () => new WorldState(preset, seed, false, { rivals })
+  );
   const autoBuild = opts.autoBuild ?? false;
   for (const civ of world.civs) {
     civ.autoBuild = autoBuild;

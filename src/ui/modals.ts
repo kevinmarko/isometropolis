@@ -193,13 +193,13 @@ import {
 } from '../types.ts';
 import { closeTopLayer } from './a11yFallbacks.ts';
 import { UtilityReportView } from './utilityReport.ts';
+import { renderCityTransitManagerHtml } from './transitManagerView.ts';
 import {
   renderMiraclesViewHtml,
   renderOraclesViewHtml,
   renderPantheonViewHtml,
   renderWorldViewHtml,
 } from './pantheonModalView.ts';
-import { renderCityTransitManagerHtml } from './transitManagerView.ts';
 import {
   applyTransitFleetBalancePlan,
   computeTransitFleetBalancePlan,
@@ -509,8 +509,7 @@ export class ModalsController {
       true
     );
 
-    // Utilities report: power / water / sewage / trash tabs from civ.utilityLedger (ui/utilityReport.ts)
-    // (minimal test stubs have no querySelector: skip the report there)
+    // Utilities report: power / water / sewage / trash tabs from civ.utilityLedger
     if (this.utilitiesDialog && typeof this.utilitiesDialog.querySelector === 'function' && typeof this.utilitiesDialog.addEventListener === 'function') {
       const dlg = this.utilitiesDialog;
       this.utilityReport = new UtilityReportView(dlg);

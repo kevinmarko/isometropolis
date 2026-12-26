@@ -277,18 +277,22 @@ export function buildFormalGarden(lot: Lot): void {
       q++;
     }
   }
-  // Glowing turquoise lily pool in the centre (replaced cleanly by Winter ice rink when active)
+  // Glowing turquoise lily pool in the centre (freezes into a reflective Winter pond or swaps for an ice rink)
   if (!hasWinterIceRink(lot)) {
-    f.cyl(f.b.s, 0, 0.009, 0, 0.105 * k, 0.016, wc(P.limestone[2]), 12);
-    f.cyl(f.b.g, 0, 0.026, 0, 0.088 * k, 0.002, rgb('#36bfd8'), 12, 0.088 * k, undefined, activeLit > 0 ? 3.45 : 0);
-    detail(f, () => {
-      for (let i = 0; i < 4; i++) {
-        const a = (i / 4) * Math.PI * 2 + 0.6;
-        const lx = Math.cos(a) * 0.05 * k, lz = Math.sin(a) * 0.05 * k;
-        f.cyl(f.b.s, lx, 0.029, lz, 0.013, 0.002, rgb('#6fbf5a'), 6);
-        f.box(f.b.s, lx, 0.031, lz, 0.008, 0.005, 0.008, rgb('#f472b6'));
-      }
-    });
+    f.cyl(f.b.s, 0, 0.009, 0, 0.105 * k, 0.016, lot.season === 'Winter' ? wc(rgb('#d8e4ec')) : wc(P.limestone[2]), 12);
+    if (lot.season === 'Winter') {
+      f.cyl(f.b.g, 0, 0.026, 0, 0.088 * k, 0.002, rgb('#b9e4f5'), 12, 0.088 * k, undefined, activeLit > 0 ? 3.18 : 0);
+    } else {
+      f.cyl(f.b.g, 0, 0.026, 0, 0.088 * k, 0.002, rgb('#36bfd8'), 12, 0.088 * k, undefined, activeLit > 0 ? 3.45 : 0);
+      detail(f, () => {
+        for (let i = 0; i < 4; i++) {
+          const a = (i / 4) * Math.PI * 2 + 0.6;
+          const lx = Math.cos(a) * 0.05 * k, lz = Math.sin(a) * 0.05 * k;
+          f.cyl(f.b.s, lx, 0.029, lz, 0.013, 0.002, rgb('#6fbf5a'), 6);
+          f.box(f.b.s, lx, 0.031, lz, 0.008, 0.005, 0.008, rgb('#f472b6'));
+        }
+      });
+    }
   }
   for (const [u, v] of [[0, bv - 0.07], [0, -bv + 0.07], [bu - 0.07, 0], [-bu + 0.07, 0]]) {
     const q = f.p(u, 0.01, v);

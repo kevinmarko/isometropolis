@@ -348,12 +348,15 @@ const LODGE_ANY_SPELLING = /hunting[_ ]?lodge/i;
 const MAY_NAME_THE_LODGE: Readonly<Record<string, string>> = {
   'src/sim/constants.ts': 'defines it: the structure and tool definitions, and its zone category',
   'src/sim/engine.ts': "the player's placement (decree, drag, preview, deposit refusal, lot paths) and its slot in the save format",
+  'src/sim/world/toolApply.ts': "the player's decree application delegated from WorldState.applyToolInner",
   'src/sim/world/toolPreview.ts': 'decree preview, drag tiles, deposit refusal and lot paths delegated from WorldState',
   'src/sim/world/placementValidation.ts': 'decree and multi-tile placement checks delegated from WorldState',
   'src/sim/citySystems.ts': 'counts the jobs it gives',
   'src/sim/smartTools.ts': "the player's toolbar: its category, age gate and search words",
   'src/sim/blueprints.ts': 'refuses to copy it into a blueprint',
   'src/sim/civAi.ts': 'counts finished lodges and lets living civs build hunting lodges in woodland sites',
+  'src/sim/ai/aiSpendingAndMilitary.ts': 'AI build wishlist extracted from civAi.ts',
+  'src/sim/ai/aiLeisureBuilds.ts': 'AI leisure builds extracted from civAi.ts',
   'src/sim/ai/civEconomy.ts': 'counts finished lodges for civ economy breakdowns',
   'src/sim/ai/siteScoring.ts': 'evaluates woodland site suitability for rival hunting lodges',
   'src/sim/hunting.ts': 'manages wildlife herds around finished hunting lodges for living civs',
@@ -365,6 +368,7 @@ const MAY_NAME_THE_LODGE_TOOL: readonly string[] = [
   'src/sim/constants.ts',
   'src/sim/constants/tools.ts',
   'src/sim/engine.ts',
+  'src/sim/world/toolApply.ts',
   'src/sim/world/toolPreview.ts',
   'src/sim/smartTools.ts',
 ];
@@ -428,7 +432,7 @@ describe('who builds a lodge', () => {
   it('the scan reads the whole sim and sees the lodge where it is defined and placed', () => {
     expect(sim.size).toBeGreaterThan(80);
     const named = filesMatching(sim, LODGE_IDS);
-    expect(named).toEqual(expect.arrayContaining(['src/sim/constants.ts', 'src/sim/engine.ts', 'src/sim/civAi.ts', 'src/sim/hunting.ts']));
+    expect(named).toEqual(expect.arrayContaining(['src/sim/constants.ts', 'src/sim/world/toolApply.ts', 'src/sim/ai/aiSpendingAndMilitary.ts', 'src/sim/hunting.ts']));
   });
 
   it('only the toolbar files name the player tool id civ_hunting_lodge', () => {
@@ -439,6 +443,8 @@ describe('who builds a lodge', () => {
   it('AI pick lists include hunting_lodge in chooseAiBuild & siteSharedScore while keeping all AI pick declarations intact', () => {
     const civAi = [
       sim.get('src/sim/civAi.ts') ?? '',
+      sim.get('src/sim/ai/aiSpendingAndMilitary.ts') ?? '',
+      sim.get('src/sim/ai/aiLeisureBuilds.ts') ?? '',
       sim.get('src/sim/ai/aiGrowthConfig.ts') ?? '',
       sim.get('src/sim/ai/zoneDemand.ts') ?? '',
       sim.get('src/sim/ai/siteScoring.ts') ?? '',

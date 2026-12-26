@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { evaluateCitySystems } from '../sim/citySystems.ts';
 import { getFixedMultiTileDims } from '../sim/constants.ts';
 import { WorldState } from '../sim/engine.ts';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 import { NEW_UTILITY_TYPES, needsWaterIntake } from '../sim/utilities/common.ts';
 import type { StructureType, ToolId } from '../types.ts';
 
@@ -29,7 +30,7 @@ const TOOL_OF: Record<string, ToolId> = {
 
 /** A flat, owned 30x30 arena at (30..59, 30..59), Age III, AI auto-build off. */
 function arena(): WorldState {
-  const w = new WorldState();
+  const w = cachedWorldFromKey('utilitiesScaffold:default', () => new WorldState());
   w.infiniteMana = true;
   for (const c of w.civs) c.autoBuild = false;
   const civ = w.getChosenCiv();

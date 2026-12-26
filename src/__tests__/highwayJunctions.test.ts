@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { WorldState } from '../sim/engine.ts';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 import { findCarRoute } from '../sim/trafficSolver.ts';
 import { computeRoadTileTopology, getCloverleafPaths } from '../render3d/roads/splines.ts';
 import { OVERPASS_LIFT, isOverpassTile, overpassLift } from '../render3d/roads/overpassGeometry.ts';
@@ -13,7 +14,7 @@ import type { TerrainMeshCache } from '../render/terrainMesh.ts';
 import type { Coord, Tile } from '../types.ts';
 
 function arena(): WorldState {
-  const w = new WorldState();
+  const w = cachedWorldFromKey('highwayJunctions:default', () => new WorldState());
   w.infiniteMana = true;
   for (const c of w.civs) c.autoBuild = false;
   const civ = w.getChosenCiv();

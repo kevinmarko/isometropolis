@@ -114,6 +114,20 @@ interface ContamRegistry {
 }
 const REGISTRIES = new WeakMap<object, ContamRegistry>();
 
+/** Seeds the contamination registry timestamp on freshly cloned tile grids so tick 0 does not prematurely decay. */
+export function seedWaterContamRegistryTick(tiles: Tile[][], totalTicks: number, scan = false): void {
+  const reg: ContamRegistry = { tiles: new Set(), lastTick: totalTicks, lastScan: totalTicks, spreadDone: new Set() };
+  if (scan) {
+    for (let y = 0; y < tiles.length; y++) {
+      const row = tiles[y];
+      for (let x = 0; x < row.length; x++) {
+        if ((row[x].waterContam ?? 0) > 0) reg.tiles.add(row[x]);
+      }
+    }
+  }
+  REGISTRIES.set(tiles, reg);
+}
+
 function scanContaminated(ctx: WorldContext, reg: ContamRegistry): void {
   reg.tiles.clear();
   const rows = ctx.tiles;

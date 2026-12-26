@@ -127,24 +127,43 @@ export function emitSpringCafeUmbrellas(lot: Lot): void {
 export function hasWinterIceRink(lot: Pick<Lot, 'season' | 'tx' | 'ty' | 'hu' | 'hv' | 't'>): boolean {
   if (lot.season !== 'Winter') return false;
   const ps = lot.t.parkStyle ?? 'classic';
-  if (ps !== 'classic' && ps !== 'town_square') return false;
+  if (ps !== 'classic' && ps !== 'town_square' && ps !== 'garden') return false;
+  if (ps === 'garden' && (lot.hu < 0.5 || lot.hv < 0.5)) return false;
   if (hash01(lot.tx, lot.ty, 7621) > 0.5) return false;
   const ck = Math.min(1.55, Math.max(1, Math.min(lot.hu, lot.hv) / 0.5));
   return Math.min(lot.hu - 0.20, 0.19 * ck) >= 0.14 && Math.min(lot.hv - 0.20, 0.19 * ck) >= 0.14;
 }
 
-/** Autumn harvest market stalls & pumpkins, or Winter ice-skating rink, inside parks/squares. */
+const AUTUMN_LEAF_PATCHES: readonly RGB[] = [rgb('#d98c2b'), rgb('#b84f22'), rgb('#e0b341'), rgb('#9e3a24')];
+
+/** Autumn harvest market stalls & pumpkins, fallen leaf drift patches, or Winter ice-skating rink inside parks/squares. */
 export function emitSeasonalParkFeature(lot: Lot): void {
   const season = lot.season;
   if (season !== 'Autumn' && season !== 'Winter') return;
   const ps = lot.t.parkStyle ?? 'classic';
-  if (ps !== 'classic' && ps !== 'town_square') return;
   const f = lot.f;
   const hu = lot.hu;
   const hv = lot.hv;
   const lit = lot.lit > 0 && !lot.abandoned && !lot.damaged && !lot.scorched;
 
   if (season === 'Autumn') {
+    // Fallen autumn leaf drift scatter on all non-abandoned park lots (near-only detail, strictly inside lot)
+    if (!lot.abandoned && !lot.damaged && !lot.scorched) {
+      detail(f, () => {
+        const count = Math.min(10, 4 + Math.floor(Math.min(hu, hv) * 4));
+        for (let i = 0; i < count; i++) {
+          const edge = i % 4;
+          const tPos = hash01(lot.tx + i * 7, lot.ty + i * 3, 7618) * 1.4 - 0.7;
+          const inset = 0.08 + hash01(lot.tx, lot.ty + i * 11, 7619) * 0.12;
+          const lu = edge === 0 ? tPos * (hu - 0.12) : edge === 2 ? tPos * (hu - 0.12) : edge === 1 ? hu - inset : -hu + inset;
+          const lv = edge === 0 ? hv - inset : edge === 2 ? -hv + inset : tPos * (hv - 0.12);
+          const col = AUTUMN_LEAF_PATCHES[(lot.tx + lot.ty + i) % AUTUMN_LEAF_PATCHES.length];
+          const hw = 0.022 + (i % 3) * 0.006;
+          f.flat(f.b.s, lu - hw, lv - hw * 0.7, lu + hw, lv + hw * 0.7, 0.0135 + i * 0.0002, col);
+        }
+      });
+    }
+    if (ps !== 'classic' && ps !== 'town_square') return;
     // Harvest market: ~55% of classic/town_square parks get pitched stalls + pumpkins in clear quadrant 0
     if (hash01(lot.tx, lot.ty, 7611) > 0.55) return;
     const stallW = Math.min(0.20, hu * 0.44);

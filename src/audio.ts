@@ -19,6 +19,10 @@ export interface WorldAudioContext {
   rushHourIntensity?: number; // 0..1
   nearParkRatio?: number;     // 0..1
   isStreetZoom?: boolean;
+  portProximity?: number;     // 0..1
+  viaductRailRatio?: number;  // 0..1
+  stadiumEventActive?: boolean;
+  fireworkIntensity?: number; // 0..1
 }
 
 export interface WorldAmbienceTargets {
@@ -27,13 +31,22 @@ export interface WorldAmbienceTargets {
   cityFilterHz: number;
   streetHumGain: number;
   rainGain: number;
+  rainFilterHz: number;
   windGain: number;
   windFreq: number;
+  windQ: number;
   quakeGain: number;
   birdsActive: boolean;
   cricketsActive: boolean;
   gullsActive: boolean;
   breezeLeavesActive: boolean;
+  harborFoghornActive: boolean;
+  harborFoghornGain: number;
+  viaductRailActive: boolean;
+  viaductRailGain: number;
+  stadiumRoarActive: boolean;
+  stadiumRoarGain: number;
+  fireworksGain: number;
   cuesZoomOk: boolean;
 }
 
@@ -70,13 +83,22 @@ export function computeWorldAmbienceTargets(
       cityFilterHz: Math.round(170 + zoomFactor * 150),
       streetHumGain: 0,
       rainGain: 0,
+      rainFilterHz: 1550,
       windGain: 0,
       windFreq: 320,
+      windQ: 1.2,
       quakeGain: 0,
       birdsActive: false,
       cricketsActive: false,
       gullsActive: false,
       breezeLeavesActive: false,
+      harborFoghornActive: false,
+      harborFoghornGain: 0,
+      viaductRailActive: false,
+      viaductRailGain: 0,
+      stadiumRoarActive: false,
+      stadiumRoarGain: 0,
+      fireworksGain: 0,
       cuesZoomOk: zoom >= 0.85,
     };
   }
@@ -98,8 +120,33 @@ export function computeWorldAmbienceTargets(
   const windStrength = Math.max(wind, snow * 0.65, rain * 0.45);
   let rainGain = Math.min(0.048, rain * 0.052 * (0.4 + 0.6 * zoomFactor));
   let windGain = windStrength > 0.08 ? Math.min(0.055, (windStrength - 0.08) * 0.06 * (0.45 + 0.55 * zoomFactor)) : 0;
-  const windFreq = 260 + windStrength * 460;
-  let quakeGain = quake > 0.01 ? Math.min(0.085, quake * 0.085) : 0;
+  let rainFilterHz = Math.round(1550 - rain * 470);
+  let windFreq = 260 + windStrength * 460;
+  let windQ = 1.2 + windStrength * 2.2;
+  // Seasonal wind & rain colour shifts
+  if (world.season === 'Spring') {
+    rainGain *= 0.92;
+    rainFilterHz = Math.round(1770 - rain * 420);
+    windFreq += 40;
+    windQ = 1.0 + windStrength * 1.8;
+  } else if (world.season === 'Summer') {
+    rainGain = Math.min(0.052, rainGain * 1.08);
+    rainFilterHz = Math.round(1370 - rain * 450);
+    windFreq = Math.max(180, windFreq - 35);
+    windQ = 0.95 + windStrength * 1.6;
+  } else if (world.season === 'Autumn') {
+    rainFilterHz = Math.round(1630 - rain * 460);
+    windGain = Math.min(0.062, windGain * 1.18);
+    windFreq += 65;
+    windQ = 1.55 + windStrength * 2.2;
+  } else if (world.season === 'Winter') {
+    rainGain *= 0.78;
+    rainFilterHz = Math.round(1870 - rain * 380);
+    windGain = Math.min(0.066, windGain * 1.25);
+    windFreq += 145;
+    windQ = 2.0 + windStrength * 2.6;
+  }
+  const quakeGain = quake > 0.01 ? Math.min(0.085, quake * 0.085) : 0;
 
   if (world.paused) {
     return {
@@ -108,16 +155,29 @@ export function computeWorldAmbienceTargets(
       cityFilterHz,
       streetHumGain: 0,
       rainGain: rainGain * 0.35,
+      rainFilterHz,
       windGain: windGain * 0.35,
       windFreq,
+      windQ,
       quakeGain: 0,
       birdsActive: false,
       cricketsActive: false,
       gullsActive: false,
       breezeLeavesActive: false,
+      harborFoghornActive: false,
+      harborFoghornGain: 0,
+      viaductRailActive: false,
+      viaductRailGain: 0,
+      stadiumRoarActive: false,
+      stadiumRoarGain: 0,
+      fireworksGain: 0,
       cuesZoomOk: false,
     };
   }
+
+  const portProx = clamp01(world.portProximity ?? 0);
+  const viaductRatio = clamp01(world.viaductRailRatio ?? 0);
+  const fwIntensity = world.activeFireworks ? clamp01(world.fireworkIntensity ?? 0.85) : 0;
 
   const dawn = audioDawnFactor(world.dayTime);
   const birdsActive =
@@ -134,7 +194,7 @@ export function computeWorldAmbienceTargets(
     rain < 0.25 &&
     zoom >= 0.65;
   const gullsActive = Boolean(
-    waterRatio >= 0.14 &&
+    (waterRatio >= 0.14 || portProx >= 0.12) &&
     zoom >= 0.85 &&
     clamp01(world.nightFactor) < 0.45 &&
     rain < 0.35 &&
@@ -147,6 +207,37 @@ export function computeWorldAmbienceTargets(
     zoom >= 0.9
   );
   const cuesZoomOk = zoom >= 0.85;
+  const harborFoghornActive = Boolean(
+    (world.hasHarbor || portProx >= 0.12) &&
+    (waterRatio > 0.1 || portProx >= 0.2) &&
+    zoom >= 0.75
+  );
+  const fogBoost = rain > 0.2 || snow > 0.2 || world.season === 'Winter' ? 1.25 : 1.0;
+  const harborFoghornGain = harborFoghornActive
+    ? Number(
+        Math.min(
+          0.024,
+          Math.max(portProx, world.hasHarbor ? 0.45 : 0) * (0.4 + 0.6 * zoomFactor) * fogBoost * 0.022
+        ).toFixed(5)
+      )
+    : 0;
+  const viaductRailActive = Boolean(viaductRatio >= 0.08 && (zoom >= 0.75 || world.isStreetZoom));
+  const viaductRailGain = viaductRailActive
+    ? Number(
+        Math.min(
+          0.024,
+          viaductRatio * (0.45 + 0.55 * zoomFactor) * (world.isStreetZoom ? 1.25 : 1) * 0.03
+        ).toFixed(5)
+      )
+    : 0;
+  const stadiumRoarActive = Boolean(world.stadiumEventActive && zoom >= 0.6);
+  const stadiumRoarGain = stadiumRoarActive
+    ? Number(Math.min(0.026, (0.45 + 0.55 * zoomFactor) * 0.026).toFixed(5))
+    : 0;
+  const fireworksGain =
+    fwIntensity > 0 && zoom >= 0.55
+      ? Number(Math.min(0.032, fwIntensity * (0.4 + 0.6 * zoomFactor) * 0.032).toFixed(5))
+      : 0;
 
   return {
     surfGain,
@@ -154,13 +245,22 @@ export function computeWorldAmbienceTargets(
     cityFilterHz,
     streetHumGain,
     rainGain,
+    rainFilterHz,
     windGain,
     windFreq,
+    windQ,
     quakeGain,
     birdsActive,
     cricketsActive,
     gullsActive,
     breezeLeavesActive,
+    harborFoghornActive,
+    harborFoghornGain,
+    viaductRailActive,
+    viaductRailGain,
+    stadiumRoarActive,
+    stadiumRoarGain,
+    fireworksGain,
     cuesZoomOk,
   };
 }
@@ -222,6 +322,8 @@ export class SoundEngine {
   private nextSirenAt = 0;
   private nextFireworkAt = 0;
   private nextHornAt = 0;
+  private nextRailClatterAt = 0;
+  private nextStadiumRoarAt = 0;
 
   public get muted(): boolean {
     return this._muted;
@@ -462,15 +564,13 @@ export class SoundEngine {
     this.streetHumGain?.gain.setTargetAtTime(targets.streetHumGain, now, 0.2);
     this.rainGain?.gain.setTargetAtTime(targets.rainGain, now, 0.22);
     if (this.rainHp && world) {
-      const rainAmt = clamp01(world.rain);
-      this.rainHp.frequency.setTargetAtTime(1550 - rainAmt * 470, now, 0.25);
+      this.rainHp.frequency.setTargetAtTime(targets.rainFilterHz, now, 0.25);
     }
     this.windGain?.gain.setTargetAtTime(targets.windGain, now, 0.25);
     if (this.windFilter) {
       const gust = Math.sin(now * 0.45) * 75;
       this.windFilter.frequency.setTargetAtTime(Math.max(160, targets.windFreq + gust), now, 0.25);
-      const windStr = world ? Math.max(clamp01(world.wind), clamp01(world.snow) * 0.65, clamp01(world.rain) * 0.45) : 0;
-      this.windFilter.Q.setTargetAtTime(1.2 + windStr * 2.2, now, 0.25);
+      this.windFilter.Q.setTargetAtTime(targets.windQ, now, 0.25);
     }
     this.quakeGain?.gain.setTargetAtTime(targets.quakeGain, now, 0.14);
 
@@ -503,18 +603,31 @@ export class SoundEngine {
       this.nextLeafRustleAt = now + 6 + Math.random() * 5;
       this.playLeafRustle(clamp01(world.wind));
     }
+    if (targets.harborFoghornActive && now >= this.nextHornAt) {
+      const hornScale = Math.max(0.45, Math.min(1.25, targets.harborFoghornGain / 0.014));
+      const weatherPace = world.rain > 0.2 || world.snow > 0.2 || world.season === 'Winter' ? 0.78 : 1;
+      this.nextHornAt = now + (16 + Math.random() * 12) * weatherPace;
+      this.playHarborHorn(hornScale);
+    }
+    if (targets.viaductRailActive && now >= this.nextRailClatterAt) {
+      const railScale = Math.max(0.4, Math.min(1.2, targets.viaductRailGain / 0.015));
+      this.nextRailClatterAt = now + 3.5 + Math.random() * 3.5;
+      this.playViaductRailClatter(railScale);
+    }
+    if (targets.stadiumRoarActive && now >= this.nextStadiumRoarAt) {
+      const roarScale = Math.max(0.45, Math.min(1.2, targets.stadiumRoarGain / 0.02));
+      this.nextStadiumRoarAt = now + 6 + Math.random() * 5;
+      this.playStadiumRoar(roarScale);
+    }
+    if (targets.fireworksGain > 0 && now >= this.nextFireworkAt) {
+      const fwScale = Math.max(0.45, Math.min(1.25, targets.fireworksGain / 0.022));
+      this.nextFireworkAt = now + 1.1 + Math.random() * 1.4;
+      this.playFireworkBurst(fwScale);
+    }
     if (targets.cuesZoomOk) {
       if (world.activeEmergency && urbanRatio > 0.12 && now >= this.nextSirenAt) {
         this.nextSirenAt = now + 14 + Math.random() * 8;
         this.playDistantSiren();
-      }
-      if (world.activeFireworks && now >= this.nextFireworkAt) {
-        this.nextFireworkAt = now + 1.3 + Math.random() * 1.3;
-        this.playFireworkBurst();
-      }
-      if (world.hasHarbor && waterRatio > 0.15 && now >= this.nextHornAt) {
-        this.nextHornAt = now + 18 + Math.random() * 12;
-        this.playHarborHorn();
       }
     }
   }
@@ -1033,9 +1146,10 @@ export class SoundEngine {
     osc.stop(now + 1.84);
   }
 
-  public playFireworkBurst(): void {
+  public playFireworkBurst(intensity = 1): void {
     const ctx = this.ensureContext();
     if (!ctx || this._sfxMuted) return;
+    const amp = Math.max(0.25, Math.min(1.4, intensity));
     const now = ctx.currentTime;
     // Muffled launch thump
     const pop = ctx.createOscillator();
@@ -1043,7 +1157,7 @@ export class SoundEngine {
     pop.type = 'sine';
     pop.frequency.setValueAtTime(140, now);
     pop.frequency.exponentialRampToValueAtTime(48, now + 0.14);
-    popGain.gain.setValueAtTime(0.024, now);
+    popGain.gain.setValueAtTime(0.024 * amp, now);
     popGain.gain.exponentialRampToValueAtTime(0.0005, now + 0.15);
     pop.connect(popGain);
     popGain.connect(this.getSfxDest(ctx));
@@ -1054,46 +1168,52 @@ export class SoundEngine {
     pop.start(now);
     pop.stop(now + 0.16);
 
-    // Soft crackle burst
-    const len = Math.floor(ctx.sampleRate * 0.24);
-    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) {
-      const env = Math.pow(1 - i / len, 2.1);
-      data[i] = (Math.random() * 2 - 1) * env * (Math.random() < 0.25 ? 1.0 : 0.35);
+    // Soft crackle burst + occasional secondary pop
+    const bursts = amp >= 0.7 ? [0.04, 0.16] : [0.04];
+    for (let bi = 0; bi < bursts.length; bi++) {
+      const offset = bursts[bi];
+      const dur = bi === 0 ? 0.24 : 0.16;
+      const len = Math.max(1, Math.floor(ctx.sampleRate * dur));
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) {
+        const env = Math.pow(1 - i / len, 2.1);
+        data[i] = (Math.random() * 2 - 1) * env * (Math.random() < 0.25 ? 1.0 : 0.35);
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = bi === 0 ? 2200 : 2750;
+      bp.Q.value = bi === 0 ? 0.8 : 1.0;
+      const cGain = ctx.createGain();
+      cGain.gain.setValueAtTime((bi === 0 ? 0.022 : 0.013) * amp, now + offset);
+      cGain.gain.exponentialRampToValueAtTime(0.0005, now + offset + dur);
+      src.connect(bp);
+      bp.connect(cGain);
+      cGain.connect(this.getSfxDest(ctx));
+      src.onended = () => {
+        disconnectSafe(src);
+        disconnectSafe(bp);
+        disconnectSafe(cGain);
+      };
+      src.start(now + offset);
+      src.stop(now + offset + dur + 0.01);
     }
-    const src = ctx.createBufferSource();
-    src.buffer = buf;
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.value = 2200;
-    bp.Q.value = 0.8;
-    const cGain = ctx.createGain();
-    cGain.gain.setValueAtTime(0.022, now + 0.04);
-    cGain.gain.exponentialRampToValueAtTime(0.0005, now + 0.28);
-    src.connect(bp);
-    bp.connect(cGain);
-    cGain.connect(this.getSfxDest(ctx));
-    src.onended = () => {
-      disconnectSafe(src);
-      disconnectSafe(bp);
-      disconnectSafe(cGain);
-    };
-    src.start(now + 0.04);
-    src.stop(now + 0.29);
   }
 
-  public playHarborHorn(): void {
+  public playHarborHorn(intensity = 1): void {
     const ctx = this.ensureContext();
     if (!ctx || this._sfxMuted) return;
+    const amp = Math.max(0.25, Math.min(1.4, intensity));
     const now = ctx.currentTime;
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
     filter.frequency.value = 340;
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0005, now);
-    gain.gain.linearRampToValueAtTime(0.014, now + 0.2);
-    gain.gain.setValueAtTime(0.013, now + 0.8);
+    gain.gain.linearRampToValueAtTime(0.014 * amp, now + 0.2);
+    gain.gain.setValueAtTime(0.013 * amp, now + 0.8);
     gain.gain.exponentialRampToValueAtTime(0.0005, now + 1.25);
     filter.connect(gain);
     gain.connect(this.getSfxDest(ctx));
@@ -1124,6 +1244,119 @@ export class SoundEngine {
       osc.start(now);
       osc.stop(now + 1.28);
     }
+  }
+
+  /** Rhythmic 4-beat paired rail-joint clack ("da-dum ... da-dum") for elevated rail & HSR viaducts. */
+  public playViaductRailClatter(intensity = 0.7): void {
+    const ctx = this.ensureContext();
+    if (!ctx || this._sfxMuted) return;
+    const amp = Math.max(0.25, Math.min(1.4, intensity));
+    const now = ctx.currentTime;
+    const beats = [0, 0.14, 0.56, 0.7];
+    const clackLen = Math.max(1, Math.floor(ctx.sampleRate * 0.055));
+    const clackBuf = ctx.createBuffer(1, clackLen, ctx.sampleRate);
+    const data = clackBuf.getChannelData(0);
+    for (let i = 0; i < clackLen; i++) {
+      const u = i / clackLen;
+      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - u, 2.2);
+    }
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 1020;
+    bp.Q.value = 1.6;
+    bp.connect(this.getSfxDest(ctx));
+
+    for (let i = 0; i < beats.length; i++) {
+      const t = now + beats[i];
+      const src = ctx.createBufferSource();
+      src.buffer = clackBuf;
+      const nGain = ctx.createGain();
+      nGain.gain.setValueAtTime(0.011 * amp * (i % 2 === 0 ? 1 : 0.78), t);
+      nGain.gain.exponentialRampToValueAtTime(0.0004, t + 0.05);
+      src.connect(nGain);
+      nGain.connect(bp);
+      const isLast = i === beats.length - 1;
+      src.onended = () => {
+        disconnectSafe(src);
+        disconnectSafe(nGain);
+        if (isLast) disconnectSafe(bp);
+      };
+      src.start(t);
+      src.stop(t + 0.058);
+
+      // Steel viaduct girder resonance
+      const girder = ctx.createOscillator();
+      const gGain = ctx.createGain();
+      girder.type = 'triangle';
+      girder.frequency.setValueAtTime(i % 2 === 0 ? 225 : 188, t);
+      girder.frequency.exponentialRampToValueAtTime(118, t + 0.09);
+      gGain.gain.setValueAtTime(0.0085 * amp * (i % 2 === 0 ? 1 : 0.8), t);
+      gGain.gain.exponentialRampToValueAtTime(0.0004, t + 0.095);
+      girder.connect(gGain);
+      gGain.connect(this.getSfxDest(ctx));
+      girder.onended = () => {
+        disconnectSafe(girder);
+        disconnectSafe(gGain);
+      };
+      girder.start(t);
+      girder.stop(t + 0.1);
+    }
+  }
+
+  /** Swelling distant crowd-cheer formant burst during live stadium, concert, or festival events. */
+  public playStadiumRoar(intensity = 0.75): void {
+    const ctx = this.ensureContext();
+    if (!ctx || this._sfxMuted) return;
+    const amp = Math.max(0.25, Math.min(1.4, intensity));
+    const now = ctx.currentTime;
+    const dur = 2.2;
+    const len = Math.max(1, Math.floor(ctx.sampleRate * dur));
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    let b0 = 0, b1 = 0, b2 = 0;
+    for (let i = 0; i < len; i++) {
+      const w = Math.random() * 2 - 1;
+      b0 = 0.997 * b0 + w * 0.029;
+      b1 = 0.985 * b1 + w * 0.032;
+      b2 = 0.950 * b2 + w * 0.048;
+      data[i] = (b0 + b1 + b2 + w * 0.18) * 0.95;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+
+    const f1 = ctx.createBiquadFilter();
+    f1.type = 'bandpass';
+    f1.frequency.setValueAtTime(520, now);
+    f1.frequency.linearRampToValueAtTime(880, now + 0.7);
+    f1.frequency.linearRampToValueAtTime(620, now + dur);
+    f1.Q.value = 1.4;
+
+    const f2 = ctx.createBiquadFilter();
+    f2.type = 'bandpass';
+    f2.frequency.setValueAtTime(1250, now);
+    f2.frequency.linearRampToValueAtTime(1650, now + 0.75);
+    f2.frequency.linearRampToValueAtTime(1320, now + dur);
+    f2.Q.value = 1.6;
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0005, now);
+    g.gain.linearRampToValueAtTime(0.018 * amp, now + 0.45);
+    g.gain.setValueAtTime(0.016 * amp, now + 1.15);
+    g.gain.exponentialRampToValueAtTime(0.0005, now + dur);
+
+    src.connect(f1);
+    src.connect(f2);
+    f1.connect(g);
+    f2.connect(g);
+    g.connect(this.getSfxDest(ctx));
+    src.onended = () => {
+      disconnectSafe(src);
+      disconnectSafe(f1);
+      disconnectSafe(f2);
+      disconnectSafe(g);
+    };
+    src.start(now);
+    src.stop(now + dur + 0.02);
   }
 
   public playSeagullCall(): void {
