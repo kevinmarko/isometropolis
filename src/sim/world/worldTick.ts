@@ -80,7 +80,7 @@ function announcePatronTierUp(
 }
 
 /** Ask a new council question, ahead of any pledge offer the player has left for later. */
-function raiseCouncilQuestion(world: WorldState, question: CivicDilemma): void {
+export function raiseCouncilQuestion(world: WorldState, question: CivicDilemma): void {
   const offer = world.pendingDilemmas.findIndex((d) => !isCouncilBusy(d));
   world.pendingDilemmas.splice(offer < 0 ? world.pendingDilemmas.length : offer, 0, question);
   world.activeDilemma = world.pendingDilemmas[0] ?? null;
