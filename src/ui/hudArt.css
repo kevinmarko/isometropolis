@@ -179,15 +179,33 @@
   border-color: var(--hud-hover-line);
 }
 
-/* 1361-1500 px (the common laptop and 1440 case): the row is full, so type stays one step up from the old sizes but
-   padding, the speed squares and the Faith bar give the width back. Everything fits at 1440 without scrolling. */
-@media (max-width: 1500px) {
+/* Room for the resource strip is the window width minus about 895 px (brand, speed, menus and the Quick Search button
+   are fixed), and the full-size chips need about 822 px, so below roughly 1730 px they must give width back or the Pop
+   chip is cut off. Measured with the sim paused: the strip fits at 1920, 1800, 1730, 1640, 1500 and 1440 px. */
+
+/* 1641-1730 px: only a little is needed. Chips keep their type size and lose 3 px of padding each side, and the Faith bar
+   goes (its 480/500 stays). The city name keeps its full width here. */
+@media (max-width: 1730px) {
   #app > .top-bar > .metrics-strip {
-    padding-inline: 4px;
     gap: 2px;
   }
   #app > .top-bar .metric-chip {
-    padding: 2px 3px;
+    padding: 2px 4px;
+  }
+  #app > .top-bar .faith-mini-track {
+    display: none;
+  }
+}
+
+/* 1361-1640 px (the common laptop and 1440 case): the row is full, so type stays one step up from the old sizes but
+   padding, the speed squares, the Faith bar and the Quick Search hint give the width back. The Pop chip fits at 1440 without scrolling. */
+@media (max-width: 1640px) {
+  #app > .top-bar > .metrics-strip {
+    padding-inline: 4px;
+    gap: 1px;
+  }
+  #app > .top-bar .metric-chip {
+    padding: 2px 2px;
   }
   #app > .top-bar .metric-v {
     font-size: 12px;
@@ -196,10 +214,15 @@
     font-size: 10px;
   }
   #app > .top-bar .faith-mini-track {
-    width: 20px;
+    display: none;
+  }
+  /* The Quick Search button (added to the bar after this pass was first drawn) keeps its magnifier here but drops the
+     "⌘K" hint, which is still in its tooltip and accessible name. Without this the Pop chip is cut off at 1440 px. */
+  #btn-command-palette .cmd-trigger-kbd {
+    display: none;
   }
   #app > .top-bar .city-title-btn {
-    max-width: 92px;
+    max-width: 80px;
     padding: 4px 7px;
     font-size: var(--hud-t-md);
   }
@@ -222,7 +245,7 @@
 @media (max-width: 1360px) {
   #app > .top-bar .metric-chip {
     min-block-size: 34px;
-    padding: 1px 3px;
+    padding: 1px 2px;
   }
   #app > .top-bar .metric-k,
   #app > .top-bar .metric-rate {
@@ -235,7 +258,7 @@
     display: none;
   }
   #app > .top-bar .city-title-btn {
-    max-width: 86px;
+    max-width: 80px;
     padding: 3px 5px;
     font-size: var(--hud-t-sm);
   }
