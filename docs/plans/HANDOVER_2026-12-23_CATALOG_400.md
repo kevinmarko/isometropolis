@@ -1,7 +1,7 @@
 # Handover - 400 more building looks
 
 **Date:** 2026-12-23
-**State:** on branch `feat/catalog-400-more`, PR #211 draft. Not merged. Nothing else in flight. `~/Isometropolis` was not touched.
+**State:** merged to `main` as PR #211 (merge commit `12c1dc0`). `~/Isometropolis` was not touched; it needs a pull.
 
 Read `docs/HANDOFF.md` first for the stack, verify commands and rules; this file only covers this wave. Counts, files and
 night-window rules are in `docs/features/catalog-700-designs.md` ("Second wave").
@@ -45,7 +45,22 @@ Run on a 2-core, 7 GB cloud container.
 - **Not checked:** in-game playtest, real GPU, frame time with the longer pools, the anti-clustering report table (the
   test passes; the table was not regenerated), accuracy of real-world references.
 
+
+After the merge, on `main` at `210120b` (includes PR #210), same container, 2026-12-23:
+- `tsc --noEmit` and `vite build` passed.
+- Everything except the two large e2e files, `--maxWorkers=2`, `TEST_TIMEOUT_MS=300000`: 6,963 of 6,963 tests in
+  477 files passed (76 min).
+- `e2e_expansion` (208) and `e2e_update_suite` (98), one tier at a time: all passed.
+- Screenshots of the sample city, day and night, with and without district styles (software renderer): nothing broken
+  seen at those zooms.
+
 ## 4. Open follow-ups (none started)
+0. The new looks are rarely seen. In the sample city (`createShowcaseMetropolis`), 2 of 167 eligible buildings use
+   one of the 400, because most of it is painted district styles, which never use them. With the styles removed it is
+   19 of 167. In a synthetic unpainted modern city the share by type is low for common types (workshop 2%, factory 4%,
+   office tower 6%, warehouse 7%, market 9%, house 12%; mean of 39 types 17.7%), because `realWorldVariant`,
+   `districtVariant` and earlier pickers in `AD5_R8_PICKERS` (`registry.ts`) choose first. Raising the share is a
+   look-changing decision for the player; not done.
 1. The six older fire stations have large plain roofs (`civicStyleCatalog.ts`).
 2. The first 700 looks can still go black at once where they reuse one emissive value; try `mottled()` on those arrays
    and review night sheets.
