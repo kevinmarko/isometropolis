@@ -116,7 +116,7 @@ describe('right dock layout', () => {
 
   it('sizes the dock from one variable', () => {
     expect(styleCss).not.toContain('252px');
-    expect(count(styleCss, 'var(--dock-w)')).toBeGreaterThanOrEqual(2);
+    expect(styleCss.match(/var\(--dock-w(?:\s*,|\s*\))/g)?.length ?? 0).toBeGreaterThanOrEqual(2);
     expect(panelCss).toMatch(/--dock-w:\s*340px/);
   });
 
