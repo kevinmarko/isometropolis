@@ -134,11 +134,12 @@ function spawnArrowVolley(
   life: number,
   color: string,
   hit?: ShotHit
-): void {
+): number {
+  let landIn = 0;
   for (let i = 0; i < 3; i++) {
     const spreadX = i === 0 ? 0 : (volleyHash(u.id, ctx.totalTicks, i * 2) - 0.5) * 0.5;
     const spreadY = i === 0 ? 0 : (volleyHash(u.id, ctx.totalTicks, i * 2 + 1) - 0.5) * 0.5;
-    spawnBattleEffect(ctx, {
+    const flight = spawnBattleEffect(ctx, {
       type: 'projectile',
       projectileKind: shotKindFor(u),
       x: u.x,
@@ -150,11 +151,13 @@ function spawnArrowVolley(
       color,
       hit: i === 0 ? hit : undefined, // one record per volley: the three arrows land together
     });
+    if (i === 0) landIn = flight;
   }
   // The only guns in the game are the Age IV rail rifles, so only those puff (a pale vapour, not black powder).
   if (unitStyleEra(u.era, u.id) === 4) {
     spawnBattleEffect(ctx, { type: 'muzzle_smoke', x: u.x, y: u.y, timer: 1.2, maxTimer: 1.2, color: '#e0f2fe' });
   }
+  return landIn;
 }
 
 // [feat-terrain-combat]
@@ -230,15 +233,43 @@ function afterCombatStructureHit(ctx: WorldContext, tile: Tile, u: UnitAgent): v
 }
 // [/feat-war-economy]
 
-function grantCombatXp(ctx: WorldContext, u: UnitAgent, gained: number): void {
-  const xpMult = getActiveRelicModifiers(ctx, u.civId).xpMult;
-  const prevRank = getUnitVeterancyRank(u.xp ?? 0);
-  const nextXp = Math.min(250, (u.xp ?? 0) + Math.round(gained * xpMult));
-  u.xp = nextXp;
-  const nextRank = getUnitVeterancyRank(nextXp);
-  if (nextRank > prevRank) {
-    u.maxHp = Math.round(u.maxHp * 1.15);
-    u.hp = Math.min(u.maxHp, u.hp + Math.round(u.maxHp * 0.25));
+/**
+ * What a blow is worth to the one who struck it: combat XP, and the promotion it can bring (gold stars, 15% more hit
+ * points, a quarter of them healed, a harder hit from then on). `landIn` is how long the shot takes to land
+ * (`spawnBattleEffect` returns it): the promotion waits that long, so the stars and the bigger health bar arrive with the
+ * hit (and with the body going, or the building changing) instead of while the arrow is still flying. 0 for a blow that
+ * hits at once (a sword, a shockwave), and for a context that cannot run things later: those pay at once, as they always
+ * did. What the blow is worth is fixed when it is struck; only its arrival waits.
+ *
+ * A shooter that has died in the meantime is not promoted: it is off the map, and healing it would bring a dead unit
+ * back. `serialize()` flushes the queue, so a save made mid-flight keeps the XP.
+ */
+function grantCombatXp(ctx: WorldContext, u: UnitAgent, gained: number, landIn = 0): void {
+  const award = Math.round(gained * getActiveRelicModifiers(ctx, u.civId).xpMult);
+  const apply = (): void => {
+    const prevRank = getUnitVeterancyRank(u.xp ?? 0);
+    const nextXp = Math.min(250, (u.xp ?? 0) + award);
+    u.xp = nextXp;
+    const nextRank = getUnitVeterancyRank(nextXp);
+    if (nextRank > prevRank) {
+      u.maxHp = Math.round(u.maxHp * 1.15);
+      u.hp = Math.min(u.maxHp, u.hp + Math.round(u.maxHp * 0.25));
+    }
+  };
+  // The shot counts as landed a hair before its timer runs out (`pendingHitHp`'s 1e-9 allowance, as in `deathLandIn`). The
+  // wait carries the same allowance, or a delay that rounds to 1e-17 above zero would promote the shooter one step late.
+  const wait = landIn - 1e-9;
+  if (wait > 0 && ctx.runLater) {
+    // independent: a slow shell's XP must not hold back the bounty of an arrow that lands sooner (and the reverse)
+    ctx.runLater(
+      wait,
+      () => {
+        if (u.hp > 0) apply();
+      },
+      { independent: true }
+    );
+  } else {
+    apply();
   }
 }
 
@@ -743,7 +774,6 @@ function tryAssaultHostileStructure(
       );
       afterCombatStructureHit(ctx, targetBldg, u); // [feat-war-economy] siege fires
       const destroyed = targetBldg.hp <= 0;
-      grantCombatXp(ctx, u, destroyed ? 32 : 14);
       const landIn = spawnBattleEffect(ctx, {
         type: ranged ? 'projectile' : u.role === 'sapper' ? 'shockwave' : 'spark',
         projectileKind: ranged ? shotKindFor(u) : undefined,
@@ -756,6 +786,7 @@ function tryAssaultHostileStructure(
         maxTimer: 0.32,
         color: fxColor,
       });
+      grantCombatXp(ctx, u, destroyed ? 32 : 14, landIn);
       if (destroyed) {
         handleStructureDefeatedInCombat(
           ctx,
@@ -783,8 +814,7 @@ function stepWarshipUnit(p: MilitaryStepParams): void {
       if (u.cooldown <= 0) {
         u.cooldown = 1.2;
         const dealt = damageUnit(ctx, foe, Math.round((u.attack + (eraWeight(civ.era) - 1) * 7) * combatMult), citadelsByCiv, u);
-        grantCombatXp(ctx, u, foe.hp <= 0 || isMythicBoss(foe.role) ? 35 : 15);
-        spawnBattleEffect(ctx, {
+        const landIn = spawnBattleEffect(ctx, {
           type: 'projectile',
           projectileKind: shotKindFor(u),
           x: u.x,
@@ -796,6 +826,7 @@ function stepWarshipUnit(p: MilitaryStepParams): void {
           maxTimer: 0.34,
           color: '#f97316',
         });
+        grantCombatXp(ctx, u, foe.hp <= 0 || isMythicBoss(foe.role) ? 35 : 15, landIn);
       }
       return;
     }
@@ -819,7 +850,6 @@ function stepWarshipUnit(p: MilitaryStepParams): void {
         hurtStructureTile(ctx, hostileCoast, (u.attack * 1.5 * combatMult) / getFortHpMult(ctx, hostileCoast.ownerCivId));
         afterCombatStructureHit(ctx, hostileCoast, u); // [feat-war-economy] siege fires
         const destroyed = hostileCoast.hp <= 0;
-        grantCombatXp(ctx, u, destroyed ? 32 : 14);
         const landIn = spawnBattleEffect(ctx, {
           type: 'projectile',
           projectileKind: shotKindFor(u),
@@ -832,6 +862,7 @@ function stepWarshipUnit(p: MilitaryStepParams): void {
           maxTimer: 0.34,
           color: '#f97316',
         });
+        grantCombatXp(ctx, u, destroyed ? 32 : 14, landIn);
         if (destroyed) {
           handleStructureDefeatedInCombat(ctx, hostileCoast.x, hostileCoast.y, civ.id, false, landIn);
         }
@@ -921,8 +952,7 @@ function stepAirshipUnit(p: MilitaryStepParams): void {
       if (u.cooldown <= 0) {
         u.cooldown = 1.05;
         const dealt = damageUnit(ctx, foe, Math.round((u.attack + (eraWeight(civ.era) - 1) * 7) * combatMult), citadelsByCiv, u);
-        grantCombatXp(ctx, u, foe.hp <= 0 || isMythicBoss(foe.role) ? 35 : 15);
-        spawnBattleEffect(ctx, {
+        const landIn = spawnBattleEffect(ctx, {
           type: 'projectile',
           projectileKind: shotKindFor(u),
           x: u.x,
@@ -934,6 +964,7 @@ function stepAirshipUnit(p: MilitaryStepParams): void {
           maxTimer: 0.3,
           color: unitStyleEra(u.era, u.id) >= 5 ? '#a78bfa' : '#38bdf8',
         });
+        grantCombatXp(ctx, u, foe.hp <= 0 || isMythicBoss(foe.role) ? 35 : 15, landIn);
         spawnBattleEffect(ctx, {
           type: 'spark',
           x: foe.x,
@@ -960,7 +991,6 @@ function stepAirshipUnit(p: MilitaryStepParams): void {
         hurtStructureTile(ctx, targetBldg, (u.attack * 1.6 * combatMult) / getFortHpMult(ctx, targetBldg.ownerCivId));
         afterCombatStructureHit(ctx, targetBldg, u); // [feat-war-economy] siege fires
         const destroyed = targetBldg.hp <= 0;
-        grantCombatXp(ctx, u, destroyed ? 32 : 14);
         const landIn = spawnBattleEffect(ctx, {
           type: 'projectile',
           projectileKind: shotKindFor(u),
@@ -973,6 +1003,7 @@ function stepAirshipUnit(p: MilitaryStepParams): void {
           maxTimer: 0.32,
           color: '#38bdf8',
         });
+        grantCombatXp(ctx, u, destroyed ? 32 : 14, landIn);
         if (destroyed) {
           handleStructureDefeatedInCombat(ctx, targetBldg.x, targetBldg.y, civ.id, false, landIn);
         }
@@ -1065,8 +1096,7 @@ function stepArcherOrRangerUnit(p: MilitaryStepParams): void {
           citadelsByCiv,
           u
         );
-        grantCombatXp(ctx, u, foe.hp <= 0 || isMythicBoss(foe.role) ? 35 : 15);
-        spawnArrowVolley(
+        const landIn = spawnArrowVolley(
           ctx,
           u,
           foe.x,
@@ -1075,6 +1105,7 @@ function stepArcherOrRangerUnit(p: MilitaryStepParams): void {
           isRanger ? '#34d399' : civ.era >= 3 ? '#38bdf8' : '#fde047',
           { unitId: foe.id, hp: dealt }
         );
+        grantCombatXp(ctx, u, foe.hp <= 0 || isMythicBoss(foe.role) ? 35 : 15, landIn);
       }
     } else if (!holdingOrder) {
       u.tx = foe.x;
@@ -1275,8 +1306,7 @@ function stepSiegeUnit(p: MilitaryStepParams): void {
       if (u.cooldown <= 0) {
         u.cooldown = 1.85;
         const dealt = damageUnit(ctx, foe, Math.round((u.attack + (eraWeight(civ.era) - 1) * 8) * combatMult), citadelsByCiv, u);
-        grantCombatXp(ctx, u, foe.hp <= 0 || isMythicBoss(foe.role) ? 35 : 16);
-        spawnBattleEffect(ctx, {
+        const landIn = spawnBattleEffect(ctx, {
           type: 'projectile',
           projectileKind: shotKindFor(u),
           x: u.x,
@@ -1288,6 +1318,7 @@ function stepSiegeUnit(p: MilitaryStepParams): void {
           maxTimer: 0.42,
           color: '#fb923c',
         });
+        grantCombatXp(ctx, u, foe.hp <= 0 || isMythicBoss(foe.role) ? 35 : 16, landIn);
         spawnSiegeShockwave(ctx, foe.x, foe.y, '#fb923c', 0.42);
       }
     } else if (!holdingOrder) {
@@ -1308,7 +1339,6 @@ function stepSiegeUnit(p: MilitaryStepParams): void {
         hurtStructureTile(ctx, targetBldg, (u.attack * wallMult * combatMult) / getFortHpMult(ctx, targetBldg.ownerCivId));
         afterCombatStructureHit(ctx, targetBldg, u); // [feat-war-economy] siege fires
         const destroyed = targetBldg.hp <= 0;
-        grantCombatXp(ctx, u, destroyed ? 35 : 16);
         const landIn = spawnBattleEffect(ctx, {
           type: 'projectile',
           projectileKind: shotKindFor(u),
@@ -1321,6 +1351,7 @@ function stepSiegeUnit(p: MilitaryStepParams): void {
           maxTimer: 0.42,
           color: '#fb923c',
         });
+        grantCombatXp(ctx, u, destroyed ? 35 : 16, landIn);
         spawnSiegeShockwave(ctx, targetBldg.x + 0.5, targetBldg.y + 0.5, '#f97316', 0.42);
         if (destroyed) {
           handleStructureDefeatedInCombat(ctx, targetBldg.x, targetBldg.y, civ.id, true, landIn);
@@ -1366,8 +1397,7 @@ function stepMageUnit(p: MilitaryStepParams): void {
           citadelsByCiv,
           u
         );
-        grantCombatXp(ctx, u, foe.hp <= 0 || isMythicBoss(foe.role) ? 35 : 15);
-        spawnBattleEffect(ctx, {
+        const landIn = spawnBattleEffect(ctx, {
           type: 'projectile',
           projectileKind: shotKindFor(u),
           x: u.x,
@@ -1379,6 +1409,7 @@ function stepMageUnit(p: MilitaryStepParams): void {
           maxTimer: 0.3,
           color: '#c084fc',
         });
+        grantCombatXp(ctx, u, foe.hp <= 0 || isMythicBoss(foe.role) ? 35 : 15, landIn);
         spawnBattleEffect(ctx, {
           type: 'spark',
           x: foe.x,

@@ -99,7 +99,12 @@ The unit hold above kept the body on screen until the shot landed, but the bount
 - **A save never loses it.** `serialize()` flushes the queue first, so a save during the fraction of a second a bounty waits still pays it, and the loaded world does not pay it again.
 - **Order.** The queue delivers in the order things were queued. Two kills in one step with different flight times (a shell and an arrow) are paid in that order, so the quicker one can wait up to 0.42 s behind the slower. It is never early.
 
-Not done: the killer's experience (and so its rank-up) is still granted when the blow is struck, so a veteran's star can appear a moment before its victim falls. The unit's population count is also still taken at once (`recalculatePopAndCap`), on purpose, so that nothing else in the sim sees a unit that is already dead. Test: `unitDeathPayoutTiming`.
+**The killer's experience waits too.** What a blow is worth to the unit that struck it (combat XP, and the rank-up it can bring: gold stars, 15% more hit points, a quarter of them healed, a harder hit) used to be taken in the step the shot was fired. `grantCombatXp` in `sim/units/combat.ts` now takes the shot's landing delay (`spawnBattleEffect` returns it; `spawnArrowVolley` returns the first arrow's) and applies the XP then, so the stars and the bigger health bar arrive with the hit, on the step the body goes or the building changes. A sword blow or a shockwave hits at once and still pays at once; so does a context with no `runLater`. What a blow is worth (35 for a kill, 15 for a hit, ...) is fixed when it is struck; only its arrival waits. A shooter that dies while its arrow is in the air is not promoted (healing it would bring a dead unit back). Two details that each have a test:
+
+- **A hair of allowance.** The wait is the shot's flight minus `1e-9`, like `deathLandIn`: a shot counts as landed a hair before its timer runs out, and a delay that rounds to 1e-17 above zero would promote the shooter one step late.
+- **Its own lane.** The deferred queue is strictly first-in-first-out, so a slow siege shell's XP at the head would hold back the bounty of an arrow that lands sooner (the bounty would arrive after the body went). XP goes in a second lane, `runLater(delay, run, { independent: true })`: it neither waits for nor holds back the other results. Both lanes are flushed on save and cleared on load.
+
+The unit's population count is still taken at once (`recalculatePopAndCap`), on purpose, so that nothing else in the sim sees a unit that is already dead. Tests: `unitDeathPayoutTiming`, `killerXpTiming`.
 
 ## A building changes when the shell lands
 

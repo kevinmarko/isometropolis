@@ -325,7 +325,9 @@ describe('units.ts split replay equivalence & public export contract', () => {
     const h1 = runMultiRoleArenaReplay();
     const h2 = runMultiRoleArenaReplay();
     expect(h1).toBe(h2);
-    // Golden hash updated for Wave 3 idle/backoff rest timers on unrouted ferry and festival parade_float
-    expect(h1).toBe('2133b81739b56315');
+    // Golden hash updated for killer XP timing: a shooter's XP (and any rank-up) now arrives when its shot lands, so xp, hp
+    // and maxHp differ while arrows are in the air. Checked: with the XP forced to arrive at once the old hash
+    // ('2133b81739b56315', Wave 3 idle/backoff rest timers on unrouted ferry and festival parade_float) comes back.
+    expect(h1).toBe('599efa1c76f2e5d0');
   });
 });
