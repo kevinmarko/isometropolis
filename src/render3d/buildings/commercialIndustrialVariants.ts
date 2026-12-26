@@ -1601,20 +1601,20 @@ export const COMMERCIAL_INDUSTRIAL_VARIANTS: readonly ComIndVariantEntry[] = [
   ...COMMERCIAL_EXPANSION_VARIANTS,
   ...INDUSTRIAL_EXPANSION_VARIANTS,
   // 700-design catalog wave: 3 commercial + 2 industrial catalogs of 35
-  ...COM_SHOPS_FOOD_CATALOG,
-  ...COM_RETAIL_BANKS_CATALOG,
-  ...COM_OFFICES_CATALOG,
-  ...IND_HEAVY_CATALOG,
-  ...IND_LOGISTICS_CATALOG,
+  ...mottled(COM_SHOPS_FOOD_CATALOG),
+  ...mottled(COM_RETAIL_BANKS_CATALOG),
+  ...mottled(COM_OFFICES_CATALOG),
+  ...mottled(IND_HEAVY_CATALOG),
+  ...mottled(IND_LOGISTICS_CATALOG),
   ...mottled(COM_SHOPS_FOOD2_CATALOG),
   ...mottled(COM_RETAIL_BANKS2_CATALOG),
   ...mottled(COM_OFFICES2_CATALOG),
   ...mottled(INDUSTRY2_CATALOG),
   // Pride & 400 buildings wave (docs/features/pride-and-400-buildings.md)
-  ...COM_VENUES2_CATALOG,
-  ...COM_OFFICES3_CATALOG,
-  ...IND_WORKS2_CATALOG,
-  ...IND_DEPOTS2_CATALOG,
+  ...mottled(COM_VENUES2_CATALOG),
+  ...mottled(COM_OFFICES3_CATALOG),
+  ...mottled(IND_WORKS2_CATALOG),
+  ...mottled(IND_DEPOTS2_CATALOG),
 ];
 
 const BY_STRUCT = new Map<StructureType, ComIndVariantEntry[]>();

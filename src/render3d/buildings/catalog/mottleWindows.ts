@@ -8,7 +8,16 @@ import type { GeoBatch } from '../../geoKit.ts';
 import type { Lot } from '../kit.ts';
 
 const JITTER = 0.003;
-const GOLDEN = 0.6180339887;
+
+/** Deterministic (0, 1) hash of a face's geometry, independent of batch/LOD order. */
+function faceHash(pos: ArrayLike<number>, p: number): number {
+  let h = 2166136261;
+  for (let k = 0; k < 9; k++) {
+    const q = Math.round(pos[p + k] * 1000) | 0;
+    h = Math.imul(h ^ q, 16777619);
+  }
+  return ((h >>> 0) + 1) / 0x100000001;
+}
 
 /** The emissive value moved by `amount`, staying inside its own window band (office 0.12+, residential 0.23+). */
 function nudge(e: number, amount: number): number {
@@ -16,8 +25,8 @@ function nudge(e: number, amount: number): number {
   return e - floor >= JITTER ? e - amount : e + amount;
 }
 
-/** Nudges the window faces written to `batch` from vertex `start` on. Returns the next face number. */
-function mottleBatch(batch: GeoBatch, start: number, face: number): number {
+/** Nudges the window faces written to `batch` from vertex `start` on. */
+function mottleBatch(batch: GeoBatch, start: number): void {
   const pos = batch.pos;
   const col = batch.col;
   const emis = batch.emis;
@@ -35,12 +44,11 @@ function mottleBatch(batch: GeoBatch, start: number, face: number): number {
     const verts = quad ? 6 : 3;
     const e = emis[v];
     if (e >= 0.12 && e < 0.9) {
-      const next = nudge(e, ((++face * GOLDEN) % 1) * JITTER);
+      const next = nudge(e, faceHash(pos, p) * JITTER);
       for (let k = 0; k < verts; k++) emis[v + k] = next;
     }
     v += verts;
   }
-  return face;
 }
 
 function batchesOf(lot: Lot): GeoBatch[] {
@@ -59,8 +67,7 @@ export function mottled<T extends { fn: (lot: Lot) => void }>(entries: readonly 
     const fn = (lot: Lot): void => {
       const before = new Map(batchesOf(lot).map((b) => [b, b.emis.length]));
       entry.fn(lot);
-      let face = 0;
-      for (const b of batchesOf(lot)) face = mottleBatch(b, before.get(b) ?? 0, face);
+      for (const b of batchesOf(lot)) mottleBatch(b, before.get(b) ?? 0);
     };
     // `source` lets the design-sheet tool still trace the wrapped build back to its builder and file
     return { ...entry, fn: Object.assign(fn, { source: entry.fn }) };

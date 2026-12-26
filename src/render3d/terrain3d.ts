@@ -13,7 +13,7 @@ import type { ChunkBuildContext } from './chunkTypes.ts';
 import { CHUNK, CHUNKS_PER_SIDE, ELEV_UNIT, WATER_Y, hash01, isWaterTile, tileBaseY, tileCornerHeights } from './coords3d.ts';
 import { GeoBatch, RGB, hypot3, mix, rgb, shade, smoothPolyline, V3 } from './geoKit.ts';
 import { smokeTag } from './smoke.ts';
-import { chamferEdges, collectShoreChamfers, shoreEdgeKey } from './water/shoreLine.ts';
+import { CHAMFER_MAX, chamferEdges, collectShoreChamfers, shoreEdgeKey } from './water/shoreLine.ts';
 import { beachRampCorners, fbm2, isNaturalTile, isThinBeachEdge, meadowClump, meadowField, naturalTileSurface, shoreSdfAt, terrainSurfaceHeightAt, tileShoreSdf, valueNoise2, RISER_HI, RISER_LO, type TileSurface } from './terrainField.ts';
 import { perfOn } from './perf/perfFlags.ts';
 import { computeRoadTileTopology, getBridgeDeckHeightWithInfo, getBridgeSpanInfo } from './roads/splines.ts';
@@ -2200,7 +2200,7 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
   // small lip down to the water as a beach (water/shoreLine.ts). The covered walls turn into
   // ground colour and their pebbles move out to the new edge.
   const coveredEdges = new Set<number>();
-  for (const c of collectShoreChamfers(tiles, mesh, x0 - 1, y0 - 1, x1 + 1, y1 + 1)) {
+  for (const c of collectShoreChamfers(tiles, mesh, x0 - CHAMFER_MAX, y0 - CHAMFER_MAX, x1 + CHAMFER_MAX, y1 + CHAMFER_MAX)) {
     for (const k of chamferEdges(c)) coveredEdges.add(k);
     if (c.tx < x0 || c.tx >= x1 || c.ty < y0 || c.ty >= y1) continue;
     const corner: V3 = [c.vx, 0, c.vy];

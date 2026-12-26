@@ -8,7 +8,8 @@ import { TerrainMeshCache } from '../render/terrainMesh.ts';
 import { CHUNK, WATER_Y } from '../render3d/coords3d.ts';
 import { shoreSdfAt, terrainSurfaceHeightAt, waterDepthAt } from '../render3d/terrainField.ts';
 import { SHORE_JOINT_DROP, buildTerrainChunk } from '../render3d/terrain3d.ts';
-import { collectShoreChamfers, shoreTrimmer } from '../render3d/water/shoreLine.ts';
+import { computeChunkSignature } from '../render3d/core/chunkSignatures.ts';
+import { CHAMFER_MAX, collectShoreChamfers, shoreTrimmer } from '../render3d/water/shoreLine.ts';
 import { buildWaterChunk } from '../render3d/water3d.ts';
 import { WorldState } from '../sim/engine.ts';
 import { MAP_SIZE } from '../types.ts';
@@ -178,6 +179,82 @@ describe('shoreline corners', () => {
           expect(trim(x - 1, y)(x, y + k / 4, sdf)).toBeCloseTo(trim(x, y)(x, y + k / 4, sdf), 9);
         }
       }
+    }
+  });
+
+  it('keeps two-tile and three-tile diagonal shore steps continuous across 16-tile chunk borders', () => {
+    const mesh2 = shape((x, y) => y < 40 - Math.floor((x - 15) / 2));
+    const cs2 = collectShoreChamfers(world.tiles, mesh2, 0, 32, 16, 48);
+    expect(cs2).toContainEqual({ vx: 15, vy: 40, tx: 15, ty: 40, ax: 1, la: 2, by: 1, lb: 1 });
+
+    const mesh3 = shape((x, y) => y < 40 - Math.floor((x - 30) / 3));
+    const cs3 = collectShoreChamfers(world.tiles, mesh3, 16, 32, 32, 48);
+    expect(cs3).toContainEqual({ vx: 30, vy: 40, tx: 30, ty: 40, ax: 1, la: 3, by: 1, lb: 1 });
+  });
+
+  it('covers shared wall edges in the adjacent chunk without duplicating cross-border chamfer ground triangles', () => {
+    const mesh = shape((x, y) => y < 40 - Math.floor((x - 30) / 3));
+    const leftCtx = ctxFor(world, mesh, 1, 2);
+    const rightCtx = ctxFor(world, mesh, 2, 2);
+    buildTerrainChunk(leftCtx);
+    buildTerrainChunk(rightCtx);
+
+    const chamferTrisInSpan = (p: ArrayLike<number>): { count: number; area: number } => {
+      let count = 0;
+      let area = 0;
+      for (let i = 0; i < p.length; i += 9) {
+        if (p[i + 1] !== 0 || p[i + 4] !== 0 || p[i + 7] !== 0) continue;
+        const cx = (p[i] + p[i + 3] + p[i + 6]) / 3;
+        const cz = (p[i + 2] + p[i + 5] + p[i + 8]) / 3;
+        if (cx <= 30 || cx >= 33 || cz <= 40 || cz >= 41) continue;
+        const up = ((p[i + 5] - p[i + 2]) * (p[i + 6] - p[i]) - (p[i + 3] - p[i]) * (p[i + 8] - p[i + 2])) / 2;
+        expect(up).toBeCloseTo(0.5, 6);
+        count++;
+        area += up;
+      }
+      return { count, area };
+    };
+
+    const left = chamferTrisInSpan(leftCtx.batches.ground.pos);
+    const right = chamferTrisInSpan(rightCtx.batches.ground.pos);
+    expect(left.count).toBe(3);
+    expect(left.area).toBeCloseTo(1.5, 6);
+    expect(right.count).toBe(0);
+
+    // Chunk (2, 2) must suppress the rock wall along z = 40, x = 32..33 covered by chamfer (30, 40) at x0 - 2.
+    const rp = rightCtx.batches.solid.pos;
+    let coveredRockWalls = 0;
+    for (let i = 0; i < rp.length; i += 9) {
+      if (Math.abs(rp[i + 2] - 40) >= 0.03 || Math.abs(rp[i + 5] - 40) >= 0.03 || Math.abs(rp[i + 8] - 40) >= 0.03) continue;
+      const minX = Math.min(rp[i], rp[i + 3], rp[i + 6]);
+      const maxX = Math.max(rp[i], rp[i + 3], rp[i + 6]);
+      const cx = (rp[i] + rp[i + 3] + rp[i + 6]) / 3;
+      if (maxX - minX > 0.9 && cx > 32 && cx < 33) coveredRockWalls++;
+    }
+    expect(coveredRockWalls).toBe(0);
+  });
+
+  it('invalidates the neighboring chunk signature when structure, zone, or elevatedDeck changes within CHAMFER_MAX across a border', () => {
+    shape((x, y) => y < 40 - Math.floor((x - 30) / 3));
+    const tx = 32 - CHAMFER_MAX;
+    const t = world.tiles[41][tx];
+    const baseSig = computeChunkSignature(world.tiles, 2, 2);
+
+    try {
+      t.structure = 'arcade_pier';
+      expect(computeChunkSignature(world.tiles, 2, 2)).not.toBe(baseSig);
+      t.structure = 'none';
+
+      t.zone = 'commercial';
+      expect(computeChunkSignature(world.tiles, 2, 2)).not.toBe(baseSig);
+      t.zone = 'none';
+
+      t.elevatedDeck = { kind: 'highway' };
+      expect(computeChunkSignature(world.tiles, 2, 2)).not.toBe(baseSig);
+    } finally {
+      t.structure = 'none';
+      t.zone = 'none';
+      delete t.elevatedDeck;
     }
   });
 });
