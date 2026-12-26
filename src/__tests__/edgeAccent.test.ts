@@ -20,7 +20,7 @@ import {
   edgeAccentWeight,
 } from '../render3d/postfx/edgeAccent.ts';
 import { MsaaRenderPass } from '../render3d/postfx/antialias.ts';
-import { SharedDepthGTAOPass } from '../render3d/postfx/sharedDepthGtao.ts';
+import { SharedDepthGTAOPass, isolateComposerDepthTargets, makeDepthTarget } from '../render3d/postfx/sharedDepthGtao.ts';
 import { Renderer3D, type Quality3D } from '../render3d/renderer3d.ts';
 
 const NEAR = 1;
@@ -208,6 +208,30 @@ describe('EdgeAccentPass.render', () => {
     expect(g2.log).toEqual([]);
     expect(nullSourcePass.needsSwap).toBe(false);
     nullSourcePass.dispose();
+  });
+
+  it('refuses to render when distinct depthTexture objects share a Three.js Source, and isolateComposerDepthTargets separates them', () => {
+    const rt1 = makeDepthTarget(8, 8);
+    const rt2 = rt1.clone();
+    expect(rt1.depthTexture).not.toBe(rt2.depthTexture);
+    expect(rt1.depthTexture!.source).toBe(rt2.depthTexture!.source);
+
+    const pass = new EdgeAccentPass();
+    const g1 = rec();
+    pass.render(g1.r, rt2, rt1);
+    expect(g1.log).toEqual([]);
+    expect(pass.needsSwap).toBe(false);
+
+    isolateComposerDepthTargets({ renderTarget1: rt1, renderTarget2: rt2 });
+    expect(rt1.depthTexture!.source).not.toBe(rt2.depthTexture!.source);
+    expect(rt2.depthTexture!.type).toBe(rt1.depthTexture!.type);
+    expect(rt2.depthTexture!.format).toBe(rt1.depthTexture!.format);
+
+    const g2 = rec();
+    pass.render(g2.r, rt2, rt1);
+    expect(g2.log).toEqual(['target', 'quad']);
+    expect(pass.needsSwap).toBe(true);
+    pass.dispose();
   });
 
   it('is disabled until update() gives it a strength, and update() sets span and texel', () => {

@@ -703,6 +703,26 @@ const EVAL_WSEED_RAD_BUF = new Uint8Array(TOTAL_TILES * 2);
 let evalBuffersOwner: WeakRef<WorldContext> | null = null;
 /** Per-tile `renderUtilityCode` from before an evaluateCitySystems pass, to mark the tiles whose look it changed. */
 const EVAL_RENDER_CODE_BUF = new Int32Array(TOTAL_TILES);
+/**
+ * Double-buffered per-tile utility/service and transit-stop bitmasks for `evaluateCitySystemsSteps`, so `yield
+ * 'cityEmitters'` and `yield 'cityUtilities'` never expose half-reset `Tile` flags to a frame drawn between slices.
+ */
+const EVAL_UTIL_FLAGS_BUF = new Uint8Array(TOTAL_TILES);
+const EVAL_PREV_UTIL_FLAGS_BUF = new Uint8Array(TOTAL_TILES);
+const EVAL_STOP_FLAGS_BUF = new Uint8Array(TOTAL_TILES);
+const EVAL_PREV_STOP_FLAGS_BUF = new Uint8Array(TOTAL_TILES);
+const UTIL_ROAD = 1 << 0;
+const UTIL_WATER = 1 << 1;
+const UTIL_POWER = 1 << 2;
+const UTIL_FIRE = 1 << 3;
+const UTIL_SAFE = 1 << 4;
+const UTIL_SAN = 1 << 5;
+const UTIL_RECYCLE = 1 << 6;
+/** Set only in `prevUtilFlags` when one of the 6 always-boolean utility fields starts `undefined` (normalizes to `false`). */
+const UTIL_HAD_UNDEF = 1 << 7;
+const STOP_BUS = 1 << 0;
+const STOP_TOUR_BUS = 1 << 1;
+const STOP_TRANSFER = 1 << 2;
 /** Flag in a captured code: the tile's shortage is rewritten after Pass 3, so it is compared at the end instead. */
 const RENDER_CODE_LATE = 128;
 /** The shortage part of a render code, and its value for 'job'. */
@@ -4017,7 +4037,8 @@ function applyCivicCoveragePass(
   civById: ReadonlyMap<number, Civilization>,
   fireStationsByCiv: ReadonlyMap<number, Tile[]>,
   policeStationsByCiv: ReadonlyMap<number, Tile[]>,
-  recyclingByCiv: ReadonlyMap<number, Tile[]>
+  recyclingByCiv: ReadonlyMap<number, Tile[]>,
+  utilFlags: Uint8Array
 ): void {
   for (const [civId, stations] of fireStationsByCiv) {
     const civ = civById.get(civId);
@@ -4030,10 +4051,11 @@ function applyCivicCoveragePass(
       const xHi = Math.min(MAP_SIZE - 1, st.x + sz.w - 1 + rad);
       for (let ny = yLo; ny <= yHi; ny++) {
         const nRow = tiles[ny];
+        const rowBase = ny * MAP_SIZE;
         for (let nx = xLo; nx <= xHi; nx++) {
           if (!withinFootprintRadius(nx, ny, st.x, st.y, sz.w, sz.h, rad)) continue;
           const nt = nRow[nx];
-          if (nt.ownerCivId === null || nt.ownerCivId === civId) nt.fireCoverage = true;
+          if (nt.ownerCivId === null || nt.ownerCivId === civId) utilFlags[rowBase + nx] |= UTIL_FIRE;
         }
       }
     }
@@ -4049,10 +4071,11 @@ function applyCivicCoveragePass(
       const xHi = Math.min(MAP_SIZE - 1, st.x + sz.w - 1 + rad);
       for (let ny = yLo; ny <= yHi; ny++) {
         const nRow = tiles[ny];
+        const rowBase = ny * MAP_SIZE;
         for (let nx = xLo; nx <= xHi; nx++) {
           if (!withinFootprintRadius(nx, ny, st.x, st.y, sz.w, sz.h, rad)) continue;
           const nt = nRow[nx];
-          if (nt.ownerCivId === null || nt.ownerCivId === civId) nt.safetyCoverage = true;
+          if (nt.ownerCivId === null || nt.ownerCivId === civId) utilFlags[rowBase + nx] |= UTIL_SAFE;
         }
       }
     }
@@ -4068,14 +4091,15 @@ function applyCivicCoveragePass(
       const yHi = Math.min(MAP_SIZE - 1, st.y + sz.h - 1 + rad);
       const xLo = Math.max(0, st.x - rad);
       const xHi = Math.min(MAP_SIZE - 1, st.x + sz.w - 1 + rad);
+      const bit = recycles ? UTIL_SAN | UTIL_RECYCLE : UTIL_SAN;
       for (let ny = yLo; ny <= yHi; ny++) {
         const nRow = tiles[ny];
+        const rowBase = ny * MAP_SIZE;
         for (let nx = xLo; nx <= xHi; nx++) {
           if (!withinFootprintRadius(nx, ny, st.x, st.y, sz.w, sz.h, rad)) continue;
           const nt = nRow[nx];
           if (nt.ownerCivId === null || nt.ownerCivId === civId) {
-            nt.sanitationCoverage = true;
-            if (recycles) nt.recycleCoverage = true;
+            utilFlags[rowBase + nx] |= bit;
           }
         }
       }
@@ -4118,10 +4142,9 @@ export function evaluateCitySystems(ctx: WorldContext, opts?: CitySystemsOptions
 }
 
 /**
- * `evaluateCitySystems` in three parts, so the live tick can run them in three frames. The passes up to
- * `trafficAndFieldsPass` reset most per-tile flags and set them again, so there must be no `yield` among them (power,
- * coverage, transit and schooling would read as missing). By the first `yield` every tile field is whole again except
- * the 'job' shortage, which the last part decides: `holdJobIcons` shows the old answer meanwhile.
+ * `evaluateCitySystems` in five parts, so the live tick can run them across five frames. Utility/service and stop
+ * flags are double-buffered in `utilFlags` / `stopFlags` so frames rendered after `cityEmitters` or `cityUtilities`
+ * never see half-reset `Tile` state; `cityFields` keeps `holdJobIcons` until the job pass at the end.
  */
 export function* evaluateCitySystemsSteps(
   ctx: WorldContext,
@@ -4167,6 +4190,10 @@ export function* evaluateCitySystemsSteps(
   const transitGrid = reuseBufs ? (EVAL_TRANSIT_BUF.fill(0), EVAL_TRANSIT_BUF) : new Float32Array(TOTAL_TILES);
   const powerDist = reuseBufs ? EVAL_POWER_DIST_BUF.fill(-1) : new Int16Array(TOTAL_TILES).fill(-1);
   const prevRenderCode = reuseBufs ? EVAL_RENDER_CODE_BUF : new Int32Array(TOTAL_TILES);
+  const utilFlags = reuseBufs ? (EVAL_UTIL_FLAGS_BUF.fill(0), EVAL_UTIL_FLAGS_BUF) : new Uint8Array(TOTAL_TILES);
+  const prevUtilFlags = reuseBufs ? EVAL_PREV_UTIL_FLAGS_BUF : new Uint8Array(TOTAL_TILES);
+  const stopFlags = reuseBufs ? (EVAL_STOP_FLAGS_BUF.fill(0), EVAL_STOP_FLAGS_BUF) : new Uint8Array(TOTAL_TILES);
+  const prevStopFlags = reuseBufs ? EVAL_PREV_STOP_FLAGS_BUF : new Uint8Array(TOTAL_TILES);
   const waterRoadDist = reuseBufs ? EVAL_WATER_DIST_BUF.fill(-1) : new Int16Array(TOTAL_TILES).fill(-1);
   const transitRoadDist = reuseBufs ? EVAL_TRANSIT_DIST_BUF.fill(-1) : new Int16Array(TOTAL_TILES).fill(-1);
 
@@ -4327,20 +4354,34 @@ export function* evaluateCitySystemsSteps(
       const hadBusStop = t.hasBusStop;
       const hadTourBusStop = t.hasTourBusStop;
       prevRenderCode[idx] = renderCodeOf(wasPowered, wasMissing, hadBusStop, hadTourBusStop);
+      const wasRoad = t.roadConnected;
+      const wasWater = t.watered;
+      const wasFire = t.fireCoverage;
+      const wasSafe = t.safetyCoverage;
+      const wasSan = t.sanitationCoverage;
+      prevUtilFlags[idx] =
+        (wasRoad ? UTIL_ROAD : 0) |
+        (wasWater ? UTIL_WATER : 0) |
+        (wasPowered ? UTIL_POWER : 0) |
+        (wasFire ? UTIL_FIRE : 0) |
+        (wasSafe ? UTIL_SAFE : 0) |
+        (wasSan ? UTIL_SAN : 0) |
+        (t.recycleCoverage ? UTIL_RECYCLE : 0) |
+        (wasRoad === undefined ||
+        wasWater === undefined ||
+        wasPowered === undefined ||
+        wasFire === undefined ||
+        wasSafe === undefined ||
+        wasSan === undefined
+          ? UTIL_HAD_UNDEF
+          : 0);
+      prevStopFlags[idx] =
+        (hadBusStop ? STOP_BUS : 0) |
+        (hadTourBusStop ? STOP_TOUR_BUS : 0) |
+        (t.transferHub ? STOP_TRANSFER : 0);
       if (st === 'bike_share_dock' && wasPowered !== false && !(t.buildProgress < 80)) {
         paintBikeShareDock(bikeShareMask, x, y);
       }
-      if (t.roadConnected !== false) t.roadConnected = false;
-      if (t.trafficLoad !== 0) t.trafficLoad = 0;
-      if (wasPowered !== false) t.powered = false;
-      if (t.watered !== false) t.watered = false;
-      if (wasMissing !== 'none') t.missingUtility = 'none';
-      if (t.transitCoverage !== 0) t.transitCoverage = 0;
-      if (t.fireCoverage !== false) t.fireCoverage = false;
-      if (t.safetyCoverage !== false) t.safetyCoverage = false;
-      if (t.sanitationCoverage !== false) t.sanitationCoverage = false;
-      if (t.recycleCoverage) t.recycleCoverage = false;
-      if (t.educationAccess !== 0) t.educationAccess = 0;
       if (oid !== null && st !== 'none') {
         // Housing as recalculatePopAndCap counts it, with the shortage from before this pass reset it.
         const cap = tileHousingCapacity(t, wasMissing);
@@ -4352,11 +4393,8 @@ export function* evaluateCitySystemsSteps(
           else housingByCiv.set(oid, [{ idx, cap, builtAt }]);
         }
       }
-      const wantBusStop = stopKind === 'bus';
-      if (hadBusStop !== wantBusStop) t.hasBusStop = wantBusStop;
-      const wantTourBusStop = stopKind === 'tour_bus';
-      if (Boolean(hadTourBusStop) !== wantTourBusStop) t.hasTourBusStop = wantTourBusStop;
-      if (t.transferHub !== false) t.transferHub = false;
+      if (stopKind === 'bus') stopFlags[idx] |= STOP_BUS;
+      else if (stopKind === 'tour_bus') stopFlags[idx] |= STOP_TOUR_BUS;
       // isRoadPassable(t), inlined so the deck / tube are read once (the rail check below needs them too)
       const deck = t.elevatedDeck;
       const tube = t.tunnelTube;
@@ -4375,7 +4413,7 @@ export function* evaluateCitySystemsSteps(
       }
 
       if ((landBits[idx] & LAND_BIT_NOT_WATER) === 0) {
-        t.watered = true;
+        utilFlags[idx] |= UTIL_WATER;
         // Only shoreline water tiles (with at least one non-water 8-neighbor) need to seed the radial water BFS
         let isShore = false;
         let nearLand2 = false;
@@ -4423,7 +4461,7 @@ export function* evaluateCitySystemsSteps(
           pushWaterSeed(x, y, null, 3);
         }
       } else if (t.moisture >= 45) {
-        t.watered = true;
+        utilFlags[idx] |= UTIL_WATER;
       }
 
       const hasOwner = oid !== null;
@@ -4469,7 +4507,7 @@ export function* evaluateCitySystemsSteps(
 
       const waterPipe = t.waterPipe;
       if (waterPipe && oid !== null) {
-        t.watered = true;
+        utilFlags[idx] |= UTIL_WATER;
         waterRoadDist[idx] = 0;
         waterRoadQueue.push({ x, y, dist: 0, civId: oid });
         pushWaterSeed(x, y, oid, 4);
@@ -4496,7 +4534,7 @@ export function* evaluateCitySystemsSteps(
       if (st === 'none') continue;
       const bp = t.buildProgress;
       if (bp >= 80 && oid !== null && ((st === 'aqueduct' && !waterPipe) || isWaterSourceType(st))) {
-        t.watered = true;
+        utilFlags[idx] |= UTIL_WATER;
         waterRoadDist[idx] = 0;
         waterRoadQueue.push({ x, y, dist: 0, civId: oid });
         pushWaterSeed(x, y, oid, waterSourceSeedRadius(st));
@@ -4560,12 +4598,12 @@ export function* evaluateCitySystemsSteps(
         st === 'spaceport' ||
         hasSubwayStation(t)
       ) {
-        t.roadConnected = true;
+        utilFlags[idx] |= UTIL_ROAD;
         roadQueue.push({ x, y, civId: oid });
       }
 
       if (st === 'canal' && bp >= 80) {
-        t.watered = true;
+        utilFlags[idx] |= UTIL_WATER;
         stampField(x, y, 2, lvBonusGrid, 10);
         pushWaterSeed(x, y, oid, 3);
         if (t.hasBikeLane) {
@@ -4573,12 +4611,12 @@ export function* evaluateCitySystemsSteps(
           stampField(x, y, 2, lvBonusGrid, 6);
         }
       } else if (st === 'drawbridge' && bp >= 80) {
-        t.watered = true;
+        utilFlags[idx] |= UTIL_WATER;
         stampField(x, y, 2, lvBonusGrid, 4);
       }
 
       if (oid !== null && isPowerSourceType(st)) {
-        t.powered = true;
+        utilFlags[idx] |= UTIL_POWER;
         powerDist[idx] = 0;
         powerRoadQueue.push({ x, y, dist: 0, civId: oid });
         powerSeedList.push({ x, y, civId: oid, radMax: powerWirelessRadius(t) });
@@ -4772,7 +4810,10 @@ export function* evaluateCitySystemsSteps(
   seedEmittersPass();
   fillOwnerRowsThrough(MAP_SIZE - 1);
   stampCurationLandValuePass(ctx, ownedTiles, lvBonusGrid);
+  yield 'cityEmitters';
 
+  // Wrapped in a closure so Pass 1B..2E stays optimizable under V8's bytecode size limit.
+  const utilityConductionAndServicesPass = (): void => {
   // Pass 1B: Connected Underground Subway Tunnels project transit coverage to the street corridors above
   const tunnelQueue: { x: number; y: number; civId: number | null }[] = [];
   for (const [civId, metros] of metroStationsByCiv) {
@@ -4819,11 +4860,12 @@ export function* evaluateCitySystemsSteps(
       const nx = cur.x + DIRS_8_X[d];
       const ny = cur.y + DIRS_8_Y[d];
       if (nx < 0 || ny < 0 || nx >= MAP_SIZE || ny >= MAP_SIZE) continue;
+      const nIdx = ny * MAP_SIZE + nx;
       const nt = tiles[ny][nx];
-      if (nt.roadConnected || !hasDiagCorridor(ct, nt, d)) continue;
+      if ((utilFlags[nIdx] & UTIL_ROAD) !== 0 || !hasDiagCorridor(ct, nt, d)) continue;
       if (cur.civId !== null && nt.ownerCivId !== null && nt.ownerCivId !== cur.civId) continue;
       if (isNetworkAnchorTile(nt)) {
-        nt.roadConnected = true;
+        utilFlags[nIdx] |= UTIL_ROAD;
         roadQueue.push({ x: nx, y: ny, civId: nt.ownerCivId ?? cur.civId });
       }
     }
@@ -4832,9 +4874,10 @@ export function* evaluateCitySystemsSteps(
   // Mark roadside structures within Chebyshev radius 2 (2-deep city blocks) as connected to the street network
   for (let i = 0; i < roadConnectCandidates.length; i++) {
     const t = roadConnectCandidates[i];
-    if (t.roadConnected) continue;
     const x = t.x;
     const y = t.y;
+    const tIdx = y * MAP_SIZE + x;
+    if ((utilFlags[tIdx] & UTIL_ROAD) !== 0) continue;
     let linked = false;
     const yLo = y >= 2 ? y - 2 : 0;
     const yHi = y + 2 < MAP_SIZE ? y + 2 : MAP_SIZE - 1;
@@ -4842,35 +4885,39 @@ export function* evaluateCitySystemsSteps(
     const xHi = x + 2 < MAP_SIZE ? x + 2 : MAP_SIZE - 1;
     for (let ny = yLo; ny <= yHi && !linked; ny++) {
       const nRow = tiles[ny];
+      const rowBase = ny * MAP_SIZE;
       for (let nx = xLo; nx <= xHi; nx++) {
         const nt = nRow[nx];
         if (t.ownerCivId !== null && nt.ownerCivId !== null && nt.ownerCivId !== t.ownerCivId) continue;
-        if (nt.roadConnected && isNetworkAnchor(nt.structure)) {
+        if ((utilFlags[rowBase + nx] & UTIL_ROAD) !== 0 && isNetworkAnchor(nt.structure)) {
           linked = true;
           break;
         }
       }
     }
-    if (linked) t.roadConnected = true;
+    if (linked) utilFlags[tIdx] |= UTIL_ROAD;
   }
 
   // Service plazas are road-served by a connected highway tile they touch, including an elevated highway deck
   // (whose tile structure is 'none'). Deliberately not applied to other buildings.
   for (let i = 0; i < roadConnectCandidates.length; i++) {
     const t = roadConnectCandidates[i];
-    if (t.roadConnected || t.structure !== 'service_plaza') continue;
+    const tIdx = t.y * MAP_SIZE + t.x;
+    if ((utilFlags[tIdx] & UTIL_ROAD) !== 0 || t.structure !== 'service_plaza') continue;
     let linked = false;
     for (let dy = -1; dy <= 1 && !linked; dy++) {
       for (let dx = -1; dx <= 1; dx++) {
         if (!dx && !dy) continue;
-        const nt = tiles[t.y + dy]?.[t.x + dx];
-        if (!nt || !nt.roadConnected || !isHighwayTile(nt)) continue;
+        const nx = t.x + dx;
+        const ny = t.y + dy;
+        const nt = tiles[ny]?.[nx];
+        if (!nt || (utilFlags[ny * MAP_SIZE + nx] & UTIL_ROAD) === 0 || !isHighwayTile(nt)) continue;
         if (t.ownerCivId !== null && nt.ownerCivId !== null && nt.ownerCivId !== t.ownerCivId) continue;
         linked = true;
         break;
       }
     }
-    if (linked) t.roadConnected = true;
+    if (linked) utilFlags[tIdx] |= UTIL_ROAD;
   }
 
   // Contiguous City Block Decomposition (4-orthogonal zoned lots & non-aqueduct city buildings)
@@ -4897,7 +4944,7 @@ export function* evaluateCitySystemsSteps(
       while (bHead < bq.length) {
         const cur = bq[bHead++];
         compTiles.push(cur);
-        if (cur.roadConnected) compRoad = true;
+        if (utilFlags[cur.y * MAP_SIZE + cur.x] & UTIL_ROAD) compRoad = true;
         if (hasWaterConduit(cur) && cur.ownerCivId !== null && waterCiv === null) {
           waterCiv = cur.ownerCivId;
         }
@@ -4912,7 +4959,7 @@ export function* evaluateCitySystemsSteps(
           const nIdx = ny * MAP_SIZE + nx;
           if (isNetworkAnchor(nt.structure)) {
             adjRoadIndices.push(nIdx);
-            if (nt.roadConnected) compRoad = true;
+            if (utilFlags[nIdx] & UTIL_ROAD) compRoad = true;
             continue;
           }
           if (
@@ -4933,7 +4980,8 @@ export function* evaluateCitySystemsSteps(
 
       if (compRoad) {
         for (let ci = 0; ci < compTiles.length; ci++) {
-          compTiles[ci].roadConnected = true;
+          const ct = compTiles[ci];
+          utilFlags[ct.y * MAP_SIZE + ct.x] |= UTIL_ROAD;
         }
       }
       if (waterCiv !== null) {
@@ -4943,7 +4991,7 @@ export function* evaluateCitySystemsSteps(
           const rt = tiles[(rIdx / MAP_SIZE) | 0][rIdx % MAP_SIZE];
           if (rt.ownerCivId !== null && rt.ownerCivId !== waterCiv) continue;
           waterRoadDist[rIdx] = 1;
-          rt.watered = true;
+          utilFlags[rIdx] |= UTIL_WATER;
           pushWaterSeed(rt.x, rt.y, waterCiv, 3);
           waterRoadQueue.push({ x: rt.x, y: rt.y, dist: 1, civId: waterCiv });
         }
@@ -4955,7 +5003,7 @@ export function* evaluateCitySystemsSteps(
           const rt = tiles[(rIdx / MAP_SIZE) | 0][rIdx % MAP_SIZE];
           if (rt.ownerCivId !== null && rt.ownerCivId !== powerCiv) continue;
           powerDist[rIdx] = 1;
-          rt.powered = true;
+          utilFlags[rIdx] |= UTIL_POWER;
           powerSeedList.push({ x: rt.x, y: rt.y, civId: powerCiv, radMax: 3 });
           powerRoadQueue.push({ x: rt.x, y: rt.y, dist: 1, civId: powerCiv });
         }
@@ -5008,7 +5056,7 @@ export function* evaluateCitySystemsSteps(
       const nIdx = ny * MAP_SIZE + nx;
       if (waterRoadDist[nIdx] !== -1 && waterRoadDist[nIdx] <= nextDist) continue;
       waterRoadDist[nIdx] = nextDist;
-      nt.watered = true;
+      utilFlags[nIdx] |= UTIL_WATER;
       pushWaterSeed(nx, ny, cur.civId, 3);
       waterRoadQueue.push({ x: nx, y: ny, dist: nextDist, civId: cur.civId });
     }
@@ -5049,7 +5097,6 @@ export function* evaluateCitySystemsSteps(
     const xLo = cx > 0 ? cx - 1 : 0;
     const xHi = cx + 1 < MAP_SIZE ? cx + 1 : MAP_SIZE - 1;
     for (let ny = yLo; ny <= yHi; ny++) {
-      const nRow = tiles[ny];
       const rowBase = ny * MAP_SIZE;
       for (let nx = xLo; nx <= xHi; nx++) {
         if (nx === cx && ny === cy) continue;
@@ -5063,9 +5110,8 @@ export function* evaluateCitySystemsSteps(
           const no = ownerGrid[nIdx];
           if (no !== -1 && no !== curCiv) continue;
         }
-        const nt = nRow[nx];
         wRadRem[nIdx] = nextRem;
-        nt.watered = true;
+        utilFlags[nIdx] |= UTIL_WATER;
         if (nextRem > 0 && wRadQLen < wRadQIdx.length) {
           wRadQIdx[wRadQLen] = nIdx;
           wRadQRem[wRadQLen] = nextRem;
@@ -5095,7 +5141,7 @@ export function* evaluateCitySystemsSteps(
         const nIdx = ny * MAP_SIZE + nx;
         if (powerDist[nIdx] !== -1 && powerDist[nIdx] <= nextDist) continue;
         powerDist[nIdx] = nextDist;
-        nt.powered = true;
+        utilFlags[nIdx] |= UTIL_POWER;
         powerSeedList.push({
           x: nx,
           y: ny,
@@ -5155,7 +5201,7 @@ export function* evaluateCitySystemsSteps(
           const nt = nRow[nx];
           if (nt.ownerCivId !== null && nt.ownerCivId !== curCiv) continue;
           radRem[nIdx] = nextRem;
-          nt.powered = true;
+          utilFlags[nIdx] |= UTIL_POWER;
           if (nextRem > 0 && radQLen < radQIdx.length) {
             radQIdx[radQLen] = nIdx;
             radQRem[radQLen] = nextRem;
@@ -5173,20 +5219,22 @@ export function* evaluateCitySystemsSteps(
     let seededAny = false;
     for (const [civId, subs] of substationsByCiv) {
       for (const sub of subs) {
-        let energized = sub.powered;
+        const sIdx = sub.y * MAP_SIZE + sub.x;
+        let energized = (utilFlags[sIdx] & UTIL_POWER) !== 0;
         if (!energized) {
           for (let d = 0; d < 4; d++) {
-            const nt = tiles[sub.y + ORTHO_DIRS[d][1]]?.[sub.x + ORTHO_DIRS[d][0]];
-            if (nt && nt.powered && (nt.ownerCivId === null || nt.ownerCivId === civId)) {
+            const sx = sub.x + ORTHO_DIRS[d][0];
+            const sy = sub.y + ORTHO_DIRS[d][1];
+            const nt = tiles[sy]?.[sx];
+            if (nt && (utilFlags[sy * MAP_SIZE + sx] & UTIL_POWER) !== 0 && (nt.ownerCivId === null || nt.ownerCivId === civId)) {
               energized = true;
               break;
             }
           }
         }
         if (!energized) continue;
-        sub.powered = true;
+        utilFlags[sIdx] |= UTIL_POWER;
         const subRad = powerWirelessRadius(sub);
-        const sIdx = sub.y * MAP_SIZE + sub.x;
         if (radRem[sIdx] < subRad) {
           radRem[sIdx] = subRad;
           if (radQLen < radQIdx.length) {
@@ -5207,7 +5255,7 @@ export function* evaluateCitySystemsSteps(
           const nIdx = ny * MAP_SIZE + nx;
           if (powerDist[nIdx] === -1) {
             powerDist[nIdx] = 1;
-            nt.powered = true;
+            utilFlags[nIdx] |= UTIL_POWER;
             powerRoadQueue.push({ x: nx, y: ny, dist: 1, civId });
             seededAny = true;
           }
@@ -5220,7 +5268,7 @@ export function* evaluateCitySystemsSteps(
   }
 
   // Pass 2D: Civic Service Radii (measured from full multi-tile bounding box, scaled by budget, level & footprint)
-  applyCivicCoveragePass(tiles, civById, fireStationsByCiv, policeStationsByCiv, recyclingByCiv);
+  applyCivicCoveragePass(tiles, civById, fireStationsByCiv, policeStationsByCiv, recyclingByCiv, utilFlags);
   // Campus synergy (campusSynergy.ts): rate each civ's campus clusters, then lift the education stations in them
   // (capacity and reach) before the capacity pass and the deferred education stamps below use them.
   {
@@ -5263,13 +5311,12 @@ export function* evaluateCitySystemsSteps(
 
   // Pass 2E: Whole-Block Utility Sharing — any tile in a contiguous block touching a road shares roadConnected/watered/powered
   for (const comp of blockComponents) {
-    let compRoad = false;
-    let compWater = false;
-    let compPower = false;
+    let compMask = 0;
     for (const cell of comp.tiles) {
-      if (cell.roadConnected) compRoad = true;
-      if (hasWaterConduit(cell) || cell.watered) compWater = true;
-      if ((isPowerSourceType(cell.structure) && cell.buildProgress >= 80) || cell.powered) compPower = true;
+      const cf = utilFlags[cell.y * MAP_SIZE + cell.x];
+      if (cf & UTIL_ROAD) compMask |= UTIL_ROAD;
+      if (hasWaterConduit(cell) || (cf & UTIL_WATER)) compMask |= UTIL_WATER;
+      if ((isPowerSourceType(cell.structure) && cell.buildProgress >= 80) || (cf & UTIL_POWER)) compMask |= UTIL_POWER;
       // ORTHO_DIRS (same E, W, S, N order) rather than an array literal: this runs for every tile of every block, twice a tick.
       for (let d = 0; d < 4; d++) {
         const nx = cell.x + ORTHO_DIRS[d][0];
@@ -5279,20 +5326,17 @@ export function* evaluateCitySystemsSteps(
         if (comp.ownerCivId !== null && nt.ownerCivId !== null && nt.ownerCivId !== comp.ownerCivId) {
           continue;
         }
+        const nf = utilFlags[ny * MAP_SIZE + nx];
         if (isNetworkAnchor(nt.structure)) {
-          if (nt.roadConnected) compRoad = true;
-          if (nt.watered) compWater = true;
-          if (nt.powered) compPower = true;
-        } else if (hasWaterConduit(nt) && nt.watered) {
-          compWater = true;
+          compMask |= nf & (UTIL_ROAD | UTIL_WATER | UTIL_POWER);
+        } else if (hasWaterConduit(nt) && (nf & UTIL_WATER)) {
+          compMask |= UTIL_WATER;
         }
       }
     }
-    if (!compRoad && !compWater && !compPower) continue;
+    if (compMask === 0) continue;
     for (const cell of comp.tiles) {
-      if (compRoad) cell.roadConnected = true;
-      if (compWater) cell.watered = true;
-      if (compPower) cell.powered = true;
+      utilFlags[cell.y * MAP_SIZE + cell.x] |= compMask;
     }
   }
 
@@ -5304,38 +5348,24 @@ export function* evaluateCitySystemsSteps(
     const x = t.x;
     const y = t.y;
     const { w: mw, h: mh } = getMultiTileSize(t);
-    let anyRoad = false;
-    let anyWater = false;
-    let anyPower = false;
-    let anyFire = false;
-    let anySafe = false;
-    let anySan = false;
-    let anyRecycle = false;
+    let anyMask = 0;
     let maxBuildProgress = t.buildProgress;
     let maxLevel = t.level;
     for (let dy = 0; dy < mh; dy++) {
       for (let dx = 0; dx < mw; dx++) {
         const cell = tiles[y + dy]?.[x + dx];
         if (!cell) continue;
-        if (cell.roadConnected) anyRoad = true;
-        if (cell.watered) anyWater = true;
-        if (cell.powered) anyPower = true;
-        if (cell.fireCoverage) anyFire = true;
-        if (cell.safetyCoverage) anySafe = true;
-        if (cell.sanitationCoverage) anySan = true;
-        if (cell.recycleCoverage) anyRecycle = true;
+        anyMask |= utilFlags[(y + dy) * MAP_SIZE + (x + dx)];
         if (cell.buildProgress > maxBuildProgress) maxBuildProgress = cell.buildProgress;
         if (cell.level > maxLevel) maxLevel = cell.level;
         for (let d = 0; d < 4; d++) {
-          const nt = tiles[y + dy + ORTHO_DIRS[d][1]]?.[x + dx + ORTHO_DIRS[d][0]];
+          const nx = x + dx + ORTHO_DIRS[d][0];
+          const ny = y + dy + ORTHO_DIRS[d][1];
+          const nt = tiles[ny]?.[nx];
           if (!nt) continue;
           if (t.ownerCivId !== null && nt.ownerCivId !== null && nt.ownerCivId !== t.ownerCivId) continue;
           if (isNetworkAnchor(nt.structure)) {
-            if (nt.roadConnected) {
-              anyRoad = true;
-            }
-            if (nt.watered) anyWater = true;
-            if (nt.powered) anyPower = true;
+            anyMask |= utilFlags[ny * MAP_SIZE + nx] & (UTIL_ROAD | UTIL_WATER | UTIL_POWER);
           }
         }
       }
@@ -5344,16 +5374,44 @@ export function* evaluateCitySystemsSteps(
       for (let dx = 0; dx < mw; dx++) {
         const cell = tiles[y + dy]?.[x + dx];
         if (!cell) continue;
-        cell.roadConnected = anyRoad;
-        cell.watered = anyWater;
-        cell.powered = anyPower;
-        cell.fireCoverage = anyFire;
-        cell.safetyCoverage = anySafe;
-        cell.sanitationCoverage = anySan;
-        cell.recycleCoverage = anyRecycle;
+        utilFlags[(y + dy) * MAP_SIZE + (x + dx)] |= anyMask;
         if (cell.buildProgress !== maxBuildProgress) syncCellBuildProgress(ctx, cell, maxBuildProgress);
         cell.level = maxLevel;
       }
+    }
+  }
+
+  // Atomic commit of double-buffered utility & service booleans before post-power stamps and yield 'cityUtilities'.
+  for (let y = 0; y < MAP_SIZE; y++) {
+    const row = tiles[y];
+    const rowBase = y * MAP_SIZE;
+    for (let x = 0; x < MAP_SIZE; x++) {
+      const idx = rowBase + x;
+      const next = utilFlags[idx];
+      const prev = prevUtilFlags[idx];
+      if (next === prev) continue;
+      const t = row[x];
+      const diff = next ^ prev;
+      const hadUndef = (prev & UTIL_HAD_UNDEF) !== 0;
+      if ((diff & UTIL_ROAD) !== 0 || (hadUndef && t.roadConnected === undefined)) {
+        t.roadConnected = (next & UTIL_ROAD) !== 0;
+      }
+      if ((diff & UTIL_WATER) !== 0 || (hadUndef && t.watered === undefined)) {
+        t.watered = (next & UTIL_WATER) !== 0;
+      }
+      if ((diff & UTIL_POWER) !== 0 || (hadUndef && t.powered === undefined)) {
+        t.powered = (next & UTIL_POWER) !== 0;
+      }
+      if ((diff & UTIL_FIRE) !== 0 || (hadUndef && t.fireCoverage === undefined)) {
+        t.fireCoverage = (next & UTIL_FIRE) !== 0;
+      }
+      if ((diff & UTIL_SAFE) !== 0 || (hadUndef && t.safetyCoverage === undefined)) {
+        t.safetyCoverage = (next & UTIL_SAFE) !== 0;
+      }
+      if ((diff & UTIL_SAN) !== 0 || (hadUndef && t.sanitationCoverage === undefined)) {
+        t.sanitationCoverage = (next & UTIL_SAN) !== 0;
+      }
+      if (diff & UTIL_RECYCLE) t.recycleCoverage = (next & UTIL_RECYCLE) !== 0;
     }
   }
 
@@ -5384,6 +5442,9 @@ export function* evaluateCitySystemsSteps(
   }
   evaluateAerialTransitNetwork(ctx);
   stampAerialTransitGrids(ctx, transitGrid, lvBonusGrid, MAP_SIZE);
+  };
+  utilityConductionAndServicesPass();
+  yield 'cityUtilities';
 
   // Rebuild Transit Lines (Metro/Subway tunnels + Surface/El Rail + Freight Rail + Trams + Bus Loops + Ferries)
   const transitLines: TransitLine[] = [];
@@ -5749,7 +5810,7 @@ export function* evaluateCitySystemsSteps(
             const sp = busPath[s];
             const rt = tiles[sp.y]?.[sp.x];
             if (rt && rt.structure === 'road' && getEffectiveRoadStyle(rt) !== 'highway') {
-              rt.hasBusStop = true;
+              stopFlags[sp.y * MAP_SIZE + sp.x] |= STOP_BUS;
               stops.push({ x: sp.x, y: sp.y });
               stampField(sp.x, sp.y, 3, transitGrid, 46, civId);
             }
@@ -5757,7 +5818,7 @@ export function* evaluateCitySystemsSteps(
           for (const pt of busPath) {
             const ptTile = tiles[pt.y]?.[pt.x];
             if (ptTile?.manualStopKind === 'bus' && !stops.some((s) => s.x === pt.x && s.y === pt.y)) {
-              ptTile.hasBusStop = true;
+              stopFlags[pt.y * MAP_SIZE + pt.x] |= STOP_BUS;
               stops.push({ x: pt.x, y: pt.y });
             }
           }
@@ -5803,7 +5864,7 @@ export function* evaluateCitySystemsSteps(
     if (!t) return;
     const roadTile = findAdjacentStopRoad(t);
     if (roadTile) {
-      roadTile.hasTourBusStop = true;
+      stopFlags[roadTile.y * MAP_SIZE + roadTile.x] |= STOP_TOUR_BUS;
       stampField(roadTile.x, roadTile.y, 3, transitGrid, 52, civId);
     }
   };
@@ -6396,8 +6457,8 @@ export function* evaluateCitySystemsSteps(
       if (intermodal || rapidInterchange) {
         hasHub = true;
         const st = tiles[sp.y][sp.x];
-        if (!st.transferHub) {
-          st.transferHub = true;
+        if ((stopFlags[idx] & STOP_TRANSFER) === 0) {
+          stopFlags[idx] |= STOP_TRANSFER;
           stampField(sp.x, sp.y, 5, transitGrid, 85, st.ownerCivId ?? line.civId);
           stampField(sp.x, sp.y, 3, lvBonusGrid, 10);
         }
@@ -6426,6 +6487,22 @@ export function* evaluateCitySystemsSteps(
   // AD9: stamp tram routes on their road tiles (render-only: the 3D road builder lays track + overhead wire there).
   // Masks are built in a scratch buffer and written back only where they changed, marking those tiles render-dirty
   // so new or removed tram track shows at once.
+  // Atomic commit of double-buffered stop/hub booleans before trafficAndFieldsPass reads them.
+  for (let y = 0; y < MAP_SIZE; y++) {
+    const row = tiles[y];
+    const rowBase = y * MAP_SIZE;
+    for (let x = 0; x < MAP_SIZE; x++) {
+      const idx = rowBase + x;
+      const next = stopFlags[idx];
+      const prev = prevStopFlags[idx];
+      if (next === prev) continue;
+      const t = row[x];
+      const diff = next ^ prev;
+      if (diff & STOP_BUS) t.hasBusStop = (next & STOP_BUS) !== 0;
+      if (diff & STOP_TOUR_BUS) t.hasTourBusStop = (next & STOP_TOUR_BUS) !== 0;
+      if (diff & STOP_TRANSFER) t.transferHub = (next & STOP_TRANSFER) !== 0;
+    }
+  }
   stampTramRouteMasks(ctx, tiles, transitLines);
   };
   rebuildTransitLinesPass();
@@ -6474,6 +6551,8 @@ export function* evaluateCitySystemsSteps(
         t.pollution = 0;
         t.transitCoverage = 0;
         t.educationAccess = 0;
+        if (t.missingUtility !== 'none') t.missingUtility = 'none';
+        if (t.trafficLoad !== 0) t.trafficLoad = 0;
         const lvCap = lvBonusGrid[idx] > 54 ? 54 : lvBonusGrid[idx];
         const rawLv = Math.round((t.elevation === 0 ? 45 : 34 + t.fertility * 0.14) + lvCap);
         t.landValue = rawLv < 5 ? 5 : rawLv > 100 ? 100 : rawLv;
@@ -6522,7 +6601,10 @@ export function* evaluateCitySystemsSteps(
       t.landValue = rawLv < 5 ? 5 : rawLv > 100 ? 100 : rawLv;
       if (st !== 'none') {
         t.missingUtility = computeTileMissingUtility(owner, t);
+      } else if (t.missingUtility !== 'none') {
+        t.missingUtility = 'none';
       }
+      if (t.trafficLoad !== 0) t.trafficLoad = 0;
       if (markUtility) noteUtilityChange(t, x, y, idx);
 
       if (st !== 'none' && t.buildProgress >= 40) {

@@ -249,7 +249,11 @@ export class EdgeAccentPass extends Pass {
       return;
     }
     const depth = this.depthSource ? this.depthSource() : readBuffer.depthTexture;
-    if (!depth || depth === writeBuffer.depthTexture) {
+    if (
+      !depth ||
+      depth === writeBuffer.depthTexture ||
+      (writeBuffer.depthTexture !== null && depth.source === writeBuffer.depthTexture.source)
+    ) {
       this.needsSwap = false;
       return;
     }

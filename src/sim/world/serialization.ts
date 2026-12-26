@@ -574,7 +574,7 @@ export function applyWorldSnapshotBody(
         breached: Boolean(t.breached),
         blockaded: Boolean(t.blockaded),
         drawbridgeOpen: Boolean(t.drawbridgeOpen),
-        diagEdges: typeof t.diagEdges === 'number' ? t.diagEdges : 0,
+        diagEdges: typeof t.diagEdges === 'number' && t.diagEdges !== 0 ? t.diagEdges : undefined,
         curveGeom: t.curveGeom ? cloneCurveTileGeom(t.curveGeom) : undefined,
         railCurveGeom: t.railCurveGeom ? cloneCurveTileGeom(t.railCurveGeom) : undefined,
         bridgeKind: inferredBridgeKind,

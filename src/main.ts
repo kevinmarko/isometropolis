@@ -451,8 +451,8 @@ let overlay: OverlayMode = 'none';
 let simSpeed: 0 | 1 | 2 | 4 = 1;
 let visualTimeSec = 0;
 
-/** Tick phases to run in one frame once the next tick is already due (a tick has about a dozen). */
-const OVERDUE_PHASES_PER_FRAME = 4;
+/** Tick phases to run in one frame once the next tick is already due (a tick has ~16). */
+const OVERDUE_PHASES_PER_FRAME = 5;
 // The macro tick runs in phases, one per frame (engine.stepWorldTickSlice), so no single frame carries all of it.
 // Anything the player does must see a whole tick: these listeners are registered first, in the capture phase, so a
 // half-done tick completes before any button, shortcut or dialog handler reads or edits the world.

@@ -61,6 +61,7 @@ async function loadNodeApis(): Promise<NodeApis> {
 const GUARDED = [
   'evaluateCitySystemsSteps',
   'seedEmittersPass',
+  'utilityConductionAndServicesPass',
   'rebuildTransitLinesPass',
   'trafficAndFieldsPass',
   'trafficSolverPass',
