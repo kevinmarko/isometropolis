@@ -1168,6 +1168,7 @@ function stepParadeFloatUnit(ctx: WorldContext, u: UnitAgent, civ: Civilization,
     u.hp = 0;
     return;
   }
+  if (u.state === 'idle' && u.stateTimer > 0) return;
   if (u.state === 'idle' || u.stateTimer <= 0) {
     const roadSpot = findNearestTile(
       ctx.tiles,
@@ -1185,6 +1186,9 @@ function stepParadeFloatUnit(ctx: WorldContext, u: UnitAgent, civ: Civilization,
       u.ty = roadSpot.y + 0.5;
       u.state = 'move';
       u.stateTimer = 4.0;
+    } else {
+      u.state = 'idle';
+      u.stateTimer = 2.0;
     }
   } else if (moveUnit(ctx, u, dt, 2.3, 'land')) {
     creditUnitGold(civ, 0.25);
@@ -1197,6 +1201,7 @@ function stepParadeFloatUnit(ctx: WorldContext, u: UnitAgent, civ: Civilization,
       color: '#fde047',
     });
     u.state = 'idle';
+    u.stateTimer = 1.5;
   }
 }
 

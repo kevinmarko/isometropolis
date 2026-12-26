@@ -228,3 +228,95 @@ describe('emergency vehicles between calls', () => {
     }
   });
 });
+
+describe('idle rest timers for unrouted ferries and festival parade floats', () => {
+  it('an unrouted ferry backs off when no water patrol target exists and does not search while resting', () => {
+    const w = field();
+    for (const row of w.tiles) {
+      for (const t of row) {
+        t.terrain = 'grass';
+        t.elevation = 1;
+      }
+    }
+    w.transitLines = [];
+    place(w, 'ferry_terminal');
+    const u = vehicle(w, 'ferry');
+    stepUnitsRealtime(w, 0.05);
+    expect(u.state).toBe('idle');
+    expect(u.stateTimer).toBeGreaterThan(1);
+
+    const wt = w.tiles[HOME.y][HOME.x + 5];
+    wt.terrain = 'water';
+    wt.elevation = 0;
+    wt.structure = 'none';
+
+    for (let i = 0; i < 10; i++) stepUnitsRealtime(w, 0.05);
+    expect(u.state).toBe('idle');
+    expect([u.tx, u.ty]).toEqual([HOME.x + 0.5, HOME.y + 0.5]);
+    expect(u.stateTimer).toBeGreaterThan(1);
+  });
+
+  it('an unrouted ferry rests with a positive timer after reaching a patrol waypoint', () => {
+    const w = field();
+    w.transitLines = [];
+    place(w, 'ferry_terminal');
+    const wt = w.tiles[HOME.y][HOME.x + 5];
+    wt.terrain = 'water';
+    wt.elevation = 0;
+    wt.structure = 'none';
+
+    const u = vehicle(w, 'ferry', {
+      state: 'move',
+      stateTimer: 3.5,
+      x: HOME.x + 5.5,
+      y: HOME.y + 0.5,
+      tx: HOME.x + 5.5,
+      ty: HOME.y + 0.5,
+    });
+    stepUnitsRealtime(w, 0.05);
+    expect(u.state).toBe('idle');
+    expect(u.stateTimer).toBeGreaterThan(1);
+  });
+
+  it('a festival parade float backs off when no road patrol target exists and does not search while resting', () => {
+    const w = field();
+    for (const row of w.tiles) for (const t of row) if (t.structure === 'road') t.structure = 'none';
+    const civ = w.getChosenCiv();
+    civ.festivalTimer = 20;
+    civ.capital = { x: HOME.x, y: HOME.y };
+
+    const u = vehicle(w, 'parade_float');
+    stepUnitsRealtime(w, 0.05);
+    expect(u.state).toBe('idle');
+    expect(u.stateTimer).toBeGreaterThan(1);
+
+    w.tiles[HOME.y][HOME.x + 5].structure = 'road';
+    // Watch an empty tile inside the radius-18 search (the road tile itself is read once/frame by collectSupplyHubsByCiv)
+    const reads = readsOf(w, HOME.x + 3, HOME.y + 3, () => {
+      for (let i = 0; i < 10; i++) stepUnitsRealtime(w, 0.05);
+    });
+    expect(reads).toBe(0);
+    expect(u.state).toBe('idle');
+    expect([u.tx, u.ty]).toEqual([HOME.x + 0.5, HOME.y + 0.5]);
+    expect(u.stateTimer).toBeGreaterThan(1);
+  });
+
+  it('a festival parade float rests with a positive timer after reaching a patrol waypoint', () => {
+    const w = field();
+    const civ = w.getChosenCiv();
+    civ.festivalTimer = 20;
+    civ.capital = { x: HOME.x, y: HOME.y };
+
+    const u = vehicle(w, 'parade_float', {
+      state: 'move',
+      stateTimer: 4.0,
+      x: HOME.x + 5.5,
+      y: HOME.y + 0.5,
+      tx: HOME.x + 5.5,
+      ty: HOME.y + 0.5,
+    });
+    stepUnitsRealtime(w, 0.05);
+    expect(u.state).toBe('idle');
+    expect(u.stateTimer).toBeGreaterThan(1);
+  });
+});
