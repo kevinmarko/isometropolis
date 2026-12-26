@@ -26,8 +26,15 @@ import {
   recalculateTerritories,
   setTerritoryRecalcOverride,
 } from '../sim/ai/territoryRecalc.ts';
+import {
+  type DetailedRciDemand,
+  computeDetailedRciDemand,
+  computeRciDemand,
+  isArchetypeValidForZoneTier,
+  pickArchetypeForZone,
+} from '../sim/ai/zoneDemand.ts';
 import { eraWeight } from '../sim/constants.ts';
-import type { Civilization } from '../types.ts';
+import type { Civilization, Tile, WorldContext } from '../types.ts';
 
 function makeCiv(overrides: Partial<Civilization> = {}): Civilization {
   return {
@@ -75,6 +82,125 @@ describe('civAi extracted submodules re-exports', () => {
   it('re-exports referentially identical territoryRecalc symbols', () => {
     expect(civAi.setTerritoryRecalcOverride).toBe(setTerritoryRecalcOverride);
     expect(civAi.recalculateTerritories).toBe(recalculateTerritories);
+  });
+
+  it('re-exports referentially identical zoneDemand symbols and types', () => {
+    expect(civAi.pickArchetypeForZone).toBe(pickArchetypeForZone);
+    expect(civAi.isArchetypeValidForZoneTier).toBe(isArchetypeValidForZoneTier);
+    expect(civAi.computeDetailedRciDemand).toBe(computeDetailedRciDemand);
+    expect(civAi.computeRciDemand).toBe(computeRciDemand);
+
+    const checkType: civAi.DetailedRciDemand | null = null;
+    const subCheckType: DetailedRciDemand | null = checkType;
+    expect(subCheckType).toBeNull();
+  });
+});
+
+describe('zoneDemand module boundaries and validity checks', () => {
+  it('has no import from ../civAi in zoneDemand.ts', async () => {
+    const fs = (await import('node:fs' as string)) as { readFileSync(p: string, enc: string): string };
+    const zoneDemandPath = decodeURIComponent(new URL('../sim/ai/zoneDemand.ts', import.meta.url).pathname);
+    const source = fs.readFileSync(zoneDemandPath, 'utf8');
+    expect(source).not.toMatch(/from\s+['"]\.\.\/civAi(?:\.ts)?['"]/);
+    expect(source).not.toMatch(/import\s*\(\s*['"]\.\.\/civAi(?:\.ts)?['"]\s*\)/);
+  });
+
+  it('validates archetypes for zone tiers and district specializations', () => {
+    const makeCtx = (era: number, districts: WorldContext['districts'] = []): WorldContext =>
+      ({
+        getCiv: (id: number | null) =>
+          id === 1 ? ({ id: 1, era, educationLevel: 65, population: 100 } as unknown as Civilization) : undefined,
+        districts,
+      }) as unknown as WorldContext;
+    const makeTile = (overrides: Partial<Tile> = {}): Tile =>
+      ({
+        x: 0,
+        y: 0,
+        ownerCivId: 1,
+        resourceNode: 'none',
+        districtId: null,
+        ...overrides,
+      }) as unknown as Tile;
+
+    const era1Ctx = makeCtx(1);
+    const era2Ctx = makeCtx(2);
+    const era3Ctx = makeCtx(3);
+    const baseTile = makeTile();
+
+    expect(isArchetypeValidForZoneTier(era1Ctx, baseTile, 'house', 'residential', 1)).toBe(true);
+    expect(isArchetypeValidForZoneTier(era1Ctx, baseTile, 'villa', 'residential', 1)).toBe(true);
+    expect(isArchetypeValidForZoneTier(era1Ctx, baseTile, 'apartment', 'residential', 1)).toBe(false);
+    expect(isArchetypeValidForZoneTier(era2Ctx, baseTile, 'townhouse', 'residential', 2)).toBe(true);
+    expect(isArchetypeValidForZoneTier(era3Ctx, baseTile, 'apartment', 'residential', 3)).toBe(true);
+    expect(isArchetypeValidForZoneTier(era3Ctx, baseTile, 'house', 'residential', 3)).toBe(false);
+
+    expect(isArchetypeValidForZoneTier(era1Ctx, baseTile, 'market', 'commercial', 1)).toBe(true);
+    expect(isArchetypeValidForZoneTier(era1Ctx, baseTile, 'office_tower', 'commercial', 1)).toBe(false);
+    expect(isArchetypeValidForZoneTier(era2Ctx, baseTile, 'business_park', 'commercial', 2)).toBe(true);
+    expect(isArchetypeValidForZoneTier(era2Ctx, baseTile, 'bank', 'commercial', 2)).toBe(true);
+    expect(isArchetypeValidForZoneTier(era3Ctx, baseTile, 'office_tower', 'commercial', 3)).toBe(true);
+    expect(isArchetypeValidForZoneTier(era3Ctx, baseTile, 'data_center', 'commercial', 3)).toBe(true);
+    expect(isArchetypeValidForZoneTier(era3Ctx, baseTile, 'market', 'commercial', 3)).toBe(false);
+
+    expect(isArchetypeValidForZoneTier(era1Ctx, baseTile, 'workshop', 'industrial', 1)).toBe(true);
+    expect(isArchetypeValidForZoneTier(era1Ctx, baseTile, 'factory', 'industrial', 1)).toBe(false);
+    expect(isArchetypeValidForZoneTier(era2Ctx, baseTile, 'warehouse', 'industrial', 2)).toBe(true);
+    expect(isArchetypeValidForZoneTier(era2Ctx, baseTile, 'logistics_hub', 'industrial', 2)).toBe(true);
+    expect(isArchetypeValidForZoneTier(era3Ctx, baseTile, 'factory', 'industrial', 3)).toBe(true);
+    expect(isArchetypeValidForZoneTier(era3Ctx, baseTile, 'semiconductor_fab', 'industrial', 3)).toBe(true);
+    expect(isArchetypeValidForZoneTier(era3Ctx, baseTile, 'workshop', 'industrial', 3)).toBe(false);
+
+    const tourismCtx = makeCtx(2, [
+      { id: 10, specialization: 'tourism_leisure' } as unknown as WorldContext['districts'][number],
+    ]);
+    expect(
+      isArchetypeValidForZoneTier(tourismCtx, makeTile({ districtId: 10 }), 'grand_hotel', 'commercial', 2)
+    ).toBe(true);
+    expect(isArchetypeValidForZoneTier(tourismCtx, makeTile({ districtId: 10 }), 'bank', 'commercial', 2)).toBe(false);
+
+    const miningCtx = makeCtx(1, [
+      { id: 11, specialization: 'mining' } as unknown as WorldContext['districts'][number],
+    ]);
+    expect(
+      isArchetypeValidForZoneTier(
+        miningCtx,
+        makeTile({ districtId: 11, resourceNode: 'stone' }),
+        'mine',
+        'industrial',
+        1
+      )
+    ).toBe(true);
+    expect(
+      isArchetypeValidForZoneTier(
+        miningCtx,
+        makeTile({ districtId: 11, resourceNode: 'stone' }),
+        'farm',
+        'industrial',
+        1
+      )
+    ).toBe(false);
+    expect(
+      isArchetypeValidForZoneTier(miningCtx, makeTile({ districtId: 11 }), 'mine', 'industrial', 1)
+    ).toBe(true);
+
+    const forestryCtx = makeCtx(1, [
+      { id: 12, specialization: 'forestry' } as unknown as WorldContext['districts'][number],
+    ]);
+    expect(
+      isArchetypeValidForZoneTier(forestryCtx, makeTile({ districtId: 12 }), 'lumber_camp', 'industrial', 1)
+    ).toBe(true);
+    expect(
+      isArchetypeValidForZoneTier(forestryCtx, makeTile({ districtId: 12 }), 'workshop', 'industrial', 1)
+    ).toBe(false);
+    expect(
+      isArchetypeValidForZoneTier(
+        forestryCtx,
+        makeTile({ districtId: 12, resourceNode: 'coal' }),
+        'workshop',
+        'industrial',
+        1
+      )
+    ).toBe(true);
   });
 });
 

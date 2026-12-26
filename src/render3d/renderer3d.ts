@@ -15,7 +15,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
-import { SharedDepthGTAOPass, applyGtaoParams, gtaoSizeFor, makeDepthTarget } from './postfx/sharedDepthGtao';
+import { SharedDepthGTAOPass, applyGtaoParams, gtaoSizeFor, isolateComposerDepthTargets, makeDepthTarget } from './postfx/sharedDepthGtao';
 import {
   COMPOSER_MSAA_SAMPLES,
   MSAA_HEALTH_FRAMES,
@@ -1253,6 +1253,7 @@ void main() {
     const composer = !msaaPass
       ? new EffectComposer(this.renderer, makeDepthTarget(sceneW, sceneH))
       : new EffectComposer(this.renderer);
+    if (!msaaPass) isolateComposerDepthTargets(composer);
     composer.addPass(msaaPass ?? new RenderPass(this.scene, this.camera));
     const halfW = Math.max(1, Math.floor(this.vw * 0.5));
     const halfH = Math.max(1, Math.floor(this.vh * 0.5));

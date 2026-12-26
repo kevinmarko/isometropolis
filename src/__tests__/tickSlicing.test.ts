@@ -125,11 +125,11 @@ describe('sliced macro tick', () => {
     expect(phases[phases.length - 1]).toBe('end');
   });
 
-  it('cuts each city pass in three and the end of the tick in four', () => {
+  it('cuts each city pass in five and the end of the tick in four', () => {
     const phases = slicedTick(world());
-    const city = (last: string): string[] => phases.slice(phases.indexOf(last) - 2, phases.indexOf(last) + 1);
-    expect(city('cityBefore')).toEqual(['cityFields', 'cityTraffic', 'cityBefore']);
-    expect(city('cityAfter')).toEqual(['cityFields', 'cityTraffic', 'cityAfter']);
+    const city = (last: string): string[] => phases.slice(phases.indexOf(last) - 4, phases.indexOf(last) + 1);
+    expect(city('cityBefore')).toEqual(['cityEmitters', 'cityUtilities', 'cityFields', 'cityTraffic', 'cityBefore']);
+    expect(city('cityAfter')).toEqual(['cityEmitters', 'cityUtilities', 'cityFields', 'cityTraffic', 'cityAfter']);
     expect(phases.slice(-4)).toEqual(['civReports', 'council', 'seaAndFeed', 'end']);
   });
 
@@ -142,6 +142,10 @@ describe('sliced macro tick', () => {
     for (const [start, end] of [['tally', 'cityBefore'], ['territory', 'cityAfter']]) {
       runTo(w, start);
       const before = rebuiltFields(w);
+      runTo(w, 'cityEmitters');
+      const mid0 = rebuiltFields(w);
+      runTo(w, 'cityUtilities');
+      const midU = rebuiltFields(w);
       runTo(w, 'cityFields');
       const mid1 = rebuiltFields(w);
       runTo(w, 'cityTraffic');
@@ -149,7 +153,7 @@ describe('sliced macro tick', () => {
       runTo(w, end);
       const after = rebuiltFields(w);
       REBUILT_FIELDS.forEach((field, f) => {
-        for (const mid of [mid1, mid2]) {
+        for (const mid of [mid0, midU, mid1, mid2]) {
           // land value settles in steps of a few points; everything else is a yes / no or a level that must not dip
           const near = (a: unknown, b: unknown): boolean => a === b || (field === 'landValue' && Math.abs(Number(a) - Number(b)) <= 20);
           const odd = mid[f].filter((v, i) => !near(v, before[f][i]) && !near(v, after[f][i])).length;
@@ -184,7 +188,9 @@ describe('sliced macro tick', () => {
     const other = new WorldState('living_pantheon', 99);
     a.stepWorldTick();
     slicedTick(b, (phase) => {
-      if (phase === 'cityFields' || phase === 'cityTraffic') evaluateCitySystems(other);
+      if (phase === 'cityEmitters' || phase === 'cityUtilities' || phase === 'cityFields' || phase === 'cityTraffic') {
+        evaluateCitySystems(other);
+      }
     });
     expect(fingerprint(b)).toBe(fingerprint(a));
   });

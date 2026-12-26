@@ -5,6 +5,8 @@ import { SOLAR_INSPIRATION_COOLDOWN_TICKS, miracleCooldownRemaining, miracleCool
 import hudSrc from '../ui/hud.ts?raw';
 // @ts-ignore vite ?raw imports
 import modalsSrc from '../ui/modals.ts?raw';
+// @ts-ignore vite ?raw imports
+import pantheonModalViewSrc from '../ui/pantheonModalView.ts?raw';
 
 const HERE = [{ x: 30, y: 30 }];
 
@@ -72,7 +74,7 @@ describe('Solar Inspiration recharge', () => {
 
   // No DOM in these tests, so the two buttons are pinned by the rule they call
   it('the HUD button and the Miracles dialog count the same wait', () => {
-    for (const src of [hudSrc, modalsSrc]) {
+    for (const src of [hudSrc, `${modalsSrc}\n${pantheonModalViewSrc}`]) {
       expect(src).toMatch(/miracleRechargeRemaining\(state\.civs,/);
       expect(src).not.toContain('miracleCooldownRemaining');
     }

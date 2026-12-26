@@ -84,6 +84,16 @@ The two `evaluateCitySystems` passes were still whole then: see round 4. Item 1 
 
 The longest block is now `cityFields`. To go lower, the flags `seedEmittersPass` resets need a second buffer.
 
+## Round 5 (2026-12-26): double-buffered `cityFields` flags & 5-slice city pass
+
+- `evaluateCitySystemsSteps` now double-buffers the 7 per-tile utility/service booleans (`roadConnected`, `watered`, `powered`, `fireCoverage`, `safetyCoverage`, `sanitationCoverage`, `recycleCoverage`) in `EVAL_UTIL_FLAGS_BUF` / `EVAL_PREV_UTIL_FLAGS_BUF` and the 3 transit-stop/hub booleans (`hasBusStop`, `hasTourBusStop`, `transferHub`) in `EVAL_STOP_FLAGS_BUF` / `EVAL_PREV_STOP_FLAGS_BUF`, gated on `reuseBufs` for re-entrancy safety.
+- `seedEmittersPass` no longer clears live `Tile` flags; Pass 1B..2E runs inside a new `utilityConductionAndServicesPass` closure (guarded in `jitBytecodeBudget.test.ts`), committing changed utility bits atomically before post-power stamps and yielding `'cityUtilities'`. `rebuildTransitLinesPass` commits stop bits atomically at the end of the pass, and `trafficAndFieldsPass` clears `missingUtility` / `trafficLoad` synchronously before the `roadLikeTiles` loop.
+- Showcase city, `TICKS=25 FRAMES=10` `simTickBench.ts` (Apple M5 Max, back-to-back):
+  - `longest phase`: median **28.65 → 15.49 ms (−45.9%)**, p90 **42.19 → 24.15 ms (−42.8%)**.
+  - `cityFields` (27.14 med / 42.19 p90 / 82.64 max) split into `cityEmitters` (10.29 / 21.41 / 24.15), `cityUtilities` (6.24 / 9.57 / 14.99), and `cityFields` (8.97 / 15.81 / 36.78).
+  - `macro tick total`: median **148.08 → 142.34 ms**.
+- `OVERDUE_PHASES_PER_FRAME` bumped `4 → 5` in `src/main.ts`. `tickSlicing.test.ts` asserts zero half-reset tiles across all four mid-pass cuts (`cityEmitters`, `cityUtilities`, `cityFields`, `cityTraffic`) and bit-identical fingerprints.
+
 ## Still open, with the measured cost and the approach
 
 Re-profiled after round 2 (40 macro ticks x 20 frames, showcase city, shared 4-core VM): `stepWorldTick` median

@@ -309,6 +309,32 @@ describe('WorldState.deserialize backward compatibility', () => {
     expect(() => WorldState.deserialize(loaded.serialize())).not.toThrow();
   });
 
+  it('preserves diagEdges undefined vs non-zero bitmasks across serialize/deserialize and snapshots', () => {
+    const w = new WorldState('living_pantheon', 2026);
+    const plain = w.tiles[12][12];
+    const diag = w.tiles[12][13];
+    plain.diagEdges = undefined;
+    diag.diagEdges = 1 | 4;
+
+    const fromSave = WorldState.deserialize(w.serialize());
+    expect(fromSave.tiles[12][12].diagEdges).toBeUndefined();
+    expect(fromSave.tiles[12][13].diagEdges).toBe(1 | 4);
+
+    // Legacy unpacked JSON carrying `diagEdges: 0` or omitting `diagEdges` normalizes to undefined too.
+    const legacy = makeMinimalLegacySave(MAP_SIZE);
+    (legacy.tiles[12][12] as Record<string, unknown>).diagEdges = 0;
+    (legacy.tiles[12][13] as Record<string, unknown>).diagEdges = 2 | 8;
+    const fromLegacy = WorldState.deserialize(JSON.stringify(legacy));
+    expect(fromLegacy.tiles[12][12].diagEdges).toBeUndefined();
+    expect(fromLegacy.tiles[12][14].diagEdges).toBeUndefined();
+    expect(fromLegacy.tiles[12][13].diagEdges).toBe(2 | 8);
+
+    const restored = new WorldState('living_pantheon', 2026);
+    restored.restoreFromSnapshot(w.toSnapshot());
+    expect(restored.tiles[12][12].diagEdges).toBeUndefined();
+    expect(restored.tiles[12][13].diagEdges).toBe(1 | 4);
+  });
+
   it('rejects malformed or truncated snapshots with clear errors', () => {
     expect(() => WorldState.deserialize('{}')).toThrow(/Invalid IsoPantheon world snapshot/);
     expect(() =>
