@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { WorldState } from '../sim/engine.ts';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 import { BRIDGE_KIND_DEFS } from '../sim/constants.ts';
 import type { BridgeKind } from '../types.ts';
 
@@ -49,7 +50,7 @@ function drag(world: WorldState, x0: number, x1: number) {
 
 describe('road tool: bridge planning and commit (UI flow, engine side)', () => {
   it('dragging a road across an EXISTING bridge re-buys it (new group id, new kind, full cost again)', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('road-bugs-ui:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     dryStrip(world);
     makeWater(world, SX + 3, SX + 4);
     world.infiniteMana = false;
@@ -76,7 +77,7 @@ describe('road tool: bridge planning and commit (UI flow, engine side)', () => {
   });
 
   it('a corridor that ENDS in water builds a bridge to nowhere (dead-end deck, no landing tile)', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('road-bugs-ui:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     dryStrip(world);
     makeWater(world, SX + 4, SX + 12);
     world.infiniteMana = true;
@@ -90,7 +91,7 @@ describe('road tool: bridge planning and commit (UI flow, engine side)', () => {
   });
 
   it('cost is charged for the bridge kind that was armed at PLAN time, not the kind the player picked in the dialog', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('road-bugs-ui:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     dryStrip(world);
     makeWater(world, SX + 3, SX + 4);
     world.infiniteMana = false;
@@ -112,7 +113,7 @@ describe('road tool: bridge planning and commit (UI flow, engine side)', () => {
   });
 
   it('engine accepts a bridge kind that is illegal for the span (era / deep water / max span)', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('road-bugs-ui:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     dryStrip(world);
     makeWater(world, SX + 2, SX + 9, true); // 8 tiles of DEEP water
     world.infiniteMana = false;
@@ -127,7 +128,7 @@ describe('road tool: bridge planning and commit (UI flow, engine side)', () => {
   });
 
   it('a corridor whose tiles are all skipped still takes the resources and says nothing', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('road-bugs-ui:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     dryStrip(world);
     world.infiniteMana = false;
     const civ = world.getChosenCiv();
@@ -148,7 +149,7 @@ describe('road tool: bridge planning and commit (UI flow, engine side)', () => {
   });
 
   it('undo of a road drag removes only the road; sim time keeps running', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('road-bugs-ui:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     dryStrip(world);
     world.infiniteMana = true;
     world.applyToolToTiles('civ_road', [{ x: SX, y: SY }]);
@@ -164,7 +165,7 @@ describe('road tool: bridge planning and commit (UI flow, engine side)', () => {
 describe('city AI vs player-removed bridges (autoBuild is ON by default for the player)', () => {
   /** Roads on both banks of a 2-tile channel next to the capital, bridged, then the bridge is demolished. */
   function setup(): { world: WorldState; cx: number; cy: number; civId: number } {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('road-bugs-ui:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     const civ = world.getChosenCiv();
     expect(civ.autoBuild).toBe(true);
     const cap = civ.capital!;
@@ -233,7 +234,7 @@ describe('city AI vs player-removed bridges (autoBuild is ON by default for the 
 
 describe('seeded world invariants (living_pantheon 2026, autoBuild on): guard rail, holds today', () => {
   it('no dry bridges, no groupless bridges, no dead-end bridges after 120 ticks', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('road-bugs-ui:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     for (let i = 0; i < 120; i++) world.stepWorldTick();
     const H = world.tiles.length;
     const isBr = (s: string) => s === 'bridge' || s === 'drawbridge' || s === 'rail_bridge';

@@ -79,6 +79,44 @@ export function hydroSeasonFactor(season?: Season): number {
   return season ? (HYDRO_SEASON_MULT[season] ?? 1) : 1;
 }
 
+/** Seasonal food yield multiplier for Hunting Lodges (Spring=1.0 preserves baseline determinism). */
+export const HUNTING_SEASON_MULT: Readonly<Record<Season, number>> = {
+  Spring: 1.0,
+  Summer: 1.05,
+  Autumn: 1.25,
+  Winter: 0.8,
+};
+
+/** Returns the seasonal hunting yield multiplier (1.0 when `season` is omitted). */
+export function huntingSeasonFactor(season?: Season): number {
+  return season ? (HUNTING_SEASON_MULT[season] ?? 1) : 1;
+}
+
+/** Seasonal coastal fishing baseline multiplier (single source of truth for `fishing.ts`). */
+export const FISHING_SEASON_MULT: Readonly<Record<Season, number>> = {
+  Spring: 1.24,
+  Summer: 1.3,
+  Autumn: 1.04,
+  Winter: 0.74,
+};
+
+/** Returns the seasonal fishing yield multiplier (1.0 when `season` is omitted). */
+export function fishingSeasonFactor(season?: Season): number {
+  return season ? (FISHING_SEASON_MULT[season] ?? 1) : 1;
+}
+
+const SEASONAL_HARVEST_NOTES: Readonly<Record<Season, string>> = {
+  Spring: '🌸 Spring runs: Fishing +24% · Hunting baseline',
+  Summer: '☀️ Summer abundance: Fishing +30% · Hunting +5%',
+  Autumn: '🍂 Autumn season: Hunting +25% · Fishing +4%',
+  Winter: '❄️ Winter freeze: Fishing −26% · Hunting −20%',
+};
+
+/** Plain-language summary of current seasonal fishing & hunting conditions. */
+export function formatSeasonalHarvestNote(season: Season): string {
+  return SEASONAL_HARVEST_NOTES[season] ?? SEASONAL_HARVEST_NOTES.Spring;
+}
+
 const SEASONAL_UTILITY_NOTES: Readonly<Record<Season, Readonly<Record<'power' | 'water', string>>>> = {
   Spring: {
     power: '🌸 Spring snowmelt: Hydro dams +22% output · Normal grid demand',

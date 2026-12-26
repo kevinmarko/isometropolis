@@ -46,12 +46,13 @@ import {
   ToolId,
   ToolPreviewDetails,
 } from '../types.ts';
-import { BlueprintLibrary, BlueprintPanel, browserStorage as blueprintStorage } from '../ui/blueprintPanel.ts';
-import { CoasterDesignerModal } from '../ui/coasterDesignerModal.ts';
+import { BlueprintLibrary, browserStorage as blueprintStorage } from '../ui/blueprintStorage.ts';
+import type { BlueprintPanel } from '../ui/blueprintPanel.ts';
+import type { CoasterDesignerModal } from '../ui/coasterDesignerModal.ts';
 import { DraftDrawer } from '../ui/draftDrawer.ts';
 import type { HudView } from '../ui/hud.ts';
 import { keyLetter } from '../ui/shortcuts.ts';
-import { ThemeParkMinigameStudio } from '../ui/themeParkMinigameModal.ts';
+import type { ThemeParkMinigameStudio } from '../ui/themeParkMinigameModal.ts';
 
 export interface BlueprintStampSession {
   /** 'build' stamps on click; 'stage' adds the blueprint to the Master Plan, unpaid. */
@@ -117,14 +118,52 @@ export function createStampSessionsController(deps: StampSessionsDeps) {
 
   const blueprintLibrary = new BlueprintLibrary(blueprintStorage());
   blueprintLibrary.load();
-  const blueprintPanel = new BlueprintPanel({
-    library: blueprintLibrary,
-    onStartCapture: () => armBlueprintCapture(),
-    onStartStamp: (bp, symmetry) => armBlueprintStamp(bp, symmetry),
-    onStageToDraft: (bp, symmetry) => armBlueprintStamp(bp, symmetry, 'stage'),
-    announce: (m) => deps.getHud().announce(m),
-    playClick: () => deps.getSound().playClick(),
-  });
+  let blueprintPanelInst: BlueprintPanel | null = null;
+  let blueprintPanelLoading: Promise<BlueprintPanel> | null = null;
+  const loadBlueprintPanel = (): Promise<BlueprintPanel> => {
+    if (blueprintPanelInst) return Promise.resolve(blueprintPanelInst);
+    if (!blueprintPanelLoading) {
+      blueprintPanelLoading = import('../ui/blueprintPanel.ts')
+        .then(({ BlueprintPanel: Ctor }) => {
+          blueprintPanelInst = new Ctor({
+            library: blueprintLibrary,
+            onStartCapture: () => armBlueprintCapture(),
+            onStartStamp: (bp, symmetry) => armBlueprintStamp(bp, symmetry),
+            onStageToDraft: (bp, symmetry) => armBlueprintStamp(bp, symmetry, 'stage'),
+            announce: (m) => deps.getHud().announce(m),
+            playClick: () => deps.getSound().playClick(),
+          });
+          return blueprintPanelInst;
+        })
+        .catch((err) => {
+          blueprintPanelLoading = null;
+          throw err;
+        });
+    }
+    return blueprintPanelLoading;
+  };
+  let blueprintOpenSeq = 0;
+  const blueprintPanel = {
+    open: () => {
+      const seq = ++blueprintOpenSeq;
+      void loadBlueprintPanel()
+        .then((p) => {
+          if (seq === blueprintOpenSeq) p.open();
+        })
+        .catch((err) => {
+          console.error('[blueprintPanel] failed to load', err);
+          deps.getHud().announce('Blueprint Library failed to load. Please retry.');
+        });
+    },
+    showCapture: (result: Parameters<BlueprintPanel['showCapture']>[0]) => {
+      void loadBlueprintPanel()
+        .then((p) => p.showCapture(result))
+        .catch((err) => {
+          console.error('[blueprintPanel] failed to load', err);
+          deps.getHud().announce('Blueprint Library failed to load. Please retry.');
+        });
+    },
+  };
 
   /** The "List" in the Master Plan bar. */
   const draftDrawer = new DraftDrawer({
@@ -644,88 +683,156 @@ export function createStampSessionsController(deps: StampSessionsDeps) {
     return true;
   }
 
-  const coasterDesigner = new CoasterDesignerModal({
-    getState: deps.getState,
-    onUpdateExisting: (coord, design) => {
-      const state = deps.getState();
-      const hud = deps.getHud();
-      const res = state.applyCustomCoasterDesign(coord.x, coord.y, design);
-      if (!res.ok) return { ok: false, reason: res.reason };
-      deps.markUnsaved();
-      deps.markInteractiveCommit();
-      hud.updateMetrics(state, true);
-      deps.refreshInspector();
-      deps.refreshCityHallIfOpen();
-      const msg = `🎢 Updated 3D Coaster to "${design.name}"!`;
-      hud.announce(msg);
-      hud.showToast(msg, 3400);
-      return { ok: true, summary: msg };
+  let coasterDesignerInst: CoasterDesignerModal | null = null;
+  let coasterDesignerLoading: Promise<CoasterDesignerModal> | null = null;
+  const loadCoasterDesigner = (): Promise<CoasterDesignerModal> => {
+    if (coasterDesignerInst) return Promise.resolve(coasterDesignerInst);
+    if (!coasterDesignerLoading) {
+      coasterDesignerLoading = import('../ui/coasterDesignerModal.ts')
+        .then(({ CoasterDesignerModal: Ctor }) => {
+          coasterDesignerInst = new Ctor({
+            getState: deps.getState,
+            onUpdateExisting: (coord, design) => {
+              const state = deps.getState();
+              const hud = deps.getHud();
+              const res = state.applyCustomCoasterDesign(coord.x, coord.y, design);
+              if (!res.ok) return { ok: false, reason: res.reason };
+              deps.markUnsaved();
+              deps.markInteractiveCommit();
+              hud.updateMetrics(state, true);
+              deps.refreshInspector();
+              deps.refreshCityHallIfOpen();
+              const msg = `🎢 Updated 3D Coaster to "${design.name}"!`;
+              hud.announce(msg);
+              hud.showToast(msg, 3400);
+              return { ok: true, summary: msg };
+            },
+            onStartPlaceOnMap: (design) => {
+              const cd = document.getElementById('city-dialog') as HTMLDialogElement | null;
+              if (cd?.open) cd.close();
+              armCustomCoasterStamp(design);
+            },
+            playClick: () => deps.getSound().playClick(),
+            playSuccess: () => deps.getSound().playBlessing(),
+            playAlert: () => deps.getSound().playAlert(),
+          });
+          return coasterDesignerInst;
+        })
+        .catch((err) => {
+          coasterDesignerLoading = null;
+          throw err;
+        });
+    }
+    return coasterDesignerLoading;
+  };
+  let coasterOpenSeq = 0;
+  const coasterDesigner = {
+    open: (coord: Coord | null, seed?: Parameters<CoasterDesignerModal['open']>[1]) => {
+      const seq = ++coasterOpenSeq;
+      void loadCoasterDesigner()
+        .then((m) => {
+          if (seq === coasterOpenSeq) m.open(coord, seed);
+        })
+        .catch((err) => {
+          console.error('[coasterDesigner] failed to load', err);
+          deps.getHud().announce('Coaster Designer failed to load. Please retry.');
+        });
     },
-    onStartPlaceOnMap: (design) => {
-      const cd = document.getElementById('city-dialog') as HTMLDialogElement | null;
-      if (cd?.open) cd.close();
-      armCustomCoasterStamp(design);
+    close: () => {
+      coasterOpenSeq++;
+      coasterDesignerInst?.close();
     },
-    playClick: () => deps.getSound().playClick(),
-    playSuccess: () => deps.getSound().playBlessing(),
-    playAlert: () => deps.getSound().playAlert(),
-  });
+  };
 
-  const themeParkStudio = new ThemeParkMinigameStudio({
-    getState: deps.getState,
-    onApplied: (design) => {
-      const state = deps.getState();
-      deps.markUnsaved();
-      deps.getHud().updateMetrics(state, true);
-      deps.refreshInspector();
-      deps.refreshCityHallIfOpen();
-      deps.getHud().announce(`Mini-Park Blueprint (★${design.stars} · ${design.rating}/100) applied to 3D city!`);
+  let themeParkStudioInst: ThemeParkMinigameStudio | null = null;
+  let themeParkStudioLoading: Promise<ThemeParkMinigameStudio> | null = null;
+  const loadThemeParkStudio = (): Promise<ThemeParkMinigameStudio> => {
+    if (themeParkStudioInst) return Promise.resolve(themeParkStudioInst);
+    if (!themeParkStudioLoading) {
+      themeParkStudioLoading = import('../ui/themeParkMinigameModal.ts')
+        .then(({ ThemeParkMinigameStudio: Ctor }) => {
+          themeParkStudioInst = new Ctor({
+            getState: deps.getState,
+            onApplied: (design) => {
+              const state = deps.getState();
+              deps.markUnsaved();
+              deps.getHud().updateMetrics(state, true);
+              deps.refreshInspector();
+              deps.refreshCityHallIfOpen();
+              deps.getHud().announce(`Mini-Park Blueprint (★${design.stars} · ${design.rating}/100) applied to 3D city!`);
+            },
+            onStartMapPlace: (design, grid) => {
+              const cd = document.getElementById('city-dialog') as HTMLDialogElement | null;
+              if (cd?.open) cd.close();
+              armThemeParkStamp(design, grid);
+            },
+            onAutoBuild: (design) => {
+              const cd = document.getElementById('city-dialog') as HTMLDialogElement | null;
+              if (cd?.open) cd.close();
+              const state = deps.getState();
+              const hud = deps.getHud();
+              const civ = state.getChosenCiv();
+              const res = state.autoBuildThemeParkBlueprint(civ.id, design);
+              if (!res.ok) {
+                return { ok: false, reason: res.reason };
+              }
+              activeThemeParkStamp = null;
+              deps.markUnsaved();
+              deps.markInteractiveCommit();
+              const cam = deps.getCam();
+              if (res.center) {
+                deps.jumpCamera(res.center.x + 0.5, res.center.y + 0.5);
+                cam.zoom = Math.max(cam.zoom, 1.5);
+              }
+              if (res.focusTile) {
+                deps.setSelectedTile({ ...res.focusTile });
+              }
+              hud.updateMetrics(state, true);
+              deps.refreshInspector();
+              deps.refreshCityHallIfOpen();
+              deps.updatePreview();
+              requestAnimationFrame(() => {
+                const el = document.activeElement as HTMLElement | null;
+                if (el && el !== document.body && el !== deps.getCanvas()) el.blur();
+              });
+              deps.getSound().playBlessing();
+              const roadNote = res.roadConnectedTiles > 0 ? ' + street link' : '';
+              const msg = `⚡ Built Mini-Park Blueprint (${res.placedCount} structures${roadNote}) in ${civ.name}!`;
+              hud.announce(msg);
+              hud.showToast(msg, 3800);
+              return { ok: true, summary: msg };
+            },
+            playClick: () => deps.getSound().playClick(),
+            playSuccess: () => deps.getSound().playBlessing(),
+            playAlert: () => deps.getSound().playAlert(),
+          });
+          return themeParkStudioInst;
+        })
+        .catch((err) => {
+          themeParkStudioLoading = null;
+          throw err;
+        });
+    }
+    return themeParkStudioLoading;
+  };
+  let themeParkOpenSeq = 0;
+  const themeParkStudio = {
+    open: () => {
+      const seq = ++themeParkOpenSeq;
+      void loadThemeParkStudio()
+        .then((m) => {
+          if (seq === themeParkOpenSeq) m.open();
+        })
+        .catch((err) => {
+          console.error('[themeParkStudio] failed to load', err);
+          deps.getHud().announce('Mini-Park Studio failed to load. Please retry.');
+        });
     },
-    onStartMapPlace: (design, grid) => {
-      const cd = document.getElementById('city-dialog') as HTMLDialogElement | null;
-      if (cd?.open) cd.close();
-      armThemeParkStamp(design, grid);
+    close: () => {
+      themeParkOpenSeq++;
+      themeParkStudioInst?.close();
     },
-    onAutoBuild: (design) => {
-      const cd = document.getElementById('city-dialog') as HTMLDialogElement | null;
-      if (cd?.open) cd.close();
-      const state = deps.getState();
-      const hud = deps.getHud();
-      const civ = state.getChosenCiv();
-      const res = state.autoBuildThemeParkBlueprint(civ.id, design);
-      if (!res.ok) {
-        return { ok: false, reason: res.reason };
-      }
-      activeThemeParkStamp = null;
-      deps.markUnsaved();
-      deps.markInteractiveCommit();
-      const cam = deps.getCam();
-      if (res.center) {
-        deps.jumpCamera(res.center.x + 0.5, res.center.y + 0.5);
-        cam.zoom = Math.max(cam.zoom, 1.5);
-      }
-      if (res.focusTile) {
-        deps.setSelectedTile({ ...res.focusTile });
-      }
-      hud.updateMetrics(state, true);
-      deps.refreshInspector();
-      deps.refreshCityHallIfOpen();
-      deps.updatePreview();
-      requestAnimationFrame(() => {
-        const el = document.activeElement as HTMLElement | null;
-        if (el && el !== document.body && el !== deps.getCanvas()) el.blur();
-      });
-      deps.getSound().playBlessing();
-      const roadNote = res.roadConnectedTiles > 0 ? ' + street link' : '';
-      const msg = `⚡ Built Mini-Park Blueprint (${res.placedCount} structures${roadNote}) in ${civ.name}!`;
-      hud.announce(msg);
-      hud.showToast(msg, 3800);
-      return { ok: true, summary: msg };
-    },
-    playClick: () => deps.getSound().playClick(),
-    playSuccess: () => deps.getSound().playBlessing(),
-    playAlert: () => deps.getSound().playAlert(),
-  });
+  };
 
   return {
     blueprintLibrary,

@@ -158,4 +158,19 @@ describe('Coal Mine 3D colliery look', () => {
       expect(farTris, `era ${era}`).toBeGreaterThan(40);
     }
   });
+
+  it('keeps dark coal and spoil heap faces above crushed pure-black luminance', () => {
+    const toSrgb = (c: number): number => (c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055);
+    for (const era of [1, 3, 5]) {
+      setup(ST, era, true);
+      const b = build(world, mesh);
+      let crushed = 0;
+      const col = b.solid.col;
+      for (let i = 0; i < col.length; i += 3) {
+        const srgbLuma = 0.2126 * toSrgb(col[i]) + 0.7152 * toSrgb(col[i + 1]) + 0.0722 * toSrgb(col[i + 2]);
+        if (srgbLuma < 0.12) crushed++;
+      }
+      expect(crushed, `era ${era} crushed-black vertices`).toBe(0);
+    }
+  });
 });

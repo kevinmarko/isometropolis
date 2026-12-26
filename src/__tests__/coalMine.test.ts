@@ -19,6 +19,7 @@ import {
   isSizableDecreeTool,
 } from '../sim/constants.ts';
 import { WorldState } from '../sim/engine.ts';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 import {
   COAL_MINE_NEEDS_SEAM_MESSAGE,
   COAL_SEAM_PROTECTED_MESSAGE,
@@ -36,7 +37,7 @@ const HALL = 50;
 
 /** A flat, empty, owned arena for the player, with a finished town hall in the middle so the income step runs. */
 function arena(): { w: WorldState; me: Civilization } {
-  const w = new WorldState('living_pantheon', SEED, false, { rivals: false });
+  const w = cachedWorldFromKey('coal-mine:living_pantheon:2026:norivals', () => new WorldState('living_pantheon', SEED, false, { rivals: false }));
   w.infiniteMana = true;
   for (const c of w.civs) c.autoBuild = false;
   const me = w.getChosenCiv();
@@ -568,7 +569,7 @@ describe('saving a Coal Mine', () => {
   it('the snapshot path used by undo keeps the mine and its seam', () => {
     const { w } = arena();
     mineOnSeam(w, 40, 40, 77);
-    const copy = new WorldState('living_pantheon', SEED, false, { rivals: false });
+    const copy = cachedWorldFromKey('coal-mine:living_pantheon:2026:norivals', () => new WorldState('living_pantheon', SEED, false, { rivals: false }));
     copy.restoreFromSnapshot(JSON.parse(JSON.stringify(w.toSnapshot())));
     expect(copy.tiles[40][40].structure).toBe('coal_mine');
     expect(copy.tiles[40][40].resourceNode).toBe('coal');

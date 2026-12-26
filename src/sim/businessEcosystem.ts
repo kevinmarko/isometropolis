@@ -496,7 +496,7 @@ export function evaluateBusinessEcosystem(
   ownedTiles?: readonly Tile[],
   freight: FreightComponents = buildFreightComponents(tiles, civ),
   /** `listShortages: false` leaves out "Who is waiting for goods?", which only the player's panel reads. */
-  { listShortages = true }: { listShortages?: boolean } = {}
+  { listShortages = true, depositCandidates }: { listShortages?: boolean; depositCandidates?: readonly Tile[] } = {}
 ): BusinessEcosystemEvaluation {
   const civTiles: Tile[] = [];
   if (ownedTiles) {
@@ -1305,6 +1305,7 @@ export function evaluateBusinessEcosystem(
           capacityLeft: supplierRemaining,
           hubs: logisticsHubs,
           ports: activePorts,
+          depositCandidates,
           stock:
             waiting.length > 0
               ? {

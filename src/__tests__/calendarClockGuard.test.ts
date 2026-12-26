@@ -68,12 +68,12 @@ const ALLOWED: Allowed[] = [
 const LABELS: Allowed[] = [
   // Every year shown to players is the pace year; these read `.year` on a history sample or the victory record, which
   // store the pace year (older samples: see HistorySample.year).
-  { file: 'ui/modals.ts', count: 1, line: 'seasonForMonth(s.month)', why: 'older history samples: season from their stored month' },
-  { file: 'ui/modals.ts', count: 1, line: 'formatGameDate(s.year, season)', why: 'history sample date label (pace year)' },
+  { file: 'ui/cityHallHistoryView.ts', count: 1, line: 'seasonForMonth(s.month)', why: 'older history samples: season from their stored month' },
+  { file: 'ui/cityHallHistoryView.ts', count: 1, line: 'formatGameDate(s.year, season)', why: 'history sample date label (pace year)' },
   {
-    file: 'ui/modals.ts',
+    file: 'ui/cityHallHistoryView.ts',
     count: 1,
-    line: 'lastRaw.year === state.paceYear',
+    line: 'lastRaw.year === paceYear',
     why: 'old samples without a tick stored the pace year in `year`; compares against the pace clock on purpose',
   },
   { file: 'ui/modals.ts', count: 1, line: 'Yr ${state.victory.year}', why: 'victory record label (stores the pace year)' },

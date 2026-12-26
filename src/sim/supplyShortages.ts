@@ -63,6 +63,8 @@ export interface SupplyMarket {
   hubs: readonly HubNode[];
   /** Working ports, which port imports arrive through. */
   ports: readonly Tile[];
+  /** Optional pre-collected bare deposit tiles in row-major order (skips full 65k-tile scan). */
+  depositCandidates?: readonly Tile[];
   /** Where each reserved stockpile would enter the city, and whether it is doing so now. */
   stock: Partial<Record<CommodityKind, { tile: Tile | undefined; feeding: boolean }>>;
   /** What a building would supply were it finished, open and clear of any blockade. */
@@ -185,15 +187,20 @@ function makerFor(m: SupplyMarket, kind: CommodityKind): Maker {
 
 function buildableDeposits(m: SupplyMarket): Map<ResourceNode, Tile[]> {
   const found = new Map<ResourceNode, Tile[]>();
-  for (const row of m.tiles) {
-    for (const t of row) {
-      const node = t.resourceNode;
-      if (node === 'none' || t.structure !== 'none') continue;
-      const st = DIGGER[node];
-      if (!st || !canDigDeposit(m.tiles, t, st, m.civ.id)) continue;
-      const list = found.get(node);
-      if (list) list.push(t);
-      else found.set(node, [t]);
+  const addTile = (t: Tile): void => {
+    const node = t.resourceNode;
+    if (node === 'none' || t.structure !== 'none') return;
+    const st = DIGGER[node];
+    if (!st || !canDigDeposit(m.tiles, t, st, m.civ.id)) return;
+    const list = found.get(node);
+    if (list) list.push(t);
+    else found.set(node, [t]);
+  };
+  if (m.depositCandidates) {
+    for (let i = 0; i < m.depositCandidates.length; i++) addTile(m.depositCandidates[i]);
+  } else {
+    for (const row of m.tiles) {
+      for (const t of row) addTile(t);
     }
   }
   return found;

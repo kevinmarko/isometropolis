@@ -17,9 +17,10 @@
  * lodge is not touched at all.) And the step reads only the lodge list it is given and one box of tiles around a lodge
  * that is due, never the whole map.
  */
-import { MAP_SIZE, type Civilization, type Tile, type UnitAgent, type WorldContext } from '../types.ts';
+import { MAP_SIZE, type Civilization, type Season, type Tile, type UnitAgent, type WorldContext } from '../types.ts';
 import { eraWeight } from './constants.ts';
 import { hash2D } from './mapGen.ts';
+import { huntingSeasonFactor } from './seasons.ts';
 
 /** Tiles around a lodge that count as its wild country. */
 export const HABITAT_RADIUS = 10;
@@ -398,9 +399,12 @@ export function clearHunterMemory(ctx: WorldContext, hunterId?: number): void {
   }
 }
 
-/** Food a hunter brings home for one deer: 11 / 17 / 20 in Ages I / II / III. */
-export function huntFoodFor(era: number): number {
-  return 8 + 3 * eraWeight(era);
+/** Food a hunter brings home for one deer: 11 / 17 / 20 in Ages I / II / III (scaled by season when given). */
+export function huntFoodFor(era: number, season?: Season): number {
+  const base = 8 + 3 * eraWeight(era);
+  if (!season) return base;
+  const mult = huntingSeasonFactor(season);
+  return mult === 1 ? base : Math.max(1, Math.round(base * mult));
 }
 
 /**

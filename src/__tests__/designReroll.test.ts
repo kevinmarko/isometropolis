@@ -11,6 +11,7 @@ import { getMultiTileSize, isMultiTilePrimary } from '../sim/constants.ts';
 import { MAX_DESIGN_SEED, effectiveDesignSeed } from '../sim/designSeed.ts';
 import { LOT_DESIGN_COST, WorldState } from '../sim/engine.ts';
 import { createShowcaseMetropolis } from '../sim/showcaseCity.ts';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 import type { ChunkBatches } from '../render3d/chunkTypes.ts';
 import type { Tile } from '../types.ts';
 
@@ -58,7 +59,7 @@ describe('design seed dice', () => {
 });
 
 describe('rerolling a lot in a city', () => {
-  const w = createShowcaseMetropolis();
+  const w = cachedWorldFromKey('design-reroll:showcase', () => createShowcaseMetropolis());
   const lots = rerollableLots(w);
 
   it('finds lots that offer several designs, each reachable by a seed', () => {
@@ -87,16 +88,19 @@ describe('rerolling a lot in a city', () => {
     const base = build();
     expect(build()).toBe(base);
     const counts = new Set<number>([base]);
-    for (let seed = 1; seed <= 24; seed++) {
-      lot.t.designSeed = seed;
-      lot.t.designSeedSt = lot.t.structure;
-      const a = build();
-      expect(build()).toBe(a); // same seed, same building
-      counts.add(a);
+    try {
+      for (let seed = 1; seed <= 24; seed++) {
+        lot.t.designSeed = seed;
+        lot.t.designSeedSt = lot.t.structure;
+        const a = build();
+        expect(build()).toBe(a); // same seed, same building
+        counts.add(a);
+      }
+      expect(counts.size).toBeGreaterThan(2);
+    } finally {
+      lot.t.designSeed = undefined;
+      lot.t.designSeedSt = undefined;
     }
-    expect(counts.size).toBeGreaterThan(2);
-    lot.t.designSeed = undefined;
-    lot.t.designSeedSt = undefined;
     expect(build()).toBe(base); // back to the original
   });
 
@@ -120,7 +124,7 @@ describe('rerolling a lot in a city', () => {
 
 describe('setLotDesignSeed', () => {
   function city(): { w: WorldState; lot: Lot } {
-    const w2 = createShowcaseMetropolis();
+    const w2 = cachedWorldFromKey('design-reroll:showcase', () => createShowcaseMetropolis());
     const lot = rerollableLots(w2, 1)[0];
     return { w: w2, lot };
   }
@@ -203,7 +207,7 @@ describe('setLotDesignSeed', () => {
 
 describe('trying a design on the real lot before paying', () => {
   function city(): { w: WorldState; lot: Lot } {
-    const w2 = createShowcaseMetropolis();
+    const w2 = cachedWorldFromKey('design-reroll:showcase', () => createShowcaseMetropolis());
     const lot = rerollableLots(w2, 1)[0];
     w2.getChosenCiv().gold = 100;
     return { w: w2, lot };
@@ -279,7 +283,7 @@ describe('trying a design on the real lot before paying', () => {
   });
 
   it('only one lot is tried on at a time', () => {
-    const w2 = createShowcaseMetropolis();
+    const w2 = cachedWorldFromKey('design-reroll:showcase', () => createShowcaseMetropolis());
     const [a, b] = rerollableLots(w2, 2);
     w2.previewLotDesign(a.x, a.y, 7);
     w2.previewLotDesign(b.x, b.y, 7);

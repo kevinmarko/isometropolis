@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { WorldState } from '../sim/engine.ts';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 import {
   buildCouncilCrisisDilemma,
   COUNCIL_CRISIS_ORDER,
@@ -39,7 +40,7 @@ function makeBond(over: Partial<MunicipalBond> = {}): MunicipalBond {
 }
 
 function bondCiv(bond: MunicipalBond): Civilization {
-  const world = new WorldState();
+  const world = cachedWorldFromKey('pr8-review:default', () => new WorldState());
   const civ = world.getChosenCiv();
   civ.bonds = [bond];
   civ.gold = 1000;
@@ -132,7 +133,7 @@ describe('PR #8 review: unaffordable crisis/dilemma options are blocked', () => 
       const probeDilemma = buildCouncilCrisisDilemma(kind, probe, probe.getChosenCiv());
       expect(probeDilemma.choices.some((c) => !c.goldCost && !c.faithCost)).toBe(true);
       for (const choice of probeDilemma.choices) {
-        const world = new WorldState();
+        const world = cachedWorldFromKey('pr8-review:default', () => new WorldState());
         world.infiniteMana = false;
         const civ = world.getChosenCiv();
         civ.gold = 0;
@@ -158,7 +159,7 @@ describe('PR #8 review: unaffordable crisis/dilemma options are blocked', () => 
 
   it('bankrupt city cannot wipe bond arrears via restructuring or the divine bailout', () => {
     for (const choiceId of ['emergency_restructuring', 'divine_treasury_bailout']) {
-      const world = new WorldState();
+      const world = cachedWorldFromKey('pr8-review:default', () => new WorldState());
       world.infiniteMana = false;
       const civ = world.getChosenCiv();
       civ.gold = 0;
@@ -173,7 +174,7 @@ describe('PR #8 review: unaffordable crisis/dilemma options are blocked', () => 
   });
 
   it('funded options still work and charge their listed cost exactly', () => {
-    const world = new WorldState();
+    const world = cachedWorldFromKey('pr8-review:default', () => new WorldState());
     world.infiniteMana = false;
     const civ = world.getChosenCiv();
     civ.gold = 100;
@@ -205,7 +206,7 @@ describe('PR #8 review: unaffordable crisis/dilemma options are blocked', () => 
       { era: 1, pop: 40, health: 90, id: 'grand_festival', choice: 'lavish_parade' },
     ];
     for (const c of cases) {
-      const world = new WorldState();
+      const world = cachedWorldFromKey('pr8-review:default', () => new WorldState());
       world.infiniteMana = false;
       const civ = world.getChosenCiv();
       civ.era = c.era;
@@ -276,7 +277,7 @@ describe('PR #8 review: Rush Express vs All-Day schedule balance', () => {
 
 describe('PR #8 review: lobbying cooldown', () => {
   it('a faction can be lobbied once per cooldown; 140 gold cannot buy Exalted in one tick', () => {
-    const world = new WorldState();
+    const world = cachedWorldFromKey('pr8-review:default', () => new WorldState());
     world.infiniteMana = false;
     const civ = world.getChosenCiv();
     civ.gold = 1000;
@@ -296,7 +297,7 @@ describe('PR #8 review: lobbying cooldown', () => {
   });
 
   it('cooldown expires and survives save/load', () => {
-    const world = new WorldState();
+    const world = cachedWorldFromKey('pr8-review:default', () => new WorldState());
     world.infiniteMana = false;
     const civ = world.getChosenCiv();
     civ.gold = 1000;
@@ -324,7 +325,7 @@ describe('PR #8 review: toolbar search, faction defaults, tariff helper', () => 
   });
 
   it('new worlds, cloned records and legacy saves without factions all default to the same approval', () => {
-    const world = new WorldState();
+    const world = cachedWorldFromKey('pr8-review:default', () => new WorldState());
     for (const c of world.civs) {
       if (!c.factions) continue;
       for (const id of FACTION_ORDER) expect(c.factions[id].approval).toBe(DEFAULT_FACTION_APPROVAL);
@@ -358,7 +359,7 @@ describe('PR #8 review: toolbar search, faction defaults, tariff helper', () => 
 
 describe('PR #8 review: faction tile census folded into evaluateCitySystems', () => {
   it('sys.factionScan matches an independent full-map scan for every living civ', () => {
-    const world = createShowcaseMetropolis();
+    const world = cachedWorldFromKey('pr8-review:showcase', () => createShowcaseMetropolis());
     world.stepWorldTick();
     const systems = evaluateCitySystems(world, { reuseBorders: true });
     for (const civ of world.civs) {
@@ -375,7 +376,7 @@ describe('PR #8 review: faction tile census folded into evaluateCitySystems', ()
   });
 
   it('evaluateCivilizationFactions gives identical standings with and without the shared census', () => {
-    const world = createShowcaseMetropolis();
+    const world = cachedWorldFromKey('pr8-review:showcase', () => createShowcaseMetropolis());
     world.stepWorldTick();
     const civ = world.getChosenCiv();
     const sys = evaluateCitySystems(world, { reuseBorders: true }).get(civ.id)!;

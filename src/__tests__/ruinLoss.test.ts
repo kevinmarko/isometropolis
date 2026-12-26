@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { TOOL_DEFS } from '../sim/constants.ts';
 import { WorldState } from '../sim/engine.ts';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 import { renderWorld } from '../render/sprites.ts';
 import { recommendSmartToolForTile } from '../sim/smartTools.ts';
 import { RUIN_LOSS_WARNING, destroyUnexploredRuin, fundRuinsDigOnTile, isUnexploredRuin } from '../sim/tourism.ts';
@@ -14,7 +15,7 @@ const AT = { x: 40, y: 40 };
 
 /** A flat grass square around (28..56, 28..56) owned by the player, with a serviced road along y = 39. */
 function makeWorld(): WorldState {
-  const world = new WorldState('living_pantheon', 4242);
+  const world = cachedWorldFromKey('ruin-loss:living_pantheon:4242', () => new WorldState('living_pantheon', 4242));
   world.infiniteMana = true;
   const civ = world.getChosenCiv();
   civ.autoBuild = false;
