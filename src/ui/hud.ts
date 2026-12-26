@@ -3491,14 +3491,23 @@ export class HudView {
     const hasNearbyUnit = state.units.some(
       (u) => u.hp > 0 && Math.hypot(u.x - (tile.x + 0.5), u.y - (tile.y + 0.5)) <= 2.2
     );
+    const rideCoasterBtn =
+      tile.structure === 'roller_coaster'
+        ? `<button type="button" class="mini-btn insp-primary-btn" data-inspector-action="ride-coaster" ${tile.buildProgress < 100 ? 'disabled ' : ''}title="${
+            tile.buildProgress < 100
+              ? 'Finish building this coaster to ride it'
+              : 'Ride this coaster from the front seat through your live 3D city'
+          }">🎢 Ride Front Seat</button>`
+        : '';
+    const watchPinBtn = `<button type="button" class="mini-btn" data-inspector-action="watch-pin" data-watch-x="${tile.multiTileOrigin ? tile.multiTileOrigin.x : tile.x}" data-watch-y="${tile.multiTileOrigin ? tile.multiTileOrigin.y : tile.y}" title="Pin this intersection, mine, station or building to your Watch Cards tray">📌 Watch</button>`;
     const customizeCoasterBtn =
       tile.structure === 'roller_coaster' && tile.ownerCivId === state.chosenCivId
         ? `<button type="button" class="mini-btn insp-primary-btn" data-inspector-action="open-coaster-designer" title="Customize this 3D Roller Coaster's archetype, layout, colors, scenery &amp; night lighting">🛠️ Customize Track</button>`
         : '';
     const themeParkBtn =
       THEME_PARK_STRUCTURES.has(tile.structure) && tile.ownerCivId === state.chosenCivId
-        ? `${customizeCoasterBtn}<button type="button" class="mini-btn insp-primary-btn" data-inspector-action="open-theme-park-minigame" title="Open Mini-Park Builder Minigame &amp; customize 3D coaster/Ferris wheel theme">🎢 Mini-Park Studio</button>`
-        : '';
+        ? `${rideCoasterBtn}${customizeCoasterBtn}<button type="button" class="mini-btn insp-primary-btn" data-inspector-action="open-theme-park-minigame" title="Open Mini-Park Builder Minigame &amp; customize 3D coaster/Ferris wheel theme">🎢 Mini-Park Studio</button>`
+        : `${rideCoasterBtn}`;
     const tourBusLineBtn =
       (tile.structure === 'tour_bus_depot' || tile.hasTourBusStop || tile.manualStopKind === 'tour_bus') &&
       tile.ownerCivId === state.chosenCivId
@@ -3576,23 +3585,8 @@ export class HudView {
             : ''
         }<button type="button" class="mini-btn" data-inspector-action="ruins-preserve" title="Consecrate ruins into a protected Archaeological Park (30🪙 -> +16 LV, +8 Tourism)${tile.excavated ? '' : '. The relic underneath stays buried for good'}">🏛️ Preserve Park (30🪙)</button>`
       : '';
-    const actionsHtml =
-      upgradeServiceBtn ||
-      upgradeTransitBtn ||
-      upgradeCorridorBtn ||
-      curateActionBtn ||
-      themeParkBtn ||
-      tourBusLineBtn ||
-      manageAerialBtns ||
-      cemeteryActionBtns ||
-      ruinsActionBtns ||
-      canQueryRoutes ||
-      canToggleHistoric ||
-      canQuickMuster ||
-      isOneWayOrHwy ||
-      isTollBooth ||
-      hasNearbyUnit
-        ? `<div class="insp-actions" data-tile-x="${tile.x}" data-tile-y="${tile.y}">
+    const actionsHtml = `<div class="insp-actions" data-tile-x="${tile.x}" data-tile-y="${tile.y}">
+            ${watchPinBtn}
             ${themeParkBtn}
             ${tourBusLineBtn}
             ${manageAerialBtns}
@@ -3637,8 +3631,7 @@ export class HudView {
                 ? `<button type="button" class="mini-btn" data-inspector-action="toggle-historic" aria-pressed="${Boolean(tile.historic)}" title="Preserve historic facade &amp; prevent RCI redevelopment (+6 Land Value)">🏛️ Historic</button>`
                 : ''
             }
-          </div>`
-        : '';
+          </div>`;
     // The route rows sit in their own panel: anything written here is replaced every tick, taking focus with it.
     this.routePanel?.update(
       canQueryRoutes && routeQueryActive

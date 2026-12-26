@@ -75,6 +75,12 @@ export interface DefaultCommandProviderDeps {
     focusCapital?: () => void;
     undo?: () => void;
     redo?: () => void;
+    rideCoaster?: () => void;
+    startFlyover?: () => void;
+    toggleTiltShift?: () => void;
+    setHeatmapLens?: (lens: 'none' | 'landValue' | 'pollution' | 'rent' | 'coverageGaps' | 'resources') => void;
+    pinSelectedWatch?: () => void;
+    clearWatchCards?: () => void;
   };
 }
 
@@ -1073,6 +1079,69 @@ export function registerDefaultProviders(
         a.redo,
         '⌘⇧Z',
         32
+      );
+      addAction(
+        'ride-coaster',
+        'Ride Roller Coaster (Front Seat)',
+        '🎢',
+        'Ride a finished roller coaster from the front seat through your live 3D city',
+        ['coaster', 'roller coaster', 'ride', 'front seat', 'first person', 'pov'],
+        a.rideCoaster,
+        undefined,
+        52
+      );
+      addAction(
+        'cinematic-flyover',
+        'Start Cinematic Flyover',
+        '🎬',
+        'Tour skyline, landmarks & waterfront with smooth scripted camera sweeps',
+        ['flyover', 'cinematic', 'orbit', 'tour', 'showcase', 'camera'],
+        a.startFlyover,
+        undefined,
+        51
+      );
+      addAction(
+        'toggle-tilt-shift',
+        'Toggle Miniature Tilt-Shift',
+        '🔭',
+        'Open Photo Mode with miniature tilt-shift blur controls',
+        ['tilt shift', 'miniature', 'blur', 'dof', 'postcard'],
+        a.toggleTiltShift,
+        undefined,
+        49
+      );
+      if (a.setHeatmapLens) {
+        const setLens = a.setHeatmapLens;
+        for (const [id, label, icon, kw] of [
+          ['landValue', '3D Lens: Land Value', '💎', ['lens', 'heatmap', 'land value', '3d']],
+          ['pollution', '3D Lens: Pollution / Smog', '🌫️', ['lens', 'heatmap', 'pollution', 'smog', '3d']],
+          ['rent', '3D Lens: Rent Pressure', '🏠', ['lens', 'heatmap', 'rent', 'housing', 'affordability']],
+          ['coverageGaps', '3D Lens: Coverage Gaps', '🛡️', ['lens', 'heatmap', 'coverage', 'gaps', 'services']],
+          ['resources', '3D Lens: Resource Deposits', '⛏️', ['lens', 'heatmap', 'resources', 'coal', 'oil', 'fish', 'deposits']],
+          ['none', '3D Lens: Off', '✖', ['lens', 'heatmap', 'clear', 'off']],
+        ] as const) {
+          addAction(`lens-${id}`, label, icon, 'Switch the unified 3D heatmap lens overlay', [...kw], () => setLens(id), undefined, 43);
+        }
+      }
+      addAction(
+        'pin-watch-card',
+        'Pin Selected Tile to Watch Cards',
+        '📌',
+        'Watch an intersection, mine, station or building in the floating HUD tray',
+        ['watch', 'pin', 'monitor', 'intersection', 'mine', 'station'],
+        a.pinSelectedWatch,
+        undefined,
+        41
+      );
+      addAction(
+        'clear-watch-cards',
+        'Clear All Watch Cards',
+        '🧹',
+        'Remove all pinned watch cards from the viewport tray',
+        ['watch', 'clear', 'unpin'],
+        a.clearWatchCards,
+        undefined,
+        30
       );
 
       return entries;
