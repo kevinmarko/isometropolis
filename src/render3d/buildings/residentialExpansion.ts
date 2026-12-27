@@ -66,6 +66,7 @@ import { RES_APARTMENTS2_CATALOG } from './catalog/resApartments2.ts';
 import { mottled } from './catalog/mottleWindows.ts';
 import { HOMES2_CATALOG } from './catalog/homes2.ts';
 import { HOMES3_CATALOG } from './catalog/homes3.ts';
+import { dressed } from './realWorld/wallDressing.ts';
 
 export interface ResidentialExpansionEntry {
   id: string;
@@ -1670,40 +1671,40 @@ export function buildDecoTwinTowerApartments(lot: Lot): void {
 
 export const RESIDENTIAL_EXPANSION_VARIANTS: readonly ResidentialExpansionEntry[] = [
   // Houses (11) — calibrated across Age I (era 1), Age II (eras 2-3), and Age III (eras 4-5)
-  { id: 'cape_cod_cottage', label: 'Cape Cod Shingle Cottage', style: 'New England Coastal', fn: buildCapeCodCottage, structures: ['house'], minEra: 1 },
-  { id: 'a_frame_chalet', label: 'Alpine A-Frame Chalet', style: 'Mountain Modern', fn: buildAFrameChalet, structures: ['house'], minEra: 4 },
-  { id: 'saltbox_colonial', label: 'New England Saltbox House', style: 'Colonial Timber', fn: buildSaltboxColonial, structures: ['house'], minEra: 1 },
-  { id: 'adobe_pueblo_home', label: 'Santa Fe Adobe Casita', style: 'Southwestern Pueblo', fn: buildAdobePuebloHome, structures: ['house'], minEra: 1 },
-  { id: 'japanese_machiya', label: 'Kyoto Timber Machiya', style: 'Traditional Machiya', fn: buildJapaneseMachiya, structures: ['house'], minEra: 1 },
-  { id: 'nordic_sod_cottage', label: 'Nordic Grass-Roof Cabin', style: 'Scandinavian Folk', fn: buildNordicSodCottage, structures: ['house'], minEra: 1 },
-  { id: 'victorian_queen_anne', label: 'Queen Anne Turret House', style: 'Victorian Revival', fn: buildVictorianQueenAnne, structures: ['house'], minEra: 2 },
-  { id: 'mid_century_split_level', label: 'Mid-Century Split-Level Home', style: 'Mid-Century Modern', fn: buildMidCenturySplitLevel, structures: ['house'], minEra: 4 },
-  { id: 'coastal_stilt_bungalow', label: 'Coastal Veranda Beach House', style: 'Coastal Vernacular', fn: buildCoastalStiltBungalow, structures: ['house'], minEra: 2 },
-  { id: 'courtyard_atrium_house', label: 'Modern Courtyard Atrium Home', style: 'Contemporary Minimalist', fn: buildCourtyardAtriumHouse, structures: ['house'], minEra: 4 },
+  { id: 'cape_cod_cottage', label: 'Cape Cod Shingle Cottage', style: 'New England Coastal', fn: dressed(buildCapeCodCottage, 'home'), structures: ['house'], minEra: 1 },
+  { id: 'a_frame_chalet', label: 'Alpine A-Frame Chalet', style: 'Mountain Modern', fn: dressed(buildAFrameChalet, 'home'), structures: ['house'], minEra: 4 },
+  { id: 'saltbox_colonial', label: 'New England Saltbox House', style: 'Colonial Timber', fn: dressed(buildSaltboxColonial, 'home'), structures: ['house'], minEra: 1 },
+  { id: 'adobe_pueblo_home', label: 'Santa Fe Adobe Casita', style: 'Southwestern Pueblo', fn: dressed(buildAdobePuebloHome, 'home'), structures: ['house'], minEra: 1 },
+  { id: 'japanese_machiya', label: 'Kyoto Timber Machiya', style: 'Traditional Machiya', fn: dressed(buildJapaneseMachiya, 'home'), structures: ['house'], minEra: 1 },
+  { id: 'nordic_sod_cottage', label: 'Nordic Grass-Roof Cabin', style: 'Scandinavian Folk', fn: dressed(buildNordicSodCottage, 'home'), structures: ['house'], minEra: 1 },
+  { id: 'victorian_queen_anne', label: 'Queen Anne Turret House', style: 'Victorian Revival', fn: dressed(buildVictorianQueenAnne, 'home'), structures: ['house'], minEra: 2 },
+  { id: 'mid_century_split_level', label: 'Mid-Century Split-Level Home', style: 'Mid-Century Modern', fn: dressed(buildMidCenturySplitLevel, 'home'), structures: ['house'], minEra: 4 },
+  { id: 'coastal_stilt_bungalow', label: 'Coastal Veranda Beach House', style: 'Coastal Vernacular', fn: dressed(buildCoastalStiltBungalow, 'home'), structures: ['house'], minEra: 2 },
+  { id: 'courtyard_atrium_house', label: 'Modern Courtyard Atrium Home', style: 'Contemporary Minimalist', fn: dressed(buildCourtyardAtriumHouse, 'home'), structures: ['house'], minEra: 4 },
   // Townhouses (7)
-  { id: 'amsterdam_canal_house', label: 'Amsterdam Neck-Gable Canal House', style: 'Dutch Canal Row', fn: buildAmsterdamCanalHouse, structures: ['townhouse'], minEra: 1 },
-  { id: 'london_georgian_terrace', label: 'Georgian Cream Stucco Terrace', style: 'Georgian Townhouse', fn: buildLondonGeorgianTerrace, structures: ['townhouse'], minEra: 2 },
-  { id: 'charleston_single_house', label: 'Charleston Piazza Rowhouse', style: 'Southern Piazza', fn: buildCharlestonSingleHouse, structures: ['townhouse'], minEra: 2 },
-  { id: 'montreal_duplex_stair', label: 'Montreal Spiral-Stair Duplex', style: 'Québécois Triplex', fn: buildMontrealDuplexStair, structures: ['townhouse'], minEra: 3 },
-  { id: 'scandi_timber_row', label: 'Scandinavian Gable Townhouses', style: 'Nordic Modern Row', fn: buildScandiTimberRow, structures: ['townhouse'], minEra: 4 },
-  { id: 'mews_carriage_row', label: 'Cobblestone Mews Carriage Homes', style: 'Heritage Mews', fn: buildMewsCarriageRow, structures: ['townhouse'], minEra: 2 },
+  { id: 'amsterdam_canal_house', label: 'Amsterdam Neck-Gable Canal House', style: 'Dutch Canal Row', fn: dressed(buildAmsterdamCanalHouse, 'home'), structures: ['townhouse'], minEra: 1 },
+  { id: 'london_georgian_terrace', label: 'Georgian Cream Stucco Terrace', style: 'Georgian Townhouse', fn: dressed(buildLondonGeorgianTerrace, 'home'), structures: ['townhouse'], minEra: 2 },
+  { id: 'charleston_single_house', label: 'Charleston Piazza Rowhouse', style: 'Southern Piazza', fn: dressed(buildCharlestonSingleHouse, 'home'), structures: ['townhouse'], minEra: 2 },
+  { id: 'montreal_duplex_stair', label: 'Montreal Spiral-Stair Duplex', style: 'Québécois Triplex', fn: dressed(buildMontrealDuplexStair, 'home'), structures: ['townhouse'], minEra: 3 },
+  { id: 'scandi_timber_row', label: 'Scandinavian Gable Townhouses', style: 'Nordic Modern Row', fn: dressed(buildScandiTimberRow, 'home'), structures: ['townhouse'], minEra: 4 },
+  { id: 'mews_carriage_row', label: 'Cobblestone Mews Carriage Homes', style: 'Heritage Mews', fn: dressed(buildMewsCarriageRow, 'home'), structures: ['townhouse'], minEra: 2 },
   // Villas (6)
-  { id: 'tuscan_cypress_villa', label: 'Tuscan Loggia Hilltop Villa', style: 'Italian Renaissance Villa', fn: buildTuscanCypressVilla, structures: ['villa'], minEra: 1 },
-  { id: 'french_chateau_manor', label: 'Loire Slate-Roof Château', style: 'French Château', fn: buildFrenchChateauManor, structures: ['villa'], minEra: 2 },
-  { id: 'bali_tropical_pavilion', label: 'Balinese Resort Courtyard Villa', style: 'Tropical Pavilion', fn: buildBaliTropicalPavilion, structures: ['villa'], minEra: 2 },
-  { id: 'cantilever_cliff_villa', label: 'Cantilevered Glass Cliff Villa', style: 'Modernist Estate', fn: buildCantileverCliffVilla, structures: ['villa'], minEra: 4 },
-  { id: 'english_arts_crafts_manor', label: 'Arts & Crafts Half-Timber Manor', style: 'English Manor', fn: buildEnglishArtsCraftsManor, structures: ['villa'], minEra: 2 },
+  { id: 'tuscan_cypress_villa', label: 'Tuscan Loggia Hilltop Villa', style: 'Italian Renaissance Villa', fn: dressed(buildTuscanCypressVilla, 'home'), structures: ['villa'], minEra: 1 },
+  { id: 'french_chateau_manor', label: 'Loire Slate-Roof Château', style: 'French Château', fn: dressed(buildFrenchChateauManor, 'home'), structures: ['villa'], minEra: 2 },
+  { id: 'bali_tropical_pavilion', label: 'Balinese Resort Courtyard Villa', style: 'Tropical Pavilion', fn: dressed(buildBaliTropicalPavilion, 'home'), structures: ['villa'], minEra: 2 },
+  { id: 'cantilever_cliff_villa', label: 'Cantilevered Glass Cliff Villa', style: 'Modernist Estate', fn: dressed(buildCantileverCliffVilla, 'home'), structures: ['villa'], minEra: 4 },
+  { id: 'english_arts_crafts_manor', label: 'Arts & Crafts Half-Timber Manor', style: 'English Manor', fn: dressed(buildEnglishArtsCraftsManor, 'home'), structures: ['villa'], minEra: 2 },
   // Apartments (6)
-  { id: 'vienna_courtyard_block', label: 'Viennese Gemeindebau Courtyard', style: 'Central European Block', fn: buildViennaCourtyardBlock, structures: ['apartment'], minEra: 3 },
-  { id: 'brutalist_terrace_flats', label: 'Stepped Concrete Terrace Flats', style: 'Terraced Modernist', fn: buildBrutalistTerraceFlats, structures: ['apartment'], minEra: 4 },
-  { id: 'mediterranean_balcony_flats', label: 'Riviera Arch-Balcony Apartments', style: 'Mediterranean Mid-Rise', fn: buildMediterraneanBalconyFlats, structures: ['apartment'], minEra: 3 },
-  { id: 'nordic_mass_timber_tower', label: 'Cross-Laminated Timber Mid-Rise', style: 'Nordic Mass Timber', fn: buildNordicMassTimberTower, structures: ['apartment'], minEra: 4 },
-  { id: 'bio_tower_apartments', label: 'Biophilic Sky-Garden Tower', style: 'Biophilic High-Rise', fn: buildBioTowerApartments, structures: ['apartment'], minEra: 4 },
+  { id: 'vienna_courtyard_block', label: 'Viennese Gemeindebau Courtyard', style: 'Central European Block', fn: dressed(buildViennaCourtyardBlock, 'home'), structures: ['apartment'], minEra: 3 },
+  { id: 'brutalist_terrace_flats', label: 'Stepped Concrete Terrace Flats', style: 'Terraced Modernist', fn: dressed(buildBrutalistTerraceFlats, 'home'), structures: ['apartment'], minEra: 4 },
+  { id: 'mediterranean_balcony_flats', label: 'Riviera Arch-Balcony Apartments', style: 'Mediterranean Mid-Rise', fn: dressed(buildMediterraneanBalconyFlats, 'home'), structures: ['apartment'], minEra: 3 },
+  { id: 'nordic_mass_timber_tower', label: 'Cross-Laminated Timber Mid-Rise', style: 'Nordic Mass Timber', fn: dressed(buildNordicMassTimberTower, 'home'), structures: ['apartment'], minEra: 4 },
+  { id: 'bio_tower_apartments', label: 'Biophilic Sky-Garden Tower', style: 'Biophilic High-Rise', fn: dressed(buildBioTowerApartments, 'home'), structures: ['apartment'], minEra: 4 },
   // +4 Expansion additions (reaching 30 Residential)
-  { id: 'pacific_northwest_modern', label: 'Pacific Northwest Cedar Pavilion', style: 'Northwest Modern', fn: buildPacificNorthwestModern, structures: ['house'], minEra: 4 },
-  { id: 'savannah_federal_row', label: 'Savannah Iron-Stoop Rowhouse', style: 'Federal Rowhouse', fn: buildSavannahFederalRow, structures: ['townhouse'], minEra: 2 },
-  { id: 'malibu_ocean_modern_villa', label: 'Malibu Curved-Glass Ocean Villa', style: 'Coastal Modernist', fn: buildMalibuOceanModernVilla, structures: ['villa'], minEra: 4 },
-  { id: 'deco_twin_tower_apartments', label: 'Art Deco Twin-Crown Apartments', style: 'Pre-War Twin Tower', fn: buildDecoTwinTowerApartments, structures: ['apartment'], minEra: 4 },
+  { id: 'pacific_northwest_modern', label: 'Pacific Northwest Cedar Pavilion', style: 'Northwest Modern', fn: dressed(buildPacificNorthwestModern, 'home'), structures: ['house'], minEra: 4 },
+  { id: 'savannah_federal_row', label: 'Savannah Iron-Stoop Rowhouse', style: 'Federal Rowhouse', fn: dressed(buildSavannahFederalRow, 'home'), structures: ['townhouse'], minEra: 2 },
+  { id: 'malibu_ocean_modern_villa', label: 'Malibu Curved-Glass Ocean Villa', style: 'Coastal Modernist', fn: dressed(buildMalibuOceanModernVilla, 'home'), structures: ['villa'], minEra: 4 },
+  { id: 'deco_twin_tower_apartments', label: 'Art Deco Twin-Crown Apartments', style: 'Pre-War Twin Tower', fn: dressed(buildDecoTwinTowerApartments, 'home'), structures: ['apartment'], minEra: 4 },
   // +40 Expansion Wave 2 (reaching 70 Residential)
   ...RESIDENTIAL_EXPANSION_2_VARIANTS,
   // 700-design catalog wave: 35 each of houses, townhouses, villas and apartments

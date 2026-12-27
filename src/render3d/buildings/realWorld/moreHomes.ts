@@ -922,6 +922,21 @@ function buildGeorgianBathTerrace(lot: Lot): void {
   });
   chimneyStack(f, u0 + totalW * 0.22, v0 + 0.07, yTop + 0.064, 0.075, bathRust, 0.036);
   chimneyStack(f, u1 - totalW * 0.22, v0 + 0.07, yTop + 0.064, 0.075, bathRust, 0.036);
+  // the crescent's crown: urns along the parapet and a carved pediment over the middle house
+  detail(f, () => {
+    const pTop = yTop + 0.0615;
+    for (let u = u0 + 0.02; u <= u1 - 0.02; u += 0.085) {
+      if (Math.abs(u) < 0.15) continue;
+      f.box(s, u, pTop, v1 + 0.004, 0.014, 0.014, 0.012, bathTrim);
+      f.dome(s, u, pTop + 0.015, v1 + 0.004, 0.009, bathTrim, 5, 2, 1.2);
+    }
+    const a: [number, number, number] = [-0.13, pTop + 0.001, v1 + 0.013], b: [number, number, number] = [0.13, pTop + 0.001, v1 + 0.013], top: [number, number, number] = [0, pTop + 0.05, v1 + 0.013];
+    f.tri(s, a, b, top, bathTrim);
+    f.tri(s, [b[0], b[1], v1 - 0.004], [a[0], a[1], v1 - 0.004], [top[0], top[1], v1 - 0.004], bathStone);
+    f.quad(s, a, top, [top[0], top[1], v1 - 0.004], [a[0], a[1], v1 - 0.004], bathRust);
+    f.quad(s, top, b, [b[0], b[1], v1 - 0.004], [top[0], top[1], v1 - 0.004], bathRust);
+    f.dome(s, 0, pTop + 0.012, v1 + 0.0165, 0.011, bathRust, 6, 2, 0.6);
+  });
 
   // Rhythmic giant-order engaged Ionic columns spanning the upper facade (strictly clear of facade v1)!
   const cols = Math.max(4, Math.min(10, Math.round(totalW / 0.16) + 1));

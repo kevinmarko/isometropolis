@@ -57,6 +57,7 @@ import { cropBed, flowerPatch, groundPath, groundRect, shrub, stepStones } from 
 import { COOL_LIT, WARM_LIT, dayGlassTint, emitStrut } from './world/shared.ts';
 import { archFace } from './heroKit.ts';
 import type { ResidentialExpansionEntry } from './residentialExpansion.ts';
+import { dressed } from './realWorld/wallDressing.ts';
 
 interface RCtx {
   lot: Lot;
@@ -2909,50 +2910,50 @@ export function buildCurvedRibbonWaterfrontTower(lot: Lot): void {
 
 export const RESIDENTIAL_EXPANSION_2_VARIANTS: readonly ResidentialExpansionEntry[] = [
   // Houses (14) — Age I: 6, Age II: 5, Age III: 3
-  { id: 'storybook_half_timber', label: 'Storybook Half-Timber Cottage', style: 'Tudor Half-Timber', fn: buildStorybookHalfTimber, structures: ['house'], minEra: 1 },
-  { id: 'swiss_alpine_chalet', label: 'Swiss Log Balcony Chalet', style: 'Alpine Timber Chalet', fn: buildSwissAlpineChalet, structures: ['house'], minEra: 1 },
-  { id: 'provence_stone_farmhouse', label: 'Provence Lavender Stone Farmhouse', style: 'Provençal Mas', fn: buildProvenceStoneFarmhouse, structures: ['house'], minEra: 1 },
-  { id: 'korean_hanok_courtyard', label: 'Korean Hanok Tile-Courtyard House', style: 'Traditional Hanok', fn: buildKoreanHanokCourtyard, structures: ['house'], minEra: 1 },
-  { id: 'moroccan_riad_courtyard', label: 'Moroccan Riad Arch-Courtyard Home', style: 'Andalusian-Moorish Riad', fn: buildMoroccanRiadCourtyard, structures: ['house'], minEra: 1 },
-  { id: 'english_thatched_cob', label: 'English Thatched Cob Cottage', style: 'Devon Cob Vernacular', fn: buildEnglishThatchedCob, structures: ['house'], minEra: 1 },
-  { id: 'queenslander_veranda_house', label: 'Queenslander Timber Veranda House', style: 'Subtropical Veranda', fn: buildQueenslanderVerandaHouse, structures: ['house'], minEra: 2 },
-  { id: 'california_spanish_mission', label: 'California Spanish Mission Bungalow', style: 'Spanish Colonial Revival', fn: buildCaliforniaSpanishMission, structures: ['house'], minEra: 2 },
-  { id: 'prairie_horizontal_brick', label: 'Prairie Horizontal Brick Home', style: 'Prairie School', fn: buildPrairieHorizontalBrick, structures: ['house'], minEra: 4 },
-  { id: 'craftsman_tapered_bungalow', label: 'Craftsman Tapered-Pillar Bungalow', style: 'American Craftsman', fn: buildCraftsmanTaperedBungalow, structures: ['house'], minEra: 3 },
-  { id: 'painted_lady_victorian', label: 'Painted-Lady Bay-Window Victorian', style: 'Stick-Eastlake Victorian', fn: buildPaintedLadyVictorian, structures: ['house'], minEra: 2 },
-  { id: 'desert_rammed_earth_modern', label: 'Desert Rammed-Earth Modern', style: 'Desert Contemporary', fn: buildDesertRammedEarthModern, structures: ['house'], minEra: 4 },
-  { id: 'japanese_minimalist_cedar', label: 'Japanese Minimalist Cedar Cube', style: 'Contemporary Japanese', fn: buildJapaneseMinimalistCedar, structures: ['house'], minEra: 4 },
-  { id: 'nordic_black_glass_cabin', label: 'Nordic Black-Clad Glass Cabin', style: 'Nordic Contemporary', fn: buildNordicBlackGlassCabin, structures: ['house'], minEra: 4 },
+  { id: 'storybook_half_timber', label: 'Storybook Half-Timber Cottage', style: 'Tudor Half-Timber', fn: dressed(buildStorybookHalfTimber, 'home'), structures: ['house'], minEra: 1 },
+  { id: 'swiss_alpine_chalet', label: 'Swiss Log Balcony Chalet', style: 'Alpine Timber Chalet', fn: dressed(buildSwissAlpineChalet, 'home'), structures: ['house'], minEra: 1 },
+  { id: 'provence_stone_farmhouse', label: 'Provence Lavender Stone Farmhouse', style: 'Provençal Mas', fn: dressed(buildProvenceStoneFarmhouse, 'home'), structures: ['house'], minEra: 1 },
+  { id: 'korean_hanok_courtyard', label: 'Korean Hanok Tile-Courtyard House', style: 'Traditional Hanok', fn: dressed(buildKoreanHanokCourtyard, 'home'), structures: ['house'], minEra: 1 },
+  { id: 'moroccan_riad_courtyard', label: 'Moroccan Riad Arch-Courtyard Home', style: 'Andalusian-Moorish Riad', fn: dressed(buildMoroccanRiadCourtyard, 'home'), structures: ['house'], minEra: 1 },
+  { id: 'english_thatched_cob', label: 'English Thatched Cob Cottage', style: 'Devon Cob Vernacular', fn: dressed(buildEnglishThatchedCob, 'home'), structures: ['house'], minEra: 1 },
+  { id: 'queenslander_veranda_house', label: 'Queenslander Timber Veranda House', style: 'Subtropical Veranda', fn: dressed(buildQueenslanderVerandaHouse, 'home'), structures: ['house'], minEra: 2 },
+  { id: 'california_spanish_mission', label: 'California Spanish Mission Bungalow', style: 'Spanish Colonial Revival', fn: dressed(buildCaliforniaSpanishMission, 'home'), structures: ['house'], minEra: 2 },
+  { id: 'prairie_horizontal_brick', label: 'Prairie Horizontal Brick Home', style: 'Prairie School', fn: dressed(buildPrairieHorizontalBrick, 'home'), structures: ['house'], minEra: 4 },
+  { id: 'craftsman_tapered_bungalow', label: 'Craftsman Tapered-Pillar Bungalow', style: 'American Craftsman', fn: dressed(buildCraftsmanTaperedBungalow, 'home'), structures: ['house'], minEra: 3 },
+  { id: 'painted_lady_victorian', label: 'Painted-Lady Bay-Window Victorian', style: 'Stick-Eastlake Victorian', fn: dressed(buildPaintedLadyVictorian, 'home'), structures: ['house'], minEra: 2 },
+  { id: 'desert_rammed_earth_modern', label: 'Desert Rammed-Earth Modern', style: 'Desert Contemporary', fn: dressed(buildDesertRammedEarthModern, 'home'), structures: ['house'], minEra: 4 },
+  { id: 'japanese_minimalist_cedar', label: 'Japanese Minimalist Cedar Cube', style: 'Contemporary Japanese', fn: dressed(buildJapaneseMinimalistCedar, 'home'), structures: ['house'], minEra: 4 },
+  { id: 'nordic_black_glass_cabin', label: 'Nordic Black-Clad Glass Cabin', style: 'Nordic Contemporary', fn: dressed(buildNordicBlackGlassCabin, 'home'), structures: ['house'], minEra: 4 },
 
   // Townhouses (10) — Age I: 1, Age II: 7, Age III: 2
-  { id: 'brooklyn_limestone_brownstone', label: 'Brooklyn Limestone Brownstone', style: 'New York Brownstone', fn: buildBrooklynLimestoneBrownstone, structures: ['townhouse'], minEra: 2 },
-  { id: 'sf_painted_victorian_row', label: 'San Francisco Painted Victorian Row', style: 'Italianate Row', fn: buildSfPaintedVictorianRow, structures: ['townhouse'], minEra: 2 },
-  { id: 'paris_haussmann_terrace', label: 'Parisian Haussmann Corner Terrace', style: 'Haussmannian Terrace', fn: buildParisHaussmannTerrace, structures: ['townhouse'], minEra: 2 },
-  { id: 'boston_bowfront_brick', label: 'Boston Bowfront Brick Rowhouse', style: 'Back Bay Bowfront', fn: buildBostonBowfrontBrick, structures: ['townhouse'], minEra: 2 },
-  { id: 'bruges_stepped_guild_row', label: 'Bruges Stepped-Brick Guild Row', style: 'Flemish Crow-Step', fn: buildBrugesSteppedGuildRow, structures: ['townhouse'], minEra: 1 },
-  { id: 'lisbon_azulejo_rowhouse', label: 'Lisbon Azulejo Tile Rowhouse', style: 'Portuguese Pombaline', fn: buildLisbonAzulejoRowhouse, structures: ['townhouse'], minEra: 2 },
-  { id: 'copenhagen_pastel_canal', label: 'Copenhagen Pastel Canal Row', style: 'Nordic Nyhavn Row', fn: buildCopenhagenPastelCanal, structures: ['townhouse'], minEra: 2 },
-  { id: 'dublin_brick_fanlight', label: 'Dublin Brick Fanlight Terrace', style: 'Irish Georgian', fn: buildDublinBrickFanlight, structures: ['townhouse'], minEra: 2 },
-  { id: 'tokyo_pencil_townhome', label: 'Tokyo Narrow Pencil-Lot Townhome', style: 'Japanese Urban Infill', fn: buildTokyoPencilTownhome, structures: ['townhouse'], minEra: 4 },
-  { id: 'amsterdam_brick_glass_row', label: 'Amsterdam Brick-and-Glass Canal Row', style: 'Dutch Contemporary Row', fn: buildAmsterdamBrickGlassRow, structures: ['townhouse'], minEra: 4 },
+  { id: 'brooklyn_limestone_brownstone', label: 'Brooklyn Limestone Brownstone', style: 'New York Brownstone', fn: dressed(buildBrooklynLimestoneBrownstone, 'home'), structures: ['townhouse'], minEra: 2 },
+  { id: 'sf_painted_victorian_row', label: 'San Francisco Painted Victorian Row', style: 'Italianate Row', fn: dressed(buildSfPaintedVictorianRow, 'home'), structures: ['townhouse'], minEra: 2 },
+  { id: 'paris_haussmann_terrace', label: 'Parisian Haussmann Corner Terrace', style: 'Haussmannian Terrace', fn: dressed(buildParisHaussmannTerrace, 'home'), structures: ['townhouse'], minEra: 2 },
+  { id: 'boston_bowfront_brick', label: 'Boston Bowfront Brick Rowhouse', style: 'Back Bay Bowfront', fn: dressed(buildBostonBowfrontBrick, 'home'), structures: ['townhouse'], minEra: 2 },
+  { id: 'bruges_stepped_guild_row', label: 'Bruges Stepped-Brick Guild Row', style: 'Flemish Crow-Step', fn: dressed(buildBrugesSteppedGuildRow, 'home'), structures: ['townhouse'], minEra: 1 },
+  { id: 'lisbon_azulejo_rowhouse', label: 'Lisbon Azulejo Tile Rowhouse', style: 'Portuguese Pombaline', fn: dressed(buildLisbonAzulejoRowhouse, 'home'), structures: ['townhouse'], minEra: 2 },
+  { id: 'copenhagen_pastel_canal', label: 'Copenhagen Pastel Canal Row', style: 'Nordic Nyhavn Row', fn: dressed(buildCopenhagenPastelCanal, 'home'), structures: ['townhouse'], minEra: 2 },
+  { id: 'dublin_brick_fanlight', label: 'Dublin Brick Fanlight Terrace', style: 'Irish Georgian', fn: dressed(buildDublinBrickFanlight, 'home'), structures: ['townhouse'], minEra: 2 },
+  { id: 'tokyo_pencil_townhome', label: 'Tokyo Narrow Pencil-Lot Townhome', style: 'Japanese Urban Infill', fn: dressed(buildTokyoPencilTownhome, 'home'), structures: ['townhouse'], minEra: 4 },
+  { id: 'amsterdam_brick_glass_row', label: 'Amsterdam Brick-and-Glass Canal Row', style: 'Dutch Contemporary Row', fn: dressed(buildAmsterdamBrickGlassRow, 'home'), structures: ['townhouse'], minEra: 4 },
 
   // Villas (8) — Age I: 3, Age II: 2, Age III: 3
-  { id: 'palladian_pedimented_villa', label: 'Palladian Pedimented Stone Villa', style: 'Venetian Palladian', fn: buildPalladianPedimentedVilla, structures: ['villa'], minEra: 1 },
-  { id: 'andalusian_hacienda_villa', label: 'Andalusian Whitewashed Hacienda', style: 'Spanish Hacienda', fn: buildAndalusianHaciendaVilla, structures: ['villa'], minEra: 1 },
-  { id: 'kyoto_tea_garden_estate', label: 'Kyoto Tea-Garden Estate', style: 'Sukiya-Zukuri Estate', fn: buildKyotoTeaGardenEstate, structures: ['villa'], minEra: 1 },
-  { id: 'hamptons_shingle_gambrel', label: 'Hamptons Shingle Gambrel Estate', style: 'Shingle Style Estate', fn: buildHamptonsShingleGambrel, structures: ['villa'], minEra: 2 },
-  { id: 'lake_como_lakeside_villa', label: 'Lake Como Terraced Lakeside Villa', style: 'Italian Neoclassical', fn: buildLakeComoLakesideVilla, structures: ['villa'], minEra: 2 },
-  { id: 'provencal_bastide_manor', label: 'Provençal Bastide Stone Manor', style: 'French Bastide', fn: buildProvencalBastideManor, structures: ['villa'], minEra: 2 },
-  { id: 'palm_springs_butterfly_villa', label: 'Palm Springs Mid-Century Butterfly Villa', style: 'Desert Modernism', fn: buildPalmSpringsButterflyVilla, structures: ['villa'], minEra: 4 },
-  { id: 'glass_pavilion_hillside_estate', label: 'Glass-Pavilion Infinity Hillside Estate', style: 'Ultra-Modern Estate', fn: buildGlassPavilionHillsideEstate, structures: ['villa'], minEra: 4 },
+  { id: 'palladian_pedimented_villa', label: 'Palladian Pedimented Stone Villa', style: 'Venetian Palladian', fn: dressed(buildPalladianPedimentedVilla, 'home'), structures: ['villa'], minEra: 1 },
+  { id: 'andalusian_hacienda_villa', label: 'Andalusian Whitewashed Hacienda', style: 'Spanish Hacienda', fn: dressed(buildAndalusianHaciendaVilla, 'home'), structures: ['villa'], minEra: 1 },
+  { id: 'kyoto_tea_garden_estate', label: 'Kyoto Tea-Garden Estate', style: 'Sukiya-Zukuri Estate', fn: dressed(buildKyotoTeaGardenEstate, 'home'), structures: ['villa'], minEra: 1 },
+  { id: 'hamptons_shingle_gambrel', label: 'Hamptons Shingle Gambrel Estate', style: 'Shingle Style Estate', fn: dressed(buildHamptonsShingleGambrel, 'home'), structures: ['villa'], minEra: 2 },
+  { id: 'lake_como_lakeside_villa', label: 'Lake Como Terraced Lakeside Villa', style: 'Italian Neoclassical', fn: dressed(buildLakeComoLakesideVilla, 'home'), structures: ['villa'], minEra: 2 },
+  { id: 'provencal_bastide_manor', label: 'Provençal Bastide Stone Manor', style: 'French Bastide', fn: dressed(buildProvencalBastideManor, 'home'), structures: ['villa'], minEra: 2 },
+  { id: 'palm_springs_butterfly_villa', label: 'Palm Springs Mid-Century Butterfly Villa', style: 'Desert Modernism', fn: dressed(buildPalmSpringsButterflyVilla, 'home'), structures: ['villa'], minEra: 4 },
+  { id: 'glass_pavilion_hillside_estate', label: 'Glass-Pavilion Infinity Hillside Estate', style: 'Ultra-Modern Estate', fn: dressed(buildGlassPavilionHillsideEstate, 'home'), structures: ['villa'], minEra: 4 },
 
   // Apartments (8) — Age II: 3, Age III: 5
-  { id: 'milanese_loggia_flats', label: 'Milanese Loggia Terracotta Flats', style: 'Novecento Milanese', fn: buildMilaneseLoggiaFlats, structures: ['apartment'], minEra: 3 },
-  { id: 'barcelona_eixample_block', label: 'Barcelona Chamfered Eixample Block', style: 'Catalan Eixample', fn: buildBarcelonaEixampleBlock, structures: ['apartment'], minEra: 3 },
-  { id: 'ny_prewar_water_tower_flats', label: 'New York Pre-War Water-Tower Flats', style: 'Classic Pre-War Brick', fn: buildNyPrewarWaterTowerFlats, structures: ['apartment'], minEra: 4 },
-  { id: 'berlin_perimeter_plaster', label: 'Berlin Perimeter Plaster Block', style: 'Altbau Gründerzeit', fn: buildBerlinPerimeterPlaster, structures: ['apartment'], minEra: 3 },
-  { id: 'singapore_sky_breeze_tower', label: 'Singapore Tropical Sky-Breeze Tower', style: 'Tropical High-Rise', fn: buildSingaporeSkyBreezeTower, structures: ['apartment'], minEra: 4 },
-  { id: 'stockholm_pastel_courtyard', label: 'Stockholm Pastel Courtyard Flats', style: 'Nordic Classicism', fn: buildStockholmPastelCourtyard, structures: ['apartment'], minEra: 3 },
-  { id: 'tokyo_modular_micro_tower', label: 'Tokyo Modular Micro-Balcony Tower', style: 'Metabolist Contemporary', fn: buildTokyoModularMicroTower, structures: ['apartment'], minEra: 4 },
-  { id: 'curved_ribbon_waterfront_tower', label: 'Curved Ribbon-Balcony Waterfront Tower', style: 'Sculptural Contemporary', fn: buildCurvedRibbonWaterfrontTower, structures: ['apartment'], minEra: 4 },
+  { id: 'milanese_loggia_flats', label: 'Milanese Loggia Terracotta Flats', style: 'Novecento Milanese', fn: dressed(buildMilaneseLoggiaFlats, 'home'), structures: ['apartment'], minEra: 3 },
+  { id: 'barcelona_eixample_block', label: 'Barcelona Chamfered Eixample Block', style: 'Catalan Eixample', fn: dressed(buildBarcelonaEixampleBlock, 'home'), structures: ['apartment'], minEra: 3 },
+  { id: 'ny_prewar_water_tower_flats', label: 'New York Pre-War Water-Tower Flats', style: 'Classic Pre-War Brick', fn: dressed(buildNyPrewarWaterTowerFlats, 'home'), structures: ['apartment'], minEra: 4 },
+  { id: 'berlin_perimeter_plaster', label: 'Berlin Perimeter Plaster Block', style: 'Altbau Gründerzeit', fn: dressed(buildBerlinPerimeterPlaster, 'home'), structures: ['apartment'], minEra: 3 },
+  { id: 'singapore_sky_breeze_tower', label: 'Singapore Tropical Sky-Breeze Tower', style: 'Tropical High-Rise', fn: dressed(buildSingaporeSkyBreezeTower, 'home'), structures: ['apartment'], minEra: 4 },
+  { id: 'stockholm_pastel_courtyard', label: 'Stockholm Pastel Courtyard Flats', style: 'Nordic Classicism', fn: dressed(buildStockholmPastelCourtyard, 'home'), structures: ['apartment'], minEra: 3 },
+  { id: 'tokyo_modular_micro_tower', label: 'Tokyo Modular Micro-Balcony Tower', style: 'Metabolist Contemporary', fn: dressed(buildTokyoModularMicroTower, 'home'), structures: ['apartment'], minEra: 4 },
+  { id: 'curved_ribbon_waterfront_tower', label: 'Curved Ribbon-Balcony Waterfront Tower', style: 'Sculptural Contemporary', fn: dressed(buildCurvedRibbonWaterfrontTower, 'home'), structures: ['apartment'], minEra: 4 },
 ];

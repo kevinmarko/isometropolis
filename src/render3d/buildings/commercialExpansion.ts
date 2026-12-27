@@ -54,6 +54,7 @@ import { paint, panes, planterBox, signBoard, stripes } from './civicKit.ts';
 import { dayGlassTint, emitStrut, COOL_LIT, WARM_LIT } from './world/shared.ts';
 import type { ComIndVariantEntry } from './commercialIndustrialVariants.ts';
 import { COMMERCIAL_EXPANSION_2_VARIANTS } from './commercialExpansion2.ts';
+import { dressed } from './realWorld/wallDressing.ts';
 
 interface CCtx {
   lot: Lot;
@@ -523,6 +524,20 @@ export function buildRetroRecordCinemaShop(lot: Lot): void {
   detail(f, () => {
     hvac(f, -hu * 0.36, -hv * 0.36, Y0 + h + 0.052, 0.08, 0.06, 0.032, alum);
     if (!boarded) car(f, -hu * 0.36, hv * 0.7, true, teal, Y0);
+    // giant vinyl record standing on the roof: black disc, coloured label, spindle hole
+    const cu = hu * 0.1, cy = Y0 + h + 0.116, cv = v1 * 0.4, r = 0.064;
+    const disc = (rad: number, dv: number, col: RGB): void => {
+      const at = (i: number): [number, number, number] => [cu + Math.cos((i / 14) * Math.PI * 2) * rad, cy + Math.sin((i / 14) * Math.PI * 2) * rad, cv + dv];
+      const rear = (i: number): [number, number, number] => [at(i)[0], at(i)[1], cv - dv];
+      for (let i = 0; i < 14; i++) {
+        f.tri(f.b.s, [cu, cy, cv + dv], at(i), at(i + 1), col);
+        f.tri(f.b.s, [cu, cy, cv - dv], rear(i + 1), rear(i), col);
+      }
+    };
+    disc(r, 0.004, wc(rgb('#2e3138')));
+    disc(r * 0.42, 0.0085, teal);
+    disc(r * 0.09, 0.013, cream);
+    f.rbox(f.b.m, cu - 0.006, cv - 0.006, cu + 0.006, cv + 0.006, Y0 + h + 0.002, 0.052, alum);
   });
 }
 
@@ -1425,38 +1440,38 @@ export function buildTerracedSkyPlazaOffice(lot: Lot): void {
 
 export const COMMERCIAL_EXPANSION_VARIANTS: readonly ComIndVariantEntry[] = [
   // Food, hospitality & street retail (13) — calibrated across Age I (1), Age II (2-3), and Age III (4-5)
-  { name: 'glassConservatoryBakery', label: 'Glass Conservatory Bakery', style: 'Iron & Glass Sunroom', fn: buildGlassConservatoryBakery, structures: ['bistro'], minEra: 2 },
-  { name: 'rooftopRamenHouse', label: 'Lantern Noodle & Ramen House', style: 'Timber Izakaya Eatery', fn: buildRooftopRamenHouse, structures: ['bistro', 'tavern'], minEra: 1 },
-  { name: 'coveredFarmersPavilion', label: 'Timber Truss Farmers Market', style: 'Timber Market Hall', fn: buildCoveredFarmersPavilion, structures: ['grocer', 'market'], minEra: 1 },
-  { name: 'cornerBookshopCafe', label: 'Heritage Corner Bookshop & Café', style: 'Victorian Shopfront', fn: buildCornerBookshopCafe, structures: ['bistro', 'boutique_arcade'], minEra: 2 },
-  { name: 'seafoodOysterMarket', label: 'Harbor Fish & Oyster Hall', style: 'Maritime Market Hall', fn: buildSeafoodOysterMarket, structures: ['grocer', 'market'], minEra: 1 },
-  { name: 'vineyardWineBistro', label: 'Pergola Wine Bar & Enoteca', style: 'Mediterranean Enoteca', fn: buildVineyardWineBistro, structures: ['tavern', 'taproom', 'cocktail_bar'], minEra: 1 },
-  { name: 'artDecoJazzLounge', label: 'Streamline Velvet Supper Club', style: 'Streamline Moderne', fn: buildArtDecoJazzLounge, structures: ['cocktail_bar', 'tavern'], minEra: 4 },
-  { name: 'craftCoffeeRoastery', label: 'Industrial Brick Coffee Roastery', style: 'Loft Roastery', fn: buildCraftCoffeeRoastery, structures: ['bistro', 'taproom'], minEra: 2 },
-  { name: 'luxuryWatchBoutique', label: 'Marble Flagship Luxury Boutique', style: 'Neoclassical Flagship', fn: buildLuxuryWatchBoutique, structures: ['boutique_arcade', 'department_store'], minEra: 3 },
-  { name: 'retroRecordCinemaShop', label: 'Mid-Century Vinyl & Hi-Fi Emporium', style: 'Googie Mid-Century', fn: buildRetroRecordCinemaShop, structures: ['emporium', 'boutique_arcade'], minEra: 4 },
-  { name: 'antiqueCurioEmporium', label: 'Victorian Iron-Front Emporium', style: 'Cast-Iron Commercial', fn: buildAntiqueCurioEmporium, structures: ['emporium', 'department_store'], minEra: 2 },
-  { name: 'organicWholeFoodsHall', label: 'Timber-Canopy Organic Grocer', style: 'Biophilic Retail', fn: buildOrganicWholeFoodsHall, structures: ['grocer', 'market'], minEra: 4 },
-  { name: 'botanicalTeaHouse', label: 'Botanical Tea House & Patisserie', style: 'Victorian Conservatory', fn: buildBotanicalTeaHouse, structures: ['bistro', 'tavern'], minEra: 2 },
+  { name: 'glassConservatoryBakery', label: 'Glass Conservatory Bakery', style: 'Iron & Glass Sunroom', fn: dressed(buildGlassConservatoryBakery, 'shop'), structures: ['bistro'], minEra: 2 },
+  { name: 'rooftopRamenHouse', label: 'Lantern Noodle & Ramen House', style: 'Timber Izakaya Eatery', fn: dressed(buildRooftopRamenHouse, 'shop'), structures: ['bistro', 'tavern'], minEra: 1 },
+  { name: 'coveredFarmersPavilion', label: 'Timber Truss Farmers Market', style: 'Timber Market Hall', fn: dressed(buildCoveredFarmersPavilion, 'shop'), structures: ['grocer', 'market'], minEra: 1 },
+  { name: 'cornerBookshopCafe', label: 'Heritage Corner Bookshop & Café', style: 'Victorian Shopfront', fn: dressed(buildCornerBookshopCafe, 'shop'), structures: ['bistro', 'boutique_arcade'], minEra: 2 },
+  { name: 'seafoodOysterMarket', label: 'Harbor Fish & Oyster Hall', style: 'Maritime Market Hall', fn: dressed(buildSeafoodOysterMarket, 'shop'), structures: ['grocer', 'market'], minEra: 1 },
+  { name: 'vineyardWineBistro', label: 'Pergola Wine Bar & Enoteca', style: 'Mediterranean Enoteca', fn: dressed(buildVineyardWineBistro, 'shop'), structures: ['tavern', 'taproom', 'cocktail_bar'], minEra: 1 },
+  { name: 'artDecoJazzLounge', label: 'Streamline Velvet Supper Club', style: 'Streamline Moderne', fn: dressed(buildArtDecoJazzLounge, 'shop'), structures: ['cocktail_bar', 'tavern'], minEra: 4 },
+  { name: 'craftCoffeeRoastery', label: 'Industrial Brick Coffee Roastery', style: 'Loft Roastery', fn: dressed(buildCraftCoffeeRoastery, 'shop'), structures: ['bistro', 'taproom'], minEra: 2 },
+  { name: 'luxuryWatchBoutique', label: 'Marble Flagship Luxury Boutique', style: 'Neoclassical Flagship', fn: dressed(buildLuxuryWatchBoutique, 'shop'), structures: ['boutique_arcade', 'department_store'], minEra: 3 },
+  { name: 'retroRecordCinemaShop', label: 'Mid-Century Vinyl & Hi-Fi Emporium', style: 'Googie Mid-Century', fn: dressed(buildRetroRecordCinemaShop, 'shop'), structures: ['emporium', 'boutique_arcade'], minEra: 4 },
+  { name: 'antiqueCurioEmporium', label: 'Victorian Iron-Front Emporium', style: 'Cast-Iron Commercial', fn: dressed(buildAntiqueCurioEmporium, 'shop'), structures: ['emporium', 'department_store'], minEra: 2 },
+  { name: 'organicWholeFoodsHall', label: 'Timber-Canopy Organic Grocer', style: 'Biophilic Retail', fn: dressed(buildOrganicWholeFoodsHall, 'shop'), structures: ['grocer', 'market'], minEra: 4 },
+  { name: 'botanicalTeaHouse', label: 'Botanical Tea House & Patisserie', style: 'Victorian Conservatory', fn: dressed(buildBotanicalTeaHouse, 'shop'), structures: ['bistro', 'tavern'], minEra: 2 },
   // Department stores, showrooms & banks (8)
-  { name: 'atriumDepartmentFlagship', label: 'Skylit Atrium Department Store', style: 'Grand Atrium Retail', fn: buildAtriumDepartmentFlagship, structures: ['department_store'], minEra: 3 },
-  { name: 'boatMarineShowroom', label: 'Coastal Yacht & Marine Showroom', style: 'Nautical Pavilion', fn: buildBoatMarineShowroom, structures: ['showroom'], minEra: 4 },
-  { name: 'furnitureDesignGallery', label: 'Minimalist Design & Furniture Gallery', style: 'Contemporary Gallery', fn: buildFurnitureDesignGallery, structures: ['showroom', 'emporium'], minEra: 4 },
-  { name: 'rotundaCivicBank', label: 'Domed Copper-Roof Savings Bank', style: 'Beaux-Arts Rotunda', fn: buildRotundaCivicBank, structures: ['bank'], minEra: 2 },
-  { name: 'modernistVaultBank', label: 'Glass-Cube Private Bank', style: 'International Modern', fn: buildModernistVaultBank, structures: ['bank'], minEra: 4 },
-  { name: 'alpineSkiOutfitters', label: 'Timber-Frame Outdoor Outfitters', style: 'Alpine Lodge Retail', fn: buildAlpineSkiOutfitters, structures: ['market', 'showroom', 'emporium'], minEra: 1 },
-  { name: 'flagshipCinemaPalace', label: 'Grand Art Deco Cinema & Theater', style: 'Art Deco Picture Palace', fn: buildFlagshipCinemaPalace, structures: ['emporium', 'department_store', 'cocktail_bar'], minEra: 4 },
-  { name: 'glassShowroomPavilion', label: 'Cantilevered Flagship Tech Store', style: 'Minimalist Glass Pavilion', fn: buildGlassShowroomPavilion, structures: ['showroom', 'boutique_arcade'], minEra: 4 },
+  { name: 'atriumDepartmentFlagship', label: 'Skylit Atrium Department Store', style: 'Grand Atrium Retail', fn: dressed(buildAtriumDepartmentFlagship, 'shop'), structures: ['department_store'], minEra: 3 },
+  { name: 'boatMarineShowroom', label: 'Coastal Yacht & Marine Showroom', style: 'Nautical Pavilion', fn: dressed(buildBoatMarineShowroom, 'shop'), structures: ['showroom'], minEra: 4 },
+  { name: 'furnitureDesignGallery', label: 'Minimalist Design & Furniture Gallery', style: 'Contemporary Gallery', fn: dressed(buildFurnitureDesignGallery, 'shop'), structures: ['showroom', 'emporium'], minEra: 4 },
+  { name: 'rotundaCivicBank', label: 'Domed Copper-Roof Savings Bank', style: 'Beaux-Arts Rotunda', fn: dressed(buildRotundaCivicBank, 'civic'), structures: ['bank'], minEra: 2 },
+  { name: 'modernistVaultBank', label: 'Glass-Cube Private Bank', style: 'International Modern', fn: dressed(buildModernistVaultBank, 'civic'), structures: ['bank'], minEra: 4 },
+  { name: 'alpineSkiOutfitters', label: 'Timber-Frame Outdoor Outfitters', style: 'Alpine Lodge Retail', fn: dressed(buildAlpineSkiOutfitters, 'shop'), structures: ['market', 'showroom', 'emporium'], minEra: 1 },
+  { name: 'flagshipCinemaPalace', label: 'Grand Art Deco Cinema & Theater', style: 'Art Deco Picture Palace', fn: dressed(buildFlagshipCinemaPalace, 'shop'), structures: ['emporium', 'department_store', 'cocktail_bar'], minEra: 4 },
+  { name: 'glassShowroomPavilion', label: 'Cantilevered Flagship Tech Store', style: 'Minimalist Glass Pavilion', fn: dressed(buildGlassShowroomPavilion, 'shop'), structures: ['showroom', 'boutique_arcade'], minEra: 4 },
   // Corporate campuses, tech hubs, data centers & offices (9)
-  { name: 'sawtoothCreativeStudio', label: 'Creative Media & Design Campus', style: 'Adaptive Sawtooth Studio', fn: buildSawtoothCreativeStudio, structures: ['business_park'], minEra: 4 },
-  { name: 'cantileverTechCampus', label: 'Cantilevered R&D Tech Campus', style: 'High-Tech Campus', fn: buildCantileverTechCampus, structures: ['business_park'], minEra: 4 },
-  { name: 'courtyardLawChambers', label: 'Limestone Cloister Office Court', style: 'Classical Chambers', fn: buildCourtyardLawChambers, structures: ['business_park', 'bank'], minEra: 3 },
-  { name: 'tier4EdgeDataVault', label: 'Bunker-Grade Colocation Vault', style: 'Precast Tech Fortress', fn: buildTier4EdgeDataVault, structures: ['data_center'], minEra: 4 },
-  { name: 'modularServerCampus', label: 'Modular Liquid-Cooled AI Campus', style: 'Hyperscale Compute', fn: buildModularServerCampus, structures: ['data_center'], minEra: 4 },
-  { name: 'flatironCornerOffice', label: 'Wedge-Prow Corner Office Block', style: 'Beaux-Arts Wedge Office', fn: buildFlatironCornerOffice, structures: ['office_tower', 'bank'], minEra: 3 },
-  { name: 'diagridGlassMidrise', label: 'Diagrid Exoskeleton Office', style: 'Structural Diagrid', fn: buildDiagridGlassMidrise, structures: ['office_tower', 'business_park'], minEra: 4 },
-  { name: 'steppedTerracottaOffice', label: 'Art Deco Terracotta Office Plaza', style: 'Art Deco Setback', fn: buildSteppedTerracottaOffice, structures: ['office_tower'], minEra: 4 },
-  { name: 'terracedSkyPlazaOffice', label: 'Stepped Sky-Terrace Office Tower', style: 'Biophilic Commercial Tower', fn: buildTerracedSkyPlazaOffice, structures: ['office_tower', 'business_park'], minEra: 4 },
+  { name: 'sawtoothCreativeStudio', label: 'Creative Media & Design Campus', style: 'Adaptive Sawtooth Studio', fn: dressed(buildSawtoothCreativeStudio, 'shop'), structures: ['business_park'], minEra: 4 },
+  { name: 'cantileverTechCampus', label: 'Cantilevered R&D Tech Campus', style: 'High-Tech Campus', fn: dressed(buildCantileverTechCampus, 'shop'), structures: ['business_park'], minEra: 4 },
+  { name: 'courtyardLawChambers', label: 'Limestone Cloister Office Court', style: 'Classical Chambers', fn: dressed(buildCourtyardLawChambers, 'shop'), structures: ['business_park', 'bank'], minEra: 3 },
+  { name: 'tier4EdgeDataVault', label: 'Bunker-Grade Colocation Vault', style: 'Precast Tech Fortress', fn: dressed(buildTier4EdgeDataVault, 'works'), structures: ['data_center'], minEra: 4 },
+  { name: 'modularServerCampus', label: 'Modular Liquid-Cooled AI Campus', style: 'Hyperscale Compute', fn: dressed(buildModularServerCampus, 'works'), structures: ['data_center'], minEra: 4 },
+  { name: 'flatironCornerOffice', label: 'Wedge-Prow Corner Office Block', style: 'Beaux-Arts Wedge Office', fn: dressed(buildFlatironCornerOffice, 'shop'), structures: ['office_tower', 'bank'], minEra: 3 },
+  { name: 'diagridGlassMidrise', label: 'Diagrid Exoskeleton Office', style: 'Structural Diagrid', fn: dressed(buildDiagridGlassMidrise, 'shop'), structures: ['office_tower', 'business_park'], minEra: 4 },
+  { name: 'steppedTerracottaOffice', label: 'Art Deco Terracotta Office Plaza', style: 'Art Deco Setback', fn: dressed(buildSteppedTerracottaOffice, 'shop'), structures: ['office_tower'], minEra: 4 },
+  { name: 'terracedSkyPlazaOffice', label: 'Stepped Sky-Terrace Office Tower', style: 'Biophilic Commercial Tower', fn: dressed(buildTerracedSkyPlazaOffice, 'shop'), structures: ['office_tower', 'business_park'], minEra: 4 },
   // +40 Expansion Wave 2 (reaching 70 Commercial)
   ...COMMERCIAL_EXPANSION_2_VARIANTS,
 ];
