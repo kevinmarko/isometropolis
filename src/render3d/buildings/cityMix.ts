@@ -13,16 +13,18 @@
 import type { DistrictArchTheme, StructureType, Tile } from '../../types.ts';
 import { resolveStationElevationMode } from '../../sim/stationAlignment.ts';
 import { isCivicVariantOverridden } from './civicKit.ts';
-import { fittingCivicStyles, CIVIC_BASE_SLOTS } from './civicStyleCatalog.ts';
-import { eligibleCommercialIndustrial } from './commercialIndustrialVariants.ts';
-import { baseDesignsOnly, seededXY } from './designSeed.ts';
-import type { VisualDistrict } from './districtStyle.ts';
-import type { BuildingRot } from '../../sim/stationAlignment.ts';
-import type { LotBuilder } from './registry.ts';
-import { fittingRealWorld } from './realWorld/index.ts';
-import { eligibleResidential } from './residentialExpansion.ts';
-import { stratifiedIndex } from './spatialVariety.ts';
-import { isSilhouetteSlot, silhouetteSaltFor, worldStylesFor, type WorldStyleBuilderEntry } from './worldStyles.ts';
+import {
+  CIVIC_BASE_SLOTS,
+  eligibleCommercialIndustrial,
+  eligibleResidential,
+  fittingCivicStyles,
+  fittingRealWorld,
+  isSilhouetteSlot,
+  onCatalogRegistryChanged,
+  silhouetteSaltFor,
+  worldStylesFor,
+  type WorldStyleBuilderEntry,
+} from './catalogRegistry.ts';
 
 export type LookSource = 'real' | 'commercial' | 'residential' | 'civic' | 'world';
 
@@ -86,7 +88,14 @@ interface Pool {
   world: Array<WorldStyleBuilderEntry | undefined>;
 }
 
+import { baseDesignsOnly, seededXY } from './designSeed.ts';
+import type { VisualDistrict } from './districtStyle.ts';
+import type { BuildingRot } from '../../sim/stationAlignment.ts';
+import type { LotBuilder } from './registry.ts';
+import { stratifiedIndex } from './spatialVariety.ts';
+
 const POOLS = new Map<string, Pool>();
+onCatalogRegistryChanged(() => POOLS.clear());
 
 function buildPool(q: LookQuery): Pool {
   const { st, era, district, theme } = q;

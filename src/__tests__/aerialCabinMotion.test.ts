@@ -84,7 +84,7 @@ describe('aerial cabin motion', () => {
     const state = new WorldState();
     const line = (id: string, y: number, length: number): AerialTransitLine => {
       for (const x of [100, 100 + length]) {
-        state.tiles[y][x] = { ...state.tiles[y][x], terrain: 'grass', elevation: 1, structure: 'gondola_station', buildProgress: 100, powered: true };
+        Object.assign(state.tiles[y][x], { terrain: 'grass', elevation: 1, structure: 'gondola_station', buildProgress: 100, powered: true });
       }
       return { id, ownerCivId: 1, kind: 'gondola', name: id, from: { x: 100, y }, to: { x: 100 + length, y }, pylons: [], cabins: 4 };
     };
@@ -119,7 +119,7 @@ describe('changing the number of cars on a running line', () => {
   function running(kind: 'cable_car' | 'funicular') {
     const state = new WorldState();
     for (const x of [100, 100 + LENGTH]) {
-      state.tiles[100][x] = { ...state.tiles[100][x], terrain: 'grass', elevation: 1, structure: 'gondola_station', buildProgress: 100, powered: true };
+      Object.assign(state.tiles[100][x], { terrain: 'grass', elevation: 1, structure: 'gondola_station', buildProgress: 100, powered: true });
     }
     const line: AerialTransitLine = { id: kind, ownerCivId: 1, kind, name: kind, from: { x: 100, y: 100 }, to: { x: 100 + LENGTH, y: 100 }, pylons: [], cabins: 2 };
     state.aerialLines = [line];

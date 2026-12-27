@@ -30,6 +30,7 @@ import {
 import { foldFoodRates, makeRoomForSpecialist } from '../sim/foodSources.ts';
 import { resolveUnitArchForStyle } from '../render3d/dynamic/pedestrians.ts';
 import type { Civilization, Tile, UnitAgent } from '../types.ts';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 
 const SEED = 2026;
 // Open country far from every capital on seed 2026 (the herd and fishing tests carve the same ground).
@@ -59,7 +60,7 @@ function setWoods(t: Tile): void {
 
 /** A world with the box carved to open woodland and no units at all, so a test's deer and hunters are all there is. */
 function woodsWorld(rivals = false): { w: WorldState; me: Civilization } {
-  const w = new WorldState('living_pantheon', SEED, false, { rivals });
+  const w = cachedWorldFromKey(`lp:${SEED}:r=${rivals}`, () => new WorldState('living_pantheon', SEED, false, { rivals }));
   for (let y = BOX.y0; y <= BOX.y1; y++) for (let x = BOX.x0; x <= BOX.x1; x++) setWoods(w.tiles[y][x]);
   // The generated start has a dock for the player; with no dock there is no fishing boat to take the spawner's place
   // (this file is about the hunter, and a boat would make room and spawn first).

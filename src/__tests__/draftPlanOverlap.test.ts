@@ -14,6 +14,8 @@ import type { WorldState } from '../sim/engine.ts';
 import type { Coord, DraftPlanItem, RoadStyle, ToolId } from '../types.ts';
 import { arena, region, row, stocks } from './support/blueprintArena.ts';
 import { cachedWorldFactory } from './helpers/fastWorldClone.ts';
+import { copyTilePlain } from '../sim/tileShape.ts';
+import { copyTileInto } from '../sim/tileStore.ts';
 
 const cloneArenaBase = cachedWorldFactory(arena);
 
@@ -82,11 +84,11 @@ function cleanArena(): WorldState {
   };
   if (!shared) {
     const w = cloneArena();
-    shared = { w, tiles: structuredClone(w.tiles) };
+    shared = { w, tiles: w.tiles.map((r) => r.map((t) => structuredClone(copyTilePlain(t)))) };
   }
   const { w, tiles } = shared;
   around((x, y) => {
-    w.tiles[y][x] = structuredClone(tiles[y][x]);
+    copyTileInto(w.tiles[y][x], structuredClone(tiles[y][x]));
   });
   w.draftPlan.items = [];
   return w;

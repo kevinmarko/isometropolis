@@ -16,6 +16,7 @@ import {
 } from '../sim/scenarios.ts';
 import { placeSeedStructure } from '../sim/scenarioSeeds.ts';
 import type { CommuteStats, ScenarioId, StructureType, Tile } from '../types.ts';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 
 // The two clean-tech challenge scenarios: Zero-Car Canal Venice and the 100% Renewable Delta Megaport.
 // The sim here is driven directly (tiles and civ fields set by hand) so the tests do not depend on how fast the
@@ -25,7 +26,7 @@ const VENICE: ScenarioId = 'canal_venice_zero_car';
 const DELTA: ScenarioId = 'delta_renewable_megaport';
 
 function start(id: ScenarioId): WorldState {
-  const w = new WorldState();
+  const w = cachedWorldFromKey('default', () => new WorldState());
   w.startScenario(id);
   return w;
 }
@@ -485,7 +486,7 @@ describe('clean-tech challenge scenarios: saving and running', () => {
 
 /** A clean patch of owned grass (x 12..40, y 12..40) in a fresh world, so the inspector tests do not depend on a map. */
 function arena(): WorldState {
-  const w = new WorldState();
+  const w = cachedWorldFromKey('default', () => new WorldState());
   const civ = w.getChosenCiv();
   civ.era = 3;
   civ.gold = 5000;

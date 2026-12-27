@@ -1,4 +1,5 @@
 // [feat-terrain-combat] Task 2.6 (Agent F): plain-language lines for the tile inspector and unit tooltips.
+import { copyTilePlain } from '../sim/tileShape.ts';
 import type { ElevationLevel, TerrainCombatMods, Tile, UnitAgent, UnitRole, WorldContext } from '../types.ts';
 import { chokepointScore } from '../sim/war/chokepoints.ts';
 import { terrainCombatMods } from '../sim/war/terrainCombat.ts';
@@ -71,7 +72,7 @@ export function terrainLinesForUnit(ctx: WorldContext, unit: UnitAgent, tile: Ti
   const holding = unit.orderType === 'hold';
   const choke = chokepointScore(ctx, tile.x, tile.y);
   const defence = terrainCombatMods('archer', tile, tile, holding, choke);
-  const flat: Tile = { ...tile, terrain: 'grass', elevation: 1 as ElevationLevel, bridgeKind: undefined };
+  const flat: Tile = { ...copyTilePlain(tile), terrain: 'grass', elevation: 1 as ElevationLevel, bridgeKind: undefined };
   const attack = terrainCombatMods(unit.role, tile, flat, false, 0);
   const mods: TerrainCombatMods = {
     attackMult: attack.attackMult,

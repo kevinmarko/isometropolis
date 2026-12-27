@@ -15,7 +15,7 @@ function toWindows(relPath: string): string {
 describe('resolveManualChunk', () => {
   it.each([
     ['node_modules/three/build/three.module.js', 'vendor-three'],
-    ['src/render3d/buildings/catalog/civicStyleCatalog.ts', 'engine-core'],
+    ['src/render3d/buildings/catalog/civicStyleCatalog.ts', 'catalog-civic'],
     ['src/render3d/renderer3d.ts', 'engine-core'],
     ['src/sim/engine.ts', 'engine-core'],
     ['src/ui/hud.ts', undefined],

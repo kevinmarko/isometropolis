@@ -75,6 +75,7 @@ import { CIVIC_LEARNING2_CATALOG } from './catalog/civicLearning2.ts';
 import { CIVIC_TOWN2_CATALOG } from './catalog/civicTown2.ts';
 import { NIGHT_VENUES2_CATALOG } from './catalog/nightVenues2.ts';
 import { PRIDE_VENUES_CATALOG } from './catalog/prideVenues.ts';
+import { registerCivicStyleCatalog } from './catalogRegistry.ts';
 
 export interface CivicStyleEntry {
   id: string;
@@ -3013,3 +3014,4 @@ export function fittingCivicStyles(st: StructureType, era: number, theme: Distri
 export function civicStyleSeedSalt(tx: number, ty: number): number {
   return hash01(tx, ty, 561);
 }
+registerCivicStyleCatalog('catalog-civic', CIVIC_STYLE_VARIANTS);

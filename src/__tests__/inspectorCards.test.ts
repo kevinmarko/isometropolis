@@ -5,6 +5,8 @@
 import { describe, expect, it } from 'vitest';
 // @ts-ignore vite ?raw imports (no vite/client types in this tsconfig)
 import hudSrc from '../ui/hud.ts?raw';
+// @ts-ignore vite ?raw imports (no vite/client types in this tsconfig)
+import tileInspectorSrc from '../ui/hud/tileInspector.ts?raw';
 import { stackInspectorCards } from '../ui/inspectorCards.ts';
 
 const TOURISM = '<div class="insp-upgrade"><div class="insp-k"><strong>🚍 Tour Bus Stop</strong></div></div>';
@@ -55,7 +57,7 @@ describe('stackInspectorCards', () => {
 
 describe('the inspector wires the cards through the stack', () => {
   it('hud.ts stacks the reserve and waterfront cards under the tourism card instead of assigning over it', () => {
-    const src = hudSrc as string;
+    const src = `${hudSrc as string}\n${tileInspectorSrc as string}`;
     expect(src).toMatch(/stackInspectorCards\(\s*tourismCardHtml,\s*reserveInspectorForTile\(/);
     expect(src).not.toMatch(/tourismCardHtml\s*=\s*reserveCard/);
     expect(src).not.toMatch(/tourismCardHtml\s*=\s*waterfrontCard/);

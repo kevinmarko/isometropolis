@@ -2,7 +2,8 @@
  * Architecture Catalog (U9a): each card names the age at which the player can actually see that design - the age that
  * draws its look (render/styleEra.ts) and has a building to wear it. No DOM library here, so the dialog is a stub.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { preloadAllCatalogPacks } from '../render3d/buildings/catalogLoader.ts';
 import { WorldState } from '../sim/engine.ts';
 import { STRUCTURE_DEFS } from '../sim/constants.ts';
 import { styleEraFor } from '../render/styleEra.ts';
@@ -55,6 +56,9 @@ function renderedAges(): Map<string, number> {
 }
 
 describe('Architecture Catalog ages', () => {
+  beforeAll(async () => {
+    await preloadAllCatalogPacks();
+  });
   afterEach(() => vi.unstubAllGlobals());
 
   it('age label matches the styles each age draws', () => {

@@ -10,11 +10,13 @@ import { keyRepeatAllowed } from '../ui/toolSelection.ts';
 
 const REPO_ROOT = decodeURIComponent(new URL('../../', import.meta.url).pathname);
 let mainSrc = '';
+let canvasPointerSrc = '';
 let saveStorageSrc = '';
 let debugBridgeSrc = '';
 beforeAll(async () => {
   const fsMod = (await import('node:fs' as string)) as { readFileSync(filePath: string, encoding: string): string };
   mainSrc = fsMod.readFileSync(`${REPO_ROOT}src/main.ts`, 'utf8');
+  canvasPointerSrc = fsMod.readFileSync(`${REPO_ROOT}src/app/canvasPointerController.ts`, 'utf8').replace(/\bdeps\./g, '');
   saveStorageSrc = fsMod.readFileSync(`${REPO_ROOT}src/app/saveStorage.ts`, 'utf8');
   debugBridgeSrc = fsMod.readFileSync(`${REPO_ROOT}src/app/debugBridge.ts`, 'utf8');
 });
@@ -33,7 +35,10 @@ describe('input state: nothing stays stuck', () => {
     const body = mainSrc.slice(at, mainSrc.indexOf('});', at));
     expect(body).toContain('keysPressed.clear()');
     expect(body).toContain('cancelPointerGestures(true)');
-    const cancel = fnBody('cancelPointerGestures');
+    const cancel = canvasPointerSrc.slice(
+      canvasPointerSrc.indexOf('function cancelPointerGestures('),
+      canvasPointerSrc.indexOf('\n}\n', canvasPointerSrc.indexOf('function cancelPointerGestures('))
+    );
     for (const flag of ['isPlacingDrag = false', 'isBoxSelecting = false', 'currentCorridorPlan = null', 'isPanning = false']) {
       expect(cancel).toContain(flag);
     }
@@ -41,9 +46,9 @@ describe('input state: nothing stays stuck', () => {
   });
 
   it('a cancelled or blurred minimap drag stops panning', () => {
-    expect(mainSrc).toContain("minimapCanvas.addEventListener('pointercancel', endMinimapDrag);");
+    expect(canvasPointerSrc).toContain("minimapCanvas.addEventListener('pointercancel', endMinimapDrag);");
     const at = mainSrc.indexOf("window.addEventListener('blur'");
-    expect(mainSrc.slice(at, mainSrc.indexOf('});', at))).toContain('minimapDragging = false');
+    expect(mainSrc.slice(at, mainSrc.indexOf('});', at))).toContain('canvasPointer.clearMinimapDrag()');
   });
 });
 
@@ -109,8 +114,8 @@ describe('input state: loading a world', () => {
 
 describe('input state: Photo Mode', () => {
   it('a left drag in Photo Mode pans instead of using the armed (and hidden) tool', () => {
-    const at = mainSrc.indexOf("canvas.addEventListener('pointerdown'");
-    const body = mainSrc.slice(at, mainSrc.indexOf('isPanning = true;', at));
+    const at = canvasPointerSrc.indexOf("canvas.addEventListener('pointerdown'");
+    const body = canvasPointerSrc.slice(at, canvasPointerSrc.indexOf('isPanning = true;', at));
     expect(body).toContain("(e.button === 0 && (activeTool === 'pan' || photoModeCtrl.isActive() || spacePan.held))");
   });
 });
@@ -153,7 +158,7 @@ describe('input state: Space taps pause, Space held pans', () => {
   it('main.ts pauses only from the keyup tap, notes Space drags, and forgets the press on blur', () => {
     const up = mainSrc.slice(mainSrc.indexOf("window.addEventListener('keyup'"));
     expect(up.slice(0, up.indexOf('\n});'))).toContain('if (spacePan.up()) setSpeed(simSpeed === 0 ? 1 : 0);');
-    const down = mainSrc.slice(mainSrc.indexOf("canvas.addEventListener('pointerdown'"));
+    const down = canvasPointerSrc.slice(canvasPointerSrc.indexOf("canvas.addEventListener('pointerdown'"));
     const panAt = down.indexOf('isPanning = true;');
     expect(down.slice(panAt, down.indexOf('return;', panAt))).toContain('spacePan.notePan()');
     const blur = mainSrc.slice(mainSrc.indexOf("window.addEventListener('blur'"));

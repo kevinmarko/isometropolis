@@ -20,10 +20,11 @@ import {
 } from '../sim/utilities/waste.ts';
 import { evaluateCitySystems } from '../sim/citySystems.ts';
 import type { Civilization, StructureType } from '../types.ts';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 
 /** A flat, owned 30x30 arena at (30..59, 30..59), Age III, AI auto-build off. */
 function arena(): WorldState {
-  const w = new WorldState();
+  const w = cachedWorldFromKey('default', () => new WorldState());
   w.infiniteMana = true;
   for (const c of w.civs) c.autoBuild = false;
   const civ = w.getChosenCiv();

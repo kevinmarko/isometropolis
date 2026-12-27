@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { afterAll, describe, expect, it } from 'vitest';
+import { preloadAllCatalogPacks } from '../render3d/buildings/catalogLoader.ts';
 import { TerrainMeshCache } from '../render/terrainMesh.ts';
 import { WorldState } from '../sim/engine.ts';
 import type { StructureType, Tile } from '../types.ts';
@@ -547,7 +548,8 @@ describe('LandmarksAnim3D — Spaceport, Living Zoo, Water Park FX, Radars & Win
     }
   });
 
-  it('puts no windsock or beacon on a hospital that takes a catalog civic look (they would float in mid-air)', () => {
+  it('puts no windsock or beacon on a hospital that takes a catalog civic look (they would float in mid-air)', async () => {
+    await preloadAllCatalogPacks();
     const w = setupFlatGrassWorld(9206, 3);
     const stubTile = { variant: 0, level: 1 } as Tile;
     let catalogAt: [number, number] | null = null;
@@ -568,7 +570,8 @@ describe('LandmarksAnim3D — Spaceport, Living Zoo, Water Park FX, Radars & Win
     expect(resolveHospitalRoofAnchor(baseAt![0], baseAt![1], stubTile, 1, 1, 0.5, 0.5, 4, 'auto_era', w.tiles)).not.toBeNull();
   });
 
-  it('resolves all 3 Era >= 4 hospital variants accurately, skips Era < 4 & sun_terrace_hospital, and animates airdock & hospital radars/windsocks/beacons', () => {
+  it('resolves all 3 Era >= 4 hospital variants accurately, skips Era < 4 & sun_terrace_hospital, and animates airdock & hospital radars/windsocks/beacons', async () => {
+    await preloadAllCatalogPacks();
     // 1. Pure resolveHospitalRoofAnchor checks
     const stubTile = { variant: 0, level: 1 } as Tile;
     // Era < 4 returns null

@@ -88,6 +88,8 @@ export class ChunkWorkerEngine {
         return null;
       case 'build':
         return this.handleBuild(msg);
+      case 'loadPacks':
+        return null;
     }
   }
 

@@ -11,6 +11,7 @@ import {
   stepSeaLevelTick,
 } from '../sim/seaLevel.ts';
 import type { StructureType } from '../types.ts';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 
 /** `count` of each listed building for `civId`, laid along row `y`. */
 function build(w: WorldState, civId: number, y: number, buildings: ReadonlyArray<[StructureType, number]>): void {
@@ -124,7 +125,7 @@ describe('The sea rises over decades, not minutes', () => {
     // the snapshot path follows the same rule
     const snap = w.toSnapshot();
     delete snap.climatePace;
-    const restored = new WorldState();
+    const restored = cachedWorldFromKey('default', () => new WorldState());
     restored.restoreFromSnapshot(snap);
     expect(restored.seaLevelCm).toBe(SEA_LEVEL_OLD_SAVE_CAP_CM);
   });
@@ -134,7 +135,7 @@ describe('The sea rises over decades, not minutes', () => {
     w.seaLevelCm = 120.12345;
     const loaded = WorldState.deserialize(w.serialize());
     expect(loaded.seaLevelCm).toBe(120.12345);
-    const snapped = new WorldState();
+    const snapped = cachedWorldFromKey('default', () => new WorldState());
     snapped.restoreFromSnapshot(w.toSnapshot());
     expect(snapped.seaLevelCm).toBe(120.12345);
     for (let i = 0; i < 20; i++) {
@@ -232,7 +233,7 @@ describe('what the climate panel says about the sea', () => {
 
 describe('an old save of the storm-surge scenario', () => {
   it('keeps up to the 65 cm it starts with, so the threat is still there', () => {
-    const w = new WorldState();
+    const w = cachedWorldFromKey('default', () => new WorldState());
     w.startScenario('storm_surge_survival');
     expect(w.seaLevelCm).toBe(65);
     const old = JSON.parse(w.serialize());

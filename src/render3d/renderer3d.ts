@@ -33,6 +33,12 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { CameraState, MAP_SIZE, Season, Tile, type UnitAgent, type WorldClimate } from '../types.ts';
 import type { WorldState } from '../sim/engine.ts';
 import type { LinePose } from './dynamic/types.ts';
+import {
+  ensurePacksForWorld,
+  getLoadedPackIds,
+  getPendingCatalogLoadCount,
+  onCatalogPackLoaded,
+} from './buildings/catalogLoader.ts';
 import { getTerrainMeshCache } from '../render/sprites.ts';
 import { type TerrainMeshCache } from '../render/terrainMesh.ts';
 import { getCameraRotation } from '../render/isoMath.ts';
@@ -604,7 +610,13 @@ export class Renderer3D {
     this.invalidateAll();
   }
 
+  private unsubscribeCatalogPacks: (() => void) | null = null;
+
   constructor(canvas: HTMLCanvasElement) {
+    this.unsubscribeCatalogPacks = onCatalogPackLoaded((packs) => {
+      this.chunkWorkerPool?.loadCatalogPacks(packs);
+      this.invalidateAll();
+    });
     this.canvas = canvas;
     this.canvas.addEventListener('webglcontextlost', this.onContextLost, false);
     this.canvas.addEventListener('webglcontextrestored', this.onContextRestored, false);
@@ -1545,6 +1557,8 @@ void main() {
     this.canvas?.removeEventListener('webglcontextrestored', this.onContextRestored);
     this.districtLabels?.dispose(); // [feat-district-identity]
     this.aerialLines?.dispose();
+    this.unsubscribeCatalogPacks?.();
+    this.unsubscribeCatalogPacks = null;
     this.cancelPendingJob();
     this.chunkWorkerPool?.dispose();
     this.chunkWorkerPool = null;
@@ -1945,7 +1959,15 @@ void main() {
 
     const allBuilt = this.chunks.every((c) => c.built);
     const dSigs = districtSigMap(state.districts);
+    let maxEra = 1;
+    for (let i = 0; i < state.civs.length; i++) {
+      if (state.civs[i].era > maxEra) maxEra = state.civs[i].era;
+    }
+    ensurePacksForWorld(state.districts, maxEra);
     const workerPool = this.getActiveWorkerPool();
+    if (workerPool) {
+      workerPool.loadCatalogPacks(getLoadedPackIds());
+    }
     let workerSyncedThisFrame = false;
     if (workerPool) {
       for (const idx of workerPool.takeStreamDirtyChunks()) this.forceChunkRebuild(idx);
@@ -2995,7 +3017,7 @@ void main() {
       triangles: info.triangles,
       frameMs: this.lastFrameMs,
       buildMs: this.lastBuildMs,
-      pendingChunks: this.dirtyQueue.length + (this.pendingJob !== null ? 1 : 0),
+      pendingChunks: this.dirtyQueue.length + (this.pendingJob !== null ? 1 : 0) + getPendingCatalogLoadCount(),
       lighting: this.lastLighting ? environmentLightingToState(this.lastLighting) : null,
       lampPools: {
         count: this.lastLampPoolCount ?? 0,

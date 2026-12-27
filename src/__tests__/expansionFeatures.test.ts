@@ -5,11 +5,12 @@ import { computeActiveDealsEffects, generateAdvisorPetition } from '../sim/deals
 import { WorldState } from '../sim/engine.ts';
 import { computeCreditRating, getTotalBondDebt } from '../sim/finance.ts';
 import { generateCityHeadlines } from '../sim/newsTicker.ts';
-import { SHOWCASE_OFFSET, createShowcaseMetropolis } from '../sim/showcaseCity.ts';
+import { SHOWCASE_OFFSET } from '../sim/showcaseCity.ts';
+import { cachedShowcaseWorld, cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 
 describe('Milestone 5 — News Ticker, Business Deals, Terraforming, District Themes, Bonds & Scenarios', () => {
   it('generates actionable NewsHeadlines reflecting bottlenecks, potholes, petitions, and transit', () => {
-    const world = new WorldState();
+    const world = cachedWorldFromKey('default', () => new WorldState());
     const civ = world.getChosenCiv();
     civ.era = 3;
     civ.commuteStats = {
@@ -52,7 +53,7 @@ describe('Milestone 5 — News Ticker, Business Deals, Terraforming, District Th
   });
 
   it('supports signing and repealing all 6 Business Deals with upfront grants & ongoing gold effects', () => {
-    const world = new WorldState();
+    const world = cachedWorldFromKey('default', () => new WorldState());
     const civ = world.getChosenCiv();
     civ.era = 3;
     const goldBefore = civ.gold;
@@ -71,7 +72,7 @@ describe('Milestone 5 — News Ticker, Business Deals, Terraforming, District Th
   });
 
   it('implements level_terrain, smooth_slope, carve_river with cliff waterfalls, and 1x1/3x3/5x5 brushes', () => {
-    const world = new WorldState();
+    const world = cachedWorldFromKey('default', () => new WorldState());
     world.infiniteMana = true;
 
     world.setBrushSize(3);
@@ -112,7 +113,7 @@ describe('Milestone 5 — News Ticker, Business Deals, Terraforming, District Th
   });
 
   it('persists District Architectural Themes across serialize/deserialize', () => {
-    const world = new WorldState();
+    const world = cachedWorldFromKey('default', () => new WorldState());
     const d = world.createDistrict(world.chosenCivId);
     expect(world.setDistrictTheme(d.id, 'living_pantheon')).toBe(true);
     const snap = world.serialize();
@@ -121,7 +122,7 @@ describe('Milestone 5 — News Ticker, Business Deals, Terraforming, District Th
   });
 
   it('issues, amortizes, pays off Municipal Bonds and updates Credit Rating', () => {
-    const world = new WorldState();
+    const world = cachedWorldFromKey('default', () => new WorldState());
     const civ = world.getChosenCiv();
     civ.era = 2;
     civ.health = 90;
@@ -142,7 +143,7 @@ describe('Milestone 5 — News Ticker, Business Deals, Terraforming, District Th
   });
 
   it('builds the handcrafted SimCity 3000 coastal showcase metropolis with full multi-modal infrastructure', () => {
-    const world = createShowcaseMetropolis();
+    const world = cachedShowcaseWorld();
     const civ = world.getChosenCiv();
     expect(civ.era).toBe(3);
     expect(world.worldName).toBe('New Simtropolis Bay');
@@ -187,7 +188,7 @@ describe('Milestone 5 — News Ticker, Business Deals, Terraforming, District Th
     expect(TOOL_DEFS.zone_com.goldCost).toBe(0);
     expect(TOOL_DEFS.zone_ind.goldCost).toBe(0);
 
-    const world = createShowcaseMetropolis();
+    const world = cachedShowcaseWorld();
     const civ = world.getChosenCiv();
     civ.autoBuild = false;
     world.infiniteMana = false;
