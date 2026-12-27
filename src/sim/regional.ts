@@ -402,7 +402,7 @@ export function evaluateNeighborContracts(
       connectedBy: landMode,
     });
 
-    const wantImport = policy.power === 'import' || (policy.power === 'auto' && poweredPct < 85);
+    const wantImport = policy.power === 'import' || (policy.power === 'auto' && poweredPct > 0 && poweredPct < 85 && civ.population >= 40);
     if (policy.power !== 'off' && wantImport && civ.gold >= 2) {
       const impMw = Math.round(Math.min(40, 18 + eraWeight(civ.era) * 8));
       contracts.push({
@@ -430,7 +430,7 @@ export function evaluateNeighborContracts(
         connectedBy: hasSea ? 'sea' : landMode,
       });
     }
-    const wantImportW = policy.water === 'import' || (policy.water === 'auto' && wateredPct < 80);
+    const wantImportW = policy.water === 'import' || (policy.water === 'auto' && wateredPct > 0 && wateredPct < 80 && civ.population >= 40);
     if (policy.water !== 'off' && wantImportW && civ.gold >= 2) {
       contracts.push({
         id: `contract_water_in_${civ.id}`,

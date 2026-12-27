@@ -619,6 +619,7 @@ export const SPLINE_TILE_FIELDS = [
   'sunkenHighway',
   'parkCapStyle',
   'buildingRot',
+  'intersectionControl',
 ] as const satisfies ReadonlyArray<keyof Tile>;
 
 function splineFieldKey(v: unknown): string {
