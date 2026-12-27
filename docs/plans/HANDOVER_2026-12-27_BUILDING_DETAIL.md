@@ -2,13 +2,31 @@
 
 **Date:** 2026-12-27
 **State:** branch `goteamgo/dreamy-rubin-ien5ar`, pull request
-[kevinmarko/isometropolis#245](https://github.com/kevinmarko/isometropolis/pull/245). **Not ready to merge: 5 tests
-fail** (section 1). Nothing else is in flight; the ten worker copies hold nothing that is not in the branch.
+[kevinmarko/isometropolis#245](https://github.com/kevinmarko/isometropolis/pull/245). **Not ready to merge: it
+conflicts with `main` and 5 tests fail** (sections 0 and 1). Nothing else is in flight; the ten worker copies hold
+nothing that is not in the branch.
 
 Read `docs/HANDOFF.md` and `CLAUDE.md` first for the stack, verify commands and rules. What was asked for: "more detail
 and design into the buildings that we already have", with a team of 10 agents, using the project skills. Design note:
 `docs/superpowers/specs/2026-12-26-building-detail-design.md`. What the player sees and what it costs:
 `docs/features/building-detail.md`.
+
+## 0. First: merge `main` in
+
+The branch starts from `5961e68`. `main` is now at `d9645c5` (pull requests #241 to #244: player tools and camera,
+gameplay depth, two "wave 10" art and performance passes). A trial merge (`git merge-tree`, nothing changed) conflicts
+in:
+
+| File | Conflicting blocks |
+|---|---|
+| `src/render3d/buildings/civic.ts` | 4 |
+| `src/render3d/buildings/commerceVariants.ts` | 1 (also home of the failing `jewelBoxBank`) |
+| `src/render3d/buildings/modular.ts` | 1 |
+| `docs/HANDOFF.md` | 1 (the Status log: keep both entries) |
+
+Merge rather than rebase (the branch is pushed). `main` changed how commerce looks by era and added seasonal detail, so
+**the test results below were measured without it**: re-run the suite after the merge before trusting any number, and
+expect triangle limits and recorded counts to move.
 
 ## 1. Your job: the 5 failing tests
 
