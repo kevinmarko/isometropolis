@@ -352,6 +352,10 @@ const rideLine = camCtrl.rideLine;
 const rideCoaster = camCtrl.rideCoaster;
 const stopCoasterRide = camCtrl.stopCoasterRide;
 const getCoasterRide = camCtrl.getCoasterRide;
+const rideTransitCab = camCtrl.rideTransitCab;
+const stopTransitCab = camCtrl.stopTransitCab;
+const cycleTransitCabLine = camCtrl.cycleTransitCabLine;
+const getTransitRide = camCtrl.getTransitRide;
 const toggleFollowCam = camCtrl.toggleFollowCam;
 const openBuildingInspect = camCtrl.openBuildingInspect;
 const closeBuildingInspect = camCtrl.closeBuildingInspect;
@@ -523,8 +527,11 @@ const photoModeCtrl = createPhotoModeController({
   getActiveTool: () => activeTool,
   getVehicleClock: () => vehicleClock(),
   getFrozenTimeSec: () => frozenTimeSec,
-  getActiveRidePose: () => getCoasterRide()?.getCameraPose() ?? null,
-  stopCoasterRide: (silent) => stopCoasterRide(silent),
+  getActiveRidePose: () => getCoasterRide()?.getCameraPose() ?? getTransitRide()?.getCameraPose() ?? null,
+  stopCoasterRide: (silent) => {
+    stopCoasterRide(silent);
+    stopTransitCab(silent);
+  },
   prefersReducedMotion: () => prefersReducedMotion(),
   getOverlays: () => ({
     dataOverlays,
@@ -869,6 +876,7 @@ const modalsDeps: ModalsDependencies = {
     openLineBuilder(opts);
   },
   onRideLine: (lineId) => rideLine(lineId),
+  onRideTransitCab: (lineId) => rideTransitCab(lineId),
   onStateMutated: (msg, sfx) => {
     markUnsaved();
     pruneSelectedUnits();
@@ -1039,30 +1047,60 @@ function syncSubwayCurveView(): void {
 }
 
 function syncCoasterRideUI(): void {
-  const ride = getCoasterRide();
+  const coaster = getCoasterRide();
+  const cab = coaster ? null : getTransitRide();
   const hudEl = document.getElementById('coaster-ride-hud');
   const cockpitEl = document.getElementById('coaster-ride-cockpit');
-  if (!ride) {
+  const cabCockpitEl = document.getElementById('transit-ride-cockpit');
+  if (!coaster && !cab) {
     if (hudEl) hudEl.hidden = true;
     if (cockpitEl) cockpitEl.hidden = true;
+    if (cabCockpitEl) cabCockpitEl.hidden = true;
     return;
   }
   if (hudEl) hudEl.hidden = false;
-  if (cockpitEl) cockpitEl.hidden = ride.seatMode !== 'front';
-  const tel = ride.getTelemetry();
-  if (!tel) return;
-  const nameEl = document.getElementById('cr-name');
-  if (nameEl) nameEl.textContent = `🎢 ${tel.coasterName}`;
-  const statsEl = document.getElementById('cr-stats');
-  if (statsEl) statsEl.textContent = `${tel.mph} MPH · ${tel.gForce.toFixed(1)} G · ${tel.heightFt} ft`;
-  const loopEl = document.getElementById('cr-loop-badge');
-  if (loopEl) loopEl.hidden = !tel.isLoop;
+  const speedBtn = document.getElementById('btn-coaster-speed') as HTMLButtonElement | null;
+  const restartBtn = document.getElementById('btn-coaster-restart') as HTMLButtonElement | null;
   const seatBtn = document.getElementById('btn-coaster-seat');
-  if (seatBtn) seatBtn.textContent = tel.seatMode === 'front' ? '👁 Front Seat' : '🎥 Chase Cam';
-  const speedBtn = document.getElementById('btn-coaster-speed');
-  if (speedBtn) speedBtn.textContent = `${tel.speedMult}×`;
   const pauseBtn = document.getElementById('btn-coaster-pause');
-  if (pauseBtn) pauseBtn.textContent = tel.paused ? '▶ Play' : '⏸ Pause';
+  const nameEl = document.getElementById('cr-name');
+  const statsEl = document.getElementById('cr-stats');
+  const loopEl = document.getElementById('cr-loop-badge');
+  if (coaster) {
+    if (cockpitEl) cockpitEl.hidden = coaster.seatMode !== 'front';
+    if (cabCockpitEl) cabCockpitEl.hidden = true;
+    const tel = coaster.getTelemetry();
+    if (!tel) return;
+    if (nameEl) nameEl.textContent = `🎢 ${tel.coasterName}`;
+    if (statsEl) statsEl.textContent = `${tel.mph} MPH · ${tel.gForce.toFixed(1)} G · ${tel.heightFt} ft`;
+    if (loopEl) loopEl.hidden = !tel.isLoop;
+    if (seatBtn) seatBtn.textContent = tel.seatMode === 'front' ? '👁 Front Seat' : '🎥 Chase Cam';
+    if (speedBtn) {
+      speedBtn.hidden = false;
+      speedBtn.textContent = `${tel.speedMult}×`;
+    }
+    if (restartBtn) {
+      restartBtn.textContent = '↻ Restart';
+      restartBtn.title = 'Restart from lift hill (R)';
+    }
+    if (pauseBtn) pauseBtn.textContent = tel.paused ? '▶ Play' : '⏸ Pause';
+  } else if (cab) {
+    if (cockpitEl) cockpitEl.hidden = true;
+    if (cabCockpitEl) cabCockpitEl.hidden = cab.seatMode !== 'front';
+    const tel = cab.getTelemetry();
+    if (!tel) return;
+    if (nameEl) nameEl.textContent = `${tel.modeIcon} ${tel.lineName}`;
+    if (statsEl) statsEl.textContent = `${tel.modeLabel} · ${tel.mph} MPH · ${tel.altitudeLabel}`;
+    if (loopEl) loopEl.hidden = true;
+    if (seatBtn) seatBtn.textContent = tel.seatMode === 'front' ? '👁 Cab View' : '🎥 Chase Cam';
+    if (speedBtn) speedBtn.hidden = true;
+    if (restartBtn) {
+      restartBtn.textContent = tel.totalLines > 1 ? '⇄ Next Line' : '⇄ Line';
+      restartBtn.disabled = tel.totalLines <= 1;
+      restartBtn.title = 'Switch to next rideable transit line (R)';
+    }
+    if (pauseBtn) pauseBtn.textContent = tel.paused ? '▶ Play' : '⏸ Pause';
+  }
 }
 
 function toggleUndergroundMode(force?: ViewLayerMode): void {
@@ -1071,6 +1109,7 @@ function toggleUndergroundMode(force?: ViewLayerMode): void {
   document.body.classList.toggle('underground-active', viewLayer === 'underground');
   if (viewLayer === 'underground') {
     stopCoasterRide(true);
+    stopTransitCab(true);
     closeAllPopovers();
     if (curvePreview3d) curvePreview3d.group.visible = false;
   }
@@ -2070,6 +2109,14 @@ document.getElementById('btn-follow-zoom')?.addEventListener('click', () => {
   sound.playClick();
 });
 document.getElementById('btn-follow-xray')?.addEventListener('click', () => toggleUndergroundMode());
+document.getElementById('btn-follow-cab')?.addEventListener('click', () => {
+  const ft = followCam.target;
+  let lineId: string | undefined;
+  if (ft?.kind === 'transit_line') lineId = ft.lineId;
+  else if (ft?.kind === 'unit') lineId = state.units.find((u) => u.id === ft.unitId)?.lineId;
+  if (lineId) rideTransitCab(lineId);
+  else rideTransitCab();
+});
 document.getElementById('btn-follow-photo')?.addEventListener('click', () => {
   photoModeCtrl.toggle(true);
   hud.showToast('Photo Mode, still following. Press Esc to go back to Follow-Cam.', 5000);
@@ -2245,7 +2292,10 @@ document.getElementById('btn-draft-save')?.addEventListener('click', () => {
 
 photoModeCtrl.bindControls();
 document.getElementById('btn-coaster-seat')?.addEventListener('click', () => {
-  getCoasterRide()?.toggleSeatMode();
+  const c = getCoasterRide();
+  const t = getTransitRide();
+  if (c) c.toggleSeatMode();
+  else if (t) t.toggleSeatMode();
   syncCoasterRideUI();
   sound.playClick();
 });
@@ -2255,7 +2305,7 @@ document.getElementById('btn-coaster-speed')?.addEventListener('click', () => {
   sound.playClick();
 });
 document.getElementById('btn-coaster-pause')?.addEventListener('click', () => {
-  const r = getCoasterRide();
+  const r = getCoasterRide() ?? getTransitRide();
   if (r) {
     r.paused = !r.paused;
     syncCoasterRideUI();
@@ -2263,12 +2313,17 @@ document.getElementById('btn-coaster-pause')?.addEventListener('click', () => {
   }
 });
 document.getElementById('btn-coaster-restart')?.addEventListener('click', () => {
-  getCoasterRide()?.restart();
+  const c = getCoasterRide();
+  if (c) c.restart();
+  else if (getTransitRide()) cycleTransitCabLine(1);
   syncCoasterRideUI();
   sound.playClick();
 });
 document.getElementById('btn-coaster-postcard')?.addEventListener('click', () => void photoModeCtrl.exportPostcard());
-document.getElementById('btn-coaster-exit')?.addEventListener('click', () => stopCoasterRide());
+document.getElementById('btn-coaster-exit')?.addEventListener('click', () => {
+  stopCoasterRide();
+  stopTransitCab();
+});
 document.getElementById('btn-trophy-room')?.addEventListener('click', () => {
   closeAllPopovers();
   modals.openCityHall();
@@ -3268,27 +3323,32 @@ window.addEventListener('keydown', (e) => {
     toggleDraftPlanMode();
     return;
   }
-  if (e.key === 'Escape' && getCoasterRide()) {
+  if (e.key === 'Escape' && (getCoasterRide() || getTransitRide())) {
     stopCoasterRide();
+    stopTransitCab();
     return;
   }
-  if (!focusOnControl && getCoasterRide() && !e.ctrlKey && !e.metaKey && !e.altKey) {
-    const ride = getCoasterRide()!;
+  if (!focusOnControl && (getCoasterRide() || getTransitRide()) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    const coaster = getCoasterRide();
+    const cab = getTransitRide();
     if (e.code === 'Space') {
       e.preventDefault();
-      ride.paused = !ride.paused;
+      if (coaster) coaster.paused = !coaster.paused;
+      else if (cab) cab.paused = !cab.paused;
       syncCoasterRideUI();
       return;
     }
     if (keyUpper === 'V') {
       e.preventDefault();
-      ride.toggleSeatMode();
+      if (coaster) coaster.toggleSeatMode();
+      else if (cab) cab.toggleSeatMode();
       syncCoasterRideUI();
       return;
     }
     if (keyUpper === 'R') {
       e.preventDefault();
-      ride.restart();
+      if (coaster) coaster.restart();
+      else if (cab) cycleTransitCabLine(1);
       syncCoasterRideUI();
       return;
     }
@@ -3734,6 +3794,9 @@ const commandWiringDeps: CommandWiringDeps = {
   performUndo,
   performRedo,
   rideCoaster,
+  rideTransitCab: () => {
+    rideTransitCab();
+  },
   applyHeatmapLens,
   openCityArcs: () => openCityArcs(),
   openJointProjects: () => openJointProjects(),
@@ -3949,6 +4012,7 @@ function tick(now: number): void {
   const swinging = draw3D && rotTween.active(nowPerf);
   const photoYaw = photoModeCtrl.stepFrame(isPhotoMode, dt, manualPanning, swinging);
   const activeRide = getCoasterRide();
+  const activeCab = activeRide ? null : getTransitRide();
   let coasterRidePose = null;
   if (activeRide) {
     if (!activeRide.step(state, frozenTimeSec !== null ? 0 : (simSpeed === 0 ? dt : rideDt))) {
@@ -3956,6 +4020,15 @@ function tick(now: number): void {
       hud.announce('The coaster you were riding was removed, so the ride ended.');
     } else {
       coasterRidePose = activeRide.getCameraPose();
+      syncCoasterRideUI();
+    }
+  } else if (activeCab) {
+    const r3Pose = renderer3d ? (id: string, idx: number) => renderer3d!.lineVehiclePose(id, idx) : null;
+    if (!activeCab.step(state, r3Pose, camCtrl.unitDrawHeight, dt, frozenTimeSec !== null ? 0 : (simSpeed === 0 ? dt : rideDt))) {
+      stopTransitCab(true);
+      hud.announce('That transit line stopped running, so Cab View ended.');
+    } else {
+      coasterRidePose = activeCab.getCameraPose();
       syncCoasterRideUI();
     }
   }
@@ -4305,6 +4378,17 @@ installDebugBridge({
   getCoasterRideState: () => getCoasterRide()?.getTelemetry() ?? null,
   setCoasterRideSeat: (mode) => {
     const r = getCoasterRide();
+    if (r) {
+      r.seatMode = mode;
+      syncCoasterRideUI();
+    }
+    return r?.getTelemetry() ?? null;
+  },
+  rideTransitCab: (lineId) => rideTransitCab(lineId),
+  stopTransitCab: () => stopTransitCab(),
+  getTransitRideState: () => getTransitRide()?.getTelemetry() ?? null,
+  setTransitRideSeat: (mode) => {
+    const r = getTransitRide();
     if (r) {
       r.seatMode = mode;
       syncCoasterRideUI();

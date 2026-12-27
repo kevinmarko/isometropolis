@@ -262,7 +262,7 @@ export function applyToolInWorld(
           continue;
         }
         if (ugMask.subway && t.structure === 'metro_station') {
-          world.destroyStructureAt(c.x, c.y, false, true);
+          world.destroyStructureAt(c.x, c.y, false, { preserveCanal: true, refundSkybridges: true });
           stationCleared++;
           cleared++;
           continue;
@@ -371,7 +371,7 @@ export function applyToolInWorld(
         if (carriesPipe) t.waterPipe = false;
         destroyUnexploredRuin(world, chosen, t); // bulldozing it loses the relic
         const landfillFp = landfillFootprint(world.tiles, t);
-        world.destroyStructureAt(c.x, c.y, false, true);
+        world.destroyStructureAt(c.x, c.y, false, { preserveCanal: true, refundSkybridges: true });
         if (landfillFp) landfillClears.push(landfillFp); // a full landfill becomes a park once the drag is done
         t.zone = 'none';
         t.zoneDensity = 1;

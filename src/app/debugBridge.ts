@@ -87,6 +87,10 @@ export interface DebugBridgeDeps {
   exitCoasterRide: () => void;
   getCoasterRideState: () => CoasterRideTelemetry | null;
   setCoasterRideSeat: (mode: 'front' | 'chase') => CoasterRideTelemetry | null;
+  rideTransitCab: (lineId?: string) => boolean;
+  stopTransitCab: () => void;
+  getTransitRideState: () => import('../render3d/transitCityRide.ts').TransitRideTelemetry | null;
+  setTransitRideSeat: (mode: 'front' | 'chase') => import('../render3d/transitCityRide.ts').TransitRideTelemetry | null;
   startFlyover: () => boolean;
   stopFlyover: () => void;
   getFlyoverState: () => { active: boolean; index: number; total: number; label: string };
@@ -248,6 +252,10 @@ export function installDebugBridge(deps: DebugBridgeDeps): void {
       exitCoasterRide: () => deps.exitCoasterRide(),
       coasterRideState: () => deps.getCoasterRideState(),
       coasterRideSeat: (mode: 'front' | 'chase') => deps.setCoasterRideSeat(mode),
+      rideTransitCab: (lineId?: string) => deps.rideTransitCab(lineId),
+      stopTransitCab: () => deps.stopTransitCab(),
+      transitRideState: () => deps.getTransitRideState(),
+      transitRideSeat: (mode: 'front' | 'chase') => deps.setTransitRideSeat(mode),
       startFlyover: () => deps.startFlyover(),
       stopFlyover: () => deps.stopFlyover(),
       flyoverState: () => deps.getFlyoverState(),

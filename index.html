@@ -1186,7 +1186,15 @@
               <path d="M330 198 Q600 132 870 198" fill="none" stroke="#64748b" stroke-width="8" stroke-linecap="round" opacity="0.55"/>
             </svg>
           </div>
-          <div id="coaster-ride-hud" class="coaster-ride-hud" hidden role="region" aria-label="Coaster ride camera controls">
+          <div id="transit-ride-cockpit" class="transit-ride-cockpit" hidden aria-hidden="true">
+            <svg viewBox="0 0 1200 720" preserveAspectRatio="none" width="100%" height="100%">
+              <path d="M0 0 H1200 V44 Q600 12 0 44 Z" fill="#0b1222" opacity="0.52"/>
+              <path d="M0 0 H24 L42 720 H0 Z" fill="#0b1222" opacity="0.34"/>
+              <path d="M1200 0 H1176 L1158 720 H1200 Z" fill="#0b1222" opacity="0.34"/>
+              <path d="M0 44 Q600 12 1200 44" fill="none" stroke="#e5b454" stroke-width="2" opacity="0.45"/>
+            </svg>
+          </div>
+          <div id="coaster-ride-hud" class="coaster-ride-hud" hidden role="region" aria-label="Ride camera controls">
             <div class="cr-head">
               <strong id="cr-name">🎢 Cyclone Coaster</strong>
               <span id="cr-stats" class="cr-stats">0 MPH · 1.0 G · 0 ft</span>
@@ -1796,6 +1804,7 @@
       </div>
       <div class="follow-cam-row">
         <button type="button" id="btn-follow-zoom" class="mini-btn" aria-pressed="false" title="Zoom in close, and back out again">🔍 Street zoom</button>
+        <button type="button" id="btn-follow-cab" class="mini-btn" title="Switch to first-person Cab View" hidden>🚂 Cab View</button>
         <button type="button" id="btn-follow-photo" class="mini-btn" title="Photo Mode, still following. Press Esc to come back to this card.">📷 Photo</button>
         <button type="button" id="btn-follow-xray" class="mini-btn" aria-pressed="false" title="Look underground, where the trains run" hidden>🚇 X-Ray</button>
         <button type="button" id="btn-follow-cities" class="mini-btn" aria-pressed="false" title="Off: Prev and Next stay in your city. On: they visit other cities too.">🌐 All cities</button>

@@ -170,9 +170,31 @@ export function pushTimelapseFrame(frames: TimelapseFrame[], frame: TimelapseFra
   }
   frames.push(frame);
   if (frames.length > TIMELAPSE_MAX_FRAMES) {
-    // Keep index 0 (baseline city founding) and drop index 1.
-    frames.splice(1, 1);
+    // Keep index 0 (founding) and newest frame; thin the tightest interior gap so history spans evenly.
+    let dropIdx = 1;
+    let smallestSpan = Infinity;
+    for (let i = 1; i < frames.length - 1; i++) {
+      const span = Math.max(0, frames[i + 1].paceYear - frames[i - 1].paceYear);
+      if (span < smallestSpan) {
+        smallestSpan = span;
+        dropIdx = i;
+      }
+    }
+    frames.splice(dropIdx, 1);
   }
+}
+
+/** Picks up to `maxPanels` evenly spaced frame indices always including index `0` and `count - 1`. */
+export function selectGrowthStripIndices(count: number, maxPanels = 4): number[] {
+  if (count <= 0) return [];
+  const panels = Math.max(1, Math.min(count, Math.floor(maxPanels)));
+  if (panels === 1) return [count - 1];
+  const out: number[] = [];
+  for (let i = 0; i < panels; i++) {
+    const idx = Math.round((i / (panels - 1)) * (count - 1));
+    if (out.length === 0 || out[out.length - 1] !== idx) out.push(idx);
+  }
+  return out;
 }
 
 export function sanitizeTimelapseFrames(raw: unknown): TimelapseFrame[] {

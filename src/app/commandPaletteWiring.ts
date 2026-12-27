@@ -47,6 +47,7 @@ export interface CommandWiringDeps {
   performUndo: () => void;
   performRedo: () => void;
   rideCoaster: (x: number, y: number) => void;
+  rideTransitCab: () => void;
   applyHeatmapLens: (lens: HeatmapLensId) => void;
   openCityArcs: () => void;
   openJointProjects: () => void;
@@ -163,6 +164,7 @@ registerDefaultProviders(d.appCommandRegistry, {
       if (found) d.rideCoaster(found.x, found.y);
       else d.hud.announceFailure('Build a finished roller coaster first to ride it.');
     },
+    rideTransitCab: () => d.rideTransitCab(),
     startFlyover: () => {
       d.photoModeCtrl.startFlyover();
     },

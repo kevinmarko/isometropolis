@@ -39,6 +39,7 @@ import {
   pick,
   pitchedRoof,
   rgb,
+  seasonLawnCol,
   shade,
   tintCol,
   weatherCol,
@@ -102,10 +103,11 @@ export function hardstand(f: Frame, hu: number, hv: number, a0: number, b0: numb
   if (b0 - V0 < 0.02) b0 = V0;
   if (V1 - b1 < 0.02) b1 = V1;
   pad(f, a0, b0, a1, b1, hard, 0, Y0);
-  if (a0 > U0) pad(f, U0, V0, a0, V1, grass, 0, Y0);
-  if (a1 < U1) pad(f, a1, V0, U1, V1, grass, 0, Y0);
-  if (b0 > V0) pad(f, a0, V0, a1, b0, grass, 0, Y0);
-  if (b1 < V1) pad(f, a0, b1, a1, V1, grass, 0, Y0);
+  const gCol = seasonLawnCol(grass);
+  if (a0 > U0) pad(f, U0, V0, a0, V1, gCol, 0, Y0);
+  if (a1 < U1) pad(f, a1, V0, U1, V1, gCol, 0, Y0);
+  if (b0 > V0) pad(f, a0, V0, a1, b0, gCol, 0, Y0);
+  if (b1 < V1) pad(f, a0, b1, a1, V1, gCol, 0, Y0);
 }
 
 /** Cheap deterministic 0..1 from integers. */

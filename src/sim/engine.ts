@@ -2330,7 +2330,7 @@ export class WorldState implements WorldContext {
     x: number,
     y: number,
     leaveRuins = false,
-    preserveCanalOpt: boolean | { preserveCanal?: boolean; skipHydroDrain?: boolean } = false
+    preserveCanalOpt: boolean | { preserveCanal?: boolean; skipHydroDrain?: boolean; refundSkybridges?: boolean } = false
   ): void {
     destroyStructureAtInWorld(this, x, y, leaveRuins, preserveCanalOpt);
   }

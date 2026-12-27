@@ -93,7 +93,7 @@ export function destroyStructureAtInWorld(
     x: number,
     y: number,
     leaveRuins = false,
-    preserveCanalOpt: boolean | { preserveCanal?: boolean; skipHydroDrain?: boolean } = false
+    preserveCanalOpt: boolean | { preserveCanal?: boolean; skipHydroDrain?: boolean; refundSkybridges?: boolean } = false
   ): void {
     if (!inBounds(x, y)) return;
     const t = world.tiles[y][x];
@@ -102,6 +102,8 @@ export function destroyStructureAtInWorld(
       typeof preserveCanalOpt === 'boolean' ? preserveCanalOpt : Boolean(preserveCanalOpt?.preserveCanal);
     const skipHydroDrain =
       typeof preserveCanalOpt === 'object' && preserveCanalOpt !== null && Boolean(preserveCanalOpt.skipHydroDrain);
+    const refundSkybridges =
+      typeof preserveCanalOpt === 'object' && preserveCanalOpt !== null && Boolean(preserveCanalOpt.refundSkybridges);
     if (isCuratableLandmark(t.structure) && t.ownerCivId !== null) {
       const anchorX = t.multiTileOrigin?.x ?? x;
       const anchorY = t.multiTileOrigin?.y ?? y;
@@ -120,6 +122,7 @@ export function destroyStructureAtInWorld(
             destroyStructureAtInWorld(world, ox + dx, oy + dy, leaveRuins, {
               preserveCanal,
               skipHydroDrain: wasHydroDam || skipHydroDrain,
+              refundSkybridges,
             });
           }
         }
@@ -167,7 +170,7 @@ export function destroyStructureAtInWorld(
     t.designSeed = undefined;
     t.designSeedSt = undefined;
     t.previewSeed = undefined;
-    removeSkybridgesAt(world, x, y); // a demolished high-rise takes its skybridges with it (either endpoint)
+    removeSkybridgesAt(world, x, y, refundSkybridges ? { salvageRefund: true } : undefined); // a demolished high-rise takes its skybridges with it (either endpoint)
     t.skybridgeTo = undefined;
     t.adaptedFrom = undefined;
     t.blightLevel = undefined; // same as never blighted (read as `?? 0`); undefined keeps packed and full saves identical

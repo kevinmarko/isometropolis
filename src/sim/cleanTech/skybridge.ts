@@ -383,10 +383,11 @@ function inFootprint(fp: SkybridgeFootprint | null, x: number, y: number): boole
 }
 
 /** Drops every skybridge that starts or ends at (x, y). Called when a building is demolished. */
-export function removeSkybridgesAt(ctx: WorldContext, x: number, y: number): void {
+export function removeSkybridgesAt(ctx: WorldContext, x: number, y: number, opts?: { salvageRefund?: boolean }): number {
   const reg = registryFor(ctx);
-  if (reg.owners.size === 0) return;
+  if (reg.owners.size === 0) return 0;
   let changed = false;
+  let refunded = 0;
   for (const oi of linkOwners(ctx, reg)) {
     const o = tileAtIdx(ctx, oi);
     const to = o?.skybridgeTo;
@@ -394,24 +395,33 @@ export function removeSkybridgesAt(ctx: WorldContext, x: number, y: number): voi
     const ox = oi % MAP_SIZE;
     const oy = (oi / MAP_SIZE) | 0;
     let hit = (ox === x && oy === y) || (to.x === x && to.y === y);
+    let spanForRefund = 0;
+    const g = resolveSkybridgeGeometry(ctx.tiles, { x: ox, y: oy }, to);
+    if (g.ok) spanForRefund = g.span;
     if (!hit) {
       // any cell of a larger tower, or a street tile under the bridge
       hit = inFootprint(skybridgeFootprintAt(ctx.tiles, ox, oy), x, y) || inFootprint(skybridgeFootprintAt(ctx.tiles, to.x, to.y), x, y);
     }
-    if (!hit) {
-      const g = resolveSkybridgeGeometry(ctx.tiles, { x: ox, y: oy }, to);
-      if (g.ok) {
-        const gx = g.axis === 'EW' ? x : y;
-        const gl = g.axis === 'EW' ? y : x;
-        hit = gl === g.line && gx >= g.from && gx <= g.to;
-      }
+    if (!hit && g.ok) {
+      const gx = g.axis === 'EW' ? x : y;
+      const gl = g.axis === 'EW' ? y : x;
+      hit = gl === g.line && gx >= g.from && gx <= g.to;
     }
     if (hit) {
+      if (opts?.salvageRefund && !ctx.infiniteMana && spanForRefund > 0 && o.ownerCivId !== null) {
+        const civ = ctx.civs.find((c) => c.id === o.ownerCivId);
+        if (civ) {
+          const amt = Math.round(spanForRefund * SKYBRIDGE_COST_PER_TILE * 0.5);
+          civ.gold += amt;
+          refunded += amt;
+        }
+      }
       dropLink(ctx, reg, oi);
       changed = true;
     }
   }
   if (changed) syncWalkLinks(ctx, reg);
+  return refunded;
 }
 
 /** Every link that is still standing, lowest owner tile first. Dangling entries (a tower or street gone) are left out. */

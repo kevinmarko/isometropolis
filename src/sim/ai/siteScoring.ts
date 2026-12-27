@@ -220,6 +220,7 @@ export function siteSharedScore(
     (y > 0 && tiles[y - 1][x].elevation === 0);
 
   if ((kind === 'dock' || isFishingWharf(kind)) && !nearWater) return -Infinity;
+  if ((kind === 'dock' || kind === 'cruise_terminal' || kind === 'cargo_seaport') && t.resourceNode === 'fish') return -Infinity;
   if (isFishingWharf(kind)) {
     if (t.elevation !== 1) return -Infinity;
     let hasShoalWater = false;
