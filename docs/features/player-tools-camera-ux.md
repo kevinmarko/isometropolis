@@ -30,3 +30,17 @@ Four player-facing camera, diagnostic, and QA improvements built on branch `feat
 - `src/__tests__/cinematicCamera.test.ts`
 - `src/__tests__/heatmapAndWatchCards.test.ts`
 - Visual QA via headless Chrome Metal CDP on `:5190` verified 0 console errors and 0 page errors across Passes A–F.
+
+## Wave 11 Upgrades
+
+### 5. Live First-Person / Chase Transit Cab Ride
+- **Code:** `src/render3d/transitCityRide.ts`, `src/app/cameraAndInspect.ts`, `#transit-ride-cockpit` SVG visor frame and controls in `index.html` and `src/style.css`, `src/ui/transitManagerView.ts`, `src/ui/modals.ts`, `src/app/commandRegistry.ts`, `src/app/debugBridge.ts`, `src/main.ts`.
+- Extends `Renderer3D.perspectiveCam` ride support to 10 transit modes (trains, bullet trains, trams, buses, ferries, water taxis, gondolas, cable cars, and funiculars; `FRONT_FWD_OFFSET = 0.46`, elevated rail `cabEyeHeight = 0.22`, realistic clamped MPH readout, and slim gold-rimmed top visor/A-pillars with no HUD overlap).
+- Supports **Front Cab** / **Chase Cam** toggle (`V`), pause (`Space`), line cycling (`[` / `]` or Next Line), postcard capture, and `Esc` exit.
+- Entry points: **Cab** buttons in City Hall Transit Manager and the Follow-Cam card, Command Palette, and `__isoDebug.ux.rideTransitCab(lineId?)`.
+- **Tests:** `src/__tests__/transitCityRide.test.ts`.
+
+### 6. City Growth Time-Lapse Growth Strip
+- **Code:** upgraded `src/sim/timelapse.ts`, `src/ui/timelapseView.ts`, `src/ui/timelapsePlayer.ts`.
+- Added even-interval interior frame thinning in `pushTimelapseFrame`, `selectGrowthStripIndices`, and a 1-click gold-framed 4-panel PNG **`📷 Strip`** export (`buildGrowthStripCanvas`) in the Chronicle **Timelapse** tab while keeping the existing `state.timelapseFrames` 32×32 RLE save format intact.
+- **Tests:** `src/__tests__/photoModeAndTimelapse.test.ts`.

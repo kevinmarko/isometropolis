@@ -9,6 +9,7 @@ import {
   TIMELAPSE_COLORS,
   TIMELAPSE_GRID,
   rleDecode,
+  selectGrowthStripIndices,
   type TimelapseCellCode,
 } from '../sim/timelapse.ts';
 
@@ -60,6 +61,7 @@ export function renderTimelapsePanelHtml(frames: readonly TimelapseFrame[], spee
       <button type="button" class="mini-btn" id="btn-timelapse-speed" data-speed="${speed}">${speed}×</button>
       <input type="range" id="timelapse-scrubber" min="0" max="${maxIdx}" value="${maxIdx}" aria-label="Timelapse year scrubber" />
       <span class="timelapse-count" id="timelapse-count">${maxIdx + 1}/${frames.length}</span>
+      <button type="button" class="mini-btn" id="btn-timelapse-export" title="Download a gold-framed 4-panel PNG strip from founding to present">📷 Strip</button>
     </div>
     <p class="city-subhint">${esc(`${frames.length} annual snapshot${frames.length === 1 ? '' : 's'} recorded (Year ${frames[0].paceYear}–${latest.paceYear}).`)}</p>
   </div>`;
@@ -78,4 +80,44 @@ export function paintTimelapseCanvas(canvas: HTMLCanvasElement, frame: Timelapse
       ctx.fillRect(x * cw, y * ch, Math.ceil(cw), Math.ceil(ch));
     }
   }
+}
+
+/** Composites up to 4 evenly spaced growth frames into a gold-framed dark-navy PNG strip. */
+export function buildGrowthStripCanvas(frames: readonly TimelapseFrame[]): HTMLCanvasElement | null {
+  if (typeof document === 'undefined' || frames.length === 0) return null;
+  const idxs = selectGrowthStripIndices(frames.length, 4);
+  const size = 192;
+  const pad = 16;
+  const head = 44;
+  const foot = 28;
+  const out = document.createElement('canvas');
+  out.width = pad + idxs.length * (size + pad);
+  out.height = head + size + foot + pad;
+  const ctx = out.getContext('2d');
+  if (!ctx) return null;
+  ctx.fillStyle = '#0b1222';
+  ctx.fillRect(0, 0, out.width, out.height);
+  ctx.strokeStyle = '#e5b454';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(4, 4, out.width - 8, out.height - 8);
+  ctx.fillStyle = '#f6dc9b';
+  ctx.font = 'bold 15px system-ui, -apple-system, sans-serif';
+  ctx.fillText('Isometropolis — City Growth Time-Lapse', pad, 28);
+
+  const scratch = document.createElement('canvas');
+  scratch.width = size;
+  scratch.height = size;
+  for (let i = 0; i < idxs.length; i++) {
+    const fr = frames[idxs[i]];
+    paintTimelapseCanvas(scratch, fr);
+    const x = pad + i * (size + pad);
+    ctx.drawImage(scratch, x, head);
+    ctx.strokeStyle = 'rgba(229, 180, 84, 0.55)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x, head, size, size);
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = '600 11.5px system-ui, -apple-system, sans-serif';
+    ctx.fillText(`Year ${fr.paceYear} · Pop ${fr.population.toLocaleString()}`, x, head + size + 18);
+  }
+  return out;
 }

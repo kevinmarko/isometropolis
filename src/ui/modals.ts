@@ -282,6 +282,8 @@ export interface ModalsDependencies {
   onOpenLineBuilder?: (opts: { mode?: TransitMode; editLineId?: string | null }) => void;
   /** Rides a transit or aerial line with the follow camera. False when nothing runs on it (the player is told why). */
   onRideLine?: (lineId: string) => boolean;
+  /** Enters first-person cab view on a transit or aerial line. False when not rideable. */
+  onRideTransitCab?: (lineId: string) => boolean;
   onStateMutated: (announcement?: string, sound?: 'click' | 'place' | 'blessing' | 'thunder' | 'era' | 'roar') => void;
   onUiFeedback?: (announcement?: string, sound?: 'click' | 'alert') => void;
   saveToLocalStorage: () => void;
@@ -826,6 +828,10 @@ export class ModalsController {
           this.rideLine(aLineId, aerialBtn);
           return;
         }
+        if (aOp === 'ride-cab') {
+          if (this.deps.onRideTransitCab?.(aLineId)) closeTopLayer(this.cityDialog);
+          return;
+        }
         if (aOp === 'cabins-up' || aOp === 'cabins-down') {
           const cur = aLine.cabins ?? spec.minCabins;
           const next =
@@ -1179,6 +1185,10 @@ export class ModalsController {
 
       if (op === 'ride') {
         this.rideLine(line.id, btn);
+        return;
+      }
+      if (op === 'ride-cab') {
+        if (this.deps.onRideTransitCab?.(line.id)) closeTopLayer(this.cityDialog);
         return;
       }
       if (op === 'edit-on-map') {

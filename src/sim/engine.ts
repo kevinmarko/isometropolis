@@ -2453,7 +2453,7 @@ export class WorldState implements WorldContext {
     x: number,
     y: number,
     leaveRuins = false,
-    preserveCanalOpt: boolean | { preserveCanal?: boolean; skipHydroDrain?: boolean } = false
+    preserveCanalOpt: boolean | { preserveCanal?: boolean; skipHydroDrain?: boolean; refundSkybridges?: boolean } = false
   ): void {
     if (!inBounds(x, y)) return;
     const t = this.tiles[y][x];
@@ -2462,6 +2462,8 @@ export class WorldState implements WorldContext {
       typeof preserveCanalOpt === 'boolean' ? preserveCanalOpt : Boolean(preserveCanalOpt?.preserveCanal);
     const skipHydroDrain =
       typeof preserveCanalOpt === 'object' && preserveCanalOpt !== null && Boolean(preserveCanalOpt.skipHydroDrain);
+    const refundSkybridges =
+      typeof preserveCanalOpt === 'object' && preserveCanalOpt !== null && Boolean(preserveCanalOpt.refundSkybridges);
     if (isCuratableLandmark(t.structure) && t.ownerCivId !== null) {
       const anchorX = t.multiTileOrigin?.x ?? x;
       const anchorY = t.multiTileOrigin?.y ?? y;
@@ -2480,6 +2482,7 @@ export class WorldState implements WorldContext {
             this.destroyStructureAt(ox + dx, oy + dy, leaveRuins, {
               preserveCanal,
               skipHydroDrain: wasHydroDam || skipHydroDrain,
+              refundSkybridges,
             });
           }
         }
@@ -2527,7 +2530,7 @@ export class WorldState implements WorldContext {
     t.designSeed = undefined;
     t.designSeedSt = undefined;
     t.previewSeed = undefined;
-    removeSkybridgesAt(this, x, y); // a demolished high-rise takes its skybridges with it (either endpoint)
+    removeSkybridgesAt(this, x, y, refundSkybridges ? { salvageRefund: true } : undefined); // a demolished high-rise takes its skybridges with it (either endpoint)
     t.skybridgeTo = undefined;
     t.adaptedFrom = undefined;
     t.blightLevel = undefined; // same as never blighted (read as `?? 0`); undefined keeps packed and full saves identical

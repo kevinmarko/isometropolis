@@ -216,6 +216,11 @@ export function renderCityTransitManagerHtml(params: CityTransitManagerViewParam
                         ? 'title="Follow a vehicle on this line with the camera"'
                         : 'disabled title="Nothing runs on this line yet: it has no connected track or road"'
                     }>🎥 Ride</button>
+                    ${
+                      l.mode !== 'metro' && (routed || l.mode === 'ferry')
+                        ? `<button type="button" class="mini-btn" data-transit-op="ride-cab" data-line-id="${esc(l.id)}" title="Ride first-person in the cab of this line">🚂 Cab</button>`
+                        : ''
+                    }
                     <button type="button" class="mini-btn" data-transit-op="edit-on-map" data-line-id="${esc(l.id)}" title="Edit this line's stops, color &amp; loop directly on the map">🗺️ Edit Route</button>
                     <button type="button" class="mini-btn" data-transit-op="color-cycle" data-line-id="${esc(l.id)}" title="Cycle line color">🎨 Color</button>
                     ${
@@ -297,6 +302,11 @@ export function renderCityTransitManagerHtml(params: CityTransitManagerViewParam
                               ? 'disabled title="The line has no power: connect both stations to electricity to ride it"'
                               : 'title="Follow a cabin on this line with the camera"'
                         }>🎥 Ride</button>
+                        ${
+                          !isBuilding && !isUnpowered
+                            ? `<button type="button" class="mini-btn" data-aerial-op="ride-cab" data-line-id="${esc(al.id)}" title="Ride first-person inside this cabin">🚡 Cab</button>`
+                            : ''
+                        }
                         <button type="button" class="mini-btn" data-aerial-op="color-cycle" data-line-id="${esc(al.id)}" title="Cycle cable color">🎨 Color</button>
                         ${
                           aerialRenamingId === al.id

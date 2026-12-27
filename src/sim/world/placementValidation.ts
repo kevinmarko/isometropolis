@@ -763,8 +763,8 @@ export function canPlaceDecreeAtInWorld(host: PlacementValidationHost, t: Tile, 
       return t.structure !== 'toll_booth' && (t.elevation > 0 || t.structure === 'bridge');
     }
     if (st === 'highway_ramp') {
-      // Never under a deck: the ramp's own deck record would replace the lane above it
-      return t.structure !== 'highway_ramp' && t.elevation > 0 && t.elevation < 3 && !t.elevatedDeck;
+      // Never under a deck or on a waterfall: the ramp's own deck record would replace the lane above it or erase the setpiece
+      return t.structure !== 'highway_ramp' && !t.hasWaterfall && t.elevation > 0 && t.elevation < 3 && !t.elevatedDeck;
     }
     if (st === 'lighthouse') {
       // Shore tiles only: the beacon has to see open water
