@@ -16,6 +16,7 @@ import { canLotRedesign, describeLotDesign } from '../render3d/buildings/designC
 import { ROTATION_TWEEN_MS, RotationTween, shortestRotationSteps } from '../render3d/cameraTween.ts';
 import { pickDynamicAt, prettyKind, trackDynamic, worldToScreen } from '../render3d/dynamicPicker.ts';
 import { BuildingHighlight, footprintOf, isInspectableBuilding } from '../render3d/inspectHighlight.ts';
+import { CoasterCityRide, canRideCoasterTile } from '../render3d/coasterCityRide.ts';
 import { cameraLookTarget } from '../render3d/isoCamera.ts';
 import type { Renderer3D } from '../render3d/renderer3d.ts';
 import { MAX_ERA, getMultiTileSize } from '../sim/constants.ts';
@@ -67,6 +68,9 @@ export interface CameraAndInspectDeps {
   getSound: () => SoundEngine;
   closeAllPopovers: (except?: HTMLElement | null) => void;
   prefersReducedMotion: () => boolean;
+  isWatchPinned?: (x: number, y: number) => boolean;
+  onBeforeCoasterRide?: () => void;
+  onCoasterRideChange?: (active: boolean) => void;
 }
 
 export function createCameraAndInspectController(deps: CameraAndInspectDeps) {
@@ -88,6 +92,7 @@ export function createCameraAndInspectController(deps: CameraAndInspectDeps) {
   let buildingHighlight: BuildingHighlight | null = null;
   let flight: { sx: number; sy: number; sz: number; tx: number; ty: number; tz: number; t0: number; dur: number } | null = null;
   let wasFollowing = false;
+  let coasterRide: CoasterCityRide | null = null;
   const unitProjVec = new Vector3();
 
   function dynamicRoot(): Object3D | null {
@@ -122,8 +127,48 @@ export function createCameraAndInspectController(deps: CameraAndInspectDeps) {
     if (photoExit && photoExit.textContent !== photoExitLabel) photoExit.textContent = photoExitLabel;
   }
 
+  function rideCoaster(tx: number, ty: number): boolean {
+    const state = deps.getState();
+    const hud = deps.getHud();
+    const sound = deps.getSound();
+    const check = canRideCoasterTile(state, tx, ty);
+    if (!check.ok) {
+      hud.announceFailure(check.reason);
+      hud.showToast(check.reason, 4000);
+      sound.playAlert();
+      return false;
+    }
+    deps.onBeforeCoasterRide?.();
+    followCam.stop();
+    flight = null;
+    rotTween.cancel();
+    deps.closeAllPopovers();
+    closeBuildingInspect();
+    coasterRide = new CoasterCityRide(check.primaryX, check.primaryY);
+    coasterRide.step(state, 0);
+    document.body.classList.add('coaster-ride-active');
+    syncFollowCamUI();
+    deps.onCoasterRideChange?.(true);
+    const tel = coasterRide.getTelemetry();
+    hud.announce(`Riding ${tel?.coasterName ?? 'Roller Coaster'} — Space pause, V seat, R restart, Esc exit`);
+    sound.playClick();
+    return true;
+  }
+
+  function stopCoasterRide(silent = false): void {
+    if (!coasterRide) return;
+    coasterRide = null;
+    document.body.classList.remove('coaster-ride-active');
+    deps.onCoasterRideChange?.(false);
+    if (!silent) {
+      deps.getHud().announce('Exited roller coaster ride');
+      deps.getSound().playClick();
+    }
+  }
+
   /** City Hall's Ride: the camera follows a vehicle of this line. False, saying why, when nothing runs on it. */
   function rideLine(lineId: string): boolean {
+    stopCoasterRide(true);
     const state = deps.getState();
     const hud = deps.getHud();
     const sound = deps.getSound();
@@ -181,6 +226,7 @@ export function createCameraAndInspectController(deps: CameraAndInspectDeps) {
   }
 
   function toggleFollowCam(nearCoord?: Coord): void {
+    stopCoasterRide(true);
     flight = null;
     const hud = deps.getHud();
     const sound = deps.getSound();
@@ -226,12 +272,14 @@ export function createCameraAndInspectController(deps: CameraAndInspectDeps) {
 
   /** A Jump button: cut to a tile, ending any flight or follow that would carry the view away from it again. */
   function jumpCamera(x: number, y: number): void {
+    stopCoasterRide(true);
     flight = null;
     rotTween.cancel();
     cutToTile(followCam, deps.getCam(), x, y, syncFollowCamUI);
   }
 
   function flyTo(x: number, y: number, zoom: number, ms = 1400): void {
+    stopCoasterRide(true);
     // a flight and the follow camera would fight: the follow pulls the camera back once the flight ends
     releaseFollow(followCam, syncFollowCamUI);
     const cam = deps.getCam();
@@ -308,6 +356,8 @@ export function createCameraAndInspectController(deps: CameraAndInspectDeps) {
       }),
       canRouteQuery: canInspectRoutesOnTile(anchorTile),
       routeQueryOn: deps.getRouteQueryActive(),
+      canRideCoaster: anchorTile.structure === 'roller_coaster' && anchorTile.buildProgress >= 100,
+      watchPinned: deps.isWatchPinned?.(ax, ay) ?? false,
     };
   }
 
@@ -474,6 +524,9 @@ export function createCameraAndInspectController(deps: CameraAndInspectDeps) {
     syncFollowCamControls,
     syncFollowCamUI,
     rideLine,
+    rideCoaster,
+    stopCoasterRide,
+    getCoasterRide: () => coasterRide,
     toggleFollowCam,
     openBuildingInspect,
     closeBuildingInspect,

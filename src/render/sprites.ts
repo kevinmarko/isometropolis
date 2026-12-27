@@ -1842,14 +1842,14 @@ export function renderWorld(
 
       // Data Overlays & RCI Zone Pads
       if (!pmClean) {
-        // The traffic, tourism, defense, and (in 3D) land_value / network_gaps overlays live in 3D (overlays3d.ts);
+        // The traffic, tourism, defense, and (in 3D) land_value / network_gaps / resources overlays live in 3D (overlays3d.ts);
         // painting 2D diamonds here would float over skyscrapers and double-draw.
         const suppress2DOverlay =
           interaction.overlay === 'traffic' ||
           interaction.overlay === 'tourism' ||
           interaction.overlay === 'defense' ||
           (Boolean(interaction.draw3D) &&
-            (interaction.overlay === 'land_value' || interaction.overlay === 'network_gaps'));
+            (interaction.overlay === 'land_value' || interaction.overlay === 'network_gaps' || interaction.overlay === 'resources'));
         drawOverlayTint(
           ctx,
           state,

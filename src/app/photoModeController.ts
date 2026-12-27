@@ -1,12 +1,20 @@
 /**
- * Photo Mode state, DOM controls, orbit camera sync, and lazy-loaded postcard PNG exporter.
+ * Photo Mode state, tunable tilt-shift, cinematic flyover, DOM controls, orbit camera sync,
+ * and lazy-loaded postcard PNG exporter.
  */
 import { renderWorld } from '../render/sprites.ts';
+import type { UndergroundFilters } from '../render/undergroundRenderer.ts';
+import {
+  CinematicFlyover,
+  TILT_SHIFT_PRESETS,
+  tiltShiftGradientStops,
+  type TiltShiftPresetId,
+} from '../render3d/cinematicCamera.ts';
+import type { PerspectiveCameraPose } from '../render3d/coasterCityRide.ts';
 import type { Renderer3D } from '../render3d/renderer3d.ts';
-import { encodeMapSeedCode, extractMapSeedConfig } from '../sim/seedCodes.ts';
 import type { WorldState } from '../sim/engine.ts';
 import { getCachedHappiness } from '../sim/happiness.ts';
-import type { UndergroundFilters } from '../render/undergroundRenderer.ts';
+import { encodeMapSeedCode, extractMapSeedConfig } from '../sim/seedCodes.ts';
 import type { CameraState, Coord, Season, ToolId, ViewLayerMode } from '../types.ts';
 import { effectivePhotoViewYaw, formatPhotoSunTime } from '../ui/photoModeClock.ts';
 import type { PostcardMetadata } from '../ui/photoPostcard.ts';
@@ -46,6 +54,9 @@ export interface PhotoModeControllerDeps {
   getVehicleClock: () => number;
   getFrozenTimeSec: () => number | null;
   getOverlays: () => PhotoOverlayHandles;
+  getActiveRidePose: () => PerspectiveCameraPose | null;
+  stopCoasterRide: (silent?: boolean) => void;
+  prefersReducedMotion: () => boolean;
   closeTransientUi: () => void;
   syncFollowCamUI: () => void;
   announce: (msg: string) => void;
@@ -63,7 +74,12 @@ export interface PhotoModeController {
   toggle: (force?: boolean) => void;
   toggleBarHidden: () => void;
   syncControls: () => void;
-  stepFrame: (isPhotoMode: boolean, dt: number, manualPanning: boolean, swinging: boolean) => void;
+  stepFrame: (isPhotoMode: boolean, dt: number, manualPanning: boolean, swinging: boolean) => number;
+  startFlyover: () => boolean;
+  stopFlyover: () => void;
+  getFlyoverState: () => { active: boolean; index: number; total: number; label: string };
+  setTiltShift: (opts: { enabled?: boolean; focusPct?: number; bandPct?: number; blurPx?: number }) => void;
+  toggleTiltShift: () => void;
   exportPostcard: () => Promise<void>;
   bindControls: () => void;
 }
@@ -71,8 +87,14 @@ export interface PhotoModeController {
 export function createPhotoModeController(deps: PhotoModeControllerDeps): PhotoModeController {
   let photoMode = false;
   let photoTiltShift = false;
+  let photoTiltShiftFocus = 50;
+  let photoTiltShiftBand = 36;
+  let photoTiltShiftBlur = 4.5;
   let photoOrbitActive = false;
+  let photoOrbitSpeed = 1;
   let photoOrbitAngle = 0;
+  const cinematicFlyover = new CinematicFlyover();
+  let lastFlyoverLabel = '';
   let photoBarHidden = false;
   let photoPostcardStamp = true;
   let photoSeasonOverride: Season | null = null;
@@ -84,13 +106,38 @@ export function createPhotoModeController(deps: PhotoModeControllerDeps): PhotoM
     const state = deps.getState();
     const tsBtn = document.getElementById('btn-photo-tiltshift');
     const tsOverlay = document.getElementById('photo-tiltshift-overlay');
+    const tsControls = document.getElementById('photo-tiltshift-controls');
     if (tsBtn) tsBtn.setAttribute('aria-pressed', String(photoMode && photoTiltShift));
-    if (tsOverlay) tsOverlay.hidden = !(photoMode && photoTiltShift);
+    if (tsOverlay) {
+      tsOverlay.hidden = !(photoMode && photoTiltShift);
+      const stops = tiltShiftGradientStops(photoTiltShiftFocus, photoTiltShiftBand);
+      tsOverlay.style.setProperty('--ts-blur', `${photoTiltShiftBlur}px`);
+      tsOverlay.style.setProperty('--ts-top', `${Math.round(stops.topClear * 100)}%`);
+      tsOverlay.style.setProperty('--ts-bot', `${Math.round(stops.botClear * 100)}%`);
+    }
+    if (tsControls) tsControls.hidden = !(photoMode && photoTiltShift);
     const orbBtn = document.getElementById('btn-photo-orbit');
     if (orbBtn) {
       orbBtn.setAttribute('aria-pressed', String(photoMode && photoOrbitActive));
       orbBtn.textContent = photoMode && photoOrbitActive ? '⏸ Orbit' : '🔄 Orbit';
     }
+    const flyBtn = document.getElementById('btn-photo-flyover');
+    if (flyBtn) {
+      flyBtn.setAttribute('aria-pressed', String(photoMode && cinematicFlyover.isActive));
+      flyBtn.textContent = photoMode && cinematicFlyover.isActive ? '⏹ Flyover' : '🎬 Flyover';
+    }
+    const flyNav = document.getElementById('photo-flyover-nav');
+    if (flyNav) flyNav.hidden = !(photoMode && cinematicFlyover.isActive);
+    const flyLabel = document.getElementById('photo-flyover-label');
+    if (flyLabel && cinematicFlyover.isActive) {
+      flyLabel.textContent = `${cinematicFlyover.currentStopIndex + 1}/${cinematicFlyover.stopCount} · ${cinematicFlyover.currentLabel}`;
+    }
+    const orbSpeedSel = document.getElementById('photo-orbit-speed') as HTMLSelectElement | null;
+    if (orbSpeedSel && orbSpeedSel.value !== String(photoOrbitSpeed)) orbSpeedSel.value = String(photoOrbitSpeed);
+    const tsFocusEl = document.getElementById('photo-ts-focus') as HTMLInputElement | null;
+    if (tsFocusEl && tsFocusEl.value !== String(photoTiltShiftFocus)) tsFocusEl.value = String(photoTiltShiftFocus);
+    const tsBlurEl = document.getElementById('photo-ts-blur') as HTMLInputElement | null;
+    if (tsBlurEl && tsBlurEl.value !== String(photoTiltShiftBlur)) tsBlurEl.value = String(photoTiltShiftBlur);
     const yawResetBtn = document.getElementById('btn-photo-yaw-reset');
     if (yawResetBtn) {
       const hasYaw = photoMode && Math.abs(photoOrbitAngle) > 1e-3;
@@ -134,6 +181,7 @@ export function createPhotoModeController(deps: PhotoModeControllerDeps): PhotoM
     if (renderer3d) renderer3d.districtLabelsHidden = photoMode; // [feat-district-identity]
     document.body.classList.toggle('photo-mode', photoMode);
     if (photoMode) {
+      deps.stopCoasterRide(true);
       // An open top menu, floating popover, or command palette would otherwise sit over the clean shot and come back afterwards.
       deps.closeTransientUi();
     }
@@ -165,6 +213,7 @@ export function createPhotoModeController(deps: PhotoModeControllerDeps): PhotoM
       photoTiltShift = false;
       photoOrbitActive = false;
       photoOrbitAngle = 0;
+      cinematicFlyover.stop();
       photoBarHidden = false;
       photoFilter = 'none';
       if (overlays.dataOverlays) overlays.dataOverlays.group.visible = true;
@@ -196,9 +245,53 @@ export function createPhotoModeController(deps: PhotoModeControllerDeps): PhotoM
     deps.announce(photoBarHidden ? 'Photo controls hidden — press H to restore' : 'Photo controls shown');
   };
 
-  const stepFrame = (isPhotoMode: boolean, dt: number, manualPanning: boolean, swinging: boolean): void => {
-    if (isPhotoMode && photoOrbitActive && !manualPanning && !swinging) {
-      photoOrbitAngle = (photoOrbitAngle + dt * 0.14) % (Math.PI * 2);
+  const startFlyover = (): boolean => {
+    photoOrbitActive = false;
+    photoOrbitAngle = 0;
+    if (!photoMode) toggle(true);
+    const cam = deps.getCam();
+    const ok = cinematicFlyover.start(deps.getState(), { x: cam.x, y: cam.y, zoom: cam.zoom, rotation: cam.rotation });
+    lastFlyoverLabel = '';
+    syncControls();
+    return ok;
+  };
+
+  const stopFlyover = (): void => {
+    cinematicFlyover.stop();
+    syncControls();
+  };
+
+  const setTiltShift = (opts: { enabled?: boolean; focusPct?: number; bandPct?: number; blurPx?: number }): void => {
+    if (opts.enabled !== undefined) photoTiltShift = opts.enabled;
+    if (opts.focusPct !== undefined) photoTiltShiftFocus = opts.focusPct;
+    if (opts.bandPct !== undefined) photoTiltShiftBand = opts.bandPct;
+    if (opts.blurPx !== undefined) photoTiltShiftBlur = opts.blurPx;
+    syncControls();
+  };
+
+  const toggleTiltShift = (): void => {
+    if (!photoMode) toggle(true);
+    photoTiltShift = !photoTiltShift;
+    syncControls();
+  };
+
+  /** Advances flyover/orbit camera motion and returns the active photo-mode yaw offset for this frame. */
+  const stepFrame = (isPhotoMode: boolean, dt: number, manualPanning: boolean, swinging: boolean): number => {
+    let flyoverYaw = 0;
+    if (isPhotoMode && cinematicFlyover.isActive) {
+      if (manualPanning) {
+        cinematicFlyover.stop();
+        syncControls();
+      } else if (!swinging) {
+        const fRes = cinematicFlyover.step(dt, deps.getCam(), deps.prefersReducedMotion());
+        flyoverYaw = fRes.yaw;
+        if (fRes.label !== lastFlyoverLabel) {
+          lastFlyoverLabel = fRes.label;
+          syncControls();
+        }
+      }
+    } else if (isPhotoMode && photoOrbitActive && !manualPanning && !swinging) {
+      photoOrbitAngle = (photoOrbitAngle + dt * 0.14 * photoOrbitSpeed + Math.PI * 2) % (Math.PI * 2);
       const yawResetBtn = document.getElementById('btn-photo-yaw-reset');
       if (yawResetBtn) {
         const hasYaw = Math.abs(photoOrbitAngle) > 1e-3;
@@ -217,6 +310,7 @@ export function createPhotoModeController(deps: PhotoModeControllerDeps): PhotoM
         sunSlider.value = String(state.dayTime);
       }
     }
+    return isPhotoMode && cinematicFlyover.isActive ? flyoverYaw : effectivePhotoViewYaw(isPhotoMode, photoOrbitAngle);
   };
 
   const exportPostcard = async (): Promise<void> => {
@@ -278,12 +372,14 @@ export function createPhotoModeController(deps: PhotoModeControllerDeps): PhotoM
         if (overlays.smartFixMark3d) overlays.smartFixMark3d.group.visible = false;
         if (overlays.curvePreview3d) overlays.curvePreview3d.group.visible = false;
         renderer3d.districtLabelsHidden = true; // [feat-district-identity] postcards never carry the district names
+        const activeRidePose = deps.getActiveRidePose();
         renderer3d.render(state, cam, viewportW, viewportH, {
           timeSec: deps.getVehicleClock(),
           dayTimeOverride: photoDayTimeOverride,
           seasonOverride: photoMode ? photoSeasonOverride : null,
           focusDimTarget: 0,
-          viewYaw: effectivePhotoViewYaw(photoMode, photoOrbitAngle),
+          viewYaw: activeRidePose ? 0 : effectivePhotoViewYaw(photoMode, photoOrbitAngle),
+          perspectiveCam: activeRidePose,
         });
         renderer3d.districtLabelsHidden = photoMode; // [feat-district-identity]
         sctx.save();
@@ -332,7 +428,11 @@ export function createPhotoModeController(deps: PhotoModeControllerDeps): PhotoM
       sctx.restore();
       octx.drawImage(sceneCanvas, pad, pad, canvas.width, canvas.height);
       if (photoMode && photoTiltShift) {
-        compositeTiltShift(octx, sceneCanvas, pad, pad, canvas.width, canvas.height, dpr);
+        compositeTiltShift(octx, sceneCanvas, pad, pad, canvas.width, canvas.height, dpr, {
+          focusPct: photoTiltShiftFocus,
+          bandPct: photoTiltShiftBand,
+          blurPx: photoTiltShiftBlur,
+        });
       }
       const chosen = state.getChosenCiv();
       const meta: PostcardMetadata = {
@@ -380,12 +480,66 @@ export function createPhotoModeController(deps: PhotoModeControllerDeps): PhotoM
     });
     document.getElementById('btn-photo-orbit')?.addEventListener('click', () => {
       photoOrbitActive = !photoOrbitActive;
+      if (photoOrbitActive) cinematicFlyover.stop();
       syncControls();
       deps.playClick();
+    });
+    document.getElementById('photo-orbit-speed')?.addEventListener('change', (e) => {
+      const val = Number((e.target as HTMLSelectElement).value);
+      if (Number.isFinite(val) && val !== 0) photoOrbitSpeed = val;
+      syncControls();
+      deps.playClick();
+    });
+    document.getElementById('btn-photo-flyover')?.addEventListener('click', () => {
+      if (cinematicFlyover.isActive) {
+        cinematicFlyover.stop();
+        deps.announce('Stopped cinematic flyover');
+      } else {
+        startFlyover();
+        deps.announce(`Cinematic flyover started (${cinematicFlyover.stopCount} stops)`);
+      }
+      syncControls();
+      deps.playClick();
+    });
+    document.getElementById('btn-flyover-prev')?.addEventListener('click', () => {
+      cinematicFlyover.prevStop(deps.getCam());
+      syncControls();
+      deps.playClick();
+    });
+    document.getElementById('btn-flyover-next')?.addEventListener('click', () => {
+      cinematicFlyover.nextStop(deps.getCam());
+      syncControls();
+      deps.playClick();
+    });
+    document.getElementById('photo-ts-preset')?.addEventListener('change', (e) => {
+      const presetId = (e.target as HTMLSelectElement).value as TiltShiftPresetId;
+      const preset = TILT_SHIFT_PRESETS[presetId];
+      if (preset) {
+        photoTiltShiftFocus = preset.focusPct;
+        photoTiltShiftBand = preset.bandPct;
+        photoTiltShiftBlur = preset.blurPx;
+        syncControls();
+        deps.playClick();
+      }
+    });
+    document.getElementById('photo-ts-focus')?.addEventListener('input', (e) => {
+      const val = Number((e.target as HTMLInputElement).value);
+      if (Number.isFinite(val)) {
+        photoTiltShiftFocus = Math.max(15, Math.min(85, val));
+        syncControls();
+      }
+    });
+    document.getElementById('photo-ts-blur')?.addEventListener('input', (e) => {
+      const val = Number((e.target as HTMLInputElement).value);
+      if (Number.isFinite(val)) {
+        photoTiltShiftBlur = Math.max(2, Math.min(8, val));
+        syncControls();
+      }
     });
     document.getElementById('btn-photo-yaw-reset')?.addEventListener('click', () => {
       photoOrbitActive = false;
       photoOrbitAngle = 0;
+      cinematicFlyover.stop();
       syncControls();
       deps.playClick();
     });
@@ -414,7 +568,7 @@ export function createPhotoModeController(deps: PhotoModeControllerDeps): PhotoM
       if (sunLabel) sunLabel.textContent = formatPhotoSunTime(photoDayTimeOverride);
     });
     document.getElementById('photo-filter-select')?.addEventListener('change', (e) => {
-      const val = (e.currentTarget as HTMLSelectElement).value as PhotoFilterPreset;
+      const val = (e.target as HTMLSelectElement).value as PhotoFilterPreset;
       photoFilter = val in PHOTO_FILTER_CSS ? val : 'none';
       syncControls();
       deps.playClick();
@@ -446,6 +600,16 @@ export function createPhotoModeController(deps: PhotoModeControllerDeps): PhotoM
     toggleBarHidden,
     syncControls,
     stepFrame,
+    startFlyover,
+    stopFlyover,
+    getFlyoverState: () => ({
+      active: cinematicFlyover.isActive,
+      index: cinematicFlyover.currentStopIndex,
+      total: cinematicFlyover.stopCount,
+      label: cinematicFlyover.currentLabel,
+    }),
+    setTiltShift,
+    toggleTiltShift,
     exportPostcard,
     bindControls,
   };

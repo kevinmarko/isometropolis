@@ -142,6 +142,10 @@ import {
   type UtilityLayer,
 } from './render/utilityOverlay.ts';
 import { DataOverlays3D, type DataOverlayFlags } from './render3d/overlays3d.ts';
+import { findRideableCoaster } from './render3d/coasterCityRide.ts';
+import type { HeatmapLensId } from './sim/heatmapMetrics.ts';
+import { HeatmapLensBar } from './ui/heatmapLensBar.ts';
+import { WatchCardsHud } from './ui/watchCardsHud.ts';
 import { diagnoseTraffic } from './sim/trafficDiagnosis.ts';
 import { type TrafficLens, isAllTraffic, phaseOfDayTime } from './sim/trafficLens.ts';
 import { SmartFixMark3D } from './render3d/smartFixMark3d.ts';
@@ -369,6 +373,13 @@ const camCtrl = createCameraAndInspectController({
   getSound: () => sound,
   closeAllPopovers: (except) => closeAllPopovers(except),
   prefersReducedMotion: () => prefersReducedMotion(),
+  isWatchPinned: (x, y) => watchCardsHud.isPinned(x, y),
+  onBeforeCoasterRide: () => {
+    if (viewLayer !== 'surface') toggleUndergroundMode('surface');
+    if (photoModeCtrl.isActive()) photoModeCtrl.toggle(false);
+    photoModeCtrl.stopFlyover();
+  },
+  onCoasterRideChange: () => syncCoasterRideUI(),
 });
 
 const rotTween = camCtrl.rotTween;
@@ -383,6 +394,9 @@ const resetCameraNorth = camCtrl.resetCameraNorth;
 const syncFollowCamControls = camCtrl.syncFollowCamControls;
 const syncFollowCamUI = camCtrl.syncFollowCamUI;
 const rideLine = camCtrl.rideLine;
+const rideCoaster = camCtrl.rideCoaster;
+const stopCoasterRide = camCtrl.stopCoasterRide;
+const getCoasterRide = camCtrl.getCoasterRide;
 const toggleFollowCam = camCtrl.toggleFollowCam;
 const openBuildingInspect = camCtrl.openBuildingInspect;
 const closeBuildingInspect = camCtrl.closeBuildingInspect;
@@ -553,6 +567,9 @@ const photoModeCtrl = createPhotoModeController({
   getActiveTool: () => activeTool,
   getVehicleClock: () => vehicleClock(),
   getFrozenTimeSec: () => frozenTimeSec,
+  getActiveRidePose: () => getCoasterRide()?.getCameraPose() ?? null,
+  stopCoasterRide: (silent) => stopCoasterRide(silent),
+  prefersReducedMotion: () => prefersReducedMotion(),
   getOverlays: () => ({
     dataOverlays,
     transitOverlay,
@@ -1064,10 +1081,39 @@ function syncSubwayCurveView(): void {
   }
 }
 
+function syncCoasterRideUI(): void {
+  const ride = getCoasterRide();
+  const hudEl = document.getElementById('coaster-ride-hud');
+  const cockpitEl = document.getElementById('coaster-ride-cockpit');
+  if (!ride) {
+    if (hudEl) hudEl.hidden = true;
+    if (cockpitEl) cockpitEl.hidden = true;
+    return;
+  }
+  if (hudEl) hudEl.hidden = false;
+  if (cockpitEl) cockpitEl.hidden = ride.seatMode !== 'front';
+  const tel = ride.getTelemetry();
+  if (!tel) return;
+  const nameEl = document.getElementById('cr-name');
+  if (nameEl) nameEl.textContent = `🎢 ${tel.coasterName}`;
+  const statsEl = document.getElementById('cr-stats');
+  if (statsEl) statsEl.textContent = `${tel.mph} MPH · ${tel.gForce.toFixed(1)} G · ${tel.heightFt} ft`;
+  const loopEl = document.getElementById('cr-loop-badge');
+  if (loopEl) loopEl.hidden = !tel.isLoop;
+  const seatBtn = document.getElementById('btn-coaster-seat');
+  if (seatBtn) seatBtn.textContent = tel.seatMode === 'front' ? '👁 Front Seat' : '🎥 Chase Cam';
+  const speedBtn = document.getElementById('btn-coaster-speed');
+  if (speedBtn) speedBtn.textContent = `${tel.speedMult}×`;
+  const pauseBtn = document.getElementById('btn-coaster-pause');
+  if (pauseBtn) pauseBtn.textContent = tel.paused ? '▶ Play' : '⏸ Pause';
+}
+
 function toggleUndergroundMode(force?: ViewLayerMode): void {
   undergroundAutoForSubwayCurve = false;
   viewLayer = force ?? (viewLayer === 'surface' ? 'underground' : 'surface');
+  document.body.classList.toggle('underground-active', viewLayer === 'underground');
   if (viewLayer === 'underground') {
+    stopCoasterRide(true);
     closeAllPopovers();
     if (curvePreview3d) curvePreview3d.group.visible = false;
   }
@@ -1221,10 +1267,14 @@ function selectOverlay(mode: OverlayMode): void {
     return;
   }
   if (mode === 'none') {
-    ux.setOverlays({ traffic: false, landValue: false, pollution: false, transit: false });
+    ux.setOverlays({ traffic: false, landValue: false, pollution: false, transit: false, rent: false, coverageGaps: false, resources: false });
+    heatmapLensBar?.setLens('none');
   }
   overlay = mode;
   hud.syncOverlaySelection(mode);
+  if (mode === 'resources') heatmapLensBar?.setLens('resources');
+  else if (mode === 'land_value') heatmapLensBar?.setLens(landValueSubMode === 'pollution' ? 'pollution' : 'landValue');
+  else if (mode === 'none') heatmapLensBar?.setLens('none');
   ux.setTrafficShown(mode === 'traffic'); // the trip-purpose chips belong to the Traffic view
   if (mode === 'utilities') hud.announce(`Utilities overlay: ${UTILITY_LAYER_LABEL[getUtilityLayer()]}`);
   if (mode === 'services') hud.announce(`Services overlay: ${SERVICE_KIND_LABEL[getServiceOverlayKind()]}`);
@@ -2199,6 +2249,31 @@ document.getElementById('btn-draft-save')?.addEventListener('click', () => {
 });
 
 photoModeCtrl.bindControls();
+document.getElementById('btn-coaster-seat')?.addEventListener('click', () => {
+  getCoasterRide()?.toggleSeatMode();
+  syncCoasterRideUI();
+  sound.playClick();
+});
+document.getElementById('btn-coaster-speed')?.addEventListener('click', () => {
+  getCoasterRide()?.cycleSpeed();
+  syncCoasterRideUI();
+  sound.playClick();
+});
+document.getElementById('btn-coaster-pause')?.addEventListener('click', () => {
+  const r = getCoasterRide();
+  if (r) {
+    r.paused = !r.paused;
+    syncCoasterRideUI();
+    sound.playClick();
+  }
+});
+document.getElementById('btn-coaster-restart')?.addEventListener('click', () => {
+  getCoasterRide()?.restart();
+  syncCoasterRideUI();
+  sound.playClick();
+});
+document.getElementById('btn-coaster-postcard')?.addEventListener('click', () => void photoModeCtrl.exportPostcard());
+document.getElementById('btn-coaster-exit')?.addEventListener('click', () => stopCoasterRide());
 document.getElementById('btn-trophy-room')?.addEventListener('click', () => {
   closeAllPopovers();
   modals.openCityHall();
@@ -2854,6 +2929,25 @@ document.getElementById('tile-inspector')!.addEventListener('click', (e) => {
       selectTool('paint_district');
       hud.syncDistrictBrush(state);
       hud.announce('District brush ready: paint to extend it, or edit its settings.');
+      sound.playClick();
+    }
+    return;
+  }
+  if (action === 'ride-coaster') {
+    const wrap = btn.closest<HTMLElement>('[data-tile-x]');
+    const tx = wrap ? Number(wrap.dataset.tileX) : selectedTile?.x;
+    const ty = wrap ? Number(wrap.dataset.tileY) : selectedTile?.y;
+    if (tx !== undefined && ty !== undefined && Number.isFinite(tx) && Number.isFinite(ty)) {
+      rideCoaster(tx, ty);
+    }
+    return;
+  }
+  if (action === 'watch-pin') {
+    const wx = Number(btn.dataset.watchX ?? selectedTile?.x);
+    const wy = Number(btn.dataset.watchY ?? selectedTile?.y);
+    if (Number.isFinite(wx) && Number.isFinite(wy)) {
+      watchCardsHud.togglePin(wx, wy);
+      syncBuildingInspectCard();
       sound.playClick();
     }
     return;
@@ -4168,6 +4262,31 @@ window.addEventListener('keydown', (e) => {
     toggleDraftPlanMode();
     return;
   }
+  if (e.key === 'Escape' && getCoasterRide()) {
+    stopCoasterRide();
+    return;
+  }
+  if (!focusOnControl && getCoasterRide() && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    const ride = getCoasterRide()!;
+    if (e.code === 'Space') {
+      e.preventDefault();
+      ride.paused = !ride.paused;
+      syncCoasterRideUI();
+      return;
+    }
+    if (keyUpper === 'V') {
+      e.preventDefault();
+      ride.toggleSeatMode();
+      syncCoasterRideUI();
+      return;
+    }
+    if (keyUpper === 'R') {
+      e.preventDefault();
+      ride.restart();
+      syncCoasterRideUI();
+      return;
+    }
+  }
   if (e.key === 'Escape' && lineBuilder.isActive() && !photoModeCtrl.isActive()) {
     closeLineBuilder();
     hud.announce('Closed Line Builder.');
@@ -4411,11 +4530,47 @@ const ux = new UxHud({
   },
   onLotDesign: (action, x, y) => hud.onLotDesign?.(action, x, y),
   onCardAction: (action, x, y) => {
+    if (action === 'ride-coaster') return void rideCoaster(x, y);
+    if (action === 'watch-pin') { watchCardsHud.togglePin(x, y); syncBuildingInspectCard(); sound.playClick(); return; }
     // press the Inspector's own button, so the card and the Inspector do exactly the same thing
     selectedTile = cardActionTile(state.tiles, selectedTile, { x, y });
     refreshInspector();
     pressInspectorAction(action, document, (m) => hud.announce(m));
   },
+});
+
+const watchCardsHud = new WatchCardsHud({
+  getState: () => state,
+  onJump: (x, y) => {
+    flyTo(x, y, Math.max(cam.zoom, 1.8), 650);
+    selectedTile = { x, y };
+    refreshInspector();
+    sound.playClick();
+  },
+  announce: (msg) => hud.announce(msg),
+});
+watchCardsHud.bindWorld(state.worldSeed);
+
+let activeHeatmapLens: HeatmapLensId = 'none';
+const applyHeatmapLens = (lens: HeatmapLensId): void => {
+  activeHeatmapLens = lens;
+  ux.setOverlays({
+    landValue: lens === 'landValue',
+    pollution: lens === 'pollution',
+    rent: lens === 'rent',
+    coverageGaps: lens === 'coverageGaps',
+    resources: lens === 'resources',
+  });
+  heatmapLensBar.setLens(lens);
+  if (lens === 'none' && (overlay === 'resources' || overlay === 'land_value')) {
+    overlay = 'none';
+    hud.syncOverlaySelection('none');
+  }
+  sound.playClick();
+};
+
+const heatmapLensBar = new HeatmapLensBar({
+  onSelect: (lens) => applyHeatmapLens(lens),
 });
 
 hud.onLotDesign = (action, x, y) => {
@@ -4636,6 +4791,28 @@ registerDefaultProviders(appCommandRegistry, {
     },
     undo: () => performUndo(),
     redo: () => performRedo(),
+    rideCoaster: () => {
+      const sel = selectedTile;
+      if (sel && state.tiles[sel.y]?.[sel.x]?.structure === 'roller_coaster') {
+        rideCoaster(sel.x, sel.y);
+        return;
+      }
+      const found = findRideableCoaster(state, state.chosenCivId);
+      if (found) rideCoaster(found.x, found.y);
+      else hud.announceFailure('Build a finished roller coaster first to ride it.');
+    },
+    startFlyover: () => {
+      photoModeCtrl.startFlyover();
+    },
+    toggleTiltShift: () => {
+      photoModeCtrl.toggleTiltShift();
+    },
+    setHeatmapLens: (lens) => applyHeatmapLens(lens),
+    pinSelectedWatch: () => {
+      if (selectedTile) watchCardsHud.pin(selectedTile.x, selectedTile.y);
+      else hud.announceFailure('Select a tile, intersection, mine or station first.');
+    },
+    clearWatchCards: () => watchCardsHud.clear(),
   },
 });
 
@@ -4963,8 +5140,19 @@ function tick(now: number): void {
   if (canvas3d) canvas3d.hidden = !draw3D;
   const nowPerf = performance.now();
   const swinging = draw3D && rotTween.active(nowPerf);
-  photoModeCtrl.stepFrame(isPhotoMode, dt, manualPanning, swinging);
-  const viewYaw = (swinging ? rotTween.yawAt(nowPerf) : 0) + photoModeCtrl.getEffectiveViewYaw(isPhotoMode);
+  const photoYaw = photoModeCtrl.stepFrame(isPhotoMode, dt, manualPanning, swinging);
+  const activeRide = getCoasterRide();
+  let coasterRidePose = null;
+  if (activeRide) {
+    if (!activeRide.step(state, frozenTimeSec !== null ? 0 : (simSpeed === 0 ? dt : rideDt))) {
+      stopCoasterRide(true);
+      hud.announce('The coaster you were riding was removed, so the ride ended.');
+    } else {
+      coasterRidePose = activeRide.getCameraPose();
+      syncCoasterRideUI();
+    }
+  }
+  const viewYaw = coasterRidePose ? 0 : (swinging ? rotTween.yawAt(nowPerf) : 0) + photoYaw;
   const viewOffset = swinging ? rotTween.offsetAtInto(nowPerf, viewOffsetScratch) : undefined;
   if (draw3D) rotTween.markDrawn(nowPerf); // picking between now and the next frame uses this frame's camera
   hud.syncCompassYaw(getCameraRotation(cam), viewYaw);
@@ -4994,6 +5182,9 @@ function tick(now: number): void {
       dataOverlayFlags.traffic = ux.flags.traffic || overlay === 'traffic';
       dataOverlayFlags.landValue = ux.flags.landValue || (overlay === 'land_value' && landValueSubMode === 'landValue');
       dataOverlayFlags.pollution = ux.flags.pollution || (overlay === 'land_value' && landValueSubMode === 'pollution');
+      dataOverlayFlags.rent = Boolean(ux.flags.rent);
+      dataOverlayFlags.coverageGaps = Boolean(ux.flags.coverageGaps);
+      dataOverlayFlags.resources = Boolean(ux.flags.resources) || overlay === 'resources';
       dataOverlayFlags.network_gaps = overlay === 'network_gaps';
       dataOverlayFlags.tourism = overlay === 'tourism';
       // All-traffic (the default) needs no phase lookup or per-frame object: null means "all".
@@ -5084,12 +5275,15 @@ function tick(now: number): void {
       (dataOverlayFlags.traffic ||
         dataOverlayFlags.landValue ||
         dataOverlayFlags.pollution ||
+        dataOverlayFlags.rent ||
+        dataOverlayFlags.coverageGaps ||
+        dataOverlayFlags.resources ||
         dataOverlayFlags.network_gaps ||
         dataOverlayFlags.tourism ||
         Boolean(ux.flags.transit) ||
         overlay === 'defense');
-    const focusDimTarget = isPhotoMode ? 0 : overlayFocusActive ? 0.72 : smartFixMark3d?.active ? 0.58 : 0;
-    r3.districtLabelsHidden = isPhotoMode; // [feat-district-identity]
+    const focusDimTarget = isPhotoMode || coasterRidePose ? 0 : overlayFocusActive ? 0.72 : smartFixMark3d?.active ? 0.58 : 0;
+    r3.districtLabelsHidden = isPhotoMode || Boolean(coasterRidePose); // [feat-district-identity]
     r3.render(state, cam, viewportW, viewportH, {
       timeSec: frozenTimeSec ?? visualTimeSec,
       dayTimeOverride: photoModeCtrl.getDayTimeOverride() ?? tourDayOverride,
@@ -5101,6 +5295,7 @@ function tick(now: number): void {
       interactiveCamera: manualPanning || swinging || nowPerf - lastWheelAt < ZOOM_INTERACTIVE_MS,
       focusDimTarget,
       paused: simSpeed === 0 || isPhotoMode,
+      perspectiveCam: coasterRidePose,
     });
     const bh2 = camCtrl.getBuildingHighlight();
     if (!isPhotoMode && bh2?.visible && ux.cardVisible) {
@@ -5121,8 +5316,9 @@ function tick(now: number): void {
   }
   ux.syncTime(photoModeCtrl.getDayTimeOverride() ?? tourDayOverride ?? state.dayTime);
   ux.syncTraffic(Date.now());
-  if (swinging) {
-    // the 2D overlay layer is drawn for the final heading; hide it while the 3D view swings there
+  if (!isPhotoMode && !coasterRidePose) watchCardsHud.refresh(Date.now());
+  if (swinging || coasterRidePose) {
+    // the 2D overlay layer is drawn for the final ortho heading; hide it while swinging or in perspective coaster ride
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -5291,8 +5487,33 @@ installDebugBridge({
   clearActiveSlot: () => saveStorage.clearActiveSlot(),
   setCurrentMap: (map) => saveStorage.setCurrentMap(map),
   resetUiForNewWorld,
+  onShowcaseLoaded: () => {
+    watchCardsHud.resetForNewWorld(state.worldSeed);
+    applyHeatmapLens('none');
+  },
   syncHudPlannerToggles,
   resetInspector: () => hud.updateInspector(null, state, routeQueryActive),
+  rideCoaster: (x, y) => rideCoaster(x, y),
+  exitCoasterRide: () => stopCoasterRide(),
+  getCoasterRideState: () => getCoasterRide()?.getTelemetry() ?? null,
+  setCoasterRideSeat: (mode) => {
+    const r = getCoasterRide();
+    if (r) {
+      r.seatMode = mode;
+      syncCoasterRideUI();
+    }
+    return r?.getTelemetry() ?? null;
+  },
+  startFlyover: () => photoModeCtrl.startFlyover(),
+  stopFlyover: () => photoModeCtrl.stopFlyover(),
+  getFlyoverState: () => photoModeCtrl.getFlyoverState(),
+  setTiltShift: (opts) => photoModeCtrl.setTiltShift(opts),
+  setHeatmapLens: (lens) => applyHeatmapLens(lens),
+  getHeatmapLens: () => activeHeatmapLens,
+  pinWatchCard: (x, y) => watchCardsHud.pin(x, y),
+  unpinWatchCard: (id) => watchCardsHud.unpin(id),
+  clearWatchCards: () => watchCardsHud.clear(),
+  getWatchCards: () => watchCardsHud.getPins(),
 });
 
 startRenderLoop();

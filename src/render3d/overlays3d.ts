@@ -16,23 +16,35 @@
  * and the colour ramps below.
  */
 import * as THREE from 'three';
-import { MAP_SIZE, Tile, type TileTourismMetric } from '../types.ts';
+import { MAP_SIZE, Tile, type TileTourismMetric, type WorldContext } from '../types.ts';
 import { GEO_BLOCKS, GEO_BLOCK_SHIFT, type TerrainMeshCache } from '../render/terrainMesh.ts';
 import { getMultiTileSize, isMultiTilePrimary } from '../sim/constants.ts';
-import { ROAD_LIFT, isWaterTile } from './coords3d.ts';
+import { ROAD_LIFT, WATER_Y, isWaterTile } from './coords3d.ts';
 import { BUSY_TRAFFIC_LOAD, CONGESTED_TRAFFIC_LOAD } from '../sim/trafficThresholds.ts';
 import { type LensData, type PreparedLens, isAllTraffic, lensLoadFast, prepareLens } from '../sim/trafficLens.ts';
 import { findNetworkGaps, type NetworkGaps } from '../sim/networkDiagnostics.ts';
+import {
+  buildRentContext,
+  coverageGapColor,
+  rentColor,
+  tileCoverageGapScore,
+  tileRentScore,
+  tileResourceTint,
+  type RentContext,
+} from '../sim/heatmapMetrics.ts';
 import { OVERLAY_ROAD_STRUCTURES, OverlayTileIndex, findNetworkGapsIndexed, type OverlayDirtySource } from './overlayTileIndex.ts';
 import { overpassLift } from './roads/overpassGeometry.ts';
 import { getCloverleafPaths, getRoadDeckHeightAt, type Vec3 } from './roads/splines.ts';
 import { liveTileKey, surfaceKey, terrainSurfaceHeightAt, tileFlags, tileHeightSampler } from './terrainField.ts';
 
-export type DataOverlayId = 'traffic' | 'landValue' | 'pollution' | 'tourism';
-export type TintOverlayId = 'landValue' | 'pollution' | 'tourism';
+export type DataOverlayId = 'traffic' | 'landValue' | 'pollution' | 'tourism' | 'rent' | 'coverageGaps' | 'resources';
+export type TintOverlayId = 'landValue' | 'pollution' | 'tourism' | 'rent' | 'coverageGaps' | 'resources';
 /** `transit` (AD9) is drawn by transitOverlay3d.ts, not by DataOverlays3D. */
 export type DataOverlayFlags = Record<'traffic' | 'landValue' | 'pollution', boolean> & {
   tourism?: boolean;
+  rent?: boolean;
+  coverageGaps?: boolean;
+  resources?: boolean;
   transit?: boolean;
   network_gaps?: boolean;
 };
@@ -668,9 +680,14 @@ export function tintValue(
   kind: TintOverlayId,
   tourismMetrics?: ReadonlyMap<number, TileTourismMetric> | null,
   tourismPeak = 100,
-  tileIndex?: number
+  tileIndex?: number,
+  rentCtx?: RentContext | null,
+  worldCtx?: WorldContext | null
 ): number {
   if (!t) return NaN;
+  if (kind === 'rent') return tileRentScore(t, rentCtx ?? null);
+  if (kind === 'coverageGaps') return tileCoverageGapScore(t, worldCtx ?? null);
+  if (kind === 'resources') return tileResourceTint(t) ? 1 : NaN;
   if (kind === 'tourism') {
     let m: TileTourismMetric | undefined;
     if (tourismMetrics && tourismMetrics.size > 0) {
@@ -779,9 +796,10 @@ export function buildTintGeometry(
   kind: TintOverlayId,
   win?: TileWindow,
   cache: TileHeightCache = tintHeightCache,
-  tourismMetrics?: ReadonlyMap<number, TileTourismMetric> | null
+  tourismMetrics?: ReadonlyMap<number, TileTourismMetric> | null,
+  worldCtx?: WorldContext | null
 ): OverlayGeometryData {
-  const job = tintGeometryJob(tiles, mesh, kind, win, cache, tourismMetrics);
+  const job = tintGeometryJob(tiles, mesh, kind, win, cache, tourismMetrics, worldCtx);
   let r = job.next();
   while (!r.done) r = job.next();
   return r.value;
@@ -794,7 +812,8 @@ export function* tintGeometryJob(
   kind: TintOverlayId,
   win?: TileWindow,
   cache: TileHeightCache = tintHeightCache,
-  tourismMetrics?: ReadonlyMap<number, TileTourismMetric> | null
+  tourismMetrics?: ReadonlyMap<number, TileTourismMetric> | null,
+  worldCtx?: WorldContext | null
 ): Generator<void, OverlayGeometryData, void> {
   const b = new Builder();
   const N = MAP_SIZE;
@@ -803,6 +822,37 @@ export function* tintGeometryJob(
   const wy0 = Math.max(0, win?.y0 ?? 0);
   const wy1 = Math.min(N - 1, win?.y1 ?? N - 1);
   if (wx0 > wx1 || wy0 > wy1) return b.finish(); // window entirely off the map (view panned past an edge)
+  if (kind === 'resources') {
+    // Discrete per-tile tints so distinct deposits (e.g. coal next to stone) stay sharp, including water fish shoals.
+    const inset = 0.04;
+    for (let ty = wy0; ty <= wy1; ty++) {
+      const row = tiles[ty];
+      if (!row) continue;
+      for (let tx = wx0; tx <= wx1; tx++) {
+        const t = row[tx];
+        const res = tileResourceTint(t);
+        if (!t || !res) continue;
+        const onWater = isWaterTile(t) || t.elevation <= 0;
+        const x0 = tx + inset;
+        const x1 = tx + 1 - inset;
+        const z0 = ty + inset;
+        const z1 = ty + 1 - inset;
+        const rgbLin: RGB = [Math.pow(res.rgb[0], 2.2), Math.pow(res.rgb[1], 2.2), Math.pow(res.rgb[2], 2.2)];
+        const hAt = onWater
+          ? () => WATER_Y + TERRAIN_LIFT + 0.015
+          : (x: number, z: number) => terrainSurfaceHeightAt(mesh, tiles, x, z) + TERRAIN_LIFT + 0.012;
+        const i0 = b.vert(x0, hAt(x0, z0), z0, rgbLin, res.alpha);
+        const i1 = b.vert(x1, hAt(x1, z0), z0, rgbLin, res.alpha);
+        const i2 = b.vert(x1, hAt(x1, z1), z1, rgbLin, res.alpha);
+        const i3 = b.vert(x0, hAt(x0, z1), z1, rgbLin, res.alpha);
+        b.idx.push(i0, i3, i2, i0, i2, i1);
+        b.tiles++;
+      }
+      yield;
+    }
+    return b.finish();
+  }
+  const rentCtx = kind === 'rent' && worldCtx && Array.isArray(worldCtx.civs) ? buildRentContext(worldCtx) : null;
   if (kind === 'tourism' && (!tourismMetrics || tourismMetrics.size === 0)) return b.finish();
   let tourismPeak = 12;
   if (kind === 'tourism' && tourismMetrics) {
@@ -824,7 +874,7 @@ export function* tintGeometryJob(
       const gx = rx0 + x;
       const gy = ry0 + y;
       const t = tiles[gy]?.[gx];
-      vals[y * rw + x] = tintValue(t, kind, tourismMetrics, tourismPeak, gy * N + gx);
+      vals[y * rw + x] = tintValue(t, kind, tourismMetrics, tourismPeak, gy * N + gx, rentCtx, worldCtx);
       flags[y * rw + x] = tileFlags(mesh, t);
     }
   }
@@ -889,7 +939,16 @@ export function* tintGeometryJob(
     const ly = y - ry0;
     return lx < 0 || ly < 0 || lx >= rw || ly >= rh ? 0 : flags[ly * rw + lx];
   };
-  const ramp3 = kind === 'landValue' ? landValueColor : kind === 'tourism' ? tourismFootfallColor : pollutionColor;
+  const ramp3 =
+    kind === 'landValue'
+      ? landValueColor
+      : kind === 'tourism'
+        ? tourismFootfallColor
+        : kind === 'rent'
+          ? rentColor
+          : kind === 'coverageGaps'
+            ? coverageGapColor
+            : pollutionColor;
   const cornerVal = (cx: number, cy: number, fallback: number): number => {
     let s = 0;
     let n = 0;
@@ -908,6 +967,12 @@ export function* tintGeometryJob(
     if (kind === 'pollution') {
       return v < 0.03 ? 0 : 0.24 + 0.48 * Math.min(1, v * 1.4);
     }
+    if (kind === 'coverageGaps') {
+      return v < 0.1 ? 0 : 0.22 + 0.56 * Math.min(1, v * 1.15);
+    }
+    if (kind === 'rent') {
+      return 0.22 + 0.48 * Math.min(1, Math.max(0, v) * 1.15);
+    }
     if (kind === 'tourism') {
       return v >= 0.25
         ? TINT_ALPHA * (1.28 + 0.34 * Math.min(1, (v - 0.25) / 0.75))
@@ -917,7 +982,7 @@ export function* tintGeometryJob(
     const distFromNeutral = Math.abs(v - 0.4);
     return TINT_ALPHA * (0.28 + 0.72 * Math.min(1, distFromNeutral / 0.22));
   };
-  const useLinearTint = kind === 'landValue' || kind === 'pollution';
+  const useLinearTint = kind === 'landValue' || kind === 'pollution' || kind === 'rent' || kind === 'coverageGaps';
   const toTintRgb = (rgb: RGB): RGB =>
     useLinearTint ? [Math.pow(rgb[0], 2.2), Math.pow(rgb[1], 2.2), Math.pow(rgb[2], 2.2)] : rgb;
   const H = cache.heightsArray;
@@ -935,6 +1000,7 @@ export function* tintGeometryJob(
       const c2 = cornerVal(tx + 1, ty + 1, v0);
       const c3 = cornerVal(tx, ty + 1, v0);
       if ((kind === 'pollution' || kind === 'tourism') && Math.max(c0, c1, c2, c3) < 0.03) continue;
+      if (kind === 'coverageGaps' && Math.max(c0, c1, c2, c3) < 0.12) continue;
       let key = 0;
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) key = (key << 2) | flagAt(tx + dx, ty + dy);
       const o = cache.lookup(mesh, tiles, tx, ty, surfaceKey(key, (flagAt(tx, ty) & 1) === 1, tiles, tx, ty));
@@ -1028,7 +1094,7 @@ interface Layer {
 
 /** Tint layers build time-sliced; the others (traffic, gaps) rebuild synchronously. */
 function isTintLayer(id: OverlayLayerId): boolean {
-  return id === 'landValue' || id === 'pollution' || id === 'tourism';
+  return id === 'landValue' || id === 'pollution' || id === 'tourism' || id === 'rent' || id === 'coverageGaps' || id === 'resources';
 }
 
 interface TourismSourceLike {
@@ -1195,7 +1261,7 @@ export class DataOverlays3D {
 
   constructor(scene: THREE.Scene) {
     this.group.name = 'data-overlays-3d';
-    for (const id of ['landValue', 'pollution', 'tourism', 'traffic', 'network_gaps'] as OverlayLayerId[]) {
+    for (const id of ['landValue', 'pollution', 'tourism', 'rent', 'coverageGaps', 'resources', 'traffic', 'network_gaps'] as OverlayLayerId[]) {
       const mat = makeMaterial();
       const mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat);
       mesh.name = `overlay-${id}`;
@@ -1294,6 +1360,10 @@ export class DataOverlays3D {
         if (tint) {
           const tourismMetrics =
             layer.id === 'tourism' ? resolveTourismMetrics(source, this.explicitTourismMetrics) : null;
+          const worldCtx =
+            (layer.id === 'rent' || layer.id === 'coverageGaps') && source && Array.isArray((source as unknown as WorldContext).civs)
+              ? (source as unknown as WorldContext)
+              : null;
           layer.job = tintGeometryJob(
             tiles,
             mesh,
@@ -1305,7 +1375,8 @@ export class DataOverlays3D {
               y1: Math.ceil(centreZ + TINT_RADIUS),
             },
             tintHeightCache,
-            tourismMetrics
+            tourismMetrics,
+            worldCtx
           );
         } else {
           const t0 = performance.now();

@@ -17,6 +17,9 @@ import type { WhyPanelController } from '../ui/whyPanel.ts';
 import type { WhyMetricId } from '../sim/causality/index.ts';
 import type { MapSeedConfig } from '../sim/seedCodes.ts';
 import { encodeMapSeedCode, decodeMapSeedCode } from '../sim/seedCodes.ts';
+import type { HeatmapLensId } from '../sim/heatmapMetrics.ts';
+import type { CoasterRideTelemetry } from '../render3d/coasterCityRide.ts';
+import type { WatchCardPin } from '../sim/watchCards.ts';
 import type {
   CameraState,
   CityEventKind,
@@ -73,8 +76,23 @@ export interface DebugBridgeDeps {
   clearActiveSlot: () => void;
   setCurrentMap: (map: { key: string; label: string }) => void;
   resetUiForNewWorld: () => void;
+  onShowcaseLoaded?: () => void;
   syncHudPlannerToggles: () => void;
   resetInspector: () => void;
+  rideCoaster: (x: number, y: number) => boolean;
+  exitCoasterRide: () => void;
+  getCoasterRideState: () => CoasterRideTelemetry | null;
+  setCoasterRideSeat: (mode: 'front' | 'chase') => CoasterRideTelemetry | null;
+  startFlyover: () => boolean;
+  stopFlyover: () => void;
+  getFlyoverState: () => { active: boolean; index: number; total: number; label: string };
+  setTiltShift: (opts: { enabled?: boolean; focusPct?: number; bandPct?: number; blurPx?: number }) => void;
+  setHeatmapLens: (lens: HeatmapLensId) => void;
+  getHeatmapLens: () => HeatmapLensId;
+  pinWatchCard: (x: number, y: number) => unknown;
+  unpinWatchCard: (id: string) => void;
+  clearWatchCards: () => void;
+  getWatchCards: () => readonly WatchCardPin[];
 }
 
 /**
@@ -191,10 +209,28 @@ export function installDebugBridge(deps: DebugBridgeDeps): void {
               traffic: d.triangleCount('traffic'),
               landValue: d.triangleCount('landValue'),
               pollution: d.triangleCount('pollution'),
+              rent: d.triangleCount('rent'),
+              coverageGaps: d.triangleCount('coverageGaps'),
+              resources: d.triangleCount('resources'),
               buildMs: d.lastBuildMs,
             }
           : null;
       },
+      rideCoaster: (x: number, y: number) => deps.rideCoaster(x, y),
+      exitCoasterRide: () => deps.exitCoasterRide(),
+      coasterRideState: () => deps.getCoasterRideState(),
+      coasterRideSeat: (mode: 'front' | 'chase') => deps.setCoasterRideSeat(mode),
+      startFlyover: () => deps.startFlyover(),
+      stopFlyover: () => deps.stopFlyover(),
+      flyoverState: () => deps.getFlyoverState(),
+      setTiltShift: (opts: { enabled?: boolean; focusPct?: number; bandPct?: number; blurPx?: number }) =>
+        deps.setTiltShift(opts),
+      setHeatmapLens: (lens: HeatmapLensId) => deps.setHeatmapLens(lens),
+      heatmapLens: () => deps.getHeatmapLens(),
+      pinWatchCard: (x: number, y: number) => deps.pinWatchCard(x, y),
+      unpinWatchCard: (id: string) => deps.unpinWatchCard(id),
+      clearWatchCards: () => deps.clearWatchCards(),
+      watchCards: () => deps.getWatchCards(),
       tourSteps: deps.getTourStepsLength(),
       pickAt: (sx: number, sy: number) => deps.pickTileAtScreen(sx, sy),
       surfaceHeight: (x: number, z: number) =>
@@ -232,6 +268,8 @@ export function installDebugBridge(deps: DebugBridgeDeps): void {
       deps.setSimSpeed(on ? 0 : 1);
       const r3d = deps.getRenderer3D();
       if (r3d) r3d.resolutionHold = on;
+      if (on) document.body.classList.add('shot-mode');
+      else document.body.classList.remove('shot-mode');
       if (on) document.querySelector<HTMLButtonElement>('#milestone-banner [aria-label^="Dismiss"]')?.click();
       document.querySelectorAll<HTMLDialogElement>('dialog[open]').forEach((dlg) => dlg.close());
     },
@@ -242,6 +280,7 @@ export function installDebugBridge(deps: DebugBridgeDeps): void {
       deps.setCurrentMap({ key: 'showcase', label: MAP_PRESET_LABELS.showcase });
       deps.setState(next);
       deps.resetUiForNewWorld();
+      deps.onShowcaseLoaded?.();
       deps.cam.rotation = 0;
       const cap = next.getChosenCiv().capital ?? { x: Math.floor(MAP_SIZE / 2), y: Math.floor(MAP_SIZE / 2) };
       centerCameraOnTile(deps.cam, cap.x, cap.y);
