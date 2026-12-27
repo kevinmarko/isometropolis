@@ -13,6 +13,7 @@ import { oilChipView, oilNetPerTick } from '../ui/oilDisplay.ts';
 import { renderSupplyChain, reservePolicyText } from '../ui/supplyChainView.ts';
 import { evaluateSpatialSupplyChain } from '../sim/supplyChain.ts';
 import type { Civilization, EraId, ResourceTradePolicy, StructureType, SupplyShortage, Tile } from '../types.ts';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 
 const civOf = (extra: Partial<Civilization> = {}, era: EraId = 3): Civilization =>
   ({ id: 1, era, population: 400, ...extra }) as unknown as Civilization;
@@ -127,7 +128,7 @@ const HALL = 50;
 
 /** A flat owned arena with a town hall and a Refinery, and nothing to pump crude. */
 function refineryWorld(oil: number, policy: ResourceTradePolicy = 'reserve'): { w: WorldState; me: Civilization } {
-  const w = new WorldState('living_pantheon', SEED, false, { rivals: false });
+  const w = cachedWorldFromKey(`lp:${SEED}:r=false`, () => new WorldState('living_pantheon', SEED, false, { rivals: false }));
   w.infiniteMana = true;
   for (const c of w.civs) c.autoBuild = false;
   const me = w.getChosenCiv();

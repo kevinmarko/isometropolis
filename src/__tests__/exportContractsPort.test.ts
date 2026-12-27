@@ -21,6 +21,7 @@ import { coalChipView, coalNetPerTick } from '../ui/coalDisplay.ts';
 import { oilNetPerTick } from '../ui/oilDisplay.ts';
 import { renderSupplyChain } from '../ui/supplyChainView.ts';
 import type { Civilization, ExportContract, StructureType, Tile } from '../types.ts';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 
 const civWith = (extra: Partial<Civilization> = {}): Civilization =>
   ({ id: 1, era: 1, gold: 500, ...extra }) as unknown as Civilization;
@@ -163,7 +164,7 @@ const HALL = 50;
 
 /** A flat owned arena with a town hall and, unless told, a finished Cargo Quay. */
 function portWorld(port = true): { w: WorldState; me: Civilization; put: (x: number, y: number, st: StructureType) => Tile } {
-  const w = new WorldState('living_pantheon', 2026, false, { rivals: false });
+  const w = cachedWorldFromKey('living_pantheon:2026:norivals', () => new WorldState('living_pantheon', 2026, false, { rivals: false }));
   w.infiniteMana = true;
   for (const c of w.civs) c.autoBuild = false;
   const me = w.getChosenCiv();

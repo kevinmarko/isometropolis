@@ -1590,6 +1590,11 @@ const GARMENT_COLS: RGB[] = [rgb('#e8e2d6'), rgb('#d65a7a'), rgb('#5c8ab8'), rgb
 
 let lotSeasonNow: string = 'Summer';
 let lotSnowyNow = false;
+const LOT_WINTER_SNOW = rgb('#e5eef5');
+const LOT_WINTER_FROST = rgb('#a9b3ad');
+const LOT_AUTUMN_TINT = rgb('#b8a548');
+const LOT_SPRING_TINT = rgb('#86cc5a');
+
 /** Set by the lot loop around each builder call so courtyard/planter trees pick up seasonal foliage. */
 const SEASON_LAWN_SNOW = rgb('#d6e0ed');
 const SEASON_LAWN_FROST = rgb('#85968f');
@@ -1613,6 +1618,19 @@ export function setLotSeason(season: string, snowy: boolean): void {
   lotSeasonNow = season;
   lotSnowyNow = snowy;
 }
+
+/**
+ * Tints building-side lawn & yard verge pads to match terrain seasons (`Summer` is exact identity).
+ * Zero extra draw calls or triangles — runs in the merged solid chunk batch.
+ */
+export function seasonLawnCol(col: RGB): RGB {
+  if (lotSeasonNow === 'Winter') return mix(col, lotSnowyNow ? LOT_WINTER_SNOW : LOT_WINTER_FROST, lotSnowyNow ? 0.78 : 0.5);
+  if (lotSeasonNow === 'Autumn') return mix(col, LOT_AUTUMN_TINT, 0.45);
+  if (lotSeasonNow === 'Spring') return mix(col, LOT_SPRING_TINT, 0.22);
+  return col;
+}
+/** Alias kept for callers importing `seasonalLawnCol`. */
+export const seasonalLawnCol = seasonLawnCol;
 
 /**
  * Ordinance marks (sim/ordinanceLooks.ts `ORD_LOOK`) of the lot being built. The lot loop sets it around each builder
@@ -2357,7 +2375,7 @@ export function clockFace(f: Frame, cu: number, cv: number, nu: number, nv: numb
 /* Site props                                                                                  */
 /* ------------------------------------------------------------------------------------------ */
 export function lawn(f: Frame, u0: number, v0: number, u1: number, v1: number, col = P.lawn, y = 0): void {
-  const c = seasonalLawnCol(col);
+  const c = seasonLawnCol(col);
   f.rbox(f.b.s, u0, v0, u1, v1, y, 0.008, shade(c, 0.85), { top: c });
 }
 

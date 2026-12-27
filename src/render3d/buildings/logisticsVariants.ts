@@ -39,7 +39,7 @@ import {
   pick,
   pitchedRoof,
   rgb,
-  seasonalLawnCol,
+  seasonLawnCol,
   shade,
   tintCol,
   weatherCol,
@@ -103,7 +103,7 @@ export function hardstand(f: Frame, hu: number, hv: number, a0: number, b0: numb
   if (b0 - V0 < 0.02) b0 = V0;
   if (V1 - b1 < 0.02) b1 = V1;
   pad(f, a0, b0, a1, b1, hard, 0, Y0);
-  const gCol = seasonalLawnCol(grass);
+  const gCol = seasonLawnCol(grass);
   if (a0 > U0) pad(f, U0, V0, a0, V1, gCol, 0, Y0);
   if (a1 < U1) pad(f, a1, V0, U1, V1, gCol, 0, Y0);
   if (b0 > V0) pad(f, a0, V0, a1, b0, gCol, 0, Y0);
@@ -773,7 +773,7 @@ export function buildParkAndRide(lot: Lot): void {
     detail(f, () => {
       for (let i = 0; i <= perRow; i++) f.flat(s, ru0 + i * bayW - 0.002, rv - 0.06, ru0 + i * bayW + 0.002, rv + 0.06, Y0 + 0.0015, P.white);
       if (k > 0 && hu >= 0.85 && hv >= 0.85) {
-        f.flat(s, ru0 - 0.02, rv - 0.23, ru0 + rowL + 0.02, rv - 0.19, Y0 + 0.002, seasonalLawnCol(wc(P.lawn)));
+        f.flat(s, ru0 - 0.02, rv - 0.23, ru0 + rowL + 0.02, rv - 0.19, Y0 + 0.002, seasonLawnCol(wc(P.lawn)));
       }
     });
     if (!boarded) {

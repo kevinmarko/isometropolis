@@ -9,6 +9,7 @@ import {
   pushTimelapseFrame,
   rleDecode,
   rleEncode,
+  selectGrowthStripIndices,
 } from '../sim/timelapse.ts';
 import { frameToColorGrid, renderTimelapsePanelHtml } from '../ui/timelapseView.ts';
 
@@ -52,6 +53,9 @@ describe('Photo Mode Upgrade & City History Timelapse', () => {
     const html = renderTimelapsePanelHtml(loaded.timelapseFrames);
     expect(html).toContain('timelapse-canvas');
     expect(html).toContain('timelapse-scrubber');
+    expect(html).toContain('btn-timelapse-export');
+    expect(selectGrowthStripIndices(loaded.timelapseFrames.length, 4)[0]).toBe(0);
+    expect(selectGrowthStripIndices(loaded.timelapseFrames.length, 4).at(-1)).toBe(loaded.timelapseFrames.length - 1);
   });
 
   it('wires Photo Mode controls, Timelapse tab, Trophy Room, and new service buttons in index.html', () => {

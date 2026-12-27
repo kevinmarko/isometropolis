@@ -19,6 +19,7 @@ import {
 import { WorldState } from '../sim/engine.ts';
 import { powerPlantCapacityMw } from '../sim/gridCrises.ts';
 import type { Civilization, StructureType, Tile } from '../types.ts';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 
 const SEED = 2026;
 const A0 = 30;
@@ -28,7 +29,7 @@ const LOAD = COAL_MINE_YIELD_PER_TICK;
 
 /** A flat, empty, owned arena for the player, with a finished town hall in the middle so the income step runs. */
 function arena(): { w: WorldState; me: Civilization } {
-  const w = new WorldState('living_pantheon', SEED, false, { rivals: false });
+  const w = cachedWorldFromKey(`lp:${SEED}:r=false`, () => new WorldState('living_pantheon', SEED, false, { rivals: false }));
   w.infiniteMana = true;
   for (const c of w.civs) c.autoBuild = false;
   const me = w.getChosenCiv();
@@ -272,7 +273,7 @@ describe('a mine at work over several ticks', () => {
 
 describe('who sells coal', () => {
   it('a new game starts with coal 0', () => {
-    const w = new WorldState('living_pantheon', 7);
+    const w = cachedWorldFromKey('living_pantheon:7', () => new WorldState('living_pantheon', 7));
     expect(w.civs.length).toBeGreaterThan(1);
     for (const civ of w.civs) expect(civ.coal).toBe(0);
     expect(computeEconomyBreakdown(w, w.getChosenCiv()).coalSalesGoldPerTick).toBe(0);

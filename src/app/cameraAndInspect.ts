@@ -17,6 +17,7 @@ import { ROTATION_TWEEN_MS, RotationTween, shortestRotationSteps } from '../rend
 import { pickDynamicAt, prettyKind, trackDynamic, worldToScreen } from '../render3d/dynamicPicker.ts';
 import { BuildingHighlight, footprintOf, isInspectableBuilding } from '../render3d/inspectHighlight.ts';
 import { CoasterCityRide, canRideCoasterTile } from '../render3d/coasterCityRide.ts';
+import { TransitCityRide, canRideTransitLine, listRideableTransitLines } from '../render3d/transitCityRide.ts';
 import { cameraLookTarget } from '../render3d/isoCamera.ts';
 import type { Renderer3D } from '../render3d/renderer3d.ts';
 import { MAX_ERA, getMultiTileSize } from '../sim/constants.ts';
@@ -93,6 +94,7 @@ export function createCameraAndInspectController(deps: CameraAndInspectDeps) {
   let flight: { sx: number; sy: number; sz: number; tx: number; ty: number; tz: number; t0: number; dur: number } | null = null;
   let wasFollowing = false;
   let coasterRide: CoasterCityRide | null = null;
+  let transitRide: TransitCityRide | null = null;
   const unitProjVec = new Vector3();
 
   function dynamicRoot(): Object3D | null {
@@ -122,6 +124,15 @@ export function createCameraAndInspectController(deps: CameraAndInspectDeps) {
       xrayBtn.hidden = offer === null;
       xrayBtn.setAttribute('aria-pressed', String(offer === 'leave'));
     }
+    const cabBtn = document.getElementById('btn-follow-cab');
+    if (cabBtn) {
+      const st = deps.getState();
+      const ft = followCam.target;
+      let lineId: string | undefined;
+      if (ft?.kind === 'transit_line') lineId = ft.lineId;
+      else if (ft?.kind === 'unit') lineId = st.units.find((u) => u.id === ft.unitId)?.lineId;
+      cabBtn.hidden = !(lineId && canRideTransitLine(st, lineId).ok);
+    }
     const photoExit = document.getElementById('btn-photo-exit');
     const photoExitLabel = followCam.isActive ? '✕ Back to Follow-Cam (Esc)' : '✕ Exit (⇧C)';
     if (photoExit && photoExit.textContent !== photoExitLabel) photoExit.textContent = photoExitLabel;
@@ -139,6 +150,7 @@ export function createCameraAndInspectController(deps: CameraAndInspectDeps) {
       return false;
     }
     deps.onBeforeCoasterRide?.();
+    stopTransitCab(true);
     followCam.stop();
     flight = null;
     rotTween.cancel();
@@ -169,6 +181,7 @@ export function createCameraAndInspectController(deps: CameraAndInspectDeps) {
   /** City Hall's Ride: the camera follows a vehicle of this line. False, saying why, when nothing runs on it. */
   function rideLine(lineId: string): boolean {
     stopCoasterRide(true);
+    stopTransitCab(true);
     const state = deps.getState();
     const hud = deps.getHud();
     const sound = deps.getSound();
@@ -188,6 +201,68 @@ export function createCameraAndInspectController(deps: CameraAndInspectDeps) {
     hud.announce(`${followCam.describeCommuteDiary(state, underground).title.replace('🎥 ', '')}. Esc to stop.`, true);
     sound.playClick();
     return true;
+  }
+
+  function rideTransitCab(lineId?: string): boolean {
+    const state = deps.getState();
+    const hud = deps.getHud();
+    const sound = deps.getSound();
+    let targetId = lineId;
+    if (!targetId) {
+      const list = listRideableTransitLines(state, state.chosenCivId);
+      if (list.length === 0) {
+        const msg = 'Build a bus, tram, rail, ferry, or aerial line first to ride in Cab View.';
+        hud.announceFailure(msg);
+        hud.showToast(msg, 4000);
+        sound.playAlert();
+        return false;
+      }
+      targetId = list[0].id;
+    }
+    const check = canRideTransitLine(state, targetId);
+    if (!check.ok) {
+      hud.announceFailure(check.reason);
+      hud.showToast(check.reason, 4000);
+      sound.playAlert();
+      return false;
+    }
+    deps.onBeforeCoasterRide?.();
+    stopCoasterRide(true);
+    followCam.stop();
+    flight = null;
+    rotTween.cancel();
+    deps.closeAllPopovers();
+    closeBuildingInspect();
+    transitRide = new TransitCityRide(targetId, 0);
+    transitRide.step(state, deps.getRenderer3d() ? (id, idx) => deps.getRenderer3d()!.lineVehiclePose(id, idx) : null, unitDrawHeight, 0.016, 0);
+    document.body.classList.add('coaster-ride-active');
+    syncFollowCamUI();
+    deps.onCoasterRideChange?.(true);
+    const tel = transitRide.getTelemetry();
+    hud.announce(`Riding ${tel?.lineName ?? 'Transit Line'} (${tel?.modeLabel ?? 'Cab'}) — Space pause, V seat, R next line, Esc exit`);
+    sound.playClick();
+    return true;
+  }
+
+  function stopTransitCab(silent = false): void {
+    if (!transitRide) return;
+    transitRide = null;
+    if (!coasterRide) document.body.classList.remove('coaster-ride-active');
+    deps.onCoasterRideChange?.(Boolean(coasterRide));
+    if (!silent) {
+      deps.getHud().announce('Exited transit cab ride');
+      deps.getSound().playClick();
+    }
+  }
+
+  function cycleTransitCabLine(delta: 1 | -1): boolean {
+    const state = deps.getState();
+    const list = listRideableTransitLines(state, state.chosenCivId);
+    if (list.length === 0) return false;
+    const curId = transitRide?.lineId;
+    const curIdx = curId ? list.findIndex((e) => e.id === curId) : -1;
+    const nextIdx = curIdx < 0 ? 0 : (curIdx + delta + list.length) % list.length;
+    return rideTransitCab(list[nextIdx].id);
   }
 
   function syncFollowCamUI(): void {
@@ -227,6 +302,7 @@ export function createCameraAndInspectController(deps: CameraAndInspectDeps) {
 
   function toggleFollowCam(nearCoord?: Coord): void {
     stopCoasterRide(true);
+    stopTransitCab(true);
     flight = null;
     const hud = deps.getHud();
     const sound = deps.getSound();
@@ -527,6 +603,10 @@ export function createCameraAndInspectController(deps: CameraAndInspectDeps) {
     rideCoaster,
     stopCoasterRide,
     getCoasterRide: () => coasterRide,
+    rideTransitCab,
+    stopTransitCab,
+    cycleTransitCabLine,
+    getTransitRide: () => transitRide,
     toggleFollowCam,
     openBuildingInspect,
     closeBuildingInspect,

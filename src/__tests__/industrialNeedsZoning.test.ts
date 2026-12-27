@@ -14,9 +14,10 @@ import { computeIndustrialNeeds, FOOD_NET_MARGIN, scanLocalIndustrySupport } fro
 import { createDefaultCrisisSettings } from '../sim/crisisSettings.ts';
 import { evaluateCitySystems, type CitySystemsReport } from '../sim/citySystems.ts';
 import type { IndustrialNeeds, StructureType, Tile, ZoneDensity } from '../types.ts';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 
 function flatWorld(seed: number): WorldState {
-  const world = new WorldState('living_pantheon', seed);
+  const world = cachedWorldFromKey(`living_pantheon:${seed}`, () => new WorldState('living_pantheon', seed));
   world.infiniteMana = true;
   const civ = world.getChosenCiv();
   civ.autoBuild = false;

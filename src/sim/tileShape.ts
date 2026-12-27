@@ -3,6 +3,152 @@ import type { Tile } from '../types.ts';
 /** The fields listed below, read off the first copy made. */
 let listedKeys: Set<string> | undefined;
 
+/** Ordered list of all canonical `Tile` keys (hot whole-map fields first). */
+export const CANONICAL_TILE_KEYS: readonly (keyof Tile)[] = [
+  'structure',
+  'ownerCivId',
+  'elevation',
+  'terrain',
+  'plagueTimer',
+  'powered',
+  'missingUtility',
+  'hasBusStop',
+  'hasTourBusStop',
+  'tramRouteMask',
+  'historic',
+  'skybridgeTo',
+  'adaptedFrom',
+  'pollution',
+  'landValue',
+  'fertility',
+  'transitCoverage',
+  'educationAccess',
+  'zone',
+  'roadConnected',
+  'trafficLoad',
+  'eventSurgeLoad',
+  'watered',
+  'fireCoverage',
+  'safetyCoverage',
+  'sanitationCoverage',
+  'recycleCoverage',
+  'designSeed',
+  'designSeedSt',
+  'previewSeed',
+  'ordLook',
+  'manualStopKind',
+  'transferHub',
+  'roadWithin4',
+  'moisture',
+  'stockout',
+  'elevatedDeck',
+  'tunnelTube',
+  'hasRailCrossing',
+  'hasSubwayStation',
+  'viaductHalt',
+  'waterPipe',
+  'onFire',
+  'blessedTimer',
+  'floodTimer',
+  'resourceNode',
+  'resourceAmount',
+  'x',
+  'y',
+  'buildProgress',
+  'multiTileOrigin',
+  'districtId',
+  'wasteLoad',
+  'landfillFill',
+  'waterContam',
+  'falloutUntil',
+  'vacantSince',
+  'sewered',
+  'crimeRisk',
+  'multiTileSize',
+  'buildingRot',
+  'roadStyle',
+  'parkStyle',
+  'plazaStyle',
+  'canalStyle',
+  'casinoTheme',
+  'customCoaster',
+  'level',
+  'structureEra',
+  'zoneDensity',
+  'hp',
+  'maxHp',
+  'lavaAge',
+  'variant',
+  'subwayTunnel',
+  'hasOverpass',
+  'isTunnel',
+  'retailStock',
+  'breached',
+  'blockaded',
+  'drawbridgeOpen',
+  'roadDir',
+  'diagEdges',
+  'curveGeom',
+  'railCurveGeom',
+  'bridgeKind',
+  'bridgeGroupId',
+  'tollFee',
+  'tollRevenue',
+  'roadCondition',
+  'noiseLevel',
+  'parkingOccupancyPct',
+  'bottleneckDelaySec',
+  'dirFlow',
+  'hasWaterfall',
+  'builtYear',
+  'blightLevel',
+  'ruinArtifactSeed',
+  'excavated',
+  'ruinKind',
+  'underCanal',
+  'breachedGate',
+  'subwayCurveGeom',
+  'subwayDiagEdges',
+  'subwayLevel',
+  'subwayStationRot',
+  'sunkenHighway',
+  'parkCapStyle',
+  'hasBikeLane',
+  'hasBusLane',
+  'intersectionControl',
+  'cemeteryUsed',
+  'cemeteryTransferring',
+  'cemeteryConsecrated',
+  'hasEncampment',
+  'reservoirDepth',
+  'reservoirWaterY',
+  'reservoirDamKey',
+];
+
+/**
+ * Returns a plain `Object.prototype` copy of `t` with every canonical `Tile` field in fixed order
+ * plus any unknown extra own keys. Safe for both plain `Tile` objects and `SoaTile` instances
+ * (where `{ ...t }` would drop enumerable prototype getters).
+ */
+export function copyTilePlain(t: Tile): Tile {
+  return withCanonicalTileShape(t);
+}
+
+/**
+ * Returns all enumerable tile field names (canonical fields plus any unknown legacy own keys).
+ * Works identically on plain `Tile` objects and `SoaTile` instances.
+ */
+export function getTileKeys(t: Tile): string[] {
+  const known = (listedKeys ??= new Set(CANONICAL_TILE_KEYS as readonly string[]));
+  const out = (CANONICAL_TILE_KEYS as readonly string[]).slice();
+  const own = Object.keys(t);
+  for (let i = 0; i < own.length; i++) {
+    const k = own[i];
+    if (!known.has(k) && !(k in Object.prototype)) out.push(k);
+  }
+  return out;
+}
+
 /**
  * Returns a copy of `t` that declares every `Tile` field up front, in one fixed order.
  *

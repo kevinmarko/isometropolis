@@ -367,7 +367,7 @@ function isGroundRoad(t: Tile | undefined): boolean {
 
 /** Can a deck pass over this tile? Open land, streets, rail, canals and shallow water only; never buildings. */
 export function canCarryDeck(t: Tile | undefined, civId: number): boolean {
-  if (!t || t.terrain === 'lava' || t.hasWaterfall || t.elevatedDeck || t.tunnelTube || t.isTunnel) return false;
+  if (!t || t.hasWaterfall || t.terrain === 'lava' || t.elevatedDeck || t.tunnelTube || t.isTunnel) return false;
   if (!ownedOrFree(t, civId) || t.elevation >= 3 || t.multiTileOrigin) return false;
   if (t.elevation === 0) return t.terrain === 'water' && t.structure === 'none';
   if (t.structure === 'none') return t.zone === 'none';
@@ -376,7 +376,7 @@ export function canCarryDeck(t: Tile | undefined, civId: number): boolean {
 
 /** Can an on-ramp go here? Dry, buildable open ground: a computer-run civ never turns a street into a ramp. */
 function canHoldRamp(t: Tile | undefined, civId: number): boolean {
-  if (!t || t.terrain === 'lava' || t.hasWaterfall || t.elevatedDeck || t.tunnelTube || t.isTunnel) return false;
+  if (!t || t.hasWaterfall || t.terrain === 'lava' || t.elevatedDeck || t.tunnelTube || t.isTunnel) return false;
   if (!ownedOrFree(t, civId) || t.elevation <= 0 || t.elevation >= 3 || t.multiTileOrigin) return false;
   return t.structure === 'none' && t.zone === 'none';
 }

@@ -76,6 +76,7 @@ export interface DefaultCommandProviderDeps {
     undo?: () => void;
     redo?: () => void;
     rideCoaster?: () => void;
+    rideTransitCab?: () => void;
     startFlyover?: () => void;
     toggleTiltShift?: () => void;
     setHeatmapLens?: (lens: 'none' | 'landValue' | 'pollution' | 'rent' | 'coverageGaps' | 'resources') => void;
@@ -1089,6 +1090,16 @@ export function registerDefaultProviders(
         a.rideCoaster,
         undefined,
         52
+      );
+      addAction(
+        'ride-transit-cab',
+        'Ride Transit Cab (1st-Person)',
+        '🚂',
+        'Ride inside a train, tram, bus, ferry, or gondola cab across your live 3D city',
+        ['transit', 'train', 'tram', 'bus', 'ferry', 'gondola', 'cab', 'first person', 'pov', 'ride'],
+        a.rideTransitCab,
+        undefined,
+        51
       );
       addAction(
         'cinematic-flyover',

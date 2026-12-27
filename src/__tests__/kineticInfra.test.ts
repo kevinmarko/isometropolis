@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it, onTestFinished } from 'vitest';
+import { preloadAllCatalogPacks } from '../render3d/buildings/catalogLoader.ts';
 import { WorldState } from '../sim/engine.ts';
 import { createShowcaseMetropolis } from '../sim/showcaseCity.ts';
 import { STRUCTURE_DEFS, getFixedMultiTileDims } from '../sim/constants.ts';
@@ -986,7 +987,8 @@ describe('KineticInfra3D animated fountains', () => {
     kin.dispose();
   });
 
-  it('puts no base fountain in front of a museum that draws a catalog look', () => {
+  it('puts no base fountain in front of a museum that draws a catalog look', async () => {
+    await preloadAllCatalogPacks();
     const count = (): number => {
       const world = createEmptyWorld();
       placeStruct(world, 32, 20, 'art_museum');

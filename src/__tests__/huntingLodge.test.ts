@@ -24,6 +24,7 @@ import { HUNTING_LODGE_ON_COAL_SEAM_MESSAGE, HUNTING_LODGE_ON_OIL_FIELD_MESSAGE 
 import { captureBlueprint, isCopyableStructure } from '../sim/blueprints.ts';
 import { ALL_SMART_TOOLS, getSmartCategoryForTool, getToolMinEra, searchTools } from '../sim/smartTools.ts';
 import type { Civilization, Tile } from '../types.ts';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 
 const SEED = 2026;
 const A0 = 30;
@@ -33,7 +34,7 @@ const TOOL = 'civ_hunting_lodge' as const;
 
 /** A flat, empty, owned arena for the player in Age I with a finished town hall, paying real costs (no Sandbox). */
 function arena(rivals = false): { w: WorldState; me: Civilization } {
-  const w = new WorldState('living_pantheon', SEED, false, { rivals });
+  const w = cachedWorldFromKey(`lp:${SEED}:r=${rivals}`, () => new WorldState('living_pantheon', SEED, false, { rivals }));
   w.infiniteMana = false;
   for (const c of w.civs) c.autoBuild = false;
   const me = w.getChosenCiv();
@@ -447,6 +448,7 @@ describe('who builds a lodge', () => {
       sim.get('src/sim/ai/aiLeisureBuilds.ts') ?? '',
       sim.get('src/sim/ai/aiGrowthConfig.ts') ?? '',
       sim.get('src/sim/ai/zoneDemand.ts') ?? '',
+      sim.get('src/sim/ai/zoneGrowth.ts') ?? '',
       sim.get('src/sim/ai/siteScoring.ts') ?? '',
       sim.get('src/sim/ai/civEconomy.ts') ?? '',
     ].join('\n');
@@ -489,7 +491,7 @@ describe('who builds a lodge', () => {
   });
 
   it('computer civs can build rival hunting lodges alongside other buildings', async () => {
-    const w = new WorldState('living_pantheon', SEED, false, { rivals: true });
+    const w = cachedWorldFromKey(`lp:${SEED}:r=true`, () => new WorldState('living_pantheon', SEED, false, { rivals: true }));
     const rivals = w.civs.filter((c) => c.id !== w.chosenCivId);
     expect(rivals.length).toBeGreaterThan(0);
     for (const c of rivals) {
@@ -533,7 +535,7 @@ describe('saves and the toolbar', () => {
     expect(back.zone).toBe('industrial');
     expect(loaded.tiles[44][40].structure).toBe('refinery');
 
-    const snapCopy = new WorldState('living_pantheon', SEED, false, { rivals: false });
+    const snapCopy = cachedWorldFromKey(`lp:${SEED}:r=false`, () => new WorldState('living_pantheon', SEED, false, { rivals: false }));
     snapCopy.restoreFromSnapshot(w.toSnapshot());
     expect(snapCopy.tiles[40][40].structure).toBe('hunting_lodge');
   });

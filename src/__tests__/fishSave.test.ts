@@ -9,6 +9,7 @@ import { FISH_MIN_CATCH, FISH_REACH, FISH_REGROW_TICKS, FISH_TILE_FULL, fishStoc
 import { castDivinePower, stepElementsTick } from '../sim/elements.ts';
 import { applySculptBrush } from '../sim/terraformBrushes.ts';
 import type { Tile } from '../types.ts';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 
 /** A free shallow-water tile (terrain `water`, elevation 0, nothing built, no deposit), skipping any already used. */
 function findShallow(w: WorldState, used: Tile[] = []): Tile {
@@ -75,7 +76,7 @@ const expectGone = (t: Tile): void => {
 
 describe('fish in the save format', () => {
   it('a fish shoal survives a save', () => {
-    const w = new WorldState('living_pantheon', 7);
+    const w = cachedWorldFromKey('living_pantheon:7', () => new WorldState('living_pantheon', 7));
     const shoal = makeShoal(findShallow(w), 37);
     const empty = makeShoal(findShallow(w, [shoal]), 0);
 
@@ -91,7 +92,7 @@ describe('fish in the save format', () => {
   });
 
   it('fish is packed as slot 7 of the compact save, after oil', () => {
-    const w = new WorldState('living_pantheon', 7);
+    const w = cachedWorldFromKey('living_pantheon:7', () => new WorldState('living_pantheon', 7));
     const kinds: Tile['resourceNode'][] = ['none', 'berries', 'timber', 'stone', 'gold_ore', 'coal', 'oil'];
     // One free land tile per land kind, so a single save shows every kind's packed slot; the shoal goes on water.
     const picked: Tile[] = [];
@@ -123,7 +124,7 @@ describe('fish in the save format', () => {
   });
 
   it('a bad shoal stock is cleaned on load', () => {
-    const w = new WorldState('living_pantheon', 7);
+    const w = cachedWorldFromKey('living_pantheon:7', () => new WorldState('living_pantheon', 7));
     const used: Tile[] = [];
     const next = (stock: number): Tile => {
       const t = makeShoal(findShallow(w, used), stock);
@@ -146,7 +147,7 @@ describe('fish in the save format', () => {
   });
 
   it('a coal or oil tile whose saved stock is unreadable loads as 0, where a fish shoal loads full', () => {
-    const w = new WorldState('living_pantheon', 7);
+    const w = cachedWorldFromKey('living_pantheon:7', () => new WorldState('living_pantheon', 7));
     const coal = findLandTile(w);
     coal.resourceNode = 'coal';
     coal.resourceAmount = Number.NaN;
@@ -179,7 +180,7 @@ describe('fish in the save format', () => {
   });
 
   it('a fish node on land or deep water loads as none', () => {
-    const w = new WorldState('living_pantheon', 7);
+    const w = cachedWorldFromKey('living_pantheon:7', () => new WorldState('living_pantheon', 7));
     const land = findLandTile(w);
     land.resourceNode = 'fish';
     land.resourceAmount = 40;
@@ -201,11 +202,11 @@ describe('fish in the save format', () => {
   });
 
   it('the snapshot path used by undo keeps shoal tiles and stock', () => {
-    const w = new WorldState('living_pantheon', 7);
+    const w = cachedWorldFromKey('living_pantheon:7', () => new WorldState('living_pantheon', 7));
     const shoal = makeShoal(findShallow(w), 37);
     const empty = makeShoal(findShallow(w, [shoal]), 0);
 
-    const copy = new WorldState('living_pantheon', 7);
+    const copy = cachedWorldFromKey('living_pantheon:7', () => new WorldState('living_pantheon', 7));
     copy.restoreFromSnapshot(JSON.parse(JSON.stringify(w.toSnapshot())));
     expect(copy.tiles[shoal.y][shoal.x].resourceNode).toBe('fish');
     expect(copy.tiles[shoal.y][shoal.x].resourceAmount).toBe(37);
@@ -214,14 +215,14 @@ describe('fish in the save format', () => {
   });
 
   it('the snapshot path cleans a bad stock and a stray node', () => {
-    const w = new WorldState('living_pantheon', 7);
+    const w = cachedWorldFromKey('living_pantheon:7', () => new WorldState('living_pantheon', 7));
     const nan = makeShoal(findShallow(w), Number.NaN);
     const over = makeShoal(findShallow(w, [nan]), 999);
     const land = findLandTile(w);
     land.resourceNode = 'fish';
     land.resourceAmount = 40;
 
-    const copy = new WorldState('living_pantheon', 7);
+    const copy = cachedWorldFromKey('living_pantheon:7', () => new WorldState('living_pantheon', 7));
     // Undo restores the snapshot object itself, so a NaN is still a NaN here (no JSON in between).
     copy.restoreFromSnapshot(w.toSnapshot());
     expect(copy.tiles[nan.y][nan.x].resourceAmount).toBe(FISH_TILE_FULL);
@@ -231,7 +232,7 @@ describe('fish in the save format', () => {
   });
 
   it('an old save with no shoals loads exactly as before', () => {
-    const w = new WorldState('living_pantheon', 7);
+    const w = cachedWorldFromKey('living_pantheon:7', () => new WorldState('living_pantheon', 7));
     // Whatever the map generator seeded, take it away: this is a save from before shoals existed.
     for (const row of w.tiles) {
       for (const t of row) {
@@ -289,7 +290,7 @@ describe('a shoal never outlives its shallow water', () => {
     // Seed 7 on purpose: the bands (x = 12 + 24 n, y = 20 to about 35) were laid out against this seed's map. Its capitals
     // are at (49,137), (189,61) and (189,195), and the brushes read the terrain around each patch, so another seed or a
     // map generator change can put a capital, city or hazard beside a band and break this group for a reason that is not fish.
-    shared = new WorldState('living_pantheon', 7);
+    shared = cachedWorldFromKey('living_pantheon:7', () => new WorldState('living_pantheon', 7));
     shared.infiniteMana = true; // the terraform tools then run without costing faith
   });
   const BAND_Y = 20;

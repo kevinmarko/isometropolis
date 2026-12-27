@@ -1,27 +1,33 @@
 import { WorldState } from '../../sim/engine.ts';
+import { createShowcaseMetropolis } from '../../sim/showcaseCity.ts';
 import { lastWearTickByGrid } from '../../sim/city/roadNetworkHelpers.ts';
+import { copyTilePlain } from '../../sim/tileShape.ts';
 import { seedWaterContamRegistryTick } from '../../sim/utilities/water.ts';
 import { cloneCurveTileGeom } from '../../sim/world/packedTiles.ts';
 import type { Tile } from '../../types.ts';
 
-function cloneTileFast(t: Tile): Tile {
-  const c: Tile = { ...t };
-  if (c.multiTileOrigin) c.multiTileOrigin = { x: c.multiTileOrigin.x, y: c.multiTileOrigin.y };
-  if (c.multiTileSize) c.multiTileSize = { w: c.multiTileSize.w, h: c.multiTileSize.h };
-  if (c.skybridgeTo) c.skybridgeTo = { x: c.skybridgeTo.x, y: c.skybridgeTo.y };
-  if (c.elevatedDeck) {
-    const d = { ...c.elevatedDeck };
+function cloneNestedTileFields(c: Tile, src: Tile): void {
+  if (src.multiTileOrigin) c.multiTileOrigin = { x: src.multiTileOrigin.x, y: src.multiTileOrigin.y };
+  if (src.multiTileSize) c.multiTileSize = { w: src.multiTileSize.w, h: src.multiTileSize.h };
+  if (src.skybridgeTo) c.skybridgeTo = { x: src.skybridgeTo.x, y: src.skybridgeTo.y };
+  if (src.elevatedDeck) {
+    const d = { ...src.elevatedDeck };
     if (d.partnerOffset) d.partnerOffset = { x: d.partnerOffset.x, y: d.partnerOffset.y };
     if (d.atGrade) d.atGrade = { ...d.atGrade };
     if (d.curveGeom) d.curveGeom = cloneCurveTileGeom(d.curveGeom);
     c.elevatedDeck = d;
   }
-  if (c.tunnelTube) c.tunnelTube = { ...c.tunnelTube };
-  if (c.curveGeom) c.curveGeom = cloneCurveTileGeom(c.curveGeom);
-  if (c.railCurveGeom) c.railCurveGeom = cloneCurveTileGeom(c.railCurveGeom);
-  if (c.subwayCurveGeom) c.subwayCurveGeom = cloneCurveTileGeom(c.subwayCurveGeom);
-  if (c.dirFlow) c.dirFlow = [c.dirFlow[0], c.dirFlow[1], c.dirFlow[2], c.dirFlow[3]];
-  if (c.customCoaster) c.customCoaster = JSON.parse(JSON.stringify(c.customCoaster));
+  if (src.tunnelTube) c.tunnelTube = { ...src.tunnelTube };
+  if (src.curveGeom) c.curveGeom = cloneCurveTileGeom(src.curveGeom);
+  if (src.railCurveGeom) c.railCurveGeom = cloneCurveTileGeom(src.railCurveGeom);
+  if (src.subwayCurveGeom) c.subwayCurveGeom = cloneCurveTileGeom(src.subwayCurveGeom);
+  if (src.dirFlow) c.dirFlow = [src.dirFlow[0], src.dirFlow[1], src.dirFlow[2], src.dirFlow[3]];
+  if (src.customCoaster) c.customCoaster = JSON.parse(JSON.stringify(src.customCoaster));
+}
+
+function cloneTileFast(t: Tile): Tile {
+  const c: Tile = copyTilePlain(t);
+  cloneNestedTileFields(c, t);
   return c;
 }
 
@@ -42,7 +48,7 @@ function cloneTilesFast(src: Tile[][]): Tile[][] {
 
 interface CachedWorldEntry {
   base: WorldState;
-  metaJson: string;
+  meta: Record<string, unknown>;
   typedArrayKeys: string[];
   mapKeys: string[];
   hasWaterContam: boolean;
@@ -89,7 +95,7 @@ function createEntry(buildBase: () => WorldState): CachedWorldEntry {
   }
   return {
     base,
-    metaJson: JSON.stringify(meta),
+    meta: structuredClone(meta),
     typedArrayKeys,
     mapKeys,
     hasWaterContam,
@@ -99,7 +105,7 @@ function createEntry(buildBase: () => WorldState): CachedWorldEntry {
 function instantiateFromEntry(entry: CachedWorldEntry): WorldState {
   const base = entry.base;
   const w = new WorldState(base.mapPreset, base.worldSeed, true);
-  const meta = JSON.parse(entry.metaJson) as Record<string, unknown>;
+  const meta = structuredClone(entry.meta);
   const dst = w as unknown as Record<string, unknown>;
   const src = base as unknown as Record<string, unknown>;
   for (const key of Object.keys(meta)) {
@@ -114,8 +120,7 @@ function instantiateFromEntry(entry: CachedWorldEntry): WorldState {
     if (key === 'playerClearedUntil') {
       dst[key] = new Map(m);
     } else {
-      dst[key] = JSON.parse(JSON.stringify(Array.from(m.entries())));
-      dst[key] = new Map(dst[key] as Array<[unknown, unknown]>);
+      dst[key] = structuredClone(m);
     }
   }
   w.tiles = cloneTilesFast(base.tiles);
@@ -152,4 +157,11 @@ export function cachedWorldFromKey(key: string, buildBase: () => WorldState): Wo
     keyedCache.set(key, entry);
   }
   return instantiateFromEntry(entry);
+}
+
+/**
+ * Convenience helper for tests that repeatedly mutate a fresh `createShowcaseMetropolis()`.
+ */
+export function cachedShowcaseWorld(key = 'showcase'): WorldState {
+  return cachedWorldFromKey(key, () => createShowcaseMetropolis());
 }

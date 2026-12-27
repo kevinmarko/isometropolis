@@ -3,6 +3,7 @@
  * for a city, how a Pride parade is hosted and paid for, the yearly one in Summer, and how the renderer dresses it.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
+import { preloadAllCatalogPacks } from '../render3d/buildings/catalogLoader.ts';
 import * as THREE from 'three';
 import { TerrainMeshCache } from '../render/terrainMesh.ts';
 import { drawAt } from './helpers/catalogDraw.ts';
@@ -121,6 +122,9 @@ describe('gay bar and naturist campground: 3D', () => {
 });
 
 describe('gay bars side by side', () => {
+  beforeAll(async () => {
+    await preloadAllCatalogPacks();
+  });
   it('neighbouring bars look different, in a plain district and in a painted one', () => {
     for (const theme of ['auto_era', 'brick_art_deco'] as const) {
       const looks = Array.from({ length: 8 }, (_, i) => drawAt('gay_bar', 40 + i, 40, 4, { theme })?.label ?? 'corner pub');

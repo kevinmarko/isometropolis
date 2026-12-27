@@ -15,6 +15,7 @@ import { GLOBAL_HOME_DESIGNS } from './globalHomes.ts';
 import { GLOBAL_COMMERCE_DESIGNS } from './globalCommerce.ts';
 import { GLOBAL_CIVIC_DESIGNS } from './globalCivic.ts';
 import { keepColours } from '../kit.ts';
+import { registerRealWorldDesigns } from '../catalogRegistry.ts';
 import type { RealWorldDesign } from './types.ts';
 
 export type { RealWorldDesign } from './types.ts';
@@ -35,6 +36,7 @@ export const REAL_WORLD_DESIGNS: readonly RealWorldDesign[] = [
 
 const BY_TYPE = new Map<StructureType, RealWorldDesign[]>();
 for (const d of REAL_WORLD_DESIGNS) BY_TYPE.set(d.structure, [...(BY_TYPE.get(d.structure) ?? []), d]);
+registerRealWorldDesigns('catalog-realworld', REAL_WORLD_DESIGNS);
 
 /** The real-world looks that fit a lot (`cityMix.ts` draws one). */
 export function fittingRealWorld(st: StructureType, area: number, era: number, district: VisualDistrict, theme: DistrictArchTheme): RealWorldDesign[] {

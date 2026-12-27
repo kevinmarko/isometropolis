@@ -4371,10 +4371,10 @@ body.photo-mode .picker-float { display: none; }
 #city-supply-chain-section .supply-stat-l { font-size: 11px; color: var(--text-main); }
 #city-supply-chain-section .supply-districts { margin-top: 8px; }
 #city-supply-chain-section .supply-bad-card { border-color: #ef4444; }
-#city-supply-chain-section .supply-info-card { border-color: #38bdf8; }
+#city-supply-chain-section .supply-info-card { border-color: var(--gold, #e5b454); }
 #city-supply-chain-section .supply-badge { font-size: 11px; font-weight: 700; }
 #city-supply-chain-section .supply-bad { color: #f87171; }
-#city-supply-chain-section .supply-info { color: #38bdf8; }
+#city-supply-chain-section .supply-info { color: var(--gold, #e5b454); }
 #city-supply-chain-section .supply-ok { color: #4ade80; }
 #city-supply-chain-section .supply-cause { margin: 3px 0; }
 
@@ -4460,8 +4460,8 @@ body.photo-mode .picker-float { display: none; }
   font-weight: 700;
   padding: 1px 8px;
   border-radius: 999px;
-  background: rgba(56, 189, 248, 0.18);
-  color: #38bdf8;
+  background: rgba(229, 180, 84, 0.18);
+  color: var(--gold, #e5b454);
 }
 #city-events-section .event-phase-bar {
   height: 4px;
@@ -4470,11 +4470,11 @@ body.photo-mode .picker-float { display: none; }
   background: rgba(255, 255, 255, 0.08);
   overflow: hidden;
 }
-#city-events-section .event-phase-bar > div { height: 100%; background: #38bdf8; }
+#city-events-section .event-phase-bar > div { height: 100%; background: var(--gold, #e5b454); }
 #city-events-section .event-issues { margin: 4px 0 0; padding-left: 0; list-style: none; }
 #city-events-section .event-issue { margin: 4px 0; padding-left: 8px; border-left: 3px solid #fbbf24; }
 #city-events-section .event-issue-bad { border-left-color: #ef4444; }
-#city-events-section .event-issue-mild { border-left-color: #38bdf8; }
+#city-events-section .event-issue-mild { border-left-color: var(--gold, #e5b454); }
 #city-events-section .event-upcoming { margin: 8px 0 0; padding-left: 18px; font-size: 12px; }
 .event-ok { color: #4ade80; }
 .event-insp-issue { color: #fbbf24; }
@@ -6085,7 +6085,15 @@ body:has(#underground-bar:is(:popover-open, .\:popover-open)) .draft-plan-bar {
   opacity: 0.9;
 }
 
+.transit-ride-cockpit {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 12;
+}
+
 body.photo-mode .coaster-ride-cockpit,
+body.photo-mode .transit-ride-cockpit,
 body.photo-mode .coaster-ride-hud {
   display: none !important;
 }

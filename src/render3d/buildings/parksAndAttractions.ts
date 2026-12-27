@@ -44,7 +44,7 @@ import {
   getWaterParkSpec,
   normalizeCustomCoasterDesign,
 } from './ridePaths.ts';
-import { buildNaturistCamp } from './catalog/prideVenues.ts';
+import { buildNaturistCamp } from './prideCore.ts';
 
 export type ParkAttractionStructureType =
   | 'campsite'

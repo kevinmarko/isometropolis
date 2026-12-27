@@ -28,6 +28,7 @@ import {
   stepHerds,
 } from '../sim/hunting.ts';
 import { MAP_SIZE, type Civilization, type Tile, type UnitAgent } from '../types.ts';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 
 const SEED = 2026;
 // Open country far from every capital on seed 2026 (the fishing tests carve the same ground).
@@ -58,7 +59,7 @@ function setWoods(t: Tile): void {
 
 /** A world with the box carved to open woodland and no units at all, so a test's deer are the only wildlife. */
 function woodsWorld(rivals = false): { w: WorldState; me: Civilization } {
-  const w = new WorldState('living_pantheon', SEED, false, { rivals });
+  const w = cachedWorldFromKey(`lp:${SEED}:r=${rivals}`, () => new WorldState('living_pantheon', SEED, false, { rivals }));
   for (let y = BOX.y0; y <= BOX.y1; y++) for (let x = BOX.x0; x <= BOX.x1; x++) setWoods(w.tiles[y][x]);
   w.units.length = 0;
   w.totalTicks = 0;

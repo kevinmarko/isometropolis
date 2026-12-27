@@ -86,7 +86,7 @@ import {
 } from '../disasters.ts';
 import { cloneColonyCharters } from '../envoysAndCharters.ts';
 import { createWorldMap } from '../mapGen.ts';
-import { withCanonicalTileShape } from '../tileShape.ts';
+import { copyTilePlain, withCanonicalTileShape } from '../tileShape.ts';
 import { cloneServiceFunding, normalizeServiceFunding } from '../budget.ts';
 import { applySpectacleRefunds, normalizeSpectacleHostedTick, pendingSpectacleRefunds } from '../spectacles.ts';
 import { cloneAiRivalryState } from '../aiRivalry.ts';
@@ -195,7 +195,7 @@ export function buildWorldSnapshot(world: WorldState, calendar: SlowCalendarPair
         const outRow: Tile[] = new Array(w);
         for (let x = 0; x < w; x++) {
           const t = srcRow[x];
-          const c: Tile = { ...t };
+          const c: Tile = copyTilePlain(t);
           c.previewSeed = undefined; // a design being tried on is never saved
           c.drawbridgeOpen = t.drawbridgeOpen ? true : undefined;
           c.multiTileOrigin = t.multiTileOrigin ? { x: t.multiTileOrigin.x, y: t.multiTileOrigin.y } : null;
@@ -541,7 +541,7 @@ export function applyWorldSnapshotBody(
         }
       }
       return withCanonicalTileShape({
-        ...t,
+        ...copyTilePlain(t),
         structure,
         resourceNode,
         resourceAmount,
