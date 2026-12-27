@@ -129,8 +129,19 @@ function isPavedRoadGround(t: Tile): boolean {
 }
 
 /** Winter is only white in a snowy winter (sim/seasons.ts); a mild one is a cold, muted, snowless frost. */
-function seasonGrass(base: RGB, season: Season, h: number, snowy = true, pal: ClimateTerrainPalette = DEFAULT_PAL): RGB {
-  if (season === 'Winter') return snowy ? mix(base, pal.snow, 0.82) : mix(base, C.frost, 0.5);
+function seasonGrass(
+  base: RGB,
+  season: Season,
+  h: number,
+  snowy = true,
+  pal: ClimateTerrainPalette = DEFAULT_PAL,
+  snowVar = 0
+): RGB {
+  if (season === 'Winter') {
+    if (!snowy) return mix(base, C.frost, 0.5);
+    const drift = Math.min(1, Math.max(0, h * 0.35 + snowVar * 0.65));
+    return mix(base, mix(pal.snow, pal.snowShade, 0.08 + drift * 0.32), 0.76 + drift * 0.07);
+  }
   if (season === 'Autumn') return mix(base, C.autumn, 0.45 + h * 0.1);
   if (season === 'Spring') return mix(base, C.springTint, 0.25);
   return base;
@@ -221,8 +232,8 @@ export function applyMeadowTint(
   }
   // Subtle upland plain warming between lowland basins (~1) and hillside terraces (~2.3)
   if (elevation > 1.15) {
-    const upland = smooth01(1.15, 2.25, elevation) * 0.16 * k;
-    out = mix(out, mix(pal.hill, pal.dryGrass, 0.35), upland);
+    const upland = smooth01(1.15, 2.25, elevation) * 0.22 * k;
+    out = mix(out, mix(pal.hill, pal.dryGrass, 0.48), upland);
   }
   return out;
 }
@@ -1957,7 +1968,8 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
     if (lap > 0.03) c = shade(c, 0.94);
     else if (lap < -0.03) c = shade(c, 1.04);
     c = shade(c, 1 + Math.min(0.04, hv * ELEV_UNIT * 0.03));
-    c = seasonGrass(c, season, hv * ELEV_UNIT, snowy, pal);
+    const snowVar = season === 'Winter' && snowy ? fbm2(vx * 0.055 + 7, vy * 0.055 - 11, 97) : 0;
+    c = seasonGrass(c, season, hv * ELEV_UNIT, snowy, pal, snowVar);
     if (mountain > 0 && cnt > 0) c = applyAlpineRock(c, vx, vy, hv, mountain / cnt, pal, season, snowy);
     // [review-fix] cooled basalt rim around lava lakes (the lava tiles themselves are drawn molten, see lavaHeatAt)
     if (lavaChunk) {

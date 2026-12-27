@@ -1523,11 +1523,12 @@ export class ConstructionAnim3D {
       pendTilt = 0.09 * Math.sin(t * Math.PI);
     }
 
-    // 1. Crane upper jib assembly (uniform scale `jibScale` keeps cab & lattice angles crisp)
+    // 1. Crane upper jib assembly (non-uniform boost on compact cranes keeps cab & boom legible from isometric range)
+    const compactCross = cr.craneKind === 'compact' ? Math.max(0.75, jibScale * 1.4) : jibScale;
     this._pos.set(cr.wx, cr.wy, cr.wz);
     this._euler.set(0, yaw, 0, 'YXZ');
     this._quat.setFromEuler(this._euler);
-    this._scale.set(jibScale, jibScale, jibScale);
+    this._scale.set(compactCross, compactCross, jibScale);
     this._mat.compose(this._pos, this._quat, this._scale);
     const craneHex =
       craneIdx > 0
@@ -1536,7 +1537,7 @@ export class ConstructionAnim3D {
           ? 0xf0ad14
           : cr.craneKind === 'tower'
             ? 0xf4c218
-            : 0xeca022;
+            : 0xd97706;
     this.emitInstance(this.craneJibPool, this._mat, craneHex, site.lit, 0);
 
     // 2. Red trolley riding along underside of jib boom at `cr + jibDir * trolleyDist`

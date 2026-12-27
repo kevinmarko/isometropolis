@@ -38,6 +38,8 @@ export interface SeasonalEmitter {
   variant: number;
   /** Optional relative particle multiplier (defaults to 1). */
   weight?: number;
+  /** Prioritize emitting urban park particles before throttling dense forest emitters. */
+  priority?: boolean;
 }
 
 const SPRING_COLS: ReadonlyArray<[number, number, number]> = [
@@ -103,8 +105,9 @@ export function collectSeasonalEmitters(
           out.push({ x: tx + 0.5, y: baseY + 0.16, z: ty + 0.5, span: 0.44, mode: 2, variant: 3 });
         }
       } else if (season === 'Spring') {
-        if (
-          (st === 'park' && t.parkStyle !== 'sports') ||
+        if (st === 'park' && t.parkStyle !== 'sports') {
+          out.push({ x: tx + 0.5, y: baseY + 0.54, z: ty + 0.5, span: 0.4, mode: 0, variant: 0, priority: true });
+        } else if (
           st === 'botanical_dome' ||
           st === 'reserve_lodge' ||
           st === 'nature_boardwalk' ||
@@ -114,8 +117,8 @@ export function collectSeasonalEmitters(
         }
       } else if (season === 'Autumn') {
         if (st === 'park') {
-          // Give city parks 2x particle weight so autumn leaf drift shines in urban parks even near dense forests
-          out.push({ x: tx + 0.5, y: baseY + 0.52, z: ty + 0.5, span: 0.45, mode: 0, variant: 1, weight: 2 });
+          // Give city parks priority & 2x particle weight so autumn leaf drift shines in urban parks even near dense forests
+          out.push({ x: tx + 0.5, y: baseY + 0.52, z: ty + 0.5, span: 0.45, mode: 0, variant: 1, weight: 2, priority: true });
         } else if (t.terrain === 'forest' && st === 'none') {
           out.push({ x: tx + 0.5, y: baseY + 0.6, z: ty + 0.5, span: 0.44, mode: 0, variant: 1 });
         }
@@ -313,51 +316,64 @@ export class SeasonalParticles3D {
     }
 
     const perEmitter = season === 'Winter' ? 5 : season === 'Summer' ? 3 : 4;
-    let totalWanted = 0;
-    for (let i = 0; i < emitters.length; i++) totalWanted += perEmitter * (emitters[i].weight ?? 1);
-    const keepProb = totalWanted > MAX_SEASONAL_PARTICLES ? MAX_SEASONAL_PARTICLES / totalWanted : 1;
+    const priorityBudget = Math.min(600, MAX_SEASONAL_PARTICLES);
+    let priorityWanted = 0;
+    let regularWanted = 0;
+    for (let i = 0; i < emitters.length; i++) {
+      const w = perEmitter * (emitters[i].weight ?? 1);
+      if (emitters[i].priority) priorityWanted += w;
+      else regularWanted += w;
+    }
+    const prioKeep = priorityWanted > priorityBudget ? priorityBudget / priorityWanted : 1;
+    const regBudget = Math.max(0, MAX_SEASONAL_PARTICLES - Math.min(priorityWanted, priorityBudget));
+    const regKeep = regularWanted > regBudget ? regBudget / regularWanted : 1;
 
     let n = 0;
-    for (let i = 0; i < emitters.length && n < MAX_SEASONAL_PARTICLES; i++) {
-      const em = emitters[i];
-      const countForEmitter = perEmitter * (em.weight ?? 1);
-      for (let k = 0; k < countForEmitter && n < MAX_SEASONAL_PARTICLES; k++) {
-        if (keepProb < 1 && hash01(Math.round(em.x * 7) + k, Math.round(em.z * 7) + i, 913) > keepProb) {
-          continue;
+    const emitPass = (wantPriority: boolean, keepProb: number): void => {
+      for (let i = 0; i < emitters.length && n < MAX_SEASONAL_PARTICLES; i++) {
+        const em = emitters[i];
+        if (Boolean(em.priority) !== wantPriority) continue;
+        const countForEmitter = perEmitter * (em.weight ?? 1);
+        for (let k = 0; k < countForEmitter && n < MAX_SEASONAL_PARTICLES; k++) {
+          if (keepProb < 1 && hash01(Math.round(em.x * 7) + k, Math.round(em.z * 7) + i, 913) > keepProb) {
+            continue;
+          }
+          const h1 = hash01(i, k, 915);
+          const h2 = hash01(i + 17, k + 31, 917);
+          const h3 = hash01(i + 53, k + 7, 919);
+
+          const p3 = n * 3;
+          this.posArr[p3] = em.x + (h1 - 0.5) * em.span;
+          this.posArr[p3 + 1] = em.y + (em.mode === 0 ? (h2 - 0.5) * 0.14 : em.mode === 2 ? h2 * 0.16 : 0);
+          this.posArr[p3 + 2] = em.z + (h3 - 0.5) * em.span;
+
+          const palette =
+            season === 'Spring'
+              ? SPRING_COLS
+              : season === 'Autumn'
+                ? AUTUMN_COLS
+                : em.mode === 2
+                  ? FIREFLY_COLS
+                  : null;
+          const c = palette ? palette[(i + k) % palette.length] : HEARTH_SMOKE_COL;
+          this.colArr[p3] = c[0];
+          this.colArr[p3 + 1] = c[1];
+          this.colArr[p3 + 2] = c[2];
+
+          const s4 = n * 4;
+          this.seedArr[s4] = (k / perEmitter + h1 * 0.35) % 1;
+          this.seedArr[s4 + 1] =
+            em.mode === 0 ? 0.12 + h2 * 0.08 : em.mode === 2 ? 0.25 + h2 * 0.35 : 0.16 + h2 * 0.06;
+          this.seedArr[s4 + 2] = em.span;
+          this.seedArr[s4 + 3] = em.mode;
+
+          this.sizeArr[n] = em.mode === 0 ? 4.4 : em.mode === 2 ? 3.8 : 4.2;
+          n++;
         }
-        const h1 = hash01(i, k, 915);
-        const h2 = hash01(i + 17, k + 31, 917);
-        const h3 = hash01(i + 53, k + 7, 919);
-
-        const p3 = n * 3;
-        this.posArr[p3] = em.x + (h1 - 0.5) * em.span;
-        this.posArr[p3 + 1] = em.y + (em.mode === 0 ? (h2 - 0.5) * 0.14 : em.mode === 2 ? h2 * 0.16 : 0);
-        this.posArr[p3 + 2] = em.z + (h3 - 0.5) * em.span;
-
-        const palette =
-          season === 'Spring'
-            ? SPRING_COLS
-            : season === 'Autumn'
-              ? AUTUMN_COLS
-              : em.mode === 2
-                ? FIREFLY_COLS
-                : null;
-        const c = palette ? palette[(i + k) % palette.length] : HEARTH_SMOKE_COL;
-        this.colArr[p3] = c[0];
-        this.colArr[p3 + 1] = c[1];
-        this.colArr[p3 + 2] = c[2];
-
-        const s4 = n * 4;
-        this.seedArr[s4] = (k / perEmitter + h1 * 0.35) % 1;
-        this.seedArr[s4 + 1] =
-          em.mode === 0 ? 0.12 + h2 * 0.08 : em.mode === 2 ? 0.25 + h2 * 0.35 : 0.16 + h2 * 0.06;
-        this.seedArr[s4 + 2] = em.span;
-        this.seedArr[s4 + 3] = em.mode;
-
-        this.sizeArr[n] = em.mode === 0 ? 3.4 : em.mode === 2 ? 3.8 : 4.2;
-        n++;
       }
-    }
+    };
+    emitPass(true, prioKeep);
+    emitPass(false, regKeep);
 
     this.count = n;
     this.points.geometry.setDrawRange(0, n);

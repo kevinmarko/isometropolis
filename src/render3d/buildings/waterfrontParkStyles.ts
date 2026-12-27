@@ -1426,14 +1426,14 @@ export function buildPocketParkCenterpiece(lot: Lot, styleIdx: number, ck: numbe
   if (styleIdx === 2) {
     // Zen Koi Pond & Arched Timber Footbridge (freezes into a reflective Winter ice pond)
     const frozen = lot.season === 'Winter';
-    f.rbox(s, -0.175 * ck, -0.145 * ck, 0.175 * ck, 0.145 * ck, 0.016, 0.012, frozen ? wc(rgb('#d8e4ec')) : wc(P.limestone[3]));
-    f.flat(f.b.g, -0.155 * ck, -0.125 * ck, 0.155 * ck, 0.125 * ck, 0.029, frozen ? rgb('#b9e4f5') : AQUA_POND, on ? (frozen ? 3.18 : 3.45) : 0);
+    f.rbox(s, -0.175 * ck, -0.145 * ck, 0.175 * ck, 0.145 * ck, 0.016, 0.012, frozen ? wc(rgb('#8292a1')) : wc(P.limestone[3]), frozen ? { top: wc(rgb('#c9d6e0')) } : {});
+    f.flat(f.b.g, -0.155 * ck, -0.125 * ck, 0.155 * ck, 0.125 * ck, 0.029, frozen ? rgb('#76b3d1') : AQUA_POND, on ? (frozen ? 3.18 : 3.45) : 0);
     // Stepped arched cedar footbridge spanning the pond
     f.rbox(s, -0.185 * ck, -0.04 * ck, 0.185 * ck, 0.04 * ck, 0.031, 0.014, wc(CEDAR));
     f.rbox(s, -0.11 * ck, -0.038 * ck, 0.11 * ck, 0.038 * ck, 0.045, 0.01, wc(P.woodLight));
     // Stepping stones leading smoothly onto both ends of the arched cedar bridge (staying well inside r < 0.24)
     for (const su of [-0.212 * ck, 0.212 * ck]) {
-      f.cyl(s, su, 0.016, 0, 0.021 * ck, 0.006, frozen ? wc(rgb('#e5edf2')) : wc(P.limestone[1]), 8);
+      f.cyl(s, su, 0.016, 0, 0.021 * ck, 0.006, frozen ? wc(rgb('#c9d6e0')) : wc(P.limestone[1]), 8);
     }
     detail(f, () => {
       // Sleek cedar footbridge handrails & posts
