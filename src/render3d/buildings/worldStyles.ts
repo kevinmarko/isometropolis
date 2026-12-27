@@ -50,6 +50,7 @@ import {
   buildTokyoMetroGov,
   buildTokyoMoriTower,
 } from './worldSkyscrapers.ts';
+import { dressEntry } from './world/signature.ts';
 import {
   buildNyc30Rock,
   buildNyc432Park,
@@ -1485,7 +1486,7 @@ export interface WorldStyleBuilderEntry {
   silhouette?: 'round' | 'stepped';
 }
 
-export const WORLD_STYLE_BUILDERS: ReadonlyArray<WorldStyleBuilderEntry> = [
+const CATALOG: ReadonlyArray<WorldStyleBuilderEntry> = [
   // ======================== 1. NYC Brownstone, Pre-War & Manhattan Skyline (57: 13 D1 + 17 D2 + 27 D3)
   // Low Density (D1)
   { name: 'nycBrownstone', label: 'Brooklyn Brownstone Rowhouse', city: 'New York City', density: 1, skyscraper: false, theme: 'nyc_brownstone', fn: buildNycBrownstone, st: 'house' },
@@ -1908,6 +1909,9 @@ export const WORLD_STYLE_BUILDERS: ReadonlyArray<WorldStyleBuilderEntry> = [
   ...DUTCH_ENTRIES,
   ...OTTOMAN_ENTRIES,
 ];
+
+/** Every design, each wrapped with its district's finishing pass (yard, roof props, facade details). */
+export const WORLD_STYLE_BUILDERS: ReadonlyArray<WorldStyleBuilderEntry> = CATALOG.map(dressEntry);
 
 const ENTRY_BY_NAME: Readonly<Record<string, WorldStyleBuilderEntry>> = Object.fromEntries(
   WORLD_STYLE_BUILDERS.map((entry) => [entry.name, entry])

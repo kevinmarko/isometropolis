@@ -9,7 +9,7 @@
 import type { GeoBatch, RGB, V3 } from '../../geoKit.ts';
 import { rgb, shade } from '../../geoKit.ts';
 import { Frame, Lot, detail, mansard } from '../kit.ts';
-import { curtainBands, lotMetrics } from './shared.ts';
+import { PRI_HELPER, curtainBands, later, lotMetrics, styleRoom } from './shared.ts';
 
 /** Gap between a facade and anything painted on it. */
 const OFF = 0.0028;
@@ -22,6 +22,7 @@ export const TRUNK = rgb('#6b4a32');
 export const CLAY = rgb('#b8653f');
 export const LAMP_GLOW = rgb('#ffdc8c');
 const PANE = rgb('#46657d');
+const BRASS = rgb('#e0bd62');
 export const BLOOMS: readonly RGB[] = [rgb('#e0526a'), rgb('#f2b63c'), rgb('#d873b4'), rgb('#f08048')];
 
 /* ------------------------------------------------------------------------------------------ */
@@ -135,6 +136,14 @@ export function balcony(f: Frame, face: Face, t: number, w: number, y: number, s
     f.quad(f.b.s, on(face, t0, y + 0.01, depth), on(face, t1, y + 0.01, depth), on(face, t1, y + 0.01, 0), on(face, t0, y + 0.01, 0), slab);
     panel(f, face, t0, t1, y - 0.002, y + 0.01, shade(slab, 0.82), depth);
     panel(f, face, t0, t1, y + 0.03, y + 0.038, rail, depth - 0.002);
+    // stone corbels under the slab (two triangles each, seen from either side)
+    for (const tc of [t0 + 0.012, t1 - 0.012]) {
+      const a = on(face, tc, y - 0.002, 0.002);
+      const b = on(face, tc, y - 0.002, depth - 0.008);
+      const c = on(face, tc, y - 0.024, 0.002);
+      later(f, PRI_HELPER, [a, b, c], shade(slab, 0.7));
+      later(f, PRI_HELPER, [a, c, b], shade(slab, 0.7));
+    }
     for (let i = 0; i <= 3; i++) {
       const tp = t0 + 0.004 + ((w - 0.014) * i) / 3;
       panel(f, face, tp, tp + 0.006, y + 0.01, y + 0.03, rail, depth - 0.0035);
@@ -148,7 +157,36 @@ export function door(f: Frame, face: Face, t: number, y: number, w: number, h: n
     panel(f, face, t - w / 2 - 0.01, t + w / 2 + 0.01, y, y + h + 0.01, frame, out);
     panel(f, face, t - w / 2, t + w / 2, y, y + h, col, out + 0.002);
     if (arched) gableTri(f, face, t - w / 2 - 0.01, t + w / 2 + 0.01, y + h + 0.01, w * 0.45, frame, out);
+    doorTrim(f, face, t, y, w, h, col, frame, arched, out);
   });
+}
+
+/** Handle, panel line, stone step and (on a square-headed door) a little hood on brackets. */
+function doorTrim(f: Frame, face: Face, t: number, y: number, w: number, h: number, col: RGB, frame: RGB, arched: boolean, out: number): void {
+  const room = styleRoom(face.side, face.plane);
+  if (room <= 0 || h < 0.04) return;
+  const quad = (a: V3, b: V3, c: V3, d: V3, tint: RGB): void => later(f, PRI_HELPER, [a, b, c, d], tint);
+  const flat = (t0: number, t1: number, y0: number, y1: number, tint: RGB, o: number): void =>
+    quad(on(face, t0, y0, o), on(face, t1, y0, o), on(face, t1, y1, o), on(face, t0, y1, o), tint);
+  flat(t + w * 0.2, t + w * 0.34, y + h * 0.42, y + h * 0.52, BRASS, out + 0.0035);
+  if (w > 0.038) flat(t - 0.0016, t + 0.0016, y + 0.004, y + h * 0.94, shade(col, 0.66), out + 0.0032);
+  const stepOut = Math.min(out + 0.018, room);
+  if (stepOut > out + 0.006) {
+    const t0 = t - w / 2 - 0.014;
+    const t1 = t + w / 2 + 0.014;
+    quad(on(face, t0, y + 0.008, stepOut), on(face, t1, y + 0.008, stepOut), on(face, t1, y + 0.008, 0), on(face, t0, y + 0.008, 0), shade(frame, 0.92));
+    flat(t0, t1, y, y + 0.008, shade(frame, 0.74), stepOut);
+  }
+  const hoodOut = Math.min(out + 0.022, room);
+  if (!arched && hoodOut > out + 0.008 && w > 0.03) {
+    const t0 = t - w / 2 - 0.016;
+    const t1 = t + w / 2 + 0.016;
+    const hy = y + h + 0.012;
+    const hood = shade(col, 1.25);
+    quad(on(face, t0, hy + 0.008, hoodOut), on(face, t1, hy + 0.008, hoodOut), on(face, t1, hy + 0.017, 0), on(face, t0, hy + 0.017, 0), hood);
+    flat(t0, t1, hy, hy + 0.008, shade(hood, 0.72), hoodOut);
+    for (const k of [t0 + 0.003, t1 - 0.008]) flat(k, k + 0.005, hy - 0.016, hy, shade(frame, 0.8), out + 0.0028);
+  }
 }
 
 /** A sloped awning, striped when two colours are given. */
@@ -161,7 +199,17 @@ export function awningStripes(f: Frame, face: Face, t0: number, t1: number, y: n
       const col = i % 2 === 0 ? colA : colB;
       f.quad(f.b.s, on(face, a, y, depth), on(face, b, y, depth), on(face, b, y + drop, OFF), on(face, a, y + drop, OFF), col);
       panel(f, face, a, b, y - 0.012, y, shade(col, 0.82), depth);
+      // scalloped edge
+      const sc = Math.max(1, Math.round((b - a) / 0.03));
+      for (let k = 0; k < sc; k++) {
+        const s0 = a + ((b - a) * k) / sc;
+        const s1 = a + ((b - a) * (k + 1)) / sc;
+        later(f, PRI_HELPER, [on(face, s0, y - 0.012, depth), on(face, (s0 + s1) / 2, y - 0.024, depth), on(face, s1, y - 0.012, depth)], shade(col, 0.82));
+      }
     }
+    // closed ends
+    later(f, PRI_HELPER, [on(face, t0, y, depth), on(face, t0, y + drop, OFF), on(face, t0, y, OFF)], shade(colA, 0.72));
+    later(f, PRI_HELPER, [on(face, t1, y, depth), on(face, t1, y, OFF), on(face, t1, y + drop, OFF)], shade(colA, 0.72));
   });
 }
 
@@ -192,6 +240,7 @@ export function block(f: Frame, u: number, y: number, v: number, su: number, sy:
 export function chimney(f: Frame, u: number, y: number, v: number, h: number, col: RGB, pot: RGB = CLAY, wide = 0.05): void {
   detail(f, () => {
     f.box(f.b.s, u, y, v, wide, h, 0.032, col, { top: WHITE_TRIM });
+    f.box(f.b.s, u, y + h - 0.016, v, wide + 0.01, 0.009, 0.042, shade(col, 1.2));
     f.box(f.b.s, u - wide * 0.22, y + h, v, 0.012, 0.02, 0.012, pot);
     f.box(f.b.s, u + wide * 0.22, y + h, v, 0.012, 0.02, 0.012, pot);
   });
@@ -266,6 +315,8 @@ export function lamp(f: Frame, u: number, y: number, v: number, lit: boolean, h 
   detail(f, () => {
     f.box(f.b.s, u, y, v, 0.009, h, 0.009, pole);
     f.box(lit ? f.b.e : f.b.s, u, y + h, v, 0.022, 0.022, 0.022, lit ? LAMP_GLOW : WHITE_TRIM, { e: lit ? 2.7 : 0 });
+    // a pitched cap over the lantern
+    cone(f, u, y + h + 0.022, v, 0.019, 0.016, shade(pole, 1.2));
   });
 }
 
