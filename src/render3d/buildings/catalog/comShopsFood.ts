@@ -32,6 +32,7 @@ import {
 import { dayGlassTint, WARM_LIT } from '../world/shared.ts';
 import { parasol } from '../civicKit.ts';
 import { stratifiedIndex } from '../spatialVariety.ts';
+import { doorTrimAt, dressed, winTrim, type WinTrimOpts } from './resTrim.ts';
 
 type F = Lot['f'];
 type Bat = F['b']['s'];
@@ -96,8 +97,9 @@ function patch(c: C, u0: number, v0: number, u1: number, v1: number, hex: string
 }
 
 /** Glazing pane on a wall plane: dark by day (warm tint only when powered), warm glow at night, zero when dark. */
-function pane(c: C, cu: number, cv: number, nu: number, nv: number, t0: number, t1: number, y0: number, y1: number, base: RGB, e = 0.6, off = 0.004): void {
+function pane(c: C, cu: number, cv: number, nu: number, nv: number, t0: number, t1: number, y0: number, y1: number, base: RGB, e = 0.6, off = 0.004, trim?: WinTrimOpts): void {
   c.f.face(c.f.b.g, cu, cv, nu, nv, t0, t1, y0, y1, dayGlassTint(base, WARM_LIT, c.on, 0.15), c.on ? e : 0, off);
+  winTrim(c.f, cu, cv, nu, nv, t0, t1, y0, y1, off, trim);
 }
 
 /** Emissive solid (lantern, lamp, fire bowl); a dull unlit solid when the lot has no power. Steady accent band. */
@@ -218,6 +220,8 @@ interface ShopO {
   letters?: number;
 }
 
+const SHOPFRONT: WinTrimOpts = { noSill: true, noLintel: true, noJambs: true };
+
 /** Ground-floor shopfront on the front (+v) wall plane at v = vf: bulkhead, glazing, mullions, door and fascia. */
 function shopfront(c: C, u0: number, u1: number, vf: number, y: number, gh: number, o: ShopO): void {
   const f = c.f;
@@ -233,9 +237,10 @@ function shopfront(c: C, u0: number, u1: number, vf: number, y: number, gh: numb
     const b = a + cell;
     if (i === doorI) {
       f.face(s, 0, vf, 0, 1, a + 0.014, b - 0.014, y + 0.03, gy1 - 0.004, o.door, 0, 0.005);
+      doorTrimAt(f, (a + b) / 2, vf, 0, 1, y + 0.03, cell - 0.028, gy1 - 0.034 - y, o.door, 0.0042, { hood: false, step: true });
     } else {
       f.face(s, 0, vf, 0, 1, a + 0.008, b - 0.008, y + 0.03, gy0 - 0.002, o.rise, 0, 0.004);
-      pane(c, 0, vf, 0, 1, a + 0.008, b - 0.008, gy0, gy1, o.glass, 0.45 + 0.35 * ((i * 37 + c.seed) % 10) / 10);
+      pane(c, 0, vf, 0, 1, a + 0.008, b - 0.008, gy0, gy1, o.glass, 0.45 + 0.35 * ((i * 37 + c.seed) % 10) / 10, 0.004, SHOPFRONT);
     }
   }
   for (let i = 0; i <= n; i++) {
@@ -325,6 +330,7 @@ function planter(c: C, u: number, y: number, v: number, su = 0.04, sv = 0.02, le
 function frontDoor(c: C, u: number, vf: number, y: number, w: number, h: number, col: RGB, hood: RGB): void {
   const f = c.f;
   f.face(f.b.s, 0, vf, 0, 1, u - w / 2, u + w / 2, y + 0.03, y + 0.03 + h, col, 0, 0.0065);
+  doorTrimAt(f, u, vf, 0, 1, y + 0.03, w, h, col, 0.0065, { hood: false, step: true });
   f.rbox(f.b.s, u - w / 2 - 0.012, vf, u + w / 2 + 0.012, vf + 0.03, y + 0.034 + h, 0.008, hood);
 }
 
@@ -1859,7 +1865,46 @@ function buildDarkKitchenDroneHub(lot: Lot): void {
 // REGISTRY
 // ============================================================================
 
-export const COM_SHOPS_FOOD_CATALOG: readonly ComIndVariantEntry[] = [
+/** Forecourt props per design, placed into whatever room it leaves free (most important first). */
+const YARDS: Readonly<Record<string, string>> = {
+  pavementCafeParasols: 'planter sign bike bins',
+  coachingInnCourtyard: 'barrel cart sign bench',
+  greenGrocerCrates: 'produce crates sign cart',
+  butcherHangingAwning: 'sign crates bench bike',
+  teaHouseLanterns: 'parasol bench planter sign',
+  thatchedCiderHouse: 'barrel cart picnic veg',
+  villageBakeryChimney: 'firewood sign cafe crates',
+  nightMarketStalls: 'crates cart bins bike',
+  arcadedFruitMarket: 'produce crates cart sign',
+  alehouseBowls: 'barrel picnic bench sign',
+  riversideSmokehouse: 'fish barrel firewood picnic',
+  meadHallLonghouse: 'barrel firewood picnic cart',
+  viennaCoffeehouse: 'cafe sign planter lamp',
+  irishPubShopfront: 'barrel bench sign lamp',
+  wineBarBarrelFront: 'barrel cafe planter sign',
+  longTableBeerHall: 'barrel picnic sign bike',
+  speakeasyHiddenDoor: 'crates bins barrel lamp',
+  iceCreamConeSign: 'parasol bench sign bike',
+  jazzCellarClub: 'lamp sign bench bins',
+  cornerBodegaWalkup: 'produce crates vending bins',
+  whiskyDistilleryTavern: 'barrel pallets sign cart',
+  sakeKuraTaproom: 'barrel sign bench urn',
+  crepeKioskPlaza: 'cafe parasol sign bike',
+  ironGlassMarketHall: 'produce crates cart bench',
+  glassBoxKopitiam: 'cafe vending planter sign',
+  bubbleTeaTower: 'sign bench bike planter',
+  foodTruckCourt: 'picnic bins parasol sign',
+  glassRooftopTerrace: 'planter cafe bike sign',
+  tikiBarPalapa: 'parasol picnic planter sign',
+  foodCoopGreenhouse: 'veg produce butt bike',
+  convenienceForecourt: 'vending bins rack sign',
+  containerTaproomDeck: 'picnic barrel pallets bike',
+  cortenTaproomShed: 'picnic barrel pallets sign',
+  verticalFarmMarketTower: 'produce crates rack pallets',
+  darkKitchenDroneHub: 'pallets bins bike vending',
+};
+
+export const COM_SHOPS_FOOD_CATALOG: readonly ComIndVariantEntry[] = dressed<ComIndVariantEntry>([
   // Age I
   { name: 'pavementCafeParasols', label: 'Pavement Café with Parasols', style: 'Ochre Stucco Terrace Café', fn: buildPavementCafeParasols, structures: ['bistro'], minEra: 1 },
   { name: 'coachingInnCourtyard', label: 'Half-Timber Coaching Inn', style: 'English Jettied Coaching Inn', fn: buildCoachingInnCourtyard, structures: ['tavern'], minEra: 1 },
@@ -1898,4 +1943,4 @@ export const COM_SHOPS_FOOD_CATALOG: readonly ComIndVariantEntry[] = [
   { name: 'cortenTaproomShed', label: 'Corten Steel Taproom', style: 'Mono-Pitch Rust-Steel Brewpub', fn: buildCortenTaproomShed, structures: ['taproom'], minEra: 4 },
   { name: 'verticalFarmMarketTower', label: 'Vertical-Farm Market Tower', style: 'Grow-Light Urban Farm', fn: buildVerticalFarmMarketTower, structures: ['market', 'grocer'], minEra: 5 },
   { name: 'darkKitchenDroneHub', label: 'Dark-Kitchen Drone Hub', style: 'Delivery Hub with Landing Pad', fn: buildDarkKitchenDroneHub, structures: ['bistro', 'grocer'], minEra: 5 },
-];
+], YARDS);

@@ -29,6 +29,7 @@ import {
 } from '../kit.ts';
 import { dayGlassTint, emitStrut, WARM_LIT, COOL_LIT } from '../world/shared.ts';
 import { stratifiedIndex } from '../spatialVariety.ts';
+import { doorTrimAt, dressed, winTrim, type WinTrimOpts } from './resTrim.ts';
 
 type F = Lot['f'];
 
@@ -94,8 +95,9 @@ function patch(c: C, u0: number, v0: number, u1: number, v1: number, hex: string
 }
 
 /** Glazing pane on a wall plane: dark by day, warm (or cool) glow at night, zero when unpowered. */
-function pane(c: C, cu: number, cv: number, nu: number, nv: number, t0: number, t1: number, y0: number, y1: number, base: RGB, e = 0.6, off = 0.004, tint: RGB = WARM_LIT): void {
+function pane(c: C, cu: number, cv: number, nu: number, nv: number, t0: number, t1: number, y0: number, y1: number, base: RGB, e = 0.6, off = 0.004, tint: RGB = WARM_LIT, trim?: WinTrimOpts): void {
   c.f.face(c.f.b.g, cu, cv, nu, nv, t0, t1, y0, y1, dayGlassTint(base, tint, c.on, 0.15), c.on ? e : 0, off);
+  winTrim(c.f, cu, cv, nu, nv, t0, t1, y0, y1, off, trim);
 }
 
 /** Glass quad with outward winding (domes, roofs, lathes). */
@@ -253,6 +255,8 @@ function walls(c: C, u0: number, v0: number, u1: number, v1: number, y: number, 
   return y + H;
 }
 
+const SHOPFRONT: WinTrimOpts = { noSill: true, noLintel: true, noJambs: true };
+
 /** Ground-floor shopfront on the front (+v) wall plane: bulkhead, glazing, mullions, door, fascia with lettering. */
 function shopfront(c: C, u0: number, u1: number, vf: number, y: number, gh: number, frame: RGB, fascia: RGB, ink: RGB | null = null): void {
   const f = c.f;
@@ -268,9 +272,10 @@ function shopfront(c: C, u0: number, u1: number, vf: number, y: number, gh: numb
     const b = a + cell;
     if (i === doorI) {
       f.face(s, 0, vf, 0, 1, a + 0.016, b - 0.016, y + 0.028, gy1 - 0.004, shade(frame, 0.7), 0, 0.005);
+      doorTrimAt(f, (a + b) / 2, vf, 0, 1, y + 0.028, cell - 0.032, gy1 - 0.032 - y, shade(frame, 0.7), 0.0042, { hood: false, step: true });
     } else {
       f.face(s, 0, vf, 0, 1, a + 0.008, b - 0.008, y + 0.028, gy0 - 0.002, shade(frame, 0.85), 0, 0.004);
-      pane(c, 0, vf, 0, 1, a + 0.008, b - 0.008, gy0, gy1, rgb('#4a6678'), 0.45 + 0.03 * ((i * 37 + c.seed) % 10));
+      pane(c, 0, vf, 0, 1, a + 0.008, b - 0.008, gy0, gy1, rgb('#4a6678'), 0.45 + 0.03 * ((i * 37 + c.seed) % 10), 0.004, WARM_LIT, SHOPFRONT);
     }
   }
   for (let i = 0; i <= n; i++) {
@@ -2882,7 +2887,51 @@ function buildSportsScreenTavern(lot: Lot): void {
 // REGISTRY
 // ============================================================================
 
-export const COM_SHOPS_FOOD2_CATALOG: readonly ComIndVariantEntry[] = [
+/** Forecourt props per design, placed into whatever room it leaves free (most important first). */
+const YARDS: Readonly<Record<string, string>> = {
+  sf2_caravanserai: 'urn crates cart pots',
+  sf2_adobeTradingPost: 'urn crates cart barrel',
+  sf2_yurtTeaCamp: 'firewood urn bench crates',
+  sf2_stiltFishMarket: 'fish barrel crates sign',
+  sf2_windmillBakery: 'cart crates cafe sign',
+  sf2_moundCellar: 'barrel crates bench sign',
+  sf2_oastHouseInn: 'barrel cart picnic sign',
+  sf2_gatehouseTavern: 'barrel sign bench crates',
+  sf2_rondavelBeerYard: 'picnic barrel firewood urn',
+  sf2_zigzagTeaPavilion: 'parasol urn bench planter',
+  sf2_thermopolium: 'urn crates cafe pots',
+  sf2_hullRoofAlehouse: 'barrel fish picnic sign',
+  sf2_staddleGranary: 'produce cart barrel bench',
+  sf2_floatingMarket: 'crates produce barrel',
+  sf2_coffeePotStand: 'cafe sign bench bins',
+  sf2_doughnutBakery: 'cafe sign bike bins',
+  sf2_lobsterShack: 'fish picnic barrel sign',
+  sf2_bandstandBeerGarden: 'picnic barrel parasol lamp',
+  sf2_waterTowerBrewpub: 'picnic barrel pallets sign',
+  sf2_firehouseTaproom: 'barrel picnic bike sign',
+  sf2_pullmanBar: 'cafe lamp sign bench',
+  sf2_decoZigguratLounge: 'lamp planter sign cafe',
+  sf2_paddleSteamerBar: 'barrel crates cafe sign',
+  sf2_gasholderFoodHall: 'picnic bike planter sign',
+  sf2_clocktowerFoodHall: 'cafe bench planter sign',
+  sf2_gambrelBarnBrewery: 'barrel pallets picnic cart',
+  sf2_falseFrontMercantile: 'crates barrel cart sign',
+  sf2_milkBottleDairy: 'cart crates bike sign',
+  sf2_gridshellMarket: 'produce crates cafe bike',
+  sf2_bubbleDomeMarket: 'produce crates planter sign',
+  sf2_carParkRooftopCafe: 'parasol vending bollards bike',
+  sf2_skyPodBar: 'planter bench lamp sign',
+  sf2_spiralGardenLounge: 'planter parasol bench sign',
+  sf2_automatMart: 'vending bins bike sign',
+  sf2_aframeBrewhouse: 'picnic firewood barrel sign',
+  sf2_offsetCubeLounge: 'planter cafe lamp bench',
+  sf2_yokochoAlley: 'crates vending bins sign',
+  sf2_geodesicTaproom: 'picnic barrel planter bike',
+  sf2_solarDriveIn: 'picnic bins sign bench',
+  sf2_sportsScreenTavern: 'picnic barrel sign bike',
+};
+
+export const COM_SHOPS_FOOD2_CATALOG: readonly ComIndVariantEntry[] = dressed<ComIndVariantEntry>([
   // Age I
   { name: 'sf2_caravanserai', label: 'Caravanserai Courtyard Bazaar', style: 'Silk Road Arcaded Caravanserai', fn: buildCaravanserai, structures: ['market'], minEra: 1 },
   { name: 'sf2_adobeTradingPost', label: 'Terraced Adobe Trading Post', style: 'Pueblo Adobe with Brush Ramada', fn: buildAdobeTradingPost, structures: ['grocer', 'market'], minEra: 1 },
@@ -2926,4 +2975,4 @@ export const COM_SHOPS_FOOD2_CATALOG: readonly ComIndVariantEntry[] = [
   { name: 'sf2_geodesicTaproom', label: 'Geodesic Dome Taproom', style: 'Faceted Glass Beer Dome', fn: buildGeodesicTaproom, structures: ['taproom'], minEra: 4 },
   { name: 'sf2_solarDriveIn', label: 'Solar Charge-and-Dine Drive-In', style: 'Butterfly-Canopy Diner Pod', fn: buildSolarDriveIn, structures: ['bistro', 'grocer'], minEra: 5 },
   { name: 'sf2_sportsScreenTavern', label: 'Big-Screen Sports Tavern', style: 'Video-Wall Fan Pub', fn: buildSportsScreenTavern, structures: ['tavern'], minEra: 4 },
-];
+], YARDS);

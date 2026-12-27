@@ -40,6 +40,7 @@ import { cropBed, flowerPatch, groundPath, groundRect, shrub, stepStones } from 
 import { WARM_LIT, dayGlassTint } from '../world/shared.ts';
 import { archFace } from '../heroKit.ts';
 import type { ResidentialExpansionEntry } from '../residentialExpansion.ts';
+import { doorTrimAt, dressed, winTrim } from './resTrim.ts';
 
 // ============================================================================
 // Shared private helpers (small pieces, never whole buildings)
@@ -112,6 +113,7 @@ function lantern(c: C, u: number, v: number, y: number): void {
 /** Door slab proud of the front wall at v = vEdge. */
 function door(c: C, u: number, vEdge: number, y: number, w: number, h: number, col: RGB): void {
   c.f.rbox(c.f.b.s, u - w / 2, vEdge + 0.005, u + w / 2, vEdge + 0.013, y, h, c.wc(col));
+  doorTrimAt(c.f, u, vEdge, 0, 1, y, w, h, c.wc(col), 0.013);
 }
 
 /** Water basin with coping; glows steadily (2.5+ accent band, e = 2.6) only when lit & unboarded. */
@@ -210,6 +212,7 @@ function glassFace(
   const on = c.on && !c.boarded;
   const col = dayGlassTint(c.wc(base), WARM_LIT, on, 0.15);
   c.f.face(c.f.b.g, cu, cv, nu, nv, t0, t1, y0, y1, col, on ? e : 0, off);
+  winTrim(c.f, cu, cv, nu, nv, t0, t1, y0, y1, off);
 }
 
 /** Dark arched openings across a wall plane (n arches between tangential offsets t0..t1). */
@@ -2188,7 +2191,46 @@ function buildMountainLodgeEstate(lot: Lot): void {
   void hv;
 }
 
-export const RES_VILLAS_CATALOG: readonly ResidentialExpansionEntry[] = [
+/** Yard props per design, placed into whatever room it leaves free (most important first). */
+const YARDS: Readonly<Record<string, string>> = {
+  moorish_carmen_garden: 'urn pots birdbath bench',
+  mughal_garden_pavilion: 'urn topiary bench rocks',
+  norman_manor_keep: 'well cart barrel hay wood',
+  tuscan_fattoria_farmstead: 'cart hay veg barrel urn coop',
+  persian_garden_pavilion: 'urn pots bench topiary',
+  chinese_scholar_estate: 'rocks urn bench topiary',
+  javanese_joglo_estate: 'urn coop pots cart',
+  portuguese_quinta_manor: 'urn well bench veg',
+  hanok_yangban_estate: 'urn urn veg wood',
+  swahili_coral_house: 'urn pots bench crates well',
+  venetian_gothic_palazzetto: 'urn lamp bench topiary',
+  italianate_campanile_villa: 'birdbath urn topiary bench',
+  gilded_age_shingle_cottage: 'parasol bench birdbath flowers',
+  beaux_arts_country_house: 'urn topiary lamp bench birdbath',
+  greek_revival_plantation: 'urn bench swing veg',
+  english_baroque_house: 'topiary urn birdbath bench lamp',
+  jacobean_strapwork_house: 'topiary birdbath bench flowers',
+  swiss_grand_chalet: 'wood veg bench butt hay',
+  louisiana_raised_plantation: 'bench swing veg barrel',
+  deco_seaside_villa: 'parasol planter bench lamp',
+  mission_revival_hacienda: 'urn well pots bench',
+  neo_gothic_castle_villa: 'well topiary lamp bench',
+  dacha_estate: 'veg veg wood bbq swing picnic',
+  case_study_glass_house: 'parasol planter bbq rocks bench',
+  brutalist_hillside_villa: 'rocks planter parasol bench',
+  desert_modern_courtyard: 'rocks bbq parasol planter',
+  scandi_lakeside_modern: 'picnic wood bbq bike',
+  bauhaus_white_villa: 'parasol planter bike bench',
+  miami_modern_villa: 'parasol planter bbq lamp',
+  brise_soleil_tropical_villa: 'parasol planter rocks urn',
+  earth_sheltered_green_villa: 'veg coop butt bench',
+  rammed_earth_winery_villa: 'barrel crates cart picnic',
+  solar_sawtooth_eco_estate: 'veg butt bike picnic coop',
+  eichler_atrium_house: 'bbq swing mail planter parasol',
+  mountain_lodge_estate: 'wood firewood picnic bench barrel',
+};
+
+export const RES_VILLAS_CATALOG: readonly ResidentialExpansionEntry[] = dressed<ResidentialExpansionEntry>([
   // Age I (11)
   { id: 'moorish_carmen_garden', label: 'Granada Carmen Garden House', style: 'Moorish Andalusian', fn: buildMoorishCarmen, structures: ['villa'], minEra: 1, maxEra: 3 },
   { id: 'mughal_garden_pavilion', label: 'Mughal Char-Bagh Pavilion Estate', style: 'Mughal Garden', fn: buildMughalGardenPavilion, structures: ['villa'], minEra: 1, maxEra: 3 },
@@ -2227,4 +2269,4 @@ export const RES_VILLAS_CATALOG: readonly ResidentialExpansionEntry[] = [
   { id: 'solar_sawtooth_eco_estate', label: 'Solar Sawtooth Eco-Estate', style: 'Solar Eco Estate', fn: buildSolarSawtoothEstate, structures: ['villa'], minEra: 5 },
   { id: 'eichler_atrium_house', label: 'Mid-Century Atrium Post-and-Beam House', style: 'Mid-Century Atrium', fn: buildEichlerAtriumHouse, structures: ['villa'], minEra: 4 },
   { id: 'mountain_lodge_estate', label: 'Modern Mountain Lodge Estate', style: 'Mountain Contemporary', fn: buildMountainLodgeEstate, structures: ['villa'], minEra: 4 },
-];
+], YARDS);

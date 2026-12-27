@@ -27,6 +27,7 @@ import {
 import { WARM_LIT, dayGlassTint } from '../world/shared.ts';
 import { archFace } from '../heroKit.ts';
 import type { ResidentialExpansionEntry } from '../residentialExpansion.ts';
+import { doorTrimAt, dressed, winTrim } from './resTrim.ts';
 
 // ============================================================================
 // Shared private helpers (small pieces, never whole buildings)
@@ -139,6 +140,7 @@ function lantern(c: C, u: number, v: number, y: number, col: RGB = LANTERN_GLOW)
 /** Door slab proud of the front wall at v = vEdge. */
 function door(c: C, u: number, vEdge: number, y: number, w: number, h: number, col: RGB): void {
   c.f.rbox(c.f.b.s, u - w / 2, vEdge + 0.005, u + w / 2, vEdge + 0.014, y, h, c.wc(col));
+  doorTrimAt(c.f, u, vEdge, 0, 1, y, w, h, c.wc(col), 0.014);
 }
 
 /** Bronze-tinted glazing for rooms that should read warm after dark. */
@@ -173,6 +175,7 @@ function pane(c: C, cu: number, cv: number, nu: number, nv: number, t0: number, 
   if (t1 - t0 < 0.004 || y1 - y0 < 0.004) return;
   const col = dayGlassTint(c.wc(base), WARM_LIT, c.on, 0.15);
   c.f.face(c.f.b.g, cu, cv, nu, nv, t0, t1, y0, y1, col, c.on ? e : 0, off);
+  winTrim(c.f, cu, cv, nu, nv, t0, t1, y0, y1, off);
 }
 
 /** Solid glazed volume with slim mullions on the front and right faces. */
@@ -2451,7 +2454,51 @@ function buildTennisEstate(lot: Lot): void {
 
 // ---- registry ----
 
-export const RES_VILLAS2_CATALOG: readonly ResidentialExpansionEntry[] = [
+/** Yard props per design, placed into whatever room it leaves free (most important first). */
+const YARDS: Readonly<Record<string, string>> = {
+  v2_moated_manor: 'well cart barrel hay',
+  v2_moon_gate_mansion: 'urn rocks bench topiary',
+  v2_samurai_residence: 'rocks urn bench well',
+  v2_maya_palace: 'urn rocks crates',
+  v2_harled_tower_house: 'well wood hay cart',
+  v2_atlas_kasbah: 'urn well crates veg',
+  v2_minoan_villa: 'urn urn crates bench',
+  v2_boyar_terem: 'well wood barrel cart veg',
+  v2_hill_station_bungalow: 'bench parasol birdbath flowers',
+  v2_cour_dhonneur_chateau: 'topiary urn lamp bench',
+  v2_quadrant_palladian: 'topiary birdbath bench urn',
+  v2_roughcast_gable_house: 'birdbath bench veg butt',
+  v2_red_well_house: 'veg bench swing flowers',
+  v2_adirondack_lodge: 'wood firewood picnic bench',
+  v2_maze_manor: 'topiary birdbath urn bench',
+  v2_caribbean_great_house: 'parasol bench urn barrel',
+  v2_coffee_fazenda: 'crates cart barrel coop veg',
+  v2_indigo_mansion: 'urn pots bench lamp',
+  v2_dragon_villa: 'rocks urn bench lamp',
+  v2_hunting_lodge: 'wood firewood doghouse bench',
+  v2_terrace_palace: 'urn topiary lamp bench',
+  v2_palm_house_villa: 'birdbath planter bench parasol',
+  v2_damascene_house: 'urn pots bench',
+  v2_steamboat_house: 'bench barrel parasol planter',
+  v2_great_a_frame: 'wood firewood picnic bbq',
+  v2_horse_stud: 'hay cart barrel wood crates',
+  v2_folded_plate_house: 'parasol bbq planter rocks',
+  v2_triple_vault_house: 'planter parasol rocks bike',
+  v2_pinwheel_house: 'bbq picnic planter bike swing',
+  v2_stream_bridge_house: 'rocks bench planter picnic',
+  v2_pink_wall_house: 'urn parasol planter rocks bench',
+  v2_tropical_court_house: 'parasol urn planter rocks',
+  v2_helipad_villa: 'parasol lamp planter bbq',
+  v2_ring_house: 'planter rocks bench bike',
+  v2_ribbon_villa: 'parasol planter rocks bbq',
+  v2_twin_barns: 'hay wood picnic veg',
+  v2_lagoon_villa: 'parasol planter bbq rocks',
+  v2_faceted_copper_house: 'planter rocks bench lamp',
+  v2_car_gallery_villa: 'lamp planter bollards bike',
+  v2_tennis_estate: 'bench parasol planter bbq',
+};
+
+export const RES_VILLAS2_CATALOG: readonly ResidentialExpansionEntry[] = dressed<ResidentialExpansionEntry>([
   { id: 'v2_moated_manor', label: 'Moated Timber Manor with Gate Tower', style: 'English Moated Manor', fn: buildMoatedManor, structures: ['villa'], minEra: 1, maxEra: 3 },
   { id: 'v2_moon_gate_mansion', label: 'Moon-Gate Courtyard Mansion', style: 'Chinese Courtyard House', fn: buildMoonGateMansion, structures: ['villa'], minEra: 1, maxEra: 3 },
   { id: 'v2_samurai_residence', label: 'Samurai Residence with Long Gatehouse', style: 'Japanese Buke-Zukuri', fn: buildSamuraiResidence, structures: ['villa'], minEra: 1, maxEra: 3 },
@@ -2492,4 +2539,4 @@ export const RES_VILLAS2_CATALOG: readonly ResidentialExpansionEntry[] = [
   { id: 'v2_faceted_copper_house', label: 'Folded Copper-Roof Villa', style: 'Faceted Contemporary', fn: buildFacetedCopperHouse, structures: ['villa'], minEra: 5 },
   { id: 'v2_car_gallery_villa', label: 'Glass Car-Gallery Villa', style: 'Contemporary Estate', fn: buildCarGalleryVilla, structures: ['villa'], minEra: 5 },
   { id: 'v2_tennis_estate', label: 'Tennis Court Estate with Pavilion', style: 'Contemporary Estate', fn: buildTennisEstate, structures: ['villa'], minEra: 5 },
-];
+], YARDS);

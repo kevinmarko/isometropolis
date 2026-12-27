@@ -38,6 +38,7 @@ import {
   regularRing,
   type Pt2,
 } from '../world/shared.ts';
+import { doorTrimAt, dressed, winTrim, type WinTrimOpts } from './resTrim.ts';
 
 /* ------------------------------------------------------------------------------------------ */
 /* Parts kit                                                                                    */
@@ -134,9 +135,11 @@ export function sb(c: C, w: S, a: number, b: number, o0: number, o1: number, y: 
   c.f.rbox(metal ? c.f.b.m : c.f.b.s, Math.min(p[0], q[0]), Math.min(p[2], q[2]), Math.max(p[0], q[0]), Math.max(p[2], q[2]), y, h, K(c, hex), top ? { top: K(c, top) } : {});
 }
 /** Window pane: dark by day, warm at night when powered. */
-export function pane(c: C, w: S, a: number, b: number, y0: number, y1: number, hex = '#466074', e = 0.6, off = 0.005): void {
+export function pane(c: C, w: S, a: number, b: number, y0: number, y1: number, hex = '#466074', e = 0.6, off = 0.005, trim?: WinTrimOpts): void {
   c.f.face(c.f.b.g, w.cu, w.cv, w.nu, w.nv, a, b, y0, y1, dayGlassTint(K(c, hex), e < 0.23 ? COOL_LIT : WARM_LIT, c.on, 0.15), c.on ? e : 0, off);
+  winTrim(c.f, w.cu, w.cv, w.nu, w.nv, a, b, y0, y1, off, trim);
 }
+const SHOPFRONT: WinTrimOpts = { noSill: true, noLintel: true, noJambs: true };
 /** Neon face (0.9-2.0); dull paint when unpowered. */
 export function neon(c: C, w: S, a: number, b: number, y0: number, y1: number, hex: string, off = 0.012, e = 1.3): void {
   const col = rgb(hex);
@@ -203,6 +206,7 @@ export function awn(c: C, w: S, a: number, b: number, y: number, depth: number, 
 export function door(c: C, w: S, t: number, y: number, hw: number, h: number, hex: string, frame = '#e8dcc0'): void {
   fc(c, w, t - hw - 0.008, t + hw + 0.008, y, y + h + 0.008, K(c, frame), 0.008);
   fc(c, w, t - hw, t + hw, y, y + h, K(c, hex), 0.0105);
+  doorTrimAt(c.f, w.cu + w.nv * t, w.cv - w.nu * t, w.nu, w.nv, y, hw * 2, h, K(c, hex), 0.0105, { trim: K(c, frame) });
 }
 export interface ShopO { fas: string; fr?: string; gl?: string; dr?: string; ris?: string; ink?: string; n?: number; aw?: [string, string?]; awd?: number }
 /** Shopfront across a wall: stall riser, glazing, posts, door, fascia, optional lettering and awning. */
@@ -212,10 +216,13 @@ export function shop(c: C, w: S, a: number, b: number, y: number, gh: number, o:
   const y1 = y + gh - 0.034;
   for (let i = 0; i < n; i++) {
     const p = a + i * cell;
-    if (i === dI) fc(c, w, p + 0.008, p + cell - 0.008, y + 0.004, y1, K(c, o.dr ?? '#6b4630'), 0.006);
-    else {
+    if (i === dI) {
+      fc(c, w, p + 0.008, p + cell - 0.008, y + 0.004, y1, K(c, o.dr ?? '#6b4630'), 0.006);
+      const t = p + cell / 2;
+      doorTrimAt(c.f, w.cu + w.nv * t, w.cv - w.nu * t, w.nu, w.nv, y + 0.004, cell - 0.016, y1 - y - 0.004, K(c, o.dr ?? '#6b4630'), 0.0055, { hood: false });
+    } else {
       fc(c, w, p + 0.006, p + cell - 0.006, y + 0.004, y + 0.032, K(c, o.ris ?? o.fas), 0.008);
-      pane(c, w, p + 0.006, p + cell - 0.006, y + 0.034, y1, o.gl ?? '#4b6b80', 0.5 + 0.3 * hash01(c.seed, i, 5101), 0.0065);
+      pane(c, w, p + 0.006, p + cell - 0.006, y + 0.034, y1, o.gl ?? '#4b6b80', 0.5 + 0.3 * hash01(c.seed, i, 5101), 0.0065, SHOPFRONT);
     }
   }
   detail(c.f, () => {
@@ -2414,10 +2421,57 @@ function glassGableGastropub(lot: Lot): void {
   bulbs(c, [-U * 0.9, G + 0.13, V * 0.46], [U * 0.66, G + 0.13, V * 0.46], 8 + 3 * c.z);
 }
 
+/** Forecourt props per design, placed into whatever room it leaves free (most important first). */
+const YARDS: Readonly<Record<string, string>> = {
+  brassRailHotelBar: 'lamp planter sign bench',
+  conservatoryGinBar: 'pots cafe planter sign',
+  boathouseCocktailBar: 'barrel parasol bench sign',
+  observatoryLounge: 'telescope bench planter lamp',
+  airshipMooringLounge: 'crates cafe lamp sign',
+  lidoPoolsideBar: 'parasol bench planter sign',
+  siloCocktailBar: 'barrel cafe planter sign',
+  sleeperCarBar: 'cafe lamp barrel sign',
+  cantileverSunsetBar: 'parasol planter bench',
+  railwayArchTap: 'barrel picnic sign crates',
+  hopKilnTaproom: 'barrel cart picnic sign',
+  tankRoomTaproom: 'barrel pallets picnic bike',
+  skepGardenMeadery: 'flowers barrel picnic birdbath',
+  windmillBreweryTap: 'barrel cart picnic sign',
+  turfCaskCellar: 'barrel cart bench sign',
+  firehouseTaproom: 'picnic barrel bike sign',
+  tramDepotTaproom: 'barrel picnic bike lamp',
+  hopFarmBrewpub: 'barrel hay picnic cart',
+  steamStackNoodles: 'crates bike bench sign',
+  trattoriaCourtyard: 'pots urn cafe sign',
+  dosaCanteen: 'pots bike bench sign',
+  mahoganyChopHouse: 'lamp sign planter bench',
+  upturnedHullGrill: 'fish barrel picnic firewood',
+  chessCafe: 'cafe parasol bench planter',
+  petalBrunchHouse: 'parasol flowers planter bike',
+  seedGrainStore: 'cart crates barrel hay',
+  cheeseCaveGrocer: 'barrel crates produce cart',
+  millWheelGrocer: 'cart crates produce sign',
+  giantTeapotMerchant: 'cafe crates planter sign',
+  milkBottleDairy: 'cart crates bike sign',
+  refillGrocer: 'produce butt bike crates',
+  mosaicRippleMarket: 'produce crates bench sign',
+  bullringMarket: 'crates produce cart bins',
+  butterCrossMarket: 'produce crates cart barrel',
+  canalBasinMarket: 'barrel crates produce pallets',
+  twinPavilionFlowers: 'flowers pots bench sign',
+  honeycombCanopyMarket: 'produce crates cafe bike',
+  waysideInn: 'barrel bench picnic sign',
+  mountainHutTavern: 'firewood picnic bench barrel',
+  lighthouseKeepersTavern: 'fish barrel picnic rocks',
+  treehouseTavern: 'picnic barrel swing sign',
+  bridgeHouseTavern: 'barrel cafe lamp sign',
+  glassGableGastropub: 'picnic planter cafe sign',
+};
+
 /* ------------------------------------------------------------------------------------------ */
 /* Registry                                                                                     */
 /* ------------------------------------------------------------------------------------------ */
-export const COM_VENUES2_CATALOG: readonly ComIndVariantEntry[] = [
+export const COM_VENUES2_CATALOG: readonly ComIndVariantEntry[] = dressed<ComIndVariantEntry>([
   { name: 'brassRailHotelBar', label: 'Brass-Rail Hotel Bar', style: 'Edwardian Corner Hotel', fn: brassRailHotelBar, structures: ['cocktail_bar'], minEra: 2 },
   { name: 'conservatoryGinBar', label: 'Conservatory Gin Bar', style: 'Victorian Domed Glasshouse', fn: conservatoryGinBar, structures: ['cocktail_bar', 'bistro'], minEra: 2 },
   { name: 'boathouseCocktailBar', label: 'Boathouse Cocktail Bar', style: 'Twin-Gable Rowing Boathouse', fn: boathouseBar, structures: ['cocktail_bar', 'tavern'], minEra: 2 },
@@ -2461,4 +2515,4 @@ export const COM_VENUES2_CATALOG: readonly ComIndVariantEntry[] = [
   { name: 'treehouseTavern', label: 'Great-Oak Treehouse Tavern', style: 'Stilted Cabins in an Oak Crown', fn: treehouseTavern, structures: ['tavern'], minEra: 1 },
   { name: 'bridgeHouseTavern', label: 'Bridge-House Tavern', style: 'Timber House on a Stone Bridge', fn: bridgeHouseTavern, structures: ['tavern'], minEra: 1 },
   { name: 'glassGableGastropub', label: 'Glass-Gable Gastropub', style: 'Contemporary Twin Barns', fn: glassGableGastropub, structures: ['tavern', 'bistro'], minEra: 4 },
-];
+], YARDS);

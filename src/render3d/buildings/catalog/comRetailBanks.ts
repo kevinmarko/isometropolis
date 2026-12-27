@@ -30,6 +30,7 @@ import {
 import { archFace } from '../heroKit.ts';
 import { emitStrut, dayGlassTint, COOL_LIT, WARM_LIT } from '../world/shared.ts';
 import { stratifiedPick } from '../spatialVariety.ts';
+import { dressed, wallWindows } from './resTrim.ts';
 
 const Y0 = 0.008;
 
@@ -118,7 +119,10 @@ function glazing(c: C, d: number, u0: number, v0: number, u1: number, v1: number
   detail(f, () => {
     const w = (2 * half) / bays;
     for (let i = 0; i < bays; i++) {
-      f.face(f.b.g, s.cu, s.cv, s.nu, s.nv, -half + i * w + w * 0.07, -half + (i + 1) * w - w * 0.07, y0, y1, col, e, off);
+      const a = -half + i * w + w * 0.07, b = -half + (i + 1) * w - w * 0.07;
+      f.face(f.b.g, s.cu, s.cv, s.nu, s.nv, a, b, y0, y1, col, e, off);
+      // transom bar across the bay, so tall glass reads as framed sashes up close
+      if (y1 - y0 > 0.04) f.face(f.b.s, s.cu, s.cv, s.nu, s.nv, a, b, y0 + (y1 - y0) * 0.68 - 0.002, y0 + (y1 - y0) * 0.68 + 0.002, c.k('#d5dbd8'), 0, off + 0.004);
     }
   });
 }
@@ -1152,7 +1156,20 @@ function buildBrutalistBank(lot: Lot): void {
     f.box(f.b.s, u, ry + 0.004, -hv * 0.1, 0.14, 0.06, 0.14, conc, { top: concD });
     f.box(f.b.g, u, ry + 0.064, -hv * 0.1, 0.1, 0.014, 0.1, glz(c, '#8aa8b4'), { e: winE(c, 0.14) });
   }
-  detail(f, () => bench(f, -hu * 0.3, hv * 0.8, true));
+  for (const y of [sy + 0.04, sy + 0.04 + FLOOR_H * 1.1]) {
+    for (const [cu, nu] of [[u0, -1], [u1, 1]]) wallWindows(lot, cu, (v0 + v1) / 2, nu, 0, -(v1 - v0) / 2 + 0.03, (v1 - v0) / 2 - 0.03, 3, y, 0.036, 0.06, true, { bar: null, noSill: true, trim: concD });
+    wallWindows(lot, 0, v0, 0, -1, -u1 + 0.03, -u0 - 0.03, 4, y, 0.036, 0.06, true, { bar: null, noSill: true, trim: concD });
+  }
+  detail(f, () => {
+    // shutter-board lines in the raw concrete
+    for (const y of [sy + 0.022, sy + H * 0.5, sy + H - 0.026]) {
+      for (const [cu, cv, nu, nv, hw] of [[0, v1, 0, 1, u1], [0, v0, 0, -1, u1], [u1, (v0 + v1) / 2, 1, 0, (v1 - v0) / 2], [u0, (v0 + v1) / 2, -1, 0, (v1 - v0) / 2]]) {
+        f.face(f.b.s, cu, cv, nu, nv, -hw + 0.004, hw - 0.004, y, y + 0.006, concD, 0, 0.0045);
+      }
+    }
+    for (const u of [u0 + 0.07, u1 - 0.07]) f.box(f.b.s, u, ry + 0.004, v0 + 0.08, 0.07, 0.036, 0.06, c.k('#d6d8d6'), { top: c.k('#8d949a') });
+    bench(f, -hu * 0.3, hv * 0.8, true);
+  });
 }
 
 /** 24. Glass Atrium Bank: a trading-hall glass box with X-bracing, a stepped glass skylight crown and a lit name band. */
@@ -1586,7 +1603,46 @@ function buildHeritageCubeBank(lot: Lot): void {
 // Registry
 // ============================================================================================================
 
-export const COM_RETAIL_BANKS_CATALOG: readonly ComIndVariantEntry[] = [
+/** Forecourt props per design, placed into whatever room it leaves free (most important first). */
+const YARDS: Readonly<Record<string, string>> = {
+  greekTempleBank: 'urn lamp bench topiary',
+  renaissancePalazzoBank: 'lamp topiary bench bollards',
+  moorishArchBank: 'urn planter bench',
+  egyptianRevivalBank: 'urn lamp bench',
+  clockTowerSavingsBank: 'bench lamp planter bike',
+  domedBazaarHall: 'produce crates urn cart',
+  coveredGlassPassage: 'cafe planter bench sign',
+  castIronGlassStore: 'lamp planter sign bench',
+  antiqueArcadeRow: 'sign crates bench pots',
+  bicycleShopWorkshop: 'bike rack crates sign',
+  artNouveauDeptStore: 'lamp planter cafe sign',
+  streamlineModerneStore: 'lamp planter bench sign',
+  giltZigguratBank: 'lamp topiary bollards',
+  vaultDoorBank: 'bollards planter lamp bench',
+  pianoKeyShowroom: 'planter lamp bench bike',
+  toyClockStore: 'bench sign bike planter',
+  neoclassicalMint: 'bollards lamp urn',
+  rollingLadderBookshop: 'bench cafe sign bike',
+  glassCubeDealership: 'bollards planter sign lamp',
+  driveUpCreditUnion: 'planter bollards sign vending',
+  windowlessModernistStore: 'planter bench rack bollards',
+  neonFiveAndDime: 'vending bench sign bins',
+  brutalistConcreteBank: 'bollards planter bench lamp rack',
+  glassAtriumBankHall: 'planter bench bollards lamp',
+  skylightMall: 'planter bench rack sign',
+  designerFlagshipFolds: 'planter bench lamp bollards',
+  popUpContainerMall: 'cafe pallets planter bike sign',
+  tensileSailGallery: 'planter bench cafe',
+  videoWallShowroom: 'bollards planter bench sign',
+  carSiloTower: 'bollards sign lamp bins',
+  greenTerraceStore: 'rack planter bench cafe',
+  digitalBankPavilion: 'planter rack bench vending',
+  twinBankingTower: 'bollards planter bench lamp',
+  glassPyramidAtriumStore: 'planter bench cafe rack',
+  heritageGlassCubeBank: 'bench lamp planter bollards',
+};
+
+export const COM_RETAIL_BANKS_CATALOG: readonly ComIndVariantEntry[] = dressed<ComIndVariantEntry>([
   { name: 'greekTempleBank', label: 'Greek Temple Bank', style: 'Doric Peripteral Temple', fn: buildGreekTempleBank, structures: ['bank'], minEra: 1 },
   { name: 'renaissancePalazzoBank', label: 'Renaissance Palazzo Bank', style: 'Florentine Palazzo', fn: buildPalazzoBank, structures: ['bank', 'emporium'], minEra: 1 },
   { name: 'moorishArchBank', label: 'Moorish Horseshoe-Arch Bank', style: 'Moorish Revival', fn: buildMoorishBank, structures: ['bank'], minEra: 1 },
@@ -1622,4 +1678,4 @@ export const COM_RETAIL_BANKS_CATALOG: readonly ComIndVariantEntry[] = [
   { name: 'twinBankingTower', label: 'Twin Banking Tower', style: 'Skybridge Twin Slabs', fn: buildTwinBankTower, structures: ['bank'], minEra: 5 },
   { name: 'glassPyramidAtriumStore', label: 'Glass Pyramid Atrium Store', style: 'Pyramid Forecourt Store (after the Louvre)', fn: buildPyramidAtriumStore, structures: ['department_store', 'emporium'], minEra: 5 },
   { name: 'heritageGlassCubeBank', label: 'Heritage Bank with Glass Cube', style: 'Stone Hall with Rooftop Cube', fn: buildHeritageCubeBank, structures: ['bank'], minEra: 4 },
-];
+], YARDS);

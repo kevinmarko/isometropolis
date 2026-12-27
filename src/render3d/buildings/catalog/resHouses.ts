@@ -36,6 +36,7 @@ import { WARM_LIT, dayGlassTint, emitStrut } from '../world/shared.ts';
 import { archFace } from '../heroKit.ts';
 import { stratifiedPick } from '../spatialVariety.ts';
 import type { ResidentialExpansionEntry } from '../residentialExpansion.ts';
+import { doorTrimAt, dressed, wallWindows, winTrim } from './resTrim.ts';
 
 type F = Lot['f'];
 
@@ -105,7 +106,7 @@ function wnd(c: C, u: number, y: number, v: number, su: number, sy: number, sv: 
 }
 
 /** Flat window pane on the plane through (cu, cv) with outward normal (nu, nv), optional frame plate behind it. */
-function pane(c: C, cu: number, cv: number, nu: number, nv: number, t0: number, t1: number, y0: number, y1: number, frame: RGB | null = null, day: RGB = WINDAY): void {
+function pane(c: C, cu: number, cv: number, nu: number, nv: number, t0: number, t1: number, y0: number, y1: number, frame: RGB | null = null, day: RGB = WINDAY, underEaves = false): void {
   const f = c.f;
   if (Math.abs(nu) < 0.01) {
     t0 -= cu;
@@ -115,11 +116,13 @@ function pane(c: C, cu: number, cv: number, nu: number, nv: number, t0: number, 
   const on = c.lit > 0 && !c.boarded;
   const e = on ? 0.42 + 0.36 * hash01(cu * 31 + t0 * 17 + cv * 7 + c.seed, y0 * 53 + nu, 3349) : 0;
   f.face(f.b.g, cu, cv, nu, nv, t0, t1, y0, y1, dayGlassTint(day, WARM_LIT, on, 0.15), e, 0.0045);
+  winTrim(f, cu, cv, nu, nv, t0, t1, y0, y1, 0.0045, { trim: frame ?? undefined, noJambs: !!frame, noLintel: underEaves });
 }
 
 /** Front door proud of the +v wall at v = vEdge. */
 function door(c: C, u: number, vEdge: number, y: number, w: number, h: number, col: RGB): void {
   c.f.rbox(c.f.b.s, u - w / 2, vEdge + 0.005, u + w / 2, vEdge + 0.013, y, h, col);
+  doorTrimAt(c.f, u, vEdge, 0, 1, y, w, h, col, 0.013);
 }
 
 /** Stacked slabs (logs, stone courses, board-formed concrete): alternating colours with a 1.5 mm relief. */
@@ -835,8 +838,9 @@ function buildFoursquare(lot: Lot): void {
   }
   pitchedRoof(f, u0 - 0.02, v1 + 0.008, u1 + 0.02, pv, Y0 + 0.104, 0.04, roof, { kind: 'hip', overhang: 0.012, trim });
   door(c, 0.0, v1, Y0 + 0.024, 0.05, 0.065, k('#7a3a2e'));
-  pane(c, -0.17, v1, 0, 1, -0.2, -0.14, Y0 + 0.034, Y0 + 0.09, trim);
-  pane(c, 0.17, v1, 0, 1, 0.14, 0.2, Y0 + 0.034, Y0 + 0.09, trim);
+  // the porch roof sits right on top of these two, so they take no lintel
+  pane(c, -0.17, v1, 0, 1, -0.2, -0.14, Y0 + 0.034, Y0 + 0.09, trim, WINDAY, true);
+  pane(c, 0.17, v1, 0, 1, 0.14, 0.2, Y0 + 0.034, Y0 + 0.09, trim, WINDAY, true);
   lantern(c, 0.05, v1 + 0.02, Y0 + 0.07);
   groundPath(f, 0, pv + 0.01, 0, hv - 0.03, 0.06, k('#cfc7b4'));
   houseStoop(c, 0, pv, Y0, 0.08, trim);
@@ -1332,7 +1336,12 @@ function buildRanch(lot: Lot): void {
   // driveway and walk
   f.flat(s, cu0 + 0.01, v1 + 0.06, cu1 - 0.01, hv - 0.03, Y0 + 0.002, k('#b5b0a4'));
   groundPath(f, m * 0.08, v1 + 0.02, m * 0.0, hv - 0.04, 0.05, k('#d8d2c4'), 4);
+  wallWindows(lot, u0, (v0 + v1) / 2, -1, 0, -(v1 - v0) / 2 + 0.02, (v1 - v0) / 2 - 0.02, 3, Y0 + 0.04, 0.038, 0.034, false, { trim });
+  wallWindows(lot, 0, v0, 0, -1, -u1 + 0.03, -u0 - 0.12, 3, Y0 + 0.04, 0.042, 0.034, false, { trim });
   detail(f, () => {
+    f.face(s, 0, v0, 0, -1, -u0 - 0.09, -u0 - 0.048, Y0, Y0 + 0.062, k('#2f7a8a'), 0, 0.006);
+    f.flat(s, u0 + 0.03, v0 - 0.08, u1 - 0.05, v0 - 0.008, Y0 + 0.0025, k('#c9c2b0'));
+    f.box(s, -m * 0.5, Y0 + wh + 0.17, v0 + 0.12, 0.062, 0.012, 0.062, k('#d8d2c4'));
     f.box(f.b.m, -m * 0.5, Y0 + wh + 0.19 - 0.02, v0 + 0.12, 0.003, 0.05, 0.003, k('#6a7078'));
     f.tree(-hu * 0.72, hv * 0.72, 0.5, 0.15, false, Y0);
     f.box(s, hu * 0.6, Y0, hv - 0.06, 0.008, 0.04, 0.008, k('#8a8f96'));
@@ -1785,7 +1794,46 @@ function buildModernFarmhouse(lot: Lot): void {
 // CATALOG
 // ============================================================================
 
-export const RES_HOUSES_CATALOG: readonly ResidentialExpansionEntry[] = [
+/** Yard props per design, placed into whatever room it leaves free (most important first). */
+const YARDS: Readonly<Record<string, string>> = {
+  ndebele_painted_homestead: 'urn wood coop',
+  kerala_nalukettu_courtyard: 'well urn veg',
+  russian_izba_carved: 'wood veg bench barrel',
+  hebridean_blackhouse: 'fish barrel wood cart',
+  zakopane_highland_house: 'wood bench hay birdbath',
+  toraja_tongkonan: 'urn coop wood veg',
+  malay_kampung_stilt_house: 'urn wash coop fish',
+  stone_town_carved_door_house: 'urn bench pots bike',
+  basque_baserri_farmhouse: 'hay veg wood cart coop barrel',
+  apulian_trulli_cluster: 'urn veg bench well pots',
+  mongolian_ger_compound: 'cart barrel wood pallets',
+  gassho_thatch_farmhouse: 'wood veg well barrel',
+  american_foursquare: 'bench mail veg swing bins flowers',
+  shotgun_house: 'bench wash mail pots bins doghouse veg',
+  dogtrot_log_cabin: 'wood firewood well coop',
+  creole_raised_cottage: 'bench pots veg wash',
+  second_empire_mansard_house: 'urn bench birdbath flowers lamp',
+  carpenter_gothic_cottage: 'birdbath bench flowers mail veg',
+  greek_revival_temple_house: 'urn topiary bench birdbath flowers',
+  italianate_cupola_house: 'birdbath topiary bench flowers lamp',
+  octagon_house: 'bench veg swing flowers',
+  pennsylvania_stone_farmhouse: 'well wood coop veg hay',
+  normandy_tower_cottage: 'well veg flowers bench barrel',
+  falu_red_stuga: 'wood bench flowers veg butt mail',
+  ranch_rambler_carport: 'bbq swing mail bins bike picnic',
+  post_beam_atrium_house: 'picnic bbq planter bike rocks',
+  usonian_brick_house: 'planter rocks bench mail bins bbq',
+  brutalist_concrete_house: 'rocks planter bike bench bins',
+  passive_house_cube: 'veg bike butt bins planter',
+  container_home_stack: 'bbq bike planter picnic bins',
+  earthship_berm_house: 'veg butt coop wood rocks',
+  tiny_house_cluster: 'bike wash veg barrel',
+  barndominium_metal_barn: 'hay pallets wood doghouse bbq mail',
+  printed_dome_house: 'planter bike bench veg rocks',
+  modern_farmhouse_sawtooth_solar: 'veg swing picnic mail bins',
+};
+
+export const RES_HOUSES_CATALOG: readonly ResidentialExpansionEntry[] = dressed<ResidentialExpansionEntry>([
   // Age I (12)
   { id: 'ndebele_painted_homestead', label: 'Ndebele Painted-Wall Homestead', style: 'Southern African Vernacular', fn: buildNdebele, structures: ['house'], minEra: 1 },
   { id: 'kerala_nalukettu_courtyard', label: 'Kerala Nalukettu Courtyard House', style: 'Malabar Courtyard House', fn: buildNalukettu, structures: ['house'], minEra: 1 },
@@ -1824,4 +1872,4 @@ export const RES_HOUSES_CATALOG: readonly ResidentialExpansionEntry[] = [
   { id: 'barndominium_metal_barn', label: 'Metal Barndominium', style: 'Rural Contemporary', fn: buildBarndominium, structures: ['house'], minEra: 4 },
   { id: 'printed_dome_house', label: '3D-Printed Layered Dome House', style: 'Additive Manufacturing', fn: buildPrintedDome, structures: ['house'], minEra: 5 },
   { id: 'modern_farmhouse_sawtooth_solar', label: 'Modern Farmhouse with Solar Sawtooth', style: 'Modern Farmhouse', fn: buildModernFarmhouse, structures: ['house'], minEra: 5 },
-];
+], YARDS);

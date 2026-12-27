@@ -381,7 +381,12 @@ const baseName = (fnName: string): string => {
 
 /** The registry entry of a builder, looking through wrappers that keep the original as `source`. */
 function registered(fn: unknown): [string, string] | undefined {
-  return FN_REGISTRY.get(fn) ?? FN_REGISTRY.get((fn as { source?: unknown } | undefined)?.source);
+  // a catalog entry can be wrapped more than once (yard dressing, then window mottling)
+  for (let f = fn; f; f = (f as { source?: unknown }).source) {
+    const found = FN_REGISTRY.get(f);
+    if (found) return found;
+  }
+  return undefined;
 }
 
 function reg(fn: unknown, fallbackFile: string): { name: string; file: string } {

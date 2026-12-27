@@ -16,6 +16,7 @@ import { cropBed, flowerPatch, groundPath, groundRect, shrub, stepStones } from 
 import { WARM_LIT, dayGlassTint, emitStrut } from '../world/shared.ts';
 import { stratifiedPick } from '../spatialVariety.ts';
 import type { ResidentialExpansionEntry } from '../residentialExpansion.ts';
+import { doorTrimAt, dressed, winTrim } from './resTrim.ts';
 
 type F = Lot['f'];
 
@@ -84,6 +85,7 @@ function win(c: C, cu: number, cv: number, nu: number, nv: number, hw: number, y
   if (frame) f.face(f.b.s, cu, cv, nu, nv, -hw - 0.007, hw + 0.007, y0 - 0.007, y1 + 0.009, frame, 0, 0.0025);
   const e = glow(c, cu * 17 + cv * 7 + nu, y0 + nv);
   f.face(f.b.g, cu, cv, nu, nv, -hw, hw, y0, y1, dayGlassTint(WINDAY, WARM_LIT, c.lit > 0, 0.15), e, 0.005);
+  winTrim(f, cu, cv, nu, nv, -hw, hw, y0, y1, 0.005, { trim: frame ?? undefined, noJambs: !!frame });
 }
 
 /**
@@ -95,6 +97,7 @@ function hearth(c: C, cu: number, cv: number, nu: number, nv: number, hw: number
   if (frame) f.face(f.b.s, cu, cv, nu, nv, -hw - 0.007, hw + 0.007, y0 - 0.007, y1 + 0.009, frame, 0, 0.0025);
   if (c.lit > 0) f.face(f.b.e, cu, cv, nu, nv, -hw, hw, y0, y1, mix(day, WARM_LIT, 0.16), 0.82 + 0.05 * hash01(cu * 31 + cv * 13 + c.seed, y0 * 53, 5098), 0.005);
   else f.face(f.b.s, cu, cv, nu, nv, -hw, hw, y0, y1, day, 0, 0.005);
+  if (hw < 0.06) winTrim(f, cu, cv, nu, nv, -hw, hw, y0, y1, 0.005, { trim: frame ?? undefined, noJambs: !!frame, bar: null });
 }
 
 /** A row of `n` windows across the +v wall between u0 and u1. */
@@ -110,6 +113,7 @@ function winSide(c: C, u: number, v0: number, v1: number, n: number, hw: number,
 /** Front door proud of the +v wall at v = vEdge. */
 function door(c: C, u: number, vEdge: number, y: number, w: number, h: number, col: RGB): void {
   c.f.rbox(c.f.b.s, u - w / 2, vEdge + 0.006, u + w / 2, vEdge + 0.014, y, h, col);
+  doorTrimAt(c.f, u, vEdge, 0, 1, y, w, h, col, 0.014);
 }
 
 /** Row of slim posts along u at v. */
@@ -2287,7 +2291,51 @@ function buildStrawBale(lot: Lot): void {
 // CATALOG
 // ============================================================================
 
-export const RES_HOUSES2_CATALOG: readonly ResidentialExpansionEntry[] = [
+/** Yard props per design, placed into whatever room it leaves free (most important first). */
+const YARDS: Readonly<Record<string, string>> = {
+  h2_musgum_shell: 'urn coop wood veg',
+  h2_dorze_bamboo: 'urn veg wood barrel',
+  h2_samoan_fale: 'urn fish rocks',
+  h2_korowai_treehouse: 'firewood urn rocks fish',
+  h2_uros_reed_island: 'fish urn crates',
+  h2_dogon_compound: 'urn wood coop',
+  h2_kassena_painted: 'urn wood coop wash',
+  h2_bhutan_farmhouse: 'veg wood hay coop',
+  h2_khiva_iwan: 'urn pots bench well',
+  h2_maramures_gate: 'well wood hay bench veg',
+  h2_plovdiv_revival: 'bench flowers urn lamp pots',
+  h2_berat_windows: 'pots bench wash urn veg',
+  h2_curonian_fisher: 'fish bench wood veg barrel',
+  h2_tallinn_stairwell: 'bench wood barrel bike',
+  h2_appalachian_ihouse: 'wash wood bench veg doghouse',
+  h2_bullnose_cottage: 'bench flowers mail birdbath veg',
+  h2_outback_station: 'butt wood doghouse bbq cart',
+  h2_cape_dutch: 'urn bench flowers cart veg',
+  h2_thai_teak: 'urn pots fish bench',
+  h2_rumah_gadang: 'urn veg coop',
+  h2_newari_brick: 'urn pots bench crates',
+  h2_ladakhi_white: 'wood veg urn hay',
+  h2_chiloe_palafito: 'fish barrel crates',
+  h2_valparaiso_tin: 'wash pots bike bench',
+  h2_cusco_balcony: 'pots urn bench crates',
+  h2_tbilisi_balcony: 'bench pots wash bike lamp',
+  h2_lustron_steel: 'mail bins bbq swing picnic flowers',
+  h2_quonset_home: 'mail wash bins doghouse veg bike',
+  h2_futuro_pod: 'telescope rocks bike planter',
+  h2_geodesic_home: 'veg bike telescope butt planter',
+  h2_earth_mound: 'veg coop butt bench',
+  h2_opal_dugout: 'rocks butt cart barrel',
+  h2_dymaxion_round: 'bike planter mail picnic',
+  h2_panel_tube: 'bike planter bbq bins',
+  h2_tropical_prefab: 'bbq planter bike wash',
+  h2_shed_roof_cluster: 'bike wood picnic bbq rocks butt',
+  h2_tilted_remodel: 'veg bins mail bike bbq',
+  h2_sun_tracker: 'planter bike bench rocks',
+  h2_hex_cylinders: 'planter bike bench birdbath bins',
+  h2_straw_bale: 'veg butt coop bench wood',
+};
+
+export const RES_HOUSES2_CATALOG: readonly ResidentialExpansionEntry[] = dressed<ResidentialExpansionEntry>([
   { id: 'h2_musgum_shell', label: 'Musgum Clay Shell House', style: 'Sahel Earth Vernacular', fn: buildMusgum, structures: ['house'], minEra: 1 },
   { id: 'h2_dorze_bamboo', label: 'Dorze Woven Bamboo Beehive', style: 'Ethiopian Highland Vernacular', fn: buildDorze, structures: ['house'], minEra: 1 },
   { id: 'h2_samoan_fale', label: 'Samoan Open Fale', style: 'Polynesian Vernacular', fn: buildFale, structures: ['house'], minEra: 1 },
@@ -2328,4 +2376,4 @@ export const RES_HOUSES2_CATALOG: readonly ResidentialExpansionEntry[] = [
   { id: 'h2_sun_tracker', label: 'Sun-Tracking Cylinder House', style: 'Solar Modern', fn: buildHeliotrope, structures: ['house'], minEra: 5 },
   { id: 'h2_hex_cylinders', label: 'Interlocking Cylinder House with Hexagon Windows', style: 'Constructivist', fn: buildMelnikov, structures: ['house'], minEra: 4 },
   { id: 'h2_straw_bale', label: 'Round-Walled Straw-Bale House', style: 'Natural Building', fn: buildStrawBale, structures: ['house'], minEra: 5 },
-];
+], YARDS);

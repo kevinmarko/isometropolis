@@ -42,6 +42,7 @@ import {
   regularRing,
   type Pt2,
 } from '../world/shared.ts';
+import { doorTrimAt, dressed } from './resTrim.ts';
 
 /* ------------------------------------------------------------------------------------------ */
 /* Shared private helpers                                                                      */
@@ -204,6 +205,7 @@ function lobby(c: C, v: number, halfW: number, y: number, h: number, canopyHex =
   const { f } = c;
   f.face(f.b.g, cu, v, 0, 1, -halfW, halfW, y + 0.004, y + h, glassOf(c, glassHex, WARM_LIT), c.on ? GLOW : 0, 0.008);
   f.rbox(f.b.m, cu - halfW - 0.02, v + 0.004, cu + halfW + 0.02, v + 0.06, y + h, 0.011, col(c, canopyHex));
+  doorTrimAt(f, cu, v, 0, 1, y + 0.004, 0.07, Math.min(0.08, h - 0.014), rgb('#33414e'), 0.008, { trim: col(c, '#dfe2de'), hood: false, step: true });
   detail(f, () => {
     for (const t of [-halfW, 0, halfW]) f.box(f.b.m, cu + t, y + 0.004, v + 0.014, 0.006, h - 0.004, 0.0065, col(c, '#4c535b'));
   });
@@ -1932,7 +1934,51 @@ const entry = (
   minEra: number
 ): ComIndVariantEntry => ({ name, label, style, fn, structures, minEra });
 
-export const COM_OFFICES2_CATALOG: readonly ComIndVariantEntry[] = [
+/** Forecourt props per design, placed into whatever room it leaves free (most important first). */
+const YARDS: Readonly<Record<string, string>> = {
+  of2_pagoda_office_tower: 'urn lamp bench planter',
+  of2_inverted_pyramid: 'planter bench bollards',
+  of2_globe_assurance: 'bollards planter bench lamp',
+  of2_quadrant_stair: 'planter bench rack',
+  of2_sawtooth_bay_tower: 'planter bench bollards',
+  of2_halo_ring_tower: 'planter bench bollards',
+  of2_clover_drums: 'planter bench rack',
+  of2_leaning_gate_twins: 'bollards planter bench',
+  of2_hung_floor_mast: 'planter bench bollards',
+  of2_exposed_services: 'rack bollards bench bins',
+  of2_folded_origami: 'planter bench bollards',
+  of2_looped_cantilever: 'planter bench cafe',
+  of2_hyperboloid_waist: 'planter bench bollards',
+  of2_tulip_bud: 'planter bench topiary',
+  of2_copper_dome_trust: 'topiary lamp bench bollards',
+  of2_iron_oriel_chambers: 'lamp bench rack sign',
+  of2_gothic_press_tower: 'lamp bench sign pallets',
+  of2_porthole_tower: 'planter bench rack',
+  of2_sky_portal_blade: 'planter bench bollards',
+  of2_twin_crescents: 'planter bench cafe rack',
+  of2_honeycomb_pods: 'planter bench rack',
+  of2_three_wing_star: 'planter bench bollards rack',
+  of2_barrel_studios: 'rack cafe bench planter',
+  of2_mission_arcade_court: 'urn pots bench',
+  of2_meadow_landscraper: 'rack picnic bench rocks',
+  of2_tensile_canopy_park: 'cafe rack planter bench',
+  of2_counting_house_yard: 'cart barrel crates bench',
+  of2_geodesic_domes: 'rack picnic planter bench',
+  of2_crisscross_bars: 'rack planter bench bollards',
+  of2_mirror_glass_park: 'planter bench bollards',
+  of2_mainframe_centre: 'bollards sign bench bins',
+  of2_switch_exchange_hall: 'bollards bins pallets lamp',
+  of2_cooling_tower_farm: 'bollards pallets bins sign',
+  of2_reactor_data_campus: 'bollards sign rack bins',
+  of2_solar_data_yard: 'bollards sign pallets bins',
+  of2_louvre_rotunda_hall: 'planter bollards bench sign',
+  of2_chapel_supercomputer: 'bench lamp bollards topiary',
+  of2_rock_portal_vault: 'bollards sign rocks lamp pallets bins',
+  of2_river_cooled_hall: 'bollards bench sign pallets',
+  of2_pixel_compute_cube: 'planter bollards bench sign',
+};
+
+export const COM_OFFICES2_CATALOG: readonly ComIndVariantEntry[] = dressed<ComIndVariantEntry>([
   entry('of2_pagoda_office_tower', 'Pagoda-Tiered Office Tower', 'Tiled-Eave Pagoda Modern', buildPagodaOffice, ['office_tower'], 2),
   entry('of2_inverted_pyramid', 'Top-Heavy Inverted Pyramid Offices', 'Inverted-Ziggurat Brutalism', buildInvertedPyramid, ['office_tower'], 3),
   entry('of2_globe_assurance', 'Globe-Crowned Assurance Building', 'Edwardian Commercial Baroque', buildGlobeAssurance, ['office_tower'], 2),
@@ -1973,4 +2019,4 @@ export const COM_OFFICES2_CATALOG: readonly ComIndVariantEntry[] = [
   entry('of2_rock_portal_vault', 'Granite Rock-Portal Vault', 'Tunnelled Mountain Bunker', buildRockVault, ['data_center'], 3),
   entry('of2_river_cooled_hall', 'River-Cooled Pipe Gallery Hall', 'Water-Cooled Compute', buildWaterCooledHall, ['data_center'], 4),
   entry('of2_pixel_compute_cube', 'Perforated Compute Cube', 'Pixel-Pierced Monolith', buildPixelCube, ['data_center'], 5),
-];
+], YARDS);

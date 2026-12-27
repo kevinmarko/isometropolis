@@ -45,6 +45,7 @@ import {
   regularRing,
   type Pt2,
 } from '../world/shared.ts';
+import { doorTrimAt, dressed } from './resTrim.ts';
 
 /* ------------------------------------------------------------------------------------------ */
 /* Shared private helpers                                                                      */
@@ -184,6 +185,7 @@ function lobby(c: C, v: number, halfW: number, y: number, h: number, canopyHex =
   const { f } = c;
   f.face(f.b.g, 0, v, 0, 1, -halfW, halfW, y + 0.004, y + h, glassOf(c, glassHex, WARM_LIT), c.on ? GLOW : 0, 0.008);
   f.rbox(f.b.m, -halfW - 0.02, v + 0.004, halfW + 0.02, v + 0.075, y + h, 0.011, col(c, canopyHex));
+  doorTrimAt(f, 0, v, 0, 1, y + 0.004, 0.07, Math.min(0.08, h - 0.014), rgb('#33414e'), 0.008, { trim: col(c, '#dfe2de'), hood: false, step: true });
   detail(f, () => {
     f.rbox(f.b.m, -halfW - 0.022, v + 0.068, halfW + 0.022, v + 0.077, y + h + 0.003, 0.005, col(c, '#eceee8'));
     for (const t of [-halfW, 0, halfW]) f.box(f.b.m, t, y + 0.004, v + 0.012, 0.006, h - 0.004, 0.0065, col(c, '#4c535b'));
@@ -1617,6 +1619,21 @@ function buildBermDataCentre(lot: Lot): void {
   }
   detail(f, () => {
     for (const s of [-1, 1]) f.cyl(f.b.m, s * 0.22, Y0, fv + 0.04, 0.007, 0.03, col(c, '#59626b'), 6);
+    // condenser fans on the plant hall, a ladder up its back and cable trays across the roof
+    for (let i = 0; i < 3; i++) {
+      const u = -px * 0.62 + i * px * 0.62;
+      f.box(f.b.s, u, Y0 + h + 0.106, (pz0 + pz1) / 2, 0.052, 0.022, 0.07, col(c, '#c4cacd'), { top: col(c, '#8d949a') });
+      f.cyl(f.b.m, u, Y0 + h + 0.128, (pz0 + pz1) / 2, 0.019, 0.005, col(c, '#3f464e'), 8);
+    }
+    for (const s of [-1, 1]) f.rbox(f.b.m, s * (px + 0.02) - 0.006, pz0, s * (px + 0.02) + 0.006, pz1, Y0 + h, 0.012, col(c, '#7a838a'));
+    // fence posts and rail along the front, with a gap at the portal
+    for (const s of [-1, 1]) {
+      const a = s * 0.24, b = s * (hu - 0.05);
+      for (let i = 0; i <= 5; i++) f.box(f.b.m, a + ((b - a) * i) / 5, Y0, hv - 0.035, 0.007, 0.046, 0.007, col(c, '#6c767d'));
+      for (const y of [0.024, 0.04]) f.rbox(f.b.m, Math.min(a, b), hv - 0.0365, Math.max(a, b), hv - 0.0335, Y0 + y, 0.004, col(c, '#8e98a1'));
+      f.box(f.b.s, s * (hu - 0.06), Y0, hv - 0.09, 0.008, 0.13, 0.008, col(c, '#59626b'));
+      f.box(f.b.s, s * (hu - 0.06), Y0 + 0.13, hv - 0.09, 0.028, 0.012, 0.018, col(c, '#e8e8e0'));
+    }
   });
 }
 
@@ -1670,7 +1687,46 @@ function buildLiquidCoolingPods(lot: Lot): void {
   if (!c.boarded) lampPost(f, -hu + 0.07, hv - 0.06, Y0, 0.09, c.on);
 }
 
-export const COM_OFFICES_CATALOG: readonly ComIndVariantEntry[] = [
+/** Forecourt props per design, placed into whatever room it leaves free (most important first). */
+const YARDS: Readonly<Record<string, string>> = {
+  terracottaRibbonMidrise: 'planter bench rack lamp',
+  brutalistSunshadeSlab: 'planter bench bollards',
+  zigZagTerraceGlassTower: 'planter bench bollards',
+  twistingGlassTower: 'planter bench bollards lamp',
+  hexGridDiagridTower: 'planter bench bollards',
+  slopedAtriumCrownTower: 'planter bench rack',
+  greenTerracedOffice: 'rack planter bench cafe',
+  crossBracedExoTower: 'bollards planter bench',
+  brickTimberLoftOffice: 'rack cafe planter bins bench',
+  skyBridgeTwinTowers: 'planter bench bollards cafe',
+  taperedStoneObelisk: 'bollards lamp bench',
+  streamlineModerneOffice: 'lamp planter bench',
+  cantileverBoxTower: 'planter bench rack',
+  atriumCourtyardOffice: 'bench cafe planter rack',
+  sailCrownTower: 'planter bollards bench',
+  doubleSkinLouvreTower: 'planter bench rack',
+  solarFinTower: 'rack planter bench',
+  steppedZigguratOffice: 'planter bench lamp',
+  glassLanternTower: 'planter bollards lamp bench',
+  postmodernGabledTower: 'urn planter bench lamp',
+  stackedDrumTower: 'planter bench bollards',
+  massTimberMidrise: 'rack planter bench cafe',
+  needleObservationTower: 'bench bollards sign planter',
+  containerCreativeOffice: 'rack cafe pallets bench',
+  pinwheelWingTower: 'planter bench bollards',
+  tiltUpConcreteCampus: 'bollards rack bench bins',
+  courtyardResearchCampus: 'bench rack picnic planter',
+  lakesideBridgeCampus: 'bench picnic rack',
+  hillsideTerraceStartup: 'picnic rack bench parasol',
+  glassLoopCampus: 'bench rack planter cafe',
+  villageGreenCampus: 'picnic bench rack planter',
+  chillerYardColoShed: 'pallets bins bollards',
+  towerDataCentre: 'bollards bins pallets sign',
+  bermedVaultDataCentre: 'bollards sign rocks lamp bins pallets',
+  liquidCoolingPodDataCentre: 'bollards pallets bins sign',
+};
+
+export const COM_OFFICES_CATALOG: readonly ComIndVariantEntry[] = dressed<ComIndVariantEntry>([
   entry('terracottaRibbonMidrise', 'Terracotta Ribbon Mid-Rise', 'Interwar Ribbon-Window Office', buildTerracottaRibbon, ['office_tower'], 2),
   entry('brutalistSunshadeSlab', 'Brutalist Slab with Egg-Crate Sun-Shades', 'Late-Modernist Brutalism', buildBrutalistSlab, ['office_tower', 'business_park'], 3),
   entry('zigZagTerraceGlassTower', 'Zig-Zag Stepped Glass Tower', 'Stacked-Block Contemporary', buildZigZagGlass, ['office_tower'], 4),
@@ -1706,4 +1762,4 @@ export const COM_OFFICES_CATALOG: readonly ComIndVariantEntry[] = [
   entry('towerDataCentre', 'Multi-Storey Tower Data Centre', 'Vertical Data Hall', buildTowerDataCentre, ['data_center', 'office_tower'], 4),
   entry('bermedVaultDataCentre', 'Grass-Roofed Berm Data Centre', 'Earth-Sheltered Data Vault', buildBermDataCentre, ['data_center'], 4),
   entry('liquidCoolingPodDataCentre', 'Liquid-Cooling Pod Data Centre', 'Immersion-Cooled Modular Pods', buildLiquidCoolingPods, ['data_center'], 5),
-];
+], YARDS);

@@ -27,6 +27,7 @@ import { archFace } from '../heroKit.ts';
 import { groundRect, shrub } from '../homeVariants.ts';
 import { WARM_LIT, dayGlassTint } from '../world/shared.ts';
 import type { ResidentialExpansionEntry } from '../residentialExpansion.ts';
+import { doorTrimAt, dressed, winTrim } from './resTrim.ts';
 
 type Fr = Lot['f'];
 type Pt = [number, number];
@@ -166,6 +167,7 @@ function lantern(c: C, u: number, v: number, y: number): void {
 function pane(c: C, u0: number, u1: number, y0: number, y1: number, v: number, k: number, day: RGB = GLASS_DAY): void {
   const on = c.lit > 0 && hash01(c.seed + k * 13, k + 4, BAND + 62) < Math.min(0.9, c.lit * 0.9);
   fq(c.f, c.f.b.g, u0, u1, y0, y1, v + 0.004, dayGlassTint(day, WARM_LIT, on, 0.15), on ? 0.42 + 0.3 * hash01(c.seed + k, 9, BAND + 63) : 0);
+  winTrim(c.f, 0, v, 0, 1, u0, u1, y0, y1, 0.004);
 }
 
 /** Round-headed opening on the front plane. `glow` makes it a lit window now and then. */
@@ -272,6 +274,7 @@ function doorAt(c: C, u: U, d: DoorSpec, rise: number): void {
   } else {
     f.rbox(sb, du - hw - 0.008, u.v1, du + hw + 0.008, u.v1 + 0.008, u.y, d.h + 0.008, c.wc(d.frame));
     f.rbox(sb, du - hw, u.v1 + 0.009, du + hw, u.v1 + 0.016, u.y, d.h, c.wc(d.col));
+    doorTrimAt(f, du, u.v1, 0, 1, u.y, d.w, d.h, c.wc(d.col), 0.016, { trim: c.wc(d.frame), hood: c.wc(shade(u.col, 0.6)) });
   }
   if (d.steps) steps(c, du, hw + 0.016, u.v1 + 0.018, rise, d.steps, d.stepCol ?? d.frame);
   if (d.lantern !== false) lantern(c, du + hw + 0.024, u.v1 + 0.016, u.y + d.h - 0.006);
@@ -2761,7 +2764,51 @@ function buildPrinted(lot: Lot): void {
 /* Catalog                                                                                      */
 /* ------------------------------------------------------------------------------------------ */
 
-export const RES_TOWNHOUSES2_CATALOG: readonly ResidentialExpansionEntry[] = [
+/** Yard props per design, placed into whatever room it leaves free (most important first). */
+const YARDS: Readonly<Record<string, string>> = {
+  t2_porto_ribeira: 'cafe crates fish barrel',
+  t2_krakow_attic: 'lamp bench cart flowers',
+  t2_sanaa_gypsum: 'urn crates veg bench',
+  t2_procida_corricella: 'fish barrel crates pots',
+  t2_huizhou_horsehead: 'urn pots bench bike',
+  t2_gdansk_terraces: 'lamp bench cafe crates',
+  t2_chefchaouen_blue: 'urn pots crates bench',
+  t2_hoi_an_lantern: 'pots bike crates topiary',
+  t2_sibiu_eyes: 'lamp bench cart flowers',
+  t2_bologna_portico: 'cafe bike planter lamp',
+  t2_singapore_deco: 'pots bike bins lamp',
+  t2_penang_straits: 'pots urn bench bike',
+  t2_demerara_stilt: 'wash butt veg bench',
+  t2_jellybean_row: 'bins wash bench mail',
+  t2_tbilisi_gallery: 'pots bench wash cafe',
+  t2_plovdiv_revival: 'bench urn flowers lamp',
+  t2_buenos_aires_chorizo: 'cafe pots lamp bins',
+  t2_asmara_drum: 'cafe lamp bike planter',
+  t2_napier_deco: 'lamp planter bench sign',
+  t2_brighton_verandah: 'flowers bench bins bike',
+  t2_lancashire_backs: 'wash bins coop bike',
+  t2_port_of_spain_fretwork: 'pots bench butt veg',
+  t2_macau_arcade: 'cafe crates lamp bike',
+  t2_milan_ringhiera: 'bike cafe pots bins',
+  t2_zanzibar_baraza: 'urn bike crates bench',
+  t2_valparaiso_ascensor: 'bench pots lamp wash',
+  t2_moriyama_boxes: 'planter bike bench rocks',
+  t2_bedzed_cowls: 'veg butt rack bins',
+  t2_iquique_half_houses: 'wash crates bike veg pots',
+  t2_norwich_passive: 'veg butt rack bins swing',
+  t2_cambridge_chimney_blades: 'rack veg bench bins',
+  t2_london_great_arches: 'planter lamp bike bench',
+  t2_mulhouse_greenhouse: 'veg butt bike picnic',
+  t2_rooftop_popups: 'cafe planter rack vending',
+  t2_stacked_gable_bars: 'bike planter bench rack bins',
+  t2_saigon_tube: 'vending bike pots parasol',
+  t2_freiburg_solar_canopy: 'rack veg sandbox bench',
+  t2_amsterdam_self_build_quay: 'planter bike bench bins',
+  t2_corten_stair_infill: 'bike planter bins rocks',
+  t2_printed_coil_terrace: 'veg planter bike bench',
+};
+
+export const RES_TOWNHOUSES2_CATALOG: readonly ResidentialExpansionEntry[] = dressed<ResidentialExpansionEntry>([
   // Age I (10)
   { id: 't2_porto_ribeira', label: 'Porto Riverside Tile-Front Houses', style: 'Portuguese Riverfront', fn: buildPorto, structures: ['townhouse'], minEra: 1 },
   { id: 't2_krakow_attic', label: 'Krakow Renaissance Attic-Crest Houses', style: 'Polish Renaissance', fn: buildKrakow, structures: ['townhouse'], minEra: 1 },
@@ -2805,4 +2852,4 @@ export const RES_TOWNHOUSES2_CATALOG: readonly ResidentialExpansionEntry[] = [
   { id: 't2_amsterdam_self_build_quay', label: 'Amsterdam Self-Build Quay Houses', style: 'Dutch Waterfront Infill', fn: buildBorneo, structures: ['townhouse'], minEra: 4 },
   { id: 't2_corten_stair_infill', label: 'Weathered-Steel Shed-Roof Infill', style: 'Corten Infill', fn: buildCorten, structures: ['townhouse'], minEra: 4 },
   { id: 't2_printed_coil_terrace', label: '3D-Printed Ribbed-Clay Terrace', style: 'Printed Earth', fn: buildPrinted, structures: ['townhouse'], minEra: 5 },
-];
+], YARDS);
