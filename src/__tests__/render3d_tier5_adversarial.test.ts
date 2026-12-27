@@ -1385,7 +1385,12 @@ describe('Tier 5 Adversarial — Engine, Terrain Slivers, Tile Reset, Overlays &
     expect(r3dSrc).toContain('SLICE_BUDGET_MS');
     expect(r3dSrc).toContain('if (nf > 0.05 && this.lampPoolsDirty)');
 
-    const mainSrc = fsMod.readFileSync(`${repoRoot}src/main.ts`, 'utf8');
+    const mainSrc =
+      fsMod.readFileSync(`${repoRoot}src/main.ts`, 'utf8') +
+      '\n' +
+      fsMod.readFileSync(`${repoRoot}src/app/photoModeController.ts`, 'utf8') +
+      '\n' +
+      fsMod.readFileSync(`${repoRoot}src/app/debugBridge.ts`, 'utf8');
     expect(mainSrc).toContain("document.body.classList.contains('photo-mode')");
     expect(mainSrc).toContain('clampZoom(zoom)');
     expect(mainSrc).toContain('followCam.stop()');

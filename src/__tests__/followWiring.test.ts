@@ -368,7 +368,11 @@ describe('Jump buttons let go of the follow camera', () => {
     '\n' +
     readFileSync(new URL('../app/cameraAndInspect.ts', import.meta.url), 'utf8') +
     '\n' +
-    readFileSync(new URL('../app/stampSessions.ts', import.meta.url), 'utf8');
+    readFileSync(new URL('../app/stampSessions.ts', import.meta.url), 'utf8') +
+    '\n' +
+    readFileSync(new URL('../app/debugBridge.ts', import.meta.url), 'utf8') +
+    '\n' +
+    readFileSync(new URL('../app/dialogsController.ts', import.meta.url), 'utf8');
   /** The text of the handler that starts on the line holding `anchor`, up to the brace that closes it. */
   const handler = (anchor: string): string => {
     const at = main.indexOf(anchor);
@@ -383,7 +387,7 @@ describe('Jump buttons let go of the follow camera', () => {
     'focusTile: (x: number, y: number, zoom?: number) => {',
     'onFocusTile: (x, y) => {',
     'onAutoBuild: (design) => {',
-    'openArchitectureCatalog(state, (x, y) => {',
+    'focusLot: (x, y, _jump) => {',
     "getElementById('btn-invasion-jump')",
     "getElementById('btn-focus-capital')",
     "getElementById('civ-selector')",

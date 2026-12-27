@@ -12,6 +12,7 @@ import { GeoBatch } from '../render3d/geoKit.ts';
 import { buildRoadsChunk } from '../render3d/roads3d.ts';
 import { CHUNK } from '../render3d/coords3d.ts';
 import { WorldState } from '../sim/engine.ts';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 import { evaluateCitySystems } from '../sim/citySystems.ts';
 import { EL_RAIL_RESYNC_TICKS, ensureElRailRamps, isElRailDeck, isElRailRamp, isGroundTrack, syncElRailRamps } from '../sim/elRailRamps.ts';
 import { computeRoadTileTopology } from '../render3d/roads/splines.ts';
@@ -22,7 +23,7 @@ import { resetTile } from './helpers/render3dProbe.ts';
 const Y = 50;
 
 function flatWorld(): WorldState {
-  const w = new WorldState();
+  const w = cachedWorldFromKey('elRailRamps:default', () => new WorldState());
   for (const row of w.tiles) for (const t of row) resetTile(t);
   w.districts = [];
   w.units = [];

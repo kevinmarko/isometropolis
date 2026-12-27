@@ -90,15 +90,16 @@ export function setTerritoryRecalcOverride(fn: ((ctx: WorldContext) => void) | n
  * civ), so a tile whose copied owner equals the computed one would have been skipped by the original loop too.
  * `territoryRecalcEquivalence.test.ts` checks this against the original two-loop version.
  */
-export function recalculateTerritories(ctx: WorldContext): void {
+export function recalculateTerritories(ctx: WorldContext): number {
   if (territoryRecalcOverride) {
     territoryRecalcOverride(ctx);
-    return;
+    return -1;
   }
   const bestDist = TERR_DIST_BUF.fill(999);
   const ownerMap = TERR_OWNER_BUF.fill(-1);
   const tileOwner = TERR_TILE_OWNER_BUF;
   const tiles = ctx.tiles;
+  let ownerChanged = 0;
   const deadCivIds = new Set<number>();
   for (let i = 0; i < ctx.civs.length; i++) {
     if (!ctx.civs[i].isAlive && ctx.civs[i].id !== ctx.chosenCivId) {
@@ -180,6 +181,7 @@ export function recalculateTerritories(ctx: WorldContext): void {
     const o = ownerMap[idx];
     const nextOwner = o === -1 ? null : o;
     if (t.ownerCivId !== nextOwner) {
+      ownerChanged++;
       t.ownerCivId = nextOwner;
       t.hasEncampment = undefined; // tents do not stay on land that changes hands
       if (nextOwner === null && t.zone !== 'none') {
@@ -194,4 +196,5 @@ export function recalculateTerritories(ctx: WorldContext): void {
       ctx.markTileDirty?.(x, y);
     }
   }
+  return ownerChanged;
 }

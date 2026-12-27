@@ -184,13 +184,22 @@ export function applyAlpineRock(c: RGB, vx: number, vy: number, hv: number, mf: 
 }
 
 /**
- * Low-frequency hue variation for open meadow vertices: hay patches (~36-tile features), damp deep-green patches and
- * smaller seed-head clumps. Colour only; position-static, so the near and far terrain agree and seasons / climates (which
- * already rebuild chunks) need no new signature input. Autumn pushes it x1.3, a mild Winter halves it and a snowy Winter
- * gets none (snow covers the grass). The caller skips beach, mountain, forest-dominated and all-water vertices.
- * Applied before crease shading and `seasonGrass`, so the seasons still win.
+ * Low-frequency hue variation for open meadow vertices: hay patches (~36-tile features), damp deep-green patches,
+ * smaller seed-head clumps, plus subtle moisture & elevation meadow tinting (zero extra draw calls/triangles).
+ * Colour only; position-static, so the near and far terrain agree. Autumn pushes it x1.3, a mild Winter halves it
+ * and a snowy Winter gets none (snow covers the grass). The caller skips beach, mountain, forest-dominated and
+ * all-water vertices. Applied before crease shading and `seasonGrass`, so the seasons still win.
  */
-export function applyMeadowTint(c: RGB, vx: number, vy: number, pal: ClimateTerrainPalette, season: Season, snowy: boolean): RGB {
+export function applyMeadowTint(
+  c: RGB,
+  vx: number,
+  vy: number,
+  pal: ClimateTerrainPalette,
+  season: Season,
+  snowy: boolean,
+  moisture = 50,
+  elevation = 1
+): RGB {
   if (!perfOn('meadowTint')) return c;
   const k = season === 'Winter' ? (snowy ? 0 : 0.5) : season === 'Autumn' ? 1.3 : 1;
   if (k === 0) return c;
@@ -202,6 +211,19 @@ export function applyMeadowTint(c: RGB, vx: number, vy: number, pal: ClimateTerr
   if (warm > 0) out = mix(out, pal.dryGrass, warm);
   if (lush > 0) out = mix(out, shade(pal.forestFloor, MEADOW_LUSH_SHADE), lush);
   if (clump > 0) out = mix(out, pal.dryGrass, clump);
+  // Subtle biome moisture modulation across open plains (damp valleys richer, dry plains paler)
+  if (moisture > 55) {
+    const damp = smooth01(55, 92, moisture) * 0.28 * k;
+    out = mix(out, shade(pal.forestFloor, 0.82), damp);
+  } else if (moisture < 45) {
+    const arid = smooth01(45, 10, moisture) * 0.22 * k;
+    out = mix(out, pal.dryGrass, arid);
+  }
+  // Subtle upland plain warming between lowland basins (~1) and hillside terraces (~2.3)
+  if (elevation > 1.15) {
+    const upland = smooth01(1.15, 2.25, elevation) * 0.16 * k;
+    out = mix(out, mix(pal.hill, pal.dryGrass, 0.35), upland);
+  }
   return out;
 }
 
@@ -1887,6 +1909,7 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
     const hit = vcCache.get(key);
     if (hit) return hit;
     let cnt = 0, forest = 0, fertile = 0, hill = 0, beach = 0, dry = 0, scorched = 0, mountain = 0;
+    let moistSum = 0;
     let campusN = 0;
     for (let dy = -1; dy <= 0; dy++) {
       for (let dx = -1; dx <= 0; dx++) {
@@ -1894,6 +1917,7 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
         if (nt && nt.structure !== 'none' && CAMPUS_STRUCTURES.has(nt.structure)) campusN++;
         if (!nt || isWaterTile(nt)) continue;
         cnt++;
+        moistSum += nt.moisture ?? 50;
         if (nt.terrain === 'mountain') mountain++; // [review-fix]
         if (nt.terrain === 'forest') forest++;
         else if (nt.terrain === 'fertile') fertile++;
@@ -1917,8 +1941,10 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
         c = mix(c, pal.dryGrass, 0.35 * (scorched / cnt));
         c = mix(c, C.scorched, 0.20 * (scorched / cnt));
       }
-      // Meadow hue patches on open grass only: not beaches, mountains or forest-dominated vertices
-      if (beach === 0 && mountain === 0 && forest / cnt < 0.5) c = applyMeadowTint(c, vx, vy, pal, season, snowy);
+      // Meadow hue + moisture/elevation patches on open grass only: not beaches, mountains or forest-dominated vertices
+      if (beach === 0 && mountain === 0 && forest / cnt < 0.5) {
+        c = applyMeadowTint(c, vx, vy, pal, season, snowy, moistSum / cnt, mesh.vertexH[key]);
+      }
       if (beach === 0) c = applyHillTint(c, vx, vy, mesh.vertexH[key], pal, season, snowy);
     }
     // Concave creases slightly darker, convex ridges slightly lighter

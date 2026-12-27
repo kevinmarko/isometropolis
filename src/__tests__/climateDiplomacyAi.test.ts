@@ -13,6 +13,7 @@ import {
 import { CLIMATE_ACCORD, accordLimit, climateAllowance, pledgeStatus } from '../sim/climatePledge.ts';
 import { getStandingWith, stepDiplomacyAndCompetitionTick, toggleClimateAccordBetween } from '../sim/diplomacy.ts';
 import { WorldState } from '../sim/engine.ts';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 import { raiseCouncilQuestion } from '../sim/world/worldTick.ts';
 import { aiPowerBuildWanted } from '../sim/utilities/power.ts';
 
@@ -62,7 +63,7 @@ function talk(ticks: number, each?: () => void): void {
 }
 
 beforeEach(() => {
-  w = new WorldState('living_pantheon', 1);
+  w = cachedWorldFromKey('climateDiplomacyAi:living_pantheon:1', () => new WorldState('living_pantheon', 1));
   me = w.getChosenCiv();
   [azurea, sylvan] = w.civs.filter((c) => c.id !== me.id);
   azurea.doctrine = 'peaceful';
@@ -226,7 +227,7 @@ describe('offers', () => {
   });
 
   it('no rivals, no work', () => {
-    const solo = new WorldState('living_pantheon', 1, false, { rivals: false });
+    const solo = cachedWorldFromKey('climateDiplomacyAi:living_pantheon:1:norivals', () => new WorldState('living_pantheon', 1, false, { rivals: false }));
     const before = JSON.stringify([solo.civs[0].diplomacyStandings, solo.chronicle.length, solo.pendingDilemmas]);
     for (let i = 0; i < 200; i++) {
       solo.totalTicks++;

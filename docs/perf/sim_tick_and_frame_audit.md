@@ -105,6 +105,17 @@ The longest block is now `cityFields`. To go lower, the flags `seedEmittersPass`
 - Top self-time in `stepWorldTickSlice` (3,252 ms total): `seedEmittersPass` 9.0%, `stepCivilizationsTickSteps` 7.4%, `trafficAndFieldsPass` 6.3%, `evaluateCitySystemsSteps` 6.2%, `get src/types.ts:1` 3.7% (vite-node artifact), `runWorldTickSteps` 3.3%, `utilityConductionAndServicesPass` 3.0%, `stepSeaLevelTick` 2.6%, `trafficSolverPass` 2.6%.
 - Test-suite caching: `cachedWorldFromKey` applied to 7 heavy suites (230/230 tests in 77.30 s: `roadBugs_uiAndAi` 20.4 s, `ruinLoss` 24.5 s, `oilDerrick` 25.4 s, `designReroll` 8.1 s with `try/finally` fix, `coalMine` 14.1 s, `pr8Review` 13.8 s, `e2e_update_suite` 71.5 s). Targeted Wave 9 batch passed 19/19 files (187/187 tests) in 43.40 s; full `--maxWorkers=2` verification run separately before commit.
 
+## Wave 10 incremental post-AI pass, bundle trim & fast world clones (2026-12-26)
+
+- **Incremental post-AI `evaluateCitySystems`** (`src/sim/engine.ts`, `src/sim/ai/territoryRecalc.ts`, `src/sim/citySystems.ts`, `src/sim/civAi.ts`): added `roadOrWaterDirtyVersion` (bumped on non-progress topology changes) and `recalculateTerritories` `ownerChanged` return value, letting the post-AI pass reuse owner/land bits and `roadWithin4` when unchanged (`reuseOwnerAndLandBits`, `reuseRoadWithin4`, `setPostAiIncrementalEnabled`), and collecting `outOwnedTiles` so `postStatsByCiv` skips scanning all 65,536 tiles. Verified bit-identical in `src/__tests__/postAiIncrementalEquivalence.test.ts` and `tickSlicing.test.ts`.
+- **ABBA apples-to-apples benchmark** (`createShowcaseMetropolis()`, 25 ticks × 4 runs, Apple M5 Max, host load avg `9.62` due to unrelated external processes):
+  - `totalMed`: `151.00 / 121.46` (avg **136.23 ms**) OFF → `125.20 / 116.71` (avg **120.95 ms**) ON (**−15.28 ms / −11.2%**)
+  - `longestMed`: `15.61 / 11.69` (avg **13.65 ms**) OFF → `11.24 / 10.62` (avg **10.93 ms**) ON (**−2.72 ms / −19.9%**)
+  - `cityAfter`: `9.59 / 7.03` (avg **8.31 ms**) OFF → `7.42 / 7.18` (avg **7.30 ms**) ON (**−1.01 ms / −12.2%**)
+  - `civReports`: `0.66 / 0.51` (avg **0.58 ms**) OFF → `0.53 / 0.47` (avg **0.50 ms**) ON (**−0.08 ms / −13.8%**, vs **2.64 ms** baseline before `postOwnedTiles`)
+- **Bundle & mega-file splits**: `dist/assets/index-*.js` **843.91 kB (262.29 kB gzip) → 769.14 kB (241.86 kB gzip)** (`−74.77 kB / −8.9%`, `−20.43 kB gzip / −7.8%`), zero Vite mixed-import warnings, `sculptMode` lazy chunk `15.41 kB` (`4.88 kB` gzip). Hotspots trimmed `26,204 → 19,522` lines (`civAi.ts` `6,817 → 5,287`, `civic.ts` `6,791 → 4,331`, `engine.ts` `6,627 → 4,600`, `main.ts` `5,969 → 5,304`).
+- **Test cloning & full merge gate**: `fastWorldClone.ts` now clones from a cached post-deserialize `base` + compact `metaJson` + `cloneTilesFast` + `seedWaterContamRegistryTick` + `lastWearTickByGrid` (replacing `287.2 ms/clone` `deserialize(json)`); `e2e_expansion.test.ts` dropped **54.20 → 49.01 s** (`52.61 → 46.87 s` tests, 208/208). Full `npm run check` passed **604/604 files, 8,718/8,718 tests** cleanly (`984.06 s` vitest on shared load).
+
 ## Still open, with the measured cost and the approach
 
 Re-profiled after round 2 (40 macro ticks x 20 frames, showcase city, shared 4-core VM): `stepWorldTick` median

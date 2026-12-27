@@ -392,14 +392,15 @@ export function computeConstructionLayout(
   const seed = hash01(tx, ty, 811);
   const cranes: CraneAnchorLayout[] = [];
 
-  // Cranes: Small builds use timber framing + mixer + workers (NO oversized tower crane!).
-  // Medium builds get 1 compact tower crane once past excavation.
-  // Large builds get 1 heavy climbing tower crane; Mega/3x3+ get 2 staggered opposing tower cranes!
-  if (tier === 'medium' && progress >= 15) {
+  // Cranes: Small non-residential builds get 1 mini compact derrick crane during framing/cladding (progress 25..92).
+  // Medium builds get 1 compact tower crane once past excavation (progress >= 15).
+  // Large builds get 1 heavy climbing tower crane once past excavation (progress >= 18); Mega/3x3+ get 2 staggered opposing tower cranes!
+  const isSmallNonRes = tier === 'small' && progress >= 25 && progress < 92 && !['house', 'townhouse', 'villa', 'apartment'].includes(st);
+  if ((tier === 'medium' && progress >= 15) || isSmallNonRes) {
     const cu = bu0 - 0.03;
     const cv = bv0 - 0.02;
     const baseY = 0.022;
-    const mastH = Math.max(targetH * 0.78, topFrame + 0.22);
+    const mastH = Math.max(targetH * (isSmallNonRes ? 0.65 : 0.78), topFrame + (isSmallNonRes ? 0.16 : 0.22));
     const mastTopY = baseY + mastH;
     const [wx, wy, wz] = constructionLocalToWorld(cx, cz, y0, r, cu, mastTopY, cv);
     cranes.push({
@@ -411,8 +412,8 @@ export function computeConstructionLayout(
       wx,
       wy,
       wz,
-      jibLen: Math.min(0.72, Math.max(0.42, Math.max(hu, hv) * 1.18)),
-      counterJibLen: 0.16,
+      jibLen: isSmallNonRes ? Math.min(0.46, Math.max(0.32, Math.max(hu, hv) * 0.9)) : Math.min(0.72, Math.max(0.42, Math.max(hu, hv) * 1.18)),
+      counterJibLen: isSmallNonRes ? 0.12 : 0.16,
       craneKind: 'compact',
       baseYaw: frontYaw + 0.6 + seed * 1.4,
       phaseOffset: seed * Math.PI * 2,

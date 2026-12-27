@@ -473,6 +473,21 @@ export function buildGoodsShed(lot: Lot): void {
       strut(f, m, [cu, Y0 + 0.155, cv], [ju, Y0 + 0.16, jv], 0.0025, P.steel);
     });
   }
+  // Merged 2x2+ yard apron staging pallets & verge trees (never colliding with rail sockets)
+  if ((lot.hu >= 0.9 || lot.hv >= 0.9) && !(lot.abandoned || lot.damaged || lot.scorched)) {
+    detail(f, () => {
+      const stageS = platSide > 0 ? Math.min(hS - 0.12, s1 + 0.24) : Math.max(-hS + 0.12, s0 - 0.24);
+      if (Math.abs(stageS) > Math.max(Math.abs(s0), Math.abs(s1)) + 0.08 && !sideSockets.some((k) => Math.abs(k.l) < 0.25)) {
+        for (let i = 0; i < 3; i++) {
+          A.bx(s, -0.22 + i * 0.16, Y0, stageS, 0.09, 0.036, 0.06, wc(pick([P.woodLight, P.wood, rgb('#9c7a54')], h01(seed + 7, i))));
+        }
+      }
+      const [tu, tv] = A.uv(-hL + 0.08, -hS + 0.08);
+      if (!sideSockets.some((k) => Math.abs(k.l - (-hL + 0.08)) < 0.2)) {
+        f.tree(tu, tv, 0.36, h01(seed, 31), false, Y0);
+      }
+    });
+  }
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -608,6 +623,21 @@ export function buildCrossDock(lot: Lot): void {
     const [mu, mv] = A.uv(ml, mastS);
     lightColumn(f, mu, mv, 0.24, lit);
   }
+  // Merged 2x2+ yard lane striping & perimeter staging crates on the truck apron
+  if (lot.hu >= 0.9 && lot.hv >= 0.9 && !boarded) {
+    detail(f, () => {
+      const stripS = truckSign * Math.min(hS - 0.08, sw + 0.28);
+      if (Math.abs(stripS) > sw + 0.22) {
+        for (let i = -1; i <= 1; i++) {
+          const [u0, v0] = A.uv(i * 0.28 - 0.055, stripS - 0.006);
+          const [u1, v1] = A.uv(i * 0.28 + 0.055, stripS + 0.006);
+          f.flat(s, Math.min(u0, u1), Math.min(v0, v1), Math.max(u0, u1), Math.max(v0, v1), Y0 + 0.002, P.white);
+        }
+      }
+      const [cu, cv] = A.uv(sL - 0.08, truckSign * (hS - 0.09));
+      f.box(s, cu, Y0, cv, 0.07, 0.036, 0.05, wc(rgb('#c27d4e')));
+    });
+  }
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -696,6 +726,18 @@ export function buildDecoGarage(lot: Lot): void {
     // stair penthouse & roof deck edge coping
     f.rbox(s, u0 + 0.03, v0 + 0.03, u0 + 0.15, v0 + 0.14, Y0 + H, 0.045, shade(stucco, 0.94), { top: accent });
   });
+  // Merged 2x2+ rear service/wash bay annex & overflow surface parking
+  if (hu >= 0.85 && hv >= 0.85 && v0 - (-hv + 0.08) > 0.28) {
+    const rv0 = -hv + 0.08;
+    const rv1 = rv0 + 0.2;
+    detail(f, () => {
+      f.box(s, u0 + 0.17, Y0, (rv0 + rv1) / 2, 0.34, 0.11, rv1 - rv0, stucco, { top: accent });
+      f.face(s, u0 + 0.17, rv1, 0, 1, -0.1, 0.1, Y0, Y0 + 0.08, DARK, 0, 0.004);
+      if (!(lot.abandoned || lot.damaged || lot.scorched) && u0 + 0.44 <= hu - 0.1) {
+        car(f, u0 + 0.44, (rv0 + rv1) / 2, false, pick(P.cars, h01(seed + 19, 0)), Y0);
+      }
+    });
+  }
   void seed;
 }
 
@@ -717,18 +759,24 @@ export function buildParkAndRide(lot: Lot): void {
   const perRow = Math.min(9, Math.floor((2 * hu - 0.16) / bayW));
   const rowL = perRow * bayW;
   const ru0 = -rowL / 2;
-  const nRows = 2;
+  const nRows = hv >= 1.35 ? 3 : 2;
   hardstand(f, hu, hv, ru0 - 0.06, -hv, ru0 + rowL + 0.06, hv, wc(P.asphalt), wc(P.lawn));
   const solar = lot.era >= 5;
+  let totalCars = 0;
   for (let k = 0; k < nRows; k++) {
     const rv = -hv + 0.16 + k * 0.42;
+    if (rv + 0.16 > hv - 0.08) break;
     detail(f, () => {
       for (let i = 0; i <= perRow; i++) f.flat(s, ru0 + i * bayW - 0.002, rv - 0.06, ru0 + i * bayW + 0.002, rv + 0.06, Y0 + 0.0015, P.white);
+      if (k > 0 && hu >= 0.85 && hv >= 0.85) {
+        f.flat(s, ru0 - 0.02, rv - 0.23, ru0 + rowL + 0.02, rv - 0.19, Y0 + 0.002, wc(P.lawn));
+      }
     });
     if (!boarded) {
-      for (let i = 0; i < perRow; i++) {
+      for (let i = 0; i < perRow && totalCars < 14; i++) {
         if (h01(seed + i, k) < 0.3) continue;
         car(f, ru0 + (i + 0.5) * bayW, rv, false, pick(P.cars, h01(seed + k, i + 5)), Y0);
+        totalCars++;
       }
     }
     if (solar) {

@@ -198,6 +198,7 @@ describe('M1 Regressions — R1, R3, R4, R5, R6', () => {
     };
     const repoRoot = decodeURIComponent(new URL('../../', import.meta.url).pathname);
     const mainTs = fsMod.readFileSync(`${repoRoot}src/main.ts`, 'utf8');
+    const debugBridgeTs = fsMod.readFileSync(`${repoRoot}src/app/debugBridge.ts`, 'utf8');
     const modalsTs = fsMod.readFileSync(`${repoRoot}src/ui/modals.ts`, 'utf8');
 
     // R3: HUD switches blur on change & Space is handled cleanly before INPUT return
@@ -220,8 +221,9 @@ describe('M1 Regressions — R1, R3, R4, R5, R6', () => {
     expect(modalsTs).not.toContain('Math.min(52,');
     expect(modalsTs).toContain('Math.min(MAP_SIZE - 2, center.x + 6)');
     expect(mainTs).not.toContain('{ x: 58, y: 58 }');
-    expect(mainTs).toContain('Math.floor(MAP_SIZE / 2)');
-    expect(mainTs).toMatch(/loadShowcase:\s*\(\)\s*=>\s*\{[\s\S]*?syncHudPlannerToggles\(\)/);
+    expect(debugBridgeTs).not.toContain('{ x: 58, y: 58 }');
+    expect(debugBridgeTs).toContain('Math.floor(MAP_SIZE / 2)');
+    expect(debugBridgeTs).toMatch(/loadShowcase:\s*\(\)\s*=>\s*\{[\s\S]*?syncHudPlannerToggles\(\)/);
   });
 
   // =========================================================================

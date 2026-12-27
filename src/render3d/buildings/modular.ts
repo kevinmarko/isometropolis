@@ -2768,9 +2768,60 @@ function buildMarket(lot: Lot): void {
   });
 
   const variant = Math.floor(r(1) * 3);
-  // Era 1 rustic swap (timber/thatch pavilion) applies to every theme except pantheon, matching buildTavern/buildBank
+  // Era-aware base market (era 1 rustic, era 2 guild stone/terracotta, era 3 Victorian iron/brick, era 4 modernist canopy, era 5 eco-glass)
   const eraOneRustic = lot.era <= 1 && style !== 'pantheon';
-  if (variant === 0 && style !== 'glass') {
+  const eraFourModern = lot.era === 4 && style !== 'pantheon' && style !== 'medieval';
+  const eraFiveEco = lot.era >= 5 && style !== 'pantheon' && style !== 'medieval';
+  if (variant === 0 && style !== 'glass' && (eraFourModern || eraFiveEco)) {
+    // Era 4 mid-century terrazzo canopy pavilion / Era 5 eco-glass-and-timber market hall with sedum roof margin
+    const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = hv - MARGIN;
+    const h = FLOOR_H * (eraFiveEco ? 1.52 : 1.32);
+    const pTop = plinth(f, u0, v0, u1, v1, 0.011, 0.022, wc(eraFiveEco ? P.limestone[1] : P.concrete[2]), 0.005);
+    const wall = wc(eraFiveEco ? rgb('#c89f72') : P.concrete[1]);
+    const trim = wc(eraFiveEco ? P.steelDark : rgb('#e8e4da'));
+    f.rbox(s, u0 + 0.02, v0 + 0.02, u1 - 0.02, v1 - 0.02, 0.011, h, wall);
+    windowsAround(f, u0 + 0.02, v0 + 0.02, u1 - 0.02, v1 - 0.02, [pTop + 0.012], lot.tx * 47 + lot.ty, {
+      wFrac: eraFiveEco ? 0.8 : 0.66,
+      winH: h - 0.055,
+      lit: boarded ? 0 : lit,
+      sill: trim,
+    });
+    const slabY = 0.011 + h;
+    // Wide cantilevered canopy slab with era-appropriate roof finish
+    f.rbox(s, u0 - 0.01, v0 - 0.01, u1 + 0.01, v1 + 0.02, slabY, 0.022, trim, {
+      top: eraFiveEco ? wc(P.greenRoof[0]) : wc(FLAT_ROOF[1]),
+    });
+    if (eraFiveEco) {
+      // Glazed ridge skylight monitor along the eco-market roof
+      const skW = Math.min(0.24, (v1 - v0) * 0.42);
+      const gEmis = !boarded && lit > 0 ? 2.52 : 0;
+      f.rbox(f.b.g, u0 + 0.08, -skW / 2, u1 - 0.08, skW / 2, slabY + 0.024, 0.042, boarded ? rgb('#232a33') : MUTED_GLASS, gEmis > 0 ? { e: gEmis } : {});
+      f.rbox(f.b.m, u0 + 0.075, -skW / 2 - 0.004, u1 - 0.075, skW / 2 + 0.004, slabY + 0.066, 0.008, P.steelDark);
+    } else {
+      // Era 4 mid-century raised clerestory fascia bar
+      const cw = Math.min(0.2, (v1 - v0) * 0.35);
+      f.rbox(s, u0 + 0.06, -cw / 2, u1 - 0.06, cw / 2, slabY + 0.024, 0.048, wc(P.concrete[3]));
+      windowsAround(f, u0 + 0.06, -cw / 2, u1 - 0.06, cw / 2, [slabY + 0.036], lot.tx * 53 + lot.ty, {
+        wFrac: 0.78,
+        winH: 0.026,
+        lit: boarded ? 0 : lit * 0.7,
+        sill: null,
+        noFloors: true,
+      }, [0, 2]);
+    }
+    if (!boarded && lit > 0) {
+      for (const lu of [u0 + 0.14, 0, u1 - 0.14]) {
+        if (Math.abs(lu) > u1 - 0.04) continue;
+        f.box(f.b.e, lu, slabY - 0.004, v1 + 0.006, 0.055, 0.004, 0.016, rgb('#ffe3a8'), { e: 2.75 });
+      }
+    }
+    if (!boarded) {
+      emitFrontageProp(f, -hu + 0.16, hv - 0.031, 0.011, 'planter', eraFiveEco ? wc(P.wood) : wc(P.concrete[2]));
+      emitFrontageProp(f, hu - 0.16, hv - 0.031, 0.011, 'rack', wc(P.steelDark));
+      const front = wallOf(u0 + 0.02, v0 + 0.02, u1 - 0.02, v1 - 0.02);
+      shopSign(lot, front, 0, slabY - 0.01, Math.min(0.14, front.w * 0.25), eraFiveEco ? wc(rgb('#2f6f4f')) : wc(pick(P.awnings, r(624))));
+    }
+  } else if (variant === 0 && style !== 'glass' && lot.era <= 3) {
     // Open-air striped market stalls with cargo crates & ridge-attached lanterns
     const cols = Math.max(2, Math.round(hu * 2));
     const rows = Math.max(2, Math.round(hv * 2));
@@ -2783,10 +2834,10 @@ function buildMarket(lot: Lot): void {
         // Stone/timber stall counter
         f.box(s, su, 0.011, sv, 0.18, 0.045, 0.12, wc(P.woodLight), { top: wc(P.wood) });
         for (const [du, dv] of [[-0.08, -0.05], [0.08, -0.05], [-0.08, 0.05], [0.08, 0.05]]) {
-          f.box(s, su + du, 0.056, sv + dv, 0.01, 0.055, 0.01, wc(P.timber));
+          f.box(s, su + du, 0.056, sv + dv, 0.01, 0.055, 0.01, lot.era >= 3 ? P.steelDark : wc(P.timber));
         }
         // Ridge beam + pitched canopy (eave overhang + valance)
-        f.box(s, su, 0.111, sv, 0.17, 0.008, 0.01, wc(P.timber));
+        f.box(s, su, 0.111, sv, 0.17, 0.008, 0.01, lot.era >= 3 ? P.steelDark : wc(P.timber));
         pitchedRoof(f, su - 0.095, sv - 0.065, su + 0.095, sv + 0.065, 0.111, 0.042, aw, {
           kind: 'gable',
           ridgeU: true,
@@ -2817,9 +2868,11 @@ function buildMarket(lot: Lot): void {
       }
     }
     if (!boarded) {
-      if (lot.w >= 2) fountain(f, 0, 0, 0.17, 0.011, lit > 0);
+      if (lot.w >= 2 && lot.era >= 2) fountain(f, 0, 0, 0.17, 0.011, lit > 0);
+      else if (lot.w >= 2 && lot.era <= 1) brazier(f, 0, 0, 0.011, 1.0, lit > 0);
       bench(f, -hu + 0.12, hv - 0.05, true, 0.011);
-      lampPost(f, hu - 0.1, hv - 0.05, 0.011, 0.085, lit > 0);
+      if (lot.era <= 1) brazier(f, hu - 0.1, hv - 0.05, 0.011, 0.75, lit > 0);
+      else lampPost(f, hu - 0.1, hv - 0.05, 0.011, 0.085, lit > 0);
     }
   } else if (eraOneRustic) {
     // Era 1 timber-post & thatch covered trading pavilion (scales across 1x1..2x2 lots with trade stalls & baskets)
@@ -3057,10 +3110,19 @@ function buildMarket(lot: Lot): void {
 
 function buildTavern(lot: Lot): void {
   const { f, hu, hv, r, lit, abandoned, damaged } = lot;
-  // Era 1 is the thatched, timber-framed look in every theme except pantheon, so walls, roof and awning agree;
-  // pantheon era-1 taverns keep their themed design
+  // Era-aware style resolution (1 rustic, 2 medieval guild, 3 brick/Victorian, 4-5 modern/glass unless pantheon)
   const eraOneRustic = lot.era <= 1 && lot.style !== 'pantheon';
-  const style = eraOneRustic ? 'medieval' : lot.style;
+  const style = eraOneRustic
+    ? 'medieval'
+    : lot.style === 'pantheon'
+      ? 'pantheon'
+      : lot.era === 2
+        ? (lot.style === 'glass' ? 'medieval' : lot.style)
+        : lot.era >= 5
+          ? 'glass'
+          : lot.era === 4 && lot.style === 'medieval'
+            ? 'glass'
+            : lot.style;
   const s = f.b.s;
   const boarded = abandoned || damaged;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
@@ -3247,9 +3309,19 @@ function flagpole(lot: Lot, u: number, y: number, v: number, col: RGB): void {
 
 function buildBank(lot: Lot): void {
   const { f, hu, hv, level, r, lit, abandoned, damaged } = lot;
-  // Era 1 banks are the fieldstone stronghouse in every theme except pantheon (matches the era-1 thatch market/tavern)
+  // Era-aware bank styling across eras 1..5 (matches market/tavern; pantheon keeps its marble design)
   const eraOneRustic = lot.era <= 1 && lot.style !== 'pantheon';
-  const style = eraOneRustic ? 'medieval' : lot.style;
+  const style = eraOneRustic
+    ? 'medieval'
+    : lot.style === 'pantheon'
+      ? 'pantheon'
+      : lot.era === 2
+        ? (lot.style === 'glass' ? 'medieval' : lot.style)
+        : lot.era === 3
+          ? 'brick'
+          : lot.era >= 5
+            ? 'glass'
+            : lot.style;
   const s = f.b.s;
   const boarded = abandoned || damaged;
   const wc = (c: RGB): RGB => weatherCol(lot, c);

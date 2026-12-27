@@ -500,6 +500,18 @@ const EVAL_WSEED_RAD_BUF = new Uint8Array(TOTAL_TILES * 2);
  * any other evaluation meanwhile allocates its own. Weak, so a world dropped mid-tick does not hold them for good.
  */
 let evalBuffersOwner: WeakRef<WorldContext> | null = null;
+let lastOwnerLandCtx: WeakRef<WorldContext> | null = null;
+let lastOwnerLandTick = -1;
+let lastOwnerLandStructVer = -1;
+let lastRoadWithin4Ctx: WeakRef<WorldContext> | null = null;
+let lastRoadWithin4Tick = -1;
+let lastRoadWithin4StructVer = -1;
+let postAiIncrementalEnabled = true;
+
+/** Toggle post-AI incremental reuse flags (used by equivalence tests). */
+export function setPostAiIncrementalEnabled(enabled: boolean): void {
+  postAiIncrementalEnabled = enabled;
+}
 /** Per-tile `renderUtilityCode` from before an evaluateCitySystems pass, to mark the tiles whose look it changed. */
 const EVAL_RENDER_CODE_BUF = new Int32Array(TOTAL_TILES);
 /**
@@ -1767,6 +1779,12 @@ export interface CitySystemsOptions {
   reuseSupplyChain?: boolean;
   advanceNeighborhoodTick?: boolean;
   skipWearAndStock?: boolean;
+  /** Optional output array filled with Pass 1's `ownedTiles`, avoiding extra whole-map scans in callers. */
+  outOwnedTiles?: Tile[];
+  /** Reuse `EVAL_OWNER_BUF` / `EVAL_LAND_BITS_BUF` when caller guarantees owners and terrain did not change. */
+  reuseOwnerAndLandBits?: boolean;
+  /** Skip `stampRoadWithin4` when caller guarantees the road/driveable set did not change this tick. */
+  reuseRoadWithin4?: boolean;
 }
 
 /**
@@ -1914,7 +1932,19 @@ export function* evaluateCitySystemsSteps(
   // Filled with ownerGrid, complete after seedEmittersPass. Nothing in evaluateCitySystems changes a tile's elevation,
   // terrain, structure or bridge kind, so the bits stay valid for the whole call.
   const landBits = reuseBufs ? EVAL_LAND_BITS_BUF : new Uint8Array(TOTAL_TILES);
-  let ownerRowsFilled = 0;
+  const currentRoadWaterVer =
+    (ctx as { roadOrWaterDirtyVersion?: number }).roadOrWaterDirtyVersion ??
+    (ctx as { structureDirtyVersion?: number }).structureDirtyVersion ??
+    -1;
+  const reuseOwnerLand =
+    postAiIncrementalEnabled &&
+    reuseBufs &&
+    Boolean(opts?.reuseOwnerAndLandBits) &&
+    currentRoadWaterVer >= 0 &&
+    lastOwnerLandCtx?.deref() === ctx &&
+    lastOwnerLandTick === ctx.totalTicks &&
+    lastOwnerLandStructVer === currentRoadWaterVer;
+  let ownerRowsFilled = reuseOwnerLand ? MAP_SIZE : 0;
   const fillOwnerRowsThrough = (lastRow: number): void => {
     const end = lastRow + 1 < MAP_SIZE ? lastRow + 1 : MAP_SIZE;
     for (let y = ownerRowsFilled; y < end; y++) {
@@ -2124,6 +2154,17 @@ export function* evaluateCitySystemsSteps(
         // `structure` once (the first version re-read it up to six times), which cut this branch by about 40%. The
         // structure, deck and tube are now read once at the top of the loop body.
         if (t.stockout) t.stockout = false;
+        if (
+          st === 'none' &&
+          stopKind === undefined &&
+          deck === undefined &&
+          tube === undefined &&
+          !t.hasRailCrossing &&
+          !t.hasSubwayStation
+        ) {
+          if (t.zone !== 'none' && isCityBlockTile(t)) cityBlockSeeds.push(t);
+          continue;
+        }
         // The build-progress test comes last: buildProgress holds fractions (builder units add 20 * dt), so V8 keeps
         // it as a boxed double and reading it is one more memory access per tile; almost no tile here is rail.
         if (
@@ -3537,7 +3578,19 @@ export function* evaluateCitySystemsSteps(
 
   // Stamp 4-tile road proximity field & run 2-iteration BPR/MSA multi-modal OD traffic solver
   const trafficSolverPass = (): void => {
-  stampRoadWithin4(tiles, driveableTiles);
+  const canSkipRoadWithin4 =
+    postAiIncrementalEnabled &&
+    Boolean(opts?.reuseRoadWithin4) &&
+    currentRoadWaterVer >= 0 &&
+    lastRoadWithin4Ctx?.deref() === ctx &&
+    lastRoadWithin4Tick === ctx.totalTicks &&
+    lastRoadWithin4StructVer === currentRoadWaterVer;
+  if (!canSkipRoadWithin4) {
+    stampRoadWithin4(tiles, driveableTiles);
+    lastRoadWithin4Ctx = new WeakRef(ctx);
+    lastRoadWithin4Tick = ctx.totalTicks;
+    lastRoadWithin4StructVer = currentRoadWaterVer;
+  }
   runMultiModalTrafficSolver(ctx, solverScanTiles);
   for (let oi = 0; oi < ownedTiles.length; oi++) {
     const nt = ownedTiles[oi];
@@ -3597,6 +3650,14 @@ export function* evaluateCitySystemsSteps(
   }
 
   const dirtyVersion = (ctx as { renderDirtyVersion?: number }).renderDirtyVersion ?? 0;
+  if (reuseBufs && currentRoadWaterVer >= 0) {
+    lastOwnerLandCtx = new WeakRef(ctx);
+    lastOwnerLandTick = ctx.totalTicks;
+    lastOwnerLandStructVer = currentRoadWaterVer;
+  }
+  if (opts?.outOwnedTiles) {
+    for (let i = 0; i < ownedTiles.length; i++) opts.outOwnedTiles.push(ownedTiles[i]);
+  }
   LAST_SYSTEMS_CACHE.set(ctx, {
     dirtyVersion,
     totalTicks: ctx.totalTicks,

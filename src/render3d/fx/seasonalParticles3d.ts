@@ -36,6 +36,8 @@ export interface SeasonalEmitter {
   /** 0 = falling blossom/leaf, 1 = rising hearth woodsmoke, 2 = summer night firefly */
   mode: 0 | 1 | 2;
   variant: number;
+  /** Optional relative particle multiplier (defaults to 1). */
+  weight?: number;
 }
 
 const SPRING_COLS: ReadonlyArray<[number, number, number]> = [
@@ -111,7 +113,10 @@ export function collectSeasonalEmitters(
           out.push({ x: tx + 0.5, y: baseY + 0.54, z: ty + 0.5, span: 0.4, mode: 0, variant: 0 });
         }
       } else if (season === 'Autumn') {
-        if ((t.terrain === 'forest' && st === 'none') || st === 'park') {
+        if (st === 'park') {
+          // Give city parks 2x particle weight so autumn leaf drift shines in urban parks even near dense forests
+          out.push({ x: tx + 0.5, y: baseY + 0.52, z: ty + 0.5, span: 0.45, mode: 0, variant: 1, weight: 2 });
+        } else if (t.terrain === 'forest' && st === 'none') {
           out.push({ x: tx + 0.5, y: baseY + 0.6, z: ty + 0.5, span: 0.44, mode: 0, variant: 1 });
         }
       } else if (season === 'Winter') {
@@ -308,13 +313,15 @@ export class SeasonalParticles3D {
     }
 
     const perEmitter = season === 'Winter' ? 5 : season === 'Summer' ? 3 : 4;
-    const totalWanted = emitters.length * perEmitter;
+    let totalWanted = 0;
+    for (let i = 0; i < emitters.length; i++) totalWanted += perEmitter * (emitters[i].weight ?? 1);
     const keepProb = totalWanted > MAX_SEASONAL_PARTICLES ? MAX_SEASONAL_PARTICLES / totalWanted : 1;
 
     let n = 0;
     for (let i = 0; i < emitters.length && n < MAX_SEASONAL_PARTICLES; i++) {
       const em = emitters[i];
-      for (let k = 0; k < perEmitter && n < MAX_SEASONAL_PARTICLES; k++) {
+      const countForEmitter = perEmitter * (em.weight ?? 1);
+      for (let k = 0; k < countForEmitter && n < MAX_SEASONAL_PARTICLES; k++) {
         if (keepProb < 1 && hash01(Math.round(em.x * 7) + k, Math.round(em.z * 7) + i, 913) > keepProb) {
           continue;
         }

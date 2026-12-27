@@ -11,10 +11,12 @@ import { keyRepeatAllowed } from '../ui/toolSelection.ts';
 const REPO_ROOT = decodeURIComponent(new URL('../../', import.meta.url).pathname);
 let mainSrc = '';
 let saveStorageSrc = '';
+let debugBridgeSrc = '';
 beforeAll(async () => {
   const fsMod = (await import('node:fs' as string)) as { readFileSync(filePath: string, encoding: string): string };
   mainSrc = fsMod.readFileSync(`${REPO_ROOT}src/main.ts`, 'utf8');
   saveStorageSrc = fsMod.readFileSync(`${REPO_ROOT}src/app/saveStorage.ts`, 'utf8');
+  debugBridgeSrc = fsMod.readFileSync(`${REPO_ROOT}src/app/debugBridge.ts`, 'utf8');
 });
 
 /** The body of `function name(...) { ... }` (up to the next top-level closing brace). */
@@ -92,7 +94,7 @@ describe('input state: loading a world', () => {
     const swaps: [string, string, string, string][] = [
       [mainSrc, 'replaceState: (nextState, presetUsed, mapLabel) => {', 'state = nextState;', 'resetUiForNewWorld();'],
       [saveStorageSrc, 'function loadWorldFromSlot(id: string): boolean {', 'deps.setState(next);', 'deps.resetUiForNewWorld();'],
-      [mainSrc, 'loadShowcase: () => {', 'state = next;', 'resetUiForNewWorld();'],
+      [debugBridgeSrc, 'loadShowcase: () => {', 'deps.setState(next);', 'deps.resetUiForNewWorld();'],
     ];
     for (const [src, entry, assign, resetCall] of swaps) {
       const at = src.indexOf(entry);
@@ -109,7 +111,7 @@ describe('input state: Photo Mode', () => {
   it('a left drag in Photo Mode pans instead of using the armed (and hidden) tool', () => {
     const at = mainSrc.indexOf("canvas.addEventListener('pointerdown'");
     const body = mainSrc.slice(at, mainSrc.indexOf('isPanning = true;', at));
-    expect(body).toContain("(e.button === 0 && (activeTool === 'pan' || photoMode || spacePan.held))");
+    expect(body).toContain("(e.button === 0 && (activeTool === 'pan' || photoModeCtrl.isActive() || spacePan.held))");
   });
 });
 

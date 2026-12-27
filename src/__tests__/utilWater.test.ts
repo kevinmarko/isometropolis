@@ -7,6 +7,7 @@ import { evaluateCitySystems } from '../sim/citySystems.ts';
 import { chooseAiBuild, createEmptyCounts, pickAiWaterBuild, stepCivilizationsTick } from '../sim/civAi.ts';
 import { STRUCTURE_DEFS } from '../sim/constants.ts';
 import { WorldState } from '../sim/engine.ts';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 import {
   WATER_CFG,
   sewageHealthPenalty,
@@ -21,7 +22,7 @@ import type { StructureType, Tile } from '../types.ts';
 
 /** A flat, owned 30x30 arena at (30..59, 30..59), Age III, AI auto-build off. */
 function arena(): WorldState {
-  const w = new WorldState();
+  const w = cachedWorldFromKey('utilWater:default', () => new WorldState());
   w.infiniteMana = true;
   for (const c of w.civs) c.autoBuild = false;
   const civ = w.getChosenCiv();
@@ -365,7 +366,7 @@ describe('AI water & sewage picks', () => {
   const siteFor = (): Tile | null => site;
 
   function aiCiv(era: 1 | 2 | 3, pop: number): ReturnType<WorldState['getChosenCiv']> {
-    const w = new WorldState();
+    const w = cachedWorldFromKey('utilWater:default', () => new WorldState());
     const civ = w.getChosenCiv();
     civ.era = era;
     civ.population = pop;

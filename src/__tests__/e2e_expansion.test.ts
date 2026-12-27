@@ -1,4 +1,5 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 import { SoundEngine } from '../audio.ts';
 import {
   canInspectRoutesOnTile,
@@ -49,34 +50,17 @@ import {
   type TerrainType,
   type Tile,
   type ToolId,
-  type WorldSnapshot,
 } from '../types.ts';
 
 // ---------------------------------------------------------------------------
-// Deterministic Snapshot Cache & Opaque-Box Arena Helpers
+// Deterministic World Cache & Opaque-Box Arena Helpers
 // ---------------------------------------------------------------------------
 
-const SNAP_CACHE = new Map<string, WorldSnapshot>();
-
 function createIsolatedWorld(preset: MapPreset = 'living_pantheon', seed = 2026): WorldState {
-  const key = `${preset}:${seed}`;
-  let snap = SNAP_CACHE.get(key);
-  if (!snap) {
-    const base = new WorldState(preset, seed);
-    snap = base.toSnapshot();
-    SNAP_CACHE.set(key, snap);
-  }
-  const w = new WorldState(preset, seed, true);
-  w.restoreFromSnapshot(snap, true);
+  const w = cachedWorldFromKey(`e2e_exp:${preset}:${seed}`, () => new WorldState(preset, seed));
   for (const c of w.civs) c.autoBuild = false;
   return w;
 }
-
-beforeAll(() => {
-  for (const preset of ['living_pantheon', 'archipelago_realms', 'twin_continents', 'volcanic_caldera'] as const) {
-    createIsolatedWorld(preset, 2026);
-  }
-}, 30_000);
 
 function clearRectArena(
   world: WorldState,
