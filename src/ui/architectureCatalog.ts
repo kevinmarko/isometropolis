@@ -6,6 +6,7 @@
  */
 import { tileStyleEra } from '../render/styleEra.ts';
 import { buildDesignCatalog, canLotRedesign, describeLotDesign, lotDesignOptions, scanSeenDesignCoords, type DesignGroup } from '../render3d/buildings/designCatalog.ts';
+import { preloadAllCatalogPacks } from '../render3d/buildings/catalogLoader.ts';
 import { getLandmarkUnlockStatus, getMultiTileSize, isMultiTilePrimary, TOOL_DEFS } from '../sim/constants.ts';
 import { effectiveDesignSeed } from '../sim/designSeed.ts';
 import type { WorldState } from '../sim/engine.ts';
@@ -180,6 +181,9 @@ export function openArchitectureCatalog(state: WorldState, onJump?: (x: number, 
     };
   }
   redraw();
+  void preloadAllCatalogPacks().then(() => {
+    if (typeof document !== 'undefined' && document.body.contains(d) && d.open) redraw();
+  });
   d.onclick = (e) => {
     const closeEl = (e.target as HTMLElement).closest<HTMLElement>('[data-ac-close]');
     if (closeEl) {

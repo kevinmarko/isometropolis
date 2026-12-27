@@ -704,11 +704,14 @@ describe('a lot that is only hovered keeps its rows while the pointer goes to th
   });
 
   it('is wired to the map, the inspector and the arcs', () => {
-    const main = readFileSync(new URL('../main.ts', import.meta.url), 'utf8');
+    const main =
+      readFileSync(new URL('../main.ts', import.meta.url), 'utf8') +
+      '\n' +
+      readFileSync(new URL('../app/canvasPointerController.ts', import.meta.url), 'utf8');
     const block = (start: string) => main.slice(main.indexOf(start), main.indexOf('\n}', main.indexOf(start)));
-    expect(block("canvas.addEventListener('pointermove'")).toContain('routeHover.over(');
-    expect(block("canvas.addEventListener('pointermove'")).toContain('routeHover.leave(');
-    expect(block("canvas.addEventListener('pointerleave'")).toContain('routeHover.leave(');
+    expect(block("deps.canvas.addEventListener('pointermove'")).toContain('routeHover.over(');
+    expect(block("deps.canvas.addEventListener('pointermove'")).toContain('routeHover.leave(');
+    expect(block("deps.canvas.addEventListener('pointerleave'")).toContain('routeHover.leave(');
     expect(block('function refreshInspector')).toContain('routeHover.focus(selectedTile, hoverTile, routeQueryActive,');
     expect(block('function resetUiForNewWorld')).toContain('routeHover.clear()');
     expect(main).toContain('routeKeptLot: isPhotoMode ? null : routeHover.keptLot');

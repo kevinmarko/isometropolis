@@ -14,6 +14,7 @@
  */
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { preloadAllCatalogPacks } from '../render3d/buildings/catalogLoader.ts';
 import { createShowcaseMetropolis } from '../sim/showcaseCity.ts';
 import { BUDGET_LAYERS, type BudgetLayer, type SceneBudget, formatSceneBudget, measureSceneBudget } from '../render3d/perf/sceneBudget.ts';
 import {
@@ -84,7 +85,8 @@ describe('scene triangle budget (whole showcase)', () => {
   let lod: SceneBudget;
   let subLod: SceneBudget;
   let subPlain: SceneBudget;
-  beforeAll(() => {
+  beforeAll(async () => {
+    await preloadAllCatalogPacks();
     const state = createShowcaseMetropolis();
     lod = measureSceneBudget(state);
     const bookmarks = [[116, 126], [120, 120], [132, 120], [128, 124]].map(([x, y]) => Math.floor(y / CHUNK) * CHUNKS_PER_SIDE + Math.floor(x / CHUNK));

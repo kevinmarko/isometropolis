@@ -9,6 +9,7 @@
  * - `dispose()` terminates every worker and clears all queues.
  */
 import { MAP_SIZE, type CustomCoasterDesign, type MapPreset, type Season, type Tile, type WorldClimate } from '../../types.ts';
+import type { CatalogPackId } from '../buildings/catalogLoader.ts';
 import { getParkDrynessBucket } from '../../sim/budget.ts';
 import type { ChunkCivView, ChunkDistrictView } from '../chunkTypes.ts';
 import type { PerfAB } from '../perf/perfFlags.ts';
@@ -165,6 +166,7 @@ export class ChunkWorkerPool {
   private lastMetaClimate: WorldClimate | null = null;
   private lastMetaPreset: MapPreset | null = null;
   private readonly lastCoasterRefs: Array<CustomCoasterDesign | undefined> = [];
+  private readonly syncedPackIds = new Set<CatalogPackId>();
 
   /** Optional callback fired when a worker reports a job error or dies mid-job (allows caller to re-queue `idx`). */
   public onJobFailed: ((idx: number) => void) | null = null;
@@ -416,6 +418,21 @@ export class ChunkWorkerPool {
       this.broadcast(msg);
       this.recordMetaSnapshot(state, metaCheck.hash);
     }
+  }
+
+  /** Broadcasts newly loaded lazy catalog packs to all live workers so worker geometry matches main. */
+  public loadCatalogPacks(packs: readonly CatalogPackId[]): void {
+    if (!this.isAvailable() || packs.length === 0) return;
+    const fresh: CatalogPackId[] = [];
+    for (let i = 0; i < packs.length; i++) {
+      const p = packs[i];
+      if (!this.syncedPackIds.has(p)) {
+        this.syncedPackIds.add(p);
+        fresh.push(p);
+      }
+    }
+    if (fresh.length === 0) return;
+    this.broadcast({ type: 'loadPacks', packs: fresh });
   }
 
   /** Aligns the dirty-tile cursor right after the renderer calls `state.trimRenderDirtyTiles()`. */

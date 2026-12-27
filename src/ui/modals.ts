@@ -1,3 +1,5 @@
+import { type CityHallTabsHost, buildFactionStandingsGridHtmlImpl, renderCityAchievementsSectionImpl, renderCityAnnualGazetteSectionImpl, renderCityCouncilSectionImpl, renderCityEventsSectionImpl, renderCityHappinessSectionImpl, renderCityMayorClimateSectionImpl, renderCityMilestonesSectionImpl, renderCitySocialServicesSectionImpl, renderCitySupplyChainSectionImpl, renderCityTourismCurationSectionImpl, renderCityWorkforceSectionImpl, renderGridPrioritySectionImpl, renderHistoryChartImpl } from './modals/cityHallTabs.ts';
+import { type WorldSavesHost, openWorldImpl, renderWorldImpl } from './modals/worldSavesDialog.ts';
 import { applyStopEdit, type StopEdit } from '../render/routeQuery.ts';
 // [feat-budget-emergency]
 import { bindBudgetPanel, ratingAfterBondTier, ratingAfterText, ratingDrops, renderBudgetPanel } from './budgetPanel.ts';
@@ -7,33 +9,12 @@ import { AERIAL_COLORS, AERIAL_MODE_SPECS } from '../sim/aerialTransit.ts';
 import { aiAcceptsPeaceOffer } from '../sim/aiRivalry.ts';
 import { computeCityAttractiveness, computeEconomyBreakdown } from '../sim/civAi.ts';
 import { CitySystemsReport, ORDINANCE_DEFS, findShortestGridPath, getLatestCitySystemsReport } from '../sim/citySystems.ts';
-import {
-  CONFIDENCE_CONCESSION_DEFS,
-  MANDATE_PERK_DEFS,
-  MANDATE_PERK_ORDER,
-  challengerStandDownHint,
-  evaluateMayorApproval,
-  refreshCampaignPledgeOffer,
-} from '../sim/mayor.ts';
-import { mayorElectionCardHtml, pledgeLineHtml } from './electionNotices.ts';
+import { MANDATE_PERK_DEFS, refreshCampaignPledgeOffer } from '../sim/mayor.ts';
 import { climateOfferBlock, climateOfferFrom, refreshClimateOffer } from '../sim/climateDiplomacy.ts';
-import { climateCauseLines, getSeaLevelSurgeProfile, stepSeaLevelTick } from '../sim/seaLevel.ts';
 import { findRailRoute } from '../sim/railRouting.ts';
 import { isNavigableWater } from '../sim/maritime.ts';
-import {
-  GRID_PRIORITY_DEFS,
-  GRID_PRIORITY_ORDER,
-  evaluateUtilityPeakCrises,
-  formatGridStatusLabel,
-  formatWaterStatusLabel,
-} from '../sim/gridCrises.ts';
-import {
-  BRIDGE_KIND_DEFS,
-  BRIDGE_KIND_ORDER,
-  ERA_DEFS,
-  STRUCTURE_DEFS,
-  isViaductStation,
-} from '../sim/constants.ts';
+import { GRID_PRIORITY_DEFS } from '../sim/gridCrises.ts';
+import { BRIDGE_KIND_DEFS, BRIDGE_KIND_ORDER, ERA_DEFS, isViaductStation } from '../sim/constants.ts';
 import {
   DISTRICT_POLICY_DEFS,
   DISTRICT_SPEC_DEFS,
@@ -43,20 +24,14 @@ import {
 // [feat-district-identity]
 import { districtSpecBlocker } from '../sim/districtIdentity.ts';
 // [/feat-district-identity]
-import { BUSINESS_DEAL_DEFS, BUSINESS_DEAL_ORDER, computeActiveDealsEffects } from '../sim/deals.ts';
+import { BUSINESS_DEAL_DEFS } from '../sim/deals.ts';
 import { bridgeKindProblem } from '../sim/roadPlanner.ts';
 import {
   TRADE_PACT_TRUST_REQ,
   computeRegionalCompetition,
   getStandingWith,
 } from '../sim/diplomacy.ts';
-import {
-  FACTION_DEFS,
-  FACTION_ORDER,
-  createInitialFactions,
-  formatFactionStatusLabel,
-  isDilemmaChoiceAffordable,
-} from '../sim/factions.ts';
+import { FACTION_DEFS, FACTION_ORDER, isDilemmaChoiceAffordable } from '../sim/factions.ts';
 import {
   BOND_TIERS,
   canIssueDisasterReliefBond,
@@ -65,11 +40,7 @@ import {
   getEffectiveBondInterestPct,
   getTotalBondDebt,
 } from '../sim/finance.ts';
-import {
-  RELIEF_CONFIG,
-  activeReliefSitesForCiv,
-  getRestorableDisasterLosses,
-} from '../sim/disasterRecovery.ts';
+import { RELIEF_CONFIG } from '../sim/disasterRecovery.ts';
 import {
   MACRO_CYCLE_DEFS,
   RESERVE_FUND_INTEREST_RATE,
@@ -84,26 +55,13 @@ import {
   evaluateNeighborhoods,
   formatNeighborhoodStatusLabel,
 } from '../sim/neighborhoods.ts';
-import {
-  EMERGENCY_MODE_DEFS,
-  EMERGENCY_MODE_ORDER,
-  evaluateHazardResilience,
-} from '../sim/disasters.ts';
-import { DISASTER_DEFS, hurricaneExposure, hurricaneExposureText } from '../sim/telegraphedDisasters.ts';
+import { EMERGENCY_MODE_DEFS } from '../sim/disasters.ts';
 import {
   COLONY_CHARTER_DEFS,
 } from '../sim/envoysAndCharters.ts';
-import { SCENARIO_DEFS } from '../sim/scenarios.ts';
-import { ACHIEVEMENT_STORAGE_KEY, parseStoredAchievements } from '../sim/achievements.ts';
-import { renderAchievementsSection } from './achievementsView.ts';
 import { BATTERY_MAX_MW, countBatteryYards, storageCapacityMwh } from '../sim/cleanTech/storage.ts';
 import type { SaveResult, SaveSlotInfo } from '../sim/saveSlots.ts';
-import {
-  CALENDAR_DEFAULTS,
-  describeCalendarSpan, // [review-fix]
-  presetForYearLength,
-  setYearLengthPreference,
-} from '../sim/calendar.ts';
+import { describeCalendarSpan } from '../sim/calendar.ts';
 import {
   historyHoverText,
   historyX,
@@ -114,24 +72,12 @@ import {
 import { peaceCountdownText, peaceOfferDialogStatus, peaceResolvedMessage } from './peaceOfferStatus.ts';
 import { buildResourceDepositsLedger } from '../sim/resourceLedger.ts';
 import { renderResourceDepositsLedgerHtml } from './resourceLedgerView.ts';
-import {
-  renderCityPillarsHtml,
-  renderCityRecommendationsHtml,
-  renderCityWorkforceHtml,
-} from './cityHallOverviewView.ts';
-import { renderCityTourismCurationHtml } from './cityHallTourismView.ts';
-import { buildCityHistoryChartView, historyAgoLabel, historyDateLabel } from './cityHallHistoryView.ts';
-import { createShowcaseMetropolis } from '../sim/showcaseCity.ts';
+import { renderCityPillarsHtml, renderCityRecommendationsHtml } from './cityHallOverviewView.ts';
+import { historyAgoLabel, historyDateLabel } from './cityHallHistoryView.ts';
 import { WorldState } from '../sim/engine.ts';
 // [feat-worldgen-terraform]
 import { createWorldMap } from '../sim/mapGen.ts';
 import { MAP_PRESET_INFO, MAP_PRESET_ORDER, previewPixels } from '../sim/mapPresetInfo.ts';
-import {
-  getNewWorldSetup,
-  renderPlayModePickerHtml,
-  toWorldOptions,
-  wirePlayModePicker,
-} from './newWorldSetup.ts';
 // [/feat-worldgen-terraform]
 import {
   DEITY_ASPECT_DEFS,
@@ -146,22 +92,15 @@ import {
   MAX_TRANSIT_FLEET,
   TRANSIT_SCHEDULE_DEFS,
 } from '../sim/transitEconomics.ts';
-import { evaluateSpatialSupplyChain } from '../sim/supplyChain.ts';
 import {
   acceptExportContract,
   cancelExportContract,
   hasExportPort,
   type PortImportChannel,
 } from '../sim/exportContracts.ts';
-import { renderSupplyChain } from './supplyChainView.ts';
 import { relicSwapSummary } from './relicSwapView.ts';
 import { previewRelicSwap } from '../sim/tourism.ts';
-import { hostSpectacleFromButton, renderEvents } from './eventsView.ts';
-import { renderHappiness } from './happinessView.ts';
-import { renderMilestonesSection } from './milestonesView.ts';
-import { getMilestoneProgress } from '../sim/milestones.ts';
-import { computeHappiness } from '../sim/happiness.ts';
-import { CRISIS_DEFS, CRISIS_KINDS } from '../sim/crisisSettings.ts';
+import { hostSpectacleFromButton } from './eventsView.ts';
 import type {
   Civilization,
   ColonyCharterKind,
@@ -169,58 +108,15 @@ import type {
   EnvoyMissionKind,
   TaxPolicy,
 } from '../types.ts';
-import {
-  BridgeKind,
-  BusinessDealId,
-  CityOrdinanceId,
-  CivicDilemma,
-  CongestionPricingTier,
-  Coord,
-  DeityAspectId,
-  DistrictArchTheme,
-  DistrictPolicies,
-  DistrictSpecialization,
-  EraId,
-  FactionId,
-  GridPriorityMode,
-  HistorySample,
-  InvasionKind,
-  MAP_SIZE,
-  MapPreset,
-  MunicipalBond,
-  RelationState,
-  ScenarioId,
-  ToolId,
-  TransitLine,
-  TransitMode,
-  WarRelicId,
-  DisasterResponseChoice,
-  RegionalMegaprojectKind,
-} from '../types.ts';
+import { BridgeKind, BusinessDealId, CityOrdinanceId, CivicDilemma, CongestionPricingTier, Coord, DeityAspectId, DistrictArchTheme, DistrictPolicies, DistrictSpecialization, EraId, FactionId, GridPriorityMode, HistorySample, InvasionKind, MAP_SIZE, MapPreset, MunicipalBond, RelationState, ToolId, TransitLine, TransitMode, WarRelicId, DisasterResponseChoice, RegionalMegaprojectKind } from '../types.ts';
 import { closeTopLayer } from './a11yFallbacks.ts';
 import { UtilityReportView } from './utilityReport.ts';
 import { renderCityTransitManagerHtml } from './transitManagerView.ts';
-import {
-  renderMiraclesViewHtml,
-  renderOraclesViewHtml,
-  renderPantheonViewHtml,
-  renderWorldViewHtml,
-} from './pantheonModalView.ts';
+import { renderMiraclesViewHtml, renderOraclesViewHtml, renderPantheonViewHtml } from './pantheonModalView.ts';
 import {
   applyTransitFleetBalancePlan,
   computeTransitFleetBalancePlan,
 } from '../sim/transitAutoBalance.ts';
-import { buildAnnualGazetteReport, renderAnnualGazetteCardHtml } from '../sim/annualGazette.ts';
-
-/** "just now" / "5 min ago" / "3 h ago" / a date, for the Saved Games list. */
-function formatSavedAt(ms: number): string {
-  if (!ms) return 'time unknown';
-  const secs = Math.max(0, Math.round((Date.now() - ms) / 1000));
-  if (secs < 60) return 'saved just now';
-  if (secs < 3600) return `saved ${Math.round(secs / 60)} min ago`;
-  if (secs < 86_400) return `saved ${Math.round(secs / 3600)} h ago`;
-  return `saved ${new Date(ms).toLocaleDateString()}`;
-}
 
 function esc(str: unknown): string {
   return String(str ?? '')
@@ -282,6 +178,8 @@ export interface ModalsDependencies {
   onOpenLineBuilder?: (opts: { mode?: TransitMode; editLineId?: string | null }) => void;
   /** Rides a transit or aerial line with the follow camera. False when nothing runs on it (the player is told why). */
   onRideLine?: (lineId: string) => boolean;
+  /** Enters first-person cab view on a transit or aerial line. False when not rideable. */
+  onRideTransitCab?: (lineId: string) => boolean;
   onStateMutated: (announcement?: string, sound?: 'click' | 'place' | 'blessing' | 'thunder' | 'era' | 'roar') => void;
   onUiFeedback?: (announcement?: string, sound?: 'click' | 'alert') => void;
   saveToLocalStorage: () => void;
@@ -826,6 +724,10 @@ export class ModalsController {
           this.rideLine(aLineId, aerialBtn);
           return;
         }
+        if (aOp === 'ride-cab') {
+          if (this.deps.onRideTransitCab?.(aLineId)) closeTopLayer(this.cityDialog);
+          return;
+        }
         if (aOp === 'cabins-up' || aOp === 'cabins-down') {
           const cur = aLine.cabins ?? spec.minCabins;
           const next =
@@ -1179,6 +1081,10 @@ export class ModalsController {
 
       if (op === 'ride') {
         this.rideLine(line.id, btn);
+        return;
+      }
+      if (op === 'ride-cab') {
+        if (this.deps.onRideTransitCab?.(line.id)) closeTopLayer(this.cityDialog);
         return;
       }
       if (op === 'edit-on-map') {
@@ -2691,775 +2597,42 @@ export class ModalsController {
     return false;
   };
 
-  private renderCityWorkforceSection(
-    state: WorldState,
-    chosen = state.getChosenCiv(),
-    sys?: CitySystemsReport
-  ): void {
-    let body = (this.cityWorkforceBody ?? document.getElementById('city-workforce-body')) as HTMLElement | null;
-    if (!body && typeof document.createElement === 'function') {
-      const section = document.createElement('section');
-      section.id = 'city-workforce-section';
-      section.className = 'modal-section';
-      if (section.dataset) section.dataset.citySectionTab = 'economy';
-      const inner = document.createElement('div');
-      inner.id = 'city-workforce-body';
-      if (typeof section.appendChild === 'function') {
-        section.appendChild(inner);
-        body = inner;
-      } else {
-        section.id = 'city-workforce-body';
-        body = section;
-      }
-      const gridSection = document.getElementById('city-grid-priority-section');
-      const transitSection = document.getElementById('city-transit-section');
-      if (gridSection?.parentElement) {
-        gridSection.parentElement.insertBefore(section, gridSection);
-      } else if (transitSection?.parentElement) {
-        transitSection.parentElement.insertBefore(section, transitSection);
-      } else {
-        const dlgBody =
-          typeof this.cityDialog?.querySelector === 'function'
-            ? this.cityDialog.querySelector('.dialog-body')
-            : null;
-        (dlgBody ?? this.cityDialog)?.appendChild?.(section);
-      }
-    }
-    if (!body) return;
-    this.cityWorkforceBody = body;
-    body.innerHTML = renderCityWorkforceHtml(chosen, sys);
+  private get cityHallTabsHost(): CityHallTabsHost {
+    const self = this;
+    return {
+      cityDialog: self.cityDialog,
+      cityWorkforceBody: self.cityWorkforceBody,
+      cityTourismBody: self.cityTourismBody,
+      progPower: self.progPower,
+      cityHistorySvg: self.cityHistorySvg,
+      cityHistoryCaption: self.cityHistoryCaption,
+      cityHistoryTbody: self.cityHistoryTbody,
+      boundCurationContainers: self.boundCurationContainers,
+      handleCurationClick: self.handleCurationClick,
+      visibleHistorySeries: self.visibleHistorySeries,
+      get lastHistorySamples() { return self.lastHistorySamples; },
+      set lastHistorySamples(v) { self.lastHistorySamples = v; },
+      get historySvgKey() { return self.historySvgKey; },
+      set historySvgKey(v) { self.historySvgKey = v; },
+      get historyHover() { return self.historyHover; },
+      set historyHover(v) { self.historyHover = v; },
+    };
   }
 
-  private renderCityTourismCurationSection(
-    state: WorldState,
-    chosen = state.getChosenCiv(),
-    sys?: CitySystemsReport
-  ): void {
-    let body = (this.cityTourismBody ?? document.getElementById('city-tourism-curation-body')) as HTMLElement | null;
-    if (!body && typeof document.createElement === 'function') {
-      const section = document.createElement('section');
-      section.id = 'city-tourism-curation-section';
-      section.className = 'modal-section';
-      if (section.dataset) section.dataset.citySectionTab = 'economy';
-      const inner = document.createElement('div');
-      inner.id = 'city-tourism-curation-body';
-      if (typeof section.appendChild === 'function') {
-        section.appendChild(inner);
-        body = inner;
-      } else {
-        section.id = 'city-tourism-curation-body';
-        body = section;
-      }
-      const transitSection = document.getElementById('city-transit-section');
-      if (transitSection?.parentElement) {
-        transitSection.parentElement.insertBefore(section, transitSection);
-      } else {
-        const dlgBody =
-          typeof this.cityDialog?.querySelector === 'function'
-            ? this.cityDialog.querySelector('.dialog-body')
-            : null;
-        (dlgBody ?? this.cityDialog)?.appendChild?.(section);
-      }
-    }
-    if (!body) return;
-    this.cityTourismBody = body;
-    if (!this.boundCurationContainers.has(body) && typeof body.addEventListener === 'function') {
-      body.addEventListener('click', this.handleCurationClick);
-      this.boundCurationContainers.add(body);
-    }
-    body.innerHTML = renderCityTourismCurationHtml({
-      chosen,
-      sys,
-      transitLines: state.transitLines,
-      season: state.season,
-    });
-  }
-
-  private renderGridPrioritySection(
-    state: WorldState,
-    chosen = state.getChosenCiv(),
-    sys?: CitySystemsReport
-  ): void {
-    let section = document.getElementById('city-grid-priority-section') as HTMLElement | null;
-    if (!section && typeof document.createElement === 'function') {
-      section = document.createElement('section');
-      section.id = 'city-grid-priority-section';
-      section.className = 'modal-section';
-      if (section.dataset) section.dataset.citySectionTab = 'transit';
-      const metersEl =
-        typeof this.progPower?.closest === 'function'
-          ? this.progPower.closest('.city-meters-grid')
-          : null;
-      const metersSection =
-        metersEl && typeof metersEl.closest === 'function' ? metersEl.closest('section') : null;
-      const transitSection = document.getElementById('city-transit-section');
-      if (metersSection?.parentElement) {
-        metersSection.parentElement.insertBefore(section, metersSection.nextSibling);
-      } else if (transitSection?.parentElement) {
-        transitSection.parentElement.insertBefore(section, transitSection);
-      } else {
-        const dlgBody =
-          typeof this.cityDialog.querySelector === 'function'
-            ? this.cityDialog.querySelector('.dialog-body')
-            : null;
-        dlgBody?.appendChild(section);
-      }
-    }
-    if (!section) return;
-
-    const seasonMods = getSeasonalModifiers(state.season);
-    const nightMods = getNightModifiers(state.dayTime);
-    const peak =
-      chosen.utilityPeakReport ??
-      evaluateUtilityPeakCrises(state, chosen, {
-        basePowerCapacity: sys?.powerCapacity ?? 0,
-        powerDemand: sys?.powerDemand ?? 1,
-        powerPlants: (sys?.powerCapacity ?? 0) > 0 ? 1 : 0,
-        powerStageActive: sys?.powerStageActive ?? (chosen.era >= 2 && chosen.population >= 40),
-        buildingsTotal: Math.max(1, chosen.cities.length),
-      });
-
-    const statusLabel = formatGridStatusLabel(peak.gridStatus);
-    const statusColor =
-      peak.gridStatus === 'nominal'
-        ? '#4ade80'
-        : peak.gridStatus === 'peaking_strain'
-          ? '#fbbf24'
-          : peak.gridStatus === 'rolling_brownouts'
-            ? '#fb923c'
-            : '#f87171';
-    const waterLabel = formatWaterStatusLabel(peak.waterStatus);
-    const waterColor =
-      peak.waterStatus === 'pressurized'
-        ? '#38bdf8'
-        : peak.waterStatus === 'summer_drawdown'
-          ? '#fbbf24'
-          : '#f87171';
-    const dayPhaseWord = nightMods.isNight
-      ? 'Night'
-      : nightMods.nightFactor > 0
-        ? 'Dusk/Dawn'
-        : 'Day';
-    const curDef = GRID_PRIORITY_DEFS[peak.priorityMode];
-    const modeBtnsHtml = GRID_PRIORITY_ORDER.map((mode) => {
-      const def = GRID_PRIORITY_DEFS[mode];
-      const active = mode === peak.priorityMode;
-      return `<button type="button" class="${active ? 'primary-btn' : 'mini-btn'}" data-grid-priority="${mode}" aria-pressed="${active ? 'true' : 'false'}" title="${esc(def.summary)}">${esc(def.label)}</button>`;
-    }).join('');
-
-    section.innerHTML = `
-      <div class="slider-header">
-        <h3>⚡ Peak-Load Grid &amp; Seasonal Pressure</h3>
-        <span class="tax-output" style="color:${statusColor};">${esc(statusLabel)} · ${peak.powerLoadPct}% Load</span>
-      </div>
-      <div class="regional-card" style="margin-top:6px;">
-        <div class="insp-k">
-          Grid Status: <strong style="color:${statusColor};">${esc(statusLabel)}</strong> (${(sys?.powerDemand ?? 0).toFixed(1)} / ${peak.effectivePowerCap.toFixed(1)} MW${peak.brownoutBuildingCount > 0 ? ` · ${peak.brownoutBuildingCount} brownouts` : ''}) · Multipliers: <strong>${esc(state.season)} ×${seasonMods.powerDemandMult.toFixed(2)} · ${dayPhaseWord} ×${nightMods.powerDemandMult.toFixed(2)}</strong>
-        </div>
-        <div class="insp-k" style="margin-top:4px;">
-          Substation Buffer: <strong>+${peak.substationBufferBonusPct}%</strong> (${peak.substationCount} relay${peak.substationCount === 1 ? '' : 's'}) · Water Pressure: <strong style="color:${waterColor};">${esc(waterLabel)}</strong>${peak.lowPressureBuildingCount > 0 ? ` (${peak.lowPressureBuildingCount} bldgs · Water ×${seasonMods.waterDemandMult.toFixed(2)})` : ` (Water ×${seasonMods.waterDemandMult.toFixed(2)})`} · Peaking Fuel: <strong>${peak.peakingFuelCostGold > 0 ? `-${peak.peakingFuelCostGold}🪙/t` : '0🪙/t'}</strong>
-        </div>
-        <div class="insp-k" style="margin-top:4px;">
-          Active Policy: <strong>${esc(curDef.label)}</strong> — Ind Output <strong>${Math.round(peak.industrialOutputMult * 100)}%</strong> · Res Health <strong>${peak.residentialHealthDelta >= 0 ? `+${peak.residentialHealthDelta}` : `${peak.residentialHealthDelta}`}</strong> · ${esc(curDef.summary)}
-        </div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">${modeBtnsHtml}</div>
-      </div>
-      ${gridStorageBarHtml(state, chosen)}
-      ${(() => {
-        const haz = chosen.hazardReport ?? evaluateHazardResilience(state, chosen);
-        const emDef = EMERGENCY_MODE_DEFS[haz.emergencyMode];
-        const emBtns = EMERGENCY_MODE_ORDER.map((em) => {
-          const d = EMERGENCY_MODE_DEFS[em];
-          const isAct = em === haz.emergencyMode;
-          return `<button type="button" class="${isAct ? 'primary-btn' : 'mini-btn'}" data-emergency-mode="${em}" aria-pressed="${isAct ? 'true' : 'false'}" title="${esc(d.summary)}">${esc(d.shortLabel)}</button>`;
-        }).join('');
-        return `<div class="regional-card" style="margin-top:8px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-            <strong>🌊 Flood Resilience &amp; Emergency Dispatch</strong>
-            <span class="insp-k">Flood Shield: <strong>${haz.floodResiliencePct}%</strong> (${haz.seawallProtectedTiles}/${haz.vulnerableLowlandTiles} shore) · Epidemic Risk: <strong>${haz.epidemicRiskPct}%</strong>${haz.substationOutageTicks > 0 ? ` · ⚠️ Fire Outage ${haz.substationOutageTicks}t` : ''}</span>
-          </div>
-          <div class="insp-k" style="margin-top:4px;">
-            Active Dispatch: <strong>${esc(emDef.label)}</strong> (${haz.mobilizationUpkeepGold > 0 ? `-${haz.mobilizationUpkeepGold}🪙/t` : '0🪙/t'}) — ${esc(emDef.summary)}
-          </div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">${emBtns}</div>
-        </div>
-        ${(() => {
-          const restorable = getRestorableDisasterLosses(state, chosen.id);
-          const reliefs = activeReliefSitesForCiv(state, chosen.id);
-          const canReliefBond = canIssueDisasterReliefBond(state, chosen);
-          if (restorable.length === 0 && reliefs.length === 0 && !canReliefBond) return '';
-          const reliefRows = reliefs
-            .map(
-              (r) =>
-                `<div class="insp-k" style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-top:3px;"><span>${r.kind === 'field_hospital' ? '🏥 Field Hospital' : '⛺ Temporary Shelter'} (${r.x},${r.y}) · ${r.ticksRemaining}t left</span><button type="button" class="mini-btn" data-relief-standdown="${r.id}">Stand Down</button></div>`
-            )
-            .join('');
-          return `<div class="regional-card" style="margin-top:8px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-              <strong>🛠️ Post-Disaster Recovery</strong>
-              <span class="insp-k">${restorable.length} damaged tile${restorable.length === 1 ? '' : 's'} · ${reliefs.length} active relief site${reliefs.length === 1 ? '' : 's'}</span>
-            </div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
-              ${restorable.length > 0 ? `<button type="button" class="primary-btn" data-recovery-action="stage-rebuild">🏗️ Rebuild Damaged Area (${restorable.length})</button>` : ''}
-              ${canReliefBond ? `<button type="button" class="mini-btn" data-recovery-action="relief-bond">💸 Relief Bond (+600🪙 · 2%)</button>` : ''}
-              <button type="button" class="mini-btn" data-recovery-action="deploy-shelter">⛺ Temp Shelter (${RELIEF_CONFIG.temp_shelter.deployCostGold}🪙)</button>
-              <button type="button" class="mini-btn" data-recovery-action="deploy-field-hospital">🏥 Field Hospital (${RELIEF_CONFIG.field_hospital.deployCostGold}🪙)</button>
-            </div>
-            ${reliefRows}
-          </div>`;
-        })()}
-        ${(() => {
-          const dis = state.activeDisaster;
-          if (!dis || dis.targetCivId !== chosen.id) {
-            return `<div class="insp-k" style="margin-top:6px;">🌦️ Weather &amp; Hazard Forecast: Clear — major storms and extremes are forecast before they hit, with response options.</div>`;
-          }
-          const dDef = DISASTER_DEFS[dis.kind];
-          const stageLabel =
-            dis.stage === 'warning'
-              ? `⚠️ Early Warning (${dis.ticksRemainingInStage}t until impact)`
-              : dis.stage === 'impact'
-                ? `🚨 Active Impact (${dis.ticksRemainingInStage}t left)`
-                : `🛠️ Recovery (${dis.ticksRemainingInStage}t left)`;
-          const priorCost = dis.responseCostGold ?? 0;
-          const choiceBtns = dDef.choices
-            .map((ch) => {
-              const selected = dis.chosenResponse === ch.id;
-              const netCost = Math.max(0, ch.costGold - priorCost);
-              const disabled = dis.stage !== 'warning' || (netCost > chosen.gold && !state.infiniteMana && !selected);
-              return `<button type="button" class="${selected ? 'primary-btn' : 'mini-btn'}" data-disaster-choice="${ch.id}" ${disabled ? 'disabled' : ''} title="${esc(ch.proSummary)} | ${esc(ch.conSummary)}">${esc(ch.label)}${ch.costGold > 0 ? ` (${ch.costGold}🪙)` : ' (Free)'}</button>`;
-            })
-            .join('');
-          const chosenOpt = dDef.choices.find((c) => c.id === dis.chosenResponse);
-          const surgeInfo = dis.kind === 'hurricane' ? getSeaLevelSurgeProfile(state.seaLevelCm ?? 0) : null;
-          return `<div class="regional-card" style="margin-top:8px;border-color:${dis.stage === 'impact' ? '#f87171' : '#fbbf24'};">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-              <strong>${dDef.icon} ${esc(dDef.title)} · ${esc(stageLabel)}</strong>
-              <span class="insp-k">Center: (${dis.center.x}, ${dis.center.y})${surgeInfo && surgeInfo.surgeMult > 1 ? ` · 🌊 ${esc(surgeInfo.label)}` : ''}</span>
-            </div>
-            <div class="insp-k" style="margin-top:4px;">${esc(dis.summary ?? dDef.warningHeadline)}</div>
-            ${dis.kind === 'hurricane' && dis.stage !== 'recovery' ? `<div class="insp-k" style="margin-top:4px;">🏘️ ${esc(hurricaneExposureText(hurricaneExposure(state, dis)))}</div>` : ''}
-            ${
-              chosenOpt
-                ? `<div class="insp-k" style="margin-top:4px;">Active Plan: <strong>${esc(chosenOpt.label)}</strong> · ✅ ${esc(chosenOpt.proSummary)} · ⚠️ ${esc(chosenOpt.conSummary)}</div>`
-                : `<div class="insp-k" style="margin-top:4px;">Select a pre-impact response before landfall (${dis.ticksRemainingInStage}t):</div>`
-            }
-            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">${choiceBtns}</div>
-          </div>`;
-        })()}`;
-      })()}
-    `;
-  }
-
-  private formatCharterBuffSummary(buff: {
-    goldMult?: number;
-    transitBoost?: number;
-    pollDelta?: number;
-    faithMult?: number;
-    healthBonus?: number;
-  }): string {
-    const parts: string[] = [];
-    if (buff.goldMult !== undefined && buff.goldMult !== 1) {
-      const pct = Math.round((buff.goldMult - 1) * 100);
-      parts.push(`${pct >= 0 ? '+' : ''}${pct}% Gold`);
-    }
-    if (buff.transitBoost !== undefined && buff.transitBoost !== 0) {
-      parts.push(`${buff.transitBoost >= 0 ? '+' : ''}${buff.transitBoost}% Transit`);
-    }
-    if (buff.pollDelta !== undefined && buff.pollDelta !== 0) {
-      parts.push(`${buff.pollDelta >= 0 ? '+' : ''}${buff.pollDelta} Smog`);
-    }
-    if (buff.faithMult !== undefined && buff.faithMult !== 1) {
-      const pct = Math.round((buff.faithMult - 1) * 100);
-      parts.push(`${pct >= 0 ? '+' : ''}${pct}% Faith`);
-    }
-    if (buff.healthBonus !== undefined && buff.healthBonus !== 0) {
-      parts.push(`${buff.healthBonus >= 0 ? '+' : ''}${buff.healthBonus} Health`);
-    }
-    return parts.join(' · ') || 'Civic decree';
-  }
-
-  private buildFactionStandingsGridHtml(state: WorldState, buttonAttr: string): string {
-    const chosen = state.getChosenCiv();
-    const factions = chosen.factions ?? createInitialFactions();
-    return `<div class="city-meters-grid" style="margin-top:6px;">
-      ${FACTION_ORDER.map((fid) => {
-        const def = FACTION_DEFS[fid];
-        const st = factions[fid] ?? createInitialFactions()[fid];
-        const statusColor =
-          st.status === 'exalted'
-            ? '#fde047'
-            : st.status === 'pleased'
-              ? '#4ade80'
-              : st.status === 'neutral'
-                ? '#94a3b8'
-                : st.status === 'angry'
-                  ? '#fb923c'
-                  : '#f87171';
-        const barFill =
-          st.status === 'exalted'
-            ? 'linear-gradient(90deg, #22c55e, #fde047)'
-            : st.status === 'pleased'
-              ? 'linear-gradient(90deg, #38bdf8, #4ade80)'
-              : st.status === 'neutral'
-                ? 'linear-gradient(90deg, #64748b, #38bdf8)'
-                : 'linear-gradient(90deg, #f97316, #ef4444)';
-        const trendStr = st.trend > 0 ? `+${st.trend}` : st.trend < 0 ? `${st.trend}` : '±0';
-        const activeModLine =
-          st.status === 'exalted'
-            ? `<span style="color:#fde047;font-weight:700;">★ Active Perk: ${esc(def.exaltedPerkSummary)}</span>`
-            : st.status === 'revolt'
-              ? `<span style="color:#fca5a5;font-weight:700;">⚠️ Revolt Penalty: ${esc(def.revoltPenaltySummary)}</span>`
-              : `<span>Exalted (83+): ${esc(def.exaltedPerkSummary)} · Revolt (&lt;25): ${esc(def.revoltPenaltySummary)}</span>`;
-        return `<div class="meter-card" data-faction-card="${fid}" style="border-color:${st.status === 'revolt' ? '#ef4444' : st.status === 'exalted' ? '#eab308' : 'var(--border-subtle)'};">
-          <div class="meter-head">
-            <strong>${def.icon} ${esc(def.name)}</strong>
-            <span class="meter-val" style="color:${statusColor};">${formatFactionStatusLabel(st.status)} · ${st.approval}/100 (${trendStr})</span>
-          </div>
-          <progress class="sys-progress" max="100" value="${st.approval}" style="--progress-bar-fill: ${barFill}"></progress>
-          <div class="city-subhint" style="margin-top:4px;">${activeModLine}</div>
-          <div class="city-subhint">${esc(st.driverSummary)}</div>
-          <div style="margin-top:6px;display:flex;justify-content:flex-end;">
-            <button type="button" class="mini-btn" ${buttonAttr}="${fid}">🤝 Lobby · ${esc(def.lobbyLabel)}</button>
-          </div>
-        </div>`;
-      }).join('')}
-    </div>`;
-  }
-
-  /** Annual Isometropolis Gazette city recap card at the top of City Hall Overview. */
-  private renderCityAnnualGazetteSection(state: WorldState, chosen = state.getChosenCiv()): void {
-    const section = document.getElementById('city-annual-gazette-section');
-    if (!section) return;
-    section.innerHTML = renderAnnualGazetteCardHtml(buildAnnualGazetteReport(state, chosen));
-    section.hidden = false;
-  }
-
-  /** City milestones: what has been earned, and how close the open ones are. */
-  private renderCityMilestonesSection(state: WorldState, chosen = state.getChosenCiv()): void {
-    const section = document.getElementById('city-milestones-section');
-    if (!section) return;
-    const moreOpen = Boolean(section.querySelector?.('details.milestone-more[open]'));
-    const html = renderMilestonesSection(getMilestoneProgress(state, chosen), moreOpen);
-    section.innerHTML = html;
-    section.hidden = html === '';
-  }
-
-  private renderCityMayorClimateSection(
-    state: WorldState,
-    chosen: ReturnType<WorldState['getChosenCiv']>
-  ): void {
-    const section = document.getElementById('city-mayor-climate-section');
-    if (!section || !chosen) return;
-    const mayor = chosen.mayorReport ?? evaluateMayorApproval(state, chosen, [], false);
-    const sea = state.seaLevelReport ?? stepSeaLevelTick(state, false);
-    section.hidden = false;
-
-    const perkShort = mayor.mandatePerk ? MANDATE_PERK_DEFS[mayor.mandatePerk].shortLabel : '+10% tax';
-    const termLabel =
-      mayor.termStatus === 'mandate'
-        ? `Mandate (${perkShort})`
-        : mayor.termStatus === 'probation'
-          ? 'Probation (-5% tax)'
-          : 'Serving';
-    const statueBtnHtml =
-      mayor.statueUnlocked || state.infiniteMana
-        ? `<button type="button" class="mini-btn" data-suggest-tool="civ_mayors_statue" style="margin-top:4px;">🗽 Build Mayor's Statue</button>`
-        : '';
-    const voteCd = chosen.confidenceVoteCooldown ?? 0;
-    const voteBtnHtml =
-      mayor.termStatus === 'probation'
-        ? `<div style="margin-top:6px;display:flex;flex-direction:column;gap:4px;">
-            <div class="city-subhint">Coalition Confidence Vote${voteCd > 0 ? ` (Cooldown: ${voteCd} ticks)` : ' (50% threshold to restore Mandate)'}:</div>
-            <div style="display:flex;gap:4px;flex-wrap:wrap;">
-              ${FACTION_ORDER.map((fid) => {
-                const cdef = CONFIDENCE_CONCESSION_DEFS[fid];
-                const fdef = FACTION_DEFS[fid];
-                const pApp = chosen.factions?.[fid]?.approval ?? 62;
-                const cBoost = pApp >= 70 ? 12 : pApp >= 55 ? 8 : 4;
-                const cDrag = mayor.challenger ? Math.round(mayor.challenger.strength * 0.4) : 0;
-                const estVote = Math.max(5, Math.min(98, Math.round(mayor.approval + cBoost - cDrag)));
-                return `<button type="button" class="mini-btn" data-mayor-action="confidence-vote" data-mayor-concession="${fid}" ${voteCd > 0 ? 'disabled' : ''} title="${esc(cdef.summary)}">${fdef.icon} ${esc(cdef.label)} (~${estVote}%)</button>`;
-              }).join('')}
-            </div>
-          </div>`
-        : '';
-    const charterLocked = (chosen.mayorMandatePerkLockedUntilYear ?? 0) > state.paceYear;
-    const mandatePerkHtml =
-      mayor.termStatus === 'mandate'
-        ? `<div style="margin-top:6px;display:flex;flex-direction:column;gap:4px;">
-            <div class="city-subhint">Mandate Perk${charterLocked ? ' (60🪙 charter revision fee mid-term)' : ''}:</div>
-            <div style="display:flex;gap:4px;flex-wrap:wrap;">
-              ${MANDATE_PERK_ORDER.map((pid) => {
-                const pdef = MANDATE_PERK_DEFS[pid];
-                const active = (mayor.mandatePerk ?? 'tax_dividend') === pid;
-                const revCost = charterLocked && !active ? ' · 60🪙' : '';
-                return `<button type="button" class="mini-btn${active ? ' active' : ''}" data-mayor-action="select-perk" data-mayor-perk="${pid}" title="${esc(pdef.summary)}${charterLocked && !active ? ' (Mid-term revision costs 60🪙)' : ''}"${active ? ' aria-pressed="true"' : ''}>${esc(pdef.label)} (${esc(pdef.shortLabel)}${revCost})</button>`;
-              }).join('')}
-            </div>
-          </div>`
-        : '';
-    const concessionNotes: string[] = [];
-    if (chosen.concessionTaxCap && chosen.concessionTaxCap.remainingTicks > 0) {
-      concessionNotes.push(`🤝 Tax cap ≤${chosen.concessionTaxCap.maxRate}% (${chosen.concessionTaxCap.remainingTicks}t)`);
-    }
-    if ((chosen.concessionCleanAirLockTicks ?? 0) > 0) {
-      concessionNotes.push(`🌿 Clean Air locked (${chosen.concessionCleanAirLockTicks}t)`);
-    }
-    const concessionHtml =
-      concessionNotes.length > 0
-        ? `<div class="city-subhint" style="color:#fbbf24;">Active Coalition Concessions: ${concessionNotes.join(' · ')}</div>`
-        : '';
-    const promiseHtml = mayor.activePromise ? pledgeLineHtml(state, mayor.activePromise) : '';
-    const challengerHtml = mayor.challenger
-      ? `<div class="city-subhint" style="color:#fca5a5;">⚔️ Opposition Challenger: <strong>${esc(mayor.challenger.name)}</strong> (${esc(mayor.challenger.title)}, ${FACTION_DEFS[mayor.challenger.factionId].icon} ${esc(mayor.challenger.grievance)}, -${mayor.challenger.strength}% vote)</div>
-        <div class="city-subhint">${esc(challengerStandDownHint(chosen, state))}</div>`
-      : '';
-
-    const stageLabel =
-      sea.stage === 'surge'
-        ? 'Coastal Surge'
-        : sea.stage === 'king_tide'
-          ? 'King Tides'
-          : sea.stage === 'advisory'
-            ? 'Advisory'
-            : 'Stable';
-    const netSign = sea.netCarbonPerTick > 0 ? `+${sea.netCarbonPerTick.toFixed(1)}` : sea.netCarbonPerTick.toFixed(1);
-
-    const mayorHtml = `<div class="social-service-card">
-      <strong>🗳️ Mayor's Office &amp; Elections (${esc(termLabel)})</strong>
-      <div>Approval: <strong>${mayor.approval}%</strong> · Elections Won: <strong>${mayor.electionsWon}</strong> · Next Ballot: <strong>Year ${mayor.nextElectionPaceYear}</strong></div>
-      <progress value="${mayor.approval}" max="100" aria-label="Mayor approval" style="width:100%;height:7px;margin:4px 0;"></progress>
-      <div>Reward Statue: <strong>${mayor.statueUnlocked ? 'Unlocked' : 'Locked'}</strong></div>
-      <div class="city-subhint">${esc(mayor.unlockReason)}</div>
-      ${concessionHtml}
-      ${promiseHtml}
-      ${challengerHtml}
-      ${mayorElectionCardHtml(chosen, state.pendingDilemmas)}
-      <div style="display:flex;gap:6px;flex-wrap:wrap;">${statueBtnHtml}</div>
-      ${mandatePerkHtml}
-      ${voteBtnHtml}
-    </div>`;
-
-    const seaHtml = `<div class="social-service-card">
-      <strong>🌊 Coastal Climate &amp; Sea Level (${esc(stageLabel)})</strong>
-      <div>Sea Rise: <strong>+${sea.seaLevelCm.toFixed(1)} cm</strong> / 150 cm · Net Carbon: <strong>${netSign}/t</strong> (${sea.fossilEmitters} fossil · ${sea.zeroCarbonGenerators ?? 0} zero-carbon · ${sea.sequestrationSites ?? sea.cleanOffsetCount} sinks)</div>
-      <div>Coastal Lowlands: <strong>${sea.shieldedCoastalTiles} shielded</strong> · <strong>${sea.vulnerableCoastalTiles} exposed</strong>${sea.activeTideFloodedTiles > 0 ? ` (${sea.activeTideFloodedTiles} flooded)` : ''}${(sea.surgeMultiplier ?? 1) > 1 ? ` · Storm Surge: <strong>${esc(sea.surgeLabel ?? '')}</strong>` : ''}</div>
-      <div class="city-subhint">${esc(sea.summary)}</div>
-      ${climateCauseLines(sea, chosen.id, chosen.ordinances?.clean_air).map((line) => `<div class="city-subhint">${esc(line)}</div>`).join('')}
-    </div>`;
-
-    section.innerHTML = `<div class="slider-header">
-      <h3>🏛️ Mayor's Office &amp; Coastal Climate</h3>
-    </div>
-    <div class="social-services-grid">${mayorHtml}${seaHtml}</div>`;
-  }
-
-  private renderCitySocialServicesSection(chosen: ReturnType<WorldState['getChosenCiv']>): void {
-    const section = document.getElementById('city-social-services-section');
-    if (!section || !chosen) return;
-    const death = chosen.deathcareReport;
-    const home = chosen.homelessnessReport;
-    if (!death && !home) {
-      section.hidden = true;
-      return;
-    }
-    section.hidden = false;
-    const deathExtras: string[] = [];
-    if (death?.disconnectedFacilities) deathExtras.push(`${death.disconnectedFacilities} roadless`);
-    if (death?.unservicedUtilities) deathExtras.push(`${death.unservicedUtilities} unpowered/dry`);
-    if (death?.transferringCemeteries) deathExtras.push(`${death.transferringCemeteries} transferring`);
-    if (death?.consecratedCemeteries) deathExtras.push(`${death.consecratedCemeteries} memorial parks`);
-    if (death?.hotspotDistrictName) deathExtras.push(`aging: ${esc(death.hotspotDistrictName)}`);
-    const unservicedDeathCoord = death?.unservicedFacilityCoords?.[0];
-    // A cemetery or crematorium that only lacks road, power or water wants connecting, not a second one beside it.
-    const deathSuggestBtn =
-      death && death.status !== 'healthy' && !unservicedDeathCoord
-        ? (() => {
-            const useCrem =
-              chosen.era >= 3 && death.cemeteryCapacity > 0 && death.cemeteryUsed >= death.cemeteryCapacity * 0.85;
-            return `<button type="button" class="mini-btn" data-suggest-tool="${
-              useCrem ? 'civ_crematorium' : 'civ_cemetery'
-            }">${useCrem ? '⚱️ Build Crematorium' : '🪦 Build Cemetery'}</button>`;
-          })()
-        : '';
-    const deathLocateBtn = unservicedDeathCoord
-      ? `<button type="button" class="mini-btn" data-locate-list="unserviced-deathcare" data-jump-x="${unservicedDeathCoord.x}" data-jump-y="${unservicedDeathCoord.y}">📍 Locate Unserviced</button>`
-      : '';
-    const deathBtnHtml =
-      deathSuggestBtn || deathLocateBtn
-        ? `<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;">${deathSuggestBtn}${deathLocateBtn}</div>`
-        : '';
-    const deathHtml = death
-      ? `<div class="social-service-card">
-          <strong>🪦 Deathcare (${esc(death.status.replace(/_/g, ' ').replace(/\b\w/g, (m) => m.toUpperCase()))})</strong>
-          <div>Coverage: <strong>${death.coveragePct}%</strong> · Pending: <strong>${death.pendingDeceased}</strong> · Hearses: <strong>${death.activeHearses}</strong></div>
-          <div>Cemetery Plots: <strong>${death.cemeteryUsed} / ${death.cemeteryCapacity}</strong> · Cremation: <strong>${death.crematoriumCapacityPerYear}/yr</strong>${
-            deathExtras.length > 0 ? ` · ${deathExtras.join(', ')}` : ''
-          }</div>
-          <div class="city-subhint">${esc(death.summary)}</div>
-          ${deathBtnHtml}
-        </div>`
-      : '';
-    const homeExtras: string[] = [];
-    if (home?.localCoveragePct !== undefined) homeExtras.push(`Reach: ${home.localCoveragePct}%`);
-    if (home?.rentStabilizedCoveredPct) homeExtras.push(`Rent Stabilized: ${home.rentStabilizedCoveredPct}%`);
-    if (home?.loftCount) homeExtras.push(`${home.loftCount} lofts`);
-    if (home?.hotspotDistrictName) homeExtras.push(`Hotspot: ${esc(home.hotspotDistrictName)}`);
-    if (home?.inactiveShelterCount) homeExtras.push(`${home.inactiveShelterCount} unserviced shelters`);
-    const unservicedCoord = home?.unservicedShelterCoords?.[0];
-    const homeBtnHtml = `${
-      home && home.status !== 'stable' && chosen.era >= STRUCTURE_DEFS.homeless_shelter.minEra && !home.inactiveShelterCount
-        ? `<button type="button" class="mini-btn" data-suggest-tool="civ_homeless_shelter">🏚️ Build Homeless Shelter</button>`
-        : ''
-    }${
-      unservicedCoord
-        ? `<button type="button" class="mini-btn" data-locate-list="unserviced-shelters" data-jump-x="${unservicedCoord.x}" data-jump-y="${unservicedCoord.y}">📍 Locate Unserviced Shelter</button>`
-        : ''
-    }`;
-    const homeBtnWrap = homeBtnHtml ? `<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;">${homeBtnHtml}</div>` : '';
-    const homeHtml = home
-      ? `<div class="social-service-card">
-          <strong>🏚️ Housing Affordability (${esc(home.status.replace(/_/g, ' ').replace(/\b\w/g, (m) => m.toUpperCase()))})</strong>
-          <div>Rent Burden: <strong>${home.rentBurdenPct}%</strong> · Unhoused: <strong>${home.homelessCount}</strong> (${home.homelessnessRatePct}%)</div>
-          <div>Sheltered: <strong>${home.shelteredCount} / ${home.shelterCapacity}</strong> · Camps: <strong>${home.encampmentCount}</strong> · Inclusionary: <strong>${home.inclusionaryCoveredPct}%</strong>${
-            homeExtras.length > 0 ? ` · ${homeExtras.join(' · ')}` : ''
-          }</div>
-          <div class="city-subhint">${esc(home.summary)}</div>
-          ${homeBtnWrap}
-        </div>`
-      : '';
-    section.innerHTML = `<div class="slider-header">
-        <h3>🏥 Deathcare &amp; Housing Affordability</h3>
-      </div>
-      <div class="social-services-grid">${deathHtml}${homeHtml}</div>`;
-  }
-
-  private renderCityAchievementsSection(): void {
-    const section = document.getElementById('city-achievements-section');
-    if (!section) return;
-    let raw: string | null = null;
-    try {
-      raw = typeof localStorage !== 'undefined' ? localStorage.getItem(ACHIEVEMENT_STORAGE_KEY) : null;
-    } catch {
-      raw = null;
-    }
-    const unlocked = parseStoredAchievements(raw);
-    section.innerHTML = renderAchievementsSection(unlocked);
-  }
-
-  /** "What citizens want": overall mood, the top unmet wants with what to build and where, and what is going well. */
-  private renderCityHappinessSection(state: WorldState, chosen = state.getChosenCiv()): void {
-    let section = document.getElementById('city-happiness-section') as HTMLElement | null;
-    if (!section && typeof document.createElement === 'function') {
-      section = document.createElement('section');
-      section.id = 'city-happiness-section';
-      section.className = 'modal-section';
-      if (section.dataset) section.dataset.citySectionTab = 'civic';
-      const supplySection = document.getElementById('city-supply-chain-section');
-      if (supplySection?.parentElement) {
-        supplySection.parentElement.insertBefore(section, supplySection);
-      } else {
-        const dlgBody =
-          typeof this.cityDialog?.querySelector === 'function'
-            ? this.cityDialog.querySelector('.dialog-body')
-            : null;
-        (dlgBody ?? this.cityDialog)?.appendChild(section);
-      }
-    }
-    if (!section) return;
-    section.innerHTML = renderHappiness(computeHappiness(state, chosen));
-  }
-
-  private renderCityEventsSection(state: WorldState, chosen = state.getChosenCiv()): void {
-    let section = document.getElementById('city-events-section') as HTMLElement | null;
-    if (!section && typeof document.createElement === 'function') {
-      section = document.createElement('section');
-      section.id = 'city-events-section';
-      section.className = 'modal-section';
-      if (section.dataset) section.dataset.citySectionTab = 'civic';
-      const supplySection = document.getElementById('city-supply-chain-section');
-      if (supplySection?.parentElement) {
-        supplySection.parentElement.insertBefore(section, supplySection);
-      } else {
-        const dlgBody =
-          typeof this.cityDialog?.querySelector === 'function'
-            ? this.cityDialog.querySelector('.dialog-body')
-            : null;
-        (dlgBody ?? this.cityDialog)?.appendChild(section);
-      }
-    }
-    if (!section) return;
-    section.innerHTML = renderEvents(state.events, chosen.tourism?.activeEventSurges, chosen.id, state);
-  }
-
-  private renderCitySupplyChainSection(state: WorldState, chosen = state.getChosenCiv()): void {
-    let section = document.getElementById('city-supply-chain-section') as HTMLElement | null;
-    if (!section && typeof document.createElement === 'function') {
-      section = document.createElement('section');
-      section.id = 'city-supply-chain-section';
-      section.className = 'modal-section';
-      if (section.dataset) section.dataset.citySectionTab = 'economy';
-      const regionalSection = document.getElementById('city-regional-section');
-      if (regionalSection?.parentElement) {
-        regionalSection.parentElement.insertBefore(section, regionalSection);
-      } else {
-        const dlgBody =
-          typeof this.cityDialog?.querySelector === 'function'
-            ? this.cityDialog.querySelector('.dialog-body')
-            : null;
-        (dlgBody ?? this.cityDialog)?.appendChild(section);
-      }
-    }
-    if (!section) return;
-
-    const sp = chosen.supplyChainReport ?? evaluateSpatialSupplyChain(state, chosen);
-    section.innerHTML = renderSupplyChain(sp, chosen.businessEcosystem, chosen);
-  }
-
-  private renderCityCouncilSection(state: WorldState, chosen = state.getChosenCiv()): void {
-    let section = document.getElementById('city-council-factions-section') as HTMLElement | null;
-    if (!section && typeof document.createElement === 'function') {
-      section = document.createElement('section');
-      section.id = 'city-council-factions-section';
-      section.className = 'modal-section';
-      if (section.dataset) section.dataset.citySectionTab = 'council';
-      const ordInput =
-        typeof this.cityDialog.querySelector === 'function'
-          ? this.cityDialog.querySelector('input[data-ordinance]')
-          : null;
-      const ordSection = ordInput && typeof ordInput.closest === 'function' ? ordInput.closest('section') : null;
-      if (ordSection?.parentElement) {
-        ordSection.parentElement.insertBefore(section, ordSection);
-      } else {
-        const dlgBody =
-          typeof this.cityDialog.querySelector === 'function'
-            ? this.cityDialog.querySelector('.dialog-body')
-            : null;
-        dlgBody?.appendChild(section);
-      }
-    }
-    if (!section) return;
-
-    const charterBuffs = (chosen.activeCharterBuffs ?? []).filter((b) => b.remainingTicks > 0);
-    const dealsEff = computeActiveDealsEffects(chosen);
-    const activeDeals = new Set(dealsEff.activeIds);
-    const pendingDilemma = state.activeDilemma;
-
-    const crisisBannerHtml = pendingDilemma
-      ? `<div class="ord-row" style="margin-bottom:8px;border-color:${pendingDilemma.isCrisis ? '#f87171' : '#fbbf24'};background:${pendingDilemma.isCrisis ? 'rgba(127,29,29,0.32)' : 'rgba(120,53,15,0.28)'};">
-          <div>
-            <strong>${pendingDilemma.isCrisis ? '🚨 Active Council Crisis' : '⚖️ Pending Civic Dilemma'}: ${esc(pendingDilemma.title)}</strong>
-            <div class="city-subhint">${esc(pendingDilemma.description)}</div>
-          </div>
-          <button type="button" class="primary-btn" data-open-council-crisis="1">Convene Council</button>
-        </div>`
-      : '';
-
-    const charterPillsHtml =
-      charterBuffs.length > 0
-        ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;">
-            ${charterBuffs
-              .map(
-                (b) =>
-                  `<span class="growth-chip" data-tone="good" style="padding:3px 8px;font-size:11px;">📜 <strong>${esc(b.label)}</strong> · ${esc(this.formatCharterBuffSummary(b))} (${b.remainingTicks}t)</span>`
-              )
-              .join('')}
-          </div>`
-        : `<p class="city-subhint" style="margin-top:8px;">Active Council Charters: None currently enacted (lobby a faction or resolve a Council Crisis to enact timed charters).</p>`;
-
-    const councilDealsHtml = `
-      <div style="margin-top:10px;">
-        <div class="advisor-top" style="margin-bottom:6px;">
-          <strong>💼 Council Business Deals &amp; Municipal Charters (${activeDeals.size}/6 signed · ${dealsEff.goldPerTick >= 0 ? '+' : ''}${dealsEff.goldPerTick.toFixed(1)}🪙/t)</strong>
-        </div>
-        <div class="regional-grid">
-          ${BUSINESS_DEAL_ORDER.map((id) => {
-            const def = BUSINESS_DEAL_DEFS[id];
-            const isActive = activeDeals.has(id);
-            const eraOk = state.infiniteMana || chosen.era >= def.minEra;
-            return `<div class="regional-card" style="${isActive ? 'border-color:var(--gold);' : ''}">
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-                <strong>${esc(def.title)}</strong>
-                ${
-                  isActive
-                    ? `<button type="button" class="mini-btn" data-council-deal-cancel="${id}">Repeal (-25%)</button>`
-                    : `<button type="button" class="mini-btn" data-council-deal-accept="${id}" ${eraOk ? '' : 'disabled'}>${eraOk ? `Sign (+${def.upfrontGold}🪙)` : `Age ${def.minEra}+`}</button>`
-                }
-              </div>
-              <div class="insp-k" style="color:#86efac;margin-top:3px;">${esc(def.upsideSummary)}</div>
-              <div class="insp-k" style="color:#fdba74;">${esc(def.downsideSummary)}</div>
-            </div>`;
-          }).join('')}
-        </div>
-      </div>
-    `;
-
-    section.innerHTML = `
-      <div class="slider-header">
-        <h3>🏛️ City Council, Living Factions &amp; Charters</h3>
-        <span class="insp-k">${charterBuffs.length} Charter Buff(s)${(chosen.crisisCooldown ?? 0) > 0 ? ` · Council Truce ${chosen.crisisCooldown}t` : ''}</span>
-      </div>
-      ${crisisBannerHtml}
-      ${this.buildFactionStandingsGridHtml(state, 'data-lobby-faction')}
-      ${charterPillsHtml}
-      ${councilDealsHtml}
-    `;
-  }
-
-  private renderHistoryChart(
-    state: WorldState,
-    civName: string,
-    liveLandVal: number,
-    livePollution: number,
-    liveTraffic: number,
-    liveTransitPct = 0
-  ): void {
-    const chosen = state.getChosenCiv();
-    const view = buildCityHistoryChartView({
-      history: state.history,
-      civs: state.civs,
-      chosen,
-      civName,
-      paceYear: state.paceYear,
-      season: state.season,
-      totalTicks: state.totalTicks,
-      yearLengthTicks: state.yearLengthTicks,
-      faith: state.faith,
-      liveDebt: getTotalBondDebt(chosen),
-      liveLandVal,
-      livePollution,
-      liveTraffic,
-      liveTransitPct,
-      visibleSeries: this.visibleHistorySeries,
-    });
-    this.lastHistorySamples = view.plotted;
-    if (view.key !== this.historySvgKey) {
-      this.historySvgKey = view.key;
-      this.cityHistorySvg.innerHTML = view.svgHtml;
-      const dots = new Map<string, SVGCircleElement>();
-      for (const c of this.cityHistorySvg.querySelectorAll<SVGCircleElement>('circle[data-dot]')) {
-        dots.set(c.getAttribute('data-dot') ?? '', c);
-      }
-      this.historyHover = {
-        fallback: view.fallback,
-        series: view.seriesMap,
-        cursor: this.cityHistorySvg.querySelector<SVGGElement>('g[data-cursor]'),
-        line: this.cityHistorySvg.querySelector<SVGLineElement>('g[data-cursor] > line'),
-        dots,
-        idx: -1,
-        baseCaption: view.caption,
-      };
-    }
-    if (this.historyHover) {
-      this.historyHover.fallback = view.fallback;
-      this.historyHover.baseCaption = view.caption;
-      this.historyHover.idx = -1;
-      this.historyHover.cursor?.setAttribute('visibility', 'hidden');
-    }
-    this.cityHistoryCaption.textContent = view.caption;
-    this.cityHistoryTbody.innerHTML = view.tbodyHtml;
-  }
-
+  private renderCityWorkforceSection(state: WorldState, chosen = state.getChosenCiv(), report?: CitySystemsReport): void { renderCityWorkforceSectionImpl(this.cityHallTabsHost, state, chosen, report); }
+  private renderCityTourismCurationSection(state: WorldState, chosen = state.getChosenCiv(), report?: CitySystemsReport): void { renderCityTourismCurationSectionImpl(this.cityHallTabsHost, state, chosen, report); }
+  private renderGridPrioritySection(state: WorldState, chosen = state.getChosenCiv(), report?: CitySystemsReport): void { renderGridPrioritySectionImpl(this.cityHallTabsHost, state, chosen, report); }
+  private buildFactionStandingsGridHtml(state: WorldState, buttonAttr: string): string { return buildFactionStandingsGridHtmlImpl(this.cityHallTabsHost, state, buttonAttr); }
+  private renderCityAnnualGazetteSection(state: WorldState, chosen = state.getChosenCiv()): void { renderCityAnnualGazetteSectionImpl(this.cityHallTabsHost, state, chosen); }
+  private renderCityMilestonesSection(state: WorldState, chosen = state.getChosenCiv()): void { renderCityMilestonesSectionImpl(this.cityHallTabsHost, state, chosen); }
+  private renderCityMayorClimateSection(state: WorldState, chosen = state.getChosenCiv()): void { renderCityMayorClimateSectionImpl(this.cityHallTabsHost, state, chosen); }
+  private renderCitySocialServicesSection(chosen: ReturnType<WorldState['getChosenCiv']>): void { renderCitySocialServicesSectionImpl(this.cityHallTabsHost, chosen); }
+  private renderCityAchievementsSection(): void { renderCityAchievementsSectionImpl(this.cityHallTabsHost); }
+  private renderCityHappinessSection(state: WorldState, chosen = state.getChosenCiv()): void { renderCityHappinessSectionImpl(this.cityHallTabsHost, state, chosen); }
+  private renderCityEventsSection(state: WorldState, chosen = state.getChosenCiv()): void { renderCityEventsSectionImpl(this.cityHallTabsHost, state, chosen); }
+  private renderCitySupplyChainSection(state: WorldState, chosen = state.getChosenCiv()): void { renderCitySupplyChainSectionImpl(this.cityHallTabsHost, state, chosen); }
+  private renderCityCouncilSection(state: WorldState, chosen = state.getChosenCiv()): void { renderCityCouncilSectionImpl(this.cityHallTabsHost, state, chosen); }
+  private renderHistoryChart(state: WorldState, civName: string, liveLandVal: number, livePollution: number, liveTraffic: number, liveTransitPct = 0): void { renderHistoryChartImpl(this.cityHallTabsHost, state, civName, liveLandVal, livePollution, liveTraffic, liveTransitPct); }
   private renderPantheon(): void {
     const state = this.deps.getState();
     const chosen = state.getChosenCiv();
@@ -4081,388 +3254,29 @@ export class ModalsController {
     });
   }
 
-  public openWorld(): void {
-    this.saveNameDirty = false;
-    this.renderWorld();
-    if (!this.worldDialog.open) this.worldDialog.showModal();
-  }
-
-  private renderWorld(): void {
-    const state = this.deps.getState();
-
-    this.worldBody.innerHTML = renderWorldViewHtml({
-      state,
-      savedGamesHtml: this.renderSavedGamesSection(state),
-      playModePickerHtml: renderPlayModePickerHtml('world', getNewWorldSetup()),
-      presetCardsHtml: renderPresetCards(),
-    });
-
-    const commitWorldRename = (): void => {
-      const inp = document.getElementById('world-name-input') as HTMLInputElement | null;
-      const val = inp?.value.trim() ?? '';
-      if (val) {
-        state.worldName = val;
-        const saveInp = document.getElementById('save-new-name') as HTMLInputElement | null;
-        if (saveInp && !this.saveNameDirty) saveInp.value = val;
-        this.deps.onStateMutated(`World renamed to ${val}`, 'click');
-      }
+  private get worldSavesHost(): WorldSavesHost {
+    const self = this;
+    return {
+      deps: self.deps,
+      worldDialog: self.worldDialog,
+      worldBody: self.worldBody,
+      get savesEditing() { return self.savesEditing; },
+      set savesEditing(v) { self.savesEditing = v; },
+      get savesNote() { return self.savesNote; },
+      set savesNote(v) { self.savesNote = v; },
+      get savesNoteBad() { return self.savesNoteBad; },
+      set savesNoteBad(v) { self.savesNoteBad = v; },
+      get saveNameDirty() { return self.saveNameDirty; },
+      set saveNameDirty(v) { self.saveNameDirty = v; },
+      renderPresetCards,
+      paintPresetThumbs,
+      getPickerSeed: () => pickerSeed,
+      rerollPickerSeed,
     };
-    document.getElementById('btn-rename-world')?.addEventListener('click', commitWorldRename);
-    const worldNameInp = document.getElementById('world-name-input') as HTMLInputElement | null;
-    worldNameInp?.addEventListener('input', () => {
-      const saveInp = document.getElementById('save-new-name') as HTMLInputElement | null;
-      if (saveInp && !this.saveNameDirty) saveInp.value = worldNameInp.value;
-    });
-    worldNameInp?.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Enter') {
-        ev.preventDefault();
-        commitWorldRename();
-      }
-    });
-
-    this.worldBody
-      .querySelectorAll<HTMLButtonElement>('[data-world-pacing-mode]')
-      .forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const mode = btn.dataset.worldPacingMode as import('../types.ts').WarfarePacingMode;
-          state.setWarfarePacingMode(mode);
-          this.deps.onStateMutated(
-            `Warfare pacing set to ${WorldState.WARFARE_PACING_DEFS[mode].label}`,
-            'click'
-          );
-          this.renderWorld();
-        });
-      });
-
-    this.worldBody.querySelectorAll<HTMLButtonElement>('[data-crisis-master]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const next = state.setCrisisSettings({ enabled: !state.getCrisisSettings().enabled });
-        this.deps.onStateMutated(next.enabled ? 'Crises switched back on' : 'Crises off — relaxed mode', 'click');
-        this.renderWorld();
-      });
-    });
-
-    this.worldBody.querySelectorAll<HTMLButtonElement>('[data-crisis-kind]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const kind = btn.dataset.crisisKind as (typeof CRISIS_KINDS)[number];
-        if (!CRISIS_KINDS.includes(kind)) return;
-        const next = state.setCrisisSettings({ [kind]: !state.getCrisisSettings()[kind] });
-        this.deps.onStateMutated(
-          `${CRISIS_DEFS[kind].label} ${next[kind] ? 'on' : 'off'}${next.enabled ? '' : ' (master switch is off)'}`,
-          'click'
-        );
-        this.renderWorld();
-      });
-    });
-
-    this.worldBody.querySelectorAll<HTMLButtonElement>('[data-year-length]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const ticks = Number(btn.dataset.yearLength);
-        const preset = presetForYearLength(ticks);
-        if (!preset || state.activeScenario) return;
-        state.setYearLengthTicks(ticks);
-        setYearLengthPreference(ticks); // the player's choice wins over a save's (CALENDAR_DEFAULTS)
-        this.deps.onStateMutated(`Calendar pace set to ${preset.label} per season cycle`, 'click');
-        this.renderWorld();
-      });
-    });
-
-    // New worlds use the player's calendar pace (not the current world's, which is Classic during a scenario).
-    const keepYearLength = CALENDAR_DEFAULTS.playerYearLengthTicks ?? CALENDAR_DEFAULTS.yearLengthTicks;
-
-    wirePlayModePicker(this.worldBody, 'world', () => {
-      this.deps.onUiFeedback?.(undefined, 'click');
-    });
-
-    this.worldBody.querySelectorAll<HTMLButtonElement>('[data-scenario-id]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const sid = btn.dataset.scenarioId as ScenarioId;
-        const scDef = SCENARIO_DEFS[sid];
-        const next = new WorldState(scDef.preset, scDef.seed);
-        next.startScenario(sid); // runs on the Classic year whatever the player's pace
-        this.deps.replaceState(next, scDef.preset, scDef.title);
-        void closeTopLayer(this.worldDialog);
-      });
-    });
-
-    document.getElementById('btn-load-sc3k-showcase')?.addEventListener('click', () => {
-      const next = createShowcaseMetropolis();
-      next.setYearLengthTicks(keepYearLength);
-      this.deps.replaceState(next, 'living_pantheon', 'SimCity 3000 Showcase');
-      void closeTopLayer(this.worldDialog);
-    });
-
-    this.worldBody.querySelectorAll<HTMLButtonElement>('[data-preset]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const preset = btn.dataset.preset as MapPreset;
-        const seed = pickerSeed; // [feat-worldgen-terraform] the seed the thumbnail showed
-        const next = new WorldState(preset, seed, false, toWorldOptions(getNewWorldSetup()));
-        next.setYearLengthTicks(keepYearLength);
-        rerollPickerSeed(); // [feat-worldgen-terraform] next time the picker opens it shows fresh shapes
-        this.deps.replaceState(next, preset);
-        void closeTopLayer(this.worldDialog);
-      });
-    });
-
-    // [feat-worldgen-terraform]
-    paintPresetThumbs(this.worldBody, () => this.worldDialog.open);
-    document.getElementById('btn-reroll-world-seed')?.addEventListener('click', () => {
-      rerollPickerSeed();
-      paintPresetThumbs(this.worldBody, () => this.worldDialog.open);
-    });
-    document.getElementById('btn-open-map-studio')?.addEventListener('click', () => {
-      const openStudio = this.deps.openMapGenerator;
-      if (!openStudio) return;
-      void closeTopLayer(this.worldDialog).then(() => {
-        openStudio();
-      });
-    });
-    // [/feat-worldgen-terraform]
-
-    this.wireSavedGames();
   }
 
-  // ---- Saved Games (several saves in browser storage) ----
-
-  private renderSavedGamesSection(state: WorldState): string {
-    const api = this.deps.saveSlots;
-    if (!api) {
-      return `<section class="modal-section">
-        <h3>Save &amp; Restore</h3>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button type="button" id="btn-save-local" class="primary-btn">Save to Browser</button>
-          <button type="button" id="btn-load-local" class="secondary-btn">Load Browser Save</button>
-        </div>
-      </section>`;
-    }
-    const slots = api.list();
-    const activeId = api.activeId();
-    const usedMb = api.totalBytes() / 1_000_000;
-    const rows = slots.map((slot) => this.renderSavedGameRow(slot, slot.id === activeId)).join('');
-    return `<section class="modal-section" id="saved-games-section" aria-labelledby="saved-games-title">
-      <h3 id="saved-games-title">💾 Saved Games</h3>
-      <div class="insp-k">Each saved game keeps its own map and city. Your city autosaves into the slot marked Playing; starting a new world or loading another save never overwrites it.
-        <kbd>Ctrl/⌘+S</kbd> saves now.</div>
-      <div class="save-new-row">
-        <label for="save-new-name" class="sr-only">Name for a new saved game</label>
-        <input type="text" id="save-new-name" class="text-input" maxlength="48" value="${esc(state.worldName)}" autocomplete="off" />
-        <button type="button" id="btn-save-new" class="primary-btn">Save as new</button>
-        <button type="button" id="btn-import-save" class="secondary-btn" title="Load a saved game from a .json file you exported">Import file…</button>
-        <input type="file" id="save-import-file" accept=".json,application/json" hidden />
-      </div>
-      <div id="save-slots-note" class="save-slots-note${this.savesNoteBad ? ' save-slots-note-bad' : ''}" role="status" aria-live="polite">${esc(this.savesNote)}</div>
-      ${
-        rows
-          ? `<ul class="save-slot-list" aria-label="Saved games">${rows}</ul>`
-          : `<p class="insp-k">No saved games yet. Press <strong>Save as new</strong>, or just play: your city autosaves.</p>`
-      }
-      <div class="insp-k">Saved games use about ${usedMb.toFixed(1)} MB of your browser's storage (browsers allow roughly 5–10 MB). If it fills up, export a game to a file and delete it here.</div>
-    </section>`;
-  }
-
-  private renderSavedGameRow(slot: SaveSlotInfo, isActive: boolean): string {
-    const editing = this.savesEditing?.id === slot.id ? this.savesEditing.mode : null;
-    const ageRoman = slot.era ? ['I', 'II', 'III'][slot.era - 1] : undefined;
-    const bits = [
-      slot.mapLabel ? esc(slot.mapLabel) : null,
-      slot.seed != null ? `seed ${slot.seed}` : null,
-      ageRoman ? `Age ${ageRoman}` : null,
-      slot.population != null ? `${slot.population.toLocaleString()} pop` : null,
-      slot.year != null ? `Year ${slot.year}` : null,
-      formatSavedAt(slot.savedAt),
-      `${(slot.bytes / 1_000_000).toFixed(1)} MB`,
-    ].filter(Boolean);
-    const nameEsc = esc(slot.name);
-    const id = esc(slot.id);
-    let body: string;
-    if (editing === 'rename') {
-      body = `<div class="save-slot-edit">
-        <label for="save-rename-${id}" class="sr-only">New name for ${nameEsc}</label>
-        <input type="text" id="save-rename-${id}" class="text-input" maxlength="48" value="${nameEsc}" data-save-rename-input="${id}" />
-        <button type="button" class="primary-btn" data-save-act="rename-ok" data-slot-id="${id}">Rename</button>
-        <button type="button" class="secondary-btn" data-save-act="cancel" data-slot-id="${id}">Cancel</button>
-      </div>`;
-    } else if (editing === 'delete') {
-      body = `<div class="save-slot-edit">
-        <span class="save-slot-warn">Delete “${nameEsc}”? This cannot be undone.${isActive ? ' The game you are playing stays open and will save to a new slot.' : ''}</span>
-        <button type="button" class="danger-action-btn" data-save-act="delete-ok" data-slot-id="${id}">Delete</button>
-        <button type="button" class="secondary-btn" data-save-act="cancel" data-slot-id="${id}">Keep it</button>
-      </div>`;
-    } else if (editing === 'overwrite') {
-      body = `<div class="save-slot-edit">
-        <span class="save-slot-warn">Replace “${nameEsc}” with the city you are playing now?</span>
-        <button type="button" class="danger-action-btn" data-save-act="overwrite-ok" data-slot-id="${id}">Replace</button>
-        <button type="button" class="secondary-btn" data-save-act="cancel" data-slot-id="${id}">Cancel</button>
-      </div>`;
-    } else {
-      body = `<div class="save-slot-actions">
-        ${isActive ? '' : `<button type="button" class="primary-btn" data-save-act="load" data-slot-id="${id}" aria-label="Load ${nameEsc}">Load</button>`}
-        <button type="button" class="${isActive ? 'primary-btn' : 'secondary-btn'}" data-save-act="${isActive ? 'save-now' : 'overwrite'}" data-slot-id="${id}" aria-label="${isActive ? 'Save now to' : 'Save current city over'} ${nameEsc}">${isActive ? 'Save now' : 'Save here'}</button>
-        <button type="button" class="secondary-btn" data-save-act="rename" data-slot-id="${id}" aria-label="Rename ${nameEsc}">Rename</button>
-        <button type="button" class="secondary-btn" data-save-act="duplicate" data-slot-id="${id}" aria-label="Duplicate ${nameEsc}">Duplicate</button>
-        <button type="button" class="secondary-btn" data-save-act="export" data-slot-id="${id}" aria-label="Export ${nameEsc} to a file">Export</button>
-        <button type="button" class="secondary-btn" data-save-act="delete" data-slot-id="${id}" aria-label="Delete ${nameEsc}">Delete</button>
-      </div>`;
-    }
-    return `<li class="save-slot${isActive ? ' save-slot-active' : ''}" data-slot-row="${id}">
-      <div class="save-slot-main">
-        <strong class="save-slot-name">${nameEsc}</strong>${isActive ? ' <span class="save-slot-badge">Playing</span>' : ''}
-        <div class="insp-k">${bits.join(' · ')}</div>
-      </div>
-      ${body}
-    </li>`;
-  }
-
-  private setSavesNote(text: string, bad = false): void {
-    this.savesNote = text;
-    this.savesNoteBad = bad;
-  }
-
-  private applySaveResult(res: SaveResult, okText: string): boolean {
-    if (res.ok) this.setSavesNote(okText);
-    else this.setSavesNote(res.message, true);
-    return res.ok;
-  }
-
-  private wireSavedGames(): void {
-    const api = this.deps.saveSlots;
-    if (!api) {
-      document.getElementById('btn-save-local')?.addEventListener('click', () => {
-        this.deps.saveToLocalStorage();
-      });
-      document.getElementById('btn-load-local')?.addEventListener('click', () => {
-        if (this.deps.loadFromLocalStorage()) {
-          void closeTopLayer(this.worldDialog);
-        }
-      });
-      return;
-    }
-
-    const refocus = (selector: string): void => {
-      this.renderWorld();
-      (this.worldBody.querySelector(selector) as HTMLElement | null)?.focus();
-    };
-
-    const saveNewInput = document.getElementById('save-new-name') as HTMLInputElement | null;
-    saveNewInput?.addEventListener('input', () => {
-      this.saveNameDirty = true;
-    });
-    saveNewInput?.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Enter') {
-        ev.preventDefault();
-        document.getElementById('btn-save-new')?.click();
-      }
-    });
-    document.getElementById('btn-save-new')?.addEventListener('click', () => {
-      const input = document.getElementById('save-new-name') as HTMLInputElement | null;
-      const res = api.saveAsNew((input?.value ?? '').trim() || this.deps.getState().worldName);
-      this.saveNameDirty = false;
-      this.applySaveResult(res, res.ok ? `Saved as “${res.slot.name}”.` : '');
-      this.savesEditing = null;
-      refocus('#btn-save-new');
-    });
-
-    const fileInput = document.getElementById('save-import-file') as HTMLInputElement | null;
-    document.getElementById('btn-import-save')?.addEventListener('click', () => fileInput?.click());
-    fileInput?.addEventListener('change', () => {
-      const file = fileInput.files?.[0];
-      if (!file) return;
-      void api.importFromFile(file).then((res) => {
-        this.applySaveResult(res, res.ok ? `Imported “${res.slot.name}”. Press Load to play it.` : '');
-        refocus('#btn-import-save');
-      });
-    });
-
-    this.worldBody.querySelectorAll<HTMLButtonElement>('[data-save-act]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const id = btn.dataset.slotId ?? '';
-        const act = btn.dataset.saveAct;
-        const slotBtn = `[data-slot-id="${id}"]`;
-        const nameOf = (): string => api.list().find((x) => x.id === id)?.name ?? 'saved game';
-        switch (act) {
-          case 'load':
-            if (api.load(id)) void closeTopLayer(this.worldDialog);
-            return;
-          case 'save-now': {
-            const res = api.saveInto(id);
-            this.applySaveResult(res, res.ok ? `Saved “${res.slot.name}”.` : '');
-            refocus(`[data-save-act="save-now"]${slotBtn}`);
-            return;
-          }
-          case 'overwrite':
-            this.savesEditing = { id, mode: 'overwrite' };
-            refocus(`[data-save-act="overwrite-ok"]${slotBtn}`);
-            return;
-          case 'overwrite-ok': {
-            const res = api.saveInto(id);
-            this.savesEditing = null;
-            this.applySaveResult(res, res.ok ? `Replaced “${res.slot.name}” with your current city.` : '');
-            refocus(`[data-save-act="save-now"]${slotBtn}`);
-            return;
-          }
-          case 'rename':
-            this.savesEditing = { id, mode: 'rename' };
-            refocus(`[data-save-rename-input="${id}"]`);
-            return;
-          case 'rename-ok': {
-            const input = this.worldBody.querySelector<HTMLInputElement>(`[data-save-rename-input="${id}"]`);
-            const res = api.rename(id, input?.value ?? '');
-            if (res.ok) this.savesEditing = null;
-            this.applySaveResult(res, res.ok ? `Renamed to “${res.slot.name}”.` : '');
-            refocus(res.ok ? `[data-save-act="rename"]${slotBtn}` : `[data-save-rename-input="${id}"]`);
-            return;
-          }
-          case 'duplicate': {
-            const res = api.duplicate(id);
-            this.applySaveResult(res, res.ok ? `Duplicated as “${res.slot.name}”.` : '');
-            refocus('#btn-save-new');
-            return;
-          }
-          case 'export': {
-            const ok = api.exportToFile(id);
-            this.setSavesNote(ok ? `Exported “${nameOf()}”.` : 'Could not export that saved game.', !ok);
-            refocus(`[data-save-act="export"]${slotBtn}`);
-            return;
-          }
-          case 'delete':
-            this.savesEditing = { id, mode: 'delete' };
-            refocus(`[data-save-act="cancel"]${slotBtn}`);
-            return;
-          case 'delete-ok': {
-            const name = nameOf();
-            const gone = api.remove(id);
-            this.savesEditing = null;
-            this.setSavesNote(gone ? `Deleted “${name}”.` : 'That saved game was already gone.', !gone);
-            refocus('#btn-save-new');
-            return;
-          }
-          case 'cancel':
-            this.savesEditing = null;
-            refocus(`[data-save-act="rename"]${slotBtn}`);
-            return;
-        }
-      });
-    });
-    this.worldBody.querySelectorAll<HTMLInputElement>('[data-save-rename-input]').forEach((inp) => {
-      inp.addEventListener('keydown', (ev) => {
-        if (ev.key === 'Enter') {
-          ev.preventDefault();
-          this.worldBody.querySelector<HTMLButtonElement>('[data-save-act="rename-ok"]')?.click();
-        } else if (ev.key === 'Escape') {
-          ev.preventDefault();
-          ev.stopPropagation();
-          const slotId = this.savesEditing?.id ?? '';
-          this.savesEditing = null;
-          this.renderWorld();
-          if (slotId) {
-            const safeId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(slotId) : slotId.replace(/["\\]/g, '\\$&');
-            this.worldBody.querySelector<HTMLButtonElement>(`[data-save-act="rename"][data-slot-id="${safeId}"]`)?.focus();
-          }
-        }
-      });
-    });
-  }
-
+  public openWorld(): void { openWorldImpl(this.worldSavesHost); }
+  private renderWorld(): void { renderWorldImpl(this.worldSavesHost); }
   public openBridgePickerDialog(
     spans: ReadonlyArray<{ spanLen: number; waterDepth: 'shallow' | 'deep' }>,
     onChoose: (kind: BridgeKind, remember: boolean) => void,

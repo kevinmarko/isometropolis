@@ -9,6 +9,7 @@ import { buildFreightComponents } from '../sim/freightComponents.ts';
 import { evaluateSpatialSupplyChain } from '../sim/supplyChain.ts';
 import { evaluateCitySystems } from '../sim/citySystems.ts';
 import { WorldState } from '../sim/engine.ts';
+import { copyTileInto } from '../sim/tileStore.ts';
 import { renderSupplyChain } from '../ui/supplyChainView.ts';
 
 const CIV = { id: 1, era: 3, population: 400 } as unknown as Civilization;
@@ -213,7 +214,7 @@ describe('commodity links follow the freight network', () => {
     const { m } = channel();
     const w = new WorldState('living_pantheon', 2026);
     const civ = w.getChosenCiv();
-    for (const r of m) for (const t of r) w.tiles[60 + t.y][60 + t.x] = { ...t, x: 60 + t.x, y: 60 + t.y, ownerCivId: civ.id };
+    for (const r of m) for (const t of r) copyTileInto(w.tiles[60 + t.y][60 + t.x], { ...t, x: 60 + t.x, y: 60 + t.y, ownerCivId: civ.id });
     evaluateCitySystems(w);
     expect(civ.businessEcosystem!.buildingNotes['77,63']).not.toMatch(/^B2B Linked/);
     for (let x = 69; x <= 73; x++) w.tiles[64][x].structure = 'bridge';

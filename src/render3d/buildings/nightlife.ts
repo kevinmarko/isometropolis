@@ -26,7 +26,7 @@
 import type { GeoBatch } from '../geoKit.ts';
 import { LCD_COLS, LCD_ROWS, lcdEmisTag } from '../lcdSphere.ts';
 import { getNynyCoasterSpec } from './ridePaths.ts';
-import { buildGayBar } from './catalog/prideVenues.ts';
+import { buildGayBar } from './prideCore.ts';
 import { back, bikeRack, bins, cafeSet, downpipe, drums, left, menuBoard, palletStack, pilasters as wallRibs, right, roofDuct, roofVents, sideDoor, tub } from './tradeDressing.ts';
 import type { NightlifeVenue } from '../../sim/nightlife.ts';
 import type { CasinoTheme } from '../../types.ts';

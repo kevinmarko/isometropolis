@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PACKED_RESOURCE_BYTE, PACKED_RESOURCE_SHIFT, PACKED_TILE_BYTES, WorldState } from '../sim/engine.ts';
 import type { Tile } from '../types.ts';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 
 function findLandTile(w: WorldState): Tile {
   for (const row of w.tiles) {
@@ -13,7 +14,7 @@ function findLandTile(w: WorldState): Tile {
 
 describe('coal in the save format', () => {
   it('a coal tile survives a save', () => {
-    const w = new WorldState('living_pantheon', 7);
+    const w = cachedWorldFromKey('living_pantheon:7', () => new WorldState('living_pantheon', 7));
     const t = findLandTile(w);
     t.resourceNode = 'coal';
     t.resourceAmount = 120;
@@ -25,7 +26,7 @@ describe('coal in the save format', () => {
   });
 
   it('coal is packed as slot 5 of the compact save, after the four older deposits', () => {
-    const w = new WorldState('living_pantheon', 7);
+    const w = cachedWorldFromKey('living_pantheon:7', () => new WorldState('living_pantheon', 7));
     const kinds: Tile['resourceNode'][] = ['none', 'berries', 'timber', 'stone', 'gold_ore', 'coal'];
     // One free land tile per kind, so a single save shows every kind's packed slot.
     const picked: Tile[] = [];
@@ -57,7 +58,7 @@ describe('coal in the save format', () => {
   });
 
   it('a new game starts with an empty coal stockpile, not an undefined one', () => {
-    const w = new WorldState('living_pantheon', 7);
+    const w = cachedWorldFromKey('living_pantheon:7', () => new WorldState('living_pantheon', 7));
     expect(w.getChosenCiv().coal).toBe(0);
     // The rival civs start with the same (empty) stock.
     expect(w.civs.length).toBeGreaterThan(1);
@@ -65,7 +66,7 @@ describe('coal in the save format', () => {
   });
 
   it('a saved coal stock comes back as saved, including an empty one', () => {
-    const w = new WorldState('living_pantheon', 7);
+    const w = cachedWorldFromKey('living_pantheon:7', () => new WorldState('living_pantheon', 7));
     const rival = w.civs.find((c) => c.id !== w.getChosenCiv().id)!;
     w.getChosenCiv().coal = 12.5;
     rival.coal = 0;
@@ -75,7 +76,7 @@ describe('coal in the save format', () => {
   });
 
   it('an old save with no coal field loads with coal undefined', () => {
-    const w = new WorldState('living_pantheon', 7);
+    const w = cachedWorldFromKey('living_pantheon:7', () => new WorldState('living_pantheon', 7));
     const snap = JSON.parse(w.serialize());
     for (const c of snap.civs) delete c.coal;
     const loaded = WorldState.deserialize(JSON.stringify(snap));
@@ -84,7 +85,7 @@ describe('coal in the save format', () => {
   });
 
   it('a bad coal value is cleaned on load', () => {
-    const w = new WorldState('living_pantheon', 7);
+    const w = cachedWorldFromKey('living_pantheon:7', () => new WorldState('living_pantheon', 7));
     const chosenId = w.getChosenCiv().id;
     const rivals = w.civs.filter((c) => c.id !== chosenId);
     expect(rivals.length).toBeGreaterThan(1);
@@ -101,7 +102,7 @@ describe('coal in the save format', () => {
   });
 
   it('the snapshot path used by undo keeps coal tiles and stock, and cleans a NaN stock', () => {
-    const w = new WorldState('living_pantheon', 7);
+    const w = cachedWorldFromKey('living_pantheon:7', () => new WorldState('living_pantheon', 7));
     const t = findLandTile(w);
     t.resourceNode = 'coal';
     t.resourceAmount = 77;
@@ -110,7 +111,7 @@ describe('coal in the save format', () => {
     chosen.coal = 12.5;
     rival.coal = Number.NaN;
 
-    const copy = new WorldState('living_pantheon', 7);
+    const copy = cachedWorldFromKey('living_pantheon:7', () => new WorldState('living_pantheon', 7));
     copy.restoreFromSnapshot(JSON.parse(JSON.stringify(w.toSnapshot())));
     expect(copy.tiles[t.y][t.x].resourceNode).toBe('coal');
     expect(copy.tiles[t.y][t.x].resourceAmount).toBe(77);

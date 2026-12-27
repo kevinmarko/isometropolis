@@ -14,6 +14,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { MAP_SIZE, type Tile } from '../types.ts';
+import { copyTilePlain } from '../sim/tileShape.ts';
 import { createShowcaseMetropolis } from '../sim/showcaseCity.ts';
 import { getTerrainMeshCache } from '../render/sprites.ts';
 import { CHUNK, CHUNKS_PER_SIDE, isWaterTile } from '../render3d/coords3d.ts';
@@ -362,7 +363,7 @@ describe('Chunk Web Worker codec, purity, and pool', () => {
 
   it('ChunkWorkerEngine incremental tile delta uses dirty-tiles terrain update and stays bit-identical', () => {
     const world = createShowcaseMetropolis();
-    const clonedTiles = world.tiles.map((row) => row.map((t) => ({ ...t })));
+    const clonedTiles = world.tiles.map((row) => row.map((t) => copyTilePlain(t)));
     const engine = new ChunkWorkerEngine();
     engine.handleMessage({
       type: 'init',
@@ -391,12 +392,16 @@ describe('Chunk Web Worker codec, purity, and pool', () => {
     const tx = (idx % CHUNKS_PER_SIDE) * CHUNK + 4;
     const ty = Math.floor(idx / CHUNKS_PER_SIDE) * CHUNK + 4;
     const mutated: Tile = {
-      ...world.tiles[ty][tx],
+      ...copyTilePlain(world.tiles[ty][tx]),
       terrain: 'grass',
       structure: 'road',
       roadStyle: 'street',
     };
-    world.tiles[ty][tx] = mutated;
+    Object.assign(world.tiles[ty][tx], {
+      terrain: 'grass',
+      structure: 'road',
+      roadStyle: 'street',
+    });
     world.renderDirtyVersion++;
 
     const packed = ty * MAP_SIZE + tx;

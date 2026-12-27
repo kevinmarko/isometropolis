@@ -1,3 +1,4 @@
+import { cachedShowcaseWorld } from './helpers/fastWorldClone.ts';
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { WHOLE_MAP_BUILD_TIMEOUT_MS } from './support/timeouts.ts';
@@ -39,7 +40,7 @@ import {
   isMultiTilePrimary,
 } from '../sim/constants.ts';
 import { WorldState } from '../sim/engine.ts';
-import { SHOWCASE_OFFSET, createShowcaseMetropolis } from '../sim/showcaseCity.ts';
+import { SHOWCASE_OFFSET } from '../sim/showcaseCity.ts';
 import {
   MAP_SIZE,
   TILE_H,
@@ -1131,7 +1132,7 @@ describe('Tier 1 — DistrictArchTheme × 18, buildProgress, DynamicLayer3D, ren
   });
 
   it('DynamicLayer3D animates showcase vehicles/transit, implements dispose(), and handles empty/cullR=0 safely', () => {
-    const showcase = createShowcaseMetropolis();
+    const showcase = cachedShowcaseWorld();
     const scene = new THREE.Scene();
     const dyn = new DynamicLayer3D(scene);
     const target = new THREE.Vector3(60 + SHOWCASE_OFFSET, 0, 58 + SHOWCASE_OFFSET);
@@ -1331,7 +1332,7 @@ describe('Tier 1 — DistrictArchTheme × 18, buildProgress, DynamicLayer3D, ren
   });
 
   it('FollowCamController tracks priority units, cycles targets, converges smoothly, and stops cleanly', () => {
-    const showcase = createShowcaseMetropolis();
+    const showcase = cachedShowcaseWorld();
     const fc = new FollowCamController();
     const first = fc.pickTarget(showcase);
     expect(first).not.toBeNull();
@@ -1355,7 +1356,7 @@ describe('Tier 1 — DistrictArchTheme × 18, buildProgress, DynamicLayer3D, ren
 
   it('renderMinimap handles all 17 OverlayMode values and null canvas context without non-finite args', () => {
     expect(ALL_OVERLAY_MODES).toHaveLength(17);
-    const showcase = createShowcaseMetropolis();
+    const showcase = cachedShowcaseWorld();
     const mock = createStrictMockCanvas2D();
     const cam: CameraState = { x: 0, y: 0, zoom: 1.38, rotation: 0 };
     centerCameraOnTile(cam, 60 + SHOWCASE_OFFSET, 58 + SHOWCASE_OFFSET);
@@ -1585,7 +1586,7 @@ describe('Tier 3 — Cross-Feature Pairwise Combinations', () => {
   });
 
   it('Overlay layer + underground cutaway + FollowCam + Minimap coordinate cleanly', () => {
-    const showcase = createShowcaseMetropolis();
+    const showcase = cachedShowcaseWorld();
     const fc = new FollowCamController();
     fc.pickTarget(showcase);
     const cam: CameraState = { x: 0, y: 0, zoom: 1.38, rotation: 1 as CameraRotation };
@@ -1623,8 +1624,8 @@ describe('Tier 3 — Cross-Feature Pairwise Combinations', () => {
 // ---------------------------------------------------------------------------
 
 describe('Tier 4 — Real-World Showcase Metropolis Chunk Build & Invariants', () => {
-  it('builds all CHUNKS_PER_SIDE x CHUNKS_PER_SIDE (144) chunks of createShowcaseMetropolis() with zero errors, finite buffers, and valid landmarks', () => {
-    const showcase = createShowcaseMetropolis();
+  it('builds all CHUNKS_PER_SIDE x CHUNKS_PER_SIDE (144) chunks of cachedShowcaseWorld() with zero errors, finite buffers, and valid landmarks', () => {
+    const showcase = cachedShowcaseWorld();
     expect(showcase.worldName).toBe('New Simtropolis Bay');
     expect(showcase.season).toBe('Summer');
     expect(showcase.transitLines.length).toBeGreaterThanOrEqual(6);

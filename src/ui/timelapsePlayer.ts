@@ -6,7 +6,7 @@
  * number, because the frame cap drops old frames and shifts the numbers.
  */
 import type { TimelapseFrame } from '../types.ts';
-import { paintTimelapseCanvas, renderTimelapsePanelHtml, timelapseKey } from './timelapseView.ts';
+import { buildGrowthStripCanvas, paintTimelapseCanvas, renderTimelapsePanelHtml, timelapseKey } from './timelapseView.ts';
 
 /** Which frame to show: the year being viewed, or whatever is newest. */
 export interface TimelapsePosition {
@@ -36,6 +36,7 @@ interface Controls {
   summary: HTMLElement | null;
   play: HTMLButtonElement | null;
   speed: HTMLButtonElement | null;
+  exportBtn: HTMLButtonElement | null;
 }
 
 const FRAME_MS = 700;
@@ -102,6 +103,7 @@ export class TimelapsePlayer {
       summary: q<HTMLElement>('.city-subhint'),
       play: q<HTMLButtonElement>('#btn-timelapse-play'),
       speed: q<HTMLButtonElement>('#btn-timelapse-speed'),
+      exportBtn: q<HTMLButtonElement>('#btn-timelapse-export'),
     };
     this.updateRange(controls);
     controls.play?.addEventListener('click', () => {
@@ -116,6 +118,14 @@ export class TimelapsePlayer {
     controls.scrubber?.addEventListener('input', () => {
       this.stop();
       this.show(Number(controls.scrubber?.value));
+    });
+    controls.exportBtn?.addEventListener('click', () => {
+      const strip = buildGrowthStripCanvas(this.frames);
+      if (!strip) return;
+      const a = document.createElement('a');
+      a.download = `isometropolis-growth-y${this.frames[this.frames.length - 1]?.paceYear ?? 1}.png`;
+      a.href = strip.toDataURL('image/png');
+      a.click();
     });
     return controls;
   }

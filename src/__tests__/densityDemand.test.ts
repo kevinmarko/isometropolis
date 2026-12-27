@@ -27,6 +27,7 @@ import {
   upgradeTarget,
 } from '../sim/densityDemand.ts';
 import type { StructureType, Tile, ZoneCategory, ZoneDensity } from '../types.ts';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 
 const NEUTRAL: DesirabilityInputs = {
   landValue: 50,
@@ -177,7 +178,7 @@ describe('hysteresis: buildings move one tier at a time and never flip back', ()
 // Live world
 
 function flatWorld(seed: number): WorldState {
-  const world = new WorldState('living_pantheon', seed);
+  const world = cachedWorldFromKey(`living_pantheon:${seed}`, () => new WorldState('living_pantheon', seed));
   world.infiniteMana = true;
   const civ = world.getChosenCiv();
   civ.autoBuild = false;

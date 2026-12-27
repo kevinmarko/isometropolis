@@ -32,6 +32,7 @@ import {
 } from '../sim/mineSites.ts';
 import { ALL_SMART_TOOLS, getToolMinEra } from '../sim/smartTools.ts';
 import type { Civilization, Tile } from '../types.ts';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 
 const SEED = 2026;
 const A0 = 30;
@@ -41,7 +42,7 @@ const LOAD = OIL_DERRICK_YIELD_PER_TICK;
 
 /** A flat, empty, owned arena for the player in Age III, with a finished town hall so the income step runs. */
 function arena(era = 3, rivals = false): { w: WorldState; me: Civilization } {
-  const w = new WorldState('living_pantheon', SEED, false, { rivals });
+  const w = cachedWorldFromKey(`lp:${SEED}:r=${rivals}`, () => new WorldState('living_pantheon', SEED, false, { rivals }));
   w.infiniteMana = true;
   for (const c of w.civs) c.autoBuild = false;
   const me = w.getChosenCiv();
@@ -155,7 +156,7 @@ describe('the Oil Refinery building', () => {
 
   it('a refinery is saved and loaded as a refinery', () => {
     const { w } = stockWorld(5, 1);
-    const copy = new WorldState('living_pantheon', SEED, false, { rivals: false });
+    const copy = cachedWorldFromKey(`lp:${SEED}:r=false`, () => new WorldState('living_pantheon', SEED, false, { rivals: false }));
     copy.restoreFromSnapshot(w.toSnapshot());
     expect(copy.tiles[40][40].structure).toBe('refinery');
   });
@@ -297,7 +298,7 @@ describe('who sees and builds a refinery', () => {
     expect(mentions.length).toBeGreaterThan(0);
     for (const l of mentions) expect(l).not.toMatch(/push\(|ToolId|placeAiStructure|wishlist/i);
 
-    const w = new WorldState('living_pantheon', SEED, false, { rivals: true });
+    const w = cachedWorldFromKey(`lp:${SEED}:r=true`, () => new WorldState('living_pantheon', SEED, false, { rivals: true }));
     const rivals = w.civs.filter((c) => c.id !== w.chosenCivId);
     expect(rivals.length).toBeGreaterThan(0);
     for (const c of rivals) {

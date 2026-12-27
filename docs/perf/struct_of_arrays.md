@@ -1,7 +1,11 @@
-# Struct-of-arrays tile storage: measured, not built (2026-11-27)
+# Struct-of-arrays tile storage: ABBA pivot to sidecar `TileStore` + Web Worker tick (2026-12-26)
 
-**Status:** analysed and benchmarked, then **parked on purpose**. No code changed. This note keeps the
-numbers and the plan so a later session can pick it up without measuring again.
+**Status:** implemented as a **sidecar columnar `TileStore`** (`src/sim/tileStore.ts`) powering the
+**Web Worker Macro Tick** (`src/sim/worker/*` + `src/app/simLoopController.ts`). Replacing plain
+monomorphic `Tile` objects with `SoaTile` prototype getters was benchmarked in an ABBA test and
+rejected because getters regressed V8 2.26–2.33×.
+
+Original analysis from 2026-11-27 follows below; see [2026-12-26 implementation & ABBA pivot](#2026-12-26-implementation--abba-pivot) at the end for exact measured numbers.
 
 ## The idea
 
@@ -161,3 +165,40 @@ console.log('evaluateCitySystems per call (cold):', t[10].toFixed(1), 'ms');
 
 The benchmark only reads; it does not prove bit-identity. It measures the memory-layout effect alone,
 an upper bound for what rewriting those two passes can save.
+
+## 2026-12-26 implementation & ABBA pivot
+
+When we built the `SoaTile` prototype-getter approach described above and measured it in an
+esbuild-bundled ABBA benchmark (`createShowcaseMetropolis()`, 25 ticks × 10 frames, Apple M5 Max),
+accessor overhead hurt every un-rewritten pass:
+
+| Layout | Run 1 | Run 2 | Run 3 | Run 4 | Macro tick med | `stepRealtime` med |
+|---|---|---|---|---|---|---|
+| `SoaTile` prototype getters | 175.59 ms (`0.60 ms`) | — | — | 151.18 ms (`0.45 ms`) | **163.39 ms** | **0.525 ms** |
+| Plain monomorphic `Tile` (`withCanonicalTileShape`) | — | 77.67 ms (`0.25 ms`) | 67.03 ms (`0.20 ms`) | — | **72.35 ms** | **0.225 ms** |
+
+Because `withCanonicalTileShape` already puts every `Tile` in a single monomorphic hidden class with
+hot fields first, prototype getters regressed `macro tick total` **2.26×** and `stepRealtime` **2.33×**
+(`tally` 17.32 vs 4.20–5.18 ms, `cityBefore` 21.94 vs 6.68–7.66 ms, `cityAfter` 20.51 vs 5.43–6.07 ms,
+`civs` 13.05 vs 3.53–3.96 ms, `territory` 9.48 vs 2.86–3.23 ms).
+
+### Adopted architecture
+
+- **Keep `WorldState.tiles` as plain monomorphic `withCanonicalTileShape` objects** so every sim pass,
+  realtime step, and renderer reader keeps fast fixed-offset loads (`copyTilePlain` / `getTileKeys` in
+  `src/sim/tileShape.ts`).
+- **Sidecar `TileStore` (`src/sim/tileStore.ts`)**: 40 hot fields in contiguous typed arrays — 17
+  tri-state `Uint8Array`s (`0=undefined, 1=false, 2=true`), 6 interned `Uint16Array`s via append-only
+  `EnumInternTable`, 2 `Int32Array`s (`ownerCivId`, `districtId` with `INT_ODD = -3` + sparse fallback
+  `Map`s for non-standard values), 15 exact `Float64Array`s + `Uint32Array` `numPresent` bitmask
+  (preserving `-0`, `NaN`, `undefined`), and optional `SharedArrayBuffer` backing. Provides
+  `syncFromGrid`, `diffChangedIndices`, `applyChangedIndicesToGrid`, `copyFrom`, `exportBuffers`, and
+  `importBuffers` (tested in `src/__tests__/tileStore.test.ts`).
+- **Web Worker Macro Tick** (`src/sim/worker/{simProtocol,simWorkerEngine,simWorker,simWorkerClient}.ts`
+  and `src/app/simLoopController.ts`): double-buffered `prevStore`/`curStore` diffs hot columns and
+  transfers only changed `Uint32Array` indices + buffers, cold-field deltas, world-state patches, and
+  unit/effect patches. Guarded by monotonic `generation` counters that drop stale results on any
+  player edit/undo/load (`simWorkerStats()` exposed on `window.__isoDebug`), toggleable via
+  `globalThis.__simWorker` / `setSimWorkerEnabled()`, and falls back cleanly to main-thread phase
+  slicing (`stepWorldTickSlice()`). Bundled as a sim-only `simWorker` chunk (**2,179.99 kB**, zero
+  Three.js). Verified bit-identical across 4 ticks in `src/__tests__/simWorker.test.ts`.

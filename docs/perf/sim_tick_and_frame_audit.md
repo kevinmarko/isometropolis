@@ -116,6 +116,20 @@ The longest block is now `cityFields`. To go lower, the flags `seedEmittersPass`
 - **Bundle & mega-file splits**: `dist/assets/index-*.js` **843.91 kB (262.29 kB gzip) → 769.14 kB (241.86 kB gzip)** (`−74.77 kB / −8.9%`, `−20.43 kB gzip / −7.8%`), zero Vite mixed-import warnings, `sculptMode` lazy chunk `15.41 kB` (`4.88 kB` gzip). Hotspots trimmed `26,204 → 19,522` lines (`civAi.ts` `6,817 → 5,287`, `civic.ts` `6,791 → 4,331`, `engine.ts` `6,627 → 4,600`, `main.ts` `5,969 → 5,304`).
 - **Test cloning & full merge gate**: `fastWorldClone.ts` now clones from a cached post-deserialize `base` + compact `metaJson` + `cloneTilesFast` + `seedWaterContamRegistryTick` + `lastWearTickByGrid` (replacing `287.2 ms/clone` `deserialize(json)`); `e2e_expansion.test.ts` dropped **54.20 → 49.01 s** (`52.61 → 46.87 s` tests, 208/208). Full `npm run check` passed **604/604 files, 8,718/8,718 tests** cleanly (`984.06 s` vitest on shared load).
 
+## 2026-12-26 sidecar `TileStore`, Web Worker macro tick & lazy building catalogs
+
+- **Sidecar `TileStore` + Web Worker macro tick** (`src/sim/tileStore.ts`, `src/sim/worker/*`, `src/app/simLoopController.ts`): `SoaTile` prototype getters were benchmarked ABBA and rejected (2.26× slower macro tick, 2.33× slower `stepRealtime`; see `docs/perf/struct_of_arrays.md`). Keeping plain monomorphic `withCanonicalTileShape` tiles + sidecar `TileStore` enables off-thread macro-tick execution with sparse typed-array diffs, `generation` invalidation, and automatic phase-sliced fallback (`globalThis.__simWorker = false` to disable).
+- **Clean idle `simTickBench.ts`** (`TICKS=25 FRAMES=10`, Apple M5 Max, 0 competing jobs):
+  - `macro tick total`: median **110.17 ms** (p90 **140.10 ms**, p99/max **317.66 ms**; vs 117.75 ms Post-Round 5 + Wave 9)
+  - `longest phase`: median **11.35 ms** (p90 **17.88 ms**, p99/max **93.98 ms**; vs 12.50 ms)
+  - `stepRealtime`: median **0.35 ms** (p90 **1.74 ms**, p99 **7.00 ms**, max **15.32 ms**)
+- **Lazy building catalog split & mega-file trims** (`vite.config.ts` `worker: { format: 'es' }`, `catalogRegistry.ts`, `catalogLoader.ts`, `worldPacks/*`, `prideCore.ts`, zero mixed-import warnings):
+  - `engine-core`: **9,319.50 kB (gzip 3,157.31 kB) → 5,455.16 kB (gzip 1,857.01 kB)** (**−41.5% raw, −41.2% gzip**)
+  - `chunkWorker`: **5,881.16 kB → 2,003.05 kB** (**−65.9% raw**)
+  - `simWorker`: **2,179.99 kB** (sim-only bundle)
+  - 5 mega-files trimmed **24,297 → 17,465 lines (−6,832 / −28.1%)**: `main.ts` 5,562 → 4,333, `civAi.ts` 5,292 → 3,388, `engine.ts` 4,665 → 3,890, `modals.ts` 4,572 → 3,386, `hud.ts` 4,206 → 2,468.
+- **Test cloning**: `fastWorldClone.ts` switched metadata cloning to `structuredClone` (preserving nested `Map`s such as `civ.tourismTileMetrics`) and rolled out across uncached `HEAVY_TESTS` (~30 files). Full merge gate (`npx tsc --noEmit && npx vite build && npx vitest run --maxWorkers=2`): **616/616 files, 8,758/8,758 tests** in **778.05 s** Vitest (**12:58.50** wall clock), down from `984.06 s` (Wave 10).
+
 ## Still open, with the measured cost and the approach
 
 Re-profiled after round 2 (40 macro ticks x 20 frames, showcase city, shared 4-core VM): `stepWorldTick` median

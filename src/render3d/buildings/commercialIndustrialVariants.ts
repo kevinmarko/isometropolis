@@ -88,6 +88,7 @@ import { COM_VENUES2_CATALOG } from './catalog/comVenues2.ts';
 import { COM_OFFICES3_CATALOG } from './catalog/comOffices3.ts';
 import { IND_WORKS2_CATALOG } from './catalog/indWorks2.ts';
 import { IND_DEPOTS2_CATALOG } from './catalog/indDepots2.ts';
+import { registerCommercialIndustrialCatalog } from './catalogRegistry.ts';
 
 interface BuildCtx {
   f: Lot['f'];
@@ -2298,3 +2299,4 @@ export function eligibleCommercialIndustrial(st: StructureType, era: number, d: 
   if (st === 'office_tower' && theme !== 'auto_era') return [];
   return (BY_STRUCT.get(st) ?? []).filter((e) => era >= e.minEra);
 }
+registerCommercialIndustrialCatalog('catalog-commercial', COMMERCIAL_INDUSTRIAL_VARIANTS);

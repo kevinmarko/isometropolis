@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 import { STRUCTURE_DEFS } from '../sim/constants.ts';
 import { WorldState } from '../sim/engine.ts';
 import {
@@ -94,7 +95,7 @@ interface Town {
 }
 
 const cloneBaseTown = cachedWorldFactory(() => {
-  const world = new WorldState('living_pantheon', 4242);
+  const world = cachedWorldFromKey('living_pantheon:4242', () => new WorldState('living_pantheon', 4242));
   for (const c of world.civs) if (c.id !== world.chosenCivId) c.isAlive = false;
   for (let y = 0; y < MAP_SIZE; y++) {
     for (let x = 0; x < MAP_SIZE; x++) {

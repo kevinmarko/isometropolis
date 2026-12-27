@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import type { WorldState } from '../../sim/engine.ts';
 import { getMultiTileSize, isMultiTilePrimary } from '../../sim/constants.ts';
+import { copyTilePlain } from '../../sim/tileShape.ts';
 import { MAP_SIZE } from '../../types.ts';
 import { pendingBuildingHits } from '../../sim/war/hitHold.ts';
 import type { TerrainMeshCache } from '../../render/terrainMesh.ts';
@@ -394,7 +395,7 @@ export class DecayFx {
         const coveredByInc = incSet.has(key);
         const promotedFire = promotedBurningPrimaries.has(key) && t.onFire <= 0;
         const flags = promotedFire
-          ? classifyDecayTile({ ...t, onFire: 4 }, coveredByInc)
+          ? classifyDecayTile({ ...copyTilePlain(t), onFire: 4 }, coveredByInc)
           : classifyDecayTile(t, coveredByInc);
         if (!flags) continue;
         if (flags.ruins && inAir.has(key)) continue; // the rubble is not on screen yet
