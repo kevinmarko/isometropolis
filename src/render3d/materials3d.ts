@@ -316,7 +316,7 @@ function buildWxSurface(isGround: boolean): string {
     .replace('__SAT_BASE__', isGround ? 'sqrt(max(diffuseColor.rgb, vec3(0.0)))' : 'diffuseColor.rgb')
     .replace('__ROAD_LUM_HI__', isGround ? '0.19' : '0.17')
     .replace('__ROAD_SAT_HI__', isGround ? '0.42' : '0.4')
-    .replace('__RAIN_RIPPLES__', isGround ? WX_GROUND_RIPPLES : '');
+    .replace('__RAIN_RIPPLES__', WX_GROUND_RIPPLES);
 }
 
 const WX_SURFACE = buildWxSurface(false);
@@ -606,7 +606,12 @@ function patchEmissive(mat: THREE.MeshStandardMaterial, glow: THREE.Color, stren
             ? [
                 '    if (uGlassSheen > 0.5) {',
                 '      vec3 wN = inverseTransformDirection(vN, viewMatrix);',
-                '      vec3 horizonCol = mix(uSkyReflect * 1.35, vec3(1.0, 0.90, 0.76), 0.18 * (1.0 - uNight));',
+                '      float gDayM = fract(uHour / 24.0);',
+                '      float gGoldW = smoothstep(0.56, 0.67, gDayM) * (1.0 - smoothstep(0.695, 0.785, gDayM)) * (1.0 - uNight);',
+                '      float gDawnW = smoothstep(0.08, 0.17, gDayM) * (1.0 - smoothstep(0.20, 0.29, gDayM)) * (1.0 - uNight);',
+                '      float gLowSun = clamp(gGoldW + gDawnW * 0.9, 0.0, 1.0);',
+                '      vec3 gWarmCol = mix(vec3(1.0, 0.76, 0.62), vec3(1.08, 0.80, 0.44), clamp(gGoldW / max(gGoldW + gDawnW, 1e-3), 0.0, 1.0));',
+                '      vec3 horizonCol = mix(uSkyReflect * 1.35, mix(vec3(1.0, 0.90, 0.76), gWarmCol, gLowSun), (0.18 + 0.42 * gLowSun) * (1.0 - uNight));',
                 '      vec3 zenithCol = uSkyReflect * 0.72;',
                 '      float hBand = clamp(fract(vGlassPos.y * 0.65) * 0.45 + smoothstep(0.0, 3.2, vGlassPos.y) * 0.55, 0.0, 1.0);',
                 '      float paneTilt = fract(sin(floor(vGlassPos.y * 5.0 + 0.017) * 91.7 + floor(vGlassPos.x * 3.0 + vGlassPos.z * 3.0 + 0.013) * 17.3) * 43758.5453);',
@@ -614,8 +619,9 @@ function patchEmissive(mat: THREE.MeshStandardMaterial, glow: THREE.Color, stren
                 '      float xzLen = length(wN.xz);',
                 '      vec2 wNxz = xzLen > 1e-3 ? wN.xz / xzLen : vec2(0.0);',
                 '      float gDot = max(dot(wNxz, uSideShade.xy), 0.0); float gDot2 = gDot * gDot;',
-          '      float sunGlint = (gDot2 * gDot2 * gDot2) * (1.0 - smoothstep(0.45, 0.85, abs(wN.y))) * (0.45 + 0.55 * paneTilt) * (1.0 - uNight) * (1.0 - max(uGlassCloud, uGlassOvercast) * 0.85) * litFade;',
-                '      totalEmissiveRadiance += envRefl * skyAmt + vec3(1.0, 0.95, 0.84) * (sunGlint * 0.22 * uReflect);',
+                '      float sunGlint = (gDot2 * gDot2 * gDot2) * (1.0 - smoothstep(0.45, 0.85, abs(wN.y))) * (0.45 + 0.55 * paneTilt) * (1.0 - uNight) * (1.0 - max(uGlassCloud, uGlassOvercast) * 0.85) * litFade;',
+                '      vec3 glintTint = mix(vec3(1.0, 0.95, 0.84), gWarmCol, gLowSun);',
+                '      totalEmissiveRadiance += envRefl * skyAmt + glintTint * (sunGlint * mix(0.22, 0.62, gLowSun) * uReflect);',
                 '    } else {',
                 '      totalEmissiveRadiance += uSkyReflect * skyAmt;',
                 '    }',
@@ -741,8 +747,13 @@ function patchMetal(mat: THREE.MeshStandardMaterial, reflect: number): void {
           '      vec2 mWNxz = mXzLen > 1e-3 ? mWN.xz / mXzLen : vec2(0.0);',
           '      float mDot = max(dot(mWNxz, uSideShade.xy), 0.0);',
           '      float mDot2 = mDot * mDot;',
+          '      float mDayM = fract(uHour / 24.0);',
+          '      float mGoldW = smoothstep(0.56, 0.67, mDayM) * (1.0 - smoothstep(0.695, 0.785, mDayM)) * (1.0 - uNight);',
+          '      float mDawnW = smoothstep(0.08, 0.17, mDayM) * (1.0 - smoothstep(0.20, 0.29, mDayM)) * (1.0 - uNight);',
+          '      float mLowSun = clamp(mGoldW + mDawnW * 0.85, 0.0, 1.0);',
+          '      vec3 mWarmCol = mix(vec3(1.0, 0.78, 0.64), vec3(1.08, 0.82, 0.48), clamp(mGoldW / max(mGoldW + mDawnW, 1e-3), 0.0, 1.0));',
           '      float mGlint = (mDot2 * mDot2 * mDot2) * (0.4 + 0.6 * mFres) * (1.0 - uNight) * (1.0 - max(uMetalCloud, uMetalOvercast) * 0.85);',
-          '      totalEmissiveRadiance += vec3(1.0, 0.96, 0.88) * (mGlint * 0.24);',
+          '      totalEmissiveRadiance += mix(vec3(1.0, 0.96, 0.88), mWarmCol, mLowSun) * (mGlint * mix(0.24, 0.54, mLowSun));',
           '    }',
           '    if (uMetalLightning > 0.001) {',
           '      totalEmissiveRadiance += vec3(0.76, 0.88, 1.05) * (uMetalLightning * (0.25 + 0.75 * mFres) * 0.32);',

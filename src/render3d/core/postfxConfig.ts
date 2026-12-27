@@ -109,13 +109,15 @@ void main() {
   col *= 1.0 - (0.12 * winterGoldSoften) * uGold * (1.0 - 0.8 * uDusk) * (1.0 - smoothstep(0.0, 0.5, l));
   if (uDusk > 0.0) col += vec3(0.012, 0.018, 0.034) * uDusk * (1.0 - smoothstep(0.0, 0.45, l));
   col *= mix(vec3(1.0), vec3(1.07, 0.975, 0.935), uDawn * 0.75 * uAtmoGlow); // [ad-light] was (1.04, 0.97, 0.96) * 0.65
+  // Separate dawn's cool rose-lavender shadow fill from golden-hour amber
+  col += vec3(0.016, 0.010, 0.032) * uDawn * uAtmoGlow * (1.0 - smoothstep(0.0, 0.48, l));
   float atmoW = (uGold * 0.068 + uDawn * 0.042) * uAtmoGlow * (1.0 - uWetG * 0.8);
   if (atmoW > 0.0005) {
     vec2 sOff = vUv - 0.5;
     float sLen = length(sOff);
     float sunAlign = smoothstep(-0.25, 1.0, dot(sLen > 1e-4 ? sOff / sLen : vec2(0.0), uSunDir2D));
     float edgeLift = smoothstep(0.12, 0.85, sLen * 1.4142);
-    vec3 scatterCol = mix(vec3(1.0, 0.80, 0.66), vec3(1.0, 0.74, 0.44), clamp(uGold / max(uGold + uDawn, 1e-3), 0.0, 1.0));
+    vec3 scatterCol = mix(vec3(1.0, 0.74, 0.76), vec3(1.0, 0.74, 0.44), clamp(uGold / max(uGold + uDawn, 1e-3), 0.0, 1.0));
     col += scatterCol * (atmoW * sunAlign * (0.35 + 0.65 * edgeLift));
   }
   col *= mix(vec3(1.0), vec3(1.07, 0.97, 0.83), uAutumn);

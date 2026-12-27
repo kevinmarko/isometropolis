@@ -1880,14 +1880,14 @@ export class TrafficManager {
           } else if (
             !st.isHighway &&
             !st.isDirt &&
-            this.signalMask[az * MAP_SIZE + ax] === 1 &&
+            this.signalMask[az * MAP_SIZE + ax] > 0 &&
             (ax !== tx || az !== ty) &&
             // Stop line is before the FIRST junction: a car already inside a junction box (or a run of back-to-back
             // junctions) clears it instead of freezing mid-intersection.
-            this.signalMask[ty * MAP_SIZE + tx] !== 1
+            this.signalMask[ty * MAP_SIZE + tx] === 0
           ) {
             const isEW = Math.abs(dx) > Math.abs(dz);
-            if (!isTrafficAxisGreen(timeSec, isEW)) shouldStop = true;
+            if (!isTrafficAxisGreen(timeSec, isEW, this.signalMask[az * MAP_SIZE + ax])) shouldStop = true;
           }
         }
       }

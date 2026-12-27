@@ -182,6 +182,45 @@ const ONEWAY_DIR_VECS: Record<CardinalDir8, readonly [number, number]> = {
   7: [-1, -1],
 };
 
+function isPavedJunctionNeighbor(t: Tile | undefined): boolean {
+  if (!t || t.isTunnel || t.tunnelTube) return false;
+  return (
+    (t.structure === 'road' && getEffectiveRoadStyle(t) !== 'dirt') ||
+    t.structure === 'roundabout' ||
+    t.structure === 'toll_booth' ||
+    t.structure === 'bridge' ||
+    t.structure === 'drawbridge'
+  );
+}
+
+/** True when (x, y) is a paved surface road 3/4-way intersection eligible for signal timing control. */
+export function isManagedIntersection(tiles: Tile[][], x: number, y: number): boolean {
+  const t = tiles[y]?.[x];
+  if (!t || (t.structure !== 'road' && t.structure !== 'toll_booth')) return false;
+  const rs = getEffectiveRoadStyle(t);
+  if (rs === 'dirt' || rs === 'highway' || rs === 'highway_elevated') return false;
+  if (t.isTunnel || t.tunnelTube || t.elevatedDeck) return false;
+  let deg = 0;
+  if (isPavedJunctionNeighbor(tiles[y - 1]?.[x])) deg++;
+  if (isPavedJunctionNeighbor(tiles[y + 1]?.[x])) deg++;
+  if (isPavedJunctionNeighbor(tiles[y]?.[x - 1])) deg++;
+  if (isPavedJunctionNeighbor(tiles[y]?.[x + 1])) deg++;
+  return deg >= 3;
+}
+
+function effectiveDistrictCordonTier(
+  dist: CityDistrict | undefined
+): CongestionPricingTier {
+  if (!dist) return 'off';
+  let tier: CongestionPricingTier = dist.congestionTier ?? 'off';
+  if (dist.policies.pedestrianCore && dist.policies.cleanAirZone) {
+    tier = getHigherCongestionTier(tier, 'peak_surge');
+  } else if (dist.policies.cleanAirZone) {
+    tier = getHigherCongestionTier(tier, 'standard');
+  }
+  return tier;
+}
+
 function tilePricingImpedance(t: Tile, fromDistrictId: number | null): number {
   let feePenalty = 0;
   if (t.structure === 'toll_booth') {
@@ -191,14 +230,14 @@ function tilePricingImpedance(t: Tile, fromDistrictId: number | null): number {
   }
   if (t.districtId != null) {
     const dist = activeDistrictById.get(t.districtId);
-    let tier = dist?.congestionTier;
-    if (dist?.policies.cleanAirZone) {
-      tier = getHigherCongestionTier(tier ?? 'off', 'standard');
+    let tier = effectiveDistrictCordonTier(dist);
+    if (dist?.policies.pedestrianCore && fromDistrictId !== t.districtId) {
+      tier = getHigherCongestionTier(tier, 'standard');
     }
     if (t.ownerCivId !== null && activeCongestionOrdByCiv.get(t.ownerCivId)) {
-      tier = getHigherCongestionTier(tier ?? 'off', 'standard');
+      tier = getHigherCongestionTier(tier, 'standard');
     }
-    if (tier && tier !== 'off') {
+    if (tier !== 'off') {
       feePenalty += getDistrictRoadImpedancePenalty(tier, activeSolverRushPhase, fromDistrictId !== t.districtId);
     }
     if (
@@ -394,8 +433,19 @@ function fillRoadCache(idx: number, t: Tile): void {
   if (spec.motorway) flags |= RC_MOTORWAY;
   RC_FLAGS_BUF[idx] = flags;
   RC_ELEV_BUF[idx] = t.elevation;
-  RC_SPEED_BUF[idx] = spec.speed;
-  RC_CAP_BUF[idx] = spec.capacity;
+  let carSpeed = spec.speed;
+  let carCap = spec.capacity;
+  const rs = getEffectiveRoadStyle(t);
+  if (t.hasBusLane && !spec.motorway && rs !== 'bus_lane' && rs !== 'bus_tram') {
+    carCap *= spec.lanesPerDir >= 2 ? 0.9 : 0.82;
+  }
+  if (t.intersectionControl === 'transit_priority') {
+    carCap *= 0.92;
+  } else if (t.intersectionControl === 'all_way_stop') {
+    carSpeed *= 0.78;
+  }
+  RC_SPEED_BUF[idx] = carSpeed;
+  RC_CAP_BUF[idx] = carCap;
   const ground1Way = getEffectiveRoadStyle(t) === 'one_way' ? validDir(t.roadDir) : -1;
   // Deck lanes are one-way along the deck's roadDir; ramps and interchange cells carry traffic both ways (an
   // interchange's roadDir is only its flyover axis).
@@ -641,7 +691,15 @@ function searchRoutes(
           RC_BPR_BUF[nNode] = bpr;
         }
       }
-      const stepPhysical = (stepDist / RC_SPEED_BUF[nNode]) * bpr + slopePenalty;
+      let stepPhysical = (stepDist / RC_SPEED_BUF[nNode]) * bpr + slopePenalty;
+      const ic = tiles[ny][nx].intersectionControl;
+      if (ic === 'ns_priority') {
+        stepPhysical *= dy !== 0 ? 0.82 : 1.22;
+      } else if (ic === 'ew_priority') {
+        stepPhysical *= dx !== 0 ? 0.82 : 1.22;
+      } else if (ic === 'all_way_stop') {
+        stepPhysical += 0.35;
+      }
       const stepPricing = (ntFlags & RC_PRICED) !== 0 ? tilePricingImpedance(tiles[ny][nx], ctDistId) : 0;
       const nextCost = curDist + stepPhysical + stepPricing;
       if (CLOSED_BUF[nNode] === stamp) continue;
@@ -1432,7 +1490,8 @@ function updateLineDelays(tiles: Tile[][], lines: readonly LineInfo[]): void {
         if (vol <= 0) continue;
         const spec = roadSpec(t);
         const bpr = Math.min(BPR_MAX_FACTOR, 1 + 0.18 * Math.pow(vol / Math.max(1, spec.capacity), 3.2));
-        cum += (bpr - 1) * (DRIVE_MIN_PER_TILE / Math.max(0.1, spec.speed));
+        const priMult = t.intersectionControl === 'transit_priority' ? 0.35 : 1;
+        cum += (bpr - 1) * (DRIVE_MIN_PER_TILE / Math.max(0.1, spec.speed)) * priMult;
       }
       L.delayAtStop[k] = cum;
     }
@@ -2897,20 +2956,17 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
           const dstAnchorDist = dstAnchorDistId != null ? activeDistrictById.get(dstAnchorDistId) : undefined;
           let pairCordonTier = getHigherCongestionTier(orig.cordonTier, dst.cordonTier);
           if (origAnchorDist) {
-            pairCordonTier = getHigherCongestionTier(pairCordonTier, origAnchorDist.congestionTier);
-            if (origAnchorDist.policies.cleanAirZone) {
-              pairCordonTier = getHigherCongestionTier(pairCordonTier, 'standard');
-            }
+            pairCordonTier = getHigherCongestionTier(pairCordonTier, effectiveDistrictCordonTier(origAnchorDist));
           }
           if (dstAnchorDist) {
-            pairCordonTier = getHigherCongestionTier(pairCordonTier, dstAnchorDist.congestionTier);
-            if (dstAnchorDist.policies.cleanAirZone) {
-              pairCordonTier = getHigherCongestionTier(pairCordonTier, 'standard');
-            }
+            pairCordonTier = getHigherCongestionTier(pairCordonTier, effectiveDistrictCordonTier(dstAnchorDist));
           }
           const touchesPedCore = Boolean(
             origAnchorDist?.policies.pedestrianCore || dstAnchorDist?.policies.pedestrianCore
           );
+          if (touchesPedCore) {
+            pairCordonTier = getHigherCongestionTier(pairCordonTier, 'standard');
+          }
           if (odRes) {
             pairCordonTier = getHigherCongestionTier(pairCordonTier, odRes.highestCordonTier);
           }
@@ -3590,12 +3646,12 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
 
         // District or citywide Congestion Pricing Cordon revenue collection
         const distObj = t.districtId != null ? activeDistrictById.get(t.districtId) : undefined;
-        let effCordonTier = distObj?.congestionTier;
-        if (distObj?.policies.cleanAirZone) {
-          effCordonTier = getHigherCongestionTier(effCordonTier ?? 'off', 'standard');
+        let effCordonTier = effectiveDistrictCordonTier(distObj);
+        if (distObj?.policies.pedestrianCore) {
+          effCordonTier = getHigherCongestionTier(effCordonTier, 'standard');
         }
         if (activeCongestionOrdByCiv.get(civ.id)) {
-          effCordonTier = getHigherCongestionTier(effCordonTier ?? 'off', 'standard');
+          effCordonTier = getHigherCongestionTier(effCordonTier, 'standard');
         }
         const cordonCharge = getDistrictCordonCharge(effCordonTier, rushWindow.id);
         if (cordonCharge > 0) {

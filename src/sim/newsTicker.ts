@@ -223,12 +223,20 @@ export function generateCityHeadlines(ctx: WorldContext): NewsHeadline[] {
         focusTile: cap,
         actionKind: 'city_hall',
       });
+    } else if (ctx.activeDilemma.kind === 'neighborhood_petition') {
+      headlines.push({
+        id: `petition-${ctx.activeDilemma.id}`,
+        text: `📣 Petition: ${ctx.activeDilemma.title} — click to review & zoom.`,
+        severity: 'deal',
+        focusTile: ctx.activeDilemma.focusTile ?? cap,
+        actionKind: 'city_hall',
+      });
     } else {
       headlines.push({
         id: `dilemma-${ctx.activeDilemma.id}`,
         text: `⚖️ Civic Dilemma: ${ctx.activeDilemma.title} awaits your decree.`,
         severity: 'deal',
-        focusTile: cap,
+        focusTile: ctx.activeDilemma.focusTile ?? cap,
         actionKind: 'city_hall',
       });
     }

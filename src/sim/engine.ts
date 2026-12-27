@@ -690,6 +690,7 @@ export class WorldState implements WorldContext {
   public pendingDilemmas: CivicDilemma[] = [];
   public activeDilemma: CivicDilemma | null = null;
   public resolvedDilemmaIds: string[] = [];
+  public petitionCooldown = 0;
   public rivalNews?: RivalNewsState;
   /** Milestones waiting to be announced; the HUD empties this (not saved). */
   public milestoneNotices: MilestoneNotice[] = [];
@@ -2567,6 +2568,76 @@ export class WorldState implements WorldContext {
 
   public setTollFee(x: number, y: number, fee: 1 | 2 | 4): boolean {
     return setTollFeeInWorld(this, x, y, fee);
+  }
+
+  public setIntersectionControl(
+    x: number,
+    y: number,
+    mode: import('../types.ts').IntersectionControlMode
+  ): boolean {
+    if (!inBounds(x, y)) return false;
+    const t = this.tiles[y][x];
+    if (t.structure !== 'road' && t.structure !== 'toll_booth') return false;
+    t.intersectionControl = mode === 'auto' ? undefined : mode;
+    this.markTileDirty(x, y);
+    evaluateCitySystems(this);
+    return true;
+  }
+
+  public toggleDedicatedBusLane(x: number, y: number, applyBlock = false): number {
+    if (!inBounds(x, y)) return 0;
+    const origin = this.tiles[y][x];
+    if (origin.structure !== 'road' && origin.structure !== 'bridge') return 0;
+    const origStyle = getEffectiveRoadStyle(origin);
+    if (origStyle === 'highway' || origStyle === 'highway_elevated' || origStyle === 'dirt') return 0;
+    const targetVal = !origin.hasBusLane;
+    let changed = 0;
+    const applyOne = (tx: number, ty: number): void => {
+      const tile = this.tiles[ty]?.[tx];
+      if (!tile || (tile.structure !== 'road' && tile.structure !== 'bridge')) return;
+      const rs = getEffectiveRoadStyle(tile);
+      if (rs === 'highway' || rs === 'highway_elevated' || rs === 'dirt') return;
+      tile.hasBusLane = targetVal ? true : undefined;
+      this.markTileDirty(tx, ty);
+      changed++;
+    };
+    if (!applyBlock) {
+      applyOne(x, y);
+    } else {
+      const queue: Array<[number, number]> = [[x, y]];
+      const seen = new Set<number>([y * MAP_SIZE + x]);
+      while (queue.length > 0 && changed < 18) {
+        const [cx, cy] = queue.shift()!;
+        applyOne(cx, cy);
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+          const nx = cx + dx;
+          const ny = cy + dy;
+          const k = ny * MAP_SIZE + nx;
+          if (!inBounds(nx, ny) || seen.has(k)) continue;
+          const nt = this.tiles[ny][nx];
+          if (nt.structure !== 'road' && nt.structure !== 'bridge') continue;
+          const nrs = getEffectiveRoadStyle(nt);
+          if (nrs === 'highway' || nrs === 'highway_elevated' || nrs === 'dirt') continue;
+          seen.add(k);
+          queue.push([nx, ny]);
+        }
+      }
+    }
+    if (changed > 0) evaluateCitySystems(this);
+    return changed;
+  }
+
+  public setEdgeTradePolicy(
+    civId: number,
+    utility: 'power' | 'water',
+    mode: import('../types.ts').EdgeTradeUtilityMode
+  ): boolean {
+    const civ = this.getCiv(civId);
+    if (!civ) return false;
+    const cur = civ.edgeTradePolicy ?? { power: 'auto', water: 'auto' };
+    civ.edgeTradePolicy = { ...cur, [utility]: mode };
+    evaluateCitySystems(this);
+    return true;
   }
 
   public previewTransitLineRoute(

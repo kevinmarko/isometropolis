@@ -757,6 +757,22 @@ export type DistrictSpecialization =
   | 'night_market';
   // [/feat-district-identity]
 
+export type IntersectionControlMode =
+  | 'auto'
+  | 'transit_priority'
+  | 'ns_priority'
+  | 'ew_priority'
+  | 'all_way_stop';
+
+export type DistrictPolicyKey = keyof DistrictPolicies;
+
+export type EdgeTradeUtilityMode = 'auto' | 'export' | 'import' | 'off';
+
+export interface EdgeTradePolicy {
+  power: EdgeTradeUtilityMode;
+  water: EdgeTradeUtilityMode;
+}
+
 export interface DistrictPolicies {
   highRiseBan: boolean;
   ecoDistrict: boolean;
@@ -1161,6 +1177,10 @@ export interface Tile {
   parkCapStyle?: ParkCapStyle;
   /** (saved) Paintable protected green cycleway along streets, avenues, bridges, canals, or quays. */
   hasBikeLane?: boolean;
+  /** (saved, key 'bln') Dedicated curbside bus lane along a paved surface road without changing roadStyle. */
+  hasBusLane?: boolean;
+  /** (saved, key 'ic') Per-intersection signal timing / priority mode (unset or 'auto' = standard signal). */
+  intersectionControl?: IntersectionControlMode;
   /** (saved, key 'cu') Burials stored on a primary `cemetery` tile (0..capacity). */
   cemeteryUsed?: number;
   /** (saved, key 'ctr') True while a cemetery is transferring remains to a crematorium to reclaim space. */
@@ -1257,9 +1277,18 @@ export interface BorderEdgeConnection {
   civId: number;
 }
 
+export type NeighborContractKind =
+  | 'export_power'
+  | 'import_power'
+  | 'export_water'
+  | 'import_water'
+  | 'export_goods'
+  | 'import_food'
+  | 'import_stone';
+
 export interface NeighborContract {
   id: string;
-  kind: 'export_power' | 'export_goods' | 'import_food' | 'import_stone';
+  kind: NeighborContractKind;
   kindLabel: string;
   active: boolean;
   ratePerTick: number;
@@ -1307,6 +1336,13 @@ export interface CivicDilemmaChoice {
   ordinanceId?: CityOrdinanceId;
   /** (saved) Campaign pledges: the target shown, and the one the mayor is held to (sim/mayor.ts). */
   pledgeTarget?: number;
+  /** (saved) Neighborhood petition policy actions and approval/budget trade-offs. */
+  districtId?: number;
+  enactDistrictPolicy?: DistrictPolicyKey;
+  repealDistrictPolicy?: DistrictPolicyKey;
+  approvalDelta?: number;
+  goldReward?: number;
+  gazetteOutcome?: string;
 }
 
 export type CampaignPlankId= 'green_accord' | 'transit_push' | 'fiscal_discipline' | 'civic_harmony';
@@ -1365,6 +1401,7 @@ export interface CivicDilemma {
     | 'mandate_perk'
     | 'confidence_vote'
     | 'climate_offer'
+    | 'neighborhood_petition'
     | CouncilCrisisKind;
   title: string;
   description: string;
@@ -1372,6 +1409,12 @@ export interface CivicDilemma {
   factionId?: FactionId;
   isCrisis?: boolean;
   severity?: 'warn' | 'urgent';
+  focusTile?: Coord;
+  districtId?: number;
+  districtName?: string;
+  petitionerName?: string;
+  petitionerStory?: string;
+  gazetteTag?: string;
 }
 
 export type DiplomaticStandingTier = 'hostile' | 'wary' | 'cordial' | 'trusted' | 'sworn_ally';
@@ -2677,6 +2720,8 @@ export interface Civilization {
   festivalTimer?: number;
   festivalCooldown?: number;
   neighborContracts?: NeighborContract[];
+  /** (saved) Player preference for cross-border power & water edge contracts. */
+  edgeTradePolicy?: EdgeTradePolicy;
   crossCivLabor?: CrossCivLaborSummary;
   activeDeals?: ActiveBusinessDeal[];
   bonds?: MunicipalBond[];
@@ -3939,6 +3984,8 @@ export interface WorldSnapshot {
   activeDilemma?: CivicDilemma | null;
   pendingDilemmas?: CivicDilemma[];
   resolvedDilemmaIds?: string[];
+  /** (saved) Cooldown ticks before the next neighborhood petition may arise. */
+  petitionCooldown?: number;
   rivalNews?: import('./sim/rivalNews.ts').RivalNewsState;
   /**
    * Spectacles a player paid for (parade, regatta, harbor fireworks, drone show) still under way when the save was made
@@ -4108,6 +4155,8 @@ export interface WorldContext {
   activeDilemma?: CivicDilemma | null;
   pendingDilemmas?: CivicDilemma[];
   resolvedDilemmaIds?: string[];
+  /** (saved) Cooldown ticks before the next neighborhood petition may arise. */
+  petitionCooldown?: number;
   pendingPetition?: AdvisorPetition | null;
   pendingPeaceOffer?: PeaceOffer | null;
   activeScenario?: ActiveScenarioState | null;

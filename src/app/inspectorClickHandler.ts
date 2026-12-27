@@ -247,6 +247,38 @@ export function installInspectorClickHandler(deps: InspectorClickDeps): void {
     }
     return;
   }
+  if (action === 'toggle-bus-lane' || action === 'toggle-bus-lane-block') {
+    const wrap = btn.closest<HTMLElement>('[data-tile-x]');
+    const tx = wrap ? Number(wrap.dataset.tileX) : deps.getSelectedTile()?.x;
+    const ty = wrap ? Number(wrap.dataset.tileY) : deps.getSelectedTile()?.y;
+    if (tx !== undefined && ty !== undefined) {
+      const state = deps.getState();
+      const changed = state.toggleDedicatedBusLane(tx, ty, action === 'toggle-bus-lane-block');
+      if (changed > 0) {
+        deps.markUnsaved();
+        deps.hud.updateMetrics(state, true);
+        deps.refreshInspector();
+        const nowOn = Boolean(state.tiles[ty]?.[tx]?.hasBusLane);
+        deps.hud.announce(`${nowOn ? 'Dedicated bus lane enabled' : 'Dedicated bus lane removed'} on ${changed} tile${changed === 1 ? '' : 's'}.`);
+        deps.sound.playClick();
+      }
+    }
+    return;
+  }
+  if (action === 'set-intersection-control') {
+    const wrap = btn.closest<HTMLElement>('[data-tile-x]');
+    const tx = wrap ? Number(wrap.dataset.tileX) : deps.getSelectedTile()?.x;
+    const ty = wrap ? Number(wrap.dataset.tileY) : deps.getSelectedTile()?.y;
+    const mode = (btn.dataset.signalMode ?? 'auto') as import('../types.ts').IntersectionControlMode;
+    if (tx !== undefined && ty !== undefined && deps.getState().setIntersectionControl(tx, ty, mode)) {
+      deps.markUnsaved();
+      deps.hud.updateMetrics(deps.getState(), true);
+      deps.refreshInspector();
+      deps.hud.announce(`Intersection timing set to ${mode.replace('_', ' ')}.`);
+      deps.sound.playClick();
+    }
+    return;
+  }
   if (action === 'set-toll') {
     const wrap = btn.closest<HTMLElement>('[data-tile-x]');
     const tx = wrap ? Number(wrap.dataset.tileX) : deps.getSelectedTile()?.x;

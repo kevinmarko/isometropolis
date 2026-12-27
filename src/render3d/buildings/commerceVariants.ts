@@ -42,6 +42,7 @@ import {
   pick,
   plinth,
   rgb,
+  seasonalLawnCol,
   shade,
   tintCol,
   weatherCol,
@@ -419,7 +420,7 @@ export function buildDriveUpBank(lot: Lot): void {
     if (isMerged && backV > 0.42) {
       detail(f, () => {
         const mv = cv - 0.16;
-        f.box(s, Math.min(hu - 0.34, pu0 + 0.18), Y0, mv, 0.36, 0.018, 0.08, concrete, { top: wc(P.lawn) });
+        f.box(s, Math.min(hu - 0.34, pu0 + 0.18), Y0, mv, 0.36, 0.018, 0.08, concrete, { top: seasonalLawnCol(wc(P.lawn)) });
         if (pu0 - 0.15 >= -hu + 0.06) {
           f.box(s, pu0 - 0.12, Y0, pv1 + 0.04, 0.06, 0.09, 0.045, concrete, { top: wc(SIGN_BLUE) });
           if (on) f.face(f.b.e, pu0 - 0.12, pv1 + 0.0625, 0, 1, -0.01, 0.01, Y0 + 0.042, Y0 + 0.062, rgb('#9be7ff'), 2.65, 0.002);

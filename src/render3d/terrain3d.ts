@@ -185,11 +185,12 @@ export function applyAlpineRock(c: RGB, vx: number, vy: number, hv: number, mf: 
     const rockC = shade(mix(pal.alpineRockA, pal.alpineRockB, nR), 0.94 + nS * 0.12);
     c = mix(c, rockC, rockAmt);
   }
-  // Snow density rises with height and is broken up by noise, so peaks read as snow-capped rock, not a white sheet:
-  // roughly 3/4 covered at elevation 4, a few patches at 3 (a snowy Winter lowers the line and covers nearly all).
+  // Nordic/Alpine summits carry a tighter, lower crisp snow line while temperate peaks remain untouched.
+  const isNordic = pal === getClimateTerrainPalette('nordic');
+  const snowLine = isNordic ? 3.05 : 3.7;
   const nS2 = fbm2(vx * 0.33 + 40, vy * 0.33 - 13, 73);
-  const dens = (hv - 3.7) * 0.45 + (nS2 - 0.5) * 1.5 + (winterSnow ? 0.5 : season === 'Winter' ? 0.15 : 0);
-  const snowAmt = mf * smooth01(-0.12, 0.28, dens) * (season === 'Winter' ? 0.95 : 0.9);
+  const dens = (hv - snowLine) * 0.45 + (nS2 - 0.5) * (isNordic ? 1.15 : 1.5) + (winterSnow ? 0.55 : season === 'Winter' ? 0.18 : 0);
+  const snowAmt = mf * smooth01(-0.12, 0.28, dens) * (season === 'Winter' ? 0.96 : 0.9);
   if (snowAmt > 0.001) c = mix(c, mix(pal.snow, pal.snowShade, nS * 0.5), snowAmt);
   return c;
 }
@@ -212,6 +213,11 @@ export function applyMeadowTint(
   elevation = 1
 ): RGB {
   if (!perfOn('meadowTint')) return c;
+  // Soften arid desert-to-oasis moisture transitions near water without altering temperate/other climates
+  if (pal === getClimateTerrainPalette('arid') && moisture > 58 && !(season === 'Winter' && snowy)) {
+    const oasisT = smooth01(58, 86, moisture);
+    c = mix(c, pal.fertile, oasisT * 0.42);
+  }
   const k = season === 'Winter' ? (snowy ? 0 : 0.5) : season === 'Autumn' ? 1.3 : 1;
   if (k === 0) return c;
   const field = meadowField(vx, vy);

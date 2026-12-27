@@ -154,6 +154,8 @@ export interface MarketInputs {
   linked: boolean;
   /** This tick's running costs, for the cushion. */
   billPerTick: number;
+  /** Optional regional food/wood/stone price multipliers from `computeRegionalPrices`. */
+  priceMults?: { food?: number; wood?: number; stone?: number };
 }
 
 /**
@@ -187,7 +189,7 @@ export function stepCityMarket(ctx: Pick<WorldContext, 'chosenCivId' | 'infinite
   const price = inp.linked ? 1 : UNLINKED_PRICE_MULT;
   let budget = civ.gold - Math.max(CUSHION_MIN_GOLD, inp.billPerTick * CUSHION_TICKS);
   const buy = (kind: 'food' | 'wood' | 'stone', target: number, most: number): void => {
-    const cost = BUY_PRICE[kind] * price;
+    const cost = BUY_PRICE[kind] * price * (inp.priceMults?.[kind] ?? 1);
     const qty = Math.min(target - civ[kind], most, budget / cost);
     if (!(qty > 0)) return;
     civ[kind] += qty;

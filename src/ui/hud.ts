@@ -2393,10 +2393,11 @@ export class HudView {
     }
     if (!this.citizenPulseBody) return;
     const mr = chosen?.mayorReport;
-    const key = `${citizenFeedKey(posts)}|${mr?.approval ?? 0}:${mr?.termStatus ?? ''}`;
+    const activePet = state.activeDilemma?.kind === 'neighborhood_petition' ? state.activeDilemma : null;
+    const key = `${citizenFeedKey(posts)}|${mr?.approval ?? 0}:${mr?.termStatus ?? ''}|${activePet?.id ?? ''}`;
     if (key === this.lastCitizenPulseKey) return;
     this.lastCitizenPulseKey = key;
-    this.citizenPulseBody.innerHTML = renderCitizenFeedHtml(posts, mr);
+    this.citizenPulseBody.innerHTML = renderCitizenFeedHtml(posts, mr, activePet);
   }
 
   public updateInspector(tile: Tile | null, state: WorldState, routeQueryActive = false): void {

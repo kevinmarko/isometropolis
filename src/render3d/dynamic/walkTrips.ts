@@ -217,7 +217,8 @@ export function buildWalkDir(tiles: Tile[][], path: readonly Coord[], signalMask
       if (axisAligned && armCount >= 3) {
         const L = sw.lat;
         const k = roadWidthSpec(t?.roadStyle ?? 'cobble', t?.level).kRoad;
-        const signal = signalMask[c.y * MAP_SIZE + c.x] === 1;
+        const sigCode = signalMask[c.y * MAP_SIZE + c.x];
+        const signal = sigCode > 0;
         // Entry corner (near side of the box, on the incoming right-hand sidewalk) and exit corner
         const Ax = (-az - ax) * L;
         const Az = (ax - az) * L;

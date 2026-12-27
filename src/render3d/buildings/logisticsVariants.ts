@@ -773,7 +773,7 @@ export function buildParkAndRide(lot: Lot): void {
     detail(f, () => {
       for (let i = 0; i <= perRow; i++) f.flat(s, ru0 + i * bayW - 0.002, rv - 0.06, ru0 + i * bayW + 0.002, rv + 0.06, Y0 + 0.0015, P.white);
       if (k > 0 && hu >= 0.85 && hv >= 0.85) {
-        f.flat(s, ru0 - 0.02, rv - 0.23, ru0 + rowL + 0.02, rv - 0.19, Y0 + 0.002, wc(P.lawn));
+        f.flat(s, ru0 - 0.02, rv - 0.23, ru0 + rowL + 0.02, rv - 0.19, Y0 + 0.002, seasonLawnCol(wc(P.lawn)));
       }
     });
     if (!boarded) {

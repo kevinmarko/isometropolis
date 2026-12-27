@@ -382,7 +382,31 @@ function inFootprint(fp: SkybridgeFootprint | null, x: number, y: number): boole
   return fp !== null && x >= fp.x0 && x <= fp.x1 && y >= fp.y0 && y <= fp.y1;
 }
 
-/** Drops every skybridge that starts or ends at (x, y). Called when a building is demolished. */
+/** True when (x, y) is an endpoint footprint tile or an under-span tile of an active skybridge. */
+export function hasSkybridgeAt(ctx: WorldContext, x: number, y: number): boolean {
+  const reg = registryFor(ctx);
+  if (reg.owners.size === 0) return false;
+  for (const oi of linkOwners(ctx, reg)) {
+    const o = tileAtIdx(ctx, oi);
+    const to = o?.skybridgeTo;
+    if (!o || !to) continue;
+    const ox = oi % MAP_SIZE;
+    const oy = (oi / MAP_SIZE) | 0;
+    if ((ox === x && oy === y) || (to.x === x && to.y === y)) return true;
+    if (inFootprint(skybridgeFootprintAt(ctx.tiles, ox, oy), x, y) || inFootprint(skybridgeFootprintAt(ctx.tiles, to.x, to.y), x, y)) {
+      return true;
+    }
+    const g = resolveSkybridgeGeometry(ctx.tiles, { x: ox, y: oy }, to);
+    if (g.ok) {
+      const gx = g.axis === 'EW' ? x : y;
+      const gl = g.axis === 'EW' ? y : x;
+      if (gl === g.line && gx >= g.from && gx <= g.to) return true;
+    }
+  }
+  return false;
+}
+
+/** Drops every skybridge that starts, ends, or spans across (x, y). Returns gold refunded when `opts.salvageRefund` is set. */
 export function removeSkybridgesAt(ctx: WorldContext, x: number, y: number, opts?: { salvageRefund?: boolean }): number {
   const reg = registryFor(ctx);
   if (reg.owners.size === 0) return 0;

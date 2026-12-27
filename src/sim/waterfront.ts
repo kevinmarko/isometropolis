@@ -21,6 +21,7 @@
 import { MAP_SIZE } from '../types.ts';
 import type { Civilization, Coord, StructureType, Tile, WorldContext } from '../types.ts';
 import { getMultiTileSize, isMultiTilePrimary } from './constants.ts';
+import { isFishShoal } from './fishing.ts';
 import { isNavigableWater } from './maritime.ts';
 import { applySculptBrush, clampBrushRadius, clampBrushStrength } from './terraformBrushes.ts';
 
@@ -94,7 +95,8 @@ const PIER_WATER_REASON = 'Build piers so at least one end reaches out over the 
 const PIER_LINK_REASON = 'Link the pier to a boardwalk or road on the shore';
 const BERTH_WATER_REASON = 'Moor berths so at least one end is over the water';
 const BERTH_SHORE_REASON = 'Berths need to touch the shore, a boardwalk or a yacht club';
-export const CHANNEL_REASON = 'This would block the shipping channel to a port or marina berth';
+export const PIER_FISH_SHOAL_REASON = 'Cannot build a pier over a fish shoal — keep coastal fishing grounds clear';
+const CHANNEL_REASON = 'This would block the shipping channel to a port or marina berth';
 
 /** Pieces that need power to run (the arcade lights and the clubhouse); boardwalks and berths do not. */
 const NEEDS_POWER: ReadonlySet<StructureType> = new Set<StructureType>(['arcade_pier', 'yacht_club']);
@@ -341,6 +343,7 @@ export function waterfrontPlacementVeto(
     const foot = footprintTiles(tiles, x, y, w, h);
     const ring = ringTiles(tiles, x, y, w, h);
     if (!foot.some(isOverWater)) return st === 'arcade_pier' ? PIER_WATER_REASON : BERTH_WATER_REASON;
+    if (foot.some(isFishShoal)) return PIER_FISH_SHOAL_REASON;
     if (st === 'arcade_pier') {
       if (!ring.some((t) => ROAD_LINK.has(t.structure))) return PIER_LINK_REASON;
     } else if (!foot.some(isDryLand) && !ring.some((t) => isDryLand(t) || t.structure === 'shore_boardwalk' || t.structure === 'yacht_club')) {
@@ -372,7 +375,7 @@ export interface PaintBeachResult {
 
 /** Tiles beyond the brush's own protection (roads, buildings, bridges, lava) the Paint Beach tool must not change. */
 function protectFromBeach(t: Tile): boolean {
-  return t.terrain === 'deep_water' || t.structure === 'wonder';
+  return t.terrain === 'deep_water' || t.structure === 'wonder' || isFishShoal(t);
 }
 
 /** Is there land (elevation 1+) right beside `(x, y)`? The shallows the brush fills are the ones that touch land. */

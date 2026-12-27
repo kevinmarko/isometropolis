@@ -430,14 +430,14 @@ function rawClimateWaterPalette(
     return {
       ...base,
       shallow: [
-        Math.max(base.shallow[0], 0.32),
-        Math.max(base.shallow[1], 0.95),
-        Math.max(base.shallow[2], 0.88),
+        Math.max(base.shallow[0], 0.36),
+        Math.max(base.shallow[1], 0.97),
+        Math.max(base.shallow[2], 0.91),
       ],
       lagoon: [
         base.lagoon[0],
-        Math.max(base.lagoon[1], 0.90),
-        Math.max(base.lagoon[2], 0.86),
+        Math.max(base.lagoon[1], 0.93),
+        Math.max(base.lagoon[2], 0.88),
       ],
       reefStrength: Math.max(base.reefStrength, 1.0),
     };
