@@ -74,7 +74,7 @@ import { landfillNuisanceScale, wasteCollectionRadius } from './utilities/waste.
 import { runMultiModalTrafficSolver, stampRoadWithin4 } from './trafficSolver.ts';
 import { evaluateAerialTransitNetwork, stampAerialTransitGrids } from './aerialTransit.ts';
 import { paintBikeShareDock } from './microMobility.ts';
-import { getDistrictStreetReliefMult } from './transitEconomics.ts';
+import { getDistrictStreetReliefMult, getHigherCongestionTier } from './transitEconomics.ts';
 import { isDistrictRenewalActive } from './neighborhoods.ts';
 // [feat-district-identity]
 import { districtIdentityLandValue, isIdentitySpec } from './districtIdentity.ts';
@@ -82,6 +82,7 @@ import { emergentTraitEffects } from './emergentTraits.ts';
 // [/feat-district-identity]
 import { isVacant } from './vacancy.ts';
 import { isNightlifeVenue } from './nightlife.ts';
+import { activeReliefSitesForCiv, RELIEF_CONFIG } from './disasterRecovery.ts';
 import {
   isFerryTerminalBlockaded,
   prepareEventSurgesForCitySystems,
@@ -1106,7 +1107,13 @@ function emitStructureStamps(
     }
     if (sDef.pollDelta !== 0) {
       const bikePollScale = hasBike && sDef.pollDelta > 0 ? 0.65 : 1;
-      stampField(x, y, rStyle === 'highway' ? 1 : 2, pollGrid, sDef.pollDelta * bikePollScale * cleanAirMult);
+      stampField(
+        x,
+        y,
+        rStyle === 'highway' ? 1 : 2,
+        pollGrid,
+        sDef.pollDelta * bikePollScale * cleanAirMult
+      );
     }
     if (sDef.lvBonus !== 0) {
       stampField(x, y, rStyle === 'cobble' || rStyle === 'highway' ? 1 : 2, lvBonusGrid, sDef.lvBonus);
@@ -2213,10 +2220,21 @@ export function* evaluateCitySystemsSteps(
 
       const owner = oid !== null ? civById.get(oid) : undefined;
       const district = t.districtId != null ? districtById.get(t.districtId) : undefined;
+      const rStyleForCleanAir =
+        st === 'road' || st === 'bridge' ? getEffectiveRoadStyle(t) : null;
+      const pedRoadPollMult =
+        district?.policies.pedestrianCore &&
+        rStyleForCleanAir !== null &&
+        rStyleForCleanAir !== 'highway' &&
+        rStyleForCleanAir !== 'highway_elevated'
+          ? 0.65
+          : 1.0;
       const cleanAirMult =
         (owner?.ordinances?.clean_air ? 0.58 : 1.0) *
         (owner?.ordinances?.green_roof_mandate ? 0.9 : 1.0) *
-        (district?.policies.ecoDistrict ? 0.55 : 1.0);
+        (district?.policies.ecoDistrict ? 0.55 : 1.0) *
+        (district?.policies.cleanAirZone ? 0.5 : 1.0) *
+        pedRoadPollMult;
 
       if (
         st === 'town_hall' ||
@@ -2940,12 +2958,29 @@ export function* evaluateCitySystemsSteps(
   }
   // Service capacity: station loads, tile strengths and health coverage (serviceCapacity.ts). Then the school-family
   // education fields deferred from Pass 1, each scaled by its station's capacity ratio (1 while it keeps up).
-  computeServiceCapacity(
-    ctx,
-    buildServiceStations(civById, fireStationsByCiv, policeStationsByCiv, hospitalsByCiv, eduStations),
-    housingByCiv,
-    ownerGrid
+  const serviceStations = buildServiceStations(
+    civById,
+    fireStationsByCiv,
+    policeStationsByCiv,
+    hospitalsByCiv,
+    eduStations
   );
+  // Active Field Hospital emergency deployments contribute real health coverage & triage capacity.
+  for (const civ of ctx.civs) {
+    if (!civ.isAlive) continue;
+    for (const rel of activeReliefSitesForCiv(ctx, civ.id, 'field_hospital')) {
+      const rt = tiles[rel.y]?.[rel.x];
+      if (!rt) continue;
+      serviceStations.push({
+        tile: rt,
+        civId: civ.id,
+        kind: 'health',
+        radius: RELIEF_CONFIG.field_hospital.radius,
+        capacity: RELIEF_CONFIG.field_hospital.healthCapacity,
+      });
+    }
+  }
+  computeServiceCapacity(ctx, serviceStations, housingByCiv, ownerGrid);
   for (const e of eduStations) {
     const ratio = getStationLoad(ctx, e.t.x, e.t.y)?.ratio ?? 1;
     stampField(e.cx, e.cy, e.radius, eduGrid, e.peak * ratio);
@@ -3209,6 +3244,15 @@ export function* evaluateCitySystemsSteps(
         (district?.policies.ecoDistrict ? 6 : 0) +
         (district?.policies.highRiseBan ? 10 : 0) +
         (district?.policies.taxRelief ? 8 : 0) +
+        (district?.policies.cleanAirZone ? 8 : 0) +
+        (district?.policies.historicHeightCap ? 14 : 0) +
+        (district?.policies.pedestrianCore &&
+        (getStructureZoneCategory(st) === 'commercial' ||
+          getStructureZoneCategory(st) === 'residential' ||
+          t.zone === 'commercial' ||
+          t.zone === 'residential')
+          ? 8
+          : 0) +
         (district?.specialization === 'agri_food' ? 5 : 0) +
         (district !== undefined && isIdentitySpec(district.specialization) ? districtIdentityLandValue(district, t, tiles, owner ? owner.era : 1) : 0) + // [feat-district-identity]
         emergentLv +
@@ -3402,7 +3446,18 @@ export function* evaluateCitySystemsSteps(
     const transitRelief = 1 - Math.min(0.5, (t.transitCoverage ?? 0) * 0.005);
     const subwayOverheadMult = connectedTunnel[idx] ? 0.8 : 1.0;
     const distTransitMult = district?.policies.freeTransitPass ? 0.75 : 1.0;
-    const distCongestionMult = getDistrictStreetReliefMult(district?.congestionTier, rushHour.id);
+    const pedCoreRoadMult =
+      district?.policies.pedestrianCore &&
+      t.structure === 'road' &&
+      rStyle !== 'highway' &&
+      rStyle !== 'highway_elevated' &&
+      (t.level ?? 1) < 3
+        ? 0.25
+        : 1.0;
+    const effCordonTier = district?.policies.cleanAirZone
+      ? getHigherCongestionTier(district.congestionTier ?? 'off', 'standard')
+      : district?.congestionTier;
+    const distCongestionMult = getDistrictStreetReliefMult(effCordonTier, rushHour.id);
     // A road that joins no network carries no traffic.
     const connMult = t.roadConnected ? 1.0 : 0;
     // Stamp load: building access, delivery and corridor traffic the solver does not model (original formula).
@@ -3415,6 +3470,7 @@ export function* evaluateCitySystemsSteps(
           transitRelief *
           subwayOverheadMult *
           distTransitMult *
+          pedCoreRoadMult *
           distCongestionMult *
           connMult) /
           tierCap) *

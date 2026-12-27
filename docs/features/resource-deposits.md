@@ -462,5 +462,12 @@ found in late-game cities).
   `fishing_wharf` / `cannery` parity, and `HERD_UNIT_LIMIT` (600) thriving under 400 non-wildlife units.
 - `huntingLodge.test.ts`, `huntingHerd.test.ts`, `hunterUnit.test.ts`, `fishing.test.ts` all updated/verified green.
 
+## Phase 5: Coal & Oil in Real Freight / B2B & Automatic Dry-Seam Imports
+- `coal_mine` and `oil_derrick` seed Stage 1 freight reachability only while their deposit still holds tons (`resourceAmount > 0`).
+- `power_plant` (`coal_fuel`) and `gas_plant` (`refined_fuel`, `crude_oil`) route over real `FreightComponents` in `businessEcosystem.ts` without changing legacy `b2bProcessorCount` or breaking free power plants (`civ.coal === 0` never browns out); freight-linked plants receive additive `+6%` (coal) / `+8%` (gas) MW efficiency bonuses.
+- Freight truck dispatch (`civAi.ts`) dispatches `steel_auto` trucks directly to `power_plant` and `gas_plant`.
+- When local coal seams or oil fields run dry and a freight gateway (port or border rail/highway) exists with treasury above the 150-gold cushion, dry-seam automatic fuel imports keep linked plants and heavy industry fueled (`autoImportFuel`, idempotently billed once per tick via `fuelAutoImportBilledTick`, toggleable in City Hall → Supply Chain).
+- The Deposits Ledger (`resourceLedger.ts`, `resourceLedgerView.ts`) reports freight-connected vs. disconnected mines/derricks, B2B linked consumers, active export contracts, and dry-seam auto-import tons/costs.
+
 ## Open items
-- Coal and oil are not in the supply-chain or business-ecosystem commodity layers, and no structure has a coal or oil cost.
+- Legacy `coalSale` / `oilSale` flat stockpile exports and zero-coal power plant immunity remain intact by design for backward compatibility.

@@ -200,6 +200,10 @@ export const DISTRICT_POLICY_ORDER: readonly DistrictPolicyKey[] = [
   'historicPreservation',
   'inclusionaryZoning',
   'rentStabilization',
+  'pedestrianCore',
+  'historicHeightCap',
+  'cleanAirZone',
+  'nightlifeZone',
 ];
 
 export const DISTRICT_POLICY_DEFS: Record<DistrictPolicyKey, DistrictPolicyDef> = {
@@ -248,6 +252,34 @@ export const DISTRICT_POLICY_DEFS: Record<DistrictPolicyKey, DistrictPolicyDef> 
     summary:
       'Caps gentrification displacement (-26 Housing Pressure, +22 Affordability) in exchange for -6% local tax yield.',
   },
+  pedestrianCore: {
+    id: 'pedestrianCore',
+    label: 'Pedestrian-Only Core',
+    shortLabel: 'Pedestrian Core',
+    summary:
+      'Closes local streets to through-cars, cutting street noise & smog (-35%) while boosting foot-traffic retail (+12% desirability, +8 LV). Highways remain open.',
+  },
+  historicHeightCap: {
+    id: 'historicHeightCap',
+    label: 'Historic Low-Rise Cap (Tier I)',
+    shortLabel: 'Tier I Height Cap',
+    summary:
+      'Caps district buildings at Tier I low-rise heights, blocks teardown redevelopment, and adds +14 Land Value & +12% Heritage appeal.',
+  },
+  cleanAirZone: {
+    id: 'cleanAirZone',
+    label: 'Clean-Air & Congestion Zone',
+    shortLabel: 'Clean-Air Zone',
+    summary:
+      'Enforces low-emission congestion tolling, cuts district smog by 50% (+8 LV), and trims heavy-industry output (-10%) inside the zone.',
+  },
+  nightlifeZone: {
+    id: 'nightlifeZone',
+    label: 'Nightlife & Entertainment District',
+    shortLabel: 'Nightlife Zone',
+    summary:
+      'Boosts nightlife venue income by +25%, but expands late-night noise radius around clubs & casinos to 5 tiles.',
+  },
 };
 
 export function createDefaultDistrictPolicies(): DistrictPolicies {
@@ -259,6 +291,10 @@ export function createDefaultDistrictPolicies(): DistrictPolicies {
     historicPreservation: false,
     inclusionaryZoning: false,
     rentStabilization: false,
+    pedestrianCore: false,
+    historicHeightCap: false,
+    cleanAirZone: false,
+    nightlifeZone: false,
   };
 }
 

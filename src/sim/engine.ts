@@ -1,4 +1,10 @@
 import {
+  activeReliefSitesForCiv,
+  deployTemporaryRelief as deployReliefOnCtx,
+  stageDisasterRebuildIntoDraftPlan,
+  standDownTemporaryRelief as standDownReliefOnCtx,
+} from './disasterRecovery.ts';
+import {
   computeDragTilesInWorld,
   getToolZoneCategoryInWorld,
   canZoneTileInWorld,
@@ -430,7 +436,7 @@ import { type BudgetProjection, computeBudgetProjection } from './budgetSystem.t
 import { issueMegaprojectBond } from './finance.ts';
 import type { MandatePerkId, MegaprojectBondProjectId, ResourceTradePolicy, ServiceFundingId } from '../types.ts';
 // [/feat-budget-emergency]
-import { HOLIDAY_MIN_GAP_TICKS, resetEventsRuntime, stepEventsRealtime, triggerCityCelebration } from './events.ts';
+import { HOLIDAY_MIN_GAP_TICKS, resetEventsRuntime, sanitizeSavedParades, stepEventsRealtime, triggerCityCelebration } from './events.ts';
 import { aiAcceptsPeaceOffer, endAiWarsOnPlayer } from './aiRivalry.ts';
 import { CRISIS_KINDS, createDefaultCrisisSettings, isCrisisEnabled, normalizeCrisisSettings } from './crisisSettings.ts';
 import {
@@ -779,6 +785,8 @@ export class WorldState implements WorldContext {
   public effects: VisualEffect[] = [];
   public incidents: CityIncident[] = [];
   public events: CityEvent[] = [];
+  public disasterLosses: import('../types.ts').DisasterLossRecord[] = [];
+  public reliefDeployments: import('../types.ts').TemporaryReliefDeployment[] = [];
   public miracleHighlights: MiracleHighlight[] = [];
   public chronicle: ChronicleEntry[] = [];
   public tradeRoutes: TradeRoute[] = [];
@@ -1859,6 +1867,19 @@ export class WorldState implements WorldContext {
     return true;
   }
 
+  public setAutoImportFuel(enabled: boolean, civId = this.chosenCivId): boolean {
+    const civ = this.getCiv(civId);
+    if (!civ) return false;
+    civ.autoImportFuel = enabled;
+    this.addChronicle(
+      `⚓ ${civ.name} ${enabled ? 'enabled' : 'paused'} automatic dry-seam fuel imports.`,
+      'info',
+      civ.capital ?? undefined
+    );
+    evaluateCitySystems(this, { reuseBorders: true, reuseSupplyChain: true });
+    return true;
+  }
+
   /** The supply panel's port import switch. Re-evaluates the city, so the panel's advice is true at once. */
   public setPortImport(channel: PortImportChannel, enabled: boolean, civId = this.chosenCivId): boolean {
     const civ = this.getCiv(civId);
@@ -1866,6 +1887,50 @@ export class WorldState implements WorldContext {
     setPortImportEnabled(civ, channel, enabled);
     evaluateCitySystems(this, { reuseBorders: true, reuseSupplyChain: true });
     return true;
+  }
+
+  public setAutoBalanceTransitSeasonal(enabled: boolean, civId = this.chosenCivId): boolean {
+    const civ = this.getCiv(civId);
+    if (!civ) return false;
+    civ.autoBalanceTransitSeasonal = enabled;
+    if (enabled) {
+      civ.lastSeasonalAutoBalanceSeason = undefined;
+    }
+    this.addChronicle(
+      `⚖️ ${civ.name} ${enabled ? 'enabled' : 'disabled'} automatic seasonal transit rebalancing.`,
+      'info',
+      civ.capital ?? undefined
+    );
+    evaluateCitySystems(this, { reuseBorders: true, reuseSupplyChain: true });
+    return true;
+  }
+
+  public stageDisasterRebuild(civId = this.chosenCivId) {
+    return stageDisasterRebuildIntoDraftPlan(this, civId);
+  }
+
+  public deployTemporaryRelief(
+    kind: import('../types.ts').TemporaryReliefKind,
+    coord?: Coord,
+    civId = this.chosenCivId
+  ) {
+    const res = deployReliefOnCtx(this, kind, coord, civId);
+    if (res.ok) {
+      evaluateCitySystems(this, { reuseBorders: true, reuseSupplyChain: true });
+    }
+    return res;
+  }
+
+  public standDownTemporaryRelief(deploymentId: number): boolean {
+    const ok = standDownReliefOnCtx(this, deploymentId);
+    if (ok) {
+      evaluateCitySystems(this, { reuseBorders: true, reuseSupplyChain: true });
+    }
+    return ok;
+  }
+
+  public getActiveReliefSites(civId = this.chosenCivId) {
+    return activeReliefSitesForCiv(this, civId);
   }
 
   public toggleRivalSanction(
@@ -6554,10 +6619,10 @@ export class WorldState implements WorldContext {
     this.undoStack = [];
     this.redoStack = [];
     this.lotPreview = null;
-    // Fires, crimes, parades and the schedules behind them are transient: they never carry onto another map.
+    // Fires, crimes, and non-parade transient events never carry onto another map; active parades persist via `savedParades`.
     // (Venue events are rebuilt from the saved tourism schedule on the next tick.)
     this.incidents = [];
-    this.events = [];
+    this.events = sanitizeSavedParades(snap.savedParades, MAP_SIZE);
     this.pendingWarNews = undefined;
     resetIncidentRuntime(this);
     resetEventsRuntime(this);

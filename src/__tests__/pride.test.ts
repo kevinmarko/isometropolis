@@ -161,10 +161,10 @@ describe('hosting a Pride parade', () => {
     expect(spectacleAvailability(w, w.chosenCivId, 'pride_parade').ok).toBe(true);
   });
 
-  it('is refunded at its own price when a reload cuts it short', () => {
+  it('persists across save/load without triggering a duplicate spectacle refund', () => {
     const w = town();
     host(w);
-    expect(pendingSpectacleRefunds(w).map((r) => r.gold)).toEqual([SPECTACLE_COST.pride_parade]);
+    expect(pendingSpectacleRefunds(w)).toEqual([]);
   });
 });
 

@@ -19,6 +19,7 @@ import {
 } from './constants.ts';
 import { cemeteryKeepReason } from './deathcare.ts';
 import { isNavigableWater } from './maritime.ts';
+import { getSeasonalTourismWave } from './seasons.ts';
 import { getTransitCapacityLevelMult } from './transitEconomics.ts';
 
 /** World-space Y height per terrain elevation level (mirrors render3d/coords3d.ts ELEV_UNIT). */
@@ -558,6 +559,11 @@ const AERIAL_DESTINATION_SCORES: Readonly<Record<string, { score: number; label:
   zoo: { score: 13, label: 'Zoo' },
   marina: { score: 12, label: 'Marina' },
   park: { score: 6, label: 'Scenic Park' },
+  ski_resort: { score: 18, label: 'Ski Resort' },
+  thermal_spa: { score: 12, label: 'Thermal Spa' },
+  reserve_lodge: { score: 12, label: 'Nature Reserve Lodge' },
+  beach_resort: { score: 10, label: 'Beach Resort' },
+  arcade_pier: { score: 8, label: 'Arcade Pier' },
 };
 
 /** The lines with a terminal on `coord`, in the order they were built. */
@@ -783,6 +789,26 @@ export function evaluateAerialTransitNetwork(
         break;
       }
     }
+    const wave = getSeasonalTourismWave(ctx.season);
+    const destNames = dest.names;
+    const hasAlpineAnchor =
+      Math.max(tA.elevation, tB.elevation) >= 3 ||
+      destNames.some((n) => n === 'Ski Resort' || n === 'Thermal Spa' || n === 'Alpine Summit');
+    const hasNatureAnchor = destNames.some(
+      (n) => n === 'Nature Reserve Lodge' || n === 'Botanical Dome' || n === 'Observation Tower'
+    );
+    const hasBeachAnchor = destNames.some((n) => n === 'Beach Resort' || n === 'Arcade Pier' || n === 'Marina');
+    const seasonalDemandMult = Number(
+      (hasAlpineAnchor
+        ? wave.skiAlpineMult
+        : hasNatureAnchor
+          ? wave.natureReserveMult
+          : hasBeachAnchor
+            ? wave.beachBoardwalkMult
+            : wave.gondolaScenicMult
+      ).toFixed(2)
+    );
+    line.seasonalDemandMult = seasonalDemandMult;
     const kindBonus = line.kind === 'cable_car' ? 1.35 : line.kind === 'funicular' ? 1.25 : 1.0;
     const capMult = getTransitCapacityLevelMult(capLevel);
     const fareElasticity = spec.fareTourismMult[fareTier];
@@ -791,14 +817,13 @@ export function evaluateAerialTransitNetwork(
     const cabinsFactor = Math.min(2.2, 0.75 + (line.cabins * spec.capPerCabin * capMult) / 220);
     const scenicTourists = Math.max(
       1,
-      Math.round(baseScenic * destBoost * fareElasticity * kindBonus * cabinsFactor)
+      Math.round(baseScenic * destBoost * fareElasticity * kindBonus * cabinsFactor * seasonalDemandMult)
     );
     const goldPerTourist = 0.18;
     const gold = Number((scenicTourists * goldPerTourist + (dest.score >= 20 ? 1.2 : 0)).toFixed(2));
     line.dailyTourists = scenicTourists;
-    if (line.riders === undefined || line.riders === 0) {
-      line.riders = Math.round(scenicTourists * 1.35);
-    }
+    // Update riders from scenic demand (preserve any higher commuter-assigned ridership scaled conservatively only when unset)
+    line.riders = Math.round(scenicTourists * 1.35);
     const pairs = Math.max(1, Math.floor(line.cabins / 2));
     line.headwayMin = Number(Math.max(2, (span * spec.minutesPerTile * 2) / pairs).toFixed(1));
     const capacity = Math.max(1, Math.round(line.cabins * spec.capPerCabin * capMult));

@@ -40,6 +40,7 @@ import { tickSpectacleAfterglows } from '../spectacles.ts';
 import { stepEventsTick, triggerCityCelebration } from '../events.ts';
 import { stepHappinessTick } from '../happiness.ts';
 import { stepFishAndGameTick } from '../foodSources.ts';
+import { stepTemporaryReliefTick } from '../disasterRecovery.ts';
 import { stepHydroReservoirsTick } from '../hydro.ts';
 import { recordHistoryMarker, recordHistorySample } from '../history.ts';
 import { stepCityArcsTick } from '../arcs/index.ts';
@@ -135,6 +136,7 @@ export function* runWorldTickSteps(
   stepBudgetTick(world);
   // [/feat-budget-emergency]
   stepEventsTick(world);
+  stepTemporaryReliefTick(world);
   // [feat-war-economy] before happiness, so this tick's mood sees this tick's weariness
   stepWarEconomyTick(world);
   stepHappinessTick(world);

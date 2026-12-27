@@ -416,7 +416,7 @@ describe('1. Fixed multi-tile scaling (lotAreaRatio) & tpAttendanceMult isolatio
     const dist = addDistrict(world, civ.id, 1, 'tourism_leisure');
 
     const expectedLeisureGold: ReadonlyArray<[StructureType, number]> = [
-      ['beach_resort', Number(((1.5 + 1.8) * 1.1).toFixed(2))], // 3.63 (buggy 3x3 raw area gave 10.76)
+      ['beach_resort', Number(((1.5 * 1.05 + 1.8) * 1.1).toFixed(2))], // 3.71 (Spring beach wave ×1.05; 1x lotAreaRatio)
       ['zoo', Number(((2.0 + 1.8) * 1.1).toFixed(2))], // 4.18 (buggy 4x4 raw area gave 17.55)
       ['theme_park_gate', Number((1.8 * 1.1).toFixed(2))], // 1.98 (buggy 3x3 gave 9.11)
       ['roller_coaster', Number((1.8 * 1.1).toFixed(2))], // 1.98 (buggy 4x4 gave 15.35)

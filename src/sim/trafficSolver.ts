@@ -37,7 +37,7 @@ import {
 } from './pedestrianNet.ts';
 import { isTransitPriority, roadSpec } from './roadSpec.ts';
 import { computeBikeShareCoverage, isTileInBikeShareCov } from './microMobility.ts';
-import { getNightModifiers } from './seasons.ts';
+import { getNightModifiers, getSeasonalTourismWave } from './seasons.ts';
 import { isNightlifeVenue, nightlifeTripWeight } from './nightlife.ts';
 import {
   LONG_TRIP_TILES,
@@ -190,12 +190,26 @@ function tilePricingImpedance(t: Tile, fromDistrictId: number | null): number {
     feePenalty += (t.tollFee ?? 2) * surgeMult * 2.2;
   }
   if (t.districtId != null) {
-    let tier = activeDistrictById.get(t.districtId)?.congestionTier;
+    const dist = activeDistrictById.get(t.districtId);
+    let tier = dist?.congestionTier;
+    if (dist?.policies.cleanAirZone) {
+      tier = getHigherCongestionTier(tier ?? 'off', 'standard');
+    }
     if (t.ownerCivId !== null && activeCongestionOrdByCiv.get(t.ownerCivId)) {
       tier = getHigherCongestionTier(tier ?? 'off', 'standard');
     }
     if (tier && tier !== 'off') {
       feePenalty += getDistrictRoadImpedancePenalty(tier, activeSolverRushPhase, fromDistrictId !== t.districtId);
+    }
+    if (
+      dist?.policies.pedestrianCore &&
+      t.structure === 'road' &&
+      getEffectiveRoadStyle(t) !== 'highway' &&
+      getEffectiveRoadStyle(t) !== 'highway_elevated' &&
+      (t.level ?? 1) < 3
+    ) {
+      // High car impedance pushes through-traffic around pedestrian cores without breaking local roadConnected anchors.
+      feePenalty += 220;
     }
   } else if (t.ownerCivId !== null && activeCongestionOrdByCiv.get(t.ownerCivId)) {
     feePenalty += activeOrdStandardPenalty;
@@ -1857,6 +1871,8 @@ function touristOriginWeight(st: StructureType, level: number): number {
       return 26 + level * 4;
     case 'beach_resort':
       return 20 + level * 3;
+    case 'ski_resort':
+      return 22 + level * 3;
     case 'ferry_terminal':
       return 20;
     case 'airdock':
@@ -1868,7 +1884,10 @@ function touristOriginWeight(st: StructureType, level: number): number {
   }
 }
 
-function touristAttractionWeight(st: StructureType, level: number): number {
+function touristAttractionWeight(st: StructureType, level: number, seasonWave?: ReturnType<typeof getSeasonalTourismWave>): number {
+  const beachMult = seasonWave?.beachBoardwalkMult ?? 1;
+  const alpineMult = seasonWave?.skiAlpineMult ?? 1;
+  const natureMult = seasonWave?.natureReserveMult ?? 1;
   switch (st) {
     case 'theme_park_gate':
     case 'roller_coaster':
@@ -1877,9 +1896,21 @@ function touristAttractionWeight(st: StructureType, level: number): number {
     case 'arena':
     case 'opera_house':
       return 24 + level * 4;
+    case 'ski_resort':
+      return Math.round((24 + level * 4) * alpineMult);
+    case 'thermal_spa':
+      return Math.round((16 + level * 3) * alpineMult);
+    case 'arcade_pier':
+    case 'yacht_club':
+      return Math.round((18 + level * 2) * beachMult);
+    case 'shore_boardwalk':
+      return Math.round(12 * beachMult);
+    case 'reserve_lodge':
+      return Math.round((18 + level * 2) * natureMult);
+    case 'beach_resort':
+      return Math.round((18 + level * 3) * beachMult);
     case 'ferris_wheel':
     case 'zoo':
-    case 'beach_resort':
     case 'museum':
     case 'art_museum':
     case 'natural_history_museum':
@@ -1909,6 +1940,7 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
 
   const rushWindow = getRushHourWindow(state.dayTime);
   const nightMods = getNightModifiers(state.dayTime);
+  const seasonWave = getSeasonalTourismWave(state.season);
   activeSolverRushPhase = rushWindow.id;
 
   activeDistrictById.clear();
@@ -2201,7 +2233,7 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
 
     // Sightseeing, theme park, cultural landmarks & tourism gateway/lodging origins
     if (isMultiTilePrimary(t) && t.buildProgress >= 100) {
-      const attrW = touristAttractionWeight(t.structure, Math.max(1, t.level));
+      const attrW = touristAttractionWeight(t.structure, Math.max(1, t.level), seasonWave);
       if (attrW > 0) {
         const sz = getMultiTileSize(t);
         const area = Math.max(1, sz.w * sz.h);
@@ -2243,7 +2275,7 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
       }
     }
 
-    // Stationary industrial / power / aviation / transit acoustic emissions
+    // Stationary industrial / power / aviation / transit / nightlife acoustic emissions
     const idx = t.y * MAP_SIZE + t.x;
     if (t.structure === 'factory' || t.structure === 'power_plant' || t.structure === 'spaceport') {
       NOISE_BUF[idx] = Math.max(NOISE_BUF[idx], t.structure === 'spaceport' ? 88 : 68);
@@ -2253,6 +2285,29 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
       NOISE_BUF[idx] = Math.max(NOISE_BUF[idx], 64);
     } else if (t.structure === 'rail_track' || t.elevatedDeck?.kind === 'el_rail') {
       NOISE_BUF[idx] = Math.max(NOISE_BUF[idx], t.tunnelTube ? 14 : 46);
+    }
+    const isBarOrTavern =
+      t.structure === 'tavern' || t.structure === 'cocktail_bar' || t.structure === 'taproom';
+    if (t.powered && t.buildProgress >= 80 && (isNightlifeVenue(t.structure) || isBarOrTavern)) {
+      const dist = t.districtId != null ? activeDistrictById.get(t.districtId) : undefined;
+      const inNightlifeZone = Boolean(dist?.policies.nightlifeZone);
+      if (inNightlifeZone || isNightlifeVenue(t.structure)) {
+        const radius = inNightlifeZone ? 5 : 3;
+        const basePeak = (inNightlifeZone ? 38 : 24) * (0.7 + 0.5 * nightMods.nightFactor);
+        const minY = Math.max(0, t.y - radius);
+        const maxY = Math.min(MAP_SIZE - 1, t.y + radius);
+        const minX = Math.max(0, t.x - radius);
+        const maxX = Math.min(MAP_SIZE - 1, t.x + radius);
+        for (let ny = minY; ny <= maxY; ny++) {
+          for (let nx = minX; nx <= maxX; nx++) {
+            const d = Math.hypot(nx - t.x, ny - t.y);
+            if (d > radius) continue;
+            const nVal = basePeak * (1 - d / (radius + 1));
+            const nIdx = ny * MAP_SIZE + nx;
+            if (nVal > NOISE_BUF[nIdx]) NOISE_BUF[nIdx] = nVal;
+          }
+        }
+      }
     }
   };
 
@@ -2429,6 +2484,7 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
       isNight: nightMods.isNight,
       tourismVisitors: civ.tourism?.visitorsTotal ?? 0,
       civ,
+      season: state.season,
       activeGarages: civActiveGarages,
     };
     const applyEcon = (line: TransitLine, econ: TransitLineEconomicsResult): void => {
@@ -2837,19 +2893,24 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
 
           const origAnchorDistId = tiles[oa.y][oa.x].districtId;
           const dstAnchorDistId = tiles[da.y][da.x].districtId;
+          const origAnchorDist = origAnchorDistId != null ? activeDistrictById.get(origAnchorDistId) : undefined;
+          const dstAnchorDist = dstAnchorDistId != null ? activeDistrictById.get(dstAnchorDistId) : undefined;
           let pairCordonTier = getHigherCongestionTier(orig.cordonTier, dst.cordonTier);
-          if (origAnchorDistId != null) {
-            pairCordonTier = getHigherCongestionTier(
-              pairCordonTier,
-              activeDistrictById.get(origAnchorDistId)?.congestionTier
-            );
+          if (origAnchorDist) {
+            pairCordonTier = getHigherCongestionTier(pairCordonTier, origAnchorDist.congestionTier);
+            if (origAnchorDist.policies.cleanAirZone) {
+              pairCordonTier = getHigherCongestionTier(pairCordonTier, 'standard');
+            }
           }
-          if (dstAnchorDistId != null) {
-            pairCordonTier = getHigherCongestionTier(
-              pairCordonTier,
-              activeDistrictById.get(dstAnchorDistId)?.congestionTier
-            );
+          if (dstAnchorDist) {
+            pairCordonTier = getHigherCongestionTier(pairCordonTier, dstAnchorDist.congestionTier);
+            if (dstAnchorDist.policies.cleanAirZone) {
+              pairCordonTier = getHigherCongestionTier(pairCordonTier, 'standard');
+            }
           }
+          const touchesPedCore = Boolean(
+            origAnchorDist?.policies.pedestrianCore || dstAnchorDist?.policies.pedestrianCore
+          );
           if (odRes) {
             pairCordonTier = getHigherCongestionTier(pairCordonTier, odRes.highestCordonTier);
           }
@@ -2869,14 +2930,14 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
           const carMin = odRes ? odRes.travelTimeCost * DRIVE_MIN_PER_TILE : distTiles * 1.3 * DRIVE_MIN_PER_TILE;
           if (pr.walkTiles <= MAX_WALK_TILES) {
             tm[M_WALK] = pr.walkTiles * WALK_MIN_PER_TILE;
-            gc[M_WALK] = tm[M_WALK];
+            gc[M_WALK] = Math.max(0.5, tm[M_WALK] - (touchesPedCore ? 1.6 * CORDON_MIN_PER_UTIL : 0));
           }
           const hasBikeShare =
             isTileInBikeShareCov(bikeShareCov, oa.x, oa.y) || isTileInBikeShareCov(bikeShareCov, da.x, da.y);
           if (bikesAvailable && pr.walkTiles <= BIKE_MAX_TILES) {
             const rideMin = BIKE_MIN_PER_TILE * (pr.walkTiles - (1 - BIKE_GREEN_FACTOR) * pr.greenTiles);
             tm[M_BIKE] = rideMin + (hasBikeShare ? BIKE_SHARE_FIXED_MIN : BIKE_FIXED_MIN);
-            gc[M_BIKE] = tm[M_BIKE];
+            gc[M_BIKE] = Math.max(0.5, tm[M_BIKE] - (touchesPedCore ? 1.6 * CORDON_MIN_PER_UTIL : 0));
           }
           const bikeShareLastMileBonus = hasBikeShare ? 1.5 : 0;
           const carMode = odRes?.usedHighway ? M_HIGHWAY : M_CAR;
@@ -2885,7 +2946,13 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
             const pricingMin = odRes ? Math.max(0, odRes.totalCost - odRes.travelTimeCost) * DRIVE_MIN_PER_TILE * PRICING_MIN_PER_COST : 0;
             tm[carMode] = carMin;
             const denseParkMin = Math.min(DENSE_PARK_MAX_MIN, dst.jobs / DENSE_PARK_JOBS_PER_MIN);
-            gc[carMode] = carMin + CAR_PARK_MIN + CAR_SEARCH_MIN + denseParkMin + pricingMin + cordonCarDrag * CORDON_MIN_PER_UTIL;
+            gc[carMode] =
+              carMin +
+              CAR_PARK_MIN +
+              CAR_SEARCH_MIN +
+              denseParkMin +
+              pricingMin +
+              (cordonCarDrag + (touchesPedCore ? 1.4 : 0)) * CORDON_MIN_PER_UTIL;
           }
           const tOpt = pr.transit;
           cv.fill(1);
@@ -3522,10 +3589,14 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
         }
 
         // District or citywide Congestion Pricing Cordon revenue collection
-        const distTier = t.districtId != null ? activeDistrictById.get(t.districtId)?.congestionTier : undefined;
-        const effCordonTier = activeCongestionOrdByCiv.get(civ.id)
-          ? getHigherCongestionTier(distTier ?? 'off', 'standard')
-          : distTier;
+        const distObj = t.districtId != null ? activeDistrictById.get(t.districtId) : undefined;
+        let effCordonTier = distObj?.congestionTier;
+        if (distObj?.policies.cleanAirZone) {
+          effCordonTier = getHigherCongestionTier(effCordonTier ?? 'off', 'standard');
+        }
+        if (activeCongestionOrdByCiv.get(civ.id)) {
+          effCordonTier = getHigherCongestionTier(effCordonTier ?? 'off', 'standard');
+        }
         const cordonCharge = getDistrictCordonCharge(effCordonTier, rushWindow.id);
         if (cordonCharge > 0) {
           const pricedAutoFlow = cVol * 0.75 + hVol * 0.25 + (t.trafficLoad ?? 8) * 0.22;
@@ -3576,11 +3647,20 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
         }
 
         const sunkenScale = t.sunkenHighway ? (t.parkCapStyle ? 0.1 : 0.65) : 1;
+        const pedNoiseScale =
+          distObj?.policies.pedestrianCore &&
+          t.structure === 'road' &&
+          getEffectiveRoadStyle(t) !== 'highway' &&
+          getEffectiveRoadStyle(t) !== 'highway_elevated' &&
+          (t.level ?? 1) < 3
+            ? 0.2
+            : 1;
         const roadNoise =
           ((t.trafficLoad ?? 0) * 0.62 +
             (t.elevatedDeck?.kind === 'highway' ? 22 : 0) +
             (t.tunnelTube ? -22 : 0)) *
-          sunkenScale;
+          sunkenScale *
+          pedNoiseScale;
         NOISE_BUF[idx] = Math.max(NOISE_BUF[idx], roadNoise);
       }
 

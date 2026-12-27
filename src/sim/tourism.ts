@@ -23,7 +23,7 @@ import { computeActiveDealsEffects } from './deals.ts';
 import { getStandingWith, trustToStandingTier } from './diplomacy.ts';
 import { getMayorMandateModifiers } from './mayor.ts';
 import { getActiveSpectacleEffects } from './spectacles.ts';
-import { getNightModifiers, getSeasonalTourismModifiers } from './seasons.ts';
+import { getNightModifiers, getSeasonalTourismModifiers, getSeasonalTourismWave } from './seasons.ts';
 import { advanceVenueEvent, isEventVenue, isTransientKind, paradeRoadLoads, roadSurgeCap, venueSurgeLoads } from './events.ts';
 import {
   NIGHTLIFE_VENUE_DEFS,
@@ -1625,21 +1625,26 @@ export function prepareEventSurgesForCitySystems(
       }
     }
 
-    if (runsEvents) {
-      // Parades close the streets they march along (transient events, so they are rebuilt from ctx.events here).
-      for (const p of paradeRoadLoads(ctx)) {
-        const rt = tiles[p.y]?.[p.x];
-        if (!rt || !isDriveableRoadTile(rt)) continue;
-        if (rt.eventSurgeLoad === undefined) nextSurgedTiles.push(rt);
-        rt.eventSurgeLoad = Math.min(surgeCap, (rt.eventSurgeLoad ?? 0) + p.load);
-      }
-    }
-
     if (shouldAdvance) {
       tourism.lastEventTick = ctx.totalTicks;
     }
     tourism.activeEventSurges = nextVenues;
     tourism.eventTransitRidershipBoost = totalTransitBoost;
+  }
+
+  // Apply parade route surge loads once across all civs (both player and visible rival parades)
+  // so every route tile enters nextSurgedTiles and clears back to 0 when the parade ends.
+  const globalSurgeCap = roadSurgeCap(ctx);
+  const nextSurgedSet = new Set<Tile>(nextSurgedTiles);
+  for (const p of paradeRoadLoads(ctx)) {
+    const rt = tiles[p.y]?.[p.x];
+    if (!rt || !isDriveableRoadTile(rt)) continue;
+    if (!nextSurgedSet.has(rt)) {
+      if (!prevSurged && rt.eventSurgeLoad !== undefined) rt.eventSurgeLoad = undefined;
+      nextSurgedSet.add(rt);
+      nextSurgedTiles.push(rt);
+    }
+    rt.eventSurgeLoad = Math.min(globalSurgeCap, (rt.eventSurgeLoad ?? 0) + p.load);
   }
 
   SURGED_TILES_BY_GRID.set(tiles, nextSurgedTiles);
@@ -1866,7 +1871,12 @@ export function evaluateCivTourism(
   const tourism = ensureCivTourism(civ);
   const arch = recomputeCurationState(ctx, civ, ownedTiles);
   const seasonMods = getSeasonalTourismModifiers(ctx.season);
+  const seasonWave = getSeasonalTourismWave(ctx.season);
   const macroMult = ctx.macroCycle?.tourismGoldMult ?? 1.0;
+  let beachBoardwalkSites = 0;
+  let beachBoardwalkStrength = 0;
+  let skiResortCount = 0;
+  let historicCapAppealBonus = 0;
 
   const districtById = new Map<number, CityDistrict>();
   for (let i = 0; i < ctx.districts.length; i++) {
@@ -2015,9 +2025,10 @@ export function evaluateCivTourism(
         parkAppeal = Math.min(24, parkAppeal + 4);
         break;
       case 'ski_resort': {
+        skiResortCount++;
         const alpineElevMult = t.elevation >= 2 ? 1.35 : 1.0;
         const alpineWinterMult = ctx.season === 'Winter' ? 2.0 : 1.0;
-        landmarkAppeal += Math.round(18 * alpineElevMult * (ctx.season === 'Winter' ? 1.35 : 1.0));
+        landmarkAppeal += Math.round(18 * alpineElevMult * seasonWave.skiAlpineMult);
         lodgingEntries.push({
           tile: t,
           capacity: Math.round(32 * alpineElevMult * alpineWinterMult),
@@ -2026,7 +2037,7 @@ export function evaluateCivTourism(
         break;
       }
       case 'thermal_spa':
-        landmarkAppeal += Math.round(14 * (t.elevation >= 2 ? 1.25 : 1.0) * (ctx.season === 'Winter' ? 1.4 : 1.0));
+        landmarkAppeal += Math.round(14 * (t.elevation >= 2 ? 1.25 : 1.0) * seasonWave.skiAlpineMult);
         break;
       case 'hilltop_observatory':
         landmarkAppeal += 12 + Math.max(0, t.elevation - 1) * 6;
@@ -2078,6 +2089,21 @@ export function evaluateCivTourism(
       case 'campus_quad':
         parkAppeal = Math.min(20, parkAppeal + 4);
         break;
+      case 'shore_boardwalk':
+      case 'arcade_pier':
+      case 'marina_berth':
+      case 'yacht_club': {
+        beachBoardwalkSites++;
+        const baseW =
+          t.structure === 'arcade_pier' ? 1.35 : t.structure === 'yacht_club' ? 1.15 : t.structure === 'marina_berth' ? 0.9 : 0.6;
+        beachBoardwalkStrength += baseW;
+        landmarkAppeal += Math.round(baseW * 8 * seasonWave.beachBoardwalkMult);
+        if (t.structure === 'arcade_pier' || t.structure === 'yacht_club') {
+          sightseeingEntries.push({ tile: t, weight: baseW * seasonWave.beachBoardwalkMult });
+        }
+        coastalAppealRaw += baseW * 0.2;
+        break;
+      }
       case 'park':
         if (t.parkStyle === 'beach_boardwalk') {
           const coastal =
@@ -2091,7 +2117,9 @@ export function evaluateCivTourism(
               const nt = ctx.tiles[t.y + dy]?.[t.x + dx];
               return Boolean(nt && (nt.elevation === 0 || nt.terrain === 'sand'));
             });
-          landmarkAppeal += coastal ? 12 : 8;
+          beachBoardwalkSites++;
+          beachBoardwalkStrength += coastal ? 1.0 : 0.6;
+          landmarkAppeal += Math.round((coastal ? 12 : 8) * seasonWave.beachBoardwalkMult);
           parkAppeal = Math.min(20, parkAppeal + 4);
           if (coastal) coastalAppealRaw += 0.25;
         } else {
@@ -2245,9 +2273,11 @@ export function evaluateCivTourism(
             const nt = ctx.tiles[t.y + dy]?.[t.x + dx];
             return Boolean(nt && (nt.elevation === 0 || nt.terrain === 'sand'));
           });
-        landmarkAppeal += coastal ? 26 : 16;
+        beachBoardwalkSites++;
+        beachBoardwalkStrength += coastal ? 1.8 : 1.0;
+        landmarkAppeal += Math.round((coastal ? 26 : 16) * seasonWave.beachBoardwalkMult);
         parkAppeal = Math.min(26, parkAppeal + 5);
-        leisureVenuePower += coastal ? 2.4 : 1.5;
+        leisureVenuePower += (coastal ? 2.4 : 1.5) * seasonWave.beachBoardwalkMult;
         coastalAppealRaw += coastal ? 0.5 : 0.3;
         lodgingEntries.push({ tile: t, capacity: 35, primaryLodging: true });
         themeParkEntries.push({ tile: t, weight: coastal ? 2.6 : 1.9, isWaterOrBeach: true });
@@ -2315,6 +2345,24 @@ export function evaluateCivTourism(
     // [/feat-district-identity]
     if (district?.specialization === 'nightlife_quarter' && isNightlifeVenue(t.structure)) {
       quarterVenueBonus += NIGHTLIFE_VENUE_DEFS[t.structure].nightlifeGold * 0.15;
+    }
+    if (
+      district?.policies.nightlifeZone &&
+      t.powered &&
+      (isNightlifeVenue(t.structure) ||
+        t.structure === 'tavern' ||
+        t.structure === 'cocktail_bar' ||
+        t.structure === 'taproom')
+    ) {
+      const baseVenueGold = isNightlifeVenue(t.structure)
+        ? NIGHTLIFE_VENUE_DEFS[t.structure].nightlifeGold
+        : t.structure === 'cocktail_bar'
+          ? 2.2
+          : 1.6;
+      quarterVenueBonus += baseVenueGold * 0.25;
+    }
+    if (district?.policies.historicHeightCap && (t.historic || isCuratableMuseumOrCathedral(t.structure))) {
+      historicCapAppealBonus += 2;
     }
     if (
       district?.specialization === 'tourism_leisure' ||
@@ -2700,7 +2748,9 @@ export function evaluateCivTourism(
   // [feat-living-waterfronts] nature reserve complexes draw nature tourists (sim/natureReserve.ts). They carry their
   // own spend weight and overnight share below, and their own `nature` gateway entry, so they add to the economy
   // instead of watering down the average spend of the gateways above.
-  const natureReserveArrivals = Math.round((civ.natureReserve?.arrivalWeight ?? 0) * appealMult * transitReachMult);
+  const natureReserveArrivals = Math.round(
+    (civ.natureReserve?.arrivalWeight ?? 0) * appealMult * transitReachMult * seasonWave.natureReserveMult
+  );
 
   const visitorsTotal =
     ferryArrivals +
@@ -2746,14 +2796,28 @@ export function evaluateCivTourism(
   for (let i = 0; i < lodgingEntries.length; i++) {
     lodgingCapacity += lodgingEntries[i].capacity;
   }
-  const targetOvernight = Math.round(
-    airportArrivals * 0.72 +
-      airdockArrivals * 0.55 +
-      grandCentralArrivals * 0.45 +
-      highwayArrivals * 0.25 +
-      cruiseArrivals * 0.18 +
-      ferryArrivals * 0.15 +
-      natureReserveArrivals * NATURE_OVERNIGHT_SHARE
+  const coastalOvernightDelta =
+    beachBoardwalkSites > 0
+      ? Math.round(beachBoardwalkStrength * (seasonWave.beachBoardwalkMult - 1) * 18)
+      : 0;
+  const alpineOvernightDelta =
+    skiResortCount > 0 ? Math.round(skiResortCount * 28 * (seasonWave.skiAlpineMult - 1)) : 0;
+  const natureOvernightDelta =
+    natureReserveArrivals > 0
+      ? Math.round(natureReserveArrivals * 0.12 * Math.max(0, seasonWave.natureReserveMult - 1))
+      : 0;
+  const seasonalOvernightDelta = coastalOvernightDelta + alpineOvernightDelta + natureOvernightDelta;
+  const targetOvernight = Math.max(
+    0,
+    Math.round(
+      airportArrivals * 0.72 +
+        airdockArrivals * 0.55 +
+        grandCentralArrivals * 0.45 +
+        highwayArrivals * 0.25 +
+        cruiseArrivals * 0.18 +
+        ferryArrivals * 0.15 +
+        natureReserveArrivals * NATURE_OVERNIGHT_SHARE
+    ) + seasonalOvernightDelta
   );
   const overnightVisitors = Math.min(targetOvernight, lodgingCapacity);
   const dayTripVisitors = Math.max(0, visitorsTotal - overnightVisitors);
@@ -2773,13 +2837,13 @@ export function evaluateCivTourism(
     let synergyMult = 1.0;
     if (e.tile.structure === 'ski_resort') {
       if (e.tile.elevation >= 2) synergyMult *= 1.35;
-      if (ctx.season === 'Winter') synergyMult *= 2.0;
+      synergyMult *= seasonWave.skiAlpineMult;
       if (aerialStationTiles.length > 0 && isTileNearAnyTile(e.tile, aerialStationTiles, 6)) {
         synergyMult *= 1.45;
       }
     } else if (e.tile.structure === 'thermal_spa') {
       if (e.tile.elevation >= 2) synergyMult *= 1.25;
-      if (ctx.season === 'Winter') synergyMult *= 1.4;
+      synergyMult *= seasonWave.skiAlpineMult;
     } else if (e.tile.structure === 'hilltop_observatory') {
       synergyMult *= 1 + Math.max(0, e.tile.elevation - 1) * 0.3;
     } else if (e.tile.structure === 'convention_center') {
@@ -3256,7 +3320,7 @@ export function evaluateCivTourism(
       ...(cruiseTilePresent || cruiseArrivals > 0 ? { cruise: cruiseArrivals } : {}),
       ...(natureReserveArrivals > 0 ? { nature: natureReserveArrivals } : {}),
     },
-    culturalAppealScore,
+    culturalAppealScore: culturalAppealScore + historicCapAppealBonus,
     curationSetCount,
     heritageBoostMult,
     leisureDistrictGold,
@@ -3266,6 +3330,23 @@ export function evaluateCivTourism(
     totalTourismGold,
     showPricingGold,
     economy,
+    seasonalWave: {
+      season: seasonWave.season,
+      peakSector: seasonWave.peakSector,
+      headline: seasonWave.headline,
+      beachBoardwalkMult: seasonWave.beachBoardwalkMult,
+      skiAlpineMult: seasonWave.skiAlpineMult,
+      gondolaScenicMult: seasonWave.gondolaScenicMult,
+      natureReserveMult: seasonWave.natureReserveMult,
+      seasonalOvernightDelta,
+      seasonalTransitBoostPct: Math.round(
+        ((transitLines
+          .filter((l) => l.civId === civ.id)
+          .reduce((s, l) => s + (l.seasonalTouristRiders ?? 0), 0)) /
+          Math.max(1, visitorsTotal)) *
+          100
+      ),
+    },
     isNightlifeActive,
     crimeNightlifeDamping,
     eventSurgeCongestionTiles,

@@ -402,7 +402,10 @@ export class IncidentFx {
       vis.length = MAX_INCIDENT_FX;
     }
     this.lastIncidents = vis.length;
-    if (vis.length === 0) {
+    const reliefs = (state.reliefDeployments ?? []).filter(
+      (r) => (r.x + 0.5 - tx) ** 2 + (r.y + 0.5 - tz) ** 2 <= cull2
+    );
+    if (vis.length === 0 && reliefs.length === 0) {
       if (this.wasActive) {
         this.alpha.hide();
         this.add.hide();
@@ -490,6 +493,25 @@ export class IncidentFx {
       // [/feat-budget-emergency]
       if (inc.kind === 'fire') this.drawFire(inc, info, timeSec, nightFactor, responder, mesh, tiles);
       else this.drawCrime(inc, info, timeSec, nightFactor, responder, mesh, tiles, emitter);
+    }
+    // Lightweight batched relief tent/red-cross markers for active Temporary Shelters & Field Hospitals.
+    for (let i = 0; i < reliefs.length; i++) {
+      const rel = reliefs[i];
+      const rx = rel.x + 0.5;
+      const rz = rel.y + 0.5;
+      const gy = terrainSurfaceHeightAt(mesh, state.tiles, rx, rz);
+      const y = gy + 0.42 + 0.04 * Math.sin(timeSec * 2.5 + rel.id);
+      if (rel.kind === 'field_hospital') {
+        this.alpha.add(rx, gy + 0.04, rz, 0.45, 0.45, 0.85, FX_KIND.flatDisc, 0, 0.94, 0.96, 0.98);
+        this.alpha.add(rx, y, rz, 0.16, 0.16, 0.95, FX_KIND.disc, 0, 0.98, 0.98, 0.98);
+        this.alpha.add(rx, y, rz, 0.12, 0.036, 0.96, FX_KIND.disc, 0, 0.88, 0.1, 0.12);
+        this.alpha.add(rx, y, rz, 0.036, 0.12, 0.96, FX_KIND.disc, 0, 0.88, 0.1, 0.12);
+        this.add.add(rx, gy + 0.045, rz, 0.55, 0.55, 0.3 + 0.15 * nightFactor, FX_KIND.flatRing, 0, 1.1, 0.25, 0.25);
+      } else {
+        this.alpha.add(rx, gy + 0.04, rz, 0.45, 0.45, 0.82, FX_KIND.flatDisc, 0, 0.18, 0.48, 0.82);
+        this.alpha.add(rx, y, rz, 0.18, 0.15, 0.95, FX_KIND.disc, 0, 0.96, 0.97, 0.99);
+        this.add.add(rx, gy + 0.045, rz, 0.52, 0.52, 0.28 + 0.12 * nightFactor, FX_KIND.flatRing, 0, 0.35, 0.72, 1.15);
+      }
     }
     this.alpha.commit();
     this.add.commit();

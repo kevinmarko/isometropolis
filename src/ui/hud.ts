@@ -63,7 +63,9 @@ import { tileStyleEra } from '../render/styleEra.ts';
 import { describeExplicitWorldStyleBuilding } from '../render3d/buildings/worldStyles.ts';
 import { describeCivicWaterfrontBuilding, describeRciExpansionBuilding, describeRealWorldBuilding } from '../render3d/buildings/registry.ts';
 import { canLotRedesign } from '../render3d/buildings/designCatalog.ts';
-import { computeDistrictSummaries, getDistrictForTile, DISTRICT_SPEC_DEFS, DISTRICT_THEME_DEFS } from '../sim/districts.ts';
+import { computeDistrictSummaries, getDistrictForTile, DISTRICT_POLICY_DEFS, DISTRICT_POLICY_ORDER, DISTRICT_SPEC_DEFS, DISTRICT_THEME_DEFS } from '../sim/districts.ts';
+import { RELIEF_CONFIG, activeReliefSitesForCiv, getRestorableDisasterLosses } from '../sim/disasterRecovery.ts';
+import { canIssueDisasterReliefBond } from '../sim/finance.ts';
 import {
   computeDesirability,
   declineScoreThreshold,
@@ -1235,10 +1237,13 @@ export class HudView {
 
   public toggleDisasterQuickCard(state: WorldState): void {
     const dis = state.activeDisaster;
-    if (!dis || dis.targetCivId !== state.chosenCivId) return;
+    const hasPost =
+      getRestorableDisasterLosses(state, state.chosenCivId).length > 0 ||
+      activeReliefSitesForCiv(state, state.chosenCivId).length > 0;
+    if ((!dis || dis.targetCivId !== state.chosenCivId) && !hasPost) return;
     if (this.disasterQuickCard && !this.disasterQuickCard.hidden) {
       this.disasterQuickPinnedOpen = false;
-      this.disasterQuickDismissedId = dis.id;
+      this.disasterQuickDismissedId = dis?.id ?? 'post-disaster';
       this.disasterQuickCard.hidden = true;
     } else {
       this.disasterQuickPinnedOpen = true;
@@ -1249,9 +1254,7 @@ export class HudView {
 
   public dismissDisasterQuickCard(state: WorldState): void {
     this.disasterQuickPinnedOpen = false;
-    if (state.activeDisaster) {
-      this.disasterQuickDismissedId = state.activeDisaster.id;
-    }
+    this.disasterQuickDismissedId = state.activeDisaster?.id ?? 'post-disaster';
     if (this.disasterQuickCard) this.disasterQuickCard.hidden = true;
   }
 
@@ -1265,22 +1268,78 @@ export class HudView {
   public updateDisasterPill(state: WorldState): void {
     if (!this.disasterPill) return;
     const dis = state.activeDisaster;
-    if (!dis || dis.targetCivId !== state.chosenCivId) {
+    const activeForPlayer = Boolean(dis && dis.targetCivId === state.chosenCivId);
+    const chosen = state.getChosenCiv();
+    const restorable = getRestorableDisasterLosses(state, chosen.id);
+    const reliefs = activeReliefSitesForCiv(state, chosen.id);
+    const hasRecovery = restorable.length > 0 || reliefs.length > 0;
+    if (!activeForPlayer && !hasRecovery) {
       this.disasterPill.hidden = true;
       if (this.disasterQuickCard) this.disasterQuickCard.hidden = true;
       this.disasterQuickPinnedOpen = false;
       return;
     }
-    const def = DISASTER_DEFS[dis.kind];
+    const recoveryButtonsHtml = () => {
+      const btns: string[] = [];
+      if (restorable.length > 0) {
+        btns.push(
+          `<button type="button" class="disaster-quick-choice" data-recovery-action="stage-rebuild"><strong>🏗️ Rebuild Damaged Area (${restorable.length} tile${restorable.length === 1 ? '' : 's'})</strong><div style="font-size:11px;opacity:0.85;">Stages destroyed lots into Master Plan ghosts for 1-click rebuild.</div></button>`
+        );
+      }
+      if (canIssueDisasterReliefBond(state, chosen)) {
+        btns.push(
+          `<button type="button" class="disaster-quick-choice" data-recovery-action="relief-bond"><strong>💸 Issue Relief Bond (+600🪙 · 2% · 12t grace)</strong><div style="font-size:11px;opacity:0.85;">Subsidized post-disaster recovery bond (Junk-exempt).</div></button>`
+        );
+      }
+      btns.push(
+        `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;">
+          <button type="button" class="mini-btn" data-recovery-action="deploy-shelter">⛺ Temp Shelter (${RELIEF_CONFIG.temp_shelter.deployCostGold}🪙 · 120 beds)</button>
+          <button type="button" class="mini-btn" data-recovery-action="deploy-field-hospital">🏥 Field Hospital (${RELIEF_CONFIG.field_hospital.deployCostGold}🪙 · 900 triage)</button>
+        </div>`
+      );
+      if (reliefs.length > 0) {
+        btns.push(
+          `<div style="font-size:11px;opacity:0.85;margin-top:3px;">Active relief sites: ${reliefs.map((r) => `${r.kind === 'field_hospital' ? '🏥' : '⛺'} ${r.ticksRemaining}t`).join(' · ')}</div>`
+        );
+      }
+      return btns.join('');
+    };
+    if (!activeForPlayer) {
+      this.disasterPill.hidden = false;
+      const pillTxt =
+        restorable.length > 0
+          ? `🛠️ Recovery · ${restorable.length} damaged tile${restorable.length === 1 ? '' : 's'}`
+          : `⛺ Relief Active (${reliefs.length})`;
+      if (this.disasterPill.textContent !== pillTxt) this.disasterPill.textContent = pillTxt;
+      if (this.disasterQuickCard) {
+        const shouldShow = this.disasterQuickPinnedOpen;
+        this.disasterQuickCard.hidden = !shouldShow;
+        if (shouldShow) {
+          const nextHtml = `
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+              <strong>🛠️ Post-Disaster Recovery</strong>
+              <button type="button" class="mini-btn" data-disaster-dismiss="1" title="Minimize">✕</button>
+            </div>
+            ${recoveryButtonsHtml()}
+          `;
+          if (nextHtml !== this.lastQuickCardHtml) {
+            this.lastQuickCardHtml = nextHtml;
+            this.disasterQuickCard.innerHTML = nextHtml;
+          }
+        }
+      }
+      return;
+    }
+    const def = DISASTER_DEFS[dis!.kind];
     const stageTxt =
-      dis.stage === 'warning'
-        ? `⚠️ Incoming in ${dis.ticksRemainingInStage}t`
-        : dis.stage === 'impact'
-          ? `🚨 Impact (${dis.ticksRemainingInStage}t)`
-          : `🛠️ Recovery (${dis.ticksRemainingInStage}t)`;
-    const promptTxt = dis.stage === 'warning' && dis.chosenResponse === 'none' ? ' · Choose response!' : '';
+      dis!.stage === 'warning'
+        ? `⚠️ Incoming in ${dis!.ticksRemainingInStage}t`
+        : dis!.stage === 'impact'
+          ? `🚨 Impact (${dis!.ticksRemainingInStage}t)`
+          : `🛠️ Recovery (${dis!.ticksRemainingInStage}t)`;
+    const promptTxt = dis!.stage === 'warning' && dis!.chosenResponse === 'none' ? ' · Choose response!' : '';
     const surgeNote =
-      dis.kind === 'hurricane' && (state.seaLevelCm ?? 0) >= 30
+      dis!.kind === 'hurricane' && (state.seaLevelCm ?? 0) >= 30
         ? ` · 🌊 ${getSeaLevelSurgeProfile(state.seaLevelCm ?? 0).label}`
         : '';
     this.disasterPill.hidden = false;
@@ -1289,18 +1348,17 @@ export class HudView {
 
     if (this.disasterQuickCard) {
       const shouldShow =
-        (dis.stage === 'warning' && dis.chosenResponse === 'none' && this.disasterQuickDismissedId !== dis.id) ||
+        (dis!.stage === 'warning' && dis!.chosenResponse === 'none' && this.disasterQuickDismissedId !== dis!.id) ||
         this.disasterQuickPinnedOpen;
       this.disasterQuickCard.hidden = !shouldShow;
       if (shouldShow) {
-        const chosen = state.getChosenCiv();
-        const priorCost = dis.responseCostGold ?? 0;
+        const priorCost = dis!.responseCostGold ?? 0;
         const choicesHtml = def.choices
           .map((ch) => {
-            const selected = dis.chosenResponse === ch.id;
+            const selected = dis!.chosenResponse === ch.id;
             const netCost = Math.max(0, ch.costGold - priorCost);
             const disabled =
-              dis.stage !== 'warning' ||
+              dis!.stage !== 'warning' ||
               (!state.infiniteMana && netCost > chosen.gold && !selected);
             return `<button type="button" class="disaster-quick-choice" data-disaster-quick-choice="${ch.id}" aria-pressed="${selected ? 'true' : 'false'}" ${disabled ? 'disabled' : ''}>
               <div style="display:flex;justify-content:space-between;width:100%;gap:8px;">
@@ -1316,14 +1374,15 @@ export class HudView {
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
             <strong>${def.icon} ${esc(def.title)} · ${esc(stageTxt)}</strong>
             <div style="display:flex;gap:4px;">
-              <button type="button" class="mini-btn" data-disaster-jump="1" title="Center on (${dis.center.x}, ${dis.center.y})">📍</button>
+              <button type="button" class="mini-btn" data-disaster-jump="1" title="Center on (${dis!.center.x}, ${dis!.center.y})">📍</button>
               <button type="button" class="mini-btn" data-disaster-dismiss="1" title="Minimize (click warning pill to reopen)">✕</button>
             </div>
           </div>
           ${surgeNote ? `<div style="font-size:11px;color:#38bdf8;font-weight:600;">${esc(surgeNote.replace(/^ · /, ''))}</div>` : ''}
-          <div style="font-size:11.5px;opacity:0.9;">${esc(dis.summary ?? def.warningHeadline)}</div>
-          ${dis.kind === 'hurricane' && dis.stage !== 'recovery' ? `<div style="font-size:11.5px;font-weight:600;">🏘️ ${esc(hurricaneExposureText(hurricaneExposure(state, dis)))}</div>` : ''}
+          <div style="font-size:11.5px;opacity:0.9;">${esc(dis!.summary ?? def.warningHeadline)}</div>
+          ${dis!.kind === 'hurricane' && dis!.stage !== 'recovery' ? `<div style="font-size:11.5px;font-weight:600;">🏘️ ${esc(hurricaneExposureText(hurricaneExposure(state, dis!)))}</div>` : ''}
           ${choicesHtml}
+          ${dis!.stage !== 'warning' || hasRecovery ? `<div style="margin-top:6px;padding-top:6px;border-top:1px solid var(--border-subtle);">${recoveryButtonsHtml()}</div>` : ''}
         `;
         if (nextHtml !== this.lastQuickCardHtml) {
           this.lastQuickCardHtml = nextHtml;
@@ -3167,8 +3226,11 @@ export class HudView {
         : '';
 
     const district = getDistrictForTile(state, tile);
+    const activeDistrictPolicies = district
+      ? DISTRICT_POLICY_ORDER.filter((pk) => Boolean(district.policies?.[pk])).map((pk) => DISTRICT_POLICY_DEFS[pk].shortLabel)
+      : [];
     const districtLabel = district
-      ? `${district.name} (${DISTRICT_SPEC_DEFS[district.specialization].badge})`
+      ? `${district.name} (${DISTRICT_SPEC_DEFS[district.specialization].badge})${activeDistrictPolicies.length > 0 ? ` · ${activeDistrictPolicies.join(', ')}` : ''}`
       : 'None';
     const anchorX = tile.multiTileOrigin?.x ?? tile.x;
     const anchorY = tile.multiTileOrigin?.y ?? tile.y;
@@ -3197,6 +3259,14 @@ export class HudView {
       (tile.eventSurgeLoad ?? 0) > 0 && !roadHtml
         ? `<span class="insp-k">🏟️ Event Surge</span><span class="insp-v">+${tile.eventSurgeLoad}% post-event egress load</span>`
         : '';
+    const reliefOnTile = (state.reliefDeployments ?? []).find(
+      (r) => r.x === tile.x && r.y === tile.y && r.ticksRemaining > 0
+    );
+    const reliefInspectorRow = reliefOnTile
+      ? reliefOnTile.kind === 'temp_shelter'
+        ? `<span class="insp-k">⛺ Temporary Shelter</span><span class="insp-v">${reliefOnTile.ticksRemaining}t left · ${RELIEF_CONFIG.temp_shelter.beds} emergency beds (-${reliefOnTile.upkeepPerTick}🪙/t)</span>`
+        : `<span class="insp-k">🏥 Field Hospital</span><span class="insp-v">${reliefOnTile.ticksRemaining}t left · ${RELIEF_CONFIG.field_hospital.healthCapacity} triage cap &amp; plague care (-${reliefOnTile.upkeepPerTick}🪙/t)</span>`
+      : '';
     const staffingStructureKey =
       tile.structure === 'business_park'
         ? 'office_tower'
@@ -4007,6 +4077,7 @@ export class HudView {
       raw.replace(/_/g, ' ').replace(/\b\w/g, (m) => m.toUpperCase());
     const detailRows = [
       row('Terrain / Elev', `${esc(formatTokenLabel(tile.terrain))} · Lv ${tile.elevation}`),
+      reliefInspectorRow,
       tile.ownerCivId === state.chosenCivId ? row('Realm', esc(owner)) : '',
       row(
         'District',
