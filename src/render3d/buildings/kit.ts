@@ -1424,8 +1424,9 @@ function wallTrim(f: Frame, u0: number, v0: number, u1: number, v1: number, side
       const t = end - Math.max(qw, 0.008) - 0.008;
       const pipe = pick(PIPE_COLS, lotLook(f, 1613));
       const dir = lotLook(f, 1614) < 0.5 ? -1 : 1;
-      f.face(s, cu, cv, nu, nv, dir * t - 0.0028, dir * t + 0.0028, foot, y1 - 0.014, pipe, 0, 0.0069);
-      f.face(s, cu, cv, nu, nv, dir * t - 0.006, dir * t + 0.006, y1 - 0.014, y1 - 0.001, shade(pipe, 0.85), 0, 0.0072);
+      // in front of the 0.007 wall stripes many designs run round the building, so the two never share a plane
+      f.face(s, cu, cv, nu, nv, dir * t - 0.0028, dir * t + 0.0028, foot, y1 - 0.014, pipe, 0, 0.0085);
+      f.face(s, cu, cv, nu, nv, dir * t - 0.006, dir * t + 0.006, y1 - 0.014, y1 - 0.001, shade(pipe, 0.85), 0, 0.0088);
     }
   }
 }

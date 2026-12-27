@@ -827,7 +827,8 @@ describe('SimCity 3000 zoning parcels & building variety', () => {
     }
     expect(pinnedOfficeVerts.size).toBe(4);
     // brick_art_deco L3 keeps its crowns / legacy clutter; the counts include the area-scaled roof fill (rooftops pass)
-    expect([...pinnedOfficeVerts]).toEqual([2406, 5613, 5208, 3102]);
+    // (re-measured 2026-12-27: the shared window, door, roof and fence helpers draw more on these lots)
+    expect([...pinnedOfficeVerts]).toEqual([2784, 6936, 6279, 4278]);
 
     // 9/9 pinned brick_art_deco L3 vertex counts in WorldState chunk (1,1), including the near-view finishing detail
     const world = new WorldState();
@@ -925,14 +926,14 @@ describe('SimCity 3000 zoning parcels & building variety', () => {
       measurePinned('office_tower', 18, 22),
       measurePinned('office_tower', 18, 19),
       measurePinned('office_tower', 18, 20),
-    ]).toEqual([2550, 5613, 5208, 3102]);
+    ]).toEqual([2928, 6936, 6279, 4278]);
     expect([
       measurePinned('apartment', 18, 22, 2, 2),
       measurePinned('apartment', 20, 18, 1, 1),
       measurePinned('apartment', 20, 22, 1, 1),
       measurePinned('apartment', 20, 22, 2, 2),
       measurePinned('apartment', 21, 27, 2, 2, true),
-    ]).toEqual([10989, 4239, 5208, 11826, 3978]);
+    ]).toEqual([13335, 5034, 5853, 14157, 5742]);
 
     // Non-pinned level-3 auto_era cases across seeds stay clean and dark-lot safe
     for (const st of ['apartment', 'office_tower'] as const) {
