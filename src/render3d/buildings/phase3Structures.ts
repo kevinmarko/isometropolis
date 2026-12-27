@@ -40,6 +40,7 @@ import {
   type Frame,
   type Lot,
 } from './kit.ts';
+import { barrels, crateStack, hoseCoil } from './civicKit.ts';
 
 export type Phase3StructureType = 'fishing_wharf' | 'cannery' | 'commemorative_plaza';
 
@@ -329,6 +330,39 @@ function buildFishingWharfRaw(lot: Lot): void {
     if (!boarded) {
       // Draped fishing net (disjoint thin volume, never coplanar with posts)
       f.box(s, (rU0 + rU1) * 0.5, apronTop + 0.036, rV + k(0.012), rU1 - rU0 - k(0.032), 0.094, k(0.006), wc(NET_SAGE));
+    }
+  });
+
+  // ---- Working-quay dressing: fish sign, cork floats, rope coils, an upturned dinghy and stores ----
+  detail(f, () => {
+    // Painted fish shop sign in the front gable
+    const fy = wallTop + 0.045;
+    const fv = bv1 + 0.006;
+    const fishCol = wc(rgb('#e2b84a'));
+    f.quad(s, [doorU - k(0.05), fy, fv], [doorU - k(0.012), fy - 0.022, fv], [doorU + k(0.035), fy, fv], [doorU - k(0.012), fy + 0.022, fv], fishCol);
+    f.tri(s, [doorU + k(0.035), fy, fv], [doorU + k(0.062), fy - 0.02, fv], [doorU + k(0.062), fy + 0.02, fv], fishCol);
+    // Weathervane fish on the ridge
+    f.cyl(m, doorU, wallTop + 0.135, bv1 - k(0.05), k(0.004), 0.05, wc(P.steelDark), 4);
+    f.box(m, doorU, wallTop + 0.172, bv1 - k(0.05), k(0.055), 0.012, k(0.006), wc(P.copper));
+    if (boarded) return;
+    // Cork floats strung along the side and back walls
+    for (let i = 0; i < 3; i++) {
+      const col = wc(i % 2 ? rgb('#e9e4d6') : rgb('#d24a3a'));
+      f.box(s, bu1 + k(0.012), wallY + 0.028 + (i % 2) * 0.012, bv0 + k(0.07 + i * 0.05), k(0.018), 0.022, k(0.022), col);
+      f.box(s, bu0 + k(0.08 + i * 0.07), wallY + 0.03 + (i % 2) * 0.012, bv0 - k(0.012), k(0.022), 0.022, k(0.018), col);
+    }
+    // Upturned dinghy on trestles at the back of the apron
+    const boatCol = wc(rgb('#3f7f9a'));
+    for (const du of [-0.07, 0.07]) f.box(s, k(0.29 + du), apronTop, -k(0.39), k(0.016), 0.02, k(0.08), pilingCol);
+    f.prismU(s, k(0.18), k(0.4), -k(0.435), -k(0.345), apronTop + 0.02, 0.042, boatCol);
+    f.box(s, k(0.29), apronTop + 0.06, -k(0.39), k(0.2), 0.008, k(0.012), wc(rgb('#e9e4d6')));
+    hoseCoil(f, k(0.16), k(0.36), deckTop, k(0.026), wc(rgb('#c6ad78')));
+    hoseCoil(f, -k(0.12), k(0.36), deckTop, k(0.022), wc(rgb('#c6ad78')));
+    barrels(f, k(0.24), -k(0.1), apronTop, 2, wc(rgb('#7c5a3a')));
+    crateStack(f, k(0.36), -k(0.04), apronTop, wc(CEDAR_DECK));
+    // Lobster pots stacked by the back door side
+    for (const [du, dy] of [[0, 0], [0.055, 0], [0.027, 0.028]]) {
+      f.box(s, -k(0.33) + k(du), deckTop + dy, k(0.12), k(0.048), 0.027, k(0.038), wc(NET_SAGE), { top: wc(rgb('#c6ad78')) });
     }
   });
 

@@ -9,7 +9,10 @@ export function resolveManualChunk(id: string): string | undefined {
   if (
     norm.includes('/src/render3d/buildings/world/shared.ts') ||
     norm.includes('/src/render3d/buildings/world/dressing.ts') ||
+    norm.includes('/src/render3d/buildings/world/signature.ts') ||
     norm.includes('/src/render3d/buildings/catalog/mottleWindows.ts') ||
+    norm.includes('/src/render3d/buildings/catalog/civicTrim.ts') ||
+    norm.includes('/src/render3d/buildings/realWorld/wallDressing.ts') ||
     norm.includes('/src/render3d/buildings/prideCore.ts') ||
     norm.includes('/src/render3d/buildings/catalogRegistry.ts') ||
     norm.includes('/src/render3d/buildings/catalogLoader.ts')

@@ -551,6 +551,24 @@ function canalHouse(c: Ctx, ua: number, ub: number, v0: number, v1: number, idx:
   const sideYs = [Y0 + 0.05 + fh, Y0 + 0.05 + 2 * fh];
   if (ends[0]) windowRows(f, ua, v0, ub, v1, 3, sideYs, c.seed + idx + 3, { bays: 3, lit: c.lit, winH: 0.046, col: c.boarded ? c.wc(BOARD) : undefined });
   if (ends[1]) windowRows(f, ua, v0, ub, v1, 1, sideYs, c.seed + idx + 5, { bays: 3, lit: c.lit, winH: 0.046, col: c.boarded ? c.wc(BOARD) : undefined });
+  // the end walls of the block: stone string courses and the iron wall anchors that hold the floor beams
+  detail(f, () => {
+    const iron = c.col('#1f1e1d');
+    for (const end of [0, 1]) {
+      if (!ends[end]) continue;
+      const out = end === 0 ? -1 : 1;
+      const x = end === 0 ? ua : ub;
+      const uA = Math.min(x - out * 0.002, x + out * 0.006), uB = Math.max(x - out * 0.002, x + out * 0.006);
+      for (let k = 1; k < 3; k++) {
+        const y = Y0 + 0.05 + k * fh - 0.024;
+        f.rbox(s, uA, v0 + 0.012, uB, v1 - 0.012, y, 0.007, white);
+        for (const t of [1 / 3, 2 / 3]) {
+          const av = v0 + (v1 - v0) * t;
+          f.rbox(s, uA, av - 0.0025, uB - (out > 0 ? 0.001 : 0), av + 0.0025, y + 0.02, 0.03, iron);
+        }
+      }
+    }
+  });
 
   // steep roof running back from the street, hidden behind the gable
   const rh = 0.085;
@@ -743,6 +761,31 @@ function shophouse(c: Ctx, ua: number, ub: number, v0: number, v1: number, idx: 
   const side = [Y0 + gH + 0.04];
   if (ends[0]) windowRows(f, ua, v0, ub, gv, 3, side, c.seed + idx + 3, { bays: 3, lit: c.lit, winH: 0.05, col: c.boarded ? c.wc(BOARD) : accent });
   if (ends[1]) windowRows(f, ua, v0, ub, gv, 1, side, c.seed + idx + 5, { bays: 3, lit: c.lit, winH: 0.05, col: c.boarded ? c.wc(BOARD) : accent });
+  // the end walls of the row carry the street front round: white mouldings, a tile frieze and shuttered windows
+  detail(f, () => {
+    for (const end of [0, 1]) {
+      if (!ends[end]) continue;
+      const out = end === 0 ? -1 : 1;
+      const x = end === 0 ? ua : ub;
+      const uA = Math.min(x - out * 0.002, x + out * 0.006), uB = Math.max(x - out * 0.002, x + out * 0.006);
+      f.rbox(s, uA, v0 + 0.004, uB, gv - 0.002, Y0 + gH, 0.012, white);
+      f.rbox(s, uA, v0 + 0.004, uB, v1 - 0.006, topY - 0.021, 0.014, white);
+      f.rbox(s, uA, v0 - 0.005, uB, v0 + 0.014, Y0, gH - 0.001, white);
+      // face() runs along -out * v on these walls, so the offsets are mirrored for the +u end
+      const vm = (v0 + gv) / 2, d = gv - v0;
+      const n = Math.max(4, Math.floor((d - 0.04) / 0.022));
+      const step = (d - 0.04) / n;
+      for (let i = 0; i < n; i++) {
+        const t = -(d - 0.04) / 2 + i * step;
+        f.face(s, x, vm, out, 0, t, t + step - 0.002, Y0 + gH - 0.02, Y0 + gH - 0.006, i % 2 ? tileA : tileB, 0, 0.0036);
+      }
+      for (const t of [-d * 0.22, d * 0.22]) {
+        f.face(s, x, vm, out, 0, t - 0.029, t + 0.029, Y0 + 0.032, Y0 + 0.094, white, 0, 0.0025);
+        pane(c, x, vm, out, 0, t - 0.012, t + 0.012, Y0 + 0.038, Y0 + 0.088, idx * 53 + 60 + end + (t > 0 ? 2 : 0));
+        for (const sh of [-1, 1]) f.face(s, x, vm, out, 0, t + sh * 0.02 - 0.0065, t + sh * 0.02 + 0.0065, Y0 + 0.038, Y0 + 0.088, accent, 0, 0.0055);
+      }
+    }
+  });
 }
 
 function buildPeranakan(lot: Lot): void {

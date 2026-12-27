@@ -1941,6 +1941,14 @@ function buildRoundhouse(lot: Lot): void {
       const a = -(i / 18) * Math.PI * 2;
       f.box(s, cu1 + Math.cos(a) * (r1 + 0.008), deck, cv + Math.sin(a) * (r1 + 0.008), 0.012, h1, 0.012, wc(rgb('#cfcdc6')));
     }
+    // police radio mast with cross-arms on the taller drum, and a blue lamp each side of the link's door
+    const top = deck + h1;
+    f.box(c.lot.f.b.m, cu1, top + 0.004, cv, 0.01, 0.085, 0.01, wc(rgb('#8a9096')));
+    for (const [dy, w] of [[0.045, 0.06], [0.07, 0.04]]) f.box(c.lot.f.b.m, cu1, top + dy, cv, w, 0.006, 0.006, wc(rgb('#b6bcc2')));
+    for (const k of [-1, 1]) {
+      f.box(c.lot.f.b.m, k * 0.055, deck, cv + 0.132, 0.008, 0.06, 0.008, wc(rgb('#4a4e54')));
+      f.box(c.lit > 0 ? c.lot.f.b.e : s, k * 0.055, deck + 0.061, cv + 0.132, 0.018, 0.02, 0.018, c.lit > 0 ? rgb('#4f8cff') : wc(PATROL_BLUE), c.lit > 0 ? { e: 2.7 } : {});
+    }
   });
   f.rbox(s, -r1 - 0.2, cv - 0.12, r2 * 1.8 + r1 * 0.5, cv + 0.12, deck, 0.05, wc(rgb('#c8c6bf')), { top: wc(rgb('#9a9c98')) });
   // patrol bays on the forecourt

@@ -31,7 +31,7 @@ import type { GeoBatch } from '../geoKit.ts';
 import type { Lot } from './kit.ts';
 import { Frame, P, RGB, detail, pad, pitchedRoof, plinth, rgb, shade, tintCol, pick, weatherCol } from './kit.ts';
 import type { VisualDistrict } from './districtStyle.ts';
-import { lorry, plume, yardDress, yardPaint, yardShrub } from './industrial.ts';
+import { lorry, plume, propBarrel, propFenceRun, wallDoor, wallRef, wallWindow, yardDress, yardPaint, yardShrub } from './industrial.ts';
 import { strut } from './utilityVariants.ts';
 import { buildScaled, mergedLotScale } from './lotScale.ts';
 
@@ -562,6 +562,24 @@ function buildCollieryAt(lot: Lot): void {
     }
   }
   detail(f, () => {
+    // boundary fence and gate, a weigh cabin by the track and barrels at the engine-house door
+    const post = wc(steel ? P.steelDark : P.timber);
+    const e = 0.034;
+    propFenceRun(f, -hu + e, -hv + e, hu - e, -hv + e, Y0, post);
+    propFenceRun(f, -hu + e, -hv + e, -hu + e, hv - e, Y0, post);
+    propFenceRun(f, hu - e, -hv + e, hu - e, hv - e, Y0, post);
+    propFenceRun(f, -hu + e, hv - 0.026, hx - 0.13, hv - 0.026, Y0, post);
+    propFenceRun(f, hx + 0.09, hv - 0.026, hu - e, hv - 0.026, Y0, post);
+    const cu0 = -hu + 0.09, cu1 = cu0 + 0.11, cv1 = hv - 0.08, cv0 = cv1 - 0.085;
+    f.rbox(s, cu0, cv0, cu1, cv1, Y0, 0.07, shade(brick, 1.06));
+    f.rbox(s, cu0 - 0.01, cv0 - 0.01, cu1 + 0.01, cv1 + 0.01, Y0 + 0.07, 0.014, wc(P.slateDark));
+    const front = wallRef(cu0, cv0, cu1, cv1, 0);
+    wallDoor(f, front, -0.024, Y0, 0.054, wc(P.door), stone);
+    wallWindow(f, front, 0.028, Y0 + 0.028, 0.028, 0.024, stone);
+    if (!boarded) {
+      propBarrel(f, eu1 + 0.026, ev1 - 0.02, Y0, post, 1);
+      propBarrel(f, eu1 + 0.026, ev1 - 0.058, Y0, wc(P.copperDark), 1);
+    }
     // pit props stacked by the engine house
     for (let i = 0; i < 3; i++) f.hcylV(s, ev1 + 0.03, ev1 + 0.14, eu0 + 0.04 + i * 0.022, Y0 + 0.01, 0.01, wc(P.woodLight), 5, true);
     f.box(s, eu1 - 0.04, Y0, ev1 + 0.06, 0.05, 0.035, 0.04, wc(P.wood));

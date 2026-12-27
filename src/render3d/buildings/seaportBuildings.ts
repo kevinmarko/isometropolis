@@ -67,6 +67,38 @@ function emitIsoContainer(f: Frame, u: number, y: number, v: number, lenU: numbe
   f.box(f.b.s, u, y, v, lenU, 0.068, lenV, c, { top: shade(c, 1.08) });
 }
 
+const HAZARD = rgb('#f5c518');
+const CRATE_WOOD = rgb('#b88a56');
+
+/** Door end of a container on its +u face plus two top ribs, so stacks read as containers rather than blocks. Near-only. */
+function containerTrim(f: Frame, u: number, y: number, v: number, lenU: number, lenV: number, col: RGB, ribs: boolean): void {
+  const s = f.b.s;
+  const end = u + lenU / 2;
+  f.face(s, end, v, 1, 0, -lenV / 2 + 0.008, lenV / 2 - 0.008, y + 0.006, y + 0.06, shade(col, 0.7), 0, 0.0025);
+  f.face(s, end, v, 1, 0, -0.002, 0.002, y + 0.006, y + 0.06, PIER_WHITE, 0, 0.005);
+  if (ribs) for (const k of [-0.28, 0, 0.28]) f.box(s, u + k * lenU, y + 0.068, v, 0.012, 0.004, lenV - 0.008, shade(col, 0.82));
+}
+
+/** Small yard forklift with a lifted crate, facing +u (dir 1) or -u (dir -1). Near-only. */
+function quayForklift(f: Frame, u: number, v: number, y: number, dir: 1 | -1, body: RGB): void {
+  const s = f.b.s, m = f.b.m;
+  f.box(s, u, y + 0.012, v, 0.062, 0.028, 0.038, body);
+  f.box(s, u - dir * 0.012, y + 0.04, v, 0.03, 0.028, 0.032, rgb('#2d3138'), { top: body });
+  for (const k of [-0.02, 0.02]) f.box(s, u + k, y, v, 0.018, 0.018, 0.046, FENDER_BLACK);
+  f.box(m, u + dir * 0.036, y + 0.006, v, 0.008, 0.074, 0.028, P.steelDark);
+  f.box(m, u + dir * 0.052, y + 0.018, v, 0.028, 0.006, 0.03, P.steelDark);
+  f.box(s, u + dir * 0.054, y + 0.024, v, 0.03, 0.026, 0.03, CRATE_WOOD);
+}
+
+/** Short stack of crates and sacks on the apron. Near-only. */
+function quayGoods(f: Frame, u: number, v: number, y: number, wc: (c: RGB) => RGB): void {
+  const s = f.b.s;
+  f.box(s, u, y, v, 0.06, 0.042, 0.052, wc(CRATE_WOOD));
+  f.box(s, u + 0.058, y, v + 0.004, 0.046, 0.032, 0.046, wc(shade(CRATE_WOOD, 0.84)));
+  f.box(s, u + 0.008, y + 0.042, v - 0.002, 0.036, 0.028, 0.034, wc(shade(CRATE_WOOD, 1.14)));
+  f.cyl(s, u - 0.052, y, v + 0.012, 0.018, 0.03, wc(P.copperDark), 7);
+}
+
 export function buildCargoQuay(lot: Lot): void {
   const { f, hu, hv, active, wc } = orientToWaterOrLong(lot, true);
   const s = f.b.s;
@@ -94,6 +126,36 @@ export function buildCargoQuay(lot: Lot): void {
     const c2 = stratifiedPick(CONTAINER_COLORS, lot.tx + 1, lot.ty, 12);
     emitIsoContainer(f, -hu * 0.42, y + 0.04, -hv * 0.45, 0.24, 0.09, c1, wc);
     emitIsoContainer(f, hu * 0.35, y + 0.04, -hv * 0.45, 0.24, 0.09, c2, wc);
+    const top = y + 0.04;
+    containerTrim(f, -hu * 0.42, top, -hv * 0.45, 0.24, 0.09, wc(c1), true);
+    containerTrim(f, hu * 0.35, top, -hv * 0.45, 0.24, 0.09, wc(c2), false);
+    const c3 = stratifiedPick(CONTAINER_COLORS, lot.tx + 2, lot.ty, 13);
+    emitIsoContainer(f, hu * 0.33, top + 0.068, -hv * 0.45, 0.24, 0.09, c3, wc);
+    containerTrim(f, hu * 0.33, top + 0.068, -hv * 0.45, 0.24, 0.09, wc(c3), true);
+    // harbour office with its door and window, forklift, loose cargo and a mobile crane jib on the apron
+    const ou = hu * 0.78, ov = -hv + 0.15;
+    f.box(s, ou, top, ov, 0.17, 0.09, 0.13, wc(PIER_WHITE));
+    f.box(s, ou, top + 0.09, ov, 0.19, 0.012, 0.15, wc(CRANE_BLUE));
+    f.face(s, ou, ov + 0.065, 0, 1, -0.064, -0.028, top, top + 0.062, wc(CRANE_BLUE), 0, 0.0025);
+    f.face(s, ou, ov + 0.065, 0, 1, -0.008, 0.062, top + 0.032, top + 0.066, wc(GLASS_WATERFRONT), 0, 0.0025);
+    quayForklift(f, -hu * 0.08, -hv * 0.32, top, 1, wc(CRANE_YELLOW));
+    quayGoods(f, -hu * 0.64, hv * 0.02, top, wc);
+    quayGoods(f, hu * 0.56, hv * 0.04, top, wc);
+    quayGoods(f, hu * 0.02, -hv * 0.66, top, wc);
+    // hazard kerb blocks along the coping and safety rail posts at the back
+    for (let k = -7; k <= 7; k++) f.box(s, k * hu * 0.125, y + 0.045, hv - 0.05, hu * 0.05, 0.004, 0.028, k % 2 ? FENDER_BLACK : HAZARD);
+    for (let k = -4; k <= 4; k++) f.box(m, k * hu * 0.21, top, -hv + 0.042, 0.009, 0.038, 0.009, wc(P.steelDark));
+    f.box(m, 0, top + 0.036, -hv + 0.042, hu * 1.69, 0.006, 0.006, wc(P.steelDark));
+    // pedestal cargo crane slewed over the quay edge
+    const cu = -hu * 0.3, cv = hv - 0.24;
+    f.cyl(m, cu, top, cv, 0.042, 0.05, wc(P.steelDark), 8, 0.034);
+    f.box(s, cu, top + 0.05, cv, 0.09, 0.05, 0.075, wc(CRANE_ORANGE));
+    f.box(s, cu - 0.02, top + 0.1, cv, 0.04, 0.032, 0.05, wc(GLASS_WATERFRONT), { top: wc(CRANE_ORANGE) });
+    f.quad(m, [cu + 0.035, top + 0.07, cv - 0.008], [cu + 0.3, top + 0.22, cv - 0.008], [cu + 0.3, top + 0.24, cv - 0.008], [cu + 0.035, top + 0.1, cv - 0.008], wc(CRANE_ORANGE));
+    f.quad(m, [cu + 0.035, top + 0.1, cv + 0.008], [cu + 0.3, top + 0.24, cv + 0.008], [cu + 0.3, top + 0.22, cv + 0.008], [cu + 0.035, top + 0.07, cv + 0.008], wc(CRANE_ORANGE));
+    f.quad(m, [cu + 0.035, top + 0.1, cv - 0.008], [cu + 0.3, top + 0.24, cv - 0.008], [cu + 0.3, top + 0.24, cv + 0.008], [cu + 0.035, top + 0.1, cv + 0.008], wc(shade(CRANE_ORANGE, 1.12)));
+    f.box(m, cu + 0.296, top + 0.12, cv, 0.005, 0.11, 0.005, wc(P.steelDark));
+    f.box(s, cu + 0.296, top + 0.096, cv, 0.05, 0.026, 0.038, wc(CRATE_WOOD));
   });
 
   // High-mast port floodlight tower
@@ -235,9 +297,31 @@ export function buildContainerYard(lot: Lot): void {
         for (let t = 0; t < tiers; t++) {
           const colRGB = stratifiedPick(CONTAINER_COLORS, lot.tx + col, lot.ty + row + t, 31 + t);
           emitIsoContainer(f, cu, y + 0.018 + t * 0.07, cv, 0.34, 0.12, colRGB, wc);
+          containerTrim(f, cu, y + 0.018 + t * 0.07, cv, 0.34, 0.12, wc(colRGB), false); // door ends only: many boxes
         }
       }
     }
+    // painted stacking bays, reach stacker in the front aisle, gate hut with barrier and a boundary fence
+    const top = y + 0.018;
+    for (let k = -4; k <= 4; k++) f.flat(s, k * hu * 0.21 - 0.004, hv - 0.2, k * hu * 0.21 + 0.004, hv - 0.09, top + 0.0025, wc(HAZARD));
+    const ru = -hu * 0.34, rv = hv - 0.14;
+    f.box(s, ru, top + 0.012, rv, 0.13, 0.038, 0.062, wc(CRANE_ORANGE));
+    f.box(s, ru - 0.035, top + 0.05, rv, 0.045, 0.04, 0.048, wc(GLASS_WATERFRONT), { top: wc(CRANE_ORANGE) });
+    for (const k of [-0.045, 0.045]) f.box(s, ru + k, top, rv, 0.034, 0.03, 0.078, FENDER_BLACK);
+    f.quad(m, [ru - 0.05, top + 0.09, rv + 0.012], [ru + 0.11, top + 0.15, rv + 0.012], [ru + 0.11, top + 0.172, rv + 0.012], [ru - 0.05, top + 0.112, rv + 0.012], wc(CRANE_ORANGE));
+    f.quad(m, [ru - 0.05, top + 0.112, rv - 0.012], [ru + 0.11, top + 0.172, rv - 0.012], [ru + 0.11, top + 0.172, rv + 0.012], [ru - 0.05, top + 0.112, rv + 0.012], wc(shade(CRANE_ORANGE, 1.12)));
+    f.box(m, ru + 0.112, top + 0.13, rv, 0.018, 0.024, 0.085, wc(P.steelDark));
+    const gu = hu * 0.72, gv = hv - 0.14;
+    f.box(s, gu, top, gv, 0.11, 0.085, 0.09, wc(PIER_WHITE));
+    f.box(s, gu, top + 0.085, gv, 0.13, 0.012, 0.11, wc(CRANE_BLUE));
+    f.face(s, gu, gv + 0.045, 0, 1, -0.035, 0.035, top + 0.032, top + 0.064, wc(GLASS_WATERFRONT), 0, 0.0025);
+    for (let i = 0; i < 6; i++) f.box(m, gu - 0.1 - i * 0.036, top + 0.036, gv + 0.02, 0.036, 0.009, 0.009, i % 2 ? FENDER_BLACK : HAZARD);
+    f.box(m, gu - 0.078, top, gv + 0.02, 0.016, 0.046, 0.016, wc(P.steelDark));
+    quayForklift(f, hu * 0.3, hv - 0.11, top, -1, wc(CRANE_YELLOW));
+    quayGoods(f, hu * 0.04, -hv + 0.11, top, wc);
+    for (let k = -4; k <= 4; k++) f.box(m, k * hu * 0.23, top, -hv + 0.052, 0.008, 0.046, 0.008, wc(P.steelDark));
+    f.box(m, 0, top + 0.04, -hv + 0.052, hu * 1.85, 0.005, 0.005, wc(P.steelDark));
+    f.box(m, 0, top + 0.022, -hv + 0.052, hu * 1.85, 0.005, 0.005, wc(P.steelDark));
   });
   farOnly(f, () => {
     f.box(s, 0, y + 0.018, 0, hu * 1.5, 0.12, hv * 1.3, wc(CRANE_BLUE));

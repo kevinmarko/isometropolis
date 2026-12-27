@@ -24,9 +24,9 @@ import {
   parapet,
   pitchedRoof,
   weatherCol,
-  windowedBlock,
   type Lot,
 } from '../kit.ts';
+import { bed, crateStack, doorTrim, kitBlock, roofBits, winTrim } from './civicTrim.ts';
 import { dayGlassTint, WARM_LIT, COOL_LIT } from '../world/shared.ts';
 
 const WARM = rgb('#ffd98a');
@@ -64,6 +64,9 @@ interface C {
   /** height factor for bigger footprints */
   k: number;
 }
+
+/** Pale stone for sills, lintels and door surrounds. */
+const FRAME = rgb('#e2dac6');
 
 function mk(lot: Lot, prime: number): C {
   const boarded = lot.abandoned || lot.damaged || lot.scorched;
@@ -118,6 +121,7 @@ function pane(c: C, cu: number, cv: number, nu: number, nv: number, hw: number, 
   const { f, s, g, on } = c;
   f.face(s, cu, cv, nu, nv, -hw - 0.006, hw + 0.006, y0 - 0.006, y1 + 0.006, frame, 0, off);
   f.face(g, cu, cv, nu, nv, -hw, hw, y0, y1, dayGlassTint(GLASS, WARM_LIT, on, 0.14), on ? eOn : 0, off + 0.003);
+  winTrim(f, cu, cv, nu, nv, -hw, hw, y0, y1, off + 0.003, frame, { ext: 0.0085 });
 }
 
 /** Round-headed window with a surround and a central mullion. */
@@ -129,6 +133,7 @@ function archWindow(c: C, cu: number, cv: number, nu: number, nv: number, hw: nu
     f.face(s, cu, cv, nu, nv, -0.0025, 0.0025, y0, y1 - 0.004, frame, 0, off + 0.0055);
     if (y1 - y0 > 0.07) f.face(s, cu, cv, nu, nv, -hw, hw, y1 - hw - 0.0025, y1 - hw + 0.0025, frame, 0, off + 0.008);
   });
+  winTrim(f, cu, cv, nu, nv, -hw, hw, y0, y1, off + 0.003, frame, { lintel: false, bars: 0, ext: 0.009 });
 }
 
 /** Round-arched doorway with a warm fanlight. */
@@ -136,6 +141,7 @@ function archDoor(c: C, u: number, v: number, y0: number, hw: number, h: number,
   const { f, s, e, on } = c;
   archFace(f, s, u, v, 0, 1, 0, hw + 0.012, y0, y0 + h + 0.012, trim, 0, 0.0075);
   archFace(f, s, u, v, 0, 1, 0, hw, y0, y0 + h, c.wc(leaf), 0, 0.0105);
+  doorTrim(f, u, v, 0, 1, hw, y0, y0 + h, 0.0105, { trim: trim, jambs: false, leaf: c.wc(leaf) });
   if (on) archFace(f, e, u, v, 0, 1, 0, hw * 0.6, y0 + h * 0.45, y0 + h * 0.92, WARM, 2.7, 0.013);
 }
 
@@ -143,6 +149,7 @@ function archDoor(c: C, u: number, v: number, y0: number, hw: number, h: number,
 function door(c: C, u: number, v: number, y0: number, hw: number, h: number, col: RGB, off = 0.0095): void {
   const { f, s, e, on } = c;
   f.face(s, u, v, 0, 1, -hw, hw, y0, y0 + h, c.wc(col), 0, off);
+  doorTrim(f, u, v, 0, 1, hw, y0, y0 + h, off, { trim: c.wc(FRAME), leaf: c.wc(col) });
   if (on) f.face(e, u, v, 0, 1, -hw * 0.65, hw * 0.65, y0 + h * 0.4, y0 + h * 0.9, WARM, 2.7, off + 0.003);
 }
 
@@ -163,6 +170,7 @@ function flatRoof(c: C, u0: number, v0: number, u1: number, v1: number, y: numbe
   const { f, s, wc } = c;
   parapet(f, u0, v0, u1, v1, y, h, 0.014, rim);
   f.flat(s, u0 + 0.017, v0 + 0.017, u1 - 0.017, v1 - 0.017, y + 0.0035, wc(deck));
+  roofBits(f, u0 + 0.017, v0 + 0.017, u1 - 0.017, v1 - 0.017, y + 0.0035, wc(rgb('#b9bcbd')));
 }
 
 /** Small roof plant box with a cap, grounded at y. */
@@ -617,7 +625,7 @@ function buildSignalJunction(lot: Lot): void {
   const brick = c.col('#a3503e'), cream = c.col('#efe4c4'), green = c.col('#3f6a52'), slate = c.col('#5a6678'), red = c.col('#c2362a');
   // low halt building
   const u0 = d > 0 ? -st.hw : -st.hw + 0.3, u1 = d > 0 ? st.hw - 0.3 : st.hw;
-  const top = windowedBlock(f, u0, st.hV0, u1, st.hV1, st.y, 1, { wall: brick, trim: cream, roof: slate, bayW: 0.1, floorH: 0.13 * c.k, lit: c.lit, boarded: c.boarded, parapet: false, clutter: false, entrance: false, cornice: false }, c.seed);
+  const top = kitBlock(c, f, u0, st.hV0, u1, st.hV1, st.y, 1, { wall: brick, trim: cream, roof: slate, bayW: 0.1, floorH: 0.13 * c.k, lit: c.lit, boarded: c.boarded, parapet: false, clutter: false, entrance: false, cornice: false }, c.seed);
   pitchedRoof(f, u0, st.hV0, u1, st.hV1, top, 0.085, slate, { kind: 'gable', overhang: 0.018, trim: cream, gableWall: brick, chimney: { u: (u0 + u1) / 2 - 0.08, col: rgb('#8e4434'), h: 0.13 } });
   door(c, (u0 + u1) / 2, st.hV1, st.y + 0.002, 0.03, 0.09, rgb('#3f6a52'), 0.012);
   // signal box
@@ -878,6 +886,17 @@ function buildOculus(lot: Lot): void {
   f.quad(s, [-st.hw * 0.9, vy + 0.05, z0], [-st.hw * 0.9, vy, zm], [st.hw * 0.9, vy, zm], [st.hw * 0.9, vy + 0.05, z0], white);
   f.quad(s, [-st.hw * 0.9, vy, zm], [-st.hw * 0.9, vy + 0.05, z1], [st.hw * 0.9, vy + 0.05, z1], [st.hw * 0.9, vy, zm], shadow);
   stationLife(c, st, 5928);
+  // ticket totems, benches under the wings and planted beds at the ends
+  detail(f, () => {
+    for (const k of [-1, 1]) {
+      for (let i = 0; i < 3; i++) {
+        const tu = k * (st.hw * 0.3 + i * 0.07);
+        f.box(s, tu, st.y, z1 + 0.004, 0.022, 0.055, 0.016, c.col('#3f5f78'), { top: white, noBottom: true });
+        f.face(s, tu, z1 + 0.012, 0, 1, -0.0075, 0.0075, st.y + 0.03, st.y + 0.046, c.col('#9ee8ff'), 0, 0.0025);
+      }
+      bed(f, k < 0 ? -st.hw * 0.86 : st.hw * 0.42, zc + halfD * 0.62 + 0.03, k < 0 ? -st.hw * 0.42 : st.hw * 0.86, zc + halfD * 0.62 + 0.062, st.y, white, c.col('#5f9a4a'));
+    }
+  });
 }
 
 /* -------------------------------------------------------------------------------------------- */
@@ -2387,7 +2406,7 @@ function buildTelegraph(lot: Lot): void {
   const brick = c.col('#9e4c3c'), stone = c.col('#e8ddc2'), slate = c.col('#53606e'), iron = c.col('#4a535e'), wood = c.col('#7a5638');
   const w = L.hw * 0.7, u = -d * (L.hw - w);
   const v1 = L.vF - 0.03, v0 = Math.max(L.vB, v1 - 0.36 * c.k);
-  const top = windowedBlock(f, u - w, v0, u + w, v1, L.y, 2, { wall: brick, trim: stone, roof: slate, bayW: 0.11, floorH: 0.11 * c.k, lit: c.lit, boarded: c.boarded, parapet: false, clutter: false, entrance: false, cornice: false }, c.seed);
+  const top = kitBlock(c, f, u - w, v0, u + w, v1, L.y, 2, { wall: brick, trim: stone, roof: slate, bayW: 0.11, floorH: 0.11 * c.k, lit: c.lit, boarded: c.boarded, parapet: false, clutter: false, entrance: false, cornice: false }, c.seed);
   pitchedRoof(f, u - w, v0, u + w, v1, top, 0.13 * c.k, slate, { kind: 'gable', overhang: 0.004, trim: stone, gableWall: brick });
   // stepped gables at both ends
   const zc = (v0 + v1) / 2, hd = (v1 - v0) / 2;
@@ -2610,6 +2629,16 @@ function buildGoogieDriveUp(lot: Lot): void {
   person(c, u - w * 0.1, v1 + 0.03, L.y, rgb('#c94a5a'));
   lampPost(f, -d * (c.hu - 0.055), c.hv - 0.17, L.y, 0.12, on);
   gardenTrees(c, v0, L.hw, L.y, 5984);
+  // parcels on a trolley, post boxes by the glass wall and planted beds
+  detail(f, () => {
+    for (let i = 0; i < 3; i++) {
+      f.box(s, u - w * 0.82 + i * 0.045, L.y, v1 + 0.028, 0.03, 0.046, 0.026, c.col('#c9342c'), { top: c.col('#e0634a'), noBottom: true });
+      f.face(s, u - w * 0.82 + i * 0.045, v1 + 0.041, 0, 1, -0.009, 0.009, L.y + 0.03, L.y + 0.035, cream, 0, 0.0025);
+    }
+    crateStack(f, u + w * 0.12, L.y, v1 + 0.022, 4, c.col('#c49a64'));
+    bed(f, u - w, v0 - 0.05, u + w * 0.55, v0 - 0.012, L.y, cream, c.col('#5f9a4a'));
+    for (let i = 0; i < 5; i++) f.face(s, u - w + 0.02, v0 + 0.05 + i * ((v1 - v0 - 0.1) / 4), -1, 0, -0.016, 0.016, L.y + 0.04, L.y + 0.09, c.col('#45606f'), 0, 0.004);
+  });
 }
 
 // Reference: postal telecom towers (BT Tower, London; 1960s General Post Office microwave towers): a tall drum shaft, stacked dish galleries and a low post hall. Simplified.

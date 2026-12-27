@@ -13,6 +13,7 @@ import { latticeXY, seededR, seededXY } from './designSeed.ts';
 import { stratifiedIndex } from './spatialVariety.ts';
 import type { LotBuilder } from './registry.ts';
 import { isNightlifeVenue } from '../../sim/nightlife.ts';
+import { dressEntry } from './world/signature.ts';
 
 export type SilhouetteFamily = 'round' | 'stepped';
 
@@ -274,7 +275,7 @@ function rebuildWorldIndices(): void {
 
 export function registerWorldStyleEntries(packId: string, entries: readonly WorldStyleBuilderEntry[]): void {
   if (worldStylePacks.has(packId)) return;
-  worldStylePacks.set(packId, entries);
+  worldStylePacks.set(packId, entries.map(dressEntry));
   rebuildWorldIndices();
   notifyChanged();
 }

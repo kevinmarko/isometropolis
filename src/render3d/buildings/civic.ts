@@ -36,6 +36,7 @@ import {
   lampPost,
   lawn,
   mansard,
+  type Frame,
   pad,
   portico,
   rgb,
@@ -71,7 +72,12 @@ import {
   buildServicePlaza,
   buildWaterTaxiStop,
 } from './civicExpansion.ts';
-import { CIV, blueLamps, civicVariant, hoop, parasol, pinnacle, ringBand } from './civicKit.ts';
+import {
+  CIV, blueLamps, civicVariant, hoop, parasol, pinnacle, ringBand,
+  barrels, bunting, chimneyPot, crateStack, emblemSign, fireBell, gardenBed, guardian, hoseCoil, hoseReel,
+  roofLantern, sandpit, signBoard, skylight, statue, stretcher, swingSet, urn, wallBanner,
+  wallEmblem, wallLantern,
+} from './civicKit.ts';
 
 
 import {
@@ -160,7 +166,18 @@ function buildTownHall(lot: Lot): void {
         f.face(s, su, v1, 0, 1, -0.022, 0.022, y, y + 0.044, wc(i % 2 ? civCol : P.red), 0, 0.006);
         f.face(s, su, v1, 0, 1, -0.007, 0.007, y + 0.015, y + 0.029, P.gold, 0, 0.009);
       }
+      // Gilt finials crowning both gable ends
+      for (const gu of [u0 - 0.008, u1 + 0.008]) f.cyl(f.b.m, gu, rTop, (v0 + v1) / 2, 0.012, 0.038, P.gold, 5, 0.002);
+      for (const side of [-1, 1]) {
+        f.box(s, side * 0.072, plazaY + 0.002, v1 + 0.02, 0.022, 0.16, 0.022, wc(P.timber));
+        f.box(s, side * 0.072, plazaY + 0.162, v1 + 0.02, 0.03, 0.012, 0.03, wc(P.woodLight));
+        f.cyl(f.b.m, side * 0.072, plazaY + 0.174, v1 + 0.02, 0.011, 0.02, P.gold, 5, 0.002);
+      }
+      // flagstone path from the door to the lane
+      for (let i = 0; i < 3; i++) f.flat(s, -0.035 + (i % 2) * 0.012, v1 + 0.02 + i * 0.036, 0.025 + (i % 2) * 0.012, v1 + 0.048 + i * 0.036, plazaY + 0.0015, wc(P.limestone[3]));
       if (boarded) return;
+      fireBell(f, hu - 0.085, v1 + 0.075, plazaY);
+      crateStack(f, -hu + 0.075, v1 + 0.072, plazaY, wc(P.woodLight));
       for (let i = 0; i < 3; i++) f.box(s, hu - 0.05, plazaY + i * 0.016, 0, 0.04, 0.015, 0.12 - i * 0.025, wc(i % 2 ? P.woodLight : P.wood));
       propBarrel(f, -hu + 0.052, v1 - 0.1, plazaY, wc(P.wood));
       propBarrel(f, -hu + 0.052, v1 - 0.062, plazaY, wc(P.timber));
@@ -309,6 +326,14 @@ function buildTownHall(lot: Lot): void {
       f.box(s, side * (hu - 0.08), plazaY, cv1 + 0.06, 0.05, 0.018, 0.034, trim, { top: wc(P.hedge) });
     }
     propBollards(f, [[-0.17, hv - 0.025], [-0.095, hv - 0.025], [0.095, hv - 0.025], [0.17, hv - 0.025]], plazaY, wc(P.steelDark));
+    // Founders' statues at the plaza corners, stone lions at the foot of the steps, urns, wing banners and beds
+    for (const side of [-1, 1]) {
+      statue(f, side * (hu - 0.075), cv1 + 0.215, plazaY, 1.15, wc(P.copper), trim);
+      guardian(f, side * (portHalf + 0.022), cv1 + 0.21, plazaY, trim);
+      urn(f, side * (portHalf + 0.012), cv1 + 0.138, plazaY + 0.022, trim);
+      gardenBed(f, side * Math.min(hu - 0.21, portHalf + 0.13), hv - 0.042, plazaY, 0.08, 0.032, wc(rgb('#c9566a')), trim);
+      wallBanner(f, side * (hu - 0.11), cv1 - 0.05, 0, 1, 0, plazaY + 0.205, 0.1, wc(civCol), 0.02);
+    }
   });
 }
 
@@ -346,6 +371,13 @@ function buildMayorsManor(lot: Lot): void {
       f.box(s, side * (hu - 0.15), 0.008, hv - 0.065, 0.09, 0.012, 0.028, wc(P.hedge), { top: wc(rgb('#b8606c')) });
     }
     if (boarded || abandoned) return;
+    for (const side of [-1, 1]) {
+      // lamps on the gate piers, urns by the steps and clipped beds along the front windows
+      wallLantern(f, side * (gapF / 2 + 0.015), hv - 0.033, 0, 1, 0, 0.034, lit > 0);
+      urn(f, side * Math.min(0.2, gapF / 2 + 0.075), v1 + 0.075, 0.008, wc(P.limestone[0]), 1.15);
+      gardenBed(f, side * (hu - 0.2), v1 + 0.035, 0.012, 0.13, 0.034, wc(rgb('#d9c9e8')), wc(P.limestone[2]));
+    }
+    statue(f, -(gapF / 2 + 0.14), hv - 0.12, 0.008, 0.95, wc(P.copper), wc(P.limestone[0]));
     if (era <= 3) propCart(f, gapF / 2 + 0.15, hv - 0.12, 0.016, wc(P.timber), wc(P.red));
     else {
       car(f, gapF / 2 + 0.15, hv - 0.12, true, wc(rgb('#2b2f35')), 0.01);
@@ -530,6 +562,13 @@ function buildHospital(lot: Lot): void {
         propCrossSign(f, cu - 0.01, v1 - 0.012, plazaY);
         propCart(f, cu + 0.1, splitV + 0.07, plazaY, wc(P.wood), wc(P.white));
         propBarrel(f, wU1 + 0.034, splitV + 0.05, plazaY, wc(P.wood));
+        // Red-cross crest on the front wing, a lit doorway lantern, a stretcher and the physic-garden beds
+        wallEmblem(f, (u0 + wU1) / 2, v1 - 0.04, 0, 1, 0, plazaY + 0.14, 0.032, 'medical', 0.018);
+        wallLantern(f, wU1, (splitV + v1) / 2, 1, 0, 0, plazaY + 0.09, lit > 0);
+        stretcher(f, cu - 0.06, splitV + 0.04, plazaY);
+        for (const du of [-0.15, -0.02]) gardenBed(f, u0 + 0.2 + du, v1 - 0.008, plazaY, 0.1, 0.028, wc(rgb('#d9c9e8')), trim);
+        roofLantern(f, (u0 + u1) / 2, (v0 + splitV) / 2, topM + 0.062, 0.026, wall, wc(P.terracottaDark), 0.03);
+        wallLantern(f, cu, splitV, 0, 1, -0.1, plazaY + 0.07, lit > 0);
       });
     }
     return;
@@ -565,6 +604,15 @@ function buildHospital(lot: Lot): void {
         propAmbulance(f, 0, v1 - 0.04 - (v1 - 0.04 - v0) * 0.11, plazaY, wc(P.stucco[3]));
         propCrossSign(f, 0.075, v1 + 0.012, plazaY);
         propBikeRack(f, -0.075, v1 + 0.012, plazaY);
+        // Crest on each ward front, shrubbery under the windows, urns and roof ventilators
+        for (const side of [-1, 1]) {
+          const wu = side * ((u1 - u0) / 2 - wingW / 2);
+          wallEmblem(f, wu, v1 - 0.04, 0, 1, 0, plazaY + FLOOR_H + 0.004, 0.028, 'medical', 0.018);
+          gardenBed(f, wu, v1 - 0.012, plazaY, wingW * 0.72, 0.028, wc(rgb('#d9c9e8')), trim);
+          urn(f, side * 0.1, v1 - 0.075, plazaY, trim, 1.15);
+          roofLantern(f, wu, v0 + 0.13, hRes.topY + 0.016, 0.022, trim, wc(TEAL), 0.022);
+        }
+        stretcher(f, -0.09, v1 - 0.14, plazaY);
       });
     }
     return;
@@ -677,6 +725,12 @@ function buildHospital(lot: Lot): void {
     propAmbulance(f, canHalf + 0.12, hv - 0.058, plazaY, white);
     propRail(f, -canHalf - 0.16, pv1 + 0.016, -canHalf - 0.04, pv1 + 0.016, plazaY, P.steel);
     propBikeRack(f, -canHalf - 0.13, hv - 0.044, plazaY);
+    // Emergency sign on the canopy, a waiting stretcher, urns at the doors and plant on the podium roof
+    signBoard(f, 0, pv1 + 0.055, 0, 1, -canHalf * 0.8, canHalf * 0.8, canY + 0.02, canY + 0.046, wc(P.red), white, 6, 0.002);
+    for (const side of [-1, 1]) urn(f, side * (canHalf + 0.04), pv1 + 0.022, plazaY, trim, 1.2);
+    stretcher(f, -canHalf + 0.07, pv1 + 0.032, plazaY);
+    wallEmblem(f, -canHalf - 0.12, pv1, 0, 1, 0, pTop - 0.075, 0.036, 'medical', 0.022);
+    for (const du of [-0.09, 0.02]) f.box(s, du, pTop + 0.002, v0 + 0.055, 0.07, 0.028, 0.045, wc(P.steel), { top: wc(P.steelDark) });
   });
 
   if (!boarded) {
@@ -799,6 +853,10 @@ function buildSchool(lot: Lot): void {
       propRailing(f, -hu + 0.035, -0.07, hv - 0.026, plazaY, rail);
       propRailing(f, 0.07, hu - 0.035, hv - 0.026, plazaY, rail);
       propBikeRack(f, 0.26, v1 + 0.034, plazaY);
+      // Playground corner: swings, sandpit, the school crest over the door and a line of bunting
+      swingSet(f, -hu + 0.15, v1 + 0.033, plazaY);
+      sandpit(f, hu - 0.1, v1 + 0.033, plazaY, 0.08, 0.048);
+      wallEmblem(f, 0, v1, 0, 1, 0, plazaY + 0.19, 0.03, 'school', 0.02);
       if (!compound) propHopscotch(f, 0, v1 + 0.12, plazaY);
       if (era >= 3) {
         for (const side of [-1, 1]) f.box(f.b.m, side * (u1 - 0.008), plazaY, v1 + 0.006, 0.007, topY - plazaY, 0.007, P.steelDark);
@@ -1001,6 +1059,16 @@ function buildHighSchool(lot: Lot): void {
         propBikeRack(f, Math.max(gymU1 + 0.055, entryU - 0.14), mainV1 + 0.032, plazaY);
       }
       bench(f, Math.min(u1 - 0.06, entryU + 0.06), mainV1 + 0.036, true, plazaY);
+      // Crest beside the door, the team banner, a scoreboard by the pitch and urns at the steps
+      wallEmblem(f, entryU, mainV1, 0, 1, 0, plazaY + 0.182, 0.03, 'school', 0.033);
+      wallBanner(f, entryU, mainV1, 0, 1, 0.1, plazaY + 0.2, 0.095, wc(civCol), 0.033);
+      for (const side of [-1, 1]) urn(f, entryU + side * 0.085, mainV1 + 0.022, plazaY, trim);
+      if (!compound) {
+        const su = gymU1 - 0.11, sv = v1 - 0.012;
+        for (const d of [-0.04, 0.04]) f.box(f.b.m, su + d, plazaY, sv, 0.006, 0.05, 0.006, wc(P.steelDark));
+        f.box(s, su, plazaY + 0.05, sv, 0.11, 0.044, 0.008, wc(rgb('#2f4a38')));
+        signBoard(f, su, sv + 0.004, 0, 1, -0.048, 0.048, plazaY + 0.058, plazaY + 0.086, wc(rgb('#2f4a38')), CHALK, 5, 0.002);
+      }
     });
   }
 }
@@ -1559,7 +1627,14 @@ function buildFireStation(lot: Lot): void {
   }
 
   fireApron(lot, bays, bayHW, v1);
+  drillYard(lot, (mainU1 + u1) / 2 + 0.008, tV1 + 0.012);
   detail(f, () => {
+    // Flame shields in the engine-house gables, lanterns between the doors and the turnout bell on the apron
+    for (const gu of bays) wallEmblem(f, gu, v1, 0, 1, 0, topY + 0.042, 0.026, 'fire', 0.015);
+    if (!boarded) {
+      wallLantern(f, midU, v1, 0, 1, 0, 0.11, lit > 0);
+      fireBell(f, midU, v1 + 0.038, 0.011);
+    }
     // Climbing ladder and drying hoses on the tower face
     propLadder(f, tCU, tV1, 0, 1, 0.012, tTop - 0.01, P.steelDark, 0.009);
     for (const du of [-0.04, 0.036]) f.face(s, tCU + du, tV1, 0, 1, -0.006, 0.006, tTop - 0.19, tTop - 0.03, wc(P.stucco[2]), 0, 0.011);
@@ -1568,6 +1643,29 @@ function buildFireStation(lot: Lot): void {
     flagPole(f, u0 + 0.075, hv - 0.04, 0.008, 0.17, lot.civCol);
   });
   if (!boarded) lampPost(f, u1 - 0.04, hv - 0.05, 0.008, 0.085, lit > 0);
+}
+
+/**
+ * The side yard of a fire station, in front of the hose tower: hose reel and coiled hoses, training cones and a
+ * timber ladder on trestles, so the building reads as a working brigade from any zoom the props show at.
+ */
+function drillYard(lot: Lot, uc: number, vBack: number): void {
+  const { f, hv, abandoned, damaged } = lot;
+  if (abandoned || damaged) return;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  const depth = hv - 0.09 - vBack;
+  if (depth < 0.2) return;
+  detail(f, () => {
+    hoseReel(f, uc, vBack + 0.045, 0.008);
+    hoseCoil(f, uc - 0.028, vBack + 0.11, 0.008);
+    // practice ladder on two trestles
+    const lv = vBack + depth * 0.62;
+    for (const d of [-0.05, 0.05]) f.box(f.b.s, uc, 0.01, lv + d, 0.062, 0.022, 0.008, wc(P.wood));
+    for (const d of [-0.022, 0.022]) f.box(f.b.m, uc + d, 0.032, lv, 0.006, 0.007, 0.15, wc(CIV.fireRed));
+    for (let k = -2; k <= 2; k++) f.box(f.b.m, uc, 0.034, lv + k * 0.03, 0.038, 0.004, 0.004, P.steel);
+    emblemSign(f, uc, hv - 0.075, 0.008, 'fire', 0.024);
+    for (const d of [-0.04, 0.04]) f.cyl(f.b.s, uc + d, 0.01, hv - 0.125, 0.009, 0.026, wc(rgb('#e8702a')), 5, 0.001);
+  });
 }
 
 /** Front wall of a fire station: on a compound lot the engine hall steps back to leave a drill yard. */
@@ -1643,6 +1741,7 @@ function buildPoliceStation(lot: Lot): void {
       trim: ltrim,
       chimney: ridgeChimney(u0, v0, u1, v1, wc(P.limestone[3]), { kind: 'hip' }),
     });
+    policeGable(f, v1 + 0.019, topY, stone, wc(POLICE_BLUE));
     emitFrontEntry(f, 0, v1, plazaY, 0.046, 0.095, ltrim, wc(P.door));
     // blue watch banners either side of the door
     propBanners(f, 0.095, v1, plazaY + 0.085, wc(POLICE_BLUE));
@@ -1651,6 +1750,13 @@ function buildPoliceStation(lot: Lot): void {
       brazier(f, -0.13, v1 + 0.05, plazaY, 0.85, lit > 0);
       brazier(f, 0.13, v1 + 0.05, plazaY, 0.85, lit > 0);
       detail(f, () => {
+        // Crest over the door, watch lanterns, a roof bell-turret and two chimneys on the big slate hip
+        wallEmblem(f, 0, v1, 0, 1, 0, plazaY + 0.168, 0.028, 'police', 0.022);
+        for (const du of [-0.066, 0.066]) wallLantern(f, du, v1, 0, 1, 0, plazaY + 0.07, lit > 0, rgb('#8fb8ff'));
+        roofLantern(f, 0, (v0 + v1) / 2, topY + 0.065, 0.034, stone, wc(TEAL), 0.035);
+        chimneyPot(f, u0 + 0.14, v0 + 0.16, topY + 0.02, 0.085, wc(BRICK), ltrim);
+        emblemSign(f, u1 - 0.075, hv - 0.062, plazaY, 'police', 0.022);
+        barrels(f, u0 + 0.06, v1 + 0.04, plazaY, 2, wc(P.wood));
         // Wanted board, pillory and a hitching rail in front of the watchhouse
         propNotice(f, -0.27, v1 + 0.05, plazaY, wc(P.wood), wc(P.stucco[0]));
         const pu = 0.27, pv = v1 + 0.055;
@@ -1718,6 +1824,12 @@ function buildPoliceStation(lot: Lot): void {
     }
     // Roof communications microwave dish on the upper radio mast
     f.cyl(m, mu + 0.018, top2 + mastH * 0.56, mv, 0.022, 0.008, P.white, 8);
+    // Police crest on a blue board standing on the entrance canopy, and the station shield by the kerb
+    f.box(s, 0, canY + 0.018, v1 + 0.04, canHalf * 1.5, 0.038, 0.008, wc(POLICE_BLUE));
+    signBoard(f, 0, v1 + 0.044, 0, 1, -canHalf * 0.72, canHalf * 0.28, canY + 0.024, canY + 0.05, wc(POLICE_BLUE), P.white, 6, 0.002);
+    wallEmblem(f, 0, v1 + 0.044, 0, 1, canHalf * 0.5, canY + 0.038, 0.023, 'police', 0.004);
+    // Roof plant on the upper storey's lower leads
+    for (const du of [-1, 1]) f.box(s, du * (u1 - 0.05), topY + 0.002, v0 + 0.07, 0.05, 0.028, 0.05, wc(P.steel), { top: wc(P.steelDark) });
   });
 
   if (!boarded) {
@@ -1854,6 +1966,15 @@ function townHallBelfry(lot: Lot, plazaY: number): void {
     }
     propNotice(f, -(tw + 0.15), v1 + 0.07, plazaY, wc(P.wood), wc(P.white));
     propBollards(f, [[-0.17, hv - 0.025], [-0.095, hv - 0.025], [0.095, hv - 0.025], [0.17, hv - 0.025]], plazaY, wc(P.steelDark));
+    // Statue, lion pair at the tower door, window-box beds along the hall front and roof ventilators
+    statue(f, hu - 0.06, v1 + 0.085, plazaY, 1.1, wc(P.copper), trim);
+    statue(f, -hu + 0.06, v1 + 0.085, plazaY, 1.1, wc(P.copper), trim);
+    for (const side of [-1, 1]) {
+      guardian(f, side * 0.115, tv1 + 0.028, plazaY, trim, 0.85);
+      gardenBed(f, side * (tw + 0.15), v1 + 0.022, plazaY, 0.14, 0.03, wc(rgb('#c9566a')), trim);
+      roofLantern(f, side * (hu - 0.2), (v0 + v1) / 2, topY + 0.075, 0.024, wall, copper);
+    }
+    bunting(f, -0.3, -0.12, hv - 0.11, plazaY, 0.13, [wc(civCol), wc(P.white), wc(P.gold)]);
   });
 }
 
@@ -1923,7 +2044,12 @@ function fireStationCream(lot: Lot): void {
 
   fireApron(lot, bays, bayHW, v1);
   if (!boarded) lampPost(f, u0 + 0.04, hv - 0.05, 0.008, 0.085, lit > 0);
+  drillYard(lot, (u0 + tU1) / 2 - 0.006, tV1 + 0.012);
   detail(f, () => {
+    // Flame shield over the middle door, "name board" over the bays and lanterns on the piers
+    wallEmblem(f, bays[1], v1, 0, 1, 0, 0.008 + fh + 0.072, 0.03, 'fire', 0.02);
+    signBoard(f, (bays[1] + bays[2]) / 2, v1, 0, 1, -0.085, 0.085, 0.008 + fh + 0.016, 0.008 + fh + 0.044, red, trim, 7, 0.018);
+    if (!boarded) for (const d of [-1, 1]) wallLantern(f, bays[1] + d * span / 6, v1, 0, 1, 0, 0.085, lit > 0);
     propLadder(f, tCU, tV1, 0, 1, 0.012, tTop - 0.01, P.steelDark, 0.009);
     for (const du of [-0.036, 0.032]) f.face(s, tCU + du, tV1, 0, 1, -0.006, 0.006, tTop - 0.19, tTop - 0.05, wc(P.stucco[2]), 0, 0.011);
     if (boarded) return;
@@ -1997,7 +2123,12 @@ function fireStationModern(lot: Lot): void {
 
   fireApron(lot, [u0 + span * 0.27, u0 + span * 0.73], bayHW, v1);
   if (!boarded) lampPost(f, u1 - 0.04, hv - 0.05, 0.008, 0.085, lit > 0);
+  drillYard(lot, (mainU1 + u1) / 2 + 0.008, dV1 + 0.016);
   detail(f, () => {
+    // Flame shield between the bays, hose-drying lines down the drill tower and roof vents
+    wallEmblem(f, u0 + span * 0.5, v1, 0, 1, 0, 0.008 + fh + 0.07, 0.032, 'fire', 0.02);
+    for (const du of [-0.032, 0.022, 0.034]) f.box(s, (dU0 + u1) / 2 + du, 0.09 + (du > 0 ? 0.08 : 0), dV1 + 0.002, 0.009, H - 0.16 - (du > 0 ? 0.08 : 0), 0.004, wc(P.stucco[2]));
+    skylight(f, u0 + span * 0.5, v0 + 0.085, topY + 0.012, 0.09, 0.05, wc(P.white));
     propLadder(f, (dU0 + u1) / 2, dV1, 0, 1, 0.02, 0.02 + H, P.steelDark, 0.004);
     if (boarded) return;
     propHydrant(f, u0 + 0.022, hv - 0.045, 0.008);
@@ -2005,9 +2136,18 @@ function fireStationModern(lot: Lot): void {
   });
 }
 
+/** A street-facing wall gable carrying a large police shield: it breaks up a plain hip roof and names the building. */
+function policeGable(f: Frame, vFront: number, eaveY: number, wall: RGB, cap: RGB): void {
+  detail(f, () => {
+    f.rbox(f.b.s, -0.07, vFront - 0.078, 0.07, vFront, eaveY, 0.076, wall);
+    f.gable(f.b.s, 0, eaveY + 0.076, vFront - 0.039, 0.156, 0.078, 0.044, cap, false, 0.002);
+    wallEmblem(f, 0, vFront, 0, 1, 0, eaveY + 0.04, 0.029, 'police', 0.003);
+  });
+}
+
 /** Police B (era >= 3): three-storey brick precinct, blue hip roof, conical corner turret, blue lamps. */
 function policeTurret(lot: Lot, plazaY: number, u0: number, v0: number, u1: number, v1: number): void {
-  const { f, lit, abandoned, damaged } = lot;
+  const { f, hv, lit, abandoned, damaged } = lot;
   const s = f.b.s, m = f.b.m;
   const boarded = abandoned || damaged;
   const on = lit > 0 && !boarded;
@@ -2029,6 +2169,7 @@ function policeTurret(lot: Lot, plazaY: number, u0: number, v0: number, u1: numb
   }, seed);
   pitchedRoof(f, u0, v0, u1, v1, topY, 0.1, roof, { kind: 'hip', overhang: 0.016, trim });
   chequerBand(f, u0, v0, u1, v1, topY - 0.036, 0.03);
+  policeGable(f, v1 + 0.019, topY + 0.002, trim, wc(POLICE_BLUE));
 
   // Corner turret (8-sided, so none of its faces lines up with the block's walls) with a blue cone
   const tr = Math.min(0.075, (u1 - u0) * 0.11);
@@ -2040,6 +2181,15 @@ function policeTurret(lot: Lot, plazaY: number, u0: number, v0: number, u1: numb
 
   emitFrontEntry(f, 0, v1, plazaY, 0.046, 0.095, trim, wc(P.door));
   blueLamps(f, 0.078, v1 + 0.032, plazaY, on);
+  detail(f, () => {
+    // Crest and name board over the door, a second turret-side lantern, chimneys and a roof vent on the hip
+    wallEmblem(f, 0, v1, 0, 1, 0, plazaY + FLOOR_H + 0.052, 0.033, 'police', 0.02);
+    signBoard(f, 0, v1, 0, 1, -0.09, 0.09, plazaY + 0.128, plazaY + 0.156, wc(POLICE_BLUE), P.white, 6, 0.018);
+    chimneyPot(f, u1 - 0.12, v0 + 0.14, topY + 0.022, 0.085, brick, trim);
+    chimneyPot(f, u0 + 0.14, v0 + 0.14, topY + 0.022, 0.085, brick, trim);
+    roofLantern(f, 0, (v0 + v1) / 2, topY + 0.074, 0.03, trim, roof, 0.035);
+    emblemSign(f, 0.12, hv - 0.045, plazaY, 'police', 0.02);
+  });
 
   if (!boarded) {
     policeCar(f, u1 - 0.09, v1 + 0.06, plazaY, true, lit > 0);
@@ -2226,6 +2376,10 @@ function hospitalTwinSlab(lot: Lot, plazaY: number): void {
     propBollards(f, [[-canHalf - 0.032, hv - 0.032], [canHalf + 0.032, hv - 0.032]], plazaY, wc(P.steelDark));
     propBikeRack(f, -canHalf - 0.13, hv - 0.044, plazaY);
     propCrossSign(f, canHalf + 0.12, hv - 0.044, plazaY);
+    signBoard(f, 0, pv1 + 0.055, 0, 1, -canHalf * 0.8, canHalf * 0.8, canY + 0.02, canY + 0.046, wc(P.red), white, 6, 0.002);
+    for (const side of [-1, 1]) urn(f, side * (canHalf + 0.028), pv1 + 0.02, plazaY, trim, 1.2);
+    stretcher(f, canHalf + 0.085, pv1 + 0.018, plazaY);
+    wallEmblem(f, -canHalf - 0.11, pv1, 0, 1, 0, plazaY + 0.078, 0.032, 'medical', 0.022);
   });
 }
 
@@ -2308,6 +2462,12 @@ function schoolLPlan(lot: Lot, plazaY: number): void {
     detail(f, () => {
       // Bicycle rack by the doors and a street railing
       propBikeRack(f, ycu + (flip ? -0.14 : 0.14), vSplit + 0.032, plazaY + 0.004);
+      // Swings and a sandpit by the classroom wall, the crest on the gym and a flower bed under its windows
+      swingSet(f, ycu + (flip ? 0.165 : -0.165), vSplit + 0.033, plazaY + 0.004);
+      sandpit(f, ycu + (flip ? -0.2 : 0.2), v1 - 0.02, plazaY + 0.004, 0.07, 0.055);
+      wallEmblem(f, (wu0 + wu1) / 2, v1, 0, 1, 0, plazaY + 0.178, 0.032, 'school', 0.02);
+      gardenBed(f, (wu0 + wu1) / 2, v1 + 0.024, plazaY, wW * 0.72, 0.03, wc(rgb('#e3b23c')), trim);
+      bunting(f, yu0 + 0.035, yu1 - 0.035, v1 + 0.004, plazaY, 0.11, [wc(P.red), wc(P.gold), wc(COURT_BLUE)]);
       const rail = wc(P.steelDark);
       propRailing(f, -hu + 0.035, ycu - 0.06, hv - 0.026, plazaY, rail);
       propRailing(f, ycu + 0.06, hu - 0.035, hv - 0.026, plazaY, rail);
@@ -2636,6 +2796,14 @@ function libraryAlt(lot: Lot, plazaY: number, u0: number, v0: number, u1: number
       for (let k = 1; k <= 2; k++) {
         f.box(m, 0, plazaY + (aH * k) / 3, av + 0.066, aw * 2, 0.005, 0.004, P.steelDark);
       }
+      if (boarded) return;
+      wallEmblem(f, 0, av + 0.068, 0, 1, 0, plazaY + aH + 0.042, 0.024, 'book', 0.002);
+      for (const side of [-1, 1]) {
+        wallBanner(f, side * (aw + 0.07), av, 0, 1, 0, topY - 0.06, 0.15, wc(rgb('#8a3b30')), 0.033);
+        gardenBed(f, side * (aw + 0.11), av + 0.03, plazaY, 0.1, 0.032, wc(rgb('#e3b23c')), trim);
+      }
+      emblemSign(f, -hu + 0.09, hv - 0.07, plazaY, 'book', 0.022);
+      bench(f, hu - 0.15, hv - 0.04, true, plazaY);
     });
     if (!boarded) {
       lampPost(f, -aw - 0.06, hv - 0.05, plazaY, 0.085, lit > 0);
@@ -2659,6 +2827,16 @@ function libraryAlt(lot: Lot, plazaY: number, u0: number, v0: number, u1: number
   domeOnDrum(f, 0, cv, topY + 0.06, dr * 0.92, 0.05, wall, wc(P.copperDark), false, boarded ? 0 : lit);
   const portHalf = Math.min(0.18, (u1 - u0) * 0.3);
   portico(f, -portHalf, portHalf, v1 + 0.02, 0.06, plazaY, FLOOR_H * 1.5, 6, trim, false, wc(SLATE_ROOF));
+  detail(f, () => {
+    if (boarded) return;
+    for (const side of [-1, 1]) {
+      wallBanner(f, side * (portHalf + 0.07), vb1, 0, 1, 0, plazaY + 0.19, 0.11, wc(rgb('#2f5247')), 0.022);
+      gardenBed(f, side * (portHalf + 0.1), v1 - 0.008, plazaY, 0.1, 0.032, wc(rgb('#d9c9e8')), trim);
+      urn(f, side * (portHalf + 0.03), v1 + 0.055, plazaY, trim);
+    }
+    signBoard(f, 0, v1 + 0.026, 0, 1, -portHalf * 0.6, portHalf * 0.6, plazaY + FLOOR_H * 1.5 + 0.038, plazaY + FLOOR_H * 1.5 + 0.07, wc(rgb('#2f5247')), P.white, 7, 0.002);
+    emblemSign(f, -hu + 0.085, hv - 0.075, plazaY, 'book', 0.022);
+  });
   if (!boarded) {
     lampPost(f, -portHalf - 0.05, hv - 0.05, plazaY, 0.085, lit > 0);
     lampPost(f, portHalf + 0.05, hv - 0.05, plazaY, 0.085, lit > 0);
@@ -2752,6 +2930,15 @@ function buildLibrary(lot: Lot): void {
         f.box(m, fu, plazaY, av1 + 0.003, 0.007, aH, 0.006, P.steelDark);
       }
       f.box(m, 0, plazaY + aH * 0.5, av1 + 0.005, aw * 2, 0.006, 0.005, P.steelDark);
+      // Book-and-banner front: tall banners beside the atrium, the open-book sign, reading beds and roof lights
+      for (const side of [-1, 1]) {
+        wallBanner(f, side * (aw + 0.075), backV1, 0, 1, 0, Math.min(topY - 0.05, plazaY + 0.24), 0.14, wc(side < 0 ? rgb('#2f5247') : rgb('#8a3b30')), 0.022);
+        gardenBed(f, side * (aw + 0.13), backV1 + 0.028, plazaY, 0.11, 0.032, wc(rgb('#d9c9e8')), trim);
+        skylight(f, side * (u1 - 0.102), v0 + 0.106, topY + 0.004, 0.07, 0.09, trim);
+      }
+      signBoard(f, 0, av1 + 0.012, 0, 1, -aw * 0.55, aw * 0.55, plazaY + aH + 0.001, plazaY + aH + 0.031, wc(rgb('#2f5247')), P.white, 7, 0.001);
+      wallEmblem(f, 0, av1 + 0.012, 0, 1, 0, plazaY + aH + 0.061, 0.022, 'book', 0.001);
+      if (!boarded) emblemSign(f, -hu + 0.09, hv - 0.085, plazaY, 'book', 0.022);
       // Forecourt benches
       if (hu >= 0.45) {
         bench(f, -hu + 0.14, hv - 0.06, true, plazaY);
@@ -2849,6 +3036,14 @@ function buildLibrary(lot: Lot): void {
     f.box(s, portHalf + 0.032, plazaY + 0.004, mainV1 + 0.085, 0.034, 0.028, 0.034, trim);
     f.box(m, -portHalf - 0.032, plazaY + 0.032, mainV1 + 0.085, 0.02, 0.022, 0.024, wc(P.copperDark));
     f.box(m, portHalf + 0.032, plazaY + 0.032, mainV1 + 0.085, 0.02, 0.022, 0.024, wc(P.copperDark));
+    // Open-book medallion in the pediment, banners and reading beds along the front, a sign by the walk
+    wallEmblem(f, 0, mainV1 + 0.076, 0, 1, 0, plazaY + flH * (big ? 1.15 : 0.98) + 0.075 + portHalf * 0.14, portHalf * 0.11, 'book', 0.005);
+    for (const side of [-1, 1]) {
+      const bt = side * Math.min(coreU - 0.035, portHalf + 0.085);
+      wallBanner(f, 0, mainV1, 0, 1, bt, plazaY + flH * 1.05, 0.12, wc(rgb('#2f5247')), 0.033);
+      gardenBed(f, side * Math.min(coreU - 0.06, portHalf + 0.1), mainV1 + 0.03, plazaY, 0.1, 0.034, wc(rgb('#d9c9e8')), trim);
+    }
+    if (!boarded) emblemSign(f, -hu + 0.085, hv - 0.085, plazaY, 'book', 0.022);
   });
 
   if (!boarded) {
@@ -4192,6 +4387,15 @@ function buildCrematorium(lot: Lot): void {
     for (const side of [-1, 1]) {
       f.box(s, side * (hu - 0.085), plazaY, v1 + 0.02, 0.06, 0.032, 0.04, wc(P.hedge));
     }
+    // A quiet memorial front: porch columns under a stone lintel, urns, memorial wreath beds and roof lanterns
+    for (const side of [-1, 1]) {
+      f.cyl(s, side * 0.068, plazaY, v1 + 0.038, 0.01, 0.112, wc(P.limestone[3]), 6);
+      urn(f, side * 0.1, v1 + 0.035, plazaY, wc(P.limestone[2]), 1.1);
+      gardenBed(f, side * (hu - 0.21), v1 + 0.028, plazaY, 0.12, 0.032, wc(rgb('#d9c9e8')), wc(P.limestone[3]));
+      roofLantern(f, side * (u1 - 0.09), v1 - 0.09, hallTop + 0.002, 0.028, wc(P.limestone[2]), wc(P.copper), 0.034);
+    }
+    f.box(s, 0, plazaY + 0.112, v1 + 0.023, 0.17, 0.018, 0.044, wc(P.limestone[3]));
+    f.gable(s, 0, plazaY + 0.13, v1 + 0.022, 0.182, 0.052, 0.032, wc(SLATE_DEEP), false, 0.002);
     if (!boarded) {
       lampPost(f, -0.15, hv - 0.04, plazaY, 0.09, on);
       lampPost(f, 0.15, hv - 0.04, plazaY, 0.09, on);
@@ -4250,6 +4454,16 @@ function buildHomelessShelter(lot: Lot): void {
     bench(f, 0.17, hv - 0.06, false, plazaY);
     f.box(s, -hu + 0.08, plazaY, hv - 0.06, 0.055, 0.024, 0.04, wc(P.hedge));
     f.box(s, hu - 0.08, plazaY, hv - 0.06, 0.055, 0.024, 0.04, wc(P.hedge));
+    // Welcome board over the awning, chimneys, roof lights, donated crates and the soup table
+    signBoard(f, 0, v1, 0, 1, -0.14, 0.14, plazaY + 0.104, plazaY + 0.132, wc(TEAL), P.white, 7, 0.016);
+    for (const side of [-1, 1]) chimneyPot(f, side * (u1 - 0.14), v0 + 0.12, topY + 0.02, 0.09, wc(P.bricks[0]), wc(P.limestone[2]));
+    skylight(f, 0, v0 + 0.09, topY + 0.04, 0.09, 0.05, wc(P.limestone[2]));
+    crateStack(f, hu - 0.1, v1 + 0.033, plazaY);
+    barrels(f, -hu + 0.085, v1 + 0.03, plazaY, 2);
+    const tu = -hu + 0.27;
+    f.box(s, tu, plazaY + 0.022, v1 + 0.032, 0.09, 0.006, 0.032, wc(P.woodLight));
+    for (const d of [-0.036, 0.036]) f.box(s, tu + d, plazaY, v1 + 0.032, 0.006, 0.022, 0.026, wc(P.wood));
+    f.cyl(f.b.m, tu - 0.018, plazaY + 0.028, v1 + 0.032, 0.014, 0.02, wc(P.steelDark), 7, 0.015);
     if (!boarded) {
       lampPost(f, 0, hv - 0.04, plazaY, 0.09, on);
     }
@@ -4316,6 +4530,16 @@ function buildMayorsStatue(lot: Lot): void {
 
     f.box(s, -hu + 0.08, plazaY, -hv + 0.08, 0.06, 0.024, 0.06, wc(P.hedge));
     f.box(s, hu - 0.08, plazaY, -hv + 0.08, 0.06, 0.024, 0.06, wc(P.hedge));
+    // Name plaque, chain-linked posts round the pedestal, flower beds, urns and benches facing the figure
+    f.box(f.b.m, 0, plazaY + 0.008, 0.128, 0.08, 0.024, 0.005, goldTrim);
+    for (const side of [-1, 1]) {
+      for (const sv of [-0.17, 0, 0.17]) f.cyl(f.b.m, side * 0.17, plazaY, sv, 0.006, 0.032, wc(P.steelDark), 5);
+      f.box(f.b.m, side * 0.17, plazaY + 0.024, 0, 0.003, 0.003, 0.34, wc(P.steelDark));
+      gardenBed(f, side * (hu - 0.11), 0, plazaY, 0.07, 0.3, wc(rgb('#c9566a')), stoneTrim);
+      gardenBed(f, side * 0.17, hv - 0.11, plazaY, 0.14, 0.055, wc(rgb('#e3b23c')), stoneTrim);
+      urn(f, side * 0.2, -hv + 0.11, plazaY, stoneTrim, 1.3);
+      bench(f, side * 0.17, -hv + 0.2, true, plazaY);
+    }
     if (!boarded) {
       lampPost(f, -hu + 0.08, hv - 0.08, plazaY, 0.085, on);
       lampPost(f, hu - 0.08, hv - 0.08, plazaY, 0.085, on);

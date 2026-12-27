@@ -44,6 +44,7 @@ import {
 import { WARM_LIT, dayGlassTint, emitStrut } from '../world/shared.ts';
 import { archFace } from '../heroKit.ts';
 import type { ResidentialExpansionEntry } from '../residentialExpansion.ts';
+import { doorTrimAt, dressed, winTrim } from './resTrim.ts';
 
 const Y0 = 0.008;
 const LANTERN = rgb('#ffd480');
@@ -103,6 +104,7 @@ function lantern(c: C, u: number, v: number, y: number, col: RGB = LANTERN): voi
 /** Door slab proud of the front wall at v = vEdge. */
 function door(c: C, u: number, vEdge: number, y: number, w: number, h: number, col: RGB): void {
   c.f.rbox(c.f.b.s, u - w / 2, vEdge + 0.005, u + w / 2, vEdge + 0.013, y, h, col);
+  doorTrimAt(c.f, u, vEdge, 0, 1, y, w, h, col, 0.013);
 }
 
 /** One custom window pane on a vertical plane (lit with the residential schedule when powered). */
@@ -111,6 +113,7 @@ function pane(c: C, cu: number, cv: number, nu: number, nv: number, t0: number, 
   const on = c.lit > 0 && !c.boarded && hash01(c.seed + k * 13, k * 7 + 3, 3452) < c.lit * 0.85;
   if (on) f.face(f.b.e, cu, cv, nu, nv, t0, t1, y0, y1, mix(day, WARM_PANE, 0.1), 0.5 + hash01(c.seed + k, 5, 3453) * 0.3, off);
   else f.face(f.b.s, cu, cv, nu, nv, t0, t1, y0, y1, day, 0, off);
+  winTrim(f, cu, cv, nu, nv, t0, t1, y0, y1, off);
 }
 
 /** Glass box in the glass batch: reflective by day, a soft residential glow (0.3, so a lit roof or gallery box never blows out to flat cream) at night on some boxes. */
@@ -1621,10 +1624,49 @@ function buildTrellickServiceTowerSlab(lot: Lot): void {
   });
 }
 
+/** Yard props per design, placed into whatever room it leaves free (most important first). */
+const YARDS: Readonly<Record<string, string>> = {
+  roman_insula_arcade_flats: 'crates urn barrel cart wash',
+  shibam_mud_tower_houses: 'urn crates cart wash',
+  medina_mashrabiya_tenement: 'urn crates pots wash',
+  edo_nagaya_tenement: 'pump wash crates barrel pots',
+  tyrolean_farmhouse_flats: 'wood veg well bench barrel',
+  medieval_hospice_cloister: 'veg well bench barrel',
+  glasgow_bay_close_tenement: 'wash bins bench bike coop',
+  haussmann_corner_dome_flats: 'cafe cafe lamp bench',
+  budapest_ganghaz_courtyard: 'bench bike bins pots',
+  prague_turret_tenement: 'lamp bench cafe bins',
+  odessa_gallery_block: 'wash bench pots cafe',
+  mumbai_marine_drive_deco: 'lamp planter bike vending',
+  shanghai_lilong_shikumen: 'wash bike pots vending',
+  nyc_fire_escape_tenement: 'bins bins vending bike bench',
+  london_mansion_block: 'lamp topiary bench bollards',
+  edinburgh_old_town_land: 'barrel cart wash lamp',
+  madrid_corrala_courtyard: 'pots wash bench bike',
+  turin_liberty_bow_block: 'cafe lamp planter bike',
+  weimar_siedlung_slabs: 'wash sandbox rack bench veg wash',
+  copenhagen_yellow_brick_flats: 'rack bench sandbox bins',
+  unite_pilotis_slab: 'rack bench planter sandbox',
+  khrushchyovka_panel_block: 'swing sandbox bench wash bins',
+  cumbernauld_megastructure: 'bins planter bench vending',
+  habitat_stacked_cubes: 'planter bench bike rack',
+  forest_balcony_twin_towers: 'bench rack planter lamp',
+  park_hill_deck_access: 'swing sandbox bins bench',
+  barbican_prow_towers: 'planter bench lamp rack',
+  sloped_courtyard_ramp_block: 'picnic planter rack sandbox',
+  seoul_danji_towers: 'swing sandbox bench rack planter',
+  lisbon_pastel_infill: 'cafe wash lamp pots',
+  vancouver_podium_tower: 'cafe planter rack bollards',
+  coliving_pixel_tower: 'rack parasol planter vending',
+  solar_terrace_block: 'veg rack planter bench',
+  velasca_mushroom_tower: 'lamp bollards planter bench',
+  trellick_service_tower_slab: 'swing bins bench rack',
+};
+
 // ============================================================================
 // Registry
 // ============================================================================
-export const RES_APARTMENTS_CATALOG: readonly ResidentialExpansionEntry[] = [
+export const RES_APARTMENTS_CATALOG: readonly ResidentialExpansionEntry[] = dressed<ResidentialExpansionEntry>([
   { id: 'roman_insula_arcade_flats', label: 'Roman Insula with Shop Arcade', style: 'Roman Imperial', fn: buildRomanInsula, structures: ['apartment'], minEra: 1, maxEra: 3 },
   { id: 'shibam_mud_tower_houses', label: 'Shibam Mud-Brick Tower Houses', style: 'Hadhrami Mud-Brick', fn: buildShibamTowerHouses, structures: ['apartment'], minEra: 1, maxEra: 3 },
   { id: 'medina_mashrabiya_tenement', label: 'Medina Tenement with Mashrabiya', style: 'Islamic Medina', fn: buildMedinaMashrabiyaTenement, structures: ['apartment'], minEra: 1, maxEra: 3 },
@@ -1660,4 +1702,4 @@ export const RES_APARTMENTS_CATALOG: readonly ResidentialExpansionEntry[] = [
   { id: 'solar_terrace_block', label: 'Solar Terrace Block with Wind Turbine', style: 'Solarpunk Terrace', fn: buildSolarTerraceBlock, structures: ['apartment'], minEra: 5 },
   { id: 'velasca_mushroom_tower', label: 'Velasca-Style Cantilevered Mushroom Tower', style: 'Italian Neo-Medieval Modern', fn: buildVelascaMushroomTower, structures: ['apartment'], minEra: 4 },
   { id: 'trellick_service_tower_slab', label: 'Trellick-Style Slab with Service Tower', style: 'Brutalist Slab', fn: buildTrellickServiceTowerSlab, structures: ['apartment'], minEra: 4 },
-];
+], YARDS);

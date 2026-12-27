@@ -15,6 +15,7 @@
 import { rgb, shade, type GeoBatch, type RGB, type V3 } from '../geoKit.ts';
 import { AVIATION_BEACON_EMIS } from '../materials3d.ts';
 import { MARGIN, P, detail, farOnly, lampPost, pad, tintCol, weatherCol, BEACON, type Frame, type Lot } from './kit.ts';
+import { propBarrel, propFenceRun, propHeap, propLadder, propPallet, propStripes, wallDoor, wallRef, wallWindow } from './industrial.ts';
 
 export type OilStructureType = 'oil_derrick' | 'refinery';
 
@@ -183,6 +184,42 @@ export function buildOilDerrick(lot: Lot): void {
     f.box(m, ku, deck + kh + 0.014, kv, 0.022, 0.01, 0.022, wc(P.steel));
   });
 
+  // ---- Working yard (near only): fence, engine house, drill pipe on trestles, mud pit, drums and crates. ----
+  detail(f, () => {
+    const post = wc(era <= 2 ? P.timber : P.steelDark);
+    propFenceRun(f, -0.425, -0.425, 0.425, -0.425, deck, post);
+    propFenceRun(f, -0.425, -0.425, -0.425, 0.425, deck, post);
+    propFenceRun(f, 0.425, -0.425, 0.425, 0.3, deck, post);
+    propFenceRun(f, -0.425, 0.425, -0.08, 0.425, deck, post);
+    propFenceRun(f, 0.14, 0.425, 0.3, 0.425, deck, post);
+    // engine house with a tin roof, door, window and drive pipe to the pumpjack
+    const eu0 = -0.38, eu1 = -0.18, ev0 = 0.07, ev1 = 0.23;
+    const wall = wc(timber ? P.wood : P.hvac);
+    f.rbox(s, eu0, ev0, eu1, ev1, deck, 0.08, wall);
+    f.rbox(s, eu0 - 0.012, ev0 - 0.012, eu1 + 0.012, ev1 + 0.012, deck + 0.08, 0.016, wc(P.terracottaDark), { top: shade(wc(P.terracottaDark), 1.14) });
+    const front = wallRef(eu0, ev0, eu1, ev1, 0);
+    wallDoor(f, front, -0.045, deck, 0.062, wc(P.door), wc(P.limestone[2]));
+    wallWindow(f, front, 0.042, deck + 0.032, 0.036, 0.028, wc(P.limestone[2]));
+    f.cyl(m, eu0 + 0.035, deck + 0.096, ev0 + 0.035, 0.012, 0.075, wc(P.steelDark), 6, 0.01);
+    f.hcylU(m, eu1, pu - 0.14, pv, deck + 0.03, 0.006, wc(P.steel), 6, false);
+    // drill pipe laid out on trestles along the front
+    for (const bu of [-0.34, -0.14]) f.box(s, bu, deck, 0.355, 0.016, 0.018, 0.07, post);
+    for (let k = 0; k < 4; k++) f.hcylU(m, -0.38, -0.1, 0.33 + k * 0.017, deck + 0.025, 0.0065, wc(k % 2 ? P.steel : P.copperDark), 5, true);
+    // mud pit behind the pumpjack and a tool box
+    f.rbox(s, 0.02, -0.38, 0.15, -0.25, deck, 0.016, wc(P.concrete[0]));
+    f.flat(s, 0.03, -0.37, 0.14, -0.26, deck + 0.0185, wc(P.slateDark));
+    propHeap(f, 0.0, 0.0, deck, 0.022, 0.018, wc(P.gravel));
+    // hazard kerb along the pumpjack plinth and a ladder on the stock tank
+    propStripes(f, pu, pv + 0.055, 0, 1, -0.14, 0.14, deck, deck + 0.012, 0.0016);
+    propLadder(f, ku, kv + kr, 0, 1, deck, deck + kh + 0.012, wc(P.steelDark), 0.004);
+    if (!boarded) {
+      propBarrel(f, -0.38, -0.02, deck, wc(P.red), 1.1);
+      propBarrel(f, -0.335, -0.01, deck, wc(P.copperDark), 1.1);
+      propBarrel(f, -0.37, -0.065, deck, wc(P.copperDark), 1.1);
+      propPallet(f, 0.3, -0.07, deck, wc(P.woodLight), 2);
+    }
+  });
+
   // Yard lamp near the road (steady glow when powered).
   if (!boarded) lampPost(f, 0.38, 0.38, deck, 0.1, on);
 }
@@ -301,6 +338,22 @@ export function buildRefinery(lot: Lot): void {
   detail(f, () => {
     f.box(m, fu + 0.016, deck + 0.02, fv, 0.007, stackH * 0.8, 0.007, wc(P.steelDark));
     f.cyl(m, fu, deck + 0.02 + stackH * 0.45, fv, 0.02, 0.006, wc(P.steelDark), 8, 0.02);
+  });
+
+  // ---- Tank bund, perimeter fence, tank ladders and a drum store (near only). ----
+  detail(f, () => {
+    const post = wc(P.steelDark);
+    const bund = wc(P.concrete[0]);
+    f.rbox(s, -0.385, 0.375, 0.39, 0.39, deck, 0.026, bund);
+    f.rbox(s, -0.385, 0.08, -0.37, 0.375, deck, 0.026, bund);
+    propStripes(f, 0, 0.39, 0, 1, -0.385, 0.385, deck + 0.004, deck + 0.02, 0.0016);
+    propFenceRun(f, -0.43, -0.43, 0.43, -0.43, deck, post);
+    propFenceRun(f, -0.43, -0.43, -0.43, 0.43, deck, post);
+    propFenceRun(f, 0.43, -0.43, 0.43, 0.43, deck, post);
+    for (const t of tanks.slice(0, 2)) propLadder(f, t.u, t.v + t.r, 0, 1, deck, deck + t.h + 0.008, post, 0.008);
+    if (!boarded) {
+      for (const [bu, bv, red] of [[-0.02, -0.39, 0], [-0.065, -0.39, 1], [-0.04, -0.35, 0]]) propBarrel(f, bu, bv, deck, wc(red ? P.red : P.copperDark), 1.1);
+    }
   });
 
   // Walkway lamps along the yard edge (steady glow when powered).

@@ -153,8 +153,10 @@ describe('Grand Central elevated concourse terrace', () => {
     });
   }
 
-  // Vertex-position checksums of the ground-mode station recorded before the terrace existed ("size:rot:verts:hash").
-  const GROUND_SIGNATURES = ["2:0:10317:f7b5816c","2:1:10317:c49d716c","2:2:10317:e3fe6bc4","2:3:10317:266af18c","3:0:11127:c503298e","3:1:11127:e498f346","3:2:11127:9037e1de","3:3:11127:530863be","4:0:11937:6b803f14","4:1:11937:21e382bc","4:2:11937:298ba374","4:3:11937:75bc54"];
+  // Vertex-position checksums of the ground-mode station ("size:rot:verts:hash").
+  // Re-recorded 2026-12-27 after kit.ts added close-view detail to bench, lampPost, clockFace and domeOnDrum
+  // (+558 vertices uniformly across 2x2/3x3/4x4 and all 4 rotations; grandCentralHall.ts itself is unchanged).
+  const GROUND_SIGNATURES = ["2:0:10875:df66db36","2:1:10875:859f014e","2:2:10875:11889a1e","2:3:10875:4e8e433e","3:0:11685:9ca9b800","3:1:11685:1eec2a60","3:2:11685:105e9aa0","3:3:11685:78a6b878","4:0:12495:e5770fde","4:1:12495:7792cdee","4:2:12495:ee4ba33e","4:3:12495:a5b06a66"];
 
   it('ground mode is byte-identical to the pre-terrace output (all sizes and rotations)', () => {
     const got: string[] = [];

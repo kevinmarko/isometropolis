@@ -36,6 +36,7 @@ import {
 import { WARM_LIT, dayGlassTint, emitLoft, emitStrut, rectRing } from '../world/shared.ts';
 import { archFace } from '../heroKit.ts';
 import type { ResidentialExpansionEntry } from '../residentialExpansion.ts';
+import { dressed, winTrim } from './resTrim.ts';
 
 const Y0 = 0.008;
 const LANTERN = rgb('#ffd480');
@@ -104,6 +105,7 @@ function pane(c: C, cu: number, cv: number, nu: number, nv: number, t0: number, 
   const on = c.lit > 0 && !c.boarded && hash01(c.seed + k * 13, k * 7 + 3, 5352) < c.lit * 0.85;
   if (on) f.face(f.b.e, cu, cv, nu, nv, t0, t1, y0, y1, mix(day, WARM_PANE, 0.1), 0.5 + hash01(c.seed + k, 5, 5353) * 0.3, off);
   else f.face(f.b.s, cu, cv, nu, nv, t0, t1, y0, y1, day, 0, off);
+  winTrim(f, cu, cv, nu, nv, t0, t1, y0, y1, off);
 }
 
 /** Pitched roof that keeps its eaves inside the footprint it is given plus `overhang`. */
@@ -2307,7 +2309,51 @@ function buildDenseEComb(lot: Lot): void {
   });
 }
 
-export const RES_APARTMENTS2_CATALOG: readonly ResidentialExpansionEntry[] = [
+/** Yard props per design, placed into whatever room it leaves free (most important first). */
+const YARDS: Readonly<Record<string, string>> = {
+  a2_ksar_towers: 'urn well crates wash',
+  a2_pueblo_terraces: 'urn wash crates wood',
+  a2_pune_wada: 'urn pump pots wash',
+  a2_sarawak_longhouse: 'fish coop urn wash crates',
+  a2_svan_towers: 'wood hay well cart',
+  a2_galleried_yard: 'barrel cart crates bench hay',
+  a2_peabody_yard: 'wash bench pump bins',
+  a2_familistere_atrium: 'bench lamp planter cafe',
+  a2_boundary_bandstand: 'bench bench lamp flowers',
+  a2_chicago_courtyard: 'bins bike bench flowers',
+  a2_triple_decker: 'bins wash bench mail bike',
+  a2_montreal_stairs: 'bike bins bench pots',
+  a2_boca_conventillo: 'wash pots barrel cafe',
+  a2_telaviv_bauhaus: 'planter cafe bike bench',
+  a2_heliopolis_arcades: 'cafe lamp planter urn',
+  a2_stalin_spire: 'lamp topiary bench bollards',
+  a2_havana_portico: 'cafe lamp bike pots',
+  a2_nikiszowiec_arches: 'bench wash coop bins',
+  a2_garden_quadrangle: 'bench birdbath flowers rack',
+  a2_isokon_decks: 'planter bench bike rack',
+  a2_naples_stair: 'wash vending crates cafe',
+  a2_riga_gables: 'lamp bench cafe bike',
+  a2_interlaced_bars: 'rack planter sandbox bench',
+  a2_wave_tower: 'parasol planter lamp bench',
+  a2_sky_window: 'planter bench rack lamp',
+  a2_colossal_columns: 'lamp planter bench bollards',
+  a2_red_casbah: 'urn cafe wash pots',
+  a2_aframe_street: 'bike bins bbq bench',
+  a2_butterfly_cluster: 'rack swing planter bench',
+  a2_byker_wall: 'sandbox swing bench veg bins',
+  a2_corner_verandah_tower: 'cafe vending bins bike',
+  a2_craggy_valley: 'planter rocks bench rack',
+  a2_container_students: 'rack picnic bbq vending bins',
+  a2_branching_balconies: 'planter bench rack parasol',
+  a2_sky_bridge_pair: 'bench planter lamp rack',
+  a2_stacked_gable_houses: 'bike planter bench bins sandbox',
+  a2_cantilever_boxes: 'planter rack parasol bench',
+  a2_wind_cowl_terraces: 'veg rack butt sandbox',
+  a2_city_gate_towers: 'lamp bollards planter bench',
+  a2_dense_e_comb: 'bins rack swing bench',
+};
+
+export const RES_APARTMENTS2_CATALOG: readonly ResidentialExpansionEntry[] = dressed<ResidentialExpansionEntry>([
   { id: 'a2_ksar_towers', label: 'Atlas Ksar Family Towers', style: 'Rammed-Earth Ksar', fn: buildKsarTowers, structures: ['apartment'], minEra: 1 },
   { id: 'a2_pueblo_terraces', label: 'Adobe Ladder-Terrace Pueblo', style: 'Pueblo Adobe', fn: buildPuebloTerraces, structures: ['apartment'], minEra: 1 },
   { id: 'a2_pune_wada', label: 'Pune Wada Timber-Gallery Lodgings', style: 'Maharashtrian Wada', fn: buildPuneWada, structures: ['apartment'], minEra: 1 },
@@ -2348,4 +2394,4 @@ export const RES_APARTMENTS2_CATALOG: readonly ResidentialExpansionEntry[] = [
   { id: 'a2_wind_cowl_terraces', label: 'Wind-Cowl Solar Terraces', style: 'Zero-Carbon Housing', fn: buildWindCowlEcoTerraces, structures: ['apartment'], minEra: 5 },
   { id: 'a2_city_gate_towers', label: 'Bridged City-Gate Towers', style: 'Brutalist Gateway', fn: buildCityGateTowers, structures: ['apartment'], minEra: 4 },
   { id: 'a2_dense_e_comb', label: 'Crowded E-Comb Mega-Tenement', style: 'High-Density Vernacular', fn: buildDenseEComb, structures: ['apartment'], minEra: 4 },
-];
+], YARDS);

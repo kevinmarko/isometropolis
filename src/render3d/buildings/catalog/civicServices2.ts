@@ -23,10 +23,10 @@ import {
   parapet,
   pitchedRoof,
   weatherCol,
-  windowedBlock,
   type Lot,
   type PitchedRoofOpts,
 } from '../kit.ts';
+import { bed, crateStack, doorTrim, drums, kitBlock, rail, roofBits, winTrim } from './civicTrim.ts';
 import { hoop, ringBand, signBoard } from '../civicKit.ts';
 import { archFace } from '../heroKit.ts';
 import { dayGlassTint, WARM_LIT, COOL_LIT } from '../world/shared.ts';
@@ -72,6 +72,9 @@ interface C {
   py: number;
   wc: (c: RGB) => RGB;
 }
+
+/** Pale stone for sills, lintels and door surrounds. */
+const FRAME = rgb('#e2dac6');
 
 function mk(lot: Lot, salt: number, ground: string, curb: string): C {
   const boarded = lot.abandoned || lot.damaged || lot.scorched;
@@ -134,6 +137,7 @@ function roof(c: C, a0: number, b0: number, a1: number, b1: number, y: number, h
 }
 
 interface Look {
+  bare?: boolean;
   wall: RGB;
   trim: RGB;
   roof: RGB;
@@ -149,7 +153,8 @@ interface Look {
 /** Windowed storeys without the kit's own clutter; returns the roof height. */
 function blk(c: C, a0: number, b0: number, a1: number, b1: number, y: number, floors: number, st: Look, k = 0): number {
   const fh = FLOOR_H * c.Hs;
-  const top = windowedBlock(c.f, X(c, a0), Z(c, b0), X(c, a1), Z(c, b1), Y(c, y), floors, {
+  // `bare` blocks stand against turrets and drums, where a corner pipe would be buried
+  const top = kitBlock(st.bare ? { hu: 0, hv: 0 } : c, c.f, X(c, a0), Z(c, b0), X(c, a1), Z(c, b1), Y(c, y), floors, {
     wall: c.wc(st.wall), trim: c.wc(st.trim), roof: c.wc(st.roof), bayW: (st.bay ?? 0.1) * c.K, wFrac: st.wFrac ?? 0.55,
     winH: fh * (st.winH ?? 0.62), floorH: fh, lit: st.dark ? 0 : c.lit, boarded: c.boarded, office: st.office, blind: st.blind, piers: st.piers,
     parapet: false, clutter: false, bands: false, cornice: false, entrance: false,
@@ -161,11 +166,13 @@ function blk(c: C, a0: number, b0: number, a1: number, b1: number, y: number, fl
 function par(c: C, a0: number, b0: number, a1: number, b1: number, y: number, col: RGB, mem: RGB = rgb('#77716a')): void {
   parapet(c.f, X(c, a0), Z(c, b0), X(c, a1), Z(c, b1), Y(c, y), 0.018 * c.Hs, 0.013, c.wc(col));
   c.f.flat(c.s, X(c, a0) + 0.017, Z(c, b0) + 0.017, X(c, a1) - 0.017, Z(c, b1) - 0.017, Y(c, y) + 0.0036, c.wc(mem));
+  roofBits(c.f, X(c, a0) + 0.017, Z(c, b0) + 0.017, X(c, a1) - 0.017, Z(c, b1) - 0.017, Y(c, y) + 0.0036, c.wc(rgb('#b9bcbd')));
 }
 
 /** One glazed pane on a wall plane with outward normal (nu, nv). */
 function pane(c: C, a: number, b: number, nu: number, nv: number, hw: number, y0: number, y1: number, e = 0.3, base: RGB = GLASS, off = 0.005): void {
   c.f.face(c.g, X(c, a), Z(c, b), nu, nv, -hw * c.K, hw * c.K, Y(c, y0), Y(c, y1), dayGlassTint(base, WARM_LIT, c.on, 0.15), c.on ? e : 0, off);
+  winTrim(c.f, X(c, a), Z(c, b), nu, nv, -hw * c.K, hw * c.K, Y(c, y0), Y(c, y1), off, c.wc(FRAME), { ext: 0.005 });
 }
 
 /** `n` panes along a street-facing wall. */
@@ -183,6 +190,7 @@ function paint(c: C, a: number, b: number, nu: number, nv: number, hw: number, y
 function door(c: C, a: number, b: number, w: number, h: number, col: RGB = DOOR, arched = false, y = 0, off = 0.007): void {
   if (arched) archFace(c.f, c.s, X(c, a), Z(c, b), 0, 1, 0, (w / 2) * c.K, Y(c, y), Y(c, y + h), c.wc(col), 0, off);
   else paint(c, a, b, 0, 1, w / 2, y, y + h, col, off);
+  doorTrim(c.f, X(c, a), Z(c, b), 0, 1, (w / 2) * c.K, Y(c, y), Y(c, y + h), off, { trim: c.wc(FRAME), jambs: !arched, leaf: arched ? undefined : c.wc(col) });
 }
 
 /** Steady wall lantern. */
@@ -242,6 +250,7 @@ function edgePanes(c: C, p: XY, q: XY, y0: number, y1: number, n: number, e = 0.
   for (let i = 0; i < n; i++) {
     const t = (i + 0.5) / n;
     c.f.face(c.g, X(c, p[0]) + du * t, Z(c, p[1]) + dv * t, nu, nv, -cell * 0.3, cell * 0.3, Y(c, y0), Y(c, y1), col, c.on ? e : 0, off);
+    winTrim(c.f, X(c, p[0]) + du * t, Z(c, p[1]) + dv * t, nu, nv, -cell * 0.3, cell * 0.3, Y(c, y0), Y(c, y1), off, c.wc(FRAME), { ext: 0.004 });
   }
 }
 
@@ -577,7 +586,7 @@ function schoolGuildJettied(lot: Lot): void {
   // two front cross gables, the school's signature
   for (const a of [-0.23, 0.03]) {
     const t = box(c, a - 0.075, -0.05, a + 0.075, 0.05, u, 0.055, plaster);
-    pane(c, a, 0.05, 0, 1, 0.032, u + 0.008, t - 0.006, 0.4);
+    pane(c, a, 0.05, 0, 1, 0.032, u + 0.008, t - 0.012, 0.4);
     roof(c, a - 0.08, -0.1, a + 0.08, 0.052, t, 0.09, tile, { ridgeU: false, gableWall: plaster, trim: timber });
   }
   // stair turret
@@ -743,6 +752,15 @@ function schoolUmbrellaShells(lot: Lot): void {
   court(c, -0.36, 0.19, 0.36, 0.43, rgb('#4f86a8'));
   lamp(c, -0.42, 0.3);
   lamp(c, 0.42, 0.3);
+  // satchel benches and planter beds under the shells, a fence by the court
+  detail(c.f, () => {
+    for (const a of [-0.3, 0, 0.3]) {
+      pane(c, a, -0.388, 0, -1, 0.05, 0.03, 0.1, 0.17, GLASS, 0.004);
+      bed(c.f, X(c, a - 0.07), Z(c, -0.43), X(c, a + 0.07), Z(c, -0.405), Y(c, 0), c.wc(white), c.wc(rgb('#5f9a4a')));
+    }
+    rail(c.f, X(c, -0.36), X(c, -0.08), Y(c, 0), Z(c, 0.165), c.wc(coral));
+    rail(c.f, X(c, 0.08), X(c, 0.36), Y(c, 0), Z(c, 0.165), c.wc(coral));
+  });
 }
 
 // Cluster school of hexagonal classroom pods around a taller commons.
@@ -1476,9 +1494,9 @@ function firePumpBarn(lot: Lot): void {
 function fireChateau(lot: Lot): void {
   const c = mk(lot, 5824, '#bcb7ab', '#88837a');
   const stone = rgb('#e8dcbd'), trim = rgb('#f6f0dc'), slate = rgb('#4f7390'), red = rgb('#b23a2e');
-  const g = blk(c, -0.31, -0.36, 0.31, 0.0, 0, 1, { wall: stone, trim, roof: slate, wFrac: 0.4, blind: [0], winH: 0.66 }, 1);
+  const g = blk(c, -0.31, -0.36, 0.31, 0.0, 0, 1, { wall: stone, trim, roof: slate, wFrac: 0.4, blind: [0], winH: 0.66, bare: true }, 1);
   ringBand(c.f, X(c, -0.31), Z(c, -0.36), X(c, 0.31), Z(c, 0), Y(c, g - 0.012), 0.016 * c.Hs, 0.012, c.wc(trim));
-  const u = blk(c, -0.31, -0.36, 0.31, 0.0, g + 0.008, 1, { wall: stone, trim, roof: slate, bay: 0.103, wFrac: 0.42, winH: 0.74 }, 2);
+  const u = blk(c, -0.31, -0.36, 0.31, 0.0, g + 0.008, 1, { wall: stone, trim, roof: slate, bay: 0.103, wFrac: 0.42, winH: 0.74, bare: true }, 2);
   box(c, -0.325, -0.375, 0.325, 0.015, u, 0.018, trim);
   const r = roof(c, -0.32, -0.37, 0.32, 0.01, u + 0.018, 0.22, slate, { kind: 'hip', trim, overhang: 0.016 });
   for (const a of [-0.2, 0.2]) box(c, a - 0.006, -0.186, a + 0.006, -0.174, r - 0.012, 0.07, P.gold);
@@ -1762,6 +1780,12 @@ function fireFoldedRoof(lot: Lot): void {
   fireYard(c, bays, w / 2 - 0.006, 0.05);
   lamp(c, 0.42, 0.14);
   flag(c, -0.43, 0.14, 0.22);
+  // kit lockers and gas bottles by the annex, crew-room windows at the back
+  detail(c.f, () => {
+    for (let i = 0; i < n; i++) for (const da of [0.3, 0.7]) pane(c, a0 + i * w + w * da, b0 + 0.008, 0, -1, 0.02, 0.05, 0.105, 0.17, GLASS, 0.004);
+    drums(c.f, X(c, 0.3), Y(c, 0), Z(c, -0.4), 4, c.wc(red), true);
+    crateStack(c.f, X(c, 0.38), Y(c, 0), Z(c, -0.4), 3, c.wc(dark));
+  });
 }
 
 // Drone-response fire hub: low engine hall beside a launch mast carrying three stacked drone decks.

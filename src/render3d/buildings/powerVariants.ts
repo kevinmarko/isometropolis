@@ -43,7 +43,7 @@ import {
   weatherCol,
   windowRows,
 } from './kit.ts';
-import { lorry, plume } from './industrial.ts';
+import { lorry, plume, propFenceRun, wallDownpipe, wallPipe, wallRef } from './industrial.ts';
 
 interface Ctx {
   f: Frame;
@@ -478,6 +478,29 @@ export function buildCoalStation(lot: Lot): void {
     if (!boarded) detail(f, () => f.box(s, (yu0 + yu1) / 2, y0, along ? yv0 + 0.07 : (yv0 + yv1) / 2, 0.04, 0.025, 0.028, P.yellow));
   }
 
+  detail(f, () => {
+    // works fence, downpipes and a steam main on the halls, and a gate kiosk on the street side
+    const iron = wc(P.steelDark);
+    const e = 0.036;
+    propFenceRun(f, -hu + e, -hv + e, hu - e, -hv + e, y0, iron);
+    propFenceRun(f, -hu + e, -hv + e, -hu + e, hv - e, y0, iron);
+    propFenceRun(f, hu - e, -hv + e, hu - e, hv - e, y0, iron);
+    const hall = wallRef(u0, tv0, u1, v1, 3), boiler = wallRef(bu0, bv0, bu1, tv0, 1);
+    for (const t of [-hall.w / 2 + 0.012, hall.w / 2 - 0.012]) wallDownpipe(f, hall, t, y0, y0 + Ht, iron);
+    wallPipe(f, boiler, -boiler.w * 0.4, boiler.w * 0.4, y0 + Hb * 0.62, wc(P.copperDark));
+    wallDownpipe(f, boiler, boiler.w / 2 - 0.012, y0, y0 + Hb, iron);
+    if (yu1 - yu0 > 0.16) {
+      // coal hopper wagons drawn up in front of the stockyard
+      const rv = hv - 0.07;
+      for (const dv of [-0.016, 0.016]) f.box(m, (yu0 + yu1) / 2, y0, rv + dv, yu1 - yu0, 0.004, 0.005, P.steel);
+      if (!boarded) {
+        for (let wu = yu0 + 0.05; wu < yu1 - 0.04 && wu < yu0 + 0.32; wu += 0.095) {
+          f.box(m, wu, y0 + 0.004, rv, 0.07, 0.01, 0.036, iron);
+          f.box(s, wu, y0 + 0.014, rv, 0.082, 0.032, 0.048, wc(rgb('#6b3a2c')), { top: wc(COAL) });
+        }
+      }
+    }
+  });
   // yard: lorry, lamp
   if (!boarded) {
     if (era >= 4) lorry(f, u1 + 0.02, hv - 0.075, y0, true, wc(P.white), wc(rgb('#2f4a7a')));

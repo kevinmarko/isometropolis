@@ -24,6 +24,7 @@ import {
   type Frame,
   type Lot,
 } from '../kit.ts';
+import { crateStack, doorTrim, drums, rail, wallKit } from './civicTrim.ts';
 import { archFace } from '../heroKit.ts';
 import { lorry, propBarrel, propCart, propForklift, propPallet } from '../industrial.ts';
 import { signBoard } from '../civicKit.ts';
@@ -157,8 +158,9 @@ export function wins(k: K, r: R, sides: Side[], y: number, h: number, floors: nu
           const fr = k.c(o.frame ?? '#e6dcc6');
           fc(k, 's', side, w, ac - hw - 0.006, ac + hw + 0.006, y0 - 0.008, y0 - 0.0005, fr, 0.0065);
           if (!o.arch) fc(k, 's', side, w, ac - hw - 0.004, ac + hw + 0.004, y1 + 0.0005, y1 + 0.007, fr, 0.0065);
-          for (let b = 1; b <= (o.bars ?? 0); b++) {
-            const ab = ac - hw + (b / ((o.bars ?? 0) + 1)) * hw * 2;
+          const bars = o.bars ?? (hw > 0.022 && !o.arch ? 1 : 0);
+          for (let b = 1; b <= bars; b++) {
+            const ab = ac - hw + (b / (bars + 1)) * hw * 2;
             fc(k, 's', side, w, ab - 0.0018, ab + 0.0018, y0, y1, fr, 0.0065);
           }
           if ((o.bars ?? 0) > 1) fc(k, 's', side, w, ac - hw, ac + hw, (y0 + y1) / 2 - 0.0018, (y0 + y1) / 2 + 0.0018, fr, 0.0082);
@@ -178,6 +180,8 @@ export function door(k: K, side: Side, w: number, a: number, wd: number, y: numb
     fc(k, 's', side, w, a - wd / 2, a + wd / 2, y + h, y + h + 0.008, t, off + 0.002);
     if (!open || !k.on) fc(k, 's', side, w, a - 0.002, a + 0.002, y, y + h, t, off + 0.002);
   });
+  const [nu, nv] = SIDE_N[side];
+  doorTrim(k.f, side & 1 ? w : a, side & 1 ? a : w, nu, nv, wd / 2, y, y + h, off, { trim: k.c('#cfc6b2'), jambs: false, reach: 0.018 });
 }
 export function doors(k: K, side: Side, w: number, a0: number, a1: number, spacing: number, y: number, h: number, hex: string, wd = 0.075): void {
   along(a0, a1, spacing, (a, _i, n) => door(k, side, w, a, Math.min(wd, ((a1 - a0) / n) * 0.7), y, h, hex));
@@ -233,6 +237,9 @@ export function block(k: K, r: R, y: number, h: number, hex: string, o: BO = {})
   if (o.par) parapet(f, r[0] - 0.003, r[1] - 0.003, r[2] + 0.003, r[3] + 0.003, y + h - 0.002, o.par, 0.015, k.c(trim));
   const sides = o.sides ?? [0, 1, 2, 3];
   if (!o.blind) wins(k, r, sides, y + 0.012, h - 0.02, floors, o);
+  if (y < 0.05 && h >= 0.09 && r[2] - r[0] >= 0.16 && r[3] - r[1] >= 0.12) {
+    wallKit(f, r[0], r[1], r[2], r[3], y, y + h, { pipe: k.c('#6d7379'), trim: k.c(trim), door: o.sides ? undefined : k.c('#4f5a62'), hu: k.hu, hv: k.hv, front: !o.piers });
+  }
   if (o.piers) {
     detail(f, () => {
       for (const side of sides) {
@@ -635,6 +642,17 @@ function buildRingKilnBrickworks(lot: Lot): void {
   along(k.u(-0.9), k.u(0.3), 0.13, (u, i) => stackOf(k, [u - 0.045, k.v(0.72), u + 0.045, k.v(0.72) + 0.07], 0.04 + (i % 3) * 0.018, i % 2 ? '#b9563a' : '#c96f4c', true));
   heap(k, k.u(0.7), k.v(0.76), 0.085, k.h(0.09), '#a9663f');
   lamps(k, 0, -0.8, 0.5, 0.55);
+  // barrows and fuel casks by the wickets, and a clay-yard fence
+  detail(k.f, () => {
+    drums(k.f, k.u(0.82), Y0, k.v(0.5), 4, k.c('#6f4e30'), false);
+    for (let i = 0; i < 4; i++) {
+      const u = k.u(-0.86) + i * 0.07, v = k.v(0.62);
+      k.f.box(k.f.b.s, u, Y0 + 0.012, v, 0.046, 0.016, 0.028, k.c('#7a5a3c'));
+      k.f.box(k.f.b.s, u, Y0 + 0.028, v, 0.038, 0.012, 0.022, k.c('#c96f4c'));
+      k.f.box(k.f.b.m, u + 0.014, Y0, v, 0.008, 0.012, 0.038, k.c('#3f444a'));
+    }
+    rail(k.f, k.u(0.42), k.u(0.94), Y0, k.v(0.93), k.c('#6b4b34'));
+  });
 }
 
 /** Japanese noborigama: linked kiln chambers stepping up a bank under an open timber roof, stoked from the side. */
@@ -778,6 +796,12 @@ function buildTimberModularWorks(lot: Lot): void {
   goods(k, k.r(0.5, 0.48, 0.9, 0.66), 'forks', 0.2);
   trees(k, 0, 0.09, -0.95, 0.95, 0.28, 0.5);
   lamps(k, 0, -0.7, 0.7, 0.7);
+  // crated fittings, adhesive drums and a timber rail along the yard
+  detail(f, () => {
+    crateStack(f, k.u(-0.9), Y0, k.v(0.82), 4, k.c('#b98a55'));
+    drums(f, k.u(-0.5), Y0, k.v(0.84), 3, k.c('#5a8ea6'), true);
+    rail(f, k.u(0.1), k.u(0.9), Y0, k.v(0.9), k.c('#8a5d36'));
+  });
 }
 
 /* ============================================================================================ */

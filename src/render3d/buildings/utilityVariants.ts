@@ -39,6 +39,7 @@ import {
   weatherCol,
   windowRows,
 } from './kit.ts';
+import { propVent, wallDoor, wallDownpipe, wallRef, wallVent } from './industrial.ts';
 
 interface Ctx {
   f: Frame;
@@ -235,7 +236,7 @@ function pylon(f: Frame, u: number, v: number, y: number, H: number, lit: number
     const span = 0.06 + (t < 0.8 ? 0.06 : 0.04);
     f.rbox(m, u - span, v - 0.006, u + span, v + 0.006, yy, 0.01, col);
     detail(f, () => {
-      for (const su of [-1, 1]) f.cyl(f.b.s, u + su * (span - 0.008), yy - 0.032, v, 0.0045, 0.032, rgb('#c9c3b5'), 5, 0.0045);
+      for (const su of [-1, 1]) f.cyl(f.b.s, u + su * (span - 0.008), yy - 0.032, v, 0.0045, 0.032, rgb('#c9c3b5'), 4, 0.0045);
     });
   }
   lamp(f, u, v, y + H, lit, BEACON);
@@ -275,7 +276,7 @@ export const buildTransmissionYard = keepColours(function buildTransmissionYard(
   for (const gu of [bu0 - 0.04, bu1 + 0.04]) f.box(m, gu, g, bv, 0.016, gy - g, 0.016, steel);
   f.rbox(m, bu0 - 0.048, bv - 0.008, bu1 + 0.048, bv + 0.008, gy, 0.014, steel);
   detail(f, () => {
-    for (const dv of [-0.02, 0.02]) f.hcylU(m, bu0 - 0.04, bu1 + 0.04, bv + dv, gy - 0.016, 0.004, P.steel, 5, false);
+    for (const dv of [-0.02, 0.02]) f.hcylU(m, bu0 - 0.04, bu1 + 0.04, bv + dv, gy - 0.016, 0.004, P.steel, 4, false);
   });
 
   // two transformers split by a blast wall, in front of the breakers
@@ -289,7 +290,7 @@ export const buildTransmissionYard = keepColours(function buildTransmissionYard(
   const cu0 = hu - 0.24, cu1 = hu - 0.07, cv1 = hv - 0.07, cv0 = cv1 - 0.11;
   const wall = wc(r(811) < 0.5 ? P.modern[1] : P.concrete[1]);
   f.rbox(s, cu0, cv0, cu1, cv1, g, FLOOR_H * 0.9, wall, { top: wc(P.flatRoof[0]) });
-  windowRows(f, cu0, cv0, cu1, cv1, 0, [g + 0.03], seed, { bays: 2, wFrac: 0.6, winH: FLOOR_H * 0.4, lit, office: true, noFloors: true });
+  windowRows(f, cu0, cv0, cu1, cv1, 0, [g + 0.03], seed, { bays: 2, wFrac: 0.6, winH: FLOOR_H * 0.4, lit, office: true, noFloors: true, dress: 'none' });
   // oversailing roof slab carrying two cooling units and a radio aerial
   const roofY = g + FLOOR_H * 0.9;
   f.rbox(s, cu0 - 0.01, cv0 - 0.01, cu1 + 0.01, cv1 + 0.01, roofY, 0.012, shade(wall, 0.84), { top: wc(P.flatRoof[0]) });
@@ -354,6 +355,17 @@ export const buildGisHall = keepColours(function buildGisHall(lot: Lot): void {
     f.rbox(s, u0 + 0.14, (v0 + v1) * 0.5 - 0.014, u1 - 0.08, (v0 + v1) * 0.5 + 0.014, Y0 + H + 0.014, 0.004, wc(P.concrete[2]));
     f.rbox(m, u0 + 0.02, v1, u0 + 0.1, v1 + 0.028, Y0 + 0.106, 0.007, P.steelDark);
     for (const bu of [u0 + 0.024, u0 + 0.096]) f.cyl(m, bu, Y0, v1 + 0.032, 0.005, 0.026, wc(P.yellow), 5);
+    // end and back walls: louvres, a fire door, downpipes and a row of roof vents
+    const trim = shade(clad, 0.8), iron = wc(P.steelDark);
+    for (const d of [1, 3]) {
+      const end = wallRef(u0, v0, u1, v1, d);
+      if (d === 3) wallDoor(f, end, 0, Y0, 0.086, wc(P.door), trim, iron);
+      else wallVent(f, end, 0, Y0 + 0.04, 0.07, 0.04, trim);
+      for (const t of [-end.w / 2 + 0.012, end.w / 2 - 0.012]) wallDownpipe(f, end, t, Y0, Y0 + H, iron);
+    }
+    const back = wallRef(u0, v0, u1, v1, 2);
+    for (const t of [-back.w * 0.3, 0, back.w * 0.3]) wallVent(f, back, t, Y0 + 0.055, 0.06, 0.036, trim);
+    for (let k = 1; k <= 3; k++) propVent(f, u0 + (k * (u1 - u0)) / 4, v0 + 0.035, Y0 + H + 0.014, wc(P.steel));
   });
   // control end: glazed office strip and a door with a lamp
   const ce = u1 - Math.min(0.18, (u1 - u0) * 0.3);

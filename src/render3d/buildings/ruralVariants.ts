@@ -37,7 +37,7 @@ import {
   weatherCol,
   windowRows,
 } from './kit.ts';
-import { yardPaint, yardShrub } from './industrial.ts';
+import { propTrough, yardPaint, yardShrub } from './industrial.ts';
 
 interface Ctx {
   f: Frame;
@@ -120,8 +120,8 @@ function farmhouse(
   f.rbox(s, u0, v0, u1, v1, base, H, wall, { top: shade(wall, 0.8) });
   const ys: number[] = [];
   for (let k = 0; k < floors; k++) ys.push(base + k * fh + fh * 0.26);
-  windowRows(f, u0, v0, u1, v1, 0, ys, seed, { bays: Math.max(2, Math.round((u1 - u0) / 0.07)), wFrac: 0.45, winH: fh * 0.46, lit: lit * 0.7, lintel: trim, noFloors: true });
-  windowRows(f, u0, v0, u1, v1, 1, ys, seed + 1, { bays: Math.max(1, Math.round((v1 - v0) / 0.08)), wFrac: 0.45, winH: fh * 0.46, lit: lit * 0.6, lintel: trim, noFloors: true });
+  windowRows(f, u0, v0, u1, v1, 0, ys, seed, { bays: Math.max(2, Math.round((u1 - u0) / 0.07)), wFrac: 0.45, winH: fh * 0.46, lit: lit * 0.7, lintel: trim, noFloors: true, dress: 'none' });
+  windowRows(f, u0, v0, u1, v1, 1, ys, seed + 1, { bays: Math.max(1, Math.round((v1 - v0) / 0.08)), wFrac: 0.45, winH: fh * 0.46, lit: lit * 0.6, lintel: trim, noFloors: true, dress: 'none' });
   // front door, framed (frame and leaf on separate offsets)
   const dm = u0 + (u1 - u0) * 0.3;
   f.face(s, dm, v1, 0, 1, -0.017, 0.017, base, base + fh * 0.7, trim, 0, 0.003);
@@ -342,6 +342,10 @@ export function buildDairyFarm(lot: Lot): void {
       });
     }
   }
+  detail(f, () => {
+    // water trough in the paddock (farms are common: kept inside the farm budget)
+    if (pu1 - pu0 > 0.12 && pv1 - pv0 > 0.12) propTrough(f, pu1 - 0.06, pv0 + 0.035, Y0 + 0.004, true, wc(P.wood));
+  });
   // round bales and churns in the barn yard
   if (!boarded) {
     detail(f, () => {
@@ -458,7 +462,7 @@ export function buildOrchard(lot: Lot): void {
   // worn cart track from the packing shed to the road, and bee-friendly flowers beside it
   yardPaint(f, hu - 0.13, -hv + 0.24, hu - 0.065, hv - 0.035, Y0, wc(rgb('#c4a876')));
   detail(f, () => {
-    for (let i = 0; i < 3; i++) yardShrub(f, -hu + 0.07 + i * 0.075, hv - 0.04, Y0, 0.024, wc(rgb(i === 1 ? '#e8b93c' : '#e58aa8')));
+    for (let i = 0; i < 2; i++) yardShrub(f, -hu + 0.07 + i * 0.075, hv - 0.04, Y0, 0.024, wc(rgb(i === 1 ? '#e8b93c' : '#e58aa8')));
   });
 
   // farmhouse and packing shed along the back

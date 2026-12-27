@@ -38,10 +38,10 @@ import {
   pad,
   parapet,
   pitchedRoof,
-  windowedBlock,
   type BlockStyle,
   type Lot,
 } from '../kit.ts';
+import { crateStack, doorTrim, drums, kitBlock, rail as fenceRun, roofBits, winTrim } from './civicTrim.ts';
 import { dayGlassTint, emitStrut, WARM_LIT, COOL_LIT } from '../world/shared.ts';
 
 // ============================================================================
@@ -126,6 +126,8 @@ export interface Bx {
   wall: RGB;
   trim: RGB;
 }
+/** Pale stone for the sill and head courses. */
+const STONE = rgb('#e2dac6');
 type Rect = readonly [number, number, number, number];
 type BlockOpts = Partial<BlockStyle> & { y?: number };
 
@@ -135,7 +137,7 @@ export function blkR(k: K, q: Rect, floors: number, wallC: RGB, trimC: RGB, o: B
   const wall = wc(wallC), trim = wc(trimC);
   const y = o.y ?? k.py;
   const [u0, v0, u1, v1] = q;
-  const top = windowedBlock(f, u0, v0, u1, v1, y, floors, {
+  const top = kitBlock(k, f, u0, v0, u1, v1, y, floors, {
     wall, trim, roof: wc(C.tar), bayW: k.by(0.105, 0.125, 0.16), winH: FLOOR_H * 0.6, wFrac: 0.54, lit: activeLit, boarded,
     parapet: false, clutter: false, bands: false, entrance: false, office: true, ...o,
   }, seed + Math.round(u0 * 90 + v0 * 40));
@@ -168,6 +170,7 @@ export function flt(k: K, b: Bx, mem: RGB = C.tar, h = 0.02, col?: RGB): number 
   const th = 0.014;
   parapet(k.f, b.u0, b.v0, b.u1, b.v1, b.top, h, th, col ? k.wc(col) : b.trim);
   k.f.flat(k.s, b.u0 + th + 0.003, b.v0 + th + 0.003, b.u1 - th - 0.003, b.v1 - th - 0.003, b.top + 0.0036, k.wc(mem));
+  roofBits(k.f, b.u0 + th + 0.003, b.v0 + th + 0.003, b.u1 - th - 0.003, b.v1 - th - 0.003, b.top + 0.0036, k.wc(rgb('#b9bcbd')));
   return b.top + 0.0036;
 }
 /** Rooftop plant: a louvred box and a row of units. */
@@ -246,7 +249,7 @@ export function saw(k: K, b: Bx, teeth: number, h: number, col: RGB, alongU = fa
  * value, colour and map cell, so every pane gets its own tiny glow offset (from its bay, wall and height); without it a
  * whole facade goes on and off as one slab. Offices stay inside 0.12-0.23 and homes inside 0.23-0.88.
  */
-export function strip(k: K, cu: number, cv: number, nu: number, nv: number, w: number, y0: number, y1: number, n: number, gl: RGB, e: number, off = 0.004, frac = 0.8): void {
+export function strip(k: K, cu: number, cv: number, nu: number, nv: number, w: number, y0: number, y1: number, n: number, gl: RGB, e: number, off = 0.004, frac = 0.8, sills = true): void {
   const { f, g } = k;
   const home = e >= 0.23, row = Math.round(y0 * 90) * 4 + (nu ? 1 : 0) + (nu + nv < 0 ? 2 : 0);
   const glow = (i: number): number => {
@@ -259,6 +262,13 @@ export function strip(k: K, cu: number, cv: number, nu: number, nv: number, w: n
     for (let i = 0; i < n; i++) {
       const m = -w / 2 + (i + 0.5) * c;
       f.face(g, cu, cv, nu, nv, m - (c * frac) / 2, m + (c * frac) / 2, y0, y1, gl, glow(i), off);
+    }
+    // a sill along the row, and a glazing bar in every pane wide enough to show one
+    const sill = k.wc(STONE);
+    winTrim(f, cu, cv, nu, nv, -w / 2 + 0.004, w / 2 - 0.004, y0, y1, off, sill, { bars: 0, ext: 0.002, lintel: false, sill: sills });
+    if (c * frac > 0.034) for (let i = 0; i < n; i++) {
+      const m = -w / 2 + (i + 0.5) * c;
+      f.face(k.s, cu, cv, nu, nv, m - 0.002, m + 0.002, y0, y1, sill, 0, off + 0.0013);
     }
   });
   farOnly(f, () => f.face(g, cu, cv, nu, nv, -w / 2, w / 2, y0, y1, gl, e, off));
@@ -290,6 +300,7 @@ export function talls(k: K, b: Bx, sides: number[], y0: number, y1: number, pitc
         f.face(s, q.cu, q.cv, q.nu, q.nv, m - hw - 0.006, m + hw + 0.006, y0 - 0.005, y1 + 0.006, tr, 0, 0.0045);
         f.face(g, q.cu, q.cv, q.nu, q.nv, m - hw, m + hw, y0, y1, gl, ee, 0.0065);
       }
+      winTrim(f, q.cu, q.cv, q.nu, q.nv, m - hw, m + hw, y0, y1, 0.0065, tr, { bars: 0, lintel: false, ext: 0.007 });
       detail(f, () => {
         f.face(s, q.cu, q.cv, q.nu, q.nv, m - 0.0018, m + 0.0018, y0, y1 - 0.002, tr, 0, 0.0085);
         if (y1 - y0 > 0.12) f.face(s, q.cu, q.cv, q.nu, q.nv, m - hw, m + hw, (y0 + y1) / 2 - 0.002, (y0 + y1) / 2 + 0.002, tr, 0, 0.0103);
@@ -298,7 +309,7 @@ export function talls(k: K, b: Bx, sides: number[], y0: number, y1: number, pitc
   }
 }
 /** Glazed box: mullion-coloured core with rows of panes on all four sides and a slab roof. Returns the roof record. */
-export function gbox(k: K, q: Rect, y: number, h: number, rows: number, mull: RGB, o: { warm?: boolean; base?: RGB; e?: number; pitch?: number; sides?: number[]; lot?: boolean } = {}): Bx {
+export function gbox(k: K, q: Rect, y: number, h: number, rows: number, mull: RGB, o: { warm?: boolean; base?: RGB; e?: number; pitch?: number; sides?: number[]; lot?: boolean; sills?: boolean } = {}): Bx {
   const { f, s, on } = k;
   const [u0, v0, u1, v1] = o.lot === false ? q : [k.X(q[0]), k.Y(q[1]), k.X(q[2]), k.Y(q[3])];
   const mc = k.wc(mull);
@@ -309,13 +320,13 @@ export function gbox(k: K, q: Rect, y: number, h: number, rows: number, mull: RG
   for (const d of o.sides ?? [0, 1, 2, 3]) {
     const w = sideOf(b, d);
     const n = Math.max(1, Math.round(w.w / (o.pitch ?? k.by(0.08, 0.1, 0.14))));
-    for (let r = 0; r < rows; r++) strip(k, w.cu, w.cv, w.nu, w.nv, w.w - 0.012, y + r * rh + 0.008, y + (r + 1) * rh - 0.008, n, gl, on ? o.e ?? 0.206 : 0, 0.004, 0.88);
+    for (let r = 0; r < rows; r++) strip(k, w.cu, w.cv, w.nu, w.nv, w.w - 0.012, y + r * rh + 0.008, y + (r + 1) * rh - 0.008, n, gl, on ? o.e ?? 0.206 : 0, 0.004, 0.88, o.sills ?? true);
   }
   return b;
 }
 
 /** Round (or many-sided) building with window rows. */
-export function drum(k: K, u: number, v: number, r: number, y: number, h: number, wallC: RGB, trimC: RGB, o: { seg?: number; rows?: number; frac?: number; cap?: RGB; warm?: boolean; winH?: number; e?: number; band?: boolean; every?: number } = {}): number {
+export function drum(k: K, u: number, v: number, r: number, y: number, h: number, wallC: RGB, trimC: RGB, o: { seg?: number; rows?: number; frac?: number; cap?: RGB; warm?: boolean; winH?: number; e?: number; band?: boolean; every?: number; sills?: boolean } = {}): number {
   const { f, s, g, on, wc } = k;
   const seg = o.seg ?? 16, wall = wc(wallC), trim = wc(trimC);
   f.cyl(s, u, y, v, r, h, wall, seg, r, wc(o.cap ?? C.gravel));
@@ -330,6 +341,7 @@ export function drum(k: K, u: number, v: number, r: number, y: number, h: number
     for (let i = 0; i < seg; i += o.every ?? 1) {
       const a = ((i + 0.5) / seg) * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
       f.face(g, u + ca * ap, v + sa * ap, ca, sa, -hw, hw, yb, yb + wh, gl, on ? ((i * 3 + j * 5 + k.seed) % 7 === 2 ? 0.13 : o.e ?? 0.206) : 0, 0.004);
+      if (o.sills !== false) winTrim(f, u + ca * ap, v + sa * ap, ca, sa, -hw, hw, yb, yb + wh, 0.004, trim, { bars: 0, ext: 0.001 });
     }
   }
   return y + h + (o.band !== false ? 0.006 : 0);
@@ -443,6 +455,7 @@ export function door(k: K, u: number, v: number, hw: number, h: number, trim: RG
   }
   if (on) f.face(e, u, v, nu, nv, -hw * 0.66, hw * 0.66, y + h * 0.5, y + h * 0.78, C.glow, 2.7, 0.0185);
   if (o.step !== false) f.box(s, u + nu * 0.03, y, v + nv * 0.03, nu ? 0.06 : hw * 2 + 0.05, 0.009, nu ? hw * 2 + 0.05 : 0.06, t);
+  doorTrim(f, u, v, nu, nv, hw, y, y + h, 0.0165, { trim: t, jambs: false, step: false, leaf: d, hood: o.arch ? undefined : shade(t, 0.8) });
 }
 /** Free-standing colonnade with an entablature in front of a +v wall. Returns the entablature top. */
 export function cols(k: K, u0: number, u1: number, v: number, depth: number, h: number, n: number, col: RGB, y = k.py): number {
@@ -984,6 +997,14 @@ function libGrassCone(lot: Lot): void {
   grass(k, [0.12, 0.7, 0.98, 0.97], rgb('#74a84a')); grass(k, [-0.98, 0.7, -0.4, 0.97], rgb('#74a84a'));
   trees(k, [[0.84, 0.82, 0.55], [0.5, 0.84, 0.5], [-0.84, 0.82, 0.5]]);
   streetEdge(k, { lamps: 0.34, bikes: -0.12 });
+  // reading benches and a book-drop on the entrance plaza
+  detail(f, () => {
+    bench(f, X(0.42), Y(0.79), true, py + 0.004);
+    bench(f, X(-0.62), Y(0.8), true, py + 0.004);
+    f.box(s, X(0.08), py, Y(0.82), 0.038, 0.056, 0.03, wc(rgb('#3569a8')), { top: wc(rgb('#eceae2')), noBottom: true });
+    f.face(s, X(0.08), Y(0.82) + 0.015, 0, 1, -0.012, 0.012, py + 0.036, py + 0.043, wc(rgb('#1f2a36')), 0, 0.003);
+    for (let i = 0; i < 5; i++) f.cyl(k.m, X(-0.34) + i * 0.022, py, Y(0.86), 0.004, 0.03, P.steel, 6);
+  });
 }
 
 // ============================================================================
@@ -1134,12 +1155,12 @@ function schHoneycomb(lot: Lot): void {
       }
       return;
     }
-    drum(k, u, v, r, py, 0.125, wall, hues[i], { seg: 6, rows: 1, frac: 0.66, winH: 0.66, warm: true, e: 0.2 });
+    drum(k, u, v, r, py, 0.125, wall, hues[i], { seg: 6, rows: 1, frac: 0.66, winH: 0.66, warm: true, e: 0.2, sills: false });
     f.cyl(s, u, py + 0.131, v, r * 1.08, r * 0.52, wc(hues[i]), 6, r * 0.16, wc(rgb('#d9edf2')));
     f.cyl(k.g, u, py + 0.131 + r * 0.52, v, r * 0.15, 0.024, dayGlassTint(C.glass, WARM_LIT, on, 0.14), 6, r * 0.02, undefined, on ? 0.2 : 0);
   });
   // hall
-  drum(k, 0, cv, r, py, 0.23, wall, rgb('#f2ecdb'), { seg: 6, rows: 2, frac: 0.66, warm: true });
+  drum(k, 0, cv, r, py, 0.23, wall, rgb('#f2ecdb'), { seg: 6, rows: 2, frac: 0.66, warm: true, sills: false });
   f.cyl(s, 0, py + 0.236, cv, r * 1.1, r * 0.4, wc(rgb('#8a9aa3')), 6, r * 0.42);
   f.cyl(k.g, 0, py + 0.236 + r * 0.4, cv, r * 0.4, 0.05, dayGlassTint(C.glass, WARM_LIT, on, 0.14), 6, r * 0.4, undefined, on ? 0.22 : 0);
   f.cyl(s, 0, py + 0.286 + r * 0.4, cv, r * 0.48, 0.05, wc(rgb('#e0672f')), 6, 0.004);
@@ -1370,6 +1391,14 @@ function schForest(lot: Lot): void {
   for (let i = 0; i < nt; i++) f.flat(s, X(0.07) + 0.012, t0 + i * ts, X(0.07) + 0.012 + ts * 0.8, t0 + (i + 0.8) * ts, gy + 0.004, wc(rgb(['#e8c23a', '#e8623a', '#3f8fd0', '#f4efe0'][i % 4])));
   trees(k, [[-0.9, -0.9, 1.05], [-0.5, -0.94, 0.9], [0.5, -0.94, 1], [0.92, -0.86, 0.95], [-0.95, -0.44, 0.8], [-0.96, 0.46, 0.8]], true);
   streetEdge(k, { lamps: 0.24 });
+  // stacked firewood, bike rails and porch posts beside the cabins
+  detail(f, () => {
+    for (let i = 0; i < 9; i++) f.hcylU(s, X(-0.8), X(-0.64), Y(-0.46) + (i % 3) * 0.02, py + 0.011 + Math.floor(i / 3) * 0.018, 0.0095, wc(i % 2 ? wood : rgb('#8b5e38')), 7);
+    drums(f, X(0.8), py + 0.008, Y(-0.5), 3, wc(rgb('#3f8fd0')), false);
+    crateStack(f, X(-0.82), py + 0.008, Y(0.3), 3, wc(rgb('#bd8a55')));
+    fenceRun(f, X(-0.92), X(-0.16), py + 0.008, Y(0.95), wc(wood));
+    fenceRun(f, X(0.16), X(0.92), py + 0.008, Y(0.95), wc(wood));
+  });
 }
 
 // ============================================================================

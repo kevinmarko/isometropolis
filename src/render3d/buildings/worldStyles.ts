@@ -11,6 +11,7 @@ import type { VisualDistrict } from './districtStyle.ts';
 import { Lot, hash01 } from './kit.ts';
 import type { LotBuilder } from './registry.ts';
 import { stratifiedIndex } from './spatialVariety.ts';
+import { dressEntry } from './world/signature.ts';
 import { buildNordicBarcodeRow, buildNordicKarlatornet, buildNordicMjostarnet, buildNordicTurningTorso, buildNycChrysler, buildNycEmpireState, buildNycFlatiron, buildNycOneWtc, buildParisGrandMagasin, buildParisGrandeArche, buildParisTourFirst, buildParisTourMontparnasse, buildTokyoAzabudaiTower, buildTokyoCocoonTower, buildTokyoMetroGov, buildTokyoMoriTower } from './worldSkyscrapers.ts';
 import { buildNyc30Rock, buildNyc432Park, buildNycBodega, buildNycCarriageHouse, buildNycCitigroupCenter, buildNycDiner, buildNycDumboLoft, buildNycMidtownHotel, buildNycQueensRowhouse, buildNycSohoCastIron, buildNycUwsLimestone } from './world/nycBuildings.ts';
 import { buildParisArtDecoImmeuble, buildParisBoulangerie, buildParisCanalBistro, buildParisCornerRotunda, buildParisHotelParticulier, buildParisMontmartreAtelier, buildParisStonePavillon, buildParisTourHekla, buildParisTourMajunga, buildParisTourSaintGobain, buildParisTourTotal } from './world/parisBuildings.ts';
@@ -47,7 +48,6 @@ export {
   buildNordicGableHouse,
   buildNordicMassTimber,
 };
-
 export {
   buildNordicAaltoBrick,
   buildNordicBarcodeRow,
@@ -392,7 +392,7 @@ export interface WorldStyleBuilderEntry {
   silhouette?: 'round' | 'stepped';
 }
 
-export const WORLD_STYLE_BUILDERS: ReadonlyArray<WorldStyleBuilderEntry> = [
+const CATALOG: ReadonlyArray<WorldStyleBuilderEntry> = [
   ...NYC_WORLD_ENTRIES,
   ...PARIS_WORLD_ENTRIES,
   ...TOKYO_WORLD_ENTRIES,
@@ -401,6 +401,9 @@ export const WORLD_STYLE_BUILDERS: ReadonlyArray<WorldStyleBuilderEntry> = [
   ...MODERN_WORLD_ENTRIES,
   ...HERITAGE_WORLD_ENTRIES,
 ];
+
+/** Every design, each wrapped with its district's finishing pass (yard, roof props, facade details). */
+export const WORLD_STYLE_BUILDERS: ReadonlyArray<WorldStyleBuilderEntry> = CATALOG.map(dressEntry);
 
 const ENTRY_BY_NAME: Readonly<Record<string, WorldStyleBuilderEntry>> = Object.fromEntries(
   WORLD_STYLE_BUILDERS.map((entry) => [entry.name, entry])

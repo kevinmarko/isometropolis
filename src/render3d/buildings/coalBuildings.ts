@@ -26,6 +26,7 @@ import {
   type Frame,
   type Lot,
 } from './kit.ts';
+import { propBarrel, propFenceRun, propHeap, propStock, wallDoor, wallRef, wallWindow } from './industrial.ts';
 
 export type CoalStructureType = 'coal_mine';
 
@@ -402,6 +403,28 @@ function drawCoalMine(lot: Lot): void {
       f.hcylU(s, px - 0.06, px + 0.06, pz + i * 0.022, Y0 + 0.01, 0.01, woodLt, 5, true);
     }
     f.box(s, px + 0.11, Y0, pz + 0.02, 0.046, 0.032, 0.04, timber);
+
+    // boundary fence with the pit gate on the road side
+    const post = era <= 2 ? timber : steelDk;
+    propFenceRun(f, u0 + 0.012, v0 + 0.012, u1 - 0.012, v0 + 0.012, Y0, post);
+    propFenceRun(f, u0 + 0.012, v0 + 0.012, u0 + 0.012, v1 - 0.012, Y0, post);
+    propFenceRun(f, u1 - 0.012, v0 + 0.16, u1 - 0.012, v1 - 0.012, Y0, post);
+    propFenceRun(f, u0 + 0.012, v1 - 0.012, hx - 0.11, v1 - 0.012, Y0, post);
+    propFenceRun(f, hx + 0.09, v1 - 0.012, u1 - 0.012, v1 - 0.012, Y0, post);
+    // lamp room / weigh office beside the track, with coal heaped for the carts
+    const ou0 = u1 - 0.17, ou1 = u1 - 0.035, ov0 = v1 - 0.2, ov1 = v1 - 0.08;
+    f.rbox(s, ou0, ov0, ou1, ov1, Y0, 0.075, era <= 2 ? shade(timber, 1.15) : brick);
+    f.rbox(s, ou0 - 0.01, ov0 - 0.01, ou1 + 0.01, ov1 + 0.01, Y0 + 0.075, 0.016, slateDk);
+    const front = wallRef(ou0, ov0, ou1, ov1, 0);
+    wallDoor(f, front, -0.032, Y0, 0.056, shade(timber, 0.8), stone);
+    wallWindow(f, front, 0.032, Y0 + 0.03, 0.03, 0.026, stone);
+    propHeap(f, hu * 0.34 - 0.14, v1 - 0.17, Y0, 0.044, 0.036, coal);
+    propHeap(f, hu * 0.34 - 0.18, v1 - 0.11, Y0, 0.03, 0.022, slack);
+    propStock(f, u0 + 0.17, v1 - 0.175, Y0, 0.16, timber);
+    if (!boarded) {
+      propBarrel(f, u0 + 0.06, v1 - 0.19, Y0, steelDk, 1.1);
+      propBarrel(f, u0 + 0.06, v1 - 0.23, Y0, timber, 1.1);
+    }
   });
 }
 

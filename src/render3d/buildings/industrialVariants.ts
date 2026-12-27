@@ -54,7 +54,24 @@ import {
 } from './kit.ts';
 import { archFace } from './heroKit.ts';
 import { harbourCrane } from './archetypes.ts';
-import { isOpenWaterSide, lorry, mooredBoat, plume, propLadder, propVent, yardDress } from './industrial.ts';
+import {
+  isOpenWaterSide,
+  lorry,
+  mooredBoat,
+  plume,
+  propBale,
+  propForklift,
+  propLadder,
+  propPallet,
+  propStock,
+  propVent,
+  wallDoor,
+  wallDownpipe,
+  wallRef,
+  wallVent,
+  wallWindows,
+  yardDress,
+} from './industrial.ts';
 
 interface Ctx {
   f: Frame;
@@ -197,6 +214,15 @@ export function buildTextileMill(lot: Lot): void {
       archFace(f, s, (tw + u1) * 0.5, v1, 0, 1, 0, 0.036, base, base + fh * 0.9, wc(P.timber), 0, 0.0055, 6);
     }
     fence(f, -hu + 0.03, hv - 0.12, hu - 0.03, hv - 0.03, 0.028, wc(P.steelDark), 0.24, y0);
+    // cast-iron rainwater pipes down the flanks and back, and cotton bales waiting by the engine house
+    for (const d of [1, 2, 3]) {
+      const wall = wallRef(u0, v0, u1, v1, d);
+      for (const t of [-wall.w / 2 + 0.012, wall.w / 2 - 0.012]) wallDownpipe(f, wall, t, base, base + H, wc(P.steelDark));
+    }
+    if (!boarded) {
+      for (let k = 0; k < 4; k++) f.box(s, -0.06 + k * 0.052, y0, -hv + 0.075 + (k % 2) * 0.006, 0.046, 0.04, 0.052, wc(k % 2 ? rgb('#e6ddc4') : rgb('#cfc3a4')));
+      f.box(s, -0.035, y0 + 0.04, -hv + 0.078, 0.046, 0.036, 0.05, wc(rgb('#ded4b8')));
+    }
   });
 
   // front yard: bales and a lorry (or barrels before the motor age), gate lamp
@@ -220,7 +246,7 @@ const SASH_GLASS: RGB[] = ['#7f9aa3', '#8aa39a', '#6f8a99'].map(rgb);
  * parapet. Loading doors under a steel canopy share the street face with the office windows.
  */
 export function buildDaylightFactory(lot: Lot): void {
-  const { f, s, boarded, lit, wc, seed } = ctx(lot, 37);
+  const { f, s, m, boarded, lit, wc, seed } = ctx(lot, 37);
   const { hu, hv, r } = lot;
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.asphalt), 0, 0.008);
   fence(f, -hu + 0.025, -hv + 0.025, hu - 0.025, hv - 0.025, 0.03, wc(P.steelDark), 0.24, 0.008);
@@ -301,6 +327,31 @@ export function buildDaylightFactory(lot: Lot): void {
       }
     });
   }
+  detail(f, () => {
+    // iron fire escape zig-zagging down the +u flank, and fire doors with vents on the other walls
+    const iron = wc(P.steelDark);
+    const fv = (v0 + v1) / 2;
+    for (let k = 1; k <= floors; k++) {
+      const y = y0 + k * fh - 0.012;
+      if (k < floors) {
+        f.box(s, u1 + 0.026, y, fv + (k % 2 ? 0.07 : -0.07), 0.034, 0.007, 0.07, iron);
+        f.box(m, u1 + 0.042, y + 0.007, fv + (k % 2 ? 0.07 : -0.07), 0.003, 0.028, 0.07, iron);
+      }
+      const hi = k < floors ? y : y - fh * 0.1;
+      const lo = k === 1 ? y0 : y0 + (k - 1) * fh - 0.012;
+      if (k < floors) {
+        const va = fv + (k % 2 ? 0.045 : -0.045), vb = fv + (k % 2 ? -0.045 : 0.045);
+        const q = (u: number, yy: number, v: number): [number, number, number] => [u, yy, v];
+        const vEnd = k === 1 ? vb : fv + (k % 2 ? -0.05 : 0.05);
+        f.quad(s, q(u1 + 0.012, lo, vEnd), q(u1 + 0.038, lo, vEnd), q(u1 + 0.038, hi + 0.007, va), q(u1 + 0.012, hi + 0.007, va), iron);
+      }
+    }
+    for (const d of [2, 3]) {
+      const wall = wallRef(u0, v0, u1, v1, d);
+      wallDoor(f, wall, wall.w * 0.3, y0, 0.082, wc(signCol), frameCol, wc(P.steelDark));
+      wallVent(f, wall, -wall.w * 0.3, y0 + 0.04, 0.05, 0.036, frameCol);
+    }
+  });
   if (!boarded) waterTank(f, u0 + 0.08, v0 + 0.08, roofY, 1.0);
   // lift motor room at the other back corner, with extract cowls down both flanks of the monitor
   f.rbox(s, u1 - 0.17, v0 + 0.03, u1 - 0.05, v0 + 0.13, roofY, 0.075, shade(conc, 0.88), { top: wc(P.slateDark) });
@@ -469,6 +520,14 @@ export function buildDistributionCentre(lot: Lot): void {
     detail(f, () => {
       // security gatehouse cabin at yard entry
       f.rbox(s, hu - 0.14, hv - 0.1, hu - 0.05, hv - 0.04, y0, 0.056, wc(P.modern[1]), { top: wc(P.steelDark) });
+      // palletised goods waiting beside the office and a forklift working the yard
+      for (let k = 0; k < 3; k++) propPallet(f, oU0 + 0.02 + k * 0.058, hv - 0.14, y0, wc(k === 1 ? P.hvac : P.woodLight), k === 0 ? 2 : 1);
+      propForklift(f, lu, hv - 0.085, y0, 1, wc(P.yellow));
+      for (const d of [1, 2, 3]) {
+        const wall = wallRef(u0, v0, u1, v1, d);
+        wallDoor(f, wall, wall.w * 0.32, y0, 0.082, dark, wc(P.concrete[0]), wc(brand));
+        for (const t of [-wall.w / 2 + 0.016, wall.w / 2 - 0.016]) wallDownpipe(f, wall, t, y0, roofY, wc(P.steelDark));
+      }
     });
   }
   yardMast(f, -hu + 0.05, hv - 0.05, y0, 0.2, lit);
@@ -634,6 +693,13 @@ export function buildMaltings(lot: Lot): void {
     if (!boarded && era <= 3 && r(545 + k) < 0.5) plume(f, ku, ay + 0.075, kv, 0.022, 2, rgb('#f1efe9'));
   }
 
+  detail(f, () => {
+    // back door and drainpipes on the malting floors, straw bales from the harvest
+    const back = wallRef(u0, v0, uK, v1, 2);
+    wallDoor(f, back, -back.w * 0.3, base, 0.07, wc(P.door), wc(P.limestone[2]));
+    for (const t of [-back.w / 2 + 0.014, back.w / 2 - 0.014]) wallDownpipe(f, back, t, base, eaveY, wc(P.steelDark));
+    if (!boarded) for (let k = 0; k < 3; k++) propBale(f, u0 + 0.19 + k * 0.047, hv - 0.075, y0, false);
+  });
   // yard: sacks and barrels, a lorry in the motor age
   if (!boarded) {
     cargoCrates(f, u0 + 0.1, hv - 0.08, y0, seed, { count: 3, scale: 0.7, barrels: era <= 3 });
@@ -704,6 +770,19 @@ export function buildBondedWarehouse(lot: Lot): void {
     const width = d === 0 || d === 2 ? u1 - u0 : v1 - v0;
     windowRows(f, u0, v0, u1, v1, d, ys, seed + d, { bays: Math.max(3, Math.round(width / 0.095)), wFrac: 0.42, winH: fh * 0.5, lit, sill: stone });
   }
+  detail(f, () => {
+    // ground-storey side and back walls: cart doors, barred windows and iron rainwater pipes
+    for (const d of [1, 2, 3]) {
+      const wall = wallRef(u0, v0, u1, v1 - arcD, d);
+      wallDoor(f, wall, d === 2 ? wall.w * 0.22 : 0, y0, gH * 0.68, wc(P.timber), stone);
+      wallWindows(f, wall, d === 2 ? 3 : 2, y0 + gH * 0.42, 0.034, 0.038, stone, d === 2 ? 0.22 : 0.02);
+    }
+    for (const d of [1, 3]) {
+      const wall = wallRef(u0, v0, u1, v1, d);
+      wallDownpipe(f, wall, -wall.w / 2 + 0.012, y0, wallTop, iron);
+    }
+    if (!boarded) propStock(f, 0.04, -hv + 0.044, y0, 0.18, wc(P.woodLight));
+  });
   // loophole loading doors with stone surrounds stacked up the centre of the front
   const doorCol = wc(pick([rgb('#3f5f4a'), rgb('#6e2a26'), P.timber], r(555)));
   for (const y of ys) {

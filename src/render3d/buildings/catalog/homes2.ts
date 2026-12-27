@@ -33,6 +33,7 @@ import { archFace } from '../heroKit.ts';
 import { stratifiedPick } from '../spatialVariety.ts';
 import type { StructureType } from '../../../types.ts';
 import type { ResidentialExpansionEntry } from '../residentialExpansion.ts';
+import { doorTrimAt, dressed, winTrim } from './resTrim.ts';
 
 /* ------------------------------------------------------------------------------------------ */
 /* Pen: a small drawing kit in lot fractions                                                   */
@@ -286,11 +287,12 @@ export class Pen {
     this.f.face(this.s, cu, cv, nu, nv, -hw, hw, this.y(y0), this.y(y1), this.c(col), 0, off);
   }
   /** Window pane (lights up at night) with an optional frame. */
-  pane(side: Side, edge: number, t: number, w: number, y: number, h: number, frame: Col | null = null, off = 0.006, glass: RGB = GLASS): void {
+  pane(side: Side, edge: number, t: number, w: number, y: number, h: number, frame: Col | null = null, off = 0.006, glass: RGB = GLASS, noLintel = false): void {
     const [nu, nv] = NORMAL[side], along = nv !== 0 ? this.ku : this.kv, hw = (w / 2) * along;
     const cu = (nv !== 0 ? t : edge) * this.ku, cv = (nv !== 0 ? edge : t) * this.kv;
     if (frame) this.f.face(this.s, cu, cv, nu, nv, -hw - 0.008, hw + 0.008, this.y(y) - 0.008, this.y(y + h) + 0.008, this.c(frame), 0, off);
     this.glow(cu, cv, nu, nv, -hw, hw, this.y(y), this.y(y + h), off + 0.003, glass);
+    winTrim(this.f, cu, cv, nu, nv, -hw, hw, this.y(y), this.y(y + h), off + 0.003, { trim: frame ? this.c(frame) : undefined, noJambs: !!frame, noLintel });
   }
   private glow(cu: number, cv: number, nu: number, nv: number, t0: number, t1: number, y0: number, y1: number, off: number, glass: RGB): void {
     const k = hash01(cu * 131 + cv * 37 + t0 * 71 + this.seed, y0 * 97 + nu * 5, this.salt);
@@ -364,6 +366,8 @@ export class Pen {
     const c = this.c(col);
     if (side === 0 || side === 2) this.f.rbox(this.s, t * ku - hw, edge * kv + g * 0.005, t * ku + hw, edge * kv + g * 0.015, this.y(y), h * z, c);
     else this.f.rbox(this.s, edge * ku + g * 0.005, t * kv - hw, edge * ku + g * 0.015, t * kv + hw, this.y(y), h * z, c);
+    const [nu, nv] = NORMAL[side], alongU = side === 0 || side === 2;
+    doorTrimAt(this.f, alongU ? t * ku : edge * ku, alongU ? edge * kv : t * kv, nu, nv, this.y(y), hw * 2, h * z, c, 0.0165, { hood: false });
   }
   /** Front door with a step and a lantern beside it. */
   entry(edge: number, t: number, col: Col, y = 0, step: Col = '#d8cfbd'): void {
@@ -2499,7 +2503,54 @@ const buildWaveRoof = keepColours((lot: Lot): void => {
 const H: readonly StructureType[] = ['house'];
 const T: readonly StructureType[] = ['townhouse'];
 
-export const HOMES2_CATALOG: readonly ResidentialExpansionEntry[] = [
+/** Yard props per design, placed into whatever room it leaves free (most important first). */
+const YARDS: Readonly<Record<string, string>> = {
+  wealden_hall_house: 'well barrel wood veg',
+  dartmoor_longhouse_byre: 'hay well cart wood coop',
+  musgum_shell_homestead: 'urn coop veg',
+  samoan_open_fale: 'urn fish rocks',
+  svaneti_tower_house: 'wood hay well cart',
+  cappadocian_cave_house: 'urn crates veg',
+  takienta_tower_house: 'urn coop wood',
+  tower_mill_home: 'cart crates barrel veg',
+  tudor_revival_house: 'birdbath bench flowers mail',
+  converted_chapel_house: 'bench bike birdbath veg',
+  railway_carriage_bungalow: 'veg butt wood bike',
+  water_tower_house: 'bike butt picnic veg',
+  chiloe_shingled_palafito: 'fish barrel crates',
+  quonset_hut_home: 'mail wash veg doghouse bins',
+  geodesic_dome_home: 'veg telescope bike butt',
+  saddle_roof_house: 'bbq planter bike rocks',
+  saucer_pod_house: 'telescope rocks planter',
+  crossed_box_house: 'planter bike bench bbq',
+  house_in_a_greenhouse: 'veg butt bike pots',
+  rope_bridge_treehouse: 'firewood swing picnic',
+  solar_wedge_house: 'veg butt bike bins rocks',
+  ring_house_around_tree: 'bench bike planter',
+  chester_galleried_rows: 'barrel crates sign bench',
+  steep_lane_fishing_row: 'fish barrel crates pots',
+  huizhou_horse_head_row: 'urn pots bench',
+  santorini_barrel_vault_row: 'urn pots bench',
+  almshouse_gate_lane: 'bench flowers pump pots',
+  newar_carved_window_row: 'urn pots crates',
+  old_bridge_houses: 'barrel crates pots',
+  weavers_loft_cottages: 'wash barrel cart bench',
+  back_to_back_court: 'wash bins pump coop',
+  colliery_row_allotments: 'coop veg wash',
+  three_decker_porch_row: 'bins bike mail flowers',
+  georgian_circus_terrace: 'lamp bench topiary',
+  garden_city_cottage_court: 'bench flowers veg swing',
+  flatiron_corner_houses: 'lamp bins bench bike',
+  hanoi_tube_houses: 'vending bike pots parasol',
+  north_light_studio_row: 'bike planter pallets bench',
+  common_garden_cohousing: 'veg picnic sandbox rack butt',
+  zigzag_front_terrace: 'planter bike bins bench',
+  floating_homes_jetty: 'barrel pots bike',
+  grow_a_room_row: 'wash bike pallets veg',
+  wave_roof_terrace: 'planter bike bench bins',
+};
+
+export const HOMES2_CATALOG: readonly ResidentialExpansionEntry[] = dressed<ResidentialExpansionEntry>([
   { id: 'wealden_hall_house', label: 'Wealden Hall House', style: 'Kentish Medieval Timber Frame', fn: buildWealden, structures: H, minEra: 1 },
   { id: 'dartmoor_longhouse_byre', label: 'Dartmoor Longhouse with Byre', style: 'Devon Granite Vernacular', fn: buildDartmoorLonghouse, structures: H, minEra: 1 },
   { id: 'musgum_shell_homestead', label: 'Musgum Earth-Shell Homestead', style: 'Musgum Earthen Architecture (Cameroon)', fn: buildMusgum, structures: H, minEra: 1 },
@@ -2543,4 +2594,4 @@ export const HOMES2_CATALOG: readonly ResidentialExpansionEntry[] = [
   { id: 'floating_homes_jetty', label: 'Floating Homes Jetty', style: 'Dutch Floating Quarter', fn: buildFloatingHomes, structures: T, minEra: 5 },
   { id: 'grow_a_room_row', label: 'Grow-a-Room Row', style: 'Incremental Housing (Chile)', fn: buildGrowRoom, structures: T, minEra: 4 },
   { id: 'wave_roof_terrace', label: 'Wave-Roof Terrace', style: 'Contemporary Timber Ribbon', fn: buildWaveRoof, structures: T, minEra: 5 },
-];
+], YARDS);

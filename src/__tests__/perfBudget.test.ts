@@ -14,6 +14,7 @@
  */
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { preloadAllCatalogPacks } from '../render3d/buildings/catalogLoader.ts';
 import { createShowcaseMetropolis } from '../sim/showcaseCity.ts';
 import { BUDGET_LAYERS, type BudgetLayer, type SceneBudget, formatSceneBudget, measureSceneBudget } from '../render3d/perf/sceneBudget.ts';
 import {
@@ -63,7 +64,10 @@ import type { EffectType, ProjectileKind, UnitAgent, UnitRole, VisualEffect } fr
  */
 const BUDGET: Record<BudgetLayer, { near: number; far: number }> = {
   ground: { near: 1_550_000, far: 490_000 },
-  solid: { near: 340_000, far: 245_000 },
+  // Raised from 340k when a detail pass gave existing buildings more close-up shape (sills, gables, yard goods,
+  // docs/superpowers/specs/2026-12-26-building-detail-design.md). Near only: measured 365.7k (312.5k before), far
+  // unchanged at 164.6k, near total 3,905k (3,844k before).
+  solid: { near: 400_000, far: 245_000 },
   emissive: { near: 72_000, far: 38_000 },
   // Raised from 6k/5k after expanding all 8 architectural styles (classic brick_art_deco & classical_mediterranean
   // showcase districts now route unified gridded window panes into `f.b.g` Fresnel glass; measured 14.7k near / 6.0k far).
@@ -81,7 +85,8 @@ describe('scene triangle budget (whole showcase)', () => {
   let lod: SceneBudget;
   let subLod: SceneBudget;
   let subPlain: SceneBudget;
-  beforeAll(() => {
+  beforeAll(async () => {
+    await preloadAllCatalogPacks();
     const state = createShowcaseMetropolis();
     lod = measureSceneBudget(state);
     const bookmarks = [[116, 126], [120, 120], [132, 120], [128, 124]].map(([x, y]) => Math.floor(y / CHUNK) * CHUNKS_PER_SIDE + Math.floor(x / CHUNK));

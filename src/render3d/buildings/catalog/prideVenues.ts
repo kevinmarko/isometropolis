@@ -14,6 +14,7 @@ import {
   windowRows,
   type Lot,
 } from '../kit.ts';
+import { wallKit } from './civicTrim.ts';
 import { WARM_LIT, dayGlassTint } from '../world/shared.ts';
 import type { CivicStyleEntry } from '../civicStyleCatalog.ts';
 import {
@@ -170,6 +171,13 @@ function buildDragCabaret(lot: Lot): void {
     });
   }
   plant(c, -W * 0.25, v0 + 0.14, Y0 + H - 0.06);
+  // a stage door and dressing-room windows behind, bins and a queue rail
+  detail(f, () => {
+    for (let i = 0; i < 3 * c.sz; i++) pane(c, u0 + (i + 0.5) * ((u1 - u0) / (3 * c.sz)), v0, 0, -1, -0.026, 0.026, Y0 + 0.11, Y0 + 0.17, rgb('#55627a'), 2.55);
+    wallKit(f, u0, v0, u1, v1 - 0.04, Y0, Y0 + H - 0.06, { pipe: shade(rose, 0.65), trim: cream, door: red, hu: c.hu, hv: c.hv });
+    for (const k of [-1, 1]) for (let i = 0; i < 3; i++) f.box(s, k * (W * 0.3 + i * 0.045), Y0, v1 + 0.05, 0.0085, 0.05, 0.0085, gold, { noBottom: true });
+    for (const k of [-1, 1]) f.box(s, k * (W * 0.3 + 0.045), Y0 + 0.045, v1 + 0.05, 0.1, 0.0065, 0.0065, red);
+  });
 }
 
 /** Piano bar: a slim stone house whose ground-floor awning is a run of piano keys, with a bowed upstairs window and a small flag. */

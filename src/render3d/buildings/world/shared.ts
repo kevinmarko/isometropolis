@@ -12,6 +12,64 @@ import { FLOOR_H, Frame, Lot, MARGIN, cityWall, hash01, hasLod, weatherCol } fro
 
 export type Pt2 = [number, number];
 
+/**
+ * Set while a world-style design is being drawn (`signature.ts`). Curtain stacks then add the near-only facade detail
+ * below (sills, lintels, plinth, cornice, back door); other callers of these helpers are unchanged.
+ */
+export interface StyleCtx {
+  theme: string;
+  hu: number;
+  hv: number;
+  seed: number;
+  /** Trim waiting until the whole design is drawn, so it can be fitted around it (and to its triangle allowance). */
+  queue: LaterFace[];
+}
+let styleCtx: StyleCtx | null = null;
+
+/**
+ * One piece of near-only trim: a quad or triangle in lot coordinates, wound to face out. Lower `pri` is drawn first;
+ * a whole priority class is dropped when the design has no triangles left for it.
+ */
+export interface LaterFace {
+  pts: V3[];
+  col: RGB;
+  pri: number;
+}
+
+export const PRI_HELPER = 0;
+export const PRI_LINTEL = 1;
+export const PRI_SHAFT = 2;
+export const PRI_SILL = 3;
+export const PRI_FITTING = 4;
+export const PRI_BAR = 5;
+
+/** Queue a piece of trim (world-style designs); any other caller gets it drawn straight away. */
+export function later(f: Frame, pri: number, pts: V3[], col: RGB): void {
+  if (f.b.s.sink && f.b.s.sink === f.b.s.lodFar) return; // never on a far-only path
+  if (styleCtx) styleCtx.queue.push({ pts, col, pri });
+  else if (pts.length === 3) f.tri(f.b.s, pts[0], pts[1], pts[2], col);
+  else f.quad(f.b.s, pts[0], pts[1], pts[2], pts[3], col);
+}
+
+/**
+ * How far a prop on a wall facing `side` (0 = street, 1 = +u, 2 = back, 3 = -u) at `plane` may stand out and stay inside
+ * the lot; 0 outside a world-style design, so shared helpers add nothing for other callers.
+ */
+export function styleRoom(side: number, plane: number): number {
+  if (!styleCtx) return 0;
+  return Math.max(0, (side === 0 || side === 2 ? styleCtx.hv : styleCtx.hu) - 0.022 - plane);
+}
+
+export function withStyle(ctx: StyleCtx, fn: () => void): void {
+  const prev = styleCtx;
+  styleCtx = ctx;
+  try {
+    fn();
+  } finally {
+    styleCtx = prev;
+  }
+}
+
 export const WARM_LIT = rgb('#ffe19c');
 export const COOL_LIT = rgb('#d9f2ff');
 export const AMBER_LIT = rgb('#ffbe66');
@@ -172,6 +230,7 @@ export function emitStrut(f: Frame, bat: GeoBatch, a: V3, b: V3, halfThick: numb
   }
 }
 
+const TRIM_STONE = rgb('#f1ead9');
 const DAY_PANE_DARK = rgb('#1b2a3a');
 const DAY_PANE_SKY = rgb('#92bedd');
 
@@ -268,6 +327,20 @@ export function emitWindowedBand(
 
   let emittedAnyLit = false;
 
+  // Stone sills, lintels and glazing bars on masonry windows. Very large shafts skip the finer parts altogether.
+  const farScope = !!f.b.s.sink && f.b.s.sink === f.b.s.lodFar;
+  let dress = 0;
+  if (styleCtx && masonry && !farScope) {
+    let perFloor = 0;
+    for (let i = 0; i < n; i++) {
+      const len = Math.hypot(bot[(i + 1) % n][0] - bot[i][0], bot[(i + 1) % n][1] - bot[i][1]);
+      if (len >= 0.055) perFloor += Math.max(1, Math.min(maxBays, Math.round(len / targetBayW)));
+    }
+    const windows = perFloor * totalBands;
+    dress = windows <= 130 ? 3 : windows <= 300 ? 2 : 1;
+  }
+  const stone = mix(effectiveMul, TRIM_STONE, 0.62);
+
   for (let i = 0; i < n; i++) {
     const j = (i + 1) % n;
     const b0 = bot[i];
@@ -313,6 +386,33 @@ export function emitWindowedBand(
 
       if (k > 0) {
         emitSeg(mulNear, cell0 - halfMul, win0, mulC, 0);
+      }
+
+      if (dress > 0 && y1 - y0 > 0.03) {
+        const nx = -(b1[1] - b0[1]) / edgeLen;
+        const nz = (b1[0] - b0[0]) / edgeLen;
+        const lintel = stone;
+        const lip = Math.min(0.06, 0.006 / edgeLen);
+        /** A point of the pane's wall at share `sA` of the edge and height `y`, `out` proud of it. */
+        const at = (sA: number, y: number, out: number): V3 => {
+          const h = (y - y0) / (y1 - y0);
+          const lo = lerpPt(b0, b1, sA);
+          const hi = lerpPt(t0, t1, sA);
+          return [lo[0] + (hi[0] - lo[0]) * h + nx * out, y, lo[1] + (hi[1] - lo[1]) * h + nz * out];
+        };
+        const face = (pri: number, sA: number, sB: number, ya: number, yb: number, out: number, col: RGB): void =>
+          later(f, pri, [at(sA, ya, out), at(sB, ya, out), at(sB, yb, out), at(sA, yb, out)], col);
+        face(PRI_LINTEL, win0 - lip, win1 + lip, y1 - 0.0065, y1 + 0.0085, 0.0046, lintel);
+        if (dress >= 2) {
+          // the sill: its lit top edge is what reads from the iso camera
+          later(f, PRI_SILL, [at(win0 - lip, y0 + 0.0045, 0.013), at(win1 + lip, y0 + 0.0045, 0.013), at(win1 + lip, y0 + 0.0045, 0), at(win0 - lip, y0 + 0.0045, 0)], shade(stone, 1.1));
+          if (dress >= 3) face(PRI_SILL, win0 - lip, win1 + lip, y0 - 0.006, y0 + 0.0045, 0.013, shade(stone, 0.84));
+        }
+        if (dress >= 3 && (win1 - win0) * edgeLen > 0.036) {
+          const mid = (win0 + win1) / 2;
+          const half = 0.0026 / edgeLen;
+          face(PRI_BAR, mid - half, mid + half, y0 + 0.0045, y1 - 0.0065, 0.0021, shade(stone, 0.92));
+        }
       }
 
       const hLit = hash01(seed + i * 71 + k * 23, bandIdx * 41 + 3, 464);
@@ -451,10 +551,157 @@ export function emitCurtainRingStack(
     if (isLast) {
       const roofTop = yNext + spH * 0.8;
       emitLoft(f, f.b.s, r1, r1, yNext, roofTop, effectiveSpandrel, topCol ?? effectiveSpandrel, 0, true);
+      if (styleCtx) dressShaft(f, ringFn(0), r1, yStart, bandH, roofTop, effectiveSpandrel, masonry, styleCtx);
       return roofTop;
     }
   }
   return yStart + totalH;
+}
+
+const PIPE = rgb('#8c97a3');
+const BACK_DOOR = rgb('#7a4f3a');
+const AC_CASE = rgb('#dfe3e6');
+const AC_GRILL = rgb('#6c7680');
+/** Themes whose side and back walls carry air-conditioner units. */
+const AC_THEMES = new Set(['nyc_brownstone', 'tokyo_modern', 'hong_kong_kowloon', 'neo_seoul_cyberpunk', 'chicago_prairie']);
+/** Themes that hang painted shutters on the windows of their quiet walls. */
+const SHUTTER_THEMES: Readonly<Record<string, readonly string[]>> = {
+  parisian_haussmann: ['#8fa7b8', '#a9b8a0'],
+  classical_mediterranean: ['#3f7f8c', '#4f7a52', '#b9573f'],
+  latin_colonial: ['#2f8f86', '#d9783f', '#3f66a8'],
+  venetian_waterfront: ['#3f6f56', '#8a3f34'],
+  ottoman_bosphorus: ['#5b7f9a', '#8a5a3c'],
+  nordic_timber: ['#f1ede0', '#3f5f7f'],
+};
+
+/**
+ * What a plain rectangular shaft standing on the ground gets on top of its windows: a plinth, a string course over the
+ * ground floor, a cornice under the roof, pale corner pilasters, downpipes, a back door and the district's wall
+ * fittings. All near-only.
+ */
+function dressShaft(
+  f: Frame,
+  base: readonly Pt2[],
+  crown: readonly Pt2[],
+  y0: number,
+  bandH: number,
+  roofTop: number,
+  wall: RGB,
+  masonry: boolean,
+  ctx: StyleCtx
+): void {
+  if (base.length !== 4 || crown.length !== 4 || y0 > 0.07 || roofTop - y0 < 0.09) return;
+  // axis-aligned, straight-sided rectangles only
+  const straight = base.every((p, i) => Math.abs(p[0] - crown[i][0]) < 1e-6 && Math.abs(p[1] - crown[i][1]) < 1e-6);
+  const xs = base.map((p) => p[0]);
+  const zs = base.map((p) => p[1]);
+  const x0 = Math.min(...xs);
+  const x1 = Math.max(...xs);
+  const z0 = Math.min(...zs);
+  const z1 = Math.max(...zs);
+  if (!straight || x1 - x0 < 0.16 || z1 - z0 < 0.16) return;
+  if (base.some((p) => (Math.abs(p[0] - x0) > 1e-6 && Math.abs(p[0] - x1) > 1e-6) || (Math.abs(p[1] - z0) > 1e-6 && Math.abs(p[1] - z1) > 1e-6))) return;
+  const farScope = !!f.b.s.sink && f.b.s.sink === f.b.s.lodFar;
+  if (farScope) return;
+
+  const trim = mix(wall, TRIM_STONE, 0.6);
+  const cu = (x0 + x1) / 2;
+  const cv = (z0 + z1) / 2;
+  const hw = (x1 - x0) / 2;
+  const hd = (z1 - z0) / 2;
+  // walls: 0 = +v (street), 1 = +u, 2 = -v, 3 = -u; `t` runs along the wall
+  const sides: Array<{ n: [number, number]; plane: number; half: number; room: number }> = [
+    { n: [0, 1], plane: hd, half: hw, room: ctx.hv - z1 },
+    { n: [1, 0], plane: hw, half: hd, room: ctx.hu - x1 },
+    { n: [0, -1], plane: hd, half: hw, room: z0 + ctx.hv },
+    { n: [-1, 0], plane: hw, half: hd, room: x0 + ctx.hu },
+  ];
+  const at = (side: number, t: number, y: number, out: number): V3 => {
+    const s = sides[side];
+    const d = s.plane + out;
+    return [cu + s.n[0] * d + s.n[1] * t, y, cv + s.n[1] * d - s.n[0] * t];
+  };
+  let pri = PRI_SHAFT;
+  const face = (side: number, t0: number, t1: number, ya: number, yb: number, out: number, col: RGB): void =>
+    later(f, pri, [at(side, t0, ya, out), at(side, t1, ya, out), at(side, t1, yb, out), at(side, t0, yb, out)], col);
+  const lid = (side: number, t0: number, t1: number, y: number, outA: number, outB: number, col: RGB): void =>
+    later(f, pri, [at(side, t0, y, outB), at(side, t1, y, outB), at(side, t1, y, outA), at(side, t0, y, outA)], col);
+
+  for (let i = 0; i < 4; i++) {
+    const s = sides[i];
+    const out = Math.max(0, Math.min(1, (s.room - 0.02) / 0.012));
+    if (out <= 0) continue;
+    const h = s.half;
+    // plinth
+    face(i, -h, h, y0, y0 + 0.021, 0.0044, shade(wall, 0.74));
+    lid(i, -h, h, y0 + 0.021, 0, 0.0044, shade(wall, 0.92));
+    if (!masonry) continue;
+    if (roofTop - y0 > 0.16) face(i, -h, h, y0 + bandH - 0.004, y0 + bandH + 0.006, 0.0038, trim);
+    // cornice: a proud lip with a lit top
+    face(i, -h, h, roofTop - 0.022, roofTop - 0.003, 0.016 * out, trim);
+    lid(i, -h, h, roofTop - 0.003, 0, 0.016 * out, shade(trim, 1.14));
+    // corner pilasters
+    for (const t of [-h + 0.001, h - 0.017]) face(i, t, t + 0.016, y0 + 0.021, roofTop - 0.022, 0.0035, trim);
+  }
+  if (!masonry) return;
+
+  const seed = ctx.seed;
+  // downpipes on the back and left walls
+  for (const [i, t] of [[2, sides[2].half - 0.031], [3, -sides[3].half + 0.031]] as const) {
+    if (sides[i].room < 0.035) continue;
+    face(i, t - 0.0055, t + 0.0055, y0 + 0.004, roofTop - 0.016, 0.0105, PIPE);
+    face(i, t - 0.011, t + 0.011, roofTop - 0.034, roofTop - 0.017, 0.012, shade(PIPE, 0.8));
+  }
+  // back door with a step and a little hood
+  if (sides[2].room >= 0.04 && sides[2].half > 0.09) {
+    const t = (seed % 2 === 0 ? -1 : 1) * sides[2].half * 0.3;
+    const top = y0 + Math.min(0.076, bandH * 0.86);
+    face(2, t - 0.027, t + 0.027, y0, top + 0.008, 0.0064, TRIM_STONE);
+    face(2, t - 0.02, t + 0.02, y0, top, 0.0086, BACK_DOOR);
+    lid(2, t - 0.03, t + 0.03, y0 + 0.009, 0.0092, 0.019, shade(TRIM_STONE, 0.9));
+    face(2, t - 0.03, t + 0.03, y0, y0 + 0.009, 0.019, shade(TRIM_STONE, 0.75));
+    lid(2, t - 0.033, t + 0.033, top + 0.017, 0.001, 0.019, shade(wall, 0.7));
+    face(2, t - 0.033, t + 0.033, top + 0.01, top + 0.017, 0.019, shade(wall, 0.6));
+  }
+
+  const floorsUp = Math.max(0, Math.round((roofTop - y0) / bandH) - 1);
+  if (floorsUp < 1) return;
+  const shutterCols = SHUTTER_THEMES[ctx.theme];
+  pri = PRI_FITTING;
+  if (AC_THEMES.has(ctx.theme)) {
+    // a few units on the quiet walls and one on the right-hand wall
+    for (let k = 0; k < 5; k++) {
+      const i = k < 2 ? 1 : k < 4 ? 3 : 2;
+      const s = sides[i];
+      if (s.room < 0.045 || s.half < 0.1) continue;
+      const t = (hash01(seed, k * 7 + 1, 611) - 0.5) * (s.half * 2 - 0.09);
+      const fl = 1 + Math.floor(hash01(seed, k * 11 + 3, 613) * floorsUp);
+      const y = y0 + Math.min(floorsUp, fl) * bandH - 0.004;
+      face(i, t - 0.022, t + 0.022, y, y + 0.026, 0.019, AC_CASE);
+      lid(i, t - 0.022, t + 0.022, y + 0.026, 0, 0.019, shade(AC_CASE, 1.05));
+      face(i, t - 0.013, t + 0.013, y + 0.005, y + 0.02, 0.021, AC_GRILL);
+    }
+  } else if (shutterCols && floorsUp <= 5) {
+    const col = rgb(shutterCols[seed % shutterCols.length]);
+    for (const i of [2, 3]) {
+      const s = sides[i];
+      const len = s.half * 2;
+      const bays = Math.max(1, Math.min(7, Math.round(len / 0.132)));
+      const endPier = Math.min(0.2, Math.max(0.12, 0.045 / len));
+      const step = (1 - 2 * endPier) / bays;
+      for (let fl = 1; fl <= floorsUp; fl++) {
+        const y = y0 + fl * bandH;
+        for (let k = 0; k < bays; k++) {
+          if ((k + fl) % 2 !== 0) continue;
+          const c = (endPier + (k + 0.5) * step - 0.5) * len;
+          const half = step * len * (bays > 1 ? 0.2 : 0.5);
+          const w = Math.min(0.015, step * len * 0.22);
+          face(i, c - half - w, c - half, y + bandH * 0.42, y + bandH - 0.006, 0.0058, col);
+          face(i, c + half, c + half + w, y + bandH * 0.42, y + bandH - 0.006, 0.0058, col);
+        }
+      }
+    }
+  }
 }
 
 /** Add a lit or dark spire beacon cleanly above `y` (never emissive when `!on`). */

@@ -22,6 +22,7 @@ import {
   type Lot,
   type WinOpts,
 } from '../kit.ts';
+import { crateStack, doorTrim, drums, rail, wallKit, winTrim } from './civicTrim.ts';
 import { lorry, propBarrel, propBollards, propCart, propForklift, propLadder, propPallet, propVent } from '../industrial.ts';
 import { COOL_LIT, dayGlassTint, emitStrut } from '../world/shared.ts';
 import { roofEdge, signBoard, stripes } from '../civicKit.ts';
@@ -73,6 +74,9 @@ function mat(c: C, u0: number, v0: number, u1: number, v1: number, hex: string, 
 /** Solid block with a top colour. */
 function block(c: C, u0: number, v0: number, u1: number, v1: number, y: number, h: number, wall: string, top: string): void {
   c.f.rbox(c.f.b.s, u0, v0, u1, v1, y, h, c.col(wall), { top: c.col(top) });
+  if (y < 0.05 && h >= 0.09 && u1 - u0 >= 0.16 && v1 - v0 >= 0.12) {
+    wallKit(c.f, u0, v0, u1, v1, y, y + h, { pipe: c.col('#6d7379'), trim: c.col('#dbd3bf'), door: c.col('#4f5a62'), hu: c.hu, hv: c.hv });
+  }
 }
 
 /** Steady lamp / furnace / indicator accent (e >= 2.5); a dull housing when the lot is dark. */
@@ -85,12 +89,14 @@ function glow(c: C, u: number, y: number, v: number, su: number, sy: number, sv:
 function glass(c: C, cu: number, cv: number, nu: number, nv: number, t0: number, t1: number, y0: number, y1: number, hex = '#6f9bb8', off = 0.004): void {
   const g = dayGlassTint(rgb(hex), COOL_LIT, c.on, 0.15);
   c.f.face(c.f.b.g, cu, cv, nu, nv, t0, t1, y0, y1, g, c.on ? 0.19 : 0, off);
+  winTrim(c.f, cu, cv, nu, nv, t0, t1, y0, y1, off, c.col('#dbd3bf'), { ext: 0.003 });
 }
 
 /** Window rows on the chosen sides of a block (office schedule, so never above e 0.228). */
 function wins(c: C, u0: number, v0: number, u1: number, v1: number, y: number, floors: number, sides: number[], o: WinOpts = {}, fh = FLOOR_H): void {
   const ys = rowYs(y, floors, fh, 0.03);
-  for (const s of sides) windowRows(c.f, u0, v0, u1, v1, s, ys, c.seed + s * 7, { office: true, lit: c.lit, winH: fh * 0.55, ...o });
+  const stone = c.col('#dbd3bf');
+  for (const s of sides) windowRows(c.f, u0, v0, u1, v1, s, ys, c.seed + s * 7, { office: true, lit: c.lit, winH: fh * 0.55, sill: stone, lintel: stone, mullion: stone, ...o });
 }
 
 /** Round-headed opening on the wall plane through (cu, cv) with outward normal (nu, nv). `lamp` makes it glow. */
@@ -112,6 +118,7 @@ function arch(c: C, cu: number, cv: number, nu: number, nv: number, w: number, y
 /** Plain rectangular door proud of a wall. */
 function door(c: C, cu: number, cv: number, nu: number, nv: number, w: number, y: number, h: number, hex = '#5a4a3c', off = 0.006): void {
   c.f.face(c.f.b.s, cu, cv, nu, nv, -w / 2, w / 2, y, y + h, c.col(hex), 0, off);
+  doorTrim(c.f, cu, cv, nu, nv, w / 2, y, y + h, off, { trim: c.col('#dbd3bf'), leaf: c.col(hex), hood: h < 0.09 ? c.col('#7c848c') : undefined, reach: 0.02 });
 }
 
 /** Round drum or tapered tower section. */
@@ -308,6 +315,15 @@ function buildLimeKilnBank(lot: Lot): void {
     if (boarded) return;
     propCart(f, hu * 0.0, hv * 0.36, Y0, c.col('#7a5a3c'), c.col('#e4e0d2'));
     lampPost(f, hu * 0.84, hv * 0.3, Y0, 0.1, c.on);
+  });
+  // casks of slaked lime, a yard fence and pipes on the store
+  detail(f, () => {
+    drums(f, hu * 0.06, Y0, hv * 0.66, 4, c.col('#8c6a44'), false);
+    crateStack(f, -hu * 0.02, Y0, hv * 0.86, 3, c.col('#a8844f'));
+    rail(f, -hu * 0.9, -hu * 0.36, Y0, hv * 0.92, c.col('#7a5a3c'));
+    rail(f, hu * 0.02, hu * 0.86, Y0, hv * 0.94, c.col('#7a5a3c'));
+    doorTrim(f, hu * 0.36, hv * 0.86, 0, 1, 0.022, Y0, Y0 + 0.07, 0.006, { trim: c.col('#efe8d4'), step: false });
+    f.face(f.b.s, hu * 0.36, hv * 0.86, 0, 1, -0.022, 0.022, Y0, Y0 + 0.07, c.col('#5a4636'), 0, 0.006);
   });
 }
 
@@ -509,6 +525,14 @@ function buildGraduationTower(lot: Lot): void {
     if (boarded) return;
     propCart(f, hu * 0.1, hv * 0.76, Y0, c.col('#7a5a3c'), c.col('#f1efe6'));
     lampPost(f, hu * 0.86, hv * 0.8, Y0, 0.1, c.on);
+  });
+  // brine launders on posts, salt casks and windows at the back of the boiling house
+  detail(f, () => {
+    for (let i = 0; i < 4; i++) glass(c, bu0 + (bu1 - bu0) * (0.14 + i * 0.24), bv0, 0, -1, -0.018, 0.018, Y0 + 0.07, Y0 + 0.105, '#6f93a8', 0.004);
+    for (let i = 0; i < 4; i++) f.box(s, gu0 + 0.05 + i * ((gu1 - gu0 - 0.1) / 3), Y0, gv + hv * 0.27, 0.009, 0.045, 0.009, c.col('#6b4f36'), { noBottom: true });
+    f.box(s, (gu0 + gu1) / 2, Y0 + 0.045, gv + hv * 0.27, gu1 - gu0 - 0.08, 0.01, 0.022, c.col('#a48b68'));
+    drums(f, hu * 0.2, Y0, hv * 0.9, 5, c.col('#8c6a44'), true);
+    rail(f, -hu * 0.9, -hu * 0.2, Y0, hv * 0.93, c.col('#7a5a3c'));
   });
 }
 
@@ -1877,6 +1901,16 @@ function buildSeedVault(lot: Lot): void {
     if (boarded) return;
     lorry(f, hu * 0.56, hv * 0.62, Y0, true, c.col('#eef2f4'), c.col('#d9822f'));
     lampPost(f, hu * 0.84, hv * 0.84, Y0, 0.11, c.on);
+  });
+  // instrument cabinets, marker posts and frost-grey boulders round the vault
+  detail(f, () => {
+    for (let i = 0; i < 3; i++) f.box(s, -hu * 0.86 + i * 0.05, Y0, hv * 0.24, 0.034, 0.048, 0.03, c.col('#dfe4e6'), { top: c.col('#3f7f86'), noBottom: true });
+    for (let i = 0; i < 6; i++) f.dome(s, -hu * 0.84 + (i % 3) * 0.075, Y0, hv * (0.36 + (i >> 1) * 0.07), 0.016 + (i % 3) * 0.007, c.col(i % 2 ? '#8d959a' : '#a4acb0'), 6, 2, 0.7);
+    for (let i = 0; i < 4; i++) {
+      const u = -hu * 0.12 + (i % 2) * hu * 0.36, v = hv * (0.6 + (i >> 1) * 0.2);
+      f.box(s, u, Y0, v, 0.0085, 0.05, 0.0085, c.col('#575d66'), { noBottom: true });
+      f.box(s, u, Y0 + 0.05, v, 0.013, 0.009, 0.013, c.col('#d9822f'));
+    }
   });
 }
 

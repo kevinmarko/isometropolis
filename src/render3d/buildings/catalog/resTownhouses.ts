@@ -30,6 +30,7 @@ import { archFace } from '../heroKit.ts';
 import { flowerPatch, groundRect, shrub } from '../homeVariants.ts';
 import { WARM_LIT, dayGlassTint } from '../world/shared.ts';
 import type { ResidentialExpansionEntry } from '../residentialExpansion.ts';
+import { doorTrimAt, dressed, wallWindows, winTrim } from './resTrim.ts';
 
 type Fr = Lot['f'];
 type Pt = [number, number];
@@ -173,6 +174,7 @@ function doorAt(c: C, u: U, d: DoorSpec, rise: number): void {
   const du = u.doorU, hw = d.w / 2;
   f.rbox(sb, du - hw - 0.008, u.v1, du + hw + 0.008, u.v1 + 0.008, u.y, d.h + 0.008, c.wc(d.frame ?? u.trim));
   f.rbox(sb, du - hw, u.v1 + 0.009, du + hw, u.v1 + 0.016, u.y, d.h, c.wc(d.col));
+  doorTrimAt(f, du, u.v1, 0, 1, u.y, d.w, d.h, c.wc(d.col), 0.016, { trim: c.wc(d.frame ?? u.trim), hood: c.wc(shade(u.col, 0.6)) });
   if (d.steps) steps(c, du, hw + 0.016, u.v1 + 0.006, rise, d.steps, d.stepCol ?? u.trim);
   if (d.lantern !== false) lantern(c, du + hw + 0.024, u.v1 + 0.016, u.y + d.h - 0.006);
 }
@@ -336,6 +338,7 @@ function archAt(c: C, u: number, vFace: number, hw: number, y0: number, y1: numb
 function pane(c: C, u0: number, u1: number, y0: number, y1: number, v: number, k: number, day: RGB = GLASS_DAY): void {
   const on = c.lit > 0 && !c.boarded && hash01(c.seed + k * 13, k + 4, 3362) < Math.min(0.9, c.lit * 0.9);
   fq(c.f, c.f.b.g, u0, u1, y0, y1, v + 0.004, dayGlassTint(day, WARM_LIT, on, 0.15), on ? 0.42 + 0.3 * hash01(c.seed + k, 9, 3363) : 0);
+  winTrim(c.f, 0, v, 0, 1, u0, u1, y0, y1, 0.004);
 }
 
 function mergons(f: Fr, a: number, b: number, v: number, y: number, n: number, col: RGB, depth = 0.012): void {
@@ -1446,6 +1449,11 @@ function buildMews(lot: Lot): void {
         for (let k = 0; k < 6; k++) groundRect(f, u.a + 0.02 + k * 0.07, u.v1 + 0.06, u.a + 0.075 + k * 0.07, u.v1 + 0.085, cc.wc(k % 2 ? rgb('#7e7a74') : rgb('#9a968e')), 2, Y0);
       });
       lantern(cc, u.m + gw / 2 + 0.03, u.v1 + 0.014, y + 0.07);
+      for (const wy of [y + 0.032, y1 + 0.028]) wallWindows(lot, u.m, u.v0, 0, -1, -u.w * 0.42, u.w * 0.42, 3, wy, 0.04, 0.05);
+      detail(f, () => {
+        f.face(sb, u.m, u.v0, 0, -1, -u.w * 0.42, u.w * 0.42, y1 - 0.006, y1 + 0.006, cc.wc(rgb('#d9d4c8')), 0, 0.005);
+        f.cyl(f.b.m, u.m + u.w * 0.2, yt + 0.02, u.v1 - 0.05, 0.008, 0.05, cc.wc(rgb('#3c424a')), 6, 0.008, cc.wc(rgb('#8a8f96')));
+      });
     },
   });
 }
@@ -1623,6 +1631,11 @@ function buildSmallLot(lot: Lot): void {
         f.dome(sb, px, Y0 + 0.14, u.v1 + 0.02, 0.035, cc.wc(rgb('#4f8a3c')), 8, 3, 0.55);
       }
       lantern(cc, u.a + 0.018, u.v1 - 0.01, y + 0.06);
+      for (const wy of [y + 0.03, y + fh + 0.026, y + 2 * fh + 0.024]) wallWindows(lot, u.m, u.v0, 0, -1, -u.w * 0.4, u.w * 0.4, 2, wy, 0.042, 0.044);
+      detail(f, () => {
+        f.box(sb, u.m + u.w * 0.12, top + 0.006, u.v0 + 0.13, 0.05, 0.028, 0.038, cc.wc(rgb('#c9ccd0')), { top: cc.wc(rgb('#8a9096')) });
+        f.face(sb, u.m, u.v1 + o2, 0, 1, -u.w * 0.42, u.w * 0.42, y + fh - 0.006, y + fh + 0.006, cc.wc(rgb('#e8e4da')), 0, 0.006);
+      });
     },
   });
 }
@@ -1852,7 +1865,46 @@ function buildModular(lot: Lot): void {
 /* Catalog                                                                                      */
 /* ------------------------------------------------------------------------------------------ */
 
-export const RES_TOWNHOUSES_CATALOG: readonly ResidentialExpansionEntry[] = [
+/** Yard props per design, placed into whatever room it leaves free (most important first). */
+const YARDS: Readonly<Record<string, string>> = {
+  lubeck_hanseatic_gables: 'barrel cart crates bench',
+  york_jettied_shambles: 'barrel sign crates pots',
+  delhi_haveli_row: 'urn pots cart bench',
+  bergen_bryggen_timber: 'barrel crates fish bench',
+  kyoto_nagaya_lattice: 'pots bike bench topiary',
+  lyon_traboule_ochre: 'pots bench bike cafe',
+  prague_baroque_burgher: 'lamp bench planter cafe',
+  tallinn_merchant_row: 'barrel lamp bench cart',
+  valletta_gallarija_row: 'pots bench urn lamp',
+  rothenburg_fachwerk_row: 'well flowers barrel bench',
+  edinburgh_royal_mile_land: 'bins lamp bollards bench',
+  bern_arcade_lauben_row: 'cafe flowers bike pump',
+  philadelphia_trinity_row: 'bins pots bench bike',
+  baltimore_marble_stoop_row: 'pots bins bench bike lamp',
+  bokaap_stoep_row: 'pots bench bins urn',
+  melbourne_iron_lace_terrace: 'flowers mail bins pots',
+  edinburgh_new_town_terrace: 'lamp bollards topiary bins',
+  bath_crescent_segment: 'lamp topiary bench bollards',
+  dc_queen_anne_turret_row: 'flowers lamp bench bike',
+  georgetown_federal_row: 'topiary lamp bins bench',
+  brussels_art_nouveau_house: 'lamp planter bike',
+  riga_art_nouveau_row: 'lamp bench planter bollards',
+  vienna_biedermeier_row: 'lamp cafe planter bench',
+  quebec_stone_dormer_row: 'barrel lamp flowers bench',
+  brutalist_stacked_maisonettes: 'planter bike bins rack',
+  london_mews_modern: 'planter bike bins pots rack',
+  berlin_baugruppe_row: 'rack veg bench sandbox bins',
+  vancouver_laneway_lot: 'veg bike bins bbq swing',
+  seoul_dagagu_pilotis: 'vending bike bins pots',
+  la_small_lot_homes: 'bins planter bike bbq rocks',
+  melbourne_skillion_infill: 'bins bike planter veg butt',
+  clt_timber_rowhouses: 'veg rack bench butt picnic',
+  solar_sawtooth_row: 'rack veg planter bins',
+  green_wall_row: 'planter bench rack veg',
+  modular_prefab_row: 'bins bike planter picnic',
+};
+
+export const RES_TOWNHOUSES_CATALOG: readonly ResidentialExpansionEntry[] = dressed<ResidentialExpansionEntry>([
   // Age I (12)
   { id: 'lubeck_hanseatic_gables', label: 'Lubeck Brick Stepped-Gable Merchant Houses', style: 'Hanseatic Brick Gothic', fn: buildLubeck, structures: ['townhouse'], minEra: 1 },
   { id: 'york_jettied_shambles', label: 'York Jettied Timber Row', style: 'Medieval Jettied Lane', fn: buildYork, structures: ['townhouse'], minEra: 1 },
@@ -1891,4 +1943,4 @@ export const RES_TOWNHOUSES_CATALOG: readonly ResidentialExpansionEntry[] = [
   { id: 'solar_sawtooth_row', label: 'Solar Sawtooth PV Row', style: 'Solar Housing', fn: buildSolarRow, structures: ['townhouse'], minEra: 5 },
   { id: 'green_wall_row', label: 'Living Green-Wall Rowhouses', style: 'Biophilic Housing', fn: buildGreenWall, structures: ['townhouse'], minEra: 5 },
   { id: 'modular_prefab_row', label: 'Modular Prefab Stacked Row', style: 'Modular Housing', fn: buildModular, structures: ['townhouse'], minEra: 5 },
-];
+], YARDS);

@@ -17,8 +17,22 @@ import { GLOBAL_CIVIC_DESIGNS } from './globalCivic.ts';
 import { keepColours } from '../kit.ts';
 import { registerRealWorldDesigns } from '../catalogRegistry.ts';
 import type { RealWorldDesign } from './types.ts';
+import { dressLot, styleForStructure } from './wallDressing.ts';
 
 export type { RealWorldDesign } from './types.ts';
+
+/** Looks whose bare surfaces are the design (a shell, a rock, a monument): left exactly as drawn. */
+const UNDRESSED = new Set([
+  'parthenon_temple', 'heaven_blue_hall', 'golden_pond_pavilion', 'rotterdam_cube_house', 'penedo_boulder_house',
+  'fjord_ramp_opera', 'sail_opera_house', 'iron_lattice_tower', 'needle_saucer_tower', 'broken_stone_arena',
+  'fifth_avenue_glass_cube', 'smeaton_oak_lighthouse', 'basil_onion_domes', 'many_spired_basilica',
+]);
+
+/** Looks that are famous for windowless walls: they still get pipes and yard things, but no windows or door. */
+const BLANK_WALLS = new Set([
+  'marrakech_courtyard_riad', 'djenne_mud_mosque', 'ennis_textile_block_house', 'barragan_courtyard_house',
+  'malaparte_cliff_villa', 'siena_curved_palazzo', 'taos_adobe_house', 'trulli_cottages', 'aeg_turbine_hall',
+]);
 
 export const REAL_WORLD_DESIGNS: readonly RealWorldDesign[] = [
   ...HOME_DESIGNS,
@@ -32,7 +46,13 @@ export const REAL_WORLD_DESIGNS: readonly RealWorldDesign[] = [
   ...GLOBAL_HOME_DESIGNS,
   ...GLOBAL_COMMERCE_DESIGNS,
   ...GLOBAL_CIVIC_DESIGNS,
-].map((d) => ({ ...d, build: keepColours(d.build) }));
+].map((d) => {
+  const build = d.build;
+  if (UNDRESSED.has(d.id)) return { ...d, build: keepColours(build) };
+  const style = styleForStructure(d.structure);
+  const opts = { blank: BLANK_WALLS.has(d.id) };
+  return { ...d, build: keepColours((lot) => dressLot(build, style, opts, lot)) };
+});
 
 const BY_TYPE = new Map<StructureType, RealWorldDesign[]>();
 for (const d of REAL_WORLD_DESIGNS) BY_TYPE.set(d.structure, [...(BY_TYPE.get(d.structure) ?? []), d]);

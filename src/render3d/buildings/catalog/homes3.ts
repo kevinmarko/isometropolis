@@ -10,6 +10,7 @@ import type { Pt2 } from '../world/shared.ts';
 import type { StructureType } from '../../../types.ts';
 import type { ResidentialExpansionEntry } from '../residentialExpansion.ts';
 import { Pen, annulus, framing, ngon, palmTree, row, type Col, type Side } from './homes2.ts';
+import { dressed } from './resTrim.ts';
 
 const pen = (lot: Lot, n: number, zs?: readonly number[]): Pen => new Pen(lot, 5050 + n, zs);
 const GL: Col = '#56748c';
@@ -1264,7 +1265,8 @@ const buildWikala = keepColours((lot: Lot): void => {
     for (let k = 1; k < fl; k++) {
       const y = G + (k - 1) * fh;
       p.box(m - w * 0.34, 0.32, m + w * 0.34, 0.345, y, fh - 0.02, i % 2 ? wd : '#8e5e3a');
-      p.pane(0, 0.345, m, w * 0.5, y + 0.03, 0.046, '#a87448');
+      // no lintel: the gate portal stands at the same depth as the bays beside it
+      p.pane(0, 0.345, m, w * 0.5, y + 0.03, 0.046, '#a87448', undefined, undefined, true);
     }
     p.box(m - w * 0.38, 0.32, m + w * 0.38, 0.356, G + (fl - 1) * fh - 0.014, 0.012, '#5a3a26');
   });
@@ -2362,7 +2364,53 @@ const buildHoneycomb = keepColours((lot: Lot): void => {
 const V: readonly StructureType[] = ['villa'];
 const A: readonly StructureType[] = ['apartment'];
 
-export const HOMES3_CATALOG: readonly ResidentialExpansionEntry[] = [
+/** Yard props per design, placed into whatever room it leaves free (most important first). */
+const YARDS: Readonly<Record<string, string>> = {
+  beijing_siheyuan: 'urn bench birdbath',
+  veneto_farm_villa: 'urn hay cart veg barrel',
+  walauwa_manor: 'urn well bench',
+  shekhawati_painted_haveli: 'urn pots cart',
+  cotswold_gabled_manor: 'birdbath bench topiary well',
+  thai_teak_cluster_house: 'urn pots fish',
+  hausa_relief_compound: 'urn coop crates',
+  tea_planters_bungalow: 'parasol bench birdbath',
+  bahay_na_bato: 'urn pots bench cart',
+  orangery_villa: 'topiary urn birdbath bench',
+  stargazers_villa: 'telescope bench birdbath',
+  secession_villa: 'lamp topiary bench',
+  steamboat_captains_house: 'bench barrel flowers lamp',
+  broken_tile_mosaic_villa: 'urn bench pots parasol',
+  ravine_bridge_villa: 'rocks planter parasol bbq',
+  three_drum_villa: 'planter parasol bike bench',
+  pinwheel_court_villa: 'parasol planter bbq rocks',
+  folded_roof_villa: 'parasol planter bbq rocks bench',
+  upside_down_ziggurat_villa: 'planter parasol bench',
+  great_canopy_villa: 'parasol planter bbq',
+  thin_shell_vault_villa: 'planter rocks parasol bench',
+  sanaa_tower_houses: 'urn crates pots',
+  cairo_wikala_lodgings: 'urn crates cart barrel',
+  procida_harbour_flats: 'fish barrel crates pots',
+  hakka_square_tulou: 'urn wash coop crates',
+  atlas_kasbah_towers: 'urn well crates',
+  timbered_guild_lodgings: 'barrel cart crates bench',
+  town_wall_dwellings: 'well barrel veg wash',
+  iron_gallery_model_dwellings: 'wash bins bench pump',
+  cotton_mill_lofts: 'bike pallets cafe bins',
+  garden_court_flats: 'bench birdbath flowers rack',
+  x_plan_brick_flats: 'bench bins rack sandbox',
+  casablanca_corner_flats: 'cafe lamp planter vending',
+  seafront_grand_apartments: 'parasol lamp bench planter',
+  sun_balcony_block: 'planter rack bench sandbox',
+  gasholder_ring_flats: 'rack planter bench cafe',
+  ziggurat_garden_flats: 'planter bench rack veg',
+  three_wing_tower: 'rack planter bench lamp',
+  giant_window_block: 'planter bench rack bollards',
+  mural_estate: 'swing sandbox bins bench',
+  rooftop_farm_block: 'veg crates rack butt',
+  honeycomb_flats: 'bench planter rack lamp',
+};
+
+export const HOMES3_CATALOG: readonly ResidentialExpansionEntry[] = dressed<ResidentialExpansionEntry>([
   { id: 'beijing_siheyuan', label: 'Beijing Siheyuan', style: 'Northern Chinese Courtyard House', fn: buildSiheyuan, structures: V, minEra: 1 },
   { id: 'veneto_farm_villa', label: 'Veneto Farm Villa', style: 'Palladian (Veneto)', fn: buildVenetoVilla, structures: V, minEra: 1 },
   { id: 'walauwa_manor', label: 'Walauwa Courtyard Manor', style: 'Sri Lankan Walauwa', fn: buildWalauwa, structures: V, minEra: 1 },
@@ -2405,4 +2453,4 @@ export const HOMES3_CATALOG: readonly ResidentialExpansionEntry[] = [
   { id: 'mural_estate', label: 'Mural Estate', style: 'Painted Social Housing', fn: buildMuralEstate, structures: A, minEra: 4 },
   { id: 'rooftop_farm_block', label: 'Rooftop-Farm Block', style: 'Urban Agriculture Housing', fn: buildRoofFarm, structures: A, minEra: 5 },
   { id: 'honeycomb_flats', label: 'Honeycomb Flats', style: 'Contemporary Hexagonal Facade', fn: buildHoneycomb, structures: A, minEra: 5 },
-];
+], YARDS);

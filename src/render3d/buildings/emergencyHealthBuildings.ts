@@ -44,7 +44,10 @@ import {
   weatherCol,
   windowedBlock,
 } from './kit.ts';
-import { paint, panels, planterBox, ringBand, roofEdge, signBoard, stripes } from './civicKit.ts';
+import {
+  emblemSign, gardenBed, paint, panels, planterBox, ringBand, roofEdge, roofLantern, signBoard, statue, stretcher, stripes,
+  urn, wallBanner, wallEmblem, wallLantern,
+} from './civicKit.ts';
 import { lorry, propBollards, propHoop, propLadder, propRail, propStripes, propValve, propVent, yardShrub } from './industrial.ts';
 import { FLOOD_CROWN_E, floodWash, floodlights } from './landmarks.ts';
 
@@ -263,6 +266,14 @@ function buildNeighborhoodClinic(lot: Lot): void {
     signBoard(f, awU, awV + 0.048, 0, 1, -0.07, 0.07, deckY + 0.016 + FLOOR_H * 0.76, deckY + 0.016 + FLOOR_H * 0.86, CLINIC_CROSS_RED, MED_WHITE, 5, 0.004);
     planterBox(f, -w * 0.72, d * 0.76, deckY, 0.08, 0.06, trim);
     propVent(f, wingRect[0] + 0.08, wingRect[3] - 0.08, wingTopY + 0.02, trim);
+    // Kerbside clinic sign, urns at the doors, a waiting stretcher, door lantern and flowering beds
+    emblemSign(f, Math.min(w * 0.2, awU + awW * 0.5 + 0.06), d * 0.87, deckY, 'medical', 0.024);
+    for (const side of [-1, 1]) urn(f, awU + side * (awW * 0.5 + 0.022), awV + 0.02, deckY, trim, 1.1);
+    stretcher(f, awU + 0.05, wingRect[3] + 0.026, deckY + 0.016);
+    wallLantern(f, awU - awW * 0.45, wingRect[3], 0, 1, 0, deckY + 0.07, active);
+    gardenBed(f, awU - 0.09, d * 0.9, deckY, 0.13, 0.034, weatherCol(lot, rgb('#d9c9e8')), trim);
+    gardenBed(f, awU + 0.07, d * 0.9, deckY, 0.13, 0.034, weatherCol(lot, rgb('#c9566a')), trim);
+    if (era < 3) roofLantern(f, (mainRect[0] + mainRect[2]) * 0.5 - 0.08, (mainRect[1] + mainRect[3]) * 0.5, topY + 0.1, 0.028, wall, roofCol, 0.034);
   });
   lampPost(f, -w * 0.82, d * 0.78, deckY, 0.085, active);
 }
@@ -860,6 +871,15 @@ function buildPoliceHq(lot: Lot): void {
     propBollards(f, [[-0.18, d * 0.76], [0, d * 0.76], [0.18, d * 0.76]], deckY, LIFTED_STEEL);
     signBoard(f, 0, courtRect[1] + 0.14, 0, 1, -0.14, 0.14, deckY + FLOOR_H * 1.9, deckY + FLOOR_H * 2.08, blue, HELI_MARKING, 6, 0.004);
     propVent(f, -w * 0.56, -d * 0.46, wingTopY + 0.018, LIFTED_STEEL);
+    // Force shields and blue banners on both wing fronts, lawmen's statues and urns by the court mouth
+    for (const side of [-1, 1]) {
+      const wu = side * (w * 0.84 + courtRect[2]) * 0.5;
+      wallEmblem(f, wu, d * 0.48, 0, 1, 0, wingTopY - 0.055, 0.052, 'police', 0.035);
+      wallBanner(f, wu, d * 0.48, 0, 1, 0, wingTopY - 0.12, 0.13, blue, 0.037);
+      statue(f, side * 0.35, d * 0.88, deckY, 1.3, LIFTED_STEEL, wall);
+      urn(f, side * (cw + 0.04), courtRect[1] + 0.2, deckY + 0.016, wall, 1.4);
+      gardenBed(f, wu, d * 0.51, deckY, 0.12, 0.034, weatherCol(lot, rgb('#d9c9e8')), wall);
+    }
   });
 }
 

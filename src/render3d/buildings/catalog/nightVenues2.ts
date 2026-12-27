@@ -28,6 +28,7 @@ import {
 } from '../kit.ts';
 import { WARM_LIT, dayGlassTint, emitStrut } from '../world/shared.ts';
 import type { CivicStyleEntry } from '../civicStyleCatalog.ts';
+import { bed, crateStack, downpipe, drums, rail, wallKit } from './civicTrim.ts';
 import {
   DARK,
   K,
@@ -2670,6 +2671,12 @@ function buildCinemaClub(lot: Lot): void {
   if (c.on) f.rbox(f.b.e, t0 + 0.05, tv + 0.01, t1 - 0.05, md - 0.02, Y0 + 0.114, 0.004, WARM, { e: 2.52 });
   glass(c, 0, tv, t0 + 0.05, t1 - 0.05, Y0 + 0.01, Y0 + 0.106, 7, rgb('#80755f'), red, 2.55);
   for (let i = 0; i < 4; i++) planter(c, hu * 0.02 + i * 0.25, Y0, hv * 0.76, 0.16, 0.036, blue);
+  // stage-door windows, rain pipes and casks behind the auditorium
+  detail(f, () => {
+    for (let i = 0; i < 5; i++) pane(c, a[0] + 0.12 + i * ((a[2] - a[0] - 0.18) / 4), a[1], 0, -1, -0.022, 0.022, Y0 + 0.15, Y0 + 0.21, rgb('#5f7686'), 2.4);
+    wallKit(f, a[0], a[1], a[2], a[3], Y0, Y0 + 0.3, { pipe: shade(brick, 0.6), trim: cream, door: blue, hu, hv, front: false });
+    drums(f, hu * 0.7, Y0, hv * 0.52, 3, K(c, '#8c6a44'), true);
+  });
 }
 
 /** 44. Warehouse rave hall: four saw-tooth roof lights, each lit in its own colour, loading doors and a container bar. */
@@ -2713,6 +2720,14 @@ function buildSawtoothClub(lot: Lot): void {
   for (let i = 0; i < 3; i++) table(c, y0 + 0.05 + (i % 2) * 0.13, Y0, -hv * 0.1 + i * 0.13);
   for (let i = 0; i < 4; i++) f.box(s, -hu * 0.8 + i * 0.4, Y0, hv * 0.8, 0.2, 0.024, 0.03, i % 2 ? orange : conc);
   for (let i = 0; i < 2; i++) stack(c, u0 + 0.06, v0 + 0.08 + i * 0.12, Y0 + H + 0.02, 0.16, K(c, '#7f8b94'), 0.036);
+  // back-wall windows, a fire door, kegs and a queue rail
+  detail(f, () => {
+    for (let i = 0; i < n; i++) pane(c, u0 + (i + 0.5) * d, v0, 0, -1, -d * 0.2, d * 0.2, Y0 + 0.09, Y0 + 0.16, rgb('#7b7564'), 2.55);
+    wallKit(f, u0, v0, u1, v1, Y0, Y0 + H, { pipe: K(c, '#5f6a72'), trim: conc, door: orange, hu, hv });
+    drums(f, u1 + 0.03, Y0, hv * 0.3, 4, K(c, '#aab4b8'), false);
+    rail(f, u0 + 0.1, mid - 0.12, Y0, v1 + 0.085, K(c, '#454c58'));
+    rail(f, mid + 0.12, u1 - 0.1, Y0, v1 + 0.085, K(c, '#454c58'));
+  });
 }
 
 /** 45. Whitewashed island beach club: open court with a dance floor, pool, palms, day beds and a curved bar wall. */
@@ -3315,6 +3330,14 @@ function buildCortenGallery(lot: Lot): void {
   f.ellipsoid(s, hu * 0.5, Y0 + 0.05, hv * 0.65, 0.055, 0.048, 0.055, K(c, '#e6ebee'), 14, 9);
   for (let i = 0; i < 2 * c.sz; i++) f.cyl(s, -hu * 0.68 + i * 0.2, Y0, hv * 0.76, 0.024 + (i % 2) * 0.01, 0.1 + (i % 3) * 0.05, K(c, ['#ece4d4', '#bd6638', '#7c8a90'][i % 3]), 4, 0.01);
   f.tree(hu * 0.82, -hv * 0.84 + 0.02, 0.26, 0.4, false, Y0);
+  // slot windows in the back of the weathered steel, a bench and gravel beds
+  detail(f, () => {
+    for (let i = 0; i < 3; i++) pane(c, hu * (-0.66 + i * 0.22), -hv * 0.84, 0, -1, -0.012, 0.012, Y0 + h * 0.25, Y0 + h * 0.8, rgb('#7598a6'), 0.72);
+    for (let i = 0; i < 2; i++) pane(c, -hu * 0.84, hv * (-0.56 + i * 0.5), -1, 0, -0.026, 0.026, Y0 + h * 0.3, Y0 + h * 0.75, rgb('#7598a6'), 0.72);
+    rail(f, -hu * 0.42, -hu * 0.1, Y0, hv * 0.9, K(c, '#8f4a2f'));
+    bed(f, -hu * 0.8, hv * 0.62, -hu * 0.46, hv * 0.68, Y0, pale, K(c, '#8fae6a'));
+    bed(f, hu * 0.78, -hv * 0.4, hu * 0.9, hv * 0.1, Y0, pale, K(c, '#8fae6a'));
+  });
 }
 
 /** 56. Brick kunsthalle with blind arches and a plain white box cantilevered through its roof. */
@@ -3354,6 +3377,13 @@ function buildKunsthalle(lot: Lot): void {
     f.ellipsoid(s, u, Y0 + 0.055, hv * 0.78, 0.02 + (i % 2) * 0.016, 0.034, 0.02, K(c, i % 2 ? '#c9774a' : '#8d9aa0'), 9, 6);
   }
   f.tree(hu * 0.78, hv * 0.78, 0.36, 0.3, false, Y0);
+  // rain pipes, a service door and high windows at the back, and benches facing the lawn sculptures
+  detail(f, () => {
+    wallKit(f, u0, v0, u1, v1, Y0, top - 0.03, { pipe: shade(brick, 0.6), trim: stone, door: K(c, '#4a3a34'), hu, hv, front: false });
+    for (let i = 0; i < n - 1; i++) pane(c, u0 + (i + 0.5) * w, v0, 0, -1, -w * 0.2, w * 0.2, Y0 + H * 0.45, Y0 + H * 0.72, rgb('#66808c'), 0.8);
+    for (let i = 0; i < 2 * c.sz; i++) bed(f, -hu * 0.56 + i * 0.36, hv * 0.76, -hu * 0.56 + i * 0.36 + 0.1, hv * 0.81, Y0, stone, K(c, '#5f9a4a'));
+    rail(f, -hu * 0.3, hu * 0.3, Y0, hv * 0.93, K(c, '#8a6a45'));
+  });
 }
 
 /** 57. Boiler-house sculpture hall: gabled brick shell, tall end window, square chimney and a gantry with a hanging mobile. */
@@ -3404,6 +3434,14 @@ function buildBoilerGallery(lot: Lot): void {
   }
   glass(c, 3, -hu * 0.88, v0 + 0.1, v1 - 0.1, Y0 + 0.04, Y0 + H * 0.7, 4 * c.sz, rgb('#6f8d9a'), stone, 0.6);
   f.tree(-hu * 0.8, hv * 0.86 - 0.02, 0.24, 0.4, false, Y0);
+  // rain pipes off the gable ends, coal-yard casks and a timber rail
+  detail(f, () => {
+    downpipe(f, -hu * 0.88 - 0.008, v1 - 0.02, Y0, Y0 + H, slate);
+    downpipe(f, -hu * 0.88 - 0.008, v0 + 0.02, Y0, Y0 + H, slate);
+    for (let i = 0; i < 3 * c.sz; i++) pane(c, -hu * 0.8 + i * 0.13, v0, 0, -1, -0.022, 0.022, Y0 + 0.06, Y0 + 0.14, rgb('#6f8d9a'), 0.6);
+    drums(f, hu * 0.36, Y0, hv * 0.86, 4, K(c, '#8c6a44'), true);
+    rail(f, -hu * 0.5, hu * 0.2, Y0, hv * 0.92, K(c, '#5b4638'));
+  });
 }
 
 /** 58. Pinwheel of four sharp-roofed pavilions round a paved court, no two at the same height. */
@@ -3505,6 +3543,14 @@ function buildMuralStudios(lot: Lot): void {
   // yard: paint-splashed blocks and a tree
   for (let i = 0; i < 4 * c.sz; i++) f.box(s, -hu * 0.78 + i * ((hu * 1.4) / (4 * c.sz - 1)), Y0, hv * 0.76 + (i % 2) * 0.05, 0.05, 0.034 + (i % 3) * 0.014, 0.05, K(c, C6[(i * 5) % 6]), { rotY: i * 0.5 });
   f.tree(hu * 0.8, hv * 0.76, 0.36, 0.3, false, Y0);
+  // studio windows and a back door on the quiet side, paint drums in the yard
+  detail(f, () => {
+    for (let i = 0; i < 3 * c.sz; i++) for (let j = 0; j < fl; j++) pane(c, u0 + (i + 0.5) * w, v0, 0, -1, -w * 0.22, w * 0.22, Y0 + 0.045 + j * fh, Y0 + 0.11 + j * fh, rgb('#7a98a4'), 0.84);
+    wallKit(f, u0, v0, u1, v1, Y0, top, { pipe: dark, trim: dark, hu, hv });
+    drums(f, -hu * 0.84, Y0, hv * 0.62, 3, K(c, '#e2584a'), true);
+    drums(f, -hu * 0.64, Y0, hv * 0.62, 2, K(c, '#3f8fc0'), true);
+    crateStack(f, hu * 0.4, Y0, hv * 0.6, 3, K(c, '#c49a64'));
+  });
 }
 
 /* ========================================================================================== */

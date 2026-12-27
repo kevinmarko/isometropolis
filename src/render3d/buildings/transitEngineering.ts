@@ -71,6 +71,16 @@ export function buildGondolaStation(lot: Lot): void {
   }
 
   detail(f, () => {
+    // ticket door and windows in the stone base, slit windows down the flanks, roof trim and boarding rails
+    const trim = wc(P.concrete[0]), pane = wc(rgb('#3f586e'));
+    f.face(s, 0, 0.28, 0, 1, -0.058, 0.058, 0.024, 0.148, trim, 0, 0.003);
+    f.face(s, 0, 0.28, 0, 1, -0.046, 0.046, 0.024, 0.138, wc(ALPINE_CEDAR), 0, 0.006);
+    for (const u of [-0.22, -0.13, 0.13, 0.22]) f.face(s, u, 0.28, 0, 1, -0.026, 0.026, 0.07, 0.132, pane, 0, 0.004);
+    for (const sx of [-1, 1]) {
+      for (const v of [-0.22, -0.08, 0.06, 0.18]) f.face(s, sx * 0.34, v, sx, 0, -0.02, 0.02, 0.064, 0.14, pane, 0, 0.004);
+      f.box(m, sx * 0.375, 0.314 + 0.06, -0.02, 0.008, 0.03, 0.66, wc(CHROME_SILVER));
+      f.box(m, sx * 0.09, 0.024, 0.4, 0.006, 0.05, 0.11, wc(CHROME_SILVER));
+    }
     bench(f, -0.16, 0.34, true, 0.026);
     bench(f, 0.16, 0.34, true, 0.026);
     lampPost(f, -0.35, 0.36, 0.024, 0.13, on);
@@ -123,6 +133,17 @@ export function buildFunicularStation(lot: Lot): void {
   f.box(g, 0, 0.29, 0.33, 0.24, 0.07, 0.02, on ? rgb('#ffcf7a') : wc(rgb('#78a6c4')));
 
   detail(f, () => {
+    // arched windows in the masonry flanks, stair treads on the platforms and boulders from the cutting
+    const pane = wc(rgb('#3f586e')), stone = wc(P.concrete[0]);
+    for (const sx of [-1, 1]) {
+      for (const v of [-0.24, -0.08, 0.08, 0.24]) {
+        f.face(s, sx * 0.36, v, sx, 0, -0.045, 0.045, 0.07, 0.19, stone, 0, 0.003);
+        f.face(s, sx * 0.36, v, sx, 0, -0.033, 0.033, 0.082, 0.178, pane, 0, 0.006);
+      }
+      for (let i = 0; i < 3; i++) f.box(s, sx * 0.25, 0.028, 0.372 + i * 0.022, 0.19, 0.1 - i * 0.032, 0.022, wc(P.limestone[1]));
+      f.box(s, sx * 0.29, 0.028, -0.405, 0.08, 0.06, 0.05, wc(ALPINE_STONE), { top: wc(P.concrete[0]) });
+      f.box(s, sx * 0.21, 0.028, -0.4, 0.045, 0.035, 0.04, wc(ALPINE_SLATE));
+    }
     lampPost(f, -0.34, 0.35, 0.028, 0.13, on);
     lampPost(f, 0.34, 0.35, 0.028, 0.13, on);
     if (on) {

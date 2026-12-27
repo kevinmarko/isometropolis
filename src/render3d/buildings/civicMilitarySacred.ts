@@ -39,7 +39,20 @@ import {
   plinth,
   timberPiling,
 } from './heroKit.ts';
-import { CIV, civicVariant, paint } from './civicKit.ts';
+import {
+  barrels,
+  CIV,
+  civicVariant,
+  crateStack,
+  gardenBed,
+  guardian,
+  paint,
+  signBoard,
+  statue,
+  stoneLantern,
+  wallBanner,
+  wallLantern,
+} from './civicKit.ts';
 
 
 import {
@@ -102,7 +115,14 @@ function shrinePagoda(lot: Lot): void {
   detail(f, () => {
     for (const side of [-1, 1]) {
       propStoneLantern(f, side * 0.17, hv - 0.05, 0.014, wc(P.limestone[3]));
+      // guardian beasts at the steps and banners on the ground-floor front
+      guardian(f, side * 0.1, hv - 0.14, 0.038, wc(P.limestone[2]), 0.9);
+      wallBanner(f, 0, Math.min(hu, hv) * 0.42, 0, 1, side * 0.1, 0.155, 0.075, lacquer, 0.016);
+      gardenBed(f, side * (hu - 0.15), -0.04, 0.038, 0.04, 0.16, wc(rgb('#e8a0b4')), wc(P.limestone[3]));
     }
+    // incense burner before the door
+    f.cyl(f.b.m, 0, sty, Math.min(hu, hv) * 0.42 + 0.075, 0.022, 0.028, wc(P.copperDark), 8, 0.03);
+    f.cyl(s, 0, sty + 0.028, Math.min(hu, hv) * 0.42 + 0.075, 0.022, 0.004, wc(rgb('#cbb89a')), 8);
     // Temple bell on its frame in the side court
     const bu = -hu + 0.055, bv = 0.06;
     for (const dv of [-0.03, 0.03]) f.box(s, bu, 0.014, bv + dv, 0.01, 0.074, 0.01, lacquer);
@@ -183,6 +203,13 @@ export function buildShrine(lot: Lot): void {
     detail(f, () => {
       for (const du of [-0.042, 0.042]) f.box(s, du, 0.062, 0.022, 0.016, 0.018, 0.016, wc(P.terracotta));
       for (let i = 0; i < 3; i++) f.flat(s, -0.028, hv - 0.2 + i * 0.055, 0.028, hv - 0.165 + i * 0.055, 0.0155, wc(P.limestone[3]));
+      // Waymarker stones and lanterns by the path, flower offerings at the altar and ribbons tied on a sacred pole
+      for (const side of [-1, 1]) {
+        stoneLantern(f, side * 0.085, hv - 0.09, 0.014, lit > 0 && !boarded, wc(LIME_LO));
+        gardenBed(f, side * (hu - 0.13), hv - 0.2, 0.014, 0.1, 0.05, wc(rgb('#e8a0b4')), menhir);
+        f.cyl(s, side * (hu - 0.09), 0.014, -hv + 0.14, 0.022, 0.06, menhir, 5, 0.012);
+        f.cyl(s, side * (hu - 0.15), 0.014, -hv + 0.09, 0.018, 0.038, shade(menhir, 0.9), 5, 0.01);
+      }
     });
     return;
   }
@@ -262,6 +289,12 @@ export function buildShrine(lot: Lot): void {
       propStoneLantern(f, side * 0.18, hv - 0.045, 0.014, wc(P.limestone[1]));
       if (on) f.box(f.b.e, side * 0.18, 0.051, hv - 0.045, 0.028, 0.011, 0.028, WARM_LAMP, { e: 2.62 });
       f.cyl(s, side * (pHalfU - 0.01), sty2, pFront + 0.012, 0.012, 0.028, wc(P.terracotta), 6, 0.008);
+      // Stone lions flanking the steps, priestly figures on the back corners, side banners and flower beds
+      guardian(f, side * Math.min(hu - 0.15, pHalfU + 0.065), hv - 0.14, sty2, wc(P.limestone[1]));
+      statue(f, side * (hu - 0.14), -hv + 0.14, sty2, 0.9, gold, marble);
+      wallBanner(f, side * cwU, 0, side, 0, side * cwV * 0.3, sty2 + 0.175, 0.11, wc(P.red), 0.016);
+      wallBanner(f, side * cwU, 0, side, 0, -side * cwV * 0.3, sty2 + 0.175, 0.11, wc(P.red), 0.016);
+      gardenBed(f, side * (hu - 0.045), 0.06, 0.014, 0.034, 0.16, wc(rgb('#e8a0b4')), wc(P.limestone[2]));
     }
   });
 }
@@ -483,6 +516,10 @@ export function buildWatchtower(lot: Lot): void {
     detail(f, () => {
       propLadder(f, 0, 0.1, 0, 1, plazaY, plazaY + 0.29, wood, 0.012);
       for (let i = 0; i < 2; i++) f.box(s, -0.22, plazaY + i * 0.018, 0.02, 0.05, 0.017, 0.11 - i * 0.03, wc(i ? P.woodLight : P.wood));
+      // Garrison stores in the yard: water barrels, supply crates and a torch post by the ladder
+      barrels(f, -hu + 0.11, hv - 0.13, plazaY, 3, wc(P.wood));
+      crateStack(f, hu - 0.13, -0.05, plazaY, wc(P.woodLight));
+      stoneLantern(f, -0.17, hv - 0.12, plazaY, lit > 0 && !boarded, wc(P.limestone[2]));
       // Sharpened palisade stakes along rear and side perimeter
       for (let k = -2; k <= 2; k++) {
         f.cyl(s, k * 0.12, plazaY, -hv + 0.06, 0.012, 0.068, timber, 5, 0.002);
@@ -527,6 +564,13 @@ export function buildWatchtower(lot: Lot): void {
         f.box(m, sgn * 0.19, cabY + 0.046, 0, 0.005, 0.005, 0.38, P.steel);
       }
       for (const [du, y] of [[-0.036, 0], [0.036, 0], [0, 0.017]]) f.box(s, du, plazaY + y, 0.26, 0.066, 0.016, 0.03, wc(rgb('#a3906a')));
+      // Guard post in the yard: striped barrier, a supply locker, fuel drums and the unit's sign
+      barrels(f, -hu + 0.11, -0.04, plazaY, 3, wc(rgb('#5b6340')));
+      crateStack(f, hu - 0.13, -0.1, plazaY, wc(rgb('#6d7448')));
+      f.box(s, 0.19, plazaY, hv - 0.09, 0.012, 0.054, 0.012, wc(P.steelDark));
+      for (let i = 0; i < 4; i++) f.box(s, 0.21 + i * 0.045, plazaY + 0.042, hv - 0.09, 0.045, 0.008, 0.008, wc(i % 2 ? P.white : P.red));
+      signBoard(f, -0.21, hv - 0.1, 0, 1, -0.055, 0.055, plazaY + 0.03, plazaY + 0.066, wc(rgb('#3d4a36')), P.white, 4, 0.002);
+      for (const d of [-0.044, 0.044]) f.box(s, -0.21 + d, plazaY, hv - 0.106, 0.008, 0.066, 0.008, wc(P.steelDark));
     });
     return;
   }
@@ -575,6 +619,11 @@ export function buildWatchtower(lot: Lot): void {
   }
   detail(f, () => {
     propBarrel(f, -0.2, 0.17, plazaY, wc(P.wood));
+    barrels(f, -hu + 0.1, -0.08, plazaY, 2, wc(P.wood));
+    crateStack(f, hu - 0.11, -0.12, plazaY, wc(P.woodLight));
+    for (const side of [-1, 1]) wallLantern(f, side * 0.075, 0.202, 0, 1, 0, plazaY + 0.052, lit > 0 && !boarded);
+    signBoard(f, -0.2, hv - 0.1, 0, 1, -0.05, 0.05, plazaY + 0.035, plazaY + 0.07, wc(P.wood), P.white, 4, 0.002);
+    for (const d of [-0.04, 0.04]) f.box(s, -0.2 + d, plazaY, hv - 0.106, 0.008, 0.07, 0.008, timber);
     for (const du of [-0.046, 0.046]) f.face(s, du, 0, 0, 1, -0.02, 0.02, plazaY + 0.43, plazaY + 0.49, civCol, 0, 0.162);
   });
 }

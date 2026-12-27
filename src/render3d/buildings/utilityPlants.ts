@@ -30,6 +30,7 @@ import {
   propBarrel,
   propBollards,
   propCart,
+  propFenceRun,
   propHoop,
   propLadder,
   propRail,
@@ -686,6 +687,14 @@ function buildWaterWell(lot: Lot): void {
     f.box(s, -0.23, y0, 0.08, 0.07, 0.034, 0.15, shade(stone, 0.92), { top: wc(WATER_DARK) });
     propBarrel(f, 0.2, 0.1, y0, wc(P.wood));
     for (let i = 0; i < 3; i++) f.flat(s, -0.028, 0.16 + i * 0.07, 0.028, 0.205 + i * 0.07, y0 + 0.0015, shade(stone, 0.88));
+    // paling fence round the well plot and two filled pails waiting by the ring
+    const rail = wc(P.woodLight), e = 0.04;
+    propFenceRun(f, -hu + e, -hv + e, hu - e, -hv + e, y0, rail);
+    propFenceRun(f, -hu + e, -hv + e, -hu + e, hv - e, y0, rail);
+    propFenceRun(f, hu - e, -hv + e, hu - e, hv - e, y0, rail);
+    for (const [pu, pv] of [[0.15, -0.09], [0.185, -0.05]] as const) {
+      f.cyl(s, pu, y0, pv, 0.017, 0.03, wc(P.wood), 6, 0.02, wc(WATER_DARK));
+    }
   });
 }
 
@@ -1007,6 +1016,26 @@ function buildWaterTreatment(lot: Lot): void {
     propValve(g, (bu1 + fu0) / 2, pv, y0 + 0.068);
     // Longitudinal backwash header pipe along the filter gallery
     g.hcylV(m, -S + 0.14, S - 0.14, fu0 - 0.026, y0 + 0.036, 0.016, wc(PIPE_BLUE), 6);
+    // Security fence with a striped gateway, valve chambers in the yard and the raw-water main to the clarifiers
+    const e2 = 0.035;
+    propFenceRun(g, -L + e2, -S + e2, L - e2, -S + e2, y0, steelDark);
+    propFenceRun(g, -L + e2, -S + e2, -L + e2, S - e2, y0, steelDark);
+    propFenceRun(g, L - e2, -S + e2, L - e2, S - e2, y0, steelDark);
+    propFenceRun(g, -L + e2, S - 0.026, -0.14, S - 0.026, y0, steelDark);
+    propFenceRun(g, 0.06, S - 0.026, L - e2, S - 0.026, y0, steelDark);
+    for (const gu of [-0.14, 0.06]) {
+      g.box(s, gu, y0, S - 0.03, 0.022, 0.03, 0.022, yellow);
+      g.box(s, gu, y0 + 0.03, S - 0.03, 0.022, 0.012, 0.022, steelDark);
+      g.box(s, gu, y0 + 0.042, S - 0.03, 0.022, 0.014, 0.022, yellow);
+    }
+    const mainV = cvv - R - 0.035;
+    if (mainV > bv1 + 0.02) {
+      g.hcylU(m, -L * 0.46, fu0 - 0.04, mainV, y0 + 0.026, 0.018, wc(PIPE_BLUE), 6);
+      for (const cu of [-L * 0.46, L * 0.15]) {
+        g.box(s, cu, y0, mainV, 0.05, 0.05, 0.05, shade(conc, 0.9), { top: steelDark });
+        propValve(g, cu, mainV, y0 + 0.06);
+      }
+    }
     // Chlorine drums + neat perimeter hedge accents + utility van
     propBarrel(g, -L + 0.16, bv1 + 0.06, y0, wc(rgb('#3f7d57')));
     propBarrel(g, -L + 0.21, bv1 + 0.06, y0, wc(rgb('#3f7d57')));

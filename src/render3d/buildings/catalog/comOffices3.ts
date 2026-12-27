@@ -10,6 +10,7 @@ import {
   glassCol, glassGable, glassLoft, glow, ground, grow, hedge, lamp, lampAt, loft, mass, mbx, mcyl, mk, neon, pane, patch, planter, posts,
   rc, rectRing, rim, ringAt, roof, sb, shed, shop, side, sign, skylight, stall, strut, terrace, tree, vault, type C, type Pt2, type R, type S, type V3,
 } from './comVenues2.ts';
+import { dressed } from './resTrim.ts';
 
 /* ------------------------------------------------------------------------------------------ */
 /* Extra parts for this file                                                                    */
@@ -792,7 +793,7 @@ function skyCourtTower(lot: Lot): void {
   for (let i = 0; i < k; i++) {
     const rot = 0.5 + i * 0.42, q = 1 - i * 0.07, core = ringAt(10, U * 0.26 * q, 0, cv); loft(c, core, core, y, y + gap, '#f2e2bc'); for (let j = 0; j < 6; j++) { const a = rot + (j / 6) * Math.PI * 2, p: V3 = [Math.cos(a) * U * 0.62 * q, y, cv + Math.sin(a) * V * 0.62 * q]; strut(c, p, [p[0], y + gap, p[2]], 0.009 * (0.6 + 0.4 * s), '#f2e2bc'); }
     if (i) for (let j = 0; j < 6; j++) { const a = rot + ((j + 0.5) / 6) * Math.PI * 2; f.dome(f.b.s, Math.cos(a) * U * 0.6 * q, y, cv + Math.sin(a) * V * 0.6 * q, gap * (0.38 + 0.1 * (j % 2)), K(c, j % 2 ? '#5f9a45' : '#8fb84a'), 7, 3, 1.3); }
-    else for (const a of [0.9, 2.2]) { const w: S = { cu: Math.cos(a) * U * 0.25, cv: cv + Math.sin(a) * U * 0.25, nu: Math.cos(a), nv: Math.sin(a), hw: 0.05 }; pane(c, w, -0.03 * s, 0.03 * s, y, y + gap * 0.86, '#5f8c94', 0.22, 0.004); }
+    else for (const a of [0.9, 2.2]) { const w: S = { cu: Math.cos(a) * U * 0.25, cv: cv + Math.sin(a) * U * 0.25, nu: Math.cos(a), nv: Math.sin(a), hw: 0.05 }; pane(c, w, -0.03 * s, 0.03 * s, y, y + gap * 0.86, '#5f8c94', 0.22, 0.004, { noJambs: true, noSill: true, noLintel: true, bar: null }); }
     // lit paving along each open court, with downlights under the floor above
     if (i) { const qa = q + 0.07, ra = rot - 0.42, A = R(qa, ra, -0.004), B = R(qa, ra, -0.075 * (0.6 + 0.4 * s)); for (let j = 0; j < N; j++) { const b = (j + 1) % N; glow(c, [[A[j][0], y + 0.0025, A[j][1]], [A[b][0], y + 0.0025, A[b][1]], [B[b][0], y + 0.0025, B[b][1]], [B[j][0], y + 0.0025, B[j][1]]], '#e8c890', 2.3); } }
     { const Q = R(q, rot, -0.02); for (let j = 0; j < N; j += 3) lamp(c, Q[j][0], Q[j][1], y + gap - 0.014, 0.022, 0.013, 0.022, '#ffd890', 2.75); }
@@ -1005,10 +1006,56 @@ function honeycombServerStack(lot: Lot): void {
 }
 
 
+/** Forecourt props per design, placed into whatever room it leaves free (most important first). */
+const YARDS: Readonly<Record<string, string>> = {
+  octagonLanternArcade: 'sign bench planter cafe',
+  crescentBoutiques: 'lamp cafe planter sign',
+  umbrellaLane: 'crates sign pots bench',
+  grandStairGalleria: 'planter bench sign lamp',
+  gridshellArcade: 'cafe planter bike sign',
+  ribbonLoopWalk: 'bench planter cafe',
+  spiralRampShowroom: 'bollards planter sign lamp',
+  raisedLidPianoHall: 'planter lamp bench bike',
+  pennyFarthingWorks: 'bike rack crates sign',
+  rooftopRampMotors: 'bollards sign lamp bins',
+  giantLanternShowroom: 'planter lamp sign bench',
+  tractorDealerBarn: 'hay pallets barrel sign',
+  drumAtriumStore: 'planter bench rack bollards',
+  clockCornerStore: 'lamp bench sign bike',
+  escalatorTubeStore: 'planter rack bollards bench',
+  winterGardenStore: 'pots planter bench sign',
+  rooftopFairStore: 'parasol planter rack bench',
+  rippleRibbonStore: 'planter bench bollards rack',
+  coinStackBank: 'bollards planter bench',
+  farmersCreditHall: 'hay crates bench sign',
+  roundColonnadeBank: 'topiary lamp urn bench',
+  castellatedBank: 'barrel lamp bench',
+  floatingVaultBank: 'bollards bench planter lamp',
+  oldChurchBookshop: 'bench cafe sign birdbath',
+  carpetCaravanserai: 'urn crates cart pots',
+  shipChandlerEmporium: 'barrel crates fish sign',
+  giantGlobeEmporium: 'lamp bench planter sign',
+  stackedCrateEmporium: 'crates pallets cart sign',
+  lightCourtTower: 'planter bench bollards',
+  hungFloorTower: 'planter bench bollards',
+  skyCourtTower: 'planter bench rack',
+  liftLadderTower: 'bollards planter bench',
+  orchardPavilions: 'picnic bench rack',
+  millPondOffices: 'bench picnic rack',
+  gardenFingerOffices: 'rack bench picnic planter',
+  meadowRoofCampus: 'picnic rack bench parasol',
+  louvredDataHall: 'bollards sign pallets bins',
+  greenhouseDataCentre: 'butt pallets bins crates',
+  coolingTowerDataWorks: 'bollards pallets bins sign',
+  lakeBargeDataCentre: 'barrel pallets bollards',
+  dialExchangeDataCentre: 'lamp bench bollards sign',
+  honeycombServerStack: 'bollards sign pallets bins',
+};
+
 /* ------------------------------------------------------------------------------------------ */
 /* Registry                                                                                     */
 /* ------------------------------------------------------------------------------------------ */
-export const COM_OFFICES3_CATALOG: readonly ComIndVariantEntry[] = [
+export const COM_OFFICES3_CATALOG: readonly ComIndVariantEntry[] = dressed<ComIndVariantEntry>([
   { name: 'octagonLanternArcade', label: 'Octagon-Lantern Shopping Arcade', style: 'Victorian Cross-Plan Glazed Streets', fn: octagonLanternArcade, structures: ['boutique_arcade'], minEra: 2 },
   { name: 'crescentBoutiques', label: 'Crescent Colonnade Boutiques', style: 'Regency Half-Round Terrace', fn: crescentBoutiques, structures: ['boutique_arcade'], minEra: 2 },
   { name: 'umbrellaLane', label: 'Umbrella-Lane Boutiques', style: 'Painted Lane Shops under Umbrellas', fn: umbrellaLane, structures: ['boutique_arcade'], minEra: 2 },
@@ -1051,4 +1098,4 @@ export const COM_OFFICES3_CATALOG: readonly ComIndVariantEntry[] = [
   { name: 'lakeBargeDataCentre', label: 'Floating-Barge Data Center', style: 'Lake-Cooled Server Barges', fn: lakeBargeDataCentre, structures: ['data_center'], minEra: 5 },
   { name: 'dialExchangeDataCentre', label: 'Old Telephone-Exchange Data Center', style: 'Ribbed Brick with Giant Rotary Dial', fn: dialExchangeDataCentre, structures: ['data_center'], minEra: 3 },
   { name: 'honeycombServerStack', label: 'Honeycomb Server Stack', style: 'Stacked Hexagonal Tubes', fn: honeycombServerStack, structures: ['data_center'], minEra: 5 },
-];
+], YARDS);

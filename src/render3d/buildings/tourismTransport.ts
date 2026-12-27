@@ -39,6 +39,7 @@ import {
   weatherCol,
   type Lot,
 } from './kit.ts';
+import { bins, seat, tub } from './tradeDressing.ts';
 import { TEAL, archFace } from './heroKit.ts';
 import { parasol } from './civicKit.ts';
 import { emitStrut } from './rideKit.ts';
@@ -1982,6 +1983,20 @@ function buildTourBusDepot(lot: Lot): void {
     lampPost(f, -0.90 * uSc, 0.32 * vSc, padTop, 0.095, active);
     lampPost(f, 0.36 * uSc, 0.42 * vSc, islTop, 0.095, active);
   });
+
+  // Passengers' things: suitcases by the canopy, a second bench, bins and flower tubs round the ticket pavilion.
+  detail(f, () => {
+    const cases: ReadonlyArray<readonly [number, number, RGB]> = [[0.84, 0.19, P.bricks[1]], [0.87, 0.24, DARK_SLATE], [0.835, 0.27, TOUR_GOLD]];
+    for (const [cu, cv, col] of cases) {
+      f.box(s, cu * uSc, islTop, cv * vSc, 0.028, 0.038, 0.018, wc(col));
+      f.box(s, cu * uSc, islTop + 0.038, cv * vSc, 0.014, 0.008, 0.005, slateCol);
+    }
+  });
+  seat(f, 0.59 * uSc, 0.41 * vSc, islTop, true, crim);
+  bins(f, 0.4 * uSc, 0.09 * vSc, islTop, 2);
+  tub(f, 0.38 * uSc, -0.42 * vSc, padTop, stoneCol);
+  tub(f, 0.92 * uSc, -0.42 * vSc, padTop, stoneCol);
+  tub(f, 0.92 * uSc, -0.02 * vSc, padTop, stoneCol);
 }
 
 /* ------------------------------------------------------------------------------------------ */

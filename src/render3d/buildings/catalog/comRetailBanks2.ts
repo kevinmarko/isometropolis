@@ -26,6 +26,7 @@ import {
 import { archFace } from '../heroKit.ts';
 import { emitStrut, dayGlassTint, COOL_LIT, WARM_LIT } from '../world/shared.ts';
 import { stratifiedPick } from '../spatialVariety.ts';
+import { dressed, winTrim } from './resTrim.ts';
 
 const Y0 = 0.008;
 const FH = FLOOR_H;
@@ -129,6 +130,7 @@ function panes(c: C, u0: number, v0: number, u1: number, v1: number, y0: number,
       for (let i = 0; i < n; i++) {
         const t = -s.w / 2 + 0.01 + (i + 0.5) * w;
         f.face(f.b.g, s.cu, s.cv, s.nu, s.nv, t - (w * frac) / 2, t + (w * frac) / 2, y0, y1, col, e, off);
+        winTrim(f, s.cu, s.cv, s.nu, s.nv, t - (w * frac) / 2, t + (w * frac) / 2, y0, y1, off, { trim: c.k('#e9e2cf'), noJambs: true });
       }
     });
   }
@@ -2549,7 +2551,51 @@ function buildHelixMotors(lot: Lot): void {
   });
 }
 
-export const COM_RETAIL_BANKS2_CATALOG: readonly ComIndVariantEntry[] = [
+/** Forecourt props per design, placed into whatever room it leaves free (most important first). */
+const YARDS: Readonly<Record<string, string>> = {
+  rb2_guildTreasury: 'lamp bench urn',
+  rb2_roundKeepVault: 'barrel cart lamp',
+  rb2_cloisterLending: 'urn bench birdbath',
+  rb2_draftBankCourt: 'bollards bench lamp',
+  rb2_jewelBoxBank: 'topiary lamp bench',
+  rb2_rotundaTrust: 'topiary bollards lamp bench',
+  rb2_coinStackBank: 'bollards planter bench',
+  rb2_floatingVaultBank: 'bollards bench planter lamp',
+  rb2_caravanserai: 'urn crates cart pots',
+  rb2_clothHall: 'crates cart sign bench',
+  rb2_fairTents: 'crates produce cart barrel',
+  rb2_frontierPost: 'barrel crates cart sign',
+  rb2_qilouEmporium: 'crates pots sign bike',
+  rb2_ringExchange: 'bench crates lamp sign',
+  rb2_basketEmporium: 'produce crates cart pots',
+  rb2_gridshellMarket: 'produce crates cafe bike',
+  rb2_shopBridge: 'barrel crates lamp sign',
+  rb2_timberRows: 'barrel sign bench crates',
+  rb2_crescentArcade: 'lamp bench planter cafe',
+  rb2_tiledPatio: 'urn pots bench',
+  rb2_lanternStreet: 'crates sign pots bench',
+  rb2_spiralWalk: 'planter bench sign',
+  rb2_outletVillage: 'bench planter rack bins',
+  rb2_cushionArcade: 'cafe planter bench',
+  rb2_tradingRows: 'crates pallets cart produce',
+  rb2_frameStore: 'planter rack bench',
+  rb2_copperTowerStore: 'lamp planter bench sign',
+  rb2_lionGateStore: 'urn lamp planter bench',
+  rb2_rooftopFairStore: 'parasol planter rack sign',
+  rb2_honeycombStore: 'planter bench rack bollards',
+  rb2_foldedRoofStore: 'planter rack bench sign',
+  rb2_crystalLoopStore: 'planter bench bollards',
+  rb2_carriageWorks: 'cart barrel pallets sign',
+  rb2_giantChairHall: 'pallets sign planter bench',
+  rb2_kilnShowroom: 'pots urn pallets sign',
+  rb2_motorPalace: 'bollards lamp sign bench',
+  rb2_machineryBarn: 'pallets barrel cart sign',
+  rb2_boomerangCarLot: 'bollards sign lamp bins',
+  rb2_flatPackStore: 'pallets rack bins sign',
+  rb2_helixMotors: 'bollards planter sign lamp',
+};
+
+export const COM_RETAIL_BANKS2_CATALOG: readonly ComIndVariantEntry[] = dressed<ComIndVariantEntry>([
   { name: 'rb2_guildTreasury', label: 'Stepped-Gable Guild Treasury', style: 'Flemish Guild House', fn: buildGuildTreasury, structures: ['bank', 'emporium'], minEra: 1 },
   { name: 'rb2_roundKeepVault', label: 'Round Tower Strongroom', style: 'Walled Stone Keep', fn: buildRoundKeepVault, structures: ['bank'], minEra: 1 },
   { name: 'rb2_cloisterLending', label: 'Cloister Lending House', style: 'Italian Charity Bank Court', fn: buildCloisterLendingHouse, structures: ['bank'], minEra: 1 },
@@ -2590,4 +2636,4 @@ export const COM_RETAIL_BANKS2_CATALOG: readonly ComIndVariantEntry[] = [
   { name: 'rb2_boomerangCarLot', label: 'Boomerang-Roof Car Lot', style: 'Googie Car Lot', fn: buildBoomerangCarLot, structures: ['showroom'], minEra: 4 },
   { name: 'rb2_flatPackStore', label: 'Flat-Pack Furniture Megastore', style: 'Big-Box Showroom', fn: buildFlatPackStore, structures: ['showroom', 'department_store'], minEra: 4 },
   { name: 'rb2_helixMotors', label: 'Spiral-Ramp Motor Gallery', style: 'Helix Display Ramp', fn: buildHelixMotors, structures: ['showroom'], minEra: 5 },
-];
+], YARDS);

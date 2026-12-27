@@ -11,6 +11,7 @@
  * 0.9-2.0, steady lamps at 2.5+.
  */
 import { rgb, shade, type RGB, type V3 } from '../geoKit.ts';
+import { doorTrim, wallKit, winTrim } from './catalog/civicTrim.ts';
 import {
   FLOOR_H,
   awning,
@@ -103,6 +104,10 @@ export function patch(c: C, r: Rect, hex: string, dy = 0.003): void {
 /** Glazing: dark tinted glass by day, warm at night. */
 export function pane(c: C, cu: number, cv: number, nu: number, nv: number, t0: number, t1: number, y0: number, y1: number, base: RGB, e = 0.6, off = 0.004): void {
   c.f.face(c.g, cu, cv, nu, nv, t0, t1, y0, y1, dayGlassTint(base, WARM_LIT, c.on, 0.15), c.on ? e : 0, off);
+  // a sill, a lintel and a glazing bar on anything window sized (shopfronts and glass walls carry their own frames)
+  if (t1 - t0 >= 0.028 && t1 - t0 <= 0.1 && y1 - y0 >= 0.04 && y1 - y0 <= 0.13) {
+    winTrim(c.f, cu, cv, nu, nv, t0, t1, y0, y1, off, K(c, '#d8cfbc'), { ext: 0.004 });
+  }
 }
 
 /** Steady lamp or lantern box; a dull solid when the power is off. */
@@ -198,6 +203,7 @@ export function walls(c: C, r: Rect, y: number, floors: number, o: WallO): numbe
     if (!(o.shop && d === 0)) windowRows(f, u0, v0, u1, v1, d, [y + 0.042], c.seed + 31 + d, { ...wo, winH: Math.max(0.03, Math.min(wh, gh - 0.078)) });
   }
   if (o.cornice !== false) f.rbox(s, u0 - co, v0 - co, u1 + co, v1 + co, y + H - 0.027 + j * 0.0014, 0.02, o.trim);
+  wallKit(f, u0, v0, u1, v1, y, y + H, { pipe: shade(o.wall, 0.6), trim: o.trim, door: y < 0.05 && !o.blind?.includes(2) ? rgb('#4a3a34') : undefined, hu: c.hu, hv: c.hv });
   return y + H;
 }
 
@@ -326,6 +332,7 @@ export function door(c: C, u: number, vf: number, y: number, w: number, h: numbe
   f.face(s, 0, vf, 0, 1, u - w / 2 - 0.008, u + w / 2 + 0.008, y, y + h + 0.008, hood, 0, 0.0075);
   f.face(s, 0, vf, 0, 1, u - w / 2, u + w / 2, y + 0.002, y + h, col, 0, 0.0095);
   f.rbox(s, u - w / 2 - 0.016, vf - 0.002, u + w / 2 + 0.016, vf + 0.036, y + h + 0.009, 0.009, hood);
+  doorTrim(f, u, vf, 0, 1, w / 2, y, y + h, 0.0095, { trim: hood, jambs: false, leaf: col });
   for (const k of [-1, 1]) lamp(c, u + k * (w / 2 + 0.02), y + h * 0.66, vf + 0.013, 0.01, 0.018, 0.012);
 }
 

@@ -52,7 +52,24 @@ import {
   weatherCol,
   windowRows,
 } from './kit.ts';
-import { yardBed, yardDress, yardPaint, yardShrub } from './industrial.ts';
+import {
+  propGasRack,
+  propPallet,
+  propSkip,
+  propStock,
+  propVent,
+  wallDoor,
+  wallDownpipe,
+  wallPipe,
+  wallRef,
+  wallVent,
+  wallWindow,
+  wallWindows,
+  yardBed,
+  yardDress,
+  yardPaint,
+  yardShrub,
+} from './industrial.ts';
 import { archFace } from './heroKit.ts';
 import { stratifiedPick } from './spatialVariety.ts';
 import { latticeXY } from './designSeed.ts';
@@ -384,6 +401,27 @@ export function buildMachineShop(lot: Lot): void {
     });
   }
   f.face(s, (u0 + u1) / 2, v1, 0, 1, -(u1 - u0) / 2 + 0.02, (u1 - u0) / 2 - 0.02, y0 + 0.122, y0 + 0.142, wc(accent), 0, 0.005);
+  detail(f, () => {
+    // flanks and back: high windows, a side door, downpipes, an air line and ridge vents; offcuts out the back
+    const trim = wc(P.concrete[0]), iron = wc(P.steelDark);
+    for (const d of [2, 3]) {
+      const wall = wallRef(u0, v0, u1, v1, d);
+      wallWindows(f, wall, 3, y0 + H * 0.66, 0.05, 0.038, trim, 0.03);
+      for (const t of [-wall.w / 2 + 0.012, wall.w / 2 - 0.012]) wallDownpipe(f, wall, t, y0, y0 + H, iron);
+    }
+    const west = wallRef(u0, v0, u1, v1, 3), back = wallRef(u0, v0, u1, v1, 2);
+    wallDoor(f, west, west.w * 0.22, y0, 0.082, wc(accent), trim, iron);
+    wallPipe(f, west, -west.w * 0.34, west.w * 0.06, y0 + 0.07, wc(P.copperDark));
+    wallDoor(f, back, -back.w * 0.24, y0, 0.082, wc(P.door), trim);
+    wallVent(f, back, back.w * 0.2, y0 + 0.04, 0.05, 0.036, trim);
+    for (const k of [0.3, 0.7]) propVent(f, (u0 + u1) / 2, v0 + (v1 - v0) * k, y0 + H + 0.047, wc(P.steel));
+    if (!boarded) {
+      propStock(f, u1 - 0.1, -hv + 0.044, y0, 0.16, wc(P.steel));
+      propSkip(f, u0 + 0.09, -hv + 0.044, y0, wc(accent), wc(P.hvac));
+      propGasRack(f, hu - 0.12, v1 - 0.26, y0, wc(P.red), wc(P.hvac));
+      propPallet(f, hu - 0.1, v1 - 0.33, y0, wc(P.woodLight), 2);
+    }
+  });
   // office on the +u side: flat-roofed, glazed strip
   const ou0 = u1, ou1 = hu - 0.06, ov0 = v1 - 0.22, ov1 = v1;
   const oH = FLOOR_H * 1.0;
@@ -738,6 +776,18 @@ export function buildDecoFactory(lot: Lot): void {
     else f.face(s, 0, v1 + 0.03, 0, 1, t0, t1, ny0, ny1, shade(band, 0.85), 0, 0.02);
   }
   detail(f, () => f.cyl(m, 0, y0 + pH, v1, 0.004, 0.09, P.white, 5));
+
+  // shed flanks and rear: roller doors with loading bays, high windows, downpipes and a ridge of roof vents
+  detail(f, () => {
+    const trim = shade(wc(P.concrete[2]), 0.82), iron = wc(P.steelDark);
+    for (const d of [1, 3, 2]) {
+      const side = wallRef(u0 + 0.02, v0, u1 - 0.02, fv0, d);
+      if (side.w < 0.14) continue;
+      wallDoor(f, side, d === 2 ? side.w * 0.22 : 0, y0, 0.085, wc(d === 3 ? P.door : P.steel), trim, iron);
+      for (const t of [-side.w * 0.3, d === 2 ? -side.w * 0.08 : side.w * 0.3]) wallWindow(f, side, t, y0 + 0.055, 0.05, 0.032, trim);
+      for (const t of [-side.w / 2 + 0.012, side.w / 2 - 0.012]) wallDownpipe(f, side, t, y0, y0 + sH, iron);
+    }
+  });
 
   // front lawn with a clipped hedge on one side of the entrance path, staff cars on the other
   const lv0 = v1 + 0.045, lv1 = hv - 0.03;

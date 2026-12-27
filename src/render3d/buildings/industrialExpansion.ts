@@ -60,6 +60,7 @@ import {
 import { dayGlassTint, emitStrut, COOL_LIT, WARM_LIT } from './world/shared.ts';
 import type { ComIndVariantEntry } from './commercialIndustrialVariants.ts';
 import { INDUSTRIAL_EXPANSION_2_VARIANTS } from './industrialExpansion2.ts';
+import { dressed } from './realWorld/wallDressing.ts';
 
 interface ICtx {
   lot: Lot;
@@ -193,13 +194,46 @@ export function buildBoatbuildingShed(lot: Lot): void {
   indBeacon(f, (u0 + u1) * 0.5, v1 + 0.018, Y0 + h - 0.02, SAFETY_AMBER, activeLit);
 
   detail(f, () => {
+    // back windows: the clerestory pass cannot fit any under this roof's eaves
+    windowRows(f, u0, v0, u1, v1, 2, [Y0 + FLOOR_H * 0.75], seed + 13, { lit: activeLit, winH: 0.046, office: true });
     // Stacked hull timber planks in yard
     f.rbox(f.b.s, hu * 0.62, -hv * 0.34, hu * 0.84, 0, Y0, 0.048, wc(rgb('#b88e58')));
     if (!boarded) {
-      if (lot.era >= 4) propForklift(f, -hu * 0.2, hv * 0.66, Y0, 1, wc(rgb('#e09428')));
-      else propCart(f, -hu * 0.2, hv * 0.66, Y0, plank, wc(rgb('#b88e58')));
+      if (lot.era >= 4) propForklift(f, hu * 0.34, hv * 0.66, Y0, 1, wc(rgb('#e09428')));
+      else propCart(f, hu * 0.34, hv * 0.66, Y0, plank, wc(rgb('#b88e58')));
     }
+    boatOnCradle(f, -hu * 0.3, hv * 0.4, hv * 0.9, wc(rgb('#e9e2d0')), wc(rgb('#a8452f')), wc(rgb('#b88e58')), trim);
   });
+}
+
+/** A half-built skiff on its cradle outside the boat doors: hull, red bottom, deck and a mast step. */
+function boatOnCradle(f: Lot['f'], u: number, v0: number, v1: number, hull: RGB, bottom: RGB, deck: RGB, rail: RGB): void {
+  const s = f.b.s;
+  const len = v1 - v0;
+  const half = Math.min(0.058, len * 0.26);
+  const vs = [v0, v0 + len * 0.62, v1];
+  const hw = [half * 0.8, half, 0.004];
+  const yK = Y0 + 0.022, yW = Y0 + 0.042, yG = Y0 + 0.068;
+  for (let i = 0; i < 2; i++) {
+    const a = vs[i], b = vs[i + 1];
+    for (const k of [-1, 1]) {
+      const band = (lo: [number, number, number], hi: [number, number, number], col: RGB): void => {
+        // lo / hi = [half width at a, half width at b, height]
+        const p0: [number, number, number] = [u + k * lo[0], lo[2], a], p1: [number, number, number] = [u + k * lo[1], lo[2], b];
+        const p2: [number, number, number] = [u + k * hi[1], hi[2], b], p3: [number, number, number] = [u + k * hi[0], hi[2], a];
+        if (k < 0) f.quad(s, p0, p1, p2, p3, col);
+        else f.quad(s, p1, p0, p3, p2, col);
+      };
+      band([hw[i] * 0.3, hw[i + 1] * 0.3, yK], [hw[i] * 0.85, hw[i + 1] * 0.85, yW], bottom);
+      band([hw[i] * 0.85, hw[i + 1] * 0.85, yW], [hw[i], hw[i + 1], yG], hull);
+    }
+    f.quad(s, [u - hw[i + 1], yG, b], [u + hw[i + 1], yG, b], [u + hw[i], yG, a], [u - hw[i], yG, a], deck);
+  }
+  // transom
+  f.quad(s, [u + hw[0] * 0.3, yK, v0], [u - hw[0] * 0.3, yK, v0], [u - hw[0] * 0.85, yW, v0], [u + hw[0] * 0.85, yW, v0], bottom);
+  f.quad(s, [u + hw[0] * 0.85, yW, v0], [u - hw[0] * 0.85, yW, v0], [u - hw[0], yG, v0], [u + hw[0], yG, v0], hull);
+  for (const cv of [v0 + len * 0.2, v0 + len * 0.62]) f.rbox(s, u - half * 0.9, cv - 0.01, u + half * 0.9, cv + 0.01, Y0 + 0.001, 0.02, deck);
+  f.rbox(s, u - 0.005, v0 + len * 0.5, u + 0.005, v0 + len * 0.5 + 0.01, yG + 0.001, 0.07, rail);
 }
 
 /** 3. CNC Tool & Die Works: corrugated charcoal-and-ochre shed with clerestory monitor & coolant tanks. */
@@ -814,6 +848,16 @@ export function buildRailSpurTransloadShed(lot: Lot): void {
       lorry(f, -hu * 0.44, hv * 0.62, Y0, false, wc(rgb('#e8ecf0')), steel);
       lorry(f, hu * 0.36, hv * 0.62, Y0, false, wc(rgb('#c85a32')), conc);
       propPallet(f, hu * 0.44, -hv * 0.22, Y0 + 0.046, wc(rgb('#c49860')));
+    }
+    // the rail spur itself, behind the platform, with a boxcar waiting to be unloaded
+    const sleeper = wc(rgb('#5a4636')), rail = wc(rgb('#9aa2aa'));
+    for (let u = -hu * 0.86; u < hu * 0.86; u += 0.055) f.rbox(f.b.s, u, -hv * 0.93, u + 0.016, -hv * 0.75, Y0 + 0.001, 0.003, sleeper);
+    for (const rv of [-hv * 0.89, -hv * 0.8]) f.rbox(f.b.m, -hu * 0.9, rv, hu * 0.9, rv + 0.008, Y0 + 0.0055, 0.006, rail);
+    if (!boarded) {
+      const car0 = -hu * 0.12, car1 = hu * 0.56;
+      f.rbox(f.b.s, car0, -hv * 0.91, car1, -hv * 0.77, Y0 + 0.022, 0.07, wc(rgb('#8c3f2e')), { top: wc(rgb('#6e5a50')) });
+      f.face(f.b.s, (car0 + car1) / 2, -hv * 0.91, 0, -1, -0.05, 0.05, Y0 + 0.028, Y0 + 0.084, wc(rgb('#c9b08a')), 0, 0.004);
+      for (const cu of [car0 + 0.04, car1 - 0.04]) f.rbox(f.b.m, cu - 0.024, -hv * 0.9, cu + 0.024, -hv * 0.78, Y0 + 0.012, 0.009, wc(rgb('#30343a')));
     }
   });
 }
@@ -1557,39 +1601,39 @@ export function buildWindBladeCompositePlant(lot: Lot): void {
 
 export const INDUSTRIAL_EXPANSION_VARIANTS: readonly ComIndVariantEntry[] = [
   // Workshops & craft mills (9) — calibrated across Age I (1), Age II (2-3), and Age III (4-5)
-  { name: 'artisanGlassworks', label: 'Venetian Glassblowing Studio', style: 'Artisan Glassworks', fn: buildArtisanGlassworks, structures: ['workshop', 'factory'], minEra: 1 },
-  { name: 'boatbuildingShed', label: 'Timber Boatbuilding Yard', style: 'Maritime Boatworks', fn: buildBoatbuildingShed, structures: ['workshop', 'furniture_mill'], minEra: 1 },
-  { name: 'precisionToolDieShop', label: 'CNC Tool & Die Works', style: 'Precision Machine Shop', fn: buildPrecisionToolDieShop, structures: ['workshop'], minEra: 4 },
-  { name: 'stoneMasonryYard', label: 'Architectural Stone & Marble Works', style: 'Gantry Masonry Yard', fn: buildStoneMasonryYard, structures: ['workshop'], minEra: 1 },
-  { name: 'ceramicTileKiln', label: 'Terracotta & Ceramic Tile Works', style: 'Tunnel-Kiln Works', fn: buildCeramicTileKiln, structures: ['workshop', 'factory'], minEra: 1 },
-  { name: 'customCoachworks', label: 'Specialty Coachbuilder Garage', style: 'Streamline Coachworks', fn: buildCustomCoachworks, structures: ['workshop', 'auto_plant'], minEra: 4 },
-  { name: 'copperSmithyWorks', label: 'Architectural Metal & Foundry Shop', style: 'Heritage Metal Foundry', fn: buildCopperSmithyWorks, structures: ['workshop', 'factory'], minEra: 1 },
-  { name: 'lumberKilnPlaningMill', label: 'Steam Timber Dry-Kiln & Mill', style: 'Timber Planing Mill', fn: buildLumberKilnPlaningMill, structures: ['furniture_mill'], minEra: 1 },
-  { name: 'heritagePrintBindery', label: 'Brick Press & Bookbindery Works', style: 'Victorian Printworks', fn: buildHeritagePrintBindery, structures: ['workshop', 'factory', 'textile_plant'], minEra: 2 },
+  { name: 'artisanGlassworks', label: 'Venetian Glassblowing Studio', style: 'Artisan Glassworks', fn: dressed(buildArtisanGlassworks, 'works'), structures: ['workshop', 'factory'], minEra: 1 },
+  { name: 'boatbuildingShed', label: 'Timber Boatbuilding Yard', style: 'Maritime Boatworks', fn: dressed(buildBoatbuildingShed, 'works'), structures: ['workshop', 'furniture_mill'], minEra: 1 },
+  { name: 'precisionToolDieShop', label: 'CNC Tool & Die Works', style: 'Precision Machine Shop', fn: dressed(buildPrecisionToolDieShop, 'works'), structures: ['workshop'], minEra: 4 },
+  { name: 'stoneMasonryYard', label: 'Architectural Stone & Marble Works', style: 'Gantry Masonry Yard', fn: dressed(buildStoneMasonryYard, 'works'), structures: ['workshop'], minEra: 1 },
+  { name: 'ceramicTileKiln', label: 'Terracotta & Ceramic Tile Works', style: 'Tunnel-Kiln Works', fn: dressed(buildCeramicTileKiln, 'works'), structures: ['workshop', 'factory'], minEra: 1 },
+  { name: 'customCoachworks', label: 'Specialty Coachbuilder Garage', style: 'Streamline Coachworks', fn: dressed(buildCustomCoachworks, 'works'), structures: ['workshop', 'auto_plant'], minEra: 4 },
+  { name: 'copperSmithyWorks', label: 'Architectural Metal & Foundry Shop', style: 'Heritage Metal Foundry', fn: dressed(buildCopperSmithyWorks, 'works'), structures: ['workshop', 'factory'], minEra: 1 },
+  { name: 'lumberKilnPlaningMill', label: 'Steam Timber Dry-Kiln & Mill', style: 'Timber Planing Mill', fn: dressed(buildLumberKilnPlaningMill, 'works'), structures: ['furniture_mill'], minEra: 1 },
+  { name: 'heritagePrintBindery', label: 'Brick Press & Bookbindery Works', style: 'Victorian Printworks', fn: dressed(buildHeritagePrintBindery, 'works'), structures: ['workshop', 'factory', 'textile_plant'], minEra: 2 },
   // Food, beverage & textile plants (7)
-  { name: 'chocolateConfectionery', label: 'Heritage Chocolate & Cocoa Works', style: 'Confectionery Factory', fn: buildChocolateConfectionery, structures: ['food_plant'], minEra: 3 },
-  { name: 'grainFlourRollerMill', label: 'Tall Brick Flour & Grain Mill', style: 'Brick Roller Mill', fn: buildGrainFlourRollerMill, structures: ['food_plant', 'granary'], minEra: 1 },
-  { name: 'industrialDairyCreamery', label: 'Tiled Creamery & Cheese Works', style: 'Modern Dairy Plant', fn: buildIndustrialDairyCreamery, structures: ['food_plant'], minEra: 4 },
-  { name: 'distilleryStillhouse', label: 'Copper Pot-Still Distillery', style: 'Pagoda Stillhouse', fn: buildDistilleryStillhouse, structures: ['brewery'], minEra: 1 },
-  { name: 'modernCanningBrewery', label: 'Stainless Craft Canning Brewery', style: 'Craft Brewhouse', fn: buildModernCanningBrewery, structures: ['brewery'], minEra: 4 },
-  { name: 'spinningWeavingMill', label: 'Lancashire Brick Cotton Mill', style: 'Victorian Textile Mill', fn: buildSpinningWeavingMill, structures: ['textile_plant'], minEra: 2 },
-  { name: 'rooftopHydroponicFarm', label: 'Urban Vertical Hydroponic Facility', style: 'Clean-Ag Greenhouse', fn: buildRooftopHydroponicFarm, structures: ['food_plant', 'pharma_lab'], minEra: 4 },
+  { name: 'chocolateConfectionery', label: 'Heritage Chocolate & Cocoa Works', style: 'Confectionery Factory', fn: dressed(buildChocolateConfectionery, 'works'), structures: ['food_plant'], minEra: 3 },
+  { name: 'grainFlourRollerMill', label: 'Tall Brick Flour & Grain Mill', style: 'Brick Roller Mill', fn: dressed(buildGrainFlourRollerMill, 'works'), structures: ['food_plant', 'granary'], minEra: 1 },
+  { name: 'industrialDairyCreamery', label: 'Tiled Creamery & Cheese Works', style: 'Modern Dairy Plant', fn: dressed(buildIndustrialDairyCreamery, 'works'), structures: ['food_plant'], minEra: 4 },
+  { name: 'distilleryStillhouse', label: 'Copper Pot-Still Distillery', style: 'Pagoda Stillhouse', fn: dressed(buildDistilleryStillhouse, 'works'), structures: ['brewery'], minEra: 1 },
+  { name: 'modernCanningBrewery', label: 'Stainless Craft Canning Brewery', style: 'Craft Brewhouse', fn: dressed(buildModernCanningBrewery, 'works'), structures: ['brewery'], minEra: 4 },
+  { name: 'spinningWeavingMill', label: 'Lancashire Brick Cotton Mill', style: 'Victorian Textile Mill', fn: dressed(buildSpinningWeavingMill, 'works'), structures: ['textile_plant'], minEra: 2 },
+  { name: 'rooftopHydroponicFarm', label: 'Urban Vertical Hydroponic Facility', style: 'Clean-Ag Greenhouse', fn: dressed(buildRooftopHydroponicFarm, 'works'), structures: ['food_plant', 'pharma_lab'], minEra: 4 },
   // Warehouses, logistics & freight terminals (7)
-  { name: 'railSpurTransloadShed', label: 'Rail-to-Truck Transload Terminal', style: 'Intermodal Transload', fn: buildRailSpurTransloadShed, structures: ['warehouse', 'logistics_hub', 'freight_depot'], minEra: 4 },
-  { name: 'airCargoSortHub', label: 'Express Parcel Air-Cargo Hub', style: 'Air-Cargo Hub', fn: buildAirCargoSortHub, structures: ['logistics_hub'], minEra: 4 },
-  { name: 'bulkAggregateTerminal', label: 'Concrete Silo & Aggregate Depot', style: 'Bulk Aggregate Depot', fn: buildBulkAggregateTerminal, structures: ['warehouse', 'logistics_hub'], minEra: 4 },
-  { name: 'archTrussHangarDepot', label: 'Bowstring-Truss Freight Depot', style: 'Bowstring Freight Hall', fn: buildArchTrussHangarDepot, structures: ['warehouse', 'freight_depot'], minEra: 3 },
-  { name: 'verticalAutomatedTower', label: 'Automated Cube-Storage Depot', style: 'AS/RS High-Bay Tower', fn: buildVerticalAutomatedTower, structures: ['warehouse', 'logistics_hub'], minEra: 4 },
-  { name: 'portContainerDepot', label: 'Coastal Reefer & Crate Depot', style: 'Container Logistics', fn: buildPortContainerDepot, structures: ['warehouse', 'logistics_hub', 'freight_depot'], minEra: 4 },
-  { name: 'coldChainCrossDock', label: 'Automated Cold-Chain Cross-Dock', style: 'Cold-Chain Logistics', fn: buildColdChainCrossDock, structures: ['logistics_hub', 'warehouse'], minEra: 4 },
+  { name: 'railSpurTransloadShed', label: 'Rail-to-Truck Transload Terminal', style: 'Intermodal Transload', fn: dressed(buildRailSpurTransloadShed, 'works'), structures: ['warehouse', 'logistics_hub', 'freight_depot'], minEra: 4 },
+  { name: 'airCargoSortHub', label: 'Express Parcel Air-Cargo Hub', style: 'Air-Cargo Hub', fn: dressed(buildAirCargoSortHub, 'works'), structures: ['logistics_hub'], minEra: 4 },
+  { name: 'bulkAggregateTerminal', label: 'Concrete Silo & Aggregate Depot', style: 'Bulk Aggregate Depot', fn: dressed(buildBulkAggregateTerminal, 'works'), structures: ['warehouse', 'logistics_hub'], minEra: 4 },
+  { name: 'archTrussHangarDepot', label: 'Bowstring-Truss Freight Depot', style: 'Bowstring Freight Hall', fn: dressed(buildArchTrussHangarDepot, 'works'), structures: ['warehouse', 'freight_depot'], minEra: 3 },
+  { name: 'verticalAutomatedTower', label: 'Automated Cube-Storage Depot', style: 'AS/RS High-Bay Tower', fn: dressed(buildVerticalAutomatedTower, 'works'), structures: ['warehouse', 'logistics_hub'], minEra: 4 },
+  { name: 'portContainerDepot', label: 'Coastal Reefer & Crate Depot', style: 'Container Logistics', fn: dressed(buildPortContainerDepot, 'works'), structures: ['warehouse', 'logistics_hub', 'freight_depot'], minEra: 4 },
+  { name: 'coldChainCrossDock', label: 'Automated Cold-Chain Cross-Dock', style: 'Cold-Chain Logistics', fn: dressed(buildColdChainCrossDock, 'works'), structures: ['logistics_hub', 'warehouse'], minEra: 4 },
   // High-tech, auto, pharma & heavy manufacturing (7)
-  { name: 'batteryGigaplant', label: 'EV Battery Cell Gigafactory', style: 'Clean-Tech Gigafactory', fn: buildBatteryGigaplant, structures: ['auto_plant', 'electronics_plant'], minEra: 4 },
-  { name: 'turbineHeavyFoundry', label: 'Heavy Turbine & Steel Works', style: 'Heavy Steel Foundry', fn: buildTurbineHeavyFoundry, structures: ['factory'], minEra: 3 },
-  { name: 'opticsLaserCleanroom', label: 'Photonics & Optics Cleanroom', style: 'Cleanroom Photonics', fn: buildOpticsLaserCleanroom, structures: ['electronics_plant', 'pharma_lab'], minEra: 4 },
-  { name: 'vaccineBioreactorPlant', label: 'Biopharma Fermentation Facility', style: 'Biopharma Clean Plant', fn: buildVaccineBioreactorPlant, structures: ['pharma_lab'], minEra: 4 },
-  { name: 'evTestTrackAssembly', label: 'Automotive Paint & Assembly Hall', style: 'EV Assembly Plant', fn: buildEvTestTrackAssembly, structures: ['auto_plant'], minEra: 4 },
-  { name: 'droneAvionicsWorks', label: 'Aerospace & Avionics Assembly', style: 'Aerospace Hangar', fn: buildDroneAvionicsWorks, structures: ['electronics_plant', 'auto_plant'], minEra: 4 },
-  { name: 'windBladeCompositePlant', label: 'Turbine Blade & Composite Works', style: 'Clean-Tech Composites', fn: buildWindBladeCompositePlant, structures: ['factory', 'auto_plant', 'textile_plant'], minEra: 4 },
+  { name: 'batteryGigaplant', label: 'EV Battery Cell Gigafactory', style: 'Clean-Tech Gigafactory', fn: dressed(buildBatteryGigaplant, 'works'), structures: ['auto_plant', 'electronics_plant'], minEra: 4 },
+  { name: 'turbineHeavyFoundry', label: 'Heavy Turbine & Steel Works', style: 'Heavy Steel Foundry', fn: dressed(buildTurbineHeavyFoundry, 'works'), structures: ['factory'], minEra: 3 },
+  { name: 'opticsLaserCleanroom', label: 'Photonics & Optics Cleanroom', style: 'Cleanroom Photonics', fn: dressed(buildOpticsLaserCleanroom, 'works'), structures: ['electronics_plant', 'pharma_lab'], minEra: 4 },
+  { name: 'vaccineBioreactorPlant', label: 'Biopharma Fermentation Facility', style: 'Biopharma Clean Plant', fn: dressed(buildVaccineBioreactorPlant, 'works'), structures: ['pharma_lab'], minEra: 4 },
+  { name: 'evTestTrackAssembly', label: 'Automotive Paint & Assembly Hall', style: 'EV Assembly Plant', fn: dressed(buildEvTestTrackAssembly, 'works'), structures: ['auto_plant'], minEra: 4 },
+  { name: 'droneAvionicsWorks', label: 'Aerospace & Avionics Assembly', style: 'Aerospace Hangar', fn: dressed(buildDroneAvionicsWorks, 'works'), structures: ['electronics_plant', 'auto_plant'], minEra: 4 },
+  { name: 'windBladeCompositePlant', label: 'Turbine Blade & Composite Works', style: 'Clean-Tech Composites', fn: dressed(buildWindBladeCompositePlant, 'works'), structures: ['factory', 'auto_plant', 'textile_plant'], minEra: 4 },
   // +40 Expansion Wave 2 (reaching 70 Industrial)
   ...INDUSTRIAL_EXPANSION_2_VARIANTS,
 ];

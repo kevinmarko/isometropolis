@@ -89,14 +89,18 @@ import { archFace } from './heroKit.ts';
 import {
   WinRow,
   acUnit,
+  backDoor,
+  backYard,
   banner,
   barrelAndCrate,
   brickCourse,
   doorHood,
   drainpipe,
   hangingSign,
+  loadingBay,
   pavementTable,
   quoins,
+  rear0,
   roofPlanter,
   satDish,
   shopSign,
@@ -240,6 +244,7 @@ export function buildGlassOffice(lot: Lot): void {
       }
     }
   });
+  loadingBay(lot, wallOf(u0 + ins, v0 + ins, u1 - ins, v1 - ins, 2), 0.008, { coolers: false, pipeTop: 0.008 + lobbyH - 0.004, canopy: CW_FIN });
   const y1 = 0.008 + lobbyH;
   const tFl = floors - 2;
   const arch = r(415);
@@ -380,6 +385,8 @@ export function buildLoftWarehouse(lot: Lot): void {
   f.face(s, 0, v1, 0, 1, -sw / 2, sw / 2, sy, sy + fh * 0.55, wc(mix(wall, GHOST_SIGN, 0.55)), 0, 0.0035);
   f.face(s, 0, v1, 0, 1, -sw / 2 + 0.02, sw / 2 - 0.02, sy + fh * 0.2, sy + fh * 0.34, wc(mix(wall, rgb('#3c5a72'), 0.5)), 0, 0.0055);
 
+  // goods door and rain pipes on the back wall
+  loadingBay(lot, wallOf(u0, v0, u1, v1, 2), y0, { goods: true, canopy: wc(LOFT_IRON), coolers: false, pipeTop: y0 + H - 0.04 });
   const roofY = y0 + H;
   // sawtooth north-light roof over the back two thirds, roof deck with tank at the front
   const sv0 = v0 + 0.025, sv1 = v0 + (v1 - v0) * 0.62;
@@ -554,6 +561,17 @@ export function buildCorrugatedShed(lot: Lot): void {
     detail(f, () => {
       f.box(m, cu - 0.066, y0, v1 + 0.008, 0.01, 0.05, 0.01, BUMPER_Y);
       f.box(m, cu + 0.066, y0, v1 + 0.008, 0.01, 0.05, 0.01, BUMPER_Y);
+    });
+  }
+  loadingBay(lot, wallOf(u0, v0, u1, v1, 2), y0, { goods: true, canopy: roofCol, coolers: false, pipeTop: y0 + H - 0.004 });
+  // wind-driven roof vents along the back slope
+  if (!boarded) {
+    detail(f, () => {
+      for (const du of [-0.3, 0, 0.3]) {
+        const vu = (u0 + u1) / 2 + du * (u1 - u0);
+        f.cyl(m, vu, ry + 0.035, v0 + 0.09, 0.012, 0.05, P.steelDark, 5);
+        f.dome(m, vu, ry + 0.085, v0 + 0.09, 0.022, P.steel, 6, 2, 0.7);
+      }
     });
   }
   // office pod + sign at one corner
@@ -1377,6 +1395,12 @@ export function buildParisianBlock(lot: Lot): void {
     emitFrontageProp(f, -hu + 0.16, fv, 0.008, r(1905) < 0.55 ? 'cafe' : 'planter', wc(P.wood));
     emitFrontageProp(f, hu - 0.18, fv, 0.008, r(1906) < 0.5 ? 'rack' : 'planter', wc(P.wood));
   }
+  if (!boarded) {
+    // the courtyard side: a service door and rain pipes
+    const back = wallOf(u0, v0, u1, v1, 2);
+    backDoor(lot, back, rear0(lot, back.w), 0.008, wc(P.door), trim);
+    for (const e of [-1, 1]) drainpipe(lot, back, e * (back.w / 2 - 0.009), 0.008, topY - 0.054);
+  }
   const deckY = mansard(f, u0 + 0.004, v0 + 0.004, u1 - 0.004, v1 - 0.004, topY, 0.09, zinc, lit, seed);
   // paired party-wall chimney stacks on the mansard top
   for (const cu of [u0 + 0.06, u1 - 0.06]) chimneyStack(f, cu, (v0 + v1) / 2, topY + 0.09, 0.05, wc(P.bricks[3]), 0.05);
@@ -1468,6 +1492,7 @@ export function buildMixedUse(lot: Lot): void {
     const sEdge = corner === 1 ? u1 : u0;
     balconyRow(f, v0 + 0.04, v1 - 0.11, sEdge, 0.008 + gH, 0.024, shade(trim, 0.96), P.steelDark, true, corner as 1 | 3);
   }
+  loadingBay(lot, wallOf(u0, v0, u1, v1, 2), 0.008, { goods: true, canopy: shade(trim, 0.8), pipeTop: topY - 0.056 });
   if (roofKind === 'mansard') {
     const deckY = mansard(f, u0 + 0.004, v0 + 0.004, u1 - 0.004, v1 - 0.004, topY, 0.075, wc(P.slate), lit, seed);
     if (!boarded) {
@@ -1557,6 +1582,11 @@ export function buildMidRiseOffice(lot: Lot): void {
       f.box(f.b.g, 0, 0.008, v1 - ins + 0.01, cw * 0.55, gH * 0.65, 0.018, glass);
     });
   }
+  loadingBay(lot, wallOf(u0 + ins, v0 + ins, u1 - ins, v1 - ins, 2), 0.008, { coolers: true, pipeTop: 0.008 + gH - 0.004 });
+  detail(f, () => {
+    // the pilotis carry on round the back
+    for (let i = 0; i <= nP; i++) f.box(s, u0 + 0.012 + (i / nP) * (u1 - u0 - 0.024), 0.008, v0 + 0.012, 0.022, gH, 0.022, spand);
+  });
   // upper block: spandrel body + ribbon windows per floor
   const y1 = 0.008 + gH;
   const H = (floors - 1) * FLOOR_H + 0.02;
@@ -1630,6 +1660,7 @@ export function buildPodiumTower(lot: Lot): void {
     shop: true, awning: null, cornice: true, parapet: true, clutter: false,
   }, seed);
   arcadeFront(f, u0, u1, v1, 0.008, FLOOR_H * 1.5 - 0.03, 0.05, Math.max(3, Math.round((u1 - u0) / 0.16)), shade(stone, 1.02), wc(P.limestone[1]));
+  loadingBay(lot, wallOf(u0, v0, u1, v1, 2), 0.008, { goods: true, canopy: shade(stone, 0.8), pipeTop: pTop - 0.012 });
   const tint = tintCol(lot, glassTint(f.cx, f.cz), 1934, 0.95);
   const tFl = floors - 3;
   const tiers = tFl >= 12 ? [0.55, 0.28, 0.17] : [0.65, 0.35];
@@ -1707,6 +1738,13 @@ export function buildShopRow(lot: Lot): void {
       cornice: true, parapet: roofKind !== 'gable', clutter: roofKind === 'flat',
       era: lot.era, style: lot.style, use: 'commercial',
     }, lot.tx * 137 + lot.ty * 5 + i * 7);
+    if (!boarded) {
+      // each shop has its own yard door and downpipe at the back
+      const back = wallOf(bu0, v0, bu1, v1, 2);
+      backDoor(lot, back, (hb(651) - 0.5) * Math.max(0, back.w - 0.14), 0.008, wc(P.door), trim);
+      drainpipe(lot, back, back.w / 2 - 0.008, 0.008, topY - 0.058);
+      if (hb(652) < 0.5) barrelAndCrate(lot, bu0 + 0.045, 0.008, v0 - 0.028);
+    }
     if (roofKind === 'gable') {
       pitchedRoof(f, bu0, v0, bu1, v1, topY, 0.1, wc(pick(P.roofTiles, hb(1949))), {
         kind: 'gable', ridgeU: false, overhang: 0.006, gableWall: wall, trim, lit, seed: lot.tx + i,
@@ -1771,6 +1809,10 @@ export function buildCornerCafe(lot: Lot): void {
   const top = windowedBlock(f, u0, v0, u1, v1, y1, fl, { wall: upper, trim, roof: wc(P.flatRoof[0]), bayW: 0.13, lit, boarded, entrance: false, cornice: !hip, parapet: !hip, clutter: !hip, era: lot.era, style: lot.style, use: 'commercial' }, seed + 3);
   if (hip) pitchedRoof(f, u0, v0, u1, v1, top, 0.09, wc(pick(P.roofTiles, r(1955))), { kind: 'hip', overhang: 0.02, trim, dormers: 1, lit, seed, chimney: { u: u0 + 0.07, v: v0 + 0.07, col: wc(P.bricks[0]) } });
   if (boarded) return;
+  const back = wallOf(u0, v0, u1, v1, 2);
+  backDoor(lot, back, rear0(lot, back.w), 0.008, shade(tile, 0.8), trim);
+  for (const e of [-1, 1]) drainpipe(lot, back, e * (back.w / 2 - 0.01), 0.008, top - 0.058);
+  barrelAndCrate(lot, u0 + 0.06, 0.008, v0 - 0.028);
   const ay = 0.008 + 0.04 + FLOOR_H * 0.75 + 0.012;
   const ac = wc(pick(AWNINGS_X, r(1956)));
   stripedAwning(f, 0, u0 + 0.02, u1 - 0.02, v1, ay, 0.06, ac, rgb('#efe8d8'), 0.022);
@@ -1854,6 +1896,7 @@ export function buildStreamlineOffice(lot: Lot): void {
     windowRows(f, a0, b0, a1, b1, d, ys, seed + d, { bays: Math.max(2, Math.round(width / 0.05)), wFrac: 0.95, winH: FLOOR_H * 0.45, lit, office: true, col: glass });
     windowRows(f, a0, b0, a1, b1, d, [y0 + 0.02], seed + 9 + d, { bays: Math.max(1, Math.round(width / 0.1)), wFrac: 0.88, winH: gH - 0.04, lit, warm: true, noFloors: true, col: glass });
   }
+  loadingBay(lot, wallOf(u0, v0, u1, vc, 2), y0, { canopy: accent, pipeTop: y0 + H - 0.04 });
   // ribbons wrapping the drum: the four 22.5-degree facets of the street quarter
   const aStart = sg > 0 ? 0 : 4;
   for (let k = 0; k < floors; k++) {
@@ -1943,6 +1986,7 @@ export function buildFinOffice(lot: Lot): void {
     const width = d === 0 || d === 2 ? u1 - u0 : v1 - v0;
     windowRows(f, u0, v0, u1, v1, d, ys, seed + 3 + d, { bays: Math.max(3, Math.round(width / 0.06)), wFrac: 0.9, winH: FLOOR_H * 0.8, lit, glass: true, office: true, col: glass });
   }
+  loadingBay(lot, wallOf(u0, v0, u1, v1, 2), y0, { goods: true, canopy: rgb('#2f3438'), coolers: false, pipeTop: y1 - 0.004 });
   const top = y0 + H;
   // vertical fins on every face
   if (!boarded) {
@@ -2038,6 +2082,9 @@ export function buildPrairieVilla(lot: Lot): void {
     pad(f, -0.04, tv1, 0.04, hv - 0.035, wc(P.paving), 0.008, 0.004);
     lampPost(f, 0.07, hv - 0.08, 0.008, 0.07, lit > 0);
   }
+  // kitchen yard behind the two low wings
+  backYard(lot, u0, -hv + 0.035, cu0 - 0.01, wv0 - 0.025, { era: lot.era });
+  backYard(lot, cu1 + 0.01, -hv + 0.035, u1, wv0 - 0.025, { era: lot.era, salt: 1 });
   if (!boarded) {
     const front = wallOf(cu0, v0, cu1, v1);
     if (lot.level >= 2) {
@@ -2124,6 +2171,7 @@ export function buildModernistVilla(lot: Lot): void {
     pad(f, uc - 0.05, v1, uc + 0.05, hv - 0.03, wc(P.gravel), 0.008, 0.004);
     if (r(2014) < 0.6) car(f, uc, v1 + 0.08, false, pick(P.cars, r(2015)), 0.012);
   }
+  backYard(lot, u0 + 0.02, -hv + 0.03, u1 - 0.02, v0 - 0.015, { kinds: ['planters', 'patio', 'planters', 'bike'] });
   if (!boarded) {
     const front = wallOf(u0 + ins, v0 + ins, u1 - ins, v1 - ins * 0.6);
     if (lot.level >= 2) {
@@ -2196,6 +2244,9 @@ export function buildDiner(lot: Lot): void {
   f.rbox(s, pu - 0.05, pv - 0.012, pu + 0.05, pv + 0.012, 0.18, 0.06, stripe, { top: shade(stripe, 0.9) });
   for (const nv of [1, -1]) f.face(lit > 0 ? f.b.e : s, pu, pv, 0, nv, -0.042, 0.042, 0.19, 0.23, lit > 0 ? rgb('#fff2d0') : P.white, lit > 0 ? 0.95 : 0, 0.0125);
   if (boarded) return;
+  // behind the railcar: bins, crates and the cook's back door
+  backYard(lot, -L / 2, -hv + 0.05, L / 2, vc - R - 0.02, { kinds: ['bins', 'barrels', 'butt', 'bins'] });
+  backDoor(lot, wallOf(a0, vc - R, a1, vc + R, 2), (a1 - a0) * 0.3, y0, stripe, steel);
   // car park: bay lines + parked cars (near-only lines)
   const cv = (vc + R + hv - 0.02) / 2 + 0.02;
   detail(f, () => {
@@ -2265,6 +2316,11 @@ function buildStripMallFacing(lot: Lot): void {
     shop: true, shopUnits: true, awning: null, cornice: false, parapet: true, clutter: true,
     era: lot.era, style: lot.style, use: 'commercial',
   }, seed);
+  const nBack = u1 - u0 >= 0.62 ? 2 : 1;
+  for (let i = 0; i < nBack; i++) {
+    const a = u0 + (i / nBack) * (u1 - u0), b = u0 + ((i + 1) / nBack) * (u1 - u0);
+    loadingBay(lot, wallOf(a, v0, b, v1, 2), 0.008, { goods: i === 0, canopy: band, coolers: i > 0, pipeTop: topY - 0.012 });
+  }
   // raised concrete sidewalk apron along the storefront (clear of parking cv0 = v1 + 0.10)
   f.rbox(s, u0 - 0.01, v1 - 0.004, u1 + 0.01, v1 + 0.078, 0.008, 0.006, wc(P.concrete[2])); // starts inside the wall so its back face is not on the shop front plane
   // raised sign parapet (false front) over the canopy, then the canopy slab on posts
@@ -2367,6 +2423,7 @@ export function buildMarketHall(lot: Lot): void {
   // long brick side walls + back wall, windows as tall arched openings (simple rows)
   f.rbox(s, u0, v0, u1, v1, y0, wallH, brick, { top: stone });
   for (const d of [1, 3]) windowRows(f, u0, v0, u1, v1, d, [y0 + 0.03], seed + d, { bays: Math.max(3, Math.round((v1 - v0) / 0.1)), wFrac: 0.5, winH: wallH - 0.05, lit, warm: true, noFloors: true });
+  loadingBay(lot, wallOf(u0, v0, u1, v1, 2), y0, { goods: true, canopy: iron, coolers: false, pipeTop: y0 + wallH - 0.016 });
   // stone string course at the springing line
   f.rbox(s, u0 - 0.006, v0 - 0.006, u1 + 0.006, v1 + 0.006, y0 + wallH - 0.012, 0.012, stone);
   const ys = y0 + wallH;
@@ -2492,6 +2549,7 @@ export function buildArtDecoOffice(lot: Lot): void {
   const f0 = floors - 3;
   const st = { wall: stone, trim, roof: wc(P.flatRoof[0]), win: span, bayW: 0.08, wFrac: 0.55, lit, boarded, piers: true, office: true, cornice: false, parapet: true, clutter: false, entrance: false };
   let top = windowedBlock(f, u0, v0, u1, v1, 0.008, f0, { ...st, shop: true, awning: null }, seed);
+  loadingBay(lot, wallOf(u0, v0, u1, v1, 2), 0.008, { goods: true, canopy: BRONZE_DECO, pipeTop: top - 0.02 });
   // two setbacks
   const k1 = Math.min(0.06, (u1 - u0) * 0.12), k2 = Math.min(0.12, (u1 - u0) * 0.24);
   const a = [u0 + k1, v0 + k1, u1 - k1, v1 - k1], b = [u0 + k2, v0 + k2, u1 - k2, v1 - k2];
@@ -2594,6 +2652,7 @@ export function buildBrutalistOffice(lot: Lot): void {
       f.rbox(s, cu - 0.09, V1 - 0.02, cu + 0.09, V1 + 0.022, y0, 0.008, shade(conc, 0.94));
     });
   }
+  loadingBay(lot, wallOf(U0 + gi, V0 + gi, U1 - gi, V1 - gi * 0.7, 2), y0, { goods: true, canopy: shade(conc, 1.05), coolers: true, pipeTop: y0 + gH - 0.004 });
   // three bands, each wider than the one below (cantilevers toward the street and sides)
   const bands = [Math.ceil((floors - 1) / 3), Math.ceil((floors - 1) / 3), Math.max(1, floors - 1 - 2 * Math.ceil((floors - 1) / 3))];
   const insets = [0.11, 0.06, 0.01];
@@ -2689,6 +2748,7 @@ export function buildChicagoOffice(lot: Lot): void {
     wall: stone, trim: shade(stone, 1.05), roof: wc(P.flatRoof[1]), bayW: 0.12, wFrac: 0.7, lit, boarded, blind, office: true,
     shop: true, shopUnits: true, awning: wc(pick(AWNINGS_X, r(2074))), awningSides: corner >= 0 ? [corner] : [], cornice: true, parapet: false, clutter: false,
   }, seed);
+  loadingBay(lot, wallOf(u0, v0, u1, v1, 2), 0.008, { goods: true, canopy: shade(stone, 0.8), pipeTop: baseTop - 0.012 });
   const shaftFl = floors - 3;
   const shaftTop = windowedBlock(f, u0, v0, u1, v1, baseTop, shaftFl, {
     wall: brick, trim: stone, roof: wc(P.flatRoof[1]), bayW: 0.13, wFrac: 0.78, lit, boarded, blind, office: true, piers: true, cornice: false, parapet: false, clutter: false, entrance: false,
