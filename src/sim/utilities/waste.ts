@@ -42,10 +42,10 @@ export const LANDFILL_DECAY_PCT_PER_TICK = 0.08;
 /** Accelerated biodegradation rate (fill-% points per tick) when the `zero_waste` ordinance is active. */
 export const LANDFILL_ZERO_WASTE_DECAY_PCT_PER_TICK = 0.16;
 /** Base throughput (t/tick) per waste-processing facility before lot & upgrade scaling. */
-export const COMPOST_BASE_TONS_PER_TICK = 280;
-export const RECYCLING_BASE_TONS_PER_TICK = 350;
-export const INCINERATOR_BASE_TONS_PER_TICK = 1200;
-export const PLASMA_BASE_TONS_PER_TICK = 2400;
+export const COMPOST_BASE_TONS_PER_TICK = 400;
+export const RECYCLING_BASE_TONS_PER_TICK = 650;
+export const INCINERATOR_BASE_TONS_PER_TICK = 1500;
+export const PLASMA_BASE_TONS_PER_TICK = 2800;
 /** Base electrical output (MW) of a 2x2 Lv1 Plasma Waste Gasifier. */
 export const PLASMA_GASIFIER_BASE_MW = 180;
 /** Share of generated trash a recycling centre removes inside its radius (x0.7). */
@@ -59,6 +59,8 @@ export const PLASMA_RECLAIM_EFFICIENCY = 1.0;
 export const INCINERATOR_RECLAIM_EFFICIENCY = 0.65;
 /** wasteLoad (0-100) a covered tile sheds per tick at full disposal (the old flat -8). */
 export const COLLECTION_RATE = 8;
+/** wasteLoad (0-100) a road-connected tile outside direct site radii sheds per tick via long-haul pickup. */
+export const LONG_HAUL_COLLECTION_RATE = 6;
 
 export type WasteFootprintTile = Pick<
   Tile,
@@ -131,11 +133,11 @@ export function disposalCapacityPerTick(t: Tile): number {
  * Base collection radius (tiles, at a 100% Utilities budget) per waste site at its default footprint.
  */
 export const WASTE_COLLECTION_RADIUS: Readonly<Partial<Record<StructureType, number>>> = {
-  landfill: 28,
-  plasma_gasifier: 26,
-  recycling_center: 22,
-  compost_yard: 18,
-  incinerator: 18,
+  landfill: 40,
+  plasma_gasifier: 44,
+  recycling_center: 38,
+  compost_yard: 28,
+  incinerator: 36,
 };
 
 /**
@@ -159,18 +161,18 @@ export function wasteCollectionRadius(
   switch (st) {
     case 'landfill': {
       const area = Math.max(1, sz.w * sz.h);
-      return Math.max(12, Math.round((19 + 3 * Math.sqrt(area)) * utilMult));
+      return Math.max(16, Math.round((28 + 4 * Math.sqrt(area)) * utilMult));
     }
     case 'compost_yard':
-      return Math.max(10, Math.round(18 * lotRadiusMult('compost_yard', sz.w, sz.h) * utilMult));
+      return Math.max(14, Math.round(28 * lotRadiusMult('compost_yard', sz.w, sz.h) * utilMult));
     case 'recycling_center':
-      return Math.max(11, Math.round(22 * lotRadiusMult('recycling_center', sz.w, sz.h) * utilMult));
+      return Math.max(19, Math.round(38 * lotRadiusMult('recycling_center', sz.w, sz.h) * utilMult));
     case 'incinerator':
-      return Math.max(9, Math.round(18 * utilMult));
+      return Math.max(18, Math.round(36 * utilMult));
     case 'plasma_gasifier':
-      return Math.max(13, Math.round(26 * lotRadiusMult('plasma_gasifier', sz.w, sz.h) * utilMult));
+      return Math.max(22, Math.round(44 * lotRadiusMult('plasma_gasifier', sz.w, sz.h) * utilMult));
     default: {
-      const base = WASTE_COLLECTION_RADIUS[st] ?? 14;
+      const base = WASTE_COLLECTION_RADIUS[st] ?? 20;
       return Math.max(Math.ceil(base / 2), Math.round(base * utilMult));
     }
   }
@@ -463,7 +465,8 @@ export function retireFullLandfills(ctx: WorldContext): number {
 export function aiWasteBuildWanted(
   civ: Civilization,
   pending: (st: StructureType) => number,
-  noFossil = false
+  noFossil = false,
+  canPlace: (st: StructureType) => boolean = () => true
 ): StructureType | null {
   const L = civ.utilityLedger?.waste;
   if (!L || civ.population < 24) return null;
@@ -483,7 +486,7 @@ export function aiWasteBuildWanted(
     else if (src.structure === 'plasma_gasifier') plasmaGasifiers += src.count;
   }
   const landfills = builtLandfills + pendLandfill;
-  const demand = civ.wasteDemandPerTick ?? 0;
+  const demand = Math.max(civ.wasteDemandPerTick ?? 0, L.generatedPerTick ?? 0);
   const short = demand > 0 && L.disposalCapPerTick < demand * 0.9;
   let nearFull = false;
   let spare = 0;
@@ -492,33 +495,49 @@ export function aiWasteBuildWanted(
     else spare++;
   }
   const replace = nearFull && spare === 0 && landfills <= L.landfills.length;
-  const maxLandfills = Math.max(2, 1 + Math.floor(civ.population / 3500));
-  const maxCompost = Math.max(2, 1 + Math.floor(civ.population / 2500));
-  const maxIncinerators = 1 + Math.floor(civ.population / 3000);
-  const maxPlasma = Math.max(1, Math.ceil(civ.population / 12000));
+  const maxLandfills = Math.max(2, Math.min(4, 1 + Math.floor(civ.population / 12000)));
+  const maxCompost = Math.max(1, Math.min(2, 1 + Math.floor(civ.population / 10000)));
+  const maxIncinerators = Math.max(1, Math.min(4, 1 + Math.floor(civ.population / 12000)));
+  const maxPlasma = Math.max(1, Math.min(3, Math.ceil(civ.population / 15000)));
   const cleanPref = Boolean(civ.ordinances?.clean_air || civ.ordinances?.zero_waste);
+  const canLandfill = canPlace('landfill');
+  const noLandfillRoom = landfills === 0 && !canLandfill;
+  const needFirstSite = short || (L.disposalCapPerTick <= 0 && (demand > 0 || L.backlog > 20));
 
   if (
     !noFossil &&
     civ.era >= 3 &&
     plasmaGasifiers < maxPlasma &&
+    canPlace('plasma_gasifier') &&
     (short || replace) &&
-    landfills >= 1 &&
+    (landfills >= 1 || noLandfillRoom) &&
     (cleanPref || (incinerators >= Math.min(2, maxIncinerators) && landfills >= 2 && (civ.gold ?? 0) >= 120))
   ) {
     return 'plasma_gasifier';
   }
-  if (civ.era >= 2 && incinerators < maxIncinerators && (short || replace) && landfills >= 1) {
+  if (
+    civ.era >= 2 &&
+    incinerators < maxIncinerators &&
+    canPlace('incinerator') &&
+    (short || replace || (noLandfillRoom && needFirstSite)) &&
+    (landfills >= 1 || noLandfillRoom)
+  ) {
     return 'incinerator';
   }
-  if (landfills < maxLandfills && (landfills === 0 ? demand > 0 || L.backlog > 20 : short || replace)) {
+  if (
+    landfills < maxLandfills &&
+    canLandfill &&
+    (landfills === 0 ? needFirstSite : short || replace)
+  ) {
     return 'landfill';
   }
   if (
     compostYards < maxCompost &&
     pendLandfill === 0 &&
-    (short || replace || (cleanPref && demand > 0 && L.disposalCapPerTick < demand)) &&
-    builtLandfills >= 1
+    canPlace('compost_yard') &&
+    ((builtLandfills >= 1 &&
+      (short || replace || (cleanPref && demand > 0 && L.disposalCapPerTick < demand))) ||
+      (noLandfillRoom && needFirstSite))
   ) {
     return 'compost_yard';
   }

@@ -19,7 +19,16 @@ import { tradeRouteGoldFor } from './diplomacy.ts';
 import { getMayorMandateModifiers } from './mayor.ts';
 import { hpVisualCrossed } from './war/damageBucket.ts';
 // [/feat-budget-emergency]
-import { COLLECTION_RATE, RECYCLING_GENERATION_CUT, heavyWasteSiteCount, retireFullLandfills, settleWaste, wasteGenerationOf, wasteSiteCount } from './utilities/waste.ts';
+import {
+  COLLECTION_RATE,
+  LONG_HAUL_COLLECTION_RATE,
+  RECYCLING_GENERATION_CUT,
+  heavyWasteSiteCount,
+  retireFullLandfills,
+  settleWaste,
+  wasteGenerationOf,
+  wasteSiteCount,
+} from './utilities/waste.ts';
 import {
   getHealthCoverage,
   getServiceStrength,
@@ -1280,6 +1289,10 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
   for (const d of ctx.districts) districtById.set(d.id, d);
   const loop2Candidates: Tile[] = [];
   const wastePlagueCandidates: Tile[] = [];
+  const hasWasteDisposalByCiv = new Map<number, boolean>();
+  for (const civ of ctx.civs) {
+    hasWasteDisposalByCiv.set(civ.id, (civ.utilityLedger?.waste?.disposalCapPerTick ?? 0) > 0);
+  }
   const multiTilePrimaryList: Tile[] = [];
   const habitTilesByCiv = new Map<number, Tile[]>();
   const zonedTilesByCiv = new Map<number, Tile[]>();
@@ -1415,6 +1428,23 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
               dr >= 1
                 ? Math.max(0, (t.wasteLoad ?? 0) - COLLECTION_RATE)
                 : clamp((t.wasteLoad ?? 0) - COLLECTION_RATE * dr + wg * (1 - dr), 0, 100);
+          } else if (t.roadConnected && hasWasteDisposalByCiv.get(civ.id)) {
+            civ.wasteColAcc = (civ.wasteColAcc ?? 0) + wg;
+            const dr = civ.wasteDisposalRatio ?? 1;
+            t.wasteLoad =
+              dr >= 1
+                ? Math.max(0, (t.wasteLoad ?? 0) - LONG_HAUL_COLLECTION_RATE)
+                : clamp((t.wasteLoad ?? 0) - LONG_HAUL_COLLECTION_RATE * dr + wg * (1 - dr), 0, 100);
+            if (
+              dr < 0.5 &&
+              disastersOn &&
+              isResidentialServiceTarget(t) &&
+              (t.wasteLoad ?? 0) >= 90 &&
+              t.plagueTimer === 0 &&
+              t.blessedTimer <= 0
+            ) {
+              wastePlagueCandidates.push(t);
+            }
           } else {
             t.wasteLoad = clamp((t.wasteLoad ?? 0) + wg, 0, 100);
             if (
@@ -2316,8 +2346,22 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
         t.structure === 'incinerator' ||
         t.structure === 'plasma_gasifier',
       compactorDepots > 0
-        ? Math.min(6, compactorDepots + (wasteSiteCount(civ) > 0 ? 1 : 0))
-        : Math.min(2, wasteSiteCount(civ))
+        ? Math.min(
+            6,
+            Math.max(
+              compactorDepots + (wasteSiteCount(civ) > 0 ? 1 : 0),
+              Math.min(4, 1 + Math.floor(civ.population / 800))
+            )
+          )
+        : wasteSiteCount(civ) > 0
+          ? Math.min(
+              4,
+              Math.max(
+                Math.min(2, wasteSiteCount(civ)),
+                Math.min(3, 1 + Math.floor(civ.population / 1000))
+              )
+            )
+          : 0
     );
     spawnFleetVehicle(
       'dump_truck',

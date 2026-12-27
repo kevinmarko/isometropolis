@@ -317,8 +317,8 @@ describe('units.ts split replay equivalence & public export contract', () => {
     const h1 = runLivingPantheonReplay();
     const h2 = runLivingPantheonReplay();
     expect(h1).toBe(h2);
-    // Golden hash updated for Economy Phase 2 (rivals now pay running costs and use cityMarket during stepWorldTick)
-    expect(h1).toBe('24de8d8e495dd105');
+    // Golden hash updated for sanitation/recycling rebalance (AI utility priority, landfill fallback, and wider truck collection reach; previously '24de8d8e495dd105' from Economy Phase 2)
+    expect(h1).toBe('1056be7697a75b7f');
   });
 
   it('produces identical deterministic replay hash on multi-role arena (all unit roles)', () => {

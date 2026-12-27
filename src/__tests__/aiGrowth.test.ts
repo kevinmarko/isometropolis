@@ -579,8 +579,9 @@ describe('AI growth in a whole world', () => {
     }
     // Spreading to more towns is path-dependent (which site the AI picks second shifts everything after it). Oil fields are
     // kept clear of AI building [feat-resource-deposits-oil], which moved the default map's third town hall from tick ~100
-    // to ~200, so the town count gets 50 more ticks; the build-pace check above still runs at tick 150.
-    for (let i = 0; i < 50; i++) {
+    // to ~200, and the sanitation/recycling rebalance shifted it to tick ~251 (classic 12-tick calendar), so the town
+    // count gets 120 more ticks; the build-pace check above still runs at tick 150.
+    for (let i = 0; i < 120; i++) {
       w.stepWorldTick();
       await yieldToEventLoop();
     }

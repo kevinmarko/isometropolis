@@ -83,7 +83,7 @@ function finish(w: WorldState, ...sts: StructureType[]): void {
 
 const tonsToPct = (tons: number, cap = LANDFILL_CAPACITY_TONS): number => (tons / cap) * 100;
 
-/** Compost (280) + recycling centre (350) = 630 t/tick of tier-1 capacity; incinerator adds 1,200. */
+/** Compost (400) + recycling centre (650) = 1,050 t/tick of tier-1 capacity; incinerator adds 1,500. */
 function wasteArena(withIncinerator: boolean): WorldState {
   const w = arena(3);
   w.infiniteMana = true;
@@ -107,10 +107,10 @@ describe('waste waterfall with real overflow', () => {
   it('clean tier (compost + recycling) absorbs first; the landfill gets nothing while they keep up', () => {
     const w = wasteArena(false);
     const lf = w.tiles[25][25];
-    expect(disposalCapacityPerTick(w.tiles[25][32])).toBe(280);
-    expect(disposalCapacityPerTick(w.tiles[25][34])).toBe(350);
+    expect(disposalCapacityPerTick(w.tiles[25][32])).toBe(400);
+    expect(disposalCapacityPerTick(w.tiles[25][34])).toBe(650);
     lf.landfillFill = 10;
-    settleWith(w, 600); // < 630 t of clean capacity
+    settleWith(w, 1000); // < 1,050 t of clean capacity
     expect(lf.landfillFill).toBeCloseTo(10 - LANDFILL_DECAY_PCT_PER_TICK, 6);
     expect(w.getChosenCiv().wasteDisposalRatio).toBe(1);
   });
@@ -119,7 +119,7 @@ describe('waste waterfall with real overflow', () => {
     const w = wasteArena(false);
     const lf = w.tiles[25][25];
     lf.landfillFill = 10;
-    settleWith(w, 1000); // 630 clean + 370 overflow
+    settleWith(w, 1420); // 1,050 clean + 370 overflow
     // a dump taking overflow this tick does not also decay (its intake is below the decay rate)
     expect(lf.landfillFill).toBeCloseTo(10 + tonsToPct(370), 6);
   });
@@ -128,17 +128,17 @@ describe('waste waterfall with real overflow', () => {
     const w = wasteArena(true);
     const lf = w.tiles[25][25];
     lf.landfillFill = 10;
-    // 630 clean + 1,200 incinerated + 500 overflow = 2,330
-    settleWith(w, 2330);
+    // 1,050 clean + 1,500 incinerated + 500 overflow = 3,050
+    settleWith(w, 3050);
     expect(lf.landfillFill).toBeCloseTo(10 + tonsToPct(500), 6);
 
     // Burn demand that the clean tier + incinerator can handle: landfill gets zero overflow, and the spare incinerator
-    // capacity (1,830 - 1,430 = ... here 1,200 - 800 = 400 t) mines stored waste at 65% efficiency.
+    // capacity (1,500 - 800 = 700 t) mines stored waste at 65% efficiency.
     const w2 = wasteArena(true);
     const lf2 = w2.tiles[25][25];
     lf2.landfillFill = 10;
-    settleWith(w2, 630 + 800);
-    const spare = 1200 - 800;
+    settleWith(w2, 1050 + 800);
+    const spare = 1500 - 800;
     expect(lf2.landfillFill).toBeCloseTo(
       10 - LANDFILL_DECAY_PCT_PER_TICK - tonsToPct(spare * INCINERATOR_RECLAIM_EFFICIENCY),
       6
@@ -154,8 +154,8 @@ describe('waste waterfall with real overflow', () => {
     const lf = w.tiles[25][25];
     lf.landfillFill = 100;
     settleWith(w, 0);
-    // 2,400 t/tick of idle plasma capacity at 100% efficiency removes 2,400 t from the dump
-    expect(lf.landfillFill).toBeCloseTo(100 - LANDFILL_DECAY_PCT_PER_TICK - tonsToPct(2400), 4);
+    // 2,800 t/tick of idle plasma capacity at 100% efficiency removes 2,800 t from the dump
+    expect(lf.landfillFill).toBeCloseTo(100 - LANDFILL_DECAY_PCT_PER_TICK - tonsToPct(2800), 4);
   });
 });
 

@@ -1150,7 +1150,7 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     brushRadius: 0,
     dragLine: true,
     shortcut: '',
-    description: 'Dispatches Sanitation Trucks along streets (Age II+) to scrub waste & reclaim Wood and Stone.',
+    description: 'Cleanly recycles 650 t/tick of trash (Age II+), cuts local trash by 30% within r=38, dispatches city-wide Sanitation Trucks, and reclaims Wood and Stone.',
   },
   civ_school: {
     id: 'civ_school',
@@ -2172,7 +2172,7 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     brushRadius: 0,
     dragLine: false,
     shortcut: '',
-    description: '2×2 Waste-to-Energy incinerator (Age II+): burns 1,200 t/tick of trash, generates power, and actively hauls & burns stored garbage from Landfills when spare capacity is available.',
+    description: '2×2 Waste-to-Energy incinerator (Age II+): burns 1,500 t/tick of trash, generates power, and actively hauls & burns stored garbage from Landfills when spare capacity is available.',
   },
   civ_compost: {
     id: 'civ_compost',
@@ -2187,7 +2187,7 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     brushRadius: 0,
     dragLine: false,
     shortcut: '',
-    description: 'Clean organic composting yard (Age I+, click 1×1 or drag up to 4×4): digests 280 t/tick of refuse into fertile humus (+Food yield & local fertility) with zero smog and never fills up.',
+    description: 'Clean organic composting yard (Age I+, click 1×1 or drag up to 4×4): digests 400 t/tick of refuse into fertile humus (+Food yield & local fertility) with zero smog and never fills up.',
   },
   civ_plasma_waste: {
     id: 'civ_plasma_waste',
@@ -2202,7 +2202,7 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
     brushRadius: 0,
     dragLine: false,
     shortcut: '',
-    description: 'High-tech 2×2–4×4 Plasma Waste-to-Energy plant (Age III): cleanly vitrifies 2,400 t/tick of trash into 180 MW power & stone slag with near-zero smog, and rapidly mines down existing Landfills.',
+    description: 'High-tech 2×2–4×4 Plasma Waste-to-Energy plant (Age III): cleanly vitrifies 2,800 t/tick of trash into 180 MW power & stone slag with near-zero smog, and rapidly mines down existing Landfills.',
   },
   civ_library: {
     id: 'civ_library',
