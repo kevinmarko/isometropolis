@@ -40,7 +40,10 @@ import type { Tile } from '../../types.ts';
 import { tileBaseY } from '../coords3d.ts';
 import { BRICK, LIME_HI, LIME_LO, TEAL, TEAL_DARK, archFace, groundPlaza, pitchedRoof } from './heroKit.ts';
 import { floodlights } from './landmarks.ts';
-import { CIV, civicVariant, pinnacle } from './civicKit.ts';
+import {
+  CIV, barrels, chimneyPot, civicVariant, crateStack, emblemSign, gardenBed, guardian, hoseCoil, pinnacle, roofLantern,
+  skylight, statue, urn, wallBanner, wallEmblem,
+} from './civicKit.ts';
 
 /** Lifted blue slate: the kit's slate reads near-black from the iso camera. */
 const SLATE_ROOF = rgb('#62748f');
@@ -152,6 +155,18 @@ export function buildCourthouse(lot: Lot): void {
     if (on) {
       f.box(e, 0, plazaY + FLOOR_H * 1.76, v1 + 0.042, ph * 1.45, 0.007, 0.014, WARM, { e: 2.68 });
     }
+    // Roof lanterns at the corners and courtroom skylights either side of the dome
+    for (const side of [-1, 1]) {
+      skylight(f, side * (dr * 1.15 + 0.085), dMidV, topY + 0.006, 0.075, 0.17, trim);
+      roofLantern(f, side * (u1 - 0.11), v0 + 0.11, topY + 0.006, 0.03, stone, copper, 0.035);
+      roofLantern(f, side * (u1 - 0.11), v1 - 0.11, topY + 0.006, 0.03, stone, copper, 0.035);
+    }
+    // Figures of Justice on the forecourt, long crimson banners on both wings and beds below them
+    for (const side of [-1, 1]) {
+      statue(f, side * (ph + 0.135), hv - 0.055, plazaY, 1.2, gold, stone);
+      wallBanner(f, side * (ph + 0.12), v1, 0, 1, 0, Math.min(topY - 0.06, plazaY + 0.25), 0.15, wc(rgb('#8a2f2a')), 0.022);
+      gardenBed(f, side * (ph + 0.12), v1 + 0.026, plazaY, 0.1, 0.03, wc(rgb('#d9c9e8')), trim);
+    }
   });
   flagPole(f, -ph - 0.065, Math.min(hv - 0.04, v1 + 0.1), plazaY, 0.18, lot.civCol);
   flagPole(f, ph + 0.065, Math.min(hv - 0.04, v1 + 0.1), plazaY, 0.18, rgb('#e9e4d6'));
@@ -256,6 +271,19 @@ export function buildPostOffice(lot: Lot): void {
       f.box(s, -hu + 0.11, plazaY + 0.002, v1 + 0.05, 0.08, 0.054, 0.026, wc(P.white), { top: red });
       if (on) f.box(e, -hu + 0.11, plazaY + 0.034, v1 + 0.064, 0.016, 0.014, 0.003, EV_CYAN, { e: 3.35 });
     }
+    if (modern) {
+      for (const du of [-1, 1]) {
+        f.box(s, du * (u1 - 0.1), topY + 0.004, v1 - 0.13, 0.075, 0.03, 0.06, wc(P.steel), { top: wc(P.steelDark) });
+        skylight(f, du * (u1 - 0.12), v0 + 0.14, topY + 0.006, 0.09, 0.07, wc(P.white));
+      }
+    } else {
+      for (const du of [-1, 1]) chimneyPot(f, du * (u1 - 0.09), v0 + 0.13, topY + 0.02, 0.1, wc(BRICK), trim);
+    }
+    // Big envelope shield, the post sign by the kerb and stacked parcels waiting at the door
+    wallEmblem(f, modern ? -(u1 - u0) * 0.3 : 0, v1, 0, 1, 0, plazaY + (modern ? 0.152 : 0.158), 0.03, 'post', 0.022);
+    emblemSign(f, 0.13, hv - 0.06, plazaY, 'post', 0.022);
+    crateStack(f, u1 - 0.07, v1 + 0.032, plazaY, wc(rgb('#b88958')));
+    for (const du of [0, 0.032]) f.box(s, -0.14 + du, plazaY + 0.002, v1 + 0.038, 0.026, 0.02 + du * 0.2, 0.024, wc(rgb('#a97b4c')));
     // Gilded postal horn/envelope emblem + steady warm porch lantern sconces (2.75 band)
     f.box(m, 0, plazaY + FLOOR_H * 1.18, v1 + 0.014, 0.054, 0.022, 0.008, gold);
     if (on) {
@@ -388,6 +416,12 @@ export function buildMuseum(lot: Lot): void {
     for (const xu of [u0 + 0.06, u1 - 0.06]) {
       f.box(s, xu, topY + 0.003, v1 - 0.04, 0.028, 0.024, 0.028, trim);
       f.cyl(s, xu, topY + 0.027, v1 - 0.04, 0.014, 0.026, shade(trim, 1.04), 6, 0.007);
+    }
+    // Stone lions at the stair cheeks and flower parterres beneath the exhibition banners
+    for (const side of [-1, 1]) {
+      guardian(f, side * (ph + 0.085), v1 + 0.215, plazaY, trim, 1.3);
+      gardenBed(f, side * (ph + 0.16), v1 + 0.038, plazaY, 0.2, 0.045, wc(rgb('#c9566a')), trim);
+      urn(f, side * (hu - 0.09), v1 + 0.04, plazaY, trim, 1.4);
     }
     // Flanking forecourt bronze museum sculptures + clipped boxwood parterre hedges
     if (!boarded) {
@@ -620,6 +654,18 @@ export function buildCathedral(lot: Lot): void {
     for (let j = 0; j < 3; j++) {
       f.box(s, 0, plazaY + 0.002 + (2 - j) * 0.006, twv1 + 0.035 + j * 0.026, parvisW + j * 0.06, 0.006, 0.026, shade(trim, j % 2 === 0 ? 0.98 : 0.92));
     }
+    // Carved saints on plinths at the parvis corners, urns by the steps and blooms in the close gardens
+    for (const sgn of [-1, 1]) {
+      statue(f, sgn * 0.5, hv - 0.1, plazaY, 1.5, wc(P.copper), trim);
+      urn(f, sgn * (parvisW / 2 + 0.07), twv1 + 0.05, plazaY, trim, 1.6);
+      if (!boarded) {
+        for (let k = 0; k < 5; k++) {
+          const bv = 0.1 + (k / 4) * (hv - 0.42);
+          f.box(s, sgn * (hu - 0.125), plazaY + 0.03, bv, 0.026, 0.018, 0.026, wc(k % 2 ? rgb('#c9566a') : rgb('#d9c9e8')));
+          f.box(s, sgn * (hu - 0.305), plazaY + 0.03, bv, 0.026, 0.018, 0.026, wc(k % 2 ? rgb('#e3b23c') : rgb('#c9566a')));
+        }
+      }
+    }
     // Manicured cathedral close cloister garden beds & stone bollards framing the wide stone parvis
     if (!boarded) {
       for (const sgn of [-1, 1]) {
@@ -793,6 +839,12 @@ export function buildLighthouse(lot: Lot): void {
     ]) {
       f.box(s, ru, baseY, rv, rs, rs * 0.55, rs * 0.85, graniteDark, { rotY: ru * 4 });
     }
+    // Keeper's stores, rope coils and a picket rail round the yard
+    barrels(f, 0.27, -dv * 0.12, baseY, 3);
+    crateStack(f, -0.27, -dv * 0.12, baseY);
+    hoseCoil(f, 0.24, dv * 0.1, baseY, 0.026, wc(rgb('#c6ad78')));
+    hoseCoil(f, -0.24, dv * 0.14, baseY, 0.022, wc(rgb('#c6ad78')));
+    for (const fu of [-0.23, 0.23]) f.box(s, fu, baseY + 0.016, -dv * 0.42, 0.11, 0.006, 0.005, white);
     // Keeper's oil shed & upturned coastal wooden skiff beside the cottage
     f.box(s, -hu + 0.1, baseY, -dv * 0.34, 0.075, 0.055, 0.065, white, { top: red });
     f.box(s, hu - 0.12, baseY + 0.01, dv * 0.02, 0.045, 0.022, 0.12, wc(P.woodLight), { rotY: 0.25 });
@@ -1079,6 +1131,19 @@ export function buildWaterTaxiStop(lot: Lot): void {
   const awningCol = lot.era <= 2 ? rgb('#b8382f') : rgb('#0e7490');
   of.box(s, 0, y + 0.146, -0.09, 0.48, 0.02, 0.26, wc(awningCol), { top: wc(rgb('#f1f5f9')) });
   of.box(s, -0.28, y + 0.016, -0.26, 0.1, 0.075, 0.08, wc(rgb('#e6dfd0')), { top: wc(awningCol) });
+
+  detail(of, () => {
+    // Stop sign with a boat, waiting benches, a rope coil, mooring posts and a flower border
+    of.box(m, 0.34, y, -0.14, 0.008, 0.11, 0.008, wc(P.steelDark));
+    of.box(s, 0.34, y + 0.11, -0.14, 0.085, 0.052, 0.01, wc(rgb('#1f4f7a')));
+    of.quad(s, [0.312, y + 0.135, -0.134], [0.325, y + 0.12, -0.134], [0.357, y + 0.12, -0.134], [0.372, y + 0.135, -0.134], wc(rgb('#f1f5f9')));
+    of.tri(s, [0.338, y + 0.137, -0.134], [0.362, y + 0.137, -0.134], [0.338, y + 0.156, -0.134], wc(rgb('#f1f5f9')));
+    bench(of, -0.08, -0.14, true, y + 0.016);
+    bench(of, 0.12, -0.14, true, y + 0.016);
+    hoseCoil(of, -0.24, 0.14, y + 0.026, 0.026, wc(rgb('#c6ad78')));
+    for (const pu of [-0.33, 0.33]) of.box(s, pu, y + 0.026, 0.3, 0.012, 0.05, 0.012, wc(P.timber));
+    gardenBed(of, -0.12, -0.36, y, 0.26, 0.05, wc(rgb('#e3b23c')), wc(P.limestone[2]), 4);
+  });
 
   // Warm dockside globe lantern
   of.cyl(m, 0.31, y, 0.24, 0.012, 0.17, P.steelDark, 6);

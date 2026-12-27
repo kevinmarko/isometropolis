@@ -45,6 +45,7 @@ import {
   sawtooth,
 } from './heroKit.ts';
 import { AVIATION_BEACON_EMIS } from '../materials3d.ts';
+import { gardenBed, guardian, statue, urn, wallBanner } from './civicKit.ts';
 import { FLOOD_CROWN_E, FLOOD_WASH_E, floodWash, floodlights } from './landmarks.ts';
 
 export type WonderStructureType =
@@ -248,6 +249,16 @@ function buildWonder(lot: Lot): void {
       active ? 2.86 : 0
     );
 
+    // Festival banners down the first terrace, stone sphinxes on its corners and offering urns above
+    detail(f, () => {
+      for (const side of [-1, 1]) {
+        wallBanner(f, side * (sw / 2 + 0.11), hv - m0, 0, 1, 0, baseY + 0.088, 0.066, wc(P.red), 0.02);
+        guardian(f, side * (hu - m0 - 0.04), hv - m0 - 0.036, baseY + 0.095, limeHi, 0.9);
+        urn(f, side * (hu - m0 - stepInset - 0.035), hv - m0 - stepInset - 0.035, baseY + 0.19, limeHi);
+        urn(f, side * (hu - m0 - stepInset - 0.035), -hv + m0 + stepInset + 0.035, baseY + 0.19, limeHi);
+      }
+    });
+
     if (minH >= 0.9 && !boarded) {
       for (const [tu, tv, sd] of [
         [-hu + 0.14, hv - 0.14, 1],
@@ -306,6 +317,16 @@ function buildWonder(lot: Lot): void {
       f.cyl(s, 0, wallY + cellaH - 0.055, v1 + 0.005, roseR + 0.008, 0.006, limeHi, 10);
       if (active) {
         f.face(e, 0, v1, 0, 1, -roseR * 0.8, roseR * 0.8, wallY + cellaH - 0.055 - roseR * 0.7, wallY + cellaH - 0.055 + roseR * 0.7, LANTERN_WARM, 2.78, 0.01);
+      }
+    });
+
+    // Saints on the forecourt, gold-edged banners flanking the portico and flower borders under the windows
+    detail(f, () => {
+      for (const side of [-1, 1]) {
+        statue(f, side * (hu - 0.085), hv - 0.065, baseY, 1.15, copper, limeHi);
+        wallBanner(f, side * (pHalf + 0.06), v1, 0, 1, 0, wallY + 0.205, 0.14, wc(rgb('#6a2f6a')), 0.022);
+        urn(f, side * (pHalf + 0.035), v1 + 0.08, baseY, limeHi, 1.1);
+        gardenBed(f, side * (u1 + 0.032), (v0 + v1) / 2, baseY, 0.034, (v1 - v0) * 0.7, wc(rgb('#d9c9e8')), limeLo);
       }
     });
 
@@ -386,6 +407,16 @@ function buildWonder(lot: Lot): void {
       }
     }
 
+    // Garden borders round the podium and banners beside the entrance
+    detail(f, () => {
+      for (const side of [-1, 1]) {
+        wallBanner(f, side * minH * 0.34, p1V1, 0, 1, 0, baseY + 0.118, 0.085, wc(rgb('#2f7f8f')), 0.02);
+        gardenBed(f, side * (p1U1 + 0.032), 0, baseY, 0.034, (p1V1 - p1V0) * 0.5, wc(P.hedge), limeLo);
+        urn(f, side * (hu - 0.065), hv - 0.065, baseY, limeHi, 1.3);
+        urn(f, side * (hu - 0.065), -hv + 0.065, baseY, limeHi, 1.3);
+      }
+    });
+
     const baseR = minH * 0.40;
     const topR = minH * 0.15;
     const spireH = 0.46 + minH * 0.16;
@@ -456,6 +487,18 @@ function buildSolarColossus(lot: Lot): void {
     for (const su of [-0.64, 0.64]) lampPost(f, su, 0.72, deckY, 0.1, lit > 0);
     for (const su of [-0.78, 0.78]) f.tree(su, 0.56, 0.85, r(11 + su), true, deckY);
   }
+
+  // Temple gardens: flower parterres down both flanks, attendant statues along the pool and offering urns
+  detail(f, () => {
+    for (const side of [-1, 1]) {
+      for (const [pv, len] of [[-0.3, 0.44], [0.86, 0.5]]) {
+        gardenBed(f, side * (hu - 0.36), pv, deckY, 0.28, len, wc(rgb('#c9566a')), limeHi, 5);
+      }
+      for (const pv of [poolV0 + 0.1, (poolV0 + poolV1) / 2, poolV1 - 0.1]) statue(f, side * 0.585, pv, deckY, 1.5, bronze, marble);
+      urn(f, side * 0.55, 0.34, deckY, marble, 2);
+      bench(f, side * 0.34, hv - 0.18, true, deckY);
+    }
+  });
 
   // 4 corner braziers on dressed stone pedestals
   for (const [bu, bv] of [[-hu + 0.24, -hv + 0.24], [hu - 0.24, -hv + 0.24], [-hu + 0.24, hv - 0.24], [hu - 0.24, hv - 0.24]]) {

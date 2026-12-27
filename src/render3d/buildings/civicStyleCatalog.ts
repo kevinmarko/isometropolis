@@ -33,7 +33,10 @@ import { hasAdjacentElevatedRoad } from '../../sim/stationAlignment.ts';
 import { rgb, shade, type RGB } from '../geoKit.ts';
 import { archFace } from './heroKit.ts';
 import { emitElevatedSkybridgeStubs, emitLotRailSegment } from './industrial.ts';
-import { blueLamps, hoop, ringBand } from './civicKit.ts';
+import {
+  blueLamps, chimneyPot, emblemSign, fireBell, hoop, hoseCoil, hoseReel, ringBand, roofLantern, sandpit, signBoard,
+  skylight, stretcher, swingSet, wallEmblem,
+} from './civicKit.ts';
 import {
   BEACON,
   FLOOR_H,
@@ -377,6 +380,15 @@ export function hospitalEmergencyYard(c: CCtx, laneV0: number, laneV1: number, b
   // Crisp yellow emergency lane edge lines (stacked +0.002 above asphalt)
   f.flat(s, laneU0 + 0.01, laneV0 + 0.008, laneU1 - 0.01, laneV0 + 0.018, yLane + 0.002, ROAD_YELLOW);
   f.flat(s, laneU0 + 0.01, laneV1 - 0.018, laneU1 - 0.01, laneV1 - 0.008, yLane + 0.002, ROAD_YELLOW);
+  detail(f, () => {
+    // Zebra crossing from the doors, an emergency sign and a waiting stretcher
+    if (laneV1 - laneV0 > 0.16) {
+      for (let i = 0; i < 4; i++) f.flat(s, -0.085 + i * 0.034, laneV0 + 0.03, -0.067 + i * 0.034, laneV0 + 0.1, yLane + 0.002, CHALK);
+    }
+    if (boarded) return;
+    emblemSign(f, -hu + 0.11, laneV0 + 0.022, yLane, 'medical', 0.022);
+    stretcher(f, -hu + 0.24, laneV0 + 0.04, yLane);
+  });
   if (!boarded) {
     // Parked white ambulance with red stripe, windshield & blue/red roof bar
     const au = Math.min(hu - 0.16, 0.14);
@@ -428,6 +440,17 @@ export function fireStationYard(c: CCtx, bays: readonly number[], bayHW: number,
           f.box(c.e, eu, yApron + 0.041, ev + 0.032, 0.026, 0.007, 0.008, BEACON, { e: 2.8 });
         }
       });
+      detail(f, () => {
+        // Turnout bell by the doors, a hose reel on the second bay and the brigade's sign on the forecourt
+        const last = bays.length - 1;
+        const midU = last > 0 ? (bays[0] + bays[1]) / 2 : bays[0] + bayHW + 0.02;
+        fireBell(f, midU, vFront + 0.036, yApron);
+        if (last > 0 && hv - vFront > 0.1) {
+          hoseReel(f, bays[last] - 0.02, vFront + 0.052, yApron);
+          hoseCoil(f, bays[last] + 0.032, vFront + 0.064, yApron, 0.02);
+        }
+        if (hv - vFront > 0.13) emblemSign(f, midU, hv - 0.072, yApron, 'fire', 0.022);
+      });
       // Street-side fire hydrant near apron edge
       const hydU = bU + 0.028 <= hu - 0.04 ? bU + 0.024 : Math.max(-hu + 0.045, aU - 0.024);
       fireHydrant(c, hydU, hv - 0.046, 0.008);
@@ -459,6 +482,8 @@ export function policePatrolYard(c: CCtx, vFront: number, plazaY: number): void 
       if (bayN >= 3) {
         const cu2 = hu - 0.08 - span / (bayN * 2);
         car(f, cu2, cv, false, wc(P.white), yBay + 0.003);
+        emblemSign(f, -hu + 0.08 + (span * 1.5) / bayN, hv - 0.068, yBay + 0.002, 'police', 0.022);
+        for (let i = 0; i < 2; i++) f.cyl(s, -hu + 0.08 + (span * (2.3 + i * 0.4)) / bayN, yBay + 0.004, hv - 0.085, 0.009, 0.026, rgb('#e8702a'), 5, 0.001);
       }
     }
   });
@@ -493,6 +518,10 @@ export function schoolCourtYard(c: CCtx, u0: number, v0: number, u1: number, v1:
     }
   });
   hoop(f, (u0 + u1) * 0.5, v0 + 0.022, yC, 1);
+  if (!c.boarded && u1 - u0 >= 0.44 && v1 - v0 >= 0.17) {
+    swingSet(f, u1 - 0.082, v0 + 0.052, yC + 0.001);
+    sandpit(f, u1 - 0.07, v1 - 0.05, yC + 0.001, 0.08, 0.058);
+  }
 }
 
 /** Clean rooftop helipad stacked cleanly above a flat roof (zero coplanar overlap). */
@@ -553,6 +582,11 @@ export function stationPlatformDetails(
       if (on) {
         f.box(e, signU, platY + 0.04, rV - 0.021, 0.052, 0.014, 0.003, WARM_GLOW, { e: 2.72 });
       }
+      // Platform clock and a litter bin
+      const clkU = -hu + 0.085;
+      f.box(m, clkU, platY, rV - 0.022, 0.006, 0.07, 0.006, wc(DARK_IRON));
+      clockFace(f, clkU, rV - 0.019, 0, 1, platY + 0.092, 0.021, on);
+      f.cyl(s, hu - 0.11, platY, rV - 0.024, 0.01, 0.024, wc(DARK_IRON), 6);
       // Pair of small traveler suitcases beside the platform bench
       const lugU = benchU + (benchU >= 0 ? 0.044 : -0.044);
       if (Math.abs(lugU) < hu - 0.08) {
@@ -1774,6 +1808,13 @@ function buildPoliceBeauxArts(lot: Lot): void {
   const pw = Math.min(0.24, (u1 - u0) * 0.36);
   portico(f, -pw * 0.5, pw * 0.5, v1, 0.068, py + 0.042, FLOOR_H * 1.1, 4, trim, true, roofCol);
   blueLamps(f, pw * 0.5 + 0.022, v1 + 0.03, py, on);
+  detail(f, () => {
+    // Force crest in the pediment and the name across the entablature
+    const ey = py + 0.042 + 0.035 + FLOOR_H * 1.1;
+    signBoard(f, 0, v1 + 0.005, 0, 1, -pw * 0.46, pw * 0.46, ey + 0.006, ey + 0.035, wc(PATROL_BLUE), CHALK, 6, 0.003);
+    wallEmblem(f, 0, v1 + 0.014, 0, 1, 0, ey + 0.04 + pw * 0.074, pw * 0.066, 'police', 0.004);
+    chimneyPot(f, 0, v0 + 0.11, topY + 0.04, 0.07, stone, trim);
+  });
   policePatrolYard(c, v1 + 0.04, py);
   if (!boarded) {
     flagPole(f, hu - 0.07, hv - 0.05, py, 0.18, lot.civCol);
@@ -1821,6 +1862,7 @@ function buildPoliceEdwardian(lot: Lot): void {
   archFace(f, s, 0, v1 + 0.042, 0, 1, 0, 0.052, py + 0.016, py + FLOOR_H * 0.8, wc(DOOR_DARK), 0, 0.003);
   frontSteps(c, -0.075, 0.075, v1 + 0.042, 0.024, py, stone);
   blueLamps(f, 0.115, v1 + 0.025, py, on);
+  detail(f, () => wallEmblem(f, 0, v1, 0, 1, 0, py + FLOOR_H * 1.38, 0.034, 'police', 0.022));
   policePatrolYard(c, v1 + 0.045, py);
   if (!boarded) {
     planterBox(c, -0.155, v1 + 0.024, py, 0.032, 0.03, stone);
@@ -1875,6 +1917,7 @@ function buildPoliceArtDeco(lot: Lot): void {
   archFace(f, s, 0, v1 + 0.026, 0, 1, 0, 0.056, py + 0.012, py + FLOOR_H * 0.85, bronze, 0, 0.003);
   frontSteps(c, -0.08, 0.08, v1 + 0.026, 0.022, py, lime);
   blueLamps(f, 0.125, v1 + 0.022, py, on);
+  detail(f, () => wallEmblem(f, 0, v1, 0, 1, 0, py + FLOOR_H * 1.05 + 0.064, 0.036, 'police', 0.026));
   policePatrolYard(c, v1 + 0.036, py);
   if (!boarded) {
     flagPole(f, -hu + 0.07, hv - 0.05, py, 0.18, lot.civCol);
@@ -1930,6 +1973,11 @@ function buildPoliceModernist(lot: Lot): void {
     f.rbox(e, -0.11, v1 + 0.055, 0.11, v1 + 0.059, py + FLOOR_H - 0.013, 0.011, rgb('#b8dcff'), { e: 2.75 });
   }
   blueLamps(f, 0.17, v1 + 0.03, py, on);
+  detail(f, () => {
+    // Force crest over the fascia and a solar array on the flat roof
+    wallEmblem(f, 0, v1 + 0.02, 0, 1, 0, py + FLOOR_H + 0.05, 0.034, 'police', 0.006);
+    for (const du of [-0.19, -0.11]) f.box(f.b.g, du, topY + 0.008, v1 - 0.13, 0.064, 0.012, 0.11, rgb('#465e7a'));
+  });
   policePatrolYard(c, v1 + 0.045, py);
   if (!boarded) {
     securityBollards(c, -0.16, 0.16, v1 + 0.058, py, 4, P.steel);
@@ -1985,6 +2033,13 @@ function buildPoliceNordic(lot: Lot): void {
     }
   });
   blueLamps(f, 0.125, v1 + 0.028, py, on);
+  detail(f, () => {
+    // Force crest over the vestibule, a ventilation lantern on the ridge and a chimney on each slope end
+    wallEmblem(f, 0, v1, 0, 1, 0, py + FLOOR_H * 1.45, 0.034, 'police', 0.022);
+    roofLantern(f, -(u1 - u0) * 0.3, (v0 + v1) * 0.5, topY + 0.075, 0.026, cedar, zinc, 0.034);
+    chimneyPot(f, u0 + 0.1, v1 - 0.12, topY + 0.02, 0.075, brick, white);
+    skylight(f, u1 - 0.12, v0 + 0.08, topY + 0.022, 0.07, 0.05, white);
+  });
   policePatrolYard(c, v1 + 0.045, py);
   if (!boarded) {
     bikeRack(c, -hu + 0.09, v1 + 0.026, py);

@@ -6,6 +6,7 @@
  */
 import { rgb, shade, type RGB } from '../geoKit.ts';
 import { MARGIN, P, brazier, detail, flagPole, groundPlaza, lampPost, plinth, weatherCol, type Lot } from './kit.ts';
+import { gardenBed, statue } from './civicKit.ts';
 
 export type WarMemorialStructureType = 'war_memorial';
 
@@ -13,6 +14,7 @@ const GRANITE = rgb('#9a9a94');
 const GRANITE_DARK = rgb('#7c7d79');
 const BRONZE = rgb('#9c6b33');
 const WREATH = rgb('#4f7a3a');
+const POPPY = rgb('#c23a2c');
 
 export function buildWarMemorial(lot: Lot): void {
   const { f, hu, hv, era, lit, abandoned, damaged } = lot;
@@ -55,6 +57,18 @@ export function buildWarMemorial(lot: Lot): void {
     // Low hedges framing the back of the forecourt.
     f.box(s, -0.3, deckY, -0.33, 0.14, 0.03, 0.05, wc(P.hedge));
     f.box(s, 0.3, deckY, -0.33, 0.14, 0.03, 0.05, wc(P.hedge));
+    // Roll of honour: a stone wall of bronze name panels behind the obelisk
+    f.box(s, 0, deckY, -0.35, 0.36, 0.09, 0.028, stone, { top: shade(stone, 1.08) });
+    f.box(s, 0, deckY + 0.09, -0.35, 0.4, 0.016, 0.042, stoneStep);
+    for (const pu of [-0.12, -0.04, 0.04, 0.12]) f.box(f.b.m, pu, deckY + 0.016, -0.333, 0.062, 0.062, 0.005, wc(BRONZE));
+    for (const side of [-1, 1]) {
+      // Sentry figures, poppy borders and rows of white headstones
+      statue(f, side * 0.255, 0.1, deckY, 1.35, wc(BRONZE), stone);
+      gardenBed(f, side * 0.385, -0.06, deckY, 0.075, 0.3, wc(POPPY), stoneStep, 3);
+      for (let i = 0; i < 3; i++) {
+        f.box(s, side * 0.27, deckY, -0.2 + i * 0.075, 0.03, 0.036, 0.012, wc(P.white));
+      }
+    }
     if (!boarded) {
       lampPost(f, -0.36, 0.36, deckY, 0.085, on);
       lampPost(f, 0.36, 0.36, deckY, 0.085, on);

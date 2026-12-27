@@ -37,6 +37,7 @@ import {
   windowedBlock,
   keepColours,
 } from './kit.ts';
+import { gardenBed, statue, urn } from './civicKit.ts';
 import {
   BEACON,
 } from './kit.ts';
@@ -1112,6 +1113,16 @@ function buildOperaHouse(lot: Lot): void {
     f.box(s, pu, pod2Top, -hv + 0.155, 0.024, flyH, 0.02, limeLo);
   }
   f.rbox(s, -0.395, -hv + 0.145, 0.395, -0.335, pod2Top + flyH, 0.028, wc(TEAL), { top: wc(TEAL_DARK) });
+
+  // Sculpture terraces beside the shells: flower parterres, performers' statues, urns and benches
+  detail(f, () => {
+    for (const side of [-1, 1]) {
+      for (const pv of [-0.48, 0.36]) gardenBed(f, side * (hu - 0.34), pv, pod2Top, 0.22, 0.3, wc(rgb('#c9566a')), limeLo, 4);
+      statue(f, side * (hu - 0.34), -0.07, pod2Top, 1.7, wc(TEAL), limeHi);
+      urn(f, side * (hu - 0.2), 0.62, pod2Top, limeHi, 1.6);
+      bench(f, side * (hu - 0.4), 0.62, true, pod2Top);
+    }
+  });
 
   // Terrace lamps, benches & flagpoles
   if (!boarded) {

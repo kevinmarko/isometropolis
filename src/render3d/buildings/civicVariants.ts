@@ -43,7 +43,9 @@ import {
   arcadeFront,
 } from './kit.ts';
 import { archFace } from './heroKit.ts';
-import { paint, stripes } from './civicKit.ts';
+import {
+  barrels, crateStack, gardenBed, paint, roofLantern, skylight, statue, stripes, urn,
+} from './civicKit.ts';
 import { emitElevatedSkybridgeStubs } from './industrial.ts';
 
 type W = (c: RGB) => RGB;
@@ -208,6 +210,16 @@ export function buildBeauxArtsOpera(lot: Lot): void {
       f.tree(cu, v1 + 0.1, 0.42, r(1713), true);
     }
   }
+  detail(f, () => {
+    // performers in bronze by the steps, urns, parterres down both sides and roof lanterns and skylights
+    for (const side of [-1, 1]) {
+      statue(f, side * (hu * 0.5), hv - 0.085, 0.008, 1.6, wc(P.copper), trim);
+      urn(f, side * (u1 - 0.04), v1 + 0.16, 0.008, trim, 1.6);
+      gardenBed(f, side * (u1 + 0.14), (v0 + v1) / 2, 0.008, 0.13, (v1 - v0) * 0.55, wc(rgb('#c9566a')), trim, 4);
+      roofLantern(f, side * (u1 - 0.12), v1 - 0.14, topY + 0.008, 0.045, stone, copper, 0.05);
+      skylight(f, side * (u1 - 0.14), v0 + (v1 - v0) * 0.45, topY + 0.01, 0.12, 0.16, trim);
+    }
+  });
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -351,6 +363,12 @@ export function buildTudorManor(lot: Lot): void {
   if (!boarded) {
     detail(f, () => {
       for (const cu of [-0.2, 0.2, -0.32, 0.32]) f.cyl(s, cu, 0.008, v1 + 0.08, 0.025, 0.08, P.hedge, 6, 0.002);
+      // flower borders under the wing windows, urns at the porch and a statue in the lawn
+      for (const side of [-1, 1]) {
+        gardenBed(f, side * (u1 - ww / 2), v1 + 0.026, 0.008, ww * 0.8, 0.03, wc(rgb('#c9566a')), trim);
+        urn(f, side * 0.1, vm + 0.13, 0.008, trim, 1.1);
+      }
+      statue(f, -0.26, hv - 0.09, 0.008, 1, wc(P.copper), trim);
     });
     for (const gu of [-0.14, 0.14]) f.box(s, gu, 0.008, hv - 0.03, 0.03, 0.06, 0.03, trim);
   }
@@ -447,6 +465,11 @@ export function buildMetroPavilion(lot: Lot): void {
       f.tree(-hu + 0.12, -hv + 0.12, 0.46, r(1741));
     }
     bench(f, 0, hv - 0.06, true, 0.008);
+    detail(f, () => {
+      // planters either side of the entrance and a bench along the back
+      for (const side of [-1, 1]) gardenBed(f, side * (u1 + 0.075), v1 + 0.02, 0.008, 0.055, 0.1, wc(rgb('#e3b23c')), wc(P.limestone[2]));
+      bench(f, 0, -hv + 0.09, true, 0.008);
+    });
     f.tree(hu - 0.12, -hv + 0.12, 0.46, r(1742));
     lampPost(f, -hu + 0.1, 0.1, 0.008, 0.085, on);
   }
@@ -531,6 +554,10 @@ export function buildBusGarage(lot: Lot): void {
   lampPost(f, -hu + 0.08, hv - 0.06, y0, 0.088, on);
   lampPost(f, cu0 - 0.05, hv - 0.06, y0, 0.088, on);
   detail(f, () => {
+    // workshop stores along the wall, oil drums and roof vents
+    crateStack(f, u0 + 0.04, v1 + 0.035, y0);
+    barrels(f, u0 + 0.125, v1 + 0.032, y0, 3, wc(rgb('#3f6f9a')));
+    for (const du of [-0.18, 0.02, 0.2]) f.cyl(f.b.m, du, ry, v0 + 0.012, 0.012, 0.085, P.steel, 6);
     f.box(s, fcu, y0, fcv, 0.036, 0.048, 0.024, wc(P.red), { top: P.white });
     if (on) f.face(f.b.e, fcu, fcv + 0.012, 0, 1, -0.012, 0.012, y0 + 0.026, y0 + 0.042, rgb('#e8f6ff'), 2.55, 0.002);
   });
