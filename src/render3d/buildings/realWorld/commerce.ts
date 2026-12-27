@@ -991,7 +991,7 @@ function buildWalledBank(lot: Lot): void {
   parapet(f, u0 - 0.008, v0 - 0.008, u1 + 0.008, v1 + 0.008, bY + 0.024, 0.008, 0.016, pale);
   detail(f, () => {
     for (const side of sidesOf(u0, v0, u1, v1)) {
-      const n = Math.max(3, Math.round(side.w / 0.046));
+      const n = Math.max(3, Math.round(side.w / (area >= 4 ? 0.05 : 0.046)));
       for (let i = 0; i <= n; i++) {
         const p = wp(side.cu, side.cv, side.nu, side.nv, -side.w / 2 + (i / n) * side.w, bY, -0.001);
         f.box(s, p[0], bY, p[2], 0.011, 0.025, 0.011, stone);

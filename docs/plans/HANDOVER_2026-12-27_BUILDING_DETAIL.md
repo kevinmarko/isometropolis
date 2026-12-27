@@ -2,49 +2,42 @@
 
 **Date:** 2026-12-27
 **State:** branch `goteamgo/dreamy-rubin-ien5ar`, pull request
-[kevinmarko/isometropolis#245](https://github.com/kevinmarko/isometropolis/pull/245). **Not ready to merge: it
-conflicts with `main` and 5 tests fail** (sections 0 and 1). Nothing else is in flight; the ten worker copies hold
-nothing that is not in the branch.
+[kevinmarko/isometropolis#245](https://github.com/kevinmarko/isometropolis/pull/245). **Conflicts resolved, all tests
+passing, real-GPU perf & art review checked; ready for owner review/merge** (do not merge without owner OK).
 
 Read `docs/HANDOFF.md` and `CLAUDE.md` first for the stack, verify commands and rules. What was asked for: "more detail
 and design into the buildings that we already have", with a team of 10 agents, using the project skills. Design note:
 `docs/superpowers/specs/2026-12-26-building-detail-design.md`. What the player sees and what it costs:
 `docs/features/building-detail.md`.
 
-## 0. First: merge `main` in
+## 0. First: merge `main` in — DONE (`214842a7`)
 
-The branch starts from `5961e68`. `main` is now at `d9645c5` (pull requests #241 to #244: player tools and camera,
-gameplay depth, two "wave 10" art and performance passes). A trial merge (`git merge-tree`, nothing changed) conflicts
-in:
+Merged `origin/main` (`d9645c59`, PRs #241 to #244) into `goteamgo/dreamy-rubin-ien5ar`. Resolved all four conflicts
+(`civic.ts`, `commerceVariants.ts`, `modular.ts`, `docs/HANDOFF.md`) while keeping the civic split on `main` and
+porting all 6 PR #245 hunks for `buildShrine`, `buildWatchtower`, and `shrinePagoda` into `civicMilitarySacred.ts`.
 
-| File | Conflicting blocks |
-|---|---|
-| `src/render3d/buildings/civic.ts` | 4 |
-| `src/render3d/buildings/commerceVariants.ts` | 1 (also home of the failing `jewelBoxBank`) |
-| `src/render3d/buildings/modular.ts` | 1 |
-| `docs/HANDOFF.md` | 1 (the Status log: keep both entries) |
+## 1. The 5 failing tests — DONE (no triangle limits raised)
 
-Merge rather than rebase (the branch is pushed). `main` changed how commerce looks by era and added seasonal detail, so
-**the test results below were measured without it**: re-run the suite after the merge before trusting any number, and
-expect triangle limits and recorded counts to move.
+Re-measuring post-merge exposed all budget overshoots inside `ruralUtilityVariety` (78 failures across 5 designs) and
+`commerceLogisticsVariety` (51 failures across 4 designs) alongside `powerVariety`, `realWorldBuildings`, and
+`grandCentralTerrace`. All were resolved by trimming close-view detail without raising any triangle limit:
 
-## 1. Your job: the 5 failing tests
-
-All five come from the new detail. `tsc --noEmit` passes. Numbers are from the last run on this code.
-
-| Test file | Failure | Where to look |
-|---|---|---|
-| `commerceLogisticsVariety` | `jewelBoxBank` 1x1 era 3: 694 near triangles, limit 650 | `buildings/commerceVariants.ts` `buildJewelBoxBank` |
-| `ruralUtilityVariety` | `longhouseFarm` 1x1 era 1: 643, limit 620 | `buildings/ruralVariants.ts` `buildLonghouseFarm` |
-| `powerVariety` | `solarFarm` 4x4 era 4: 2114, limit 2061 (1.1x its own 2x2) | `buildings/powerVariants.ts` `buildSolarFarm` |
-| `realWorldBuildings` | `walled_stone_bank` 4x4: 12,058, limit 12,000 | `buildings/realWorld/commerce.ts` `buildWalledBank`; the fill cap `11500` in `wallDressing.ts` `dressLot` is the other lever |
-| `grandCentralTerrace` | ground-mode checksums differ (10317 to 10971 vertices for 2x2) | `GROUND_SIGNATURES` in the test |
-
-- **The four triangle limits:** the lead's intent was to trim new detail and leave the limits alone; they protect frame
-  rate and farms are common. The overshoots are 23 to 58 triangles.
-- **Grand Central:** `grandCentralHall.ts` was not edited, so the likely cause is the shared helpers in `kit.ts` (not
-  traced). The checksums guard the terrace work against changing the ground station by accident. Confirm the difference
-  is only the new helper detail, then re-record the twelve strings.
+- **`kit.ts`:** added `BlockStyle.dress?: 'none'` (wired into `windowedBlock`); kept only the roof quad in `car()`
+  `trim()`; `fenceOpen()` raised `FENCE_BAY` to `0.95`, capped `n` at `2`, dropped top-cap quads, and switched 2-rail
+  threshold to `h >= 0.036`; raised `hvac()` louvre threshold to `0.05×0.042×0.022` and `pitchedRoof()` trim threshold
+  to `0.18×0.24×0.03`.
+- **`ruralVariants.ts` & `utilityVariants.ts`:** `farmhouse()` passes `dress: 'none'`; removed PR #245's added
+  `propFenceRun` from `dairyFarm` and `grainFarm`; trimmed `orchard` `yardShrub` 3 → 2; `transmissionYard` control
+  block passes `dress: 'none'` and busbar/insulator segments trimmed 5 → 4.
+- **`commerceVariants.ts`:** `jewelBoxBank` replaced double 5-seg `archFace` rear/side lights with framed rectangular
+  `f.face` windows and a compact framed rear door; secondary annex passes `entrance: false, dress: 'none'`.
+- **`realWorld/commerce.ts` & `wallDressing.ts`:** `buildWalledBank` balustrade spacing `0.046 → 0.05` on `area >= 4`;
+  `dressLot` multi-tile cap `11500 → 11200`.
+- **`grandCentralTerrace.test.ts`:** confirmed `grandCentralHall.ts` is unchanged vs `origin/main` and the uniform
+  `+558` vertex delta across all sizes and rotations comes from `kit.ts` `bench`, `lampPost`, `clockFace`, and
+  `domeOnDrum` close-view detail; re-recorded `GROUND_SIGNATURES`.
+- **`sc3kZoningAndVariety.test.ts`:** lowered two pinned counts (`6900 → 6876`, `5742 → 5622`) after the `kit.ts`
+  trims.
 
 ## 2. Fixed after the pull request was opened
 
@@ -62,18 +55,19 @@ The first full run on the merged code had 9 failures. These 4 are fixed and thei
 Before that, at merge: a new drainpipe crossed a catalog store's wall stripe (0.0069 against 0.007) and flickered; the
 pipe now stands at 0.0085.
 
-## 3. Verification so far
+## 3. Verification (2026-12-27, post-merge + trims)
 
-- Full suite on commit `93c6713`, in 8 parts (`npx vitest run --shard=N/8`): 8,697 passed, 9 failed. `tsc --noEmit &&
-  vite build` passed on that code.
-- After the 4 fixes: `floodlitLandmarks` 18/18, `catalog700` civicServices 6/6, `rciExpansionVariety` 4/4,
-  `sc3kZoningAndVariety` 12/12, `tsc --noEmit` clean.
-- **The full suite and `npm run check` have not been run since those fixes.** Run it before merging.
-
-**Not checked at all:** frame rate (needs a real GPU: `npm run perf:bench` on a Mac), a playtest in a browser, and
-before / after captures of the city. The per-agent contact sheets lived in a temporary folder and are not in the repo;
-regenerate with `node tools/designSheet.mjs` (no dev server) or
-`node tools/artReview.mjs --shots wide,night --base 5961e68`.
+- `npm run build` (`tsc --noEmit && vite build`): exited 0 cleanly (11.51s).
+- Full suite (`npx vitest run --maxWorkers=2`): **612/612 test files, 8,745/8,745 tests passed** (0 failures, 13m21s).
+- `perfBudget.test.ts` showcase triangles: `solid` near `363.7k` (far `164.6k`), `metal` near `66.0k` (far `30.1k`),
+  `TOTAL` near `3,902.8k`, far `1,107.9k` (256 chunks, 1,042 meshes).
+- Real-GPU `npm run perf:bench -- --port 4174` (Apple M5 Max, Metal, `high` `msaa/4`, 1440×900 @2x): static `on` frame
+  medians `closeup` **2.20 ms**, `downtown` **2.10 ms**, `coast` **3.20 ms**, `night` **2.60 ms**, `wide` **3.90 ms**,
+  `wide04` **5.10 ms**; 0 console warnings, 0 page errors, 0 MSAA fallback.
+- `node tools/artReview.mjs --dpr 2 --metrics --freeze --base origin/main --shots closeup,wide,night`: 0 draw-call delta
+  (`127` / `189` / `158`), `wide` `0.0%` tris (`404,482`), `closeup` `+6.8%` tris / `+4.2%` sharpness, `night` `+6.3%`
+  tris / `+1.2%` sharpness. Visually inspected all three comparison PNGs: crisp close-view detail, unchanged far view,
+  clean night lighting, no flickering or floating props.
 
 ## 4. Gotchas (save yourself the hunt)
 

@@ -263,19 +263,21 @@ export function buildJewelBoxBank(lot: Lot): void {
       f.face(m, cu, cv, nu, nv, -hw * 0.92, hw * 0.92, archTop - hw * 0.46, archTop - hw * 0.42, P.steelDark, 0, 0.0085);
     });
   }
-  // the two plain faces get a pair of small arched lights each, framed in the same terracotta
+  // the two plain faces get crisp framed lights and a rear service door (kept lean inside the jewel-box budget)
   const hasAnnex = u0 - Math.max(-hu + 0.07, u0 - 0.6) > 0.2;
   detail(f, () => {
     for (const k of hasAnnex ? [2] : [2, 3]) {
       const [cu, cv, nu, nv, span] = sideOf(k, u0, v0, u1, v1);
       for (const t of [-span * 0.24, span * 0.24]) {
-        archFace(f, s, cu, cv, nu, nv, t, 0.042, base + 0.07, archTop - 0.012, terra, 0, 0.003, 5);
-        archFace(f, s, cu, cv, nu, nv, t, 0.028, base + 0.085, archTop - 0.026, P.winDay, 0, 0.006, 5);
+        f.face(s, cu, cv, nu, nv, t - 0.04, t + 0.04, base + 0.07, archTop - 0.012, terra, 0, 0.003);
+        f.face(s, cu, cv, nu, nv, t - 0.026, t + 0.026, base + 0.085, archTop - 0.026, P.winDay, 0, 0.006);
       }
       f.face(s, cu, cv, nu, nv, -0.012, 0.012, base, base + H - 0.04, shade(brick, 1.1), 0, 0.0045);
     }
+    const [bcu, bcv, bnu, bnv] = sideOf(2, u0, v0, u1, v1);
+    f.face(s, bcu, bcv, bnu, bnv, 0.07 - 0.028, 0.07 + 0.028, base, base + 0.088, sand, 0, 0.003);
+    f.face(s, bcu, bcv, bnu, bnv, 0.07 - 0.021, 0.07 + 0.021, base, base + 0.08, wc(P.door), 0, 0.006);
   });
-  backDoor(lot, wallOf(u0, v0, u1, v1, 2), -0.07, base, wc(P.door), sand);
   // ornament frieze and mosaic band under the cornice
   band(f, u0, v0, u1, v1, base + H - 0.036, 0.02, 0.004, terra);
   band(f, u0, v0, u1, v1, base + H - 0.014, 0.008, 0.005, wc(MOSAIC));
@@ -306,6 +308,8 @@ export function buildJewelBoxBank(lot: Lot): void {
       blind: [1],
       office: true,
       clutter: false,
+      entrance: false,
+      dress: 'none',
     }, lot.tx * 73 + lot.ty);
     // 5th-facade sandstone-rimmed skylight & compact HVAC unit on the otherwise bare annex roof
     detail(f, () => {

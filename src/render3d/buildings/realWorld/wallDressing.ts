@@ -527,7 +527,7 @@ export function dressLot(build: (lot: Lot) => void, style: DressStyle, opts: Dre
   const n = tris.length;
   // small designs may nearly double; the big ones get about a quarter more, under the 1x1 and overall caps
   const share = n < 600 ? Math.min(n * 0.85, 430) : Math.max(380, n * 0.22);
-  const cap = lot.w * lot.h === 1 ? 6800 : 11500;
+  const cap = lot.w * lot.h === 1 ? 6800 : 11200;
   const budget = Math.min(share, 1400, cap - n);
   if (budget < 40) return;
   const boarded = lot.abandoned || lot.damaged || lot.scorched;
