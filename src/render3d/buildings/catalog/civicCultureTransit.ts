@@ -45,9 +45,9 @@ import {
   parapet,
   pitchedRoof,
   portico,
-  windowedBlock,
   type Lot,
 } from '../kit.ts';
+import { bed, doorTrim, kitBlock, roofBits, winTrim } from './civicTrim.ts';
 import { dayGlassTint, WARM_LIT, COOL_LIT } from '../world/shared.ts';
 
 const WARM = rgb('#ffd98a');
@@ -57,6 +57,8 @@ const GLASS_TEAL_C = rgb('#4a838e');
 const DOOR_GREY = rgb('#4b545e');
 const IRON_GREY = rgb('#555e69');
 const SLATE_BLUE = rgb('#667589');
+/** Pale stone for sills, lintels and door surrounds. */
+const FRAME = rgb('#e2dac6');
 /** Deliberate roof colours that the pale-neutral roof grading leaves alone (dark zinc or chromatic). */
 const ROOF_ZINC = rgb('#79858f');
 
@@ -114,6 +116,7 @@ function archRow(c: CCtx, us: readonly number[], vWall: number, y0: number, hw: 
   us.forEach((u, i) => {
     archFace(f, s, u, vWall, 0, 1, 0, hw + 0.012, y0, y0 + h + 0.012, trim, 0, 0.0075);
     archFace(f, s, u, vWall, 0, 1, 0, hw, y0, y0 + h, door, 0, 0.0095);
+    doorTrim(f, u, vWall, 0, 1, hw, y0, y0 + h, 0.0095, { trim: shade(trim, 0.92), jambs: false, leaf: door });
     if (on && i % glowEvery === 0) archFace(f, e, u, vWall, 0, 1, 0, hw * 0.6, y0 + h * 0.3, y0 + h * 0.92, WARM, 2.7, 0.0115);
   });
 }
@@ -122,6 +125,7 @@ function archRow(c: CCtx, us: readonly number[], vWall: number, y0: number, hw: 
 function squareDoor(c: CCtx, u: number, vWall: number, y0: number, hw: number, h: number, col: RGB): void {
   const { f, s, e, on } = c;
   f.face(s, u, vWall, 0, 1, -hw, hw, y0, y0 + h, col, 0, 0.0095);
+  doorTrim(f, u, vWall, 0, 1, hw, y0, y0 + h, 0.0095, { trim: c.wc(FRAME), leaf: col });
   if (on) f.face(e, u, vWall, 0, 1, -hw * 0.7, hw * 0.7, y0 + h * 0.3, y0 + h * 0.92, WARM, 2.7, 0.0115);
 }
 
@@ -174,6 +178,7 @@ function readingWindows(c: CCtx, u0: number, u1: number, vWall: number, y0: numb
       f.face(s, cu, vWall, 0, 1, bw * 0.3, bw * 0.3 + 0.004, y0 - 0.004, y1 + 0.004, pier, 0, 0.0095);
       f.face(s, cu, vWall, 0, 1, -bw * 0.3 - 0.004, bw * 0.3 + 0.004, y1, y1 + 0.006, pier, 0, 0.0095);
     });
+    winTrim(f, cu, vWall, 0, 1, -bw * 0.3, bw * 0.3, y0, y1, 0.0075, pier, { lintel: false, ext: 0.006, bars: 1, transom: true, barCol: shade(pier, 0.85) });
   }
 }
 
@@ -404,7 +409,7 @@ function buildTrainRomanesque(lot: Lot): void {
   const { platV0, platV1, platMidV } = emitStationTrackAndPlatform(c, wc(rgb('#cdc2ab')), ROAD_YELLOW);
   const hw = Math.min(hu - 0.07, 0.86);
   const hV1 = -0.14, hV0 = Math.max(-hv + 0.05, hV1 - 0.46), vMid = (hV0 + hV1) / 2;
-  const topY = windowedBlock(f, -hw, hV0, hw, hV1, 0.008, 2, { wall: brick, trim: sand, roof: slate, bayW: 0.12, lit: activeLit, boarded, parapet: false, clutter: false, entrance: false }, seed);
+  const topY = kitBlock(c, f, -hw, hV0, hw, hV1, 0.008, 2, { wall: brick, trim: sand, roof: slate, bayW: 0.12, lit: activeLit, boarded, parapet: false, clutter: false, entrance: false }, seed);
   pitchedRoof(f, -hw, hV0, hw, hV1, topY, 0.12, slate, { kind: 'gable', overhang: 0.014, trim: sand, gableWall: brick, dormers: 2, lit: activeLit, seed });
   // Round tower with corbelled cap, conical slate roof and clock
   const tu = side * (hw - 0.12), tv = hV1 - 0.015, tr = 0.082, tTop = topY + 0.09;
@@ -456,7 +461,7 @@ function buildTrainGothicRevival(lot: Lot): void {
   // Red brick hotel frontage: wings with steep gables and a central clock tower
   const hw = Math.min(hu - 0.07, 0.86);
   const hV1 = -0.14, hV0 = Math.max(-hv + 0.05, hV1 - 0.4), vMid = (hV0 + hV1) / 2;
-  const topY = windowedBlock(f, -hw, hV0, hw, hV1, 0.008, 3, { wall: brick, trim: stone, roof: slate, bayW: 0.1, lit: activeLit, boarded, parapet: false, clutter: false, entrance: false }, seed);
+  const topY = kitBlock(c, f, -hw, hV0, hw, hV1, 0.008, 3, { wall: brick, trim: stone, roof: slate, bayW: 0.1, lit: activeLit, boarded, parapet: false, clutter: false, entrance: false }, seed);
   pitchedRoof(f, -hw, hV0, hw, hV1, topY, 0.11, slate, { kind: 'gable', overhang: 0.012, trim: stone, gableWall: brick, dormers: 3, lit: activeLit, seed });
   // End pavilions with front-facing gables
   for (const k of [-1, 1]) {
@@ -467,7 +472,7 @@ function buildTrainGothicRevival(lot: Lot): void {
   }
   // Central clock tower: shaft, belfry stage, spire
   const tw = 0.15;
-  const tb = windowedBlock(f, -tw / 2, vMid - 0.09, tw / 2, hV1 + 0.04, 0.008, 5, { wall: brick, trim: stone, roof: slate, bayW: 0.075, lit: activeLit, boarded, parapet: false, clutter: false, entrance: false, cornice: false, bands: false }, seed + 3);
+  const tb = kitBlock(c, f, -tw / 2, vMid - 0.09, tw / 2, hV1 + 0.04, 0.008, 5, { wall: brick, trim: stone, roof: slate, bayW: 0.075, lit: activeLit, boarded, parapet: false, clutter: false, entrance: false, cornice: false, bands: false }, seed + 3);
   f.hip(s, 0, tb + 0.002, (vMid - 0.09 + hV1 + 0.04) / 2, tw + 0.02, hV1 + 0.04 - (vMid - 0.09) + 0.02, 0.2, slate);
   detail(f, () => {
     for (const k of [-1, 1]) f.box(s, k * (tw / 2 - 0.004), tb - 0.01, hV1 + 0.04 - 0.004, 0.012, 0.05, 0.012, stone);
@@ -493,7 +498,7 @@ function buildTrainItalianate(lot: Lot): void {
   const { platV0, platV1, platMidV } = emitStationTrackAndPlatform(c, wc(rgb('#d3c8b0')), ROAD_YELLOW);
   const hw = Math.min(hu - 0.1, 0.42);
   const hV1 = -0.14, hV0 = Math.max(-hv + 0.06, hV1 - 0.3), vMid = (hV0 + hV1) / 2;
-  const topY = windowedBlock(f, -hw, hV0, hw, hV1, 0.008, 2, { wall: stucco, trim: cream, roof: tile, bayW: 0.1, lit: activeLit, boarded, parapet: false, clutter: false, entrance: false, cornice: false }, seed);
+  const topY = kitBlock(c, f, -hw, hV0, hw, hV1, 0.008, 2, { wall: stucco, trim: cream, roof: tile, bayW: 0.1, lit: activeLit, boarded, parapet: false, clutter: false, entrance: false, cornice: false }, seed);
   pitchedRoof(f, -hw, hV0, hw, hV1, topY, 0.075, tile, { kind: 'hip', overhang: 0.034, trim: cream });
   // Eave brackets under the wide overhang
   detail(f, () => {
@@ -531,7 +536,7 @@ function buildTrainTudor(lot: Lot): void {
   const { platV0, platV1, platMidV } = emitStationTrackAndPlatform(c, wc(rgb('#d0c5ac')), ROAD_YELLOW);
   const hw = Math.min(hu - 0.1, 0.4);
   const hV1 = -0.14, hV0 = Math.max(-hv + 0.06, hV1 - 0.26);
-  const topY = windowedBlock(f, -hw, hV0, hw, hV1, 0.008, 1, { wall: plaster, trim: beam, roof: tile, bayW: 0.1, lit: activeLit, boarded, parapet: false, clutter: false, entrance: false, cornice: false, bands: false }, seed);
+  const topY = kitBlock(c, f, -hw, hV0, hw, hV1, 0.008, 1, { wall: plaster, trim: beam, roof: tile, bayW: 0.1, lit: activeLit, boarded, parapet: false, clutter: false, entrance: false, cornice: false, bands: false }, seed);
   // Half-timbering: studs and rails proud of the plaster wall
   detail(f, () => {
     for (let i = 0; i <= 8; i++) f.face(s, -hw + (2 * hw * i) / 8, hV1, 0, 1, -0.004, 0.004, 0.012, topY, beam, 0, 0.0095);
@@ -574,7 +579,7 @@ function buildTrainNeoMudejar(lot: Lot): void {
   const { platV0, platV1, platMidV } = emitStationTrackAndPlatform(c, wc(rgb('#d6c9a9')), ROAD_YELLOW);
   const hw = Math.min(hu - 0.07, 0.86);
   const hV1 = -0.14, hV0 = Math.max(-hv + 0.05, hV1 - 0.4), vMid = (hV0 + hV1) / 2;
-  const topY = windowedBlock(f, -hw, hV0, hw, hV1, 0.008, 2, { wall: brick, trim: cream, roof: roofTile, bayW: 0.12, lit: activeLit, boarded, parapet: false, clutter: false, entrance: false, bands: false }, seed);
+  const topY = kitBlock(c, f, -hw, hV0, hw, hV1, 0.008, 2, { wall: brick, trim: cream, roof: roofTile, bayW: 0.12, lit: activeLit, boarded, parapet: false, clutter: false, entrance: false, bands: false }, seed);
   // Glazed-tile frieze: alternating green and blue lozenges under the cornice
   ringBand(f, -hw, hV0, hw, hV1, topY - 0.062, 0.02, 0.006, cream);
   detail(f, () => {
@@ -613,7 +618,7 @@ function buildTrainJapanese(lot: Lot): void {
   const { platV0, platV1, platMidV } = emitStationTrackAndPlatform(c, wc(rgb('#cfc7b3')), ROAD_YELLOW);
   const hw = Math.min(hu - 0.1, 0.5);
   const hV1 = -0.14, hV0 = Math.max(-hv + 0.06, hV1 - 0.3);
-  const topY = windowedBlock(f, -hw, hV0, hw, hV1, 0.008, 1, { wall: plaster, trim: timber, roof: kawara, bayW: 0.1, lit: activeLit, boarded, parapet: false, clutter: false, entrance: false, cornice: false, bands: false, win: rgb('#5b6c7a') }, seed);
+  const topY = kitBlock(c, f, -hw, hV0, hw, hV1, 0.008, 1, { wall: plaster, trim: timber, roof: kawara, bayW: 0.1, lit: activeLit, boarded, parapet: false, clutter: false, entrance: false, cornice: false, bands: false, win: rgb('#5b6c7a') }, seed);
   // Dark timber lattice on the street wall
   detail(f, () => {
     for (let i = 0; i <= 12; i++) {
@@ -657,7 +662,7 @@ function buildTrainStalinist(lot: Lot): void {
   const { platV0, platV1, platMidV } = emitStationTrackAndPlatform(c, slabCol, ROAD_YELLOW);
   const hw = Math.min(hu - 0.07, 0.86);
   const hV1 = -0.14, hV0 = Math.max(-hv + 0.05, hV1 - 0.42), vMid = (hV0 + hV1) / 2;
-  const topY = windowedBlock(f, -hw, hV0, hw, hV1, 0.008, 2, { wall: cream, trim: white, roof: green, bayW: 0.12, piers: true, lit: activeLit, boarded, parapet: false, clutter: false, entrance: false }, seed);
+  const topY = kitBlock(c, f, -hw, hV0, hw, hV1, 0.008, 2, { wall: cream, trim: white, roof: green, bayW: 0.12, piers: true, lit: activeLit, boarded, parapet: false, clutter: false, entrance: false }, seed);
   pitchedRoof(f, -hw, hV0, hw, hV1, topY, 0.06, green, { kind: 'hip', overhang: 0.012, trim: white });
   // Stepped tower: two square tiers, an octagonal drum, a green spire and a gold star
   const t1 = topY + 0.14;
@@ -901,7 +906,7 @@ function buildLibCarnegie(lot: Lot): void {
   const L = layout(c, 0.8);
   const y = lotGround(c, L, P.paving, P.limestone[1]);
   const brick = wc(rgb('#d2b184')), stone = wc(rgb('#f1e8d2')), roof = wc(rgb('#4f8a6a'));
-  const top = windowedBlock(f, -L.bw, L.vB, L.bw, L.vF, y, 2, { wall: brick, trim: stone, roof, bayW: 0.12, lit: activeLit, boarded, parapet: false, clutter: false, entrance: false }, seed);
+  const top = kitBlock(c, f, -L.bw, L.vB, L.bw, L.vF, y, 2, { wall: brick, trim: stone, roof, bayW: 0.12, lit: activeLit, boarded, parapet: false, clutter: false, entrance: false }, seed);
   pitchedRoof(f, -L.bw, L.vB, L.bw, L.vF, top, 0.1, roof, { kind: 'gable', ridgeU: false, overhang: 0.012, trim: stone, gableWall: stone });
   const pt = portico(f, -0.2, 0.2, L.vF + 0.1, 0.1, y, 0.14, 4, stone, true, stone);
   grandStaircase(c, -0.2, 0.2, L.vF + 0.132, 0.045, y, stone);
@@ -958,6 +963,19 @@ function buildLibGothic(lot: Lot): void {
   if (!c.boarded) bikeRack(c, side * 0.12, Math.min(c.hv - 0.05, L.vF + 0.09), y);
   forecourt(c, L, y, 0.4);
   lotTrees(c, L, 2);
+  // lancet windows and stepped buttresses along the sides and back
+  detail(f, () => {
+    for (const s2 of [-1, 1]) for (let i = 0; i < 3; i++) {
+      const sv = L.vB + 0.07 + ((L.vF - L.vB - 0.2) * i) / 2;
+      archFace(f, s, s2 * L.bw, sv, s2, 0, 0, 0.025, y + 0.06, y + 0.19, trim, 0, 0.004);
+      archFace(f, g, s2 * L.bw, sv, s2, 0, 0, 0.018, y + 0.066, y + 0.18, gl, 0, 0.0065);
+    }
+    for (let i = 0; i < 5; i++) {
+      const bu = -L.bw + 0.04 + ((2 * L.bw - 0.08) * i) / 4;
+      f.box(s, bu, y, L.vB - 0.012, 0.022, H * 0.62, 0.024, trim, { noBottom: true });
+      f.box(s, bu, y + H * 0.62, L.vB - 0.006, 0.02, H * 0.22, 0.012, shade(trim, 0.92), { noBottom: true });
+    }
+  });
 }
 
 // Reference: domed circular reading rooms (British Museum, Library of Congress Main Reading Room): a square block carrying a drum and dome.
@@ -967,7 +985,7 @@ function buildLibDomed(lot: Lot): void {
   const L = layout(c, 0.8);
   const y = lotGround(c, L, P.paving, P.limestone[1]);
   const wall = wc(rgb('#e4dbc2')), trim = wc(rgb('#f6f0e0')), copper = wc(P.copper), roof = wc(ROOF_ZINC);
-  const top = windowedBlock(f, -L.bw, L.vB, L.bw, L.vF, y, 2, { wall, trim, roof, bayW: 0.12, piers: true, lit: activeLit, boarded, parapet: true, clutter: false, entrance: false }, seed);
+  const top = kitBlock(c, f, -L.bw, L.vB, L.bw, L.vF, y, 2, { wall, trim, roof, bayW: 0.12, piers: true, lit: activeLit, boarded, parapet: true, clutter: false, entrance: false }, seed);
   const r = Math.min(0.17, L.bw * 0.4);
   // Tall round reading-room drum under a low copper dome and a small lantern
   const dy = top + 0.004;
@@ -1060,6 +1078,16 @@ function buildLibBrutalist(lot: Lot): void {
   forecourt(c, L, y, 0.36);
   if (on) f.rbox(c.e, -0.1, L.vF - 0.098, 0.1, L.vF - 0.092, y + gh - 0.014, 0.006, WARM, { e: 2.7 });
   lotTrees(c, L, 5);
+  // deep side slits with concrete ledges, roof vents and planted beds by the stair
+  detail(f, () => {
+    for (const s2 of [-1, 1]) for (let i = 0; i < 4; i++) {
+      const sv = L.vB + 0.06 + ((L.vF - L.vB - 0.12) * i) / 3;
+      f.face(s, s2 * L.bw, sv, s2, 0, -0.012, 0.012, upY + 0.06, upY + 0.19, slot, 0, 0.004);
+      winTrim(f, s2 * L.bw, sv, s2, 0, -0.012, 0.012, upY + 0.06, upY + 0.19, 0.004, lightC, { bars: 0, ext: 0.008 });
+    }
+    roofBits(f, -L.bw + 0.03, L.vB + 0.03, L.bw - 0.03, L.vM, upY + 0.2605, lightC);
+    for (const k of [-1, 1]) bed(f, k < 0 ? -L.bw + 0.03 : 0.16, L.vF - 0.02, k < 0 ? -0.16 : L.bw - 0.13, L.vF + 0.012, y, lightC, wc(rgb('#5f9a4a')));
+  });
 }
 
 // Reference: glass-cube public libraries (Seattle Central Library, Sendai Mediatheque): a glazed box on a stone podium with a floating roof plate.
@@ -1184,7 +1212,7 @@ function buildCourtGreekRevival(lot: Lot): void {
   const L = layout(c, 0.8);
   const y = lotGround(c, L, P.paving, P.limestone[1]);
   const white = wc(rgb('#f2eee2')), roof = wc(rgb('#47658a'));
-  const top = windowedBlock(f, -L.bw, L.vB, L.bw, L.vF, y, 2, { wall: white, trim: wc(rgb('#e0d9c6')), roof, bayW: 0.12, lit: activeLit, boarded, parapet: false, clutter: false, entrance: false }, seed);
+  const top = kitBlock(c, f, -L.bw, L.vB, L.bw, L.vF, y, 2, { wall: white, trim: wc(rgb('#e0d9c6')), roof, bayW: 0.12, lit: activeLit, boarded, parapet: false, clutter: false, entrance: false }, seed);
   pitchedRoof(f, -L.bw, L.vB, L.bw, L.vF, top, 0.06, roof, { kind: 'hip', overhang: 0.012, trim: white });
   portico(f, -0.26, 0.26, L.vF + 0.1, 0.1, y, 0.17, 6, white, true, roof);
   grandStaircase(c, -0.26, 0.26, L.vF + 0.132, 0.045, y, white);
@@ -1209,7 +1237,7 @@ function buildCourtRomanesque(lot: Lot): void {
   const L = layout(c, 0.8);
   const y = lotGround(c, L, rgb('#c2b9a6'), rgb('#9a917e'));
   const stone = wc(rgb('#a2735a')), trim = wc(rgb('#d9bf98')), slate = wc(rgb('#3f6a5a'));
-  const top = windowedBlock(f, -L.bw, L.vB, L.bw, L.vF, y, 2, { wall: stone, trim, roof: slate, bayW: 0.12, lit: activeLit, boarded, parapet: false, clutter: false, entrance: false }, seed);
+  const top = kitBlock(c, f, -L.bw, L.vB, L.bw, L.vF, y, 2, { wall: stone, trim, roof: slate, bayW: 0.12, lit: activeLit, boarded, parapet: false, clutter: false, entrance: false }, seed);
   pitchedRoof(f, -L.bw, L.vB, L.bw, L.vF, top, 0.09, slate, { kind: 'hip', overhang: 0.012, trim, dormers: 2, lit: activeLit, seed });
   archRow(c, [-0.3, -0.1, 0.1].map((u) => u * -side).filter((u) => Math.abs(u) < L.bw - 0.06), L.vF, y + 0.012, 0.034, 0.085, trim, wc(DOOR_GREY));
   grandStaircase(c, -side * 0.1 - 0.12, -side * 0.1 + 0.12, L.vF, 0.055, y, trim);
@@ -1235,10 +1263,10 @@ function buildCourtSecondEmpire(lot: Lot): void {
   const L = layout(c, 0.8);
   const y = lotGround(c, L, P.paving, P.limestone[1]);
   const brick = wc(rgb('#b88e72')), trim = wc(rgb('#efe6d0')), slate = wc(rgb('#3f5470'));
-  const top = windowedBlock(f, -L.bw, L.vB, L.bw, L.vF, y, 3, { wall: brick, trim, roof: slate, bayW: 0.11, lit: activeLit, boarded, parapet: false, clutter: false, entrance: false }, seed);
+  const top = kitBlock(c, f, -L.bw, L.vB, L.bw, L.vF, y, 3, { wall: brick, trim, roof: slate, bayW: 0.11, lit: activeLit, boarded, parapet: false, clutter: false, entrance: false }, seed);
   const mt = mansard(f, -L.bw, L.vB, L.bw, L.vF, top, 0.1, slate, activeLit, seed);
   const pw = 0.17;
-  const pt = windowedBlock(f, -pw, L.vM - 0.12, pw, L.vF + 0.04, y, 4, { wall: brick, trim, roof: slate, bayW: 0.1, lit: activeLit, boarded, parapet: false, clutter: false, entrance: false, cornice: false }, seed + 4);
+  const pt = kitBlock(c, f, -pw, L.vM - 0.12, pw, L.vF + 0.04, y, 4, { wall: brick, trim, roof: slate, bayW: 0.1, lit: activeLit, boarded, parapet: false, clutter: false, entrance: false, cornice: false }, seed + 4);
   const mt2 = mansard(f, -pw, L.vM - 0.12, pw, L.vF + 0.04, pt, 0.1, slate, activeLit, seed + 4);
   f.hip(s, 0, mt2, (L.vM - 0.12 + L.vF + 0.04) / 2, 0.14, 0.14, 0.1, slate);
   f.cyl(m, 0, mt2 + 0.1, (L.vM - 0.12 + L.vF + 0.04) / 2, 0.004, 0.05, P.gold, 4, 0.001);
@@ -1267,7 +1295,7 @@ function buildCourtBeauxArts(lot: Lot): void {
   const L = layout(c, 0.85);
   const y = lotGround(c, L, rgb('#d5cfc0'), P.limestone[1]);
   const stone = wc(rgb('#ece3cc')), trim = wc(rgb('#faf5e6')), dome = wc(rgb('#6aa592')), roof = wc(ROOF_ZINC);
-  const top = windowedBlock(f, -L.bw, L.vB, L.bw, L.vF, y, 3, { wall: stone, trim, roof, bayW: 0.12, piers: true, lit: activeLit, boarded, parapet: true, clutter: false, entrance: false }, seed);
+  const top = kitBlock(c, f, -L.bw, L.vB, L.bw, L.vF, y, 3, { wall: stone, trim, roof, bayW: 0.12, piers: true, lit: activeLit, boarded, parapet: true, clutter: false, entrance: false }, seed);
   const r = Math.min(0.2, L.bw * 0.45);
   domeOnDrum(f, 0, L.vM, top + 0.004, r, 0.09, stone, dome, true, activeLit);
   portico(f, -0.28, 0.28, L.vF + 0.1, 0.1, y, 0.2, 6, trim, true, roof);
@@ -1382,7 +1410,7 @@ function buildCourtSpanishColonial(lot: Lot): void {
   const L = layout(c, 0.8);
   const y = lotGround(c, L, rgb('#d9cdb2'), rgb('#b7a98a'));
   const stucco = wc(rgb('#f3ebd8')), tile = wc(rgb('#c0623f')), trim = wc(rgb('#e3d4b0'));
-  const top = windowedBlock(f, -L.bw, L.vB, L.bw, L.vF, y, 2, { wall: stucco, trim, roof: tile, bayW: 0.12, lit: activeLit, boarded, parapet: false, clutter: false, entrance: false, cornice: false }, seed);
+  const top = kitBlock(c, f, -L.bw, L.vB, L.bw, L.vF, y, 2, { wall: stucco, trim, roof: tile, bayW: 0.12, lit: activeLit, boarded, parapet: false, clutter: false, entrance: false, cornice: false }, seed);
   pitchedRoof(f, -L.bw, L.vB, L.bw, L.vF, top, 0.07, tile, { kind: 'gable', overhang: 0.02, trim, gableWall: stucco });
   const lu = [-0.28, -0.1, 0.1, 0.28].map((u) => u * side).filter((u) => Math.abs(u) < L.bw - 0.05);
   archRow(c, lu, L.vF, y + 0.012, 0.036, 0.09, trim, wc(DOOR_GREY));
@@ -1427,7 +1455,7 @@ function buildPostFederal(lot: Lot): void {
   const L = layout(c, 0.7);
   const y = lotGround(c, L, P.paving, P.limestone[1]);
   const lime = wc(rgb('#e3d9c1')), trim = wc(rgb('#f4eedc')), roof = wc(ROOF_ZINC);
-  const top = windowedBlock(f, -L.bw, L.vB, L.bw, L.vF, y, 2, { wall: lime, trim, roof, bayW: 0.12, piers: true, lit: activeLit, boarded, parapet: true, clutter: false, entrance: false }, seed);
+  const top = kitBlock(c, f, -L.bw, L.vB, L.bw, L.vF, y, 2, { wall: lime, trim, roof, bayW: 0.12, piers: true, lit: activeLit, boarded, parapet: true, clutter: false, entrance: false }, seed);
   for (const k of [-1, 1]) for (const j of [0.1, 0.2]) f.cyl(s, k * j, y, L.vF + 0.03, 0.012, 0.18, trim, 8);
   f.rbox(s, -0.26, L.vF + 0.012, 0.26, L.vF + 0.05, y + 0.18, 0.02, trim, { top: lime });
   stonePediment(c, -0.24, 0.24, L.vF + 0.012, 0.036, y + 0.2, 0.044, trim, roof);
@@ -1455,7 +1483,7 @@ function buildPostVictorian(lot: Lot): void {
   const L = layout(c, 0.7);
   const y = lotGround(c, L, P.paving, P.limestone[2]);
   const brick = wc(rgb('#a8483a')), stone = wc(rgb('#e5d6b4')), slate = wc(rgb('#3f5a7a'));
-  const top = windowedBlock(f, -L.bw, L.vB, L.bw, L.vF, y, 2, { wall: brick, trim: stone, roof: slate, bayW: 0.11, lit: activeLit, boarded, parapet: false, clutter: false, entrance: false }, seed);
+  const top = kitBlock(c, f, -L.bw, L.vB, L.bw, L.vF, y, 2, { wall: brick, trim: stone, roof: slate, bayW: 0.11, lit: activeLit, boarded, parapet: false, clutter: false, entrance: false }, seed);
   pitchedRoof(f, -L.bw, L.vB, L.bw, L.vF, top, 0.1, slate, { kind: 'gable', overhang: 0.014, trim: stone, gableWall: brick, dormers: 2, lit: activeLit, seed });
   const tu = side * (L.bw - 0.1), tv = L.vF - 0.1, tTop = top + 0.2;
   f.rbox(s, tu - 0.08, tv - 0.08, tu + 0.08, tv + 0.08, y, tTop - y, brick, { top: stone });
@@ -1483,7 +1511,7 @@ function buildPostBeauxArts(lot: Lot): void {
   const L = layout(c, 0.75);
   const y = lotGround(c, L, rgb('#d7d1c3'), P.limestone[1]);
   const lime = wc(rgb('#e6dec8')), trim = wc(rgb('#f8f3e4')), slate = wc(rgb('#455a70'));
-  const top = windowedBlock(f, -L.bw, L.vB, L.bw, L.vF, y, 2, { wall: lime, trim, roof: slate, bayW: 0.12, lit: activeLit, boarded, parapet: false, clutter: false, entrance: false }, seed);
+  const top = kitBlock(c, f, -L.bw, L.vB, L.bw, L.vF, y, 2, { wall: lime, trim, roof: slate, bayW: 0.12, lit: activeLit, boarded, parapet: false, clutter: false, entrance: false }, seed);
   const mt = mansard(f, -L.bw, L.vB, L.bw, L.vF, top, 0.08, slate, activeLit, seed);
   const n = Math.max(6, Math.round(L.bw * 12));
   for (let i = 0; i < n; i++) f.cyl(s, -L.bw + 0.07 + ((2 * L.bw - 0.14) * i) / (n - 1), y, L.vF + 0.034, 0.011, 0.19, trim, 8);
@@ -1508,7 +1536,7 @@ function buildPostArtDeco(lot: Lot): void {
   const L = layout(c, 0.7);
   const y = lotGround(c, L, rgb('#d3ccbb'), P.limestone[2]);
   const cream = wc(rgb('#eadfc4')), bronze = wc(rgb('#9a7a4a')), top2 = wc(ROOF_ZINC);
-  const top = windowedBlock(f, -L.bw, L.vB, L.bw, L.vF, y, 2, { wall: cream, trim: bronze, roof: top2, bayW: 0.12, piers: true, lit: activeLit, boarded, parapet: false, clutter: false, entrance: false, bands: false, office: true }, seed);
+  const top = kitBlock(c, f, -L.bw, L.vB, L.bw, L.vF, y, 2, { wall: cream, trim: bronze, roof: top2, bayW: 0.12, piers: true, lit: activeLit, boarded, parapet: false, clutter: false, entrance: false, bands: false, office: true }, seed);
   recessedRoofMembrane(c, -L.bw, L.vB, L.bw, L.vF, top, 0.02, 0.016, cream, wc(ROOF_ZINC));
   f.rbox(s, -L.bw * 0.45, L.vM - 0.12, L.bw * 0.45, L.vM + 0.12, top + 0.0, 0.06, cream, { top: bronze });
   const mur = [rgb('#3f7fb0'), rgb('#c2503a'), rgb('#e0b040'), rgb('#4f9a62')];
@@ -1599,7 +1627,7 @@ function buildPostRuralTimber(lot: Lot): void {
   const L = { ...layout(c, 0.5), bw: hw };
   const y = lotGround(c, L, rgb('#c9b898'), rgb('#a89878'), rgb('#78a455'));
   const board = wc(rgb('#e8e0cc')), green = wc(rgb('#4f7a52')), roof = wc(rgb('#8c6a52')), wood = wc(rgb('#8a6244'));
-  const top = windowedBlock(f, -hw, L.vB, hw, L.vF, y, 1, { wall: board, trim: wood, roof, bayW: 0.1, lit: c.activeLit, boarded, parapet: false, clutter: false, entrance: false, cornice: false, bands: false }, seed);
+  const top = kitBlock(c, f, -hw, L.vB, hw, L.vF, y, 1, { wall: board, trim: wood, roof, bayW: 0.1, lit: c.activeLit, boarded, parapet: false, clutter: false, entrance: false, cornice: false, bands: false }, seed);
   pitchedRoof(f, -hw, L.vB, hw, L.vF, top, 0.1, roof, { kind: 'gable', ridgeU: false, overhang: 0.02, trim: wood, gableWall: board, chimney: { u: -side * hw * 0.5, col: rgb('#a05a44'), h: 0.14 } });
   detail(f, () => {
     for (let i = 1; i < 6; i++) f.face(s, 0, L.vF, 0, 1, -hw, hw, y + 0.016 * i, y + 0.016 * i + 0.003, shade(board, 0.82), 0, 0.0085);

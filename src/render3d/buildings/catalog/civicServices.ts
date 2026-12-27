@@ -44,9 +44,9 @@ import {
   pad,
   parapet,
   pitchedRoof,
-  windowedBlock,
   type Lot,
 } from '../kit.ts';
+import { bed, crateStack, doorTrim, drums, kitBlock, roofBits, winTrim } from './civicTrim.ts';
 import { dayGlassTint, WARM_LIT, COOL_LIT } from '../world/shared.ts';
 
 // ============================================================================
@@ -60,6 +60,8 @@ const DOOR = rgb('#5a4636');
 const IRON = rgb('#4f5862');
 const CHALK_W = rgb('#ece8da');
 const AMBU_RED = rgb('#d23834');
+/** Pale stone for sills, lintels and door surrounds. */
+const FRAME = rgb('#e2dac6');
 
 /** Full-lot paved ground; returns the deck top Y that buildings stand on. */
 function site(c: CCtx, col: RGB, curb: RGB): number {
@@ -71,6 +73,7 @@ function site(c: CCtx, col: RGB, curb: RGB): number {
 function glassPane(c: CCtx, cu: number, cv: number, nu: number, nv: number, t0: number, t1: number, y0: number, y1: number, base: RGB, tint: RGB, e: number, off = 0.004): void {
   const gl = dayGlassTint(base, tint, c.on, 0.14);
   c.f.face(c.g, cu, cv, nu, nv, t0, t1, y0, y1, gl, c.on ? e : 0, off);
+  winTrim(c.f, cu, cv, nu, nv, t0, t1, y0, y1, off, c.wc(FRAME), { ext: 0.005 });
 }
 
 /** `n` separate glass panes along a +v wall between u0 and u1. */
@@ -86,12 +89,15 @@ function paneRow(c: CCtx, u0: number, u1: number, vWall: number, y0: number, y1:
 /** Plain recessed-looking door panel on a +v wall. */
 function frontDoor(c: CCtx, u: number, vWall: number, y0: number, w: number, h: number, col: RGB): void {
   c.f.face(c.s, u, vWall, 0, 1, -w / 2, w / 2, y0, y0 + h, c.wc(col), 0, 0.005);
+  doorTrim(c.f, u, vWall, 0, 1, w / 2, y0, y0 + h, 0.005, { trim: c.wc(FRAME), leaf: c.wc(col) });
 }
 
 /** Round-headed door on a +v wall. */
 function archDoor(c: CCtx, u: number, vWall: number, y0: number, hw: number, y1: number, col: RGB, glow = false): void {
   if (glow && c.on) archFace(c.f, c.e, u, vWall, 0, 1, 0, hw, y0, y1, GLOW, 2.7, 0.005);
   else archFace(c.f, c.s, u, vWall, 0, 1, 0, hw, y0, y1, c.wc(col), 0, 0.005);
+  detail(c.f, () => archFace(c.f, c.s, u, vWall, 0, 1, 0, hw + 0.01, y0, y1 + 0.01, c.wc(FRAME), 0, 0.0025));
+  doorTrim(c.f, u, vWall, 0, 1, hw, y0, y1, 0.005, { trim: c.wc(FRAME), jambs: false });
 }
 
 /** Steady lantern (glows when powered, dull glass otherwise). */
@@ -172,6 +178,7 @@ function roofCap(c: CCtx, u0: number, v0: number, u1: number, v1: number, roofY:
   const iu0 = u0 + parTh + 0.003, iu1 = u1 - parTh - 0.003, iv0 = v0 + parTh + 0.003, iv1 = v1 - parTh - 0.003;
   if (iu1 > iu0 + 0.02 && iv1 > iv0 + 0.02) {
     c.f.flat(c.s, iu0, iv0, iu1, iv1, roofY + 0.0032, c.wc(rgb(memHex)));
+    roofBits(c.f, iu0, iv0, iu1, iv1, roofY + 0.0032, c.wc(rgb('#b9bcbd')));
   }
 }
 
@@ -194,7 +201,7 @@ function buildSchoolTimberHouse(lot: Lot): void {
   const vB = -hv + 0.1;
   const vF = vB + bd;
   const wall = wc(rgb('#ece7d6')), trim = wc(rgb('#fbf8ee')), shingle = wc(rgb('#8d5e45'));
-  const topY = windowedBlock(f, -bw / 2, vB, bw / 2, vF, py, 1, {
+  const topY = kitBlock(c, f, -bw / 2, vB, bw / 2, vF, py, 1, {
     wall, trim, roof: shingle, bayW: 0.11, winH: FLOOR_H * 0.78, wFrac: 0.5, lit: activeLit, boarded,
     parapet: false, clutter: false, bands: false, cornice: false, entrance: false,
   }, seed);
@@ -257,7 +264,7 @@ function buildSchoolBoardSchool(lot: Lot): void {
   const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN;
   const vF = v0 + (hv - MARGIN) * 2 * 0.5;
   const brick = wc(rgb('#a8483a')), stone = wc(rgb('#e6d9bb')), slate = wc(rgb('#5a6674'));
-  const topY = windowedBlock(f, u0, v0, u1, vF, py, 2, {
+  const topY = kitBlock(c, f, u0, v0, u1, vF, py, 2, {
     wall: brick, trim: stone, roof: slate, bayW: 0.1, winH: FLOOR_H * 0.78, wFrac: 0.56, lit: activeLit, boarded,
     parapet: false, clutter: false, bands: false, entrance: false,
   }, seed);
@@ -267,7 +274,7 @@ function buildSchoolBoardSchool(lot: Lot): void {
   const pw = Math.min(0.17, (u1 - u0) * 0.2);
   const pavs: Array<[number, string]> = [[u0 + pw / 2 + 0.01, 'boys'], [u1 - pw / 2 - 0.01, 'girls']];
   for (const [pu, who] of pavs) {
-    const top = windowedBlock(f, pu - pw / 2, vF + 0.002, pu + pw / 2, vF + 0.066, py, 2, {
+    const top = kitBlock(c, f, pu - pw / 2, vF + 0.002, pu + pw / 2, vF + 0.066, py, 2, {
       wall: brick, trim: stone, roof: slate, lit: activeLit, boarded, parapet: false, clutter: false, bands: false,
       blind: [1, 3, 2], entrance: false,
     }, seed + (who === 'boys' ? 3 : 9));
@@ -309,7 +316,7 @@ function buildSchoolBeauxArtsHigh(lot: Lot): void {
   const pw = Math.min(0.2, (u1 - u0) * 0.22);
   const gap = 0.012;
   const blk = (a: number, b: number, depthExtra: number, blind: number[], sd: number): number =>
-    windowedBlock(f, a, v0, b, vF + depthExtra, py, 3, {
+    kitBlock(c, f, a, v0, b, vF + depthExtra, py, 3, {
       wall: stone, trim, roof: grey, bayW: 0.1, winH: FLOOR_H * 0.72, wFrac: 0.58, lit: activeLit, boarded,
       parapet: false, clutter: false, bands: false, entrance: false, blind,
     }, seed + sd);
@@ -351,7 +358,7 @@ function buildSchoolStreamline(lot: Lot): void {
   const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN;
   const vF = v0 + (hv - MARGIN) * 2 * 0.46;
   const white = wc(rgb('#f1eee6')), teal = wc(rgb('#3f8190')), roofC = wc(rgb('#b8b2a4'));
-  const topY = windowedBlock(f, u0, v0, u1, vF, py, 2, {
+  const topY = kitBlock(c, f, u0, v0, u1, vF, py, 2, {
     wall: white, trim: wc(rgb('#d6dcdc')), roof: roofC, bayW: 0.15, winH: FLOOR_H * 0.55, wFrac: 0.84, lit: activeLit, boarded,
     parapet: false, clutter: false, bands: false, cornice: false, entrance: false, office: true,
   }, seed);
@@ -457,7 +464,7 @@ function buildSchoolBrutalist(lot: Lot): void {
     f.rbox(s, pu - 0.018, vF - 0.045, pu + 0.018, vF - 0.01, py, 0.1, conc);
   }
   // cantilevered classroom slab, two storeys of ribbon window behind deep hoods
-  const topY = windowedBlock(f, u0 - 0.0, v0, u1, vF + 0.03, uc, 2, {
+  const topY = kitBlock(c, f, u0 - 0.0, v0, u1, vF + 0.03, uc, 2, {
     wall: conc, trim: hood, roof: concLt, bayW: 0.2, winH: FLOOR_H * 0.4, wFrac: 0.92, lit: activeLit, boarded,
     parapet: false, clutter: false, bands: false, cornice: false, entrance: false, office: true,
   }, seed);
@@ -487,6 +494,13 @@ function buildSchoolBrutalist(lot: Lot): void {
     bench(f, -0.1, vF + 0.075, true, py);
     lampPost(f, u1 - 0.05, vF + 0.1, py, 0.09, on);
   }
+  // slit windows on the sports hall, planting and a climbing frame in the yard
+  detail(f, () => {
+    for (let i = 0; i < 4; i++) glassPane(c, sh0, vF + 0.16 + i * ((hv - 0.15 - vF - 0.2) / 3), -1, 0, -0.011, 0.011, py + 0.045, py + 0.12, GLASS_DEEP, COOL_LIT, 0.17, 0.004);
+    bed(f, u1 - 0.22, hv - 0.052, u1 - 0.02, hv - 0.025, py, concLt, wc(rgb('#5f9a4a')));
+    bed(f, -0.14, hv - 0.052, 0.12, hv - 0.025, py, concLt, wc(rgb('#5f9a4a')));
+    drums(f, sh1 + 0.035, py, vF + 0.14, 2, wc(rgb('#3f6a8c')), false);
+  });
 }
 
 /** Glass campus school: three glazed teaching pavilions with sedum roofs round a skylit atrium street and a solar canopy. */
@@ -552,16 +566,16 @@ function buildSchoolMontessori(lot: Lot): void {
   const wing = Math.min(0.2, (u1 - u0) * 0.24);
   const cols = [wc(rgb('#e8c98a')), wc(rgb('#a9c7a0')), wc(rgb('#e7aa94'))];
   const trim = wc(rgb('#fbf6ea')), roofC = wc(rgb('#7da38f'));
-  const back = windowedBlock(f, u0, v0, u1, v0 + wing, py, 1, {
+  const back = kitBlock(c, f, u0, v0, u1, v0 + wing, py, 1, {
     wall: cols[0], trim, roof: roofC, bayW: 0.11, wFrac: 0.6, lit: activeLit, boarded, parapet: false, clutter: false, bands: false,
     cornice: false, entrance: false, blind: [], office: false,
   }, seed);
   const sideV0 = v0 + wing + 0.02;
-  const left = windowedBlock(f, u0, sideV0, u0 + wing, vF, py, 1, {
+  const left = kitBlock(c, f, u0, sideV0, u0 + wing, vF, py, 1, {
     wall: cols[1], trim, roof: roofC, bayW: 0.11, wFrac: 0.6, lit: activeLit, boarded, parapet: false, clutter: false, bands: false,
     cornice: false, entrance: false, blind: [2],
   }, seed + 3);
-  const right = windowedBlock(f, u1 - wing, sideV0, u1, vF, py, 1, {
+  const right = kitBlock(c, f, u1 - wing, sideV0, u1, vF, py, 1, {
     wall: cols[2], trim, roof: roofC, bayW: 0.11, wFrac: 0.6, lit: activeLit, boarded, parapet: false, clutter: false, bands: false,
     cornice: false, entrance: false, blind: [2],
   }, seed + 7);
@@ -601,7 +615,7 @@ function buildSchoolSportsCollege(lot: Lot): void {
   const vF = v0 + (hv - MARGIN) * 2 * 0.38;
   const brick = wc(rgb('#b0583f')), stone = wc(rgb('#eadfc6')), roofC = wc(rgb('#8f958f'));
   const split = u0 + (u1 - u0) * 0.52;
-  const topY = windowedBlock(f, u0, v0, split, vF, py, 3, {
+  const topY = kitBlock(c, f, u0, v0, split, vF, py, 3, {
     wall: brick, trim: stone, roof: roofC, bayW: 0.1, winH: FLOOR_H * 0.66, wFrac: 0.6, lit: activeLit, boarded, parapet: true,
     clutter: false, entrance: false,
   }, seed);
@@ -680,19 +694,19 @@ function buildHospitalHospice(lot: Lot): void {
     wall: stone, trim, roof: tile, bayW: 0.1 * k, winH: FLOOR_H * 0.7, wFrac: 0.36, lit: activeLit, boarded, parapet: false, clutter: false,
     bands: false, cornice: false, entrance: false, blind,
   });
-  const lTop = windowedBlock(f, u0, v0, u0 + t, vF, py, 1, st([]), seed);
-  const rTop = windowedBlock(f, u1 - t, v0, u1, vF, py, 1, st([]), seed + 3);
-  const hallTop = windowedBlock(f, u0 + t, v0, u1 - t, v0 + t, py, 2, { ...st([1, 3], 2), winH: FLOOR_H * 0.78 }, seed + 5);
+  const lTop = kitBlock(c, f, u0, v0, u0 + t, vF, py, 1, st([]), seed);
+  const rTop = kitBlock(c, f, u1 - t, v0, u1, vF, py, 1, st([]), seed + 3);
+  const hallTop = kitBlock(c, f, u0 + t, v0, u1 - t, v0 + t, py, 2, { ...st([1, 3], 2), winH: FLOOR_H * 0.78 }, seed + 5);
   const gw = 0.07;
-  const flTop = windowedBlock(f, u0 + t, vF - t, -gw, vF, py, 1, st([1, 2, 3]), seed + 7);
-  const frTop = windowedBlock(f, gw, vF - t, u1 - t, vF, py, 1, st([1, 2, 3]), seed + 11);
+  const flTop = kitBlock(c, f, u0 + t, vF - t, -gw, vF, py, 1, st([1, 2, 3]), seed + 7);
+  const frTop = kitBlock(c, f, gw, vF - t, u1 - t, vF, py, 1, st([1, 2, 3]), seed + 11);
   pitchedRoof(f, u0, v0, u0 + t, vF, lTop, 0.085, tile, { kind: 'gable', ridgeU: false, overhang: 0.008, trim, gableWall: stone });
   pitchedRoof(f, u1 - t, v0, u1, vF, rTop, 0.085, tile, { kind: 'gable', ridgeU: false, overhang: 0.008, trim, gableWall: stone });
   const hr = pitchedRoof(f, u0 + t, v0, u1 - t, v0 + t, hallTop, 0.1, tile, { kind: 'gable', overhang: 0.008, trim, gableWall: stone });
   pitchedRoof(f, u0 + t, vF - t, -gw, vF, flTop, 0.07, tile, { kind: 'gable', overhang: 0.008, trim, gableWall: stone });
   pitchedRoof(f, gw, vF - t, u1 - t, vF, frTop, 0.07, tile, { kind: 'gable', overhang: 0.008, trim, gableWall: stone });
   // gatehouse bridging the passage, with a steep front gable and a bellcote
-  const gTop = windowedBlock(f, -gw, vF - t, gw, vF, py + 0.1, 1, st([1, 3]), seed + 13);
+  const gTop = kitBlock(c, f, -gw, vF - t, gw, vF, py + 0.1, 1, st([1, 3]), seed + 13);
   const gr = pitchedRoof(f, -gw, vF - t, gw, vF, gTop, 0.09, tile, { kind: 'gable', ridgeU: false, overhang: 0.008, trim, gableWall: stone });
   // hospitaller bell tower over the gate (the crown): open belfry, verdigris cap, gilt cross
   f.box(s, 0, gr - 0.004, vF - t / 2, 0.06, 0.07, 0.06, stone);
@@ -757,13 +771,13 @@ function buildHospitalNightingale(lot: Lot): void {
   for (let i = 0; i < 3; i++) {
     const a = u0 + i * (pw + gap), b = a + pw;
     const cu = (a + b) / 2;
-    const top = windowedBlock(f, a, v0 + 0.04, b, vP, py, 2, { ...base, blind: [2] }, seed + i * 5);
+    const top = kitBlock(c, f, a, v0 + 0.04, b, vP, py, 2, { ...base, blind: [2] }, seed + i * 5);
     const rt = pitchedRoof(f, a, v0 + 0.04, b, vP, top, 0.085, slate, { kind: 'gable', ridgeU: false, overhang: 0.008, trim: stone, gableWall: brick });
     const nv = 3;
     for (let q = 0; q < nv; q++) roofVentilator(c, cu, v0 + 0.04 + ((vP - v0 - 0.04) * (q + 1)) / (nv + 1), rt - 0.004, wc(stone), wc(P.copper));
     // sanitary tower at the far end, taller than the ridge
     const tw = Math.min(0.06, pw * 0.5);
-    const tt = windowedBlock(f, cu - tw / 2, v0, cu + tw / 2, v0 + 0.07, py, 4, { ...base, bayW: 0.06, winH: FLOOR_H * 0.5, blind: [2] }, seed + 40 + i);
+    const tt = kitBlock(c, f, cu - tw / 2, v0, cu + tw / 2, v0 + 0.07, py, 4, { ...base, bayW: 0.06, winH: FLOOR_H * 0.5, blind: [2] }, seed + 40 + i);
     f.rbox(s, cu - tw / 2 - 0.008, v0 - 0.0, cu + tw / 2 + 0.008, v0 + 0.078, tt, 0.014, stone, { top: shade(stone, 1.05) });
     // garden strip between wards
     if (i < 2) {
@@ -772,12 +786,12 @@ function buildHospitalNightingale(lot: Lot): void {
     }
   }
   // connecting corridor along the front, with a clock tower over the centre
-  const cTop = windowedBlock(f, u0, vP + 0.016, u1, vF, py, 1, {
+  const cTop = kitBlock(c, f, u0, vP + 0.016, u1, vF, py, 1, {
     ...base, wFrac: 0.7, winH: FLOOR_H * 0.6, blind: [],
   }, seed + 60);
   f.rbox(s, u0, vP + 0.016, u1, vF, cTop, 0.012, slate, { top: wc(rgb('#8a8f94')) });
   const tu = 0.075;
-  const clTop = windowedBlock(f, -tu, vP + 0.026, tu, vF - 0.01, cTop + 0.012, 2, { ...base, blind: [], bayW: 0.1, winH: FLOOR_H * 0.6 }, seed + 61);
+  const clTop = kitBlock(c, f, -tu, vP + 0.026, tu, vF - 0.01, cTop + 0.012, 2, { ...base, blind: [], bayW: 0.1, winH: FLOOR_H * 0.6 }, seed + 61);
   pitchedRoof(f, -tu, vP + 0.026, tu, vF - 0.01, clTop, 0.1, slate, { kind: 'hip', overhang: 0.01, trim: stone });
   clockFace(f, 0, vF - 0.0, 0, 1, clTop - 0.05, 0.026, on);
   archDoor(c, 0, vF, py + 0.012, 0.03, py + FLOOR_H * 0.92, DOOR, true);
@@ -803,15 +817,15 @@ function buildHospitalBeauxDome(lot: Lot): void {
     wall: stone, trim, roof: grey, bayW: 0.1 * k, winH: FLOOR_H * 0.74, wFrac: 0.56, lit: activeLit, boarded, parapet: false, clutter: false,
     bands: false, entrance: false,
   };
-  const cTop = windowedBlock(f, -cw / 2, v0, cw / 2, vF, py, 3, { ...base, blind: [1, 3] }, seed);
+  const cTop = kitBlock(c, f, -cw / 2, v0, cw / 2, vF, py, 3, { ...base, blind: [1, 3] }, seed);
   const gA = cw / 2, gB = u1 - pw;
   for (const sx of [-1, 1]) {
     const a = sx < 0 ? -gB : gA, b = sx < 0 ? -gA : gB;
-    const gTop = windowedBlock(f, a, v0 + 0.05, b, vF - 0.03, py, 1, { ...base, blind: sx < 0 ? [1, 3] : [1, 3] }, seed + 3 + sx);
+    const gTop = kitBlock(c, f, a, v0 + 0.05, b, vF - 0.03, py, 1, { ...base, blind: sx < 0 ? [1, 3] : [1, 3] }, seed + 3 + sx);
     roofCap(c, a, v0 + 0.05, b, vF - 0.03, gTop, trim, '#7a756c', 0.016, 0.012);
     f.rbox(s, a, vF - 0.03 - 0.014, b, vF - 0.03, gTop + 0.004, 0.024, trim);
     const pa = sx < 0 ? u0 : u1 - pw, pb = sx < 0 ? u0 + pw : u1;
-    const pTop = windowedBlock(f, pa, v0, pb, vF + 0.03, py, 2, { ...base, blind: sx < 0 ? [1] : [3] }, seed + 9 + sx);
+    const pTop = kitBlock(c, f, pa, v0, pb, vF + 0.03, py, 2, { ...base, blind: sx < 0 ? [1] : [3] }, seed + 9 + sx);
     pitchedRoof(f, pa, v0, pb, vF + 0.03, pTop, 0.09, copper, { kind: 'hip', overhang: 0.01, trim });
     const pc = (pa + pb) / 2;
     const top = colonnade(c, pc - 0.06, pc + 0.06, vF + 0.03, 0.03, py, FLOOR_H * 1.2, 3, trim);
@@ -845,7 +859,7 @@ function buildHospitalDecoTower(lot: Lot): void {
   const vF = hv - MARGIN - 0.15;
   const buff = wc(rgb('#dccfae')), terra = wc(rgb('#a8664a')), roofC = wc(rgb('#aaa597'));
   const tier = (a: number, b: number, va: number, vb: number, y: number, floors: number, sd: number): number =>
-    windowedBlock(f, a, va, b, vb, y, floors, {
+    kitBlock(c, f, a, va, b, vb, y, floors, {
       wall: buff, trim: terra, roof: roofC, bayW: 0.1 * k, winH: FLOOR_H * 0.7, wFrac: 0.42, lit: activeLit, boarded, piers: true,
       parapet: false, clutter: false, bands: false, entrance: false, office: false,
     }, seed + sd);
@@ -887,7 +901,7 @@ function buildHospitalModernSan(lot: Lot): void {
   const vF = hv - MARGIN - 0.17;
   const white = wc(rgb('#f2ecda')), mustard = wc(rgb('#dcb957')), roofC = wc(rgb('#b8b3a4'));
   const slabV0 = vF - 0.22;
-  const top = windowedBlock(f, u0 + 0.06, slabV0, u1 - 0.1, vF, py, 3, {
+  const top = kitBlock(c, f, u0 + 0.06, slabV0, u1 - 0.1, vF, py, 3, {
     wall: white, trim: mustard, roof: roofC, bayW: 0.16 * k, winH: FLOOR_H * 0.5, wFrac: 0.88, lit: activeLit, boarded, parapet: false,
     clutter: false, bands: false, cornice: false, entrance: false, blind: [1],
   }, seed);
@@ -904,7 +918,7 @@ function buildHospitalModernSan(lot: Lot): void {
     });
   }
   // dining wing at the rear-left, low with roof skylights, and a roof sun-deck pergola
-  const dTop = windowedBlock(f, u0 + 0.06, v0, u0 + 0.28, slabV0 - 0.016, py, 1, {
+  const dTop = kitBlock(c, f, u0 + 0.06, v0, u0 + 0.28, slabV0 - 0.016, py, 1, {
     wall: white, trim: mustard, roof: roofC, bayW: 0.12 * k, wFrac: 0.7, lit: activeLit, boarded, parapet: false, clutter: false, bands: false,
     cornice: false, entrance: false, blind: [0],
   }, seed + 5);
@@ -918,7 +932,7 @@ function buildHospitalModernSan(lot: Lot): void {
   f.cyl(s, u0 + 0.12, py, v0 + 0.04, 0.02, 0.42, wc(rgb('#d8cfc0')), 8, 0.016);
   f.cyl(s, u0 + 0.12, py + 0.42, v0 + 0.04, 0.019, 0.014, mustard, 8, 0.019);
   // second ward wing at the rear, stepped back from the first; between them the heliotherapy garden and sun terrace
-  const wTop = windowedBlock(f, u0 + 0.36, v0 + 0.02, u1 - 0.06, v0 + 0.2, py, 2, {
+  const wTop = kitBlock(c, f, u0 + 0.36, v0 + 0.02, u1 - 0.06, v0 + 0.2, py, 2, {
     wall: white, trim: mustard, roof: roofC, bayW: 0.13 * k, winH: FLOOR_H * 0.5, wFrac: 0.86, lit: activeLit, boarded, parapet: false,
     clutter: false, bands: false, cornice: false, entrance: false, blind: [2],
   }, seed + 9);
@@ -954,7 +968,7 @@ function buildHospitalBrutalist(lot: Lot): void {
   const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN;
   const vF = hv - MARGIN - 0.15;
   const conc = wc(rgb('#a29d92')), lt = wc(rgb('#bfbaae')), dk = wc(rgb('#8a857b'));
-  const pTop = windowedBlock(f, u0, v0, u1, vF, py, 2, {
+  const pTop = kitBlock(c, f, u0, v0, u1, vF, py, 2, {
     wall: conc, trim: dk, roof: lt, bayW: 0.18 * k, winH: FLOOR_H * 0.4, wFrac: 0.9, lit: activeLit, boarded, parapet: false, clutter: false,
     bands: false, cornice: false, entrance: false, office: true,
   }, seed);
@@ -966,8 +980,8 @@ function buildHospitalBrutalist(lot: Lot): void {
     wall: conc, trim: dk, roof: lt, bayW: 0.14 * k, winH: FLOOR_H * 0.42, wFrac: 0.88, lit: activeLit, boarded, parapet: false, clutter: false,
     bands: false, cornice: false, entrance: false, office: true,
   };
-  const aTop = windowedBlock(f, u0 + 0.02, v0 + 0.04, u0 + 0.02 + tw, vF - 0.12, ry + 0.0032, 4, towerStyle, seed + 3);
-  const bTop = windowedBlock(f, u1 - 0.02 - tw, v0 + 0.04, u1 - 0.02, vF - 0.12, ry + 0.0032, 5, { ...towerStyle, bayW: 0.16 * k }, seed + 6);
+  const aTop = kitBlock(c, f, u0 + 0.02, v0 + 0.04, u0 + 0.02 + tw, vF - 0.12, ry + 0.0032, 4, towerStyle, seed + 3);
+  const bTop = kitBlock(c, f, u1 - 0.02 - tw, v0 + 0.04, u1 - 0.02, vF - 0.12, ry + 0.0032, 5, { ...towerStyle, bayW: 0.16 * k }, seed + 6);
   for (const [a, b, top] of [[u0 + 0.02, u0 + 0.02 + tw, aTop], [u1 - 0.02 - tw, u1 - 0.02, bTop]] as Array<[number, number, number]>) {
     f.rbox(s, a - 0.012, v0 + 0.03, b + 0.012, vF - 0.108, top, 0.022, conc, { top: lt });
     roofCap(c, a - 0.012, v0 + 0.03, b + 0.012, vF - 0.108, top + 0.022, lt, '#747068', 0.016, 0.012);
@@ -1015,8 +1029,8 @@ function buildHospitalAtrium(lot: Lot): void {
     wall: white, trim: silver, roof: roofC, bayW: 0.12 * k, winH: FLOOR_H * 0.62, wFrac: 0.7, lit: activeLit, boarded, parapet: false,
     clutter: false, bands: false, cornice: false, entrance: false, office: true,
   };
-  const lTop = windowedBlock(f, u0, v0, u0 + ww, vF, py, 4, { ...style, blind: [1] }, seed);
-  const rTop = windowedBlock(f, u1 - ww, v0, u1, vF - 0.05, py, 3, { ...style, blind: [3] }, seed + 4);
+  const lTop = kitBlock(c, f, u0, v0, u0 + ww, vF, py, 4, { ...style, blind: [1] }, seed);
+  const rTop = kitBlock(c, f, u1 - ww, v0, u1, vF - 0.05, py, 3, { ...style, blind: [3] }, seed + 4);
   recessedWing(c, u0, v0, u0 + ww, vF, lTop, white);
   recessedWing(c, u1 - ww, v0, u1, vF - 0.05, rTop, white);
   // atrium: barrel-vaulted glass roof, glazed front with mullions
@@ -1068,7 +1082,7 @@ function buildHospitalChildrens(lot: Lot): void {
   const white = wc(rgb('#fbf8f0')), roofC = wc(rgb('#c9c5b8'));
   const w = u1 - u0;
   const blk = (a: number, b: number, va: number, vb: number, fl: number, col: RGB, sd: number): number =>
-    windowedBlock(f, a, va, b, vb, py, fl, {
+    kitBlock(c, f, a, va, b, vb, py, fl, {
       wall: col, trim: white, roof: roofC, bayW: 0.1 * k, winH: FLOOR_H * 0.6, wFrac: 0.55, lit: activeLit, boarded, parapet: false,
       clutter: false, bands: false, cornice: false, entrance: false, blind: [],
     }, seed + sd);
@@ -1205,6 +1219,11 @@ function bayDoor(c: CCtx, u: number, vWall: number, y0: number, hw: number, h: n
   if (arch) archFace(c.f, c.s, u, vWall, 0, 1, 0, hw, y0, y0 + h, c.wc(col), 0, 0.005);
   else c.f.face(c.s, u, vWall, 0, 1, -hw, hw, y0, y0 + h, c.wc(col), 0, 0.005);
   if (lights) bayLights(c, u, vWall, y0, hw, h, arch, 0.008);
+  detail(c.f, () => {
+    // roller-shutter slats below the door lights
+    for (const t of [0.14, 0.28, 0.42]) c.f.face(c.s, u, vWall, 0, 1, -hw * 0.94, hw * 0.94, y0 + h * t, y0 + h * t + 0.004, c.wc(shade(col, 0.68)), 0, 0.0075);
+  });
+  doorTrim(c.f, u, vWall, 0, 1, hw, y0, y0 + h, 0.005, { trim: c.wc(FRAME), step: false, jambs: !arch });
 }
 
 const BAY_LIT = rgb('#ffe3a6');
@@ -1317,7 +1336,7 @@ function buildFireTimberHose(lot: Lot): void {
   const wall = wc(rgb('#a5503a')), trim = wc(rgb('#f1e8d0')), shingle = wc(rgb('#98826a')), post = wc(rgb('#7b5a3a'));
   const bu0 = u0 + 0.02, bu1 = u1 - 0.16;
   const bv0 = v0 + 0.04;
-  const top = windowedBlock(f, bu0, bv0, bu1, vF, FB, 1, {
+  const top = kitBlock(c, f, bu0, bv0, bu1, vF, FB, 1, {
     wall, trim, roof: shingle, bayW: 0.12 * k, wFrac: 0.4, winH: 0.05, lit: activeLit, boarded, parapet: false, clutter: false,
     bands: false, cornice: false, entrance: false, blind: [0],
   }, seed);
@@ -1370,7 +1389,7 @@ function buildFireItalianate(lot: Lot): void {
   const brick = wc(rgb('#d8c48e')), trim = wc(rgb('#f3ecd6')), roofC = wc(rgb('#7b6a5c')), red = wc(rgb('#b8352b'));
   const twW = 0.15;
   const hallU1 = u1 - twW;
-  const top = windowedBlock(f, u0, v0, hallU1, vF, FB, 2, {
+  const top = kitBlock(c, f, u0, v0, hallU1, vF, FB, 2, {
     wall: brick, trim, roof: roofC, bayW: 0.13, winH: FLOOR_H * 0.7, wFrac: 0.5, lit: activeLit, boarded, parapet: false, clutter: false,
     bands: false, entrance: false, blind: [1],
   }, seed);
@@ -1387,7 +1406,7 @@ function buildFireItalianate(lot: Lot): void {
   spire(c, cu, rt + 0.036, cv, 0.06, 0.05, red, 4);
   // hose tower with open arcaded belfry
   const tu = u1 - twW / 2, tv0 = v0 + 0.2, tv1 = vF;
-  const tTop = windowedBlock(f, u1 - twW, tv0, u1, tv1, FB, 5, {
+  const tTop = kitBlock(c, f, u1 - twW, tv0, u1, tv1, FB, 5, {
     wall: brick, trim, roof: roofC, bayW: 0.15, winH: FLOOR_H * 0.5, wFrac: 0.3, lit: activeLit, boarded, parapet: false, clutter: false,
     bands: false, cornice: false, entrance: false, blind: [3],
   }, seed + 5);
@@ -1418,7 +1437,7 @@ function buildFireSpanish(lot: Lot): void {
   const stucco = wc(rgb('#f1e6cf')), tile = wc(rgb('#bf6a47')), iron = wc(rgb('#3c3a3a')), trim = wc(rgb('#d9c7a4'));
   const tw = 0.13;
   const hallU1 = u1 - tw;
-  const top = windowedBlock(f, u0, v0, hallU1, vF, FB, 2, {
+  const top = kitBlock(c, f, u0, v0, hallU1, vF, FB, 2, {
     wall: stucco, trim, roof: tile, bayW: 0.14, winH: FLOOR_H * 0.62, wFrac: 0.4, lit: activeLit, boarded, parapet: false, clutter: false,
     bands: false, cornice: false, entrance: false, blind: [1],
   }, seed);
@@ -1453,7 +1472,7 @@ function buildFireSpanish(lot: Lot): void {
   }
   // campanile with arcaded belfry, tile pyramid
   const tu = u1 - tw / 2, tv = vF - 0.07;
-  const tTop = windowedBlock(f, u1 - tw, tv - 0.065, u1, tv + 0.065, FB, 4, {
+  const tTop = kitBlock(c, f, u1 - tw, tv - 0.065, u1, tv + 0.065, FB, 4, {
     wall: stucco, trim, roof: tile, bayW: 0.1, winH: FLOOR_H * 0.45, wFrac: 0.3, lit: activeLit, boarded, parapet: false, clutter: false,
     bands: false, cornice: false, entrance: false, blind: [3],
   }, seed + 7);
@@ -1487,7 +1506,7 @@ function buildFireModerne(lot: Lot): void {
   const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, vF = hv - MARGIN - 0.12;
   const white = wc(rgb('#f4f1ea')), red = wc(rgb('#c2362a')), steel = wc(rgb('#aab4ba'));
   const hallU1 = u1 - 0.14;
-  const top = windowedBlock(f, u0, v0, hallU1, vF, FB, 2, {
+  const top = kitBlock(c, f, u0, v0, hallU1, vF, FB, 2, {
     wall: white, trim: steel, roof: wc(rgb('#aaa597')), bayW: 0.16, winH: FLOOR_H * 0.5, wFrac: 0.8, lit: activeLit, boarded, parapet: false,
     clutter: false, bands: false, cornice: false, entrance: false, blind: [1],
   }, seed);
@@ -1583,6 +1602,14 @@ function buildFireGoogie(lot: Lot): void {
   }
   fireYard(c, bays, bayHW, vF);
   if (!boarded) baySconces(c, bays, bayHW, vF, FB + 0.15);
+  // side windows on the service core, hose drums and a planted corner
+  detail(f, () => {
+    for (const t of [0.22, 0.5, 0.78]) glassPane(c, u0, v0 + (v1 - v0) * t, -1, 0, -0.022, 0.022, FB + 0.04, FB + 0.095, GLASS, WARM_LIT, 0.2, 0.004);
+    for (const t of [0.3, 0.7]) glassPane(c, u0 + (hallU1 - u0) * t, v0, 0, -1, -0.028, 0.028, FB + 0.04, FB + 0.095, GLASS, WARM_LIT, 0.2, 0.004);
+    drums(f, u1 - 0.075, FB, v0 + 0.02, 4, red, false);
+    crateStack(f, u1 - 0.09, FB, v0 + 0.16, 3, wc(rgb('#8a7a5a')));
+    bed(f, u1 - 0.085, v0 + 0.22, u1 - 0.035, v1 - 0.04, FB, cream, wc(rgb('#5f9a4a')));
+  });
 }
 
 /** Brutalist station: cast concrete upper volume cantilevered over recessed bays and a slotted hose tower. */
@@ -1602,7 +1629,7 @@ function buildFireBrutalist(lot: Lot): void {
   for (const b of bays) bayDoor(c, b, vF - recess, FB + 0.004, bayHW, 0.12, rgb('#c2362a'), false);
   for (const px of [u0 + 0.03, (bays[0] + bays[1]) / 2, hallU1 - 0.03]) f.rbox(s, px - 0.022, vF - recess, px + 0.022, vF - 0.004, FB, 0.14, conc, { top: lt });
   // cantilevered upper block
-  const top = windowedBlock(f, u0, v0, hallU1, vF + 0.03, gy, 2, {
+  const top = kitBlock(c, f, u0, v0, hallU1, vF + 0.03, gy, 2, {
     wall: conc, trim: dk, roof: lt, bayW: 0.18, winH: FLOOR_H * 0.34, wFrac: 0.82, lit: activeLit, boarded, parapet: false, clutter: false,
     bands: false, cornice: false, entrance: false, office: true,
   }, seed);
@@ -1642,7 +1669,7 @@ function buildFireGreen(lot: Lot): void {
   const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, vF = hv - MARGIN - 0.12;
   const cedar = wc(rgb('#c08a56')), zinc = wc(rgb('#8d9ea0')), white = wc(rgb('#f2f2ec')), turf = wc(rgb('#6fa24a'));
   const hallU1 = u1 - 0.12;
-  const top = windowedBlock(f, u0, v0, hallU1, vF, FB, 2, {
+  const top = kitBlock(c, f, u0, v0, hallU1, vF, FB, 2, {
     wall: zinc, trim: cedar, roof: wc(rgb('#b8b2a4')), bayW: 0.16, winH: FLOOR_H * 0.55, wFrac: 0.7, lit: activeLit, boarded, parapet: false,
     clutter: false, bands: false, cornice: false, entrance: false, blind: [1], office: true,
   }, seed);
@@ -1692,7 +1719,7 @@ function buildFireAirport(lot: Lot): void {
   const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, vF = hv - MARGIN - 0.14;
   const white = wc(rgb('#eeece6')), yellow = wc(rgb('#e8c13a')), red = wc(rgb('#c2362a')), grey = wc(rgb('#8a9096'));
   const hallV0 = v0 + 0.1;
-  const top = windowedBlock(f, u0, hallV0, u1, vF, FB, 1, {
+  const top = kitBlock(c, f, u0, hallV0, u1, vF, FB, 1, {
     wall: white, trim: grey, roof: wc(rgb('#a9a79f')), bayW: 0.2, winH: FLOOR_H * 0.3, wFrac: 0.6, lit: activeLit, boarded, parapet: false,
     clutter: false, bands: false, cornice: false, entrance: false,
   }, seed);
@@ -1766,6 +1793,7 @@ function barredWindow(c: CCtx, u: number, vWall: number, y0: number, w: number, 
   detail(f, () => {
     for (let i = 0; i <= 2; i++) f.box(m, u - w / 2 + (w * i) / 2, y0, vWall + 0.012, 0.004, h, 0.004, P.steel);
   });
+  winTrim(f, u, vWall, 0, 1, -w / 2, w / 2, y0, y0 + h, 0.009, wc(FRAME), { bars: 0, ext: 0.006 });
 }
 
 /** Steady blue police lamp on a bracket (glows when powered). */
@@ -1785,7 +1813,7 @@ function buildPoliceWatchHouse(lot: Lot): void {
   const vF = hv - MARGIN - 0.14, vB = vF - Math.min(0.52, (hv - MARGIN) * 1.2);
   const stone = wc(rgb('#b9ab8d')), trim = wc(rgb('#e3d8bc')), tile = wc(rgb('#a65a40'));
   const wu0 = -hu + MARGIN, wu1 = hu - MARGIN, wv0 = -hv + MARGIN;
-  const top = windowedBlock(f, -bw / 2, vB, bw / 2, vF, py, 2, {
+  const top = kitBlock(c, f, -bw / 2, vB, bw / 2, vF, py, 2, {
     wall: stone, trim, roof: tile, bayW: 0.14, winH: FLOOR_H * 0.55, wFrac: 0.34, lit: activeLit, boarded, parapet: false, clutter: false,
     bands: false, cornice: false, entrance: false,
   }, seed);
@@ -1805,7 +1833,7 @@ function buildPoliceWatchHouse(lot: Lot): void {
   blueLamp(c, 0.065, vF + 0.014, py + 0.12);
   // corner watch tower, three floors, hipped cap and a signal lamp (the crown)
   const tu0 = -bw / 2 - 0.035, tu1 = -bw / 2 + 0.12, tv0 = vF - 0.1, tv1 = vF + 0.05;
-  const tTop = windowedBlock(f, tu0, tv0, tu1, tv1, py, 3, {
+  const tTop = kitBlock(c, f, tu0, tv0, tu1, tv1, py, 3, {
     wall: stone, trim, roof: tile, bayW: 0.075, winH: FLOOR_H * 0.5, wFrac: 0.4, lit: activeLit, boarded, parapet: false, clutter: false,
     bands: false, cornice: false, entrance: false, blind: [1],
   }, seed + 9);
@@ -1844,18 +1872,18 @@ function buildPoliceGendarmerie(lot: Lot): void {
     bands: false, cornice: false, entrance: false, blind,
   });
   const gw = 0.08;
-  const lT = windowedBlock(f, u0, v0, u0 + t, vF, py, 2, st([]), seed);
-  const rT = windowedBlock(f, u1 - t, v0, u1, vF, py, 2, st([]), seed + 2);
-  const bT = windowedBlock(f, u0 + t, v0, u1 - t, v0 + t, py, 2, st([1, 3]), seed + 4);
-  const fl = windowedBlock(f, u0 + t, vF - t, -gw, vF, py, 2, st([1, 3]), seed + 6);
-  const fr = windowedBlock(f, gw, vF - t, u1 - t, vF, py, 2, st([1, 3]), seed + 8);
+  const lT = kitBlock(c, f, u0, v0, u0 + t, vF, py, 2, st([]), seed);
+  const rT = kitBlock(c, f, u1 - t, v0, u1, vF, py, 2, st([]), seed + 2);
+  const bT = kitBlock(c, f, u0 + t, v0, u1 - t, v0 + t, py, 2, st([1, 3]), seed + 4);
+  const fl = kitBlock(c, f, u0 + t, vF - t, -gw, vF, py, 2, st([1, 3]), seed + 6);
+  const fr = kitBlock(c, f, gw, vF - t, u1 - t, vF, py, 2, st([1, 3]), seed + 8);
   mansard(f, u0, v0, u0 + t, vF, lT, 0.06, zinc, activeLit, seed);
   mansard(f, u1 - t, v0, u1, vF, rT, 0.06, zinc, activeLit, seed + 1);
   mansard(f, u0 + t, v0, u1 - t, v0 + t, bT, 0.06, zinc, activeLit, seed + 3);
   mansard(f, u0 + t, vF - t, -gw, vF, fl, 0.06, zinc, activeLit, seed + 5);
   mansard(f, gw, vF - t, u1 - t, vF, fr, 0.06, zinc, activeLit, seed + 7);
   // gate block over the carriage arch, with a pediment clock and a national flag
-  const gT = windowedBlock(f, -gw, vF - t, gw, vF, py + 0.11, 2, st([0, 1, 3]), seed + 9);
+  const gT = kitBlock(c, f, -gw, vF - t, gw, vF, py + 0.11, 2, st([0, 1, 3]), seed + 9);
   const gm = mansard(f, -gw, vF - t, gw, vF, gT, 0.07, zinc, activeLit, seed + 10);
   clockFace(f, 0, vF, 0, 1, py + 0.11 + FLOOR_H * 1.1, 0.026, on);
   f.rbox(s, -gw - 0.006, vF + 0.002, gw + 0.006, vF + 0.012, py + 0.1, 0.014, trim);
@@ -1884,7 +1912,7 @@ function buildPoliceVictorian(lot: Lot): void {
   const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, vF = hv - MARGIN - 0.14;
   const brick = wc(rgb('#9f4535')), stone = wc(rgb('#e6d9bb')), slate = wc(rgb('#808b99'));
   const mu1 = u1 - 0.2;
-  const top = windowedBlock(f, u0, v0 + 0.1, mu1, vF, py, 2, {
+  const top = kitBlock(c, f, u0, v0 + 0.1, mu1, vF, py, 2, {
     wall: brick, trim: stone, roof: slate, bayW: 0.11 * k, winH: FLOOR_H * 0.72, wFrac: 0.5, lit: activeLit, boarded, parapet: false,
     clutter: false, bands: false, entrance: false, blind: [1],
   }, seed);
@@ -1892,7 +1920,7 @@ function buildPoliceVictorian(lot: Lot): void {
   pitchedRoof(f, u0, v0 + 0.1, mu1, vF, top, 0.07, slate, { kind: 'gable', overhang: 0.014, trim: stone, gableWall: brick, lit: activeLit, seed, dormers: 2 });
   // corner clock tower (the crown): brick shaft, stone belt courses, lit clock stage and a slate pyramid
   const tw0 = u0 - 0.015, tw1 = u0 + 0.13, tv0 = vF - 0.12, tv1 = vF + 0.045;
-  const tTop = windowedBlock(f, tw0, tv0, tw1, tv1, py, 4, {
+  const tTop = kitBlock(c, f, tw0, tv0, tw1, tv1, py, 4, {
     wall: brick, trim: stone, roof: slate, bayW: 0.075, winH: FLOOR_H * 0.5, wFrac: 0.4, lit: activeLit, boarded, parapet: false, clutter: false,
     bands: false, cornice: false, entrance: false, blind: [1, 2],
   }, seed + 9);
@@ -1901,7 +1929,7 @@ function buildPoliceVictorian(lot: Lot): void {
   else f.rbox(s, (tw0 + tw1) / 2 - 0.022, tv1 + 0.002, (tw0 + tw1) / 2 + 0.022, tv1 + 0.006, tTop - 0.05, 0.036, wc(rgb('#d8cfb4')));
   f.cyl(c.m, (tw0 + tw1) / 2, tr - 0.004, (tv0 + tv1) / 2, 0.004, 0.05, P.gold, 4, 0.001);
   // cell wing, lower and plainer, with barred slots
-  const cw = windowedBlock(f, mu1, v0 + 0.1, u1, vF - 0.1, py, 1, {
+  const cw = kitBlock(c, f, mu1, v0 + 0.1, u1, vF - 0.1, py, 1, {
     wall: brick, trim: stone, roof: slate, bayW: 0.12, wFrac: 0.2, lit: 0, boarded, parapet: false, clutter: false, bands: false, cornice: false,
     entrance: false, blind: [3],
   }, seed + 3);
@@ -1911,7 +1939,7 @@ function buildPoliceVictorian(lot: Lot): void {
   f.rbox(s, bu - 0.06, vF + 0.002, bu + 0.06, vF + 0.04, py, 0.12, brick, { top: stone });
   paneRow(c, bu - 0.05, bu + 0.05, vF + 0.04, py + 0.03, py + 0.1, 3, GLASS, WARM_LIT, 0.22, 0.004);
   const eu = 0.1;
-  const eTop = windowedBlock(f, eu - 0.07, vF + 0.002, eu + 0.07, vF + 0.06, py, 2, {
+  const eTop = kitBlock(c, f, eu - 0.07, vF + 0.002, eu + 0.07, vF + 0.06, py, 2, {
     wall: brick, trim: stone, roof: slate, lit: activeLit, boarded, parapet: false, clutter: false, bands: false, entrance: false, blind: [1, 3, 2],
   }, seed + 5);
   pitchedRoof(f, eu - 0.074, vF, eu + 0.074, vF + 0.062, eTop, 0.09, slate, { kind: 'gable', ridgeU: false, overhang: 0.008, trim: stone, gableWall: stone });
@@ -1938,7 +1966,7 @@ function buildPoliceStreamline(lot: Lot): void {
   const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, vF = hv - MARGIN - 0.14;
   const white = wc(rgb('#f1efe8')), granite = wc(rgb('#4f5862')), blue = wc(rgb('#35629a')), roofC = wc(rgb('#a8a49a'));
   f.rbox(s, u0, v0, u1, vF, py, 0.05, granite, { top: granite });
-  const top = windowedBlock(f, u0, v0, u1, vF, py + 0.05, 3, {
+  const top = kitBlock(c, f, u0, v0, u1, vF, py + 0.05, 3, {
     wall: white, trim: wc(rgb('#cfd6da')), roof: roofC, bayW: 0.16 * k, winH: FLOOR_H * 0.5, wFrac: 0.86, lit: activeLit, boarded,
     parapet: false, clutter: false, bands: false, cornice: false, entrance: false, office: true,
   }, seed);
@@ -1952,7 +1980,7 @@ function buildPoliceStreamline(lot: Lot): void {
   }
   // stepped central tower with emblem disc
   const tw = Math.min(0.2, (u1 - u0) * 0.26);
-  const t2 = windowedBlock(f, -tw, v0 + 0.08, tw, vF - 0.1, top + 0.0192, 2, {
+  const t2 = kitBlock(c, f, -tw, v0 + 0.08, tw, vF - 0.1, top + 0.0192, 2, {
     wall: white, trim: blue, roof: roofC, bayW: 0.14 * k, winH: FLOOR_H * 0.5, wFrac: 0.8, lit: activeLit, boarded, parapet: false, clutter: false,
     bands: false, cornice: false, entrance: false, office: true,
   }, seed + 3);
@@ -1983,13 +2011,13 @@ function buildPoliceMounted(lot: Lot): void {
   const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, vF = hv - MARGIN - 0.14;
   const brick = wc(rgb('#a8553f')), stone = wc(rgb('#eadfc6')), slate = wc(rgb('#8792a3')), timber = wc(rgb('#7a5a3c'));
   const split = u0 + (u1 - u0) * 0.4;
-  const top = windowedBlock(f, u0, v0 + 0.28, split, vF, py, 2, {
+  const top = kitBlock(c, f, u0, v0 + 0.28, split, vF, py, 2, {
     wall: brick, trim: stone, roof: slate, bayW: 0.1 * k, winH: FLOOR_H * 0.7, wFrac: 0.5, lit: activeLit, boarded, parapet: false, clutter: false,
     bands: false, entrance: false, blind: [1],
   }, seed);
   pitchedRoof(f, u0, v0 + 0.28, split, vF, top, 0.1, slate, { kind: 'hip', overhang: 0.014, trim: stone });
   // stable range: low block, long gabled roof, hay-loft door with hoist beam
-  const sTop = windowedBlock(f, split, v0 + 0.28, u1, vF, py, 1, {
+  const sTop = kitBlock(c, f, split, v0 + 0.28, u1, vF, py, 1, {
     wall: brick, trim: stone, roof: slate, bayW: 0.1 * k, wFrac: 0.2, lit: 0, boarded, parapet: false, clutter: false, bands: false, cornice: false,
     entrance: false, blind: [3, 0],
   }, seed + 3);
@@ -2038,7 +2066,7 @@ function buildPoliceFortress(lot: Lot): void {
   const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, vF = hv - MARGIN - 0.15;
   const stone = wc(rgb('#c49a72')), lt = wc(rgb('#e3cba8')), roofC = wc(rgb('#b8b2a0'));
   const bu0 = u0 + 0.04, bu1 = u1 - 0.04;
-  const top = windowedBlock(f, bu0, v0 + 0.04, bu1, vF, py, 3, {
+  const top = kitBlock(c, f, bu0, v0 + 0.04, bu1, vF, py, 3, {
     wall: stone, trim: lt, roof: roofC, bayW: 0.14 * k, winH: FLOOR_H * 0.6, wFrac: 0.36, lit: activeLit, boarded, parapet: false,
     clutter: false, bands: false, cornice: false, entrance: false,
   }, seed);
@@ -2123,7 +2151,7 @@ function buildPoliceHarbour(lot: Lot): void {
     boat(pu - 0.28, v0 + 0.17, wc(rgb('#c2362a')));
   }
   // station house: white boarded upper floor over a brick plinth, hip roof, signal mast
-  const top = windowedBlock(f, u0 + 0.02, vS + 0.012, u1 - 0.2, vF, py, 2, {
+  const top = kitBlock(c, f, u0 + 0.02, vS + 0.012, u1 - 0.2, vF, py, 2, {
     wall: white, trim: navy, roof: roofC, bayW: 0.12, winH: FLOOR_H * 0.7, wFrac: 0.5, lit: activeLit, boarded, parapet: false, clutter: false,
     bands: false, cornice: false, entrance: false, blind: [2],
   }, seed);
@@ -2152,7 +2180,7 @@ function buildPoliceBrutalist(lot: Lot): void {
   const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, vF = hv - MARGIN - 0.14;
   const conc = wc(rgb('#8a857b')), lt = wc(rgb('#a7a297')), dk = wc(rgb('#66635c'));
   f.rbox(s, u0 + 0.04, v0 + 0.04, u1 - 0.04, vF - 0.06, py, 0.1, conc, { top: lt });
-  const top = windowedBlock(f, u0, v0, u1, vF + 0.02, py + 0.1, 2, {
+  const top = kitBlock(c, f, u0, v0, u1, vF + 0.02, py + 0.1, 2, {
     wall: conc, trim: dk, roof: lt, bayW: 0.3 * k, winH: FLOOR_H * 0.22, wFrac: 0.7, lit: activeLit, boarded, parapet: false, clutter: false,
     bands: false, cornice: false, entrance: false, office: true,
   }, seed);

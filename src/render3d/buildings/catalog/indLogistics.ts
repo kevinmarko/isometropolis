@@ -6,6 +6,7 @@
 import { rgb, shade, type RGB } from '../../geoKit.ts';
 import {
   FLOOR_H,
+  bench,
   cargoCrates,
   chimneyStack,
   container,
@@ -23,6 +24,7 @@ import {
   type Lot,
   type WinOpts,
 } from '../kit.ts';
+import { bed, crateStack, doorTrim, drums, hangSign, rail, roofBits, sacks, wallKit, winTrim } from './civicTrim.ts';
 import { archFace } from '../heroKit.ts';
 import { lorry, propBollards, propCart, propForklift, propPallet } from '../industrial.ts';
 import { dayGlassTint, COOL_LIT, WARM_LIT } from '../world/shared.ts';
@@ -46,6 +48,8 @@ interface K {
   on: boolean;
   seed: number;
   wc: (c: RGB) => RGB;
+  /** Blocks that already have their rain pipes. */
+  kitted: Set<string>;
 }
 
 function mk(lot: Lot, prime: number): K {
@@ -61,6 +65,7 @@ function mk(lot: Lot, prime: number): K {
     on: lit > 0,
     seed: lot.tx * prime + lot.ty * 41,
     wc: (c: RGB) => weatherCol(lot, c),
+    kitted: new Set(),
   };
 }
 
@@ -76,7 +81,13 @@ function ground(k: K, col: RGB): void {
 
 /** Window rows around a rect on the given sides. Industrial / office schedule when `office`. */
 function wins(k: K, r: [number, number, number, number], sides: number[], rows: number[], o: WinOpts = {}): void {
-  windowsAround(k.f, r[0], r[1], r[2], r[3], rows, k.seed, { lit: k.lit, ...o }, sides);
+  const stone = C(k, '#dbd3bf');
+  windowsAround(k.f, r[0], r[1], r[2], r[3], rows, k.seed, { lit: k.lit, sill: stone, lintel: stone, mullion: stone, ...o }, sides);
+  const key = r.join();
+  if (Math.min(...rows) < 0.12 && !k.kitted.has(key)) {
+    k.kitted.add(key);
+    wallKit(k.f, r[0], r[1], r[2], r[3], Y0, Math.max(...rows) + 0.09, { pipe: C(k, '#6d7379'), trim: stone, door: C(k, '#5c4c3c'), hu: k.hu, hv: k.hv });
+  }
 }
 
 /** One window pane on a vertical face: glass batch, lit only when powered. */
@@ -84,6 +95,7 @@ function pane(k: K, cu: number, cv: number, nu: number, nv: number, t0: number, 
   const on = k.on;
   const day = dayGlassTint(rgb('#4f6272'), office ? COOL_LIT : WARM_LIT, on, 0.15);
   k.f.face(k.f.b.g, cu, cv, nu, nv, t0, t1, y0, y1, k.wc(day), on ? (office ? 0.17 : 0.55) : 0, off);
+  winTrim(k.f, cu, cv, nu, nv, t0, t1, y0, y1, off, C(k, '#dbd3bf'), { ext: 0.005 });
 }
 
 /**
@@ -124,6 +136,10 @@ function docks(k: K, v: number, u0: number, u1: number, n: number, y0: number, y
     const b = u0 + (i + 1) * cell - cell * 0.14;
     f.face(f.b.s, 0, v, 0, 1, a, b, y0, y1, col, 0, 0.004);
     f.face(f.b.s, 0, v, 0, 1, a - 0.006, b + 0.006, y1, y1 + 0.01, trim, 0, 0.005);
+    detail(f, () => {
+      for (const t of [0.14, 0.28, 0.42]) f.face(f.b.s, 0, v, 0, 1, a + 0.003, b - 0.003, y0 + (y1 - y0) * t, y0 + (y1 - y0) * t + 0.004, shade(col, 0.7), 0, 0.0065);
+      for (const [p, q] of [[a - 0.007, a], [b, b + 0.007]]) f.face(f.b.s, 0, v, 0, 1, p, q, y0, y1, trim, 0, 0.0065);
+    });
     litDoor(k, 0, v, 0, 1, a + (b - a) * 0.12, b - (b - a) * 0.12, y0 + (y1 - y0) * 0.5, y1 - (y1 - y0) * 0.08, 2.5, 0.009);
   }
   dockBumpers(k, v, u0, u1, n, y0);
@@ -322,6 +338,16 @@ function buildHanseaticStorehouse(lot: Lot): void {
     propCart(f, hu * 0.58, hv * 0.74, Y0, oak, C(k, '#cdb98e'));
     lamps(k, hv * 0.9);
   });
+  // merchant's mark, side windows with shutters, casks and sacks waiting for the hoist
+  detail(f, () => {
+    for (const s of [-1, 1]) for (const dv of [0.24, 0.6]) pane(k, s * hu * 0.5, v0 + (v1 - v0) * dv, s, 0, -0.016, 0.016, Y0 + FLOOR_H * 1.35, Y0 + FLOOR_H * 1.35 + 0.042);
+    doorTrim(f, 0, v1, 0, 1, 0.04, Y0 + FLOOR_H * 0.18, Y0 + FLOOR_H * 0.18 + 0.075, 0.005, { trim: stone, leaf: oak, step: false });
+    hangSign(f, -hu * 0.42, Y0 + FLOOR_H * 1.25, v1, 0, 1, C(k, '#2f5a4a'), STEEL_DK);
+    drums(f, hu * 0.62, Y0, -hv * 0.5, 4, oak, false);
+    drums(f, -hu * 0.7, Y0, -hv * 0.3, 3, shade(oak, 1.2), false);
+    sacks(f, -hu * 0.78, Y0, hv * 0.24, 4, C(k, '#cdb98e'));
+    crateStack(f, hu * 0.6, Y0, hv * 0.2, 3, C(k, '#a8844f'));
+  });
 }
 
 /** 2. Cruck-framed tithe barn (cf. Great Coxwell and Bradford-on-Avon tithe barns): tall timber walls on a stone plinth under a deep thatched hip, central cart porch. */
@@ -355,6 +381,18 @@ function buildTitheBarn(lot: Lot): void {
     for (let i = 0; i < 2; i++) f.cyl(f.b.s, -hu * 0.62 + i * 0.07, Y0, hv * 0.66, 0.026, 0.05, C(k, '#c4a45a'), 8, 0.004);
     propCart(f, -hu * 0.18, hv * 0.72, Y0, oak, C(k, '#d9c58e'));
   });
+  // ventilation slits and lancets in the end walls, sheaves, sacks and a hurdle fence
+  detail(f, () => {
+    for (const s of [-1, 1]) {
+      for (const dv of [0.3, 0.7]) f.face(f.b.s, s < 0 ? u0 + 0.003 : u1 - 0.003, v0 + (v1 - v0) * dv, s, 0, -0.0045, 0.0045, Y0 + 0.07, Y0 + 0.13, shade(oak, 0.42), 0, 0.0045);
+      detail(f, () => f.face(f.b.s, s < 0 ? u0 + 0.003 : u1 - 0.003, (v0 + v1) / 2, s, 0, -0.026, 0.026, Y0 + 0.046, Y0 + 0.11, shade(oak, 0.62), 0, 0.0035));
+    }
+    doorTrim(f, 0, v1 + 0.15, 0, 1, pw * 0.64, Y0 + 0.004, Y0 + h * 0.84, 0.005, { trim: stone, step: false });
+    sacks(f, hu * 0.28, Y0, hv * 0.52, 5, C(k, '#d8c9a0'));
+    rail(f, -hu * 0.9, -hu * 0.44, Y0, hv * 0.86, oak);
+    rail(f, hu * 0.36, hu * 0.9, Y0, hv * 0.86, oak);
+    drums(f, -hu * 0.86, Y0, hv * 0.4, 3, shade(oak, 0.9));
+  });
 }
 
 /** 3. Stone granary on staddle stones (cf. the National Trust granaries on mushroom-shaped staddles, rat-proof). */
@@ -387,6 +425,15 @@ function buildStaddleGranary(lot: Lot): void {
     f.cyl(f.b.s, hu * 0.56, Y0, -hv * 0.3, 0.05, 0.07, C(k, '#bf9f52'), 9, 0.005);
     fence(f, -hu * 0.78, -hv * 0.7, hu * 0.78, hv * 0.76, 0.022, oak, 0.3, Y0);
   });
+  // corn stooks, sacks by the steps, side windows and a weathercock
+  detail(f, () => {
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) f.cyl(f.b.s, -hu * 0.64 + j * 0.06, Y0, hv * 0.06 + i * 0.07, 0.022, 0.056, C(k, (i + j) % 2 ? '#d0ad54' : '#bf9a44'), 7, 0.005);
+    for (const s2 of [-1, 1]) for (const dv of [0.3, 0.7]) pane(k, s2 < 0 ? u0 : u1, v0 + (v1 - v0) * dv, s2, 0, -0.012, 0.012, baseY + 0.05, baseY + 0.09);
+    sacks(f, hu * 0.2, Y0, v1 + 0.085, 4, C(k, '#e6dcc2'));
+    drums(f, -hu * 0.62, Y0, -hv * 0.46, 3, oak, true);
+    f.cyl(f.b.m, 0, baseY + h + (u1 - u0) * 0.6, (v0 + v1) / 2, 0.0035, 0.05, STEEL_DK, 4);
+    f.box(f.b.m, 0.012, baseY + h + (u1 - u0) * 0.6 + 0.036, (v0 + v1) / 2, 0.036, 0.012, 0.004, STEEL_DK);
+  });
 }
 
 /** 4. Weatherboarded mill-pond granary: white clapboard block, lucam hoist hood, waterwheel and pond. */
@@ -418,6 +465,22 @@ function buildMillPondGranary(lot: Lot): void {
     cargoCrates(f, u0 * 0.5, hv * 0.55, Y0, k.seed, { scale: 1.1 });
     propCart(f, hu * 0.02, hv * 0.62, Y0, oak, C(k, '#f0e6c8'));
   });
+  // loft door trim, sacks on the step, a plank footbridge and reeds round the pond
+  detail(f, () => {
+    doorTrim(f, lu, v1 + 0.04, 0, 1, 0.022, Y0 + h * 0.58 + 0.008, Y0 + h * 0.58 + 0.06, 0.004, { trim: board, step: false });
+    f.face(f.b.s, u0 + 0.12, v1, 0, 1, -0.026, 0.026, Y0 + 0.004, Y0 + 0.086, oak, 0, 0.0075);
+    doorTrim(f, u0 + 0.12, v1, 0, 1, 0.026, Y0 + 0.004, Y0 + 0.086, 0.0075, { trim: tar, hood: slate, leaf: oak });
+    sacks(f, lu - 0.02, Y0, v1 + 0.075, 4, C(k, '#e0d2ac'));
+    detail(f, () => {
+      f.box(f.b.s, hu * 0.55, Y0 + 0.016, hv * 0.12, hu * 0.72, 0.0075, 0.06, shade(oak, 1.2));
+      for (let i = 0; i < 9; i++) {
+        const u = hu * (0.26 + (i % 5) * 0.13), v = i < 5 ? -hv * 0.69 : hv * 0.34;
+        f.box(f.b.s, u, Y0 + 0.004, v + (i % 3) * 0.006, 0.007, 0.03 + (i % 3) * 0.009, 0.007, C(k, '#5f8a45'), { noBottom: true });
+      }
+    });
+    rail(f, -hu * 0.86, -hu * 0.3, Y0, hv * 0.86, oak);
+    drums(f, -hu * 0.9, Y0, -hv * 0.2, 3, oak, false);
+  });
 }
 
 /** 5. Cotswold wool staple hall (cf. the arcaded wool halls of Chipping Campden and Lavenham): open arcade below, gabled dormers above. */
@@ -448,6 +511,17 @@ function buildWoolStapleHall(lot: Lot): void {
     for (let i = 0; i < 3; i++) f.box(f.b.s, u0 * 0.6 + i * 0.1, Y0, v1 + 0.07, 0.07, 0.044, 0.05, C(k, '#e9e3d2'), { top: C(k, '#f6f2e6') });
     propCart(f, hu * 0.4, hv * 0.72, Y0, C(k, '#6e4f34'), C(k, '#efe8d4'));
     lamps(k, hv * 0.9);
+  });
+  // wool packs under the arcade, a weigh beam and the staple's hanging sign
+  detail(f, () => {
+    sacks(f, u1 * 0.28, Y0, v1 + 0.075, 5, C(k, '#f0ead8'));
+    sacks(f, -hu * 0.82, Y0, hv * 0.62, 4, C(k, '#e6dcc2'));
+    hangSign(f, u0 + 0.08, Y0 + gh + 0.01, v1, 0, 1, C(k, '#7a2f2a'), dark);
+    detail(f, () => {
+      for (const du of [-0.04, 0.04]) f.box(f.b.s, hu * 0.72 + du, Y0, hv * 0.62, 0.01, 0.085, 0.01, C(k, '#6e4f34'));
+      f.box(f.b.s, hu * 0.72, Y0 + 0.085, hv * 0.62, 0.11, 0.009, 0.012, C(k, '#6e4f34'));
+      for (const du of [-0.03, 0.03]) f.box(f.b.m, hu * 0.72 + du, Y0 + 0.042, hv * 0.62, 0.026, 0.006, 0.026, STEEL_DK);
+    });
   });
 }
 
@@ -487,6 +561,17 @@ function buildCarpenterShop(lot: Lot): void {
     lamps(k, hv * 0.9);
   });
   yardFlood(k, -hu * 0.86, hv * 0.82, 0.18);
+  // workshop sign, finished doors leaning to dry, offcut crates and a yard rail
+  detail(f, () => {
+    doorTrim(f, uc, v1, 0, 1, du * 0.36, Y0 + 0.006, Y0 + FLOOR_H * 0.86, 0.0055, { trim: C(k, '#d3b078'), leaf: shade(oak, 0.8) });
+    hangSign(f, u1 - 0.03, Y0 + FLOOR_H * 0.78, v1, 0, 1, C(k, '#2f5a4a'), STEEL_DK);
+    detail(f, () => {
+      for (let i = 0; i < 3; i++) f.box(f.b.s, u0 + 0.05 + i * 0.012, Y0, v1 + 0.04 + i * 0.012, 0.045, 0.082, 0.0065, shade(C(k, '#c89b62'), 0.9 + i * 0.1));
+    });
+    crateStack(f, hu * 0.3, Y0, -hv * 0.82, 4, C(k, '#b98e58'));
+    drums(f, hu * 0.74, Y0, hv * 0.62, 3, oak);
+    rail(f, hu * 0.3, hu * 0.86, Y0, hv * 0.88, oak);
+  });
 }
 
 /** 7. Blacksmith's stone forge: great chimney with a glowing hearth, lean-to cart bay, quench trough. */
@@ -517,6 +602,22 @@ function buildBlacksmithForge(lot: Lot): void {
     f.cyl(f.b.m, hu * 0.14, Y0, hv * 0.55, 0.026, 0.004, STEEL_DK, 8);
     propBollards(k.f, [[-hu * 0.7, hv * 0.8], [hu * 0.7, hv * 0.8]], Y0, oak);
     chimneyStack(f, u0 + 0.06, v0 + 0.06, Y0 + h * 1.1, 0.04, soot, 0.03);
+  });
+  // smithy: a door with a horseshoe board, coal heap, quench barrels, iron bar stock and a hitching rail
+  detail(f, () => {
+    doorTrim(f, 0, v1, 0, 1, 0.07, Y0 + 0.004, Y0 + 0.098, 0.005, { trim: shade(stone, 1.15), step: false });
+    for (const dv of [0.3, 0.72]) pane(k, u1, v0 + (v1 - v0) * dv + 0.06, 1, 0, -0.014, 0.014, Y0 + 0.055, Y0 + 0.098);
+    for (const du of [0.28, 0.68]) pane(k, u0 + (u1 - u0) * du, v0, 0, -1, -0.016, 0.016, Y0 + 0.055, Y0 + 0.098);
+    hangSign(f, u1 - 0.05, Y0 + 0.085, v1, 0, 1, C(k, '#3a424a'), STEEL_DK);
+    detail(f, () => {
+      f.dome(f.b.s, hu * 0.66, Y0, -hv * 0.5, 0.065, C(k, '#33302e'), 7, 3, 0.62);
+      f.dome(f.b.s, hu * 0.56, Y0, -hv * 0.34, 0.038, C(k, '#403c38'), 6, 2, 0.62);
+      for (let i = 0; i < 5; i++) f.box(f.b.m, hu * 0.56 + i * 0.016, Y0 + 0.006 + (i % 2) * 0.006, hv * 0.02, 0.0065, 0.0065, 0.17, shade(STEEL_DK, 1 + i * 0.12));
+      for (const dv of [-0.06, 0.06]) f.box(f.b.s, hu * 0.592, Y0, hv * 0.02 + dv, 0.085, 0.006, 0.012, oak);
+    });
+    drums(f, u0 - 0.05, Y0 + 0.008, v1 - 0.11, 2, shade(oak, 0.95));
+    crateStack(f, u0 - 0.11, Y0 + 0.008, v0 + 0.09, 2, C(k, '#8a6a42'));
+    rail(f, -hu * 0.6, -hu * 0.12, Y0, hv * 0.62, oak);
   });
 }
 
@@ -555,6 +656,18 @@ function buildWheelwrightYard(lot: Lot): void {
     f.box(f.b.s, -hu * 0.12, Y0, hv * 0.46, 0.15, 0.03, 0.05, oak, { top: shade(oak, 1.2) });
     f.box(f.b.m, -hu * 0.12, Y0 + 0.03, hv * 0.46, 0.14, 0.006, 0.006, STEEL_DK);
     lamps(k, hv * 0.9);
+  });
+  // spoked wheels, a seasoning stack of planks and a yard rail
+  detail(f, () => {
+    for (let i = 0; i < 4; i++) {
+      const u = u0 + 0.09 + i * 0.12, sp = shade(oak, 1.55);
+      f.face(f.b.s, u, v0 + 0.046, 0, 1, -0.046, 0.046, Y0 + 0.0505, Y0 + 0.0575, sp, 0, 0.0015);
+      f.face(f.b.s, u, v0 + 0.046, 0, 1, -0.0035, 0.0035, Y0 + 0.008, Y0 + 0.1, sp, 0, 0.0015);
+    }
+    for (let r = 0; r < 3; r++) for (let i = 0; i < 4 - r; i++) f.box(f.b.s, -hu * 0.6, Y0 + r * 0.015, hv * 0.04 + i * 0.024 + r * 0.012, hu * 0.42, 0.012, 0.018, shade(board, 1.1 - 0.06 * ((i + r) % 3)), { noBottom: true });
+    sacks(f, hu * 0.56, Y0, -hv * 0.04, 4, C(k, '#d9c89e'));
+    rail(f, -hu * 0.9, -hu * 0.34, Y0, hv * 0.84, oak);
+    rail(f, hu * 0.24, hu * 0.9, Y0, hv * 0.84, oak);
   });
 }
 
@@ -624,6 +737,15 @@ function buildTreadwheelQuayStore(lot: Lot): void {
     propBollards(f, [[-hu * 0.6, hv * 0.72], [-hu * 0.1, hv * 0.72], [hu * 0.4, hv * 0.72], [hu * 0.8, hv * 0.72]], Y0, STEEL_DK);
     cargoCrates(f, -hu * 0.2, hv * 0.5, Y0, k.seed, { scale: 1.1 });
     for (let i = 0; i < 2; i++) f.cyl(f.b.s, hu * 0.62 + i * 0.06, Y0, hv * 0.52, 0.022, 0.04, C(k, '#8a6a42'), 7);
+  });
+  // door surrounds, mooring rail and goods off the boat
+  detail(f, () => {
+    for (const du of [-1, 1]) doorTrim(f, du * (u1 - u0) * 0.22 + (u0 + u1) / 2, v1, 0, 1, 0.04, Y0 + 0.004, Y0 + 0.07, 0.005, { trim: shade(stone, 1.15), jambs: false, leaf: oak });
+    sacks(f, -hu * 0.66, Y0, hv * 0.46, 4, C(k, '#d9c89e'));
+    drums(f, hu * 0.7, Y0, -hv * 0.62, 4, oak, false);
+    crateStack(f, hu * 0.56, Y0, -hv * 0.78, 3, C(k, '#a8844f'));
+    rail(f, -hu * 0.88, -hu * 0.36, Y0 + 0.014, hv * 0.88, oak);
+    hangSign(f, u1 - 0.03, Y0 + FLOOR_H * 0.92, v1, 0, 1, C(k, '#2f4a6a'), STEEL_DK);
   });
 }
 
@@ -830,6 +952,20 @@ function buildBusCoachDepot(lot: Lot): void {
     lamps(k, hv * 0.9);
   });
   yardFlood(k, hu * 0.86, hv * 0.84, 0.2);
+  // window bands and wheels on the coaches, a waiting shelter and roof units
+  detail(f, () => {
+    for (let i = 0; i < 4; i++) {
+      const bu = -hu * 0.74 + i * 0.13 + (i > 1 ? hu * 0.08 : 0), bv = hv * 0.52;
+      for (const s2 of [-1, 1]) {
+        f.face(f.b.s, bu + s2 * 0.025, bv, s2, 0, -0.086, 0.086, Y0 + 0.032, Y0 + 0.049, C(k, '#44566a'), 0, 0.0025);
+        for (const dv of [-0.062, 0.062]) f.hcylU(f.b.s, bu + s2 * 0.02 - 0.006, bu + s2 * 0.02 + 0.006, bv + dv, Y0 + 0.012, 0.012, C(k, '#24262b'), 8, true);
+      }
+    }
+    for (const du of [-0.05, 0.05]) f.box(f.b.m, hu * 0.56 + du, Y0, hv * 0.34, 0.006, 0.072, 0.006, dark, { noBottom: true });
+    f.box(f.b.s, hu * 0.56, Y0 + 0.072, hv * 0.34, 0.13, 0.008, 0.06, red);
+    bench(f, hu * 0.56, hv * 0.34, true, Y0);
+    for (let i = 0; i < 2; i++) f.box(f.b.m, u1 + 0.02 + hu * (0.1 + i * 0.16), Y0 + 0.12, (v0 + v1) / 2, 0.04, 0.022, 0.04, C(k, '#aab4bc'), { noBottom: true });
+  });
 }
 
 /** 15. Victorian tram depot: brick car shed with three gabled fronts, arched gateways, rails leading out and tram cars. */
@@ -916,6 +1052,23 @@ function buildTruckStopCanopy(lot: Lot): void {
     lamps(k, hv * 0.92);
   });
   yardFlood(k, -hu * 0.88, -hv * 0.82, 0.22);
+  // picnic tables, diner side windows, roof units and pump hoses
+  detail(f, () => {
+    for (let i = 0; i < 2; i++) {
+      const u = hu * 0.42 + i * hu * 0.24, v = hv * 0.02;
+      f.box(f.b.s, u, Y0 + 0.022, v, 0.06, 0.006, 0.036, C(k, '#a5744a'), { noBottom: true });
+      f.box(f.b.s, u, Y0, v, 0.008, 0.022, 0.008, steel, { noBottom: true });
+      for (const dv of [-0.032, 0.032]) f.box(f.b.s, u, Y0 + 0.01, v + dv, 0.06, 0.005, 0.013, C(k, '#8a5d36'));
+    }
+    for (const s2 of [-1, 1]) pane(k, s2 < 0 ? du0 : du1, (dv0 + dv1) / 2, s2, 0, -0.022, 0.022, Y0 + 0.02, Y0 + 0.07, false, 0.004);
+    for (let i = 0; i < 3; i++) pane(k, du0 + (du1 - du0) * (0.2 + i * 0.3), dv0, 0, -1, -0.02, 0.02, Y0 + 0.04, Y0 + 0.07, false, 0.004);
+    for (let i = 0; i < 3; i++) f.box(f.b.m, du0 + (du1 - du0) * (0.22 + i * 0.26), Y0 + 0.095, (dv0 + dv1) / 2, 0.045, 0.02, 0.034, C(k, '#aab4bc'), { noBottom: true });
+    for (let i = 0; i < 3; i++) for (const pv of [cv0 + (cv1 - cv0) * 0.34, cv0 + (cv1 - cv0) * 0.66]) {
+      const pu = cu0 + 0.1 + i * ((cu1 - cu0 - 0.2) / 2);
+      f.box(f.b.m, pu + 0.021, Y0 + 0.012, pv, 0.005, 0.038, 0.005, C(k, '#2d3138'));
+    }
+    drums(f, hu * 0.86, Y0, -hv * 0.2, 4, C(k, '#2f5f9c'), false);
+  });
 }
 
 /** 17. Rubber-tyred gantry container yard: stacked boxes between portal cranes, a gate lodge and light masts. */
@@ -1079,6 +1232,19 @@ function buildSawtoothMakerSpace(lot: Lot): void {
     lamps(k, hv * 0.9);
   });
   yardFlood(k, -hu * 0.88, hv * 0.82, 0.2);
+  // trimmed workshop doors, rear windows, planters and a work table out front
+  detail(f, () => {
+    for (let i = 0; i < 3; i++) {
+      const uc = u0 + (u1 - u0) * (0.2 + i * 0.3);
+      doorTrim(f, uc, v1, 0, 1, 0.06, Y0 + 0.004, Y0 + 0.09, 0.005, { trim: C(k, '#3b4048'), step: false, hood: cols[(i + 1) % 3] });
+    }
+    for (let i = 0; i < 5; i++) pane(k, u0 + 0.08 + i * ((u1 - u0 - 0.16) / 4), v0, 0, -1, -0.024, 0.024, Y0 + 0.05, Y0 + 0.1, true, 0.004);
+    bed(f, -hu * 0.82, hv * 0.56, -hu * 0.42, hv * 0.66, Y0, C(k, '#d9d3c2'), C(k, '#5f9a4a'));
+    f.box(f.b.s, hu * 0.14, Y0 + 0.03, hv * 0.46, 0.11, 0.008, 0.05, C(k, '#c49a64'));
+    for (const du of [-0.045, 0.045]) f.box(f.b.m, hu * 0.14 + du, Y0, hv * 0.46, 0.007, 0.03, 0.038, STEEL_DK, { noBottom: true });
+    crateStack(f, -hu * 0.34, Y0, hv * 0.4, 4, C(k, '#b98a55'));
+    drums(f, u1 + 0.05, Y0, -hv * 0.2, 4, cols[1], false);
+  });
 }
 
 /** 21. Upholstery works: brick loft with a skylit roof lantern, stair tower with a tank, fabric bolts and spring coils at the dock. */
@@ -1266,6 +1432,19 @@ function buildDroneHubTower(lot: Lot): void {
     for (let i = 0; i < 3; i++) f.box(f.b.m, -hu * 0.5 + i * hu * 0.5, Y0 + 0.07, hv * 0.1, 0.04, 0.02, 0.04, teal);
     lamps(k, hv * 0.9);
   });
+  // delivery drones parked on the landing rings and parcels on the roof
+  detail(f, () => {
+    const drone = (a: number, y: number, col: RGB): void => {
+      const u = tu + Math.cos(a) * 0.156, v = tv + Math.sin(a) * 0.156;
+      f.box(f.b.m, u, y, v, 0.012, 0.01, 0.012, STEEL_DK, { noBottom: true });
+      f.box(f.b.s, u, y + 0.01, v, 0.05, 0.005, 0.007, col);
+      f.box(f.b.s, u, y + 0.0105, v, 0.007, 0.005, 0.05, col);
+      for (const [du, dv] of [[-0.025, 0], [0.025, 0], [0, -0.025], [0, 0.025]] as [number, number][]) f.cyl(f.b.s, u + du, y + 0.017, v + dv, 0.011, 0.003, C(k, '#2d3138'), 7);
+    };
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) drone(Math.PI / 2 + j * 2.1 + i * 0.7, Y0 + 0.22 + i * 0.18 + 0.014, C(k, j % 2 ? '#e8a428' : '#f4f4ee'));
+    for (let i = 0; i < 5; i++) f.box(f.b.s, -hu * 0.68 + i * 0.036, Y0 + 0.07, -hv * 0.34 + (i % 2) * 0.012, 0.028, 0.022 + (i % 3) * 0.006, 0.028, C(k, '#c49a64'), { noBottom: true });
+    for (const s2 of [-1, 1]) for (let i = 0; i < 5; i++) f.face(f.b.s, s2 * hu * 0.8, -hv * 0.5 + (i + 0.5) * (hv * 0.9 / 5), s2, 0, -hv * 0.07, hv * 0.07, Y0 + 0.012, Y0 + 0.058, i % 2 ? teal : C(k, '#2f5f9c'), 0, 0.004);
+  });
 }
 
 /** 26. Parcel sorting hall: wide solar-roofed hall with a glazed conveyor bridge to the inbound dock block. */
@@ -1407,6 +1586,17 @@ function buildCircuitBoardPlant(lot: Lot): void {
     lamps(k, hv * 0.92);
   });
   yardFlood(k, -hu * 0.88, hv * 0.84, 0.22);
+  // gold circuit traces down the sides, rear windows and gas bottles
+  detail(f, () => {
+    for (const s2 of [-1, 1]) for (let i = 0; i < 4; i++) {
+      const at = v0 + (v1 - v0) * (0.16 + i * 0.22), x = s2 < 0 ? u0 : u1;
+      f.face(f.b.s, x, at, s2, 0, -0.005, 0.005, Y0 + 0.004, Y0 + 0.05 + (i % 2) * 0.03, gold, 0, 0.005);
+      f.face(f.b.s, x, at, s2, 0, -0.014, 0.014, Y0 + 0.05 + (i % 2) * 0.03, Y0 + 0.068 + (i % 2) * 0.03, gold, 0, 0.005);
+    }
+    for (let i = 0; i < 6; i++) pane(k, u0 + 0.08 + i * ((u1 - u0 - 0.16) / 5), v0, 0, -1, -0.024, 0.024, Y0 + 0.05, Y0 + 0.1, true, 0.004);
+    drums(f, hu * 0.04, Y0, hv * 0.42, 5, C(k, '#3f8fd0'), true);
+    crateStack(f, -hu * 0.16, Y0, hv * 0.58, 3, C(k, '#d8d4c4'));
+  });
 }
 
 /** 30. Microfactory cell: two-high container cells with open glazed fronts, robot arms, a conveyor and an AGV, under a PV roof of tilted panels. */
@@ -1451,6 +1641,20 @@ function buildMicrofactoryCell(lot: Lot): void {
     lamps(k, hv * 0.92);
   });
   yardFlood(k, -hu * 0.88, hv * 0.84, 0.2);
+  // cell numbers, parts bins, an extractor duct and a planting strip on the street side
+  detail(f, () => {
+    for (let i = 0; i < nC; i++) f.face(f.b.s, u00 + i * cw, vA + 0.035, 0, 1, -0.085, 0.085, Y0 + 0.127, Y0 + 0.137, cols[(i + 1) % 4], 0, 0.0075);
+    detail(f, () => {
+      for (let i = 0; i < 6; i++) f.box(f.b.s, -hu * 0.78 + i * 0.052, Y0, hv * 0.56, 0.038, 0.026, 0.034, cols[i % 4], { top: C(k, '#d9dcda') });
+      for (let i = 0; i < nC; i++) {
+        f.cyl(f.b.m, u00 + i * cw + 0.055, Y0 + 0.14, vA - 0.052, 0.014, 0.07, C(k, '#aab0b4'), 6, 0.014);
+        f.cyl(f.b.m, u00 + i * cw + 0.055, Y0 + 0.21, vA - 0.052, 0.022, 0.009, C(k, '#8a9096'), 6, 0.014);
+      }
+      f.box(f.b.s, hu * 0.65, Y0 + 0.07, -hv * 0.3, hu * 0.16, 0.024, 0.06, C(k, '#b9bfc2'), { top: C(k, '#d9dcda') });
+    });
+    bed(f, -hu * 0.8, hv * 0.72, -hu * 0.2, hv * 0.84, Y0, C(k, '#dfe3e2'), C(k, '#5f9a4a'));
+    bed(f, hu * 0.14, hv * 0.72, hu * 0.56, hv * 0.84, Y0, C(k, '#dfe3e2'), C(k, '#5f9a4a'));
+  });
 }
 
 /** 31. Electric freight charging depot: big solar canopy over charge bays, charger posts, battery containers and e-trucks. */
@@ -1487,6 +1691,20 @@ function buildEvFreightDepot(lot: Lot): void {
     lamps(k, hv * 0.92);
   });
   yardFlood(k, -hu * 0.88, hv * 0.84, 0.22);
+  // panel seams on the solar canopy, wheel stops, inverter fins and charging leads
+  detail(f, () => {
+    for (let i = 1; i < 8; i++) {
+      const x = cu0 + ((cu1 - cu0) * i) / 8;
+      f.quad(f.b.s, [x - 0.003, cy + 0.0125, cv1], [x + 0.003, cy + 0.0125, cv1], [x + 0.003, cy + 0.0525, cv0], [x - 0.003, cy + 0.0525, cv0], C(k, '#c8d4e0'));
+    }
+    for (let i = 0; i < 4; i++) {
+      const uu = cu0 + 0.12 + i * ((cu1 - cu0 - 0.24) / 3);
+      f.box(f.b.s, uu + 0.07, Y0, cv0 + 0.1, 0.08, 0.012, 0.018, SAFETY, { noBottom: true });
+      f.box(f.b.s, uu + 0.014, Y0 + 0.008, cv0 + 0.13, 0.006, 0.006, 0.06, C(k, '#24262b'));
+    }
+    for (let i = 0; i < 7; i++) f.box(f.b.m, hu * 0.34 + i * hu * 0.07, Y0 + 0.09, -hv * 0.5, 0.008, 0.018, hv * 0.28, C(k, '#aab4bc'), { noBottom: true });
+    rail(f, -hu * 0.88, hu * 0.1, Y0, -hv * 0.86, STEEL);
+  });
 }
 
 /** 32. Flat-pack panel furniture plant: timber-banded hall with a cyclone dust silo, ducts and stacked cartons at the dock. */
@@ -1555,6 +1773,18 @@ function buildGrainBunkerStore(lot: Lot): void {
     lamps(k, hv * 0.92);
   });
   yardFlood(k, -hu * 0.86, hv * 0.84, 0.22);
+  // a weigh hut, spilt grain, conveyor trestles and filled sacks
+  detail(f, () => {
+    const hx = -hu * 0.78, hz = hv * 0.26;
+    f.rbox(f.b.s, hx - 0.045, hz - 0.035, hx + 0.045, hz + 0.035, Y0, 0.064, C(k, '#e4dcc4'));
+    f.gable(f.b.s, hx, Y0 + 0.064, hz, 0.09, 0.07, 0.032, red, true, 0.008);
+    pane(k, hx, hz + 0.035, 0, 1, -0.022, 0.022, Y0 + 0.024, Y0 + 0.05, true, 0.004);
+    const za = tv + 0.05, zb = hv * 0.4;
+    for (const t of [0.3, 0.62]) for (const du of [-0.016, 0.016]) f.box(f.b.m, tu + du, Y0, za + (zb - za) * t, 0.007, 0.34 - 0.34 * t + 0.03, 0.007, STEEL_DK, { noBottom: true });
+    for (let i = 0; i < 3; i++) f.cyl(f.b.s, hu * 0.68 + (i % 2) * 0.05, Y0, hv * 0.16 + i * 0.075, 0.042 - i * 0.006, 0.036 - i * 0.005, C(k, '#d9b45a'), 9, 0.003);
+    sacks(f, u0 + 0.14, Y0, v1 + 0.07, 5, C(k, '#e6dcc2'));
+    sacks(f, u0 + 0.38, Y0, v1 + 0.07, 3, C(k, '#d9c89e'));
+  });
 }
 
 /** 34. Battery-swap service station: tilted canopy over a glazed robotic bay, stocked pack racks and a green charge wall. */
@@ -1589,6 +1819,26 @@ function buildBatterySwapStation(lot: Lot): void {
     lamps(k, hv * 0.92);
   });
   yardFlood(k, -hu * 0.84, hv * 0.84, 0.2);
+  // side service doors, battery cabinets with status lamps, a price post and planting
+  detail(f, () => {
+    for (const s of [-1, 1]) {
+      const x = s < 0 ? u0 : u1;
+      for (const dv of [0.3, 0.68]) f.face(f.b.s, x, v0 + (v1 - v0) * dv, s, 0, -0.045, 0.045, Y0, Y0 + 0.085, C(k, '#9aa2a8'), 0, 0.004);
+      for (const dv of [0.3, 0.68]) doorTrim(f, x, v0 + (v1 - v0) * dv, s, 0, 0.045, Y0, Y0 + 0.085, 0.004, { trim: green, step: false });
+      pane(k, x, v0 + (v1 - v0) * 0.49, s, 0, -0.014, 0.014, Y0 + 0.095, Y0 + 0.125, true);
+    }
+    detail(f, () => {
+      for (let i = 0; i < 4; i++) {
+        f.box(f.b.s, -hu * 0.82, Y0, -hv * 0.3 + i * 0.075, 0.05, 0.072, 0.055, C(k, '#dfe3e2'), { top: C(k, '#8a9096') });
+        f.face(f.b.s, -hu * 0.82 + 0.025, -hv * 0.3 + i * 0.075, 1, 0, -0.018, 0.018, Y0 + 0.048, Y0 + 0.058, green, 0, 0.0035);
+      }
+      f.box(f.b.m, hu * 0.82, Y0, hv * 0.62, 0.012, 0.11, 0.012, STEEL);
+      f.box(f.b.s, hu * 0.82, Y0 + 0.11, hv * 0.62, 0.07, 0.055, 0.018, green, { top: shade(green, 1.25) });
+      f.face(f.b.s, hu * 0.82, hv * 0.62 + 0.009, 0, 1, -0.024, 0.024, Y0 + 0.13, Y0 + 0.148, C(k, '#f2f6f4'), 0, 0.0035);
+    });
+    roofBits(f, u0, v0, u1 - 0.12, v1, Y0 + 0.14, C(k, '#c4cacd'));
+    bed(f, -hu * 0.86, v0 - 0.09, hu * 0.3, v0 - 0.035, Y0, C(k, '#d9dcda'), C(k, '#5f9a4a'));
+  });
 }
 
 /** 35. Stacked-container pop-up warehouse: a ring of 1-3 high containers around a timber deck, a half-open tarp awning and dock lights. */
@@ -1621,6 +1871,18 @@ function buildContainerPopupStore(lot: Lot): void {
     lamps(k, hv * 0.92);
   });
   yardFlood(k, hu * 0.84, hv * 0.84, 0.2);
+  // cafe tables on the deck, planters and stacked goods: a shop made of containers
+  detail(f, () => {
+    for (const [u, v] of [[-hu * 0.46, hv * 0.08], [hu * 0.08, hv * 0.12]] as [number, number][]) {
+      f.cyl(f.b.m, u, Y0 + 0.012, v, 0.004, 0.03, STEEL, 6);
+      f.cyl(f.b.s, u, Y0 + 0.042, v, 0.026, 0.006, C(k, '#f2ead6'), 9);
+      for (const du of [-0.042, 0.042]) f.box(f.b.s, u + du, Y0 + 0.012, v, 0.018, 0.022, 0.018, C(k, '#c8553a'), { noBottom: true });
+    }
+    bed(f, -hu * 0.72, hv * 0.68, -hu * 0.3, hv * 0.76, Y0, C(k, '#d9d3c2'), C(k, '#5f9a4a'));
+    bed(f, hu * 0.28, hv * 0.68, hu * 0.68, hv * 0.76, Y0, C(k, '#d9d3c2'), C(k, '#5f9a4a'));
+    crateStack(f, -hu * 0.56, Y0 + 0.012, -hv * 0.36, 4, C(k, '#b98a55'));
+    drums(f, hu * 0.82, Y0, -hv * 0.62, 4, C(k, '#2f7a8c'), false);
+  });
 }
 
 /* ========================================================================================== */

@@ -23,6 +23,7 @@ import {
   type Lot,
   type WinOpts,
 } from '../kit.ts';
+import { crateStack, doorTrim, drums, rail, sacks, wallKit, winTrim } from './civicTrim.ts';
 import { lorry, propBarrel, propBollards, propCart, propForklift, propLadder, propPallet, propStripes, propVent } from '../industrial.ts';
 import { COOL_LIT, dayGlassTint, emitStrut } from '../world/shared.ts';
 import { panels, roofBox, roofEdge, signBoard, stripes } from '../civicKit.ts';
@@ -44,6 +45,8 @@ interface C {
   seed: number;
   wc: (c: RGB) => RGB;
   col: (hex: string) => RGB;
+  /** Blocks that already have their rain pipes. */
+  kitted: Set<string>;
 }
 
 function mk(lot: Lot, prime: number): C {
@@ -62,6 +65,7 @@ function mk(lot: Lot, prime: number): C {
     seed: lot.tx * prime + lot.ty * 53,
     wc,
     col: (hex: string) => wc(rgb(hex)),
+    kitted: new Set(),
   };
 }
 
@@ -103,6 +107,14 @@ function bays(c: C, side: 'v' | 'u', a0: number, a1: number, wall: number, y: nu
     const cu = side === 'v' ? a : wall, cv = side === 'v' ? wall : a;
     f.face(f.b.s, cu, cv, nu, nv, -hw, hw, y, y + dh, c.col('#59636d'), 0, 0.02);
     if (c.on) f.face(f.b.e, cu, cv, nu, nv, -hw * 0.82, hw * 0.82, y + dh * 0.42, y + dh * 0.9, rgb(hex), 2.6, 0.024);
+  }
+  for (let i = 0; i < n; i++) {
+    const a = a0 + cell * (i + 0.5);
+    const cu = side === 'v' ? a : wall, cv = side === 'v' ? wall : a;
+    detail(f, () => {
+      for (const t of [0.13, 0.26]) f.face(f.b.s, cu, cv, nu, nv, -hw * 0.95, hw * 0.95, y + dh * t, y + dh * t + 0.004, c.col('#3b434c'), 0, 0.0225);
+    });
+    doorTrim(f, cu, cv, nu, nv, hw, y, y + dh, 0.02, { trim: c.col('#d9d3c4'), step: false });
   }
   detail(f, () => {
     const dk = c.col('#2c3036'), ylw = c.col('#e8b83a');
@@ -227,12 +239,26 @@ function yardFlood(c: C, u: number, v: number, h = 0.22): void {
 function glass(c: C, cu: number, cv: number, nu: number, nv: number, t0: number, t1: number, y0: number, y1: number, hex = '#6f9bb8', off = 0.004): void {
   const g = dayGlassTint(rgb(hex), COOL_LIT, c.on, 0.15);
   c.f.face(c.f.b.g, cu, cv, nu, nv, t0, t1, y0, y1, c.wc(g), c.on ? 0.19 : 0, off);
+  winTrim(c.f, cu, cv, nu, nv, t0, t1, y0, y1, off, c.col('#dbd3bf'), { ext: 0.004 });
 }
 
 /** Window rows on the chosen sides of a block (office schedule, so never above e 0.228). */
+/** A row of `n` windows on a back (-v) wall; call inside `detail()`. */
+function rearRow(c: C, u0: number, u1: number, v: number, y0: number, y1: number, n: number): void {
+  const cell = (u1 - u0) / n;
+  for (let i = 0; i < n; i++) glass(c, u0 + cell * (i + 0.5), v, 0, -1, -cell * 0.24, cell * 0.24, y0, y1, '#6f93a8', 0.004);
+}
+
 function wins(c: C, u0: number, v0: number, u1: number, v1: number, y: number, floors: number, sides: number[], o: WinOpts = {}, fh = FLOOR_H): void {
   const ys = rowYs(y, floors, fh, 0.03);
-  for (const s of sides) windowRows(c.f, u0, v0, u1, v1, s, ys, c.seed + s * 7, { office: true, lit: c.lit, winH: fh * 0.55, ...o });
+  const stone = c.col('#dbd3bf');
+  for (const s of sides) windowRows(c.f, u0, v0, u1, v1, s, ys, c.seed + s * 7, { office: true, lit: c.lit, winH: fh * 0.55, sill: stone, lintel: stone, mullion: stone, ...o });
+  // rain pipes and a meter box, once for each block that stands on the ground
+  const key = `${u0},${v0},${u1},${v1}`;
+  if (y < 0.05 && !c.kitted.has(key)) {
+    c.kitted.add(key);
+    wallKit(c.f, u0, v0, u1, v1, y, y + floors * fh, { pipe: c.col('#6d7379'), trim: stone, door: c.col('#4f5a62'), hu: c.hu, hv: c.hv });
+  }
 }
 
 /**
@@ -407,6 +433,16 @@ function buildBoilerHouse(lot: Lot): void {
     propBarrel(f, hu * 0.72, hv * 0.55, Y0, c.col('#8c6a44'));
     lampPost(f, hu * 0.3, hv * 0.8, Y0, 0.1, c.on);
   });
+  // water tank, coal sacks, a pipe bridge to the flue and back windows
+  detail(f, () => {
+    rearRow(c, u0, u1, v0, Y0 + 0.11, Y0 + 0.175, 4);
+    for (const du of [-0.03, 0.03]) for (const dv of [-0.026, 0.026]) f.box(f.b.m, hu * 0.62 + du, Y0, hv * 0.22 + dv, 0.009, 0.065, 0.009, c.col('#5a636c'), { noBottom: true });
+    f.cyl(s, hu * 0.62, Y0 + 0.065, hv * 0.22, 0.05, 0.075, c.col('#7c5a3c'), 9, 0.05, c.col('#5f4630'));
+    f.cyl(f.b.m, hu * 0.62, Y0 + 0.082, hv * 0.22, 0.053, 0.008, c.col('#4a5058'), 9);
+    f.cyl(f.b.m, hu * 0.62, Y0 + 0.118, hv * 0.22, 0.053, 0.008, c.col('#4a5058'), 9);
+    sacks(f, hu * 0.14, Y0, hv * 0.58, 4, c.col('#8d8676'));
+    rail(f, hu * 0.34, hu * 0.86, Y0, hv * 0.9, c.col('#5a636c'));
+  });
 }
 
 /** Foundry moulding shop with a riveted iron cupola furnace, charging ramp and ladle crane. */
@@ -449,6 +485,13 @@ function buildCupolaFoundry(lot: Lot): void {
     for (let i = 0; i < 4; i++) f.box(f.b.s, -hu * 0.6 + i * 0.09, Y0, hv * 0.62, 0.06, 0.022, 0.05, c.col('#c9b896'));
     propCart(f, -hu * 0.1, hv * 0.84, Y0, c.col('#7a5a3c'), c.col('#4f5359'));
     lampPost(f, hu * 0.42, hv * 0.82, Y0, 0.1, c.on);
+  });
+  // stacked pig iron, moulding flasks and coke bins, with windows along the back
+  detail(f, () => {
+    rearRow(c, u0, u1, v0, Y0 + 0.04, Y0 + 0.105, 5);
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 4 - i; j++) f.box(f.b.m, -hu * 0.82 + j * 0.036 + i * 0.018, Y0 + i * 0.014, hv * 0.46, 0.028, 0.013, 0.08, c.col(i % 2 ? '#6f7882' : '#8a949e'), { noBottom: true });
+    for (let i = 0; i < 3; i++) f.box(f.b.s, -hu * 0.34 + i * 0.075, Y0, hv * 0.46, 0.056, 0.02 + i * 0.007, 0.05, c.col('#8c6a44'), { top: c.col('#3f3a34'), noBottom: true });
+    drums(f, hu * 0.8, Y0, hv * 0.16, 3, c.col('#7a5a48'), false);
   });
 }
 
@@ -494,6 +537,15 @@ function buildBlastFurnaceWorks(lot: Lot): void {
     propCart(f, hu * 0.25, hv * 0.8, Y0, c.col('#7a5a3c'), c.col('#4f5359'));
     lampPost(f, -hu * 0.82, hv * 0.82, Y0, 0.1, c.on);
   });
+  // ironstone heaps, pig bars laid out to cool and cast-house windows
+  detail(f, () => {
+    rearRow(c, cu0, cu1, cv0, Y0 + 0.04, Y0 + 0.095, 4);
+    for (let i = 0; i < 6; i++) f.box(f.b.m, hu * 0.26 + i * 0.03, Y0, hv * 0.38, 0.017, 0.011, 0.09, c.col(i % 2 ? '#7d848c' : '#9aa3ab'), { noBottom: true });
+    f.dome(f.b.s, hu * 0.78, Y0, hv * 0.24, 0.055, c.col('#8a5a46'), 7, 3, 0.6);
+    f.dome(f.b.s, hu * 0.72, Y0, hv * 0.06, 0.038, c.col('#9a6a50'), 6, 2, 0.6);
+    drums(f, -hu * 0.5, Y0, hv * 0.76, 4, c.col('#5c6670'), true);
+    crateStack(f, -hu * 0.2, Y0, hv * 0.74, 3, c.col('#8c6a44'));
+  });
 }
 
 /** Glassworks: a tall brick cone furnace with hooped shell and glowing arches, pot-house and annealing shed. */
@@ -531,6 +583,13 @@ function buildGlassworksCone(lot: Lot): void {
     for (let i = 0; i < 3; i++) f.box(f.b.s, hu * 0.2 + i * 0.07, Y0, hv * 0.42, 0.05, 0.04, 0.05, c.col('#cdb77a'));
     lorry(f, hu * 0.5, hv * 0.72, Y0, true, c.col('#7a6a4e'), c.col('#e4dccb'));
     lampPost(f, -hu * 0.82, hv * 0.84, Y0, 0.1, c.on);
+  });
+  // straw-packed crates, casks and a timber rail round the yard
+  detail(f, () => {
+    sacks(f, -hu * 0.76, Y0, hv * 0.62, 4, c.col('#d8c58a'));
+    crateStack(f, hu * 0.64, Y0, hv * 0.5, 4, c.col('#b98e58'));
+    drums(f, hu * 0.56, Y0, hv * 0.72, 3, c.col('#8c6a44'), true);
+    rail(f, -hu * 0.88, -hu * 0.42, Y0, hv * 0.88, c.col('#7a5a3c'));
   });
 }
 
@@ -694,6 +753,13 @@ function buildMaltHouseKilns(lot: Lot): void {
     lampPost(f, hu * 0.8, hv * 0.8, Y0, 0.1, c.on);
   });
   yardFlood(c, -hu * 0.84, hv * 0.84, 0.22);
+  // barley sacks on the dock, casks by the end wall and windows to the back of the floors
+  detail(f, () => {
+    rearRow(c, u0, u1, v0, Y0 + 0.035, Y0 + 0.085, 7);
+    sacks(f, -hu * 0.12, Y0, hv * 0.69, 5, c.col('#d8c58a'));
+    drums(f, -hu * 0.84, Y0, hv * 0.62, 4, c.col('#8c6a44'), true);
+    crateStack(f, hu * 0.7, Y0, hv * 0.66, 3, c.col('#a8844f'));
+  });
 }
 
 /** Whisky bonded warehouses: three gabled rickhouses with slit windows, barrel yards, a rail spur and a still house. */
@@ -804,6 +870,14 @@ function buildSawtoothWeavingShed(lot: Lot): void {
     lampPost(f, hu * 0.6, hv * 0.82, Y0, 0.1, c.on);
   });
   yardFlood(c, -hu * 0.84, hv * 0.84, 0.2);
+  // cloth bales by the doors and dye drums along the side
+  detail(f, () => {
+    rearRow(c, u0, u1, v0, Y0 + 0.035, Y0 + 0.09, 8);
+    for (let i = 0; i < 5; i++) f.box(f.b.s, -hu * 0.82 + (i % 3) * 0.05, Y0 + (i > 2 ? 0.026 : 0), hv * 0.64, 0.042, 0.026, 0.04, c.col(['#c8455c', '#3f7fa6', '#e8b43a'][i % 3]), { noBottom: true });
+    drums(f, hu * 0.72, Y0, hv * 0.4, 4, c.col('#3f6a8c'), false);
+    crateStack(f, hu * 0.36, Y0, hv * 0.84, 3, c.col('#a8844f'));
+    rail(f, -hu * 0.86, -hu * 0.56, Y0, hv * 0.88, c.col('#5a636c'));
+  });
 }
 
 /** Jute mill: a four-storey brick block beside a tall bracketed campanile chimney, with a bale yard. */
@@ -941,6 +1015,13 @@ function buildRollingMillHall(lot: Lot): void {
     propStripes(f, 0, a1, 0, 1, -0.05, 0.05, Y0 + 0.02, Y0 + 0.07);
   });
   yardFlood(c, -hu * 0.84, hv * 0.84, 0.22);
+  // billet stacks, a plate rack and windows along the back of the high bay
+  detail(f, () => {
+    rearRow(c, u0, u1, v0, Y0 + 0.14, Y0 + 0.2, 8);
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 4; j++) f.box(f.b.m, -hu * 0.5 + j * 0.024, Y0 + i * 0.015, hv * 0.8, 0.018, 0.012, 0.11, c.col((i + j) % 2 ? '#8a949e' : '#a6aeb6'), { noBottom: true });
+    for (let i = 0; i < 4; i++) f.box(f.b.m, -hu * 0.24 + i * 0.026, Y0, hv * 0.82, 0.008, 0.05, 0.085, c.col('#b8c0c8'), { noBottom: true });
+    drums(f, hu * 0.84, Y0, hv * 0.46, 3, c.col('#d9a638'), false);
+  });
 }
 
 /** Ship-building yard: a barrel-vaulted fabrication hall behind a berth with a hull on keel blocks under a portal crane. */
@@ -1759,6 +1840,12 @@ function buildFloatGlassLine(lot: Lot): void {
     lampPost(f, hu * 0.82, hv * 0.84, Y0, 0.1, c.on);
   });
   yardFlood(c, -hu * 0.84, hv * 0.84, 0.22);
+  // crates of packed glass and spare drums behind the cutting hall
+  detail(f, () => {
+    for (let i = 0; i < 4; i++) f.box(f.b.s, hu * 0.2 + i * 0.07, Y0, hv * 0.16, 0.05, 0.06, 0.026, c.col('#b98e58'), { top: c.col('#d5ab70'), noBottom: true });
+    rearRow(c, hu0, hu1, v0, Y0 + 0.05, Y0 + 0.13, 2);
+    drums(f, -hu * 0.86, Y0, hv * 0.12, 3, c.col('#5c6670'), false);
+  });
 }
 
 /** Textile recycling plant: a sorting shed with a PV mono-pitch roof, a cyclone line, a fibre silo and colourful bale stacks. */

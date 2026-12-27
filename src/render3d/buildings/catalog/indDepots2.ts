@@ -9,6 +9,7 @@
  */
 import { SIDE_N } from '../kit.ts';
 import { archFace } from '../heroKit.ts';
+import { crateStack, drums } from './civicTrim.ts';
 import { COOL_LIT, dayGlassTint, emitStrut } from '../world/shared.ts';
 import type { ComIndVariantEntry } from '../commercialIndustrialVariants.ts';
 import {
@@ -1745,6 +1746,13 @@ function buildFoldedSteelLab(lot: Lot): void {
   cars(k, k.u(-0.1), k.u(0.92), k.v(0.38), 0.068);
   trees(k, 0, 0.08, -0.95, 0.95, 0.24, 0.48);
   lamps(k, 0, -0.9, 0.9, 0.6);
+  // plate racks, gas bottles and offcut crates beside the testing pad
+  detail(f, () => {
+    for (let i = 0; i < 5; i++) f.box(f.b.s, k.u(-0.14) + i * 0.022, Y0, k.v(0.62), 0.007, 0.07 - (i % 2) * 0.012, 0.085, k.c(rust[i % 4]), { noBottom: true });
+    f.rbox(f.b.m, k.u(-0.14) - 0.012, k.v(0.62) - 0.046, k.u(-0.14) + 0.1, k.v(0.62) + 0.046, Y0, 0.0085, k.c('#3f444a'));
+    drums(f, k.u(-0.9), Y0, k.v(0.72), 4, k.c('#c8455c'), true);
+    crateStack(f, k.u(-0.62), Y0, k.v(0.82), 3, k.c('#b98a55'));
+  });
 }
 
 export const IND_DEPOTS2_CATALOG: readonly ComIndVariantEntry[] = [

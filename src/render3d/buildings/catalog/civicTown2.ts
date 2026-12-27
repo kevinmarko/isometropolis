@@ -22,6 +22,7 @@ import {
 } from '../civicStyleCatalog.ts';
 import { archFace } from '../heroKit.ts';
 import { smallBoat } from '../civicKit.ts';
+import { bed, crateStack, drums, rail as fenceRun } from './civicTrim.ts';
 import { FLOOR_H, P, bench, clockFace, detail, domeOnDrum, fountain, gambrelRoof, lampPost, parapet, pitchedRoof, type Lot } from '../kit.ts';
 import { dayGlassTint, WARM_LIT, COOL_LIT } from '../world/shared.ts';
 import {
@@ -318,12 +319,12 @@ function ctHighRise(lot: Lot): void {
   f.rbox(s, X(q[0]), Y(q[1]), X(q[2]), Y(-0.51), py, y0 - py - 0.001, wc(stone));
   let y = y0;
   for (let g = 0; g * 3 < fl; g++) {
-    const c = gbox(k, [q[0] + 0.03, q[1] + 0.03, q[2] - 0.03, q[3] - 0.03], y, fh * 1.1, 1, bronze, { warm: true, e: 0.225, pitch: k.by(0.06, 0.08, 0.1) });
+    const c = gbox(k, [q[0] + 0.03, q[1] + 0.03, q[2] - 0.03, q[3] - 0.03], y, fh * 1.1, 1, bronze, { sills: false, warm: true, e: 0.225, pitch: k.by(0.06, 0.08, 0.1) });
     y = c.top;
     const n = Math.min(2, fl - g * 3 - 1);
     if (n > 0) {
       const b = box(k, q, y, fh * n, stone);
-      for (const d of [0, 1, 2, 3] as const) { const o = d === 0 ? [b.um, b.v1, 0, 1, b.w] : d === 1 ? [b.u1, b.vm, 1, 0, b.d] : d === 2 ? [b.um, b.v0, 0, -1, b.w] : [b.u0, b.vm, -1, 0, b.d]; for (let r = 0; r < n; r++) strip(k, o[0], o[1], o[2], o[3], o[4] - 0.03, y + r * fh + 0.022, y + (r + 1) * fh - 0.016, Math.round(o[4] / k.by(0.05, 0.065, 0.085)), dayGlassTint(C.glass, COOL_LIT, on, 0.14), on ? 0.17 : 0, 0.004, 0.6); }
+      for (const d of [0, 1, 2, 3] as const) { const o = d === 0 ? [b.um, b.v1, 0, 1, b.w] : d === 1 ? [b.u1, b.vm, 1, 0, b.d] : d === 2 ? [b.um, b.v0, 0, -1, b.w] : [b.u0, b.vm, -1, 0, b.d]; for (let r = 0; r < n; r++) strip(k, o[0], o[1], o[2], o[3], o[4] - 0.03, y + r * fh + 0.022, y + (r + 1) * fh - 0.016, Math.round(o[4] / k.by(0.05, 0.065, 0.085)), dayGlassTint(C.glass, COOL_LIT, on, 0.14), on ? 0.17 : 0, 0.004, 0.6, false); }
       y = b.top;
     }
   }
@@ -960,6 +961,12 @@ function fiWedge(lot: Lot): void {
   f.rbox(s, X(-0.93), Y(-0.1), X(-0.93) + 0.02, Y(-0.1) + k.t(0.09), py, k.by(0.42, 0.56, 0.68), wc(con)); f.face(s, X(-0.93) + 0.02, Y(-0.1) + k.t(0.045), 1, 0, -k.t(0.03), k.t(0.03), py + k.by(0.28, 0.38, 0.46), py + k.by(0.4, 0.53, 0.65), cr, 0, 0.004);
   fireYard(k, bays, hw, g.v1);
   trees(k, [[-0.8, -0.86, 0.6], [0.9, -0.9, 0.7]]);
+  // hose racks, breathing-gear bottles and crew windows round the back
+  detail(f, () => {
+    for (let i = 0; i < 5; i++) f.face(k.g, u0 + 0.06 + i * ((u1 - u0 - 0.12) / 4), v0, 0, -1, -0.022, 0.022, py + 0.05, py + 0.1, gl, on ? 0.23 : 0, 0.004);
+    drums(f, X(-0.92), py, Y(0.18), 4, wc(red), false);
+    crateStack(f, X(0.92), py, Y(-0.5), 3, wc(con));
+  });
 }
 
 // ============================================================================
@@ -1021,6 +1028,12 @@ function plPavilion(lot: Lot): void {
   detail(f, () => { const u = X(-0.82), v = Y(F - 0.12); f.box(s, u, py + 0.008, v, 0.006, 0.08, 0.006, wc(cedar)); f.box(s, u + 0.06, py + 0.008, v, 0.006, 0.08, 0.006, wc(cedar)); f.box(s, u + 0.03, py + 0.046, v + 0.0005, 0.07, 0.044, 0.008, wc(wh)); }); if (!k.boarded) bench(f, X(0.82), Y(F) - 0.05, true, py + 0.008);
   trees(k, [[-0.86, -0.84, 0.8], [0.88, -0.84, 0.85], [-0.9, -0.2, 0.55], [0.92, -0.16, 0.55]]);
   patrol(k, D); lampPost(f, -k.hu + 0.05, k.hv - 0.04, py, 0.09, on);
+  // a ramp rail, bike stands and clipped beds round the police box
+  detail(f, () => {
+    for (const a of [-1, 1]) bed(f, a < 0 ? -S - 0.02 : S * 0.55, Y(F) + 0.028, a < 0 ? -S * 0.45 : S + 0.02, Y(F) + 0.056, py, wc(wh), wc(rgb('#5f9a4a')));
+    for (let i = 0; i < 4; i++) f.box(k.m, X(-0.9) + i * 0.022, py, Y(F) + 0.04, 0.006, 0.032, 0.05, P.steel, { noBottom: true });
+    fenceRun(f, -S - 0.04, -S * 0.45, py, Y(F) + 0.078, wc(blue));
+  });
 }
 
 /** River police: a white boarded boathouse on piles over a dock basin, with launches moored under a look-out deck. */
