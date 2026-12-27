@@ -61,7 +61,7 @@ import {
 } from './kit.ts';
 import { paint, panels, parasol, planterBox, ringBand, roofEdge, signBoard, smallBoat, stripes } from './civicKit.ts';
 import { archFace } from './heroKit.ts';
-import { lorry, plume, propBarrel, propBollards, propCart, propHoop, propLadder, propPallet, propRail, propStripes, propTractor, propValve, propVent, roofStrips, yardShrub } from './industrial.ts';
+import { lorry, plume, propBarrel, propBollards, propCart, propHoop, propLadder, propPallet, propRail, propStripes, propTractor, propValve, propVent, roofStrips, wallDoor, wallDownpipe, wallRef, wallWindow, yardShrub } from './industrial.ts';
 import { FLOOD_CROWN_E, floodWash, floodlights } from './landmarks.ts';
 import { emitHolidayGarland } from './seasonProps.ts';
 
@@ -910,6 +910,18 @@ function buildCinema(lot: Lot): void {
     f.box(f.b.m, -0.1, deckY + 0.016, d * 0.72, 0.012, 0.035, 0.14, gold);
     f.box(f.b.m, 0.1, deckY + 0.016, d * 0.72, 0.012, 0.035, 0.14, gold);
     propVent(f, w * 0.4, -d * 0.46, topY + 0.12, LIFTED_STEEL);
+    // auditorium back-of-house: exit doors with canopies, poster frames, downpipes and the air ducts on the roof
+    const iron = weatherCol(lot, P.steelDark);
+    for (const dir of [1, 3, 2]) {
+      const side = wallRef(-w * 0.8, -d * 0.76, w * 0.8, d * 0.44, dir);
+      const exits = dir === 2 ? [-side.w * 0.28, side.w * 0.28] : [-side.w * 0.24];
+      for (const t of exits) wallDoor(f, side, t, deckY + 0.016, 0.084, weatherCol(lot, P.door), gold, MARQUEE_RED);
+      if (dir !== 2) for (const t of [side.w * 0.04, side.w * 0.26]) wallWindow(f, side, t, deckY + 0.05, 0.075, 0.09, gold);
+      for (const t of [-side.w / 2 + 0.03, side.w / 2 - 0.03]) wallDownpipe(f, side, t, deckY + 0.016, topY, iron);
+    }
+    f.rbox(f.b.m, -w * 0.64, -d * 0.1, -w * 0.5, d * 0.2, topY + 0.018, 0.028, LIFTED_STEEL);
+    f.rbox(f.b.m, w * 0.5, -d * 0.1, w * 0.64, d * 0.2, topY + 0.018, 0.028, LIFTED_STEEL);
+    for (const u of [-w * 0.45, 0, w * 0.45]) propVent(f, u, -d * 0.47, topY + 0.118, LIFTED_STEEL);
   });
 }
 

@@ -17,6 +17,7 @@
  */
 import { rgb, shade, type GeoBatch, type RGB, type V3 } from '../geoKit.ts';
 import { MARGIN, P, detail, farOnly, keepColours, pad, pitchedRoof, tintCol, weatherCol, type Frame, type Lot } from './kit.ts';
+import { propFenceRun } from './industrial.ts';
 
 export type HuntingStructureType = 'hunting_lodge';
 
@@ -181,6 +182,34 @@ function drawLodge(lot: Lot): void {
   detail(f, () => {
     f.box(s, cu, stackTop, cv, cw + 0.014, 0.01, cw + 0.014, shade(stone, 1.08), { top: shade(stone, 0.8) });
     f.cyl(m, cu, stackTop + 0.01, cv, 0.011, 0.016, wc(P.steelDark), 6, 0.009);
+  });
+
+  // ---- Side and back windows, a woodshed lean-to, the path, pines behind and a rail fence (near only). ----
+  detail(f, () => {
+    const pane = wc(WINDOW_PANE);
+    // shuttered window in the +u gable wall and two in the back wall
+    f.box(s, CU1 + 0.0095, WALL_Y + 0.046, vm, 0.012, 0.052, 0.062, timber);
+    f.box(s, CU1 + 0.0115, WALL_Y + 0.052, vm, 0.015, 0.038, 0.044, pane);
+    for (const bu of [um - 0.12, um + 0.1]) {
+      f.box(s, bu, WALL_Y + 0.046, CV0 - 0.0095, 0.062, 0.052, 0.012, timber);
+      f.box(s, bu, WALL_Y + 0.052, CV0 - 0.0115, 0.044, 0.038, 0.015, pane);
+    }
+    // lean-to log store against the back half of the +u wall
+    const lu1 = CU1 + 0.12;
+    for (const pv of [CV0 + 0.02, vm - 0.05]) f.box(s, lu1, DECK, pv, 0.012, 0.085, 0.012, timber);
+    f.quad(s, [CU1 + 0.008, DECK + 0.135, CV0], [CU1 + 0.008, DECK + 0.135, vm - 0.03], [lu1 + 0.02, DECK + 0.088, vm - 0.03], [lu1 + 0.02, DECK + 0.088, CV0], shade(roofCol, 1.1));
+    for (let i = 0; i < 3; i++) f.hcylU(s, CU1 + 0.014, lu1 - 0.012, CV0 + 0.05 + i * 0.036, DECK + 0.02, 0.018, shade(logCol, 1.1 - i * 0.08), 6, true);
+    // flagstones from the road to the step
+    for (let i = 0; i < 6; i++) f.flat(s, DOOR_U - 0.026 + (i % 2) * 0.014, CV1 + 0.065 + i * 0.065, DOOR_U + 0.026 + (i % 2) * 0.014, CV1 + 0.11 + i * 0.065, DECK + 0.0035, shade(stone, 1.05));
+    // rail fence along the sides and the road, open at the path
+    const e = hu - MARGIN - 0.012;
+    propFenceRun(f, -e, -e, -e, e, DECK, timber);
+    propFenceRun(f, e, -e, e, e, DECK, timber);
+    propFenceRun(f, -e, e, DOOR_U - 0.09, e, DECK, timber);
+    propFenceRun(f, DOOR_U + 0.09, e, e, e, DECK, timber);
+    // two pines at the back of the clearing
+    f.tree(0.32, -0.31, 0.34, lot.r(231), true, DECK);
+    f.tree(0.36, -0.1, 0.24, lot.r(232), true, DECK);
   });
 
   // ---- Yard props (near only): woodpile and stump on the left, drying rack on the right. ----

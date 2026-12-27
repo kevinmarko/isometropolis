@@ -37,7 +37,7 @@ import {
   weatherCol,
   windowRows,
 } from './kit.ts';
-import { yardPaint, yardShrub } from './industrial.ts';
+import { propFenceRun, propTrough, yardPaint, yardShrub } from './industrial.ts';
 
 interface Ctx {
   f: Frame;
@@ -342,6 +342,11 @@ export function buildDairyFarm(lot: Lot): void {
       });
     }
   }
+  detail(f, () => {
+    // rail fence along the back field and a water trough in the paddock (farms are common: kept inside the farm budget)
+    propFenceRun(f, -hu + 0.035, -hv + 0.035, hu - 0.035, -hv + 0.035, Y0, wc(P.woodLight));
+    if (pu1 - pu0 > 0.12 && pv1 - pv0 > 0.12) propTrough(f, pu1 - 0.06, pv0 + 0.035, Y0 + 0.004, true, wc(P.wood));
+  });
   // round bales and churns in the barn yard
   if (!boarded) {
     detail(f, () => {
@@ -430,6 +435,8 @@ export function buildGrainFarm(lot: Lot): void {
   });
   const fu0 = hu1 + 0.05;
   if (hu - 0.05 - fu0 > 0.1) cropRows(f, fu0, yv1 + 0.04, hu - 0.05, hv - 0.05, r(675) < 0.5, wc(r(676) < 0.75 ? CROP_GOLD : CROP_GREEN), wc(FURROW), 0.085);
+  // a short run of rail fence closes the field off from the road (farms are common: kept inside the farm budget)
+  detail(f, () => propFenceRun(f, hu - 0.47, hv - 0.026, hu - 0.033, hv - 0.026, Y0, wc(P.woodLight)));
   if (!boarded) {
     detail(f, () => {
       const tc = wc(pick(TRACTOR_COLS, r(677)));

@@ -39,6 +39,7 @@ import {
   weatherCol,
   windowRows,
 } from './kit.ts';
+import { propVent, wallDoor, wallDownpipe, wallRef, wallVent } from './industrial.ts';
 
 interface Ctx {
   f: Frame;
@@ -354,6 +355,17 @@ export const buildGisHall = keepColours(function buildGisHall(lot: Lot): void {
     f.rbox(s, u0 + 0.14, (v0 + v1) * 0.5 - 0.014, u1 - 0.08, (v0 + v1) * 0.5 + 0.014, Y0 + H + 0.014, 0.004, wc(P.concrete[2]));
     f.rbox(m, u0 + 0.02, v1, u0 + 0.1, v1 + 0.028, Y0 + 0.106, 0.007, P.steelDark);
     for (const bu of [u0 + 0.024, u0 + 0.096]) f.cyl(m, bu, Y0, v1 + 0.032, 0.005, 0.026, wc(P.yellow), 5);
+    // end and back walls: louvres, a fire door, downpipes and a row of roof vents
+    const trim = shade(clad, 0.8), iron = wc(P.steelDark);
+    for (const d of [1, 3]) {
+      const end = wallRef(u0, v0, u1, v1, d);
+      if (d === 3) wallDoor(f, end, 0, Y0, 0.086, wc(P.door), trim, iron);
+      else wallVent(f, end, 0, Y0 + 0.04, 0.07, 0.04, trim);
+      for (const t of [-end.w / 2 + 0.012, end.w / 2 - 0.012]) wallDownpipe(f, end, t, Y0, Y0 + H, iron);
+    }
+    const back = wallRef(u0, v0, u1, v1, 2);
+    for (const t of [-back.w * 0.3, 0, back.w * 0.3]) wallVent(f, back, t, Y0 + 0.055, 0.06, 0.036, trim);
+    for (let k = 1; k <= 3; k++) propVent(f, u0 + (k * (u1 - u0)) / 4, v0 + 0.035, Y0 + H + 0.014, wc(P.steel));
   });
   // control end: glazed office strip and a door with a lamp
   const ce = u1 - Math.min(0.18, (u1 - u0) * 0.3);

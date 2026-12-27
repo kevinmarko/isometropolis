@@ -326,6 +326,27 @@ function buildHangar(lot: Lot): void {
   f.rbox(s, u0 + 0.04, v1 + 0.002, u1 - 0.04, v1 + 0.008, 0.008, wallH + 0.06, wc(HANGAR_DOOR));
   detail(f, () => {
     f.flat(s, -0.01, v1 + 0.012, 0.01, hv - 0.06, 0.010, wc(PAINT_YELLOW));
+    const dv = v1 + 0.008;
+    // four sliding door leaves with their seams, a window band and the overhead track
+    for (const du of [-0.17, 0, 0.17]) f.face(s, du, dv, 0, 1, -0.004, 0.004, 0.012, wallH + 0.064, wc(HOUSING), 0, 0.003);
+    for (const du of [-0.255, -0.085, 0.085, 0.255]) f.face(f.b.g, du, dv, 0, 1, -0.055, 0.055, wallH + 0.018, wallH + 0.042, wc(GLASS), 0, 0.003);
+    f.rbox(f.b.m, u0 + 0.01, v1 + 0.008, u1 - 0.01, v1 + 0.022, wallH + 0.068, 0.012, wc(HOUSING));
+    // side walls: high windows, a crew door and downpipes; roof ridge vents
+    for (const sgn of [-1, 1]) {
+      const wu = sgn * u1;
+      for (const wv of [-0.24, -0.1, 0.04, 0.18]) f.face(f.b.g, wu, wv, sgn, 0, -0.035, 0.035, 0.052, 0.084, wc(GLASS), 0, 0.003);
+      f.face(s, wu, -0.31, sgn, 0, -0.02, 0.02, 0.008, 0.07, wc(HANGAR_DOOR), 0, 0.003);
+      f.box(f.b.m, wu + sgn * 0.008, 0.008, 0.27, 0.01, wallH, 0.01, wc(HOUSING));
+    }
+    for (const rv of [-0.2, 0.02]) f.box(f.b.m, 0, 0.008 + wallH + 0.122, rv, 0.075, 0.028, 0.09, wc(STEEL), { top: wc(HOUSING) });
+    // windsock, fuel drums, tool trolley and apron hold line
+    f.box(f.b.m, -0.425, 0.008, 0.36, 0.01, 0.2, 0.01, wc(PAINT_WHITE));
+    f.box(s, -0.392, 0.178, 0.36, 0.055, 0.024, 0.024, wc(WINDSOCK));
+    for (const bv of [-0.02, 0.028, 0.076]) f.cyl(f.b.m, 0.422, 0.008, bv, 0.02, 0.048, wc(bv > 0.05 ? OPTIC_RED : P.steelDark), 7);
+    f.box(f.b.m, 0.3, 0.014, 0.4, 0.08, 0.036, 0.044, wc(PAINT_YELLOW));
+    f.box(f.b.m, 0.245, 0.028, 0.4, 0.05, 0.007, 0.007, wc(HOUSING));
+    for (const wu of [0.27, 0.33]) f.box(s, wu, 0.008, 0.4, 0.018, 0.016, 0.054, wc(HOUSING));
+    for (let k = -3; k <= 3; k++) f.flat(s, k * 0.09 - 0.026, hv - 0.085, k * 0.09 + 0.026, hv - 0.066, 0.0105, wc(PAINT_YELLOW));
   });
   if (active) f.box(f.b.e, 0, 0.008 + wallH + 0.072, v1 + 0.012, 0.05, 0.018, 0.012, OPTIC_EDGE, { e: 2.6 });
 }
@@ -357,6 +378,19 @@ function buildJetBridge(lot: Lot): void {
   f.cyl(f.b.m, 0, 0.008, -0.05, 0.016, ty - 0.008, wc(STEEL), 6);
   detail(f, () => {
     f.box(f.b.m, 0, 0.008, -0.16, 0.08, 0.02, 0.03, wc(HOUSING));
+    // stand markings, a baggage train, ground power cart and safety cones
+    f.flat(s, -0.34, -0.425, 0.34, -0.41, 0.0105, wc(PAINT_YELLOW));
+    f.flat(s, -0.36, -0.4, -0.345, 0.3, 0.0105, wc(PAINT_YELLOW));
+    for (let k = 0; k < 3; k++) {
+      const bv = -0.12 + k * 0.085;
+      f.box(f.b.m, 0.27, 0.016, bv, 0.055, 0.02, 0.065, wc(k === 2 ? PAINT_YELLOW : HOUSING));
+      f.box(s, 0.27, 0.036, bv, 0.04, 0.022, 0.045, wc(k === 2 ? GLASS : k ? OPTIC_BLUE : WINDSOCK));
+    }
+    f.box(f.b.m, -0.25, 0.01, -0.06, 0.07, 0.04, 0.09, wc(PAINT_YELLOW), { top: wc(HOUSING) });
+    for (const [cu, cv] of [[-0.18, -0.36], [0.18, -0.36], [-0.14, -0.14]]) f.cyl(s, cu, 0.008, cv, 0.012, 0.028, wc(WINDSOCK), 4, 0.002);
+    // gate pod windows and door
+    f.face(f.b.g, 0, 0.42, 0, 1, -0.11, 0.11, 0.1, 0.13, wc(GLASS), 0, 0.003);
+    f.face(s, -0.08, 0.42, 0, 1, -0.022, 0.022, 0.008, 0.078, wc(HOUSING), 0, 0.003);
   });
   if (active) f.box(f.b.e, 0, ty + th, 0.1, 0.02, 0.012, 0.02, OPTIC_EDGE, { e: 2.6 });
 }

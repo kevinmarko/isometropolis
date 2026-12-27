@@ -264,6 +264,21 @@ export function buildReserveLodge(lot: Lot): void {
     const signU = trailAtFront(-lantern) ? lantern * 0.8 : -lantern * 0.55;
     f.box(s, signU, 0.008, hv - 0.03, 0.014, 0.1, 0.014, wc(TIMBER_DARK));
     f.box(s, signU, 0.074, hv - 0.03, 0.08, 0.026, 0.01, wc(TIMBER_LIGHT));
+    // Framed windows in both end walls and gables, a rail along the back veranda and two benches beside the door
+    const frame = wc(TIMBER_LIGHT), pane = wc(WINDOW_DAY);
+    for (const end of [-1, 1]) {
+      for (const [cv, y0, y1, half] of [[-0.11, 0.176, 0.212, 0.04], [0.11, 0.176, 0.212, 0.04], [0, 0.248, 0.29, 0.032]] as const) {
+        f.face(s, end * wu, cv, end, 0, -half - 0.007, half + 0.007, y0 - 0.005, y1 + 0.005, frame, 0, 0.003);
+        f.face(s, end * wu, cv, end, 0, -half, half, y0, y1, pane, 0, 0.0065);
+      }
+    }
+    const railV = -deckV + 0.05;
+    f.box(s, 0, 0.09, railV, (deckU - 0.05) * 2, 0.008, 0.008, wc(TIMBER_LIGHT));
+    for (let i = -3; i <= 3; i++) f.box(s, i * (deckU - 0.05) * 0.25, 0.044, railV, 0.009, 0.046, 0.009, wc(TIMBER_DARK));
+    for (const bu of [-0.45, 0.45]) {
+      f.box(s, bu, 0.044, wv + 0.07, 0.13, 0.022, 0.04, wc(TIMBER_DARK), { top: wc(TIMBER_LIGHT) });
+      f.box(s, bu, 0.066, wv + 0.052, 0.13, 0.028, 0.01, wc(TIMBER));
+    }
   });
 }
 
