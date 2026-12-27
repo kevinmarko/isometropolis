@@ -584,7 +584,7 @@ export const RIVAL_FESTIVAL_MIN_POP = 45;
 export const MAX_RIVAL_EVENTS = 2;
 const RIVAL_PARADE_MIN_ROUTE = 10;
 const RIVAL_PARADE_MAX_ROUTE = 20;
-const RIVAL_EVENT_GAP_TICKS = 96;
+const RIVAL_EVENT_GAP_TICKS = 220;
 
 const VALID_SAVED_PARADE_PHASES: ReadonlySet<CityEventPhase> = new Set<CityEventPhase>([
   'announced',
@@ -966,11 +966,14 @@ function activeNonSpectacleBigCount(ctx: WorldContext): number {
 }
 
 /** Road load a parade puts on its route (closed streets) and the side streets that take the diverted traffic. */
-export function paradeRoadLoads(ctx: Pick<WorldContext, 'events' | 'tiles' | 'crisisSettings'>): Array<{ x: number; y: number; load: number }> {
+export function paradeRoadLoads(
+  ctx: Pick<WorldContext, 'events' | 'tiles' | 'crisisSettings'> & { chosenCivId?: number }
+): Array<{ x: number; y: number; load: number }> {
   const out: Array<{ x: number; y: number; load: number }> = [];
   const cap = reliefOn(ctx) ? RELAXED_ROAD_CAP : 100;
   for (const ev of ctx.events ?? []) {
     if (ev.kind !== 'parade' || !ev.route || ev.phase === 'announced' || ev.phase === 'done') continue;
+    if (ev.spectacleOnly && ctx.chosenCivId != null && ev.civId !== ctx.chosenCivId) continue;
     const crowd = clamp(ev.attendance / 8000, 0.1, 1.2);
     const onRoute = ev.phase === 'live' ? 36 : ev.phase === 'arriving' ? 14 : 22;
     const side = ev.phase === 'live' ? 14 : 6;
@@ -1862,7 +1865,7 @@ function stepRivalEventsTick(ctx: WorldContext, rt: EventsRuntime): void {
     const wSeed = (ctx as { worldSeed?: number }).worldSeed ?? 1;
     let due = nextMap.get(rival.id);
     if (due === undefined) {
-      due = ctx.totalTicks + 16 + (eventHash(wSeed, rival.id, ctx.totalTicks, 41) % 36);
+      due = ctx.totalTicks + 60 + (eventHash(wSeed, rival.id, ctx.totalTicks, 41) % 60);
       nextMap.set(rival.id, due);
     }
     if (ctx.totalTicks < due) continue;

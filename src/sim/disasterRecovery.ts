@@ -118,7 +118,6 @@ const EXPLICIT_STRUCTURE_TO_TOOL: Partial<Record<StructureType, ToolId>> = {
   coal_mine: 'civ_coal_mine',
   oil_derrick: 'civ_oil_derrick',
   refinery: 'civ_refinery',
-  hunting_lodge: 'civ_hunting_lodge',
   ski_resort: 'civ_ski_resort',
   thermal_spa: 'civ_thermal_spa',
   beach_resort: 'civ_beach_resort',

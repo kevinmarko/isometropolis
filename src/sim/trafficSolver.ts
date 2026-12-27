@@ -2286,29 +2286,26 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
     } else if (t.structure === 'rail_track' || t.elevatedDeck?.kind === 'el_rail') {
       NOISE_BUF[idx] = Math.max(NOISE_BUF[idx], t.tunnelTube ? 14 : 46);
     }
-    if (
-      t.powered &&
-      t.buildProgress >= 80 &&
-      (isNightlifeVenue(t.structure) ||
-        t.structure === 'tavern' ||
-        t.structure === 'cocktail_bar' ||
-        t.structure === 'taproom')
-    ) {
+    const isBarOrTavern =
+      t.structure === 'tavern' || t.structure === 'cocktail_bar' || t.structure === 'taproom';
+    if (t.powered && t.buildProgress >= 80 && (isNightlifeVenue(t.structure) || isBarOrTavern)) {
       const dist = t.districtId != null ? activeDistrictById.get(t.districtId) : undefined;
       const inNightlifeZone = Boolean(dist?.policies.nightlifeZone);
-      const radius = inNightlifeZone ? 5 : 3;
-      const basePeak = (inNightlifeZone ? 38 : 24) * (0.7 + 0.5 * nightMods.nightFactor);
-      const minY = Math.max(0, t.y - radius);
-      const maxY = Math.min(MAP_SIZE - 1, t.y + radius);
-      const minX = Math.max(0, t.x - radius);
-      const maxX = Math.min(MAP_SIZE - 1, t.x + radius);
-      for (let ny = minY; ny <= maxY; ny++) {
-        for (let nx = minX; nx <= maxX; nx++) {
-          const d = Math.hypot(nx - t.x, ny - t.y);
-          if (d > radius) continue;
-          const nVal = basePeak * (1 - d / (radius + 1));
-          const nIdx = ny * MAP_SIZE + nx;
-          if (nVal > NOISE_BUF[nIdx]) NOISE_BUF[nIdx] = nVal;
+      if (inNightlifeZone || isNightlifeVenue(t.structure)) {
+        const radius = inNightlifeZone ? 5 : 3;
+        const basePeak = (inNightlifeZone ? 38 : 24) * (0.7 + 0.5 * nightMods.nightFactor);
+        const minY = Math.max(0, t.y - radius);
+        const maxY = Math.min(MAP_SIZE - 1, t.y + radius);
+        const minX = Math.max(0, t.x - radius);
+        const maxX = Math.min(MAP_SIZE - 1, t.x + radius);
+        for (let ny = minY; ny <= maxY; ny++) {
+          for (let nx = minX; nx <= maxX; nx++) {
+            const d = Math.hypot(nx - t.x, ny - t.y);
+            if (d > radius) continue;
+            const nVal = basePeak * (1 - d / (radius + 1));
+            const nIdx = ny * MAP_SIZE + nx;
+            if (nVal > NOISE_BUF[nIdx]) NOISE_BUF[nIdx] = nVal;
+          }
         }
       }
     }
