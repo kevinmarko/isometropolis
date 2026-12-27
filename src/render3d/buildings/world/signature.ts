@@ -24,10 +24,17 @@ interface Entry {
   fn: LotBuilder;
 }
 
+const dressedWrappers = new WeakSet<LotBuilder>();
+const dressedByBuilder = new WeakMap<LotBuilder, Map<string, LotBuilder>>();
+
 /** Wrap a catalog entry's builder so it gets the district's finishing pass. */
 export function dressEntry<T extends Entry>(entry: T): T {
   const build = entry.fn;
+  if (dressedWrappers.has(build)) return entry;
   const theme = entry.theme;
+  const key = `${theme}\0${entry.name}`;
+  const hit = dressedByBuilder.get(build)?.get(key);
+  if (hit) return { ...entry, fn: hit };
   const nameSeed = [...entry.name].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % 9973;
   const fn: LotBuilder = (lot) => {
     const boarded = lot.abandoned || lot.damaged;
@@ -38,6 +45,13 @@ export function dressEntry<T extends Entry>(entry: T): T {
     withStyle({ theme, hu: lot.hu, hv: lot.hv, seed, queue }, () => build(lot));
     finish(lot, theme, seed, marks, farMarks, queue, boarded);
   };
+  dressedWrappers.add(fn);
+  let byKey = dressedByBuilder.get(build);
+  if (!byKey) {
+    byKey = new Map();
+    dressedByBuilder.set(build, byKey);
+  }
+  byKey.set(key, fn);
   // `tools/designSheet.mjs` files each design under the source file of its builder; keep that for the wrapper.
   const registry = (globalThis as { __dsFns?: Map<unknown, unknown> }).__dsFns;
   const known = registry?.get(build);
