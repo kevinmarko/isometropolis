@@ -1596,24 +1596,6 @@ const LOT_AUTUMN_TINT = rgb('#b8a548');
 const LOT_SPRING_TINT = rgb('#86cc5a');
 
 /** Set by the lot loop around each builder call so courtyard/planter trees pick up seasonal foliage. */
-const SEASON_LAWN_SNOW = rgb('#d6e0ed');
-const SEASON_LAWN_FROST = rgb('#85968f');
-const SEASON_LAWN_AUTUMN = rgb('#8f804d');
-const SEASON_LAWN_SPRING = rgb('#6ba852');
-
-/**
- * Tints building-side lawn/verge vertex colors to match the terrain season (`seasonGrass`).
- * Returns `col` untouched in Summer so Summer chunk triangle/vertex snapshots stay byte-identical.
- */
-export function seasonalLawnCol(col: RGB): RGB {
-  if (lotSeasonNow === 'Winter') {
-    return lotSnowyNow ? mix(col, SEASON_LAWN_SNOW, 0.8) : mix(col, SEASON_LAWN_FROST, 0.45);
-  }
-  if (lotSeasonNow === 'Autumn') return mix(col, SEASON_LAWN_AUTUMN, 0.38);
-  if (lotSeasonNow === 'Spring') return mix(col, SEASON_LAWN_SPRING, 0.15);
-  return col;
-}
-
 export function setLotSeason(season: string, snowy: boolean): void {
   lotSeasonNow = season;
   lotSnowyNow = snowy;
