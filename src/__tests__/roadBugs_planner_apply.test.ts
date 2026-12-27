@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { WorldState } from '../sim/engine.ts';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 
 // Repro tests for the road drag planner / applyCorridorPlan. it.fails = bug confirmed; flips when fixed.
 
@@ -22,7 +23,7 @@ function strip(world: WorldState, x0: number, x1: number, y: number): void {
 }
 
 function setup(infinite: boolean, era = 2) {
-  const world = new WorldState('living_pantheon', 2026);
+  const world = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
   world.infiniteMana = infinite;
   const civ = world.getChosenCiv();
   civ.autoBuild = false;

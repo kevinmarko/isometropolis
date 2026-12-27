@@ -3,7 +3,8 @@
  * a district style or a bigger lot is needed, or that the game has stopped drawing it - and Arm Tool picks the tool.
  * No DOM library here, so the dialog is a stub.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { preloadAllCatalogPacks } from '../render3d/buildings/catalogLoader.ts';
 import { getLandmarkUnlockStatus, STRUCTURE_DEFS } from '../sim/constants.ts';
 import { DISTRICT_THEME_DEFS } from '../sim/districts.ts';
 import { WorldState } from '../sim/engine.ts';
@@ -35,6 +36,9 @@ const PACK_BUILDINGS: StructureType[] = [
 ];
 
 describe('catalog build hints', () => {
+  beforeAll(async () => {
+    await preloadAllCatalogPacks();
+  });
   it('age label matches the styles each age draws', () => {
     const looks = [1, 2, 3].map((age) => {
       const out = new Set<number>();
@@ -240,6 +244,9 @@ describe('catalog cards', () => {
 });
 
 describe('hints the player can follow', () => {
+  beforeAll(async () => {
+    await preloadAllCatalogPacks();
+  });
   afterEach(() => vi.unstubAllGlobals());
 
   /** A sandbox (Inf. Mana) city at Age I on flat, dry, empty ground. */

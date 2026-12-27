@@ -36,6 +36,7 @@ import {
 } from '../sim/fishing.ts';
 import { foldFoodRates, makeRoomForSpecialist, noteFoodLanded, stepFishAndGameTick } from '../sim/foodSources.ts';
 import { MAP_SIZE, type Civilization, type Tile, type UnitAgent } from '../types.ts';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 
 // The test harbor, carved over open country far from every capital (seed 2026: capitals at (49,137), (189,61),
 // (189,195)). Land everywhere in the box, one sea basin, a closed pond south of the docks.
@@ -306,7 +307,7 @@ describe('player boats fish from their dock', () => {
   let w: WorldState;
   let civ: Civilization;
   beforeAll(() => {
-    w = new WorldState('living_pantheon', 2026);
+    w = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     civ = w.getChosenCiv();
     civ.era = 1;
   });
@@ -680,7 +681,7 @@ describe('player boats fish from their dock', () => {
 describe('shoal regrowth', () => {
   let w: WorldState;
   beforeAll(() => {
-    w = new WorldState('living_pantheon', 2026);
+    w = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
   });
 
   const tick = (n: number): void => {
@@ -744,7 +745,7 @@ describe('shoal regrowth', () => {
   it('a world saved and loaded midway regrows its shoals tick for tick like one that never was', () => {
     // Two identical worlds, every shoal fished down to nothing so each tick of regrowth shows in the stock.
     const build = (): WorldState => {
-      const world = new WorldState('living_pantheon', 2026);
+      const world = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
       for (const row of world.tiles) for (const t of row) if (t.resourceNode === 'fish') t.resourceAmount = 0;
       return world;
     };
@@ -780,7 +781,7 @@ describe('shoal regrowth', () => {
 
 describe('a new boat from the real spawner', () => {
   it('in a city with no shoal near any dock (an old save), the boat the civ tick spawns launches at the first harbour building in map-scan order, as before this feature', () => {
-    const w = new WorldState('living_pantheon', 2026);
+    const w = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     const civ = w.getChosenCiv();
     civ.era = 1;
     carveHarbor(w, { dockB: civ.id });
@@ -828,7 +829,7 @@ describe('a new boat from the real spawner', () => {
 
 describe('making room for a fishing boat', () => {
   it('a player civ at its roster cap, all idle villagers, with a dock in reach of a shoal and no boat, gets a boat within 60 ticks by retiring one villager and never exceeds its cap; a dock not in reach of any shoal, a rival and a half-built dock trigger nothing', () => {
-    const w = new WorldState('living_pantheon', 2026);
+    const w = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     const civ = w.getChosenCiv();
     const rival = w.civs.find((c) => c.id !== civ.id)!;
     carveHarbor(w);

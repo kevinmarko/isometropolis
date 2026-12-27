@@ -1,5 +1,6 @@
 /** Which lots get a real-world look, and that the inspector names the look the renderer actually drew. */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, beforeAll } from 'vitest';
+import { preloadAllCatalogPacks } from '../render3d/buildings/catalogLoader.ts';
 import { createShowcaseMetropolis } from '../sim/showcaseCity.ts';
 import { getTerrainMeshCache } from '../render/sprites.ts';
 import { tileStyleEra } from '../render/styleEra.ts';
@@ -27,6 +28,9 @@ const pickAll = (st: Structure, district: 'mixed' | 'oldtown' | 'port', theme: '
 };
 
 describe('real-world look routing', () => {
+  beforeAll(async () => {
+    await preloadAllCatalogPacks();
+  });
   it('every design is reachable, with the same odds as any other catalog design', () => {
     expect(REAL_WORLD_DESIGNS.length).toBeGreaterThanOrEqual(15);
     for (const d of REAL_WORLD_DESIGNS) {

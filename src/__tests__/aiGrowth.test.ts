@@ -1,7 +1,7 @@
 /**
  * AI growth: faster planning, a wishlist that scales with population, paying wood/stone shortfalls with Gold,
  * population-driven expansion and army caps. Deterministic pieces (config functions, the wishlist in a controlled
- * arena, import payment) plus one coarse whole-world assertion. `new WorldState()` is random per run, so the sim
+ * arena, import payment) plus one coarse whole-world assertion. `cachedWorldFromKey('default', () => new WorldState())` is random per run, so the sim
  * assertions use wide margins.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -30,13 +30,14 @@ import { WorldState } from '../sim/engine.ts';
 import type { Civilization, StructureType } from '../types.ts';
 import { yieldToEventLoop } from './support/eventLoop.ts';
 import { SHOWCASE_SIM_TIMEOUT_MS } from './support/timeouts.ts';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 
 const A0 = 30;
 const A1 = 70;
 
 /** A fresh world with a flat, empty arena owned by an AI civ whose only city (a finished town hall) is in the middle. */
 function aiArena(): { w: WorldState; civ: Civilization } {
-  const w = new WorldState();
+  const w = cachedWorldFromKey('default', () => new WorldState());
   for (const c of w.civs) c.autoBuild = false;
   const civ = w.civs.find((c) => c.id !== w.chosenCivId)!;
   civ.autoBuild = true;
@@ -611,7 +612,7 @@ function playerPlacements(w: WorldState, parksBefore: number): { placed: number;
 
 describe("The player's auto-build in a full town (F1)", () => {
   it('walks past site-less wishes to its town-hall wish in the same plan', () => {
-    const w = new WorldState('living_pantheon', 2026);
+    const w = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     const player = w.getChosenCiv();
     for (const c of w.civs) c.autoBuild = c.id === player.id;
     Object.assign(player, { era: 2, wood: 5000, stone: 5000, gold: 5000, wonderBuilt: true });
@@ -667,7 +668,7 @@ describe('Seed 2026 over 300 ticks (living_pantheon, auto-build on)', () => {
   // past vitest's fixed 60 s worker RPC timeout ("Timeout calling onTaskUpdate"). The afterEach yield in
   // src/test/vitestSetup.ts runs between tests, never inside a hook, and a hook's time is not in any test's duration.
   beforeAll(async () => {
-    w = new WorldState('living_pantheon', 2026);
+    w = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     let parks = playerPlacements(w, 0).parks;
     for (let i = 0; i < 300; i++) {
       await yieldToEventLoop();
@@ -695,7 +696,7 @@ describe('Seed 2026 over 300 ticks (living_pantheon, auto-build on)', () => {
   it("the player's city grows like the pre-#13 one, averaged over three starting variations of seed 2026", async () => {
     const pops = [w.getChosenCiv().population];
     for (const extraDraws of [1, 2]) {
-      const v = new WorldState('living_pantheon', 2026);
+      const v = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
       for (let k = 0; k < extraDraws; k++) v.rng();
       for (let i = 0; i < 300; i++) {
         await yieldToEventLoop();

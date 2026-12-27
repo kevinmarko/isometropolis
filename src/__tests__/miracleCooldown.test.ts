@@ -7,11 +7,12 @@ import hudSrc from '../ui/hud.ts?raw';
 import modalsSrc from '../ui/modals.ts?raw';
 // @ts-ignore vite ?raw imports
 import pantheonModalViewSrc from '../ui/pantheonModalView.ts?raw';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 
 const HERE = [{ x: 30, y: 30 }];
 
 function miracleWorld(): WorldState {
-  const w = new WorldState();
+  const w = cachedWorldFromKey('default', () => new WorldState());
   w.infiniteMana = false;
   w.faith = 5000;
   w.maxFaith = 5000;

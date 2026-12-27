@@ -5,6 +5,7 @@
  * (`Float32Array`) are transferred zero-copy via the `Transferable[]` list.
  */
 import type { MapPreset, Season, Tile, WorldClimate } from '../../types.ts';
+import type { CatalogPackId } from '../buildings/catalogLoader.ts';
 import type { ChunkCivView, ChunkDistrictView } from '../chunkTypes.ts';
 import type { GeoLodRange } from '../geoKit.ts';
 import type { PerfAB } from '../perf/perfFlags.ts';
@@ -88,11 +89,18 @@ export interface WorkerBuildMessage {
   bldgLod?: boolean;
 }
 
+/** Request to load one or more lazy building catalog packs inside the worker. */
+export interface WorkerLoadPacksMessage {
+  type: 'loadPacks';
+  packs: CatalogPackId[];
+}
+
 export type WorkerInMessage =
   | WorkerInitMessage
   | WorkerTilesMessage
   | WorkerMetaMessage
-  | WorkerBuildMessage;
+  | WorkerBuildMessage
+  | WorkerLoadPacksMessage;
 
 /** Successful chunk build response with zero-copy transferred vertex buffers. */
 export interface WorkerResultMessage {

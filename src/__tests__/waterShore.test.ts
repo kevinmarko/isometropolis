@@ -7,6 +7,7 @@ import { buildWaterChunk } from '../render3d/water3d.ts';
 import { buildReflectionSampler, tileReflectSpec, REFLECT_RADIUS } from '../render3d/water/shoreReflect.ts';
 import { getWaterMaterial } from '../render3d/water3d.ts';
 import { WorldState } from '../sim/engine.ts';
+import { copyTileInto } from '../sim/tileStore.ts';
 
 function tile(over: Partial<Tile>): Tile {
   return { x: 0, y: 0, terrain: 'grass', elevation: 1, structure: 'none', level: 1, ...over } as unknown as Tile;
@@ -74,10 +75,10 @@ describe('water shore reflections', () => {
     const state = new WorldState();
     for (let y = 0; y < state.tiles.length; y++) {
       for (let x = 0; x < state.tiles[y].length; x++) {
-        state.tiles[y][x] = tile({ x, y, terrain: 'water', elevation: 0, structure: 'none' });
+        copyTileInto(state.tiles[y][x], tile({ x, y, terrain: 'water', elevation: 0, structure: 'none' }));
       }
     }
-    state.tiles[32][32] = tile({ x: 32, y: 32, terrain: 'water', elevation: 0, structure: 'bridge', bridgeKind: 'suspension', powered: true });
+    copyTileInto(state.tiles[32][32], tile({ x: 32, y: 32, terrain: 'water', elevation: 0, structure: 'bridge', bridgeKind: 'suspension', powered: true }));
     const mesh = new TerrainMeshCache();
     mesh.invalidate();
     mesh.rebuildIfNeeded(state.tiles, state.renderDirtyVersion);

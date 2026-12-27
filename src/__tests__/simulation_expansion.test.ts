@@ -9,6 +9,7 @@ import { STREET_FESTIVAL_DURATION_TICKS, STREET_FESTIVAL_FAITH_COST } from '../s
 import { stepUnitsRealtime } from '../sim/units.ts';
 import { evaluateNavalBlockades, handleStructureDefeatedInCombat } from '../sim/warfare.ts';
 import { MAP_SIZE, Tile, WorldSnapshot } from '../types.ts';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 
 function clearPatch(world: WorldState, x0: number, y0: number, w: number, h: number, civId: number | null = 1, elev: 0 | 1 | 2 = 1): void {
   for (let dy = 0; dy < h; dy++) {
@@ -69,7 +70,7 @@ function setStruct(
 
 describe('IsoPantheon M2 Simulation & Systems Integration', () => {
   it('R1: previewToolDetails computes costs, housing, jobs, affinity discount & delegates from previewToolCost', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     const chosen = world.getChosenCiv();
     chosen.era = 2;
     chosen.wood = 500;
@@ -105,7 +106,7 @@ describe('IsoPantheon M2 Simulation & Systems Integration', () => {
   });
 
   it('R1: preserves autoZoneGridRoads=false, protects Mega-Wonders from overwrite, and propagates multi-tile perimeter utilities', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     expect(world.autoZoneGridRoads).toBe(false);
     const chosen = world.getChosenCiv();
     chosen.era = 3;
@@ -170,7 +171,7 @@ describe('IsoPantheon M2 Simulation & Systems Integration', () => {
   });
 
   it('R1+R4: emits "job" shortage when job-starved, clears via non-hostile cross-civ commuting, and blocks during war', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     const civ1 = world.civs[0];
     const civ2 = world.civs[1];
     const civ3 = world.civs[2];
@@ -237,7 +238,7 @@ describe('IsoPantheon M2 Simulation & Systems Integration', () => {
   });
 
   it('R2: connects ferry_terminal across canals & drawbridges, spawns/moves ferry & cargo_ship, and handles seaport blockades & exports', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     const civ1 = world.civs[0];
     const civ2 = world.civs[1];
     world.civs[2].isAlive = false;
@@ -335,7 +336,7 @@ describe('IsoPantheon M2 Simulation & Systems Integration', () => {
   });
 
   it('R3: seasonal & night-time modifiers shift power demand, farm harvest, and commercial vs industrial yields', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     const civ = world.getChosenCiv();
     const cap = civ.capital!;
     setStruct(world, cap.x + 2, cap.y, 'farm', civ.id, 3);
@@ -368,7 +369,7 @@ describe('IsoPantheon M2 Simulation & Systems Integration', () => {
   });
 
   it('R4: map-edge border connections unlock neighbor contracts, dilemmas resolve cleanly, and routeQuery respects war', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     const civ1 = world.civs[0];
     const civ2 = world.civs[1];
     world.civs[2].isAlive = false;
@@ -430,7 +431,7 @@ describe('IsoPantheon M2 Simulation & Systems Integration', () => {
   });
 
   it('R5: Pantheon Deity Aspects, Street Festivals, Mega-Wonder gating/capture, and Snapshot v6 + v5 backward compatibility', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     const civ1 = world.civs[0];
     const civ2 = world.civs[1];
     civ1.era = 2;
@@ -503,7 +504,7 @@ describe('IsoPantheon M2 Simulation & Systems Integration', () => {
   });
 
   it('Regression (R5): Street Festival yields match computeEconomyBreakdown 1x with faithRateMult & prunes parade_float on end', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     const civ1 = world.getChosenCiv();
     for (const c of world.civs) {
       if (c.id !== civ1.id) c.isAlive = false;
@@ -552,7 +553,7 @@ describe('IsoPantheon M2 Simulation & Systems Integration', () => {
   });
 
   it('Regression (R4): setDiplomacy(..., "war") immediately blocks crossCivLabor, ferry TransitLines, in-flight ferry, trader & villager return', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     const civ1 = world.civs[0];
     const civ2 = world.civs[1];
     world.civs[2].isAlive = false;
@@ -669,7 +670,7 @@ describe('IsoPantheon M2 Simulation & Systems Integration', () => {
   });
 
   it('Regression (R1+R2+R4): 0-pop C/I job shortage, ferry demolition cleanup, drawbridge preservation, transitGrid border isolation & priest multi-tile exclusion', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     const civ1 = world.civs[0];
     const civ2 = world.civs[1];
     world.civs[2].isAlive = false;

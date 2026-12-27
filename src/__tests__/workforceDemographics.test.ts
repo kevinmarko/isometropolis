@@ -16,6 +16,7 @@ import {
   syncCivCohortsToPopulation,
 } from '../sim/workforce.ts';
 import { EraId, MAP_SIZE, StructureType, Tile, WorldSnapshot } from '../types.ts';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 
 function clearArena(
   world: WorldState,
@@ -146,7 +147,7 @@ function buildBasicHub(
 
 describe('R1: Citizen Lifepaths, Skilled Labor & Demographics', () => {
   it('F1: keeps cohorts and workforce tiers synchronized, round-trips snapshots, and migrates legacy saves', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     const chosen = world.getChosenCiv();
     const reports = evaluateCitySystems(world);
     const rep = reports.get(chosen.id)!;
@@ -200,7 +201,7 @@ describe('R1: Citizen Lifepaths, Skilled Labor & Demographics', () => {
   });
 
   it('F2: models the 3-tier workforce pipeline (Laborers -> Artisans -> Scholars & Engineers) and syncs educationLevel', () => {
-    const world = new WorldState('living_pantheon', 2026, false, { rivals: false });
+    const world = cachedWorldFromKey('living_pantheon:2026:norivals', () => new WorldState('living_pantheon', 2026, false, { rivals: false }));
     clearArena(world, null, 1);
     const civ = world.getChosenCiv();
     buildBasicHub(world, 30, 30, civ.id, 3);
@@ -235,7 +236,7 @@ describe('R1: Citizen Lifepaths, Skilled Labor & Demographics', () => {
     expect(civ.educationLevel).toBeGreaterThanOrEqual(58);
 
     // Step 3: Pipeline check — university without school/workshop produces fewer scholars than with school/workshop
-    const noFeedWorld = new WorldState('living_pantheon', 2026, false, { rivals: false });
+    const noFeedWorld = cachedWorldFromKey('living_pantheon:2026:norivals', () => new WorldState('living_pantheon', 2026, false, { rivals: false }));
     clearArena(noFeedWorld, null, 1);
     const nfCiv = noFeedWorld.getChosenCiv();
     buildBasicHub(noFeedWorld, 30, 30, nfCiv.id, 3);
@@ -249,7 +250,7 @@ describe('R1: Citizen Lifepaths, Skilled Labor & Demographics', () => {
 
   it('F3: high-era buildings suffer staffing bottlenecks and lose gold/lore output when skilled graduates are scarce', () => {
     const setupHighEra = (withEducation: boolean) => {
-      const world = new WorldState('living_pantheon', 2026, false, { rivals: false });
+      const world = cachedWorldFromKey('living_pantheon:2026:norivals', () => new WorldState('living_pantheon', 2026, false, { rivals: false }));
       clearArena(world, null, 1);
       const civ = world.getChosenCiv();
       buildBasicHub(world, 40, 40, civ.id, 3);
@@ -300,7 +301,7 @@ describe('R1: Citizen Lifepaths, Skilled Labor & Demographics', () => {
   });
 
   it('F4: high taxes, smog, and housing squeeze cause brain drain while livability & universities poach skilled workers (blocked by war)', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     clearArena(world, null, 1);
     const source = world.civs[0];
     const magnet = world.civs[1];
@@ -403,7 +404,7 @@ describe('R1: Citizen Lifepaths, Skilled Labor & Demographics', () => {
 
   it('F5: ages cohorts via paceYearTicks, shifts aging districts toward senior care, deducts pensions, and preserves !cpu AI build', () => {
     // 1a) End-to-end stepWorldTick aging over 1 pace year (12 ticks at paceYearTicks = 12)
-    const agedWorld = new WorldState('living_pantheon', 2026, false, { rivals: false });
+    const agedWorld = cachedWorldFromKey('living_pantheon:2026:norivals', () => new WorldState('living_pantheon', 2026, false, { rivals: false }));
     clearArena(agedWorld, null, 1);
     agedWorld.paceYearTicks = 12;
     agedWorld.paceYear = 40;
@@ -427,7 +428,7 @@ describe('R1: Citizen Lifepaths, Skilled Labor & Demographics', () => {
 
     // 1b) Exact paceYearTicks scaling parity (12 ticks at paceYearTicks=12 vs 96 ticks at paceYearTicks=96)
     const runAgingStepParity = (paceYearTicks: number) => {
-      const w = new WorldState('living_pantheon', 2026, false, { rivals: false });
+      const w = cachedWorldFromKey('living_pantheon:2026:norivals', () => new WorldState('living_pantheon', 2026, false, { rivals: false }));
       clearArena(w, null, 1);
       w.paceYearTicks = paceYearTicks;
       w.paceYear = 40;
@@ -460,7 +461,7 @@ describe('R1: Citizen Lifepaths, Skilled Labor & Demographics', () => {
 
     // 2) Aging district demand shift (school -> hospital/park/transit) & senior care impact on livability/health
     const setupDistrictCare = (oldDistrict: boolean, withSeniorCare: boolean) => {
-      const w = new WorldState('living_pantheon', 2026, false, { rivals: false });
+      const w = cachedWorldFromKey('living_pantheon:2026:norivals', () => new WorldState('living_pantheon', 2026, false, { rivals: false }));
       clearArena(w, null, 1);
       w.paceYear = 50;
       const civ = w.getChosenCiv();
@@ -555,7 +556,7 @@ describe('R1: Citizen Lifepaths, Skilled Labor & Demographics', () => {
   });
 
   it('F2/F3 regression: unfinished blueprints (buildProgress < 80) do not promote tiers or bottleneck completed high-era structures', () => {
-    const world = new WorldState('living_pantheon', 2026, false, { rivals: false });
+    const world = cachedWorldFromKey('living_pantheon:2026:norivals', () => new WorldState('living_pantheon', 2026, false, { rivals: false }));
     clearArena(world, null, 1);
     const civ = world.getChosenCiv();
     buildBasicHub(world, 30, 30, civ.id, 3);
@@ -633,7 +634,7 @@ describe('R1: Citizen Lifepaths, Skilled Labor & Demographics', () => {
   });
 
   it('F1/F4 regression: syncCivCohortsToPopulation sanitizes NaN/Infinity workforce fields and keeps avgCohortAgeYears smooth during brain drain', () => {
-    const world = new WorldState('living_pantheon', 2026, false, { rivals: false });
+    const world = cachedWorldFromKey('living_pantheon:2026:norivals', () => new WorldState('living_pantheon', 2026, false, { rivals: false }));
     clearArena(world, null, 1);
     const civ = world.getChosenCiv();
     buildBasicHub(world, 30, 30, civ.id, 3);

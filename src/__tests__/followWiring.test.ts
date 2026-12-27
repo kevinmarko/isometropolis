@@ -224,6 +224,8 @@ describe('the follow height is where the vehicle is drawn', () => {
     const main =
       readFileSync(new URL('../main.ts', import.meta.url), 'utf8') +
       '\n' +
+      readFileSync(new URL('../app/canvasPointerController.ts', import.meta.url), 'utf8').replace(/\bdeps\./g, '') +
+      '\n' +
       readFileSync(new URL('../app/cameraAndInspect.ts', import.meta.url), 'utf8');
     expect(main).toContain('unitProjVec.set(u.x, unitDrawHeight(u), u.y)');
     expect(main.match(/unitProjVec\.set\(/g)).toHaveLength(2);
@@ -331,6 +333,8 @@ describe('Ride: the wiring', () => {
   it('main.ts uses this wiring', () => {
     const main =
       readFileSync(new URL('../main.ts', import.meta.url), 'utf8') +
+      '\n' +
+      readFileSync(new URL('../app/canvasPointerController.ts', import.meta.url), 'utf8').replace(/\bdeps\./g, '') +
       '\n' +
       readFileSync(new URL('../app/cameraAndInspect.ts', import.meta.url), 'utf8');
     expect(main).toContain('createFollowCam({');

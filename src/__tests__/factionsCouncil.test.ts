@@ -18,6 +18,7 @@ import { generateCityHeadlines } from '../sim/newsTicker.ts';
 import { createShowcaseMetropolis } from '../sim/showcaseCity.ts';
 import { MAP_SIZE, StructureType, Tile } from '../types.ts';
 import { ModalsController } from '../ui/modals.ts';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 
 function clearArena(world: WorldState, elev: 0 | 1 = 1, civId: number | null = 1): void {
   for (let y = 0; y < MAP_SIZE; y++) {
@@ -147,7 +148,7 @@ class FakeCouncilDomElement {
 
 describe('Living Factions, Reactive City Council Crises & Charter Buffs', () => {
   it('initializes all 4 civic factions cleanly on WorldState and Showcase Metropolis (>= 60)', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     const chosen = world.getChosenCiv();
     expect(chosen.factions).toBeDefined();
     for (const fid of FACTION_ORDER) {
@@ -170,7 +171,7 @@ describe('Living Factions, Reactive City Council Crises & Charter Buffs', () => 
   });
 
   it('dynamically shifts all 4 factions in response to taxes, transit/potholes, smog/parks, and shrines/patronage', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     clearArena(world, 1, 1);
     const civ = world.getChosenCiv();
     for (const other of world.civs) {
@@ -346,7 +347,7 @@ describe('Living Factions, Reactive City Council Crises & Charter Buffs', () => 
   });
 
   it('applies Exalted perks, Revolt penalties, and ActiveCharterBuffs to economy & city attractiveness', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     clearArena(world, 1, 1);
     const civ = world.getChosenCiv();
     for (const other of world.civs) {
@@ -439,7 +440,7 @@ describe('Living Factions, Reactive City Council Crises & Charter Buffs', () => 
   });
 
   it('triggers and resolves all 6 reactive Council Crises, heals potholes, and honors gold=0 clamping safety', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     clearArena(world, 1, 1);
     const civ = world.getChosenCiv();
     for (const other of world.civs) {
@@ -594,7 +595,7 @@ describe('Living Factions, Reactive City Council Crises & Charter Buffs', () => 
   });
 
   it('supports lobbyFaction spending Gold/Faith, Snapshot round-trip, Council UI, and Gazette headlines', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     world.infiniteMana = false;
     const civ = world.getChosenCiv();
     civ.era = 2;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PACKED_RESOURCE_BYTE, PACKED_RESOURCE_SHIFT, PACKED_TILE_BYTES, WorldState } from '../sim/engine.ts';
 import type { Tile } from '../types.ts';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 
 function findLandTile(w: WorldState): Tile {
   for (const row of w.tiles) {
@@ -13,7 +14,7 @@ function findLandTile(w: WorldState): Tile {
 
 describe('oil in the save format', () => {
   it('an oil tile survives a save', () => {
-    const w = new WorldState('living_pantheon', 7);
+    const w = cachedWorldFromKey('living_pantheon:7', () => new WorldState('living_pantheon', 7));
     const t = findLandTile(w);
     t.resourceNode = 'oil';
     t.resourceAmount = 220;
@@ -25,7 +26,7 @@ describe('oil in the save format', () => {
   });
 
   it('oil is packed as slot 6 of the compact save, after coal', () => {
-    const w = new WorldState('living_pantheon', 7);
+    const w = cachedWorldFromKey('living_pantheon:7', () => new WorldState('living_pantheon', 7));
     const kinds: Tile['resourceNode'][] = ['none', 'berries', 'timber', 'stone', 'gold_ore', 'coal', 'oil'];
     // One free land tile per kind, so a single save shows every kind's packed slot.
     const picked: Tile[] = [];
@@ -56,14 +57,14 @@ describe('oil in the save format', () => {
   });
 
   it('a new game starts every civ with an empty oil stockpile, not an undefined one', () => {
-    const w = new WorldState('living_pantheon', 7);
+    const w = cachedWorldFromKey('living_pantheon:7', () => new WorldState('living_pantheon', 7));
     expect(w.getChosenCiv().oil).toBe(0);
     expect(w.civs.length).toBeGreaterThan(1);
     for (const civ of w.civs) expect(civ.oil).toBe(0);
   });
 
   it('a saved oil stock comes back as saved, including an empty one', () => {
-    const w = new WorldState('living_pantheon', 7);
+    const w = cachedWorldFromKey('living_pantheon:7', () => new WorldState('living_pantheon', 7));
     const rival = w.civs.find((c) => c.id !== w.getChosenCiv().id)!;
     w.getChosenCiv().oil = 12.5;
     rival.oil = 0;
@@ -73,7 +74,7 @@ describe('oil in the save format', () => {
   });
 
   it('an old save with no oil field loads with oil undefined', () => {
-    const w = new WorldState('living_pantheon', 7);
+    const w = cachedWorldFromKey('living_pantheon:7', () => new WorldState('living_pantheon', 7));
     const snap = JSON.parse(w.serialize());
     for (const c of snap.civs) delete c.oil;
     const loaded = WorldState.deserialize(JSON.stringify(snap));
@@ -82,7 +83,7 @@ describe('oil in the save format', () => {
   });
 
   it('a bad oil value is cleaned on load', () => {
-    const w = new WorldState('living_pantheon', 7);
+    const w = cachedWorldFromKey('living_pantheon:7', () => new WorldState('living_pantheon', 7));
     const chosenId = w.getChosenCiv().id;
     const rivals = w.civs.filter((c) => c.id !== chosenId);
     expect(rivals.length).toBeGreaterThan(1);
@@ -99,7 +100,7 @@ describe('oil in the save format', () => {
   });
 
   it('a bad gas-plant oil figure is cleaned on load, and an absent one stays absent', () => {
-    const w = new WorldState('living_pantheon', 7);
+    const w = cachedWorldFromKey('living_pantheon:7', () => new WorldState('living_pantheon', 7));
     const chosenId = w.getChosenCiv().id;
     const rivals = w.civs.filter((c) => c.id !== chosenId);
     expect(rivals.length).toBeGreaterThan(1);
@@ -126,7 +127,7 @@ describe('oil in the save format', () => {
   });
 
   it('the snapshot path used by undo keeps oil tiles and stock, and cleans a NaN stock', () => {
-    const w = new WorldState('living_pantheon', 7);
+    const w = cachedWorldFromKey('living_pantheon:7', () => new WorldState('living_pantheon', 7));
     const t = findLandTile(w);
     t.resourceNode = 'oil';
     t.resourceAmount = 77;
@@ -135,7 +136,7 @@ describe('oil in the save format', () => {
     chosen.oil = 12.5;
     rival.oil = Number.NaN;
 
-    const copy = new WorldState('living_pantheon', 7);
+    const copy = cachedWorldFromKey('living_pantheon:7', () => new WorldState('living_pantheon', 7));
     copy.restoreFromSnapshot(JSON.parse(JSON.stringify(w.toSnapshot())));
     expect(copy.tiles[t.y][t.x].resourceNode).toBe('oil');
     expect(copy.tiles[t.y][t.x].resourceAmount).toBe(77);

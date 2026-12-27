@@ -11,6 +11,7 @@
 //   --max-mean=<f>    max mean per-pixel difference (0..255) per shot (default 3); catches global lighting/grade
 //                     shifts that move every pixel a little but few by more than pixel-tol
 //   --shots=a,b       only these bookmark names (default: all; SHOTS env overrides the bookmark list itself)
+//   --preset=<names>  comma-separated preset list: default, winter, autumn, night, climate, all (default: default)
 //   --ref=<dir>       reference dir (default captures/reference)
 //   --out=<dir>       where current shots + diff images go (default captures/visual-regress)
 //   --serve           build dist/ and serve it via vite preview on an ephemeral localhost port
@@ -29,7 +30,7 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { openCapture, parseShots } from './captureLib.mjs';
+import { VISUAL_PRESETS, openCapture, parseShots, resolvePresetShots } from './captureLib.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -102,6 +103,17 @@ export function parseVisualRegressArgs(argv) {
   const explicitJson = typeof args.json === 'string' && args.json.trim() !== '' ? String(args.json) : null;
   const jsonOut = explicitJson ?? (ci ? path.join(outDir, 'report.json') : null);
   const only = typeof args.shots === 'string' ? new Set(args.shots.split(',').filter(Boolean)) : null;
+  const preset = typeof args.preset === 'string' && args.preset.trim() !== '' ? String(args.preset).trim().toLowerCase() : 'default';
+  const validPresetNames = new Set([...Object.keys(VISUAL_PRESETS), 'all']);
+  for (const token of preset.split(',').map((s) => s.trim()).filter(Boolean)) {
+    if (!validPresetNames.has(token)) {
+      return {
+        ok: false,
+        error: `--preset contains unknown preset "${token}" (valid: ${[...validPresetNames].join(', ')})`,
+        exitCode: 2,
+      };
+    }
+  }
 
   return {
     ok: true,
@@ -119,6 +131,7 @@ export function parseVisualRegressArgs(argv) {
       refDir,
       outDir,
       only,
+      preset,
     },
   };
 }
@@ -129,6 +142,7 @@ export function summarizeVisualRegressRun({
   pixelTol,
   maxMean,
   ci = false,
+  preset = 'default',
   shotReports = [],
   pageErrors = [],
 }) {
@@ -139,6 +153,7 @@ export function summarizeVisualRegressRun({
   return {
     timestamp: new Date().toISOString(),
     ci,
+    preset,
     pass,
     exitCode: pass ? 0 : 1,
     threshold,
@@ -204,13 +219,31 @@ function runSelfTest() {
     pixelTol: 16,
     maxMean: 3,
     ci: true,
-    shotReports: [{ name: 'hero', status: 'ok' }],
+    preset: 'winter',
+    shotReports: [{ name: 'winter_coast', status: 'ok', season: 'Winter', climate: 'temperate', day: 0.4 }],
     pageErrors: ['Uncaught ReferenceError: boom'],
   });
   assert.equal(ciRep.pass, false);
   assert.equal(ciRep.exitCode, 1);
+  assert.equal(ciRep.preset, 'winter');
 
-  console.log('visual-regress self-test passed (6 cases)');
+  // 7. Key=value shot modifiers and preset resolution
+  const mod = parseShots('w:116,126,1.2,0.4,0,season=Winter,climate=nordic,snow=0.6,winter=1');
+  assert.equal(mod.length, 1);
+  assert.equal(mod[0].season, 'Winter');
+  assert.equal(mod[0].climate, 'nordic');
+  assert.deepEqual(mod[0].wx, { snow: 0.6, winter: 1 });
+
+  // 8. Multi-preset union deduplicates and rejects unknown presets
+  const combo = resolvePresetShots('winter,autumn,winter');
+  assert.equal(combo.length, 7);
+  const allShots = resolvePresetShots('all');
+  assert.ok(allShots.length >= 22);
+  const badPreset = parseVisualRegressArgs(['--preset=mars']);
+  assert.equal(badPreset.ok, false);
+  assert.equal(badPreset.exitCode, 2);
+
+  console.log('visual-regress self-test passed (8 cases)');
 }
 
 async function runCli() {
@@ -224,9 +257,10 @@ async function runCli() {
     process.exit(0);
   }
 
-  const { ci, update, serve, noBuild, jsonOut, explicitUrl, threshold, pixelTol, maxMean, refDir, outDir, only } =
+  const { ci, update, serve, noBuild, jsonOut, explicitUrl, threshold, pixelTol, maxMean, refDir, outDir, only, preset } =
     parsed.config;
-  const shots = parseShots().filter((s) => !only || only.has(s.name));
+  const baseShots = process.env.SHOTS ? parseShots(process.env.SHOTS) : resolvePresetShots(preset);
+  const shots = baseShots.filter((s) => !only || only.has(s.name));
   if (!shots.length) {
     console.error('no shots selected');
     process.exit(2);
@@ -350,7 +384,7 @@ async function runCli() {
         const ok = await cap.shoot(s, ref);
         const st = ok && typeof cap.stats === 'function' ? await cap.stats().catch(() => null) : null;
         console.log(ok ? `reference written: ${ref}` : `FAILED to capture ${s.name}`);
-        shotReports.push({ name: s.name, status: ok ? 'updated' : 'capture_failed', triangles: st?.triangles ?? null, calls: st?.calls ?? null });
+        shotReports.push({ name: s.name, status: ok ? 'updated' : 'capture_failed', season: s.season ?? 'Spring', climate: s.climate ?? 'temperate', day: s.day, triangles: st?.triangles ?? null, calls: st?.calls ?? null });
         if (!ok) failures++;
         continue;
       }
@@ -388,6 +422,9 @@ async function runCli() {
       shotReports.push({
         name: s.name,
         status: pass ? 'ok' : 'fail',
+        season: s.season ?? 'Spring',
+        climate: s.climate ?? 'temperate',
+        day: s.day,
         changedPct: Number((frac * 100).toFixed(4)),
         meanAbs: Number(r.meanAbs.toFixed(4)),
         triangles: st?.triangles ?? null,
@@ -407,7 +444,7 @@ async function runCli() {
   }
 
   const pageErrors = cap?.errors ?? [];
-  const report = summarizeVisualRegressRun({ threshold, pixelTol, maxMean, ci, shotReports, pageErrors });
+  const report = summarizeVisualRegressRun({ threshold, pixelTol, maxMean, ci, preset, shotReports, pageErrors });
 
   if (jsonOut) {
     fs.mkdirSync(path.dirname(path.resolve(ROOT, jsonOut)), { recursive: true });

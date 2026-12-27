@@ -21,6 +21,7 @@ import {
 } from '../sim/constants.ts';
 import { WorldState } from '../sim/engine.ts';
 import type { Civilization, Tile } from '../types.ts';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 
 const SEED = 2026;
 const A0 = 30;
@@ -30,7 +31,7 @@ const LOAD = OIL_DERRICK_YIELD_PER_TICK;
 
 /** A flat, empty, owned arena for the player, with a finished town hall in the middle so the income step runs. */
 function arena(rivals = false): { w: WorldState; me: Civilization } {
-  const w = new WorldState('living_pantheon', SEED, false, { rivals });
+  const w = cachedWorldFromKey(`lp:${SEED}:r=${rivals}`, () => new WorldState('living_pantheon', SEED, false, { rivals }));
   w.infiniteMana = true;
   for (const c of w.civs) c.autoBuild = false;
   const me = w.getChosenCiv();
@@ -283,7 +284,7 @@ describe('a derrick at work over several ticks', () => {
 
 describe('who pumps and sells oil', () => {
   it('a new game starts with oil 0, and nobody has any a tick later', () => {
-    const w = new WorldState('living_pantheon', 7);
+    const w = cachedWorldFromKey('living_pantheon:7', () => new WorldState('living_pantheon', 7));
     expect(w.civs.length).toBeGreaterThan(1);
     for (const civ of w.civs) expect(civ.oil).toBe(0);
     expect(computeEconomyBreakdown(w, w.getChosenCiv()).oilSalesGoldPerTick).toBe(0);

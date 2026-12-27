@@ -1,3 +1,4 @@
+import { cachedShowcaseWorld } from './helpers/fastWorldClone.ts';
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { WHOLE_MAP_BUILD_TIMEOUT_MS } from './support/timeouts.ts';
@@ -47,7 +48,7 @@ import {
   isMultiTile2x2,
 } from '../sim/constants.ts';
 import { WorldState } from '../sim/engine.ts';
-import { SHOWCASE_OFFSET, createShowcaseMetropolis } from '../sim/showcaseCity.ts';
+import { SHOWCASE_OFFSET } from '../sim/showcaseCity.ts';
 import { HudView } from '../ui/hud.ts';
 import { isSmokeEmis } from '../render3d/smoke.ts';
 import {
@@ -469,7 +470,7 @@ beforeAll(() => {
 describe('Tier 5 Adversarial — Geometry, Visual Parity & Z-Fighting Guards', () => {
   // 1. Coplanar Roof / Facade Z-Fighting Guard
   it('T5-01: zero coplanar overlapping triangles across all 144 showcase building chunks, aqueduct era=0..3, villa era=5, and all 62 M2 types', () => {
-    const showcase = createShowcaseMetropolis();
+    const showcase = cachedShowcaseWorld();
     const sMesh = new TerrainMeshCache();
     sMesh.rebuildIfNeeded(showcase.tiles, showcase.renderDirtyVersion);
 
@@ -853,7 +854,7 @@ describe('Tier 5 Adversarial — Geometry, Visual Parity & Z-Fighting Guards', (
     pool.dispose();
 
     // 3. Full 64-chunk showcase build
-    const showcase = createShowcaseMetropolis();
+    const showcase = cachedShowcaseWorld();
     const mesh = new TerrainMeshCache();
     mesh.rebuildIfNeeded(showcase.tiles, showcase.renderDirtyVersion);
     let totalDegen = 0;
@@ -979,7 +980,7 @@ describe('Tier 5 Adversarial — Geometry, Visual Parity & Z-Fighting Guards', (
 
   // 10. Showcase Night DynamicLayer3D Multi-Frame Stability & Trail Budget
   it('T5-10: Showcase night DynamicLayer3D runs 60 frames stably with bounded trails, finite GPU buffers, and 0 degenerate trail tris', () => {
-    const showcase = createShowcaseMetropolis();
+    const showcase = cachedShowcaseWorld();
     const scene = new THREE.Scene();
     const dyn = new DynamicLayer3D(scene);
     const target = new THREE.Vector3(58.5 + SHOWCASE_OFFSET, 0, 61.5 + SHOWCASE_OFFSET);
@@ -1196,7 +1197,7 @@ describe('Tier 5 Adversarial — Engine, Terrain Slivers, Tile Reset, Overlays &
 
   // 13. Time-Sliced / Budgeted Chunk Sync & Row-Slice Equivalence
   it('T5-13: showcase live-sim ticks keep TerrainMeshCache in sync via markTileDirty and row-sliced builders match full-chunk builds', () => {
-    const showcase = createShowcaseMetropolis();
+    const showcase = cachedShowcaseWorld();
     const mesh = new TerrainMeshCache();
     mesh.rebuildIfNeeded(showcase.tiles, showcase.renderDirtyVersion);
 
@@ -1338,7 +1339,7 @@ describe('Tier 5 Adversarial — Engine, Terrain Slivers, Tile Reset, Overlays &
 
   // 16. photoModeClean: true Strict Clean Canvas2D Overlay
   it('T5-16: renderWorld with photoModeClean: true suppresses zone pads, trade arcs, metro dashes, and hover', () => {
-    const showcase = createShowcaseMetropolis();
+    const showcase = cachedShowcaseWorld();
     const cam: CameraState = { x: 0, y: 0, zoom: 1.5, rotation: 0 };
     centerCameraOnTile(cam, 58 + SHOWCASE_OFFSET, 61 + SHOWCASE_OFFSET);
     const mock = createStrictMockOverlayCanvas2D();
@@ -1532,7 +1533,7 @@ describe('Tier 5 Adversarial — Engine, Terrain Slivers, Tile Reset, Overlays &
   // 20. Live-FPS Optimization Parity: Compact Serialize, TerrainMeshCache Dirty Invariance, CitySystems Cache & Sliced Builders
   it('T5-20: compact serialize round-trips losslessly, TerrainMeshCache tracks pad/water changes, getCachedCitySystems invalidates cleanly, and sliced builders match full-chunk output', () => {
     // 1) Compact serialize() vs toSnapshot() round-trip parity across all 16,384 Showcase tiles
-    const showcase = createShowcaseMetropolis();
+    const showcase = cachedShowcaseWorld();
     const compactJson = showcase.serialize();
     const fullSnapJson = JSON.stringify(showcase.toSnapshot());
     expect(compactJson.length).toBeLessThan(fullSnapJson.length);
@@ -1635,7 +1636,7 @@ describe('Tier 5 Adversarial — Engine, Terrain Slivers, Tile Reset, Overlays &
 
   // 21. Startup Modal Popup Suppression (Showcase Milestone Dilemmas + Non-Blocking Auto-Popup)
   it('T5-21: createShowcaseMetropolis stepped across 5 ticks emits zero activeDilemma / pendingDilemmas startup popups', async () => {
-    const showcase = createShowcaseMetropolis();
+    const showcase = cachedShowcaseWorld();
     expect(showcase.resolvedDilemmaIds).toContain('worlds_fair');
     expect(showcase.resolvedDilemmaIds).toContain('grand_festival');
     expect(showcase.resolvedDilemmaIds).toContain('merchant_armada');
