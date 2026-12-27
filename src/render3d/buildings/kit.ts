@@ -1591,6 +1591,24 @@ const GARMENT_COLS: RGB[] = [rgb('#e8e2d6'), rgb('#d65a7a'), rgb('#5c8ab8'), rgb
 let lotSeasonNow: string = 'Summer';
 let lotSnowyNow = false;
 /** Set by the lot loop around each builder call so courtyard/planter trees pick up seasonal foliage. */
+const SEASON_LAWN_SNOW = rgb('#d6e0ed');
+const SEASON_LAWN_FROST = rgb('#85968f');
+const SEASON_LAWN_AUTUMN = rgb('#8f804d');
+const SEASON_LAWN_SPRING = rgb('#6ba852');
+
+/**
+ * Tints building-side lawn/verge vertex colors to match the terrain season (`seasonGrass`).
+ * Returns `col` untouched in Summer so Summer chunk triangle/vertex snapshots stay byte-identical.
+ */
+export function seasonalLawnCol(col: RGB): RGB {
+  if (lotSeasonNow === 'Winter') {
+    return lotSnowyNow ? mix(col, SEASON_LAWN_SNOW, 0.8) : mix(col, SEASON_LAWN_FROST, 0.45);
+  }
+  if (lotSeasonNow === 'Autumn') return mix(col, SEASON_LAWN_AUTUMN, 0.38);
+  if (lotSeasonNow === 'Spring') return mix(col, SEASON_LAWN_SPRING, 0.15);
+  return col;
+}
+
 export function setLotSeason(season: string, snowy: boolean): void {
   lotSeasonNow = season;
   lotSnowyNow = snowy;
@@ -2339,7 +2357,8 @@ export function clockFace(f: Frame, cu: number, cv: number, nu: number, nv: numb
 /* Site props                                                                                  */
 /* ------------------------------------------------------------------------------------------ */
 export function lawn(f: Frame, u0: number, v0: number, u1: number, v1: number, col = P.lawn, y = 0): void {
-  f.rbox(f.b.s, u0, v0, u1, v1, y, 0.008, shade(col, 0.85), { top: col });
+  const c = seasonalLawnCol(col);
+  f.rbox(f.b.s, u0, v0, u1, v1, y, 0.008, shade(c, 0.85), { top: c });
 }
 
 export function pad(f: Frame, u0: number, v0: number, u1: number, v1: number, col: RGB, y = 0, h = 0.008): void {

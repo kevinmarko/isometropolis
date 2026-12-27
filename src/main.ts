@@ -3172,6 +3172,37 @@ document.getElementById('tile-inspector')!.addEventListener('click', (e) => {
     }
     return;
   }
+  if (action === 'toggle-bus-lane' || action === 'toggle-bus-lane-block') {
+    const wrap = btn.closest<HTMLElement>('[data-tile-x]');
+    const tx = wrap ? Number(wrap.dataset.tileX) : selectedTile?.x;
+    const ty = wrap ? Number(wrap.dataset.tileY) : selectedTile?.y;
+    if (tx !== undefined && ty !== undefined) {
+      const changed = state.toggleDedicatedBusLane(tx, ty, action === 'toggle-bus-lane-block');
+      if (changed > 0) {
+        markUnsaved();
+        hud.updateMetrics(state, true);
+        refreshInspector();
+        const nowOn = Boolean(state.tiles[ty]?.[tx]?.hasBusLane);
+        hud.announce(`${nowOn ? 'Dedicated bus lane enabled' : 'Dedicated bus lane removed'} on ${changed} tile${changed === 1 ? '' : 's'}.`);
+        sound.playClick();
+      }
+    }
+    return;
+  }
+  if (action === 'set-intersection-control') {
+    const wrap = btn.closest<HTMLElement>('[data-tile-x]');
+    const tx = wrap ? Number(wrap.dataset.tileX) : selectedTile?.x;
+    const ty = wrap ? Number(wrap.dataset.tileY) : selectedTile?.y;
+    const mode = (btn.dataset.signalMode ?? 'auto') as import('./types.ts').IntersectionControlMode;
+    if (tx !== undefined && ty !== undefined && state.setIntersectionControl(tx, ty, mode)) {
+      markUnsaved();
+      hud.updateMetrics(state, true);
+      refreshInspector();
+      hud.announce(`Intersection timing set to ${mode.replace('_', ' ')}.`);
+      sound.playClick();
+    }
+    return;
+  }
   if (action === 'set-toll') {
     const wrap = btn.closest<HTMLElement>('[data-tile-x]');
     const tx = wrap ? Number(wrap.dataset.tileX) : selectedTile?.x;
@@ -3303,8 +3334,18 @@ document.getElementById('chronicle-history-list')!.addEventListener('click', (e)
   sound.playClick();
 });
 
-// Delegated clickable City Pulse citizen feed jump-to-tile inside #citizen-pulse-popover
+// Delegated clickable City Pulse citizen feed jump-to-tile & petition decide inside #citizen-pulse-popover
 document.getElementById('citizen-pulse-body')?.addEventListener('click', (e) => {
+  const openBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-open-dilemma]');
+  if (openBtn) {
+    const id = openBtn.dataset.openDilemma;
+    const d = state.pendingDilemmas.find((q) => q.id === id) ?? state.activeDilemma;
+    const pop = document.getElementById('citizen-pulse-popover');
+    if (pop) void closeTopLayer(pop);
+    if (d) modals.openDilemma(d);
+    sound.playClick();
+    return;
+  }
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-focus-x]');
   if (!btn) return;
   const x = Number(btn.dataset.focusX);

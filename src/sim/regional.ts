@@ -5,11 +5,163 @@ import type {
   CrossCivLaborSummary,
   NeighborContract,
   RelationState,
+  Season,
   Tile,
   WorldContext,
 } from '../types.ts';
 import { getEffectiveRoadStyle, eraWeight } from './constants.ts';
 import { isNavigableWater, isRoadPassable } from './maritime.ts';
+
+export type OffMapSpecialty =
+  | 'industrial_corridor'
+  | 'agricultural_basin'
+  | 'coastal_entrepot'
+  | 'metro_suburb';
+
+export interface OffMapNeighbor {
+  side: 'N' | 'E' | 'S' | 'W';
+  name: string;
+  specialty: OffMapSpecialty;
+  tagline: string;
+}
+
+export interface RegionalPriceItem {
+  mult: number;
+  trend: 'up' | 'down' | 'flat';
+}
+
+export interface RegionalPriceSnapshot {
+  goods: RegionalPriceItem;
+  food: RegionalPriceItem;
+  wood: RegionalPriceItem;
+  stone: RegionalPriceItem;
+  energy: RegionalPriceItem;
+  water: RegionalPriceItem;
+}
+
+export interface OffMapCommuterSummary {
+  railCommuters: number;
+  hsrCommuters: number;
+  highwayCommuters: number;
+  seaCommuters: number;
+  totalCommuters: number;
+  fareGoldPerTick: number;
+  workforceBonus: number;
+  targetRegionalTrains: number;
+}
+
+const NEIGHBOR_POOL: Record<'N' | 'E' | 'S' | 'W', ReadonlyArray<{ name: string; specialty: OffMapSpecialty; tagline: string }>> = {
+  N: [
+    { name: 'Alder Valley', specialty: 'agricultural_basin', tagline: 'Grain silos & upland reservoirs' },
+    { name: 'Northridge Works', specialty: 'industrial_corridor', tagline: 'Steel mills & rail freight yards' },
+  ],
+  E: [
+    { name: 'Solstice Harbor', specialty: 'coastal_entrepot', tagline: 'Deepwater piers & bulk trade' },
+    { name: 'Eastgate Metro', specialty: 'metro_suburb', tagline: 'Commuter suburbs & tech parks' },
+  ],
+  S: [
+    { name: 'Suncrest Basin', specialty: 'agricultural_basin', tagline: 'Citrus groves & solar arrays' },
+    { name: 'Port Meridian', specialty: 'coastal_entrepot', tagline: 'Container routes & coastal power' },
+  ],
+  W: [
+    { name: 'Ironbark Line', specialty: 'industrial_corridor', tagline: 'Quarries, timber & express freight' },
+    { name: 'Westwind Boroughs', specialty: 'metro_suburb', tagline: 'University towns & commuter rail' },
+  ],
+};
+
+function regHash(seed: number, salt: number): number {
+  let h = (Math.imul(seed | 0, 374761393) + Math.imul(salt | 0, 668265263)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177) | 0;
+  return ((h ^ (h >>> 16)) >>> 0);
+}
+
+/** Deterministic set of 4 cardinal off-map neighbors for solo and multiplayer worlds. */
+export function getOffMapNeighbors(worldSeed = 1): OffMapNeighbor[] {
+  const sides: Array<'N' | 'E' | 'S' | 'W'> = ['N', 'E', 'S', 'W'];
+  return sides.map((side, idx) => {
+    const pool = NEIGHBOR_POOL[side];
+    const pick = pool[regHash(worldSeed, idx + 11) % pool.length];
+    return { side, ...pick };
+  });
+}
+
+function priceWave(seed: number, salt: number, t: number, seasonBias: number): RegionalPriceItem {
+  const phase = (regHash(seed, salt) % 628) / 100;
+  const freq = 0.08 + ((regHash(seed, salt + 3) % 7) * 0.01);
+  const nowRaw = 1 + Math.sin(t * freq + phase) * 0.22 + seasonBias;
+  const prevRaw = 1 + Math.sin((t - 6) * freq + phase) * 0.22 + seasonBias;
+  const clampP = (v: number): number => Math.max(0.72, Math.min(1.38, v));
+  const mult = Number(clampP(nowRaw).toFixed(2));
+  const delta = clampP(nowRaw) - clampP(prevRaw);
+  const trend: 'up' | 'down' | 'flat' = delta > 0.015 ? 'up' : delta < -0.015 ? 'down' : 'flat';
+  return { mult, trend };
+}
+
+/** Fluctuating deterministic regional commodity prices (uses `paceYear` + `totalTicks`, never `ctx.year`). */
+export function computeRegionalPrices(
+  worldSeed = 1,
+  paceYear = 1,
+  totalTicks = 0,
+  season: Season = 'Summer'
+): RegionalPriceSnapshot {
+  const t = paceYear * 2 + totalTicks * 0.05;
+  return {
+    goods: priceWave(worldSeed, 101, t, season === 'Summer' ? 0.08 : season === 'Autumn' ? 0.04 : -0.02),
+    food: priceWave(worldSeed, 202, t, season === 'Winter' ? 0.12 : season === 'Autumn' ? -0.08 : 0),
+    wood: priceWave(worldSeed, 303, t, season === 'Spring' ? 0.06 : 0),
+    stone: priceWave(worldSeed, 404, t, season === 'Summer' ? 0.05 : -0.03),
+    energy: priceWave(worldSeed, 505, t, season === 'Winter' ? 0.14 : season === 'Summer' ? 0.08 : -0.04),
+    water: priceWave(worldSeed, 606, t, season === 'Summer' ? 0.12 : season === 'Spring' ? -0.06 : 0),
+  };
+}
+
+/** Off-map commuter inflow across highway, rail, HSR, and sea border links (works in solo games!). */
+export function evaluateOffMapCommuters(
+  connections: readonly BorderEdgeConnection[],
+  civ: Pick<Civilization, 'id' | 'era' | 'population'>,
+  stats?: { stations?: number; ports?: number; airports?: number }
+): OffMapCommuterSummary {
+  const mine = connections.filter((c) => c.civId === civ.id);
+  const railLinks = mine.filter((c) => c.kind === 'rail').length;
+  const hsrLinks = mine.filter((c) => c.kind === 'hsr').length;
+  const hwyLinks = mine.filter((c) => c.kind === 'highway').length;
+  const seaLinks = mine.filter((c) => c.kind === 'sea').length;
+  const popScale = Math.max(0.25, Math.min(4.5, (civ.population || 0) / 300));
+  const stationBoost = 1 + Math.min(0.8, (stats?.stations ?? 0) * 0.2);
+  const hubBoost = 1 + Math.min(0.5, (stats?.ports ?? 0) * 0.15 + (stats?.airports ?? 0) * 0.25);
+
+  const railCommuters = Math.round(railLinks * 18 * popScale * stationBoost);
+  const hsrCommuters = Math.round(hsrLinks * 34 * popScale * stationBoost);
+  const highwayCommuters = Math.round(hwyLinks * 14 * popScale);
+  const seaCommuters = Math.round(seaLinks * 10 * popScale * hubBoost);
+  const totalCommuters = railCommuters + hsrCommuters + highwayCommuters + seaCommuters;
+  const fareGoldPerTick = Number(((railCommuters + hsrCommuters) * 0.08 + seaCommuters * 0.05 + highwayCommuters * 0.02).toFixed(2));
+  const workforceBonus = Math.round(totalCommuters * 0.35);
+  const targetRegionalTrains = railLinks + hsrLinks > 0 && (stats?.stations ?? 1) > 0 ? Math.min(2, railLinks + hsrLinks) : 0;
+
+  return {
+    railCommuters,
+    hsrCommuters,
+    highwayCommuters,
+    seaCommuters,
+    totalCommuters,
+    fareGoldPerTick,
+    workforceBonus,
+    targetRegionalTrains,
+  };
+}
+
+/** MW credit provided when a civ holds an active cross-border power import contract. */
+export function importedBorderPowerMw(contracts: readonly NeighborContract[] | undefined): number {
+  const c = contracts?.find((x) => x.kind === 'import_power' && x.active);
+  return c ? c.ratePerTick : 0;
+}
+
+/** Water-coverage bonus (percentage points) when a civ holds an active cross-border water import contract. */
+export function importedBorderWaterBonus(contracts: readonly NeighborContract[] | undefined): number {
+  const c = contracts?.find((x) => x.kind === 'import_water' && x.active);
+  return c ? c.ratePerTick : 0;
+}
 
 function isRailPassable(t: Tile | undefined): boolean {
   return Boolean(
@@ -205,8 +357,9 @@ export function scanBorderConnections(
 
 export function evaluateNeighborContracts(
   connections: BorderEdgeConnection[],
-  civ: Pick<Civilization, 'id' | 'era' | 'food' | 'stone' | 'gold' | 'population' | 'tariffExportMult'>,
-  sys?: { goodsProduced?: number; goodsDemanded?: number; poweredPct?: number }
+  civ: Pick<Civilization, 'id' | 'era' | 'food' | 'stone' | 'gold' | 'population' | 'tariffExportMult' | 'edgeTradePolicy'>,
+  sys?: { goodsProduced?: number; goodsDemanded?: number; poweredPct?: number; wateredPct?: number; hasPort?: boolean; hasAirport?: boolean },
+  prices?: RegionalPriceSnapshot
 ): NeighborContract[] {
   const civConns = connections.filter((c) => c.civId === civ.id);
   if (civConns.length === 0) return [];
@@ -223,11 +376,21 @@ export function evaluateNeighborContracts(
   const goodsDemanded = sys?.goodsDemanded ?? 0;
   const goodsSurplus = Math.max(0, goodsProduced - goodsDemanded);
   const poweredPct = sys?.poweredPct ?? 100;
+  const wateredPct = sys?.wateredPct ?? 100;
+  const policy = civ.edgeTradePolicy ?? { power: 'auto', water: 'auto' };
+
+  const hubBonus = 1 + Math.min(0.3, (sys?.hasPort ? 0.15 : 0) + (sys?.hasAirport ? 0.15 : 0));
+  const pGoods = prices?.goods.mult ?? 1;
+  const pFood = prices?.food.mult ?? 1;
+  const pStone = prices?.stone.mult ?? 1;
+  const pEnergy = prices?.energy.mult ?? 1;
+  const pWater = prices?.water.mult ?? 1;
 
   const contracts: NeighborContract[] = [];
 
   if (hasHighway || hasRail) {
-    const active = poweredPct >= 60 && civ.population >= 6;
+    const canExport = policy.power === 'export' || (policy.power === 'auto' && poweredPct >= 60);
+    const active = policy.power !== 'off' && canExport && civ.population >= 6;
     const rate = Math.round(8 + eraWeight(civ.era) * 3);
     contracts.push({
       id: `contract_power_${civ.id}`,
@@ -235,9 +398,50 @@ export function evaluateNeighborContracts(
       kindLabel: 'Grid Power Export',
       active,
       ratePerTick: active ? rate : 0,
-      goldDeltaPerTick: active ? Number((1.2 + eraWeight(civ.era) * 0.45).toFixed(2)) : 0,
+      goldDeltaPerTick: active ? Number(((1.2 + eraWeight(civ.era) * 0.45) * pEnergy * hubBonus).toFixed(2)) : 0,
       connectedBy: landMode,
     });
+
+    const wantImport = policy.power === 'import' || (policy.power === 'auto' && poweredPct < 85);
+    if (policy.power !== 'off' && wantImport && civ.gold >= 2) {
+      const impMw = Math.round(Math.min(40, 18 + eraWeight(civ.era) * 8));
+      contracts.push({
+        id: `contract_power_in_${civ.id}`,
+        kind: 'import_power',
+        kindLabel: 'Cross-Border Power Import',
+        active: true,
+        ratePerTick: impMw,
+        goldDeltaPerTick: -Number(((1.4 + eraWeight(civ.era) * 0.5) * pEnergy).toFixed(2)),
+        connectedBy: landMode,
+      });
+    }
+  }
+
+  if (hasHighway || hasRail || hasSea) {
+    const canExportW = policy.water === 'export' || (policy.water === 'auto' && wateredPct >= 85 && civ.population >= 20);
+    if (policy.water !== 'off' && canExportW) {
+      contracts.push({
+        id: `contract_water_${civ.id}`,
+        kind: 'export_water',
+        kindLabel: 'Aqueduct Water Export',
+        active: true,
+        ratePerTick: Math.round(6 + eraWeight(civ.era) * 2),
+        goldDeltaPerTick: Number(((0.9 + eraWeight(civ.era) * 0.35) * pWater * hubBonus).toFixed(2)),
+        connectedBy: hasSea ? 'sea' : landMode,
+      });
+    }
+    const wantImportW = policy.water === 'import' || (policy.water === 'auto' && wateredPct < 80);
+    if (policy.water !== 'off' && wantImportW && civ.gold >= 2) {
+      contracts.push({
+        id: `contract_water_in_${civ.id}`,
+        kind: 'import_water',
+        kindLabel: 'Cross-Border Water Import',
+        active: true,
+        ratePerTick: 15,
+        goldDeltaPerTick: -Number(((1.0 + eraWeight(civ.era) * 0.35) * pWater).toFixed(2)),
+        connectedBy: hasSea ? 'sea' : landMode,
+      });
+    }
   }
 
   {
@@ -250,7 +454,7 @@ export function evaluateNeighborContracts(
       kindLabel: 'Regional Goods Export',
       active,
       ratePerTick: rate,
-      goldDeltaPerTick: active ? Number((rate * pricePerUnit).toFixed(2)) : 0,
+      goldDeltaPerTick: active ? Number((rate * pricePerUnit * pGoods * hubBonus).toFixed(2)) : 0,
       connectedBy: tradeMode,
     });
   }
@@ -264,7 +468,7 @@ export function evaluateNeighborContracts(
       kindLabel: 'Neighbor Food Import',
       active,
       ratePerTick: active ? rate : 0,
-      goldDeltaPerTick: active ? -Number((1.0 + eraWeight(civ.era) * 0.25).toFixed(2)) : 0,
+      goldDeltaPerTick: active ? -Number(((1.0 + eraWeight(civ.era) * 0.25) * pFood).toFixed(2)) : 0,
       connectedBy: tradeMode,
     });
   }
@@ -278,7 +482,7 @@ export function evaluateNeighborContracts(
       kindLabel: 'Quarry Stone Import',
       active,
       ratePerTick: active ? rate : 0,
-      goldDeltaPerTick: active ? -Number((1.1 + eraWeight(civ.era) * 0.25).toFixed(2)) : 0,
+      goldDeltaPerTick: active ? -Number(((1.1 + eraWeight(civ.era) * 0.25) * pStone).toFixed(2)) : 0,
       connectedBy: hasRail ? 'rail' : tradeMode,
     });
   }

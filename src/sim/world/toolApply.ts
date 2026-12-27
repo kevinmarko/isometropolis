@@ -63,6 +63,8 @@ import {
   inferBridgeAxisDir,
 } from '../roadPlanner.ts';
 import { canPlaceCleanTech } from '../cleanTech/rules.ts';
+import { hasSkybridgeAt, removeSkybridgesAt } from '../cleanTech/skybridge.ts';
+import { isFishShoal } from '../fishing.ts';
 import {
   convertToReuse,
   playerReuseCheck,
@@ -262,7 +264,7 @@ export function applyToolInWorld(
           continue;
         }
         if (ugMask.subway && t.structure === 'metro_station') {
-          world.destroyStructureAt(c.x, c.y, false, true);
+          world.destroyStructureAt(c.x, c.y, false, { preserveCanal: true, refundSkybridge: true });
           stationCleared++;
           cleared++;
           continue;
@@ -326,6 +328,12 @@ export function applyToolInWorld(
         continue;
       }
       if (!isClearable(t)) continue;
+      // Layered skybridge demolish: 1st click removes only the skybridge, refunds 50% gold, and frees both towers' slots
+      if (hasSkybridgeAt(world, c.x, c.y)) {
+        removeSkybridgesAt(world, c.x, c.y, { refund: true });
+        cleared++;
+        continue;
+      }
       // Layered Big Dig demolish: 1st click removes only the park cap lid; 2nd click removes the sunken highway
       if (t.sunkenHighway && t.parkCapStyle) {
         t.parkCapStyle = undefined;
@@ -371,7 +379,7 @@ export function applyToolInWorld(
         if (carriesPipe) t.waterPipe = false;
         destroyUnexploredRuin(world, chosen, t); // bulldozing it loses the relic
         const landfillFp = landfillFootprint(world.tiles, t);
-        world.destroyStructureAt(c.x, c.y, false, true);
+        world.destroyStructureAt(c.x, c.y, false, { preserveCanal: true, refundSkybridge: true });
         if (landfillFp) landfillClears.push(landfillFp); // a full landfill becomes a park once the drag is done
         t.zone = 'none';
         t.zoneDensity = 1;
@@ -1498,7 +1506,7 @@ export function applyToolInWorld(
               roadDir: ((world.activeDecreeRotation * 2) % 8) as CardinalDir8,
             };
           }
-          if (!keepTerrain) {
+          if (!keepTerrain && !isFishShoal(cell)) {
             cell.resourceNode = 'none';
             cell.resourceAmount = 0;
           }

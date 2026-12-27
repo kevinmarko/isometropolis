@@ -820,6 +820,9 @@ export class EventFx {
           const e = 1 - (1 - uk) * (1 - uk);
           add.add(ax + b.dx * (0.3 + 0.7 * uk), ay + 0.25 + (b.top - 0.25) * e, az + b.dz * (0.3 + 0.7 * uk), 0.03 - k * 0.005, 0.03 - k * 0.005, 0.9 * (1 - k * 0.25) * level * day, EVENT_FX_KIND.spark, 0.2, 1.8, 1.4, 0.8);
         }
+        if (overWater) {
+          add.add(ax + b.dx * (0.3 + 0.7 * u), ay + 0.024, az + b.dz * (0.3 + 0.7 * u), 0.28, 0.28, (0.12 + 0.1 * nf) * level, EVENT_FX_KIND.flatDisc, 0, 1.4, 1.1, 0.65);
+        }
         continue;
       }
       const a = b.age - FIREWORK_RISE_SEC;
@@ -832,8 +835,27 @@ export class EventFx {
       add.add(ex, ey - 0.1, ez, 0.8, 0.8, 0.07 * level * day * (1 - a / FIREWORK_SPARK_LIFE), EVENT_FX_KIND.disc, 0, c.r, c.g, c.b);
       if (overWater) {
         const lifeT = 1 - a / FIREWORK_SPARK_LIFE;
-        const shimAlpha = (0.22 + 0.16 * nf) * level * lifeT;
-        add.add(ex, ay + 0.025, ez, 1.25, 1.25, shimAlpha, EVENT_FX_KIND.flatDisc, 0, c.r * 1.15, c.g * 1.15, c.b * 1.15);
+        const shimAlpha = (0.24 + 0.18 * nf) * level * lifeT;
+        add.add(ex, ay + 0.025, ez, 1.35, 1.35, shimAlpha, EVENT_FX_KIND.flatDisc, 0, c.r * 1.15, c.g * 1.15, c.b * 1.15);
+        // Rippling harbor-water spark reflection glints beneath the main burst (reuses additive batch, 0 extra draw calls)
+        for (let r = 0; r < 3; r++) {
+          const ang = r * 2.094 + slot * 0.7 + t * 0.9;
+          const dist = 0.35 + 0.45 * (1 - lifeT) + 0.12 * Math.sin(t * 7.0 + r * 2.1);
+          const wave = 0.72 + 0.28 * Math.sin(t * 7.0 + r * 1.9 + slot);
+          add.add(
+            ex + Math.cos(ang) * dist,
+            ay + 0.024,
+            ez + Math.sin(ang) * dist,
+            0.48 + r * 0.12,
+            0.22 + r * 0.05,
+            shimAlpha * 0.55 * wave,
+            EVENT_FX_KIND.flatDisc,
+            0,
+            c.r * 1.1,
+            c.g * 1.1,
+            c.b * 1.1
+          );
+        }
       }
       for (let k = 0; k < FIREWORK_SPARKS; k++) {
         const s = sparkAt(b, k, a, this.spark);
@@ -955,6 +977,30 @@ export class EventFx {
           this.alpha.add(pose.x + p.dx, y + 0.1 + p.dy, pose.z + p.dz, p.size, p.size, p.alpha * item.weight, EVENT_FX_KIND.confetti, c * 0.11, col.r * 0.5, col.g * 0.5, col.b * 0.5);
         }
         this.add.add(pose.x, y + 0.14, pose.z, 0.16, 0.16, (0.04 + 0.2 * nf) * item.weight, EVENT_FX_KIND.disc, 0, 1.7, 1.2, 0.5);
+        // Subtle colored harbor-water reflection when a coastal parade float passes near water
+        const ptx = Math.floor(pose.x);
+        const ptz = Math.floor(pose.z);
+        for (const [ox, oz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [2, 0], [-2, 0], [0, 2], [0, -2]] as const) {
+          const wt = tiles[ptz + oz]?.[ptx + ox];
+          if (wt && wt.elevation === 0 && (wt.terrain === 'water' || wt.terrain === 'deep_water')) {
+            const pc = colours[floatIdx % colours.length];
+            const ripple = 0.72 + 0.28 * Math.sin(t * 4.5 + floatIdx);
+            this.add.add(
+              ptx + ox + 0.5,
+              WATER_Y + computeSeaLevelLift(state.seaLevelCm) + 0.025,
+              ptz + oz + 0.5,
+              0.72,
+              0.38,
+              (0.14 + 0.16 * nf) * ripple * item.weight,
+              EVENT_FX_KIND.flatDisc,
+              0,
+              pc.r,
+              pc.g,
+              pc.b
+            );
+            break;
+          }
+        }
         floatIdx++;
         drawn++;
       } else if (pride) {
@@ -1079,6 +1125,10 @@ export class EventFx {
       add.add(px, waterY + 0.02, pz, 0.026, 0.62, 0.8 * weight, EVENT_FX_KIND.beam, 0, 0.9, 1.9, 0.9);
       add.add(px, waterY + 0.63, pz, 0.075, 0.075, postLit, EVENT_FX_KIND.disc, 0, 0.9, 1.9, 0.9);
       add.add(px, waterY + 0.03, pz, 0.26, 0.26, (0.25 + 0.2 * nf) * weight, EVENT_FX_KIND.flatDisc, 0, 0.5, 1.9, 0.6);
+      if (nf > 0.15) {
+        const gw = 0.75 + 0.25 * Math.sin(t * 5.2 + side * 1.4);
+        add.add(px, waterY + 0.024, pz, 0.56, 0.26, 0.24 * nf * gw * weight, EVENT_FX_KIND.flatDisc, 0, 0.45, 1.65, 0.75);
+      }
     }
     for (let i = 0; i < GATE_LINE_DOTS; i++) {
       const l = ((i + 0.5) / GATE_LINE_DOTS - 0.5) * 2 * half;

@@ -136,6 +136,8 @@ export function withCanonicalTileShape(t: Tile): Tile {
     sunkenHighway: t.sunkenHighway,
     parkCapStyle: t.parkCapStyle,
     hasBikeLane: t.hasBikeLane,
+    hasBusLane: t.hasBusLane,
+    intersectionControl: t.intersectionControl,
     cemeteryUsed: t.cemeteryUsed,
     cemeteryTransferring: t.cemeteryTransferring,
     cemeteryConsecrated: t.cemeteryConsecrated,

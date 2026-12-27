@@ -92,8 +92,11 @@ const FOOTPRINT = 4;
  */
 export function canPlaceEcoArcology(ctx: WorldContext, x: number, y: number): EcoArcologyPlaceCheck {
   const tiles = ctx.tiles;
-  const ownerId = tiles[y]?.[x]?.ownerCivId ?? ctx.chosenCivId;
-  const civ = ctx.civs.find((c) => c.id === ownerId);
+  const originTile = tiles[y]?.[x];
+  if (originTile && originTile.ownerCivId !== null && originTile.ownerCivId !== ctx.chosenCivId) {
+    return { ok: false, reason: 'Eco-Arcology must be built inside your own city territory.' };
+  }
+  const civ = ctx.civs.find((c) => c.id === ctx.chosenCivId);
   if ((civ?.population ?? 0) < ECO_ARCOLOGY_MIN_POPULATION) {
     return { ok: false, reason: 'Eco-Arcologies need a city of 2,500 or more people.' };
   }

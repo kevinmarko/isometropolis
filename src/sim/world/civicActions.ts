@@ -19,6 +19,7 @@ import {
   upsertCharterBuff,
 } from '../factions.ts';
 import { applyCampaignPlankChoice, applyMandatePerkChoice } from '../mayor.ts';
+import { PETITION_COOLDOWN_TICKS } from '../mayorPetitions.ts';
 import { stepSeaLevelTick } from '../seaLevel.ts';
 import { answerClimateOffer, climateOfferBlock } from '../climateDiplomacy.ts';
 import { evaluateCitySystems } from '../citySystems.ts';
@@ -275,6 +276,26 @@ export function resolveCivicDilemmaInWorld(
 
   if (dilemma.isCrisis) {
     applyCouncilCrisisResolution(world, chosen, dilemma, choice, 1);
+  } else if (dilemma.kind === 'neighborhood_petition') {
+    if (choice.districtId != null && (choice.enactDistrictPolicy || choice.repealDistrictPolicy)) {
+      const dist = world.districts.find((d) => d.id === choice.districtId && d.civId === chosen.id);
+      if (dist) {
+        if (choice.enactDistrictPolicy) dist.policies[choice.enactDistrictPolicy] = true;
+        if (choice.repealDistrictPolicy) dist.policies[choice.repealDistrictPolicy] = false;
+        world.markAllRenderDirty();
+      }
+    }
+    if (typeof choice.goldReward === 'number' && choice.goldReward > 0) {
+      chosen.gold += choice.goldReward;
+    }
+    if (typeof choice.approvalDelta === 'number' && choice.approvalDelta !== 0) {
+      const cur = typeof chosen.mayorApproval === 'number' && Number.isFinite(chosen.mayorApproval) ? chosen.mayorApproval : 65;
+      chosen.mayorApproval = clamp(Math.round(cur + choice.approvalDelta), 0, 100);
+    }
+    if (choice.factionDeltas) {
+      applyFactionDeltas(chosen, choice.factionDeltas, 1, dilemma.title);
+    }
+    world.petitionCooldown = PETITION_COOLDOWN_TICKS;
   } else if (dilemma.kind === 'campaign_plank') {
     applyCampaignPlankChoice(world, chosen, choice.id, choice.pledgeTarget);
     if (choice.factionDeltas) {
@@ -366,12 +387,13 @@ export function resolveCivicDilemmaInWorld(
   evaluateCitySystems(world);
   world.recalculatePopAndCap();
   if (!choice.ordinanceId) {
-    world.noteYearEvent('council', `${dilemma.title}: ${choice.label}`);
+    const outcome = choice.gazetteOutcome ?? `${dilemma.title}: ${choice.label}`;
+    world.noteYearEvent('council', outcome);
   }
   world.addChronicle(
     `${chosen.name} resolved "${dilemma.title}": ${choice.label} (${choice.summary})`,
     'good',
-    chosen.capital ?? undefined
+    dilemma.focusTile ?? chosen.capital ?? undefined
   );
   world.newsFeed = generateCityHeadlines(world);
   return true;

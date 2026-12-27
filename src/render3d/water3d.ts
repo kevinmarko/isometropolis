@@ -473,7 +473,7 @@ float zoomFade = 1.0 - smoothstep(0.022, 0.036, pxW);
 float dayMod = fract(uHour / 24.0);
 float goldW = smoothstep(0.56, 0.67, dayMod) * (1.0 - smoothstep(0.695, 0.785, dayMod)) * (1.0 - uNight);
 float dawnW = smoothstep(0.08, 0.17, dayMod) * (1.0 - smoothstep(0.20, 0.29, dayMod)) * (1.0 - uNight);
-float warmSun = clamp(goldW + dawnW * 0.55, 0.0, 1.0);
+float warmSun = clamp(goldW + dawnW * 0.82, 0.0, 1.0);
 // Screen-aligned horizontal camera basis (tracks 90° turns & rotation tween continuously)
 vec2 camFwd = length(uCamToward) > 1e-6 ? normalize(uCamToward) : vec2(0.7071, 0.7071);
 vec2 camRight = vec2(camFwd.y, -camFwd.x);
@@ -617,7 +617,9 @@ float reflStrength = max(max(vColor.r, vColor.g), vColor.b);
     float rfade = 1.0 - smoothstep(2.0, 4.15, dep);
     float offshore = smoothstep(0.9, 2.4, dep);
     vec3 rcDay = mix(rc, wc * 0.78, offshore * 0.75);
-    wc = mix(wc, wc * 0.56 + rcDay * 0.60, clamp(reflStrength * streak * rfade * 0.78, 0.0, 0.60));
+    vec3 warmReflTint = mix(vec3(1.0, 0.76, 0.62), vec3(1.10, 0.82, 0.48), clamp(goldW / max(goldW + dawnW, 1e-3), 0.0, 1.0));
+    rcDay = mix(rcDay, rcDay * warmReflTint * 1.18, warmSun * 0.58 * (1.0 - uNight));
+    wc = mix(wc, wc * 0.56 + rcDay * 0.60, clamp(reflStrength * streak * rfade * (0.78 + warmSun * 0.16), 0.0, 0.66));
     wc *= 1.0 - smoothstep(0.18, 0.65, reflStrength) * smoothstep(1.4, 2.8, dep) * 0.14 * (1.0 - uNight);
   }
 }
@@ -772,25 +774,25 @@ roughnessFactor = mix(mix(0.20, 0.18, uNight), 0.76, foamVis);`
     float waveSpark2 = wNoise(vec2(dot(vWPos.xz, acrossDir) * 6.4 - tt * 0.31, dot(vWPos.xz, sunDir) * 2.2 + tt * 0.28));
     float glintBand = pow(clamp(waveSpark1 * 0.55 + waveSpark2 * 0.45, 0.0, 1.0), 7.5);
     float waterOpen = smoothstep(0.35, 1.6, dn) * (1.0 - foamVis * 0.85);
-    vec3 ribbonCol = mix(vec3(1.0, 0.78, 0.62), vec3(1.08, 0.84, 0.46), clamp(goldW / max(goldW + dawnW, 1e-3), 0.0, 1.0));
-    sunPathGlow = ribbonCol * (corridor * (0.012 + 0.48 * glintBand * (0.15 + 0.85 * zoomFade)) * waterOpen * warmSun * sunClear);
+    vec3 ribbonCol = mix(vec3(1.04, 0.76, 0.62), vec3(1.14, 0.84, 0.46), clamp(goldW / max(goldW + dawnW, 1e-3), 0.0, 1.0));
+    sunPathGlow = ribbonCol * (corridor * (0.018 + 0.62 * glintBand * (0.18 + 0.82 * zoomFade)) * waterOpen * warmSun * sunClear);
   }
   vec3 weatherSparks = vec3(0.0);
   if (uWaterRain > 0.02 && zoomFade > 0.01) {
     vec2 rp = vWPos.xz * 3.1;
     float rAcc = 0.0;
-    for (int ri = 0; ri < 2; ri++) {
-      vec2 rOff = rp + float(ri) * 0.48;
+    for (int ri = 0; ri < 3; ri++) {
+      vec2 rOff = rp + float(ri) * 0.37;
       vec2 cell = floor(rOff);
       float rh = wHash(cell + float(ri) * 17.3);
       vec2 ctr = cell + vec2(0.2 + 0.6 * rh, 0.2 + 0.6 * fract(rh * 19.7));
       float rh2 = wHash(cell * 1.37 + vec2(31.7, 11.3));
-      float ph = fract(tt * (1.05 + 0.3 * rh2) + rh2);
+      float ph = fract(tt * (1.05 + 0.3 * rh2) + rh2 + float(ri) * 0.33);
       float dR = length(rOff - ctr);
-      float dtR = (dR - ph * (0.38 + 0.1 * float(ri))) * 16.0;
+      float dtR = (dR - ph * (0.36 + 0.09 * float(ri))) * 16.5;
       rAcc += exp(-(dtR * dtR)) * (1.0 - ph);
     }
-    weatherSparks += mix(vec3(0.62, 0.76, 0.90), vec3(0.28, 0.36, 0.56), uNight) * (rAcc * uWaterRain * zoomFade * 0.12);
+    weatherSparks += mix(vec3(0.68, 0.82, 0.96), vec3(0.32, 0.42, 0.62), uNight) * (rAcc * uWaterRain * zoomFade * 0.24);
   }
   if (uLightning > 0.001) {
     float waveGlint = smoothstep(0.58, 0.92, wNoise(vWPos.xz * 2.4 + vec2(tt * 0.2, -tt * 0.16)));

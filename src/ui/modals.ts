@@ -51,6 +51,11 @@ import {
   getStandingWith,
 } from '../sim/diplomacy.ts';
 import {
+  computeRegionalPrices,
+  evaluateOffMapCommuters,
+  getOffMapNeighbors,
+} from '../sim/regional.ts';
+import {
   FACTION_DEFS,
   FACTION_ORDER,
   createInitialFactions,
@@ -1429,6 +1434,17 @@ export class ModalsController {
         this.deps.onStateMutated(res.ok ? 'Retired municipal bond early.' : res.reason, 'click');
         return;
       }
+      const edgeBtn = target.closest<HTMLButtonElement>('button[data-edge-trade-utility]');
+      if (edgeBtn?.dataset.edgeTradeUtility && edgeBtn.dataset.edgeTradeMode) {
+        const state = this.deps.getState();
+        const util = edgeBtn.dataset.edgeTradeUtility as 'power' | 'water';
+        const mode = edgeBtn.dataset.edgeTradeMode as 'auto' | 'export' | 'import' | 'off';
+        if (state.setEdgeTradePolicy(state.chosenCivId, util, mode)) {
+          this.renderCityHall();
+          this.deps.onStateMutated(`Border ${util} policy set to ${mode}.`, 'click');
+        }
+        return;
+      }
       const resBtn = target.closest<HTMLButtonElement>('button[data-reserve-op]');
       if (resBtn?.dataset.reserveOp) {
         const state = this.deps.getState();
@@ -1853,11 +1869,22 @@ export class ModalsController {
         }
       });
 
-      // "Not now" on a pledge offer: close without answering (the close handler below reopens anything else).
+      // "Not now" on a pledge/offer/petition: close without answering (stays in queue).
       this.dilemmaChoices?.addEventListener('click', (event) => {
         if (!(event.target as HTMLElement).closest?.('[data-dilemma-later]')) return;
         this.activeDilemmaId = null;
         this.dilemmaDialog?.close('');
+      });
+
+      this.dilemmaDesc?.addEventListener('click', (event) => {
+        const btn = (event.target as HTMLElement).closest?.<HTMLButtonElement>('button[data-focus-x]');
+        if (!btn) return;
+        const x = Number(btn.dataset.focusX);
+        const y = Number(btn.dataset.focusY);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+        this.activeDilemmaId = null;
+        this.dilemmaDialog?.close('');
+        this.deps.focusTile({ x, y });
       });
 
       this.dilemmaDialog.addEventListener('close', () => {
@@ -2019,11 +2046,13 @@ export class ModalsController {
       ? dilemma.severity === 'urgent'
         ? '🚨 URGENT COUNCIL CRISIS · '
         : '⚠️ CITY COUNCIL CRISIS · '
-      : dilemma.kind === 'campaign_plank'
-        ? '🗳️ ELECTION CAMPAIGN · '
-        : dilemma.kind === 'mandate_perk'
-          ? '🏛️ MANDATE CHARTER · '
-          : '';
+      : dilemma.kind === 'neighborhood_petition'
+        ? '📣 MAYOR PETITION · '
+        : dilemma.kind === 'campaign_plank'
+          ? '🗳️ ELECTION CAMPAIGN · '
+          : dilemma.kind === 'mandate_perk'
+            ? '🏛️ MANDATE CHARTER · '
+            : '';
     this.dilemmaTitle.textContent = `${crisisPrefix}${dilemma.title}`;
     if (dilemma.isCrisis) {
       const sevLabel = dilemma.severity === 'urgent' ? 'URGENT EMERGENCY' : 'COUNCIL ALERT';
@@ -2036,6 +2065,12 @@ export class ModalsController {
           ? ` · ${FACTION_DEFS[dilemma.factionId].icon} ${esc(FACTION_DEFS[dilemma.factionId].name)}`
           : '';
       this.dilemmaDesc.innerHTML = `<span style="display:inline-block;padding:2px 7px;border-radius:999px;font-size:10.5px;font-weight:700;margin-bottom:6px;background:${sevBg}">${sevLabel}${facNote}</span><br />${esc(dilemma.description)}`;
+    } else if (dilemma.kind === 'neighborhood_petition') {
+      const badge = `<span style="display:inline-block;padding:2px 7px;border-radius:999px;font-size:10.5px;font-weight:700;margin-bottom:6px;background:rgba(56,189,248,0.2);border:1px solid #38bdf8;color:#bae6fd;">🏘️ ${esc(dilemma.districtName ?? 'Neighborhood')}${dilemma.gazetteTag ? ` · ${esc(dilemma.gazetteTag)}` : ''}</span>`;
+      const zoomBtn = dilemma.focusTile
+        ? ` <button type="button" class="mini-btn" data-focus-x="${dilemma.focusTile.x}" data-focus-y="${dilemma.focusTile.y}" style="margin-left:6px;">📍 Zoom to Neighborhood (${dilemma.focusTile.x}, ${dilemma.focusTile.y})</button>`
+        : '';
+      this.dilemmaDesc.innerHTML = `${badge}${zoomBtn}<br />${esc(dilemma.description)}`;
     } else {
       this.dilemmaDesc.textContent = dilemma.description;
     }
@@ -2050,8 +2085,12 @@ export class ModalsController {
       .map((c, idx) => {
         const canPay = affordable[idx];
         const costBadges: string[] = [];
-        if (c.goldCost && c.goldCost > 0) costBadges.push(`${c.goldCost}🪙`);
-        if (c.faithCost && c.faithCost > 0) costBadges.push(`${c.faithCost}⚡`);
+        if (c.goldCost && c.goldCost > 0) costBadges.push(`-${c.goldCost}🪙`);
+        if (c.goldReward && c.goldReward > 0) costBadges.push(`+${c.goldReward}🪙`);
+        if (c.faithCost && c.faithCost > 0) costBadges.push(`-${c.faithCost}⚡`);
+        if (typeof c.approvalDelta === 'number' && c.approvalDelta !== 0) {
+          costBadges.push(`${c.approvalDelta > 0 ? '+' : ''}${c.approvalDelta}% Approval`);
+        }
         const deltaPills = c.factionDeltas
           ? FACTION_ORDER.filter((fid) => typeof c.factionDeltas?.[fid] === 'number' && c.factionDeltas[fid] !== 0)
               .map((fid) => {
@@ -2082,6 +2121,9 @@ export class ModalsController {
     } else if (dilemma.kind === 'climate_offer') {
       this.dilemmaChoices.innerHTML +=
         '<button type="button" class="dilemma-choice-btn" data-dilemma-later="1"><strong>Not now</strong><span>Decide later from its card under Rival Civilizations. The offer lapses if you wait too long.</span></button>';
+    } else if (dilemma.kind === 'neighborhood_petition') {
+      this.dilemmaChoices.innerHTML +=
+        '<button type="button" class="dilemma-choice-btn" data-dilemma-later="1"><strong>Not now</strong><span>Keep this petition open in City Pulse &amp; City Hall while you inspect the neighborhood.</span></button>';
     }
   }
 
@@ -2392,6 +2434,33 @@ export class ModalsController {
             ? `${rComp.poachedWorkersDelta} poached by rivals`
             : 'Balanced (0)'
         : 'Balanced';
+      const regPrices = computeRegionalPrices(
+        (state as { worldSeed?: number }).worldSeed ?? 1,
+        state.paceYear,
+        state.totalTicks,
+        state.season
+      );
+      const offMapNeighbors = getOffMapNeighbors((state as { worldSeed?: number }).worldSeed ?? 1);
+      const edgeCommuters = evaluateOffMapCommuters(state.borderConnections ?? [], chosen, {
+        stations: (state.transitLines ?? []).filter((l) => l.civId === chosen.id && (l.mode === 'rail' || l.mode === 'el_rail')).length,
+        ports: seaport.activeSeaports,
+        airports: chosen.aviation?.operatingAirports ?? 0,
+      });
+      const regionalTrains = state.units.filter((u) => u.civId === chosen.id && u.role === 'train' && u.lineId?.startsWith('regional_edge:')).length;
+      const edgePol = chosen.edgeTradePolicy ?? { power: 'auto', water: 'auto' };
+      const pricePill = (lbl: string, p: { mult: number; trend: 'up' | 'down' | 'flat' }): string => {
+        const pct = Math.round((p.mult - 1) * 100);
+        const arrow = p.trend === 'up' ? '▲' : p.trend === 'down' ? '▼' : '•';
+        const col = p.trend === 'up' ? '#4ade80' : p.trend === 'down' ? '#f87171' : '#cbd5e1';
+        return `<span style="display:inline-block;padding:1px 6px;border-radius:999px;font-size:10.5px;border:1px solid rgba(148,163,184,0.35);">${esc(lbl)} <strong style="color:${col};">${arrow} ${pct >= 0 ? '+' : ''}${pct}%</strong></span>`;
+      };
+      const edgeBtns = (util: 'power' | 'water', cur: string): string =>
+        (['auto', 'export', 'import', 'off'] as const)
+          .map(
+            (m) =>
+              `<button type="button" class="mini-btn" data-edge-trade-utility="${util}" data-edge-trade-mode="${m}" aria-pressed="${cur === m}">${m}</button>`
+          )
+          .join(' ');
       this.cityRegionalBody.innerHTML = `
         <div class="regional-grid">
           <div class="regional-card">
@@ -2401,13 +2470,23 @@ export class ModalsController {
             <div class="insp-k">Grid Load: <strong>${powerLoadPct}%</strong> (${esc(seasonMods.label)} · ${esc(nightMods.label)})</div>
           </div>
           <div class="regional-card">
-            <strong>🗺️ Map-Edge Borders (${borders.length}) &amp; Contracts</strong>
-            <div class="insp-k">${
-              borders.length > 0
-                ? borders.slice(0, 4).map((b) => `${esc(b.side)} ${esc(b.kind)} (${b.x},${b.y})`).join(' · ')
-                : `Extend a Highway, Rail, or Canal/Sea Lane to the ${MAP_SIZE}×${MAP_SIZE} edge to unlock Neighbor Contracts.`
-            }</div>
-            <div class="insp-k">${
+            <strong>🗺️ Off-Map Neighbors &amp; Border Links (${borders.length})</strong>
+            <div class="insp-k" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:3px;">
+              ${offMapNeighbors
+                .map((n) => {
+                  const link = borders.find((b) => b.side === n.side);
+                  const zoom = link
+                    ? ` <button type="button" class="mini-btn" data-focus-x="${link.x}" data-focus-y="${link.y}" title="Jump to ${esc(n.side)} border link">📍 ${esc(link.kind)}</button>`
+                    : ' <span style="opacity:0.65;">unlinked</span>';
+                  return `<span><strong>${esc(n.side)}</strong> ${esc(n.name)}${zoom}</span>`;
+                })
+                .join(' · ')}
+            </div>
+            <div class="insp-k" style="margin-top:4px;display:flex;flex-wrap:wrap;gap:4px;">
+              ${pricePill('Goods', regPrices.goods)} ${pricePill('Food', regPrices.food)} ${pricePill('Energy', regPrices.energy)} ${pricePill('Water', regPrices.water)} ${pricePill('Stone', regPrices.stone)}
+            </div>
+            <div class="insp-k" style="margin-top:4px;">Power Contract: ${edgeBtns('power', edgePol.power)} · Water: ${edgeBtns('water', edgePol.water)}</div>
+            <div class="insp-k" style="margin-top:3px;">${
               contracts.length > 0
                 ? contracts
                     .map(
@@ -2417,6 +2496,7 @@ export class ModalsController {
                     .join(' · ')
                 : 'No active off-map neighbor contracts yet.'
             }</div>
+            <div class="insp-k" style="margin-top:3px;">🚆 Regional Commuters: <strong>${edgeCommuters.totalCommuters}</strong> (+${edgeCommuters.fareGoldPerTick.toFixed(1)}🪙/t · ${regionalTrains} active border train${regionalTrains === 1 ? '' : 's'})</div>
           </div>
           <div class="regional-card">
             <strong>🤝 Cross-Civ Residency &amp; Commuters</strong>

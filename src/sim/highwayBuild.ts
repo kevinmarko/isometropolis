@@ -44,7 +44,7 @@ export function partnerOffsetFor(dir: CardinalDir8): Coord {
  * Rail (viaduct or ramp: stamping over it would silently cut the line).
  */
 export function canStampElevatedDeckTile(t: Tile | undefined, civId: number): boolean {
-  if (!t || t.terrain === 'lava' || t.terrain === 'deep_water') return false;
+  if (!t || t.terrain === 'lava' || t.terrain === 'deep_water' || t.hasWaterfall) return false;
   if (t.elevatedDeck?.kind === 'el_rail') return false;
   if (t.elevation >= 3) return false;
   if (t.ownerCivId !== null && t.ownerCivId !== civId) return false;
@@ -367,7 +367,7 @@ function isGroundRoad(t: Tile | undefined): boolean {
 
 /** Can a deck pass over this tile? Open land, streets, rail, canals and shallow water only; never buildings. */
 export function canCarryDeck(t: Tile | undefined, civId: number): boolean {
-  if (!t || t.terrain === 'lava' || t.elevatedDeck || t.tunnelTube || t.isTunnel) return false;
+  if (!t || t.terrain === 'lava' || t.hasWaterfall || t.elevatedDeck || t.tunnelTube || t.isTunnel) return false;
   if (!ownedOrFree(t, civId) || t.elevation >= 3 || t.multiTileOrigin) return false;
   if (t.elevation === 0) return t.terrain === 'water' && t.structure === 'none';
   if (t.structure === 'none') return t.zone === 'none';
@@ -376,7 +376,7 @@ export function canCarryDeck(t: Tile | undefined, civId: number): boolean {
 
 /** Can an on-ramp go here? Dry, buildable open ground: a computer-run civ never turns a street into a ramp. */
 function canHoldRamp(t: Tile | undefined, civId: number): boolean {
-  if (!t || t.terrain === 'lava' || t.elevatedDeck || t.tunnelTube || t.isTunnel) return false;
+  if (!t || t.terrain === 'lava' || t.hasWaterfall || t.elevatedDeck || t.tunnelTube || t.isTunnel) return false;
   if (!ownedOrFree(t, civId) || t.elevation <= 0 || t.elevation >= 3 || t.multiTileOrigin) return false;
   return t.structure === 'none' && t.zone === 'none';
 }
@@ -627,6 +627,7 @@ function canLayLinkRoad(t: Tile | undefined, civId: number): boolean {
     t.elevation > 0 &&
     t.elevation < 3 &&
     t.terrain !== 'lava' &&
+    !t.hasWaterfall &&
     !t.elevatedDeck &&
     !t.tunnelTube &&
     !t.isTunnel &&
@@ -862,7 +863,7 @@ export function findInterchangeSite(tiles: Tile[][], civId: number): Interchange
         for (let al = -1; al <= 2 && ok; al++) {
           for (let ac = -1; ac <= 2 && ok; ac++) {
             const c = tileAt(al, ac);
-            if (!c || c.elevation !== elev || c.elevation <= 0 || c.elevation >= 3 || c.terrain === 'lava' || c.multiTileOrigin) ok = false;
+            if (!c || c.elevation !== elev || c.elevation <= 0 || c.elevation >= 3 || c.terrain === 'lava' || c.hasWaterfall || c.multiTileOrigin) ok = false;
             else if (!ownedOrFree(c, civId) || c.tunnelTube || c.isTunnel) ok = false;
             else if (ac === 0) ok = isStraightDeck(c, civId, px, py);
             else if (ac === 1) ok = isStraightDeck(c, civId, -px, -py);

@@ -65,6 +65,7 @@ const EXPECTED_SERIALIZE_KEYS: readonly string[] = [
   'activeDilemma',
   'pendingDilemmas',
   'resolvedDilemmaIds',
+  'petitionCooldown',
   'rivalNews',
   'spectacleRefunds',
   'serviceCapacityRules',

@@ -1783,10 +1783,14 @@ export function previewToolBaseInWorld(host: ToolPreviewHost, tool: ToolId, coor
         // Same order of reasons as apply: age and wonder gates first, then a viaduct, then the site itself
         const viaduct = host.eraAllows(st) && host.footprintUnderViaduct(ox, oy, dispW, dispH, st);
         let reasonLabel = viaduct ? VIADUCT_BLOCK_REASON : `Need flat ${dispW}×${dispH} dry site`;
-        // [clean-tech] offshore wind / heliostat / battery: say which rule failed (open water, grid link, dry ground)
+        // [clean-tech] offshore wind / heliostat / battery / eco-arcology: era gate first, then say which rule failed
         if (!viaduct) {
-          const cleanTechCheck = canPlaceCleanTech(host, st, ox, oy);
-          if (!cleanTechCheck.ok) reasonLabel = cleanTechCheck.reason;
+          if (st === 'eco_arcology' && !host.eraAllows(st)) {
+            reasonLabel = `Requires ${ERA_DEFS[STRUCTURE_DEFS[st].minEra].name}`;
+          } else {
+            const cleanTechCheck = canPlaceCleanTech(host, st, ox, oy);
+            if (!cleanTechCheck.ok) reasonLabel = cleanTechCheck.reason;
+          }
           if (st === 'hydro_dam') {
             const hydroCheck = canPlaceHydroDamAt(host.tiles, ox, oy, dispW, dispH, sampleEffRot);
             if (!hydroCheck.ok && hydroCheck.reason) reasonLabel = hydroCheck.reason;

@@ -65,9 +65,25 @@ export interface StreetLifeActiveCounts {
  *  - EW: green [0.00, 0.40), yellow [0.40, 0.48), red [0.48, 1.00)
  *  - NS: red [0.00, 0.50), green [0.50, 0.90), yellow [0.90, 0.98), red [0.98, 1.00)
  */
-export function getTrafficSignalState(timeSec: number): TrafficSignalState {
+export function getTrafficSignalState(timeSec: number, mode = 1): TrafficSignalState {
   const safeT = Number.isFinite(timeSec) ? timeSec : 0;
+  if (mode === 5) {
+    const cycle = (((safeT % 4.8) + 4.8) % 4.8) / 4.8;
+    const ew: TrafficSignalAspect = cycle < 0.38 ? 'green' : cycle < 0.46 ? 'yellow' : 'red';
+    const ns: TrafficSignalAspect = cycle < 0.5 ? 'red' : cycle < 0.88 ? 'green' : cycle < 0.96 ? 'yellow' : 'red';
+    return { ew, ns, cycle };
+  }
   const cycle = (((safeT % 8.4) + 8.4) % 8.4) / 8.4;
+  if (mode === 3) {
+    const ew: TrafficSignalAspect = cycle < 0.25 ? 'green' : cycle < 0.32 ? 'yellow' : 'red';
+    const ns: TrafficSignalAspect = cycle < 0.35 ? 'red' : cycle < 0.90 ? 'green' : cycle < 0.97 ? 'yellow' : 'red';
+    return { ew, ns, cycle };
+  }
+  if (mode === 4) {
+    const ew: TrafficSignalAspect = cycle < 0.55 ? 'green' : cycle < 0.62 ? 'yellow' : 'red';
+    const ns: TrafficSignalAspect = cycle < 0.65 ? 'red' : cycle < 0.90 ? 'green' : cycle < 0.97 ? 'yellow' : 'red';
+    return { ew, ns, cycle };
+  }
   const ew: TrafficSignalAspect = cycle < 0.4 ? 'green' : cycle < 0.48 ? 'yellow' : 'red';
   const ns: TrafficSignalAspect = cycle < 0.5 ? 'red' : cycle < 0.9 ? 'green' : cycle < 0.98 ? 'yellow' : 'red';
   return { ew, ns, cycle };
@@ -84,6 +100,18 @@ interface WeatherDebugLike {
  * street sweepers / road-repair crews). Honors `globalThis.__wx` debug overrides as well as
  * `state.season === 'Winter' && (typeof state.getSnowyWinter !== 'function' || state.getSnowyWinter())`.
  */
+/** True when a blizzard disaster is active (`warning`/`impact`/`recovery`) or heavy snow override is set. */
+export function isBlizzardActive(
+  state: Pick<WorldState, 'activeDisaster'>
+): boolean {
+  const dbg = (globalThis as { __wx?: WeatherDebugLike }).__wx;
+  if (dbg?.snow !== undefined && Number.isFinite(dbg.snow) && dbg.snow >= 0.45) {
+    return true;
+  }
+  const d = state.activeDisaster;
+  return Boolean(d && d.kind === 'blizzard' && (d.stage === 'warning' || d.stage === 'impact' || d.stage === 'recovery'));
+}
+
 export function isSnowyWinterNow(
   state: Pick<WorldState, 'season'> & { getSnowyWinter?: () => boolean }
 ): boolean {
@@ -1502,7 +1530,8 @@ export class StreetLife3D {
     }
 
     if (this.routes.length > 0) {
-      const plowTarget = Math.min(MAX_SNOWPLOWS, Math.max(1, Math.min(this.routes.length, Math.ceil(this.routes.length * 0.6))));
+      // Reserve up to SNOWPLOW_CAP (24) plow slots so active blizzards can surge full salt/plow coverage onto main roads
+      const plowTarget = Math.min(SNOWPLOW_CAP, Math.max(1, Math.min(this.routes.length, Math.ceil(this.routes.length * 0.9))));
       const sweeperTarget = Math.min(MAX_SWEEPERS, Math.max(1, Math.min(this.routes.length, Math.ceil(this.routes.length * 0.55))));
 
       for (let i = 0; i < plowTarget; i++) {
@@ -1637,12 +1666,12 @@ export class StreetLife3D {
         if (mustStopForDrawbridge(curTile, tx, ty, aheadTile, ax, az)) {
           shouldStop = true;
         } else if (
-          this.signalMask[az * MAP_SIZE + ax] === 1 &&
+          this.signalMask[az * MAP_SIZE + ax] > 0 &&
           (ax !== tx || az !== ty) &&
-          this.signalMask[ty * MAP_SIZE + tx] !== 1
+          this.signalMask[ty * MAP_SIZE + tx] === 0
         ) {
           const isEW = Math.abs(dx) > Math.abs(dz);
-          if (!isTrafficAxisGreen(timeSec, isEW)) shouldStop = true;
+          if (!isTrafficAxisGreen(timeSec, isEW, this.signalMask[az * MAP_SIZE + ax])) shouldStop = true;
         }
       }
 
@@ -1849,7 +1878,8 @@ export class StreetLife3D {
     // Signals and repair crews are small detail: capped radius (no change at normal zoom), tighter at far LOD
     const smallR = smallDetailRadius(safeCull, farLod) + 2;
     const smallCull2 = smallR * smallR;
-    const snowyWinter = isSnowyWinterNow(state);
+    const blizzardNow = isBlizzardActive(state);
+    const snowyWinter = isSnowyWinterNow(state) || blizzardNow;
 
     // Reset per-frame instance cursors
     this.snowplowPool.count = 0;
@@ -1878,7 +1908,9 @@ export class StreetLife3D {
         const tile = tiles[h.ty]?.[h.tx];
         if (!tile || tile.powered === false) continue;
 
-        const aspect = h.axis === 'EW' ? sigState.ew : sigState.ns;
+        const sigMode = this.signalMask[h.ty * MAP_SIZE + h.tx] || 1;
+        const headSig = sigMode === 1 || sigMode === 2 ? sigState : getTrafficSignalState(safeTime, sigMode);
+        const aspect = h.axis === 'EW' ? headSig.ew : headSig.ns;
         const aspectOffY =
           aspect === 'red'
             ? h.housingH * 0.77
@@ -1956,8 +1988,10 @@ export class StreetLife3D {
 
     // ------------------------------------------------------------------ 2 & 3. Snowplows / Sweepers
     if (snowyWinter) {
+      const plowLimit = blizzardNow ? SNOWPLOW_CAP : MAX_SNOWPLOWS;
+      const plowSlice = this.snowplows.length > plowLimit ? this.snowplows.slice(0, plowLimit) : this.snowplows;
       this.activeSnowplows = this.advanceAndEmitServiceVehicles(
-        this.snowplows,
+        plowSlice,
         this.snowplowPool,
         true,
         tiles,

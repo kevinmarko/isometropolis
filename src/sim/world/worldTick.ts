@@ -12,7 +12,12 @@ import { tickEcoArcologies } from '../cleanTech/ecoArcology.ts';
 import { tickAdaptiveReuse } from '../cleanTech/adaptiveReuse.ts';
 import { DEITY_ASPECT_DEFS } from '../constants.ts';
 import { getDeityModifiers } from '../pantheon.ts';
-import { evaluateMilestoneDilemma, evaluateNeighborContracts } from '../regional.ts';
+import {
+  computeRegionalPrices,
+  evaluateMilestoneDilemma,
+  evaluateNeighborContracts,
+  evaluateOffMapCommuters,
+} from '../regional.ts';
 import { stepInvasionsTick, stepVassalTributeTick } from '../warfare.ts';
 import { generateAdvisorPetition } from '../deals.ts';
 import { stepDiplomacyAndCompetitionTick } from '../diplomacy.ts';
@@ -32,6 +37,7 @@ import { stepMacroEconomyTick, stepReserveFundTick } from '../macroFinance.ts';
 import { evaluateColonyChartersTick } from '../envoysAndCharters.ts';
 import { evaluateScenarioProgress } from '../scenarios.ts';
 import { evaluateOrdinanceDilemma } from '../councilOrdinances.ts';
+import { evaluateNeighborhoodPetition } from '../mayorPetitions.ts';
 import { isCouncilBusy } from '../councilQueue.ts';
 import { stepElementsTick } from '../elements.ts';
 import { stepIncidentsTick } from '../incidents.ts';
@@ -217,6 +223,12 @@ export function* runWorldTickSteps(
       }
     }
     civ.factions = evaluateCivilizationFactions(world, civ, sys);
+    const regPrices = computeRegionalPrices(
+      (world as { worldSeed?: number }).worldSeed ?? 1,
+      world.paceYear,
+      world.totalTicks,
+      world.season
+    );
     civ.neighborContracts = evaluateNeighborContracts(
       world.borderConnections,
       civ,
@@ -225,9 +237,20 @@ export function* runWorldTickSteps(
             goodsProduced: sys.goodsProduced,
             goodsDemanded: sys.goodsDemanded,
             poweredPct: sys.poweredPct,
+            wateredPct: sys.wateredPct,
           }
-        : undefined
+        : undefined,
+      regPrices
     );
+    // Solo-friendly off-map commuter rail / highway / sea fare income
+    const commuters = evaluateOffMapCommuters(world.borderConnections, civ, {
+      stations: world.transitLines.filter((l) => l.civId === civ.id && (l.mode === 'rail' || l.mode === 'el_rail')).length,
+      ports: (civ.seaport?.cargoQuays ?? 0) > 0 ? 1 : 0,
+      airports: civ.aviation?.operatingAirports ?? 0,
+    });
+    if (commuters.fareGoldPerTick > 0) {
+      civ.gold += commuters.fareGoldPerTick;
+    }
   }
 
   yield 'council';
@@ -270,6 +293,9 @@ export function* runWorldTickSteps(
     }
   }
 
+  if ((world.petitionCooldown ?? 0) > 0) {
+    world.petitionCooldown = Math.max(0, (world.petitionCooldown ?? 0) - 1);
+  }
   if (!isCouncilBusy(world.activeDilemma) && chosenNow.isAlive) {
     const ordinanceQuestion = evaluateOrdinanceDilemma(world, chosenNow, systemsByCiv.get(chosenNow.id));
     if (ordinanceQuestion) {
@@ -279,6 +305,16 @@ export function* runWorldTickSteps(
         'info',
         chosenNow.capital ?? undefined
       );
+    } else {
+      const petition = evaluateNeighborhoodPetition(world, chosenNow);
+      if (petition) {
+        raiseCouncilQuestion(world, petition);
+        world.addChronicle(
+          `📣 PETITION: ${petition.title} delivered to City Hall!`,
+          'info',
+          petition.focusTile ?? chosenNow.capital ?? undefined
+        );
+      }
     }
   }
   // An election pledge joins the queue even while another question waits (evaluate... offers one at a time).

@@ -222,9 +222,16 @@ function syncWalkLinks(ctx: WorldContext, reg: Registry): void {
   setSkybridgeWalkLinks(ctx.tiles, pairs);
 }
 
-function dropLink(ctx: WorldContext, reg: Registry, oi: number): void {
+function dropLink(ctx: WorldContext, reg: Registry, oi: number, refund = false): void {
   const o = tileAtIdx(ctx, oi);
   const to = o?.skybridgeTo;
+  if (refund && !ctx.infiniteMana && o && to) {
+    const g = resolveSkybridgeGeometry(ctx.tiles, { x: oi % MAP_SIZE, y: (oi / MAP_SIZE) | 0 }, to);
+    if (g.ok && g.span > 0) {
+      const civ = ctx.civs.find((c) => c.id === o.ownerCivId);
+      if (civ) civ.gold += Math.floor(g.span * SKYBRIDGE_COST_PER_TILE * 0.5);
+    }
+  }
   reg.owners.delete(oi);
   if (o) o.skybridgeTo = undefined;
   // both towers are marked: the owner's chunk redraws without the span, the partner's is checked too
@@ -382,11 +389,36 @@ function inFootprint(fp: SkybridgeFootprint | null, x: number, y: number): boole
   return fp !== null && x >= fp.x0 && x <= fp.x1 && y >= fp.y0 && y <= fp.y1;
 }
 
-/** Drops every skybridge that starts or ends at (x, y). Called when a building is demolished. */
-export function removeSkybridgesAt(ctx: WorldContext, x: number, y: number): void {
+/** True when (x, y) is an endpoint footprint tile or an under-span tile of an active skybridge. */
+export function hasSkybridgeAt(ctx: WorldContext, x: number, y: number): boolean {
   const reg = registryFor(ctx);
-  if (reg.owners.size === 0) return;
-  let changed = false;
+  if (reg.owners.size === 0) return false;
+  for (const oi of linkOwners(ctx, reg)) {
+    const o = tileAtIdx(ctx, oi);
+    const to = o?.skybridgeTo;
+    if (!o || !to) continue;
+    const ox = oi % MAP_SIZE;
+    const oy = (oi / MAP_SIZE) | 0;
+    if ((ox === x && oy === y) || (to.x === x && to.y === y)) return true;
+    if (inFootprint(skybridgeFootprintAt(ctx.tiles, ox, oy), x, y) || inFootprint(skybridgeFootprintAt(ctx.tiles, to.x, to.y), x, y)) {
+      return true;
+    }
+    const g = resolveSkybridgeGeometry(ctx.tiles, { x: ox, y: oy }, to);
+    if (g.ok) {
+      const gx = g.axis === 'EW' ? x : y;
+      const gl = g.axis === 'EW' ? y : x;
+      if (gl === g.line && gx >= g.from && gx <= g.to) return true;
+    }
+  }
+  return false;
+}
+
+/** Drops every skybridge that starts, ends, or spans across (x, y). Returns the number of links removed. */
+export function removeSkybridgesAt(ctx: WorldContext, x: number, y: number, opts?: { refund?: boolean }): number {
+  const reg = registryFor(ctx);
+  if (reg.owners.size === 0) return 0;
+  let removed = 0;
+  const doRefund = Boolean(opts?.refund);
   for (const oi of linkOwners(ctx, reg)) {
     const o = tileAtIdx(ctx, oi);
     const to = o?.skybridgeTo;
@@ -407,11 +439,12 @@ export function removeSkybridgesAt(ctx: WorldContext, x: number, y: number): voi
       }
     }
     if (hit) {
-      dropLink(ctx, reg, oi);
-      changed = true;
+      dropLink(ctx, reg, oi, doRefund);
+      removed++;
     }
   }
-  if (changed) syncWalkLinks(ctx, reg);
+  if (removed > 0) syncWalkLinks(ctx, reg);
+  return removed;
 }
 
 /** Every link that is still standing, lowest owner tile first. Dangling entries (a tower or street gone) are left out. */

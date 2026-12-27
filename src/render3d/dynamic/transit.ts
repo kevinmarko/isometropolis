@@ -1203,16 +1203,19 @@ export class TransitManager {
     if (headS < 0 || headS > spl.totalLen) return Infinity;
     spl.sampleAt(headS, this.carSampleOut);
     const headIdx = clamp(Math.floor(this.carSampleOut[2]), 0, MAP_SIZE - 1) * MAP_SIZE + clamp(Math.floor(this.carSampleOut[0]), 0, MAP_SIZE - 1);
-    if (this.signalMask[headIdx] === 1) return Infinity;
+    if (this.signalMask[headIdx] > 0) return Infinity;
     const step = 0.05;
     for (let k = 1; k * step <= BUS_LOOKAHEAD; k++) {
       const s = headS + dir * k * step;
       if (s < 0 || s > spl.totalLen) break;
       spl.sampleAt(s, this.carSampleOut);
       const idx = clamp(Math.floor(this.carSampleOut[2]), 0, MAP_SIZE - 1) * MAP_SIZE + clamp(Math.floor(this.carSampleOut[0]), 0, MAP_SIZE - 1);
-      if (idx === headIdx || this.signalMask[idx] !== 1) continue;
+      const mode = this.signalMask[idx];
+      if (idx === headIdx || mode === 0) continue;
+      // Transit signal priority (mode 2) grants buses & trams green preemption!
+      if (mode === 2) continue;
       const isEW = Math.abs(this.carSampleOut[3]) > Math.abs(this.carSampleOut[5]);
-      if (isTrafficAxisGreen(timeSec, isEW)) return Infinity;
+      if (isTrafficAxisGreen(timeSec, isEW, mode)) return Infinity;
       return Math.max(0, (k - 0.5) * step - 0.06);
     }
     return Infinity;
@@ -1573,7 +1576,12 @@ export class TransitManager {
       }
 
       // Emit 3D vehicle / consist / vessel (line livery when the unit belongs to a line)
-      const unitTint = u.lineId !== undefined ? this.lineTint.get(u.lineId) : undefined;
+      const unitTint =
+        u.lineId !== undefined
+          ? u.lineId.startsWith('regional_edge:')
+            ? 0x1d4ed8
+            : this.lineTint.get(u.lineId)
+          : undefined;
       if (u.role === 'train' || u.role === 'freight_train') {
         const freight = u.role === 'freight_train';
         const tint = unitTint ?? (freight ? 0xc2410c : 0xa83a2f);

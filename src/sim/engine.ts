@@ -758,6 +758,7 @@ export class WorldState implements WorldContext {
   public pendingDilemmas: CivicDilemma[] = [];
   public activeDilemma: CivicDilemma | null = null;
   public resolvedDilemmaIds: string[] = [];
+  public petitionCooldown = 0;
   public rivalNews?: RivalNewsState;
   /** Milestones waiting to be announced; the HUD empties this (not saved). */
   public milestoneNotices: MilestoneNotice[] = [];
@@ -2453,7 +2454,7 @@ export class WorldState implements WorldContext {
     x: number,
     y: number,
     leaveRuins = false,
-    preserveCanalOpt: boolean | { preserveCanal?: boolean; skipHydroDrain?: boolean } = false
+    preserveCanalOpt: boolean | { preserveCanal?: boolean; skipHydroDrain?: boolean; refundSkybridge?: boolean } = false
   ): void {
     if (!inBounds(x, y)) return;
     const t = this.tiles[y][x];
@@ -2462,6 +2463,8 @@ export class WorldState implements WorldContext {
       typeof preserveCanalOpt === 'boolean' ? preserveCanalOpt : Boolean(preserveCanalOpt?.preserveCanal);
     const skipHydroDrain =
       typeof preserveCanalOpt === 'object' && preserveCanalOpt !== null && Boolean(preserveCanalOpt.skipHydroDrain);
+    const refundSkybridge =
+      typeof preserveCanalOpt === 'object' && preserveCanalOpt !== null && Boolean(preserveCanalOpt.refundSkybridge);
     if (isCuratableLandmark(t.structure) && t.ownerCivId !== null) {
       const anchorX = t.multiTileOrigin?.x ?? x;
       const anchorY = t.multiTileOrigin?.y ?? y;
@@ -2480,6 +2483,7 @@ export class WorldState implements WorldContext {
             this.destroyStructureAt(ox + dx, oy + dy, leaveRuins, {
               preserveCanal,
               skipHydroDrain: wasHydroDam || skipHydroDrain,
+              refundSkybridge,
             });
           }
         }
@@ -2527,7 +2531,7 @@ export class WorldState implements WorldContext {
     t.designSeed = undefined;
     t.designSeedSt = undefined;
     t.previewSeed = undefined;
-    removeSkybridgesAt(this, x, y); // a demolished high-rise takes its skybridges with it (either endpoint)
+    removeSkybridgesAt(this, x, y, { refund: refundSkybridge }); // a demolished high-rise takes its skybridges with it (either endpoint)
     t.skybridgeTo = undefined;
     t.adaptedFrom = undefined;
     t.blightLevel = undefined; // same as never blighted (read as `?? 0`); undefined keeps packed and full saves identical
@@ -2549,6 +2553,8 @@ export class WorldState implements WorldContext {
     t.sunkenHighway = undefined;
     t.parkCapStyle = undefined;
     t.hasBikeLane = undefined;
+    t.hasBusLane = undefined;
+    t.intersectionControl = undefined;
     if ((t.structure === 'gondola_station' || t.structure === 'funicular_station') && this.aerialLines.length > 0) {
       const beforeLen = this.aerialLines.length;
       this.aerialLines = this.aerialLines.filter(
@@ -2881,6 +2887,76 @@ export class WorldState implements WorldContext {
 
   public setTollFee(x: number, y: number, fee: 1 | 2 | 4): boolean {
     return setTollFeeInWorld(this, x, y, fee);
+  }
+
+  public setIntersectionControl(
+    x: number,
+    y: number,
+    mode: import('../types.ts').IntersectionControlMode
+  ): boolean {
+    if (!inBounds(x, y)) return false;
+    const t = this.tiles[y][x];
+    if (t.structure !== 'road' && t.structure !== 'toll_booth') return false;
+    t.intersectionControl = mode === 'auto' ? undefined : mode;
+    this.markTileDirty(x, y);
+    evaluateCitySystems(this);
+    return true;
+  }
+
+  public toggleDedicatedBusLane(x: number, y: number, applyBlock = false): number {
+    if (!inBounds(x, y)) return 0;
+    const origin = this.tiles[y][x];
+    if (origin.structure !== 'road' && origin.structure !== 'bridge') return 0;
+    const origStyle = getEffectiveRoadStyle(origin);
+    if (origStyle === 'highway' || origStyle === 'highway_elevated' || origStyle === 'dirt') return 0;
+    const targetVal = !origin.hasBusLane;
+    let changed = 0;
+    const applyOne = (tx: number, ty: number): void => {
+      const tile = this.tiles[ty]?.[tx];
+      if (!tile || (tile.structure !== 'road' && tile.structure !== 'bridge')) return;
+      const rs = getEffectiveRoadStyle(tile);
+      if (rs === 'highway' || rs === 'highway_elevated' || rs === 'dirt') return;
+      tile.hasBusLane = targetVal ? true : undefined;
+      this.markTileDirty(tx, ty);
+      changed++;
+    };
+    if (!applyBlock) {
+      applyOne(x, y);
+    } else {
+      const queue: Array<[number, number]> = [[x, y]];
+      const seen = new Set<number>([y * MAP_SIZE + x]);
+      while (queue.length > 0 && changed < 18) {
+        const [cx, cy] = queue.shift()!;
+        applyOne(cx, cy);
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+          const nx = cx + dx;
+          const ny = cy + dy;
+          const k = ny * MAP_SIZE + nx;
+          if (!inBounds(nx, ny) || seen.has(k)) continue;
+          const nt = this.tiles[ny][nx];
+          if (nt.structure !== 'road' && nt.structure !== 'bridge') continue;
+          const nrs = getEffectiveRoadStyle(nt);
+          if (nrs === 'highway' || nrs === 'highway_elevated' || nrs === 'dirt') continue;
+          seen.add(k);
+          queue.push([nx, ny]);
+        }
+      }
+    }
+    if (changed > 0) evaluateCitySystems(this);
+    return changed;
+  }
+
+  public setEdgeTradePolicy(
+    civId: number,
+    utility: 'power' | 'water',
+    mode: import('../types.ts').EdgeTradeUtilityMode
+  ): boolean {
+    const civ = this.getCiv(civId);
+    if (!civ) return false;
+    const cur = civ.edgeTradePolicy ?? { power: 'auto', water: 'auto' };
+    civ.edgeTradePolicy = { ...cur, [utility]: mode };
+    evaluateCitySystems(this);
+    return true;
   }
 
   public previewTransitLineRoute(

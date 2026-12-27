@@ -101,6 +101,7 @@ import {
   employedShare, ensureCityMarket,
   stepCityMarket,
 } from './cityMarket.ts';
+import { computeRegionalPrices } from './regional.ts';
 import { MAX_TRANSIT_FLEET } from './transitEconomics.ts';
 import { canRedevelopTile } from './neighborhoods.ts';
 import { sewageHealthPenalty, sewagePlagueMult } from './utilities/water.ts';
@@ -3951,12 +3952,17 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
       civ.cityMarket.spending = yields.spending;
       civ.cityMarket.shopCapacity = yields.shopCapacity;
       civ.cityMarket.employedPct = Math.round(employedShare(sys.jobsAvailable + (sys.crossCivLabor?.residentsWorkingAbroad ?? 0), sys.workforce) * 100);
+      const isLinked = (ctx.borderConnections ?? []).some((c) => c.civId === civ.id);
+      const regP = isLinked
+        ? computeRegionalPrices((ctx as { worldSeed?: number }).worldSeed ?? 1, ctx.paceYear, ctx.totalTicks, ctx.season)
+        : undefined;
       stepCityMarket(ctx, civ, {
         granaries: stat.granaries,
         warehouses: stat.warehouses,
         eaten: yields.foodConsumed,
-        linked: (ctx.borderConnections ?? []).some((c) => c.civId === civ.id),
+        linked: isLinked,
         billPerTick: yields.running.total,
+        ...(regP ? { priceMults: { food: regP.food.mult, wood: regP.wood.mult, stone: regP.stone.mult } } : {}),
       });
     }
     civ.knowledge += yields.lore;
@@ -4141,6 +4147,38 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
         !ctx.units.some((u) => u.civId === civ.id && u.role === 'train' && u.homeX === t.x && u.homeY === t.y),
       Math.min(4, stat.trainStations + stat.grandCentrals)
     );
+    // Off-map regional commuter rail trains shuttling between rail/HSR border edges and local stations
+    const railBorders = (ctx.borderConnections ?? []).filter(
+      (bc) => bc.civId === civ.id && (bc.kind === 'rail' || bc.kind === 'hsr')
+    );
+    if (railBorders.length > 0 && stat.trainStations + stat.grandCentrals > 0 && countNonWildlifeUnits(ctx) < MUNICIPAL_UNIT_CAP) {
+      for (const bc of railBorders.slice(0, 2)) {
+        const lid = `regional_edge:${bc.side}`;
+        if (ctx.units.some((u) => u.civId === civ.id && u.role === 'train' && u.lineId === lid)) continue;
+        if (countNonWildlifeUnits(ctx) >= MUNICIPAL_UNIT_CAP) break;
+        ctx.spawnUnit({
+          role: 'train',
+          civId: civ.id,
+          x: bc.x + 0.5,
+          y: bc.y + 0.5,
+          tx: bc.x + 0.5,
+          ty: bc.y + 0.5,
+          state: 'idle',
+          homeX: bc.x,
+          homeY: bc.y,
+          lineId: lid,
+          carryType: 'none',
+          carryAmount: 0,
+          hp: 100,
+          maxHp: 100,
+          attack: 0,
+          cooldown: 0,
+          era: civ.era,
+          animPhase: ctx.rng() * 6,
+          stateTimer: 0.2,
+        });
+      }
+    }
     spawnFleetVehicle(
       'fire_engine',
       (t) => t.structure === 'fire_station' || t.structure === 'fire_aviation_base',
@@ -4680,7 +4718,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
       totalFishingHubs > 0 &&
       civ.capital &&
       civ.food >= 22 &&
-      civOwnedUnitCount < AI_GROWTH_CFG.civUnitCap &&
+      civOwnedUnitCount <= AI_GROWTH_CFG.civUnitCap &&
       civUnits.length === Math.min(maxAgentsPerCiv, civ.housingCap)
     ) {
       let boats = 0;
@@ -4700,7 +4738,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
       stat.huntingLodges > 0 &&
       civ.capital &&
       civ.food >= 22 &&
-      civOwnedUnitCount < AI_GROWTH_CFG.civUnitCap &&
+      civOwnedUnitCount <= AI_GROWTH_CFG.civUnitCap &&
       civUnits.length === Math.min(maxAgentsPerCiv, civ.housingCap) &&
       lodgeNeedingHunter(stat.huntingLodgeTiles, civUnits) !== null &&
       makeRoomForSpecialist(ctx, civ)

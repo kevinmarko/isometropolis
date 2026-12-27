@@ -492,13 +492,13 @@ describe('the ceilings', () => {
     expect(wildlife(w).length).toBeGreaterThan(0);
   }, 60000);
 
-  it('lodge deer never take the unit list past HERD_UNIT_LIMIT', () => {
+  it('lodge deer are decoupled from total non-wildlife unit count and stop at WILDLIFE_CEILING', () => {
     const { w, me } = woodsWorld();
     const lodge = lodgeAt(w, LX, LY, me.id);
     crowd(w, HERD_UNIT_LIMIT - 2);
     run(w, me, [lodge], 600);
-    expect(wildlife(w).length).toBe(2);
-    expect(w.units.length).toBe(HERD_UNIT_LIMIT);
+    expect(wildlife(w).length).toBeGreaterThan(2);
+    expect(wildlife(w).length).toBeLessThanOrEqual(WILDLIFE_CEILING);
   });
 });
 

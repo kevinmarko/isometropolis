@@ -88,6 +88,7 @@ export const KINETIC_INFRA_CFG = {
   coalSheaveCap: 192,
   iceSkaterCap: 256,
   beachSwimmerCap: 96,
+  cafePatronCap: 192,
   /** Minimum seconds between full-map rescans of the same world (see `LIVING_WORLD_RESCAN`). */
   rescanSec: 2.5,
   drawbridgeSlewRate: 0.42,
@@ -1197,6 +1198,30 @@ function buildBeachSwimmerGeo(): THREE.BufferGeometry {
   return finalizeGeo(b);
 }
 
+/** Low-poly Spring/Summer seated outdoor café patron pair facing a bistro table with tintable jacket (`t = 1`). */
+function buildCafePatronGeo(): THREE.BufferGeometry {
+  const b = makeBuilder();
+  const white = rgb('#ffffff');
+  const skin = rgb('#e5b490');
+  const tableCol = rgb('#f1ece2');
+  const darkCol = rgb('#3a3e47');
+  // Small bistro pedestal table in the middle
+  pushCylinderY(b, 0, 0.002, 0, 0.008, 0.011, 0.044, darkCol, 6);
+  pushCylinderY(b, 0, 0.046, 0, 0.032, 0.032, 0.006, tableCol, 8);
+  // Two coffee cups on top
+  pushCylinderY(b, -0.011, 0.052, 0.004, 0.005, 0.006, 0.009, white, 5);
+  pushCylinderY(b, 0.011, 0.052, -0.004, 0.005, 0.006, 0.009, white, 5);
+  // Seated patron (tintable jacket, legs & head)
+  pushBox(b, -0.048, 0.004, 0, 0.020, 0.026, 0.024, darkCol); // chair/legs
+  pushBox(b, -0.048, 0.030, 0, 0.024, 0.030, 0.024, white, { t: 1 }); // jacket
+  pushBox(b, -0.045, 0.062, 0, 0.018, 0.018, 0.018, skin); // head
+  // Facing companion across table
+  pushBox(b, 0.048, 0.004, 0, 0.020, 0.026, 0.024, darkCol);
+  pushBox(b, 0.048, 0.030, 0, 0.024, 0.030, 0.024, rgb('#4f7cac'));
+  pushBox(b, 0.045, 0.062, 0, 0.018, 0.018, 0.018, skin);
+  return finalizeGeo(b);
+}
+
 /* ========================================================================================== */
 /* Materials & InstancedMesh Pools                                                            */
 /* ========================================================================================== */
@@ -1508,6 +1533,16 @@ interface CachedBeachSwimmer {
   seed: number;
 }
 
+interface CachedCafeTerrace {
+  tx: number;
+  ty: number;
+  wx: number;
+  wy: number;
+  wz: number;
+  rotY: number;
+  seed: number;
+}
+
 interface CachedFountain {
   tx: number;
   ty: number;
@@ -1801,6 +1836,7 @@ export class KineticInfra3D {
   private readonly coalSheavePool: KinInstPool;
   private readonly iceSkaterPool: KinInstPool;
   private readonly beachSwimmerPool: KinInstPool;
+  private readonly cafePatronPool: KinInstPool;
   private readonly allPools: KinInstPool[];
 
   private turbines: CachedTurbine[] = [];
@@ -1819,6 +1855,7 @@ export class KineticInfra3D {
   private coalHeadframes: CachedCoalHeadframe[] = [];
   private iceRinks: CachedIceRink[] = [];
   private beachSwimmers: CachedBeachSwimmer[] = [];
+  private cafeTerraces: CachedCafeTerrace[] = [];
   private readonly floodGateClosedByKey = new Map<number, number>();
   private readonly _berthedX = new Float32Array(32);
   private readonly _berthedY = new Float32Array(32);
@@ -2055,6 +2092,14 @@ export class KineticInfra3D {
       KINETIC_INFRA_CFG.beachSwimmerCap,
       { tinted: true, shadows: false }
     );
+    this.cafePatronPool = createKinInstPool(
+      this.group,
+      'kin-cafe-patrons',
+      buildCafePatronGeo(),
+      this.matteMat,
+      KINETIC_INFRA_CFG.cafePatronCap,
+      { tinted: true, shadows: false }
+    );
 
     this.allPools = [
       this.turbine3Pool,
@@ -2082,6 +2127,7 @@ export class KineticInfra3D {
       this.coalSheavePool,
       this.iceSkaterPool,
       this.beachSwimmerPool,
+      this.cafePatronPool,
     ];
   }
 
@@ -2200,6 +2246,7 @@ export class KineticInfra3D {
     const coalHeadframes: CachedCoalHeadframe[] = [];
     const iceRinks: CachedIceRink[] = [];
     const beachSwimmers: CachedBeachSwimmer[] = [];
+    const cafeTerraces: CachedCafeTerrace[] = [];
     const sandSwimmersReserve: CachedBeachSwimmer[] = [];
 
     const activeTurbineKeys = new Set<number>();
@@ -2730,6 +2777,39 @@ export class KineticInfra3D {
     }
     this.iceRinks = iceRinks;
     this.beachSwimmers = beachSwimmers;
+    // Collect outdoor Spring/Summer café terrace seating spots on finished bistro/market/cafe_promenade lots
+    const totalRows = tiles.length;
+    for (let ty = 1; ty < totalRows - 1 && cafeTerraces.length < KINETIC_INFRA_CFG.cafePatronCap; ty++) {
+      const row = tiles[ty];
+      const totalCols = row.length;
+      for (let tx = 1; tx < totalCols - 1 && cafeTerraces.length < KINETIC_INFRA_CFG.cafePatronCap; tx++) {
+        const t = row[tx];
+        if (!t || t.buildProgress < 100) continue;
+        const isCafe =
+          t.structure === 'bistro' ||
+          t.structure === 'market' ||
+          t.plazaStyle === 'cafe_promenade' ||
+          (t.structure === 'department_store' && hash01(tx, ty, 7601) <= 0.5);
+        if (!isCafe) continue;
+        const nearRoad =
+          tiles[ty - 1]?.[tx]?.structure === 'road' ||
+          tiles[ty + 1]?.[tx]?.structure === 'road' ||
+          row[tx - 1]?.structure === 'road' ||
+          row[tx + 1]?.structure === 'road';
+        if (!nearRoad) continue;
+        const wy = tileBaseY(t) + 0.008;
+        cafeTerraces.push({
+          tx,
+          ty,
+          wx: tx + 0.25 + hash01(tx, ty, 7602) * 0.5,
+          wy,
+          wz: ty + 0.25 + hash01(tx, ty, 7603) * 0.5,
+          rotY: (hash01(tx, ty, 7604) * Math.PI * 2),
+          seed: hash01(tx, ty, 7605) * 6.283,
+        });
+      }
+    }
+    this.cafeTerraces = cafeTerraces;
   }
 
   /* ---------------------------------------------------------------------------------------- */
@@ -3881,6 +3961,27 @@ export class KineticInfra3D {
           this.emitInstance(this.beachSwimmerPool, this._mat, true, capColors[(sw.tx + sw.ty + i) % capColors.length]);
         }
       }
+      // Outdoor Spring/Summer café patrons at street zoom in dry daytime/early-evening weather
+      if (
+        !farLod &&
+        (skaterSeason === 'Spring' || skaterSeason === 'Summer') &&
+        nightFactor < 0.72 &&
+        !inStormSw &&
+        this.cafeTerraces.length > 0
+      ) {
+        const jacketColors = ['#c2410c', '#0f766e', '#1d4ed8', '#be185d', '#b45309', '#4d7c0f'] as const;
+        for (let i = 0; i < this.cafeTerraces.length; i++) {
+          const ct = this.cafeTerraces[i];
+          const dx = ct.wx - targetX;
+          const dz = ct.wz - targetZ;
+          if (dx * dx + dz * dz > smallCull2) continue;
+          const sway = Math.sin(safeTime * 1.4 + ct.seed) * 0.04;
+          const cR = Math.cos(ct.rotY + sway);
+          const sR = Math.sin(ct.rotY + sway);
+          this.composeBasis(cR, 0, sR, 0, 1, 0, -sR, 0, cR, ct.wx, ct.wy, ct.wz);
+          this.emitInstance(this.cafePatronPool, this._mat, true, jacketColors[(ct.tx + ct.ty + i) % jacketColors.length]);
+        }
+      }
     }
 
     this.activeCounts.windTurbines = this.turbine3Pool.count + this.turbine2Pool.count;
@@ -3979,6 +4080,7 @@ export class KineticInfra3D {
     this.coalHeadframes.length = 0;
     this.iceRinks.length = 0;
     this.beachSwimmers.length = 0;
+    this.cafeTerraces.length = 0;
     this.turbineAngle.clear();
     this.offshoreAngle.clear();
     this.windmillAngle.clear();

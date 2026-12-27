@@ -1081,8 +1081,16 @@ function stepTrainUnit(ctx: WorldContext, u: UnitAgent, civ: Civilization, dt: n
 
     let destX = curX;
     let destY = curY;
+    const isRegionalEdge = Boolean(u.lineId?.startsWith('regional_edge:'));
     const homeStation = stations.find((s) => s.x === u.homeX && s.y === u.homeY);
-    if (stations.length > 0) {
+    if (isRegionalEdge && stations.length > 0 && (curX === u.homeX && curY === u.homeY)) {
+      const target = stations[0];
+      destX = target.x;
+      destY = target.y;
+    } else if (isRegionalEdge && (curX !== u.homeX || curY !== u.homeY) && reachable[u.homeY * MAP_SIZE + u.homeX]) {
+      destX = u.homeX;
+      destY = u.homeY;
+    } else if (stations.length > 0) {
       const target = (curX !== u.homeX || curY !== u.homeY) && homeStation
         ? homeStation
         : stations[stations.length - 1];

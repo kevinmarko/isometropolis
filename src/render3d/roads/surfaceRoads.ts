@@ -3034,6 +3034,30 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
   // 4. Shared Overlays (crossings, stops, subway, potholes)
   emitRoadOverlays(ctx, tx, ty, t, hi, topo.orthoMask, spec.kRoad, spec.sidewalkH);
 
+  // 4b. Dedicated Curbside Bus Lane Overlay (when `t.hasBusLane` is toggled without changing roadStyle)
+  if (t.hasBusLane && style !== 'bus_lane' && style !== 'bus_tram' && style !== 'highway') {
+    const busRed = rgb('#b84434');
+    const laneW = 0.088;
+    const laneOff = Math.max(0.085, spec.kRoad - (t.hasBikeLane ? 0.14 : 0.055));
+    const edgeOff = Math.max(0.04, laneOff - laneW * 0.54);
+    if (isCurveRoad) {
+      emitConformingRibbon(gGround, hi, spline.centerline, laneW, busRed, 0.0036, laneOff, 0, false, spline.startTan, spline.endTan);
+      emitConformingRibbon(gGround, hi, spline.centerline, laneW, busRed, 0.0036, -laneOff, 0, false, spline.startTan, spline.endTan);
+      emitConformingRibbon(gGround, hi, spline.centerline, 0.011, C.white, 0.0040, edgeOff, 0, false, spline.startTan, spline.endTan);
+      emitConformingRibbon(gGround, hi, spline.centerline, 0.011, C.white, 0.0040, -edgeOff, 0, false, spline.startTan, spline.endTan);
+    } else if (fullStraightPts) {
+      emitConformingRibbon(gGround, hi, fullStraightPts, laneW, busRed, 0.0036, laneOff);
+      emitConformingRibbon(gGround, hi, fullStraightPts, laneW, busRed, 0.0036, -laneOff);
+      emitConformingRibbon(gGround, hi, fullStraightPts, 0.011, C.white, 0.0040, edgeOff);
+      emitConformingRibbon(gGround, hi, fullStraightPts, 0.011, C.white, 0.0040, -edgeOff);
+    } else {
+      for (const arm of spline.arms) {
+        emitConformingRibbon(gGround, hi, arm.pts, laneW, busRed, 0.0036, laneOff);
+        emitConformingRibbon(gGround, hi, arm.pts, laneW, busRed, 0.0036, -laneOff);
+      }
+    }
+  }
+
   // 4a. Protected Emerald-Green Cycleway Overlay (when `t.hasBikeLane` is painted onto a street without changing roadStyle)
   if (t.hasBikeLane && style !== 'bike_green' && style !== 'highway') {
     const emerald = rgb('#10b981');

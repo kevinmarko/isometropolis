@@ -16,6 +16,7 @@ import { getCompassHeadingLabel } from '../render/isoMath.ts';
 import { formatChipRate, formatPopCount, formatPopGrowth } from './rateText.ts';
 import { installMetricsOverflowArrows } from './topBarOverflow.ts';
 import { canInspectRoutesOnTile, computeRouteQueryLinks, renderRouteViewHtml } from '../render/routeQuery.ts';
+import { isManagedIntersection } from '../sim/trafficSolver.ts';
 import type { RouteQueryPanel } from './routeQueryPanel.ts';
 import { getLatestCitySystemsReport, getRushHourPhase, jobsProvidedBy } from '../sim/citySystems.ts';
 import {
@@ -2672,10 +2673,11 @@ export class HudView {
     }
     if (!this.citizenPulseBody) return;
     const mr = chosen?.mayorReport;
-    const key = `${citizenFeedKey(posts)}|${mr?.approval ?? 0}:${mr?.termStatus ?? ''}`;
+    const activePet = state.activeDilemma?.kind === 'neighborhood_petition' ? state.activeDilemma : null;
+    const key = `${citizenFeedKey(posts)}|${mr?.approval ?? 0}:${mr?.termStatus ?? ''}|${activePet?.id ?? ''}`;
     if (key === this.lastCitizenPulseKey) return;
     this.lastCitizenPulseKey = key;
-    this.citizenPulseBody.innerHTML = renderCitizenFeedHtml(posts, mr);
+    this.citizenPulseBody.innerHTML = renderCitizenFeedHtml(posts, mr, activePet);
   }
 
   public updateInspector(tile: Tile | null, state: WorldState, routeQueryActive = false): void {
@@ -3134,6 +3136,8 @@ export class HudView {
               <span>${tile.watered ? '💧 Water Main' : '⚪ Dry'}</span>
               <span>${tile.powered ? '⚡ Conduit' : '⚪ Unpowered'}</span>
               ${tile.hasBikeLane ? '<span>🚲 Bike Lane</span>' : ''}
+              ${tile.hasBusLane ? '<span>🚌 Bus Lane</span>' : ''}
+              ${tile.intersectionControl && tile.intersectionControl !== 'auto' ? `<span>🚦 ${tile.intersectionControl === 'transit_priority' ? 'Transit Priority' : tile.intersectionControl === 'ns_priority' ? 'N-S Green' : tile.intersectionControl === 'ew_priority' ? 'E-W Green' : 'All-Way Stop'}</span>` : ''}
               ${tile.sunkenHighway ? `<span>${tile.parkCapStyle ? `🌿 Big Dig (${PARK_CAP_STYLE_DEFS[tile.parkCapStyle]?.label ?? 'Park Cap'})` : '🛣️ Sunken Trench'}</span>` : ''}
               ${tile.structure === 'drawbridge' ? `<span>${tile.drawbridgeOpen ? '⛵ Raised Open' : '🚗 Road Deck'}</span>` : ''}
             </div>
@@ -3674,6 +3678,35 @@ export class HudView {
             ${
               canQuickMuster
                 ? `<button type="button" class="mini-btn" data-inspector-action="quick-muster" title="Muster active War Room regiment at this garrison">⚔️ Muster</button>`
+                : ''
+            }
+            ${
+              (tile.structure === 'road' || tile.structure === 'bridge') &&
+              tile.roadStyle !== 'highway' &&
+              tile.roadStyle !== 'highway_elevated' &&
+              tile.roadStyle !== 'dirt' &&
+              !tile.elevatedDeck
+                ? `<button type="button" class="mini-btn" data-inspector-action="toggle-bus-lane" aria-pressed="${Boolean(tile.hasBusLane)}" title="Dedicate curbside lane to buses &amp; trams without changing road type">🚌 Bus Lane</button>
+                   <button type="button" class="mini-btn" data-inspector-action="toggle-bus-lane-block" title="Apply dedicated bus lane across connected street block">🚌 Block</button>`
+                : ''
+            }
+            ${
+              isManagedIntersection(state.tiles, tile.x, tile.y)
+                ? `<div class="insp-signal-group" style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px;width:100%;">
+                    <span class="insp-k" style="align-self:center;">🚦 Signal:</span>
+                    ${([
+                      ['auto', 'Auto'],
+                      ['transit_priority', 'Transit'],
+                      ['ns_priority', 'N-S'],
+                      ['ew_priority', 'E-W'],
+                      ['all_way_stop', 'Stop'],
+                    ] as const)
+                      .map(
+                        ([m, lbl]) =>
+                          `<button type="button" class="mini-btn" data-inspector-action="set-intersection-control" data-signal-mode="${m}" aria-pressed="${(tile.intersectionControl ?? 'auto') === m}">${lbl}</button>`
+                      )
+                      .join('')}
+                   </div>`
                 : ''
             }
             ${

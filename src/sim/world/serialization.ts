@@ -244,6 +244,7 @@ export function buildWorldSnapshot(world: WorldState, calendar: SlowCalendarPair
       neighborContracts: c.neighborContracts
         ? c.neighborContracts.map((nc) => ({ ...nc }))
         : undefined,
+      edgeTradePolicy: c.edgeTradePolicy ? { ...c.edgeTradePolicy } : undefined,
       crossCivLabor: c.crossCivLabor ? { ...c.crossCivLabor } : undefined,
       activeDeals: c.activeDeals ? c.activeDeals.map((d) => ({ ...d })) : undefined,
       bonds: c.bonds ? c.bonds.map((b) => ({ ...b })) : undefined,
@@ -431,6 +432,7 @@ export function buildWorldSnapshot(world: WorldState, calendar: SlowCalendarPair
       })),
     })),
     resolvedDilemmaIds: [...world.resolvedDilemmaIds],
+    petitionCooldown: world.petitionCooldown ?? 0,
     rivalNews: world.rivalNews ? JSON.parse(JSON.stringify(world.rivalNews)) : undefined,
     serviceCapacityRules: 1,
     serviceCapacityPhaseInStartTick: world.serviceCapacityPhaseInStartTick,
@@ -618,6 +620,9 @@ export function applyWorldSnapshotBody(
         sunkenHighway: t.sunkenHighway ? true : undefined,
         parkCapStyle: t.parkCapStyle && t.parkCapStyle in PARK_CAP_STYLE_DEFS ? t.parkCapStyle : undefined,
         hasBikeLane: t.hasBikeLane ? true : undefined,
+        hasBusLane: t.hasBusLane ? true : undefined,
+        intersectionControl:
+          t.intersectionControl && t.intersectionControl !== 'auto' ? t.intersectionControl : undefined,
         ruinArtifactSeed:
           typeof t.ruinArtifactSeed === 'number' && Number.isFinite(t.ruinArtifactSeed)
             ? t.ruinArtifactSeed
@@ -762,6 +767,23 @@ export function applyWorldSnapshotBody(
       neighborContracts: Array.isArray(c.neighborContracts)
         ? c.neighborContracts.map((nc) => ({ ...nc }))
         : undefined,
+      edgeTradePolicy:
+        c.edgeTradePolicy && typeof c.edgeTradePolicy === 'object'
+          ? {
+              power:
+                c.edgeTradePolicy.power === 'export' ||
+                c.edgeTradePolicy.power === 'import' ||
+                c.edgeTradePolicy.power === 'off'
+                  ? c.edgeTradePolicy.power
+                  : 'auto',
+              water:
+                c.edgeTradePolicy.water === 'export' ||
+                c.edgeTradePolicy.water === 'import' ||
+                c.edgeTradePolicy.water === 'off'
+                  ? c.edgeTradePolicy.water
+                  : 'auto',
+            }
+          : undefined,
       crossCivLabor: c.crossCivLabor ? { ...c.crossCivLabor } : undefined,
       activeDeals: Array.isArray(c.activeDeals) ? c.activeDeals.map((d) => ({ ...d })) : undefined,
       bonds: Array.isArray(c.bonds)
@@ -1175,6 +1197,10 @@ export function applyWorldSnapshotBody(
   world.resolvedDilemmaIds = Array.isArray(snap.resolvedDilemmaIds)
     ? [...snap.resolvedDilemmaIds]
     : [];
+  world.petitionCooldown =
+    typeof snap.petitionCooldown === 'number' && Number.isFinite(snap.petitionCooldown)
+      ? Math.max(0, Math.floor(snap.petitionCooldown))
+      : 0;
   world.rivalNews = snap.rivalNews ? JSON.parse(JSON.stringify(snap.rivalNews)) : undefined;
   if (world.rivalNews?.eraSeen) {
     for (const id of Object.keys(world.rivalNews.eraSeen)) {
@@ -1365,6 +1391,7 @@ export function serializeWorld(world: WorldState, calendar: SlowCalendarPair): s
     activeDilemma: world.activeDilemma,
     pendingDilemmas: world.pendingDilemmas,
     resolvedDilemmaIds: world.resolvedDilemmaIds,
+    petitionCooldown: world.petitionCooldown ?? 0,
     // Rival-news bookkeeping (what was already announced). Plain JSON; older saves lack it and start fresh.
     rivalNews: world.rivalNews,
     // Paid spectacles still under way: events are not saved, so `deserialize` gives their gold back. Only the browser
