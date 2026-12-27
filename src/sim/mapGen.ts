@@ -929,7 +929,9 @@ export function createInitialCivs(spawns: Coord[]): Civilization[] {
       housingCap: 8,
       lastPopGrowth: 0,
       doctrine: p.doctrine,
-      autoBuild: true,
+      // Player civ (index 0 / id 1) starts with Auto-Build off everywhere (new games, scenarios, Showcase City);
+      // rival civs keep Auto-Build on. Players can still opt in anytime via the HUD Auto switch.
+      autoBuild: i !== 0,
       rallyPoint: null,
       avatarUnitId: null,
       wonderBuilt: false,

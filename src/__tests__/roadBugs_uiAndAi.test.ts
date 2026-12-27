@@ -162,12 +162,12 @@ describe('road tool: bridge planning and commit (UI flow, engine side)', () => {
   }, 120000);
 });
 
-describe('city AI vs player-removed bridges (autoBuild is ON by default for the player)', () => {
+describe('city AI vs player-removed bridges (when Auto-Build is turned on)', () => {
   /** Roads on both banks of a 2-tile channel next to the capital, bridged, then the bridge is demolished. */
   function setup(): { world: WorldState; cx: number; cy: number; civId: number } {
     const world = cachedWorldFromKey('road-bugs-ui:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     const civ = world.getChosenCiv();
-    expect(civ.autoBuild).toBe(true);
+    expect(civ.autoBuild).toBe(false);
     const cap = civ.capital!;
     const cy = cap.y;
     const cx = cap.x;
@@ -235,6 +235,7 @@ describe('city AI vs player-removed bridges (autoBuild is ON by default for the 
 describe('seeded world invariants (living_pantheon 2026, autoBuild on): guard rail, holds today', () => {
   it('no dry bridges, no groupless bridges, no dead-end bridges after 120 ticks', () => {
     const world = cachedWorldFromKey('road-bugs-ui:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
+    world.getChosenCiv().autoBuild = true;
     for (let i = 0; i < 120; i++) world.stepWorldTick();
     const H = world.tiles.length;
     const isBr = (s: string) => s === 'bridge' || s === 'drawbridge' || s === 'rail_bridge';

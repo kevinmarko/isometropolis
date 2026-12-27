@@ -23,6 +23,13 @@ describe('AI water & sewage in a 300-tick world sim', () => {
     }
     expect(kinds.size, [...kinds].join(',')).toBeGreaterThanOrEqual(2);
     expect([...kinds].some((k) => k.startsWith('sewage_'))).toBe(true);
-    for (const c of w.civs) if (c.isAlive && c.era >= 2) expect(c.health, `civ ${c.id}`).toBeGreaterThanOrEqual(60);
+    let checkedAiCivs = 0;
+    for (const c of w.civs) {
+      if (c.isAlive && c.autoBuild && c.era >= 2) {
+        checkedAiCivs++;
+        expect(c.health, `civ ${c.id}`).toBeGreaterThanOrEqual(60);
+      }
+    }
+    expect(checkedAiCivs).toBeGreaterThanOrEqual(1);
   }, 240_000);
 });

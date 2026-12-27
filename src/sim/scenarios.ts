@@ -554,7 +554,7 @@ export const SCENARIO_DEFS: Record<ScenarioId, ScenarioDef> = {
     seed: 4417,
     durationYears: 15,
     summary:
-      'An old canal town with 12 warehouses and 24 Historic buildings. Keep the Historic buildings, dig the canal network out to 60+ tiles, and move 90%+ of trips to transit, foot and bike. Grow to Pop 600+ with Smog 15 or less. Bonus: turn 4 warehouses into lofts, galleries or markets. Tip: the town starts with no power, and Auto-Build answers that with coal plants and smog, so build wind turbines yourself.',
+      'An old canal town with 12 warehouses and 24 Historic buildings. Keep the Historic buildings, dig the canal network out to 60+ tiles, and move 90%+ of trips to transit, foot and bike. Grow to Pop 600+ with Smog 15 or less. Bonus: turn 4 warehouses into lofts, galleries or markets. Tip: the town starts with no power, so build wind turbines or other clean power to keep smog low.',
     startingGoldBonus: 380,
     setup: (ctx, chosen, sc) => {
       const cap = chosen.capital ?? { x: MAP_SIZE >> 1, y: MAP_SIZE >> 1 };
@@ -611,7 +611,7 @@ export const SCENARIO_DEFS: Record<ScenarioId, ScenarioDef> = {
     seed: 5521,
     durationYears: 18,
     summary:
-      'A river town runs its port on a coal plant. Replace it with clean power and no fossil or nuclear plants, keep 95%+ of buildings powered, build 2+ battery yards for the night and winter, grow the port to 80 goods a tick and reach Pop 1,500. Hold it for 2 years. Bonus: 2 offshore wind farms and a heliostat tower. Tip: Auto-Build rebuilds a coal plant whenever power runs short, so build the clean plants first and switch Auto-Build off before you pull the coal plant down.',
+      'A river town runs its port on a coal plant. Replace it with clean power and no fossil or nuclear plants, keep 95%+ of buildings powered, build 2+ battery yards for the night and winter, grow the port to 80 goods a tick and reach Pop 1,500. Hold it for 2 years. Bonus: 2 offshore wind farms and a heliostat tower. Tip: build the clean plants and battery yards first before you pull the coal plant down so the grid stays above 95%.',
     startingGoldBonus: 450,
     sustainYears: 2,
     setup: (ctx, chosen, sc) => {

@@ -81,9 +81,7 @@ function createIsolatedWorld(
   disableAutoBuild = true
 ): WorldState {
   const w = cachedWorldFromKey(`e2e-update:${preset}:${seed}`, () => new WorldState(preset, seed));
-  if (disableAutoBuild) {
-    for (const c of w.civs) c.autoBuild = false;
-  }
+  for (const c of w.civs) c.autoBuild = !disableAutoBuild;
   return w;
 }
 
@@ -1455,7 +1453,12 @@ describe('Tier 1 — Feature Coverage', () => {
   });
 
   describe('F4 (R3) — Autobuild Assistant Persistence', () => {
-    it('T1-F4-01: autoBuild starts enabled and persists as true across 24 macro stepWorldTick() calls', async () => {
+    it('T1-F4-01: autoBuild starts off for the player (on for rivals) and once enabled persists as true across 24 macro stepWorldTick() calls', async () => {
+      const fresh = new WorldState('living_pantheon', 2026);
+      expect(fresh.getChosenCiv().autoBuild).toBe(false);
+      for (const rival of fresh.civs.filter((c) => c.id !== fresh.chosenCivId)) {
+        expect(rival.autoBuild).toBe(true);
+      }
       const world = createIsolatedWorld('living_pantheon', 2026, false);
       expect(world.getChosenCiv().autoBuild).toBe(true);
       for (let i = 0; i < 24; i++) {

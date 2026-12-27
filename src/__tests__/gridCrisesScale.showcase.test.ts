@@ -70,6 +70,9 @@ describe('Grid & water crises at real city scale', () => {
       'nuclear_plant',
       'incinerator',
       'water_tower',
+      // Without player auto-build sprawl during the 60-84 tick warmup, Showcase City's main power_plant alone holds
+      // Summer midnight at peaking_strain unless it is also stripped.
+      'power_plant',
     ]);
     let stripped = 0;
     for (const row of world.tiles) {

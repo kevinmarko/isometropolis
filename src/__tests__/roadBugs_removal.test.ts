@@ -77,7 +77,7 @@ describe('smite_clear audit', () => {
     expect(world.redo().restored).toBe(true);
     expect(world.tiles[sy][sx + 3].structure).toBe('none');
   });
-  it('with Auto-Build on (default) a demolished short bridge stays demolished', () => {
+  it('with Auto-Build on a demolished short bridge stays demolished', () => {
     const { world, civ, sx, sy } = setup(true, [2, 3]);
     const hall = world.tiles[sy + 1][sx];
     hall.structure = 'town_hall';
