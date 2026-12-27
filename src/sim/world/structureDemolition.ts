@@ -192,6 +192,8 @@ export function destroyStructureAtInWorld(
     t.sunkenHighway = undefined;
     t.parkCapStyle = undefined;
     t.hasBikeLane = undefined;
+    t.hasBusLane = undefined;
+    t.intersectionControl = undefined;
     if ((t.structure === 'gondola_station' || t.structure === 'funicular_station') && world.aerialLines.length > 0) {
       const beforeLen = world.aerialLines.length;
       world.aerialLines = world.aerialLines.filter(
@@ -212,6 +214,8 @@ export function destroyStructureAtInWorld(
       t.viaductHalt = undefined;
       t.tunnelTube = undefined;
       t.roadStyle = undefined;
+      t.hasBusLane = undefined;
+      t.intersectionControl = undefined;
       t.roadDir = undefined;
       t.diagEdges = undefined;
       t.curveGeom = undefined;
@@ -246,6 +250,8 @@ export function destroyStructureAtInWorld(
       t.elevatedDeck = undefined;
       t.tunnelTube = undefined;
       t.roadStyle = undefined;
+      t.hasBusLane = undefined;
+      t.intersectionControl = undefined;
       t.tollFee = undefined;
       t.underCanal = undefined;
       t.curveGeom = undefined;
@@ -263,6 +269,8 @@ export function destroyStructureAtInWorld(
       t.viaductHalt = undefined;
       t.tunnelTube = undefined;
       t.roadStyle = undefined;
+      t.hasBusLane = undefined;
+      t.intersectionControl = undefined;
       t.roadDir = undefined;
       t.diagEdges = undefined;
       t.curveGeom = undefined;

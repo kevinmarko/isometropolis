@@ -3004,8 +3004,18 @@ document.getElementById('chronicle-history-list')!.addEventListener('click', (e)
   sound.playClick();
 });
 
-// Delegated clickable City Pulse citizen feed jump-to-tile inside #citizen-pulse-popover
+// Delegated clickable City Pulse citizen feed jump-to-tile & petition decide inside #citizen-pulse-popover
 document.getElementById('citizen-pulse-body')?.addEventListener('click', (e) => {
+  const openBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-open-dilemma]');
+  if (openBtn) {
+    const id = openBtn.dataset.openDilemma;
+    const d = state.pendingDilemmas.find((q) => q.id === id) ?? state.activeDilemma;
+    const pop = document.getElementById('citizen-pulse-popover');
+    if (pop) void closeTopLayer(pop);
+    if (d) modals.openDilemma(d);
+    sound.playClick();
+    return;
+  }
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-focus-x]');
   if (!btn) return;
   const x = Number(btn.dataset.focusX);

@@ -74,8 +74,10 @@ const TRANSIT_PRIORITY_STYLES: ReadonlySet<RoadStyle> = new Set<RoadStyle>(['bus
  * True when transit (bus / tram) on this tile ignores congestion: the solver keeps its free-flow speed instead of
  * the volume-delay penalty cars pay.
  */
-export function isTransitPriority(t: Pick<Tile, 'structure' | 'roadStyle'> & { elevatedDeck?: Tile['elevatedDeck'] }): boolean {
+export function isTransitPriority(
+  t: Pick<Tile, 'structure' | 'roadStyle'> & { elevatedDeck?: Tile['elevatedDeck']; hasBusLane?: boolean }
+): boolean {
   if (t.elevatedDeck?.kind === 'highway') return false;
   if (t.structure !== 'road' && t.structure !== 'bridge') return false;
-  return TRANSIT_PRIORITY_STYLES.has(getEffectiveRoadStyle(t));
+  return Boolean(t.hasBusLane) || TRANSIT_PRIORITY_STYLES.has(getEffectiveRoadStyle(t));
 }

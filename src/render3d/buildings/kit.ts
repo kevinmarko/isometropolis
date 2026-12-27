@@ -1611,6 +1611,8 @@ export function seasonLawnCol(col: RGB): RGB {
   if (lotSeasonNow === 'Spring') return mix(col, LOT_SPRING_TINT, 0.22);
   return col;
 }
+/** Alias kept for callers importing `seasonalLawnCol`. */
+export const seasonalLawnCol = seasonLawnCol;
 
 /**
  * Ordinance marks (sim/ordinanceLooks.ts `ORD_LOOK`) of the lot being built. The lot loop sets it around each builder

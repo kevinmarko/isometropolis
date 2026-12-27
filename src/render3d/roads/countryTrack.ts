@@ -53,6 +53,8 @@ export interface TrackEnv {
   levelAt?: (x: number, z: number) => number;
   /** Sand away from any water: the terrain draws it as dry grass, not beach. */
   inland?: boolean;
+  /** Climate id used to scale seasonal tinting on dirt-road verges (default keeps temperate unchanged). */
+  climate?: string;
 }
 
 export function trackEnv(
@@ -62,12 +64,12 @@ export function trackEnv(
   snowy: boolean,
   inland = false
 ): TrackEnv {
-  return { pal: getClimateTerrainPalette(climate), terrain: t.terrain, season, snowy, inland };
+  return { pal: getClimateTerrainPalette(climate), terrain: t.terrain, season, snowy, inland, climate };
 }
 
 /** Ground colour beside the track at world (x, z): the terrain builder's natural-ground recipe, without creases. */
 export function verdureAt(env: TrackEnv, x: number, z: number): RGB {
-  const { pal, terrain, season, snowy } = env;
+  const { pal, terrain, season, snowy, climate } = env;
   const beach = terrain === 'sand' && !env.inland;
   const n = fbm2(x * 0.06, z * 0.06, 3);
   let c = n < 0.5 ? mix(pal.grassB, pal.grassA, n * 2) : mix(pal.grassA, pal.grassC, (n - 0.5) * 2);
@@ -81,9 +83,10 @@ export function verdureAt(env: TrackEnv, x: number, z: number): RGB {
   // the ground's heath and pale grazing patches (gfxCliffs), or the verge shows as a band across them
   const level = env.levelAt?.(x, z) ?? 0;
   if (!beach) c = applyHillTint(c, x, z, level, pal, season, snowy);
-  if (season === 'Winter') c = snowy ? mix(c, pal.snow, 0.82) : mix(c, FROST, 0.5);
-  else if (season === 'Autumn') c = mix(c, AUTUMN, 0.47);
-  else if (season === 'Spring') c = mix(c, SPRING, 0.25);
+  const seasonK = climate === 'arid' ? 0.22 : climate === 'tropical' ? 0.3 : climate === 'nordic' ? 1.0 : 1.0;
+  if (season === 'Winter') c = snowy ? mix(c, pal.snow, 0.82) : mix(c, FROST, 0.5 * seasonK);
+  else if (season === 'Autumn') c = mix(c, AUTUMN, 0.47 * (climate === 'arid' ? 0.18 : climate === 'tropical' ? 0.25 : 1.0));
+  else if (season === 'Spring') c = mix(c, SPRING, 0.25 * (climate === 'arid' ? 0.18 : climate === 'tropical' ? 0.35 : climate === 'nordic' ? 0.65 : 1.0));
   // bare rock and the snow line on high mountain ground, or the verge shows green across a grey summit
   return terrain === 'mountain' ? applyAlpineRock(c, x, z, level, 1, pal, season, snowy) : c;
 }

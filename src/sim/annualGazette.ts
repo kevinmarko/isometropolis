@@ -41,6 +41,7 @@ export interface AnnualGazetteReport {
   topDistrictTrait: string | null;
   highlights: string[];
   yearMarkers: string[];
+  councilDecisions: Array<{ label: string; paceYear: number }>;
 }
 
 function finite(value: unknown, fallback = 0): number {
@@ -339,6 +340,15 @@ export function buildAnnualGazetteReport(
     );
   }
 
+  const councilDecisions = (Array.isArray(state.yearEvents) ? state.yearEvents : [])
+    .filter((ev) => ev && ev.kind === 'council' && typeof ev.text === 'string' && ev.text.trim().length > 0 && ev.paceYear >= minMarkerYear)
+    .slice(-4)
+    .reverse()
+    .map((ev) => ({ label: ev.text, paceYear: ev.paceYear }));
+  if (councilDecisions.length > 0) {
+    highlights.push(`Council: ${councilDecisions[0].label}`);
+  }
+
   if (highlights.length < 3) {
     highlights.push(
       `Treasury stands at ${treasury.toLocaleString('en-US')}🪙 (${formatSignedDecimal(netCashflow)}/t) with ${transitSharePct}% transit & ${activeSharePct}% active trips.`
@@ -366,6 +376,7 @@ export function buildAnnualGazetteReport(
     topDistrictTrait: topDistrict.trait,
     highlights,
     yearMarkers,
+    councilDecisions,
   };
 }
 

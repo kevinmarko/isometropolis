@@ -60,8 +60,8 @@ function rawPalette(climate: WorldClimate, preset: MapPreset | undefined): Clima
   if (preset === 'atoll_lagoon') {
     return {
       ...base,
-      shallow: [Math.max(base.shallow[0], 0.32), Math.max(base.shallow[1], 0.95), Math.max(base.shallow[2], 0.88)],
-      lagoon: [base.lagoon[0], Math.max(base.lagoon[1], 0.9), Math.max(base.lagoon[2], 0.86)],
+      shallow: [Math.max(base.shallow[0], 0.36), Math.max(base.shallow[1], 0.97), Math.max(base.shallow[2], 0.91)],
+      lagoon: [base.lagoon[0], Math.max(base.lagoon[1], 0.93), Math.max(base.lagoon[2], 0.88)],
       reefStrength: Math.max(base.reefStrength, 1.0),
     };
   }

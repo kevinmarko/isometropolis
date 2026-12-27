@@ -49,7 +49,9 @@ import { computeSeaportExportReport, isNavigableWater, isRoadPassable } from '..
 import { getDeityModifiers } from '../pantheon.ts';
 import {
   evaluateCrossCivLabor,
+  computeRegionalPrices,
   evaluateNeighborContracts,
+  importedBorderPowerMw,
   isNonHostileRelation,
   scanBorderConnections,
   type CivLaborInput,
@@ -2784,9 +2786,10 @@ export function aggregateCivReportsPass(s: AggregateCivReportsState): void {
     );
     // Grid batteries (src/sim/cleanTech/storage.ts): idempotent within one tick; MW released from storage rescues the
     // peak before brownouts are judged.
-    const storageMw = stepGridStorage(ctx, civ, basePowerCapacity, powerDemand, solverScanTiles).servedMw;
+    const prevBorderPowerMw = importedBorderPowerMw(civ.neighborContracts);
+    const storageMw = stepGridStorage(ctx, civ, basePowerCapacity + prevBorderPowerMw, powerDemand, solverScanTiles).servedMw;
     const peakReport = evaluateUtilityPeakCrises(ctx, civ, {
-      basePowerCapacity: basePowerCapacity + storageMw,
+      basePowerCapacity: basePowerCapacity + prevBorderPowerMw + storageMw,
       powerDemand,
       powerPlants: acc.powerSourceCount,
       powerStageActive,
@@ -2813,11 +2816,27 @@ export function aggregateCivReportsPass(s: AggregateCivReportsState): void {
     if (acc.hasModularPortPiece || civ.seaport) {
       refreshCivSeaport(civ, tiles, acc.hasModularPortPiece ? acc.civOwnedTiles : []);
     }
-    const neighborContracts = evaluateNeighborContracts(borderConnections, civ, {
-      goodsProduced: domesticGoodsProduced,
-      goodsDemanded,
-      poweredPct,
-    });
+    const regPrices = computeRegionalPrices(
+      (ctx as { worldSeed?: number }).worldSeed ?? 1,
+      ctx.paceYear,
+      ctx.totalTicks,
+      ctx.season
+    );
+    const hasPortNow = (civ.seaport?.cargoQuays ?? 0) > 0 || (seaportsByCiv.get(civ.id)?.length ?? 0) > 0;
+    const hasAirportNow = (civ.aviation?.operatingAirports ?? 0) > 0;
+    const neighborContracts = evaluateNeighborContracts(
+      borderConnections,
+      civ,
+      {
+        goodsProduced: domesticGoodsProduced,
+        goodsDemanded,
+        poweredPct,
+        wateredPct: acc.buildingsTotal > 0 ? Math.round((acc.wateredBuildings / acc.buildingsTotal) * 100) : 100,
+        hasPort: hasPortNow,
+        hasAirport: hasAirportNow,
+      },
+      regPrices
+    );
     civ.neighborContracts = neighborContracts;
 
     const festivalActive = (civ.festivalTimer ?? 0) > 0;

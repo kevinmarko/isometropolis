@@ -748,3 +748,52 @@ export function buildProceduralCitizenLifeStory(
     bottleneckLabel: bottleneck?.label,
   };
 }
+
+const PETITIONER_ROLES: Record<string, readonly string[]> = {
+  pedestrian_core: ['Corner Baker', 'Elementary Teacher', 'Shopkeeper', 'Cyclist Commuter'],
+  oppose_highway: ['Apartment Tenant', 'Pediatric Nurse', 'Retired Gardener', 'Neighborhood Parent'],
+  night_market: ['Street-Food Chef', 'Jazz Musician', 'Lantern Artisan', 'Evening Vendor'],
+  eco_preserve: ['Rooftop Botanist', 'City Hydrologist', 'Community Gardener', 'High-School Teacher'],
+};
+
+const PETITIONER_QUOTES: Record<string, readonly string[]> = {
+  pedestrian_core: [
+    'Families and shoppers can barely cross the main avenue at rush hour — give this block back to people on foot.',
+    'Turn our busiest retail strip into a walkable promenade and foot traffic will carry every shop here.',
+  ],
+  oppose_highway: [
+    'Truck roar rattles our bedroom windows past midnight — put up clean-air protections instead of widening the road.',
+    'Our children breathe exhaust every morning on the walk to school; we need quieter streets and cleaner buses.',
+  ],
+  night_market: [
+    'Warm lanterns, local noodles, and live music after dusk would bring neighbors together and boost evening trade.',
+    'Right now the square goes dark at seven — charter a night market and watch the whole district come alive.',
+  ],
+  eco_preserve: [
+    'Our rooftop sensors caught smog drifting right over the schoolyard — green scrubbers will pay back in health.',
+    'Trees and clean-air upgrades cost a fraction of fixing blight later. Let us keep this ward breathable.',
+  ],
+};
+
+/**
+ * Deterministic neighborhood spokesperson tied to Citizen Life Stories naming,
+ * used by Mayor Petitions (`src/sim/mayorPetitions.ts`) with zero `Math.random()`.
+ */
+export function pickNeighborhoodPetitioner(
+  worldSeed: number,
+  districtId: number,
+  districtName: string,
+  paceYear: number,
+  topic: string
+): { name: string; role: string; quote: string } {
+  const seed = Math.imul(worldSeed | 0, 73856093) ^ Math.imul((districtId + 3) | 0, 19349663) ^ Math.imul(paceYear | 0, 83492791) ^ topic.length * 131;
+  const roles = PETITIONER_ROLES[topic] ?? PETITIONER_ROLES.pedestrian_core;
+  const quotes = PETITIONER_QUOTES[topic] ?? PETITIONER_QUOTES.pedestrian_core;
+  const role = roles[hashIndex(seed + 53, roles.length)];
+  const baseQuote = quotes[hashIndex(seed + 97, quotes.length)];
+  return {
+    name: citizenNameFor(seed),
+    role: `${role} in ${districtName}`,
+    quote: baseQuote,
+  };
+}

@@ -51,7 +51,7 @@ describe('Graphics Pass III contracts', () => {
     expect(terrainCompiled.fragmentShader).toContain('sqrt(max(diffuseColor.rgb');
     expect(terrainCompiled.fragmentShader).toContain('rFade');
     expect(stdCompiled.fragmentShader).not.toContain('sqrt(max(diffuseColor.rgb');
-    expect(stdCompiled.fragmentShader).not.toContain('rFade');
+    expect(stdCompiled.fragmentShader).toContain('rFade');
     expect(terrainCompiled.fragmentShader).toContain('vWxPos.y * 0.22');
   });
 

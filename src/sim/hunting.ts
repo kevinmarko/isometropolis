@@ -113,7 +113,8 @@ export function deerNear(ctx: WorldContext, lx: number, ly: number, range: numbe
   return out;
 }
 
-function liveWildlife(ctx: WorldContext): number {
+/** Counts live wildlife units so hunting-lodge herds are decoupled from non-wildlife unit caps. */
+export function countWildlifeUnits(ctx: Pick<WorldContext, 'units'>): number {
   let n = 0;
   for (let i = 0; i < ctx.units.length; i++) {
     const u = ctx.units[i];
@@ -143,7 +144,7 @@ function takesThisBeat(ctx: WorldContext, lodge: Tile, cap: number): boolean {
 function growHerd(ctx: WorldContext, lodge: Tile): void {
   // The cheap checks first: a full herd or a full world reads no tiles at all.
   const here = deerNear(ctx, lodge.x, lodge.y, HUNT_RANGE).length;
-  if (here >= HERD_MAX || liveWildlife(ctx) >= WILDLIFE_CEILING) return;
+  if (here >= HERD_MAX || countWildlifeUnits(ctx) >= WILDLIFE_CEILING) return;
   const habitat = habitatTiles(ctx, lodge.x, lodge.y);
   const cap = herdCap(habitat.length);
   if (here >= cap || !takesThisBeat(ctx, lodge, cap)) return;
@@ -186,7 +187,7 @@ export function stepHerds(ctx: WorldContext, civ: Civilization, lodges: Readonly
     const lodge = lodges[i];
     if (lodge.structure !== 'hunting_lodge' || lodge.buildProgress < 100 || lodge.ownerCivId !== civ.id) continue;
     if (!lodgeIsDue(ctx, lodge)) continue;
-    if (ctx.units.length >= HERD_UNIT_LIMIT) return;
+    if (countWildlifeUnits(ctx) >= WILDLIFE_CEILING) return;
     growHerd(ctx, lodge);
   }
 }

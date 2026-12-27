@@ -131,9 +131,20 @@ function isRoadTile(t: Tile | undefined): t is Tile {
 }
 
 /** Same delay curve as the solver's bottleneck report (seconds a car loses on a tile at this v/c): roundabouts and one-ways flow better. */
-export function delayForVc(vc: number, t?: Pick<Tile, 'structure' | 'roadStyle' | 'level' | 'roadCondition'>): number {
-  const mult = t?.structure === 'roundabout' ? 0.25 : t && getEffectiveRoadStyle(t) === 'one_way' ? 0.65 : 1;
-  return vc > 0.72 ? Math.round(Math.min(90, Math.pow(vc - 0.55, 2) * 34 * mult)) : 0;
+export function delayForVc(
+  vc: number,
+  t?: Pick<Tile, 'structure' | 'roadStyle' | 'level' | 'roadCondition' | 'intersectionControl'>
+): number {
+  const baseMult = t?.structure === 'roundabout' ? 0.25 : t && getEffectiveRoadStyle(t) === 'one_way' ? 0.65 : 1;
+  const sigMult =
+    t?.intersectionControl === 'all_way_stop'
+      ? 1.18
+      : t?.intersectionControl === 'ns_priority' || t?.intersectionControl === 'ew_priority'
+        ? 0.88
+        : t?.intersectionControl === 'transit_priority'
+          ? 1.05
+          : 1;
+  return vc > 0.72 ? Math.round(Math.min(90, Math.pow(vc - 0.55, 2) * 34 * baseMult * sigMult)) : 0;
 }
 
 function roadKindOf(t: Tile): string {

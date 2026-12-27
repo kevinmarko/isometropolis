@@ -60,6 +60,7 @@ import { AviationPlanes3D } from './dynamic/aviation.ts';
 import { AerialCabins3D } from './dynamic/aerialCabins3d.ts';
 import { BulletTrains3D } from './dynamic/bulletTrains3d.ts';
 import { Cyclists3D } from './dynamic/cyclists3d.ts';
+import { HarborTugboats3D } from './dynamic/tugboats.ts';
 import { markUsedRange } from './instanceUpload.ts';
 
 export class DynamicLayer3D {
@@ -103,6 +104,7 @@ export class DynamicLayer3D {
   public readonly aerialCabins: AerialCabins3D;
   public readonly bulletTrains: BulletTrains3D;
   public readonly cyclists: Cyclists3D;
+  public readonly tugboats: HarborTugboats3D;
   private readonly emitTourBusFn: (
     x: number,
     y: number,
@@ -217,6 +219,7 @@ export class DynamicLayer3D {
     this.aerialCabins = new AerialCabins3D(this.root);
     this.bulletTrains = new BulletTrains3D(this.root);
     this.cyclists = new Cyclists3D(this.root);
+    this.tugboats = new HarborTugboats3D(this.root);
     this.emitTourBusFn = (x, y, z, dx, dy, dz, tintHex) => {
       this.tourismVehicles.emitTourBus(x, y, z, dx, dy, dz, tintHex);
     };
@@ -423,6 +426,7 @@ export class DynamicLayer3D {
       this.aerialCabins.invalidate();
       this.bulletTrains.invalidate();
       this.cyclists.invalidate();
+      this.tugboats.invalidate();
     }
     mesh.rebuildIfNeeded(
       state.tiles,
@@ -446,6 +450,7 @@ export class DynamicLayer3D {
     this.transit.update(state, mesh, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, this.traffic.occupancy, this.emitTourBusFn);
     this.tourismVehicles.update(state, dt, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, deferRebuild, rescanBudget, this.seaRiseY);
     this.waterTaxis.update(state, dt, timeSec, target.x, target.z, cullR, this.emitter, nightFactor, this.seaRiseY);
+    this.tugboats.update(state, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, this.seaRiseY);
     this.freightVehicles.update(state, target.x, target.z, cullR, mesh, this.emitter, nightFactor, dt);
     this.aviation.update(state, timeSec, nightFactor, target.x, target.z, cullR, this.emitter, farLod, deferRebuild, rescanBudget); // [feat-aviation]
     this.aerialCabins.update(state, timeSec, target.x, target.z, cullR, this.emitter);
@@ -543,6 +548,7 @@ export class DynamicLayer3D {
     this.aerialCabins.dispose();
     this.bulletTrains.dispose();
     this.cyclists.dispose();
+    this.tugboats.dispose();
     this.lastStateRef = null;
     this.lastTilesRef = null;
     this.root.removeFromParent();

@@ -254,11 +254,35 @@ export function getRightHandLaneOffset(
   return 0.16;
 }
 
+/** Signal mask encoding stored in `buildSignalMask` bytes. */
+export const SIGNAL_MODE_CODE = {
+  none: 0,
+  auto: 1,
+  transit_priority: 2,
+  ns_priority: 3,
+  ew_priority: 4,
+  all_way_stop: 5,
+} as const;
+
 /**
- * Synchronized 8.4s traffic signal cycle: east-west green for the first 45%, north-south for 50-95%.
+ * Synchronized signal cycle supporting per-intersection timing modes:
+ * - auto / transit_priority (1, 2): 8.4s cycle, E-W 0..0.45, N-S 0.50..0.95
+ * - ns_priority (3): 8.4s cycle, N-S 0.35..0.95 (60%), E-W 0..0.30 (30%)
+ * - ew_priority (4): 8.4s cycle, E-W 0..0.60 (60%), N-S 0.65..0.95 (30%)
+ * - all_way_stop (5): quick 4.8s alternating cycle
  */
-export function isTrafficAxisGreen(timeSec: number, isEastWest: boolean): boolean {
+export function isTrafficAxisGreen(timeSec: number, isEastWest: boolean, mode = 1): boolean {
+  if (mode === SIGNAL_MODE_CODE.all_way_stop) {
+    const c = (((timeSec % 4.8) + 4.8) % 4.8) / 4.8;
+    return isEastWest ? c < 0.44 : c >= 0.5 && c < 0.94;
+  }
   const cycle = (((timeSec % 8.4) + 8.4) % 8.4) / 8.4;
+  if (mode === SIGNAL_MODE_CODE.ns_priority) {
+    return isEastWest ? cycle < 0.30 : cycle >= 0.35 && cycle < 0.95;
+  }
+  if (mode === SIGNAL_MODE_CODE.ew_priority) {
+    return isEastWest ? cycle < 0.60 : cycle >= 0.65 && cycle < 0.95;
+  }
   return isEastWest ? cycle < 0.45 : cycle >= 0.50 && cycle < 0.95;
 }
 
@@ -275,7 +299,7 @@ function isPavedRoadNeighbor(t: Tile | undefined): boolean {
 }
 
 /**
- * Builds a fast flat lookup of paved 3/4-way intersection tiles that have traffic signals.
+ * Builds a fast flat lookup of paved 3/4-way intersection tiles carrying signal mode codes (0 = none, 1..5 = mode).
  */
 export function buildSignalMask(tiles: Tile[][], out?: Uint8Array): Uint8Array {
   const mask = out ?? new Uint8Array(MAP_SIZE * MAP_SIZE);
@@ -293,7 +317,8 @@ export function buildSignalMask(tiles: Tile[][], out?: Uint8Array): Uint8Array {
       if (isPavedRoadNeighbor(row[x - 1])) deg++;
       if (isPavedRoadNeighbor(row[x + 1])) deg++;
       if (deg >= 3) {
-        mask[y * MAP_SIZE + x] = 1;
+        const ic = t.intersectionControl;
+        mask[y * MAP_SIZE + x] = ic ? (SIGNAL_MODE_CODE[ic] ?? 1) : 1;
       }
     }
   }
