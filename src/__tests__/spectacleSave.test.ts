@@ -49,12 +49,13 @@ describe('paid spectacles cut short by a reload are refunded', () => {
     running(w, 'parade', 'player', 'live');
     running(w, 'regatta', 'season'); // free: nothing to refund
     running(w, 'harbor_fireworks', 'player', 'done'); // finished: it already paid out
-    expect(pendingSpectacleRefunds(w).map((r) => r.gold)).toEqual([SPECTACLE_COST.drone_show, SPECTACLE_COST.parade]);
+    // Parades persist across save/load (`savedParades`), so only non-persisted drone_show is refunded.
+    expect(pendingSpectacleRefunds(w).map((r) => r.gold)).toEqual([SPECTACLE_COST.drone_show]);
     const gold = w.getChosenCiv().gold;
 
     const loaded = WorldState.deserialize(w.serialize());
-    expect(loaded.events).toEqual([]);
-    expect(loaded.getChosenCiv().gold).toBe(gold + SPECTACLE_COST.drone_show + SPECTACLE_COST.parade);
+    expect(loaded.events.map((e) => e.kind)).toEqual(['parade']);
+    expect(loaded.getChosenCiv().gold).toBe(gold + SPECTACLE_COST.drone_show);
     expect(loaded.chronicle.some((c) => c.text.includes('Test drone_show') && c.text.includes('refunded'))).toBe(true);
     // saving the loaded world again carries no refund: it was paid already
     expect(JSON.parse(loaded.serialize()).spectacleRefunds).toEqual([]);

@@ -53,6 +53,13 @@ export interface CoalLedgerSummary {
   yieldPerTick: number;
   salesGoldPerTick: number;
   pricePerTon: number;
+  freightConnectedSites?: number;
+  freightDisconnectedSites?: number;
+  b2bLinkedConsumers?: number;
+  exportContractActive?: boolean;
+  autoImportTonsPerTick?: number;
+  autoImportCostPerTick?: number;
+  tradePolicy?: import('../types.ts').ResourceTradePolicy;
   sites: DepositSiteEntry[];
 }
 
@@ -70,6 +77,13 @@ export interface OilLedgerSummary {
   burnedPerTick: number;
   salesGoldPerTick: number;
   pricePerTon: number;
+  freightConnectedSites?: number;
+  freightDisconnectedSites?: number;
+  b2bLinkedConsumers?: number;
+  exportContractActive?: boolean;
+  autoImportTonsPerTick?: number;
+  autoImportCostPerTick?: number;
+  tradePolicy?: import('../types.ts').ResourceTradePolicy;
   sites: DepositSiteEntry[];
 }
 
@@ -392,6 +406,56 @@ export function buildResourceDepositsLedger(
   const oilBurned = econ?.oilBurnedPerTick ?? 0;
   const oilGold = econ?.oilSalesGoldPerTick ?? 0;
   const refined = econ?.oilRefined ?? workingRefineries > 0;
+  const eco = civ?.businessEcosystem;
+  const coalFlow = eco?.commodityFlows.find((f) => f.commodity === 'coal_fuel');
+  const crudeFlow = eco?.commodityFlows.find((f) => f.commodity === 'crude_oil');
+  const refinedFlow = eco?.commodityFlows.find((f) => f.commodity === 'refined_fuel');
+  const hasCoalExport = Boolean(civ?.exportContracts?.some((c) => c.chain === 'coal' && c.status === 'active'));
+  const hasOilExport = Boolean(civ?.exportContracts?.some((c) => c.chain === 'oil' && c.status === 'active'));
+  const hasRoadLink = (x: number, y: number): boolean => {
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dy === 0) continue;
+        const nt = ctx.tiles[y + dy]?.[x + dx];
+        if (
+          nt &&
+          (nt.structure === 'road' ||
+            nt.structure === 'bridge' ||
+            nt.structure === 'roundabout' ||
+            nt.structure === 'rail_track' ||
+            nt.structure === 'rail_bridge' ||
+            nt.structure === 'canal' ||
+            nt.structure === 'cargo_seaport' ||
+            nt.structure === 'cargo_quay')
+        ) {
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+  let coalFreightConnected = 0;
+  let coalFreightDisconnected = 0;
+  for (const s of coalMineSites) {
+    if (s.status !== 'active') continue;
+    if (hasRoadLink(s.x, s.y)) coalFreightConnected++;
+    else coalFreightDisconnected++;
+  }
+  let oilFreightConnected = 0;
+  let oilFreightDisconnected = 0;
+  for (const s of oilDerrickSites) {
+    if (s.status !== 'active') continue;
+    if (hasRoadLink(s.x, s.y)) oilFreightConnected++;
+    else oilFreightDisconnected++;
+  }
+  const autoCoalTons = eco?.coalAutoImportTons ?? civ?.fuelAutoImportedCoalTons ?? 0;
+  const autoOilTons = eco?.oilAutoImportTons ?? civ?.fuelAutoImportedOilTons ?? 0;
+  const totalAutoTons = autoCoalTons + autoOilTons;
+  const totalAutoCost = eco?.fuelAutoImportGoldPerTick ?? civ?.fuelAutoImportGoldPerTick ?? 0;
+  const autoCoalCost =
+    totalAutoTons > 0 ? Number(((totalAutoCost * autoCoalTons) / totalAutoTons).toFixed(2)) : 0;
+  const autoOilCost =
+    totalAutoTons > 0 ? Number(((totalAutoCost * autoOilTons) / totalAutoTons).toFixed(2)) : 0;
 
   return {
     season,
@@ -407,6 +471,13 @@ export function buildResourceDepositsLedger(
       yieldPerTick: coalYield,
       salesGoldPerTick: coalGold,
       pricePerTon: COAL_PRICE_GOLD,
+      freightConnectedSites: coalFreightConnected,
+      freightDisconnectedSites: coalFreightDisconnected,
+      b2bLinkedConsumers: coalFlow?.linkedBuyers ?? 0,
+      exportContractActive: hasCoalExport,
+      autoImportTonsPerTick: autoCoalTons,
+      autoImportCostPerTick: autoCoalCost,
+      tradePolicy: civ?.coalTradePolicy ?? 'export',
       sites: coalSites,
     },
     oil: {
@@ -423,6 +494,13 @@ export function buildResourceDepositsLedger(
       burnedPerTick: oilBurned,
       salesGoldPerTick: oilGold,
       pricePerTon: refined ? OIL_REFINED_PRICE_GOLD : OIL_PRICE_GOLD,
+      freightConnectedSites: oilFreightConnected,
+      freightDisconnectedSites: oilFreightDisconnected,
+      b2bLinkedConsumers: (crudeFlow?.linkedBuyers ?? 0) + (refinedFlow?.linkedBuyers ?? 0),
+      exportContractActive: hasOilExport,
+      autoImportTonsPerTick: autoOilTons,
+      autoImportCostPerTick: autoOilCost,
+      tradePolicy: civ?.oilTradePolicy ?? 'export',
       sites: oilSites,
     },
     fish: {

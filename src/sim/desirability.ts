@@ -147,6 +147,8 @@ export interface DesirabilityInputs {
   demand: number;
   /** Commercial lots near a Tier III campus University: percent boost to the score (campusSynergy.ts). */
   campusOfficePct?: number;
+  /** True for commercial lots inside a pedestrian-only core district (+12 foot-traffic desirability). */
+  pedestrianCore?: boolean;
   /** 0..100 saturating pull of parks, biodomes and hospitals within walking distance (residential lots). */
   amenity?: number;
   /** City mood 0..100 from sim/happiness.ts (absent until the first mood reading); nudges residential demand. */
@@ -464,6 +466,11 @@ export function readDesirabilityInputs(ctx: WorldContext, t: Tile, zone: DevZone
     demand: d ? d[zone] : 50,
     ...(tone ? { mood: tone.mood, traffic: tone.traffic } : null),
     ...(zone === 'commercial' ? campusOfficeInput(ctx.tiles, t) : null),
+    ...(zone === 'commercial' &&
+    t.districtId != null &&
+    ctx.districts?.some((item) => item.id === t.districtId && item.policies.pedestrianCore)
+      ? { pedestrianCore: true }
+      : null),
     ...(zone === 'industrial' && isTechIndustrialLot(ctx, t) ? { techIndustrial: true } : null),
   };
 }
@@ -538,6 +545,7 @@ export function scoreDesirability(zone: DevZone, i: DesirabilityInputs): Desirab
     add('crime', 'Crime', -i.crime * 0.25);
     add('pollution', 'Pollution', -i.pollution * 0.15);
     add('blight', 'Blight', -i.blight * 0.25);
+    if (i.pedestrianCore) add('pedestrianCore', 'Pedestrian-only core foot traffic', 12);
   } else {
     base = 40;
     add('freight', 'Freight access', (i.freightAccess - 30) * 0.25);

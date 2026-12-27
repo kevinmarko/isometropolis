@@ -218,6 +218,13 @@ export function renderCityTourismCurationHtml(input: CityTourismCurationViewInpu
           <div class="insp-k">
             🚍 <strong>×${transitReachMult.toFixed(2)} Reach</strong> · <strong>${activeTourBusLines}</strong> Tour Bus Loop${activeTourBusLines === 1 ? '' : 's'} · Spend Quality <strong>×${spendQualityMult.toFixed(2)}</strong> · Season <strong>×${seasonalMult.toFixed(2)}</strong>
           </div>
+          ${
+            tour?.seasonalWave
+              ? `<div class="insp-k" style="margin-top:4px;padding-top:4px;border-top:1px solid var(--border-subtle);">
+                  <strong>📅 ${esc(tour.seasonalWave.headline)}</strong> · Beach ×${tour.seasonalWave.beachBoardwalkMult.toFixed(2)} · Ski/Alpine ×${tour.seasonalWave.skiAlpineMult.toFixed(2)} · Gondola ×${tour.seasonalWave.gondolaScenicMult.toFixed(2)} · Nature ×${tour.seasonalWave.natureReserveMult.toFixed(2)}${tour.seasonalWave.seasonalOvernightDelta !== 0 ? ` · Overnight ${tour.seasonalWave.seasonalOvernightDelta >= 0 ? '+' : ''}${tour.seasonalWave.seasonalOvernightDelta}` : ''}${tour.seasonalWave.seasonalTransitBoostPct > 0 ? ` · Transit +${tour.seasonalWave.seasonalTransitBoostPct}%` : ''}
+                </div>`
+              : ''
+          }
         </div>
         <div class="regional-card">
           <strong>🏨 Hospitality &amp; Lodging</strong>

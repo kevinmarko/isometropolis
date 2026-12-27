@@ -96,11 +96,16 @@ The old stadium / opera house "event surge" cycle in `tourism.ts` is gone for th
 - `stepEventsTick` (after the city systems, once per world tick) rebuilds `ctx.events` from those entries, adds issues,
   the chronicle lines, the crime incidents and the payout.
 - Because the schedule is in the saved tourism report, a game saved mid-event carries on after loading (the `ctx.events`
-  records are rebuilt on the next tick, with the same ids). Parades and exhibitions are transient and are not saved.
-- Rival civs keep the plain stadium / opera house cycle in `tourism.ts`; only the chosen civ gets events.
-- Parades hand their road closures to the same pass (`paradeRoadLoads`), so tourism clears and rebuilds them every tick.
-  Known gap: a game saved mid-parade leaves the route's `eventSurgeLoad` on the tiles after loading (the parade itself
-  is not saved).
+  records are rebuilt on the next tick, with the same ids). Exhibitions and spectacles remain transient.
+- **Active parades persist across save/load** (`savedParades` in `WorldSnapshot` and compact saves, sanitized on restore):
+  parades keep their `id`, `phase`, `phaseTicksLeft`, `route`, `parade_float` units, and `eventSurgeLoad`, and are
+  excluded from `pendingSpectacleRefunds` so saving mid-parade neither drops the route surge nor double-refunds the fee.
+  When the restored parade ends, `eventSurgeLoad` clears cleanly back to 0.
+- **Visible rival festivals & parades:** alive rival civs with `population >= 45` periodically host deterministic
+  festival parades or civic festivals (capped at 2 active, zero unit-cap cost, zero rival crime spawns, zero player
+  chronicle spam). They render in 3D via `EventFx` when the camera pans nearby and announce once in `rivalNews`.
+- Parades hand their road closures to a single shared pass (`paradeRoadLoads`), so tourism clears and rebuilds them
+  every tick across player and rival cities.
 
 ## Crisis switch
 

@@ -1438,15 +1438,16 @@ export function buildPocketParkCenterpiece(lot: Lot, styleIdx: number, ck: numbe
   const wc = (c: RGB): RGB => weatherCol(lot, c);
 
   if (styleIdx === 2) {
-    // Zen Koi Pond & Arched Timber Footbridge + lily pads, bright orange koi, stepping stones, bamboo & toro lantern
-    f.rbox(s, -0.175 * ck, -0.145 * ck, 0.175 * ck, 0.145 * ck, 0.016, 0.012, wc(P.limestone[3]));
-    f.flat(f.b.g, -0.155 * ck, -0.125 * ck, 0.155 * ck, 0.125 * ck, 0.029, AQUA_POND, on ? 3.45 : 0);
+    // Zen Koi Pond & Arched Timber Footbridge (freezes into a reflective Winter ice pond)
+    const frozen = lot.season === 'Winter';
+    f.rbox(s, -0.175 * ck, -0.145 * ck, 0.175 * ck, 0.145 * ck, 0.016, 0.012, frozen ? wc(rgb('#8292a1')) : wc(P.limestone[3]), frozen ? { top: wc(rgb('#c9d6e0')) } : {});
+    f.flat(f.b.g, -0.155 * ck, -0.125 * ck, 0.155 * ck, 0.125 * ck, 0.029, frozen ? rgb('#76b3d1') : AQUA_POND, on ? (frozen ? 3.18 : 3.45) : 0);
     // Stepped arched cedar footbridge spanning the pond
     f.rbox(s, -0.185 * ck, -0.04 * ck, 0.185 * ck, 0.04 * ck, 0.031, 0.014, wc(CEDAR));
     f.rbox(s, -0.11 * ck, -0.038 * ck, 0.11 * ck, 0.038 * ck, 0.045, 0.01, wc(P.woodLight));
     // Stepping stones leading smoothly onto both ends of the arched cedar bridge (staying well inside r < 0.24)
     for (const su of [-0.212 * ck, 0.212 * ck]) {
-      f.cyl(s, su, 0.016, 0, 0.021 * ck, 0.006, wc(P.limestone[1]), 8);
+      f.cyl(s, su, 0.016, 0, 0.021 * ck, 0.006, frozen ? wc(rgb('#c9d6e0')) : wc(P.limestone[1]), 8);
     }
     detail(f, () => {
       // Sleek cedar footbridge handrails & posts
@@ -1456,28 +1457,30 @@ export function buildPocketParkCenterpiece(lot: Lot, styleIdx: number, ck: numbe
         }
         f.box(s, 0, 0.075, sv, 0.29 * ck, 0.007, 0.008, wc(CEDAR));
       }
-      // Floating lily-pad discs & lotus buds (+0.002 above pond surface y=0.029, zero coplanar overlap!)
-      const pads: Array<[number, number, boolean]> = [
-        [-0.095 * ck, 0.082 * ck, true],
-        [-0.045 * ck, 0.092 * ck, false],
-        [0.078 * ck, -0.086 * ck, true],
-        [0.025 * ck, -0.076 * ck, false],
-      ];
-      for (const [pu, pv, hasLotus] of pads) {
-        f.cyl(s, pu, 0.031, pv, 0.015 * ck, 0.0025, wc(LILY_GREEN), 7);
-        if (hasLotus) {
-          f.box(s, pu, 0.0335, pv, 0.008, 0.006, 0.008, wc(LOTUS_PINK));
+      if (!frozen) {
+        // Floating lily-pad discs & lotus buds (+0.002 above pond surface y=0.029, zero coplanar overlap!)
+        const pads: Array<[number, number, boolean]> = [
+          [-0.095 * ck, 0.082 * ck, true],
+          [-0.045 * ck, 0.092 * ck, false],
+          [0.078 * ck, -0.086 * ck, true],
+          [0.025 * ck, -0.076 * ck, false],
+        ];
+        for (const [pu, pv, hasLotus] of pads) {
+          f.cyl(s, pu, 0.031, pv, 0.015 * ck, 0.0025, wc(LILY_GREEN), 7);
+          if (hasLotus) {
+            f.box(s, pu, 0.0335, pv, 0.008, 0.006, 0.008, wc(LOTUS_PINK));
+          }
         }
-      }
-      // Tiny bright orange & white koi swimming cleanly clear of lily pads (+0.002 above pond surface)
-      const koi: Array<[number, number, boolean]> = [
-        [0.068 * ck, 0.074 * ck, true],
-        [-0.088 * ck, -0.078 * ck, false],
-        [0.005 * ck, 0.082 * ck, true],
-      ];
-      for (const [ku, kv, alongU] of koi) {
-        f.box(s, ku, 0.031, kv, alongU ? 0.022 : 0.009, 0.003, alongU ? 0.009 : 0.022, wc(KOI_ORANGE));
-        f.box(s, ku + (alongU ? 0.008 : 0), 0.034, kv + (alongU ? 0 : 0.008), 0.006, 0.002, 0.006, wc(WHITE_TRIM));
+        // Tiny bright orange & white koi swimming cleanly clear of lily pads (+0.002 above pond surface)
+        const koi: Array<[number, number, boolean]> = [
+          [0.068 * ck, 0.074 * ck, true],
+          [-0.088 * ck, -0.078 * ck, false],
+          [0.005 * ck, 0.082 * ck, true],
+        ];
+        for (const [ku, kv, alongU] of koi) {
+          f.box(s, ku, 0.031, kv, alongU ? 0.022 : 0.009, 0.003, alongU ? 0.009 : 0.022, wc(KOI_ORANGE));
+          f.box(s, ku + (alongU ? 0.008 : 0), 0.034, kv + (alongU ? 0 : 0.008), 0.006, 0.002, 0.006, wc(WHITE_TRIM));
+        }
       }
       // Stone toro lantern by pond corner (+u, +v)
       const lu = 0.145 * ck, lv = 0.115 * ck;

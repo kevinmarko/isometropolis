@@ -1,5 +1,5 @@
 import { MAX_TRANSIT_FLEET } from './transitEconomics.ts';
-import type { TransitLine, TransitMode } from '../types.ts';
+import type { AerialTransitLine, Civilization, TransitLine, TransitMode, WorldContext } from '../types.ts';
 
 export type FleetBalanceStatus = 'overcrowded' | 'underused' | 'balanced';
 
@@ -211,4 +211,106 @@ export function formatLineFleetBadgeHtml(action: FleetBalanceAction | undefined)
     return `<span class="transit-fleet-badge transit-fleet-trim" title="${esc(action.reason)}">✂️ ${action.delta} veh saves upkeep</span>`;
   }
   return '';
+}
+
+export interface AerialFleetAction {
+  lineId: string;
+  lineName: string;
+  kind: AerialTransitLine['kind'];
+  currentCabins: number;
+  recommendedCabins: number;
+  delta: number;
+  peakLoadPct: number;
+  status: FleetBalanceStatus;
+  reason: string;
+}
+
+export function recommendAerialCabinCount(line: AerialTransitLine): AerialFleetAction {
+  const minCabins = 2;
+  const maxCabins = line.kind === 'gondola' ? 16 : 4;
+  const cur = Math.max(minCabins, Math.min(maxCabins, Math.round(line.cabins || minCabins)));
+  const load = typeof line.peakLoadPct === 'number' && Number.isFinite(line.peakLoadPct) ? line.peakLoadPct : 0;
+  let rec = cur;
+  let status: FleetBalanceStatus = 'balanced';
+  let reason = 'Cabins match seasonal demand';
+  if ((line.overcrowded || load >= 88) && cur < maxCabins) {
+    rec = Math.min(maxCabins, Math.max(cur + 1, Math.ceil(cur * (Math.max(load, 90) / 75))));
+    status = 'overcrowded';
+    reason = `Peak load ${Math.round(load)}% — add +${rec - cur} cabin(s)`;
+  } else if (cur > minCabins && load <= 30) {
+    rec = Math.max(minCabins, Math.min(cur - 1, Math.ceil(cur * (Math.max(12, load) / 60))));
+    status = 'underused';
+    reason = `Low load (${Math.round(load)}%) — trim ${rec - cur} cabin(s)`;
+  }
+  return {
+    lineId: line.id,
+    lineName: line.name,
+    kind: line.kind,
+    currentCabins: cur,
+    recommendedCabins: rec,
+    delta: rec - cur,
+    peakLoadPct: load,
+    status,
+    reason,
+  };
+}
+
+export function computeAerialFleetBalancePlan(aerialLines: ReadonlyArray<AerialTransitLine>): {
+  actions: AerialFleetAction[];
+  changedCount: number;
+} {
+  const actions = aerialLines.filter((l) => !l.windHold).map(recommendAerialCabinCount);
+  return { actions, changedCount: actions.filter((a) => a.delta !== 0).length };
+}
+
+export function applyAerialFleetBalancePlan(
+  aerialLines: AerialTransitLine[],
+  plan: { actions: AerialFleetAction[] }
+): { applied: number } {
+  let applied = 0;
+  const byId = new Map(aerialLines.map((l) => [l.id, l]));
+  for (const a of plan.actions) {
+    if (a.delta === 0) continue;
+    const line = byId.get(a.lineId);
+    if (!line) continue;
+    line.cabins = a.recommendedCabins;
+    applied++;
+  }
+  return { applied };
+}
+
+/**
+ * Runs once per season change when `civ.autoBalanceTransitSeasonal` is enabled, automatically resizing
+ * transit fleets & aerial cabins to match seasonal tourism and commuter demand waves.
+ */
+export function stepSeasonalTransitAutoBalance(
+  ctx: Pick<WorldContext, 'season' | 'transitLines' | 'aerialLines' | 'addChronicle'>,
+  civ: Civilization
+): number {
+  if (!civ.autoBalanceTransitSeasonal) return 0;
+  if (civ.lastSeasonalAutoBalanceSeason === ctx.season) return 0;
+  civ.lastSeasonalAutoBalanceSeason = ctx.season;
+  const civLines = (ctx.transitLines ?? []).filter((l) => l.civId === civ.id);
+  const civAerial = (ctx.aerialLines ?? []).filter((l) => l.ownerCivId === civ.id);
+  const fleetPlan = computeTransitFleetBalancePlan(civLines);
+  const aerialPlan = computeAerialFleetBalancePlan(civAerial);
+  let adjusted = 0;
+  const lineById = new Map(civLines.map((l) => [l.id, l]));
+  for (const a of fleetPlan.actions) {
+    if (a.delta === 0) continue;
+    const line = lineById.get(a.lineId);
+    if (!line) continue;
+    line.fleetSize = a.recommendedFleet;
+    adjusted++;
+  }
+  const aerialRes = applyAerialFleetBalancePlan(civAerial, aerialPlan);
+  adjusted += aerialRes.applied;
+  if (adjusted > 0) {
+    ctx.addChronicle(
+      `⚖️ Transit Auto-Balancer adjusted ${adjusted} line${adjusted === 1 ? '' : 's'} for ${ctx.season} demand.`,
+      'info',
+      civ.capital ?? undefined
+    );
+  }
+  return adjusted;
 }

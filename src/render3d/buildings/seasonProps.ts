@@ -21,7 +21,7 @@ const APPLE_RED = rgb('#c8372d');
 const STALL_WOOD = rgb('#8a5a36');
 const STALL_CANOPY_A = rgb('#d97724');
 const STALL_CANOPY_B = rgb('#f3d28e');
-const ICE_SHEET = rgb('#b9e4f5');
+const ICE_SHEET = rgb('#76b3d1');
 const RINK_RAIL = rgb('#7c4f2c');
 const RINK_LAMP = rgb('#ffe08a');
 const IRON = rgb('#3c444e');
@@ -127,24 +127,53 @@ export function emitSpringCafeUmbrellas(lot: Lot): void {
 export function hasWinterIceRink(lot: Pick<Lot, 'season' | 'tx' | 'ty' | 'hu' | 'hv' | 't'>): boolean {
   if (lot.season !== 'Winter') return false;
   const ps = lot.t.parkStyle ?? 'classic';
-  if (ps !== 'classic' && ps !== 'town_square') return false;
+  if (ps !== 'classic' && ps !== 'town_square' && ps !== 'garden') return false;
+  if (ps === 'garden' && (lot.hu < 0.5 || lot.hv < 0.5)) return false;
   if (hash01(lot.tx, lot.ty, 7621) > 0.5) return false;
   const ck = Math.min(1.55, Math.max(1, Math.min(lot.hu, lot.hv) / 0.5));
   return Math.min(lot.hu - 0.20, 0.19 * ck) >= 0.14 && Math.min(lot.hv - 0.20, 0.19 * ck) >= 0.14;
 }
 
-/** Autumn harvest market stalls & pumpkins, or Winter ice-skating rink, inside parks/squares. */
+const AUTUMN_LEAF_PATCHES: readonly RGB[] = [rgb('#9c3820'), rgb('#bd5626'), rgb('#cc842a'), rgb('#7e2e1d')];
+
+/** Autumn harvest market stalls & pumpkins, fallen leaf drift patches, or Winter ice-skating rink inside parks/squares. */
 export function emitSeasonalParkFeature(lot: Lot): void {
   const season = lot.season;
   if (season !== 'Autumn' && season !== 'Winter') return;
   const ps = lot.t.parkStyle ?? 'classic';
-  if (ps !== 'classic' && ps !== 'town_square') return;
   const f = lot.f;
   const hu = lot.hu;
   const hv = lot.hv;
   const lit = lot.lit > 0 && !lot.abandoned && !lot.damaged && !lot.scorched;
 
   if (season === 'Autumn') {
+    // Fallen autumn leaf drift clusters hugging edges/corners (near-only detail; skip sand/sports surfaces)
+    if (!lot.abandoned && !lot.damaged && !lot.scorched && ps !== 'beach_boardwalk' && ps !== 'sports') {
+      detail(f, () => {
+        const clusters = Math.min(5, 2 + Math.floor(Math.min(hu, hv) * 2));
+        let layer = 0;
+        for (let i = 0; i < clusters; i++) {
+          const edge = (i + lot.tx + lot.ty) % 4;
+          const tPos = (hash01(lot.tx + i * 7, lot.ty + i * 3, 7618) - 0.5) * 1.1;
+          const inset = 0.075 + hash01(lot.tx, lot.ty + i * 11, 7619) * 0.095;
+          const cu = edge === 0 || edge === 2 ? tPos * Math.max(0.08, hu - 0.14) : edge === 1 ? hu - inset : -hu + inset;
+          const cv = edge === 0 ? hv - inset : edge === 2 ? -hv + inset : tPos * Math.max(0.08, hv - 0.14);
+          const lobes = 2 + ((i + lot.tx) & 1);
+          for (let j = 0; j < lobes; j++) {
+            const ox = (hash01(lot.tx + i * 13, lot.ty + j * 17, 7620) - 0.5) * 0.044;
+            const oz = (hash01(lot.tx + j * 19, lot.ty + i * 23, 7621) - 0.5) * 0.036;
+            const hw = 0.015 + ((i + j) % 3) * 0.0045;
+            const hd = hw * (0.65 + (j % 2) * 0.25);
+            const lu = Math.max(-hu + hw + 0.02, Math.min(hu - hw - 0.02, cu + ox));
+            const lv = Math.max(-hv + hd + 0.02, Math.min(hv - hd - 0.02, cv + oz));
+            const col = AUTUMN_LEAF_PATCHES[(lot.tx + lot.ty + i * 2 + j) % AUTUMN_LEAF_PATCHES.length];
+            f.flat(f.b.s, lu - hw, lv - hd, lu + hw, lv + hd, 0.0135 + layer * 0.0012, col);
+            layer++;
+          }
+        }
+      });
+    }
+    if (ps !== 'classic' && ps !== 'town_square') return;
     // Harvest market: ~55% of classic/town_square parks get pitched stalls + pumpkins in clear quadrant 0
     if (hash01(lot.tx, lot.ty, 7611) > 0.55) return;
     const stallW = Math.min(0.20, hu * 0.44);
@@ -196,7 +225,7 @@ export function emitSeasonalParkFeature(lot: Lot): void {
   const rx = Math.min(hu - 0.20, 0.19 * ck);
   const rz = Math.min(hv - 0.20, 0.19 * ck);
   // Gleaming ice sheet on f.b.g (e = 3.18 steady moonlight/floodlight ice sheen, never window flicker)
-  f.rbox(f.b.g, -rx, -rz, rx, rz, 0.017, 0.010, ICE_SHEET, { top: shade(ICE_SHEET, 1.08), e: lit ? 3.18 : 0 });
+  f.rbox(f.b.g, -rx, -rz, rx, rz, 0.017, 0.010, ICE_SHEET, { top: rgb('#9fd1e8'), e: lit ? 3.18 : 0 });
   // 4-sided low wooden board perimeter (non-overlapping corners)
   const bt = 0.016;
   const bh = 0.032;
@@ -238,7 +267,7 @@ export function emitSeasonalParkFeature(lot: Lot): void {
       const su = (hash01(lot.tx + i * 5, lot.ty, 7623) - 0.5) * rx * 1.25;
       const sv = (hash01(lot.tx, lot.ty + i * 7, 7624) - 0.5) * rz * 1.25;
       const coat = SKATER_COATS[(lot.tx + lot.ty + i) % SKATER_COATS.length];
-      f.box(f.b.s, su, 0.029, sv, 0.020, 0.042, 0.016, coat, { noBottom: true });
+      f.box(f.b.s, su, 0.029, sv, 0.026, 0.050, 0.020, coat, { noBottom: true });
       f.box(f.b.s, su, 0.072, sv, 0.015, 0.015, 0.015, rgb('#f0c8a0'));
     }
   });

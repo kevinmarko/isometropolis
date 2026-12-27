@@ -37,6 +37,7 @@ import { rgb, shade, type RGB, type V3 } from '../geoKit.ts';
 import { WATER_Y, hash01, isWaterTile, tileBaseY } from '../coords3d.ts';
 import { getNightUniform, getTimeUniform, getWindUniform, patchSideShade } from '../materials3d.ts';
 import { hasWinterIceRink } from '../buildings/seasonProps.ts';
+import { pocketParkStyleIndex } from '../buildings/waterfrontParkStyles.ts';
 import { markUsedRange } from '../instanceUpload.ts';
 import { getBridgeDeckHeightWithInfo, getBridgeSpanInfo, type BridgeSpanInfo } from '../roads/splines.ts';
 import {
@@ -57,7 +58,6 @@ export function shouldFloodDamClose(stormNear: boolean, seaLevelCm: number): boo
 import { lotLocalToWorld, resolveRideLotFrame, type RideLotFrame } from '../buildings/ridePaths.ts';
 import { P, SIDE_N, localSides, resolveStyle, waterWorldSides, type Frame, type Lot } from '../buildings/kit.ts';
 import { lotDistrict } from '../buildings/districtStyle.ts';
-import { stratifiedIndex } from '../buildings/spatialVariety.ts';
 import { describeCatalogLook, pickVariant } from '../buildings/registry.ts';
 import { casinoVariantAt } from '../buildings/nightlife.ts';
 import { offshoreTurbineSites, type OffshoreSite } from '../buildings/cleanTech/plants.ts';
@@ -87,6 +87,7 @@ export const KINETIC_INFRA_CFG = {
   refineryFlareCap: 64,
   coalSheaveCap: 192,
   iceSkaterCap: 256,
+  beachSwimmerCap: 96,
   /** Minimum seconds between full-map rescans of the same world (see `LIVING_WORLD_RESCAN`). */
   rescanSec: 2.5,
   drawbridgeSlewRate: 0.42,
@@ -1178,6 +1179,24 @@ function buildIceSkaterGeo(): THREE.BufferGeometry {
   return finalizeGeo(b);
 }
 
+/** Low-poly Summer beach swimmer (bobbing shoulders, arms, tintable swim cap `t = 1`, white foam ring at `y = 0`). */
+function buildBeachSwimmerGeo(): THREE.BufferGeometry {
+  const b = makeBuilder();
+  const white = rgb('#ffffff');
+  const skin = rgb('#e8b896');
+  const foam = rgb('#e6f7fc');
+  // Brighter, wider white splash ring at waterline so swimmers read cleanly from isometric height
+  pushCylinderY(b, 0, 0.006, 0, 0.060, 0.064, 0.003, foam, 8);
+  // Shoulders & breaststroke arms
+  pushBox(b, 0, 0.008, 0, 0.044, 0.013, 0.024, skin);
+  pushBox(b, -0.029, 0.007, 0.012, 0.015, 0.009, 0.030, skin);
+  pushBox(b, 0.029, 0.007, 0.012, 0.015, 0.009, 0.030, skin);
+  // Head & tintable bright swim cap
+  pushBox(b, 0, 0.021, 0.005, 0.021, 0.016, 0.021, skin);
+  pushBox(b, 0, 0.033, 0.005, 0.022, 0.010, 0.022, white, { t: 1 });
+  return finalizeGeo(b);
+}
+
 /* ========================================================================================== */
 /* Materials & InstancedMesh Pools                                                            */
 /* ========================================================================================== */
@@ -1476,6 +1495,17 @@ interface CachedIceRink {
   rx: number;
   rz: number;
   seed: number;
+  /** Optional local Z offset keeping pond skaters clear of arched footbridges (e.g. Zen Koi Pond). */
+  vOffset?: number;
+  maxSkaters?: number;
+}
+
+interface CachedBeachSwimmer {
+  tx: number;
+  ty: number;
+  wx: number;
+  wz: number;
+  seed: number;
 }
 
 interface CachedFountain {
@@ -1770,6 +1800,7 @@ export class KineticInfra3D {
   private readonly refineryFlarePool: KinInstPool;
   private readonly coalSheavePool: KinInstPool;
   private readonly iceSkaterPool: KinInstPool;
+  private readonly beachSwimmerPool: KinInstPool;
   private readonly allPools: KinInstPool[];
 
   private turbines: CachedTurbine[] = [];
@@ -1787,6 +1818,7 @@ export class KineticInfra3D {
   private refineryFlares: CachedRefineryFlare[] = [];
   private coalHeadframes: CachedCoalHeadframe[] = [];
   private iceRinks: CachedIceRink[] = [];
+  private beachSwimmers: CachedBeachSwimmer[] = [];
   private readonly floodGateClosedByKey = new Map<number, number>();
   private readonly _berthedX = new Float32Array(32);
   private readonly _berthedY = new Float32Array(32);
@@ -2015,6 +2047,14 @@ export class KineticInfra3D {
       KINETIC_INFRA_CFG.iceSkaterCap,
       { tinted: true }
     );
+    this.beachSwimmerPool = createKinInstPool(
+      this.group,
+      'kin-beach-swimmers',
+      buildBeachSwimmerGeo(),
+      this.matteMat,
+      KINETIC_INFRA_CFG.beachSwimmerCap,
+      { tinted: true, shadows: false }
+    );
 
     this.allPools = [
       this.turbine3Pool,
@@ -2041,6 +2081,7 @@ export class KineticInfra3D {
       this.refineryFlarePool,
       this.coalSheavePool,
       this.iceSkaterPool,
+      this.beachSwimmerPool,
     ];
   }
 
@@ -2158,6 +2199,8 @@ export class KineticInfra3D {
     const refineryFlares: CachedRefineryFlare[] = [];
     const coalHeadframes: CachedCoalHeadframe[] = [];
     const iceRinks: CachedIceRink[] = [];
+    const beachSwimmers: CachedBeachSwimmer[] = [];
+    const sandSwimmersReserve: CachedBeachSwimmer[] = [];
 
     const activeTurbineKeys = new Set<number>();
     const activeOffshoreKeys = new Set<number>();
@@ -2217,7 +2260,46 @@ export class KineticInfra3D {
       for (let tx = 0; tx < wMap; tx++) {
         const t = row[tx];
         const st = t.structure;
-        if (st === 'none') continue;
+        if (st === 'none') {
+          if (
+            t.elevation === 0 &&
+            t.terrain !== 'lava' &&
+            hash01(tx, ty, 7811) < 0.42
+          ) {
+            const n0 = tiles[ty - 1]?.[tx];
+            const n1 = tiles[ty + 1]?.[tx];
+            const n2 = tiles[ty]?.[tx - 1];
+            const n3 = tiles[ty]?.[tx + 1];
+            const nearResort =
+              (n0 && (n0.parkStyle === 'beach_boardwalk' || n0.structure === 'beach_resort')) ||
+              (n1 && (n1.parkStyle === 'beach_boardwalk' || n1.structure === 'beach_resort')) ||
+              (n2 && (n2.parkStyle === 'beach_boardwalk' || n2.structure === 'beach_resort')) ||
+              (n3 && (n3.parkStyle === 'beach_boardwalk' || n3.structure === 'beach_resort'));
+            const nearSand =
+              (n0 && n0.terrain === 'sand' && n0.elevation > 0 && n0.ownerCivId !== null) ||
+              (n1 && n1.terrain === 'sand' && n1.elevation > 0 && n1.ownerCivId !== null) ||
+              (n2 && n2.terrain === 'sand' && n2.elevation > 0 && n2.ownerCivId !== null) ||
+              (n3 && n3.terrain === 'sand' && n3.elevation > 0 && n3.ownerCivId !== null);
+            if (nearResort && beachSwimmers.length < KINETIC_INFRA_CFG.beachSwimmerCap) {
+              beachSwimmers.push({
+                tx,
+                ty,
+                wx: tx + 0.5 + (hash01(tx, ty, 7812) - 0.5) * 0.25,
+                wz: ty + 0.5 + (hash01(tx, ty, 7813) - 0.5) * 0.25,
+                seed: hash01(tx, ty, 7814) * 6.283,
+              });
+            } else if (nearSand && beachSwimmers.length + sandSwimmersReserve.length < KINETIC_INFRA_CFG.beachSwimmerCap) {
+              sandSwimmersReserve.push({
+                tx,
+                ty,
+                wx: tx + 0.5 + (hash01(tx, ty, 7812) - 0.5) * 0.25,
+                wz: ty + 0.5 + (hash01(tx, ty, 7813) - 0.5) * 0.25,
+                seed: hash01(tx, ty, 7814) * 6.283,
+              });
+            }
+          }
+          continue;
+        }
 
         // 3. Drawbridges (both standalone `drawbridge` and `bridge` with `bridgeKind === 'drawbridge'`)
         if (st === 'drawbridge' || (st === 'bridge' && t.bridgeKind === 'drawbridge')) {
@@ -2482,6 +2564,9 @@ export class KineticInfra3D {
 
         if (st === 'park') {
           const hasIceRink = hasWinterIceRink({ season: 'Winter', tx, ty, hu: fr.hu, hv: fr.hv, t });
+          const classicVariant = !t.parkStyle || t.parkStyle === 'classic'
+            ? pocketParkStyleIndex(tx, ty, t.variant)
+            : -1;
           if (hasIceRink) {
             const ck = Math.min(1.55, Math.max(1, Math.min(fr.hu, fr.hv) / 0.5));
             iceRinks.push({
@@ -2492,17 +2577,28 @@ export class KineticInfra3D {
               rz: Math.min(fr.hv - 0.2, 0.19 * ck),
               seed: hash01(tx, ty, 769) * 6.283,
             });
+          } else if (classicVariant === 2) {
+            // Frozen Zen Koi Pond skaters stay inside one bridge-clear half-basin (|v| in [0.055*ck, 0.105*ck])
+            const ck = Math.min(1.55, Math.max(1, Math.min(fr.hu, fr.hv) / 0.5));
+            const side = ((tx + ty) & 1) === 0 ? 1 : -1;
+            iceRinks.push({
+              tx,
+              ty,
+              frame: fr,
+              rx: Math.min(fr.hu - 0.2, 0.115 * ck),
+              rz: Math.min(fr.hv - 0.2, 0.024 * ck),
+              vOffset: side * 0.080 * ck,
+              maxSkaters: 2,
+              seed: hash01(tx, ty, 769) * 6.283,
+            });
           }
           if (t.parkStyle === 'town_square') {
             const k = Math.min(fr.hu, fr.hv) / 0.5;
             const hasStatue = k >= 2;
             addFountain(fr, tx, ty, 0, 0, 0.15 * k, 0.015, 801, 1, hasStatue, hasStatue ? 0.34 : 0.14, hasIceRink);
-          } else if (!t.parkStyle || t.parkStyle === 'classic') {
-            const variant = ((t.variant | 0) + stratifiedIndex(tx, ty, 4, 601)) % 4;
-            if (variant === 0) {
-              const ck = Math.min(1.55, Math.max(1, Math.min(fr.hu, fr.hv) / 0.5));
-              addFountain(fr, tx, ty, 0, 0, 0.145 * ck, 0.016, 802, 1, false, 0.14, hasIceRink);
-            }
+          } else if (classicVariant === 0) {
+            const ck = Math.min(1.55, Math.max(1, Math.min(fr.hu, fr.hv) / 0.5));
+            addFountain(fr, tx, ty, 0, 0, 0.145 * ck, 0.016, 802, 1, false, 0.14, hasIceRink);
           }
         } else if (st === 'town_hall') {
           if (era <= 1) continue;
@@ -2629,7 +2725,11 @@ export class KineticInfra3D {
     this.pumpjacks = pumpjacks;
     this.refineryFlares = refineryFlares;
     this.coalHeadframes = coalHeadframes;
+    for (let i = 0; i < sandSwimmersReserve.length && beachSwimmers.length < KINETIC_INFRA_CFG.beachSwimmerCap; i++) {
+      beachSwimmers.push(sandSwimmersReserve[i]);
+    }
     this.iceRinks = iceRinks;
+    this.beachSwimmers = beachSwimmers;
   }
 
   /* ---------------------------------------------------------------------------------------- */
@@ -3713,19 +3813,20 @@ export class KineticInfra3D {
           const t = tiles[rk.ty]?.[rk.tx];
           if (!t || t.structure !== 'park') continue;
           const lit = !isTileBoarded(t);
-          for (let si = 0; si < 3; si++) {
-            const isCenter = si === 1;
+          const skaterCount = rk.maxSkaters ?? 3;
+          for (let si = 0; si < skaterCount; si++) {
+            const isCenter = rk.maxSkaters == null && si === 1;
             const omega = isCenter ? 0.98 : 0.85;
-            const ph = safeTime * omega + rk.seed + (si === 2 ? Math.PI : 0);
+            const ph = safeTime * omega + rk.seed + (si === skaterCount - 1 && si > 0 ? Math.PI : 0);
             const m = isCenter ? 2 : 1;
             const laneRx = rk.rx * (isCenter ? 0.34 : 0.72);
             const laneRz = rk.rz * (isCenter ? 0.34 : 0.72);
             const lu = Math.sin(ph) * laneRx;
-            const lv = Math.sin(ph * m + Math.PI * 0.5) * laneRz;
+            const lv = (rk.vOffset ?? 0) + Math.sin(ph * m + Math.PI * 0.5) * laneRz;
             const dlu = Math.cos(ph) * laneRx;
             const dlv = m * Math.cos(ph * m + Math.PI * 0.5) * laneRz;
             const d2lu = -lu;
-            const d2lv = -m * m * lv;
+            const d2lv = -m * m * (lv - (rk.vOffset ?? 0));
             const flen = Math.hypot(dlu, dlv) || 1;
             const fu = dlu / flen;
             const fv = dlv / flen;
@@ -3746,6 +3847,38 @@ export class KineticInfra3D {
             );
             this.emitInstance(this.iceSkaterPool, this._mat, lit, skaterCoats[(rk.tx + rk.ty + si) % skaterCoats.length]);
           }
+        }
+      }
+
+      // 5E. Animated Summer Beach Swimmers (Summer daytime, calm weather, shallow water near beaches)
+      const inStormSw =
+        state.activeDisaster?.stage === 'impact' &&
+        (state.activeDisaster.kind === 'hurricane' || state.activeDisaster.kind === 'blizzard');
+      if (!farLod && skaterSeason === 'Summer' && nightFactor < 0.35 && !inStormSw && this.beachSwimmers.length > 0) {
+        const capColors = ['#ef4444', '#facc15', '#14b8a6', '#f97316', '#3b82f6'] as const;
+        for (let i = 0; i < this.beachSwimmers.length; i++) {
+          const sw = this.beachSwimmers[i];
+          const dx = sw.wx - targetX;
+          const dz = sw.wz - targetZ;
+          if (dx * dx + dz * dz > smallCull2) continue;
+          const ph = safeTime * 0.65 + sw.seed;
+          const px = sw.wx + Math.sin(ph) * 0.16;
+          const pz = sw.wz + Math.cos(ph * 0.8) * 0.12;
+          const py = WATER_Y + 0.008 + Math.sin(safeTime * 2.2 + sw.seed) * 0.004;
+          const vx = Math.cos(ph) * 0.16;
+          const vz = -Math.sin(ph * 0.8) * 0.12 * 0.8;
+          const vlen = Math.hypot(vx, vz) || 1;
+          const fx = vx / vlen;
+          const fz = vz / vlen;
+          const rx = fz;
+          const rz = -fx;
+          this.composeBasis(
+            rx, 0, rz,
+            0, 1, 0,
+            fx, 0, fz,
+            px, py, pz
+          );
+          this.emitInstance(this.beachSwimmerPool, this._mat, true, capColors[(sw.tx + sw.ty + i) % capColors.length]);
         }
       }
     }
@@ -3845,6 +3978,7 @@ export class KineticInfra3D {
     this.refineryFlares.length = 0;
     this.coalHeadframes.length = 0;
     this.iceRinks.length = 0;
+    this.beachSwimmers.length = 0;
     this.turbineAngle.clear();
     this.offshoreAngle.clear();
     this.windmillAngle.clear();

@@ -739,6 +739,8 @@ export function normalizeSpectacleHostedTick(raw: unknown): Partial<Record<Spect
 export function pendingSpectacleRefunds(ctx: Pick<WorldContext, 'events'>): SpectacleRefund[] {
   const out: SpectacleRefund[] = [];
   for (const ev of ctx.events ?? []) {
+    // Active parades persist across save/load (`savedParades`), so they resume rather than being refunded.
+    if (ev.kind === 'parade') continue;
     const id = spectacleIdOf(ev);
     if (ev.trigger !== 'player' || ev.phase === 'done' || id === null) continue;
     const gold = Math.max(0, Math.floor((ev.paidGold ?? SPECTACLE_COST[id]) - (ev.tourismAddedGold ?? 0)));

@@ -417,12 +417,12 @@ export function buildGoodsShed(lot: Lot): void {
       const tc = -sL + (i + 0.5) * bw;
       const on = lit > 0 && h01(seed + i, side + 2) < 0.5;
       // the side faces run along l; their tangent points along -l for the +s side and +l for the -s side
-      A.arch(on ? f.b.g : s, 0, sc, 0, side, side > 0 ? -tc : tc, Math.min(0.024, bw * 0.25), Y0 + 0.05, Y0 + 0.13, on ? rgb('#4b5660') : P.winDay, on ? 2.68 : 0, 0.004, 4);
+      A.arch(on ? f.b.g : s, 0, sc, 0, side, side > 0 ? -tc : tc, Math.min(0.024, bw * 0.25), Y0 + 0.05, Y0 + 0.13, on ? rgb('#4b5660') : P.winDay, on ? 0.195 : 0, 0.004, 4);
     }
   }
   // slate roof along the shed, with a raised ridge vent
   const [ru0, rv0] = A.uv(-sL, s0), [ru1, rv1] = A.uv(sL, s1);
-  const roofCol = wc(P.slate);
+  const roofCol = wc(rgb('#607082'));
   const ridgeY = pitchedRoof(f, Math.min(ru0, ru1), Math.min(rv0, rv1), Math.max(ru0, ru1), Math.max(rv0, rv1), Y0 + wallH, 0.08, roofCol, {
     kind: 'gable',
     ridgeU: A.longU,
@@ -473,6 +473,21 @@ export function buildGoodsShed(lot: Lot): void {
       strut(f, m, [cu, Y0 + 0.155, cv], [ju, Y0 + 0.16, jv], 0.0025, P.steel);
     });
   }
+  // Merged 2x2+ yard apron staging pallets & verge trees (never colliding with rail sockets)
+  if ((lot.hu >= 0.9 || lot.hv >= 0.9) && !(lot.abandoned || lot.damaged || lot.scorched)) {
+    detail(f, () => {
+      const stageS = platSide > 0 ? Math.min(hS - 0.12, s1 + 0.24) : Math.max(-hS + 0.12, s0 - 0.24);
+      if (Math.abs(stageS) > Math.max(Math.abs(s0), Math.abs(s1)) + 0.08 && !sideSockets.some((k) => Math.abs(k.l) < 0.25)) {
+        for (let i = 0; i < 3; i++) {
+          A.bx(s, -0.22 + i * 0.16, Y0, stageS, 0.09, 0.036, 0.06, wc(pick([P.woodLight, P.wood, rgb('#9c7a54')], h01(seed + 7, i))));
+        }
+      }
+      const [tu, tv] = A.uv(-hL + 0.08, -hS + 0.08);
+      if (!sideSockets.some((k) => Math.abs(k.l - (-hL + 0.08)) < 0.2)) {
+        f.tree(tu, tv, 0.36, h01(seed, 31), false, Y0);
+      }
+    });
+  }
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -501,7 +516,7 @@ export function buildCrossDock(lot: Lot): void {
   const { r } = lot;
   const A = axes(lot);
   const { hL, hS } = A;
-  pad(f, -lot.hu + 0.02, -lot.hv + 0.02, lot.hu - 0.02, lot.hv - 0.02, wc(rgb('#646a72')), 0, Y0);
+  pad(f, -lot.hu + 0.02, -lot.hv + 0.02, lot.hu - 0.02, lot.hv - 0.02, wc(rgb('#737982')), 0, Y0);
   // a painted lane line and one bush: the dock sits close to its triangle budget
   yardPaint(f, -lot.hu * 0.5, lot.hv - 0.116, lot.hu * 0.5, lot.hv - 0.104, Y0, wc(rgb('#e8bf35')));
   detail(f, () => yardShrub(f, -lot.hu + 0.07, lot.hv - 0.066, Y0, 0.034, wc(rgb('#4a8a3c'))));
@@ -570,7 +585,7 @@ export function buildCrossDock(lot: Lot): void {
   A.rb(s, -sL - 0.003, -sw - 0.003, sL + 0.003, sw + 0.003, Y0 + H - 0.018, 0.016, fascia);
   // lean rooftop skylight monitor + HVAC box (constant count inside detail() to respect 300/250 budget & 1.1x cap)
   detail(f, () => {
-    A.rb(f.b.g, -sL * 0.55, -sw * 0.3, sL * 0.55, sw * 0.3, Y0 + H, 0.012, rgb('#6f8896'), lit > 0 ? { e: 2.52 } : {});
+    A.rb(f.b.g, -sL * 0.55, -sw * 0.3, sL * 0.55, sw * 0.3, Y0 + H, 0.012, rgb('#6f8896'), lit > 0 ? { e: 2.28 } : {});
     A.bx(m, sL * 0.72, Y0 + H, 0, 0.06, 0.024, 0.05, P.steelDark);
   });
 
@@ -580,7 +595,7 @@ export function buildCrossDock(lot: Lot): void {
   for (const side of [-1, 1]) {
     for (let i = 0; i < nDoors; i++) {
       const tc = -sL + (i + 0.5) * dw;
-      A.fc(s, 0, side * sw, 0, side, (side > 0 ? -tc : tc) - dw * 0.3, (side > 0 ? -tc : tc) + dw * 0.3, Y0 + 0.012, Y0 + 0.075, DARK, 0, 0.004);
+      A.fc(s, 0, side * sw, 0, side, (side > 0 ? -tc : tc) - dw * 0.3, (side > 0 ? -tc : tc) + dw * 0.3, Y0 + 0.012, Y0 + 0.075, rgb('#3c434d'), 0, 0.004);
     }
   }
   const truckSign = -railSign;
@@ -607,6 +622,23 @@ export function buildCrossDock(lot: Lot): void {
   for (const ml of [-sL * 0.6, sL * 0.6]) {
     const [mu, mv] = A.uv(ml, mastS);
     lightColumn(f, mu, mv, 0.24, lit);
+  }
+  // Merged yard lane striping (2x1/1x2/2x2+) & perimeter staging crates (2x2+) on the truck apron
+  if ((lot.hu >= 0.9 || lot.hv >= 0.9) && !boarded) {
+    detail(f, () => {
+      const stripS = truckSign * Math.min(hS - 0.08, sw + 0.28);
+      if (Math.abs(stripS) > sw + 0.22) {
+        for (let i = -1; i <= 1; i++) {
+          const [u0, v0] = A.uv(i * 0.28 - 0.055, stripS - 0.006);
+          const [u1, v1] = A.uv(i * 0.28 + 0.055, stripS + 0.006);
+          f.flat(s, Math.min(u0, u1), Math.min(v0, v1), Math.max(u0, u1), Math.max(v0, v1), Y0 + 0.002, P.white);
+        }
+      }
+      if (lot.hu >= 0.9 && lot.hv >= 0.9) {
+        const [cu, cv] = A.uv(sL - 0.08, truckSign * (hS - 0.09));
+        f.box(s, cu, Y0, cv, 0.07, 0.036, 0.05, wc(rgb('#c27d4e')));
+      }
+    });
   }
 }
 
@@ -636,8 +668,8 @@ export function buildDecoGarage(lot: Lot): void {
   // forecourt capped beside the garage; paving only round them, grass verges beyond on merged lots
   const fcU0 = u1 + 0.05, fcU1 = Math.min(hu - 0.06, u1 + 0.42);
   hardstand(f, hu, hv, u0 - 0.05, v0 - 0.1, fcU1 + 0.05, hv, wc(P.paving), wc(P.lawn));
-  f.rbox(s, u0, v0, u1 - R, v1, Y0, H, stucco, { top: wc(rgb('#5d646e')) });
-  f.rbox(s, u1 - R, v0, u1, v1 - R, Y0, H, stucco, { top: wc(rgb('#5d646e')) });
+  f.rbox(s, u0, v0, u1 - R, v1, Y0, H, stucco, { top: wc(rgb('#838890')) });
+  f.rbox(s, u1 - R, v0, u1, v1 - R, Y0, H, stucco, { top: wc(rgb('#838890')) });
   const bayW = (u1 - u0 - 0.24) / 4;
   for (let i = 0; i <= 4; i++) yardPaint(f, u0 + 0.18 + i * bayW - 0.004, v0 + 0.05, u0 + 0.18 + i * bayW + 0.004, v0 + 0.2, Y0 + H, wc(rgb('#e8e2cf')));
   detail(f, () => {
@@ -656,7 +688,7 @@ export function buildDecoGarage(lot: Lot): void {
     const on = lit > 0 && k > 0;
     f.face(s, (u0 + u1 - R) / 2, v1, 0, 1, -(u1 - R - u0) / 2 + 0.03, (u1 - R - u0) / 2 - 0.01, y0, y1, DARK, 0, 0.004);
     f.face(s, u1, (v0 + v1 - R) / 2, 1, 0, -(v1 - R - v0) / 2 + 0.01, (v1 - R - v0) / 2 - 0.03, y0, y1, DARK, 0, 0.004);
-    if (on) f.face(f.b.e, (u0 + u1 - R) / 2, v1, 0, 1, -(u1 - R - u0) / 2 + 0.05, (u1 - R - u0) / 2 - 0.03, y1 - 0.01, y1 - 0.004, rgb('#ffe1a8'), 2.75, 0.006);
+    if (on) f.face(f.b.e, (u0 + u1 - R) / 2, v1, 0, 1, -(u1 - R - u0) / 2 + 0.05, (u1 - R - u0) / 2 - 0.03, y1 - 0.01, y1 - 0.004, rgb('#ffe1a8'), 2.58, 0.006);
   }
   // speed-line bands at the top, wrapping the corner
   for (const by of [H - 0.012, H - 0.024]) {
@@ -696,13 +728,25 @@ export function buildDecoGarage(lot: Lot): void {
     // stair penthouse & roof deck edge coping
     f.rbox(s, u0 + 0.03, v0 + 0.03, u0 + 0.15, v0 + 0.14, Y0 + H, 0.045, shade(stucco, 0.94), { top: accent });
   });
+  // Merged 2x2+ rear service/wash bay annex & overflow surface parking
+  if (hu >= 0.85 && hv >= 0.85 && v0 - (-hv + 0.08) > 0.28) {
+    const rv0 = -hv + 0.08;
+    const rv1 = rv0 + 0.2;
+    detail(f, () => {
+      f.box(s, u0 + 0.17, Y0, (rv0 + rv1) / 2, 0.34, 0.11, rv1 - rv0, stucco, { top: accent });
+      f.face(s, u0 + 0.17, rv1, 0, 1, -0.1, 0.1, Y0, Y0 + 0.08, DARK, 0, 0.004);
+      if (!(lot.abandoned || lot.damaged || lot.scorched) && u0 + 0.44 <= hu - 0.1) {
+        car(f, u0 + 0.44, (rv0 + rv1) / 2, false, pick(P.cars, h01(seed + 19, 0)), Y0);
+      }
+    });
+  }
   void seed;
 }
 
 /* ------------------------------------------------------------------------------------------ */
 /* Park-and-ride (parking, era 4–5)                                                            */
 /* ------------------------------------------------------------------------------------------ */
-const PV = rgb('#2b3d5a');
+const PV = rgb('#3f5c87');
 
 /**
  * Park-and-ride car park: an open asphalt lot with painted bays in up to two rows of cars, lighting columns, and a bus
@@ -717,18 +761,24 @@ export function buildParkAndRide(lot: Lot): void {
   const perRow = Math.min(9, Math.floor((2 * hu - 0.16) / bayW));
   const rowL = perRow * bayW;
   const ru0 = -rowL / 2;
-  const nRows = 2;
-  hardstand(f, hu, hv, ru0 - 0.06, -hv, ru0 + rowL + 0.06, hv, wc(P.asphalt), wc(P.lawn));
+  const nRows = hv >= 1.35 ? 3 : 2;
+  hardstand(f, hu, hv, ru0 - 0.06, -hv, ru0 + rowL + 0.06, hv, wc(rgb('#595e66')), wc(P.lawn));
   const solar = lot.era >= 5;
+  let totalCars = 0;
   for (let k = 0; k < nRows; k++) {
     const rv = -hv + 0.16 + k * 0.42;
+    if (rv + 0.16 > hv - 0.08) break;
     detail(f, () => {
       for (let i = 0; i <= perRow; i++) f.flat(s, ru0 + i * bayW - 0.002, rv - 0.06, ru0 + i * bayW + 0.002, rv + 0.06, Y0 + 0.0015, P.white);
+      if (k > 0 && hu >= 0.85 && hv >= 0.85) {
+        f.flat(s, ru0 - 0.02, rv - 0.23, ru0 + rowL + 0.02, rv - 0.19, Y0 + 0.002, wc(P.lawn));
+      }
     });
     if (!boarded) {
-      for (let i = 0; i < perRow; i++) {
+      for (let i = 0; i < perRow && totalCars < 14; i++) {
         if (h01(seed + i, k) < 0.3) continue;
         car(f, ru0 + (i + 0.5) * bayW, rv, false, pick(P.cars, h01(seed + k, i + 5)), Y0);
+        totalCars++;
       }
     }
     if (solar) {
@@ -757,7 +807,7 @@ export function buildParkAndRide(lot: Lot): void {
   // the bus shelter at the kerb, with a flag-stop pole
   const bu = Math.min(hu - 0.12, 0.3), bv = hv - 0.08;
   f.rbox(f.b.g, bu - 0.07, bv - 0.025, bu + 0.07, bv - 0.02, Y0, 0.07, rgb('#9fb6c4'));
-  f.rbox(s, bu - 0.075, bv - 0.03, bu + 0.075, bv + 0.02, Y0 + 0.07, 0.008, wc(rgb('#3a3d42')));
+  f.rbox(s, bu - 0.075, bv - 0.03, bu + 0.075, bv + 0.02, Y0 + 0.07, 0.008, wc(rgb('#59616c')));
   for (const pu of [bu - 0.07, bu + 0.07]) f.box(m, pu, Y0, bv - 0.022, 0.006, 0.07, 0.006, P.steelDark);
   detail(f, () => {
     f.box(s, bu, Y0, bv - 0.012, 0.08, 0.016, 0.012, P.wood);

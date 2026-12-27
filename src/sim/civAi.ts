@@ -4,12 +4,6 @@ import {
   expressExtraVehicles,
   taxGrowthMult,
   taxExtraBuildTurn, // [review-fix] E3
-  taxSectorExtraCopies, // [review-fix] E4
-  TAX_HOUSING_CFG, // [review-fix] E4
-  TAX_SECTOR_KINDS, // [review-fix] E4
-  taxHousingLookahead,
-  taxHousingTurn,
-  taxWantsStoneMine, // [review-fix] E3
 } from './budget.ts';
 import { MUNICIPAL_UNIT_CAP, takeHealthDrain } from './emergencyResponse.ts'; // [review-fix]
 import { findWaterTaxiNetwork } from './canalsAndFlood.ts';
@@ -25,15 +19,12 @@ import { tradeRouteGoldFor } from './diplomacy.ts';
 import { getMayorMandateModifiers } from './mayor.ts';
 import { hpVisualCrossed } from './war/damageBucket.ts';
 // [/feat-budget-emergency]
-import { COLLECTION_RATE, RECYCLING_GENERATION_CUT, aiWasteBuildWanted, heavyWasteSiteCount, retireFullLandfills, settleWaste, wasteGenerationOf, wasteSiteCount } from './utilities/waste.ts';
+import { COLLECTION_RATE, RECYCLING_GENERATION_CUT, heavyWasteSiteCount, retireFullLandfills, settleWaste, wasteGenerationOf, wasteSiteCount } from './utilities/waste.ts';
 import {
-  SERVICE_MAX_LEVEL,
-  getAllStationLoads,
   getHealthCoverage,
   getServiceStrength,
   findServiceGap,
   isResidentialServiceTarget,
-  serviceLevel,
   serviceUpgradeCost,
   type ServiceGap,
   type ServiceKind,
@@ -47,7 +38,6 @@ import {
   canMergeMultiTileBuilding,
   coalSaleForPolicy,
   oilSaleForPolicy,
-  createDefaultBudget,
   getDepartmentBudgetMult,
   isViaductStation,
   getAiDefaultMultiTileDims,
@@ -63,13 +53,11 @@ import {
   lotCapacityMult,
   lotRadiusMult,
   eraWeight,
-  THEME_PARK_STRUCTURES,
   ZONE_REDEVELOPABLE_STRUCTURES,
 } from './constants.ts';
 import {
   CitySystemsReport,
   cleanupRedundantRoadBlobs,
-  ROAD_LINK_MAX_REACH,
   connectSiteToRoadNetwork,
   createDefaultOrdinances,
   evaluateCitySystemsSteps,
@@ -79,18 +67,7 @@ import { stepAiRivalryForCiv } from './aiRivalry.ts';
 import { stepAiPackBuild } from './aiPackBuilds.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
 // [feat-living-waterfronts] computer civs build small nature reserves and seaside leisure fronts (see stepAiLeisureBuild)
-import {
-  RESERVE_LINK_GAP,
-  SETPIECE_LABELS,
-  findNaturalSetpieces,
-  findReserveComplexAt,
-  reefClimateOf,
-  reservePlacementVeto,
-  type NaturalSetpiece,
-} from './natureReserve.ts';
-import { WATERFRONT_LINK_GAP, waterfrontPlacementVeto } from './waterfront.ts';
 // [/feat-living-waterfronts]
-import { isAltPowerPlant, pickAiPowerSource } from './utilities/power.ts';
 import { computeActiveDealsEffects } from './deals.ts';
 import { triggerCityCelebration } from './events.ts';
 import { getCharterBuffModifiers, getFactionYieldModifiers } from './factions.ts';
@@ -101,7 +78,6 @@ import { identityTierCap } from './districtIdentity.ts';
 // [/feat-district-identity]
 import { NIGHTLIFE_GROWTH_EVERY, planNightlifeQuarterGrowth } from './nightlifeGrowth.ts';
 import {
-  NIGHTLIFE_VENUES,
   isStructureNativeToZone,
 } from './nightlife.ts';
 import {
@@ -110,12 +86,10 @@ import {
   isNavigableWater,
   isRoadPassable,
 } from './maritime.ts';
-import { pickDefensivePosition } from './war/aiTerrainTactics.ts';
 import {
   computeStreetFestivalBonuses,
   evaluateDeityPerkTier,
   getDeityModifiers,
-  STREET_FESTIVAL_DURATION_TICKS,
 } from './pantheon.ts';
 import { getSeasonalModifiers } from './seasons.ts';
 import {
@@ -126,12 +100,10 @@ import {
 import { 
   employedShare, ensureCityMarket,
   stepCityMarket,
-  usesCityMarket,
-  wantedMarkets,
 } from './cityMarket.ts';
 import { MAX_TRANSIT_FLEET } from './transitEconomics.ts';
 import { canRedevelopTile } from './neighborhoods.ts';
-import { WATER_CFG, sewageHealthPenalty, sewagePlagueMult } from './utilities/water.ts';
+import { sewageHealthPenalty, sewagePlagueMult } from './utilities/water.ts';
 import { AI_HIGHWAY_CFG, aiBuildElevatedHighway, aiBuildInterchange, importGoldNeeded, payWithImports } from './highwayBuild.ts';
 import { isThroughRoad, isWideRoad, wideRoadRoom } from './roadWidening.ts';
 import {
@@ -182,7 +154,6 @@ import {
   ToolId,
   UnitRole,
   UtilityShortage,
-  WorldClimate,
   WorldContext,
   ZoneDensity,
   type Coord,
@@ -203,14 +174,11 @@ import {
 import { isProblemTile, worstProblemSpot, type ProblemKind } from './problemSpots.ts';
 import { noteElementsTile } from './elements.ts';
 import { computeConstructionRate, initialConstructionProgress } from './construction.ts';
-import { stepAiClimateWorks, wantsCleanPower } from './aiClimateWorks.ts';
+import { stepAiClimateWorks } from './aiClimateWorks.ts';
 import { stepAiFreightRoads } from './aiFreightRoads.ts';
-import { hasClimatePledge } from './climatePledge.ts';
 import { isReservedDeposit } from './mineSites.ts';
 import {
-  CANNERY_STRUCTURE,
   FISHING_WHARF_BOAT_CAP,
-  FISHING_WHARF_STRUCTURE,
   FISH_MIGRATION_INTERVAL_TICKS,
   civFishesShoals,
   fishingHubBoatCapacity,
@@ -221,7 +189,6 @@ import {
 } from './fishing.ts';
 import { countNonWildlifeUnits, lodgeNeedingHunter, stepHerds } from './hunting.ts';
 import { makeRoomForSpecialist } from './foodSources.ts';
-import { isNoFossilAutoBuildActive } from './scenarios.ts';
 import {
   LATE_KINGDOMS_POP,
   isLateKingdoms,
@@ -789,7 +756,8 @@ export function highestSupportedTier(
   const identityCap = identityTierCap(district?.specialization);
   if (identityCap !== null && target > identityCap) target = identityCap as ZoneDensity;
   // [/feat-district-identity]
-  const maxAllowed = district?.policies.highRiseBan ? (Math.min(target, 2) as ZoneDensity) : target;
+  const capFromBan = district?.policies.highRiseBan ? (Math.min(target, 2) as ZoneDensity) : target;
+  const maxAllowed = district?.policies.historicHeightCap ? (Math.min(capFromBan, 1) as ZoneDensity) : capFromBan;
   for (let d = maxAllowed; d >= 1; d--) {
     if (canSupportDensityTier(ctx, civ, x, y, d as ZoneDensity, blockShare)) {
       return d as ZoneDensity;
@@ -3122,1571 +3090,59 @@ export function diagnoseTileUpgrade(ctx: WorldContext, t: Tile): TileUpgradeDiag
  * The AI wishlist: the first structure the civ still wants, in priority order, or null. Pure apart from the
  * site probes for coast / mine / landmark kinds.
  */
-/**
- * Service capacity for AI civs (and the player's auto-build): upgrade the civ's most overloaded service station
- * (below 60% strength, under the top level) with gold, at most one a tick and only while `reserve` gold stays in
- * hand. An upgrade spends no build turn, so a city at its housing cap keeps building housing.
- */
-export function aiUpgradeOverloadedService(ctx: WorldContext, civ: Civilization, reserve: number): boolean {
-  let worst: { t: Tile; ratio: number } | null = null;
-  for (const [idx, st] of getAllStationLoads(ctx)) {
-    if (st.civId !== civ.id || st.ratio >= 0.6) continue;
-    const t = ctx.tiles[Math.floor(idx / MAP_SIZE)]?.[idx % MAP_SIZE];
-    if (!t || t.ownerCivId !== civ.id || serviceLevel(t) >= SERVICE_MAX_LEVEL) continue;
-    if (!worst || st.ratio < worst.ratio) worst = { t, ratio: st.ratio };
-  }
-  if (!worst) return false;
-  const level = serviceLevel(worst.t);
-  const sz = getMultiTileSize(worst.t);
-  const cost = serviceUpgradeCost(worst.t.structure, level, sz.w, sz.h);
-  if (civ.gold < cost + reserve) return false;
-  civ.gold -= cost;
-  const nextLv = (level + 1) as Tile['level'];
-  for (let dy = 0; dy < sz.h; dy++) {
-    for (let dx = 0; dx < sz.w; dx++) {
-      const cell = ctx.tiles[worst.t.y + dy]?.[worst.t.x + dx];
-      if (cell && cell.structure === worst.t.structure && cell.ownerCivId === civ.id) {
-        cell.level = nextLv;
-        ctx.markTileDirty?.(worst.t.x + dx, worst.t.y + dy);
-      }
-    }
-  }
-  return true;
-}
-
-/**
- * Trash disposal for the AI (utilities/waste.ts `aiWasteBuildWanted`): a landfill when trash backs up in Age I,
- * an incinerator later, and a fresh landfill when the last one nears full.
- */
-function pickAiWasteBuild(
-  civ: Civilization,
-  pick: (t: StructureType, cond: boolean) => void,
-  queued: (st: StructureType) => number,
-  noFossil = false
-): void {
-  const want = aiWasteBuildWanted(civ, queued, noFossil);
-  if (want) pick(want, true);
-}
-
-/**
- * Utilities overhaul (docs/features/utilities-overhaul.md §2, workstream B): the AI's water & sewage wishes.
- * Builds a pump (or well) and water towers while water pressure is short, and a sewage plant (Age III) or an
- * outfall (Age II) while sewage goes untreated. One of each kind at a time; null when nothing is wanted.
- */
-export function pickAiWaterBuild(
-  civ: Civilization,
-  stat: CivStructureCounts,
-  pend: Partial<Record<StructureType, number>>,
-  skip: ReadonlySet<StructureType> | undefined,
-  siteFor: (k: StructureType) => Tile | null
-): StructureType | null {
-  const pop = civ.population;
-  if (civ.era < 2 || pop < WATER_CFG.sewageMinPop) return null;
-  const L = civ.utilityLedger;
-  const open = (k: StructureType): boolean => !(skip && skip.has(k)) && (pend[k] ?? 0) + (stat.unfinished[k] ?? 0) === 0;
-  const done = (lines: ReadonlyArray<{ structure: StructureType; count: number }> | undefined, k: StructureType): number =>
-    lines?.find((l) => l.structure === k)?.count ?? 0;
-
-  if (pop >= 60 && (L?.sewage.untreatedPct ?? 0) > 0) {
-    if (civ.era >= 3 && open('sewage_plant') && siteFor('sewage_plant')) return 'sewage_plant';
-    if (open('sewage_outfall') && siteFor('sewage_outfall')) return 'sewage_outfall';
-  }
-
-  const status = civ.utilityPeakReport?.waterStatus;
-  if (status === undefined || status === 'pressurized') return null;
-  const towers = done(L?.water.sources, 'water_tower');
-  const wantTower = open('water_tower') && towers < Math.min(6, Math.ceil(pop / 3000));
-  if (status === 'summer_drawdown' && wantTower) return 'water_tower';
-  const pumps = done(L?.water.sources, 'water_pump');
-  if (open('water_pump') && pumps < Math.ceil(pop / 2500) && siteFor('water_pump')) return 'water_pump';
-  if (open('water_well') && done(L?.water.sources, 'water_well') < 8) return 'water_well';
-  return wantTower ? 'water_tower' : null;
-}
-
-/** [review-fix] T: the schedule a civ with no tax rate at all is treated as (9 % on all three). */
-const NEUTRAL_TAX_SCHED = { residentialTaxPct: 9, commercialTaxPct: 9, industrialTaxPct: 9 } as const;
-
-/** [review-fix] E3: the homes the auto-builder places (chooseAiBuild housingKind). */
-const AI_HOME_KINDS: readonly StructureType[] = ['house', 'townhouse', 'villa', 'apartment'];
-
-/**
- * The homes a late-age city builds, in turn: mostly high-rises, with rowhouses, villas and cottages between them, so a
- * district does not fill with one kind of building and every home catalog keeps showing. Smaller homes hold fewer
- * people and city size is limited by land, so apartments keep 7 places in 10 and the mix only starts once a city is
- * big (`LATE_HOME_MIN_RESIDENTS`): a young city still needs its high-rises to grow and to found new towns
- * (docs/features/building-mix.md has the measured effect).
- */
-export const LATE_HOME_CYCLE: readonly StructureType[] = [
-  'apartment', 'apartment', 'townhouse', 'apartment', 'apartment', 'villa', 'apartment', 'house', 'apartment', 'apartment',
-];
-
-/** Residents a late-age city needs before it mixes smaller homes in among its apartments. */
-export const LATE_HOME_MIN_RESIDENTS = 4000;
-
-/**
- * The next home of a late-age city with `residents` people and `homes` homes (built or planned); `offset` sets civs out
- * of step.
- */
-export function lateHomeKind(homes: number, offset: number, residents: number): StructureType {
-  if (residents < LATE_HOME_MIN_RESIDENTS) return 'apartment';
-  return LATE_HOME_CYCLE[(Math.floor(homes) + offset) % LATE_HOME_CYCLE.length];
-}
-
-export function chooseAiBuild(
-  ctx: WorldContext,
-  civ: Civilization,
-  stat: CivStructureCounts,
-  sys: CitySystemsReport,
-  totalHousing: number,
-  o: AiPlanOpts
-): StructureType | null {
-  const pop = civ.population;
-  const era = civ.era;
-  const pend = o.pending ?? {};
-  const skip = o.skip;
-  // Service capacity: a kind whose station runs below 60% at the top level (an upgrade can no longer help; see
-  // aiUpgradeOverloadedService) asks for another station, capped a few over the usual target.
-  const overloadedKinds = new Set<string>();
-  for (const [idx, st] of getAllStationLoads(ctx)) {
-    if (st.civId !== civ.id || st.ratio >= 0.6) continue;
-    const t = ctx.tiles[Math.floor(idx / MAP_SIZE)]?.[idx % MAP_SIZE];
-    if (t && serviceLevel(t) >= SERVICE_MAX_LEVEL) overloadedKinds.add(st.kind);
-  }
-  const cpu = o.computer;
-  const have = (t: StructureType, v: number): number => v + (pend[t] ?? 0) + (stat.burning[t] ?? 0);
-  // "One of each" wishes also count copies still under construction, or a landmark is re-wished every tick until
-  // the first one finishes (and a rich civ placing 2-3 builds a tick can stack copies in one plan)
-  const own = (t: StructureType, v: number): number => have(t, v) + (stat.unfinished[t] ?? 0);
-  const siteFor = o.siteFor ?? ((k: StructureType) => findBuildSiteForCiv(ctx, civ, k));
-  const tgt = (k: AiScaleKey): number => (cpu ? aiScaledTarget(k, pop) : 1);
-  const res: { d: StructureType | null } = { d: null };
-  const pick = (t: StructureType, cond: boolean | (() => boolean)): void => {
-    if (res.d !== null || (skip && skip.has(t))) return;
-    if (typeof cond === 'function' ? cond() : cond) res.d = t;
-  };
-
-  const pendingHousingCap =
-    ((pend.house ?? 0) + (pend.townhouse ?? 0) + (pend.villa ?? 0) + (pend.apartment ?? 0)) * 7;
-  // [review-fix] E2: taxes set how early and how often homes are built (budget.ts taxHousingLookahead /
-  // taxHousingTurn): below 9 % the builder looks further ahead, above it some housing turns are skipped. Both are
-  // exactly neutral at 9 % on all three sliders (lookahead 0, every turn allowed), so the default pace is unchanged.
-  const taxSched = effectiveTaxSchedule(civ);
-  const taxLookahead = taxSched ? taxHousingLookahead(taxSched, pop) : 0;
-  const nearCap = cpu
-    ? pop + 4 + pop * AI_GROWTH_CFG.housingMarginPopFrac + taxLookahead >= civ.housingCap + pendingHousingCap
-    : pop + 4 + taxLookahead >= civ.housingCap;
-  const taxPlanEvery = cpu ? AI_GROWTH_CFG.planEveryTicks : AI_GROWTH_CFG.playerPlanEveryTicks;
-  const taxTurn = !taxSched || taxHousingTurn(taxSched, Math.floor(o.tick / taxPlanEvery) + civ.id);
-  const housingTurn = (!cpu || (o.tick + civ.id) % AI_GROWTH_CFG.housingSkipEvery !== 0) && taxTurn;
-  // [/review-fix]
-  const lateHome = lateHomeKind(
-    stat.houses + stat.townhouses + stat.villas + stat.apartments + (pend.house ?? 0) + (pend.townhouse ?? 0) + (pend.villa ?? 0) + (pend.apartment ?? 0),
-    civ.id,
-    pop
-  );
-  const housingKind: StructureType =
-    isLateKingdoms(civ) && (cpu || civ.stone >= 22) ? lateHome : era >= 2 ? 'townhouse' : 'house';
-  const charterFee = cpu ? aiTownCharterFee(have('town_hall', stat.halls), pop) : Infinity;
-  const tallTowns =
-    cpu &&
-    (charterFee === 0 ||
-      civ.gold >= charterFee + aiCharterReserve(have('town_hall', stat.halls), pop));
-
-  // A full town (see AiPlanOpts.crowded) founds a new one before anything else
-  pick('town_hall', !!o.crowded && tallTowns && era >= 2);
-  const eating = sys.foodConsumedPerTick ?? 0;
-  const hungry = cpu && eating > 0 && civ.food < eating * AI_GROWTH_CFG.foodRunwayTicks;
-  const farmCap = !cpu
-    ? 7
-    : hungry
-      ? Math.min(AI_GROWTH_CFG.maxHungryFarms, AI_GROWTH_CFG.farmCap + Math.floor(pop / AI_GROWTH_CFG.popPerHungryFarm))
-      : AI_GROWTH_CFG.farmCap;
-  pick('farm', have('farm', stat.farms) < Math.min(farmCap, 2 + Math.floor(pop / 24)));
-  // Severely hungry rival civs with established farms fast-track coastal Fishing Wharves and woodland Hunting Lodges
-  const foodCrisis = cpu && hungry && stat.farms >= 4 && civ.food < 20;
-  pick(
-    FISHING_WHARF_STRUCTURE,
-    () =>
-      foodCrisis &&
-      own(FISHING_WHARF_STRUCTURE, stat.fishingWharves) < Math.min(2, Math.max(1, stat.halls)) &&
-      !!siteFor(FISHING_WHARF_STRUCTURE)
-  );
-  pick(
-    'hunting_lodge',
-    () =>
-      foodCrisis &&
-      own('hunting_lodge', stat.huntingLodges) < Math.min(2, Math.max(1, stat.halls)) &&
-      !!siteFor('hunting_lodge')
-  );
-  // Power: none yet for a sizeable town, or (Age II+) too few buildings powered while the plant count is below one
-  // per ~14 housing/industry buildings (so it never adds plants the city does not need)
-  const powerShort =
-    (stat.powerPlants < 1 && totalHousing + stat.factories + stat.workshops >= 6) ||
-    (era >= 2 &&
-      (sys.poweredPct < 82 || (cpu && (civ.utilityPeakReport?.powerLoadPct ?? 0) >= 98)) &&
-      have('power_plant', stat.powerPlants) < Math.ceil((totalHousing + stat.factories + stat.emporiums + 4) / 14));
-  const noFossil = !cpu && isNoFossilAutoBuildActive(ctx, civ, ctx.chosenCivId);
-  const pledged = cpu && hasClimatePledge(civ);
-  // The player's auto-build sits at its housing cap on nearly every plan, so housing would always win; unpowered
-  // housing cannot level up (the level-ups are where most housing comes from), so it powers the city first.
-  // In no-fossil clean-tech scenarios, Auto-Build uses renewables and batteries instead of coal plants!
-  if (!cpu && noFossil && powerShort) {
-    const powerBuildingInFlight =
-      (pend.solar_farm ?? 0) +
-      (stat.unfinished.solar_farm ?? 0) +
-      (pend.wind_turbine ?? 0) +
-      (stat.unfinished.wind_turbine ?? 0) +
-      (pend.battery_park ?? 0) +
-      (stat.unfinished.battery_park ?? 0) >
-      0;
-    if (!powerBuildingInFlight) {
-      const hasGen = (civ.utilityLedger?.power?.sources ?? []).some(
-        (s) => s.count > 0 && s.structure !== 'battery_park'
-      );
-      pick('solar_farm', () => era >= 3 && !!siteFor('solar_farm'));
-      pick('wind_turbine', () => !!siteFor('wind_turbine'));
-      pick('battery_park', () => era >= 3 && hasGen && own('battery_park', stat.batteryParks) < 2 && !!siteFor('battery_park'));
-    }
-  } else {
-    pick('power_plant', !cpu && !noFossil && powerShort);
-  }
-  // [review-fix] E3: a low-tax player city fills its homes faster and spends its stone on them; below 9 % it adds a
-  // mine before the next home while stone is short (budget.ts taxWantsStoneMine).
-  // [review-fix] T: at every rate the player holds a second mine while stone is short (budget.ts playerStoneMineCap);
-  // with one mine wished a 9 % city's size hung on whether a duplicate wish placed a second one early.
-  pick(
-    'mine',
-    () =>
-      !cpu &&
-      taxWantsStoneMine(taxSched ?? NEUTRAL_TAX_SCHED, civ.stone, own('mine', stat.mines)) &&
-      !!siteFor('mine')
-  );
-  // [/review-fix]
-  pick(housingKind, nearCap && housingTurn);
-  // Urgent Era 2+ computer AI grid rescue: prevent 60-tick zero-plant blackouts and relieve >=82% peaking load with substations
-  // A city in a climate accord may just have swapped its last coal plant for wind (aiClimateWorks.ts): with other
-  // generation on the way it wants no coal back, and with none at all it tries wind first.
-  const comingClean =
-    pledged &&
-    [pend, stat.unfinished].some((q) => (Object.keys(q) as StructureType[]).some((k) => isAltPowerPlant(k) && q[k]! > 0));
-  const gridRescue = cpu && era >= 2 && pop >= 40 && own('power_plant', stat.powerPlants) < 1 && !comingClean;
-  pick('wind_turbine', pledged && gridRescue);
-  pick('power_plant', gridRescue);
-  pick(
-    'substation',
-    cpu &&
-      era >= 2 &&
-      stat.powerPlants >= 1 &&
-      (civ.utilityPeakReport?.powerLoadPct ?? 0) >= 82 &&
-      own('substation', stat.substations) < 4
-  );
-  pick('lumber_camp', have('lumber_camp', stat.mills) < tgt('lumberCamp'));
-  pick('workshop', have('workshop', stat.workshops) < tgt('workshop'));
-  pick('granary', have('granary', stat.granaries) < tgt('granary') && stat.farms >= 2);
-  pick('shrine', have('shrine', stat.shrines) < 1 + Math.floor(eraWeight(era) / 2) + (cpu ? Math.floor(pop / 600) : 0));
-  pick('academy', have('academy', stat.academies) < 1 + Math.floor(eraWeight(era) / 2) + (cpu ? Math.floor(pop / 700) : 0));
-  pick('dock', () => own('dock', stat.docks) < 1 && !!siteFor('dock'));
-  pick('mine', () => have('mine', stat.mines) < tgt('mine') && !!siteFor('mine'));
-  // AI rivals compete for strategic Coal Seams, Oil Fields, Refineries, Hunting Lodges, Fishing Wharves & Canneries
-  pick('coal_mine', () => cpu && civ.coal !== undefined && own('coal_mine', stat.coalMines) < 2 && !!siteFor('coal_mine'));
-  pick('oil_derrick', () => cpu && civ.oil !== undefined && era >= 2 && own('oil_derrick', stat.oilDerricks) < 2 && !!siteFor('oil_derrick'));
-  pick('refinery', () => cpu && civ.oil !== undefined && era >= 3 && stat.oilDerricks >= 1 && own('refinery', stat.refineries) < 1 && !!siteFor('refinery'));
-  pick('hunting_lodge', () => cpu && own('hunting_lodge', stat.huntingLodges) < Math.min(2, Math.max(1, stat.halls)) && !!siteFor('hunting_lodge'));
-  pick(
-    FISHING_WHARF_STRUCTURE,
-    () =>
-      cpu &&
-      own(FISHING_WHARF_STRUCTURE, stat.fishingWharves) < Math.min(2, Math.max(1, stat.halls)) &&
-      !!siteFor(FISHING_WHARF_STRUCTURE)
-  );
-  pick(
-    CANNERY_STRUCTURE,
-    () =>
-      cpu &&
-      era >= 2 &&
-      (stat.fishingWharves >= 1 || stat.docks >= 1) &&
-      own(CANNERY_STRUCTURE, stat.canneries) < Math.min(2, Math.max(1, stat.fishingWharves)) &&
-      !!siteFor(CANNERY_STRUCTURE)
-  );
-  // The five landmarks are computer-only: the player's auto-build keeps its old wishlist (its few tries per plan
-  // would otherwise be spent on landmarks it cannot site, and never reach barracks, a second town or the wonder)
-  pick(
-    'lighthouse',
-    () => cpu && own('lighthouse', stat.lighthouses) < 1 && stat.docks >= 1 && pop >= 12 && !!siteFor('lighthouse')
-  );
-  pick('market', have('market', stat.markets) < Math.max(tgt('market'), !usesCityMarket(ctx, civ) ? 0 : wantedMarkets(civ.cityMarket, stat.markets)));
-  pick('tavern', have('tavern', stat.taverns) < tgt('tavern') && pop >= 14);
-  pick('warehouse', have('warehouse', stat.warehouses) < tgt('warehouse') && era >= 2);
-  pick('bank', have('bank', stat.banks) < tgt('bank') && era >= 2 && pop >= 24);
-  const aiDemo = cpu
-    ? (sys.demographics ??
-        (civ.demographics &&
-        civ.demographics.youth + civ.demographics.workingAge + civ.demographics.seniors === pop
-          ? civ.demographics
-          : undefined))
-    : undefined;
-  const wfTiers = sys.workforceTiers ?? civ.workforce;
-  const staffingShort = Boolean(cpu && wfTiers && wfTiers.highEraStaffingMult < 0.85);
-  const unslottedRelics = civ.archaeology
-    ? civ.archaeology.artifacts.filter((a) => !a.slottedAt).length
-    : 0;
-  const baseSchoolTarget =
-    cpu && aiDemo && aiDemo.schoolDemandFactor < 0.95
-      ? Math.max(1, Math.floor(tgt('school') * aiDemo.schoolDemandFactor))
-      : tgt('school');
-  const schoolTarget = staffingShort ? baseSchoolTarget + 1 : baseSchoolTarget;
-  const highSchoolTarget = staffingShort ? tgt('highSchool') + 1 : tgt('highSchool');
-  const universityTarget = staffingShort ? tgt('university') + 1 : tgt('university');
-  const seniorCareBoost = Boolean(cpu && aiDemo && aiDemo.seniorCareDemandFactor >= 1.25);
-  const hospitalTarget =
-    tgt('hospital') + (seniorCareBoost && totalHousing > 0 && aiDemo!.hospitalAccessPct < 65 ? 1 : 0);
-  const parkTarget =
-    1 +
-    Math.floor((totalHousing + stat.factories) / 5) +
-    (seniorCareBoost && aiDemo!.parkAccessPct < 60 ? 1 : 0);
-  const transitTarget =
-    tgt('transitDepot') + (seniorCareBoost && aiDemo!.transitAccessPct < 55 ? 1 : 0);
-
-  pick(
-    'hospital',
-    (have('hospital', stat.hospitals) < hospitalTarget ||
-      (overloadedKinds.has('health') && have('hospital', stat.hospitals) < hospitalTarget + 3)) &&
-      (pop >= 10 || stat.plaguedTiles > 0)
-  );
-  // Only cemeteries that still take burials count, so a full one is replaced (and not twice while it is being built).
-  pick(
-    'cemetery',
-    pop >= 120 &&
-      own('cemetery', stat.openCemeteries) <
-        Math.max(1, Math.floor(pop / 800) + (civ.deathcareReport?.status !== 'healthy' ? 1 : 0))
-  );
-  pick(
-    'crematorium',
-    era >= 3 &&
-      pop >= 200 &&
-      civ.deathcareReport !== undefined &&
-      civ.deathcareReport.status !== 'healthy' &&
-      have('crematorium', stat.crematoria) < 1 + Math.floor(pop / 1200)
-  );
-  pick(
-    'homeless_shelter',
-    era >= 2 &&
-      (civ.homelessnessReport?.homelessnessRatePct ?? 0) >= 4 &&
-      have('homeless_shelter', stat.homelessShelters) < 1 + Math.floor((civ.homelessCount ?? 0) / 60)
-  );
-  pick(
-    'aqueduct',
-    (stat.aqueducts < 2 && totalHousing >= 3) ||
-      (sys.waterStageActive &&
-        sys.wateredPct < 82 &&
-        have('aqueduct', stat.aqueducts) < Math.ceil((totalHousing + stat.factories + stat.markets + 4) / 12))
-  );
-  const aiWater = pickAiWaterBuild(civ, stat, pend, skip, siteFor);
-  if (aiWater) pick(aiWater, true);
-  pick(
-    'park',
-    have('park', stat.parks) < parkTarget &&
-      (sys.avgPollution >= 12 || totalHousing >= 5 || (seniorCareBoost && aiDemo!.parkAccessPct < 60))
-  );
-  const queued = (k: StructureType): number => (pend[k] ?? 0) + (stat.unfinished[k] ?? 0);
-  const wantPower = powerShort || (pledged && wantsCleanPower(ctx, civ, queued));
-  pickAiPowerSource(pick, civ, era, sys.avgPollution, skip, pend, stat.unfinished, wantPower, noFossil, pledged);
-  // Expansion: computer civs found more towns as they grow (the cap is a function of pop). Site scans are costly.
-  pick('town_hall', tallTowns && era >= 2 && o.tick % AI_GROWTH_CFG.townHallTryEvery === 0);
-  pick(
-    'school',
-    (have('school', stat.schools) < schoolTarget ||
-      (overloadedKinds.has('education') && have('school', stat.schools) < schoolTarget + 3)) &&
-      pop >= 15
-  );
-  pick(
-    'high_school',
-    era >= 2 &&
-      pop >= 42 &&
-      stat.schools >= 1 &&
-      (have('high_school', stat.highSchools) < highSchoolTarget ||
-        (overloadedKinds.has('education') && have('high_school', stat.highSchools) < highSchoolTarget + 2))
-  );
-  pick(
-    'fire_station',
-    (have('fire_station', stat.fireStations) < tgt('fireStation') ||
-      (overloadedKinds.has('fire') && have('fire_station', stat.fireStations) < tgt('fireStation') + 3)) &&
-      pop >= 16
-  );
-  pick('transit_depot', have('transit_depot', stat.transitDepots) < transitTarget && era >= 2 && pop >= 24);
-  pick(
-    'police_station',
-    (have('police_station', stat.policeStations) < tgt('policeStation') ||
-      (overloadedKinds.has('police') && have('police_station', stat.policeStations) < tgt('policeStation') + 3)) &&
-      era >= 2 &&
-      pop >= 28
-  );
-  pick('post_office', have('post_office', stat.postOffices) < tgt('postOffice') && era >= 2 && pop >= 32);
-  pick(
-    'courthouse',
-    have('courthouse', stat.courthouses) < tgt('courthouse') && era >= 2 && pop >= 40 && stat.policeStations >= 1
-  );
-  pick(
-    'recycling_center',
-    have('recycling_center', stat.recyclingCenters) < tgt('recyclingCenter') && era >= 2 && pop >= 30
-  );
-  pickAiWasteBuild(civ, pick, (st) => (pend[st] ?? 0) + (stat.unfinished[st] ?? 0), noFossil);
-  pick('university', have('university', stat.universities) < universityTarget && era >= 2 && pop >= 36);
-  pick(
-    'library',
-    cpu &&
-      pop >= 20 &&
-      have('library', stat.libraries) < Math.min(4, 1 + Math.floor(pop / 450) + (staffingShort ? 1 : 0))
-  );
-  pick(
-    'campus_quad',
-    cpu &&
-      era >= 2 &&
-      pop >= 60 &&
-      stat.universities >= 1 &&
-      own('campus_quad', stat.campusQuads) < Math.min(2, stat.universities) &&
-      !!siteFor('campus_quad')
-  );
-  pick(
-    'campus_dorm',
-    cpu &&
-      era >= 2 &&
-      pop >= 60 &&
-      stat.universities >= 1 &&
-      own('campus_dorm', stat.campusDorms) < Math.min(2, stat.universities) &&
-      !!siteFor('campus_dorm')
-  );
-  pick(
-    'campus_field',
-    cpu &&
-      era >= 2 &&
-      pop >= 60 &&
-      stat.universities >= 1 &&
-      own('campus_field', stat.campusFields) < Math.min(2, stat.universities) &&
-      !!siteFor('campus_field')
-  );
-  pick(
-    'campus_chapel',
-    cpu &&
-      era >= 2 &&
-      pop >= 60 &&
-      stat.universities >= 1 &&
-      own('campus_chapel', stat.campusChapels) < Math.min(2, stat.universities) &&
-      !!siteFor('campus_chapel')
-  );
-  pick(
-    'metro_station',
-    have('metro_station', stat.metroStations) < (cpu ? Math.max(2, aiScaledTarget('metroStation', pop)) : 2) &&
-      era >= 3 &&
-      pop >= 48
-  );
-  pick('cathedral', cpu && own('cathedral', stat.cathedrals) < 1 && era >= 2 && pop >= 36);
-  pick(
-    'museum',
-    own('museum', stat.museums) < 1 &&
-      era >= 2 &&
-      pop >= 44 &&
-      (cpu || (unslottedRelics > 0 && own('cathedral', stat.cathedrals) < 1 && civ.gold >= 85 && civ.stone >= 65))
-  );
-  // Venue buildings: computer civs add one of each once the city is big enough to fill it
-  pick('arena', cpu && own('arena', stat.arenas) < 1 && era >= 3 && pop >= 90);
-  pick('art_museum', cpu && own('art_museum', stat.artMuseums) < 1 && era >= 3 && pop >= 80);
-  pick('natural_history_museum', cpu && own('natural_history_museum', stat.natureMuseums) < 1 && era >= 3 && pop >= 100);
-  pick(
-    'service_plaza',
-    () => cpu && own('service_plaza', stat.servicePlazas) < 1 && era >= 2 && !!siteFor('service_plaza')
-  );
-  pick('observation_tower', cpu && own('observation_tower', stat.skyNeedles) < 1 && era >= 3 && pop >= 56);
-  // Computer civs grow a nightlife strip of their own, one kind per turn so the neon district gets some variety
-  const aiNightlifeKinds = NIGHTLIFE_VENUES.filter((v) => STRUCTURE_DEFS[v].minEra <= era);
-  const aiNightlifeHave =
-    Math.round(stat.nightlifeVenues) +
-    NIGHTLIFE_VENUES.reduce((n, v) => n + (pend[v] ?? 0) + (stat.unfinished[v] ?? 0) + (stat.burning[v] ?? 0), 0);
-  if (cpu && era >= 2 && pop >= 60 && aiNightlifeKinds.length > 0 && aiNightlifeHave < Math.min(8, Math.floor(pop / 90))) {
-    pick(aiNightlifeKinds[(o.tick + civ.id) % aiNightlifeKinds.length], true);
-  }
-  pick('forge', have('forge', stat.forges) < tgt('forge') && pop >= 10);
-  pick('factory', have('factory', stat.factories) < tgt('factory') && era >= 2 && (cpu || civ.stone >= 28));
-  pick('emporium', have('emporium', stat.emporiums) < tgt('emporium') && era >= 2 && (cpu || civ.gold >= 38));
-  pick(
-    'barracks',
-    have('barracks', stat.barracks) < tgt('barracks') + (cpu && civ.doctrine === 'conquest' ? 1 : 0) && pop >= 11
-  );
-  pick('amphitheater', have('amphitheater', stat.theaters) < tgt('amphitheater') && pop >= 12);
-  pick('mage_tower', own('mage_tower', stat.sanctums) < 1 && era >= 2);
-  pick('airdock', own('airdock', stat.airports) < 1 && era >= 3);
-  pick(
-    'grand_hotel',
-    cpu &&
-      era >= 2 &&
-      pop >= 55 &&
-      own('grand_hotel', stat.grandHotels) < Math.min(3, 1 + Math.floor(pop / 120))
-  );
-  pick(
-    'tour_bus_depot',
-    cpu &&
-      era >= 2 &&
-      pop >= 64 &&
-      own('tour_bus_depot', stat.tourBusDepots) < 1 &&
-      stat.museums + stat.grandHotels + stat.regionalAirports + stat.cruiseTerminals + stat.themeParkCount >= 1
-  );
-  pick(
-    'regional_airport',
-    () => cpu && era >= 2 && pop >= 72 && own('regional_airport', stat.regionalAirports) < 1 && !!siteFor('regional_airport')
-  );
-  pick(
-    'cruise_terminal',
-    () => cpu && era >= 2 && pop >= 78 && own('cruise_terminal', stat.cruiseTerminals) < 1 && !!siteFor('cruise_terminal')
-  );
-  pick(
-    'international_airport',
-    () => cpu && era >= 3 && pop >= 135 && own('international_airport', stat.intlAirports) < 1 && !!siteFor('international_airport')
-  );
-  pick(
-    'watchtower',
-    have('watchtower', stat.towers) < (cpu ? tgt('watchtower') : 2) + (civ.doctrine === 'conquest' ? 1 : 0)
-  );
-  // Outdoor campsites, city zoo, coastal resort, and theme park attractions once core economy and defenses are covered
-  pick('campsite', cpu && own('campsite', stat.campsites) < 1 && pop >= 28);
-  pick('zoo', cpu && own('zoo', stat.zoos) < 1 && era >= 2 && pop >= 76);
-  pick('beach_resort', () => cpu && own('beach_resort', stat.beachResorts) < 1 && era >= 2 && pop >= 84 && !!siteFor('beach_resort'));
-  const aiThemeParkPool: StructureType[] =
-    era >= 3
-      ? ['theme_park_gate', 'roller_coaster', 'ferris_wheel', 'water_park', 'theme_plaza']
-      : ['theme_park_gate', 'ferris_wheel', 'roller_coaster', 'theme_plaza'];
-  let aiThemeParkHave = stat.themeParkCount;
-  for (const v of THEME_PARK_STRUCTURES) aiThemeParkHave += (pend[v] ?? 0) + (stat.unfinished[v] ?? 0);
-  if (cpu && era >= 2 && pop >= 92 && aiThemeParkHave < Math.min(4, Math.floor(pop / 90))) {
-    pick(aiThemeParkPool[(o.tick + civ.id + aiThemeParkHave) % aiThemeParkPool.length], true);
-  }
-  // The player's auto-build keeps its original late town-hall rule
-  pick('town_hall', !cpu && stat.halls < 2 && era >= 2 && civ.gold >= 30 && civ.stone >= 25);
-  pick('wonder', era >= 2 && !civ.wonderBuilt && own('wonder', 0) < 1 && civ.gold >= 60 && civ.stone >= 50);
-  // [review-fix] E4: a cut on shops or factories alone: the player's auto-builder adds more of that sector, last on its
-  // wishlist and only while stone is not short (budget.ts taxSectorExtraCopies; never at or above 9 %). Fewest copies first.
-  if (!cpu && taxSched && civ.stone >= TAX_HOUSING_CFG.stoneShortAt) {
-    const sectorCounts: Partial<Record<StructureType, number>> = {
-      market: stat.markets,
-      tavern: stat.taverns,
-      bank: stat.banks,
-      emporium: stat.emporiums,
-      workshop: stat.workshops,
-      forge: stat.forges,
-      factory: stat.factories,
-      lumber_camp: stat.mills,
-    };
-    const sectorReady: Partial<Record<StructureType, boolean>> = {
-      tavern: pop >= 14,
-      bank: era >= 2 && pop >= 24,
-      emporium: era >= 2 && civ.gold >= 38,
-      forge: pop >= 10,
-      factory: era >= 2 && civ.stone >= 28,
-    };
-    for (const sector of ['commercial', 'industrial'] as const) {
-      const copies = taxSectorExtraCopies(taxSched, sector);
-      if (copies <= 0 || res.d !== null) continue;
-      let best: StructureType | null = null;
-      let bestN = Infinity;
-      for (const k of TAX_SECTOR_KINDS[sector]) {
-        const n = own(k, sectorCounts[k] ?? 0);
-        if (sectorReady[k] === false || (skip && skip.has(k)) || n >= 1 + copies || n >= bestN) continue;
-        best = k;
-        bestN = n;
-      }
-      if (best) pick(best, true);
-    }
-  }
-  // [/review-fix]
-  // Fallback housing: while housing is thin, or (computer civs) when nothing else is wanted and the cap is near
-  pick(
-    isLateKingdoms(civ) ? lateHome : era >= 2 ? (stat.villas < 1 ? 'villa' : 'townhouse') : 'house',
-    totalHousing < 6 + eraWeight(era) * 3 || (cpu && nearCap)
-  );
-  return res.d;
-}
-
-/** Starting HP and attack of a newly recruited (or hired) unit. */
-export function aiUnitBaseStats(role: UnitRole, era: number): { hp: number; atk: number } {
-  const e = eraWeight(era) - 1;
-  switch (role) {
-    case 'soldier': return { hp: 115 + e * 20, atk: 16 + e * 5 };
-    case 'archer': return { hp: 85 + e * 16, atk: 14 + e * 5 };
-    case 'ranger': return { hp: 92 + e * 17, atk: 16 + e * 5 };
-    case 'sapper': return { hp: 100 + e * 18, atk: 18 + e * 6 };
-    case 'cavalry': return { hp: 135 + e * 24, atk: 20 + e * 6 };
-    case 'paladin': return { hp: 175 + e * 30, atk: 24 + e * 7 };
-    case 'siege': return { hp: 150 + e * 25, atk: 34 + e * 9 };
-    case 'mage': return { hp: 90 + e * 15, atk: 22 + e * 7 };
-    case 'warship': return { hp: 190 + e * 35, atk: 26 + e * 8 };
-    case 'airship': return { hp: 210 + e * 35, atk: 28 + e * 8 };
-    case 'scholar': return { hp: 75, atk: 5 };
-    default: return { hp: 75, atk: 6 };
-  }
-}
-
-/** Mercenary companies hired in rotation: two soldiers, then an archer, then cavalry. */
-/** Land roles that defend a civ's capital and so muster on good ground instead of in the street. */
-const DEFENDER_MUSTER_ROLES: ReadonlySet<UnitRole> = new Set<UnitRole>(['soldier', 'archer', 'ranger', 'cavalry', 'paladin', 'mage']);
-
-/**
- * Where a freshly raised AI defender walks to first: the best ground within a few tiles of the capital (high ground,
- * chokepoints, forest for ranged roles). Computer civs only. Falls back to the capital tile itself.
- */
-function defenderMusterPoint(ctx: WorldContext, civ: Civilization, role: UnitRole): { x: number; y: number } | null {
-  if (civ.id === ctx.chosenCivId || !civ.capital || !DEFENDER_MUSTER_ROLES.has(role)) return null;
-  const pos = pickDefensivePosition(ctx, civ.capital, role);
-  return { x: pos.x + 0.5, y: pos.y + 0.5 };
-}
-
-const MERCENARY_ROLES: readonly UnitRole[] = ['soldier', 'soldier', 'archer', 'cavalry'];
-/** Tick of a civ's last "hired mercenaries" chronicle line (transient; one line per `mercNewsEvery` ticks). */
-const mercNewsTick = new WeakMap<Civilization, number>();
-
-/**
- * Mercenaries, the computer civs' war-time Gold sink: a computer civ at war that is below its army cap hires up to
- * `mercPerTick` troops for `mercGoldPerEra` × era Gold each (no food), keeping `mercReserveGold`. Rich civs recover
- * from lost battles faster. Returns how many were hired. Never acts for the player's civ.
- */
-export function hireAiMercenaries(
-  ctx: WorldContext,
-  civ: Civilization,
-  rosterSize: number,
-  maxAgents: number,
-  worldCivUnits: number
-): number {
-  const cfg = AI_GROWTH_CFG;
-  if (civ.id === ctx.chosenCivId || !civ.capital) return 0;
-  let enemy: Civilization | null = null;
-  for (const other of ctx.civs) {
-    if (other.id !== civ.id && other.isAlive && civ.relations[other.id] === 'war') {
-      enemy = other;
-      break;
-    }
-  }
-  if (!enemy) return 0;
-  const price = cfg.mercGoldPerEra * eraWeight(civ.era);
-  let hired = 0;
-  while (
-    hired < cfg.mercPerTick &&
-    rosterSize + hired < maxAgents &&
-    worldCivUnits + hired < cfg.civUnitCap &&
-    civ.gold - price >= cfg.mercReserveGold
-  ) {
-    const role = MERCENARY_ROLES[(ctx.totalTicks + hired) % MERCENARY_ROLES.length];
-    const st = aiUnitBaseStats(role, civ.era);
-    const x = civ.capital.x + 0.5;
-    const y = civ.capital.y + 0.5;
-    const muster = defenderMusterPoint(ctx, civ, role);
-    civ.gold -= price;
-    ctx.spawnUnit({
-      role,
-      civId: civ.id,
-      x,
-      y,
-      tx: muster?.x ?? x,
-      ty: muster?.y ?? y,
-      state: 'idle',
-      homeX: civ.capital.x,
-      homeY: civ.capital.y,
-      carryType: 'none',
-      carryAmount: 0,
-      hp: st.hp,
-      maxHp: st.hp,
-      attack: st.atk,
-      cooldown: 0,
-      era: civ.era,
-      animPhase: ctx.rng() * 6,
-      stateTimer: 0.2,
-    });
-    hired++;
-  }
-  if (hired > 0) {
-    const last = mercNewsTick.get(civ);
-    if (last === undefined || ctx.totalTicks - last >= cfg.mercNewsEvery) {
-      mercNewsTick.set(civ, ctx.totalTicks);
-      ctx.addChronicle(`${civ.name} is hiring mercenaries for its war with ${enemy.name}.`, 'warn', civ.capital);
-    }
-  }
-  return hired;
-}
-
-/** Tick of a civ's last "importing grain" chronicle line (transient; one line per `grainNewsEvery` ticks). */
-const grainNewsTick = new WeakMap<Civilization, number>();
-
-/**
- * Grain imports (computer civs only, peace or war): when food covers fewer than `grainRunwayTicks` ticks of
- * `eating`, buy up to one tick's eating of food for `grainGoldPerFood` Gold each, keeping `grainReserveGold`.
- * Returns the food bought.
- */
-export function buyAiGrain(ctx: WorldContext, civ: Civilization, eating: number): number {
-  const cfg = AI_GROWTH_CFG;
-  if (civ.id === ctx.chosenCivId || !civ.isAlive || !(eating > 0)) return 0;
-  const target = eating * cfg.grainRunwayTicks;
-  if (civ.food >= target) return 0;
-  const affordable = Math.floor((civ.gold - cfg.grainReserveGold) / cfg.grainGoldPerFood);
-  const qty = Math.floor(Math.min(eating, target - civ.food, affordable));
-  if (qty <= 0) return 0;
-  civ.food += qty;
-  civ.gold -= qty * cfg.grainGoldPerFood;
-  const last = grainNewsTick.get(civ);
-  if (last === undefined || ctx.totalTicks - last >= cfg.grainNewsEvery) {
-    grainNewsTick.set(civ, ctx.totalTicks);
-    ctx.addChronicle(`${civ.name} is importing grain to feed its cities.`, 'info', civ.capital ?? undefined);
-  }
-  return qty;
-}
-
-const BUDGET_DEPTS = ['roadsTransit', 'firePolice', 'educationHealth', 'utilities'] as const;
-
-/** Gold a computer civ pays for a grand festival at this population. */
-export function aiFestivalGold(pop: number): number {
-  return Math.round(AI_GROWTH_CFG.festivalGoldBase + AI_GROWTH_CFG.festivalGoldPerPop * Math.max(0, pop));
-}
-
-/** Per civ: last tick an ordinary building found no lot (its towns are full). Transient, like the site misses. */
-const aiCrowdedAt = new WeakMap<Civilization, number>();
-/** Per civ: whether a town-hall site existed at the last check, and the tick it may be rechecked. */
-const aiHallSiteCheck = new WeakMap<Civilization, { ok: boolean; until: number }>();
-
-/** Record that a civ's towns are full this tick (the build loop calls this; tests may too). */
-export function markAiTownsCrowded(ctx: WorldContext, civ: Civilization): void {
-  aiCrowdedAt.set(civ, ctx.totalTicks);
-}
-
-/**
- * Gold a computer civ is saving towards its next town: the charter fee while its towns are full, its next town
- * needs a charter (a finite fee above 0) and a town-hall site exists; otherwise 0. The peacetime sinks treat this
- * much of the pile as spoken for (see `savingCrowdedTicks`).
- */
-export function aiTownSavingGoal(ctx: WorldContext, civ: Civilization, halls: number): number {
-  const cfg = AI_GROWTH_CFG;
-  if (civ.id === ctx.chosenCivId || !civ.isAlive) return 0;
-  const crowdedAt = aiCrowdedAt.get(civ);
-  if (crowdedAt === undefined || ctx.totalTicks - crowdedAt > cfg.savingCrowdedTicks) return 0;
-  const fee = aiTownCharterFee(halls, civ.population);
-  if (!(fee > 0) || !Number.isFinite(fee)) return 0;
-  let check = aiHallSiteCheck.get(civ);
-  if (!check || ctx.totalTicks >= check.until) {
-    check = { ok: !!findBuildSiteForCiv(ctx, civ, 'town_hall'), until: ctx.totalTicks + cfg.savingSiteCheckTicks };
-    aiHallSiteCheck.set(civ, check);
-  }
-  return check.ok ? fee : 0;
-}
-
-/**
- * Peacetime Gold sinks for computer civs (never the player's): a budget governor that funds departments above 100%
- * while the treasury is flush (wider hospital/fire/police/school coverage, more lore; the upkeep is a steady drain),
- * and a Gold-paid grand festival (growth, build speed, fireworks) when the pile is far past need. At war the budget
- * winds back to 100 so the money goes to mercenaries instead. `savingFor` Gold (see `aiTownSavingGoal`) is
- * held back: a civ saving for a town winds its budget down and throws no festival until it can pay. Returns what it
- * did, for tests.
- */
-export function stepAiPeacetimeSpending(
-  ctx: WorldContext,
-  civ: Civilization,
-  savingFor = 0
-): { budget: 'raised' | 'lowered' | null; festivalGold: number } {
-  const cfg = AI_GROWTH_CFG;
-  const out: { budget: 'raised' | 'lowered' | null; festivalGold: number } = { budget: null, festivalGold: 0 };
-  if (civ.id === ctx.chosenCivId || !civ.isAlive) return out;
-  let atWar = false;
-  for (const other of ctx.civs) {
-    if (other.id !== civ.id && other.isAlive && civ.relations[other.id] === 'war') {
-      atWar = true;
-      break;
-    }
-  }
-  const treasury = aiComfortableTreasury(civ.population);
-  /** Gold the sinks may count: the pile minus what is being saved for a town. */
-  const spare = civ.gold - Math.max(0, savingFor);
-
-  if (ctx.totalTicks % cfg.budgetEvery === 0) {
-    if (!civ.budget) civ.budget = createDefaultBudget();
-    const b = civ.budget;
-    if (!atWar && spare > treasury * cfg.budgetRaiseMult) {
-      for (const d of BUDGET_DEPTS) {
-        if (b[d] < cfg.budgetMax) {
-          b[d] = Math.min(cfg.budgetMax, b[d] + cfg.budgetStep);
-          out.budget = 'raised';
-        }
-      }
-    } else if (atWar || spare < treasury) {
-      for (const d of BUDGET_DEPTS) {
-        if (b[d] > 100) {
-          b[d] = Math.max(100, b[d] - cfg.budgetStep);
-          out.budget = 'lowered';
-        }
-      }
-    }
-  }
-
-  if (
-    !atWar &&
-    (civ.festivalTimer ?? 0) <= 0 &&
-    (civ.festivalCooldown ?? 0) <= 0 &&
-    spare > treasury * cfg.festivalTriggerMult
-  ) {
-    const price = aiFestivalGold(civ.population);
-    if (spare - price >= treasury) {
-      civ.gold -= price;
-      civ.festivalTimer = STREET_FESTIVAL_DURATION_TICKS;
-      civ.festivalCooldown = cfg.festivalCooldownTicks;
-      out.festivalGold = price;
-      ctx.addChronicle(
-        `${civ.name} threw a grand festival in its streets (${price.toLocaleString('en-US')} Gold).`,
-        'info',
-        civ.capital ?? undefined
-      );
-    }
-  }
-  return out;
-}
-
-/** Per civ: structure kind -> first tick a failed site search for it may run again (see `noSiteRetryTicks`). */
-const AI_SITE_MISSES = new WeakMap<Civilization, Map<StructureType, number>>();
-
-function aiSiteMisses(civ: Civilization): Map<StructureType, number> {
-  let m = AI_SITE_MISSES.get(civ);
-  if (!m) {
-    m = new Map();
-    AI_SITE_MISSES.set(civ, m);
-  }
-  return m;
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// [feat-living-waterfronts] Nature reserves and seaside fronts for computer civs
-//
-// A computer civ that is old enough, rich enough and at peace slowly builds two kinds of leisure district, one piece
-// at a time:
-//   - a small Nature Reserve beside a natural setpiece (waterfall, canyon, reef, geothermal vents): a Reserve Lodge,
-//     two Nature Boardwalk trails, a Wildlife Enclosure, then (Age III) a Biodome, a Coastal Aquarium and a Sky Needle;
-//   - a seaside front along its own shore: Shore Boardwalks, an Arcade Pier, then (Age III) a Yacht Club and a Marina
-//     Berth.
-// Every site obeys the rules of the player's decrees: the reserve and waterfront vetoes (natureReserve.ts,
-// waterfront.ts, including the port-channel rule) plus the engine's footprint rules (flat dry land, or shallow water /
-// shore land at elevation 1 for a pier or berth), mirrored here because the engine's own check belongs to the chosen
-// civ. The AI never builds over anything (no overwriting, no setpiece tile, no zoned or foreign land).
-// It is cheap and gentle: one piece per `everyTicks` ticks per civ, a few unfinished at most, a cap per kind, a gold
-// reserve it never spends below, windows around its towns only (setpiece scans are cached), and no draws from the
-// world rng (positional hashes break ties), so it neither slows the tick nor moves the random stream other systems share.
-// ---------------------------------------------------------------------------------------------------------------
-
-export type AiLeisureKind =
-  | 'reserve_lodge'
-  | 'nature_boardwalk'
-  | 'wildlife_enclosure'
-  | 'coastal_aquarium'
-  | 'botanical_dome'
-  | 'observation_tower'
-  | 'shore_boardwalk'
-  | 'arcade_pier'
-  | 'marina_berth'
-  | 'yacht_club';
-
-export const AI_LEISURE_KINDS: readonly AiLeisureKind[] = [
-  'reserve_lodge',
-  'nature_boardwalk',
-  'wildlife_enclosure',
-  'coastal_aquarium',
-  'botanical_dome',
-  'observation_tower',
-  'shore_boardwalk',
-  'arcade_pier',
-  'marina_berth',
-  'yacht_club',
-];
-const AI_LEISURE_SET: ReadonlySet<StructureType> = new Set<StructureType>(AI_LEISURE_KINDS);
-
-export const AI_LEISURE_CFG = {
-  /** A civ starts at most one reserve or waterfront piece every this many ticks (staggered by civ id). */
-  everyTicks: 10,
-  civStagger: 3,
-  /** Most unfinished reserve / waterfront pieces a civ keeps going at once. */
-  maxUnfinished: 2,
-  /** Gold kept in hand after paying: this plus `reserveGoldPerPop` per citizen (and any Gold saved for a town). */
-  reserveGold: 300,
-  reserveGoldPerPop: 1,
-  /** Wood and stone kept in hand after paying. */
-  reserveWood: 40,
-  reserveStone: 40,
-  /** Tiles around each town searched for a setpiece or a shore. */
-  searchRadius: 16,
-  /** The Reserve Lodge stands within this many tiles of its setpiece (a Nature Reserve needs one within 6 of the complex). */
-  lodgeSetpieceRange: 4,
-  /** A second reserve starts at least this far from the first. */
-  lodgeSpacing: 12,
-  /** A setpiece scan around a town is trusted this many ticks. */
-  setpieceTtl: 240,
-  /** A second Reserve Lodge / Arcade Pier waits for this population. */
-  secondLodgePop: 600,
-  secondPierPop: 400,
-  /** Population needed before each kind is built (the age gate is the structure's own `minEra`). */
-  minPop: {
-    reserve_lodge: 40,
-    nature_boardwalk: 40,
-    wildlife_enclosure: 60,
-    botanical_dome: 100,
-    coastal_aquarium: 120,
-    observation_tower: 150,
-    shore_boardwalk: 50,
-    arcade_pier: 70,
-    yacht_club: 100,
-    marina_berth: 100,
-  } satisfies Record<AiLeisureKind, number>,
-  /**
-   * Most of each kind a civ owns at once, finished or not (a lost piece is rebuilt, nothing beyond the cap is). The
-   * Sky Needle cap of 2 leaves room for the wishlist's own landmark needle.
-   */
-  caps: {
-    reserve_lodge: 2,
-    nature_boardwalk: 8,
-    wildlife_enclosure: 2,
-    botanical_dome: 1,
-    coastal_aquarium: 1,
-    observation_tower: 2,
-    shore_boardwalk: 6,
-    arcade_pier: 2,
-    yacht_club: 1,
-    marina_berth: 2,
-  } satisfies Record<AiLeisureKind, number>,
-} as const;
-
-/** Ports (and the ferry and water taxi landings) whose waterline a pier or berth never crowds, whatever the channel rule says. */
-const AI_LEISURE_PORTS: ReadonlySet<StructureType> = new Set<StructureType>([
-  'dock',
-  'cargo_seaport',
-  'cargo_quay',
-  'cruise_terminal',
-  'cruise_pier',
-  'ferry_terminal',
-  'water_taxi_stop',
-]);
-
-/** Pieces that get a street link when placed; trails, piers and berths rest against their own reserve or waterfront. */
-const AI_LEISURE_ROAD_LINKED: ReadonlySet<StructureType> = new Set<StructureType>([
-  'reserve_lodge',
-  'wildlife_enclosure',
-  'botanical_dome',
-  'coastal_aquarium',
-  'observation_tower',
-  'yacht_club',
-]);
-
-export interface AiLeisureBuild {
-  kind: AiLeisureKind;
-  /** Footprint origin (top-left) and size as placed. */
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-
-interface AiLeisureSite {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  rot?: 0 | 1;
-  score: number;
-  /** The setpiece a new Reserve Lodge stands beside (for the news line). */
-  setpiece?: NaturalSetpiece;
-}
-
-interface AiLeisureChoice {
-  kind: AiLeisureKind;
-  site: AiLeisureSite;
-}
-
-interface LeisureLot {
-  t: Tile;
-  st: StructureType;
-  x0: number;
-  y0: number;
-  x1: number;
-  y1: number;
-}
-
-/** True on the ticks this civ may start a reserve or waterfront piece (one in `everyTicks`, staggered by civ id). */
-export function aiLeisureTurn(ctx: Pick<WorldContext, 'totalTicks'>, civ: Pick<Civilization, 'id'>): boolean {
-  return (ctx.totalTicks + civ.id * AI_LEISURE_CFG.civStagger) % AI_LEISURE_CFG.everyTicks === 0;
-}
-
-/** Gold a civ keeps in hand after paying for a reserve or waterfront piece. */
-export function aiLeisureReserveGold(civ: Pick<Civilization, 'population'>, savingFor = 0): number {
-  return AI_LEISURE_CFG.reserveGold + AI_LEISURE_CFG.reserveGoldPerPop * Math.max(0, civ.population) + Math.max(0, savingFor);
-}
-
-function aiCivAtWar(ctx: WorldContext, civ: Civilization): boolean {
-  for (const other of ctx.civs) {
-    if (other.id !== civ.id && other.isAlive && civ.relations[other.id] === 'war') return true;
-  }
-  return false;
-}
-
-function leisureKindAllowed(
-  civ: Civilization,
-  kind: AiLeisureKind,
-  have: ReadonlyMap<StructureType, number>,
-  savingFor: number
-): boolean {
-  const cfg = AI_LEISURE_CFG;
-  const def = STRUCTURE_DEFS[kind];
-  if (civ.era < def.minEra || civ.population < cfg.minPop[kind]) return false;
-  if ((have.get(kind) ?? 0) >= cfg.caps[kind]) return false;
-  return (
-    civ.wood >= def.woodCost + cfg.reserveWood &&
-    civ.stone >= def.stoneCost + cfg.reserveStone &&
-    civ.gold >= def.goldCost + aiLeisureReserveGold(civ, savingFor)
-  );
-}
-
-// --- tiles and footprints ---------------------------------------------------------------------------------------
-
-function leisureWater(c: Tile): boolean {
-  return c.terrain === 'water' || c.terrain === 'deep_water';
-}
-
-/** Shallow open water, as the engine's over-water rule wants it (sea level, water terrain). */
-function leisureShallow(c: Tile | undefined): boolean {
-  return Boolean(c && c.elevation === 0 && c.terrain === 'water');
-}
-
-/** Nothing built, zoned, reserved or in the way; the tile is this civ's, or (unless `strict`) nobody's. */
-function leisureFree(ctx: WorldContext, civ: Civilization, c: Tile, strict: boolean): boolean {
-  if (c.structure !== 'none' || c.zone !== 'none' || c.elevatedDeck || c.historic || c.hasWaterfall || c.terrain === 'lava') {
-    return false;
-  }
-  if (c.ownerCivId !== civ.id && (strict || c.ownerCivId !== null)) return false;
-  return !isElevatedDeckOverhead(c, ctx.tiles);
-}
-
-/** A flat, dry, empty footprint at elevation 1 or 2 (the engine's normal rule), without resource nodes. */
-function leisureLandFit(ctx: WorldContext, civ: Civilization, x: number, y: number, w: number, h: number, strict: boolean): boolean {
-  if (!inBounds(x, y) || !inBounds(x + w - 1, y + h - 1)) return false;
-  const e = ctx.tiles[y][x].elevation;
-  if (e < 1 || e > 2) return false;
-  for (let dy = 0; dy < h; dy++) {
-    for (let dx = 0; dx < w; dx++) {
-      const c = ctx.tiles[y + dy][x + dx];
-      if (c.elevation !== e || leisureWater(c) || c.resourceNode !== 'none' || !leisureFree(ctx, civ, c, strict)) return false;
-    }
-  }
-  return true;
-}
-
-/**
- * The engine's over-water rule for a pier or berth: every cell is shallow open water or flat shore land at elevation 1.
- * Returns how many of each, or null when a cell is neither (deep water, a bridge, a cliff, a building...).
- */
-function leisureShoreFit(ctx: WorldContext, civ: Civilization, x: number, y: number, w: number, h: number): { water: number; land: number } | null {
-  if (!inBounds(x, y) || !inBounds(x + w - 1, y + h - 1)) return null;
-  let water = 0;
-  let land = 0;
-  for (let dy = 0; dy < h; dy++) {
-    for (let dx = 0; dx < w; dx++) {
-      const c = ctx.tiles[y + dy][x + dx];
-      if (leisureShallow(c)) water++;
-      else if (c.elevation === 1 && !leisureWater(c)) land++;
-      else return null;
-      // Never overwrite fish shoals, coal seams, oil fields, or any deposit when placing seaside piers or berths.
-      if (c.resourceNode !== 'none' || !leisureFree(ctx, civ, c, false)) return null;
-    }
-  }
-  return { water, land };
-}
-
-/** How many of the four neighbours are shallow water. */
-function leisureShallowSides(ctx: WorldContext, x: number, y: number): number {
-  let n = 0;
-  if (leisureShallow(ctx.tiles[y]?.[x + 1])) n++;
-  if (leisureShallow(ctx.tiles[y]?.[x - 1])) n++;
-  if (leisureShallow(ctx.tiles[y + 1]?.[x])) n++;
-  if (leisureShallow(ctx.tiles[y - 1]?.[x])) n++;
-  return n;
-}
-
-/** A dock, port or ferry landing within two tiles of the footprint: leave that waterline alone. */
-function leisureNearPort(ctx: WorldContext, x: number, y: number, w: number, h: number): boolean {
-  for (let yy = y - 2; yy <= y + h + 1; yy++) {
-    for (let xx = x - 2; xx <= x + w + 1; xx++) {
-      const t = ctx.tiles[yy]?.[xx];
-      if (t && t.structure !== 'none' && AI_LEISURE_PORTS.has(t.structure)) return true;
-    }
-  }
-  return false;
-}
-
-/** Chebyshev distance from the point to the box (0 inside it). */
-function pointBoxDist(px: number, py: number, x0: number, y0: number, x1: number, y1: number): number {
-  return Math.max(0, x0 - px, px - x1, y0 - py, py - y1);
-}
-
-/** Tiles between two boxes by the link rule: 1 = touching, 2 = one tile between (0 = overlapping). */
-function leisureBoxGap(ax0: number, ay0: number, ax1: number, ay1: number, b: LeisureLot): number {
-  return Math.max(0, ax0 - b.x1, b.x0 - ax1, ay0 - b.y1, b.y0 - ay1);
-}
-
-/** Two boxes share an edge (a corner touch does not count). */
-function leisureEdgeTouch(ax0: number, ay0: number, ax1: number, ay1: number, b: LeisureLot): boolean {
-  const gx = Math.max(ax0 - b.x1, b.x0 - ax1);
-  const gy = Math.max(ay0 - b.y1, b.y0 - ay1);
-  return (gx === 1 && gy <= 0) || (gy === 1 && gx <= 0);
-}
-
-/** The footprints a kind can take: one for a square piece, two (flat and turned) for a 2x1 or 3x2. */
-function leisureOrientations(kind: StructureType): Array<{ w: number; h: number; rot?: 0 | 1 }> {
-  const d = getAiDefaultMultiTileDims(kind);
-  if (!d) return [{ w: 1, h: 1 }];
-  if (d.w === d.h) return [{ w: d.w, h: d.h }];
-  return [
-    { w: d.w, h: d.h, rot: 0 },
-    { w: d.h, h: d.w, rot: 1 },
-  ];
-}
-
-/** Highest-scoring sites first (ties: top row, then left); the first one `vet` accepts wins. */
-function bestVetted(cands: AiLeisureSite[], vet: (s: AiLeisureSite) => boolean): AiLeisureSite | null {
-  cands.sort((a, b) => b.score - a.score || a.y - b.y || a.x - b.x);
-  for (let i = 0; i < cands.length && i < 24; i++) if (vet(cands[i])) return cands[i];
-  return null;
-}
-
-function collectLeisureLots(civStructTiles: readonly Tile[], civId: number): LeisureLot[] {
-  const out: LeisureLot[] = [];
-  for (let i = 0; i < civStructTiles.length; i++) {
-    const t = civStructTiles[i];
-    if (!AI_LEISURE_SET.has(t.structure) || t.ownerCivId !== civId || !isMultiTilePrimary(t)) continue;
-    const sz = getMultiTileSize(t);
-    out.push({ t, st: t.structure, x0: t.x, y0: t.y, x1: t.x + sz.w - 1, y1: t.y + sz.h - 1 });
-  }
-  return out;
-}
-
-// --- nature reserve ---------------------------------------------------------------------------------------------
-
-/** Setpiece scans around a town, kept for `setpieceTtl` ticks (a map's waterfalls and reefs do not move). */
-const AI_SETPIECE_CACHE = new WeakMap<Tile[][], Map<number, { from: number; list: NaturalSetpiece[] }>>();
-
-function aiSetpiecesAround(ctx: WorldContext, ax: number, ay: number, climate: WorldClimate | undefined): NaturalSetpiece[] {
-  let byTown = AI_SETPIECE_CACHE.get(ctx.tiles);
-  if (!byTown) {
-    byTown = new Map();
-    AI_SETPIECE_CACHE.set(ctx.tiles, byTown);
-  }
-  const key = ay * MAP_SIZE + ax;
-  const hit = byTown.get(key);
-  if (hit && ctx.totalTicks >= hit.from && ctx.totalTicks - hit.from < AI_LEISURE_CFG.setpieceTtl) return hit.list;
-  const r = AI_LEISURE_CFG.searchRadius;
-  const list = findNaturalSetpieces(ctx.tiles, ax - r, ay - r, ax + r, ay + r, climate);
-  byTown.set(key, { from: ctx.totalTicks, list });
-  return list;
-}
-
-/** What a reserve complex wants next, most wanted first (`have` counts every piece of the complex, finished or not). */
-function reserveWants(have: ReadonlyMap<StructureType, number>): AiLeisureKind[] {
-  const n = (k: StructureType): number => have.get(k) ?? 0;
-  const out: AiLeisureKind[] = [];
-  if (n('nature_boardwalk') < 2) out.push('nature_boardwalk');
-  if (n('wildlife_enclosure') < 1) out.push('wildlife_enclosure');
-  if (n('nature_boardwalk') < 4) out.push('nature_boardwalk');
-  if (n('botanical_dome') < 1) out.push('botanical_dome');
-  if (n('coastal_aquarium') < 1) out.push('coastal_aquarium');
-  if (n('observation_tower') < 1 && n('botanical_dome') > 0 && n('wildlife_enclosure') > 0) out.push('observation_tower');
-  if (n('nature_boardwalk') < 6) out.push('nature_boardwalk');
-  return out;
-}
-
-/**
- * Where the Reserve Lodge of a new reserve goes: on this civ's own flat land within `lodgeSetpieceRange` tiles of a
- * waterfall, canyon, reef or geothermal vent near one of its towns, with room around it for trails, nearest the
- * setpiece (and the town) first.
- */
-function findLodgeSite(
-  ctx: WorldContext,
-  civ: Civilization,
-  anchors: readonly Coord[],
-  lodges: readonly LeisureLot[],
-  climate: WorldClimate | undefined
-): AiLeisureSite | null {
-  const cfg = AI_LEISURE_CFG;
-  const seen = new Set<number>();
-  const found: Array<{ sp: NaturalSetpiece; d: number }> = [];
-  for (let i = 0; i < anchors.length && i < 4; i++) {
-    const a = anchors[i];
-    for (const sp of aiSetpiecesAround(ctx, a.x, a.y, climate)) {
-      const key = (sp.y * MAP_SIZE + sp.x) * 4 + (sp.kind === 'waterfall' ? 0 : sp.kind === 'canyon' ? 1 : sp.kind === 'reef' ? 2 : 3);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      found.push({ sp, d: Math.hypot(sp.x - a.x, sp.y - a.y) });
-    }
-  }
-  if (found.length === 0) return null;
-  found.sort((a, b) => a.d - b.d || a.sp.y - b.sp.y || a.sp.x - b.sp.x);
-
-  const cands: AiLeisureSite[] = [];
-  const range = cfg.lodgeSetpieceRange;
-  for (const { sp } of found.slice(0, 4)) {
-    for (const o of leisureOrientations('reserve_lodge')) {
-      for (let oy = sp.y - range - o.h; oy <= sp.y + range; oy++) {
-        for (let ox = sp.x - range - o.w; ox <= sp.x + range; ox++) {
-          const x1 = ox + o.w - 1;
-          const y1 = oy + o.h - 1;
-          const bd = pointBoxDist(sp.x, sp.y, ox, oy, x1, y1);
-          if (bd < 1 || bd > range) continue;
-          if (!leisureLandFit(ctx, civ, ox, oy, o.w, o.h, true)) continue;
-          if (lodges.some((l) => leisureBoxGap(ox, oy, x1, y1, l) < cfg.lodgeSpacing)) continue;
-          // room for trails: free land tiles in the ring around the lodge
-          let open = 0;
-          for (let ry = oy - 1; ry <= y1 + 1; ry++) {
-            for (let rx = ox - 1; rx <= x1 + 1; rx++) {
-              if ((rx >= ox && rx <= x1 && ry >= oy && ry <= y1) || !inBounds(rx, ry)) continue;
-              if (leisureLandFit(ctx, civ, rx, ry, 1, 1, false)) open++;
-            }
-          }
-          if (open < 6) continue;
-          let nearest = Infinity;
-          for (const a of anchors) nearest = Math.min(nearest, Math.hypot(ox - a.x, oy - a.y));
-          const score =
-            14 - bd * 2.5 - Math.min(nearest, 40) * 0.25 + open * 0.4 + (hasRoadNearby(ctx, ox, oy, 3) ? 3 : 0) +
-            hashedRoll(ox, oy, ctx.totalTicks, civ.id) * 1.2;
-          cands.push({ x: ox, y: oy, w: o.w, h: o.h, rot: o.rot, score, setpiece: sp });
-        }
-      }
-    }
-  }
-  return bestVetted(cands, (s) => reservePlacementVeto('reserve_lodge', s.x, s.y, ctx.tiles, s.w, s.h, climate) === null);
-}
-
-/** A site for `kind` that links to an existing reserve complex (touching it, or one tile away). */
-function findReserveSite(
-  ctx: WorldContext,
-  civ: Civilization,
-  kind: AiLeisureKind,
-  bounds: { x0: number; y0: number; x1: number; y1: number; setpieces: readonly NaturalSetpiece[] },
-  members: readonly LeisureLot[],
-  climate: WorldClimate | undefined
-): AiLeisureSite | null {
-  const cands: AiLeisureSite[] = [];
-  for (const o of leisureOrientations(kind)) {
-    for (let oy = bounds.y0 - o.h - 1; oy <= bounds.y1 + 2; oy++) {
-      for (let ox = bounds.x0 - o.w - 1; ox <= bounds.x1 + 2; ox++) {
-        const x1 = ox + o.w - 1;
-        const y1 = oy + o.h - 1;
-        let gap = Infinity;
-        let edge = false;
-        for (const m of members) {
-          const g = leisureBoxGap(ox, oy, x1, y1, m);
-          if (g < gap) gap = g;
-          if (g === 1 && leisureEdgeTouch(ox, oy, x1, y1, m)) edge = true;
-        }
-        if (gap < 1 || gap > RESERVE_LINK_GAP) continue;
-        if (kind === 'nature_boardwalk' && !edge) continue; // a trail runs on from a piece, not off its corner
-        if (!leisureLandFit(ctx, civ, ox, oy, o.w, o.h, false)) continue;
-        let spDist = 0;
-        if (bounds.setpieces.length > 0) {
-          spDist = Infinity;
-          for (const sp of bounds.setpieces) spDist = Math.min(spDist, pointBoxDist(sp.x, sp.y, ox, oy, x1, y1));
-        }
-        const score = 12 - gap * 2 + (edge ? 2 : 0) - spDist * 0.5 + hashedRoll(ox, oy, ctx.totalTicks, civ.id) * 1.2;
-        cands.push({ x: ox, y: oy, w: o.w, h: o.h, rot: o.rot, score });
-      }
-    }
-  }
-  return bestVetted(cands, (s) => reservePlacementVeto(kind, s.x, s.y, ctx.tiles, s.w, s.h, climate) === null);
-}
-
-function chooseReservePiece(
-  ctx: WorldContext,
-  civ: Civilization,
-  lots: readonly LeisureLot[],
-  have: ReadonlyMap<StructureType, number>,
-  anchors: readonly Coord[],
-  savingFor: number
-): AiLeisureChoice | null {
-  const climate = reefClimateOf(ctx.climate, ctx.mapPreset);
-  const lodges = lots.filter((l) => l.st === 'reserve_lodge');
-  let allGrown = true;
-  // 1. grow a reserve that still lacks a piece (its lodge anchors the complex)
-  for (const lodge of lodges) {
-    const cx = findReserveComplexAt(ctx.tiles, lodge.t, climate);
-    if (!cx) continue;
-    if (cx.tier < 2) allGrown = false;
-    const tally = new Map<StructureType, number>();
-    const members: LeisureLot[] = [];
-    for (const m of cx.linked) {
-      tally.set(m.structure, (tally.get(m.structure) ?? 0) + 1);
-      const sz = getMultiTileSize(m);
-      members.push({ t: m, st: m.structure, x0: m.x, y0: m.y, x1: m.x + sz.w - 1, y1: m.y + sz.h - 1 });
-    }
-    const tried = new Set<AiLeisureKind>();
-    for (const kind of reserveWants(tally)) {
-      if (tried.has(kind)) continue;
-      tried.add(kind);
-      if (!leisureKindAllowed(civ, kind, have, savingFor)) continue;
-      const site = findReserveSite(ctx, civ, kind, cx, members, climate);
-      if (site) return { kind, site };
-    }
-  }
-  // 2. start a reserve beside a setpiece (a second one only once the first is a real Nature Reserve)
-  if ((lodges.length === 0 || (allGrown && civ.population >= AI_LEISURE_CFG.secondLodgePop)) && leisureKindAllowed(civ, 'reserve_lodge', have, savingFor)) {
-    const site = findLodgeSite(ctx, civ, anchors, lodges, climate);
-    if (site) return { kind: 'reserve_lodge', site };
-  }
-  return null;
-}
-
-// --- waterfront -------------------------------------------------------------------------------------------------
-
-/** A Shore Boardwalk: the first along a stretch of the civ's own shore, then one beside the last. */
-function findBoardwalkSite(ctx: WorldContext, civ: Civilization, boardwalks: readonly LeisureLot[], anchors: readonly Coord[]): AiLeisureSite | null {
-  const cands: AiLeisureSite[] = [];
-  const seen = new Set<number>();
-  const jit = (x: number, y: number): number => hashedRoll(x, y, ctx.totalTicks, civ.id) * 1.2;
-  if (boardwalks.length > 0) {
-    for (const b of boardwalks) {
-      for (let y = b.y0 - 1; y <= b.y1 + 1; y++) {
-        for (let x = b.x0 - 1; x <= b.x1 + 1; x++) {
-          const key = y * MAP_SIZE + x;
-          if (seen.has(key)) continue;
-          seen.add(key);
-          if (!leisureLandFit(ctx, civ, x, y, 1, 1, false)) continue;
-          const edge = leisureEdgeTouch(x, y, x, y, b);
-          cands.push({ x, y, w: 1, h: 1, score: 6 + (edge ? 3 : 0) + leisureShallowSides(ctx, x, y) * 2 + jit(x, y) });
-        }
-      }
-    }
-  } else {
-    const r = AI_LEISURE_CFG.searchRadius;
-    for (let i = 0; i < anchors.length && i < 4; i++) {
-      const a = anchors[i];
-      for (let y = a.y - r; y <= a.y + r; y++) {
-        for (let x = a.x - r; x <= a.x + r; x++) {
-          const key = y * MAP_SIZE + x;
-          if (seen.has(key)) continue;
-          seen.add(key);
-          if (!inBounds(x, y) || leisureShallowSides(ctx, x, y) === 0 || !leisureLandFit(ctx, civ, x, y, 1, 1, true)) continue;
-          // a real stretch of shore: shoreline tiles around this one
-          let stretch = 0;
-          for (let sy = y - 2; sy <= y + 2; sy++) {
-            for (let sx = x - 2; sx <= x + 2; sx++) {
-              if (inBounds(sx, sy) && leisureShallowSides(ctx, sx, sy) > 0 && !leisureWater(ctx.tiles[sy][sx]) && ctx.tiles[sy][sx].elevation >= 1) stretch++;
-            }
-          }
-          if (stretch < 4) continue;
-          const dist = Math.hypot(x - a.x, y - a.y);
-          cands.push({ x, y, w: 1, h: 1, score: 8 + Math.min(stretch, 10) - dist * 0.25 + (hasRoadNearby(ctx, x, y, 3) ? 3 : 0) + jit(x, y) });
-        }
-      }
-    }
-  }
-  return bestVetted(cands, (s) => waterfrontPlacementVeto('shore_boardwalk', s.x, s.y, ctx.tiles, 1, 1) === null);
-}
-
-/** An Arcade Pier or Marina Berth: half on the shore, half over shallow water, resting against `rests` pieces. */
-function findOverWaterSite(
-  ctx: WorldContext,
-  civ: Civilization,
-  kind: 'arcade_pier' | 'marina_berth',
-  rests: readonly LeisureLot[],
-  club: readonly LeisureLot[]
-): AiLeisureSite | null {
-  const cands: AiLeisureSite[] = [];
-  const seen = new Set<number>();
-  const reach = kind === 'arcade_pier' ? 1 : 3;
-  for (const b of rests) {
-    for (const o of leisureOrientations(kind)) {
-      for (let oy = b.y0 - o.h - reach + 1; oy <= b.y1 + reach; oy++) {
-        for (let ox = b.x0 - o.w - reach + 1; ox <= b.x1 + reach; ox++) {
-          const key = ((oy * MAP_SIZE + ox) << 1) | (o.rot ?? 0);
-          if (seen.has(key)) continue;
-          seen.add(key);
-          const x1 = ox + o.w - 1;
-          const y1 = oy + o.h - 1;
-          // a pier's foot touches its boardwalk; a berth sits within the link gap of a yacht club
-          if (kind === 'arcade_pier' && !leisureEdgeTouch(ox, oy, x1, y1, b)) continue;
-          if (kind === 'marina_berth' && !club.some((c) => leisureBoxGap(ox, oy, x1, y1, c) <= WATERFRONT_LINK_GAP)) continue;
-          const fit = leisureShoreFit(ctx, civ, ox, oy, o.w, o.h);
-          if (!fit || fit.water < 1 || leisureNearPort(ctx, ox, oy, o.w, o.h)) continue;
-          const score = 8 + (fit.water === 1 && fit.land === 1 ? 6 : 0) + hashedRoll(ox, oy, ctx.totalTicks, civ.id) * 1.2;
-          cands.push({ x: ox, y: oy, w: o.w, h: o.h, rot: o.rot, score });
-        }
-      }
-    }
-  }
-  return bestVetted(cands, (s) => waterfrontPlacementVeto(kind, s.x, s.y, ctx.tiles, s.w, s.h) === null);
-}
-
-/** A Yacht Club on land beside the waterfront (touching a piece, or one tile away, so it links). */
-function findClubSite(ctx: WorldContext, civ: Civilization, front: readonly LeisureLot[]): AiLeisureSite | null {
-  const cands: AiLeisureSite[] = [];
-  const seen = new Set<number>();
-  for (const b of front) {
-    for (const o of leisureOrientations('yacht_club')) {
-      for (let oy = b.y0 - o.h - 1; oy <= b.y1 + 2; oy++) {
-        for (let ox = b.x0 - o.w - 1; ox <= b.x1 + 2; ox++) {
-          const key = ((oy * MAP_SIZE + ox) << 1) | (o.rot ?? 0);
-          if (seen.has(key)) continue;
-          seen.add(key);
-          const x1 = ox + o.w - 1;
-          const y1 = oy + o.h - 1;
-          const gap = front.reduce((g, f) => Math.min(g, leisureBoxGap(ox, oy, x1, y1, f)), Infinity);
-          if (gap < 1 || gap > WATERFRONT_LINK_GAP) continue;
-          if (!leisureLandFit(ctx, civ, ox, oy, o.w, o.h, false)) continue;
-          let sand = 0;
-          for (let dy = 0; dy < o.h; dy++) for (let dx = 0; dx < o.w; dx++) if (ctx.tiles[oy + dy][ox + dx].terrain === 'sand') sand++;
-          const score = 10 - gap * 1.5 - sand * 1.5 + (hasRoadNearby(ctx, ox, oy, 2) ? 2 : 0) + hashedRoll(ox, oy, ctx.totalTicks, civ.id) * 1.2;
-          cands.push({ x: ox, y: oy, w: o.w, h: o.h, rot: o.rot, score });
-        }
-      }
-    }
-  }
-  return bestVetted(cands, () => true);
-}
-
-function chooseWaterfrontPiece(
-  ctx: WorldContext,
-  civ: Civilization,
-  lots: readonly LeisureLot[],
-  have: ReadonlyMap<StructureType, number>,
-  anchors: readonly Coord[],
-  powerReady: boolean,
-  savingFor: number
-): AiLeisureChoice | null {
-  const of = (k: StructureType): LeisureLot[] => lots.filter((l) => l.st === k);
-  const boardwalks = of('shore_boardwalk');
-  const piers = of('arcade_pier');
-  const clubs = of('yacht_club');
-  const berths = of('marina_berth');
-  const nB = boardwalks.length;
-  const bigPier = civ.population >= AI_LEISURE_CFG.secondPierPop;
-  // most wanted first; a piece with no site (or not yet allowed) simply lets the next one through
-  const wants: AiLeisureKind[] = [];
-  if (nB < 2) wants.push('shore_boardwalk');
-  if (powerReady && piers.length < 1) wants.push('arcade_pier');
-  if (powerReady && clubs.length < 1) wants.push('yacht_club');
-  if (berths.length < 1 && clubs.length > 0) wants.push('marina_berth');
-  if (nB < 4) wants.push('shore_boardwalk');
-  if (powerReady && bigPier && piers.length < 2) wants.push('arcade_pier');
-  if (berths.length < 2 && clubs.length > 0) wants.push('marina_berth');
-  if (nB < 6) wants.push('shore_boardwalk');
-
-  const tried = new Set<AiLeisureKind>();
-  for (const kind of wants) {
-    if (tried.has(kind)) continue;
-    tried.add(kind);
-    if (!leisureKindAllowed(civ, kind, have, savingFor)) continue;
-    let site: AiLeisureSite | null = null;
-    if (kind === 'shore_boardwalk') site = findBoardwalkSite(ctx, civ, boardwalks, anchors);
-    else if (kind === 'arcade_pier' && boardwalks.length > 0) site = findOverWaterSite(ctx, civ, 'arcade_pier', boardwalks, []);
-    else if (kind === 'yacht_club' && (boardwalks.length > 0 || piers.length > 0)) site = findClubSite(ctx, civ, [...boardwalks, ...piers]);
-    else if (kind === 'marina_berth' && clubs.length > 0) site = findOverWaterSite(ctx, civ, 'marina_berth', clubs, clubs);
-    if (site) return { kind, site };
-  }
-  return null;
-}
-
-// --- placing ----------------------------------------------------------------------------------------------------
-
-/**
- * Stamps the piece (through the AI's own placement) and, for the pieces that want a street, links it to the road
- * network. The street link is the AI's general one, which knows nothing about natural wonders, so for its duration
- * every waterfall, canyon, reef and vent tile near the site holds a placeholder: the link then goes around it (or not
- * at all) instead of paving over the wonder.
- */
-function placeLeisurePiece(ctx: WorldContext, civ: Civilization, site: AiLeisureSite, kind: AiLeisureKind): void {
-  const origin = ctx.tiles[site.y][site.x];
-  placeAiStructure(ctx, civ, origin, kind, { rot: site.rot, link: false });
-  if (!AI_LEISURE_ROAD_LINKED.has(kind)) return;
-  // Guard every waterfall and setpiece the link road could reach: it may run to the capital, up to
-  // ROAD_LINK_MAX_REACH tiles out, so a box sized only by the site search would leave the far end unguarded.
-  const r = Math.max(AI_LEISURE_CFG.searchRadius + 2, ROAD_LINK_MAX_REACH);
-  const guarded: Tile[] = [];
-  const guard = (t: Tile | undefined): void => {
-    if (t && t.structure === 'none' && !guarded.includes(t)) guarded.push(t);
-  };
-  for (let y = Math.max(0, site.y - r); y <= Math.min(MAP_SIZE - 1, site.y + r); y++) {
-    for (let x = Math.max(0, site.x - r); x <= Math.min(MAP_SIZE - 1, site.x + r); x++) {
-      if (ctx.tiles[y][x].hasWaterfall) guard(ctx.tiles[y][x]);
-    }
-  }
-  const climate = reefClimateOf(ctx.climate, ctx.mapPreset);
-  for (const sp of findNaturalSetpieces(ctx.tiles, site.x - r, site.y - r, site.x + r, site.y + r, climate)) {
-    guard(ctx.tiles[sp.y]?.[sp.x]);
-  }
-  for (const t of guarded) t.structure = 'ruins';
-  try {
-    connectSiteToRoadNetwork(ctx, civ, origin);
-  } finally {
-    for (const t of guarded) t.structure = 'none';
-  }
-}
-
-// --- the turn ---------------------------------------------------------------------------------------------------
-
-export interface AiLeisureOpts {
-  /** The civ has a power plant and most of its buildings are powered (the pier and the clubhouse need power). */
-  powerReady: boolean;
-  /** Gold held back for a town charter (see `aiTownSavingGoal`); kept on top of the reserve. */
-  savingFor?: number;
-}
-
-/**
- * One computer civ's turn for nature reserves and seaside fronts. At most one piece is started, and only on the civ's
- * own turn (`aiLeisureTurn`), at peace, with fewer than `maxUnfinished` such pieces going and gold, wood and stone to
- * spare after the reserve. `civStructTiles` is the civ's owned structure tiles (the census the tick already builds).
- * Returns what was placed, or null.
- */
-export function stepAiLeisureBuild(
-  ctx: WorldContext,
-  civ: Civilization,
-  civStructTiles: readonly Tile[],
-  opts: AiLeisureOpts
-): AiLeisureBuild | null {
-  const cfg = AI_LEISURE_CFG;
-  if (civ.id === ctx.chosenCivId || !civ.isAlive || civ.era < 2 || civ.population < cfg.minPop.reserve_lodge) return null;
-  if (!aiLeisureTurn(ctx, civ)) return null;
-  const savingFor = opts.savingFor ?? 0;
-  // a poor civ stops here, before any scan: nothing it could build costs less than this
-  if (civ.gold < aiLeisureReserveGold(civ, savingFor) + STRUCTURE_DEFS.nature_boardwalk.goldCost) return null;
-  const anchors: readonly Coord[] = civ.cities.length > 0 ? civ.cities : civ.capital ? [civ.capital] : [];
-  if (anchors.length === 0 || aiCivAtWar(ctx, civ)) return null;
-
-  const lots = collectLeisureLots(civStructTiles, civ.id);
-  const have = new Map<StructureType, number>();
-  let unfinished = 0;
-  for (const l of lots) {
-    have.set(l.st, (have.get(l.st) ?? 0) + 1);
-    if (l.t.buildProgress < 100) unfinished++;
-  }
-  if (unfinished >= cfg.maxUnfinished) return null;
-
-  // the two kinds of district take turns going first
-  const natureFirst = (Math.floor(ctx.totalTicks / cfg.everyTicks) + civ.id) % 2 === 0;
-  let choice: AiLeisureChoice | null = null;
-  for (let pass = 0; pass < 2 && !choice; pass++) {
-    choice =
-      (pass === 0) === natureFirst
-        ? chooseReservePiece(ctx, civ, lots, have, anchors, savingFor)
-        : chooseWaterfrontPiece(ctx, civ, lots, have, anchors, opts.powerReady, savingFor);
-  }
-  if (!choice) return null;
-
-  const { kind, site } = choice;
-  const def = STRUCTURE_DEFS[kind];
-  civ.wood -= def.woodCost;
-  civ.stone -= def.stoneCost;
-  civ.gold -= def.goldCost;
-  placeLeisurePiece(ctx, civ, site, kind);
-  if (kind === 'reserve_lodge') {
-    const where = site.setpiece ? ` beside a ${SETPIECE_LABELS[site.setpiece.kind].toLowerCase()}` : '';
-    ctx.addChronicle(`${civ.name} opened a Reserve Lodge${where}, and nature visitors are starting to come.`, 'info', { x: site.x, y: site.y });
-  } else if (kind === 'arcade_pier' && !have.has('arcade_pier')) {
-    ctx.addChronicle(`${civ.name} is building an Arcade Pier out over the water.`, 'info', { x: site.x, y: site.y });
-  }
-  return { kind, x: site.x, y: site.y, w: site.w, h: site.h };
-}
-
+import {
+  AI_HOME_KINDS,
+  LATE_HOME_CYCLE,
+  LATE_HOME_MIN_RESIDENTS,
+  aiFestivalGold,
+  aiSiteMisses,
+  aiTownSavingGoal,
+  aiUnitBaseStats,
+  aiUpgradeOverloadedService,
+  buyAiGrain,
+  chooseAiBuild,
+  defenderMusterPoint,
+  hireAiMercenaries,
+  lateHomeKind,
+  markAiTownsCrowded,
+  pickAiWaterBuild,
+  stepAiPeacetimeSpending,
+} from './ai/aiSpendingAndMilitary.ts';
+export {
+  LATE_HOME_CYCLE,
+  LATE_HOME_MIN_RESIDENTS,
+  aiFestivalGold,
+  aiTownSavingGoal,
+  aiUnitBaseStats,
+  aiUpgradeOverloadedService,
+  buyAiGrain,
+  chooseAiBuild,
+  hireAiMercenaries,
+  lateHomeKind,
+  markAiTownsCrowded,
+  pickAiWaterBuild,
+  stepAiPeacetimeSpending,
+};
+import {
+  AI_LEISURE_CFG,
+  AI_LEISURE_KINDS,
+  type AiLeisureBuild,
+  type AiLeisureKind,
+  type AiLeisureOpts,
+  aiLeisureReserveGold,
+  aiLeisureTurn,
+  stepAiLeisureBuild,
+} from './ai/aiLeisureBuilds.ts';
+export {
+  AI_LEISURE_CFG,
+  AI_LEISURE_KINDS,
+  type AiLeisureBuild,
+  type AiLeisureKind,
+  type AiLeisureOpts,
+  aiLeisureReserveGold,
+  aiLeisureTurn,
+  stepAiLeisureBuild,
+};
 export function stepCivilizationsTick(ctx: WorldContext): {
   eraAdvanced: boolean;
   systemsByCiv: Map<number, CitySystemsReport>;
@@ -5021,6 +3477,11 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
   retireFullLandfills(ctx); // auto-build civs cap a full landfill as a park once a replacement runs
   yield 'tally';
   const systemsByCiv = yield* evaluateCitySystemsSteps(ctx, { advanceNeighborhoodTick: true });
+  const beforeAiRoadWaterVer =
+    (ctx as { roadOrWaterDirtyVersion?: number }).roadOrWaterDirtyVersion ??
+    (ctx as { structureDirtyVersion?: number }).structureDirtyVersion ??
+    -1;
+  let directOwnerChanged = false;
   yield 'cityBefore';
   const widenedRoadCivs = new Set<number>();
   const wideRoom = wideRoadRoom(loop2Candidates);
@@ -5229,6 +3690,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
           for (let dx = 0; dx < MAP_SIZE; dx++) {
             const dt = dRow[dx];
             if (dt.ownerCivId !== civ.id) continue;
+            directOwnerChanged = true;
             dt.ownerCivId = null;
             dt.hasEncampment = undefined;
             dt.zone = 'none';
@@ -6008,7 +4470,9 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
             st === 'craft_market' ||
             st === 'showroom' ||
             st === 'department_store' ||
-            st === 'data_center'
+            st === 'data_center' ||
+            st === 'power_plant' ||
+            st === 'gas_plant'
           ) {
             const road = adjRoadOf(pt);
             if (road) {
@@ -6019,7 +4483,9 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
                       st === 'auto_plant' ||
                       st === 'forge' ||
                       st === 'titan_foundry' ||
-                      st === 'showroom'
+                      st === 'showroom' ||
+                      st === 'power_plant' ||
+                      st === 'gas_plant'
                     ? 'steel_auto'
                     : st === 'semiconductor_fab' ||
                         st === 'electronics_plant' ||
@@ -6583,7 +5049,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
   }
 
   yield 'civs';
-  recalculateTerritories(ctx);
+  const territoryOwnersChanged = recalculateTerritories(ctx);
   ctx.recalculatePopAndCap();
   let zonePioneersMovedIn = false;
   for (const civ of ctx.civs) {
@@ -6616,7 +5082,19 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
     }
   }
   yield 'territory';
-  const postSystemsByCiv = yield* evaluateCitySystemsSteps(ctx, { reuseBorders: true });
+  const afterAiRoadWaterVer =
+    (ctx as { roadOrWaterDirtyVersion?: number }).roadOrWaterDirtyVersion ??
+    (ctx as { structureDirtyVersion?: number }).structureDirtyVersion ??
+    -1;
+  const roadWaterUnchanged =
+    beforeAiRoadWaterVer >= 0 && afterAiRoadWaterVer === beforeAiRoadWaterVer;
+  const postOwnedTiles: Tile[] = [];
+  const postSystemsByCiv = yield* evaluateCitySystemsSteps(ctx, {
+    reuseBorders: true,
+    outOwnedTiles: postOwnedTiles,
+    reuseOwnerAndLandBits: territoryOwnersChanged === 0 && !directOwnerChanged && roadWaterUnchanged,
+    reuseRoadWithin4: roadWaterUnchanged,
+  });
   yield 'cityAfter';
 
   const postStatsByCiv = new Map<
@@ -6633,36 +5111,33 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
       });
     }
   }
-  for (let y = 0; y < MAP_SIZE; y++) {
-    const row = ctx.tiles[y];
-    for (let x = 0; x < MAP_SIZE; x++) {
-      const t = row[x];
-      if (t.ownerCivId === null) continue;
-      const entry = postStatsByCiv.get(t.ownerCivId);
-      if (!entry) continue;
-      if (t.plagueTimer > 0) entry.plaguedTiles++;
-      if (t.structure !== 'none' && t.structure !== 'ruins') {
-        if (t.buildProgress < 100) {
-          if (isMultiTilePrimary(t)) entry.stat.blueprints++;
-          if (getStructureZoneCategory(t.structure) !== 'none') {
-            accumulateStructureCount(ctx, entry.stat, t);
-          }
-        } else {
+  for (let i = 0; i < postOwnedTiles.length; i++) {
+    const t = postOwnedTiles[i];
+    if (t.ownerCivId === null) continue;
+    const entry = postStatsByCiv.get(t.ownerCivId);
+    if (!entry) continue;
+    if (t.plagueTimer > 0) entry.plaguedTiles++;
+    if (t.structure !== 'none' && t.structure !== 'ruins') {
+      if (t.buildProgress < 100) {
+        if (isMultiTilePrimary(t)) entry.stat.blueprints++;
+        if (getStructureZoneCategory(t.structure) !== 'none') {
           accumulateStructureCount(ctx, entry.stat, t);
-          if (t.structure === 'wonder') entry.wonderPresent = true;
-          if (
-            isMultiTilePrimary(t) &&
-            !isVacant(t) &&
-            (t.missingUtility === 'road' ||
-              t.missingUtility === 'water' ||
-              t.missingUtility === 'power') &&
-            getStructureZoneCategory(t.structure) === 'residential'
-          ) {
-            const def = STRUCTURE_DEFS[t.structure];
-            const baseBeds = def.housing + (eraWeight(t.structureEra) - 1) * 2 + (t.level - 1) * 4;
-            const multLost = t.missingUtility === 'road' ? 0.45 : t.missingUtility === 'water' ? 0.28 : 0.22;
-            entry.potentialUtilityBeds += Math.max(1, Math.round(baseBeds * multLost));
-          }
+        }
+      } else {
+        accumulateStructureCount(ctx, entry.stat, t);
+        if (t.structure === 'wonder') entry.wonderPresent = true;
+        if (
+          isMultiTilePrimary(t) &&
+          !isVacant(t) &&
+          (t.missingUtility === 'road' ||
+            t.missingUtility === 'water' ||
+            t.missingUtility === 'power') &&
+          getStructureZoneCategory(t.structure) === 'residential'
+        ) {
+          const def = STRUCTURE_DEFS[t.structure];
+          const baseBeds = def.housing + (eraWeight(t.structureEra) - 1) * 2 + (t.level - 1) * 4;
+          const multLost = t.missingUtility === 'road' ? 0.45 : t.missingUtility === 'water' ? 0.28 : 0.22;
+          entry.potentialUtilityBeds += Math.max(1, Math.round(baseBeds * multLost));
         }
       }
     }

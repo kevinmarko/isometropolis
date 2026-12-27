@@ -41,6 +41,7 @@ import { isNightlifeVenue } from './nightlife.ts';
 import { hpVisualCrossed } from './war/damageBucket.ts';
 import { clearStreetRoute } from './responderPath.ts'; // [review-fix]
 import { getServiceStrength } from './serviceCapacity.ts';
+import { recordDisasterLoss } from './disasterRecovery.ts';
 // [feat-budget-emergency]
 import { getDepartmentBudgetMult } from './constants.ts';
 import { fundingEffect, fundingPct } from './budget.ts';
@@ -670,6 +671,8 @@ export function stepIncidentsRealtime(ctx: WorldContext, dt: number): void {
 
 function burnDown(ctx: WorldContext, inc: CityIncident): void {
   inc.burnedDown = true;
+  const burntTile = ctx.tiles[inc.y]?.[inc.x];
+  if (burntTile) recordDisasterLoss(ctx, burntTile, 'fire');
   ctx.destroyStructureAt(inc.x, inc.y, true);
   // Clear onFire & scorch the burned footprint so freshly collapsed buildings hand off cleanly to collapse burst + smoldering charred rubble.
   eachFootprintTile(ctx, inc, (ft) => {

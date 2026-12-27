@@ -13,7 +13,7 @@ import { emitBridgeTile } from '../render3d/roads/bridges.ts';
 import { getRoadDeckHeightAt } from '../render3d/roads/splines.ts';
 import type { ChunkBuildContext } from '../render3d/chunkTypes.ts';
 import { resolveRideLotFrame, lotLocalToWorld } from '../render3d/buildings/ridePaths.ts';
-import { stratifiedIndex } from '../render3d/buildings/spatialVariety.ts';
+import { pocketParkStyleIndex } from '../render3d/buildings/waterfrontParkStyles.ts';
 import { setBaseDesignsOnly } from '../render3d/buildings/designSeed.ts';
 import {
   KineticInfra3D,
@@ -936,7 +936,8 @@ describe('KineticInfra3D animated fountains', () => {
     // Classic park with variant === 0 fountain
     let px = 22;
     const py = 20;
-    const neededVar = (4 - stratifiedIndex(px, py, 4, 601)) % 4;
+    let neededVar = 0;
+    while (pocketParkStyleIndex(px, py, neededVar) !== 0) neededVar++;
     placeStruct(world, px, py, 'park', { variant: neededVar });
     placeStruct(world, 26, 20, 'campus_quad');
     placeStruct(world, 32, 20, 'art_museum'); // 2 fountains

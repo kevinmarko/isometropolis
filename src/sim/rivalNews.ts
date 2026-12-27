@@ -27,6 +27,8 @@ export interface RivalNewsState {
   armies?: Record<string, ArmyNewsEntry>;
   /** Tick of the last "war drags on" line per war, keyed by sorted pair `${lowId}:${highId}`. */
   warMark?: Record<string, number>;
+  /** Last announced rival festival/parade event id per rival civ id (optional so old saves load). */
+  festivalSeen?: Record<number, number>;
 }
 
 export interface ArmyNewsEntry {
@@ -54,6 +56,8 @@ export interface RivalNewsWorld {
    */
   paceYearTicks?: number;
   rivalNews?: RivalNewsState;
+  /** Active city events (used to announce rival festivals/parades). */
+  events?: ReadonlyArray<import('../types.ts').CityEvent>;
   /** Field army of an AI civ, when it has one (WorldState.campaignInfo). Omitted in minimal worlds. */
   campaignInfo?(civId: number): CampaignView | null;
   addChronicle(
@@ -344,6 +348,25 @@ export function stepRivalNews(world: RivalNewsWorld): void {
   }
 
   collectWarNews(world, st, rivals, player, tick, seeding, cands);
+
+  // Rival city festivals & parades (announced once per event id with a jump-to focus tile)
+  if (!seeding && world.events && world.events.length > 0) {
+    const festSeen = (st.festivalSeen ??= {});
+    for (const ai of rivals) {
+      const ev = world.events.find(
+        (e) => e.civId === ai.id && (e.phase === 'arriving' || e.phase === 'live')
+      );
+      if (!ev || festSeen[ai.id] === ev.id) continue;
+      cands.push({
+        text: `🎉 ${ai.name} is celebrating ${ev.title}!`,
+        severity: 'good',
+        focus: { x: ev.x, y: ev.y },
+        commit: () => {
+          festSeen[ai.id] = ev.id;
+        },
+      });
+    }
+  }
 
   if (seeding) {
     st.lastStandingsTick = tick;

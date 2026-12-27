@@ -444,7 +444,12 @@ export class FreightNetwork {
 
     const st = t.structure;
     if (isStage1ExtractorOrPort(st)) {
-      if ((st === 'dock' || st === 'cargo_seaport' || st === 'cargo_quay') && t.blockaded) {
+      const exhaustedDeposit =
+        (st === 'coal_mine' && (t.resourceNode !== 'coal' || (t.resourceAmount ?? 1) <= 0)) ||
+        (st === 'oil_derrick' && (t.resourceNode !== 'oil' || (t.resourceAmount ?? 1) <= 0));
+      if (exhaustedDeposit) {
+        // Exhausted mine/derrick no longer seeds Stage 1 freight reachability.
+      } else if ((st === 'dock' || st === 'cargo_seaport' || st === 'cargo_quay') && t.blockaded) {
         this.blockadedPorts.push(t);
       } else {
         this.extractors.push(t);

@@ -427,14 +427,15 @@ describe('parades', () => {
 });
 
 describe('who gets events', () => {
-  it('rival civs never get events', () => {
+  it('rival civs keep their legacy venue surge schedule clean and never leak player issues or crime', () => {
     const { world, civId } = makeTown();
     const rival = world.civs.find((c) => c.id !== civId)!;
     rival.isAlive = true;
     for (let y = 70; y <= 76; y++) for (let x = 44; x <= 56; x++) world.tiles[y][x].ownerCivId = rival.id;
     setStruct(world, 50, 72, 'stadium', rival.id);
     tick(world, 30);
-    expect((world.events ?? []).every((e) => e.civId === civId)).toBe(true);
+    const rivalEvents = (world.events ?? []).filter((e) => e.civId === rival.id);
+    expect(rivalEvents.every((e) => e.issues.length === 0)).toBe(true);
     const rivalEntry = rival.tourism?.activeEventSurges.find((v) => v.x === 50 && v.y === 72);
     expect(rivalEntry?.eventPhase).toBeUndefined();
   });
@@ -537,17 +538,22 @@ describe('news and views', () => {
 });
 
 describe('review fixes', () => {
-  it('restoreFromSnapshot clears events and incidents and their schedules', () => {
+  it('restoreFromSnapshot clears non-parade events and incidents while persisting active parades', () => {
     const { world } = makeTown();
-    startCityEvent(world, 'parade', world.tiles[58][50]);
-    expect(world.events!.length).toBeGreaterThan(0);
+    const parade = startCityEvent(world, 'parade', world.tiles[58][50]);
+    expect(parade).not.toBeNull();
+    world.events!.push({
+      ...parade!,
+      id: 999999,
+      kind: 'exhibition',
+    });
     world.incidents = [{ id: 1 } as never];
     const snap = world.toSnapshot();
     world.restoreFromSnapshot(snap, true);
-    expect(world.events).toEqual([]);
+    expect(world.events?.map((e) => e.id)).toEqual([parade!.id]);
     expect(world.incidents).toEqual([]);
     tick(world, 5);
-    expect((world.events ?? []).filter((e) => e.kind === 'parade' || e.kind === 'exhibition')).toEqual([]);
+    expect((world.events ?? []).filter((e) => e.kind === 'exhibition')).toEqual([]);
   });
 
   it('drops AI police cars from an old save on restore', () => {

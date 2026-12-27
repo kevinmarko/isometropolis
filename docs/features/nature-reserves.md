@@ -183,5 +183,4 @@ Tests: `civAiNatureWaterfront.test.ts`.
 - A dome or tower with no lodge nearby is not a complex and shows no card.
 - Reefs on a world that has just loaded are not recognised by the placement veto until the first city pass has recorded the
   climate.
-- The 3D pieces were verified by geometry tests, not yet by eye in the game: a `playtest` / `art-review` pass on the lodge
-  veranda roof, the aquarium wave roof and the enclosure animals is still due.
+- **Visual QA (2026-12-26, Chrome Metal on `:5190`, `feat/player-tools-camera-ux`):** Inspected `reserve_lodge`, chained `nature_boardwalk` segments, `wildlife_enclosure`, and `coastal_aquarium` (day and night). Confirmed the lodge veranda roof/chimney, boardwalk T-junction lantern snaps into the lodge and enclosure, enclosure glass viewing wall/habitat pond, and the aquarium's three barrel-vault wave roofs, ocean-tank drum, and tide-pool deck facing the water all ground cleanly with zero gaps. Minor polish note: at night the aquarium wave roofs read slightly pale grey-white under moonlight with subtle blue accent glow; lodge lighting is modest (two warm veranda lanterns).

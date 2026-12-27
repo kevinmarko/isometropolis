@@ -362,7 +362,7 @@ describe('follow card controls', () => {
   it('Photo keeps following, and says how to get back', () => {
     const at = mainSrc.indexOf("getElementById('btn-follow-photo')");
     const handler = mainSrc.slice(at, mainSrc.indexOf('\n});', at));
-    expect(handler).toContain('togglePhotoMode(true)');
+    expect(handler).toContain('photoModeCtrl.toggle(true)');
     expect(handler).not.toContain('followCam.stop()');
     expect(handler).toMatch(/showToast\([^)]*Esc/);
     // The hint also stays on the photo bar, since the notice fades

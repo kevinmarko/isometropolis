@@ -15,7 +15,7 @@ import {
   themeParkTransitRidershipMult,
   type ThemeParkEvaluation,
 } from '../themeParkSynergy.ts';
-import { billReserveFeed, evaluateBusinessEcosystem } from '../businessEcosystem.ts';
+import { billFuelAutoImports, billReserveFeed, evaluateBusinessEcosystem } from '../businessEcosystem.ts';
 import { evaluateCivEducation } from '../education.ts';
 import { stepDeathcareTick } from '../deathcare.ts';
 import { stepHomelessnessTick } from '../homelessness.ts';
@@ -55,6 +55,7 @@ import {
   type CivLaborInput,
 } from '../regional.ts';
 import { getNightModifiers, getSeasonalModifiers } from '../seasons.ts';
+import { stepSeasonalTransitAutoBalance } from '../transitAutoBalance.ts';
 import { evaluateUtilityPeakCrises, powerPlantCapacityMw } from '../gridCrises.ts';
 import { isPowerSourceType, isUtilitySiteType } from '../utilities/common.ts';
 import { collectUtilitySite, runUtilityHooks } from '../utilities/hooks.ts';
@@ -2414,7 +2415,19 @@ export function aggregateCivReportsPass(s: AggregateCivReportsState): void {
       if (!isVacant(t)) {
         const readyForGoods = t.buildProgress >= 80 || getStructureZoneCategory(t.structure) !== 'industrial';
         if (readyForGoods) {
-          acc.goodsProduced += goodsOutputOf(t.structure, t.level) * footprintMult * utilMult * nightIndMult;
+          const tDist = t.districtId != null ? districtById.get(t.districtId) : undefined;
+          const cleanAirIndMult =
+            tDist?.policies.cleanAirZone &&
+            (zone === 'industrial' ||
+              t.structure === 'factory' ||
+              t.structure === 'forge' ||
+              t.structure === 'steel_mill' ||
+              t.structure === 'auto_plant' ||
+              t.structure === 'titan_foundry')
+              ? 0.9
+              : 1.0;
+          acc.goodsProduced +=
+            goodsOutputOf(t.structure, t.level) * footprintMult * utilMult * nightIndMult * cleanAirIndMult;
         }
         acc.goodsDemanded += goodsDemandOf(t.structure, t.level) * footprintMult;
         const stc = t.structure;
@@ -2652,13 +2665,20 @@ export function aggregateCivReportsPass(s: AggregateCivReportsState): void {
     civ.supplyChainReport = spReport;
     // Built fresh even when the supply report is reused: the player may just have closed (or cut) a link
     const freight = buildFreightComponents(tiles, civ, acc.civOwnedTiles, unownedRailTiles);
+    const hasBorderFreightGateway = borderConnections.some(
+      (b) => b.civId === civ.id && (b.kind === 'rail' || b.kind === 'highway' || b.kind === 'sea')
+    );
     const ecoEval = evaluateBusinessEcosystem(tiles, civ, acc.civOwnedTiles, freight, {
       listShortages: civ.id === ctx.chosenCivId,
       depositCandidates: bareDepositTiles,
+      hasBorderFreightGateway,
     });
     civ.businessEcosystem = ecoEval.report;
     // Reserved coal is taken on the live world tick only: building, zoning and loading all re-run this pass.
-    if (opts?.advanceNeighborhoodTick) billReserveFeed(ctx, civ, ecoEval.report);
+    if (opts?.advanceNeighborhoodTick) {
+      billReserveFeed(ctx, civ, ecoEval.report);
+      billFuelAutoImports(ctx, civ, ecoEval.report);
+    }
     let b2bGoodsBonus = 0;
     for (const [pt, bonus] of ecoEval.tileBonuses.entries()) {
       if (bonus.outputMult <= 1) continue;
@@ -2747,8 +2767,20 @@ export function aggregateCivReportsPass(s: AggregateCivReportsState): void {
         disasterMods.powerDemandMult
       ).toFixed(1)
     );
+    const freightCoalMwBonus =
+      (ecoEval.report.powerPlantsFueledByFreight ?? 0) * powerPlantCapacityMw(civ.era) * 0.06;
+    const freightGasMwBonus =
+      (ecoEval.report.gasPlantsFueledByFreight ?? 0) *
+      (civ.era >= 3 ? 1000 : civ.era >= 2 ? 360 : 0) *
+      0.08;
     const basePowerCapacity = Number(
-      ((acc.powerPlants * powerPlantCapacityMw(civ.era) * coalPowerBonusMult(civ) + acc.utilSourceMw) * utilBudgetMult).toFixed(1)
+      (
+        (acc.powerPlants * powerPlantCapacityMw(civ.era) * coalPowerBonusMult(civ) +
+          freightCoalMwBonus +
+          freightGasMwBonus +
+          acc.utilSourceMw) *
+        utilBudgetMult
+      ).toFixed(1)
     );
     // Grid batteries (src/sim/cleanTech/storage.ts): idempotent within one tick; MW released from storage rescues the
     // peak before brownouts are judged.
@@ -2847,6 +2879,9 @@ export function aggregateCivReportsPass(s: AggregateCivReportsState): void {
       tileBonuses: ecoEval.tileBonuses,
       activeCruiseShips,
     });
+    if (opts?.advanceNeighborhoodTick) {
+      stepSeasonalTransitAutoBalance(ctx, civ);
+    }
 
     const microSummary = microSummaryByCiv.get(civ.id) ?? { bikeLaneTiles: 0, bikeShareDocks: 0, emissionsSavedPct: 0 };
     const mpHsrLinks = (ctx.completedRegionalMegaprojects ?? []).filter(

@@ -87,7 +87,7 @@ export interface UxDeps {
   onRevealAnchor?(el: Element): void;
   onLotDesign?(action: 'reroll' | 'pick' | 'reset', x: number, y: number): void;
   /** A quick action on the building card, for the building whose corner is (x, y). */
-  onCardAction?(action: InspectActionKind | 'route-query', x: number, y: number): void;
+  onCardAction?(action: InspectActionKind | 'route-query' | 'ride-coaster' | 'watch-pin', x: number, y: number): void;
 }
 
 export interface BuildingCardInfo {
@@ -101,6 +101,8 @@ export interface BuildingCardInfo {
   actions?: InspectAction[];
   canRouteQuery?: boolean;
   routeQueryOn?: boolean;
+  canRideCoaster?: boolean;
+  watchPinned?: boolean;
 }
 
 const esc = (s: unknown): string =>
@@ -314,7 +316,7 @@ export class UxHud {
       if (action) {
         const ax = Number(action.dataset.x);
         const ay = Number(action.dataset.y);
-        if (Number.isFinite(ax) && Number.isFinite(ay)) this.deps.onCardAction?.(action.dataset.uxAction as InspectActionKind | 'route-query', ax, ay);
+        if (Number.isFinite(ax) && Number.isFinite(ay)) this.deps.onCardAction?.(action.dataset.uxAction as InspectActionKind | 'route-query' | 'ride-coaster' | 'watch-pin', ax, ay);
         return;
       }
       const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-ux-design]');
@@ -420,9 +422,23 @@ export class UxHud {
     const actionButton = (action: string, label: string, extra = ''): string =>
       `<button type="button" class="secondary-btn" data-ux-action="${action}" data-x="${info.x}" data-y="${info.y}"${extra}>${esc(label)}</button>`;
     const actions = (info.actions ?? []).map((a) => actionButton(a.kind, a.label, a.kind === 'demolish' ? ` title="${esc(DEMOLISH_TITLE)}"` : ''));
+    if (info.canRideCoaster) {
+      actions.push(
+        actionButton('ride-coaster', '🎢 Ride', ' title="Ride this coaster from the front seat in the live 3D city"')
+      );
+    }
     if (info.canRouteQuery) {
       actions.push(
         actionButton('route-query', '🧭 Route Query', ` aria-pressed="${Boolean(info.routeQueryOn)}" title="Show where this building's trips go (/)"`)
+      );
+    }
+    if (info.watchPinned !== undefined) {
+      actions.push(
+        actionButton(
+          'watch-pin',
+          info.watchPinned ? '📌 Watching' : '📌 Watch',
+          ` aria-pressed="${Boolean(info.watchPinned)}" title="Pin this tile to your Watch Cards tray"`
+        )
       );
     }
     const actionBar = actions.length ? `<div class="ux-actions" role="group" aria-label="Quick actions">${actions.join('')}</div>` : '';

@@ -3205,9 +3205,62 @@ function buildMarket(lot: Lot): void {
   });
 
   const variant = Math.floor(r(1) * 3);
-  // Era 1 rustic swap (timber/thatch pavilion) applies to every theme except pantheon, matching buildTavern/buildBank
+  // Era-aware base market (era 1 rustic, era 2 guild stone/terracotta, era 3 Victorian iron/brick, era 4 modernist canopy, era 5 eco-glass)
   const eraOneRustic = lot.era <= 1 && style !== 'pantheon';
-  if (variant === 0 && style !== 'glass') {
+  const eraFourModern = lot.era === 4 && style !== 'pantheon' && style !== 'medieval';
+  const eraFiveEco = lot.era >= 5 && style !== 'pantheon' && style !== 'medieval';
+  if (variant <= 1 && style !== 'glass' && (eraFourModern || eraFiveEco)) {
+    // Era 4 mid-century terrazzo canopy pavilion / Era 5 eco-glass-and-timber market hall with sedum roof margin
+    const u0 = -hu + MARGIN, u1 = hu - MARGIN, v0 = -hv + MARGIN, v1 = hv - MARGIN;
+    const h = FLOOR_H * (eraFiveEco ? 1.52 : 1.32);
+    const pTop = plinth(f, u0, v0, u1, v1, 0.011, 0.022, wc(eraFiveEco ? P.limestone[1] : P.concrete[2]), 0.005);
+    const wall = wc(eraFiveEco ? rgb('#c89f72') : P.concrete[1]);
+    const trim = wc(eraFiveEco ? P.steelDark : rgb('#e8e4da'));
+    f.rbox(s, u0 + 0.02, v0 + 0.02, u1 - 0.02, v1 - 0.02, 0.011, h, wall);
+    windowsAround(f, u0 + 0.02, v0 + 0.02, u1 - 0.02, v1 - 0.02, [pTop + 0.012], lot.tx * 47 + lot.ty, {
+      wFrac: eraFiveEco ? 0.8 : 0.66,
+      winH: h - 0.055,
+      lit: boarded ? 0 : lit,
+      sill: trim,
+    });
+    const slabY = 0.011 + h;
+    // Wide cantilevered canopy slab with era-appropriate roof finish
+    f.rbox(s, u0 - 0.01, v0 - 0.01, u1 + 0.01, v1 + 0.02, slabY, 0.022, trim, {
+      top: eraFiveEco ? wc(rgb('#557f52')) : wc(FLAT_ROOF[1]),
+    });
+    if (eraFiveEco) {
+      // Crisp parapet framing the sedum roof + steel curb grounding the glazed ridge skylight monitor
+      parapet(f, u0 - 0.01, v0 - 0.01, u1 + 0.01, v1 + 0.02, slabY + 0.022, 0.026, 0.018, wc(rgb('#e8e4da')));
+      const skW = Math.min(0.24, (v1 - v0) * 0.42);
+      const gEmis = !boarded && lit > 0 ? 2.52 : 0;
+      f.rbox(f.b.m, u0 + 0.075, -skW / 2 - 0.004, u1 - 0.075, skW / 2 + 0.004, slabY + 0.022, 0.008, P.steelDark);
+      f.rbox(f.b.g, u0 + 0.08, -skW / 2, u1 - 0.08, skW / 2, slabY + 0.030, 0.042, boarded ? rgb('#232a33') : MUTED_GLASS, gEmis > 0 ? { e: gEmis } : {});
+      f.rbox(f.b.m, u0 + 0.075, -skW / 2 - 0.004, u1 - 0.075, skW / 2 + 0.004, slabY + 0.072, 0.008, P.steelDark);
+    } else {
+      // Era 4 mid-century raised clerestory fascia bar
+      const cw = Math.min(0.2, (v1 - v0) * 0.35);
+      f.rbox(s, u0 + 0.06, -cw / 2, u1 - 0.06, cw / 2, slabY + 0.024, 0.048, wc(P.concrete[3]));
+      windowsAround(f, u0 + 0.06, -cw / 2, u1 - 0.06, cw / 2, [slabY + 0.036], lot.tx * 53 + lot.ty, {
+        wFrac: 0.78,
+        winH: 0.026,
+        lit: boarded ? 0 : lit * 0.7,
+        sill: null,
+        noFloors: true,
+      }, [0, 2]);
+    }
+    if (!boarded && lit > 0) {
+      for (const lu of [u0 + 0.14, 0, u1 - 0.14]) {
+        if (Math.abs(lu) > u1 - 0.04) continue;
+        f.box(f.b.e, lu, slabY - 0.004, v1 + 0.006, 0.055, 0.004, 0.016, rgb('#ffe3a8'), { e: 2.75 });
+      }
+    }
+    if (!boarded) {
+      emitFrontageProp(f, -hu + 0.16, hv - 0.031, 0.011, 'planter', eraFiveEco ? wc(P.wood) : wc(P.concrete[2]));
+      emitFrontageProp(f, hu - 0.16, hv - 0.031, 0.011, 'rack', wc(P.steelDark));
+      const front = wallOf(u0 + 0.02, v0 + 0.02, u1 - 0.02, v1 - 0.02);
+      shopSign(lot, front, 0, slabY - 0.01, Math.min(0.14, front.w * 0.25), eraFiveEco ? wc(rgb('#2f6f4f')) : wc(pick(P.awnings, r(624))));
+    }
+  } else if (variant === 0 && style !== 'glass' && lot.era <= 3) {
     // Open-air striped market stalls with cargo crates & ridge-attached lanterns
     const cols = Math.max(2, Math.round(hu * 2));
     const rows = Math.max(2, Math.round(hv * 2));
@@ -3220,16 +3273,16 @@ function buildMarket(lot: Lot): void {
         // Stone/timber stall counter
         f.box(s, su, 0.011, sv, 0.18, 0.045, 0.12, wc(P.woodLight), { top: wc(P.wood) });
         for (const [du, dv] of [[-0.08, -0.05], [0.08, -0.05], [-0.08, 0.05], [0.08, 0.05]]) {
-          f.box(s, su + du, 0.056, sv + dv, 0.01, 0.055, 0.01, wc(P.timber));
+          f.box(s, su + du, 0.056, sv + dv, 0.01, 0.055, 0.01, lot.era >= 3 ? P.steelDark : wc(P.timber));
         }
         // Ridge beam + pitched canopy (eave overhang + valance)
-        f.box(s, su, 0.111, sv, 0.17, 0.008, 0.01, wc(P.timber));
+        f.box(s, su, 0.111, sv, 0.17, 0.008, 0.01, lot.era >= 3 ? P.steelDark : wc(P.timber));
         pitchedRoof(f, su - 0.095, sv - 0.065, su + 0.095, sv + 0.065, 0.111, 0.042, aw, {
           kind: 'gable',
           ridgeU: true,
           overhang: 0.01,
           thickness: 0.008,
-          trim: shade(aw, 0.8),
+          trim: lot.era >= 3 ? P.steelDark : shade(aw, 0.8),
           gableWall: shade(aw, 0.85),
           ridgeCap: false,
         });
@@ -3275,9 +3328,11 @@ function buildMarket(lot: Lot): void {
           f.tri(s, [cu + 0.012, by - 0.002, -0.0016], [cu, by - 0.028, -0.0016], [cu - 0.012, by - 0.002, -0.0016], col);
         }
       });
-      if (lot.w >= 2) fountain(f, 0, 0, 0.17, 0.011, lit > 0);
+      if (lot.w >= 2 && lot.era >= 2) fountain(f, 0, 0, 0.17, 0.011, lit > 0);
+      else if (lot.w >= 2 && lot.era <= 1) brazier(f, 0, 0, 0.011, 1.0, lit > 0);
       bench(f, -hu + 0.12, hv - 0.05, true, 0.011);
-      lampPost(f, hu - 0.1, hv - 0.05, 0.011, 0.085, lit > 0);
+      if (lot.era <= 1) brazier(f, hu - 0.1, hv - 0.05, 0.011, 0.75, lit > 0);
+      else lampPost(f, hu - 0.1, hv - 0.05, 0.011, 0.085, lit > 0);
     }
   } else if (eraOneRustic) {
     // Era 1 timber-post & thatch covered trading pavilion (scales across 1x1..2x2 lots with trade stalls & baskets)
@@ -3463,7 +3518,7 @@ function buildMarket(lot: Lot): void {
         const cv = side === 0 ? v1 : side === 2 ? v0 : (v0 + v1) / 2;
         const nu = side === 1 ? 1 : side === 3 ? -1 : 0;
         const nv = side === 0 ? 1 : side === 2 ? -1 : 0;
-        archFace(f, isLit ? f.b.e : f.b.g, cu, cv, nu, nv, tc, hw, pTop + 0.004, pTop + archH, P.shop, isLit ? 2.54 : 0, 0.004, 6);
+        archFace(f, f.b.g, cu, cv, nu, nv, tc, hw, pTop + 0.004, pTop + archH, P.shop, isLit ? 0.195 : 0, 0.004, 6);
       }
     }
     for (const [pu, pv] of [[u0 + 0.01, v0 + 0.01], [u1 - 0.01, v0 + 0.01], [u0 + 0.01, v1 - 0.01], [u1 - 0.01, v1 - 0.01]]) {
@@ -3479,7 +3534,7 @@ function buildMarket(lot: Lot): void {
       f.rbox(s, um - 0.06, vm - 0.06, um + 0.06, vm + 0.06, cTop + 0.08, 0.05, trim);
       const cupLit = !boarded && lit > 0;
       for (const [cu, cv, nu, nv] of [[um, vm + 0.06, 0, 1], [um + 0.06, vm, 1, 0], [um, vm - 0.06, 0, -1], [um - 0.06, vm, -1, 0]] as const) {
-        f.face(cupLit ? f.b.e : f.b.g, cu, cv, nu, nv, -0.028, 0.028, cTop + 0.094, cTop + 0.122, P.winDay, cupLit ? 2.76 : 0, 0.003);
+        f.face(f.b.g, cu, cv, nu, nv, -0.028, 0.028, cTop + 0.094, cTop + 0.122, P.winDay, cupLit ? 2.55 : 0, 0.003);
       }
       f.dome(s, um, cTop + 0.13, vm, 0.052, wc(P.copper), 8, 4, 0.9);
       frontGable(lot, um, 0.1, 0.065, { vEave: v1 + 0.022, yEave: cTop + 0.014, run: (v1 - v0) / 2 + 0.022, rise: 0.11, wall, roof: roofCol, trim });
@@ -3530,10 +3585,19 @@ function buildMarket(lot: Lot): void {
 
 function buildTavern(lot: Lot): void {
   const { f, hu, hv, r, lit, abandoned, damaged } = lot;
-  // Era 1 is the thatched, timber-framed look in every theme except pantheon, so walls, roof and awning agree;
-  // pantheon era-1 taverns keep their themed design
+  // Era-aware style resolution (1 rustic, 2 medieval guild, 3 brick/Victorian, 4-5 modern/glass unless pantheon)
   const eraOneRustic = lot.era <= 1 && lot.style !== 'pantheon';
-  const style = eraOneRustic ? 'medieval' : lot.style;
+  const style = eraOneRustic
+    ? 'medieval'
+    : lot.style === 'pantheon'
+      ? 'pantheon'
+      : lot.era === 2
+        ? (lot.style === 'glass' ? 'medieval' : lot.style)
+        : lot.era >= 5
+          ? 'glass'
+          : lot.era === 4 && lot.style === 'medieval'
+            ? 'glass'
+            : lot.style;
   const s = f.b.s;
   const boarded = abandoned || damaged;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
@@ -3542,7 +3606,7 @@ function buildTavern(lot: Lot): void {
   const u0 = -hu + MARGIN + 0.02, u1 = hu - MARGIN - 0.02, v0 = -hv + MARGIN, v1 = hv - MARGIN - 0.06;
   const warmLit = boarded ? 0 : Math.max(lit, lit > 0 ? 0.88 : 0);
   const wall = wc(style === 'medieval' ? P.stucco[0] : style === 'glass' ? P.modern[1] : pick(P.bricks, r(1)));
-  const trim = wc(style === 'medieval' ? P.timber : P.limestone[1]);
+  const trim = wc(style === 'medieval' ? P.timber : style === 'glass' ? P.steelDark : P.limestone[1]);
   const roof = wc(eraOneRustic ? P.thatch : style === 'medieval' ? P.terracottaDark : pick(P.roofTones, r(7)));
   const awCol = wc(pick(P.awnings, r(2)));
 
@@ -3732,9 +3796,20 @@ function flagpole(lot: Lot, u: number, y: number, v: number, col: RGB): void {
 
 function buildBank(lot: Lot): void {
   const { f, hu, hv, level, r, lit, abandoned, damaged } = lot;
-  // Era 1 banks are the fieldstone stronghouse in every theme except pantheon (matches the era-1 thatch market/tavern)
+  // Era-aware bank styling across eras 1..5 (matches market/tavern; pantheon keeps its marble design)
   const eraOneRustic = lot.era <= 1 && lot.style !== 'pantheon';
-  const style = eraOneRustic ? 'medieval' : lot.style;
+  const eraFourModern = lot.era === 4 && lot.style !== 'pantheon';
+  const style = eraOneRustic
+    ? 'medieval'
+    : lot.style === 'pantheon'
+      ? 'pantheon'
+      : lot.era === 2
+        ? (lot.style === 'glass' ? 'medieval' : lot.style)
+        : lot.era === 3 || eraFourModern
+          ? 'brick'
+          : lot.era >= 5
+            ? 'glass'
+            : lot.style;
   const s = f.b.s;
   const boarded = abandoned || damaged;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
@@ -3745,14 +3820,14 @@ function buildBank(lot: Lot): void {
   const insetV = hv > 0.65 ? (hv - 0.5) * 0.34 : 0;
   const u0 = -hu + MARGIN + 0.02 + insetU, u1 = hu - MARGIN - 0.02 - insetU;
   const v0 = -hv + MARGIN + 0.02 + insetV * 0.7, v1 = hv - MARGIN - 0.08 - insetV * 1.1;
-  const trim = wc(P.limestone[2]);
+  const trim = wc(eraFourModern ? P.steelDark : P.limestone[2]);
 
   const br = r(6);
   if (style === 'glass') {
-    // Limestone & dark-steel colonnaded banking hall + muted slate-glass curtain tower / atrium skylight
+    // Era 5 crisp modern podium & dark-steel colonnaded banking hall + muted slate-glass curtain tower / atrium skylight
     const pTop = windowedBlock(f, u0, v0, u1, v1, 0.012, 2, {
-      wall: wc(P.limestone[1]),
-      trim,
+      wall: wc(P.modern[1]),
+      trim: wc(P.steelDark),
       roof: wc(FLAT_ROOF[0]),
       win: P.winDay,
       shop: true,
@@ -3793,9 +3868,9 @@ function buildBank(lot: Lot): void {
       }
     }
   } else if (style === 'brick') {
-    // Beaux-Arts / Art Deco brick & limestone bank with rusticated ground arcade
-    const wall = wc(pick(P.bricks, r(1)));
-    const pTop = plinth(f, u0, v0, u1, v1, 0.012, 0.034, wc(P.limestone[3]), 0.007);
+    // Beaux-Arts / Art Deco brick & limestone bank (Era 4: modernist concrete/limestone + dark-steel flat parapet)
+    const wall = wc(eraFourModern ? P.concrete[1] : pick(P.bricks, r(1)));
+    const pTop = plinth(f, u0, v0, u1, v1, 0.012, 0.034, wc(eraFourModern ? P.concrete[2] : P.limestone[3]), 0.007);
     const gH = FLOOR_H * 1.45;
     f.rbox(s, u0, v0, u1, v1, 0.012, gH, wc(P.limestone[1]));
     for (const [side, span] of [[0, u1 - u0], [1, v1 - v0], [2, u1 - u0], [3, v1 - v0]] as const) {
@@ -3809,7 +3884,7 @@ function buildBank(lot: Lot): void {
         const cv = side === 0 ? v1 : side === 2 ? v0 : (v0 + v1) / 2;
         const nu = side === 1 ? 1 : side === 3 ? -1 : 0;
         const nv = side === 0 ? 1 : side === 2 ? -1 : 0;
-        archFace(f, isLit ? f.b.e : f.b.g, cu, cv, nu, nv, tc, hw, pTop + 0.004, 0.012 + gH - 0.015, P.winDay, isLit ? 2.54 : 0, 0.004, 6);
+        archFace(f, f.b.g, cu, cv, nu, nv, tc, hw, pTop + 0.004, 0.012 + gH - 0.015, P.winDay, isLit ? 0.195 : 0, 0.004, 6);
       }
     }
     const bandTop = cornice(f, u0, v0, u1, v1, 0.012 + gH, trim, 0.014, 0.018);
@@ -3820,13 +3895,13 @@ function buildBank(lot: Lot): void {
     const topY = windowedBlock(f, cu0, cv0, cu1, cv1, bandTop, upperFl, {
       wall,
       trim,
-      roof: wc(SLATE),
+      roof: wc(eraFourModern ? FLAT_ROOF[1] : SLATE),
       bayW: 0.14,
       lit,
       boarded,
       piers: true,
       office: true,
-      parapet: br < 0.4,
+      parapet: eraFourModern || br < 0.4,
       clutter: false,
     }, lot.tx * 61 + lot.ty);
     const wP = Math.min(0.28, (u1 - u0) * 0.34);
@@ -3873,7 +3948,7 @@ function buildBank(lot: Lot): void {
         for (const side of [-1, 1]) banner(lot, front, side * (front.w / 2 - 0.045), bandTop + 0.03, bandTop + 0.13, wc(pick(P.awnings, r(626))));
       }
     }
-    if (br < 0.4) {
+    if (eraFourModern || br < 0.4) {
       // Stepped Deco parapet + glazed skylight pyramid
       f.rbox(s, cu0 + 0.03, cv1 - 0.024, cu1 - 0.03, cv1 + 0.002, topY + 0.016, 0.024, trim);
       const pw = (cu1 - cu0) * 0.44, pd = (cv1 - cv0) * 0.44;
@@ -3890,7 +3965,7 @@ function buildBank(lot: Lot): void {
       f.rbox(s, um - 0.05, vm - 0.05, um + 0.05, vm + 0.05, topY + 0.065 + 0.002, 0.03, trim);
       const cupLit = !boarded && lit > 0;
       for (const [cu, cv, nu, nv] of [[um, vm + 0.05, 0, 1], [um + 0.05, vm, 1, 0], [um, vm - 0.05, 0, -1], [um - 0.05, vm, -1, 0]] as const) {
-        f.face(cupLit ? f.b.e : f.b.g, cu, cv, nu, nv, -0.024, 0.024, topY + 0.073, topY + 0.092, P.winDay, cupLit ? 2.76 : 0, 0.003);
+        f.face(f.b.g, cu, cv, nu, nv, -0.024, 0.024, topY + 0.073, topY + 0.092, P.winDay, cupLit ? 2.55 : 0, 0.003);
       }
       f.dome(s, um, topY + 0.097, vm, 0.044, wc(P.copper), 8, 4, 0.85);
     } else {
@@ -3898,7 +3973,7 @@ function buildBank(lot: Lot): void {
       f.rbox(s, um - 0.045, vm - 0.045, um + 0.045, vm + 0.045, topY + 0.065, 0.032, trim);
       const cupLit = !boarded && lit > 0;
       for (const [cu, cv, nu, nv] of [[um, vm + 0.045, 0, 1], [um + 0.045, vm, 1, 0], [um, vm - 0.045, 0, -1], [um - 0.045, vm, -1, 0]] as const) {
-        f.face(cupLit ? f.b.e : f.b.g, cu, cv, nu, nv, -0.022, 0.022, topY + 0.072, topY + 0.091, P.winDay, cupLit ? 2.76 : 0, 0.003);
+        f.face(f.b.g, cu, cv, nu, nv, -0.022, 0.022, topY + 0.072, topY + 0.091, P.winDay, cupLit ? 2.55 : 0, 0.003);
       }
       f.dome(s, um, topY + 0.097, vm, 0.04, wc(P.copper), 8, 4, 0.9);
     }
@@ -4070,7 +4145,7 @@ function buildBank(lot: Lot): void {
       const cupLit = !boarded && lit > 0;
       const winY0 = cupTop - 0.028, winY1 = cupTop - 0.006;
       for (const [cu, cv, nu, nv] of [[0, vm + 0.055, 0, 1], [0.055, vm, 1, 0], [0, vm - 0.055, 0, -1], [-0.055, vm, -1, 0]] as const) {
-        f.face(cupLit ? f.b.e : f.b.g, cu, cv, nu, nv, -0.026, 0.026, winY0, winY1, P.winDay, cupLit ? 2.80 : 0, 0.003);
+        f.face(f.b.g, cu, cv, nu, nv, -0.026, 0.026, winY0, winY1, P.winDay, cupLit ? 2.55 : 0, 0.003);
       }
       f.dome(s, 0, cupTop, vm, 0.048, wc(P.copper), 8, 4, 0.95);
     } else {

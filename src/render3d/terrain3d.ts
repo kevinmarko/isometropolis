@@ -129,8 +129,19 @@ function isPavedRoadGround(t: Tile): boolean {
 }
 
 /** Winter is only white in a snowy winter (sim/seasons.ts); a mild one is a cold, muted, snowless frost. */
-function seasonGrass(base: RGB, season: Season, h: number, snowy = true, pal: ClimateTerrainPalette = DEFAULT_PAL): RGB {
-  if (season === 'Winter') return snowy ? mix(base, pal.snow, 0.82) : mix(base, C.frost, 0.5);
+function seasonGrass(
+  base: RGB,
+  season: Season,
+  h: number,
+  snowy = true,
+  pal: ClimateTerrainPalette = DEFAULT_PAL,
+  snowVar = 0
+): RGB {
+  if (season === 'Winter') {
+    if (!snowy) return mix(base, C.frost, 0.5);
+    const drift = Math.min(1, Math.max(0, h * 0.35 + snowVar * 0.65));
+    return mix(base, mix(pal.snow, pal.snowShade, 0.08 + drift * 0.32), 0.76 + drift * 0.07);
+  }
   if (season === 'Autumn') return mix(base, C.autumn, 0.45 + h * 0.1);
   if (season === 'Spring') return mix(base, C.springTint, 0.25);
   return base;
@@ -184,13 +195,22 @@ export function applyAlpineRock(c: RGB, vx: number, vy: number, hv: number, mf: 
 }
 
 /**
- * Low-frequency hue variation for open meadow vertices: hay patches (~36-tile features), damp deep-green patches and
- * smaller seed-head clumps. Colour only; position-static, so the near and far terrain agree and seasons / climates (which
- * already rebuild chunks) need no new signature input. Autumn pushes it x1.3, a mild Winter halves it and a snowy Winter
- * gets none (snow covers the grass). The caller skips beach, mountain, forest-dominated and all-water vertices.
- * Applied before crease shading and `seasonGrass`, so the seasons still win.
+ * Low-frequency hue variation for open meadow vertices: hay patches (~36-tile features), damp deep-green patches,
+ * smaller seed-head clumps, plus subtle moisture & elevation meadow tinting (zero extra draw calls/triangles).
+ * Colour only; position-static, so the near and far terrain agree. Autumn pushes it x1.3, a mild Winter halves it
+ * and a snowy Winter gets none (snow covers the grass). The caller skips beach, mountain, forest-dominated and
+ * all-water vertices. Applied before crease shading and `seasonGrass`, so the seasons still win.
  */
-export function applyMeadowTint(c: RGB, vx: number, vy: number, pal: ClimateTerrainPalette, season: Season, snowy: boolean): RGB {
+export function applyMeadowTint(
+  c: RGB,
+  vx: number,
+  vy: number,
+  pal: ClimateTerrainPalette,
+  season: Season,
+  snowy: boolean,
+  moisture = 50,
+  elevation = 1
+): RGB {
   if (!perfOn('meadowTint')) return c;
   const k = season === 'Winter' ? (snowy ? 0 : 0.5) : season === 'Autumn' ? 1.3 : 1;
   if (k === 0) return c;
@@ -202,6 +222,19 @@ export function applyMeadowTint(c: RGB, vx: number, vy: number, pal: ClimateTerr
   if (warm > 0) out = mix(out, pal.dryGrass, warm);
   if (lush > 0) out = mix(out, shade(pal.forestFloor, MEADOW_LUSH_SHADE), lush);
   if (clump > 0) out = mix(out, pal.dryGrass, clump);
+  // Subtle biome moisture modulation across open plains (damp valleys richer, dry plains paler)
+  if (moisture > 55) {
+    const damp = smooth01(55, 92, moisture) * 0.28 * k;
+    out = mix(out, shade(pal.forestFloor, 0.82), damp);
+  } else if (moisture < 45) {
+    const arid = smooth01(45, 10, moisture) * 0.22 * k;
+    out = mix(out, pal.dryGrass, arid);
+  }
+  // Subtle upland plain warming between lowland basins (~1) and hillside terraces (~2.3)
+  if (elevation > 1.15) {
+    const upland = smooth01(1.15, 2.25, elevation) * 0.22 * k;
+    out = mix(out, mix(pal.hill, pal.dryGrass, 0.48), upland);
+  }
   return out;
 }
 
@@ -1887,6 +1920,7 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
     const hit = vcCache.get(key);
     if (hit) return hit;
     let cnt = 0, forest = 0, fertile = 0, hill = 0, beach = 0, dry = 0, scorched = 0, mountain = 0;
+    let moistSum = 0;
     let campusN = 0;
     for (let dy = -1; dy <= 0; dy++) {
       for (let dx = -1; dx <= 0; dx++) {
@@ -1894,6 +1928,7 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
         if (nt && nt.structure !== 'none' && CAMPUS_STRUCTURES.has(nt.structure)) campusN++;
         if (!nt || isWaterTile(nt)) continue;
         cnt++;
+        moistSum += nt.moisture ?? 50;
         if (nt.terrain === 'mountain') mountain++; // [review-fix]
         if (nt.terrain === 'forest') forest++;
         else if (nt.terrain === 'fertile') fertile++;
@@ -1917,8 +1952,10 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
         c = mix(c, pal.dryGrass, 0.35 * (scorched / cnt));
         c = mix(c, C.scorched, 0.20 * (scorched / cnt));
       }
-      // Meadow hue patches on open grass only: not beaches, mountains or forest-dominated vertices
-      if (beach === 0 && mountain === 0 && forest / cnt < 0.5) c = applyMeadowTint(c, vx, vy, pal, season, snowy);
+      // Meadow hue + moisture/elevation patches on open grass only: not beaches, mountains or forest-dominated vertices
+      if (beach === 0 && mountain === 0 && forest / cnt < 0.5) {
+        c = applyMeadowTint(c, vx, vy, pal, season, snowy, moistSum / cnt, mesh.vertexH[key]);
+      }
       if (beach === 0) c = applyHillTint(c, vx, vy, mesh.vertexH[key], pal, season, snowy);
     }
     // Concave creases slightly darker, convex ridges slightly lighter
@@ -1931,7 +1968,8 @@ export function buildTerrainChunk(ctx: ChunkBuildContext): void {
     if (lap > 0.03) c = shade(c, 0.94);
     else if (lap < -0.03) c = shade(c, 1.04);
     c = shade(c, 1 + Math.min(0.04, hv * ELEV_UNIT * 0.03));
-    c = seasonGrass(c, season, hv * ELEV_UNIT, snowy, pal);
+    const snowVar = season === 'Winter' && snowy ? fbm2(vx * 0.055 + 7, vy * 0.055 - 11, 97) : 0;
+    c = seasonGrass(c, season, hv * ELEV_UNIT, snowy, pal, snowVar);
     if (mountain > 0 && cnt > 0) c = applyAlpineRock(c, vx, vy, hv, mountain / cnt, pal, season, snowy);
     // [review-fix] cooled basalt rim around lava lakes (the lava tiles themselves are drawn molten, see lavaHeatAt)
     if (lavaChunk) {

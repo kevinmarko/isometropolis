@@ -7,6 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import { TOOL_DEFS } from '../sim/constants.ts';
 import { WorldState } from '../sim/engine.ts';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 import { RUIN_LOSS_WARNING, isUnexploredRuin } from '../sim/tourism.ts';
 import type { Coord, Tile, ToolId } from '../types.ts';
 
@@ -57,7 +58,7 @@ function road(world: WorldState, x: number, y: number): void {
 
 /** A world holding one scene, which can be put back between tools so that thousands of cases share it. */
 function stage(scene: Scene): { world: WorldState; reset: () => void } {
-  const world = new WorldState('living_pantheon', 4242);
+  const world = cachedWorldFromKey('ruinSweep:living_pantheon:4242', () => new WorldState('living_pantheon', 4242));
   world.infiniteMana = true;
   const civ = world.getChosenCiv();
   civ.autoBuild = false;

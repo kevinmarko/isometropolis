@@ -8,6 +8,7 @@ import {
 import { STRUCTURE_DEFS, getFixedMultiTileDims } from '../sim/constants.ts';
 import { computeRegionalCompetition } from '../sim/diplomacy.ts';
 import { WorldState } from '../sim/engine.ts';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 import { createWorldMap } from '../sim/mapGen.ts';
 import { excavateRuinsTile, maybeDiscoverTunnelArtifact } from '../sim/tourism.ts';
 import { handleStructureDefeatedInCombat } from '../sim/warfare.ts';
@@ -119,7 +120,7 @@ function setStruct(
 }
 
 function setupSoloArena(era: EraId = 3): { world: WorldState; civId: number } {
-  const world = new WorldState('living_pantheon', 4242);
+  const world = cachedWorldFromKey('tourismArch:living_pantheon:4242', () => new WorldState('living_pantheon', 4242));
   world.infiniteMana = true;
   clearArena(world, null, 1);
   for (const c of world.civs) {

@@ -201,6 +201,64 @@ export function getSeasonalTourismModifiers(
   return { ...(SEASONAL_TOURISM_MODIFIERS[key] ?? DEFAULT_SEASONAL_TOURISM_MODIFIERS) };
 }
 
+export interface SeasonalTourismWave {
+  season: Season;
+  peakSector: 'beach' | 'alpine' | 'nature' | 'gardens';
+  headline: string;
+  beachBoardwalkMult: number;
+  skiAlpineMult: number;
+  gondolaScenicMult: number;
+  natureReserveMult: number;
+}
+
+const SEASONAL_TOURISM_WAVES: Record<Season, SeasonalTourismWave> = {
+  Summer: {
+    season: 'Summer',
+    peakSector: 'beach',
+    headline: 'Summer Beach & Boardwalk Peak',
+    beachBoardwalkMult: 1.45,
+    skiAlpineMult: 0.55,
+    gondolaScenicMult: 1.1,
+    natureReserveMult: 1.1,
+  },
+  Winter: {
+    season: 'Winter',
+    peakSector: 'alpine',
+    headline: 'Winter Ski & Alpine Gondola Wave',
+    beachBoardwalkMult: 0.55,
+    skiAlpineMult: 1.65,
+    gondolaScenicMult: 1.5,
+    natureReserveMult: 0.72,
+  },
+  Autumn: {
+    season: 'Autumn',
+    peakSector: 'nature',
+    headline: 'Autumn Foliage & Nature Reserve Peak',
+    beachBoardwalkMult: 0.85,
+    skiAlpineMult: 0.85,
+    gondolaScenicMult: 1.25,
+    natureReserveMult: 1.45,
+  },
+  Spring: {
+    season: 'Spring',
+    peakSector: 'gardens',
+    headline: 'Spring Gardens & Harbor Wave',
+    beachBoardwalkMult: 1.05,
+    skiAlpineMult: 0.95,
+    gondolaScenicMult: 1.05,
+    natureReserveMult: 1.2,
+  },
+};
+
+export function getSeasonalTourismWave(season?: Season | Lowercase<Season>): SeasonalTourismWave {
+  if (!season) return { ...SEASONAL_TOURISM_WAVES.Spring };
+  const key = season.toLowerCase();
+  if (key === 'summer') return { ...SEASONAL_TOURISM_WAVES.Summer };
+  if (key === 'winter') return { ...SEASONAL_TOURISM_WAVES.Winter };
+  if (key === 'autumn') return { ...SEASONAL_TOURISM_WAVES.Autumn };
+  return { ...SEASONAL_TOURISM_WAVES.Spring };
+}
+
 export function getNightModifiers(dayTime: number): NightModifiers {
   const safeDayTime = Number.isFinite(dayTime) ? dayTime : 0.28;
   const mod = safeDayTime % 1;

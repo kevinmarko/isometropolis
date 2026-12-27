@@ -183,7 +183,7 @@ export function buildPalazzoBank(lot: Lot): void {
         const tc = -span / 2 + (i + 0.5) * bw;
         const hw = Math.min(0.026, bw * 0.24) * (fl === 0 ? 1 : 0.85);
         const on = lit > 0 && h01(seed + i * 7 + k * 3, fl) < 0.55;
-        archFace(f, on ? f.b.g : s, cu, cv, nu, nv, tc, hw, yb + 0.022, yb + fH * (fl === 0 ? 0.86 : 0.78), on ? SMOKED_WIN : P.winDay, on ? 2.68 : 0, 0.004, 4);
+        archFace(f, on ? f.b.g : s, cu, cv, nu, nv, tc, hw, yb + 0.022, yb + fH * (fl === 0 ? 0.86 : 0.78), on ? SMOKED_WIN : P.winDay, on ? 0.195 : 0, 0.004, 4);
       }
     }
   }
@@ -201,13 +201,23 @@ export function buildPalazzoBank(lot: Lot): void {
     f.box(s, u1 - 0.04, y1 + 0.01, v1 + 0.006, 0.04, 0.05, 0.008, shade(trim, 1.05));
   });
 
-  // court behind on deep merged lots: a well head and two cypresses
+  // court behind on deep merged lots: a well head, cypress grove, and on 2x2+ a colonnaded garden wall & benches
   const courtV = v0 - (-hv + 0.08);
   if (courtV > 0.3) {
     const cv = (v0 + (-hv + 0.08)) / 2;
     f.cyl(s, 0, Y0, cv, 0.04, 0.03, shade(ashlar, 0.95), 10);
     detail(f, () => f.box(f.b.m, 0, Y0 + 0.03, cv, 0.06, 0.05, 0.006, P.steelDark));
     for (const t of [-1, 1]) f.tree(t * Math.min(0.3, bu * 0.7), cv, 0.42, r(714 + t), true, Y0);
+    if (hu >= 0.85 || hv >= 0.85) {
+      const cw = Math.min(hu - 0.12, bu + 0.28);
+      parapet(f, -cw, -hv + 0.08, cw, v0 - 0.02, Y0, 0.055, 0.024, shade(rustic, 0.92));
+      detail(f, () => {
+        for (const t of [-1, 1]) {
+          f.box(s, t * (cw * 0.45), Y0, cv + 0.12, 0.11, 0.02, 0.03, trim);
+          f.cyl(s, t * cw, Y0, hv - 0.06, 0.018, 0.05, shade(rustic, 0.85), 6);
+        }
+      });
+    }
   }
 }
 
@@ -236,7 +246,7 @@ export function buildJewelBoxBank(lot: Lot): void {
   const sand = wc(rgb('#b9875a'));
   const base = plinth(f, u0, v0, u1, v1, Y0, 0.03, sand, 0.006);
   const H = 0.25 + (lot.level >= 3 ? 0.03 : 0);
-  f.rbox(s, u0, v0, u1, v1, base, H, brick, { top: shade(brick, 0.7) });
+  f.rbox(s, u0, v0, u1, v1, base, H, brick, { top: wc(P.flatRoof[1]) });
 
   // a great arch on the front (+v) and on the street side (+u)
   const archTop = base + H - 0.062;
@@ -270,6 +280,9 @@ export function buildJewelBoxBank(lot: Lot): void {
   band(f, u0, v0, u1, v1, base + H - 0.036, 0.02, 0.004, terra);
   band(f, u0, v0, u1, v1, base + H - 0.014, 0.008, 0.005, wc(MOSAIC));
   const top = cornice(f, u0, v0, u1, v1, base + H, shade(terra, 0.9), 0.022, 0.022);
+  // Lifted flat gravel roof deck framed by a terracotta roofEdge (disjoint XZ, zero coplanar overlap)
+  f.flat(s, u0 + 0.017, v0 + 0.017, u1 - 0.017, v1 - 0.017, top + 0.002, wc(P.flatRoof[1]));
+  roofEdge(f, u0, v0, u1, v1, top + 0.002, 0.016, shade(terra, 0.9));
   detail(f, () => {
     for (const [cu, cv] of [[u0, v1], [u1, v1], [u1, v0]] as const) f.box(s, cu, base + H - 0.07, cv, 0.03, 0.045, 0.03, terra);
     // sandstone entrance step & bronze door surround lintel
@@ -283,7 +296,7 @@ export function buildJewelBoxBank(lot: Lot): void {
   // office annexe beside it on wider lots (capped at 0.6 so a 4-wide lot does not get a long terrace)
   const annexU0 = Math.max(-hu + 0.07, u0 - 0.6);
   if (u0 - annexU0 > 0.2) {
-    windowedBlock(f, annexU0, v0 + 0.05, u0 - 0.004, v1 - 0.03, Y0, 2, {
+    const annexTop = windowedBlock(f, annexU0, v0 + 0.05, u0 - 0.004, v1 - 0.03, Y0, 2, {
       wall: shade(brick, 1.08),
       trim: sand,
       roof: wc(P.flatRoof[1]),
@@ -294,15 +307,38 @@ export function buildJewelBoxBank(lot: Lot): void {
       office: true,
       clutter: false,
     }, lot.tx * 73 + lot.ty);
+    // 5th-facade sandstone-rimmed skylight & compact HVAC unit on the otherwise bare annex roof
+    detail(f, () => {
+      const au = (annexU0 + u0 - 0.004) / 2;
+      const av = (v0 + 0.05 + v1 - 0.03) / 2;
+      const aw = Math.min(0.16, (u0 - 0.004 - annexU0) * 0.48);
+      f.box(s, au, annexTop + 0.002, av, aw, 0.022, 0.14, sand, { top: wc(rgb('#6f8896')) });
+      if (u0 - 0.004 - annexU0 > 0.36) {
+        f.box(m, au + aw * 0.85, annexTop + 0.002, av - 0.1, 0.06, 0.024, 0.06, P.steelDark, { top: P.steel });
+      }
+    });
   } else if (u0 - (-hu + 0.03) > 0.08) {
     lawn(f, -hu + 0.04, v0, u0 - 0.02, v1, P.lawn, Y0);
   }
-  // customers' cars behind the bank on deep lots (at most four)
+  // customers' cars behind the bank on deep lots (at most four), plus corner civic pocket plaza on merged 2x2+ lots
   const backV = v0 - (-hv + 0.06);
   if (backV > 0.18) {
     const cv = (v0 + (-hv + 0.06)) / 2;
     const n = Math.min(4, Math.floor((u1 - (-hu + 0.1)) / 0.12));
     for (let i = 0; i < n; i++) car(f, u1 - 0.06 - i * 0.12, cv, false, pick(P.cars, r(725 + i)), Y0);
+    if (hu >= 0.85 || hv >= 0.85) {
+      detail(f, () => {
+        for (let i = 0; i <= n; i++) f.flat(s, u1 - i * 0.12 - 0.004, cv - 0.065, u1 - i * 0.12 + 0.004, cv + 0.065, Y0 + 0.002, P.white);
+      });
+    }
+  }
+  if ((hu >= 0.85 || hv >= 0.85) && -hu + 0.14 < annexU0 - 0.08) {
+    const pu = (-hu + 0.08 + annexU0 - 0.04) / 2;
+    const pv = (v0 + v1) / 2;
+    f.box(s, pu, Y0, pv, 0.14, 0.022, 0.22, sand);
+    f.box(s, pu, Y0 + 0.022, pv, 0.11, 0.014, 0.19, wc(P.hedge));
+    f.tree(pu, pv - 0.04, 0.36, r(729), false, Y0 + 0.036);
+    detail(f, () => f.box(s, pu, Y0, pv + 0.16, 0.09, 0.02, 0.028, sand));
   }
   void top;
 }
@@ -334,8 +370,8 @@ export function buildDriveUpBank(lot: Lot): void {
   f.rbox(s, pu0, pv0, pu1, pv1, Y0, 0.012, concrete);
   const gy = Y0 + 0.012, gh = 0.11;
   const on = lit > 0;
-  // the glass box: sleek reflective glass by day, steady warm architectural glow at night (2.55)
-  f.rbox(f.b.g, pu0 + 0.012, pv0 + 0.012, pu1 - 0.012, pv1 - 0.012, gy, gh, on ? rgb('#587080') : GLASS, on ? { e: 2.55 } : {});
+  // the glass box: sleek reflective glass by day, warm muted architectural glow at night (2.36 so pylon & downlights lead)
+  f.rbox(f.b.g, pu0 + 0.012, pv0 + 0.012, pu1 - 0.012, pv1 - 0.012, gy, gh, on ? rgb('#587080') : GLASS, on ? { e: 2.36 } : {});
   detail(f, () => {
     const n = Math.max(2, Math.round((pu1 - pu0) / 0.07));
     for (let i = 1; i < n; i++) {
@@ -348,7 +384,7 @@ export function buildDriveUpBank(lot: Lot): void {
   // the roof slab, carried on over the lanes to a row of steel posts
   const roofY = gy + gh;
   const era5 = lot.era >= 5;
-  f.rbox(s, pu0 - 0.02, pv0 - 0.02, lu1, pv1 + 0.03, roofY, 0.016, white, { top: era5 ? wc(P.greenRoof[0]) : wc(rgb('#d9ccae')) });
+  f.rbox(s, pu0 - 0.02, pv0 - 0.02, lu1, pv1 + 0.03, roofY, 0.016, white, { top: era5 ? wc(rgb('#557f52')) : wc(rgb('#d9ccae')) });
   for (const pv of [pv0, (pv0 + pv1) / 2, pv1]) f.box(m, lu1 - 0.012, Y0, pv, 0.012, roofY - Y0, 0.012, P.steel);
 
   // lanes and the teller island
@@ -369,12 +405,23 @@ export function buildDriveUpBank(lot: Lot): void {
   f.box(s, su, Y0, sv, 0.034, 0.2, 0.014, wc(SIGN_BLUE));
   f.face(on ? f.b.e : s, su, sv + 0.007, 0, 1, -0.013, 0.013, Y0 + 0.13, Y0 + 0.19, on ? SIGN_FACE : shade(SIGN_FACE, 0.7), on ? 2.92 : 0, 0.002);
 
-  // car park behind (at most four cars), planters along the front
+  // car park behind (capped at 5 cars on merged 2x2+ lots), landscaped median island & walk-up kiosk
   const backV = pv0 - (-hv + 0.06);
   if (backV > 0.16 && !boarded) {
+    const isMerged = hu >= 0.85 && hv >= 0.85;
     const cv = Math.max((pv0 + (-hv + 0.06)) / 2, pv0 - 0.2);
-    const n = Math.min(4, Math.floor((su - pu0) / 0.12));
+    const n = Math.min(isMerged ? 5 : 4, Math.floor((su - pu0) / 0.12));
     for (let i = 0; i < n; i++) car(f, pu0 + 0.04 + i * 0.12, cv, false, pick(P.cars, r(731 + i)), Y0);
+    if (isMerged && backV > 0.42) {
+      detail(f, () => {
+        const mv = cv - 0.16;
+        f.box(s, Math.min(hu - 0.34, pu0 + 0.18), Y0, mv, 0.36, 0.018, 0.08, concrete, { top: wc(P.lawn) });
+        if (pu0 - 0.15 >= -hu + 0.06) {
+          f.box(s, pu0 - 0.12, Y0, pv1 + 0.04, 0.06, 0.09, 0.045, concrete, { top: wc(SIGN_BLUE) });
+          if (on) f.face(f.b.e, pu0 - 0.12, pv1 + 0.0625, 0, 1, -0.01, 0.01, Y0 + 0.042, Y0 + 0.062, rgb('#9be7ff'), 2.65, 0.002);
+        }
+      });
+    }
   }
   detail(f, () => {
     for (const pu of [pu0 + 0.05, pu1 - 0.05]) {
@@ -383,9 +430,9 @@ export function buildDriveUpBank(lot: Lot): void {
     }
   });
   detail(f, () => {
-    // corporate-blue roof edge, skylights over the banking hall and painted parking bays behind
+    // crisp white roof coping edge framing the sedum/gravel roof, skylights over the banking hall and painted parking bays behind
     const top = roofY + 0.0185;
-    roofEdge(f, pu0 - 0.012, pv0 - 0.012, lu1 - 0.008, pv1 + 0.022, top, 0.022, wc(SIGN_BLUE));
+    roofEdge(f, pu0 - 0.012, pv0 - 0.012, lu1 - 0.008, pv1 + 0.022, top, 0.034, white);
     panels(f, pu0 + 0.05, (pv0 + pv1) / 2 - 0.05, pu1 - 0.05, (pv0 + pv1) / 2 + 0.05, top, 3, wc(rgb('#6f9db6')));
     if (backV > 0.16) stripes(f, pu0 - 0.02, pu0 + 0.46, pv0 - 0.14, pv0 - 0.04, Y0 + 0.0025, 5, 0.01, white);
   });
@@ -433,8 +480,8 @@ export function buildBrickBourse(lot: Lot): void {
       const hw = Math.min(0.022, bw * 0.26);
       const on1 = lit > 0 && h01(seed + i, k) < 0.6;
       const on2 = lit > 0 && h01(seed + i + 17, k + 3) < 0.45;
-      f.face(on1 ? f.b.g : s, cu, cv, nu, nv, tc - hw, tc + hw, base + 0.03, base + FLOOR_H - 0.02, on1 ? SMOKED_WIN : P.winDay, on1 ? 2.68 : 0, 0.004);
-      archFace(f, on2 ? f.b.g : s, cu, cv, nu, nv, tc, hw * 0.8, base + FLOOR_H + 0.02, base + hallH - 0.03, on2 ? SMOKED_WIN : P.winDay, on2 ? 2.58 : 0, 0.004, 4);
+      f.face(on1 ? f.b.g : s, cu, cv, nu, nv, tc - hw, tc + hw, base + 0.03, base + FLOOR_H - 0.02, on1 ? SMOKED_WIN : P.winDay, on1 ? 0.195 : 0, 0.004);
+      archFace(f, on2 ? f.b.g : s, cu, cv, nu, nv, tc, hw * 0.8, base + FLOOR_H + 0.02, base + hallH - 0.03, on2 ? SMOKED_WIN : P.winDay, on2 ? 0.185 : 0, 0.004, 4);
     }
   }
   // entrance arcade on the front, beside the tower
@@ -483,6 +530,16 @@ export function buildBrickBourse(lot: Lot): void {
     }
   });
   backDoor(lot, wallOf(u0, v0, u1, v1, 2), 0, base, wc(P.door), stone);
+  if (hu >= 0.9 || hv >= 0.9) {
+    detail(f, () => {
+      for (const sgn of [-1, 1]) {
+        const pu = sgn * Math.min(hu - 0.12, bu * 0.78);
+        f.box(s, pu, Y0, hv - 0.055, 0.12, 0.02, 0.05, stone);
+        f.box(s, pu, Y0 + 0.02, hv - 0.055, 0.1, 0.012, 0.036, wc(P.hedge));
+      }
+      f.box(s, (arcU0 + arcU1) / 2, Y0, v1 + 0.028, Math.max(0.14, arcU1 - arcU0), 0.012, 0.042, shade(stone, 0.92));
+    });
+  }
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -498,7 +555,7 @@ const TICKER: RGB[] = ['#5ee08a', '#ff6b5e', '#ffc65a'].map(rgb);
 export function buildTradingPavilion(lot: Lot): void {
   const { f, s, lit, wc, seed, boarded } = ctx(lot, 89);
   const { hu, hv } = lot;
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.modern[3]), 0, Y0);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.paving), 0, Y0);
 
   const bu = Math.min(hu - 0.08, 0.7), bv = Math.min(hv - 0.12, 0.6);
   const u0 = -bu, u1 = bu, v1 = hv - 0.14, v0 = v1 - 2 * bv + 0.04;
@@ -547,11 +604,22 @@ export function buildTradingPavilion(lot: Lot): void {
   const tTop = curtainTower(lot, u0 + ins, v0 + ins, u1 - ins, v1 - ins, top, 3 + Math.min(3, lot.level) * 2, { boarded, lit, seed, setbacks: true });
   void tTop;
 
-  // forecourt flags + glass entrance canopy blade & granite plaza bench
+  // forecourt flags + glass entrance canopy blade, granite plaza bench & merged-lot totem/planters
   for (let i = 0; i < 3; i++) flagPole(f, u0 + 0.06 + i * 0.07, hv - 0.06, Y0, 0.14, pick(P.awnings, h01(seed, i + 9)));
   detail(f, () => {
     f.rbox(f.b.m, -0.09, v1, 0.09, v1 + 0.044, Y0 + FLOOR_H * 0.96, 0.008, P.steel);
     f.flat(f.b.g, -0.082, v1 + 0.006, 0.082, v1 + 0.038, Y0 + FLOOR_H * 0.96 + 0.01, GLASS);
     f.box(s, 0.18, Y0, hv - 0.065, 0.1, 0.016, 0.024, wc(P.limestone[2]));
+    if (hu >= 0.9 || hv >= 0.9) {
+      f.box(s, u1 - 0.08, Y0, hv - 0.06, 0.065, 0.14, 0.03, DARK);
+      if (on) f.face(f.b.e, u1 - 0.08, hv - 0.044, 0, 1, -0.02, 0.02, Y0 + 0.04, Y0 + 0.11, TICKER[0], 3.7, 0.002);
+      for (const sgn of [-1, 1]) {
+        const pu = sgn * (bu + 0.12);
+        if (Math.abs(pu) < hu - 0.08) {
+          f.box(s, pu, Y0, 0, 0.12, 0.024, 0.24, wc(P.limestone[1]));
+          f.box(s, pu, Y0 + 0.024, 0, 0.1, 0.014, 0.2, wc(P.hedge));
+        }
+      }
+    }
   });
 }

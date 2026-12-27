@@ -69,16 +69,27 @@ export function renderResourceDepositsLedgerHtml(ledger: ResourceDepositsLedger)
 
   if (ledger.coal.visible) {
     const c = ledger.coal;
+    const coalStats = [
+      `Stock ${Math.floor(c.stock)} t`,
+      `Yield +${c.yieldPerTick.toFixed(1)} t/t`,
+      `Sales +${c.salesGoldPerTick.toFixed(1)}g/t`,
+      `${Math.round(c.totalRemainingTons)} t left`,
+      `Freight: ${c.b2bLinkedConsumers ?? 0} linked`,
+    ];
+    if ((c.freightDisconnectedSites ?? 0) > 0) {
+      coalStats.push(`⚠️ ${c.freightDisconnectedSites} unlinked mine(s)`);
+    }
+    if ((c.autoImportTonsPerTick ?? 0) > 0) {
+      coalStats.push(
+        `Auto-import ${c.autoImportTonsPerTick!.toFixed(1)} t/t (-${(c.autoImportCostPerTick ?? 0).toFixed(1)}g/t)`
+      );
+    }
+    if (c.exportContractActive) coalStats.push('Export contract active');
     cards.push(
       renderGroup(
         'Coal Seams',
         `${c.activeMines} active · ${c.exhaustedMines} exhausted · ${c.unclaimedSeams} unclaimed`,
-        [
-          `Stock ${Math.floor(c.stock)} t`,
-          `Yield +${c.yieldPerTick.toFixed(1)} t/t`,
-          `Sales +${c.salesGoldPerTick.toFixed(1)}g/t`,
-          `${Math.round(c.totalRemainingTons)} t left`,
-        ],
+        coalStats,
         c.sites,
         'No Coal Mines or nearby unclaimed seams yet. Open the Resources map layer (key 3) to scout seams.'
       )
@@ -87,16 +98,27 @@ export function renderResourceDepositsLedgerHtml(ledger: ResourceDepositsLedger)
 
   if (ledger.oil.visible) {
     const o = ledger.oil;
+    const oilStats = [
+      `Stock ${Math.floor(o.stock)} t`,
+      `Pump +${o.yieldPerTick.toFixed(1)} t/t`,
+      `Sales +${o.salesGoldPerTick.toFixed(1)}g/t (${o.refined ? 'Refined' : 'Crude'})`,
+      `${Math.round(o.totalRemainingTons)} t left`,
+      `Freight: ${o.b2bLinkedConsumers ?? 0} linked`,
+    ];
+    if ((o.freightDisconnectedSites ?? 0) > 0) {
+      oilStats.push(`⚠️ ${o.freightDisconnectedSites} unlinked derrick(s)`);
+    }
+    if ((o.autoImportTonsPerTick ?? 0) > 0) {
+      oilStats.push(
+        `Auto-import ${o.autoImportTonsPerTick!.toFixed(1)} t/t (-${(o.autoImportCostPerTick ?? 0).toFixed(1)}g/t)`
+      );
+    }
+    if (o.exportContractActive) oilStats.push('Export contract active');
     cards.push(
       renderGroup(
         'Oil Fields',
         `${o.activeDerricks} active · ${o.exhaustedDerricks} exhausted · ${o.unclaimedFields} unclaimed`,
-        [
-          `Stock ${Math.floor(o.stock)} t`,
-          `Pump +${o.yieldPerTick.toFixed(1)} t/t`,
-          `Sales +${o.salesGoldPerTick.toFixed(1)}g/t (${o.refined ? 'Refined' : 'Crude'})`,
-          `${Math.round(o.totalRemainingTons)} t left`,
-        ],
+        oilStats,
         o.sites,
         'No Oil Derricks or nearby unclaimed fields yet. Open the Resources map layer (key 3) to scout oil.'
       )

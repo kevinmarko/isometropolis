@@ -126,7 +126,14 @@ export function renderCityTransitManagerHtml(params: CityTransitManagerViewParam
   const civAerial = (state.aerialLines ?? []).filter((a) => a.ownerCivId === chosen.id);
   const fleetPlan = computeTransitFleetBalancePlan(civLines);
   const fleetActionById = new Map(fleetPlan.actions.map((a) => [a.lineId, a]));
-  const fleetBannerHtml = civLines.length > 0 ? renderTransitBalanceBannerHtml(fleetPlan) : '';
+  const seasonalAutoOn = Boolean(chosen.autoBalanceTransitSeasonal);
+  const seasonalHint = chosen.tourism?.seasonalWave
+    ? `<div class="insp-k" style="margin-bottom:4px;">📅 <strong>${esc(chosen.tourism.seasonalWave.headline)}</strong> · <button type="button" class="${seasonalAutoOn ? 'primary-btn' : 'mini-btn'}" data-transit-op="toggle-seasonal-autobalance" aria-pressed="${seasonalAutoOn}">Auto-Rebalance Each Season: ${seasonalAutoOn ? 'On' : 'Off'}</button></div>`
+    : `<div class="insp-k" style="margin-bottom:4px;"><button type="button" class="${seasonalAutoOn ? 'primary-btn' : 'mini-btn'}" data-transit-op="toggle-seasonal-autobalance" aria-pressed="${seasonalAutoOn}">Auto-Rebalance Each Season: ${seasonalAutoOn ? 'On' : 'Off'}</button></div>`;
+  const fleetBannerHtml =
+    civLines.length > 0 || civAerial.length > 0
+      ? `${seasonalHint}${civLines.length > 0 ? renderTransitBalanceBannerHtml(fleetPlan) : ''}`
+      : '';
   const linesHtml =
     civLines.length > 0
       ? `<div class="regional-grid" style="max-height:420px;overflow-y:auto;">${civLines
@@ -201,7 +208,7 @@ export function renderCityTransitManagerHtml(params: CityTransitManagerViewParam
             return `<div class="regional-card">
                   <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
                     <strong><span class="civ-dot" style="background:${lineCol}"></span>${modeIcon} ${esc(label)}${l.loop ? ' 🔄' : ''}</strong>
-                    <span class="insp-k">${esc(routeInfo)} · Every ${headway}m · ${l.riders} riders${(l.eventSurgeRiders ?? 0) > 0 ? ` · 🏟️+${l.eventSurgeRiders} surge` : ''} · ${l.peakLoadPct ?? 0}% load${capLv > 1 ? ` · Cap Lv.${capLv} (${capMultPct}%)` : ''}${hasHubBonus ? ' · 🅿️+Hub' : ''}${l.overcrowded ? ' · ⚠️ Crowded' : ''}${lineEconHtml}${transferHtml} ${formatLineFleetBadgeHtml(fleetActionById.get(l.id))}</span>
+                    <span class="insp-k">${esc(routeInfo)} · Every ${headway}m · ${l.riders} riders${(l.eventSurgeRiders ?? 0) > 0 ? ` · 🏟️+${l.eventSurgeRiders} surge` : ''}${(l.seasonalTouristRiders ?? 0) > 0 ? ` · 📅+${l.seasonalTouristRiders} seasonal` : ''} · ${l.peakLoadPct ?? 0}% load${capLv > 1 ? ` · Cap Lv.${capLv} (${capMultPct}%)` : ''}${hasHubBonus ? ' · 🅿️+Hub' : ''}${l.overcrowded ? ' · ⚠️ Crowded' : ''}${lineEconHtml}${transferHtml} ${formatLineFleetBadgeHtml(fleetActionById.get(l.id))}</span>
                   </div>
                   <div style="display:flex;gap:6px;align-items:center;margin-top:6px;flex-wrap:wrap;">
                     <button type="button" class="mini-btn" data-transit-op="ride" data-line-id="${esc(l.id)}" ${
@@ -279,7 +286,7 @@ export function renderCityTransitManagerHtml(params: CityTransitManagerViewParam
                     return `<div class="regional-card aerial-line-card" data-aerial-card="${esc(al.id)}" tabindex="-1" style="padding:6px 8px;">
                       <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
                         <strong><span class="civ-dot" style="background:${safeColor}"></span>${icon} ${esc(al.name || spec.label)}</strong>
-                        <span class="insp-k">${esc(spec.label)} (${al.from.x},${al.from.y}) → (${al.to.x},${al.to.y}) · Every ${al.headwayMin ?? 0}m · ${al.riders ?? 0} riders · ${al.dailyTourists ?? 0} tourists · ${al.peakLoadPct ?? 0}% load · Net ${netStr}${al.overcrowded ? ' · ⚠️ Crowded' : ''}${termBadge}${windBadge}${destNames}</span>
+                        <span class="insp-k">${esc(spec.label)} (${al.from.x},${al.from.y}) → (${al.to.x},${al.to.y}) · Every ${al.headwayMin ?? 0}m · ${al.riders ?? 0} riders · ${al.dailyTourists ?? 0} tourists${al.seasonalDemandMult !== undefined && Math.abs(al.seasonalDemandMult - 1) >= 0.05 ? ` (×${al.seasonalDemandMult.toFixed(2)} season)` : ''} · ${al.peakLoadPct ?? 0}% load · Net ${netStr}${al.overcrowded ? ' · ⚠️ Crowded' : ''}${termBadge}${windBadge}${destNames}</span>
                       </div>
                       <div style="display:flex;gap:6px;align-items:center;margin-top:6px;flex-wrap:wrap;">
                         <button type="button" class="mini-btn" data-focus-x="${al.from.x}" data-focus-y="${al.from.y}" title="Center camera on aerial terminal">📍</button>

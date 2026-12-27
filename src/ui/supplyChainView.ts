@@ -211,6 +211,17 @@ function resourcePolicyHtml(civ: Civilization, eco?: BusinessEcosystemReport): s
   const foodLinked = Boolean(eco?.commodityFlows.some((f) => f.commodity === 'fresh_seafood_game' && f.supplierCount > 0));
   const coalPolicy = civ.coalTradePolicy ?? 'export';
   const oilPolicy = civ.oilTradePolicy ?? 'export';
+  const autoImportOn = civ.autoImportFuel !== false;
+  const ppFueled = eco?.powerPlantsFueledByFreight ?? 0;
+  const gpFueled = eco?.gasPlantsFueledByFreight ?? 0;
+  const heavyFueled = eco?.heavyIndustryFueledByFreight ?? 0;
+  const autoCost = eco?.fuelAutoImportGoldPerTick ?? civ.fuelAutoImportGoldPerTick ?? 0;
+  const autoNote =
+    autoCost > 0
+      ? `Dry-seam auto-import active: -${autoCost.toFixed(1)}g/t`
+      : autoImportOn
+        ? 'Dry-seam auto-import ready'
+        : 'Dry-seam auto-import paused';
   const policyBtns = (res: 'coal' | 'oil', cur: string) =>
     (['export', 'balanced', 'reserve'] as const)
       .map(
@@ -223,6 +234,10 @@ function resourcePolicyHtml(civ: Civilization, eco?: BusinessEcosystemReport): s
     <span class="supply-badge ${coalLinked ? 'supply-ok' : ''}">⛏️ Coal→Steel &amp; Power ${coalLinked ? '+12% MW' : 'Idle'}</span>
     <span class="supply-badge ${fuelLinked ? 'supply-ok' : ''}">⛽ Refined Oil→Air &amp; Freight ${fuelLinked ? '+10–15% Yield' : 'Idle'}</span>
     <span class="supply-badge ${foodLinked ? 'supply-ok' : ''}">🐟 Fish &amp; Game→Markets ${foodLinked ? 'Active' : 'Idle'}</span>
+  </div>
+  <div class="insp-k" style="margin-top:4px;">
+    Freight Fuel Links: Power Plants <strong>${ppFueled}</strong> · Gas Plants <strong>${gpFueled}</strong> · Heavy Industry <strong>${heavyFueled}</strong> · ${esc(autoNote)}
+    <button type="button" class="${autoImportOn ? 'primary-btn' : 'mini-btn'}" data-auto-import-fuel="${autoImportOn ? '0' : '1'}" aria-pressed="${autoImportOn}" style="margin-left:6px;">${autoImportOn ? 'Auto-Import: On' : 'Auto-Import: Off'}</button>
   </div>
   <div class="hud-toolbar" style="flex-wrap:wrap;gap:6px;margin-top:6px;">
     <span class="insp-k">⛏️ Coal:</span>${policyBtns('coal', coalPolicy)}

@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { WorldState } from '../sim/engine';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 import { stampElevatedHighwayPair } from '../sim/highwayBuild';
 import { MAP_SIZE } from '../types.ts';
 
 function setup(autoBuild = false, waterCols = [2, 3, 4]) {
-  const world = new WorldState('living_pantheon', 2026);
+  const world = cachedWorldFromKey('roadBugs_removal:living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
   world.infiniteMana = true;
   const civ = world.getChosenCiv();
   civ.autoBuild = autoBuild;
