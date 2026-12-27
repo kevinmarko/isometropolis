@@ -615,7 +615,13 @@ function shapeSurroundings(world: WorldState, chosenId: number): void {
       t.terrain = terrain;
       t.resourceNode = node;
       t.resourceAmount = amount;
-      t.moisture = terrain === 'sand' ? 18 : terrain === 'fertile' || terrain === 'forest' ? 75 : 50;
+      const moistWave = fbmN(lx * 0.055 + 31, ly * 0.055 - 19, S + 21);
+      t.moisture =
+        terrain === 'sand'
+          ? 18
+          : terrain === 'fertile' || terrain === 'forest'
+            ? Math.round(68 + moistWave * 20)
+            : Math.round(Math.max(26, Math.min(82, 54 + (moistWave - 0.5) * 60 + (d <= 3 ? 14 : -6))));
       t.fertility = terrain === 'fertile' ? 88 : terrain === 'forest' ? 72 : terrain === 'grass' ? 60 : terrain === 'sand' ? 24 : 15;
       t.watered = t.moisture >= 45;
     }

@@ -363,8 +363,8 @@ function emitStaticCraneMast(
   const heavy = cr.craneKind === 'heavy';
 
   const pedW = compact ? 0.05 : heavy ? 0.058 : 0.054;
-  const mastW = compact ? 0.026 : heavy ? 0.036 : 0.032;
-  const leg = compact ? 0.006 : 0.007;
+  const mastW = compact ? 0.031 : heavy ? 0.036 : 0.032;
+  const leg = 0.007;
   const half = mastW * 0.5;
   const collarH = 0.01;
   const legTopY = cr.mastTopY - collarH;
