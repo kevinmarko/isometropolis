@@ -317,8 +317,8 @@ describe('units.ts split replay equivalence & public export contract', () => {
     const h1 = runLivingPantheonReplay();
     const h2 = runLivingPantheonReplay();
     expect(h1).toBe(h2);
-    // Golden hash updated for sanitation/recycling rebalance (AI utility priority, landfill fallback, and wider truck collection reach; previously '24de8d8e495dd105' from Economy Phase 2)
-    expect(h1).toBe('1056be7697a75b7f');
+    // Golden hash updated for player autoBuild defaulting to false (previously '1056be7697a75b7f' from sanitation/recycling rebalance)
+    expect(h1).toBe('7233c64855558651');
   });
 
   it('produces identical deterministic replay hash on multi-role arena (all unit roles)', () => {

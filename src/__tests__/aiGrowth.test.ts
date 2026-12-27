@@ -670,6 +670,7 @@ describe('Seed 2026 over 300 ticks (living_pantheon, auto-build on)', () => {
   // src/test/vitestSetup.ts runs between tests, never inside a hook, and a hook's time is not in any test's duration.
   beforeAll(async () => {
     w = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
+    w.getChosenCiv().autoBuild = true;
     let parks = playerPlacements(w, 0).parks;
     for (let i = 0; i < 300; i++) {
       await yieldToEventLoop();
@@ -698,6 +699,7 @@ describe('Seed 2026 over 300 ticks (living_pantheon, auto-build on)', () => {
     const pops = [w.getChosenCiv().population];
     for (const extraDraws of [1, 2]) {
       const v = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
+      v.getChosenCiv().autoBuild = true;
       for (let k = 0; k < extraDraws; k++) v.rng();
       for (let i = 0; i < 300; i++) {
         await yieldToEventLoop();
