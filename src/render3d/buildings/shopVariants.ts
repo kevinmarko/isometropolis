@@ -60,6 +60,7 @@ import {
   windowRows,
 } from './kit.ts';
 import { archFace } from './heroKit.ts';
+import { backDoor, backYard, drainpipe, wallOf } from './modular.ts';
 import { roofEdge } from './civicKit.ts';
 import { latticeXY } from './designSeed.ts';
 
@@ -1054,6 +1055,11 @@ export function buildThermopolium(lot: Lot): void {
   f.rbox(s, u0, v0, u1, v1, uy, uH, st2);
   windowRows(f, u0, v0, u1, v1, 0, [uy + 0.03], c.seed, { bays: Math.max(2, Math.round(span / 0.12)), wFrac: 0.3, winH: uH * 0.45, lit, noFloors: true });
   windowRows(f, u0, v0, u1, v1, 1, [uy + 0.03], c.seed + 1, { bays: 2, wFrac: 0.3, winH: uH * 0.45, lit, noFloors: true });
+  detail(f, () => {
+    for (const d of [2, 3] as const) windowRows(f, u0, v0, u1, v1, d, [uy + 0.03], c.seed + 7 + d, { bays: 2, wFrac: 0.26, winH: uH * 0.4, lit, noFloors: true });
+  });
+  backDoor(lot, wallOf(u0, v0, u1, v1, 2), -span * 0.22, Y0, wc(P.door), wc(P.limestone[1]));
+  backYard(lot, u0, -hv + 0.025, u1, v0 - 0.012, { kinds: ['jars', 'wood', 'jars', 'veg'] });
   pitchedRoof(f, u0, v0, u1, v1, uy + uH, 0.07, wc(P.terracotta), { kind: 'hip', ridgeU: true, overhang: 0.018, trim: wc(P.limestone[1]) });
   // timber balcony (maenianum) over the counter
   f.rbox(s, u0 + 0.03, v1 + 0.002, u1 - 0.03, v1 + 0.04, uy, 0.01, wc(P.wood));
@@ -1154,6 +1160,13 @@ export function buildPub(lot: Lot): void {
   for (let k = 0; k < upperFl; k++) ys.push(uy + 0.025 + k * FLOOR_H);
   windowRows(f, u0 - jet, v0 - jet, u1 + jet, v1 + jet, 0, ys, c.seed, { bays: Math.max(2, Math.round(span / 0.1)), wFrac: 0.45, winH: FLOOR_H * 0.52, lit, noFloors: true, sill: old ? null : wc(P.limestone[1]) });
   windowRows(f, u0 - jet, v0 - jet, u1 + jet, v1 + jet, 1, ys, c.seed + 1, { bays: 2, wFrac: 0.45, winH: FLOOR_H * 0.52, lit, noFloors: true });
+  detail(f, () => {
+    for (const d of [2, 3] as const) windowRows(f, u0 - jet, v0 - jet, u1 + jet, v1 + jet, d, ys, c.seed + 9 + d, { bays: d === 2 ? Math.max(2, Math.round(span / 0.16)) : 2, wFrac: 0.4, winH: FLOOR_H * 0.48, lit, noFloors: true });
+  });
+  const back = wallOf(u0, v0, u1, v1, 2);
+  backDoor(lot, back, span * 0.2, Y0, wc(rgb('#3b2c24')), wc(P.limestone[1]));
+  drainpipe(lot, back, -back.w / 2 + 0.012, Y0, uy - 0.004);
+  backYard(lot, u0, -hv + 0.03, u1, v0 - 0.028, { kinds: ['barrels', 'bins', 'barrels', 'butt'] });
   if (old) {
     detail(f, () => {
       const k = Math.max(3, Math.round(span / 0.05));
@@ -1204,6 +1217,13 @@ export function buildBrewpub(lot: Lot): void {
   const H = FLOOR_H * 1.7;
   f.rbox(s, u0, v0, u1, vh, Y0, H, wall);
   windowRows(f, u0, v0, u1, vh, 1, [Y0 + 0.04], c.seed, { bays: 3, wFrac: 0.5, winH: H * 0.5, lit, noFloors: true, warm: true });
+  detail(f, () => windowRows(f, u0, v0, u1, vh, 3, [Y0 + 0.04], c.seed + 4, { bays: 3, wFrac: 0.5, winH: H * 0.5, lit, noFloors: true, warm: true }));
+  const back = wallOf(u0, v0, u1, vh, 2);
+  backDoor(lot, back, -back.w * 0.22, Y0, wc(P.door), wc(P.limestone[1]));
+  for (const e of [-1, 1]) drainpipe(lot, back, e * (back.w / 2 - 0.012), Y0, Y0 + H - 0.006);
+  detail(f, () => {
+    for (let k = 0; k < 3; k++) f.cyl(s, u1 - 0.05 - k * 0.034, Y0, v0 - 0.022, 0.0145, 0.034, wc(P.wood), 6, 0.013, wc(shade(P.wood, 1.25)));
+  });
   if (future) f.barrelU(s, u0, u1, v0, vh, Y0 + H, 0.06, wc(SKY_METAL), 8, 0, shade(wall, 0.95));
   else pitchedRoof(f, u0, v0, u1, vh, Y0 + H, 0.08, wc(rgb('#5f8c7a')), { kind: 'gable', ridgeU: true, overhang: 0.012, gableWall: wall });
   // glass tank room in front of the hall: frame, glass walls, flat roof, tanks rising through it

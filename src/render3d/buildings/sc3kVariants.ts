@@ -73,6 +73,7 @@ import {
 } from './kit.ts';
 import { cropBed, flowerPatch, groundRect, shrub, stepStones } from './homeVariants.ts';
 import { archFace } from './heroKit.ts';
+import { backDoor, backYard, drainpipe, loadingBay, rear0, wallOf } from './modular.ts';
 import { latticeXY } from './designSeed.ts';
 
 export type LotBuilder = (lot: Lot) => void;
@@ -320,6 +321,11 @@ export function buildCraftsmanBungalow(lot: Lot): void {
   if (!c.boarded) for (const [pu, col] of [[-0.66, BLOOMS[0]], [-0.4, BLOOMS[1]], [0.4, BLOOMS[3]], [0.66, BLOOMS[4]]] as const) {
     flowerPatch(f, pu * hu, hv - 0.085, 0.048, col, HEDGE_DEEP);
   }
+  // back door onto a garden with a shed, vegetable beds and washing
+  const back = wallOf(u0, v0, u1, v1, 2);
+  backDoor(lot, back, rear0(lot, back.w), Y0, wc(P.wood), trim);
+  drainpipe(lot, back, back.w / 2 - 0.012, Y0, topY - 0.012);
+  backYard(lot, -hu + 0.06, -hv + 0.045, hu - 0.06, v0 - 0.03, { era: 4 });
 }
 
 /** Storybook English Tudor Revival cottage: brick base, cream stucco + dark half-timber cross-gable, tall chimney pots. */
@@ -425,6 +431,11 @@ export function buildTudorRevivalHouse(lot: Lot): void {
     }
   });
   if (!c.boarded) f.tree(flip ? u0 + 0.04 : u1 - 0.04, hv - 0.1, 0.46, c.rnd(9));
+  // scullery door and a cottage back garden
+  const back = wallOf(u0, v0, u1, vm, 2);
+  backDoor(lot, back, rear0(lot, back.w), Y0, wc(P.door), timber);
+  drainpipe(lot, back, back.w / 2 - 0.012, Y0, y1 - 0.004);
+  backYard(lot, -hu + 0.06, -hv + 0.045, hu - 0.06, v0 - 0.028, { era: 3 });
 }
 
 /** Mid-Century Modern "Palm Springs" butterfly-roof ranch with breeze-block screen & carport. */
@@ -1231,6 +1242,8 @@ export function buildCornerBodega(lot: Lot): void {
   groundRect(f, u0 + 0.08, v0 + (v1 - v0) * 0.56, u0 + (u1 - u0) * 0.56, v1 - 0.08, wc(P.woodLight), 1, topY + 0.004);
   cropBed(f, u0 + 0.11, v0 + (v1 - v0) * 0.6, u0 + (u1 - u0) * 0.3, v1 - 0.11, wc(rgb('#7a5838')), LEAF, 3, topY + 0.005);
   if (!c.boarded) flowerPatch(f, u0 + (u1 - u0) * 0.44, v1 - 0.16, 0.05, BLOOMS[2], HEDGE_DEEP, topY + 0.004);
+  // deliveries at the back
+  loadingBay(lot, wallOf(u0, v0, u1, v1, 2), Y0, { goods: true, canopy: awCol, pipeTop: topY - 0.05 });
 }
 
 /** Vintage Art Deco neighborhood cinema / movie palace with tall neon blade sign & lit reader-board marquee. */
@@ -1309,6 +1322,8 @@ export function buildNeonCinemaPalace(lot: Lot): void {
       f.face(s, pu, v1, 0, 1, -0.028, 0.028, Y0 + 0.034, Y0 + 0.082, side < 0 ? NEON_CYAN : NEON_ROSE, 0, 0.009);
     }
   });
+  // stage door and vents on the back wall
+  loadingBay(lot, wallOf(u0, v0, u1, v1, 2), Y0, { canopy: P.steelDark, coolers: true });
 }
 
 /** Brick-and-iron urban trattoria / bistro with a string-lit rooftop dining terrace & parasols. */
@@ -1397,6 +1412,8 @@ export function buildRooftopTrattoria(lot: Lot): void {
     f.tree(-hu + 0.14, 0, 0.44, c.rnd(8));
     f.tree(hu - 0.14, 0, 0.44, c.rnd(9));
   }
+  // kitchen deliveries at the back
+  loadingBay(lot, wallOf(u0, v0, u1, v1, 2), Y0, { goods: true, canopy: wc(P.wood) });
 }
 
 /** Victorian / Milanese glass-roofed shopping arcade galleria with twin street pavilions & arched portal. */
@@ -1497,6 +1514,12 @@ export function buildVictorianArcade(lot: Lot): void {
       f.barrelV(c.m, lw1 - 0.014, rw0 + 0.014, rv - 0.007, rv + 0.007, portalY + 0.04, vaultRise + 0.004, iron, 8);
     }
   });
+  // staff doors at the back of the two wings (the passage between them is open)
+  for (const [a, b] of [[u0, lw1], [rw0, u1]] as const) {
+    const wing = wallOf(a, v0, b, v1, 2);
+    backDoor(lot, wing, 0, Y0, iron);
+    detail(f, () => drainpipe(lot, wing, (a < 0 ? 1 : -1) * (wing.w / 2 - 0.022), Y0, topL - 0.064));
+  }
 }
 
 /** Turn-of-the-century flagship corner department store with brass vitrines & domed corner clock rotunda. */
@@ -1601,6 +1624,8 @@ export function buildCornerDepartmentStore(lot: Lot): void {
       f.box(s, -rotSide * (u1 - inS - 0.06) + 0.024, topY + 0.095, v1 - inS - 0.06, 0.044, 0.024, 0.004, greenCanopy);
     });
   }
+  // goods entrance at the back
+  loadingBay(lot, wallOf(u0, v0, u1, v1, 2), Y0, { goods: true, canopy: P.steelDark, coolers: true });
 }
 
 /** SimCity 3000 Postmodern rose-granite & teal-glass mid-rise office with split vaulted crown & lit oculus. */
@@ -1705,6 +1730,8 @@ export function buildPostmodernVaultOffice(lot: Lot): void {
       }
     }
   });
+  // service entrance at the back
+  loadingBay(lot, wallOf(u0, v0, u1, v1, 2), Y0, { canopy: P.steelDark });
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -1900,6 +1927,8 @@ export function buildHeritageBrewery(lot: Lot): void {
   // Tall brick brewery smokestack at rear corner
   const chX = flip ? hu1 - 0.06 : hu0 + 0.06;
   f.cyl(s, chX, Y0 + FLOOR_H, v0 + 0.06, 0.032, topHall - Y0 + 0.22, shade(brick, 0.88), 8, 0.022, trim);
+  // dray door at the back
+  loadingBay(lot, wallOf(u0, v0, u1, v1, 2), Y0, { goods: true, canopy: wc(P.wood) });
 }
 
 /* ------------------------------------------------------------------------------------------ */

@@ -22,6 +22,7 @@
 import type { GeoBatch } from '../geoKit.ts';
 import { hardstand } from './logisticsVariants.ts';
 import { archFace } from './heroKit.ts';
+import { backDoor, wallOf } from './modular.ts';
 import { panels, roofEdge, stripes } from './civicKit.ts';
 import {
   FLOOR_H,
@@ -150,6 +151,22 @@ export function buildPalazzoBank(lot: Lot): void {
     }
   }
 
+  // barred windows along the side and back of the ground floor, and a strong door to the yard
+  detail(f, () => {
+    for (let k = 1; k < 4; k++) {
+      const [cu, cv, nu, nv, span] = sideOf(k, u0, v0, u1, v1);
+      const bays = Math.max(2, Math.min(5, Math.round(span / 0.2)));
+      for (let i = 0; i < bays; i++) {
+        const tc = -span / 2 + (i + 0.5) * (span / bays);
+        if (k === 2 && Math.abs(tc) < 0.07) continue;
+        f.face(s, cu, cv, nu, nv, tc - 0.026, tc + 0.026, base + gH * 0.36, base + gH * 0.74, trim, 0, 0.0045);
+        f.face(s, cu, cv, nu, nv, tc - 0.019, tc + 0.019, base + gH * 0.41, base + gH * 0.69, P.winDay, 0, 0.0065);
+        for (const b of [-0.007, 0.007]) f.face(f.b.m, cu, cv, nu, nv, tc + b - 0.0018, tc + b + 0.0018, base + gH * 0.41, base + gH * 0.69, P.steelDark, 0, 0.0085);
+      }
+    }
+  });
+  backDoor(lot, wallOf(u0, v0, u1, v1, 2), 0, base, wc(P.door), trim);
+
   // string course, then the arched-window floors in smoother ashlar
   const y1 = cornice(f, u0, v0, u1, v1, base + gH, trim, 0.008, 0.012);
   const floors = 1 + Math.min(2, Math.max(1, lot.level));
@@ -236,6 +253,19 @@ export function buildJewelBoxBank(lot: Lot): void {
       f.face(m, cu, cv, nu, nv, -hw * 0.92, hw * 0.92, archTop - hw * 0.46, archTop - hw * 0.42, P.steelDark, 0, 0.0085);
     });
   }
+  // the two plain faces get a pair of small arched lights each, framed in the same terracotta
+  const hasAnnex = u0 - Math.max(-hu + 0.07, u0 - 0.6) > 0.2;
+  detail(f, () => {
+    for (const k of hasAnnex ? [2] : [2, 3]) {
+      const [cu, cv, nu, nv, span] = sideOf(k, u0, v0, u1, v1);
+      for (const t of [-span * 0.24, span * 0.24]) {
+        archFace(f, s, cu, cv, nu, nv, t, 0.042, base + 0.07, archTop - 0.012, terra, 0, 0.003, 5);
+        archFace(f, s, cu, cv, nu, nv, t, 0.028, base + 0.085, archTop - 0.026, P.winDay, 0, 0.006, 5);
+      }
+      f.face(s, cu, cv, nu, nv, -0.012, 0.012, base, base + H - 0.04, shade(brick, 1.1), 0, 0.0045);
+    }
+  });
+  backDoor(lot, wallOf(u0, v0, u1, v1, 2), -0.07, base, wc(P.door), sand);
   // ornament frieze and mosaic band under the cornice
   band(f, u0, v0, u1, v1, base + H - 0.036, 0.02, 0.004, terra);
   band(f, u0, v0, u1, v1, base + H - 0.014, 0.008, 0.005, wc(MOSAIC));
@@ -441,6 +471,18 @@ export function buildBrickBourse(lot: Lot): void {
     if (gu1 > gu0 + 0.1) f.box(m, (gu0 + gu1) / 2, roofY + 0.085, (v0 + v1) / 2, gu1 - gu0 - 0.06, 0.007, 0.007, P.steelDark);
   });
   lamp(f, arcU0 - 0.02, v1 + 0.02, base + FLOOR_H * 0.7, lit);
+  // brick buttress strips between the back windows and the porters' door
+  detail(f, () => {
+    for (const k of [1, 2]) {
+      const [cu, cv, nu, nv, span] = sideOf(k, u0, v0, u1, v1);
+      const bays = Math.max(2, Math.min(10, Math.round(span / 0.13)));
+      for (let i = 0; i <= bays; i += 2) {
+        const tc = -span / 2 + Math.max(0.008, Math.min(span - 0.008, i * (span / bays)));
+        f.face(s, cu, cv, nu, nv, tc - 0.008, tc + 0.008, base, base + hallH - 0.006, shade(brick, 1.12), 0, 0.0055);
+      }
+    }
+  });
+  backDoor(lot, wallOf(u0, v0, u1, v1, 2), 0, base, wc(P.door), stone);
 }
 
 /* ------------------------------------------------------------------------------------------ */
