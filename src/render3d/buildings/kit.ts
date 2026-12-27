@@ -1678,9 +1678,8 @@ export function waterTank(f: Frame, u: number, v: number, y: number, s = 1): voi
   f.cyl(f.b.s, u, y + legH, v, 0.04 * s, 0.075 * s, P.wood, 8, 0.04 * s);
   f.cyl(f.b.s, u, y + legH + 0.075 * s, v, 0.044 * s, 0.035 * s, shade(P.wood, 0.75), 8, 0);
   trim(f, () => {
-    // two steel hoops, a finial on the conical lid and a ladder up the side
+    // two steel hoops and a ladder up the side (nothing above the lid: the near view must not stand taller than the far)
     for (const t of [0.012, 0.05]) f.cyl(f.b.m, u, y + legH + t * s, v, 0.04 * s + 0.0024, 0.007 * s, P.steelDark, 8);
-    f.cyl(f.b.m, u, y + legH + 0.106 * s, v, 0.005 * s, 0.018 * s, P.steel, 4, 0);
     f.box(f.b.m, u, y, v + 0.04 * s + 0.0056, 0.012 * s, legH + 0.078 * s, 0.003, P.steel);
   });
 }

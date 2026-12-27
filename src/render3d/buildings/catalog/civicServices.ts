@@ -390,7 +390,7 @@ function buildSchoolStreamline(lot: Lot): void {
   schoolCourtYard(c, u0 + 0.12, vF + 0.1, u1 - 0.04, hv - 0.06, py, rgb('#3d7f88'));
   if (!boarded) {
     flagPole(f, u1 - 0.05, vF + 0.07, py, 0.18, lot.civCol);
-    bench(f, u0 + 0.1, vF + 0.05, true, py);
+    bench(f, u0 + 0.1, vF + 0.062, true, py); // clear of the stair tower's window frame
     lampPost(f, hu - 0.07, hv - 0.05, py, 0.09, on);
   }
 }

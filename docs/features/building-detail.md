@@ -25,8 +25,13 @@ Everything here shows only in the close view. The far view is drawn exactly as b
 - A wall surface added by a shared helper must not sit on a plane designs already use. Many designs run stripes 0.007
   off the wall, so the drainpipe in `kit.ts` stands at 0.0085 (it flickered at 0.0069).
 - New trim goes in `detail()` / `nearOnly`, so the far view and its cost stay put.
+- Trim chosen by looking at what a builder drew must treat a floodlit wall (glow under 0.12) as a plain wall, or the
+  building changes when the lights come on.
 
 ## Cost (measured 2026-12-27, cloud container, showcase city)
+
+Triangle and time figures were taken before four later fixes (a removed water-tank finial among them); the
+difference is a few triangles per tank.
 
 | | Before (`5961e68`) | After |
 |---|---|---|

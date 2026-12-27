@@ -106,7 +106,12 @@ function collect(lot: Lot, ms: Mark[]): Tri[] {
       const len = Math.hypot(nx, ny, nz);
       if (len < 1e-12) continue;
       const i = v * 3;
-      out.push({ p, nu: nx / len, ny: ny / len, nv: nz / len, solid: m.solid, col: [col[i], col[i + 1], col[i + 2]], emis: emis[v] ?? 0 });
+      const e = emis[v] ?? 0;
+      // A floodlit wall carries a faint steady glow (under 0.12, below every window band), and solid ones are moved to
+      // the emissive batch. It is still the same wall: read it as a plain solid one, or the trim would change with the
+      // floodlights (rects() leaves glowing surfaces alone).
+      const wash = e > 0 && e < 0.12;
+      out.push({ p, nu: nx / len, ny: ny / len, nv: nz / len, solid: m.solid || wash, col: [col[i], col[i + 1], col[i + 2]], emis: wash ? 0 : e });
     }
   }
   return out;
