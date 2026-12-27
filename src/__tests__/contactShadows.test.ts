@@ -76,8 +76,8 @@ describe('ContactShadowPool & specs', () => {
         state.tiles[y][x].structure = 'none';
       }
     }
-    state.tiles[140][110] = { ...state.tiles[140][110], terrain: 'grass', elevation: 1, structure: 'gondola_station', buildProgress: 100, powered: true };
-    state.tiles[140][120] = { ...state.tiles[140][120], terrain: 'grass', elevation: 1, structure: 'gondola_station', buildProgress: 100, powered: true };
+    Object.assign(state.tiles[140][110], { terrain: 'grass', elevation: 1, structure: 'gondola_station', buildProgress: 100, powered: true });
+    Object.assign(state.tiles[140][120], { terrain: 'grass', elevation: 1, structure: 'gondola_station', buildProgress: 100, powered: true });
     state.aerialLines = [
       { id: 'g1', ownerCivId: 1, kind: 'gondola', name: 'G1', from: { x: 110, y: 140 }, to: { x: 120, y: 140 }, pylons: [], cabins: 4 },
       { id: 'c1', ownerCivId: 1, kind: 'cable_car', name: 'C1', from: { x: 110, y: 140 }, to: { x: 120, y: 140 }, pylons: [], cabins: 2 },

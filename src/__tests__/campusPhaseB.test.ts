@@ -16,6 +16,7 @@ import { getTerrainMeshCache } from '../render/sprites.ts';
 import type { GeoBatch } from '../render3d/geoKit.ts';
 import type { StructureType, Tile } from '../types.ts';
 import { OX, OY, build, countDegenerate, findCoplanarOverlaps, maxEmis, resetPatch } from './helpers/render3dProbe.ts';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 
 /** Vertices of a built chunk outside the lot [OX, OX + w] x [OY, OY + h] by more than 0.02 (the lot-bounds guard). */
 function outsideLot(b: { solid: GeoBatch; emissive: GeoBatch; glass: GeoBatch; metal: GeoBatch }, w: number, h: number): number {
@@ -34,7 +35,7 @@ function outsideLot(b: { solid: GeoBatch; emissive: GeoBatch; glass: GeoBatch; m
 type CampusKind = 'university' | 'library' | 'campus_dorm' | 'science_hall' | 'campus_quad' | 'campus_field';
 
 function setup(): { world: WorldState; civId: number } {
-  const world = new WorldState('living_pantheon', 2026);
+  const world = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
   world.infiniteMana = true;
   const civ = world.getChosenCiv();
   civ.gold = 99999;
@@ -233,7 +234,7 @@ describe('campus dorm, quad and field levels', () => {
   it.each(renderCases)('$st at lot size $size renders at every level without overlaps, escapes or glow when unlit', ({ st, size }) => {
     const mesh = getTerrainMeshCache();
     for (const level of [1, 2, 3, 4]) {
-      const world = new WorldState('living_pantheon', 2026);
+      const world = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
       resetPatch(world);
       for (let dy = 0; dy < size; dy++) {
         for (let dx = 0; dx < size; dx++) {
@@ -265,7 +266,7 @@ describe('Gothic university quadrangle (3x3 / 4x4)', () => {
       for (const size of [2, 3, 4]) {
         const buildFor = (variant: number): { tris: number; clean: boolean; dark: number } => {
           setCivicVariantOverride(variant);
-          const world = new WorldState('living_pantheon', 2026);
+          const world = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
           resetPatch(world);
           for (let dy = 0; dy < size; dy++) {
             for (let dx = 0; dx < size; dx++) {
@@ -304,7 +305,7 @@ describe('Gothic university quadrangle (3x3 / 4x4)', () => {
     try {
       setCivicVariantOverride(2);
       for (const size of [2, 3, 4]) {
-        const world = new WorldState('living_pantheon', 2026);
+        const world = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
         resetPatch(world);
         for (let dy = 0; dy < size; dy++) {
           for (let dx = 0; dx < size; dx++) {
@@ -365,7 +366,7 @@ describe('new college campus halls (student_union, lecture_hall, campus_chapel)'
   for (const st of ['student_union', 'lecture_hall', 'campus_chapel', 'science_hall'] as const) {
     it(`${st} renders cleanly across 1x1..3x3 and Lv1..4 with zero overlaps, inside lot, and dark when unpowered`, () => {
       const mesh = getTerrainMeshCache();
-      const world = new WorldState('living_pantheon', 2026);
+      const world = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
       for (const size of [1, 2, 3]) {
         for (const level of [1, 2, 3, 4]) {
           resetPatch(world);
@@ -396,7 +397,7 @@ describe('new college campus halls (student_union, lecture_hall, campus_chapel)'
 
 describe('beaches', () => {
   it('terra_beach flattens a bluff foot next to land into sand and leaves the high bluff alone', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     world.infiniteMana = true;
     const tx = 60;
     const ty = 60;
@@ -427,7 +428,7 @@ describe('beaches', () => {
   });
 
   it('spawns strolling pedestrians on beach boardwalk parks (boardwalk and shoreline)', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     resetPatch(world);
     for (let dx = 0; dx < 2; dx++) {
       const t = world.tiles[OY][OX + dx];
@@ -466,7 +467,7 @@ describe('beaches', () => {
       [3, 2],
       [1, 1],
     ] as Array<[number, number]>) {
-      const world = new WorldState('living_pantheon', 2026);
+      const world = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
       resetPatch(world);
       for (let dy = 0; dy < h; dy++) {
         for (let dx = 0; dx < w; dx++) {

@@ -4,6 +4,7 @@
  * Covers placement rules, their sim effects, save/load, the elevated-highway regional link, and the
  * T5-01 / T5-07 / dark-lot render rules for every new model.
  */
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { TerrainMeshCache } from '../render/terrainMesh.ts';
 import { computeEconomyBreakdown, servicePlazaGoldAt } from '../sim/civAi.ts';
@@ -36,7 +37,7 @@ const TWO_BY_TWO = new Set<StructureType>(['museum', 'cathedral']);
 
 /** A flat, owned 30x30 arena at (30..59, 30..59) in a fresh world with AI auto-building off. */
 function arena(): WorldState {
-  const w = new WorldState();
+  const w = cachedWorldFromKey('default', () => new WorldState());
   w.infiniteMana = true;
   for (const c of w.civs) c.autoBuild = false;
   const civ = w.getChosenCiv();
@@ -219,7 +220,7 @@ describe('civic / landmark / highway expansion: 3D models', () => {
   let mesh: TerrainMeshCache;
 
   beforeAll(() => {
-    world = new WorldState();
+    world = cachedWorldFromKey('default', () => new WorldState());
     for (const row of world.tiles) for (const t of row) resetTile(t);
     world.districts = [];
     mesh = new TerrainMeshCache();

@@ -3,8 +3,9 @@ import { clampZoom, MIN_ZOOM } from '../render/isoMath.ts';
 import { CHUNKS_PER_SIDE } from '../render3d/coords3d.ts';
 import { stepElementsTick, stepWeatherRealtime } from '../sim/elements.ts';
 import { WorldState } from '../sim/engine.ts';
-import { SHOWCASE_OFFSET, createShowcaseMetropolis } from '../sim/showcaseCity.ts';
+import { SHOWCASE_OFFSET } from '../sim/showcaseCity.ts';
 import { MAP_SIZE, ToolId } from '../types.ts';
+import { cachedShowcaseWorld } from './helpers/fastWorldClone.ts';
 
 function clearFlatGrass(world: WorldState, x0: number, y0: number, x1: number, y1: number): void {
   for (let y = y0; y <= y1; y++) {
@@ -236,7 +237,7 @@ describe('M1 Regressions — R1, R3, R4, R5, R6', () => {
     expect(MIN_ZOOM).toBe(0.13);
     expect(clampZoom(0.05)).toBe(0.13);
 
-    const showcase = createShowcaseMetropolis();
+    const showcase = cachedShowcaseWorld();
     // Inject rich edge-case fields on a couple tiles to test lossless packed_b64_v1 encoding
     const edgeTile = showcase.tiles[100][100];
     edgeTile.dirFlow = [1.5, 2.25, 0.5, 3.75];
@@ -548,7 +549,7 @@ describe('M1 Regressions — R1, R3, R4, R5, R6', () => {
   });
 
   it('R4 Iter2: packed_b64_v1 preserves explicit wasteLoad: 0 and crimeRisk: 0 identically to toSnapshot across all 82,944 showcase tiles', () => {
-    const showcase = createShowcaseMetropolis();
+    const showcase = cachedShowcaseWorld();
     const compactJson = showcase.serialize();
     expect(compactJson.length).toBeLessThan(2_500_000);
 

@@ -66,6 +66,7 @@ import { RES_APARTMENTS2_CATALOG } from './catalog/resApartments2.ts';
 import { mottled } from './catalog/mottleWindows.ts';
 import { HOMES2_CATALOG } from './catalog/homes2.ts';
 import { HOMES3_CATALOG } from './catalog/homes3.ts';
+import { registerResidentialCatalog } from './catalogRegistry.ts';
 
 export interface ResidentialExpansionEntry {
   id: string;
@@ -1736,3 +1737,4 @@ export function eligibleResidential(st: StructureType, era: number, d: VisualDis
   if (theme !== 'auto_era' || d === 'oldtown') return [];
   return (BY_STRUCT.get(st) ?? []).filter((e) => era >= e.minEra && era <= (e.maxEra ?? 5));
 }
+registerResidentialCatalog('catalog-residential', RESIDENTIAL_EXPANSION_VARIANTS);

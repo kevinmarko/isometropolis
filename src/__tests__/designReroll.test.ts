@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { preloadAllCatalogPacks } from '../render3d/buildings/catalogLoader.ts';
 import { buildBuildingsChunk } from '../render3d/buildings3d.ts';
 import { buildDesignCatalog, describeLotDesign, lotDesignOptions, scanSeenDesigns } from '../render3d/buildings/designCatalog.ts';
 import { seededR, seededXY } from '../render3d/buildings/designSeed.ts';
@@ -60,7 +61,11 @@ describe('design seed dice', () => {
 
 describe('rerolling a lot in a city', () => {
   const w = cachedWorldFromKey('design-reroll:showcase', () => createShowcaseMetropolis());
-  const lots = rerollableLots(w);
+  let lots: Lot[] = [];
+  beforeAll(async () => {
+    await preloadAllCatalogPacks();
+    lots = rerollableLots(w);
+  });
 
   it('finds lots that offer several designs, each reachable by a seed', () => {
     expect(lots.length).toBeGreaterThan(0);
@@ -123,6 +128,9 @@ describe('rerolling a lot in a city', () => {
 });
 
 describe('setLotDesignSeed', () => {
+  beforeAll(async () => {
+    await preloadAllCatalogPacks();
+  });
   function city(): { w: WorldState; lot: Lot } {
     const w2 = cachedWorldFromKey('design-reroll:showcase', () => createShowcaseMetropolis());
     const lot = rerollableLots(w2, 1)[0];
@@ -206,6 +214,9 @@ describe('setLotDesignSeed', () => {
 });
 
 describe('trying a design on the real lot before paying', () => {
+  beforeAll(async () => {
+    await preloadAllCatalogPacks();
+  });
   function city(): { w: WorldState; lot: Lot } {
     const w2 = cachedWorldFromKey('design-reroll:showcase', () => createShowcaseMetropolis());
     const lot = rerollableLots(w2, 1)[0];

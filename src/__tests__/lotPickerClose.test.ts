@@ -2,7 +2,8 @@
  * The design picker tries an unpaid design on the real building, so it must not outlive the screen it was opened on:
  * another world loaded, or Photo Mode taking the shot.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { preloadAllCatalogPacks } from '../render3d/buildings/catalogLoader.ts';
 import { WorldState } from '../sim/engine.ts';
 import { closeLotDesignPicker, openLotDesignPicker } from '../ui/lotDesignPicker.ts';
 // @ts-ignore vite ?raw imports (no vite/client types in this tsconfig)
@@ -53,6 +54,9 @@ afterEach(() => {
 });
 
 describe('closing the design picker from outside', () => {
+  beforeAll(async () => {
+    await preloadAllCatalogPacks();
+  });
   it('puts the real design back and leaves focus off the hidden Pick button', () => {
     const { opener, panel } = fakePage();
     const world = houseAt30();

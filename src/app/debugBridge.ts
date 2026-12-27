@@ -20,15 +20,19 @@ import { encodeMapSeedCode, decodeMapSeedCode } from '../sim/seedCodes.ts';
 import type { HeatmapLensId } from '../sim/heatmapMetrics.ts';
 import type { CoasterRideTelemetry } from '../render3d/coasterCityRide.ts';
 import type { WatchCardPin } from '../sim/watchCards.ts';
+import { normalizeWorldClimate } from '../sim/climates.ts';
+import type { SimWorkerStats } from '../sim/worker/simWorkerClient.ts';
 import type {
   CameraState,
   CityEventKind,
   CivicSpectacleKind,
   CustomCoasterDesign,
+  Season,
   ServiceFundingId,
   SpectacleKindId,
   StructureType,
   TelegraphedDisasterKind,
+  WorldClimate,
 } from '../types.ts';
 import { MAP_SIZE } from '../types.ts';
 
@@ -97,6 +101,7 @@ export interface DebugBridgeDeps {
   unpinWatchCard: (id: string) => void;
   clearWatchCards: () => void;
   getWatchCards: () => readonly WatchCardPin[];
+  simWorkerStats?: () => SimWorkerStats | null;
 }
 
 /**
@@ -174,6 +179,29 @@ export function installDebugBridge(deps: DebugBridgeDeps): void {
       state.autoCycleDay = false;
       deps.updateMetrics();
     },
+    setSeason: (season: Season) => {
+      const state = deps.getState();
+      const midMonth: Record<Season, number> = { Spring: 4, Summer: 7, Autumn: 10, Winter: 1 };
+      state.setCalendarDate(state.year, midMonth[season] ?? 4);
+      state.season = season;
+      state.markAllRenderDirty();
+      deps.getRenderer3D()?.invalidateAll();
+      deps.updateMetrics();
+    },
+    setClimate: (climate: WorldClimate) => {
+      const state = deps.getState();
+      state.climate = normalizeWorldClimate(climate);
+      state.markAllRenderDirty();
+      deps.getRenderer3D()?.invalidateAll();
+      deps.updateMetrics();
+    },
+    setWeatherOverride: (wx: Record<string, unknown> | null) => {
+      const g = globalThis as { __wx?: Record<string, unknown> };
+      if (wx && typeof wx === 'object') g.__wx = { ...wx };
+      else delete g.__wx;
+      deps.getRenderer3D()?.invalidateAll();
+    },
+    simWorkerStats: () => deps.simWorkerStats?.() ?? null,
     setUnderground: (on: boolean) => deps.toggleUndergroundMode(on ? 'underground' : 'surface'),
     setRenderer3D: (_on: boolean) => undefined,
     setQuality3D: (q: Quality3D) => deps.getRenderer3D()?.setQuality(q),

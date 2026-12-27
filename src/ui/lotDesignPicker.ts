@@ -9,6 +9,7 @@
  */
 import { tileStyleEra } from '../render/styleEra.ts';
 import { describeLotDesign, lotDesignOptions, scanSeenDesigns } from '../render3d/buildings/designCatalog.ts';
+import { preloadAllCatalogPacks } from '../render3d/buildings/catalogLoader.ts';
 import { savedDesignSeed } from '../sim/designSeed.ts';
 import { getMultiTileSize } from '../sim/constants.ts';
 import { LOT_DESIGN_COST, type WorldState } from '../sim/engine.ts';
@@ -43,6 +44,7 @@ function matches(selector: string): boolean {
  */
 export function openLotDesignPicker(getState: () => WorldState, x: number, y: number, onChange: () => void): void {
   closeLotDesignPicker();
+  void preloadAllCatalogPacks();
   const state = getState();
   const t = state.tiles[y]?.[x];
   if (!t) return;

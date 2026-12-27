@@ -22,6 +22,7 @@ import {
 } from '../sim/terraformBrushes.ts';
 import { CHUNK, CHUNKS_PER_SIDE } from '../render3d/coords3d.ts';
 import { MAP_SIZE, type Coord, type ElevationLevel, type Tile } from '../types.ts';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 
 const KINDS: readonly BrushKind[] = ['river', 'cliff', 'beach', 'smooth'];
 
@@ -619,7 +620,7 @@ describe('sculpt brushes: in the game', () => {
   };
 
   it('a stroke costs Faith, changes only the brush area, and marks only those tiles dirty (no whole-map redraw)', () => {
-    const w = new WorldState('living_pantheon', 2026);
+    const w = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     flatLand(w, 20, 20, 30, 1);
     w.infiniteMana = false;
     w.faith = 100;
@@ -644,7 +645,7 @@ describe('sculpt brushes: in the game', () => {
   });
 
   it('is refused without enough Faith and leaves the land alone', () => {
-    const w = new WorldState('living_pantheon', 2026);
+    const w = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     flatLand(w, 20, 20, 30, 1);
     w.infiniteMana = false;
     w.faith = 1;
@@ -656,7 +657,7 @@ describe('sculpt brushes: in the game', () => {
   });
 
   it('says why when the brush has nothing to do', () => {
-    const w = new WorldState('living_pantheon', 2026);
+    const w = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     flatLand(w, 20, 20, 30, 2);
     w.faith = 100;
     const coords = w.computeDragTiles('sculpt_smooth', { x: 35, y: 35 }, { x: 35, y: 35 });
@@ -668,7 +669,7 @@ describe('sculpt brushes: in the game', () => {
   // [review-fix] A brush that changes nothing must never cost Faith (Smooth at full strength over a plain step used to look
   // like it charged for nothing).
   it('a smooth stroke over ground it cannot improve costs no Faith (every tool path)', () => {
-    const w = new WorldState('living_pantheon', 2026);
+    const w = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     flatLand(w, 20, 20, 30, 1);
     // A clean one-level step: straight edge, nothing to round.
     for (let y = 20; y < 50; y++) for (let x = 35; x < 50; x++) setElev(w.tiles[y][x], 2);
@@ -685,7 +686,7 @@ describe('sculpt brushes: in the game', () => {
   });
 
   it('a smooth stroke at full strength rounds a notch in a step and does charge for it', () => {
-    const w = new WorldState('living_pantheon', 2026);
+    const w = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     flatLand(w, 20, 20, 30, 1);
     for (let y = 20; y < 50; y++) for (let x = 35; x < 50; x++) setElev(w.tiles[y][x], 2);
     // Bite a 2x2 notch out of the upper terrace and add a 2x2 knob on the lower one.
@@ -702,7 +703,7 @@ describe('sculpt brushes: in the game', () => {
   });
 
   it('undo puts the ground back and refunds the Faith', () => {
-    const w = new WorldState('living_pantheon', 2026);
+    const w = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     flatLand(w, 20, 20, 30, 1);
     w.infiniteMana = false;
     w.faith = 100;
@@ -717,7 +718,7 @@ describe('sculpt brushes: in the game', () => {
   });
 
   it('a town is never torn down: buildings inside the brush survive and keep their owner', () => {
-    const w = new WorldState('living_pantheon', 2026);
+    const w = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     flatLand(w, 20, 20, 30, 2);
     const house = w.tiles[35][35];
     house.structure = 'house';
@@ -735,7 +736,7 @@ describe('sculpt brushes: in the game', () => {
   });
 
   it('brush width and strength are remembered and clamped', () => {
-    const w = new WorldState('living_pantheon', 2026);
+    const w = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     w.setSculptBrush(99, 9);
     expect(w.sculptRadius).toBe(MAX_BRUSH_RADIUS);
     expect(w.sculptStrength).toBe(1);

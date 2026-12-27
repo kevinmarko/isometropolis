@@ -5,6 +5,7 @@
  * `src/__tests__/support/e2eWave4Harness.ts`.
  * Never accesses `.year` or `.month` on world/sim state (`paceYear`/`paceMonth`/`totalTicks` only).
  */
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 import { describe, expect, it } from 'vitest';
 import { CALENDAR_DEFAULTS } from '../sim/calendar.ts';
 import { evaluateCitySystems } from '../sim/citySystems.ts';
@@ -192,7 +193,7 @@ function createCleanWorld(opts: { rivals?: boolean; seed?: number; fresh?: boole
       snap = base.toSnapshot();
       CLEAN_WORLD_CACHE.set(key, snap);
     }
-    const world = new WorldState('living_pantheon', seed, true, { rivals });
+    const world = cachedWorldFromKey(`lp:${seed}:flat:r=${rivals}`, () => new WorldState('living_pantheon', seed, true, { rivals }));
     world.restoreFromSnapshot(snap, true);
     world.civs[0].isAlive = true;
     return world;
@@ -961,8 +962,8 @@ describe('Wave 4 E2E Tier 1: Category-Partition Happy Paths (52 tests)', () => {
   // =========================================================================
   describe('Area 5: Archaeology via Ruins & Tunnel Excavation', () => {
     it('T1-A5-01: mapGen seeds deterministic ruins coordinates and ruinArtifactSeeds per worldSeed', () => {
-      const w1 = new WorldState('living_pantheon', 4242, false, { rivals: false });
-      const w2 = new WorldState('living_pantheon', 4242, false, { rivals: false });
+      const w1 = cachedWorldFromKey('lp:4242:norivals', () => new WorldState('living_pantheon', 4242, false, { rivals: false }));
+      const w2 = cachedWorldFromKey('lp:4242:norivals', () => new WorldState('living_pantheon', 4242, false, { rivals: false }));
 
       const collectRuins = (w: WorldState): Array<{ x: number; y: number; seed: number | undefined }> => {
         const list: Array<{ x: number; y: number; seed: number | undefined }> = [];

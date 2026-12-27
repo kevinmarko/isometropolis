@@ -91,10 +91,14 @@ import { pickWorkshopVariant } from './workshopVariants.ts';
 import { pickShopVariant } from './shopVariants.ts';
 import { pickHomeVariant } from './homeVariants.ts';
 import { pickSc3kVariant } from './sc3kVariants.ts';
-import { describeExplicitWorldStyleBuilding, pickExplicitWorldStyleVariant } from './worldStyles.ts';
+import {
+  CIVIC_STYLE_TYPES_STATIC as CIVIC_STYLE_TYPES,
+  COMMERCIAL_INDUSTRIAL_VARIANT_TYPES_STATIC as COMMERCIAL_INDUSTRIAL_VARIANT_TYPES,
+  describeExplicitWorldStyleBuilding,
+  onCatalogRegistryChanged,
+  pickExplicitWorldStyleVariant,
+} from './catalogRegistry.ts';
 import { catalogLook, hasCatalogLooks, hasCatalogType, type CityLook, type LookQuery } from './cityMix.ts';
-import { COMMERCIAL_INDUSTRIAL_VARIANT_TYPES } from './commercialIndustrialVariants.ts';
-import { CIVIC_STYLE_TYPES } from './civicStyleCatalog.ts';
 import {
   describeBoardwalkStyle,
   describeFerryTerminalStyle,
@@ -569,9 +573,7 @@ function variesByDistrict(st: M2BuildingStructureType): boolean {
   );
 }
 
-function withDistrict(st: M2BuildingStructureType, base: LotBuilder): LotBuilder {
-  // a type with nothing to choose from keeps its own builder
-  if (!variesByDistrict(st) && !hasCatalogType(st)) return base;
+function wrapForDistrict(st: M2BuildingStructureType, base: LotBuilder): LotBuilder {
   if (!variesByDistrict(st) || DISTRICT_FREE_TYPES.has(st)) {
     // 'mixed' is only a placeholder for the parameter: these types do not read it (see above)
     return (lot: Lot): void => (pickVariant(st, lot, 'mixed') ?? base)(lot);
@@ -580,6 +582,13 @@ function withDistrict(st: M2BuildingStructureType, base: LotBuilder): LotBuilder
     if (!lot.district) lot.district = lotDistrict(lot);
     (pickVariant(st, lot, lot.district) ?? base)(lot);
   };
+}
+
+function withDistrict(st: M2BuildingStructureType, base: LotBuilder): LotBuilder {
+  // Keep bare reference identity for types with no catalog designs (coal_mine, hunting_lodge, oil_derrick, refinery).
+  // Types that gain catalog designs from lazy packs are upgraded in place by onCatalogRegistryChanged below.
+  if (!variesByDistrict(st) && !hasCatalogType(st)) return base;
+  return wrapForDistrict(st, base);
 }
 
 /**
@@ -726,6 +735,14 @@ export function describeCivicWaterfrontBuilding(
 export const BUILDING_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = Object.fromEntries(
   (Object.keys(BASE_BUILDERS) as M2BuildingStructureType[]).map((k) => [k, withDistrict(k, BASE_BUILDERS[k])])
 ) as Record<M2BuildingStructureType, LotBuilder>;
+
+onCatalogRegistryChanged(() => {
+  for (const k of Object.keys(BASE_BUILDERS) as M2BuildingStructureType[]) {
+    if (BUILDING_BUILDERS[k] === BASE_BUILDERS[k] && hasCatalogType(k)) {
+      BUILDING_BUILDERS[k] = wrapForDistrict(k, BASE_BUILDERS[k]);
+    }
+  }
+});
 
 export const STRUCTURE_COVERAGE: Record<StructureType, StructureRenderLayer> = {
   none: 'empty',

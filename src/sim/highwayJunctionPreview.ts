@@ -5,6 +5,7 @@
  */
 import { STRUCTURE_DEFS, isGroundExpressway } from './constants.ts';
 import { findExpresswayJunctions, junctionOrigins } from './highwayJunctions.ts';
+import { copyTilePlain } from './tileShape.ts';
 import type { CardinalDir8, Coord, Tile } from '../types.ts';
 
 export interface Cost3 {
@@ -61,17 +62,16 @@ function laidTile(t: Tile, roadDir: CardinalDir8 | undefined): Tile {
   if (isGroundExpressway(t)) return t; // an existing expressway is kept as is
   const crossRoad = t.structure === 'road' && (t.roadStyle ?? 'cobble') !== 'highway';
   const overpass = t.elevation > 0 && t.elevation < 3 && (crossRoad || t.structure === 'rail_track' || Boolean(t.hasRailCrossing));
-  return {
-    ...t,
-    structure: t.elevation <= 0 ? 'bridge' : 'road',
-    roadStyle: 'highway',
-    hasOverpass: overpass || undefined,
-    isTunnel: t.elevation >= 3 || undefined,
-    tunnelTube: undefined,
-    elevatedDeck: undefined,
-    hasRailCrossing: undefined,
-    roadDir,
-  };
+  const out = copyTilePlain(t);
+  out.structure = t.elevation <= 0 ? 'bridge' : 'road';
+  out.roadStyle = 'highway';
+  out.hasOverpass = overpass || undefined;
+  out.isTunnel = t.elevation >= 3 || undefined;
+  out.tunnelTube = undefined;
+  out.elevatedDeck = undefined;
+  out.hasRailCrossing = undefined;
+  out.roadDir = roadDir;
+  return out;
 }
 
 /** Interchanges a highway-style road drag over `drag` (in drag order) would build, or turn into overpasses. */

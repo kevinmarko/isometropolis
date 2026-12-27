@@ -7,6 +7,7 @@ import { cloneWorkforceTiers, createDefaultDemographics, createDefaultWorkforce 
 import { EraId, MAP_SIZE, StructureType, Tile } from '../types.ts';
 import { HudView } from '../ui/hud.ts';
 import { ModalsController } from '../ui/modals.ts';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 
 class FakeDomElement {
   public id: string;
@@ -236,7 +237,7 @@ function makeButtonTarget(attrs: Record<string, string>, dataset: Record<string,
 describe('Wave 4 M3 UI Exposure, Advisors & Cross-System Integration', () => {
   it('HudView metricsKey reacts to R1/R2 mutations without advancing ticks and surfaces Census, Regional, and Inspector details', () => {
     withFakeDom((getEl) => {
-      const world = new WorldState('living_pantheon', 2026);
+      const world = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
       const civ = world.getChosenCiv();
       clearArena(world, civ.id);
       civ.era = 3;
@@ -487,7 +488,7 @@ describe('Wave 4 M3 UI Exposure, Advisors & Cross-System Integration', () => {
 
   it('ModalsController tolerates minimal stubs and supports interactive Museum/Cathedral curation clicks', () => {
     // 1) Minimal crisisToggles-style stub (no createElement, no closest)
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     const civ = world.getChosenCiv();
     clearArena(world, civ.id);
     civ.era = 3;
@@ -656,7 +657,7 @@ describe('Wave 4 M3 UI Exposure, Advisors & Cross-System Integration', () => {
   });
 
   it('Advisors emit healthy reports on clean cities and actionable Wave 4 diagnostics under R1/R2 stress', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     const civ = world.getChosenCiv();
     clearArena(world, civ.id);
     civ.era = 3;
@@ -746,7 +747,7 @@ describe('Wave 4 M3 UI Exposure, Advisors & Cross-System Integration', () => {
   });
 
   it('Workforce NaN/Infinity guard protects migratedScholars & migratedArtisans across evaluation and cloning', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     const civ = world.getChosenCiv();
     clearArena(world, civ.id);
     civ.era = 3;
@@ -781,7 +782,7 @@ describe('Wave 4 M3 UI Exposure, Advisors & Cross-System Integration', () => {
   });
 
   it('R1+R2 Cross-System Integration: curation + heritage quarter + nightlife + surges + snapshot/packed persistence', () => {
-    const world = new WorldState('living_pantheon', 2026);
+    const world = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     const civ = world.getChosenCiv();
     clearArena(world, civ.id);
     civ.era = 3;
@@ -870,7 +871,7 @@ describe('Wave 4 M3 UI Exposure, Advisors & Cross-System Integration', () => {
 
     // Snapshot & packed serialization round-trip preserves R1+R2 + tile fields
     const snap = world.toSnapshot();
-    const restored = new WorldState('living_pantheon', 2026);
+    const restored = cachedWorldFromKey('living_pantheon:2026', () => new WorldState('living_pantheon', 2026));
     restored.restoreFromSnapshot(snap);
     const rCiv = restored.getChosenCiv();
     expect(rCiv.archaeology?.activeSetCount).toBe(1);

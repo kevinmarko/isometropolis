@@ -19,6 +19,7 @@ import { displayedGoldRate, goldLedgerHtml, goldRateTooltip } from '../ui/coalDi
 import { HudView } from '../ui/hud.ts';
 import { oilChipView, oilInspectorText, oilNetPerTick, oilStockKey, refineryInspectorText } from '../ui/oilDisplay.ts';
 import type { Civilization, ResourceNode, Tile } from '../types.ts';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 
 const REPO_ROOT = decodeURIComponent(new URL('../../', import.meta.url).pathname);
 const SEED = 2026;
@@ -112,7 +113,7 @@ function newHud(): { hud: HudView; el: (id: string) => StubEl } {
 
 /** A flat, empty, owned arena for the player (Age III), with a finished town hall in the middle so the income step runs. */
 function arena(): { w: WorldState; me: Civilization } {
-  const w = new WorldState('living_pantheon', SEED, false, { rivals: false });
+  const w = cachedWorldFromKey(`lp:${SEED}:r=false`, () => new WorldState('living_pantheon', SEED, false, { rivals: false }));
   w.infiniteMana = true;
   for (const c of w.civs) c.autoBuild = false;
   const me = w.getChosenCiv();

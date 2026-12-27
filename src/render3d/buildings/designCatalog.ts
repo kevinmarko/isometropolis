@@ -10,14 +10,18 @@ import { tileStyleEra } from '../../render/styleEra.ts';
 import { effectiveDesignSeed, MAX_DESIGN_SEED } from '../../sim/designSeed.ts';
 import { getMultiTileSize, getStructureZoneCategory, isMultiTilePrimary, STRUCTURE_DEFS } from '../../sim/constants.ts';
 import { isNightlifeVenue } from '../../sim/nightlife.ts';
-import { CIVIC_STYLE_TYPES, CIVIC_STYLE_VARIANTS } from './civicStyleCatalog.ts';
-import { COMMERCIAL_EXPANSION_VARIANTS } from './commercialExpansion.ts';
-import { COMMERCIAL_INDUSTRIAL_VARIANTS } from './commercialIndustrialVariants.ts';
-import { INDUSTRIAL_EXPANSION_VARIANTS } from './industrialExpansion.ts';
-import { REAL_WORLD_DESIGNS } from './realWorld/index.ts';
-import { RESIDENTIAL_EXPANSION_VARIANTS } from './residentialExpansion.ts';
+import {
+  CIVIC_STYLE_TYPES_STATIC as CIVIC_STYLE_TYPES,
+  describeExplicitWorldStyleBuilding,
+  getCatalogRegistryVersion,
+  getRegisteredCivicStyleCatalog,
+  getRegisteredCommercialIndustrialCatalog,
+  getRegisteredRealWorldDesigns,
+  getRegisteredResidentialCatalog,
+  getRegisteredWorldStyles,
+  onCatalogRegistryChanged,
+} from './catalogRegistry.ts';
 import { describeCivicWaterfrontBuilding, describeRciExpansionBuilding, describeRealWorldBuilding } from './registry.ts';
-import { WORLD_STYLE_BUILDERS, describeExplicitWorldStyleBuilding } from './worldStyles.ts';
 
 export type DesignGroup = 'Real-world landmarks' | 'Homes & housing' | 'Shops & offices' | 'Industry & works' | 'City styles' | 'Civic & transit' | 'Nightlife & lofts';
 
@@ -58,38 +62,41 @@ const DRAWN_ON: Readonly<Record<string, readonly StructureType[]>> = {
 const LOFT_TYPES: ReadonlySet<StructureType> = new Set<StructureType>(['loft_apartments', 'gallery_loft', 'craft_market']);
 
 let cached: DesignEntry[] | null = null;
+let cachedVer = -1;
+const lotNeeds = new Map<string, LotNeed>();
+onCatalogRegistryChanged(() => {
+  cached = null;
+  lotNeeds.clear();
+});
 
 /** Every named design, de-duplicated by label, in a stable order. */
 export function buildDesignCatalog(): readonly DesignEntry[] {
-  if (cached) return cached;
+  const ver = getCatalogRegistryVersion();
+  if (cached && cachedVer === ver) return cached;
+  cachedVer = ver;
   const out = new Map<string, DesignEntry>();
   const add = (e: DesignEntry): void => {
     if (e.label && !out.has(e.label)) out.set(e.label, e);
   };
-  for (const d of REAL_WORLD_DESIGNS) {
+  for (const d of getRegisteredRealWorldDesigns()) {
     add({ label: d.label, detail: `after ${d.inspiredBy}`, group: 'Real-world landmarks', structures: [d.structure], minEra: d.minEra, maxEra: d.maxEra, minArea: d.minArea });
   }
-  for (const e of RESIDENTIAL_EXPANSION_VARIANTS) {
+  for (const e of getRegisteredResidentialCatalog()) {
     add({ label: e.label, detail: e.style, group: 'Homes & housing', structures: e.structures, minEra: e.minEra, maxEra: e.maxEra });
   }
-  const comInd = (arr: readonly { name: string; label?: string; style?: string; structures: readonly StructureType[]; minEra: number }[], industrial: boolean | 'auto'): void => {
+  const comInd = (arr: readonly { name: string; label?: string; style?: string; structures: readonly StructureType[]; minEra: number }[]): void => {
     for (const e of arr) {
-      if (!e.label && industrial === 'auto') continue; // skip unlabeled internal camelCase entries
-      const label = e.label ?? e.name;
-      const isInd =
-        industrial === 'auto'
-          ? e.structures.some((s) => getStructureZoneCategory(s) === 'industrial')
-          : industrial;
+      if (!e.label) continue; // skip unlabeled internal camelCase entries
+      const label = e.label;
+      const isInd = e.structures.some((s) => getStructureZoneCategory(s) === 'industrial');
       add({ label, detail: e.style ?? '', group: isInd ? 'Industry & works' : 'Shops & offices', structures: e.structures, minEra: e.minEra });
     }
   };
-  comInd(COMMERCIAL_INDUSTRIAL_VARIANTS, 'auto');
-  comInd(COMMERCIAL_EXPANSION_VARIANTS, false);
-  comInd(INDUSTRIAL_EXPANSION_VARIANTS, true);
-  for (const w of WORLD_STYLE_BUILDERS) {
+  comInd(getRegisteredCommercialIndustrialCatalog());
+  for (const w of getRegisteredWorldStyles()) {
     add({ label: w.label, detail: w.city, group: 'City styles', structures: DRAWN_ON[w.name] ?? [w.st], minEra: 1, theme: w.theme });
   }
-  for (const c of CIVIC_STYLE_VARIANTS) {
+  for (const c of getRegisteredCivicStyleCatalog()) {
     add({ label: c.label, detail: c.style, group: isNightlifeVenue(c.structure) || LOFT_TYPES.has(c.structure) ? 'Nightlife & lofts' : 'Civic & transit', structures: [c.structure], minEra: c.minEra, maxEra: c.maxEra });
   }
   for (const p of PACK_BUILDINGS) {
@@ -100,7 +107,6 @@ export function buildDesignCatalog(): readonly DesignEntry[] {
 }
 
 export type LotNeed = 'any' | 'big' | 'level3';
-const lotNeeds = new Map<string, LotNeed>();
 
 /**
  * Whether a plain new building can take this look. Some city-style towers are only drawn on tall ones: a lot of 2x2 or

@@ -4,10 +4,11 @@ import indexHtml from '../../index.html?raw';
 import { WorldState } from '../sim/engine.ts';
 import { isNavigableWater } from '../sim/maritime.ts';
 import { BRIDGE_KIND_DEFS } from '../sim/constants.ts';
+import { cachedWorldFromKey } from './helpers/fastWorldClone.ts';
 
 describe('Milestone 3 — SimCity 3000 Road Planner, Bridges & Tunnels', () => {
   it('plans orthogonal L-bend (preserving flipBend), Shift 8-way lock, Alt block ring & true 45-degree diagonals', () => {
-    const world = new WorldState();
+    const world = cachedWorldFromKey('default', () => new WorldState());
     world.infiniteMana = true;
 
     const lA = world.computeDragTiles('civ_road', { x: 20, y: 20 }, { x: 24, y: 22 }, { flipBend: false });
@@ -43,7 +44,7 @@ describe('Milestone 3 — SimCity 3000 Road Planner, Bridges & Tunnels', () => {
   });
 
   it('bores portal-to-portal mountain tunnels while keeping mountain peaks intact overhead', () => {
-    const world = new WorldState();
+    const world = cachedWorldFromKey('default', () => new WorldState());
     world.infiniteMana = true;
 
     for (let x = 20; x <= 25; x++) {
@@ -75,7 +76,7 @@ describe('Milestone 3 — SimCity 3000 Road Planner, Bridges & Tunnels', () => {
   });
 
   it('detects water bridge spans and enforces shipClearance across all 6 bridge archetypes', () => {
-    const world = new WorldState();
+    const world = cachedWorldFromKey('default', () => new WorldState());
     world.infiniteMana = true;
 
     for (let x = 15; x <= 22; x++) {
@@ -138,7 +139,7 @@ describe('Mountain tunnels', () => {
   }
 
   function freshWorld(): WorldState {
-    const world = new WorldState();
+    const world = cachedWorldFromKey('default', () => new WorldState());
     world.infiniteMana = true;
     return world;
   }

@@ -10,6 +10,7 @@
  * the caller re-runs the evaluation after applying a side.
  */
 import { FAITH_OVERFLOW_MAX } from './milestones.ts';
+import { getTileKeys } from './tileShape.ts';
 import {
   MAP_SIZE,
   type AerialTransitLine,
@@ -300,7 +301,10 @@ function snapshotSingleTile(
     }
     return { tv };
   }
-  const own = Object.keys(t);
+  const own = getTileKeys(t as unknown as Tile);
+  for (let n = 0; n < own.length; n++) {
+    tv[n] = t[own[n]];
+  }
   for (let n = 0; n < own.length; n++) {
     const v = tv[n];
     if (typeof v === 'object' && v !== null) tv[n] = cloneTileField(own[n], v);
@@ -311,7 +315,7 @@ function snapshotSingleTile(
 /** Snapshot every tile with plain loops, or only `scopeCoords` (packed `y * MAP_SIZE + x`) when supplied. */
 function snapshotTiles(grid: Tile[][], scopeCoords?: Iterable<number>): TileSnapshot {
   const first = grid[0]?.[0];
-  const keys = first ? Object.keys(first) : [];
+  const keys = first ? getTileKeys(first) : [];
   // Where the nested-object fields sit in the shared order, so a tile does 4 checks instead of one per field.
   const nested: Array<{ index: number; key: string }> = [];
   for (const key of NESTED_TILE_KEYS) {
