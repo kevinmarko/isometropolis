@@ -27,6 +27,7 @@ import type { GeoBatch } from '../geoKit.ts';
 import { LCD_COLS, LCD_ROWS, lcdEmisTag } from '../lcdSphere.ts';
 import { getNynyCoasterSpec } from './ridePaths.ts';
 import { buildGayBar } from './catalog/prideVenues.ts';
+import { back, bikeRack, bins, cafeSet, downpipe, drums, left, menuBoard, palletStack, pilasters as wallRibs, right, roofDuct, roofVents, sideDoor, tub } from './tradeDressing.ts';
 import type { NightlifeVenue } from '../../sim/nightlife.ts';
 import type { CasinoTheme } from '../../types.ts';
 import {
@@ -308,6 +309,20 @@ export function buildJazzClub(lot: Lot): void {
       f.box(c.s, pu, Y0 + gH + 0.036, v1 + 0.038, 0.048, 0.01, 0.014, wc(P.hedge));
     }
   });
+
+  // Round the back and sides: stage door under an awning, drainpipes, bins, beer kegs and a roof water tank.
+  sideDoor(f, right(u1), 0.12, Y0, wc(rgb('#3a2a26')), { canopy: awn });
+  sideDoor(f, back(v0), -0.18, Y0, wc(rgb('#2d3a46')));
+  downpipe(f, right(u1), -0.24, Y0, topY - 0.02);
+  downpipe(f, back(v0), 0.3, Y0, topY - 0.02);
+  bins(f, u1 + 0.055, 0.12, Y0, 1);
+  drums(f, 0.18, v0 - 0.07, Y0, 3, wc(rgb('#a7aeb5')));
+  detail(f, () => {
+    const tu = u0 + 0.14, tv = v0 + 0.12;
+    for (const du of [-0.032, 0.032]) for (const dv of [-0.032, 0.032]) f.box(c.m, tu + du, topY, tv + dv, 0.007, 0.05, 0.007, P.steelDark);
+    f.cyl(c.s, tu, topY + 0.05, tv, 0.052, 0.072, wc(P.timber), 8);
+    f.cyl(c.s, tu, topY + 0.122, tv, 0.056, 0.03, wc(shade(P.timber, 0.75)), 8, 0.006);
+  });
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -385,6 +400,17 @@ export function buildIzakayaAlley(lot: Lot): void {
     for (const pu of [-total / 2 - 0.04, total / 2 + 0.04]) f.box(c.m, pu, Y0, fv, 0.006, 0.14, 0.006, P.steelDark);
     festoon(c, -total / 2 - 0.04, total / 2 + 0.04, fv, Y0 + 0.14, 12, 0.026, 0.008, [NEON.warmWhite, LANTERN_RED, NEON.amber]);
   }
+
+  // Service alley behind the bars: crates, kegs, bins, drainpipes and back doors.
+  for (const du of [-0.24, 0.02, 0.27]) {
+    detail(f, () => {
+      f.box(s, du, Y0, -hv + 0.08, 0.05, 0.028, 0.036, wc(rgb('#e6b83a')));
+      f.box(s, du + 0.006, Y0 + 0.028, -hv + 0.08, 0.046, 0.026, 0.034, wc(rgb('#c8503a')));
+    });
+  }
+  drums(f, 0.14, -hv + 0.085, Y0, 2, wc(rgb('#a7aeb5')));
+  bins(f, -0.11, -hv + 0.085, Y0, 2);
+  menuBoard(f, -total / 2 + 0.05, hv - 0.045, Y0);
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -664,6 +690,18 @@ export function buildNightclub(lot: Lot): void {
       paint(f, u0 + 0.1 + k * 0.1, v1 - 0.1, u0 + 0.18 + k * 0.1, v1 - 0.04, roofY + 0.0025, wc(shade(k === 1 ? c.n1 : c.n2, 0.7)));
     }
   });
+
+  // Flanks and back of the box: concrete ribs, fire exits, drainpipes, roof ducting and a smokers' yard.
+  for (const sd of [-1, 1]) {
+    const w = sd > 0 ? right(u1) : left(u0);
+    wallRibs(f, w, v0 + 0.06, v1 - 0.06, Y0 + 0.03, Y0 + H - 0.02, 4, wc(shade(wall, 0.85)), 0.026);
+    sideDoor(f, w, 0.02, Y0, wc(rgb('#8c2f36')), { canopy: wc(DARK_STEEL) });
+  }
+  wallRibs(f, back(v0), u0 + 0.06, u1 - 0.06, Y0 + 0.03, Y0 + H - 0.02, 6, wc(shade(wall, 0.85)), 0.026);
+  downpipe(f, back(v0), -(u1 - 0.14), Y0, Y0 + H);
+  downpipe(f, back(v0), u1 - 0.14, Y0, Y0 + H);
+  roofDuct(f, 0.16, v0 + 0.24, u1 - 0.1, v0 + 0.31, roofY, wc(rgb('#8d949c')));
+  roofVents(f, roofY, [[-0.18, v0 + 0.26], [-0.02, v0 + 0.22], [u1 - 0.12, 0.02]], wc(rgb('#9aa3ac')));
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -736,6 +774,25 @@ export function buildCabaretTheater(lot: Lot): void {
   detail(f, () => {
     for (const fu of [u0 + 0.06, u1 - 0.06]) f.cyl(c.m, fu, topY, v1 - 0.03, 0.012, 0.05, P.gold, 6, 0.004);
   });
+
+  // Stage door, poster cases on the side walls, drainpipes, scenery flats and bins round the back.
+  sideDoor(f, right(u1), 0.06, Y0, wc(rgb('#3a1c22')), { canopy: gold });
+  detail(f, () => {
+    for (const sd of [-1, 1]) {
+      const u = sd > 0 ? u1 : u0;
+      for (const [pv, col] of [[v1 - 0.13, rgb('#e8b04a')], [v1 - 0.29, rgb('#4f86a6')]] as const) {
+        f.face(s, u, pv, sd, 0, -0.04, 0.04, Y0 + 0.028, Y0 + 0.13, gold, 0, 0.0065);
+        f.face(s, u, pv, sd, 0, -0.033, 0.033, Y0 + 0.035, Y0 + 0.123, wc(col), 0, 0.011);
+      }
+    }
+    for (const [fu, col] of [[-0.3, rgb('#5f7f9a')], [-0.22, rgb('#9a5f7f')]] as const) {
+      f.box(s, fu, Y0, v0 - 0.022, 0.07, 0.1, 0.008, wc(col));
+    }
+  });
+  downpipe(f, back(v0), -(u1 - 0.06), Y0, topY - 0.02);
+  downpipe(f, back(v0), u1 - 0.06, Y0, topY - 0.02);
+  sideDoor(f, back(v0), 0, Y0, wc(rgb('#2d3a46')));
+  bins(f, u1 * 0.55, v0 - 0.045, Y0, 2);
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -831,6 +888,26 @@ export function buildNightMarket(lot: Lot): void {
     const av0 = -hv + 0.29, av1 = gv - 0.06, bands = 7, step = (av1 - av0) / bands;
     for (let k = 0; k < bands; k++) paint(f, -poleU * 0.72, av0 + k * step, poleU * 0.72, av0 + (k + 0.82) * step, Y0 + 0.0025, wc(rgb(k % 2 ? '#b9785a' : '#a4604a')));
   });
+
+  // Food carts and folding tables fill the sides and forecourt, so the square reads as a crowd's place.
+  const carts: ReadonlyArray<readonly [number, number, RGB]> = [
+    [-hu + 0.17, -0.42, rgb('#d9482f')], [-hu + 0.17, 0.08, rgb('#2f8f5b')], [hu - 0.17, -0.18, rgb('#e0a62e')], [hu - 0.17, 0.34, rgb('#2f6fb3')],
+  ];
+  for (const [cu, cv, col] of carts) {
+    detail(f, () => {
+      f.box(s, cu, Y0 + 0.014, cv, 0.11, 0.045, 0.07, wc(rgb('#cfd3d6')), { top: wc(P.woodLight) });
+      for (const du of [-0.038, 0.038]) f.box(s, cu + du, Y0, cv, 0.014, 0.02, 0.08, wc(P.steelDark));
+      for (const du of [-0.05, 0.05]) f.box(c.m, cu + du, Y0 + 0.059, cv, 0.005, 0.055, 0.005, P.steelDark);
+      f.hip(s, cu, Y0 + 0.114, cv, 0.14, 0.1, 0.028, wc(col));
+    });
+  }
+  for (const [tu, tv, col] of [[-0.56, 0.52, rgb('#c84c36')], [0.56, 0.6, rgb('#3f82c4')], [-hu + 0.19, 0.5, rgb('#3f9a52')], [hu - 0.19, -0.6, rgb('#c84c36')]] as const) {
+    cafeSet(f, tu, tv, Y0, wc(P.white), wc(col));
+  }
+  bins(f, -hu + 0.09, hv - 0.11, Y0, 2);
+  bins(f, hu - 0.19, hv - 0.11, Y0, 2);
+  palletStack(f, hu - 0.13, -hv + 0.14, Y0, 2, wc(rgb('#c8a86e')));
+  drums(f, -hu + 0.13, -hv + 0.14, Y0, 3, wc(rgb('#3f82c4')));
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -3190,6 +3267,15 @@ export function buildPoolHall(lot: Lot): void {
     glowRbox(c, -0.272, v1 + 0.0025, -0.198, v1 + 0.0095, Y0 + 0.062, 0.004, NEON.warmWhite);
     festoon(c, -0.34, 0.34, tv1 + 0.01, railY - 0.01, 10, 0.03, 0.008, [NEON.warmWhite, LAMP_GREEN, NEON.warmWhite, c.n1]);
   }
+
+  // Side entrance, drainpipes, a bike rack and the back-yard bins and kegs.
+  sideDoor(f, right(u1), 0.04, Y0, wc(rgb('#1f4a33')), { canopy: wc(rgb('#1f6b45')) });
+  downpipe(f, right(u1), -0.2, Y0, topY - 0.02);
+  downpipe(f, back(v0), 0.28, Y0, topY - 0.02);
+  sideDoor(f, back(v0), -0.14, Y0, wc(rgb('#2d3a46')));
+  bikeRack(f, u0 - 0.055, -0.04, Y0);
+  bins(f, 0.08, v0 - 0.055, Y0, 2);
+  drums(f, -0.3, v0 - 0.055, Y0, 2, wc(rgb('#a7aeb5')));
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -3289,6 +3375,20 @@ export function buildCardRoom(lot: Lot): void {
       glowDiamond(c, cu, ym, face + 0.001, 0.026, 0.028, col);
     }
   }
+
+  // Potted bamboo by the arch, a back door, drainpipes and a bronze incense urn in the side court.
+  tub(f, -0.14, v1 + 0.045, Y0, wc(rgb('#8a2a2e')));
+  tub(f, 0.14, v1 + 0.045, Y0, wc(rgb('#8a2a2e')));
+  sideDoor(f, back(v0), 0.08, Y0, wc(rgb('#3a1c1c')), { canopy: gold });
+  downpipe(f, back(v0), -(u1 - 0.05), Y0, topY - 0.02);
+  downpipe(f, left(u0), 0.1, Y0, topY - 0.02);
+  bins(f, 0.16, v0 - 0.05, Y0, 1);
+  detail(f, () => {
+    const iu = u0 - 0.07, iv = 0.06;
+    f.cyl(c.m, iu, Y0, iv, 0.02, 0.02, wc(rgb('#8a7040')), 6);
+    f.cyl(c.m, iu, Y0 + 0.02, iv, 0.03, 0.034, wc(rgb('#a88a4a')), 8, 0.036);
+    f.box(s, iu, Y0 + 0.054, iv, 0.004, 0.04, 0.004, wc(rgb('#8c2f36')));
+  });
 }
 
 /* ------------------------------------------------------------------------------------------ */

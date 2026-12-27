@@ -30,7 +30,8 @@ import {
   type Lot,
 } from './kit.ts';
 import { yardPaint } from './industrial.ts';
-import { CIV, parasol } from './civicKit.ts';
+import { CIV, parasol, smallBoat } from './civicKit.ts';
+import { planks, ropeCoil, ropeRail } from './tradeDressing.ts';
 import { emitFestoon } from './rideKit.ts';
 import { dayGlassTint, COOL_LIT, WARM_LIT } from './world/shared.ts';
 import { stratifiedIndex } from './spatialVariety.ts';
@@ -955,6 +956,14 @@ export function buildBeachBoardwalkVariant(
   const palmIn = bigLot ? 0.24 : 0.15;
   const stairW = Math.min(0.32, bwSpanU * 0.44);
   beachTowels(lot, f, hu, hv);
+  /** Roped bollards along the seaward edge of the deck (open at the steps), coiled lines, and a dinghy hauled up. */
+  const shoreGear = (post: RGB, boatU: number): void => {
+    const rv = bwV1 - 0.008;
+    ropeRail(f, bwU0 + 0.02, rv, -stairW * 0.5 - 0.02, rv, 0.042, post);
+    ropeRail(f, stairW * 0.5 + 0.02, rv, bwU1 - 0.02, rv, 0.042, post);
+    ropeCoil(f, bwU1 - 0.07, bwCenterV, 0.042);
+    if (!boarded) detail(f, () => smallBoat(f, boatU, hv - 0.085, 0.014, 0.15, 0.06, 1, 'runabout'));
+  };
 
   if (styleIdx === 1) {
     // Victorian Seaside Promenade: white painted timber promenade, scalloped bandstand, pastel striped cabanas & coastal palms
@@ -1063,6 +1072,8 @@ export function buildBeachBoardwalkVariant(
         emitFestoon(f, pts[i], pts[i + 1], 0.018, 4, 0.014, [WARM_LAMP, PASTEL_PINK], activeLit);
       }
     }
+    planks(f, bwU0, bwV0 + 0.012, bwU1, bwV1 - 0.012, 0.0435, wc(rgb('#9a7a55')), 0.065);
+    shoreGear(white, -hu * 0.2);
     boardwalkPier(f, hv, wSide, white, deck, post, white, boarded, on, false);
     return true;
   }
@@ -1209,6 +1220,8 @@ export function buildBeachBoardwalkVariant(
       lampPost(f, bwU0 + 0.09, bwV1 - 0.024, 0.042, 0.105, on);
       lampPost(f, bwU1 - 0.09, bwV1 - 0.024, 0.042, 0.105, on);
     }
+    planks(f, bwU0, bwV0 + 0.012, bwU1, bwV1 - 0.012, 0.0435, shade(cedar, 0.7), 0.065);
+    shoreGear(cedarDark, -hu * 0.44);
     boardwalkPier(f, hv, wSide, cedar, cedarDark, cedarDark, cedar, boarded, on, false);
     return true;
   }
@@ -1381,6 +1394,7 @@ export function buildBeachBoardwalkVariant(
       emitFestoon(f, pts[i], pts[i + 1], 0.018, 4, 0.014, [WARM_LAMP, CORAL], activeLit);
     }
   }
+  shoreGear(wc(P.woodLight), 0);
   boardwalkPier(f, hv, wSide, drift, driftDark, wc(P.timber), drift, boarded, on, false);
   return true;
 }

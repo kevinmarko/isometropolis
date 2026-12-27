@@ -13,6 +13,7 @@
  */
 import { CIV, parasol, smallBoat, type SmallBoatKind } from './civicKit.ts';
 import { emitBeachLife, countSandTiles, SEASIDE_PALETTE, type BeachZone } from './beachLife.ts';
+import { ropeCoil } from './tradeDressing.ts';
 import {
   ELEV_UNIT,
   P,
@@ -571,6 +572,15 @@ export function buildMarinaBerth(lot: Lot): void {
   // Channel marker at the spine end
   f.box(m, 0, pontTop, 0.955, 0.01, 0.07, 0.01, P.steelDark);
   if (!boarded) f.box(on ? e : s, 0, pontTop + 0.07, 0.955, 0.022, 0.018, 0.022, on ? RED_LIGHT : rgb('#7d4b47'), on ? { e: 3.85 } : {});
+
+  // Lines flaked down on the landing, a stack of crab pots and a chandlery crate.
+  ropeCoil(f, -0.22, 0.02, Z);
+  ropeCoil(f, 0.22, -0.3, Z);
+  detail(f, () => {
+    for (const [du, dy] of [[0, 0], [0.052, 0], [0.026, 0.036]]) {
+      f.box(s, 0.16 + du, Z + dy, -0.14, 0.044, 0.034, 0.044, wc(P.woodLight), { top: wc(P.wood) });
+    }
+  });
 }
 
 /** A berth with no water under its seaward cell: dinghies on cradles on a gravel yard. */
@@ -696,6 +706,13 @@ export function buildYachtClub(lot: Lot): void {
   const zone: BeachZone = { u0: -hu + 0.1, u1: u1 + 0.05, v0: tv1 + 0.02, v1: hv - 0.04 };
   pad(f, zone.u0 - 0.04, zone.v0 - 0.01, zone.u1 + 0.01, hv - 0.02, wc(SAND), 0, 0.006);
   emitBeachLife(f, lot, countSandTiles(lot, 1), zone, 0.008);
+
+  // Deck gear on the terrace corners and the dinghy park: coiled lines and a pair of dock bollards.
+  ropeCoil(f, u1 - 0.05, tv1 - 0.06, 0.022);
+  ropeCoil(f, du + 0.05, hv - 0.11, 0.011);
+  detail(f, () => {
+    for (const bu of [du + 0.02, hu - 0.09]) f.cyl(s, bu, 0.011, hv - 0.09, 0.012, 0.032, wc(P.steelDark), 6, 0.01, wc(P.steel));
+  });
 }
 
 /* ------------------------------------------------------------------------------------------ */

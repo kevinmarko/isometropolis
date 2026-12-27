@@ -34,6 +34,7 @@ import {
   windowedBlock,
   type Lot,
 } from './kit.ts';
+import { bins, cafeSet, seat, tub } from './tradeDressing.ts';
 import { archFace } from './heroKit.ts';
 import { emitFestoon, emitSkyBeam, emitStripedCone, emitStrut, emitSweptProfile } from './rideKit.ts';
 import {
@@ -313,6 +314,26 @@ function buildCampsite(lot: Lot): void {
       f.box(s, psU, 0.011, psV, 0.11, 0.034, 0.06, wc(rgb('#9b7048')));
       emitFestoon(f, [-hu * 0.32, 0.13, hv * 0.68], [-cabW * 0.4, 0.125, porchV1], 0.03, 4, 0.015, [rgb('#ffe08c'), rgb('#ffb868')], activeLit);
     }
+  });
+
+  // Camp life: a picnic table, split firewood, a washing line with towels and a canoe pulled up by the fence.
+  detail(f, () => {
+    const pu = hu * 0.2, pv = hv * 0.48;
+    f.box(s, pu, 0.011, pv, 0.09, 0.024, 0.014, logCol);
+    f.box(s, pu, 0.035, pv, 0.13, 0.008, 0.052, wc(rgb('#b07c4c')));
+    for (const dv of [-0.046, 0.046]) f.box(s, pu, 0.022, pv + dv, 0.12, 0.007, 0.018, wc(rgb('#9b7048')));
+    for (const [dv, dy] of [[-0.026, 0], [0, 0], [0.026, 0], [-0.013, 0.022], [0.013, 0.022]]) {
+      f.box(s, -cabW * 0.98, 0.011 + dy, cabV + dv, 0.07, 0.022, 0.022, wc(rgb('#a5774a')), { top: wc(rgb('#c89a66')) });
+    }
+    const lu0 = -hu * 0.62, lv = hv * 0.08;
+    for (const du of [0, 0.19]) f.box(s, lu0 + du, 0.011, lv, 0.009, 0.1, 0.009, logCol);
+    f.box(s, lu0 + 0.095, 0.104, lv, 0.19, 0.003, 0.003, wc(rgb('#d8c9a6')));
+    for (const [k, col] of [[0.045, rgb('#e0566a')], [0.095, rgb('#f2efe4')], [0.145, rgb('#3f8ab4')]] as const) {
+      f.box(s, lu0 + k, 0.058, lv, 0.032, 0.046, 0.005, wc(col));
+    }
+    const cu = hu * 0.64, cv = hv * 0.3;
+    f.box(s, cu, 0.011, cv, 0.052, 0.022, 0.15, wc(rgb('#c84c36')), { top: wc(rgb('#e8d6b0')) });
+    for (const sv of [-1, 1]) f.hip(s, cu, 0.011, cv + sv * 0.092, 0.052, 0.036, 0.022, wc(rgb('#c84c36')));
   });
 }
 
@@ -2354,6 +2375,31 @@ function buildThemePlaza(lot: Lot): void {
     bench(f, -hu * 0.40, hv * 0.88, true, 0.008);
     bench(f, hu * 0.40, hv * 0.88, true, 0.008);
   });
+
+  // Places to sit and snack between the carousel and the light poles.
+  if (!boarded) {
+    const pr = cR + 0.24 * sc;
+    for (const sd of [-1, 1]) {
+      seat(f, sd * pr, -0.3 * sc, 0.008, false, teal);
+      seat(f, sd * pr, 0.3 * sc, 0.008, false, teal);
+      seat(f, sd * 0.3 * sc, pr, 0.008, true, teal);
+      cafeSet(f, sd * 1.08 * sc, 0.62 * sc, 0.008, cream, crimson, sd < 0 ? crimson : gold);
+      cafeSet(f, sd * 0.66 * sc, 1.18 * sc, 0.008, cream, teal);
+      tub(f, sd * 0.16 * sc, pr + 0.04 * sc, 0.008, limestone, hedge);
+      tub(f, sd * 1.2 * sc, 0.8 * sc, 0.008, limestone, hedge);
+      bins(f, sd * 0.56 * sc, -1.0 * sc, 0.008, 2);
+    }
+    detail(f, () => {
+      // a balloon seller's cart by the entrance
+      const bu = 0.9 * sc, bv = 1.2 * sc;
+      f.box(s, bu, 0.028, bv, 0.08, 0.05, 0.05, crimson, { top: gold });
+      for (const du of [-0.028, 0.028]) f.box(s, bu + du, 0.008, bv, 0.012, 0.022, 0.062, wc(rgb('#3b4248')));
+      for (const [du, dy, col] of [[-0.03, 0.19, crimson], [0.02, 0.22, gold], [0.04, 0.17, teal]] as const) {
+        f.box(s, bu + du * 0.5, 0.078, bv, 0.003, dy - 0.078, 0.003, cream);
+        f.dome(s, bu + du, dy, bv, 0.026, col, 6, 2, 1.1);
+      }
+    });
+  }
 }
 
 export const PARK_ATTRACTION_BUILDERS: Record<ParkAttractionStructureType, (lot: Lot) => void> = {

@@ -32,6 +32,7 @@ import {
   type V3,
 } from './kit.ts';
 import { archFace } from './heroKit.ts';
+import { back, bikeRack, bins, flowerBed, kiosk, rollerDoor, ropeRail, seat, sideDoor } from './tradeDressing.ts';
 import type { GeoBatch } from '../geoKit.ts';
 
 export type VenueStructureType = 'arena' | 'art_museum' | 'natural_history_museum';
@@ -320,6 +321,21 @@ export function buildArena(lot: Lot): void {
   for (const [mu, mv] of [[-hu + 0.07, -hv + 0.07], [hu - 0.07, -hv + 0.07], [hu - 0.07, hv - 0.07]]) {
     floodMast(f, mu, mv, baseY, 0.26 * hs, on, rgb('#e8f2ff'));
   }
+
+  // Fan side of the forecourt: ticket booths with queue rails, banner poles, benches, bins and planting.
+  const roofTint = wc(rgb('#b8463c'));
+  for (const sd of [-1, 1]) {
+    kiosk(f, sd * 0.6, hv - 0.17, baseY, wc(rgb('#e4e0d6')), roofTint);
+    ropeRail(f, sd * 0.5, hv - 0.085, sd * 0.72, hv - 0.085, baseY, silver, wc(rgb('#8c2f36')));
+    seat(f, sd * (hu - 0.14), hv - 0.3, baseY, false);
+    flowerBed(f, sd * hu - sd * 0.075 - 0.03, 0.34, sd * hu - sd * 0.075 + 0.03, 0.56, baseY, 31 + sd, ledge);
+    detail(f, () => {
+      for (const pv of [hv - 0.28, hv - 0.44]) {
+        f.box(m, sd * 0.43, baseY, pv, 0.009, 0.15, 0.009, silver);
+        f.box(s, sd * 0.43 + sd * 0.022, baseY + 0.075, pv, 0.034, 0.068, 0.005, accent);
+      }
+    });
+  }
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -425,6 +441,19 @@ export function buildArtMuseum(lot: Lot): void {
       f.box(e, lu, plazaY + 0.02, 0.82, 0.02, 0.01, 0.02, rgb('#fff1c9'), { e: 2.7 });
     }
   }
+
+  // A forecourt people use: clipped beds along the wings, benches, rope lines at the stair and the art-handling door.
+  for (const sd of [-1, 1]) {
+    flowerBed(f, sd * 0.44, 0.335, sd * 0.86, 0.39, plazaY, seed + 11 + sd, trim);
+    seat(f, sd * 0.53, 0.55, plazaY, true);
+    seat(f, sd * 0.53, 0.45, plazaY, true);
+    ropeRail(f, sd * 0.14, 0.73, sd * 0.14, 0.9, plazaY, wc(rgb('#b89452')), wc(rgb('#8c2f36')));
+    bikeRack(f, sd * 0.5, hv - 0.1, plazaY);
+  }
+  rollerDoor(f, back(-hv + 0.26), 0.08, plazaY, 0.15, 0.11, wc(rgb('#8c8a80')), trim);
+  sideDoor(f, back(-hv + 0.26), -0.14, plazaY, wc(P.door), { canopy: trim });
+  bins(f, 0.2, -hv + 0.18, plazaY, 2);
+  if (!boarded) kiosk(f, -0.34, hv - 0.14, plazaY, wc(rgb('#2f5570')), wc(P.copper));
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -576,6 +605,17 @@ export function buildNaturalHistoryMuseum(lot: Lot): void {
       f.box(e, lu, plazaY + 0.02, 0.74, 0.02, 0.01, 0.02, rgb('#fff1c9'), { e: 2.7 });
     }
   }
+
+  // Visitor life round the stairs: beds below the turrets, benches, a ticket booth and queue, bikes by the gate.
+  for (const sd of [-1, 1]) {
+    flowerBed(f, sd * 0.43, 0.225, sd * 0.78, 0.29, plazaY, seed + 7 + sd, graniteTrim);
+    seat(f, sd * 0.56, 0.38, plazaY, true);
+  }
+  if (!boarded) kiosk(f, 0.6, 0.66, plazaY, wc(rgb('#5f947f')), wc(rgb('#8b5a46')));
+  ropeRail(f, 0.46, 0.76, 0.76, 0.76, plazaY, wc(rgb('#b89452')), wc(rgb('#8c2f36')));
+  bikeRack(f, 0.52, hv - 0.11, plazaY);
+  bins(f, 0.72, hv - 0.12, plazaY, 2);
+  sideDoor(f, back(-0.5), 0.56, plazaY, wc(P.door), { canopy: brownTrim });
 }
 
 export const VENUE_BUILDERS: Record<VenueStructureType, (lot: Lot) => void> = {

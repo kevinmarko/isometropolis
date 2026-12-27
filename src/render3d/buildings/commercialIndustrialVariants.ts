@@ -45,6 +45,32 @@ import { archFace } from './heroKit.ts';
 import { lorry, propForklift, propPallet } from './industrial.ts';
 import { dayGlassTint, WARM_LIT } from './world/shared.ts';
 import { paint, panels, panes, roofBox, roofEdge, signBoard, stripes } from './civicKit.ts';
+import {
+  back,
+  bikeRack,
+  bins,
+  bladeSign,
+  bollards,
+  cafeSet,
+  course,
+  downpipe,
+  drums,
+  flowerBed,
+  framedWindows,
+  front,
+  left,
+  menuBoard,
+  palletStack,
+  pilasters,
+  right,
+  rollerDoor,
+  roofDuct,
+  roofVents,
+  sacks,
+  seat,
+  sideDoor,
+  tub,
+} from './tradeDressing.ts';
 import type { LotBuilder } from './registry.ts';
 import { COMMERCIAL_EXPANSION_VARIANTS } from './commercialExpansion.ts';
 import { INDUSTRIAL_EXPANSION_VARIANTS } from './industrialExpansion.ts';
@@ -94,7 +120,7 @@ const Y0 = 0.008;
 
 /** 1. Cold-Storage & Reefer Depot: insulated white ribbed hall, blue dock seals & rooftop condensers. */
 export function buildColdStorageDepot(lot: Lot): void {
-  const { f, hu, hv, boarded, activeLit, wc } = makeCtx(lot, 101);
+  const { f, hu, hv, boarded, activeLit, wc, seed } = makeCtx(lot, 101);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#555d66')), 0, Y0);
   const u0 = -hu * 0.88, u1 = hu * 0.88, v0 = -hv * 0.86, v1 = hv * 0.24;
   const h = FLOOR_H * 2.05;
@@ -126,11 +152,28 @@ export function buildColdStorageDepot(lot: Lot): void {
   roofEdge(f, u0 + 0.03, v0 + 0.03, u1 - 0.03, v1 - 0.03, ry + 0.002, 0.03, coldBlue);
   stripes(f, -hu * 0.8, hu * 0.8, v1 + 0.04, hv * 0.94, Y0 + 0.0025, 4, 0.012, wc(rgb('#e8c84a')));
   signBoard(f, u1, (v0 + v1) / 2, 1, 0, -0.17, 0.17, Y0 + h * 0.5, Y0 + h * 0.78, coldBlue, wc(rgb('#f4f8fb')), 5);
+
+  // Insulated panel ribs, a staff door and office window on the flank, reefer pallets on the apron.
+  const mv = (v0 + v1) / 2, half = (v1 - v0) / 2;
+  const rib = wc(rgb('#c3d0da'));
+  pilasters(f, left(u0, mv), -half + 0.03, half - 0.03, Y0, Y0 + h - 0.05, 4, rib);
+  pilasters(f, back(v0), u0 + 0.04, u1 - 0.04, Y0, Y0 + h - 0.05, 6, rib);
+  sideDoor(f, right(u1, mv), half - 0.07, Y0, coldBlue, { canopy: coldBlue });
+  framedWindows(f, right(u1, mv), -half + 0.05, half - 0.14, Y0 + 0.04, Y0 + 0.085, 2, activeLit, { frame: coldBlue, seed });
+  downpipe(f, right(u1, mv), -half + 0.025, Y0, Y0 + h);
+  downpipe(f, left(u0, mv), half - 0.015, Y0, Y0 + h);
+  roofDuct(f, u0 + 0.12, v0 + 0.34, u1 - 0.12, v0 + 0.37, ry);
+  if (!boarded) {
+    palletStack(f, hu * 0.74, hv * 0.52, Y0, 2, wc(rgb('#d8e6ee')));
+    bins(f, -hu * 0.86, hv * 0.44, Y0, 2);
+    bollards(f, -hu * 0.26, -hu * 0.2, v1 + 0.04, Y0, 2);
+    bollards(f, hu * 0.2, hu * 0.26, v1 + 0.04, Y0, 2);
+  }
 }
 
 /** 2. Fulfillment Mega-Center: tilt-up concrete & terracotta banding, clerestory sorting monitor, solar PV. */
 export function buildFulfillmentMegaCenter(lot: Lot): void {
-  const { f, hu, hv, boarded, activeLit, wc } = makeCtx(lot, 103);
+  const { f, hu, hv, boarded, activeLit, wc, seed } = makeCtx(lot, 103);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#50565c')), 0, Y0);
   const u0 = -hu * 0.9, u1 = hu * 0.9, v0 = -hv * 0.86, v1 = hv * 0.28;
   const h = FLOOR_H * 1.9;
@@ -157,11 +200,28 @@ export function buildFulfillmentMegaCenter(lot: Lot): void {
   });
   stripes(f, -hu * 0.8, hu * 0.8, v1 + 0.03, hv * 0.9, Y0 + 0.0025, 5, 0.01, wc(rgb('#e6e2d8')));
   signBoard(f, u1, (v0 + v1) / 2, 1, 0, -0.18, 0.18, Y0 + h * 0.42, Y0 + h * 0.74, bandCol, wc(rgb('#fbf3e2')), 5);
+
+  // Roll-up dock doors, tilt-up panel joints, a staff entrance with office windows and outbound parcels.
+  const mv = (v0 + v1) / 2, half = (v1 - v0) / 2;
+  for (let i = 0; i < 4; i++) {
+    const du = u0 + 0.16 + i * ((u1 - u0 - 0.32) / 3);
+    rollerDoor(f, front(v1), du, Y0, 0.11, 0.1, wc(rgb('#8c969e')), bandCol);
+  }
+  const joint = wc(rgb('#b2aa9c'));
+  pilasters(f, left(u0, mv), -half + 0.025, half - 0.025, Y0, Y0 + h - 0.045, 4, joint);
+  pilasters(f, back(v0), u0 + 0.03, u1 - 0.03, Y0, Y0 + h - 0.045, 6, joint);
+  sideDoor(f, right(u1, mv), half - 0.065, Y0, bandCol);
+  framedWindows(f, right(u1, mv), -half + 0.04, half - 0.13, Y0 + 0.03, Y0 + 0.07, 3, activeLit, { frame: bandCol, seed });
+  downpipe(f, right(u1, mv), -half + 0.018, Y0, Y0 + h);
+  if (!boarded) {
+    palletStack(f, hu * 0.74, v1 + 0.08, Y0, 2, wc(rgb('#c49658')));
+    bollards(f, -hu * 0.7, hu * 0.7, hv * 0.92, Y0, 4);
+  }
 }
 
 /** 3. Urban Self-Storage Facility: 3-storey modern cube with bright roll-up bay doors & glass lobby. */
 export function buildUrbanSelfStorage(lot: Lot): void {
-  const { f, hu, hv, boarded, activeLit, wc } = makeCtx(lot, 107);
+  const { f, hu, hv, boarded, activeLit, wc, seed } = makeCtx(lot, 107);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(rgb('#5c6066')), 0, Y0);
   const u0 = -hu * 0.82, u1 = hu * 0.82, v0 = -hv * 0.82, v1 = hv * 0.48;
   const h = FLOOR_H * 2.85;
@@ -192,6 +252,23 @@ export function buildUrbanSelfStorage(lot: Lot): void {
   roofEdge(f, u0 + 0.004, v0 + 0.004, u1 - 0.004, v1 - 0.004, Y0 + h + 0.0295, 0.03, shutterCol);
   roofBox(f, u1 - 0.17, v1 - 0.13, Y0 + h + 0.027, 0.13, 0.09, 0.045, wc(rgb('#e7e3da')));
   signBoard(f, u1, (v0 + v1) / 2, 1, 0, -0.2, 0.2, Y0 + h * 0.56, Y0 + h * 0.82, shutterCol, wc(rgb('#fff6ea')), 4);
+
+  // Every unit door has its own frame; the flank gets unit hatches, windows and a fire door.
+  const mv = (v0 + v1) / 2, half = (v1 - v0) / 2;
+  for (let i = 0; i < 4; i++) {
+    const du = u0 + 0.14 + i * ((u1 - u0 - 0.34) / 3);
+    rollerDoor(f, front(v1 + 0.0015), du, Y0, 0.098, 0.088, shutterCol, wc(rgb('#eef0ee')));
+  }
+  for (const k of [-0.6, 0.6]) rollerDoor(f, right(u1, mv), k * half * 0.55, Y0, 0.085, 0.085, shutterCol, wc(rgb('#eef0ee')));
+  framedWindows(f, right(u1, mv), -half + 0.04, half - 0.04, Y0 + FLOOR_H * 1.15, Y0 + FLOOR_H * 1.15 + 0.045, 4, activeLit, { frame: wc(rgb('#eef0ee')), seed });
+  framedWindows(f, left(u0, mv), -half + 0.04, half - 0.04, Y0 + FLOOR_H * 1.15, Y0 + FLOOR_H * 1.15 + 0.045, 3, activeLit, { seed: seed + 1 });
+  framedWindows(f, back(v0), u0 + 0.05, u1 - 0.05, Y0 + FLOOR_H * 1.15, Y0 + FLOOR_H * 1.15 + 0.045, 3, activeLit, { seed: seed + 2 });
+  sideDoor(f, left(u0, mv), 0, Y0, shutterCol, { canopy: shutterCol });
+  downpipe(f, right(u1, mv), half - 0.012, Y0, Y0 + h);
+  if (!boarded) {
+    palletStack(f, -hu * 0.78, v1 + 0.09, Y0, 2, wc(rgb('#c49658')));
+    bollards(f, -hu * 0.6, hu * 0.4, hv * 0.92, Y0, 3, shutterCol);
+  }
 }
 
 /** 4. Intermodal Container Yard & Freight Shed: stacked shipping containers, yellow gantry & dispatch booth. */
@@ -227,6 +304,27 @@ export function buildIntermodalFreightYard(lot: Lot): void {
   stripes(f, -hu * 0.78, hu * 0.32, hv * 0.3, hv * 0.32, Y0 + 0.0025, 5, 0.07, wc(rgb('#e8c84a')));
   paint(f, -hu * 0.8, hv * 0.84, hu * 0.36, hv * 0.87, Y0 + 0.0025, wc(rgb('#e8c84a')));
   detail(f, () => container(f, hu * 0.56, Y0, -hv * 0.36, false, wc(cCols[2])));
+
+  // Dispatch cabin door and roof, container door bars, more boxes, drums and a perimeter fence.
+  sideDoor(f, right(hu * 0.84, hv * 0.44), 0, Y0, wc(rgb('#2d689c')), { width: 0.044, height: 0.078 });
+  framedWindows(f, back(hv * 0.22, hu * 0.64), -0.08, 0.08, Y0 + 0.04, Y0 + 0.09, 2, activeLit, { seed: 7 });
+  roofVents(f, Y0 + FLOOR_H * 1.15, [[hu * 0.58, hv * 0.36]]);
+  detail(f, () => {
+    const bar = wc(rgb('#e8e4da'));
+    for (const [cu, cv, top] of [[-hu * 0.46, -hv * 0.42, 2], [hu * 0.12, -hv * 0.42, 2], [-hu * 0.46, hv * 0.02, 1]]) {
+      for (let k = 0; k < top; k++) {
+        for (const du of [-0.06, 0, 0.06]) {
+          f.face(f.b.s, cu + du, cv + 0.035, 0, 1, -0.003, 0.003, Y0 + 0.008 + k * 0.075, Y0 + 0.062 + k * 0.075, bar, 0, 0.004);
+        }
+      }
+    }
+  });
+  if (!boarded) {
+    detail(f, () => container(f, hu * 0.12, Y0, -hv * 0.74, true, wc(cCols[2])));
+    drums(f, -hu * 0.82, hv * 0.44, Y0, 3, wc(rgb('#2d689c')));
+    palletStack(f, hu * 0.56, -hv * 0.02, Y0, 2, wc(rgb('#c49658')));
+    bollards(f, -hu * 0.8, hu * 0.3, hv * 0.93, Y0, 4);
+  }
 }
 
 /** 5. Timber & Building-Supply Lumberyard Warehouse: open-front cantilever racks & timber bunks. */
@@ -258,6 +356,27 @@ export function buildTimberSupplyWarehouse(lot: Lot): void {
   });
   signBoard(f, u1, (v0 + v1) / 2, 1, 0, -0.13, 0.13, Y0 + h * 0.42, Y0 + h * 0.72, wc(rgb('#6b482f')), wc(rgb('#f1e4c8')), 4);
   stripes(f, canU0 + 0.05, canU1 - 0.05, canV0 + 0.05, canV1 - 0.05, Y0 + 0.0675, 4, 0.016, wc(rgb('#a8824f')));
+
+  // Sawn-board cladding, a yard door, log stack and plank racks say "timber merchant".
+  const mv = (v0 + v1) / 2, half = (v1 - v0) / 2;
+  const batten = wc(rgb('#8a5a36'));
+  pilasters(f, left(u0, mv), -half + 0.02, half - 0.02, Y0, Y0 + h - 0.01, 6, batten, 0.012, 0.008);
+  pilasters(f, back(v0), u0 + 0.03, u1 - 0.03, Y0, Y0 + h - 0.01, 10, batten, 0.012, 0.008);
+  framedWindows(f, back(v0 - 0.008), u0 + 0.1, u1 - 0.1, Y0 + h * 0.45, Y0 + h * 0.72, 3, activeLit, { frame: wc(rgb('#e8dcc4')), seed: 11 });
+  rollerDoor(f, front(v1), -hu * 0.34, Y0, 0.16, 0.12, wc(rgb('#6f7a70')), batten);
+  sideDoor(f, front(v1), hu * 0.06, Y0, roofCol, { canopy: roofCol });
+  downpipe(f, right(u1, mv), -half + 0.012, Y0, Y0 + h);
+  sideDoor(f, front(hv * 0.66, hu * 0.72), 0, Y0, batten, { width: 0.042, height: 0.085 });
+  detail(f, () => {
+    // Round logs stacked end-on beside the shed
+    for (const [dv, yy] of [[-0.025, 0], [0.025, 0], [0, 0.04]]) {
+      f.hcylU(f.b.s, hu * 0.02, hu * 0.2, hv * 0.04 + dv, Y0 + 0.024 + yy, 0.023, wc(rgb('#9c6c42')), 6);
+    }
+  });
+  if (!boarded) {
+    palletStack(f, -hu * 0.72, hv * 0.76, Y0, 2, wc(rgb('#d6b27c')));
+    bins(f, hu * 0.36, hv * 0.76, Y0, 1);
+  }
 }
 
 /** 6. Bulk Grain & Silo Storage Terminal: twin corrugated steel silos, auger bridge & truck weighbridge. */
@@ -289,6 +408,25 @@ export function buildSiloStorageTerminal(lot: Lot): void {
   });
   stripes(f, -hu * 0.54, hu * 0.22, hv * 0.33, hv * 0.36, Y0 + 0.0125, 6, 0.04, wc(rgb('#e8c84a')));
   panes(f, hu * 0.84, -hv * 0.2, 1, 0, -0.18, 0.18, Y0 + FLOOR_H * 0.55, Y0 + FLOOR_H * 1.0, 3, wc(rgb('#5c88a4')), activeLit > 0 ? 0.2 : 0);
+
+  // Silo hoop bands and caged ladders, a shed door and roller door, sacks by the intake.
+  detail(f, () => {
+    for (const su of [-hu * 0.42, hu * 0.06]) {
+      for (const yy of [0.11, 0.23]) f.cyl(f.b.m, su, Y0 + yy, -hv * 0.34, 0.194, 0.008, wc(rgb('#a8a294')), 10);
+      const lv = -hv * 0.34 + 0.197;
+      for (const du of [-0.016, 0.016]) f.face(f.b.s, su + du, lv, 0, 1, -0.003, 0.003, Y0, Y0 + 0.34, wc(rgb('#4d5864')), 0, 0.001);
+      for (let i = 0; i < 6; i++) f.face(f.b.s, su, lv, 0, 1, -0.016, 0.016, Y0 + 0.035 + i * 0.05, Y0 + 0.04 + i * 0.05, wc(rgb('#4d5864')), 0, 0.0045);
+    }
+  });
+  rollerDoor(f, front(hv * 0.26), hu * 0.58, Y0, 0.13, 0.1, wc(rgb('#c84c36')), wc(rgb('#dce2e8')));
+  framedWindows(f, back(-hv * 0.66, hu * 0.58), -0.1, 0.1, Y0 + 0.06, Y0 + 0.11, 2, activeLit, { seed: 5 });
+  sideDoor(f, right(hu * 0.84, -hv * 0.2), -0.17, Y0, wc(rgb('#4d5864')), { canopy: wc(rgb('#9c5443')) });
+  downpipe(f, right(hu * 0.84, -hv * 0.2), 0.22, Y0, Y0 + FLOOR_H * 1.5);
+  if (!boarded) {
+    sacks(f, hu * 0.4, hv * 0.38, Y0, 5, wc(rgb('#d2b47a')));
+    drums(f, -hu * 0.8, hv * 0.44, Y0, 3, wc(rgb('#3c6a54')));
+    bollards(f, -hu * 0.7, hu * 0.3, hv * 0.9, Y0, 5);
+  }
 }
 
 /** 7. Automated High-Bay Robotic Warehouse: tall sleek dark-slate rack cube + glazed AGV control bridge. */
@@ -324,6 +462,24 @@ export function buildRoboticHighBayWarehouse(lot: Lot): void {
   roofEdge(f, u0, v0, u1, v1, Y0 + tallH + 0.002, 0.03, wc(amber));
   roofBox(f, u0 + 0.2, v0 + 0.14, Y0 + tallH, 0.16, 0.1, 0.035, silver);
   signBoard(f, u1, (v0 + v1) / 2, 1, 0, -0.18, 0.18, Y0 + tallH * 0.68, Y0 + tallH * 0.82, silver, wc(rgb('#2f6ca4')), 4);
+
+  // Rack-level service bands, louvred plant vents, a staff door and parked guided carts.
+  const mv = (v0 + v1) / 2, half = (v1 - v0) / 2;
+  for (const k of [0.46]) {
+    course(f, left(u0, mv), -half, half, Y0 + tallH * k, 0.01, silver);
+    course(f, back(v0), u0, u1, Y0 + tallH * k, 0.01, silver);
+    course(f, right(u1, mv), -half, half, Y0 + tallH * k, 0.01, silver);
+  }
+  framedWindows(f, right(u1, mv), -half + 0.05, half - 0.13, Y0 + 0.04, Y0 + 0.085, 3, activeLit, { frame: silver, seed: 13 });
+  sideDoor(f, right(u1, mv), half - 0.065, Y0, wc(amber), { canopy: silver });
+  framedWindows(f, left(u0, mv), -half + 0.05, half - 0.05, Y0 + tallH * 0.82, Y0 + tallH * 0.9, 3, activeLit, { frame: silver, seed: 14 });
+  downpipe(f, back(v0), u1 - 0.012, Y0, Y0 + tallH, silver);
+  downpipe(f, left(u0, mv), -half + 0.012, Y0, Y0 + tallH, silver);
+  roofDuct(f, u0 + 0.14, v1 - 0.12, u1 - 0.24, v1 - 0.08, Y0 + tallH);
+  if (!boarded) {
+    palletStack(f, -hu * 0.76, hv * 0.62, Y0, 2, wc(rgb('#c49658')));
+    bollards(f, -hu * 0.7, hu * 0.7, hv * 0.92, Y0, 3);
+  }
 }
 
 /** 8. Heritage Brick Parcel Depot: arched red-brick freight shed with iron canopy & gabled clock tower. */
@@ -358,6 +514,22 @@ export function buildBrickParcelDepot(lot: Lot): void {
     }
   });
   signBoard(f, u1, (v0 + v1) / 2, 1, 0, -0.16, 0.16, Y0 + h * 0.5, Y0 + h * 0.74, wc(rgb('#2e4c3c')), trim, 5);
+
+  // Brick piers, side and back windows, a depot clock and sorted parcel sacks under the canopy.
+  const mv = (v0 + v1) / 2, half = (v1 - v0) / 2;
+  const pier = wc(rgb('#86392c'));
+  pilasters(f, left(u0, mv), -half + 0.015, half - 0.015, Y0, Y0 + h, 4, pier, 0.024);
+  pilasters(f, back(v0), u0 + 0.015, u1 - 0.015, Y0, Y0 + h, 6, pier, 0.024);
+  framedWindows(f, left(u0, mv), -half + 0.05, half - 0.05, Y0 + h * 0.54, Y0 + h * 0.8, 3, activeLit, { frame: trim, seed: seed + 3 });
+  framedWindows(f, back(v0), u0 + 0.06, u1 - 0.06, Y0 + h * 0.54, Y0 + h * 0.8, 5, activeLit, { frame: trim, seed: seed + 4 });
+  sideDoor(f, right(u1, mv), half - 0.08, Y0, wc(rgb('#2e4c3c')), { canopy: wc(rgb('#3e464e')) });
+  framedWindows(f, right(u1, mv), -half + 0.05, half - 0.15, Y0 + 0.035, Y0 + 0.085, 3, activeLit, { frame: trim, seed: seed + 5 });
+  downpipe(f, right(u1, mv), -half + 0.012, Y0, Y0 + h);
+  if (!boarded) {
+    sacks(f, -hu * 0.12, v1 + 0.08, Y0, 5, wc(rgb('#c9a468')));
+    bikeRack(f, -hu * 0.24, hv * 0.82, Y0);
+    bins(f, hu * 0.74, hv * 0.72, Y0, 2);
+  }
 }
 
 // ============================================================================
@@ -393,6 +565,26 @@ export function buildBottlingPlant(lot: Lot): void {
   panels(f, u0 + 0.08, v0 + 0.1, u1 - 0.08, v0 + 0.22, ry, 3, wc(rgb('#6d93aa')), 0.4);
   roofBox(f, u0 + 0.18, v1 - 0.18, Y0 + h, 0.14, 0.1, 0.045, wall);
   signBoard(f, (u0 + u1) / 2, v1 + 0.012, 0, 1, -0.17, 0.17, Y0 + h * 0.76, Y0 + h * 0.92, brand, wall, 5, 0.004);
+
+  // Flank windows, loading door, tank pipework and crated bottles.
+  const mv = (v0 + v1) / 2, half = (v1 - v0) / 2;
+  framedWindows(f, left(u0, mv), -half + 0.05, half - 0.05, Y0 + h * 0.63, Y0 + h * 0.86, 4, activeLit, { frame: brand, seed: 21 });
+  framedWindows(f, back(v0), u0 + 0.06, u1 - 0.06, Y0 + h * 0.63, Y0 + h * 0.86, 4, activeLit, { frame: brand, seed: 22 });
+  rollerDoor(f, left(u0, mv), half * 0.4, Y0, 0.12, 0.095, wc(rgb('#8c969e')));
+  sideDoor(f, back(v0), (u0 + u1) / 2, Y0, brand, { canopy: brand });
+  downpipe(f, left(u0, mv), -half + 0.015, Y0, Y0 + h);
+  downpipe(f, back(v0), u1 - 0.015, Y0, Y0 + h);
+  pilasters(f, front(v1), u0 + 0.012, u1 - 0.012, Y0, Y0 + h - 0.04, 2, wc(rgb('#b9c2ca')), 0.022);
+  detail(f, () => {
+    f.hcylV(f.b.m, -hv * 0.5, hv * 0.26, hu * 0.58, Y0 + 0.315, 0.011, brand, 6);
+    for (const tv of [-hv * 0.5, -hv * 0.1, hv * 0.26]) f.cyl(f.b.m, hu * 0.58, Y0 + 0.14, tv, 0.099, 0.01, wc(rgb('#8c98a4')), 10);
+    f.hcylU(f.b.m, u1, hu * 0.5, -hv * 0.1, Y0 + 0.12, 0.012, brand, 6);
+  });
+  if (!boarded) {
+    palletStack(f, hu * 0.72, hv * 0.62, Y0, 3, wc(rgb('#4f9c6a')));
+    palletStack(f, hu * 0.36, hv * 0.72, Y0, 2, brand);
+    bollards(f, u0 + 0.04, u1 - 0.04, v1 + 0.05, Y0, 4);
+  }
 }
 
 /** 10. Precision Robotics & CNC Plant: charcoal steel + safety-yellow crane portal & clerestory monitor. */
@@ -426,6 +618,24 @@ export function buildRoboticsCncPlant(lot: Lot): void {
   roofEdge(f, u0, v0, u1, v1, ry, 0.028, yellow);
   stripes(f, -hu * 0.34, hu * 0.34, v1 + 0.04, v1 + 0.1, Y0 + 0.0025, 4, 0.034, yellow);
   signBoard(f, u1, (v0 + v1) / 2, 1, 0, -0.16, 0.16, Y0 + h * 0.56, Y0 + h * 0.78, wc(rgb('#2c3846')), yellow, 4);
+
+  // Corrugated steel ribs, clerestory glazing, a staff door and machine stock in the yard.
+  const mv = (v0 + v1) / 2, half = (v1 - v0) / 2;
+  const rib = wc(rgb('#5b6e7e'));
+  pilasters(f, left(u0, mv), -half + 0.025, half - 0.025, Y0, Y0 + h - 0.01, 6, rib);
+  pilasters(f, back(v0), u0 + 0.03, u1 - 0.03, Y0, Y0 + h - 0.01, 8, rib);
+  framedWindows(f, front(v1), -hu * 0.8, -hu * 0.42, Y0 + h * 0.62, Y0 + h * 0.84, 2, activeLit, { frame: yellow, seed: 31 });
+  framedWindows(f, front(v1), hu * 0.42, hu * 0.8, Y0 + h * 0.62, Y0 + h * 0.84, 2, activeLit, { frame: yellow, seed: 32 });
+  sideDoor(f, front(v1), -hu * 0.62, Y0, yellow, { canopy: yellow });
+  rollerDoor(f, front(v1), hu * 0.62, Y0, 0.12, 0.095, wc(rgb('#8c969e')), yellow);
+  sideDoor(f, right(u1, mv), half - 0.07, Y0, yellow);
+  framedWindows(f, right(u1, mv), -half + 0.04, half - 0.14, Y0 + 0.04, Y0 + 0.085, 3, activeLit, { seed: 33 });
+  downpipe(f, right(u1, mv), -half + 0.015, Y0, Y0 + h);
+  framedWindows(f, front(-hv * 0.04), u0 + 0.14, u1 - 0.14, Y0 + h + 0.012, Y0 + h + 0.048, 4, activeLit, { frame: wc(rgb('#d8dee4')), seed: 34 });
+  if (!boarded) {
+    palletStack(f, -hu * 0.2, hv * 0.72, Y0, 2, wc(rgb('#8c98a4')));
+    bollards(f, -hu * 0.42, hu * 0.3, hv * 0.9, Y0, 3, yellow);
+  }
 }
 
 /** 11. Printworks & Packaging Hall: brick daylight press hall with sawtooth roof bays & paper-roll dock. */
@@ -465,6 +675,23 @@ export function buildPrintworksHall(lot: Lot): void {
     }
   });
   signBoard(f, u1, (v0 + v1) / 2, 1, 0, -0.18, 0.18, Y0 + h * 0.46, Y0 + h * 0.72, wc(rgb('#2f5570')), trim, 5);
+
+  // Brick piers and tall windows on every side, a goods door and more paper on pallets.
+  const mv = (v0 + v1) / 2, half = (v1 - v0) / 2;
+  const pier = wc(rgb('#8c4636'));
+  pilasters(f, front(v1), u0 + 0.014, u1 - 0.014, Y0, Y0 + h, 6, pier, 0.022);
+  pilasters(f, back(v0), u0 + 0.014, u1 - 0.014, Y0, Y0 + h, 6, pier, 0.022);
+  framedWindows(f, back(v0), u0 + 0.06, u1 - 0.06, Y0 + 0.05, Y0 + 0.14, 3, activeLit, { frame: trim, seed: seed + 3 });
+  framedWindows(f, left(u0, mv), -half + 0.05, half - 0.05, Y0 + 0.05, Y0 + 0.14, 3, activeLit, { frame: trim, seed: seed + 4 });
+  framedWindows(f, right(u1, mv), -half + 0.05, half - 0.15, Y0 + 0.03, Y0 + 0.08, 3, activeLit, { frame: trim, seed: seed + 5 });
+  sideDoor(f, right(u1, mv), half - 0.08, Y0, wc(rgb('#2f5570')), { canopy: trim });
+  downpipe(f, right(u1, mv), -half + 0.012, Y0, Y0 + h);
+  downpipe(f, left(u0, mv), half - 0.012, Y0, Y0 + h);
+  chimneyStack(f, u1 - 0.07, v0 + 0.06, Y0 + h, 0.06, wc(rgb('#8c4636')), 0.034);
+  if (!boarded) {
+    palletStack(f, -hu * 0.74, hv * 0.62, Y0, 3, wc(rgb('#ebe6dc')));
+    bins(f, hu * 0.7, hv * 0.52, Y0, 2);
+  }
 }
 
 /** 12. Chemical & Polymer Blending Works: twin spherical + vertical pressure vessels, pipe rack & control block. */
@@ -496,6 +723,24 @@ export function buildChemicalBlendingWorks(lot: Lot): void {
   roofEdge(f, -hu * 0.84, -hv * 0.84, hu * 0.84, -hv * 0.22, Y0 + FLOOR_H * 1.9 + 0.002, 0.03, pipeOrange);
   panels(f, -hu * 0.66, -hv * 0.66, hu * 0.1, -hv * 0.42, Y0 + FLOOR_H * 1.9 + 0.002, 3, wc(rgb('#5e86a0')), 0.4);
   stripes(f, -hu * 0.62, -hu * 0.26, hv * 0.52, hv * 0.55, Y0 + 0.0025, 4, 0.05, wc(rgb('#e8c84a')));
+
+  // Lab windows round the block, a safety door, drum store, valve wheels and a hazard kerb round the tanks.
+  framedWindows(f, back(-hv * 0.84), -hu * 0.7, hu * 0.7, Y0 + 0.11, Y0 + 0.165, 6, activeLit, { seed: 41 });
+  framedWindows(f, right(hu * 0.84, -hv * 0.53), -0.11, 0.11, Y0 + 0.11, Y0 + 0.165, 2, activeLit, { seed: 42 });
+  framedWindows(f, left(-hu * 0.84, -hv * 0.53), -0.11, 0.11, Y0 + 0.11, Y0 + 0.165, 2, activeLit, { seed: 43 });
+  framedWindows(f, front(-hv * 0.22), -hu * 0.76, hu * 0.76, Y0 + 0.02, Y0 + 0.07, 6, activeLit, { frame: pipeOrange, seed: 44 });
+  sideDoor(f, right(hu * 0.84, -hv * 0.53), 0.1, Y0, pipeOrange, { canopy: pipeOrange });
+  detail(f, () => {
+    for (const du of [-0.06, 0.06]) f.box(f.b.m, -hu * 0.44 + du, Y0, hv * 0.24, 0.012, 0.19, 0.012, wc(rgb('#525a62')));
+    for (const yy of [0.12, 0.24]) f.cyl(f.b.m, hu * 0.44, Y0 + yy, hv * 0.14, 0.072, 0.008, wc(rgb('#8c98a4')), 10);
+    f.hcylV(f.b.m, -hv * 0.22, hv * 0.18, 0, Y0 + 0.26, 0.012, pipeOrange, 6);
+    f.box(f.b.m, 0, Y0, hv * 0.18, 0.016, 0.242, 0.016, wc(rgb('#525a62')));
+  });
+  if (!boarded) {
+    drums(f, -hu * 0.12, hv * 0.44, Y0, 3, wc(rgb('#2b74a8')));
+    drums(f, hu * 0.68, hv * 0.48, Y0, 3, wc(rgb('#d9a024')));
+    bollards(f, hu * 0.2, hu * 0.68, hv * 0.34, Y0, 4);
+  }
 }
 
 /** 13. Steel Fabrication & Foundry Annex: heavy corrugated monitor hall with outdoor steel-beam rack. */
@@ -525,6 +770,28 @@ export function buildSteelFabAnnex(lot: Lot): void {
   });
   signBoard(f, u1, (v0 + v1) / 2, 1, 0, -0.16, 0.16, Y0 + h * 0.54, Y0 + h * 0.74, wc(rgb('#38414a')), wc(rgb('#f0c060')), 4);
   stripes(f, hu * 0.5, hu * 0.86, hv * 0.44, hv * 0.47, Y0 + 0.0025, 3, 0.07, wc(rgb('#e8c84a')));
+
+  // Corrugated ribs, crane-bay windows, a fabricator's door, coil and gas-bottle storage.
+  const mv = (v0 + v1) / 2, half = (v1 - v0) / 2;
+  const rib = wc(rgb('#627079'));
+  pilasters(f, left(u0, mv), -half + 0.02, half - 0.02, Y0, Y0 + h - 0.01, 6, rib);
+  pilasters(f, back(v0), u0 + 0.02, u1 - 0.02, Y0, Y0 + h - 0.01, 6, rib);
+  framedWindows(f, right(u1, mv), -half + 0.05, half - 0.05, Y0 + h * 0.2, Y0 + h * 0.42, 4, activeLit, { seed: 51 });
+  framedWindows(f, left(u0 - 0.011, mv), -half + 0.06, half - 0.06, Y0 + h * 0.56, Y0 + h * 0.76, 4, activeLit, { seed: 52 });
+  rollerDoor(f, front(v1 + 0.0015), (u0 + u1) * 0.5, Y0, 0.2, 0.13, wc(rgb('#8c96a0')), rust);
+  sideDoor(f, front(v1), u1 - 0.06, Y0, rust, { canopy: rust });
+  downpipe(f, front(v1), u0 + 0.02, Y0, Y0 + h);
+  detail(f, () => {
+    // Steel coils and a jib crane in the stock yard
+    for (const du of [hu * 0.56, hu * 0.72]) f.hcylV(f.b.m, -hv * 0.56, -hv * 0.4, du, Y0 + 0.072, 0.03, wc(rgb('#a8b2bc')), 8);
+    f.box(f.b.m, hu * 0.86, Y0, hv * 0.44, 0.018, 0.22, 0.018, wc(rgb('#e2a628')));
+    f.box(f.b.m, hu * 0.68, Y0 + 0.206, hv * 0.44, 0.2, 0.014, 0.014, wc(rgb('#e2a628')));
+    f.box(f.b.m, hu * 0.58, Y0 + 0.14, hv * 0.44, 0.004, 0.066, 0.004, wc(rgb('#363c42')));
+  });
+  if (!boarded) {
+    drums(f, -hu * 0.34, hv * 0.66, Y0, 3, wc(rgb('#8c2f2a')));
+    palletStack(f, -hu * 0.1, hv * 0.72, Y0, 1, wc(rgb('#8c96a0')));
+  }
 }
 
 /** 14. Solar & Battery Gigafactory: sleek white ribbed clean-energy mega-hall + rooftop PV array + glazed lobby. */
@@ -562,6 +829,25 @@ export function buildSolarGigafactory(lot: Lot): void {
     const pv0 = v0 + 0.06 + i * ((v1 - v0 - 0.12) / 3);
     stripes(f, u0 + 0.14, u1 - 0.14, pv0 + 0.008, pv0 + 0.132, ry + 0.0165, 3, 0.008, wc(rgb('#8fb0d0')));
   }
+
+  // Panel joints, staff door and windows, battery racks and EV charge points.
+  const mv = (v0 + v1) / 2, half = (v1 - v0) / 2;
+  const joint = wc(rgb('#c4ccd4'));
+  pilasters(f, back(v0), u0 + 0.03, u1 - 0.03, Y0, Y0 + h - 0.045, 8, joint);
+  pilasters(f, left(u0, mv), -half + 0.025, half - 0.025, Y0, Y0 + h - 0.045, 5, joint);
+  framedWindows(f, right(u1, mv), -half + 0.05, half - 0.05, Y0 + h * 0.48, Y0 + h * 0.68, 4, activeLit, { frame: red, seed: 61 });
+  sideDoor(f, right(u1, mv), half - 0.07, Y0, red, { canopy: red });
+  framedWindows(f, front(v1), -hu * 0.84, hu * 0.84, Y0 + h * 0.64, Y0 + h * 0.76, 6, activeLit, { frame: joint, seed: 63 });
+  rollerDoor(f, front(v1), hu * 0.72, Y0, 0.11, 0.095, wc(rgb('#8c969e')));
+  downpipe(f, right(u1, mv), -half + 0.012, Y0, Y0 + h);
+  if (!boarded) {
+    detail(f, () => {
+      for (const su of [-hu * 0.82, -hu * 0.7]) {
+        f.box(f.b.s, su, Y0, hv * 0.56, 0.044, 0.07, 0.08, wc(rgb('#e9eef3')));
+        f.box(f.b.s, su, Y0 + 0.07, hv * 0.56, 0.048, 0.012, 0.084, red);
+      }
+    });
+  }
 }
 
 /** 15. Artisan Roastery & Food Innovation Hall (`food_plant` variant): warm brick + copper roaster stack & café front. */
@@ -592,6 +878,25 @@ export function buildRoasteryFoodHall(lot: Lot): void {
     }
   });
   signBoard(f, u1, (v0 + v1) / 2, 1, 0, -0.16, 0.16, Y0 + h * 0.52, Y0 + h * 0.76, wc(rgb('#3d2c22')), cream, 4);
+
+  // Coffee-works windows, a delivery door, sacks of beans and tasting tables out front.
+  const mv = (v0 + v1) / 2, half = (v1 - v0) / 2;
+  const pier = wc(rgb('#8e4734'));
+  pilasters(f, back(v0), u0 + 0.015, u1 - 0.015, Y0, Y0 + h, 5, pier, 0.024);
+  pilasters(f, left(u0, mv), -half + 0.015, half - 0.015, Y0, Y0 + h, 4, pier, 0.024);
+  framedWindows(f, front(v1), u0 + 0.08, u1 - 0.08, Y0 + h * 0.62, Y0 + h * 0.84, 5, activeLit, { frame: cream, seed: seed + 3 });
+  framedWindows(f, back(v0), u0 + 0.07, u1 - 0.07, Y0 + h * 0.5, Y0 + h * 0.76, 4, activeLit, { frame: cream, seed: seed + 4 });
+  framedWindows(f, left(u0, mv), -half + 0.05, half - 0.05, Y0 + h * 0.66, Y0 + h * 0.86, 3, activeLit, { frame: cream, seed: seed + 5 });
+  framedWindows(f, right(u1, mv), -half + 0.05, half - 0.14, Y0 + 0.035, Y0 + 0.09, 3, activeLit, { frame: cream, seed: seed + 6 });
+  sideDoor(f, right(u1, mv), half - 0.07, Y0, copper, { canopy: copper });
+  rollerDoor(f, left(u0, mv), half * 0.45, Y0, 0.11, 0.095, wc(rgb('#5f8a7a')));
+  downpipe(f, right(u1, mv), -half + 0.012, Y0, Y0 + h);
+  if (!boarded) {
+    sacks(f, -hu * 0.34, v1 + 0.085, Y0, 5, wc(rgb('#b89460')));
+    cafeSet(f, hu * 0.08, hv * 0.72, Y0, cream, copper, wc(rgb('#5f8a7a')));
+    cafeSet(f, hu * 0.42, hv * 0.72, Y0, cream, copper, copper);
+    menuBoard(f, -hu * 0.14, hv * 0.74, Y0);
+  }
 }
 
 /** 16. Microbrewery Tap-Works (`brewery` variant): arched brick brewhouse + outdoor malt silo & copper vents. */
@@ -621,6 +926,28 @@ export function buildMicrobreweryTapWorks(lot: Lot): void {
     }
   });
   signBoard(f, u1, (v0 + v1) / 2, 1, 0, -0.14, 0.14, Y0 + h * 0.48, Y0 + h * 0.7, wc(rgb('#2f4a3a')), cream, 4);
+
+  // Brewhouse piers and windows, taproom door, hop barrels and a beer garden by the silo.
+  const mv = (v0 + v1) / 2, half = (v1 - v0) / 2;
+  const pier = wc(rgb('#8c4232'));
+  pilasters(f, front(v1), u0 + 0.014, u1 - 0.014, Y0, Y0 + h, 2, pier, 0.024); // no middle pier: the taproom door is there
+  pilasters(f, left(u0, mv), -half + 0.015, half - 0.015, Y0, Y0 + h, 4, pier, 0.024);
+  framedWindows(f, left(u0, mv), -half + 0.05, half - 0.05, Y0 + h * 0.45, Y0 + h * 0.72, 3, activeLit, { frame: cream, seed: seed + 2 });
+  framedWindows(f, back(v0), u0 + 0.07, u1 - 0.07, Y0 + h * 0.45, Y0 + h * 0.72, 3, activeLit, { frame: cream, seed: seed + 3 });
+  framedWindows(f, right(u1, mv), -half + 0.06, half - 0.16, Y0 + 0.035, Y0 + 0.09, 2, activeLit, { frame: cream, seed: seed + 4 });
+  sideDoor(f, right(u1, mv), half - 0.08, Y0, wc(rgb('#2f4a3a')), { canopy: copper });
+  sideDoor(f, front(v1 + 0.006), (u0 + u1) / 2, Y0, wc(rgb('#2f4a3a')), { canopy: copper });
+  bladeSign(f, front(v1), u1 - 0.028, Y0 + h * 0.5, wc(rgb('#2f4a3a')), rgb('#e6b84a'));
+  downpipe(f, back(v0), u0 + 0.012, Y0, Y0 + h);
+  detail(f, () => {
+    f.hcylU(f.b.m, u1, hu * 0.62, -hv * 0.28, Y0 + 0.2, 0.012, copper, 6);
+    for (const yy of [0.15]) f.cyl(f.b.m, hu * 0.62, Y0 + yy, -hv * 0.28, 0.124, 0.008, wc(rgb('#8c98a4')), 10);
+  });
+  if (!boarded) {
+    drums(f, u0 + 0.04, hv * 0.52, Y0, 3, wc(rgb('#8c5c34')));
+    cafeSet(f, -hu * 0.34, hv * 0.8, Y0, wc(rgb('#a87242')), wc(rgb('#8c5c34')), wc(rgb('#2f4a3a')));
+    menuBoard(f, hu * 0.4, hv * 0.74, Y0);
+  }
 }
 
 /** 17. Timber & Prefab Modular Mill (`furniture_mill` variant): exposed glulam timber hall + dust cyclone silo. */
@@ -648,6 +975,27 @@ export function buildTimberPrefabMill(lot: Lot): void {
   });
   signBoard(f, u1, (v0 + v1) / 2, 1, 0, -0.14, 0.14, Y0 + h * 0.34, Y0 + h * 0.62, wc(rgb('#3e2d20')), wc(rgb('#f1e4c8')), 4);
   stripes(f, hu * 0.46, hu * 0.82, hv * 0.07, hv * 0.43, Y0 + 0.0705, 3, 0.018, wc(rgb('#a8824f')));
+
+  // Glulam posts, a wide panel door, stacked roof trusses waiting for delivery and a log pile.
+  const mv = (v0 + v1) / 2, half = (v1 - v0) / 2;
+  const glulam = wc(rgb('#e0b074'));
+  pilasters(f, front(v1), u0 + 0.012, u1 - 0.012, Y0, Y0 + h, 4, glulam, 0.022);
+  pilasters(f, left(u0, mv), -half + 0.015, half - 0.015, Y0, Y0 + h, 4, glulam, 0.022);
+  pilasters(f, back(v0), u0 + 0.015, u1 - 0.015, Y0, Y0 + h, 4, glulam, 0.022);
+  rollerDoor(f, front(v1), u0 + (u1 - u0) * 0.33, Y0, 0.16, 0.1, roofGreen, glulam);
+  sideDoor(f, front(v1), u1 - 0.07, Y0, roofGreen, { canopy: roofGreen });
+  framedWindows(f, left(u0, mv), -half + 0.06, half - 0.06, Y0 + h * 0.45, Y0 + h * 0.74, 3, activeLit, { frame: glulam, seed: 71 });
+  framedWindows(f, back(v0), u0 + 0.07, u1 - 0.07, Y0 + h * 0.45, Y0 + h * 0.74, 2, activeLit, { frame: glulam, seed: 72 });
+  detail(f, () => {
+    f.hcylU(f.b.m, u1 - 0.02, hu * 0.62, -hv * 0.32, Y0 + 0.24, 0.022, wc(rgb('#8c98a4')), 6);
+    for (const du of [-0.07, 0.07]) f.box(f.b.m, hu * 0.62 + du, Y0, -hv * 0.32, 0.012, 0.09, 0.012, wc(rgb('#586068')));
+    for (const [dv, yy] of [[-0.025, 0], [0.025, 0], [0, 0.04]]) {
+      f.hcylU(f.b.s, -hu * 0.82, -hu * 0.46, hv * 0.62 + dv, Y0 + 0.024 + yy, 0.023, wc(rgb('#9c6c42')), 6);
+    }
+  });
+  if (!boarded) {
+    palletStack(f, hu * 0.16, hv * 0.72, Y0, 2, wc(rgb('#d8b680')));
+  }
 }
 
 /** 18. Fashion Garment & Dye Atelier (`textile_plant` variant): 3-storey loft brick works + rooftop water tower. */
@@ -680,6 +1028,30 @@ export function buildGarmentAtelierMill(lot: Lot): void {
       lampPost(f, -hu * 0.76, hv * 0.76, Y0, 0.11, activeLit > 0);
     }
   });
+
+  // Loading door and staff door, fire stairs down the flank and bolts of cloth on rails out front.
+  sideDoor(f, right(u1 + 0.012), -v1 + 0.08, Y0, wc(rgb('#2c5e7c')), { canopy: trim });
+  detail(f, () => {
+    const iron = wc(rgb('#2f353b'));
+    for (let k = 1; k <= 2; k++) {
+      const y = Y0 + FLOOR_H * k;
+      f.box(f.b.m, u1 + 0.028, y, -hv * 0.2, 0.034, 0.006, 0.16, iron);
+      f.box(f.b.m, u1 + 0.043, y + 0.006, -hv * 0.2, 0.004, 0.028, 0.16, iron);
+      // Ladder flight to the floor below
+      for (let i = 0; i < 5; i++) f.box(f.b.m, u1 + 0.028, y - FLOOR_H + 0.012 + i * 0.019, -hv * 0.02 - i * 0.02, 0.026, 0.004, 0.018, iron);
+    }
+  });
+  if (!boarded) {
+    detail(f, () => {
+      // Dye-works rail with hanging lengths of cloth
+      for (const du of [-hu * 0.62, -hu * 0.22]) f.box(f.b.m, du, Y0, hv * 0.72, 0.008, 0.07, 0.008, wc(rgb('#4a5058')));
+      f.box(f.b.m, -hu * 0.42, Y0 + 0.07, hv * 0.72, hu * 0.42, 0.006, 0.008, wc(rgb('#4a5058')));
+      const cloth = [rgb('#c84a5e'), rgb('#e0a83a'), rgb('#3a8c8c'), rgb('#7c5ab0'), rgb('#e8e2d4')];
+      for (let i = 0; i < 5; i++) f.box(f.b.s, -hu * 0.58 + i * hu * 0.08, Y0 + 0.02, hv * 0.72, 0.026, 0.05, 0.012, wc(cloth[i]));
+    });
+    palletStack(f, hu * 0.58, hv * 0.72, Y0, 2, wc(rgb('#7c5ab0')));
+    bins(f, hu * 0.24, hv * 0.76, Y0, 2);
+  }
 }
 
 /** 19. Semiconductor Cleanroom Fab (`electronics_plant` variant): stepped white-silver wafer fab + twin scrubbers. */
@@ -715,6 +1087,26 @@ export function buildSemiconductorFab(lot: Lot): void {
   panels(f, u0 + 0.14, -hv * 0.12, u1 - 0.14, v1 - 0.12, ry, 5, wc(rgb('#8fc3d2')), 0.4);
   roofBox(f, 0, v0 + 0.2, ry - 0.006, 0.14, 0.11, 0.05, silver);
   signBoard(f, u1 - 0.05, (v0 + v1) / 2, 1, 0, -0.16, 0.16, Y0 + subH + fabH * 0.4, Y0 + subH + fabH * 0.68, teal, white, 4);
+
+  // Clean-air louvres, airlock entrance, bulk gas tanks and pipework.
+  const louvre = wc(rgb('#6f8494'));
+  framedWindows(f, right(u1, (v0 + v1) / 2), -0.18, 0.18, Y0 + 0.03, Y0 + 0.08, 4, activeLit, { frame: white, seed: 81 });
+  framedWindows(f, back(v0), u0 + 0.08, u1 - 0.08, Y0 + 0.03, Y0 + 0.08, 6, activeLit, { frame: white, seed: 83 });
+  pilasters(f, front(v1), u0 + 0.02, u0 + 0.24, Y0 + 0.02, Y0 + subH - 0.012, 8, louvre, 0.012);
+  pilasters(f, front(v1), u1 - 0.24, u1 - 0.02, Y0 + 0.02, Y0 + subH - 0.012, 8, louvre, 0.012);
+  sideDoor(f, front(v1), 0, Y0, teal, { width: 0.09, height: 0.085, canopy: white });
+  roofDuct(f, -hu * 0.3, v0 + 0.19, -hu * 0.18, v0 + 0.22, ry);
+  roofDuct(f, hu * 0.18, v0 + 0.19, hu * 0.3, v0 + 0.22, ry);
+  if (!boarded) {
+    detail(f, () => {
+      for (const tu of [-hu * 0.82, -hu * 0.68]) {
+        f.cyl(f.b.m, tu, Y0, hv * 0.52, 0.028, 0.1, white, 8);
+        f.dome(f.b.m, tu, Y0 + 0.1, hv * 0.52, 0.028, teal, 8, 3, 0.7);
+      }
+      f.hcylV(f.b.m, v1 - 0.008, hv * 0.52, -hu * 0.75, Y0 + 0.06, 0.008, teal, 6);
+    });
+    bollards(f, -hu * 0.2, hu * 0.2, v1 + 0.07, Y0, 4, teal);
+  }
 }
 
 /** 20. Auto Stamping & Press Works (`auto_plant` variant): arched steel truss vault + test apron. */
@@ -744,6 +1136,21 @@ export function buildAutoStampingWorks(lot: Lot): void {
   });
   stripes(f, -hu * 0.72, hu * 0.72, hv * 0.52, hv * 0.76, Y0 + 0.0025, 5, 0.01, wc(rgb('#e6e2d8')));
   signBoard(f, u1, (v0 + v1) / 2, 1, 0, -0.18, 0.18, Y0 + h * 0.42, Y0 + h * 0.76, red, wc(rgb('#f6f0e6')), 5);
+
+  // Framed press-bay doors, corrugated ribs, side windows and stacked body panels in the yard.
+  const mv = (v0 + v1) / 2, half = (v1 - v0) / 2;
+  for (const du of [-hu * 0.46, hu * 0.46]) rollerDoor(f, front(v1 + 0.0015), du, Y0, 0.2, 0.115, wc(rgb('#5c6670')), red);
+  const rib = wc(rgb('#6f7c88'));
+  pilasters(f, front(v1), -hu * 0.14, hu * 0.14, Y0, Y0 + h * 0.56, 4, rib);
+  pilasters(f, back(v0), u0 + 0.02, u1 - 0.02, Y0, Y0 + h - 0.008, 9, rib);
+  pilasters(f, left(u0, mv), -half + 0.02, half - 0.02, Y0, Y0 + h - 0.008, 5, rib);
+  framedWindows(f, right(u1, mv), -half + 0.04, half - 0.13, Y0 + 0.03, Y0 + 0.07, 3, activeLit, { frame: red, seed: 91 });
+  sideDoor(f, right(u1, mv), half - 0.065, Y0, red, { canopy: red });
+  downpipe(f, right(u1, mv), -half + 0.012, Y0, Y0 + h);
+  if (!boarded) {
+    palletStack(f, -hu * 0.82, v1 + 0.08, Y0, 3, wc(rgb('#a8b2bc')));
+    bollards(f, -hu * 0.2, hu * 0.2, v1 + 0.05, Y0, 3);
+  }
 }
 
 /** 21. Biotech Glasshouse & Clean Lab (`pharma_lab` variant): white lab pavilion + attached botanical research greenhouse. */
@@ -780,6 +1187,26 @@ export function buildBiotechGlasshouseLab(lot: Lot): void {
       lampPost(f, hu * 0.66, hv * 0.68, y1, 0.11, activeLit > 0);
     }
   });
+
+  // Planting seen along the greenhouse, glazing bars, a lab entrance and trial beds outside.
+  sideDoor(f, front(hv * 0.46), -hu * 0.4, y1, greenAccent, { width: 0.07, canopy: greenAccent });
+  detail(f, () => {
+    const bar = white;
+    for (let k = 0; k <= 4; k++) {
+      const rv = gV0 + 0.024 + (k / 4) * (gV1 - gV0 - 0.048);
+      f.box(f.b.m, gU1 - 0.016, y1 + 0.046, rv, 0.008, 0.11, 0.008, bar);
+    }
+    for (let k = 0; k <= 3; k++) {
+      const ru = gU0 + 0.024 + (k / 3) * (gU1 - gU0 - 0.048);
+      f.box(f.b.m, ru, y1 + 0.046, gV1 - 0.016, 0.008, 0.11, 0.008, bar);
+    }
+  });
+  flowerBed(f, gU0 + 0.02, hv * 0.52, gU1, hv * 0.6, y1, seed);
+  flowerBed(f, gU0 + 0.02, hv * 0.66, gU1, hv * 0.74, y1, seed + 7);
+  if (!boarded) {
+    bikeRack(f, -hu * 0.66, hv * 0.66, y1, greenAccent);
+    drums(f, -0.01, hv * 0.62, y1, 2, wc(rgb('#2b74a8')));
+  }
 }
 
 /** 22. Aerospace & Composite Hangar Works (`factory` / `auto_plant` variant): wide curved hangar + control loft. */
@@ -811,6 +1238,25 @@ export function buildAerospaceHangarWorks(lot: Lot): void {
   paint(f, -0.012, v1 + 0.03, 0.012, hv * 0.92, Y0 + 0.0025, wc(rgb('#e8c84a')));
   paint(f, -hu * 0.3, hv * 0.88, hu * 0.3, hv * 0.905, Y0 + 0.005, wc(rgb('#e8c84a')));
   for (let i = -2; i <= 2; i++) panes(f, i * (u1 - u0) * 0.14, v1, 0, 1, -0.012, 0.012, Y0 + h * 0.14, Y0 + h * 0.74, 1, wc(rgb('#7fa3bd')), 0, 0.009);
+
+  // Hangar door leaves, side workshop windows, ground-support gear and a wing section on trestles.
+  const mv = (v0 + v1) / 2, half = (v1 - v0) / 2;
+  pilasters(f, front(v1 + 0.006), -hu * 0.62, hu * 0.62, Y0 + 0.01, Y0 + h * 0.86, 4, wc(rgb('#8fa6c2')), 0.008, 0.006);
+  framedWindows(f, right(u1, mv), -half + 0.04, half * 0.35 - 0.06, Y0 + h * 0.5, Y0 + h * 0.76, 2, activeLit, { frame: navy, seed: 95 });
+  framedWindows(f, left(u0, mv), -half * 0.35 + 0.06, half - 0.04, Y0 + h * 0.5, Y0 + h * 0.76, 2, activeLit, { frame: navy, seed: 96 });
+  sideDoor(f, right(u1, mv), half * 0.35, Y0, navy, { canopy: navy });
+  sideDoor(f, left(u0, mv), -half * 0.35, Y0, navy, { canopy: navy });
+  pilasters(f, back(v0), u0 + 0.02, u1 - 0.02, Y0, Y0 + h - 0.008, 8, wc(rgb('#aeb8c4')));
+  downpipe(f, right(u1, mv), -half + 0.012, Y0, Y0 + h);
+  if (!boarded) {
+    detail(f, () => {
+      const wing = wc(rgb('#e6eaee'));
+      for (const tu of [-hu * 0.62, -hu * 0.28]) f.box(f.b.m, tu, Y0, hv * 0.58, 0.012, 0.034, 0.05, wc(rgb('#e2a628')));
+      f.box(f.b.s, -hu * 0.45, Y0 + 0.034, hv * 0.58, hu * 0.56, 0.012, 0.06, wing);
+      f.box(f.b.s, -hu * 0.71, Y0 + 0.046, hv * 0.58, 0.03, 0.03, 0.008, navy);
+    });
+    drums(f, hu * 0.16, hv * 0.66, Y0, 3, navy);
+  }
 }
 
 // ============================================================================
@@ -882,6 +1328,18 @@ export function buildGlassAtriumCampus(lot: Lot): void {
       lampPost(f, hu * 0.56, hv * 0.74, y1, 0.11, activeLit > 0);
     }
   });
+
+  // Entrance doors in both bars, courtyard benches and beds, bike racks by the drive.
+  sideDoor(f, front(hv * 0.54), -hu * 0.49, y1, wc(rgb('#3c5a70')), { width: 0.075, canopy: wall });
+  sideDoor(f, front(hv * 0.54), hu * 0.49, y1, wc(rgb('#3c5a70')), { width: 0.075, canopy: wall });
+  flowerBed(f, -hu * 0.78, hv * 0.76, -hu * 0.62, hv * 0.82, y1, seed);
+  flowerBed(f, hu * 0.14, hv * 0.72, hu * 0.46, hv * 0.79, y1, seed + 5);
+  if (!boarded) {
+    seat(f, -hu * 0.04, hv * 0.68, y1);
+    bikeRack(f, hu * 0.7, hv * 0.66, y1);
+    tub(f, -hu * 0.18, hv * 0.58, y1);
+    tub(f, hu * 0.18, hv * 0.58, y1);
+  }
 }
 
 /** 24. Brick-and-Timber Flex Office Park (`business_park` variant): warm red brick & cedar corporate suites. */
@@ -937,6 +1395,21 @@ export function buildBrickTimberFlexPark(lot: Lot): void {
       lampPost(f, 0, hv * 0.76, y1, 0.11, activeLit > 0);
     }
   });
+
+  // Planting along the frontage, a company board on the flank and benches and bikes for staff.
+  flowerBed(f, -hu * 0.8, hv * 0.37, -hu * 0.38, hv * 0.43, y1, seed);
+  flowerBed(f, hu * 0.46, hv * 0.37, hu * 0.8, hv * 0.43, y1, seed + 9);
+  bladeSign(f, right(hu * 0.82, -hv * 0.21), -0.18, y1 + FLOOR_H * 0.95, cedar, trim);
+  sideDoor(f, back(-hv * 0.76), 0, y1, cedar, { canopy: wc(rgb('#4d555e')) });
+  downpipe(f, right(hu * 0.82, -hv * 0.21), 0.255, y1, topY);
+  downpipe(f, left(-hu * 0.82, -hv * 0.21), -0.255, y1, topY);
+  if (!boarded) {
+    seat(f, hu * 0.28, hv * 0.72, y1);
+    bikeRack(f, -hu * 0.74, hv * 0.62, y1);
+    bins(f, hu * 0.68, -hv * 0.8, y1, 2);
+    tub(f, -hu * 0.08, hv * 0.66, y1);
+    tub(f, hu * 0.12, hv * 0.66, y1);
+  }
 }
 
 /** 25. Mid-Century Concrete Research Park (`business_park` / `office_tower` variant): louvered pavilion on piloti. */
@@ -996,6 +1469,16 @@ export function buildMidCenturyResearchPark(lot: Lot): void {
       flagPole(f, hu * 0.7, hv * 0.74, y1, 0.19, lot.civCol);
     }
   });
+
+  // Planted beds round the pool, a lobby door and benches under the overhang.
+  sideDoor(f, front(hv * 0.22), 0, y1, teal, { width: 0.08, height: podH * 0.78, frame: conc });
+  flowerBed(f, -hu * 0.76, hv * 0.52, -hu * 0.58, hv * 0.58, y1, seed);
+  flowerBed(f, -hu * 0.52, hv * 0.76, hu * 0.52, hv * 0.82, y1, seed + 3);
+  if (!boarded) {
+    seat(f, -hu * 0.38, hv * 0.42, y1);
+    seat(f, hu * 0.38, hv * 0.42, y1);
+    bikeRack(f, hu * 0.7, hv * 0.46, y1, teal);
+  }
 }
 
 /** 26. Terraced Green-Roof Startup Hub (`business_park` variant): stepped mass-timber hub with framed sky-garden. */
@@ -1062,6 +1545,17 @@ export function buildTerracedStartupHub(lot: Lot): void {
       lampPost(f, hu * 0.66, hv * 0.74, y1, 0.11, activeLit > 0);
     }
   });
+
+  // Front door under the canopy, planting at the entrance, bikes and bins for the tenants.
+  sideDoor(f, front(hv * 0.52), 0, y1, wc(rgb('#3c5a70')), { width: 0.07, height: 0.082, frame: white });
+  flowerBed(f, -hu * 0.78, hv * 0.57, -hu * 0.34, hv * 0.63, y1, seed);
+  flowerBed(f, hu * 0.34, hv * 0.57, hu * 0.78, hv * 0.63, y1, seed + 11);
+  if (!boarded) {
+    bikeRack(f, hu * 0.14, hv * 0.72, y1);
+    seat(f, hu * 0.42, hv * 0.72, y1);
+    bins(f, hu * 0.64, -hv * 0.81, y1, 2);
+    roofVents(f, t2 + 0.004, [[hu * 0.68, -hv * 0.62], [hu * 0.68, -hv * 0.1]]);
+  }
 }
 
 /** 27. Auto & EV Dealership Rotunda (`showroom` variant): sweeping glass cylinder rotunda + forecourt cars. */
@@ -1113,6 +1607,23 @@ export function buildAutoEvShowroom(lot: Lot): void {
       lampPost(f, -hu * 0.78, hv * 0.76, y1, 0.11, activeLit > 0);
     }
   });
+
+  // Service-bay shutters framed, workshop windows, tyre stacks and sales flags.
+  framedWindows(f, back(-hv * 0.82), -hu * 0.72, hu * 0.72, Y0 + 0.07, Y0 + 0.14, 6, activeLit, { frame: silver, seed: 101 });
+  for (const w of [right(hu * 0.84, -hv * 0.47), left(-hu * 0.84, -hv * 0.47)]) {
+    rollerDoor(f, w, 0, Y0, hv * 0.34, FLOOR_H * 1.0, wc(rgb('#8c969e')), blue);
+  }
+  if (!boarded) {
+    detail(f, () => {
+      for (const [tu, tv] of [[-hu * 0.76, -hv * 0.02], [-hu * 0.64, -hv * 0.02], [-hu * 0.7, hv * 0.08]]) {
+        for (let k = 0; k < 3; k++) f.cyl(f.b.s, tu, Y0 + k * 0.016, tv, 0.024, 0.012, wc(rgb('#2a2e32')), 8);
+      }
+    });
+    flagPole(f, -hu * 0.84, hv * 0.46, y1, 0.17, blue);
+    flagPole(f, hu * 0.84, hv * 0.34, y1, 0.17, blue);
+    tub(f, -0.13, hv * 0.08 + rR + 0.07, y1);
+    tub(f, 0.13, hv * 0.08 + rR + 0.07, y1);
+  }
 }
 
 /** 28. Nordic Design & Furniture Showroom (`showroom` variant): bold blue-and-amber gallery cube + glazed atrium. */
@@ -1155,6 +1666,20 @@ export function buildNordicDesignShowroom(lot: Lot): void {
       flagPole(f, -hu * 0.76, hv * 0.72, Y0, 0.2, gold);
     }
   });
+
+  // Display windows either side of the atrium, staff door at the back and flat-pack trolleys.
+  const mv = (v0 + v1) / 2, half = (v1 - v0) / 2;
+  framedWindows(f, front(v1), -hu * 0.84, -hu * 0.52, Y0 + 0.03, Y0 + 0.13, 2, activeLit, { frame: gold, seed: 105 });
+  framedWindows(f, front(v1), hu * 0.52, hu * 0.84, Y0 + 0.03, Y0 + 0.13, 2, activeLit, { frame: gold, seed: 106 });
+  framedWindows(f, right(u1, mv), -half + 0.05, half - 0.05, Y0 + 0.045, Y0 + 0.11, 4, activeLit, { frame: gold, seed: 107 });
+  framedWindows(f, left(u0, mv), -half + 0.05, half - 0.05, Y0 + h * 0.55, Y0 + h * 0.78, 4, activeLit, { frame: gold, seed: 108 });
+  sideDoor(f, back(v0), -hu * 0.4, Y0, gold, { canopy: gold });
+  rollerDoor(f, back(v0), hu * 0.34, Y0, 0.16, 0.11, wc(rgb('#dce2e8')), gold);
+  pilasters(f, left(u0, mv), -half + 0.012, half - 0.012, Y0, Y0 + h - 0.05, 3, wc(rgb('#1f4a80')), 0.022);
+  if (!boarded) {
+    palletStack(f, hu * 0.78, v1 + 0.07, Y0, 2, wc(rgb('#c49658')));
+    bikeRack(f, -hu * 0.2, hv * 0.82, Y0, gold);
+  }
 }
 
 /** 29. Garden & Hardware Retail Park Center (`showroom` / `emporium` variant): brick store + glass nursery greenhouse. */
@@ -1199,6 +1724,18 @@ export function buildGardenHardwareCenter(lot: Lot): void {
       lampPost(f, -hu * 0.8, hv * 0.76, Y0, 0.11, activeLit > 0);
     }
   });
+
+  // Trade-counter door, potted stock, compost sacks and a timber rack along the warehouse flank.
+  framedWindows(f, left(-hu * 0.86, -hv * 0.2), -0.2, 0.2, Y0 + 0.135, Y0 + 0.182, 4, activeLit, { frame: green, seed: 111 });
+  framedWindows(f, back(-hv * 0.82, -hu * 0.34), -0.2, 0.2, Y0 + 0.135, Y0 + 0.182, 4, activeLit, { frame: green, seed: 112 });
+  rollerDoor(f, back(-hv * 0.82, -hu * 0.34), 0, Y0, 0.16, 0.08, wc(rgb('#8c969e')), green);
+  sideDoor(f, left(-hu * 0.86, -hv * 0.2), 0.14, Y0, green, { canopy: green });
+  downpipe(f, left(-hu * 0.86, -hv * 0.2), -0.25, Y0, Y0 + hwH);
+  if (!boarded) {
+    for (let i = 0; i < 4; i++) tub(f, -hu * 0.22 + i * 0.05, hv * 0.56, Y0, wc(rgb('#a9653f')), i % 2 ? wc(rgb('#5fa04a')) : wc(rgb('#3f7a3c')));
+    sacks(f, -hu * 0.18, hv * 0.74, Y0, 5, wc(rgb('#8c7a5a')));
+    palletStack(f, hu * 0.84, hv * 0.62, Y0, 2, wc(rgb('#b85a40')));
+  }
 }
 
 /** 30. Tier-IV Hyperscale Data Center (`data_center` variant): twin silver server halls + cooling tower bank. */
@@ -1239,6 +1776,20 @@ export function buildHyperscaleDataCenter(lot: Lot): void {
     panels(f, cu - hu * 0.3, hv * 0.02, cu + hu * 0.3, hv * 0.24, ry, 3, wc(rgb('#5f93b0')), 0.3);
   }
   signBoard(f, hu * 0.86, -hv * 0.23, 1, 0, -0.14, 0.14, Y0 + h * 0.42, Y0 + h * 0.66, wc(rgb('#1f6f8a')), silver, 4);
+
+  // Security door with card post, louvred end walls and backup generators behind.
+  sideDoor(f, front(hv * 0.66), hu * 0.4, Y0, wc(rgb('#2f404c')), { width: 0.046, height: 0.085, frame: silver });
+  pilasters(f, back(-hv * 0.82), -hu * 0.78, -hu * 0.16, Y0 + 0.02, Y0 + h * 0.6, 7, slate, 0.016, 0.008);
+  pilasters(f, back(-hv * 0.82), hu * 0.16, hu * 0.78, Y0 + 0.02, Y0 + h * 0.6, 7, slate, 0.016, 0.008);
+  detail(f, () => {
+    for (const gu of [-hu * 0.66, hu * 0.66]) {
+      f.box(f.b.s, gu, Y0, hv * 0.6, 0.12, 0.07, 0.085, silver, { top: slate });
+      for (const du of [-0.028, 0.028]) f.cyl(f.b.m, gu + du, Y0 + 0.07, hv * 0.6, 0.02, 0.012, wc(rgb('#3e464e')), 8);
+      f.cyl(f.b.m, gu - 0.05, Y0 + 0.07, hv * 0.6 - 0.02, 0.008, 0.045, wc(rgb('#586068')), 6);
+    }
+    f.box(f.b.m, hu * 0.56, Y0, hv * 0.72, 0.012, 0.042, 0.012, wc(rgb('#586068')));
+  });
+  bollards(f, -hu * 0.34, hu * 0.34, hv * 0.8, Y0, 5, wc(rgb('#d9a024')));
 }
 
 /** 31. Cloud & Telecom Exchange Tower (`data_center` / `office_tower` variant): finned concrete tower + microwave dishes. */
@@ -1280,6 +1831,21 @@ export function buildCloudTelecomExchange(lot: Lot): void {
   for (let k = 0; k < 4; k++) {
     const y = Y0 + 0.08 + k * ((h - 0.16) / 4);
     panes(f, u1, (v0 + v1) / 2, 1, 0, -(v1 - v0) * 0.34, (v1 - v0) * 0.34, y, y + 0.05, 2, wc(rgb('#4f80a0')), activeLit > 0 ? 0.19 : 0);
+  }
+
+  // Secure entrance, louvred plant floor, cable risers and a fenced generator.
+  sideDoor(f, front(v1 + 0.004), 0, Y0, fin, { width: 0.07, height: 0.085, frame: wc(rgb('#eef2f6')) });
+  course(f, back(v0), u0, u1, Y0 + h - 0.085, 0.01, fin);
+  course(f, back(v0), u0, u1, Y0 + h - 0.06, 0.01, fin);
+  course(f, back(v0), u0, u1, Y0 + h - 0.035, 0.01, fin);
+  pilasters(f, back(v0), u0 + 0.05, u0 + 0.09, Y0, Y0 + h - 0.1, 3, wc(rgb('#8c969e')), 0.008, 0.008);
+  if (!boarded) {
+    detail(f, () => {
+      f.box(f.b.s, -hu * 0.66, Y0, hv * 0.76, 0.11, 0.06, 0.07, wc(rgb('#cdd6e0')), { top: fin });
+      f.cyl(f.b.m, -hu * 0.7, Y0 + 0.06, hv * 0.76, 0.01, 0.04, fin, 6);
+    });
+    detail(f, () => fence(f, -hu * 0.86, hv * 0.66, -hu * 0.46, hv * 0.88, 0.036, fin, 0, Y0));
+    bollards(f, hu * 0.2, hu * 0.66, hv * 0.76, Y0, 4);
   }
 }
 
@@ -1328,6 +1894,20 @@ export function buildCornerPatisserie(lot: Lot): void {
       lampPost(f, -hu * 0.74, hv * 0.74, Y0, 0.1, activeLit > 0);
     }
   });
+
+  // Side shop window, delivery door, hanging sign, flower boxes and bread crates.
+  const mv = (v0 + v1) / 2, half = (v1 - v0) / 2;
+  sideDoor(f, right(u1 + 0.012, mv), half - 0.07, Y0, wc(rgb('#5a3d28')), { canopy: terra });
+  sideDoor(f, back(v0 - 0.012), -hu * 0.4, Y0, wc(rgb('#5a3d28')), { canopy: terra });
+  bladeSign(f, front(v1), u1 - 0.03, Y0 + FLOOR_H * 1.45, terra, trim);
+  downpipe(f, left(u0 - 0.012, mv), half - 0.02, Y0, topY);
+  downpipe(f, back(v0 - 0.012), u1 - 0.02, Y0, topY);
+  if (!boarded) {
+    flowerBed(f, u0 + 0.02, v1 + 0.02, -hu * 0.38, v1 + 0.055, Y0, seed, terra);
+    flowerBed(f, hu * 0.38, v1 + 0.02, u1 - 0.02, v1 + 0.055, Y0, seed + 3, terra);
+    palletStack(f, u1 + 0.036, v0 + 0.14, Y0, 2, wc(rgb('#d8a25a')));
+    bins(f, -hu * 0.1, v0 - 0.045, Y0, 2);
+  }
 }
 
 /** 33. Artisan Deli & Organic Market (`grocer` variant): timber-frame clerestory hall + produce awning & crates. */
@@ -1381,6 +1961,21 @@ export function buildArtisanDeliMarket(lot: Lot): void {
       lampPost(f, hu * 0.76, hv * 0.74, Y0, 0.1, activeLit > 0);
     }
   });
+
+  // Delivery door, bins and crates out back, a menu board and hanging sign at the front.
+  const mv = (v0 + v1) / 2, half = (v1 - v0) / 2;
+  sideDoor(f, back(v0), hu * 0.62, Y0, green, { canopy: green });
+  bladeSign(f, right(u1, mv), -half + 0.04, Y0 + h * 0.56, green, cream);
+  downpipe(f, right(u1, mv), half - 0.015, Y0, Y0 + h);
+  downpipe(f, left(u0, mv), -half + 0.015, Y0, Y0 + h);
+  chimneyStack(f, u0 + 0.1, v0 + 0.1, Y0 + h + 0.02, 0.1, wc(rgb('#a44c3c')), 0.03);
+  if (!boarded) {
+    bins(f, -hu * 0.5, v0 - 0.05, Y0, 2);
+    sacks(f, hu * 0.02, v0 - 0.05, Y0, 3);
+    menuBoard(f, -hu * 0.36, hv * 0.8, Y0);
+    cafeSet(f, hu * 0.3, hv * 0.8, Y0, cream, green);
+    flowerBed(f, -hu * 0.9, hv * 0.46, -hu * 0.8, hv * 0.8, Y0, seed);
+  }
 }
 
 /** 34. Biergarten & Timber Beer Hall (`taproom` variant): steep timber-gable hall + festoon-lit pergola yard. */
@@ -1433,6 +2028,29 @@ export function buildBiergartenHall(lot: Lot): void {
       f.box(f.b.s, u1 + 0.024, Y0 + FLOOR_H * 0.84, v1 - 0.03, 0.026, 0.024, 0.006, wc(rgb('#caa042')));
     }
   });
+
+  // Half-timbering, the hall door, a menu board, flower tubs and green parasols in the garden.
+  detail(f, () => {
+    for (const bu of [u0 + 0.012, -hu * 0.42, 0, hu * 0.42, u1 - 0.012]) {
+      f.face(f.b.s, bu, v1, 0, 1, -0.006, 0.006, Y0 + 0.028, Y0 + h, timber, 0, 0.012);
+    }
+    f.face(f.b.s, 0, v1, 0, 1, u0, u1, Y0 + FLOOR_H * 0.86, Y0 + FLOOR_H * 0.96, timber, 0, 0.0155);
+  });
+  sideDoor(f, front(v1 + 0.012), -hu * 0.2, Y0, timber, { width: 0.06, height: 0.084 });
+  sideDoor(f, back(v0), hu * 0.3, Y0, timber, { canopy: wc(rgb('#8c4030')) });
+  bladeSign(f, front(v1), u0 + 0.04, Y0 + FLOOR_H * 1.3, timber, rgb('#e6b84a'));
+  if (!boarded) {
+    menuBoard(f, hu * 0.1, hv * 0.9, Y0);
+    tub(f, -hu * 0.8, hv * 0.9, Y0);
+    tub(f, hu * 0.8, hv * 0.9, Y0);
+    drums(f, hu * 0.52, v0 - 0.05, Y0, 3, wc(rgb('#8c5c34')));
+    detail(f, () => {
+      for (const tu of [-hu * 0.34, hu * 0.34]) {
+        f.box(f.b.m, tu, Y0 + 0.028, hv * 0.48, 0.006, 0.11, 0.006, wc(rgb('#4a5058')));
+        f.cyl(f.b.s, tu, Y0 + 0.136, hv * 0.48, 0.07, 0.026, wc(rgb('#2f6b4f')), 8, 0.004);
+      }
+    });
+  }
 }
 
 /** 35. Art-Deco Speakeasy & Rooftop Lounge (`cocktail_bar` variant): fluted limestone, brass marquee & roof pergola. */
@@ -1488,6 +2106,26 @@ export function buildDecoRooftopLounge(lot: Lot): void {
       }
     }
   });
+
+  // Door under the marquee, red carpet with rope posts, stage door and crates behind.
+  sideDoor(f, front(v1 + 0.012), 0, Y0, velvet, { width: 0.075, height: 0.084, frame: brass });
+  sideDoor(f, back(v0 - 0.012), -hu * 0.4, Y0, velvet);
+  detail(f, () => {
+    f.flat(f.b.s, -hu * 0.2, v1 + 0.04, hu * 0.2, hv * 0.9, Y0 + 0.003, velvet);
+    for (const sgn of [-1, 1]) {
+      for (const cv of [v1 + 0.08, v1 + 0.16]) {
+        f.cyl(f.b.m, sgn * hu * 0.24, Y0, cv, 0.006, 0.04, brass, 6);
+        f.cyl(f.b.m, sgn * hu * 0.24, Y0 + 0.04, cv, 0.009, 0.008, brass, 6, 0.003);
+      }
+      f.box(f.b.s, sgn * hu * 0.24, Y0 + 0.032, v1 + 0.12, 0.006, 0.006, 0.08, velvet);
+    }
+  });
+  if (!boarded) {
+    tub(f, -hu * 0.4, v1 + 0.07, Y0);
+    tub(f, hu * 0.4, v1 + 0.07, Y0);
+    drums(f, hu * 0.34, v0 - 0.06, Y0, 3, wc(rgb('#8c5c34')));
+    bins(f, -hu * 0.1, v0 - 0.06, Y0, 2);
+  }
 }
 
 /** 36. Glass-Domed Galleria & Flagship Store (`boutique_arcade` / `department_store` variant): arched arcade + central dome. */
@@ -1542,6 +2180,26 @@ export function buildDomedGalleriaStore(lot: Lot): void {
       lampPost(f, hu * 0.68, hv * 0.72, Y0, 0.11, activeLit > 0);
     }
   });
+
+  // Banners between the windows, goods entrance at the back and benches and planting on the forecourt.
+  const mv = (v0 + v1) / 2;
+  detail(f, () => {
+    for (const bu of [-hu * 0.56, hu * 0.56]) {
+      f.box(f.b.s, bu, Y0 + FLOOR_H * 1.7, v1 + 0.02, 0.044, 0.1, 0.006, awCol);
+      f.box(f.b.s, bu, Y0 + FLOOR_H * 1.7 + 0.1, v1 + 0.02, 0.054, 0.008, 0.01, trim);
+      f.face(f.b.s, bu, v1 + 0.023, 0, 1, -0.012, 0.012, Y0 + FLOOR_H * 1.7 + 0.04, Y0 + FLOOR_H * 1.7 + 0.07, trim, 0, 0.004);
+    }
+  });
+  rollerDoor(f, back(v0 - 0.012), -hu * 0.3, Y0, 0.14, 0.095, wc(rgb('#8c969e')), trim);
+  sideDoor(f, back(v0 - 0.012), hu * 0.34, Y0, awCol, { canopy: awCol });
+  downpipe(f, left(u0 - 0.012, mv), (v1 - v0) / 2 - 0.02, Y0, topY);
+  downpipe(f, right(u1 + 0.012, mv), -(v1 - v0) / 2 + 0.02, Y0, topY);
+  if (!boarded) {
+    seat(f, -hu * 0.16, hv * 0.78, Y0);
+    seat(f, hu * 0.16, hv * 0.78, Y0);
+    flowerBed(f, -hu * 0.9, hv * 0.62, -hu * 0.82, hv * 0.9, Y0, seed);
+    flowerBed(f, hu * 0.82, hv * 0.62, hu * 0.9, hv * 0.9, Y0, seed + 4);
+  }
 }
 
 // ============================================================================

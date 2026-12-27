@@ -18,6 +18,7 @@ import { hasWinterIceRink } from './seasonProps.ts';
 import { yardBed, yardPaint, yardShrub } from './industrial.ts';
 import { emitFestoon, emitSweptProfile } from './rideKit.ts';
 import { beachTowels, buildBeachBoardwalkVariant } from './waterfrontParkStyles.ts';
+import { bins, flowerBed, menuBoard, palletStack, sacks, seat, tub } from './tradeDressing.ts';
 
 const RUBBER_RED = rgb('#bd5d4a');
 const RUBBER_TEAL = rgb('#468f86');
@@ -224,6 +225,16 @@ export function buildMarketSquare(lot: Lot): void {
     f.cyl(f.b.s, 0.068, 0.006, 0.04, 0.014, 0.018, wc(rgb('#e4573d')), 6);
     f.cyl(f.b.s, -0.068, 0.006, -0.04, 0.014, 0.018, wc(rgb('#f2c138')), 6);
   });
+
+  // Trading clutter at the edges of the square: sacks, flower tubs, an offers board and the sweeper's bins.
+  if (!boarded) {
+    sacks(f, -hu + 0.09, -hv + 0.075, 0.006, 3, wc(rgb('#c8a86e')));
+    tub(f, -0.085, hv - 0.06, 0.006);
+    tub(f, 0.085, hv - 0.06, 0.006);
+    menuBoard(f, 0.2, -hv + 0.075, 0.006);
+    bins(f, hu - 0.11, hv - 0.06, 0.006, 2);
+    palletStack(f, hu - 0.075, hv * 0.1, 0.006, 1, wc(PRODUCE[2]));
+  }
 }
 
 /**
@@ -423,6 +434,26 @@ export function buildPlayground(lot: Lot): void {
       lampPost(f, hu - 0.08, hv - 0.08, 0.004, 0.10, activeLit > 0);
     }
   }
+
+  // Fence pickets, planting, a bin, hopscotch and a spring rider: the things that make it read as looked after.
+  detail(f, () => {
+    const post = wc(rgb('#e8e2cc'));
+    const n = Math.round((hu * 2 - 0.05) / 0.16);
+    for (let i = 0; i <= n; i++) {
+      const u = -hu + 0.03 + (i / n) * (hu * 2 - 0.06);
+      f.box(s, u, 0.004, -hv + 0.028, 0.007, 0.038, 0.007, post);
+      if (Math.abs(u) > 0.08) f.box(s, u, 0.004, hv - 0.028, 0.007, 0.038, 0.007, post);
+    }
+    // hopscotch squares on the path up from the gate
+    for (let i = 0; i < 4; i++) f.flat(s, -0.022, hv - 0.11 - i * 0.042, 0.022, hv - 0.075 - i * 0.042, 0.0042 + i * 0.0001, wc(i % 2 ? rgb('#f2c230') : rgb('#f4ead2')));
+    // a spring rider shaped like a small horse
+    const ru = 0.4 * k, rv = 0.02 * k;
+    f.cyl(m, ru, 0.004, rv, 0.008, 0.022, wc(P.steelDark), 5);
+    f.box(s, ru, 0.026, rv, 0.046, 0.018, 0.018, wc(rgb('#c84c36')));
+    f.box(s, ru + 0.02, 0.04, rv, 0.014, 0.018, 0.016, wc(rgb('#c84c36')));
+  });
+  flowerBed(f, -hu + 0.2, -hv + 0.04, -hu + 0.42, -hv + 0.085, 0.004, lot.tx * 3 + lot.ty, wc(P.woodLight));
+  bins(f, 0.1, hv - 0.075, 0.004, 1);
 }
 
 /** One fenced ball court centred at (u, v): coloured surface, white lines, hoops or a net, corner posts. */
@@ -584,6 +615,32 @@ export function buildSportsCourts(lot: Lot): void {
   if (!boarded && Math.min(hu, hv) < 1) {
     lampPost(f, -hu + 0.04, -hv + 0.04, 0.004, 0.15, lit > 0);
     lampPost(f, hu - 0.04, hv - 0.04, 0.004, 0.15, lit > 0);
+  }
+
+  // Spectator benches, kit and a bin along the fence on a single court; corner flags on the big pitch.
+  if (Math.min(hu, hv) < 1) {
+    for (const sv of [-0.17, 0.17]) seat(f, -hu + 0.034, sv * (hv / 0.5), 0.004, false, wc(lot.civCol));
+    if (!boarded) {
+      bins(f, -hu + 0.035, hv * 0.62, 0.004, 1);
+      detail(f, () => {
+        // ball cage and two sports bags beside the home bench
+        f.box(f.b.m, hu - 0.032, 0.004, 0.1, 0.034, 0.03, 0.05, wc(P.steelDark));
+        for (const dv of [-0.012, 0.012]) f.box(f.b.s, hu - 0.032, 0.034, 0.1 + dv, 0.022, 0.018, 0.022, wc(rgb('#e8833a')));
+        for (const [bv, col] of [[-0.06, rgb('#2f6fb3')], [-0.11, rgb('#c84c36')]] as const) {
+          f.box(f.b.s, hu - 0.035, 0.004, bv, 0.026, 0.018, 0.038, wc(col));
+        }
+      });
+    }
+  } else if (!boarded) {
+    detail(f, () => {
+      for (const su of [-1, 1]) {
+        for (const sv of [-1, 1]) {
+          const cu = su * (hu - 0.19), cv = sv * (hv - 0.19);
+          f.box(f.b.m, cu, 0.012, cv, 0.006, 0.07, 0.006, wc(P.white));
+          f.box(f.b.s, cu + 0.018, 0.058, cv, 0.03, 0.022, 0.004, wc(lot.civCol));
+        }
+      }
+    });
   }
 }
 
