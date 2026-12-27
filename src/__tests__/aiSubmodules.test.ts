@@ -306,8 +306,8 @@ describe('aiGrowthConfig helpers', () => {
     expect(aiScaledTarget('school', 0)).toBe(1);
     expect(aiScaledTarget('school', 250)).toBe(2);
     expect(aiScaledTarget('school', 5000)).toBe(AI_GROWTH_CFG.scale.school.max);
-    expect(aiScaledTarget('recyclingCenter', 2499)).toBe(1);
-    expect(aiScaledTarget('recyclingCenter', 2500)).toBe(2);
+    expect(aiScaledTarget('recyclingCenter', 5999)).toBe(1);
+    expect(aiScaledTarget('recyclingCenter', 6000)).toBe(2);
     expect(aiScaledTarget('recyclingCenter', 20000)).toBe(AI_GROWTH_CFG.scale.recyclingCenter.max);
   });
 

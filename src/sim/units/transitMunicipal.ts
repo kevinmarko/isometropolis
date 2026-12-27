@@ -601,14 +601,14 @@ function stepSanitationTruckUnit(ctx: WorldContext, civ: Civilization, u: UnitAg
         ctx.tiles,
         u.x,
         u.y,
-        28,
+        64,
         (t) => t.ownerCivId === civ.id && (t.wasteLoad ?? 0) >= 15
       ) ??
       findNearestTile(
         ctx.tiles,
         u.homeX + 0.5,
         u.homeY + 0.5,
-        20,
+        44,
         (t) =>
           t.ownerCivId === civ.id &&
           t.buildProgress >= 80 &&
@@ -633,7 +633,7 @@ function stepSanitationTruckUnit(ctx: WorldContext, civ: Civilization, u: UnitAg
         ctx.tiles,
         u.homeX + 0.5,
         u.homeY + 0.5,
-        14,
+        24,
         (t) =>
           t.ownerCivId === civ.id &&
           (t.structure === 'road' || isWasteDepot(t.structure)) &&
@@ -766,7 +766,7 @@ function stepDumpTruckUnit(ctx: WorldContext, civ: Civilization, u: UnitAgent, d
             ctx.tiles,
             u.x,
             u.y,
-            44,
+            72,
             (t) => t.ownerCivId === civ.id && t.structure === 'landfill' && (t.landfillFill ?? 0) >= 5
           )
         : null;
@@ -783,14 +783,14 @@ function stepDumpTruckUnit(ctx: WorldContext, civ: Civilization, u: UnitAgent, d
         ctx.tiles,
         u.x,
         u.y,
-        30,
+        64,
         (t) => t.ownerCivId === civ.id && (t.wasteLoad ?? 0) >= 15
       ) ??
       findNearestTile(
         ctx.tiles,
         u.homeX + 0.5,
         u.homeY + 0.5,
-        28,
+        52,
         (t) =>
           t.ownerCivId === civ.id &&
           t.buildProgress >= 80 &&
@@ -809,7 +809,7 @@ function stepDumpTruckUnit(ctx: WorldContext, civ: Civilization, u: UnitAgent, d
       ctx.tiles,
       u.homeX + 0.5,
       u.homeY + 0.5,
-      16,
+      24,
       (t) =>
         t.ownerCivId === civ.id &&
         (t.structure === 'road' || isHeavyDepot(t.structure)) &&

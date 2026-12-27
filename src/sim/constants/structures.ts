@@ -621,7 +621,7 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     housing: 0,
     minEra: 2,
     territoryRadius: 4,
-    summary: 'Dispatches Sanitation Trucks along streets to scrub waste blocks and reclaim Wood & Stone.',
+    summary: 'Cleanly recycles 650 t/tick of trash (Age II+), cuts local trash by 30% within r=38, dispatches city-wide Sanitation Trucks, and reclaims Wood & Stone.',
   },
   school: {
     type: 'school',
@@ -1381,7 +1381,7 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     housing: 0,
     minEra: 2,
     territoryRadius: 3,
-    summary: '2x2 Waste-to-Energy incinerator (Age II+): burns 1,200 t/tick of trash, generates power, and actively hauls & burns stored garbage from Landfills when spare capacity is available.',
+    summary: '2x2 Waste-to-Energy incinerator (Age II+): burns 1,500 t/tick of trash, generates power, and actively hauls & burns stored garbage from Landfills when spare capacity is available.',
   },
   compost_yard: {
     type: 'compost_yard',
@@ -1393,7 +1393,7 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     housing: 0,
     minEra: 1,
     territoryRadius: 3,
-    summary: 'Clean organic windrow composting yard (Age I+, 1x1–4x4): digests 280 t/tick of trash into fertile humus (+Food yield & local fertility) with zero smog and never fills up.',
+    summary: 'Clean organic windrow composting yard (Age I+, 1x1–4x4): digests 400 t/tick of trash into fertile humus (+Food yield & local fertility) with zero smog and never fills up.',
   },
   plasma_gasifier: {
     type: 'plasma_gasifier',
@@ -1405,7 +1405,7 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     housing: 0,
     minEra: 3,
     territoryRadius: 4,
-    summary: 'High-tech 2x2–4x4 Plasma Waste-to-Energy plant (Age III): cleanly vitrifies 2,400 t/tick of refuse into 180 MW power & stone slag with near-zero smog, and rapidly mines down existing Landfills.',
+    summary: 'High-tech 2x2–4x4 Plasma Waste-to-Energy plant (Age III): cleanly vitrifies 2,800 t/tick of refuse into 180 MW power & stone slag with near-zero smog, and rapidly mines down existing Landfills.',
   },
   library: {
     type: 'library',

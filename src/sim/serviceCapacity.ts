@@ -101,6 +101,7 @@ export const TRANSIT_UPGRADEABLE_STRUCTURES: ReadonlySet<StructureType> = new Se
 export const WASTE_UPGRADEABLE_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
   'compost_yard',
   'recycling_center',
+  'incinerator',
   'plasma_gasifier',
 ]);
 

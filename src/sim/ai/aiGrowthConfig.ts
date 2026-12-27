@@ -151,7 +151,7 @@ export const AI_GROWTH_CFG = {
     metroStation: { popPer: 700, max: 6 },
     postOffice: { popPer: 700, max: 4 },
     courthouse: { popPer: 900, max: 3 },
-    recyclingCenter: { popPer: 2500, max: 4 },
+    recyclingCenter: { popPer: 6000, max: 2 },
     watchtower: { popPer: 700, max: 6 },
   },
 } as const;

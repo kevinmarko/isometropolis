@@ -103,9 +103,13 @@ function pickAiWasteBuild(
   civ: Civilization,
   pick: (t: StructureType, cond: boolean) => void,
   queued: (st: StructureType) => number,
-  noFossil = false
+  noFossil = false,
+  skip?: ReadonlySet<StructureType>,
+  siteFor?: (k: StructureType) => Tile | null
 ): void {
-  const want = aiWasteBuildWanted(civ, queued, noFossil);
+  const canPlace = (st: StructureType): boolean =>
+    !(skip && skip.has(st)) && (!siteFor || !!siteFor(st));
+  const want = aiWasteBuildWanted(civ, queued, noFossil, canPlace);
   if (want) pick(want, true);
 }
 
@@ -424,16 +428,27 @@ export function chooseAiBuild(
   );
   const aiWater = pickAiWaterBuild(civ, stat, pend, skip, siteFor);
   if (aiWater) pick(aiWater, true);
-  pick(
-    'park',
-    have('park', stat.parks) < parkTarget &&
-      (sys.avgPollution >= 12 || totalHousing >= 5 || (seniorCareBoost && aiDemo!.parkAccessPct < 60))
-  );
   const queued = (k: StructureType): number => (pend[k] ?? 0) + (stat.unfinished[k] ?? 0);
   const wantPower = powerShort || (pledged && wantsCleanPower(ctx, civ, queued));
   pickAiPowerSource(pick, civ, era, sys.avgPollution, skip, pend, stat.unfinished, wantPower, noFossil, pledged);
   // Expansion: computer civs found more towns as they grow (the cap is a function of pop). Site scans are costly.
   pick('town_hall', tallTowns && era >= 2 && o.tick % AI_GROWTH_CFG.townHallTryEvery === 0);
+  const wasteLed = civ.utilityLedger?.waste;
+  const ownRecycling = own('recycling_center', stat.recyclingCenters);
+  const needRecycle =
+    ownRecycling === 0 ||
+    !wasteLed ||
+    wasteLed.disposalCapPerTick < Math.max(250, (wasteLed.generatedPerTick ?? 0) * 1.15);
+  pick(
+    'recycling_center',
+    ownRecycling < tgt('recyclingCenter') && era >= 2 && pop >= 60 && needRecycle
+  );
+  pickAiWasteBuild(civ, pick, queued, noFossil, skip, siteFor);
+  pick(
+    'park',
+    have('park', stat.parks) < parkTarget &&
+      (sys.avgPollution >= 12 || totalHousing >= 5 || (seniorCareBoost && aiDemo!.parkAccessPct < 60))
+  );
   pick(
     'school',
     (have('school', stat.schools) < schoolTarget ||
@@ -467,11 +482,6 @@ export function chooseAiBuild(
     'courthouse',
     have('courthouse', stat.courthouses) < tgt('courthouse') && era >= 2 && pop >= 40 && stat.policeStations >= 1
   );
-  pick(
-    'recycling_center',
-    have('recycling_center', stat.recyclingCenters) < tgt('recyclingCenter') && era >= 2 && pop >= 30
-  );
-  pickAiWasteBuild(civ, pick, (st) => (pend[st] ?? 0) + (stat.unfinished[st] ?? 0), noFossil);
   pick('university', have('university', stat.universities) < universityTarget && era >= 2 && pop >= 36);
   pick(
     'library',

@@ -313,20 +313,28 @@ describe('AI trash building', () => {
 
 describe('waste site reach and landfill nuisance', () => {
   it('each site type has its own collection radius, scaled by the Utilities budget with a floor', () => {
-    expect(wasteCollectionRadius('landfill', 1)).toBe(28);
-    expect(wasteCollectionRadius('recycling_center', 1)).toBe(22);
-    expect(wasteCollectionRadius('incinerator', 1)).toBe(18);
-    expect(wasteCollectionRadius('landfill', 1.2)).toBe(34);
-    expect(wasteCollectionRadius('incinerator', 0.1)).toBe(9); // floor = ceil(base / 2)
+    expect(wasteCollectionRadius('landfill', 1)).toBe(40);
+    expect(wasteCollectionRadius('recycling_center', 1)).toBe(38);
+    expect(wasteCollectionRadius('incinerator', 1)).toBe(36);
+    expect(wasteCollectionRadius('landfill', 1.2)).toBe(48);
+    expect(wasteCollectionRadius('incinerator', 0.1)).toBe(18); // floor = ceil(base / 2)
 
     const w = arena();
+    const civ = w.getChosenCiv();
     expect(w.applyToolToTiles('civ_incinerator', [{ x: 31, y: 31 }]).appliedCount).toBe(1);
     for (let y = 31; y < 34; y++) for (let x = 31; x < 34; x++) w.tiles[y][x].buildProgress = 100;
-    evaluateCitySystems(w);
     const o = w.tiles[31][31];
     const r = wasteCollectionRadius('incinerator', 1);
+    // Extend owned land east of the 30x30 arena so the wider radius isn't clipped by the border.
+    for (let x = o.x; x <= o.x + r + 3; x++) {
+      const t = w.tiles[o.y][x];
+      t.terrain = 'grass';
+      t.elevation = 1;
+      t.ownerCivId = civ.id;
+    }
+    evaluateCitySystems(w);
     expect(w.tiles[o.y][o.x + r].sanitationCoverage).toBe(true);
-    expect(w.tiles[o.y][o.x + r + 2].sanitationCoverage ?? false).toBe(false);
+    expect(w.tiles[o.y][o.x + r + 3].sanitationCoverage ?? false).toBe(false);
   });
 
   it('a landfill smells worse and depresses land value more as it fills', () => {

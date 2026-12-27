@@ -36,7 +36,7 @@ const JUNCTION_RADIUS = 6;
 const SPOT_RADIUS = 16;
 /** Base service radii from citySystems (budget and upgrades only widen them). */
 const FIRE_POLICE_REACH = 12;
-const RECYCLING_REACH = 14;
+const RECYCLING_REACH = 38;
 /** A park scrubs smog within 3 tiles of itself. */
 const PARK_REACH = 3;
 /** Power travels along the streets; keep the works close so the link is short. */
