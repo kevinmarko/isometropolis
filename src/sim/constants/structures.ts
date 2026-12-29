@@ -2690,6 +2690,86 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
       '2×2 upland concrete arch-gravity hydroelectric dam (Age II+): impounds an upstream valley reservoir (up to 24 tiles) and generates strong zero-carbon baseload MW scaled by hydraulic head & reservoir volume.',
   },
   // [/feat-hydro-dam]
+  // [feat-modular-industry]
+  sawmill: {
+    type: 'sawmill',
+    label: 'Sawmill',
+    woodCost: 12,
+    stoneCost: 10,
+    goldCost: 10,
+    maxHp: 220,
+    housing: 0,
+    minEra: 1,
+    territoryRadius: 3,
+    summary:
+      '2×1 Age I+ forestry processor: mills Raw Timber from Lumber Mills into Planed Timber for Furniture Mills and the Printing Press Works.',
+  },
+  paper_mill: {
+    type: 'paper_mill',
+    label: 'Paper Mill',
+    woodCost: 18,
+    stoneCost: 24,
+    goldCost: 22,
+    maxHp: 280,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 4,
+    summary:
+      '2×2 Age II+ pulp & paper mill: turns Raw Timber and water into Paper Pulp for the Printing Press Works and regional trade.',
+  },
+  ore_extractor: {
+    type: 'ore_extractor',
+    label: 'Ore Extractor',
+    woodCost: 16,
+    stoneCost: 26,
+    goldCost: 24,
+    maxHp: 300,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 4,
+    summary:
+      '2×2 Age II+ heavy mining rig (built on stone/ore deposits or hills): extracts high-yield Iron & Gold Ore for Steel Mills and the Mega Gigafactory.',
+  },
+  grand_bakery: {
+    type: 'grand_bakery',
+    label: 'Grand Bakery',
+    woodCost: 30,
+    stoneCost: 40,
+    goldCost: 60,
+    maxHp: 420,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 5,
+    summary:
+      '3×3 Age II+ Unique Mega-Factory (max 1 per city): combines Processed Food, Grain, and Fresh Catch into high-margin Gourmet Exports.',
+  },
+  printing_press_works: {
+    type: 'printing_press_works',
+    label: 'Printing Press Works',
+    woodCost: 32,
+    stoneCost: 42,
+    goldCost: 65,
+    maxHp: 420,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 5,
+    summary:
+      '3×3 Age II+ Unique Mega-Factory (max 1 per city): combines Paper Pulp and Planed Timber into high-margin Publishing Exports.',
+  },
+  mega_gigafactory: {
+    type: 'mega_gigafactory',
+    label: 'Mega Gigafactory',
+    woodCost: 36,
+    stoneCost: 56,
+    goldCost: 95,
+    maxHp: 520,
+    housing: 0,
+    minEra: 3,
+    territoryRadius: 6,
+    summary:
+      '3×3 Age III Unique Mega-Factory (max 1 per city): combines Steel Alloys, Semiconductors, and Refined Fuel into high-margin Industrial Exports.',
+  },
+  // [/feat-modular-industry]
 
 };
 

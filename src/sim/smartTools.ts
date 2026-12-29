@@ -112,6 +112,12 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
           'civ_workshop',
           'civ_food_plant',
           'civ_cannery', // [feat-phase3-buildings]
+          'civ_sawmill', // [feat-modular-industry]
+          'civ_paper_mill', // [feat-modular-industry]
+          'civ_ore_extractor', // [feat-modular-industry]
+          'civ_grand_bakery', // [feat-modular-industry]
+          'civ_printing_press_works', // [feat-modular-industry]
+          'civ_mega_gigafactory', // [feat-modular-industry]
           'civ_brewery',
           'civ_furniture_mill',
           'civ_textile_plant',
@@ -524,6 +530,12 @@ const TOOL_STRUCTURE_MAP: Partial<Record<ToolId, StructureType>> = {
   civ_hunting_lodge: 'hunting_lodge', // [feat-resource-deposits-fish-game]
   civ_fishing_wharf: 'fishing_wharf', // [feat-phase3-buildings]
   civ_cannery: 'cannery', // [feat-phase3-buildings]
+  civ_sawmill: 'sawmill', // [feat-modular-industry]
+  civ_paper_mill: 'paper_mill', // [feat-modular-industry]
+  civ_ore_extractor: 'ore_extractor', // [feat-modular-industry]
+  civ_grand_bakery: 'grand_bakery', // [feat-modular-industry]
+  civ_printing_press_works: 'printing_press_works', // [feat-modular-industry]
+  civ_mega_gigafactory: 'mega_gigafactory', // [feat-modular-industry]
   civ_commemorative_plaza: 'commemorative_plaza', // [feat-phase3-buildings]
   civ_workshop: 'workshop',
   civ_warehouse: 'warehouse',
@@ -1031,6 +1043,12 @@ const TOOL_KEYWORDS: Partial<Record<ToolId, string>> = {
   civ_hunting_lodge: 'hunt hunting deer game meat lodge cabin hunter herd venison', // [feat-resource-deposits-fish-game]
   civ_fishing_wharf: 'fishing wharf dock pier boat fish seafood shoal coast harbor food timber', // [feat-phase3-buildings]
   civ_cannery: 'cannery fish seafood food processing factory tins industrial brick smokestack waterfront', // [feat-phase3-buildings]
+  civ_sawmill: 'sawmill timber wood lumber planed planks forestry mill log deck', // [feat-modular-industry]
+  civ_paper_mill: 'paper mill pulp forestry timber water industrial digester smokestack', // [feat-modular-industry]
+  civ_ore_extractor: 'ore extractor mining rig iron gold stone quarry headframe hill', // [feat-modular-industry]
+  civ_grand_bakery: 'grand bakery unique mega factory gourmet food farming grain silo export', // [feat-modular-industry]
+  civ_printing_press_works: 'printing press works unique mega factory publishing paper packaging export', // [feat-modular-industry]
+  civ_mega_gigafactory: 'mega gigafactory unique mega factory steel semiconductors ev robotics solar export', // [feat-modular-industry]
   civ_commemorative_plaza: 'commemorative plaza world expo summer games landmark monument fountain globe ceremonial civic', // [feat-phase3-buildings]
   civ_transit_portal: 'subway rail ramp portal transition',
   civ_transit: 'bus streetcar tram depot garage',

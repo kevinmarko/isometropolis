@@ -1506,7 +1506,10 @@ export function computeRawYields(
       operaWt * 3.0 +
       manorWt * 3.2 +
       stat.courthouses * 2.0 +
-      lighthouseGold(stat)) *
+      lighthouseGold(stat) +
+      (civ.industryChains
+        ? civ.industryChains.totalExportMarginGoldPerTick + civ.industryChains.totalLocalSalesGoldPerTick
+        : 0)) *
     staffing;
   const megaWonderGold =
     (stat.hasSolarColossus ? 12 : 0) +

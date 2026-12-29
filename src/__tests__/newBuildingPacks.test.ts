@@ -84,7 +84,7 @@ describe('New Building Packs (22 Structures across 6 Packs)', () => {
     };
     const html = fsMod.readFileSync(pathMod.resolve('index.html'), 'utf-8');
     const coverage = assertStructureCoverage();
-    expect(coverage.total).toBe(220); // +2 [feat-pride] (gay_bar, naturist_camp), +5 [roadmap]
+    expect(coverage.total).toBe(226); // +2 [feat-pride] (gay_bar, naturist_camp), +5 [roadmap], +6 [modular-industry]
 
     for (const st of PACK_STRUCTURES) {
       expect(STRUCTURE_DEFS[st]).toBeDefined();

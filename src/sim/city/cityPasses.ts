@@ -16,6 +16,7 @@ import {
   type ThemeParkEvaluation,
 } from '../themeParkSynergy.ts';
 import { billFuelAutoImports, billReserveFeed, evaluateBusinessEcosystem } from '../businessEcosystem.ts';
+import { evaluateModularIndustryClusters } from '../industryChains.ts';
 import { evaluateCivEducation } from '../education.ts';
 import { stepDeathcareTick } from '../deathcare.ts';
 import { stepHomelessnessTick } from '../homelessness.ts';
@@ -2438,11 +2439,19 @@ export function aggregateCivReportsPass(s: AggregateCivReportsState): void {
           if (stc === 'food_plant' || stc === 'brewery') acc.chainFood += 10 * chainWt;
           else if (stc === 'hunting_lodge') acc.chainFood += 5 * chainWt;
           else if (stc === 'farm' || stc === 'granary' || stc === 'orchard' || stc === 'vineyard') acc.chainFood += 4 * chainWt;
-          else if (stc === 'fishery_cannery') acc.chainFood += 8 * chainWt;
+          else if (stc === 'fishery_cannery' || stc === 'cannery') acc.chainFood += 8 * chainWt;
+          else if (stc === 'grand_bakery') acc.chainFood += 16 * chainWt;
           else if (stc === 'vertical_farm') acc.chainFood += 14 * chainWt;
           else if (stc === 'eco_arcology') acc.chainFood += ecoArcologyYield(ctx, t).foodUnits;
-          else if (stc === 'furniture_mill' || stc === 'lumber_camp') acc.chainTimber += 8 * chainWt;
+          else if (stc === 'furniture_mill' || stc === 'lumber_camp' || stc === 'sawmill') acc.chainTimber += 8 * chainWt;
+          else if (stc === 'paper_mill') acc.chainTimber += 10 * chainWt;
+          else if (stc === 'printing_press_works') acc.chainTimber += 16 * chainWt;
+          else if (stc === 'ore_extractor') acc.chainSteelAuto += 8 * chainWt;
           else if (stc === 'steel_mill' || stc === 'auto_plant') acc.chainSteelAuto += 10 * chainWt;
+          else if (stc === 'mega_gigafactory') {
+            acc.chainSteelAuto += 14 * chainWt;
+            acc.chainCleanTech += 10 * chainWt;
+          }
           else if (stc === 'titan_foundry') acc.chainSteelAuto += 12 * chainWt;
           else if (stc === 'semiconductor_fab') acc.chainCleanTech += 12 * chainWt;
           else if (stc === 'electronics_plant' || stc === 'pharma_lab' || stc === 'data_center') {
@@ -2676,6 +2685,7 @@ export function aggregateCivReportsPass(s: AggregateCivReportsState): void {
       hasBorderFreightGateway,
     });
     civ.businessEcosystem = ecoEval.report;
+    civ.industryChains = evaluateModularIndustryClusters(ctx, civ, acc.civOwnedTiles);
     // Reserved coal is taken on the live world tick only: building, zoning and loading all re-run this pass.
     if (opts?.advanceNeighborhoodTick) {
       billReserveFeed(ctx, civ, ecoEval.report);

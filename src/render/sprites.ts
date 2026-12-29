@@ -1054,6 +1054,12 @@ export function resolvePreviewStructure(state: WorldState, tool: ToolId, t: Tile
   if (tool === 'civ_sovereign_monument') return 'sovereign_monument';
   if (tool === 'civ_fishing_wharf') return 'fishing_wharf';
   if (tool === 'civ_cannery') return 'cannery';
+  if (tool === 'civ_sawmill') return 'sawmill';
+  if (tool === 'civ_paper_mill') return 'paper_mill';
+  if (tool === 'civ_ore_extractor') return 'ore_extractor';
+  if (tool === 'civ_grand_bakery') return 'grand_bakery';
+  if (tool === 'civ_printing_press_works') return 'printing_press_works';
+  if (tool === 'civ_mega_gigafactory') return 'mega_gigafactory';
   if (tool === 'civ_commemorative_plaza') return 'commemorative_plaza';
   if (tool === 'civ_grand_central') return 'grand_central';
   if (tool === 'civ_grand_central_3x3' || tool === 'civ_grand_central_4x4') return 'grand_central_hall';

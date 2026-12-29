@@ -423,6 +423,14 @@ export type StructureType =
   // [feat-hydro-dam] (appended; never reorder PACKED_STRUCTURES)
   | 'hydro_dam'
   // [/feat-hydro-dam]
+  // [feat-modular-industry] (appended; never reorder PACKED_STRUCTURES)
+  | 'sawmill'
+  | 'paper_mill'
+  | 'ore_extractor'
+  | 'grand_bakery'
+  | 'printing_press_works'
+  | 'mega_gigafactory'
+  // [/feat-modular-industry]
   ;
 
 export type ToolId =
@@ -724,8 +732,16 @@ export type ToolId =
   | 'civ_commemorative_plaza'
   // [/feat-phase3-buildings]
   // [feat-hydro-dam]
-  | 'civ_hydro_dam';
+  | 'civ_hydro_dam'
   // [/feat-hydro-dam]
+  // [feat-modular-industry]
+  | 'civ_sawmill'
+  | 'civ_paper_mill'
+  | 'civ_ore_extractor'
+  | 'civ_grand_bakery'
+  | 'civ_printing_press_works'
+  | 'civ_mega_gigafactory';
+  // [/feat-modular-industry]
 
 /** What an AI civ's industry still lacks, from `computeIndustrialNeeds` (how many more of each to build). */
 export interface IndustrialNeeds {
@@ -1584,7 +1600,48 @@ export type CommodityKind =
   | 'tech_goods'
   | 'steel_alloys'
   | 'automobiles'
-  | 'semiconductors';
+  | 'semiconductors'
+  | 'planed_timber'
+  | 'paper_pulp'
+  | 'gourmet_exports'
+  | 'publishing_exports'
+  | 'industrial_exports';
+
+export type IndustryChainKey = 'farming_food' | 'forestry_paper' | 'ore_electronics';
+
+/** Transient visual freight link edge between an upstream supplier and a buyer. */
+export interface FreightLinkEdge {
+  fromX: number;
+  fromY: number;
+  toX: number;
+  toY: number;
+  chain: SupplyChainId;
+  commodity: CommodityKind;
+  relayed?: boolean;
+}
+
+/** Transient per-chain modular cluster & Unique Mega-Factory status. */
+export interface ModularIndustryChainStatus {
+  key: IndustryChainKey;
+  label: string;
+  extractors: number;
+  processors: number;
+  storageBuffers: number;
+  megaFactoryCount: number;
+  clusterTier: 0 | 1 | 2 | 3;
+  linkedMegaInputs: number;
+  requiredMegaInputs: number;
+  exportMarginGoldPerTick: number;
+  localSalesGoldPerTick: number;
+  bottleneckNote?: string;
+}
+
+/** Transient summary of all 3 modular industry chains on a civilization. */
+export interface IndustryChainReport {
+  chains: Record<IndustryChainKey, ModularIndustryChainStatus>;
+  totalExportMarginGoldPerTick: number;
+  totalLocalSalesGoldPerTick: number;
+}
 
 export interface DistrictSupplyStatus {
   districtId: number;
@@ -2648,6 +2705,8 @@ export interface BusinessEcosystemReport {
   fuelAutoImportGoldPerTick?: number;
   sectors: BusinessSectorStats;
   commodityFlows: BusinessSupplyEdgeSummary[];
+  /** Transient directed freight edges captured during B2B matching for the 3D freight-link overlay. */
+  freightLinks?: FreightLinkEdge[];
   buildingNotes: Record<string, string>;
 }
 
@@ -2811,6 +2870,8 @@ export interface Civilization {
   themeParkSynergy?: ThemeParkSynergySummary;
   themeParkMiniGame?: ThemeParkMiniGameData;
   businessEcosystem?: BusinessEcosystemReport;
+  /** Transient modular industry cluster & Unique Mega-Factory summary (not saved; rebuilt every city-systems pass). */
+  industryChains?: IndustryChainReport;
   /** Citizen well-being from coastal Beach Boardwalks, rebuilt every city-systems pass (sim/citySystems.ts); livability reads it. */
   beachWellbeing?: number;
   /** Computer-run rivalry memory (tension, wars, truces); see sim/aiRivalry.ts. Absent on old saves and the player's civ. */

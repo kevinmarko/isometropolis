@@ -1,4 +1,5 @@
 import { effectiveDesignSeed } from '../../sim/designSeed.ts';
+import { industryChainForStructure, isUniqueMegaFactory } from '../../sim/industryChains.ts';
 import { LOT_DESIGN_COST } from '../../sim/engine.ts';
 import { REZONE_CONVERSION_MIN_DEMAND, SKYSCRAPER_UPGRADE_MIN_DEMAND, ZONE_UPGRADE_MIN_DEMAND, computeEconomyBreakdown, diagnoseTileUpgrade, highestSupportedTier, isProtectedSkyscraper } from '../../sim/civAi.ts';
 import { canInspectRoutesOnTile, computeRouteQueryLinks, renderRouteViewHtml } from '../../render/routeQuery.ts';
@@ -1341,6 +1342,19 @@ export function renderTileInspector(
       ? ownerCiv?.businessEcosystem?.buildingNotes[`${anchorX},${anchorY}`]
       : undefined;
     const ecoInspectorRow = ecoNote ? row('🏪 Supply Link', esc(ecoNote)) : '';
+    const chainKey = isBuilt ? industryChainForStructure(tile.structure) : null;
+    const chainStatus = chainKey && ownerCiv?.industryChains ? ownerCiv.industryChains.chains[chainKey] : null;
+    const industryChainRow = chainStatus
+      ? row(
+          isUniqueMegaFactory(tile.structure) ? '🏆 Mega-Factory Chain' : '🏭 Industry Chain',
+          esc(
+            `${chainStatus.label} · Cluster Tier ${chainStatus.clusterTier}/3` +
+              (isUniqueMegaFactory(tile.structure)
+                ? ` · Inputs ${chainStatus.linkedMegaInputs}/${chainStatus.requiredMegaInputs} · Export +${chainStatus.exportMarginGoldPerTick.toFixed(1)}🪙/t`
+                : ` · Local +${chainStatus.localSalesGoldPerTick.toFixed(1)}🪙/t`)
+          )
+        )
+      : '';
     const tourismImpactRow =
       tileTourismMetric &&
       (tileTourismMetric.role === 'sightseeing' ||
@@ -1638,6 +1652,7 @@ export function renderTileInspector(
       themeParkInspectorRow,
       tourismImpactRow,
       ecoInspectorRow,
+      industryChainRow,
       cleanTechRows,
       reuseDiscoverRow,
       cohortInspectorRow,

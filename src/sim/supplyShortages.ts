@@ -123,6 +123,11 @@ const GOODS: Record<CommodityKind, string> = {
   steel_alloys: 'steel',
   automobiles: 'cars',
   semiconductors: 'chips',
+  planed_timber: 'planed timber',
+  paper_pulp: 'paper pulp',
+  gourmet_exports: 'gourmet food exports',
+  publishing_exports: 'publishing exports',
+  industrial_exports: 'industrial exports',
 };
 
 interface Maker {
@@ -136,13 +141,13 @@ const MAKERS: Record<CommodityKind, readonly Maker[]> = {
   grain_food: [{ st: 'farm' }],
   raw_timber: [{ st: 'lumber_camp' }],
   raw_stone: [{ st: 'mine', node: 'stone' }],
-  raw_ore: [{ st: 'mine', node: 'gold_ore' }],
+  raw_ore: [{ st: 'ore_extractor' }, { st: 'mine', node: 'gold_ore' }],
   coal_fuel: [{ st: 'coal_mine', node: 'coal' }],
   crude_oil: [{ st: 'oil_derrick', node: 'oil' }],
   refined_fuel: [{ st: 'refinery' }],
   fresh_seafood_game: [{ st: 'hunting_lodge' }],
   manufactured_goods: [{ st: 'warehouse' }],
-  processed_food: [{ st: 'food_plant' }],
+  processed_food: [{ st: 'food_plant' }, { st: 'cannery' }],
   brewed_goods: [{ st: 'brewery' }],
   furniture_goods: [{ st: 'furniture_mill' }],
   apparel_goods: [{ st: 'textile_plant' }],
@@ -150,6 +155,11 @@ const MAKERS: Record<CommodityKind, readonly Maker[]> = {
   steel_alloys: [{ st: 'steel_mill' }],
   automobiles: [{ st: 'auto_plant' }],
   semiconductors: [{ st: 'semiconductor_fab' }],
+  planed_timber: [{ st: 'sawmill' }],
+  paper_pulp: [{ st: 'paper_mill' }],
+  gourmet_exports: [{ st: 'grand_bakery' }],
+  publishing_exports: [{ st: 'printing_press_works' }],
+  industrial_exports: [{ st: 'mega_gigafactory' }],
 };
 
 const DEPOSIT_NAME: Partial<Record<ResourceNode, string>> = {

@@ -2601,6 +2601,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
             st === 'mine' ||
             st === 'coal_mine' ||
             st === 'oil_derrick' ||
+            st === 'ore_extractor' ||
             st === 'refinery' ||
             st === 'dock' ||
             st === 'cargo_seaport' ||
@@ -2616,7 +2617,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
               const chain: 'food' | 'timber' | 'steel_auto' | 'clean_tech' =
                 st === 'lumber_camp'
                   ? 'timber'
-                  : st === 'mine' || st === 'coal_mine' || st === 'oil_derrick' || st === 'refinery'
+                  : st === 'mine' || st === 'coal_mine' || st === 'oil_derrick' || st === 'ore_extractor' || st === 'refinery'
                     ? 'steel_auto'
                     : st === 'cargo_seaport' || st === 'cargo_quay' || st === 'rail_transfer_yard' || st === 'logistics_hub'
                       ? 'clean_tech'
@@ -2628,11 +2629,17 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
             st === 'forge' ||
             st === 'factory' ||
             st === 'food_plant' ||
+            st === 'cannery' ||
+            st === 'grand_bakery' ||
             st === 'brewery' ||
+            st === 'sawmill' ||
+            st === 'paper_mill' ||
+            st === 'printing_press_works' ||
             st === 'furniture_mill' ||
             st === 'textile_plant' ||
             st === 'steel_mill' ||
             st === 'auto_plant' ||
+            st === 'mega_gigafactory' ||
             st === 'titan_foundry' ||
             st === 'semiconductor_fab' ||
             st === 'electronics_plant' ||
@@ -2655,10 +2662,11 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
             const road = adjRoadOf(pt);
             if (road) {
               const chain: 'food' | 'timber' | 'steel_auto' | 'clean_tech' =
-                st === 'furniture_mill' || st === 'textile_plant'
+                st === 'furniture_mill' || st === 'textile_plant' || st === 'sawmill' || st === 'paper_mill' || st === 'printing_press_works'
                   ? 'timber'
                   : st === 'steel_mill' ||
                       st === 'auto_plant' ||
+                      st === 'mega_gigafactory' ||
                       st === 'forge' ||
                       st === 'titan_foundry' ||
                       st === 'showroom' ||
@@ -2673,11 +2681,17 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
                       : 'food';
               if (
                 st === 'food_plant' ||
+                st === 'cannery' ||
+                st === 'grand_bakery' ||
                 st === 'brewery' ||
+                st === 'sawmill' ||
+                st === 'paper_mill' ||
+                st === 'printing_press_works' ||
                 st === 'furniture_mill' ||
                 st === 'textile_plant' ||
                 st === 'steel_mill' ||
                 st === 'auto_plant' ||
+                st === 'mega_gigafactory' ||
                 st === 'titan_foundry' ||
                 st === 'semiconductor_fab' ||
                 st === 'electronics_plant' ||

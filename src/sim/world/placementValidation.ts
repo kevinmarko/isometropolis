@@ -5,6 +5,10 @@
 import {
   canPlaceHydroDamAt,
 } from '../hydro.ts';
+import {
+  isUniqueMegaFactory,
+  isValidOreExtractorSite,
+} from '../industryChains.ts';
 
 
 import {
@@ -130,7 +134,8 @@ export function isUniqueLandmarkAlreadyBuiltInWorld(host: PlacementValidationHos
       st !== 'grand_central' &&
       st !== 'stock_exchange' &&
       st !== 'spaceport' &&
-      st !== 'wonder'
+      st !== 'wonder' &&
+      !isUniqueMegaFactory(st)
     ) {
       return false;
     }
@@ -369,6 +374,7 @@ export function canPlaceMultiTileAtInWorld(
       return false;
     }
     if (st === 'hydro_dam' && !canPlaceHydroDamAt(host.tiles, ox, oy, mw, mh, rot).ok) return false;
+    if (st === 'ore_extractor' && !isValidOreExtractorSite(host.tiles, ox, oy, mw, mh)) return false;
     if (
       (st === 'cargo_seaport' ||
         st === 'cruise_terminal' ||

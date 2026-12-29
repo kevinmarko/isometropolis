@@ -114,6 +114,8 @@ const URBAN_GROUND = new Set<string>([
   'cruise_terminal', 'tour_bus_depot', 'grand_hotel',
   // [feat-phase3-buildings]
   'fishing_wharf', 'cannery', 'commemorative_plaza',
+  // [feat-modular-industry]
+  'sawmill', 'paper_mill', 'ore_extractor', 'grand_bakery', 'printing_press_works', 'mega_gigafactory',
   // Healthcare, Emergency, Civic Media, Expo, Late-Game & Community Packs
   'neighborhood_clinic', 'medical_research_center', 'emergency_ops_center', 'fire_aviation_base', 'police_hq',
   'broadcast_tower', 'embassy', 'convention_center',

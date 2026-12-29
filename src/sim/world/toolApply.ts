@@ -1354,12 +1354,36 @@ export function applyToolInWorld(
               : isMultiTile2x2(st)
                 ? mw >= 2 && mh >= 2 && mw <= 4 && mh <= 4
                 : mw >= 1 && mh >= 1 && mw <= maxDim && mh <= maxDim;
+      if (host.isUniqueLandmarkAlreadyBuilt(chosen.id, st)) {
+        return {
+          appliedCount: 0,
+          faithSpent: 0,
+          sound: 'click',
+          reason: `Your city already has a ${stDef.label}. Only one of each Unique Mega-Factory or Landmark can be built.`,
+        };
+      }
       if (
         !origin ||
         effectiveCoords.length !== mw * mh ||
         !dimsValid ||
         !host.canPlaceMultiTileAt(ox, oy, mw, mh, st, firstEffRot)
       ) {
+        if (st === 'ore_extractor') {
+          const oreOk = [0, 1].some((dy) =>
+            [0, 1].some((dx) => {
+              const t = world.tiles[oy + dy]?.[ox + dx];
+              return t && (t.resourceNode === 'gold_ore' || t.resourceNode === 'stone' || t.elevation >= 2);
+            })
+          );
+          if (!oreOk) {
+            return {
+              appliedCount: 0,
+              faithSpent: 0,
+              sound: 'click',
+              reason: `Ore Extractor needs a stone or gold-ore deposit, or hillside elevation 2+ (${ox}, ${oy}).`,
+            };
+          }
+        }
         const dispW = isMultiTile2x2(st) ? Math.max(2, mw) : mw;
         const dispH = isMultiTile2x2(st) ? Math.max(2, mh) : mh;
         const needsCoast =

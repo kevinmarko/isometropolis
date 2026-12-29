@@ -108,6 +108,8 @@ import { WatchCardsHud } from './ui/watchCardsHud.ts';
 import { diagnoseTraffic } from './sim/trafficDiagnosis.ts';
 import { type TrafficLens, isAllTraffic, phaseOfDayTime } from './sim/trafficLens.ts';
 import { SmartFixMark3D } from './render3d/smartFixMark3d.ts';
+import { IndustryLinks3D } from './render3d/industryLinks3d.ts';
+import { industryChainForStructure, INDUSTRY_CHAIN_SPECS } from './sim/industryChains.ts';
 import { DefenseOverlay3D } from './render3d/defenseOverlay3d.ts';
 import { chokepointScore } from './sim/war/chokepoints.ts';
 // [feat-blueprints]
@@ -538,6 +540,7 @@ const photoModeCtrl = createPhotoModeController({
     transitOverlay,
     buildingHighlight: camCtrl.getBuildingHighlight(),
     smartFixMark3d,
+    industryLinks3d,
     defenseOverlay3d,
     curvePreview3d,
     blueprintGhost3d,
@@ -567,6 +570,7 @@ const dataOverlayFlags: DataOverlayFlags = { traffic: false, landValue: false, p
 let transitOverlay: TransitLineOverlay3D | null = null;
 /** Smart Fix outline in the 3D scene (draped, depth-tested so buildings occlude it). */
 let smartFixMark3d: SmartFixMark3D | null = null;
+let industryLinks3d: IndustryLinks3D | null = null;
 let defenseOverlay3d: DefenseOverlay3D | null = null; // [feat-terrain-combat]
 let curvePreview3d: CurvePreview3D | null = null;
 let tourDayOverride: number | null = null;
@@ -4058,6 +4062,7 @@ function tick(now: number): void {
       if (transitOverlay) transitOverlay.mesh.visible = false;
       if (bh) bh.group.visible = false;
       if (smartFixMark3d) smartFixMark3d.group.visible = false;
+      if (industryLinks3d) industryLinks3d.group.visible = false;
       if (defenseOverlay3d) defenseOverlay3d.group.visible = false;
       if (curvePreview3d) curvePreview3d.group.visible = false;
       // [feat-blueprints]
@@ -4097,6 +4102,24 @@ function tick(now: number): void {
         smartFixMark3d.set(liveSmartFix, state.tiles, getTerrainMeshCache());
         smartFixMark3d.group.visible = smartFixMark3d.active;
         smartFixMark3d.update(frozenTimeSec ?? now / 1000);
+      }
+      // Visible freight links: show when inspecting an industry building (filtered to its chain) or under network_gaps / resources overlay.
+      const inspectCoord = camCtrl.getInspectedBuilding() ?? selectedTile;
+      const selTile = inspectCoord ? state.tiles[inspectCoord.y]?.[inspectCoord.x] : null;
+      const selAnchor = selTile?.multiTileOrigin ? state.tiles[selTile.multiTileOrigin.y]?.[selTile.multiTileOrigin.x] ?? selTile : selTile;
+      const selChainKey = selAnchor ? industryChainForStructure(selAnchor.structure) : null;
+      const showAllLinks = overlay === 'network_gaps' || Boolean(ux.flags.resources) && overlay === 'resources';
+      const freightLinks = state.getChosenCiv()?.businessEcosystem?.freightLinks ?? null;
+      if ((selChainKey || showAllLinks) && freightLinks && freightLinks.length > 0) {
+        if (!industryLinks3d) industryLinks3d = new IndustryLinks3D(r3.scene);
+        const filter = selChainKey
+          ? { chain: INDUSTRY_CHAIN_SPECS[selChainKey].supplyChainId }
+          : undefined;
+        industryLinks3d.set(freightLinks, state.tiles, getTerrainMeshCache(), filter);
+        industryLinks3d.group.visible = industryLinks3d.active;
+        industryLinks3d.update(frozenTimeSec ?? now / 1000);
+      } else if (industryLinks3d) {
+        industryLinks3d.group.visible = false;
       }
       // [feat-terrain-combat] Defense map: only built while its overlay mode is selected, then it costs nothing.
       if (overlay === 'defense' || defenseOverlay3d) {
