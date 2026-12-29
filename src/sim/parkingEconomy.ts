@@ -57,6 +57,13 @@ export function buildingBaseParkingStalls(
     base = 1;
   } else if (t.zone === 'industrial' || t.structure === 'factory' || t.structure === 'warehouse') {
     base = 2;
+  } else if (
+    t.zone === 'mixed' ||
+    t.structure === 'shophouse' ||
+    t.structure === 'mixed_block' ||
+    t.structure === 'mixed_tower'
+  ) {
+    base = (t.zoneDensity ?? 1) >= 3 || t.structure === 'mixed_tower' ? 2 : 1;
   } else if (t.zone === 'residential') {
     base = 1;
   }

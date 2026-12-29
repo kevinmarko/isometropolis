@@ -2299,7 +2299,7 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
             [ax + adx * 0.04 - arx * 0.022, az + adz * 0.04 - arz * 0.022],
             [ax - adx * 0.10 - arx * 0.022, az - adz * 0.10 - arz * 0.022],
           ],
-          0.0038,
+          0.0050,
           C.white
         );
         emitConformingPoly(
@@ -2310,7 +2310,7 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
             [ax + adx * 0.14, az + adz * 0.14],
             [ax + adx * 0.04 - arx * 0.06, az + adz * 0.04 - arz * 0.06],
           ],
-          0.0038,
+          0.0050,
           C.white
         );
       }
@@ -2486,7 +2486,8 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
     t.hasRailCrossing ||
     underOverpass
   );
-  const propYAt = (px: number, pz: number): number => yAt(px, pz) + spec.sidewalkH - 0.002;
+  const propWideLift = t.hasWideSidewalks && topo.armCount < 3 ? 0.0068 : 0;
+  const propYAt = (px: number, pz: number): number => yAt(px, pz) + spec.sidewalkH + propWideLift - 0.002;
   const crosswalkSites_ = spec.hasSidewalk && !isCurveRoad ? crosswalkSitesAtTile(tiles, tx, ty, crosswalkRunMemo(ctx)) : [];
   const hasMidblockZebra = crosswalkSites_.some((s) => s.kind === 'midblock');
   const markingLines: ReadonlyArray<V3[]> = fullStraightPts ? [fullStraightPts] : spline.arms.map((a) => a.pts);
@@ -2639,7 +2640,7 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
           const canopy = [rgb('#4f8a3c'), rgb('#6aa448'), rgb('#3f7c35')][Math.floor(hash01(tx, ty, 103) * 3)];
           emitSeasonalRoadTree(ctx, gSolid, qx, yAt(qx, qz) + spec.sidewalkH, qz, 0.45, canopy);
         }
-        if (!hasPropBlocker && !t.tramRouteMask && hash01(tx, ty, 106) < 0.96) {
+        if (!hasPropBlocker && !t.tramRouteMask && !t.hasWideSidewalks && hash01(tx, ty, 106) < 0.96) {
           const oppOff = -sOff;
           const alF = 0.28 + hash01(tx, ty, 107) * 0.52;
           const fx = ns2 ? tx + 0.5 + oppOff : tx + alF;
@@ -2652,7 +2653,7 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
           else if (hf < 0.88) emitSidewalkBollard(gSolid, fx, fy, fz);
           else emitSidewalkKioskOrMailbox(gSolid, fx, fy, fz, false, ns2);
         }
-      } else if (!hasPropBlocker && !t.tramRouteMask) {
+      } else if (!hasPropBlocker && !t.tramRouteMask && !t.hasWideSidewalks) {
         const hv2 = hash01(tx, ty, 104);
         const al = 0.24 + hash01(tx, ty, 105) * 0.56;
         const qx = ns2 ? tx + 0.5 - sOff : tx + al;
@@ -2696,7 +2697,15 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
       }
     }
     // Sparse parked car at the kerb on straight blocks
-    if (topo.armCount === 2 && !topo.isBend && (topo.orthoMask === 5 || topo.orthoMask === 10) && hash01(tx, ty, 77) < 0.22) {
+    if (
+      !t.noStreetParking &&
+      !t.hasBikeLane &&
+      !t.hasBusLane &&
+      topo.armCount === 2 &&
+      !topo.isBend &&
+      (topo.orthoMask === 5 || topo.orthoMask === 10) &&
+      hash01(tx, ty, 77) < 0.22
+    ) {
       const ns = topo.orthoMask === 5;
       const side = hash01(tx, ty, 78) < 0.5 ? -1 : 1;
       const off = side * (spec.kRoad - 0.055);
@@ -2723,7 +2732,7 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
   } else if (style === 'one_way') {
     const dir = t.roadDir ?? (straightAxis === 'NS' ? 4 : 2);
     if (!topo.isBend) {
-      const owEdgeOff = t.noStreetParking ? Math.max(0.04, spec.kRoad - 0.046) : spec.kRoad - 0.02;
+      const owEdgeOff = t.noStreetParking ? Math.max(0.04, spec.kRoad - 0.050) : spec.kRoad - 0.02;
       for (const pts of markingLines) {
         emitConformingRibbon(gGround, hi, pts, 0.016, C.white, 0.0025, owEdgeOff);
         emitConformingRibbon(gGround, hi, pts, 0.016, C.white, 0.0025, -owEdgeOff);
@@ -2737,13 +2746,18 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
       const rz = isNS ? 0 : 1;
       const dx = dir === 2 ? 1 : dir === 6 ? -1 : 0;
       const dz = dir === 4 ? 1 : dir === 0 ? -1 : 0;
-      const laneOffsets = t.level >= 3 ? [-0.21, -0.07, 0.07, 0.21] : [-0.14, 0.14];
+      const laneOffsets =
+        t.level >= 3
+          ? [-0.21, -0.07, 0.07, 0.21]
+          : spec.kRoad <= 0.27 && t.noStreetParking
+            ? [-0.12, 0.12]
+            : [-0.14, 0.14];
       const rowOffsets = t.level >= 3 ? [-0.22, 0.22] : [0];
       for (const rOff of hasMidblockZebra ? [] : rowOffsets) {
         for (const lOff of laneOffsets) {
           const ax = tx + 0.5 + rx * lOff + dx * rOff;
           const az = ty + 0.5 + rz * lOff + dz * rOff;
-          emitOneWayArrow(gGround, hi, ax, az, dir, 0.0038, t.level >= 3 ? 0.65 : 0.9);
+          emitOneWayArrow(gGround, hi, ax, az, dir, 0.0050, t.level >= 3 ? 0.65 : 0.9);
         }
       }
     }
@@ -3065,30 +3079,44 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
   };
   const armTrim = Math.min(0.32, spec.kRoad);
 
+  // Shared lift separation when very narrow roads (< 0.22) could force overlay overlap
+  const tightRoad = spec.kRoad < 0.22;
+  const busLift = 0.0034;
+  const busEdgeLift = tightRoad ? 0.0046 : 0.0034;
+  const bikeLift = tightRoad ? 0.0058 : 0.0040;
+  const bikeBufLift = tightRoad ? 0.0070 : 0.0040;
+  const npCurbLift = tightRoad ? 0.0082 : 0.0048;
+  const npAmberLift = tightRoad ? 0.0094 : 0.0052;
+
   // 4b. Dedicated Curbside Bus Lane Overlay (when `t.hasBusLane` is toggled without changing roadStyle)
   if (t.hasBusLane && style !== 'bus_lane' && style !== 'bus_tram' && style !== 'highway') {
     const busRed = rgb('#a83c30');
-    const laneW = t.noStreetParking && !t.hasBikeLane ? 0.076 : 0.088;
-    const laneOff = t.noStreetParking && !t.hasBikeLane
-      ? Math.max(0.085, spec.kRoad - 0.084)
-      : Math.max(0.085, spec.kRoad - (t.hasBikeLane ? 0.14 : 0.055));
-    const edgeOff = Math.max(0.04, laneOff - laneW * 0.54);
+    const laneW = t.noStreetParking ? 0.076 : 0.088;
+    const laneOff =
+      t.noStreetParking && t.hasBikeLane
+        ? Math.max(0.085, spec.kRoad - 0.166)
+        : t.noStreetParking
+          ? Math.max(0.085, spec.kRoad - 0.084)
+          : t.hasBikeLane
+            ? Math.max(0.085, spec.kRoad - 0.148)
+            : Math.max(0.085, spec.kRoad - 0.055);
+    const edgeOff = Math.max(0.02, laneOff - laneW * 0.5 - 0.007);
     if (isCurveRoad || topo.isBend) {
-      emitConformingRibbon(gGround, hi, spline.centerline, laneW, busRed, 0.0034, laneOff, 0, false, spline.startTan, spline.endTan);
-      emitConformingRibbon(gGround, hi, spline.centerline, laneW, busRed, 0.0034, -laneOff, 0, false, spline.startTan, spline.endTan);
-      emitConformingRibbon(gGround, hi, spline.centerline, 0.011, C.white, 0.0038, edgeOff, 0, false, spline.startTan, spline.endTan);
-      emitConformingRibbon(gGround, hi, spline.centerline, 0.011, C.white, 0.0038, -edgeOff, 0, false, spline.startTan, spline.endTan);
+      emitConformingRibbon(gGround, hi, spline.centerline, laneW, busRed, busLift, laneOff, 0, false, spline.startTan, spline.endTan);
+      emitConformingRibbon(gGround, hi, spline.centerline, laneW, busRed, busLift, -laneOff, 0, false, spline.startTan, spline.endTan);
+      emitConformingRibbon(gGround, hi, spline.centerline, 0.011, C.white, busEdgeLift, edgeOff, 0, false, spline.startTan, spline.endTan);
+      emitConformingRibbon(gGround, hi, spline.centerline, 0.011, C.white, busEdgeLift, -edgeOff, 0, false, spline.startTan, spline.endTan);
     } else if (fullStraightPts) {
-      emitConformingRibbon(gGround, hi, fullStraightPts, laneW, busRed, 0.0034, laneOff);
-      emitConformingRibbon(gGround, hi, fullStraightPts, laneW, busRed, 0.0034, -laneOff);
-      emitConformingRibbon(gGround, hi, fullStraightPts, 0.011, C.white, 0.0038, edgeOff);
-      emitConformingRibbon(gGround, hi, fullStraightPts, 0.011, C.white, 0.0038, -edgeOff);
+      emitConformingRibbon(gGround, hi, fullStraightPts, laneW, busRed, busLift, laneOff);
+      emitConformingRibbon(gGround, hi, fullStraightPts, laneW, busRed, busLift, -laneOff);
+      emitConformingRibbon(gGround, hi, fullStraightPts, 0.011, C.white, busEdgeLift, edgeOff);
+      emitConformingRibbon(gGround, hi, fullStraightPts, 0.011, C.white, busEdgeLift, -edgeOff);
     } else {
       for (const arm of spline.arms) {
         const stub = outerArmStub(arm.pts, armTrim);
         if (!stub) continue;
-        emitConformingRibbon(gGround, hi, stub, laneW, busRed, 0.0034, laneOff);
-        emitConformingRibbon(gGround, hi, stub, laneW, busRed, 0.0034, -laneOff);
+        emitConformingRibbon(gGround, hi, stub, laneW, busRed, busLift, laneOff);
+        emitConformingRibbon(gGround, hi, stub, laneW, busRed, busLift, -laneOff);
       }
     }
   }
@@ -3102,23 +3130,23 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
     const curbOff = Math.max(0.08, spec.kRoad - 0.011);
     const innerOff = Math.max(0.055, spec.kRoad - 0.034);
     if (isCurveRoad || topo.isBend) {
-      emitConformingRibbon(gGround, hi, spline.centerline, curbW, noParkCrimson, 0.0048, curbOff, 0, false, spline.startTan, spline.endTan);
-      emitConformingRibbon(gGround, hi, spline.centerline, curbW, noParkCrimson, 0.0048, -curbOff, 0, false, spline.startTan, spline.endTan);
-      emitConformingRibbon(gGround, hi, spline.centerline, amberW, noParkAmber, 0.0052, innerOff, 0, false, spline.startTan, spline.endTan);
-      emitConformingRibbon(gGround, hi, spline.centerline, amberW, noParkAmber, 0.0052, -innerOff, 0, false, spline.startTan, spline.endTan);
+      emitConformingRibbon(gGround, hi, spline.centerline, curbW, noParkCrimson, npCurbLift, curbOff, 0, false, spline.startTan, spline.endTan);
+      emitConformingRibbon(gGround, hi, spline.centerline, curbW, noParkCrimson, npCurbLift, -curbOff, 0, false, spline.startTan, spline.endTan);
+      emitConformingRibbon(gGround, hi, spline.centerline, amberW, noParkAmber, npAmberLift, innerOff, 0, false, spline.startTan, spline.endTan);
+      emitConformingRibbon(gGround, hi, spline.centerline, amberW, noParkAmber, npAmberLift, -innerOff, 0, false, spline.startTan, spline.endTan);
     } else if (fullStraightPts) {
-      emitConformingRibbon(gGround, hi, fullStraightPts, curbW, noParkCrimson, 0.0048, curbOff);
-      emitConformingRibbon(gGround, hi, fullStraightPts, curbW, noParkCrimson, 0.0048, -curbOff);
-      emitConformingRibbon(gGround, hi, fullStraightPts, amberW, noParkAmber, 0.0052, innerOff);
-      emitConformingRibbon(gGround, hi, fullStraightPts, amberW, noParkAmber, 0.0052, -innerOff);
+      emitConformingRibbon(gGround, hi, fullStraightPts, curbW, noParkCrimson, npCurbLift, curbOff);
+      emitConformingRibbon(gGround, hi, fullStraightPts, curbW, noParkCrimson, npCurbLift, -curbOff);
+      emitConformingRibbon(gGround, hi, fullStraightPts, amberW, noParkAmber, npAmberLift, innerOff);
+      emitConformingRibbon(gGround, hi, fullStraightPts, amberW, noParkAmber, npAmberLift, -innerOff);
     } else {
       for (const arm of spline.arms) {
         const stub = outerArmStub(arm.pts, armTrim);
         if (!stub) continue;
-        emitConformingRibbon(gGround, hi, stub, curbW, noParkCrimson, 0.0048, curbOff);
-        emitConformingRibbon(gGround, hi, stub, curbW, noParkCrimson, 0.0048, -curbOff);
-        emitConformingRibbon(gGround, hi, stub, amberW, noParkAmber, 0.0052, innerOff);
-        emitConformingRibbon(gGround, hi, stub, amberW, noParkAmber, 0.0052, -innerOff);
+        emitConformingRibbon(gGround, hi, stub, curbW, noParkCrimson, npCurbLift, curbOff);
+        emitConformingRibbon(gGround, hi, stub, curbW, noParkCrimson, npCurbLift, -curbOff);
+        emitConformingRibbon(gGround, hi, stub, amberW, noParkAmber, npAmberLift, innerOff);
+        emitConformingRibbon(gGround, hi, stub, amberW, noParkAmber, npAmberLift, -innerOff);
       }
     }
   }
@@ -3126,36 +3154,39 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
   // 4a. Protected Emerald-Green Cycleway Overlay (when `t.hasBikeLane` is painted onto a street without changing roadStyle)
   if (t.hasBikeLane && style !== 'bike_green' && style !== 'highway') {
     const emerald = rgb('#10b981');
-    const laneW = t.noStreetParking ? 0.060 : 0.068;
+    const laneW = t.noStreetParking ? 0.056 : 0.068;
     const laneOff = t.noStreetParking
       ? Math.max(0.08, spec.kRoad - 0.074)
       : Math.max(0.08, spec.kRoad - 0.052);
-    const bufOff = Math.max(0.04, laneOff - laneW * 0.56);
+    const bufOff = Math.max(0.02, laneOff - laneW * 0.5 - 0.007);
     if (isCurveRoad || topo.isBend) {
-      emitConformingRibbon(gGround, hi, spline.centerline, laneW, emerald, 0.0040, laneOff, 0, false, spline.startTan, spline.endTan);
-      emitConformingRibbon(gGround, hi, spline.centerline, laneW, emerald, 0.0040, -laneOff, 0, false, spline.startTan, spline.endTan);
-      emitConformingRibbon(gGround, hi, spline.centerline, 0.012, C.white, 0.0044, bufOff, 0, false, spline.startTan, spline.endTan);
-      emitConformingRibbon(gGround, hi, spline.centerline, 0.012, C.white, 0.0044, -bufOff, 0, false, spline.startTan, spline.endTan);
+      emitConformingRibbon(gGround, hi, spline.centerline, laneW, emerald, bikeLift, laneOff, 0, false, spline.startTan, spline.endTan);
+      emitConformingRibbon(gGround, hi, spline.centerline, laneW, emerald, bikeLift, -laneOff, 0, false, spline.startTan, spline.endTan);
+      emitConformingRibbon(gGround, hi, spline.centerline, 0.012, C.white, bikeBufLift, bufOff, 0, false, spline.startTan, spline.endTan);
+      emitConformingRibbon(gGround, hi, spline.centerline, 0.012, C.white, bikeBufLift, -bufOff, 0, false, spline.startTan, spline.endTan);
     } else if (fullStraightPts) {
-      emitConformingRibbon(gGround, hi, fullStraightPts, laneW, emerald, 0.0040, laneOff);
-      emitConformingRibbon(gGround, hi, fullStraightPts, laneW, emerald, 0.0040, -laneOff);
-      emitConformingRibbon(gGround, hi, fullStraightPts, 0.012, C.white, 0.0044, bufOff);
-      emitConformingRibbon(gGround, hi, fullStraightPts, 0.012, C.white, 0.0044, -bufOff);
-      nearOnly(gSolid, () => {
-        for (const along of [0.24, 0.76]) {
-          for (const side of [-1, 1]) {
-            const bx = propNS ? tx + 0.5 + side * bufOff : tx + along;
-            const bz = propNS ? ty + along : ty + 0.5 + side * bufOff;
-            gSolid.cylinder(bx, yAt(bx, bz) + 0.004, bz, 0.008, 0.042, emerald, 6);
+      emitConformingRibbon(gGround, hi, fullStraightPts, laneW, emerald, bikeLift, laneOff);
+      emitConformingRibbon(gGround, hi, fullStraightPts, laneW, emerald, bikeLift, -laneOff);
+      emitConformingRibbon(gGround, hi, fullStraightPts, 0.012, C.white, bikeBufLift, bufOff);
+      emitConformingRibbon(gGround, hi, fullStraightPts, 0.012, C.white, bikeBufLift, -bufOff);
+      if (bufOff >= 0.06) {
+        const bollardR = t.hasBusLane && t.noStreetParking && spec.kRoad < 0.28 ? 0.007 : 0.008;
+        nearOnly(gSolid, () => {
+          for (const along of [0.24, 0.76]) {
+            for (const side of [-1, 1]) {
+              const bx = propNS ? tx + 0.5 + side * bufOff : tx + along;
+              const bz = propNS ? ty + along : ty + 0.5 + side * bufOff;
+              gSolid.cylinder(bx, yAt(bx, bz) + bikeLift, bz, bollardR, 0.042, emerald, 6);
+            }
           }
-        }
-      });
+        });
+      }
     } else {
       for (const arm of spline.arms) {
         const stub = outerArmStub(arm.pts, armTrim);
         if (!stub) continue;
-        emitConformingRibbon(gGround, hi, stub, laneW, emerald, 0.0040, laneOff);
-        emitConformingRibbon(gGround, hi, stub, laneW, emerald, 0.0040, -laneOff);
+        emitConformingRibbon(gGround, hi, stub, laneW, emerald, bikeLift, laneOff);
+        emitConformingRibbon(gGround, hi, stub, laneW, emerald, bikeLift, -laneOff);
       }
     }
   }
@@ -3474,8 +3505,8 @@ function emitRoadModifiers(
   const yAt = hi.yAt;
 
   const baseEdgeH = spec.hasSidewalk ? spec.sidewalkH : style === 'highway' ? 0.012 : 0.002;
-  const hasLaneOverlay = Boolean(t.hasBikeLane || t.hasBusLane);
-  const promOverhang = hasLaneOverlay ? 0.006 : Math.min(0.026, spec.kRoad * 0.085);
+  const hasLaneOverlay = Boolean(t.hasBikeLane || t.hasBusLane || t.noStreetParking);
+  const promOverhang = t.noStreetParking ? -0.004 : hasLaneOverlay ? 0.006 : Math.min(0.026, spec.kRoad * 0.085);
   const promTopH = baseEdgeH + 0.0068; // clears KERB_LIP_LIFT (0.0045) by 2.3 mm
   const activeEdgeH = t.hasWideSidewalks && (isTrueStraight || isCurveRoad) ? promTopH : baseEdgeH;
 
@@ -3680,26 +3711,29 @@ function emitRoadModifiers(
   // 4f. Heavy Traffic / Truck Ban regulatory signpost & far-readable red-white curb marker strip
   if (t.heavyTrafficBan && !t.hasSubwayStation) {
     if (isTrueStraight) {
-      // Subtle red-white curb marker strip (visible even at far zoom; strictly above kerb lip & bevel riser)
-      const stripLift = t.hasWideSidewalks ? promTopH + 0.0040 : baseEdgeH + 0.0062;
-      const stripDist = Math.min(0.455, spec.kRoad + 0.028);
-      for (const side of [-1, 1] as const) {
-        const segs: ReadonlyArray<[number, number, RGB]> = [
-          [0.32, 0.44, C.modSignRed],
-          [0.44, 0.56, C.modSignWhite],
-          [0.56, 0.68, C.modSignRed],
-        ];
-        for (const [a0, a1, col] of segs) {
-          const sx0 = propNS ? tx + 0.5 + side * stripDist : tx + a0;
-          const sx1 = propNS ? tx + 0.5 + side * stripDist : tx + a1;
-          const sz0 = propNS ? ty + a0 : ty + 0.5 + side * stripDist;
-          const sz1 = propNS ? ty + a1 : ty + 0.5 + side * stripDist;
-          emitConformingRibbon(gGround, hi, [[sx0, 0, sz0], [sx1, 0, sz1]], 0.018, col, stripLift);
+      // Subtle red-white curb marker strip (visible even at far zoom; skip on highway where Jersey parapet buries it)
+      if (style !== 'highway') {
+        const stripLift = t.hasWideSidewalks ? promTopH + 0.0040 : baseEdgeH + 0.0062;
+        const stripDist = Math.min(0.455, spec.kRoad + 0.028);
+        for (const side of [-1, 1] as const) {
+          const segs: ReadonlyArray<[number, number, RGB]> = [
+            [0.32, 0.44, C.modSignRed],
+            [0.44, 0.56, C.modSignWhite],
+            [0.56, 0.68, C.modSignRed],
+          ];
+          for (const [a0, a1, col] of segs) {
+            const sx0 = propNS ? tx + 0.5 + side * stripDist : tx + a0;
+            const sx1 = propNS ? tx + 0.5 + side * stripDist : tx + a1;
+            const sz0 = propNS ? ty + a0 : ty + 0.5 + side * stripDist;
+            const sz1 = propNS ? ty + a1 : ty + 0.5 + side * stripDist;
+            emitConformingRibbon(gGround, hi, [[sx0, 0, sz0], [sx1, 0, sz1]], 0.018, col, stripLift);
+          }
         }
       }
-      // Curbside "NO TRUCKS" signpost at mid-span (0.50) clear of street tree canopies at 0.25/0.75
+      // Curbside "NO TRUCKS" signpost at mid-span (0.50) clear of street tree canopies at 0.25/0.75 & opposite promenade bench
       if ((tx + ty) % 2 === 0 || topo.armCount === 1) {
-        const signSide = (tx + ty) % 2 === 0 ? -1 : 1;
+        const benchSide = (tx + ty) % 2 === 0 ? -1 : 1;
+        const signSide = t.hasWideSidewalks ? -benchSide : benchSide;
         const signOff = Math.min(0.452, spec.kRoad + (t.hasWideSidewalks ? 0.036 : 0.048));
         const signX = propNS ? tx + 0.5 + signSide * signOff : tx + 0.50;
         const signZ = propNS ? ty + 0.50 : ty + 0.5 + signSide * signOff;

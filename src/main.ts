@@ -76,7 +76,7 @@ import { ZOOM_INTERACTIVE_MS, nextMacroAccum, shouldDeferMacroTick } from './sim
 import { Renderer3D, surfaceViewTileCorners } from './render3d/renderer3d.ts';
 import { getMegaWonderUnlockStatus, type MegaWonderId } from './sim/pantheon.ts';
 import { BridgeKind, CameraState, CivDoctrine, Coord, CorridorDragPlan, MAP_SIZE, MilitaryStance, MusterRoleChoice, OverlayMode, ParallelRoadMode, RoadAutoZoneChoice, ParkStyle, ParkCapStyle, PlazaStyle, CanalStyle, CasinoTheme, DistrictSpecialization, DistrictArchTheme, RoadModifierKind, RoadStyle, SurveyGridMode, Tile, ToolId, ToolPreviewDetails, TransitMode, UndergroundClearMask, ViewLayerMode, WarRelicId, ZoneDensity } from './types.ts';
-import { ROAD_MODIFIER_DEFS } from './sim/roadModifiers.ts';
+import { ROAD_MODIFIER_DEFS, isRoadModifierEligible } from './sim/roadModifiers.ts';
 import { computeOffsetPath } from './sim/parallelRoadDrag.ts';
 import { closeTopLayer, initModernWebFallbacks } from './ui/a11yFallbacks.ts';
 import { bindTopMenuPlacement } from './ui/menuPlacement.ts';
@@ -131,7 +131,7 @@ import { reuseLotCoords } from './sim/cleanTech/adaptiveReuse.ts';
 import { createElectionNotices } from './ui/electionNotices.ts';
 import { districtSpecBlocker } from './sim/districtIdentity.ts';
 // [/feat-district-identity]
-import { CurvePreview3D } from './render3d/curvePreview3d.ts';
+import { CurvePreview3D, type CurvePreviewElevationMode } from './render3d/curvePreview3d.ts';
 import { findNetworkGaps } from './sim/networkDiagnostics.ts';
 import { TransitLineOverlay3D } from './render3d/transitOverlay3d.ts';
 import { pickGroundAtScreen, shortestRotationSteps, tweenedCamera, type GroundOffset } from './render3d/cameraTween.ts';
@@ -381,6 +381,17 @@ const lineBuilder = createLineBuilderController({
   getSound: () => sound,
   markUnsaved,
   refreshInspector: () => refreshInspector(),
+  onOpen: () => {
+    closeBuildingInspect();
+    stamps.clearActiveRelocate();
+    stamps.clearActiveThemeParkStamp();
+    stamps.clearActiveCustomCoasterStamp();
+    cancelBlueprintModes(true);
+    if (sculptMode.isActive()) sculptMode.exit({ startYear1: false });
+    if (activeTool === 'pan' || activeTool === 'command_units' || TOOL_DEFS[activeTool].category === 'decree') {
+      selectTool('inspect');
+    }
+  },
 });
 
 const openLineBuilder = lineBuilder.open;
@@ -611,9 +622,12 @@ function clearSecondaryCorridorPreview(): void {
   (
     curvePreview3d as (CurvePreview3D & {
       setSecondaryCoords?: (
-        coords: Coord[] | null,
+        coords: readonly Coord[] | null,
         tiles?: Tile[][],
-        meshCache?: ReturnType<typeof getTerrainMeshCache>
+        meshCache?: ReturnType<typeof getTerrainMeshCache>,
+        halfWidth?: number,
+        elevationMode?: CurvePreviewElevationMode,
+        valid?: boolean
       ) => void;
     }) | null
   )?.setSecondaryCoords?.(null);
@@ -1411,6 +1425,7 @@ function performUndo(): void {
     if (res.reason) refuseHistoryStep(`Can't undo ${res.label}. ${res.reason}`);
     return;
   }
+  stamps.clearActiveRelocate();
   markUnsaved();
   pruneSelectedUnits();
   hud.syncBrushSizeSelection(state.getBrushSize());
@@ -1433,6 +1448,7 @@ function performRedo(): void {
     if (res.reason) refuseHistoryStep(`Can't redo ${res.label}. ${res.reason}`);
     return;
   }
+  stamps.clearActiveRelocate();
   markUnsaved();
   pruneSelectedUnits();
   hud.syncBrushSizeSelection(state.getBrushSize());
@@ -1740,10 +1756,43 @@ function updatePreview(): void {
       straightLock: dragStraightLock,
       allowDiagonal: true,
     });
-    const modLabel = ROAD_MODIFIER_DEFS[activeRoadModifier]?.label ?? activeRoadModifier.replace(/_/g, ' ');
+    const modDef = ROAD_MODIFIER_DEFS[activeRoadModifier];
+    const modLabel = modDef?.label ?? activeRoadModifier.replace(/_/g, ' ');
+    const chosenId = state.chosenCivId;
+    const seen = new Set<number>();
+    let eligibleCount = 0;
+    let ineligibleCount = 0;
+    for (const c of previewTiles) {
+      const k = c.y * MAP_SIZE + c.x;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      const t = state.tiles[c.y]?.[c.x];
+      if (t && (t.ownerCivId === null || t.ownerCivId === chosenId) && isRoadModifierEligible(t, activeRoadModifier)) {
+        eligibleCount++;
+      } else {
+        ineligibleCount++;
+      }
+    }
+    const free = state.infiniteMana;
+    const goldCost = free || !modDef ? 0 : eligibleCount * modDef.goldCost;
+    const woodCost = free || !modDef ? 0 : eligibleCount * modDef.woodCost;
+    const stoneCost = free || !modDef ? 0 : eligibleCount * modDef.stoneCost;
+    const label =
+      eligibleCount > 0
+        ? `${modDef?.icon ? `${modDef.icon} ` : ''}${modLabel} · ${eligibleCount} eligible${ineligibleCount > 0 ? ` (${ineligibleCount} skipped)` : ''}`
+        : `No eligible roads here (${modLabel})`;
     previewCostFaith = 0;
-    previewLabel = `${modLabel} (${previewTiles.length} tile${previewTiles.length === 1 ? '' : 's'} · Esc cancels)`;
-    previewDetails = null;
+    previewLabel = label;
+    previewDetails = {
+      totalFaith: 0,
+      woodCost,
+      stoneCost,
+      goldCost,
+      housingDelta: 0,
+      jobsDelta: 0,
+      validTiles: eligibleCount,
+      label,
+    };
     previewSynergy = null;
     return;
   }
@@ -1818,6 +1867,32 @@ function updatePreview(): void {
     undergroundOnly: getActiveUndergroundClearMask(),
     isDrag: isDragPreview,
   });
+  if (
+    !state.draftPlan.active &&
+    activeTool === 'civ_road' &&
+    activeRoadModifier === null &&
+    parallelRoadMode !== 'off' &&
+    isDragPreview &&
+    previewTiles.length >= 2
+  ) {
+    const secCoords = computeOffsetPath(previewTiles, parallelRoadSpacing, state.parallelRoadSide);
+    if (secCoords.length >= 2) {
+      const secTool: ToolId = parallelRoadMode === 'rail_avenue' ? 'civ_rail' : 'civ_road';
+      const secRes = state.previewToolDetails(secTool, secCoords, { isDrag: true });
+      const modeLbl =
+        parallelRoadMode === 'twin_oneway'
+          ? 'Twin 1-Way'
+          : parallelRoadMode === 'rail_avenue'
+            ? 'Avenue + Rail'
+            : 'Parallel Dual';
+      res.totalFaith += secRes.totalFaith;
+      res.woodCost += secRes.woodCost;
+      res.stoneCost += secRes.stoneCost;
+      res.goldCost += secRes.goldCost;
+      res.validTiles += secRes.validTiles;
+      res.label = `${modeLbl} · ${previewTiles.length}+${secCoords.length} tiles (gap ${parallelRoadSpacing})`;
+    }
+  }
   previewDetails = res;
   previewCostFaith = res.totalFaith;
   previewLabel = res.label;
@@ -1898,6 +1973,13 @@ document.getElementById('build-toolbar')!.addEventListener('click', (e) => {
     sound.playAlert();
     return;
   }
+  if (tid === 'civ_road' && activeRoadModifier !== null) {
+    setActiveRoadModifier(null);
+    if (activeTool !== 'civ_road') selectTool('civ_road');
+    hud.announce('Road modifier brush cleared — back to Smart Road.');
+    sound.playClick();
+    return;
+  }
   selectTool(toolAfterButtonClick(activeTool, tid));
 });
 
@@ -1922,6 +2004,7 @@ document.getElementById('brush-size-toolbar')?.addEventListener('click', (e) => 
 });
 
 document.getElementById('btn-road-ring-mode')?.addEventListener('click', (e) => {
+  if (activeRoadModifier !== null) setActiveRoadModifier(null);
   forceBlockRing = !forceBlockRing;
   if (forceBlockRing) {
     dragCurveMode = false;
@@ -1941,6 +2024,7 @@ function isCurveCapableTool(tool: ToolId): boolean {
 }
 
 function toggleCurveDragMode(fallbackTool: 'civ_road' | 'civ_rail' = 'civ_road'): void {
+  if (activeRoadModifier !== null) setActiveRoadModifier(null);
   dragCurveMode = !dragCurveMode;
   curvePendingStart = null;
   curvePendingControl = null;
@@ -2019,11 +2103,13 @@ document.getElementById('btn-flyout-new-line')?.addEventListener('click', (e) =>
           ? 'hsr'
           : activeTool === 'civ_tram_stop'
           ? 'tram'
-          : activeTool === 'civ_tour_bus_depot' || activeTool === 'civ_tour_bus_stop'
-            ? 'tour_bus'
-            : activeTool === 'civ_bus_stop' || activeTool === 'civ_transit'
-              ? 'bus'
-              : 'metro';
+          : activeTool === 'civ_ferry_terminal' || activeTool === 'civ_ferry_transit_hub'
+            ? 'ferry'
+            : activeTool === 'civ_tour_bus_depot' || activeTool === 'civ_tour_bus_stop'
+              ? 'tour_bus'
+              : activeTool === 'civ_bus_stop' || activeTool === 'civ_transit'
+                ? 'bus'
+                : 'metro';
   openLineBuilder({ mode: preferredMode, editLineId: null });
   (e.currentTarget as HTMLElement | null)?.blur();
 });
@@ -2464,6 +2550,7 @@ document.getElementById('road-style-toolbar')!.addEventListener('click', (e) => 
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-road-style]');
   if (!btn?.dataset.roadStyle) return;
   const style = btn.dataset.roadStyle as RoadStyle;
+  if (activeRoadModifier !== null) setActiveRoadModifier(null);
   state.setRoadStyle(style);
   if (activeTool !== 'civ_road') {
     selectTool('civ_road');
@@ -3679,6 +3766,7 @@ window.addEventListener('keydown', (e) => {
     const idx = ROAD_STYLE_ORDER.indexOf(state.activeRoadStyle);
     const step = e.key === ']' ? 1 : -1;
     const nextStyle = ROAD_STYLE_ORDER[(idx + step + ROAD_STYLE_ORDER.length) % ROAD_STYLE_ORDER.length];
+    if (activeRoadModifier !== null) setActiveRoadModifier(null);
     state.setRoadStyle(nextStyle);
     if (activeTool !== 'civ_road') {
       selectTool('civ_road');
@@ -4401,6 +4489,7 @@ function tick(now: number): void {
           ? currentCorridorPlan
           : null;
       const parallelActive =
+        !state.draftPlan.active &&
         activeTool === 'civ_road' &&
         activeRoadModifier === null &&
         parallelRoadMode !== 'off' &&
@@ -4409,6 +4498,7 @@ function tick(now: number): void {
       const secondaryCoords = parallelActive
         ? computeOffsetPath(previewTiles, parallelRoadSpacing, state.parallelRoadSide)
         : null;
+      const secondaryValid = Boolean(secondaryCoords && secondaryCoords.length >= 2);
       if (activeCurvePlan || secondaryCoords || curvePreview3d) {
         if (!curvePreview3d) curvePreview3d = new CurvePreview3D(r3.scene);
         const curveValid = Boolean(activeCurvePlan && activeCurvePlan.valid && (!previewDetails || previewDetails.validTiles > 0));
@@ -4430,13 +4520,16 @@ function tick(now: number): void {
         );
         const cp = curvePreview3d as CurvePreview3D & {
           setSecondaryCoords?: (
-            coords: Coord[] | null,
+            coords: readonly Coord[] | null,
             tiles?: Tile[][],
-            meshCache?: ReturnType<typeof getTerrainMeshCache>
+            meshCache?: ReturnType<typeof getTerrainMeshCache>,
+            halfWidth?: number,
+            elevationMode?: CurvePreviewElevationMode,
+            valid?: boolean
           ) => void;
         };
         if (secondaryCoords && secondaryCoords.length > 0) {
-          cp.setSecondaryCoords?.(secondaryCoords, state.tiles, getTerrainMeshCache());
+          cp.setSecondaryCoords?.(secondaryCoords, state.tiles, getTerrainMeshCache(), undefined, undefined, secondaryValid);
         } else {
           cp.setSecondaryCoords?.(null);
         }

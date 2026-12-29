@@ -9,6 +9,7 @@ import {
   type ToolId,
 } from '../types.ts';
 import type { ToolApplyOutcome, WorldState } from './engine.ts';
+import { getEffectiveRoadStyle } from './constants.ts';
 import {
   corridorTileCost,
   isBridgeStructure,
@@ -217,6 +218,46 @@ function recordDiagEdge(map: Map<string, number>, ax: number, ay: number, bx: nu
   }
 }
 
+function computeBlockRingOffsetPath(
+  primary: readonly Coord[],
+  offsetTiles: number,
+  side: 1 | -1
+): Coord[] {
+  if (primary.length < 4) return computeOffsetPath(primary, offsetTiles, side);
+  const off = Math.max(0, Math.round(offsetTiles));
+  if (off === 0) return primary.map((p) => ({ x: clampGrid(p.x), y: clampGrid(p.y) }));
+  let minX = primary[0].x;
+  let maxX = primary[0].x;
+  let minY = primary[0].y;
+  let maxY = primary[0].y;
+  for (let i = 1; i < primary.length; i++) {
+    const p = primary[i];
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.y > maxY) maxY = p.y;
+  }
+  const x0 = side === 1 ? minX + off : clampGrid(minX - off);
+  const x1 = side === 1 ? maxX - off : clampGrid(maxX + off);
+  const y0 = side === 1 ? minY + off : clampGrid(minY - off);
+  const y1 = side === 1 ? maxY - off : clampGrid(maxY + off);
+  if (x0 > x1 || y0 > y1) return [];
+  const ring: Coord[] = [];
+  const seen = new Set<string>();
+  const pushRing = (x: number, y: number): void => {
+    const k = coordKey(x, y);
+    if (!seen.has(k)) {
+      seen.add(k);
+      ring.push({ x, y });
+    }
+  };
+  for (let x = x0; x <= x1; x++) pushRing(x, y0);
+  for (let y = y0; y <= y1; y++) pushRing(x1, y);
+  for (let x = x1; x >= x0; x--) pushRing(x, y1);
+  for (let y = y1; y >= y0; y--) pushRing(x0, y);
+  return ring;
+}
+
 function buildPlanFromCoords(
   world: WorldState,
   rawCoords: readonly Coord[],
@@ -232,8 +273,10 @@ function buildPlanFromCoords(
   const diagEdgesByKey = new Map<string, number>();
   const dirByKey = new Map<string, CardinalDir8>();
   const bridgeSpans: CorridorDragPlan['bridgeSpans'] = [];
+  const droppedWater = new Set<string>();
   const tunnelBores: CorridorDragPlan['tunnelBores'] = [];
   const slopeTiles: Coord[] = [];
+  const notices: string[] = [];
 
   for (let i = 0; i < coords.length; i++) {
     const cur = coords[i];
@@ -251,43 +294,87 @@ function buildPlanFromCoords(
     dirByKey.set(coordKey(cur.x, cur.y), dir);
   }
 
-  let curRun: Coord[] = [];
-  let isDeep = false;
-  let hasOpenWater = false;
+  // Analyze bridge spans with shore-landing validation matching planCorridorDrag
   const spanCoordKeys = new Set<string>();
-  const flushSpan = (): void => {
-    if (curRun.length > 0) {
-      bridgeSpans.push({
-        coords: curRun,
-        waterDepth: isDeep || (hasOpenWater && curRun.length >= 5) ? 'deep' : 'shallow',
-        spanLen: curRun.length,
-      });
-      for (const c of curRun) spanCoordKeys.add(coordKey(c.x, c.y));
-      curRun = [];
-      isDeep = false;
-      hasOpenWater = false;
+  if (tool === 'civ_road' || tool === 'civ_rail' || tool === 'civ_highway') {
+    let curRun: Coord[] = [];
+    let runStart = -1;
+    let isDeep = false;
+    let hasOpenWater = false;
+    const hasLandingBeyond = (edge: Coord, inner: Coord | undefined): boolean => {
+      if (!inner) return false;
+      const bt = world.tiles[edge.y + (edge.y - inner.y)]?.[edge.x + (edge.x - inner.x)];
+      return Boolean(bt && ((bt.elevation > 0 && bt.structure !== 'canal') || isBridgeStructure(bt.structure)));
+    };
+    const flushSpan = (endIdx: number): void => {
+      if (curRun.length > 0) {
+        const first = curRun[0];
+        const last = curRun[curRun.length - 1];
+        const openStart = runStart === 0 && !hasLandingBeyond(first, curRun[1] ?? coords[runStart + 1]);
+        const openEnd = endIdx === coords.length && !hasLandingBeyond(last, curRun[curRun.length - 2] ?? coords[endIdx - 2]);
+        if (tool !== 'civ_highway' && (openStart || openEnd)) {
+          for (const c of curRun) droppedWater.add(coordKey(c.x, c.y));
+          notices.push('No bridge built where the drag ends in open water: end the drag on the far shore.');
+        } else {
+          bridgeSpans.push({
+            coords: curRun,
+            waterDepth: isDeep || (hasOpenWater && curRun.length >= 5) ? 'deep' : 'shallow',
+            spanLen: curRun.length,
+          });
+          for (const c of curRun) spanCoordKeys.add(coordKey(c.x, c.y));
+        }
+        curRun = [];
+        isDeep = false;
+        hasOpenWater = false;
+      }
+    };
+    for (let i = 0; i < coords.length; i++) {
+      const c = coords[i];
+      const t = world.tiles[c.y]?.[c.x];
+      const isRailCanal =
+        tool === 'civ_rail' && t && t.structure === 'canal' && t.elevation >= 1 && t.elevation <= 2 && t.terrain !== 'lava';
+      if (t && !isBridgeStructure(t.structure) && (isOpenWaterTile(t) || isRailCanal)) {
+        if (isOpenWaterTile(t)) hasOpenWater = true;
+        if (t.terrain === 'deep_water') isDeep = true;
+        if (curRun.length === 0) runStart = i;
+        curRun.push(c);
+      } else {
+        flushSpan(i);
+      }
     }
-  };
-  for (let i = 0; i < coords.length; i++) {
-    const c = coords[i];
-    const t = world.tiles[c.y]?.[c.x];
-    const isRailCanal =
-      tool === 'civ_rail' && t && t.structure === 'canal' && t.elevation >= 1 && t.elevation <= 2 && t.terrain !== 'lava';
-    if (t && !isBridgeStructure(t.structure) && (isOpenWaterTile(t) || isRailCanal)) {
-      if (isOpenWaterTile(t)) hasOpenWater = true;
-      if (t.terrain === 'deep_water') isDeep = true;
-      curRun.push(c);
-    } else {
-      flushSpan();
+    flushSpan(coords.length);
+  }
+
+  // Analyze portal-to-portal mountain tunnel bores matching planCorridorDrag
+  if ((tool === 'civ_road' || tool === 'civ_rail') && coords.length >= 4) {
+    let startIdx = -1;
+    for (let i = 1; i < coords.length - 1; i++) {
+      const c = coords[i];
+      const t = world.tiles[c.y]?.[c.x];
+      const isMountain = Boolean(t && t.elevation >= 3);
+      if (isMountain && startIdx === -1) {
+        startIdx = i;
+      } else if (!isMountain && startIdx !== -1) {
+        if (i - startIdx >= 2) {
+          const entry = coords[startIdx - 1];
+          const exit = coords[i];
+          const interior = coords.slice(startIdx, i);
+          const axis: 'NS' | 'EW' =
+            Math.abs(exit.y - entry.y) >= Math.abs(exit.x - entry.x) ? 'NS' : 'EW';
+          tunnelBores.push({ entry, exit, interior, axis });
+        }
+        startIdx = -1;
+      }
     }
   }
-  flushSpan();
 
   let wood = 0;
   let stone = 0;
   let gold = 0;
   for (let i = 0; i < coords.length; i++) {
     const c = coords[i];
+    const k = coordKey(c.x, c.y);
+    if (droppedWater.has(k)) continue;
     const t = world.tiles[c.y]?.[c.x];
     if (!t) continue;
     if (tool === 'civ_highway') {
@@ -296,7 +383,7 @@ function buildPlanFromCoords(
       gold += 10;
       continue;
     }
-    const tc = corridorTileCost(t, tool, roadStyle, bridgeKind, spanCoordKeys.has(coordKey(c.x, c.y)));
+    const tc = corridorTileCost(t, tool, roadStyle, bridgeKind, spanCoordKeys.has(k));
     wood += tc.wood;
     stone += tc.stone;
     gold += tc.gold;
@@ -313,7 +400,76 @@ function buildPlanFromCoords(
     cost: { wood, stone, gold, faith: 0 },
     valid: coords.length > 0,
     ...(coords.length === 0 ? { invalidReason: 'No valid offset corridor tiles.' } : {}),
+    ...(notices.length > 0 ? { notice: [...new Set(notices)].join(' ') } : {}),
   };
+}
+
+function estimateCorridorMarginalCost(
+  world: WorldState,
+  plan: CorridorDragPlan,
+  tool: ToolId,
+  roadStyle: RoadStyle,
+  bridgeKind: BridgeKind,
+  seenKeys: Set<string>
+): { wood: number; stone: number; gold: number; faith: number } {
+  if (tool !== 'civ_road' && tool !== 'civ_rail' && tool !== 'civ_highway') {
+    return {
+      wood: plan.cost.wood,
+      stone: plan.cost.stone,
+      gold: plan.cost.gold,
+      faith: plan.cost.faith,
+    };
+  }
+  const spanKeys = new Set<string>();
+  for (const sp of plan.bridgeSpans) {
+    for (const c of sp.coords) spanKeys.add(coordKey(c.x, c.y));
+  }
+  let wood = 0;
+  let stone = 0;
+  let gold = 0;
+  for (let i = 0; i < plan.coords.length; i++) {
+    const c = plan.coords[i];
+    const k = coordKey(c.x, c.y);
+    if (seenKeys.has(k)) continue;
+    seenKeys.add(k);
+    const t = world.tiles[c.y]?.[c.x];
+    if (!t) continue;
+    if (tool === 'civ_highway') {
+      if (t.elevatedDeck?.kind === 'highway' || t.structure === 'highway_interchange') continue;
+      wood += 4;
+      stone += 10;
+      gold += 10;
+      continue;
+    }
+    const isSpan = spanKeys.has(k);
+    if (tool === 'civ_rail') {
+      if (
+        t.structure === 'rail_track' ||
+        t.structure === 'rail_bridge' ||
+        ((t.structure === 'road' || t.structure === 'bridge') && t.hasRailCrossing)
+      ) {
+        continue;
+      }
+      if (t.elevation === 0 && isOpenWaterTile(t) && !isSpan) continue;
+    } else if (tool === 'civ_road') {
+      if (t.elevation > 0 && t.structure === 'road' && getEffectiveRoadStyle(t) === roadStyle) {
+        continue;
+      }
+      if (
+        t.elevation === 0 &&
+        (t.structure === 'drawbridge' ||
+          (t.structure === 'bridge' && getEffectiveRoadStyle(t) === roadStyle))
+      ) {
+        continue;
+      }
+      if (t.elevation === 0 && isOpenWaterTile(t) && !isSpan) continue;
+    }
+    const tc = corridorTileCost(t, tool, roadStyle, bridgeKind, isSpan);
+    wood += tc.wood;
+    stone += tc.stone;
+    gold += tc.gold;
+  }
+  return { wood, stone, gold, faith: 0 };
 }
 
 export interface ParallelCorridorDragOptions {
@@ -327,8 +483,13 @@ export interface ParallelCorridorDragOptions {
   straightLock?: boolean;
   allowDiagonal?: boolean;
   snap?: boolean;
+  blockRing?: boolean;
+  primaryPlan?: CorridorDragPlan;
+  primaryCoords?: Coord[];
   approveTunnel?: boolean;
 }
+
+export type ApplyParallelCorridorOptions = ParallelCorridorDragOptions;
 
 export interface ParallelCorridorPlanResult {
   primaryPlan: CorridorDragPlan;
@@ -339,6 +500,13 @@ export interface ParallelCorridorPlanResult {
   primaryStyle: RoadStyle;
   secondaryTool: ToolId;
   secondaryStyle: RoadStyle;
+}
+
+export interface ParallelCorridorPreviewResult {
+  planned: ParallelCorridorPlanResult;
+  hasBridgeSpan: boolean;
+  hasTunnelBore: boolean;
+  totalCost: { wood: number; stone: number; gold: number; faith: number };
 }
 
 function resolveDefaultOffset(
@@ -353,6 +521,42 @@ function resolveDefaultOffset(
     return 2;
   }
   return 1;
+}
+
+function resolvePrimaryPlan(
+  world: WorldState,
+  start: Coord,
+  end: Coord,
+  primaryTool: ToolId,
+  primaryStyle: RoadStyle,
+  bridgeKind: BridgeKind,
+  opts: ParallelCorridorDragOptions
+): CorridorDragPlan {
+  if (opts.primaryPlan) return opts.primaryPlan;
+  if (opts.primaryCoords && opts.primaryCoords.length > 0) {
+    const inferredMode: CorridorDragPlan['mode'] =
+      primaryTool === 'civ_highway'
+        ? 'highway_2wide'
+        : opts.blockRing
+          ? 'block_ring'
+          : opts.allowDiagonal
+            ? 'diagonal_45'
+            : 'ortho_l';
+    return buildPlanFromCoords(world, opts.primaryCoords, primaryTool, primaryStyle, bridgeKind, inferredMode, false);
+  }
+  return planCorridorDrag(world, {
+    tool: primaryTool,
+    start,
+    end,
+    roadStyle: primaryStyle,
+    bridgeKind,
+    autoApproveTunnels: opts.approveTunnel ?? world.autoApproveTunnels,
+    flipBend: opts.flipBend,
+    straightLock: opts.straightLock,
+    allowDiagonal: opts.allowDiagonal,
+    snap: opts.snap,
+    blockRing: opts.blockRing,
+  });
 }
 
 /**
@@ -372,18 +576,7 @@ export function planParallelCorridorDrag(
   const mode = opts.mode;
 
   if (mode === 'off') {
-    const primaryPlan = planCorridorDrag(world, {
-      tool: opts.tool,
-      start,
-      end,
-      roadStyle: baseStyle,
-      bridgeKind,
-      autoApproveTunnels: world.autoApproveTunnels,
-      flipBend: opts.flipBend,
-      straightLock: opts.straightLock,
-      allowDiagonal: opts.allowDiagonal,
-      snap: opts.snap,
-    });
+    const primaryPlan = resolvePrimaryPlan(world, start, end, opts.tool, baseStyle, bridgeKind, opts);
     return {
       primaryPlan,
       secondaryPlan: null,
@@ -420,28 +613,24 @@ export function planParallelCorridorDrag(
     secondaryStyle = 'street';
   }
 
-  const primaryPlan = planCorridorDrag(world, {
-    tool: primaryTool,
-    start,
-    end,
-    roadStyle: primaryStyle,
-    bridgeKind,
-    autoApproveTunnels: world.autoApproveTunnels,
-    flipBend: opts.flipBend,
-    straightLock: opts.straightLock,
-    allowDiagonal: opts.allowDiagonal,
-    snap: opts.snap,
-  });
+  const primaryPlan = resolvePrimaryPlan(world, start, end, primaryTool, primaryStyle, bridgeKind, opts);
 
   const offsetTiles = resolveDefaultOffset(opts.tool, baseStyle, mode, opts.offsetTiles);
   const side: 1 | -1 = opts.side ?? world.parallelRoadSide ?? 1;
-  const secondaryCoords = computeOffsetPath(primaryPlan.coords, offsetTiles, side);
+  const secondaryCoords =
+    primaryPlan.mode === 'block_ring'
+      ? computeBlockRingOffsetPath(primaryPlan.coords, offsetTiles, side)
+      : computeOffsetPath(primaryPlan.coords, offsetTiles, side);
   const secMode: CorridorDragPlan['mode'] =
     secondaryTool === 'civ_highway'
       ? 'highway_2wide'
-      : primaryPlan.mode === 'diagonal_45'
-        ? 'diagonal_45'
-        : 'ortho_l';
+      : primaryPlan.mode === 'curve'
+        ? 'curve'
+        : primaryPlan.mode === 'block_ring'
+          ? 'block_ring'
+          : primaryPlan.mode === 'diagonal_45'
+            ? 'diagonal_45'
+            : 'ortho_l';
   const secondaryPlan =
     secondaryCoords.length > 0
       ? buildPlanFromCoords(world, secondaryCoords, secondaryTool, secondaryStyle, bridgeKind, secMode, reverseSecondaryDir)
@@ -456,6 +645,55 @@ export function planParallelCorridorDrag(
     primaryStyle,
     secondaryTool,
     secondaryStyle,
+  };
+}
+
+/**
+ * Lightweight preview helper reporting combined bridge-span / tunnel-bore presence and marginal cost
+ * (skipping already-built matching road/bridge/rail tiles).
+ */
+export function previewParallelCorridorPlans(
+  world: WorldState,
+  start: Coord,
+  end: Coord,
+  opts: ParallelCorridorDragOptions
+): ParallelCorridorPreviewResult {
+  const bridgeKind = opts.bridgeKind ?? world.activeBridgeKind;
+  const planned = planParallelCorridorDrag(world, start, end, opts);
+  const seenKeys = new Set<string>();
+  const c1 = estimateCorridorMarginalCost(
+    world,
+    planned.primaryPlan,
+    planned.primaryTool,
+    planned.primaryStyle,
+    bridgeKind,
+    seenKeys
+  );
+  const c2 =
+    planned.secondaryPlan && planned.secondaryPlan.valid
+      ? estimateCorridorMarginalCost(
+          world,
+          planned.secondaryPlan,
+          planned.secondaryTool,
+          planned.secondaryStyle,
+          bridgeKind,
+          seenKeys
+        )
+      : { wood: 0, stone: 0, gold: 0, faith: 0 };
+  return {
+    planned,
+    hasBridgeSpan:
+      planned.primaryPlan.bridgeSpans.length > 0 ||
+      Boolean(planned.secondaryPlan && planned.secondaryPlan.bridgeSpans.length > 0),
+    hasTunnelBore:
+      planned.primaryPlan.tunnelBores.length > 0 ||
+      Boolean(planned.secondaryPlan && planned.secondaryPlan.tunnelBores.length > 0),
+    totalCost: {
+      wood: c1.wood + c2.wood,
+      stone: c1.stone + c2.stone,
+      gold: c1.gold + c2.gold,
+      faith: c1.faith + c2.faith,
+    },
   };
 }
 
@@ -491,9 +729,26 @@ export function applyParallelCorridorDrag(
 
   const chosen = world.getChosenCiv();
   if (!world.infiniteMana) {
-    const needWood = planned.primaryPlan.cost.wood + planned.secondaryPlan.cost.wood;
-    const needStone = planned.primaryPlan.cost.stone + planned.secondaryPlan.cost.stone;
-    const needGold = planned.primaryPlan.cost.gold + planned.secondaryPlan.cost.gold;
+    const seenKeys = new Set<string>();
+    const c1 = estimateCorridorMarginalCost(
+      world,
+      planned.primaryPlan,
+      planned.primaryTool,
+      planned.primaryStyle,
+      bridgeKind,
+      seenKeys
+    );
+    const c2 = estimateCorridorMarginalCost(
+      world,
+      planned.secondaryPlan,
+      planned.secondaryTool,
+      planned.secondaryStyle,
+      bridgeKind,
+      seenKeys
+    );
+    const needWood = c1.wood + c2.wood;
+    const needStone = c1.stone + c2.stone;
+    const needGold = c1.gold + c2.gold;
     if (chosen.wood < needWood || chosen.stone < needStone || chosen.gold < needGold) {
       return {
         appliedCount: 0,

@@ -13,7 +13,8 @@ import { isHighwayOverpass } from '../highwayBuild.ts';
 import {
   isViaductOverhead,
 } from '../elRailPlacement.ts';
-import { Coord, MAP_SIZE, Tile, UndergroundClearMask } from '../../types.ts';
+import { routeTransitPathDetailedInWorld } from './transitLines.ts';
+import { Coord, MAP_SIZE, Tile, TransitLine, UndergroundClearMask } from '../../types.ts';
 
 export function makeSmiteClearPredicate(
   world: WorldState,
@@ -84,16 +85,79 @@ export function removePartnerLane(
     // "Already counted" for a lane the Demolish preview left out (its ground belongs to another realm)
     deckTaken.set(partner, !isClearable(partner));
     partner.elevatedDeck = undefined;
+    partner.hasSoundBarriers = undefined;
     world.markTileDirty(px, py);
     if (partner.structure === 'none') stampPlayerCleared(world, px, py);
   }
+
+function coordInBox(c: Coord, x0: number, y0: number, x1: number, y1: number): boolean {
+  return c.x >= x0 && c.x <= x1 && c.y >= y0 && c.y <= y1;
+}
+
+function pruneTransitLinesAtFootprint(
+  world: WorldState,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number
+): void {
+  if (world.transitLines.length === 0) return;
+  let changed = false;
+  const nextLines: TransitLine[] = [];
+  const removedIds = new Set<string>();
+  for (const line of world.transitLines) {
+    const anchors: Coord[] = [line.from, ...(line.stops ?? []), line.to];
+    if (!anchors.some((p) => coordInBox(p, x0, y0, x1, y1))) {
+      nextLines.push(line);
+      continue;
+    }
+    changed = true;
+    const kept: Coord[] = [];
+    for (const p of anchors) {
+      if (coordInBox(p, x0, y0, x1, y1)) continue;
+      const prev = kept[kept.length - 1];
+      if (prev && prev.x === p.x && prev.y === p.y) continue;
+      kept.push({ x: p.x, y: p.y });
+    }
+    if (kept.length < 2) {
+      removedIds.add(line.id);
+      continue;
+    }
+    const nextLoop = Boolean(line.loop) && kept.length >= 3 ? true : undefined;
+    const rerouted = routeTransitPathDetailedInWorld(world, line.mode, kept, Boolean(nextLoop));
+    if (rerouted.failedLeg >= 0 || rerouted.path.length < 2) {
+      removedIds.add(line.id);
+      continue;
+    }
+    nextLines.push({
+      ...line,
+      from: kept[0],
+      to: kept[kept.length - 1],
+      stops: kept.slice(1, -1),
+      loop: nextLoop,
+      path: rerouted.path,
+    });
+  }
+  if (!changed) return;
+  world.transitLines = nextLines;
+  world.transitLinesVersion++;
+  if (removedIds.size > 0) {
+    for (const u of world.units) {
+      if (u.lineId && removedIds.has(u.lineId)) {
+        u.lineId = undefined;
+        u.routeWaypointIdx = undefined;
+      }
+    }
+  }
+}
 
 export function destroyStructureAtInWorld(
   world: WorldState,
     x: number,
     y: number,
     leaveRuins = false,
-    preserveCanalOpt: boolean | { preserveCanal?: boolean; skipHydroDrain?: boolean; refundSkybridges?: boolean } = false
+    preserveCanalOpt: boolean | { preserveCanal?: boolean; skipHydroDrain?: boolean; refundSkybridges?: boolean } = false,
+    skipTransitPrune = false
   ): void {
     if (!inBounds(x, y)) return;
     const t = world.tiles[y][x];
@@ -119,16 +183,26 @@ export function destroyStructureAtInWorld(
           if (cell) {
             cell.multiTileOrigin = null;
             cell.multiTileSize = null;
-            destroyStructureAtInWorld(world, ox + dx, oy + dy, leaveRuins, {
-              preserveCanal,
-              skipHydroDrain: wasHydroDam || skipHydroDrain,
-              refundSkybridges,
-            });
+            destroyStructureAtInWorld(
+              world,
+              ox + dx,
+              oy + dy,
+              leaveRuins,
+              {
+                preserveCanal,
+                skipHydroDrain: wasHydroDam || skipHydroDrain,
+                refundSkybridges,
+              },
+              true
+            );
           }
         }
       }
       if (wasHydroDam && !skipHydroDrain) {
         drainHydroReservoir(world, ox, oy);
+      }
+      if (!skipTransitPrune) {
+        pruneTransitLinesAtFootprint(world, ox, oy, ox + mw - 1, oy + mh - 1);
       }
       return;
     }
@@ -308,6 +382,9 @@ export function destroyStructureAtInWorld(
     }
     if (wasSingleHydroDam) {
       drainHydroReservoir(world, x, y);
+    }
+    if (!skipTransitPrune) {
+      pruneTransitLinesAtFootprint(world, x, y, x, y);
     }
     world.markTileDirty(x, y);
   }

@@ -84,6 +84,10 @@ export function makeCurvePreviewHeightSampler(
   };
 }
 
+function srgbToLin(c: number): number {
+  return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+}
+
 function clampCoord(v: number, tx: number): number {
   if (!Number.isFinite(v)) return tx + 0.5;
   return v;
@@ -214,29 +218,29 @@ export function buildCurvePreviewGeometry(
     const k = `${c.x},${c.y}`;
     const cg: CurveTileGeom | undefined = plan.curveGeomByKey?.get(k);
 
-    let r = 0.13;
-    let g = 0.83;
-    let b = 0.93;
+    let r = srgbToLin(0.13);
+    let g = srgbToLin(0.83);
+    let b = srgbToLin(0.93);
     if (!valid) {
-      r = 0.97;
-      g = 0.44;
-      b = 0.44;
+      r = srgbToLin(0.97);
+      g = srgbToLin(0.44);
+      b = srgbToLin(0.44);
     } else if (elevationMode === 'subway') {
-      r = 0.06;
-      g = 0.78;
-      b = 0.95;
+      r = srgbToLin(0.06);
+      g = srgbToLin(0.78);
+      b = srgbToLin(0.95);
     } else if (elevationMode === 'viaduct') {
-      r = 0.24;
-      g = 0.78;
-      b = 0.98;
+      r = srgbToLin(0.24);
+      g = srgbToLin(0.78);
+      b = srgbToLin(0.98);
     } else if (bridgeKeys.has(k)) {
-      r = 0.38;
-      g = 0.65;
-      b = 0.98;
+      r = srgbToLin(0.38);
+      g = srgbToLin(0.65);
+      b = srgbToLin(0.98);
     } else if (tunnelKeys.has(k)) {
-      r = 0.98;
-      g = 0.75;
-      b = 0.14;
+      r = srgbToLin(0.98);
+      g = srgbToLin(0.75);
+      b = srgbToLin(0.14);
     }
 
     if (cg) {
@@ -288,17 +292,17 @@ export function buildCurvePreviewGeometry(
       const dashPts = spine.map((p) => ({
         ...p,
         y: p.y + 0.003,
-        r: valid ? 0.42 : 1.0,
-        g: valid ? 0.96 : 0.56,
-        b: valid ? 1.0 : 0.56,
+        r: srgbToLin(valid ? 0.42 : 1.0),
+        g: srgbToLin(valid ? 0.96 : 0.56),
+        b: srgbToLin(valid ? 1.0 : 0.56),
       }));
       pushDashedRibbon(positions, colors, indices, dashPts, halfW * 0.56, 0.38);
       const railPts = spine.map((p) => ({
         ...p,
         y: p.y + 0.005,
-        r: valid ? 0.22 : 1.0,
-        g: valid ? 0.93 : 0.62,
-        b: valid ? 0.99 : 0.62,
+        r: srgbToLin(valid ? 0.22 : 1.0),
+        g: srgbToLin(valid ? 0.93 : 0.62),
+        b: srgbToLin(valid ? 0.99 : 0.62),
       }));
       pushRibbon(positions, colors, indices, railPts, 0.03, halfW);
       pushRibbon(positions, colors, indices, railPts, 0.03, -halfW);
@@ -308,9 +312,9 @@ export function buildCurvePreviewGeometry(
       const railPts = spine.map((p) => ({
         ...p,
         y: p.y + 0.005,
-        r: valid ? 0.62 : 1.0,
-        g: valid ? 0.95 : 0.62,
-        b: valid ? 1.0 : 0.62,
+        r: srgbToLin(valid ? 0.62 : 1.0),
+        g: srgbToLin(valid ? 0.95 : 0.62),
+        b: srgbToLin(valid ? 1.0 : 0.62),
       }));
       pushRibbon(positions, colors, indices, railPts, 0.032, halfW);
       pushRibbon(positions, colors, indices, railPts, 0.032, -halfW);
@@ -326,16 +330,16 @@ export function buildCurvePreviewGeometry(
       const railPts = spine.map((p) => ({
         ...p,
         y: p.y + 0.005,
-        r: valid ? 0.45 : 1.0,
-        g: valid ? 0.96 : 0.62,
-        b: valid ? 0.72 : 0.62,
+        r: srgbToLin(valid ? 0.45 : 1.0),
+        g: srgbToLin(valid ? 0.96 : 0.62),
+        b: srgbToLin(valid ? 0.72 : 0.62),
       }));
       pushRibbon(positions, colors, indices, railPts, 0.032, halfW);
       pushRibbon(positions, colors, indices, railPts, 0.032, -halfW);
     }
   } else if (plan.coords.length === 1) {
     const c = plan.coords[0];
-    pushHandleDiamond(positions, colors, indices, c.x + 0.5, c.y + 0.5, c.x, c.y, 0.42, 0.29, 0.87, 0.5, h);
+    pushHandleDiamond(positions, colors, indices, c.x + 0.5, c.y + 0.5, c.x, c.y, 0.42, srgbToLin(0.29), srgbToLin(0.87), srgbToLin(0.5), h);
   }
 
   // Control polygon legs + Start / Control / End handle diamonds
@@ -360,15 +364,15 @@ export function buildCurvePreviewGeometry(
         const wz = az + dz * u;
         const tx = Math.max(0, Math.floor(wx));
         const ty = Math.max(0, Math.floor(wz));
-        legPts.push({ x: wx, y: h(wx, wz, tx, ty) + 0.01, z: wz, nx, nz, r: 0.98, g: 0.8, b: 0.08 });
+        legPts.push({ x: wx, y: h(wx, wz, tx, ty) + 0.01, z: wz, nx, nz, r: srgbToLin(0.98), g: srgbToLin(0.8), b: srgbToLin(0.08) });
       }
       pushRibbon(positions, colors, indices, legPts, 0.028);
     };
     addLeg(start, control);
     addLeg(control, end);
-    pushHandleDiamond(positions, colors, indices, start.x + 0.5, start.y + 0.5, start.x, start.y, 0.24, 0.29, 0.87, 0.5, h);
-    pushHandleDiamond(positions, colors, indices, control.x + 0.5, control.y + 0.5, control.x, control.y, 0.26, 0.98, 0.8, 0.08, h);
-    pushHandleDiamond(positions, colors, indices, end.x + 0.5, end.y + 0.5, end.x, end.y, 0.24, 0.22, 0.82, 0.95, h);
+    pushHandleDiamond(positions, colors, indices, start.x + 0.5, start.y + 0.5, start.x, start.y, 0.24, srgbToLin(0.29), srgbToLin(0.87), srgbToLin(0.5), h);
+    pushHandleDiamond(positions, colors, indices, control.x + 0.5, control.y + 0.5, control.x, control.y, 0.26, srgbToLin(0.98), srgbToLin(0.8), srgbToLin(0.08), h);
+    pushHandleDiamond(positions, colors, indices, end.x + 0.5, end.y + 0.5, end.x, end.y, 0.24, srgbToLin(0.22), srgbToLin(0.82), srgbToLin(0.95), h);
   }
 
   return { positions, colors, indices, vertexCount: positions.length / 3 };
@@ -396,7 +400,6 @@ export function buildSecondaryPreviewGeometry(
   const halfW = opts?.halfWidth ?? 0.30;
   const lift = 0.006;
 
-  const srgbToLin = (c: number): number => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
   if (coords.length === 1) {
     const c = coords[0];
     pushHandleDiamond(
@@ -429,7 +432,14 @@ export function buildSecondaryPreviewGeometry(
     const dx = next.x - prev.x;
     const dz = next.y - prev.y;
     const dl = Math.hypot(dx, dz) || 1;
-    const wy = h(wx, wz, c.x, c.y) + lift;
+    const wy =
+      Math.max(
+        h(wx, wz, c.x, c.y),
+        h(c.x, c.y, c.x, c.y),
+        h(c.x + 1, c.y, c.x, c.y),
+        h(c.x + 1, c.y + 1, c.x, c.y),
+        h(c.x, c.y + 1, c.x, c.y)
+      ) + lift;
     spine.push({ x: wx, y: wy, z: wz, nx: -dz / dl, nz: dx / dl, r: br, g: bg, b: bb });
   }
 
@@ -471,6 +481,7 @@ export class CurvePreview3D {
   private lastMeshCache: TerrainMeshCache | null = null;
   private lastSecondaryCoords: readonly Coord[] | null = null;
   private lastSecondarySig = '';
+  private lastSecondaryValid: boolean | undefined = undefined;
   private hasGeo = false;
   private hasSecondaryGeo = false;
 
@@ -586,7 +597,7 @@ export class CurvePreview3D {
     this.xrayMesh.geometry = buf;
     this.xrayMesh.visible = this.hasGeo && mode === 'subway';
     if (this.lastSecondaryCoords && this.lastSecondaryCoords.length > 0) {
-      this.rebuildSecondary(this.lastSecondaryCoords, tiles, meshCache, Math.min(halfWidth, 0.32), mode, valid);
+      this.rebuildSecondary(this.lastSecondaryCoords, tiles, meshCache, Math.min(halfWidth, 0.32), mode, this.lastSecondaryValid ?? valid);
     }
     this.group.visible = this.hasGeo || this.hasSecondaryGeo;
   }
@@ -601,10 +612,12 @@ export class CurvePreview3D {
     tiles?: Tile[][],
     meshCache?: TerrainMeshCache,
     halfWidth?: number,
-    elevationMode?: CurvePreviewElevationMode
+    elevationMode?: CurvePreviewElevationMode,
+    valid?: boolean
   ): void {
     const useCoords = coords && coords.length > 0 ? coords : null;
     this.lastSecondaryCoords = useCoords;
+    this.lastSecondaryValid = useCoords ? valid : undefined;
     if (!useCoords) {
       if (this.hasSecondaryGeo || this.lastSecondarySig !== '') {
         this.secondaryMesh.geometry.dispose();
@@ -621,13 +634,14 @@ export class CurvePreview3D {
     if (!tGrid || !mCache) return;
     const hw = halfWidth ?? Math.min(this.lastHalfW, 0.32);
     const mode = elevationMode ?? this.lastMode;
+    const isValid = valid ?? this.lastValid;
     const first = useCoords[0];
     const last = useCoords[useCoords.length - 1];
     const mid = useCoords[useCoords.length >> 1];
-    const sig = `${useCoords.length}:${first.x},${first.y}:${mid.x},${mid.y}:${last.x},${last.y}:${hw.toFixed(3)}:${mode}:${this.lastValid ? 1 : 0}`;
+    const sig = `${useCoords.length}:${first.x},${first.y}:${mid.x},${mid.y}:${last.x},${last.y}:${hw.toFixed(3)}:${mode}:${isValid ? 1 : 0}`;
     if (sig === this.lastSecondarySig) return;
     this.lastSecondarySig = sig;
-    this.rebuildSecondary(useCoords, tGrid, mCache, hw, mode, this.lastValid);
+    this.rebuildSecondary(useCoords, tGrid, mCache, hw, mode, isValid);
     this.group.visible = this.hasGeo || this.hasSecondaryGeo;
   }
 

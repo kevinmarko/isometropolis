@@ -238,6 +238,9 @@ export const COMMERCIAL_SOUGHT_COMMODITIES: Partial<Record<StructureType, readon
   office_tower: ['semiconductors', 'tech_goods', 'processed_food', 'manufactured_goods'],
   gallery_loft: ['furniture_goods', 'apparel_goods', 'tech_goods'],
   craft_market: ['grain_food', 'processed_food', 'furniture_goods', 'apparel_goods', 'brewed_goods'],
+  shophouse: ['grain_food', 'processed_food', 'fresh_seafood_game', 'brewed_goods'],
+  mixed_block: ['grain_food', 'processed_food', 'fresh_seafood_game', 'apparel_goods', 'furniture_goods', 'manufactured_goods'],
+  mixed_tower: ['automobiles', 'semiconductors', 'apparel_goods', 'furniture_goods', 'processed_food', 'tech_goods', 'manufactured_goods'],
 };
 
 const HOSPITALITY_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
@@ -255,6 +258,9 @@ const RETAIL_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
   'department_store',
   'emporium',
   'craft_market',
+  'shophouse',
+  'mixed_block',
+  'mixed_tower',
 ]);
 
 const FINANCE_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([

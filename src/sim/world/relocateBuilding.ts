@@ -20,6 +20,7 @@ import { captureForEdit, type EditCapture } from '../editHistory.ts';
 import { EL_RAIL_INLINE_STOPS, isElevatedDeckOverhead, viaductBlocks } from '../elRailPlacement.ts';
 import { canPlaceHydroDamAt, drainHydroReservoir, recomputeAllHydroReservoirs } from '../hydro.ts';
 import { isBuildingOnFire } from '../incidents.ts';
+import { isValidOreExtractorSite } from '../industryChains.ts';
 import { isNavigableWater } from '../maritime.ts';
 import {
   COAL_MINE_NEEDS_SEAM_MESSAGE,
@@ -306,6 +307,20 @@ export function canRelocateSourceInWorld(world: WorldState, x: number, y: number
   };
 }
 
+function hasAdjacentNavigableWater(tiles: Tile[][], ox: number, oy: number, w: number, h: number): boolean {
+  for (let dy = 0; dy < h; dy++) {
+    for (let dx = 0; dx < w; dx++) {
+      for (const [odx, ody] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const nx = ox + dx + odx;
+        const ny = oy + dy + ody;
+        if (inBox(nx, ny, ox, oy, w, h)) continue;
+        if (inBounds(nx, ny) && isNavigableWater(tiles[ny][nx])) return true;
+      }
+    }
+  }
+  return false;
+}
+
 function diagnosePlacementFailure(
   world: WorldState,
   src: RelocateSourceInfo,
@@ -325,6 +340,9 @@ function diagnosePlacementFailure(
   if (st === 'mine' && !hasStoneDeposit(base)) return MINE_NEEDS_DEPOSIT_MESSAGE;
   if (st === 'coal_mine' && !isCoalSeam(base)) return COAL_MINE_NEEDS_SEAM_MESSAGE;
   if (st === 'oil_derrick' && !isOilField(base)) return OIL_DERRICK_NEEDS_FIELD_MESSAGE;
+  if (st === 'ore_extractor' && !isValidOreExtractorSite(maskedTiles, dstX, dstY, w, h)) {
+    return 'Heavy Ore Extractor requires a stone or gold ore deposit, or hillside elevation ≥ 2.';
+  }
 
   if (w > 1 || h > 1) {
     const cleanTechCheck = canPlaceCleanTech(
@@ -410,12 +428,12 @@ function diagnosePlacementFailure(
       }
     }
 
-    if (st === 'ferry_terminal' || st === 'lighthouse' || st === 'quay') {
+    if (st === 'ferry_terminal' || st === 'lighthouse' || st === 'quay' || st === 'dock') {
       const hasWater = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => {
         const nt = inBounds(dstX + dx, dstY + dy) ? world.tiles[dstY + dy][dstX + dx] : undefined;
         return nt && (st === 'quay' ? nt.elevation === 0 : isNavigableWater(nt));
       });
-      if (!hasWater || (st !== 'lighthouse' && base.elevation !== 1)) {
+      if (!hasWater || (st !== 'lighthouse' && st !== 'dock' && base.elevation !== 1)) {
         return `${src.label} must sit on the shoreline beside open water.`;
       }
     }
@@ -460,6 +478,7 @@ function evaluatePreviewCells(
     (st === 'botanical_dome' || st === 'observation_tower') &&
     reserveRelaxesTerrain(st, dstX, dstY, maskedTiles, reefClimateOf(world.climate, world.mapPreset));
   const base = inBounds(dstX, dstY) ? world.tiles[dstY][dstX] : undefined;
+  const oreSiteOk = st !== 'ore_extractor' || isValidOreExtractorSite(maskedTiles, dstX, dstY, w, h);
   const cells: Array<{ x: number; y: number; ok: boolean }> = [];
 
   for (let dy = 0; dy < h; dy++) {
@@ -478,6 +497,7 @@ function evaluatePreviewCells(
       if (ok && st === 'mine' && !hasStoneDeposit(cell)) ok = false;
       if (ok && st === 'coal_mine' && !isCoalSeam(cell)) ok = false;
       if (ok && st === 'oil_derrick' && !isOilField(cell)) ok = false;
+      if (ok && !oreSiteOk) ok = false;
 
       if (ok && !selfCell) {
         if (
@@ -597,6 +617,8 @@ export function canRelocateToInWorld(
     if (w > 1 || h > 1) {
       placementOk = canPlaceMultiTileAtInWorld(host, dstX, dstY, w, h, src.structure, effRot, ignore);
     } else if (src.structure === 'mine' && !hasStoneDeposit(dstTile)) {
+      placementOk = false;
+    } else if (src.structure === 'dock' && !hasAdjacentNavigableWater(world.tiles, dstX, dstY, w, h)) {
       placementOk = false;
     } else {
       placementOk = canPlaceDecreeAtInWorld(host, dstTile, src.structure, ignore);
@@ -770,6 +792,7 @@ export function relocateBuildingInWorld(
     blockaded: originTile.blockaded,
     hasSubwayStation: originTile.hasSubwayStation,
     subwayStationRot: originTile.subwayStationRot,
+    parkingFee: originTile.parkingFee,
     zone: originTile.zone,
     zoneDensity: originTile.zoneDensity,
   };
@@ -840,6 +863,7 @@ export function relocateBuildingInWorld(
       cell.hasTourBusStop = false;
       cell.transferHub = false;
       cell.manualStopKind = undefined;
+      cell.parkingFee = undefined;
       cell.reservoirDepth = undefined;
       cell.reservoirWaterY = undefined;
       cell.reservoirDamKey = undefined;
@@ -888,6 +912,7 @@ export function relocateBuildingInWorld(
       cell.blockaded = snapshot.blockaded;
       cell.zone = snapshot.zone;
       cell.zoneDensity = snapshot.zoneDensity;
+      cell.parkingFee = snapshot.parkingFee;
       cell.buildingRot = effRot;
       cell.multiTileOrigin = isMulti ? { x: dstX, y: dstY } : null;
       cell.multiTileSize = isMulti ? { w: dw, h: dh } : null;
@@ -904,7 +929,13 @@ export function relocateBuildingInWorld(
         cell.subwayTunnel = true;
         if (dx === 0 && dy === 0) {
           cell.hasSubwayStation = true;
-          cell.subwayStationRot = snapshot.subwayStationRot;
+          const rotDelta = (effRot - src.rot + 4) & 3;
+          cell.subwayStationRot =
+            snapshot.subwayStationRot !== undefined
+              ? (((snapshot.subwayStationRot + rotDelta) & 3) as 0 | 1 | 2 | 3)
+              : rotDelta !== 0
+                ? effRot
+                : undefined;
         }
       }
     }

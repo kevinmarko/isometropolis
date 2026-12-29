@@ -17,7 +17,7 @@ import { RAIL_DECK, RAIL_GROUND, type RailLevel, canRailStep, hasRailLevel, rail
 
 export const LAYER_COUNT = 5; // 0 = Surface Road/Street, 1 = Freight Rail, 2 = Canal/Maritime, 3 = Elevated Highway Deck, 4 = Freight Rail on a viaduct
 export const JAMMED_STEP_COST = 1200;
-export const TRUCK_BAN_COST = 800;
+export const TRUCK_BAN_COST = 45;
 
 let stampCounter = 1;
 /** Long-lived stamp buffers, cleared together in the (practically unreachable) case that the counter wraps round. */
@@ -423,16 +423,16 @@ export class FreightNetwork {
     for (let i = 0; i < list.length; i++) {
       const b = list[i];
       const { w: mw, h: mh } = getMultiTileSize(b);
-      for (let dy = -1; dy <= mh; dy++) {
+      for (let dy = -2; dy <= mh + 1; dy++) {
         const ny = b.y + dy;
         if (ny < 0 || ny >= h) continue;
-        for (let dx = -1; dx <= mw; dx++) {
+        for (let dx = -2; dx <= mw + 1; dx++) {
           const nx = b.x + dx;
           if (nx < 0 || nx >= w) continue;
-          // Footprint interior or Manhattan distance 1 from footprint
+          // Footprint interior or Manhattan distance <= 2 from footprint
           const distX = dx < 0 ? -dx : dx >= mw ? dx - mw + 1 : 0;
           const distY = dy < 0 ? -dy : dy >= mh ? dy - mh + 1 : 0;
-          if (distX + distY <= 1) {
+          if (distX + distY <= 2) {
             lastMileStamp[ny * w + nx] = lastMileMark;
           }
         }

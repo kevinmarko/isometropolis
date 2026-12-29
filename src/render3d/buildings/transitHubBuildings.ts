@@ -550,8 +550,8 @@ function buildFerryTransitHubRaw(lot: Lot): void {
       // Timber finger pier projecting past hv into the bay
       f.rbox(s, gu - 0.24, hv + 0.02, gu + 0.24, hv + 0.42, jetBot, jetTop - jetBot, pierDeck, { top: pierDeck });
       f.rbox(s, gu - 0.24, hv + 0.39, gu + 0.24, hv + 0.42, jetTop, 0.016, pierCurb);
-      // Sloped access ramp connecting upper quay brow to lower water-level jetty
-      f.quad(m, [gu - 0.14, pierTop, hv - 0.06], [gu + 0.14, pierTop, hv - 0.06], [gu + 0.14, jetTop, hv + 0.04], [gu - 0.14, jetTop, hv + 0.04], steelCap);
+      // Sloped access ramp connecting upper quay brow to lower water-level jetty (+Y upward normal)
+      f.quad(m, [gu - 0.14, jetTop, hv + 0.04], [gu + 0.14, jetTop, hv + 0.04], [gu + 0.14, pierTop, hv - 0.06], [gu - 0.14, pierTop, hv - 0.06], steelCap);
       // Freestanding seabed pilings framing the projecting jetty (clear of concrete quay skirt!)
       for (const pu of [gu - 0.22, gu + 0.22]) {
         timberPiling(f, pu, hv + 0.38, jetTop + 0.08, -ELEV_UNIT - 0.16, 0.026, pilingCol);

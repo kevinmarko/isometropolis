@@ -564,21 +564,21 @@ function scanCivTiles(state: WorldState, civId: number): CivTileScan {
 
       if (t.missingUtility === 'power' || (t.powered === false && needsRoadAccess(st))) {
         scan.unpoweredSpots.push({ x, y });
-        if (zCat === 'residential') scan.unpoweredHomes.push({ x, y });
+        if (zCat === 'residential' || zCat === 'mixed') scan.unpoweredHomes.push({ x, y });
       }
       if (t.missingUtility === 'water' || (t.watered === false && needsRoadAccess(st))) {
         scan.unwateredSpots.push({ x, y });
-        if (zCat === 'residential') scan.unwateredHomes.push({ x, y });
+        if (zCat === 'residential' || zCat === 'mixed') scan.unwateredHomes.push({ x, y });
       }
       if (t.missingUtility === 'road') {
         scan.unroadedSpots.push({ x, y });
-        if (zCat === 'residential') scan.unroadedHomes.push({ x, y });
+        if (zCat === 'residential' || zCat === 'mixed') scan.unroadedHomes.push({ x, y });
       }
       if (t.missingUtility === 'job') scan.joblessSpots.push({ x, y });
       if ((t.crimeRisk ?? 0) >= 55 && !isRoad) scan.crimeSpots.push({ x, y });
       if ((t.pollution ?? 0) >= 45 && !isRoad) {
         scan.pollutedSpots.push({ x, y });
-        if (zCat === 'residential') scan.pollutedHomes.push(t);
+        if (zCat === 'residential' || zCat === 'mixed') scan.pollutedHomes.push(t);
       }
       if (isVacant(t)) scan.vacantBuildings.push(t);
       if (t.stockout) scan.stockoutBuildings.push(t);

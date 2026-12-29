@@ -22,7 +22,7 @@ import {
 import type { WorldState } from '../sim/engine.ts';
 import type { TerrainMeshCache } from '../render/terrainMesh.ts';
 import { sampleAerialCatenary } from '../sim/aerialTransit.ts';
-import { groundHeightAt } from './coords3d.ts';
+import { WATER_Y, groundHeightAt } from './coords3d.ts';
 import { terrainSurfaceHeightAt } from './terrainField.ts';
 import { sampleWorldHeight } from './dynamic/paths.ts';
 import { isRailMode, planLineRoute, railUnderDeckTiles, transitLineColor } from './dynamic/transitService.ts';
@@ -325,7 +325,9 @@ export function buildTransitOverlayGeometry(
       const x = stCg ? st.x + 0.25 * stCg.inPt[0] + 0.5 * stCg.ctrlPt[0] + 0.25 * stCg.outPt[0] : st.x + 0.5;
       const z = stCg ? st.y + 0.25 * stCg.inPt[1] + 0.5 * stCg.ctrlPt[1] + 0.25 * stCg.outPt[1] : st.y + 0.5;
       let baseStopY = heightAt(x, z, layerAt(x, z));
-      if (layer === 'ground') {
+      if (line.mode === 'ferry') {
+        baseStopY = Math.max(baseStopY, WATER_Y, terrainSurfaceHeightAt(mesh, tiles, x, z));
+      } else if (layer === 'ground') {
         baseStopY = Math.max(
           baseStopY,
           heightAt(x + 0.17, z, layer),
@@ -667,23 +669,52 @@ export function buildLineBuilderPreviewGeometry(
   const crimson: [number, number, number] = hexToRgb('#ef4444');
   const crimsonDark: [number, number, number] = hexToRgb('#1a0404');
 
-  const stationWorldXZ = (c: Coord): [number, number] => {
+  const isFerryMode = overlay.mode === 'ferry' || (overlay.mode as string) === 'water_taxi';
+  const stationFootprint = (c: Coord): { cx: number; cz: number; ox: number; oy: number; maxSpan: number; frameR: number } => {
+    const t = tiles[c.y]?.[c.x];
+    const ox = t?.multiTileOrigin ? t.multiTileOrigin.x : c.x;
+    const oy = t?.multiTileOrigin ? t.multiTileOrigin.y : c.y;
+    const originTile = tiles[oy]?.[ox];
+    const sz = originTile?.multiTileSize ?? t?.multiTileSize;
+    if (sz && (sz.w > 1 || sz.h > 1)) {
+      const maxSpan = Math.max(sz.w, sz.h);
+      const frameR = Math.hypot(sz.w, sz.h) * 0.5 + 0.04;
+      return { cx: ox + sz.w * 0.5, cz: oy + sz.h * 0.5, ox, oy, maxSpan, frameR };
+    }
     const cg = resolveTransitTileCurveGeom(overlay.mode, tiles, c.x, c.y);
-    if (!cg) return [c.x + 0.5, c.y + 0.5];
-    return [
-      c.x + 0.25 * cg.inPt[0] + 0.5 * cg.ctrlPt[0] + 0.25 * cg.outPt[0],
-      c.y + 0.25 * cg.inPt[1] + 0.5 * cg.ctrlPt[1] + 0.25 * cg.outPt[1],
-    ];
+    if (!cg) return { cx: c.x + 0.5, cz: c.y + 0.5, ox: c.x, oy: c.y, maxSpan: 1, frameR: 0.30 };
+    return {
+      cx: c.x + 0.25 * cg.inPt[0] + 0.5 * cg.ctrlPt[0] + 0.25 * cg.outPt[0],
+      cz: c.y + 0.25 * cg.inPt[1] + 0.5 * cg.ctrlPt[1] + 0.25 * cg.outPt[1],
+      ox: c.x,
+      oy: c.y,
+      maxSpan: 1,
+      frameR: 0.30,
+    };
+  };
+  const stationWorldXZ = (c: Coord): [number, number] => {
+    const fp = stationFootprint(c);
+    return [fp.cx, fp.cz];
   };
 
-  const stationY = (wx: number, wz: number): number => {
+  const stationY = (wx: number, wz: number, halfSpan = 0.42): number => {
+    if (isFerryMode) {
+      return Math.max(
+        WATER_Y,
+        terrainSurfaceHeightAt(mesh, tiles, wx, wz),
+        terrainSurfaceHeightAt(mesh, tiles, wx + halfSpan, wz),
+        terrainSurfaceHeightAt(mesh, tiles, wx - halfSpan, wz),
+        terrainSurfaceHeightAt(mesh, tiles, wx, wz + halfSpan),
+        terrainSurfaceHeightAt(mesh, tiles, wx, wz - halfSpan)
+      );
+    }
     if (baseLayer === 'ground') {
       return Math.max(
         heightAt(wx, wz, baseLayer),
-        heightAt(wx + 0.42, wz, baseLayer),
-        heightAt(wx - 0.42, wz, baseLayer),
-        heightAt(wx, wz + 0.42, baseLayer),
-        heightAt(wx, wz - 0.42, baseLayer)
+        heightAt(wx + halfSpan, wz, baseLayer),
+        heightAt(wx - halfSpan, wz, baseLayer),
+        heightAt(wx, wz + halfSpan, baseLayer),
+        heightAt(wx, wz - halfSpan, baseLayer)
       );
     }
     return heightAt(wx, wz, baseLayer);
@@ -691,22 +722,40 @@ export function buildLineBuilderPreviewGeometry(
 
   // 1. Candidate station clickable beacon rings (dark outer halo + bright colored inner ring; gold ring on hoverStation)
   const hSt = overlay.hoverStation;
+  const hFp = hSt ? stationFootprint(hSt) : null;
   for (let i = 0; i < overlay.candidateStations.length; i++) {
     const c = overlay.candidateStations[i];
-    const [wx, wz] = stationWorldXZ(c);
-    const y = stationY(wx, wz) + TRANSIT_OVERLAY_LIFT + 0.024;
-    const isHover = Boolean(hSt && hSt.x === c.x && hSt.y === c.y);
-    ring(wx, y, wz, 0.24, 0.37, darkHalo, 0.78);
-    ring(wx, y + 0.002, wz, 0.26, 0.34, candidateCol, isHover ? 1.0 : 0.92);
-    if (isHover) {
-      ring(wx, y + 0.004, wz, 0.40, 0.52, gold, 0.98);
+    const fp = stationFootprint(c);
+    const isMulti = fp.maxSpan > 1;
+    const y = stationY(fp.cx, fp.cz, isMulti ? fp.frameR : 0.42) + TRANSIT_OVERLAY_LIFT + (isMulti ? 0.064 : 0.024);
+    const isHover = Boolean(hFp && ((hSt!.x === c.x && hSt!.y === c.y) || (hFp.ox === fp.ox && hFp.oy === fp.oy)));
+    if (isMulti) {
+      ring(fp.cx, y, fp.cz, fp.frameR - 0.05, fp.frameR + 0.10, darkHalo, 0.80, 28);
+      ring(fp.cx, y + 0.002, fp.cz, fp.frameR - 0.02, fp.frameR + 0.07, candidateCol, isHover ? 1.0 : 0.94, 28);
+      if (isHover) {
+        ring(fp.cx, y + 0.004, fp.cz, fp.frameR + 0.12, fp.frameR + 0.25, gold, 0.98, 28);
+      }
+    } else {
+      ring(fp.cx, y, fp.cz, 0.24, 0.37, darkHalo, 0.78);
+      ring(fp.cx, y + 0.002, fp.cz, 0.26, 0.34, candidateCol, isHover ? 1.0 : 0.92);
+      if (isHover) {
+        ring(fp.cx, y + 0.004, fp.cz, 0.40, 0.52, gold, 0.98);
+      }
     }
   }
   // If hoverStation wasn't listed inside candidateStations, still draw its gold target ring
-  if (hSt && !overlay.candidateStations.some((c) => c.x === hSt.x && c.y === hSt.y)) {
-    const [wx, wz] = stationWorldXZ(hSt);
-    const y = stationY(wx, wz) + TRANSIT_OVERLAY_LIFT + 0.028;
-    ring(wx, y, wz, 0.38, 0.52, gold, 0.98);
+  if (
+    hSt &&
+    hFp &&
+    !overlay.candidateStations.some((c) => {
+      const cFp = stationFootprint(c);
+      return (c.x === hSt.x && c.y === hSt.y) || (cFp.ox === hFp.ox && cFp.oy === hFp.oy);
+    })
+  ) {
+    const isMulti = hFp.maxSpan > 1;
+    const y = stationY(hFp.cx, hFp.cz, isMulti ? hFp.frameR : 0.42) + TRANSIT_OVERLAY_LIFT + (isMulti ? 0.068 : 0.028);
+    if (isMulti) ring(hFp.cx, y, hFp.cz, hFp.frameR + 0.11, hFp.frameR + 0.25, gold, 0.98, 28);
+    else ring(hFp.cx, y, hFp.cz, 0.38, 0.52, gold, 0.98);
   }
 
   // 2. Plotted valid legs as thick smooth colored 3D spline ribbons
@@ -769,7 +818,7 @@ export function buildLineBuilderPreviewGeometry(
         const t = s / steps;
         const wx = ax + dx * t;
         const wz = az + dz * t;
-        const by = heightAt(wx, wz, baseLayer);
+        const by = isFerryMode ? Math.max(WATER_Y, terrainSurfaceHeightAt(mesh, tiles, wx, wz)) : heightAt(wx, wz, baseLayer);
         const dl = vert(wx + nx * hwDark, by + liftF - 0.002, wz + nz * hwDark, crimsonDark, 0.85);
         const dr = vert(wx - nx * hwDark, by + liftF - 0.002, wz - nz * hwDark, crimsonDark, 0.85);
         const rl = vert(wx + nx * hwRed, by + liftF, wz + nz * hwRed, crimson, 0.98);
@@ -792,17 +841,29 @@ export function buildLineBuilderPreviewGeometry(
   const stopLift = TRANSIT_OVERLAY_LIFT + 0.045;
   for (let i = 0; i < overlay.stops.length; i++) {
     const st = overlay.stops[i];
-    const [wx, wz] = stationWorldXZ(st);
-    const y = stationY(wx, wz) + stopLift;
-    if (i === 0) {
-      disc(wx, y, wz, 0.30, darkHalo, 0.92);
-      disc(wx, y + 0.002, wz, 0.27, gold, 1.0);
-      disc(wx, y + 0.004, wz, 0.20, white, 0.98);
-      disc(wx, y + 0.006, wz, 0.135, lineCol, 1.0);
+    const fp = stationFootprint(st);
+    const isMulti = fp.maxSpan > 1;
+    const y = stationY(fp.cx, fp.cz, isMulti ? fp.frameR : 0.42) + stopLift + (isMulti ? 0.036 : 0);
+    if (isMulti) {
+      if (i === 0) {
+        ring(fp.cx, y, fp.cz, fp.frameR - 0.04, fp.frameR + 0.24, darkHalo, 0.92, 28);
+        ring(fp.cx, y + 0.002, fp.cz, fp.frameR + 0.11, fp.frameR + 0.21, gold, 1.0, 28);
+        ring(fp.cx, y + 0.004, fp.cz, fp.frameR - 0.01, fp.frameR + 0.11, white, 0.98, 28);
+        ring(fp.cx, y + 0.006, fp.cz, fp.frameR + 0.02, fp.frameR + 0.08, lineCol, 1.0, 28);
+      } else {
+        ring(fp.cx, y, fp.cz, fp.frameR - 0.04, fp.frameR + 0.14, darkHalo, 0.92, 28);
+        ring(fp.cx, y + 0.002, fp.cz, fp.frameR - 0.01, fp.frameR + 0.11, white, 0.98, 28);
+        ring(fp.cx, y + 0.004, fp.cz, fp.frameR + 0.02, fp.frameR + 0.08, lineCol, 1.0, 28);
+      }
+    } else if (i === 0) {
+      disc(fp.cx, y, fp.cz, 0.30, darkHalo, 0.92);
+      disc(fp.cx, y + 0.002, fp.cz, 0.27, gold, 1.0);
+      disc(fp.cx, y + 0.004, fp.cz, 0.20, white, 0.98);
+      disc(fp.cx, y + 0.006, fp.cz, 0.135, lineCol, 1.0);
     } else {
-      disc(wx, y, wz, 0.24, darkHalo, 0.92);
-      disc(wx, y + 0.002, wz, 0.195, white, 0.98);
-      disc(wx, y + 0.004, wz, 0.13, lineCol, 1.0);
+      disc(fp.cx, y, fp.cz, 0.24, darkHalo, 0.92);
+      disc(fp.cx, y + 0.002, fp.cz, 0.195, white, 0.98);
+      disc(fp.cx, y + 0.004, fp.cz, 0.13, lineCol, 1.0);
     }
   }
 

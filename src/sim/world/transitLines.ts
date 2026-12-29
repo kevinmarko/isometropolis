@@ -600,7 +600,7 @@ export function createTransitLineInWorld(
   const lineId = `custom-${opts.mode}-${civId}-${world.nextId()}`;
   const dist = Math.hypot(opts.to.x - opts.from.x, opts.to.y - opts.from.y);
   const fleetSize = Math.max(1, Math.min(MAX_TRANSIT_FLEET, Math.round(opts.fleetSize ?? 1)));
-  const newLine: TransitLine = {
+  const createdLine: TransitLine = {
     id: lineId,
     civId,
     name:
@@ -621,8 +621,11 @@ export function createTransitLineInWorld(
     path: fullPath.length >= 2 ? fullPath : anchors,
     stops,
   };
-  world.transitLines.push(newLine);
-  world.transitLinesVersion++;
+  const { result: newLine } = world.runAsOneEdit(`Create ${createdLine.name ?? 'transit line'}`, () => {
+    world.transitLines.push(createdLine);
+    world.transitLinesVersion++;
+    return createdLine;
+  });
   evaluateCitySystems(world, { reuseBorders: true });
   return world.transitLines.find((l) => l.id === lineId) ?? newLine;
 }
@@ -640,51 +643,53 @@ export function updateTransitLineInWorld(
   world.finishWorldTick(); // never edit a world whose macro tick is half done
   const line = world.transitLines.find((l) => l.id === lineId);
   if (!line) return false;
-  if (patch.name !== undefined) {
-    line.name = patch.name.trim() || line.name;
-  }
-  if (patch.color !== undefined) {
-    line.color = patch.color;
-  }
-  if (patch.fleetSize !== undefined) {
-    line.fleetSize = Math.max(1, Math.min(MAX_TRANSIT_FLEET, Math.round(patch.fleetSize)));
-    line.fleetUserSet = true;
-  }
-  if (patch.capacityLevel !== undefined) {
-    line.capacityLevel = Math.max(1, Math.min(MAX_TRANSIT_CAPACITY_LEVEL, Math.round(patch.capacityLevel))) as 1 | 2 | 3 | 4;
-  }
-  if (patch.fareTier !== undefined) {
-    line.fareTier = patch.fareTier;
-  }
-  if (patch.schedule !== undefined) {
-    line.schedule = patch.schedule;
-  }
-  let routeChanged = false;
-  if (patch.from !== undefined) {
-    line.from = { x: patch.from.x, y: patch.from.y };
-    routeChanged = true;
-  }
-  if (patch.to !== undefined) {
-    line.to = { x: patch.to.x, y: patch.to.y };
-    routeChanged = true;
-  }
-  if (patch.stops !== undefined) {
-    line.stops = patch.stops.map((s) => ({ x: s.x, y: s.y }));
-    routeChanged = true;
-  }
-  if (patch.loop !== undefined) {
-    line.loop = patch.loop ? true : undefined;
-    routeChanged = true;
-  }
-  if (routeChanged) {
-    // Re-route through the new stops, then mark the line edited: a customEdited line is authoritative over the
-    // auto-generated line with the same id, so these stops/path survive every network rebuild.
-    const anchors: Coord[] = [{ ...line.from }, ...(line.stops ?? []), { ...line.to }];
-    const rerouted = routeTransitPathDetailedInWorld(world, line.mode, anchors, Boolean(line.loop)).path;
-    if (rerouted.length >= 2) line.path = rerouted;
-    line.customEdited = true;
-  }
-  world.transitLinesVersion++;
+  world.runAsOneEdit(`Edit ${line.name ?? 'transit line'}`, () => {
+    if (patch.name !== undefined) {
+      line.name = patch.name.trim() || line.name;
+    }
+    if (patch.color !== undefined) {
+      line.color = patch.color;
+    }
+    if (patch.fleetSize !== undefined) {
+      line.fleetSize = Math.max(1, Math.min(MAX_TRANSIT_FLEET, Math.round(patch.fleetSize)));
+      line.fleetUserSet = true;
+    }
+    if (patch.capacityLevel !== undefined) {
+      line.capacityLevel = Math.max(1, Math.min(MAX_TRANSIT_CAPACITY_LEVEL, Math.round(patch.capacityLevel))) as 1 | 2 | 3 | 4;
+    }
+    if (patch.fareTier !== undefined) {
+      line.fareTier = patch.fareTier;
+    }
+    if (patch.schedule !== undefined) {
+      line.schedule = patch.schedule;
+    }
+    let routeChanged = false;
+    if (patch.from !== undefined) {
+      line.from = { x: patch.from.x, y: patch.from.y };
+      routeChanged = true;
+    }
+    if (patch.to !== undefined) {
+      line.to = { x: patch.to.x, y: patch.to.y };
+      routeChanged = true;
+    }
+    if (patch.stops !== undefined) {
+      line.stops = patch.stops.map((s) => ({ x: s.x, y: s.y }));
+      routeChanged = true;
+    }
+    if (patch.loop !== undefined) {
+      line.loop = patch.loop ? true : undefined;
+      routeChanged = true;
+    }
+    if (routeChanged) {
+      // Re-route through the new stops, then mark the line edited: a customEdited line is authoritative over the
+      // auto-generated line with the same id, so these stops/path survive every network rebuild.
+      const anchors: Coord[] = [{ ...line.from }, ...(line.stops ?? []), { ...line.to }];
+      const rerouted = routeTransitPathDetailedInWorld(world, line.mode, anchors, Boolean(line.loop)).path;
+      if (rerouted.length >= 2) line.path = rerouted;
+      line.customEdited = true;
+    }
+    world.transitLinesVersion++;
+  });
   evaluateCitySystems(world, { reuseBorders: true });
   return true;
 }
@@ -707,16 +712,18 @@ export function cycleTransitLineScheduleInWorld(
 
 export function deleteTransitLineInWorld(world: WorldState, lineId: string): boolean {
   world.finishWorldTick();
-  const before = world.transitLines.length;
-  world.transitLines = world.transitLines.filter((l) => l.id !== lineId);
-  if (world.transitLines.length === before) return false;
-  world.transitLinesVersion++;
-  for (const u of world.units) {
-    if (u.lineId === lineId) {
-      u.lineId = undefined;
-      u.routeWaypointIdx = undefined;
+  const line = world.transitLines.find((l) => l.id === lineId);
+  if (!line) return false;
+  world.runAsOneEdit(`Delete ${line.name ?? 'transit line'}`, () => {
+    world.transitLines = world.transitLines.filter((l) => l.id !== lineId);
+    world.transitLinesVersion++;
+    for (const u of world.units) {
+      if (u.lineId === lineId) {
+        u.lineId = undefined;
+        u.routeWaypointIdx = undefined;
+      }
     }
-  }
+  });
   evaluateCitySystems(world, { reuseBorders: true });
   return true;
 }

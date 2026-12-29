@@ -929,11 +929,13 @@ export class ModalsController {
               t.structure === 'train_station' ||
               t.structure === 'grand_central' ||
               t.structure === 'grand_central_hall' ||
+              t.structure === 'transit_hub' ||
               t.structure === 'gondola_station' ||
               t.structure === 'funicular_station' ||
               t.structure === 'metro_station' ||
               t.structure === 'transit_portal' ||
               t.structure === 'ferry_terminal' ||
+              t.structure === 'ferry_transit_hub' ||
               t.structure === 'dock' ||
               t.structure === 'freight_depot' ||
               t.hasSubwayStation ||
@@ -952,13 +954,28 @@ export class ModalsController {
           }
         }
 
-        const isWaterHub = (st: string | undefined) => st === 'ferry_terminal' || st === 'dock';
+        const isWaterHub = (st: string | undefined) =>
+          st === 'ferry_terminal' || st === 'ferry_transit_hub' || st === 'dock';
+        const isPureWaterHub = (st: string | undefined) => st === 'ferry_terminal' || st === 'dock';
         const isRailHub = (st: string | undefined) =>
-          st === 'train_station' || st === 'grand_central' || st === 'freight_depot' || st === 'transit_portal';
+          st === 'train_station' ||
+          st === 'grand_central' ||
+          st === 'grand_central_hall' ||
+          st === 'transit_hub' ||
+          st === 'freight_depot' ||
+          st === 'transit_portal';
         const isRailHubTile = (t: (typeof state.tiles)[number][number] | undefined) =>
           Boolean(t && (isRailHub(t.structure) || isViaductStation(t)));
         const isMetroHub = (t: (typeof state.tiles)[number][number] | undefined) =>
-          Boolean(t && (t.structure === 'metro_station' || t.structure === 'transit_portal' || t.hasSubwayStation));
+          Boolean(
+            t &&
+              (t.structure === 'metro_station' ||
+                t.structure === 'transit_portal' ||
+                t.structure === 'grand_central' ||
+                t.structure === 'grand_central_hall' ||
+                t.structure === 'transit_hub' ||
+                t.hasSubwayStation)
+          );
         const isTourBusHub = (t: (typeof state.tiles)[number][number] | undefined) =>
           Boolean(t && (t.structure === 'tour_bus_depot' || t.hasTourBusStop || t.manualStopKind === 'tour_bus'));
 
@@ -985,7 +1002,7 @@ export class ModalsController {
           if (at?.manualStopKind === 'tram' || bt?.manualStopKind === 'tram') {
             modes.push('tram');
           }
-          if (!isWaterHub(at?.structure) && !isWaterHub(bt?.structure)) {
+          if (!isPureWaterHub(at?.structure) && !isPureWaterHub(bt?.structure)) {
             if (isTourBusHub(at) || isTourBusHub(bt)) {
               modes.push('tour_bus');
             }
@@ -1008,7 +1025,7 @@ export class ModalsController {
             if ((px === a.x && py === a.y) || (px === b.x && py === b.y)) return true;
             const pt = state.tiles[py]?.[px];
             if (!pt) return false;
-            if (mode === 'ferry') return isNavigableWater(pt);
+            if (mode === 'ferry') return isNavigableWater(pt) || pt.structure === 'ferry_transit_hub';
             if (mode === 'rail' || mode === 'el_rail' || mode === 'hsr' || mode === 'freight_rail') {
               return Boolean(
                 pt.structure === 'rail_track' ||
@@ -1016,6 +1033,7 @@ export class ModalsController {
                   pt.structure === 'train_station' ||
                   pt.structure === 'grand_central' ||
                   pt.structure === 'grand_central_hall' ||
+                  pt.structure === 'transit_hub' ||
                   pt.structure === 'freight_depot' ||
                   pt.structure === 'transit_portal' ||
                   pt.elevatedDeck?.kind === 'el_rail' ||
@@ -1027,6 +1045,9 @@ export class ModalsController {
                 pt.subwayTunnel ||
                   pt.hasSubwayStation ||
                   pt.structure === 'metro_station' ||
+                  pt.structure === 'grand_central' ||
+                  pt.structure === 'grand_central_hall' ||
+                  pt.structure === 'transit_hub' ||
                   pt.structure === 'transit_portal'
               );
             }
@@ -1038,6 +1059,10 @@ export class ModalsController {
                 pt.structure === 'toll_booth' ||
                 pt.structure === 'transit_depot' ||
                 pt.structure === 'tour_bus_depot' ||
+                pt.structure === 'ferry_transit_hub' ||
+                pt.structure === 'transit_hub' ||
+                pt.structure === 'grand_central' ||
+                pt.structure === 'grand_central_hall' ||
                 pt.structure === 'town_hall'
             );
           };

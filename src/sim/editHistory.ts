@@ -174,6 +174,14 @@ export interface UnitHpChange {
   afterHp: number;
 }
 
+export interface UnitHomeChange {
+  id: number;
+  prevX: number;
+  prevY: number;
+  nextX: number;
+  nextY: number;
+}
+
 export interface EditPatch {
   tiles: TileChange[];
   /** after - before */
@@ -186,6 +194,7 @@ export interface EditPatch {
   unitsAdded: UnitAgent[];
   unitsRemoved: UnitAgent[];
   unitHpChanges?: UnitHpChange[];
+  unitHomeChanges?: UnitHomeChange[];
   weatherAdded?: WeatherCell[];
   weatherRemoved?: WeatherCell[];
   victory?: { before: VictoryRecord | null; after: VictoryRecord | null };
@@ -735,6 +744,7 @@ export function diffSinceCapture(world: EditHistoryWorld, cap: EditCapture): Edi
 
   const unitsAdded: UnitAgent[] = [];
   const unitHpChanges: UnitHpChange[] = [];
+  const unitHomeChanges: UnitHomeChange[] = [];
   const nowIds = new Set<number>();
   for (const u of world.units) {
     nowIds.add(u.id);
@@ -749,6 +759,21 @@ export function diffSinceCapture(world: EditHistoryWorld, cap: EditCapture): Edi
           hpDelta,
           beforeUnit: deepClone(oldU),
           afterHp: u.hp,
+        });
+      }
+      if (
+        (u.homeX !== oldU.homeX || u.homeY !== oldU.homeY) &&
+        Number.isFinite(u.homeX) &&
+        Number.isFinite(u.homeY) &&
+        Number.isFinite(oldU.homeX) &&
+        Number.isFinite(oldU.homeY)
+      ) {
+        unitHomeChanges.push({
+          id: u.id,
+          prevX: oldU.homeX,
+          prevY: oldU.homeY,
+          nextX: u.homeX,
+          nextY: u.homeY,
         });
       }
     }
@@ -785,6 +810,7 @@ export function diffSinceCapture(world: EditHistoryWorld, cap: EditCapture): Edi
     unitsAdded,
     unitsRemoved,
     unitHpChanges: unitHpChanges.length > 0 ? unitHpChanges : undefined,
+    unitHomeChanges: unitHomeChanges.length > 0 ? unitHomeChanges : undefined,
     weatherAdded: weatherAdded.length > 0 ? weatherAdded : undefined,
     weatherRemoved: weatherRemoved.length > 0 ? weatherRemoved : undefined,
     victory,
@@ -803,6 +829,7 @@ export function isEmptyPatch(p: EditPatch): boolean {
     p.unitsAdded.length === 0 &&
     p.unitsRemoved.length === 0 &&
     (!p.unitHpChanges || p.unitHpChanges.length === 0) &&
+    (!p.unitHomeChanges || p.unitHomeChanges.length === 0) &&
     (!p.weatherAdded || p.weatherAdded.length === 0) &&
     (!p.weatherRemoved || p.weatherRemoved.length === 0) &&
     !p.victory
@@ -1010,6 +1037,19 @@ export function applyEditPatch(world: EditHistoryWorld, p: EditPatch, side: 'bef
         }
       } else if (side === 'before' && ch.beforeUnit.hp > 0 && ch.afterHp <= 0) {
         world.units.push(deepClone(ch.beforeUnit));
+      }
+    }
+  }
+  if (p.unitHomeChanges && p.unitHomeChanges.length > 0) {
+    for (const ch of p.unitHomeChanges) {
+      const live = world.units.find((u) => u.id === ch.id);
+      if (!live) continue;
+      if (side === 'before') {
+        live.homeX = ch.prevX;
+        live.homeY = ch.prevY;
+      } else {
+        live.homeX = ch.nextX;
+        live.homeY = ch.nextY;
       }
     }
   }

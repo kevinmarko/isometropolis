@@ -13,6 +13,7 @@ import {
 // [feat-district-identity]
 import { DISTRICT_IDENTITY_DEFS } from './districtIdentity.ts';
 // [/feat-district-identity]
+import { getEffectiveRoadStyle } from './constants.ts';
 
 export const DISTRICT_THEME_DEFS: Record<
   DistrictArchTheme,
@@ -373,6 +374,8 @@ export function isTileHeavyTrafficBanned(
 ): boolean {
   void tiles;
   if (!t) return false;
+  const rs = getEffectiveRoadStyle(t);
+  if (rs === 'highway' || rs === 'highway_elevated') return false;
   if (t.heavyTrafficBan) return true;
   if (t.districtId === null || t.districtId === undefined || !districts) return false;
   for (let i = 0; i < districts.length; i++) {

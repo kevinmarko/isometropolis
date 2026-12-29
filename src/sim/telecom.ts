@@ -28,7 +28,8 @@ export function isTelecomBoostedCommercial(st: string): boolean {
     st === 'department_store' ||
     st === 'emporium' ||
     st === 'data_center' ||
-    st === 'stock_exchange'
+    st === 'stock_exchange' ||
+    st === 'mixed_tower'
   );
 }
 

@@ -351,6 +351,9 @@ const UPGRADABLE_STRUCTURES: ReadonlySet<StructureType> = new Set([
   'townhouse',
   'villa',
   'apartment',
+  'shophouse',
+  'mixed_block',
+  'mixed_tower',
   'farm',
   'market',
   'tavern',
@@ -502,7 +505,8 @@ export function computeCityAttractiveness(
           (t.missingUtility === 'road' ||
             t.missingUtility === 'water' ||
             t.missingUtility === 'power') &&
-          getStructureZoneCategory(t.structure) === 'residential'
+          (getStructureZoneCategory(t.structure) === 'residential' ||
+            getStructureZoneCategory(t.structure) === 'mixed')
         ) {
           const def = STRUCTURE_DEFS[t.structure];
           const baseBeds = def.housing + (eraWeight(t.structureEra) - 1) * 2 + (t.level - 1) * 4;
@@ -2591,6 +2595,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
       if (existingTrucks < truckCap) {
         const adjRoadOf = (b: Tile): Tile | null => {
           const { w: bw, h: bh } = getMultiTileSize(b);
+          let bannedFallback: Tile | null = null;
           for (let dy = -1; dy <= bh; dy++) {
             for (let dx = -1; dx <= bw; dx++) {
               if (dx >= 0 && dx < bw && dy >= 0 && dy < bh) continue;
@@ -2598,14 +2603,16 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
               if (
                 nt &&
                 (nt.structure === 'road' || nt.structure === 'bridge' || nt.structure === 'roundabout') &&
-                nt.buildProgress >= 80 &&
-                !isTileHeavyTrafficBanned(ctx.tiles, ctx.districts, nt)
+                nt.buildProgress >= 80
               ) {
-                return nt;
+                if (!isTileHeavyTrafficBanned(ctx.tiles, ctx.districts, nt)) {
+                  return nt;
+                }
+                if (!bannedFallback) bannedFallback = nt;
               }
             }
           }
-          return null;
+          return bannedFallback;
         };
         const sources: Array<{ tile: Tile; road: Tile; chain: 'food' | 'timber' | 'steel_auto' | 'clean_tech' }> = [];
         const sinks: Array<{ tile: Tile; road: Tile; chain: 'food' | 'timber' | 'steel_auto' | 'clean_tech' }> = [];
@@ -3344,7 +3351,8 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
           (t.missingUtility === 'road' ||
             t.missingUtility === 'water' ||
             t.missingUtility === 'power') &&
-          getStructureZoneCategory(t.structure) === 'residential'
+          (getStructureZoneCategory(t.structure) === 'residential' ||
+            getStructureZoneCategory(t.structure) === 'mixed')
         ) {
           const def = STRUCTURE_DEFS[t.structure];
           const baseBeds = def.housing + (eraWeight(t.structureEra) - 1) * 2 + (t.level - 1) * 4;
