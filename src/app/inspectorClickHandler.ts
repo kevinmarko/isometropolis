@@ -2,12 +2,13 @@
  * Extracted #tile-inspector delegated click handler from main.ts.
  */
 import type { WorldState } from '../sim/engine.ts';
-import type { OverlayMode, ToolId, Coord, TransitMode } from '../types.ts';
+import type { OverlayMode, RoadModifierKind, ToolId, Coord, TransitMode } from '../types.ts';
 import type { HudView } from '../ui/hud.ts';
 import type { ModalsController } from '../ui/modals.ts';
 import type { SoundEngine } from '../audio.ts';
 import type { WatchCardsHud } from '../ui/watchCardsHud.ts';
 import { MUSTER_ROLE_DEFS } from '../sim/constants.ts';
+import { ROAD_MODIFIER_DEFS, toggleRoadModifier } from '../sim/roadModifiers.ts';
 
 export interface InspectorClickDeps {
   getState: () => WorldState;
@@ -261,6 +262,48 @@ export function installInspectorClickHandler(deps: InspectorClickDeps): void {
         const nowOn = Boolean(state.tiles[ty]?.[tx]?.hasBusLane);
         deps.hud.announce(`${nowOn ? 'Dedicated bus lane enabled' : 'Dedicated bus lane removed'} on ${changed} tile${changed === 1 ? '' : 's'}.`);
         deps.sound.playClick();
+      }
+    }
+    return;
+  }
+  if (action === 'toggle-road-mod') {
+    const wrap = btn.closest<HTMLElement>('[data-tile-x]');
+    const tx = wrap ? Number(wrap.dataset.tileX) : deps.getSelectedTile()?.x;
+    const ty = wrap ? Number(wrap.dataset.tileY) : deps.getSelectedTile()?.y;
+    const mod = btn.dataset.roadMod as RoadModifierKind | undefined;
+    if (
+      tx !== undefined &&
+      ty !== undefined &&
+      (mod === 'trees' ||
+        mod === 'wide_sidewalks' ||
+        mod === 'sound_barriers' ||
+        mod === 'bike_lane' ||
+        mod === 'bus_lane' ||
+        mod === 'truck_ban')
+    ) {
+      const state = deps.getState();
+      const res = toggleRoadModifier(state, [{ x: tx, y: ty }], mod) as
+        | number
+        | { appliedCount?: number; changed?: number; reason?: string; message?: string };
+      const changed = typeof res === 'number' ? res : (res.appliedCount ?? res.changed ?? 0);
+      if (changed > 0) {
+        deps.markUnsaved();
+        deps.hud.updateMetrics(state, true);
+        deps.refreshInspector();
+        const label = ROAD_MODIFIER_DEFS[mod]?.label ?? mod.replace(/_/g, ' ');
+        const msg =
+          typeof res === 'object' && (res.message || res.reason)
+            ? (res.message ?? res.reason!)
+            : `Updated ${label} on ${changed} tile${changed === 1 ? '' : 's'}.`;
+        deps.hud.announce(msg);
+        deps.sound.playClick();
+      } else {
+        const failMsg =
+          typeof res === 'object' && (res.reason || res.message)
+            ? (res.reason ?? res.message!)
+            : 'This road cannot take that upgrade.';
+        deps.hud.announceFailure(failMsg);
+        deps.sound.playAlert();
       }
     }
     return;

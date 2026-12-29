@@ -615,6 +615,10 @@ export function encodePackedTiles(tiles: Tile[][]): {
       if (t.parkCapStyle !== undefined) setExtra('pcs', t.parkCapStyle);
       if (t.hasBikeLane) setExtra('bkl', 1);
       if (t.hasBusLane) setExtra('bln', 1);
+      if (t.hasStreetTrees) setExtra('str', 1);
+      if (t.hasWideSidewalks) setExtra('wsw', 1);
+      if (t.hasSoundBarriers) setExtra('sbr', 1);
+      if (t.heavyTrafficBan) setExtra('htb', 1);
       if (t.intersectionControl && t.intersectionControl !== 'auto') setExtra('ic', t.intersectionControl);
       if (t.cemeteryUsed !== undefined) setExtra('cu', t.cemeteryUsed);
       if (t.cemeteryTransferring) setExtra('ctr', 1);
@@ -831,6 +835,10 @@ export function decodePackedTiles(raw: PackedSnapshotPayload): Tile[][] {
         if (typeof ex.pcs === 'string' && ex.pcs in PARK_CAP_STYLE_DEFS) t.parkCapStyle = ex.pcs as ParkCapStyle;
         if (ex.bkl) t.hasBikeLane = true;
         if (ex.bln) t.hasBusLane = true;
+        if (ex.str) t.hasStreetTrees = true;
+        if (ex.wsw) t.hasWideSidewalks = true;
+        if (ex.sbr) t.hasSoundBarriers = true;
+        if (ex.htb) t.heavyTrafficBan = true;
         if (
           ex.ic === 'transit_priority' ||
           ex.ic === 'ns_priority' ||

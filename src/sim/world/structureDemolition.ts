@@ -193,6 +193,10 @@ export function destroyStructureAtInWorld(
     t.parkCapStyle = undefined;
     t.hasBikeLane = undefined;
     t.hasBusLane = undefined;
+    t.hasStreetTrees = undefined;
+    t.hasWideSidewalks = undefined;
+    t.hasSoundBarriers = undefined;
+    t.heavyTrafficBan = undefined;
     t.intersectionControl = undefined;
     if ((t.structure === 'gondola_station' || t.structure === 'funicular_station') && world.aerialLines.length > 0) {
       const beforeLen = world.aerialLines.length;

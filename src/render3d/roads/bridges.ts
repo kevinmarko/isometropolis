@@ -34,7 +34,7 @@ import {
   getRoadDeckHeightAt,
   rawRailDiagMask,
 } from './splines.ts';
-import { emitSlopedCurb } from './surfaceRoads.ts';
+import { emitAcousticBarrierSpan, emitNoTrucksSign, emitSlopedCurb } from './surfaceRoads.ts';
 
 const C = {
   asphalt: rgb('#3f454f'),
@@ -2497,5 +2497,45 @@ export function emitBridgeTile(ctx: ChunkBuildContext, tx: number, ty: number, t
     ctx.batches.ground.ribbon(pts, 0.068, emerald, 0.004, -laneOff);
     ctx.batches.ground.ribbon(pts, 0.012, C.white, 0.0044, laneOff - 0.04);
     ctx.batches.ground.ribbon(pts, 0.012, C.white, 0.0044, -(laneOff - 0.04));
+  }
+  if (t.structure === 'bridge' && (t.hasSoundBarriers || t.heavyTrafficBan) && !t.curveGeom) {
+    const info = getBridgeSpanInfo(ctx.tiles, tx, ty);
+    const pts = sampleBridgeTileLine(ctx, tx, ty, info, (info.latMin + info.latMax + 1) * 0.5, 4);
+    if (pts.length >= 2) {
+      const deckW = info.latMax > info.latMin ? 1.88 : 0.88;
+      const edgeOff = deckW * 0.5 - 0.03;
+      const p0 = pts[0];
+      const p1 = pts[pts.length - 1];
+      const dx = p1[0] - p0[0];
+      const dz = p1[2] - p0[2];
+      const dl = Math.hypot(dx, dz) || 1;
+      const nx = -dz / dl;
+      const nz = dx / dl;
+      if (t.hasSoundBarriers) {
+        for (const side of [-1, 1] as const) {
+          emitAcousticBarrierSpan(
+            ctx,
+            p0[0] + nx * side * edgeOff,
+            p0[2] + nz * side * edgeOff,
+            p0[1] + 0.078,
+            p1[0] + nx * side * edgeOff,
+            p1[2] + nz * side * edgeOff,
+            p1[1] + 0.078,
+            true
+          );
+        }
+      }
+      if (t.heavyTrafficBan && info.indexInSpan % 2 === 0) {
+        const mid = pts[pts.length >> 1];
+        emitNoTrucksSign(
+          ctx,
+          mid[0] + nx * (edgeOff - 0.02),
+          mid[1] + 0.078,
+          mid[2] + nz * (edgeOff - 0.02),
+          dx / dl,
+          dz / dl
+        );
+      }
+    }
   }
 }

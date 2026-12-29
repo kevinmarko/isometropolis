@@ -565,8 +565,31 @@ export class TrafficManager {
             }
           }
 
-          // Lower cross deck: follow cp.lowerDeck directly (aligned to actual crossing street, stopping before buildings)
-          if (cp.lowerDeck.length >= 2) {
+          // Lower cross deck: for Diverging Diamond (DDI) interchanges, follow the braided X-crossover
+          // splines (single-lane surface streams); otherwise follow cp.lowerDeck two-way.
+          if (cp.isDdi && cp.ddiCrossovers && cp.ddiCrossovers.length > 0) {
+            for (const braidPts of cp.ddiCrossovers) {
+              if (braidPts.length < 3) continue;
+              this.streams.push({
+                spline: new SplinePath(
+                  braidPts.map((p) => p[0]),
+                  braidPts.map((p) => p[1]),
+                  braidPts.map((p) => p[2]),
+                  false
+                ),
+                layerHint: 'surface',
+                laneSlot: 1,
+                baseSpeed: 0.50,
+                isHighway: true,
+                isDirt: false,
+                isBusTram: false,
+                isCloverleaf: true,
+                isOneWay: false,
+                isRamp: false,
+                laneOffsetOverride: 0,
+              });
+            }
+          } else if (cp.lowerDeck.length >= 2) {
             const p0 = cp.lowerDeck[0];
             const pN = cp.lowerDeck[cp.lowerDeck.length - 1];
             const dlx = pN[0] - p0[0];

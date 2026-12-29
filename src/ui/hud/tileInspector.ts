@@ -58,6 +58,7 @@ import { protectionStatus } from '../../sim/incidents.ts';
 import { eventAtTile, isEventVenue } from '../../sim/events.ts';
 import { venueEventDetailHtml } from '../eventsView.ts';
 import { campusSynergyInspectorText } from '../../sim/campusSynergy.ts';
+import { isRoadModifierEligible } from '../../sim/roadModifiers.ts';
 import { REUSE_SOURCES } from '../../sim/cleanTech/adaptiveReuse.ts';
 import { themeParkSynergyInspectorText } from '../../sim/themeParkSynergy.ts';
 import { getTourismInfrastructureUpkeep, isUnexploredRuin } from '../../sim/tourism.ts';
@@ -785,8 +786,12 @@ export function renderTileInspector(
               ${isTollBooth ? `<span>🪙 Toll ${tile.tollFee ?? 2} (+${tile.tollRevenue ?? 0}/t)</span>` : ''}
               <span>${tile.watered ? '💧 Water Main' : '⚪ Dry'}</span>
               <span>${tile.powered ? '⚡ Conduit' : '⚪ Unpowered'}</span>
-              ${tile.hasBikeLane ? '<span>🚲 Bike Lane</span>' : ''}
-              ${tile.hasBusLane ? '<span>🚌 Bus Lane</span>' : ''}
+              ${tile.hasBikeLane ? '<span class="insp-road-mod">🚲 Bike Lane</span>' : ''}
+              ${tile.hasBusLane ? '<span class="insp-road-mod">🚌 Bus Lane</span>' : ''}
+              ${tile.hasStreetTrees ? '<span class="insp-road-mod">🌳 Street Trees</span>' : ''}
+              ${tile.hasWideSidewalks ? '<span class="insp-road-mod">🚶 Wide Sidewalks</span>' : ''}
+              ${tile.hasSoundBarriers ? '<span class="insp-road-mod">🔇 Sound Barriers</span>' : ''}
+              ${tile.heavyTrafficBan ? '<span class="insp-road-mod">🚫 No Trucks</span>' : ''}
               ${tile.intersectionControl && tile.intersectionControl !== 'auto' ? `<span>🚦 ${tile.intersectionControl === 'transit_priority' ? 'Transit Priority' : tile.intersectionControl === 'ns_priority' ? 'N-S Green' : tile.intersectionControl === 'ew_priority' ? 'E-W Green' : 'All-Way Stop'}</span>` : ''}
               ${tile.sunkenHighway ? `<span>${tile.parkCapStyle ? `🌿 Big Dig (${PARK_CAP_STYLE_DEFS[tile.parkCapStyle]?.label ?? 'Park Cap'})` : '🛣️ Sunken Trench'}</span>` : ''}
               ${tile.structure === 'drawbridge' ? `<span>${tile.drawbridgeOpen ? '⛵ Raised Open' : '🚗 Road Deck'}</span>` : ''}
@@ -1358,13 +1363,34 @@ export function renderTileInspector(
                 : ''
             }
             ${
-              (tile.structure === 'road' || tile.structure === 'bridge') &&
-              tile.roadStyle !== 'highway' &&
-              tile.roadStyle !== 'highway_elevated' &&
-              tile.roadStyle !== 'dirt' &&
-              !tile.elevatedDeck
+              isRoadModifierEligible(tile, 'bus_lane') && !tile.elevatedDeck
                 ? `<button type="button" class="mini-btn" data-inspector-action="toggle-bus-lane" aria-pressed="${Boolean(tile.hasBusLane)}" title="Dedicate curbside lane to buses &amp; trams without changing road type">🚌 Bus Lane</button>
-                   <button type="button" class="mini-btn" data-inspector-action="toggle-bus-lane-block" title="Apply dedicated bus lane across connected street block">🚌 Block</button>`
+                   <button type="button" class="mini-btn" data-inspector-action="toggle-bus-lane-block" title="Apply dedicated bus lane across connected street block">🚌 Bus Block</button>`
+                : ''
+            }
+            ${
+              isRoadModifierEligible(tile, 'trees')
+                ? `<button type="button" class="mini-btn" data-inspector-action="toggle-road-mod" data-road-mod="trees" aria-pressed="${Boolean(tile.hasStreetTrees)}" title="Toggle street trees along this road tile">🌳 Trees</button>`
+                : ''
+            }
+            ${
+              isRoadModifierEligible(tile, 'wide_sidewalks')
+                ? `<button type="button" class="mini-btn" data-inspector-action="toggle-road-mod" data-road-mod="wide_sidewalks" aria-pressed="${Boolean(tile.hasWideSidewalks)}" title="Toggle wide sidewalks along this road tile">🚶 Wide Walk</button>`
+                : ''
+            }
+            ${
+              isRoadModifierEligible(tile, 'sound_barriers')
+                ? `<button type="button" class="mini-btn" data-inspector-action="toggle-road-mod" data-road-mod="sound_barriers" aria-pressed="${Boolean(tile.hasSoundBarriers)}" title="Toggle sound barriers along this road tile">🔇 Sound Wall</button>`
+                : ''
+            }
+            ${
+              isRoadModifierEligible(tile, 'bike_lane')
+                ? `<button type="button" class="mini-btn" data-inspector-action="toggle-road-mod" data-road-mod="bike_lane" aria-pressed="${Boolean(tile.hasBikeLane)}" title="Toggle protected bike lane along this road tile">🚲 Bike Lane</button>`
+                : ''
+            }
+            ${
+              isRoadModifierEligible(tile, 'truck_ban')
+                ? `<button type="button" class="mini-btn" data-inspector-action="toggle-road-mod" data-road-mod="truck_ban" aria-pressed="${Boolean(tile.heavyTrafficBan)}" title="Toggle heavy truck ban on this road tile">🚫 No Trucks</button>`
                 : ''
             }
             ${

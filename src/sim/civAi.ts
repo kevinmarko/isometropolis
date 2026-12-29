@@ -51,6 +51,7 @@ import {
 import { stepAiRivalryForCiv } from './aiRivalry.ts';
 import { stepAiPackBuild } from './aiPackBuilds.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
+import { isTileHeavyTrafficBanned } from './districts.ts';
 // [feat-living-waterfronts] computer civs build small nature reserves and seaside leisure fronts (see stepAiLeisureBuild)
 // [/feat-living-waterfronts]
 import { computeActiveDealsEffects } from './deals.ts';
@@ -2584,7 +2585,12 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
             for (let dx = -1; dx <= bw; dx++) {
               if (dx >= 0 && dx < bw && dy >= 0 && dy < bh) continue;
               const nt = ctx.tiles[b.y + dy]?.[b.x + dx];
-              if (nt && (nt.structure === 'road' || nt.structure === 'bridge' || nt.structure === 'roundabout') && nt.buildProgress >= 80) {
+              if (
+                nt &&
+                (nt.structure === 'road' || nt.structure === 'bridge' || nt.structure === 'roundabout') &&
+                nt.buildProgress >= 80 &&
+                !isTileHeavyTrafficBanned(ctx.tiles, ctx.districts, nt)
+              ) {
                 return nt;
               }
             }

@@ -48,6 +48,7 @@ export type RoadStampToolId =
   | 'civ_interchange_diamond'
   | 'civ_interchange_trumpet'
   | 'civ_interchange_stack'
+  | 'civ_interchange_ddi'
   | 'civ_avenue_tram_corridor';
 
 const STAMP_SET: ReadonlySet<ToolId> = new Set<ToolId>([
@@ -55,6 +56,7 @@ const STAMP_SET: ReadonlySet<ToolId> = new Set<ToolId>([
   'civ_interchange_diamond',
   'civ_interchange_trumpet',
   'civ_interchange_stack',
+  'civ_interchange_ddi',
   'civ_avenue_tram_corridor',
 ]);
 
@@ -111,6 +113,8 @@ export function getRoadStampDims(tool: RoadStampToolId, rot: 0 | 1 | 2 | 3): { w
       return rot % 2 === 1 ? { w: 3, h: 4 } : { w: 4, h: 3 };
     case 'civ_interchange_stack':
       return { w: 5, h: 5 };
+    case 'civ_interchange_ddi':
+      return rot % 2 === 1 ? { w: 3, h: 5 } : { w: 5, h: 3 };
     case 'civ_avenue_tram_corridor':
       return rot % 2 === 1 ? { w: 1, h: 6 } : { w: 6, h: 1 };
   }
@@ -128,6 +132,8 @@ export function getRoadStampSpec(tool: RoadStampToolId, rot: 0 | 1 | 2 | 3): Roa
       return { label: `${w}×${h} Trumpet Interchange`, w, h, minEra: 2, woodCost: 14, stoneCost: 38, goldCost: 48, faithCost: def.faithCost };
     case 'civ_interchange_stack':
       return { label: '5×5 4-Level Stack', w, h, minEra: 3, woodCost: 22, stoneCost: 60, goldCost: 75, faithCost: def.faithCost };
+    case 'civ_interchange_ddi':
+      return { label: `${w}×${h} Diverging Diamond`, w, h, minEra: 3, woodCost: 18, stoneCost: 48, goldCost: 58, faithCost: def.faithCost };
     case 'civ_avenue_tram_corridor':
       return { label: `${w}×${h} Tram Avenue`, w, h, minEra: 2, woodCost: 10, stoneCost: 26, goldCost: 34, faithCost: def.faithCost };
   }
@@ -247,7 +253,33 @@ function interchangeKindForStamp(tool: RoadStampToolId): InterchangeKind | undef
   if (tool === 'civ_interchange_diamond') return 'diamond';
   if (tool === 'civ_interchange_trumpet') return 'trumpet';
   if (tool === 'civ_interchange_stack') return 'stack';
+  if (tool === 'civ_interchange_ddi') return 'ddi';
   return undefined;
+}
+
+// Base 5×3 Diverging Diamond Interchange directions (col lx=2 is center highway overpass deck running N-S;
+// flanking rows braid opposing one-way crossover ramps left across the bridge and back).
+const DDI_BASE_DIRS: readonly (readonly CardinalDir8[])[] = [
+  [6, 7, 0, 5, 6],
+  [2, 1, 0, 5, 6],
+  [2, 1, 0, 3, 2],
+];
+
+function ddiTileRoadDir(lx: number, ly: number, rot: 0 | 1 | 2 | 3): CardinalDir8 {
+  let ux = lx;
+  let uy = ly;
+  if (rot === 1) {
+    ux = ly;
+    uy = 2 - lx;
+  } else if (rot === 2) {
+    ux = 4 - lx;
+    uy = 2 - ly;
+  } else if (rot === 3) {
+    ux = 4 - ly;
+    uy = lx;
+  }
+  const baseDir = DDI_BASE_DIRS[uy]?.[ux] ?? 0;
+  return (((baseDir + rot * 2) % 8) as CardinalDir8);
 }
 
 export function applyRoadStamp(
@@ -425,11 +457,13 @@ export function applyRoadStamp(
           cell.buildProgress = 100;
           cell.builtYear = builtYear;
           cell.blightLevel = 0;
+          const tileDir = interchangeKind === 'ddi' ? ddiTileRoadDir(c.x - ox, c.y - oy, rot) : roadDir;
+          cell.roadDir = tileDir;
           cell.elevatedDeck = {
             kind: 'highway',
             interchangeId,
             interchangeKind,
-            roadDir,
+            roadDir: interchangeKind === 'ddi' ? roadDir : tileDir,
           };
           cell.resourceNode = 'none';
           cell.resourceAmount = 0;

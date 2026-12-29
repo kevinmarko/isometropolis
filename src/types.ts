@@ -45,7 +45,13 @@ export type PlazaStyle = 'cobble_plaza' | 'night_market_street' | 'cafe_promenad
 export type CanalStyle = 'venetian' | 'dutch' | 'modern';
 export type ParkCapStyle = 'meadow' | 'promenade' | 'plaza_garden';
 export type AerialLineKind = 'gondola' | 'cable_car' | 'funicular';
-export type InterchangeKind = 'cloverleaf' | 't_junction' | 'diamond' | 'trumpet' | 'stack';
+export type InterchangeKind = 'cloverleaf' | 't_junction' | 'diamond' | 'trumpet' | 'stack' | 'ddi';
+
+/** Wave 5 parallel road corridor drag mode. */
+export type ParallelRoadMode = 'off' | 'twin_oneway' | 'parallel' | 'rail_avenue';
+
+/** Wave 5 in-place road modifier brush kind (never mutates `tile.roadStyle`). */
+export type RoadModifierKind = 'trees' | 'wide_sidewalks' | 'sound_barriers' | 'bike_lane' | 'bus_lane' | 'truck_ban';
 
 /** Resort design of a `neon_casino` tile. Undefined = the lot's own roll (the old random look), so old saves are unchanged. */
 export type CasinoTheme =
@@ -758,8 +764,11 @@ export type ToolId =
   // [/feat-service-extensions]
   // [feat-transit-hubs]
   | 'civ_transit_hub'
-  | 'civ_ferry_transit_hub';
+  | 'civ_ferry_transit_hub'
   // [/feat-transit-hubs]
+  // [feat-road-tools-w5]
+  | 'civ_interchange_ddi';
+  // [/feat-road-tools-w5]
 
 /** What an AI civ's industry still lacks, from `computeIndustrialNeeds` (how many more of each to build). */
 export interface IndustrialNeeds {
@@ -820,6 +829,8 @@ export interface DistrictPolicies {
   historicHeightCap?: boolean;
   cleanAirZone?: boolean;
   nightlifeZone?: boolean;
+  // [feat-road-tools-w5]
+  heavyTrafficBan?: boolean;
 }
 
 export type DistrictArchTheme =
@@ -1213,6 +1224,14 @@ export interface Tile {
   hasBikeLane?: boolean;
   /** (saved, key 'bln') Dedicated curbside bus lane along a paved surface road without changing roadStyle. */
   hasBusLane?: boolean;
+  /** (saved, key 'str') Street trees planted along outer sidewalks without changing roadStyle. */
+  hasStreetTrees?: boolean;
+  /** (saved, key 'wsw') Widened pedestrian promenade sidewalks without changing roadStyle. */
+  hasWideSidewalks?: boolean;
+  /** (saved, key 'sbr') Acoustic sound barriers lining road/highway edges without changing roadStyle. */
+  hasSoundBarriers?: boolean;
+  /** (saved, key 'htb') Per-street Heavy Traffic / Truck Ban diverting through-freight off this road. */
+  heavyTrafficBan?: boolean;
   /** (saved, key 'ic') Per-intersection signal timing / priority mode (unset or 'auto' = standard signal). */
   intersectionControl?: IntersectionControlMode;
   /** (saved, key 'cu') Burials stored on a primary `cemetery` tile (0..capacity). */

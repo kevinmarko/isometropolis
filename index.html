@@ -545,22 +545,45 @@
                   <button type="button" data-road-style="highway" aria-pressed="false" title="Expressway Highway (Age II+)">🛣️ Highway</button>
                   <button type="button" data-road-style="highway_elevated" aria-pressed="false" title="2-Tile Elevated Highway Viaduct (Age II+)">🌉 El-Hwy</button>
                 </div>
-                <span id="bridge-kind-label" class="density-picker-lbl">Bridge</span>
-                <div id="bridge-kind-toolbar" class="hud-toolbar road-style-btns" role="toolbar" focusgroup="toolbar wrap" aria-labelledby="bridge-kind-label" aria-controls="city-canvas">
-                  <button type="button" data-bridge-kind="wooden_trestle" aria-pressed="false" title="Wooden Trestle (shallow, max 6 tiles)">🪵 Trestle</button>
-                  <button type="button" data-bridge-kind="covered_bridge" aria-pressed="false" title="Timber Covered Bridge (shallow, max 8 tiles, road only)">🏚️ Covered</button>
-                  <button type="button" data-bridge-kind="causeway" aria-pressed="false" title="Stone Causeway (shallow, max 10 tiles)">🪨 Causeway</button>
-                  <button type="button" data-bridge-kind="stone_arch" aria-pressed="true" title="Cut-Stone Arch Bridge (shallow, max 12 tiles)">🏛️ Stone Arch</button>
-                  <button type="button" data-bridge-kind="drawbridge" aria-pressed="false" title="Bascule Drawbridge (Age II+, road only)">🌉 Drawbridge</button>
-                  <button type="button" data-bridge-kind="steel_truss" aria-pressed="false" title="Steel Truss (Age II+, deep water)">🔩 Steel Truss</button>
-                  <button type="button" data-bridge-kind="steel_arch" aria-pressed="false" title="Harbour Steel Through-Arch (Age II+, deep water, road &amp; rail)">🌈 Steel Arch</button>
-                  <!-- [feat-infra-lighting] -->
-                  <button type="button" data-bridge-kind="tied_arch" aria-pressed="false" title="Tied-Arch Bowstring Bridge (Age III, deep water, max 20 tiles, road &amp; rail, night LED show)">🏹 Tied Arch</button>
-                  <!-- [/feat-infra-lighting] -->
-                  <button type="button" data-bridge-kind="cantilever_truss" aria-pressed="false" title="Forth Cantilever Steel Truss (Age II+, deep water, road &amp; rail)">🏗️ Cantilever</button>
-                  <button type="button" data-bridge-kind="suspension" aria-pressed="false" title="Suspension Bridge (Age II+, deep water)">🌁 Suspension</button>
-                  <button type="button" data-bridge-kind="cable_stayed" aria-pressed="false" title="Cable-Stayed Harp Span (Age III, deep water, road &amp; rail)">⛵ Cable-Stayed</button>
+                <span id="road-parallel-label" class="density-picker-lbl">Parallel Corridor</span>
+                <div id="road-parallel-toolbar" class="hud-toolbar road-parallel-btns" role="toolbar" focusgroup="toolbar wrap" aria-labelledby="road-parallel-label" aria-controls="city-canvas">
+                  <button type="button" data-parallel-mode="off" aria-pressed="true" title="Single road corridor">Single</button>
+                  <button type="button" data-parallel-mode="twin_oneway" aria-pressed="false" title="Paired opposite-direction one-way roads">Twin 1-Way</button>
+                  <button type="button" data-parallel-mode="parallel" aria-pressed="false" title="Two parallel roads of the selected type">Parallel</button>
+                  <button type="button" data-parallel-mode="rail_avenue" aria-pressed="false" title="Road avenue paired with a parallel rail track">Rail + Ave</button>
+                  <span class="road-parallel-gap" role="group" aria-label="Parallel corridor spacing" hidden>
+                    <span class="road-picker-hint">Gap</span>
+                    <button type="button" data-parallel-spacing="1" aria-pressed="true" disabled title="1-tile spacing between parallel corridors">1t</button>
+                    <button type="button" data-parallel-spacing="2" aria-pressed="false" disabled title="2-tile spacing between parallel corridors">2t</button>
+                  </span>
                 </div>
+                <span id="road-modifier-label" class="density-picker-lbl">Road Modifiers <span class="road-picker-hint">(click/drag on roads)</span></span>
+                <div id="road-modifier-toolbar" class="hud-toolbar road-modifier-btns" role="toolbar" focusgroup="toolbar wrap" aria-labelledby="road-modifier-label" aria-controls="city-canvas">
+                  <button type="button" data-road-modifier="trees" aria-pressed="false" title="Paint street trees along existing roads (+land value, softer noise)">🌳 Trees</button>
+                  <button type="button" data-road-modifier="wide_sidewalks" aria-pressed="false" title="Widen sidewalks along existing roads (+walkability, retail appeal)">🚶 Wide Walk</button>
+                  <button type="button" data-road-modifier="sound_barriers" aria-pressed="false" title="Install sound barriers along existing roads (-traffic noise)">🔇 Sound Wall</button>
+                  <button type="button" data-road-modifier="bike_lane" aria-pressed="false" title="Toggle protected bike lane on existing roads">🚲 Bike</button>
+                  <button type="button" data-road-modifier="bus_lane" aria-pressed="false" title="Toggle dedicated bus lane on existing roads">🚌 Bus</button>
+                  <button type="button" data-road-modifier="truck_ban" aria-pressed="false" title="Ban heavy trucks from existing roads">🚫 No Trucks</button>
+                </div>
+                <details class="smart-subpalette" id="bridge-kind-details">
+                  <summary id="bridge-kind-label">🌉 Bridge Style (11)</summary>
+                  <div id="bridge-kind-toolbar" class="hud-toolbar road-style-btns" role="toolbar" focusgroup="toolbar wrap" aria-labelledby="bridge-kind-label" aria-controls="city-canvas">
+                    <button type="button" data-bridge-kind="wooden_trestle" aria-pressed="false" title="Wooden Trestle (shallow, max 6 tiles)">🪵 Trestle</button>
+                    <button type="button" data-bridge-kind="covered_bridge" aria-pressed="false" title="Timber Covered Bridge (shallow, max 8 tiles, road only)">🏚️ Covered</button>
+                    <button type="button" data-bridge-kind="causeway" aria-pressed="false" title="Stone Causeway (shallow, max 10 tiles)">🪨 Causeway</button>
+                    <button type="button" data-bridge-kind="stone_arch" aria-pressed="true" title="Cut-Stone Arch Bridge (shallow, max 12 tiles)">🏛️ Stone Arch</button>
+                    <button type="button" data-bridge-kind="drawbridge" aria-pressed="false" title="Bascule Drawbridge (Age II+, road only)">🌉 Drawbridge</button>
+                    <button type="button" data-bridge-kind="steel_truss" aria-pressed="false" title="Steel Truss (Age II+, deep water)">🔩 Steel Truss</button>
+                    <button type="button" data-bridge-kind="steel_arch" aria-pressed="false" title="Harbour Steel Through-Arch (Age II+, deep water, road &amp; rail)">🌈 Steel Arch</button>
+                    <!-- [feat-infra-lighting] -->
+                    <button type="button" data-bridge-kind="tied_arch" aria-pressed="false" title="Tied-Arch Bowstring Bridge (Age III, deep water, max 20 tiles, road &amp; rail, night LED show)">🏹 Tied Arch</button>
+                    <!-- [/feat-infra-lighting] -->
+                    <button type="button" data-bridge-kind="cantilever_truss" aria-pressed="false" title="Forth Cantilever Steel Truss (Age II+, deep water, road &amp; rail)">🏗️ Cantilever</button>
+                    <button type="button" data-bridge-kind="suspension" aria-pressed="false" title="Suspension Bridge (Age II+, deep water)">🌁 Suspension</button>
+                    <button type="button" data-bridge-kind="cable_stayed" aria-pressed="false" title="Cable-Stayed Harp Span (Age III, deep water, road &amp; rail)">⛵ Cable-Stayed</button>
+                  </div>
+                </details>
                 <span id="road-autozone-label" class="density-picker-lbl">Roadside Auto-Zone</span>
                 <div id="road-autozone-toolbar" class="hud-toolbar road-autozone-btns" role="toolbar" focusgroup="toolbar wrap" aria-labelledby="road-autozone-label" aria-controls="city-canvas">
                   <button type="button" data-road-zone="none" aria-pressed="true">Off</button>
@@ -570,7 +593,7 @@
                 </div>
               </div>
               <details class="smart-subpalette">
-                <summary>🔀 Interchanges, Smart Stamps &amp; Walls (11)</summary>
+                <summary>🔀 Interchanges, Smart Stamps &amp; Walls (12)</summary>
                 <div role="toolbar" focusgroup="toolbar wrap" aria-label="Interchanges, smart stamps and walls" aria-controls="city-canvas" class="tool-group">
                   <button type="button" data-tool="civ_roundabout_grand" aria-pressed="false" title="3×3 Grand Roundabout Stamp (Age II+) — One-click boulevard traffic circle">
                     <span class="t-ico" aria-hidden="true">⭕</span><span class="t-lbl">Grand Circle 3×3</span>
@@ -583,6 +606,9 @@
                   </button>
                   <button type="button" data-tool="civ_interchange_stack" aria-pressed="false" title="5×5 4-Level Stack Interchange (Age III+) — Free-flowing multi-level flyovers">
                     <span class="t-ico" aria-hidden="true">🛣️</span><span class="t-lbl">Stack 5×5</span>
+                  </button>
+                  <button type="button" data-tool="civ_interchange_ddi" aria-pressed="false" title="5×3 Diverging Diamond Interchange (Age III+) — R rotates; swaps lanes to cut left-turn stalls">
+                    <span class="t-ico" aria-hidden="true">🔀</span><span class="t-lbl">Diverging Diamond 5×3</span>
                   </button>
                   <button type="button" data-tool="civ_avenue_tram_corridor" aria-pressed="false" title="6×1 / Drag Avenue + Center Tramway Corridor (Age II+) — R rotates or drag path with auto tram line">
                     <span class="t-ico" aria-hidden="true">🚊</span><span class="t-lbl">Tram Avenue</span>

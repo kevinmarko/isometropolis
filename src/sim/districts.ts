@@ -189,6 +189,7 @@ export interface DistrictPolicyDef {
   id: DistrictPolicyKey;
   label: string;
   shortLabel: string;
+  icon?: string;
   summary: string;
 }
 
@@ -204,6 +205,7 @@ export const DISTRICT_POLICY_ORDER: readonly DistrictPolicyKey[] = [
   'historicHeightCap',
   'cleanAirZone',
   'nightlifeZone',
+  'heavyTrafficBan',
 ];
 
 export const DISTRICT_POLICY_DEFS: Record<DistrictPolicyKey, DistrictPolicyDef> = {
@@ -280,6 +282,14 @@ export const DISTRICT_POLICY_DEFS: Record<DistrictPolicyKey, DistrictPolicyDef> 
     summary:
       'Boosts nightlife venue income by +25%, but expands late-night noise radius around clubs & casinos to 5 tiles.',
   },
+  heavyTrafficBan: {
+    id: 'heavyTrafficBan',
+    label: 'Heavy Traffic Ban',
+    shortLabel: 'Truck Ban',
+    icon: '🚫',
+    summary:
+      'Diverts through-freight trucks off neighborhood streets while keeping local deliveries flowing.',
+  },
 };
 
 export function createDefaultDistrictPolicies(): DistrictPolicies {
@@ -295,7 +305,25 @@ export function createDefaultDistrictPolicies(): DistrictPolicies {
     historicHeightCap: false,
     cleanAirZone: false,
     nightlifeZone: false,
+    heavyTrafficBan: false,
   };
+}
+
+/** True when a tile carries a per-street heavy-traffic ban or lies inside a district with `heavyTrafficBan`. */
+export function isTileHeavyTrafficBanned(
+  tiles: Tile[][],
+  districts: readonly CityDistrict[] | undefined,
+  t: Tile | undefined
+): boolean {
+  void tiles;
+  if (!t) return false;
+  if (t.heavyTrafficBan) return true;
+  if (t.districtId === null || t.districtId === undefined || !districts) return false;
+  for (let i = 0; i < districts.length; i++) {
+    const d = districts[i];
+    if (d.id === t.districtId) return Boolean(d.policies?.heavyTrafficBan);
+  }
+  return false;
 }
 
 export function generateDistrictName(civ: Civilization, index: number): string {

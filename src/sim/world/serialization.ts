@@ -625,6 +625,10 @@ export function applyWorldSnapshotBody(
         parkCapStyle: t.parkCapStyle && t.parkCapStyle in PARK_CAP_STYLE_DEFS ? t.parkCapStyle : undefined,
         hasBikeLane: t.hasBikeLane ? true : undefined,
         hasBusLane: t.hasBusLane ? true : undefined,
+        hasStreetTrees: t.hasStreetTrees ? true : undefined,
+        hasWideSidewalks: t.hasWideSidewalks ? true : undefined,
+        hasSoundBarriers: t.hasSoundBarriers ? true : undefined,
+        heavyTrafficBan: t.heavyTrafficBan ? true : undefined,
         intersectionControl:
           t.intersectionControl && t.intersectionControl !== 'auto' ? t.intersectionControl : undefined,
         ruinArtifactSeed:

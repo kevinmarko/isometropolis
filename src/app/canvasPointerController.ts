@@ -5,10 +5,12 @@ import type { WorldState } from '../sim/engine.ts';
 import type { HudView } from '../ui/hud.ts';
 import type { ModalsController } from '../ui/modals.ts';
 import type { SoundEngine } from '../audio.ts';
-import { MAP_SIZE, TILE_H, type BridgeKind, type ToolId } from '../types.ts';
+import { MAP_SIZE, TILE_H, type BridgeKind, type ParallelRoadMode, type RoadModifierKind, type ToolId } from '../types.ts';
 import { TOOL_DEFS, isCombatUnitRole } from '../sim/constants.ts';
 import { addDraftItem, isDraftableTool, removeDraftAt, toDraftCorridorSpec } from '../sim/draftPlan.ts';
 import { bridgeKindProblem } from '../sim/roadPlanner.ts';
+import { ROAD_MODIFIER_DEFS, toggleRoadModifier } from '../sim/roadModifiers.ts';
+import { applyParallelCorridorDrag } from '../sim/parallelRoadDrag.ts';
 import { toolBuildMaterial } from '../audio.ts';
 import { tweenedCamera } from '../render3d/cameraTween.ts';
 import { inBounds, centerCameraOnTile, zoomAtScreenPoint, tileToScreenElevated } from '../render/isoMath.ts';
@@ -19,6 +21,10 @@ import { worldToScreen } from '../render3d/dynamicPicker.ts';
 export interface CanvasPointerDeps {
   readonly state: WorldState;
   readonly activeTool: ToolId;
+  readonly activeRoadModifier: RoadModifierKind | null;
+  readonly parallelRoadMode: ParallelRoadMode;
+  readonly parallelRoadSpacing: 1 | 2;
+  readonly clearSecondaryCorridorPreview: () => void;
   readonly viewLayer: any;
   readonly viewportW: any;
   readonly viewportH: any;
@@ -565,6 +571,45 @@ function finishPointerInteraction(e: PointerEvent): void {
     const startSnap = deps.dragStartTile;
     const endSnap = deps.hoverTile ?? startSnap;
     const coords = deps.previewTiles.length > 0 ? deps.previewTiles : startSnap ? [startSnap] : [];
+
+    if (deps.activeTool === 'civ_road' && deps.activeRoadModifier !== null) {
+      const mod = deps.activeRoadModifier;
+      const res = toggleRoadModifier(deps.state, coords, mod) as
+        | number
+        | { appliedCount?: number; changed?: number; reason?: string; message?: string };
+      const changed = typeof res === 'number' ? res : (res.appliedCount ?? res.changed ?? 0);
+      if (changed > 0) {
+        deps.markUnsaved();
+        deps.pendingInteractiveCommit = true;
+        deps.renderer3d?.markInteractiveCommit();
+        deps.hud.updateMetrics(deps.state, true);
+        deps.refreshInspector();
+        const modLabel = ROAD_MODIFIER_DEFS[mod]?.label ?? mod.replace(/_/g, ' ');
+        const msg =
+          typeof res === 'object' && (res.message || res.reason)
+            ? (res.message ?? res.reason!)
+            : `Updated ${modLabel} on ${changed} road tile${changed === 1 ? '' : 's'}.`;
+        deps.hud.announce(msg);
+        deps.sound.playClick();
+      } else {
+        const failMsg =
+          typeof res === 'object' && (res.reason || res.message)
+            ? (res.reason ?? res.message!)
+            : 'Click or drag across existing road tiles to apply that upgrade.';
+        deps.hud.announceFailure(failMsg);
+        deps.sound.playAlert();
+      }
+      deps.clearSecondaryCorridorPreview();
+      deps.dragStartTile = null;
+      deps.dragFlipBend = false;
+      deps.dragBlockGrid = false;
+      deps.dragStraightLock = false;
+      deps.currentCorridorPlan = null;
+      deps.updatePreview();
+      if (deps.canvas.hasPointerCapture(e.pointerId)) deps.canvas.releasePointerCapture(e.pointerId);
+      return;
+    }
+
     const effectiveBlockRing = deps.dragBlockGrid || (deps.forceBlockRing && deps.activeTool === 'civ_road');
     const isCurveActive =
       deps.dragCurveMode &&
@@ -745,6 +790,23 @@ function finishPointerInteraction(e: PointerEvent): void {
       } else {
         commitWithPrompts(deps.state.activeBridgeKind, false);
       }
+    } else if (
+      deps.activeTool === 'civ_road' &&
+      deps.activeRoadModifier === null &&
+      deps.parallelRoadMode !== 'off' &&
+      coords.length >= 2
+    ) {
+      finishCommit(
+        applyParallelCorridorDrag(deps.state, startSnap ?? coords[0], endSnap ?? coords[coords.length - 1], {
+          tool: deps.activeTool,
+          roadStyle: deps.state.activeRoadStyle,
+          mode: deps.parallelRoadMode,
+          offsetTiles: deps.parallelRoadSpacing,
+          side: deps.state.parallelRoadSide,
+          flipBend: deps.dragFlipBend,
+          straightLock: deps.dragStraightLock,
+        })
+      );
     } else {
       finishCommit(
         deps.state.applyToolToTiles(deps.activeTool, coords, {
@@ -754,6 +816,7 @@ function finishPointerInteraction(e: PointerEvent): void {
       );
     }
 
+    deps.clearSecondaryCorridorPreview();
     deps.dragStartTile = null;
     deps.dragFlipBend = false;
     deps.dragBlockGrid = false;
@@ -798,6 +861,7 @@ function cancelPointerGestures(includePan: boolean): void {
   deps.curvePendingStart = null;
   deps.curvePendingControl = null;
   deps.currentCorridorPlan = null;
+  deps.clearSecondaryCorridorPreview();
   if (includePan && deps.isPanning) {
     deps.isPanning = false;
     deps.panButton = 0;

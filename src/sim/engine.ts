@@ -326,6 +326,8 @@ import {
   applyRoadStamp,
   isRoadStampTool,
 } from './roadStamps.ts';
+import { toggleRoadModifier as toggleRoadModifierInWorld, type RoadModifierResult } from './roadModifiers.ts';
+import type { ParallelRoadMode, RoadModifierKind } from '../types.ts';
 // [feat-budget-emergency]
 import { standDownCivicHazards } from './incidents.ts';
 import { createDefaultServiceFunding, normalizeFundingPct } from './budget.ts';
@@ -569,6 +571,10 @@ export class WorldState implements WorldContext {
   public chosenCivId = 1;
   public activeZoneDensity: ZoneDensity = 1;
   public activeRoadStyle: RoadStyle = 'street';
+  /** Transient parallel road corridor drag settings (not saved). */
+  public parallelRoadMode: ParallelRoadMode = 'off';
+  public parallelRoadSpacing: 1 | 2 = 2;
+  public parallelRoadSide: 1 | -1 = 1;
   /** Style the park tool places (PARK_STYLE_DEFS); 'classic' is the original Civic Park. */
   public activeParkStyle: ParkStyle = 'classic';
   /** Style & brush size the pedestrian plaza tool places (PLAZA_STYLE_DEFS). */
@@ -2347,6 +2353,26 @@ export class WorldState implements WorldContext {
 
   public setRoadStyle(style: RoadStyle): void {
     this.activeRoadStyle = style;
+  }
+
+  public setParallelRoadMode(mode: ParallelRoadMode): void {
+    this.parallelRoadMode = mode;
+  }
+
+  public setParallelRoadSpacing(spacing: 1 | 2): void {
+    this.parallelRoadSpacing = spacing;
+  }
+
+  public setParallelRoadSide(side: 1 | -1): void {
+    this.parallelRoadSide = side;
+  }
+
+  public toggleRoadModifier(
+    coords: readonly Coord[],
+    kind: RoadModifierKind,
+    forceValue?: boolean
+  ): RoadModifierResult {
+    return toggleRoadModifierInWorld(this, coords, kind, forceValue);
   }
 
   public setParkStyle(style: ParkStyle): void {

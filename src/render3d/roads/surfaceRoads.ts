@@ -122,6 +122,20 @@ const C = {
   umbrellaRed: rgb('#e11d48'),
   umbrellaBlue: rgb('#0284c7'),
   leaf: rgb('#46983b'),
+  // In-place road modifiers (all concrete/steel strictly >= 0.22 linear luminance)
+  modSteel: rgb('#828d98'),
+  modSteelLight: rgb('#8a95a0'),
+  modConcrete: rgb('#cfd5db'),
+  modConcreteCap: rgb('#e2e8f0'),
+  modLimestone: rgb('#dcd8cc'),
+  modLimestoneCurb: rgb('#bfc5cc'),
+  // Cool acoustic glass pane (e = 0, zero baked daytime yellow)
+  modAcousticGlass: rgb('#8fb0c7'),
+  modGrateSoil: rgb('#6c5844'),
+  modGrateRim: rgb('#7e8792'),
+  modSignRed: rgb('#dc2626'),
+  modSignWhite: rgb('#f1f5f9'),
+  modSignTruck: rgb('#334155'),
 };
 
 /** Base sidewalk colour (shared with the elevated-road entrance apron). */
@@ -2590,7 +2604,7 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
     const hv = hash01(tx, ty, 91);
     const sgn91 = hash01(tx, ty, 92) < 0.5 ? -1 : 1;
     if (topo.armCount === 2 && !topo.isBend && (topo.orthoMask === 5 || topo.orthoMask === 10)) {
-      if (hv < 0.2 && !underOverpass) {
+      if (hv < 0.2 && !underOverpass && !t.hasStreetTrees && !t.hasWideSidewalks) {
         const ns = topo.orthoMask === 5;
         const off = sgn91 * (spec.kRoad + (0.5 - spec.kRoad) * 0.5);
         const along = 0.3 + hash01(tx, ty, 93) * 0.4;
@@ -2618,7 +2632,7 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
       const sg = hv < 0.2 ? sgn91 : (hash01(tx, ty, 101) < 0.5 ? -1 : 1);
       const sOff = sg * (topo.armCount === 1 ? 0.41 : spec.kRoad + (0.5 - spec.kRoad) * 0.6);
       if ((tx + ty) % 2 === 0) {
-        if (topo.armCount === 2 && !underOverhead) {
+        if (topo.armCount === 2 && !underOverhead && !t.hasStreetTrees) {
           const al = 0.25 + hash01(tx, ty, 102) * 0.5;
           const qx = ns2 ? tx + 0.5 + sOff : tx + al;
           const qz = ns2 ? ty + al : ty + 0.5 + sOff;
@@ -3097,6 +3111,559 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
   // 5. Non-highway grade-separated rail-over-road overpass span
   if (underRailOverpass) {
     emitRailOverpassSpan(ctx, tx, ty, t);
+  }
+
+  // 4c..4f. In-place road modifiers (independent of roadStyle; cleanly clear of intersections & crosswalks)
+  if (
+    !countryTrack &&
+    (t.hasWideSidewalks || t.hasStreetTrees || t.hasSoundBarriers || t.heavyTrafficBan)
+  ) {
+    emitRoadModifiers(
+      ctx,
+      tx,
+      ty,
+      t,
+      style,
+      spec,
+      topo,
+      hi,
+      spline,
+      isCurveRoad,
+      isTrueStraight,
+      propNS,
+      isOrthoBend,
+      underOverhead,
+      hasPropBlocker
+    );
+  }
+}
+
+/** Emits a sloped rectangular prism between two 3D base endpoints (horizontal thickness `thick`). */
+function emitSlopedBarSpan(
+  g: GeoBatch,
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+  yBotA: number,
+  yTopA: number,
+  yBotB: number,
+  yTopB: number,
+  thick: number,
+  sideCol: RGB,
+  topCol: RGB = sideCol,
+  e = 0
+): void {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const len = Math.hypot(dx, dz);
+  if (len < 1e-4) return;
+  const nx = (-dz / len) * thick * 0.5;
+  const nz = (dx / len) * thick * 0.5;
+  const aLBot: V3 = [ax + nx, yBotA, az + nz];
+  const aRBot: V3 = [ax - nx, yBotA, az - nz];
+  const aLTop: V3 = [ax + nx, yTopA, az + nz];
+  const aRTop: V3 = [ax - nx, yTopA, az - nz];
+  const bLBot: V3 = [bx + nx, yBotB, bz + nz];
+  const bRBot: V3 = [bx - nx, yBotB, bz - nz];
+  const bLTop: V3 = [bx + nx, yTopB, bz + nz];
+  const bRTop: V3 = [bx - nx, yTopB, bz - nz];
+  const darkSide = shade(sideCol, 0.9);
+  g.quad(aRTop, aLTop, bLTop, bRTop, topCol, e);
+  g.quad(aLBot, bLBot, bLTop, aLTop, sideCol, e);
+  g.quad(bRBot, aRBot, aRTop, bRTop, darkSide, e);
+  g.quad(aRBot, aRTop, aLTop, aLBot, darkSide, e);
+  g.quad(bLBot, bLTop, bRTop, bRBot, darkSide, e);
+}
+
+/**
+ * Emits a sleek acoustic sound barrier span: brushed-steel H-posts (#828d98),
+ * bright concrete kick-wall (#cfd5db), glossy opaque cool glass upper pane (ctx.batches.glass, e=0),
+ * and brushed-steel top rail (#8a95a0). Shared by surface roads and bridges.
+ */
+export function emitAcousticBarrierSpan(
+  ctx: ChunkBuildContext,
+  ax: number,
+  az: number,
+  yBaseA: number,
+  bx: number,
+  bz: number,
+  yBaseB: number,
+  withMidPost = true
+): void {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const len = Math.hypot(dx, dz);
+  if (len < 0.08) return;
+  const ux = dx / len;
+  const uz = dz / len;
+  const gSolid = ctx.batches.solid;
+  const gMetal = ctx.batches.metal;
+  const gGlass = ctx.batches.glass;
+
+  const postW = 0.022;
+  const postH = 0.255;
+  const kickTop = 0.084;
+  const glassBot = 0.086;
+  const glassTop = 0.241;
+  const railBot = 0.243;
+  const railTop = 0.255;
+
+  const stations: number[] = withMidPost && len >= 0.56 ? [0, 0.5, 1] : [0, 1];
+  const rotY = Math.atan2(ux, uz);
+  for (const s of stations) {
+    const px = ax + dx * s;
+    const pz = az + dz * s;
+    const py = yBaseA + (yBaseB - yBaseA) * s;
+    gMetal.box(px, py - 0.004, pz, postW, postH + 0.004, postW, C.modSteel, {
+      top: C.modSteelLight,
+      rotY,
+      noBottom: true,
+    });
+  }
+
+  const gap = postW * 0.5 + 0.002;
+  for (let i = 0; i < stations.length - 1; i++) {
+    const s0 = stations[i];
+    const s1 = stations[i + 1];
+    const segLen = (s1 - s0) * len;
+    if (segLen <= gap * 2 + 0.02) continue;
+    const d0 = s0 * len + gap;
+    const d1 = s1 * len - gap;
+    const u0 = d0 / len;
+    const u1 = d1 / len;
+    const x0 = ax + ux * d0;
+    const z0 = az + uz * d0;
+    const x1 = ax + ux * d1;
+    const z1 = az + uz * d1;
+    const y0 = yBaseA + (yBaseB - yBaseA) * u0;
+    const y1 = yBaseA + (yBaseB - yBaseA) * u1;
+
+    // Bright concrete kick-wall (#cfd5db >= 0.22 lin lum)
+    emitSlopedBarSpan(gSolid, x0, z0, x1, z1, y0 - 0.004, y0 + kickTop, y1 - 0.004, y1 + kickTop, 0.016, C.modConcrete, C.modConcreteCap);
+    // Cool glossy opaque acoustic glass upper panel (e = 0, zero baked daytime yellow)
+    emitSlopedBarSpan(gGlass, x0, z0, x1, z1, y0 + glassBot, y0 + glassTop, y1 + glassBot, y1 + glassTop, 0.009, C.modAcousticGlass, C.modAcousticGlass, 0);
+    // Brushed-steel top rail (#8a95a0 >= 0.22 lin lum)
+    emitSlopedBarSpan(gMetal, x0, z0, x1, z1, y0 + railBot, y0 + railTop, y1 + railBot, y1 + railTop, 0.016, C.modSteelLight, C.modConcreteCap);
+  }
+}
+
+/** Emits a vertical oriented octagonal disc centered at (cx, cy, cz) facing unit (fx, fz). */
+function emitVerticalOctDisc(
+  g: GeoBatch,
+  cx: number,
+  cy: number,
+  cz: number,
+  fx: number,
+  fz: number,
+  radius: number,
+  halfThick: number,
+  col: RGB
+): void {
+  const fl = Math.hypot(fx, fz) || 1;
+  const nx = fx / fl;
+  const nz = fz / fl;
+  const ux = -nz;
+  const uz = nx;
+  const segs = 8;
+  const frontC: V3 = [cx + nx * halfThick, cy, cz + nz * halfThick];
+  const backC: V3 = [cx - nx * halfThick, cy, cz - nz * halfThick];
+  for (let i = 0; i < segs; i++) {
+    const a0 = (i / segs) * Math.PI * 2 + Math.PI / segs;
+    const a1 = ((i + 1) / segs) * Math.PI * 2 + Math.PI / segs;
+    const c0 = Math.cos(a0) * radius;
+    const s0 = Math.sin(a0) * radius;
+    const c1 = Math.cos(a1) * radius;
+    const s1 = Math.sin(a1) * radius;
+    const f0: V3 = [frontC[0] + ux * c0, frontC[1] + s0, frontC[2] + uz * c0];
+    const f1: V3 = [frontC[0] + ux * c1, frontC[1] + s1, frontC[2] + uz * c1];
+    const b0: V3 = [backC[0] + ux * c0, backC[1] + s0, backC[2] + uz * c0];
+    const b1: V3 = [backC[0] + ux * c1, backC[1] + s1, backC[2] + uz * c1];
+    g.tri(frontC, f0, f1, col);
+    g.tri(backC, b1, b0, shade(col, 0.92));
+    g.quad(f0, b0, b1, f1, shade(col, 0.88));
+  }
+}
+
+/** Emits a vertical oriented octagonal prohibit ring at offset `faceOff` along both front & back sign faces. */
+function emitVerticalOctRingBothSides(
+  g: GeoBatch,
+  cx: number,
+  cy: number,
+  cz: number,
+  fx: number,
+  fz: number,
+  rIn: number,
+  rOut: number,
+  faceOff: number,
+  col: RGB
+): void {
+  const fl = Math.hypot(fx, fz) || 1;
+  const nx = fx / fl;
+  const nz = fz / fl;
+  const ux = -nz;
+  const uz = nx;
+  const segs = 8;
+  for (const sgn of [1, -1] as const) {
+    const ox = cx + nx * faceOff * sgn;
+    const oz = cz + nz * faceOff * sgn;
+    for (let i = 0; i < segs; i++) {
+      const a0 = (i / segs) * Math.PI * 2 + Math.PI / segs;
+      const a1 = ((i + 1) / segs) * Math.PI * 2 + Math.PI / segs;
+      const c0 = Math.cos(a0);
+      const s0 = Math.sin(a0);
+      const c1 = Math.cos(a1);
+      const s1 = Math.sin(a1);
+      const i0: V3 = [ox + ux * c0 * rIn, cy + s0 * rIn, oz + uz * c0 * rIn];
+      const o0: V3 = [ox + ux * c0 * rOut, cy + s0 * rOut, oz + uz * c0 * rOut];
+      const o1: V3 = [ox + ux * c1 * rOut, cy + s1 * rOut, oz + uz * c1 * rOut];
+      const i1: V3 = [ox + ux * c1 * rIn, cy + s1 * rIn, oz + uz * c1 * rIn];
+      if (sgn > 0) g.quad(i0, o0, o1, i1, col);
+      else g.quad(i0, i1, o1, o0, col);
+    }
+  }
+}
+
+/** Emits an oriented vertical rectangle (thin plate facing `±(fx, fz)`) centered at (cx, cy, cz). */
+function emitVerticalPlateBothSides(
+  g: GeoBatch,
+  cx: number,
+  cy: number,
+  cz: number,
+  fx: number,
+  fz: number,
+  u0: number,
+  u1: number,
+  v0: number,
+  v1: number,
+  faceOff: number,
+  col: RGB,
+  rotRad = 0
+): void {
+  const fl = Math.hypot(fx, fz) || 1;
+  const nx = fx / fl;
+  const nz = fz / fl;
+  const ux = -nz;
+  const uz = nx;
+  const cr = Math.cos(rotRad);
+  const sr = Math.sin(rotRad);
+  const pt = (u: number, v: number, sgn: number): V3 => {
+    const ru = u * cr - v * sr;
+    const rv = u * sr + v * cr;
+    return [cx + nx * faceOff * sgn + ux * ru, cy + rv, cz + nz * faceOff * sgn + uz * ru];
+  };
+  g.quad(pt(u0, v0, 1), pt(u1, v0, 1), pt(u1, v1, 1), pt(u0, v1, 1), col);
+  g.quad(pt(u0, v0, -1), pt(u0, v1, -1), pt(u1, v1, -1), pt(u1, v0, -1), col);
+}
+
+/**
+ * Emits a compact regulatory "NO TRUCKS" curbside signpost:
+ * thin brushed-steel pole + circular white sign face with red prohibit ring,
+ * dark-slate truck silhouette bar, and red diagonal prohibit slash.
+ * Shared by surface roads and bridges.
+ */
+export function emitNoTrucksSign(
+  ctx: ChunkBuildContext,
+  sx: number,
+  baseY: number,
+  sz: number,
+  facingX: number,
+  facingZ: number
+): void {
+  const gMetal = ctx.batches.metal;
+  const gSolid = ctx.batches.solid;
+  const poleH = 0.22;
+  const signY = baseY + poleH;
+
+  // Brushed-steel pole (#828d98 >= 0.22 lin lum)
+  gMetal.box(sx, baseY - 0.002, sz, 0.011, poleH - 0.04, 0.011, C.modSteel, {
+    top: C.modSteelLight,
+    noBottom: true,
+  });
+
+  // White circular sign face (always visible silhouette)
+  emitVerticalOctDisc(gSolid, sx, signY, sz, facingX, facingZ, 0.056, 0.0055, C.modSignWhite);
+  // Crisp red outer prohibit ring (+2mm proud on both faces)
+  emitVerticalOctRingBothSides(gSolid, sx, signY, sz, facingX, facingZ, 0.041, 0.055, 0.0076, C.modSignRed);
+
+  // Readable close-up detail: dark-slate truck silhouette bar + red diagonal slash (staggered planes)
+  nearOnly(gSolid, () => {
+    // Cargo box (left) + cab (right)
+    emitVerticalPlateBothSides(gSolid, sx, signY, sz, facingX, facingZ, -0.028, 0.010, -0.010, 0.016, 0.0094, C.modSignTruck);
+    emitVerticalPlateBothSides(gSolid, sx, signY, sz, facingX, facingZ, 0.012, 0.028, -0.010, 0.006, 0.0094, C.modSignTruck);
+    // Red diagonal prohibit slash across the truck silhouette (+1.8mm proud of truck)
+    emitVerticalPlateBothSides(gSolid, sx, signY, sz, facingX, facingZ, -0.042, 0.042, -0.006, 0.006, 0.0112, C.modSignRed, -Math.PI * 0.25);
+  });
+}
+
+function emitRoadModifiers(
+  ctx: ChunkBuildContext,
+  tx: number,
+  ty: number,
+  t: Tile,
+  style: RoadStyle,
+  spec: { kRoad: number; kCurb: number; hasSidewalk: boolean; sidewalkH: number; medianHalfW: number },
+  topo: { orthoMask: number; diagMask: number; armCount: number; isBend: boolean },
+  hi: TileHeightInfo,
+  spline: { centerline: V3[]; startTan?: [number, number]; endTan?: [number, number] },
+  isCurveRoad: boolean,
+  isTrueStraight: boolean,
+  propNS: boolean,
+  isOrthoBend: boolean,
+  underOverhead: boolean,
+  hasPropBlocker: boolean
+): void {
+  const gSolid = ctx.batches.solid;
+  const gGround = ctx.batches.ground;
+  const gMetal = ctx.batches.metal;
+  const yAt = hi.yAt;
+
+  const baseEdgeH = spec.hasSidewalk ? spec.sidewalkH : style === 'highway' ? 0.012 : 0.002;
+  const hasLaneOverlay = Boolean(t.hasBikeLane || t.hasBusLane);
+  const promOverhang = hasLaneOverlay ? 0.006 : Math.min(0.026, spec.kRoad * 0.085);
+  const promTopH = baseEdgeH + 0.0068; // clears KERB_LIP_LIFT (0.0045) by 2.3 mm
+  const activeEdgeH = t.hasWideSidewalks && (isTrueStraight || isCurveRoad) ? promTopH : baseEdgeH;
+
+  // 4c. Widened limestone/concrete pedestrian promenade sidewalks (independent of roadStyle)
+  if (t.hasWideSidewalks && topo.armCount < 3) {
+    const outerInset = 0.006;
+    const roadEdgeDist = Math.max(0.055, spec.kRoad - promOverhang);
+    if (isTrueStraight) {
+      const stripW = Math.max(0.04, 0.5 - outerInset - roadEdgeDist);
+      for (const side of [-1, 1] as const) {
+        const innerDist = roadEdgeDist;
+        const outerDist = 0.5 - outerInset;
+        const midDist = (innerDist + outerDist) * 0.5;
+        const x0 = propNS ? tx + 0.5 + side * midDist : tx + 0.006;
+        const x1 = propNS ? tx + 0.5 + side * midDist : tx + 0.994;
+        const z0 = propNS ? ty + 0.006 : ty + 0.5 + side * midDist;
+        const z1 = propNS ? ty + 0.994 : ty + 0.5 + side * midDist;
+        emitSlopedBarSpan(
+          gSolid,
+          x0,
+          z0,
+          x1,
+          z1,
+          yAt(x0, z0) - 0.002,
+          yAt(x0, z0) + promTopH,
+          yAt(x1, z1) - 0.002,
+          yAt(x1, z1) + promTopH,
+          stripW,
+          C.modLimestoneCurb,
+          C.modLimestone
+        );
+        // Subtle bevel curb riser along the road-facing lip
+        const curbOff = innerDist + 0.011;
+        const cx0 = propNS ? tx + 0.5 + side * curbOff : tx + 0.006;
+        const cx1 = propNS ? tx + 0.5 + side * curbOff : tx + 0.994;
+        const cz0 = propNS ? ty + 0.006 : ty + 0.5 + side * curbOff;
+        const cz1 = propNS ? ty + 0.994 : ty + 0.5 + side * curbOff;
+        emitSlopedBarSpan(
+          gSolid,
+          cx0,
+          cz0,
+          cx1,
+          cz1,
+          yAt(cx0, cz0) + promTopH,
+          yAt(cx0, cz0) + promTopH + 0.0032,
+          yAt(cx1, cz1) + promTopH,
+          yAt(cx1, cz1) + promTopH + 0.0032,
+          0.02,
+          C.modConcrete,
+          C.modConcreteCap
+        );
+        // Close-up promenade bench & brushed-steel bollard accents on non-intersection spans
+        if (!hasPropBlocker && style !== 'highway') {
+          nearOnly(gSolid, () => {
+            const propDist = Math.min(0.455, innerDist + stripW * 0.55);
+            if (side === ((tx + ty) % 2 === 0 ? -1 : 1) && style !== 'bus_tram') {
+              const bx = propNS ? tx + 0.5 + side * propDist : tx + 0.5;
+              const bz = propNS ? ty + 0.5 : ty + 0.5 + side * propDist;
+              emitSidewalkBench(gSolid, bx, yAt(bx, bz) + promTopH, bz, propNS);
+            }
+            for (const along of [0.38, 0.62]) {
+              const lx = propNS ? tx + 0.5 + side * (innerDist + 0.018) : tx + along;
+              const lz = propNS ? ty + along : ty + 0.5 + side * (innerDist + 0.018);
+              gSolid.cylinder(lx, yAt(lx, lz) + promTopH + 0.0032, lz, 0.0075, 0.036, C.modSteel, 6);
+            }
+          });
+        }
+      }
+    } else if (isCurveRoad && spline.centerline.length >= 2) {
+      const stripW = Math.max(0.04, Math.min(0.20, 0.49 - roadEdgeDist));
+      const midOff = roadEdgeDist + stripW * 0.5;
+      emitConformingRibbon(gGround, hi, spline.centerline, stripW, C.modLimestone, promTopH, midOff, 0, false, spline.startTan, spline.endTan);
+      emitConformingRibbon(gGround, hi, spline.centerline, stripW, C.modLimestone, promTopH, -midOff, 0, false, spline.startTan, spline.endTan);
+      emitConformingRibbon(gGround, hi, spline.centerline, 0.02, C.modConcreteCap, promTopH + 0.0032, roadEdgeDist + 0.01, 0, false, spline.startTan, spline.endTan);
+      emitConformingRibbon(gGround, hi, spline.centerline, 0.02, C.modConcreteCap, promTopH + 0.0032, -(roadEdgeDist + 0.01), 0, false, spline.startTan, spline.endTan);
+    }
+  }
+
+  // 4d. Street trees in neat stone/earth tree grates (skipping 3-/4-way intersections & under overheads)
+  if (t.hasStreetTrees && topo.armCount < 3 && !underOverhead && !t.hasRailCrossing && !t.hasSubwayStation) {
+    const emitTreeInGrate = (px: number, pz: number, grateW: number, treeScale: number): void => {
+      const gBase = yAt(px, pz) + activeEdgeH; // seated cleanly on sidewalk/promenade (no floating gap!)
+      const gRimH = 0.011;
+      gSolid.box(px, gBase, pz, grateW, gRimH, grateW, C.modGrateRim, { top: C.modConcrete });
+      const soilW = grateW * 0.72;
+      gSolid.box(px, gBase + gRimH, pz, soilW, 0.003, soilW, C.modGrateSoil, { noBottom: true });
+      nearOnly(gMetal, () => {
+        const barY = gBase + gRimH + 0.003;
+        gMetal.box(px, barY, pz, grateW * 0.70, 0.0025, 0.007, C.modSteel, { noBottom: true });
+        gMetal.box(px, barY + 0.0025, pz, 0.007, 0.0025, grateW * 0.70, C.modSteel, { noBottom: true });
+      });
+      emitSeasonalRoadTree(ctx, gSolid, px, gBase + gRimH + 0.003, pz, treeScale, C.leaf);
+    };
+
+    const availW = Math.max(0.055, 0.5 - spec.kRoad);
+    if (isTrueStraight) {
+      if (style === 'highway') {
+        // Highway Jersey parapet fills [0.41..0.47]; skip grates when parapet/barrier fills margin
+      } else {
+        const grateW = Math.min(0.082, availW * 0.64);
+        const edgeDist = Math.min(spec.kCurb - grateW * 0.5, Math.max(spec.kRoad + grateW * 0.5 + 0.010, 0.5 - availW * 0.50));
+        const alongs: readonly number[] = hasPropBlocker ? [0.25] : [0.25, 0.75];
+        for (const along of alongs) {
+          for (const side of [-1, 1] as const) {
+            const px = propNS ? tx + 0.5 + side * edgeDist : tx + along;
+            const pz = propNS ? ty + along : ty + 0.5 + side * edgeDist;
+            emitTreeInGrate(px, pz, grateW, 0.48);
+          }
+        }
+      }
+    } else if (isCurveRoad && spline.centerline.length >= 2) {
+      const midPt = spline.centerline[Math.floor(spline.centerline.length / 2)];
+      const prevPt = spline.centerline[Math.max(0, Math.floor(spline.centerline.length / 2) - 1)];
+      const nextPt = spline.centerline[Math.min(spline.centerline.length - 1, Math.floor(spline.centerline.length / 2) + 1)];
+      let dx = nextPt[0] - prevPt[0];
+      let dz = nextPt[2] - prevPt[2];
+      const dl = Math.hypot(dx, dz) || 1;
+      dx /= dl;
+      dz /= dl;
+      const nx = -dz;
+      const nz = dx;
+      const grateW = Math.min(0.092, availW * 0.68);
+      const off = Math.min(0.45 - grateW * 0.5, spec.kRoad + availW * 0.5);
+      for (const side of [-1, 1] as const) {
+        const px = Math.max(tx + 0.06, Math.min(tx + 0.94, midPt[0] + nx * side * off));
+        const pz = Math.max(ty + 0.06, Math.min(ty + 0.94, midPt[2] + nz * side * off));
+        emitTreeInGrate(px, pz, grateW, 0.46);
+      }
+    } else if (isOrthoBend) {
+      // Single neat street tree tucked safely on the outer corner apron of a 90° bend
+      const bc = computeBendCurves(tx, ty, topo.orthoMask, spec.kRoad, 4);
+      const px = bc.outerCorner[0] + bc.sx * 0.14;
+      const pz = bc.outerCorner[1] + bc.sz * 0.14;
+      emitTreeInGrate(px, pz, 0.095, 0.48);
+    }
+  }
+
+  // 4e. Acoustic sound barriers along outer road/highway edges (grounded skirt, no median doubling, seamless runs)
+  if (t.hasSoundBarriers && topo.armCount < 3) {
+    // Ground skirt down past bare grass when barEdgeDist sits outside kCurb without wide sidewalks
+    const barBaseOff = t.hasWideSidewalks ? activeEdgeH : -0.008;
+    const barEdgeDist = 0.484; // 0.016 inside tile border -> clears highway Jersey parapet, trees, lamps & cars
+    if (isTrueStraight) {
+      const prevRunT = propNS ? ctx.tiles[ty - 1]?.[tx] : ctx.tiles[ty]?.[tx - 1];
+      const nextRunT = propNS ? ctx.tiles[ty + 1]?.[tx] : ctx.tiles[ty]?.[tx + 1];
+      const a0 = prevRunT?.hasSoundBarriers ? 0.0 : 0.024;
+      const a1 = nextRunT?.hasSoundBarriers ? 1.0 : 0.976;
+      for (const side of [-1, 1] as const) {
+        // Skip interior median barrier when adjacent tile is a flush parallel road with sound barriers
+        const latT = propNS ? ctx.tiles[ty]?.[tx + side] : ctx.tiles[ty + side]?.[tx];
+        if (latT && latT.structure === 'road' && latT.hasSoundBarriers) continue;
+        const x0 = propNS ? tx + 0.5 + side * barEdgeDist : tx + a0;
+        const x1 = propNS ? tx + 0.5 + side * barEdgeDist : tx + a1;
+        const z0 = propNS ? ty + a0 : ty + 0.5 + side * barEdgeDist;
+        const z1 = propNS ? ty + a1 : ty + 0.5 + side * barEdgeDist;
+        emitAcousticBarrierSpan(
+          ctx,
+          x0,
+          z0,
+          yAt(x0, z0) + barBaseOff,
+          x1,
+          z1,
+          yAt(x1, z1) + barBaseOff,
+          true
+        );
+      }
+    } else if (isCurveRoad && spline.centerline.length >= 2) {
+      const off = Math.min(0.478, spec.kRoad + 0.072);
+      const pts = spline.centerline;
+      const n = pts.length;
+      for (const side of [-1, 1] as const) {
+        const p0 = pts[0];
+        const p1 = pts[n - 1];
+        const t0 = spline.startTan ?? [pts[1][0] - p0[0], pts[1][2] - p0[2]];
+        const t1 = spline.endTan ?? [p1[0] - pts[n - 2][0], p1[2] - pts[n - 2][2]];
+        const l0 = Math.hypot(t0[0], t0[1]) || 1;
+        const l1 = Math.hypot(t1[0], t1[1]) || 1;
+        const ax = Math.max(tx + 0.02, Math.min(tx + 0.98, p0[0] + (-t0[1] / l0) * side * off));
+        const az = Math.max(ty + 0.02, Math.min(ty + 0.98, p0[2] + (t0[0] / l0) * side * off));
+        const bx = Math.max(tx + 0.02, Math.min(tx + 0.98, p1[0] + (-t1[1] / l1) * side * off));
+        const bz = Math.max(ty + 0.02, Math.min(ty + 0.98, p1[2] + (t1[0] / l1) * side * off));
+        emitAcousticBarrierSpan(ctx, ax, az, yAt(ax, az) + barBaseOff, bx, bz, yAt(bx, bz) + barBaseOff, true);
+      }
+    } else if (isOrthoBend) {
+      // Only line the two non-connected outer border edges so cars turning the bend never clip barriers
+      const eOff = 0.016;
+      if ((topo.orthoMask & 1) === 0) {
+        emitAcousticBarrierSpan(ctx, tx + 0.03, ty + eOff, yAt(tx + 0.03, ty + eOff) + barBaseOff, tx + 0.97, ty + eOff, yAt(tx + 0.97, ty + eOff) + barBaseOff, true);
+      }
+      if ((topo.orthoMask & 4) === 0) {
+        emitAcousticBarrierSpan(ctx, tx + 0.03, ty + 1 - eOff, yAt(tx + 0.03, ty + 1 - eOff) + barBaseOff, tx + 0.97, ty + 1 - eOff, yAt(tx + 0.97, ty + 1 - eOff) + barBaseOff, true);
+      }
+      if ((topo.orthoMask & 8) === 0) {
+        emitAcousticBarrierSpan(ctx, tx + eOff, ty + 0.03, yAt(tx + eOff, ty + 0.03) + barBaseOff, tx + eOff, ty + 0.97, yAt(tx + eOff, ty + 0.97) + barBaseOff, true);
+      }
+      if ((topo.orthoMask & 2) === 0) {
+        emitAcousticBarrierSpan(ctx, tx + 1 - eOff, ty + 0.03, yAt(tx + 1 - eOff, ty + 0.03) + barBaseOff, tx + 1 - eOff, ty + 0.97, yAt(tx + 1 - eOff, ty + 0.97) + barBaseOff, true);
+      }
+    }
+  }
+
+  // 4f. Heavy Traffic / Truck Ban regulatory signpost & far-readable red-white curb marker strip
+  if (t.heavyTrafficBan && !t.hasSubwayStation) {
+    if (isTrueStraight) {
+      // Subtle red-white curb marker strip (visible even at far zoom; strictly above kerb lip & bevel riser)
+      const stripLift = t.hasWideSidewalks ? promTopH + 0.0040 : baseEdgeH + 0.0062;
+      const stripDist = Math.min(0.455, spec.kRoad + 0.028);
+      for (const side of [-1, 1] as const) {
+        const segs: ReadonlyArray<[number, number, RGB]> = [
+          [0.32, 0.44, C.modSignRed],
+          [0.44, 0.56, C.modSignWhite],
+          [0.56, 0.68, C.modSignRed],
+        ];
+        for (const [a0, a1, col] of segs) {
+          const sx0 = propNS ? tx + 0.5 + side * stripDist : tx + a0;
+          const sx1 = propNS ? tx + 0.5 + side * stripDist : tx + a1;
+          const sz0 = propNS ? ty + a0 : ty + 0.5 + side * stripDist;
+          const sz1 = propNS ? ty + a1 : ty + 0.5 + side * stripDist;
+          emitConformingRibbon(gGround, hi, [[sx0, 0, sz0], [sx1, 0, sz1]], 0.018, col, stripLift);
+        }
+      }
+      // Curbside "NO TRUCKS" signpost at mid-span (0.50) clear of street tree canopies at 0.25/0.75
+      if ((tx + ty) % 2 === 0 || topo.armCount === 1) {
+        const signSide = (tx + ty) % 2 === 0 ? -1 : 1;
+        const signOff = Math.min(0.452, spec.kRoad + (t.hasWideSidewalks ? 0.036 : 0.048));
+        const signX = propNS ? tx + 0.5 + signSide * signOff : tx + 0.50;
+        const signZ = propNS ? ty + 0.50 : ty + 0.5 + signSide * signOff;
+        const signBaseY = yAt(signX, signZ) + (style === 'highway' ? Math.max(activeEdgeH, 0.044) : activeEdgeH);
+        emitNoTrucksSign(ctx, signX, signBaseY, signZ, propNS ? 0 : 1, propNS ? 1 : 0);
+      }
+    } else if (isCurveRoad && spline.centerline.length >= 2) {
+      const p0 = spline.centerline[Math.floor(spline.centerline.length * 0.25)];
+      const p1 = spline.centerline[Math.floor(spline.centerline.length * 0.75)];
+      let dx = p1[0] - p0[0];
+      let dz = p1[2] - p0[2];
+      const dl = Math.hypot(dx, dz) || 1;
+      dx /= dl;
+      dz /= dl;
+      const signOff = Math.min(0.448, spec.kRoad + 0.048);
+      const signX = Math.max(tx + 0.08, Math.min(tx + 0.92, p0[0] + -dz * signOff));
+      const signZ = Math.max(ty + 0.08, Math.min(ty + 0.92, p0[2] + dx * signOff));
+      emitNoTrucksSign(ctx, signX, yAt(signX, signZ) + activeEdgeH, signZ, dx, dz);
+    }
   }
 }
 
