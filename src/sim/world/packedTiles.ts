@@ -80,6 +80,26 @@ export const PACKED_TILE_BYTES = 11;
 export const PACKED_RESOURCE_BYTE = 4;
 /** Shift that brings the deposit slot down from the high nibble of `PACKED_RESOURCE_BYTE`. */
 export const PACKED_RESOURCE_SHIFT = 4;
+/**
+ * Maximum number of inline `PACKED_STRUCTURES` entries encoded in the 11-byte tile buffer.
+ * Indices `0..254` stay in `b6` (`sHi === 0`, byte-identical to legacy saves); indices `255..4093` shift by +1
+ * across 4 spare high bits (`b7` bit 7, `b8` bits 6..7, `b10` bit 7). Wire code `255` is reserved for overflow / legacy `'none'`.
+ */
+export const PACKED_STRUCTURE_MAX_INLINE = 4094;
+
+export function encodePackedStructureWire(sIdx: number | undefined): number {
+  if (sIdx === undefined || !Number.isInteger(sIdx) || sIdx < 0 || sIdx >= PACKED_STRUCTURE_MAX_INLINE) {
+    return 255;
+  }
+  return sIdx < 255 ? sIdx : sIdx + 1;
+}
+
+export function decodePackedStructureIdx(b6: number, b7: number, b8: number, b10: number): number | null {
+  const hi = ((b7 >> 7) & 1) | (((b8 >> 6) & 0x03) << 1) | (((b10 >> 7) & 1) << 3);
+  const wire = b6 | (hi << 8);
+  if (wire === 255) return null;
+  return wire < 255 ? wire : wire - 1;
+}
 
 const PACKED_ZONES: readonly ZoneCategory[] = [
   'none',
@@ -479,10 +499,10 @@ export function encodePackedTiles(tiles: Tile[][]): {
       }
 
       const sIdx = PACKED_STRUCTURE_IDX.get(t.structure);
-      if (sIdx !== undefined && sIdx <= 254) {
-        bytes[base + 6] = sIdx;
-      } else {
-        bytes[base + 6] = 255;
+      const sWire = encodePackedStructureWire(sIdx);
+      const sHi = (sWire >> 8) & 0x0f;
+      bytes[base + 6] = sWire & 0xff;
+      if (sWire === 255) {
         setExtra('su', t.structure);
       }
 
@@ -495,7 +515,8 @@ export function encodePackedTiles(tiles: Tile[][]): {
       bytes[base + 7] =
         ((zIdx ?? 0) & 0x03) |
         (((zdValid ? t.zoneDensity - 1 : 0) & 0x03) << 2) |
-        (((seValid ? t.structureEra - 1 : 0) & 0x07) << 4);
+        (((seValid ? t.structureEra - 1 : 0) & 0x07) << 4) |
+        ((sHi & 1) << 7);
 
       const lvlValid = Number.isInteger(t.level) && t.level >= 1 && t.level <= 4;
       if (!lvlValid) setExtra('lv2', t.level);
@@ -509,7 +530,10 @@ export function encodePackedTiles(tiles: Tile[][]): {
           setExtra('rsy', t.roadStyle);
         }
       }
-      bytes[base + 8] = ((lvlValid ? t.level - 1 : 0) & 0x03) | ((rsCode & 0x0f) << 2);
+      bytes[base + 8] =
+        ((lvlValid ? t.level - 1 : 0) & 0x03) |
+        ((rsCode & 0x0f) << 2) |
+        (((sHi >> 1) & 0x03) << 6);
 
       const muUndef = t.missingUtility === undefined ? 1 : 0;
       let muCode = 0;
@@ -532,7 +556,8 @@ export function encodePackedTiles(tiles: Tile[][]): {
         (bp100 << 3) |
         (rcUndef << 4) |
         (rc100 << 5) |
-        (muUndef << 6);
+        (muUndef << 6) |
+        (((sHi >> 3) & 1) << 7);
 
       if (t.resourceAmount !== 0) setExtra('ra', t.resourceAmount);
       if (t.hp !== 0) setExtra('hp', t.hp);
@@ -691,6 +716,7 @@ export function decodePackedTiles(raw: PackedSnapshotPayload): Tile[][] {
       const rsCode = (b8 >> 2) & 0x0f;
       const muCode = b10 & 0x07;
       const muUndef = (b10 & 64) !== 0;
+      const sIdx = decodePackedStructureIdx(b6, b7, b8, b10);
 
       const rawZone = ex?.zo;
       const decodedZone: ZoneCategory =
@@ -715,7 +741,7 @@ export function decodePackedTiles(raw: PackedSnapshotPayload): Tile[][] {
         ownerCivId: b5 === 0 ? null : b5 === 255 ? ((ex?.oc as number | null) ?? null) : b5,
         zone: decodedZone,
         zoneDensity: (ex?.zd as 1 | 2 | 3) ?? ((((b7 >> 2) & 0x03) + 1) as 1 | 2 | 3),
-        structure: (ex?.su as StructureType) ?? (b6 === 255 ? 'none' : (PACKED_STRUCTURES[b6] ?? 'none')),
+        structure: (ex?.su as StructureType) ?? (sIdx === null ? 'none' : (PACKED_STRUCTURES[sIdx] ?? 'none')),
         structureEra: (ex?.se as EraId) ?? ((((b7 >> 4) & 0x07) + 1) as EraId),
         level: (ex?.lv2 as 1 | 2 | 3 | 4) ?? (((b8 & 0x03) + 1) as 1 | 2 | 3 | 4),
         hp: (ex?.hp as number) ?? 0,

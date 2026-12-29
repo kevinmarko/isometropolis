@@ -56,7 +56,8 @@ Why: the player asked for five interconnected city-builder systems modeled on CS
 ## Determinism and saves
 
 - `ERA_SCHEMA_REVISION` stays `8`.
-- All 13 new structures are appended after `origin/main`'s `shophouse`, `mixed_block`, `mixed_tower` in `PACKED_STRUCTURES` (`src/sim/world/packedTiles.ts`), total `236` `StructureType` values (`<= 254` uint8 slot limit).
+- All 13 new structures are appended after `origin/main`'s `shophouse`, `mixed_block`, `mixed_tower` in `PACKED_STRUCTURES` (`src/sim/world/packedTiles.ts`), total `236` `StructureType` values. Inline encoding now spans 12 bits (`PACKED_STRUCTURE_MAX_INLINE = 4094`, **3,858 free slots**, wire `255` reserved for overflow / legacy `'none'`) using 4 spare high bits across `b7` bit 7, `b8` bits 6..7, and `b10` bit 7 while keeping `PACKED_TILE_BYTES = 11` and byte-identical `sHi === 0` codes for indices `0..254`.
+- Finished `tsunami_buoy` tiles (`buildProgress >= 80`) self-power directly in `src/sim/citySystems.ts` (`utilFlags[idx] |= UTIL_POWER` without seeding `powerRoadQueue` or `powerSeedList`), so real offshore buoys light up at night and cast water reflections while keeping `graphicsMeshAndCache.test.ts`'s `lit=0` zero-emissive invariant intact.
 - Transient spatial grids (`WORLD_PARKING_PRESSURE`, `WORLD_TELECOM_GRID`) live in `WeakMap<WorldContext, ...>` with zero per-tile memory cost.
 - New saved civilization fields are optional and default cleanly on older saves: `evacuationActive`, `techTreeEnabled`, `devPointsEarned`, `devPointsSpent`, `unlockedTechIds`, plus existing Wave 3 custody counters (`inmateCount`, `rehabCount`, `totalArrests`, `rehabilitatedTotal`).
 - `tornado`, `tsunami`, and `evacuationActive` are gated behind `isCrisisEnabled(ctx, 'disasters')` using deterministic hashes (never `ctx.rng()`). Turning `disasters` off stands down active evacuations immediately (`docs/features/crisis-toggles.md`).
@@ -89,5 +90,6 @@ Why: the player asked for five interconnected city-builder systems modeled on CS
 
 ## Known limits
 
-- `tsunami_buoy` is self-powered in simulation (`evacuation.ts`), but its 3D beacon emissive still gates on `lot.lit > 0` in `disasterPrep.ts` to satisfy the engine-wide dark-lot zero-emissive invariant in `graphicsMeshAndCache.test.ts`.
-- Visual checks used headless Chrome (Metal WebGL2 / SwiftShader) on port `5190`; `npm run test:visual` multi-season baseline captures and real-GPU `perf:bench` were not run.
+- `visual-regress.mjs` run against a scratch baseline from the same build on Apple M5 Max Metal WebGL2 (`freezeTime: 1000`, 0 page errors, `meanAbs` `0.77-1.75`) crossed the `1.00%` pixel threshold on 4/7 shots (`coast` `1.290%`, `downtown` `1.223%`, `bridges` `1.178%`, `wide` `2.019%`) due to foliage canopy edge jitter and two moving bright spots in `wide_diff.png`; no shared `captures/reference` baseline is committed.
+- Real-GPU `perf:bench` (`tools/perfbench.mjs --port 5190 --tier high --frames 180 --warmup 40 --no-ab`, **ANGLE Metal Renderer: Apple M5 Max**, `1440x900 @2x`, `msaa/4`, vsync off) passed all 5 acceptance checks (`3.00-6.20 ms` static medians, `2.90-6.30 ms` day cycle, 0 warnings/errors/fallbacks).
+- Full 635-file Vitest suite (`8,860` tests) passed at `51bc6ef8`; the two follow-up edits (`packedTiles.ts`, `citySystems.ts`) were verified with `npm run build` plus 9 targeted test suites (**9/9 files, 97/97 tests**).

@@ -2335,6 +2335,9 @@ export function* evaluateCitySystemsSteps(
         powerRoadQueue.push({ x, y, dist: 0, civId: oid });
         powerSeedList.push({ x, y, civId: oid, radMax: powerWirelessRadius(t) });
       }
+      if (st === 'tsunami_buoy' && bp >= 80) {
+        utilFlags[idx] |= UTIL_POWER;
+      }
 
       if ((st === 'transit_depot' || st === 'tour_bus_depot') && oid !== null) {
         const dOrig = t.multiTileOrigin ? tiles[t.multiTileOrigin.y]?.[t.multiTileOrigin.x] ?? t : t;

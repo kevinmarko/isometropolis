@@ -162,6 +162,32 @@ describe('Disaster Preparedness, Early Warning & Evacuation', () => {
     expect(toggleCityEvacuation(w, civ.id, true).ok).toBe(false);
   });
 
+  it('self-powers finished offshore tsunami buoys in city utility pass without powering neighbors', () => {
+    const w = makeTown();
+    const civ = w.getChosenCiv();
+    // Clear pre-seeded power/utilities around the buoy corridor so only citySystems sets them
+    for (let y = 126; y <= 130; y++) {
+      for (let x = 114; x <= 122; x++) {
+        const t = w.tiles[y][x];
+        t.powered = false;
+        t.watered = false;
+        t.roadConnected = false;
+        t.missingUtility = 'none';
+      }
+    }
+    const buoy = w.tiles[128][118];
+    buoy.structure = 'tsunami_buoy';
+    buoy.ownerCivId = civ.id;
+    buoy.buildProgress = 100;
+    const adjWater = w.tiles[128][119];
+
+    w.stepWorldTick();
+
+    expect(buoy.powered).toBe(true);
+    expect(buoy.missingUtility).toBe('none');
+    expect(adjWater.powered).toBe(false);
+  });
+
   it('supports tornado and tsunami telegraphed disasters and gates them behind crisis settings', () => {
     const w = makeTown();
     expect(DISASTER_DEFS.tornado).toBeDefined();
