@@ -1725,7 +1725,7 @@ export class HudView {
     setText(this.cityNameLabel, state.worldName);
     setText(this.dateLabel, formatGameDate(state.paceYear, state.season));
     setText(this.rushPhaseBadge, `${rush.icon} ${rush.label}`);
-    setText(this.eraBadge.querySelector('#hud-era-text') ?? this.eraBadge, eraDef.shortName);
+    setText(this.eraBadge.querySelector?.('#hud-era-text') ?? this.eraBadge, eraDef.shortName);
 
     const faithFloor = Math.floor(state.faith);
     const maxFaithFloor = Math.max(1, Math.floor(state.maxFaith));

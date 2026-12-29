@@ -10,6 +10,7 @@ describe('AI power choice (sim)', () => {
   it('a long computer-civ sim builds at least one new power source type', () => {
     const w = new WorldState();
     for (const c of w.civs) {
+      c.autoBuild = true;
       c.era = 3;
       c.gold = 4000;
       c.wood = 4000;
