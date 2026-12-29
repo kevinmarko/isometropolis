@@ -39,6 +39,7 @@ const TALL_OBSTACLES: ReadonlySet<StructureType> = new Set<StructureType>([
   'grand_hotel',
   'grand_central',
   'grand_central_hall',
+  'transit_hub',
   'stadium',
   'arena',
   'cathedral',

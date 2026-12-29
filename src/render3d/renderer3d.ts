@@ -131,6 +131,7 @@ import { Sunbeams3D } from './fx/sunbeams3d.ts';
 // [feat-district-identity]
 import { DistrictLabels3D } from './districtLabels3d.ts';
 import { AerialLines3D } from './aerialLines3d.ts';
+import { LineBuilderPreview3D, type LineBuilderPreviewState } from './transitOverlay3d.ts';
 // [/feat-district-identity]
 import {
   BLDG_LOD_ZOOM,
@@ -340,6 +341,8 @@ export class Renderer3D {
   // [feat-district-identity] floating district names: one batched quad mesh (+1 draw call), hidden in Photo Mode
   public readonly districtLabels = new DistrictLabels3D(this.scene);
   public readonly aerialLines = new AerialLines3D(this.scene);
+  public readonly lineBuilderPreview3d = new LineBuilderPreview3D(this.scene);
+  private lineBuilderOverlay: LineBuilderPreviewState | null = null;
   /** Set by main.ts while Photo Mode is on (and around postcard export): the labels are not drawn. */
   public districtLabelsHidden = false;
   /**
@@ -1551,12 +1554,17 @@ void main() {
     return this.dynamic.lineVehiclePose(lineId, vehicleIdx);
   }
 
+  public setLineBuilderOverlay(ov: LineBuilderPreviewState | null): void {
+    this.lineBuilderOverlay = ov;
+  }
+
   public dispose(): void {
     // [review-fix] X: optional so a headless mock (Object.create(Renderer3D.prototype) in tests) that skips the constructor can still dispose
     this.canvas?.removeEventListener('webglcontextlost', this.onContextLost);
     this.canvas?.removeEventListener('webglcontextrestored', this.onContextRestored);
     this.districtLabels?.dispose(); // [feat-district-identity]
     this.aerialLines?.dispose();
+    this.lineBuilderPreview3d?.dispose();
     this.unsubscribeCatalogPacks?.();
     this.unsubscribeCatalogPacks = null;
     this.cancelPendingJob();
@@ -2453,6 +2461,7 @@ void main() {
     const isInteractiveFrame = this.interactiveCommitPending;
     const rebuilt = opts.deferChunkSync ? 0 : this.syncChunks(state, season, opts.timeSec, visualTarget, Boolean(opts.seasonOverride));
     this.aerialLines.update(state.aerialLines, state.tiles, state.aerialLinesVersion ?? 0);
+    this.lineBuilderPreview3d?.update(this.lineBuilderOverlay, state, getTerrainMeshCache(), opts.timeSec);
 
     const rot = getCameraRotation(cam);
     visualTowardCameraDirInto(rot, viewYaw, this._camDir);

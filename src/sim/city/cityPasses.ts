@@ -477,6 +477,8 @@ export function jobsProvidedBy(st: StructureType, level: number): number {
     case 'ferry_terminal':
     case 'airdock':
       return 5 + level;
+    case 'ferry_transit_hub':
+      return 10 + level * 2;
     case 'cargo_seaport':
       return 6 + level;
     case 'regional_airport':
@@ -564,6 +566,8 @@ export function jobsProvidedBy(st: StructureType, level: number): number {
       return 8 + level;
     case 'grand_central_hall':
       return 14 + level * 2;
+    case 'transit_hub':
+      return 11 + level * 2;
     case 'gondola_station':
     case 'funicular_station':
       return 4 + level;
@@ -1116,6 +1120,8 @@ export function rebuildTransitLinesPass(s: RebuildTransitLinesState): void {
                 pt.structure === 'transit_portal' ||
                 pt.structure === 'grand_central' ||
                 pt.structure === 'grand_central_hall' ||
+                pt.structure === 'transit_hub' ||
+                pt.structure === 'ferry_transit_hub' ||
                 pt.tunnelTube?.kind === 'rail')
           );
         },
@@ -1137,6 +1143,8 @@ export function rebuildTransitLinesPass(s: RebuildTransitLinesState): void {
                 pt.structure === 'transit_portal' ||
                 pt.structure === 'grand_central' ||
                 pt.structure === 'grand_central_hall' ||
+                pt.structure === 'transit_hub' ||
+                pt.structure === 'ferry_transit_hub' ||
                 pt.structure === 'train_station' ||
                 isViaductStation(pt) ||
                 isRailTile(pt))
@@ -1685,28 +1693,47 @@ export function rebuildTransitLinesPass(s: RebuildTransitLinesState): void {
     }
     return cid;
   };
-  const sharesWaterComponent = (a: Coord, b: Coord): boolean => {
-    const compsA: number[] = [];
-    const aSelf = ensureWaterCompAt(a.y * MAP_SIZE + a.x);
-    if (aSelf > 0) compsA.push(aSelf);
-    for (let d = 0; d < 4; d++) {
-      const nx = a.x + ORTHO_DIRS[d][0];
-      const ny = a.y + ORTHO_DIRS[d][1];
-      if (nx < 0 || ny < 0 || nx >= MAP_SIZE || ny >= MAP_SIZE) continue;
-      const c = ensureWaterCompAt(ny * MAP_SIZE + nx);
-      if (c > 0 && !compsA.includes(c)) compsA.push(c);
+  const footprintWaterComps = (pt: Coord): number[] => {
+    const out: number[] = [];
+    const tile = tiles[pt.y]?.[pt.x];
+    const ox = tile?.multiTileOrigin?.x ?? pt.x;
+    const oy = tile?.multiTileOrigin?.y ?? pt.y;
+    const base = tiles[oy]?.[ox] ?? tile;
+    const sz = base ? getMultiTileSize(base) : { w: 1, h: 1 };
+    for (let dy = 0; dy < sz.h; dy++) {
+      for (let dx = 0; dx < sz.w; dx++) {
+        const cx = ox + dx;
+        const cy = oy + dy;
+        if (cx < 0 || cy < 0 || cx >= MAP_SIZE || cy >= MAP_SIZE) continue;
+        const selfC = ensureWaterCompAt(cy * MAP_SIZE + cx);
+        if (selfC > 0 && !out.includes(selfC)) out.push(selfC);
+        for (let d = 0; d < 4; d++) {
+          const nx = cx + ORTHO_DIRS[d][0];
+          const ny = cy + ORTHO_DIRS[d][1];
+          if (nx < 0 || ny < 0 || nx >= MAP_SIZE || ny >= MAP_SIZE) continue;
+          const c = ensureWaterCompAt(ny * MAP_SIZE + nx);
+          if (c > 0 && !out.includes(c)) out.push(c);
+        }
+      }
     }
+    return out;
+  };
+  const sharesWaterComponent = (a: Coord, b: Coord): boolean => {
+    const compsA = footprintWaterComps(a);
     if (compsA.length === 0) return false;
-    const bSelf = ensureWaterCompAt(b.y * MAP_SIZE + b.x);
-    if (bSelf > 0 && compsA.includes(bSelf)) return true;
-    for (let d = 0; d < 4; d++) {
-      const nx = b.x + ORTHO_DIRS[d][0];
-      const ny = b.y + ORTHO_DIRS[d][1];
-      if (nx < 0 || ny < 0 || nx >= MAP_SIZE || ny >= MAP_SIZE) continue;
-      const c = ensureWaterCompAt(ny * MAP_SIZE + nx);
-      if (c > 0 && compsA.includes(c)) return true;
+    const compsB = footprintWaterComps(b);
+    for (let i = 0; i < compsB.length; i++) {
+      if (compsA.includes(compsB[i])) return true;
     }
     return false;
+  };
+  const inStopFootprint = (pt: Coord, px: number, py: number): boolean => {
+    const tile = tiles[pt.y]?.[pt.x];
+    const ox = tile?.multiTileOrigin?.x ?? pt.x;
+    const oy = tile?.multiTileOrigin?.y ?? pt.y;
+    const base = tiles[oy]?.[ox] ?? tile;
+    const sz = base ? getMultiTileSize(base) : { w: 1, h: 1 };
+    return px >= ox && px < ox + sz.w && py >= oy && py < oy + sz.h;
   };
   for (const civId of ferryCivIds) {
     const docks = ferryTerminalsByCiv.get(civId) ?? [];
@@ -1719,8 +1746,8 @@ export function rebuildTransitLinesPass(s: RebuildTransitLinesState): void {
         a,
         b,
         (px, py) =>
-          (px === a.x && py === a.y) ||
-          (px === b.x && py === b.y) ||
+          inStopFootprint(a, px, py) ||
+          inStopFootprint(b, px, py) ||
           (isNavigableWater(tiles[py]?.[px]) && !tiles[py]?.[px]?.blockaded),
         Math.min(180, Math.ceil(d * 2.1) + 16),
         null
@@ -1960,7 +1987,10 @@ export function rebuildTransitLinesPass(s: RebuildTransitLinesState): void {
     for (const [civId, stations] of trainStationsByCiv) {
       for (const st of stations) {
         if (!servedRail.has(st.y * MAP_SIZE + st.x)) continue;
-        const gc = st.structure === 'grand_central' || st.structure === 'grand_central_hall';
+        const gc =
+          st.structure === 'grand_central' ||
+          st.structure === 'grand_central_hall' ||
+          st.structure === 'transit_hub';
         const sg = stationStampGeom(st);
         stampField(
           sg.cx,
@@ -2330,9 +2360,11 @@ export function aggregateCivReportsPass(s: AggregateCivReportsState): void {
           ts === 'spaceport' ||
           ts === 'grand_central' ||
           ts === 'grand_central_hall' ||
+          ts === 'transit_hub' ||
           ts === 'gondola_station' ||
           ts === 'funicular_station' ||
-          ts === 'ferry_terminal'
+          ts === 'ferry_terminal' ||
+          ts === 'ferry_transit_hub'
         ) {
           acc.tourGateways++;
         } else if (ts === 'grand_hotel' || ts === 'beach_resort') {

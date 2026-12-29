@@ -85,6 +85,7 @@ const MARITIME_STRUCTS = new Set<StructureType>([
   'offshore_wind',
   'dock',
   'ferry_terminal',
+  'ferry_transit_hub',
   'cargo_seaport',
   'cruise_terminal',
   'sea_fort',
@@ -245,14 +246,16 @@ export function evaluatePlacementSynergy(
     st === 'metro_station' ||
     st === 'train_station' ||
     st === 'grand_central' ||
+    st === 'transit_hub' ||
     st === 'transit_depot' ||
-    st === 'ferry_terminal'
+    st === 'ferry_terminal' ||
+    st === 'ferry_transit_hub'
   ) {
     if (nearbyHomes + nearbyShops > 0) {
       factors.push({ label: 'Ridership Reach', delta: Math.min(10, (nearbyHomes + nearbyShops) * 2) });
     }
     if (adjRoad) factors.push({ label: 'Road Transfer', delta: 4 });
-    if (st === 'ferry_terminal' && nearWater) factors.push({ label: 'Harbor Berth', delta: 6 });
+    if ((st === 'ferry_terminal' || st === 'ferry_transit_hub') && nearWater) factors.push({ label: 'Harbor Berth', delta: 6 });
     if (nearbyDuplicate) factors.push({ label: 'Station Overlap', delta: -5 });
   } else if (
     st === 'library' ||

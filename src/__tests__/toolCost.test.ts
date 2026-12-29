@@ -157,6 +157,7 @@ const NEEDS_MORE: ReadonlySet<ToolId> = new Set<ToolId>([
   'civ_fire_extra_bay',
   'civ_fire_hazmat_unit',
   'civ_landfill_sorting_plant',
+  'civ_ferry_transit_hub',
   'zone_dezone',
   'erase_district',
   'paint_beach',
@@ -219,6 +220,14 @@ describe('toolCost', () => {
       expect(applied, extTool).toBeGreaterThan(0);
       expect(spent, extTool).toEqual(priced(w, extTool));
     }
+  });
+
+  it('badge matches what placing charges for coastal civ_ferry_transit_hub', () => {
+    const w = flatWorld();
+    water(w, 60, 62, 10, 6);
+    const { spent, applied } = place(w, 'civ_ferry_transit_hub', [{ x: 60, y: 60 }]);
+    expect(applied).toBeGreaterThan(0);
+    expect(spent).toEqual(priced(w, 'civ_ferry_transit_hub'));
   });
 
   it('badge matches what placing charges beside a highway, on open sea and over a shore', () => {

@@ -86,11 +86,13 @@ export const TRANSIT_UPGRADEABLE_STRUCTURES: ReadonlySet<StructureType> = new Se
   'train_station',
   'grand_central',
   'grand_central_hall',
+  'transit_hub',
   'gondola_station',
   'funicular_station',
   'metro_station',
   'transit_depot',
   'ferry_terminal',
+  'ferry_transit_hub',
   'parking_garage',
 ]);
 

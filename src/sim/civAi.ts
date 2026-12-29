@@ -3448,6 +3448,7 @@ export function findBuildSiteNearDockWater(ctx: WorldContext, civ: Civilization,
         (isFishingHub(t.structure) ||
           t.structure === 'sea_fort' ||
           t.structure === 'ferry_terminal' ||
+          t.structure === 'ferry_transit_hub' ||
           t.structure === 'cargo_seaport' ||
           t.structure === 'cargo_quay' ||
           t.structure === 'cruise_terminal' ||

@@ -99,6 +99,9 @@ export interface LineBuilderOverlayState {
   failedLeg: number;
   hoverStation: Coord | null;
   candidateStations: Coord[];
+  hoverPreviewPath?: Coord[];
+  insertAt?: number | null;
+  hoverLegIndex?: number;
 }
 
 export interface RenderInteractionState {
@@ -3116,6 +3119,8 @@ function drawLineBuilderOverlay(
   const seq = lb.loop && lb.stops.length >= 2 ? [...lb.stops, lb.stops[0]] : lb.stops;
   for (let i = 0; i < seq.length - 1; i++) {
     const leg = lb.legPaths[i];
+    const isArmedLeg = lb.insertAt === i + 1;
+    const isHoverLeg = lb.hoverLegIndex === i;
     if (leg && leg.length >= 2) {
       const screenPts =
         lb.mode === 'metro'
@@ -3124,18 +3129,28 @@ function drawLineBuilderOverlay(
               return { x: sp.x, y: sp.y + hh + depthY };
             })
           : leg.map((c) => toScreen(c));
-      strokePath(screenPts, lb.color, false);
+      strokePath(screenPts, isArmedLeg ? '#fde047' : isHoverLeg ? '#fef08a' : lb.color, isArmedLeg);
     } else {
       // Disconnected leg: red dashed warning between stops
-      strokePath([toScreen(seq[i]), toScreen(seq[i + 1])], '#f87171', true);
+      strokePath([toScreen(seq[i]), toScreen(seq[i + 1])], isArmedLeg ? '#fde047' : '#f87171', true);
     }
   }
 
-  // 3. Soft dashed preview from last selected stop to currently hovered valid station
-  if (lb.stops.length >= 1 && lb.hoverStation && !lb.loop) {
-    const last = lb.stops[lb.stops.length - 1];
-    if (last.x !== lb.hoverStation.x || last.y !== lb.hoverStation.y) {
-      strokePath([toScreen(last), toScreen(lb.hoverStation)], lb.color, true);
+  // 3. Soft dashed preview of the hovered candidate insertion or extension
+  if (lb.hoverPreviewPath && lb.hoverPreviewPath.length >= 2) {
+    const prevPts =
+      lb.mode === 'metro'
+        ? expandSubwayPathPoints(state.tiles, lb.hoverPreviewPath, 6).pts.map((pt) => {
+            const sp = tileToScreenElevated(pt.x, pt.y, pt.elev, cam, vw, vh);
+            return { x: sp.x, y: sp.y + hh + depthY };
+          })
+        : lb.hoverPreviewPath.map((c) => toScreen(c));
+    strokePath(prevPts, lb.color, true);
+  } else if (lb.stops.length >= 1 && lb.hoverStation && (!lb.loop || lb.insertAt != null)) {
+    const anchorIdx = lb.insertAt != null ? Math.max(0, Math.min(lb.stops.length - 1, lb.insertAt - 1)) : lb.stops.length - 1;
+    const anchor = lb.stops[anchorIdx];
+    if (anchor.x !== lb.hoverStation.x || anchor.y !== lb.hoverStation.y) {
+      strokePath([toScreen(anchor), toScreen(lb.hoverStation)], lb.color, true);
     }
   }
 

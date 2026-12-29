@@ -115,7 +115,7 @@ const CULTURE_VENUES: ReadonlySet<string> = new Set([
   'amphitheater',
 ]);
 const EVENING_SHOPS: ReadonlySet<string> = new Set(['market', 'bistro', 'grocer', 'tavern', 'taproom', 'cocktail_bar']);
-const GATEWAYS: ReadonlySet<string> = new Set(['ferry_terminal', 'dock', 'cruise_terminal', 'poseidon_harbor']);
+const GATEWAYS: ReadonlySet<string> = new Set(['ferry_terminal', 'ferry_transit_hub', 'dock', 'cruise_terminal', 'poseidon_harbor']);
 
 const ARTS_GOLD: Readonly<Record<string, number>> = {
   museum: 1.4,

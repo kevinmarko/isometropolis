@@ -172,6 +172,7 @@ function isRailPassable(t: Tile | undefined): boolean {
         t.structure === 'train_station' ||
         t.structure === 'grand_central' ||
         t.structure === 'grand_central_hall' ||
+        t.structure === 'transit_hub' ||
         t.structure === 'freight_depot' ||
         t.structure === 'cargo_seaport' ||
         t.tunnelTube?.kind === 'rail' ||
@@ -187,6 +188,7 @@ function isPortStructure(t: Tile | undefined): boolean {
       (t.structure === 'dock' ||
         t.structure === 'cargo_seaport' ||
         t.structure === 'ferry_terminal' ||
+        t.structure === 'ferry_transit_hub' ||
         t.structure === 'cruise_terminal')
   );
 }

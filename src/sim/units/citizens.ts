@@ -475,7 +475,9 @@ export function stepCitizenRoles(
                 t.structure !== 'dock' &&
                 t.structure !== 'airdock' &&
                 t.structure !== 'cargo_seaport' &&
-                t.structure !== 'ferry_terminal'
+                t.structure !== 'ferry_terminal' &&
+                t.structure !== 'ferry_transit_hub' &&
+                t.structure !== 'transit_hub'
             )
           : null;
       if (missionTarget) {
@@ -524,7 +526,9 @@ export function stepCitizenRoles(
             site.structure !== 'dock' &&
             site.structure !== 'airdock' &&
             site.structure !== 'cargo_seaport' &&
-            site.structure !== 'ferry_terminal'
+            site.structure !== 'ferry_terminal' &&
+            site.structure !== 'ferry_transit_hub' &&
+            site.structure !== 'transit_hub'
           ) {
             const prevCiv = ctx.getCiv(site.ownerCivId);
             // The player's missionaries take the land and leave an unexplored ruin for the player to choose about.

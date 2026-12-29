@@ -90,7 +90,7 @@ function classifyTile(t: Tile): TimelapseCellCode {
     if (isRoadPassable(t) || st === 'rail_track' || st === 'rail_bridge' || t.elevatedDeck?.kind === 'el_rail' || t.elevatedDeck?.kind === 'hsr') {
       return 'r';
     }
-    if (st === 'canal' || st === 'dock' || st === 'cargo_seaport' || st === 'ferry_terminal' || st === 'cruise_terminal') {
+    if (st === 'canal' || st === 'dock' || st === 'cargo_seaport' || st === 'ferry_terminal' || st === 'ferry_transit_hub' || st === 'cruise_terminal') {
       return 'w';
     }
     const zc = getStructureZoneCategory(st);

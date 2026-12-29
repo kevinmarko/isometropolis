@@ -33,6 +33,7 @@ export const EL_RAIL_INLINE_STOPS: ReadonlySet<StructureType> = new Set<Structur
   'train_station',
   'grand_central',
   'grand_central_hall',
+  'transit_hub',
   'freight_depot',
   'transit_portal',
 ]);

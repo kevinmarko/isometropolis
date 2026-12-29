@@ -49,6 +49,7 @@ import {
   getStructureZoneCategory,
   ZONE_REDEVELOPABLE_STRUCTURES,
   isMegaWonder,
+  isMultiModalHub,
   isMultiTile2x1Base,
   isMultiTile2x2,
   isRotatableBuildingTool,
@@ -1365,6 +1366,7 @@ export function applyToolInWorld(
         const needsCoast =
           st === 'cargo_seaport' ||
           st === 'cruise_terminal' ||
+          st === 'ferry_transit_hub' ||
           st === 'cargo_quay' ||
           st === 'cruise_pier' ||
           (isMegaWonder(st) && Boolean(MEGA_WONDER_DEFS[st].coastal));
@@ -1495,7 +1497,7 @@ export function applyToolInWorld(
             cell.subwayTunnel = true;
             maybeDiscoverTunnelArtifact(world, chosen, cell, 'subway');
           }
-          if (st === 'grand_central_hall') {
+          if (isMultiModalHub(st)) {
             cell.subwayTunnel = true;
             if (dx === 0 && dy === 0) cell.hasSubwayStation = true;
           }

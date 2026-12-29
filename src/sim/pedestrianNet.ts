@@ -32,6 +32,8 @@ export function isWalkableRoad(t: Tile | undefined): boolean {
     case 'water_taxi_stop':
     case 'roundabout':
     case 'grand_central_hall':
+    case 'transit_hub':
+    case 'ferry_transit_hub':
     case 'bike_share_dock':
       return true;
     case 'canal':
@@ -241,6 +243,8 @@ export function pedestrianWalkClass(t: Tile | undefined): number {
     case 'train_station':
     case 'grand_central':
     case 'grand_central_hall':
+    case 'transit_hub':
+    case 'ferry_transit_hub':
     case 'gondola_station':
     case 'funicular_station':
     case 'bike_share_dock':

@@ -14,7 +14,13 @@ import {
   transitBuildingUpgradeCost,
   type TransitCorridorKind,
 } from '../serviceCapacity.ts';
-import { MAX_UPGRADE_LEVEL, STRUCTURE_DEFS, getMultiTileSize } from '../constants.ts';
+import {
+  MAX_UPGRADE_LEVEL,
+  STRUCTURE_DEFS,
+  getMultiTileSize,
+  isMultiModalHub,
+  isUrbanTransitHub,
+} from '../constants.ts';
 import { evaluateCitySystems, findShortestGridPath, stampPlayerCleared } from '../citySystems.ts';
 import { recalculateTerritories } from '../civAi.ts';
 import { captureForEdit, type EditCapture } from '../editHistory.ts';
@@ -357,25 +363,28 @@ export function routeTransitPathDetailedInWorld(
       if ((px === a.x && py === a.y) || (px === b.x && py === b.y)) return true;
       const pt = world.tiles[py]?.[px];
       if (!pt) return false;
-      if (mode === 'ferry') {
+      if (mode === 'ferry' || mode === 'water_taxi') {
         return (
           pt.terrain !== 'lava' &&
           (pt.elevation === 0 ||
             pt.structure === 'canal' ||
             pt.structure === 'drawbridge' ||
+            pt.structure === 'ferry_transit_hub' ||
             (pt.structure === 'rail_bridge' && Boolean(pt.underCanal)))
         );
       }
-      if (mode === 'rail' || mode === 'el_rail' || mode === 'freight_rail') {
+      if (mode === 'rail' || mode === 'el_rail' || mode === 'hsr' || mode === 'freight_rail') {
         return Boolean(
           pt.structure === 'rail_track' ||
             pt.structure === 'rail_bridge' ||
             pt.structure === 'train_station' ||
             pt.structure === 'grand_central' ||
+            isUrbanTransitHub(pt.structure) ||
             pt.structure === 'freight_depot' ||
             pt.structure === 'cargo_seaport' ||
             pt.structure === 'transit_portal' ||
             pt.elevatedDeck?.kind === 'el_rail' ||
+            (mode === 'hsr' && pt.elevatedDeck?.kind === 'hsr') ||
             pt.tunnelTube?.kind === 'rail' ||
             Boolean(pt.hasRailCrossing)
         );
@@ -387,6 +396,7 @@ export function routeTransitPathDetailedInWorld(
             pt.structure === 'metro_station' ||
             pt.structure === 'transit_portal' ||
             pt.structure === 'grand_central' ||
+            isMultiModalHub(pt.structure) ||
             pt.tunnelTube?.kind === 'rail'
         );
       }
@@ -402,6 +412,7 @@ export function routeTransitPathDetailedInWorld(
           pt.structure === 'town_hall' ||
           pt.structure === 'highway_ramp' ||
           pt.structure === 'highway_interchange' ||
+          isMultiModalHub(pt.structure) ||
           pt.elevatedDeck?.kind === 'highway' ||
           pt.tunnelTube?.kind === 'road'
       );
@@ -420,17 +431,19 @@ export function routeTransitPathDetailedInWorld(
           pt.structure === 'rail_bridge' ||
           pt.structure === 'train_station' ||
           pt.structure === 'grand_central' ||
+          isMultiModalHub(pt.structure) ||
           pt.elevatedDeck?.kind === 'el_rail' ||
+          pt.elevatedDeck?.kind === 'hsr' ||
           pt.tunnelTube?.kind === 'rail' ||
           Boolean(pt.hasRailCrossing)
       );
     };
-    if (mode === 'rail' || mode === 'el_rail' || mode === 'freight_rail') {
+    if (mode === 'rail' || mode === 'el_rail' || mode === 'hsr' || mode === 'freight_rail') {
       const route = findRailRoute(world.tiles, a, b, { maxSteps: 420, passable, startLevel: railLevel });
       seg = route?.path ?? null;
       railLevel = route?.levels[route.levels.length - 1];
-      // NYC-style rail-to-subway through-running: allow passenger rail / el-rail lines to dive into subway tunnels via a transit_portal
-      if (!seg && (mode === 'rail' || mode === 'el_rail')) {
+      // NYC-style rail-to-subway through-running: allow passenger rail / el-rail / hsr lines to dive into subway tunnels via a transit_portal
+      if (!seg && (mode === 'rail' || mode === 'el_rail' || mode === 'hsr')) {
         const portalPath = findShortestGridPath(a, b, isPortalHybridPassable, 420, world.tiles, { mode: 'subway' });
         if (portalPath && portalPath.some((p) => world.tiles[p.y]?.[p.x]?.structure === 'transit_portal')) {
           seg = portalPath;
@@ -493,11 +506,13 @@ export function previewTransitLineRouteInWorld(
     const infra =
       mode === 'metro'
         ? 'subway tunnel'
-        : mode === 'rail' || mode === 'el_rail' || mode === 'freight_rail'
-          ? 'rail track / viaduct'
-          : mode === 'ferry'
-            ? 'navigable waterway'
-            : 'road';
+        : mode === 'hsr'
+          ? 'high-speed rail viaduct / track'
+          : mode === 'rail' || mode === 'el_rail' || mode === 'freight_rail'
+            ? 'rail track / viaduct'
+            : mode === 'ferry' || mode === 'water_taxi'
+              ? 'navigable waterway'
+              : 'road';
     return {
       valid: false,
       path,

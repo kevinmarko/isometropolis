@@ -15,6 +15,7 @@ import { cloneElRailCurveGeom } from './elRailPlacement.ts';
 /** Rail stations & hubs that HSR viaduct drags can pass through / connect to directly. */
 export const HSR_INLINE_STOPS: ReadonlySet<StructureType> = new Set<StructureType>([
   'grand_central_hall',
+  'transit_hub',
   'grand_central',
   'train_station',
   'transit_portal',
@@ -143,7 +144,10 @@ function isHsrStationTile(t: Tile | undefined, civId: number): boolean {
     t &&
       t.ownerCivId === civId &&
       t.buildProgress >= 80 &&
-      (t.structure === 'grand_central_hall' || t.structure === 'grand_central' || t.structure === 'train_station')
+      (t.structure === 'grand_central_hall' ||
+        t.structure === 'transit_hub' ||
+        t.structure === 'grand_central' ||
+        t.structure === 'train_station')
   );
 }
 

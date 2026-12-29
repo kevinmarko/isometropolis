@@ -467,7 +467,8 @@ describe('AD9 route planning and the moving fleet', () => {
     expect(data.indices.length).toBeGreaterThan(0);
     for (const v of data.positions) expect(Number.isFinite(v)).toBe(true);
     const c = Number.parseInt(transitLineColor(lines[0]).slice(1), 16);
-    const r = ((c >> 16) & 255) / 255;
+    const rs = ((c >> 16) & 255) / 255;
+    const r = rs <= 0.04045 ? rs / 12.92 : Math.pow((rs + 0.055) / 1.055, 2.4);
     let found = false;
     for (let i = 0; i < data.colors.length; i += 4) if (Math.abs(data.colors[i] - r) < 1e-3) found = true;
     expect(found).toBe(true);

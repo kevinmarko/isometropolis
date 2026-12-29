@@ -137,6 +137,7 @@ const ZONE_PROTECTED_INFRASTRUCTURE: ReadonlySet<StructureType> = new Set<Struct
   'train_station',
   'grand_central',
   'grand_central_hall',
+  'transit_hub',
   'freight_depot',
   'transit_portal',
   'gondola_station',
@@ -149,6 +150,7 @@ const ZONE_PROTECTED_INFRASTRUCTURE: ReadonlySet<StructureType> = new Set<Struct
   'regional_airport',
   'international_airport',
   'ferry_terminal',
+  'ferry_transit_hub',
   'water_taxi_stop',
   'dock',
   'cargo_seaport',
@@ -929,6 +931,8 @@ export function resolveDecreeStructureInWorld(host: ToolPreviewHost, tool: ToolI
     if (tool === 'civ_gondola_station') return 'gondola_station';
     if (tool === 'civ_funicular_station') return 'funicular_station';
     if (tool === 'civ_grand_central_3x3' || tool === 'civ_grand_central_4x4') return 'grand_central_hall';
+    if (tool === 'civ_transit_hub') return 'transit_hub';
+    if (tool === 'civ_ferry_transit_hub') return 'ferry_transit_hub';
     if (tool === 'civ_bike_share') return 'bike_share_dock';
     // [/feat-transit-engineering]
     if (tool === 'civ_lighthouse') return 'lighthouse';

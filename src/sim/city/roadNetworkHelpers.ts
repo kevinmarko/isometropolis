@@ -49,6 +49,7 @@ export function isRailTile(t: Tile | undefined): boolean {
         t.structure === 'train_station' ||
         t.structure === 'grand_central' ||
         t.structure === 'grand_central_hall' ||
+        t.structure === 'transit_hub' ||
         t.structure === 'freight_depot' ||
         t.structure === 'cargo_seaport' ||
         t.structure === 'cargo_quay' ||
@@ -831,6 +832,7 @@ export function isNetworkAnchor(st: StructureType): boolean {
     st === 'town_hall' ||
     st === 'dock' ||
     st === 'ferry_terminal' ||
+    st === 'ferry_transit_hub' ||
     st === 'airdock' ||
     st === 'airfield' ||
     st === 'air_terminal' ||
@@ -845,6 +847,7 @@ export function isNetworkAnchor(st: StructureType): boolean {
     st === 'train_station' ||
     st === 'grand_central' ||
     st === 'grand_central_hall' ||
+    st === 'transit_hub' ||
     st === 'rail_transfer_yard' ||
     st === 'gondola_station' ||
     st === 'funicular_station' ||
@@ -1373,6 +1376,7 @@ const URBAN_ROAD_REQUIRED_STRUCTS: ReadonlySet<StructureType> = new Set([
   'mayors_manor',
   'grand_central',
   'grand_central_hall',
+  'transit_hub',
   'gondola_station',
   'funicular_station',
   'bike_share_dock',

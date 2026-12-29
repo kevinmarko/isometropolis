@@ -2242,6 +2242,32 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
     territoryRadius: 9,
     summary: '3×3 or 4×4 Beaux-Arts multi-modal hub (Age III): unifies Bullet Rail, Rail, El-Rail, Subway, Tram & Bus with zero transfer wait.',
   },
+  // [feat-transit-hubs]
+  transit_hub: {
+    type: 'transit_hub',
+    label: 'Multi-Modal Transit Hub',
+    woodCost: 24,
+    stoneCost: 34,
+    goldCost: 32,
+    maxHp: 420,
+    housing: 2,
+    minEra: 2,
+    territoryRadius: 7,
+    summary: '2×2 urban multi-modal concourse (Age II+): unifies Subway, Rail, Elevated Rail, Bullet Rail, Tram, Bus & Tour Bus with zero-walk indoor transfers.',
+  },
+  ferry_transit_hub: {
+    type: 'ferry_transit_hub',
+    label: 'Ferry Transit Hub',
+    woodCost: 28,
+    stoneCost: 36,
+    goldCost: 34,
+    maxHp: 440,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 7,
+    summary: '3×2 coastal multi-modal concourse (Age II+): unifies Ferry, Water Taxi, Bus, Tour Bus & Subway with zero-walk indoor transfers. Place beside navigable water.',
+  },
+  // [/feat-transit-hubs]
   bike_share_dock: {
     type: 'bike_share_dock',
     label: 'Bike-Share & Micro-Mobility Dock',

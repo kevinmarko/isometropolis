@@ -739,8 +739,14 @@
                 </div>
               </details>
               <details class="smart-subpalette">
-                <summary>🚅 Bullet Rail, Grand Hubs &amp; Aerial Transit (10)</summary>
+                <summary>🚅 Bullet Rail, Grand Hubs &amp; Aerial Transit (12)</summary>
                 <div role="toolbar" focusgroup="toolbar wrap" aria-label="Bullet rail, grand hubs and aerial transit" aria-controls="city-canvas" class="tool-group">
+                  <button type="button" data-tool="civ_transit_hub" aria-pressed="false" title="2×2 Urban Transit Hub (Age II+) — Multi-modal interchange unifying Metro, Rail, El-Rail, HSR, Tram, Bus &amp; Tour Bus with zero-penalty indoor transfers">
+                    <span class="t-ico" aria-hidden="true">🔁</span><span class="t-lbl">Transit Hub 2×2</span>
+                  </button>
+                  <button type="button" data-tool="civ_ferry_transit_hub" aria-pressed="false" title="3×2 Coastal Ferry Transit Hub (Age II+) — Waterfront interchange unifying Ferry, Water Taxi, Bus, Tour Bus &amp; Metro with zero-penalty indoor transfers">
+                    <span class="t-ico" aria-hidden="true">⛴️</span><span class="t-lbl">Ferry Hub 3×2</span>
+                  </button>
                   <button type="button" data-tool="civ_hsr" aria-pressed="false" title="High-Speed Bullet Rail Viaduct (Age III+) — Sleek elevated Shinkansen/TGV track linking Grand Central Hubs to map edges &amp; rivals">
                     <span class="t-ico" aria-hidden="true">🚅</span><span class="t-lbl">Bullet Rail</span>
                   </button>
@@ -1349,7 +1355,7 @@
                   <button type="button" id="district-brush-more" class="secondary-btn" title="Open the City Hall district editor for policies, congestion cordon and renewal grants">Policies…</button>
                 </div>
               </div>
-          <div id="line-builder-bar" class="line-builder-bar" role="region" aria-label="Metro and Rail Line Builder" hidden>
+          <div id="line-builder-bar" class="line-builder-bar" role="region" aria-label="Transit Line Builder" hidden>
             <div class="lb-row">
               <strong id="lb-title">🗺️ Build Transit Line</strong>
               <div id="lb-mode-group" class="lb-modes" role="group" aria-label="Transit mode">
@@ -1359,6 +1365,7 @@
                 <button type="button" class="mini-btn lb-mode-btn" data-lb-mode="hsr" aria-pressed="false">🚅 HSR</button>
                 <button type="button" class="mini-btn lb-mode-btn" data-lb-mode="tram" aria-pressed="false">🚋 Tram</button>
                 <button type="button" class="mini-btn lb-mode-btn" data-lb-mode="bus" aria-pressed="false">🚌 Bus</button>
+                <button type="button" class="mini-btn lb-mode-btn" data-lb-mode="ferry" aria-pressed="false">⛴️ Ferry</button>
                 <button type="button" class="mini-btn lb-mode-btn" data-lb-mode="tour_bus" data-line-mode="tour_bus" aria-pressed="false">🚍 Tour Bus</button>
               </div>
               <input id="lb-name-input" type="text" class="lb-name-input" maxlength="32" placeholder="Line name (e.g. M1 Red Line)" aria-label="Transit line name" />

@@ -148,6 +148,7 @@ function isAnyRailNeighborTile(t: Tile | undefined): boolean {
     t.structure === 'train_station' ||
     t.structure === 'grand_central' ||
     t.structure === 'grand_central_hall' ||
+    t.structure === 'transit_hub' ||
     t.structure === 'freight_depot' ||
     t.structure === 'transit_portal'
   );
@@ -327,11 +328,13 @@ export function usesAutoAlignmentRot(st: StructureType): boolean {
     st === 'train_station' ||
     st === 'grand_central' ||
     st === 'grand_central_hall' ||
+    st === 'transit_hub' ||
     st === 'freight_depot' ||
     st === 'transit_portal' ||
     st === 'metro_station' ||
     st === 'transit_depot' ||
     st === 'ferry_terminal' ||
+    st === 'ferry_transit_hub' ||
     st === 'cargo_seaport' ||
     st === 'cruise_terminal' ||
     st === 'lighthouse' ||
@@ -366,7 +369,7 @@ export function resolveBuildingPlacementRot(
 
   const roads = countSideMatches(tiles, ox, oy, mw, mh, isStreetFrontTile);
 
-  if (st === 'train_station' || st === 'grand_central' || st === 'grand_central_hall') {
+  if (st === 'train_station' || st === 'grand_central' || st === 'grand_central_hall' || st === 'transit_hub') {
     const scan = scanPerimeterRail(tiles, ox, oy, mw, mh);
     const ewPassing = scan.ewPassingSouth + scan.ewPassingNorth;
     const nsPassing = scan.nsPassingEast + scan.nsPassingWest;
@@ -379,7 +382,7 @@ export function resolveBuildingPlacementRot(
     else if (nsPassing > 0 && ewPassing === 0) wantEW = false;
 
     if (wantEW === true) {
-      if (st === 'grand_central' || st === 'grand_central_hall') {
+      if (st === 'grand_central' || st === 'grand_central_hall' || st === 'transit_hub') {
         // grand_central: +V = Beaux-Arts headhouse/plaza, -V = 3 barrel-vaulted train sheds
         // rot=0 -> +V South, -V North; rot=2 -> +V North, -V South
         const score0 = roads[0] * 2 + scan.ewNorthHalfHits * 3 + scan.ewPassingNorth * 3;
@@ -394,7 +397,7 @@ export function resolveBuildingPlacementRot(
     }
 
     if (wantEW === false) {
-      if (st === 'grand_central' || st === 'grand_central_hall') {
+      if (st === 'grand_central' || st === 'grand_central_hall' || st === 'transit_hub') {
         // rot=1 -> +V East (headhouse), -V West (train sheds); rot=3 -> +V West (headhouse), -V East (train sheds)
         const score1 = roads[1] * 2 + scan.nsWestHalfHits * 3 + scan.nsPassingWest * 3;
         const score3 = roads[3] * 2 + scan.nsEastHalfHits * 3 + scan.nsPassingEast * 3;
@@ -538,6 +541,7 @@ export function resolveBuildingPlacementRot(
 
   if (
     st === 'ferry_terminal' ||
+    st === 'ferry_transit_hub' ||
     st === 'cargo_seaport' ||
     st === 'gantry_crane' ||
     st === 'lighthouse' ||
@@ -578,7 +582,7 @@ export function stationAcceptsRailFromDir(
   const st = fp.primary.structure;
   const rot = resolvePlacedBuildingRot(tiles, fp);
 
-  if (st === 'train_station' || st === 'grand_central' || st === 'grand_central_hall') {
+  if (st === 'train_station' || st === 'grand_central' || st === 'grand_central_hall' || st === 'transit_hub') {
     const trackEW = rot === 0 || rot === 2;
     return trackEW ? fromDir === 1 || fromDir === 3 : fromDir === 0 || fromDir === 2;
   }
@@ -634,7 +638,7 @@ export function stationAcceptsElRailFromDir(
     // on any side (the flank ones join the lead track through a short curve on the deck).
     return true;
   }
-  if (st === 'train_station' || st === 'grand_central' || st === 'grand_central_hall' || st === 'transit_portal') {
+  if (st === 'train_station' || st === 'grand_central' || st === 'grand_central_hall' || st === 'transit_hub' || st === 'transit_portal') {
     return stationAcceptsRailFromDir(tiles, fp.primary, fromDir);
   }
   return false;
@@ -673,7 +677,7 @@ function isElevatedStationPeerTile(
 ): boolean {
   if (!n) return false;
   const st = n.structure;
-  if (st !== 'train_station' && st !== 'grand_central' && st !== 'grand_central_hall' && st !== 'freight_depot' && st !== 'transit_portal') {
+  if (st !== 'train_station' && st !== 'grand_central' && st !== 'grand_central_hall' && st !== 'transit_hub' && st !== 'freight_depot' && st !== 'transit_portal') {
     return false;
   }
   const fp = resolveBuildingFootprint(tiles, n);
@@ -749,7 +753,7 @@ export function resolveStationElevationMode(
     const cached = sideAcceptance[side];
     if (cached !== undefined) return cached;
     let ok = true;
-    if (primary && (st === 'train_station' || st === 'grand_central' || st === 'grand_central_hall' || st === 'freight_depot')) {
+    if (primary && (st === 'train_station' || st === 'grand_central' || st === 'grand_central_hall' || st === 'transit_hub' || st === 'freight_depot')) {
       // An unresolvable footprint (mid-placement) keeps the permissive behaviour.
       ok = resolveBuildingFootprint(tiles, primary) ? stationAcceptsElRailFromDir(tiles, primary, side) : true;
     }
