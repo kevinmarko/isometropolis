@@ -26,6 +26,7 @@ import {
   lotRadiusMult,
 } from '../constants.ts';
 import { WASTE_TO_ENERGY_IMPORT_MULT, hasActiveDeal } from '../deals.ts';
+import { getStationExtensionBonus, getStationExtensionBonusByTiles } from '../serviceExtensions.ts';
 
 /** Tons per footprint tile a sanitary landfill holds before reaching 100% full (3x3 = 2,430,000 t). */
 export const LANDFILL_TONS_PER_TILE = 270_000;
@@ -182,9 +183,10 @@ export function wasteCollectionRadius(
  * Landfill nuisance multiplier from how full it is: 0.5 when freshly opened (small working face), 1.25 when
  * full (a mountain of exposed trash, methane and gulls). Scales both its smog and its land-value penalty.
  */
-export function landfillNuisanceScale(t: Tile): number {
+export function landfillNuisanceScale(t: Tile, tiles?: Tile[][]): number {
   const f = Math.min(100, Math.max(0, t.landfillFill ?? 0)) / 100;
-  return 0.5 + 0.75 * f;
+  const extMult = tiles ? (getStationExtensionBonusByTiles(tiles, t)?.landfillNuisanceMult ?? 1) : 1;
+  return (0.5 + 0.75 * f) * extMult;
 }
 
 /** Number of landfill mound heights (0..LANDFILL_STEPS) the 3D model and the chunk signature use. */
@@ -293,11 +295,30 @@ export function settleWaste(ctx: WorldContext): void {
       landfillCap = ledgerLandfillCap;
     }
 
-    const cap = cleanCap + incinCap + landfillCap;
+    // Sorting-plant extension diversion: up to 35% of each landfill's incoming load (capped at 350 t/tick)
+    // is diverted to recycling before hitting `landfillFill`.
+    const rawOverflow = Math.max(0, col - cleanCap - incinCap);
+    const divertedPerLandfill = new Array<number>(landfillTiles.length).fill(0);
+    let divertedTotal = 0;
+    if (rawOverflow > 0 && landfillCap > 0 && landfillTiles.length > 0) {
+      for (let i = 0; i < landfillTiles.length; i++) {
+        const t = landfillTiles[i];
+        const share = disposalCapacityPerTick(t) * u;
+        if (share <= 0) continue;
+        const ext = getStationExtensionBonus(ctx, t);
+        if (!ext || ext.recycleDivertCap <= 0 || ext.recycleDivertFrac <= 0) continue;
+        const rawShare = (rawOverflow * share) / landfillCap;
+        const d = Math.min(ext.recycleDivertCap, rawShare * ext.recycleDivertFrac);
+        divertedPerLandfill[i] = d;
+        divertedTotal += d;
+      }
+    }
+
+    const cap = cleanCap + incinCap + landfillCap + divertedTotal;
     civ.wasteDisposalRatio = col <= 0 ? 1 : Math.max(0, Math.min(1, cap / col));
     const accepted = Math.min(col, cap);
-    const unmitigatedOverflow = Math.max(0, col - cleanCap - incinCap);
-    const overflowToLandfill = Math.max(0, accepted - cleanCap - incinCap);
+    const unmitigatedOverflow = Math.max(0, col - cleanCap - incinCap - divertedTotal);
+    const overflowToLandfill = Math.max(0, accepted - cleanCap - incinCap - divertedTotal);
 
     // Stage 2 — Natural Landfill Biodegradation (a 100%-full dump still facing unmitigated overflow stays choked: it
     // keeps refusing trash instead of flickering open for a tick as it decays)
@@ -320,7 +341,8 @@ export function settleWaste(ctx: WorldContext): void {
         const t = landfillTiles[i];
         const share = disposalCapacityPerTick(t) * u;
         if (share <= 0) continue;
-        const tons = (overflowToLandfill * share) / landfillCap;
+        const rawShare = (rawOverflow * share) / landfillCap;
+        const tons = Math.min(share, Math.max(0, rawShare - divertedPerLandfill[i]));
         const capTons = landfillCapacityTons(t);
         t.landfillFill = Math.min(100, (t.landfillFill ?? 0) + (tons / capTons) * 100);
       }

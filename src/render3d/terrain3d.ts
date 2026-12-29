@@ -119,6 +119,10 @@ const URBAN_GROUND = new Set<string>([
   'broadcast_tower', 'embassy', 'convention_center',
   'fishery_cannery', 'vertical_farm', 'desalination_plant', 'fusion_reactor',
   'cinema', 'aquatics_center', 'public_bathhouse', 'botanical_conservatory',
+  // Modular Service Building Extensions
+  'hospital_ambulance_bay', 'hospital_research_wing', 'hospital_helipad',
+  'school_sports_field', 'school_library_annex',
+  'fire_extra_bay', 'fire_hazmat_unit', 'landfill_sorting_plant',
 ]);
 
 /** Paved surface roads (excluding dirt tracks, green bikeways, and underground/portal tunnel tiles) sit on an urban stone substrate. */

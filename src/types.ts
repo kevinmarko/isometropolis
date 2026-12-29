@@ -428,6 +428,16 @@ export type StructureType =
   | 'mixed_block'
   | 'mixed_tower'
   // [/feat-mixed-use-zoning]
+  // [feat-service-extensions] (appended; never reorder PACKED_STRUCTURES)
+  | 'hospital_ambulance_bay'
+  | 'hospital_research_wing'
+  | 'hospital_helipad'
+  | 'school_sports_field'
+  | 'school_library_annex'
+  | 'fire_extra_bay'
+  | 'fire_hazmat_unit'
+  | 'landfill_sorting_plant'
+  // [/feat-service-extensions]
   ;
 
 export type ToolId =
@@ -730,8 +740,18 @@ export type ToolId =
   | 'civ_commemorative_plaza'
   // [/feat-phase3-buildings]
   // [feat-hydro-dam]
-  | 'civ_hydro_dam';
+  | 'civ_hydro_dam'
   // [/feat-hydro-dam]
+  // [feat-service-extensions]
+  | 'civ_hospital_ambulance_bay'
+  | 'civ_hospital_research_wing'
+  | 'civ_hospital_helipad'
+  | 'civ_school_sports_field'
+  | 'civ_school_library_annex'
+  | 'civ_fire_extra_bay'
+  | 'civ_fire_hazmat_unit'
+  | 'civ_landfill_sorting_plant';
+  // [/feat-service-extensions]
 
 /** What an AI civ's industry still lacks, from `computeIndustrialNeeds` (how many more of each to build). */
 export interface IndustrialNeeds {

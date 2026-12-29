@@ -36,6 +36,7 @@ import { HYDRO_DAM_BUILDERS, type HydroDamStructureType } from './hydroDam.ts'; 
 import { EMERGENCY_HEALTH_BUILDERS, type EmergencyHealthStructureType } from './emergencyHealthBuildings.ts';
 import { ALPINE_EXPO_BUILDERS, type AlpineExpoStructureType } from './alpineExpoBuildings.ts';
 import { AGRI_COASTAL_CULTURE_BUILDERS, type AgriCoastalCultureStructureType } from './agriCoastalCultureBuildings.ts';
+import { SERVICE_EXTENSION_BUILDERS, type ServiceExtensionStructureType } from './serviceExtensionBuildings.ts';
 import { lotDistrict, VisualDistrict } from './districtStyle.ts';
 import {
   buildCorrugatedShed,
@@ -146,7 +147,8 @@ export type M2BuildingStructureType =
   | HydroDamStructureType // [feat-hydro-dam]
   | EmergencyHealthStructureType
   | AlpineExpoStructureType
-  | AgriCoastalCultureStructureType;
+  | AgriCoastalCultureStructureType
+  | ServiceExtensionStructureType;
 
 const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...MODULAR_BUILDERS,
@@ -180,6 +182,7 @@ const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...EMERGENCY_HEALTH_BUILDERS,
   ...ALPINE_EXPO_BUILDERS,
   ...AGRI_COASTAL_CULTURE_BUILDERS,
+  ...SERVICE_EXTENSION_BUILDERS,
 };
 
 /**
@@ -1003,6 +1006,15 @@ export const STRUCTURE_COVERAGE: Record<StructureType, StructureRenderLayer> = {
   aquatics_center: 'building',
   public_bathhouse: 'building',
   botanical_conservatory: 'building',
+  // Modular Service Building Extensions
+  hospital_ambulance_bay: 'building',
+  hospital_research_wing: 'building',
+  hospital_helipad: 'building',
+  school_sports_field: 'building',
+  school_library_annex: 'building',
+  fire_extra_bay: 'building',
+  fire_hazmat_unit: 'building',
+  landfill_sorting_plant: 'building',
 };
 
 export function assertStructureCoverage(): {

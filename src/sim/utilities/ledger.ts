@@ -16,6 +16,7 @@ import {
   PLASMA_GASIFIER_UPKEEP_GOLD,
   disposalCapacityPerTick,
 } from './waste.ts';
+import { getStationExtensionBonus } from '../serviceExtensions.ts';
 
 export function emptyUtilityLedger(): UtilityLedger {
   return {
@@ -87,7 +88,14 @@ export function buildUtilityLedger(ctx: WorldContext, civ: Civilization, inputs:
       const d = disposalCapacityPerTick(t) * u;
       L.waste.disposalCapPerTick += d;
       addLine(L.waste.sources, st, d);
-      if (st === 'landfill') L.waste.landfills.push({ x: t.x, y: t.y, fillPct: t.landfillFill ?? 0 });
+      if (st === 'landfill') {
+        L.waste.landfills.push({ x: t.x, y: t.y, fillPct: t.landfillFill ?? 0 });
+        const ext = getStationExtensionBonus(ctx, t);
+        if (ext && ext.recycleDivertCap > 0) {
+          L.waste.disposalCapPerTick += ext.recycleDivertCap;
+          addLine(L.waste.sources, 'landfill_sorting_plant', ext.recycleDivertCap);
+        }
+      }
       if (st === 'incinerator') wasteSiteUpkeepGold += INCINERATOR_UPKEEP_GOLD;
       else if (st === 'plasma_gasifier') wasteSiteUpkeepGold += PLASMA_GASIFIER_UPKEEP_GOLD;
     }

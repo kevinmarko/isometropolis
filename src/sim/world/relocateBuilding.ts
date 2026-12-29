@@ -32,6 +32,7 @@ import { reefClimateOf, reservePlacementVeto, reserveRelaxesTerrain } from '../n
 import { canBuildOver } from '../placementRules.ts';
 import { airportPieceOverlap } from '../aviation.ts';
 import { seaportPieceOverlap } from '../seaport.ts';
+import { serviceExtensionOverlap, serviceExtensionPlacementVeto } from '../serviceExtensions.ts';
 import { needsWaterIntake, touchesIntakeWater } from '../utilities/common.ts';
 import { waterfrontPlacementVeto } from '../waterfront.ts';
 import {
@@ -341,7 +342,8 @@ function diagnosePlacementFailure(
     const climate = reefClimateOf(world.climate, world.mapPreset);
     const veto =
       reservePlacementVeto(st, dstX, dstY, maskedTiles, w, h, climate) ??
-      waterfrontPlacementVeto(st, dstX, dstY, maskedTiles, w, h);
+      waterfrontPlacementVeto(st, dstX, dstY, maskedTiles, w, h) ??
+      serviceExtensionPlacementVeto(maskedTiles, dstX, dstY, w, h, st, world.chosenCivId);
     if (veto) return veto;
 
     if (needsWaterIntake(st) && !touchesIntakeWater(maskedTiles, dstX, dstY, w, h)) {
@@ -351,7 +353,8 @@ function diagnosePlacementFailure(
     const climate = reefClimateOf(world.climate, world.mapPreset);
     const veto =
       reservePlacementVeto(st, dstX, dstY, maskedTiles, 1, 1, climate) ??
-      waterfrontPlacementVeto(st, dstX, dstY, maskedTiles, 1, 1);
+      waterfrontPlacementVeto(st, dstX, dstY, maskedTiles, 1, 1) ??
+      serviceExtensionPlacementVeto(maskedTiles, dstX, dstY, 1, 1, st, world.chosenCivId);
     if (veto) return veto;
 
     if (st === 'town_hall') {
@@ -457,7 +460,13 @@ function evaluatePreviewCells(
       if (ok && st === 'oil_derrick' && !isOilField(cell)) ok = false;
 
       if (ok && !selfCell) {
-        if (airportPieceOverlap(st, cell.structure) || seaportPieceOverlap(st, cell.structure)) ok = false;
+        if (
+          airportPieceOverlap(st, cell.structure) ||
+          seaportPieceOverlap(st, cell.structure) ||
+          serviceExtensionOverlap(maskedTiles, nx, ny, 1, 1, st)
+        ) {
+          ok = false;
+        }
         if (ok && !canOverwriteCellWithDecreeInWorld(host, cell, chosenId, st)) ok = false;
       } else if (ok && !canBuildOver(maskedTiles, effectiveCell, chosenId, st)) {
         ok = false;

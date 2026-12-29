@@ -252,8 +252,8 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
       },
       {
         id: 'utilities-trash',
-        summary: '🗑️ Trash & Recycling (4)',
-        tools: ['civ_compost', 'civ_sanitation', 'civ_incinerator', 'civ_plasma_waste'],
+        summary: '🗑️ Trash & Recycling (5)',
+        tools: ['civ_compost', 'civ_sanitation', 'civ_incinerator', 'civ_plasma_waste', 'civ_landfill_sorting_plant'],
       },
     ]
   ),
@@ -273,13 +273,18 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
     [
       {
         id: 'civic-social-services',
-        summary: '🏥 Healthcare, Emergency & Shelters (8)',
+        summary: '🏥 Healthcare, Emergency & Shelters (13)',
         tools: [
           'civ_neighborhood_clinic',
           'civ_medical_research_center',
           'civ_emergency_ops_center',
           'civ_fire_aviation_base',
           'civ_police_hq',
+          'civ_hospital_ambulance_bay',
+          'civ_hospital_research_wing',
+          'civ_hospital_helipad',
+          'civ_fire_extra_bay',
+          'civ_fire_hazmat_unit',
           'civ_cemetery',
           'civ_crematorium',
           'civ_homeless_shelter',
@@ -287,8 +292,20 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
       },
       {
         id: 'civic-education-campus',
-        summary: '🎓 Education & Campus (9)',
-        tools: ['civ_high_school', 'civ_library', 'civ_campus_dorm', 'civ_science_hall', 'civ_lecture_hall', 'civ_student_union', 'civ_campus_chapel', 'civ_campus_quad', 'civ_campus_field'],
+        summary: '🎓 Education & Campus (11)',
+        tools: [
+          'civ_high_school',
+          'civ_library',
+          'civ_campus_dorm',
+          'civ_science_hall',
+          'civ_lecture_hall',
+          'civ_student_union',
+          'civ_campus_chapel',
+          'civ_campus_quad',
+          'civ_campus_field',
+          'civ_school_sports_field',
+          'civ_school_library_annex',
+        ],
       },
       {
         id: 'civic-landmarks-wonders',
@@ -729,6 +746,15 @@ const TOOL_STRUCTURE_MAP: Partial<Record<ToolId, StructureType>> = {
   civ_public_bathhouse: 'public_bathhouse',
   civ_botanical_conservatory: 'botanical_conservatory',
   // [/feat-endgame-and-building-packs]
+  // Modular service building extensions (sim/serviceExtensions.ts)
+  civ_hospital_ambulance_bay: 'hospital_ambulance_bay',
+  civ_hospital_research_wing: 'hospital_research_wing',
+  civ_hospital_helipad: 'hospital_helipad',
+  civ_school_sports_field: 'school_sports_field',
+  civ_school_library_annex: 'school_library_annex',
+  civ_fire_extra_bay: 'fire_extra_bay',
+  civ_fire_hazmat_unit: 'fire_hazmat_unit',
+  civ_landfill_sorting_plant: 'landfill_sorting_plant',
 };
 
 export function getToolStructureType(tool: ToolId): StructureType | null {
@@ -1188,6 +1214,14 @@ const TOOL_KEYWORDS: Partial<Record<ToolId, string>> = {
   civ_air_terminal: 'airport terminal passenger gates departures arrivals aviation',
   civ_hangar: 'aircraft hangar maintenance airport aviation plane',
   civ_jet_bridge: 'jet bridge boarding gate airbridge airport aviation international',
+  civ_hospital_ambulance_bay: 'ambulance bay hospital clinic annex extension emergency medic',
+  civ_hospital_research_wing: 'medical research wing hospital annex extension lore health',
+  civ_hospital_helipad: 'hospital helipad helicopter air ambulance medic annex extension',
+  civ_school_sports_field: 'school sports field track soccer annex extension education land value',
+  civ_school_library_annex: 'school library annex extension books education lore',
+  civ_fire_extra_bay: 'fire engine bay extra station annex extension truck',
+  civ_fire_hazmat_unit: 'hazmat unit fire station annex extension industrial chemical',
+  civ_landfill_sorting_plant: 'waste sorting plant landfill recycling annex extension trash',
   civ_mayors_statue: 'mayor statue reward approval election monument landmark civic',
   civ_sovereign_monument: 'sovereign monument treasury sink landmark prestige obelisk spire marble',
   // [/feat-aviation]
