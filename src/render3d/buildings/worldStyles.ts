@@ -29,7 +29,7 @@ import { buildMedAcropolisCrownTower, buildMedCampanileResidence, buildMedCampan
 import { buildDecoAmberLanternTower, buildDecoBrickTownhouse, buildDecoChevronCourt, buildDecoCopperMansardLoft, buildDecoEmeraldSpire, buildDecoGildedZiggurat, buildDecoGrandDecoExchange, buildDecoMarqueeShop, buildDecoOctagonCrown, buildDecoPylonGallery, buildDecoRadiatorSpire, buildDecoRedBrickCitadel, buildDecoStreamlineApt, buildDecoStreamlineCafe, buildDecoStreamlineSlab, buildDecoSunburstBeacon, buildDecoSunburstCottage, buildDecoSunburstHotel, buildDecoTerracottaExchange, buildDecoTwinPylonTower } from './world/artDecoBuildings.ts';
 import { buildGlassAtriumCafe, buildGlassBauhausTownhouse, buildGlassBladeMonolith, buildGlassCantileverCrown, buildGlassCantileverLoft, buildGlassCrystalTerrace, buildGlassDiagridSpire, buildGlassExoskeletonTower, buildGlassGalleriaBlock, buildGlassHelixPortal, buildGlassLoftStudio, buildGlassLouverExchange, buildGlassPavilionVilla, buildGlassSkybridgeDuplex, buildGlassSlopedSolarSail, buildGlassStackedCubes, buildGlassSteppedCrystal, buildGlassTwinSkybridge, buildGlassTwistingPrism, buildGlassWaveFacadeBlock } from './world/glassMetropolisBuildings.ts';
 import { buildSolarBambooCafe, buildSolarBiophilicTwin, buildSolarBotanicArcade, buildSolarCascadingOasis, buildSolarEarthshipVilla, buildSolarEmeraldSpire, buildSolarGeodesicHall, buildSolarGreenhouseMarket, buildSolarHangingArcology, buildSolarHangingGardenBlock, buildSolarHelixTimberTower, buildSolarLotusCrownTower, buildSolarPantheonDomeTower, buildSolarSolarCanopyTower, buildSolarTerraceCommons, buildSolarTimberCoop, buildSolarTimberCottage, buildSolarVerticalForest, buildSolarWaterGardenLoft, buildSolarWindSpire } from './world/solarpunkBuildings.ts';
-import { setWorldThemeSelector } from './catalogRegistry.ts';
+import { filterWorldEntriesForStruct, setWorldThemeSelector } from './catalogRegistry.ts';
 import { NYC_WORLD_ENTRIES, buildNycBrownstone, buildNycPreWarTower } from './worldPacks/nycPack.ts';
 import { PARIS_WORLD_ENTRIES, buildParisianMansard, buildBeauxArtsPavilion } from './worldPacks/parisPack.ts';
 import { TOKYO_WORLD_ENTRIES, buildTokyoMachiya, buildTokyoPencilTower } from './worldPacks/tokyoPack.ts';
@@ -510,6 +510,18 @@ function selectEntryForTheme(
           r463
         );
       }
+      if (st === 'shophouse') {
+        return pickFromNames(['nycBodega', 'nycChinatownTenement', 'nycCornerPub', 'nycDiner', 'nycCarriageHouse'], r463);
+      }
+      if (st === 'mixed_block') {
+        return pickFromNames(
+          ['nycTribecaCastIron', 'nycFlatironLoft', 'nycSohoCastIron', 'nycChelseaBrick', 'nycDumboLoft', 'nycHarlemRenaissance'],
+          r463
+        );
+      }
+      if (st === 'mixed_tower') {
+        return pickFromNames(['nycOneWorldwidePlaza', 'nycSpiralHudsonYards', 'nyc53W53', 'nycOne57', 'nycPreWarTower', 'nycArtDecoApt'], r463);
+      }
       return null;
 
     case 'parisian_haussmann':
@@ -586,6 +598,24 @@ function selectEntryForTheme(
             'parisTourAlto', 'parisTourLandscape', 'parisTourAurore', 'parisTourCB21', 'parisTourAriane',
             'parisTourAdria', 'parisTourEgee', 'parisTourSequana', 'parisTourManhattan', 'parisTourLink',
           ],
+          r463
+        );
+      }
+      if (st === 'shophouse') {
+        return pickFromNames(
+          ['parisCanalBistro', 'parisBookshop', 'parisSaintGermainCafe', 'parisBoulangerie', 'parisBrasserie'],
+          r463
+        );
+      }
+      if (st === 'mixed_block') {
+        return pickFromNames(
+          ['parisianMansard', 'parisCornerRotunda', 'parisPassageArcade', 'parisOperaImmeuble', 'parisPlaceVosgesPavilion', 'parisGrandMagasin'],
+          r463
+        );
+      }
+      if (st === 'mixed_tower') {
+        return pickFromNames(
+          ['parisTourMajunga', 'parisTourTrinity', 'parisTourD2', 'parisTourCarpeDiem', 'parisTourAlto', 'parisTourSaintGobain'],
           r463
         );
       }
@@ -668,6 +698,24 @@ function selectEntryForTheme(
           r463
         );
       }
+      if (st === 'shophouse') {
+        return pickFromNames(
+          ['tokyoAsakusaShopHouse', 'tokyoKichijojiBakery', 'tokyoMachiya', 'tokyoKonbini', 'tokyoRamenShop', 'tokyoIzakaya', 'tokyoKissaten'],
+          r463
+        );
+      }
+      if (st === 'mixed_block') {
+        return pickFromNames(
+          ['tokyoPencilTower', 'tokyoAkihabaraArcade', 'tokyoManshon', 'tokyoShibuyaDept', 'tokyoJiyugaokaTerrace', 'tokyoAoyamaTimber'],
+          r463
+        );
+      }
+      if (st === 'mixed_tower') {
+        return pickFromNames(
+          ['tokyoAzabudaiTower', 'tokyoMidtownHibiya', 'tokyoMidtownYaesu', 'tokyoShibuyaScramble', 'tokyoKabukichoTower', 'tokyoToranomonStation'],
+          r463
+        );
+      }
       return null;
 
     case 'nordic_timber':
@@ -747,6 +795,18 @@ function selectEntryForTheme(
           r463
         );
       }
+      if (st === 'shophouse') {
+        return pickFromNames(['nordicFikaCafe', 'nordicStockholmBakery', 'nordicSaunaPavilion', 'nordicNyhavnHouse', 'nordicAarhusRowhouse'], r463);
+      }
+      if (st === 'mixed_block') {
+        return pickFromNames(
+          ['nordicBryggenRow', 'nordicTrondheimWharf', 'nordicGothenburgLandshovding', 'nordicOsloFjordApt', 'nordicMalmoBo01Block', 'nordicCopenhagen8House'],
+          r463
+        );
+      }
+      if (st === 'mixed_tower') {
+        return pickFromNames(['nordicBarcodeRow', 'nordicMjostarnet', 'nordicNorraTornen', 'nordicSaraKulturhus', 'nordicLighthouseAarhus', 'nordicLoisto'], r463);
+      }
       return null;
 
     case 'classical_mediterranean':
@@ -792,6 +852,15 @@ function selectEntryForTheme(
           ],
           r463
         );
+      }
+      if (st === 'shophouse') {
+        return pickFromNames(['medOsteriaCorner', 'medCatalanTownhouse', 'medTuscanVilla', 'medCycladicHouse'], r463);
+      }
+      if (st === 'mixed_block') {
+        return pickFromNames(['medNeoclassicArcade', 'medVenetianCanalHouse', 'medRomanInsula', 'medSevillePatioBlock', 'medCampanileResidence'], r463);
+      }
+      if (st === 'mixed_tower') {
+        return pickFromNames(['medMediterraneanBelvedere', 'medMilaneseVelasca', 'medSolsticePalazzoTower', 'medCatalanModernista', 'medMarseilleLimestone'], r463);
       }
       return null;
 
@@ -851,6 +920,15 @@ function selectEntryForTheme(
           r463
         );
       }
+      if (st === 'shophouse') {
+        return pickFromNames(['decoMarqueeShop', 'decoStreamlineCafe', 'decoBrickTownhouse', 'decoSunburstCottage'], r463);
+      }
+      if (st === 'mixed_block') {
+        return pickFromNames(['decoPylonGallery', 'decoCopperMansardLoft', 'decoChevronCourt', 'decoStreamlineApt', 'decoSunburstHotel'], r463);
+      }
+      if (st === 'mixed_tower') {
+        return pickFromNames(['decoRedBrickCitadel', 'decoStreamlineSlab', 'decoOctagonCrown', 'decoAmberLanternTower', 'decoGrandDecoExchange'], r463);
+      }
       return null;
 
     case 'glass_metropolis':
@@ -896,6 +974,15 @@ function selectEntryForTheme(
           ],
           r463
         );
+      }
+      if (st === 'shophouse') {
+        return pickFromNames(['glassAtriumCafe', 'glassLoftStudio', 'glassBauhausTownhouse', 'glassPavilionVilla'], r463);
+      }
+      if (st === 'mixed_block') {
+        return pickFromNames(['glassGalleriaBlock', 'glassWaveFacadeBlock', 'glassCantileverLoft', 'glassSkybridgeDuplex', 'glassCrystalTerrace'], r463);
+      }
+      if (st === 'mixed_tower') {
+        return pickFromNames(['glassStackedCubes', 'glassTwinSkybridge', 'glassSteppedCrystal', 'glassCantileverCrown', 'glassSlopedSolarSail'], r463);
       }
       return null;
 
@@ -949,6 +1036,15 @@ function selectEntryForTheme(
           r463
         );
       }
+      if (st === 'shophouse') {
+        return pickFromNames(['solarBambooCafe', 'solarGreenhouseMarket', 'solarTimberCottage', 'solarEarthshipVilla'], r463);
+      }
+      if (st === 'mixed_block') {
+        return pickFromNames(['solarBotanicArcade', 'solarTerraceCommons', 'solarHangingGardenBlock', 'solarTimberCoop', 'solarWaterGardenLoft'], r463);
+      }
+      if (st === 'mixed_tower') {
+        return pickFromNames(['solarVerticalForest', 'solarHangingArcology', 'solarCascadingOasis', 'solarHelixTimberTower', 'solarBiophilicTwin'], r463);
+      }
       return null;
 
     case 'london_victorian':
@@ -959,6 +1055,9 @@ function selectEntryForTheme(
       if (st === 'emporium') return pickFromNames(tall ? ['londonRedBrickArcade', 'londonLeadenhallHall', 'londonGherkinDiagrid', 'londonWalkieTalkieCurve', 'londonCheesegraterWedge'] : ['londonRedBrickArcade', 'londonLeadenhallHall', 'londonSohoCornerHouse', 'londonKensingtonMansion', 'londonBelgraviaCrescent', 'londonBloomsburySquareBlock'], r463);
       if (st === 'apartment') return pickFromNames(tall ? ['londonVictorianIronTower', 'londonPortlandStoneTower', 'londonWalkieTalkieCurve', 'londonStPaulDomeTower', 'londonClockSpireTower'] : ['londonKensingtonMansion', 'londonBloomsburySquareBlock', 'londonBelgraviaCrescent', 'londonSohoCornerHouse', 'londonRedBrickArcade', 'londonLeadenhallHall'], r463);
       if (st === 'office_tower' || st === 'stock_exchange') return pickFromNames(['londonClockSpireTower', 'londonNeoGothicExchange', 'londonPortlandStoneTower', 'londonGherkinDiagrid', 'londonShardGlassSpire', 'londonCheesegraterWedge', 'londonWalkieTalkieCurve', 'londonStPaulDomeTower', 'londonCanaryClockTower', 'londonVictorianIronTower'], r463);
+      if (st === 'shophouse') return pickFromNames(['londonVictorianPub', 'londonMayfairMews', 'londonChelseaTownhouse', 'londonGeorgianTerrace'], r463);
+      if (st === 'mixed_block') return pickFromNames(['londonRedBrickArcade', 'londonLeadenhallHall', 'londonSohoCornerHouse', 'londonKensingtonMansion', 'londonBloomsburySquareBlock'], r463);
+      if (st === 'mixed_tower') return pickFromNames(['londonWalkieTalkieCurve', 'londonCheesegraterWedge', 'londonPortlandStoneTower', 'londonVictorianIronTower', 'londonCanaryClockTower'], r463);
       return null;
 
     case 'venetian_waterfront':
@@ -969,6 +1068,9 @@ function selectEntryForTheme(
       if (st === 'emporium') return pickFromNames(tall ? ['venetianSanMarcoArcade', 'venetianLoggiaExchange', 'venetianAdriaticTower', 'venetianMuranoGlassTower', 'venetianGrandCanalCrown'] : ['venetianSanMarcoArcade', 'venetianLoggiaExchange', 'venetianGothicPalazzo', 'venetianDogeResidence', 'venetianPorticoBlock', 'venetianCanalCourtyard'], r463);
       if (st === 'apartment') return pickFromNames(tall ? ['venetianTerracottaBellTower', 'venetianLidoColonnadeTower', 'venetianAdriaticTower', 'venetianVenetoArchedTower', 'venetianGrandCanalCrown'] : ['venetianPorticoBlock', 'venetianCanalCourtyard', 'venetianGothicPalazzo', 'venetianDogeResidence', 'venetianLoggiaExchange', 'venetianSanMarcoArcade'], r463);
       if (st === 'office_tower' || st === 'stock_exchange') return pickFromNames(['venetianCampanileBelfry', 'venetianAdriaticTower', 'venetianLagoonSpire', 'venetianTerracottaBellTower', 'venetianMarbleLighthouseTower', 'venetianVenetoArchedTower', 'venetianDoganaDomeTower', 'venetianMuranoGlassTower', 'venetianLidoColonnadeTower', 'venetianGrandCanalCrown'], r463);
+      if (st === 'shophouse') return pickFromNames(['venetianRialtoOsteria', 'venetianFondacoCottage', 'venetianOchreCanalHouse', 'venetianBuranoRow'], r463);
+      if (st === 'mixed_block') return pickFromNames(['venetianPorticoBlock', 'venetianSanMarcoArcade', 'venetianCanalCourtyard', 'venetianDogeResidence', 'venetianGothicPalazzo'], r463);
+      if (st === 'mixed_tower') return pickFromNames(['venetianLidoColonnadeTower', 'venetianAdriaticTower', 'venetianTerracottaBellTower', 'venetianGrandCanalCrown', 'venetianVenetoArchedTower'], r463);
       return null;
 
     case 'neo_seoul_cyberpunk':
@@ -979,7 +1081,28 @@ function selectEntryForTheme(
       if (st === 'emporium') return pickFromNames(tall ? ['neoSeoulGangnamMediaBlock', 'neoSeoulMyeongdongArcade', 'neoSeoulCheonggyeSkybridge', 'neoSeoulDongdaemunCurve', 'neoSeoulHanRiverCrown'] : ['neoSeoulGangnamMediaBlock', 'neoSeoulMyeongdongArcade', 'neoSeoulYongsanTechHub', 'neoSeoulSeongsuLoft', 'neoSeoulApgujeongFlats', 'neoSeoulMapoNeonTerrace'], r463);
       if (st === 'apartment') return pickFromNames(tall ? ['neoSeoulNeonArcology', 'neoSeoulPulseMonolith', 'neoSeoulCheonggyeSkybridge', 'neoSeoulSynthApex', 'neoSeoulHanRiverCrown'] : ['neoSeoulSeongsuLoft', 'neoSeoulApgujeongFlats', 'neoSeoulMapoNeonTerrace', 'neoSeoulYongsanTechHub', 'neoSeoulGangnamMediaBlock', 'neoSeoulMyeongdongArcade'], r463);
       if (st === 'office_tower' || st === 'stock_exchange') return pickFromNames(['neoSeoulLotteSpire', 'neoSeoulDongdaemunCurve', 'neoSeoulNamsanHoloTower', 'neoSeoulCheonggyeSkybridge', 'neoSeoulCyberDiagrid', 'neoSeoulYeouidoFinBlade', 'neoSeoulSynthApex', 'neoSeoulNeonArcology', 'neoSeoulPulseMonolith', 'neoSeoulHanRiverCrown'], r463);
+      if (st === 'shophouse') return pickFromNames(['neoSeoulEuljiroShop', 'neoSeoulHongdaeCafe', 'neoSeoulHanokNeon', 'neoSeoulItaewonVilla'], r463);
+      if (st === 'mixed_block') return pickFromNames(['neoSeoulMyeongdongArcade', 'neoSeoulGangnamMediaBlock', 'neoSeoulMapoNeonTerrace', 'neoSeoulSeongsuLoft', 'neoSeoulApgujeongFlats'], r463);
+      if (st === 'mixed_tower') return pickFromNames(['neoSeoulNeonArcology', 'neoSeoulCheonggyeSkybridge', 'neoSeoulHanRiverCrown', 'neoSeoulPulseMonolith', 'neoSeoulSynthApex'], r463);
       return null;
+
+    case 'hong_kong_kowloon':
+      if (st === 'shophouse') {
+        return pickFromNames(['hkTongLauShophouse', 'hkSheungWanArcadedTongLau', 'hkDaiPaiDong', 'hkChaChaanTeng'], r463);
+      }
+      if (st === 'mixed_block') {
+        return pickFromNames(
+          ['hkMongKokNeonWalkup', 'hkChungkingMansions', 'hkMonsterBuilding', 'hkWesternMarket', 'hkMongKokMall', 'hkTempleStreetMarket'],
+          r463
+        );
+      }
+      if (st === 'mixed_tower') {
+        return pickFromNames(
+          ['hkTimesSquare', 'hkTheArch', 'hkHarbourfrontLandmark', 'hkPublicHousingTrident', 'hkLippoCentre', 'hkTheCenter'],
+          r463
+        );
+      }
+      return pickGenericTheme(theme, st, tall, pickFromNames, tx, ty, overrideRoll !== undefined, area > 1);
 
     default:
       return pickGenericTheme(theme, st, tall, pickFromNames, tx, ty, overrideRoll !== undefined, area > 1);
@@ -1059,6 +1182,9 @@ const GENERIC_THEME_SLOTS: Partial<Record<StructureType, { short: [readonly Stru
   apartment: { short: [['apartment', 'townhouse', 'villa', 'emporium'], [2]], tall: [['apartment', 'office_tower'], [3]] },
   office_tower: { short: [['office_tower', 'apartment', 'bank', 'emporium'], [3]] },
   stock_exchange: { short: [['office_tower', 'bank', 'apartment', 'emporium'], [3]] },
+  shophouse: { short: [['market', 'tavern', 'townhouse', 'house'], [1]] },
+  mixed_block: { short: [['apartment', 'emporium', 'market', 'tavern', 'townhouse'], [2]] },
+  mixed_tower: { short: [['apartment', 'emporium', 'office_tower'], [3]] },
 };
 
 const GENERIC_THEME_CACHE = new Map<string, readonly string[]>();
@@ -1129,9 +1255,9 @@ export function silhouetteSaltFor(theme: DistrictArchTheme): number {
  */
 export function worldStylesFor(st: StructureType, area: number, era: number, d: VisualDistrict, theme: DistrictArchTheme): WorldStyleBuilderEntry[] {
   if (theme !== 'auto_era' || st === 'stock_exchange' || era < 3 || d === 'oldtown') return [];
-  const isHighRiseType = st === 'office_tower' || st === 'apartment' || st === 'emporium' || st === 'bank';
+  const isHighRiseType = st === 'office_tower' || st === 'apartment' || st === 'emporium' || st === 'bank' || st === 'mixed_tower';
   if (area > 4 && !isHighRiseType) return [];
-  return WORLD_STYLE_BUILDERS.filter((e) => e.st === st);
+  return filterWorldEntriesForStruct(WORLD_STYLE_BUILDERS, st);
 }
 
 /**

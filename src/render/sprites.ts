@@ -471,7 +471,9 @@ export function drawOverlayTint(
         ? '34, 197, 94'
         : t.zone === 'commercial'
           ? '56, 189, 248'
-          : '249, 115, 22';
+          : t.zone === 'mixed'
+            ? '20, 184, 166'
+            : '249, 115, 22';
     const alpha = t.zoneDensity === 3 ? 0.58 : t.zoneDensity === 2 ? 0.42 : 0.28;
     fill = `rgba(${base}, ${alpha})`;
   } else if (overlay === 'traffic') {

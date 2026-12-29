@@ -148,8 +148,8 @@ export function buildFlyoverWaypoints(state: WorldContext): FlyoverWaypoint[] {
         builtCount++;
       }
 
-      const skScore = (t.level ?? 1) * 10 + (t.zoneDensity ?? 0) * 8 + (t.zone === 'commercial' ? 6 : 0);
-      if (skScore > bestSkylineScore && (t.zone === 'commercial' || t.zone === 'residential' || t.structure === 'town_hall')) {
+      const skScore = (t.level ?? 1) * 10 + (t.zoneDensity ?? 0) * 8 + (t.zone === 'commercial' || t.zone === 'mixed' ? 6 : 0);
+      if (skScore > bestSkylineScore && (t.zone === 'commercial' || t.zone === 'mixed' || t.zone === 'residential' || t.structure === 'town_hall')) {
         bestSkylineScore = skScore;
         skylineCoord = { x, y };
       }

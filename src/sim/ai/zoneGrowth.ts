@@ -44,7 +44,7 @@ import {
   type CivTierMix,
   type LotTierDemand,
 } from '../densityDemand.ts';
-import { Civilization, EraId, IndustrialNeeds, MAP_SIZE, RciDemand, StructureType, Tile, UnitRole, WorldContext, ZoneDensity } from '../../types.ts';
+import { Civilization, EraId, IndustrialNeeds, MAP_SIZE, RciDemand, StructureType, Tile, UnitRole, WorldContext, ZoneCategory, ZoneDensity } from '../../types.ts';
 import { isElevatedDeckOverhead } from '../elRailPlacement.ts';
 import {
   CLOSURE_CHANCE,
@@ -260,6 +260,11 @@ function rollParcelCandidatesForTier(
   const roll = ctx.rng();
 
   if (tier === 1) {
+    if (st === 'shophouse') {
+      if (roll < 0.72) return [];
+      if (roll < 0.9) return rectPairs;
+      return [[2, 2], ...rectPairs];
+    }
     const canRuralPair = st === 'farm' || st === 'lumber_camp' || st === 'market' || st === 'villa';
     if (canRuralPair && roll >= 0.82) {
       return rectPairs;
@@ -268,6 +273,12 @@ function rollParcelCandidatesForTier(
   }
 
   if (tier === 2) {
+    if (st === 'mixed_block') {
+      if (roll < 0.4) return [];
+      if (roll < 0.56) return [...slabPairs, ...throughPairs, ...rectPairs];
+      if (roll < 0.78) return rectPairs;
+      return [[2, 2], ...slabPairs, ...throughPairs, ...rectPairs];
+    }
     // Medium density: 1x1, 2x1/1x2, 2x2 — plus through-block 1x3/3x1 ONLY when spanning between two opposite streets!
     if (roll < 0.44) return [];
     if (roll < 0.62) return [...throughPairs, ...rectPairs];
@@ -298,11 +309,13 @@ function parcelFootprintFitsTier(
 ): boolean {
   if (w <= 1 && h <= 1) return true;
   if (tier === 1) {
+    if (st === 'shophouse') return w <= 2 && h <= 2;
     const canRuralPair = st === 'farm' || st === 'lumber_camp' || st === 'market' || st === 'villa';
     return canRuralPair && w * h === 2;
   }
   if (tier === 2) {
     if (w <= 2 && h <= 2) return true;
+    if (st === 'mixed_block') return bridgesOppositeRoads && w * h <= 6 && Math.max(w, h) <= 3;
     return bridgesOppositeRoads && ((w === 1 && h === 3) || (w === 3 && h === 1));
   }
   return w <= 3 && h <= 3;
@@ -655,6 +668,13 @@ export function growNightlifeQuarters(ctx: WorldContext, civ: Civilization, zone
   }
 }
 
+export function demandForZone(demand: RciDemand, zone: Exclude<ZoneCategory, 'none'>): number {
+  if (zone === 'mixed') {
+    return Math.max(demand.residential, demand.commercial) * 0.6 + Math.min(demand.residential, demand.commercial) * 0.4;
+  }
+  return demand[zone];
+}
+
 export function processZonesForCiv(
   ctx: WorldContext,
   civ: Civilization,
@@ -847,6 +867,7 @@ export function processZonesForCiv(
     residential: [...cityMix.residential] as [number, number, number],
     commercial: [...cityMix.commercial] as [number, number, number],
     industrial: [...cityMix.industrial] as [number, number, number],
+    mixed: [...(cityMix.mixed ?? [0, 0, 0])] as [number, number, number],
   };
   const pendingResLocal: { x: number; y: number; tier: ZoneDensity; weight: number }[] = [];
   for (let zi = 0; zi < zonedTiles.length; zi++) {
@@ -857,7 +878,7 @@ export function processZonesForCiv(
     const { w: zw, h: zh } = getMultiTileSize(zt);
     const tier = getStructureDensityTier(zt.structure);
     liveMix[zt.zone][tier - 1] += 1;
-    if (zt.zone === 'residential') {
+    if (zt.zone === 'residential' || zt.zone === 'mixed') {
       pendingResLocal.push({ x: zt.x, y: zt.y, tier, weight: zw * zh });
     }
   }
@@ -896,7 +917,7 @@ export function processZonesForCiv(
     allowedTier: ZoneDensity;
     tierDemand?: LotTierDemand;
   }[] = [];
-  const vacantByZone = { residential: 0, commercial: 0, industrial: 0 };
+  const vacantByZone = { residential: 0, commercial: 0, industrial: 0, mixed: 0 };
   // Renewal: districts the neighbourhood report calls gentrifying get a larger upgrade budget (vacancy.ts).
   const gentrifyingDistricts = new Set<number>();
   for (const dr of civ.neighborhoodReport?.districtReports ?? []) {
@@ -955,10 +976,17 @@ export function processZonesForCiv(
       const share = getShare(x, y);
       const des = computeDesirability(ctx, t, t.zone, demand);
       const allowedTier = marketTier(highestSupportedTier(ctx, civ, x, y, t.zoneDensity, share), des);
-      const zoneDemand = demand[t.zone];
+      const zoneDemand = demandForZone(demand, t.zone);
       const tierDemand =
         allowedTier >= 2
-          ? lotTierDemand(ctx, t, des, allowedTier, liveMix, t.zone === 'residential' ? localResDelta(x, y) : undefined)
+          ? lotTierDemand(
+              ctx,
+              t,
+              des,
+              allowedTier,
+              liveMix,
+              t.zone === 'residential' || t.zone === 'mixed' ? localResDelta(x, y) : undefined
+            )
           : undefined;
       let targetTier: ZoneDensity = allowedTier;
       const orthoBldgs = countOrthogonalBuildings(ctx, x, y);
@@ -1047,8 +1075,8 @@ export function processZonesForCiv(
         const sameZone = isStructureNativeToZone(t.structure, t.zone) && !isUrbanFarmRezone;
         if (sameZone) {
           if (
-            t.zone === 'residential' &&
-            (curCat === 'residential' || t.structure === 'loft_apartments') &&
+            (t.zone === 'residential' || t.zone === 'mixed') &&
+            (curCat === 'residential' || curCat === 'mixed' || t.structure === 'loft_apartments') &&
             !isVacant(t)
           ) {
             homeScoreSum += des.score;
@@ -1149,7 +1177,14 @@ export function processZonesForCiv(
     }
     const liveTierDemand =
       item.allowedTier >= 2
-        ? lotTierDemand(ctx, t, item.des, item.allowedTier, liveMix, t.zone === 'residential' ? localResDelta(t.x, t.y) : undefined)
+        ? lotTierDemand(
+            ctx,
+            t,
+            item.des,
+            item.allowedTier,
+            liveMix,
+            t.zone === 'residential' || t.zone === 'mixed' ? localResDelta(t.x, t.y) : undefined
+          )
         : undefined;
     const effectiveTier: ZoneDensity = pickNewLotTier(ctx, t, liveTierDemand, item.allowedTier);
     let nextStruct = pickArchetypeForZone(ctx, t, t.zone, effectiveTier, item.des, needs);
@@ -1160,7 +1195,7 @@ export function processZonesForCiv(
     let chosenW = 1;
     let chosenH = 1;
     const rot = (t.x * 5 + t.y * 7 + civ.id * 3) % 4;
-    const allowRare3x3 = effectiveTier === 3 && ((t.landValue ?? 40) >= 60 || demand[t.zone] >= 68);
+    const allowRare3x3 = effectiveTier === 3 && ((t.landValue ?? 40) >= 60 || demandForZone(demand, t.zone) >= 68);
     const candidates: Array<[number, number]> =
       nextStruct === 'grand_hotel' || nextStruct === 'steel_mill' || nextStruct === 'semiconductor_fab'
         ? [[2, 2]]
@@ -1294,7 +1329,7 @@ export function processZonesForCiv(
     if (isStructureNativeToZone(nextStruct, t.zone)) {
       liveMix[t.zone][getStructureDensityTier(nextStruct) - 1] += 1;
     }
-    if (t.zone === 'residential') {
+    if (t.zone === 'residential' || t.zone === 'mixed') {
       pendingResLocal.push({ x: chosenOx, y: chosenOy, tier: effectiveTier, weight: chosenW * chosenH });
     }
     built++;
@@ -1404,7 +1439,7 @@ export function processZonesForCiv(
     // and only merge across adjacent lower-tier/empty cells of the exact same zone & zoneDensity.
     if (mw === 1 && mh === 1) {
       const rot = (ox * 5 + oy * 7 + civ.id * 3) % 4;
-      const allowRare3x3 = effectiveTier === 3 && ((t.landValue ?? 40) >= 60 || demand[t.zone] >= 68);
+      const allowRare3x3 = effectiveTier === 3 && ((t.landValue ?? 40) >= 60 || demandForZone(demand, t.zone) >= 68);
       const growSizes =
         nextStruct === 'grand_hotel' || nextStruct === 'steel_mill' || nextStruct === 'semiconductor_fab'
           ? ([[2, 2]] as Array<[number, number]>)
@@ -1447,7 +1482,7 @@ export function processZonesForCiv(
                 (!item.rezone &&
                   cell.structure !== 'none' &&
                   isInUpgradeGrace(cell, ctx.paceYear) &&
-                  !(getStructureDensityTier(cell.structure) === 1 && demand[t.zone] >= 80)) ||
+                  !(getStructureDensityTier(cell.structure) === 1 && demandForZone(demand, t.zone) >= 80)) ||
                 isElevatedDeckOverhead(cell, ctx.tiles) ||
                 cell.onFire > 0 ||
                 cell.plagueTimer > 0
@@ -1625,7 +1660,7 @@ export function runBusinessTurnover(
     curTier: ZoneDensity;
     allowedTier: ZoneDensity;
   }>,
-  vacantByZone: { residential: number; commercial: number; industrial: number },
+  vacantByZone: { residential: number; commercial: number; industrial: number; mixed?: number },
   needs?: IndustrialNeeds,
   zonedTiles?: readonly Tile[]
 ): void {
@@ -1819,7 +1854,7 @@ export const SKYSCRAPER_BLIGHT_COLLAPSE_THRESHOLD = 65;
 export function isProtectedSkyscraper(t: Pick<Tile, 'structure' | 'multiTileSize'>): boolean {
   if (getStructureDensityTier(t.structure) < 3) return false;
   const area = (t.multiTileSize?.w ?? 1) * (t.multiTileSize?.h ?? 1);
-  return area > 1 || t.structure === 'office_tower' || t.structure === 'apartment';
+  return area > 1 || t.structure === 'office_tower' || t.structure === 'apartment' || t.structure === 'mixed_tower';
 }
 
 /** Per-tick chance that the worst-off declining building in a civ actually steps down. */
@@ -1863,13 +1898,17 @@ function declineBuilding(
         ? lowerTier === 2
           ? 'bank'
           : 'market'
-        : t.zone === 'industrial'
-          ? lowerTier === 2
-            ? 'warehouse'
-            : 'workshop'
-          : lowerTier === 2
-            ? 'townhouse'
-            : 'house';
+        : t.zone === 'mixed'
+          ? lowerTier === 2 && civ.era >= 2
+            ? 'mixed_block'
+            : 'shophouse'
+          : t.zone === 'industrial'
+            ? lowerTier === 2
+              ? 'warehouse'
+              : 'workshop'
+            : lowerTier === 2
+              ? 'townhouse'
+              : 'house';
   }
   if (nextStruct === t.structure) return false;
   const nextMaxHp = Math.round(STRUCTURE_DEFS[nextStruct].maxHp * (1 + (eraWeight(civ.era) - 1) * 0.35));

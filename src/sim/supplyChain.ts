@@ -171,6 +171,7 @@ export function isSupplyChainStructure(st: StructureType): boolean {
     isStage2Processor(st) ||
     isStage3Commercial(st) ||
     getStructureZoneCategory(st) === 'commercial' ||
+    getStructureZoneCategory(st) === 'mixed' ||
     getStructureZoneCategory(st) === 'industrial'
   );
 }
@@ -872,7 +873,8 @@ class SupplyChainScratch extends FreightNetwork {
 
       if (stockout) {
         stockoutBuildingCount++;
-        const nextStock = Math.max(12, (com.retailStock ?? 50) - 28);
+        const isMixed = getStructureZoneCategory(com.structure) === 'mixed';
+        const nextStock = Math.max(12, (com.retailStock ?? 50) - (isMixed ? 16 : 28));
         const nextLv = Math.max(5, (com.landValue ?? 40) - 8);
         com.stockout = true;
         com.retailStock = nextStock;

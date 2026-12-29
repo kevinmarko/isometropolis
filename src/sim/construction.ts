@@ -455,9 +455,14 @@ export function computeConstructionRate(
   const zoneCat = tile.zone !== 'none' ? tile.zone : getStructureZoneCategory(tile.structure);
 
   // 1. Demand (RCI demand for zoned/RCI buildings; city momentum & department budget for civic/landmarks)
-  if (civ && (zoneCat === 'residential' || zoneCat === 'commercial' || zoneCat === 'industrial')) {
+  if (civ && (zoneCat === 'residential' || zoneCat === 'commercial' || zoneCat === 'industrial' || zoneCat === 'mixed')) {
     const demandMap = getLastCivDemand(ctx, civ.id);
-    const dVal = demandMap ? demandMap[zoneCat] : 55;
+    const dVal = demandMap
+      ? zoneCat === 'mixed'
+        ? Math.max(demandMap.residential, demandMap.commercial) * 0.6 +
+          Math.min(demandMap.residential, demandMap.commercial) * 0.4
+        : demandMap[zoneCat]
+      : 55;
     if (dVal >= 72) {
       const m = 1.16 + ((Math.min(100, dVal) - 72) / 28) * 0.28; // 1.16..1.44
       mult *= m;
@@ -479,7 +484,9 @@ export function computeConstructionRate(
             ? 'Add jobs & services to boost housing demand'
             : zoneCat === 'commercial'
               ? 'Grow population & shoppers to raise retail demand'
-              : 'Grow commercial buyers & freight access for industry',
+              : zoneCat === 'mixed'
+                ? 'Grow housing and retail demand near connected streets'
+                : 'Grow commercial buyers & freight access for industry',
       });
     }
   } else if (civ) {

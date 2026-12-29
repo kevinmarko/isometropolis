@@ -74,7 +74,7 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
     'Zoning & Districts',
     'Zones',
     '🟩',
-    ['zone_res', 'zone_com', 'zone_ind', 'zone_dezone', 'paint_district', 'erase_district'],
+    ['zone_res', 'zone_com', 'zone_ind', 'zone_mixed', 'zone_dezone', 'paint_district', 'erase_district'],
     [
       {
         id: 'zones-architect-plop',
@@ -996,6 +996,7 @@ const TOOL_KEYWORDS: Partial<Record<ToolId, string>> = {
   zone_res: 'residential housing homes rci green zone',
   zone_com: 'commercial shops retail offices rci blue zone',
   zone_ind: 'industrial factories farms works rci yellow zone',
+  zone_mixed: 'mixed use shophouse apartments retail cafes live work teal zone',
   zone_dezone: 'unzone clear remove zone',
   paint_district: 'neighborhood borough policy specialization',
   erase_district: 'clear remove neighborhood borough',

@@ -2690,6 +2690,42 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
       '2×2 upland concrete arch-gravity hydroelectric dam (Age II+): impounds an upstream valley reservoir (up to 24 tiles) and generates strong zero-carbon baseload MW scaled by hydraulic head & reservoir volume.',
   },
   // [/feat-hydro-dam]
+  shophouse: {
+    type: 'shophouse',
+    label: 'Shophouse',
+    woodCost: 12,
+    stoneCost: 6,
+    goldCost: 2,
+    maxHp: 150,
+    housing: 10,
+    minEra: 1,
+    territoryRadius: 2,
+    summary: 'Ground-floor shop or cafe with apartments above (+10 base Housing, +4 Jobs/lv). Reduces commute traffic.',
+  },
+  mixed_block: {
+    type: 'mixed_block',
+    label: 'Mixed-Use Block',
+    woodCost: 18,
+    stoneCost: 16,
+    goldCost: 10,
+    maxHp: 240,
+    housing: 36,
+    minEra: 2,
+    territoryRadius: 3,
+    summary: 'Mid-rise street-level retail arcade with apartments above (+36 base Housing, +14 Jobs/lv). Cuts cross-town commutes.',
+  },
+  mixed_tower: {
+    type: 'mixed_tower',
+    label: 'Mixed-Use Tower',
+    woodCost: 24,
+    stoneCost: 22,
+    goldCost: 18,
+    maxHp: 300,
+    housing: 95,
+    minEra: 3,
+    territoryRadius: 4,
+    summary: 'High-rise live-work tower pairing street-level shops and offices with upper residences (+95 base Housing, +36 Jobs/lv).',
+  },
 
 };
 

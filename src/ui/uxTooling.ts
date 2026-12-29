@@ -111,6 +111,7 @@ const esc = (s: unknown): string =>
 const ZONE_DISPLAY: Record<string, string> = {
   residential: 'Residential',
   commercial: 'Commercial',
+  mixed: 'Mixed-Use',
   industrial: 'Industrial',
 };
 
@@ -128,6 +129,9 @@ export function buildingCardRows(t: Tile): Array<[string, string]> {
   if (t.zone && t.zone !== 'none') {
     const zLabel = ZONE_DISPLAY[t.zone] ?? t.zone;
     rows.push(['Zone', `${zLabel}${t.zoneDensity ? ` · Tier ${t.zoneDensity}` : ''}`]);
+  }
+  if (t.structure === 'shophouse' || t.structure === 'mixed_block' || t.structure === 'mixed_tower') {
+    rows.push(['Uses', 'Apartments + Ground-Floor Shops']);
   }
   if (t.powered !== undefined) rows.push(['Power', t.powered ? 'On' : 'Off']);
   if (t.watered !== undefined) rows.push(['Water', t.watered ? 'On' : 'Off']);

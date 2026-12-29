@@ -103,7 +103,7 @@ export const STRUCTURE_TABLE = new EnumInternTable([
   'drawbridge',
   'ruins',
 ]);
-export const ZONE_TABLE = new EnumInternTable(['none', 'residential', 'commercial', 'industrial']);
+export const ZONE_TABLE = new EnumInternTable(['none', 'residential', 'commercial', 'industrial', 'mixed']);
 export const MISSING_UTILITY_TABLE = new EnumInternTable(['none', 'road', 'water', 'power', 'job']);
 export const MANUAL_STOP_TABLE = new EnumInternTable(['bus', 'tram', 'tour_bus']);
 export const TERRAIN_TABLE = new EnumInternTable([

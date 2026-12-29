@@ -2042,9 +2042,11 @@ export class HudView {
       const m = tierMix?.[key];
       return m && m[0] + m[1] + m[2] > 0 ? ` Mix: ${m[0]} low-rise · ${m[1]} mid-rise · ${m[2]} high-rise.` : '';
     };
+    const mixedTip = (key: 'residential' | 'commercial' | 'industrial'): string =>
+      key === 'residential' || key === 'commercial' ? ' Mixed-Use fills both R and C demand.' : '';
     const nextRciHtml = bars
       .map(
-        (b) => `<div class="rci-pill" style="--rci-pct:${b.val}%;--rci-accent:${ZONE_META[b.key].solid}" title="${esc(ZONE_META[b.key].label)} (${b.val}%): ${esc(b.detail)}${esc(tierMixText(b.key))}">
+        (b) => `<div class="rci-pill" style="--rci-pct:${b.val}%;--rci-accent:${ZONE_META[b.key].solid}" title="${esc(ZONE_META[b.key].label)} (${b.val}%): ${esc(b.detail)}${esc(tierMixText(b.key))}${esc(mixedTip(b.key))}">
           <div class="rci-head"><span class="rci-tag">${b.tag}</span><span>${b.val}%</span></div>
           <div class="rci-track"><div class="rci-fill"></div></div>
           <span class="rci-sub">${esc(b.reason)}</span>

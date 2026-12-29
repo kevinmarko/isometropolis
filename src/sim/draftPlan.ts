@@ -217,7 +217,7 @@ const NON_DRAFTABLE_TOOLS: ReadonlySet<ToolId> = new Set([
 
 export function isDraftableTool(tool: ToolId): boolean {
   if (NON_DRAFTABLE_TOOLS.has(tool)) return false;
-  if (tool === 'paint_district' || tool === 'zone_res' || tool === 'zone_com' || tool === 'zone_ind') {
+  if (tool === 'paint_district' || tool === 'zone_res' || tool === 'zone_com' || tool === 'zone_ind' || tool === 'zone_mixed') {
     return true;
   }
   return tool.startsWith('civ_');
@@ -369,7 +369,7 @@ const TRANSIT_TOOLS: ReadonlySet<ToolId> = new Set([
 
 export function categorizeDraftTool(tool: ToolId): DraftCategory {
   if (tool === 'paint_district') return 'districts';
-  if (tool === 'zone_res' || tool === 'zone_com' || tool === 'zone_ind') return 'zones';
+  if (tool === 'zone_res' || tool === 'zone_com' || tool === 'zone_ind' || tool === 'zone_mixed') return 'zones';
   if (ROAD_TOOLS.has(tool)) return 'roads';
   if (TRANSIT_TOOLS.has(tool)) return 'transit';
   return 'buildings';
@@ -1604,6 +1604,7 @@ const ZONE_CATEGORY: Partial<Record<ToolId, ZoneKind>> = {
   zone_res: 'residential',
   zone_com: 'commercial',
   zone_ind: 'industrial',
+  zone_mixed: 'mixed',
 };
 const OVERLAP_REASON = 'Part of it lies on top of another piece, so that part is left out.';
 const BURIED_PIPE_REASON = 'Water pipes under buildings are not kept.';

@@ -176,6 +176,12 @@ export function pickArchetypeForZone(
     return weightedPick(roll, diversifyZoneOptions(ctx, t, [['villa', villaP], [baseSt, 1 - villaP]]));
   }
 
+  if (zone === 'mixed') {
+    if (tier >= 3 && era >= 3) return 'mixed_tower';
+    if (tier >= 2 && era >= 2) return 'mixed_block';
+    return 'shophouse';
+  }
+
   // Clean High-Tech Office promotion for educated Era II+ cities or tech_office districts
   const educatedCity =
     Boolean(civ && civ.era >= 2) &&
@@ -478,6 +484,12 @@ export function isArchetypeValidForZoneTier(
     if (tier === 1) return st === 'house' || st === 'villa';
     if (tier === 2) return st === 'townhouse' || st === 'villa';
     return st === 'apartment';
+  }
+
+  if (zone === 'mixed') {
+    if (tier === 1) return st === 'shophouse';
+    if (tier === 2) return era >= 2 ? st === 'mixed_block' : st === 'shophouse';
+    return era >= 3 ? st === 'mixed_tower' : era >= 2 ? st === 'mixed_block' : st === 'shophouse';
   }
 
   const techDistrict = Boolean(civ && civ.era >= 2) && spec === 'tech_office';

@@ -368,6 +368,82 @@ export function getRegisteredCivicStyleCatalog(): readonly CivicCatalogEntry[] {
 // LOOKUP FUNCTIONS (match original catalog modules identically)
 // ============================================================================
 
+const MIXED_REAL_WORLD_SHOPS: ReadonlySet<string> = new Set([
+  'peranakan_shophouses',
+  'amsterdam_canal_houses',
+  'kyoto_machiya',
+]);
+
+const MIXED_RES_SHOPHOUSES: ReadonlySet<string> = new Set([
+  't2_hoi_an_lantern',
+  't2_singapore_deco',
+  't2_penang_straits',
+  't2_macau_arcade',
+  't2_porto_ribeira',
+  't2_bologna_portico',
+  't2_zanzibar_baraza',
+]);
+
+const MIXED_WORLD_SHOPHOUSE_NAMES: ReadonlySet<string> = new Set([
+  'parisCanalBistro', 'parisBookshop', 'parisSaintGermainCafe', 'parisBoulangerie', 'parisBrasserie',
+  'tokyoAsakusaShopHouse', 'tokyoKichijojiBakery', 'tokyoMachiya', 'tokyoKonbini', 'tokyoRamenShop',
+  'nycBodega', 'nycChinatownTenement', 'nycCornerPub', 'nycDiner',
+  'hkTongLauShophouse', 'hkSheungWanArcadedTongLau', 'hkDaiPaiDong', 'hkChaChaanTeng',
+  'venetianRialtoOsteria', 'venetianFondacoCottage',
+  'nordicFikaCafe', 'nordicStockholmBakery',
+  'medOsteriaCorner', 'medCatalanTownhouse',
+  'decoMarqueeShop', 'decoStreamlineCafe',
+  'glassAtriumCafe', 'glassLoftStudio',
+  'solarBambooCafe', 'solarGreenhouseMarket',
+  'londonVictorianPub', 'londonMayfairMews',
+  'neoSeoulEuljiroShop', 'neoSeoulHongdaeCafe',
+  'chiMaxwellMarket', 'chiWrigleyTavern',
+  'dutchBrownCafe', 'dutchCheeseWeighHouse',
+  'gulfSpiceSouk', 'gulfCoffeeMajlis',
+  'latinTianguisMarket', 'latinCantina',
+  'ottoArastaStalls', 'ottoKahvehaneTeaGarden',
+]);
+
+const MIXED_WORLD_BLOCK_NAMES: ReadonlySet<string> = new Set([
+  'parisianMansard', 'parisCornerRotunda', 'parisPassageArcade', 'parisPlaceVosgesPavilion',
+  'tokyoPencilTower', 'tokyoAkihabaraArcade', 'tokyoShibuyaDept', 'tokyoJiyugaokaTerrace',
+  'nycTribecaCastIron', 'nycFlatironLoft', 'nycSohoCastIron', 'nycHarlemRenaissance',
+  'hkMongKokNeonWalkup', 'hkChungkingMansions', 'hkWesternMarket', 'hkMongKokMall',
+  'venetianPorticoBlock', 'venetianSanMarcoArcade', 'venetianCanalCourtyard',
+  'nordicBryggenRow', 'nordicTrondheimWharf', 'nordicGothenburgLandshovding',
+  'medNeoclassicArcade', 'medVenetianCanalHouse', 'medRomanInsula',
+  'decoPylonGallery', 'decoCopperMansardLoft', 'decoChevronCourt',
+  'glassGalleriaBlock', 'glassWaveFacadeBlock', 'glassCantileverLoft',
+  'solarBotanicArcade', 'solarHangingGardenBlock', 'solarTerraceCommons',
+  'londonRedBrickArcade', 'londonLeadenhallHall', 'londonSohoCornerHouse',
+  'neoSeoulMyeongdongArcade', 'neoSeoulGangnamMediaBlock', 'neoSeoulMapoNeonTerrace',
+  'chiRelianceStore', 'chiIronworkCornerStore', 'chiFultonFoodHall', 'chiCourtyardApartments',
+  'dutchMarkthalArch', 'dutchBijenkorfStore', 'dutchSilodamStack',
+  'gulfSouqWaqif', 'gulfGoldSouq', 'gulfWindTowerMall',
+  'latinHavanaPortales', 'latinCondesaDecoFlats', 'latinGaleriaArcade',
+  'ottoSpiceBazaarLHall', 'ottoPeraPassage', 'ottoGrandBazaarHall',
+]);
+
+const MIXED_WORLD_TOWER_NAMES: ReadonlySet<string> = new Set([
+  'parisTourMajunga', 'parisTourTrinity', 'parisTourD2', 'parisTourAlto', 'parisTourCarpeDiem', 'parisTourSaintGobain',
+  'tokyoAzabudaiTower', 'tokyoMidtownHibiya', 'tokyoMidtownYaesu', 'tokyoShibuyaScramble', 'tokyoKabukichoTower',
+  'nycOneWorldwidePlaza', 'nycSpiralHudsonYards', 'nyc53W53', 'nycOne57', 'nycPreWarTower', 'nycArtDecoApt',
+  'hkTimesSquare', 'hkTheArch', 'hkHarbourfrontLandmark', 'hkLippoCentre', 'hkPublicHousingTrident', 'hkTheCenter',
+  'venetianLidoColonnadeTower', 'venetianAdriaticTower', 'venetianGrandCanalCrown',
+  'nordicBarcodeRow', 'nordicMjostarnet', 'nordicNorraTornen', 'nordicLoisto',
+  'medMediterraneanBelvedere', 'medMilaneseVelasca', 'medSolsticePalazzoTower',
+  'decoRedBrickCitadel', 'decoStreamlineSlab', 'decoOctagonCrown',
+  'glassStackedCubes', 'glassTwinSkybridge', 'glassSteppedCrystal',
+  'solarVerticalForest', 'solarHangingArcology', 'solarCascadingOasis',
+  'londonWalkieTalkieCurve', 'londonCheesegraterWedge', 'londonVictorianIronTower',
+  'neoSeoulNeonArcology', 'neoSeoulCheonggyeSkybridge', 'neoSeoulHanRiverCrown',
+  'chiAquaTower', 'chiMarinaCity', 'chiLakePointTower', 'chiMerchandiseMart',
+  'dutchRedApple', 'dutchMontevideo', 'dutchZalmhaven', 'dutchAtriumEmporium',
+  'gulfCayanTwist', 'gulfPrincess', 'gulfFutureTorus',
+  'latinEdificioCopan', 'latinEdificioItalia', 'latinGlassDepartmentTower',
+  'ottoPodiumBalconyTower', 'ottoSteppedTerraceResidence', 'ottoCanyonMall',
+]);
+
 export function fittingRealWorld(
   st: StructureType,
   area: number,
@@ -376,7 +452,11 @@ export function fittingRealWorld(
   theme: DistrictArchTheme
 ): RealWorldDesignRef[] {
   if (theme !== 'auto_era' || district === 'oldtown' || district === 'port') return [];
-  return (realWorldByStruct.get(st) ?? []).filter(
+  const base =
+    st === 'shophouse' || st === 'mixed_block'
+      ? realWorldAll.filter((d) => d.id !== undefined && MIXED_REAL_WORLD_SHOPS.has(d.id))
+      : (realWorldByStruct.get(st) ?? []);
+  return base.filter(
     (d) => era >= d.minEra && era <= (d.maxEra ?? 5) && area >= (d.minArea ?? 1) && area <= (d.maxArea ?? Infinity)
   );
 }
@@ -388,7 +468,11 @@ export function eligibleResidential(
   theme: string
 ): ResidentialCatalogEntry[] {
   if (theme !== 'auto_era' || d === 'oldtown') return [];
-  return (residentialByStruct.get(st) ?? []).filter((e) => era >= e.minEra && era <= (e.maxEra ?? 5));
+  const base =
+    st === 'shophouse' || st === 'mixed_block'
+      ? residentialAll.filter((e) => MIXED_RES_SHOPHOUSES.has(e.id))
+      : (residentialByStruct.get(st) ?? []);
+  return base.filter((e) => era >= e.minEra && era <= (e.maxEra ?? 5));
 }
 
 const DISTRICT_FREE_GUARD = new Set<StructureType>(['freight_depot', 'granary']);
@@ -413,6 +497,16 @@ export function fittingCivicStyles(
   return (civicByStruct.get(st) ?? []).filter((e) => era >= e.minEra && era <= (e.maxEra ?? 5));
 }
 
+export function filterWorldEntriesForStruct(
+  entries: readonly WorldStyleBuilderEntry[],
+  st: StructureType
+): WorldStyleBuilderEntry[] {
+  if (st === 'shophouse') return entries.filter((e) => MIXED_WORLD_SHOPHOUSE_NAMES.has(e.name));
+  if (st === 'mixed_block') return entries.filter((e) => MIXED_WORLD_BLOCK_NAMES.has(e.name));
+  if (st === 'mixed_tower') return entries.filter((e) => MIXED_WORLD_TOWER_NAMES.has(e.name));
+  return entries.filter((e) => e.st === st);
+}
+
 export function worldStylesFor(
   st: StructureType,
   area: number,
@@ -421,8 +515,11 @@ export function worldStylesFor(
   theme: DistrictArchTheme
 ): WorldStyleBuilderEntry[] {
   if (theme !== 'auto_era' || st === 'stock_exchange' || era < 3 || d === 'oldtown') return [];
-  const isHighRiseType = st === 'office_tower' || st === 'apartment' || st === 'emporium' || st === 'bank';
+  const isHighRiseType = st === 'office_tower' || st === 'apartment' || st === 'emporium' || st === 'bank' || st === 'mixed_tower';
   if (area > 4 && !isHighRiseType) return [];
+  if (st === 'shophouse' || st === 'mixed_block' || st === 'mixed_tower') {
+    return filterWorldEntriesForStruct(worldStylesAll, st);
+  }
   return worldByStruct.get(st) ?? [];
 }
 
@@ -442,6 +539,9 @@ const GENERIC_THEME_SLOTS: Partial<
   apartment: { short: [['apartment', 'townhouse', 'villa', 'emporium'], [2]], tall: [['apartment', 'office_tower'], [3]] },
   office_tower: { short: [['office_tower', 'apartment', 'bank', 'emporium'], [3]] },
   stock_exchange: { short: [['office_tower', 'bank', 'apartment', 'emporium'], [3]] },
+  shophouse: { short: [['market', 'tavern', 'townhouse', 'house'], [1]] },
+  mixed_block: { short: [['apartment', 'emporium', 'market', 'tavern', 'townhouse'], [2]] },
+  mixed_tower: { short: [['apartment', 'emporium', 'office_tower'], [3]] },
 };
 
 // Optional override hook installed by `worldStyles.ts` when loaded so legacy themes use exact hand-tuned pools.

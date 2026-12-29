@@ -52,8 +52,11 @@ import {
   buildPrairieVilla,
   buildStripMall,
   buildMidRiseOffice,
+  buildMixedBlock,
+  buildMixedTower,
   buildMixedUse,
   buildShopRow,
+  buildShophouse,
   buildStreamlineOffice,
   buildParisianBlock,
   buildPodiumTower,
@@ -112,8 +115,11 @@ import { stratifiedIndex, stratifiedPick } from './spatialVariety.ts';
 export type LotBuilder = (lot: Lot) => void;
 export type StructureRenderLayer = 'building' | 'park' | 'transport' | 'empty';
 
+export type MixedUseStructureType = 'shophouse' | 'mixed_block' | 'mixed_tower';
+
 export type M2BuildingStructureType =
   | ModularStructureType
+  | MixedUseStructureType
   | IndustrialStructureType
   | CivicStructureType
   | LandmarkStructureType
@@ -144,6 +150,9 @@ export type M2BuildingStructureType =
 
 const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...MODULAR_BUILDERS,
+  shophouse: buildShophouse,
+  mixed_block: buildMixedBlock,
+  mixed_tower: buildMixedTower,
   ...INDUSTRIAL_BUILDERS,
   ...CIVIC_BUILDERS,
   ...LANDMARK_BUILDERS,
@@ -441,7 +450,7 @@ export function districtVariant(st: M2BuildingStructureType, lot: Lot, d: Visual
   }
 }
 
-const DISTRICT_TYPES = new Set<M2BuildingStructureType>(['office_tower', 'apartment', 'townhouse', 'house', 'villa', 'market', 'warehouse', 'quay', 'dock', 'emporium', 'tavern', 'stadium', 'opera_house', 'botanical_dome', 'mayors_manor', 'metro_station', 'transit_depot', 'amphitheater']);
+const DISTRICT_TYPES = new Set<M2BuildingStructureType>(['office_tower', 'apartment', 'townhouse', 'house', 'villa', 'market', 'warehouse', 'quay', 'dock', 'emporium', 'tavern', 'shophouse', 'mixed_block', 'mixed_tower', 'stadium', 'opera_house', 'botanical_dome', 'mayors_manor', 'metro_station', 'transit_depot', 'amphitheater']);
 
 /** AD5 round 5: industrial types that pick a variant design (kept apart from DISTRICT_TYPES to ease merges). */
 const AD5_INDUSTRY_TYPES = new Set<M2BuildingStructureType>(['factory', 'workshop', 'granary']);
@@ -771,6 +780,10 @@ export const STRUCTURE_COVERAGE: Record<StructureType, StructureRenderLayer> = {
   emporium: 'building',
   office_tower: 'building',
   stock_exchange: 'building',
+  // Mixed-use zoning (archetypes.ts)
+  shophouse: 'building',
+  mixed_block: 'building',
+  mixed_tower: 'building',
   // M2 Industrial / Utility / Infra (17)
   farm: 'building',
   lumber_camp: 'building',

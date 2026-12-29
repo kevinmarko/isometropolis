@@ -43,7 +43,7 @@ export function ordLookFor(
   if (!ord) return 0;
   let bits = 0;
   if (ord.green_roof_mandate && isFinishedBuilding(t)) bits |= ORD_LOOK.GREEN_ROOF;
-  if (ord.nightlife_24h && t.zone === 'commercial' && isFinishedBuilding(t)) bits |= ORD_LOOK.NEON;
+  if (ord.nightlife_24h && (t.zone === 'commercial' || t.zone === 'mixed') && isFinishedBuilding(t)) bits |= ORD_LOOK.NEON;
   if (ord.historic_zone && t.historic && isFinishedBuilding(t)) bits |= ORD_LOOK.HERITAGE;
   if (ord.congestion_pricing && capital && t.structure === 'road' && !t.elevatedDeck) {
     const d = Math.max(Math.abs(x - capital.x), Math.abs(y - capital.y));

@@ -674,11 +674,17 @@ export function evaluateNeighborhoods(
       if (zoneCat === 'commercial') bucket.closedShops++;
       else bucket.closedFactories++;
     }
-    if (zoneCat === 'residential' || t.structure === 'loft_apartments') {
+    if (zoneCat === 'residential' || zoneCat === 'mixed' || t.structure === 'loft_apartments') {
       bucket.residentialCount++;
       bucket.totalHomeSmog += t.pollution ?? 0;
       if (t.safetyCoverage === false || (t.crimeRisk ?? 0) >= 50) bucket.unsafeHomes++;
-      if (t.structure === 'apartment' || t.structure === 'townhouse' || t.structure === 'loft_apartments') {
+      if (
+        t.structure === 'apartment' ||
+        t.structure === 'townhouse' ||
+        t.structure === 'mixed_block' ||
+        t.structure === 'mixed_tower' ||
+        t.structure === 'loft_apartments'
+      ) {
         bucket.multiFamilyCount++;
       }
     }

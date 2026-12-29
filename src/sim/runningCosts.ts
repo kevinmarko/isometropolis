@@ -116,7 +116,8 @@ export function baseRunningCost(st: StructureType): number {
   if (!def || PER_TILE_COST.has(st) || st === 'park' || NO_RUNNING_COST.has(st) || serviceKindOf(st)) v = 0;
   else {
     const price = def.goldCost + (def.woodCost + def.stoneCost) * MATERIAL_PRICE_SHARE;
-    const share = st === 'farm' ? FARM_COST_SHARE : isHome(st) ? HOME_COST_SHARE : 1;
+    const zCat = getStructureZoneCategory(st);
+    const share = st === 'farm' ? FARM_COST_SHARE : zCat === 'mixed' ? 0.65 : isHome(st) ? HOME_COST_SHARE : 1;
     v = BUILDING_COST_FACTOR * Math.sqrt(Math.max(0, price)) * share;
   }
   priceCache.set(st, v);

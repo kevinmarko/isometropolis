@@ -371,7 +371,8 @@ export function aviationNoisePenalty(civ: Pick<Civilization, 'aviation'> | undef
 }
 
 function isHome(t: Tile): boolean {
-  return t.buildProgress >= 100 && getStructureZoneCategory(t.structure) === 'residential';
+  const cat = getStructureZoneCategory(t.structure);
+  return t.buildProgress >= 100 && (cat === 'residential' || cat === 'mixed');
 }
 
 /** Homes (primary tiles) of `civId` within the noise radius of any operating runway; each home counted once. */

@@ -677,6 +677,7 @@ const NON_BUILDING_DECREE_TOOLS: ReadonlySet<ToolId> = new Set<ToolId>([
   'zone_res',
   'zone_com',
   'zone_ind',
+  'zone_mixed',
   'zone_dezone',
   'paint_district',
   'erase_district',
@@ -1532,9 +1533,19 @@ export const ZONE_META: Record<
     stroke: '#fcd34d',
     solid: '#f59e0b',
   },
+  mixed: {
+    label: 'Mixed-Use',
+    short: 'MU',
+    fill: 'rgba(20, 184, 166, 0.34)',
+    stroke: '#2dd4bf',
+    solid: '#14b8a6',
+  },
 };
 
 export function getStructureZoneCategory(st: StructureType): ZoneCategory {
+  if (st === 'shophouse' || st === 'mixed_block' || st === 'mixed_tower') {
+    return 'mixed';
+  }
   if (st === 'house' || st === 'townhouse' || st === 'villa' || st === 'apartment') {
     return 'residential';
   }
@@ -1595,6 +1606,9 @@ export const ZONE_REDEVELOPABLE_STRUCTURES: ReadonlySet<StructureType> = new Set
   'townhouse',
   'villa',
   'apartment',
+  'shophouse',
+  'mixed_block',
+  'mixed_tower',
   'market',
   'tavern',
   'bistro',
@@ -1642,6 +1656,7 @@ export const ZONE_REDEVELOPABLE_STRUCTURES: ReadonlySet<StructureType> = new Set
 export function getStructureDensityTier(st: StructureType): ZoneDensity {
   if (
     st === 'apartment' ||
+    st === 'mixed_tower' ||
     st === 'loft_apartments' ||
     st === 'emporium' ||
     st === 'department_store' ||
@@ -1661,6 +1676,7 @@ export function getStructureDensityTier(st: StructureType): ZoneDensity {
   }
   if (
     st === 'townhouse' ||
+    st === 'mixed_block' ||
     st === 'villa' ||
     st === 'bank' ||
     st === 'taproom' ||

@@ -110,6 +110,9 @@ export function isStage3Commercial(st: StructureType): boolean {
     st === 'bank' ||
     st === 'emporium' ||
     st === 'office_tower' ||
+    st === 'shophouse' ||
+    st === 'mixed_block' ||
+    st === 'mixed_tower' ||
     st === 'grand_central' ||
     st === 'grand_central_hall' ||
     st === 'stock_exchange' ||

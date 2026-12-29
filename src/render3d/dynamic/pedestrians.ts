@@ -450,7 +450,7 @@ function hasNearStructure(tiles: Tile[][], tx: number, ty: number, r: number, ma
 }
 
 function isShopfront(t: Tile | undefined): boolean {
-  return !!t && t.zone === 'commercial' && t.structure !== 'none' && t.structure !== 'road' && t.buildProgress >= 100;
+  return !!t && (t.zone === 'commercial' || t.zone === 'mixed') && t.structure !== 'none' && t.structure !== 'road' && t.buildProgress >= 100;
 }
 
 const NEIGH4: ReadonlyArray<readonly [number, number]> = [[0, 1], [1, 0], [0, -1], [-1, 0]];
