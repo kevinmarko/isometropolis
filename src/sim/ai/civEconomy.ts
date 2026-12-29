@@ -14,6 +14,7 @@ import { emergentTraitEffects } from '../emergentTraits.ts';
 import {
   isResidentialServiceTarget,
 } from '../serviceCapacity.ts';
+import { getCivExtensionTotals, getStationExtensionBonus } from '../serviceExtensions.ts';
 import {
   COAL_MINE_YIELD_PER_TICK,
   OIL_DERRICK_YIELD_PER_TICK,
@@ -929,7 +930,11 @@ export function accumulateStructureCount(ctx: WorldContext, c: CivStructureCount
     c.forges += yieldWt;
     if (spec === 'mining') c.miningStoneBonus += 0.55 * yieldWt;
   } else if (t.structure === 'granary') c.granaries += yieldWt;
-  else if (t.structure === 'hospital') c.hospitals++;
+  else if (t.structure === 'hospital') {
+    c.hospitals++;
+    const ext = getStationExtensionBonus(ctx, t);
+    if (ext && ext.healthCeilingAdd > 0) c.packHealthBonus += ext.healthCeilingAdd;
+  }
   else if (t.structure === 'neighborhood_clinic') {
     c.clinics++;
     c.hospitals += 0.5;
@@ -1613,6 +1618,7 @@ export function computeRawYields(
       spaceportWt * 11.0 * spaceMult +
       sanctumWt * 2.8 * mageMult +
       stat.hospitals * 1.4 +
+      getCivExtensionTotals(ctx, civ.id).lorePerTick +
       postOfficeWt * 0.8 +
       libraryWt * 4.2 +
       scienceHallWt * 6.5 +

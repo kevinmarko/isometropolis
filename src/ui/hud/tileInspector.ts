@@ -64,6 +64,7 @@ import { getTourismInfrastructureUpkeep, isUnexploredRuin } from '../../sim/tour
 // [feat-aviation]
 import { aviationInspectorHtml } from '../aviationInspector.ts';
 import { seaportInspectorHtml } from '../seaportInspector.ts';
+import { renderServiceExtensionCard } from '../serviceExtensionInspector.ts';
 import { reserveInspectorForTile } from '../reserveInspector.ts';
 import { waterfrontInspectorHtml } from '../waterfrontInspector.ts';
 import { stackInspectorCards } from '../inspectorCards.ts';
@@ -1088,11 +1089,13 @@ export function renderTileInspector(
     if (aviationCard) tourismCardHtml = aviationCard;
     const seaportCard = seaportInspectorHtml(state.tiles, tile);
     if (seaportCard) tourismCardHtml = seaportCard;
+    const serviceExtensionCard = renderServiceExtensionCard(state, tile);
     // [feat-living-waterfronts] nature reserve and waterfront cards sit below any tourism card instead of replacing it
     tourismCardHtml = stackInspectorCards(
       tourismCardHtml,
       reserveInspectorForTile(state.tiles, tile),
-      waterfrontInspectorHtml(state.tiles, tile)
+      waterfrontInspectorHtml(state.tiles, tile),
+      serviceExtensionCard
     );
     // [/feat-aviation]
     const surgeVenue =

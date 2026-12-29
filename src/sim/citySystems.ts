@@ -71,6 +71,14 @@ import {
   powerWirelessRadius,
 } from './utilities/power.ts';
 import { landfillNuisanceScale, wasteCollectionRadius } from './utilities/waste.ts';
+import {
+  evaluateServiceExtensions,
+  getActiveFieldExtensionBonuses,
+  getStationExtensionBonus,
+  getStationExtensionBonusByTiles,
+  isExtensibleService,
+  isServiceExtension,
+} from './serviceExtensions.ts';
 import { runMultiModalTrafficSolver, stampRoadWithin4 } from './trafficSolver.ts';
 import { evaluateAerialTransitNetwork, stampAerialTransitGrids } from './aerialTransit.ts';
 import { paintBikeShareDock } from './microMobility.ts';
@@ -1196,13 +1204,9 @@ function emitStructureStamps(
         stampField(cx, cy, scaleStampRadius(3, rMult), pollGrid, -6 * pMult);
       }
       break;
-    case 'landfill': {
-      const nuis = landfillNuisanceScale(t);
-      const areaScale = Math.sqrt(Math.max(1, sz.w * sz.h) / 9);
-      stampField(cx, cy, scaleStampRadius(4, rMult), pollGrid, 16 * nuis * areaScale * cleanAirMult);
-      stampField(cx, cy, scaleStampRadius(5, rMult), lvBonusGrid, -20 * nuis * areaScale);
+    case 'landfill':
+      // Deferred to Pass 2D right after evaluateServiceExtensions so sorting-plant nuisance reduction applies cleanly.
       break;
-    }
     case 'sewage_plant':
       stampField(cx, cy, scaleStampRadius(2, rMult), pollGrid, 6 * cleanAirMult);
       break;
@@ -1709,7 +1713,9 @@ function applyCivicCoveragePass(
     const civ = civById.get(civId);
     for (const st of stations) {
       const sz = getMultiTileSize(st);
-      const rad = getStructureServiceRadius(st.structure, civ, st.level, sz.w, sz.h) ?? 12;
+      const rad =
+        (getStructureServiceRadius(st.structure, civ, st.level, sz.w, sz.h) ?? 12) +
+        (getStationExtensionBonusByTiles(tiles, st)?.radiusAdd ?? 0);
       const yLo = Math.max(0, st.y - rad);
       const yHi = Math.min(MAP_SIZE - 1, st.y + sz.h - 1 + rad);
       const xLo = Math.max(0, st.x - rad);
@@ -1729,7 +1735,9 @@ function applyCivicCoveragePass(
     const civ = civById.get(civId);
     for (const st of stations) {
       const sz = getMultiTileSize(st);
-      const rad = getStructureServiceRadius(st.structure, civ, st.level, sz.w, sz.h) ?? 12;
+      const rad =
+        (getStructureServiceRadius(st.structure, civ, st.level, sz.w, sz.h) ?? 12) +
+        (getStationExtensionBonusByTiles(tiles, st)?.radiusAdd ?? 0);
       const yLo = Math.max(0, st.y - rad);
       const yHi = Math.min(MAP_SIZE - 1, st.y + sz.h - 1 + rad);
       const xLo = Math.max(0, st.x - rad);
@@ -1751,7 +1759,9 @@ function applyCivicCoveragePass(
       const sz = getMultiTileSize(st);
       const lvMult = 1 + 0.12 * (Math.max(1, Math.min(4, st.level || 1)) - 1);
       const rad = Math.round(wasteCollectionRadius(st, utilMult) * lvMult);
-      const recycles = st.structure === 'recycling_center';
+      const recycles =
+        st.structure === 'recycling_center' ||
+        Boolean(st.structure === 'landfill' && getStationExtensionBonusByTiles(tiles, st)?.enablesRecycleStamp);
       const yLo = Math.max(0, st.y - rad);
       const yHi = Math.min(MAP_SIZE - 1, st.y + sz.h - 1 + rad);
       const xLo = Math.max(0, st.x - rad);
@@ -1902,6 +1912,8 @@ export function* evaluateCitySystemsSteps(
   const recyclingByCiv = new Map<number, Tile[]>();
   // Service capacity (serviceCapacity.ts): hospitals, deferred school-family stamps, and each civ's housing.
   const hospitalsByCiv = new Map<number, Tile[]>();
+  const serviceExtCandidates: Tile[] = [];
+  const landfillStampEntries: Array<{ t: Tile; cleanAirMult: number }> = [];
   const eduStations: EduStationEntry[] = [];
   // Finished campus lots per civ, rated for synergy in Pass 2D (campusSynergy.ts)
   const campusTilesByCiv = new Map<number, Tile[]>();
@@ -2345,6 +2357,9 @@ export function* evaluateCitySystemsSteps(
       if (isMultiTile(t) && !isMultiTilePrimary(t)) continue;
 
       if (oid !== null) {
+        if (isServiceExtension(st) || isExtensibleService(st)) {
+          serviceExtCandidates.push(t);
+        }
         if (hasSubwayStation(t)) {
           const arr = metroStationsByCiv.get(oid) ?? [];
           arr.push(t);
@@ -2491,6 +2506,9 @@ export function* evaluateCitySystemsSteps(
         }
       }
 
+      if (st === 'landfill') {
+        landfillStampEntries.push({ t, cleanAirMult });
+      }
       // Pollution emitters, scrubbers, education & land value stamps (scaled by footprint & level)
       emitStructureStamps(
         t,
@@ -2976,6 +2994,26 @@ export function* evaluateCitySystemsSteps(
     drainPowerRadial();
   }
 
+  // Evaluate modular service extensions before coverage, landfill nuisance, sports field LV, education & capacity passes.
+  evaluateServiceExtensions(ctx, serviceExtCandidates);
+  for (let i = 0; i < landfillStampEntries.length; i++) {
+    const entry = landfillStampEntries[i];
+    const lt = entry.t;
+    const sg = stationStampGeom(lt);
+    const nuis = landfillNuisanceScale(lt, tiles);
+    const areaScale = Math.sqrt(Math.max(1, sg.sz.w * sg.sz.h) / 9);
+    stampField(sg.cx, sg.cy, scaleStampRadius(4, sg.rMult), pollGrid, 16 * nuis * areaScale * entry.cleanAirMult);
+    stampField(sg.cx, sg.cy, scaleStampRadius(5, sg.rMult), lvBonusGrid, -20 * nuis * areaScale);
+  }
+  {
+    const fieldExtBonuses = getActiveFieldExtensionBonuses(ctx);
+    for (let i = 0; i < fieldExtBonuses.length; i++) {
+      const fb = fieldExtBonuses[i];
+      const sg = stationStampGeom(fb.extTile);
+      stampField(sg.cx, sg.cy, scaleStampRadius(2, sg.rMult), lvBonusGrid, fb.landValueAdd);
+    }
+  }
+
   // Pass 2D: Civic Service Radii (measured from full multi-tile bounding box, scaled by budget, level & footprint)
   applyCivicCoveragePass(tiles, civById, fireStationsByCiv, policeStationsByCiv, recyclingByCiv, utilFlags);
   // Campus synergy (campusSynergy.ts): rate each civ's campus clusters, then lift the education stations in them
@@ -2994,13 +3032,21 @@ export function* evaluateCitySystemsSteps(
     }
     setCampusTechZones(tiles, techZones);
     for (const e of eduStations) {
-      if (e.civId === null) continue;
-      const ev = campusEvalByCiv.get(e.civId);
-      const tier = ev?.tileTier.get(e.t);
-      if (!tier) continue;
-      const fx = CAMPUS_TIER_EFFECTS[tier];
-      e.radius = Math.max(1, Math.round(e.radius * fx.eduReachMult));
-      e.capacityMult = fx.eduCapacityMult;
+      if (e.civId !== null) {
+        const ev = campusEvalByCiv.get(e.civId);
+        const tier = ev?.tileTier.get(e.t);
+        if (tier) {
+          const fx = CAMPUS_TIER_EFFECTS[tier];
+          e.radius = Math.max(1, Math.round(e.radius * fx.eduReachMult));
+          e.capacityMult = fx.eduCapacityMult;
+        }
+      }
+      const ext = getStationExtensionBonus(ctx, e.t);
+      if (ext) {
+        e.radius += ext.radiusAdd;
+        e.peak += ext.eduPeakAdd;
+        e.capacityMult = (e.capacityMult ?? 1) + ext.capacityMultAdd;
+      }
     }
   }
   // Service capacity: station loads, tile strengths and health coverage (serviceCapacity.ts). Then the school-family
@@ -3010,7 +3056,8 @@ export function* evaluateCitySystemsSteps(
     fireStationsByCiv,
     policeStationsByCiv,
     hospitalsByCiv,
-    eduStations
+    eduStations,
+    (t) => getStationExtensionBonus(ctx, t)
   );
   // Active Field Hospital emergency deployments contribute real health coverage & triage capacity.
   for (const civ of ctx.civs) {

@@ -41,6 +41,11 @@ import { isNightlifeVenue } from './nightlife.ts';
 import { hpVisualCrossed } from './war/damageBucket.ts';
 import { clearStreetRoute } from './responderPath.ts'; // [review-fix]
 import { getServiceStrength } from './serviceCapacity.ts';
+import {
+  getCivExtensionTotals,
+  getStationExtensionBonus,
+  isIndustrialFireStructure,
+} from './serviceExtensions.ts';
 import { recordDisasterLoss } from './disasterRecovery.ts';
 // [feat-budget-emergency]
 import { getDepartmentBudgetMult } from './constants.ts';
@@ -543,12 +548,22 @@ export function isHeld(ctx: WorldContext, unitId: number): boolean {
   return false;
 }
 
+function stationExtraVehicles(ctx: WorldContext, stations: Tile[]): number {
+  let extra = 0;
+  for (const s of stations) {
+    extra += getStationExtensionBonus(ctx, s)?.extraVehicles ?? 0;
+  }
+  return extra;
+}
+
 function tryDispatch(ctx: WorldContext, inc: CityIncident): void {
   const role = responderRoleFor(inc.kind);
   const cx = inc.x + inc.w / 2;
   const cy = inc.y + inc.h / 2;
+  const extTotals = getCivExtensionTotals(ctx, inc.civId);
+  const rangeBonus = inc.kind === 'medical' ? extTotals.maxHospitalDispatchRangeAdd : 0;
   let best: UnitAgent | null = null;
-  let bestD = DISPATCH_RANGE;
+  let bestD = DISPATCH_RANGE + rangeBonus;
   let fleet = 0;
   const rt = runtimeOf(ctx); // [review-fix]
   for (const u of ctx.units) {
@@ -565,13 +580,17 @@ function tryDispatch(ctx: WorldContext, inc: CityIncident): void {
   }
   if (!best) {
     // Everything is out: roll another one out of the nearest station.
-    const stations = inc.kind === 'fire' ? stationsOf(ctx).fire : stationsOf(ctx).police;
+    const stations = isCivicHazardKind(inc.kind)
+      ? stationListFor(ctx, inc.kind)
+      : inc.kind === 'fire'
+        ? stationsOf(ctx).fire
+        : stationsOf(ctx).police;
+    const extraVehicles = stationExtraVehicles(ctx, stations);
     // [feat-budget-emergency]
     // Civic hazards, and fire / police at a funding other than 100 % (1, 2 or 3 responders per station), spawn here.
     const perStation = respondersPerStation(ctx.getCiv(inc.civId), role);
-    if (isCivicHazardKind(inc.kind) || perStation !== RESPONDERS_PER_STATION) {
-      const list = isCivicHazardKind(inc.kind) ? stationListFor(ctx, inc.kind) : stations;
-      best = spawnFromStation(ctx, inc, role, list, fleet, cx, cy, perStation);
+    if (isCivicHazardKind(inc.kind) || perStation !== RESPONDERS_PER_STATION || extraVehicles > 0) {
+      best = spawnFromStation(ctx, inc, role, stations, fleet, cx, cy, perStation, extraVehicles, rangeBonus);
       if (best) assignResponder(ctx, inc, best);
       return;
     }
@@ -736,9 +755,12 @@ function advanceIncident(ctx: WorldContext, inc: CityIncident, active: ReadonlyS
     if (inc.phase === 'active') {
       inc.severity = Math.max(inc.severity, Math.min(3, 1 + Math.floor(age / FIRE_GROW_TICKS))) as 1 | 2 | 3;
     }
+    const isInd = isIndustrialFireStructure(inc.structure);
+    const hazmat = isInd ? getCivExtensionTotals(ctx, inc.civId) : null;
     const rate = inc.phase === 'on_scene' ? 0.35 : 1;
+    const dmgMult = hazmat ? hazmat.indFireDamageMult : 1;
     const beforeHp = t.hp;
-    t.hp -= (t.maxHp || 100) * FIRE_DAMAGE_PER_SEVERITY * inc.severity * rate;
+    t.hp -= (t.maxHp || 100) * FIRE_DAMAGE_PER_SEVERITY * inc.severity * rate * dmgMult;
     // The renderer draws a building scorched/battered when crossing HP thresholds, so repaint the lot cleanly.
     if (hpVisualCrossed(beforeHp, t.hp, t.maxHp)) ctx.markTileDirty?.(t.x, t.y);
     if (incidentCategory(inc.structure) === 'commercial') {
@@ -748,7 +770,8 @@ function advanceIncident(ctx: WorldContext, inc: CityIncident, active: ReadonlyS
       burnDown(ctx, inc);
       return;
     }
-    if (inc.phase === 'active' && inc.severity === 3 && age % 3 === 0 && ctx.rng() < 0.35) {
+    const spreadChance = 0.35 * (hazmat ? hazmat.indFireSpreadMult : 1);
+    if (inc.phase === 'active' && inc.severity === 3 && age % 3 === 0 && ctx.rng() < spreadChance) {
       const fires = countActive(ctx, 'fire');
       if (fires < MAX_ACTIVE_FIRES + 1) igniteNeighbour(ctx, inc, active);
     }
@@ -920,15 +943,20 @@ function spawnFromStation(
   fleet: number,
   cx: number,
   cy: number,
-  perStation: number
+  perStation: number,
+  extraVehicles = 0,
+  rangeBonus = 0
 ): UnitAgent | null {
   if (stations.length === 0) return null; // [review-fix] no ambient 260 cap for responders (roomForResponder)
-  if (fleet >= Math.min(MAX_RESPONDERS_PER_ROLE, stations.length * perStation)) return null;
+  if (fleet >= Math.min(MAX_RESPONDERS_PER_ROLE + extraVehicles, stations.length * perStation + extraVehicles)) {
+    return null;
+  }
   let home: Tile | null = null;
-  let homeD = DISPATCH_RANGE;
+  let homeD = DISPATCH_RANGE + rangeBonus;
   for (const s of stations) {
+    const sRange = DISPATCH_RANGE + (role === 'medic_cart' ? (getStationExtensionBonus(ctx, s)?.dispatchRangeAdd ?? 0) : 0);
     const d = Math.hypot(s.x + 0.5 - cx, s.y + 0.5 - cy);
-    if (d < homeD) {
+    if (d < sRange && d < homeD) {
       homeD = d;
       home = s;
     }
@@ -990,8 +1018,10 @@ function stepFireSupport(ctx: WorldContext, inc: CityIncident): void {
   if (hospitals.hospital.length === 0) return;
   const cx = inc.x + inc.w / 2;
   const cy = inc.y + inc.h / 2;
+  const medRangeBonus = getCivExtensionTotals(ctx, inc.civId).maxHospitalDispatchRangeAdd;
+  const medExtra = stationExtraVehicles(ctx, hospitals.hospital);
   let best: UnitAgent | null = null;
-  let bestD = DISPATCH_RANGE;
+  let bestD = DISPATCH_RANGE + medRangeBonus;
   let fleet = 0;
   for (const u of ctx.units) {
     if (u.role !== 'medic_cart' || u.civId !== inc.civId || u.hp <= 0) continue;
@@ -1013,7 +1043,9 @@ function stepFireSupport(ctx: WorldContext, inc: CityIncident): void {
       fleet,
       cx,
       cy,
-      respondersPerStation(ctx.getCiv(inc.civId), 'medic_cart')
+      respondersPerStation(ctx.getCiv(inc.civId), 'medic_cart'),
+      medExtra,
+      medRangeBonus
     );
   }
   if (!best) return;

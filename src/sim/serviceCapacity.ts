@@ -862,7 +862,8 @@ export function buildServiceStations(
   fireByCiv: ReadonlyMap<number, Tile[]>,
   policeByCiv: ReadonlyMap<number, Tile[]>,
   hospitalsByCiv: ReadonlyMap<number, Tile[]>,
-  eduStations: ReadonlyArray<{ t: Tile; civId: number | null; radius: number; capacityMult?: number }>
+  eduStations: ReadonlyArray<{ t: Tile; civId: number | null; radius: number; capacityMult?: number }>,
+  getExtBonus?: (t: Tile) => { capacityMultAdd: number; radiusAdd: number } | null
 ): ServiceStation[] {
   const out: ServiceStation[] = [];
   // Radii come from getStructureServiceRadius, the same helper the placement ring draws, so the two always agree.
@@ -872,8 +873,17 @@ export function buildServiceStations(
       const mult = getDepartmentBudgetMult(civ, dept, kind); // [review-fix] each slider drives only its own service
       for (const tile of list) {
         const sz = getMultiTileSize(tile);
-        const radius = getStructureServiceRadius(tile.structure, civ, tile.level, sz.w, sz.h) ?? 6;
-        out.push({ tile, civId, kind, radius, capacity: serviceCapacityOf(tile, mult) });
+        const ext = getExtBonus?.(tile);
+        const radius =
+          (getStructureServiceRadius(tile.structure, civ, tile.level, sz.w, sz.h) ?? 6) +
+          (ext?.radiusAdd ?? 0);
+        out.push({
+          tile,
+          civId,
+          kind,
+          radius,
+          capacity: serviceCapacityOf(tile, mult) * (1 + (ext?.capacityMultAdd ?? 0)),
+        });
       }
     }
   };

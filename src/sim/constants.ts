@@ -404,6 +404,14 @@ export function getFixedMultiTileDims(st: StructureType, rot?: 0 | 1 | 2 | 3): {
   // [feat-hydro-dam]
   else if (st === 'hydro_dam') dims = { w: 2, h: 2 };
   // [/feat-hydro-dam]
+  // Modular service building extensions (sim/serviceExtensions.ts)
+  else if (
+    st === 'hospital_research_wing' ||
+    st === 'school_sports_field' ||
+    st === 'landfill_sorting_plant'
+  ) {
+    dims = { w: 2, h: 1 };
+  }
   else if (isMegaWonder(st)) {
     const def = MEGA_WONDER_DEFS[st];
     dims = { w: def.width, h: def.height };
@@ -584,6 +592,14 @@ export function canMergeMultiTileBuilding(st: StructureType): boolean {
     st !== 'service_plaza' &&
     st !== 'mayors_statue' &&
     st !== 'parking_garage' &&
+    st !== 'hospital_ambulance_bay' &&
+    st !== 'hospital_research_wing' &&
+    st !== 'hospital_helipad' &&
+    st !== 'school_sports_field' &&
+    st !== 'school_library_annex' &&
+    st !== 'fire_extra_bay' &&
+    st !== 'fire_hazmat_unit' &&
+    st !== 'landfill_sorting_plant' &&
     !isMegaWonder(st)
   );
 }
