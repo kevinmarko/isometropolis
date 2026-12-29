@@ -1,7 +1,7 @@
 # Handover - Five major city systems (Waves 1-5)
 
 **Date:** 2026-12-28
-**State:** on branch `modular_industry_supply_chains`, merged with `origin/main` (`76eb7957`, including PR #251 Mixed-Use Zoning and PR #252 Relocate Building), PR #TBD open against `main` (not merged yet).
+**State:** on branch `modular_industry_supply_chains`, merged with `origin/main` (`76eb7957`, including PR #251 Mixed-Use Zoning and PR #252 Relocate Building), PR #253 open against `main` (not merged yet).
 
 Read `docs/HANDOFF.md` first for the stack, verify commands and rules; this file only covers the five waves on this branch.
 
