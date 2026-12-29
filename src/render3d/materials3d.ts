@@ -1038,8 +1038,12 @@ export function getTerrainMaterial(): THREE.MeshStandardMaterial {
             'if (uNight > 0.0) {',
             '  float lum = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));',
             '  float bright = smoothstep(0.18, 0.6, lum);',
+            '  float mxC = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b));',
+            '  float mnC = min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b));',
+            '  float paintSat = (mxC - mnC) / max(mxC, 1e-3);',
+            '  float keepWarmPaint = 1.0 - 0.75 * smoothstep(0.75, 0.92, paintSat) * step(diffuseColor.g, diffuseColor.r);',
             '  vec3 cool = vec3(lum) * vec3(0.62, 0.72, 0.95);',
-            '  diffuseColor.rgb = mix(diffuseColor.rgb, cool, uNight * (0.35 + 0.45 * bright));',
+            '  diffuseColor.rgb = mix(diffuseColor.rgb, cool, uNight * (0.35 + 0.45 * bright) * keepWarmPaint);',
             '}',
             // [gfxLight] pale risers and sand stood out as flat stripes: compress them towards the meadow.
             'if (uMoon.w > 0.001) {',

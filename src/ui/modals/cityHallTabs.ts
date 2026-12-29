@@ -294,6 +294,14 @@ export function renderGridPrioritySectionImpl(
               <strong>🛠️ Post-Disaster Recovery</strong>
               <span class="insp-k">${restorable.length} damaged tile${restorable.length === 1 ? '' : 's'} · ${reliefs.length} active relief site${reliefs.length === 1 ? '' : 's'}</span>
             </div>
+            ${(() => {
+              const ev = chosen.evacuationReport;
+              const evOn = Boolean(chosen.evacuationActive && state.crisisSettings?.enabled !== false && state.crisisSettings?.disasters !== false);
+              return `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px;padding-bottom:6px;border-bottom:1px solid var(--border-subtle);">
+                <span class="insp-k">🛡️ Shelters: <strong>${(ev?.shelterBeds ?? 0).toLocaleString()}</strong> beds (${ev?.shelterCoveragePct ?? 0}% pop) · 📡 ${ev?.radarCount ?? 0} radar · 🛟 ${ev?.buoyCount ?? 0} buoy (+${ev?.warningBonusTicks ?? 0}t warning)</span>
+                <button type="button" class="${evOn ? 'primary-btn' : 'mini-btn'}" data-evacuate-toggle="1">${evOn ? '✅ All Clear' : '🚨 Evacuate City'}</button>
+              </div>`;
+            })()}
             <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
               ${restorable.length > 0 ? `<button type="button" class="primary-btn" data-recovery-action="stage-rebuild">🏗️ Rebuild Damaged Area (${restorable.length})</button>` : ''}
               ${canReliefBond ? `<button type="button" class="mini-btn" data-recovery-action="relief-bond">💸 Relief Bond (+600🪙 · 2%)</button>` : ''}
@@ -560,7 +568,9 @@ export function renderCitySocialServicesSectionImpl(
     if (!section || !chosen) return;
     const death = chosen.deathcareReport;
     const home = chosen.homelessnessReport;
-    if (!death && !home) {
+    const corr = chosen.correctionsReport;
+    const tel = chosen.telecomReport;
+    if (!death && !home && !corr && !tel) {
       section.hidden = true;
       return;
     }
@@ -588,7 +598,7 @@ export function renderCitySocialServicesSectionImpl(
       : '';
     const deathBtnHtml =
       deathSuggestBtn || deathLocateBtn
-        ? `<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;">${deathSuggestBtn}${deathLocateBtn}</div>`
+        ? `<div style="margin-top:auto;padding-top:8px;display:flex;gap:6px;flex-wrap:wrap;">${deathSuggestBtn}${deathLocateBtn}</div>`
         : '';
     const deathHtml = death
       ? `<div class="social-service-card">
@@ -617,7 +627,7 @@ export function renderCitySocialServicesSectionImpl(
         ? `<button type="button" class="mini-btn" data-locate-list="unserviced-shelters" data-jump-x="${unservicedCoord.x}" data-jump-y="${unservicedCoord.y}">📍 Locate Unserviced Shelter</button>`
         : ''
     }`;
-    const homeBtnWrap = homeBtnHtml ? `<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;">${homeBtnHtml}</div>` : '';
+    const homeBtnWrap = homeBtnHtml ? `<div style="margin-top:auto;padding-top:8px;display:flex;gap:6px;flex-wrap:wrap;">${homeBtnHtml}</div>` : '';
     const homeHtml = home
       ? `<div class="social-service-card">
           <strong>🏚️ Housing Affordability (${esc(home.status.replace(/_/g, ' ').replace(/\b\w/g, (m) => m.toUpperCase()))})</strong>
@@ -629,10 +639,54 @@ export function renderCitySocialServicesSectionImpl(
           ${homeBtnWrap}
         </div>`
       : '';
+    const corrBtnHtml =
+      corr && (corr.status !== 'stable' || corr.rehabCapacity === 0 || corr.unservicedCoord)
+        ? `<div style="margin-top:auto;padding-top:8px;display:flex;gap:6px;flex-wrap:wrap;">${
+            corr.unservicedCoord
+              ? `<button type="button" class="mini-btn" data-jump-x="${corr.unservicedCoord.x}" data-jump-y="${corr.unservicedCoord.y}">📍 Locate Unserviced</button>`
+              : ''
+          }${
+            chosen.era >= STRUCTURE_DEFS.prison.minEra && corr.status !== 'stable' && !corr.unservicedCoord
+              ? `<button type="button" class="mini-btn" data-suggest-tool="civ_prison">🔒 Build Prison</button>`
+              : ''
+          }${
+            chosen.era >= STRUCTURE_DEFS.rehab_center.minEra
+              ? `<button type="button" class="mini-btn" data-suggest-tool="civ_rehab_center">🤝 Build Rehab Center</button>`
+              : ''
+          }</div>`
+        : '';
+    const corrHtml = corr
+      ? `<div class="social-service-card">
+          <strong>⚖️ Justice &amp; Rehab (${esc(corr.status.replace(/_/g, ' ').replace(/\b\w/g, (m) => m.toUpperCase()))})</strong>
+          <div>Custody: <strong>${corr.inmateCount} / ${corr.prisonCapacity}</strong> · Rehab: <strong>${corr.rehabCount} / ${corr.rehabCapacity}</strong></div>
+          <div>Arrests: <strong>${corr.totalArrests}</strong> · Rehabilitated: <strong>${corr.rehabilitatedTotal}</strong>${
+            corr.recidivismCrimeDelta > 0 ? ` · Recidivism: <strong>+${corr.recidivismCrimeDelta}</strong>` : ''
+          }</div>
+          <div class="city-subhint">${esc(corr.summary)}</div>
+          ${corrBtnHtml}
+        </div>`
+      : '';
+    const telBtnHtml =
+      chosen.era >= STRUCTURE_DEFS.cell_tower.minEra
+        ? `<div style="margin-top:auto;padding-top:8px;display:flex;gap:6px;flex-wrap:wrap;"><button type="button" class="mini-btn" data-suggest-tool="civ_cell_tower">📶 Build Cell Tower</button>${
+            chosen.era >= STRUCTURE_DEFS.fiber_hub.minEra
+              ? `<button type="button" class="mini-btn" data-suggest-tool="civ_fiber_hub">🖧 Build Fiber Hub</button>`
+              : ''
+          }</div>`
+        : '';
+    const telHtml = tel
+      ? `<div class="social-service-card">
+          <strong>📡 Telecom &amp; Broadband (${tel.coveragePct}% Covered)</strong>
+          <div>Signal Avg: <strong>${tel.avgSignalPct}%</strong> · Office: <strong>+${tel.officeBoostPct}%</strong> · Tech: <strong>+${tel.techBoostPct}%</strong></div>
+          <div>Cell Towers: <strong>${tel.cellTowerCount}</strong> · Fiber Hubs: <strong>${tel.fiberHubCount}</strong> · Data: <strong>${tel.dataCenterCount}</strong> · Post: <strong>${tel.postOfficeCount}</strong></div>
+          <div class="city-subhint">${esc(tel.summary)}</div>
+          ${telBtnHtml}
+        </div>`
+      : '';
     section.innerHTML = `<div class="slider-header">
-        <h3>🏥 Deathcare &amp; Housing Affordability</h3>
+        <h3>🏥 Social Services, Justice &amp; Broadband</h3>
       </div>
-      <div class="social-services-grid">${deathHtml}${homeHtml}</div>`;
+      <div class="social-services-grid">${deathHtml}${homeHtml}${corrHtml}${telHtml}</div>`;
   }
 
 export function renderCityAchievementsSectionImpl(

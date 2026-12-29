@@ -440,6 +440,13 @@ export function drawOverlayTint(
       t.structure === 'cemetery' ||
       t.structure === 'crematorium' ||
       t.structure === 'homeless_shelter' ||
+      t.structure === 'cell_tower' ||
+      t.structure === 'fiber_hub' ||
+      t.structure === 'prison' ||
+      t.structure === 'rehab_center' ||
+      t.structure === 'early_warning_radar' ||
+      t.structure === 'tsunami_buoy' ||
+      t.structure === 'emergency_shelter' ||
       t.structure === 'mayors_statue'
     ) {
       fill = 'rgba(52, 211, 153, 0.65)';
@@ -1036,6 +1043,13 @@ export function resolvePreviewStructure(state: WorldState, tool: ToolId, t: Tile
   if (tool === 'civ_cemetery') return 'cemetery';
   if (tool === 'civ_crematorium') return 'crematorium';
   if (tool === 'civ_homeless_shelter') return 'homeless_shelter';
+  if (tool === 'civ_cell_tower') return 'cell_tower';
+  if (tool === 'civ_fiber_hub') return 'fiber_hub';
+  if (tool === 'civ_prison') return 'prison';
+  if (tool === 'civ_rehab_center') return 'rehab_center';
+  if (tool === 'civ_early_warning_radar') return 'early_warning_radar';
+  if (tool === 'civ_tsunami_buoy') return 'tsunami_buoy';
+  if (tool === 'civ_emergency_shelter') return 'emergency_shelter';
   if (tool === 'civ_gate') return 'gate';
   if (tool === 'civ_outpost') return 'town_hall';
   if (tool === 'civ_airdock') return 'airdock';
@@ -1059,6 +1073,12 @@ export function resolvePreviewStructure(state: WorldState, tool: ToolId, t: Tile
   if (tool === 'civ_sovereign_monument') return 'sovereign_monument';
   if (tool === 'civ_fishing_wharf') return 'fishing_wharf';
   if (tool === 'civ_cannery') return 'cannery';
+  if (tool === 'civ_sawmill') return 'sawmill';
+  if (tool === 'civ_paper_mill') return 'paper_mill';
+  if (tool === 'civ_ore_extractor') return 'ore_extractor';
+  if (tool === 'civ_grand_bakery') return 'grand_bakery';
+  if (tool === 'civ_printing_press_works') return 'printing_press_works';
+  if (tool === 'civ_mega_gigafactory') return 'mega_gigafactory';
   if (tool === 'civ_commemorative_plaza') return 'commemorative_plaza';
   if (tool === 'civ_grand_central') return 'grand_central';
   if (tool === 'civ_grand_central_3x3' || tool === 'civ_grand_central_4x4') return 'grand_central_hall';

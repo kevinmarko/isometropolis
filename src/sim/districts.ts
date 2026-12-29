@@ -3,6 +3,7 @@ import {
   Civilization,
   Coord,
   DistrictArchTheme,
+  DistrictParkingFeeTier,
   DistrictPolicies,
   DistrictSpecialization,
   MAP_SIZE,
@@ -204,6 +205,7 @@ export const DISTRICT_POLICY_ORDER: readonly DistrictPolicyKey[] = [
   'historicHeightCap',
   'cleanAirZone',
   'nightlifeZone',
+  'noParkingMinimums',
 ];
 
 export const DISTRICT_POLICY_DEFS: Record<DistrictPolicyKey, DistrictPolicyDef> = {
@@ -280,6 +282,59 @@ export const DISTRICT_POLICY_DEFS: Record<DistrictPolicyKey, DistrictPolicyDef> 
     summary:
       'Boosts nightlife venue income by +25%, but expands late-night noise radius around clubs & casinos to 5 tiles.',
   },
+  noParkingMinimums: {
+    id: 'noParkingMinimums',
+    label: 'No Parking Minimums',
+    shortLabel: 'No Min. Parking',
+    summary:
+      'Cuts mandatory off-street building parking by 60%, encouraging drivers to use Parking Garages, Park-and-Ride, or transit.',
+  },
+};
+
+export interface DistrictParkingFeeDef {
+  id: DistrictParkingFeeTier;
+  label: string;
+  feeGold: 0 | 1 | 2 | 4;
+  gcMin: number;
+  moodDelta: number;
+  summary: string;
+}
+
+export const DISTRICT_PARKING_FEE_ORDER: readonly DistrictParkingFeeTier[] = ['free', 'low', 'standard', 'high'];
+
+export const DISTRICT_PARKING_FEE_DEFS: Record<DistrictParkingFeeTier, DistrictParkingFeeDef> = {
+  free: {
+    id: 'free',
+    label: 'Free',
+    feeGold: 0,
+    gcMin: 0,
+    moodDelta: 0,
+    summary: 'Free curb & garage parking (0🪙).',
+  },
+  low: {
+    id: 'low',
+    label: 'Low (1🪙)',
+    feeGold: 1,
+    gcMin: 1.6,
+    moodDelta: -0.5,
+    summary: 'Modest 1🪙 fee; steady revenue & gentle transit nudge.',
+  },
+  standard: {
+    id: 'standard',
+    label: 'Standard (2🪙)',
+    feeGold: 2,
+    gcMin: 3.4,
+    moodDelta: -1.5,
+    summary: 'Standard 2🪙 fee; eases circling & lifts Park-and-Ride.',
+  },
+  high: {
+    id: 'high',
+    label: 'High (4🪙)',
+    feeGold: 4,
+    gcMin: 6.8,
+    moodDelta: -3.0,
+    summary: 'Aggressive 4🪙 fee; shifts commuters to transit & bike.',
+  },
 };
 
 export function createDefaultDistrictPolicies(): DistrictPolicies {
@@ -295,6 +350,7 @@ export function createDefaultDistrictPolicies(): DistrictPolicies {
     historicHeightCap: false,
     cleanAirZone: false,
     nightlifeZone: false,
+    noParkingMinimums: false,
   };
 }
 

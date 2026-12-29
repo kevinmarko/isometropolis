@@ -206,6 +206,37 @@ for (const [elId, metric] of Object.entries(CHIP_WHY_MAP)) {
 
 d.appCommandRegistry.registerProvider(() => [
   {
+    id: 'panel:tech-tree',
+    label: 'Open Civic Tech Tree (Development Points)',
+    category: 'panel',
+    icon: '🌳',
+    subtitle: 'Spend Development Points to rush Metro, Bullet Rail, Clean Fusion, Gigafactories & Resilience early',
+    keywords: ['tech', 'tree', 'development', 'points', 'dp', 'progression', 'unlock', 'specialize', 'metro', 'fusion'],
+    badge: 'Ages',
+    priority: 68,
+    run: () => {
+      d.modals.openTechTree();
+      d.sound.playClick();
+    },
+  },
+  {
+    id: 'action:toggle-evacuation',
+    label: d.getState().getChosenCiv().evacuationActive ? 'All Clear (Lift Evacuation Order)' : 'Evacuate City to Shelters',
+    category: 'action',
+    icon: d.getState().getChosenCiv().evacuationActive ? '✅' : '🚨',
+    subtitle: 'Route citizens to Emergency Shelters (-85% casualties max · -35% C/I · 8🪙/t)',
+    keywords: ['evacuate', 'evacuation', 'shelter', 'disaster', 'tornado', 'tsunami', 'siren', 'all clear'],
+    badge: 'Disaster',
+    priority: 65,
+    run: () => {
+      const res = d.getState().toggleEvacuation();
+      d.hud.updateMetrics(d.getState(), true);
+      d.hud.updateDisasterPill(d.getState());
+      d.hud.announce(res.message);
+      d.sound.playClick();
+    },
+  },
+  {
     id: 'action:sculpt-and-seed-code',
     label: 'Map Seed Share Code & Pre-Game Sculpt Mode',
     category: 'action',

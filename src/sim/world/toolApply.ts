@@ -24,6 +24,7 @@ import {
   recalculateTerritories,
 } from '../civAi.ts';
 import { initialConstructionProgress } from '../construction.ts';
+import { getStructureTechNode, isStructureUnlockedForCiv } from '../techTree.ts';
 import {
   connectSiteToRoadNetwork,
   evaluateCitySystems,
@@ -1318,12 +1319,14 @@ export function applyToolInWorld(
       // A lot of the Mill / Mine decree never covers a coal seam, wherever in the lot it lies
       const lotDepositRefusal = host.depositRefusal(tool, effectiveCoords);
       if (lotDepositRefusal) return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: lotDepositRefusal };
-      if (!world.infiniteMana && chosen.era < stDef.minEra) {
+      if (!isStructureUnlockedForCiv(world, chosen, st)) {
+        const rush = getStructureTechNode(st);
+        const rushHint = rush && chosen.techTreeEnabled ? ` or rush "${rush.name}" in Civic Tech Tree` : '';
         return {
           appliedCount: 0,
           faithSpent: 0,
           sound: 'click',
-          reason: `Reach ${ERA_DEFS[stDef.minEra].name} (or enable Inf. Mana) for ${stDef.label}.`,
+          reason: `Reach ${ERA_DEFS[stDef.minEra].name}${rushHint} (or enable Inf. Mana) for ${stDef.label}.`,
         };
       }
       let affinityDiscount = 0;
@@ -1355,12 +1358,36 @@ export function applyToolInWorld(
               : isMultiTile2x2(st)
                 ? mw >= 2 && mh >= 2 && mw <= 4 && mh <= 4
                 : mw >= 1 && mh >= 1 && mw <= maxDim && mh <= maxDim;
+      if (host.isUniqueLandmarkAlreadyBuilt(chosen.id, st)) {
+        return {
+          appliedCount: 0,
+          faithSpent: 0,
+          sound: 'click',
+          reason: `Your city already has a ${stDef.label}. Only one of each Unique Mega-Factory or Landmark can be built.`,
+        };
+      }
       if (
         !origin ||
         effectiveCoords.length !== mw * mh ||
         !dimsValid ||
         !host.canPlaceMultiTileAt(ox, oy, mw, mh, st, firstEffRot)
       ) {
+        if (st === 'ore_extractor') {
+          const oreOk = [0, 1].some((dy) =>
+            [0, 1].some((dx) => {
+              const t = world.tiles[oy + dy]?.[ox + dx];
+              return t && (t.resourceNode === 'gold_ore' || t.resourceNode === 'stone' || t.elevation >= 2);
+            })
+          );
+          if (!oreOk) {
+            return {
+              appliedCount: 0,
+              faithSpent: 0,
+              sound: 'click',
+              reason: `Ore Extractor needs a stone or gold-ore deposit, or hillside elevation 2+ (${ox}, ${oy}).`,
+            };
+          }
+        }
         const dispW = isMultiTile2x2(st) ? Math.max(2, mw) : mw;
         const dispH = isMultiTile2x2(st) ? Math.max(2, mh) : mh;
         const needsCoast =

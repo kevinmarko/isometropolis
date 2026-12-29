@@ -4,6 +4,7 @@
  */
 // [feat-budget-emergency]
 import { getActiveDisasterModifiers } from '../telegraphedDisasters.ts';
+import { evacuationEconomyModifiers } from '../evacuation.ts';
 import {
   cemeteryLotCapacity,
 } from '../deathcare.ts';
@@ -88,6 +89,7 @@ import { HOME_RENT_SHARE,
   usesCityMarket,
 } from '../cityMarket.ts';
 import { getNightOwlCommercialMultiplier } from '../transitEconomics.ts';
+import { telecomOutputMultipliers } from '../telecom.ts';
 import { getActiveSanctionEffects, getIncomingLeveragedSanctionDrag } from '../envoysAndCharters.ts';
 import {
   computeTreasuryPensionDrag,
@@ -1421,6 +1423,7 @@ export function computeRawYields(
     : stat.tourismGoldBonus * heritageTourismMult;
   const bankTradeMult = 1 + Math.min(0.12, stat.banks * 0.04);
   const disasterMods = getActiveDisasterModifiers(ctx, civ.id);
+  const evacMods = evacuationEconomyModifiers(ctx, civ);
   let maxTraitOfficeBonus = 0;
   let maxTraitFreightBonus = 0;
   let maxTraitNightlifeBonus = 0;
@@ -1446,11 +1449,12 @@ export function computeRawYields(
   );
   const customers = 1 - market * (1 - shopIncomeMult(spending, shopCapacity));
   // Offices, banks and data centres share the trade of the city's own people and firms the same way.
+  const { officeMult: telecomOfficeMult, techMult: telecomTechMult } = telecomOutputMultipliers(civ);
   const officeGold =
-    stat.banks * 4.5 +
-    stat.offices * 5.8 * macroOfficeMult * officeMult * traitOfficeMult +
-    stat.businessParkGoldBonus * officeMult * traitOfficeMult +
-    stat.dataCenterGoldBonus * dataCenterMult * traitOfficeMult;
+    stat.banks * 4.5 * telecomOfficeMult +
+    stat.offices * 5.8 * macroOfficeMult * officeMult * traitOfficeMult * telecomOfficeMult +
+    stat.businessParkGoldBonus * officeMult * traitOfficeMult * telecomOfficeMult +
+    stat.dataCenterGoldBonus * dataCenterMult * traitOfficeMult * telecomTechMult;
   const clients = 1 - market * (1 - Math.min(1, shopIncomeMult(civ.population * OFFICE_TRADE_PER_RESIDENT * wages, officeGold)));
   // Factories earn on goods that find a buyer, and nobody earns fully with empty desks.
   const sales =
@@ -1458,9 +1462,9 @@ export function computeRawYields(
   const staffed = 1 - market * (1 - staffedShare(sys.jobsAvailable, sys.crossCivLabor?.sharedLaborPool ?? sys.workforce));
   const commercialGold =
     ((shopGold * customers +
-      (stat.banks * 4.5 +
-        stat.businessParkGoldBonus * officeMult * traitOfficeMult +
-        stat.dataCenterGoldBonus * dataCenterMult * traitOfficeMult) *
+      (stat.banks * 4.5 * telecomOfficeMult +
+        stat.businessParkGoldBonus * officeMult * traitOfficeMult * telecomOfficeMult +
+        stat.dataCenterGoldBonus * dataCenterMult * traitOfficeMult * telecomTechMult) *
         clients +
       ecoBonusGold) *
       ecoShopMult *
@@ -1469,7 +1473,7 @@ export function computeRawYields(
       stat.themeParkGoldBonus * tpAttendanceMult +
       stat.leisureGoldBonus +
       stat.packTourismGoldBonus +
-      stat.offices * 5.8 * macroOfficeMult * officeMult * traitOfficeMult * clients +
+      stat.offices * 5.8 * macroOfficeMult * officeMult * traitOfficeMult * telecomOfficeMult * clients +
       trainStationWt * 3.4 +
       grandCentralWt * 7.5 +
       airportWt * 4.2 +
@@ -1477,8 +1481,8 @@ export function computeRawYields(
       spaceportWt * 12.0 * spaceMult +
       stat.plazaComGoldBonus +
       stat.cobbleMarketBonus +
-      stat.techBonus * officeMult * traitOfficeMult +
-      stat.dataCenterTechBonus * dataCenterMult +
+      stat.techBonus * officeMult * traitOfficeMult * telecomTechMult +
+      stat.dataCenterTechBonus * dataCenterMult * telecomTechMult +
       districtTourismBonus +
       postOfficeWt * 2.6 +
       stat.museums * 4.5 * heritageTourismMult +
@@ -1494,7 +1498,8 @@ export function computeRawYields(
     exchangeGoldMult *
     factionMods.comTaxGoldMult *
     nightOwlRetailMult *
-    disasterMods.commercialIncomeMult;
+    disasterMods.commercialIncomeMult *
+    evacMods.outputMult;
   const industrialAndCivicGold =
     (0.6 +
       (stat.townhouses * 0.9 + stat.villas * 1.8 + stat.apartments * 2.2) * (1 - market * (1 - HOME_RENT_SHARE)) +
@@ -1503,13 +1508,14 @@ export function computeRawYields(
         stat.factories * 4.8 +
         stat.forges * 2.2 +
         stat.specialtyIndGoldBonus +
-        stat.pharmaLabGoldBonus * pharmaMult +
-        stat.electronicsGoldBonus * electronicsMult) *
+        stat.pharmaLabGoldBonus * pharmaMult * telecomTechMult +
+        stat.electronicsGoldBonus * electronicsMult * telecomTechMult) *
         indOutputMult *
         ecoProcessorMult *
         sales *
         staffed *
-        disasterMods.industrialOutputMult +
+        disasterMods.industrialOutputMult *
+        evacMods.outputMult +
       stat.docks * 2.2 * traitPortMult * disasterMods.coastalIncomeMult +
       (fishChain ? fishChain.canneryExportGoldPerTick * traitPortMult : 0) +
       theaterWt * 2.4 +
@@ -1518,7 +1524,10 @@ export function computeRawYields(
       operaWt * 3.0 +
       manorWt * 3.2 +
       stat.courthouses * 2.0 +
-      lighthouseGold(stat)) *
+      lighthouseGold(stat) +
+      (civ.industryChains
+        ? civ.industryChains.totalExportMarginGoldPerTick + civ.industryChains.totalLocalSalesGoldPerTick
+        : 0)) *
     staffing;
   const megaWonderGold =
     (stat.hasSolarColossus ? 12 : 0) +
@@ -1530,6 +1539,9 @@ export function computeRawYields(
         55,
         commuteStats.totalTollGold * 0.35 + (commuteStats.congestionZoneGold ?? 0) * 0.45
       )
+    : 0;
+  const parkingIncome = commuteStats
+    ? Math.min(45, (commuteStats.parkingRevenueGold ?? 0) * 0.4)
     : 0;
   const transitNet = commuteStats
     ? Math.max(
@@ -1580,11 +1592,13 @@ export function computeRawYields(
     (festBonuses?.goldBonus ?? 0) +
     megaWonderGold +
     tollIncome +
+    parkingIncome +
     transitNet +
     dealsEff.goldPerTick +
     sys.taxGoldPerTick * exchangeGoldMult * factionMods.comTaxGoldMult -
     sys.ordinanceUpkeepPerTick -
-    pensionCostGold +
+    pensionCostGold -
+    evacMods.upkeepGoldPerTick +
     (civ.wonderBuilt ? 6 : 0);
   // Peaking fuel, emergency mobilization and running costs are charged after the income floor so they draw on the treasury.
   // The floor is for civs without running costs; a city that pays its way can also lose money. It fades out with the

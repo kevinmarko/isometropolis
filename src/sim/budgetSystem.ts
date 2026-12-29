@@ -211,6 +211,8 @@ export interface BudgetProjection {
   otherIncomePerMonth: number;
   /** Gold earned by boats, ferries, buses, trains, vans, traders and trucks per month. */
   unitTripsPerMonth: number;
+  /** Parking fee revenue earned from priced districts and parking garages per month. */
+  parkingPerMonth: number;
   /** Running costs of buildings and of roads. */
   buildingsPerMonth: number;
   roadsPerMonth: number;
@@ -268,6 +270,9 @@ export function computeBudgetProjection(
   // `income` is what the last tick earned with ordinances already taken out, so add those back to show them on their own.
   const otherIncomePerMonth = bills ? m(bills.income + perTick.upkeep - perTick.tax) : 0;
   const unitTripsPerMonth = pays ? m(civ.unitGoldPerTick ?? 0) : 0;
+  const parkingPerMonth = pays
+    ? m(Math.min(45, (civ.commuteStats?.parkingRevenueGold ?? 0) * 0.4))
+    : 0;
   const utilityFuelPerMonth = pays ? m(civ.utilityLedger?.power.fuelGoldPerTick ?? 0) : 0;
   const marketSalesPerMonth = pays ? m(civ.cityMarket?.goldEarned ?? 0) : 0;
   const marketBuysPerMonth = pays ? m(civ.cityMarket?.goldSpent ?? 0) : 0;
@@ -278,6 +283,7 @@ export function computeBudgetProjection(
     taxPerMonth,
     otherIncomePerMonth,
     unitTripsPerMonth,
+    parkingPerMonth,
     buildingsPerMonth,
     roadsPerMonth,
     fundingPerMonth,

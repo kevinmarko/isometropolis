@@ -42,6 +42,7 @@ import {
   isCannery,
   isFishingWharf,
 } from './fishing.ts';
+import { commodityToSupplyChainId, isUniqueMegaFactory } from './industryChains.ts';
 
 export interface CommodityMeta {
   kind: CommodityKind;
@@ -118,6 +119,36 @@ export const COMMODITY_META: Record<CommodityKind, CommodityMeta> = {
     label: 'Semiconductors',
     shortLabel: 'Chips',
   },
+  planed_timber: {
+    kind: 'planed_timber',
+    icon: '🪵',
+    label: 'Planed Timber',
+    shortLabel: 'Planks',
+  },
+  paper_pulp: {
+    kind: 'paper_pulp',
+    icon: '🧻',
+    label: 'Paper Pulp',
+    shortLabel: 'Paper',
+  },
+  gourmet_exports: {
+    kind: 'gourmet_exports',
+    icon: '🥐',
+    label: 'Gourmet Exports',
+    shortLabel: 'Gourmet',
+  },
+  publishing_exports: {
+    kind: 'publishing_exports',
+    icon: '📰',
+    label: 'Publishing Exports',
+    shortLabel: 'Publishing',
+  },
+  industrial_exports: {
+    kind: 'industrial_exports',
+    icon: '🤖',
+    label: 'Industrial Exports',
+    shortLabel: 'Ind. Exports',
+  },
 };
 
 const ALL_COMMODITIES: readonly CommodityKind[] = [
@@ -138,6 +169,11 @@ const ALL_COMMODITIES: readonly CommodityKind[] = [
   'steel_alloys',
   'automobiles',
   'semiconductors',
+  'planed_timber',
+  'paper_pulp',
+  'gourmet_exports',
+  'publishing_exports',
+  'industrial_exports',
 ];
 
 const SPECIALTY_COMMODITIES: readonly CommodityKind[] = [
@@ -150,16 +186,23 @@ const SPECIALTY_COMMODITIES: readonly CommodityKind[] = [
   'steel_alloys',
   'automobiles',
   'semiconductors',
+  'planed_timber',
+  'paper_pulp',
+  'gourmet_exports',
+  'publishing_exports',
+  'industrial_exports',
 ];
 
 /** What raw commodity an upstream producer needs to earn a B2B processing bonus. */
 const UPSTREAM_INPUT_NEEDED: Partial<Record<StructureType, readonly CommodityKind[]>> = {
   refinery: ['crude_oil'],
   [CANNERY_STRUCTURE]: ['fresh_seafood_game'],
+  sawmill: ['raw_timber'],
+  paper_mill: ['raw_timber'],
   food_plant: ['grain_food', 'fresh_seafood_game'],
   brewery: ['grain_food'],
   textile_plant: ['grain_food'],
-  furniture_mill: ['raw_timber'],
+  furniture_mill: ['planed_timber', 'raw_timber'],
   workshop: ['raw_timber', 'raw_stone'],
   forge: ['raw_ore', 'raw_stone', 'coal_fuel'],
   factory: ['raw_ore', 'raw_timber', 'raw_stone', 'coal_fuel', 'refined_fuel'],
@@ -169,6 +212,9 @@ const UPSTREAM_INPUT_NEEDED: Partial<Record<StructureType, readonly CommodityKin
   auto_plant: ['steel_alloys', 'raw_ore', 'raw_timber', 'manufactured_goods', 'refined_fuel'],
   semiconductor_fab: ['tech_goods', 'raw_ore'],
   titan_foundry: ['raw_ore', 'steel_alloys', 'coal_fuel'],
+  grand_bakery: ['processed_food', 'grain_food', 'fresh_seafood_game'],
+  printing_press_works: ['paper_pulp', 'planed_timber'],
+  mega_gigafactory: ['steel_alloys', 'semiconductors', 'refined_fuel'],
   logistics_hub: ['manufactured_goods', 'processed_food', 'refined_fuel'],
   power_plant: ['coal_fuel'],
   gas_plant: ['refined_fuel', 'crude_oil'],
@@ -340,6 +386,18 @@ export function getBusinessTileCommodities(
         : t.resourceNode === 'stone'
           ? ['raw_stone']
           : ['raw_stone', 'raw_ore'];
+    case 'ore_extractor':
+      return ['raw_ore'];
+    case 'sawmill':
+      return ['planed_timber'];
+    case 'paper_mill':
+      return ['paper_pulp'];
+    case 'grand_bakery':
+      return ['gourmet_exports', 'processed_food'];
+    case 'printing_press_works':
+      return ['publishing_exports'];
+    case 'mega_gigafactory':
+      return ['industrial_exports', 'automobiles'];
     case 'coal_mine':
       return t.resourceNode === 'coal' && (t.resourceAmount ?? 1) > 0 ? ['coal_fuel'] : [];
     case 'oil_derrick':
@@ -641,10 +699,17 @@ export function evaluateBusinessEcosystem(
       if ((st === 'cargo_seaport' || st === 'cargo_quay' || st === 'poseidon_harbor') && !t.blockaded) {
         activePorts.push(t);
       }
-      // Refineries and canneries emit processed output only after matching upstream supply in Stage 2.
+      // Stage 1 processors (refinery, cannery, sawmill, paper_mill) and Unique Mega-Factories emit outputs
+      // only after matching upstream supply in the 3-stage topological pass below.
       // Fishing wharves emit fresh_seafood_game only when unblocked and near shoals or landing fish.
       let em: CommodityKind[];
-      if (st === 'refinery' || isCannery(st)) {
+      if (
+        st === 'refinery' ||
+        isCannery(st) ||
+        st === 'sawmill' ||
+        st === 'paper_mill' ||
+        isUniqueMegaFactory(st)
+      ) {
         em = [];
       } else if (isFishingWharf(st)) {
         em =
@@ -662,7 +727,8 @@ export function evaluateBusinessEcosystem(
         }
       }
       if (em.length > 0) {
-        supplierRemaining.set(t, supplierDefaultCap(t));
+        const capMult = st === 'ore_extractor' ? 1.6 : 1.0;
+        supplierRemaining.set(t, Math.round(supplierDefaultCap(t) * capMult));
         for (let k = 0; k < em.length; k++) {
           const c = em[k];
           commoditySupplierCounts.set(c, (commoditySupplierCounts.get(c) ?? 0) + 1);
@@ -960,6 +1026,25 @@ export function evaluateBusinessEcosystem(
     autoImportOilActive = true;
   }
 
+  const freightLinks: NonNullable<BusinessEcosystemReport['freightLinks']> = [];
+  const freightLinkKeys = new Set<string>();
+  const recordFreightLink = (src: Tile, buyer: Tile, kind: CommodityKind, relayed: boolean): void => {
+    if (freightLinks.length >= 120) return;
+    if (src.x === buyer.x && src.y === buyer.y) return;
+    const key = `${src.x},${src.y}>${buyer.x},${buyer.y}:${kind}`;
+    if (freightLinkKeys.has(key)) return;
+    freightLinkKeys.add(key);
+    freightLinks.push({
+      fromX: src.x,
+      fromY: src.y,
+      toX: buyer.x,
+      toY: buyer.y,
+      chain: commodityToSupplyChainId(kind),
+      commodity: kind,
+      relayed: relayed || undefined,
+    });
+  };
+
   /**
    * Hands out capacity shortest link first. At the same distance the demand listed first wins: buildings in map order,
    * then each one's goods in its own order. Capacity only ever runs out, so a demand whose best offer has filled up
@@ -997,6 +1082,7 @@ export function evaluateBusinessEcosystem(
           hubRelayedCount++;
         }
         demands[i].linked = true;
+        recordFreightLink(offer.src, demands[i].buyer, demands[i].kind, Boolean(offer.hub));
       }
     }
   };
@@ -1041,43 +1127,61 @@ export function evaluateBusinessEcosystem(
     out_of_reach: 'too_far',
   } as const;
 
-  // Evaluate Stage 2 B2B upstream input matching (run refineries and canneries first so downstream freight/industry/shops see their output)
-  const orderedProcessors = [
-    ...processors.filter((p) => p.structure === 'refinery' || isCannery(p.structure)),
-    ...processors.filter((p) => p.structure !== 'refinery' && !isCannery(p.structure)),
-  ];
+  // 3-Stage Ordered Topological Matching:
+  //   Stage 1: primary processors (refinery, cannery, sawmill, paper_mill) match raw inputs & emit midstream goods.
+  //   Stage 2: midstream processors (food_plant, furniture_mill, steel_mill, semiconductor_fab, auto_plant, ...) match.
+  //   Stage 3: Unique Mega-Factories (grand_bakery, printing_press_works, mega_gigafactory) match ALL upstream outputs.
+  const isStage1Primary = (st: StructureType): boolean =>
+    st === 'refinery' || isCannery(st) || st === 'sawmill' || st === 'paper_mill';
+  const stage1Procs = processors.filter((p) => isStage1Primary(p.structure));
+  const stage2Procs = processors.filter((p) => !isStage1Primary(p.structure) && !isUniqueMegaFactory(p.structure));
+  const stage3MegaProcs = processors.filter((p) => isUniqueMegaFactory(p.structure));
+  const orderedProcessors = [...stage1Procs, ...stage2Procs, ...stage3MegaProcs];
   const processorDemands = orderedProcessors.map((p) =>
     demandsOf(p, UPSTREAM_INPUT_NEEDED[p.structure] ?? [], PROCESSOR_RANGE)
   );
-  const stage1Count = processors.filter((p) => p.structure === 'refinery' || isCannery(p.structure)).length;
+  const stage1Count = stage1Procs.length;
+  const stage2End = stage1Count + stage2Procs.length;
+
+  const registerDynamicSupplier = (p: Tile, outKinds: readonly CommodityKind[], capMult = 1.0): void => {
+    supplierRemaining.set(p, Math.round(supplierDefaultCap(p) * capMult));
+    for (const outKind of outKinds) {
+      commoditySupplierCounts.set(outKind, (commoditySupplierCounts.get(outKind) ?? 0) + 1);
+      let outArr = commoditySuppliersList.get(outKind);
+      if (!outArr) {
+        outArr = [];
+        commoditySuppliersList.set(outKind, outArr);
+      }
+      outArr.push(p);
+    }
+  };
+
+  // Stage 1: match primary processors and expose their outputs to Stage 2/3
   serve(processorDemands.slice(0, stage1Count).flat());
   for (let i = 0; i < stage1Count; i++) {
     const p = orderedProcessors[i];
     if (!processorDemands[i].some((d) => d.linked)) continue;
     if (p.structure === 'refinery') {
-      commoditySupplierCounts.set('refined_fuel', (commoditySupplierCounts.get('refined_fuel') ?? 0) + 1);
-      supplierRemaining.set(p, supplierDefaultCap(p));
-      let refArr = commoditySuppliersList.get('refined_fuel');
-      if (!refArr) {
-        refArr = [];
-        commoditySuppliersList.set('refined_fuel', refArr);
-      }
-      refArr.push(p);
+      registerDynamicSupplier(p, ['refined_fuel']);
     } else if (isCannery(p.structure)) {
-      const canneryCap = Math.round(supplierDefaultCap(p) * 1.4);
-      supplierRemaining.set(p, canneryCap);
-      for (const outKind of ['processed_food', 'fresh_seafood_game'] as const) {
-        commoditySupplierCounts.set(outKind, (commoditySupplierCounts.get(outKind) ?? 0) + 1);
-        let outArr = commoditySuppliersList.get(outKind);
-        if (!outArr) {
-          outArr = [];
-          commoditySuppliersList.set(outKind, outArr);
-        }
-        outArr.push(p);
-      }
+      registerDynamicSupplier(p, ['processed_food', 'fresh_seafood_game'], 1.4);
+    } else if (p.structure === 'sawmill') {
+      registerDynamicSupplier(p, ['planed_timber'], 1.3);
+    } else if (p.structure === 'paper_mill') {
+      registerDynamicSupplier(p, ['paper_pulp'], 1.3);
     }
   }
-  serve(processorDemands.slice(stage1Count).flat());
+
+  // Stage 2: midstream processors match against Stage 0 + Stage 1 suppliers
+  serve(processorDemands.slice(stage1Count, stage2End).flat());
+
+  // Stage 3: Unique Mega-Factories match against Stage 0 + Stage 1 + Stage 2 outputs
+  serve(processorDemands.slice(stage2End).flat());
+  for (let i = stage2End; i < orderedProcessors.length; i++) {
+    const p = orderedProcessors[i];
+    if (!processorDemands[i].some((d) => d.linked)) continue;
+    registerDynamicSupplier(p, getBusinessTileCommodities(p), 1.8);
+  }
 
   // Route fuel over real freight to power_plant and gas_plant without affecting legacy processor counts.
   const fuelPlantDemands = fuelPlants.map((fp) => demandsOf(fp, UPSTREAM_INPUT_NEEDED[fp.structure] ?? [], PROCESSOR_RANGE));
@@ -1159,6 +1263,10 @@ export function evaluateBusinessEcosystem(
       }
       mult += 0.16 + Math.min(0.12, (matchedKinds.length - 1) * 0.06);
       if (isCannery(p.structure)) mult += 0.06;
+      if (isUniqueMegaFactory(p.structure)) {
+        const ratio = needed.length > 0 ? matchedKinds.length / needed.length : 1;
+        mult += 0.19 + ratio * 0.18; // +35%..+65% total output boost when supplied
+      }
     }
     if (
       (p.structure === 'electronics_plant' ||
@@ -1169,6 +1277,12 @@ export function evaluateBusinessEcosystem(
       matchedKinds.length >= 2
     ) {
       mult += 0.06;
+    }
+    if (
+      p.structure === 'furniture_mill' &&
+      processorDemands[i].some((d) => d.linked && d.kind === 'planed_timber')
+    ) {
+      mult += 0.08;
     }
     const pct = Math.round((mult - 1) * 100);
     const note =
@@ -1555,6 +1669,7 @@ export function evaluateBusinessEcosystem(
       specialtyIndustryCount,
     },
     commodityFlows,
+    freightLinks,
     buildingNotes,
   };
 

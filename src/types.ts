@@ -442,6 +442,25 @@ export type StructureType =
   | 'transit_hub'
   | 'ferry_transit_hub'
   // [/feat-transit-hubs]
+  // [feat-modular-industry] (appended; never reorder PACKED_STRUCTURES)
+  | 'sawmill'
+  | 'paper_mill'
+  | 'ore_extractor'
+  | 'grand_bakery'
+  | 'printing_press_works'
+  | 'mega_gigafactory'
+  // [/feat-modular-industry]
+  // [feat-telecom-corrections] (appended; never reorder PACKED_STRUCTURES)
+  | 'cell_tower'
+  | 'fiber_hub'
+  | 'prison'
+  | 'rehab_center'
+  // [/feat-telecom-corrections]
+  // [feat-disaster-prep] (appended; never reorder PACKED_STRUCTURES)
+  | 'early_warning_radar'
+  | 'tsunami_buoy'
+  | 'emergency_shelter'
+  // [/feat-disaster-prep]
   ;
 
 export type ToolId =
@@ -758,8 +777,27 @@ export type ToolId =
   // [/feat-service-extensions]
   // [feat-transit-hubs]
   | 'civ_transit_hub'
-  | 'civ_ferry_transit_hub';
+  | 'civ_ferry_transit_hub'
   // [/feat-transit-hubs]
+  // [feat-modular-industry]
+  | 'civ_sawmill'
+  | 'civ_paper_mill'
+  | 'civ_ore_extractor'
+  | 'civ_grand_bakery'
+  | 'civ_printing_press_works'
+  | 'civ_mega_gigafactory'
+  // [/feat-modular-industry]
+  // [feat-telecom-corrections]
+  | 'civ_cell_tower'
+  | 'civ_fiber_hub'
+  | 'civ_prison'
+  | 'civ_rehab_center'
+  // [/feat-telecom-corrections]
+  // [feat-disaster-prep]
+  | 'civ_early_warning_radar'
+  | 'civ_tsunami_buoy'
+  | 'civ_emergency_shelter';
+  // [/feat-disaster-prep]
 
 /** What an AI civ's industry still lacks, from `computeIndustrialNeeds` (how many more of each to build). */
 export interface IndustrialNeeds {
@@ -820,6 +858,7 @@ export interface DistrictPolicies {
   historicHeightCap?: boolean;
   cleanAirZone?: boolean;
   nightlifeZone?: boolean;
+  noParkingMinimums?: boolean;
 }
 
 export type DistrictArchTheme =
@@ -843,6 +882,7 @@ export type DistrictArchTheme =
   | 'ottoman_bosphorus';
 
 export type CongestionPricingTier = 'off' | 'standard' | 'peak_surge';
+export type DistrictParkingFeeTier = 'free' | 'low' | 'standard' | 'high';
 export type TransitScheduleMode = 'all_day' | 'rush_express' | 'night_owl';
 
 export interface CityDistrict {
@@ -854,6 +894,8 @@ export interface CityDistrict {
   policies: DistrictPolicies;
   archTheme?: DistrictArchTheme;
   congestionTier?: CongestionPricingTier;
+  /** (saved) District-wide parking fee tier (unset = 'free'). */
+  parkingFeeTier?: DistrictParkingFeeTier;
   /** `totalTicks` until which an Urban Renewal Grant shields this district from new blight. */
   renewalUntilTick?: number;
   // [feat-district-identity]
@@ -1213,6 +1255,10 @@ export interface Tile {
   hasBikeLane?: boolean;
   /** (saved, key 'bln') Dedicated curbside bus lane along a paved surface road without changing roadStyle. */
   hasBusLane?: boolean;
+  /** (saved, key 'nsp') Bans curb street parking along this road tile to reclaim +18% lane capacity. */
+  noStreetParking?: boolean;
+  /** (saved, key 'pf') Per-garage parking fee override (0|1|2|4 gold); undefined inherits district tier. */
+  parkingFee?: 0 | 1 | 2 | 4;
   /** (saved, key 'ic') Per-intersection signal timing / priority mode (unset or 'auto' = standard signal). */
   intersectionControl?: IntersectionControlMode;
   /** (saved, key 'cu') Burials stored on a primary `cemetery` tile (0..capacity). */
@@ -1618,7 +1664,48 @@ export type CommodityKind =
   | 'tech_goods'
   | 'steel_alloys'
   | 'automobiles'
-  | 'semiconductors';
+  | 'semiconductors'
+  | 'planed_timber'
+  | 'paper_pulp'
+  | 'gourmet_exports'
+  | 'publishing_exports'
+  | 'industrial_exports';
+
+export type IndustryChainKey = 'farming_food' | 'forestry_paper' | 'ore_electronics';
+
+/** Transient visual freight link edge between an upstream supplier and a buyer. */
+export interface FreightLinkEdge {
+  fromX: number;
+  fromY: number;
+  toX: number;
+  toY: number;
+  chain: SupplyChainId;
+  commodity: CommodityKind;
+  relayed?: boolean;
+}
+
+/** Transient per-chain modular cluster & Unique Mega-Factory status. */
+export interface ModularIndustryChainStatus {
+  key: IndustryChainKey;
+  label: string;
+  extractors: number;
+  processors: number;
+  storageBuffers: number;
+  megaFactoryCount: number;
+  clusterTier: 0 | 1 | 2 | 3;
+  linkedMegaInputs: number;
+  requiredMegaInputs: number;
+  exportMarginGoldPerTick: number;
+  localSalesGoldPerTick: number;
+  bottleneckNote?: string;
+}
+
+/** Transient summary of all 3 modular industry chains on a civilization. */
+export interface IndustryChainReport {
+  chains: Record<IndustryChainKey, ModularIndustryChainStatus>;
+  totalExportMarginGoldPerTick: number;
+  totalLocalSalesGoldPerTick: number;
+}
 
 export interface DistrictSupplyStatus {
   districtId: number;
@@ -2204,6 +2291,12 @@ export interface CommuteStats {
   fareboxRecoveryPct: number;
   totalTollGold: number;
   congestionZoneGold?: number;
+  /** Active Parking Economy telemetry (transient; recomputed each solver pass). */
+  parkingDemand?: number;
+  parkingSupply?: number;
+  parkingShortagePct?: number;
+  parkingRevenueGold?: number;
+  avgParkingSearchMin?: number;
   rushSurgeActive?: boolean;
   overcrowdedLineCount?: number;
   expressLineCount?: number;
@@ -2233,8 +2326,106 @@ export interface CommuteStats {
   homelessCount?: number;
   /** Derived homelessness & housing affordability report (not saved; rebuilt per evaluateCitySystems pass). */
   homelessnessReport?: HomelessnessReport;
+  /** (saved) Current inmates held in correctional custody (sim/corrections.ts). */
+  inmateCount?: number;
+  /** (saved) Current residents in active rehabilitation programs (sim/corrections.ts). */
+  rehabCount?: number;
+  /** (saved) Cumulative arrests recorded from resolved police incidents (sim/corrections.ts). */
+  totalArrests?: number;
+  /** (saved) Cumulative citizens successfully rehabilitated (sim/corrections.ts). */
+  rehabilitatedTotal?: number;
+  /** Derived telecom & broadband coverage report (not saved; rebuilt per evaluateCitySystems pass). */
+  telecomReport?: TelecomReport;
+  /** Derived prison & rehabilitation report (not saved; rebuilt per evaluateCitySystems pass). */
+  correctionsReport?: CorrectionsReport;
+  /** (saved) True while citywide Evacuation Order is active (sim/evacuation.ts). */
+  evacuationActive?: boolean;
+  /** Derived disaster preparedness & evacuation report (not saved; rebuilt per evaluateCitySystems pass). */
+  evacuationReport?: EvacuationReport;
+  /** (saved) Opt-in Civic Tech Tree early-specialization progression (sim/techTree.ts). */
+  techTreeEnabled?: boolean;
+  /** (saved) Cumulative Development Points earned (monotonic recompute). */
+  devPointsEarned?: number;
+  /** (saved) Cumulative Development Points spent on specialization nodes. */
+  devPointsSpent?: number;
+  /** (saved) IDs of unlocked Civic Tech Tree specialization nodes. */
+  unlockedTechIds?: TechNodeId[];
   /** (saved) Number of earthquake disasters survived by this city. */
   earthquakesSurvived?: number;
+}
+
+export type TechBranchId = 'transit' | 'clean_tech' | 'tourism' | 'industry' | 'civic';
+
+export type TechNodeId =
+  | 'rapid_bus_lanes'
+  | 'metro_networks'
+  | 'bullet_rail'
+  | 'solar_wind_grid'
+  | 'hydro_offshore'
+  | 'fusion_arcology'
+  | 'cultural_promenade'
+  | 'grand_hospitality'
+  | 'global_destination'
+  | 'modular_processing'
+  | 'advanced_supply'
+  | 'mega_manufacturing'
+  | 'early_alert_net'
+  | 'shelters_justice'
+  | 'rehab_command';
+
+/** Deterministic Development Points breakdown (sim/techTree.ts). */
+export interface TechTreeReport {
+  base: number;
+  milestones: number;
+  eraBonus: number;
+  popBonus: number;
+  earned: number;
+  spent: number;
+  available: number;
+}
+
+/** Per-civ disaster preparedness & evacuation report (sim/evacuation.ts). */
+export interface EvacuationReport {
+  active: boolean;
+  shelterBeds: number;
+  shelteredCitizens: number;
+  shelterCoveragePct: number;
+  casualtyReductionPct: number;
+  radarCount: number;
+  buoyCount: number;
+  shelterCount: number;
+  warningBonusTicks: number;
+  upkeepGoldPerTick: number;
+  summary: string;
+}
+
+/** Per-civ telecom & broadband coverage report (sim/telecom.ts). */
+export interface TelecomReport {
+  coveragePct: number;
+  officeBoostPct: number;
+  techBoostPct: number;
+  cellTowerCount: number;
+  fiberHubCount: number;
+  dataCenterCount: number;
+  postOfficeCount: number;
+  avgSignalPct: number;
+  summary: string;
+}
+
+/** Per-civ prison & rehabilitation custody loop report (sim/corrections.ts). */
+export interface CorrectionsReport {
+  status: 'stable' | 'strained' | 'overcrowded';
+  inmateCount: number;
+  prisonCapacity: number;
+  rehabCount: number;
+  rehabCapacity: number;
+  totalArrests: number;
+  rehabilitatedTotal: number;
+  overcrowdingPct: number;
+  recidivismCrimeDelta: number;
+  inactiveFacilityCount: number;
+  unservicedCoord?: { x: number; y: number };
+  summary: string;
 }
 
 /** One trip purpose's day: how many trips, how far, how long, by what mode. */
@@ -2682,6 +2873,8 @@ export interface BusinessEcosystemReport {
   fuelAutoImportGoldPerTick?: number;
   sectors: BusinessSectorStats;
   commodityFlows: BusinessSupplyEdgeSummary[];
+  /** Transient directed freight edges captured during B2B matching for the 3D freight-link overlay. */
+  freightLinks?: FreightLinkEdge[];
   buildingNotes: Record<string, string>;
 }
 
@@ -2845,6 +3038,8 @@ export interface Civilization {
   themeParkSynergy?: ThemeParkSynergySummary;
   themeParkMiniGame?: ThemeParkMiniGameData;
   businessEcosystem?: BusinessEcosystemReport;
+  /** Transient modular industry cluster & Unique Mega-Factory summary (not saved; rebuilt every city-systems pass). */
+  industryChains?: IndustryChainReport;
   /** Citizen well-being from coastal Beach Boardwalks, rebuilt every city-systems pass (sim/citySystems.ts); livability reads it. */
   beachWellbeing?: number;
   /** Computer-run rivalry memory (tension, wars, truces); see sim/aiRivalry.ts. Absent on old saves and the player's civ. */
@@ -2910,6 +3105,30 @@ export interface Civilization {
   homelessCount?: number;
   /** Derived homelessness & housing affordability report (not saved; rebuilt per evaluateCitySystems pass). */
   homelessnessReport?: HomelessnessReport;
+  /** (saved) Current inmates held in correctional custody (sim/corrections.ts). */
+  inmateCount?: number;
+  /** (saved) Current residents in active rehabilitation programs (sim/corrections.ts). */
+  rehabCount?: number;
+  /** (saved) Cumulative arrests recorded from resolved police incidents (sim/corrections.ts). */
+  totalArrests?: number;
+  /** (saved) Cumulative citizens successfully rehabilitated (sim/corrections.ts). */
+  rehabilitatedTotal?: number;
+  /** Derived telecom & broadband coverage report (not saved; rebuilt per evaluateCitySystems pass). */
+  telecomReport?: TelecomReport;
+  /** Derived prison & rehabilitation report (not saved; rebuilt per evaluateCitySystems pass). */
+  correctionsReport?: CorrectionsReport;
+  /** (saved) True while citywide Evacuation Order is active (sim/evacuation.ts). */
+  evacuationActive?: boolean;
+  /** Derived disaster preparedness & evacuation report (not saved; rebuilt per evaluateCitySystems pass). */
+  evacuationReport?: EvacuationReport;
+  /** (saved) Opt-in Civic Tech Tree early-specialization progression (sim/techTree.ts). */
+  techTreeEnabled?: boolean;
+  /** (saved) Cumulative Development Points earned (monotonic recompute). */
+  devPointsEarned?: number;
+  /** (saved) Cumulative Development Points spent on specialization nodes. */
+  devPointsSpent?: number;
+  /** (saved) IDs of unlocked Civic Tech Tree specialization nodes. */
+  unlockedTechIds?: TechNodeId[];
   /** (saved) Number of earthquake disasters survived by this city. */
   earthquakesSurvived?: number;
   /** (saved) Civic approval rating 0..100 for Mayor's Office & Elections (sim/mayor.ts). */
@@ -3240,7 +3459,7 @@ export interface CivAviationSummary {
 }
 // [/feat-aviation]
 
-export type TelegraphedDisasterKind = 'hurricane' | 'heatwave' | 'blizzard' | 'earthquake';
+export type TelegraphedDisasterKind = 'hurricane' | 'heatwave' | 'blizzard' | 'earthquake' | 'tornado' | 'tsunami';
 export type TelegraphedDisasterStage = 'warning' | 'impact' | 'recovery';
 export type DisasterResponseChoice =
   | 'none'
@@ -3255,7 +3474,13 @@ export type DisasterResponseChoice =
   | 'district_heating_boost'
   | 'drop_cover_evacuate'
   | 'emergency_brace'
-  | 'keep_industry_running';
+  | 'keep_industry_running'
+  | 'sound_sirens_shelter'
+  | 'tornado_spotters'
+  | 'ride_out_twister'
+  | 'coastal_evacuation'
+  | 'seawall_floodgates'
+  | 'stay_in_place';
 
 /** (saved) Multi-stage telegraphed disaster with player pre-impact trade-off decision. */
 export interface TelegraphedDisaster {

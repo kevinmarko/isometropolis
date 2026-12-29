@@ -12,6 +12,7 @@
 import type { Civilization, Coord, DeathcareReport, Tile, WorldContext } from '../types.ts';
 import { getDepartmentBudgetMult, getMultiTileSize, isMultiTilePrimary } from './constants.ts';
 import { isRoadPassable } from './maritime.ts';
+import { evacuationDeathcareMultiplier } from './evacuation.ts';
 
 export const DEATHCARE_MIN_POP = 60;
 export const CEMETERY_CAPACITY_PER_LOT = 1200;
@@ -213,7 +214,7 @@ export function stepDeathcareTick(
     ctx.activeDisaster &&
     ctx.activeDisaster.targetCivId === civ.id &&
     ctx.activeDisaster.stage === 'impact'
-      ? 1.2
+      ? 1.2 * evacuationDeathcareMultiplier(ctx, civ)
       : 0;
 
   const baseDeathsPerTick =

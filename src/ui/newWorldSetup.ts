@@ -6,6 +6,7 @@ export interface NewWorldSetupState {
   peaceful: boolean;
   sandbox: boolean;
   startingAge: EraId;
+  techTree: boolean;
 }
 
 const setupState: NewWorldSetupState = {
@@ -13,6 +14,7 @@ const setupState: NewWorldSetupState = {
   peaceful: false,
   sandbox: false,
   startingAge: 1,
+  techTree: true,
 };
 
 export function getNewWorldSetup(): NewWorldSetupState {
@@ -23,6 +25,7 @@ export function setNewWorldSetup(patch: Partial<NewWorldSetupState>): NewWorldSe
   if (typeof patch.rivals === 'boolean') setupState.rivals = patch.rivals;
   if (typeof patch.peaceful === 'boolean') setupState.peaceful = patch.peaceful;
   if (typeof patch.sandbox === 'boolean') setupState.sandbox = patch.sandbox;
+  if (typeof patch.techTree === 'boolean') setupState.techTree = patch.techTree;
   if (patch.startingAge === 1 || patch.startingAge === 2 || patch.startingAge === 3) {
     setupState.startingAge = patch.startingAge;
   }
@@ -31,7 +34,7 @@ export function setNewWorldSetup(patch: Partial<NewWorldSetupState>): NewWorldSe
 
 export function toWorldOptions(
   setup: NewWorldSetupState,
-  extras: Omit<WorldOptions, 'rivals' | 'peaceful' | 'sandbox' | 'startingAge'> = {}
+  extras: Omit<WorldOptions, 'rivals' | 'peaceful' | 'sandbox' | 'startingAge' | 'techTreeEnabled'> = {}
 ): WorldOptions {
   return {
     ...extras,
@@ -39,6 +42,7 @@ export function toWorldOptions(
     peaceful: setup.peaceful,
     sandbox: setup.sandbox,
     startingAge: setup.startingAge,
+    techTreeEnabled: setup.techTree,
   };
 }
 
@@ -48,6 +52,11 @@ export function formatSetupSummary(setup: NewWorldSetupState, climate?: WorldCli
   ];
   if (setup.peaceful) parts.push('Peaceful (No Raids)');
   if (setup.sandbox) parts.push('Sandbox · Unlimited Funds');
+  if (!setup.sandbox && setup.startingAge < 3) {
+    parts.push(setup.techTree ? 'Civic Tech Tree' : 'Standard Age Unlocks');
+  } else if (setup.techTree && setup.sandbox) {
+    parts.push('Tech Tree (inactive in Sandbox)');
+  }
   parts.push(
     setup.startingAge === 3
       ? 'Age III · Metropolis'
@@ -103,6 +112,9 @@ export function renderPlayModePickerHtml(
         <button type="button" class="play-mode-pill" data-pm-sandbox aria-pressed="${setup.sandbox ? 'true' : 'false'}" title="Unlimited Gold, Wood, Stone, Faith &amp; era unlocks from tick 1">
           ♾️ Sandbox / Unlimited Funds
         </button>
+        <button type="button" class="play-mode-pill" data-pm-techtree aria-pressed="${setup.techTree ? 'true' : 'false'}" title="Earn Development Points from milestones, population &amp; ages to rush specialized buildings early">
+          🌳 Civic Tech Tree
+        </button>
       </div>
       <div class="play-mode-age-group" role="group" aria-label="Starting Age">
         <span class="play-mode-age-label">Starting Age</span>
@@ -129,6 +141,7 @@ export function syncPlayModePickerDom(root: ParentNode, idPrefix: string, setup:
   host.querySelector('[data-pm-mode="rivals"]')?.setAttribute('aria-checked', !solo ? 'true' : 'false');
   host.querySelector('[data-pm-peaceful]')?.setAttribute('aria-pressed', setup.peaceful ? 'true' : 'false');
   host.querySelector('[data-pm-sandbox]')?.setAttribute('aria-pressed', setup.sandbox ? 'true' : 'false');
+  host.querySelector('[data-pm-techtree]')?.setAttribute('aria-pressed', setup.techTree ? 'true' : 'false');
   host.querySelectorAll<HTMLButtonElement>('[data-pm-age]').forEach((btn) => {
     btn.setAttribute('aria-pressed', Number(btn.dataset.pmAge) === setup.startingAge ? 'true' : 'false');
   });
@@ -160,6 +173,9 @@ export function wirePlayModePicker(
   });
   host.querySelector('[data-pm-sandbox]')?.addEventListener('click', () => {
     commit({ sandbox: !getNewWorldSetup().sandbox });
+  });
+  host.querySelector('[data-pm-techtree]')?.addEventListener('click', () => {
+    commit({ techTree: !getNewWorldSetup().techTree });
   });
   host.querySelectorAll<HTMLButtonElement>('[data-pm-age]').forEach((btn) => {
     btn.addEventListener('click', () => {

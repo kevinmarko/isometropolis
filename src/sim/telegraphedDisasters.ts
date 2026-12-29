@@ -32,6 +32,7 @@ import { SEA_MIN_TILES } from './mapPresetLayouts.ts';
 import { STORM_EDGE_SLACK, findShorelineTiles, isVulnerableLowlandTile, stormDistance } from './disasters.ts';
 import { hpVisualCrossed } from './war/damageBucket.ts';
 import { getCivStructureCounts } from './structureCensus.ts';
+import { evacuationEconomyModifiers } from './evacuation.ts';
 
 export const DISASTER_GRACE_TICKS = 36;
 export const DISASTER_COOLDOWN_TICKS = 32;
@@ -45,6 +46,8 @@ export const DISASTER_WARNING_TICKS_BY_KIND: Record<TelegraphedDisasterKind, num
   heatwave: DISASTER_WARNING_TICKS,
   blizzard: DISASTER_WARNING_TICKS,
   earthquake: DISASTER_WARNING_TICKS,
+  tornado: 6,
+  tsunami: 8,
 };
 const SECONDS_PER_TICK = 1.35;
 /** A hurricane's storm cell before the high-sea bonus. */
@@ -200,9 +203,71 @@ export const DISASTER_DEFS: Record<TelegraphedDisasterKind, TelegraphedDisasterD
       },
     ],
   },
+  tornado: {
+    kind: 'tornado',
+    title: 'Multi-Vortex Tornado',
+    icon: '🌪️',
+    warningHeadline: 'Doppler radar tracks a rotating supercell funnel bearing down on your city!',
+    impactHeadline: 'Tornado touchdown! Damaging winds are tearing a narrow path across town.',
+    recoveryHeadline: 'The funnel has lifted; emergency crews are clearing windfall debris.',
+    choices: [
+      {
+        id: 'sound_sirens_shelter',
+        label: 'Sound Sirens & Open Shelters',
+        costGold: 20,
+        proSummary: '-55% wind damage and strong resident safety buffer',
+        conSummary: 'Costs 20🪙 and trims commercial/industrial output by 20%',
+      },
+      {
+        id: 'tornado_spotters',
+        label: 'Deploy Spotters & Utility Crews',
+        costGold: 12,
+        proSummary: '-30% wind damage and shields power relays',
+        conSummary: 'Costs 12🪙 and modestly slows traffic',
+      },
+      {
+        id: 'ride_out_twister',
+        label: 'Ride Out the Squall',
+        costGold: 0,
+        proSummary: '0🪙 upfront; keeps commerce running normally',
+        conSummary: 'Full funnel damage and higher casualty risk without evacuation',
+      },
+    ],
+  },
+  tsunami: {
+    kind: 'tsunami',
+    title: 'Coastal Tsunami',
+    icon: '🌊',
+    warningHeadline: 'Offshore tsunami buoys detect a fast-moving ocean surge heading for your bay!',
+    impactHeadline: 'Tsunami wave impact! Storm walls are sweeping unshielded coastal lowlands.',
+    recoveryHeadline: 'The surge has receded; crews are pumping flooded waterfront districts.',
+    choices: [
+      {
+        id: 'coastal_evacuation',
+        label: 'Coastal Evacuation & Harbor Lockdown',
+        costGold: 30,
+        proSummary: '-65% coastal surge casualties and blocks substation cascade',
+        conSummary: 'Costs 30🪙 and halts port/coastal revenue by 40%',
+      },
+      {
+        id: 'seawall_floodgates',
+        label: 'Seal Floodgates & Pump Stations',
+        costGold: 20,
+        proSummary: '-45% flood depth and damage along seawalls and lowlands',
+        conSummary: 'Costs 20🪙 and trims harbor revenue by 20%',
+      },
+      {
+        id: 'stay_in_place',
+        label: 'Stay in Place',
+        costGold: 0,
+        proSummary: '0🪙 upfront; keeps docks open',
+        conSummary: 'Severe waterfront flooding and unmitigated surge risk',
+      },
+    ],
+  },
 };
 
-const VALID_KINDS = new Set<TelegraphedDisasterKind>(['hurricane', 'heatwave', 'blizzard', 'earthquake']);
+const VALID_KINDS = new Set<TelegraphedDisasterKind>(['hurricane', 'heatwave', 'blizzard', 'earthquake', 'tornado', 'tsunami']);
 const VALID_STAGES = new Set<TelegraphedDisasterStage>(['warning', 'impact', 'recovery']);
 const VALID_CHOICES = new Set<DisasterResponseChoice>([
   'none',
@@ -218,6 +283,12 @@ const VALID_CHOICES = new Set<DisasterResponseChoice>([
   'drop_cover_evacuate',
   'emergency_brace',
   'keep_industry_running',
+  'sound_sirens_shelter',
+  'tornado_spotters',
+  'ride_out_twister',
+  'coastal_evacuation',
+  'seawall_floodgates',
+  'stay_in_place',
 ]);
 
 function disasterHashRoll(tick: number, salt: number): number {
@@ -276,16 +347,19 @@ export interface ActiveDisasterModifiers {
   trafficLoadBonus: number;
 }
 
-/** Counts completed Emergency Ops & Shelter hubs, Fire Aviation Bases, and Broadcast Towers for a civ. */
+/** Counts completed Emergency Ops & Shelter hubs, Fire Aviation Bases, Broadcast Towers, Radars, Buoys & Shelters. */
 export function countDisasterPrepBuildings(
   ctx: Partial<Pick<WorldContext, 'tiles'>>,
   civId: number
-): { emergencyOps: number; fireAviation: number; broadcastTowers: number } {
+): { emergencyOps: number; fireAviation: number; broadcastTowers: number; radars: number; buoys: number; shelters: number } {
   const counts = getCivStructureCounts(ctx, civId, 100);
   return {
     emergencyOps: counts.get('emergency_ops_center') ?? 0,
     fireAviation: counts.get('fire_aviation_base') ?? 0,
     broadcastTowers: counts.get('broadcast_tower') ?? 0,
+    radars: counts.get('early_warning_radar') ?? 0,
+    buoys: counts.get('tsunami_buoy') ?? 0,
+    shelters: counts.get('emergency_shelter') ?? 0,
   };
 }
 
@@ -425,6 +499,59 @@ export function getActiveDisasterModifiers(
       out.blockSubstationCascade = true;
       out.trafficLoadBonus = Math.max(2, Math.round(out.trafficLoadBonus * 0.7));
     }
+    return out;
+  }
+
+  if (d.kind === 'tornado') {
+    if (isRecovery) {
+      out.floodDamageMult = 0.2 * opsDmgMult;
+      out.trafficLoadBonus = 3;
+      return out;
+    }
+    switch (d.chosenResponse) {
+      case 'sound_sirens_shelter':
+        out.floodDamageMult = 0.45;
+        out.commercialIncomeMult = 0.8;
+        out.industrialOutputMult = 0.8;
+        out.healthDelta = 2;
+        break;
+      case 'tornado_spotters':
+        out.floodDamageMult = 0.7;
+        out.blockSubstationCascade = true;
+        out.trafficLoadBonus = 5;
+        break;
+      default:
+        out.floodDamageMult = 1.0;
+        out.healthDelta = -3;
+        break;
+    }
+    out.floodDamageMult = Number((out.floodDamageMult * opsDmgMult * broadcastDmgMult).toFixed(3));
+    return out;
+  }
+
+  if (d.kind === 'tsunami') {
+    if (isRecovery) {
+      out.floodDamageMult = 0.25 * opsDmgMult;
+      out.coastalIncomeMult = 0.9;
+      return out;
+    }
+    switch (d.chosenResponse) {
+      case 'coastal_evacuation':
+        out.floodDamageMult = 0.35;
+        out.blockSubstationCascade = true;
+        out.coastalIncomeMult = 0.6;
+        out.healthDelta = 2;
+        break;
+      case 'seawall_floodgates':
+        out.floodDamageMult = 0.55;
+        out.coastalIncomeMult = 0.8;
+        break;
+      default:
+        out.floodDamageMult = 1.1;
+        out.healthDelta = -4;
+        break;
+    }
+    out.floodDamageMult = Number((out.floodDamageMult * opsDmgMult * broadcastDmgMult).toFixed(3));
     return out;
   }
 
@@ -606,14 +733,19 @@ function pickSeasonDisasterKind(ctx: WorldContext, tick: number, civId: number):
     return 'earthquake';
   }
   if (r < 0.18) return 'earthquake';
-  // A hurricane needs a coast to come ashore on; an inland city gets the season's other weather instead.
+  // A hurricane or tsunami needs a coast to come ashore on; inland cities get weather hazards instead.
   const coastal = (): boolean => pickHurricaneLandfall(ctx, civId, tick) !== null;
   if (season === 'Winter' || climate === 'nordic') {
+    if (r >= 0.88 && coastal()) return 'tsunami';
     return r < 0.74 || !coastal() ? 'blizzard' : 'hurricane';
   }
   if (season === 'Summer' || climate === 'arid') {
+    if (r >= 0.84 && r < 0.94) return 'tornado';
+    if (r >= 0.94 && coastal()) return 'tsunami';
     return r < 0.7 || !coastal() ? 'heatwave' : 'hurricane';
   }
+  if (r >= 0.8 && r < 0.92) return 'tornado';
+  if (r >= 0.92 && coastal()) return 'tsunami';
   if (r < 0.54) return coastal() ? 'hurricane' : r < 0.36 ? 'heatwave' : 'blizzard';
   return r < 0.8 ? 'heatwave' : 'blizzard';
 }
@@ -772,12 +904,33 @@ export function startTelegraphedDisaster(
   const tick = ctx.totalTicks ?? 0;
   const center =
     centerOpt ??
-    (kind === 'hurricane' ? pickHurricaneLandfall(ctx, civ.id, tick) : (civ.capital ?? civ.cities[0] ?? { x: 128, y: 128 }));
+    (kind === 'hurricane' || kind === 'tsunami'
+      ? pickHurricaneLandfall(ctx, civ.id, tick)
+      : (civ.capital ?? civ.cities[0] ?? { x: 128, y: 128 }));
   if (!center) return null;
   const def = DISASTER_DEFS[kind];
-  const surge = kind === 'hurricane' ? getSeaLevelSurgeProfile(ctx.seaLevelCm ?? 0) : null;
+  const surge = kind === 'hurricane' || kind === 'tsunami' ? getSeaLevelSurgeProfile(ctx.seaLevelCm ?? 0) : null;
   const prep = countDisasterPrepBuildings(ctx, civ.id);
-  const warnTicks = DISASTER_WARNING_TICKS_BY_KIND[kind] + (prep.broadcastTowers > 0 ? 1 : 0);
+  const radarBonus =
+    kind === 'tornado'
+      ? Math.min(8, prep.radars * 4)
+      : kind === 'hurricane'
+        ? Math.min(8, prep.radars * 3 + prep.buoys * 2)
+        : kind === 'tsunami'
+          ? Math.min(10, prep.buoys * 5 + prep.radars * 2)
+          : kind === 'blizzard'
+            ? Math.min(6, prep.radars * 3)
+            : Math.min(4, prep.radars * 2);
+  const warnTicks =
+    DISASTER_WARNING_TICKS_BY_KIND[kind] +
+    (prep.broadcastTowers > 0 ? 1 : 0) +
+    radarBonus;
+  const warnSourceNote =
+    prep.buoys > 0 && (kind === 'tsunami' || kind === 'hurricane')
+      ? ` (Buoy + Radar: +${radarBonus}t)`
+      : prep.radars > 0
+        ? ` (Radar: +${radarBonus}t)`
+        : '';
   const created: TelegraphedDisaster = {
     id: `disaster-${kind}-${tick}`,
     kind,
@@ -798,7 +951,7 @@ export function startTelegraphedDisaster(
   };
   ctx.activeDisaster = created;
   ctx.addChronicle(
-    `${def.icon} EARLY WARNING (${warnTicks} ticks): ${def.title} approaching ${civ.name}${
+    `${def.icon} EARLY WARNING (${warnTicks} ticks${warnSourceNote}): ${def.title} approaching ${civ.name}${
       surge && surge.surgeMult > 1 ? ` [${surge.label}]` : ''
     }! Open Emergency Dispatch to choose a response.`,
     'warn',
@@ -857,6 +1010,78 @@ export function chooseDisasterResponse(
  * Advances active telegraphed disasters (`warning` -> `impact` -> `recovery` -> cleared)
  * and periodically spawns new forecasts when `disasters` is enabled.
  */
+function spawnTornadoCell(ctx: WorldContext, d: TelegraphedDisaster): void {
+  const tick = ctx.totalTicks ?? 0;
+  const duration = d.impactTicksTotal * SECONDS_PER_TICK + 4;
+  const vx = (disasterHashRoll(tick, 733) - 0.5) * 1.1 || 0.6;
+  const vy = (disasterHashRoll(tick, 739) - 0.5) * 0.9 || 0.4;
+  ctx.weather.push({
+    id: ctx.nextId(),
+    type: 'tornado',
+    x: d.center.x + 0.5,
+    y: d.center.y + 0.5,
+    vx,
+    vy,
+    radius: 2.6,
+    duration,
+    maxDuration: duration,
+    expiresAtTick: tick + d.impactTicksTotal,
+  });
+}
+
+function applyTornadoImpactTick(ctx: WorldContext, d: TelegraphedDisaster): void {
+  if (!isCrisisEnabled(ctx, 'disasters')) return;
+  const civ = ctx.getCiv(d.targetCivId);
+  if (!civ || !civ.isAlive) return;
+  const prep = countDisasterPrepBuildings(ctx, civ.id);
+  const opsMult = prep.emergencyOps >= 2 ? 0.45 : prep.emergencyOps === 1 ? 0.65 : 1.0;
+  const choiceMult = d.chosenResponse === 'sound_sirens_shelter' ? 0.45 : d.chosenResponse === 'tornado_spotters' ? 0.7 : 1.0;
+  const evacMult = evacuationEconomyModifiers(ctx, civ).healthDrainMult;
+  const dmgMult = opsMult * choiceMult * evacMult;
+  const tick = ctx.totalTicks ?? 0;
+  const radius = 5;
+  for (let y = Math.max(0, d.center.y - radius); y <= Math.min(MAP_SIZE - 1, d.center.y + radius); y++) {
+    for (let x = Math.max(0, d.center.x - radius); x <= Math.min(MAP_SIZE - 1, d.center.x + radius); x++) {
+      const t = ctx.tiles[y]?.[x];
+      if (!t || t.ownerCivId !== civ.id || t.buildProgress < 100 || !isMultiTilePrimary(t)) continue;
+      if (t.structure === 'none' || t.structure === 'ruins' || t.structure === 'emergency_shelter' || isRoadPassable(t) || t.historic) continue;
+      if (disasterHashRoll(tick * 71 + x, y * 43 + 11) > 0.22) continue;
+      if (t.maxHp > 0 && t.hp > 0) {
+        const before = t.hp;
+        t.hp = Math.max(Math.round(t.maxHp * 0.15), t.hp - Math.max(8, Math.round(24 * dmgMult)));
+        if (hpVisualCrossed(before, t.hp, t.maxHp)) ctx.markTileDirty?.(x, y);
+      }
+    }
+  }
+}
+
+function applyTsunamiImpactTick(ctx: WorldContext, d: TelegraphedDisaster): void {
+  if (!isCrisisEnabled(ctx, 'disasters')) return;
+  const civ = ctx.getCiv(d.targetCivId);
+  if (!civ || !civ.isAlive) return;
+  const prep = countDisasterPrepBuildings(ctx, civ.id);
+  const opsMult = prep.emergencyOps >= 2 ? 0.5 : prep.emergencyOps === 1 ? 0.7 : 1.0;
+  const choiceMult = d.chosenResponse === 'coastal_evacuation' ? 0.4 : d.chosenResponse === 'seawall_floodgates' ? 0.55 : 1.0;
+  const buoyMult = prep.buoys > 0 ? 0.85 : 1.0;
+  const radius = 5;
+  for (let y = Math.max(0, d.center.y - radius); y <= Math.min(MAP_SIZE - 1, d.center.y + radius); y++) {
+    for (let x = Math.max(0, d.center.x - radius); x <= Math.min(MAP_SIZE - 1, d.center.x + radius); x++) {
+      const t = ctx.tiles[y]?.[x];
+      if (!t || t.ownerCivId !== civ.id || t.elevation > 1 || t.elevation <= 0) continue;
+      if (isCoastalTileShielded(ctx.tiles, x, y).protected) continue;
+      if ((t.floodTimer ?? 0) < 5) {
+        t.floodTimer = 5;
+        ctx.markTileDirty?.(x, y);
+      }
+      if (t.structure !== 'none' && t.structure !== 'ruins' && t.structure !== 'emergency_shelter' && !isRoadPassable(t) && t.maxHp > 0 && t.hp > 0) {
+        const before = t.hp;
+        t.hp = Math.max(Math.round(t.maxHp * 0.12), t.hp - Math.max(6, Math.round(18 * opsMult * choiceMult * buoyMult)));
+        if (hpVisualCrossed(before, t.hp, t.maxHp)) ctx.markTileDirty?.(x, y);
+      }
+    }
+  }
+}
+
 export function stepTelegraphedDisasterTick(ctx: WorldContext): void {
   if (!isCrisisEnabled(ctx, 'disasters')) {
     ctx.activeDisaster = null;
@@ -869,6 +1094,10 @@ export function stepTelegraphedDisasterTick(ctx: WorldContext): void {
     const def = DISASTER_DEFS[active.kind];
     if (active.stage === 'impact' && active.kind === 'earthquake') {
       applyEarthquakeImpactTick(ctx, active);
+    } else if (active.stage === 'impact' && active.kind === 'tornado') {
+      applyTornadoImpactTick(ctx, active);
+    } else if (active.stage === 'impact' && active.kind === 'tsunami') {
+      applyTsunamiImpactTick(ctx, active);
     }
     active.ticksRemainingInStage = Math.max(0, active.ticksRemainingInStage - 1);
     if (active.ticksRemainingInStage > 0) return;
@@ -912,6 +1141,28 @@ export function stepTelegraphedDisasterTick(ctx: WorldContext): void {
           color: '#f59e0b',
           label: '🫨 Seismic Quake',
         });
+      } else if (active.kind === 'tornado') {
+        spawnTornadoCell(ctx, active);
+        ctx.spawnEffect({
+          type: 'shockwave',
+          x: active.center.x + 0.5,
+          y: active.center.y + 0.5,
+          timer: 1.8,
+          maxTimer: 1.8,
+          color: '#cbd5e1',
+          label: '🌪️ Tornado Touchdown',
+        });
+      } else if (active.kind === 'tsunami') {
+        applyTsunamiImpactTick(ctx, active);
+        ctx.spawnEffect({
+          type: 'shockwave',
+          x: active.center.x + 0.5,
+          y: active.center.y + 0.5,
+          timer: 2.2,
+          maxTimer: 2.2,
+          color: '#0ea5e9',
+          label: '🌊 Tsunami Surge',
+        });
       } else {
         ctx.spawnEffect({
           type: 'spark',
@@ -943,11 +1194,15 @@ export function stepTelegraphedDisasterTick(ctx: WorldContext): void {
       return;
     }
 
-    // Recovery complete
-    if (active.kind === 'earthquake') {
-      const targetCiv = ctx.getCiv(active.targetCivId);
-      if (targetCiv) {
+    // Recovery complete — also stand down any active evacuation automatically
+    const targetCiv = ctx.getCiv(active.targetCivId);
+    if (targetCiv) {
+      if (active.kind === 'earthquake') {
         targetCiv.earthquakesSurvived = (targetCiv.earthquakesSurvived ?? 0) + 1;
+      }
+      if (targetCiv.evacuationActive) {
+        targetCiv.evacuationActive = false;
+        ctx.addChronicle('✅ All Clear: Evacuation lifted after disaster recovery.', 'good', active.center);
       }
     }
     ctx.activeDisaster = null;

@@ -1472,7 +1472,17 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
           (civ.educationReport?.ladderTier ?? 0) >= 2
             ? 1
             : 0;
-        const cg = Math.max(1, (getStructureDensityTier(t.structure) >= 2 ? 4 : 2) + dealCrime - eduCrimeCut);
+        const corrRep = civ.correctionsReport;
+        const corrCrimeDelta =
+          corrRep && corrRep.overcrowdingPct > 0
+            ? Math.min(3, Math.round(corrRep.recidivismCrimeDelta * 0.4))
+            : corrRep && corrRep.rehabCapacity > 0 && corrRep.overcrowdingPct === 0
+              ? -1
+              : 0;
+        const cg = Math.max(
+          1,
+          (getStructureDensityTier(t.structure) >= 2 ? 4 : 2) + dealCrime - eduCrimeCut + corrCrimeDelta
+        );
         // Service capacity: an overloaded station only partly holds crime down, and so does one far away (far
         // strength, serviceCapacity.ts). q = 1 is the old covered rate, q = 0 (no police at all) the old uncovered one.
         const q = getServiceStrength(ctx, 'police', x, y) / 100;
@@ -2605,6 +2615,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
             st === 'mine' ||
             st === 'coal_mine' ||
             st === 'oil_derrick' ||
+            st === 'ore_extractor' ||
             st === 'refinery' ||
             st === 'dock' ||
             st === 'cargo_seaport' ||
@@ -2620,7 +2631,7 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
               const chain: 'food' | 'timber' | 'steel_auto' | 'clean_tech' =
                 st === 'lumber_camp'
                   ? 'timber'
-                  : st === 'mine' || st === 'coal_mine' || st === 'oil_derrick' || st === 'refinery'
+                  : st === 'mine' || st === 'coal_mine' || st === 'oil_derrick' || st === 'ore_extractor' || st === 'refinery'
                     ? 'steel_auto'
                     : st === 'cargo_seaport' || st === 'cargo_quay' || st === 'rail_transfer_yard' || st === 'logistics_hub'
                       ? 'clean_tech'
@@ -2632,11 +2643,17 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
             st === 'forge' ||
             st === 'factory' ||
             st === 'food_plant' ||
+            st === 'cannery' ||
+            st === 'grand_bakery' ||
             st === 'brewery' ||
+            st === 'sawmill' ||
+            st === 'paper_mill' ||
+            st === 'printing_press_works' ||
             st === 'furniture_mill' ||
             st === 'textile_plant' ||
             st === 'steel_mill' ||
             st === 'auto_plant' ||
+            st === 'mega_gigafactory' ||
             st === 'titan_foundry' ||
             st === 'semiconductor_fab' ||
             st === 'electronics_plant' ||
@@ -2659,10 +2676,11 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
             const road = adjRoadOf(pt);
             if (road) {
               const chain: 'food' | 'timber' | 'steel_auto' | 'clean_tech' =
-                st === 'furniture_mill' || st === 'textile_plant'
+                st === 'furniture_mill' || st === 'textile_plant' || st === 'sawmill' || st === 'paper_mill' || st === 'printing_press_works'
                   ? 'timber'
                   : st === 'steel_mill' ||
                       st === 'auto_plant' ||
+                      st === 'mega_gigafactory' ||
                       st === 'forge' ||
                       st === 'titan_foundry' ||
                       st === 'showroom' ||
@@ -2677,11 +2695,17 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
                       : 'food';
               if (
                 st === 'food_plant' ||
+                st === 'cannery' ||
+                st === 'grand_bakery' ||
                 st === 'brewery' ||
+                st === 'sawmill' ||
+                st === 'paper_mill' ||
+                st === 'printing_press_works' ||
                 st === 'furniture_mill' ||
                 st === 'textile_plant' ||
                 st === 'steel_mill' ||
                 st === 'auto_plant' ||
+                st === 'mega_gigafactory' ||
                 st === 'titan_foundry' ||
                 st === 'semiconductor_fab' ||
                 st === 'electronics_plant' ||

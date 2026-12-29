@@ -8,7 +8,12 @@ import {
   preloadAllCatalogPacks,
   requestCatalogPacks,
 } from '../render3d/buildings/catalogLoader.ts';
-import { getCatalogRegistryVersion, onCatalogRegistryChanged } from '../render3d/buildings/catalogRegistry.ts';
+import {
+  CANONICAL_PACK_ORDER,
+  getCatalogRegistryVersion,
+  onCatalogRegistryChanged,
+  orderedPackValues,
+} from '../render3d/buildings/catalogRegistry.ts';
 import { resolveManualChunk } from '../../vite.config.ts';
 
 describe('lazy-loaded building catalogs', () => {
@@ -100,5 +105,25 @@ describe('lazy-loaded building catalogs', () => {
       unsubPack();
       unsubReg();
     }
+  });
+
+  it('orders registered catalog packs canonically regardless of insertion order', () => {
+    expect(CANONICAL_PACK_ORDER).toEqual([...ALL_CATALOG_PACK_IDS]);
+    const m1 = new Map<string, string>([
+      ['world-nordic', 'nordic'],
+      ['__zeta', 'zeta'],
+      ['world-paris', 'paris'],
+      ['__alpha', 'alpha'],
+      ['world-nyc', 'nyc'],
+    ]);
+    const m2 = new Map<string, string>([
+      ['__alpha', 'alpha'],
+      ['world-nyc', 'nyc'],
+      ['world-paris', 'paris'],
+      ['__zeta', 'zeta'],
+      ['world-nordic', 'nordic'],
+    ]);
+    expect(orderedPackValues(m1)).toEqual(['nyc', 'paris', 'nordic', 'alpha', 'zeta']);
+    expect(orderedPackValues(m2)).toEqual(['nyc', 'paris', 'nordic', 'alpha', 'zeta']);
   });
 });

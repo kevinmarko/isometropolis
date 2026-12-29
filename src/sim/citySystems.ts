@@ -20,6 +20,7 @@ import {
   type ThemeParkEvaluation,
   type ThemeParkLotInfo,
 } from './themeParkSynergy.ts';
+import { isTelecomNodeStructure, stampTelecomGrid } from './telecom.ts';
 import { stampOrdinanceLooks } from './ordinanceLooks.ts';
 import { type ElRailRampSyncSource, syncElRailRamps } from './elRailRamps.ts';
 import {
@@ -1684,6 +1685,10 @@ function emitStructureStamps(
       // crematorium & homeless_shelter depend on final t.powered / t.watered, so they stamp post-Pass-2E.
     case 'crematorium':
     case 'homeless_shelter':
+    case 'cell_tower':
+    case 'fiber_hub':
+    case 'prison':
+    case 'rehab_center':
       break;
     case 'aqueduct':
       stampField(x, y, 3, lvBonusGrid, 14);
@@ -2355,6 +2360,9 @@ export function* evaluateCitySystemsSteps(
         powerRoadQueue.push({ x, y, dist: 0, civId: oid });
         powerSeedList.push({ x, y, civId: oid, radMax: powerWirelessRadius(t) });
       }
+      if (st === 'tsunami_buoy' && bp >= 80) {
+        utilFlags[idx] |= UTIL_POWER;
+      }
 
       if ((st === 'transit_depot' || st === 'tour_bus_depot') && oid !== null) {
         const dOrig = t.multiTileOrigin ? tiles[t.multiTileOrigin.y]?.[t.multiTileOrigin.x] ?? t : t;
@@ -2444,7 +2452,14 @@ export function* evaluateCitySystemsSteps(
           arr.push(t);
           recyclingByCiv.set(oid, arr);
         }
-        if (st === 'bike_share_dock' || st === 'crematorium' || st === 'homeless_shelter') {
+        if (
+          st === 'bike_share_dock' ||
+          st === 'crematorium' ||
+          st === 'homeless_shelter' ||
+          isTelecomNodeStructure(st) ||
+          st === 'prison' ||
+          st === 'rehab_center'
+        ) {
           postPowerAerialOrMicroStations.push(t);
         }
 
@@ -3224,11 +3239,29 @@ export function* evaluateCitySystemsSteps(
       }
       continue;
     }
+    if (pt.structure === 'prison') {
+      const pOwner = pt.ownerCivId !== null ? civById.get(pt.ownerCivId) : undefined;
+      if (pt.watered && ((pOwner?.era ?? 1) < 2 || pt.powered)) {
+        stampField(sg.cx, sg.cy, 4, lvBonusGrid, -10);
+      }
+      continue;
+    }
+    if (pt.structure === 'rehab_center') {
+      const pOwner = pt.ownerCivId !== null ? civById.get(pt.ownerCivId) : undefined;
+      if (pt.watered && ((pOwner?.era ?? 1) < 2 || pt.powered)) {
+        stampField(sg.cx, sg.cy, 3, lvBonusGrid, 4);
+      }
+      continue;
+    }
+    if (isTelecomNodeStructure(pt.structure)) {
+      continue; // stamped in unified pass below
+    }
     if (pt.powered === false) continue;
     stampField(sg.cx, sg.cy, scaleStampRadius(5, sg.svcRadMult), transitGrid, 42 * sg.svcPeakMult, pt.ownerCivId);
     stampField(sg.cx, sg.cy, scaleStampRadius(4, sg.svcRadMult), lvBonusGrid, 10 * sg.svcPeakMult);
     stampField(sg.cx, sg.cy, scaleStampRadius(3, sg.rMult), pollGrid, -6);
   }
+  stampTelecomGrid(ctx, postPowerAerialOrMicroStations, civById);
   evaluateAerialTransitNetwork(ctx);
   stampAerialTransitGrids(ctx, transitGrid, lvBonusGrid, MAP_SIZE);
   };

@@ -43,7 +43,10 @@ export const STREET_LOAD_CAP = 1.15;
 const LEVEL_CAPACITY_STEP = 0.25;
 
 export function roadSpec(
-  t: Pick<Tile, 'structure' | 'roadStyle' | 'level' | 'roadCondition'> & { elevatedDeck?: Tile['elevatedDeck'] }
+  t: Pick<Tile, 'structure' | 'roadStyle' | 'level' | 'roadCondition'> & {
+    elevatedDeck?: Tile['elevatedDeck'];
+    noStreetParking?: boolean;
+  }
 ): RoadSpec {
   const deckHwy = t.elevatedDeck?.kind === 'highway';
   const ramp = t.structure === 'highway_ramp' || t.structure === 'highway_interchange';
@@ -58,12 +61,18 @@ export function roadSpec(
     speed *= 1.15;
     capacity *= 1.25;
   }
+  const motorway = deckHwy || ramp || style === 'highway' || style === 'highway_elevated';
+  if (t.noStreetParking && !motorway && (t.structure === 'road' || t.structure === 'bridge')) {
+    // Reclaiming the curbside parking lane boosts flow & capacity without changing roadStyle
+    capacity *= 1.18;
+    speed *= 1.08;
+  }
   if ((t.roadCondition ?? 100) < 60) speed *= 0.65; // potholes
   return {
     speed,
     capacity,
     lanesPerDir: base.lanesPerDir,
-    motorway: deckHwy || ramp || style === 'highway' || style === 'highway_elevated',
+    motorway,
   };
 }
 

@@ -8,6 +8,7 @@ import type {
   SupplyChainProfitLedger,
   WorldContext,
 } from '../types.ts';
+import { getMegaFactoryContractBonusMult } from './industryChains.ts';
 
 /** How long an accepted order has to be filled, in ticks. */
 export const EXPORT_CONTRACT_TICKS = 90;
@@ -451,7 +452,11 @@ export function stepExportContractsTick(
     const supply = producedByChain?.[c.chain] ?? 0;
     if (supply <= 0) continue;
     const autoUnits = Math.min(2, Math.max(1, Math.floor(supply / 8)));
-    const value = autoUnits * SUPPLY_CHAINS[c.chain].unitGoldValue * 0.5;
+    const value =
+      autoUnits *
+      SUPPLY_CHAINS[c.chain].unitGoldValue *
+      0.5 *
+      getMegaFactoryContractBonusMult(civ, c.chain);
     recordFreightDeliveryProfit(civ, c.chain, value, autoUnits, { export: true });
   }
 }

@@ -283,6 +283,35 @@ export function buildWorldSnapshot(world: WorldState, calendar: SlowCalendarPair
         typeof c.homelessCount === 'number' && Number.isFinite(c.homelessCount)
           ? Math.max(0, Math.round(c.homelessCount))
           : 0,
+      inmateCount:
+        typeof c.inmateCount === 'number' && Number.isFinite(c.inmateCount)
+          ? Math.max(0, Math.round(c.inmateCount))
+          : 0,
+      rehabCount:
+        typeof c.rehabCount === 'number' && Number.isFinite(c.rehabCount)
+          ? Math.max(0, Math.round(c.rehabCount))
+          : 0,
+      totalArrests:
+        typeof c.totalArrests === 'number' && Number.isFinite(c.totalArrests)
+          ? Math.max(0, Math.round(c.totalArrests))
+          : 0,
+      rehabilitatedTotal:
+        typeof c.rehabilitatedTotal === 'number' && Number.isFinite(c.rehabilitatedTotal)
+          ? Math.max(0, Math.round(c.rehabilitatedTotal))
+          : 0,
+      evacuationActive: Boolean(c.evacuationActive),
+      techTreeEnabled: c.techTreeEnabled ? true : undefined,
+      devPointsEarned:
+        typeof c.devPointsEarned === 'number' && Number.isFinite(c.devPointsEarned)
+          ? Math.max(0, Math.floor(c.devPointsEarned))
+          : undefined,
+      devPointsSpent:
+        typeof c.devPointsSpent === 'number' && Number.isFinite(c.devPointsSpent)
+          ? Math.max(0, Math.floor(c.devPointsSpent))
+          : undefined,
+      unlockedTechIds: Array.isArray(c.unlockedTechIds) && c.unlockedTechIds.length > 0
+        ? [...c.unlockedTechIds]
+        : undefined,
       earthquakesSurvived:
         typeof c.earthquakesSurvived === 'number' && Number.isFinite(c.earthquakesSurvived)
           ? Math.max(0, Math.floor(c.earthquakesSurvived))
@@ -384,6 +413,7 @@ export function buildWorldSnapshot(world: WorldState, calendar: SlowCalendarPair
       ...d,
       archTheme: d.archTheme ?? 'auto_era',
       congestionTier: d.congestionTier ?? 'off',
+      parkingFeeTier: d.parkingFeeTier ?? 'free',
       policies: { ...d.policies },
     })),
     transitLines: world.transitLines.map((tl) => ({
@@ -625,6 +655,11 @@ export function applyWorldSnapshotBody(
         parkCapStyle: t.parkCapStyle && t.parkCapStyle in PARK_CAP_STYLE_DEFS ? t.parkCapStyle : undefined,
         hasBikeLane: t.hasBikeLane ? true : undefined,
         hasBusLane: t.hasBusLane ? true : undefined,
+        noStreetParking: t.noStreetParking ? true : undefined,
+        parkingFee:
+          t.parkingFee === 0 || t.parkingFee === 1 || t.parkingFee === 2 || t.parkingFee === 4
+            ? t.parkingFee
+            : undefined,
         intersectionControl:
           t.intersectionControl && t.intersectionControl !== 'auto' ? t.intersectionControl : undefined,
         ruinArtifactSeed:
@@ -842,6 +877,35 @@ export function applyWorldSnapshotBody(
         typeof c.homelessCount === 'number' && Number.isFinite(c.homelessCount)
           ? Math.max(0, Math.round(c.homelessCount))
           : 0,
+      inmateCount:
+        typeof c.inmateCount === 'number' && Number.isFinite(c.inmateCount)
+          ? Math.max(0, Math.round(c.inmateCount))
+          : 0,
+      rehabCount:
+        typeof c.rehabCount === 'number' && Number.isFinite(c.rehabCount)
+          ? Math.max(0, Math.round(c.rehabCount))
+          : 0,
+      totalArrests:
+        typeof c.totalArrests === 'number' && Number.isFinite(c.totalArrests)
+          ? Math.max(0, Math.round(c.totalArrests))
+          : 0,
+      rehabilitatedTotal:
+        typeof c.rehabilitatedTotal === 'number' && Number.isFinite(c.rehabilitatedTotal)
+          ? Math.max(0, Math.round(c.rehabilitatedTotal))
+          : 0,
+      evacuationActive: Boolean(c.evacuationActive),
+      techTreeEnabled: c.techTreeEnabled ? true : undefined,
+      devPointsEarned:
+        typeof c.devPointsEarned === 'number' && Number.isFinite(c.devPointsEarned)
+          ? Math.max(0, Math.floor(c.devPointsEarned))
+          : undefined,
+      devPointsSpent:
+        typeof c.devPointsSpent === 'number' && Number.isFinite(c.devPointsSpent)
+          ? Math.max(0, Math.floor(c.devPointsSpent))
+          : undefined,
+      unlockedTechIds: Array.isArray(c.unlockedTechIds) && c.unlockedTechIds.length > 0
+        ? [...c.unlockedTechIds]
+        : undefined,
       earthquakesSurvived:
         typeof c.earthquakesSurvived === 'number' && Number.isFinite(c.earthquakesSurvived)
           ? Math.max(0, Math.floor(c.earthquakesSurvived))
@@ -1047,6 +1111,10 @@ export function applyWorldSnapshotBody(
         ...d,
         archTheme: (d.archTheme ?? 'auto_era') as DistrictArchTheme,
         congestionTier: (d.congestionTier ?? 'off') as CongestionPricingTier,
+        parkingFeeTier:
+          d.parkingFeeTier === 'low' || d.parkingFeeTier === 'standard' || d.parkingFeeTier === 'high'
+            ? d.parkingFeeTier
+            : 'free',
         policies: { ...createDefaultDistrictPolicies(), ...(d.policies ?? {}) },
       }))
     : [];
