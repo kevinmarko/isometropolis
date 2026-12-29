@@ -431,6 +431,12 @@ export type StructureType =
   | 'printing_press_works'
   | 'mega_gigafactory'
   // [/feat-modular-industry]
+  // [feat-telecom-corrections] (appended; never reorder PACKED_STRUCTURES)
+  | 'cell_tower'
+  | 'fiber_hub'
+  | 'prison'
+  | 'rehab_center'
+  // [/feat-telecom-corrections]
   ;
 
 export type ToolId =
@@ -740,8 +746,14 @@ export type ToolId =
   | 'civ_ore_extractor'
   | 'civ_grand_bakery'
   | 'civ_printing_press_works'
-  | 'civ_mega_gigafactory';
+  | 'civ_mega_gigafactory'
   // [/feat-modular-industry]
+  // [feat-telecom-corrections]
+  | 'civ_cell_tower'
+  | 'civ_fiber_hub'
+  | 'civ_prison'
+  | 'civ_rehab_center';
+  // [/feat-telecom-corrections]
 
 /** What an AI civ's industry still lacks, from `computeIndustrialNeeds` (how many more of each to build). */
 export interface IndustrialNeeds {
@@ -2270,8 +2282,49 @@ export interface CommuteStats {
   homelessCount?: number;
   /** Derived homelessness & housing affordability report (not saved; rebuilt per evaluateCitySystems pass). */
   homelessnessReport?: HomelessnessReport;
+  /** (saved) Current inmates held in correctional custody (sim/corrections.ts). */
+  inmateCount?: number;
+  /** (saved) Current residents in active rehabilitation programs (sim/corrections.ts). */
+  rehabCount?: number;
+  /** (saved) Cumulative arrests recorded from resolved police incidents (sim/corrections.ts). */
+  totalArrests?: number;
+  /** (saved) Cumulative citizens successfully rehabilitated (sim/corrections.ts). */
+  rehabilitatedTotal?: number;
+  /** Derived telecom & broadband coverage report (not saved; rebuilt per evaluateCitySystems pass). */
+  telecomReport?: TelecomReport;
+  /** Derived prison & rehabilitation report (not saved; rebuilt per evaluateCitySystems pass). */
+  correctionsReport?: CorrectionsReport;
   /** (saved) Number of earthquake disasters survived by this city. */
   earthquakesSurvived?: number;
+}
+
+/** Per-civ telecom & broadband coverage report (sim/telecom.ts). */
+export interface TelecomReport {
+  coveragePct: number;
+  officeBoostPct: number;
+  techBoostPct: number;
+  cellTowerCount: number;
+  fiberHubCount: number;
+  dataCenterCount: number;
+  postOfficeCount: number;
+  avgSignalPct: number;
+  summary: string;
+}
+
+/** Per-civ prison & rehabilitation custody loop report (sim/corrections.ts). */
+export interface CorrectionsReport {
+  status: 'stable' | 'strained' | 'overcrowded';
+  inmateCount: number;
+  prisonCapacity: number;
+  rehabCount: number;
+  rehabCapacity: number;
+  totalArrests: number;
+  rehabilitatedTotal: number;
+  overcrowdingPct: number;
+  recidivismCrimeDelta: number;
+  inactiveFacilityCount: number;
+  unservicedCoord?: { x: number; y: number };
+  summary: string;
 }
 
 /** One trip purpose's day: how many trips, how far, how long, by what mode. */
@@ -2951,6 +3004,18 @@ export interface Civilization {
   homelessCount?: number;
   /** Derived homelessness & housing affordability report (not saved; rebuilt per evaluateCitySystems pass). */
   homelessnessReport?: HomelessnessReport;
+  /** (saved) Current inmates held in correctional custody (sim/corrections.ts). */
+  inmateCount?: number;
+  /** (saved) Current residents in active rehabilitation programs (sim/corrections.ts). */
+  rehabCount?: number;
+  /** (saved) Cumulative arrests recorded from resolved police incidents (sim/corrections.ts). */
+  totalArrests?: number;
+  /** (saved) Cumulative citizens successfully rehabilitated (sim/corrections.ts). */
+  rehabilitatedTotal?: number;
+  /** Derived telecom & broadband coverage report (not saved; rebuilt per evaluateCitySystems pass). */
+  telecomReport?: TelecomReport;
+  /** Derived prison & rehabilitation report (not saved; rebuilt per evaluateCitySystems pass). */
+  correctionsReport?: CorrectionsReport;
   /** (saved) Number of earthquake disasters survived by this city. */
   earthquakesSurvived?: number;
   /** (saved) Civic approval rating 0..100 for Mayor's Office & Elections (sim/mayor.ts). */

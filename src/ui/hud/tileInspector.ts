@@ -44,6 +44,8 @@ import {
 } from '../../sim/utilities/power.ts';
 import { cemeteryLotCapacity, hasDeathcareRoadAccess } from '../../sim/deathcare.ts';
 import { hasShelterUtilityAccess, homelessnessRemedy, shelterLotCapacity } from '../../sim/homelessness.ts';
+import { correctionsMissingUtilities, prisonLotCapacity, rehabLotCapacity } from '../../sim/corrections.ts';
+import { getTileTelecomSignal, isTelecomBoostedCommercial, isTelecomBoostedTechIndustry, isTelecomNodeStructure } from '../../sim/telecom.ts';
 import { getDepartmentBudgetMult } from '../../sim/constants.ts';
 import { isCoastalLowlandTile, isTileProtectedFromSeaLevel } from '../../sim/seaLevel.ts';
 import { isCrisisEnabled } from '../../sim/crisisSettings.ts';
@@ -551,6 +553,12 @@ export function renderTileInspector(
       const next = { level: (svcLevel + 1) as Tile['level'] };
       if (primaryTile.structure === 'cemetery') return `room for ${cemeteryLotCapacity(next).toLocaleString()} burials`;
       if (primaryTile.structure === 'crematorium') return `cremates ${next.level}x as many as at level 1`;
+      if (primaryTile.structure === 'prison') {
+        return `${prisonLotCapacity(next, getDepartmentBudgetMult(state.getChosenCiv(), 'firePolice', 'police'))} inmates`;
+      }
+      if (primaryTile.structure === 'rehab_center') {
+        return `${rehabLotCapacity(next, getDepartmentBudgetMult(state.getChosenCiv(), 'educationHealth', 'health'))} rehab beds`;
+      }
       return `${shelterLotCapacity(next, getDepartmentBudgetMult(state.getChosenCiv(), 'educationHealth', 'health'))} beds`;
     };
     const canUpgradeService =
@@ -1578,6 +1586,35 @@ export function renderTileInspector(
           return row('🚨 Disaster Command', '-35% earthquake, hurricane, blizzard & heatwave damage');
         case 'tidal_surge_barrier':
           return row('🚧 Surge Barrier', '95% storm-surge & King Tide shield (r=10 coastal lowlands)');
+        case 'cell_tower': {
+          const hill = tile.elevation >= 2;
+          const rng = 11 + (hill ? 4 : 0) + ((tile.level || 1) - 1) * 2;
+          return row('📶 Cellular Mast', `${rng}-tile wireless range${hill ? ' (hilltop +4 bonus!)' : ' (place on hills for +4 range)'} · ${getTileTelecomSignal(state, tile.x, tile.y)}% signal`);
+        }
+        case 'fiber_hub': {
+          const rng = 15 + ((tile.level || 1) - 1) * 2;
+          return row('🖧 Fiber Backbone', `${rng}-tile 100% broadband radius · boosts office (+18%) & high-tech (+22%) output`);
+        }
+        case 'prison': {
+          const missing = ownerCiv ? correctionsMissingUtilities(state.tiles, ownerCiv, tile) : [];
+          const pCap = prisonLotCapacity(tile, getDepartmentBudgetMult(ownerCiv, 'firePolice', 'police'));
+          return row(
+            '🔒 Correctional Custody',
+            missing.length === 0
+              ? `${pCap} inmate beds · -10 LV r=4 (${ownerCiv?.correctionsReport?.inmateCount ?? 0} held city-wide)`
+              : `Inactive — needs ${missing.join(' & ')}`
+          );
+        }
+        case 'rehab_center': {
+          const missing = ownerCiv ? correctionsMissingUtilities(state.tiles, ownerCiv, tile) : [];
+          const rCap = rehabLotCapacity(tile, getDepartmentBudgetMult(ownerCiv, 'educationHealth', 'health'));
+          return row(
+            '🤝 Rehabilitation',
+            missing.length === 0
+              ? `${rCap} rehab beds · +4 LV r=3 (${ownerCiv?.correctionsReport?.rehabilitatedTotal ?? 0} rehabilitated)`
+              : `Inactive — needs ${missing.join(' & ')}`
+          );
+        }
         case 'desalination_plant':
           return row('💧 Desalination', '11,000 residents capacity · immune to water contamination');
         case 'fusion_reactor':
@@ -1594,6 +1631,21 @@ export function renderTileInspector(
     })();
     const eduSummaryText = educationInspectorText(tile, ownerCiv, (x, y) => state.tiles[y]?.[x]);
     const eduInspectorRow = eduSummaryText ? row('🎓 Education', esc(eduSummaryText)) : '';
+    const telecomSignalVal =
+      isTelecomBoostedCommercial(tile.structure) ||
+      isTelecomBoostedTechIndustry(tile.structure) ||
+      isTelecomNodeStructure(tile.structure)
+        ? getTileTelecomSignal(state, tile.x, tile.y)
+        : -1;
+    const telecomInspectorRow =
+      telecomSignalVal >= 0
+        ? row(
+            '📡 Signal',
+            telecomSignalVal >= 40
+              ? `${telecomSignalVal}% (${telecomSignalVal >= 80 ? 'Fiber strength' : 'Wireless'})`
+              : `${telecomSignalVal}% (Low — add a Cell Tower or Fiber Hub)`
+          )
+        : '';
     const isWasteFacility =
       tile.structure === 'landfill' ||
       tile.structure === 'recycling_center' ||
@@ -1672,6 +1724,7 @@ export function renderTileInspector(
       designActionsRow,
       campusInspectorRow,
       eduInspectorRow,
+      telecomInspectorRow,
       themeParkInspectorRow,
       tourismImpactRow,
       ecoInspectorRow,

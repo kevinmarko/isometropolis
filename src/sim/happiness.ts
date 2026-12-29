@@ -29,6 +29,7 @@ import {
 import { venueClassOf } from './venueTypes.ts';
 // [feat-aviation]
 import { aviationNoisePenalty } from './aviation.ts';
+import { correctionsHappinessPenalty } from './corrections.ts';
 // [/feat-aviation]
 // [feat-district-identity]
 import { applyDistrictIdentityMood } from './districtIdentity.ts';
@@ -438,13 +439,16 @@ function billsNeed(penalty: number, payingAgain: boolean): HappinessNeed {
 function baseNeeds(civ: Civilization, sys: CitySystemsReport | undefined, fx: EventEffects): HappinessNeed[] {
   const crime = sys?.avgCrime ?? 15;
   const servicePct = sys?.servicePct ?? 60;
+  const corrPenalty = correctionsHappinessPenalty(civ);
   const safety = need(
     'safety',
-    0.75 * (100 - crime * 1.6) + 0.25 * servicePct - fx.safetyPenalty,
+    0.75 * (100 - crime * 1.6) + 0.25 * servicePct - fx.safetyPenalty - corrPenalty,
     `Crime is ${crime >= 30 ? 'high' : crime >= 15 ? 'noticeable' : 'low'} and ${servicePct}% of buildings have service cover.${
       fx.safetyPenalty > 1 ? ' A crowded event is adding to it.' : ''
-    }`,
-    'Build Police Stations in the busiest and most crowded blocks, and keep fire and clinic cover close behind.'
+    }${corrPenalty > 0 ? ' Overcrowded jails are increasing repeat crime.' : ''}`,
+    corrPenalty > 0
+      ? 'Build a Prison or Rehab Center to ease jail overcrowding, alongside Police Stations.'
+      : 'Build Police Stations in the busiest and most crowded blocks, and keep fire and clinic cover close behind.'
   );
 
   const demo = sys?.demographics ?? civ.demographics;

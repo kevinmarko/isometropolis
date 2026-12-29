@@ -1330,6 +1330,10 @@ const URBAN_ROAD_REQUIRED_STRUCTS: ReadonlySet<StructureType> = new Set([
   'cemetery',
   'crematorium',
   'homeless_shelter',
+  'cell_tower',
+  'fiber_hub',
+  'prison',
+  'rehab_center',
   'academy',
   'library',
   'campus_dorm',
@@ -1462,7 +1466,9 @@ export function computeTileMissingUtility(
     t.level >= 2 ||
     t.structure === 'hospital' ||
     t.structure === 'crematorium' ||
-    t.structure === 'homeless_shelter';
+    t.structure === 'homeless_shelter' ||
+    t.structure === 'prison' ||
+    t.structure === 'rehab_center';
   if (needsWater && !t.watered) {
     return 'water';
   }
@@ -1472,7 +1478,9 @@ export function computeTileMissingUtility(
     t.level >= 3 ||
     t.structure === 'airdock' ||
     t.structure === 'crematorium' ||
-    (t.structure === 'homeless_shelter' && (civ?.era ?? 1) >= 2);
+    t.structure === 'cell_tower' ||
+    t.structure === 'fiber_hub' ||
+    ((t.structure === 'homeless_shelter' || t.structure === 'prison' || t.structure === 'rehab_center') && (civ?.era ?? 1) >= 2);
   if (needsPower && !t.powered) {
     return 'power';
   }

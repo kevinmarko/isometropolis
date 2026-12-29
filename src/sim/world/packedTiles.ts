@@ -362,6 +362,11 @@ const PACKED_STRUCTURES: readonly StructureType[] = [
   'grand_bakery',
   'printing_press_works',
   'mega_gigafactory',
+  // [feat-telecom-corrections] (appended; never reorder)
+  'cell_tower',
+  'fiber_hub',
+  'prison',
+  'rehab_center',
 ];
 
 const PACKED_TERRAIN_IDX = new Map<string, number>(PACKED_TERRAINS.map((v, i) => [v, i]));

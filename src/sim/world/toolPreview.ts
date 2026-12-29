@@ -766,6 +766,10 @@ export function resolveDecreeStructureInWorld(host: ToolPreviewHost, tool: ToolI
     if (tool === 'civ_cemetery') return 'cemetery';
     if (tool === 'civ_crematorium') return 'crematorium';
     if (tool === 'civ_homeless_shelter') return 'homeless_shelter';
+    if (tool === 'civ_cell_tower') return 'cell_tower';
+    if (tool === 'civ_fiber_hub') return 'fiber_hub';
+    if (tool === 'civ_prison') return 'prison';
+    if (tool === 'civ_rehab_center') return 'rehab_center';
     if (tool === 'civ_gate') return 'gate';
     if (tool === 'civ_outpost') return 'town_hall';
     if (tool === 'civ_airdock') return 'airdock';

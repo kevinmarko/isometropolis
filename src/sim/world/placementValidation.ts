@@ -364,7 +364,8 @@ export function canPlaceMultiTileAtInWorld(
       st === 'ski_resort' ||
       st === 'thermal_spa' ||
       st === 'hilltop_observatory' ||
-      st === 'hydro_dam';
+      st === 'hydro_dam' ||
+      st === 'cell_tower';
     if (
       !base ||
       (st === 'offshore_wind'
@@ -535,7 +536,7 @@ export function canPlaceDecreeAtInWorld(host: PlacementValidationHost, t: Tile, 
     if (host.viaductInTheWay(t, st)) return false;
     const chosen = host.getChosenCiv();
     // Allow boring Mountain Tunnels for roads & rail tracks through elevation >= 3 ridges, plus mountain broadcast towers
-    if (t.elevation >= 3 && st !== 'road' && st !== 'rail_track' && st !== 'broadcast_tower') return false;
+    if (t.elevation >= 3 && st !== 'road' && st !== 'rail_track' && st !== 'broadcast_tower' && st !== 'cell_tower') return false;
     if (!host.infiniteMana && STRUCTURE_DEFS[st].minEra > chosen.era) return false;
     if (!getLandmarkUnlockStatus(host, chosen, st).unlocked) return false;
     if (host.isUniqueLandmarkAlreadyBuilt(chosen.id, st)) return false;

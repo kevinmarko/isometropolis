@@ -216,6 +216,9 @@ export function targetConstructionHeight(
     case 'grand_bakery':
     case 'printing_press_works':
     case 'mega_gigafactory':
+    case 'fiber_hub':
+    case 'prison':
+    case 'rehab_center':
     case 'commemorative_plaza':
     case 'brewery':
     case 'furniture_mill':

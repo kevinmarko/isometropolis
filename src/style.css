@@ -6281,6 +6281,9 @@ body.photo-filter-blueprint #city-canvas {
 }
 
 .social-service-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
   padding: 10px;
   border-radius: 8px;
   border: 1px solid rgba(148, 163, 184, 0.22);

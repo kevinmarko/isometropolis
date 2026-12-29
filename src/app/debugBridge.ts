@@ -244,6 +244,7 @@ export function installDebugBridge(deps: DebugBridgeDeps): void {
               rent: d.triangleCount('rent'),
               coverageGaps: d.triangleCount('coverageGaps'),
               parking: d.triangleCount('parking'),
+              telecom: d.triangleCount('telecom'),
               resources: d.triangleCount('resources'),
               buildMs: d.lastBuildMs,
             }

@@ -33,6 +33,7 @@ import { COAL_BUILDERS, type CoalStructureType } from './coalBuildings.ts';
 import { HUNTING_BUILDERS, type HuntingStructureType } from './huntingBuildings.ts'; // [feat-resource-deposits-fish-game]
 import { PHASE3_BUILDERS, type Phase3StructureType } from './phase3Structures.ts'; // [feat-phase3-buildings]
 import { MODULAR_INDUSTRY_BUILDERS, type ModularIndustryStructureType } from './modularIndustry.ts'; // [feat-modular-industry]
+import { TELECOM_AND_JUSTICE_BUILDERS, type TelecomAndJusticeStructureType } from './telecomAndJustice.ts'; // [feat-telecom-corrections]
 import { HYDRO_DAM_BUILDERS, type HydroDamStructureType } from './hydroDam.ts'; // [feat-hydro-dam]
 import { EMERGENCY_HEALTH_BUILDERS, type EmergencyHealthStructureType } from './emergencyHealthBuildings.ts';
 import { ALPINE_EXPO_BUILDERS, type AlpineExpoStructureType } from './alpineExpoBuildings.ts';
@@ -139,6 +140,7 @@ export type M2BuildingStructureType =
   | HuntingStructureType // [feat-resource-deposits-fish-game]
   | Phase3StructureType // [feat-phase3-buildings]
   | ModularIndustryStructureType // [feat-modular-industry]
+  | TelecomAndJusticeStructureType // [feat-telecom-corrections]
   | HydroDamStructureType // [feat-hydro-dam]
   | EmergencyHealthStructureType
   | AlpineExpoStructureType
@@ -170,6 +172,7 @@ const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...HUNTING_BUILDERS, // [feat-resource-deposits-fish-game]
   ...PHASE3_BUILDERS, // [feat-phase3-buildings]
   ...MODULAR_INDUSTRY_BUILDERS, // [feat-modular-industry]
+  ...TELECOM_AND_JUSTICE_BUILDERS, // [feat-telecom-corrections]
   ...HYDRO_DAM_BUILDERS, // [feat-hydro-dam]
   ...EMERGENCY_HEALTH_BUILDERS,
   ...ALPINE_EXPO_BUILDERS,
@@ -973,6 +976,11 @@ export const STRUCTURE_COVERAGE: Record<StructureType, StructureRenderLayer> = {
   grand_bakery: 'building',
   printing_press_works: 'building',
   mega_gigafactory: 'building',
+  // Telecom & Justice/Rehabilitation (buildings/telecomAndJustice.ts)
+  cell_tower: 'building',
+  fiber_hub: 'building',
+  prison: 'building',
+  rehab_center: 'building',
   // Phase 4 upland impounding hydroelectric dam (buildings/hydroDam.ts)
   hydro_dam: 'building',
   // Healthcare & Emergency Services Pack

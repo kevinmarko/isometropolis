@@ -283,6 +283,22 @@ export function buildWorldSnapshot(world: WorldState, calendar: SlowCalendarPair
         typeof c.homelessCount === 'number' && Number.isFinite(c.homelessCount)
           ? Math.max(0, Math.round(c.homelessCount))
           : 0,
+      inmateCount:
+        typeof c.inmateCount === 'number' && Number.isFinite(c.inmateCount)
+          ? Math.max(0, Math.round(c.inmateCount))
+          : 0,
+      rehabCount:
+        typeof c.rehabCount === 'number' && Number.isFinite(c.rehabCount)
+          ? Math.max(0, Math.round(c.rehabCount))
+          : 0,
+      totalArrests:
+        typeof c.totalArrests === 'number' && Number.isFinite(c.totalArrests)
+          ? Math.max(0, Math.round(c.totalArrests))
+          : 0,
+      rehabilitatedTotal:
+        typeof c.rehabilitatedTotal === 'number' && Number.isFinite(c.rehabilitatedTotal)
+          ? Math.max(0, Math.round(c.rehabilitatedTotal))
+          : 0,
       earthquakesSurvived:
         typeof c.earthquakesSurvived === 'number' && Number.isFinite(c.earthquakesSurvived)
           ? Math.max(0, Math.floor(c.earthquakesSurvived))
@@ -843,6 +859,22 @@ export function applyWorldSnapshotBody(
       homelessCount:
         typeof c.homelessCount === 'number' && Number.isFinite(c.homelessCount)
           ? Math.max(0, Math.round(c.homelessCount))
+          : 0,
+      inmateCount:
+        typeof c.inmateCount === 'number' && Number.isFinite(c.inmateCount)
+          ? Math.max(0, Math.round(c.inmateCount))
+          : 0,
+      rehabCount:
+        typeof c.rehabCount === 'number' && Number.isFinite(c.rehabCount)
+          ? Math.max(0, Math.round(c.rehabCount))
+          : 0,
+      totalArrests:
+        typeof c.totalArrests === 'number' && Number.isFinite(c.totalArrests)
+          ? Math.max(0, Math.round(c.totalArrests))
+          : 0,
+      rehabilitatedTotal:
+        typeof c.rehabilitatedTotal === 'number' && Number.isFinite(c.rehabilitatedTotal)
+          ? Math.max(0, Math.round(c.rehabilitatedTotal))
           : 0,
       earthquakesSurvived:
         typeof c.earthquakesSurvived === 'number' && Number.isFinite(c.earthquakesSurvived)

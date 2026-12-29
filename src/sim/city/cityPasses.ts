@@ -20,6 +20,8 @@ import { evaluateModularIndustryClusters } from '../industryChains.ts';
 import { evaluateCivEducation } from '../education.ts';
 import { stepDeathcareTick } from '../deathcare.ts';
 import { stepHomelessnessTick } from '../homelessness.ts';
+import { stepCorrectionsTick } from '../corrections.ts';
+import { evaluateCivTelecom } from '../telecom.ts';
 import { marketRamp, wageFactor } from '../cityMarket.ts';
 import { evaluateMayorApproval, getMayorMandateModifiers, mayorTaxMultiplier } from '../mayor.ts';
 import {
@@ -2639,6 +2641,8 @@ export function aggregateCivReportsPass(s: AggregateCivReportsState): void {
     });
     stepDeathcareTick(ctx, civ, acc.civOwnedTiles, Boolean(opts?.advanceNeighborhoodTick));
     stepHomelessnessTick(ctx, civ, acc.civOwnedTiles, Boolean(opts?.advanceNeighborhoodTick));
+    const correctionsRep = stepCorrectionsTick(ctx, civ, acc.civOwnedTiles, Boolean(opts?.advanceNeighborhoodTick));
+    evaluateCivTelecom(ctx, civ, acc.civOwnedTiles);
     evaluateMayorApproval(ctx, civ, acc.civOwnedTiles, Boolean(opts?.advanceNeighborhoodTick));
     const baseStaffingMult =
       acc.jobsAvailable <= 0
@@ -2653,7 +2657,10 @@ export function aggregateCivReportsPass(s: AggregateCivReportsState): void {
     const civDeals = computeActiveDealsEffects(civ);
     const dealCrimeBump = acc.buildingsTotal > 0 ? Math.round(civDeals.crimeDelta * 0.55) : 0;
     const avgCrime = clamp(
-      (acc.landTileCount > 0 ? Math.round(acc.crimeSum / acc.landTileCount) : 0) + dealCrimeBump + (ordinances.nightlife_24h ? 7 : 0),
+      (acc.landTileCount > 0 ? Math.round(acc.crimeSum / acc.landTileCount) : 0) +
+        dealCrimeBump +
+        (ordinances.nightlife_24h ? 7 : 0) +
+        correctionsRep.recidivismCrimeDelta,
       0,
       100
     );

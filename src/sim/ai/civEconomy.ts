@@ -87,6 +87,7 @@ import { HOME_RENT_SHARE,
   usesCityMarket,
 } from '../cityMarket.ts';
 import { getNightOwlCommercialMultiplier } from '../transitEconomics.ts';
+import { telecomOutputMultipliers } from '../telecom.ts';
 import { getActiveSanctionEffects, getIncomingLeveragedSanctionDrag } from '../envoysAndCharters.ts';
 import {
   computeTreasuryPensionDrag,
@@ -1434,11 +1435,12 @@ export function computeRawYields(
   );
   const customers = 1 - market * (1 - shopIncomeMult(spending, shopCapacity));
   // Offices, banks and data centres share the trade of the city's own people and firms the same way.
+  const { officeMult: telecomOfficeMult, techMult: telecomTechMult } = telecomOutputMultipliers(civ);
   const officeGold =
-    stat.banks * 4.5 +
-    stat.offices * 5.8 * macroOfficeMult * officeMult * traitOfficeMult +
-    stat.businessParkGoldBonus * officeMult * traitOfficeMult +
-    stat.dataCenterGoldBonus * dataCenterMult * traitOfficeMult;
+    stat.banks * 4.5 * telecomOfficeMult +
+    stat.offices * 5.8 * macroOfficeMult * officeMult * traitOfficeMult * telecomOfficeMult +
+    stat.businessParkGoldBonus * officeMult * traitOfficeMult * telecomOfficeMult +
+    stat.dataCenterGoldBonus * dataCenterMult * traitOfficeMult * telecomTechMult;
   const clients = 1 - market * (1 - Math.min(1, shopIncomeMult(civ.population * OFFICE_TRADE_PER_RESIDENT * wages, officeGold)));
   // Factories earn on goods that find a buyer, and nobody earns fully with empty desks.
   const sales =
@@ -1446,9 +1448,9 @@ export function computeRawYields(
   const staffed = 1 - market * (1 - staffedShare(sys.jobsAvailable, sys.crossCivLabor?.sharedLaborPool ?? sys.workforce));
   const commercialGold =
     ((shopGold * customers +
-      (stat.banks * 4.5 +
-        stat.businessParkGoldBonus * officeMult * traitOfficeMult +
-        stat.dataCenterGoldBonus * dataCenterMult * traitOfficeMult) *
+      (stat.banks * 4.5 * telecomOfficeMult +
+        stat.businessParkGoldBonus * officeMult * traitOfficeMult * telecomOfficeMult +
+        stat.dataCenterGoldBonus * dataCenterMult * traitOfficeMult * telecomTechMult) *
         clients +
       ecoBonusGold) *
       ecoShopMult *
@@ -1457,7 +1459,7 @@ export function computeRawYields(
       stat.themeParkGoldBonus * tpAttendanceMult +
       stat.leisureGoldBonus +
       stat.packTourismGoldBonus +
-      stat.offices * 5.8 * macroOfficeMult * officeMult * traitOfficeMult * clients +
+      stat.offices * 5.8 * macroOfficeMult * officeMult * traitOfficeMult * telecomOfficeMult * clients +
       trainStationWt * 3.4 +
       grandCentralWt * 7.5 +
       airportWt * 4.2 +
@@ -1465,8 +1467,8 @@ export function computeRawYields(
       spaceportWt * 12.0 * spaceMult +
       stat.plazaComGoldBonus +
       stat.cobbleMarketBonus +
-      stat.techBonus * officeMult * traitOfficeMult +
-      stat.dataCenterTechBonus * dataCenterMult +
+      stat.techBonus * officeMult * traitOfficeMult * telecomTechMult +
+      stat.dataCenterTechBonus * dataCenterMult * telecomTechMult +
       districtTourismBonus +
       postOfficeWt * 2.6 +
       stat.museums * 4.5 * heritageTourismMult +
@@ -1491,8 +1493,8 @@ export function computeRawYields(
         stat.factories * 4.8 +
         stat.forges * 2.2 +
         stat.specialtyIndGoldBonus +
-        stat.pharmaLabGoldBonus * pharmaMult +
-        stat.electronicsGoldBonus * electronicsMult) *
+        stat.pharmaLabGoldBonus * pharmaMult * telecomTechMult +
+        stat.electronicsGoldBonus * electronicsMult * telecomTechMult) *
         indOutputMult *
         ecoProcessorMult *
         sales *

@@ -2770,6 +2770,60 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
       '3×3 Age III Unique Mega-Factory (max 1 per city): combines Steel Alloys, Semiconductors, and Refined Fuel into high-margin Industrial Exports.',
   },
   // [/feat-modular-industry]
+  // [feat-telecom-corrections]
+  cell_tower: {
+    type: 'cell_tower',
+    label: 'Cell Tower',
+    woodCost: 6,
+    stoneCost: 8,
+    goldCost: 32,
+    maxHp: 130,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 4,
+    summary:
+      '1×1 Age II+ cellular mast (hilltops allowed for +4 range bonus): broadcasts wireless signal boosting offices and high-tech output.',
+  },
+  fiber_hub: {
+    type: 'fiber_hub',
+    label: 'Fiber Hub',
+    woodCost: 12,
+    stoneCost: 18,
+    goldCost: 75,
+    maxHp: 210,
+    housing: 0,
+    minEra: 3,
+    territoryRadius: 5,
+    summary:
+      '2×1 Age III broadband switching exchange delivering full-strength fiber coverage to dense offices, data centers, and high-tech parks.',
+  },
+  prison: {
+    type: 'prison',
+    label: 'Correctional Prison',
+    woodCost: 18,
+    stoneCost: 34,
+    goldCost: 110,
+    maxHp: 380,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 4,
+    summary:
+      '2×2 Age II+ correctional complex (80 inmates/lv, Lv 1–4): houses arrests from police stations to curb recidivism (-10 Land Value r=4).',
+  },
+  rehab_center: {
+    type: 'rehab_center',
+    label: 'Rehab Center',
+    woodCost: 14,
+    stoneCost: 20,
+    goldCost: 85,
+    maxHp: 240,
+    housing: 0,
+    minEra: 3,
+    territoryRadius: 4,
+    summary:
+      '2×1 Age III rehabilitation campus (40 residents/lv, Lv 1–4): diverts arrests into recovery, cutting recidivism and lifting neighborhood value (+4 LV r=3).',
+  },
+  // [/feat-telecom-corrections]
 
 };
 

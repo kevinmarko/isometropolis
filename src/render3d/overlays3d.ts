@@ -27,9 +27,11 @@ import {
   buildRentContext,
   coverageGapColor,
   parkingPressureColor,
+  telecomSignalColor,
   rentColor,
   tileCoverageGapScore,
   tileParkingPressureScore,
+  tileTelecomSignalScore,
   tileRentScore,
   tileResourceTint,
   type RentContext,
@@ -39,14 +41,15 @@ import { overpassLift } from './roads/overpassGeometry.ts';
 import { getCloverleafPaths, getRoadDeckHeightAt, type Vec3 } from './roads/splines.ts';
 import { liveTileKey, surfaceKey, terrainSurfaceHeightAt, tileFlags, tileHeightSampler } from './terrainField.ts';
 
-export type DataOverlayId = 'traffic' | 'landValue' | 'pollution' | 'tourism' | 'rent' | 'coverageGaps' | 'parking' | 'resources';
-export type TintOverlayId = 'landValue' | 'pollution' | 'tourism' | 'rent' | 'coverageGaps' | 'parking' | 'resources';
+export type DataOverlayId = 'traffic' | 'landValue' | 'pollution' | 'tourism' | 'rent' | 'coverageGaps' | 'parking' | 'telecom' | 'resources';
+export type TintOverlayId = 'landValue' | 'pollution' | 'tourism' | 'rent' | 'coverageGaps' | 'parking' | 'telecom' | 'resources';
 /** `transit` (AD9) is drawn by transitOverlay3d.ts, not by DataOverlays3D. */
 export type DataOverlayFlags = Record<'traffic' | 'landValue' | 'pollution', boolean> & {
   tourism?: boolean;
   rent?: boolean;
   coverageGaps?: boolean;
   parking?: boolean;
+  telecom?: boolean;
   resources?: boolean;
   transit?: boolean;
   network_gaps?: boolean;
@@ -691,6 +694,7 @@ export function tintValue(
   if (kind === 'rent') return tileRentScore(t, rentCtx ?? null);
   if (kind === 'coverageGaps') return tileCoverageGapScore(t, worldCtx ?? null);
   if (kind === 'parking') return tileParkingPressureScore(t, worldCtx ?? null);
+  if (kind === 'telecom') return tileTelecomSignalScore(t, worldCtx ?? null);
   if (kind === 'resources') return tileResourceTint(t) ? 1 : NaN;
   if (kind === 'tourism') {
     let m: TileTourismMetric | undefined;
@@ -954,7 +958,9 @@ export function* tintGeometryJob(
             ? coverageGapColor
             : kind === 'parking'
               ? parkingPressureColor
-              : pollutionColor;
+              : kind === 'telecom'
+                ? telecomSignalColor
+                : pollutionColor;
   const cornerVal = (cx: number, cy: number, fallback: number): number => {
     let s = 0;
     let n = 0;
@@ -979,6 +985,9 @@ export function* tintGeometryJob(
     if (kind === 'parking') {
       return v <= 0.04 ? 0.06 : 0.10 + 0.38 * Math.pow(Math.min(1, v), 1.15);
     }
+    if (kind === 'telecom') {
+      return v <= 0.05 ? 0.14 : 0.24 + 0.44 * Math.min(1, v);
+    }
     if (kind === 'rent') {
       return 0.22 + 0.48 * Math.min(1, Math.max(0, v) * 1.15);
     }
@@ -991,7 +1000,7 @@ export function* tintGeometryJob(
     const distFromNeutral = Math.abs(v - 0.4);
     return TINT_ALPHA * (0.28 + 0.72 * Math.min(1, distFromNeutral / 0.22));
   };
-  const useLinearTint = kind === 'landValue' || kind === 'pollution' || kind === 'rent' || kind === 'coverageGaps' || kind === 'parking';
+  const useLinearTint = kind === 'landValue' || kind === 'pollution' || kind === 'rent' || kind === 'coverageGaps' || kind === 'parking' || kind === 'telecom';
   const toTintRgb = (rgb: RGB): RGB =>
     useLinearTint ? [Math.pow(rgb[0], 2.2), Math.pow(rgb[1], 2.2), Math.pow(rgb[2], 2.2)] : rgb;
   const H = cache.heightsArray;
@@ -1103,7 +1112,7 @@ interface Layer {
 
 /** Tint layers build time-sliced; the others (traffic, gaps) rebuild synchronously. */
 function isTintLayer(id: OverlayLayerId): boolean {
-  return id === 'landValue' || id === 'pollution' || id === 'tourism' || id === 'rent' || id === 'coverageGaps' || id === 'parking' || id === 'resources';
+  return id === 'landValue' || id === 'pollution' || id === 'tourism' || id === 'rent' || id === 'coverageGaps' || id === 'parking' || id === 'telecom' || id === 'resources';
 }
 
 interface TourismSourceLike {
@@ -1270,7 +1279,7 @@ export class DataOverlays3D {
 
   constructor(scene: THREE.Scene) {
     this.group.name = 'data-overlays-3d';
-    for (const id of ['landValue', 'pollution', 'tourism', 'rent', 'coverageGaps', 'parking', 'resources', 'traffic', 'network_gaps'] as OverlayLayerId[]) {
+    for (const id of ['landValue', 'pollution', 'tourism', 'rent', 'coverageGaps', 'parking', 'telecom', 'resources', 'traffic', 'network_gaps'] as OverlayLayerId[]) {
       const mat = makeMaterial();
       const mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat);
       mesh.name = `overlay-${id}`;
@@ -1370,7 +1379,7 @@ export class DataOverlays3D {
           const tourismMetrics =
             layer.id === 'tourism' ? resolveTourismMetrics(source, this.explicitTourismMetrics) : null;
           const worldCtx =
-            (layer.id === 'rent' || layer.id === 'coverageGaps' || layer.id === 'parking') && source && Array.isArray((source as unknown as WorldContext).civs)
+            (layer.id === 'rent' || layer.id === 'coverageGaps' || layer.id === 'parking' || layer.id === 'telecom') && source && Array.isArray((source as unknown as WorldContext).civs)
               ? (source as unknown as WorldContext)
               : null;
           layer.job = tintGeometryJob(

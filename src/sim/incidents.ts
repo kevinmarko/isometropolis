@@ -35,6 +35,7 @@ import {
 } from '../types.ts';
 import { STRUCTURE_DEFS, getMultiTileSize, getStructureZoneCategory, isMultiTilePrimary } from './constants.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
+import { recordCrimeArrest } from './corrections.ts';
 import { isRoadPassable } from './maritime.ts';
 import { countNonWildlifeUnits } from './hunting.ts';
 import { isNightlifeVenue } from './nightlife.ts';
@@ -359,7 +360,10 @@ export function resolveIncident(ctx: WorldContext, inc: CityIncident): void {
     eachFootprintTile(ctx, inc, (t) => {
       t.crimeRisk = Math.max(0, (t.crimeRisk ?? 0) - 18);
     });
-    if (civ) civ.gold += 2 * inc.severity;
+    if (civ) {
+      civ.gold += 2 * inc.severity;
+      recordCrimeArrest(ctx, civ, inc.severity);
+    }
     if (mine) ctx.addChronicle(`🚓 Police arrested the culprits at ${where}.`, 'good', { x: inc.x, y: inc.y });
   }
   const responderId = inc.responderId;

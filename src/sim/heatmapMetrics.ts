@@ -8,10 +8,11 @@ import type { ResourceNode, Tile, WorldContext } from '../types.ts';
 import { getServiceReach, getServiceStrength, getTileOccupants, isResidentialServiceTarget } from './serviceCapacity.ts';
 import { isFishShoal } from './fishing.ts';
 import { getTileParkingPressure } from './parkingEconomy.ts';
+import { getTileTelecomSignal } from './telecom.ts';
 import { getEffectiveRoadStyle } from './constants.ts';
 import { isWaterTile } from '../render3d/coords3d.ts';
 
-export type HeatmapLensId = 'none' | 'landValue' | 'pollution' | 'rent' | 'coverageGaps' | 'parking' | 'resources';
+export type HeatmapLensId = 'none' | 'landValue' | 'pollution' | 'rent' | 'coverageGaps' | 'parking' | 'telecom' | 'resources';
 
 export type HeatmapRGB = [number, number, number];
 
@@ -81,6 +82,19 @@ export function parkingPressureColor(v: number): HeatmapRGB {
   );
 }
 
+/** Telecom signal 0..1 -> slate-indigo (no signal) -> vibrant electric indigo -> crisp cyan-aqua (full fiber). */
+export function telecomSignalColor(v: number): HeatmapRGB {
+  return ramp(
+    [
+      [0.0, [0.28, 0.36, 0.68]],
+      [0.45, [0.38, 0.44, 0.98]],
+      [0.80, [0.12, 0.82, 0.94]],
+      [1.0, [0.24, 0.96, 0.86]],
+    ],
+    v
+  );
+}
+
 export const HEATMAP_LENS_DEFS: ReadonlyArray<HeatmapLensDef> = [
   {
     id: 'landValue',
@@ -136,6 +150,17 @@ export const HEATMAP_LENS_DEFS: ReadonlyArray<HeatmapLensDef> = [
     gradientCss: 'linear-gradient(90deg,#2e8fb8 0%,#e6ba4d 38%,#d96940 68%,#8a1a3d 100%)',
     lowLabel: 'Ample',
     highLabel: 'Shortage',
+  },
+  {
+    id: 'telecom',
+    label: 'Broadband Signal',
+    shortLabel: 'Signal',
+    icon: '📡',
+    hint: 'Indigo to bright cyan shows wireless & fiber coverage boosting offices and high-tech parks. Build Cell Towers on hills or Fiber Hubs downtown.',
+    kind: 'gradient',
+    gradientCss: 'linear-gradient(90deg,#475cad 0%,#6170fa 45%,#1fd1f0 80%,#3df5db 100%)',
+    lowLabel: 'No signal',
+    highLabel: 'Fiber',
   },
   {
     id: 'resources',
@@ -265,6 +290,15 @@ export function tileParkingPressureScore(t: Tile | undefined | null, state: Worl
     return Math.max(0, base - 0.06);
   }
   return base;
+}
+
+/** Normalized `0..1` telecom/broadband signal on any lit coverage ring tile or zoned/built dead-zone (NaN on water / empty zero-signal land). */
+export function tileTelecomSignalScore(t: Tile | undefined | null, state: WorldContext | null): number {
+  if (!t || isWaterTile(t) || t.elevation <= 0) return NaN;
+  const sig = getTileTelecomSignal(state, t.x, t.y);
+  if (sig > 0) return Math.max(0, Math.min(1, sig / 100));
+  if (t.structure === 'none' && t.zone === 'none') return NaN;
+  return 0;
 }
 
 const RESOURCE_COLOR: Record<Exclude<ResourceNode, 'none'>, HeatmapRGB> = {

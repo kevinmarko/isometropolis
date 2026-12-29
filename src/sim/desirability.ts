@@ -40,6 +40,7 @@ import {
 import { campusOfficeDesirabilityPct } from './campusSynergy.ts';
 import { jobsProvidedBy } from './citySystems.ts';
 import { encampmentDesirabilityPenalty } from './homelessness.ts';
+import { getTileTelecomSignal } from './telecom.ts';
 import { seaLevelDesirabilityPenalty } from './seaLevel.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
 import { getServiceStrength, tileHousingCapacity } from './serviceCapacity.ts';
@@ -161,6 +162,8 @@ export interface DesirabilityInputs {
   seaLevelPenalty?: number;
   /** True on high-tech industrial/office lots where high land value should not penalize Tier-3 growth. */
   techIndustrial?: boolean;
+  /** Local telecom/broadband signal 0..100 (positive boost only for offices/tech; zero penalty when absent). */
+  telecomSignal?: number;
 }
 
 export interface Desirability {
@@ -472,6 +475,9 @@ export function readDesirabilityInputs(ctx: WorldContext, t: Tile, zone: DevZone
       ? { pedestrianCore: true }
       : null),
     ...(zone === 'industrial' && isTechIndustrialLot(ctx, t) ? { techIndustrial: true } : null),
+    ...(zone === 'commercial' || isTechIndustrialLot(ctx, t)
+      ? { telecomSignal: getTileTelecomSignal(ctx, x, y) }
+      : null),
   };
 }
 
@@ -546,12 +552,18 @@ export function scoreDesirability(zone: DevZone, i: DesirabilityInputs): Desirab
     add('pollution', 'Pollution', -i.pollution * 0.15);
     add('blight', 'Blight', -i.blight * 0.25);
     if (i.pedestrianCore) add('pedestrianCore', 'Pedestrian-only core foot traffic', 12);
+    if ((i.telecomSignal ?? 0) >= 35) {
+      add('telecom', 'Broadband & wireless signal', Math.min(12, Math.round((i.telecomSignal! / 100) * 12)));
+    }
   } else {
     base = 40;
     add('freight', 'Freight access', (i.freightAccess - 30) * 0.25);
     add('workers', 'Workers nearby', (i.workerAccess - 40) * 0.25);
     if (i.techIndustrial) {
       add('transit', 'Transit', i.transit * 0.1);
+      if ((i.telecomSignal ?? 0) >= 35) {
+        add('telecom', 'Fiber & wireless bandwidth', Math.min(12, Math.round((i.telecomSignal! / 100) * 12)));
+      }
     } else {
       add('landCost', 'Land cost', -Math.max(0, i.landValue - 55) * 0.4);
     }
