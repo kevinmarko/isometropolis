@@ -265,6 +265,8 @@ function structureHeritageCategoryBonus(st: StructureType): number {
     case 'campus_chapel':
     case 'grand_central':
     case 'grand_central_hall':
+    case 'transit_hub':
+    case 'ferry_transit_hub':
     case 'lighthouse':
     case 'observation_tower':
     case 'botanical_dome':

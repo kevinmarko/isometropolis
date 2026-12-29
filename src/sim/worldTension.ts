@@ -151,6 +151,7 @@ export function evaluateWorldTension(ctx: WorldContext): WorldTensionReport {
         case 'dock':
         case 'cargo_seaport':
         case 'ferry_terminal':
+        case 'ferry_transit_hub':
           if (isPrimary) ports++;
           break;
         case 'bank':

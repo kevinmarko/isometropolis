@@ -31,6 +31,7 @@ import {
   getFixedMultiTileDims,
   getLandmarkUnlockStatus,
   isMegaWonder,
+  isMultiModalHub,
   isMultiTile2x1Base,
   isMultiTile2x2,
   isMultiTilePrimary,
@@ -146,7 +147,7 @@ function inIgnoreBox(x: number, y: number, ignore?: RelocateIgnoreContext): bool
  * Terrain, elevation, deposits, pipes, subway tunnel, district, and overhead decks stay intact.
  */
 function maskTileForIgnore(cell: Tile, ignore: RelocateIgnoreContext): Tile {
-  const movingSubway = ignore.structure === 'metro_station' || ignore.structure === 'grand_central_hall';
+  const movingSubway = ignore.structure === 'metro_station' || isMultiModalHub(ignore.structure);
   return {
     ...cell,
     structure: 'none',
@@ -457,6 +458,7 @@ export function canPlaceMultiTileAtInWorld(
     if (
       (st === 'cargo_seaport' ||
         st === 'cruise_terminal' ||
+        st === 'ferry_transit_hub' ||
         st === 'cargo_quay' ||
         st === 'cruise_pier') &&
       base.elevation !== 1
@@ -492,6 +494,7 @@ export function canPlaceMultiTileAtInWorld(
     const needsCoast =
       st === 'cargo_seaport' ||
       st === 'cruise_terminal' ||
+      st === 'ferry_transit_hub' ||
       st === 'cargo_quay' ||
       st === 'cruise_pier' ||
       (isMegaWonder(st) && Boolean(MEGA_WONDER_DEFS[st].coastal));

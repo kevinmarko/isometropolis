@@ -1503,7 +1503,7 @@ export function scanGayBars(ctx: Pick<WorldContext, 'tiles'>, civId: number): Ti
   return out;
 }
 
-export const HARBOR_STRUCTURES: ReadonlySet<string> = new Set<string>(['cruise_terminal', 'cargo_seaport', 'ferry_terminal', 'dock', 'quay', 'pier']);
+export const HARBOR_STRUCTURES: ReadonlySet<string> = new Set<string>(['cruise_terminal', 'cargo_seaport', 'ferry_terminal', 'ferry_transit_hub', 'dock', 'quay', 'pier']);
 
 export function findHarborAnchorInfo(ctx: WorldContext, civ: Civilization): { tile: Tile; isWaterfront: boolean } | null {
   let fallback: Tile | null = null;

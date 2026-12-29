@@ -659,6 +659,10 @@ function trafficWeightOf(st: StructureType, level: number): number {
       return 16 + level * 2;
     case 'grand_central_hall':
       return 20 + level * 2;
+    case 'transit_hub':
+      return 16 + level * 2;
+    case 'ferry_transit_hub':
+      return 15 + level * 2;
     case 'eco_arcology':
       return 24 + level * 2;
     case 'airfield':
@@ -837,6 +841,7 @@ function isRootNetworkAnchor(t: Tile): boolean {
     st === 'town_hall' ||
     st === 'dock' ||
     st === 'ferry_terminal' ||
+    st === 'ferry_transit_hub' ||
     st === 'airdock' ||
     st === 'airfield' ||
     st === 'air_terminal' ||
@@ -850,6 +855,7 @@ function isRootNetworkAnchor(t: Tile): boolean {
     st === 'train_station' ||
     st === 'grand_central' ||
     st === 'grand_central_hall' ||
+    st === 'transit_hub' ||
     st === 'rail_transfer_yard' ||
     st === 'gondola_station' ||
     st === 'funicular_station' ||
@@ -1350,6 +1356,10 @@ function emitStructureStamps(
     case 'grand_central_hall':
       stampField(cx, cy, scaleStampRadius(sz.w >= 4 ? 9 : 8, svcRadMult), transitGrid, 100 * svcPeakMult, oid);
       stampField(cx, cy, scaleStampRadius(sz.w >= 4 ? 7 : 6, svcRadMult), lvBonusGrid, (sz.w >= 4 ? 28 : 24) * svcPeakMult);
+      break;
+    case 'transit_hub':
+      stampField(cx, cy, scaleStampRadius(7, svcRadMult), transitGrid, 94 * svcPeakMult, oid);
+      stampField(cx, cy, scaleStampRadius(5, svcRadMult), lvBonusGrid, 20 * svcPeakMult);
       break;
     // gondola_station, funicular_station & bike_share_dock require final t.powered, so they stamp post-Pass-2C/2E.
     case 'gondola_station':
@@ -2191,6 +2201,7 @@ export function* evaluateCitySystemsSteps(
             st === 'train_station' ||
             st === 'grand_central' ||
             st === 'grand_central_hall' ||
+            st === 'transit_hub' ||
             st === 'freight_depot' ||
             st === 'cargo_seaport' ||
             st === 'cargo_quay' ||
@@ -2299,6 +2310,7 @@ export function* evaluateCitySystemsSteps(
         st === 'town_hall' ||
         st === 'dock' ||
         st === 'ferry_terminal' ||
+        st === 'ferry_transit_hub' ||
         st === 'airdock' ||
         st === 'regional_airport' ||
         st === 'international_airport' ||
@@ -2309,6 +2321,7 @@ export function* evaluateCitySystemsSteps(
         st === 'train_station' ||
         st === 'grand_central' ||
         st === 'grand_central_hall' ||
+        st === 'transit_hub' ||
         st === 'gondola_station' ||
         st === 'funicular_station' ||
         st === 'cargo_seaport' ||
@@ -2373,21 +2386,22 @@ export function* evaluateCitySystemsSteps(
           const arr = tourBusDepotsByCiv.get(oid) ?? [];
           arr.push(t);
           tourBusDepotsByCiv.set(oid, arr);
-        } else if (st === 'train_station' || st === 'grand_central' || st === 'grand_central_hall') {
+        } else if (st === 'train_station' || st === 'grand_central' || st === 'grand_central_hall' || st === 'transit_hub') {
           const arr = trainStationsByCiv.get(oid) ?? [];
           arr.push(t);
           trainStationsByCiv.set(oid, arr);
-        } else if (st === 'dock' || st === 'ferry_terminal') {
+        } else if (st === 'dock' || st === 'ferry_terminal' || st === 'ferry_transit_hub') {
           const ferryOk =
-            st === 'ferry_terminal'
+            st === 'ferry_terminal' || st === 'ferry_transit_hub'
               ? !isFerryTerminalBlockaded(tiles, t)
               : !t.blockaded;
-          if (st === 'ferry_terminal') {
+          if (st === 'ferry_terminal' || st === 'ferry_transit_hub') {
             const sg = stationStampGeom(t);
+            const isHub = st === 'ferry_transit_hub';
             if (ferryOk) {
-              stampField(sg.cx, sg.cy, scaleStampRadius(5, sg.svcRadMult), transitGrid, 82 * sg.svcPeakMult, oid);
+              stampField(sg.cx, sg.cy, scaleStampRadius(isHub ? 7 : 5, sg.svcRadMult), transitGrid, (isHub ? 92 : 82) * sg.svcPeakMult, oid);
             }
-            stampField(sg.cx, sg.cy, scaleStampRadius(4, sg.svcRadMult), lvBonusGrid, 14 * sg.svcPeakMult);
+            stampField(sg.cx, sg.cy, scaleStampRadius(isHub ? 5 : 4, sg.svcRadMult), lvBonusGrid, (isHub ? 18 : 14) * sg.svcPeakMult);
           }
           if (ferryOk) {
             const arr = ferryTerminalsByCiv.get(oid) ?? [];
@@ -2461,9 +2475,11 @@ export function* evaluateCitySystemsSteps(
           st === 'train_station' ||
           st === 'grand_central' ||
           st === 'grand_central_hall' ||
+          st === 'transit_hub' ||
           st === 'gondola_station' ||
           st === 'funicular_station' ||
           st === 'ferry_terminal' ||
+          st === 'ferry_transit_hub' ||
           st === 'airdock' ||
           st === 'spaceport'
         ) {
@@ -3428,10 +3444,12 @@ export function* evaluateCitySystemsSteps(
                 zCat === 'industrial' ||
                 st === 'dock' ||
                 st === 'ferry_terminal' ||
+                st === 'ferry_transit_hub' ||
                 st === 'cargo_seaport' ||
                 st === 'train_station' ||
                 st === 'grand_central' ||
                 st === 'grand_central_hall' ||
+                st === 'transit_hub' ||
                 st === 'gondola_station' ||
                 st === 'funicular_station'
               ) {

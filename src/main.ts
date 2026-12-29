@@ -9,6 +9,7 @@ import { createLazySculptMode } from './app/sculptModeLoader.ts';
 import { createSimLoopController } from './app/simLoopController.ts';
 import { installDebugBridge } from './app/debugBridge.ts';
 import { WhyPanelController } from './ui/whyPanel.ts';
+import type { LineBuilderOverlayState } from './render/sprites.ts';
 import { createLineBuilderController } from './app/lineBuilderController.ts';
 import { createStampSessionsController } from './app/stampSessions.ts';
 import { createCameraAndInspectController } from './app/cameraAndInspect.ts';
@@ -2999,6 +3000,14 @@ installInspectorClickHandler({
   toggleFollowCam,
 });
 
+document.getElementById('tile-inspector')?.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('button[data-inspector-action="plot-hub-line"]');
+  if (!btn) return;
+  const mode = (btn.dataset.hubPlotMode as TransitMode | undefined) ?? 'metro';
+  openLineBuilder({ mode, editLineId: null });
+  sound.playClick();
+});
+
 // Delegated Chronicle Ledger jump-to-site inside #chronicle-popover
 document.getElementById('chronicle-history-list')!.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-chronicle-x]');
@@ -3384,8 +3393,9 @@ window.addEventListener('keydown', (e) => {
     }
   }
   if (e.key === 'Escape' && lineBuilder.isActive() && !photoModeCtrl.isActive()) {
-    closeLineBuilder();
-    hud.announce('Closed Line Builder.');
+    const hadInsert = lineBuilder.getSession()?.insertAt !== null;
+    lineBuilder.cancelInsertOrClose();
+    if (!hadInsert) hud.announce('Closed Line Builder.');
     sound.playClick();
     return;
   }
@@ -4198,6 +4208,9 @@ function tick(now: number): void {
         overlay === 'defense');
     const focusDimTarget = isPhotoMode || coasterRidePose ? 0 : overlayFocusActive ? 0.72 : smartFixMark3d?.active ? 0.58 : 0;
     r3.districtLabelsHidden = isPhotoMode || Boolean(coasterRidePose); // [feat-district-identity]
+    (r3 as Renderer3D & { setLineBuilderOverlay?: (ov: LineBuilderOverlayState | null) => void }).setLineBuilderOverlay?.(
+      isPhotoMode ? null : getLineBuilderOverlayState()
+    );
     r3.render(state, cam, viewportW, viewportH, {
       timeSec: frozenTimeSec ?? visualTimeSec,
       dayTimeOverride: photoModeCtrl.getDayTimeOverride() ?? tourDayOverride,
@@ -4216,6 +4229,8 @@ function tick(now: number): void {
       const sp = worldToScreen(r3.camera, bh2.anchor, viewportW, viewportH);
       ux.placeBuildingCard(sp.x, sp.y, viewportW, viewportH);
     }
+  } else {
+    (renderer3d as (Renderer3D & { setLineBuilderOverlay?: (ov: LineBuilderOverlayState | null) => void }) | null)?.setLineBuilderOverlay?.(null);
   }
   pendingInteractiveCommit = false;
   if (

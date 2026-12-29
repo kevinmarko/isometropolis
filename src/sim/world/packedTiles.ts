@@ -368,6 +368,9 @@ const PACKED_STRUCTURES: readonly StructureType[] = [
   'fire_extra_bay',
   'fire_hazmat_unit',
   'landfill_sorting_plant',
+  // [feat-transit-hubs] (appended; never reorder)
+  'transit_hub',
+  'ferry_transit_hub',
 ];
 
 const PACKED_TERRAIN_IDX = new Map<string, number>(PACKED_TERRAINS.map((v, i) => [v, i]));

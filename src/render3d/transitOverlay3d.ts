@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import {
   type AerialTransitLine,
+  type Coord,
   type CurveTileGeom,
   MAP_SIZE,
   type Tile,
@@ -39,15 +40,21 @@ export interface TransitOverlayData {
   stopCount: number;
 }
 
-function hexToRgb(hex: string): [number, number, number] {
-  const n = Number.parseInt(hex.slice(1), 16);
-  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+function srgbToLin(c: number): number {
+  return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
 }
 
-/** Legend ramp for the toolbar swatch: the per-mode default colours side by side. */
+function hexToRgb(hex: string): [number, number, number] {
+  const n = Number.parseInt(hex.slice(1), 16);
+  return [srgbToLin(((n >> 16) & 255) / 255), srgbToLin(((n >> 8) & 255) / 255), srgbToLin((n & 255) / 255)];
+}
+
+/** Legend ramp for the toolbar swatch: the per-mode default colours side by side (CSS sRGB 0..1). */
 export function transitLegendColor(v: number): [number, number, number] {
   const stops = ['#a83a2f', '#7c5cc4', '#e6b333', '#1d6fb8', '#e11d48', '#38bdf8'];
-  return hexToRgb(stops[Math.min(stops.length - 1, Math.floor(v * stops.length))]);
+  const hex = stops[Math.min(stops.length - 1, Math.floor(v * stops.length))];
+  const n = Number.parseInt(hex.slice(1), 16);
+  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
 }
 
 /** Signature of everything the overlay depends on in the lines themselves. */
@@ -452,6 +459,430 @@ export class TransitLineOverlay3D {
     const o = this.mat.opacity + (target - this.mat.opacity) * Math.min(1, dt * 9);
     this.mat.opacity = Math.abs(o - target) < 0.01 ? target : o;
     this.mesh.visible = this.mat.opacity > 0.01;
+  }
+
+  public dispose(): void {
+    this.mesh.geometry.dispose();
+    this.mat.dispose();
+    this.mesh.removeFromParent();
+  }
+}
+
+/**
+ * Structural overlay payload for the interactive transit line builder / editor preview.
+ * Mirrors `LineBuilderOverlayState` in `src/render/sprites.ts` with optional Wave 4 preview fields.
+ */
+export interface LineBuilderPreviewState {
+  mode: TransitMode;
+  color: string;
+  stops: Coord[];
+  loop: boolean;
+  previewPath: Coord[];
+  legPaths: Coord[][];
+  failedLeg: number;
+  hoverStation: Coord | null;
+  candidateStations: Coord[];
+  hoverPreviewPath?: Coord[];
+  insertAt?: number | null;
+  hoverLegIndex?: number;
+}
+
+function safeHexToRgb(hex: string): [number, number, number] {
+  const m = /^#?([0-9a-f]{6})$/i.exec((hex || '').trim());
+  if (!m) return hexToRgb('#38bdf8');
+  return hexToRgb('#' + m[1]);
+}
+
+function lineBuilderLayerForMode(mode: TransitMode): LayerHint | 'ground' {
+  if (mode === 'ferry' || (mode as string) === 'water_taxi') return 'water';
+  if (mode === 'metro') return 'ground';
+  return isRailMode(mode) ? 'rail' : 'surface';
+}
+
+function lineBuilderPreviewSignature(ov: LineBuilderPreviewState): string {
+  let s = `${ov.mode}|${ov.color}|${ov.loop ? 1 : 0}|${ov.failedLeg}|${ov.insertAt ?? -1}|${ov.hoverLegIndex ?? -1}|`;
+  if (ov.hoverStation) s += `h:${ov.hoverStation.x},${ov.hoverStation.y}|`;
+  s += `c:${ov.candidateStations.length}:`;
+  for (let i = 0; i < ov.candidateStations.length; i++) {
+    const c = ov.candidateStations[i];
+    s += `${c.x},${c.y};`;
+  }
+  s += `s:${ov.stops.length}:`;
+  for (let i = 0; i < ov.stops.length; i++) {
+    const st = ov.stops[i];
+    s += `${st.x},${st.y};`;
+  }
+  s += `l:${ov.legPaths.length}:`;
+  for (let i = 0; i < ov.legPaths.length; i++) {
+    const lp = ov.legPaths[i];
+    s += `${lp.length}`;
+    if (lp.length > 0) {
+      const mid = lp[lp.length >> 1];
+      s += `@${lp[0].x},${lp[0].y}-${mid.x},${mid.y}-${lp[lp.length - 1].x},${lp[lp.length - 1].y}`;
+    }
+    s += ';';
+  }
+  const hp = ov.hoverPreviewPath;
+  if (hp && hp.length > 0) {
+    const mid = hp[hp.length >> 1];
+    s += `hp:${hp.length}@${hp[0].x},${hp[0].y}-${mid.x},${mid.y}-${hp[hp.length - 1].x},${hp[hp.length - 1].y}`;
+  }
+  const pp = ov.previewPath;
+  if (pp && pp.length > 0) {
+    s += `pp:${pp.length}@${pp[0].x},${pp[0].y}-${pp[pp.length - 1].x},${pp[pp.length - 1].y}`;
+  }
+  return s;
+}
+
+/**
+ * Pure geometry builder for the live 3D transit line builder / editor preview.
+ * Draws candidate beacon rings, thick curved leg splines, failed-leg crimson dashes,
+ * translucent hover path preview, and stop roundels (with a gold loop-closure ring on Stop 1).
+ */
+export function buildLineBuilderPreviewGeometry(
+  overlay: LineBuilderPreviewState,
+  tiles: Tile[][],
+  mesh: TerrainMeshCache
+): { positions: Float32Array; colors: Float32Array; indices: Uint32Array } {
+  const pos: number[] = [];
+  const col: number[] = [];
+  const idx: number[] = [];
+  const hs = { y: 0, hidden: false };
+
+  const heightAt = (x: number, z: number, layer: LayerHint | 'ground'): number => {
+    if (layer === 'ground') return terrainSurfaceHeightAt(mesh, tiles, x, z);
+    sampleWorldHeight(mesh, tiles, x, z, layer, hs);
+    return hs.y;
+  };
+
+  const vert = (x: number, y: number, z: number, c: [number, number, number], a: number): number => {
+    pos.push(x, y, z);
+    col.push(c[0], c[1], c[2], a);
+    return pos.length / 3 - 1;
+  };
+
+  const disc = (x: number, y: number, z: number, r: number, c: [number, number, number], a: number, seg = 14): void => {
+    const centre = vert(x, y, z, c, a);
+    const first = pos.length / 3;
+    for (let i = 0; i < seg; i++) {
+      const th = (i / seg) * Math.PI * 2;
+      vert(x + Math.cos(th) * r, y, z + Math.sin(th) * r, c, a);
+    }
+    for (let i = 0; i < seg; i++) idx.push(centre, first + ((i + 1) % seg), first + i);
+  };
+
+  const ring = (
+    x: number,
+    y: number,
+    z: number,
+    rIn: number,
+    rOut: number,
+    c: [number, number, number],
+    a: number,
+    seg = 18
+  ): void => {
+    const first = pos.length / 3;
+    for (let i = 0; i < seg; i++) {
+      const th = (i / seg) * Math.PI * 2;
+      const co = Math.cos(th);
+      const si = Math.sin(th);
+      vert(x + co * rIn, y, z + si * rIn, c, a);
+      vert(x + co * rOut, y, z + si * rOut, c, a);
+    }
+    for (let i = 0; i < seg; i++) {
+      const n = (i + 1) % seg;
+      const i0 = first + i * 2;
+      const o0 = i0 + 1;
+      const i1 = first + n * 2;
+      const o1 = i1 + 1;
+      idx.push(i0, o0, o1, i0, o1, i1);
+    }
+  };
+
+  const emitRibbon = (
+    pts: readonly Coord[],
+    width: number,
+    lift: number,
+    colorRgb: [number, number, number],
+    alpha: number,
+    dashed: boolean,
+    dashPeriod = 0.56
+  ): void => {
+    if (pts.length < 2) return;
+    const under = railUnderDeckTiles(overlay.mode, tiles, pts);
+    const baseLayer = lineBuilderLayerForMode(overlay.mode);
+    const layerAt = (x: number, z: number): LayerHint | 'ground' =>
+      under?.has(Math.floor(z) * MAP_SIZE + Math.floor(x)) ? 'surface' : baseLayer;
+    const { points: P } = expandTransitOverlayPoints(overlay.mode, tiles, pts, under);
+    const n = P.length;
+    if (n < 2) return;
+    const hw = width * 0.5;
+    let prevL = -1;
+    let prevR = -1;
+    let cumArc = 0;
+    for (let k = 0; k < n; k++) {
+      const segLen = k > 0 ? Math.hypot(P[k][0] - P[k - 1][0], P[k][1] - P[k - 1][1]) : 0;
+      const a = P[Math.max(0, k - 1)];
+      const b = P[Math.min(n - 1, k + 1)];
+      let dx = b[0] - a[0];
+      let dz = b[1] - a[1];
+      const len = Math.hypot(dx, dz) || 1;
+      dx /= len;
+      dz /= len;
+      const nx = -dz;
+      const nz = dx;
+      const cx = P[k][0];
+      const cz = P[k][1];
+      const baseY =
+        baseLayer === 'ground'
+          ? Math.max(
+              heightAt(cx, cz, baseLayer),
+              heightAt(cx + nx * hw, cz + nz * hw, baseLayer),
+              heightAt(cx - nx * hw, cz - nz * hw, baseLayer)
+            )
+          : heightAt(cx, cz, layerAt(cx, cz));
+      const y = baseY + lift;
+      const L = vert(cx + nx * hw, y, cz + nz * hw, colorRgb, alpha);
+      const R = vert(cx - nx * hw, y, cz - nz * hw, colorRgb, alpha);
+      const midArc = cumArc + segLen * 0.5;
+      cumArc += segLen;
+      const drawSeg = !dashed || (Math.floor(midArc / (dashPeriod * 0.5)) & 1) === 0;
+      if (prevL >= 0 && drawSeg) idx.push(prevR, prevL, L, prevR, L, R);
+      prevL = L;
+      prevR = R;
+    }
+  };
+
+  const baseLayer = lineBuilderLayerForMode(overlay.mode);
+  const lineCol = safeHexToRgb(overlay.color);
+  const lineBright: [number, number, number] = [
+    Math.min(1, lineCol[0] * 0.78 + 0.22),
+    Math.min(1, lineCol[1] * 0.78 + 0.22),
+    Math.min(1, lineCol[2] * 0.78 + 0.22),
+  ];
+  const candidateCol: [number, number, number] = hexToRgb('#38bdf8');
+  const gold: [number, number, number] = hexToRgb('#f4c430');
+  const darkHalo: [number, number, number] = [0.004, 0.008, 0.018];
+  const white: [number, number, number] = [0.92, 0.94, 0.96];
+  const crimson: [number, number, number] = hexToRgb('#ef4444');
+  const crimsonDark: [number, number, number] = hexToRgb('#1a0404');
+
+  const stationWorldXZ = (c: Coord): [number, number] => {
+    const cg = resolveTransitTileCurveGeom(overlay.mode, tiles, c.x, c.y);
+    if (!cg) return [c.x + 0.5, c.y + 0.5];
+    return [
+      c.x + 0.25 * cg.inPt[0] + 0.5 * cg.ctrlPt[0] + 0.25 * cg.outPt[0],
+      c.y + 0.25 * cg.inPt[1] + 0.5 * cg.ctrlPt[1] + 0.25 * cg.outPt[1],
+    ];
+  };
+
+  const stationY = (wx: number, wz: number): number => {
+    if (baseLayer === 'ground') {
+      return Math.max(
+        heightAt(wx, wz, baseLayer),
+        heightAt(wx + 0.42, wz, baseLayer),
+        heightAt(wx - 0.42, wz, baseLayer),
+        heightAt(wx, wz + 0.42, baseLayer),
+        heightAt(wx, wz - 0.42, baseLayer)
+      );
+    }
+    return heightAt(wx, wz, baseLayer);
+  };
+
+  // 1. Candidate station clickable beacon rings (dark outer halo + bright colored inner ring; gold ring on hoverStation)
+  const hSt = overlay.hoverStation;
+  for (let i = 0; i < overlay.candidateStations.length; i++) {
+    const c = overlay.candidateStations[i];
+    const [wx, wz] = stationWorldXZ(c);
+    const y = stationY(wx, wz) + TRANSIT_OVERLAY_LIFT + 0.024;
+    const isHover = Boolean(hSt && hSt.x === c.x && hSt.y === c.y);
+    ring(wx, y, wz, 0.24, 0.37, darkHalo, 0.78);
+    ring(wx, y + 0.002, wz, 0.26, 0.34, candidateCol, isHover ? 1.0 : 0.92);
+    if (isHover) {
+      ring(wx, y + 0.004, wz, 0.40, 0.52, gold, 0.98);
+    }
+  }
+  // If hoverStation wasn't listed inside candidateStations, still draw its gold target ring
+  if (hSt && !overlay.candidateStations.some((c) => c.x === hSt.x && c.y === hSt.y)) {
+    const [wx, wz] = stationWorldXZ(hSt);
+    const y = stationY(wx, wz) + TRANSIT_OVERLAY_LIFT + 0.028;
+    ring(wx, y, wz, 0.38, 0.52, gold, 0.98);
+  }
+
+  // 2. Plotted valid legs as thick smooth colored 3D spline ribbons
+  const ribbonW = TRANSIT_OVERLAY_WIDTH * 1.4;
+  const ribbonLift = TRANSIT_OVERLAY_LIFT + 0.03;
+  let drewAnyLeg = false;
+  for (let i = 0; i < overlay.legPaths.length; i++) {
+    const lp = overlay.legPaths[i];
+    if (!lp || lp.length < 2) continue;
+    drewAnyLeg = true;
+    const isHoverLeg = overlay.hoverLegIndex === i;
+    const isInsertLeg = overlay.insertAt !== null && overlay.insertAt !== undefined && i === overlay.insertAt - 1;
+    const w = isHoverLeg || isInsertLeg ? ribbonW * 1.28 : ribbonW;
+    emitRibbon(lp, w * 1.24, ribbonLift - 0.003, darkHalo, 0.65, false);
+    emitRibbon(lp, w, ribbonLift, isInsertLeg ? gold : isHoverLeg ? lineBright : lineCol, isHoverLeg || isInsertLeg ? 1.0 : 0.95, isInsertLeg || overlay.mode === 'metro', 0.56);
+  }
+  // Fallback when callers pass only previewPath before splitting legPaths
+  if (!drewAnyLeg && overlay.previewPath && overlay.previewPath.length >= 2) {
+    emitRibbon(overlay.previewPath, ribbonW * 1.22, ribbonLift - 0.003, darkHalo, 0.62, false);
+    emitRibbon(overlay.previewPath, ribbonW, ribbonLift, lineCol, 0.94, overlay.mode === 'metro', 0.62);
+  }
+
+  // 3. Hover preview path (lighter translucent dashed colored spline before clicking)
+  if (overlay.hoverPreviewPath && overlay.hoverPreviewPath.length >= 2) {
+    emitRibbon(
+      overlay.hoverPreviewPath,
+      TRANSIT_OVERLAY_WIDTH * 1.15,
+      TRANSIT_OVERLAY_LIFT + 0.036,
+      lineBright,
+      0.62,
+      true,
+      0.52
+    );
+  }
+
+  // 4. Failed leg: high-contrast crimson dashed line between stops[failedLeg] and next stop (wrapping if loop)
+  if (overlay.failedLeg >= 0 && overlay.failedLeg < overlay.stops.length) {
+    const nextIdx = overlay.loop
+      ? (overlay.failedLeg + 1) % overlay.stops.length
+      : overlay.failedLeg + 1;
+    if (nextIdx >= 0 && nextIdx < overlay.stops.length && nextIdx !== overlay.failedLeg) {
+      const a = overlay.stops[overlay.failedLeg];
+      const b = overlay.stops[nextIdx];
+      const [ax, az] = stationWorldXZ(a);
+      const [bx, bz] = stationWorldXZ(b);
+      const dx = bx - ax;
+      const dz = bz - az;
+      const dist = Math.hypot(dx, dz) || 1;
+      const steps = Math.max(8, Math.ceil(dist * 3.5));
+      const nx = -dz / dist;
+      const nz = dx / dist;
+      const liftF = TRANSIT_OVERLAY_LIFT + 0.042;
+      const hwDark = TRANSIT_OVERLAY_WIDTH * 0.92;
+      const hwRed = TRANSIT_OVERLAY_WIDTH * 0.64;
+      let prevDL = -1;
+      let prevDR = -1;
+      let prevRL = -1;
+      let prevRR = -1;
+      for (let s = 0; s <= steps; s++) {
+        const t = s / steps;
+        const wx = ax + dx * t;
+        const wz = az + dz * t;
+        const by = heightAt(wx, wz, baseLayer);
+        const dl = vert(wx + nx * hwDark, by + liftF - 0.002, wz + nz * hwDark, crimsonDark, 0.85);
+        const dr = vert(wx - nx * hwDark, by + liftF - 0.002, wz - nz * hwDark, crimsonDark, 0.85);
+        const rl = vert(wx + nx * hwRed, by + liftF, wz + nz * hwRed, crimson, 0.98);
+        const rr = vert(wx - nx * hwRed, by + liftF, wz - nz * hwRed, crimson, 0.98);
+        const arc = t * dist;
+        const onDash = (Math.floor(arc / 0.34) & 1) === 0;
+        if (prevDL >= 0 && onDash) {
+          idx.push(prevDR, prevDL, dl, prevDR, dl, dr);
+          idx.push(prevRR, prevRL, rl, prevRR, rl, rr);
+        }
+        prevDL = dl;
+        prevDR = dr;
+        prevRL = rl;
+        prevRR = rr;
+      }
+    }
+  }
+
+  // 5. Plotted stop roundels (Stop 0 / Stop 1 carries a gold outer ring inviting Circle Loop closure)
+  const stopLift = TRANSIT_OVERLAY_LIFT + 0.045;
+  for (let i = 0; i < overlay.stops.length; i++) {
+    const st = overlay.stops[i];
+    const [wx, wz] = stationWorldXZ(st);
+    const y = stationY(wx, wz) + stopLift;
+    if (i === 0) {
+      disc(wx, y, wz, 0.30, darkHalo, 0.92);
+      disc(wx, y + 0.002, wz, 0.27, gold, 1.0);
+      disc(wx, y + 0.004, wz, 0.20, white, 0.98);
+      disc(wx, y + 0.006, wz, 0.135, lineCol, 1.0);
+    } else {
+      disc(wx, y, wz, 0.24, darkHalo, 0.92);
+      disc(wx, y + 0.002, wz, 0.195, white, 0.98);
+      disc(wx, y + 0.004, wz, 0.13, lineCol, 1.0);
+    }
+  }
+
+  return {
+    positions: new Float32Array(pos),
+    colors: new Float32Array(col),
+    indices: new Uint32Array(idx),
+  };
+}
+
+/**
+ * Interactive 3D preview overlay rendered above the static transit overlay while building or editing a line.
+ */
+export class LineBuilderPreview3D {
+  public readonly mesh: THREE.Mesh;
+  private readonly mat: THREE.MeshBasicMaterial;
+  private lastSig = '';
+  private lastVersion = -1;
+  private lastTiles: unknown = null;
+  private lastBuildSec = -1e9;
+  private hasGeo = false;
+
+  constructor(scene: THREE.Scene) {
+    this.mat = new THREE.MeshBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      opacity: 1,
+      depthWrite: false,
+      depthTest: true,
+      fog: false,
+      toneMapped: false,
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
+    });
+    this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), this.mat);
+    this.mesh.name = 'overlay-line-builder-preview';
+    this.mesh.frustumCulled = false;
+    this.mesh.visible = false;
+    this.mesh.renderOrder = 24;
+    this.mesh.castShadow = false;
+    this.mesh.receiveShadow = false;
+    scene.add(this.mesh);
+  }
+
+  public update(
+    overlay: LineBuilderPreviewState | null,
+    state: WorldState,
+    terrain: TerrainMeshCache,
+    nowSec: number
+  ): void {
+    if (!overlay) {
+      this.mesh.visible = false;
+      this.hasGeo = false;
+      this.lastSig = '';
+      return;
+    }
+    const sig = lineBuilderPreviewSignature(overlay);
+    const stale =
+      !this.hasGeo ||
+      sig !== this.lastSig ||
+      this.lastTiles !== state.tiles ||
+      (state.renderDirtyVersion !== this.lastVersion && nowSec - this.lastBuildSec >= 0.5);
+    if (stale) {
+      const data = buildLineBuilderPreviewGeometry(overlay, state.tiles, terrain);
+      this.mesh.geometry.dispose();
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(data.positions, 3));
+      g.setAttribute('color', new THREE.BufferAttribute(data.colors, 4));
+      g.setIndex(new THREE.BufferAttribute(data.indices, 1));
+      this.mesh.geometry = g;
+      this.lastSig = sig;
+      this.lastVersion = state.renderDirtyVersion;
+      this.lastTiles = state.tiles;
+      this.lastBuildSec = nowSec;
+      this.hasGeo = true;
+    }
+    this.mat.opacity = 1;
+    this.mesh.visible = this.hasGeo;
   }
 
   public dispose(): void {

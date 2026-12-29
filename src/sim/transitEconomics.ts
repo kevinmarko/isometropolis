@@ -372,12 +372,14 @@ export function getLineStationTerminalMult(line: TransitLine, tiles?: Tile[][]):
       st === 'train_station' ||
       st === 'grand_central' ||
       st === 'grand_central_hall' ||
+      st === 'transit_hub' ||
       st === 'gondola_station' ||
       st === 'funicular_station' ||
       st === 'metro_station' ||
       st === 'transit_depot' ||
       st === 'tour_bus_depot' ||
       st === 'ferry_terminal' ||
+      st === 'ferry_transit_hub' ||
       st === 'dock' ||
       st === 'freight_depot' ||
       st === 'cargo_seaport' ||
@@ -387,7 +389,17 @@ export function getLineStationTerminalMult(line: TransitLine, tiles?: Tile[][]):
       const lotMult = lotCapacityMult(st, sz.w, sz.h);
       const lv = Math.max(1, Math.min(4, Math.round(t.level || 1)));
       const gcBonus =
-        st === 'grand_central_hall' ? (sz.w >= 4 ? 0.35 : 0.28) : st === 'grand_central' ? 0.16 : 0;
+        st === 'grand_central_hall'
+          ? sz.w >= 4
+            ? 0.35
+            : 0.28
+          : st === 'transit_hub'
+            ? 0.22
+            : st === 'ferry_transit_hub'
+              ? 0.2
+              : st === 'grand_central'
+                ? 0.16
+                : 0;
       scale = 1 + (Math.sqrt(lotMult) - 1) * 0.35 + (lv - 1) * 0.18 + gcBonus;
     } else if (hasSubwayStation(raw)) {
       const lv = Math.max(1, Math.min(4, Math.round(raw.subwayLevel || 1)));
@@ -715,6 +727,8 @@ export function evaluateTransitLineEconomics(
           Boolean(rawT?.transferHub) ||
           t.structure === 'grand_central' ||
           t.structure === 'grand_central_hall' ||
+          t.structure === 'transit_hub' ||
+          t.structure === 'ferry_transit_hub' ||
           t.structure === 'metro_station' ||
           t.structure === 'regional_airport' ||
           t.structure === 'international_airport' ||

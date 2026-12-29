@@ -36,6 +36,7 @@ function isRailStop(t: Tile): boolean {
     s === 'train_station' ||
     s === 'grand_central' ||
     s === 'grand_central_hall' ||
+    s === 'transit_hub' ||
     s === 'freight_depot' ||
     s === 'cargo_seaport' ||
     s === 'rail_transfer_yard' ||
@@ -49,6 +50,7 @@ function isElevatedCapableStop(t: Tile): boolean {
     s === 'train_station' ||
     s === 'grand_central' ||
     s === 'grand_central_hall' ||
+    s === 'transit_hub' ||
     s === 'freight_depot' ||
     s === 'transit_portal'
   );

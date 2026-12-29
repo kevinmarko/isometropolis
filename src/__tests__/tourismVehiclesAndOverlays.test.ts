@@ -721,13 +721,17 @@ describe('Curbside Tour Bus Shelter & 3D Transit / Tourism Overlays', () => {
     expect(data.stopCount).toBeGreaterThanOrEqual(3);
     expect(data.indices.length).toBeGreaterThan(0);
 
-    // Verify Tour Gold #f4c430 (~[0.957, 0.769, 0.188]) halo vertices were stamped on stop roundels
+    // Verify Tour Gold #f4c430 in linear RGB halo vertices were stamped on stop roundels
+    const srgbToLin = (v: number) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+    const gR = srgbToLin(0xf4 / 255);
+    const gG = srgbToLin(0xc4 / 255);
+    const gB = srgbToLin(0x30 / 255);
     let goldHaloVerts = 0;
     for (let i = 0; i < data.colors.length; i += 4) {
       const r = data.colors[i];
       const g = data.colors[i + 1];
       const b = data.colors[i + 2];
-      if (Math.abs(r - 0xf4 / 255) < 0.02 && Math.abs(g - 0xc4 / 255) < 0.02 && Math.abs(b - 0x30 / 255) < 0.02) {
+      if (Math.abs(r - gR) < 0.02 && Math.abs(g - gG) < 0.02 && Math.abs(b - gB) < 0.02) {
         goldHaloVerts++;
       }
     }

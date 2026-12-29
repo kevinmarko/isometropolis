@@ -111,6 +111,8 @@ const LARGE_STRUCTURES = new Set<StructureType>([
   'grand_hotel',
   'grand_central',
   'grand_central_hall',
+  'transit_hub',
+  'ferry_transit_hub',
   'spaceport',
   'nuclear_plant',
   'plasma_gasifier',
@@ -249,6 +251,8 @@ export function isMegaConstructionSite(st: StructureType, w: number, h: number):
     st === 'arena' ||
     st === 'grand_central' ||
     st === 'grand_central_hall' ||
+    st === 'transit_hub' ||
+    st === 'ferry_transit_hub' ||
     st === 'spaceport' ||
     st === 'international_airport' ||
     st === 'opera_house' ||

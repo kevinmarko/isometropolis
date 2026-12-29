@@ -61,6 +61,7 @@ const CENSUS_STRUCTURES: readonly StructureType[] = [
   'train_station',
   'airdock',
   'ferry_terminal',
+  'ferry_transit_hub',
   'dock',
   'cargo_seaport',
   'cargo_quay',
@@ -191,7 +192,8 @@ function walk(tiles: Tile[][]): Omit<CensusEntry, 'dirtyVersion' | 'totalTicks' 
         st !== 'cargo_seaport' &&
         st !== 'cargo_quay' &&
         st !== 'cruise_pier' &&
-        st !== 'ferry_terminal'
+        st !== 'ferry_terminal' &&
+        st !== 'ferry_transit_hub'
       ) {
         staleBlockaded.push(t);
       }

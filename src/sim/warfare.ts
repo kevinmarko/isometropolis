@@ -835,7 +835,8 @@ export function handleStructureDefeatedInCombat(
                   if (
                     mt.structure === 'cargo_seaport' ||
                     mt.structure === 'dock' ||
-                    mt.structure === 'ferry_terminal'
+                    mt.structure === 'ferry_terminal' ||
+                    mt.structure === 'ferry_transit_hub'
                   ) {
                     mt.blockaded = false;
                   }
@@ -858,7 +859,8 @@ export function handleStructureDefeatedInCombat(
           if (
             nt.structure === 'dock' ||
             nt.structure === 'cargo_seaport' ||
-            nt.structure === 'ferry_terminal'
+            nt.structure === 'ferry_terminal' ||
+            nt.structure === 'ferry_transit_hub'
           ) {
             nt.blockaded = false;
           }
@@ -1028,7 +1030,7 @@ export function handleStructureDefeatedInCombat(
     }
   }
 
-  if (t.structure === 'cargo_seaport' || t.structure === 'dock' || t.structure === 'ferry_terminal') {
+  if (t.structure === 'cargo_seaport' || t.structure === 'dock' || t.structure === 'ferry_terminal' || t.structure === 'ferry_transit_hub') {
     const ox = t.multiTileOrigin ? t.multiTileOrigin.x : x;
     const oy = t.multiTileOrigin ? t.multiTileOrigin.y : y;
     const { w: mw, h: mh } = getMultiTileSize(t);
@@ -1084,7 +1086,7 @@ function addPortStructure(
   ferriesByCiv: Map<number, Tile[]>,
   seaFortsByCiv: Map<number, Tile[]>
 ): void {
-  if (t.structure === 'ferry_terminal') {
+  if (t.structure === 'ferry_terminal' || (t.structure === 'ferry_transit_hub' && isMultiTilePrimary(t))) {
     if (t.ownerCivId === null || t.buildProgress < 80) {
       if (t.blockaded) t.blockaded = false;
       return;
@@ -1141,7 +1143,7 @@ export function evaluateNavalBlockades(ctx: WorldContext, census?: StructureCens
   }
 
   const isBlockadablePort = (st: StructureType): boolean =>
-    st === 'dock' || st === 'cargo_seaport' || st === 'cargo_quay' || st === 'cruise_pier' || st === 'ferry_terminal';
+    st === 'dock' || st === 'cargo_seaport' || st === 'cargo_quay' || st === 'cruise_pier' || st === 'ferry_terminal' || st === 'ferry_transit_hub';
 
   if (census) {
     for (const t of census.staleBlockaded) {
@@ -1288,7 +1290,7 @@ function addSupplyHubTile(t: Tile, x: number, y: number, hubs: Map<number, Coord
     t.structure === 'granary' ||
     t.structure === 'train_station' ||
     t.structure === 'airdock' ||
-    (t.structure === 'ferry_terminal' && !t.blockaded) ||
+    ((t.structure === 'ferry_terminal' || t.structure === 'ferry_transit_hub') && !t.blockaded) ||
     (t.structure === 'dock' && !t.blockaded) ||
     (t.structure === 'cargo_seaport' && !t.blockaded)
   ) {

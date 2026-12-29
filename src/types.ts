@@ -438,6 +438,10 @@ export type StructureType =
   | 'fire_hazmat_unit'
   | 'landfill_sorting_plant'
   // [/feat-service-extensions]
+  // [feat-transit-hubs] (appended; never reorder PACKED_STRUCTURES)
+  | 'transit_hub'
+  | 'ferry_transit_hub'
+  // [/feat-transit-hubs]
   ;
 
 export type ToolId =
@@ -750,8 +754,12 @@ export type ToolId =
   | 'civ_school_library_annex'
   | 'civ_fire_extra_bay'
   | 'civ_fire_hazmat_unit'
-  | 'civ_landfill_sorting_plant';
+  | 'civ_landfill_sorting_plant'
   // [/feat-service-extensions]
+  // [feat-transit-hubs]
+  | 'civ_transit_hub'
+  | 'civ_ferry_transit_hub';
+  // [/feat-transit-hubs]
 
 /** What an AI civ's industry still lacks, from `computeIndustrialNeeds` (how many more of each to build). */
 export interface IndustrialNeeds {

@@ -1098,12 +1098,15 @@ export function accumulateStructureCount(ctx: WorldContext, c: CivStructureCount
     c.grandCentrals += 1.5;
     c.grandCentralYieldDelta += (lotAreaRatio('grand_central_hall', mw, mh) - 1) * 0.65;
   }
+  else if (t.structure === 'transit_hub') {
+    c.grandCentrals += 1.25;
+  }
   else if (t.structure === 'stock_exchange') c.stockExchanges++;
   else if (t.structure === 'spaceport') {
     c.spaceports++;
     c.spaceportYieldDelta += (lotAreaRatio('spaceport', mw, mh) - 1) * 0.65;
   }
-  else if (t.structure === 'ferry_terminal') c.ferryTerminals++;
+  else if (t.structure === 'ferry_terminal' || t.structure === 'ferry_transit_hub') c.ferryTerminals++;
   else if (t.structure === 'cargo_seaport' || t.structure === 'cargo_quay') c.cargoSeaports++;
   else if (t.structure === 'canal') c.canals++;
   else if (t.structure === 'drawbridge') {
@@ -1803,7 +1806,8 @@ export function evaluateTileUpgradeFactors(
                 (s.structure === 'town_hall' ||
                   s.structure === 'dock' ||
                   s.structure === 'cargo_seaport' ||
-                  s.structure === 'ferry_terminal')))
+                  s.structure === 'ferry_terminal' ||
+                  s.structure === 'ferry_transit_hub')))
         );
   const isResTarget = isResidentialServiceTarget(t);
   const hasCivicAura =
@@ -1850,6 +1854,8 @@ export function evaluateTileUpgradeFactors(
           s.structure === 'mayors_manor' ||
           s.structure === 'grand_central' ||
           s.structure === 'grand_central_hall' ||
+          s.structure === 'transit_hub' ||
+          s.structure === 'ferry_transit_hub' ||
           s.structure === 'stock_exchange' ||
           s.structure === 'courthouse' ||
           s.structure === 'museum' ||

@@ -137,7 +137,12 @@ export function findWaterTaxiNetwork(
 
   const inspectTile = (t: Tile | undefined): void => {
     if (!t || t.ownerCivId !== civId || t.buildProgress < 80) return;
-    if (t.structure !== 'water_taxi_stop' && t.structure !== 'ferry_terminal' && t.structure !== 'quay') return;
+    if (
+      t.structure !== 'water_taxi_stop' &&
+      t.structure !== 'ferry_terminal' &&
+      t.structure !== 'ferry_transit_hub' &&
+      t.structure !== 'quay'
+    ) return;
     let waterCoord: Coord | null = null;
     for (const [dx, dy] of [
       [0, 1],

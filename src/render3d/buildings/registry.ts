@@ -24,6 +24,7 @@ import { SEAPORT_BUILDERS, type SeaportStructureType } from './seaportBuildings.
 import { CLEAN_TECH_BUILDERS, type CleanTechStructureType } from './cleanTech/index.ts';
 import { TRANSIT_ENGINEERING_BUILDERS, type TransitEngineeringStructureType } from './transitEngineering.ts';
 import { GRAND_CENTRAL_HALL_BUILDERS, type GrandCentralHallStructureType } from './grandCentralHall.ts';
+import { TRANSIT_HUB_BUILDERS, type TransitHubStructureType } from './transitHubBuildings.ts';
 import { NATURE_RESERVE_BUILDERS, reserveDomeVariant, type NatureReserveStructureType } from './natureReserveBuildings.ts';
 import { WATERFRONT_BUILDERS, type WaterfrontStructureType } from './waterfrontBuildings.ts';
 import { WAR_MEMORIAL_BUILDERS, type WarMemorialStructureType } from './warMemorialBuilding.ts';
@@ -135,6 +136,7 @@ export type M2BuildingStructureType =
   | SeaportStructureType
   | TransitEngineeringStructureType
   | GrandCentralHallStructureType
+  | TransitHubStructureType
   | CleanTechStructureType
   | NatureReserveStructureType // [feat-living-waterfronts]
   | WaterfrontStructureType // [feat-living-waterfronts]
@@ -170,6 +172,7 @@ const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...SEAPORT_BUILDERS,
   ...TRANSIT_ENGINEERING_BUILDERS,
   ...GRAND_CENTRAL_HALL_BUILDERS,
+  ...TRANSIT_HUB_BUILDERS,
   ...NATURE_RESERVE_BUILDERS, // [feat-living-waterfronts]
   ...WATERFRONT_BUILDERS, // [feat-living-waterfronts]
   ...WAR_MEMORIAL_BUILDERS, // [feat-war-economy]
@@ -965,6 +968,8 @@ export const STRUCTURE_COVERAGE: Record<StructureType, StructureRenderLayer> = {
   gondola_station: 'building',
   funicular_station: 'building',
   grand_central_hall: 'building',
+  transit_hub: 'building',
+  ferry_transit_hub: 'building',
   bike_share_dock: 'building',
   // Nature reserve + waterfront pieces (buildings/natureReserveBuildings.ts, buildings/waterfrontBuildings.ts)
   reserve_lodge: 'building',

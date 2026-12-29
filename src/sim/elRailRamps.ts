@@ -137,6 +137,7 @@ function isGradeTransitionBuildingJoin(
     n.structure !== 'train_station' &&
     n.structure !== 'grand_central' &&
     n.structure !== 'grand_central_hall' &&
+    n.structure !== 'transit_hub' &&
     n.structure !== 'freight_depot'
   ) {
     return false;
@@ -177,6 +178,7 @@ function isRailBuildingJoin(t: Tile | undefined): boolean {
     t.structure === 'train_station' ||
     t.structure === 'grand_central' ||
     t.structure === 'grand_central_hall' ||
+    t.structure === 'transit_hub' ||
     t.structure === 'transit_portal' ||
     t.structure === 'freight_depot' ||
     t.structure === 'transit_depot'
