@@ -1,7 +1,8 @@
 import { findShortestGridPath, isRailTile } from '../citySystems.ts';
 import { isElRailDeck } from '../elRailRamps.ts';
 import { RAIL_GROUND, type RailPath, findRailRoute, visitRailNetwork } from '../railRouting.ts';
-import { eraWeight, isMultiTilePrimary, isViaductStation } from '../constants.ts';
+import { eraWeight, getEffectiveRoadStyle, isMultiTilePrimary, isViaductStation } from '../constants.ts';
+import { isTileHeavyTrafficBanned } from '../districts.ts';
 import { landfillFillBucket } from '../utilities/waste.ts';
 import { isRoadPassable } from '../maritime.ts';
 import { recordFreightDeliveryProfit } from '../exportContracts.ts';
@@ -184,18 +185,33 @@ function stepFreightTruckUnit(ctx: WorldContext, u: UnitAgent, civ: Civilization
   u.animPhase += dt * 2.5;
 
   if (!u.cachedPath || u.cachedPath.length < 1) {
-    const path = findShortestGridPath(
-      { x: Math.floor(u.x), y: Math.floor(u.y) },
-      { x: destX!, y: destY! },
-      (px, py) => isRoadPassable(ctx.tiles[py]?.[px]),
-      140
-    );
+    const sx = Math.floor(u.x);
+    const sy = Math.floor(u.y);
+    const dxGoal = destX!;
+    const dyGoal = destY!;
+    const passableAvoidingBan = (px: number, py: number): boolean => {
+      const pt = ctx.tiles[py]?.[px];
+      if (!isRoadPassable(pt)) return false;
+      if ((px === sx && py === sy) || (px === dxGoal && py === dyGoal)) return true;
+      if (!pt || !isTileHeavyTrafficBanned(ctx.tiles, ctx.districts, pt)) return true;
+      const rs = getEffectiveRoadStyle(pt);
+      return rs === 'highway' || rs === 'highway_elevated';
+    };
+    // Prefer detouring around heavy-traffic-banned streets; fall back only if no bypass exists for a local delivery.
+    const path =
+      findShortestGridPath({ x: sx, y: sy }, { x: dxGoal, y: dyGoal }, passableAvoidingBan, 140) ??
+      findShortestGridPath(
+        { x: sx, y: sy },
+        { x: dxGoal, y: dyGoal },
+        (px, py) => isRoadPassable(ctx.tiles[py]?.[px]),
+        140
+      );
     if (!path || path.length < 1) {
       u.stateTimer = 2.0;
       return;
     }
     u.cachedPath = path;
-    u.cachedPathIdx = path.length >= 2 && path[0].x === Math.floor(u.x) && path[0].y === Math.floor(u.y) ? 1 : 0;
+    u.cachedPathIdx = path.length >= 2 && path[0].x === sx && path[0].y === sy ? 1 : 0;
   }
 
   const path = u.cachedPath;

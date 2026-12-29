@@ -144,12 +144,13 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
     [
       {
         id: 'roads-interchanges-walls',
-        summary: '🔀 Interchanges, Smart Stamps & Walls (11)',
+        summary: '🔀 Interchanges, Smart Stamps & Walls (12)',
         tools: [
           'civ_roundabout_grand',
           'civ_interchange_diamond',
           'civ_interchange_trumpet',
           'civ_interchange_stack',
+          'civ_interchange_ddi',
           'civ_avenue_tram_corridor',
           'civ_highway_ramp',
           'civ_interchange_t',
@@ -808,6 +809,7 @@ const SPECIAL_TOOL_MIN_ERA: Partial<Record<ToolId, EraId>> = {
   civ_interchange_diamond: 2,
   civ_interchange_trumpet: 2,
   civ_interchange_stack: 3,
+  civ_interchange_ddi: 3,
   civ_roundabout_grand: 2,
   civ_avenue_tram_corridor: 2,
   civ_tram_stop: 2,
@@ -1133,6 +1135,7 @@ const TOOL_KEYWORDS: Partial<Record<ToolId, string>> = {
   civ_interchange_diamond: 'diamond highway interchange stamp expressway ramps',
   civ_interchange_trumpet: 'trumpet highway interchange stamp 3-way expressway',
   civ_interchange_stack: '4-level stack highway interchange stamp expressway',
+  civ_interchange_ddi: 'diverging diamond interchange ddi crossover highway ramp expressway stamp 5x3',
   civ_avenue_tram_corridor: 'avenue center tramway corridor stamp streetcar median',
   civ_steel_mill: 'steel mill ore alloys industry auto supply chain',
   civ_semiconductor_fab: 'semiconductor fab clean tech wafer chips zero smog industry',

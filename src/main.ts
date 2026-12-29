@@ -75,7 +75,9 @@ import { bridgeKindProblem } from './sim/roadPlanner.ts';
 import { ZOOM_INTERACTIVE_MS, nextMacroAccum, shouldDeferMacroTick } from './sim/tickDeferral.ts';
 import { Renderer3D, surfaceViewTileCorners } from './render3d/renderer3d.ts';
 import { getMegaWonderUnlockStatus, type MegaWonderId } from './sim/pantheon.ts';
-import { BridgeKind, CameraState, CivDoctrine, Coord, CorridorDragPlan, MAP_SIZE, MilitaryStance, MusterRoleChoice, OverlayMode, RoadAutoZoneChoice, ParkStyle, ParkCapStyle, PlazaStyle, CanalStyle, CasinoTheme, DistrictSpecialization, DistrictArchTheme, RoadStyle, SurveyGridMode, ToolId, ToolPreviewDetails, TransitMode, UndergroundClearMask, ViewLayerMode, WarRelicId, ZoneDensity } from './types.ts';
+import { BridgeKind, CameraState, CivDoctrine, Coord, CorridorDragPlan, MAP_SIZE, MilitaryStance, MusterRoleChoice, OverlayMode, ParallelRoadMode, RoadAutoZoneChoice, ParkStyle, ParkCapStyle, PlazaStyle, CanalStyle, CasinoTheme, DistrictSpecialization, DistrictArchTheme, RoadModifierKind, RoadStyle, SurveyGridMode, Tile, ToolId, ToolPreviewDetails, TransitMode, UndergroundClearMask, ViewLayerMode, WarRelicId, ZoneDensity } from './types.ts';
+import { ROAD_MODIFIER_DEFS } from './sim/roadModifiers.ts';
+import { computeOffsetPath } from './sim/parallelRoadDrag.ts';
 import { closeTopLayer, initModernWebFallbacks } from './ui/a11yFallbacks.ts';
 import { bindTopMenuPlacement } from './ui/menuPlacement.ts';
 import { HudView, canRotateTool } from './ui/hud.ts';
@@ -510,6 +512,9 @@ let bridgeRemembered = false;
 let pendingInteractiveCommit = false;
 let forceBlockRing = false;
 let dragCurveMode = false;
+let activeRoadModifier: RoadModifierKind | null = null;
+let parallelRoadMode: ParallelRoadMode = 'off';
+let parallelRoadSpacing: 1 | 2 = 1;
 let curvePendingStart: Coord | null = null;
 let curvePendingControl: Coord | null = null;
 let viewLayer: ViewLayerMode = 'surface';
@@ -602,9 +607,48 @@ try {
   // Ignore storage read failures
 }
 
+function clearSecondaryCorridorPreview(): void {
+  (
+    curvePreview3d as (CurvePreview3D & {
+      setSecondaryCoords?: (
+        coords: Coord[] | null,
+        tiles?: Tile[][],
+        meshCache?: ReturnType<typeof getTerrainMeshCache>
+      ) => void;
+    }) | null
+  )?.setSecondaryCoords?.(null);
+}
+
+function setActiveRoadModifier(mod: RoadModifierKind | null): void {
+  activeRoadModifier = mod;
+  if (mod !== null) {
+    curvePendingStart = null;
+    curvePendingControl = null;
+    clearSecondaryCorridorPreview();
+  }
+  hud.syncRoadModifierBrush(mod);
+  updatePreview();
+}
+
+function setParallelRoadConfig(mode: ParallelRoadMode, spacing: 1 | 2 = parallelRoadSpacing): void {
+  parallelRoadMode = mode;
+  parallelRoadSpacing = spacing;
+  if (mode !== 'off' && activeRoadModifier !== null) {
+    activeRoadModifier = null;
+    hud.syncRoadModifierBrush(null);
+  }
+  if (mode === 'off') {
+    clearSecondaryCorridorPreview();
+  }
+  hud.syncParallelRoadMode(mode, spacing);
+  updatePreview();
+}
+
 function syncHudPlannerToggles(): void {
   hud.autoGridSwitch.checked = state.autoZoneGridRoads;
   hud.syncRoadAutoZoneSelection(state.roadAutoZone);
+  hud.syncParallelRoadMode(parallelRoadMode, parallelRoadSpacing);
+  hud.syncRoadModifierBrush(activeRoadModifier);
   hud.syncRoadCurveMode(dragCurveMode, activeTool);
   hud.syncCompassAndGrid(getCameraRotation(cam), gridMode, rotTween.yawAt(performance.now()));
 }
@@ -1228,6 +1272,13 @@ function selectTool(tool: ToolId): void {
   if (isPlacingDrag && tool !== activeTool) cancelPointerGestures(false);
   if (curvePendingStart !== null && tool !== activeTool) cancelPointerGestures(false);
   if (tool !== activeTool) state.resetActiveDecreeRotation();
+  if (tool !== 'civ_road') {
+    if (activeRoadModifier !== null) {
+      activeRoadModifier = null;
+      hud.syncRoadModifierBrush(null);
+    }
+    clearSecondaryCorridorPreview();
+  }
   activeTool = tool;
   // [feat-worldgen-terraform] a sculpt brush starts with whatever the width and strength sliders show
   if (isSculptTool(tool)) syncSculptBrushFromSliders();
@@ -1680,6 +1731,22 @@ function updatePreview(): void {
     return;
   }
   const start = isPlacingDrag && dragStartTile ? dragStartTile : hoverTile;
+  if (activeTool === 'civ_road' && activeRoadModifier !== null) {
+    currentCorridorPlan = null;
+    clearSecondaryCorridorPreview();
+    previewTiles = state.computeDragTiles('civ_road', start, hoverTile, {
+      flipBend: dragFlipBend,
+      blockGrid: false,
+      straightLock: dragStraightLock,
+      allowDiagonal: true,
+    });
+    const modLabel = ROAD_MODIFIER_DEFS[activeRoadModifier]?.label ?? activeRoadModifier.replace(/_/g, ' ');
+    previewCostFaith = 0;
+    previewLabel = `${modLabel} (${previewTiles.length} tile${previewTiles.length === 1 ? '' : 's'} · Esc cancels)`;
+    previewDetails = null;
+    previewSynergy = null;
+    return;
+  }
   // Block Ring is a Smart Road mode: left on, it must not switch off end-snapping for rail and highway drags.
   const effectiveBlockRing = dragBlockGrid || (forceBlockRing && activeTool === 'civ_road');
   const isCorridor =
@@ -2616,6 +2683,65 @@ document.getElementById('road-autozone-toolbar')!.addEventListener('click', (e) 
   sound.playClick();
 });
 
+document.getElementById('road-parallel-toolbar')?.addEventListener('click', (e) => {
+  const modeBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-parallel-mode]');
+  if (modeBtn?.dataset.parallelMode) {
+    const mode = modeBtn.dataset.parallelMode as ParallelRoadMode;
+    setParallelRoadConfig(mode);
+    if (mode !== 'off' && activeTool !== 'civ_road') {
+      const flyout = document.getElementById('flyout-roads') as (HTMLElement & { showPopover?: () => void }) | null;
+      let wasOpen = false;
+      try {
+        wasOpen = Boolean(flyout?.matches(':popover-open'));
+      } catch {
+        // Ignore environments without :popover-open support
+      }
+      selectTool('civ_road');
+      if (wasOpen) {
+        try {
+          flyout?.showPopover?.();
+        } catch {
+          // Ignore environments without showPopover support
+        }
+      }
+    }
+    const labels: Record<ParallelRoadMode, string> = {
+      off: 'Single road corridor',
+      twin_oneway: 'Twin 1-Way parallel corridor',
+      parallel: 'Parallel dual road corridor',
+      rail_avenue: 'Rail + Avenue parallel corridor',
+    };
+    hud.announce(`${labels[mode]}${mode === 'off' ? '' : ` (spacing ${parallelRoadSpacing})`}`);
+    sound.playClick();
+    return;
+  }
+  const spBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-parallel-spacing]');
+  if (spBtn?.dataset.parallelSpacing && !spBtn.disabled) {
+    const spacing: 1 | 2 = Number(spBtn.dataset.parallelSpacing) === 2 ? 2 : 1;
+    setParallelRoadConfig(parallelRoadMode, spacing);
+    hud.announce(`Parallel corridor spacing set to ${spacing} tile${spacing === 1 ? '' : 's'}`);
+    sound.playClick();
+  }
+});
+
+document.getElementById('road-modifier-toolbar')?.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-road-modifier]');
+  if (!btn?.dataset.roadModifier) return;
+  const mod = btn.dataset.roadModifier as RoadModifierKind;
+  const next = activeRoadModifier === mod ? null : mod;
+  if (next !== null && activeTool !== 'civ_road') {
+    selectTool('civ_road');
+  }
+  setActiveRoadModifier(next);
+  if (next !== null) {
+    const label = ROAD_MODIFIER_DEFS[next]?.label ?? next.replace(/_/g, ' ');
+    hud.announce(`${label} brush armed — click or drag over existing roads (Esc to cancel).`);
+  } else {
+    hud.announce('Road modifier brush cleared — back to Smart Road.');
+  }
+  sound.playClick();
+});
+
 document.getElementById('military-toolbar')!.addEventListener('click', (e) => {
   const stanceBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-mil-stance]');
   if (stanceBtn?.dataset.milStance) {
@@ -3174,6 +3300,10 @@ document.getElementById('btn-recenter')!.addEventListener('click', (e) => {
 const canvasPointer = installCanvasPointerController({
   get state() { return state; },
   get activeTool() { return activeTool; },
+  get activeRoadModifier() { return activeRoadModifier; },
+  get parallelRoadMode() { return parallelRoadMode; },
+  get parallelRoadSpacing() { return parallelRoadSpacing; },
+  get clearSecondaryCorridorPreview() { return clearSecondaryCorridorPreview; },
   get viewLayer() { return viewLayer; },
   get viewportW() { return viewportW; },
   get viewportH() { return viewportH; },
@@ -3456,6 +3586,12 @@ window.addEventListener('keydown', (e) => {
         closeBuildingInspect();
         return;
       case 'deselect-tool':
+        if (activeRoadModifier !== null) {
+          setActiveRoadModifier(null);
+          hud.announce('Road modifier brush cleared — back to Smart Road.');
+          sound.playClick();
+          return;
+        }
         selectTool(DEFAULT_TOOL);
         return;
       case 'clear-selection':
@@ -4264,7 +4400,16 @@ function tick(now: number): void {
         (isPlacingDrag || (dragCurveMode && curvePendingStart !== null)) && currentCorridorPlan?.mode === 'curve'
           ? currentCorridorPlan
           : null;
-      if (activeCurvePlan || curvePreview3d) {
+      const parallelActive =
+        activeTool === 'civ_road' &&
+        activeRoadModifier === null &&
+        parallelRoadMode !== 'off' &&
+        isPlacingDrag &&
+        previewTiles.length >= 2;
+      const secondaryCoords = parallelActive
+        ? computeOffsetPath(previewTiles, parallelRoadSpacing, state.parallelRoadSide)
+        : null;
+      if (activeCurvePlan || secondaryCoords || curvePreview3d) {
         if (!curvePreview3d) curvePreview3d = new CurvePreview3D(r3.scene);
         const curveValid = Boolean(activeCurvePlan && activeCurvePlan.valid && (!previewDetails || previewDetails.validTiles > 0));
         const previewHalfW =
@@ -4283,7 +4428,19 @@ function tick(now: number): void {
           previewHalfW,
           activeTool
         );
-        curvePreview3d.group.visible = curvePreview3d.active;
+        const cp = curvePreview3d as CurvePreview3D & {
+          setSecondaryCoords?: (
+            coords: Coord[] | null,
+            tiles?: Tile[][],
+            meshCache?: ReturnType<typeof getTerrainMeshCache>
+          ) => void;
+        };
+        if (secondaryCoords && secondaryCoords.length > 0) {
+          cp.setSecondaryCoords?.(secondaryCoords, state.tiles, getTerrainMeshCache());
+        } else {
+          cp.setSecondaryCoords?.(null);
+        }
+        curvePreview3d.group.visible = curvePreview3d.active || Boolean(secondaryCoords && secondaryCoords.length > 0);
         curvePreview3d.update(frozenTimeSec ?? now / 1000);
       }
     }

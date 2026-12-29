@@ -2,8 +2,14 @@
  * Where one civ's freight can go: the tile rules and steps shared by the delivery search (`supplyChain.ts`) and the
  * connected groups (`freightComponents.ts`).
  */
-import { type CardinalDir8, type StructureType, type Tile } from '../types.ts';
-import { BRIDGE_KIND_DEFS, getMultiTileSize, isMultiTile, isMultiTilePrimary } from './constants.ts';
+import { type CardinalDir8, type CityDistrict, type StructureType, type Tile } from '../types.ts';
+import {
+  BRIDGE_KIND_DEFS,
+  getEffectiveRoadStyle,
+  getMultiTileSize,
+  isMultiTile,
+  isMultiTilePrimary,
+} from './constants.ts';
 import { isRoadPassable } from './maritime.ts';
 import { isEcoArcologyOnline } from './cleanTech/ecoArcology.ts';
 import { isNightlifeVenue } from './nightlife.ts';
@@ -11,6 +17,7 @@ import { RAIL_DECK, RAIL_GROUND, type RailLevel, canRailStep, hasRailLevel, rail
 
 export const LAYER_COUNT = 5; // 0 = Surface Road/Street, 1 = Freight Rail, 2 = Canal/Maritime, 3 = Elevated Highway Deck, 4 = Freight Rail on a viaduct
 export const JAMMED_STEP_COST = 1200;
+export const TRUCK_BAN_COST = 800;
 
 let stampCounter = 1;
 /** Long-lived stamp buffers, cleared together in the (practically unreachable) case that the counter wraps round. */
@@ -309,6 +316,7 @@ export interface FreightNetworkBuffers {
   waterAnchor: Uint8Array;
   flags: Uint8Array;
   flagStamp: Uint32Array;
+  lastMileStamp: Uint32Array;
 }
 
 export function newFreightNetworkBuffers(totalTiles: number): FreightNetworkBuffers {
@@ -319,6 +327,7 @@ export function newFreightNetworkBuffers(totalTiles: number): FreightNetworkBuff
     waterAnchor: new Uint8Array(totalTiles),
     flags: new Uint8Array(totalTiles),
     flagStamp: new Uint32Array(totalTiles),
+    lastMileStamp: new Uint32Array(totalTiles),
   };
 }
 
@@ -341,6 +350,7 @@ export class FreightNetwork {
   readonly waterAnchor: Uint8Array;
   readonly flags: Uint8Array;
   readonly flagStamp: Uint32Array;
+  readonly lastMileStamp: Uint32Array;
 
   // Per-call state
   tiles: Tile[][] = [];
@@ -349,6 +359,8 @@ export class FreightNetwork {
   totalTiles = 0;
   civId = 0;
   flagMark = 0;
+  lastMileMark = 0;
+  readonly bannedDistrictIds = new Set<number>();
   enableMaritimeBargeLayer = false;
   waterMinX = 0;
   waterMaxX = 0;
@@ -391,6 +403,41 @@ export class FreightNetwork {
     this.waterAnchor = buffers.waterAnchor;
     this.flags = buffers.flags;
     this.flagStamp = buffers.flagStamp;
+    this.lastMileStamp = buffers.lastMileStamp;
+  }
+
+  /** True when stepping through `nt` incurs the through-freight truck ban penalty (excludes highways & last-mile access). */
+  isThroughTruckBanned(idx: number, nt: Tile): boolean {
+    if (this.lastMileStamp[idx] === this.lastMileMark) return false;
+    const banned =
+      Boolean(nt.heavyTrafficBan) ||
+      (nt.districtId !== null && nt.districtId !== undefined && this.bannedDistrictIds.has(nt.districtId));
+    if (!banned) return false;
+    if (nt.structure !== 'road' && nt.structure !== 'bridge' && nt.structure !== 'drawbridge') return false;
+    const rs = getEffectiveRoadStyle(nt);
+    return rs !== 'highway' && rs !== 'highway_elevated';
+  }
+
+  private markLastMileAround(list: ReadonlyArray<Tile>): void {
+    const { w, h, lastMileStamp, lastMileMark } = this;
+    for (let i = 0; i < list.length; i++) {
+      const b = list[i];
+      const { w: mw, h: mh } = getMultiTileSize(b);
+      for (let dy = -1; dy <= mh; dy++) {
+        const ny = b.y + dy;
+        if (ny < 0 || ny >= h) continue;
+        for (let dx = -1; dx <= mw; dx++) {
+          const nx = b.x + dx;
+          if (nx < 0 || nx >= w) continue;
+          // Footprint interior or Manhattan distance 1 from footprint
+          const distX = dx < 0 ? -dx : dx >= mw ? dx - mw + 1 : 0;
+          const distY = dy < 0 ? -dy : dy >= mh ? dy - mh + 1 : 0;
+          if (distX + distY <= 1) {
+            lastMileStamp[ny * w + nx] = lastMileMark;
+          }
+        }
+      }
+    }
   }
 
   /** A network with its own arrays, for maps of up to `totalTiles` tiles. */
@@ -665,7 +712,9 @@ export class FreightNetwork {
       if (!linked || (dx === backX && dy === backY)) {
         if (!twoWay || !laneLeaves(tiles[ny][nx], DIR_BACK[d], false)) continue;
       }
-      const stepCost = (nf & F_JAM) !== 0 ? JAMMED_STEP_COST : 1;
+      const stepCost =
+        ((nf & F_JAM) !== 0 ? JAMMED_STEP_COST : 1) +
+        (this.isThroughTruckBanned(nIdx, tiles[ny][nx]) ? TRUCK_BAN_COST : 0);
       this.addStep(nIdx, stepCost);
     }
 
@@ -833,7 +882,13 @@ export class FreightNetwork {
    * Reads the map for `civId`: its freight buildings, which rail lines are in use and where barges can load. Scans the
    * whole map when `scanHints` does not list the civ's tiles.
    */
-  prepare(tiles: Tile[][], civId: number, scanHints: SupplyChainScanHints | undefined, clearStockouts: boolean): void {
+  prepare(
+    tiles: Tile[][],
+    civId: number,
+    scanHints: SupplyChainScanHints | undefined,
+    clearStockouts: boolean,
+    districts?: readonly CityDistrict[]
+  ): void {
     this.clearStockouts = clearStockouts;
     this.tiles = tiles;
     this.h = tiles.length;
@@ -841,6 +896,14 @@ export class FreightNetwork {
     this.totalTiles = this.w * this.h;
     this.civId = civId;
     this.flagMark = nextStamp(this.flagStamp);
+    this.lastMileMark = nextStamp(this.lastMileStamp);
+    this.bannedDistrictIds.clear();
+    if (districts) {
+      for (let i = 0; i < districts.length; i++) {
+        const d = districts[i];
+        if (d.policies?.heavyTrafficBan) this.bannedDistrictIds.add(d.id);
+      }
+    }
     this.minAnchorX = this.w;
     this.maxAnchorX = -1;
     this.minAnchorY = this.h;
@@ -900,6 +963,10 @@ export class FreightNetwork {
     if (!this.civHasAnyRail) {
       railSeeds.length = 0;
     }
+    this.markLastMileAround(this.extractors);
+    this.markLastMileAround(this.trueProcessors);
+    this.markLastMileAround(this.bufferHubs);
+    this.markLastMileAround(this.commercials);
     this.enableMaritimeBargeLayer = this.maritimeEndpointCount >= 2 || this.canalTileCount >= 1;
     this.waterMinX = Math.max(0, this.minAnchorX - 36);
     this.waterMaxX = Math.min(w - 1, this.maxAnchorX + 36);

@@ -660,6 +660,10 @@ export function applyWorldSnapshotBody(
           t.parkingFee === 0 || t.parkingFee === 1 || t.parkingFee === 2 || t.parkingFee === 4
             ? t.parkingFee
             : undefined,
+        hasStreetTrees: t.hasStreetTrees ? true : undefined,
+        hasWideSidewalks: t.hasWideSidewalks ? true : undefined,
+        hasSoundBarriers: t.hasSoundBarriers ? true : undefined,
+        heavyTrafficBan: t.heavyTrafficBan ? true : undefined,
         intersectionControl:
           t.intersectionControl && t.intersectionControl !== 'auto' ? t.intersectionControl : undefined,
         ruinArtifactSeed:

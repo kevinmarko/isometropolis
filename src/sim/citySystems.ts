@@ -1140,12 +1140,13 @@ function emitStructureStamps(
     }
     if (sDef.pollDelta !== 0) {
       const bikePollScale = hasBike && sDef.pollDelta > 0 ? 0.65 : 1;
+      const treePollScale = t.hasStreetTrees && sDef.pollDelta > 0 ? 0.75 : 1;
       stampField(
         x,
         y,
         rStyle === 'highway' ? 1 : 2,
         pollGrid,
-        sDef.pollDelta * bikePollScale * cleanAirMult
+        sDef.pollDelta * bikePollScale * treePollScale * cleanAirMult
       );
     }
     if (sDef.lvBonus !== 0) {
@@ -1154,6 +1155,12 @@ function emitStructureStamps(
     if (t.hasBikeLane && rStyle !== 'bike_green') {
       stampField(x, y, 2, pollGrid, -2);
       stampField(x, y, 2, lvBonusGrid, 6);
+    }
+    if (t.hasStreetTrees) {
+      stampField(x, y, 2, lvBonusGrid, 3);
+    }
+    if (t.hasWideSidewalks) {
+      stampField(x, y, 2, lvBonusGrid, 2);
     }
     if (rStyle === 'bus_tram') {
       stampField(x, y, 2, transitGrid, 38, oid);

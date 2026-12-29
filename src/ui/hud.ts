@@ -62,7 +62,7 @@ import './panel.css';
 import { OVERLAY_COPY, showsTrafficTools } from './overlayGroups.ts';
 import { UTILITY_LAYER_LEGEND, getUtilityLayer, type UtilityLayer } from '../render/utilityOverlay.ts';
 import { MilestoneBanner } from './milestoneBanner.ts';
-import { AdaptiveReuseChoice, CameraRotation, CivDoctrine, EraId, MAP_SIZE, MusterRoleChoice, OverlayMode, RoadAutoZoneChoice, ParkStyle, ParkCapStyle, PlazaStyle, CanalStyle, CasinoTheme, RoadStyle, StructureType, SurveyGridMode, Tile, ToolId, ZoneDensity } from '../types.ts';
+import { AdaptiveReuseChoice, CameraRotation, CivDoctrine, EraId, MAP_SIZE, MusterRoleChoice, OverlayMode, ParallelRoadMode, RoadAutoZoneChoice, ParkStyle, ParkCapStyle, PlazaStyle, CanalStyle, CasinoTheme, RoadModifierKind, RoadStyle, StructureType, SurveyGridMode, Tile, ToolId, ZoneDensity } from '../types.ts';
 
 
 function esc(str: unknown): string {
@@ -84,6 +84,7 @@ export function canRotateTool(tool: ToolId): boolean {
     tool === 'civ_interchange_diamond' ||
     tool === 'civ_interchange_trumpet' ||
     tool === 'civ_interchange_stack' ||
+    tool === 'civ_interchange_ddi' ||
     tool === 'civ_avenue_tram_corridor'
   );
 }
@@ -588,6 +589,31 @@ export class HudView {
     const btns = document.querySelectorAll<HTMLButtonElement>('#road-autozone-toolbar button[data-road-zone]');
     for (const btn of btns) {
       btn.setAttribute('aria-pressed', String(btn.dataset.roadZone === choice));
+    }
+  }
+
+  public syncParallelRoadMode(mode: ParallelRoadMode, spacing: 1 | 2): void {
+    const modeBtns = document.querySelectorAll<HTMLButtonElement>('#road-parallel-toolbar button[data-parallel-mode]');
+    for (const btn of modeBtns) {
+      btn.setAttribute('aria-pressed', String(btn.dataset.parallelMode === mode));
+    }
+    const active = mode !== 'off';
+    const gapWrap = document.querySelector<HTMLElement>('#road-parallel-toolbar .road-parallel-gap');
+    if (gapWrap) {
+      gapWrap.dataset.active = String(active);
+      gapWrap.hidden = !active;
+    }
+    const spBtns = document.querySelectorAll<HTMLButtonElement>('#road-parallel-toolbar button[data-parallel-spacing]');
+    for (const btn of spBtns) {
+      btn.disabled = !active;
+      btn.setAttribute('aria-pressed', String(Number(btn.dataset.parallelSpacing) === spacing));
+    }
+  }
+
+  public syncRoadModifierBrush(mod: RoadModifierKind | null): void {
+    const btns = document.querySelectorAll<HTMLButtonElement>('#road-modifier-toolbar button[data-road-modifier]');
+    for (const btn of btns) {
+      btn.setAttribute('aria-pressed', String(btn.dataset.roadModifier === mod));
     }
   }
 

@@ -2352,14 +2352,16 @@ export function emitInterchangeTile(ctx: ChunkBuildContext, _tx: number, _ty: nu
   const toLocal = (wx: number, wz: number): [number, number] =>
     upperAxis === 'NS' ? [wx - cx, wz - cz] : [wz - cz, cx - wx];
 
-  // 1. Landscaped grass infield across full multi-tile footprint
-  gGround.quad(
-    [ox, baseY + 0.004, oz],
-    [ox, baseY + 0.004, oz + h],
-    [ox + w, baseY + 0.004, oz + h],
-    [ox + w, baseY + 0.004, oz],
-    C.infieldGrass
-  );
+  // 1. Landscaped grass infield across full multi-tile footprint (skip for DDI so terrain shows seamlessly)
+  if (!paths.isDdi) {
+    gGround.quad(
+      [ox, baseY + 0.004, oz],
+      [ox, baseY + 0.004, oz + h],
+      [ox + w, baseY + 0.004, oz + h],
+      [ox + w, baseY + 0.004, oz],
+      C.infieldGrass
+    );
+  }
 
   // Compact conifer inside each cloverleaf loop eye (strictly within clear inner loop radius)
   const eyes = paths.loopEyes ?? [];
@@ -2371,7 +2373,7 @@ export function emitInterchangeTile(ctx: ChunkBuildContext, _tx: number, _ty: nu
   }
 
   // Additional perimeter lawn pines in open corners far from all roadways & slip ramps
-  if (w >= 4 && h >= 4 && !atGrade) {
+  if (Math.max(w, h) >= 4 && !atGrade) {
     const allRoadPolys: V3[][] = [upperDeck, lowerDeck, ...loops, ...slipConnectors];
     for (const [fx, fz] of [
       [ox + 0.42, oz + 0.42],
@@ -2394,7 +2396,7 @@ export function emitInterchangeTile(ctx: ChunkBuildContext, _tx: number, _ty: nu
 
   // Precompute exact asymmetric gore barrier trim intervals for every loop and slip connector,
   // plus the exact matching barrier/curb openings on upperDeck and lowerDeck!
-  const lowerWidth = w >= 4 || atGrade ? 0.84 : 0.72;
+  const lowerWidth = Math.max(w, h) >= 4 || atGrade || paths.isDdi ? 0.84 : 0.72;
   const hwU = (atGrade ? 0.94 : HWY2.width) * 0.5;
   const hwL = lowerWidth * 0.5;
   const [uStartLx, uStartLz] = toLocal(upperDeck[0][0], upperDeck[0][2]);
@@ -2524,16 +2526,103 @@ export function emitInterchangeTile(ctx: ChunkBuildContext, _tx: number, _ty: nu
   );
   const FL = buildDeckFrames(lowerDeck);
   if (FL.length >= 2) {
-    emitPaintDashes(gGround, FL, 0, 0.016, C.white, 0.1, 0.1, 0, 0.002);
-    for (const sg of [-1, 1]) {
-      const eo = sg * (lowerWidth * 0.5 - 0.1);
-      emitPaintStrip(gGround, FL, eo - 0.007, eo + 0.007, C.white, 0.002);
+    if (paths.isDdi && paths.ddiCrossovers && paths.ddiCrossovers.length >= 2) {
+      // Diverging Diamond Interchange (DDI): braided X-crossover lane dividers & bright concrete splitter medians
+      const modConcrete = rgb('#cfd5db');
+      const modConcreteCap = rgb('#e2e8f0');
+      const modSteel = rgb('#828d98');
+      const modAmber = rgb('#facc15');
+      const [lStartLx] = toLocal(lowerDeck[0][0], lowerDeck[0][2]);
+      const [lEndLx] = toLocal(lowerDeck[lowerDeck.length - 1][0], lowerDeck[lowerDeck.length - 1][2]);
+      const lxLo = Math.min(lStartLx, lEndLx);
+      const lxHi = Math.max(lStartLx, lEndLx);
+      const xCross = paths.ddiCrossX ?? Math.max(0.58, Math.min(1.06, Math.min(Math.abs(lxLo), Math.abs(lxHi)) * 0.62));
+      const crossHalf = paths.ddiCrossHalf ?? 0.26;
+      const crossClip = crossHalf * 0.7;
+      // Opposing-direction yellow/white lane guides along each braid spline (staggered lifts -> zero coplanar overlap)
+      for (let bi = 0; bi < 2; bi++) {
+        const FB = buildDeckFrames(paths.ddiCrossovers[bi]);
+        if (FB.length < 2) continue;
+        const innerLift = bi === 0 ? 0.0042 : 0.0062;
+        const outerLift = bi === 0 ? 0.0046 : 0.0066;
+        emitPaintDashes(gGround, FB, 0, 0.013, C.white, 0.11, 0.11, 0, innerLift);
+        for (let i = 0; i < FB.length - 1; i++) {
+          const [mx] = toLocal((FB[i].x + FB[i + 1].x) * 0.5, (FB[i].z + FB[i + 1].z) * 0.5);
+          if (Math.abs(Math.abs(mx) - xCross) < crossClip) continue;
+          gGround.quad(
+            fp(FB[i], -0.115, outerLift),
+            fp(FB[i], -0.102, outerLift),
+            fp(FB[i + 1], -0.102, outerLift),
+            fp(FB[i + 1], -0.115, outerLift),
+            C.yellow
+          );
+          gGround.quad(
+            fp(FB[i], 0.102, outerLift),
+            fp(FB[i], 0.115, outerLift),
+            fp(FB[i + 1], 0.115, outerLift),
+            fp(FB[i + 1], 0.102, outerLift),
+            C.white
+          );
+        }
+      }
+      // Bright concrete central braid island & approach splitter islands (strictly clear of X crossover nodes)
+      const emitIsland = (x0: number, x1: number, halfW: number, noseAtStart: boolean, noseAtEnd: boolean): void => {
+        if (x1 - x0 < 0.12) return;
+        const [wx0, wz0] = toWorld(x0, 0);
+        const [wx1, wz1] = toWorld(x1, 0);
+        const iPts: V3[] = [
+          [wx0, baseY + 0.002, wz0],
+          [wx1, baseY + 0.002, wz1],
+        ];
+        emitSlopedCurb(gSolid, iPts, 0, 0.036, -0.004, halfW * 2, modConcrete, modConcreteCap);
+        // Subtle brushed-steel guardrail cap down the center of the central island
+        if (!noseAtStart || !noseAtEnd || x1 - x0 >= 0.45) {
+          const [rx0, rz0] = toWorld(x0 + 0.06, 0);
+          const [rx1, rz1] = toWorld(x1 - 0.06, 0);
+          emitSlopedCurb(
+            ctx.batches.metal,
+            [
+              [rx0, baseY + 0.038, rz0],
+              [rx1, baseY + 0.038, rz1],
+            ],
+            0,
+            0.030,
+            0,
+            0.020,
+            modSteel,
+            modConcreteCap
+          );
+        }
+        nearOnly(gSolid, () => {
+          const noses: number[] = [];
+          if (noseAtStart) noses.push(x0 + 0.045);
+          if (noseAtEnd) noses.push(x1 - 0.045);
+          for (const nxLocal of noses) {
+            const [bx, bz] = toWorld(nxLocal, 0);
+            gSolid.cylinder(bx, baseY + 0.038, bz, 0.012, 0.044, modSteel, 6);
+            gSolid.cylinder(bx, baseY + 0.082, bz, 0.015, 0.014, modAmber, 6);
+          }
+        });
+      };
+      // Central braided median (between the two X crossovers)
+      const cSpan = xCross - crossHalf - 0.04;
+      emitIsland(-cSpan, cSpan, 0.065, true, true);
+      // Approach splitter medians (outside each X crossover)
+      emitIsland(lxLo + 0.06, -(xCross + crossHalf + 0.04), 0.055, false, true);
+      emitIsland(xCross + crossHalf + 0.04, lxHi - 0.06, 0.055, true, false);
+    } else {
+      emitPaintDashes(gGround, FL, 0, 0.016, C.white, 0.1, 0.1, 0, 0.002);
+      for (const sg of [-1, 1]) {
+        const eo = sg * (lowerWidth * 0.5 - 0.1);
+        emitPaintStrip(gGround, FL, eo - 0.007, eo + 0.007, C.white, 0.002);
+      }
     }
+    const capHW = paths.isDdi ? lowerWidth * 0.5 - 0.058 : lowerWidth * 0.5;
     const endCurbProf: Prof[] = [
-      [-lowerWidth * 0.5, -0.005],
-      [lowerWidth * 0.5, -0.005],
-      [lowerWidth * 0.5, 0.03],
-      [-lowerWidth * 0.5, 0.03],
+      [-capHW, -0.005],
+      [capHW, -0.005],
+      [capHW, 0.03],
+      [-capHW, 0.03],
     ];
     if (paths.lowerCapStart) emitProfileCap(gSolid, FL, endCurbProf, false, C.barrier);
     if (paths.lowerCapEnd) emitProfileCap(gSolid, FL, endCurbProf, true, C.barrier);
@@ -2641,14 +2730,15 @@ export function emitInterchangeTile(ctx: ChunkBuildContext, _tx: number, _ty: nu
     for (const p of upperDeck) if (Math.hypot(p[0] - wx, p[2] - wz) < Math.hypot(best[0] - wx, best[2] - wz)) best = p;
     return best[1];
   };
-  const bentOffsets = atGrade ? [-0.62, 0.62] : w >= 4 ? [-1.35, -0.64, 0.64, 1.35] : [-0.95, 0.95];
+  const upperSpanLen = Math.abs(uEndLz - uStartLz);
+  const bentOffsets = atGrade ? [-0.62, 0.62] : upperSpanLen >= 4 ? [-1.35, -0.64, 0.64, 1.35] : [-0.95, 0.95];
   for (const off of bentOffsets) {
     const [bx, bz] = toWorld(0, off);
     if (minDistToPolyline2D(bx, bz, lowerDeck) < lowerWidth * 0.5 + 0.14) continue;
     if (atGrade) emitBent(ctx, bx, bz, fU.nx, fU.nz, deckYAt(bx, bz) - HWY2.depth, [-0.26, 0.26], 0.8);
     else emitBent(ctx, bx, bz, fU.nx, fU.nz, upperY - HWY2.depth, [-0.48, 0.48], 1.6);
   }
-  for (const off of atGrade ? [-0.62, 0.62] : w >= 4 ? [-0.82, 0.82] : [-0.95, 0.95]) {
+  for (const off of atGrade ? [-0.62, 0.62] : upperSpanLen >= 4 ? [-0.82, 0.82] : [-0.95, 0.95]) {
     const [lx, lz] = toWorld(0, off);
     emitMedianLamp(ctx, lx, (atGrade ? deckYAt(lx, lz) : upperY) + 0.07, lz, fU.nx, fU.nz, t.powered !== false);
   }

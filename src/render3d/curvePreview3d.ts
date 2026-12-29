@@ -4,7 +4,7 @@
  * so foreground buildings naturally occlude it, following `.claude/skills/add-3d-overlay/SKILL.md`.
  */
 import * as THREE from 'three';
-import type { CorridorDragPlan, CurveTileGeom, Tile, ToolId } from '../types.ts';
+import type { Coord, CorridorDragPlan, CurveTileGeom, Tile, ToolId } from '../types.ts';
 import type { TerrainMeshCache } from '../render/terrainMesh.ts';
 import { BRIDGE_DECK_Y, ELEV_UNIT, HIGHWAY_DECK_H, ROAD_LIFT, isWaterTile } from './coords3d.ts';
 import { TERRAIN_LIFT, isOverlayRoadTile, roadHeight } from './overlays3d.ts';
@@ -374,17 +374,105 @@ export function buildCurvePreviewGeometry(
   return { positions, colors, indices, vertexCount: positions.length / 3 };
 }
 
+/**
+ * Pure geometry builder for a secondary parallel corridor preview path (zero Three.js or DOM dependencies).
+ * Renders in a distinct crisp cyan-blue tint with dashed centerline & bright rails so players can align
+ * twin highways or rail+avenue corridors before releasing the drag.
+ */
+export function buildSecondaryPreviewGeometry(
+  coords: readonly Coord[] | null,
+  h: CurvePreviewHeightSampler,
+  opts?: { halfWidth?: number; valid?: boolean }
+): CurvePreviewGeometry {
+  const positions: number[] = [];
+  const colors: number[] = [];
+  const indices: number[] = [];
+
+  if (!coords || coords.length === 0) {
+    return { positions, colors, indices, vertexCount: 0 };
+  }
+
+  const valid = opts?.valid ?? true;
+  const halfW = opts?.halfWidth ?? 0.30;
+  const lift = 0.006;
+
+  const srgbToLin = (c: number): number => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+  if (coords.length === 1) {
+    const c = coords[0];
+    pushHandleDiamond(
+      positions,
+      colors,
+      indices,
+      c.x + 0.5,
+      c.y + 0.5,
+      c.x,
+      c.y,
+      0.38,
+      srgbToLin(valid ? 0.14 : 0.97),
+      srgbToLin(valid ? 0.80 : 0.44),
+      srgbToLin(valid ? 0.98 : 0.44),
+      (x, z, tx, ty) => h(x, z, tx, ty) + lift
+    );
+    return { positions, colors, indices, vertexCount: positions.length / 3 };
+  }
+
+  const spine: Array<{ x: number; y: number; z: number; nx: number; nz: number; r: number; g: number; b: number }> = [];
+  const br = srgbToLin(valid ? 0.09 : 0.97);
+  const bg = srgbToLin(valid ? 0.72 : 0.44);
+  const bb = srgbToLin(valid ? 0.96 : 0.44);
+  for (let i = 0; i < coords.length; i++) {
+    const c = coords[i];
+    const wx = c.x + 0.5;
+    const wz = c.y + 0.5;
+    const prev = coords[Math.max(0, i - 1)];
+    const next = coords[Math.min(coords.length - 1, i + 1)];
+    const dx = next.x - prev.x;
+    const dz = next.y - prev.y;
+    const dl = Math.hypot(dx, dz) || 1;
+    const wy = h(wx, wz, c.x, c.y) + lift;
+    spine.push({ x: wx, y: wy, z: wz, nx: -dz / dl, nz: dx / dl, r: br, g: bg, b: bb });
+  }
+
+  pushRibbon(positions, colors, indices, spine, halfW);
+  const dashPts = spine.map((p) => ({
+    ...p,
+    y: p.y + 0.003,
+    r: srgbToLin(valid ? 0.82 : 1.0),
+    g: srgbToLin(valid ? 0.97 : 0.70),
+    b: srgbToLin(valid ? 1.0 : 0.70),
+  }));
+  pushDashedRibbon(positions, colors, indices, dashPts, Math.max(0.035, halfW * 0.16), 0.36);
+  const railPts = spine.map((p) => ({
+    ...p,
+    y: p.y + 0.005,
+    r: srgbToLin(valid ? 0.66 : 1.0),
+    g: srgbToLin(valid ? 0.93 : 0.62),
+    b: srgbToLin(valid ? 1.0 : 0.62),
+  }));
+  pushRibbon(positions, colors, indices, railPts, 0.030, halfW);
+  pushRibbon(positions, colors, indices, railPts, 0.030, -halfW);
+
+  return { positions, colors, indices, vertexCount: positions.length / 3 };
+}
+
 export class CurvePreview3D {
   public readonly group = new THREE.Group();
   private readonly mesh: THREE.Mesh;
   private readonly mat: THREE.MeshBasicMaterial;
   private readonly xrayMesh: THREE.Mesh;
   private readonly xrayMat: THREE.MeshBasicMaterial;
+  private readonly secondaryMesh: THREE.Mesh;
+  private readonly secondaryMat: THREE.MeshBasicMaterial;
   private lastPlan: CorridorDragPlan | null = null;
   private lastValid = true;
   private lastHalfW = 0.33;
   private lastMode: CurvePreviewElevationMode = 'surface';
+  private lastTiles: Tile[][] | null = null;
+  private lastMeshCache: TerrainMeshCache | null = null;
+  private lastSecondaryCoords: readonly Coord[] | null = null;
+  private lastSecondarySig = '';
   private hasGeo = false;
+  private hasSecondaryGeo = false;
 
   constructor(scene: THREE.Scene) {
     this.group.name = 'curve-preview-3d';
@@ -427,12 +515,33 @@ export class CurvePreview3D {
     this.xrayMesh.receiveShadow = false;
     this.xrayMesh.visible = false;
 
-    this.group.add(this.mesh, this.xrayMesh);
+    this.secondaryMat = new THREE.MeshBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+      depthTest: true,
+      fog: false,
+      toneMapped: false,
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
+    });
+    this.secondaryMesh = new THREE.Mesh(new THREE.BufferGeometry(), this.secondaryMat);
+    this.secondaryMesh.name = 'overlay-curve-preview-secondary';
+    this.secondaryMesh.renderOrder = 39;
+    this.secondaryMesh.frustumCulled = false;
+    this.secondaryMesh.castShadow = false;
+    this.secondaryMesh.receiveShadow = false;
+    this.secondaryMesh.visible = false;
+
+    this.group.add(this.mesh, this.xrayMesh, this.secondaryMesh);
     scene.add(this.group);
   }
 
   public get active(): boolean {
-    return this.hasGeo;
+    return this.hasGeo || this.hasSecondaryGeo;
   }
 
   public set(
@@ -445,6 +554,8 @@ export class CurvePreview3D {
   ): void {
     const normalized = plan && plan.mode === 'curve' ? plan : null;
     const mode = resolveCurvePreviewElevationMode(toolOrMode);
+    this.lastTiles = tiles;
+    this.lastMeshCache = meshCache;
     if (
       normalized === this.lastPlan &&
       valid === this.lastValid &&
@@ -474,11 +585,78 @@ export class CurvePreview3D {
     this.mesh.geometry = buf;
     this.xrayMesh.geometry = buf;
     this.xrayMesh.visible = this.hasGeo && mode === 'subway';
-    this.group.visible = this.hasGeo;
+    if (this.lastSecondaryCoords && this.lastSecondaryCoords.length > 0) {
+      this.rebuildSecondary(this.lastSecondaryCoords, tiles, meshCache, Math.min(halfWidth, 0.32), mode, valid);
+    }
+    this.group.visible = this.hasGeo || this.hasSecondaryGeo;
+  }
+
+  /**
+   * Displays a crisp cyan-blue live preview for the parallel offset corridor during twin-road or
+   * rail+avenue corridor drags. Pass `null` or `[]` to clear. Optional `tiles`/`meshCache` default
+   * to the context provided to the most recent `set(...)` call.
+   */
+  public setSecondaryCoords(
+    coords: readonly Coord[] | null,
+    tiles?: Tile[][],
+    meshCache?: TerrainMeshCache,
+    halfWidth?: number,
+    elevationMode?: CurvePreviewElevationMode
+  ): void {
+    const useCoords = coords && coords.length > 0 ? coords : null;
+    this.lastSecondaryCoords = useCoords;
+    if (!useCoords) {
+      if (this.hasSecondaryGeo || this.lastSecondarySig !== '') {
+        this.secondaryMesh.geometry.dispose();
+        this.secondaryMesh.geometry = new THREE.BufferGeometry();
+        this.hasSecondaryGeo = false;
+        this.secondaryMesh.visible = false;
+        this.lastSecondarySig = '';
+        this.group.visible = this.hasGeo;
+      }
+      return;
+    }
+    const tGrid = tiles ?? this.lastTiles;
+    const mCache = meshCache ?? this.lastMeshCache;
+    if (!tGrid || !mCache) return;
+    const hw = halfWidth ?? Math.min(this.lastHalfW, 0.32);
+    const mode = elevationMode ?? this.lastMode;
+    const first = useCoords[0];
+    const last = useCoords[useCoords.length - 1];
+    const mid = useCoords[useCoords.length >> 1];
+    const sig = `${useCoords.length}:${first.x},${first.y}:${mid.x},${mid.y}:${last.x},${last.y}:${hw.toFixed(3)}:${mode}:${this.lastValid ? 1 : 0}`;
+    if (sig === this.lastSecondarySig) return;
+    this.lastSecondarySig = sig;
+    this.rebuildSecondary(useCoords, tGrid, mCache, hw, mode, this.lastValid);
+    this.group.visible = this.hasGeo || this.hasSecondaryGeo;
+  }
+
+  private rebuildSecondary(
+    coords: readonly Coord[],
+    tiles: Tile[][],
+    meshCache: TerrainMeshCache,
+    halfWidth: number,
+    mode: CurvePreviewElevationMode,
+    valid: boolean
+  ): void {
+    const sampler = makeCurvePreviewHeightSampler(tiles, meshCache, null, mode);
+    const geo = buildSecondaryPreviewGeometry(coords, sampler, { halfWidth, valid });
+    this.secondaryMesh.geometry.dispose();
+    const buf = new THREE.BufferGeometry();
+    if (geo.vertexCount > 0 && geo.indices.length > 0) {
+      buf.setAttribute('position', new THREE.BufferAttribute(new Float32Array(geo.positions), 3));
+      buf.setAttribute('color', new THREE.BufferAttribute(new Float32Array(geo.colors), 3));
+      buf.setIndex(geo.indices);
+      this.hasSecondaryGeo = true;
+    } else {
+      this.hasSecondaryGeo = false;
+    }
+    this.secondaryMesh.geometry = buf;
+    this.secondaryMesh.visible = this.hasSecondaryGeo;
   }
 
   public update(timeSec: number): void {
-    if (!this.hasGeo) return;
+    if (!this.hasGeo && !this.hasSecondaryGeo) return;
     const pulse = 0.5 + 0.5 * Math.sin(timeSec * 4);
     if (this.lastMode === 'subway') {
       this.mat.opacity = 0.66 + 0.18 * pulse;
@@ -486,12 +664,17 @@ export class CurvePreview3D {
     } else {
       this.mat.opacity = 0.72 + 0.14 * pulse;
     }
+    if (this.hasSecondaryGeo) {
+      this.secondaryMat.opacity = 0.62 + 0.16 * pulse;
+    }
   }
 
   public dispose(): void {
     this.mesh.geometry.dispose();
+    this.secondaryMesh.geometry.dispose();
     this.mat.dispose();
     this.xrayMat.dispose();
+    this.secondaryMat.dispose();
     this.group.removeFromParent();
   }
 }

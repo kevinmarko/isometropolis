@@ -202,6 +202,7 @@ describe('toolCost', () => {
     expect(built.has('civ_landfill')).toBe(true);
     expect(built.has('civ_outpost')).toBe(true);
     expect(built.has('civ_interchange_stack')).toBe(true);
+    expect(built.has('civ_interchange_ddi')).toBe(true);
     expect(built.size).toBeGreaterThan(200);
   });
 

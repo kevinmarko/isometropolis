@@ -37,6 +37,7 @@ import {
   nextStamp,
   ONEWAY_VECS,
   stampBuffers,
+  TRUCK_BAN_COST,
   type SupplyChainScanHints,
 } from './freightNetwork.ts';
 
@@ -75,6 +76,7 @@ const HEAP_NODE_BUF = new Int32Array(MAX_NODES);
 const HEAP_COST_BUF = new Float64Array(MAX_NODES);
 const FLAG_BUF = new Uint8Array(MAX_TILES);
 const FLAG_STAMP_BUF = new Uint32Array(MAX_TILES);
+const LAST_MILE_STAMP_BUF = new Uint32Array(MAX_TILES);
 
 stampBuffers.push(
   ROAD_STAMP_BUF,
@@ -82,7 +84,8 @@ stampBuffers.push(
   BYPASS_STAMP_BUF,
   RAW_STAMP_BUF,
   RAIL_COMP_STAMP_BUF,
-  FLAG_STAMP_BUF
+  FLAG_STAMP_BUF,
+  LAST_MILE_STAMP_BUF
 );
 let supplyBuffersInUse = false;
 
@@ -338,6 +341,7 @@ class SupplyChainScratch extends FreightNetwork {
             waterAnchor: WATER_ANCHOR_BUF,
             flags: FLAG_BUF,
             flagStamp: FLAG_STAMP_BUF,
+            lastMileStamp: LAST_MILE_STAMP_BUF,
           }
         : newFreightNetworkBuffers(totalTiles)
     );
@@ -557,10 +561,13 @@ class SupplyChainScratch extends FreightNetwork {
         const ny = cy + dy;
         if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
         const nIdx = ny * w + nx;
-        const nf = this.fl(nIdx, tiles[ny][nx]);
+        const nt = tiles[ny][nx];
+        const nf = this.fl(nIdx, nt);
         if ((nf & F_OWNER_OK) === 0 || (nf & reqBit) === 0) continue;
         if (dx === backX && dy === backY) continue;
-        const stepCost = (nf & F_JAM) !== 0 ? JAMMED_STEP_COST : 1;
+        const stepCost =
+          ((nf & F_JAM) !== 0 ? JAMMED_STEP_COST : 1) +
+          (!isDeck && this.isThroughTruckBanned(nIdx, nt) ? TRUCK_BAN_COST : 0);
         relaxNode(roadDist, roadStamp, st, heap, layerOff + nIdx, curCost + stepCost);
       }
     }
@@ -609,7 +616,7 @@ class SupplyChainScratch extends FreightNetwork {
     const civId = civ.id;
     // Supply-chain crises switched off: nothing stocks out and the civ-wide multiplier never drops below 1.
     const supplyCrisesOn = isCrisisEnabled(ctx, 'supplyChain');
-    this.prepare(ctx.tiles, civId, scanHints, true);
+    this.prepare(ctx.tiles, civId, scanHints, true, ctx.districts);
     this.allProcessors.length = 0;
     this.primaryProducers.length = 0;
     this.activeBufferHubs.length = 0;

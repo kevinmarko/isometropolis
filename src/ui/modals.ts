@@ -17,6 +17,7 @@ import { GRID_PRIORITY_DEFS } from '../sim/gridCrises.ts';
 import { BRIDGE_KIND_DEFS, BRIDGE_KIND_ORDER, ERA_DEFS, isViaductStation } from '../sim/constants.ts';
 import {
   DISTRICT_POLICY_DEFS,
+  DISTRICT_POLICY_ORDER,
   DISTRICT_SPEC_DEFS,
   DISTRICT_PARKING_FEE_DEFS,
   DISTRICT_PARKING_FEE_ORDER,
@@ -2624,9 +2625,19 @@ export class ModalsController {
               </label>
             </div>
             <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:6px;padding-top:6px;border-top:1px solid var(--border-subtle);">
-              ${(['pedestrianCore', 'historicHeightCap', 'cleanAirZone', 'nightlifeZone'] as const)
+              ${DISTRICT_POLICY_ORDER.filter(
+                (pk) =>
+                  pk !== 'highRiseBan' &&
+                  pk !== 'ecoDistrict' &&
+                  pk !== 'freeTransitPass' &&
+                  pk !== 'taxRelief' &&
+                  pk !== 'historicPreservation' &&
+                  pk !== 'inclusionaryZoning' &&
+                  pk !== 'rentStabilization'
+              )
                 .map((pk) => {
                   const def = DISTRICT_POLICY_DEFS[pk];
+                  if (!def) return '';
                   const chk = activeDist.policies?.[pk] ? 'checked' : '';
                   return `<label class="insp-k" style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;" title="${esc(def.summary)}">
                     <input type="checkbox" data-district-policy-w3="${pk}" ${chk} />

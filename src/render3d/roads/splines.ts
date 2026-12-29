@@ -107,6 +107,13 @@ export interface CloverleafPaths {
   /** Whether lowerDeck ends inside the interchange on its start/end sides (no connecting street outside). */
   lowerCapStart?: boolean;
   lowerCapEnd?: boolean;
+  /** True for Diverging Diamond Interchanges (signature X-braid lower crossover deck). */
+  isDdi?: boolean;
+  /** Two opposing-direction X-braid crossover vehicle splines at lowerY for `interchangeKind === 'ddi'`. */
+  ddiCrossovers?: Vec3[][];
+  /** Local-X crossover center distance (`±xCross`) and half-transition length for DDI geometry. */
+  ddiCrossX?: number;
+  ddiCrossHalf?: number;
 }
 
 export interface RoadWidthSpec {
@@ -275,6 +282,22 @@ function resolveInterchangeCrossSpec(
       connectIndices: [winIdx],
       hasNeg: ew.negHas,
       hasPos: ew.posHas,
+      stemSign: 1,
+    };
+  }
+
+  // 5x3 / 3x5 Diverging Diamond Interchange (DDI): braided arterial connects through BOTH ends
+  if (nt.elevatedDeck?.interchangeKind === 'ddi') {
+    const midIdx = (upperNS ? oy : ox) + Math.floor((upperNS ? h : w) / 2);
+    const negBit: 1 | 2 | 4 | 8 = upperNS ? 2 : 4;
+    const posBit: 1 | 2 | 4 | 8 = upperNS ? 8 : 1;
+    const nCoord: [number, number] = upperNS ? [ox - 1, midIdx] : [midIdx, oy - 1];
+    const pCoord: [number, number] = upperNS ? [ox + w, midIdx] : [midIdx, oy + h];
+    return {
+      crossCenter: midIdx + 0.5,
+      connectIndices: [midIdx],
+      hasNeg: isCrossNeighbor(nCoord[0], nCoord[1], negBit),
+      hasPos: isCrossNeighbor(pCoord[0], pCoord[1], posBit),
       stemSign: 1,
     };
   }
@@ -2427,6 +2450,10 @@ export function getCloverleafPaths(tile: Tile, _mesh: TerrainMeshCache, tiles: T
   const lowerDeck: Vec3[] = [];
   const loops: Vec3[][] = [];
   const slipConnectors: Vec3[][] = [];
+  const ddiCrossovers: Vec3[][] = [];
+  let isDdi = false;
+  let ddiCrossX: number | undefined;
+  let ddiCrossHalf: number | undefined;
   const upperOpenRight: Array<[number, number]> = [];
   const upperOpenLeft: Array<[number, number]> = [];
   const lowerOpenPos: Array<[number, number]> = [];
@@ -2478,7 +2505,7 @@ export function getCloverleafPaths(tile: Tile, _mesh: TerrainMeshCache, tiles: T
       const [ux, uz] = toWorld(0, lz);
       upperDeck.push([ux, upperY, uz]);
     }
-    if (iKind === 'diamond' || iKind === 'stack' || (w >= 4 && h >= 4)) {
+    if (iKind === 'diamond' || iKind === 'stack' || iKind === 'ddi' || (w >= 4 && h >= 4)) {
       lxStart = crossSpec!.hasNeg ? x0Extent : Math.max(x0Extent + 0.35, iKind === 'stack' ? -2.2 : -1.52);
       lxEnd = crossSpec!.hasPos ? x1Extent : Math.min(x1Extent - 0.35, iKind === 'stack' ? 2.2 : 1.52);
       lowerCapStart = !crossSpec!.hasNeg;
@@ -2611,6 +2638,70 @@ export function getCloverleafPaths(tile: Tile, _mesh: TerrainMeshCache, tiles: T
       loops.push(pts);
       pushInterval(sxSign < 0 ? upperOpenRight : upperOpenLeft, upperU(1.45 * szSign), upperU(2.35 * szSign));
       pushInterval(szSign > 0 ? lowerOpenPos : lowerOpenNeg, lowerU(1.45 * sxSign), lowerU(2.35 * sxSign));
+    }
+  } else if (iKind === 'ddi') {
+    // Diverging Diamond Interchange: opposing carriageways braid (cross over in an X) to the left
+    // side before the highway overpass, run straight past the central splitter island, and cross back.
+    isDdi = true;
+    const xHalf = Math.min(Math.abs(lxStart), Math.abs(lxEnd));
+    const zHalf = Math.min(Math.abs(z0Extent), Math.abs(z1Extent));
+    const xCross = Math.max(0.58, Math.min(1.06, xHalf * 0.62));
+    const crossHalf = 0.26;
+    const laneOff = 0.24;
+    ddiCrossX = xCross;
+    ddiCrossHalf = crossHalf;
+
+    // Smoothly braids from +1 (standard RHD right side) -> -1 (diverged left side) -> +1
+    const braidSign = (lx: number): number => {
+      const ax = Math.abs(lx);
+      if (ax <= xCross - crossHalf) return -1;
+      if (ax >= xCross + crossHalf) return 1;
+      const u = (ax - (xCross - crossHalf)) / Math.max(1e-5, crossHalf * 2);
+      return -1 + 2 * smoothstep01(u);
+    };
+
+    const braidSteps = Math.max(24, Math.round((lxEnd - lxStart) * 10));
+    const fwdPts: Vec3[] = [];
+    const revPts: Vec3[] = [];
+    for (let i = 0; i <= braidSteps; i++) {
+      const lx = lxStart + ((lxEnd - lxStart) * i) / braidSteps;
+      const bs = braidSign(lx);
+      const [fx, fz] = toWorld(lx, laneOff * bs);
+      fwdPts.push([fx, lowerY, fz]);
+      const lxRev = lxEnd - ((lxEnd - lxStart) * i) / braidSteps;
+      const bsRev = braidSign(lxRev);
+      const [rx, rz] = toWorld(lxRev, -laneOff * bsRev);
+      revPts.push([rx, lowerY, rz]);
+    }
+    ddiCrossovers.push(fwdPts, revPts);
+
+    // 4 quadrant diamond slip ramps linking highway outer lanes to the DDI arterial outer edges
+    const zSlip = Math.min(zHalf - 0.12, 1.38);
+    const xSlip = Math.min(xHalf - 0.12, 1.44);
+    for (const [sxSign, szSign] of [
+      [-1, -1],
+      [1, -1],
+      [1, 1],
+      [-1, 1],
+    ] as const) {
+      const ctrl: Array<[number, number]> = [
+        [0.34 * sxSign, zSlip * szSign],
+        [0.58 * sxSign, zSlip * 0.68 * szSign],
+        [xSlip * 0.66 * sxSign, 0.56 * szSign],
+        [xSlip * sxSign, 0.42 * szSign],
+      ];
+      const dense = catmullRom2D(ctrl, 4);
+      const pts: Vec3[] = dense.map(([lx, lz], idx) => {
+        const u = idx / Math.max(1, dense.length - 1);
+        let y = upperY + (lowerY - upperY) * smoothstep01(u);
+        if (idx > 0 && idx < dense.length - 1 && (u < 0.14 || u > 0.86)) y -= 0.0012;
+        const [wx, wz] = toWorld(lx, lz);
+        return [wx, y, wz];
+      });
+      if (sxSign * szSign > 0) pts.reverse();
+      loops.push(pts);
+      pushInterval(sxSign < 0 ? upperOpenRight : upperOpenLeft, upperU(0.84 * szSign), upperU(zSlip * szSign + 0.06 * szSign));
+      pushInterval(szSign > 0 ? lowerOpenPos : lowerOpenNeg, lowerU((xSlip - 0.44) * sxSign), lowerU((xSlip + 0.06) * sxSign));
     }
   } else if (w >= 4 && h >= 4) {
     // 4 classic 270-degree cloverleaf loop ramps, one per quadrant (mirror-symmetric around (cx, cz)).
@@ -2978,5 +3069,6 @@ export function getCloverleafPaths(tile: Tile, _mesh: TerrainMeshCache, tiles: T
     loopEyeRadius,
     lowerCapStart,
     lowerCapEnd,
+    ...(isDdi ? { isDdi, ddiCrossovers, ddiCrossX, ddiCrossHalf } : {}),
   };
 }

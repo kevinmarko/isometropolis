@@ -788,6 +788,7 @@ const NON_BUILDING_DECREE_TOOLS: ReadonlySet<ToolId> = new Set<ToolId>([
   'civ_interchange_diamond',
   'civ_interchange_trumpet',
   'civ_interchange_stack',
+  'civ_interchange_ddi',
   'civ_roundabout_grand',
   'civ_avenue_tram_corridor',
   'civ_canal_footbridge',

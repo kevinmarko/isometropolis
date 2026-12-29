@@ -271,13 +271,16 @@ const PED_N = MAP_SIZE * MAP_SIZE;
 const PED_CLASS = new Uint8Array(PED_N);
 /** 1 when the tile is a bike_green road (bikes ride it 20% faster). */
 const PED_GREEN = new Uint8Array(PED_N);
+/** 1 when the tile carries widened sidewalks (boosts walk attractiveness). */
+const PED_WIDE = new Uint8Array(PED_N);
 const PED_CLASS_STAMP = new Uint32Array(PED_N);
 let pedNetStamp = 1;
 let pedNetTiles: Tile[][] | null = null;
 
-/** Last walk field: distance in tiles, the part of it on bike_green tiles, and the stamp it is valid for. */
+/** Last walk field: distance in tiles, the part of it on bike_green tiles, wide-sidewalk tiles, and the stamp it is valid for. */
 const PED_DIST = new Float32Array(PED_N);
 const PED_GREEN_DIST = new Float32Array(PED_N);
+const PED_WIDE_DIST = new Float32Array(PED_N);
 const PED_FIELD_STAMP = new Uint32Array(PED_N);
 const PED_CLOSED = new Uint32Array(PED_N);
 const PED_GOAL_STAMP = new Uint32Array(PED_N);
@@ -347,6 +350,7 @@ function pedClassAt(tiles: Tile[][], idx: number): number {
       (t.sunkenHighway && t.parkCapStyle === 'promenade')
         ? 1
         : 0;
+    PED_WIDE[idx] = t.hasWideSidewalks ? 1 : 0;
   }
   return PED_CLASS[idx];
 }
@@ -408,6 +412,7 @@ export function computeWalkField(
   PED_FIELD_STAMP[startIdx] = stamp;
   PED_DIST[startIdx] = 0;
   PED_GREEN_DIST[startIdx] = 0;
+  PED_WIDE_DIST[startIdx] = 0;
   pedClassAt(tiles, startIdx);
   pedPush(startIdx, 0);
   const heapCap = PED_HEAP_NODE.length - 8;
@@ -447,6 +452,7 @@ export function computeWalkField(
       PED_FIELD_STAMP[ni] = stamp;
       PED_DIST[ni] = nd;
       PED_GREEN_DIST[ni] = PED_GREEN_DIST[cur] + (PED_GREEN[ni] ? step : 0);
+      PED_WIDE_DIST[ni] = PED_WIDE_DIST[cur] + (PED_WIDE[ni] ? step : 0);
       if (pedHeapLen < heapCap) pedPush(ni, nd);
     }
   }
@@ -561,6 +567,11 @@ function walkFieldDistFromBuildingDirect(idx: number, reach: number): number {
 /** Tiles of the last field's shortest walk to this tile that run on bike_green lanes (0 when not reached). */
 export function walkFieldGreenDist(idx: number): number {
   return idx >= 0 && idx < PED_N && PED_FIELD_STAMP[idx] === pedFieldStamp ? PED_GREEN_DIST[idx] : 0;
+}
+
+/** Tiles of the last field's shortest walk to this tile that run along widened sidewalks (0 when not reached). */
+export function walkFieldWideDist(idx: number): number {
+  return idx >= 0 && idx < PED_N && PED_FIELD_STAMP[idx] === pedFieldStamp ? PED_WIDE_DIST[idx] : 0;
 }
 
 /**

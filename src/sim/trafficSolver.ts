@@ -35,6 +35,7 @@ import {
   walkFieldDistFromBuilding,
   walkFieldDistNear,
   walkFieldGreenDist,
+  walkFieldWideDist,
 } from './pedestrianNet.ts';
 import {
   buildingBaseParkingStalls,
@@ -1006,7 +1007,7 @@ const BIKE_MIN_ERA = 2;
  * Walk distance / bike-lane tiles per (origin anchor, destination anchor), valid while the pedestrian network
  * fingerprint (walkCacheHash) and tile grid are unchanged: repeated city evaluations skip the origin searches.
  */
-const WALK_CACHE = new Map<number, [number, number]>();
+const WALK_CACHE = new Map<number, [number, number, number]>();
 const WALK_CACHE_MAX = 20000;
 /**
  * Routes of trip purposes that are off the road in the current phase (leisure in the morning, errands at night),
@@ -2232,7 +2233,8 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
           (t.roadStyle === 'bike_green' ? 8 : 0) |
           (t.hasBikeLane ? 16 : 0) |
           (t.sunkenHighway ? 32 : 0) |
-          (t.parkCapStyle ? 64 : 0)) ^
+          (t.parkCapStyle ? 64 : 0) |
+          (t.hasWideSidewalks ? 128 : 0)) ^
         ((t.diagEdges ?? 0) << 28);
       pedHash = (Math.imul(pedHash ^ sig, 0x9e3779b1) + 0x7f4a7c15) | 0;
     }
@@ -2746,9 +2748,10 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
       walkOnly: boolean;
       /** Origin and destination roads lie on the same road network. */
       roadLinked: boolean;
-      /** Walk along the pedestrian graph (tiles; Infinity past PED_SEARCH_TILES) and the part of it on bike lanes. */
+      /** Walk along the pedestrian graph (tiles; Infinity past PED_SEARCH_TILES) and the part of it on bike lanes / wide sidewalks. */
       walkTiles: number;
       greenTiles: number;
+      wideTiles: number;
       /** Best transit option per mode (null: no line covers both ends). */
       transit: TransitOptions | null;
     }
@@ -2853,6 +2856,7 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
             roadLinked: oComp >= 0 && oComp === dComp,
             walkTiles: Infinity,
             greenTiles: 0,
+            wideTiles: 0,
             transit: null,
           });
         }
@@ -2874,6 +2878,7 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
         if (hit) {
           pr.walkTiles = hit[0];
           pr.greenTiles = hit[1];
+          pr.wideTiles = hit[2];
           continue;
         }
         if (!searched) {
@@ -2882,7 +2887,8 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
         }
         pr.walkTiles = walkFieldDistNear(dIdx);
         pr.greenTiles = walkFieldGreenDist(dIdx);
-        if (WALK_CACHE.size < WALK_CACHE_MAX) WALK_CACHE.set(key, [pr.walkTiles, pr.greenTiles]);
+        pr.wideTiles = walkFieldWideDist(dIdx);
+        if (WALK_CACHE.size < WALK_CACHE_MAX) WALK_CACHE.set(key, [pr.walkTiles, pr.greenTiles, pr.wideTiles]);
       }
       if (zoneAccess) {
         const oAcc = zoneAccess.home[zoneIdxOf(orig)];
@@ -3084,7 +3090,8 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
           const carMin = odRes ? odRes.travelTimeCost * DRIVE_MIN_PER_TILE : distTiles * 1.3 * DRIVE_MIN_PER_TILE;
           if (pr.walkTiles <= MAX_WALK_TILES) {
             tm[M_WALK] = pr.walkTiles * WALK_MIN_PER_TILE;
-            gc[M_WALK] = Math.max(0.5, tm[M_WALK] - (touchesPedCore ? 1.6 * CORDON_MIN_PER_UTIL : 0));
+            const wideBonusMin = Math.min(pr.walkTiles, pr.wideTiles) * WALK_MIN_PER_TILE * 0.2;
+            gc[M_WALK] = Math.max(0.5, tm[M_WALK] - wideBonusMin - (touchesPedCore ? 1.6 * CORDON_MIN_PER_UTIL : 0));
           }
           const hasBikeShare =
             isTileInBikeShareCov(bikeShareCov, oa.x, oa.y) || isTileInBikeShareCov(bikeShareCov, da.x, da.y);
@@ -3402,6 +3409,7 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
           const roadReachable = Boolean(odRes) || roadLinked;
           let walkTiles = Infinity;
           let greenTiles = 0;
+          let wideTiles = 0;
           if (distTiles <= PED_SEARCH_TILES + 1) {
             const dIdx = da.y * MAP_SIZE + da.x;
             const wKey = oIdx * TOTAL_TILES + dIdx;
@@ -3409,6 +3417,7 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
             if (hit) {
               walkTiles = hit[0];
               greenTiles = hit[1];
+              wideTiles = hit[2];
             } else {
               if (!walkSearched) {
                 computeWalkField(tiles, oIdx, PED_SEARCH_TILES);
@@ -3416,7 +3425,8 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
               }
               walkTiles = walkFieldDistNear(dIdx);
               greenTiles = walkFieldGreenDist(dIdx);
-              if (WALK_CACHE.size < WALK_CACHE_MAX) WALK_CACHE.set(wKey, [walkTiles, greenTiles]);
+              wideTiles = walkFieldWideDist(dIdx);
+              if (WALK_CACHE.size < WALK_CACHE_MAX) WALK_CACHE.set(wKey, [walkTiles, greenTiles, wideTiles]);
             }
           }
           const dAcc = tourAccess ? tourAccess.job[zoneIdxOf(dst)] : null;
@@ -3431,7 +3441,8 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
           const carMin = odRes ? odRes.travelTimeCost * DRIVE_MIN_PER_TILE : distTiles * 1.3 * DRIVE_MIN_PER_TILE;
           if (walkTiles <= MAX_WALK_TILES) {
             tm[M_WALK] = walkTiles * WALK_MIN_PER_TILE;
-            gc[M_WALK] = tm[M_WALK];
+            const wideBonusMin = Math.min(walkTiles, wideTiles) * WALK_MIN_PER_TILE * 0.2;
+            gc[M_WALK] = Math.max(0.5, tm[M_WALK] - wideBonusMin);
           }
           if (bikesAvailable && walkTiles <= BIKE_MAX_TILES) {
             const rideMin = BIKE_MIN_PER_TILE * (walkTiles - (1 - BIKE_GREEN_FACTOR) * greenTiles);
@@ -3803,11 +3814,13 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
           t.structure === 'highway_interchange'
             ? t.elevatedDeck?.interchangeKind === 'stack'
               ? 0.12
-              : t.elevatedDeck?.interchangeKind === 'trumpet'
-                ? 0.18
-                : t.elevatedDeck?.interchangeKind === 'diamond'
-                  ? 0.28
-                  : 0.2
+              : t.elevatedDeck?.interchangeKind === 'ddi'
+                ? 0.16
+                : t.elevatedDeck?.interchangeKind === 'trumpet'
+                  ? 0.18
+                  : t.elevatedDeck?.interchangeKind === 'diamond'
+                    ? 0.28
+                    : 0.2
             : t.structure === 'roundabout'
               ? 0.25
               : getEffectiveRoadStyle(t) === 'one_way'
@@ -3828,12 +3841,16 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
           (t.level ?? 1) < 3
             ? 0.2
             : 1;
+        const treeNoiseScale = t.hasStreetTrees ? 0.85 : 1;
+        const barrierNoiseScale = t.hasSoundBarriers ? 0.4 : 1;
         const roadNoise =
           ((t.trafficLoad ?? 0) * 0.62 +
             (t.elevatedDeck?.kind === 'highway' ? 22 : 0) +
             (t.tunnelTube ? -22 : 0)) *
           sunkenScale *
-          pedNoiseScale;
+          pedNoiseScale *
+          treeNoiseScale *
+          barrierNoiseScale;
         NOISE_BUF[idx] = Math.max(NOISE_BUF[idx], roadNoise);
       }
 

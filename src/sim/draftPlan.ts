@@ -332,6 +332,7 @@ const ROAD_TOOLS: ReadonlySet<ToolId> = new Set([
   'civ_interchange_diamond',
   'civ_interchange_trumpet',
   'civ_interchange_stack',
+  'civ_interchange_ddi',
   'civ_roundabout',
   'civ_roundabout_grand',
   'civ_toll_booth',
