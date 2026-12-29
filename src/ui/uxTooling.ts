@@ -423,9 +423,13 @@ export class UxHud {
           ${info.pinned ? `<button type="button" class="secondary-btn" style="padding:3px 6px;font-size:11px" data-ux-design="reset" data-x="${info.x}" data-y="${info.y}" title="Restore original look">↺</button>` : ''}
         </div>`
       : '';
-    const actionButton = (action: string, label: string, extra = ''): string =>
-      `<button type="button" class="secondary-btn" data-ux-action="${action}" data-x="${info.x}" data-y="${info.y}"${extra}>${esc(label)}</button>`;
-    const actions = (info.actions ?? []).map((a) => actionButton(a.kind, a.label, a.kind === 'demolish' ? ` title="${esc(DEMOLISH_TITLE)}"` : ''));
+    const actionButton = (action: string, label: string, extra = '', cls = 'secondary-btn'): string =>
+      `<button type="button" class="${cls}" data-ux-action="${action}" data-x="${info.x}" data-y="${info.y}"${extra}>${esc(label)}</button>`;
+    const actions = (info.actions ?? []).map((a) => {
+      const titleText = a.title ?? (a.kind === 'demolish' ? DEMOLISH_TITLE : undefined);
+      const extra = `${titleText ? ` title="${esc(titleText)}"` : ''}${a.disabled ? ' disabled' : ''}`;
+      return actionButton(a.kind, a.label, extra, `secondary-btn inspect-action--${a.kind}`);
+    });
     if (info.canRideCoaster) {
       actions.push(
         actionButton('ride-coaster', '🎢 Ride', ' title="Ride this coaster from the front seat in the live 3D city"')

@@ -123,7 +123,70 @@ export type PlacementValidationHost = WorldContext & Pick<
   viaductInTheWay: (t: Tile, st: StructureType) => boolean;
 };
 
-export function isUniqueLandmarkAlreadyBuiltInWorld(host: PlacementValidationHost, civId: number, st: StructureType): boolean {
+export interface RelocateIgnoreContext {
+  origin: Coord;
+  w: number;
+  h: number;
+  structure: StructureType;
+}
+
+function inIgnoreBox(x: number, y: number, ignore?: RelocateIgnoreContext): boolean {
+  if (!ignore) return false;
+  return (
+    x >= ignore.origin.x &&
+    x < ignore.origin.x + ignore.w &&
+    y >= ignore.origin.y &&
+    y < ignore.origin.y + ignore.h
+  );
+}
+
+/**
+ * Shallow copy of a tile inside `ignore` with the moving building treated as absent.
+ * Terrain, elevation, deposits, pipes, subway tunnel, district, and overhead decks stay intact.
+ */
+function maskTileForIgnore(cell: Tile, ignore: RelocateIgnoreContext): Tile {
+  const movingSubway = ignore.structure === 'metro_station' || ignore.structure === 'grand_central_hall';
+  return {
+    ...cell,
+    structure: 'none',
+    multiTileOrigin: null,
+    multiTileSize: null,
+    historic: false,
+    cemeteryUsed: 0,
+    cemeteryConsecrated: false,
+    landfillFill: undefined,
+    hasSubwayStation: movingSubway ? false : cell.hasSubwayStation,
+    subwayStationRot: movingSubway ? undefined : cell.subwayStationRot,
+    elevatedDeck: ignore.structure === 'highway_interchange' ? undefined : cell.elevatedDeck,
+  };
+}
+
+/** Creates a read-only tile grid view masking only rows touched by `ignore`. */
+function createMaskedTiles(tiles: Tile[][], ignore: RelocateIgnoreContext): Tile[][] {
+  const copy = tiles.slice();
+  const y0 = Math.max(0, ignore.origin.y);
+  const y1 = Math.min(tiles.length, ignore.origin.y + ignore.h);
+  const x0 = Math.max(0, ignore.origin.x);
+  const x1 = Math.min(MAP_SIZE, ignore.origin.x + ignore.w);
+  for (let y = y0; y < y1; y++) {
+    const srcRow = tiles[y];
+    if (!srcRow) continue;
+    const row = srcRow.slice();
+    const rowEnd = Math.min(x1, row.length);
+    for (let x = x0; x < rowEnd; x++) {
+      row[x] = maskTileForIgnore(srcRow[x], ignore);
+    }
+    copy[y] = row;
+  }
+  return copy;
+}
+
+export function isUniqueLandmarkAlreadyBuiltInWorld(
+  host: PlacementValidationHost,
+  civId: number,
+  st: StructureType,
+  ignore?: RelocateIgnoreContext
+): boolean {
     if (
       st !== 'mayors_manor' &&
       st !== 'mayors_statue' &&
@@ -134,8 +197,10 @@ export function isUniqueLandmarkAlreadyBuiltInWorld(host: PlacementValidationHos
     ) {
       return false;
     }
+    if (ignore && st === ignore.structure) return false;
     for (let y = 0; y < MAP_SIZE; y++) {
       for (let x = 0; x < MAP_SIZE; x++) {
+        if (inIgnoreBox(x, y, ignore)) continue;
         const cell = host.tiles[y][x];
         if (cell.ownerCivId === civId && cell.structure === st && isMultiTilePrimary(cell)) {
           return true;
@@ -271,16 +336,21 @@ export function footprintCellsFitInWorld(
     base: Tile,
     overWater: boolean,
     civId: number,
-    relaxed: boolean
+    relaxed: boolean,
+    ignore?: RelocateIgnoreContext
   ): boolean {
+    const maskedTiles = ignore ? createMaskedTiles(host.tiles, ignore) : null;
     for (let dy = 0; dy < mh; dy++) {
       for (let dx = 0; dx < mw; dx++) {
         const nx = ox + dx;
         const ny = oy + dy;
         if (!inBounds(nx, ny)) return false;
         const cell = host.tiles[ny][nx];
-        if (airportPieceOverlap(st, cell.structure)) return false; // [review-fix]
-        if (seaportPieceOverlap(st, cell.structure)) return false;
+        const selfCell = inIgnoreBox(nx, ny, ignore);
+        if (!selfCell) {
+          if (airportPieceOverlap(st, cell.structure)) return false; // [review-fix]
+          if (seaportPieceOverlap(st, cell.structure)) return false;
+        }
         if (overWater) {
           // shallow open water (own replaceable structures allowed by canOverwriteCellWithDecree) or flat shore land
           const shallow = cell.elevation === 0 && cell.terrain === 'water';
@@ -299,17 +369,21 @@ export function footprintCellsFitInWorld(
         } else if (relaxed) {
           // up to one step of slope, dry land only, nothing built (trees and resource nodes are fine)
           if (cell.elevation <= 0 || Math.abs(cell.elevation - base.elevation) > 1) return false;
-          if (cell.structure !== 'none' || cell.terrain === 'water' || cell.terrain === 'deep_water') return false;
+          if ((!selfCell && cell.structure !== 'none') || cell.terrain === 'water' || cell.terrain === 'deep_water') return false;
         } else if (cell.elevation !== base.elevation) {
           return false;
         }
+        const effectiveCell = selfCell ? maskedTiles![ny][nx] : cell;
+        const overwritable = selfCell
+          ? canBuildOver(maskedTiles!, effectiveCell, civId, st)
+          : host.canOverwriteCellWithDecree(cell, civId);
         if (
           cell.terrain === 'lava' ||
-          !host.canOverwriteCellWithDecree(cell, civId) ||
+          !overwritable ||
           (!EL_RAIL_INLINE_STOPS.has(st)
-            ? isElevatedDeckOverhead(cell, host.tiles)
-            : cell.elevatedDeck?.kind === 'highway' ||
-              (isElevatedDeckOverhead(cell, host.tiles) && cell.structure !== 'none' && cell.structure !== 'rail_track'))
+            ? isElevatedDeckOverhead(effectiveCell, host.tiles)
+            : effectiveCell.elevatedDeck?.kind === 'highway' ||
+              (isElevatedDeckOverhead(effectiveCell, host.tiles) && effectiveCell.structure !== 'none' && effectiveCell.structure !== 'rail_track'))
         ) {
           return false;
         }
@@ -325,7 +399,8 @@ export function canPlaceMultiTileAtInWorld(
     mw: number,
     mh: number,
     st: StructureType,
-    rot: 0 | 1 | 2 | 3 = host.activeDecreeRotation
+    rot: 0 | 1 | 2 | 3 = host.activeDecreeRotation,
+    ignore?: RelocateIgnoreContext
   ): boolean {
     const fixedDims = getFixedMultiTileDims(st, rot);
     const isInterchange = st === 'highway_interchange' && ((mw === 3 && mh === 3) || (mw === 4 && mh === 4));
@@ -336,9 +411,13 @@ export function canPlaceMultiTileAtInWorld(
     if (isMultiTile2x2(st) && (mw < 2 || mh < 2 || mw > 4 || mh > 4)) return false;
     if (st === 'landfill' && (mw < 1 || mh < 1 || mw > LANDFILL_MAX_LOT_DIM || mh > LANDFILL_MAX_LOT_DIM)) return false;
     const chosen = host.getChosenCiv();
+    const maskedTiles = ignore ? createMaskedTiles(host.tiles, ignore) : null;
     if (!host.infiniteMana && STRUCTURE_DEFS[st].minEra > chosen.era) return false;
     if (!getLandmarkUnlockStatus(host, chosen, st).unlocked) return false;
-    if (!canPlaceCleanTech(host, st, ox, oy).ok) return false;
+    const cleanTechCtx = maskedTiles
+      ? ({ tiles: maskedTiles, chosenCivId: host.chosenCivId, civs: host.civs } as WorldContext)
+      : host;
+    if (!canPlaceCleanTech(cleanTechCtx, st, ox, oy).ok) return false;
     if (isMegaWonder(st)) {
       const mwGate = getMegaWonderUnlockStatus(
         host,
@@ -348,8 +427,11 @@ export function canPlaceMultiTileAtInWorld(
       );
       if (!mwGate.unlocked) return false;
     }
-    if (host.isUniqueLandmarkAlreadyBuilt(chosen.id, st)) return false;
-    if (st === 'wonder' && chosen.wonderBuilt) return false;
+    const alreadyBuilt = ignore
+      ? isUniqueLandmarkAlreadyBuiltInWorld(host, chosen.id, st, ignore)
+      : host.isUniqueLandmarkAlreadyBuilt(chosen.id, st);
+    if (alreadyBuilt) return false;
+    if (st === 'wonder' && chosen.wonderBuilt && !(ignore && ignore.structure === 'wonder')) return false;
     const base = host.tiles[oy]?.[ox];
     // [feat-living-waterfronts] arcade piers and marina berths may stand partly over shallow water
     const overWater = st === 'arcade_pier' || st === 'marina_berth';
@@ -368,7 +450,7 @@ export function canPlaceMultiTileAtInWorld(
     ) {
       return false;
     }
-    if (st === 'hydro_dam' && !canPlaceHydroDamAt(host.tiles, ox, oy, mw, mh, rot).ok) return false;
+    if (st === 'hydro_dam' && !canPlaceHydroDamAt(maskedTiles ?? host.tiles, ox, oy, mw, mh, rot).ok) return false;
     if (
       (st === 'cargo_seaport' ||
         st === 'cruise_terminal' ||
@@ -382,13 +464,27 @@ export function canPlaceMultiTileAtInWorld(
     // Normal footprint rule first (flat ground, own buildings may be replaced). Only when that fails does a dome or
     // tower beside a natural setpiece get the relaxed rule (gentle slope, keeps trees and resources, never clears a
     // building), so a flat site behaves exactly as it did before the setpiece rule existed.
-    if (!host.footprintCellsFit(ox, oy, mw, mh, st, base, overWater, chosen.id, false)) {
-      if (!host.canRelaxFootprint(st, ox, oy)) return false;
-      if (!host.footprintCellsFit(ox, oy, mw, mh, st, base, overWater, chosen.id, true)) return false;
+    const normalFits = ignore
+      ? footprintCellsFitInWorld(host, ox, oy, mw, mh, st, base, overWater, chosen.id, false, ignore)
+      : host.footprintCellsFit(ox, oy, mw, mh, st, base, overWater, chosen.id, false);
+    if (!normalFits) {
+      const canRelax = ignore
+        ? (st === 'botanical_dome' || st === 'observation_tower') &&
+          reserveRelaxesTerrain(st, ox, oy, maskedTiles!, reefClimateOf(host.climate, host.mapPreset))
+        : host.canRelaxFootprint(st, ox, oy);
+      if (!canRelax) return false;
+      const relaxedFits = ignore
+        ? footprintCellsFitInWorld(host, ox, oy, mw, mh, st, base, overWater, chosen.id, true, ignore)
+        : host.footprintCellsFit(ox, oy, mw, mh, st, base, overWater, chosen.id, true);
+      if (!relaxedFits) return false;
     }
 
-    if (host.placementVeto(st, ox, oy, mw, mh) !== null) return false; // [feat-living-waterfronts]
-    if (needsWaterIntake(st) && !touchesIntakeWater(host.tiles, ox, oy, mw, mh)) return false;
+    const veto = ignore
+      ? (reservePlacementVeto(st, ox, oy, maskedTiles!, mw, mh, reefClimateOf(host.climate, host.mapPreset)) ??
+          waterfrontPlacementVeto(st, ox, oy, maskedTiles!, mw, mh))
+      : host.placementVeto(st, ox, oy, mw, mh);
+    if (veto !== null) return false; // [feat-living-waterfronts]
+    if (needsWaterIntake(st) && !touchesIntakeWater(maskedTiles ?? host.tiles, ox, oy, mw, mh)) return false;
     const needsCoast =
       st === 'cargo_seaport' ||
       st === 'cruise_terminal' ||
@@ -522,26 +618,63 @@ export function allUnderViaductInWorld(host: PlacementValidationHost, coords: Co
     );
   }
 
-export function canPlaceDecreeAtInWorld(host: PlacementValidationHost, t: Tile, st: StructureType): boolean {
+export function canPlaceDecreeAtInWorld(
+  host: PlacementValidationHost,
+  t: Tile,
+  st: StructureType,
+  ignore?: RelocateIgnoreContext
+): boolean {
     if (st === 'none' || t.terrain === 'lava') return false;
     if (st === 'coal_mine' && !isCoalSeam(t)) return false; // a Coal Mine stands on a seam and on nothing else
     if (st === 'oil_derrick' && !isOilField(t)) return false; // an Oil Derrick stands on an oil field and on nothing else
-    if (host.viaductInTheWay(t, st)) return false;
+    const maskedTiles = ignore ? createMaskedTiles(host.tiles, ignore) : null;
+    const selfCell = inIgnoreBox(t.x, t.y, ignore);
+    const effectiveT = selfCell ? maskedTiles![t.y][t.x] : t;
+    if (ignore) {
+      const blockedByViaduct = EL_RAIL_INLINE_STOPS.has(st)
+        ? isElevatedDeckOverhead(effectiveT, maskedTiles!) &&
+          (effectiveT.elevatedDeck?.kind === 'highway' ||
+            (effectiveT.structure !== 'none' && effectiveT.structure !== 'rail_track'))
+        : viaductBlocks(effectiveT, st, maskedTiles!);
+      if (blockedByViaduct) return false;
+      if (isMultiTile2x2(st)) {
+        const inlineStop = EL_RAIL_INLINE_STOPS.has(st);
+        for (let dy = 0; dy < 2; dy++) {
+          for (let dx = 0; dx < 2; dx++) {
+            const c = maskedTiles![t.y + dy]?.[t.x + dx];
+            if (!isElevatedDeckOverhead(c, maskedTiles!)) continue;
+            if (
+              inlineStop &&
+              c.elevatedDeck?.kind !== 'highway' &&
+              (c.structure === 'none' || c.structure === 'rail_track')
+            ) {
+              continue;
+            }
+            return false;
+          }
+        }
+      }
+    } else if (host.viaductInTheWay(t, st)) {
+      return false;
+    }
     const chosen = host.getChosenCiv();
     // Allow boring Mountain Tunnels for roads & rail tracks through elevation >= 3 ridges, plus mountain broadcast towers
     if (t.elevation >= 3 && st !== 'road' && st !== 'rail_track' && st !== 'broadcast_tower') return false;
     if (!host.infiniteMana && STRUCTURE_DEFS[st].minEra > chosen.era) return false;
     if (!getLandmarkUnlockStatus(host, chosen, st).unlocked) return false;
-    if (host.isUniqueLandmarkAlreadyBuilt(chosen.id, st)) return false;
-    if (st === 'wonder' && chosen.wonderBuilt) return false;
+    const alreadyBuilt = ignore
+      ? isUniqueLandmarkAlreadyBuiltInWorld(host, chosen.id, st, ignore)
+      : host.isUniqueLandmarkAlreadyBuilt(chosen.id, st);
+    if (alreadyBuilt) return false;
+    if (st === 'wonder' && chosen.wonderBuilt && !(ignore && ignore.structure === 'wonder')) return false;
     if ((st === 'road' || st === 'bridge') && !host.infiniteMana && ROAD_STYLE_DEFS[host.activeRoadStyle].minEra > chosen.era) {
       return false;
     }
     if (st === 'aqueduct') {
-      if (t.ownerCivId !== null && t.ownerCivId !== chosen.id) return false;
-      if (t.waterPipe || t.structure === 'aqueduct') return false;
-      if (t.elevation === 0) {
-        return t.structure === 'bridge' || t.structure === 'rail_bridge';
+      if (effectiveT.ownerCivId !== null && effectiveT.ownerCivId !== chosen.id) return false;
+      if (effectiveT.waterPipe || effectiveT.structure === 'aqueduct') return false;
+      if (effectiveT.elevation === 0) {
+        return effectiveT.structure === 'bridge' || effectiveT.structure === 'rail_bridge';
       }
       return true;
     }
@@ -554,12 +687,18 @@ export function canPlaceDecreeAtInWorld(host: PlacementValidationHost, t: Tile, 
           const ny = t.y + dy;
           if (!inBounds(nx, ny)) return false;
           const cell = host.tiles[ny][nx];
-          if (airportPieceOverlap(st, cell.structure)) return false; // [review-fix]
-          if (seaportPieceOverlap(st, cell.structure)) return false;
+          const isSelf = inIgnoreBox(nx, ny, ignore);
+          if (!isSelf) {
+            if (airportPieceOverlap(st, cell.structure)) return false; // [review-fix]
+            if (seaportPieceOverlap(st, cell.structure)) return false;
+          }
+          const cellOk = isSelf
+            ? canBuildOver(maskedTiles!, maskedTiles![ny][nx], chosen.id, st)
+            : host.canOverwriteCellWithDecree(cell, chosen.id);
           if (
             cell.terrain === 'lava' ||
             cell.elevation !== baseElev ||
-            !host.canOverwriteCellWithDecree(cell, chosen.id)
+            !cellOk
           ) {
             return false;
           }
@@ -567,20 +706,29 @@ export function canPlaceDecreeAtInWorld(host: PlacementValidationHost, t: Tile, 
       }
       return true;
     }
-    if (!host.canOverwriteCellWithDecree(t, chosen.id, st)) return false;
-    if (airportPieceOverlap(st, t.structure)) return false; // [review-fix] never delete a runway for a hangar
-    if (seaportPieceOverlap(st, t.structure)) return false;
-    if (host.placementVeto(st, t.x, t.y, 1, 1) !== null) return false; // [feat-living-waterfronts]
+    const cellOk = selfCell
+      ? canBuildOver(maskedTiles!, effectiveT, chosen.id, st)
+      : host.canOverwriteCellWithDecree(t, chosen.id, st);
+    if (!cellOk) return false;
+    if (!selfCell) {
+      if (airportPieceOverlap(st, t.structure)) return false; // [review-fix] never delete a runway for a hangar
+      if (seaportPieceOverlap(st, t.structure)) return false;
+    }
+    const veto = ignore
+      ? (reservePlacementVeto(st, t.x, t.y, maskedTiles!, 1, 1, reefClimateOf(host.climate, host.mapPreset)) ??
+          waterfrontPlacementVeto(st, t.x, t.y, maskedTiles!, 1, 1))
+      : host.placementVeto(st, t.x, t.y, 1, 1);
+    if (veto !== null) return false; // [feat-living-waterfronts]
     // A road, rail or bridge drag never tears down an expressway interchange it (or an earlier drag) built at a
     // junction. Demolish and clear tools do not go through here.
     if (
-      t.elevatedDeck?.atGrade &&
+      effectiveT.elevatedDeck?.atGrade &&
       (st === 'road' || st === 'rail_track' || st === 'bridge' || st === 'rail_bridge' || st === 'drawbridge')
     ) {
       return false;
     }
     if (st === 'sea_fort') {
-      if (t.structure === 'sea_fort') return false;
+      if (effectiveT.structure === 'sea_fort') return false;
       if (t.elevation === 0 && t.terrain === 'water') {
         for (let dy = -2; dy <= 2; dy++) {
           for (let dx = -2; dx <= 2; dx++) {
@@ -680,10 +828,10 @@ export function canPlaceDecreeAtInWorld(host: PlacementValidationHost, t: Tile, 
     }
     if (t.elevation === 0) return false;
     if (st === 'fishery_cannery') {
-      return t.elevation >= 1 && t.elevation <= 2 && touchesIntakeWater(host.tiles, t.x, t.y, 1, 1);
+      return t.elevation >= 1 && t.elevation <= 2 && touchesIntakeWater(maskedTiles ?? host.tiles, t.x, t.y, 1, 1);
     }
     if (st === 'water_taxi_stop') {
-      if (t.elevation < 1 || t.elevation > 2 || t.structure === 'water_taxi_stop') return false;
+      if (t.elevation < 1 || t.elevation > 2 || effectiveT.structure === 'water_taxi_stop') return false;
       return [
         [1, 0],
         [-1, 0],
@@ -691,13 +839,13 @@ export function canPlaceDecreeAtInWorld(host: PlacementValidationHost, t: Tile, 
         [0, -1],
       ].some(([dx, dy]) => inBounds(t.x + dx, t.y + dy) && isWaterTaxiNavigable(host.tiles[t.y + dy][t.x + dx]));
     }
-    if (needsWaterIntake(st) && !getFixedMultiTileDims(st)) return touchesIntakeWater(host.tiles, t.x, t.y, 1, 1);
+    if (needsWaterIntake(st) && !getFixedMultiTileDims(st)) return touchesIntakeWater(maskedTiles ?? host.tiles, t.x, t.y, 1, 1);
     if (st === 'canal') {
       if (t.structure === 'canal') return (t.canalStyle ?? 'venetian') !== host.activeCanalStyle;
       return t.elevation >= 1 && t.elevation <= 2;
     }
     if (st === 'ferry_terminal') {
-      if (t.elevation !== 1 || t.structure === 'ferry_terminal') return false;
+      if (t.elevation !== 1 || effectiveT.structure === 'ferry_terminal') return false;
       return [
         [1, 0],
         [-1, 0],
@@ -706,7 +854,7 @@ export function canPlaceDecreeAtInWorld(host: PlacementValidationHost, t: Tile, 
       ].some(([dx, dy]) => inBounds(t.x + dx, t.y + dy) && isNavigableWater(host.tiles[t.y + dy][t.x + dx]));
     }
     if (st === 'quay') {
-      if (t.elevation !== 1 || t.structure === 'quay') return false;
+      if (t.elevation !== 1 || effectiveT.structure === 'quay') return false;
       return [
         [1, 0],
         [-1, 0],
@@ -721,15 +869,16 @@ export function canPlaceDecreeAtInWorld(host: PlacementValidationHost, t: Tile, 
       return true;
     }
     if (st === 'metro_station') {
-      if (t.hasSubwayStation || t.structure === 'metro_station') return false;
+      if (effectiveT.hasSubwayStation || effectiveT.structure === 'metro_station') return false;
       return true;
     }
     if (st === 'gate') {
-      return t.structure !== 'gate';
+      return effectiveT.structure !== 'gate';
     }
     if (st === 'town_hall') {
       for (let y = 0; y < MAP_SIZE; y++) {
         for (let x = 0; x < MAP_SIZE; x++) {
+          if (inIgnoreBox(x, y, ignore)) continue;
           if (host.tiles[y][x].structure === 'town_hall' && Math.hypot(x - t.x, y - t.y) < 8) {
             return false;
           }
@@ -787,13 +936,16 @@ export function canPlaceDecreeAtInWorld(host: PlacementValidationHost, t: Tile, 
       // Spacing: income is shared between neighbouring plazas, so crowding them gains nothing
       for (let dy = -2; dy <= 2; dy++) {
         for (let dx = -2; dx <= 2; dx++) {
-          if ((dx || dy) && inBounds(t.x + dx, t.y + dy) && host.tiles[t.y + dy][t.x + dx].structure === 'service_plaza') return false;
+          const nx = t.x + dx;
+          const ny = t.y + dy;
+          if (inIgnoreBox(nx, ny, ignore)) continue;
+          if ((dx || dy) && inBounds(nx, ny) && host.tiles[ny][nx].structure === 'service_plaza') return false;
         }
       }
       return true;
     }
     if (st === 'transit_portal') {
-      return t.structure !== 'transit_portal' && t.elevation > 0 && t.elevation < 3;
+      return effectiveT.structure !== 'transit_portal' && t.elevation > 0 && t.elevation < 3;
     }
     return true;
   }

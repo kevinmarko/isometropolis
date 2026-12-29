@@ -123,8 +123,8 @@ deps.canvas.addEventListener(
     const labels = deps.renderer3d?.districtLabels;
     // the underground view does not redraw the 3D labels, so the last drawn ones must not stay clickable
     if (e.button !== 0 || deps.photoModeCtrl.isActive() || deps.viewLayer !== 'surface' || !labels || deps.spacePan.held) return;
-    // [review-fix] U1: with Zones, Roads, a stamp or a blueprint capture armed the click belongs to that tool, not the label
-    if (deps.activeTool !== 'inspect' || deps.sculptMode.isActive() || deps.blueprintsActive() || deps.stamps.getActiveThemeParkStamp() || deps.stamps.getActiveCustomCoasterStamp() || deps.lineBuilder.isActive()) return;
+    // [review-fix] U1: with Zones, Roads, a stamp, relocate, or a blueprint capture armed the click belongs to that tool, not the label
+    if (deps.activeTool !== 'inspect' || deps.sculptMode.isActive() || deps.blueprintsActive() || deps.stamps.getActiveThemeParkStamp() || deps.stamps.getActiveCustomCoasterStamp() || deps.stamps.isRelocateActive() || deps.lineBuilder.isActive()) return;
     const { sx, sy } = getCanvasCoords(e);
     const id = labels.pick(sx, sy);
     if (id === null) return;
@@ -162,6 +162,10 @@ deps.canvas.addEventListener('pointerdown', (e) => {
     return;
   }
   // [/feat-blueprints]
+  if (e.button === 2 && deps.stamps.isRelocateActive()) {
+    deps.stamps.cancelRelocateSession(false);
+    return;
+  }
   if (e.button === 2 && deps.stamps.getActiveCustomCoasterStamp()) {
     deps.cancelCustomCoasterStamp(false);
     return;
@@ -192,6 +196,10 @@ deps.canvas.addEventListener('pointerdown', (e) => {
     return;
   }
   // [/feat-blueprints]
+  if (e.button === 0 && onMap && deps.stamps.isRelocateActive() && !deps.photoModeCtrl.isActive() && !deps.spacePan.held) {
+    deps.stamps.handleRelocateClick(picked.tx, picked.ty);
+    return;
+  }
   const coasterStampDown = deps.stamps.getActiveCustomCoasterStamp();
   if (e.button === 0 && onMap && coasterStampDown && !deps.photoModeCtrl.isActive() && !deps.spacePan.held) {
     const stamp = coasterStampDown;
@@ -373,6 +381,7 @@ deps.canvas.addEventListener('pointermove', (e) => {
       !deps.blueprintsActive() &&
       !deps.stamps.getActiveThemeParkStamp() &&
       !deps.stamps.getActiveCustomCoasterStamp() &&
+      !deps.stamps.isRelocateActive() &&
       !deps.lineBuilder.isActive() &&
       deps.renderer3d !== null &&
       deps.renderer3d.districtLabels.pick(sx, sy) !== null;

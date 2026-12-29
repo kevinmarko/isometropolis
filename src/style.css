@@ -1480,8 +1480,9 @@ input[type='checkbox'][switch]:focus-visible {
   left: 12px;
   pointer-events: none;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 4px 8px;
   padding: 5px 10px;
   border-radius: 8px;
   background: rgba(14, 22, 40, 0.94);
@@ -1492,6 +1493,7 @@ input[type='checkbox'][switch]:focus-visible {
 
 .tool-hint-pill strong {
   color: var(--gold);
+  white-space: nowrap;
 }
 
 .tool-hint-pill .mini-btn[aria-pressed='true'] {
@@ -7017,3 +7019,36 @@ dialog.cmd-palette-dialog::backdrop {
 body.photo-mode #sculpt-mode-bar {
   display: none;
 }
+
+/* Inspect action strip: Relocate Building button (cyan-teal accent matching HUD dark glass). */
+#inspect-actions .inspect-action--relocate,
+.inspect-action--relocate {
+  border-color: rgba(45, 212, 191, 0.55);
+  background: linear-gradient(180deg, rgba(14, 165, 233, 0.2), rgba(20, 184, 166, 0.16));
+  color: #ccfbf1;
+}
+
+#inspect-actions .inspect-action--relocate:hover:not(:disabled),
+.inspect-action--relocate:hover:not(:disabled) {
+  border-color: #2dd4bf;
+  background: linear-gradient(180deg, rgba(14, 165, 233, 0.34), rgba(45, 212, 191, 0.28));
+  color: #f0fdfa;
+  box-shadow: 0 0 0 1px rgba(45, 212, 191, 0.28);
+}
+
+#inspect-actions .inspect-action--relocate:focus-visible,
+.inspect-action--relocate:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 1px;
+}
+
+#inspect-actions .inspect-action--relocate:disabled,
+.inspect-action--relocate:disabled {
+  opacity: 0.72;
+  cursor: not-allowed;
+  border-color: rgba(45, 212, 191, 0.25);
+  background: rgba(15, 23, 42, 0.45);
+  color: var(--text-muted);
+  box-shadow: none;
+}
+

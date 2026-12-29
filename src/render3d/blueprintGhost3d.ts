@@ -50,12 +50,12 @@ export interface GhostGeometry {
   blockedCount: number;
 }
 
-/** Per-state tint (linear 0..1). */
+/** Per-state tint (true linear 0..1 for SRGBColorSpace output without tone mapping). */
 export const GHOST_COLORS: Record<GhostState, readonly [number, number, number]> = {
-  ok: [0.18, 0.86, 0.38],
-  blocked: [0.95, 0.24, 0.24],
-  noop: [0.45, 0.72, 0.98],
-  select: [0.13, 0.83, 0.93],
+  ok: [0.03, 0.52, 0.11],
+  blocked: [0.75, 0.04, 0.04],
+  noop: [0.16, 0.48, 0.94],
+  select: [0.02, 0.46, 0.72],
   draft_road: [0.22, 0.78, 0.96],
   draft_transit: [0.68, 0.44, 0.98],
   draft_zone: [0.24, 0.86, 0.56],
@@ -65,7 +65,7 @@ export const GHOST_COLORS: Record<GhostState, readonly [number, number, number]>
 export const SOLID_FILL_OPACITY = 0.46;
 export const SOLID_LINE_OPACITY = 0.95;
 /** The see-through pass (shows the ghost behind a building) relative to the solid pass. */
-export const HIDDEN_FACTOR = 0.3;
+export const HIDDEN_FACTOR = 0.45;
 
 function emptyGeometry(): GhostGeometry {
   return {
@@ -111,29 +111,38 @@ export function buildBlueprintGhostGeometry(input: GhostInput | null, h: MarkHei
       }
     }
   }
-  // Outline: the stamp rectangle if given, else the outer edge of the painted tiles.
-  const outlineSet = new Set<string>();
+  // Outline: the stamp rectangle (plus any separate 'select' source footprint), else the outer edge of the painted tiles.
+  const outlineSets: Set<string>[] = [];
   if (input.outline) {
+    const destSet = new Set<string>();
     const o = input.outline;
-    for (let y = o.y; y < o.y + o.h; y++) for (let x = o.x; x < o.x + o.w; x++) outlineSet.add(`${x},${y}`);
+    for (let y = o.y; y < o.y + o.h; y++) for (let x = o.x; x < o.x + o.w; x++) destSet.add(`${x},${y}`);
+    outlineSets.push(destSet);
+    const selectSet = new Set<string>();
+    for (const t of input.tiles) {
+      if (t.state === 'select') selectSet.add(`${t.x},${t.y}`);
+    }
+    if (selectSet.size > 0) outlineSets.push(selectSet);
   } else {
-    for (const k of seen) outlineSet.add(k);
+    outlineSets.push(seen);
   }
-  for (const e of outerEdges(outlineSet)) {
-    g.edgeCount++;
-    const { x, y, dir } = e;
-    let ax: number, az: number, bx: number, bz: number, nx: number, nz: number;
-    if (dir === 0) { ax = x; az = y; bx = x + 1; bz = y; nx = 0; nz = 1; }
-    else if (dir === 1) { ax = x + 1; az = y; bx = x + 1; bz = y + 1; nx = -1; nz = 0; }
-    else if (dir === 2) { ax = x; az = y + 1; bx = x + 1; bz = y + 1; nx = 0; nz = -1; }
-    else { ax = x; az = y; bx = x; bz = y + 1; nx = 1; nz = 0; }
-    for (let s = 0; s < FILL_SUB; s++) {
-      const x0 = ax + ((bx - ax) * s) / FILL_SUB, z0 = az + ((bz - az) * s) / FILL_SUB;
-      const x1 = ax + ((bx - ax) * (s + 1)) / FILL_SUB, z1 = az + ((bz - az) * (s + 1)) / FILL_SUB;
-      const i0 = g.linePositions.length / 3;
-      const pts: [number, number][] = [[x0, z0], [x1, z1], [x1 + nx * LINE_W, z1 + nz * LINE_W], [x0 + nx * LINE_W, z0 + nz * LINE_W]];
-      for (const [px, pz] of pts) g.linePositions.push(px, h(px, pz, x, y) + LINE_LIFT, pz);
-      g.lineIndices.push(i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3);
+  for (const outlineSet of outlineSets) {
+    for (const e of outerEdges(outlineSet)) {
+      g.edgeCount++;
+      const { x, y, dir } = e;
+      let ax: number, az: number, bx: number, bz: number, nx: number, nz: number;
+      if (dir === 0) { ax = x; az = y; bx = x + 1; bz = y; nx = 0; nz = 1; }
+      else if (dir === 1) { ax = x + 1; az = y; bx = x + 1; bz = y + 1; nx = -1; nz = 0; }
+      else if (dir === 2) { ax = x; az = y + 1; bx = x + 1; bz = y + 1; nx = 0; nz = -1; }
+      else { ax = x; az = y; bx = x; bz = y + 1; nx = 1; nz = 0; }
+      for (let s = 0; s < FILL_SUB; s++) {
+        const x0 = ax + ((bx - ax) * s) / FILL_SUB, z0 = az + ((bz - az) * s) / FILL_SUB;
+        const x1 = ax + ((bx - ax) * (s + 1)) / FILL_SUB, z1 = az + ((bz - az) * (s + 1)) / FILL_SUB;
+        const i0 = g.linePositions.length / 3;
+        const pts: [number, number][] = [[x0, z0], [x1, z1], [x1 + nx * LINE_W, z1 + nz * LINE_W], [x0 + nx * LINE_W, z0 + nz * LINE_W]];
+        for (const [px, pz] of pts) g.linePositions.push(px, h(px, pz, x, y) + LINE_LIFT, pz);
+        g.lineIndices.push(i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3);
+      }
     }
   }
   return g;

@@ -4273,3 +4273,39 @@ export interface WorldContext {
   unslotArtifact?(civId: number, artifactId: string): boolean;
   autoCurateArtifacts?(civId: number): number;
 }
+
+export interface RelocateCost {
+  wood: number;
+  stone: number;
+  gold: number;
+}
+
+export interface RelocateSourceInfo {
+  ok: boolean;
+  origin: Coord;
+  w: number;
+  h: number;
+  structure: StructureType;
+  rot: 0 | 1 | 2 | 3;
+  cost: RelocateCost;
+  label: string;
+  reason?: string;
+}
+
+export interface RelocateTargetPreview {
+  ok: boolean;
+  origin: Coord;
+  w: number;
+  h: number;
+  rot: 0 | 1 | 2 | 3;
+  cells: Array<{ x: number; y: number; ok: boolean }>;
+  cost: RelocateCost;
+  reason?: string;
+}
+
+export interface RelocateOutcome {
+  ok: boolean;
+  reason?: string;
+  newOrigin?: Coord;
+  cost?: RelocateCost;
+}
