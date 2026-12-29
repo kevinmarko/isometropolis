@@ -9,6 +9,7 @@ import {
   isUniqueMegaFactory,
   isValidOreExtractorSite,
 } from '../industryChains.ts';
+import { isStructureUnlockedForCiv } from '../techTree.ts';
 
 
 import {
@@ -29,7 +30,6 @@ import {
   MAX_UPGRADE_LEVEL,
   MEGA_WONDER_DEFS,
   ROAD_STYLE_DEFS,
-  STRUCTURE_DEFS,
   canMergeMultiTileBuilding,
   getEffectiveRoadStyle,
   getFixedMultiTileDims,
@@ -341,7 +341,7 @@ export function canPlaceMultiTileAtInWorld(
     if (isMultiTile2x2(st) && (mw < 2 || mh < 2 || mw > 4 || mh > 4)) return false;
     if (st === 'landfill' && (mw < 1 || mh < 1 || mw > LANDFILL_MAX_LOT_DIM || mh > LANDFILL_MAX_LOT_DIM)) return false;
     const chosen = host.getChosenCiv();
-    if (!host.infiniteMana && STRUCTURE_DEFS[st].minEra > chosen.era) return false;
+    if (!isStructureUnlockedForCiv(host, chosen, st)) return false;
     if (!getLandmarkUnlockStatus(host, chosen, st).unlocked) return false;
     if (!canPlaceCleanTech(host, st, ox, oy).ok) return false;
     if (isMegaWonder(st)) {
@@ -452,7 +452,7 @@ export function passesUnderExpresswayInWorld(host: PlacementValidationHost, t: T
 
   /** True when the chosen civ's age (or Inf. Mana) allows `st`. */
 export function eraAllowsInWorld(host: PlacementValidationHost, st: StructureType): boolean {
-    return host.infiniteMana || (STRUCTURE_DEFS[st]?.minEra ?? 1) <= host.getChosenCiv().era;
+    return isStructureUnlockedForCiv(host, host.getChosenCiv(), st);
   }
 
   /** True when any tile of the footprint has a raised deck over it. */
@@ -538,7 +538,7 @@ export function canPlaceDecreeAtInWorld(host: PlacementValidationHost, t: Tile, 
     const chosen = host.getChosenCiv();
     // Allow boring Mountain Tunnels for roads & rail tracks through elevation >= 3 ridges, plus mountain broadcast towers
     if (t.elevation >= 3 && st !== 'road' && st !== 'rail_track' && st !== 'broadcast_tower' && st !== 'cell_tower' && st !== 'early_warning_radar') return false;
-    if (!host.infiniteMana && STRUCTURE_DEFS[st].minEra > chosen.era) return false;
+    if (!isStructureUnlockedForCiv(host, chosen, st)) return false;
     if (!getLandmarkUnlockStatus(host, chosen, st).unlocked) return false;
     if (host.isUniqueLandmarkAlreadyBuilt(chosen.id, st)) return false;
     if (st === 'wonder' && chosen.wonderBuilt) return false;

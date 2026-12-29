@@ -2308,8 +2308,46 @@ export interface CommuteStats {
   evacuationActive?: boolean;
   /** Derived disaster preparedness & evacuation report (not saved; rebuilt per evaluateCitySystems pass). */
   evacuationReport?: EvacuationReport;
+  /** (saved) Opt-in Civic Tech Tree early-specialization progression (sim/techTree.ts). */
+  techTreeEnabled?: boolean;
+  /** (saved) Cumulative Development Points earned (monotonic recompute). */
+  devPointsEarned?: number;
+  /** (saved) Cumulative Development Points spent on specialization nodes. */
+  devPointsSpent?: number;
+  /** (saved) IDs of unlocked Civic Tech Tree specialization nodes. */
+  unlockedTechIds?: TechNodeId[];
   /** (saved) Number of earthquake disasters survived by this city. */
   earthquakesSurvived?: number;
+}
+
+export type TechBranchId = 'transit' | 'clean_tech' | 'tourism' | 'industry' | 'civic';
+
+export type TechNodeId =
+  | 'rapid_bus_lanes'
+  | 'metro_networks'
+  | 'bullet_rail'
+  | 'solar_wind_grid'
+  | 'hydro_offshore'
+  | 'fusion_arcology'
+  | 'cultural_promenade'
+  | 'grand_hospitality'
+  | 'global_destination'
+  | 'modular_processing'
+  | 'advanced_supply'
+  | 'mega_manufacturing'
+  | 'early_alert_net'
+  | 'shelters_justice'
+  | 'rehab_command';
+
+/** Deterministic Development Points breakdown (sim/techTree.ts). */
+export interface TechTreeReport {
+  base: number;
+  milestones: number;
+  eraBonus: number;
+  popBonus: number;
+  earned: number;
+  spent: number;
+  available: number;
 }
 
 /** Per-civ disaster preparedness & evacuation report (sim/evacuation.ts). */
@@ -3049,6 +3087,14 @@ export interface Civilization {
   evacuationActive?: boolean;
   /** Derived disaster preparedness & evacuation report (not saved; rebuilt per evaluateCitySystems pass). */
   evacuationReport?: EvacuationReport;
+  /** (saved) Opt-in Civic Tech Tree early-specialization progression (sim/techTree.ts). */
+  techTreeEnabled?: boolean;
+  /** (saved) Cumulative Development Points earned (monotonic recompute). */
+  devPointsEarned?: number;
+  /** (saved) Cumulative Development Points spent on specialization nodes. */
+  devPointsSpent?: number;
+  /** (saved) IDs of unlocked Civic Tech Tree specialization nodes. */
+  unlockedTechIds?: TechNodeId[];
   /** (saved) Number of earthquake disasters survived by this city. */
   earthquakesSurvived?: number;
   /** (saved) Civic approval rating 0..100 for Mayor's Office & Elections (sim/mayor.ts). */

@@ -365,6 +365,7 @@ import {
   startTelegraphedDisaster as triggerTelegraphedDisaster,
 } from './telegraphedDisasters.ts';
 import { toggleCityEvacuation } from './evacuation.ts';
+import { computeDevPointsBreakdown, syncCivTechPoints, unlockTechNodeInWorld } from './techTree.ts';
 import {
   contributeToRegionalMegaproject as fundRegionalMegaproject,
   launchRegionalMegaproject as startRegionalMegaproject,
@@ -511,6 +512,8 @@ export interface WorldOptions {
   climate?: WorldClimate;
   /** Optional parametric terrain overrides from the Map Generator Studio. */
   mapGen?: MapGenOptions;
+  /** true: enable opt-in Civic Tech Tree early-specialization progression for the player civ. */
+  techTreeEnabled?: boolean;
 }
 
 /** Gold a lot's Reroll / Pick Architecture costs (free with Infinite Mana). */
@@ -823,6 +826,16 @@ export class WorldState implements WorldContext {
       const chosen = this.getChosenCiv();
       if (chosen) {
         chosen.gold = Math.max(chosen.gold, 50_000);
+      }
+    }
+
+    if (opts.techTreeEnabled) {
+      const chosen = this.getChosenCiv();
+      if (chosen) {
+        chosen.techTreeEnabled = true;
+        chosen.unlockedTechIds = [];
+        chosen.devPointsSpent = 0;
+        syncCivTechPoints(chosen);
       }
     }
 
@@ -2061,6 +2074,27 @@ export class WorldState implements WorldContext {
 
   public toggleEvacuation(active?: boolean): { ok: boolean; active: boolean; message: string } {
     return toggleCityEvacuation(this, this.chosenCivId, active);
+  }
+
+  public unlockTechNode(nodeId: import('../types.ts').TechNodeId, civId = this.chosenCivId): { ok: boolean; message: string } {
+    return unlockTechNodeInWorld(this, nodeId, civId);
+  }
+
+  public setTechTreeEnabled(enabled: boolean, civId = this.chosenCivId): void {
+    const civ = this.getCiv(civId);
+    if (!civ) return;
+    civ.techTreeEnabled = Boolean(enabled);
+    if (enabled) syncCivTechPoints(civ);
+  }
+
+  public getTechTreeState(civId = this.chosenCivId) {
+    const civ = this.getCiv(civId);
+    if (!civ) return null;
+    return {
+      enabled: Boolean(civ.techTreeEnabled),
+      unlocked: [...(civ.unlockedTechIds ?? [])],
+      points: computeDevPointsBreakdown(civ),
+    };
   }
 
   public startTelegraphedDisaster(

@@ -23,6 +23,7 @@ import { formatGameDate } from '../sim/calendar.ts';
 import { SCENARIO_DEFS, scenarioTimeLeftLabel } from '../sim/scenarios.ts';
 import { DISASTER_DEFS, hurricaneExposure, hurricaneExposureText } from '../sim/telegraphedDisasters.ts';
 import { getSeaLevelSurgeProfile } from '../sim/seaLevel.ts';
+import { computeDevPointsBreakdown, getToolUnlockStatus } from '../sim/techTree.ts';
 import { REGIONAL_MEGAPROJECT_DEFS } from '../sim/regionalMegaprojects.ts';
 import type { DraftPlanEvaluation } from '../sim/draftPlan.ts';
 import { renderTrendsPanel, trendsKey } from './chronicleDashboard.ts';
@@ -31,7 +32,6 @@ import { citizenFeedKey, renderCitizenFeedHtml } from './citizenFeedView.ts';
 import { generateCitizenFeed } from '../sim/citizenFeed.ts';
 import {
   getSmartCategoryForTool,
-  getToolMinEra,
   recommendSmartToolForTile,
 } from '../sim/smartTools.ts';
 import { ToolPalette, isPaletteBlockedByScreen } from './toolPalette.ts';
@@ -1713,7 +1713,7 @@ export class HudView {
     setText(this.cityNameLabel, state.worldName);
     setText(this.dateLabel, formatGameDate(state.paceYear, state.season));
     setText(this.rushPhaseBadge, `${rush.icon} ${rush.label}`);
-    setText(this.eraBadge, eraDef.shortName);
+    setText(this.eraBadge.querySelector('#hud-era-text') ?? this.eraBadge, eraDef.shortName);
 
     const faithFloor = Math.floor(state.faith);
     const maxFaithFloor = Math.max(1, Math.floor(state.maxFaith));
@@ -1870,17 +1870,39 @@ export class HudView {
     const refineryBtn = this.getBuildToolbarBtn('civ_refinery');
     if (refineryBtn) refineryBtn.hidden = !isOilToolVisible(chosen);
 
-    // Era gates come from the single table behind getToolMinEra (also used by the engine and tool search).
+    // Era gates come from the single table behind getToolMinEra + Civic Tech Tree early rush unlocks.
+    const techRep = computeDevPointsBreakdown(chosen);
+    const showDp = Boolean(chosen.techTreeEnabled && !state.infiniteMana && techRep.available > 0);
+    const dpPill = document.getElementById('hud-dp-pill');
+    if (dpPill) {
+      dpPill.hidden = !showDp;
+      if (showDp) {
+        const nextTxt = `${techRep.available} DP`;
+        if (dpPill.textContent !== nextTxt) dpPill.textContent = nextTxt;
+      }
+    }
+    this.eraBadge.title = chosen.techTreeEnabled && !state.infiniteMana
+      ? `Ages & Civic Tech Tree — ${techRep.available} Development Point${techRep.available === 1 ? '' : 's'} ready`
+      : 'Open Ages & Civic Tech Tree';
+    const agesNavBtn = document.getElementById('btn-ages');
+    if (agesNavBtn) {
+      const badge = showDp ? ` <span class="nav-dp-badge">${techRep.available} DP</span>` : '';
+      const nextHtml = `Ages${badge}`;
+      if (agesNavBtn.innerHTML !== nextHtml) agesNavBtn.innerHTML = nextHtml;
+    }
+
     const maritimeBtns: ToolId[] = ['civ_rail', 'civ_el_rail', 'civ_ferry_terminal', 'civ_canal', 'civ_drawbridge', 'civ_cargo_seaport', 'civ_oil_derrick', 'civ_refinery'];
     for (const tid of maritimeBtns) {
-      const minEra = getToolMinEra(tid);
       const btn = this.getBuildToolbarBtn(tid);
       if (!btn) continue;
-      const locked = !state.infiniteMana && chosen.era < minEra;
+      const stUnlock = getToolUnlockStatus(state, chosen, tid);
+      const locked = !stUnlock.unlocked;
       btn.dataset.eraLocked = String(locked);
       btn.title = locked
-        ? `${TOOL_DEFS[tid].description} — Requires ${ERA_DEFS[minEra].name}`
-        : `${TOOL_DEFS[tid].description} (${ERA_DEFS[minEra].shortName}+)`;
+        ? `${TOOL_DEFS[tid].description} — Requires ${ERA_DEFS[stUnlock.minEra].name}${stUnlock.rushableBy && chosen.techTreeEnabled ? ` (or Tech: ${stUnlock.rushableBy.name})` : ''}`
+        : stUnlock.viaTech
+          ? `${TOOL_DEFS[tid].description} (Unlocked via ${stUnlock.viaTech.name})`
+          : `${TOOL_DEFS[tid].description} (${ERA_DEFS[stUnlock.minEra].shortName}+)`;
     }
 
     // Civic / landmark / highway-services expansion: same era-lock treatment as the maritime buttons
@@ -1943,12 +1965,14 @@ export class HudView {
     for (const [tid, st] of civicExpansionBtns) {
       const btn = this.getBuildToolbarBtn(tid);
       if (!btn) continue;
-      const minEra = STRUCTURE_DEFS[st].minEra;
-      const locked = !state.infiniteMana && chosen.era < minEra;
+      const stUnlock = getToolUnlockStatus(state, chosen, tid, st);
+      const locked = !stUnlock.unlocked;
       btn.dataset.eraLocked = String(locked);
       btn.title = locked
-        ? `${TOOL_DEFS[tid].description} — Requires ${ERA_DEFS[minEra].name}`
-        : `${TOOL_DEFS[tid].description} (${ERA_DEFS[minEra].shortName}+)`;
+        ? `${TOOL_DEFS[tid].description} — Requires ${ERA_DEFS[stUnlock.minEra].name}${stUnlock.rushableBy && chosen.techTreeEnabled ? ` (or Tech: ${stUnlock.rushableBy.name})` : ''}`
+        : stUnlock.viaTech
+          ? `${TOOL_DEFS[tid].description} (Unlocked via ${stUnlock.viaTech.name})`
+          : `${TOOL_DEFS[tid].description} (${ERA_DEFS[stUnlock.minEra].shortName}+)`;
     }
 
     const tourismBtns: ToolId[] = [
@@ -1969,12 +1993,14 @@ export class HudView {
     for (const tid of tourismBtns) {
       const btn = this.getBuildToolbarBtn(tid);
       if (!btn) continue;
-      const minEra = getToolMinEra(tid);
-      const locked = !state.infiniteMana && chosen.era < minEra;
+      const stUnlock = getToolUnlockStatus(state, chosen, tid);
+      const locked = !stUnlock.unlocked;
       btn.dataset.eraLocked = String(locked);
       btn.title = locked
-        ? `${TOOL_DEFS[tid].description} — Requires ${ERA_DEFS[minEra].name}`
-        : `${TOOL_DEFS[tid].description} (${ERA_DEFS[minEra].shortName}+)`;
+        ? `${TOOL_DEFS[tid].description} — Requires ${ERA_DEFS[stUnlock.minEra].name}${stUnlock.rushableBy && chosen.techTreeEnabled ? ` (or Tech: ${stUnlock.rushableBy.name})` : ''}`
+        : stUnlock.viaTech
+          ? `${TOOL_DEFS[tid].description} (Unlocked via ${stUnlock.viaTech.name})`
+          : `${TOOL_DEFS[tid].description} (${ERA_DEFS[stUnlock.minEra].shortName}+)`;
     }
 
     const megaWonderBtns: Array<[ToolId, MegaWonderId]> = [

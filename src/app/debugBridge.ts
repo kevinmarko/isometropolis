@@ -232,6 +232,12 @@ export function installDebugBridge(deps: DebugBridgeDeps): void {
         deps.getState().startTelegraphedDisaster(kind),
       toggleEvacuation: (active?: boolean) =>
         deps.getState().toggleEvacuation(active),
+      unlockTechNode: (nodeId: string) =>
+        deps.getState().unlockTechNode(nodeId as import('../types.ts').TechNodeId),
+      setTechTreeEnabled: (enabled: boolean) =>
+        deps.getState().setTechTreeEnabled(enabled),
+      techTreeState: () =>
+        deps.getState().getTechTreeState(),
       draftPlanState: () => {
         const dp = deps.getState().draftPlan;
         return { ...dp, itemsCount: dp.items.length };

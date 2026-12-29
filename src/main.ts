@@ -939,6 +939,15 @@ const modalsDeps: ModalsDependencies = {
 };
 
 const modals = new ModalsController(modalsDeps);
+document.getElementById('hud-era-badge')?.addEventListener('click', () => {
+  const chosen = state.getChosenCiv();
+  if (chosen.techTreeEnabled && !state.infiniteMana) {
+    modals.openTechTree();
+  } else {
+    modals.openAges();
+  }
+  sound.playClick();
+});
 const syncSculptHudDateBadge = (): void => {
   const dateEl = document.getElementById('hud-date');
   if (dateEl && sculptMode.isActive()) {

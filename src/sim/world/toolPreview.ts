@@ -3,6 +3,7 @@
  * Follows the CorridorApplyHost pattern with thin delegating methods on WorldState.
  */
 import { planHsrDrag } from '../hsrPlacement.ts';
+import { getStructureTechNode } from '../techTree.ts';
 import {
   canPlaceHydroDamAt,
 } from '../hydro.ts';
@@ -1799,7 +1800,8 @@ export function previewToolBaseInWorld(host: ToolPreviewHost, tool: ToolId, coor
         // [clean-tech] offshore wind / heliostat / battery / eco-arcology: era gate first, then say which rule failed
         if (!viaduct) {
           if (st === 'eco_arcology' && !host.eraAllows(st)) {
-            reasonLabel = `Requires ${ERA_DEFS[STRUCTURE_DEFS[st].minEra].name}`;
+            const rush = getStructureTechNode(st);
+            reasonLabel = `Requires ${ERA_DEFS[STRUCTURE_DEFS[st].minEra].name}${rush && chosen.techTreeEnabled ? ` (or Tech: ${rush.name})` : ''}`;
           } else {
             const cleanTechCheck = canPlaceCleanTech(host, st, ox, oy);
             if (!cleanTechCheck.ok) reasonLabel = cleanTechCheck.reason;
@@ -1841,8 +1843,9 @@ export function previewToolBaseInWorld(host: ToolPreviewHost, tool: ToolId, coor
             st === 'cruise_pier') &&
           !viaduct
         ) {
+          const rush = getStructureTechNode(st);
           reasonLabel = !host.eraAllows(st)
-            ? `Requires ${ERA_DEFS[STRUCTURE_DEFS[st].minEra].name}`
+            ? `Requires ${ERA_DEFS[STRUCTURE_DEFS[st].minEra].name}${rush && chosen.techTreeEnabled ? ` (or Tech: ${rush.name})` : ''}`
             : `Need coastal ${mw}×${mh} site`;
         }
         return emptyDetails(

@@ -24,6 +24,7 @@ import {
   recalculateTerritories,
 } from '../civAi.ts';
 import { initialConstructionProgress } from '../construction.ts';
+import { getStructureTechNode, isStructureUnlockedForCiv } from '../techTree.ts';
 import {
   connectSiteToRoadNetwork,
   evaluateCitySystems,
@@ -1317,12 +1318,14 @@ export function applyToolInWorld(
       // A lot of the Mill / Mine decree never covers a coal seam, wherever in the lot it lies
       const lotDepositRefusal = host.depositRefusal(tool, effectiveCoords);
       if (lotDepositRefusal) return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: lotDepositRefusal };
-      if (!world.infiniteMana && chosen.era < stDef.minEra) {
+      if (!isStructureUnlockedForCiv(world, chosen, st)) {
+        const rush = getStructureTechNode(st);
+        const rushHint = rush && chosen.techTreeEnabled ? ` or rush "${rush.name}" in Civic Tech Tree` : '';
         return {
           appliedCount: 0,
           faithSpent: 0,
           sound: 'click',
-          reason: `Reach ${ERA_DEFS[stDef.minEra].name} (or enable Inf. Mana) for ${stDef.label}.`,
+          reason: `Reach ${ERA_DEFS[stDef.minEra].name}${rushHint} (or enable Inf. Mana) for ${stDef.label}.`,
         };
       }
       let affinityDiscount = 0;

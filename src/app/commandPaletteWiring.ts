@@ -206,6 +206,20 @@ for (const [elId, metric] of Object.entries(CHIP_WHY_MAP)) {
 
 d.appCommandRegistry.registerProvider(() => [
   {
+    id: 'panel:tech-tree',
+    label: 'Open Civic Tech Tree (Development Points)',
+    category: 'panel',
+    icon: '🌳',
+    subtitle: 'Spend Development Points to rush Metro, Bullet Rail, Clean Fusion, Gigafactories & Resilience early',
+    keywords: ['tech', 'tree', 'development', 'points', 'dp', 'progression', 'unlock', 'specialize', 'metro', 'fusion'],
+    badge: 'Ages',
+    priority: 68,
+    run: () => {
+      d.modals.openTechTree();
+      d.sound.playClick();
+    },
+  },
+  {
     id: 'action:toggle-evacuation',
     label: d.getState().getChosenCiv().evacuationActive ? 'All Clear (Lift Evacuation Order)' : 'Evacuate City to Shelters',
     category: 'action',

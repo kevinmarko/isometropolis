@@ -300,6 +300,18 @@ export function buildWorldSnapshot(world: WorldState, calendar: SlowCalendarPair
           ? Math.max(0, Math.round(c.rehabilitatedTotal))
           : 0,
       evacuationActive: Boolean(c.evacuationActive),
+      techTreeEnabled: c.techTreeEnabled ? true : undefined,
+      devPointsEarned:
+        typeof c.devPointsEarned === 'number' && Number.isFinite(c.devPointsEarned)
+          ? Math.max(0, Math.floor(c.devPointsEarned))
+          : undefined,
+      devPointsSpent:
+        typeof c.devPointsSpent === 'number' && Number.isFinite(c.devPointsSpent)
+          ? Math.max(0, Math.floor(c.devPointsSpent))
+          : undefined,
+      unlockedTechIds: Array.isArray(c.unlockedTechIds) && c.unlockedTechIds.length > 0
+        ? [...c.unlockedTechIds]
+        : undefined,
       earthquakesSurvived:
         typeof c.earthquakesSurvived === 'number' && Number.isFinite(c.earthquakesSurvived)
           ? Math.max(0, Math.floor(c.earthquakesSurvived))
@@ -878,6 +890,18 @@ export function applyWorldSnapshotBody(
           ? Math.max(0, Math.round(c.rehabilitatedTotal))
           : 0,
       evacuationActive: Boolean(c.evacuationActive),
+      techTreeEnabled: c.techTreeEnabled ? true : undefined,
+      devPointsEarned:
+        typeof c.devPointsEarned === 'number' && Number.isFinite(c.devPointsEarned)
+          ? Math.max(0, Math.floor(c.devPointsEarned))
+          : undefined,
+      devPointsSpent:
+        typeof c.devPointsSpent === 'number' && Number.isFinite(c.devPointsSpent)
+          ? Math.max(0, Math.floor(c.devPointsSpent))
+          : undefined,
+      unlockedTechIds: Array.isArray(c.unlockedTechIds) && c.unlockedTechIds.length > 0
+        ? [...c.unlockedTechIds]
+        : undefined,
       earthquakesSurvived:
         typeof c.earthquakesSurvived === 'number' && Number.isFinite(c.earthquakesSurvived)
           ? Math.max(0, Math.floor(c.earthquakesSurvived))
