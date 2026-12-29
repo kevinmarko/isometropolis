@@ -3554,7 +3554,8 @@ function buildParkingGarage(lot: Lot): void {
   const boarded = abandoned || damaged || lot.scorched;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
 
-  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.asphalt), 0, 0.008);
+  const padH = 0.014;
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.asphalt), 0, padH);
 
   const u0 = -hu + 0.07, u1 = hu - 0.07, v0 = -hv + 0.07, v1 = hv - 0.09;
   const decks = Math.min(5, 2 + level);
@@ -3564,7 +3565,7 @@ function buildParkingGarage(lot: Lot): void {
   const dark = rgb('#232830');
 
   for (let k = 0; k < decks; k++) {
-    const dy = 0.008 + k * deckH;
+    const dy = padH + k * deckH;
     // Recessed dark bay interior (strictly clear of slab spandrel above)
     f.rbox(s, u0 + 0.022, v0 + 0.022, u1 - 0.022, v1 - 0.022, dy, deckH - 0.024, dark);
     // Concrete floor slab + spandrel
@@ -3579,7 +3580,7 @@ function buildParkingGarage(lot: Lot): void {
   // Visible sloped ramp hint inside front-left bay
   const rU0 = u0 + 0.05, rU1 = Math.min(-0.02, u0 + 0.24);
   if (rU1 > rU0 + 0.06) {
-    const ry0 = 0.012, ry1 = 0.008 + deckH - 0.018;
+    const ry0 = padH + 0.004, ry1 = padH + deckH - 0.018;
     const rv0 = v1 - 0.09, rv1 = v1 - 0.022;
     f.quad(s, [rU0, ry0, rv1], [rU1, ry1, rv1], [rU1, ry1, rv0], [rU0, ry0, rv0], wc(P.concrete[2]));
   }
@@ -3587,31 +3588,31 @@ function buildParkingGarage(lot: Lot): void {
   // Perimeter columns (proud by 0.002 to avoid coplanar overlap with spandrels)
   for (const cu of [u0 + 0.014, 0, u1 - 0.014]) {
     for (const cv of [v0 + 0.014, v1 - 0.014]) {
-      f.box(s, cu, 0.008, cv, 0.032, decks * deckH, 0.032, shade(pierCol, 0.92));
+      f.box(s, cu, padH, cv, 0.032, decks * deckH, 0.032, shade(pierCol, 0.92));
     }
   }
 
-  const roofY = 0.008 + decks * deckH;
+  const roofY = padH + decks * deckH;
   // Stairwell & elevator core tower at (+u, -v) corner
   const stU0 = u1 - 0.14, stU1 = u1 + 0.004, stV0 = v0 - 0.004, stV1 = v0 + 0.14;
-  f.rbox(s, stU0, stV0, stU1, stV1, 0.008, roofY - 0.008 + 0.072, shade(slabCol, 0.94), { top: wc(P.flatRoof[0]) });
-  f.face(f.b.g, stU1, (stV0 + stV1) / 2, 1, 0, -0.032, 0.032, 0.04, roofY + 0.045, boarded ? rgb('#232a33') : MUTED_GLASS, 0, 0.004);
+  f.rbox(s, stU0, stV0, stU1, stV1, padH, roofY - padH + 0.072, shade(slabCol, 0.94), { top: wc(P.flatRoof[0]) });
+  f.face(f.b.g, stU1, (stV0 + stV1) / 2, 1, 0, -0.032, 0.032, 0.046, roofY + 0.045, boarded ? rgb('#232a33') : MUTED_GLASS, 0, 0.004);
   hvac(f, (stU0 + stU1) / 2, (stV0 + stV1) / 2, roofY + 0.072, 0.05, 0.05, 0.022);
 
   // Rooftop safety parapet + entry kiosk & barrier arm
   parapet(f, u0, v0, u1, v1, roofY, 0.026, 0.016, shade(slabCol, 0.92));
-  f.box(s, -0.02, 0.008, v1 + 0.026, 0.046, 0.048, 0.036, slabCol);
-  f.box(m, 0.04, 0.032, v1 + 0.026, 0.09, 0.008, 0.008, wc(P.red));
+  f.box(s, -0.02, padH, v1 + 0.026, 0.046, 0.048, 0.036, slabCol);
+  f.box(m, 0.04, padH + 0.024, v1 + 0.026, 0.09, 0.008, 0.008, wc(P.red));
   detail(f, () => {
     // striped barrier arm, clearance bar over the entrance, corner bollards and a drain pipe
-    for (const bu of [0.02, 0.058]) f.face(s, bu, v1 + 0.03, 0, 1, -0.008, 0.008, 0.032, 0.04, P.white, 0, 0.0015);
-    for (const pu of [0.1, 0.24]) if (pu < u1 - 0.03) f.box(m, pu, 0.008, v1 + 0.028, 0.008, 0.07, 0.008, P.steelDark);
+    for (const bu of [0.02, 0.058]) f.face(s, bu, v1 + 0.03, 0, 1, -0.008, 0.008, padH + 0.024, padH + 0.032, P.white, 0, 0.0015);
+    for (const pu of [0.1, 0.24]) if (pu < u1 - 0.03) f.box(m, pu, padH, v1 + 0.028, 0.008, 0.07, 0.008, P.steelDark);
     if (0.24 < u1 - 0.03) {
-      f.box(m, 0.17, 0.078, v1 + 0.028, 0.148, 0.012, 0.008, P.steelDark);
-      propStripes(f, 0.17, v1 + 0.032, 0, 1, -0.07, 0.07, 0.079, 0.089);
+      f.box(m, 0.17, padH + 0.07, v1 + 0.028, 0.148, 0.012, 0.008, P.steelDark);
+      propStripes(f, 0.17, v1 + 0.032, 0, 1, -0.07, 0.07, padH + 0.071, padH + 0.081);
     }
-    propBollards(f, [[u0 + 0.01, v1 + 0.03], [u0 + 0.05, v1 + 0.03], [-0.07, v1 + 0.03]], 0.008, wc(P.concrete[0]));
-    f.box(m, u0 - 0.01, 0.008, v0 + 0.07, 0.012, roofY - 0.016, 0.012, wc(P.steelDark));
+    propBollards(f, [[u0 + 0.01, v1 + 0.03], [u0 + 0.05, v1 + 0.03], [-0.07, v1 + 0.03]], padH, wc(P.concrete[0]));
+    f.box(m, u0 - 0.01, padH, v0 + 0.07, 0.012, roofY - padH - 0.008, 0.012, wc(P.steelDark));
     // painted drive-aisle arrows on the top deck
     for (const au of [-0.24, 0.02]) {
       if (au - 0.05 < u0 + 0.02) continue;

@@ -1267,7 +1267,7 @@ function selectOverlay(mode: OverlayMode): void {
     return;
   }
   if (mode === 'none') {
-    ux.setOverlays({ traffic: false, landValue: false, pollution: false, transit: false, rent: false, coverageGaps: false, resources: false });
+    ux.setOverlays({ traffic: false, landValue: false, pollution: false, transit: false, rent: false, coverageGaps: false, parking: false, resources: false });
     heatmapLensBar?.setLens('none');
   }
   overlay = mode;
@@ -3639,6 +3639,7 @@ const applyHeatmapLens = (lens: HeatmapLensId): void => {
     pollution: lens === 'pollution',
     rent: lens === 'rent',
     coverageGaps: lens === 'coverageGaps',
+    parking: lens === 'parking',
     resources: lens === 'resources',
   });
   heatmapLensBar.setLens(lens);
@@ -4079,6 +4080,7 @@ function tick(now: number): void {
       dataOverlayFlags.pollution = ux.flags.pollution || (overlay === 'land_value' && landValueSubMode === 'pollution');
       dataOverlayFlags.rent = Boolean(ux.flags.rent);
       dataOverlayFlags.coverageGaps = Boolean(ux.flags.coverageGaps);
+      dataOverlayFlags.parking = Boolean(ux.flags.parking);
       dataOverlayFlags.resources = Boolean(ux.flags.resources) || overlay === 'resources';
       dataOverlayFlags.network_gaps = overlay === 'network_gaps';
       dataOverlayFlags.tourism = overlay === 'tourism';
@@ -4190,6 +4192,7 @@ function tick(now: number): void {
         dataOverlayFlags.pollution ||
         dataOverlayFlags.rent ||
         dataOverlayFlags.coverageGaps ||
+        dataOverlayFlags.parking ||
         dataOverlayFlags.resources ||
         dataOverlayFlags.network_gaps ||
         dataOverlayFlags.tourism ||

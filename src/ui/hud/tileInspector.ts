@@ -1,5 +1,6 @@
 import { effectiveDesignSeed } from '../../sim/designSeed.ts';
 import { industryChainForStructure, isUniqueMegaFactory } from '../../sim/industryChains.ts';
+import { curbStallsForRoadTile, effectiveParkingFeeGold, garageCapacityStalls } from '../../sim/parkingEconomy.ts';
 import { LOT_DESIGN_COST } from '../../sim/engine.ts';
 import { REZONE_CONVERSION_MIN_DEMAND, SKYSCRAPER_UPGRADE_MIN_DEMAND, ZONE_UPGRADE_MIN_DEMAND, computeEconomyBreakdown, diagnoseTileUpgrade, highestSupportedTier, isProtectedSkyscraper } from '../../sim/civAi.ts';
 import { canInspectRoutesOnTile, computeRouteQueryLinks, renderRouteViewHtml } from '../../render/routeQuery.ts';
@@ -682,7 +683,8 @@ export function renderTileInspector(
               <span>🛣️ ${roadCond}% Cond${roadCond < 60 ? ' (Potholes!)' : ''}</span>
               ${noiseDb > 0 ? `<span>🔊 ${noiseDb} dB</span>` : ''}
               ${tile.bottleneckDelaySec ? `<span>⚠️ +${tile.bottleneckDelaySec}s delay</span>` : ''}
-              ${tile.structure === 'parking_garage' ? `<span>🅿️ ${tile.parkingOccupancyPct ?? 0}% Fill</span>` : ''}
+              ${tile.structure === 'parking_garage' ? (() => { const gTile = state.tiles[tile.multiTileOrigin?.y ?? tile.y]?.[tile.multiTileOrigin?.x ?? tile.x] ?? tile; const gDist = getDistrictForTile(state, tile); return `<span>🅿️ ${tile.parkingOccupancyPct ?? 0}% Fill · ${garageCapacityStalls(gTile)} stalls · ${effectiveParkingFeeGold(gDist, gTile)}🪙</span>`; })() : ''}
+              ${(tile.structure === 'road' || tile.structure === 'bridge') && tile.roadStyle !== 'highway' && tile.roadStyle !== 'highway_elevated' ? `<span>${tile.noStreetParking ? '🚫 No Curb Park (+18% cap)' : `🅿️ ${curbStallsForRoadTile(tile)} curb stalls`}</span>` : ''}
               ${isTollBooth ? `<span>🪙 Toll ${tile.tollFee ?? 2} (+${tile.tollRevenue ?? 0}/t)</span>` : ''}
               <span>${tile.watered ? '💧 Water Main' : '⚪ Dry'}</span>
               <span>${tile.powered ? '⚡ Conduit' : '⚪ Unpowered'}</span>
@@ -1238,7 +1240,28 @@ export function renderTileInspector(
               tile.roadStyle !== 'dirt' &&
               !tile.elevatedDeck
                 ? `<button type="button" class="mini-btn" data-inspector-action="toggle-bus-lane" aria-pressed="${Boolean(tile.hasBusLane)}" title="Dedicate curbside lane to buses &amp; trams without changing road type">🚌 Bus Lane</button>
-                   <button type="button" class="mini-btn" data-inspector-action="toggle-bus-lane-block" title="Apply dedicated bus lane across connected street block">🚌 Block</button>`
+                   <button type="button" class="mini-btn" data-inspector-action="toggle-bus-lane-block" title="Apply dedicated bus lane across connected street block">🚌 Block</button>
+                   <button type="button" class="mini-btn" data-inspector-action="toggle-no-parking" aria-pressed="${Boolean(tile.noStreetParking)}" title="Ban street parking along this curb to reclaim +18% road capacity">🅿️ No Park</button>
+                   <button type="button" class="mini-btn" data-inspector-action="toggle-no-parking-block" title="Toggle no street parking across connected street block">🅿️ Block</button>`
+                : ''
+            }
+            ${
+              tile.structure === 'parking_garage'
+                ? `<div class="insp-signal-group" style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px;width:100%;">
+                    <span class="insp-k" style="align-self:center;">🅿️ Garage Fee:</span>
+                    ${([
+                      ['auto', 'Auto'],
+                      ['0', 'Free'],
+                      ['1', '1🪙'],
+                      ['2', '2🪙'],
+                      ['4', '4🪙'],
+                    ] as const)
+                      .map(([val, lbl]) => {
+                        const cur = tile.parkingFee === undefined ? 'auto' : String(tile.parkingFee);
+                        return `<button type="button" class="mini-btn" data-inspector-action="set-parking-fee" data-parking-fee="${val}" aria-pressed="${cur === val}">${lbl}</button>`;
+                      })
+                      .join('')}
+                   </div>`
                 : ''
             }
             ${

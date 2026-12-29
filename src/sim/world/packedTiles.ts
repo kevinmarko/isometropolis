@@ -606,6 +606,8 @@ export function encodePackedTiles(tiles: Tile[][]): {
       if (t.parkCapStyle !== undefined) setExtra('pcs', t.parkCapStyle);
       if (t.hasBikeLane) setExtra('bkl', 1);
       if (t.hasBusLane) setExtra('bln', 1);
+      if (t.noStreetParking) setExtra('nsp', 1);
+      if (t.parkingFee !== undefined) setExtra('pf', t.parkingFee);
       if (t.intersectionControl && t.intersectionControl !== 'auto') setExtra('ic', t.intersectionControl);
       if (t.cemeteryUsed !== undefined) setExtra('cu', t.cemeteryUsed);
       if (t.cemeteryTransferring) setExtra('ctr', 1);
@@ -813,6 +815,8 @@ export function decodePackedTiles(raw: PackedSnapshotPayload): Tile[][] {
         if (typeof ex.pcs === 'string' && ex.pcs in PARK_CAP_STYLE_DEFS) t.parkCapStyle = ex.pcs as ParkCapStyle;
         if (ex.bkl) t.hasBikeLane = true;
         if (ex.bln) t.hasBusLane = true;
+        if (ex.nsp) t.noStreetParking = true;
+        if (ex.pf === 0 || ex.pf === 1 || ex.pf === 2 || ex.pf === 4) t.parkingFee = ex.pf;
         if (
           ex.ic === 'transit_priority' ||
           ex.ic === 'ns_priority' ||

@@ -936,7 +936,7 @@ function emitTollGantry(
     const p1: [number, number] = across === 'x' ? [cx + a1, cz - hw] : [cx - hw, cz + a1];
     const p2: [number, number] = across === 'x' ? [cx + a1, cz + hw] : [cx + hw, cz + a1];
     const p3: [number, number] = across === 'x' ? [cx + a0, cz + hw] : [cx + hw, cz + a0];
-    const lift = 0.0045;
+    const lift = 0.0054;
     gGround.quad(
       [p0[0], yAt(p0[0], p0[1]) + lift, p0[1]],
       [p3[0], yAt(p3[0], p3[1]) + lift, p3[1]],
@@ -1056,7 +1056,7 @@ function emitZebraCrosswalk(
   dx: number,
   dz: number,
   halfWidth: number,
-  lift = 0.0051,
+  lift = 0.0060,
   medianGap = 0
 ): void {
   const rx = -dz;
@@ -1651,12 +1651,12 @@ function emitRoadOverlays(
   const yAt = hi.yAt;
   const yCenter = yAt(tx + 0.5, ty + 0.5);
 
-  // Potholes on poorly maintained roads (+0.0050 clears dashes +0.0025 and crosswalks +0.0038 by >= 1.2mm)
+  // Potholes on poorly maintained roads (+0.0056 clears paint curbs +0.0052 and sits below zebras +0.0060)
   if ((t.roadCondition ?? 100) < 60 && t.elevation > 0) {
     const g = ctx.batches.ground;
     const dark = rgb('#1f2937');
-    emitConformingDisc(g, hi, tx + 0.36, ty + 0.56, 0.055, 7, 0.005, dark);
-    emitConformingDisc(g, hi, tx + 0.64, ty + 0.44, 0.042, 7, 0.005, dark);
+    emitConformingDisc(g, hi, tx + 0.36, ty + 0.56, 0.055, 7, 0.0056, dark);
+    emitConformingDisc(g, hi, tx + 0.64, ty + 0.44, 0.042, 7, 0.0056, dark);
   }
 
   // Railroad grade crossing (when road crosses rail without overpass)
@@ -2709,9 +2709,10 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
   } else if (style === 'one_way') {
     const dir = t.roadDir ?? (straightAxis === 'NS' ? 4 : 2);
     if (!topo.isBend) {
+      const owEdgeOff = t.noStreetParking ? Math.max(0.04, spec.kRoad - 0.046) : spec.kRoad - 0.02;
       for (const pts of markingLines) {
-        emitConformingRibbon(gGround, hi, pts, 0.016, C.white, 0.0025, spec.kRoad - 0.02);
-        emitConformingRibbon(gGround, hi, pts, 0.016, C.white, 0.0025, -(spec.kRoad - 0.02));
+        emitConformingRibbon(gGround, hi, pts, 0.016, C.white, 0.0025, owEdgeOff);
+        emitConformingRibbon(gGround, hi, pts, 0.016, C.white, 0.0025, -owEdgeOff);
         emitConformingDashedRibbon(gGround, hi, pts, 0.018, C.white, 0.0025);
       }
     }
@@ -3023,7 +3024,7 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
         const ns = site.axis === 'NS';
         const cxm = tx + 0.5;
         const czm = ty + 0.5;
-        emitZebraCrosswalk(gGround, hi, cxm, czm, ns ? 0 : 1, ns ? 1 : 0, hw, 0.0051, spec.medianHalfW > 0 ? spec.medianHalfW + 0.03 : 0);
+        emitZebraCrosswalk(gGround, hi, cxm, czm, ns ? 0 : 1, ns ? 1 : 0, hw, 0.0060, spec.medianHalfW > 0 ? spec.medianHalfW + 0.03 : 0);
       } else if (site.arm === 'N') emitZebraCrosswalk(gGround, hi, tx + 0.5, ty + inset, 0, -1, hw);
       else if (site.arm === 'S') emitZebraCrosswalk(gGround, hi, tx + 0.5, ty + 1 - inset, 0, 1, hw);
       else if (site.arm === 'W') emitZebraCrosswalk(gGround, hi, tx + inset, ty + 0.5, -1, 0, hw);
@@ -3034,26 +3035,76 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
   // 4. Shared Overlays (crossings, stops, subway, potholes)
   emitRoadOverlays(ctx, tx, ty, t, hi, topo.orthoMask, spec.kRoad, spec.sidewalkH);
 
+  // Trim intersection arms so lane/curb overlays stop cleanly at corner returns (zero center X self-z-fighting)
+  const outerArmStub = (pts: V3[], trim: number): V3[] | null => {
+    if (pts.length < 2) return null;
+    const p0 = pts[0];
+    const p1 = pts[pts.length - 1];
+    const dx = p1[0] - p0[0];
+    const dz = p1[2] - p0[2];
+    const len = Math.hypot(dx, dz);
+    if (len <= trim + 0.04) return null;
+    const frac = trim / len;
+    const sx = p0[0] + dx * frac;
+    const sz = p0[2] + dz * frac;
+    return [[sx, yAt(sx, sz), sz], ...pts.filter((p) => Math.hypot(p[0] - p0[0], p[2] - p0[2]) > trim + 0.01)];
+  };
+  const armTrim = Math.min(0.32, spec.kRoad);
+
   // 4b. Dedicated Curbside Bus Lane Overlay (when `t.hasBusLane` is toggled without changing roadStyle)
   if (t.hasBusLane && style !== 'bus_lane' && style !== 'bus_tram' && style !== 'highway') {
-    const busRed = rgb('#b84434');
-    const laneW = 0.088;
-    const laneOff = Math.max(0.085, spec.kRoad - (t.hasBikeLane ? 0.14 : 0.055));
+    const busRed = rgb('#a83c30');
+    const laneW = t.noStreetParking && !t.hasBikeLane ? 0.076 : 0.088;
+    const laneOff = t.noStreetParking && !t.hasBikeLane
+      ? Math.max(0.085, spec.kRoad - 0.084)
+      : Math.max(0.085, spec.kRoad - (t.hasBikeLane ? 0.14 : 0.055));
     const edgeOff = Math.max(0.04, laneOff - laneW * 0.54);
-    if (isCurveRoad) {
-      emitConformingRibbon(gGround, hi, spline.centerline, laneW, busRed, 0.0036, laneOff, 0, false, spline.startTan, spline.endTan);
-      emitConformingRibbon(gGround, hi, spline.centerline, laneW, busRed, 0.0036, -laneOff, 0, false, spline.startTan, spline.endTan);
-      emitConformingRibbon(gGround, hi, spline.centerline, 0.011, C.white, 0.0040, edgeOff, 0, false, spline.startTan, spline.endTan);
-      emitConformingRibbon(gGround, hi, spline.centerline, 0.011, C.white, 0.0040, -edgeOff, 0, false, spline.startTan, spline.endTan);
+    if (isCurveRoad || topo.isBend) {
+      emitConformingRibbon(gGround, hi, spline.centerline, laneW, busRed, 0.0034, laneOff, 0, false, spline.startTan, spline.endTan);
+      emitConformingRibbon(gGround, hi, spline.centerline, laneW, busRed, 0.0034, -laneOff, 0, false, spline.startTan, spline.endTan);
+      emitConformingRibbon(gGround, hi, spline.centerline, 0.011, C.white, 0.0038, edgeOff, 0, false, spline.startTan, spline.endTan);
+      emitConformingRibbon(gGround, hi, spline.centerline, 0.011, C.white, 0.0038, -edgeOff, 0, false, spline.startTan, spline.endTan);
     } else if (fullStraightPts) {
-      emitConformingRibbon(gGround, hi, fullStraightPts, laneW, busRed, 0.0036, laneOff);
-      emitConformingRibbon(gGround, hi, fullStraightPts, laneW, busRed, 0.0036, -laneOff);
-      emitConformingRibbon(gGround, hi, fullStraightPts, 0.011, C.white, 0.0040, edgeOff);
-      emitConformingRibbon(gGround, hi, fullStraightPts, 0.011, C.white, 0.0040, -edgeOff);
+      emitConformingRibbon(gGround, hi, fullStraightPts, laneW, busRed, 0.0034, laneOff);
+      emitConformingRibbon(gGround, hi, fullStraightPts, laneW, busRed, 0.0034, -laneOff);
+      emitConformingRibbon(gGround, hi, fullStraightPts, 0.011, C.white, 0.0038, edgeOff);
+      emitConformingRibbon(gGround, hi, fullStraightPts, 0.011, C.white, 0.0038, -edgeOff);
     } else {
       for (const arm of spline.arms) {
-        emitConformingRibbon(gGround, hi, arm.pts, laneW, busRed, 0.0036, laneOff);
-        emitConformingRibbon(gGround, hi, arm.pts, laneW, busRed, 0.0036, -laneOff);
+        const stub = outerArmStub(arm.pts, armTrim);
+        if (!stub) continue;
+        emitConformingRibbon(gGround, hi, stub, laneW, busRed, 0.0034, laneOff);
+        emitConformingRibbon(gGround, hi, stub, laneW, busRed, 0.0034, -laneOff);
+      }
+    }
+  }
+
+  // 4c. No Street Parking Curb Stripe (when `t.noStreetParking` is toggled without changing roadStyle)
+  if (t.noStreetParking && style !== 'highway' && style !== 'dirt' && style !== 'bike_green') {
+    const noParkCrimson = rgb('#df3f35');
+    const noParkAmber = rgb('#f4c438');
+    const curbW = 0.022;
+    const amberW = 0.012;
+    const curbOff = Math.max(0.08, spec.kRoad - 0.011);
+    const innerOff = Math.max(0.055, spec.kRoad - 0.034);
+    if (isCurveRoad || topo.isBend) {
+      emitConformingRibbon(gGround, hi, spline.centerline, curbW, noParkCrimson, 0.0048, curbOff, 0, false, spline.startTan, spline.endTan);
+      emitConformingRibbon(gGround, hi, spline.centerline, curbW, noParkCrimson, 0.0048, -curbOff, 0, false, spline.startTan, spline.endTan);
+      emitConformingRibbon(gGround, hi, spline.centerline, amberW, noParkAmber, 0.0052, innerOff, 0, false, spline.startTan, spline.endTan);
+      emitConformingRibbon(gGround, hi, spline.centerline, amberW, noParkAmber, 0.0052, -innerOff, 0, false, spline.startTan, spline.endTan);
+    } else if (fullStraightPts) {
+      emitConformingRibbon(gGround, hi, fullStraightPts, curbW, noParkCrimson, 0.0048, curbOff);
+      emitConformingRibbon(gGround, hi, fullStraightPts, curbW, noParkCrimson, 0.0048, -curbOff);
+      emitConformingRibbon(gGround, hi, fullStraightPts, amberW, noParkAmber, 0.0052, innerOff);
+      emitConformingRibbon(gGround, hi, fullStraightPts, amberW, noParkAmber, 0.0052, -innerOff);
+    } else {
+      for (const arm of spline.arms) {
+        const stub = outerArmStub(arm.pts, armTrim);
+        if (!stub) continue;
+        emitConformingRibbon(gGround, hi, stub, curbW, noParkCrimson, 0.0048, curbOff);
+        emitConformingRibbon(gGround, hi, stub, curbW, noParkCrimson, 0.0048, -curbOff);
+        emitConformingRibbon(gGround, hi, stub, amberW, noParkAmber, 0.0052, innerOff);
+        emitConformingRibbon(gGround, hi, stub, amberW, noParkAmber, 0.0052, -innerOff);
       }
     }
   }
@@ -3061,19 +3112,21 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
   // 4a. Protected Emerald-Green Cycleway Overlay (when `t.hasBikeLane` is painted onto a street without changing roadStyle)
   if (t.hasBikeLane && style !== 'bike_green' && style !== 'highway') {
     const emerald = rgb('#10b981');
-    const laneW = 0.068;
-    const laneOff = Math.max(0.08, spec.kRoad - 0.052);
+    const laneW = t.noStreetParking ? 0.060 : 0.068;
+    const laneOff = t.noStreetParking
+      ? Math.max(0.08, spec.kRoad - 0.074)
+      : Math.max(0.08, spec.kRoad - 0.052);
     const bufOff = Math.max(0.04, laneOff - laneW * 0.56);
-    if (isCurveRoad) {
-      emitConformingRibbon(gGround, hi, spline.centerline, laneW, emerald, 0.0038, laneOff, 0, false, spline.startTan, spline.endTan);
-      emitConformingRibbon(gGround, hi, spline.centerline, laneW, emerald, 0.0038, -laneOff, 0, false, spline.startTan, spline.endTan);
-      emitConformingRibbon(gGround, hi, spline.centerline, 0.012, C.white, 0.0042, bufOff, 0, false, spline.startTan, spline.endTan);
-      emitConformingRibbon(gGround, hi, spline.centerline, 0.012, C.white, 0.0042, -bufOff, 0, false, spline.startTan, spline.endTan);
+    if (isCurveRoad || topo.isBend) {
+      emitConformingRibbon(gGround, hi, spline.centerline, laneW, emerald, 0.0040, laneOff, 0, false, spline.startTan, spline.endTan);
+      emitConformingRibbon(gGround, hi, spline.centerline, laneW, emerald, 0.0040, -laneOff, 0, false, spline.startTan, spline.endTan);
+      emitConformingRibbon(gGround, hi, spline.centerline, 0.012, C.white, 0.0044, bufOff, 0, false, spline.startTan, spline.endTan);
+      emitConformingRibbon(gGround, hi, spline.centerline, 0.012, C.white, 0.0044, -bufOff, 0, false, spline.startTan, spline.endTan);
     } else if (fullStraightPts) {
-      emitConformingRibbon(gGround, hi, fullStraightPts, laneW, emerald, 0.0038, laneOff);
-      emitConformingRibbon(gGround, hi, fullStraightPts, laneW, emerald, 0.0038, -laneOff);
-      emitConformingRibbon(gGround, hi, fullStraightPts, 0.012, C.white, 0.0042, bufOff);
-      emitConformingRibbon(gGround, hi, fullStraightPts, 0.012, C.white, 0.0042, -bufOff);
+      emitConformingRibbon(gGround, hi, fullStraightPts, laneW, emerald, 0.0040, laneOff);
+      emitConformingRibbon(gGround, hi, fullStraightPts, laneW, emerald, 0.0040, -laneOff);
+      emitConformingRibbon(gGround, hi, fullStraightPts, 0.012, C.white, 0.0044, bufOff);
+      emitConformingRibbon(gGround, hi, fullStraightPts, 0.012, C.white, 0.0044, -bufOff);
       nearOnly(gSolid, () => {
         for (const along of [0.24, 0.76]) {
           for (const side of [-1, 1]) {
@@ -3085,8 +3138,10 @@ export function emitSurfaceRoadTile(ctx: ChunkBuildContext, tx: number, ty: numb
       });
     } else {
       for (const arm of spline.arms) {
-        emitConformingRibbon(gGround, hi, arm.pts, laneW, emerald, 0.0038, laneOff);
-        emitConformingRibbon(gGround, hi, arm.pts, laneW, emerald, 0.0038, -laneOff);
+        const stub = outerArmStub(arm.pts, armTrim);
+        if (!stub) continue;
+        emitConformingRibbon(gGround, hi, stub, laneW, emerald, 0.0040, laneOff);
+        emitConformingRibbon(gGround, hi, stub, laneW, emerald, 0.0040, -laneOff);
       }
     }
   }

@@ -18,6 +18,8 @@ import { BRIDGE_KIND_DEFS, BRIDGE_KIND_ORDER, ERA_DEFS, isViaductStation } from 
 import {
   DISTRICT_POLICY_DEFS,
   DISTRICT_SPEC_DEFS,
+  DISTRICT_PARKING_FEE_DEFS,
+  DISTRICT_PARKING_FEE_ORDER,
   DISTRICT_THEME_DEFS,
   computeDistrictSummaries,
 } from '../sim/districts.ts';
@@ -1275,6 +1277,21 @@ export class ModalsController {
         );
         return;
       }
+      const parkBtn = target.closest<HTMLButtonElement>('button[data-parking-tier]');
+      if (parkBtn) {
+        const tier = parkBtn.dataset.parkingTier as import('../types.ts').DistrictParkingFeeTier | undefined;
+        const activeId = Number(this.districtSelect.value);
+        if (!tier || !activeId) return;
+        const state = this.deps.getState();
+        if (state.setDistrictParkingTier(activeId, tier)) {
+          this.renderCityHall();
+          this.deps.onStateMutated(
+            `District parking fee set to ${DISTRICT_PARKING_FEE_DEFS[tier].label}.`,
+            'click'
+          );
+        }
+        return;
+      }
       const btn = target.closest<HTMLButtonElement>('button[data-congestion-tier]');
       if (!btn) return;
       const tier = btn.dataset.congestionTier as CongestionPricingTier | undefined;
@@ -2494,6 +2511,31 @@ export class ModalsController {
           <div class="city-subhint">${esc(curCongDef.summary)}</div>
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">${tierBtnsHtml}</div>
+      `;
+
+      let parkRow = document.getElementById('city-district-parking-row');
+      if (!parkRow) {
+        parkRow = document.createElement('div');
+        parkRow.id = 'city-district-parking-row';
+        parkRow.className = 'ord-row';
+        parkRow.style.marginTop = '8px';
+        parkRow.style.flexWrap = 'wrap';
+        parkRow.style.gap = '8px';
+        this.districtEditor.appendChild(parkRow);
+      }
+      const curParkTier = activeDist.parkingFeeTier ?? 'free';
+      const curParkDef = DISTRICT_PARKING_FEE_DEFS[curParkTier] ?? DISTRICT_PARKING_FEE_DEFS.free;
+      const parkBtnsHtml = DISTRICT_PARKING_FEE_ORDER.map((tier) => {
+        const def = DISTRICT_PARKING_FEE_DEFS[tier];
+        const active = tier === curParkTier;
+        return `<button type="button" class="${active ? 'primary-btn' : 'mini-btn'}" data-parking-tier="${tier}" aria-pressed="${active ? 'true' : 'false'}">${esc(def.label)}</button>`;
+      }).join('');
+      parkRow.innerHTML = `
+        <div style="flex:1 1 200px;min-width:0;">
+          <strong>District Parking Fees</strong>
+          <div class="city-subhint">${esc(curParkDef.summary)}</div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-left:auto;">${parkBtnsHtml}</div>
       `;
 
       let neighBox = document.getElementById('city-district-neighborhood-box');

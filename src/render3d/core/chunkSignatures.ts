@@ -184,7 +184,8 @@ export function tileSig(t: Tile): number {
     (t.cemeteryConsecrated ? 16384 : 0) +
     (t.cemeteryTransferring ? 32768 : 0) +
     (t.excavated ? 65536 : 0) +
-    (t.hasBusLane ? 131072 : 0);
+    (t.hasBusLane ? 131072 : 0) +
+    (t.noStreetParking ? 262144 : 0);
   h = (Math.imul(h, 31) + flags) | 0;
   h = (Math.imul(h, 31) + strSigId(t.intersectionControl ?? '')) | 0;
   h = (Math.imul(h, 31) + strSigId(t.parkCapStyle ?? '')) | 0;

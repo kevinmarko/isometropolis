@@ -384,6 +384,7 @@ export function buildWorldSnapshot(world: WorldState, calendar: SlowCalendarPair
       ...d,
       archTheme: d.archTheme ?? 'auto_era',
       congestionTier: d.congestionTier ?? 'off',
+      parkingFeeTier: d.parkingFeeTier ?? 'free',
       policies: { ...d.policies },
     })),
     transitLines: world.transitLines.map((tl) => ({
@@ -621,6 +622,11 @@ export function applyWorldSnapshotBody(
         parkCapStyle: t.parkCapStyle && t.parkCapStyle in PARK_CAP_STYLE_DEFS ? t.parkCapStyle : undefined,
         hasBikeLane: t.hasBikeLane ? true : undefined,
         hasBusLane: t.hasBusLane ? true : undefined,
+        noStreetParking: t.noStreetParking ? true : undefined,
+        parkingFee:
+          t.parkingFee === 0 || t.parkingFee === 1 || t.parkingFee === 2 || t.parkingFee === 4
+            ? t.parkingFee
+            : undefined,
         intersectionControl:
           t.intersectionControl && t.intersectionControl !== 'auto' ? t.intersectionControl : undefined,
         ruinArtifactSeed:
@@ -1043,6 +1049,10 @@ export function applyWorldSnapshotBody(
         ...d,
         archTheme: (d.archTheme ?? 'auto_era') as DistrictArchTheme,
         congestionTier: (d.congestionTier ?? 'off') as CongestionPricingTier,
+        parkingFeeTier:
+          d.parkingFeeTier === 'low' || d.parkingFeeTier === 'standard' || d.parkingFeeTier === 'high'
+            ? d.parkingFeeTier
+            : 'free',
         policies: { ...createDefaultDistrictPolicies(), ...(d.policies ?? {}) },
       }))
     : [];

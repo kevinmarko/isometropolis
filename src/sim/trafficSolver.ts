@@ -35,6 +35,15 @@ import {
   walkFieldDistNear,
   walkFieldGreenDist,
 } from './pedestrianNet.ts';
+import {
+  buildingBaseParkingStalls,
+  computeParkingPressure01,
+  computeParkingSearchMinutes,
+  curbStallsForRoadTile,
+  effectiveParkingFeeGold,
+  garageCapacityStalls,
+  recordCivParkingPressureGrid,
+} from './parkingEconomy.ts';
 import { isTransitPriority, roadSpec } from './roadSpec.ts';
 import { computeBikeShareCoverage, isTileInBikeShareCov } from './microMobility.ts';
 import { getNightModifiers, getSeasonalTourismWave } from './seasons.ts';
@@ -2039,6 +2048,11 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
     jobAnchor: Coord | null;
     transitScore: number;
     cordonTier: CongestionPricingTier;
+    curbParkingSupply: number;
+    offStreetParkingSupply: number;
+    parkingDemand: number;
+    parkingFeeSum: number;
+    parkingFeeCount: number;
     /** Demand-weighted coordinate sums: housing (h*) and jobs (j*). */
     hx: number;
     hy: number;
@@ -2090,6 +2104,11 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
             jobAnchor: null,
             transitScore: 0,
             cordonTier: 'off',
+            curbParkingSupply: 0,
+            offStreetParkingSupply: 0,
+            parkingDemand: 0,
+            parkingFeeSum: 0,
+            parkingFeeCount: 0,
             hx: 0,
             hy: 0,
             jx: 0,
@@ -2198,10 +2217,29 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
     const list = ensureTazList(t.ownerCivId);
     const taz = list[((t.y / TAZ_CELL) | 0) * TAZ_GRID + ((t.x / TAZ_CELL) | 0)];
     if (t.districtId != null) {
-      const dTier = activeDistrictById.get(t.districtId)?.congestionTier;
+      const distObj = activeDistrictById.get(t.districtId);
+      const dTier = distObj?.congestionTier;
       if (dTier && dTier !== 'off') {
         taz.cordonTier = getHigherCongestionTier(taz.cordonTier, dTier);
       }
+      if (distObj && t.structure !== 'road' && t.structure !== 'bridge') {
+        const feeG = effectiveParkingFeeGold(distObj, t.structure === 'parking_garage' ? t : null);
+        taz.parkingFeeSum += feeG;
+        taz.parkingFeeCount++;
+      }
+      taz.offStreetParkingSupply += buildingBaseParkingStalls(t, Boolean(distObj?.policies?.noParkingMinimums));
+    } else {
+      if (t.structure === 'parking_garage' && t.parkingFee !== undefined) {
+        taz.parkingFeeSum += t.parkingFee;
+        taz.parkingFeeCount++;
+      }
+      taz.offStreetParkingSupply += buildingBaseParkingStalls(t, false);
+    }
+    if (t.structure === 'parking_garage' && isMultiTilePrimary(t)) {
+      taz.offStreetParkingSupply += garageCapacityStalls(t);
+    }
+    if (isDriveable(t)) {
+      taz.curbParkingSupply += curbStallsForRoadTile(t);
     }
     if (activeCongestionOrdByCiv.get(t.ownerCivId)) {
       taz.cordonTier = getHigherCongestionTier(taz.cordonTier, 'standard');
@@ -3001,11 +3039,21 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
             // Tolls and cordon charges along the route (route impedance beyond travel time), as minutes
             const pricingMin = odRes ? Math.max(0, odRes.totalCost - odRes.travelTimeCost) * DRIVE_MIN_PER_TILE * PRICING_MIN_PER_COST : 0;
             tm[carMode] = carMin;
+            const dstSupply = dst.curbParkingSupply + dst.offStreetParkingSupply;
+            const dstAvgFee = dst.parkingFeeCount > 0 ? dst.parkingFeeSum / dst.parkingFeeCount : 0;
+            const projectedDem =
+              iter === 0
+                ? dst.parkingDemand
+                : dst.parkingDemand / (iter === 1 ? 0.45 : 0.75);
+            const effectiveSearchDem = Math.max(projectedDem, dst.jobs * 0.16);
+            const dynamicSearchMin = computeParkingSearchMinutes(effectiveSearchDem, dstSupply);
+            const parkingFeeMin = dstAvgFee * 1.65;
             const denseParkMin = Math.min(DENSE_PARK_MAX_MIN, dst.jobs / DENSE_PARK_JOBS_PER_MIN);
             gc[carMode] =
               carMin +
               CAR_PARK_MIN +
-              CAR_SEARCH_MIN +
+              Math.max(CAR_SEARCH_MIN, dynamicSearchMin) +
+              parkingFeeMin +
               denseParkMin +
               pricingMin +
               (cordonCarDrag + (touchesPedCore ? 1.4 : 0)) * CORDON_MIN_PER_UTIL;
@@ -3123,6 +3171,9 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
           // trips for dirFlow
           const tripFlow = pairTrips * sh[carMode] * msaStep * inten;
           if (odRes && odRes.path.length >= 2 && tripFlow > 0) loadRoute(odRes, tripFlow, pIdx);
+          if (roadReachable && weightedTrips * sh[carMode] > 0) {
+            dst.parkingDemand += weightedTrips * sh[carMode] * 0.50;
+          }
 
           // Transit trips onto their lines (both iterations, MSA-weighted like the mode split)
           if (tOpt) {
@@ -3330,8 +3381,11 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
           const carMode = odRes?.usedHighway ? M_HIGHWAY : M_CAR;
           if (roadReachable) {
             tm[carMode] = carMin;
+            const dstSupplyT = dst.curbParkingSupply + dst.offStreetParkingSupply;
+            const dstAvgFeeT = dst.parkingFeeCount > 0 ? dst.parkingFeeSum / dst.parkingFeeCount : 0;
+            const searchMinT = Math.max(CAR_SEARCH_MIN, computeParkingSearchMinutes(dst.parkingDemand, dstSupplyT));
             // Tourists without rental cars pay a higher taxi/parking friction than locals, steering them onto tour buses & transit
-            gc[carMode] = carMin + CAR_PARK_MIN + CAR_SEARCH_MIN + 4.5;
+            gc[carMode] = carMin + CAR_PARK_MIN + searchMinT + dstAvgFeeT * 1.65 + 4.5;
           }
           const transitCreditMin = (orig.transitScore + dst.transitScore) * 0.005 * 0.5 * POLICY_MIN_PER_UTIL;
           if (tOpt) {
@@ -3387,6 +3441,9 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
           if (odRes && odRes.path.length >= 2 && tripFlow > 0) {
             loadRoute(odRes, tripFlow, TOURISM_ROAD_PURPOSE);
             tourVehLoadTotal += tripFlow * PEAK_VEHICLES_PER_TRIP * odRes.nodes.length;
+          }
+          if (roadReachable && pairTrips * sh[carMode] > 0) {
+            dst.parkingDemand += pairTrips * sh[carMode] * 0.50;
           }
           if (tOpt) {
             for (let m = M_BUS; m <= M_LAST_TRANSIT; m++) {
@@ -3776,6 +3833,63 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
     const rushSurgeActive =
       rushWindow.isPeakRush && (Boolean(civ.rushHourSurgeTolls) || civHasPeakSurgeDistrict);
 
+    // Aggregate active parking demand/supply, revenue, and update local garage occupancy (preserving transit floor!)
+    let totalParkingDemand = 0;
+    let totalParkingSupply = 0;
+    let rawParkingRevGold = 0;
+    let searchMinSum = 0;
+    let searchMinCnt = 0;
+    let shortedTazCount = 0;
+    let activeTazCount = 0;
+    const civPressureGrid = civ.id === state.chosenCivId ? new Float32Array(TAZ_GRID * TAZ_GRID) : null;
+    for (let zi = 0; zi < tazList.length; zi++) {
+      const z = tazList[zi];
+      const sup = z.curbParkingSupply + z.offStreetParkingSupply;
+      const dem = Math.max(z.parkingDemand, z.jobs * 0.16);
+      totalParkingSupply += sup;
+      totalParkingDemand += dem;
+      if (dem > 0) {
+        activeTazCount++;
+        searchMinSum += computeParkingSearchMinutes(dem, sup);
+        searchMinCnt++;
+        if (dem > sup) shortedTazCount++;
+      }
+      const avgFee = z.parkingFeeCount > 0 ? z.parkingFeeSum / z.parkingFeeCount : 0;
+      if (avgFee > 0 && dem > 0) {
+        rawParkingRevGold += Math.min(dem, Math.max(sup, dem * 0.6)) * avgFee * 0.12;
+      }
+      if (civPressureGrid) civPressureGrid[zi] = computeParkingPressure01(dem, sup);
+    }
+    if (civPressureGrid) recordCivParkingPressureGrid(state, civPressureGrid);
+
+    // Blend local TAZ parking demand pressure into each parking_garage's occupancy (never below transit-transfer floor!)
+    for (let gi = 0; gi < garageCoords.length; gi++) {
+      const g = garageCoords[gi];
+      if (g.ownerCivId !== civ.id) continue;
+      const z = tazList[((g.y / TAZ_CELL) | 0) * TAZ_GRID + ((g.x / TAZ_CELL) | 0)];
+      const sup = Math.max(1, z.curbParkingSupply + z.offStreetParkingSupply);
+      const localDemOcc = Math.min(98, Math.round((Math.max(z.parkingDemand, z.jobs * 0.16) / sup) * 85));
+      const mergedOcc = Math.max(g.parkingOccupancyPct ?? 14, localDemOcc);
+      g.parkingOccupancyPct = mergedOcc;
+      const gSz = getMultiTileSize(g);
+      if (gSz.w > 1 || gSz.h > 1) {
+        for (let dy = 0; dy < gSz.h; dy++) {
+          for (let dx = 0; dx < gSz.w; dx++) {
+            const cell = tiles[g.y + dy]?.[g.x + dx];
+            if (cell && cell.structure === 'parking_garage') cell.parkingOccupancyPct = mergedOcc;
+          }
+        }
+      }
+      const gDist = g.districtId != null ? activeDistrictById.get(g.districtId) : null;
+      const gFee = effectiveParkingFeeGold(gDist, g);
+      if (gFee > 0 && mergedOcc > 14) {
+        rawParkingRevGold += (garageCapacityStalls(g) * (mergedOcc / 100)) * gFee * 0.04;
+      }
+    }
+    const parkingRevenueGold = Number(rawParkingRevGold.toFixed(1));
+    const parkingShortagePct = activeTazCount > 0 ? Math.round((shortedTazCount / activeTazCount) * 100) : 0;
+    const avgParkingSearchMin = searchMinCnt > 0 ? Number((searchMinSum / searchMinCnt).toFixed(1)) : 1.0;
+
     bottlenecks.sort((a, b) => b.delaySec - a.delaySec);
     const stats: CommuteStats = {
       civId: civ.id,
@@ -3791,6 +3905,11 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
       fareboxRecoveryPct: transitUpkeepGold > 0 ? Math.round((transitFareGold / transitUpkeepGold) * 100) : 100,
       totalTollGold,
       congestionZoneGold,
+      parkingDemand: Math.round(totalParkingDemand),
+      parkingSupply: Math.round(totalParkingSupply),
+      parkingShortagePct,
+      parkingRevenueGold,
+      avgParkingSearchMin,
       rushSurgeActive,
       overcrowdedLineCount,
       expressLineCount,

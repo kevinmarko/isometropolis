@@ -802,6 +802,7 @@ export interface DistrictPolicies {
   historicHeightCap?: boolean;
   cleanAirZone?: boolean;
   nightlifeZone?: boolean;
+  noParkingMinimums?: boolean;
 }
 
 export type DistrictArchTheme =
@@ -825,6 +826,7 @@ export type DistrictArchTheme =
   | 'ottoman_bosphorus';
 
 export type CongestionPricingTier = 'off' | 'standard' | 'peak_surge';
+export type DistrictParkingFeeTier = 'free' | 'low' | 'standard' | 'high';
 export type TransitScheduleMode = 'all_day' | 'rush_express' | 'night_owl';
 
 export interface CityDistrict {
@@ -836,6 +838,8 @@ export interface CityDistrict {
   policies: DistrictPolicies;
   archTheme?: DistrictArchTheme;
   congestionTier?: CongestionPricingTier;
+  /** (saved) District-wide parking fee tier (unset = 'free'). */
+  parkingFeeTier?: DistrictParkingFeeTier;
   /** `totalTicks` until which an Urban Renewal Grant shields this district from new blight. */
   renewalUntilTick?: number;
   // [feat-district-identity]
@@ -1195,6 +1199,10 @@ export interface Tile {
   hasBikeLane?: boolean;
   /** (saved, key 'bln') Dedicated curbside bus lane along a paved surface road without changing roadStyle. */
   hasBusLane?: boolean;
+  /** (saved, key 'nsp') Bans curb street parking along this road tile to reclaim +18% lane capacity. */
+  noStreetParking?: boolean;
+  /** (saved, key 'pf') Per-garage parking fee override (0|1|2|4 gold); undefined inherits district tier. */
+  parkingFee?: 0 | 1 | 2 | 4;
   /** (saved, key 'ic') Per-intersection signal timing / priority mode (unset or 'auto' = standard signal). */
   intersectionControl?: IntersectionControlMode;
   /** (saved, key 'cu') Burials stored on a primary `cemetery` tile (0..capacity). */
@@ -2227,6 +2235,12 @@ export interface CommuteStats {
   fareboxRecoveryPct: number;
   totalTollGold: number;
   congestionZoneGold?: number;
+  /** Active Parking Economy telemetry (transient; recomputed each solver pass). */
+  parkingDemand?: number;
+  parkingSupply?: number;
+  parkingShortagePct?: number;
+  parkingRevenueGold?: number;
+  avgParkingSearchMin?: number;
   rushSurgeActive?: boolean;
   overcrowdedLineCount?: number;
   expressLineCount?: number;

@@ -1522,6 +1522,9 @@ export function computeRawYields(
         commuteStats.totalTollGold * 0.35 + (commuteStats.congestionZoneGold ?? 0) * 0.45
       )
     : 0;
+  const parkingIncome = commuteStats
+    ? Math.min(45, (commuteStats.parkingRevenueGold ?? 0) * 0.4)
+    : 0;
   const transitNet = commuteStats
     ? Math.max(
         -commuteStats.transitUpkeepGold * 0.25,
@@ -1571,6 +1574,7 @@ export function computeRawYields(
     (festBonuses?.goldBonus ?? 0) +
     megaWonderGold +
     tollIncome +
+    parkingIncome +
     transitNet +
     dealsEff.goldPerTick +
     sys.taxGoldPerTick * exchangeGoldMult * factionMods.comTaxGoldMult -

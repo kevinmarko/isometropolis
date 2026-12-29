@@ -228,6 +228,7 @@ import {
 } from './worldTension.ts';
 import {
   DISTRICT_PALETTE,
+  DISTRICT_PARKING_FEE_DEFS,
   DISTRICT_SPEC_DEFS,
   DISTRICT_THEME_DEFS,
   createDefaultDistrictPolicies,
@@ -1533,6 +1534,24 @@ export class WorldState implements WorldContext {
     return true;
   }
 
+  public setDistrictParkingTier(
+    districtId: number,
+    tier: import('../types.ts').DistrictParkingFeeTier
+  ): boolean {
+    const d = this.districts.find((dist) => dist.id === districtId);
+    const def = DISTRICT_PARKING_FEE_DEFS[tier];
+    if (!d || !def) return false;
+    d.parkingFeeTier = tier;
+    this.addChronicle(
+      tier === 'free'
+        ? `${d.name} returned street and garage parking to free.`
+        : `${d.name} set district parking fees to ${def.label}.`,
+      'info'
+    );
+    evaluateCitySystems(this, { reuseBorders: true });
+    return true;
+  }
+
   public toggleRushHourSurgeTolls(civId = this.chosenCivId): boolean {
     const civ = this.getCiv(civId);
     if (!civ) return false;
@@ -2625,6 +2644,69 @@ export class WorldState implements WorldContext {
     }
     if (changed > 0) evaluateCitySystems(this);
     return changed;
+  }
+
+  public toggleNoStreetParking(x: number, y: number, applyBlock = false): number {
+    if (!inBounds(x, y)) return 0;
+    const origin = this.tiles[y][x];
+    if (origin.structure !== 'road' && origin.structure !== 'bridge') return 0;
+    const origStyle = getEffectiveRoadStyle(origin);
+    if (origStyle === 'highway' || origStyle === 'highway_elevated' || origStyle === 'dirt') return 0;
+    const targetVal = !origin.noStreetParking;
+    let changed = 0;
+    const applyOne = (tx: number, ty: number): void => {
+      const tile = this.tiles[ty]?.[tx];
+      if (!tile || (tile.structure !== 'road' && tile.structure !== 'bridge')) return;
+      const rs = getEffectiveRoadStyle(tile);
+      if (rs === 'highway' || rs === 'highway_elevated' || rs === 'dirt') return;
+      tile.noStreetParking = targetVal ? true : undefined;
+      this.markTileDirty(tx, ty);
+      changed++;
+    };
+    if (!applyBlock) {
+      applyOne(x, y);
+    } else {
+      const queue: Array<[number, number]> = [[x, y]];
+      const seen = new Set<number>([y * MAP_SIZE + x]);
+      while (queue.length > 0 && changed < 18) {
+        const [cx, cy] = queue.shift()!;
+        applyOne(cx, cy);
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+          const nx = cx + dx;
+          const ny = cy + dy;
+          const k = ny * MAP_SIZE + nx;
+          if (!inBounds(nx, ny) || seen.has(k)) continue;
+          const nt = this.tiles[ny][nx];
+          if (nt.structure !== 'road' && nt.structure !== 'bridge') continue;
+          const nrs = getEffectiveRoadStyle(nt);
+          if (nrs === 'highway' || nrs === 'highway_elevated' || nrs === 'dirt') continue;
+          seen.add(k);
+          queue.push([nx, ny]);
+        }
+      }
+    }
+    if (changed > 0) evaluateCitySystems(this, { reuseBorders: true });
+    return changed;
+  }
+
+  public setGarageParkingFee(x: number, y: number, fee: 0 | 1 | 2 | 4 | undefined): boolean {
+    if (!inBounds(x, y)) return false;
+    const t = this.tiles[y][x];
+    if (t.structure !== 'parking_garage') return false;
+    const ax = t.multiTileOrigin?.x ?? x;
+    const ay = t.multiTileOrigin?.y ?? y;
+    const sz = getMultiTileSize(this.tiles[ay]?.[ax] ?? t);
+    for (let dy = 0; dy < sz.h; dy++) {
+      for (let dx = 0; dx < sz.w; dx++) {
+        const cell = this.tiles[ay + dy]?.[ax + dx];
+        if (cell && cell.structure === 'parking_garage') {
+          cell.parkingFee = fee;
+          this.markTileDirty(ax + dx, ay + dy);
+        }
+      }
+    }
+    evaluateCitySystems(this, { reuseBorders: true });
+    return true;
   }
 
   public setEdgeTradePolicy(
