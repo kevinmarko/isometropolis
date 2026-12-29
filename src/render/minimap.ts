@@ -150,6 +150,13 @@ export function getMinimapColor(state: WorldState, x: number, y: number, overlay
       t.structure === 'cemetery' ||
       t.structure === 'crematorium' ||
       t.structure === 'homeless_shelter' ||
+      t.structure === 'cell_tower' ||
+      t.structure === 'fiber_hub' ||
+      t.structure === 'prison' ||
+      t.structure === 'rehab_center' ||
+      t.structure === 'early_warning_radar' ||
+      t.structure === 'tsunami_buoy' ||
+      t.structure === 'emergency_shelter' ||
       t.structure === 'mayors_statue'
     ) {
       return '#34d399';

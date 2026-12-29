@@ -112,6 +112,12 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
           'civ_workshop',
           'civ_food_plant',
           'civ_cannery', // [feat-phase3-buildings]
+          'civ_sawmill', // [feat-modular-industry]
+          'civ_paper_mill', // [feat-modular-industry]
+          'civ_ore_extractor', // [feat-modular-industry]
+          'civ_grand_bakery', // [feat-modular-industry]
+          'civ_printing_press_works', // [feat-modular-industry]
+          'civ_mega_gigafactory', // [feat-modular-industry]
           'civ_brewery',
           'civ_furniture_mill',
           'civ_textile_plant',
@@ -246,6 +252,8 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
           'civ_heliostat_tower',
           'civ_battery_park',
           'civ_substation',
+          'civ_cell_tower',
+          'civ_fiber_hub',
         ],
       },
       {
@@ -281,6 +289,9 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
           'civ_neighborhood_clinic',
           'civ_medical_research_center',
           'civ_emergency_ops_center',
+          'civ_early_warning_radar',
+          'civ_tsunami_buoy',
+          'civ_emergency_shelter',
           'civ_fire_aviation_base',
           'civ_police_hq',
           'civ_hospital_ambulance_bay',
@@ -291,6 +302,8 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
           'civ_cemetery',
           'civ_crematorium',
           'civ_homeless_shelter',
+          'civ_prison',
+          'civ_rehab_center',
         ],
       },
       {
@@ -544,6 +557,12 @@ const TOOL_STRUCTURE_MAP: Partial<Record<ToolId, StructureType>> = {
   civ_hunting_lodge: 'hunting_lodge', // [feat-resource-deposits-fish-game]
   civ_fishing_wharf: 'fishing_wharf', // [feat-phase3-buildings]
   civ_cannery: 'cannery', // [feat-phase3-buildings]
+  civ_sawmill: 'sawmill', // [feat-modular-industry]
+  civ_paper_mill: 'paper_mill', // [feat-modular-industry]
+  civ_ore_extractor: 'ore_extractor', // [feat-modular-industry]
+  civ_grand_bakery: 'grand_bakery', // [feat-modular-industry]
+  civ_printing_press_works: 'printing_press_works', // [feat-modular-industry]
+  civ_mega_gigafactory: 'mega_gigafactory', // [feat-modular-industry]
   civ_commemorative_plaza: 'commemorative_plaza', // [feat-phase3-buildings]
   civ_workshop: 'workshop',
   civ_warehouse: 'warehouse',
@@ -578,6 +597,13 @@ const TOOL_STRUCTURE_MAP: Partial<Record<ToolId, StructureType>> = {
   civ_cemetery: 'cemetery',
   civ_crematorium: 'crematorium',
   civ_homeless_shelter: 'homeless_shelter',
+  civ_cell_tower: 'cell_tower',
+  civ_fiber_hub: 'fiber_hub',
+  civ_prison: 'prison',
+  civ_rehab_center: 'rehab_center',
+  civ_early_warning_radar: 'early_warning_radar',
+  civ_tsunami_buoy: 'tsunami_buoy',
+  civ_emergency_shelter: 'emergency_shelter',
   civ_gate: 'gate',
   civ_outpost: 'town_hall',
   civ_airdock: 'airdock',
@@ -1066,6 +1092,12 @@ const TOOL_KEYWORDS: Partial<Record<ToolId, string>> = {
   civ_hunting_lodge: 'hunt hunting deer game meat lodge cabin hunter herd venison', // [feat-resource-deposits-fish-game]
   civ_fishing_wharf: 'fishing wharf dock pier boat fish seafood shoal coast harbor food timber', // [feat-phase3-buildings]
   civ_cannery: 'cannery fish seafood food processing factory tins industrial brick smokestack waterfront', // [feat-phase3-buildings]
+  civ_sawmill: 'sawmill timber wood lumber planed planks forestry mill log deck', // [feat-modular-industry]
+  civ_paper_mill: 'paper mill pulp forestry timber water industrial digester smokestack', // [feat-modular-industry]
+  civ_ore_extractor: 'ore extractor mining rig iron gold stone quarry headframe hill', // [feat-modular-industry]
+  civ_grand_bakery: 'grand bakery unique mega factory gourmet food farming grain silo export', // [feat-modular-industry]
+  civ_printing_press_works: 'printing press works unique mega factory publishing paper packaging export', // [feat-modular-industry]
+  civ_mega_gigafactory: 'mega gigafactory unique mega factory steel semiconductors ev robotics solar export', // [feat-modular-industry]
   civ_commemorative_plaza: 'commemorative plaza world expo summer games landmark monument fountain globe ceremonial civic', // [feat-phase3-buildings]
   civ_transit_portal: 'subway rail ramp portal transition',
   civ_transit: 'bus streetcar tram depot garage',
@@ -1175,6 +1207,13 @@ const TOOL_KEYWORDS: Partial<Record<ToolId, string>> = {
   civ_cemetery: 'cemetery graveyard burial deathcare hearse funeral',
   civ_crematorium: 'crematorium cremation deathcare ashes funeral',
   civ_homeless_shelter: 'homeless shelter housing affordability camp beds',
+  civ_cell_tower: 'cell tower telecom wireless broadband 5g internet signal hilltop office tech',
+  civ_fiber_hub: 'fiber hub telecom internet broadband optic switching exchange data office tech',
+  civ_prison: 'prison jail corrections custody inmates police crime rehabilitation justice',
+  civ_rehab_center: 'rehab center rehabilitation recovery justice prison recidivism counseling clinic',
+  civ_early_warning_radar: 'early warning radar doppler disaster tornado hurricane blizzard alert hilltop',
+  civ_tsunami_buoy: 'tsunami buoy offshore ocean wave warning coastal hurricane surge water',
+  civ_emergency_shelter: 'emergency shelter bunker evacuate disaster tornado tsunami survival beds',
   civ_school: 'education elementary lore students',
   civ_academy: 'scholar lore research knowledge',
   civ_library: 'public library books reading literacy lore education campus study',

@@ -1,7 +1,20 @@
 import * as THREE from 'three';
+import { SimplexNoise } from 'three/examples/jsm/math/SimplexNoise.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { SAFE_HDR_GLSL } from './antialias.ts';
 import { EDGE_ACCENT_T0, EDGE_ACCENT_T1, edgeAccentGlslFunctions, type EdgeAccentCompositeParams } from './edgeAccent.ts';
+
+function seededNoiseRng(seed = 0x51a70d01): { random(): number } {
+  let s = seed >>> 0;
+  return {
+    random(): number {
+      s = (s + 0x6d2b79f5) >>> 0;
+      let t = Math.imul(s ^ (s >>> 15), 1 | s);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    },
+  };
+}
 
 function patchGtaoShaders(gtaoMaterial: THREE.ShaderMaterial, pdMaterial: THREE.ShaderMaterial): void {
   const clampP = 'ivec2 p = clamp(ivec2(uv * size), ivec2(2), max(ivec2(2), ivec2(size) - ivec2(3)));';
@@ -235,6 +248,29 @@ void main() {
     this.gtaoMaterial.dispose();
     (this as unknown as { blendMaterial?: THREE.Material }).blendMaterial?.dispose();
     this.compositeMaterial.dispose();
+  }
+
+  /**
+   * Deterministic replacement for GTAOPass.generateNoise(), which defaults to unseeded Math.random().
+   * Called from super(...) in GTAOPass's constructor, so it must not read any subclass fields.
+   */
+  override generateNoise(size = 64): THREE.DataTexture {
+    const simplex = new SimplexNoise(seededNoiseRng());
+    const data = new Uint8Array(size * size * 4);
+    for (let i = 0; i < size; i++) {
+      for (let j = 0; j < size; j++) {
+        const off = (i * size + j) * 4;
+        data[off] = (simplex.noise(i, j) * 0.5 + 0.5) * 255;
+        data[off + 1] = (simplex.noise(i + size, j) * 0.5 + 0.5) * 255;
+        data[off + 2] = (simplex.noise(i, j + size) * 0.5 + 0.5) * 255;
+        data[off + 3] = (simplex.noise(i + size, j + size) * 0.5 + 0.5) * 255;
+      }
+    }
+    const noiseTexture = new THREE.DataTexture(data, size, size, THREE.RGBAFormat, THREE.UnsignedByteType);
+    noiseTexture.wrapS = THREE.RepeatWrapping;
+    noiseTexture.wrapT = THREE.RepeatWrapping;
+    noiseTexture.needsUpdate = true;
+    return noiseTexture;
   }
 }
 

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { WorldState } from '../sim/engine.ts';
+import {
+  PACKED_STRUCTURE_MAX_INLINE,
+  PACKED_TILE_BYTES,
+  decodePackedStructureIdx,
+  encodePackedStructureWire,
+} from '../sim/world/packedTiles.ts';
 
 describe('Milestone 4 — Snapshot v6 SchemaRevision 7 & Backward Migration', () => {
   it('emits version 6 + schemaRevision 8 and preserves M3/M4 tiles and custom TransitLines across serialize/deserialize', () => {
@@ -133,5 +139,42 @@ describe('Milestone 4 — Snapshot v6 SchemaRevision 7 & Backward Migration', ()
     expect(restored.getChosenCiv().era).toBe(2);
     expect(restored.tiles[5][5].structureEra).toBe(3);
     expect(restored.tiles[5][6].structureEra).toBe(3);
+  });
+
+  it('encodes 12-bit PACKED_STRUCTURES indices in 11 bytes without clobbering adjacent fields', () => {
+    expect(PACKED_TILE_BYTES).toBe(11);
+    expect(PACKED_STRUCTURE_MAX_INLINE).toBe(4094);
+
+    const baseB7 = 0x7f; // all bits 0..6 set
+    const baseB8 = 0x3f; // all bits 0..5 set
+    const baseB10 = 0x7f; // all bits 0..6 set
+
+    for (const sIdx of [0, 235, 254, 255, 256, 511, 1024, 4093]) {
+      const wire = encodePackedStructureWire(sIdx);
+      expect(wire).not.toBe(255);
+      if (sIdx <= 254) {
+        expect(wire).toBe(sIdx);
+        expect((wire >> 8) & 0x0f).toBe(0);
+      } else {
+        expect(wire).toBe(sIdx + 1);
+      }
+      const sHi = (wire >> 8) & 0x0f;
+      const b6 = wire & 0xff;
+      const b7 = baseB7 | ((sHi & 1) << 7);
+      const b8 = baseB8 | (((sHi >> 1) & 0x03) << 6);
+      const b10 = baseB10 | (((sHi >> 3) & 1) << 7);
+
+      expect(decodePackedStructureIdx(b6, b7, b8, b10)).toBe(sIdx);
+      // Lower bits of b7, b8, b10 remain intact.
+      expect(b7 & 0x7f).toBe(baseB7);
+      expect(b8 & 0x3f).toBe(baseB8);
+      expect(b10 & 0x7f).toBe(baseB10);
+    }
+
+    // Overflow and unknown indices fall back to wire 255, which decodes to null (legacy 'none' / tileExtras.su).
+    expect(encodePackedStructureWire(4094)).toBe(255);
+    expect(encodePackedStructureWire(-1)).toBe(255);
+    expect(encodePackedStructureWire(undefined)).toBe(255);
+    expect(decodePackedStructureIdx(255, baseB7, baseB8, baseB10)).toBeNull();
   });
 });

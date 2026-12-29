@@ -251,13 +251,42 @@ const civicPacks = new Map<string, readonly CivicCatalogEntry[]>();
 let civicAll: CivicCatalogEntry[] = [];
 const civicByStruct = new Map<StructureType, CivicCatalogEntry[]>();
 
+/** Canonical lazy-pack order matching ALL_CATALOG_PACK_IDS so parallel dynamic imports never change building picks. */
+export const CANONICAL_PACK_ORDER: readonly string[] = [
+  'world-nyc',
+  'world-paris',
+  'world-tokyo',
+  'world-nordic',
+  'world-classic',
+  'world-modern',
+  'world-heritage',
+  'catalog-realworld',
+  'catalog-residential',
+  'catalog-commercial',
+  'catalog-civic',
+];
+const CANONICAL_PACK_RANK = new Map<string, number>(CANONICAL_PACK_ORDER.map((id, i) => [id, i]));
+
+export function orderedPackValues<T>(map: Map<string, T>): T[] {
+  const keys = Array.from(map.keys());
+  keys.sort((a, b) => {
+    const ra = CANONICAL_PACK_RANK.get(a);
+    const rb = CANONICAL_PACK_RANK.get(b);
+    if (ra !== undefined && rb !== undefined) return ra - rb;
+    if (ra !== undefined) return -1;
+    if (rb !== undefined) return 1;
+    return a.localeCompare(b);
+  });
+  return keys.map((k) => map.get(k)!);
+}
+
 function rebuildWorldIndices(): void {
   worldStylesAll = [];
   worldEntryByName.clear();
   worldByTheme.clear();
   worldByStruct.clear();
   genericThemeCache.clear();
-  for (const entries of worldStylePacks.values()) {
+  for (const entries of orderedPackValues(worldStylePacks)) {
     for (let i = 0; i < entries.length; i++) {
       const e = entries[i];
       if (worldEntryByName.has(e.name)) continue;
@@ -285,7 +314,7 @@ export function registerRealWorldDesigns(packId: string, designs: readonly RealW
   realWorldPacks.set(packId, designs);
   realWorldAll = [];
   realWorldByStruct.clear();
-  for (const list of realWorldPacks.values()) {
+  for (const list of orderedPackValues(realWorldPacks)) {
     for (const d of list) {
       realWorldAll.push(d);
       let sl = realWorldByStruct.get(d.structure);
@@ -301,7 +330,7 @@ export function registerResidentialCatalog(packId: string, entries: readonly Res
   residentialPacks.set(packId, entries);
   residentialAll = [];
   residentialByStruct.clear();
-  for (const list of residentialPacks.values()) {
+  for (const list of orderedPackValues(residentialPacks)) {
     for (const e of list) {
       residentialAll.push(e);
       for (const st of e.structures) {
@@ -319,7 +348,7 @@ export function registerCommercialIndustrialCatalog(packId: string, entries: rea
   comIndPacks.set(packId, entries);
   comIndAll = [];
   comIndByStruct.clear();
-  for (const list of comIndPacks.values()) {
+  for (const list of orderedPackValues(comIndPacks)) {
     for (const e of list) {
       comIndAll.push(e);
       for (const st of e.structures) {
@@ -337,7 +366,7 @@ export function registerCivicStyleCatalog(packId: string, entries: readonly Civi
   civicPacks.set(packId, entries);
   civicAll = [];
   civicByStruct.clear();
-  for (const list of civicPacks.values()) {
+  for (const list of orderedPackValues(civicPacks)) {
     for (const e of list) {
       civicAll.push(e);
       let sl = civicByStruct.get(e.structure);

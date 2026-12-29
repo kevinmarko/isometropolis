@@ -5,6 +5,11 @@
 import {
   canPlaceHydroDamAt,
 } from '../hydro.ts';
+import {
+  isUniqueMegaFactory,
+  isValidOreExtractorSite,
+} from '../industryChains.ts';
+import { isStructureUnlockedForCiv } from '../techTree.ts';
 
 
 import {
@@ -25,7 +30,6 @@ import {
   MAX_UPGRADE_LEVEL,
   MEGA_WONDER_DEFS,
   ROAD_STYLE_DEFS,
-  STRUCTURE_DEFS,
   canMergeMultiTileBuilding,
   getEffectiveRoadStyle,
   getFixedMultiTileDims,
@@ -195,7 +199,8 @@ export function isUniqueLandmarkAlreadyBuiltInWorld(
       st !== 'grand_central' &&
       st !== 'stock_exchange' &&
       st !== 'spaceport' &&
-      st !== 'wonder'
+      st !== 'wonder' &&
+      !isUniqueMegaFactory(st)
     ) {
       return false;
     }
@@ -416,7 +421,7 @@ export function canPlaceMultiTileAtInWorld(
     if (st === 'landfill' && (mw < 1 || mh < 1 || mw > LANDFILL_MAX_LOT_DIM || mh > LANDFILL_MAX_LOT_DIM)) return false;
     const chosen = host.getChosenCiv();
     const maskedTiles = ignore ? createMaskedTiles(host.tiles, ignore) : null;
-    if (!host.infiniteMana && STRUCTURE_DEFS[st].minEra > chosen.era) return false;
+    if (!isStructureUnlockedForCiv(host, chosen, st)) return false;
     if (!getLandmarkUnlockStatus(host, chosen, st).unlocked) return false;
     const cleanTechCtx = maskedTiles
       ? ({ tiles: maskedTiles, chosenCivId: host.chosenCivId, civs: host.civs } as WorldContext)
@@ -445,7 +450,9 @@ export function canPlaceMultiTileAtInWorld(
       st === 'ski_resort' ||
       st === 'thermal_spa' ||
       st === 'hilltop_observatory' ||
-      st === 'hydro_dam';
+      st === 'hydro_dam' ||
+      st === 'cell_tower' ||
+      st === 'early_warning_radar';
     if (
       !base ||
       (st === 'offshore_wind'
@@ -455,6 +462,7 @@ export function canPlaceMultiTileAtInWorld(
       return false;
     }
     if (st === 'hydro_dam' && !canPlaceHydroDamAt(maskedTiles ?? host.tiles, ox, oy, mw, mh, rot).ok) return false;
+    if (st === 'ore_extractor' && !isValidOreExtractorSite(maskedTiles ?? host.tiles, ox, oy, mw, mh)) return false;
     if (
       (st === 'cargo_seaport' ||
         st === 'cruise_terminal' ||
@@ -547,7 +555,7 @@ export function passesUnderExpresswayInWorld(host: PlacementValidationHost, t: T
 
   /** True when the chosen civ's age (or Inf. Mana) allows `st`. */
 export function eraAllowsInWorld(host: PlacementValidationHost, st: StructureType): boolean {
-    return host.infiniteMana || (STRUCTURE_DEFS[st]?.minEra ?? 1) <= host.getChosenCiv().era;
+    return isStructureUnlockedForCiv(host, host.getChosenCiv(), st);
   }
 
   /** True when any tile of the footprint has a raised deck over it. */
@@ -666,8 +674,8 @@ export function canPlaceDecreeAtInWorld(
     }
     const chosen = host.getChosenCiv();
     // Allow boring Mountain Tunnels for roads & rail tracks through elevation >= 3 ridges, plus mountain broadcast towers
-    if (t.elevation >= 3 && st !== 'road' && st !== 'rail_track' && st !== 'broadcast_tower') return false;
-    if (!host.infiniteMana && STRUCTURE_DEFS[st].minEra > chosen.era) return false;
+    if (t.elevation >= 3 && st !== 'road' && st !== 'rail_track' && st !== 'broadcast_tower' && st !== 'cell_tower' && st !== 'early_warning_radar') return false;
+    if (!isStructureUnlockedForCiv(host, chosen, st)) return false;
     if (!getLandmarkUnlockStatus(host, chosen, st).unlocked) return false;
     const alreadyBuilt = ignore
       ? isUniqueLandmarkAlreadyBuiltInWorld(host, chosen.id, st, ignore)
@@ -784,6 +792,9 @@ export function canPlaceDecreeAtInWorld(
       if (t.structure === 'canal_footbridge') return (t.canalStyle ?? 'venetian') !== host.activeCanalStyle;
       if (t.structure === 'canal') return true;
       return t.elevation === 0 && t.terrain === 'water';
+    }
+    if (st === 'tsunami_buoy') {
+      return t.elevation === 0 && (t.terrain === 'water' || t.terrain === 'deep_water') && t.structure === 'none';
     }
     if (st === 'flood_dam') {
       if (t.structure === 'flood_dam') return false;

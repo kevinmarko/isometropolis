@@ -43,7 +43,7 @@
             </button>
           </h1>
           <span class="date-pill" id="hud-date">Yr 1 · Early Spring</span>
-          <span class="era-badge" id="hud-era-badge">I · Dawn</span>
+          <button type="button" class="era-badge era-badge--btn" id="hud-era-badge" title="Open Ages &amp; Civic Tech Tree"><span id="hud-era-text">I · Dawn</span><span id="hud-dp-pill" class="hud-dp-pill" hidden></span></button>
         </div>
 
         <div
@@ -461,6 +461,24 @@
                   <button type="button" data-tool="civ_cannery" aria-pressed="false" title="Waterfront Cannery (2×2 Age II+ fish &amp; food processing hall)">
                     <span class="t-ico" aria-hidden="true">🥫</span><span class="t-lbl">Cannery</span>
                   </button>
+                  <button type="button" data-tool="civ_sawmill" aria-pressed="false" title="Sawmill (2×1 Age I+): mills Raw Timber into Planed Timber for Furniture Mills &amp; Printing Press Works">
+                    <span class="t-ico" aria-hidden="true">🪚</span><span class="t-lbl">Sawmill</span>
+                  </button>
+                  <button type="button" data-tool="civ_paper_mill" aria-pressed="false" title="Paper Mill (2×2 Age II+): turns Raw Timber &amp; water into Paper Pulp for the Printing Press Works">
+                    <span class="t-ico" aria-hidden="true">🧻</span><span class="t-lbl">Paper Mill</span>
+                  </button>
+                  <button type="button" data-tool="civ_ore_extractor" aria-pressed="false" title="Ore Extractor (2×2 Age II+): build on stone/ore deposits or hills for high-yield Iron &amp; Gold Ore">
+                    <span class="t-ico" aria-hidden="true">⛏️</span><span class="t-lbl">Ore Rig</span>
+                  </button>
+                  <button type="button" data-tool="civ_grand_bakery" aria-pressed="false" title="Unique Mega-Factory: Grand Bakery (3×3 Age II+, max 1/city) — Processed Food + Grain + Fresh Catch → Gourmet Exports">
+                    <span class="t-ico" aria-hidden="true">🥐</span><span class="t-lbl">Grand Bakery</span>
+                  </button>
+                  <button type="button" data-tool="civ_printing_press_works" aria-pressed="false" title="Unique Mega-Factory: Printing Press Works (3×3 Age II+, max 1/city) — Paper Pulp + Planed Timber → Publishing Exports">
+                    <span class="t-ico" aria-hidden="true">📰</span><span class="t-lbl">Press Works</span>
+                  </button>
+                  <button type="button" data-tool="civ_mega_gigafactory" aria-pressed="false" title="Unique Mega-Factory: Mega Gigafactory (3×3 Age III, max 1/city) — Steel + Chips + Fuel → Industrial Exports">
+                    <span class="t-ico" aria-hidden="true">🤖</span><span class="t-lbl">Gigafactory</span>
+                  </button>
                   <button type="button" data-tool="civ_brewery" aria-pressed="false" title="Craft Brewery &amp; Maltings">
                     <span class="t-ico" aria-hidden="true">🛢️</span><span class="t-lbl">Brewery</span>
                   </button>
@@ -831,6 +849,8 @@
                   <button type="button" data-tool="civ_heliostat_tower" aria-pressed="false" title="Heliostat Solar Tower 4×4 (Age III) — mirror field; best in arid climates; stores heat for the night"><span class="t-ico" aria-hidden="true">🔆</span><span class="t-lbl">Heliostat 4×4</span></button>
                   <button type="button" data-tool="civ_battery_park" aria-pressed="false" title="Grid Battery Park 3×2 (Age III) — stores surplus power for winter and night peaks"><span class="t-ico" aria-hidden="true">🔋</span><span class="t-lbl">Battery 3×2</span></button>
                   <button type="button" data-tool="civ_substation" aria-pressed="false" title="Grid Substation Relay (1×1, Age II+)"><span class="t-ico" aria-hidden="true">🔌</span><span class="t-lbl">Substation</span></button>
+                  <button type="button" data-tool="civ_cell_tower" aria-pressed="false" title="Cell Tower (1×1, Age II+, hilltops allowed for +4 range) — Boosts office &amp; high-tech signal"><span class="t-ico" aria-hidden="true">📶</span><span class="t-lbl">Cell Tower</span></button>
+                  <button type="button" data-tool="civ_fiber_hub" aria-pressed="false" title="Fiber Hub (2×1, Age III) — High-speed broadband backbone for offices &amp; tech parks"><span class="t-ico" aria-hidden="true">🖧</span><span class="t-lbl">Fiber Hub 2×1</span></button>
                 </div>
               </details>
               <details class="smart-subpalette">
@@ -912,6 +932,9 @@
                   <button type="button" data-tool="civ_neighborhood_clinic" aria-pressed="false" title="1×1 Neighborhood Clinic (Age I+, r=7) — Affordable local care"><span class="t-ico" aria-hidden="true">🩺</span><span class="t-lbl">Clinic</span></button>
                   <button type="button" data-tool="civ_medical_research_center" aria-pressed="false" title="2×2 Medical Research Center (Age III+, r=15) — Flagship health + Lore"><span class="t-ico" aria-hidden="true">🧬</span><span class="t-lbl">Med Research 2×2</span></button>
                   <button type="button" data-tool="civ_emergency_ops_center" aria-pressed="false" title="2×2 Emergency Ops &amp; Shelter (Age II+) — Counters quakes, hurricanes &amp; storms"><span class="t-ico" aria-hidden="true">🚨</span><span class="t-lbl">Emergency Ops 2×2</span></button>
+                  <button type="button" data-tool="civ_early_warning_radar" aria-pressed="false" title="1×1 Early Warning Radar (Age II+, hilltops allowed) — Extends disaster warning time"><span class="t-ico" aria-hidden="true">🛰️</span><span class="t-lbl">Warning Radar</span></button>
+                  <button type="button" data-tool="civ_tsunami_buoy" aria-pressed="false" title="1×1 Tsunami Buoy (Age II+, open water, self-powered) — Extends coastal tsunami &amp; surge warning +5t"><span class="t-ico" aria-hidden="true">🛟</span><span class="t-lbl">Tsunami Buoy</span></button>
+                  <button type="button" data-tool="civ_emergency_shelter" aria-pressed="false" title="2×2 Emergency Shelter (Age II+, 500 beds/lv, Lv 1–4) — Cuts casualties up to -85% during Evacuate Orders"><span class="t-ico" aria-hidden="true">🛡️</span><span class="t-lbl">Evac Shelter 2×2</span></button>
                   <button type="button" data-tool="civ_fire_aviation_base" aria-pressed="false" title="2×2 Fire Aviation Base (Age III+, r=20) — Wide-area aerial firefighting"><span class="t-ico" aria-hidden="true">🚁</span><span class="t-lbl">Fire Aviation 2×2</span></button>
                   <button type="button" data-tool="civ_police_hq" aria-pressed="false" title="2×2 Police HQ (Age II+, r=18) — Regional crime deterrence &amp; event security"><span class="t-ico" aria-hidden="true">🛡️</span><span class="t-lbl">Police HQ 2×2</span></button>
                   <button type="button" data-tool="civ_hospital_ambulance_bay" aria-pressed="false" title="1×1 annex (Age II+): place next to a Hospital or Clinic (touching or across one street, max 2) for +2 ambulances and +15% capacity."><span class="t-ico" aria-hidden="true">🚑</span><span class="t-lbl">Ambulance Bay</span></button>
@@ -922,6 +945,8 @@
                   <button type="button" data-tool="civ_cemetery" aria-pressed="false" title="2×2 Memorial Cemetery (Deathcare + Hearses)"><span class="t-ico" aria-hidden="true">🪦</span><span class="t-lbl">Cemetery</span></button>
                   <button type="button" data-tool="civ_crematorium" aria-pressed="false" title="Age III+ Crematorium (Continuous Deathcare)"><span class="t-ico" aria-hidden="true">⚱️</span><span class="t-lbl">Crematorium</span></button>
                   <button type="button" data-tool="civ_homeless_shelter" aria-pressed="false" title="Age II+ Homeless Shelter (60 beds/lv)"><span class="t-ico" aria-hidden="true">🏚️</span><span class="t-lbl">Shelter</span></button>
+                  <button type="button" data-tool="civ_prison" aria-pressed="false" title="2×2 Correctional Prison (Age II+, 80 inmates/lv) — Curbs repeat crime (-10 LV r=4)"><span class="t-ico" aria-hidden="true">🔒</span><span class="t-lbl">Prison 2×2</span></button>
+                  <button type="button" data-tool="civ_rehab_center" aria-pressed="false" title="2×1 Rehab Center (Age III+, 40 residents/lv) — Diverts arrests into recovery (+4 LV r=3)"><span class="t-ico" aria-hidden="true">🤝</span><span class="t-lbl">Rehab 2×1</span></button>
                 </div>
               </details>
               <details class="smart-subpalette">

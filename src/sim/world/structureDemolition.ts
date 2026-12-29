@@ -193,6 +193,8 @@ export function destroyStructureAtInWorld(
     t.parkCapStyle = undefined;
     t.hasBikeLane = undefined;
     t.hasBusLane = undefined;
+    t.noStreetParking = undefined;
+    t.parkingFee = undefined;
     t.hasStreetTrees = undefined;
     t.hasWideSidewalks = undefined;
     t.hasSoundBarriers = undefined;
@@ -219,6 +221,8 @@ export function destroyStructureAtInWorld(
       t.tunnelTube = undefined;
       t.roadStyle = undefined;
       t.hasBusLane = undefined;
+    t.noStreetParking = undefined;
+    t.parkingFee = undefined;
       t.intersectionControl = undefined;
       t.roadDir = undefined;
       t.diagEdges = undefined;
@@ -255,6 +259,8 @@ export function destroyStructureAtInWorld(
       t.tunnelTube = undefined;
       t.roadStyle = undefined;
       t.hasBusLane = undefined;
+    t.noStreetParking = undefined;
+    t.parkingFee = undefined;
       t.intersectionControl = undefined;
       t.tollFee = undefined;
       t.underCanal = undefined;
@@ -274,6 +280,8 @@ export function destroyStructureAtInWorld(
       t.tunnelTube = undefined;
       t.roadStyle = undefined;
       t.hasBusLane = undefined;
+    t.noStreetParking = undefined;
+    t.parkingFee = undefined;
       t.intersectionControl = undefined;
       t.roadDir = undefined;
       t.diagEdges = undefined;

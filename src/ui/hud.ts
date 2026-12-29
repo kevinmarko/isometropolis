@@ -23,6 +23,7 @@ import { formatGameDate } from '../sim/calendar.ts';
 import { SCENARIO_DEFS, scenarioTimeLeftLabel } from '../sim/scenarios.ts';
 import { DISASTER_DEFS, hurricaneExposure, hurricaneExposureText } from '../sim/telegraphedDisasters.ts';
 import { getSeaLevelSurgeProfile } from '../sim/seaLevel.ts';
+import { computeDevPointsBreakdown, getToolUnlockStatus } from '../sim/techTree.ts';
 import { REGIONAL_MEGAPROJECT_DEFS } from '../sim/regionalMegaprojects.ts';
 import type { DraftPlanEvaluation } from '../sim/draftPlan.ts';
 import { renderTrendsPanel, trendsKey } from './chronicleDashboard.ts';
@@ -31,7 +32,6 @@ import { citizenFeedKey, renderCitizenFeedHtml } from './citizenFeedView.ts';
 import { generateCitizenFeed } from '../sim/citizenFeed.ts';
 import {
   getSmartCategoryForTool,
-  getToolMinEra,
   recommendSmartToolForTile,
 } from '../sim/smartTools.ts';
 import { ToolPalette, isPaletteBlockedByScreen } from './toolPalette.ts';
@@ -1032,7 +1032,25 @@ export class HudView {
     const restorable = getRestorableDisasterLosses(state, chosen.id);
     const reliefs = activeReliefSitesForCiv(state, chosen.id);
     const hasRecovery = restorable.length > 0 || reliefs.length > 0;
-    if (!activeForPlayer && !hasRecovery) {
+    const evacOn = Boolean(chosen.evacuationActive && state.crisisSettings?.enabled !== false && state.crisisSettings?.disasters !== false);
+    const evacRep = chosen.evacuationReport;
+    const disastersEnabled = state.crisisSettings?.enabled !== false && state.crisisSettings?.disasters !== false;
+    const evacButtonHtml = () => {
+      if (!disastersEnabled && !evacOn) return '';
+      const beds = evacRep?.shelterBeds ?? 0;
+      const pop = Math.max(0, Math.round(chosen.population || 0));
+      const sheltered = evacRep?.shelteredCitizens ?? Math.min(pop, beds);
+      const casPct = evacRep?.casualtyReductionPct ?? (pop > 0 ? Math.round(85 * Math.min(1, beds / pop)) : 0);
+      const btnCls = evacOn ? 'dq-evac-btn active' : 'dq-evac-btn';
+      const label = evacOn ? '● All Clear (Lift Evacuation)' : '🚨 Evacuate City to Shelters';
+      const sub = evacOn
+        ? `${sheltered.toLocaleString()} / ${pop.toLocaleString()} sheltered · -${casPct}% casualties · -35% C/I · <span class="dq-gold">8g/t</span>`
+        : beds > 0
+          ? `${beds.toLocaleString()} shelter beds ready (-${casPct}% casualties · -35% C/I · <span class="dq-gold">8g/t</span>)`
+          : 'No Emergency Shelters built yet — build a 2×2 shelter to protect citizens.';
+      return `<button type="button" class="${btnCls}" data-evacuate-toggle="1"><strong>${label}</strong><div style="font-size:11px;opacity:0.95;">${sub}</div></button>`;
+    };
+    if (!activeForPlayer && !hasRecovery && !evacOn) {
       this.disasterPill.hidden = true;
       if (this.disasterQuickCard) this.disasterQuickCard.hidden = true;
       this.disasterQuickPinnedOpen = false;
@@ -1065,21 +1083,23 @@ export class HudView {
     };
     if (!activeForPlayer) {
       this.disasterPill.hidden = false;
-      const pillTxt =
-        restorable.length > 0
+      const pillTxt = evacOn
+        ? `🚨 Evacuation Active · ${(evacRep?.shelteredCitizens ?? 0).toLocaleString()} sheltered`
+        : restorable.length > 0
           ? `🛠️ Recovery · ${restorable.length} damaged tile${restorable.length === 1 ? '' : 's'}`
           : `⛺ Relief Active (${reliefs.length})`;
       if (this.disasterPill.textContent !== pillTxt) this.disasterPill.textContent = pillTxt;
       if (this.disasterQuickCard) {
-        const shouldShow = this.disasterQuickPinnedOpen;
+        const shouldShow = this.disasterQuickPinnedOpen || evacOn;
         this.disasterQuickCard.hidden = !shouldShow;
         if (shouldShow) {
           const nextHtml = `
             <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-              <strong>🛠️ Post-Disaster Recovery</strong>
+              <strong>${evacOn ? '🚨 Citywide Evacuation' : '🛠️ Post-Disaster Recovery'}</strong>
               <button type="button" class="mini-btn" data-disaster-dismiss="1" title="Minimize">✕</button>
             </div>
-            ${recoveryButtonsHtml()}
+            ${evacButtonHtml()}
+            ${hasRecovery ? recoveryButtonsHtml() : ''}
           `;
           if (nextHtml !== this.lastQuickCardHtml) {
             this.lastQuickCardHtml = nextHtml;
@@ -1122,24 +1142,26 @@ export class HudView {
             return `<button type="button" class="disaster-quick-choice" data-disaster-quick-choice="${ch.id}" aria-pressed="${selected ? 'true' : 'false'}" ${disabled ? 'disabled' : ''}>
               <div style="display:flex;justify-content:space-between;width:100%;gap:8px;">
                 <strong>${esc(ch.label)}</strong>
-                <span>${ch.costGold > 0 ? `${ch.costGold}🪙` : 'Free'}</span>
+                <span class="dq-gold" style="white-space:nowrap;">${ch.costGold > 0 ? `${ch.costGold}g` : 'Free'}</span>
               </div>
-              <div style="font-size:11px;opacity:0.9;">✅ ${esc(ch.proSummary)}</div>
-              <div style="font-size:11px;opacity:0.78;">⚠️ ${esc(ch.conSummary)}</div>
+              <div style="font-size:11px;opacity:0.92;">✅ ${esc(ch.proSummary.replace(/🪙/g, 'g'))}</div>
+              <div style="font-size:11px;opacity:0.8;">⚠️ ${esc(ch.conSummary.replace(/🪙/g, 'g'))}</div>
             </button>`;
           })
           .join('');
         const nextHtml = `
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-            <strong>${def.icon} ${esc(def.title)} · ${esc(stageTxt)}</strong>
-            <div style="display:flex;gap:4px;">
+            <strong style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><span>${def.icon} ${esc(def.title)}</span><span class="dq-badge">${esc(stageTxt)}</span></strong>
+            <div style="display:flex;gap:4px;flex-shrink:0;">
               <button type="button" class="mini-btn" data-disaster-jump="1" title="Center on (${dis!.center.x}, ${dis!.center.y})">📍</button>
               <button type="button" class="mini-btn" data-disaster-dismiss="1" title="Minimize (click warning pill to reopen)">✕</button>
             </div>
           </div>
           ${surgeNote ? `<div style="font-size:11px;color:#38bdf8;font-weight:600;">${esc(surgeNote.replace(/^ · /, ''))}</div>` : ''}
-          <div style="font-size:11.5px;opacity:0.9;">${esc(dis!.summary ?? def.warningHeadline)}</div>
+          <div style="font-size:11.5px;opacity:0.92;">${esc(dis!.summary ?? def.warningHeadline)}</div>
           ${dis!.kind === 'hurricane' && dis!.stage !== 'recovery' ? `<div style="font-size:11.5px;font-weight:600;">🏘️ ${esc(hurricaneExposureText(hurricaneExposure(state, dis!)))}</div>` : ''}
+          ${evacButtonHtml()}
+          <div class="dq-section-label">Pre-Impact Response</div>
           ${choicesHtml}
           ${dis!.stage !== 'warning' || hasRecovery ? `<div style="margin-top:6px;padding-top:6px;border-top:1px solid var(--border-subtle);">${recoveryButtonsHtml()}</div>` : ''}
         `;
@@ -1729,7 +1751,7 @@ export class HudView {
     setText(this.cityNameLabel, state.worldName);
     setText(this.dateLabel, formatGameDate(state.paceYear, state.season));
     setText(this.rushPhaseBadge, `${rush.icon} ${rush.label}`);
-    setText(this.eraBadge, eraDef.shortName);
+    setText(this.eraBadge.querySelector?.('#hud-era-text') ?? this.eraBadge, eraDef.shortName);
 
     const faithFloor = Math.floor(state.faith);
     const maxFaithFloor = Math.max(1, Math.floor(state.maxFaith));
@@ -1886,17 +1908,39 @@ export class HudView {
     const refineryBtn = this.getBuildToolbarBtn('civ_refinery');
     if (refineryBtn) refineryBtn.hidden = !isOilToolVisible(chosen);
 
-    // Era gates come from the single table behind getToolMinEra (also used by the engine and tool search).
+    // Era gates come from the single table behind getToolMinEra + Civic Tech Tree early rush unlocks.
+    const techRep = computeDevPointsBreakdown(chosen);
+    const showDp = Boolean(chosen.techTreeEnabled && !state.infiniteMana && techRep.available > 0);
+    const dpPill = document.getElementById('hud-dp-pill');
+    if (dpPill) {
+      dpPill.hidden = !showDp;
+      if (showDp) {
+        const nextTxt = `${techRep.available} DP`;
+        if (dpPill.textContent !== nextTxt) dpPill.textContent = nextTxt;
+      }
+    }
+    this.eraBadge.title = chosen.techTreeEnabled && !state.infiniteMana
+      ? `Ages & Civic Tech Tree — ${techRep.available} Development Point${techRep.available === 1 ? '' : 's'} ready`
+      : 'Open Ages & Civic Tech Tree';
+    const agesNavBtn = document.getElementById('btn-ages');
+    if (agesNavBtn) {
+      const badge = showDp ? ` <span class="nav-dp-badge">${techRep.available} DP</span>` : '';
+      const nextHtml = `Ages${badge}`;
+      if (agesNavBtn.innerHTML !== nextHtml) agesNavBtn.innerHTML = nextHtml;
+    }
+
     const maritimeBtns: ToolId[] = ['civ_rail', 'civ_el_rail', 'civ_ferry_terminal', 'civ_canal', 'civ_drawbridge', 'civ_cargo_seaport', 'civ_oil_derrick', 'civ_refinery'];
     for (const tid of maritimeBtns) {
-      const minEra = getToolMinEra(tid);
       const btn = this.getBuildToolbarBtn(tid);
       if (!btn) continue;
-      const locked = !state.infiniteMana && chosen.era < minEra;
+      const stUnlock = getToolUnlockStatus(state, chosen, tid);
+      const locked = !stUnlock.unlocked;
       btn.dataset.eraLocked = String(locked);
       btn.title = locked
-        ? `${TOOL_DEFS[tid].description} — Requires ${ERA_DEFS[minEra].name}`
-        : `${TOOL_DEFS[tid].description} (${ERA_DEFS[minEra].shortName}+)`;
+        ? `${TOOL_DEFS[tid].description} — Requires ${ERA_DEFS[stUnlock.minEra].name}${stUnlock.rushableBy && chosen.techTreeEnabled ? ` (or Tech: ${stUnlock.rushableBy.name})` : ''}`
+        : stUnlock.viaTech
+          ? `${TOOL_DEFS[tid].description} (Unlocked via ${stUnlock.viaTech.name})`
+          : `${TOOL_DEFS[tid].description} (${ERA_DEFS[stUnlock.minEra].shortName}+)`;
     }
 
     // Civic / landmark / highway-services expansion: same era-lock treatment as the maritime buttons
@@ -1959,12 +2003,14 @@ export class HudView {
     for (const [tid, st] of civicExpansionBtns) {
       const btn = this.getBuildToolbarBtn(tid);
       if (!btn) continue;
-      const minEra = STRUCTURE_DEFS[st].minEra;
-      const locked = !state.infiniteMana && chosen.era < minEra;
+      const stUnlock = getToolUnlockStatus(state, chosen, tid, st);
+      const locked = !stUnlock.unlocked;
       btn.dataset.eraLocked = String(locked);
       btn.title = locked
-        ? `${TOOL_DEFS[tid].description} — Requires ${ERA_DEFS[minEra].name}`
-        : `${TOOL_DEFS[tid].description} (${ERA_DEFS[minEra].shortName}+)`;
+        ? `${TOOL_DEFS[tid].description} — Requires ${ERA_DEFS[stUnlock.minEra].name}${stUnlock.rushableBy && chosen.techTreeEnabled ? ` (or Tech: ${stUnlock.rushableBy.name})` : ''}`
+        : stUnlock.viaTech
+          ? `${TOOL_DEFS[tid].description} (Unlocked via ${stUnlock.viaTech.name})`
+          : `${TOOL_DEFS[tid].description} (${ERA_DEFS[stUnlock.minEra].shortName}+)`;
     }
 
     const tourismBtns: ToolId[] = [
@@ -1985,12 +2031,14 @@ export class HudView {
     for (const tid of tourismBtns) {
       const btn = this.getBuildToolbarBtn(tid);
       if (!btn) continue;
-      const minEra = getToolMinEra(tid);
-      const locked = !state.infiniteMana && chosen.era < minEra;
+      const stUnlock = getToolUnlockStatus(state, chosen, tid);
+      const locked = !stUnlock.unlocked;
       btn.dataset.eraLocked = String(locked);
       btn.title = locked
-        ? `${TOOL_DEFS[tid].description} — Requires ${ERA_DEFS[minEra].name}`
-        : `${TOOL_DEFS[tid].description} (${ERA_DEFS[minEra].shortName}+)`;
+        ? `${TOOL_DEFS[tid].description} — Requires ${ERA_DEFS[stUnlock.minEra].name}${stUnlock.rushableBy && chosen.techTreeEnabled ? ` (or Tech: ${stUnlock.rushableBy.name})` : ''}`
+        : stUnlock.viaTech
+          ? `${TOOL_DEFS[tid].description} (Unlocked via ${stUnlock.viaTech.name})`
+          : `${TOOL_DEFS[tid].description} (${ERA_DEFS[stUnlock.minEra].shortName}+)`;
     }
 
     const megaWonderBtns: Array<[ToolId, MegaWonderId]> = [

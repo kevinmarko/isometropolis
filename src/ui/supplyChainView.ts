@@ -48,6 +48,7 @@ import {
   hasExportPort,
   type PortImportChannel,
 } from '../sim/exportContracts.ts';
+import { INDUSTRY_CHAIN_ORDER, INDUSTRY_CHAIN_SPECS } from '../sim/industryChains.ts';
 import type { ConnectedSupplyReport } from '../sim/supplyChain.ts';
 
 function esc(s: string): string {
@@ -366,6 +367,43 @@ function contractsAndImportsHtml(civ: Civilization): string {
     <div class="regional-grid">${contractCards}</div>`;
 }
 
+function modularChainsHtml(civ: Civilization): string {
+  const report = civ.industryChains;
+  if (!report) return '';
+  const cards = INDUSTRY_CHAIN_ORDER.map((key) => {
+    const ch = report.chains[key];
+    const spec = INDUSTRY_CHAIN_SPECS[key];
+    const megaLabel = STRUCTURE_DEFS[spec.megaFactory].label;
+    const tierBadge = `Cluster Tier ${ch.clusterTier}/3`;
+    const megaState =
+      ch.megaFactoryCount > 0
+        ? `✅ ${esc(megaLabel)} (${ch.linkedMegaInputs}/${ch.requiredMegaInputs} inputs)`
+        : `⬜ ${esc(megaLabel)} (Unique 3×3)`;
+    const note = ch.bottleneckNote
+      ? `<p class="city-subhint" style="margin:6px 0 0;">${esc(ch.bottleneckNote)}</p>`
+      : `<p class="city-subhint" style="margin:6px 0 0;">Chain fully linked — earning peak export margins.</p>`;
+    return `<div class="supply-cell" style="display:block;text-align:left;padding:8px 10px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+          <strong>${esc(ch.label)}</strong>
+          <span class="insp-k">${esc(tierBadge)}</span>
+        </div>
+        <div class="insp-k" style="margin-top:4px;">
+          Extractors: <strong>${ch.extractors}</strong> → Processors: <strong>${ch.processors}</strong> → Storage: <strong>${ch.storageBuffers}</strong>
+        </div>
+        <div class="insp-k" style="margin-top:3px;">${megaState}</div>
+        <div class="insp-k" style="margin-top:3px;">
+          Local: <strong>+${ch.localSalesGoldPerTick.toFixed(1)}🪙/t</strong> · Export Margin: <strong>+${ch.exportMarginGoldPerTick.toFixed(1)}🪙/t</strong>
+        </div>
+        ${note}
+      </div>`;
+  }).join('');
+  return `<div class="slider-header" style="margin-top:12px;">
+      <h4>🏭 Modular Industry Chains &amp; Unique Mega-Factories</h4>
+      <span class="insp-k">Local <strong>+${report.totalLocalSalesGoldPerTick.toFixed(1)}🪙/t</strong> · Export Margins <strong>+${report.totalExportMarginGoldPerTick.toFixed(1)}🪙/t</strong></span>
+    </div>
+    <div class="regional-grid" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;">${cards}</div>`;
+}
+
 export function renderSupplyChain(sp: SpatialSupplyChainReport, eco?: BusinessEcosystemReport, civ?: Civilization): string {
   const problems = sp.problems ?? [];
   const ok = sp.stockoutBuildingCount === 0 && problems.length === 0;
@@ -381,6 +419,7 @@ export function renderSupplyChain(sp: SpatialSupplyChainReport, eco?: BusinessEc
       ? `<div class="regional-grid supply-districts">${sp.districtStatuses.map(districtHtml).join('')}</div>`
       : '<p class="city-subhint">Paint Named Districts (🗺️ District+) to see supply status for each neighborhood.</p>';
   const ecoBlock = eco ? ecosystemHtml(eco, civ) : civ ? resourcePolicyHtml(civ) : '';
+  const modularBlock = civ ? modularChainsHtml(civ) : '';
   const contractsBlock = civ ? contractsAndImportsHtml(civ) : '';
   return `<div class="slider-header">
       <h3>📦 Spatial Supply Chain: are my shops stocked?</h3>
@@ -389,6 +428,7 @@ export function renderSupplyChain(sp: SpatialSupplyChainReport, eco?: BusinessEc
     <p class="${headCls}">${ok ? '✅' : '⚠️'} ${esc(supplyHeadline(sp))}</p>
     ${problemBlock}
     ${pipelineHtml(sp)}
+    ${modularBlock}
     ${ecoBlock}
     ${contractsBlock}
     ${districts}`;

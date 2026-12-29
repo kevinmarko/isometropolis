@@ -3026,7 +3026,12 @@ void main() {
       triangles: info.triangles,
       frameMs: this.lastFrameMs,
       buildMs: this.lastBuildMs,
-      pendingChunks: this.dirtyQueue.length + (this.pendingJob !== null ? 1 : 0) + getPendingCatalogLoadCount(),
+      pendingChunks:
+        this.dirtyQueue.length +
+        (this.pendingJob !== null ? 1 : 0) +
+        (this.chunkWorkerPool?.inFlightCount() ?? 0) +
+        (this.chunkWorkerPool?.completedCount() ?? 0) +
+        getPendingCatalogLoadCount(),
       lighting: this.lastLighting ? environmentLightingToState(this.lastLighting) : null,
       lampPools: {
         count: this.lastLampPoolCount ?? 0,

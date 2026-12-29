@@ -61,6 +61,7 @@ export function isStage1ExtractorOrPort(st: StructureType): boolean {
     st === 'mine' ||
     st === 'coal_mine' ||
     st === 'oil_derrick' ||
+    st === 'ore_extractor' ||
     st === 'hunting_lodge' ||
     st === 'dock' ||
     st === 'cargo_seaport' ||
@@ -84,7 +85,12 @@ export function isStage2TrueProcessor(st: StructureType): boolean {
     st === 'auto_plant' ||
     st === 'steel_mill' ||
     st === 'semiconductor_fab' ||
-    st === 'refinery'
+    st === 'refinery' ||
+    st === 'sawmill' ||
+    st === 'paper_mill' ||
+    st === 'grand_bakery' ||
+    st === 'printing_press_works' ||
+    st === 'mega_gigafactory'
   );
 }
 

@@ -7,10 +7,10 @@
 import { HEATMAP_LENS_DEFS, type HeatmapLensId } from '../sim/heatmapMetrics.ts';
 
 export const HEATMAP_LENS_CSS = `
-.heatmap-lens-bar{position:absolute;top:46px;left:12px;z-index:22;display:flex;flex-direction:column;gap:4px;max-width:min(520px,calc(100% - 80px));pointer-events:auto}
-.heatmap-lens-pills{display:flex;align-items:center;gap:4px;flex-wrap:wrap;padding:3px 5px;border-radius:9px;background:rgba(11,18,34,.86);border:1px solid rgba(148,163,184,.28);backdrop-filter:blur(8px);box-shadow:0 6px 20px rgba(0,0,0,.35)}
+.heatmap-lens-bar{position:absolute;top:46px;left:12px;z-index:22;display:flex;flex-direction:column;gap:4px;max-width:min(760px,calc(100% - 80px));pointer-events:auto}
+.heatmap-lens-pills{display:flex;align-items:center;gap:4px;flex-wrap:nowrap;overflow-x:auto;padding:3px 5px;border-radius:9px;background:rgba(11,18,34,.86);border:1px solid rgba(148,163,184,.28);backdrop-filter:blur(8px);box-shadow:0 6px 20px rgba(0,0,0,.35)}
 .heatmap-lens-bar .hl-title{font-size:10px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#cbd5e1;padding:0 4px;white-space:nowrap}
-.heatmap-lens-bar button.hl-btn{appearance:none;border:1px solid rgba(148,163,184,.24);background:rgba(30,41,59,.72);color:#e2e8f0;border-radius:7px;padding:3px 7px;font-size:11px;line-height:1.2;cursor:pointer;white-space:nowrap;transition:background .12s,border-color .12s}
+.heatmap-lens-bar button.hl-btn{appearance:none;border:1px solid rgba(148,163,184,.24);background:rgba(30,41,59,.72);color:#e2e8f0;border-radius:7px;padding:2px 6px;font-size:10.5px;line-height:1.2;cursor:pointer;white-space:nowrap;transition:background .12s,border-color .12s}
 .heatmap-lens-bar button.hl-btn:hover{background:rgba(51,65,85,.9);border-color:rgba(229,180,84,.55)}
 .heatmap-lens-bar button.hl-btn[aria-pressed=true]{background:rgba(229,180,84,.22);border-color:#e5b454;color:#fef3c7;font-weight:600}
 .heatmap-lens-legend{padding:5px 8px;border-radius:8px;background:rgba(11,18,34,.9);border:1px solid rgba(229,180,84,.35);backdrop-filter:blur(8px);color:#e2e8f0;font-size:11px;line-height:1.35;display:flex;flex-direction:column;gap:4px}
@@ -68,8 +68,8 @@ export class HeatmapLensBar {
     const items = doc.createElement('div');
     items.className = 'hl-items';
     items.style.display = 'inline-flex';
-    items.style.gap = '4px';
-    items.style.flexWrap = 'wrap';
+    items.style.gap = '3px';
+    items.style.flexWrap = 'nowrap';
 
     const offBtn = doc.createElement('button');
     offBtn.type = 'button';
@@ -113,15 +113,24 @@ export class HeatmapLensBar {
     host.appendChild(bar);
     this.el = bar;
 
-    // Keep the lens bar cleanly 8 px below #active-tool-banner regardless of how many lines the tool hint wraps.
+    // Keep the lens bar cleanly 8 px below #active-tool-banner, and keep .hud-top-left-stack below whichever is lowest.
     const banner = doc.getElementById('active-tool-banner');
+    const topLeftStack = doc.querySelector<HTMLElement>('.hud-top-left-stack');
     if (banner && typeof ResizeObserver !== 'undefined') {
       const placeBelowBanner = (): void => {
         const h = banner.offsetHeight;
-        bar.style.top = h > 0 ? `${banner.offsetTop + h + 8}px` : '12px';
+        const barTop = h > 0 ? banner.offsetTop + h + 8 : 12;
+        bar.style.top = `${barTop}px`;
+        if (topLeftStack) {
+          const barH = bar.hidden ? 0 : bar.offsetHeight;
+          const stackTop = barH > 0 ? barTop + barH + 8 : barTop;
+          topLeftStack.style.top = `${stackTop}px`;
+        }
       };
       placeBelowBanner();
-      new ResizeObserver(placeBelowBanner).observe(banner);
+      const ro = new ResizeObserver(placeBelowBanner);
+      ro.observe(banner);
+      ro.observe(bar);
     }
   }
 

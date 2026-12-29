@@ -108,6 +108,11 @@ const SITES: ReadonlyArray<(w: WorldState, at: Coord) => Coord> = [
     return at;
   },
   (w, at) => {
+    w.tiles[at.y][at.x].resourceNode = 'gold_ore';
+    w.tiles[at.y][at.x].resourceAmount = 500;
+    return at;
+  },
+  (w, at) => {
     w.tiles[at.y][at.x].structure = 'road';
     return at;
   },

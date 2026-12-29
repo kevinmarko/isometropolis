@@ -308,6 +308,40 @@ export function installInspectorClickHandler(deps: InspectorClickDeps): void {
     }
     return;
   }
+  if (action === 'toggle-no-parking' || action === 'toggle-no-parking-block') {
+    const wrap = btn.closest<HTMLElement>('[data-tile-x]');
+    const tx = wrap ? Number(wrap.dataset.tileX) : deps.getSelectedTile()?.x;
+    const ty = wrap ? Number(wrap.dataset.tileY) : deps.getSelectedTile()?.y;
+    if (tx !== undefined && ty !== undefined) {
+      const state = deps.getState();
+      const changed = state.toggleNoStreetParking(tx, ty, action === 'toggle-no-parking-block');
+      if (changed > 0) {
+        deps.markUnsaved();
+        deps.hud.updateMetrics(state, true);
+        deps.refreshInspector();
+        const nowOn = Boolean(state.tiles[ty]?.[tx]?.noStreetParking);
+        deps.hud.announce(`${nowOn ? 'No-street-parking rule enabled (+18% capacity)' : 'Street parking allowed'} on ${changed} tile${changed === 1 ? '' : 's'}.`);
+        deps.sound.playClick();
+      }
+    }
+    return;
+  }
+  if (action === 'set-parking-fee') {
+    const wrap = btn.closest<HTMLElement>('[data-tile-x]');
+    const tx = wrap ? Number(wrap.dataset.tileX) : deps.getSelectedTile()?.x;
+    const ty = wrap ? Number(wrap.dataset.tileY) : deps.getSelectedTile()?.y;
+    const raw = btn.dataset.parkingFee ?? 'auto';
+    const fee: 0 | 1 | 2 | 4 | undefined =
+      raw === '0' ? 0 : raw === '1' ? 1 : raw === '2' ? 2 : raw === '4' ? 4 : undefined;
+    if (tx !== undefined && ty !== undefined && deps.getState().setGarageParkingFee(tx, ty, fee)) {
+      deps.markUnsaved();
+      deps.hud.updateMetrics(deps.getState(), true);
+      deps.refreshInspector();
+      deps.hud.announce(fee === undefined ? 'Parking garage fee reset to district default.' : `Parking garage fee set to ${fee}🪙.`);
+      deps.sound.playClick();
+    }
+    return;
+  }
   if (action === 'set-intersection-control') {
     const wrap = btn.closest<HTMLElement>('[data-tile-x]');
     const tx = wrap ? Number(wrap.dataset.tileX) : deps.getSelectedTile()?.x;

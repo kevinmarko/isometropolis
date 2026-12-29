@@ -79,7 +79,7 @@ export interface DefaultCommandProviderDeps {
     rideTransitCab?: () => void;
     startFlyover?: () => void;
     toggleTiltShift?: () => void;
-    setHeatmapLens?: (lens: 'none' | 'landValue' | 'pollution' | 'rent' | 'coverageGaps' | 'resources') => void;
+    setHeatmapLens?: (lens: 'none' | 'landValue' | 'pollution' | 'rent' | 'coverageGaps' | 'parking' | 'telecom' | 'resources') => void;
     pinSelectedWatch?: () => void;
     clearWatchCards?: () => void;
   };
@@ -1128,6 +1128,8 @@ export function registerDefaultProviders(
           ['pollution', '3D Lens: Pollution / Smog', '🌫️', ['lens', 'heatmap', 'pollution', 'smog', '3d']],
           ['rent', '3D Lens: Rent Pressure', '🏠', ['lens', 'heatmap', 'rent', 'housing', 'affordability']],
           ['coverageGaps', '3D Lens: Coverage Gaps', '🛡️', ['lens', 'heatmap', 'coverage', 'gaps', 'services']],
+          ['parking', '3D Lens: Parking Pressure', '🅿️', ['lens', 'heatmap', 'parking', 'garage', 'curb']],
+          ['telecom', '3D Lens: Broadband Signal', '📡', ['lens', 'heatmap', 'telecom', 'signal', 'broadband', 'cell', 'fiber']],
           ['resources', '3D Lens: Resource Deposits', '⛏️', ['lens', 'heatmap', 'resources', 'coal', 'oil', 'fish', 'deposits']],
           ['none', '3D Lens: Off', '✖', ['lens', 'heatmap', 'clear', 'off']],
         ] as const) {

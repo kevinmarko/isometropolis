@@ -230,6 +230,14 @@ export function installDebugBridge(deps: DebugBridgeDeps): void {
       followState: () => deps.getFollowState(),
       startTelegraphedDisaster: (kind: TelegraphedDisasterKind) =>
         deps.getState().startTelegraphedDisaster(kind),
+      toggleEvacuation: (active?: boolean) =>
+        deps.getState().toggleEvacuation(active),
+      unlockTechNode: (nodeId: string) =>
+        deps.getState().unlockTechNode(nodeId as import('../types.ts').TechNodeId),
+      setTechTreeEnabled: (enabled: boolean) =>
+        deps.getState().setTechTreeEnabled(enabled),
+      techTreeState: () =>
+        deps.getState().getTechTreeState(),
       draftPlanState: () => {
         const dp = deps.getState().draftPlan;
         return { ...dp, itemsCount: dp.items.length };
@@ -243,6 +251,8 @@ export function installDebugBridge(deps: DebugBridgeDeps): void {
               pollution: d.triangleCount('pollution'),
               rent: d.triangleCount('rent'),
               coverageGaps: d.triangleCount('coverageGaps'),
+              parking: d.triangleCount('parking'),
+              telecom: d.triangleCount('telecom'),
               resources: d.triangleCount('resources'),
               buildMs: d.lastBuildMs,
             }

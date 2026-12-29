@@ -116,7 +116,8 @@ describe('pickHurricaneLandfall', () => {
       if (started) seen.add(started.kind);
     }
     expect(seen.has('hurricane')).toBe(false);
-    expect([...seen].sort()).toEqual(['blizzard', 'earthquake', 'heatwave']);
+    expect(seen.has('tsunami')).toBe(false);
+    expect([...seen].sort()).toEqual(['blizzard', 'earthquake', 'heatwave', 'tornado']);
   });
 
   it('same tick and world give the same landfall, also after save/load', () => {

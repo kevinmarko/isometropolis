@@ -242,6 +242,12 @@ export const SPECIALTY_INDUSTRIAL_STRUCTURES: ReadonlySet<StructureType> = new S
   'auto_plant',
   'steel_mill',
   'semiconductor_fab',
+  'sawmill',
+  'paper_mill',
+  'ore_extractor',
+  'grand_bakery',
+  'printing_press_works',
+  'mega_gigafactory',
 ]);
 
 export const CAMPUS_STRUCTURES: ReadonlySet<StructureType> = new Set<StructureType>([
@@ -419,6 +425,20 @@ export function getFixedMultiTileDims(st: StructureType, rot?: 0 | 1 | 2 | 3): {
   ) {
     dims = { w: 2, h: 1 };
   }
+  // [feat-modular-industry]
+  else if (st === 'sawmill') dims = { w: 2, h: 1 };
+  else if (st === 'paper_mill' || st === 'ore_extractor') dims = { w: 2, h: 2 };
+  else if (st === 'grand_bakery' || st === 'printing_press_works' || st === 'mega_gigafactory') {
+    dims = { w: 3, h: 3 };
+  }
+  // [/feat-modular-industry]
+  // [feat-telecom-corrections]
+  else if (st === 'fiber_hub' || st === 'rehab_center') dims = { w: 2, h: 1 };
+  else if (st === 'prison') dims = { w: 2, h: 2 };
+  // [/feat-telecom-corrections]
+  // [feat-disaster-prep]
+  else if (st === 'emergency_shelter') dims = { w: 2, h: 2 };
+  // [/feat-disaster-prep]
   else if (isMegaWonder(st)) {
     const def = MEGA_WONDER_DEFS[st];
     dims = { w: def.width, h: def.height };
@@ -589,6 +609,9 @@ export function canMergeMultiTileBuilding(st: StructureType): boolean {
     st !== 'sewage_outfall' &&
     st !== 'tidal_surge_barrier' &&
     st !== 'broadcast_tower' &&
+    st !== 'cell_tower' &&
+    st !== 'early_warning_radar' &&
+    st !== 'tsunami_buoy' &&
     st !== 'fishery_cannery' &&
     st !== 'neighborhood_clinic' &&
     st !== 'public_bathhouse' &&
@@ -1652,7 +1675,13 @@ export function getStructureZoneCategory(st: StructureType): ZoneCategory {
     st === 'pharma_lab' ||
     st === 'auto_plant' ||
     st === 'steel_mill' ||
-    st === 'semiconductor_fab'
+    st === 'semiconductor_fab' ||
+    st === 'sawmill' ||
+    st === 'paper_mill' ||
+    st === 'ore_extractor' ||
+    st === 'grand_bakery' ||
+    st === 'printing_press_works' ||
+    st === 'mega_gigafactory'
   ) {
     return 'industrial';
   }
@@ -1732,6 +1761,9 @@ export function getStructureDensityTier(st: StructureType): ZoneDensity {
     st === 'auto_plant' ||
     st === 'steel_mill' ||
     st === 'semiconductor_fab' ||
+    st === 'grand_bakery' ||
+    st === 'printing_press_works' ||
+    st === 'mega_gigafactory' ||
     st === 'neon_casino' ||
     st === 'nightclub'
   ) {
@@ -1757,6 +1789,9 @@ export function getStructureDensityTier(st: StructureType): ZoneDensity {
     st === 'forge' ||
     st === 'food_plant' ||
     st === 'cannery' ||
+    st === 'sawmill' ||
+    st === 'paper_mill' ||
+    st === 'ore_extractor' ||
     st === 'brewery' ||
     st === 'furniture_mill' ||
     st === 'textile_plant'
@@ -1919,6 +1954,12 @@ export function getStructureServiceRadius(
       return Math.max(8, Math.round(14 * getDepartmentBudgetMult(civ, 'educationHealth', 'health') * grow * rMult));
     case 'homeless_shelter':
       return Math.max(7, Math.round(11 * getDepartmentBudgetMult(civ, 'educationHealth', 'health') * grow * rMult));
+    case 'prison':
+      return Math.max(8, Math.round(14 * getDepartmentBudgetMult(civ, 'firePolice', 'police') * grow * rMult));
+    case 'rehab_center':
+      return Math.max(7, Math.round(12 * getDepartmentBudgetMult(civ, 'educationHealth', 'health') * grow * rMult));
+    case 'emergency_shelter':
+      return Math.max(10, Math.round(16 * getDepartmentBudgetMult(civ, 'firePolice') * grow * rMult));
     case 'fire_station': // [review-fix] own slider
       return Math.max(6, Math.round(12 * getDepartmentBudgetMult(civ, 'firePolice', 'fire') * grow * rMult));
     case 'police_station':
@@ -1989,6 +2030,14 @@ export function getStructureServiceRadius(
       return Math.max(6, Math.round(6 * rMult));
     case 'broadcast_tower':
       return Math.max(12, Math.round(14 * rMult));
+    case 'cell_tower':
+      return Math.max(9, Math.round(11 * grow * rMult));
+    case 'fiber_hub':
+      return Math.max(12, Math.round(15 * grow * rMult));
+    case 'early_warning_radar':
+      return 20;
+    case 'tsunami_buoy':
+      return 24;
     case 'tidal_surge_barrier':
       return 10;
     case 'cinema':

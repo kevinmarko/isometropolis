@@ -19,6 +19,8 @@ import {
   DISTRICT_POLICY_DEFS,
   DISTRICT_POLICY_ORDER,
   DISTRICT_SPEC_DEFS,
+  DISTRICT_PARKING_FEE_DEFS,
+  DISTRICT_PARKING_FEE_ORDER,
   DISTRICT_THEME_DEFS,
   computeDistrictSummaries,
 } from '../sim/districts.ts';
@@ -119,6 +121,8 @@ import { closeTopLayer } from './a11yFallbacks.ts';
 import { UtilityReportView } from './utilityReport.ts';
 import { renderCityTransitManagerHtml } from './transitManagerView.ts';
 import { renderMiraclesViewHtml, renderOraclesViewHtml, renderPantheonViewHtml } from './pantheonModalView.ts';
+import { renderTechTreeHtml, wireTechTreeInteractions } from './techTreeView.ts';
+import { computeDevPointsBreakdown } from '../sim/techTree.ts';
 import {
   applyTransitFleetBalancePlan,
   computeTransitFleetBalancePlan,
@@ -292,6 +296,7 @@ export class ModalsController {
   private aerialDeletingId: string | null = null;
   private shelterLocateIdx = 0;
   private deathcareLocateIdx = 0;
+  private agesTab: 'ages' | 'tech' = 'ages';
   /** The relic swap being chosen in the Pantheon dialog, if any. */
   private relicSwapDraft: { civId: number; giveId: string; takeId: string } | null = null;
 
@@ -1276,6 +1281,21 @@ export class ModalsController {
         );
         return;
       }
+      const parkBtn = target.closest<HTMLButtonElement>('button[data-parking-tier]');
+      if (parkBtn) {
+        const tier = parkBtn.dataset.parkingTier as import('../types.ts').DistrictParkingFeeTier | undefined;
+        const activeId = Number(this.districtSelect.value);
+        if (!tier || !activeId) return;
+        const state = this.deps.getState();
+        if (state.setDistrictParkingTier(activeId, tier)) {
+          this.renderCityHall();
+          this.deps.onStateMutated(
+            `District parking fee set to ${DISTRICT_PARKING_FEE_DEFS[tier].label}.`,
+            'click'
+          );
+        }
+        return;
+      }
       const btn = target.closest<HTMLButtonElement>('button[data-congestion-tier]');
       if (!btn) return;
       const tier = btn.dataset.congestionTier as CongestionPricingTier | undefined;
@@ -1510,6 +1530,15 @@ export class ModalsController {
           this.renderCityHall();
           this.deps.onStateMutated('Temporary relief site stood down.');
         }
+        return;
+      }
+
+      const evacBtn = target.closest<HTMLButtonElement>('button[data-evacuate-toggle]');
+      if (evacBtn) {
+        const state = this.deps.getState();
+        const res = state.toggleEvacuation();
+        this.renderCityHall();
+        this.deps.onStateMutated(res.message);
         return;
       }
 
@@ -2497,6 +2526,31 @@ export class ModalsController {
         <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">${tierBtnsHtml}</div>
       `;
 
+      let parkRow = document.getElementById('city-district-parking-row');
+      if (!parkRow) {
+        parkRow = document.createElement('div');
+        parkRow.id = 'city-district-parking-row';
+        parkRow.className = 'ord-row';
+        parkRow.style.marginTop = '8px';
+        parkRow.style.flexWrap = 'wrap';
+        parkRow.style.gap = '8px';
+        this.districtEditor.appendChild(parkRow);
+      }
+      const curParkTier = activeDist.parkingFeeTier ?? 'free';
+      const curParkDef = DISTRICT_PARKING_FEE_DEFS[curParkTier] ?? DISTRICT_PARKING_FEE_DEFS.free;
+      const parkBtnsHtml = DISTRICT_PARKING_FEE_ORDER.map((tier) => {
+        const def = DISTRICT_PARKING_FEE_DEFS[tier];
+        const active = tier === curParkTier;
+        return `<button type="button" class="${active ? 'primary-btn' : 'mini-btn'}" data-parking-tier="${tier}" aria-pressed="${active ? 'true' : 'false'}">${esc(def.label)}</button>`;
+      }).join('');
+      parkRow.innerHTML = `
+        <div style="flex:1 1 200px;min-width:0;">
+          <strong>District Parking Fees</strong>
+          <div class="city-subhint">${esc(curParkDef.summary)}</div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-left:auto;">${parkBtnsHtml}</div>
+      `;
+
       let neighBox = document.getElementById('city-district-neighborhood-box');
       if (!neighBox && typeof document.createElement === 'function') {
         neighBox = document.createElement('div');
@@ -3080,14 +3134,49 @@ export class ModalsController {
     });
   }
 
-  public openAges(): void {
+  public openAges(tab: 'ages' | 'tech' = 'ages'): void {
+    this.agesTab = tab;
     this.renderAges();
     if (!this.agesDialog.open) this.agesDialog.showModal();
+  }
+
+  public openTechTree(): void {
+    this.openAges('tech');
   }
 
   private renderAges(): void {
     const state = this.deps.getState();
     const chosen = state.getChosenCiv();
+    const techRep = computeDevPointsBreakdown(chosen);
+    const techBadge =
+      chosen.techTreeEnabled && techRep.available > 0
+        ? `<span class="ages-tab-dp">${techRep.available} DP</span>`
+        : '';
+    const tabBarHtml = `
+      <div class="ages-tab-bar" role="tablist" aria-label="Ages and Civic Tech Tree">
+        <button type="button" class="ages-tab-btn" role="tab" data-ages-tab="ages" aria-selected="${this.agesTab === 'ages'}">🏛️ Ages &amp; Mega-Wonders</button>
+        <button type="button" class="ages-tab-btn" role="tab" data-ages-tab="tech" aria-selected="${this.agesTab === 'tech'}">🌳 Civic Tech Tree ${techBadge}</button>
+      </div>
+    `;
+
+    if (this.agesTab === 'tech') {
+      this.agesDialog.classList.add('ages-dialog--tech');
+      this.agesBody.innerHTML = `${tabBarHtml}${renderTechTreeHtml(state)}`;
+      this.agesBody.querySelectorAll<HTMLButtonElement>('[data-ages-tab]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.agesTab = btn.dataset.agesTab === 'tech' ? 'tech' : 'ages';
+          this.renderAges();
+        });
+      });
+      wireTechTreeInteractions(this.agesBody, {
+        getState: () => this.deps.getState(),
+        onMutated: (msg) => this.deps.onStateMutated(msg, 'click'),
+        rerender: () => this.renderAges(),
+      });
+      return;
+    }
+
+    this.agesDialog.classList.remove('ages-dialog--tech');
     const eras: EraId[] = [1, 2, 3];
 
     const cards = eras
@@ -3135,6 +3224,7 @@ export class ModalsController {
 
     const canAdvance = chosen.isAlive && chosen.era <= 2;
     this.agesBody.innerHTML = `
+      ${tabBarHtml}
       <div class="ord-row">
         <div>
           <strong>${esc(chosen.name)}</strong> is currently in <strong>${esc(ERA_DEFS[chosen.era].name)}</strong>
@@ -3152,6 +3242,13 @@ export class ModalsController {
         <div class="mega-wonder-grid">${megaWonderCards}</div>
       </section>
     `;
+
+    this.agesBody.querySelectorAll<HTMLButtonElement>('[data-ages-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.agesTab = btn.dataset.agesTab === 'tech' ? 'tech' : 'ages';
+        this.renderAges();
+      });
+    });
 
     this.agesBody.querySelectorAll<HTMLButtonElement>('[data-select-megawonder]').forEach((btn) => {
       btn.addEventListener('click', () => {
