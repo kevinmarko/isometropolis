@@ -21,6 +21,7 @@ import { evaluateCivEducation } from '../education.ts';
 import { stepDeathcareTick } from '../deathcare.ts';
 import { stepHomelessnessTick } from '../homelessness.ts';
 import { stepCorrectionsTick } from '../corrections.ts';
+import { evaluateCivEvacuation } from '../evacuation.ts';
 import { evaluateCivTelecom } from '../telecom.ts';
 import { marketRamp, wageFactor } from '../cityMarket.ts';
 import { evaluateMayorApproval, getMayorMandateModifiers, mayorTaxMultiplier } from '../mayor.ts';
@@ -2643,6 +2644,7 @@ export function aggregateCivReportsPass(s: AggregateCivReportsState): void {
     stepHomelessnessTick(ctx, civ, acc.civOwnedTiles, Boolean(opts?.advanceNeighborhoodTick));
     const correctionsRep = stepCorrectionsTick(ctx, civ, acc.civOwnedTiles, Boolean(opts?.advanceNeighborhoodTick));
     evaluateCivTelecom(ctx, civ, acc.civOwnedTiles);
+    evaluateCivEvacuation(ctx, civ, acc.civOwnedTiles);
     evaluateMayorApproval(ctx, civ, acc.civOwnedTiles, Boolean(opts?.advanceNeighborhoodTick));
     const baseStaffingMult =
       acc.jobsAvailable <= 0

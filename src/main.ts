@@ -109,6 +109,7 @@ import { diagnoseTraffic } from './sim/trafficDiagnosis.ts';
 import { type TrafficLens, isAllTraffic, phaseOfDayTime } from './sim/trafficLens.ts';
 import { SmartFixMark3D } from './render3d/smartFixMark3d.ts';
 import { IndustryLinks3D } from './render3d/industryLinks3d.ts';
+import { DisasterTrackOverlay3D } from './render3d/disasterTrack3d.ts';
 import { industryChainForStructure, INDUSTRY_CHAIN_SPECS } from './sim/industryChains.ts';
 import { DefenseOverlay3D } from './render3d/defenseOverlay3d.ts';
 import { chokepointScore } from './sim/war/chokepoints.ts';
@@ -541,6 +542,7 @@ const photoModeCtrl = createPhotoModeController({
     buildingHighlight: camCtrl.getBuildingHighlight(),
     smartFixMark3d,
     industryLinks3d,
+    disasterTrack3d,
     defenseOverlay3d,
     curvePreview3d,
     blueprintGhost3d,
@@ -571,6 +573,7 @@ let transitOverlay: TransitLineOverlay3D | null = null;
 /** Smart Fix outline in the 3D scene (draped, depth-tested so buildings occlude it). */
 let smartFixMark3d: SmartFixMark3D | null = null;
 let industryLinks3d: IndustryLinks3D | null = null;
+let disasterTrack3d: DisasterTrackOverlay3D | null = null;
 let defenseOverlay3d: DefenseOverlay3D | null = null; // [feat-terrain-combat]
 let curvePreview3d: CurvePreview3D | null = null;
 let tourDayOverride: number | null = null;
@@ -2166,6 +2169,17 @@ document.getElementById('disaster-alert-pill')?.addEventListener('click', () => 
 });
 document.getElementById('disaster-quick-card')?.addEventListener('click', (e) => {
   const target = e.target as HTMLElement;
+  const evacBtn = target.closest<HTMLButtonElement>('button[data-evacuate-toggle]');
+  if (evacBtn) {
+    const res = state.toggleEvacuation();
+    if (res.ok) markUnsaved();
+    hud.updateMetrics(state, true);
+    hud.updateDisasterPill(state);
+    refreshCityHallIfOpen();
+    hud.announce(res.message);
+    if (res.ok) sound.playClick();
+    return;
+  }
   const recoveryBtn = target.closest<HTMLButtonElement>('button[data-recovery-action]');
   if (recoveryBtn?.dataset.recoveryAction) {
     const action = recoveryBtn.dataset.recoveryAction;
@@ -4065,6 +4079,7 @@ function tick(now: number): void {
       if (bh) bh.group.visible = false;
       if (smartFixMark3d) smartFixMark3d.group.visible = false;
       if (industryLinks3d) industryLinks3d.group.visible = false;
+      if (disasterTrack3d) disasterTrack3d.group.visible = false;
       if (defenseOverlay3d) defenseOverlay3d.group.visible = false;
       if (curvePreview3d) curvePreview3d.group.visible = false;
       // [feat-blueprints]
@@ -4124,6 +4139,48 @@ function tick(now: number): void {
         industryLinks3d.update(frozenTimeSec ?? now / 1000);
       } else if (industryLinks3d) {
         industryLinks3d.group.visible = false;
+      }
+      // Disaster track ring & emergency shelter muster overlay: zero cost when no disaster & not evacuating.
+      const chosenCivEvac = state.getChosenCiv();
+      const disActiveForOverlay = Boolean(
+        state.activeDisaster && (state.activeDisaster.stage === 'warning' || state.activeDisaster.stage === 'impact')
+      );
+      const evacActiveForOverlay = Boolean(
+        chosenCivEvac?.evacuationActive && state.crisisSettings?.enabled !== false && state.crisisSettings?.disasters !== false
+      );
+      if (disActiveForOverlay || evacActiveForOverlay || disasterTrack3d) {
+        if (!disasterTrack3d) disasterTrack3d = new DisasterTrackOverlay3D(r3.scene);
+        const shelters: { x: number; y: number }[] = [];
+        if (disActiveForOverlay || evacActiveForOverlay) {
+          for (let sy = 0; sy < state.tiles.length; sy++) {
+            const srow = state.tiles[sy];
+            for (let sx = 0; sx < srow.length; sx++) {
+              const st = srow[sx];
+              if (
+                st.ownerCivId === chosenCivEvac.id &&
+                st.buildProgress >= 100 &&
+                (!st.multiTileOrigin || (st.multiTileOrigin.x === st.x && st.multiTileOrigin.y === st.y)) &&
+                (st.structure === 'emergency_shelter' || st.structure === 'emergency_ops_center') &&
+                st.roadConnected !== false
+              ) {
+                const sw = st.multiTileSize?.w ?? 1;
+                const sh = st.multiTileSize?.h ?? 1;
+                shelters.push({ x: st.x + (sw - 1) * 0.5, y: st.y + (sh - 1) * 0.5 });
+              }
+            }
+          }
+        }
+        disasterTrack3d.set(
+          {
+            activeDisaster: disActiveForOverlay ? state.activeDisaster : null,
+            evacuationActive: evacActiveForOverlay,
+            shelters,
+          },
+          state.tiles,
+          getTerrainMeshCache()
+        );
+        disasterTrack3d.group.visible = disasterTrack3d.active;
+        disasterTrack3d.update(frozenTimeSec ?? now / 1000);
       }
       // [feat-terrain-combat] Defense map: only built while its overlay mode is selected, then it costs nothing.
       if (overlay === 'defense' || defenseOverlay3d) {

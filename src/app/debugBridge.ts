@@ -230,6 +230,8 @@ export function installDebugBridge(deps: DebugBridgeDeps): void {
       followState: () => deps.getFollowState(),
       startTelegraphedDisaster: (kind: TelegraphedDisasterKind) =>
         deps.getState().startTelegraphedDisaster(kind),
+      toggleEvacuation: (active?: boolean) =>
+        deps.getState().toggleEvacuation(active),
       draftPlanState: () => {
         const dp = deps.getState().draftPlan;
         return { ...dp, itemsCount: dp.items.length };

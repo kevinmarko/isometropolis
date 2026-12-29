@@ -367,6 +367,10 @@ const PACKED_STRUCTURES: readonly StructureType[] = [
   'fiber_hub',
   'prison',
   'rehab_center',
+  // [feat-disaster-prep] (appended; never reorder)
+  'early_warning_radar',
+  'tsunami_buoy',
+  'emergency_shelter',
 ];
 
 const PACKED_TERRAIN_IDX = new Map<string, number>(PACKED_TERRAINS.map((v, i) => [v, i]));

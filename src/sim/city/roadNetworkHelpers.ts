@@ -1334,6 +1334,8 @@ const URBAN_ROAD_REQUIRED_STRUCTS: ReadonlySet<StructureType> = new Set([
   'fiber_hub',
   'prison',
   'rehab_center',
+  'early_warning_radar',
+  'emergency_shelter',
   'academy',
   'library',
   'campus_dorm',

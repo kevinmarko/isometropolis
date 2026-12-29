@@ -111,6 +111,8 @@ const CIVIC_LANDMARK_LAMP_STRUCTS = new Set<string>([
   'neighborhood_clinic',
   'medical_research_center',
   'emergency_ops_center',
+  'early_warning_radar',
+  'emergency_shelter',
   'fire_aviation_base',
   'police_hq',
   'ski_resort',

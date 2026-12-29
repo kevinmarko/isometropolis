@@ -1529,6 +1529,15 @@ export class ModalsController {
         return;
       }
 
+      const evacBtn = target.closest<HTMLButtonElement>('button[data-evacuate-toggle]');
+      if (evacBtn) {
+        const state = this.deps.getState();
+        const res = state.toggleEvacuation();
+        this.renderCityHall();
+        this.deps.onStateMutated(res.message);
+        return;
+      }
+
       const recoveryBtn = target.closest<HTMLButtonElement>('button[data-recovery-action]');
       if (recoveryBtn?.dataset.recoveryAction) {
         const action = recoveryBtn.dataset.recoveryAction;

@@ -298,6 +298,9 @@ const STRUCTURE_EXHAUSTIVE: Record<StructureType, true> = {
   fiber_hub: true,
   prison: true,
   rehab_center: true,
+  early_warning_radar: true,
+  tsunami_buoy: true,
+  emergency_shelter: true,
 };
 
 const ALL_STRUCTURES = Object.keys(STRUCTURE_EXHAUSTIVE) as StructureType[];
@@ -837,9 +840,9 @@ beforeAll(() => {
 // ---------------------------------------------------------------------------
 
 describe('Tier 1 — StructureType × 186 Exhaustive 3D Partition & Multi-Tile Ownership', () => {
-  it('enforces exact 230 StructureType values and emits 0 non-terrain verts for "none"', () => {
-    expect(ALL_STRUCTURES).toHaveLength(230); // +24 [origin/main] +5 [roadmap] +6 [modular-industry] +4 [telecom-corrections]
-    expect(NON_NONE_STRUCTURES).toHaveLength(229);
+  it('enforces exact 233 StructureType values and emits 0 non-terrain verts for "none"', () => {
+    expect(ALL_STRUCTURES).toHaveLength(233); // +24 [origin/main] +5 [roadmap] +6 [modular-industry] +4 [telecom-corrections] +3 [disaster-prep]
+    expect(NON_NONE_STRUCTURES).toHaveLength(232);
 
     const world = createIsolatedWorld();
     clearMap(world, 'sand', 1);

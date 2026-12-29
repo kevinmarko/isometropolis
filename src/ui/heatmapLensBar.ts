@@ -113,15 +113,24 @@ export class HeatmapLensBar {
     host.appendChild(bar);
     this.el = bar;
 
-    // Keep the lens bar cleanly 8 px below #active-tool-banner regardless of how many lines the tool hint wraps.
+    // Keep the lens bar cleanly 8 px below #active-tool-banner, and keep .hud-top-left-stack below whichever is lowest.
     const banner = doc.getElementById('active-tool-banner');
+    const topLeftStack = doc.querySelector<HTMLElement>('.hud-top-left-stack');
     if (banner && typeof ResizeObserver !== 'undefined') {
       const placeBelowBanner = (): void => {
         const h = banner.offsetHeight;
-        bar.style.top = h > 0 ? `${banner.offsetTop + h + 8}px` : '12px';
+        const barTop = h > 0 ? banner.offsetTop + h + 8 : 12;
+        bar.style.top = `${barTop}px`;
+        if (topLeftStack) {
+          const barH = bar.hidden ? 0 : bar.offsetHeight;
+          const stackTop = barH > 0 ? barTop + barH + 8 : barTop;
+          topLeftStack.style.top = `${stackTop}px`;
+        }
       };
       placeBelowBanner();
-      new ResizeObserver(placeBelowBanner).observe(banner);
+      const ro = new ResizeObserver(placeBelowBanner);
+      ro.observe(banner);
+      ro.observe(bar);
     }
   }
 

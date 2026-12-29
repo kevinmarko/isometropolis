@@ -441,6 +441,9 @@ export function drawOverlayTint(
       t.structure === 'fiber_hub' ||
       t.structure === 'prison' ||
       t.structure === 'rehab_center' ||
+      t.structure === 'early_warning_radar' ||
+      t.structure === 'tsunami_buoy' ||
+      t.structure === 'emergency_shelter' ||
       t.structure === 'mayors_statue'
     ) {
       fill = 'rgba(52, 211, 153, 0.65)';
@@ -1039,6 +1042,9 @@ export function resolvePreviewStructure(state: WorldState, tool: ToolId, t: Tile
   if (tool === 'civ_fiber_hub') return 'fiber_hub';
   if (tool === 'civ_prison') return 'prison';
   if (tool === 'civ_rehab_center') return 'rehab_center';
+  if (tool === 'civ_early_warning_radar') return 'early_warning_radar';
+  if (tool === 'civ_tsunami_buoy') return 'tsunami_buoy';
+  if (tool === 'civ_emergency_shelter') return 'emergency_shelter';
   if (tool === 'civ_gate') return 'gate';
   if (tool === 'civ_outpost') return 'town_hall';
   if (tool === 'civ_airdock') return 'airdock';

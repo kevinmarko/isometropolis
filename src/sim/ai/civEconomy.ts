@@ -4,6 +4,7 @@
  */
 // [feat-budget-emergency]
 import { getActiveDisasterModifiers } from '../telegraphedDisasters.ts';
+import { evacuationEconomyModifiers } from '../evacuation.ts';
 import {
   cemeteryLotCapacity,
 } from '../deathcare.ts';
@@ -1410,6 +1411,7 @@ export function computeRawYields(
     : stat.tourismGoldBonus * heritageTourismMult;
   const bankTradeMult = 1 + Math.min(0.12, stat.banks * 0.04);
   const disasterMods = getActiveDisasterModifiers(ctx, civ.id);
+  const evacMods = evacuationEconomyModifiers(ctx, civ);
   let maxTraitOfficeBonus = 0;
   let maxTraitFreightBonus = 0;
   let maxTraitNightlifeBonus = 0;
@@ -1484,7 +1486,8 @@ export function computeRawYields(
     exchangeGoldMult *
     factionMods.comTaxGoldMult *
     nightOwlRetailMult *
-    disasterMods.commercialIncomeMult;
+    disasterMods.commercialIncomeMult *
+    evacMods.outputMult;
   const industrialAndCivicGold =
     (0.6 +
       (stat.townhouses * 0.9 + stat.villas * 1.8 + stat.apartments * 2.2) * (1 - market * (1 - HOME_RENT_SHARE)) +
@@ -1499,7 +1502,8 @@ export function computeRawYields(
         ecoProcessorMult *
         sales *
         staffed *
-        disasterMods.industrialOutputMult +
+        disasterMods.industrialOutputMult *
+        evacMods.outputMult +
       stat.docks * 2.2 * traitPortMult * disasterMods.coastalIncomeMult +
       (fishChain ? fishChain.canneryExportGoldPerTick * traitPortMult : 0) +
       theaterWt * 2.4 +
@@ -1581,7 +1585,8 @@ export function computeRawYields(
     dealsEff.goldPerTick +
     sys.taxGoldPerTick * exchangeGoldMult * factionMods.comTaxGoldMult -
     sys.ordinanceUpkeepPerTick -
-    pensionCostGold +
+    pensionCostGold -
+    evacMods.upkeepGoldPerTick +
     (civ.wonderBuilt ? 6 : 0);
   // Peaking fuel, emergency mobilization and running costs are charged after the income floor so they draw on the treasury.
   // The floor is for civs without running costs; a city that pays its way can also lose money. It fades out with the

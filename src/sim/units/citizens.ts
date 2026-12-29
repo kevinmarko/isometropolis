@@ -12,6 +12,8 @@ import { noteElementsTile } from '../elements.ts';
 import { excavateRuinsTile, isUnexploredRuin } from '../tourism.ts';
 import { isReservedDeposit } from '../mineSites.ts';
 import { villagerLoadShare } from '../cityMarket.ts';
+import { isCrisisEnabled } from '../crisisSettings.ts';
+import { findNearestEmergencyShelter } from '../evacuation.ts';
 import {
   type Civilization,
   MAP_SIZE,
@@ -234,6 +236,20 @@ export function stepCitizenRoles(
   }
 
   if (u.role === 'builder') {
+    if (civ.evacuationActive && isCrisisEnabled(ctx, 'disasters')) {
+      const sh = findNearestEmergencyShelter(ctx.tiles, civ.id, u.x, u.y);
+      if (sh) {
+        u.tx = sh.x + 0.5;
+        u.ty = sh.y + 0.5;
+        if (Math.hypot(u.tx - u.x, u.ty - u.y) > 1.4) {
+          u.state = 'move';
+          moveUnit(ctx, u, dt, 3.5, 'land');
+        } else {
+          u.state = 'idle';
+        }
+        return true;
+      }
+    }
     if (u.state === 'idle') {
       const bp = findBuilderBlueprint(ctx, civ, u);
       if (bp) {
@@ -281,6 +297,23 @@ export function stepCitizenRoles(
   }
 
   if (u.role === 'villager') {
+    if (civ.evacuationActive && isCrisisEnabled(ctx, 'disasters')) {
+      const sh = findNearestEmergencyShelter(ctx.tiles, civ.id, u.x, u.y);
+      if (sh) {
+        u.tx = sh.x + 0.5;
+        u.ty = sh.y + 0.5;
+        u.carryType = 'none';
+        u.carryAmount = 0;
+        u.railDestX = undefined;
+        if (Math.hypot(u.tx - u.x, u.ty - u.y) > 1.4) {
+          u.state = 'move';
+          moveUnit(ctx, u, dt, 3.5, 'land');
+        } else {
+          u.state = 'idle';
+        }
+        return true;
+      }
+    }
     if (u.state === 'idle') {
       if (u.stateTimer > 0) return true;
       const originX = civ.capital?.x ?? u.homeX;

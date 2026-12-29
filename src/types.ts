@@ -437,6 +437,11 @@ export type StructureType =
   | 'prison'
   | 'rehab_center'
   // [/feat-telecom-corrections]
+  // [feat-disaster-prep] (appended; never reorder PACKED_STRUCTURES)
+  | 'early_warning_radar'
+  | 'tsunami_buoy'
+  | 'emergency_shelter'
+  // [/feat-disaster-prep]
   ;
 
 export type ToolId =
@@ -752,8 +757,13 @@ export type ToolId =
   | 'civ_cell_tower'
   | 'civ_fiber_hub'
   | 'civ_prison'
-  | 'civ_rehab_center';
+  | 'civ_rehab_center'
   // [/feat-telecom-corrections]
+  // [feat-disaster-prep]
+  | 'civ_early_warning_radar'
+  | 'civ_tsunami_buoy'
+  | 'civ_emergency_shelter';
+  // [/feat-disaster-prep]
 
 /** What an AI civ's industry still lacks, from `computeIndustrialNeeds` (how many more of each to build). */
 export interface IndustrialNeeds {
@@ -2294,8 +2304,27 @@ export interface CommuteStats {
   telecomReport?: TelecomReport;
   /** Derived prison & rehabilitation report (not saved; rebuilt per evaluateCitySystems pass). */
   correctionsReport?: CorrectionsReport;
+  /** (saved) True while citywide Evacuation Order is active (sim/evacuation.ts). */
+  evacuationActive?: boolean;
+  /** Derived disaster preparedness & evacuation report (not saved; rebuilt per evaluateCitySystems pass). */
+  evacuationReport?: EvacuationReport;
   /** (saved) Number of earthquake disasters survived by this city. */
   earthquakesSurvived?: number;
+}
+
+/** Per-civ disaster preparedness & evacuation report (sim/evacuation.ts). */
+export interface EvacuationReport {
+  active: boolean;
+  shelterBeds: number;
+  shelteredCitizens: number;
+  shelterCoveragePct: number;
+  casualtyReductionPct: number;
+  radarCount: number;
+  buoyCount: number;
+  shelterCount: number;
+  warningBonusTicks: number;
+  upkeepGoldPerTick: number;
+  summary: string;
 }
 
 /** Per-civ telecom & broadband coverage report (sim/telecom.ts). */
@@ -3016,6 +3045,10 @@ export interface Civilization {
   telecomReport?: TelecomReport;
   /** Derived prison & rehabilitation report (not saved; rebuilt per evaluateCitySystems pass). */
   correctionsReport?: CorrectionsReport;
+  /** (saved) True while citywide Evacuation Order is active (sim/evacuation.ts). */
+  evacuationActive?: boolean;
+  /** Derived disaster preparedness & evacuation report (not saved; rebuilt per evaluateCitySystems pass). */
+  evacuationReport?: EvacuationReport;
   /** (saved) Number of earthquake disasters survived by this city. */
   earthquakesSurvived?: number;
   /** (saved) Civic approval rating 0..100 for Mayor's Office & Elections (sim/mayor.ts). */
@@ -3346,7 +3379,7 @@ export interface CivAviationSummary {
 }
 // [/feat-aviation]
 
-export type TelegraphedDisasterKind = 'hurricane' | 'heatwave' | 'blizzard' | 'earthquake';
+export type TelegraphedDisasterKind = 'hurricane' | 'heatwave' | 'blizzard' | 'earthquake' | 'tornado' | 'tsunami';
 export type TelegraphedDisasterStage = 'warning' | 'impact' | 'recovery';
 export type DisasterResponseChoice =
   | 'none'
@@ -3361,7 +3394,13 @@ export type DisasterResponseChoice =
   | 'district_heating_boost'
   | 'drop_cover_evacuate'
   | 'emergency_brace'
-  | 'keep_industry_running';
+  | 'keep_industry_running'
+  | 'sound_sirens_shelter'
+  | 'tornado_spotters'
+  | 'ride_out_twister'
+  | 'coastal_evacuation'
+  | 'seawall_floodgates'
+  | 'stay_in_place';
 
 /** (saved) Multi-stage telegraphed disaster with player pre-impact trade-off decision. */
 export interface TelegraphedDisaster {

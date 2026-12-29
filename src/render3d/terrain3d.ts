@@ -118,6 +118,8 @@ const URBAN_GROUND = new Set<string>([
   'sawmill', 'paper_mill', 'ore_extractor', 'grand_bakery', 'printing_press_works', 'mega_gigafactory',
   // [feat-telecom-corrections]
   'cell_tower', 'fiber_hub', 'prison', 'rehab_center',
+  // [feat-disaster-prep] (tsunami_buoy floats on water, omitted from URBAN_GROUND)
+  'early_warning_radar', 'emergency_shelter',
   // Healthcare, Emergency, Civic Media, Expo, Late-Game & Community Packs
   'neighborhood_clinic', 'medical_research_center', 'emergency_ops_center', 'fire_aviation_base', 'police_hq',
   'broadcast_tower', 'embassy', 'convention_center',

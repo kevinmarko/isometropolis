@@ -35,6 +35,7 @@ export interface PhotoOverlayHandles {
   buildingHighlight: { group: { visible: boolean }; visible: boolean } | null;
   smartFixMark3d: { group: { visible: boolean }; active: boolean } | null;
   industryLinks3d?: { group: { visible: boolean }; active: boolean } | null;
+  disasterTrack3d?: { group: { visible: boolean }; active: boolean } | null;
   defenseOverlay3d: { group: { visible: boolean }; active: boolean } | null;
   curvePreview3d: { group: { visible: boolean }; active: boolean } | null;
   blueprintGhost3d: { group: { visible: boolean }; active: boolean } | null;
@@ -199,6 +200,7 @@ export function createPhotoModeController(deps: PhotoModeControllerDeps): PhotoM
       if (overlays.buildingHighlight) overlays.buildingHighlight.group.visible = false;
       if (overlays.smartFixMark3d) overlays.smartFixMark3d.group.visible = false;
       if (overlays.industryLinks3d) overlays.industryLinks3d.group.visible = false;
+      if (overlays.disasterTrack3d) overlays.disasterTrack3d.group.visible = false;
       if (overlays.defenseOverlay3d) overlays.defenseOverlay3d.group.visible = false;
       if (overlays.curvePreview3d) overlays.curvePreview3d.group.visible = false;
       if (overlays.blueprintGhost3d) overlays.blueprintGhost3d.group.visible = false;
@@ -222,6 +224,7 @@ export function createPhotoModeController(deps: PhotoModeControllerDeps): PhotoM
       if (overlays.buildingHighlight) overlays.buildingHighlight.group.visible = overlays.buildingHighlight.visible;
       if (overlays.smartFixMark3d) overlays.smartFixMark3d.group.visible = overlays.smartFixMark3d.active;
       if (overlays.industryLinks3d) overlays.industryLinks3d.group.visible = overlays.industryLinks3d.active;
+      if (overlays.disasterTrack3d) overlays.disasterTrack3d.group.visible = overlays.disasterTrack3d.active;
       if (overlays.defenseOverlay3d) overlays.defenseOverlay3d.group.visible = overlays.defenseOverlay3d.active;
       if (overlays.blueprintGhost3d) overlays.blueprintGhost3d.group.visible = overlays.blueprintGhost3d.active;
       if (overlays.draftPlanGhost3d) overlays.draftPlanGhost3d.group.visible = overlays.draftPlanGhost3d.active;
@@ -363,6 +366,7 @@ export function createPhotoModeController(deps: PhotoModeControllerDeps): PhotoM
         const prevBldgVis = bh?.group.visible ?? false;
         const prevSmartFixVis = overlays.smartFixMark3d?.group.visible ?? false;
         const prevIndustryLinksVis = overlays.industryLinks3d?.group.visible ?? false;
+        const prevDisasterTrackVis = overlays.disasterTrack3d?.group.visible ?? false;
         const prevCurveVis = overlays.curvePreview3d?.group.visible ?? false;
         const prevDefenseVis = overlays.defenseOverlay3d?.group.visible ?? false;
         const prevBlueprintVis = overlays.blueprintGhost3d?.group.visible ?? false;
@@ -375,6 +379,7 @@ export function createPhotoModeController(deps: PhotoModeControllerDeps): PhotoM
         if (bh) bh.group.visible = false;
         if (overlays.smartFixMark3d) overlays.smartFixMark3d.group.visible = false;
       if (overlays.industryLinks3d) overlays.industryLinks3d.group.visible = false;
+        if (overlays.disasterTrack3d) overlays.disasterTrack3d.group.visible = false;
         if (overlays.curvePreview3d) overlays.curvePreview3d.group.visible = false;
         renderer3d.districtLabelsHidden = true; // [feat-district-identity] postcards never carry the district names
         const activeRidePose = deps.getActiveRidePose();
@@ -397,6 +402,7 @@ export function createPhotoModeController(deps: PhotoModeControllerDeps): PhotoM
           if (bh) bh.group.visible = prevBldgVis;
           if (overlays.smartFixMark3d) overlays.smartFixMark3d.group.visible = prevSmartFixVis;
           if (overlays.industryLinks3d) overlays.industryLinks3d.group.visible = prevIndustryLinksVis;
+          if (overlays.disasterTrack3d) overlays.disasterTrack3d.group.visible = prevDisasterTrackVis;
           if (overlays.defenseOverlay3d) overlays.defenseOverlay3d.group.visible = prevDefenseVis;
           if (overlays.curvePreview3d) overlays.curvePreview3d.group.visible = prevCurveVis;
           if (overlays.blueprintGhost3d) overlays.blueprintGhost3d.group.visible = prevBlueprintVis;

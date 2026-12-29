@@ -299,6 +299,7 @@ export function buildWorldSnapshot(world: WorldState, calendar: SlowCalendarPair
         typeof c.rehabilitatedTotal === 'number' && Number.isFinite(c.rehabilitatedTotal)
           ? Math.max(0, Math.round(c.rehabilitatedTotal))
           : 0,
+      evacuationActive: Boolean(c.evacuationActive),
       earthquakesSurvived:
         typeof c.earthquakesSurvived === 'number' && Number.isFinite(c.earthquakesSurvived)
           ? Math.max(0, Math.floor(c.earthquakesSurvived))
@@ -876,6 +877,7 @@ export function applyWorldSnapshotBody(
         typeof c.rehabilitatedTotal === 'number' && Number.isFinite(c.rehabilitatedTotal)
           ? Math.max(0, Math.round(c.rehabilitatedTotal))
           : 0,
+      evacuationActive: Boolean(c.evacuationActive),
       earthquakesSurvived:
         typeof c.earthquakesSurvived === 'number' && Number.isFinite(c.earthquakesSurvived)
           ? Math.max(0, Math.floor(c.earthquakesSurvived))

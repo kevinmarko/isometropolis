@@ -294,6 +294,14 @@ export function renderGridPrioritySectionImpl(
               <strong>🛠️ Post-Disaster Recovery</strong>
               <span class="insp-k">${restorable.length} damaged tile${restorable.length === 1 ? '' : 's'} · ${reliefs.length} active relief site${reliefs.length === 1 ? '' : 's'}</span>
             </div>
+            ${(() => {
+              const ev = chosen.evacuationReport;
+              const evOn = Boolean(chosen.evacuationActive && state.crisisSettings?.enabled !== false && state.crisisSettings?.disasters !== false);
+              return `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px;padding-bottom:6px;border-bottom:1px solid var(--border-subtle);">
+                <span class="insp-k">🛡️ Shelters: <strong>${(ev?.shelterBeds ?? 0).toLocaleString()}</strong> beds (${ev?.shelterCoveragePct ?? 0}% pop) · 📡 ${ev?.radarCount ?? 0} radar · 🛟 ${ev?.buoyCount ?? 0} buoy (+${ev?.warningBonusTicks ?? 0}t warning)</span>
+                <button type="button" class="${evOn ? 'primary-btn' : 'mini-btn'}" data-evacuate-toggle="1">${evOn ? '✅ All Clear' : '🚨 Evacuate City'}</button>
+              </div>`;
+            })()}
             <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
               ${restorable.length > 0 ? `<button type="button" class="primary-btn" data-recovery-action="stage-rebuild">🏗️ Rebuild Damaged Area (${restorable.length})</button>` : ''}
               ${canReliefBond ? `<button type="button" class="mini-btn" data-recovery-action="relief-bond">💸 Relief Bond (+600🪙 · 2%)</button>` : ''}

@@ -364,6 +364,7 @@ import {
   chooseDisasterResponse as chooseTelegraphedDisasterResponse,
   startTelegraphedDisaster as triggerTelegraphedDisaster,
 } from './telegraphedDisasters.ts';
+import { toggleCityEvacuation } from './evacuation.ts';
 import {
   contributeToRegionalMegaproject as fundRegionalMegaproject,
   launchRegionalMegaproject as startRegionalMegaproject,
@@ -1156,6 +1157,7 @@ export class WorldState implements WorldContext {
     }
     if (turnedOff.includes('disasters')) {
       this.activeDisaster = null;
+      for (const c of this.civs) c.evacuationActive = false;
       for (let y = 0; y < this.tiles.length; y++) {
         const row = this.tiles[y];
         for (let x = 0; x < row.length; x++) {
@@ -2055,6 +2057,10 @@ export class WorldState implements WorldContext {
 
   public chooseDisasterResponse(choice: DisasterResponseChoice): { ok: boolean; message: string } {
     return chooseTelegraphedDisasterResponse(this, choice);
+  }
+
+  public toggleEvacuation(active?: boolean): { ok: boolean; active: boolean; message: string } {
+    return toggleCityEvacuation(this, this.chosenCivId, active);
   }
 
   public startTelegraphedDisaster(

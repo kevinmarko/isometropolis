@@ -2824,6 +2824,47 @@ export const STRUCTURE_DEFS: Record<StructureType, StructureDef> = {
       '2×1 Age III rehabilitation campus (40 residents/lv, Lv 1–4): diverts arrests into recovery, cutting recidivism and lifting neighborhood value (+4 LV r=3).',
   },
   // [/feat-telecom-corrections]
+  // [feat-disaster-prep]
+  early_warning_radar: {
+    type: 'early_warning_radar',
+    label: 'Early Warning Radar',
+    woodCost: 8,
+    stoneCost: 12,
+    goldCost: 45,
+    maxHp: 150,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 4,
+    summary:
+      '1×1 Age II+ Doppler radar dome (hilltops allowed): adds early warning lead time for tornadoes, hurricanes, blizzards, heatwaves & quakes.',
+  },
+  tsunami_buoy: {
+    type: 'tsunami_buoy',
+    label: 'Tsunami Buoy',
+    woodCost: 6,
+    stoneCost: 6,
+    goldCost: 35,
+    maxHp: 110,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 2,
+    summary:
+      '1×1 Age II+ solar ocean warning buoy (open water, self-powered): adds +5 ticks coastal warning for tsunamis and hurricane surges.',
+  },
+  emergency_shelter: {
+    type: 'emergency_shelter',
+    label: 'Emergency Shelter',
+    woodCost: 18,
+    stoneCost: 32,
+    goldCost: 95,
+    maxHp: 460,
+    housing: 0,
+    minEra: 2,
+    territoryRadius: 5,
+    summary:
+      '2×2 Age II+ reinforced civil-defense bunker (500 beds/lv, Lv 1–4): shields citizens during Evacuations, cutting disaster casualties up to -85%.',
+  },
+  // [/feat-disaster-prep]
 
 };
 

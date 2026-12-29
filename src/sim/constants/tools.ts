@@ -4329,4 +4329,54 @@ export const TOOL_DEFS: Record<ToolId, ToolDef> = {
       '2×1 Age III rehabilitation campus (40 residents/lv, Lv 1–4): converts arrests into recovery, lowers recidivism, and lifts neighborhood value (+4 LV r=3).',
   },
   // [/feat-telecom-corrections]
+  // [feat-disaster-prep]
+  civ_early_warning_radar: {
+    id: 'civ_early_warning_radar',
+    label: 'Civic: Early Warning Radar',
+    shortLabel: 'Warning Radar',
+    icon: '🛰️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 8,
+    stoneCost: 12,
+    goldCost: 45,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description:
+      '1×1 Age II+ Doppler weather radar dome (hilltops allowed): extends disaster warning lead time (+4t tornadoes/hurricanes, +3t blizzards).',
+  },
+  civ_tsunami_buoy: {
+    id: 'civ_tsunami_buoy',
+    label: 'Civic: Tsunami Buoy',
+    shortLabel: 'Tsunami Buoy',
+    icon: '🛟',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 6,
+    stoneCost: 6,
+    goldCost: 35,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description:
+      '1×1 Age II+ offshore solar warning buoy (open water, self-powered): extends coastal tsunami and hurricane surge warning by +5 ticks.',
+  },
+  civ_emergency_shelter: {
+    id: 'civ_emergency_shelter',
+    label: 'Civic: Emergency Shelter',
+    shortLabel: 'Shelter 2×2',
+    icon: '🛡️',
+    category: 'decree',
+    faithCost: 0,
+    woodCost: 18,
+    stoneCost: 32,
+    goldCost: 95,
+    brushRadius: 0,
+    dragLine: false,
+    shortcut: '',
+    description:
+      '2×2 Age II+ reinforced disaster bunker (500 beds/lv, Lv 1–4): houses citizens during Evacuate Orders to cut disaster casualties up to -85%.',
+  },
+  // [/feat-disaster-prep]
 };

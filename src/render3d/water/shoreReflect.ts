@@ -129,6 +129,7 @@ const WATER_SPECS: Partial<Record<Tile['structure'], Spec>> = {
   cruise_pier: { h: 1.65, c: GOLD },
   shore_boardwalk: { h: 0.95, c: GOLD },
   offshore_wind: { h: 1.1, c: NEON_COOL },
+  tsunami_buoy: { h: 0.95, c: GOLD },
   sea_fort: { h: 1.2, c: GOLD },
   dock: { h: 0.75, c: BRIDGE_AMBER },
   ferry_terminal: { h: 1.25, c: GOLD },

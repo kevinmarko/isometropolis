@@ -160,6 +160,8 @@ const MEDIUM_STRUCTURES = new Set<StructureType>([
   'fiber_hub',
   'prison',
   'rehab_center',
+  'early_warning_radar',
+  'emergency_shelter',
   'brewery',
   'furniture_mill',
   'textile_plant',

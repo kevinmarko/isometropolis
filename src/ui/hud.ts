@@ -994,7 +994,25 @@ export class HudView {
     const restorable = getRestorableDisasterLosses(state, chosen.id);
     const reliefs = activeReliefSitesForCiv(state, chosen.id);
     const hasRecovery = restorable.length > 0 || reliefs.length > 0;
-    if (!activeForPlayer && !hasRecovery) {
+    const evacOn = Boolean(chosen.evacuationActive && state.crisisSettings?.enabled !== false && state.crisisSettings?.disasters !== false);
+    const evacRep = chosen.evacuationReport;
+    const disastersEnabled = state.crisisSettings?.enabled !== false && state.crisisSettings?.disasters !== false;
+    const evacButtonHtml = () => {
+      if (!disastersEnabled && !evacOn) return '';
+      const beds = evacRep?.shelterBeds ?? 0;
+      const pop = Math.max(0, Math.round(chosen.population || 0));
+      const sheltered = evacRep?.shelteredCitizens ?? Math.min(pop, beds);
+      const casPct = evacRep?.casualtyReductionPct ?? (pop > 0 ? Math.round(85 * Math.min(1, beds / pop)) : 0);
+      const btnCls = evacOn ? 'dq-evac-btn active' : 'dq-evac-btn';
+      const label = evacOn ? '● All Clear (Lift Evacuation)' : '🚨 Evacuate City to Shelters';
+      const sub = evacOn
+        ? `${sheltered.toLocaleString()} / ${pop.toLocaleString()} sheltered · -${casPct}% casualties · -35% C/I · <span class="dq-gold">8g/t</span>`
+        : beds > 0
+          ? `${beds.toLocaleString()} shelter beds ready (-${casPct}% casualties · -35% C/I · <span class="dq-gold">8g/t</span>)`
+          : 'No Emergency Shelters built yet — build a 2×2 shelter to protect citizens.';
+      return `<button type="button" class="${btnCls}" data-evacuate-toggle="1"><strong>${label}</strong><div style="font-size:11px;opacity:0.95;">${sub}</div></button>`;
+    };
+    if (!activeForPlayer && !hasRecovery && !evacOn) {
       this.disasterPill.hidden = true;
       if (this.disasterQuickCard) this.disasterQuickCard.hidden = true;
       this.disasterQuickPinnedOpen = false;
@@ -1027,21 +1045,23 @@ export class HudView {
     };
     if (!activeForPlayer) {
       this.disasterPill.hidden = false;
-      const pillTxt =
-        restorable.length > 0
+      const pillTxt = evacOn
+        ? `🚨 Evacuation Active · ${(evacRep?.shelteredCitizens ?? 0).toLocaleString()} sheltered`
+        : restorable.length > 0
           ? `🛠️ Recovery · ${restorable.length} damaged tile${restorable.length === 1 ? '' : 's'}`
           : `⛺ Relief Active (${reliefs.length})`;
       if (this.disasterPill.textContent !== pillTxt) this.disasterPill.textContent = pillTxt;
       if (this.disasterQuickCard) {
-        const shouldShow = this.disasterQuickPinnedOpen;
+        const shouldShow = this.disasterQuickPinnedOpen || evacOn;
         this.disasterQuickCard.hidden = !shouldShow;
         if (shouldShow) {
           const nextHtml = `
             <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-              <strong>🛠️ Post-Disaster Recovery</strong>
+              <strong>${evacOn ? '🚨 Citywide Evacuation' : '🛠️ Post-Disaster Recovery'}</strong>
               <button type="button" class="mini-btn" data-disaster-dismiss="1" title="Minimize">✕</button>
             </div>
-            ${recoveryButtonsHtml()}
+            ${evacButtonHtml()}
+            ${hasRecovery ? recoveryButtonsHtml() : ''}
           `;
           if (nextHtml !== this.lastQuickCardHtml) {
             this.lastQuickCardHtml = nextHtml;
@@ -1084,24 +1104,26 @@ export class HudView {
             return `<button type="button" class="disaster-quick-choice" data-disaster-quick-choice="${ch.id}" aria-pressed="${selected ? 'true' : 'false'}" ${disabled ? 'disabled' : ''}>
               <div style="display:flex;justify-content:space-between;width:100%;gap:8px;">
                 <strong>${esc(ch.label)}</strong>
-                <span>${ch.costGold > 0 ? `${ch.costGold}🪙` : 'Free'}</span>
+                <span class="dq-gold" style="white-space:nowrap;">${ch.costGold > 0 ? `${ch.costGold}g` : 'Free'}</span>
               </div>
-              <div style="font-size:11px;opacity:0.9;">✅ ${esc(ch.proSummary)}</div>
-              <div style="font-size:11px;opacity:0.78;">⚠️ ${esc(ch.conSummary)}</div>
+              <div style="font-size:11px;opacity:0.92;">✅ ${esc(ch.proSummary.replace(/🪙/g, 'g'))}</div>
+              <div style="font-size:11px;opacity:0.8;">⚠️ ${esc(ch.conSummary.replace(/🪙/g, 'g'))}</div>
             </button>`;
           })
           .join('');
         const nextHtml = `
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-            <strong>${def.icon} ${esc(def.title)} · ${esc(stageTxt)}</strong>
-            <div style="display:flex;gap:4px;">
+            <strong style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><span>${def.icon} ${esc(def.title)}</span><span class="dq-badge">${esc(stageTxt)}</span></strong>
+            <div style="display:flex;gap:4px;flex-shrink:0;">
               <button type="button" class="mini-btn" data-disaster-jump="1" title="Center on (${dis!.center.x}, ${dis!.center.y})">📍</button>
               <button type="button" class="mini-btn" data-disaster-dismiss="1" title="Minimize (click warning pill to reopen)">✕</button>
             </div>
           </div>
           ${surgeNote ? `<div style="font-size:11px;color:#38bdf8;font-weight:600;">${esc(surgeNote.replace(/^ · /, ''))}</div>` : ''}
-          <div style="font-size:11.5px;opacity:0.9;">${esc(dis!.summary ?? def.warningHeadline)}</div>
+          <div style="font-size:11.5px;opacity:0.92;">${esc(dis!.summary ?? def.warningHeadline)}</div>
           ${dis!.kind === 'hurricane' && dis!.stage !== 'recovery' ? `<div style="font-size:11.5px;font-weight:600;">🏘️ ${esc(hurricaneExposureText(hurricaneExposure(state, dis!)))}</div>` : ''}
+          ${evacButtonHtml()}
+          <div class="dq-section-label">Pre-Impact Response</div>
           ${choicesHtml}
           ${dis!.stage !== 'warning' || hasRecovery ? `<div style="margin-top:6px;padding-top:6px;border-top:1px solid var(--border-subtle);">${recoveryButtonsHtml()}</div>` : ''}
         `;

@@ -135,6 +135,7 @@ export const SOCIAL_UPGRADEABLE_STRUCTURES: ReadonlySet<StructureType> = new Set
   'homeless_shelter',
   'prison',
   'rehab_center',
+  'emergency_shelter',
 ]);
 
 export function isUpgradeableSocialFacility(st: StructureType): boolean {

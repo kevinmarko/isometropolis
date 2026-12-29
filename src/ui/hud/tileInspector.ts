@@ -45,6 +45,7 @@ import {
 import { cemeteryLotCapacity, hasDeathcareRoadAccess } from '../../sim/deathcare.ts';
 import { hasShelterUtilityAccess, homelessnessRemedy, shelterLotCapacity } from '../../sim/homelessness.ts';
 import { correctionsMissingUtilities, prisonLotCapacity, rehabLotCapacity } from '../../sim/corrections.ts';
+import { emergencyShelterBeds } from '../../sim/evacuation.ts';
 import { getTileTelecomSignal, isTelecomBoostedCommercial, isTelecomBoostedTechIndustry, isTelecomNodeStructure } from '../../sim/telecom.ts';
 import { getDepartmentBudgetMult } from '../../sim/constants.ts';
 import { isCoastalLowlandTile, isTileProtectedFromSeaLevel } from '../../sim/seaLevel.ts';
@@ -558,6 +559,9 @@ export function renderTileInspector(
       }
       if (primaryTile.structure === 'rehab_center') {
         return `${rehabLotCapacity(next, getDepartmentBudgetMult(state.getChosenCiv(), 'educationHealth', 'health'))} rehab beds`;
+      }
+      if (primaryTile.structure === 'emergency_shelter') {
+        return `${emergencyShelterBeds({ structure: 'emergency_shelter', level: next.level }).toLocaleString()} shelter beds`;
       }
       return `${shelterLotCapacity(next, getDepartmentBudgetMult(state.getChosenCiv(), 'educationHealth', 'health'))} beds`;
     };
@@ -1583,7 +1587,18 @@ export function renderTileInspector(
         case 'convention_center':
           return row("🎪 Expo Center", "Draws business travelers · Business Park & Hotel synergy · World's Fair boost");
         case 'emergency_ops_center':
-          return row('🚨 Disaster Command', '-35% earthquake, hurricane, blizzard & heatwave damage');
+          return row('🚨 Disaster Command', '-35% earthquake, hurricane, blizzard & heatwave damage · 150 backup shelter beds');
+        case 'early_warning_radar': {
+          const hill = tile.elevation >= 2;
+          return row('📡 Doppler Radar', `${tile.powered !== false ? '+3t' : 'Unpowered — needs power'} early warning lead time${hill ? ' (hilltop clear line-of-sight)' : ''} · detects tornadoes & storms`);
+        }
+        case 'tsunami_buoy':
+          return row('🛟 Tsunami Buoy', 'Self-powered solar marine sensor · +4t tsunami & surge early warning');
+        case 'emergency_shelter': {
+          const beds = emergencyShelterBeds(tile);
+          const cov = ownerCiv?.evacuationReport?.shelterCoveragePct ?? 0;
+          return row('🛡️ Emergency Shelter', `${beds.toLocaleString()} beds (Lv ${tile.level || 1}) · ${cov}% citywide shelter coverage · backup battery stays open during disasters`);
+        }
         case 'tidal_surge_barrier':
           return row('🚧 Surge Barrier', '95% storm-surge & King Tide shield (r=10 coastal lowlands)');
         case 'cell_tower': {

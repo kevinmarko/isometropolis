@@ -34,6 +34,7 @@ import { HUNTING_BUILDERS, type HuntingStructureType } from './huntingBuildings.
 import { PHASE3_BUILDERS, type Phase3StructureType } from './phase3Structures.ts'; // [feat-phase3-buildings]
 import { MODULAR_INDUSTRY_BUILDERS, type ModularIndustryStructureType } from './modularIndustry.ts'; // [feat-modular-industry]
 import { TELECOM_AND_JUSTICE_BUILDERS, type TelecomAndJusticeStructureType } from './telecomAndJustice.ts'; // [feat-telecom-corrections]
+import { DISASTER_PREP_BUILDERS, type DisasterPrepStructureType } from './disasterPrep.ts'; // [feat-disaster-prep]
 import { HYDRO_DAM_BUILDERS, type HydroDamStructureType } from './hydroDam.ts'; // [feat-hydro-dam]
 import { EMERGENCY_HEALTH_BUILDERS, type EmergencyHealthStructureType } from './emergencyHealthBuildings.ts';
 import { ALPINE_EXPO_BUILDERS, type AlpineExpoStructureType } from './alpineExpoBuildings.ts';
@@ -141,6 +142,7 @@ export type M2BuildingStructureType =
   | Phase3StructureType // [feat-phase3-buildings]
   | ModularIndustryStructureType // [feat-modular-industry]
   | TelecomAndJusticeStructureType // [feat-telecom-corrections]
+  | DisasterPrepStructureType // [feat-disaster-prep]
   | HydroDamStructureType // [feat-hydro-dam]
   | EmergencyHealthStructureType
   | AlpineExpoStructureType
@@ -173,6 +175,7 @@ const BASE_BUILDERS: Record<M2BuildingStructureType, LotBuilder> = {
   ...PHASE3_BUILDERS, // [feat-phase3-buildings]
   ...MODULAR_INDUSTRY_BUILDERS, // [feat-modular-industry]
   ...TELECOM_AND_JUSTICE_BUILDERS, // [feat-telecom-corrections]
+  ...DISASTER_PREP_BUILDERS, // [feat-disaster-prep]
   ...HYDRO_DAM_BUILDERS, // [feat-hydro-dam]
   ...EMERGENCY_HEALTH_BUILDERS,
   ...ALPINE_EXPO_BUILDERS,
@@ -981,6 +984,10 @@ export const STRUCTURE_COVERAGE: Record<StructureType, StructureRenderLayer> = {
   fiber_hub: 'building',
   prison: 'building',
   rehab_center: 'building',
+  // Disaster Preparedness Pack (buildings/disasterPrep.ts)
+  early_warning_radar: 'building',
+  tsunami_buoy: 'building',
+  emergency_shelter: 'building',
   // Phase 4 upland impounding hydroelectric dam (buildings/hydroDam.ts)
   hydro_dam: 'building',
   // Healthcare & Emergency Services Pack

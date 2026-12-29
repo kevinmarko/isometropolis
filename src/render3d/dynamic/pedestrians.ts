@@ -249,7 +249,8 @@ export function pedestrianCadenceFactor(
   nightFactor: number,
   rain: number,
   snow: number,
-  activeDisaster?: WorldState['activeDisaster']
+  activeDisaster?: WorldState['activeDisaster'],
+  evacuationActive?: boolean
 ): PedestrianCadence {
   const nf = clamp(Number.isFinite(nightFactor) ? nightFactor : 0, 0, 1);
   const rn = clamp(Number.isFinite(rain) ? rain : 0, 0, 1);
@@ -258,6 +259,17 @@ export function pedestrianCadenceFactor(
   const stage = activeDisaster?.stage;
   const severeStorm = (kind === 'blizzard' || kind === 'hurricane') && (stage === 'impact' || stage === 'warning');
   const quakeImpact = kind === 'earthquake' && stage === 'impact';
+
+  if (evacuationActive) {
+    return {
+      streetKeep: clamp(0.88 * (1 - nf * 0.2), 0.55, 1.0),
+      parkKeep: 0.05,
+      beachKeep: 0,
+      beachAllowed: false,
+      waterParkAllowed: false,
+      speedMult: 1.55,
+    };
+  }
 
   const beachAllowed = season !== 'Winter' && nf <= 0.55 && rn <= 0.35 && sn <= 0.15 && !severeStorm && !quakeImpact;
   const waterParkAllowed = season !== 'Winter' && nf <= 0.65 && rn <= 0.45 && sn <= 0.15 && !severeStorm && !quakeImpact;
@@ -1965,7 +1977,8 @@ export class PedestrianManager {
     const season = state.season ?? 'Summer';
     const rainLvl = forcedRain !== undefined ? (forcedRain ? 0.75 : 0) : season === 'Winter' ? 0 : Math.max(precip, liveWx.rain);
     const snowLvl = season === 'Winter' ? Math.max(precip, liveWx.snow) : 0;
-    const cadence = pedestrianCadenceFactor(season, nightFactor, rainLvl, snowLvl, state.activeDisaster);
+    const evacOn = Boolean(state.getChosenCiv()?.evacuationActive && state.crisisSettings?.enabled !== false && state.crisisSettings?.disasters !== false);
+    const cadence = pedestrianCadenceFactor(season, nightFactor, rainLvl, snowLvl, state.activeDisaster, evacOn);
     if (this.walkClock < 0) this.walkClock = timeSec;
     else if (stepDt > 0) this.walkClock += stepDt * cadence.speedMult;
     const walkTime = stepDt > 0 ? this.walkClock : timeSec * cadence.speedMult;

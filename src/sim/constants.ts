@@ -421,6 +421,9 @@ export function getFixedMultiTileDims(st: StructureType, rot?: 0 | 1 | 2 | 3): {
   else if (st === 'fiber_hub' || st === 'rehab_center') dims = { w: 2, h: 1 };
   else if (st === 'prison') dims = { w: 2, h: 2 };
   // [/feat-telecom-corrections]
+  // [feat-disaster-prep]
+  else if (st === 'emergency_shelter') dims = { w: 2, h: 2 };
+  // [/feat-disaster-prep]
   else if (isMegaWonder(st)) {
     const def = MEGA_WONDER_DEFS[st];
     dims = { w: def.width, h: def.height };
@@ -592,6 +595,8 @@ export function canMergeMultiTileBuilding(st: StructureType): boolean {
     st !== 'tidal_surge_barrier' &&
     st !== 'broadcast_tower' &&
     st !== 'cell_tower' &&
+    st !== 'early_warning_radar' &&
+    st !== 'tsunami_buoy' &&
     st !== 'fishery_cannery' &&
     st !== 'neighborhood_clinic' &&
     st !== 'public_bathhouse' &&
@@ -1874,6 +1879,8 @@ export function getStructureServiceRadius(
       return Math.max(8, Math.round(14 * getDepartmentBudgetMult(civ, 'firePolice', 'police') * grow * rMult));
     case 'rehab_center':
       return Math.max(7, Math.round(12 * getDepartmentBudgetMult(civ, 'educationHealth', 'health') * grow * rMult));
+    case 'emergency_shelter':
+      return Math.max(10, Math.round(16 * getDepartmentBudgetMult(civ, 'firePolice') * grow * rMult));
     case 'fire_station': // [review-fix] own slider
       return Math.max(6, Math.round(12 * getDepartmentBudgetMult(civ, 'firePolice', 'fire') * grow * rMult));
     case 'police_station':
@@ -1948,6 +1955,10 @@ export function getStructureServiceRadius(
       return Math.max(9, Math.round(11 * grow * rMult));
     case 'fiber_hub':
       return Math.max(12, Math.round(15 * grow * rMult));
+    case 'early_warning_radar':
+      return 20;
+    case 'tsunami_buoy':
+      return 24;
     case 'tidal_surge_barrier':
       return 10;
     case 'cinema':
