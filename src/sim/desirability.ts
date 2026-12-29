@@ -46,7 +46,7 @@ import { isCrisisEnabled } from './crisisSettings.ts';
 import { getServiceStrength, tileHousingCapacity } from './serviceCapacity.ts';
 import { VACANCY_MIN_TICKS, isVacant } from './vacancy.ts';
 
-export type DevZone = 'residential' | 'commercial' | 'industrial';
+export type DevZone = 'residential' | 'commercial' | 'industrial' | 'mixed';
 
 /** Minimum score for a tier-II building. */
 export const DESIRABILITY_TIER_2 = 40;
@@ -365,7 +365,8 @@ function zonedTierOf(st: StructureType): number {
 /** Tier mix and venue bookkeeping for one finished, owned building (called from the grid pass). */
 function recordTierAndVenue(g: AccessGrids, t: Tile, st: StructureType, idx: number, w: number, h: number): void {
   const tier = zonedTierOf(st);
-  if (tier > 0 && getStructureZoneCategory(st) === 'residential') {
+  const cat = getStructureZoneCategory(st);
+  if (tier > 0 && (cat === 'residential' || cat === 'mixed')) {
     const grid = tier === 3 ? g.tier3 : tier === 2 ? g.tier2 : g.tier1;
     grid[idx] += w * h;
   }
@@ -442,6 +443,13 @@ export function readDesirabilityInputs(ctx: WorldContext, t: Tile, zone: DevZone
   const A = ACCESS_TUNING;
   const d = demand ?? getLastCivDemand(ctx, t.ownerCivId);
   const tone = getLastCivTone(ctx, t.ownerCivId);
+  const hasResInputs = zone === 'residential' || zone === 'mixed';
+  const hasComInputs = zone === 'commercial' || zone === 'mixed';
+  const zoneDemand = !d
+    ? 50
+    : zone === 'mixed'
+      ? Math.round(Math.max(d.residential, d.commercial) * 0.6 + Math.min(d.residential, d.commercial) * 0.4)
+      : d[zone];
   return {
     landValue: t.landValue ?? 40,
     pollution: t.pollution ?? 0,
@@ -449,27 +457,27 @@ export function readDesirabilityInputs(ctx: WorldContext, t: Tile, zone: DevZone
     crime: t.crimeRisk ?? 0,
     blight: t.blightLevel ?? 0,
     transit: t.transitCoverage ?? 0,
-    education: zone === 'residential' ? (t.educationAccess ?? 0) : 0,
-    health: zone === 'residential' ? getServiceStrength(ctx, 'health', x, y) : 0,
+    education: hasResInputs ? (t.educationAccess ?? 0) : 0,
+    health: hasResInputs ? getServiceStrength(ctx, 'health', x, y) : 0,
     police: getServiceStrength(ctx, 'police', x, y),
     fire: getServiceStrength(ctx, 'fire', x, y),
     jobAccess: saturate(boxSum(g.jobs, x, y, A.jobRadius), A.jobHalf),
     customerAccess: saturate(boxSum(g.housing, x, y, A.customerRadius), A.customerHalf),
     workerAccess: saturate(boxSum(g.housing, x, y, A.workerRadius), A.workerHalf),
     freightAccess: saturate(boxSum(g.freight, x, y, A.freightRadius), A.freightHalf),
-    ...(zone === 'residential' ? { amenity: saturate(boxSum(g.amenity, x, y, A.amenityRadius), A.amenityHalf) } : null),
-    ...(zone === 'residential' ? { encampmentPenalty: encampmentDesirabilityPenalty(ctx.tiles, x, y) } : null),
-    ...(zone === 'residential'
+    ...(hasResInputs ? { amenity: saturate(boxSum(g.amenity, x, y, A.amenityRadius), A.amenityHalf) } : null),
+    ...(hasResInputs ? { encampmentPenalty: encampmentDesirabilityPenalty(ctx.tiles, x, y) } : null),
+    ...(hasResInputs
       ? {
           seaLevelPenalty: isCrisisEnabled(ctx, 'disasters')
             ? seaLevelDesirabilityPenalty(ctx.tiles, t, ctx.seaLevelCm ?? 0)
             : 0,
         }
       : null),
-    demand: d ? d[zone] : 50,
+    demand: zoneDemand,
     ...(tone ? { mood: tone.mood, traffic: tone.traffic } : null),
-    ...(zone === 'commercial' ? campusOfficeInput(ctx.tiles, t) : null),
-    ...(zone === 'commercial' &&
+    ...(hasComInputs ? campusOfficeInput(ctx.tiles, t) : null),
+    ...(hasComInputs &&
     t.districtId != null &&
     ctx.districts?.some((item) => item.id === t.districtId && item.policies.pedestrianCore)
       ? { pedestrianCore: true }
@@ -555,6 +563,26 @@ export function scoreDesirability(zone: DevZone, i: DesirabilityInputs): Desirab
     if ((i.telecomSignal ?? 0) >= 35) {
       add('telecom', 'Broadband & wireless signal', Math.min(12, Math.round((i.telecomSignal! / 100) * 12)));
     }
+  } else if (zone === 'mixed') {
+    // Blend ~55% Residential livability + ~45% Commercial vitality; heavy smog penalizes residents strongly.
+    base = 35;
+    add('landValue', 'Land value', (i.landValue - 45) * (0.55 * 0.55 + 0.45 * 0.4));
+    add('pollution', 'Pollution & industrial smog', -i.pollution * (0.55 * 0.5 + 0.45 * 0.15));
+    add('noise', 'Noise', -i.noise * (0.55 * 0.15));
+    add('crime', 'Crime', -i.crime * (0.55 * 0.2 + 0.45 * 0.25));
+    add('blight', 'Blight', -i.blight * 0.25);
+    add('jobs', 'Jobs within commute', (i.jobAccess - 40) * (0.55 * 0.25));
+    add('customers', 'Customers nearby', (i.customerAccess - 40) * (0.45 * 0.3));
+    add('health', 'Hospital coverage', i.health * (0.55 * 0.07));
+    add('police', 'Police coverage', i.police * (0.55 * 0.05 + 0.45 * 0.04));
+    add('fire', 'Fire coverage', i.fire * (0.55 * 0.03));
+    add('schools', 'Schools', i.education * (0.55 * 0.06));
+    add('transit', 'Transit & foot traffic', i.transit * (0.55 * 0.08 + 0.45 * 0.1));
+    add('amenity', 'Parks & hospital nearby', (i.amenity ?? 0) * (0.55 * 0.07));
+    if (i.pedestrianCore) add('pedestrianCore', 'Pedestrian-only core foot traffic', 12 * 0.45);
+    if (i.encampmentPenalty) add('encampment', 'Nearby homeless camp', -i.encampmentPenalty * 0.55);
+    if (i.seaLevelPenalty) add('seaLevel', 'Rising sea tide risk', -i.seaLevelPenalty * 0.55);
+    if (i.mood !== undefined) add('mood', 'City mood', Math.max(-5, Math.min(5, (i.mood - 50) * 0.1)) * 0.55);
   } else {
     base = 40;
     add('freight', 'Freight access', (i.freightAccess - 30) * 0.25);
@@ -574,9 +602,10 @@ export function scoreDesirability(zone: DevZone, i: DesirabilityInputs): Desirab
   add('demand', 'City demand', (i.demand - 50) * 0.2);
   let score = base;
   for (const x of f) score += x.points;
-  if (zone === 'commercial' && (i.campusOfficePct ?? 0) > 0) {
+  if ((zone === 'commercial' || zone === 'mixed') && (i.campusOfficePct ?? 0) > 0) {
     // Tier III campus research spillover: office-type lots near the University are in demand
-    const pts = Math.round(score * (i.campusOfficePct! / 100) * 10) / 10;
+    const scale = zone === 'mixed' ? 0.45 : 1;
+    const pts = Math.round(score * (i.campusOfficePct! / 100) * scale * 10) / 10;
     if (pts !== 0) {
       f.push({ key: 'campus', label: 'Campus research spillover', points: pts });
       score += pts;

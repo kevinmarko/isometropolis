@@ -472,6 +472,12 @@ export function jobsProvidedBy(st: StructureType, level: number): number {
       return 5 + level;
     case 'emporium':
       return 9 + level * 2;
+    case 'shophouse':
+      return 4 * Math.max(1, level);
+    case 'mixed_block':
+      return 14 * Math.max(1, level);
+    case 'mixed_tower':
+      return 36 * Math.max(1, level);
     case 'dock':
     case 'ferry_terminal':
     case 'airdock':
@@ -707,6 +713,12 @@ function goodsDemandOf(st: StructureType, level: number): number {
       return 8 + level;
     case 'market':
       return 7 + level * 1.5;
+    case 'shophouse':
+      return 3 + level;
+    case 'mixed_block':
+      return 6 + level * 1.5;
+    case 'mixed_tower':
+      return 12 + level * 3;
     case 'tavern':
       return 6 + level;
     case 'jazz_club':
@@ -2188,7 +2200,8 @@ export function aggregateCivReportsPass(s: AggregateCivReportsState): void {
       if (t.districtId) {
         acc.districtTileCount++;
         const d = districtById.get(t.districtId);
-        if (d?.policies.freeTransitPass && getStructureZoneCategory(t.structure) === 'residential') {
+        const zCatTile = getStructureZoneCategory(t.structure);
+        if (d?.policies.freeTransitPass && (zCatTile === 'residential' || zCatTile === 'mixed')) {
           acc.freeTransitDistrictPops++;
         }
         if (d?.policies.inclusionaryZoning && t.elevation > 0) {
@@ -2243,7 +2256,8 @@ export function aggregateCivReportsPass(s: AggregateCivReportsState): void {
       }
 
       if (t.structure === 'loft_apartments') acc.loftResCount++;
-      if (t.districtId && t.elevation > 0 && (getStructureZoneCategory(t.structure) === 'residential' || t.structure === 'loft_apartments')) {
+      const zCatTile = getStructureZoneCategory(t.structure);
+      if (t.districtId && t.elevation > 0 && (zCatTile === 'residential' || zCatTile === 'mixed' || t.structure === 'loft_apartments')) {
         const d = districtById.get(t.districtId);
         if (d?.policies.inclusionaryZoning) acc.inclusionaryResCount++;
         if (d?.policies.rentStabilization) acc.rentStabilizedResCount++;
@@ -2364,6 +2378,9 @@ export function aggregateCivReportsPass(s: AggregateCivReportsState): void {
           t.structure === 'department_store' ||
           t.structure === 'showroom' ||
           t.structure === 'craft_market' ||
+          t.structure === 'shophouse' ||
+          t.structure === 'mixed_block' ||
+          t.structure === 'mixed_tower' ||
           isNightlifeVenue(t.structure))
       ) {
         if (allowWearAndStock && (t.transitCoverage ?? 0) >= 80) {
@@ -2464,7 +2481,11 @@ export function aggregateCivReportsPass(s: AggregateCivReportsState): void {
         }
       }
 
-      if (zone === 'residential' || t.structure === 'loft_apartments' || t.structure === 'eco_arcology') {
+      if (zone === 'mixed') {
+        acc.resCount++;
+        acc.comCount++;
+        acc.comJobs += jobs;
+      } else if (zone === 'residential' || t.structure === 'loft_apartments' || t.structure === 'eco_arcology') {
         acc.resCount++;
       } else if (
         zone === 'commercial' ||
@@ -2546,7 +2567,8 @@ export function aggregateCivReportsPass(s: AggregateCivReportsState): void {
   const homeHist = new Map<number, JobFlagQuota>();
   for (let i = 0; i < jobCheckTiles.length; i++) {
     const t = jobCheckTiles[i];
-    if (t.missingUtility !== 'none' || getStructureZoneCategory(t.structure) !== 'residential') continue;
+    const jZone = getStructureZoneCategory(t.structure);
+    if (t.missingUtility !== 'none' || (jZone !== 'residential' && jZone !== 'mixed')) continue;
     const acc = accumMap.get(t.ownerCivId!);
     const owner = civById.get(t.ownerCivId!);
     if (!acc || !owner) continue;
@@ -2582,7 +2604,7 @@ export function aggregateCivReportsPass(s: AggregateCivReportsState): void {
 
     if (t.missingUtility === 'none') {
       const zone = getStructureZoneCategory(t.structure);
-      if (zone === 'residential') {
+      if (zone === 'residential' || zone === 'mixed') {
         const quota = homeHist.get(owner.id);
         if (quota !== undefined && quota.hist !== null) {
           const b = landValueBucket(t.landValue);

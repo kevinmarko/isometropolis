@@ -57,11 +57,11 @@ describe('Smart Toolbar Registry & Context-Smart Recommendations', () => {
       'tourism',
       'miracles',
     ]);
-    expect(PRIMARY_SMART_TOOLS.length).toBeLessThanOrEqual(43);
+    expect(PRIMARY_SMART_TOOLS.length).toBeLessThanOrEqual(44); // +1 [feat-mixed-use-zoning] (zone_mixed)
     expect(PRIMARY_SMART_TOOLS.length).toBeGreaterThanOrEqual(20);
 
     const allDefIds = Object.keys(TOOL_DEFS) as ToolId[];
-    expect(allDefIds.length).toBe(287); // +24 [origin/main] +5 [roadmap] +6 [modular-industry] +4 [telecom-corrections] +3 [disaster-prep]
+    expect(allDefIds.length).toBe(288); // +24 [origin/main] +5 [roadmap] +1 [feat-mixed-use-zoning] +6 [modular-industry] +4 [telecom-corrections] +3 [disaster-prep]
     expect(ALL_SMART_TOOLS.length).toBe(allDefIds.length);
     expect(new Set(ALL_SMART_TOOLS).size).toBe(allDefIds.length);
 
@@ -243,8 +243,8 @@ describe('Smart Toolbar Registry & Context-Smart Recommendations', () => {
     // All data-tool buttons present inside #build-toolbar with no duplicates
     const htmlTools = [...toolbarHtml.matchAll(/data-tool="([^"]+)"/g)].map((m) => m[1] as ToolId);
     // Demolish (smite_clear) is listed twice on purpose: in Inspect and in Roads. Every other tool appears once.
-    expect(htmlTools.length).toBe(288); // +24 [origin/main] +5 [roadmap] +6 [modular-industry] +4 [telecom-corrections] +3 [disaster-prep]
-    expect(new Set(htmlTools).size).toBe(287);
+    expect(htmlTools.length).toBe(289); // +24 [origin/main] +5 [roadmap] +1 [feat-mixed-use-zoning] +6 [modular-industry] +4 [telecom-corrections] +3 [disaster-prep]
+    expect(new Set(htmlTools).size).toBe(288);
     expect(htmlTools.filter((t) => t === 'smite_clear')).toHaveLength(2);
     for (const tid of Object.keys(TOOL_DEFS) as ToolId[]) {
       expect(htmlTools).toContain(tid);
@@ -259,7 +259,7 @@ describe('Smart Toolbar Registry & Context-Smart Recommendations', () => {
       (m) => m[1] as ToolId
     );
     // Unique tools: Demolish has an upfront button in both Inspect and Roads.
-    expect(new Set(primaryHtmlTools).size).toBeLessThanOrEqual(43);
+    expect(new Set(primaryHtmlTools).size).toBeLessThanOrEqual(44); // +1 [feat-mixed-use-zoning] (zone_mixed)
     expect(new Set(primaryHtmlTools)).toEqual(new Set(PRIMARY_SMART_TOOLS));
 
     // Required sub-palettes & static IDs remain intact

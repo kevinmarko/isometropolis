@@ -7,7 +7,10 @@
  */
 import { BRIDGE_KIND_DEFS, PARK_STYLE_DEFS, ROAD_STYLE_DEFS, STRUCTURE_DEFS, getStructureZoneCategory } from '../sim/constants.ts';
 import { CASINO_THEME_DEFS } from '../sim/nightlife.ts';
-import type { Blueprint, BlueprintBuilding, BlueprintCell, ZoneKind } from '../sim/blueprints.ts';
+import type { Blueprint, BlueprintBuilding, BlueprintCell } from '../sim/blueprints.ts';
+import type { ZoneCategory } from '../types.ts';
+
+type ThumbZone = Exclude<ZoneCategory, 'none'>;
 
 const MAX_SHAPES = 1500;
 const PX_PER_TILE = 4;
@@ -17,8 +20,18 @@ const GROUND = '#1f2b22';
 const ROAD = '#aeb6c2';
 const RAIL = '#c4503c';
 const PIPE = '#22d3ee';
-const ZONE_FILL: Record<ZoneKind, string> = { residential: '#3d7a4a', commercial: '#38678f', industrial: '#8c7428' };
-const BUILDING_FILL: Record<ZoneKind, string> = { residential: '#6ee787', commercial: '#6cb6ff', industrial: '#ffd33d' };
+const ZONE_FILL: Record<ThumbZone, string> = {
+  residential: '#3d7a4a',
+  commercial: '#38678f',
+  mixed: '#0f766e',
+  industrial: '#8c7428',
+};
+const BUILDING_FILL: Record<ThumbZone, string> = {
+  residential: '#6ee787',
+  commercial: '#6cb6ff',
+  mixed: '#14b8a6',
+  industrial: '#ffd33d',
+};
 /** Services, landmarks and anything this list does not know about. */
 const CIVIC_FILL = '#e58bea';
 const PARK_FILL = '#a8e063';
@@ -170,9 +183,10 @@ function searchText(bp: Blueprint): string {
   const hit = searched.get(bp);
   if (hit && hit.name === bp.name && hit.count === bp.cells.length) return hit.text;
   const words = new Set<string>([bp.name]);
-  const zoneWords: Record<ZoneKind, string> = {
+  const zoneWords: Record<ThumbZone, string> = {
     residential: 'residential zone homes houses',
     commercial: 'commercial zone shops',
+    mixed: 'mixed-use mixed zone shops apartments shophouse',
     industrial: 'industrial zone workshops factories',
   };
   for (const c of bp.cells) {

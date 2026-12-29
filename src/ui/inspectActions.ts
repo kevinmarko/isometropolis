@@ -8,11 +8,13 @@ import { recommendSmartToolForTile } from '../sim/smartTools.ts';
 import { stripEmoji } from './problemsModel.ts';
 import { esc } from './problemsView.ts';
 
-export type InspectActionKind = 'fix' | 'upgrade' | 'demolish';
+export type InspectActionKind = 'fix' | 'upgrade' | 'relocate' | 'demolish';
 export interface InspectAction {
   kind: InspectActionKind;
   label: string;
   attrs: Record<string, string>;
+  title?: string;
+  disabled?: boolean;
 }
 
 export interface InspectActionsInput {
@@ -24,6 +26,8 @@ export interface InspectActionsInput {
   upgradeAction?: string;
   /** The inspector's own upgrade button text; emoji are stripped. */
   upgradeLabel?: string;
+  /** Optional Relocate button config; omitted when the building cannot be relocated. */
+  relocate?: { x: number; y: number; label: string; title?: string; disabled?: boolean };
   /** Whether the tile has a building. When false, Demolish is left out; when undefined it is shown. */
   hasStructure?: boolean;
 }
@@ -52,6 +56,18 @@ export function inspectActionsFor(i: InspectActionsInput): InspectAction[] {
       attrs: { 'data-forward-action': i.upgradeAction },
     });
   }
+  if (i.relocate) {
+    actions.push({
+      kind: 'relocate',
+      label: i.relocate.label,
+      attrs: {
+        'data-relocate-x': String(i.relocate.x),
+        'data-relocate-y': String(i.relocate.y),
+      },
+      ...(i.relocate.title ? { title: i.relocate.title } : {}),
+      ...(i.relocate.disabled ? { disabled: true } : {}),
+    });
+  }
   if (i.hasStructure !== false) {
     actions.push({ kind: 'demolish', label: 'Demolish', attrs: { 'data-smart-tool': 'smite_clear' } });
   }
@@ -65,8 +81,10 @@ export function renderInspectActionsHtml(a: readonly InspectAction[]): string {
       const attrs = Object.entries(act.attrs)
         .map(([k, v]) => ` ${k}="${esc(v)}"`)
         .join('');
-      const title = act.kind === 'demolish' ? ` title="${esc(DEMOLISH_TITLE)}"` : '';
-      return `<button type="button" class="mini-btn inspect-action inspect-action--${act.kind}"${attrs}${title}>${esc(act.label)}</button>`;
+      const titleText = act.title ?? (act.kind === 'demolish' ? DEMOLISH_TITLE : undefined);
+      const title = titleText ? ` title="${esc(titleText)}"` : '';
+      const disabled = act.disabled ? ' disabled' : '';
+      return `<button type="button" class="mini-btn inspect-action inspect-action--${act.kind}"${attrs}${title}${disabled}>${esc(act.label)}</button>`;
     })
     .join('');
   return `<div role="group" aria-label="Actions for this tile">${buttons}</div>`;
@@ -79,6 +97,8 @@ export interface CardActionsInput {
   playerCivId: number;
   /** The upgrade button the Inspector is showing for this building, if any (`shownUpgrade`). */
   upgrade?: { action: string; label: string };
+  /** Optional Relocate button config mirroring the Inspector strip. */
+  relocate?: { x: number; y: number; label: string; title?: string; disabled?: boolean };
 }
 
 /** The building card's quick actions: what the Inspector's strip offers. A rival's building gets none. */
@@ -93,6 +113,7 @@ export function cardActionsFor(i: CardActionsInput): InspectAction[] {
     hasStructure: i.tile.structure !== 'none',
     upgradeAction: i.upgrade?.action,
     upgradeLabel: i.upgrade?.label,
+    relocate: i.relocate,
   });
 }
 

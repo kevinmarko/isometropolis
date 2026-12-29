@@ -226,7 +226,7 @@ function inBounds(x: number, y: number): boolean {
 
 /** Build tools that never remove what stands on a tile: paint on the ground, orders, or work below and above it. */
 const RUIN_KEEPING_TOOLS: ReadonlySet<ToolId> = new Set<ToolId>([
-  'inspect', 'pan', 'command_units', 'rally_banner', 'civ_muster', 'zone_res', 'zone_com', 'zone_ind', 'zone_dezone',
+  'inspect', 'pan', 'command_units', 'rally_banner', 'civ_muster', 'zone_res', 'zone_com', 'zone_ind', 'zone_mixed', 'zone_dezone',
   'paint_district', 'erase_district', 'paint_beach', 'civ_subway', 'civ_highway',
 ]);
 
@@ -639,6 +639,7 @@ export function getToolZoneCategoryInWorld(_host: ToolPreviewHost, tool: ToolId)
     if (tool === 'zone_res') return 'residential';
     if (tool === 'zone_com') return 'commercial';
     if (tool === 'zone_ind') return 'industrial';
+    if (tool === 'zone_mixed') return 'mixed';
     return 'none';
   }
 
@@ -1273,7 +1274,7 @@ export function previewToolBaseInWorld(host: ToolPreviewHost, tool: ToolId, coor
       );
     }
 
-    if (tool === 'zone_res' || tool === 'zone_com' || tool === 'zone_ind') {
+    if (tool === 'zone_res' || tool === 'zone_com' || tool === 'zone_ind' || tool === 'zone_mixed') {
       const targetZone = host.getToolZoneCategory(tool);
       if (targetZone === 'none') return emptyDetails('');
       const chosenCiv = host.getChosenCiv();
@@ -1293,6 +1294,17 @@ export function previewToolBaseInWorld(host: ToolPreviewHost, tool: ToolId, coor
         } else if (targetZone === 'commercial') {
           const comSt = nextDensity === 3 ? 'emporium' : nextDensity === 2 ? 'bank' : 'market';
           expectedJobs += jobsProvidedBy(comSt, 1);
+        } else if (targetZone === 'mixed') {
+          const mixedSt =
+            nextDensity === 3 && chosenCiv.era >= 3
+              ? 'mixed_tower'
+              : nextDensity >= 2 && chosenCiv.era >= 2
+                ? 'mixed_block'
+                : 'shophouse';
+          expectedHousing +=
+            STRUCTURE_DEFS[mixedSt].housing +
+            (eraWeight(chosenCiv.era) - 1) * (mixedSt === 'mixed_tower' ? 4 : mixedSt === 'mixed_block' ? 3 : 2);
+          expectedJobs += jobsProvidedBy(mixedSt, 1);
         } else {
           const indSt = nextDensity === 3 ? 'factory' : nextDensity === 2 ? 'warehouse' : 'workshop';
           expectedJobs += jobsProvidedBy(indSt, 1);

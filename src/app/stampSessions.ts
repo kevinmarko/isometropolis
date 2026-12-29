@@ -42,6 +42,7 @@ import {
   Coord,
   CustomCoasterDesign,
   MAP_SIZE,
+  StructureType,
   ThemeParkMiniGameData,
   ToolId,
   ToolPreviewDetails,
@@ -51,6 +52,7 @@ import type { BlueprintPanel } from '../ui/blueprintPanel.ts';
 import type { CoasterDesignerModal } from '../ui/coasterDesignerModal.ts';
 import { DraftDrawer } from '../ui/draftDrawer.ts';
 import type { HudView } from '../ui/hud.ts';
+import { formatRelocateCost } from '../ui/hud/tileInspector.ts';
 import { keyLetter } from '../ui/shortcuts.ts';
 import type { ThemeParkMinigameStudio } from '../ui/themeParkMinigameModal.ts';
 
@@ -79,6 +81,15 @@ export interface ThemeParkStamp {
   plan: CompiledParkBlueprint;
 }
 
+export interface RelocateSession {
+  srcOrigin: Coord;
+  srcW: number;
+  srcH: number;
+  structure: StructureType;
+  label: string;
+  rot: 0 | 1 | 2 | 3;
+}
+
 export interface StampSessionsDeps {
   getState: () => WorldState;
   getCam: () => CameraState;
@@ -97,6 +108,8 @@ export interface StampSessionsDeps {
   refreshInspector: () => void;
   refreshCityHallIfOpen: () => void;
   setSelectedTile: (c: Coord | null) => void;
+  openBuildingInspect?: (x: number, y: number) => void;
+  closeBuildingInspect?: () => void;
   markUnsaved: () => void;
   markInteractiveCommit: () => void;
   flyTo: (x: number, y: number, zoom: number, ms?: number) => void;
@@ -108,8 +121,10 @@ export function createStampSessionsController(deps: StampSessionsDeps) {
   let activeThemeParkStamp: ThemeParkStamp | null = null;
   let activeCustomCoasterStamp: CustomCoasterStamp | null = null;
   let activeBlueprintStamp: BlueprintStampSession | null = null;
+  let activeRelocate: RelocateSession | null = null;
   let blueprintCapture: { anchor: Coord | null; end: Coord | null; dragging: boolean } | null = null;
   let blueprintGhostInput: GhostInput | null = null;
+  let relocateGhostInput: GhostInput | null = null;
   let blueprintCaptureKey = '';
   let draftPlanGhostInput: GhostInput | null = null;
   let lastDraftAffordable = false;
@@ -279,6 +294,8 @@ export function createStampSessionsController(deps: StampSessionsDeps) {
     if (deps.isDraggingOrBoxSelecting()) deps.cancelPointerGestures(false);
     deps.closeLineBuilder();
     activeThemeParkStamp = null;
+    activeRelocate = null;
+    relocateGhostInput = null;
     cancelBlueprintModes(true);
     syncDraftPlanUI();
     activeCustomCoasterStamp = { design: { ...design }, rot: 0 };
@@ -335,6 +352,8 @@ export function createStampSessionsController(deps: StampSessionsDeps) {
   function armThemeParkStamp(design: ThemeParkMiniGameData, grid: MiniParkCellKind[][]): void {
     if (deps.isDraggingOrBoxSelecting()) deps.cancelPointerGestures(false);
     deps.closeLineBuilder();
+    activeRelocate = null;
+    relocateGhostInput = null;
     cancelBlueprintModes(true);
     syncDraftPlanUI();
     const plan = compileMiniParkBlueprint(grid, 0);
@@ -419,6 +438,8 @@ export function createStampSessionsController(deps: StampSessionsDeps) {
     deps.closeLineBuilder();
     activeThemeParkStamp = null;
     activeCustomCoasterStamp = null;
+    activeRelocate = null;
+    relocateGhostInput = null;
     blueprintCapture = null;
     blueprintGhostInput = null;
     activeBlueprintStamp = { mode, bp, shown: bp, symmetry, rev: 0, validation: null, cacheKey: '' };
@@ -444,6 +465,8 @@ export function createStampSessionsController(deps: StampSessionsDeps) {
     deps.closeLineBuilder();
     activeThemeParkStamp = null;
     activeCustomCoasterStamp = null;
+    activeRelocate = null;
+    relocateGhostInput = null;
     activeBlueprintStamp = null;
     blueprintCapture = { anchor: null, end: null, dragging: false };
     blueprintGhostInput = null;
@@ -463,6 +486,183 @@ export function createStampSessionsController(deps: StampSessionsDeps) {
         : '📐 Capture a blueprint';
     }
     if (descEl) descEl.textContent = text;
+  }
+
+  function syncRelocateBanner(desc?: string): void {
+    if (!activeRelocate) return;
+    const nameEl = document.getElementById('banner-tool-name');
+    const descEl = document.getElementById('banner-tool-desc');
+    if (nameEl) {
+      nameEl.textContent = `Relocating ${activeRelocate.label} (${activeRelocate.rot * 90}°)`;
+    }
+    if (descEl) {
+      descEl.textContent =
+        desc ??
+        `Click a new spot · R rotate · Esc/right-click cancel`;
+    }
+  }
+
+  function startRelocateSession(x: number, y: number): boolean {
+    const state = deps.getState();
+    const hud = deps.getHud();
+    const sound = deps.getSound();
+    const src = state.canRelocateSource(x, y);
+    if (!src.ok) {
+      hud.announceFailure(src.reason ?? 'This building cannot be relocated.');
+      sound.playAlert();
+      return false;
+    }
+    if (deps.isDraggingOrBoxSelecting()) deps.cancelPointerGestures(false);
+    deps.closeLineBuilder();
+    deps.closeAllPopovers();
+    deps.closeBuildingInspect?.();
+    activeThemeParkStamp = null;
+    activeCustomCoasterStamp = null;
+    cancelBlueprintModes(true);
+    syncDraftPlanUI();
+    activeRelocate = {
+      srcOrigin: { ...src.origin },
+      srcW: src.w,
+      srcH: src.h,
+      structure: src.structure,
+      label: src.label,
+      rot: src.rot,
+    };
+    relocateGhostInput = null;
+    const canvas = deps.getCanvas();
+    canvas.style.cursor = 'crosshair';
+    const clearBtnFocus = () => {
+      const el = document.activeElement as HTMLElement | null;
+      if (el && el !== document.body && el !== canvas) el.blur();
+    };
+    clearBtnFocus();
+    requestAnimationFrame(clearBtnFocus);
+    deps.updatePreview();
+    hud.announce(`Relocating ${src.label} — click a new spot · R to rotate · Esc or right-click to cancel`);
+    sound.playClick();
+    return true;
+  }
+
+  function cancelRelocateSession(silent = false): void {
+    if (!activeRelocate) return;
+    activeRelocate = null;
+    relocateGhostInput = null;
+    deps.setPreviewFromBlueprint('', null);
+    deps.getHud().syncToolSelection(deps.getActiveTool(), deps.getState());
+    deps.getCanvas().style.cursor = deps.toolCursor();
+    deps.updatePreview();
+    if (!silent) {
+      deps.getHud().announce('Cancelled building relocation.');
+      deps.getSound().playClick();
+    }
+  }
+
+  function rotateRelocateSession(): void {
+    if (!activeRelocate) return;
+    activeRelocate.rot = ((activeRelocate.rot + 1) % 4) as 0 | 1 | 2 | 3;
+    deps.updatePreview();
+    deps.getHud().announce(`Rotated ${activeRelocate.label} (${activeRelocate.rot * 90}°)`);
+    deps.getSound().playClick();
+  }
+
+  function isRelocateActive(): boolean {
+    return activeRelocate !== null;
+  }
+
+  function updateRelocatePreview(hoverTile?: Coord | null): void {
+    const session = activeRelocate;
+    if (!session) return;
+    const state = deps.getState();
+    const cursor = hoverTile === undefined ? deps.getHoverTile() : hoverTile;
+    const cellMap = new Map<string, GhostInput['tiles'][number]>();
+    for (let dy = 0; dy < session.srcH; dy++) {
+      for (let dx = 0; dx < session.srcW; dx++) {
+        const sx = session.srcOrigin.x + dx;
+        const sy = session.srcOrigin.y + dy;
+        if (inBounds(sx, sy)) {
+          cellMap.set(`${sx},${sy}`, { x: sx, y: sy, state: 'select' });
+        }
+      }
+    }
+    if (!cursor) {
+      relocateGhostInput = { tiles: [...cellMap.values()], outline: null };
+      deps.setPreviewFromBlueprint('', null);
+      syncRelocateBanner();
+      return;
+    }
+    const preview = state.canRelocateTo(
+      session.srcOrigin.x,
+      session.srcOrigin.y,
+      cursor.x,
+      cursor.y,
+      session.rot
+    );
+    let validTiles = 0;
+    for (const c of preview.cells) {
+      if (!inBounds(c.x, c.y)) continue;
+      if (c.ok) validTiles++;
+      // Overwrite overlapping source cells so green/red target feedback takes priority over cyan select highlight.
+      cellMap.set(`${c.x},${c.y}`, { x: c.x, y: c.y, state: c.ok ? 'ok' : 'blocked' });
+    }
+    relocateGhostInput = {
+      tiles: [...cellMap.values()],
+      outline: { x: preview.origin.x, y: preview.origin.y, w: preview.w, h: preview.h },
+    };
+    const free = state.infiniteMana;
+    const label = preview.ok
+      ? `Relocate ${session.label}`
+      : `⚠️ ${preview.reason ?? `Cannot place ${session.label} here`}`;
+    deps.setPreviewFromBlueprint(label, {
+      totalFaith: 0,
+      woodCost: free ? 0 : preview.cost.wood,
+      stoneCost: free ? 0 : preview.cost.stone,
+      goldCost: free ? 0 : preview.cost.gold,
+      housingDelta: 0,
+      jobsDelta: 0,
+      validTiles,
+      label,
+      warning: preview.ok ? undefined : preview.reason,
+    });
+    const costText = free ? 'Free (Inf. Mana)' : formatRelocateCost(preview.cost);
+    syncRelocateBanner(
+      preview.ok
+        ? `Click to move here (${costText}) · R rotate · Esc/right-click cancel`
+        : `${preview.reason ?? 'Blocked here'} · R rotate · Esc/right-click cancel`
+    );
+  }
+
+  function handleRelocateClick(tx: number, ty: number): void {
+    const session = activeRelocate;
+    if (!session) return;
+    const state = deps.getState();
+    const hud = deps.getHud();
+    const sound = deps.getSound();
+    const res = state.relocateBuilding(session.srcOrigin.x, session.srcOrigin.y, tx, ty, session.rot);
+    if (!res.ok) {
+      sound.playClick();
+      hud.announceFailure(res.reason ?? 'Cannot relocate this building here.');
+      return;
+    }
+    sound.playPlace(Math.max(1, session.srcW * session.srcH));
+    activeRelocate = null;
+    relocateGhostInput = null;
+    deps.setPreviewFromBlueprint('', null);
+    if (res.newOrigin) deps.setSelectedTile({ ...res.newOrigin });
+    deps.markUnsaved();
+    deps.markInteractiveCommit();
+    deps.getRenderer3d()?.markInteractiveCommit();
+    hud.syncToolSelection(deps.getActiveTool(), state);
+    deps.getCanvas().style.cursor = deps.toolCursor();
+    hud.updateMetrics(state, true);
+    deps.refreshInspector();
+    deps.refreshCityHallIfOpen();
+    if (res.newOrigin) deps.openBuildingInspect?.(res.newOrigin.x, res.newOrigin.y);
+    deps.updatePreview();
+    const dest = res.newOrigin ?? { x: tx, y: ty };
+    const paid = res.cost && !state.infiniteMana ? formatRelocateCost(res.cost) : 'Free';
+    const msg = paid === 'Free' ? `Moved ${session.label} to (${dest.x}, ${dest.y}) (free).` : `Moved ${session.label} to (${dest.x}, ${dest.y}) for ${paid}.`;
+    hud.announce(msg);
+    hud.showToast(msg, 3200);
   }
 
   function isUnexploredRuinAt(x: number, y: number): boolean {
@@ -848,8 +1048,27 @@ export function createStampSessionsController(deps: StampSessionsDeps) {
       activeCustomCoasterStamp = null;
     },
     getActiveBlueprintStamp: () => activeBlueprintStamp,
+    getActiveRelocate: () => activeRelocate,
+    clearActiveRelocate: () => {
+      activeRelocate = null;
+      relocateGhostInput = null;
+    },
+    isRelocateActive,
+    startRelocateSession,
+    cancelRelocateSession,
+    rotateRelocateSession,
+    handleRelocateClick,
+    updateRelocatePreview,
+    hasActiveStamp: () => Boolean(activeThemeParkStamp || activeCustomCoasterStamp || blueprintsActive() || activeRelocate),
+    cancelAll: () => {
+      activeThemeParkStamp = null;
+      activeCustomCoasterStamp = null;
+      activeRelocate = null;
+      relocateGhostInput = null;
+      cancelBlueprintModes(true);
+    },
     getBlueprintCapture: () => blueprintCapture,
-    getBlueprintGhostInput: () => blueprintGhostInput,
+    getBlueprintGhostInput: () => relocateGhostInput ?? blueprintGhostInput,
     setBlueprintGhostInput: (g: GhostInput | null) => {
       blueprintGhostInput = g;
     },

@@ -2252,7 +2252,38 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
       }
     }
     const zCat = getStructureZoneCategory(t.structure);
-    if (zCat === 'residential' || t.structure === 'loft_apartments' || t.structure === 'eco_arcology') {
+    if (zCat === 'mixed') {
+      const lv = Math.max(1, t.level);
+      const rawWorkers = lv * (t.zoneDensity ?? 1) * 4;
+      const onSiteJobs =
+        t.structure === 'mixed_tower' ? lv * 6 : t.structure === 'mixed_block' ? lv * 4 : lv * 2;
+      const externalWorkers = Math.max(0, rawWorkers - onSiteJobs * 0.85) * 0.72;
+      if (externalWorkers > 0) {
+        taz.workers += externalWorkers;
+        taz.hx += t.x * externalWorkers;
+        taz.hy += t.y * externalWorkers;
+        taz.demand.push(tIdx, externalWorkers, 0);
+      }
+      taz.jobs += onSiteJobs;
+      taz.jx += t.x * onSiteJobs;
+      taz.jy += t.y * onSiteJobs;
+      taz.demand.push(tIdx, onSiteJobs, 1);
+      taz.shops += onSiteJobs;
+      taz.sx += t.x * onSiteJobs;
+      taz.sy += t.y * onSiteJobs;
+      taz.shopDemand.push(tIdx, onSiteJobs, 1);
+      const fw = onSiteJobs * 0.4;
+      taz.fun += fw;
+      taz.fx += t.x * fw;
+      taz.fy += t.y * fw;
+      taz.funDemand.push(tIdx, fw, 1);
+      const rtw = onSiteJobs * 0.55;
+      taz.tourDests += rtw;
+      taz.tdx += t.x * rtw;
+      taz.tdy += t.y * rtw;
+      taz.tourDestDemand.push(tIdx, rtw, 1);
+      taz.tourDemand.push(tIdx, rtw, 1);
+    } else if (zCat === 'residential' || t.structure === 'loft_apartments' || t.structure === 'eco_arcology') {
       const w =
         t.structure === 'eco_arcology'
           ? 40

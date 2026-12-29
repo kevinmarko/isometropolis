@@ -29,7 +29,7 @@ export type ElevationLevel = 0 | 1 | 2 | 3 | 4;
 /** `'fish'` is a shoal on shallow water at elevation 0 (`isFishShoal` in `sim/fishing.ts`); `resourceAmount` is its stock. */
 export type ResourceNode = 'none' | 'berries' | 'timber' | 'stone' | 'gold_ore' | 'coal' | 'oil' | 'fish';
 
-export type ZoneCategory = 'none' | 'residential' | 'commercial' | 'industrial';
+export type ZoneCategory = 'none' | 'residential' | 'commercial' | 'industrial' | 'mixed';
 export type ZoneDensity = 1 | 2 | 3;
 
 export type CardinalDir8 = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7; // N, NE, E, SE, S, SW, W, NW
@@ -423,6 +423,11 @@ export type StructureType =
   // [feat-hydro-dam] (appended; never reorder PACKED_STRUCTURES)
   | 'hydro_dam'
   // [/feat-hydro-dam]
+  // [feat-mixed-use-zoning] (appended; never reorder PACKED_STRUCTURES)
+  | 'shophouse'
+  | 'mixed_block'
+  | 'mixed_tower'
+  // [/feat-mixed-use-zoning]
   // [feat-modular-industry] (appended; never reorder PACKED_STRUCTURES)
   | 'sawmill'
   | 'paper_mill'
@@ -453,6 +458,7 @@ export type ToolId =
   | 'zone_res'
   | 'zone_com'
   | 'zone_ind'
+  | 'zone_mixed'
   | 'zone_dezone'
   | 'paint_district'
   | 'erase_district'
@@ -4491,4 +4497,40 @@ export interface WorldContext {
   slotArtifact?(civId: number, artifactId: string, x: number, y: number): boolean;
   unslotArtifact?(civId: number, artifactId: string): boolean;
   autoCurateArtifacts?(civId: number): number;
+}
+
+export interface RelocateCost {
+  wood: number;
+  stone: number;
+  gold: number;
+}
+
+export interface RelocateSourceInfo {
+  ok: boolean;
+  origin: Coord;
+  w: number;
+  h: number;
+  structure: StructureType;
+  rot: 0 | 1 | 2 | 3;
+  cost: RelocateCost;
+  label: string;
+  reason?: string;
+}
+
+export interface RelocateTargetPreview {
+  ok: boolean;
+  origin: Coord;
+  w: number;
+  h: number;
+  rot: 0 | 1 | 2 | 3;
+  cells: Array<{ x: number; y: number; ok: boolean }>;
+  cost: RelocateCost;
+  reason?: string;
+}
+
+export interface RelocateOutcome {
+  ok: boolean;
+  reason?: string;
+  newOrigin?: Coord;
+  cost?: RelocateCost;
 }

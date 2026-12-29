@@ -81,7 +81,84 @@ import { terrainEffectsText } from '../terrainCombatTips.ts';
 import { disposalCapacityPerTick } from '../../sim/utilities/waste.ts';
 import { educationInspectorText } from '../../sim/education.ts';
 import { utilityInspectorInfo } from '../utilityReport.ts';
-import { ArtifactTheme, EraId, MAP_SIZE, Tile } from '../../types.ts';
+import { ArtifactTheme, EraId, MAP_SIZE, RelocateCost, Tile } from '../../types.ts';
+
+
+const INFRA_STRUCTURES: ReadonlySet<Tile['structure']> = new Set([
+  'none',
+  'road',
+  'bridge',
+  'rail_track',
+  'rail_bridge',
+  'canal',
+  'drawbridge',
+  'wall',
+  'gate',
+  'pedestrian_street',
+  'quay',
+  'aqueduct',
+  'ruins',
+  'highway_ramp',
+  'highway_interchange',
+  'roundabout',
+  'toll_booth',
+  'transit_portal',
+]);
+
+export function formatRelocateCost(cost: RelocateCost): string {
+  const parts: string[] = [];
+  if (cost.wood > 0) parts.push(`${Math.round(cost.wood)}w`);
+  if (cost.stone > 0) parts.push(`${Math.round(cost.stone)}s`);
+  if (cost.gold > 0) parts.push(`${Math.round(cost.gold)}g`);
+  return parts.length > 0 ? parts.join(' ') : 'Free';
+}
+
+export function buildRelocateAction(
+  state: WorldState,
+  tile: Tile
+): { x: number; y: number; label: string; title?: string; disabled?: boolean } | undefined {
+  const src = state.canRelocateSource(tile.x, tile.y);
+  if (src.ok) {
+    return {
+      x: src.origin.x,
+      y: src.origin.y,
+      label: `Relocate · ${formatRelocateCost(src.cost)}`,
+      title: 'Pick up and move this building for 25% of build cost (keeps level, upgrades & look)',
+    };
+  }
+  const ax = tile.multiTileOrigin?.x ?? tile.x;
+  const ay = tile.multiTileOrigin?.y ?? tile.y;
+  const anchor = state.tiles[ay]?.[ax] ?? tile;
+  const isPlayerBuilding =
+    anchor.ownerCivId === state.chosenCivId &&
+    anchor.structure !== 'none' &&
+    !INFRA_STRUCTURES.has(anchor.structure) &&
+    !isMegaWonder(anchor.structure);
+  if (!isPlayerBuilding) return undefined;
+  const hasTempCondition =
+    anchor.onFire > 0 ||
+    tile.onFire > 0 ||
+    anchor.buildProgress < 100 ||
+    Boolean(eventAtTile(state, ax, ay)) ||
+    (anchor.cemeteryUsed ?? 0) > 0 ||
+    ((anchor.structure === 'gondola_station' || anchor.structure === 'funicular_station') &&
+      aerialLinesAtStation(state.aerialLines ?? [], anchor).length > 0) ||
+    anchor.skybridgeTo !== undefined ||
+    Boolean(
+      src.reason &&
+        /(fire|burning|event|festival|hosting|cemetery|burial|grave|aerial|gondola|funicular|cable|skybridge|construction|being built|finish|plague|flood|blockade|disaster|incident|underway|occupied)/i.test(
+          src.reason
+        )
+    );
+  if (!hasTempCondition) return undefined;
+  return {
+    x: src.origin.x,
+    y: src.origin.y,
+    label: 'Relocate',
+    title: src.reason ?? 'This building cannot be relocated right now.',
+    disabled: true,
+  };
+}
 
 
 export interface TileInspectorHost {
@@ -313,7 +390,11 @@ export function renderTileInspector(
               : `${structureBaseLabel}${footprintBadge} (Age ${tile.structureEra}${tierText})${sidewalkStnSuffix}${infraFeatureSuffix}${waterPipeSuffix}`;
     const densityRoman = tile.zoneDensity === 1 ? 'I' : tile.zoneDensity === 2 ? 'II' : 'III';
     const zoneText =
-      tile.zone === 'none' ? 'Unzoned' : `${ZONE_META[tile.zone].label} · Density ${densityRoman}`;
+      tile.zone === 'none'
+        ? 'Unzoned'
+        : tile.zone === 'mixed'
+          ? `● ${ZONE_META.mixed.label} · Density ${densityRoman}`
+          : `${ZONE_META[tile.zone].label} · Density ${densityRoman}`;
     const perCellHousing = tileHousingCapacity(tile);
     const { w: tileW, h: tileH } = getMultiTileSize(tile);
     const tileArea = tileW * tileH;
@@ -341,15 +422,27 @@ export function renderTileInspector(
           ? Math.max(1, Math.round(baseTileJobs * 0.5))
           : baseTileJobs;
     const housingInfo = tileHousing > 0 ? ` · +${tileHousing} Housing` : '';
+    const isMixedStructure =
+      tile.structure === 'shophouse' ||
+      tile.structure === 'mixed_block' ||
+      tile.structure === 'mixed_tower';
+    const isMixedLot = isMixedStructure || tile.zone === 'mixed';
     const housingJobsParts: string[] = [];
-    if (tileHousing > 0) housingJobsParts.push(`🏠 ${tileHousing} Housing`);
-    if (tileJobs > 0) housingJobsParts.push(`💼 ${tileJobs} Jobs`);
+    if (isMixedStructure) {
+      if (tileHousing > 0) housingJobsParts.push(`🏠 ${tileHousing} Apartments`);
+      if (tileJobs > 0) housingJobsParts.push(`💼 ${tileJobs} Ground-Floor Shops`);
+    } else {
+      if (tileHousing > 0) housingJobsParts.push(`🏠 ${tileHousing} Housing`);
+      if (tileJobs > 0) housingJobsParts.push(`💼 ${tileJobs} Jobs`);
+    }
     const housingJobsSummary =
       housingJobsParts.length > 0
         ? housingJobsParts.join(' · ')
-        : tile.zone !== 'none' && tile.structure === 'none'
-          ? 'Zones build free Houses/Jobs near roads'
-          : '—';
+        : tile.zone === 'mixed' && tile.structure === 'none'
+          ? 'Ground-floor shops & apartments above build near roads'
+          : tile.zone !== 'none' && tile.structure === 'none'
+            ? 'Zones build free Houses/Jobs near roads'
+            : '—';
     const nearbyUnits = state.units.filter(
       (u) => u.hp > 0 && Math.hypot(u.x - (tile.x + 0.5), u.y - (tile.y + 0.5)) <= 1.5
     );
@@ -499,11 +592,17 @@ export function renderTileInspector(
                 : n === 2
                   ? 'Mid-size plants'
                   : 'Small workshops'
-              : n === 3
-                ? 'High-rise'
-                : n === 2
-                  ? 'Mid-rise'
-                  : 'Low-rise';
+              : tile.zone === 'mixed'
+                ? n === 3
+                  ? 'Mixed high-rise'
+                  : n === 2
+                    ? 'Mixed mid-rise'
+                    : 'Shophouse'
+                : n === 3
+                  ? 'High-rise'
+                  : n === 2
+                    ? 'Mid-rise'
+                    : 'Low-rise';
           const tierRows = tiers
             .filter((td) => td.tier <= allowed)
             .map((td) => {
@@ -1750,6 +1849,14 @@ export function renderTileInspector(
       ruinsInspectorRow,
       nonRoadSurgeRow,
       isBuilt ? row('Housing / Jobs', esc(housingJobsSummary)) : '',
+      isMixedLot
+        ? row(
+            'Mixed-Use',
+            isMixedStructure
+              ? 'Living above ground-floor shops & cafés cuts commute traffic.'
+              : 'Builds ground-floor shops & cafés with apartments above — living above shops cuts commute traffic.'
+          )
+        : '',
       des ? row('Market', esc(marketRowText)) : '',
       serviceLoadRow,
       supplyInspectorRow,
@@ -1836,6 +1943,7 @@ export function renderTileInspector(
             hasStructure: tile.structure !== 'none',
             upgradeAction: upgrade?.action,
             upgradeLabel: upgrade?.label,
+            relocate: buildRelocateAction(state, tile),
           })
         )
       );

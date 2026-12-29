@@ -154,6 +154,9 @@ export function structureToRecoveryTool(structure: StructureType, zone?: Tile['z
   ) {
     return 'zone_res';
   }
+  if (structure === 'shophouse' || structure === 'mixed_block' || structure === 'mixed_tower') {
+    return 'zone_mixed';
+  }
   if (structure === 'office_tower') {
     return 'zone_com';
   }
@@ -161,7 +164,13 @@ export function structureToRecoveryTool(structure: StructureType, zone?: Tile['z
     return zCat === 'industrial' ? 'zone_ind' : fallback;
   }
   if (zone && zone !== 'none') {
-    return zone === 'residential' ? 'zone_res' : zone === 'commercial' ? 'zone_com' : 'zone_ind';
+    return zone === 'residential'
+      ? 'zone_res'
+      : zone === 'commercial'
+        ? 'zone_com'
+        : zone === 'mixed'
+          ? 'zone_mixed'
+          : 'zone_ind';
   }
   return fallback;
 }

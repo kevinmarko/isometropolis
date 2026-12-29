@@ -671,7 +671,7 @@ export function servicePlazaGoldAt(tiles: Tile[][], x: number, y: number): numbe
 
 /** Kinds that stop earning while they burn: every shop, workplace and night venue. */
 function closesInFire(st: StructureType, zCat: ReturnType<typeof getStructureZoneCategory>): boolean {
-  if (zCat === 'commercial' || zCat === 'industrial') return true;
+  if (zCat === 'commercial' || zCat === 'industrial' || zCat === 'mixed') return true;
   return st === 'grand_hotel' || st === 'stock_exchange' || st === 'titan_foundry' || isNightlifeVenue(st);
 }
 
@@ -686,7 +686,10 @@ export function accumulateStructureCount(ctx: WorldContext, c: CivStructureCount
     Number((1 + (lotAreaRatio(st, mw, mh) - 1) * 0.65).toFixed(2));
   const lvlMult = 1 + 0.35 * ((t.level || 1) - 1);
   const zCat = getStructureZoneCategory(t.structure);
-  if (zCat === 'residential') c.resLotCells += area;
+  if (zCat === 'mixed') {
+    c.resLotCells += area;
+    c.comLotCells += area;
+  } else if (zCat === 'residential') c.resLotCells += area;
   else if (zCat === 'commercial') c.comLotCells += area;
   else if (zCat === 'industrial') c.indLotCells += area;
   if (isVacant(t)) return;
@@ -1168,7 +1171,8 @@ export function accumulateStructureCount(ctx: WorldContext, c: CivStructureCount
     c.cobbleMarketBonus += 0.45;
   }
 
-  if (getStructureZoneCategory(t.structure) === 'commercial') {
+  const plazaZCat = getStructureZoneCategory(t.structure);
+  if (plazaZCat === 'commercial' || plazaZCat === 'mixed') {
     const tiles = ctx.tiles;
     const x = t.x;
     const y = t.y;
@@ -1957,7 +1961,10 @@ export function computeEconomyBreakdown(
             if (zCat !== 'none') {
               const { w: mw, h: mh } = getMultiTileSize(t);
               const area = mw * mh;
-              if (zCat === 'residential') pendingResCells += area;
+              if (zCat === 'mixed') {
+                pendingResCells += area;
+                pendingComCells += area;
+              } else if (zCat === 'residential') pendingResCells += area;
               else if (zCat === 'commercial') pendingComCells += area;
               else if (zCat === 'industrial') pendingIndCells += area;
             }

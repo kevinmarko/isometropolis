@@ -219,7 +219,7 @@ function neighbourhoodQualifies(ctx: WorldContext, o: Tile): boolean {
       if (!n) continue;
       const st = n.structure;
       if (st === 'none' || st === 'ruins') {
-        if (n.zone === 'residential' || n.zone === 'commercial') {
+        if (n.zone === 'residential' || n.zone === 'commercial' || n.zone === 'mixed') {
           total++;
           homesAndShops++;
         } else if (n.zone === 'industrial') {
@@ -230,7 +230,7 @@ function neighbourhoodQualifies(ctx: WorldContext, o: Tile): boolean {
       if (!isNeighborhoodBuildingStructure(st)) continue;
       total++;
       const cat = getStructureZoneCategory(st);
-      if (cat === 'residential' || cat === 'commercial' || isReuseTarget(st)) homesAndShops++;
+      if (cat === 'residential' || cat === 'commercial' || cat === 'mixed' || isReuseTarget(st)) homesAndShops++;
     }
   }
   return total >= REUSE_MIN_NEIGHBOURS && homesAndShops >= total * REUSE_NEIGHBOUR_SHARE;

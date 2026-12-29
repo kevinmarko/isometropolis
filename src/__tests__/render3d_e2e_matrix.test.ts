@@ -288,6 +288,9 @@ const STRUCTURE_EXHAUSTIVE: Record<StructureType, true> = {
   cannery: true,
   commemorative_plaza: true,
   hydro_dam: true,
+  shophouse: true,
+  mixed_block: true,
+  mixed_tower: true,
   sawmill: true,
   paper_mill: true,
   ore_extractor: true,
@@ -840,9 +843,9 @@ beforeAll(() => {
 // ---------------------------------------------------------------------------
 
 describe('Tier 1 — StructureType × 186 Exhaustive 3D Partition & Multi-Tile Ownership', () => {
-  it('enforces exact 233 StructureType values and emits 0 non-terrain verts for "none"', () => {
-    expect(ALL_STRUCTURES).toHaveLength(233); // +24 [origin/main] +5 [roadmap] +6 [modular-industry] +4 [telecom-corrections] +3 [disaster-prep]
-    expect(NON_NONE_STRUCTURES).toHaveLength(232);
+  it('enforces exact 236 StructureType values and emits 0 non-terrain verts for "none"', () => {
+    expect(ALL_STRUCTURES).toHaveLength(236); // +24 [origin/main] +5 [roadmap] +3 [feat-mixed-use-zoning] +6 [modular-industry] +4 [telecom-corrections] +3 [disaster-prep]
+    expect(NON_NONE_STRUCTURES).toHaveLength(235);
 
     const world = createIsolatedWorld();
     clearMap(world, 'sand', 1);

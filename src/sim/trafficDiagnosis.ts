@@ -206,11 +206,12 @@ function fixesFor(cause: HotspotCause, roadKind: string, transitNearby: boolean,
       );
       out.push({ kind: 'garage', text: 'Build a parking garage with park and ride at the edge of town' });
       widen();
+      out.push({ kind: 'zoning', text: 'Paint Mixed-Use blocks so residents live above shops and cut cross-town commutes' });
       out.push({ kind: 'pricing', text: 'Congestion pricing in the district pushes rush-hour drivers to transit' });
       break;
     case 'shopping_crowd':
       out.push({ kind: 'walkbike', text: 'Give shoppers a way to walk or bike: bike lanes, a pedestrian street, a closer shop' });
-      out.push({ kind: 'zoning', text: 'Spread shops out so each neighbourhood has its own, instead of one crowded centre' });
+      out.push({ kind: 'zoning', text: 'Spread shops out or paint Mixed-Use blocks so each neighbourhood has ground-floor retail beside homes' });
       out.push({ kind: 'garage', text: 'Add a parking garage by the shops so cars stop circling' });
       break;
     case 'night_out':

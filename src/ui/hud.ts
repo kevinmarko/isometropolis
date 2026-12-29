@@ -381,6 +381,15 @@ export class HudView {
       const btn = typeof target?.closest === 'function' ? target.closest<HTMLButtonElement>('button[data-forward-action]') : null;
       forwardInspectorAction(btn?.dataset?.forwardAction, document, (m) => this.announce(m));
     });
+    // Relocate picks up the selected building and enters the interactive ghost placement session.
+    this.inspectActionsEl?.addEventListener?.('click', (e: Event) => {
+      const target = e.target as HTMLElement | null;
+      const btn = typeof target?.closest === 'function' ? target.closest<HTMLButtonElement>('button[data-relocate-x]') : null;
+      if (!btn || btn.disabled) return;
+      const x = Number(btn.dataset.relocateX);
+      const y = Number(btn.dataset.relocateY);
+      if (Number.isFinite(x) && Number.isFinite(y)) this.onRelocateBuilding?.(x, y);
+    });
   }
 
   /** Set by main: the Living Inspector's Reroll / Pick / Original buttons for the lot whose origin is (x, y). */
@@ -388,6 +397,9 @@ export class HudView {
 
   /** Set by main: after a Smart Fix pill picks its tool, outline where the fix belongs and fly there. */
   public onSmartFix?: (x: number, y: number) => void;
+
+  /** Set by main: enter Relocate mode for the building anchored at (x, y). */
+  public onRelocateBuilding?: (x: number, y: number) => void;
 
   /** Set by main: the Route Query rows, beside the inspector (src/ui/routeQueryPanel.ts). */
   public routePanel: Pick<RouteQueryPanel, 'update'> | null = null;
@@ -2090,9 +2102,11 @@ export class HudView {
       const m = tierMix?.[key];
       return m && m[0] + m[1] + m[2] > 0 ? ` Mix: ${m[0]} low-rise · ${m[1]} mid-rise · ${m[2]} high-rise.` : '';
     };
+    const mixedTip = (key: 'residential' | 'commercial' | 'industrial'): string =>
+      key === 'residential' || key === 'commercial' ? ' Mixed-Use fills both R and C demand.' : '';
     const nextRciHtml = bars
       .map(
-        (b) => `<div class="rci-pill" style="--rci-pct:${b.val}%;--rci-accent:${ZONE_META[b.key].solid}" title="${esc(ZONE_META[b.key].label)} (${b.val}%): ${esc(b.detail)}${esc(tierMixText(b.key))}">
+        (b) => `<div class="rci-pill" style="--rci-pct:${b.val}%;--rci-accent:${ZONE_META[b.key].solid}" title="${esc(ZONE_META[b.key].label)} (${b.val}%): ${esc(b.detail)}${esc(tierMixText(b.key))}${esc(mixedTip(b.key))}">
           <div class="rci-head"><span class="rci-tag">${b.tag}</span><span>${b.val}%</span></div>
           <div class="rci-track"><div class="rci-fill"></div></div>
           <span class="rci-sub">${esc(b.reason)}</span>

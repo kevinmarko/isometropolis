@@ -355,6 +355,10 @@ const PACKED_STRUCTURES: readonly StructureType[] = [
   'commemorative_plaza',
   // [feat-hydro-dam] (appended; never reorder)
   'hydro_dam',
+  // [feat-mixed-use-zoning] (appended; never reorder)
+  'shophouse',
+  'mixed_block',
+  'mixed_tower',
   // [feat-modular-industry] (appended; never reorder)
   'sawmill',
   'paper_mill',
@@ -688,6 +692,15 @@ export function decodePackedTiles(raw: PackedSnapshotPayload): Tile[][] {
       const muCode = b10 & 0x07;
       const muUndef = (b10 & 64) !== 0;
 
+      const rawZone = ex?.zo;
+      const decodedZone: ZoneCategory =
+        rawZone === 'mixed' ||
+        rawZone === 'residential' ||
+        rawZone === 'commercial' ||
+        rawZone === 'industrial' ||
+        rawZone === 'none'
+          ? rawZone
+          : (PACKED_ZONES[b7 & 0x03] ?? 'none');
       const t: Tile = {
         x,
         y,
@@ -700,7 +713,7 @@ export function decodePackedTiles(raw: PackedSnapshotPayload): Tile[][] {
         // restore can tell it from a stock of 0 (an absent key) when it cleans a fish shoal.
         resourceAmount: ex?.ra === undefined ? 0 : (ex.ra as number),
         ownerCivId: b5 === 0 ? null : b5 === 255 ? ((ex?.oc as number | null) ?? null) : b5,
-        zone: (ex?.zo as ZoneCategory) ?? PACKED_ZONES[b7 & 0x03] ?? 'none',
+        zone: decodedZone,
         zoneDensity: (ex?.zd as 1 | 2 | 3) ?? ((((b7 >> 2) & 0x03) + 1) as 1 | 2 | 3),
         structure: (ex?.su as StructureType) ?? (b6 === 255 ? 'none' : (PACKED_STRUCTURES[b6] ?? 'none')),
         structureEra: (ex?.se as EraId) ?? ((((b7 >> 4) & 0x07) + 1) as EraId),

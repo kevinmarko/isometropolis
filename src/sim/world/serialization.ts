@@ -577,7 +577,11 @@ export function applyWorldSnapshotBody(
         resourceAmount,
         ownerCivId: t.ownerCivId ?? null,
         zone:
-          t.zone === 'residential' || t.zone === 'commercial' || t.zone === 'industrial' || t.zone === 'none'
+          t.zone === 'residential' ||
+          t.zone === 'commercial' ||
+          t.zone === 'industrial' ||
+          t.zone === 'mixed' ||
+          t.zone === 'none'
             ? t.zone
             : getStructureZoneCategory(structure),
         zoneDensity: t.zoneDensity ?? getStructureDensityTier(structure),

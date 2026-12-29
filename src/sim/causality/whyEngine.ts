@@ -527,7 +527,10 @@ function scanCivTiles(state: WorldState, civId: number): CivTileScan {
       }
 
       const zCat = getStructureZoneCategory(st);
-      if (zCat === 'residential') scan.residentialCount++;
+      if (zCat === 'mixed') {
+        scan.residentialCount++;
+        scan.commercialCount++;
+      } else if (zCat === 'residential') scan.residentialCount++;
       else if (zCat === 'commercial') scan.commercialCount++;
       else if (zCat === 'industrial') scan.industrialCount++;
 
@@ -1364,7 +1367,7 @@ function diagnosePopulation(
       id: 'pop-housing-cap',
       severity: occupancyPct >= 100 ? 'critical' : 'warn',
       headline: `Housing near cap (${civ.population}/${civ.housingCap}, ${occupancyPct}% full)`,
-      detail: `New citizens cannot move in without free homes. Zone Residential land along connected streets or upgrade transit/parks to grow denser housing.`,
+      detail: `New citizens cannot move in without free homes. Zone Residential or Mixed-Use land along connected streets or upgrade transit/parks to grow denser housing.`,
       metricDelta: `${civ.housingCap - civ.population} free beds`,
       focusCoord: civ.capital ?? undefined,
       fixTool: 'zone_res',
@@ -1392,7 +1395,7 @@ function diagnosePopulation(
       id: 'pop-unemployment',
       severity: sys.employmentPct > 125 ? 'critical' : 'warn',
       headline: `Job shortage (${sys.workforce} workers for ${sys.jobsAvailable} jobs)`,
-      detail: `Unemployed residents slow immigration and hurt happiness. Zone Commercial or Industrial lots near housing.`,
+      detail: `Unemployed residents slow immigration and hurt happiness. Zone Commercial, Mixed-Use, or Industrial lots near housing.`,
       fixTool: 'zone_com',
       fixLabel: 'Zone Commercial',
       overlay: 'zoning',
@@ -2354,14 +2357,14 @@ export function diagnoseBuilding(state: WorldState, tx: number, ty: number): Cau
   // 8. Missing Workers / Jobs
   if (tile.missingUtility === 'job') {
     const zCat = getStructureZoneCategory(tile.structure);
-    const isHome = zCat === 'residential';
+    const isHome = zCat === 'residential' || zCat === 'mixed';
     steps.push({
       id: 'bldg-no-jobs',
       severity: 'warn',
       headline: isHome ? 'Residents cannot reach nearby jobs' : 'Building is short of workers',
       detail: isHome
-        ? `Zone Commercial or Industrial districts within commuting distance or connect transit.`
-        : `Zone more Residential homes nearby or run Bus/Metro transit so workers can commute here.`,
+        ? `Zone Commercial, Mixed-Use, or Industrial districts within commuting distance or connect transit.`
+        : `Zone more Residential or Mixed-Use homes nearby or run Bus/Metro transit so workers can commute here.`,
       focusCoord: coord,
       fixTool: isHome ? 'zone_com' : 'zone_res',
       fixLabel: isHome ? 'Zone Commercial' : 'Zone Residential',

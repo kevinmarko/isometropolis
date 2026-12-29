@@ -465,8 +465,8 @@
   margin-bottom: 8px;
 }
 #inspect-actions .mini-btn {
-  flex: 1 1 0;
-  min-width: 0;
+  flex: 1 1 auto;
+  white-space: nowrap;
   justify-content: center;
   text-align: center;
 }

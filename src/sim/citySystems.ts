@@ -634,6 +634,12 @@ function trafficWeightOf(st: StructureType, level: number): number {
     case 'apartment':
     case 'office_tower':
       return 15 + level * 2;
+    case 'shophouse':
+      return 14 + level;
+    case 'mixed_block':
+      return 17 + level;
+    case 'mixed_tower':
+      return 26 + level * 3;
     case 'stadium':
     case 'arena':
     case 'cargo_seaport':
@@ -3320,8 +3326,10 @@ export function* evaluateCitySystemsSteps(
         (district?.policies.pedestrianCore &&
         (getStructureZoneCategory(st) === 'commercial' ||
           getStructureZoneCategory(st) === 'residential' ||
+          getStructureZoneCategory(st) === 'mixed' ||
           t.zone === 'commercial' ||
-          t.zone === 'residential')
+          t.zone === 'residential' ||
+          t.zone === 'mixed')
           ? 8
           : 0) +
         (district?.specialization === 'agri_food' ? 5 : 0) +
@@ -3387,7 +3395,14 @@ export function* evaluateCitySystemsSteps(
             if (oid !== null) {
               const zCat = getStructureZoneCategory(st);
               const roadAnchor = { x: adjRoads[0].x, y: adjRoads[0].y };
-              if (zCat === 'residential' || st === 'farm' || st === 'mine' || st === 'lumber_camp') {
+              if (zCat === 'mixed') {
+                const origArr = tripOriginsByCiv.get(oid) ?? [];
+                origArr.push({ road: roadAnchor, weight: tw * 0.55, transit: t.transitCoverage ?? 0 });
+                tripOriginsByCiv.set(oid, origArr);
+                const destArr = tripDestsByCiv.get(oid) ?? [];
+                destArr.push({ road: roadAnchor, weight: tw * 0.45, transit: t.transitCoverage ?? 0 });
+                tripDestsByCiv.set(oid, destArr);
+              } else if (zCat === 'residential' || st === 'farm' || st === 'mine' || st === 'lumber_camp') {
                 const arr = tripOriginsByCiv.get(oid) ?? [];
                 arr.push({ road: roadAnchor, weight: tw, transit: t.transitCoverage ?? 0 });
                 tripOriginsByCiv.set(oid, arr);
@@ -3624,7 +3639,8 @@ export function* evaluateCitySystemsSteps(
   runMultiModalTrafficSolver(ctx, solverScanTiles);
   for (let oi = 0; oi < ownedTiles.length; oi++) {
     const nt = ownedTiles[oi];
-    if ((nt.noiseLevel ?? 0) > 65 && getStructureZoneCategory(nt.structure) === 'residential') {
+    const zCat = getStructureZoneCategory(nt.structure);
+    if ((nt.noiseLevel ?? 0) > 65 && (zCat === 'residential' || zCat === 'mixed')) {
       const noisePenalty = Math.round(((nt.noiseLevel ?? 0) - 65) * 0.45);
       nt.landValue = clamp((nt.landValue ?? 40) - noisePenalty, 5, 100);
     }

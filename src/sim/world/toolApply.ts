@@ -482,7 +482,7 @@ export function applyToolInWorld(
     return { appliedCount: 0, faithSpent: 0, sound: 'click', reason: 'No district tiles brushed.' };
   }
 
-  if (tool === 'zone_res' || tool === 'zone_com' || tool === 'zone_ind') {
+  if (tool === 'zone_res' || tool === 'zone_com' || tool === 'zone_ind' || tool === 'zone_mixed') {
     const targetZone = host.getToolZoneCategory(tool);
     if (targetZone === 'none') {
       return { appliedCount: 0, faithSpent: 0, sound: 'click' };

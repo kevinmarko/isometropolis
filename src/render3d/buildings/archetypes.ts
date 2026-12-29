@@ -25,6 +25,7 @@ import {
   detail,
   stripedAwning,
   hash01,
+  hasLod,
   jitteredCore,
   lampPost,
   mix,
@@ -66,6 +67,7 @@ import {
   cityRoof,
 } from './kit.ts';
 import { groundRect } from './homeVariants.ts';
+import { AMBER_LIT, COOL_LIT, WARM_LIT, dayGlassTint, emitLoft, rectRing, type Pt2 } from './world/shared.ts';
 
 /** Steady architectural illuminated clock dial (e = 2.86, never neon-flickering) with bezel and hands. */
 function steadyClockFace(f: Frame, cu: number, cv: number, nu: number, nv: number, y: number, r: number, isLit: boolean): void {
@@ -769,8 +771,9 @@ const LOT_TRACK = rgb('#9c8258');
 const LOT_MOWN: [RGB, RGB] = [rgb('#6f9a44'), rgb('#7ea84e')];
 const LOT_WEEDS: RGB[] = [rgb('#6b9a3a'), rgb('#8ab04a'), rgb('#5f9a3a'), rgb('#d8b83c')];
 const LOT_DIRT = rgb('#97764c');
-const LOT_HOARDING: Record<string, RGB> = { commercial: rgb('#c89458'), industrial: rgb('#b8b2a2') };
-const ZONE_SIGN: Record<string, RGB> = { residential: rgb('#4f8a55'), commercial: rgb('#3f6f9a'), industrial: rgb('#c0862e') };
+const LOT_HOARDING: Record<string, RGB> = { commercial: rgb('#c89458'), industrial: rgb('#b8b2a2'), mixed: rgb('#5aa69e') };
+const LOT_MIXED_CURB = rgb('#2b9d92');
+const ZONE_SIGN: Record<string, RGB> = { residential: rgb('#4f8a55'), commercial: rgb('#3f6f9a'), industrial: rgb('#c0862e'), mixed: rgb('#14b8a6') };
 const SIGN_BOARD = rgb('#f2efe6');
 const PICKET = rgb('#ece6d6');
 const MESH = rgb('#8d949a');
@@ -980,6 +983,40 @@ function buildMidBlockYard(
           boxAB(f.b.m, 0.3, 0.0135, 0.295, 0.11, 0.048, 0.095, rgb('#2e5a44'));
           boxAB(s, 0.3, 0.0615, 0.295, 0.116, 0.007, 0.1, rgb('#2b2f34'));
         }
+      }
+    });
+    return;
+  }
+
+  if (zone === 'mixed') {
+    // Mixed-use: paved courtyard plaza with clear teal curb trim, raised planter bed & café seating
+    f.rbox(s, u0, v0, u1, v1, padBottom, 0.006 - padBottom, shade(P.concrete[0], 0.9), { top: P.concrete[0] });
+    const cw = 0.034;
+    if (!same[0]) f.rbox(s, u0, v1 - cw, u1, v1, 0.006, 0.012, shade(LOT_MIXED_CURB, 0.92), { top: LOT_MIXED_CURB });
+    if (!same[2]) f.rbox(s, u0, v0, u1, v0 + cw, 0.006, 0.012, shade(LOT_MIXED_CURB, 0.92), { top: LOT_MIXED_CURB });
+    const cv0 = v0 + (same[2] ? 0 : cw);
+    const cv1 = v1 - (same[0] ? 0 : cw);
+    if (!same[3]) f.rbox(s, u0, cv0, u0 + cw, cv1, 0.006, 0.012, shade(LOT_MIXED_CURB, 0.92), { top: LOT_MIXED_CURB });
+    if (!same[1]) f.rbox(s, u1 - cw, cv0, u1, cv1, 0.006, 0.012, shade(LOT_MIXED_CURB, 0.92), { top: LOT_MIXED_CURB });
+    // Two customer/resident parking bays along one side + central brick-paved courtyard strip
+    flatAB(-0.34, -0.34, 0.34, -0.1, 0.0082, shade(YARD_PATIO, 0.94));
+    flatAB(-0.3, 0.14, -0.04, 0.34, 0.0082, shade(P.asphalt, 1.08));
+    flatAB(-0.175, 0.15, -0.165, 0.33, 0.0094, LOT_STRIPE_WHITE);
+    detail(f, () => {
+      // Landscaped planter island with shade tree & café umbrella table
+      rboxAB(s, 0.08, 0.12, 0.34, 0.34, 0.006, 0.018, shade(P.concrete[1], 0.92), { top: P.concrete[0] });
+      rboxAB(s, 0.098, 0.138, 0.322, 0.322, 0.02, 0.006, YARD_MULCH);
+      if (runAlongU) f.tree(0.21, 0.23, 0.27, r(1932), false, 0.02);
+      else f.tree(0.23, 0.21, 0.27, r(1932), false, 0.02);
+      const tu = runAlongU ? -0.14 : -0.22;
+      const tv = runAlongU ? -0.22 : -0.14;
+      f.cyl(f.b.m, tu, 0.0082, tv, 0.004, 0.056, P.steelDark, 5);
+      f.cyl(s, tu, 0.036, tv, 0.026, 0.007, P.white, 6);
+      f.cyl(s, tu, 0.064, tv, 0.052, 0.019, pick(UMBRELLA_PALETTE, r(1933)), 8, 0.003);
+      if (r(1934) < 0.7) {
+        const col = pick(LOT_CAR_PALETTE, r(1935));
+        if (runAlongU) car(f, -0.17, 0.24, false, col, 0.0082);
+        else car(f, 0.24, -0.17, true, col, 0.0082);
       }
     });
     return;
@@ -1269,12 +1306,13 @@ export function buildEmptyLot(lot: Lot): void {
     return;
   }
   const roll = r(1801);
-  const gravel = zone === 'industrial' ? roll < 0.8 : zone === 'commercial' ? roll < 0.55 : roll < 0.25;
+  const gravel = zone === 'industrial' ? roll < 0.8 : zone === 'mixed' ? roll < 0.72 : zone === 'commercial' ? roll < 0.55 : roll < 0.25;
   if (gravel) {
     f.rbox(s, u0, v0, u1, v1, padBottom, 0.006 - padBottom, shade(LOT_GRAVEL, 0.85), { top: shade(LOT_GRAVEL, 0.96 + r(1802) * 0.08) });
-    // tyre tracks: two darker strips running in from the street
+    // tyre tracks: two darker strips running in from the street (stop short of the mixed-use teal curb marker)
     const tu = (r(1803) - 0.5) * 0.3;
-    for (const du of [-0.05, 0.05]) f.flat(s, tu + du - 0.016, v0 + 0.08, tu + du + 0.016, v1 - 0.01, 0.008, LOT_TRACK);
+    const trackEnd = zone === 'mixed' ? v1 - 0.034 : v1 - 0.01;
+    for (const du of [-0.05, 0.05]) f.flat(s, tu + du - 0.016, v0 + 0.08, tu + du + 0.016, trackEnd, 0.008, LOT_TRACK);
     // grass coming through and a patch of turned earth
     groundRect(f, u0 + 0.07, v0 + 0.08, u0 + 0.25, v0 + 0.2, LOT_WEEDS[0], 2);
     groundRect(f, u0 + 0.1, v0 + 0.17, u0 + 0.19, v0 + 0.27, LOT_WEEDS[1], 3);
@@ -1303,6 +1341,12 @@ export function buildEmptyLot(lot: Lot): void {
         f.dome(s, wu, 0.006, v0 + 0.04, 0.018, pick([rgb('#e8c23a'), rgb('#e8e2d6'), rgb('#d65a7a')], r(1855 + i)), 5, 2, 0.7);
       }
     });
+  }
+  if (zone === 'mixed') {
+    // Crisp teal curb/marker accent along exposed front/side edges (inset clear of fence posts & tyre tracks)
+    if (!same[0]) f.rbox(s, u0 + 0.014, v1 - 0.044, u1 - 0.014, v1 - 0.01, 0.006, 0.012, shade(LOT_MIXED_CURB, 0.92), { top: LOT_MIXED_CURB });
+    if (!same[3]) f.rbox(s, u0 + 0.01, v0 + 0.014, u0 + 0.042, v1 - 0.046, 0.006, 0.012, shade(LOT_MIXED_CURB, 0.92), { top: LOT_MIXED_CURB });
+    if (!same[1]) f.rbox(s, u1 - 0.042, v0 + 0.014, u1 - 0.01, v1 - 0.046, 0.006, 0.012, shade(LOT_MIXED_CURB, 0.92), { top: LOT_MIXED_CURB });
   }
   // fence on the parcel boundary (near-only: sub-pixel when zoomed out)
   const picket = zone === 'residential';
@@ -1447,20 +1491,203 @@ function mansardDeckFill(f: Frame, u0: number, v0: number, u1: number, v1: numbe
 /* ------------------------------------------------------------------------------------------ */
 /* AD5: mixed-use corner building (shops below, flats above)                                   */
 /* ------------------------------------------------------------------------------------------ */
+/* ------------------------------------------------------------------------------------------ */
+/* Mixed-Use Zoning: glazed storefront + apartment base builders (shophouse, block, tower)     */
+/* ------------------------------------------------------------------------------------------ */
+const MIXED_MEMBRANE = rgb('#7e8792');
+const MIXED_STEEL = rgb('#828d98');
+const MIXED_RETAIL_GLASS = rgb('#5b7c92');
+const MIXED_APT_GLASS = rgb('#5d7b90');
+const MIXED_TURF = rgb('#6f9c4e');
+const MIXED_PARAPET = rgb('#e8e2d6');
+const MIXED_SHOP_FASCIAS: RGB[] = [
+  rgb('#2e5f58'),
+  rgb('#8c3d32'),
+  rgb('#355678'),
+  rgb('#7d5d38'),
+  rgb('#48684a'),
+  rgb('#6e485c'),
+];
+
 /**
- * 3–5 storey shop-house. Street level: independent shopfront units (or an arcade in the old town).
- * Above: brick / painted render flats with a bay window. Roof: mansard, hip or flat with a roof deck
- * (old town: terracotta hip). A street corner gets a turret with a conical cap.
+ * Watertight glazed facade band between two matching 2D rings (decreasing-theta order).
+ * Routes BOTH lit and unlit glass panes into `f.b.g` with `dayGlassTint(..., <= 0.16)`,
+ * fine mullions in `lodNear`, and clean 1-quad-per-edge ribbons in `lodFar`.
+ * Emissive bands:
+ *   - `office = true` (ground retail / transom): strictly `0.15..0.21`
+ *   - `office = false` (residential apartments): strictly `0.32..0.72`
  */
-export function buildMixedUse(lot: Lot): void {
+function emitMixedGlazedBand(
+  f: Frame,
+  bot: readonly Pt2[],
+  top: readonly Pt2[],
+  y0: number,
+  y1: number,
+  mullionCol: RGB,
+  glassCol: RGB,
+  on: boolean,
+  bandIdx: number,
+  totalBands: number,
+  seed: number,
+  office: boolean,
+  masonry: boolean,
+  forceOneLit = false,
+  targetBayW = 0.128,
+  mullFrac?: number
+): boolean {
+  const n = bot.length;
+  const grad = 0.94 + 0.1 * (totalBands > 1 ? bandIdx / (totalBands - 1) : 0.5);
+  const useLod = hasLod(f) && !f.b.s.sink;
+  const mulNear = useLod ? f.b.s.lodNear! : f.b.s;
+  const glassNear = useLod ? f.b.g.lodNear! : f.b.g;
+  const glassFar = useLod ? f.b.g.lodFar! : null;
+  const lerpPt = (a: Pt2, b: Pt2, s: number): Pt2 => [a[0] + (b[0] - a[0]) * s, a[1] + (b[1] - a[1]) * s];
+  const floorProb = !on
+    ? 0
+    : office
+      ? 0.78
+      : hash01(seed * 3 + bandIdx * 7, 55, 733) < 0.72
+        ? 0.74
+        : 0.34;
+  const warmBase: RGB = [
+    Math.max(glassCol[0], glassCol[2] * 0.92),
+    Math.min(glassCol[1], Math.max(glassCol[0], glassCol[2] * 0.88)),
+    glassCol[2] * 0.74,
+  ];
+  const emisOf = (h: number): number => (office ? 0.155 + h * 0.052 : 0.34 + h * 0.36);
+  let anyLit = false;
+
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    const b0 = bot[i];
+    const b1 = bot[j];
+    const t0 = top[i];
+    const t1 = top[j];
+    const sideShade = i % 2 === 0 ? 1.0 : 0.93;
+    const edgeLen = Math.hypot(b1[0] - b0[0], b1[1] - b0[1]);
+    const mulC = shade(mullionCol, sideShade);
+    if (edgeLen < 0.055) {
+      f.quad(f.b.s, [b0[0], y0, b0[1]], [b1[0], y0, b1[1]], [t1[0], y1, t1[1]], [t0[0], y1, t0[1]], mulC, 0);
+      continue;
+    }
+    const bays = Math.max(1, Math.min(8, Math.round(edgeLen / targetBayW)));
+    const endPier = masonry ? Math.min(0.18, Math.max(0.1, 0.036 / edgeLen)) : Math.min(0.12, Math.max(0.045, 0.018 / edgeLen));
+    const bayStep = (1 - 2 * endPier) / bays;
+    const halfMul = bays > 1 ? bayStep * (mullFrac ?? (masonry ? 0.28 : 0.14)) : 0;
+
+    const emitSeg = (bat: Frame['b']['s'], sA: number, sB: number, col: RGB, eVal: number): void => {
+      if (sB - sA < 1e-4) return;
+      const pb0 = lerpPt(b0, b1, sA);
+      const pb1 = lerpPt(b0, b1, sB);
+      const pt0 = lerpPt(t0, t1, sA);
+      const pt1 = lerpPt(t0, t1, sB);
+      f.quad(bat, [pb0[0], y0, pb0[1]], [pb1[0], y0, pb1[1]], [pt1[0], y1, pt1[1]], [pt0[0], y1, pt0[1]], col, eVal);
+    };
+
+    emitSeg(mulNear, 0, endPier, mulC, 0);
+    let edgeLit = 0;
+    for (let k = 0; k < bays; k++) {
+      const cell0 = endPier + k * bayStep;
+      const cell1 = endPier + (k + 1) * bayStep;
+      const win0 = k === 0 ? cell0 : cell0 + halfMul;
+      const win1 = k === bays - 1 ? cell1 : cell1 - halfMul;
+      if (k > 0) emitSeg(mulNear, cell0 - halfMul, win0, mulC, 0);
+      const hLit = hash01(seed + i * 71 + k * 23, bandIdx * 41 + 3, 464);
+      const mustLit = on && forceOneLit && !anyLit;
+      const isLit = on && (hLit < floorProb || mustLit);
+      const hTint = hash01(seed + i * 19 + k * 43, bandIdx * 17 + 9, 468);
+      if (isLit) {
+        anyLit = true;
+        edgeLit++;
+        const isWarm = office ? hTint >= 0.45 : hTint < 0.9;
+        const tint = office ? (isWarm ? WARM_LIT : COOL_LIT) : hTint < 0.62 ? WARM_LIT : hTint < 0.9 ? AMBER_LIT : COOL_LIT;
+        const base = isWarm ? warmBase : glassCol;
+        emitSeg(glassNear, win0, win1, shade(dayGlassTint(base, tint, true, 0.15), sideShade * grad), emisOf(hTint));
+      } else {
+        const hDay = hash01(seed + i * 37 + k * 19, bandIdx * 53 + 11, 467);
+        const pane = hDay < 0.35 ? shade(glassCol, 0.88) : hDay > 0.72 ? mix(glassCol, rgb('#98c0da'), 0.15) : shade(glassCol, 0.96 + hDay * 0.08);
+        emitSeg(glassNear, win0, win1, shade(pane, sideShade * grad), 0);
+      }
+    }
+    emitSeg(mulNear, 1 - endPier, 1, mulC, 0);
+
+    if (glassFar) {
+      const hFar = hash01(seed + i * 31, bandIdx * 19 + 5, 469);
+      const farLit = on && edgeLit > 0 && (floorProb > 0.45 || hFar < floorProb);
+      const farTint = office ? (hFar < 0.45 ? COOL_LIT : WARM_LIT) : WARM_LIT;
+      const farBase = mix(office ? glassCol : warmBase, mullionCol, masonry ? 0.5 : 0.18);
+      const farCol = shade(dayGlassTint(farBase, farTint, farLit, 0.14), sideShade * grad);
+      f.quad(glassFar, [b0[0], y0, b0[1]], [b1[0], y0, b1[1]], [t1[0], y1, t1[1]], [t0[0], y1, t0[1]], farCol, farLit ? emisOf(hFar * 0.85) : 0);
+    }
+  }
+  return anyLit;
+}
+
+/** Flush watertight stack of solid spandrels and `emitMixedGlazedBand` window rows. Returns top y. */
+function emitMixedGlazedRingStack(
+  f: Frame,
+  ring: readonly Pt2[],
+  yStart: number,
+  totalH: number,
+  floors: number,
+  spandrelCol: RGB,
+  glassCol: RGB,
+  on: boolean,
+  seed: number,
+  office: boolean,
+  masonry: boolean,
+  topCol: RGB,
+  opts: { bayW?: number; mullFrac?: number; spFrac?: number; cap?: boolean } = {}
+): number {
+  const nFloors = Math.max(1, floors);
+  const bandH = totalH / nFloors;
+  const spH = Math.max(0.018, Math.min(0.044, bandH * (opts.spFrac ?? (masonry ? 0.42 : 0.3))));
+  let anyLit = false;
+  for (let b = 0; b < nFloors; b++) {
+    const y0 = yStart + b * bandH;
+    const ySp = y0 + spH;
+    const yNext = yStart + (b + 1) * bandH;
+    emitLoft(f, f.b.s, ring, ring, y0, ySp, spandrelCol, topCol, 0, false);
+    const hit = emitMixedGlazedBand(
+      f,
+      ring,
+      ring,
+      ySp,
+      yNext,
+      spandrelCol,
+      glassCol,
+      on,
+      b,
+      nFloors,
+      seed,
+      office,
+      masonry,
+      b === nFloors - 1 && !anyLit,
+      opts.bayW ?? 0.128,
+      opts.mullFrac
+    );
+    if (hit) anyLit = true;
+  }
+  if (opts.cap === false) return yStart + totalH;
+  const capTop = yStart + totalH + Math.min(0.02, spH * 0.65);
+  emitLoft(f, f.b.s, ring, ring, yStart + totalH, capTop, spandrelCol, topCol, 0, true);
+  return capTop;
+}
+
+/** Shared mixed-use shop-house core. `buildMixedUse` preserves legacy visuals; `buildMixedBlock` uses D2 envelope + f.b.g bands. */
+function buildMixedUseInner(lot: Lot, mode: 'legacy' | 'mixed_block'): void {
   const { f, hu, hv, r, abandoned, damaged } = lot;
   const s = f.b.s;
   const boarded = abandoned || damaged || lot.scorched;
   const lit = boarded ? 0 : lot.lit;
+  const on = lit > 0 && !boarded;
   const wc = (c: RGB): RGB => weatherCol(lot, c);
   pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.paving));
   const oldTown = lot.district === 'oldtown';
-  const floors = Math.max(3, Math.min(5, 2 + lot.level + (lot.density >= 2 ? 1 : 0)));
+  const floors =
+    mode === 'mixed_block'
+      ? Math.max(4, Math.min(5, 3 + lot.level + (lot.level >= 2 && lot.density >= 2 && r(1923) < 0.65 ? 1 : 0)))
+      : Math.max(3, Math.min(5, 2 + lot.level + (lot.density >= 2 ? 1 : 0)));
   const mat = r(1911);
   const wall = wc(tintCol(lot, oldTown ? pick(P.oldTown, mat) : mat < 0.45 ? pick(P.bricks, r(1912)) : mat < 0.75 ? pick(PASTEL_ROW, r(1912)) : pick(P.stucco, r(1912)), 1913));
   const trim = wc(oldTown ? P.limestone[2] : mat < 0.45 ? pick(P.limestone, r(1914)) : P.white);
@@ -1472,54 +1699,105 @@ export function buildMixedUse(lot: Lot): void {
   // old town: a street of shop-houses was one hip roof in one orange; now hip / clipped gable / gable and a tone each
   const oldKind: 'hip' | 'clipped_gable' | 'gable' = r(1920) < 0.5 ? 'hip' : r(1920) < 0.78 ? 'clipped_gable' : 'gable';
   const roofTile = wc(oldTown ? terracottaRoof(lot, 1916) : pick(P.roofTiles, r(1916)));
-  const topY = windowedBlock(f, u0, v0, u1, v1, 0.008, floors, {
-    wall, trim, roof: wc(P.flatRoof[0]), bayW: 0.12, lit, boarded,
-    shop: true, shopUnits: !oldTown, awning: oldTown ? null : wc(pick(AWNINGS_X, r(1917))), awningSides: !oldTown && corner >= 0 ? [corner] : [],
-    cornice: !oldTown, parapet: roofKind === 'deck', clutter: false,
-  }, seed);
-  const gH = FLOOR_H * 1.5;
+  const gH = mode === 'mixed_block' ? 0.145 : FLOOR_H * 1.5;
+  let topY: number;
+
+  if (mode === 'mixed_block') {
+    const ring = rectRing(u0, v0, u1, v1);
+    const yBase = 0.008;
+    const yPlinth = yBase + 0.024;
+    const yGroundTop = yBase + gH;
+    // Solid plinth + glazed double-bay storefront + shop fascia band
+    emitLoft(f, s, rectRing(u0 - 0.004, v0 - 0.004, u1 + 0.004, v1 + 0.004), rectRing(u0 - 0.004, v0 - 0.004, u1 + 0.004, v1 + 0.004), yBase, yPlinth, shade(trim, 0.85), trim, 0, false);
+    const storeCol = wc(MIXED_RETAIL_GLASS);
+    const fasciaCol = wc(pick(MIXED_SHOP_FASCIAS, r(1917)));
+    emitMixedGlazedBand(f, ring, ring, yPlinth, yGroundTop - 0.018, shade(wall, 0.88), storeCol, on, 0, floors, seed + 5, true, false, false, 0.155, 0.14);
+    emitLoft(f, s, rectRing(u0 - 0.009, v0 - 0.009, u1 + 0.009, v1 + 0.009), rectRing(u0 - 0.009, v0 - 0.009, u1 + 0.009, v1 + 0.009), yGroundTop - 0.018, yGroundTop + 0.002, oldTown ? trim : fasciaCol, trim, 0, false);
+    if (!oldTown && !boarded) {
+      const awnCol = wc(pick(AWNINGS_X, r(1917)));
+      stripedAwning(f, 0, u0 + 0.02, u1 - 0.02, v1, yGroundTop - 0.026, 0.044, awnCol, rgb('#f0e9db'), 0.02);
+      if (corner >= 0) {
+        const edge = corner === 1 ? u1 : u0;
+        awning(f, corner, v0 + 0.03, v1 - 0.03, edge, yGroundTop - 0.026, 0.04, awnCol, 0.02);
+      }
+    }
+    // Upper residential apartment storeys: flush spandrels + warm f.b.g panes (0.32..0.72)
+    const upperH = (floors - 1) * FLOOR_H;
+    topY = emitMixedGlazedRingStack(f, ring, yGroundTop + 0.002, upperH, floors - 1, wall, wc(MIXED_APT_GLASS), on, seed + 17, false, true, wc(MIXED_MEMBRANE), { bayW: 0.12, spFrac: 0.4 });
+    // Projecting cornice + perimeter parapet framing recessed roof membrane
+    f.rbox(s, u0 - 0.018, v0 - 0.018, u1 + 0.018, v1 + 0.018, topY - 0.014, 0.016, shade(trim, 0.96), { top: trim });
+    if (roofKind === 'deck') {
+      f.flat(s, u0 + 0.023, v0 + 0.023, u1 - 0.023, v1 - 0.023, topY + 0.0032, wc(MIXED_MEMBRANE));
+      parapet(f, u0, v0, u1, v1, topY + 0.002, 0.016, 0.022, wc(MIXED_PARAPET));
+    }
+  } else {
+    topY = windowedBlock(f, u0, v0, u1, v1, 0.008, floors, {
+      wall, trim, roof: wc(P.flatRoof[0]), bayW: 0.12, lit, boarded,
+      shop: true, shopUnits: !oldTown, awning: oldTown ? null : wc(pick(AWNINGS_X, r(1917))), awningSides: !oldTown && corner >= 0 ? [corner] : [],
+      cornice: !oldTown, parapet: roofKind === 'deck', clutter: false,
+    }, seed);
+  }
+
   if (oldTown) {
     // portici: arcade carried on piers in front of the shops, walkway slab above
     arcadeFront(f, u0, u1, v1, 0.008, gH - 0.03, 0.07, Math.max(3, Math.round((u1 - u0) / 0.2)), shade(wall, 0.97), wc(P.limestone[1]));
   }
   // bay window over the shops, away from the corner turret
   const tw = 0.08;
-  if (!boarded && floors >= 3 && u1 - u0 > 0.5) {
+  if (!boarded && floors >= 3 && u1 - u0 > 0.5 && mode === 'legacy') {
     const bc = corner === 1 ? u0 + (u1 - u0) * 0.33 : corner === 3 ? u1 - (u1 - u0) * 0.33 : 0;
     bayStack(f, bc, v1, 0.008 + gH + 0.01, floors - 1, (topY - 0.03 - (0.008 + gH + 0.01)) / (floors - 1), 0.15, 0.03, shade(wall, 0.97), trim, oldTown ? roofTile : wc(P.slate), lit, seed);
   }
-  if (!boarded && !oldTown && corner >= 0 && v1 - v0 > 0.5) {
-    const sEdge = corner === 1 ? u1 : u0;
-    balconyRow(f, v0 + 0.04, v1 - 0.11, sEdge, 0.008 + gH, 0.024, shade(trim, 0.96), P.steelDark, true, corner as 1 | 3);
+  if (!boarded && !oldTown) {
+    if (mode === 'mixed_block') {
+      balconyRow(f, u0 + 0.03, u1 - 0.03, v1, 0.008 + gH + FLOOR_H, 0.022, shade(trim, 0.96), MIXED_STEEL, true);
+      if (floors >= 5) balconyRow(f, u0 + 0.03, u1 - 0.03, v1, 0.008 + gH + FLOOR_H * 2, 0.022, shade(trim, 0.96), MIXED_STEEL, true);
+    }
+    if (corner >= 0 && v1 - v0 > 0.5) {
+      const sEdge = corner === 1 ? u1 : u0;
+      balconyRow(f, v0 + 0.04, v1 - 0.11, sEdge, 0.008 + gH, 0.024, shade(trim, 0.96), mode === 'mixed_block' ? MIXED_STEEL : P.steelDark, true, corner as 1 | 3);
+    }
   }
   loadingBay(lot, wallOf(u0, v0, u1, v1, 2), 0.008, { goods: true, canopy: shade(trim, 0.8), pipeTop: topY - 0.056 });
   if (roofKind === 'mansard') {
-    const deckY = mansard(f, u0 + 0.004, v0 + 0.004, u1 - 0.004, v1 - 0.004, topY, 0.075, wc(P.slate), lit, seed);
+    const deckY = mansard(f, u0 + 0.004, v0 + 0.004, u1 - 0.004, v1 - 0.004, topY, 0.072, wc(P.slate), lit, seed);
     if (!boarded) {
       const cu = corner === 1 ? u1 - 0.01 : u0 + 0.01;
       const reserve = corner >= 0 && !oldTown ? [[cu - tw - 0.03, v1 - tw - 0.04, cu + tw + 0.03, v1 + tw]] : [];
       mansardDeckFill(f, u0 + 0.004, v0 + 0.004, u1 - 0.004, v1 - 0.004, deckY, seed + 77, lot.era, reserve);
     }
   } else if (roofKind === 'hip') {
-    pitchedRoof(f, u0, v0, u1, v1, topY, oldTown ? 0.09 + r(1921) * 0.04 : 0.12, roofTile, {
+    pitchedRoof(f, u0, v0, u1, v1, topY, oldTown ? 0.088 + r(1921) * 0.03 : 0.085 + r(1921) * 0.035, roofTile, {
       kind: oldTown ? oldKind : 'hip', overhang: oldTown ? 0.03 : 0.02, trim, gableWall: wall, dormers: oldTown ? 0 : 2, lit, seed, chimney: { u: u0 + 0.08, v: v0 + 0.08, col: wc(P.bricks[0]) },
     });
   } else if (!boarded) {
-    roofDeck(f, u0 + 0.03, v0 + 0.03, u1 - 0.03, v1 - 0.03, topY, seed, { lit, boarded });
+    if (mode === 'mixed_block') {
+      detail(f, () => {
+        f.rbox(s, u0 + 0.05, v0 + 0.05, u0 + 0.18, v0 + 0.17, topY + 0.004, 0.046, shade(trim, 0.9), { top: MIXED_MEMBRANE });
+        f.rbox(f.b.m, u1 - 0.16, v0 + 0.06, u1 - 0.07, v0 + 0.15, topY + 0.004, 0.032, MIXED_STEEL);
+        // Subtle skylight glass + corner rooftop planter for richer 5th facade
+        f.rbox(f.b.g, u0 + 0.07, v1 - 0.16, u0 + 0.2, v1 - 0.07, topY + 0.004, 0.012, dayGlassTint(MIXED_APT_GLASS, COOL_LIT, on, 0.12));
+        f.rbox(s, u1 - 0.17, v1 - 0.15, u1 - 0.06, v1 - 0.06, topY + 0.004, 0.014, wc(MIXED_PARAPET), { top: wc(MIXED_TURF) });
+      });
+    } else {
+      roofDeck(f, u0 + 0.03, v0 + 0.03, u1 - 0.03, v1 - 0.03, topY, seed, { lit, boarded });
+    }
   }
   if (corner >= 0 && !oldTown) {
     const cu = corner === 1 ? u1 - 0.01 : u0 + 0.01;
     const y0t = 0.008 + gH;
-    cornerTurret(f, cu, v1 - 0.01, y0t, topY + (roofKind === 'hip' ? 0.05 : 0.02) - y0t, tw, wall, trim, wc(r(1918) < 0.5 ? P.copper : P.slate), lit, seed, true);
+    cornerTurret(f, cu, v1 - 0.01, y0t, topY + (roofKind === 'hip' ? 0.04 : 0.018) - y0t, tw, wall, trim, wc(r(1918) < 0.5 ? P.copper : P.slate), lit, seed, true);
   }
   if (!boarded) {
     lampPost(f, corner === 1 ? -hu + 0.08 : hu - 0.08, hv - 0.03, 0.008, 0.085, lit > 0);
     const pu = corner === 1 ? hu - 0.18 : -hu + 0.18;
     const fv = oldTown ? hv - 0.038 : hv - 0.036;
     emitFrontageProp(f, pu, fv, 0.008, r(1919) < 0.45 ? 'cafe' : r(1919) < 0.78 ? 'planter' : 'rack', wc(P.wood));
+    if (mode === 'mixed_block') {
+      emitFrontageProp(f, -pu, fv, 0.008, r(1922) < 0.55 ? 'cafe' : 'planter', wc(P.wood));
+    }
   }
-  void s;
-  if (!boarded) {
+  if (!boarded && mode === 'legacy') {
     const front = wallOf(u0, v0, u1, v1);
     const bays = Math.max(1, Math.round(front.w / 0.12));
     const bayAt = floors >= 3 && u1 - u0 > 0.5 ? (corner === 1 ? u0 + (u1 - u0) * 0.33 : corner === 3 ? u1 - (u1 - u0) * 0.33 : 0) : null;
@@ -1537,6 +1815,290 @@ export function buildMixedUse(lot: Lot): void {
       }
     }
   }
+}
+
+/**
+ * 3–5 storey shop-house. Street level: independent shopfront units (or an arcade in the old town).
+ * Above: brick / painted render flats with a bay window. Roof: mansard, hip or flat with a roof deck
+ * (old town: terracotta hip). A street corner gets a turret with a conical cap.
+ */
+export function buildMixedUse(lot: Lot): void {
+  buildMixedUseInner(lot, 'legacy');
+}
+
+/** D2 Mixed-Use Block (`0.48–0.74`): 4–5 storey shop-house / arcade block with cafés, balconies & f.b.g glazing. */
+export function buildMixedBlock(lot: Lot): void {
+  buildMixedUseInner(lot, 'mixed_block');
+}
+
+/**
+ * D1 Mixed-Use Shophouse (`0.24–0.42`): cozy 2–3 storey shopfront below + apartments above.
+ * Glazed storefronts & transoms (`0.15..0.21`), warm apartment windows (`0.32..0.72` in `f.b.g`),
+ * fabric awnings, sidewalk café seating, flower boxes/Juliette balconies, clean pitched or parapet roof.
+ */
+export function buildShophouse(lot: Lot): void {
+  const { f, hu, hv, r, abandoned, damaged } = lot;
+  const s = f.b.s;
+  const boarded = abandoned || damaged || lot.scorched;
+  const on = !boarded && lot.lit > 0;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.paving));
+  const oldTown = lot.district === 'oldtown';
+  const u0 = -hu + MARGIN;
+  const u1 = hu - MARGIN;
+  const v0 = -hv + MARGIN;
+  const v1 = hv - MARGIN - 0.04;
+  const ring = rectRing(u0, v0, u1, v1);
+  const seed = lot.tx * 139 + lot.ty * 11;
+  const corner = boarded ? -1 : cornerSide(lot);
+
+  const upperFl = lot.level >= 2 || r(1930) < 0.55 ? 2 : 1;
+  const gH = 0.125;
+  const flH = upperFl === 1 ? 0.112 : 0.098;
+  const y0 = 0.008;
+  const yPlinth = y0 + 0.022;
+  const yGroundTop = y0 + gH;
+  const mat = r(1931);
+  const wall = wc(tintCol(lot, oldTown ? pick(P.oldTown, mat) : mat < 0.4 ? pick(PASTEL_ROW, r(1932)) : mat < 0.75 ? pick(P.bricks, r(1932)) : pick(P.stucco, r(1932)), 1933));
+  const trim = wc(oldTown ? P.limestone[2] : mat < 0.4 ? P.white : pick(P.limestone, r(1934)));
+  const fasciaCol = wc(pick(MIXED_SHOP_FASCIAS, r(1935)));
+
+  // Ground-floor stone plinth + mullioned glazed storefront & transom band (`0.15..0.21` in `f.b.g`)
+  emitLoft(f, s, rectRing(u0 - 0.004, v0 - 0.004, u1 + 0.004, v1 + 0.004), rectRing(u0 - 0.004, v0 - 0.004, u1 + 0.004, v1 + 0.004), y0, yPlinth, shade(trim, 0.86), trim, 0, false);
+  emitMixedGlazedBand(f, ring, ring, yPlinth, yGroundTop - 0.016, shade(fasciaCol, 0.92), wc(MIXED_RETAIL_GLASS), on, 0, upperFl + 1, seed + 3, true, false, false, 0.15, 0.14);
+  emitLoft(f, s, rectRing(u0 - 0.008, v0 - 0.008, u1 + 0.008, v1 + 0.008), rectRing(u0 - 0.008, v0 - 0.008, u1 + 0.008, v1 + 0.008), yGroundTop - 0.016, yGroundTop + 0.002, oldTown ? trim : fasciaCol, trim, 0, false);
+
+  if (oldTown) {
+    arcadeFront(f, u0, u1, v1, y0, gH - 0.03, 0.055, Math.max(2, Math.round((u1 - u0) / 0.22)), shade(wall, 0.97), wc(P.limestone[1]));
+  } else if (!boarded) {
+    const awnCol = wc(pick(AWNINGS_X, r(1936)));
+    stripedAwning(f, 0, u0 + 0.02, u1 - 0.02, v1, yGroundTop - 0.022, 0.038, awnCol, rgb('#f2ebde'), 0.018);
+    if (corner >= 0) {
+      const edge = corner === 1 ? u1 : u0;
+      awning(f, corner, v0 + 0.03, v1 - 0.03, edge, yGroundTop - 0.022, 0.034, awnCol, 0.018);
+    }
+  }
+
+  // Upper 1–2 apartment storeys: warm residential emissive (`0.32..0.72` in `f.b.g`)
+  const yRoof = emitMixedGlazedRingStack(
+    f,
+    ring,
+    yGroundTop + 0.002,
+    upperFl * flH,
+    upperFl,
+    wall,
+    wc(MIXED_APT_GLASS),
+    on,
+    seed + 19,
+    false,
+    true,
+    wc(MIXED_MEMBRANE),
+    { bayW: 0.135, spFrac: 0.42 }
+  );
+
+  // Near-only Juliette balconies, flower boxes & sidewalk café seating
+  if (!boarded) {
+    detail(f, () => {
+      const boxCol = pick([rgb('#c9586a'), rgb('#e4b84a'), rgb('#dfddd6')], r(1937));
+      const bayU = Math.min(0.14, (u1 - u0) * 0.24);
+      for (const du of [-bayU, bayU]) {
+        // Flower box + foliage tuft seated proud of front wall
+        f.rbox(s, du - 0.044, v1 + 0.004, du + 0.044, v1 + 0.022, yGroundTop + 0.032, 0.018, shade(P.wood, 0.92), { top: boxCol });
+      }
+      if (upperFl >= 2) {
+        balconyRow(f, u0 + 0.05, u1 - 0.05, v1, yGroundTop + flH + 0.008, 0.02, shade(trim, 0.96), MIXED_STEEL, true);
+      }
+      // Sidewalk café tables / planter flanking front entrance
+      emitFrontageProp(f, -hu + 0.16, hv - 0.05, y0, r(1938) < 0.65 ? 'cafe' : 'planter', wc(P.wood));
+      if (hu > 0.44) emitFrontageProp(f, hu - 0.16, hv - 0.05, y0, r(1939) < 0.5 ? 'planter' : 'cafe', wc(P.wood));
+      // Timber/brass front door surround
+      f.rbox(s, -0.028, v1 + 0.002, 0.028, v1 + 0.01, y0, 0.072, shade(fasciaCol, 0.85));
+    });
+  }
+
+  // Roof strictly inside D1 envelope `0.24..0.42`
+  const pitched = oldTown || r(1940) < 0.5;
+  if (pitched) {
+    const ridgeH = Math.min(0.068, Math.max(0.048, 0.402 - yRoof));
+    const roofTile = wc(oldTown ? terracottaRoof(lot, 1941) : pick(P.roofTiles, r(1941)));
+    pitchedRoof(f, u0, v0, u1, v1, yRoof, ridgeH, roofTile, {
+      kind: r(1942) < 0.55 ? 'hip' : 'gable',
+      overhang: 0.022,
+      trim,
+      gableWall: wall,
+      lit: 0,
+      seed,
+    });
+    if (yRoof + ridgeH + 0.016 <= 0.418) {
+      f.rbox(s, u0 + 0.07, v0 + 0.07, u0 + 0.125, v0 + 0.125, yRoof + 0.018, Math.min(0.064, 0.415 - (yRoof + 0.018)), wc(P.bricks[0]), { top: trim });
+    }
+  } else {
+    f.flat(s, u0 + 0.023, v0 + 0.023, u1 - 0.023, v1 - 0.023, yRoof + 0.0022, wc(MIXED_MEMBRANE));
+    parapet(f, u0, v0, u1, v1, yRoof, 0.016, 0.022, wc(MIXED_PARAPET));
+    detail(f, () => {
+      f.rbox(s, u0 + 0.055, v0 + 0.055, u0 + 0.15, v0 + 0.13, yRoof + 0.003, 0.026, shade(trim, 0.9), { top: MIXED_MEMBRANE });
+      f.rbox(f.b.g, u1 - 0.15, v0 + 0.06, u1 - 0.06, v0 + 0.14, yRoof + 0.003, 0.01, dayGlassTint(MIXED_APT_GLASS, COOL_LIT, on, 0.12));
+    });
+  }
+}
+
+const MIXED_TOWER_PALETTES: ReadonlyArray<{ spandrel: string; trim: string; retailGlass: string; aptGlass: string; metal: string }> = [
+  { spandrel: '#e2d9c8', trim: '#f2ece0', retailGlass: '#567c92', aptGlass: '#5a788d', metal: '#92826a' },
+  { spandrel: '#cdd1d4', trim: '#eef0f2', retailGlass: '#4e7894', aptGlass: '#5c829a', metal: '#788490' },
+  { spandrel: '#cf9576', trim: '#efe6da', retailGlass: '#58788c', aptGlass: '#5d7486', metal: '#8f7f6f' },
+  { spandrel: '#c6d1c6', trim: '#eef0ea', retailGlass: '#527e86', aptGlass: '#5d8288', metal: '#7c8982' },
+];
+
+/**
+ * D3 Mixed-Use Tower (`1.15–1.95`): 2-storey glazed double-height retail podium (awning canopy,
+ * mullioned glass `0.15..0.21` in `f.b.g`) topped by a stepped residential apartment tower
+ * (warm `0.32..0.72` in `f.b.g`, crisp bright-rimmed sky-terrace garden, mechanical penthouse).
+ */
+export function buildMixedTower(lot: Lot): void {
+  const { f, hu, hv, r, abandoned, damaged } = lot;
+  const s = f.b.s;
+  const boarded = abandoned || damaged || lot.scorched;
+  const on = !boarded && lot.lit > 0;
+  const wc = (c: RGB): RGB => weatherCol(lot, c);
+  pad(f, -hu + 0.02, -hv + 0.02, hu - 0.02, hv - 0.02, wc(P.paving));
+
+  const pal = MIXED_TOWER_PALETTES[Math.floor(r(1945) * MIXED_TOWER_PALETTES.length) % MIXED_TOWER_PALETTES.length];
+  const spandrel = wc(rgb(pal.spandrel));
+  const trim = wc(rgb(pal.trim));
+  const metal = wc(rgb(pal.metal));
+  const retailGlass = wc(rgb(pal.retailGlass));
+  const aptGlass = wc(rgb(pal.aptGlass));
+  const u0 = -hu + MARGIN;
+  const u1 = hu - MARGIN;
+  const v0 = -hv + MARGIN;
+  const v1 = hv - MARGIN - 0.03;
+  const w = Math.max(0.28, u1 - u0);
+  const d = Math.max(0.28, v1 - v0);
+  const seed = lot.tx * 151 + lot.ty * 17;
+  const corner = boarded ? -1 : cornerSide(lot);
+
+  // 1. 2-storey glazed double-height retail podium (`0.008..0.248`)
+  const y0 = 0.008;
+  const yPlinth = y0 + 0.024;
+  const yPodiumTop = 0.248;
+  const podRing = rectRing(u0, v0, u1, v1);
+  emitLoft(f, s, rectRing(u0 - 0.004, v0 - 0.004, u1 + 0.004, v1 + 0.004), rectRing(u0 - 0.004, v0 - 0.004, u1 + 0.004, v1 + 0.004), y0, yPlinth, shade(metal, 0.94), trim, 0, false);
+  emitMixedGlazedRingStack(f, podRing, yPlinth, yPodiumTop - yPlinth - 0.018, 2, metal, retailGlass, on, seed + 5, true, false, shade(trim, 0.94), {
+    bayW: 0.145,
+    mullFrac: 0.12,
+    spFrac: 0.2,
+    cap: false,
+  });
+  emitLoft(f, s, rectRing(u0 - 0.008, v0 - 0.008, u1 + 0.008, v1 + 0.008), rectRing(u0 - 0.008, v0 - 0.008, u1 + 0.008, v1 + 0.008), yPodiumTop - 0.018, yPodiumTop, trim, shade(trim, 1.02), 0, true);
+  // Bright perimeter parapet framing the podium sky-terrace
+  parapet(f, u0, v0, u1, v1, yPodiumTop + 0.001, 0.016, 0.022, MIXED_PARAPET);
+
+  // Double-height retail canopy awning & sidewalk life
+  if (!boarded) {
+    const canopyY = y0 + 0.122;
+    const fMax = Math.min(0.042, hv - v1 - 0.006);
+    if (fMax > 0.014) {
+      f.rbox(f.b.m, u0 + 0.018, v1 + 0.002, u1 - 0.018, v1 + fMax, canopyY, 0.012, metal, { top: shade(metal, 1.1) });
+      f.rbox(f.b.g, u0 + 0.026, v1 + 0.006, u1 - 0.026, v1 + fMax - 0.004, canopyY + 0.015, 0.004, dayGlassTint(retailGlass, COOL_LIT, on, 0.12));
+    }
+    if (corner >= 0) {
+      const sMax = Math.min(0.036, hu - Math.abs(corner === 1 ? u1 : u0) - 0.006);
+      if (sMax > 0.014) {
+        const ax0 = corner === 1 ? u1 + 0.002 : u0 - sMax;
+        const ax1 = corner === 1 ? u1 + sMax : u0 - 0.002;
+        f.rbox(f.b.m, ax0, v0 + 0.022, ax1, v1 - 0.022, canopyY, 0.012, metal, { top: shade(metal, 1.1) });
+      }
+    }
+    detail(f, () => {
+      emitFrontageProp(f, -hu + 0.17, hv - 0.048, y0, 'cafe', wc(P.wood));
+      emitFrontageProp(f, hu - 0.17, hv - 0.048, y0, 'planter', trim);
+    });
+  }
+
+  // 2. Stepped residential apartment tower (`targetTop` in `1.20..1.81`, total incl. penthouse `<= 1.94`)
+  const targetTop = Math.min(1.81, Math.max(1.2, 1.24 + Math.min(2, Math.max(0, lot.level - 1)) * 0.14 + Math.min(0.18, (lot.w * lot.h - 1) * 0.045) + r(1946) * 0.18));
+  const totalShaft = targetTop - yPodiumTop;
+  const lowerH = totalShaft * (0.54 + r(1947) * 0.1);
+  const upperH = totalShaft - lowerH;
+
+  const insX = Math.max(0.048, w * 0.11);
+  const insZ = Math.max(0.048, d * 0.11);
+  const pu0 = u0 + insX;
+  const pu1 = u1 - insX;
+  const pv0 = v0 + insZ;
+  const pv1 = v1 - insZ;
+  const lowRing = rectRing(pu0, pv0, pu1, pv1);
+
+  // Podium green turf sky-terrace strips strictly outside the lower shaft footprint (inset cleanly inside parapet)
+  f.flat(s, u0 + 0.023, pv1 + 0.004, u1 - 0.023, v1 - 0.023, yPodiumTop + 0.0025, wc(MIXED_TURF));
+  f.flat(s, u0 + 0.023, v0 + 0.023, u1 - 0.023, pv0 - 0.004, yPodiumTop + 0.0025, wc(MIXED_TURF));
+  if (pu0 - (u0 + 0.023) > 0.016) f.flat(s, u0 + 0.023, pv0, pu0 - 0.004, pv1, yPodiumTop + 0.0025, wc(MIXED_TURF));
+  if (u1 - 0.023 - pu1 > 0.016) f.flat(s, pu1 + 0.004, pv0, u1 - 0.023, pv1, yPodiumTop + 0.0025, wc(MIXED_TURF));
+  detail(f, () => {
+    const tu = (pu0 + pu1) * 0.5;
+    const tv = (pv1 + v1 - 0.02) * 0.5;
+    if (v1 - pv1 > 0.05) {
+      for (const du of [-0.14, 0.14]) {
+        if (Math.abs(du) < (pu1 - pu0) * 0.45) f.dome(s, tu + du, yPodiumTop + 0.003, tv, 0.024, rgb('#3f7c3b'), 6, 2, 0.9);
+      }
+    }
+  });
+
+  const lowerFloors = Math.max(5, Math.round(lowerH / 0.108));
+  const masonry = r(1948) < 0.55;
+  const yMid = emitMixedGlazedRingStack(f, lowRing, yPodiumTop + 0.002, lowerH, lowerFloors, spandrel, aptGlass, on, seed + 29, false, masonry, trim, {
+    bayW: 0.125,
+    spFrac: masonry ? 0.38 : 0.28,
+    cap: true,
+  });
+
+  // Upper setback shaft with crisp white-rimmed green sky-terrace ledge
+  const stepX = Math.max(0.036, (pu1 - pu0) * 0.13);
+  const stepZ = Math.max(0.036, (pv1 - pv0) * 0.13);
+  const bias = r(1949) < 0.5 ? 1 : -1;
+  const su0 = pu0 + (bias > 0 ? stepX * 1.25 : stepX * 0.65);
+  const su1 = pu1 - (bias > 0 ? stepX * 0.65 : stepX * 1.25);
+  const sv0 = pv0 + stepZ * 0.7;
+  const sv1 = pv1 - stepZ * 1.2;
+  const upRing = rectRing(su0, sv0, su1, sv1);
+
+  parapet(f, pu0, pv0, pu1, pv1, yMid + 0.001, 0.014, 0.022, MIXED_PARAPET);
+  if (pv1 - sv1 > 0.036) {
+    f.flat(s, pu0 + 0.023, sv1 + 0.004, pu1 - 0.023, pv1 - 0.023, yMid + 0.0025, wc(MIXED_TURF));
+  }
+  detail(f, () => {
+    if (pv1 - sv1 > 0.05) {
+      f.dome(s, (su0 + su1) * 0.5, yMid + 0.003, (sv1 + pv1 - 0.018) * 0.5, 0.022, rgb('#48873f'), 6, 2, 0.85);
+    }
+    // Crisp projecting residential balcony ribbons along lower shaft street front
+    const nBal = Math.min(3, Math.max(1, Math.floor(lowerFloors / 2)));
+    for (let i = 0; i < nBal; i++) {
+      const by = yPodiumTop + ((i + 1) / (nBal + 1)) * lowerH;
+      f.rbox(s, pu0 + 0.026, pv1 + 0.002, pu1 - 0.026, pv1 + 0.024, by, 0.012, trim, { top: shade(trim, 1.04) });
+      f.rbox(f.b.m, pu0 + 0.028, pv1 + 0.019, pu1 - 0.028, pv1 + 0.0225, by + 0.012, 0.012, metal);
+    }
+  });
+
+  const upperFloors = Math.max(4, Math.round(upperH / 0.106));
+  const yRoof = emitMixedGlazedRingStack(f, upRing, yMid + 0.002, upperH, upperFloors, shade(spandrel, 1.02), aptGlass, on, seed + 47, false, masonry, trim, {
+    bayW: 0.12,
+    spFrac: masonry ? 0.36 : 0.26,
+    cap: true,
+  });
+
+  // 3. 5th-facade rooftop: recessed membrane, bright perimeter parapet & stepped mechanical penthouse
+  f.flat(s, su0 + 0.025, sv0 + 0.025, su1 - 0.025, sv1 - 0.025, yRoof + 0.0025, wc(MIXED_MEMBRANE));
+  parapet(f, su0, sv0, su1, sv1, yRoof + 0.001, 0.016, 0.024, MIXED_PARAPET);
+  const mw = Math.max(0.09, (su1 - su0) * 0.44);
+  const md = Math.max(0.09, (sv1 - sv0) * 0.42);
+  const mu = (su0 + su1) * 0.5 - (bias > 0 ? 0.02 : -0.02);
+  const mv = (sv0 + sv1) * 0.5 - 0.018;
+  const mh = Math.min(0.056, Math.max(0.036, 1.92 - yRoof));
+  f.rbox(s, mu - mw * 0.5, mv - md * 0.5, mu + mw * 0.5, mv + md * 0.5, yRoof + 0.003, mh, shade(spandrel, 0.96), { top: MIXED_MEMBRANE });
+  f.rbox(f.b.m, mu - mw * 0.36, mv - md * 0.34, mu + mw * 0.36, mv + md * 0.34, yRoof + 0.003 + mh, 0.012, metal);
+  detail(f, () => {
+    f.cyl(f.b.m, mu + mw * 0.28, yRoof + 0.003 + mh + 0.012, mv, 0.006, Math.min(0.036, Math.max(0.01, 1.945 - (yRoof + 0.003 + mh + 0.012))), MIXED_STEEL, 6);
+  });
 }
 
 /* ------------------------------------------------------------------------------------------ */
