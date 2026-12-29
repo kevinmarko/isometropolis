@@ -63,7 +63,7 @@ const MAX_BUILDING_SIDE = 6;
 
 export type BlueprintAxis = 'x' | 'y';
 export type Quarter = 0 | 1 | 2 | 3;
-export type ZoneKind = 'residential' | 'commercial' | 'industrial';
+export type ZoneKind = 'residential' | 'commercial' | 'industrial' | 'mixed';
 
 export interface BlueprintRoad {
   style: RoadStyle;
@@ -254,12 +254,18 @@ const NOT_COPIED: Readonly<Partial<Record<StructureType, string>>> = {
 };
 for (const st of THEME_PARK_STRUCTURES) (NOT_COPIED as Partial<Record<StructureType, string>>)[st] = PARK_NOTE;
 
-const ZONE_KINDS: readonly ZoneKind[] = ['residential', 'commercial', 'industrial'];
-const ZONE_TOOL: Record<ZoneKind, ToolId> = { residential: 'zone_res', commercial: 'zone_com', industrial: 'zone_ind' };
+const ZONE_KINDS: readonly ZoneKind[] = ['residential', 'commercial', 'industrial', 'mixed'];
+const ZONE_TOOL: Record<ZoneKind, ToolId> = {
+  residential: 'zone_res',
+  commercial: 'zone_com',
+  industrial: 'zone_ind',
+  mixed: 'zone_mixed',
+};
 const ZONE_LABEL: Record<ZoneKind, string> = {
   residential: 'Residential zone',
   commercial: 'Commercial zone',
   industrial: 'Industrial zone',
+  mixed: 'Mixed-Use zone',
 };
 
 /** True when a structure id is one a blueprint can hold as a building. */

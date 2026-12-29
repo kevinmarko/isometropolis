@@ -166,7 +166,8 @@ export function responderRoleFor(kind: IncidentKind): EmergencyRole {
 /** 'commercial' / 'industrial' for buildings that can have a fire or crime, else null. */
 export function incidentCategory(st: StructureType): 'commercial' | 'industrial' | null {
   const cat = getStructureZoneCategory(st);
-  if (cat === 'commercial' || cat === 'industrial') return cat;
+  if (cat === 'commercial' || cat === 'mixed') return 'commercial';
+  if (cat === 'industrial') return 'industrial';
   if (isNightlifeVenue(st)) return 'commercial';
   switch (st) {
     case 'stock_exchange':
@@ -1129,6 +1130,7 @@ function advanceCivicHazard(
 function hazardBuildingCategory(st: StructureType): 'residential' | 'commercial' | 'industrial' | null {
   const cat = getStructureZoneCategory(st);
   if (cat === 'residential' || cat === 'commercial' || cat === 'industrial') return cat;
+  if (cat === 'mixed') return 'commercial';
   return incidentCategory(st);
 }
 

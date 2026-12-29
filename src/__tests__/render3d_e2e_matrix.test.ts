@@ -288,6 +288,9 @@ const STRUCTURE_EXHAUSTIVE: Record<StructureType, true> = {
   cannery: true,
   commemorative_plaza: true,
   hydro_dam: true,
+  shophouse: true,
+  mixed_block: true,
+  mixed_tower: true,
 };
 
 const ALL_STRUCTURES = Object.keys(STRUCTURE_EXHAUSTIVE) as StructureType[];
@@ -827,9 +830,9 @@ beforeAll(() => {
 // ---------------------------------------------------------------------------
 
 describe('Tier 1 — StructureType × 186 Exhaustive 3D Partition & Multi-Tile Ownership', () => {
-  it('enforces exact 220 StructureType values and emits 0 non-terrain verts for "none"', () => {
-    expect(ALL_STRUCTURES).toHaveLength(220); // +24 [origin/main] +5 [roadmap]
-    expect(NON_NONE_STRUCTURES).toHaveLength(219);
+  it('enforces exact 223 StructureType values and emits 0 non-terrain verts for "none"', () => {
+    expect(ALL_STRUCTURES).toHaveLength(223); // +24 [origin/main] +5 [roadmap] +3 [feat-mixed-use-zoning]
+    expect(NON_NONE_STRUCTURES).toHaveLength(222);
 
     const world = createIsolatedWorld();
     clearMap(world, 'sand', 1);

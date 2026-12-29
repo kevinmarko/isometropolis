@@ -266,7 +266,7 @@ export function assessVenueAccess(
       else if ((st === 'metro_station' || st === 'train_station') && d <= 7) stations++;
       else if (st === 'transit_depot' && d <= 7) depots++;
       else if ((st === 'hospital' || st === 'neighborhood_clinic' || st === 'medical_research_center') && d <= ACCESS_RADIUS) hospitalNear = true;
-      else if (d <= 5 && getStructureZoneCategory(t.structure) === 'residential') homes++;
+      else if (d <= 5 && (getStructureZoneCategory(t.structure) === 'residential' || getStructureZoneCategory(t.structure) === 'mixed')) homes++;
     }
   }
   let hasLine = false;
@@ -1223,7 +1223,8 @@ export function eventShopSpending(attendance: number, shops: number, serviceScor
 /** Somewhere a visitor would spend money. Offices, banks and data centres are zoned commercial but sell nothing to a crowd. */
 export function isVisitorShop(st: StructureType): boolean {
   if (st === 'office_tower' || st === 'business_park' || st === 'data_center' || st === 'bank') return false;
-  return st === 'grand_hotel' || isNightlifeVenue(st) || getStructureZoneCategory(st) === 'commercial';
+  const cat = getStructureZoneCategory(st);
+  return st === 'grand_hotel' || isNightlifeVenue(st) || cat === 'commercial' || cat === 'mixed';
 }
 
 /** Finished, open shops, bars and hotels of `civId` within reach of a tile (one per building). */

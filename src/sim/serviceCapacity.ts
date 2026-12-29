@@ -267,14 +267,16 @@ export function serviceUpgradeCost(st: StructureType, level: number, lotW = 1, l
  * false for all commercial, industrial, agricultural, utility, civic, road/rail, and unzoned tiles.
  */
 export function isResidentialServiceTarget(tile: Pick<Tile, 'structure' | 'zone'>): boolean {
+  const zCat = getStructureZoneCategory(tile.structure);
   if (
-    getStructureZoneCategory(tile.structure) === 'residential' ||
+    zCat === 'residential' ||
+    zCat === 'mixed' ||
     tile.structure === 'loft_apartments' ||
     tile.structure === 'eco_arcology'
   ) {
     return true;
   }
-  return tile.structure === 'none' && tile.zone === 'residential';
+  return tile.structure === 'none' && (tile.zone === 'residential' || tile.zone === 'mixed');
 }
 
 /**
@@ -283,8 +285,10 @@ export function isResidentialServiceTarget(tile: Pick<Tile, 'structure' | 'zone'
  * which unit tests may pass directly via `housingRow` stubs.
  */
 function isNonResidentialTile(tile: Pick<Tile, 'structure' | 'zone'>): boolean {
+  const zCat = getStructureZoneCategory(tile.structure);
   if (
-    getStructureZoneCategory(tile.structure) === 'residential' ||
+    zCat === 'residential' ||
+    zCat === 'mixed' ||
     tile.structure === 'loft_apartments' ||
     tile.structure === 'eco_arcology'
   ) {
@@ -329,6 +333,12 @@ export function tileHousingCapacity(t: Tile, missing: UtilityShortage | undefine
     houseCap += (eraWeight(t.structureEra) - 1) * 2 + (t.level - 1) * 4;
   } else if (t.structure === 'apartment') {
     houseCap += (eraWeight(t.structureEra) - 1) * 4 + (t.level - 1) * 8;
+  } else if (t.structure === 'shophouse') {
+    houseCap += (eraWeight(t.structureEra) - 1) * 2 + (t.level - 1) * 3;
+  } else if (t.structure === 'mixed_block') {
+    houseCap += (eraWeight(t.structureEra) - 1) * 3 + (t.level - 1) * 6;
+  } else if (t.structure === 'mixed_tower') {
+    houseCap += (eraWeight(t.structureEra) - 1) * 4 + (t.level - 1) * 10;
   } else if (t.structure === 'campus_dorm') {
     houseCap += (serviceLevel(t) - 1) * 6;
   } else if (def.housing > 0 && t.level > 1) {

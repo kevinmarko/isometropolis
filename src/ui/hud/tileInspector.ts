@@ -308,7 +308,11 @@ export function renderTileInspector(
               : `${structureBaseLabel}${footprintBadge} (Age ${tile.structureEra}${tierText})${sidewalkStnSuffix}${infraFeatureSuffix}${waterPipeSuffix}`;
     const densityRoman = tile.zoneDensity === 1 ? 'I' : tile.zoneDensity === 2 ? 'II' : 'III';
     const zoneText =
-      tile.zone === 'none' ? 'Unzoned' : `${ZONE_META[tile.zone].label} · Density ${densityRoman}`;
+      tile.zone === 'none'
+        ? 'Unzoned'
+        : tile.zone === 'mixed'
+          ? `● ${ZONE_META.mixed.label} · Density ${densityRoman}`
+          : `${ZONE_META[tile.zone].label} · Density ${densityRoman}`;
     const perCellHousing = tileHousingCapacity(tile);
     const { w: tileW, h: tileH } = getMultiTileSize(tile);
     const tileArea = tileW * tileH;
@@ -336,15 +340,27 @@ export function renderTileInspector(
           ? Math.max(1, Math.round(baseTileJobs * 0.5))
           : baseTileJobs;
     const housingInfo = tileHousing > 0 ? ` · +${tileHousing} Housing` : '';
+    const isMixedStructure =
+      tile.structure === 'shophouse' ||
+      tile.structure === 'mixed_block' ||
+      tile.structure === 'mixed_tower';
+    const isMixedLot = isMixedStructure || tile.zone === 'mixed';
     const housingJobsParts: string[] = [];
-    if (tileHousing > 0) housingJobsParts.push(`🏠 ${tileHousing} Housing`);
-    if (tileJobs > 0) housingJobsParts.push(`💼 ${tileJobs} Jobs`);
+    if (isMixedStructure) {
+      if (tileHousing > 0) housingJobsParts.push(`🏠 ${tileHousing} Apartments`);
+      if (tileJobs > 0) housingJobsParts.push(`💼 ${tileJobs} Ground-Floor Shops`);
+    } else {
+      if (tileHousing > 0) housingJobsParts.push(`🏠 ${tileHousing} Housing`);
+      if (tileJobs > 0) housingJobsParts.push(`💼 ${tileJobs} Jobs`);
+    }
     const housingJobsSummary =
       housingJobsParts.length > 0
         ? housingJobsParts.join(' · ')
-        : tile.zone !== 'none' && tile.structure === 'none'
-          ? 'Zones build free Houses/Jobs near roads'
-          : '—';
+        : tile.zone === 'mixed' && tile.structure === 'none'
+          ? 'Ground-floor shops & apartments above build near roads'
+          : tile.zone !== 'none' && tile.structure === 'none'
+            ? 'Zones build free Houses/Jobs near roads'
+            : '—';
     const nearbyUnits = state.units.filter(
       (u) => u.hp > 0 && Math.hypot(u.x - (tile.x + 0.5), u.y - (tile.y + 0.5)) <= 1.5
     );
@@ -494,11 +510,17 @@ export function renderTileInspector(
                 : n === 2
                   ? 'Mid-size plants'
                   : 'Small workshops'
-              : n === 3
-                ? 'High-rise'
-                : n === 2
-                  ? 'Mid-rise'
-                  : 'Low-rise';
+              : tile.zone === 'mixed'
+                ? n === 3
+                  ? 'Mixed high-rise'
+                  : n === 2
+                    ? 'Mixed mid-rise'
+                    : 'Shophouse'
+                : n === 3
+                  ? 'High-rise'
+                  : n === 2
+                    ? 'Mid-rise'
+                    : 'Low-rise';
           const tierRows = tiers
             .filter((td) => td.tier <= allowed)
             .map((td) => {
@@ -1644,6 +1666,14 @@ export function renderTileInspector(
       ruinsInspectorRow,
       nonRoadSurgeRow,
       isBuilt ? row('Housing / Jobs', esc(housingJobsSummary)) : '',
+      isMixedLot
+        ? row(
+            'Mixed-Use',
+            isMixedStructure
+              ? 'Living above ground-floor shops & cafés cuts commute traffic.'
+              : 'Builds ground-floor shops & cafés with apartments above — living above shops cuts commute traffic.'
+          )
+        : '',
       des ? row('Market', esc(marketRowText)) : '',
       serviceLoadRow,
       supplyInspectorRow,

@@ -51,13 +51,17 @@ function isResidential(st: Tile['structure']): boolean {
     st === 'townhouse' ||
     st === 'villa' ||
     st === 'apartment' ||
+    st === 'shophouse' ||
+    st === 'mixed_block' ||
+    st === 'mixed_tower' ||
     st === 'loft_apartments' ||
     st === 'eco_arcology'
   );
 }
 
 function isCommercial(st: Tile['structure']): boolean {
-  return getStructureZoneCategory(st) === 'commercial' || st === 'arcade_pier';
+  const cat = getStructureZoneCategory(st);
+  return cat === 'commercial' || cat === 'mixed' || st === 'arcade_pier';
 }
 
 function collectDistrictMetrics(ctx: WorldContext, civ: Civilization): DistrictMetrics[] {

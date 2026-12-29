@@ -51,6 +51,9 @@ export const STREET_SHOPS: ReadonlySet<StructureType> = new Set<StructureType>([
   'cocktail_bar',
   'boutique_arcade',
   'emporium',
+  'shophouse',
+  'mixed_block',
+  'mixed_tower',
 ]);
 
 /**
@@ -76,7 +79,7 @@ export interface PropLotInfo {
 }
 
 function isShopLot(zone: string, st: StructureType | undefined): boolean {
-  return st === undefined ? zone === 'commercial' : STREET_SHOPS.has(st);
+  return st === undefined ? zone === 'commercial' || zone === 'mixed' : STREET_SHOPS.has(st);
 }
 
 /** Which props a lot gets, from its tile coordinates, zone and building type. Pure and deterministic. */
@@ -108,7 +111,7 @@ export function districtPropPlan(
     }
     case 'night_market': {
       // Real shops and night venues only (an office tower on commercial land is not a market stall).
-      const eligible = info.st === undefined ? zone === 'commercial' : STREET_SHOPS.has(info.st) || isNightMarketVenue(info.st);
+      const eligible = info.st === undefined ? zone === 'commercial' || zone === 'mixed' : STREET_SHOPS.has(info.st) || isNightMarketVenue(info.st);
       if (!eligible) {
         if (info.st !== undefined && LANTERN_STRING_HOSTS.has(info.st) && hash01(tx, ty, 7837) < PROP_CHANCE.lantern_string) out.push('lantern_string');
         break;

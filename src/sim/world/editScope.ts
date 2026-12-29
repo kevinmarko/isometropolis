@@ -311,7 +311,7 @@ export function collectEditScopeCoordsInWorld(
       return aborted ? undefined : scope;
     }
 
-    if (tool === 'zone_res' || tool === 'zone_com' || tool === 'zone_ind') {
+    if (tool === 'zone_res' || tool === 'zone_com' || tool === 'zone_ind' || tool === 'zone_mixed') {
       let minX = MAP_SIZE;
       let maxX = -1;
       let minY = MAP_SIZE;

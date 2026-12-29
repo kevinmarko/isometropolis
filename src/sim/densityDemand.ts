@@ -57,6 +57,7 @@ export interface CivTierMix {
   residential: TierMix;
   commercial: TierMix;
   industrial: TierMix;
+  mixed?: TierMix;
 }
 
 /** Tier counts per zone over a civ's zoned-tile list (primary tiles only, finished or not). */
@@ -64,6 +65,7 @@ export function tallyTierMix(zoned: readonly Tile[]): CivTierMix {
   const r = [0, 0, 0];
   const c = [0, 0, 0];
   const n = [0, 0, 0];
+  const m = [0, 0, 0];
   for (let i = 0; i < zoned.length; i++) {
     const t = zoned[i];
     if (t.structure === 'none' || t.buildProgress < 100) continue;
@@ -72,12 +74,14 @@ export function tallyTierMix(zoned: readonly Tile[]): CivTierMix {
     const idx = getStructureDensityTier(t.structure) - 1;
     if (t.zone === 'residential') r[idx]++;
     else if (t.zone === 'commercial') c[idx]++;
+    else if (t.zone === 'mixed') m[idx]++;
     else n[idx]++;
   }
   return {
     residential: [r[0], r[1], r[2]],
     commercial: [c[0], c[1], c[2]],
     industrial: [n[0], n[1], n[2]],
+    mixed: [m[0], m[1], m[2]],
   };
 }
 
@@ -167,6 +171,9 @@ function readSignals(
   } else if (zone === 'commercial') {
     access = (i.customerAccess * 0.6 + i.transit * 0.4) / 100;
     served = (i.transit * 0.6 + i.police * 0.4) / 100;
+  } else if (zone === 'mixed') {
+    access = (i.jobAccess * 0.275 + i.customerAccess * 0.27 + i.transit * 0.455) / 100;
+    served = (i.transit * 0.49 + i.police * 0.29 + i.health * 0.11 + i.fire * 0.11) / 100;
   } else {
     access = (i.freightAccess * 0.5 + i.workerAccess * 0.5) / 100;
     served = (i.fire * 0.5 + i.freightAccess * 0.5) / 100;
@@ -197,16 +204,19 @@ const ACCESS_LABEL: Record<DevZone, string> = {
   residential: 'Jobs and transit nearby',
   commercial: 'Customers and transit nearby',
   industrial: 'Freight and workers nearby',
+  mixed: 'Homes, shops and transit nearby',
 };
 const SHORTAGE_LABEL: Record<DevZone, string> = {
   residential: 'The city is short of homes',
   commercial: 'Shops and offices are in demand',
   industrial: 'Industry is in demand',
+  mixed: 'Homes and shops are in demand',
 };
 const GLUT_LABEL: Record<DevZone, string> = {
   residential: 'Plenty of empty homes already',
   commercial: 'Plenty of empty shops and offices',
   industrial: 'Little demand for more industry',
+  mixed: 'Plenty of homes and shops already',
 };
 
 type Sink = (label: string, points: number) => void;
@@ -338,6 +348,19 @@ function bestOf(nets: readonly number[], allowed: ZoneDensity): ZoneDensity {
   return best;
 }
 
+function cityMixForZone(cityMix: CivTierMix | undefined, zone: DevZone): TierMix {
+  if (!cityMix) return [0, 0, 0];
+  if (zone !== 'mixed') return cityMix[zone];
+  const m = cityMix.mixed ?? [0, 0, 0];
+  const r = cityMix.residential;
+  const c = cityMix.commercial;
+  return [
+    m[0] + Math.round((r[0] + c[0]) * 0.25),
+    m[1] + Math.round((r[1] + c[1]) * 0.25),
+    m[2] + Math.round((r[2] + c[2]) * 0.25),
+  ];
+}
+
 /** Tier demand for the lot at `t`, using the local mix grids and the civ's tallied city mix. */
 export function lotTierDemand(
   ctx: WorldContext,
@@ -348,11 +371,12 @@ export function lotTierDemand(
   localExtra?: TierMix
 ): LotTierDemand {
   const zone = des.zone;
-  let local: TierMix = zone === 'residential' ? tierMixAround(ctx, t.x, t.y, TIER_MIX_RADIUS) : NO_LOCAL;
-  if (zone === 'residential' && localExtra) {
+  const usesLocal = zone === 'residential' || zone === 'mixed';
+  let local: TierMix = usesLocal ? tierMixAround(ctx, t.x, t.y, TIER_MIX_RADIUS) : NO_LOCAL;
+  if (usesLocal && localExtra) {
     local = [local[0] + localExtra[0], local[1] + localExtra[1], local[2] + localExtra[2]];
   }
-  const nets = tierNets(zone, des.inputs, local, cityMix ? cityMix[zone] : [0, 0, 0], allowed, des.score);
+  const nets = tierNets(zone, des.inputs, local, cityMixForZone(cityMix, zone), allowed, des.score);
   return { zone, allowed, nets, best: bestOf(nets, allowed) };
 }
 
@@ -364,8 +388,9 @@ export function explainTierDemand(
   allowed: ZoneDensity,
   cityMix: CivTierMix | undefined
 ): TierDemand[] {
-  const local = des.zone === 'residential' ? tierMixAround(ctx, t.x, t.y, TIER_MIX_RADIUS) : NO_LOCAL;
-  const s = readSignals(des.zone, des.inputs, local, cityMix ? cityMix[des.zone] : [0, 0, 0], allowed, des.score);
+  const usesLocal = des.zone === 'residential' || des.zone === 'mixed';
+  const local = usesLocal ? tierMixAround(ctx, t.x, t.y, TIER_MIX_RADIUS) : NO_LOCAL;
+  const s = readSignals(des.zone, des.inputs, local, cityMixForZone(cityMix, des.zone), allowed, des.score);
   const out: TierDemand[] = [];
   for (let tier = 1 as ZoneDensity; tier <= 3; tier = (tier + 1) as ZoneDensity) {
     const pulls: TierTerm[] = [];
@@ -482,6 +507,11 @@ export function densityHeadline(
     return best.tier === 3
       ? 'This industrial block wants major heavy plants: strong freight, workers, and fire cover.'
       : `This industrial block wants ${label}${painted > best.tier ? ` (painted ${roman(painted)}, so larger plants are allowed)` : ''}.`;
+  }
+  if (zone === 'mixed') {
+    return best.tier === 3
+      ? 'This mixed-use block wants a live-work tower: strong homes and retail demand on well-connected land.'
+      : `This mixed-use block wants ${label}${painted > best.tier ? ` (painted ${roman(painted)}, so taller is allowed)` : ''}.`;
   }
   return best.tier === 3
     ? 'This block wants high-rise: valuable, well-connected land.'

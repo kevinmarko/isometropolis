@@ -13,7 +13,7 @@ export const TIMELAPSE_GRID = 32;
 export const TIMELAPSE_MAX_FRAMES = 60;
 
 /** Single-char cell categories for compact RLE encoding. */
-export type TimelapseCellCode = 'w' | 'g' | 'f' | 'm' | 'r' | 'R' | 'C' | 'I' | 'V' | 'P';
+export type TimelapseCellCode = 'w' | 'g' | 'f' | 'm' | 'r' | 'R' | 'C' | 'M' | 'I' | 'V' | 'P';
 
 export const TIMELAPSE_COLORS: Record<TimelapseCellCode, string> = {
   w: '#1e4e79', // water / canal
@@ -23,6 +23,7 @@ export const TIMELAPSE_COLORS: Record<TimelapseCellCode, string> = {
   r: '#94a3b8', // road / highway / rail
   R: '#4ade80', // residential
   C: '#60a5fa', // commercial
+  M: '#14b8a6', // mixed-use
   I: '#f59e0b', // industrial
   V: '#c084fc', // civic / landmarks
   P: '#86efac', // park / reserve / beach
@@ -95,11 +96,13 @@ function classifyTile(t: Tile): TimelapseCellCode {
     const zc = getStructureZoneCategory(st);
     if (zc === 'residential') return 'R';
     if (zc === 'commercial') return 'C';
+    if (zc === 'mixed') return 'M';
     if (zc === 'industrial') return 'I';
     return 'V';
   }
   if (t.zone === 'residential') return 'R';
   if (t.zone === 'commercial') return 'C';
+  if (t.zone === 'mixed') return 'M';
   if (t.zone === 'industrial') return 'I';
   if (t.terrain === 'water' || t.terrain === 'deep_water' || t.elevation === 0) return 'w';
   if (t.terrain === 'forest') return 'f';
@@ -110,6 +113,7 @@ function classifyTile(t: Tile): TimelapseCellCode {
 
 const PRIORITY: Record<TimelapseCellCode, number> = {
   R: 9,
+  M: 9,
   C: 8,
   I: 7,
   V: 6,

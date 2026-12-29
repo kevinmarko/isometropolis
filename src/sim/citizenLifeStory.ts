@@ -62,7 +62,7 @@ function isWorkplaceBuilding(st: StructureType): boolean {
     return false;
   }
   const cat = getStructureZoneCategory(st);
-  if (cat === 'commercial' || cat === 'industrial') return true;
+  if (cat === 'commercial' || cat === 'industrial' || cat === 'mixed') return true;
   return (
     st === 'town_hall' ||
     st === 'university' ||

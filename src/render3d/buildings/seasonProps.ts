@@ -86,7 +86,7 @@ function emitFestiveEvergreen(f: Frame, u: number, v: number, y0: number, lit: b
 /** Winter holiday string-light garland along commercial street frontages (near-only detail, zero emissive when unlit). */
 export function emitWinterHolidayLights(lot: Lot): void {
   if (lot.season !== 'Winter') return;
-  if (lot.t.zone !== 'commercial' || lot.abandoned || lot.damaged || lot.scorched) return;
+  if ((lot.t.zone !== 'commercial' && lot.t.zone !== 'mixed') || lot.abandoned || lot.damaged || lot.scorched) return;
   if (hash01(lot.tx, lot.ty, 7641) > 0.6) return;
   const f = lot.f;
   const hu = lot.hu;
@@ -103,7 +103,7 @@ export function emitWinterHolidayLights(lot: Lot): void {
 /** Spring café umbrellas on finished, open commercial buildings (near-only detail, strictly inside lot bounds). */
 export function emitSpringCafeUmbrellas(lot: Lot): void {
   if (lot.season !== 'Spring') return;
-  if (lot.t.zone !== 'commercial' || lot.abandoned || lot.damaged || lot.scorched) return;
+  if ((lot.t.zone !== 'commercial' && lot.t.zone !== 'mixed') || lot.abandoned || lot.damaged || lot.scorched) return;
   if (hash01(lot.tx, lot.ty, 7601) > 0.5) return;
   const f = lot.f;
   const hu = lot.hu;

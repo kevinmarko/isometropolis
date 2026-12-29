@@ -220,7 +220,8 @@ export function stepHomelessnessTick(
       }
     }
     const isLoft = t.structure === 'loft_apartments';
-    if ((getStructureZoneCategory(t.structure) === 'residential' || isLoft) && t.buildProgress >= 80 && isMultiTilePrimary(t)) {
+    const zCat = getStructureZoneCategory(t.structure);
+    if ((zCat === 'residential' || zCat === 'mixed' || isLoft) && t.buildProgress >= 80 && isMultiTilePrimary(t)) {
       resCount++;
       resHomes.push(t);
       const effLv = Math.max(10, (t.landValue ?? 45) - (isLoft ? 12 : 0));

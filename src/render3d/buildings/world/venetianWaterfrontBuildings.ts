@@ -330,13 +330,15 @@ export function buildVenetianPorticoBlock(lot: Lot): void {
   const hw = m.w * 0.46, hd = m.d * 0.43;
   const yTop = emitCurtainRingStack(
     f, () => rectRing(-hw, -hd, hw, hd),
-    0.012, 0.56 * m.heightScale, 4, m.wc(VENICE_OCHRE), LAGOON_GLASS, WARM_LIT, m.on, m.seed + 23, ISTRIAN_STONE, false, true
+    0.012, 0.50 * m.heightScale, 4, m.wc(VENICE_OCHRE), LAGOON_GLASS, WARM_LIT, m.on, m.seed + 23, ISTRIAN_STONE, false, true
   );
-  emitTerracottaHip(f, hw, hd, yTop + 0.002, 0.12, TILE_ROOF_WARM);
+  // Roof terrace (*altana*) + parapet on one end and lower pitched terracotta ridge to break the uniform roof plateau
+  emitTerracottaHip(f, hw * 0.62, hd * 0.94, yTop + 0.002, 0.095, TILE_ROOF_WARM);
+  f.rbox(f.b.s, hw * 0.64, -hd * 0.86, hw * 0.94, hd * 0.86, yTop + 0.002, 0.018, m.wc(ISTRIAN_STONE));
   emitWaterfrontPortico(f, hw * 0.9, hd * 0.92, 0.14, m.wc(ISTRIAN_STONE));
   emitQuay(f, lot, m.seed + 5);
-  emitPalazzoFront(f, hw, hd, 0.012, 0.56 * m.heightScale, 4, { shutter: SHUTTER_GREEN, door: false });
-  emitVeneChimney(f, -hw * 0.45, -hd * 0.3, yTop + 0.05, 0.065);
+  emitPalazzoFront(f, hw, hd, 0.012, 0.50 * m.heightScale, 4, { shutter: SHUTTER_GREEN, door: false });
+  emitVeneChimney(f, -hw * 0.35, -hd * 0.3, yTop + 0.045, 0.072);
 }
 
 export function buildVenetianLoggiaExchange(lot: Lot): void {
@@ -417,13 +419,19 @@ export function buildVenetianCanalCourtyard(lot: Lot): void {
   const hw = m.w * 0.46, hd = m.d * 0.43;
   const yTop = emitCurtainRingStack(
     f, () => rectRing(-hw, -hd, hw, hd),
-    0.012, 0.58 * m.heightScale, 4, m.wc(VENICE_CORAL), LAGOON_GLASS, WARM_LIT, m.on, m.seed + 47, ISTRIAN_STONE, false, true
+    0.012, 0.63 * m.heightScale, 4, m.wc(VENICE_CORAL), LAGOON_GLASS, WARM_LIT, m.on, m.seed + 47, ISTRIAN_STONE, false, true
   );
-  emitTerracottaHip(f, hw, hd, yTop + 0.002, 0.12, TILE_ROOF);
+  // Real recessed central courtyard well framed by terracotta wings (distinct silhouette vs solid hip roofs)
+  const rim = Math.min(hw, hd) * 0.34;
+  f.rbox(f.b.s, -hw + 0.004, -hd + 0.004, hw - 0.004, -hd + rim, yTop + 0.002, 0.036, m.wc(TILE_ROOF_WARM));
+  f.rbox(f.b.s, -hw + 0.004, hd - rim, hw - 0.004, hd - 0.004, yTop + 0.002, 0.036, m.wc(TILE_ROOF_WARM));
+  f.rbox(f.b.s, -hw + 0.004, -hd + rim, -hw + rim, hd - rim, yTop + 0.002, 0.032, m.wc(TILE_ROOF));
+  f.rbox(f.b.s, hw - rim, -hd + rim, hw - 0.004, hd - rim, yTop + 0.002, 0.032, m.wc(TILE_ROOF));
+  f.flat(f.b.s, -hw + rim + 0.004, -hd + rim + 0.004, hw - rim - 0.004, hd - rim - 0.004, yTop + 0.003, m.wc(ISTRIAN_STONE));
   emitQuay(f, lot, m.seed + 9);
-  emitPalazzoFront(f, hw, hd, 0.012, 0.58 * m.heightScale, 4, { door: true });
-  shutters(f, front(hw, hd), floors(0.012, 0.58 * m.heightScale, 4).slice(1, 2), SHUTTER_GREEN);
-  emitVeneChimney(f, -hw * 0.45, -hd * 0.3, yTop + 0.05, 0.065);
+  emitPalazzoFront(f, hw, hd, 0.012, 0.63 * m.heightScale, 4, { door: true });
+  shutters(f, front(hw, hd), floors(0.012, 0.63 * m.heightScale, 4).slice(1, 2), SHUTTER_GREEN);
+  emitVeneChimney(f, -hw * 0.65, -hd * 0.65, yTop + 0.038, 0.055);
   cypress(f, -lot.hu + 0.07, 0.012, hd + 0.03, 0.12);
 }
 

@@ -105,6 +105,7 @@ function mapToolToPreviewStructure(tool: ToolId): StructureType | null {
   if (tool === 'zone_res') return 'house';
   if (tool === 'zone_com') return 'market';
   if (tool === 'zone_ind') return 'workshop';
+  if (tool === 'zone_mixed') return 'shophouse';
   return getToolStructureType(tool);
 }
 
@@ -175,8 +176,12 @@ export function evaluatePlacementSynergy(
         nearFreight = true;
       }
       const zCat = getStructureZoneCategory(n.structure);
-      if (dist > 0 && (zCat === 'residential' || n.zone === 'residential')) nearbyHomes++;
-      if (dist > 0 && (zCat === 'commercial' || n.zone === 'commercial')) nearbyShops++;
+      if (dist > 0 && (zCat === 'residential' || zCat === 'mixed' || n.zone === 'residential' || n.zone === 'mixed')) {
+        nearbyHomes++;
+      }
+      if (dist > 0 && (zCat === 'commercial' || zCat === 'mixed' || n.zone === 'commercial' || n.zone === 'mixed')) {
+        nearbyShops++;
+      }
       if (dist > 0 && dist <= 4 && n.structure === st && n.buildProgress >= 100) nearbyDuplicate = true;
       if (checkCoast && dist <= 4 && isCoastalLowlandTile(tiles, n)) exposedCoastNeighbors++;
     }
@@ -201,6 +206,17 @@ export function evaluatePlacementSynergy(
     if (nearbyHomes > 0) factors.push({ label: 'Nearby Customers', delta: Math.min(8, nearbyHomes * 2) });
     if (nearCivic) factors.push({ label: 'Foot Traffic', delta: 5 });
     if (nearSmog) factors.push({ label: 'Heavy Smog', delta: -5 });
+  } else if (zone === 'mixed') {
+    if (adjRoad) factors.push({ label: 'Street Frontage', delta: 6 });
+    if (nearbyHomes > 0) factors.push({ label: 'Nearby Customers', delta: Math.min(6, nearbyHomes * 2) });
+    if (nearPark) factors.push({ label: 'Park & Beauty', delta: 4 });
+    if (nearCivic) factors.push({ label: 'Civic & Foot Traffic', delta: 5 });
+    if (nearSmog) factors.push({ label: 'Industrial Smog', delta: -7 });
+    if (nearEncampment) factors.push({ label: 'Encampment Nearby', delta: -4 });
+    if (disastersOn) {
+      const seaPen = seaLevelDesirabilityPenalty(tiles, center, seaCm);
+      if (seaPen > 0) factors.push({ label: 'High Tide Risk', delta: -seaPen });
+    }
   } else if (zone === 'industrial') {
     if (nearFreight) factors.push({ label: 'Freight Link', delta: 6 });
     else if (adjRoad) factors.push({ label: 'Road Access', delta: 3 });

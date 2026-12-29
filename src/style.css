@@ -1092,6 +1092,10 @@ input[type='checkbox'][switch]:focus-visible {
   border-left: 3px solid #38bdf8;
 }
 
+[data-tool='zone_mixed'] {
+  border-left: 3px solid #14b8a6;
+}
+
 [data-tool='zone_ind'] {
   border-left: 3px solid #f59e0b;
 }

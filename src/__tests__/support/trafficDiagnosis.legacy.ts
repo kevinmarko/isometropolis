@@ -202,7 +202,7 @@ function fixesFor(cause: HotspotCause, roadKind: string, transitNearby: boolean,
       break;
     case 'shopping_crowd':
       out.push({ kind: 'walkbike', text: 'Give shoppers a way to walk or bike: bike lanes, a pedestrian street, a closer shop' });
-      out.push({ kind: 'zoning', text: 'Spread shops out so each neighbourhood has its own, instead of one crowded centre' });
+      out.push({ kind: 'zoning', text: 'Spread shops out or paint Mixed-Use blocks so each neighbourhood has ground-floor retail beside homes' });
       out.push({ kind: 'garage', text: 'Add a parking garage by the shops so cars stop circling' });
       break;
     case 'night_out':
