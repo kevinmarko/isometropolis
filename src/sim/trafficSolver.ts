@@ -465,7 +465,13 @@ function fillRoadCache(idx: number, t: Tile): void {
     connector && t.structure !== 'highway_interchange' ? validDir(t.elevatedDeck?.rampConnectDir) : -1;
   const uIdx = idx + UNDER_LAYER;
   if ((flags & RC_DECK_OVER_ROAD) !== 0) {
-    const g = roadSpec({ structure: t.structure, roadStyle: t.roadStyle, level: t.level, roadCondition: t.roadCondition });
+    const g = roadSpec({
+      structure: t.structure,
+      roadStyle: t.roadStyle,
+      level: t.level,
+      roadCondition: t.roadCondition,
+      noStreetParking: t.noStreetParking,
+    });
     RC_SPEED_BUF[uIdx] = g.speed;
     RC_CAP_BUF[uIdx] = g.capacity;
     RC_ONEWAY_BUF[uIdx] = ground1Way;
@@ -2215,6 +2221,12 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
       let rs = ((t.y * MAP_SIZE + t.x) << 3) ^ (roadStrId(t.structure) << 20) ^ (roadStrId(t.roadStyle) << 12);
       rs ^= ((t.roadDir ?? -1) + 2) << 1;
       rs ^= (t.level << 5) ^ ((t.diagEdges ?? 0) << 24) ^ (t.tunnelTube ? 0x40000000 : 0);
+      if (t.noStreetParking || t.hasBusLane || t.intersectionControl) {
+        rs = Math.imul(
+          rs ^ ((t.noStreetParking ? 1 : 0) | (t.hasBusLane ? 2 : 0) | (roadStrId(t.intersectionControl) << 2)),
+          0xc2b2ae35
+        );
+      }
       if (dk) rs ^= (roadStrId(dk.kind) << 16) ^ (((dk.roadDir ?? -1) + 2) << 9) ^ (((dk.rampConnectDir ?? -1) + 2) << 6) ^ 0x20000000;
       roadHash = (Math.imul(roadHash ^ rs, 0x85ebca6b) + 0x27d4eb2f) | 0;
       scanDriveable.push(t);

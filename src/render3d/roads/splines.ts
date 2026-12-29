@@ -2675,9 +2675,11 @@ export function getCloverleafPaths(tile: Tile, _mesh: TerrainMeshCache, tiles: T
     }
     ddiCrossovers.push(fwdPts, revPts);
 
-    // 4 quadrant diamond slip ramps linking highway outer lanes to the DDI arterial outer edges
-    const zSlip = Math.min(zHalf - 0.12, 1.38);
-    const xSlip = Math.min(xHalf - 0.12, 1.44);
+    // 4 quadrant diamond slip ramps emerging horizontally past HWY2's outer barrier edge (|lx| >= 0.94)
+    // and curving clear of the flyover bent columns/cap beams down to the DDI arterial outer edge.
+    const zSlip = Math.min(zHalf - 0.21, 1.29);
+    const xSlip = Math.min(xHalf - 0.12, 1.98);
+    const rampStartU = 0.28;
     for (const [sxSign, szSign] of [
       [-1, -1],
       [1, -1],
@@ -2685,23 +2687,33 @@ export function getCloverleafPaths(tile: Tile, _mesh: TerrainMeshCache, tiles: T
       [-1, 1],
     ] as const) {
       const ctrl: Array<[number, number]> = [
-        [0.34 * sxSign, zSlip * szSign],
-        [0.58 * sxSign, zSlip * 0.68 * szSign],
-        [xSlip * 0.66 * sxSign, 0.56 * szSign],
-        [xSlip * sxSign, 0.42 * szSign],
+        [0.72 * sxSign, zSlip * szSign],
+        [1.06 * sxSign, (zSlip - 0.04) * szSign],
+        [1.30 * sxSign, (zSlip - 0.24) * szSign],
+        [Math.min(xSlip - 0.28, 1.62) * sxSign, 0.56 * szSign],
+        [xSlip * sxSign, 0.38 * szSign],
       ];
       const dense = catmullRom2D(ctrl, 4);
       const pts: Vec3[] = dense.map(([lx, lz], idx) => {
         const u = idx / Math.max(1, dense.length - 1);
-        let y = upperY + (lowerY - upperY) * smoothstep01(u);
-        if (idx > 0 && idx < dense.length - 1 && (u < 0.14 || u > 0.86)) y -= 0.0012;
+        const du = Math.max(0, (u - rampStartU) / (1 - rampStartU));
+        let y = upperY + (lowerY - upperY) * smoothstep01(du);
+        if (idx > 0 && idx < dense.length - 1 && u < 0.20) y -= 0.0012;
         const [wx, wz] = toWorld(lx, lz);
         return [wx, y, wz];
       });
       if (sxSign * szSign > 0) pts.reverse();
       loops.push(pts);
-      pushInterval(sxSign < 0 ? upperOpenRight : upperOpenLeft, upperU(0.84 * szSign), upperU(zSlip * szSign + 0.06 * szSign));
-      pushInterval(szSign > 0 ? lowerOpenPos : lowerOpenNeg, lowerU((xSlip - 0.44) * sxSign), lowerU((xSlip + 0.06) * sxSign));
+      pushInterval(
+        sxSign < 0 ? upperOpenRight : upperOpenLeft,
+        upperU((zSlip - 0.21) * szSign),
+        upperU(Math.min(zHalf, zSlip + 0.17) * szSign)
+      );
+      pushInterval(
+        szSign > 0 ? lowerOpenPos : lowerOpenNeg,
+        lowerU((xSlip - 0.48) * sxSign),
+        lowerU((xSlip + 0.14) * sxSign)
+      );
     }
   } else if (w >= 4 && h >= 4) {
     // 4 classic 270-degree cloverleaf loop ramps, one per quadrant (mirror-symmetric around (cx, cz)).

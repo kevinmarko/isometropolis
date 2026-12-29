@@ -111,7 +111,7 @@ describe('Wave 5 — Parallel Road Drag, Road Modifiers, DDI & Heavy Traffic Ban
     expect(loaded.tiles[50][50].heavyTrafficBan).toBe(true);
     expect(isTileHeavyTrafficBanned(loaded.tiles, loaded.districts, loaded.tiles[50][50])).toBe(true);
     expect(isTileHeavyTrafficBanned(loaded.tiles, loaded.districts, loaded.tiles[51][51])).toBe(true);
-    expect(TRUCK_BAN_COST).toBe(800);
+    expect(TRUCK_BAN_COST).toBe(45);
 
     // Demolishing clears all modifier flags cleanly
     loaded.destroyStructureAt(50, 50);

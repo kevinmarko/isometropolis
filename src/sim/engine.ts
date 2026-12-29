@@ -2702,86 +2702,102 @@ export class WorldState implements WorldContext {
 
   public toggleDedicatedBusLane(x: number, y: number, applyBlock = false): number {
     if (!inBounds(x, y)) return 0;
-    const origin = this.tiles[y][x];
-    if (origin.structure !== 'road' && origin.structure !== 'bridge') return 0;
-    const origStyle = getEffectiveRoadStyle(origin);
-    if (origStyle === 'highway' || origStyle === 'highway_elevated' || origStyle === 'dirt') return 0;
-    const targetVal = !origin.hasBusLane;
-    let changed = 0;
-    const applyOne = (tx: number, ty: number): void => {
-      const tile = this.tiles[ty]?.[tx];
-      if (!tile || (tile.structure !== 'road' && tile.structure !== 'bridge')) return;
+    const chosen = this.getChosenCiv();
+    const isEligible = (tile: Tile | undefined): tile is Tile => {
+      if (!tile || tile.ownerCivId !== chosen.id) return false;
+      if (tile.structure !== 'road' && tile.structure !== 'bridge') return false;
+      if (tile.isTunnel || tile.tunnelTube || tile.sunkenHighway) return false;
       const rs = getEffectiveRoadStyle(tile);
-      if (rs === 'highway' || rs === 'highway_elevated' || rs === 'dirt') return;
-      tile.hasBusLane = targetVal ? true : undefined;
-      this.markTileDirty(tx, ty);
-      changed++;
+      return rs !== 'highway' && rs !== 'highway_elevated' && rs !== 'dirt';
     };
-    if (!applyBlock) {
-      applyOne(x, y);
-    } else {
-      const queue: Array<[number, number]> = [[x, y]];
-      const seen = new Set<number>([y * MAP_SIZE + x]);
-      while (queue.length > 0 && changed < 18) {
-        const [cx, cy] = queue.shift()!;
-        applyOne(cx, cy);
-        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-          const nx = cx + dx;
-          const ny = cy + dy;
-          const k = ny * MAP_SIZE + nx;
-          if (!inBounds(nx, ny) || seen.has(k)) continue;
-          const nt = this.tiles[ny][nx];
-          if (nt.structure !== 'road' && nt.structure !== 'bridge') continue;
-          const nrs = getEffectiveRoadStyle(nt);
-          if (nrs === 'highway' || nrs === 'highway_elevated' || nrs === 'dirt') continue;
-          seen.add(k);
-          queue.push([nx, ny]);
+    const origin = this.tiles[y][x];
+    if (!isEligible(origin)) return 0;
+    const targetVal = !origin.hasBusLane;
+    const { result: changed } = this.runAsOneEdit(
+      targetVal ? 'Add Dedicated Bus Lane' : 'Remove Dedicated Bus Lane',
+      () => {
+        let count = 0;
+        const applyOne = (tx: number, ty: number): void => {
+          const tile = this.tiles[ty]?.[tx];
+          if (!isEligible(tile)) return;
+          tile.hasBusLane = targetVal ? true : undefined;
+          this.markTileDirty(tx, ty);
+          count++;
+        };
+        if (!applyBlock) {
+          applyOne(x, y);
+        } else {
+          const queue: Array<[number, number]> = [[x, y]];
+          const seen = new Set<number>([y * MAP_SIZE + x]);
+          while (queue.length > 0 && count < 18) {
+            const [cx, cy] = queue.shift()!;
+            applyOne(cx, cy);
+            for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+              const nx = cx + dx;
+              const ny = cy + dy;
+              const k = ny * MAP_SIZE + nx;
+              if (!inBounds(nx, ny) || seen.has(k)) continue;
+              if (!isEligible(this.tiles[ny][nx])) continue;
+              seen.add(k);
+              queue.push([nx, ny]);
+            }
+          }
         }
-      }
-    }
+        return count;
+      },
+      (count) => count > 0
+    );
     if (changed > 0) evaluateCitySystems(this);
     return changed;
   }
 
   public toggleNoStreetParking(x: number, y: number, applyBlock = false): number {
     if (!inBounds(x, y)) return 0;
-    const origin = this.tiles[y][x];
-    if (origin.structure !== 'road' && origin.structure !== 'bridge') return 0;
-    const origStyle = getEffectiveRoadStyle(origin);
-    if (origStyle === 'highway' || origStyle === 'highway_elevated' || origStyle === 'dirt') return 0;
-    const targetVal = !origin.noStreetParking;
-    let changed = 0;
-    const applyOne = (tx: number, ty: number): void => {
-      const tile = this.tiles[ty]?.[tx];
-      if (!tile || (tile.structure !== 'road' && tile.structure !== 'bridge')) return;
+    const chosen = this.getChosenCiv();
+    const isEligible = (tile: Tile | undefined): tile is Tile => {
+      if (!tile || tile.ownerCivId !== chosen.id) return false;
+      if (tile.structure !== 'road' && tile.structure !== 'bridge') return false;
+      if (tile.isTunnel || tile.tunnelTube || tile.sunkenHighway) return false;
       const rs = getEffectiveRoadStyle(tile);
-      if (rs === 'highway' || rs === 'highway_elevated' || rs === 'dirt') return;
-      tile.noStreetParking = targetVal ? true : undefined;
-      this.markTileDirty(tx, ty);
-      changed++;
+      return rs !== 'highway' && rs !== 'highway_elevated' && rs !== 'dirt';
     };
-    if (!applyBlock) {
-      applyOne(x, y);
-    } else {
-      const queue: Array<[number, number]> = [[x, y]];
-      const seen = new Set<number>([y * MAP_SIZE + x]);
-      while (queue.length > 0 && changed < 18) {
-        const [cx, cy] = queue.shift()!;
-        applyOne(cx, cy);
-        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-          const nx = cx + dx;
-          const ny = cy + dy;
-          const k = ny * MAP_SIZE + nx;
-          if (!inBounds(nx, ny) || seen.has(k)) continue;
-          const nt = this.tiles[ny][nx];
-          if (nt.structure !== 'road' && nt.structure !== 'bridge') continue;
-          const nrs = getEffectiveRoadStyle(nt);
-          if (nrs === 'highway' || nrs === 'highway_elevated' || nrs === 'dirt') continue;
-          seen.add(k);
-          queue.push([nx, ny]);
+    const origin = this.tiles[y][x];
+    if (!isEligible(origin)) return 0;
+    const targetVal = !origin.noStreetParking;
+    const { result: changed } = this.runAsOneEdit(
+      targetVal ? 'Ban Street Parking' : 'Allow Street Parking',
+      () => {
+        let count = 0;
+        const applyOne = (tx: number, ty: number): void => {
+          const tile = this.tiles[ty]?.[tx];
+          if (!isEligible(tile)) return;
+          tile.noStreetParking = targetVal ? true : undefined;
+          this.markTileDirty(tx, ty);
+          count++;
+        };
+        if (!applyBlock) {
+          applyOne(x, y);
+        } else {
+          const queue: Array<[number, number]> = [[x, y]];
+          const seen = new Set<number>([y * MAP_SIZE + x]);
+          while (queue.length > 0 && count < 18) {
+            const [cx, cy] = queue.shift()!;
+            applyOne(cx, cy);
+            for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+              const nx = cx + dx;
+              const ny = cy + dy;
+              const k = ny * MAP_SIZE + nx;
+              if (!inBounds(nx, ny) || seen.has(k)) continue;
+              if (!isEligible(this.tiles[ny][nx])) continue;
+              seen.add(k);
+              queue.push([nx, ny]);
+            }
+          }
         }
-      }
-    }
+        return count;
+      },
+      (count) => count > 0
+    );
     if (changed > 0) evaluateCitySystems(this, { reuseBorders: true });
     return changed;
   }

@@ -283,7 +283,12 @@ export function tileParkingPressureScore(t: Tile | undefined | null, state: Worl
   if (base <= 0.02) return base;
   if (t.structure === 'parking_garage') return Math.max(0.04, base - 0.22);
   if (t.structure === 'road' && t.noStreetParking) return Math.min(1, base + 0.10);
-  if (t.zone === 'commercial' || t.structure === 'office_tower' || t.structure === 'department_store') {
+  if (
+    t.zone === 'commercial' ||
+    t.zone === 'mixed' ||
+    t.structure === 'office_tower' ||
+    t.structure === 'department_store'
+  ) {
     return Math.min(1, base + 0.08);
   }
   if (t.zone === 'residential' && (t.zoneDensity ?? 1) <= 1) {

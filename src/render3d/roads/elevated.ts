@@ -2600,7 +2600,20 @@ export function emitInterchangeTile(ctx: ChunkBuildContext, _tx: number, _ty: nu
           for (const nxLocal of noses) {
             const [bx, bz] = toWorld(nxLocal, 0);
             gSolid.cylinder(bx, baseY + 0.038, bz, 0.012, 0.044, modSteel, 6);
-            gSolid.cylinder(bx, baseY + 0.082, bz, 0.015, 0.014, modAmber, 6);
+          }
+        });
+        const ddiPowered = t.powered !== false;
+        nearOnly(ddiPowered ? ctx.batches.emissive : gSolid, () => {
+          const noses: number[] = [];
+          if (noseAtStart) noses.push(x0 + 0.045);
+          if (noseAtEnd) noses.push(x1 - 0.045);
+          for (const nxLocal of noses) {
+            const [bx, bz] = toWorld(nxLocal, 0);
+            if (ddiPowered) {
+              ctx.batches.emissive.cylinder(bx, baseY + 0.082, bz, 0.022, 0.022, modAmber, 6, 0.022, modAmber, 2.85);
+            } else {
+              gSolid.cylinder(bx, baseY + 0.082, bz, 0.022, 0.022, modAmber, 6, 0.022, modAmber, 0);
+            }
           }
         });
       };

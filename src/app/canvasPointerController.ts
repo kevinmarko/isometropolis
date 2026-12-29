@@ -186,6 +186,10 @@ deps.canvas.addEventListener('pointerdown', (e) => {
   const onMap = inBounds(picked.tx, picked.ty);
 
   // [feat-blueprints]
+  if (e.button === 0 && onMap && deps.lineBuilder.isActive() && !deps.photoModeCtrl.isActive() && !deps.spacePan.held) {
+    deps.lineBuilder.handleMapClick({ x: picked.tx, y: picked.ty });
+    return;
+  }
   const bpCapDown = deps.stamps.getBlueprintCapture();
   if (e.button === 0 && onMap && bpCapDown && !deps.photoModeCtrl.isActive() && !deps.spacePan.held) {
     deps.hoverTile = { x: picked.tx, y: picked.ty };
@@ -321,11 +325,6 @@ deps.canvas.addEventListener('pointerdown', (e) => {
   }
 
   if (e.button === 0 && deps.activeTool === 'inspect' && !deps.lineBuilder.isActive() && (deps.tryFollowDynamicAt(sx, sy) || deps.tryFollowSimUnitAt(sx, sy))) return;
-
-  if (e.button === 0 && onMap && deps.lineBuilder.isActive()) {
-    deps.lineBuilder.handleMapClick({ x: picked.tx, y: picked.ty });
-    return;
-  }
 
   if (e.button === 0 && onMap) {
     deps.hoverTile = { x: picked.tx, y: picked.ty };
@@ -716,7 +715,14 @@ function finishPointerInteraction(e: PointerEvent): void {
       if (added) {
         deps.markUnsaved();
         deps.syncDraftPlanUI();
-        deps.hud.announce(`Staged "${added.label}" (${added.tiles.length}t) into Master Plan.`);
+        const parallelSkippedNote =
+          deps.activeTool === 'civ_road' &&
+          deps.activeRoadModifier === null &&
+          deps.parallelRoadMode !== 'off' &&
+          targetTiles.length >= 2
+            ? ' (single corridor — parallel mode applies outside Draft Plan)'
+            : '';
+        deps.hud.announce(`Staged "${added.label}" (${added.tiles.length}t) into Master Plan${parallelSkippedNote}.`);
         deps.sound.playClick();
       } else {
         deps.sound.playClick();
@@ -730,6 +736,73 @@ function finishPointerInteraction(e: PointerEvent): void {
         deps.hud.announce('Reversed One-Way street direction');
         deps.sound.playClick();
         deps.refreshInspector();
+      }
+    } else if (
+      deps.activeTool === 'civ_road' &&
+      deps.activeRoadModifier === null &&
+      deps.parallelRoadMode !== 'off' &&
+      coords.length >= 2
+    ) {
+      const cancelCommit = (reason: string) => {
+        deps.hud.announce(reason);
+        deps.sound.playClick();
+      };
+      const commitParallel = (chosenBridge: BridgeKind, approveTunnel: boolean) =>
+        applyParallelCorridorDrag(deps.state, startSnap ?? coords[0], endSnap ?? coords[coords.length - 1], {
+          tool: deps.activeTool,
+          roadStyle: deps.state.activeRoadStyle,
+          mode: deps.parallelRoadMode,
+          offsetTiles: deps.parallelRoadSpacing,
+          side: deps.state.parallelRoadSide,
+          flipBend: deps.dragFlipBend,
+          straightLock: deps.dragStraightLock,
+          snap: !deps.dragStraightLock && !effectiveBlockRing,
+          allowDiagonal: true,
+          blockRing: effectiveBlockRing,
+          primaryPlan: planSnap ?? undefined,
+          primaryCoords: coords,
+          bridgeKind: chosenBridge,
+          approveTunnel,
+        });
+      const commitParallelWithPrompts = (chosenBridge: BridgeKind, tunnelOk: boolean) => {
+        if (planSnap && planSnap.tunnelBores.length > 0 && !tunnelOk && !deps.state.autoApproveTunnels) {
+          deps.modals.openTunnelConfirmDialog(
+            planSnap.tunnelBores,
+            'road',
+            (autoChk) => {
+              if (autoChk) deps.state.setAutoApproveTunnels(true);
+              finishCommit(commitParallel(chosenBridge, true));
+            },
+            cancelCommit
+          );
+          return;
+        }
+        finishCommit(commitParallel(chosenBridge, tunnelOk || deps.state.autoApproveTunnels));
+      };
+      const civNow = deps.state.getChosenCiv();
+      const bridgeSpans = planSnap?.bridgeSpans ?? [];
+      const rememberedFits = bridgeSpans.every(
+        (span: Parameters<typeof bridgeKindProblem>[1]) =>
+          !bridgeKindProblem(deps.state.activeBridgeKind, span, {
+            era: civNow.era,
+            infiniteMana: deps.state.infiniteMana,
+            isRail: false,
+          })
+      );
+      if (bridgeSpans.length > 0 && (!deps.bridgeRemembered || !rememberedFits)) {
+        deps.modals.openBridgePickerDialog(
+          bridgeSpans,
+          (bk, remember) => {
+            deps.state.setBridgeKind(bk);
+            deps.syncBridgeKindToolbar();
+            if (remember) deps.bridgeRemembered = true;
+            commitParallelWithPrompts(bk, false);
+          },
+          cancelCommit,
+          { isRail: false }
+        );
+      } else {
+        commitParallelWithPrompts(deps.state.activeBridgeKind, false);
       }
     } else if (
       planSnap &&
@@ -790,23 +863,6 @@ function finishPointerInteraction(e: PointerEvent): void {
       } else {
         commitWithPrompts(deps.state.activeBridgeKind, false);
       }
-    } else if (
-      deps.activeTool === 'civ_road' &&
-      deps.activeRoadModifier === null &&
-      deps.parallelRoadMode !== 'off' &&
-      coords.length >= 2
-    ) {
-      finishCommit(
-        applyParallelCorridorDrag(deps.state, startSnap ?? coords[0], endSnap ?? coords[coords.length - 1], {
-          tool: deps.activeTool,
-          roadStyle: deps.state.activeRoadStyle,
-          mode: deps.parallelRoadMode,
-          offsetTiles: deps.parallelRoadSpacing,
-          side: deps.state.parallelRoadSide,
-          flipBend: deps.dragFlipBend,
-          straightLock: deps.dragStraightLock,
-        })
-      );
     } else {
       finishCommit(
         deps.state.applyToolToTiles(deps.activeTool, coords, {

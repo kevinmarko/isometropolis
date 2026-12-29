@@ -1805,8 +1805,8 @@ export function rebuildTransitLinesPass(s: RebuildTransitLinesState): void {
             a,
             b,
             (px, py) =>
-              (px === a.x && py === a.y) ||
-              (px === b.x && py === b.y) ||
+              inStopFootprint(a, px, py) ||
+              inStopFootprint(b, px, py) ||
               (isNavigableWater(tiles[py]?.[px]) && !tiles[py]?.[px]?.blockaded),
             Math.min(180, Math.ceil(d * 2.1) + 16),
             null

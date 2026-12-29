@@ -90,10 +90,12 @@ export function buildUtilityLedger(ctx: WorldContext, civ: Civilization, inputs:
       addLine(L.waste.sources, st, d);
       if (st === 'landfill') {
         L.waste.landfills.push({ x: t.x, y: t.y, fillPct: t.landfillFill ?? 0 });
-        const ext = getStationExtensionBonus(ctx, t);
-        if (ext && ext.recycleDivertCap > 0) {
-          L.waste.disposalCapPerTick += ext.recycleDivertCap;
-          addLine(L.waste.sources, 'landfill_sorting_plant', ext.recycleDivertCap);
+        if (disposalCapacityPerTick(t) > 0) {
+          const ext = getStationExtensionBonus(ctx, t);
+          if (ext && ext.recycleDivertCap > 0) {
+            L.waste.disposalCapPerTick += ext.recycleDivertCap;
+            addLine(L.waste.sources, 'landfill_sorting_plant', ext.recycleDivertCap);
+          }
         }
       }
       if (st === 'incinerator') wasteSiteUpkeepGold += INCINERATOR_UPKEEP_GOLD;

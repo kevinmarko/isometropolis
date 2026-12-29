@@ -483,7 +483,7 @@ export function readDesirabilityInputs(ctx: WorldContext, t: Tile, zone: DevZone
       ? { pedestrianCore: true }
       : null),
     ...(zone === 'industrial' && isTechIndustrialLot(ctx, t) ? { techIndustrial: true } : null),
-    ...(zone === 'commercial' || isTechIndustrialLot(ctx, t)
+    ...(zone === 'commercial' || zone === 'mixed' || isTechIndustrialLot(ctx, t)
       ? { telecomSignal: getTileTelecomSignal(ctx, x, y) }
       : null),
   };
@@ -580,6 +580,9 @@ export function scoreDesirability(zone: DevZone, i: DesirabilityInputs): Desirab
     add('transit', 'Transit & foot traffic', i.transit * (0.55 * 0.08 + 0.45 * 0.1));
     add('amenity', 'Parks & hospital nearby', (i.amenity ?? 0) * (0.55 * 0.07));
     if (i.pedestrianCore) add('pedestrianCore', 'Pedestrian-only core foot traffic', 12 * 0.45);
+    if ((i.telecomSignal ?? 0) >= 35) {
+      add('telecom', 'Broadband & wireless signal', Math.min(12, Math.round((i.telecomSignal! / 100) * 12)) * 0.45);
+    }
     if (i.encampmentPenalty) add('encampment', 'Nearby homeless camp', -i.encampmentPenalty * 0.55);
     if (i.seaLevelPenalty) add('seaLevel', 'Rising sea tide risk', -i.seaLevelPenalty * 0.55);
     if (i.mood !== undefined) add('mood', 'City mood', Math.max(-5, Math.min(5, (i.mood - 50) * 0.1)) * 0.55);

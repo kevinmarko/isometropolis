@@ -619,7 +619,7 @@ export function computeConstructionRate(
   if (lv >= 65 && mood >= 60) {
     mult *= 1.1;
     factors.push({ label: 'Desirable Lot', mult: 1.1, kind: 'boost' });
-  } else if (mood < 38 || (zoneCat === 'residential' && (tile.pollution ?? 0) > 55)) {
+  } else if (mood < 38 || ((zoneCat === 'residential' || zoneCat === 'mixed') && (tile.pollution ?? 0) > 55)) {
     mult *= 0.84;
     factors.push({
       label: mood < 38 ? 'Low City Morale' : 'Heavy Smog',

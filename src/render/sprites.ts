@@ -78,6 +78,7 @@ import { drawRouteQueryOverlay, type RouteQueryView } from './routeQuery.ts';
 import { getUtilityLayer, utilityLayerTint, utilityTintCss } from './utilityOverlay.ts';
 import { fmtResidents, forecastText, getServiceOverlayKind, serviceOverlayTint, tintToCss } from './serviceOverlay.ts';
 import { forecastServiceStation, getStationLoad, type StationLoad } from '../sim/serviceCapacity.ts';
+import { getStationExtensionBonus } from '../sim/serviceExtensions.ts';
 import type { Civilization } from '../types.ts';
 
 let activeRenderRot: CameraRotation = 0;
@@ -1748,7 +1749,8 @@ export function renderWorld(
         const selPrimary =
           selT.multiTileOrigin ? (state.tiles[selT.multiTileOrigin.y]?.[selT.multiTileOrigin.x] ?? selT) : selT;
         const selSz = isMultiTile(selPrimary) ? getMultiTileSize(selPrimary) : { w: 1, h: 1 };
-        const sr = getStructureServiceRadius(svcSt, ownerCiv, selPrimary.level, selSz.w, selSz.h);
+        const baseSr = getStructureServiceRadius(svcSt, ownerCiv, selPrimary.level, selSz.w, selSz.h);
+        const sr = baseSr !== null ? baseSr + (getStationExtensionBonus(state, selT)?.radiusAdd ?? 0) : null;
         if (sr !== null) {
           const fp = new Set<string>();
           let cxSvc = selT.x;
@@ -2037,6 +2039,7 @@ export function renderWorld(
   // Translucent placement ghosts (1x1 & 2x2..4x4 multi-tile footprints)
   if (
     !pmClean &&
+    !interaction.lineBuilder &&
     effectivePreviewTiles.length > 0 &&
     TOOL_DEFS[interaction.activeTool].category === 'decree' &&
     samplePreviewSt !== 'none' &&
@@ -2977,6 +2980,7 @@ export function renderWorld(
   // Floating Cursor Cost / Bed / Job Tooltip Card near Hovered Tile
   if (
     !interaction.photoModeClean &&
+    !interaction.lineBuilder &&
     interaction.hoverTile &&
     interaction.activeTool !== 'inspect' &&
     interaction.activeTool !== 'pan' &&

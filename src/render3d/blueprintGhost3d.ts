@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import type { Tile } from '../types.ts';
 import type { TerrainMeshCache } from '../render/terrainMesh.ts';
+import { WATER_Y } from './coords3d.ts';
 import { terrainSurfaceHeightAt } from './terrainField.ts';
 import { TERRAIN_LIFT, isOverlayRoadTile, roadHeight } from './overlays3d.ts';
 import { FILL_SUB, LINE_LIFT, LINE_W, outerEdges, type MarkHeightSampler } from './smartFixMark3d.ts';
@@ -208,7 +209,7 @@ export class BlueprintGhost3D {
     const sampler: MarkHeightSampler = (x, z, tx, ty) => {
       const t = tiles[ty]?.[tx];
       if (t && isOverlayRoadTile(t)) return roadHeight(mesh, tiles, t, x, z);
-      return terrainSurfaceHeightAt(mesh, tiles, x, z) + TERRAIN_LIFT;
+      return Math.max(terrainSurfaceHeightAt(mesh, tiles, x, z), WATER_Y + 0.015) + TERRAIN_LIFT;
     };
     const g = buildBlueprintGhostGeometry(input, sampler);
     for (const p of this.passes) {

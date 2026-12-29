@@ -98,7 +98,11 @@ import {
 /** One undo / redo step: an edit diff, or (older entries) a whole-world snapshot. */
 import { AIRPORT_OVERLAP_REASON, airportPieceOverlap } from '../aviation.ts'; // [review-fix]
 import { SEAPORT_OVERLAP_REASON, seaportPieceOverlap } from '../seaport.ts';
-import { SERVICE_EXTENSION_OVERLAP_REASON, serviceExtensionOverlap } from '../serviceExtensions.ts';
+import {
+  SERVICE_EXTENSION_OVERLAP_REASON,
+  isServiceExtension,
+  serviceExtensionOverlap,
+} from '../serviceExtensions.ts';
 // [feat-living-waterfronts]
 // [/feat-living-waterfronts]
 import {
@@ -932,7 +936,8 @@ export function resolveDecreeStructureInWorld(host: ToolPreviewHost, tool: ToolI
     if (
       tool === 'civ_interchange_diamond' ||
       tool === 'civ_interchange_trumpet' ||
-      tool === 'civ_interchange_stack'
+      tool === 'civ_interchange_stack' ||
+      tool === 'civ_interchange_ddi'
     ) {
       return 'highway_interchange';
     }
@@ -1824,7 +1829,7 @@ export function previewToolBaseInWorld(host: ToolPreviewHost, tool: ToolId, coor
         let reasonLabel = viaduct ? VIADUCT_BLOCK_REASON : `Need flat ${dispW}×${dispH} dry site`;
         // [clean-tech] offshore wind / heliostat / battery / eco-arcology: era gate first, then say which rule failed
         if (!viaduct) {
-          if (st === 'eco_arcology' && !host.eraAllows(st)) {
+          if ((st === 'eco_arcology' || isServiceExtension(st)) && !host.eraAllows(st)) {
             const rush = getStructureTechNode(st);
             reasonLabel = `Requires ${ERA_DEFS[STRUCTURE_DEFS[st].minEra].name}${rush && chosen.techTreeEnabled ? ` (or Tech: ${rush.name})` : ''}`;
           } else {
@@ -1837,7 +1842,7 @@ export function previewToolBaseInWorld(host: ToolPreviewHost, tool: ToolId, coor
           }
         }
         // [review-fix] say why a piece cannot go on an existing airfield / terminal
-        if (!viaduct) {
+        if (!viaduct && (!isServiceExtension(st) || host.eraAllows(st))) {
           for (let dy = 0; dy < dispH; dy++) {
             for (let dx = 0; dx < dispW; dx++) {
               const ct = host.tiles[oy + dy]?.[ox + dx];
@@ -1868,7 +1873,8 @@ export function previewToolBaseInWorld(host: ToolPreviewHost, tool: ToolId, coor
           (st === 'cargo_seaport' ||
             st === 'cruise_terminal' ||
             st === 'cargo_quay' ||
-            st === 'cruise_pier') &&
+            st === 'cruise_pier' ||
+            st === 'ferry_transit_hub') &&
           !viaduct
         ) {
           const rush = getStructureTechNode(st);
@@ -2049,6 +2055,16 @@ export function previewToolBaseInWorld(host: ToolPreviewHost, tool: ToolId, coor
       tool === 'civ_road' &&
       !host.infiniteMana &&
       styleDef.minEra > chosen.era;
+    const blockedExtEra =
+      valid === 0 &&
+      !host.infiniteMana &&
+      (isServiceExtension(sampleSt) || sampleSt === 'ferry_transit_hub') &&
+      !host.eraAllows(sampleSt);
+    const blockedExtEraLabel = (() => {
+      if (!blockedExtEra) return '';
+      const rush = getStructureTechNode(sampleSt);
+      return `Requires ${ERA_DEFS[STRUCTURE_DEFS[sampleSt].minEra].name}${rush && chosen.techTreeEnabled ? ` (or Tech: ${rush.name})` : ''}`;
+    })();
     // An expressway drag that makes a junction also builds (and pays for) its interchange, or says it cannot
     let junctionSuffix = '';
     if (tool === 'civ_road' && host.activeRoadStyle === 'highway' && valid > 0) {
@@ -2102,15 +2118,17 @@ export function previewToolBaseInWorld(host: ToolPreviewHost, tool: ToolId, coor
                       : `${valid} blueprint(s)`
         : blockedEra
           ? `Requires ${ERA_DEFS[styleDef.minEra].name}`
-          : underViaduct && host.eraAllows(sampleSt)
-            ? VIADUCT_BLOCK_REASON
-            : airportBlocked
-              ? AIRPORT_OVERLAP_REASON // [review-fix]
-              : seaportBlocked
-                ? SEAPORT_OVERLAP_REASON
-                : serviceExtBlocked
-                  ? SERVICE_EXTENSION_OVERLAP_REASON
-                  : host.depositRefusal(tool, coords) ?? waterfrontVeto ?? host.keptCemeteryReason(coords) ?? 'Blocked';
+          : blockedExtEra
+            ? blockedExtEraLabel
+            : underViaduct && host.eraAllows(sampleSt)
+              ? VIADUCT_BLOCK_REASON
+              : airportBlocked
+                ? AIRPORT_OVERLAP_REASON // [review-fix]
+                : seaportBlocked
+                  ? SEAPORT_OVERLAP_REASON
+                  : serviceExtBlocked
+                    ? SERVICE_EXTENSION_OVERLAP_REASON
+                    : host.depositRefusal(tool, coords) ?? waterfrontVeto ?? host.keptCemeteryReason(coords) ?? 'Blocked';
 
     return {
       totalFaith: host.infiniteMana ? 0 : def.faithCost,

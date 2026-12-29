@@ -717,7 +717,22 @@ export function accumulateStructureCount(ctx: WorldContext, c: CivStructureCount
   else if (t.structure === 'townhouse') c.townhouses += yieldWt;
   else if (t.structure === 'villa') c.villas += yieldWt;
   else if (t.structure === 'apartment' || t.structure === 'loft_apartments') c.apartments += yieldWt;
-  else if (t.structure === 'farm') {
+  else if (t.structure === 'shophouse') {
+    c.houses += 0.6 * yieldWt;
+    c.specialtyComCount += 0.6 * yieldWt;
+    c.specialtyComGoldBonus += 1.9 * yieldWt * lvlMult;
+    c.specialtyLoreBonus += 0.6 * yieldWt * lvlMult;
+  } else if (t.structure === 'mixed_block') {
+    c.townhouses += 0.7 * yieldWt;
+    c.specialtyComCount += 0.8 * yieldWt;
+    c.specialtyComGoldBonus += 3.6 * yieldWt * lvlMult;
+    c.specialtyLoreBonus += 1.2 * yieldWt * lvlMult;
+  } else if (t.structure === 'mixed_tower') {
+    c.apartments += 0.8 * yieldWt;
+    c.specialtyComCount += yieldWt;
+    c.specialtyComGoldBonus += 5.4 * yieldWt * lvlMult;
+    c.specialtyLoreBonus += 2.2 * yieldWt * lvlMult;
+  } else if (t.structure === 'farm') {
     c.farms++;
     c.farmLevels += t.level * yieldWt;
     if (spec === 'agri_food') c.agriFoodBonus += 0.9 * yieldWt;

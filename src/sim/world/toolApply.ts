@@ -360,6 +360,7 @@ export function applyToolInWorld(
         const lane = t.elevatedDeck!;
         t.elevatedDeck = undefined;
         t.viaductHalt = undefined;
+        t.hasSoundBarriers = undefined;
         world.markTileDirty(c.x, c.y);
         deckTaken.set(t, true);
         cleared++;
@@ -388,6 +389,7 @@ export function applyToolInWorld(
       } else if (t.elevatedDeck || t.tunnelTube || t.isTunnel) {
         t.elevatedDeck = undefined;
         t.viaductHalt = undefined;
+        t.hasSoundBarriers = undefined;
         t.tunnelTube = undefined;
         t.isTunnel = false;
         world.markTileDirty(c.x, c.y);

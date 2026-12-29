@@ -794,7 +794,7 @@ export function canPlaceDecreeAtInWorld(
       return t.elevation === 0 && t.terrain === 'water';
     }
     if (st === 'tsunami_buoy') {
-      return t.elevation === 0 && (t.terrain === 'water' || t.terrain === 'deep_water') && t.structure === 'none';
+      return t.elevation === 0 && (t.terrain === 'water' || t.terrain === 'deep_water') && effectiveT.structure === 'none';
     }
     if (st === 'flood_dam') {
       if (t.structure === 'flood_dam') return false;
@@ -864,6 +864,14 @@ export function canPlaceDecreeAtInWorld(
     if (st === 'canal') {
       if (t.structure === 'canal') return (t.canalStyle ?? 'venetian') !== host.activeCanalStyle;
       return t.elevation >= 1 && t.elevation <= 2;
+    }
+    if (st === 'dock') {
+      return [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ].some(([dx, dy]) => inBounds(t.x + dx, t.y + dy) && isNavigableWater(host.tiles[t.y + dy][t.x + dx]));
     }
     if (st === 'ferry_terminal') {
       if (t.elevation !== 1 || effectiveT.structure === 'ferry_terminal') return false;

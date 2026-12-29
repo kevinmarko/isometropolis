@@ -4,7 +4,7 @@ const lineSfxMat = (mode: string): BuildSfxMaterial =>
   mode === 'bus' || mode === 'tour_bus' || mode === 'ferry' || mode === 'water_taxi' ? 'road' : 'metal';
 import type { LineBuilderOverlayState } from '../render/sprites.ts';
 import { TRANSIT_LINE_COLOR_SWATCHES, transitLineColor } from '../render3d/dynamic/transitService.ts';
-import { hubSupportsMode, isViaductStation } from '../sim/constants.ts';
+import { getMultiTileSize, hubSupportsMode, isViaductStation } from '../sim/constants.ts';
 import type { WorldState } from '../sim/engine.ts';
 import { Coord, MAP_SIZE, StructureType, Tile, TransitMode, ViewLayerMode } from '../types.ts';
 import type { HudView } from '../ui/hud.ts';
@@ -223,6 +223,7 @@ export interface LineBuilderDeps {
   getSound: () => SoundEngine;
   markUnsaved: () => void;
   refreshInspector: () => void;
+  onOpen?: () => void;
 }
 
 export function createLineBuilderController(deps: LineBuilderDeps) {
@@ -272,7 +273,11 @@ export function createLineBuilderController(deps: LineBuilderDeps) {
     let bestD = 1.6;
     for (const c of candidates) {
       if (c.x === anchor.x && c.y === anchor.y) return c;
-      const d = Math.hypot(c.x - tile.x, c.y - tile.y);
+      const ct = state.tiles[c.y]?.[c.x];
+      const { w: mw, h: mh } = ct ? getMultiTileSize(ct) : { w: 1, h: 1 };
+      const distX = tile.x < c.x ? c.x - tile.x : tile.x >= c.x + mw ? tile.x - (c.x + mw - 1) : 0;
+      const distY = tile.y < c.y ? c.y - tile.y : tile.y >= c.y + mh ? tile.y - (c.y + mh - 1) : 0;
+      const d = Math.hypot(distX, distY);
       if (d < bestD) {
         bestD = d;
         best = c;
@@ -455,6 +460,7 @@ export function createLineBuilderController(deps: LineBuilderDeps) {
       insertAt: null,
     };
     invalidateHoverCache();
+    deps.onOpen?.();
     if (mode === 'metro') {
       deps.toggleUndergroundMode('underground');
     } else {

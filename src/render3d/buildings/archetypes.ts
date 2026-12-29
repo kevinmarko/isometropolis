@@ -1750,8 +1750,12 @@ function buildMixedUseInner(lot: Lot, mode: 'legacy' | 'mixed_block'): void {
   }
   if (!boarded && !oldTown) {
     if (mode === 'mixed_block') {
-      balconyRow(f, u0 + 0.03, u1 - 0.03, v1, 0.008 + gH + FLOOR_H, 0.022, shade(trim, 0.96), MIXED_STEEL, true);
-      if (floors >= 5) balconyRow(f, u0 + 0.03, u1 - 0.03, v1, 0.008 + gH + FLOOR_H * 2, 0.022, shade(trim, 0.96), MIXED_STEEL, true);
+      const fu0 = corner === 3 ? u0 + 0.11 : u0 + 0.03;
+      const fu1 = corner === 1 ? u1 - 0.11 : u1 - 0.03;
+      if (fu1 - fu0 > 0.1) {
+        balconyRow(f, fu0, fu1, v1, 0.008 + gH + FLOOR_H, 0.022, shade(trim, 0.96), MIXED_STEEL, true);
+        if (floors >= 5) balconyRow(f, fu0, fu1, v1, 0.008 + gH + FLOOR_H * 2, 0.022, shade(trim, 0.96), MIXED_STEEL, true);
+      }
     }
     if (corner >= 0 && v1 - v0 > 0.5) {
       const sEdge = corner === 1 ? u1 : u0;
