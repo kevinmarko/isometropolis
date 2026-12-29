@@ -34,6 +34,7 @@ import {
   ViewLayerMode,
 } from '../types.ts';
 import type { HudView } from '../ui/hud.ts';
+import { buildRelocateAction } from '../ui/hud/tileInspector.ts';
 import { cardActionsFor, shownUpgrade } from '../ui/inspectActions.ts';
 import type { UxHud } from '../ui/uxTooling.ts';
 
@@ -423,12 +424,14 @@ export function createCameraAndInspectController(deps: CameraAndInspectDeps) {
     const shown = focus ? state.tiles[focus.y]?.[focus.x] : undefined;
     const onLot = shown && (shown.multiTileOrigin?.x ?? shown.x) === ax && (shown.multiTileOrigin?.y ?? shown.y) === ay;
     const chosen = state.getChosenCiv();
+    const targetTile = onLot ? shown : anchorTile;
     return {
       actions: cardActionsFor({
-        tile: onLot ? shown : anchorTile,
+        tile: targetTile,
         era: state.infiniteMana ? MAX_ERA : chosen.era,
         playerCivId: chosen.id,
         upgrade: onLot ? shownUpgrade(document) : undefined,
+        relocate: buildRelocateAction(state, targetTile),
       }),
       canRouteQuery: canInspectRoutesOnTile(anchorTile),
       routeQueryOn: deps.getRouteQueryActive(),

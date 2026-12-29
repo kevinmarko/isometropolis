@@ -381,6 +381,15 @@ export class HudView {
       const btn = typeof target?.closest === 'function' ? target.closest<HTMLButtonElement>('button[data-forward-action]') : null;
       forwardInspectorAction(btn?.dataset?.forwardAction, document, (m) => this.announce(m));
     });
+    // Relocate picks up the selected building and enters the interactive ghost placement session.
+    this.inspectActionsEl?.addEventListener?.('click', (e: Event) => {
+      const target = e.target as HTMLElement | null;
+      const btn = typeof target?.closest === 'function' ? target.closest<HTMLButtonElement>('button[data-relocate-x]') : null;
+      if (!btn || btn.disabled) return;
+      const x = Number(btn.dataset.relocateX);
+      const y = Number(btn.dataset.relocateY);
+      if (Number.isFinite(x) && Number.isFinite(y)) this.onRelocateBuilding?.(x, y);
+    });
   }
 
   /** Set by main: the Living Inspector's Reroll / Pick / Original buttons for the lot whose origin is (x, y). */
@@ -388,6 +397,9 @@ export class HudView {
 
   /** Set by main: after a Smart Fix pill picks its tool, outline where the fix belongs and fly there. */
   public onSmartFix?: (x: number, y: number) => void;
+
+  /** Set by main: enter Relocate mode for the building anchored at (x, y). */
+  public onRelocateBuilding?: (x: number, y: number) => void;
 
   /** Set by main: the Route Query rows, beside the inspector (src/ui/routeQueryPanel.ts). */
   public routePanel: Pick<RouteQueryPanel, 'update'> | null = null;

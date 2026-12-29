@@ -46,6 +46,11 @@ import {
   type PlacementValidationHost,
 } from './world/placementValidation.ts';
 import {
+  canRelocateSourceInWorld,
+  canRelocateToInWorld,
+  relocateBuildingInWorld,
+} from './world/relocateBuilding.ts';
+import {
   PACKED_TILE_BYTES,
   PACKED_RESOURCE_BYTE,
   PACKED_RESOURCE_SHIFT,
@@ -2533,6 +2538,32 @@ export class WorldState implements WorldContext {
     y: number
   ): { ok: true; level: number; cost: number } | { ok: false; reason: string } {
     return upgradeServiceBuildingInWorld(this, x, y, (label, cap) => this.pushEditHistory(label, cap));
+  }
+
+  public canRelocateSource(x: number, y: number): import('../types.ts').RelocateSourceInfo {
+    return canRelocateSourceInWorld(this, x, y);
+  }
+
+  public canRelocateTo(
+    srcX: number,
+    srcY: number,
+    dstX: number,
+    dstY: number,
+    rot?: 0 | 1 | 2 | 3
+  ): import('../types.ts').RelocateTargetPreview {
+    return canRelocateToInWorld(this, srcX, srcY, dstX, dstY, rot);
+  }
+
+  public relocateBuilding(
+    srcX: number,
+    srcY: number,
+    dstX: number,
+    dstY: number,
+    rot?: 0 | 1 | 2 | 3
+  ): import('../types.ts').RelocateOutcome {
+    return relocateBuildingInWorld(this, srcX, srcY, dstX, dstY, rot, (label, cap) =>
+      this.pushEditHistory(label, cap)
+    );
   }
 
   public upgradeTransitBuilding(

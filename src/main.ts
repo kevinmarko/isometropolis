@@ -278,6 +278,8 @@ const stamps = createStampSessionsController({
   setSelectedTile: (c) => {
     selectedTile = c;
   },
+  openBuildingInspect: (x, y) => openBuildingInspect(x, y),
+  closeBuildingInspect: () => closeBuildingInspect(),
   markUnsaved,
   markInteractiveCommit: () => {
     pendingInteractiveCommit = true;
@@ -797,6 +799,7 @@ function resetUiForNewWorld(): void {
   pendingInteractiveCommit = false;
   stamps.clearActiveThemeParkStamp();
   stamps.clearActiveCustomCoasterStamp();
+  stamps.clearActiveRelocate();
   // [feat-blueprints]
   cancelBlueprintModes(true);
   // [/feat-blueprints]
@@ -956,6 +959,7 @@ const sculptMode = createLazySculptMode({
     cancelBlueprintModes(true);
     stamps.clearActiveThemeParkStamp();
     stamps.clearActiveCustomCoasterStamp();
+    stamps.clearActiveRelocate();
   },
   onTerrainMutated: () => {
     markUnsaved();
@@ -1171,7 +1175,7 @@ function toolCursor(): string {
   if (spacePan.held) return 'grab';
   if (sculptMode.isActive()) return 'crosshair';
   if (activeTool === 'pan') return 'grab';
-  if (stamps.getActiveThemeParkStamp() || stamps.getActiveCustomCoasterStamp()) return 'crosshair';
+  if (stamps.getActiveThemeParkStamp() || stamps.getActiveCustomCoasterStamp() || stamps.isRelocateActive()) return 'crosshair';
   // [feat-blueprints]
   if (blueprintsActive()) return 'crosshair';
   // [/feat-blueprints]
@@ -1194,6 +1198,7 @@ function syncSculptBrushFromSliders(): void {
 function selectTool(tool: ToolId): void {
   stamps.clearActiveThemeParkStamp();
   stamps.clearActiveCustomCoasterStamp();
+  stamps.clearActiveRelocate();
   // [feat-blueprints]
   cancelBlueprintModes(true);
   // [/feat-blueprints]
@@ -1554,6 +1559,11 @@ function updatePreview(): void {
     return;
   }
   // [/feat-blueprints]
+  if (stamps.isRelocateActive()) {
+    currentCorridorPlan = null;
+    stamps.updateRelocatePreview(hoverTile);
+    return;
+  }
   if (!isRoadStampTool(activeTool)) {
     stamps.setBlueprintGhostInput(null);
   }
@@ -3281,6 +3291,16 @@ window.addEventListener('keydown', (e) => {
   // [feat-blueprints]
   if (!focusOnControl && handleBlueprintKey(e)) return;
   // [/feat-blueprints]
+  if (!focusOnControl && stamps.isRelocateActive() && e.key.toUpperCase() === 'R' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+    e.preventDefault();
+    stamps.rotateRelocateSession();
+    return;
+  }
+  if (e.key === 'Escape' && stamps.isRelocateActive()) {
+    e.preventDefault();
+    stamps.cancelRelocateSession(false);
+    return;
+  }
   if (!focusOnControl && stamps.getActiveCustomCoasterStamp() && e.key.toUpperCase() === 'R' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
     e.preventDefault();
     rotateCustomCoasterStamp();
@@ -3734,6 +3754,10 @@ hud.onSmartFix = (x, y) => {
   );
   flyTo(target.focus.x, target.focus.y, Math.min(2.2, Math.max(0.9, 18 / (span + 6))), 900);
   hud.announce(`${rec.label}: ${target.hint}`);
+};
+
+hud.onRelocateBuilding = (x, y) => {
+  stamps.startRelocateSession(x, y);
 };
 
 const tour: TourController = new TourController({
