@@ -108,10 +108,27 @@ function usualArea(st: StructureType): number {
 
 const priceCache = new Map<StructureType, number>();
 
+/** Modest flat per-tick upkeep for modular service building extensions (sim/serviceExtensions.ts). */
+const SERVICE_EXTENSION_UPKEEP: Partial<Record<StructureType, number>> = {
+  hospital_ambulance_bay: 0.8,
+  hospital_research_wing: 1.5,
+  hospital_helipad: 1.2,
+  school_sports_field: 0.5,
+  school_library_annex: 0.7,
+  fire_extra_bay: 0.8,
+  fire_hazmat_unit: 1.3,
+  landfill_sorting_plant: 1.1,
+};
+
 /** Gold per tick one level-1, one-tile building of a kind costs to run (0 for roads, services and exempt kinds). */
 export function baseRunningCost(st: StructureType): number {
   let v = priceCache.get(st);
   if (v !== undefined) return v;
+  const extUpkeep = SERVICE_EXTENSION_UPKEEP[st];
+  if (extUpkeep !== undefined) {
+    priceCache.set(st, extUpkeep);
+    return extUpkeep;
+  }
   const def = STRUCTURE_DEFS[st];
   if (!def || PER_TILE_COST.has(st) || st === 'park' || NO_RUNNING_COST.has(st) || serviceKindOf(st)) v = 0;
   else {

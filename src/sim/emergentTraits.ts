@@ -54,6 +54,7 @@ const MARITIME_ANCHOR_STRUCTURES: ReadonlySet<StructureType> = new Set([
   'cargo_seaport',
   'cargo_quay',
   'ferry_terminal',
+  'ferry_transit_hub',
   'cruise_terminal',
 ]);
 
@@ -71,6 +72,7 @@ const PORT_DISTRICT_STRUCTURES: ReadonlySet<StructureType> = new Set([
   'freight_depot',
   'warehouse',
   'ferry_terminal',
+  'ferry_transit_hub',
   'cruise_terminal',
   'refinery',
 ]);

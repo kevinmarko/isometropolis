@@ -19,6 +19,7 @@ import {
   StructureType,
   Tile,
   ToolId,
+  TransitMode,
   UnitRole,
   WarRelicId,
   WarRelicState,
@@ -186,6 +187,8 @@ export const TOURISM_GATEWAY_STRUCTURES: ReadonlySet<StructureType> = new Set<St
   'ferry_terminal',
   'grand_central',
   'grand_central_hall',
+  'transit_hub',
+  'ferry_transit_hub',
   'train_station',
   'gondola_station',
   'funicular_station',
@@ -376,6 +379,10 @@ export function getFixedMultiTileDims(st: StructureType, rot?: 0 | 1 | 2 | 3): {
   // [feat-transit-engineering]
   else if (st === 'grand_central_hall') dims = { w: 3, h: 3 };
   // [/feat-transit-engineering]
+  // [feat-transit-hubs]
+  else if (st === 'transit_hub') dims = { w: 2, h: 2 };
+  else if (st === 'ferry_transit_hub') dims = { w: 3, h: 2 };
+  // [/feat-transit-hubs]
   // [feat-living-waterfronts]
   else if (st === 'reserve_lodge' || st === 'arcade_pier' || st === 'marina_berth' || st === 'yacht_club') dims = { w: 2, h: 1 };
   else if (st === 'wildlife_enclosure') dims = { w: 2, h: 2 };
@@ -410,6 +417,14 @@ export function getFixedMultiTileDims(st: StructureType, rot?: 0 | 1 | 2 | 3): {
   // [feat-hydro-dam]
   else if (st === 'hydro_dam') dims = { w: 2, h: 2 };
   // [/feat-hydro-dam]
+  // Modular service building extensions (sim/serviceExtensions.ts)
+  else if (
+    st === 'hospital_research_wing' ||
+    st === 'school_sports_field' ||
+    st === 'landfill_sorting_plant'
+  ) {
+    dims = { w: 2, h: 1 };
+  }
   // [feat-modular-industry]
   else if (st === 'sawmill') dims = { w: 2, h: 1 };
   else if (st === 'paper_mill' || st === 'ore_extractor') dims = { w: 2, h: 2 };
@@ -607,8 +622,55 @@ export function canMergeMultiTileBuilding(st: StructureType): boolean {
     st !== 'service_plaza' &&
     st !== 'mayors_statue' &&
     st !== 'parking_garage' &&
+    st !== 'hospital_ambulance_bay' &&
+    st !== 'hospital_research_wing' &&
+    st !== 'hospital_helipad' &&
+    st !== 'school_sports_field' &&
+    st !== 'school_library_annex' &&
+    st !== 'fire_extra_bay' &&
+    st !== 'fire_hazmat_unit' &&
+    st !== 'landfill_sorting_plant' &&
+    st !== 'transit_hub' &&
+    st !== 'ferry_transit_hub' &&
     !isMegaWonder(st)
   );
+}
+
+/** Unified multi-modal transit hub predicates shared by sim, render3d, and line builder UI. */
+export function isUrbanTransitHub(st: StructureType | undefined): boolean {
+  return st === 'grand_central_hall' || st === 'transit_hub';
+}
+
+export function isCoastalTransitHub(st: StructureType | undefined): boolean {
+  return st === 'ferry_transit_hub';
+}
+
+export function isMultiModalHub(st: StructureType | undefined): boolean {
+  return st === 'grand_central_hall' || st === 'transit_hub' || st === 'ferry_transit_hub';
+}
+
+export function hubSupportsMode(st: StructureType | undefined, mode: TransitMode): boolean {
+  if (st === 'grand_central_hall' || st === 'transit_hub') {
+    return (
+      mode === 'metro' ||
+      mode === 'rail' ||
+      mode === 'el_rail' ||
+      mode === 'hsr' ||
+      mode === 'tram' ||
+      mode === 'bus' ||
+      mode === 'tour_bus'
+    );
+  }
+  if (st === 'ferry_transit_hub') {
+    return (
+      mode === 'ferry' ||
+      mode === 'water_taxi' ||
+      mode === 'bus' ||
+      mode === 'tour_bus' ||
+      mode === 'metro'
+    );
+  }
+  return false;
 }
 
 const SIZABLE_DECREE_TOOLS: ReadonlySet<ToolId> = new Set<ToolId>([
@@ -1987,6 +2049,10 @@ export function getStructureServiceRadius(
       return Math.max(8, Math.round(8 * transitDept * transitGrow * rMult));
     case 'grand_central_hall':
       return Math.max(10, Math.round(10 * transitDept * transitGrow * rMult));
+    case 'transit_hub':
+      return Math.max(8, Math.round(8 * transitDept * transitGrow * rMult));
+    case 'ferry_transit_hub':
+      return Math.max(7, Math.round(7 * transitDept * transitGrow * rMult));
     case 'gondola_station':
     case 'funicular_station':
       return Math.max(5, Math.round(5 * transitDept * transitGrow * rMult));

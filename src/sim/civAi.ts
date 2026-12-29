@@ -38,6 +38,7 @@ import {
   type ServiceGap,
   type ServiceKind,
 } from './serviceCapacity.ts';
+import { getCivExtensionTotals } from './serviceExtensions.ts';
 import { COAL_MINE_DRAIN_PER_TICK, ERA_DEFS, OIL_DERRICK_DRAIN_PER_TICK, MAX_ERA, STRUCTURE_DEFS, coalSaleForPolicy, oilSaleForPolicy, getDepartmentBudgetMult, isViaductStation, getAiDefaultMultiTileDims, getMultiTileSize, getStructureDensityTier, getStructureZoneCategory, hasSubwayStation, isMegaWonder, isMultiTile, isMultiTilePrimary, lotCapacityMult, lotRadiusMult, eraWeight } from './constants.ts';
 import {
   CitySystemsReport,
@@ -2315,10 +2316,11 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
         });
       }
     }
+    const extFleetTotals = getCivExtensionTotals(ctx, civ.id);
     spawnFleetVehicle(
       'fire_engine',
       (t) => t.structure === 'fire_station' || t.structure === 'fire_aviation_base',
-      Math.min(3, stat.fireStations)
+      Math.min(3 + extFleetTotals.extraFireVehicles, stat.fireStations + extFleetTotals.extraFireVehicles)
     );
     // Incidents only exist for the player's civ, so AI police cars would patrol forever and eat the unit cap.
     if (civ.id === ctx.chosenCivId) {
@@ -2334,7 +2336,9 @@ export function* stepCivilizationsTickSteps(ctx: WorldContext): Generator<
         t.structure === 'hospital' ||
         t.structure === 'neighborhood_clinic' ||
         t.structure === 'medical_research_center',
-      stat.hospitals > 0 && (civ.population >= 18 || stat.plaguedTiles > 0) ? Math.min(3, Math.ceil(stat.hospitals)) : 0
+      stat.hospitals > 0 && (civ.population >= 18 || stat.plaguedTiles > 0)
+        ? Math.min(3 + extFleetTotals.extraMedicalVehicles, Math.ceil(stat.hospitals) + extFleetTotals.extraMedicalVehicles)
+        : 0
     );
     // The same rule units.ts applies to a hearse's home, plus a road to set out on. Spawning somewhere a hearse cannot
     // stay would despawn it at once.
@@ -3468,6 +3472,7 @@ export function findBuildSiteNearDockWater(ctx: WorldContext, civ: Civilization,
         (isFishingHub(t.structure) ||
           t.structure === 'sea_fort' ||
           t.structure === 'ferry_terminal' ||
+          t.structure === 'ferry_transit_hub' ||
           t.structure === 'cargo_seaport' ||
           t.structure === 'cargo_quay' ||
           t.structure === 'cruise_terminal' ||

@@ -225,13 +225,13 @@ export function stepFerryUnit(
   dt: number
 ): void {
   const homeTile = ctx.tiles[u.homeY]?.[u.homeX];
-  if (!homeTile || (homeTile.structure !== 'ferry_terminal' && homeTile.structure !== 'dock')) {
+  if (!homeTile || (homeTile.structure !== 'ferry_terminal' && homeTile.structure !== 'ferry_transit_hub' && homeTile.structure !== 'dock')) {
     u.hp = 0;
     return;
   }
   if (u.railDestX !== undefined && u.railDestY !== undefined) {
     const destTile = ctx.tiles[u.railDestY]?.[u.railDestX];
-    if (!destTile || (destTile.structure !== 'ferry_terminal' && destTile.structure !== 'dock')) {
+    if (!destTile || (destTile.structure !== 'ferry_terminal' && destTile.structure !== 'ferry_transit_hub' && destTile.structure !== 'dock')) {
       u.hp = 0;
       return;
     }
@@ -555,7 +555,8 @@ export function stepCargoShipUnit(ctx: WorldContext, u: UnitAgent, civ: Civiliza
         pt.ownerCivId !== civ.id &&
         (pt.structure === 'dock' ||
           pt.structure === 'cargo_seaport' ||
-          pt.structure === 'ferry_terminal')
+          pt.structure === 'ferry_terminal' ||
+          pt.structure === 'ferry_transit_hub')
       ) {
         if (areCivsNonHostile(ctx, civ.id, pt.ownerCivId)) {
           partnerCivId = pt.ownerCivId;
@@ -824,7 +825,14 @@ function findWaterTaxiPath(
 
 export function stepWaterTaxiUnit(ctx: WorldContext, u: UnitAgent, civ: Civilization, dt: number): void {
   const homeTile = ctx.tiles[u.homeY]?.[u.homeX];
-  if (!homeTile || homeTile.ownerCivId !== civ.id || (homeTile.structure !== 'water_taxi_stop' && homeTile.structure !== 'ferry_terminal' && homeTile.structure !== 'quay')) {
+  if (
+    !homeTile ||
+    homeTile.ownerCivId !== civ.id ||
+    (homeTile.structure !== 'water_taxi_stop' &&
+      homeTile.structure !== 'ferry_terminal' &&
+      homeTile.structure !== 'ferry_transit_hub' &&
+      homeTile.structure !== 'quay')
+  ) {
     u.hp = 0;
     return;
   }
@@ -962,6 +970,7 @@ export function stepCruiseShipUnit(ctx: WorldContext, u: UnitAgent, civ: Civiliz
         pt.ownerCivId !== civ.id &&
         (pt.structure === 'cruise_terminal' ||
           pt.structure === 'ferry_terminal' ||
+          pt.structure === 'ferry_transit_hub' ||
           pt.structure === 'dock' ||
           pt.structure === 'cargo_seaport')
       ) {

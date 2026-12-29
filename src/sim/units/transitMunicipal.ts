@@ -1634,7 +1634,8 @@ function stepTraderUnit(ctx: WorldContext, u: UnitAgent, civ: Civilization, dt: 
           t.structure === 'tavern' ||
           t.structure === 'office_tower' ||
           t.structure === 'cargo_seaport' ||
-          t.structure === 'ferry_terminal') &&
+          t.structure === 'ferry_terminal' ||
+          t.structure === 'ferry_transit_hub') &&
         Math.hypot(t.x + 0.5 - u.x, t.y + 0.5 - u.y) > 3.5 &&
         Math.hypot(t.x + 0.5 - u.lastPayoutX!, t.y + 0.5 - u.lastPayoutY!) >= 3.0 &&
         (t.ownerCivId === civ.id ||

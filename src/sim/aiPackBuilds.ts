@@ -685,6 +685,7 @@ export function stepAiPackBuild(
     else if (
       st === 'dock' ||
       st === 'ferry_terminal' ||
+      st === 'ferry_transit_hub' ||
       st === 'cruise_terminal' ||
       st === 'seawall' ||
       st === 'quay' ||

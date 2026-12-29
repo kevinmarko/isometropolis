@@ -291,6 +291,16 @@ const STRUCTURE_EXHAUSTIVE: Record<StructureType, true> = {
   shophouse: true,
   mixed_block: true,
   mixed_tower: true,
+  hospital_ambulance_bay: true,
+  hospital_research_wing: true,
+  hospital_helipad: true,
+  school_sports_field: true,
+  school_library_annex: true,
+  fire_extra_bay: true,
+  fire_hazmat_unit: true,
+  landfill_sorting_plant: true,
+  transit_hub: true,
+  ferry_transit_hub: true,
   sawmill: true,
   paper_mill: true,
   ore_extractor: true,
@@ -843,9 +853,9 @@ beforeAll(() => {
 // ---------------------------------------------------------------------------
 
 describe('Tier 1 — StructureType × 186 Exhaustive 3D Partition & Multi-Tile Ownership', () => {
-  it('enforces exact 236 StructureType values and emits 0 non-terrain verts for "none"', () => {
-    expect(ALL_STRUCTURES).toHaveLength(236); // +24 [origin/main] +5 [roadmap] +3 [feat-mixed-use-zoning] +6 [modular-industry] +4 [telecom-corrections] +3 [disaster-prep]
-    expect(NON_NONE_STRUCTURES).toHaveLength(235);
+  it('enforces exact 246 StructureType values and emits 0 non-terrain verts for "none"', () => {
+    expect(ALL_STRUCTURES).toHaveLength(246); // +24 [origin/main] +5 [roadmap] +3 [feat-mixed-use-zoning] +8 [feat-service-extensions] +2 [feat-transit-hubs] +6 [modular-industry] +4 [telecom-corrections] +3 [disaster-prep]
+    expect(NON_NONE_STRUCTURES).toHaveLength(245);
 
     const world = createIsolatedWorld();
     clearMap(world, 'sand', 1);

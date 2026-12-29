@@ -336,6 +336,7 @@ const WATERFRONT_GATEWAY_STRUCTURES: ReadonlySet<StructureType> = new Set([
   'shore_boardwalk',
   'arcade_pier',
   'ferry_terminal',
+  'ferry_transit_hub',
   'cruise_terminal',
   'cruise_pier',
   'water_taxi_stop',

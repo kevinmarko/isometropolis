@@ -2975,6 +2975,7 @@ export class WorldState implements WorldContext {
     const TRADE_STRUCTS = new Set<string>([
       'dock',
       'ferry_terminal',
+      'ferry_transit_hub',
       'cargo_seaport',
       'cruise_terminal',
       'sea_fort',

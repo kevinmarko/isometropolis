@@ -17,6 +17,7 @@ import { STRUCTURE_DEFS } from './constants.ts';
 import { fundingEffect, fundingIdForResponder, fundingPct } from './budget.ts';
 import { isCrisisEnabled } from './crisisSettings.ts';
 import { getServiceStrength } from './serviceCapacity.ts';
+import { getCivExtensionTotals, isIndustrialFireStructure } from './serviceExtensions.ts';
 
 // [review-fix] Unit-cap exemption for short-lived municipal responders and express transit.
 /** The world stops spawning ambient units (workers, traders, strays) at this many units. */
@@ -102,7 +103,11 @@ export function incidentStrengthFactor(ctx: WorldContext, inc: Pick<CityIncident
 /** Multiplier on on-scene work speed for an incident (1 for a fire or crime at 100 % funding). */
 export function incidentWorkMult(ctx: WorldContext, inc: CityIncident, role: UnitRole): number {
   const eff = responderEfficiency(ctx.getCiv(inc.civId), role);
-  return isCivicHazardKind(inc.kind) ? eff * incidentStrengthFactor(ctx, inc) : eff;
+  let mult = isCivicHazardKind(inc.kind) ? eff * incidentStrengthFactor(ctx, inc) : eff;
+  if (inc.kind === 'fire' && role === 'fire_engine' && isIndustrialFireStructure(inc.structure)) {
+    mult *= getCivExtensionTotals(ctx, inc.civId).indFireWorkMult;
+  }
+  return mult;
 }
 
 /** Real seconds an incident waits before its first responder rolls (0 at full funding). */
@@ -119,7 +124,11 @@ export function respondersPerStation(civ: Pick<Civilization, 'serviceFunding' | 
 /** Drive-speed multiplier for a dispatched responder (1 at 100 % funding). */
 export function responderDriveMult(ctx: WorldContext, civId: number | null, role: UnitRole): number {
   if (civId === null) return 1;
-  return responderEfficiency(ctx.getCiv(civId), role);
+  let mult = responderEfficiency(ctx.getCiv(civId), role);
+  if (role === 'medic_cart') {
+    mult *= 1 + getCivExtensionTotals(ctx, civId).maxHospitalDriveSpeedMultAdd;
+  }
+  return mult;
 }
 
 /** Whether a civic hazard kind may start under the crisis switches (blackout needs power grid and disasters on). */

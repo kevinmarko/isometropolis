@@ -428,6 +428,20 @@ export type StructureType =
   | 'mixed_block'
   | 'mixed_tower'
   // [/feat-mixed-use-zoning]
+  // [feat-service-extensions] (appended; never reorder PACKED_STRUCTURES)
+  | 'hospital_ambulance_bay'
+  | 'hospital_research_wing'
+  | 'hospital_helipad'
+  | 'school_sports_field'
+  | 'school_library_annex'
+  | 'fire_extra_bay'
+  | 'fire_hazmat_unit'
+  | 'landfill_sorting_plant'
+  // [/feat-service-extensions]
+  // [feat-transit-hubs] (appended; never reorder PACKED_STRUCTURES)
+  | 'transit_hub'
+  | 'ferry_transit_hub'
+  // [/feat-transit-hubs]
   // [feat-modular-industry] (appended; never reorder PACKED_STRUCTURES)
   | 'sawmill'
   | 'paper_mill'
@@ -751,6 +765,20 @@ export type ToolId =
   // [feat-hydro-dam]
   | 'civ_hydro_dam'
   // [/feat-hydro-dam]
+  // [feat-service-extensions]
+  | 'civ_hospital_ambulance_bay'
+  | 'civ_hospital_research_wing'
+  | 'civ_hospital_helipad'
+  | 'civ_school_sports_field'
+  | 'civ_school_library_annex'
+  | 'civ_fire_extra_bay'
+  | 'civ_fire_hazmat_unit'
+  | 'civ_landfill_sorting_plant'
+  // [/feat-service-extensions]
+  // [feat-transit-hubs]
+  | 'civ_transit_hub'
+  | 'civ_ferry_transit_hub'
+  // [/feat-transit-hubs]
   // [feat-modular-industry]
   | 'civ_sawmill'
   | 'civ_paper_mill'

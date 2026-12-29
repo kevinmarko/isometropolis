@@ -489,6 +489,8 @@ function hasCivicAuraNearby(ctx: WorldContext, civId: number, x: number, y: numb
         t.structure === 'observation_tower' ||
         t.structure === 'spaceport' ||
         t.structure === 'ferry_terminal' ||
+        t.structure === 'ferry_transit_hub' ||
+        t.structure === 'transit_hub' ||
         isMegaWonder(t.structure)
       ) {
         return true;

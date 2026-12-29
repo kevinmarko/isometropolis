@@ -154,6 +154,15 @@ const NEEDS_MORE: ReadonlySet<ToolId> = new Set<ToolId>([
   'civ_offshore_wind',
   'civ_arcade_pier',
   'civ_hydro_dam',
+  'civ_hospital_ambulance_bay',
+  'civ_hospital_research_wing',
+  'civ_hospital_helipad',
+  'civ_school_sports_field',
+  'civ_school_library_annex',
+  'civ_fire_extra_bay',
+  'civ_fire_hazmat_unit',
+  'civ_landfill_sorting_plant',
+  'civ_ferry_transit_hub',
   'zone_dezone',
   'erase_district',
   'paint_beach',
@@ -194,6 +203,36 @@ describe('toolCost', () => {
     expect(built.has('civ_outpost')).toBe(true);
     expect(built.has('civ_interchange_stack')).toBe(true);
     expect(built.size).toBeGreaterThan(200);
+  });
+
+  it('badge matches what placing charges for all 8 modular service extensions', () => {
+    const w = flatWorld();
+    const cases: ReadonlyArray<[ToolId, ToolId, Coord, Coord]> = [
+      ['civ_hospital', 'civ_hospital_ambulance_bay', { x: 20, y: 20 }, { x: 21, y: 20 }],
+      ['civ_hospital', 'civ_hospital_research_wing', { x: 20, y: 20 }, { x: 20, y: 21 }],
+      ['civ_hospital', 'civ_hospital_helipad', { x: 20, y: 20 }, { x: 19, y: 20 }],
+      ['civ_school', 'civ_school_sports_field', { x: 40, y: 20 }, { x: 41, y: 20 }],
+      ['civ_school', 'civ_school_library_annex', { x: 40, y: 20 }, { x: 39, y: 20 }],
+      ['civ_fire', 'civ_fire_extra_bay', { x: 60, y: 20 }, { x: 61, y: 20 }],
+      ['civ_fire', 'civ_fire_hazmat_unit', { x: 60, y: 20 }, { x: 59, y: 20 }],
+      ['civ_landfill', 'civ_landfill_sorting_plant', { x: 80, y: 20 }, { x: 81, y: 20 }],
+    ];
+    for (const [parentTool, extTool, parentAt, extAt] of cases) {
+      if (w.tiles[parentAt.y][parentAt.x].structure === 'none') {
+        expect(place(w, parentTool, [parentAt]).applied, parentTool).toBeGreaterThan(0);
+      }
+      const { spent, applied } = place(w, extTool, [extAt]);
+      expect(applied, extTool).toBeGreaterThan(0);
+      expect(spent, extTool).toEqual(priced(w, extTool));
+    }
+  });
+
+  it('badge matches what placing charges for coastal civ_ferry_transit_hub', () => {
+    const w = flatWorld();
+    water(w, 60, 62, 10, 6);
+    const { spent, applied } = place(w, 'civ_ferry_transit_hub', [{ x: 60, y: 60 }]);
+    expect(applied).toBeGreaterThan(0);
+    expect(spent).toEqual(priced(w, 'civ_ferry_transit_hub'));
   });
 
   it('badge matches what placing charges beside a highway, on open sea and over a shore', () => {

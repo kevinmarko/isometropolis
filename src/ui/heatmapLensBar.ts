@@ -19,7 +19,7 @@ export const HEATMAP_LENS_CSS = `
 .heatmap-lens-swatches{display:flex;flex-wrap:wrap;gap:6px;font-size:10px;color:#cbd5e1}
 .heatmap-lens-swatch{display:inline-flex;align-items:center;gap:3px}
 .heatmap-lens-swatch i{width:9px;height:9px;border-radius:2px;display:inline-block;border:1px solid rgba(255,255,255,.25)}
-body.photo-mode .heatmap-lens-bar,body.coaster-ride-active .heatmap-lens-bar,body.underground-active .heatmap-lens-bar{display:none!important}
+body.photo-mode .heatmap-lens-bar,body.coaster-ride-active .heatmap-lens-bar,body.underground-active .heatmap-lens-bar,body:has(#line-builder-bar:not([hidden])) .heatmap-lens-bar{display:none!important}
 .heatmap-lens-bar.collapsed .hl-items,.heatmap-lens-bar.collapsed .heatmap-lens-legend{display:none}
 `;
 

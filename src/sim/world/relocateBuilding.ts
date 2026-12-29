@@ -8,6 +8,7 @@ import {
   getFixedMultiTileDims,
   getMultiTileSize,
   isHighwayTile,
+  isMultiModalHub,
   isMultiTile2x1Base,
   isMultiTile2x2,
 } from '../constants.ts';
@@ -32,6 +33,7 @@ import { reefClimateOf, reservePlacementVeto, reserveRelaxesTerrain } from '../n
 import { canBuildOver } from '../placementRules.ts';
 import { airportPieceOverlap } from '../aviation.ts';
 import { seaportPieceOverlap } from '../seaport.ts';
+import { serviceExtensionOverlap, serviceExtensionPlacementVeto } from '../serviceExtensions.ts';
 import { needsWaterIntake, touchesIntakeWater } from '../utilities/common.ts';
 import { waterfrontPlacementVeto } from '../waterfront.ts';
 import {
@@ -153,7 +155,7 @@ function computeRelocateCost(
 }
 
 function maskTileForPreview(cell: Tile, ignore: RelocateIgnoreContext): Tile {
-  const movingSubway = ignore.structure === 'metro_station' || ignore.structure === 'grand_central_hall';
+  const movingSubway = ignore.structure === 'metro_station' || isMultiModalHub(ignore.structure);
   return {
     ...cell,
     structure: 'none',
@@ -341,17 +343,38 @@ function diagnosePlacementFailure(
     const climate = reefClimateOf(world.climate, world.mapPreset);
     const veto =
       reservePlacementVeto(st, dstX, dstY, maskedTiles, w, h, climate) ??
-      waterfrontPlacementVeto(st, dstX, dstY, maskedTiles, w, h);
+      waterfrontPlacementVeto(st, dstX, dstY, maskedTiles, w, h) ??
+      serviceExtensionPlacementVeto(maskedTiles, dstX, dstY, w, h, st, world.chosenCivId);
     if (veto) return veto;
 
     if (needsWaterIntake(st) && !touchesIntakeWater(maskedTiles, dstX, dstY, w, h)) {
       return `${src.label} must sit beside water.`;
     }
+    if (st === 'ferry_transit_hub') {
+      let touchesNavWater = false;
+      for (let dy = 0; dy < h && !touchesNavWater; dy++) {
+        for (let dx = 0; dx < w && !touchesNavWater; dx++) {
+          for (const [odx, ody] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+            const nx = dstX + dx + odx;
+            const ny = dstY + dy + ody;
+            if (nx >= dstX && nx < dstX + w && ny >= dstY && ny < dstY + h) continue;
+            if (inBounds(nx, ny) && isNavigableWater(world.tiles[ny][nx])) {
+              touchesNavWater = true;
+              break;
+            }
+          }
+        }
+      }
+      if (base.elevation !== 1 || !touchesNavWater) {
+        return `${src.label} requires a coastal ${w}×${h} site bordering navigable water.`;
+      }
+    }
   } else {
     const climate = reefClimateOf(world.climate, world.mapPreset);
     const veto =
       reservePlacementVeto(st, dstX, dstY, maskedTiles, 1, 1, climate) ??
-      waterfrontPlacementVeto(st, dstX, dstY, maskedTiles, 1, 1);
+      waterfrontPlacementVeto(st, dstX, dstY, maskedTiles, 1, 1) ??
+      serviceExtensionPlacementVeto(maskedTiles, dstX, dstY, 1, 1, st, world.chosenCivId);
     if (veto) return veto;
 
     if (st === 'town_hall') {
@@ -457,7 +480,13 @@ function evaluatePreviewCells(
       if (ok && st === 'oil_derrick' && !isOilField(cell)) ok = false;
 
       if (ok && !selfCell) {
-        if (airportPieceOverlap(st, cell.structure) || seaportPieceOverlap(st, cell.structure)) ok = false;
+        if (
+          airportPieceOverlap(st, cell.structure) ||
+          seaportPieceOverlap(st, cell.structure) ||
+          serviceExtensionOverlap(maskedTiles, nx, ny, 1, 1, st)
+        ) {
+          ok = false;
+        }
         if (ok && !canOverwriteCellWithDecreeInWorld(host, cell, chosenId, st)) ok = false;
       } else if (ok && !canBuildOver(maskedTiles, effectiveCell, chosenId, st)) {
         ok = false;
@@ -660,7 +689,7 @@ export function relocateBuildingInWorld(
   const dh = preview.h;
   const effRot = preview.rot;
   const st = src.structure;
-  const isSubwayBuilding = st === 'metro_station' || st === 'grand_central_hall';
+  const isSubwayBuilding = st === 'metro_station' || isMultiModalHub(st);
   const terrRadius = Math.max(1, STRUCTURE_DEFS[st]?.territoryRadius ?? 1);
   const host = world as unknown as PlacementValidationHost;
   const civ = world.getChosenCiv();

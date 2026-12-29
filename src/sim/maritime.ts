@@ -227,7 +227,8 @@ export function findCargoShipTargets(
         (nt.structure === 'dock' ||
           nt.structure === 'cargo_seaport' ||
           nt.structure === 'cargo_quay' ||
-          nt.structure === 'ferry_terminal')
+          nt.structure === 'ferry_terminal' ||
+          nt.structure === 'ferry_transit_hub')
       ) {
         const otherCiv = ctx.civs.find((c) => c.id === nt.ownerCivId);
         if (!otherCiv || !otherCiv.isAlive) continue;
@@ -367,7 +368,8 @@ export function findCruiseShipTargets(
         !nt.blockaded &&
         (nt.structure === 'cruise_terminal' ||
           nt.structure === 'cruise_pier' ||
-          nt.structure === 'ferry_terminal')
+          nt.structure === 'ferry_terminal' ||
+          nt.structure === 'ferry_transit_hub')
       ) {
         const otherCiv = civs.find((c) => c.id === nt.ownerCivId);
         if (!otherCiv || !otherCiv.isAlive) continue;

@@ -398,4 +398,14 @@ describe('setupComposer: edge accent pass', () => {
     p.updateEdgeAccent(1.5, 0);
     expect((e.material.uniforms.uTexel.value as THREE.Vector2).x).toBeCloseTo(1 / rb.width, 12);
   });
+
+  it('SharedDepthGTAOPass.generateNoise is deterministic across calls', () => {
+    const a = SharedDepthGTAOPass.prototype.generateNoise(16);
+    const b = SharedDepthGTAOPass.prototype.generateNoise(16);
+    expect(a.image.width).toBe(16);
+    expect(a.image.height).toBe(16);
+    expect(Array.from(a.image.data as Uint8Array)).toEqual(Array.from(b.image.data as Uint8Array));
+    a.dispose();
+    b.dispose();
+  });
 });

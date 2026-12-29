@@ -348,12 +348,25 @@ function isDriveableRoadTile(t: Tile | undefined): boolean {
 }
 
 export function isFerryTerminalBlockaded(tiles: Tile[][], t: Tile): boolean {
-  if (t.blockaded) return true;
-  for (let d = 0; d < 4; d++) {
-    const dx = d === 0 ? 1 : d === 1 ? -1 : 0;
-    const dy = d === 2 ? 1 : d === 3 ? -1 : 0;
-    const nt = tiles[t.y + dy]?.[t.x + dx];
-    if (nt && nt.blockaded && isNavigableWater(nt)) return true;
+  const ox = t.multiTileOrigin?.x ?? t.x;
+  const oy = t.multiTileOrigin?.y ?? t.y;
+  const base = tiles[oy]?.[ox] ?? t;
+  const { w, h } = getMultiTileSize(base);
+  for (let dy = 0; dy < h; dy++) {
+    for (let dx = 0; dx < w; dx++) {
+      const cx = ox + dx;
+      const cy = oy + dy;
+      const cell = tiles[cy]?.[cx];
+      if (!cell) continue;
+      if (cell.blockaded) return true;
+      for (let d = 0; d < 4; d++) {
+        const nx = cx + (d === 0 ? 1 : d === 1 ? -1 : 0);
+        const ny = cy + (d === 2 ? 1 : d === 3 ? -1 : 0);
+        if (nx >= ox && nx < ox + w && ny >= oy && ny < oy + h) continue;
+        const nt = tiles[ny]?.[nx];
+        if (nt && nt.blockaded && isNavigableWater(nt)) return true;
+      }
+    }
   }
   return false;
 }
@@ -364,6 +377,7 @@ function isFerryEndpointBlockaded(tiles: Tile[][], pt: { x: number; y: number })
   if (ep.blockaded) return true;
   if (
     ep.structure === 'ferry_terminal' ||
+    ep.structure === 'ferry_transit_hub' ||
     ep.structure === 'dock' ||
     ep.structure === 'cargo_seaport'
   ) {
@@ -379,6 +393,7 @@ function isFerryEndpointBlockaded(tiles: Tile[][], pt: { x: number; y: number })
         nt.blockaded &&
         (isNavigableWater(nt) ||
           nt.structure === 'ferry_terminal' ||
+          nt.structure === 'ferry_transit_hub' ||
           nt.structure === 'dock' ||
           nt.structure === 'cargo_seaport')
       ) {
@@ -2139,6 +2154,13 @@ export function evaluateCivTourism(
           gatewayEntries.push({ tile: t, channel: 'ferry', weight: 12 });
         }
         break;
+      case 'ferry_transit_hub':
+        if (!isFerryTerminalBlockaded(ctx.tiles, t)) {
+          ferryTerminalCount++;
+          coastalAppealRaw += 0.25;
+          gatewayEntries.push({ tile: t, channel: 'ferry', weight: 28 });
+        }
+        break;
       case 'water_taxi_stop':
         coastalAppealRaw += 0.12;
         landmarkAppeal += 2;
@@ -2195,6 +2217,10 @@ export function evaluateCivTourism(
         gatewayEntries.push({ tile: t, channel: 'grandCentral', weight: gw >= 4 ? 46 : 36 });
         break;
       }
+      case 'transit_hub':
+        grandCentralCount++;
+        gatewayEntries.push({ tile: t, channel: 'grandCentral', weight: 26 });
+        break;
       case 'gondola_station':
       case 'funicular_station':
         if (t.powered !== false) {

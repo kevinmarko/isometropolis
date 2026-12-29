@@ -7,7 +7,7 @@ import { canInspectRoutesOnTile, computeRouteQueryLinks, renderRouteViewHtml } f
 import { isManagedIntersection } from '../../sim/trafficSolver.ts';
 import type { RouteQueryPanel } from '../routeQueryPanel.ts';
 import { getLatestCitySystemsReport, jobsProvidedBy } from '../../sim/citySystems.ts';
-import { BRIDGE_KIND_DEFS, CAMPUS_STRUCTURES, MAX_ERA, MAX_UPGRADE_LEVEL, ROAD_STYLE_DEFS, PARK_STYLE_DEFS, PARK_CAP_STYLE_DEFS, STRUCTURE_DEFS, THEME_PARK_STRUCTURES, TOOL_DEFS, ZONE_META, getEffectiveRoadStyle, getFixedMultiTileDims, getStructureDensityTier, getMultiTileSize, getStructureServiceRadius, getStructureZoneCategory, getUnitVeterancyRank, lotAreaRatio, isMultiTile, isMultiTile2x2, isWaterPipeEra, SERVICE_RADIUS_GROWTH_PER_LEVEL, isViaductStation, ruinsLabel } from '../../sim/constants.ts';
+import { BRIDGE_KIND_DEFS, CAMPUS_STRUCTURES, MAX_ERA, MAX_UPGRADE_LEVEL, ROAD_STYLE_DEFS, PARK_STYLE_DEFS, PARK_CAP_STYLE_DEFS, STRUCTURE_DEFS, THEME_PARK_STRUCTURES, TOOL_DEFS, ZONE_META, getEffectiveRoadStyle, getFixedMultiTileDims, getStructureDensityTier, getMultiTileSize, getStructureServiceRadius, getStructureZoneCategory, getUnitVeterancyRank, isMultiModalHub, lotAreaRatio, isMultiTile, isMultiTile2x2, isWaterPipeEra, SERVICE_RADIUS_GROWTH_PER_LEVEL, isViaductStation, ruinsLabel } from '../../sim/constants.ts';
 import { tileStyleEra } from '../../render/styleEra.ts';
 import { describeExplicitWorldStyleBuilding } from '../../render3d/buildings/catalogRegistry.ts';
 import { describeCivicWaterfrontBuilding, describeRciExpansionBuilding, describeRealWorldBuilding } from '../../render3d/buildings/registry.ts';
@@ -69,6 +69,7 @@ import { getTourismInfrastructureUpkeep, isUnexploredRuin } from '../../sim/tour
 // [feat-aviation]
 import { aviationInspectorHtml } from '../aviationInspector.ts';
 import { seaportInspectorHtml } from '../seaportInspector.ts';
+import { renderServiceExtensionCard } from '../serviceExtensionInspector.ts';
 import { reserveInspectorForTile } from '../reserveInspector.ts';
 import { waterfrontInspectorHtml } from '../waterfrontInspector.ts';
 import { stackInspectorCards } from '../inspectorCards.ts';
@@ -1103,12 +1104,39 @@ export function renderTileInspector(
     if (aviationCard) tourismCardHtml = aviationCard;
     const seaportCard = seaportInspectorHtml(state.tiles, tile);
     if (seaportCard) tourismCardHtml = seaportCard;
+    const serviceExtensionCard = renderServiceExtensionCard(state, tile);
     // [feat-living-waterfronts] nature reserve and waterfront cards sit below any tourism card instead of replacing it
     tourismCardHtml = stackInspectorCards(
       tourismCardHtml,
       reserveInspectorForTile(state.tiles, tile),
-      waterfrontInspectorHtml(state.tiles, tile)
+      waterfrontInspectorHtml(state.tiles, tile),
+      serviceExtensionCard
     );
+    const transitHubBadgeHtml = isMultiModalHub(primaryTile.structure)
+      ? (() => {
+          const isFerryHub = primaryTile.structure === 'ferry_transit_hub';
+          const hubTitle = isFerryHub
+            ? '⛴️ Ferry Transit Hub'
+            : primaryTile.structure === 'grand_central_hall'
+              ? '🏛️ Grand Central Hall'
+              : '🔁 Urban Transit Hub';
+          const modesText = isFerryHub
+            ? 'Ferry · Water Taxi · Bus · Tour Bus · Metro'
+            : primaryTile.structure === 'grand_central_hall'
+              ? 'HSR · Rail · El-Rail · Metro · Tram · Bus · Tour Bus'
+              : 'Metro · Rail · El-Rail · HSR · Tram · Bus · Tour Bus';
+          const plotMode = isFerryHub ? 'ferry' : 'metro';
+          const plotBtn =
+            primaryTile.ownerCivId === state.chosenCivId
+              ? `<button type="button" class="mini-btn insp-primary-btn" data-inspector-action="plot-hub-line" data-hub-plot-mode="${plotMode}" title="Open Line Builder to plot a route through this hub">🗺️ Plot Line</button>`
+              : '';
+          return `<div class="transit-hub-badge" data-hub-structure="${primaryTile.structure}">
+            <div class="transit-hub-badge-head"><strong>${hubTitle}</strong>${plotBtn}</div>
+            <div class="transit-hub-badge-modes">${modesText}</div>
+            <div class="transit-hub-badge-note">Zero-penalty indoor transfers</div>
+          </div>`;
+        })()
+      : '';
     // [/feat-aviation]
     const surgeVenue =
       isEventVenue(tile.structure) && ownerCiv?.tourism?.activeEventSurges
@@ -1914,6 +1942,7 @@ export function renderTileInspector(
       ${routeQueryHtml}
       ${staffingCardHtml}
       ${tourismCardHtml}
+      ${transitHubBadgeHtml}
       ${curationCardHtml}
       ${surgeCardHtml}
       ${vacantHtml}

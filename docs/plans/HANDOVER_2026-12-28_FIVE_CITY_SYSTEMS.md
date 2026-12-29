@@ -1,7 +1,7 @@
 # Handover - Five major city systems (Waves 1-5)
 
 **Date:** 2026-12-28
-**State:** on branch `modular_industry_supply_chains`, merged with `origin/main` (`76eb7957`, including PR #251 Mixed-Use Zoning and PR #252 Relocate Building), PR #253 open against `main` (not merged yet).
+**State:** on branch `modular_industry_supply_chains`, merged with `origin/main` (`76eb7957` PR #251/#252, and `f6e20560` PR #254/#255), ready to merge as PR #253.
 
 Read `docs/HANDOFF.md` first for the stack, verify commands and rules; this file only covers the five waves on this branch.
 
@@ -38,15 +38,21 @@ Read `docs/HANDOFF.md` first for the stack, verify commands and rules; this file
 - Merged `origin/main` cleanly preserving PR #251 (`shophouse`, `mixed_block`, `mixed_tower`, `decodedZone`) and PR #252 (`maskedTiles` in `placementValidation.ts`, applied to both `canPlaceHydroDamAt` and `isValidOreExtractorSite`).
 - Fixed 3 post-merge heavy test failures: `this.eraBadge.querySelector?.(...)` guard in `src/ui/hud.ts` (`T5-22`), `gold_ore` site in `src/__tests__/toolCost.test.ts` (`civ_ore_extractor`), and `c.autoBuild = true` in `src/__tests__/utilPowerAiSim.test.ts` (missed by PR #250).
 
-### Follow-ups (12-bit packed structures, self-powered buoys, visual & GPU bench)
-- Expanded `PACKED_STRUCTURES` inline wire encoding in `src/sim/world/packedTiles.ts` from 8-bit (255) to 12-bit (`PACKED_STRUCTURE_MAX_INLINE = 4094`, 3,858 free slots) while keeping `PACKED_TILE_BYTES = 11` and `ERA_SCHEMA_REVISION = 8`. Spare bits: `b7` bit 7 (`sHi` bit 0), `b8` bits 6..7 (`sHi` bits 1..2), `b10` bit 7 (`sHi` bit 3). Wire `255` stays reserved for overflow / legacy `'none'`; indices `0..254` keep `sHi === 0` (byte-identical to legacy saves). Exported `encodePackedStructureWire` and `decodePackedStructureIdx`.
+### Follow-ups (`481d4db8` + `f6e20560` merge + visual-regress determinism fixes)
+- Expanded `PACKED_STRUCTURES` inline wire encoding in `src/sim/world/packedTiles.ts` from 8-bit (255) to 12-bit (`PACKED_STRUCTURE_MAX_INLINE = 4094`, **3,848 free slots** after PR #254/#255) while keeping `PACKED_TILE_BYTES = 11` and `ERA_SCHEMA_REVISION = 8`. Spare bits: `b7` bit 7 (`sHi` bit 0), `b8` bits 6..7 (`sHi` bits 1..2), `b10` bit 7 (`sHi` bit 3). Wire `255` stays reserved for overflow / legacy `'none'`; indices `0..254` keep `sHi === 0` (byte-identical to legacy saves). Exported `encodePackedStructureWire` and `decodePackedStructureIdx`.
 - Self-powered finished offshore `tsunami_buoy` tiles directly in `src/sim/citySystems.ts` (`if (st === 'tsunami_buoy' && bp >= 80) { utilFlags[idx] |= UTIL_POWER; }` right after `isPowerSourceType(st)` without seeding `powerRoadQueue` or `powerSeedList`), so buoys glow and cast harbor reflections at night while `graphicsMeshAndCache.test.ts`'s `lit=0` zero-emissive invariant remains intact with zero exceptions.
-- Tests added: 12-bit round-trip and adjacent-bit isolation test in `src/__tests__/snapshotV7Migration.test.ts`; isolated offshore buoy self-power / non-propagation test in `src/__tests__/disasterPreparedness.test.ts`.
+- Merged `origin/main` (`f6e20560`, PR #254 Service Extensions +8 structures and PR #255 Multi-Modal Transit Hubs +2 structures) cleanly, keeping PR #254/#255 entries before our 13 appended entries in `PACKED_STRUCTURES` and updating pinned counts to `246` / `232` / `298` (`299` HTML `data-tool`).
+- Fixed all 3 root causes behind `visual-regress.mjs`'s `1.18-2.02%` self-diff on identical Metal WebGL2 builds:
+  1. Overrode `SharedDepthGTAOPass.generateNoise()` in `src/render3d/postfx/sharedDepthGtao.ts` with a seeded mulberry32 `SimplexNoise` RNG (Three.js `GTAOPass` defaulted to unseeded `Math.random()`).
+  2. Added `CANONICAL_PACK_ORDER` and `orderedPackValues()` in `src/render3d/buildings/catalogRegistry.ts` across all 5 pack rebuild loops so parallel dynamic `import(...)` completion order never swaps building picks.
+  3. Added `(this.chunkWorkerPool?.inFlightCount() ?? 0) + (this.chunkWorkerPool?.completedCount() ?? 0)` to `stats3D().pendingChunks` in `src/render3d/renderer3d.ts`.
+- Tests added/extended: 12-bit round-trip and adjacent-bit isolation test in `src/__tests__/snapshotV7Migration.test.ts`; isolated offshore buoy self-power / non-propagation test in `src/__tests__/disasterPreparedness.test.ts`; deterministic `generateNoise` check in `src/__tests__/edgeAccent.test.ts`; canonical pack ordering check in `src/__tests__/catalogLazyLoad.test.ts`.
 
 ## 2. Gotchas learned (save yourself the hunt)
 
-- **`PACKED_STRUCTURES` 12-bit headroom:** Originally `b6` held indices `0..254`, leaving only 19 free slots after merging `origin/main` (`236` total). The follow-up widened encoding to 12 bits (`PACKED_STRUCTURE_MAX_INLINE = 4094`, **3,858 free slots**) using 4 spare bits across `b7`, `b8`, and `b10` while keeping `PACKED_TILE_BYTES = 11` and `sHi === 0` byte-identity for `0..254`.
+- **`PACKED_STRUCTURES` 12-bit headroom:** Originally `b6` held indices `0..254`. Follow-up `481d4db8` widened encoding to 12 bits (`PACKED_STRUCTURE_MAX_INLINE = 4094`, **3,848 free slots** after PR #254/#255 bring total to `246`) using 4 spare bits across `b7`, `b8`, and `b10` while keeping `PACKED_TILE_BYTES = 11` and `sHi === 0` byte-identity for `0..254`.
 - **`visual-regress.mjs` flag syntax:** Requires `--flag=value` (e.g., `--ref=<dir>`), not space-separated `--ref <dir>`. Passing `--ref <dir>` parses `ref` as boolean `true` and writes PNGs to `true/`.
+- **Three hidden sources of cross-launch render drift:** `GTAOPass.generateNoise()` used unseeded `Math.random()`, `catalogRegistry.ts` iterated packs in async `Map` insertion order (literally swapping buildings on `wide`!), and `stats3D().pendingChunks` missed worker-pool in-flight/completed counts. All three are now fixed.
 - **`gradeCol` recolors pale neutrals unless wrapped in `keepColours`:** Without `keepColours(...)` in `disasterPrep.ts`, city color grading turned Lv 3 shelter roofs terracotta, Lv 1 slate-blue, and the white Doppler radome beige.
 - **`Frame.box` / `GeoBatch.box` anchor at bottom `y0`, not center `y`:** Passing `base + h * 0.5` floats props and drives buttresses through roofs.
 - **Primary tiles of multi-tile buildings set `multiTileOrigin` to themselves:** `getMultiTileSize(t)` returns `{ w: 1, h: 1 }` when `t.multiTileOrigin` is falsy. Always use `isMultiTilePrimary(t)` instead of `!t.multiTileOrigin`.
@@ -56,33 +62,30 @@ Read `docs/HANDOFF.md` first for the stack, verify commands and rules; this file
 
 ## 3. Guardrails (do not break)
 
-- Preserve `PACKED_STRUCTURES` order: `hydro_dam`, `shophouse`, `mixed_block`, `mixed_tower`, then our 13 structures (`sawmill` .. `emergency_shelter`). Never reorder.
+- Preserve `PACKED_STRUCTURES` order: `hydro_dam`, `shophouse`, `mixed_block`, `mixed_tower`, `hospital_ambulance_bay`..`landfill_sorting_plant` (PR #254), `transit_hub`, `ferry_transit_hub` (PR #255), then our 13 structures (`sawmill`..`emergency_shelter`). Never reorder.
 - Keep `ERA_SCHEMA_REVISION = 8`. All new saved civ fields are optional.
-- Pinned counts after merge: **236** `StructureType` (`235` non-none), **222** `'building'` builders, **288** `TOOL_DEFS` (**289** HTML `data-tool`, `smite_clear` appears twice).
+- Pinned counts after PR #254/#255 merge: **246** `StructureType` (**245** non-none), **232** `'building'` builders, **298** `TOOL_DEFS` (**299** HTML `data-tool`, `smite_clear` appears twice).
 - Gate all new disaster events and `evacuationActive` strictly behind `isCrisisEnabled(ctx, 'disasters')` using deterministic hashes (never `ctx.rng()`).
 - Keep `civ.techTreeEnabled` off/undefined on `new WorldState()` defaults so existing unit tests, Showcase, Sandbox, and legacy saves stay neutral.
 
 ## 4. Verification
 
-- Post-merge baseline (`51bc6ef8`):
+- Final pre-merge verification (after `f6e20560` merge + 3 determinism fixes):
   - `npm run build` (`tsc --noEmit && vite build`): PASS.
-  - `npx vitest run --project heavy --maxWorkers=2`: **118/121 files, 3,635/3,638 tests** on initial run; after fixing the 3 failures in `51bc6ef8`, re-ran `render3d_tier5_adversarial.test.ts` (**25/25**), `toolCost.test.ts` (**16/16**), and `utilPowerAiSim.test.ts` (**1/1**) -> **121/121 heavy files, 3,638/3,638 tests PASS**.
-  - `npm run test:fast` (post-merge, after `51bc6ef8`): **514/514 files, 5,222/5,222 tests PASS** (432.09s).
-  - Combined post-merge total: **635/635 test files, 8,860/8,860 tests PASS**.
-- Follow-up verification (12-bit packing + self-powered `tsunami_buoy`):
-  - `npm run build` (`tsc --noEmit && vite build`): PASS.
-  - Targeted Vitest run (`disasterPreparedness`, `graphicsMeshAndCache`, `engineSplitSaveEquiv`, `snapshotV7Migration`, `oilSave`, `coalSave`, `fishSave`, `huntingLodge`, `phase3Buildings`, `--maxWorkers=2`): **9/9 files, 97/97 tests PASS** (18.49s).
-  - Live night buoy verification on `:5190` (Chrome Metal WebGL2): placed `tsunami_buoy` at `(113,132)` with `powered = false`, ran `stepWorldTick()` -> `powered: true`, `missingUtility: 'none'`, `errors: []`; beacon and harbor reflection rendered at night. (Isolated non-propagation checked in `disasterPreparedness.test.ts` since Showcase tile `(114,132)` is near the city grid.)
+  - Targeted Vitest run (9 files: `edgeAccent`, `catalogLazyLoad`, `graphicsMeshAndCache`, `newBuildingPacks`, `render3d_e2e_matrix`, `smartToolbar`, `toolDeselect`, `disasterPreparedness`, `snapshotV7Migration`, `--maxWorkers=2`): **9/9 files, 375/375 tests PASS** (`61.09s`).
+  - Full merge gate (`npx vitest run --maxWorkers=2`): **637/637 test files, 8,885/8,885 tests PASS** (`1046.88s`).
   - `node tools/visual-regress.mjs --self-test`: PASS (8 cases).
-  - `tools/visual-regress.mjs` (`--serve --no-build` with scratch `--ref` baseline, Metal WebGL2, `freezeTime: 1000`, 7 default bookmarks): **0 page errors**, `meanAbs` **0.77-1.75** (all under limit `3`). `closeup` (`0.671%`), `people` (`0.580%`), `night` (`0.190%`) passed; `coast` (`1.290%`), `downtown` (`1.223%`), `bridges` (`1.178%`), and `wide` (`2.019%`) exceeded the `1.00%` pixel threshold on an identical build (foliage canopy edge jitter and two moving bright spots in `wide_diff.png`).
+  - `tools/visual-regress.mjs` (`--serve --no-build` with scratch `--ref` baseline, Metal WebGL2, `freezeTime: 1000`, 7 default bookmarks): **7/7 shots PASS, 0 page errors**: `coast` `0.024%` (`meanAbs 0.0156`, down from `1.290%` / `1.5651`), `downtown` `0.052%` (`0.0322`, from `1.223%` / `1.7331`), `bridges` `0.081%` (`0.0518`, from `1.178%` / `1.4461`), `closeup` `0.032%` (`0.0197`, from `0.671%` / `1.2961`), `people` `0.021%` (`0.0140`, from `0.580%` / `1.2444`), `wide` `0.025%` (`0.0152`, from `2.019%` / `1.7460`), `night` `0.017%` (`0.0172`, from `0.190%` / `0.7705`).
+- Earlier follow-up verification (`481d4db8`):
+  - Live night buoy verification on `:5190` (Chrome Metal WebGL2): placed `tsunami_buoy` at `(113,132)` with `powered = false`, ran `stepWorldTick()` -> `powered: true`, `missingUtility: 'none'`, `errors: []`; beacon and harbor reflection rendered at night. (Isolated non-propagation checked in `disasterPreparedness.test.ts` since Showcase tile `(114,132)` is near the city grid.)
   - Real-GPU `perf:bench` (`tools/perfbench.mjs --port 5190 --tier high --frames 180 --warmup 40 --no-ab`, headed Google Chrome, **ANGLE Metal Renderer: Apple M5 Max**, `1440x900 @2x`, `high` `msaa/4`, vsync off, GPU timer query available): **all 5 acceptance checks PASS** (real GPU, `msaa/4`, no MSAA fallback, 0 console warnings, 0 page errors). Static medians: `closeup` `3.00 ms` (p95 `4.20`, `128` calls, `659,491` tris), `downtown` `3.30 ms` (`4.60`, `140`, `748,620`), `coast` `3.70 ms` (`4.90`, `151`, `731,067`), `night` `3.90 ms` (`5.41`, `158`, `719,955`), `wide` `4.90 ms` (`6.60`, `188`, `398,165`), `wide04` `6.20 ms` (`7.61`, `243`, `488,673`). Day cycle medians: `2.90-6.30 ms`.
 - Browser verification (Waves 1-5): headless Chrome against `dist/` on port `5190`, with 3 parallel Art Director reviews and `_after` re-captures per wave.
-- **Not checked:** full 635-file suite was not re-run after the two small follow-up edits; manual play of a full multi-Age game with Civic Tech Tree enabled from Year 1.
+- **Not checked:** manual play of a full multi-Age game with Civic Tech Tree enabled from Year 1.
 
 ## 5. Open follow-ups (none started unless stated)
 
-1. Investigate why `visual-regress.mjs` produces `1.18-2.02%` pixel diff against an identical build on Metal WebGL2 (foliage canopy edge jitter and two moving bright spots in `wide_diff.png`) before committing a shared `captures/reference` baseline.
-2. Keep `~/Isometropolis` and unrelated worktrees untouched until PR #253 is reviewed and merged.
+1. Commit a shared `captures/reference/` visual-regression baseline on `main` if CI/release visual gating is desired (now deterministic at `0.017-0.081%` on Metal WebGL2).
+2. Play through a full multi-Age game from Year 1 with Civic Tech Tree enabled for balance tuning.
 
 ## 6. How to run it
 

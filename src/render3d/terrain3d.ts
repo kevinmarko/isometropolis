@@ -95,7 +95,7 @@ function isCampusPaved(st: string): boolean {
 
 const URBAN_GROUND = new Set<string>([
   'house', 'townhouse', 'villa', 'apartment', 'market', 'tavern', 'bank', 'emporium', 'office_tower', 'shophouse', 'mixed_block', 'mixed_tower',
-  'town_hall', 'mayors_manor', 'mayors_statue', 'grand_central', 'grand_central_hall', 'gondola_station', 'funicular_station', 'bike_share_dock', 'stock_exchange', 'hospital', 'cemetery', 'crematorium', 'homeless_shelter', 'school', 'high_school', 'university',
+  'town_hall', 'mayors_manor', 'mayors_statue', 'grand_central', 'grand_central_hall', 'transit_hub', 'ferry_transit_hub', 'gondola_station', 'funicular_station', 'bike_share_dock', 'stock_exchange', 'hospital', 'cemetery', 'crematorium', 'homeless_shelter', 'school', 'high_school', 'university',
   'academy', 'library', 'campus_dorm', 'science_hall', 'student_union', 'lecture_hall', 'campus_chapel', 'fire_station', 'police_station', 'metro_station', 'train_station', 'transit_depot',
   'parking_garage', 'opera_house', 'stadium', 'arena', 'art_museum', 'natural_history_museum', 'pedestrian_street', 'roundabout', 'shrine', 'war_memorial', 'sovereign_monument', 'workshop', 'warehouse',
   'factory', 'forge', 'power_plant', 'recycling_center', 'freight_depot', 'cargo_seaport', 'ferry_terminal',
@@ -125,6 +125,10 @@ const URBAN_GROUND = new Set<string>([
   'broadcast_tower', 'embassy', 'convention_center',
   'fishery_cannery', 'vertical_farm', 'desalination_plant', 'fusion_reactor',
   'cinema', 'aquatics_center', 'public_bathhouse', 'botanical_conservatory',
+  // Modular Service Building Extensions
+  'hospital_ambulance_bay', 'hospital_research_wing', 'hospital_helipad',
+  'school_sports_field', 'school_library_annex',
+  'fire_extra_bay', 'fire_hazmat_unit', 'landfill_sorting_plant',
 ]);
 
 /** Paved surface roads (excluding dirt tracks, green bikeways, and underground/portal tunnel tiles) sit on an urban stone substrate. */

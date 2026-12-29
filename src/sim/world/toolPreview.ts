@@ -98,6 +98,7 @@ import {
 /** One undo / redo step: an edit diff, or (older entries) a whole-world snapshot. */
 import { AIRPORT_OVERLAP_REASON, airportPieceOverlap } from '../aviation.ts'; // [review-fix]
 import { SEAPORT_OVERLAP_REASON, seaportPieceOverlap } from '../seaport.ts';
+import { SERVICE_EXTENSION_OVERLAP_REASON, serviceExtensionOverlap } from '../serviceExtensions.ts';
 // [feat-living-waterfronts]
 // [/feat-living-waterfronts]
 import {
@@ -137,6 +138,7 @@ const ZONE_PROTECTED_INFRASTRUCTURE: ReadonlySet<StructureType> = new Set<Struct
   'train_station',
   'grand_central',
   'grand_central_hall',
+  'transit_hub',
   'freight_depot',
   'transit_portal',
   'gondola_station',
@@ -149,6 +151,7 @@ const ZONE_PROTECTED_INFRASTRUCTURE: ReadonlySet<StructureType> = new Set<Struct
   'regional_airport',
   'international_airport',
   'ferry_terminal',
+  'ferry_transit_hub',
   'water_taxi_stop',
   'dock',
   'cargo_seaport',
@@ -942,6 +945,8 @@ export function resolveDecreeStructureInWorld(host: ToolPreviewHost, tool: ToolI
     if (tool === 'civ_gondola_station') return 'gondola_station';
     if (tool === 'civ_funicular_station') return 'funicular_station';
     if (tool === 'civ_grand_central_3x3' || tool === 'civ_grand_central_4x4') return 'grand_central_hall';
+    if (tool === 'civ_transit_hub') return 'transit_hub';
+    if (tool === 'civ_ferry_transit_hub') return 'ferry_transit_hub';
     if (tool === 'civ_bike_share') return 'bike_share_dock';
     // [/feat-transit-engineering]
     if (tool === 'civ_lighthouse') return 'lighthouse';
@@ -989,6 +994,14 @@ export function resolveDecreeStructureInWorld(host: ToolPreviewHost, tool: ToolI
     if (tool === 'civ_aquatics_center') return 'aquatics_center';
     if (tool === 'civ_public_bathhouse') return 'public_bathhouse';
     if (tool === 'civ_botanical_conservatory') return 'botanical_conservatory';
+    if (tool === 'civ_hospital_ambulance_bay') return 'hospital_ambulance_bay';
+    if (tool === 'civ_hospital_research_wing') return 'hospital_research_wing';
+    if (tool === 'civ_hospital_helipad') return 'hospital_helipad';
+    if (tool === 'civ_school_sports_field') return 'school_sports_field';
+    if (tool === 'civ_school_library_annex') return 'school_library_annex';
+    if (tool === 'civ_fire_extra_bay') return 'fire_extra_bay';
+    if (tool === 'civ_fire_hazmat_unit') return 'fire_hazmat_unit';
+    if (tool === 'civ_landfill_sorting_plant') return 'landfill_sorting_plant';
     if (tool === 'civ_highway') return t.structure === 'none' ? 'road' : t.structure;
     if (tool === 'civ_el_rail') return t.structure === 'none' ? 'rail_track' : t.structure;
     if (tool === 'civ_bus_stop' || tool === 'civ_tram_stop' || tool === 'civ_tour_bus_stop') return t.structure;
@@ -1830,6 +1843,9 @@ export function previewToolBaseInWorld(host: ToolPreviewHost, tool: ToolId, coor
               const ct = host.tiles[oy + dy]?.[ox + dx];
               if (ct && airportPieceOverlap(st, ct.structure)) reasonLabel = AIRPORT_OVERLAP_REASON;
               if (ct && seaportPieceOverlap(st, ct.structure)) reasonLabel = SEAPORT_OVERLAP_REASON;
+              if (ct && serviceExtensionOverlap(host.tiles, ox + dx, oy + dy, 1, 1, st)) {
+                reasonLabel = SERVICE_EXTENSION_OVERLAP_REASON;
+              }
             }
           }
           // [feat-living-waterfronts] a reserve or waterfront rule says why this site is refused
@@ -1935,7 +1951,9 @@ export function previewToolBaseInWorld(host: ToolPreviewHost, tool: ToolId, coor
     let underViaduct = false;
     let airportBlocked = false; // [review-fix]
     let seaportBlocked = false;
+    let serviceExtBlocked = false;
     let waterfrontVeto: string | null = null; // [feat-living-waterfronts]
+
     const styleDef = ROAD_STYLE_DEFS[host.activeRoadStyle];
 
     for (let i = 0; i < coords.length; i++) {
@@ -1947,6 +1965,7 @@ export function previewToolBaseInWorld(host: ToolPreviewHost, tool: ToolId, coor
         underViaduct ||= tool !== 'civ_viaduct_station' && host.viaductInTheWay(t, st);
         airportBlocked ||= airportPieceOverlap(st, t.structure); // [review-fix]
         seaportBlocked ||= seaportPieceOverlap(st, t.structure);
+        serviceExtBlocked ||= serviceExtensionOverlap(host.tiles, t.x, t.y, 1, 1, st);
         waterfrontVeto ??= host.placementVeto(st, t.x, t.y, 1, 1); // [feat-living-waterfronts]
         continue;
       }
@@ -2089,7 +2108,9 @@ export function previewToolBaseInWorld(host: ToolPreviewHost, tool: ToolId, coor
               ? AIRPORT_OVERLAP_REASON // [review-fix]
               : seaportBlocked
                 ? SEAPORT_OVERLAP_REASON
-                : host.depositRefusal(tool, coords) ?? waterfrontVeto ?? host.keptCemeteryReason(coords) ?? 'Blocked';
+                : serviceExtBlocked
+                  ? SERVICE_EXTENSION_OVERLAP_REASON
+                  : host.depositRefusal(tool, coords) ?? waterfrontVeto ?? host.keptCemeteryReason(coords) ?? 'Blocked';
 
     return {
       totalFaith: host.infiniteMana ? 0 : def.faithCost,

@@ -757,8 +757,14 @@
                 </div>
               </details>
               <details class="smart-subpalette">
-                <summary>🚅 Bullet Rail, Grand Hubs &amp; Aerial Transit (10)</summary>
+                <summary>🚅 Bullet Rail, Grand Hubs &amp; Aerial Transit (12)</summary>
                 <div role="toolbar" focusgroup="toolbar wrap" aria-label="Bullet rail, grand hubs and aerial transit" aria-controls="city-canvas" class="tool-group">
+                  <button type="button" data-tool="civ_transit_hub" aria-pressed="false" title="2×2 Urban Transit Hub (Age II+) — Multi-modal interchange unifying Metro, Rail, El-Rail, HSR, Tram, Bus &amp; Tour Bus with zero-penalty indoor transfers">
+                    <span class="t-ico" aria-hidden="true">🔁</span><span class="t-lbl">Transit Hub 2×2</span>
+                  </button>
+                  <button type="button" data-tool="civ_ferry_transit_hub" aria-pressed="false" title="3×2 Coastal Ferry Transit Hub (Age II+) — Waterfront interchange unifying Ferry, Water Taxi, Bus, Tour Bus &amp; Metro with zero-penalty indoor transfers">
+                    <span class="t-ico" aria-hidden="true">⛴️</span><span class="t-lbl">Ferry Hub 3×2</span>
+                  </button>
                   <button type="button" data-tool="civ_hsr" aria-pressed="false" title="High-Speed Bullet Rail Viaduct (Age III+) — Sleek elevated Shinkansen/TGV track linking Grand Central Hubs to map edges &amp; rivals">
                     <span class="t-ico" aria-hidden="true">🚅</span><span class="t-lbl">Bullet Rail</span>
                   </button>
@@ -834,12 +840,13 @@
                 </div>
               </details>
               <details class="smart-subpalette">
-                <summary>🗑️ Trash &amp; Recycling (4)</summary>
+                <summary>🗑️ Trash &amp; Recycling (5)</summary>
                 <div role="toolbar" focusgroup="toolbar wrap" aria-label="Trash and recycling" aria-controls="city-canvas" class="tool-group">
                   <button type="button" data-tool="civ_compost" aria-pressed="false" title="Compost &amp; Organics Yard (1×1–4×4, Age I+) — Clean biodegradation &amp; fertility"><span class="t-ico" aria-hidden="true">🌱</span><span class="t-lbl">Compost</span></button>
                   <button type="button" data-tool="civ_sanitation" aria-pressed="false" title="Recycling Works (1×1–4×4)"><span class="t-ico" aria-hidden="true">♻️</span><span class="t-lbl">Recycle</span></button>
                   <button type="button" data-tool="civ_incinerator" aria-pressed="false" title="Waste Incinerator 2×2 — Burns trash &amp; actively reclaims landfills"><span class="t-ico" aria-hidden="true">♨️</span><span class="t-lbl">Incinerator 2×2</span></button>
                   <button type="button" data-tool="civ_plasma_waste" aria-pressed="false" title="Plasma Waste Gasifier (2×2–4×4, Age III+) — Zero-smog 180 MW WTE &amp; fast landfill mining"><span class="t-ico" aria-hidden="true">⚡</span><span class="t-lbl">Plasma 2×2</span></button>
+                  <button type="button" data-tool="civ_landfill_sorting_plant" aria-pressed="false" title="2×1 annex (Age II+): place next to a Landfill (touching or across 1 street, max 1) to add recycling coverage, divert up to 35% (max 350 tons/tick), and cut nuisance by 35%."><span class="t-ico" aria-hidden="true">♻️</span><span class="t-lbl">Sorting Plant</span></button>
                 </div>
               </details>
             </div>
@@ -894,7 +901,7 @@
                 <button type="button" data-tool="civ_university" aria-pressed="false" title="Grand University"><span class="t-ico" aria-hidden="true">🎓</span><span class="t-lbl">University</span></button>
               </div>
               <details class="smart-subpalette">
-                <summary>🏥 Healthcare, Emergency &amp; Shelters (8)</summary>
+                <summary>🏥 Healthcare, Emergency &amp; Shelters (13)</summary>
                 <div role="toolbar" focusgroup="toolbar wrap" aria-label="Healthcare, emergency services and shelters" aria-controls="city-canvas" class="tool-group">
                   <button type="button" data-tool="civ_neighborhood_clinic" aria-pressed="false" title="1×1 Neighborhood Clinic (Age I+, r=7) — Affordable local care"><span class="t-ico" aria-hidden="true">🩺</span><span class="t-lbl">Clinic</span></button>
                   <button type="button" data-tool="civ_medical_research_center" aria-pressed="false" title="2×2 Medical Research Center (Age III+, r=15) — Flagship health + Lore"><span class="t-ico" aria-hidden="true">🧬</span><span class="t-lbl">Med Research 2×2</span></button>
@@ -904,6 +911,11 @@
                   <button type="button" data-tool="civ_emergency_shelter" aria-pressed="false" title="2×2 Emergency Shelter (Age II+, 500 beds/lv, Lv 1–4) — Cuts casualties up to -85% during Evacuate Orders"><span class="t-ico" aria-hidden="true">🛡️</span><span class="t-lbl">Evac Shelter 2×2</span></button>
                   <button type="button" data-tool="civ_fire_aviation_base" aria-pressed="false" title="2×2 Fire Aviation Base (Age III+, r=20) — Wide-area aerial firefighting"><span class="t-ico" aria-hidden="true">🚁</span><span class="t-lbl">Fire Aviation 2×2</span></button>
                   <button type="button" data-tool="civ_police_hq" aria-pressed="false" title="2×2 Police HQ (Age II+, r=18) — Regional crime deterrence &amp; event security"><span class="t-ico" aria-hidden="true">🛡️</span><span class="t-lbl">Police HQ 2×2</span></button>
+                  <button type="button" data-tool="civ_hospital_ambulance_bay" aria-pressed="false" title="1×1 annex (Age II+): place next to a Hospital or Clinic (touching or across one street, max 2) for +2 ambulances and +15% capacity."><span class="t-ico" aria-hidden="true">🚑</span><span class="t-lbl">Ambulance Bay</span></button>
+                  <button type="button" data-tool="civ_hospital_research_wing" aria-pressed="false" title="2×1 annex (Age III): place next to a Hospital (touching or across 1 street, max 1) for +25% capacity, +6 Lore/tick, and +4 civic health ceiling."><span class="t-ico" aria-hidden="true">🔬</span><span class="t-lbl">Research Wing</span></button>
+                  <button type="button" data-tool="civ_hospital_helipad" aria-pressed="false" title="1×1 annex (Age III): place next to a Hospital (touching or across 1 street, max 1) for +22 tiles emergency reach and +40% faster ambulance response."><span class="t-ico" aria-hidden="true">🚁</span><span class="t-lbl">Med Helipad</span></button>
+                  <button type="button" data-tool="civ_fire_extra_bay" aria-pressed="false" title="1×1 annex (Age II+): place next to a Fire Station (touching or across 1 street, max 2) for +2 fire engine slots, +20% capacity, and +2 reach."><span class="t-ico" aria-hidden="true">🚒</span><span class="t-lbl">Engine Bay</span></button>
+                  <button type="button" data-tool="civ_fire_hazmat_unit" aria-pressed="false" title="1×1 annex (Age III): place next to a Fire Station (touching or across 1 street, max 1) to fight industrial fires 1.8× faster and halve their damage and spread."><span class="t-ico" aria-hidden="true">☣️</span><span class="t-lbl">Hazmat Unit</span></button>
                   <button type="button" data-tool="civ_cemetery" aria-pressed="false" title="2×2 Memorial Cemetery (Deathcare + Hearses)"><span class="t-ico" aria-hidden="true">🪦</span><span class="t-lbl">Cemetery</span></button>
                   <button type="button" data-tool="civ_crematorium" aria-pressed="false" title="Age III+ Crematorium (Continuous Deathcare)"><span class="t-ico" aria-hidden="true">⚱️</span><span class="t-lbl">Crematorium</span></button>
                   <button type="button" data-tool="civ_homeless_shelter" aria-pressed="false" title="Age II+ Homeless Shelter (60 beds/lv)"><span class="t-ico" aria-hidden="true">🏚️</span><span class="t-lbl">Shelter</span></button>
@@ -912,7 +924,7 @@
                 </div>
               </details>
               <details class="smart-subpalette">
-                <summary>🎓 Education &amp; Campus (9)</summary>
+                <summary>🎓 Education &amp; Campus (11)</summary>
                 <div role="toolbar" focusgroup="toolbar wrap" aria-label="Education and college campus" aria-controls="city-canvas" class="tool-group">
                   <button type="button" data-tool="civ_high_school" aria-pressed="false" title="High School (Age II+, drag 1×1–4×4, r=14)"><span class="t-ico" aria-hidden="true">🎒</span><span class="t-lbl">High School</span></button>
                   <button type="button" data-tool="civ_library" aria-pressed="false" title="Public Library (drag 1×1–4×4, Lv 1–4)"><span class="t-ico" aria-hidden="true">📖</span><span class="t-lbl">Library</span></button>
@@ -923,6 +935,8 @@
                   <button type="button" data-tool="civ_campus_chapel" aria-pressed="false" title="Collegiate Chapel &amp; Bell Tower (Age I+, drag 1×1–4×4, Lv 1–4)"><span class="t-ico" aria-hidden="true">🔔</span><span class="t-lbl">Chapel</span></button>
                   <button type="button" data-tool="civ_campus_quad" aria-pressed="false" title="Collegiate Quad &amp; Green (drag 1×1–4×4)"><span class="t-ico" aria-hidden="true">🏛️</span><span class="t-lbl">Campus Quad</span></button>
                   <button type="button" data-tool="civ_campus_field" aria-pressed="false" title="Varsity Athletic Field (Age II+, drag 1×1–4×4)"><span class="t-ico" aria-hidden="true">🏈</span><span class="t-lbl">Varsity Field</span></button>
+                  <button type="button" data-tool="civ_school_sports_field" aria-pressed="false" title="2×1 annex (Age II+): place next to a School or High School (touching or across 1 street, max 1) for +25% capacity, +3 reach, and +8 nearby Land Value."><span class="t-ico" aria-hidden="true">⚽</span><span class="t-lbl">Sports Field</span></button>
+                  <button type="button" data-tool="civ_school_library_annex" aria-pressed="false" title="1×1 annex (Age II+): place next to a School or High School (touching or across 1 street, max 1) for +20% capacity, +2 education strength, and +3 Lore/tick."><span class="t-ico" aria-hidden="true">📚</span><span class="t-lbl">Library Annex</span></button>
                 </div>
               </details>
               <details class="smart-subpalette">
@@ -1366,7 +1380,7 @@
                   <button type="button" id="district-brush-more" class="secondary-btn" title="Open the City Hall district editor for policies, congestion cordon and renewal grants">Policies…</button>
                 </div>
               </div>
-          <div id="line-builder-bar" class="line-builder-bar" role="region" aria-label="Metro and Rail Line Builder" hidden>
+          <div id="line-builder-bar" class="line-builder-bar" role="region" aria-label="Transit Line Builder" hidden>
             <div class="lb-row">
               <strong id="lb-title">🗺️ Build Transit Line</strong>
               <div id="lb-mode-group" class="lb-modes" role="group" aria-label="Transit mode">
@@ -1376,6 +1390,7 @@
                 <button type="button" class="mini-btn lb-mode-btn" data-lb-mode="hsr" aria-pressed="false">🚅 HSR</button>
                 <button type="button" class="mini-btn lb-mode-btn" data-lb-mode="tram" aria-pressed="false">🚋 Tram</button>
                 <button type="button" class="mini-btn lb-mode-btn" data-lb-mode="bus" aria-pressed="false">🚌 Bus</button>
+                <button type="button" class="mini-btn lb-mode-btn" data-lb-mode="ferry" aria-pressed="false">⛴️ Ferry</button>
                 <button type="button" class="mini-btn lb-mode-btn" data-lb-mode="tour_bus" data-line-mode="tour_bus" aria-pressed="false">🚍 Tour Bus</button>
               </div>
               <input id="lb-name-input" type="text" class="lb-name-input" maxlength="32" placeholder="Line name (e.g. M1 Red Line)" aria-label="Transit line name" />

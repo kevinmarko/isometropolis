@@ -35,6 +35,7 @@ import {
   getFixedMultiTileDims,
   getLandmarkUnlockStatus,
   isMegaWonder,
+  isMultiModalHub,
   isMultiTile2x1Base,
   isMultiTile2x2,
   isMultiTilePrimary,
@@ -58,6 +59,7 @@ import { getToolMinEra } from '../smartTools.ts';
 /** One undo / redo step: an edit diff, or (older entries) a whole-world snapshot. */
 import { airportPieceOverlap } from '../aviation.ts'; // [review-fix]
 import { seaportPieceOverlap } from '../seaport.ts';
+import { serviceExtensionOverlap, serviceExtensionPlacementVeto } from '../serviceExtensions.ts';
 // [feat-living-waterfronts]
 import { reefClimateOf, reservePlacementVeto, reserveRelaxesTerrain } from '../natureReserve.ts';
 import { waterfrontPlacementVeto } from '../waterfront.ts';
@@ -149,7 +151,7 @@ function inIgnoreBox(x: number, y: number, ignore?: RelocateIgnoreContext): bool
  * Terrain, elevation, deposits, pipes, subway tunnel, district, and overhead decks stay intact.
  */
 function maskTileForIgnore(cell: Tile, ignore: RelocateIgnoreContext): Tile {
-  const movingSubway = ignore.structure === 'metro_station' || ignore.structure === 'grand_central_hall';
+  const movingSubway = ignore.structure === 'metro_station' || isMultiModalHub(ignore.structure);
   return {
     ...cell,
     structure: 'none',
@@ -306,7 +308,8 @@ export function placementVetoInWorld(host: PlacementValidationHost, st: Structur
     return (
       // The climate is passed in, so reefs count from the first click (before any city pass has recorded it).
       reservePlacementVeto(st, x, y, host.tiles, w, h, reefClimateOf(host.climate, host.mapPreset)) ??
-      waterfrontPlacementVeto(st, x, y, host.tiles, w, h)
+      waterfrontPlacementVeto(st, x, y, host.tiles, w, h) ??
+      serviceExtensionPlacementVeto(host.tiles, x, y, w, h, st, host.getChosenCiv().id)
     );
   }
 
@@ -355,6 +358,7 @@ export function footprintCellsFitInWorld(
         if (!selfCell) {
           if (airportPieceOverlap(st, cell.structure)) return false; // [review-fix]
           if (seaportPieceOverlap(st, cell.structure)) return false;
+          if (serviceExtensionOverlap(maskedTiles ?? host.tiles, nx, ny, 1, 1, st)) return false;
         }
         if (overWater) {
           // shallow open water (own replaceable structures allowed by canOverwriteCellWithDecree) or flat shore land
@@ -462,6 +466,7 @@ export function canPlaceMultiTileAtInWorld(
     if (
       (st === 'cargo_seaport' ||
         st === 'cruise_terminal' ||
+        st === 'ferry_transit_hub' ||
         st === 'cargo_quay' ||
         st === 'cruise_pier') &&
       base.elevation !== 1
@@ -489,13 +494,15 @@ export function canPlaceMultiTileAtInWorld(
 
     const veto = ignore
       ? (reservePlacementVeto(st, ox, oy, maskedTiles!, mw, mh, reefClimateOf(host.climate, host.mapPreset)) ??
-          waterfrontPlacementVeto(st, ox, oy, maskedTiles!, mw, mh))
+          waterfrontPlacementVeto(st, ox, oy, maskedTiles!, mw, mh) ??
+          serviceExtensionPlacementVeto(maskedTiles!, ox, oy, mw, mh, st, chosen.id))
       : host.placementVeto(st, ox, oy, mw, mh);
     if (veto !== null) return false; // [feat-living-waterfronts]
     if (needsWaterIntake(st) && !touchesIntakeWater(maskedTiles ?? host.tiles, ox, oy, mw, mh)) return false;
     const needsCoast =
       st === 'cargo_seaport' ||
       st === 'cruise_terminal' ||
+      st === 'ferry_transit_hub' ||
       st === 'cargo_quay' ||
       st === 'cruise_pier' ||
       (isMegaWonder(st) && Boolean(MEGA_WONDER_DEFS[st].coastal));
@@ -699,6 +706,7 @@ export function canPlaceDecreeAtInWorld(
           if (!isSelf) {
             if (airportPieceOverlap(st, cell.structure)) return false; // [review-fix]
             if (seaportPieceOverlap(st, cell.structure)) return false;
+            if (serviceExtensionOverlap(maskedTiles ?? host.tiles, nx, ny, 1, 1, st)) return false;
           }
           const cellOk = isSelf
             ? canBuildOver(maskedTiles!, maskedTiles![ny][nx], chosen.id, st)
@@ -721,10 +729,12 @@ export function canPlaceDecreeAtInWorld(
     if (!selfCell) {
       if (airportPieceOverlap(st, t.structure)) return false; // [review-fix] never delete a runway for a hangar
       if (seaportPieceOverlap(st, t.structure)) return false;
+      if (serviceExtensionOverlap(maskedTiles ?? host.tiles, t.x, t.y, 1, 1, st)) return false;
     }
     const veto = ignore
       ? (reservePlacementVeto(st, t.x, t.y, maskedTiles!, 1, 1, reefClimateOf(host.climate, host.mapPreset)) ??
-          waterfrontPlacementVeto(st, t.x, t.y, maskedTiles!, 1, 1))
+          waterfrontPlacementVeto(st, t.x, t.y, maskedTiles!, 1, 1) ??
+          serviceExtensionPlacementVeto(maskedTiles!, t.x, t.y, 1, 1, st, chosen.id))
       : host.placementVeto(st, t.x, t.y, 1, 1);
     if (veto !== null) return false; // [feat-living-waterfronts]
     // A road, rail or bridge drag never tears down an expressway interchange it (or an earlier drag) built at a

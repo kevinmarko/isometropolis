@@ -379,6 +379,18 @@ const PACKED_STRUCTURES: readonly StructureType[] = [
   'shophouse',
   'mixed_block',
   'mixed_tower',
+  // [feat-service-extensions] (appended; never reorder)
+  'hospital_ambulance_bay',
+  'hospital_research_wing',
+  'hospital_helipad',
+  'school_sports_field',
+  'school_library_annex',
+  'fire_extra_bay',
+  'fire_hazmat_unit',
+  'landfill_sorting_plant',
+  // [feat-transit-hubs] (appended; never reorder)
+  'transit_hub',
+  'ferry_transit_hub',
   // [feat-modular-industry] (appended; never reorder)
   'sawmill',
   'paper_mill',

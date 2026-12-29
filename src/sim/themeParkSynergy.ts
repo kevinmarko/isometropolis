@@ -144,7 +144,7 @@ export function getAttractionSeasonalMult(
   ) {
     return mods.parksMult;
   }
-  if (st === 'cruise_terminal' || st === 'ferry_terminal' || st === 'poseidon_harbor') {
+  if (st === 'cruise_terminal' || st === 'ferry_terminal' || st === 'ferry_transit_hub' || st === 'poseidon_harbor') {
     return mods.cruiseMult;
   }
   return mods.overallMult;

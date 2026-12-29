@@ -59,6 +59,7 @@ const OCEAN_MARITIME_STRUCTS: ReadonlySet<StructureType> = new Set([
   'cargo_seaport',
   'cargo_quay',
   'ferry_terminal',
+  'ferry_transit_hub',
   'cruise_terminal',
   'cruise_pier',
   'marina_berth',

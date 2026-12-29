@@ -22,6 +22,7 @@ import {
   getStructureZoneCategory,
   hasSubwayStation,
   isDiagonalOverpass,
+  isMultiModalHub,
   isMultiTilePrimary,
   isViaductStation,
   lotRadiusMult,
@@ -1040,6 +1041,8 @@ const PED_CANDIDATE: ReadonlySet<Tile['structure']> = new Set<Tile['structure']>
   'train_station',
   'grand_central',
   'grand_central_hall',
+  'transit_hub',
+  'ferry_transit_hub',
   'gondola_station',
   'funicular_station',
   'bike_share_dock',
@@ -1217,6 +1220,8 @@ function resolveStopFootprintAndCatchment(
     st === 'train_station' ||
     st === 'grand_central' ||
     st === 'grand_central_hall' ||
+    st === 'transit_hub' ||
+    st === 'ferry_transit_hub' ||
     st === 'gondola_station' ||
     st === 'funicular_station' ||
     st === 'ferry_terminal' ||
@@ -1507,6 +1512,26 @@ function updateLineDelays(tiles: Tile[][], lines: readonly LineInfo[]): void {
   }
 }
 
+function isFootprintMultiModalHub(
+  tiles: Tile[][],
+  fp: { ox: number; oy: number; w: number; h: number }
+): boolean {
+  for (let y = fp.oy; y < fp.oy + fp.h; y++) {
+    const row = tiles[y];
+    if (!row) continue;
+    for (let x = fp.ox; x < fp.ox + fp.w; x++) {
+      const t = row[x];
+      if (!t) continue;
+      if (isMultiModalHub(t.structure)) return true;
+      if (t.multiTileOrigin) {
+        const orig = tiles[t.multiTileOrigin.y]?.[t.multiTileOrigin.x];
+        if (isMultiModalHub(orig?.structure)) return true;
+      }
+    }
+  }
+  return false;
+}
+
 /** Transfer points between every two lines: flat [stopOnA, stopOnB, walkTiles, transferPenaltyMin] tuples, indexed a * n + b. */
 function buildTransferTable(lines: readonly LineInfo[], tiles: Tile[][]): Array<number[] | undefined> {
   const n = lines.length;
@@ -1521,8 +1546,7 @@ function buildTransferTable(lines: readonly LineInfo[], tiles: Tile[][]): Array<
         const ay0 = fpA.oy;
         const ax1 = fpA.ox + fpA.w - 1;
         const ay1 = fpA.oy + fpA.h - 1;
-        const stopTileA = tiles[ay0]?.[ax0];
-        const isGrandHubA = stopTileA?.structure === 'grand_central_hall';
+        const isGrandHubA = isFootprintMultiModalHub(tiles, fpA);
         for (let kb = 0; kb < B.stops.length; kb++) {
           const fpB = B.stopFootprints[kb];
           const bx0 = fpB.ox;
@@ -1535,11 +1559,11 @@ function buildTransferTable(lines: readonly LineInfo[], tiles: Tile[][]): Array<
           if (dy > TRANSFER_RADIUS) continue;
           const d = Math.hypot(dx, dy);
           if (d > TRANSFER_RADIUS) continue;
-          const stopTileB = tiles[by0]?.[bx0];
-          const zeroPenalty = isGrandHubA || stopTileB?.structure === 'grand_central_hall';
+          const zeroPenalty = isGrandHubA || isFootprintMultiModalHub(tiles, fpB);
+          const walkDist = zeroPenalty && d <= 1.0 ? 0 : d;
           const pen = zeroPenalty ? 0 : TRANSFER_PENALTY_MIN;
-          (table[a * n + b] ??= []).push(ka, kb, d, pen);
-          (table[b * n + a] ??= []).push(kb, ka, d, pen);
+          (table[a * n + b] ??= []).push(ka, kb, walkDist, pen);
+          (table[b * n + a] ??= []).push(kb, ka, walkDist, pen);
         }
       }
     }
@@ -1935,6 +1959,9 @@ function touristOriginWeight(st: StructureType, level: number): number {
     case 'grand_central':
     case 'grand_central_hall':
       return 30;
+    case 'transit_hub':
+    case 'ferry_transit_hub':
+      return 26;
     case 'grand_hotel':
       return 26 + level * 4;
     case 'beach_resort':
@@ -2165,6 +2192,8 @@ export function runMultiModalTrafficSolver(state: WorldContext, scanTilesOpt?: T
       t.structure === 'train_station' ||
       t.structure === 'grand_central' ||
       t.structure === 'grand_central_hall' ||
+      t.structure === 'transit_hub' ||
+      t.structure === 'ferry_transit_hub' ||
       t.structure === 'gondola_station' ||
       t.structure === 'funicular_station' ||
       t.structure === 'ferry_terminal' ||

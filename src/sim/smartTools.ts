@@ -210,11 +210,13 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
       },
       {
         id: 'transit-engineering',
-        summary: '🚅 Bullet Rail, Grand Hubs & Aerial Transit (10)',
+        summary: '🚅 Bullet Rail, Grand Hubs & Aerial Transit (12)',
         tools: [
           'civ_hsr',
           'civ_grand_central_3x3',
           'civ_grand_central_4x4',
+          'civ_transit_hub',
+          'civ_ferry_transit_hub',
           'civ_gondola_line',
           'civ_cable_car_line',
           'civ_funicular_line',
@@ -260,8 +262,8 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
       },
       {
         id: 'utilities-trash',
-        summary: '🗑️ Trash & Recycling (4)',
-        tools: ['civ_compost', 'civ_sanitation', 'civ_incinerator', 'civ_plasma_waste'],
+        summary: '🗑️ Trash & Recycling (5)',
+        tools: ['civ_compost', 'civ_sanitation', 'civ_incinerator', 'civ_plasma_waste', 'civ_landfill_sorting_plant'],
       },
     ]
   ),
@@ -281,7 +283,7 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
     [
       {
         id: 'civic-social-services',
-        summary: '🏥 Healthcare, Emergency & Shelters (8)',
+        summary: '🏥 Healthcare, Emergency & Shelters (13)',
         tools: [
           'civ_neighborhood_clinic',
           'civ_medical_research_center',
@@ -291,6 +293,11 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
           'civ_emergency_shelter',
           'civ_fire_aviation_base',
           'civ_police_hq',
+          'civ_hospital_ambulance_bay',
+          'civ_hospital_research_wing',
+          'civ_hospital_helipad',
+          'civ_fire_extra_bay',
+          'civ_fire_hazmat_unit',
           'civ_cemetery',
           'civ_crematorium',
           'civ_homeless_shelter',
@@ -300,8 +307,20 @@ export const SMART_CATEGORIES: Record<SmartCategoryId, SmartCategoryDef> = {
       },
       {
         id: 'civic-education-campus',
-        summary: '🎓 Education & Campus (9)',
-        tools: ['civ_high_school', 'civ_library', 'civ_campus_dorm', 'civ_science_hall', 'civ_lecture_hall', 'civ_student_union', 'civ_campus_chapel', 'civ_campus_quad', 'civ_campus_field'],
+        summary: '🎓 Education & Campus (11)',
+        tools: [
+          'civ_high_school',
+          'civ_library',
+          'civ_campus_dorm',
+          'civ_science_hall',
+          'civ_lecture_hall',
+          'civ_student_union',
+          'civ_campus_chapel',
+          'civ_campus_quad',
+          'civ_campus_field',
+          'civ_school_sports_field',
+          'civ_school_library_annex',
+        ],
       },
       {
         id: 'civic-landmarks-wonders',
@@ -610,6 +629,8 @@ const TOOL_STRUCTURE_MAP: Partial<Record<ToolId, StructureType>> = {
   civ_grand_central: 'grand_central',
   civ_grand_central_3x3: 'grand_central_hall',
   civ_grand_central_4x4: 'grand_central_hall',
+  civ_transit_hub: 'transit_hub',
+  civ_ferry_transit_hub: 'ferry_transit_hub',
   civ_gondola_station: 'gondola_station',
   civ_funicular_station: 'funicular_station',
   civ_bike_share: 'bike_share_dock',
@@ -755,6 +776,15 @@ const TOOL_STRUCTURE_MAP: Partial<Record<ToolId, StructureType>> = {
   civ_public_bathhouse: 'public_bathhouse',
   civ_botanical_conservatory: 'botanical_conservatory',
   // [/feat-endgame-and-building-packs]
+  // Modular service building extensions (sim/serviceExtensions.ts)
+  civ_hospital_ambulance_bay: 'hospital_ambulance_bay',
+  civ_hospital_research_wing: 'hospital_research_wing',
+  civ_hospital_helipad: 'hospital_helipad',
+  civ_school_sports_field: 'school_sports_field',
+  civ_school_library_annex: 'school_library_annex',
+  civ_fire_extra_bay: 'fire_extra_bay',
+  civ_fire_hazmat_unit: 'fire_hazmat_unit',
+  civ_landfill_sorting_plant: 'landfill_sorting_plant',
 };
 
 export function getToolStructureType(tool: ToolId): StructureType | null {
@@ -1046,6 +1076,8 @@ const TOOL_KEYWORDS: Partial<Record<ToolId, string>> = {
   civ_hsr: 'shinkansen tgv bullet rail high-speed viaduct express train border',
   civ_grand_central_3x3: 'grand central hall 3x3 multi-modal hub hsr subway tram bus rail',
   civ_grand_central_4x4: 'grand central hall 4x4 continental megahub hsr subway tram bus rail',
+  civ_transit_hub: 'transit hub 2x2 urban multi-modal concourse metro subway rail el-rail hsr tram bus tour bus transfer',
+  civ_ferry_transit_hub: 'ferry transit hub 3x2 coastal multi-modal concourse boat water taxi bus tour bus metro subway transfer',
   civ_gondola_line: 'aerial gondola cableway mountain island river transit ropeway',
   civ_cable_car_line: 'aerial cable car alpine tramway mountain peak crossing',
   civ_funicular_line: 'mountain funicular cog incline railway cliff hillside cable',
@@ -1227,6 +1259,14 @@ const TOOL_KEYWORDS: Partial<Record<ToolId, string>> = {
   civ_air_terminal: 'airport terminal passenger gates departures arrivals aviation',
   civ_hangar: 'aircraft hangar maintenance airport aviation plane',
   civ_jet_bridge: 'jet bridge boarding gate airbridge airport aviation international',
+  civ_hospital_ambulance_bay: 'ambulance bay hospital clinic annex extension emergency medic',
+  civ_hospital_research_wing: 'medical research wing hospital annex extension lore health',
+  civ_hospital_helipad: 'hospital helipad helicopter air ambulance medic annex extension',
+  civ_school_sports_field: 'school sports field track soccer annex extension education land value',
+  civ_school_library_annex: 'school library annex extension books education lore',
+  civ_fire_extra_bay: 'fire engine bay extra station annex extension truck',
+  civ_fire_hazmat_unit: 'hazmat unit fire station annex extension industrial chemical',
+  civ_landfill_sorting_plant: 'waste sorting plant landfill recycling annex extension trash',
   civ_mayors_statue: 'mayor statue reward approval election monument landmark civic',
   civ_sovereign_monument: 'sovereign monument treasury sink landmark prestige obelisk spire marble',
   // [/feat-aviation]
