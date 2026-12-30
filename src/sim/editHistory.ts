@@ -113,6 +113,7 @@ export interface EditHistoryWorld {
   aerialLines?: AerialTransitLine[];
   faith: number;
   maxFaith: number;
+  infiniteMana?: boolean;
   weather?: WeatherCell[];
   victory?: VictoryRecord | null;
 }
@@ -885,6 +886,16 @@ export function editPatchRefusal(world: EditHistoryWorld, p: EditPatch, side: 'b
       );
       if (holder) return `${relic.name} has since been traded to ${holder.name}.`;
     }
+  }
+  // Redo pays for the edit again. Without this check it built for free once the money had been spent or put away.
+  if (side === 'after' && !world.infiniteMana) {
+    for (const s of p.civStock) {
+      const civ = world.civs.find((c) => c.id === s.civId);
+      if (!civ || s.delta >= 0) continue;
+      const cur = typeof civ[s.key] === 'number' ? (civ[s.key] as number) : 0;
+      if (cur + s.delta < -1e-6) return `Not enough ${s.key} to pay for it again.`;
+    }
+    if (p.faithDelta < 0 && world.faith + p.faithDelta < -1e-6) return 'Not enough Faith to pay for it again.';
   }
   return null;
 }
