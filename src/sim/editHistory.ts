@@ -967,6 +967,11 @@ export function applyEditPatch(world: EditHistoryWorld, p: EditPatch, side: 'bef
     const drop = side === 'before' ? p.transitLines.added : p.transitLines.removed;
     const bring = side === 'before' ? p.transitLines.removed : p.transitLines.added;
     if (drop.length > 0) {
+      // A line taken away is remembered as it is now, so bringing it back keeps the capacity bought since.
+      for (let i = 0; i < drop.length; i++) {
+        const live = world.transitLines.find((l) => l.id === drop[i].id);
+        if (live) drop[i] = deepClone(live);
+      }
       const dropIds = new Set(drop.map((l) => l.id));
       world.transitLines = world.transitLines.filter((l) => !dropIds.has(l.id));
     }

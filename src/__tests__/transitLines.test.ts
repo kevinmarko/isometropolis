@@ -245,4 +245,23 @@ describe('undoing a transit line edit', () => {
     expect(live()).toMatchObject({ name: 'Harbour Bus', capacityLevel: 3, schedule });
     expect(civ.gold).toBe(goldLeft);
   });
+
+  it('a new line that is undone and redone comes back with the capacity bought for it', () => {
+    const { world } = setup();
+    prepFlat(world, 40, 40, 70, 44, world.chosenCivId);
+    world.infiniteMana = false;
+    const civ = world.getChosenCiv();
+    civ.gold = 5000;
+    const line = world.createTransitLine({ mode: 'bus', from: { x: 42, y: 42 }, to: { x: 60, y: 42 } })!;
+    const live = (): TransitLine | undefined => world.transitLines.find((l) => l.id === line.id);
+    expect(world.upgradeTransitLineCapacity(line.id).ok).toBe(true);
+    expect(world.upgradeTransitLineCapacity(line.id).ok).toBe(true);
+    const schedule = world.cycleTransitLineSchedule(line.id);
+    expect(live()).toMatchObject({ capacityLevel: 3, schedule });
+
+    expect(world.undo().restored).toBe(true);
+    expect(live()).toBeUndefined();
+    expect(world.redo().restored).toBe(true);
+    expect(live()).toMatchObject({ capacityLevel: 3, schedule });
+  });
 });
