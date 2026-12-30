@@ -177,12 +177,26 @@ export interface SavedGamesApi {
   remove(id: string): boolean;
   exportToFile(id: string): boolean;
   importFromFile(file: File): Promise<SaveResult>;
+  /** Another world was asked for, but the city being played could not be saved, so it is still open. */
+  unsavedSwap?: {
+    /** Why it could not be saved, or null when no world is waiting. */
+    problem(): string | null;
+    /** Download the city being played as it is now. */
+    exportCity(): boolean;
+    /** Open the waiting world and lose what is not saved. */
+    leave(): boolean;
+    /** Forget the waiting world. */
+    stay(): void;
+  };
 }
 
 export interface ModalsDependencies {
   getState: () => WorldState;
-  /** `mapLabel` names the map for the saved-games list when it is not simply the preset's own name. */
-  replaceState: (nextState: WorldState, presetUsed?: MapPreset, mapLabel?: string) => void;
+  /**
+   * `mapLabel` names the map for the saved-games list when it is not simply the preset's own name. Returns false when
+   * the city being played could not be saved: it stays open and Saved Games asks what to do (`unsavedSwap`).
+   */
+  replaceState: (nextState: WorldState, presetUsed?: MapPreset, mapLabel?: string) => boolean | void;
   focusTile: (coord: Coord) => void;
   selectTool?: (tool: ToolId) => void;
   onOpenLineBuilder?: (opts: { mode?: TransitMode; editLineId?: string | null }) => void;
@@ -404,7 +418,10 @@ export class ModalsController {
         }
       });
     }
-    this.worldDialog.addEventListener('close', () => stopPresetThumbs());
+    this.worldDialog.addEventListener('close', () => {
+      stopPresetThumbs();
+      this.deps.saveSlots?.unsavedSwap?.stay(); // closing the dialog is "keep playing"
+    });
     this.pantheonDialog.addEventListener('close', () => {
       this.relicSwapDraft = null;
     });

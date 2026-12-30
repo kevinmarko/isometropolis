@@ -30,6 +30,18 @@ export function safeFileStem(name: string): string {
   return name.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').slice(0, 40) || 'isometropolis-save';
 }
 
+/** While autosave keeps failing, say so again this often (the "Not saving" sign stays up in between). */
+const AUTOSAVE_FAILURE_REMINDER_MS = 5 * 60_000;
+
+function downloadSave(name: string, raw: string): void {
+  const url = URL.createObjectURL(new Blob([raw], { type: 'application/json' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${safeFileStem(name)}.isometropolis.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 export interface SaveStorageDeps {
   getState: () => WorldState;
   setState: (next: WorldState) => void;
@@ -41,6 +53,10 @@ export interface SaveStorageDeps {
   resetUiForNewWorld: () => void;
   syncHudPlannerToggles: () => void;
   maybeOpenPendingDilemma: () => void;
+  /** Saving the city being played started failing (why, in plain words) or works again (null). */
+  onSavingProblem?: (problem: string | null) => void;
+  /** Another world was asked for but this city could not be saved: ask the player (`leaveCityUnsaved`, `stayInCity`). */
+  onSwapBlocked?: () => void;
 }
 
 export function createSaveStorageController(deps: SaveStorageDeps) {
@@ -50,7 +66,15 @@ export function createSaveStorageController(deps: SaveStorageDeps) {
   let startedFreshShowcase = false;
   let hasUnsavedChanges = false;
   let autosaveScheduled = false;
-  let autosaveFailureShown = false;
+  let lastAutosaveFailureAt = -Infinity;
+  /** The world swap that is waiting because this city could not be saved. */
+  let blockedSwap: { problem: string; swap: () => unknown } | null = null;
+  let leavingUnsaved = false;
+
+  function setSavingProblem(problem: string | null): void {
+    if (problem === null) lastAutosaveFailureAt = -Infinity;
+    deps.onSavingProblem?.(problem);
+  }
 
   function loadInitialWorld(): WorldState {
     try {
@@ -125,24 +149,71 @@ export function createSaveStorageController(deps: SaveStorageDeps) {
       activeSlotId = res.slot.id;
       saveSlots.setActiveId(res.slot.id);
       hasUnsavedChanges = false;
-      autosaveFailureShown = false;
+      blockedSwap = null;
+      setSavingProblem(null);
       if (!silent) {
         state.addChronicle(`World "${state.worldName}" saved as "${res.slot.name}".`, 'good');
         hud.updateMetrics(state, true);
         hud.announce(`Saved "${res.slot.name}"`);
       }
-    } else if (!silent) {
-      hud.announceFailure(res.message);
-    } else if (!autosaveFailureShown) {
-      autosaveFailureShown = true;
-      hud.announceFailure(`Autosave failed. ${res.message}`);
+    } else {
+      // A refused "Save as new" or "Save here" says nothing about the slot this city autosaves into.
+      if (!opts.asNew && (opts.intoId ?? activeSlotId) === activeSlotId) setSavingProblem(res.message);
+      if (!silent) {
+        hud.announceFailure(res.message);
+      } else if (Date.now() - lastAutosaveFailureAt >= AUTOSAVE_FAILURE_REMINDER_MS) {
+        lastAutosaveFailureAt = Date.now();
+        hud.announceFailure(`Autosave failed. ${res.message}`);
+      }
     }
     return res;
   }
 
-  function flushBeforeWorldSwap(): void {
+  /**
+   * Saves the city being played before another world replaces it. False means it could not be saved: the caller must
+   * leave it in play, and `swap` waits until the player says to go without saving.
+   */
+  function flushBeforeWorldSwap(swap?: () => unknown): boolean {
     deps.settleWorldTick();
-    if (hasUnsavedChanges) saveWorld(true);
+    if (!hasUnsavedChanges || leavingUnsaved) return true;
+    const res = saveWorld(true);
+    if (res.ok) return true;
+    if (swap) {
+      blockedSwap = { problem: res.message, swap };
+      deps.onSwapBlocked?.();
+    }
+    return false;
+  }
+
+  /** The player chose to lose what is not saved: run the swap that was waiting. */
+  function leaveCityUnsaved(): boolean {
+    const waiting = blockedSwap;
+    if (!waiting) return false;
+    blockedSwap = null;
+    leavingUnsaved = true;
+    try {
+      if (waiting.swap() === false) return false;
+    } finally {
+      leavingUnsaved = false;
+    }
+    setSavingProblem(null); // the new world has not failed to save yet
+    return true;
+  }
+
+  function stayInCity(): void {
+    blockedSwap = null;
+  }
+
+  /** Downloads the city being played as it is now, for when browser storage will not take it. */
+  function exportCurrentCity(): boolean {
+    try {
+      deps.settleWorldTick();
+      const state = deps.getState();
+      downloadSave(state.worldName, state.serialize());
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   function enterSlot(id: string, map: { key?: string; label?: string }): void {
@@ -160,7 +231,7 @@ export function createSaveStorageController(deps: SaveStorageDeps) {
       return false;
     }
     try {
-      flushBeforeWorldSwap();
+      if (!flushBeforeWorldSwap(() => loadWorldFromSlot(id))) return false;
       const next = WorldState.deserialize(raw);
       deps.setState(next);
       deps.resetUiForNewWorld();
@@ -187,12 +258,7 @@ export function createSaveStorageController(deps: SaveStorageDeps) {
     const raw = saveSlots.load(id);
     const info = saveSlots.list().find((s) => s.id === id);
     if (!raw || !info) return false;
-    const url = URL.createObjectURL(new Blob([raw], { type: 'application/json' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${safeFileStem(info.name)}.isometropolis.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadSave(info.name, raw);
     return true;
   }
 
@@ -240,6 +306,10 @@ export function createSaveStorageController(deps: SaveStorageDeps) {
     loadInitialWorld,
     saveWorld,
     flushBeforeWorldSwap,
+    getBlockedSwapProblem: () => blockedSwap?.problem ?? null,
+    leaveCityUnsaved,
+    stayInCity,
+    exportCurrentCity,
     enterSlot,
     loadWorldFromSlot,
     exportSlotToFile,
