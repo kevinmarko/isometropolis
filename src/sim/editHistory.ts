@@ -113,6 +113,7 @@ export interface EditHistoryWorld {
   aerialLines?: AerialTransitLine[];
   faith: number;
   maxFaith: number;
+  infiniteMana?: boolean;
   weather?: WeatherCell[];
   victory?: VictoryRecord | null;
 }
@@ -425,6 +426,14 @@ function changedAerialLineKeys(a: AerialTransitLine, b: AerialTransitLine): stri
 
 function sameAerialLineStructural(a: AerialTransitLine, b: AerialTransitLine): boolean {
   return changedAerialLineKeys(a, b).length === 0;
+}
+
+/** The transit line fields that differ between two copies, leaving out what the evaluation works out. */
+function changedTransitLineKeys(a: TransitLine, b: TransitLine): string[] {
+  const from = a as unknown as Record<string, unknown>;
+  const to = b as unknown as Record<string, unknown>;
+  const keys = new Set([...Object.keys(from), ...Object.keys(to)]);
+  return [...keys].filter((k) => !DERIVED_TRANSIT_LINE_KEYS.has(k) && !sameValue(from[k], to[k]));
 }
 
 function sameTransitLineStructural(a: TransitLine, b: TransitLine): boolean {
@@ -878,6 +887,16 @@ export function editPatchRefusal(world: EditHistoryWorld, p: EditPatch, side: 'b
       if (holder) return `${relic.name} has since been traded to ${holder.name}.`;
     }
   }
+  // Redo pays for the edit again. Without this check it built for free once the money had been spent or put away.
+  if (side === 'after' && !world.infiniteMana) {
+    for (const s of p.civStock) {
+      const civ = world.civs.find((c) => c.id === s.civId);
+      if (!civ || s.delta >= 0) continue;
+      const cur = typeof civ[s.key] === 'number' ? (civ[s.key] as number) : 0;
+      if (cur + s.delta < -1e-6) return `Not enough ${s.key} to pay for it again.`;
+    }
+    if (p.faithDelta < 0 && world.faith + p.faithDelta < -1e-6) return 'Not enough Faith to pay for it again.';
+  }
   return null;
 }
 
@@ -959,6 +978,11 @@ export function applyEditPatch(world: EditHistoryWorld, p: EditPatch, side: 'bef
     const drop = side === 'before' ? p.transitLines.added : p.transitLines.removed;
     const bring = side === 'before' ? p.transitLines.removed : p.transitLines.added;
     if (drop.length > 0) {
+      // A line taken away is remembered as it is now, so bringing it back keeps the capacity bought since.
+      for (let i = 0; i < drop.length; i++) {
+        const live = world.transitLines.find((l) => l.id === drop[i].id);
+        if (live) drop[i] = deepClone(live);
+      }
       const dropIds = new Set(drop.map((l) => l.id));
       world.transitLines = world.transitLines.filter((l) => !dropIds.has(l.id));
     }
@@ -968,18 +992,15 @@ export function applyEditPatch(world: EditHistoryWorld, p: EditPatch, side: 'bef
         if (!haveIds.has(l.id)) world.transitLines.push(deepClone(l));
       }
     }
+    // Capacity and schedule are changed in City Hall without an undo step, so a step only writes what it changed itself.
     for (const u of p.transitLines.updated) {
       const existing = world.transitLines.find((l) => l.id === u.id);
       if (!existing) continue;
-      const target = deepClone(side === 'before' ? u.before : u.after) as unknown as Record<string, unknown>;
+      const target = (side === 'before' ? u.before : u.after) as unknown as Record<string, unknown>;
       const dst = existing as unknown as Record<string, unknown>;
-      for (const k of Object.keys(dst)) {
-        if (DERIVED_TRANSIT_LINE_KEYS.has(k)) continue;
-        if (!(k in target) || target[k] === undefined) delete dst[k];
-      }
-      for (const k of Object.keys(target)) {
-        if (DERIVED_TRANSIT_LINE_KEYS.has(k)) continue;
-        dst[k] = target[k];
+      for (const k of changedTransitLineKeys(u.before, u.after)) {
+        if (target[k] === undefined) delete dst[k];
+        else dst[k] = deepClone(target[k]);
       }
     }
   }

@@ -59,6 +59,9 @@ export function openWorldImpl(
     host.saveNameDirty = false;
     renderWorldImpl(host);
     if (!host.worldDialog.open) host.worldDialog.showModal();
+    if (host.deps.saveSlots?.unsavedSwap?.problem()) {
+      host.worldBody.querySelector<HTMLButtonElement>('[data-unsaved-act="export"]')?.focus();
+    }
   }
 
 export function renderWorldImpl(
@@ -155,7 +158,7 @@ export function renderWorldImpl(
         const scDef = SCENARIO_DEFS[sid];
         const next = new WorldState(scDef.preset, scDef.seed);
         next.startScenario(sid); // runs on the Classic year whatever the player's pace
-        host.deps.replaceState(next, scDef.preset, scDef.title);
+        if (host.deps.replaceState(next, scDef.preset, scDef.title) === false) return;
         void closeTopLayer(host.worldDialog);
       });
     });
@@ -163,7 +166,7 @@ export function renderWorldImpl(
     document.getElementById('btn-load-sc3k-showcase')?.addEventListener('click', () => {
       const next = createShowcaseMetropolis();
       next.setYearLengthTicks(keepYearLength);
-      host.deps.replaceState(next, 'living_pantheon', 'SimCity 3000 Showcase');
+      if (host.deps.replaceState(next, 'living_pantheon', 'SimCity 3000 Showcase') === false) return;
       void closeTopLayer(host.worldDialog);
     });
 
@@ -174,7 +177,7 @@ export function renderWorldImpl(
         const next = new WorldState(preset, seed, false, toWorldOptions(getNewWorldSetup()));
         next.setYearLengthTicks(keepYearLength);
         host.rerollPickerSeed(); // [feat-worldgen-terraform] next time the picker opens it shows fresh shapes
-        host.deps.replaceState(next, preset);
+        if (host.deps.replaceState(next, preset) === false) return;
         void closeTopLayer(host.worldDialog);
       });
     });
@@ -219,6 +222,7 @@ export function renderSavedGamesSectionImpl(
       <h3 id="saved-games-title">💾 Saved Games</h3>
       <div class="insp-k">Each saved game keeps its own map and city. Your city autosaves into the slot marked Playing; starting a new world or loading another save never overwrites it.
         <kbd>Ctrl/⌘+S</kbd> saves now.</div>
+      ${renderUnsavedSwapHtml(api.unsavedSwap?.problem() ?? null, state.worldName)}
       <div class="save-new-row">
         <label for="save-new-name" class="sr-only">Name for a new saved game</label>
         <input type="text" id="save-new-name" class="text-input" maxlength="48" value="${esc(state.worldName)}" autocomplete="off" />
@@ -234,6 +238,20 @@ export function renderSavedGamesSectionImpl(
       }
       <div class="insp-k">Saved games use about ${usedMb.toFixed(1)} MB of your browser's storage (browsers allow roughly 5–10 MB). If it fills up, export a game to a file and delete it here.</div>
     </section>`;
+  }
+
+/** Shown when another world was asked for and this city could not be saved: nothing is lost until the player says so. */
+function renderUnsavedSwapHtml(problem: string | null, cityName: string): string {
+    if (!problem) return '';
+    return `<div class="save-slot save-slot-active" role="group" aria-label="Your city is not saved">
+        <span class="save-slot-main save-slot-warn"><strong>“${esc(cityName)}” could not be saved, so it is still open.</strong> ${esc(problem)}
+          If you leave it now, whatever has not been saved is lost.</span>
+        <div class="save-slot-actions">
+          <button type="button" class="primary-btn" data-unsaved-act="export">Export this city to a file</button>
+          <button type="button" class="danger-action-btn" data-unsaved-act="leave">Leave without saving</button>
+          <button type="button" class="secondary-btn" data-unsaved-act="stay">Keep playing</button>
+        </div>
+      </div>`;
   }
 
 export function renderSavedGameRowImpl(
@@ -350,6 +368,25 @@ export function wireSavedGamesImpl(
       void api.importFromFile(file).then((res) => {
         applySaveResultImpl(host, res, res.ok ? `Imported “${res.slot.name}”. Press Load to play it.` : '');
         refocus('#btn-import-save');
+      });
+    });
+
+    host.worldBody.querySelectorAll<HTMLButtonElement>('[data-unsaved-act]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const waiting = api.unsavedSwap;
+        if (!waiting) return;
+        if (btn.dataset.unsavedAct === 'export') {
+          const ok = waiting.exportCity();
+          setSavesNoteImpl(host, ok ? 'Exported this city to a file.' : 'Could not export this city.', !ok);
+          refocus('[data-unsaved-act="export"]');
+        } else if (btn.dataset.unsavedAct === 'leave') {
+          if (waiting.leave()) void closeTopLayer(host.worldDialog);
+          else refocus('#btn-save-new');
+        } else {
+          waiting.stay();
+          renderWorldImpl(host);
+          void closeTopLayer(host.worldDialog);
+        }
       });
     });
 

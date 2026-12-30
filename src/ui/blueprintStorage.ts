@@ -109,6 +109,8 @@ export class BlueprintLibrary {
   public loadNotice = '';
   /** Why the last save failed (storage blocked or full); empty when it worked. */
   public lastSaveError = '';
+  /** The saved list as this copy last read or wrote it; anything else in storage is another tab's save. */
+  private storedText: string | null = null;
 
   constructor(
     private readonly storage: StorageLike | null,
@@ -139,6 +141,7 @@ export class BlueprintLibrary {
       this.lockReason = LOCKED_UNREAD;
       return 0;
     }
+    this.storedText = text;
     if (!text) return 0;
     // No size limit here: this is what the game itself stored, and refusing it would lose it on the next save.
     const parsed = parseLibraryJson(text, Infinity);
@@ -186,7 +189,9 @@ export class BlueprintLibrary {
       return false;
     }
     try {
-      this.storage.setItem(this.key, this.exportJson());
+      const text = this.exportJson();
+      this.storage.setItem(this.key, text);
+      this.storedText = text;
       return true;
     } catch {
       this.lastSaveError = 'The browser could not store the blueprints (storage is full or blocked). Use Export to keep them.';
@@ -215,8 +220,20 @@ export class BlueprintLibrary {
     return id;
   }
 
+  /** Read the list again when another tab has saved it since, so the next save does not write over that tab's blueprints. */
+  private readOtherTabs(): void {
+    if (!this.storage || this.lockReason) return;
+    try {
+      if (this.storage.getItem(this.key) === this.storedText) return;
+    } catch {
+      return;
+    }
+    this.load();
+  }
+
   /** Add a blueprint (its id is made unique). Returns null when the library is full. */
   public add(bp: Blueprint, createdAt?: number): Blueprint | null {
+    this.readOtherTabs();
     if (this.items.length >= MAX_LIBRARY_SIZE) return null;
     const copy = cloneBlueprint(bp);
     copy.id = this.uniqueId(copy.id);
@@ -227,6 +244,7 @@ export class BlueprintLibrary {
   }
 
   public rename(id: string, name: string): boolean {
+    this.readOtherTabs();
     const bp = this.items.find((b) => b.id === id);
     const clean = name.replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, MAX_NAME_LENGTH);
     if (!bp || !clean) return false;
@@ -236,6 +254,7 @@ export class BlueprintLibrary {
   }
 
   public remove(id: string): boolean {
+    this.readOtherTabs();
     const i = this.items.findIndex((b) => b.id === id);
     if (i < 0) return false;
     this.items.splice(i, 1);

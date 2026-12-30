@@ -194,11 +194,13 @@ hot fields first, prototype getters regressed `macro tick total` **2.26×** and 
   (preserving `-0`, `NaN`, `undefined`), and optional `SharedArrayBuffer` backing. Provides
   `syncFromGrid`, `diffChangedIndices`, `applyChangedIndicesToGrid`, `copyFrom`, `exportBuffers`, and
   `importBuffers` (tested in `src/__tests__/tileStore.test.ts`).
-- **Web Worker Macro Tick** (`src/sim/worker/{simProtocol,simWorkerEngine,simWorker,simWorkerClient}.ts`
+- **Web Worker Macro Tick, off by default since 2026-12-30** (it undid policies, deals, income and firefighting that
+  happened between ticks, because the worker's copy of the city is never told about them; see `isSimWorkerEnabled()`)
+  (`src/sim/worker/{simProtocol,simWorkerEngine,simWorker,simWorkerClient}.ts`
   and `src/app/simLoopController.ts`): double-buffered `prevStore`/`curStore` diffs hot columns and
   transfers only changed `Uint32Array` indices + buffers, cold-field deltas, world-state patches, and
   unit/effect patches. Guarded by monotonic `generation` counters that drop stale results on any
-  player edit/undo/load (`simWorkerStats()` exposed on `window.__isoDebug`), toggleable via
-  `globalThis.__simWorker` / `setSimWorkerEnabled()`, and falls back cleanly to main-thread phase
+  player edit/undo/load that marks a tile (`simWorkerStats()` exposed on `window.__isoDebug`), switched on with
+  `globalThis.__simWorker = true` / `setSimWorkerEnabled(true)`, and falls back cleanly to main-thread phase
   slicing (`stepWorldTickSlice()`). Bundled as a sim-only `simWorker` chunk (**2,179.99 kB**, zero
   Three.js). Verified bit-identical across 4 ticks in `src/__tests__/simWorker.test.ts`.

@@ -2,6 +2,7 @@ import { centerCameraOnTile } from '../render/isoMath.ts';
 import { WorldState } from '../sim/engine.ts';
 import {
   MAP_PRESET_LABELS,
+  MAX_NAME_LEN,
   createSaveSlots,
   type SaveResult,
   type SlotMeta,
@@ -30,6 +31,18 @@ export function safeFileStem(name: string): string {
   return name.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').slice(0, 40) || 'isometropolis-save';
 }
 
+/** While autosave keeps failing, say so again this often (the "Not saving" sign stays up in between). */
+const AUTOSAVE_FAILURE_REMINDER_MS = 5 * 60_000;
+
+function downloadSave(name: string, raw: string): void {
+  const url = URL.createObjectURL(new Blob([raw], { type: 'application/json' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${safeFileStem(name)}.isometropolis.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 export interface SaveStorageDeps {
   getState: () => WorldState;
   setState: (next: WorldState) => void;
@@ -41,16 +54,30 @@ export interface SaveStorageDeps {
   resetUiForNewWorld: () => void;
   syncHudPlannerToggles: () => void;
   maybeOpenPendingDilemma: () => void;
+  /** Saving the city being played started failing (why, in plain words) or works again (null). */
+  onSavingProblem?: (problem: string | null) => void;
+  /** Another world was asked for but this city could not be saved: ask the player (`leaveCityUnsaved`, `stayInCity`). */
+  onSwapBlocked?: () => void;
 }
 
 export function createSaveStorageController(deps: SaveStorageDeps) {
   const saveSlots = createSaveSlots(browserStorage());
   let activeSlotId: string | null = null;
+  /** `savedAt` of the active slot when this tab last loaded or saved it. A newer one in storage is another tab's save. */
+  let activeSlotSeenAt: number | null = null;
   let currentMap: { key?: string; label?: string } = {};
   let startedFreshShowcase = false;
   let hasUnsavedChanges = false;
   let autosaveScheduled = false;
-  let autosaveFailureShown = false;
+  let lastAutosaveFailureAt = -Infinity;
+  /** The world swap that is waiting because this city could not be saved. */
+  let blockedSwap: { problem: string; swap: () => unknown } | null = null;
+  let leavingUnsaved = false;
+
+  function setSavingProblem(problem: string | null): void {
+    if (problem === null) lastAutosaveFailureAt = -Infinity;
+    deps.onSavingProblem?.(problem);
+  }
 
   function loadInitialWorld(): WorldState {
     try {
@@ -73,6 +100,7 @@ export function createSaveStorageController(deps: SaveStorageDeps) {
             });
           }
           activeSlotId = slot.id;
+          activeSlotSeenAt = slot.savedAt;
           currentMap = { key: slot.mapKey, label: slot.mapLabel };
           saveSlots.setActiveId(slot.id);
           return world;
@@ -109,11 +137,21 @@ export function createSaveStorageController(deps: SaveStorageDeps) {
     deps.settleWorldTick();
     const state = deps.getState();
     const hud = deps.getHud();
+    let otherTabs: string | null = null;
     try {
-      const targetId = opts.asNew ? null : (opts.intoId ?? activeSlotId);
+      let targetId = opts.asNew ? null : (opts.intoId ?? activeSlotId);
+      // The same city open in a second tab: writing over that tab's newer save would undo what was played there, so
+      // this tab carries on in a slot of its own. "Save here" (`intoId`) is the player's own choice and still overwrites.
+      if (targetId && !opts.intoId && activeSlotSeenAt !== null) {
+        const stored = saveSlots.get(targetId);
+        if (stored && stored.savedAt > activeSlotSeenAt) {
+          otherTabs = stored.name;
+          targetId = null;
+        }
+      }
       res = saveSlots.saveSlot({
         id: targetId,
-        name: opts.name,
+        name: opts.name ?? (otherTabs === null ? undefined : `${otherTabs.slice(0, MAX_NAME_LEN - 11)} (this tab)`),
         nameIfNew: state.worldName,
         data: state.serialize(),
         meta: currentSlotMeta(),
@@ -123,30 +161,82 @@ export function createSaveStorageController(deps: SaveStorageDeps) {
     }
     if (res.ok) {
       activeSlotId = res.slot.id;
+      activeSlotSeenAt = res.slot.savedAt;
       saveSlots.setActiveId(res.slot.id);
       hasUnsavedChanges = false;
-      autosaveFailureShown = false;
+      blockedSwap = null;
+      setSavingProblem(null);
       if (!silent) {
         state.addChronicle(`World "${state.worldName}" saved as "${res.slot.name}".`, 'good');
         hud.updateMetrics(state, true);
         hud.announce(`Saved "${res.slot.name}"`);
       }
-    } else if (!silent) {
-      hud.announceFailure(res.message);
-    } else if (!autosaveFailureShown) {
-      autosaveFailureShown = true;
-      hud.announceFailure(`Autosave failed. ${res.message}`);
+      if (otherTabs !== null) {
+        hud.announce(`"${otherTabs}" was saved in another tab. This tab now saves as "${res.slot.name}", so neither is lost.`);
+      }
+    } else {
+      // A refused "Save as new" or "Save here" says nothing about the slot this city autosaves into.
+      if (!opts.asNew && (opts.intoId ?? activeSlotId) === activeSlotId) setSavingProblem(res.message);
+      if (!silent) {
+        hud.announceFailure(res.message);
+      } else if (Date.now() - lastAutosaveFailureAt >= AUTOSAVE_FAILURE_REMINDER_MS) {
+        lastAutosaveFailureAt = Date.now();
+        hud.announceFailure(`Autosave failed. ${res.message}`);
+      }
     }
     return res;
   }
 
-  function flushBeforeWorldSwap(): void {
+  /**
+   * Saves the city being played before another world replaces it. False means it could not be saved: the caller must
+   * leave it in play, and `swap` waits until the player says to go without saving.
+   */
+  function flushBeforeWorldSwap(swap?: () => unknown): boolean {
     deps.settleWorldTick();
-    if (hasUnsavedChanges) saveWorld(true);
+    if (!hasUnsavedChanges || leavingUnsaved) return true;
+    const res = saveWorld(true);
+    if (res.ok) return true;
+    if (swap) {
+      blockedSwap = { problem: res.message, swap };
+      deps.onSwapBlocked?.();
+    }
+    return false;
+  }
+
+  /** The player chose to lose what is not saved: run the swap that was waiting. */
+  function leaveCityUnsaved(): boolean {
+    const waiting = blockedSwap;
+    if (!waiting) return false;
+    blockedSwap = null;
+    leavingUnsaved = true;
+    try {
+      if (waiting.swap() === false) return false;
+    } finally {
+      leavingUnsaved = false;
+    }
+    setSavingProblem(null); // the new world has not failed to save yet
+    return true;
+  }
+
+  function stayInCity(): void {
+    blockedSwap = null;
+  }
+
+  /** Downloads the city being played as it is now, for when browser storage will not take it. */
+  function exportCurrentCity(): boolean {
+    try {
+      deps.settleWorldTick();
+      const state = deps.getState();
+      downloadSave(state.worldName, state.serialize());
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   function enterSlot(id: string, map: { key?: string; label?: string }): void {
     activeSlotId = id;
+    activeSlotSeenAt = saveSlots.get(id)?.savedAt ?? null;
     currentMap = map;
     saveSlots.setActiveId(id);
   }
@@ -160,7 +250,7 @@ export function createSaveStorageController(deps: SaveStorageDeps) {
       return false;
     }
     try {
-      flushBeforeWorldSwap();
+      if (!flushBeforeWorldSwap(() => loadWorldFromSlot(id))) return false;
       const next = WorldState.deserialize(raw);
       deps.setState(next);
       deps.resetUiForNewWorld();
@@ -183,16 +273,29 @@ export function createSaveStorageController(deps: SaveStorageDeps) {
     }
   }
 
-  function exportSlotToFile(id: string): boolean {
+  /**
+   * A copy or export of the city being played must hold what was played since the last autosave, so that city is
+   * saved first. Returns the slot that now holds it (its own, unless another tab took that one), or why it could not
+   * be saved.
+   */
+  function saveActiveSlotFirst(id: string): string | SaveResult {
+    if (id !== activeSlotId || !hasUnsavedChanges) return id;
+    const res = saveWorld(true);
+    return res.ok ? res.slot.id : res;
+  }
+
+  function duplicateSlot(id: string): SaveResult {
+    const from = saveActiveSlotFirst(id);
+    return typeof from === 'string' ? saveSlots.duplicate(from) : from;
+  }
+
+  function exportSlotToFile(slotId: string): boolean {
+    const id = saveActiveSlotFirst(slotId);
+    if (typeof id !== 'string') return false;
     const raw = saveSlots.load(id);
     const info = saveSlots.list().find((s) => s.id === id);
     if (!raw || !info) return false;
-    const url = URL.createObjectURL(new Blob([raw], { type: 'application/json' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${safeFileStem(info.name)}.isometropolis.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadSave(info.name, raw);
     return true;
   }
 
@@ -240,8 +343,13 @@ export function createSaveStorageController(deps: SaveStorageDeps) {
     loadInitialWorld,
     saveWorld,
     flushBeforeWorldSwap,
+    getBlockedSwapProblem: () => blockedSwap?.problem ?? null,
+    leaveCityUnsaved,
+    stayInCity,
+    exportCurrentCity,
     enterSlot,
     loadWorldFromSlot,
+    duplicateSlot,
     exportSlotToFile,
     importSlotFromFile,
     scheduleBackgroundAutosave,
@@ -249,6 +357,7 @@ export function createSaveStorageController(deps: SaveStorageDeps) {
     getActiveSlotId: () => activeSlotId,
     clearActiveSlot: () => {
       activeSlotId = null;
+      activeSlotSeenAt = null;
       saveSlots.setActiveId(null);
     },
     setCurrentMap: (map: { key?: string; label?: string }) => {

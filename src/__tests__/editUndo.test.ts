@@ -1,5 +1,6 @@
 /** Undo / redo reverse only the player's last edit (editHistory.ts), not the whole world. */
 import { describe, expect, it } from 'vitest';
+import { editPatchRefusal, type EditPatch } from '../sim/editHistory.ts';
 import { WorldState } from '../sim/engine.ts';
 
 const SX = 34;
@@ -103,5 +104,45 @@ describe('edit undo', () => {
     world.restoreFromSnapshot(world.toSnapshot());
     expect(world.canUndo()).toBe(false);
     expect(world.canRedo()).toBe(false);
+  }, 120000);
+
+  it('redo is refused, and builds nothing, when the city can no longer pay for the edit', () => {
+    const world = new WorldState('living_pantheon', 2026);
+    dryStrip(world);
+    world.infiniteMana = false;
+    const civ = world.getChosenCiv();
+    civ.gold = 5000;
+    civ.wood = 5000;
+    civ.stone = 5000;
+    expect(world.applyToolToTiles('civ_road', row(SX, SX + 4)).appliedCount).toBeGreaterThan(0);
+    const spent = { gold: 5000 - civ.gold, wood: 5000 - civ.wood, stone: 5000 - civ.stone };
+    const key = (['gold', 'wood', 'stone'] as const).find((k) => spent[k] > 0)!;
+    expect(world.undo().restored).toBe(true);
+    civ[key] = spent[key] - 1; // one short, e.g. the rest was moved to the reserve
+    const res = world.redo();
+    expect(res.restored).toBe(false);
+    expect(res.reason).toBe(`Not enough ${key} to pay for it again.`);
+    for (let x = SX; x <= SX + 4; x++) expect(world.tiles[SY][x].structure).toBe('none');
+    expect(civ[key]).toBe(spent[key] - 1);
+    expect(world.canRedo()).toBe(true);
+
+    civ[key] = spent[key]; // exactly enough: redo goes through and takes it
+    expect(world.redo().restored).toBe(true);
+    for (let x = SX; x <= SX + 4; x++) expect(world.tiles[SY][x].structure).toBe('road');
+    expect(civ[key]).toBe(0);
+  }, 120000);
+
+  it('redo is refused when the Faith the edit cost has been spent, unless Infinite Mana is on', () => {
+    const world = new WorldState('living_pantheon', 2026);
+    const patch: EditPatch = { tiles: [], faithDelta: -40, civStock: [], civState: [], unitsAdded: [], unitsRemoved: [] };
+    world.infiniteMana = false;
+    world.faith = 39;
+    expect(editPatchRefusal(world, patch, 'after')).toBe('Not enough Faith to pay for it again.');
+    expect(editPatchRefusal(world, patch, 'before')).toBeNull(); // Undo hands the Faith back
+    world.faith = 40;
+    expect(editPatchRefusal(world, patch, 'after')).toBeNull();
+    world.faith = 0;
+    world.infiniteMana = true;
+    expect(editPatchRefusal(world, patch, 'after')).toBeNull();
   }, 120000);
 });

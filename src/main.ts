@@ -236,6 +236,13 @@ const saveStorage = createSaveStorageController({
   resetUiForNewWorld: () => resetUiForNewWorld(),
   syncHudPlannerToggles: () => syncHudPlannerToggles(),
   maybeOpenPendingDilemma: () => maybeOpenPendingDilemma(),
+  onSavingProblem: (problem) => {
+    const badge = document.getElementById('save-fail-badge');
+    if (!badge) return;
+    badge.hidden = problem === null;
+    badge.title = problem ?? '';
+  },
+  onSwapBlocked: () => modals.openWorld(), // Saved Games asks: export, leave without saving, or keep playing
 });
 
 const markUnsaved = (): void => saveStorage.setHasUnsavedChanges(true);
@@ -251,10 +258,11 @@ const saveWorld: typeof saveStorage.saveWorld = (silent, opts) => {
   }
   return saveStorage.saveWorld(silent, opts);
 };
-const flushBeforeWorldSwap = (): void => {
+/** False when the city in play could not be saved: keep it, and `swap` runs if the player leaves it anyway. */
+const flushBeforeWorldSwap = (swap?: () => unknown): boolean => {
   if (typeof sculptMode !== 'undefined') sculptMode.forceAbortForWorldSwap();
   simLoop.invalidateWorker();
-  saveStorage.flushBeforeWorldSwap();
+  return saveStorage.flushBeforeWorldSwap(swap);
 };
 const loadWorldFromSlot = (id: string): boolean => {
   if (typeof sculptMode !== 'undefined') sculptMode.forceAbortForWorldSwap();
@@ -413,7 +421,8 @@ let overlay: OverlayMode = 'none';
 let simSpeed: 0 | 1 | 2 | 4 = 1;
 let visualTimeSec = 0;
 
-// The macro tick runs in a Web Worker when available (with phase-sliced fallback on the main thread).
+// The macro tick runs on this thread in phase slices. A Web Worker version exists but is off by default, because it undid
+// the player's choices between ticks (isSimWorkerEnabled in sim/worker/simWorkerClient.ts).
 // Anything the player does must see a whole tick: these listeners are registered first, in the capture phase, so a
 // half-done tick completes before any button, shortcut or dialog handler reads or edits the world.
 const simLoop = createSimLoopController({
@@ -895,6 +904,7 @@ function resetUiForNewWorld(): void {
   syncFollowCamUI();
   hud.resetInvasionDismissal();
   hud.resetDisasterCardState();
+  watchCardsHud.bindWorld(state.worldSeed); // the old city's pinned cards point at other buildings here
   hud.stopTimelapse();
   if (tour.active) tour.skip();
   hud.syncThemeParkFlyoutButton(state);
@@ -911,7 +921,7 @@ const modalsDeps: ModalsDependencies = {
   getState: () => state,
   replaceState: (nextState, presetUsed, mapLabel) => {
     // The old city stays in its slot; the new world gets a slot of its own on its first save.
-    flushBeforeWorldSwap();
+    if (!flushBeforeWorldSwap(() => modalsDeps.replaceState(nextState, presetUsed, mapLabel))) return false;
     saveStorage.clearActiveSlot();
     saveStorage.setCurrentMap({
       key: presetUsed,
@@ -930,6 +940,7 @@ const modalsDeps: ModalsDependencies = {
     hud.announce(`Loaded ${state.worldName}`, true);
     sound.playBlessing();
     maybeOpenPendingDilemma();
+    return true;
   },
   openMapGenerator: () => mapGeneratorModal.open(),
   onExportPostcard: () => photoModeCtrl.exportPostcard(),
@@ -986,7 +997,7 @@ const modalsDeps: ModalsDependencies = {
     saveInto: (id) => saveWorld(false, { intoId: id }),
     load: (id) => loadWorldFromSlot(id),
     rename: (id, name) => saveStorage.saveSlots.rename(id, name),
-    duplicate: (id) => saveStorage.saveSlots.duplicate(id),
+    duplicate: (id) => saveStorage.duplicateSlot(id),
     remove: (id) => {
       const gone = saveStorage.saveSlots.remove(id);
       // Deleting the slot being played: the open game stays as it is and starts a new slot when next saved.
@@ -997,6 +1008,12 @@ const modalsDeps: ModalsDependencies = {
     },
     exportToFile: (id) => exportSlotToFile(id),
     importFromFile: (file) => importSlotFromFile(file),
+    unsavedSwap: {
+      problem: () => saveStorage.getBlockedSwapProblem(),
+      exportCity: () => saveStorage.exportCurrentCity(),
+      leave: () => saveStorage.leaveCityUnsaved(),
+      stay: () => saveStorage.stayInCity(),
+    },
   },
 };
 
@@ -1074,11 +1091,13 @@ function loadMapGeneratorModal(): Promise<MapGeneratorModal> {
       .then(({ MapGeneratorModal: Ctor }) => {
         mapGeneratorModalInst = new Ctor({
           getState: () => state,
-          replaceState: (nextState, presetUsed, mapLabel, seedConfig) => {
+          replaceState: function swap(nextState, presetUsed, mapLabel, seedConfig) {
+            if (!flushBeforeWorldSwap(() => swap(nextState, presetUsed, mapLabel, seedConfig))) return;
             modalsDeps.replaceState(nextState, presetUsed, mapLabel);
             sculptMode.setSeedConfig(seedConfig ?? null);
           },
-          launchInSculptMode: (nextState, presetUsed, mapLabel, seedConfig) => {
+          launchInSculptMode: function swap(nextState, presetUsed, mapLabel, seedConfig) {
+            if (!flushBeforeWorldSwap(() => swap(nextState, presetUsed, mapLabel, seedConfig))) return;
             modalsDeps.replaceState(nextState, presetUsed, mapLabel);
             void sculptMode.enter({ seedConfig });
           },
