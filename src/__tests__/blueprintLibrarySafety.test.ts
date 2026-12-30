@@ -302,3 +302,38 @@ describe('the Blueprints panel says what it kept', () => {
     expect(dom.html()).not.toContain('bp-warning');
   });
 });
+
+describe('the same library open in two tabs', () => {
+  const names = (s: { data: Map<string, string> }): string[] => stored(s).map((b) => (b as Blueprint).name);
+
+  it('a blueprint saved in one tab is not wiped when the other tab saves its older list', () => {
+    const store = fakeStorage(file([sample('bp-a', 'Corner')]));
+    const tabA = loaded(store);
+    const tabB = loaded(store);
+    tabA.add(sample('bp-b', 'Harbour'));
+    tabB.add(sample('bp-c', 'Depot'));
+    expect(names(store)).toEqual(['Corner', 'Harbour', 'Depot']);
+    expect(tabB.list().map((b) => b.name)).toEqual(['Corner', 'Harbour', 'Depot']);
+
+    tabA.rename('bp-a', 'Corner shop');
+    expect(names(store)).toEqual(['Corner shop', 'Harbour', 'Depot']);
+    tabB.remove('bp-b');
+    expect(names(store)).toEqual(['Corner shop', 'Depot']);
+  });
+
+  it('blueprints the browser would not store stay in the list while nothing else has saved', () => {
+    const store = fakeStorage(file([sample('bp-a', 'Corner')]));
+    const lib = loaded(store);
+    const setItem = store.setItem;
+    store.setItem = () => {
+      throw new Error('full');
+    };
+    lib.add(sample('bp-b', 'Harbour'));
+    lib.add(sample('bp-c', 'Depot'));
+    expect(lib.list().map((b) => b.name)).toEqual(['Corner', 'Harbour', 'Depot']);
+    store.setItem = setItem;
+    expect(lib.save()).toBe(true);
+    expect(names(store)).toEqual(['Corner', 'Harbour', 'Depot']);
+  });
+});
+

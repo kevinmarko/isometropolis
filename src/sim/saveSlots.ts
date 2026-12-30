@@ -16,7 +16,7 @@ export const LEGACY_AUTOSAVE_KEY = 'isometropolis_autosave_v9';
 export const SAVES_INDEX_KEY = 'isometropolis_saves_index_v1';
 export const SAVE_SLOT_KEY_PREFIX = 'isometropolis_save_slot_v1:';
 export const DEFAULT_MAX_SLOTS = 24;
-const MAX_NAME_LEN = 48;
+export const MAX_NAME_LEN = 48;
 
 /** Player-facing names for the generated map presets, shown beside each saved game. */
 export const MAP_PRESET_LABELS: Readonly<Record<string, string>> = {

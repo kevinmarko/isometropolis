@@ -1,6 +1,6 @@
 /**
  * The slot of the city being played (app/saveStorage.ts): a copy or an export of it holds the city as it is now, not as
- * it was at the last autosave.
+ * it was at the last autosave, and the same city open in a second tab does not have its newer save written over.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createSaveStorageController } from '../app/saveStorage.ts';
@@ -64,7 +64,7 @@ function openTab(world: WorldState) {
     state.getChosenCiv().gold = gold;
     saves.setHasUnsavedChanges(true);
   };
-  return { saves, said, play, world: () => state };
+  return { saves: { ...saves, setState: (next: WorldState) => void (state = next) }, said, play, world: () => state };
 }
 
 const goldIn = (raw: string | null): number => WorldState.deserialize(raw!).getChosenCiv().gold;
@@ -120,3 +120,62 @@ describe('copying or exporting the city being played', () => {
     expect(t.tab.saves.saveSlots.list()).toHaveLength(1);
   });
 });
+
+describe('the same city open in two tabs', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** Tab A saves a city; tab B opens the page and loads that same city, as the launcher's second tab does. */
+  function twoTabs() {
+    vi.stubGlobal('localStorage', new SharedStorage());
+    const a = openTab(new WorldState('living_pantheon', 72));
+    a.world().worldName = 'Gull Bay';
+    a.play(5400);
+    const first = a.saves.saveWorld(true);
+    if (!first.ok) throw new Error('the city should save');
+    const b = openTab(new WorldState('living_pantheon', 73));
+    b.saves.setState(b.saves.loadInitialWorld());
+    return { a, b, slot: first.slot.id };
+  }
+
+  it("the old tab's autosave does not replace an hour played in the new tab", () => {
+    const { a, b, slot } = twoTabs();
+    expect(b.saves.getActiveSlotId()).toBe(slot);
+    b.play(99_999);
+    expect(b.saves.saveWorld(true).ok).toBe(true); // tab B autosaves into the shared slot
+
+    a.play(5401); // back in tab A, still showing its old city
+    const res = a.saves.saveWorld(true);
+    expect(res.ok).toBe(true);
+    expect(goldIn(a.saves.saveSlots.load(slot))).toBe(99_999);
+    expect(a.saves.getActiveSlotId()).not.toBe(slot);
+    const mine = a.saves.saveSlots.get(a.saves.getActiveSlotId()!)!;
+    expect(mine.name).toBe('Gull Bay (this tab)');
+    expect(goldIn(a.saves.saveSlots.load(mine.id))).toBe(5401);
+    expect(a.said.at(-1)).toContain('saved in another tab');
+
+    // From here each tab keeps saving into its own slot, without saying it again.
+    a.play(5402);
+    b.play(100_000);
+    expect(a.saves.saveWorld(true).ok && b.saves.saveWorld(true).ok).toBe(true);
+    expect(a.said).toHaveLength(1);
+    expect(a.saves.saveSlots.list()).toHaveLength(2);
+    expect(goldIn(a.saves.saveSlots.load(slot))).toBe(100_000);
+    expect(goldIn(a.saves.saveSlots.load(mine.id))).toBe(5402);
+  });
+
+  it('one tab alone keeps saving into its slot, and "Save here" still overwrites on purpose', () => {
+    const { a, b, slot } = twoTabs();
+    a.play(6000);
+    expect(a.saves.saveWorld(true).ok).toBe(true);
+    a.play(7000);
+    expect(a.saves.saveWorld(true).ok).toBe(true);
+    expect(a.saves.saveSlots.list()).toHaveLength(1);
+    expect(a.said).toHaveLength(0);
+
+    b.play(42); // tab B never saw those saves, but the player picks "Save here" on that slot
+    expect(b.saves.saveWorld(true, { intoId: slot }).ok).toBe(true);
+    expect(b.saves.saveSlots.list()).toHaveLength(1);
+    expect(goldIn(b.saves.saveSlots.load(slot))).toBe(42);
+  });
+});
+

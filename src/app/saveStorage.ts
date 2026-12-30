@@ -2,6 +2,7 @@ import { centerCameraOnTile } from '../render/isoMath.ts';
 import { WorldState } from '../sim/engine.ts';
 import {
   MAP_PRESET_LABELS,
+  MAX_NAME_LEN,
   createSaveSlots,
   type SaveResult,
   type SlotMeta,
@@ -62,6 +63,8 @@ export interface SaveStorageDeps {
 export function createSaveStorageController(deps: SaveStorageDeps) {
   const saveSlots = createSaveSlots(browserStorage());
   let activeSlotId: string | null = null;
+  /** `savedAt` of the active slot when this tab last loaded or saved it. A newer one in storage is another tab's save. */
+  let activeSlotSeenAt: number | null = null;
   let currentMap: { key?: string; label?: string } = {};
   let startedFreshShowcase = false;
   let hasUnsavedChanges = false;
@@ -97,6 +100,7 @@ export function createSaveStorageController(deps: SaveStorageDeps) {
             });
           }
           activeSlotId = slot.id;
+          activeSlotSeenAt = slot.savedAt;
           currentMap = { key: slot.mapKey, label: slot.mapLabel };
           saveSlots.setActiveId(slot.id);
           return world;
@@ -133,11 +137,21 @@ export function createSaveStorageController(deps: SaveStorageDeps) {
     deps.settleWorldTick();
     const state = deps.getState();
     const hud = deps.getHud();
+    let otherTabs: string | null = null;
     try {
-      const targetId = opts.asNew ? null : (opts.intoId ?? activeSlotId);
+      let targetId = opts.asNew ? null : (opts.intoId ?? activeSlotId);
+      // The same city open in a second tab: writing over that tab's newer save would undo what was played there, so
+      // this tab carries on in a slot of its own. "Save here" (`intoId`) is the player's own choice and still overwrites.
+      if (targetId && !opts.intoId && activeSlotSeenAt !== null) {
+        const stored = saveSlots.get(targetId);
+        if (stored && stored.savedAt > activeSlotSeenAt) {
+          otherTabs = stored.name;
+          targetId = null;
+        }
+      }
       res = saveSlots.saveSlot({
         id: targetId,
-        name: opts.name,
+        name: opts.name ?? (otherTabs === null ? undefined : `${otherTabs.slice(0, MAX_NAME_LEN - 11)} (this tab)`),
         nameIfNew: state.worldName,
         data: state.serialize(),
         meta: currentSlotMeta(),
@@ -147,6 +161,7 @@ export function createSaveStorageController(deps: SaveStorageDeps) {
     }
     if (res.ok) {
       activeSlotId = res.slot.id;
+      activeSlotSeenAt = res.slot.savedAt;
       saveSlots.setActiveId(res.slot.id);
       hasUnsavedChanges = false;
       blockedSwap = null;
@@ -155,6 +170,9 @@ export function createSaveStorageController(deps: SaveStorageDeps) {
         state.addChronicle(`World "${state.worldName}" saved as "${res.slot.name}".`, 'good');
         hud.updateMetrics(state, true);
         hud.announce(`Saved "${res.slot.name}"`);
+      }
+      if (otherTabs !== null) {
+        hud.announce(`"${otherTabs}" was saved in another tab. This tab now saves as "${res.slot.name}", so neither is lost.`);
       }
     } else {
       // A refused "Save as new" or "Save here" says nothing about the slot this city autosaves into.
@@ -218,6 +236,7 @@ export function createSaveStorageController(deps: SaveStorageDeps) {
 
   function enterSlot(id: string, map: { key?: string; label?: string }): void {
     activeSlotId = id;
+    activeSlotSeenAt = saveSlots.get(id)?.savedAt ?? null;
     currentMap = map;
     saveSlots.setActiveId(id);
   }
@@ -256,20 +275,23 @@ export function createSaveStorageController(deps: SaveStorageDeps) {
 
   /**
    * A copy or export of the city being played must hold what was played since the last autosave, so that city is
-   * saved first. Returns why it could not be saved, or null when the stored slot is up to date.
+   * saved first. Returns the slot that now holds it (its own, unless another tab took that one), or why it could not
+   * be saved.
    */
-  function saveActiveSlotFirst(id: string): SaveResult | null {
-    if (id !== activeSlotId || !hasUnsavedChanges) return null;
+  function saveActiveSlotFirst(id: string): string | SaveResult {
+    if (id !== activeSlotId || !hasUnsavedChanges) return id;
     const res = saveWorld(true);
-    return res.ok ? null : res;
+    return res.ok ? res.slot.id : res;
   }
 
   function duplicateSlot(id: string): SaveResult {
-    return saveActiveSlotFirst(id) ?? saveSlots.duplicate(id);
+    const from = saveActiveSlotFirst(id);
+    return typeof from === 'string' ? saveSlots.duplicate(from) : from;
   }
 
-  function exportSlotToFile(id: string): boolean {
-    if (saveActiveSlotFirst(id)) return false;
+  function exportSlotToFile(slotId: string): boolean {
+    const id = saveActiveSlotFirst(slotId);
+    if (typeof id !== 'string') return false;
     const raw = saveSlots.load(id);
     const info = saveSlots.list().find((s) => s.id === id);
     if (!raw || !info) return false;
@@ -335,6 +357,7 @@ export function createSaveStorageController(deps: SaveStorageDeps) {
     getActiveSlotId: () => activeSlotId,
     clearActiveSlot: () => {
       activeSlotId = null;
+      activeSlotSeenAt = null;
       saveSlots.setActiveId(null);
     },
     setCurrentMap: (map: { key?: string; label?: string }) => {
