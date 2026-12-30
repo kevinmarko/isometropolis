@@ -413,7 +413,8 @@ let overlay: OverlayMode = 'none';
 let simSpeed: 0 | 1 | 2 | 4 = 1;
 let visualTimeSec = 0;
 
-// The macro tick runs in a Web Worker when available (with phase-sliced fallback on the main thread).
+// The macro tick runs on this thread in phase slices. A Web Worker version exists but is off by default, because it undid
+// the player's choices between ticks (isSimWorkerEnabled in sim/worker/simWorkerClient.ts).
 // Anything the player does must see a whole tick: these listeners are registered first, in the capture phase, so a
 // half-done tick completes before any button, shortcut or dialog handler reads or edits the world.
 const simLoop = createSimLoopController({

@@ -1,12 +1,13 @@
 /**
  * Coordinates the simulation macro-tick loop with optional off-thread execution via `SimWorkerClient`.
  *
- * - When a Web Worker is available and enabled (`isSimWorkerEnabled()`), each due macro tick runs
+ * - By default every macro tick runs on the main thread in phase slices (`state.stepWorldTickSlice()`): the worker is
+ *   off because its results undo choices made between ticks (see `isSimWorkerEnabled()`).
+ * - When a Web Worker is available and switched on (`globalThis.__simWorker = true`), each due macro tick runs
  *   on the worker against a mirrored `WorldState` and merges back via `TileStore` sparse typed-array diffs.
  * - Tracks `state` reference and edit/dirty versions so player edits, undo/redo, loads, or scenario
- *   switches invalidate any in-flight worker tick cleanly instead of overwriting player changes.
- * - Falls back seamlessly to main-thread phase slicing (`state.stepWorldTickSlice()`) in Node, when
- *   disabled (`globalThis.__simWorker = false`), or after any worker error.
+ *   switches invalidate any in-flight worker tick cleanly. Only changes that move one of those versions count.
+ * - Falls back seamlessly to main-thread phase slicing in Node or after any worker error.
  */
 import type { WorldState } from '../sim/engine.ts';
 import { SimWorkerClient, isSimWorkerEnabled, type SimWorkerStats } from '../sim/worker/simWorkerClient.ts';

@@ -5,7 +5,7 @@
  *   or if worker construction or execution throws an error.
  * - Uses monotonically increasing `generation` counters so edits, undo/redo, loads, or scenario switches
  *   discard any stale in-flight tick result safely.
- * - Toggleable via `setSimWorkerEnabled(bool)` or `globalThis.__simWorker`.
+ * - Off by default (`isSimWorkerEnabled`); turn on with `setSimWorkerEnabled(true)` or `globalThis.__simWorker = true`.
  */
 import { MAP_SIZE } from '../../types.ts';
 import type { WorldState } from '../engine.ts';
@@ -49,11 +49,17 @@ export function setSimWorkerEnabled(on: boolean | undefined): void {
   simWorkerEnabledOverride = on;
 }
 
+/**
+ * Off unless asked for. The worker ticks its own copy of the city and sends whole lists back, but it is never told what
+ * happened between ticks: policies, peace deals, districts and other choices that mark no tile, income earned frame by
+ * frame, and how far a fire crew has got. Each finished tick then undoes them. Until the worker is sent all of that, the
+ * tick runs in slices on the main thread.
+ */
 export function isSimWorkerEnabled(): boolean {
   const g = globalThis as unknown as { __simWorker?: boolean };
   if (typeof g.__simWorker === 'boolean') return g.__simWorker;
   if (simWorkerEnabledOverride !== undefined) return simWorkerEnabledOverride;
-  return true;
+  return false;
 }
 
 function nowMs(): number {

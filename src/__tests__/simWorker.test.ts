@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { createSimLoopController } from '../app/simLoopController.ts';
 import { WorldState } from '../sim/engine.ts';
-import { SimWorkerClient, type SimWorkerLike } from '../sim/worker/simWorkerClient.ts';
+import { SimWorkerClient, isSimWorkerEnabled, setSimWorkerEnabled, type SimWorkerLike } from '../sim/worker/simWorkerClient.ts';
 import { SimWorkerEngine } from '../sim/worker/simWorkerEngine.ts';
 import type { SimWorkerInMessage, SimWorkerOutMessage } from '../sim/worker/simProtocol.ts';
 
@@ -76,6 +77,10 @@ function hashWorld(w: WorldState): string {
 }
 
 describe('SimWorkerEngine & SimWorkerClient', () => {
+  // Off in the game (see isSimWorkerEnabled); these tests keep the worker itself working until it is repaired.
+  beforeAll(() => setSimWorkerEnabled(true));
+  afterAll(() => setSimWorkerEnabled(undefined));
+
   it('matches synchronous WorldState.stepWorldTick bit-for-bit across multiple ticks', () => {
     const snap = new WorldState('living_pantheon', 2026).serialize();
     const syncWorld = WorldState.deserialize(snap);
@@ -132,5 +137,53 @@ describe('SimWorkerEngine & SimWorkerClient', () => {
     expect(client.isAvailable()).toBe(false);
     expect(client.getStats().lastError).toBe('simulated worker failure');
     client.dispose();
+  }, 60_000);
+});
+
+describe('the world tick in the game loop', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('stays on the main thread unless asked, so a choice made between ticks is still there after the next one', () => {
+    // A browser that has Web Workers, like the player's.
+    vi.stubGlobal(
+      'Worker',
+      class {
+        constructor() {
+          return createInMemoryWorker(new SimWorkerEngine()).worker;
+        }
+      }
+    );
+
+    const world = new WorldState('living_pantheon', 2026);
+    const loop = createSimLoopController({ getState: () => world, onTickCompleted: () => {} });
+    let macroAccum = 0;
+    const runTicks = (n: number): void => {
+      const until = world.totalTicks + n;
+      for (let frame = 0; frame < 2000 && world.totalTicks < until; frame++) {
+        macroAccum = loop.advanceRunning({
+          simDt: 0.05,
+          dt: 0.05,
+          unitDt: 0.05,
+          daySpeed: 1,
+          tickDuration: 1.35,
+          macroAccum: macroAccum + 0.05,
+          canStartMacroTick: true,
+        }).macroAccum;
+      }
+      expect(world.totalTicks).toBeGreaterThanOrEqual(until);
+    };
+
+    runTicks(2);
+    loop.settleWorldTick();
+    const autoBuild = !world.getChosenCiv().autoBuild;
+    world.getChosenCiv().autoBuild = autoBuild;
+    const doctrine = world.getChosenCiv().doctrine === 'conquest' ? 'peaceful' : 'conquest';
+    world.setCivDoctrine(world.chosenCivId, doctrine);
+    runTicks(3);
+    expect(world.getChosenCiv().autoBuild).toBe(autoBuild);
+    expect(world.getChosenCiv().doctrine).toBe(doctrine);
+    expect(isSimWorkerEnabled()).toBe(false);
+    expect(loop.getWorkerStats()).toMatchObject({ enabled: false, ticksOffloaded: 0 });
+    loop.dispose();
   }, 60_000);
 });

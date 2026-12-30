@@ -42,6 +42,7 @@ const TEST_TIMEOUT_MS = Number(process.env.TEST_TIMEOUT_MS) || 60_000;
 
 export const HEAVY_TESTS = [
   'src/__tests__/aerialLineEditing.test.ts', // ~17 s
+  'src/__tests__/simWorker.test.ts', // ~17 s: whole ticks through the worker engine and the game loop
   'src/__tests__/toolCost.test.ts', // ~30 s: every build tool placed, then dragged, against its price badge
   'src/__tests__/ruinLoss.test.ts', // ~50 s: every tool tried on the same unexplored ruin, single clicks and drags
   'src/__tests__/ruinSweep.test.ts', // ~70 s: a ruin on every tile each tool writes, to prove the preview warned
