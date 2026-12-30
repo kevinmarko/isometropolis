@@ -997,7 +997,7 @@ const modalsDeps: ModalsDependencies = {
     saveInto: (id) => saveWorld(false, { intoId: id }),
     load: (id) => loadWorldFromSlot(id),
     rename: (id, name) => saveStorage.saveSlots.rename(id, name),
-    duplicate: (id) => saveStorage.saveSlots.duplicate(id),
+    duplicate: (id) => saveStorage.duplicateSlot(id),
     remove: (id) => {
       const gone = saveStorage.saveSlots.remove(id);
       // Deleting the slot being played: the open game stays as it is and starts a new slot when next saved.

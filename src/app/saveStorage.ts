@@ -254,7 +254,22 @@ export function createSaveStorageController(deps: SaveStorageDeps) {
     }
   }
 
+  /**
+   * A copy or export of the city being played must hold what was played since the last autosave, so that city is
+   * saved first. Returns why it could not be saved, or null when the stored slot is up to date.
+   */
+  function saveActiveSlotFirst(id: string): SaveResult | null {
+    if (id !== activeSlotId || !hasUnsavedChanges) return null;
+    const res = saveWorld(true);
+    return res.ok ? null : res;
+  }
+
+  function duplicateSlot(id: string): SaveResult {
+    return saveActiveSlotFirst(id) ?? saveSlots.duplicate(id);
+  }
+
   function exportSlotToFile(id: string): boolean {
+    if (saveActiveSlotFirst(id)) return false;
     const raw = saveSlots.load(id);
     const info = saveSlots.list().find((s) => s.id === id);
     if (!raw || !info) return false;
@@ -312,6 +327,7 @@ export function createSaveStorageController(deps: SaveStorageDeps) {
     exportCurrentCity,
     enterSlot,
     loadWorldFromSlot,
+    duplicateSlot,
     exportSlotToFile,
     importSlotFromFile,
     scheduleBackgroundAutosave,
