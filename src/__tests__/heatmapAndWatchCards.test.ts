@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WorldState } from '../sim/engine.ts';
 import { TerrainMeshCache } from '../render/terrainMesh.ts';
 import { buildTintGeometry } from '../render3d/overlays3d.ts';
@@ -18,6 +18,9 @@ import {
   removeWatchPin,
   serializeWatchPins,
 } from '../sim/watchCards.ts';
+import { WatchCardsHud } from '../ui/watchCardsHud.ts';
+
+const { readFileSync } = (await import('node:fs' as string)) as { readFileSync(path: URL, encoding: string): string };
 
 describe('Unified 3D Heatmap Lens Metrics & Geometry', () => {
   it('scores rent pressure, coverage gaps, and discrete resources including fish shoals', () => {
@@ -128,5 +131,52 @@ describe('Watch Cards', () => {
     const hist = new Map<string, number[]>();
     for (let i = 0; i < 20; i++) pushSparkSample(hist, 'tile:2,0', i, 12);
     expect(hist.get('tile:2,0')!.length).toBe(12);
+  });
+});
+
+describe('Watch Cards when another city is opened', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /** Just enough of a page for the tray to build itself. */
+  function fakeDoc(): Document {
+    const el = (): Record<string, unknown> => ({
+      classList: { toggle: () => false },
+      setAttribute: () => {},
+      addEventListener: () => {},
+      appendChild: () => {},
+      querySelector: () => el(),
+    });
+    return { getElementById: () => null, createElement: () => el(), querySelector: () => null, head: el(), body: el() } as never;
+  }
+
+  it("shows the new city's pins, not the old one's, and leaves the old city's saved pins alone", () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+    });
+    const keyA = 'isometropolis_watch_cards_v1_111';
+    const pinsA = serializeWatchPins([{ id: 'tile:5,5', x: 5, y: 5, kind: 'tile', label: 'Fire Station' }]);
+    store.set(keyA, pinsA);
+    const world = new WorldState('living_pantheon', 33);
+    const cards = new WatchCardsHud({ getState: () => world, onJump: () => {} }, fakeDoc());
+
+    cards.bindWorld(111);
+    expect(cards.getPins().map((p) => p.id)).toEqual(['tile:5,5']);
+    cards.bindWorld(222);
+    expect(cards.getPins()).toEqual([]);
+    expect(cards.isPinned(5, 5)).toBe(false);
+    cards.clear(); // a change made in city B is written under city B
+    expect(store.get(keyA)).toBe(pinsA);
+    cards.bindWorld(111);
+    expect(cards.getPins().map((p) => p.id)).toEqual(['tile:5,5']);
+  });
+
+  it('main.ts re-reads the pins every time the world is swapped', () => {
+    const main = readFileSync(new URL('../main.ts', import.meta.url), 'utf8');
+    const body = main.slice(main.indexOf('function resetUiForNewWorld(): void {'), main.indexOf('const modalsDeps'));
+    expect(body).toContain('watchCardsHud.bindWorld(state.worldSeed)');
   });
 });

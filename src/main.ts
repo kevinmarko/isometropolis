@@ -904,6 +904,7 @@ function resetUiForNewWorld(): void {
   syncFollowCamUI();
   hud.resetInvasionDismissal();
   hud.resetDisasterCardState();
+  watchCardsHud.bindWorld(state.worldSeed); // the old city's pinned cards point at other buildings here
   hud.stopTimelapse();
   if (tour.active) tour.skip();
   hud.syncThemeParkFlyoutButton(state);
