@@ -218,3 +218,31 @@ describe('transit lines: per-network lines, stable ids, edits', () => {
     expect(kept.fleetUserSet).toBe(true);
   });
 });
+
+describe('undoing a transit line edit', () => {
+  it('puts back only what the edit changed, so capacity bought since stays', () => {
+    const { world } = setup();
+    prepFlat(world, 40, 40, 70, 44, world.chosenCivId);
+    const line = world.createTransitLine({ mode: 'bus', from: { x: 42, y: 42 }, to: { x: 60, y: 42 } })!;
+    const live = (): TransitLine => world.transitLines.find((l) => l.id === line.id)!;
+    const oldName = live().name;
+    world.infiniteMana = false;
+    const civ = world.getChosenCiv();
+    civ.gold = 5000;
+
+    expect(world.updateTransitLine(line.id, { name: 'Harbour Bus' })).toBe(true);
+    expect(world.upgradeTransitLineCapacity(line.id).ok).toBe(true);
+    expect(world.upgradeTransitLineCapacity(line.id).ok).toBe(true);
+    const schedule = world.cycleTransitLineSchedule(line.id);
+    const goldLeft = civ.gold;
+    expect(goldLeft).toBeLessThan(5000);
+
+    expect(world.undo().restored).toBe(true);
+    expect(live()).toMatchObject({ name: oldName, capacityLevel: 3, schedule });
+    expect(civ.gold).toBe(goldLeft);
+
+    expect(world.redo().restored).toBe(true);
+    expect(live()).toMatchObject({ name: 'Harbour Bus', capacityLevel: 3, schedule });
+    expect(civ.gold).toBe(goldLeft);
+  });
+});
